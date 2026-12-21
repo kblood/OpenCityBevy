@@ -212,11 +212,11 @@ fn texel(layer: Layer, x: usize, y: usize) -> [f32; 4] {
         }
         Layer::Pavement => {
             let (i, j) = (xi / 32, yi / 32);
-            let joint = x % 32 == 0 || y % 32 == 0;
+            let joint = x.is_multiple_of(32) || y.is_multiple_of(32);
             let stain = (cloud(x, y, 7, 8) - 0.62).max(0.0) * 0.35;
             grey(0.5 + (chance(i, j, 3) - 0.5) * 0.07 + speck * 0.06 - stain - if joint { 0.13 } else { 0.0 })
         }
-        Layer::Kerb => grey(0.5 + speck * 0.08 - if x % 32 == 0 { 0.12 } else { 0.0 }),
+        Layer::Kerb => grey(0.5 + speck * 0.08 - if x.is_multiple_of(32) { 0.12 } else { 0.0 }),
         Layer::Grass => {
             let v = 0.47 + (cloud(x, y, 8, 2) - 0.5) * 0.2 + speck * 0.24;
             [v * 1.02, v * 1.04, v * 0.92, 1.0]
@@ -227,7 +227,7 @@ fn texel(layer: Layer, x: usize, y: usize) -> [f32; 4] {
             grey(0.5 + streak + speck * 0.045)
         }
         Layer::Concrete => {
-            let joint = x % 64 == 0 || y % 64 == 0;
+            let joint = x.is_multiple_of(64) || y.is_multiple_of(64);
             let hole = (x % 64 == 8 || x % 64 == 56) && (y % 64 == 8 || y % 64 == 56);
             grey(0.5 + (cloud(x, y, 6, 9) - 0.5) * 0.09 + speck * 0.05 - if joint { 0.12 } else { 0.0 } - if hole { 0.16 } else { 0.0 })
         }
@@ -239,7 +239,7 @@ fn texel(layer: Layer, x: usize, y: usize) -> [f32; 4] {
             grey(if mortar { 0.40 } else { 0.51 + brick } + speck * 0.03)
         }
         Layer::Membrane => {
-            let seam = x % 32 == 0;
+            let seam = x.is_multiple_of(32);
             grey(0.5 + (cloud(x, y, 5, 11) - 0.5) * 0.12 + speck * 0.07 - if seam { 0.08 } else { 0.0 })
         }
         Layer::RoofTile => {
