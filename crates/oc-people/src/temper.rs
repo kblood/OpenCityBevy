@@ -90,10 +90,18 @@ pub fn react(who: Sort, nerve: f32, fright: Fright, distance: f32, roll: f32) ->
     let near = |d: f32| distance < d;
     match fright {
         Fright::Horn => {
-            if near(12.0) && roll < 0.6 { Look } else { Ignore }
+            if near(12.0) && roll < 0.6 {
+                Look
+            } else {
+                Ignore
+            }
         }
         Fright::Siren => {
-            if roll < if who == Sort::Student { 0.6 } else { 0.25 } { Look } else { Ignore }
+            if roll < if who == Sort::Student { 0.6 } else { 0.25 } {
+                Look
+            } else {
+                Ignore
+            }
         }
         Fright::Crash => match who {
             _ if near(5.0) => BackOff,

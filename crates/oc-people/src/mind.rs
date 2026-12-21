@@ -171,7 +171,10 @@ pub enum Doing {
     Idle,
     Phone,
     Talk(Id),
-    Sit { bench: u16, seat: u8 },
+    Sit {
+        bench: u16,
+        seat: u8,
+    },
     Look(Vec2),
     BackOff(Vec2),
     Cower,
@@ -224,23 +227,53 @@ pub struct Call {
 /// What people do to others or tell the game.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Deed {
-    Attack { who: Id, whom: Id, skill: f32 },
+    Attack {
+        who: Id,
+        whom: Id,
+        skill: f32,
+    },
     /// Held somebody up. The host reports the robbery.
-    Robbed { by: Id, victim: Id, at: Vec2 },
+    Robbed {
+        by: Id,
+        victim: Id,
+        at: Vec2,
+    },
     /// Somebody phones about crime number `crime`.
-    Phones { who: Id, crime: u32, seconds: f32 },
-    HangsUp { who: Id },
+    Phones {
+        who: Id,
+        crime: u32,
+        seconds: f32,
+    },
+    HangsUp {
+        who: Id,
+    },
     /// Cash falls to the ground.
-    Drops { at: Vec2, amount: i64 },
+    Drops {
+        at: Vec2,
+        amount: i64,
+    },
     /// A mugger takes the player's money.
-    Takes { from: Id, amount: i64 },
-    Says { who: Id, line: Line },
+    Takes {
+        from: Id,
+        amount: i64,
+    },
+    Says {
+        who: Id,
+        line: Line,
+    },
     /// The button at a crossing: the crossing, and 0 for walking along x or 1 along z.
-    Presses { crossing: u32, axis: usize },
+    Presses {
+        crossing: u32,
+        axis: usize,
+    },
     /// A criminal draws.
-    Arms { who: Id },
+    Arms {
+        who: Id,
+    },
     /// Far away, or one too many: take them out of the world.
-    Leaves { who: Id },
+    Leaves {
+        who: Id,
+    },
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Line {
@@ -258,9 +291,15 @@ pub enum Line {
 /// Orders from one mind to another, carried out after everybody has thought.
 #[derive(Clone, Copy, Debug)]
 pub enum Nudge {
-    HandsUp { who: Id, by: Id },
+    HandsUp {
+        who: Id,
+        by: Id,
+    },
     /// The mugger `by` has what he wants and turns away.
-    LetGo { who: Id, by: Id },
+    LetGo {
+        who: Id,
+        by: Id,
+    },
 }
 
 pub struct Mind {
@@ -843,7 +882,11 @@ impl Mind {
             if self.route.is_empty() {
                 // As far as the pavements go: out of sight or on the ground.
                 let seconds = self.luck.between(4.0, 7.0);
-                if self.at.distance(from) > 35.0 { self.start(Doing::Look(from), now, seconds) } else { self.start(Doing::Cower, now, seconds) }
+                if self.at.distance(from) > 35.0 {
+                    self.start(Doing::Look(from), now, seconds)
+                } else {
+                    self.start(Doing::Cower, now, seconds)
+                }
             }
             return self.route.front().copied();
         }
@@ -868,7 +911,9 @@ impl Mind {
     /// A free place to stand beside the line, away from the road if there is one.
     fn aside(&self, c: &Ctx, way: Vec2) -> Option<Vec2> {
         let free = |p: &Vec2| {
-            !c.streets.on_road(*p, 0.5) && !in_solid(c.scene.solids, *p, self.y) && c.near.round(*p).all(|o| o.id == self.id || o.at.distance(*p) > 0.7)
+            !c.streets.on_road(*p, 0.5)
+                && !in_solid(c.scene.solids, *p, self.y)
+                && c.near.round(*p).all(|o| o.id == self.id || o.at.distance(*p) > 0.7)
         };
         let out = right(way);
         let mut spots = [out * 1.3, -out * 1.3, out * 0.9, -out * 0.9].map(|d| self.at + d);
@@ -1073,7 +1118,8 @@ impl Mind {
     /// Clear sight and no road between here and `p`.
     fn open_way(&self, c: &Ctx, p: Vec2) -> bool {
         let steps = (p.distance(self.at) / 1.5).ceil().max(1.0) as i32;
-        (0..=steps).all(|i| !c.streets.on_road(self.at.lerp(p, i as f32 / steps as f32), 0.1)) && sees(c.scene.solids, self.at, self.y, p, self.y)
+        (0..=steps).all(|i| !c.streets.on_road(self.at.lerp(p, i as f32 / steps as f32), 0.1))
+            && sees(c.scene.solids, self.at, self.y, p, self.y)
     }
 
     fn stalk(&mut self, c: &mut Ctx, whom: Id, over: bool) {

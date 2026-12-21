@@ -47,6 +47,8 @@ pub struct Crowd {
     hold_ready: f64,
     chat_at: f64,
     look_at: f64,
+    body_at: f64,
+    body: usize,
     last: f64,
     luck: Luck,
     last_alarm: Option<(Fright, Vec2, f64)>,
@@ -136,6 +138,15 @@ impl Crowd {
             let reach = if p.aim.is_some() { 20.0 } else { 10.0 };
             self.alarm(s.now, s.solids, streets, Fright::Weapon, p.at, p.y, Some(p.id), reach);
         }
+        // Passers-by find the dead, one body at a time.
+        if s.now >= self.body_at {
+            self.body_at = s.now + 0.8;
+            self.body += 1;
+            let dead: Vec<_> = self.minds.iter().filter(|m| m.dead()).map(|m| (m.at, m.y, m.id)).collect();
+            if let Some(&(at, y, id)) = dead.get(self.body % dead.len().max(1)) {
+                self.alarm(s.now, s.solids, streets, Fright::Body, at, y, Some(id), 12.0);
+            }
+        }
         self.chat(s, streets);
         self.last = s.now;
     }
@@ -173,7 +184,7 @@ impl Crowd {
     /// Something happened at `at` that is seen or heard as far as `reach`. `by` is whoever did it; they do not mind.
     pub fn alarm(&mut self, now: f64, solids: &World, streets: &Streets, fright: Fright, at: Vec2, y: f32, by: Option<Id>, reach: f32) {
         // A burst of shots is one fright.
-        if fright != Fright::Weapon {
+        if !lasting(fright) {
             if self.last_alarm.is_some_and(|(f, p, t)| f == fright && now - t < 0.3 && p.distance_squared(at) < 25.0) {
                 return;
             }
@@ -184,7 +195,7 @@ impl Crowd {
             if distance > reach || by == Some(m.id) || m.doing == Doing::Down {
                 continue;
             }
-            let known = by.filter(|_| fright == Fright::Weapon);
+            let known = by.filter(|_| lasting(fright));
             if known.is_some() && m.used_to.is_some_and(|(who, until)| Some(who) == known && now < until) {
                 continue;
             }
@@ -202,7 +213,7 @@ impl Crowd {
                 continue;
             }
             if let Some(who) = known {
-                m.used_to = Some((who, now + 12.0));
+                m.used_to = Some((who, now + if fright == Fright::Body { 60.0 } else { 12.0 }));
             }
             m.frighten(reaction, at, streets, now);
             // Nobody starts in the same instant.
@@ -285,6 +296,9 @@ impl Crowd {
                 busy += 1;
             }
         }
+        if busy >= CALLERS {
+            return;
+        }
         let mut witnesses: Vec<(f32, usize, bool)> = Vec::new();
         for (i, m) in self.minds.iter().enumerate() {
             let distance = m.at.distance(c.at);
@@ -359,7 +373,7 @@ impl Crowd {
         }
         let distance = |m: &Mind| m.at.distance(s.player.at);
         let Some(mut hold) = self.hold else {
-            let fits = |m: &&Mind| distance(m) < HOLD_UP && !matches!(m.doing, Doing::Fight(_) | Doing::HandsUp(_) | Doing::Flee(_));
+            let fits = |m: &&Mind| distance(m) < HOLD_UP && !matches!(m.doing, Doing::Fight(_) | Doing::HandsUp(_));
             if s.now >= self.hold_ready && target.and_then(|t| self.get(t)).filter(fits).is_some() {
                 self.hold = target.map(|whom| HoldUp { whom, aimed: 0.0, lost: 0.0, up: false });
             }
@@ -442,6 +456,11 @@ impl Crowd {
             b.loot += amount;
         }
     }
+}
+
+/// Something that goes on being there: each person notices it once in a while, not every time it is reported.
+fn lasting(fright: Fright) -> bool {
+    matches!(fright, Fright::Weapon | Fright::Body)
 }
 
 /// Dollars on them.
