@@ -18,6 +18,9 @@ const SHOVE: f32 = 2.2;
 const TOUCH: f32 = 1.5;
 /// A car touching a person faster than this knocks the person over; slower, it only pushes.
 const STRIKE: f32 = 1.6;
+/// Everything moves in ticks of this length, however many frames are drawn, so a run gives the same result at 30 and at 120 frames
+/// a second. What is left of a frame is only added to the picture ([`Sim::ahead`]).
+pub const TICK: f32 = 2.0 * car::STEP;
 /// Nobody drives and nobody is near: such cars wait until the player comes closer.
 const ASLEEP: f32 = 150.0;
 
@@ -33,8 +36,12 @@ pub struct Knocked {
     pub safe: f32,
     /// Ignores this car until clear of it: the one just left.
     pub leaving: Option<Entity>,
+    /// Core set [`oc_contract::Act::Limp`] for this knock, and takes it back.
+    pub shown: bool,
     /// Time not yet walked, for people far away.
-    owed: f32,
+    pub owed: f32,
+    /// A jump asked for in a frame that had no tick.
+    pub hop: bool,
 }
 
 pub struct Auto {
@@ -43,6 +50,8 @@ pub struct Auto {
     pub car: Car,
     pub pedals: Pedals,
     pub motion: Motion,
+    /// Somebody has the wheel. Such a car never falls asleep and rolls when the pedals are free.
+    pub driven: bool,
     /// Rolls on without anybody at the wheel; otherwise an empty car stands on its handbrake.
     pub coasting: bool,
     pub moved: bool,
@@ -120,7 +129,9 @@ pub struct Sim {
     pub strikes: Vec<Strike>,
     /// Falls that hurt: who, and the speed.
     pub falls: Vec<(Entity, f32)>,
-    frame: u32,
+    /// Time of past frames that did not fill a tick.
+    owed: f32,
+    tick: u32,
     car_grid: Grid,
     foot_grid: Grid,
     active: Vec<usize>,
@@ -145,21 +156,34 @@ impl Sim {
         self.falls.clear();
     }
 
-    /// One frame for everybody. `focus` is where the player is; far bodies get coarser steps.
+    /// Seconds between the last tick and this frame, for drawing moving things where they are by now.
+    pub fn ahead(&self) -> f32 {
+        self.owed.max(0.0)
+    }
+
+    /// One frame for everybody, in whole ticks. `focus` is where the player is; far bodies get coarser steps.
     pub fn step(&mut self, models: &[Model], solids: &World, focus: Vec2, dt: f32) {
-        if dt <= 0.0 {
-            return;
-        }
-        self.frame = self.frame.wrapping_add(1);
-        self.car_grid.fill(12.0, self.autos.iter().map(|a| flat(a.car.position)));
-        self.drive(models, solids, focus, dt);
-        self.guided(models);
-        self.walk(models, solids, focus, dt);
         for a in &mut self.autos {
-            if a.motion == Motion::Free && a.pedals.drive == 0.0 && a.car.resting() {
-                a.coasting = false;
-                a.motion = Motion::Still;
+            a.car.impact = 0.0;
+        }
+        self.owed += dt;
+        let ticks = (self.owed / TICK + 1e-3).floor().clamp(0.0, 12.0);
+        self.owed = (self.owed - ticks * TICK).min(TICK);
+        for _ in 0..ticks as usize {
+            self.tick = self.tick.wrapping_add(1);
+            self.car_grid.fill(12.0, self.autos.iter().map(|a| flat(a.car.position)));
+            self.drive(models, solids, focus);
+            self.guided(models);
+            self.walk(models, solids, focus);
+            for a in &mut self.autos {
+                if a.motion == Motion::Free && !a.driven && a.pedals.drive == 0.0 && a.car.resting() {
+                    a.coasting = false;
+                    a.motion = Motion::Still;
+                }
             }
+        }
+        for f in &mut self.feet {
+            f.knocked.hop = f.jump;
         }
     }
 
@@ -175,11 +199,10 @@ impl Sim {
         }
     }
 
-    fn drive(&mut self, models: &[Model], solids: &World, focus: Vec2, dt: f32) {
+    fn drive(&mut self, models: &[Model], solids: &World, focus: Vec2) {
         self.active.clear();
         self.pairs.clear();
         for (i, a) in self.autos.iter_mut().enumerate() {
-            a.car.impact = 0.0;
             let pushed = a.pedals.drive != 0.0;
             if a.motion == Motion::Still && (pushed || !a.car.resting()) {
                 a.motion = Motion::Free;
@@ -199,22 +222,19 @@ impl Sim {
                 }
             });
         }
-        let steps = (dt / car::STEP - 1e-3).ceil().clamp(1.0, 16.0) as usize;
-        let h = dt / steps as f32;
-        for k in 0..steps {
+        for k in 0..2 {
             for &i in &self.active {
                 let a = &mut self.autos[i];
-                // Out of sight every second step is enough.
+                // Far away one step a tick is enough.
                 let far = flat(a.car.position).distance_squared(focus) > 90.0 * 90.0;
-                let h = match (far, k % 2) {
-                    (false, _) => h,
-                    (true, 0) if k + 1 < steps => h * 2.0,
-                    (true, 0) => h,
+                let h = match (far, k) {
+                    (false, _) => car::STEP,
+                    (true, 0) => TICK,
                     _ => continue,
                 };
                 let model = &models[a.model];
                 let empty = a.pedals.drive == 0.0 && a.pedals.steer == 0.0 && !a.pedals.handbrake;
-                let hold = empty && !a.coasting && a.motion == Motion::Free;
+                let hold = empty && !a.driven && !a.coasting;
                 a.car.drive(model, Pedals { handbrake: a.pedals.handbrake || hold, ..a.pedals }, h);
                 let before = std::mem::take(&mut a.car.impact);
                 a.car.collide(model, solids);
@@ -232,11 +252,7 @@ impl Sim {
                 let (ma, mb) = (&models[a.model], &models[b.model]);
                 let guided = b.motion == Motion::Guided;
                 let gentle = guided && a.car.closing(ma, &b.car, mb).is_none_or(|c| c.0 < SHOVE);
-                let met = if gentle {
-                    a.car.stop_at(ma, &b.car, mb)
-                } else {
-                    Car::collide_cars((&mut a.car, ma), (&mut b.car, mb))
-                };
+                let met = if gentle { a.car.stop_at(ma, &b.car, mb) } else { Car::collide_cars((&mut a.car, ma), (&mut b.car, mb)) };
                 let Some((speed, place)) = met else { continue };
                 (a.moved, b.moved) = (true, b.moved || !gentle);
                 let at = Vec3::new(place.x, a.car.position.y + 0.6, place.y);
@@ -281,7 +297,7 @@ impl Sim {
         }
     }
 
-    fn walk(&mut self, models: &[Model], solids: &World, focus: Vec2, dt: f32) {
+    fn walk(&mut self, models: &[Model], solids: &World, focus: Vec2) {
         for (i, f) in self.feet.iter_mut().enumerate() {
             let far = flat(f.walker.position).distance_squared(focus);
             let turns = if f.player || far < 60.0 * 60.0 {
@@ -291,8 +307,8 @@ impl Sim {
             } else {
                 4
             };
-            f.knocked.owed += dt;
-            if !(self.frame.wrapping_add(i as u32)).is_multiple_of(turns) {
+            f.knocked.owed += TICK;
+            if !self.tick.wrapping_add(i as u32).is_multiple_of(turns) {
                 continue;
             }
             let time = std::mem::take(&mut f.knocked.owed).min(0.25);
@@ -302,7 +318,8 @@ impl Sim {
                 continue;
             }
             let lying = k.limp || f.dead;
-            if !lying && !f.jump && f.want == Vec2::ZERO && f.face.is_none() && f.walker.idle() {
+            let jump = std::mem::take(&mut f.jump);
+            if !lying && !jump && f.want == Vec2::ZERO && f.face.is_none() && f.walker.idle() {
                 k.down = (k.down - time).max(0.0);
                 continue;
             }
@@ -315,7 +332,7 @@ impl Sim {
                 } else if k.down > 0.0 {
                     f.walker.go(Vec2::ZERO, None, false, solids, h);
                 } else {
-                    f.walker.go(f.want, f.face, f.jump && step == 0, solids, h);
+                    f.walker.go(f.want, f.face, jump && step == 0, solids, h);
                 }
             }
             if k.down > 0.0 || k.limp {
@@ -505,7 +522,7 @@ mod tests {
     fn auto(n: u32, x: f32, z: f32, speed: f32, motion: Motion) -> Auto {
         let mut car = Car::new(Vec3::new(x, 0.0, z), 0.0);
         car.velocity = Vec2::new(0.0, speed);
-        Auto { entity: id(n), model: 0, car, pedals: Pedals::default(), motion, coasting: false, moved: false }
+        Auto { entity: id(n), model: 0, car, pedals: Pedals::default(), motion, driven: false, coasting: false, moved: false }
     }
     fn foot(n: u32, x: f32, z: f32, want: Vec2) -> Foot {
         Foot {
@@ -592,6 +609,43 @@ mod tests {
         let way = |sim: &Sim, i: usize| sim.autos[i].car.position.z;
         assert!(way(&sim, 0) > way(&sim, 1) * 1.5, "{} {}", way(&sim, 0), way(&sim, 1));
         assert_eq!(sim.autos[1].motion, Motion::Still);
+    }
+
+    /// The owner's rule: automatic runs draw 30 frames a second, and nothing in the game may notice.
+    #[test]
+    fn driving_is_the_same_at_30_and_120_frames_a_second() {
+        let m = models();
+        let wall = Obb::new(Vec3::new(6.0, 2.0, 70.0), Vec3::new(8.0, 4.0, 1.0), 0.4, 0.0, Kind::Solid);
+        let world = World::from_boxes(vec![wall]);
+        let run = |fps: u32| {
+            let mut sim = Sim::default();
+            sim.autos.push(auto(1, 0.0, 0.0, 0.0, Motion::Free));
+            sim.autos.push(auto(2, 1.0, 40.0, 0.0, Motion::Still));
+            sim.feet.push(foot(3, 6.0, 30.0, Vec2::new(-1.2, 0.3)));
+            let (mut hits, mut trace) = (0, Vec::new());
+            for frame in 0..fps * 8 {
+                // The hands change their mind ten times a second.
+                let t = frame * 10 / fps;
+                sim.autos[0].driven = true;
+                sim.autos[0].pedals = Pedals {
+                    drive: if t < 55 { 1.0 } else { -0.7 },
+                    steer: [0.0, 0.25, 0.0, -0.3, 0.5][t as usize / 9 % 5],
+                    handbrake: (62..66).contains(&t),
+                };
+                sim.step(&m, &world, Vec2::ZERO, 1.0 / fps as f32);
+                hits += std::mem::take(&mut sim.hits).len();
+                if (frame + 1).is_multiple_of(fps / 2) {
+                    let c = &sim.autos[0].car;
+                    trace.push((c.position, c.yaw, c.velocity, sim.autos[1].car.position, sim.feet[0].walker.position));
+                }
+            }
+            (hits > 0, trace)
+        };
+        let (slow, fast) = (run(30), run(120));
+        assert!(slow.0, "the run must touch something to be worth anything");
+        assert!(slow.1.iter().any(|t| t.2.length() > 10.0));
+        assert_eq!(slow, fast);
+        assert_eq!(slow, run(60));
     }
 
     #[test]

@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // Makes a folder that runs by double-click on a PC without Rust: the release program, its assets, a short README, the licences.
 //
-//   cargo build --release && node tools/package.mjs --out <dir>
+//   node tools/build-release.mjs && node tools/package.mjs --out <dir>
 //
 // The city export must be fetched (tools/fetch-assets.mjs); it is checked against the lock before it is copied. Files with the
 // same names in <dir> are replaced, nothing else in it is touched.
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -15,7 +16,12 @@ const at = process.argv.indexOf('--out');
 if (at < 0 || !process.argv[at + 1]) { console.error('package: --out <dir> is needed'); process.exit(2); }
 const out = resolve(process.argv[at + 1]);
 const exe = join(process.env.CARGO_TARGET_DIR ?? join(ROOT, 'target'), 'release', 'OpenCityBevy.exe');
-if (!existsSync(exe)) { console.error('package: build first (cargo build --release)'); process.exit(2); }
+if (!existsSync(exe)) { console.error('package: build first (node tools/build-release.mjs)'); process.exit(2); }
+const program = readFileSync(exe);
+if ([homedir(), homedir().replaceAll('\\', '/')].some(name => program.includes(name))) {
+  console.error('package: the program holds folder names of this PC; build it with node tools/build-release.mjs');
+  process.exit(2);
+}
 execFileSync(process.execPath, [join(ROOT, 'tools/fetch-assets.mjs'), '--check', '--only', 'city'], { stdio: 'inherit' });
 
 mkdirSync(join(out, 'assets'), { recursive: true });
@@ -56,14 +62,12 @@ Keep the assets folder beside the program.
   P                picture size: 320x180, 480x270, 640x360
   N                day, dusk, night
   V / B            vertex wobble / dithering on and off
-  R                back to free ground when stuck
+  U                back to the street when stuck
   H                hide the text
   F11              borderless fullscreen
   Esc              pause, free the mouse, quit
 
 A gamepad works too: sticks to move and look, triggers to drive.
-There is no traffic, police, mission, save or sound in this prototype.
-
 Licences: LICENSE-MIT, LICENSE-APACHE, PROVENANCE.md, THIRD-PARTY.txt.
 `.replace(/\n/g, '\r\n'));
 console.log(`package: ${out}`);

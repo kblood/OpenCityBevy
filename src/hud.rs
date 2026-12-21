@@ -178,7 +178,7 @@ pub fn draw(c: &mut Canvas, s: &Shown) {
             "SHIFT RUN   SPACE JUMP / HANDBRAKE",
             "F OR ENTER  GET IN / OUT",
             "P PIXEL SIZE   V WOBBLE   B DITHER",
-            "N DAY / DUSK / NIGHT   R UNSTUCK",
+            "N DAY / DUSK / NIGHT   U UNSTUCK",
             "F11 FULL SCREEN    H HIDE THIS TEXT",
         ]
         .iter()

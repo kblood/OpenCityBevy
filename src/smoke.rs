@@ -2,8 +2,9 @@
 //! pictures and a report. The exit code says whether everything on the way worked.
 
 use crate::{
-    game::{Game, Loader, Output, PICTURES, Stage},
+    game::{Game, Loader},
     look::HOURS,
+    stage::{Output, Stage},
 };
 use bevy::{
     input::{
@@ -18,6 +19,7 @@ use bevy::{
         renderer::{RenderAdapterInfo, RenderDevice},
         view::screenshot::{Screenshot, ScreenshotCaptured},
     },
+    time::TimeUpdateStrategy,
 };
 use serde_json::{Value, json};
 use std::{
@@ -30,7 +32,47 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub const FRAME: Duration = Duration::from_nanos(16_666_667);
+/// Automatic runs draw 30 frames a second, to spare the PC they run on. The game's ticks are the same at any rate.
+pub const FRAME: Duration = Duration::from_nanos(33_333_333);
+
+/// Sleeps at the end of a frame until the next one is due.
+#[derive(Resource, Clone, Copy, Debug)]
+pub struct Pace {
+    /// `None` lets the frames run free.
+    pub frame: Option<Duration>,
+    due: Option<Instant>,
+}
+impl Default for Pace {
+    fn default() -> Self {
+        Pace { frame: Some(FRAME), due: None }
+    }
+}
+impl Pace {
+    /// When to go on, at `now`. A late frame is not made up for by hurrying the next ones.
+    fn next(&mut self, now: Instant) -> Option<Instant> {
+        let Some(frame) = self.frame else {
+            self.due = None;
+            return None;
+        };
+        let due = self.due.map_or(now + frame, |d| d + frame).max(now);
+        self.due = Some(due);
+        Some(due)
+    }
+}
+fn keep_pace(mut pace: ResMut<Pace>) {
+    let now = Instant::now();
+    if let Some(due) = pace.next(now) {
+        std::thread::sleep(due - now);
+    }
+}
+
+/// For every run that plays by itself and draws.
+pub struct PacePlugin;
+impl Plugin for PacePlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Pace>().add_systems(Last, keep_pace);
+    }
+}
 
 static ERRORS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
@@ -104,7 +146,13 @@ enum Do {
     Hour(usize),
     Picture(usize),
     Shot(&'static str),
+    /// Four real seconds without the frame limit, turning once round at a place. Only these frames count as speed.
+    Speed {
+        name: &'static str,
+        at: Vec2,
+    },
 }
+const SPEED_SECONDS: f32 = 4.0;
 
 fn route() -> Vec<Do> {
     use Do::*;
@@ -196,6 +244,13 @@ fn route() -> Vec<Do> {
         Tap(KeyCode::Escape),
         Wait(0.2),
         Shot("21-paused-180"),
+        Tap(KeyCode::Escape),
+        Hour(0),
+        Speed { name: "spawn", at: v(238.0, 260.6) },
+        Speed { name: "downtown", at: v(302.0, 326.0) },
+        Speed { name: "midrise", at: v(-304.0, 308.0) },
+        Speed { name: "suburb", at: v(266.0, -277.0) },
+        Speed { name: "quay", at: v(606.0, 40.0) },
     ]
 }
 
@@ -214,7 +269,8 @@ pub struct Smoke {
     stuck: f32,
     checks: Vec<Value>,
     failed: bool,
-    times: Vec<(u32, f32)>,
+    /// Place and milliseconds of the frames without a limit.
+    times: Vec<(&'static str, f32)>,
     /// Frames over 33 ms, and what was going on.
     slow: Vec<Value>,
     last: Option<Instant>,
@@ -274,6 +330,8 @@ fn hands(
     mut mouse: MessageWriter<MouseMotion>,
     mut exit: MessageWriter<AppExit>,
     mut commands: Commands,
+    mut pace: ResMut<Pace>,
+    mut clock: ResMut<TimeUpdateStrategy>,
 ) {
     let smoke = &mut *smoke;
     if smoke.finished {
@@ -299,7 +357,7 @@ fn hands(
     }
     // The first frames after loading compile pipelines and upload meshes.
     smoke.settled += 1;
-    if smoke.settled < 90 {
+    if smoke.settled < 45 {
         return;
     }
 
@@ -315,15 +373,22 @@ fn hands(
         smoke.mark = game.focus();
         (smoke.peak, smoke.waypoint, smoke.stuck, smoke.shot_sent) = (0.0, 0, 0.0, false);
     }
-    // Pictures and jumps to a new place are not play; their frames are not measured.
-    let measured = !matches!(step, Do::Shot(_) | Do::Stand { .. } | Do::Beside(_) | Do::Picture(_) | Do::Hour(_));
-    if let Some(real) = real.filter(|_| measured && smoke.frames > 2) {
-        let ms = real.as_secs_f32() * 1000.0;
-        smoke.times.push((PICTURES[game.picture], ms));
+    let free = matches!(step, Do::Speed { .. });
+    let real = real.map_or(0.0, |r| r.as_secs_f32());
+    if let Do::Speed { name, .. } = step
+        && smoke.t > 0.5
+    {
+        // The first half second is spent on the jump to the place.
+        let ms = real * 1000.0;
+        smoke.times.push((name, ms));
         if ms > 33.0 {
-            smoke.slow.push(json!({ "ms": ms.round(), "step": format!("{step:?}"), "frame": smoke.frames }));
+            smoke.slow.push(json!({ "ms": ms.round(), "place": name, "frame": smoke.frames }));
         }
     }
+    // Without the limit the game runs on the real clock, so its load per second is what a player has.
+    pace.frame = (!free).then_some(FRAME);
+    *clock = if free { TimeUpdateStrategy::Automatic } else { TimeUpdateStrategy::ManualDuration(FRAME) };
+    let dt = if free { real } else { dt };
     smoke.t += dt;
     smoke.frames += 1;
     let t = smoke.t;
@@ -502,6 +567,13 @@ fn hands(
             game.eye.pitch = 0.05;
             done = true;
         }
+        Do::Speed { at, .. } => {
+            if first {
+                game.place(*at, 0.0);
+            }
+            out.turn = std::f32::consts::TAU / SPEED_SECONDS * dt;
+            done = t > SPEED_SECONDS + 0.5;
+        }
         Do::Tap(key) => {
             if t < 0.1 {
                 out.keys.push(*key);
@@ -614,6 +686,12 @@ fn finish(
     let errors = errors();
     smoke.check("errors", errors.is_empty(), format!("{} logged", errors.len()));
     let all: Vec<f32> = smoke.times.iter().map(|t| t.1).collect();
+    let mut places: Vec<&str> = smoke.times.iter().map(|t| t.0).collect();
+    places.dedup();
+    let by_place: serde_json::Map<String, Value> = places
+        .iter()
+        .map(|p| (p.to_string(), statistics(&smoke.times.iter().filter(|t| t.0 == *p).map(|t| t.1).collect::<Vec<_>>())))
+        .collect();
     let slow = statistics(&all);
     smoke.check("frame time", slow["p95Ms"].as_f64().is_some_and(|t| t < 16.7), format!("{slow}"));
     let mut slowest = std::mem::take(&mut smoke.slow);
@@ -626,8 +704,10 @@ fn finish(
         "pass": !smoke.failed,
         "seconds": smoke.started.elapsed().as_secs_f32(),
         "gpu": adapter.map(|a| json!({ "name": a.name, "backend": format!("{:?}", a.backend), "driver": a.driver_info })),
-        "frameTimeNote": "main loop and a finished GPU, no vsync, over the played steps",
+        "playedAtFps": (1.0 / FRAME.as_secs_f32()).round(),
+        "frameTimeNote": "main loop and a finished GPU, no vsync and no frame limit, only the speed part at the end of the route",
         "frameTimes": slow,
+        "frameTimesByPlace": by_place,
         "load": loader.map(|l| json!({ "seconds": l.seconds, "chunks": l.chunks, "triangles": l.triangles })),
         "solids": game.map(|g| g.solids.len()),
         "cars": game.map(|g| g.vehicles.len()),
@@ -665,7 +745,7 @@ impl Plugin for SmokePlugin {
             eprintln!("smoke: hung, giving up after {hard:?}");
             std::process::exit(3);
         });
-        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(FRAME))
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(FRAME))
             .insert_resource(Smoke {
                 dir: self.dir.clone(),
                 limit: self.limit,
@@ -689,7 +769,31 @@ impl Plugin for SmokePlugin {
                 settled: 0,
                 finished: false,
             })
+            .add_plugins(PacePlugin)
             .add_systems(First, hands);
         app.sub_app_mut(RenderApp).add_systems(Render, wait_for_gpu.after(RenderSystems::Render));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pace_is_thirty_frames_a_second_and_never_hurries_after_a_slow_one() {
+        let start = Instant::now();
+        let mut pace = Pace::default();
+        // Work of 5 ms a frame: the frames still start 33.3 ms apart.
+        let mut now = start;
+        for _ in 0..30 {
+            now = pace.next(now + Duration::from_millis(5)).unwrap();
+        }
+        let second = (now - start).as_secs_f32();
+        assert!((second - 1.0).abs() < 0.02, "{second}");
+        let late = now + Duration::from_millis(400);
+        assert_eq!(pace.next(late), Some(late));
+        assert_eq!(pace.next(late), Some(late + FRAME));
+        pace.frame = None;
+        assert_eq!(pace.next(late), None);
     }
 }
