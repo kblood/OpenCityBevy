@@ -1,0 +1,504 @@
+//! The lanes of the city and the ways through its junctions, read from `graph.json`.
+//!
+//! Points are (x, z). `right` of a direction is where the kerb is: people drive on the right.
+//!
+//! A *way* is a stretch a car may not stop on: a connector through a junction, or an *inner* lane that is shorter than a car
+//! between two junctions close together. Junctions joined by inner lanes work as one *cluster*. The other lanes are where
+//! cars queue; each ends at a line.
+
+use crate::wants::{Approach, Axis};
+use glam::Vec2;
+use serde::Deserialize;
+use std::collections::HashMap;
+
+/// Lanes shorter than this hold no car: whoever enters must also leave.
+pub const INNER: f32 = 12.0;
+/// Two ways closer than this cannot be driven at the same time.
+const REACH: f32 = 2.9;
+
+pub fn right_of(forward: Vec2) -> Vec2 {
+    Vec2::new(-forward.y, forward.x)
+}
+
+// ---- the file -----------------------------------------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(untagged)]
+pub enum RawPoint {
+    Named { x: f32, z: f32 },
+    Pair([f32; 2]),
+}
+impl From<RawPoint> for Vec2 {
+    fn from(p: RawPoint) -> Vec2 {
+        match p {
+            RawPoint::Named { x, z } => Vec2::new(x, z),
+            RawPoint::Pair([x, z]) => Vec2::new(x, z),
+        }
+    }
+}
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RawLane {
+    pub id: String,
+    pub kind: String,
+    pub from: String,
+    pub to: String,
+    pub path: Vec<RawPoint>,
+    pub speed_limit: f32,
+    pub class: String,
+    pub link: String,
+    pub lane_index: i32,
+    pub district: String,
+    pub turn: String,
+    pub u_turn: bool,
+    pub lane_shift: i32,
+    pub control: Option<[f32; 2]>,
+}
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct RawJunction {
+    pub id: String,
+    pub x: f32,
+    pub z: f32,
+    pub incoming: Vec<String>,
+    pub mode: String,
+}
+#[derive(Clone, Debug, Deserialize)]
+pub struct RawSpot {
+    pub id: String,
+    pub x: f32,
+    pub z: f32,
+}
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct RawWalk {
+    pub kind: String,
+    pub junction: Option<String>,
+    pub controlled: bool,
+    pub a: String,
+    pub b: String,
+}
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct RawWalks {
+    pub nodes: Vec<RawSpot>,
+    pub edges: Vec<RawWalk>,
+}
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Raw {
+    pub lanes: Vec<RawLane>,
+    pub intersections: Vec<RawJunction>,
+    pub walk: RawWalks,
+}
+
+// ---- a line to drive along ----------------------------------------------------------------------------------------------
+
+#[derive(Clone, Debug, Default)]
+pub struct Path {
+    points: Vec<Vec2>,
+    /// Distance from the start to each point.
+    upto: Vec<f32>,
+}
+impl Path {
+    pub fn new(mut points: Vec<Vec2>) -> Path {
+        points.dedup_by(|a, b| a.distance_squared(*b) < 1e-6);
+        let mut upto = vec![0.0; points.len()];
+        for i in 1..points.len() {
+            upto[i] = upto[i - 1] + points[i].distance(points[i - 1]);
+        }
+        Path { points, upto }
+    }
+    /// A bend from `a` to `b`, pulled towards `control`.
+    pub fn bend(a: Vec2, control: Vec2, b: Vec2) -> Path {
+        const N: usize = 16;
+        Path::new(
+            (0..=N)
+                .map(|i| {
+                    let t = i as f32 / N as f32;
+                    a.lerp(control, t).lerp(control.lerp(b, t), t)
+                })
+                .collect(),
+        )
+    }
+    pub fn length(&self) -> f32 {
+        self.upto.last().copied().unwrap_or(0.0)
+    }
+    /// Place and direction `s` metres from the start. Goes straight on past both ends.
+    pub fn sample(&self, s: f32) -> (Vec2, Vec2) {
+        let i = self.upto.partition_point(|&u| u <= s).clamp(1, self.points.len() - 1);
+        let (a, b) = (self.points[i - 1], self.points[i]);
+        let way = (b - a).normalize_or(Vec2::Y);
+        (a + way * (s - self.upto[i - 1]), way)
+    }
+    /// The nearest place on the line: distance from the start, and how far `p` is to the right of it.
+    pub fn project(&self, p: Vec2) -> (f32, f32) {
+        let (mut best, mut out) = (f32::INFINITY, (0.0, 0.0));
+        for i in 1..self.points.len() {
+            let (a, b) = (self.points[i - 1], self.points[i]);
+            let length = self.upto[i] - self.upto[i - 1];
+            let way = (b - a) / length;
+            let along = (p - a).dot(way).clamp(0.0, length);
+            let off = p - (a + way * along);
+            let far = off.length_squared();
+            if far < best {
+                best = far;
+                let side = off.dot(right_of(way));
+                out = (self.upto[i - 1] + along, far.sqrt().copysign(side));
+            }
+        }
+        out
+    }
+}
+
+// ---- the graph ----------------------------------------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Turn {
+    #[default]
+    Straight,
+    Left,
+    Right,
+}
+
+/// Road classes in order of importance at a junction without lights.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Class {
+    #[default]
+    Local,
+    Collector,
+    Downtown,
+    Arterial,
+}
+
+/// Where a way comes close to another way of its cluster.
+#[derive(Clone, Copy, Debug)]
+pub struct Zone {
+    pub with: usize,
+    /// From here to here, in metres along the way that has this zone.
+    pub from: f32,
+    pub to: f32,
+}
+
+#[derive(Clone, Debug)]
+pub struct Edge {
+    pub id: String,
+    pub path: Path,
+    pub limit: f32,
+    /// A lane of a street; otherwise a connector through a junction.
+    pub lane: bool,
+    /// Nobody may stop here.
+    pub way: bool,
+    /// Lanes: the junction at the end. Connectors: the one they cross.
+    pub junction: usize,
+    pub turn: Turn,
+    pub u_turn: bool,
+    pub shifts: bool,
+    pub class: Class,
+    pub district: String,
+    /// A lane's own; a connector has that of the lane it comes from.
+    pub approach: Approach,
+    pub next: Vec<usize>,
+    pub prev: Vec<usize>,
+    /// The lanes beside it that run the same way.
+    pub left: Option<usize>,
+    pub right: Option<usize>,
+    /// How far to the left the nearest lane against us runs, if there is no median between.
+    pub oncoming: Option<f32>,
+    /// It only leads to a place to turn round.
+    pub dead_end: bool,
+    /// Gives way at a junction without lights.
+    pub yields: bool,
+    /// Ways only.
+    pub zones: Vec<Zone>,
+}
+impl Edge {
+    pub fn length(&self) -> f32 {
+        self.path.length()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rule {
+    Signal,
+    /// Everybody stops, then goes in turn.
+    Stop,
+    Yield,
+}
+
+#[derive(Clone, Debug)]
+pub struct Crossroads {
+    pub id: String,
+    pub at: Vec2,
+    pub rule: Rule,
+    pub cluster: usize,
+    pub incoming: Vec<usize>,
+}
+
+/// A place where people cross the street.
+#[derive(Clone, Copy, Debug)]
+pub struct Crossing {
+    /// The signalled junction it belongs to.
+    pub junction: Option<usize>,
+    pub a: Vec2,
+    pub b: Vec2,
+    pub along: Axis,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Graph {
+    pub edges: Vec<Edge>,
+    pub junctions: Vec<Crossroads>,
+    /// The ways of each cluster.
+    pub clusters: Vec<Vec<usize>>,
+    pub crossings: Vec<Crossing>,
+}
+
+impl Graph {
+    pub fn read(text: &str) -> Result<Graph, String> {
+        let raw: Raw = serde_json::from_str(text).map_err(|e| format!("graph.json: {e}"))?;
+        Graph::new(&raw)
+    }
+
+    pub fn new(raw: &Raw) -> Result<Graph, String> {
+        let mut graph = Graph::default();
+        let mut junction_at = HashMap::new();
+        let mut ends_at = HashMap::new();
+        for (i, j) in raw.intersections.iter().enumerate() {
+            junction_at.insert(j.id.as_str(), i);
+            for lane in &j.incoming {
+                ends_at.insert(lane.as_str(), i);
+            }
+            let rule = match (j.mode.as_str(), j.incoming.len()) {
+                ("signal", _) => Rule::Signal,
+                ("stop", _) => Rule::Stop,
+                ("yield", _) => Rule::Yield,
+                (_, 4..) => Rule::Signal,
+                (_, 3) => Rule::Stop,
+                _ => Rule::Yield,
+            };
+            graph.junctions.push(Crossroads { id: j.id.clone(), at: Vec2::new(j.x, j.z), rule, cluster: i, incoming: vec![] });
+        }
+
+        // Lanes first, then connectors: they join the end of one lane to the start of another.
+        let (lanes, connectors): (Vec<_>, Vec<_>) = raw.lanes.iter().partition(|l| l.kind == "lane");
+        let (mut starts, mut ends) = (HashMap::new(), HashMap::new());
+        for l in lanes {
+            let path = Path::new(l.path.iter().map(|&p| p.into()).collect());
+            if path.length() <= 0.0 {
+                return Err(format!("lane {} has no length", l.id));
+            }
+            let Some(&junction) = ends_at.get(l.id.as_str()) else { return Err(format!("lane {} ends nowhere", l.id)) };
+            let i = graph.edges.len();
+            starts.insert(l.from.as_str(), i);
+            ends.insert(l.to.as_str(), i);
+            graph.junctions[junction].incoming.push(i);
+            graph.edges.push(Edge {
+                id: l.id.clone(),
+                approach: Approach::of(path.sample(path.length()).1),
+                way: path.length() < INNER,
+                path,
+                limit: l.speed_limit,
+                lane: true,
+                junction,
+                turn: Turn::Straight,
+                u_turn: false,
+                shifts: false,
+                class: match l.class.as_str() {
+                    "arterial" => Class::Arterial,
+                    "downtown" => Class::Downtown,
+                    "collector" => Class::Collector,
+                    _ => Class::Local,
+                },
+                district: l.district.clone(),
+                next: vec![],
+                prev: vec![],
+                left: None,
+                right: None,
+                oncoming: None,
+                dead_end: false,
+                yields: false,
+                zones: vec![],
+            });
+        }
+        for c in connectors {
+            let (Some(&from), Some(&to)) = (ends.get(c.from.as_str()), starts.get(c.to.as_str())) else {
+                return Err(format!("connector {} joins nothing", c.id));
+            };
+            let a = graph.edges[from].path.sample(graph.edges[from].length());
+            let b = graph.edges[to].path.sample(0.0);
+            let turn = match c.turn.as_str() {
+                "left" => Turn::Left,
+                "right" => Turn::Right,
+                _ => Turn::Straight,
+            };
+            let path = match c.control {
+                Some(k) if turn != Turn::Straight => Path::bend(a.0, k.into(), b.0),
+                _ => Path::new(vec![a.0, b.0]),
+            };
+            if path.length() <= 0.0 {
+                return Err(format!("connector {} has no length", c.id));
+            }
+            let i = graph.edges.len();
+            let entry = graph.edges[from].clone();
+            graph.edges[from].next.push(i);
+            graph.edges[to].prev.push(i);
+            graph.edges.push(Edge {
+                id: c.id.clone(),
+                path,
+                limit: c.speed_limit,
+                lane: false,
+                way: true,
+                turn,
+                u_turn: c.u_turn,
+                shifts: c.lane_shift != 0,
+                next: vec![to],
+                prev: vec![from],
+                left: None,
+                right: None,
+                ..entry
+            });
+        }
+        if let Some(stuck) = graph.edges.iter().find(|e| e.next.is_empty()) {
+            return Err(format!("there is no way on from {}", stuck.id));
+        }
+
+        graph.neighbours(raw);
+        graph.cluster();
+        graph.priorities();
+        for _ in 0..3 {
+            for i in 0..graph.edges.len() {
+                let dead = |n: &usize| graph.edges[*n].u_turn || graph.edges[*n].dead_end;
+                graph.edges[i].dead_end = graph.edges[i].next.iter().all(dead);
+            }
+        }
+        let spots: HashMap<&str, Vec2> = raw.walk.nodes.iter().map(|n| (n.id.as_str(), Vec2::new(n.x, n.z))).collect();
+        for w in raw.walk.edges.iter().filter(|w| w.kind == "crossing") {
+            if let (Some(&a), Some(&b)) = (spots.get(w.a.as_str()), spots.get(w.b.as_str())) {
+                let junction = w.junction.as_deref().and_then(|j| junction_at.get(j)).copied();
+                let junction = junction.filter(|&j| w.controlled && graph.junctions[j].rule == Rule::Signal);
+                graph.crossings.push(Crossing { junction, a, b, along: Approach::of(b - a).axis });
+            }
+        }
+        Ok(graph)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.edges.is_empty()
+    }
+
+    /// Lanes of the same piece of street that run the same way, and the nearest one that runs against it.
+    fn neighbours(&mut self, raw: &Raw) {
+        let mut streets: HashMap<&str, Vec<usize>> = HashMap::new();
+        for (i, l) in raw.lanes.iter().filter(|l| l.kind == "lane").enumerate() {
+            streets.entry(l.link.as_str()).or_default().push(i);
+        }
+        for (link, lanes) in streets {
+            for &i in &lanes {
+                if link.is_empty() {
+                    continue;
+                }
+                let (at, way) = self.edges[i].path.sample(self.edges[i].length() / 2.0);
+                let (mut left, mut right, mut against) = (None::<(f32, usize)>, None::<(f32, usize)>, None::<f32>);
+                for &j in lanes.iter().filter(|&&j| j != i) {
+                    let (s, _) = self.edges[j].path.project(at);
+                    let (there, other) = self.edges[j].path.sample(s);
+                    let side = (there - at).dot(right_of(way));
+                    if other.dot(way) > 0.9 {
+                        let slot = if side < 0.0 { &mut left } else { &mut right };
+                        if side.abs() < 5.0 && slot.is_none_or(|(d, _)| side.abs() < d) {
+                            *slot = Some((side.abs(), j));
+                        }
+                    } else if other.dot(way) < -0.9 && side < 0.0 && against.is_none_or(|d| -side < d) {
+                        against = Some(-side);
+                    }
+                }
+                let edge = &mut self.edges[i];
+                edge.left = left.map(|l| l.1);
+                edge.right = right.map(|r| r.1);
+                edge.oncoming = against.filter(|&d| d < 5.0);
+            }
+        }
+    }
+
+    /// Junctions joined by inner lanes become one, and every pair of ways in it learns where the two meet.
+    fn cluster(&mut self) {
+        let mut group: Vec<usize> = (0..self.junctions.len()).collect();
+        for e in self.edges.iter().filter(|e| e.lane && e.way) {
+            if let Some(&before) = e.prev.first() {
+                let (a, b) = (group[self.edges[before].junction], group[e.junction]);
+                group.iter_mut().filter(|g| **g == b).for_each(|g| *g = a);
+            }
+        }
+        let mut names = group.clone();
+        names.sort_unstable();
+        names.dedup();
+        self.clusters = vec![vec![]; names.len()];
+        for (j, g) in self.junctions.iter_mut().zip(&group) {
+            j.cluster = names.binary_search(g).unwrap_or(0);
+        }
+        for (i, e) in self.edges.iter().enumerate().filter(|(_, e)| e.way) {
+            self.clusters[self.junctions[e.junction].cluster].push(i);
+        }
+        for ways in &self.clusters {
+            for &a in ways {
+                let mut zones = vec![];
+                for &b in ways {
+                    // Two ways out of one lane share their start: there the cars follow each other.
+                    if a == b || self.edges[a].prev == self.edges[b].prev || self.follows(a, b) || self.follows(b, a) {
+                        continue;
+                    }
+                    let (pa, pb) = (&self.edges[a].path, &self.edges[b].path);
+                    let steps = (pa.length() / 0.5).ceil() as usize;
+                    let mut met: Option<(f32, f32)> = None;
+                    for k in 0..=steps {
+                        let s = pa.length() * k as f32 / steps as f32;
+                        if pb.project(pa.sample(s).0).1.abs() < REACH {
+                            met = Some((met.map_or(s, |m| m.0), s));
+                        }
+                    }
+                    if let Some((from, to)) = met {
+                        zones.push(Zone { with: b, from, to });
+                    }
+                }
+                self.edges[a].zones = zones;
+            }
+        }
+    }
+    fn follows(&self, a: usize, b: usize) -> bool {
+        self.edges[a].next.contains(&b)
+    }
+
+    /// Who gives way where there are no lights: the lesser road, and the road that ends at a T.
+    fn priorities(&mut self) {
+        for j in 0..self.junctions.len() {
+            let lanes = &self.junctions[j].incoming;
+            let best = lanes.iter().map(|&l| self.edges[l].class).max().unwrap_or_default();
+            let straight = |l: usize| self.edges[l].next.iter().any(|&n| self.edges[n].turn == Turn::Straight);
+            let through = lanes.iter().any(|&l| straight(l));
+            let yields: Vec<usize> =
+                lanes.iter().copied().filter(|&l| self.edges[l].class < best || (through && !straight(l))).collect();
+            for l in yields {
+                self.edges[l].yields = true;
+                for n in self.edges[l].next.clone() {
+                    self.edges[n].yields = true;
+                }
+            }
+        }
+    }
+
+    /// The nearest lane to a place that runs `way`, within `reach` metres: the lane, the distance along it and to its right.
+    pub fn nearest(&self, at: Vec2, way: Option<Vec2>, reach: f32) -> Option<(usize, f32, f32)> {
+        let mut best = None;
+        for (i, e) in self.edges.iter().enumerate().filter(|(_, e)| e.lane && !e.way) {
+            let (s, side) = e.path.project(at);
+            if side.abs() > reach || best.is_some_and(|(_, _, b): (usize, f32, f32)| b.abs() <= side.abs()) {
+                continue;
+            }
+            if way.is_none_or(|w| e.path.sample(s).1.dot(w) > 0.3) {
+                best = Some((i, s, side));
+            }
+        }
+        best
+    }
+}
