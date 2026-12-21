@@ -222,9 +222,10 @@ impl Bike {
         self.lean_wish += (wish * spec.max_lean * balancing - self.lean_wish).clamp(-most, most);
         let target = if self.foot_down { FOOT_LEAN } else { self.lean_wish };
 
-        // Loads on the wheels. The rider moves back under throttle and forward under brakes.
-        let shift = 0.17 * brakes[0] - 0.18 * throttle;
-        let height = spec.centre.y + 0.09 * throttle.max(brakes[0]);
+        // Loads on the wheels. The rider moves forward under brakes, and back as hard as the bike pulls.
+        let pull = throttle * (spec.peak_power / (mass * 195.0)).min(1.0);
+        let shift = 0.17 * brakes[0] - 0.18 * pull;
+        let height = spec.centre.y + 0.09 * pull.max(brakes[0]);
         let transfer = (weight * shift - mass * self.ahead * height) / span;
         let mut front_load = (weight * rear_arm / span + transfer).clamp(0.0, weight) * (1.0 - smooth(0.001, 0.018, self.pitch));
         let mut rear_load = (weight - front_load) * (1.0 - smooth(0.001, 0.018, -self.pitch));
