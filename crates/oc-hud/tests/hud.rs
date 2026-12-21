@@ -1,0 +1,675 @@
+//! The rules, the layout at every picture size, and the screens as pictures.
+//!
+//! `OC_HUD_PICTURES=<folder>` writes every screen as a PNG there; `OC_CITY=<export folder>` uses the real city for them.
+
+use glam::Vec2;
+use oc_city::export::{Bounds, BoxRow, City, Rect, Tile};
+use oc_hud::{
+    bindings::{Bindings, CAR, Capture, Caught, Chord, Controls, DOINGS, Did, FOOT, MENU, SIDES, Side},
+    canvas::{Area, BLUE, Canvas, letter, width, wrap},
+    city_map::{CityMap, District, NORTH},
+    feed::Feed,
+    gps::{Gps, Roads},
+    pages::{Desk, Do, Look, MapShown, MapView, Nav, Page, Pages, Row, SaveSlot, Sheet, draw_down, draw_loading, map_places},
+    settings::{self, Settings},
+    tips::{HINT, Moment, TIPS, Tips},
+    view::*,
+};
+use std::{path::Path, time::Instant};
+
+const SIZES: [(i32, i32); 3] = [(320, 180), (480, 270), (640, 360)];
+
+/// Six blocks by six, 80 m each, with houses and four kinds of streets.
+fn small_city() -> CityMap {
+    let mut tile = Tile {
+        key: "0,0".into(),
+        bounds: Bounds { min_x: -240.0, min_z: -240.0, max_x: 240.0, max_z: 240.0 },
+        roads: Vec::new(),
+        slabs: Vec::new(),
+        flats: Vec::new(),
+        boxes: Vec::new(),
+        trees: Vec::new(),
+        facades: Vec::new(),
+        sites: 0,
+        props: Vec::new(),
+        lamps: Vec::new(),
+        signal_poles: Vec::new(),
+    };
+    for i in -3..3 {
+        let at = i as f32 * 80.0;
+        let half = [7.0, 4.0, 5.0][i.unsigned_abs() as usize % 3];
+        let kind = [0, 3, 2][i.unsigned_abs() as usize % 3];
+        tile.roads.push(Rect { x0: at - half, z0: -240.0, x1: at + half, z1: 240.0, kind });
+        tile.roads.push(Rect { x0: -240.0, z0: at - half, x1: 240.0, z1: at + half, kind });
+        for j in -3..3 {
+            let (x, z) = (at + 40.0, j as f32 * 80.0 + 40.0);
+            tile.slabs.push(Rect { x0: x - 32.0, z0: z - 32.0, x1: x + 32.0, z1: z + 32.0, kind: 0 });
+            for (dx, w) in [(-14.0, 22.0), (14.0, 18.0)] {
+                let size = [w, 20.0, 30.0];
+                tile.boxes.push(BoxRow { centre: [x + dx, 10.0, z], size, yaw: 0.0, pitch: 0.0, colour: 0, flags: 0, facade: -1 });
+            }
+        }
+    }
+    let mut map = CityMap::of(&City { tiles: vec![tile], parking: Vec::new(), spawn: [0.0; 3], spawn_yaw: 0.0 });
+    map.districts =
+        vec![District { id: "downtown".into(), polygon: vec![[-240.0, -240.0], [240.0, -240.0], [240.0, 240.0], [-240.0, 240.0]] }];
+    map
+}
+
+/// A one-way ring, 200 m a side, driven east, south, west and north again.
+fn ring() -> Roads {
+    let lane = |from: &str, to: &str, a: [i32; 2], b: [i32; 2]| {
+        format!(
+            r#"{{"kind":"lane","from":"{from}","to":"{to}","path":[{{"x":{},"z":{}}},{{"x":{},"z":{}}}],"speedLimit":10}}"#,
+            a[0], a[1], b[0], b[1]
+        )
+    };
+    let lanes = [
+        lane("a", "b", [0, 0], [200, 0]),
+        lane("b", "c", [200, 0], [200, 200]),
+        lane("c", "d", [200, 200], [0, 200]),
+        lane("d", "a", [0, 200], [0, 0]),
+    ];
+    Roads::parse(format!(r#"{{"lanes":[{}]}}"#, lanes.join(",")).as_bytes()).unwrap()
+}
+
+const LONG: &str =
+    "Køb blåbærgrød på Ærø Street, then follow the señora to the niño's garage without being seen by anybody at all, ¿de acuerdo?";
+
+/// Every part at its fullest.
+fn full(w: i32, h: i32, city_at: Vec2, route: &[Vec2]) -> Shown {
+    let bindings = Bindings::default();
+    let marks = [
+        (Icon::Goal, 60.0, -40.0),
+        (Icon::Shop, -25.0, 12.0),
+        (Icon::Police, 30.0, 25.0),
+        (Icon::Enemy, -12.0, -30.0),
+        (Icon::Garage, 300.0, 40.0),
+        (Icon::Car, 10.0, 44.0),
+    ]
+    .map(|(icon, x, z)| Mark { at: city_at + Vec2::new(x, z), icon, far: true });
+    let search = Search { at: city_at + Vec2::new(20.0, 10.0), radius: 30.0, ink: BLUE };
+    Shown {
+        map: Some(SmallMap::new(
+            Places::of(w, h).map,
+            SmallMapInput {
+                at: city_at,
+                look: Vec2::new(0.4, -0.9),
+                face: Vec2::new(1.0, -0.2),
+                radius: map_radius(12.0, city_at, Some(search)),
+                round: true,
+                turning: true,
+                marks: &marks,
+                route: &mut route.iter().copied(),
+                route_ink: ROUTE_GOAL,
+                search: Some(search),
+            },
+        )),
+        vitals: Some(Vitals { health: 64, armour: 45, flash: false }),
+        stars: Stars { lit: 3, dark: false, grey: false, eye: Some(7), seen: false },
+        money: Money { cash: dollars(1_234_567), change: "+$250".into(), gain: true },
+        gun: Gun { name: "Halberd pump shotgun".into(), count: "8 / 120".into(), warn: false },
+        goal: GoalShown {
+            text: "Lose the police and bring the van to the harbour garage".into(),
+            time: "1:05".into(),
+            hurry: false,
+            count: "2 / 5".into(),
+        },
+        notice: NoticeShown { text: "Mission passed".into(), big: true },
+        aim: Aim { gap: Some(6), hit: true, kill: false, hurt: vec![(3, 2), (9, 3)] },
+        tip: TipShown { title: "Shops".into(), text: bindings.say(TIPS[3].text, Side::Keys), hint: bindings.say(HINT, Side::Keys) },
+        bar: Some(BarShown { text: "A witness calls the police".into(), fill: 60, good: false }),
+        prompt: "F  STEAL THE MOTE HATCH".into(),
+        line: LineShown {
+            who: "Mrs. Østergård".into(),
+            text: "You are late. The car is round the corner, and the keys are in it. Drive carefully!".into(),
+        },
+        dash: Some(Dash { speed: 128, gear: '3', shape: 55 }),
+    }
+}
+
+// ---- the layout ---------------------------------------------------------------------------------------------------------
+
+#[test]
+fn places_stay_apart_at_every_size() {
+    for (w, h) in SIZES {
+        let all = Places::of(w, h).all();
+        for (i, (name, a)) in all.iter().enumerate() {
+            assert!(a.inside(&Area::new(0, 0, w, h)) && a.w > 0 && a.h > 0, "{name} at {w}x{h}: {a:?}");
+            for (other, b) in &all[i + 1..] {
+                assert!(!a.meets(b), "{name} {a:?} and {other} {b:?} meet at {w}x{h}");
+            }
+        }
+    }
+}
+
+#[test]
+fn no_part_draws_outside_its_place() {
+    let city = small_city();
+    let long = || LONG.to_owned();
+    for (w, h) in SIZES {
+        let base = full(w, h, Vec2::ZERO, &[Vec2::ZERO, Vec2::new(0.0, -80.0), Vec2::new(900.0, -80.0)]);
+        let wide = Shown {
+            goal: GoalShown { text: long(), ..base.goal.clone() },
+            notice: NoticeShown { text: long(), big: true },
+            gun: Gun { name: long(), ..base.gun.clone() },
+            tip: TipShown { text: long(), ..base.tip.clone() },
+            bar: base.bar.clone().map(|b| BarShown { text: long(), ..b }),
+            prompt: long(),
+            line: LineShown { who: "Somebody with a name".into(), text: long() },
+            aim: Aim { gap: Some(40), ..base.aim.clone() },
+            ..base.clone()
+        };
+        let p = Places::of(w, h);
+        macro_rules! alone {
+            ($($field:ident $place:ident),*) => { $(
+                for shown in [&base, &wide] {
+                    let one = Shown { $field: shown.$field.clone(), ..Default::default() };
+                    let mut c = Canvas::new(w as usize, h as usize);
+                    draw(&mut c, &city, &one, None);
+                    let dots: Vec<(i32, i32)> = (0..w * h).filter(|i| c.dots[*i as usize * 4 + 3] > 0).map(|i| (i % w, i / w)).collect();
+                    assert!(!dots.is_empty(), "{} is not drawn", stringify!($field));
+                    if let Some((x, y)) = dots.iter().find(|d| !p.$place.holds(d.0, d.1)) {
+                        panic!("{} draws at {x}, {y} outside {:?} at {w}x{h}", stringify!($field), p.$place);
+                    }
+                }
+            )* };
+        }
+        alone!(map map, vitals vitals, stars stars, money money, gun gun, goal goal, notice notice, aim aim, tip tip, bar bar, prompt prompt, line lines, dash dash);
+    }
+}
+
+#[test]
+fn only_what_changed_is_drawn_again() {
+    let city = small_city();
+    let mut c = Canvas::new(640, 360);
+    let first = full(640, 360, Vec2::ZERO, &[]);
+    assert_eq!(draw(&mut c, &city, &first, None), 13);
+    c.dirty = None;
+    assert_eq!(draw(&mut c, &city, &first, Some(&first)), 0);
+    assert_eq!(c.dirty, None);
+    let next = Shown { money: Money { cash: "$5".into(), ..Default::default() }, ..first.clone() };
+    assert_eq!(draw(&mut c, &city, &next, Some(&first)), 1);
+    let place = Places::of(640, 360).money;
+    assert_eq!(c.dirty, Some((place.y as usize, (place.y + place.h) as usize)));
+}
+
+#[test]
+fn every_letter_in_use_has_a_shape() {
+    let mut text: String = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 .,:;!?'\"-+*/\\()[]%$&#=<>_`…↑↓".into();
+    text += "ÆØÅæøåÉéÁáÍíÓóÚúÜüÑñ¿¡";
+    text += LONG;
+    for t in &TIPS {
+        text += &Bindings::default().say(t.text, Side::Keys);
+    }
+    for d in &DOINGS {
+        text += d.name;
+        SIDES.iter().for_each(|s| text += &d.first(*s).label());
+    }
+    let missing: String = text.chars().filter(|c| letter(*c) == letter('\u{1}')).collect();
+    assert_eq!(missing, "");
+    assert!(wrap(LONG, 100).iter().all(|l| width(l) <= 100));
+    assert_eq!(wrap(LONG, 100).join(" "), LONG);
+}
+
+// ---- keys ---------------------------------------------------------------------------------------------------------------
+
+fn held(down: &[&'static str], just: &[&'static str], up: &[&'static str]) -> Controls {
+    Controls { down: down.to_vec(), just: just.to_vec(), up: up.to_vec() }
+}
+
+#[test]
+fn the_first_keys_do_not_clash_and_can_be_read() {
+    let b = Bindings::default();
+    for d in &DOINGS {
+        for side in SIDES {
+            assert_eq!(b.clashes(d.id, side), Vec::<&str>::new(), "{} {side:?}", d.id);
+            assert_eq!(Chord::parse(&d.first(side).to_string()), Ok(d.first(side)));
+        }
+    }
+    let mut did = Did::default();
+    let mut b = b;
+    b.read(FOOT, [&held(&["W", "Shift", "F"], &["F"], &[]), &held(&["Pad.RT"], &["Pad.RT"], &[])], &mut did);
+    assert_eq!((did.down.len(), did.just.len()), (4, 2), "{did:?}");
+    assert!(did.is("forward") && did.is("run") && did.now("enter") && did.now("fire"));
+    b.read(CAR, [&held(&[], &[], &[]), &held(&["Pad.RT"], &["Pad.RT"], &[])], &mut did);
+    assert_eq!(did.just, ["gas"]);
+    b.read(MENU, [&held(&["Escape"], &["Escape"], &[]), &Controls::default()], &mut did);
+    assert!(did.now("cancel") && did.now("pause") && !did.is("enter"));
+}
+
+#[test]
+fn two_keys_together_win_over_one() {
+    let mut b = Bindings::default();
+    let none = Controls::default();
+    let mut did = Did::default();
+    assert!(b.set("phone", Side::Keys, Chord::parse("Ctrl+F").unwrap()));
+    assert!(b.set("crouch", Side::Keys, Chord::parse("Ctrl").unwrap()));
+    b.read(FOOT, [&held(&["Ctrl"], &["Ctrl"], &[]), &none], &mut did);
+    assert!(!did.now("crouch"), "it may still become Ctrl+F");
+    b.read(FOOT, [&held(&["Ctrl", "F"], &["F"], &[]), &none], &mut did);
+    assert_eq!(did.just, ["phone"], "not enter, although F is its key");
+    b.read(FOOT, [&held(&[], &[], &["Ctrl"]), &none], &mut did);
+    assert!(did.just.is_empty(), "letting go after a chord does nothing");
+    b.read(FOOT, [&held(&["Ctrl"], &["Ctrl"], &[]), &none], &mut did);
+    b.read(FOOT, [&held(&[], &[], &["Ctrl"]), &none], &mut did);
+    assert_eq!(did.just, ["crouch"], "a tap alone counts");
+
+    b.set("horn", Side::Keys, Chord::parse("L").unwrap());
+    assert_eq!(b.clashes("horn", Side::Keys), ["Headlights"]);
+    assert!(!b.set("up", Side::Keys, Chord::parse("L").unwrap()), "menu keys stay");
+    let (again, problems) = Bindings::from_json(&b.to_json());
+    assert_eq!(problems, Vec::<String>::new());
+    assert!(DOINGS.iter().all(|d| SIDES.iter().all(|s| again.get(d.id, *s) == b.get(d.id, *s))));
+}
+
+#[test]
+fn a_new_key_is_caught() {
+    let none = Controls::default();
+    let mut c = Capture::new("horn", Side::Keys);
+    assert_eq!(c.step([&none, &held(&["Pad.South"], &["Pad.South"], &[])]), Caught::Waiting);
+    assert_eq!(c.step([&held(&["Shift"], &["Shift"], &[]), &none]), Caught::Waiting);
+    assert_eq!(c.step([&held(&["Shift", "G"], &["G"], &[]), &none]), Caught::Chord(Chord::parse("Shift+G").unwrap()));
+    let mut c = Capture::new("horn", Side::Pad);
+    assert_eq!(c.step([&held(&["Escape"], &["Escape"], &[]), &none]), Caught::Cancelled);
+}
+
+#[test]
+fn hints_name_the_players_own_keys() {
+    let mut b = Bindings::default();
+    assert_eq!(b.rekey("F  GET IN", Side::Keys, FOOT), "F  GET IN");
+    assert_eq!(b.rekey("HOLD F  JACK THE VAN", Side::Pad, FOOT), "HOLD Y  JACK THE VAN");
+    b.set("enter", Side::Keys, Chord::parse("G").unwrap());
+    assert_eq!(b.rekey("F  GET IN", Side::Keys, FOOT), "G  GET IN");
+    assert_eq!(b.rekey("A shop, closed", Side::Keys, FOOT), "A shop, closed");
+    assert_eq!(b.say("{enter} and {save}{", Side::Pad), "Y and F5{", "no pad button: the key is named");
+}
+
+#[test]
+fn a_bad_settings_file_costs_nothing_else() {
+    let text = r#"{"settings":{"picture":99,"volume":200,"mouse":0,"invert":true},
+        "controls":{"keys":{"horn":"G","enter":"Pad.A","nothing":"X","jump":7},"pad":{"horn":"Pad.LB+Pad.South"}}}"#;
+    let (s, b, problems) = settings::parse(text);
+    assert_eq!((s.picture, s.volume, s.mouse, s.invert, s.subtitles), (2, 10, 1, true, true));
+    assert_eq!((b.label("horn", Side::Keys), b.label("horn", Side::Pad)), ("G".into(), "LB+A".into()));
+    assert_eq!((b.label("enter", Side::Keys), problems.len()), ("F".into(), 3), "{problems:?}");
+    let (s, _, problems) = settings::parse("{ broken");
+    assert_eq!((s, problems.len()), (Settings::default(), 1));
+}
+
+// ---- the route ----------------------------------------------------------------------------------------------------------
+
+#[test]
+fn routes_keep_to_one_way_lanes() {
+    let roads = ring();
+    let ahead = roads.plan(Vec2::new(50.0, 2.0), None, Vec2::new(150.0, 0.0)).unwrap();
+    assert!((ahead.length() - 100.0).abs() < 6.0, "{}", ahead.length());
+    let round = roads.plan(Vec2::new(150.0, 2.0), None, Vec2::new(50.0, 0.0)).unwrap();
+    assert!((round.length() - 700.0).abs() < 12.0, "{}", round.length());
+    assert!(Roads::default().plan(Vec2::ZERO, None, Vec2::ONE).is_none());
+}
+
+#[test]
+fn the_route_shrinks_is_planned_again_and_ends() {
+    let roads = ring();
+    let mut gps = Gps::default();
+    let mission = Some(Vec2::new(200.0, 150.0));
+    assert!(!gps.step(&roads, Vec2::new(10.0, 0.0), None, mission, 0.0));
+    let whole = gps.route.as_ref().unwrap().left();
+    gps.step(&roads, Vec2::new(110.0, 0.0), None, mission, 1.0);
+    assert!((whole - gps.route.as_ref().unwrap().left() - 100.0).abs() < 2.0);
+    // The player's own marker goes first, and is reached.
+    gps.marker = Some(Vec2::new(150.0, 200.0));
+    gps.step(&roads, Vec2::new(110.0, 0.0), None, mission, 2.0);
+    assert!(gps.describe().starts_with("Marker, "), "{}", gps.describe());
+    // Straight across the block: off the line, so there is a new one.
+    gps.step(&roads, Vec2::new(195.0, 120.0), None, mission, 4.0);
+    assert!((gps.route.as_ref().unwrap().left() - 130.0).abs() < 10.0);
+    assert!(gps.step(&roads, Vec2::new(152.0, 199.0), None, mission, 5.0));
+    assert_eq!(gps.marker, None);
+    gps.step(&roads, Vec2::new(152.0, 199.0), None, None, 6.0);
+    assert_eq!((gps.route.is_none(), gps.describe()), (true, String::new()));
+}
+
+// ---- pages --------------------------------------------------------------------------------------------------------------
+
+fn saves() -> Vec<SaveSlot> {
+    [("3", "Day 4, 16:20", "$12,480", true), ("2", "Day 3, 09:05", "$6,100", true), ("1", "Day 1, 11:00", "damaged", false)]
+        .map(|(id, text, right, good)| SaveSlot { id: id.into(), text: text.into(), right: right.into(), good })
+        .to_vec()
+}
+
+#[test]
+fn pages_open_change_things_and_close() {
+    let (mut settings, mut bindings, saves) = (Settings::default(), Bindings::default(), saves());
+    let mut pages = Pages::default();
+    macro_rules! press {
+        ($nav:expr, $saves:expr) => {
+            pages.press($nav, &mut Desk { settings: &mut settings, bindings: &mut bindings, saves: $saves, no_save: "" })
+        };
+    }
+    pages.show(Page::Title);
+    assert_eq!(press!(Nav::Accept, &[]), None, "nothing to continue");
+    assert_eq!(press!(Nav::Accept, &saves), Some(Do::Continue));
+    assert_eq!(press!(Nav::Cancel, &saves), None, "the title stays");
+    press!(Nav::Down, &saves);
+    assert_eq!(press!(Nav::Accept, &saves), Some(Do::NewGame));
+    press!(Nav::Down, &saves);
+    press!(Nav::Accept, &saves);
+    assert_eq!(pages.open(), Some(Page::Load));
+    press!(Nav::Down, &saves);
+    assert_eq!(press!(Nav::Accept, &saves), Some(Do::Load("2".into())));
+
+    pages.close_all();
+    pages.show(Page::Pause);
+    pages.show(Page::Settings);
+    assert_eq!(press!(Nav::Less, &saves), Some(Do::Changed));
+    assert_eq!(settings.picture, 1);
+    press!(Nav::Accept, &saves);
+    press!(Nav::Accept, &saves);
+    assert_eq!(settings.picture, 0, "round and round");
+    assert_eq!(press!(Nav::Less, &saves), None, "already the smallest");
+    assert_eq!(press!(Nav::Cancel, &saves), None);
+    assert_eq!(press!(Nav::Cancel, &saves), Some(Do::Resume));
+    assert_eq!(pages.open(), None);
+
+    pages.show(Page::Controls);
+    press!(Nav::Accept, &saves);
+    assert!(pages.capture.is_some());
+    let mut desk = Desk { settings: &mut settings, bindings: &mut bindings, saves: &saves, no_save: "" };
+    assert_eq!(pages.caught(Caught::Chord(Chord::parse("I").unwrap()), &mut desk), Some(Do::Changed));
+    assert_eq!((bindings.label("forward", Side::Keys), pages.capture.is_none()), ("I".into(), true));
+}
+
+#[test]
+fn lists_fit_and_can_be_clicked_at_every_size() {
+    let (mut settings, mut bindings) = (Settings::default(), Bindings::default());
+    let saves = saves();
+    let desk = Desk { settings: &mut settings, bindings: &mut bindings, saves: &saves, no_save: "" };
+    for (w, h) in SIZES {
+        for page in [Page::Title, Page::Pause, Page::Settings, Page::Controls] {
+            let mut pages = Pages::default();
+            pages.show(page);
+            let count = pages.sheet(&desk).unwrap().rows.len();
+            for row in 0..count {
+                pages.point(row, None);
+                let sheet = pages.sheet(&desk).unwrap();
+                let p = sheet.places(w, h);
+                assert!(p.panel.inside(&Area::new(0, 0, w, h)), "{page:?} at {w}x{h}: {:?}", p.panel);
+                assert!(p.rows.iter().all(|a| a.inside(&p.panel)));
+                let a = p.rows[row - p.first];
+                if !sheet.rows[row].greyed {
+                    assert_eq!(sheet.click(w, h, (a.x + 5, a.y + 5)).map(|c| c.0), Some(row));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_big_map_zooms_at_the_mouse_and_keeps_a_marker() {
+    let city = small_city();
+    let (w, h) = (480, 270);
+    let mut map = MapView { centre: Vec2::new(20.0, 10.0), scale: 1.0 };
+    let at = (100, 90);
+    let under = map.world(at, w, h);
+    map.zoom(2.0, Some(at), w, h);
+    assert!(map.world(at, w, h).distance(under) < 1e-3);
+    let mut marker = None;
+    map.mark(&mut marker, at, w, h);
+    assert!(marker.unwrap().distance(under) < 1e-3);
+    map.mark(&mut marker, (103, 91), w, h);
+    assert_eq!(marker, None, "a second click takes it away");
+    map.zoom(0.001, None, w, h);
+    map.pan(Vec2::new(1e6, 0.0));
+    map.settle(&city, w, h);
+    assert_eq!(map.centre.x, 240.0);
+    assert!((map.scale - map_places(w, h).0.h as f32 / 480.0).abs() < 1e-4, "the whole city fits");
+}
+
+// ---- what waits its turn ------------------------------------------------------------------------------------------------
+
+#[test]
+fn notices_and_lines_take_turns() {
+    let mut f = Feed::default();
+    for (text, big) in [("one", false), ("two", false), ("one", false), ("passed", true)] {
+        f.notice(text, big);
+    }
+    let mut order = vec![f.first_notice().text];
+    for _ in 0..200 {
+        f.step(0.05);
+        if order.last() != Some(&f.first_notice().text) {
+            order.push(f.first_notice().text);
+        }
+    }
+    assert_eq!(order, ["one", "passed", "two", ""]);
+    f.say("Ann", "Hello there", 1.0);
+    f.say("", "Go", 0.0);
+    assert_eq!(f.first_line().who, "Ann");
+    f.step(1.1);
+    assert_eq!(f.first_line().text, "Go");
+    f.cash(100);
+    assert_eq!(f.money().change, "");
+    f.cash(1300);
+    f.cash(1250);
+    assert_eq!(f.money(), Money { cash: "$1,250".into(), change: "+$1,150".into(), gain: true });
+    assert_eq!((dollars(-1234567), clock(64.2)), ("-$1,234,567".into(), "1:05".into()));
+}
+
+#[test]
+fn tips_come_once_when_they_help_and_fit() {
+    let mut tips = Tips::default();
+    let calm = Moment::default();
+    assert_eq!(tips.step(1.0, &calm), None);
+    assert_eq!(tips.step(2.5, &calm).map(|t| t.id), Some("controls"));
+    assert_eq!(tips.step(0.1, &Moment { quiet: true, ..calm }), None);
+    assert_eq!(tips.step(9.0, &calm), None);
+    assert_eq!(tips.step(13.0, &Moment { by_car: true, wanted: true, ..calm }).map(|t| t.id), Some("wanted"));
+    tips.done("wanted");
+    tips.done("cars");
+    assert_eq!(tips.step(13.0, &Moment { by_car: true, wanted: true, ..calm }), None);
+    let mut again = Tips::from_json(&tips.to_json());
+    assert_eq!(again.step(4.0, &Moment { by_shop: true, ..calm }).map(|t| t.id), Some("shops"));
+
+    let place = Places::of(320, 180).tip;
+    for t in &TIPS {
+        for side in SIDES {
+            let lines = wrap(&Bindings::default().say(t.text, side), place.w - 7);
+            assert!(lines.len() as i32 <= (place.h - 13) / 10, "{} {side:?}: {lines:?}", t.id);
+        }
+    }
+}
+
+// ---- pictures -----------------------------------------------------------------------------------------------------------
+
+/// A PNG with stored, not packed, data: no outside crate needed for it.
+fn png(c: &Canvas) -> Vec<u8> {
+    let crc = |data: &[u8]| {
+        !data.iter().fold(!0u32, |mut r, b| {
+            r ^= *b as u32;
+            (0..8).for_each(|_| r = (r >> 1) ^ (0xEDB8_8320 & (r & 1).wrapping_neg()));
+            r
+        })
+    };
+    let mut raw = Vec::new();
+    for row in c.dots.chunks_exact(c.width * 4) {
+        raw.push(0);
+        // Over a street scene's middle grey-green, as the game would be behind it.
+        for d in row.chunks_exact(4) {
+            for (k, under) in [84u32, 96, 88].into_iter().enumerate() {
+                raw.push(((d[k] as u32 * d[3] as u32 + under * (255 - d[3] as u32)) / 255) as u8);
+            }
+        }
+    }
+    let mut packed = vec![0x78, 1];
+    let mut blocks = raw.chunks(65535).peekable();
+    while let Some(b) = blocks.next() {
+        packed.push(blocks.peek().is_none() as u8);
+        packed.extend((b.len() as u16).to_le_bytes());
+        packed.extend((!(b.len() as u16)).to_le_bytes());
+        packed.extend(b);
+    }
+    let (mut a, mut b) = (1u32, 0u32);
+    for d in &raw {
+        a = (a + *d as u32) % 65521;
+        b = (b + a) % 65521;
+    }
+    packed.extend((b << 16 | a).to_be_bytes());
+    let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+    let mut chunk = |name: &[u8], data: &[u8]| {
+        out.extend((data.len() as u32).to_be_bytes());
+        let body = [name, data].concat();
+        out.extend(&body);
+        out.extend(crc(&body).to_be_bytes());
+    };
+    let mut head = [(c.width as u32).to_be_bytes(), (c.height as u32).to_be_bytes()].concat();
+    head.extend([8, 2, 0, 0, 0]);
+    chunk(b"IHDR", &head);
+    chunk(b"IDAT", &packed);
+    chunk(b"IEND", &[]);
+    out
+}
+
+#[test]
+fn every_screen_is_drawn_quickly_enough() {
+    let real = std::env::var_os("OC_CITY").map(|folder| {
+        let folder = Path::new(&folder);
+        let t = Instant::now();
+        let mut map = CityMap::of(&City::read(folder).unwrap());
+        map.read_districts(folder);
+        let roads = Roads::read(folder).unwrap();
+        println!("city, map and roads read in {:.0} ms", t.elapsed().as_secs_f32() * 1000.0);
+        (map, roads)
+    });
+    let (city, roads, at, goal) = match real {
+        Some((map, roads)) => (map, roads, Vec2::new(40.0, -60.0), Vec2::new(420.0, -520.0)),
+        None => (small_city(), ring(), Vec2::new(10.0, 0.0), Vec2::new(150.0, 200.0)),
+    };
+    let t = Instant::now();
+    let route = roads.plan(at, None, goal).unwrap();
+    println!("route of {:.0} m planned in {:.2} ms", route.length(), t.elapsed().as_secs_f32() * 1000.0);
+
+    let folder = std::env::var_os("OC_HUD_PICTURES");
+    let save = |c: &Canvas, name: &str| {
+        assert!(c.dots.iter().any(|d| *d > 0), "{name} is empty");
+        if let Some(folder) = &folder {
+            std::fs::create_dir_all(folder).unwrap();
+            std::fs::write(Path::new(folder).join(format!("{name}-{}.png", c.height)), png(c)).unwrap();
+        }
+    };
+    let (mut settings, mut bindings, saves) = (Settings::default(), Bindings::default(), saves());
+    bindings.set("horn", Side::Keys, Chord::parse("L").unwrap());
+    for (w, h) in SIZES {
+        let mut c = Canvas::new(w as usize, h as usize);
+        let line: Vec<Vec2> = route.ahead().collect();
+        let mut shown = full(w, h, route.path[0], &line);
+        draw(&mut c, &city, &shown, None);
+        save(&c, "play-full");
+
+        // A usual moment on foot: no stars, no speed, nothing said.
+        let calm = Shown {
+            stars: Stars::default(),
+            goal: GoalShown { text: "Go to the harbour".into(), ..Default::default() },
+            notice: NoticeShown { text: "Kite FM - Slow Lane".into(), big: false },
+            aim: Aim::default(),
+            tip: TipShown::default(),
+            bar: None,
+            line: LineShown::default(),
+            dash: None,
+            ..shown.clone()
+        };
+        draw(&mut c, &city, &calm, None);
+        save(&c, "play-calm");
+
+        // The dearest usual frame: the turning map, speed and stars every time.
+        let frames = 200;
+        let t = Instant::now();
+        for i in 0..frames {
+            let next = Shown {
+                map: Some(SmallMap::new(
+                    Places::of(w, h).map,
+                    SmallMapInput {
+                        at: route.path[0] + Vec2::new(i as f32 * 0.4, 0.0),
+                        look: Vec2::from_angle(i as f32 * 0.03),
+                        face: NORTH,
+                        radius: 70.0,
+                        round: true,
+                        turning: true,
+                        marks: &[],
+                        route: &mut line.iter().copied(),
+                        route_ink: ROUTE_MARKER,
+                        search: Some(Search { at: route.path[0], radius: 50.0, ink: BLUE }),
+                    },
+                )),
+                dash: Some(Dash { speed: i, gear: '2', shape: 80 }),
+                stars: Stars { lit: 2, dark: i % 2 == 0, ..Default::default() },
+                ..shown.clone()
+            };
+            draw(&mut c, &city, &next, Some(&shown));
+            shown = next;
+        }
+        println!("{w}x{h}: {:.3} ms a frame with a turning map", t.elapsed().as_secs_f32() * 1000.0 / frames as f32);
+
+        for (page, row, name) in [
+            (Page::Title, 0, "title"),
+            (Page::Load, 1, "load"),
+            (Page::Pause, 0, "pause"),
+            (Page::Settings, 4, "settings"),
+            (Page::Controls, 20, "controls"),
+        ] {
+            let mut pages = Pages::default();
+            pages.show(page);
+            pages.point(row, Some(0));
+            let desk = Desk { settings: &mut settings, bindings: &mut bindings, saves: &saves, no_save: "" };
+            pages.sheet(&desk).unwrap().draw(&mut c);
+            save(&c, name);
+        }
+        let goods = [("First aid", "$60"), ("Vest", "$400"), ("Pistol rounds, box of 50", "$45"), ("Halberd pump shotgun", "$1,900")];
+        let shop = Sheet {
+            title: "Corner market".into(),
+            cash: "$1,250".into(),
+            rows: goods.map(|(t, r)| Row { text: t.into(), right: r.into(), greyed: r.len() > 5, ..Default::default() }).to_vec(),
+            chosen: 1,
+            note: "Stops most of what a bullet does, until it is worn out.".into(),
+            look: Look::Panel,
+            ..Default::default()
+        };
+        shop.draw(&mut c);
+        save(&c, "shop");
+
+        let mut view = MapView { centre: city.from + city.size / 2.0, scale: 0.0 };
+        for (scale, name) in [(0.0, "map-whole"), (0.9, "map-near")] {
+            view.scale = scale;
+            if scale > 0.0 {
+                view.centre = route.path[0];
+            }
+            view.settle(&city, w, h);
+            let marks = ICONS.iter().enumerate().map(|(i, (icon, _))| Mark {
+                at: route.path[0] + Vec2::new(i as f32 * 26.0 - 80.0, (i * i % 7) as f32 * 14.0 - 40.0),
+                icon: *icon,
+                far: true,
+            });
+            let map = MapShown {
+                view,
+                player: route.path[0],
+                face: Vec2::new(1.0, 0.3),
+                marks: marks.collect(),
+                route: line.clone(),
+                route_ink: ROUTE_MARKER,
+                search: Some(Search { at: route.path[0] + 50.0, radius: 80.0, ink: BLUE }),
+                status: "Downtown  -  Marker, 640 m".into(),
+                hint: Bindings::default().say("Click: marker  Wheel: zoom  Drag: move  {map}: back", Side::Keys),
+            };
+            let t = Instant::now();
+            map.draw(&mut c, &city);
+            println!("{w}x{h}: {name} in {:.2} ms", t.elapsed().as_secs_f32() * 1000.0);
+            save(&c, name);
+        }
+        draw_loading(&mut c, 0.6);
+        save(&c, "loading");
+        draw_down(&mut c, false, 8);
+        save(&c, "down");
+        draw_down(&mut c, true, 4);
+        save(&c, "arrested");
+    }
+}

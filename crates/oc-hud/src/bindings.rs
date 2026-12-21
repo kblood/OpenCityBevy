@@ -211,6 +211,7 @@ impl Did {
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
 pub struct Bindings {
     /// Only what differs from the defaults: keys, then pad.
     own: [BTreeMap<&'static str, Chord>; 2],
@@ -271,6 +272,20 @@ impl Bindings {
         out + rest
     }
 
+    /// Other systems write their hints with the first keys, such as `F  GET IN` or `HOLD F  JACK THE CAR`. This puts the
+    /// player's own key there.
+    pub fn rekey(&self, text: &str, side: Side, place: u8) -> String {
+        if text.contains('{') {
+            return self.say(text, side);
+        }
+        let (hold, rest) = ["HOLD ", "Hold "].iter().find_map(|h| Some((*h, text.strip_prefix(h)?))).unwrap_or(("", text));
+        let own = rest.split_once("  ").and_then(|(key, tail)| {
+            let d = DOINGS.iter().find(|d| d.place & place & PLAY != 0 && !key.is_empty() && d.keys.label() == key)?;
+            Some(format!("{hold}{}  {tail}", self.say(&format!("{{{}}}", d.id), side)))
+        });
+        own.unwrap_or_else(|| text.into())
+    }
+
     /// Other actions on the same control in a place both work. Two that are both fixed are meant that way.
     pub fn clashes(&self, id: &str, side: Side) -> Vec<&'static str> {
         let Some(a) = doing(id) else { return Vec::new() };
@@ -279,9 +294,7 @@ impl Bindings {
             .iter()
             .filter(|b| b.id != a.id && b.place & a.place != 0)
             .filter(|b| {
-                chords(a).iter().any(|(x, x_fixed)| {
-                    !x.is_none() && chords(b).iter().any(|(y, y_fixed)| x == y && !(*x_fixed && *y_fixed))
-                })
+                chords(a).iter().any(|(x, x_fixed)| !x.is_none() && chords(b).iter().any(|(y, y_fixed)| x == y && !(*x_fixed && *y_fixed)))
             })
             .map(|b| b.name)
             .collect()

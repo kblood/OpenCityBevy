@@ -9,6 +9,7 @@ pub const PICTURES: [u32; 3] = [180, 270, 360];
 pub const WOBBLES: [&str; 3] = ["Off", "Subtle", "Strong"];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
 #[serde(default)]
 pub struct Settings {
     /// Index into [`PICTURES`].

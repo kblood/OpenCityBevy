@@ -198,19 +198,12 @@ impl Pages {
     fn items(&self, page: Page, desk: &Desk) -> Vec<Item> {
         match page {
             Page::Title => vec![Item::Continue, Item::NewGame, Item::Load, Item::Settings, Item::Controls, Item::Quit],
-            Page::Pause => vec![
-                Item::Resume,
-                Item::Map,
-                Item::Save,
-                Item::Load,
-                Item::Settings,
-                Item::Controls,
-                Item::ToTitle,
-                Item::Quit,
-            ],
+            Page::Pause => vec![Item::Resume, Item::Map, Item::Save, Item::Load, Item::Settings, Item::Controls, Item::ToTitle, Item::Quit],
             Page::Load => (0..desk.saves.len()).map(Item::Slot).chain([Item::Back]).collect(),
             Page::Settings => SETS.iter().map(|s| Item::Set(*s)).chain([Item::Defaults, Item::Back]).collect(),
-            Page::Controls => (0..DOINGS.len()).filter(|i| on_page(&DOINGS[*i])).map(Item::Bind).chain([Item::Defaults, Item::Back]).collect(),
+            Page::Controls => {
+                (0..DOINGS.len()).filter(|i| on_page(&DOINGS[*i])).map(Item::Bind).chain([Item::Defaults, Item::Back]).collect()
+            }
             Page::Map => Vec::new(),
         }
     }
@@ -513,6 +506,8 @@ fn change(set: Set, s: &mut Settings, step: i32) -> bool {
 // ---- drawing a sheet ----------------------------------------------------------------------------------------------------
 
 const ROW: i32 = 11;
+/// How long a slider is.
+const SLIDER: i32 = 62;
 
 /// Where a sheet's parts stand, for drawing and for the mouse.
 #[derive(Clone, Debug, PartialEq)]
@@ -568,6 +563,18 @@ impl Sheet {
         let row = p.first + i;
         let column = (!self.rows[row].third.is_empty()).then_some((dot.0 >= p.columns[1] - 3) as usize);
         (!self.rows[row].greyed).then_some((row, column))
+    }
+
+    /// What a click on a dot means: the row, its column, and the key that does the same. Left of a slider's end is less.
+    pub fn click(&self, w: i32, h: i32, dot: (i32, i32)) -> Option<(usize, Option<usize>, Nav)> {
+        let (row, column) = self.at(w, h, dot)?;
+        let a = self.places(w, h).panel;
+        let nav = match self.rows[row].slider {
+            Some(part) if dot.0 < a.x + a.w - 13 - SLIDER + (SLIDER as f32 * part) as i32 => Nav::Less,
+            Some(_) => Nav::More,
+            None => Nav::Accept,
+        };
+        Some((row, column, nav))
     }
 
     pub fn draw(&self, c: &mut Canvas) {
@@ -642,13 +649,25 @@ impl Sheet {
         let end = a.x + a.w - 9;
         let mut room = end - a.x - 3;
         if let Some(part) = row.slider {
-            let bar = Area::new(end - 62, a.y + 3, 62, 5);
+            let bar = Area::new(end - SLIDER, a.y + 3, SLIDER, 5);
             c.rect(bar, DARK);
-            c.rect(Area::new(bar.x + 1, bar.y + 1, (60.0 * part) as i32, 3), if whole { WHITE } else { AMBER });
-            room -= 68;
+            c.rect(Area::new(bar.x + 1, bar.y + 1, ((SLIDER - 2) as f32 * part) as i32, 3), if whole { WHITE } else { AMBER });
+            room -= SLIDER + 6;
         } else if !row.right.is_empty() {
             let right = cut(&row.right, room * 6 / 10);
-            c.text(end - width(&right), y, &right, 1, if whole { on } else if row.greyed { FAINT } else { AMBER });
+            c.text(
+                end - width(&right),
+                y,
+                &right,
+                1,
+                if whole {
+                    on
+                } else if row.greyed {
+                    FAINT
+                } else {
+                    AMBER
+                },
+            );
             room -= width(&right) + 6;
         }
         let indent = row.text.chars().take_while(|c| *c == ' ').count() as i32 * 4;
@@ -710,11 +729,11 @@ pub fn draw_loading(c: &mut Canvas, part: f32) {
     c.rect(Area::new(bar.x + 2, bar.y + 2, (160.0 * part.clamp(0.0, 1.0)) as i32, 3), AMBER);
 }
 
-/// The player is down or in cuffs. `step` goes from 0 to 8 while the picture darkens.
+/// The player is down or in cuffs. `step` goes from 0 to 12 while the picture darkens; 12 is black.
 pub fn draw_down(c: &mut Canvas, arrested: bool, step: u8) {
     c.wipe(c.whole());
     let (w, h) = (c.width as i32, c.height as i32);
-    let cover = 20 * step.min(8) + 20;
+    let cover = 20 * step.min(12) + 15;
     c.rect(c.whole(), if arrested { [10, 16, 44, cover] } else { [40, 8, 8, cover] });
     let band = Area::new(0, h / 2 - 27, w, 54);
     c.rect(band, [8, 8, 14, 190]);

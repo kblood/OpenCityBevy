@@ -102,7 +102,9 @@ impl CityMap {
         struct Layout {
             districts: Vec<District>,
         }
-        if let Ok(layout) = fs::read(folder.join("layout.json")).map_err(|_| ()).and_then(|b| serde_json::from_slice::<Layout>(&b).map_err(|_| ())) {
+        if let Ok(layout) =
+            fs::read(folder.join("layout.json")).map_err(|_| ()).and_then(|b| serde_json::from_slice::<Layout>(&b).map_err(|_| ()))
+        {
             self.districts = layout.districts;
         }
     }
