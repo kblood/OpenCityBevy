@@ -1,0 +1,257 @@
+//! Every sound the game can make, by name.
+
+use crate::synth;
+use crate::wants::Group::{self, *};
+
+#[derive(Clone, Copy, Debug)]
+pub enum Takes {
+    /// Files in `assets/sound/`: `#` stands for the take's number, from 1.
+    Files(&'static str, usize),
+    /// Made when the game starts.
+    Made(fn() -> Vec<f32>),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Sound {
+    pub name: &'static str,
+    pub takes: Takes,
+    pub group: Group,
+    /// Which voices stay when there are too many: 0 the least important.
+    pub rank: u8,
+    pub gain: f32,
+    /// How much pitch and strength differ from one time to the next.
+    pub jitter: f32,
+    /// Full strength up to `near` metres, gone at `reach`. A reach of 0 is a sound of menus and messages: it has no place in
+    /// the world and goes on during a pause.
+    pub near: f32,
+    pub reach: f32,
+    pub looped: bool,
+}
+
+const fn once(name: &'static str, takes: Takes, group: Group, rank: u8, gain: f32, jitter: f32, near: f32, reach: f32) -> Sound {
+    Sound { name, takes, group, rank, gain, jitter, near, reach, looped: false }
+}
+const fn lasting(name: &'static str, takes: Takes, group: Group, rank: u8, gain: f32, near: f32, reach: f32) -> Sound {
+    Sound { name, takes, group, rank, gain, jitter: 0.0, near, reach, looped: true }
+}
+const fn file(path: &'static str) -> Takes {
+    Takes::Files(path, 1)
+}
+use Takes::{Files, Made};
+
+pub const SOUNDS: &[Sound] = &[
+    // The city's background.
+    lasting("traffic", file("ambience/traffic_hum.ogg"), City, 3, 0.75, 0.0, 0.0),
+    lasting("birds", file("ambience/birds_day.ogg"), City, 3, 0.6, 0.0, 0.0),
+    lasting("insects", file("ambience/insects_night.ogg"), City, 3, 0.45, 0.0, 0.0),
+    lasting("rain", file("ambience/rain_loop.ogg"), City, 3, 0.8, 0.0, 0.0),
+    lasting("wind", Made(synth::wind), City, 3, 0.5, 0.0, 0.0),
+    lasting("water", Made(synth::water), City, 3, 0.55, 0.0, 0.0),
+    once("thunder", Files("thunder/thunder_#.ogg", 5), City, 4, 1.0, 0.04, 100.0, 9000.0),
+    // Engines.
+    lasting("idle_a", file("cars/idle_a.ogg"), Vehicles, 1, 1.0, 4.0, 60.0),
+    lasting("idle_b", file("cars/idle_b.ogg"), Vehicles, 1, 1.0, 4.0, 60.0),
+    lasting("on_low", file("cars/on_low.ogg"), Vehicles, 1, 1.0, 4.0, 80.0),
+    lasting("on_mid", file("cars/on_mid.ogg"), Vehicles, 1, 1.0, 4.0, 90.0),
+    lasting("on_high", file("cars/on_high.ogg"), Vehicles, 1, 1.0, 4.0, 110.0),
+    lasting("off_low", file("cars/off_low.ogg"), Vehicles, 1, 1.0, 4.0, 70.0),
+    lasting("off_mid", file("cars/off_mid.ogg"), Vehicles, 1, 1.0, 4.0, 80.0),
+    lasting("off_high", file("cars/off_high.ogg"), Vehicles, 1, 1.0, 4.0, 90.0),
+    once("starter", file("cars/starter.ogg"), Vehicles, 2, 0.4, 0.02, 3.0, 35.0),
+    once("shutdown", file("cars/shutdown.ogg"), Vehicles, 2, 0.35, 0.02, 3.0, 35.0),
+    lasting("bike_idle", file("bikes/mc_engine_idle.ogg"), Vehicles, 1, 1.0, 4.0, 60.0),
+    lasting("bike_low", file("bikes/mc_engine_low.ogg"), Vehicles, 1, 1.0, 4.0, 90.0),
+    lasting("bike_high", file("bikes/mc_engine_high.ogg"), Vehicles, 1, 1.0, 4.0, 120.0),
+    lasting("bike_overrun", file("bikes/mc_engine_overrun.ogg"), Vehicles, 1, 1.0, 4.0, 80.0),
+    lasting("freewheel", file("bikes/cy_freewheel.wav"), Vehicles, 1, 0.7, 2.0, 18.0),
+    lasting("chain", file("bikes/cy_chain.wav"), Vehicles, 1, 0.7, 2.0, 18.0),
+    // Cars.
+    lasting("tyre_roll", file("bikes/tyre_roll.wav"), Vehicles, 1, 0.35, 3.0, 35.0),
+    lasting("brake_rub", file("bikes/brake_rub.wav"), Vehicles, 1, 0.5, 2.0, 25.0),
+    lasting("skid", Made(synth::skid), Vehicles, 2, 0.55, 5.0, 90.0),
+    lasting("horn_high", file("horns/horn_high.ogg"), Vehicles, 2, 0.75, 5.0, 90.0),
+    lasting("horn_dual", file("horns/horn_dual.ogg"), Vehicles, 2, 0.75, 5.0, 90.0),
+    lasting("horn_deep", file("horns/horn_deep.ogg"), Vehicles, 2, 0.75, 5.0, 100.0),
+    once("honk", Made(synth::honk), Vehicles, 2, 0.7, 0.03, 5.0, 90.0),
+    lasting("siren", Made(synth::siren), Vehicles, 3, 0.8, 6.0, 160.0),
+    lasting("car_alarm", Made(synth::car_alarm), Vehicles, 2, 0.6, 5.0, 80.0),
+    lasting("rotor", Made(synth::rotor), Vehicles, 3, 0.7, 20.0, 320.0),
+    once("door", Made(synth::door), Vehicles, 2, 0.7, 0.05, 2.0, 25.0),
+    once("bike_crash", file("bikes/crash_impact.wav"), Effects, 3, 0.9, 0.08, 4.0, 60.0),
+    once("metal_light", Files("hits/metal_light_0#.ogg", 4), Effects, 2, 0.8, 0.08, 4.0, 60.0),
+    once("metal_medium", Files("hits/metal_medium_0#.ogg", 4), Effects, 3, 0.9, 0.08, 5.0, 90.0),
+    once("metal_hard", Files("hits/metal_hard_0#.ogg", 4), Effects, 3, 1.0, 0.08, 6.0, 130.0),
+    once("crunch", Made(synth::crunch), Effects, 3, 0.9, 0.1, 6.0, 120.0),
+    // Blows and breaking things.
+    once("body", Files("hits/body_0#.ogg", 4), Effects, 2, 0.9, 0.08, 2.0, 30.0),
+    once("whoosh", Made(synth::whoosh), Effects, 1, 0.5, 0.1, 2.0, 18.0),
+    once("stone", Files("hits/stone_0#.ogg", 4), Effects, 1, 0.6, 0.12, 2.0, 40.0),
+    once("glass_large", Files("hits/glass_large_0#.ogg", 3), Effects, 2, 0.8, 0.06, 4.0, 60.0),
+    once("glass_small", Files("hits/glass_small_0#.ogg", 3), Effects, 1, 0.7, 0.08, 2.0, 35.0),
+    once("splash", Made(synth::splash), Effects, 2, 0.8, 0.08, 4.0, 50.0),
+    once("blast", Made(synth::blast), Effects, 4, 1.0, 0.03, 15.0, 450.0),
+    lasting("fire", Made(synth::fire), Effects, 1, 0.55, 3.0, 45.0),
+    // Guns: `guns` gives each layer its strength at a distance.
+    once("crack_pistol", Files("guns/crack_pistol_0#.ogg", 3), Effects, 3, 0.55, 0.04, 2.0, 60.0),
+    once("crack_shotgun", Files("guns/crack_shotgun_0#.ogg", 3), Effects, 3, 0.55, 0.03, 2.0, 60.0),
+    once("crack_rifle", Files("guns/crack_rifle_0#.ogg", 3), Effects, 3, 0.55, 0.04, 2.0, 60.0),
+    once("body_pistol", Files("guns/body_pistol_0#.ogg", 3), Effects, 3, 0.55, 0.04, 2.0, 60.0),
+    once("body_shotgun", Files("guns/body_shotgun_0#.ogg", 3), Effects, 3, 0.55, 0.03, 2.0, 60.0),
+    once("body_rifle", Files("guns/body_rifle_0#.ogg", 3), Effects, 3, 0.55, 0.04, 2.0, 60.0),
+    once("echo", Files("guns/tail_street_0#.ogg", 3), Effects, 3, 0.55, 0.04, 2.0, 60.0),
+    once("slide", Files("guns/mech_slide_0#.ogg", 3), Effects, 1, 0.55, 0.05, 1.5, 14.0),
+    once("pump", Files("guns/mech_pump_0#.ogg", 3), Effects, 1, 0.55, 0.05, 1.5, 14.0),
+    once("carrier", Files("guns/mech_carrier_0#.ogg", 3), Effects, 1, 0.55, 0.05, 1.5, 14.0),
+    once("dry_fire", Made(synth::dry_fire), Effects, 1, 0.6, 0.05, 1.5, 12.0),
+    // Feet.
+    once("step_stone", Files("steps/concrete_0#.ogg", 6), Effects, 0, 0.5, 0.08, 1.5, 22.0),
+    once("step_grass", Files("steps/grass_0#.ogg", 6), Effects, 0, 0.5, 0.08, 1.5, 18.0),
+    once("step_metal", Files("steps/metal_0#.ogg", 4), Effects, 0, 0.45, 0.08, 1.5, 24.0),
+    once("step_wet", Made(synth::wet_step), Effects, 0, 0.35, 0.12, 1.5, 18.0),
+    // Police.
+    once("scanner", Made(synth::scanner), Voices, 2, 0.35, 0.03, 0.0, 0.0),
+    once("whistle", Made(synth::whistle), Voices, 2, 0.6, 0.04, 4.0, 70.0),
+    // Menus and messages.
+    once("click", Made(synth::click), Effects, 4, 0.4, 0.0, 0.0, 0.0),
+    once("accept", Made(synth::accept), Effects, 4, 0.5, 0.0, 0.0, 0.0),
+    once("back", Made(synth::back), Effects, 4, 0.5, 0.0, 0.0, 0.0),
+    once("denied", Made(synth::denied), Effects, 4, 0.6, 0.0, 0.0, 0.0),
+    once("cash", Made(synth::cash), Effects, 4, 0.5, 0.0, 0.0, 0.0),
+    once("chime", Made(synth::chime), Effects, 4, 0.5, 0.0, 0.0, 0.0),
+    once("won", Made(synth::won), Effects, 4, 0.7, 0.0, 0.0, 0.0),
+    once("lost", Made(synth::lost), Effects, 4, 0.7, 0.0, 0.0, 0.0),
+    once("phone", Made(synth::phone), Effects, 4, 0.5, 0.0, 0.0, 0.0),
+    once("static", Made(synth::radio_static), Music, 4, 0.16, 0.0, 0.0, 0.0),
+];
+
+/// Other lanes choose their names without knowing this table, so a name also matches when one of its words begins like one of
+/// these. The first line that fits wins; the more special words come first.
+const WORDS: &[(&[&str], &str)] = &[
+    (&["dry", "empty", "misfire"], "dry_fire"),
+    (&["pump"], "pump"),
+    (&["shotgun"], "crack_shotgun"),
+    (&["rifle"], "crack_rifle"),
+    (&["pistol", "gun", "shot"], "crack_pistol"),
+    (&["reload", "magazine", "clip", "holster", "equip", "draw", "weapon", "lockpick", "switch"], "slide"),
+    (&["whistle"], "whistle"),
+    (&["denied", "deny", "error", "refuse", "locked", "invalid"], "denied"),
+    (&["door", "lock", "unlock", "trunk", "boot", "cuff"], "door"),
+    (&["starter", "ignition", "engine"], "starter"),
+    (&["phone", "ring"], "phone"),
+    (&["scanner", "police", "dispatch"], "scanner"),
+    (&["fail", "wasted", "busted", "lost"], "lost"),
+    (&["passed", "won", "success", "complete"], "won"),
+    (&["cash", "money", "coin", "buy", "sell", "purchase", "register", "pay", "pickup"], "cash"),
+    (&["mission", "notice", "checkpoint", "goal", "objective", "message", "star", "repair"], "chime"),
+    (&["cancel", "close"], "back"),
+    (&["confirm", "select", "open", "save"], "accept"),
+    (&["menu", "move", "hover", "tick", "blinker", "turn"], "click"),
+    (&["radio"], "static"),
+    (&["explo", "boom"], "blast"),
+    (&["window", "windscreen"], "glass_large"),
+    (&["glass", "bottle", "lamp"], "glass_small"),
+    (&["ricochet", "concrete", "brick"], "stone"),
+    (&["swing", "swish", "miss", "throw"], "whoosh"),
+    (&["punch", "kick", "fist", "flesh", "melee", "thud", "hit"], "body"),
+    (&["block", "bat", "clang", "metal"], "metal_light"),
+    (&["crash"], "crunch"),
+    (&["water"], "splash"),
+    (&["horn", "alarm"], "honk"),
+    (&["step", "foot", "land"], "step_stone"),
+];
+
+pub fn sound(name: &str) -> Option<&'static Sound> {
+    SOUNDS.iter().find(|s| s.name == name)
+}
+
+/// The sound of a `PlaySound`: by its name in the table, else by the words in it.
+pub fn find(name: &str) -> Option<&'static Sound> {
+    sound(name).or_else(|| {
+        let name = name.to_ascii_lowercase();
+        let parts: Vec<&str> = name.split(|c: char| !c.is_alphabetic()).collect();
+        let fits = |words: &[&str]| words.iter().any(|w| parts.iter().any(|p| p.starts_with(w)));
+        WORDS.iter().find(|(words, _)| fits(words)).and_then(|(_, to)| sound(to))
+    })
+}
+
+impl Sound {
+    /// The files, relative to `assets/sound/`.
+    pub fn files(&self) -> Vec<String> {
+        match self.takes {
+            Files(path, takes) => (1..=takes).map(|n| path.replace('#', &n.to_string())).collect(),
+            Made(_) => vec![],
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{collections::HashSet, fs, path::Path};
+
+    #[test]
+    fn every_name_is_known_once_and_other_names_find_a_sound() {
+        let names: HashSet<_> = SOUNDS.iter().map(|s| s.name).collect();
+        assert_eq!(names.len(), SOUNDS.len());
+        for (_, to) in WORDS {
+            assert!(sound(to).is_some_and(|s| !s.looped), "{to}");
+        }
+        for (asked, found) in [
+            ("door", "door"),
+            ("car_door_close", "door"),
+            ("weapon-reload", "slide"),
+            ("mission_passed", "won"),
+            ("bat_swing", "whoosh"),
+            ("menu.move", "click"),
+            ("Glass_Break", "glass_small"),
+            ("explosion", "blast"),
+            ("punch_hit", "body"),
+        ] {
+            assert_eq!(find(asked).map(|s| s.name), Some(found), "{asked}");
+        }
+        assert!(find("zzz").is_none());
+    }
+
+    #[test]
+    fn every_file_is_used_and_every_name_has_its_files() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/sound");
+        let mut wanted: HashSet<String> = SOUNDS.iter().flat_map(|s| s.files()).collect();
+        wanted.extend(crate::radio::stations().iter().flat_map(|s| s.tracks.iter().map(|t| format!("radio/{}", t.file))));
+        let (mut found, mut bytes, mut folders) = (HashSet::new(), 0, vec![root.clone()]);
+        while let Some(folder) = folders.pop() {
+            for entry in fs::read_dir(folder).unwrap().map(Result::unwrap) {
+                let path = entry.path();
+                if path.is_dir() {
+                    folders.push(path);
+                    continue;
+                }
+                bytes += entry.metadata().unwrap().len();
+                if path.extension().is_some_and(|e| e == "ogg" || e == "wav") {
+                    found.insert(path.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/"));
+                }
+            }
+        }
+        assert_eq!(wanted.difference(&found).collect::<Vec<_>>(), Vec::<&String>::new(), "missing");
+        assert_eq!(found.difference(&wanted).collect::<Vec<_>>(), Vec::<&String>::new(), "unused");
+        assert!(bytes < 25_000_000, "{bytes}");
+    }
+
+    #[test]
+    fn made_sounds_are_loud_enough_and_clean() {
+        for s in SOUNDS {
+            let Made(make) = s.takes else { continue };
+            let wave = make();
+            let peak = wave.iter().fold(0.0f32, |p, x| p.max(x.abs()));
+            let middle = wave.iter().sum::<f32>() / wave.len() as f32;
+            assert!(wave.iter().all(|x| x.is_finite()) && (0.15..=1.0).contains(&peak), "{}: peak {peak}", s.name);
+            assert!(middle.abs() < 0.05, "{}: offset {middle}", s.name);
+            if s.looped {
+                // The step over the seam is no bigger than the steps inside.
+                let inside = wave.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f32::max);
+                assert!((wave[0] - wave[wave.len() - 1]).abs() <= inside * 1.05, "{}", s.name);
+            } else {
+                assert!(wave[wave.len() - 1].abs() < 0.03, "{} ends in a click", s.name);
+            }
+        }
+    }
+}
