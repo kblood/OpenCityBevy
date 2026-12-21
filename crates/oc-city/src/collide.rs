@@ -1,7 +1,7 @@
 //! Collision against the static city: turned boxes in a uniform grid, plus the flat raised pavements.
 
 use crate::export::{CURB, City, SOLID};
-use bevy::math::{Mat3, Quat, Vec2, Vec3};
+use glam::{Mat3, Quat, Vec2, Vec3};
 
 pub const CELL: f32 = 8.0;
 const ORIGIN: Vec2 = Vec2::new(-640.0, -1024.0);

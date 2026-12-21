@@ -1,0 +1,658 @@
+//! What the game's systems tell each other. A system knows this crate and `oc-city`, never another system.
+//!
+//! Frame: right-handed, y up, metres, seconds, `yaw = atan2(x, z)`. Each item says who writes it; everyone else only reads.
+//! "Core" is the lane that moves walkers and cars and joins the plugins.
+
+use bevy_ecs::prelude::*;
+use glam::{Vec2, Vec3};
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
+
+/// The order inside a frame, in the `Update` schedule. Core configures it as a chain; it stops all but `Input` and `Show`
+/// while the game is paused.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Phase {
+    /// Keys and pad into [`Pressed`].
+    Input,
+    /// Rules and minds: set [`Walk`], [`Pedals`] and [`Act`], write request messages.
+    Think,
+    /// Core moves every [`Body`].
+    Move,
+    /// Core finds contacts and writes [`Crash`] and [`Struck`]; weapons trace shots.
+    Contact,
+    /// Everyone answers the messages: health, crimes, money, missions.
+    React,
+    /// Drawing, sound, HUD. Never changes rules.
+    Show,
+}
+
+// ---- resources ----------------------------------------------------------------------------------------------------------
+
+/// Set by core once the city is loaded. Systems that need it run with `resource_exists::<Town>`.
+#[derive(Resource, Clone)]
+pub struct Town {
+    pub city: Arc<oc_city::export::City>,
+    pub solids: Arc<oc_city::collide::World>,
+    /// The export folder, for files the reader does not cover yet (graph.json, anchors.json, layout.json).
+    pub folder: PathBuf,
+}
+
+/// Game time. Core counts `seconds` and `dt`; the day-and-weather system owns `day` and `hour`.
+#[derive(Resource, Clone, Copy, Debug, Default)]
+pub struct Clock {
+    pub seconds: f64,
+    /// This frame's step, 0 while paused, never over 0.1.
+    pub dt: f32,
+    pub day: u32,
+    /// 0 to 24.
+    pub hour: f32,
+}
+
+/// Written by weather.
+#[derive(Resource, Clone, Copy, Debug, Default)]
+pub struct Weather {
+    pub rain: f32,
+    pub fog: f32,
+    pub cloud: f32,
+    /// How wet the road is, 0 to 1. Core lowers tyre grip by it.
+    pub wet: f32,
+    pub wind: Vec2,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Action {
+    EnterCar,
+    Interact,
+    Jump,
+    Run,
+    Crouch,
+    Aim,
+    Fire,
+    Reload,
+    NextWeapon,
+    LastWeapon,
+    Melee,
+    Block,
+    Cover,
+    Handbrake,
+    Horn,
+    Headlights,
+    RadioNext,
+    Phone,
+    Map,
+    Up,
+    Down,
+    Left,
+    Right,
+    Accept,
+    Back,
+    Pause,
+}
+
+/// The player's input this frame, written in `Phase::Input` by the bindings.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct Pressed {
+    pub down: Vec<Action>,
+    /// Pressed this very frame.
+    pub just: Vec<Action>,
+    /// x to the right, y forward.
+    pub step: Vec2,
+    pub look: Vec2,
+    /// Who has the keys. While it is not `Game`, core ignores steps and systems ignore game actions.
+    pub focus: Focus,
+}
+impl Pressed {
+    pub fn is(&self, action: Action) -> bool {
+        self.down.contains(&action)
+    }
+    pub fn now(&self, action: Action) -> bool {
+        self.just.contains(&action)
+    }
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Focus {
+    #[default]
+    Game,
+    /// A shop, the phone or another menu is open.
+    Menu,
+    Paused,
+}
+
+/// Where the camera looks from, written by core. Aiming goes along `forward`.
+#[derive(Resource, Clone, Copy, Debug, Default)]
+pub struct View {
+    pub eye: Vec3,
+    pub forward: Vec3,
+}
+
+/// Written by the wanted system.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Wanted {
+    /// 0 to 5.
+    pub stars: u8,
+    /// A police officer sees the player right now.
+    pub seen: bool,
+    /// Where the police believe the player is.
+    pub last_known: Option<Vec3>,
+    /// 0 to 1 while they lose track; the stars go at 1.
+    pub cooling: f32,
+}
+
+/// Written by the economy, in whole dollars. Others send [`Pay`].
+#[derive(Resource, Clone, Copy, Debug, Default, Serialize, Deserialize)]
+pub struct Wallet {
+    pub cash: i64,
+}
+
+/// What the player holds, written by weapons.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct Held {
+    /// Weapon id, empty for bare hands.
+    pub weapon: String,
+    pub name: String,
+    pub loaded: u32,
+    pub spare: u32,
+    pub aiming: bool,
+}
+
+/// Marks on the map. Each system replaces its own key and removes it when done.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct Blips(pub BTreeMap<String, Blip>);
+#[derive(Clone, Debug)]
+pub struct Blip {
+    pub at: Vec3,
+    pub icon: BlipIcon,
+    /// Drawn at the edge of the small map when far away.
+    pub far: bool,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlipIcon {
+    Mission,
+    Goal,
+    Shop,
+    Garage,
+    Police,
+    Enemy,
+    Car,
+}
+
+/// The one-line hint ("F  GET IN"). Rebuilt each frame: cleared by core before `Think`; the highest rank is shown.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct Prompt {
+    pub text: String,
+    pub rank: u8,
+}
+impl Prompt {
+    pub fn offer(&mut self, rank: u8, text: impl Into<String>) {
+        if self.text.is_empty() || rank > self.rank {
+            (self.text, self.rank) = (text.into(), rank);
+        }
+    }
+}
+
+/// The current goal, written by missions; empty when there is none.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct Goal {
+    pub text: String,
+    pub seconds_left: Option<f32>,
+    pub count: Option<(u32, u32)>,
+}
+
+/// A menu drawn by the HUD, for shops, the phone and the pause menu. Its owner opens and closes it and sets [`Focus`].
+#[derive(Resource, Clone, Debug, Default)]
+pub struct Menu {
+    /// Which system owns it, empty when closed.
+    pub owner: String,
+    pub title: String,
+    pub rows: Vec<MenuRow>,
+    pub chosen: usize,
+    pub note: String,
+}
+#[derive(Clone, Debug, Default)]
+pub struct MenuRow {
+    pub text: String,
+    pub right: String,
+    pub greyed: bool,
+}
+
+/// Each system's part of the save, by its own key. On [`Saving`] a system writes its part; on [`Restored`] it reads it.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct SaveParts(pub BTreeMap<String, serde_json::Value>);
+
+// ---- components ---------------------------------------------------------------------------------------------------------
+
+/// The truth about where something is. Core moves it and copies it to the drawing transform. Systems that guide something
+/// themselves ([`Motion::Guided`]) write it in `Phase::Move`.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Body {
+    /// Feet, or the middle of a car at road height.
+    pub at: Vec3,
+    pub yaw: f32,
+    pub velocity: Vec3,
+    /// Half width, half height, half length.
+    pub half: Vec3,
+}
+
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Motion {
+    /// Core moves it with collisions.
+    #[default]
+    Free,
+    /// Its owner writes [`Body`]; core still finds its contacts. A hard hit turns it `Free` ([`Crash`]).
+    Guided,
+    /// Asleep until something hits it.
+    Still,
+}
+
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Player;
+
+#[derive(Component, Clone, Debug)]
+pub struct Person {
+    pub role: Role,
+    /// Seed for looks, name and temper.
+    pub seed: u32,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Role {
+    Player,
+    Civilian,
+    Officer,
+    Criminal,
+    Medic,
+    Firefighter,
+    Shopkeeper,
+    /// Belongs to a mission; crowd and police leave it alone.
+    Story,
+}
+
+/// How a person wants to walk. Written by its owner in `Think`.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Walk {
+    /// World direction on the ground, length 0 to 1.
+    pub way: Vec2,
+    pub speed: f32,
+    /// Look here instead of along the way.
+    pub face: Option<f32>,
+    pub jump: bool,
+}
+
+/// What a person's body does, for the figure. `Move` lets the legs follow the speed.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+pub enum Act {
+    #[default]
+    Move,
+    /// Pitch of the aim.
+    Aim(f32),
+    Fire(f32),
+    Reload,
+    Punch(u8),
+    Swing(u8),
+    Block,
+    Flinch,
+    Cower,
+    HandsUp,
+    Cuffed,
+    Talk,
+    CallPhone,
+    Cover,
+    Sit,
+    GetIn,
+    GetOut,
+    /// Down and limp. The figures system plays the fall from the body's velocity.
+    Limp,
+}
+
+#[derive(Component, Clone, Copy, Debug)]
+pub struct Health {
+    pub now: f32,
+    pub full: f32,
+    pub armour: f32,
+}
+
+/// Added by the health system at zero health. The body stays where it is.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct Dead {
+    pub since: f64,
+    pub by: Option<Entity>,
+}
+
+#[derive(Component, Clone, Debug, Default)]
+pub struct Vehicle {
+    /// Model id, such as `mote_hatch`.
+    pub model: String,
+    pub paint: u32,
+    /// Seat 0 drives.
+    pub seats: [Option<Entity>; 4],
+    pub keeper: Keeper,
+    /// 1 new, 0 wrecked.
+    pub shape: f32,
+    pub on_fire: bool,
+    pub lights: bool,
+    pub siren: bool,
+    pub horn: bool,
+    /// -1 left, 1 right, 2 hazard.
+    pub blinker: i8,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Keeper {
+    #[default]
+    Nobody,
+    Player,
+    Civilian,
+    Police,
+    Story,
+}
+
+/// Written by whoever drives. Core turns it into motion for a `Free` car.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Pedals {
+    /// 1 full throttle, -1 brake, then reverse.
+    pub drive: f32,
+    /// 1 left.
+    pub steer: f32,
+    pub handbrake: bool,
+}
+
+/// On a person in a car. Written by core.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct Seated {
+    pub car: Entity,
+    pub seat: u8,
+}
+
+/// Which system made this entity and may remove it. A system never despawns another system's entity: it sends [`Release`].
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
+pub struct Owner(pub &'static str);
+
+// ---- requests: anyone writes, one system answers ------------------------------------------------------------------------
+
+/// Answered by core with a finished entity on `entity` (spawn an empty one first, so that you know it).
+#[derive(Message, Clone, Debug)]
+pub struct MakePerson {
+    pub entity: Entity,
+    pub owner: &'static str,
+    pub role: Role,
+    pub seed: u32,
+    pub at: Vec3,
+    pub yaw: f32,
+}
+#[derive(Message, Clone, Debug)]
+pub struct MakeCar {
+    pub entity: Entity,
+    pub owner: &'static str,
+    pub model: String,
+    pub paint: u32,
+    pub keeper: Keeper,
+    pub at: Vec3,
+    pub yaw: f32,
+    pub motion: Motion,
+}
+/// Take over an entity, for example a stolen traffic car. Core changes [`Owner`]; the old owner forgets it.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Release {
+    pub entity: Entity,
+    pub to: &'static str,
+}
+/// Answered by core with [`GotIn`] or nothing. `force` pulls the present driver out.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct GetIn {
+    pub who: Entity,
+    pub car: Entity,
+    pub seat: u8,
+    pub force: bool,
+}
+#[derive(Message, Clone, Copy, Debug)]
+pub struct GetOut {
+    pub who: Entity,
+    /// Roll out at speed.
+    pub dive: bool,
+}
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Teleport {
+    pub who: Entity,
+    pub at: Vec3,
+    pub yaw: f32,
+}
+/// Answered by the economy; `amount` may be negative. Check [`Wallet`] first.
+#[derive(Message, Clone, Debug)]
+pub struct Pay {
+    pub amount: i64,
+    pub why: String,
+}
+/// Answered by weapons.
+#[derive(Message, Clone, Debug)]
+pub struct GiveWeapon {
+    pub who: Entity,
+    pub weapon: String,
+    pub rounds: u32,
+}
+/// A person wants to use what it holds at `target`. Answered by weapons and melee.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Attack {
+    pub who: Entity,
+    pub target: Vec3,
+    /// 0 to 1.
+    pub skill: f32,
+}
+/// Answered by health. Everything that hurts sends this: shots, fists, cars, falls, fire.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Hurt {
+    pub who: Entity,
+    pub by: Option<Entity>,
+    pub amount: f32,
+    pub how: Harm,
+    pub at: Vec3,
+    pub push: Vec3,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Harm {
+    Shot,
+    Fist,
+    Blunt,
+    Blade,
+    Car,
+    Fall,
+    Fire,
+    Blast,
+}
+/// Answered by the HUD.
+#[derive(Message, Clone, Debug)]
+pub struct Notice {
+    pub text: String,
+    pub big: bool,
+}
+/// A spoken line, shown as a subtitle.
+#[derive(Message, Clone, Debug)]
+pub struct Say {
+    pub who: String,
+    pub text: String,
+    pub seconds: f32,
+}
+/// Answered by sound. `at` is `None` for sounds in the player's head, such as menu clicks.
+#[derive(Message, Clone, Debug)]
+pub struct PlaySound {
+    pub name: String,
+    pub at: Option<Vec3>,
+    pub volume: f32,
+    pub pitch: f32,
+}
+/// A short effect. Answered by the effects system.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Effect {
+    pub kind: Fx,
+    pub at: Vec3,
+    pub way: Vec3,
+    pub size: f32,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Fx {
+    Muzzle,
+    Tracer,
+    Dust,
+    Spark,
+    Glass,
+    Smoke,
+    Flame,
+    Splash,
+    Skid,
+    Blast,
+}
+/// Save now, or load. Answered by saves with [`Saving`] or [`Restored`].
+#[derive(Message, Clone, Copy, Debug)]
+pub struct SaveRequest {
+    pub load: bool,
+}
+
+// ---- facts: one system writes, anyone reads -----------------------------------------------------------------------------
+
+#[derive(Message, Clone, Copy, Debug)]
+pub struct GotIn {
+    pub who: Entity,
+    pub car: Entity,
+    pub seat: u8,
+    pub pulled_out: Option<Entity>,
+}
+#[derive(Message, Clone, Copy, Debug)]
+pub struct GotOut {
+    pub who: Entity,
+    pub car: Entity,
+}
+/// A car hit something solid or another car. From core.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Crash {
+    pub car: Entity,
+    pub other: Option<Entity>,
+    /// Metres a second into the obstacle.
+    pub speed: f32,
+    pub at: Vec3,
+}
+/// A car hit a person. From core; health turns it into [`Hurt`].
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Struck {
+    pub who: Entity,
+    pub car: Entity,
+    pub speed: f32,
+    pub at: Vec3,
+}
+/// A shot was fired. From weapons.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Fired {
+    pub by: Entity,
+    pub from: Vec3,
+    pub to: Vec3,
+    pub hit: Option<Entity>,
+}
+/// From health.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Died {
+    pub who: Entity,
+    pub by: Option<Entity>,
+    pub how: Harm,
+}
+/// Something people nearby notice.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Alarm {
+    pub at: Vec3,
+    pub kind: AlarmKind,
+    pub by: Option<Entity>,
+    /// Heard this far.
+    pub reach: f32,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum AlarmKind {
+    Gunshot,
+    WeaponDrawn,
+    Fight,
+    Crash,
+    Body,
+    Blast,
+    Siren,
+    Horn,
+}
+/// Somebody broke the law. The police system decides whether anyone saw it; a crime nobody saw gives no stars.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Crime {
+    pub kind: CrimeKind,
+    pub by: Entity,
+    pub victim: Option<Entity>,
+    pub at: Vec3,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum CrimeKind {
+    CarTheft,
+    CarJacking,
+    Assault,
+    Murder,
+    OfficerHurt,
+    OfficerKilled,
+    ShotFired,
+    WeaponShown,
+    HitAndRun,
+    Robbery,
+    Damage,
+    Burglary,
+}
+/// The player was cuffed or died, and comes back at a station or hospital. From the health system.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Setback {
+    pub arrested: bool,
+}
+#[derive(Message, Clone, Debug)]
+pub struct MissionStarted {
+    pub id: String,
+}
+#[derive(Message, Clone, Debug)]
+pub struct MissionEnded {
+    pub id: String,
+    pub won: bool,
+}
+#[derive(Message, Clone, Copy, Debug, Default)]
+pub struct Saving;
+#[derive(Message, Clone, Copy, Debug, Default)]
+pub struct Restored;
+
+/// Small seeded chance, so that a run can be repeated. Not for secrets.
+#[derive(Clone, Copy, Debug)]
+pub struct Dice(pub u64);
+impl Dice {
+    pub fn roll(&mut self) -> u32 {
+        // SplitMix64.
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        ((z ^ (z >> 31)) >> 32) as u32
+    }
+    /// From 0 up to, but not including, 1.
+    pub fn unit(&mut self) -> f32 {
+        (self.roll() >> 8) as f32 / (1u32 << 24) as f32
+    }
+    pub fn between(&mut self, low: f32, high: f32) -> f32 {
+        low + (high - low) * self.unit()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dice_repeat_and_stay_in_range() {
+        let (mut a, mut b) = (Dice(7), Dice(7));
+        for _ in 0..1000 {
+            let x = a.unit();
+            assert_eq!(x, b.unit());
+            assert!((0.0..1.0).contains(&x));
+        }
+    }
+
+    #[test]
+    fn the_highest_prompt_wins() {
+        let mut p = Prompt::default();
+        p.offer(1, "low");
+        p.offer(5, "high");
+        p.offer(3, "middle");
+        assert_eq!(p.text, "high");
+    }
+}

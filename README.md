@@ -63,8 +63,9 @@ This makes a folder that runs by double-click, with no Rust and no Visual C++ pa
 
 | File | What it does |
 | --- | --- |
-| `src/export.rs` | reads the city export |
-| `src/collide.rs` | collision against boxes, on foot, in a car and for the camera |
+| `crates/oc-city` | reads the city export, and collision against boxes on foot, in a car and for the camera |
+| `crates/oc-contract` | what the systems tell each other: components, resources and messages |
+| `crates/oc-*` | one system each: plain rules, and a Bevy plugin behind the feature `game` |
 | `src/car.rs`, `src/player.rs` | the car and the walker, without any engine code |
 | `src/citymesh.rs` | merges the city into chunk meshes and bakes the ground shadows and lamp light |
 | `src/look.rs`, `assets/shaders/retro.wesl` | the look: small textures, light, fog, dithering |
