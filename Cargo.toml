@@ -1,0 +1,38 @@
+[package]
+name = "opencity-bevy"
+description = "Our open city in Rust and Bevy, in a pixelated low-resolution 3D style"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/kblood/OpenCityBevy"
+publish = false
+
+[lib]
+name = "opencity_bevy"
+path = "src/lib.rs"
+
+[[bin]]
+name = "OpenCityBevy"
+path = "src/main.rs"
+
+[dependencies]
+# No audio, no UI and no font features: the HUD is drawn with our own bitmap font.
+bevy = { version = "=0.20.1", default-features = false, features = [
+    "std", "async_executor", "multi_threaded", "bevy_asset", "bevy_log", "bevy_winit", "bevy_window",
+    "bevy_gilrs", "bevy_render", "bevy_core_pipeline", "bevy_pbr", "bevy_sprite", "bevy_sprite_render",
+    "bevy_mesh", "bevy_shader", "bevy_image", "bevy_camera", "bevy_color", "png", "keyboard", "mouse",
+] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+png = "0.18"
+
+[profile.dev]
+opt-level = 1
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+debug = false
+strip = true
