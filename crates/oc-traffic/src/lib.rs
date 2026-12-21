@@ -2,3 +2,4 @@
 
 #[cfg(feature = "game")]
 pub mod plugin;
+pub mod wants;
