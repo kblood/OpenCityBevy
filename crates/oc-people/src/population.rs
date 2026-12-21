@@ -1,0 +1,228 @@
+//! How many people are about, and where they appear and vanish: never where the player can see it.
+
+use crate::{
+    crowd::Crowd,
+    mind::{Deed, Doing, Id, Luck, Mind, Scene},
+    streets::{Streets, in_solid, yaw_of},
+    temper::{is_night, out_walking},
+};
+use glam::{Vec2, Vec3};
+use oc_city::collide::World;
+
+/// People round the player on a dry noon downtown.
+pub const FULL: f32 = 110.0;
+/// People appear this far off, and go when they are farther than [`GONE`].
+const RING: (f32, f32) = (30.0, 95.0);
+const GONE: f32 = 110.0;
+/// After a jump across the city there is no time to walk in from afar.
+const FILL: f32 = 12.0;
+const BODIES: usize = 8;
+
+/// The camera.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Eye {
+    pub at: Vec3,
+    pub forward: Vec3,
+}
+impl Eye {
+    /// Behind the camera, behind something solid, or too far off to tell.
+    pub fn misses(&self, solids: &World, p: Vec2, y: f32) -> bool {
+        let to = Vec3::new(p.x, y, p.y) - self.at;
+        let flat = Vec2::new(to.x, to.z);
+        if flat.length() > 140.0 {
+            return true;
+        }
+        let ahead = Vec2::new(self.forward.x, self.forward.z).normalize_or_zero();
+        if flat.length() > 4.0 && flat.normalize().dot(ahead) < 0.4 {
+            return true;
+        }
+        [0.9, 1.7].into_iter().all(|height| {
+            let to = to + Vec3::Y * height;
+            let length = to.length().max(0.01);
+            solids.sweep(self.at, to / length, length, 0.0) < length - 0.4
+        })
+    }
+}
+
+pub fn wanted(streets: &Streets, at: Vec2, hour: f32, rain: f32) -> usize {
+    (FULL * streets.busy(at) * out_walking(hour, rain)).round() as usize
+}
+/// Out to rob somebody.
+pub fn criminals(hour: f32, crowd: usize) -> usize {
+    if crowd < 20 {
+        0
+    } else if is_night(hour) {
+        3
+    } else {
+        2
+    }
+}
+
+/// Somebody new for the street.
+#[derive(Clone, Copy, Debug)]
+pub struct Birth {
+    pub seed: u32,
+    pub criminal: bool,
+    pub at: Vec2,
+    pub y: f32,
+    pub yaw: f32,
+    pub link: u32,
+}
+
+pub struct Population {
+    luck: Luck,
+    next: f64,
+    /// Fill the street at once until then.
+    fill: f64,
+    last: Option<Vec2>,
+    /// Pavements within the ring, and where the player was when they were listed.
+    around: Vec<u32>,
+    listed: Option<Vec2>,
+}
+impl Population {
+    pub fn new(seed: u64) -> Population {
+        Population { luck: Luck(seed), next: 0.0, fill: 0.0, last: None, around: Vec::new(), listed: None }
+    }
+
+    /// Takes the far ones out (as [`Deed::Leaves`]) and names newcomers. The host makes them and adds their minds.
+    pub fn step(&mut self, crowd: &mut Crowd, s: &Scene, streets: &Streets, eye: &Eye) -> Vec<Birth> {
+        let centre = s.player.at;
+        if self.last.is_none_or(|last| last.distance(centre) > 50.0) {
+            (self.fill, self.next) = (s.now + 1.5, s.now);
+        }
+        self.last = Some(centre);
+        if s.now < self.next {
+            return Vec::new();
+        }
+        let filling = s.now < self.fill;
+        self.next = s.now + if filling { 0.05 } else { 0.5 };
+        let want = wanted(streets, centre, s.hour, s.rain);
+        self.leave(crowd, s, eye, want);
+
+        let alive = |criminal: bool| crowd.minds.iter().filter(|m| m.criminal == criminal && !m.dead()).count();
+        let (walkers, robbers) = (alive(false), alive(true));
+        let short = want.saturating_sub(walkers).min(if filling { 14 } else { 4 });
+        let rogue = robbers < criminals(s.hour, want);
+        let mut births: Vec<Birth> = Vec::new();
+        for i in 0..short + usize::from(rogue) {
+            if let Some(b) = self.place(crowd, s, streets, eye, filling, &births) {
+                births.push(Birth { criminal: i >= short, ..b });
+            }
+        }
+        births
+    }
+
+    fn leave(&mut self, crowd: &mut Crowd, s: &Scene, eye: &Eye, want: usize) {
+        let mut gone: Vec<Id> = Vec::new();
+        let hidden = |m: &Mind| eye.misses(s.solids, m.at, m.y);
+        let mut dead: Vec<(f64, Id)> = crowd.minds.iter().filter(|m| m.dead()).map(|m| (m.since, m.id)).collect();
+        dead.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let old = dead.len().saturating_sub(BODIES);
+        for (i, (since, id)) in dead.into_iter().enumerate() {
+            let m = crowd.get(id).filter(|m| i < old || s.now - since > 90.0 || m.at.distance(s.player.at) > GONE);
+            gone.extend(m.filter(|m| hidden(m)).map(|m| m.id));
+        }
+        let mut surplus = crowd.minds.iter().filter(|m| !m.dead() && !m.criminal).count().saturating_sub(want + want / 10);
+        for m in crowd.minds.iter().filter(|m| !m.dead()) {
+            let distance = m.at.distance(s.player.at);
+            let pinned = matches!(m.doing, Doing::Call | Doing::HandsUp(_) | Doing::Rob(_) | Doing::Fight(_) | Doing::Down);
+            let too_many = surplus > 0 && !m.criminal && distance > 25.0;
+            let go = if pinned { distance > GONE * 1.6 } else { distance > GONE || m.stuck >= 8 || too_many };
+            if go && (distance > GONE * 1.3 || hidden(m)) {
+                gone.push(m.id);
+                surplus = surplus.saturating_sub(1);
+            }
+        }
+        for id in gone {
+            crowd.remove(id);
+            crowd.deeds.push(Deed::Leaves { who: id });
+        }
+    }
+
+    fn place(&mut self, crowd: &Crowd, s: &Scene, streets: &Streets, eye: &Eye, filling: bool, births: &[Birth]) -> Option<Birth> {
+        let centre = s.player.at;
+        if self.listed.is_none_or(|p| p.distance(centre) > 12.0) {
+            self.listed = Some(centre);
+            let reaches = |l: &crate::streets::Link| {
+                let near = l.point(l.place(centre).0.clamp(0.0, l.length), 0.0);
+                l.crossing.is_none() && l.length > 1.0 && near.distance(centre) < RING.1
+            };
+            let near = streets.links.iter().enumerate().step_by(2).filter(|(_, l)| reaches(l));
+            self.around = near.map(|(i, _)| i as u32).collect();
+        }
+        if self.around.is_empty() {
+            return None;
+        }
+        for _ in 0..24 {
+            let pick = (self.luck.unit() * self.around.len() as f32) as usize;
+            let id = self.around[pick.min(self.around.len() - 1)] ^ u32::from(self.luck.unit() < 0.5);
+            let link = streets.link(id);
+            // Long pavements hold more people.
+            if self.luck.unit() > link.length / 40.0 {
+                continue;
+            }
+            let along = self.luck.between(0.0, link.length);
+            let side = self.luck.between(-1.0, 1.0) * link.half_at(along);
+            let at = link.point(along, streets.clear_side(s.solids, id, along, side));
+            let distance = at.distance(centre);
+            let y = s.solids.ground(at, 1.0, 0.0);
+            let crowded = |p: Vec2| p.distance_squared(at) < 2.4 * 2.4;
+            if distance > RING.1
+                || distance < if filling { FILL } else { RING.0 }
+                || streets.on_road(at, 0.3)
+                || in_solid(s.solids, at, y)
+                || crowd.minds.iter().any(|m| crowded(m.at))
+                || s.others.iter().any(|o| crowded(o.at))
+                || births.iter().any(|b| crowded(b.at))
+                || !filling && !eye.misses(s.solids, at, y)
+            {
+                continue;
+            }
+            let seed = (self.luck.unit() * 16_777_216.0) as u32;
+            return Some(Birth { seed, criminal: false, at, y, yaw: yaw_of(link.way), link: id });
+        }
+        None
+    }
+}
+
+/// Cash on the ground.
+#[derive(Clone, Copy, Debug)]
+pub struct Cash {
+    pub at: Vec3,
+    pub amount: i64,
+    pub until: f64,
+    /// The host's handle of what is drawn.
+    pub shown: Id,
+}
+/// How long cash lies, how much of it, and how near one has to come.
+const LIES: f64 = 35.0;
+const PILES: usize = 20;
+const PICK_UP: f32 = 1.0;
+
+#[derive(Default)]
+pub struct Piles(pub Vec<Cash>);
+impl Piles {
+    pub fn drop(&mut self, now: f64, at: Vec3, amount: i64, shown: Id) {
+        if amount > 0 {
+            self.0.push(Cash { at, amount, until: now + LIES, shown });
+        }
+    }
+    /// Takes away what the player at `feet` picks up, and what has lain too long. Gives the dollars and what to stop drawing.
+    pub fn step(&mut self, now: f64, feet: Option<Vec3>) -> (i64, Vec<Id>) {
+        let (mut sum, mut gone) = (0, Vec::new());
+        let mut spare = self.0.len().saturating_sub(PILES);
+        self.0.retain(|c| {
+            let taken = feet.is_some_and(|f| f.distance_squared(c.at) < PICK_UP * PICK_UP);
+            if taken {
+                sum += c.amount;
+            }
+            let keep = !taken && spare == 0 && now < c.until;
+            spare = spare.saturating_sub(1);
+            if !keep {
+                gone.push(c.shown);
+            }
+            keep
+        });
+        (sum, gone)
+    }
+}

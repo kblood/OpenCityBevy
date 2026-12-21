@@ -1,0 +1,408 @@
+//! Where people walk: pavement lines, crossings, carriageways, benches and districts, read from the city export.
+
+use glam::Vec2;
+use oc_city::{collide::World, export::City};
+use serde::Deserialize;
+use std::{collections::HashMap, fs, path::Path, sync::OnceLock};
+
+/// The road class of an alley. Its mouth is a driveway that the pavement runs straight across, so it counts as no street.
+const ALLEY: u8 = 4;
+/// A walker's body, and the height range that solids are looked for in.
+pub const RADIUS: f32 = 0.28;
+pub const LOW: f32 = 0.25;
+pub const HIGH: f32 = 1.75;
+/// Half width of the walk strip at a corner.
+const PORTAL: f32 = 0.6;
+/// The look for free ground beside a walk line: every metre along it, every 0.2 m to each side, up to 3 m out.
+const STEP: f32 = 1.0;
+const SLOT: f32 = 0.2;
+const SLOTS: i32 = 15;
+
+/// The right-hand side of a direction (y up, right-handed).
+pub fn right(way: Vec2) -> Vec2 {
+    Vec2::new(-way.y, way.x)
+}
+pub fn yaw_of(way: Vec2) -> f32 {
+    way.x.atan2(way.y)
+}
+
+/// One direction of a walk line. Links come in pairs: `id ^ 1` is the same line walked the other way.
+#[derive(Clone, Copy, Debug)]
+pub struct Link {
+    pub from: u32,
+    pub to: u32,
+    pub a: Vec2,
+    pub b: Vec2,
+    pub way: Vec2,
+    pub length: f32,
+    /// How far a walker may stray to each side of the line.
+    pub half: f32,
+    pub crossing: Option<u32>,
+}
+impl Link {
+    /// Metres along the line and to its right.
+    pub fn place(&self, p: Vec2) -> (f32, f32) {
+        let d = p - self.a;
+        (d.dot(self.way), d.dot(right(self.way)))
+    }
+    pub fn point(&self, along: f32, side: f32) -> Vec2 {
+        self.a + self.way * along + right(self.way) * side
+    }
+    /// The strip's half width there: it narrows to a portal at both corners.
+    pub fn half_at(&self, along: f32) -> f32 {
+        let inside = along.clamp(0.0, self.length);
+        self.half.min(PORTAL + inside.min(self.length - inside))
+    }
+    /// 0 for a line along x, 1 along z: the two walk signals of a junction.
+    pub fn axis(&self) -> usize {
+        usize::from(self.way.y.abs() > self.way.x.abs())
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Crossing {
+    /// The junction's id, or the export's id of a crossing between junctions.
+    pub id: String,
+    pub signalled: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Bench {
+    pub at: Vec2,
+    pub y: f32,
+    /// The way a sitter faces.
+    pub front: Vec2,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Strip {
+    x0: f32,
+    z0: f32,
+    x1: f32,
+    z1: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LineKind {
+    Pavement,
+    Crossing,
+}
+/// A walk line to build [`Streets`] from.
+#[derive(Clone, Debug)]
+pub struct Line {
+    pub a: usize,
+    pub b: usize,
+    pub kind: LineKind,
+    pub width: f32,
+    /// The junction or crossing it belongs to, or its street.
+    pub id: String,
+}
+
+#[derive(Default)]
+pub struct Streets {
+    pub nodes: Vec<Vec2>,
+    pub links: Vec<Link>,
+    /// The links that leave each node.
+    pub out: Vec<Vec<u32>>,
+    pub crossings: Vec<Crossing>,
+    pub benches: Vec<Bench>,
+    roads: Vec<Strip>,
+    road_cells: HashMap<(i32, i32), Vec<u32>>,
+    districts: Vec<(String, Vec2, Vec2)>,
+    /// Free ground beside each line, found when somebody first walks it.
+    free: Vec<OnceLock<Box<[u32]>>>,
+}
+
+const CELL: f32 = 16.0;
+fn cell(v: f32) -> i32 {
+    (v / CELL).floor() as i32
+}
+
+#[derive(Deserialize)]
+struct Graph {
+    intersections: Vec<Junction>,
+    walk: Walk,
+}
+#[derive(Deserialize)]
+struct Junction {
+    id: String,
+    mode: String,
+}
+#[derive(Deserialize)]
+struct Walk {
+    nodes: Vec<Node>,
+    edges: Vec<Edge>,
+}
+#[derive(Deserialize)]
+struct Node {
+    id: String,
+    x: f32,
+    z: f32,
+}
+#[derive(Deserialize)]
+struct Edge {
+    kind: String,
+    a: String,
+    b: String,
+    id: Option<String>,
+    link: Option<String>,
+    junction: Option<String>,
+    width: Option<f32>,
+}
+#[derive(Deserialize)]
+struct Layout {
+    districts: Vec<District>,
+}
+#[derive(Deserialize)]
+struct District {
+    id: String,
+    polygon: Vec<[f32; 2]>,
+}
+
+fn json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, String> {
+    let text = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    serde_json::from_slice(&text).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+impl Streets {
+    pub fn read(folder: &Path, city: &City, solids: &World) -> Result<Streets, String> {
+        let graph: Graph = json(&folder.join("graph.json"))?;
+        let layout: Layout = json(&folder.join("layout.json"))?;
+        let index: HashMap<&str, usize> = graph.walk.nodes.iter().enumerate().map(|(i, n)| (n.id.as_str(), i)).collect();
+        let mut lines = Vec::with_capacity(graph.walk.edges.len());
+        for e in &graph.walk.edges {
+            let (Some(&a), Some(&b)) = (index.get(e.a.as_str()), index.get(e.b.as_str())) else {
+                return Err(format!("graph.json: walk edge {}/{} has no such node", e.a, e.b));
+            };
+            let kind = if e.kind == "crossing" { LineKind::Crossing } else { LineKind::Pavement };
+            let id = e.id.clone().or_else(|| e.junction.clone()).or_else(|| e.link.as_ref().map(|l| format!("street:{l}")));
+            lines.push(Line { a, b, kind, width: e.width.unwrap_or(2.0), id: id.unwrap_or_default() });
+        }
+        let roads = city.tiles.iter().flat_map(|t| &t.roads).filter(|r| r.kind != ALLEY).map(|r| [r.x0, r.z0, r.x1, r.z1]).collect();
+        let signals = graph.intersections.into_iter().filter(|j| j.mode == "signal").map(|j| j.id).collect::<Vec<_>>();
+        let nodes = graph.walk.nodes.iter().map(|n| Vec2::new(n.x, n.z)).collect();
+        let mut streets = Streets::build(nodes, &lines, roads, &signals);
+        for d in layout.districts {
+            let low = d.polygon.iter().fold(Vec2::INFINITY, |m, p| m.min(Vec2::from(*p)));
+            let high = d.polygon.iter().fold(Vec2::NEG_INFINITY, |m, p| m.max(Vec2::from(*p)));
+            streets.districts.push((d.id, low, high));
+        }
+        for p in city.tiles.iter().flat_map(|t| &t.props).filter(|p| p.kind == "bench") {
+            let (at, front) = (Vec2::new(p.x, p.z), Vec2::new(p.yaw.sin(), p.yaw.cos()));
+            // Sit towards the open side.
+            let open = |way: Vec2| !streets.on_road(at + way * 0.75, 0.1) && !in_solid(solids, at + way * 0.75, p.y);
+            if let Some(front) = [front, -front].into_iter().find(|way| open(*way)) {
+                streets.benches.push(Bench { at, y: p.y, front });
+            }
+        }
+        Ok(streets)
+    }
+
+    /// `roads` are x0, z0, x1, z1. `signals` names the junctions with lights.
+    pub fn build(nodes: Vec<Vec2>, lines: &[Line], roads: Vec<[f32; 4]>, signals: &[String]) -> Streets {
+        let mut s = Streets { out: vec![Vec::new(); nodes.len()], nodes, ..Default::default() };
+        for r in roads {
+            let i = s.roads.len() as u32;
+            // One metre more, so that a widened question still finds the road in one cell.
+            for x in cell(r[0] - 1.0)..=cell(r[2] + 1.0) {
+                for z in cell(r[1] - 1.0)..=cell(r[3] + 1.0) {
+                    s.road_cells.entry((x, z)).or_default().push(i);
+                }
+            }
+            s.roads.push(Strip { x0: r[0], z0: r[1], x1: r[2], z1: r[3] });
+        }
+        let mut named: HashMap<String, u32> = HashMap::new();
+        for line in lines {
+            let (a, b) = (s.nodes[line.a], s.nodes[line.b]);
+            let length = a.distance(b);
+            if length < 0.01 || s.out[line.a].iter().any(|&l| s.links[l as usize].to == line.b as u32) {
+                continue;
+            }
+            // A pavement line that runs over a carriageway is a crossing in all but name.
+            let steps = (length / 0.25).ceil() as i32;
+            let over = || (0..=steps).any(|i| s.on_road(a.lerp(b, i as f32 / steps as f32), -0.05));
+            let crossing = (line.kind == LineKind::Crossing || over()).then(|| {
+                *named.entry(line.id.clone()).or_insert_with(|| {
+                    let signalled = signals.contains(&line.id);
+                    s.crossings.push(Crossing { id: line.id.clone(), signalled });
+                    s.crossings.len() as u32 - 1
+                })
+            });
+            let half = (if crossing.is_some() { 2.4 } else { line.width } / 2.0 - 0.3).max(0.2);
+            let link = Link { from: line.a as u32, to: line.b as u32, a, b, way: (b - a) / length, length, half, crossing };
+            s.out[line.a].push(s.links.len() as u32);
+            s.links.push(link);
+            s.out[line.b].push(s.links.len() as u32);
+            s.links.push(Link { from: link.to, to: link.from, a: b, b: a, way: -link.way, ..link });
+        }
+        s.free.resize_with(s.links.len() / 2, OnceLock::new);
+        s
+    }
+
+    pub fn link(&self, id: u32) -> &Link {
+        &self.links[id as usize]
+    }
+
+    /// On a carriageway, or within `grow` metres of one (at most 1).
+    pub fn on_road(&self, p: Vec2, grow: f32) -> bool {
+        self.road_cells.get(&(cell(p.x), cell(p.y))).is_some_and(|list| {
+            list.iter().any(|&i| {
+                let r = &self.roads[i as usize];
+                p.x > r.x0 - grow && p.x < r.x1 + grow && p.y > r.z0 - grow && p.y < r.z1 + grow
+            })
+        })
+    }
+
+    /// The nearest point on a pavement line: the link, the point and its distance.
+    pub fn nearest(&self, p: Vec2) -> Option<(u32, Vec2, f32)> {
+        let mut best: Option<(u32, Vec2, f32)> = None;
+        for (i, link) in self.links.iter().enumerate().step_by(2).filter(|(_, l)| l.crossing.is_none()) {
+            let on = link.point(link.place(p).0.clamp(0.0, link.length), 0.0);
+            let gap = on.distance(p);
+            if best.is_none_or(|b| gap < b.2) {
+                best = Some((i as u32, on, gap));
+            }
+        }
+        best
+    }
+
+    pub fn district(&self, p: Vec2) -> &str {
+        let gap = |d: &(String, Vec2, Vec2)| (d.1 - p).max(p - d.2).max(Vec2::ZERO).length();
+        self.districts.iter().min_by(|a, b| gap(a).total_cmp(&gap(b))).map_or("downtown", |d| d.0.as_str())
+    }
+
+    /// How many people a district draws, as a share of downtown's.
+    pub fn busy(&self, p: Vec2) -> f32 {
+        match self.district(p) {
+            "midrise" => 0.85,
+            "park" => 0.78,
+            "suburb" | "suburbs" => 0.65,
+            "corridor" | "industrial" => 0.5,
+            "docks" => 0.42,
+            "highway" => 0.0,
+            _ => 1.0,
+        }
+    }
+    /// How full its purses are.
+    pub fn wealth(&self, p: Vec2) -> f32 {
+        match self.district(p) {
+            "downtown" => 1.25,
+            "midrise" => 1.1,
+            "park" | "corridor" => 0.9,
+            "industrial" => 0.75,
+            "docks" => 0.7,
+            _ => 1.0,
+        }
+    }
+
+    /// The free side offset nearest to `wish` on the next metres of a link, so that a walker goes round a bench or a tree in
+    /// good time. `wish` comes back when everything ahead is blocked.
+    pub fn clear_side(&self, solids: &World, id: u32, along: f32, wish: f32) -> f32 {
+        let link = &self.links[id as usize];
+        // Kept for the first link of the pair; its twin reads it backwards.
+        let reverse = id & 1 == 1;
+        let rows = self.free[id as usize / 2].get_or_init(|| {
+            let link = &self.links[(id & !1) as usize];
+            (0..=(link.length / STEP).ceil() as i32)
+                .map(|row| {
+                    (-SLOTS..=SLOTS).fold(0u32, |bits, slot| {
+                        let p = link.point((row as f32 * STEP).min(link.length), slot as f32 * SLOT);
+                        let open = !in_solid(solids, p, 0.0) && (link.crossing.is_some() || !self.on_road(p, 0.3));
+                        bits | (u32::from(open) << (slot + SLOTS))
+                    })
+                })
+                .collect()
+        });
+        let (from, sign) = if reverse { (link.length - along, -1) } else { (along, 1) };
+        let row = |ahead: f32| {
+            let at = ((from + ahead * sign as f32) / STEP).round() as i32;
+            rows[at.clamp(0, rows.len() as i32 - 1) as usize]
+        };
+        for reach in [&[0.0f32, 1.0, 2.0, 3.0][..], &[0.0, 1.0, 2.0], &[1.0, 2.0], &[1.0]] {
+            let open = reach.iter().filter(|&&r| along + r < link.length + 0.5).fold(u32::MAX, |bits, &r| bits & row(r));
+            let gap = |slot: &i32| ((slot * sign) as f32 * SLOT - wish).abs();
+            let best = (-SLOTS..=SLOTS).filter(|slot| open >> (slot + SLOTS) & 1 == 1).min_by(|a, b| gap(a).total_cmp(&gap(b)));
+            if let Some(slot) = best {
+                let side = (slot * sign) as f32 * SLOT;
+                return if (side - wish).abs() < SLOT { wish } else { side };
+            }
+        }
+        wish
+    }
+
+    /// Up to four links to a random place at least two links away, inside `reach` of `centre` when there is one.
+    pub fn trip(&self, start: u32, came_from: u32, centre: Vec2, reach: f32, roll: f32) -> Vec<u32> {
+        let mut steps = vec![(start, usize::MAX, 0u32, 0u8, true)];
+        let mut seen = vec![start];
+        if self.out[start as usize].iter().any(|&l| self.link(l).to != came_from) {
+            seen.push(came_from);
+        }
+        let mut i = 0;
+        while i < steps.len() {
+            let (node, _, _, depth, inside) = steps[i];
+            if depth < 4 {
+                for &l in &self.out[node as usize] {
+                    let to = self.link(l).to;
+                    if !seen.contains(&to) {
+                        seen.push(to);
+                        steps.push((to, i, l, depth + 1, inside && self.nodes[to as usize].distance(centre) < reach));
+                    }
+                }
+            }
+            i += 1;
+        }
+        let pick = |test: &dyn Fn(&(u32, usize, u32, u8, bool)) -> bool| {
+            let fit: Vec<usize> = (1..steps.len()).filter(|&i| test(&steps[i])).collect();
+            (!fit.is_empty()).then(|| fit[((roll * fit.len() as f32) as usize).min(fit.len() - 1)])
+        };
+        let end = pick(&|s| s.3 >= 2 && s.4).or_else(|| pick(&|s| s.3 >= 2)).or_else(|| pick(&|_| true));
+        trace(&steps, end.unwrap_or(0), |s| (s.1, s.2))
+    }
+
+    /// The way along pavements, never over a crossing, that best trades distance from `danger` for its length.
+    pub fn escape(&self, start: u32, danger: Vec2) -> Vec<u32> {
+        let mut steps = vec![(start, usize::MAX, 0u32, 0u8, 0.0f32)];
+        let mut seen = vec![start];
+        let (mut best, mut score) = (0, self.nodes[start as usize].distance(danger));
+        let mut i = 0;
+        while i < steps.len() {
+            let (node, _, _, depth, cost) = steps[i];
+            if depth < 5 {
+                for &l in &self.out[node as usize] {
+                    let link = self.link(l);
+                    if link.crossing.is_some() || seen.contains(&link.to) {
+                        continue;
+                    }
+                    seen.push(link.to);
+                    let cost = cost + link.length;
+                    steps.push((link.to, i, l, depth + 1, cost));
+                    let worth = link.b.distance(danger) - cost * 0.45;
+                    if worth > score {
+                        (best, score) = (steps.len() - 1, worth);
+                    }
+                }
+            }
+            i += 1;
+        }
+        trace(&steps, best, |s| (s.1, s.2))
+    }
+}
+
+fn trace<T>(steps: &[T], mut at: usize, back: impl Fn(&T) -> (usize, u32)) -> Vec<u32> {
+    let mut path = Vec::new();
+    while at > 0 {
+        let (parent, link) = back(&steps[at]);
+        path.push(link);
+        at = parent;
+    }
+    path.reverse();
+    path
+}
+
+/// How deep a person standing at `p` is in something solid.
+pub fn depth(solids: &World, p: Vec2, y: f32) -> f32 {
+    solids.slide(p, RADIUS, y + LOW, y + HIGH).0.distance(p)
+}
+pub fn in_solid(solids: &World, p: Vec2, y: f32) -> bool {
+    depth(solids, p, y) > 0.01
+}

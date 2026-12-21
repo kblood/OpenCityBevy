@@ -1,0 +1,450 @@
+//! Everybody of the street together: they take turns to think, and answer what happens around them.
+
+use crate::{
+    mind::{Call, Ctx, Deed, Doing, Id, Line, Luck, Mind, Near, Nudge, Scene, sees},
+    streets::Streets,
+    temper::{Fright, Outcome, Reaction, held_up, hits_back, react},
+};
+use glam::Vec2;
+use oc_city::collide::World;
+use std::collections::HashMap;
+
+/// A crime, as far as a witness cares.
+#[derive(Clone, Copy, Debug)]
+pub struct Seen {
+    /// The host's number for it.
+    pub number: u32,
+    pub by: Id,
+    pub victim: Option<Id>,
+    pub at: Vec2,
+    pub y: f32,
+    /// A caller who has not begun yet tells the graver news.
+    pub grave: u8,
+    /// Seconds it takes to explain.
+    pub talk: f32,
+    /// Shots are heard, also behind a corner.
+    pub loud: bool,
+}
+
+/// The player holds somebody up.
+#[derive(Clone, Copy, Debug)]
+struct HoldUp {
+    whom: Id,
+    aimed: f64,
+    lost: f64,
+    up: bool,
+}
+
+#[derive(Default)]
+pub struct Crowd {
+    pub minds: Vec<Mind>,
+    index: HashMap<Id, usize>,
+    pub near: Near,
+    pub deeds: Vec<Deed>,
+    nudges: Vec<Nudge>,
+    seats: Vec<(u16, u8)>,
+    hold: Option<HoldUp>,
+    hold_ready: f64,
+    chat_at: f64,
+    look_at: f64,
+    last: f64,
+    luck: Luck,
+    last_alarm: Option<(Fright, Vec2, f64)>,
+}
+
+impl Default for Luck {
+    fn default() -> Luck {
+        Luck(0x5A5A_1234)
+    }
+}
+
+/// How far away the player can hold somebody up, and stop a call at gunpoint.
+const HOLD_UP: f32 = 10.0;
+const HUSH: f32 = 15.0;
+/// Witnesses look this far.
+const WITNESS: f32 = 30.0;
+/// More phones than this about one culprit are no use to anybody.
+const CALLERS: usize = 2;
+
+impl Crowd {
+    pub fn add(&mut self, mind: Mind) {
+        if self.has(mind.id) {
+            return;
+        }
+        self.index.insert(mind.id, self.minds.len());
+        self.minds.push(mind);
+    }
+    pub fn has(&self, id: Id) -> bool {
+        self.index.contains_key(&id)
+    }
+    pub fn get(&self, id: Id) -> Option<&Mind> {
+        self.index.get(&id).map(|&i| &self.minds[i])
+    }
+    pub fn get_mut(&mut self, id: Id) -> Option<&mut Mind> {
+        self.index.get(&id).map(|&i| &mut self.minds[i])
+    }
+    /// Forgets somebody. A call they were making ends.
+    pub fn remove(&mut self, id: Id) -> Option<Mind> {
+        let i = self.index.remove(&id)?;
+        let mind = self.minds.swap_remove(i);
+        if let Some(moved) = self.minds.get(i) {
+            self.index.insert(moved.id, i);
+        }
+        if mind.call.is_some_and(|c| c.begun) {
+            self.deeds.push(Deed::HangsUp { who: id });
+        }
+        Some(mind)
+    }
+
+    /// One frame. Bodies are where [`Mind::at`] says; whoever's turn it is thinks and leaves new orders.
+    pub fn step(&mut self, s: &Scene, streets: &Streets) {
+        self.near.clear();
+        self.seats.clear();
+        for m in &self.minds {
+            self.near.add(m.someone());
+            if let Doing::Sit { bench, seat } = m.doing {
+                self.seats.push((bench, seat));
+            }
+        }
+        for other in s.others {
+            self.near.add(*other);
+        }
+        for m in self.minds.iter_mut().filter(|m| s.now >= m.next) {
+            m.think(&mut Ctx {
+                scene: s,
+                streets,
+                near: &self.near,
+                deeds: &mut self.deeds,
+                nudges: &mut self.nudges,
+                seats: &mut self.seats,
+            });
+        }
+        for nudge in std::mem::take(&mut self.nudges) {
+            match nudge {
+                Nudge::HandsUp { who, by } => {
+                    if let Some(m) = self.get_mut(who).filter(|m| m.doing != Doing::Down) {
+                        m.start(Doing::HandsUp(by), s.now, 6.0);
+                    }
+                }
+                Nudge::LetGo { who, by } => self.after_mugging(s, streets, who, by),
+            }
+        }
+        self.player_aims(s, streets);
+        if s.player.armed && s.player.on_foot && s.now >= self.look_at {
+            self.look_at = s.now + 0.4;
+            let p = s.player;
+            let reach = if p.aim.is_some() { 20.0 } else { 10.0 };
+            self.alarm(s.now, s.solids, streets, Fright::Weapon, p.at, p.y, Some(p.id), reach);
+        }
+        self.chat(s, streets);
+        self.last = s.now;
+    }
+
+    /// Two who stand about near each other start to talk.
+    fn chat(&mut self, s: &Scene, streets: &Streets) {
+        if s.now < self.chat_at {
+            return;
+        }
+        self.chat_at = s.now + 0.7;
+        if self.minds.iter().filter(|m| matches!(m.doing, Doing::Talk(_))).count() >= 6 {
+            return;
+        }
+        let free = |m: &Mind| !m.criminal && m.call.is_none() && s.now > m.since + 0.8 && m.at.distance(s.player.at) < 26.0;
+        let pair = self.minds.iter().filter(|m| m.doing == Doing::Idle && free(m)).find_map(|a| {
+            let b = self.near.round(a.at).filter(|o| o.id != a.id && o.at.distance(a.at) < 2.8).find_map(|o| {
+                self.get(o.id).filter(|b| matches!(b.doing, Doing::Idle | Doing::Walk) && free(b) && !b.on_crossing(streets))
+            })?;
+            Some((a.id, b.id))
+        });
+        if let Some((a, b)) = pair
+            && self.luck.unit() < 0.5
+        {
+            let seconds = self.luck.between(9.0, 20.0);
+            for (who, with) in [(a, b), (b, a)] {
+                if let Some(m) = self.get_mut(who) {
+                    m.start(Doing::Talk(with), s.now, seconds);
+                }
+            }
+        }
+    }
+
+    // ---- frights --------------------------------------------------------------------------------------------------------------
+
+    /// Something happened at `at` that is seen or heard as far as `reach`. `by` is whoever did it; they do not mind.
+    pub fn alarm(&mut self, now: f64, solids: &World, streets: &Streets, fright: Fright, at: Vec2, y: f32, by: Option<Id>, reach: f32) {
+        // A burst of shots is one fright.
+        if fright != Fright::Weapon {
+            if self.last_alarm.is_some_and(|(f, p, t)| f == fright && now - t < 0.3 && p.distance_squared(at) < 25.0) {
+                return;
+            }
+            self.last_alarm = Some((fright, at, now));
+        }
+        for m in &mut self.minds {
+            let distance = m.at.distance(at);
+            if distance > reach || by == Some(m.id) || m.doing == Doing::Down {
+                continue;
+            }
+            let known = by.filter(|_| fright == Fright::Weapon);
+            if known.is_some() && m.used_to.is_some_and(|(who, until)| Some(who) == known && now < until) {
+                continue;
+            }
+            // Somebody who holds people up is not frightened by a scream.
+            if m.criminal && !matches!(fright, Fright::Shot | Fright::Blast) {
+                continue;
+            }
+            let reaction = react(m.sort, m.nerve, fright, distance, m.luck.unit());
+            let again = reaction >= Reaction::Cower && reaction as i32 == m.doing.rank() && now - m.since > 0.6;
+            if reaction as i32 <= m.doing.rank() && !again {
+                continue;
+            }
+            let hidden = || !sees(solids, m.at, m.y, at, y);
+            if fright.needs_sight() && hidden() || distance > reach * 0.5 && hidden() {
+                continue;
+            }
+            if let Some(who) = known {
+                m.used_to = Some((who, now + 12.0));
+            }
+            m.frighten(reaction, at, streets, now);
+            // Nobody starts in the same instant.
+            m.next = now + f64::from(m.luck.between(0.04, 0.35));
+        }
+    }
+
+    /// Somebody of ours was hurt by `by`; `armed` when it was more than a fist.
+    pub fn hurt(&mut self, now: f64, streets: &Streets, id: Id, by: Option<Id>, armed: bool) {
+        let from = by.and_then(|b| self.near.find(b)).map(|b| b.at);
+        let Some(m) = self.get_mut(id).filter(|m| m.doing != Doing::Down) else { return };
+        let bold = hits_back(m.sort, m.nerve) || m.criminal && m.nerve > 0.4;
+        match by.filter(|&b| b != id) {
+            Some(b) if bold && !armed && from.is_some() => {
+                if m.doing != Doing::Fight(b) {
+                    m.start(Doing::Fight(b), now, 9.0);
+                }
+            }
+            _ => m.flee(from.unwrap_or(m.at + Vec2::X), streets, now),
+        }
+    }
+
+    /// Knocked over: up again after `seconds`.
+    pub fn knock_down(&mut self, now: f64, id: Id, seconds: f32) {
+        if let Some(m) = self.get_mut(id).filter(|m| m.doing != Doing::Down) {
+            m.start(Doing::Down, now, seconds);
+            if m.call.take().is_some_and(|c| c.begun) {
+                self.deeds.push(Deed::HangsUp { who: id });
+            }
+        }
+    }
+
+    /// Dead. What they had on them falls to the ground when the player did it.
+    pub fn died(&mut self, now: f64, streets: &Streets, id: Id, by_player: bool) {
+        self.knock_down(now, id, 0.0);
+        let Some(m) = self.get_mut(id) else { return };
+        if m.dead() {
+            return;
+        }
+        m.since = now;
+        m.until = f64::INFINITY;
+        let own = match m.criminal {
+            true => m.luck.between(20.0, 80.0) as i64,
+            false if m.robbed => 0,
+            false => purse(m, streets),
+        };
+        let (at, amount) = (m.at, m.loot + own);
+        (m.loot, m.robbed) = (0, true);
+        if by_player && amount > 0 {
+            self.deeds.push(Deed::Drops { at, amount });
+        }
+    }
+
+    // ---- witnesses ------------------------------------------------------------------------------------------------------------
+
+    /// Finds those who saw a crime and mean to phone the police: the victim if they can, then the nearest who care.
+    pub fn crime(&mut self, now: f64, solids: &World, c: &Seen) {
+        let mut busy = 0;
+        for call in self.minds.iter_mut().filter_map(|m| m.call.as_mut()).filter(|call| call.by == c.by) {
+            busy += 1;
+            if !call.begun && call.grave < c.grave {
+                (call.crime, call.grave, call.at) = (c.number, c.grave, c.at);
+            }
+        }
+        let able = |m: &Mind| m.id != c.by && !m.criminal && m.doing != Doing::Down && m.call.is_none();
+        let call = |ready: f32, seconds: f32| {
+            Some(Call { crime: c.number, by: c.by, grave: c.grave, at: c.at, ready: now + f64::from(ready), seconds, begun: false })
+        };
+        if busy < CALLERS
+            && let Some(m) = c.victim.and_then(|v| self.get_mut(v)).filter(|m| able(m))
+        {
+            // Some of those who pay up are only glad that it is over.
+            let willing = match m.doing {
+                Doing::HandsUp(_) => held_up(m.sort, false) == Outcome::PayAndCall || m.luck.unit() < 0.3,
+                _ => m.luck.unit() < 0.9,
+            };
+            if willing {
+                let (a, b) = (m.luck.unit(), m.luck.unit());
+                m.call = call(1.8 + 0.8 * a, 3.4 + 1.4 * b);
+                busy += 1;
+            }
+        }
+        let mut witnesses: Vec<(f32, usize, bool)> = Vec::new();
+        for (i, m) in self.minds.iter().enumerate() {
+            let distance = m.at.distance(c.at);
+            if distance > WITNESS || !able(m) || Some(m.id) == c.victim || matches!(m.doing, Doing::HandsUp(_) | Doing::Fight(_)) {
+                continue;
+            }
+            let seen = sees(solids, m.at, m.y, c.at, c.y);
+            if seen || c.loud && distance < WITNESS * 0.5 {
+                witnesses.push((distance, i, seen));
+            }
+        }
+        witnesses.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (distance, i, seen) in witnesses {
+            if busy >= CALLERS {
+                break;
+            }
+            let m = &mut self.minds[i];
+            if m.luck.unit() < m.sort.calls() {
+                let (a, b, far) = (m.luck.unit(), m.luck.unit(), distance / WITNESS);
+                let heard = if seen { 0.0 } else { 0.4 };
+                m.call = call(1.1 + 0.8 * a + far + heard, 1.4 + 0.6 * a + c.talk + 1.2 * b + 1.5 * far);
+                busy += 1;
+            }
+        }
+    }
+
+    /// The caller nearest to `p` within `reach`.
+    pub fn caller_near(&self, p: Vec2, reach: f32) -> Option<Id> {
+        let calls = self.minds.iter().filter(|m| m.doing == Doing::Call).map(|m| (m.at.distance(p), m.id));
+        calls.filter(|c| c.0 < reach).min_by(|a, b| a.0.total_cmp(&b.0)).map(|c| c.1)
+    }
+
+    /// The player makes a caller put the phone away.
+    pub fn hush(&mut self, s: &Scene, streets: &Streets, id: Id) {
+        let Some(m) = self.get_mut(id) else { return };
+        let Some(call) = m.call.take() else { return };
+        m.flee(s.player.at, streets, s.now);
+        m.used_to = Some((s.player.id, s.now + 12.0));
+        if call.begun {
+            self.deeds.push(Deed::HangsUp { who: id });
+            self.deeds.push(Deed::Says { who: id, line: Line::PutsPhoneAway });
+        }
+    }
+
+    // ---- hold-ups -------------------------------------------------------------------------------------------------------------
+
+    /// Whom the player aims at, out to [`HUSH`].
+    fn aimed_at(&self, s: &Scene) -> Option<Id> {
+        let p = &s.player;
+        let (eye, forward) = p.aim.filter(|_| p.on_foot)?;
+        let holds = self.hold.map(|h| h.whom);
+        let on_line = self.minds.iter().filter(|m| m.doing != Doing::Down && m.at.distance(p.at) < HUSH).filter_map(|m| {
+            let to = glam::Vec3::new(m.at.x, m.y + 1.15, m.at.y) - eye;
+            let along = to.dot(forward);
+            let off = (to - forward * along).length();
+            let width = if holds == Some(m.id) { 1.2 } else { 0.85 };
+            // The camera hangs behind the player: nobody between the two counts.
+            let ahead = (m.at - p.at).dot(Vec2::new(forward.x, forward.z)) > 0.0;
+            (along > 0.0 && ahead && off < width).then_some((off + m.at.distance(p.at) * 0.03, m))
+        });
+        let (_, m) = on_line.min_by(|a, b| a.0.total_cmp(&b.0))?;
+        sees(s.solids, p.at, p.y, m.at, m.y).then_some(m.id)
+    }
+
+    fn player_aims(&mut self, s: &Scene, streets: &Streets) {
+        let dt = (s.now - self.last).clamp(0.0, 0.1);
+        let target = self.aimed_at(s);
+        if let Some(id) = target
+            && self.get(id).is_some_and(|m| m.doing == Doing::Call)
+        {
+            return self.hush(s, streets, id);
+        }
+        let distance = |m: &Mind| m.at.distance(s.player.at);
+        let Some(mut hold) = self.hold else {
+            let fits = |m: &&Mind| distance(m) < HOLD_UP && !matches!(m.doing, Doing::Fight(_) | Doing::HandsUp(_) | Doing::Flee(_));
+            if s.now >= self.hold_ready && target.and_then(|t| self.get(t)).filter(fits).is_some() {
+                self.hold = target.map(|whom| HoldUp { whom, aimed: 0.0, lost: 0.0, up: false });
+            }
+            return;
+        };
+        let on = target == Some(hold.whom) && self.get(hold.whom).is_some_and(|m| distance(m) < HOLD_UP + 1.0);
+        if on {
+            (hold.aimed, hold.lost) = (hold.aimed + dt, 0.0);
+        } else {
+            hold.lost += dt;
+        }
+        self.hold = Some(hold);
+        let player = s.player;
+        let Some(m) = self.index.get(&hold.whom).map(|&i| &mut self.minds[i]) else {
+            self.hold = None;
+            return;
+        };
+        if hold.lost > 0.35 || hold.up && m.doing != Doing::HandsUp(player.id) {
+            // Let go: whoever stood with their hands up runs.
+            if m.doing == Doing::HandsUp(player.id) {
+                m.flee(player.at, streets, s.now);
+            }
+            self.hold = None;
+            return;
+        }
+        if !hold.up && hold.aimed > 0.3 {
+            if m.criminal || m.robbed {
+                if m.criminal && m.nerve > 0.5 {
+                    m.start(Doing::Fight(player.id), s.now, 10.0);
+                } else {
+                    m.flee(player.at, streets, s.now);
+                }
+                self.hold = None;
+                self.hold_ready = s.now + 1.0;
+                return;
+            }
+            if !m.on_crossing(streets) {
+                m.start(Doing::HandsUp(player.id), s.now, 20.0);
+                m.robbed = true;
+                self.hold = Some(HoldUp { up: true, ..hold });
+                self.deeds.push(Deed::Robbed { by: player.id, victim: hold.whom, at: player.at });
+            }
+        } else if hold.up && hold.aimed > 1.7 {
+            (self.hold, self.hold_ready) = (None, s.now + 8.0);
+            let (id, at) = (m.id, m.at);
+            let outcome = held_up(m.sort, player.long_gun);
+            match outcome {
+                Outcome::Fight => m.start(Doing::Fight(player.id), s.now, 8.0),
+                _ => m.flee(player.at, streets, s.now),
+            }
+            let line = match outcome {
+                Outcome::Fight => Line::FightsBack,
+                Outcome::Flee => return,
+                Outcome::Pay | Outcome::PayAndCall => {
+                    // At their feet, on the player's side.
+                    let at = at + (player.at - at).normalize_or_zero() * 0.5;
+                    let amount = purse(m, streets);
+                    self.deeds.push(Deed::Drops { at, amount });
+                    Line::TakeIt
+                }
+            };
+            self.deeds.push(Deed::Says { who: id, line });
+        }
+    }
+
+    /// A mugger of the street has had his moment with `who`.
+    fn after_mugging(&mut self, s: &Scene, streets: &Streets, who: Id, by: Id) {
+        let from = self.get(by).map(|b| b.at);
+        let Some(m) = self.get_mut(who).filter(|m| m.doing == Doing::HandsUp(by)) else { return };
+        let from = from.unwrap_or(m.at + Vec2::X);
+        let first = !std::mem::replace(&mut m.robbed, true);
+        let amount = purse(m, streets);
+        match held_up(m.sort, false) {
+            Outcome::Fight => return m.start(Doing::Fight(by), s.now, 6.0),
+            Outcome::Flee => return m.flee(from, streets, s.now),
+            Outcome::Pay | Outcome::PayAndCall => m.flee(from, streets, s.now),
+        }
+        // Whoever brings the mugger down finds it on him.
+        if let Some(b) = self.get_mut(by).filter(|_| first) {
+            b.loot += amount;
+        }
+    }
+}
+
+/// Dollars on them.
+fn purse(m: &mut Mind, streets: &Streets) -> i64 {
+    (m.sort.purse() * streets.wealth(m.at) * m.luck.between(0.6, 1.4)).round() as i64
+}
