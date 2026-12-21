@@ -48,6 +48,17 @@ node scripts/smoke.mjs          # plays a fixed route without a window
 
 The smoke test opens no window. It sends real key messages, walks a street, takes a car, drives, brakes and gets out, and writes pictures and `smoke.json` (checks, errors, frame times) to `test-results/smoke`. It needs a graphics card.
 
+`node scripts/window-check.mjs` tests the real game window: it opens, F11 goes to fullscreen and back, and it closes by itself. It refuses to run on the desktop you are looking at, so start it from a job that has its own hidden Windows desktop. It never catches the mouse, so try mouse look by hand.
+
+## Package
+
+```
+cargo build --release
+node tools/package.mjs --out <folder>
+```
+
+This makes a folder that runs by double-click, with no Rust and no Visual C++ package installed. Test it with `node scripts/smoke.mjs --exe <folder>/OpenCityBevy.exe`. The exe holds folder names from the PC that built it, so build with `--remap-path-prefix` before you publish one.
+
 ## Code
 
 | File | What it does |
@@ -59,6 +70,7 @@ The smoke test opens no window. It sends real key messages, walks a street, take
 | `src/look.rs`, `assets/shaders/retro.wesl` | the look: small textures, light, fog, dithering |
 | `src/game.rs`, `src/input.rs`, `src/hud.rs` | the game loop, keys and gamepad, the text |
 | `src/smoke.rs` | the test route |
+| `src/window_check.rs` | the check of the real window |
 
 ## Licence
 
