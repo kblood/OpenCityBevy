@@ -82,6 +82,8 @@ pub struct Loader {
     parts: usize,
     baked: bool,
     pub done: bool,
+    started: std::time::Instant,
+    /// Real seconds until the city was ready; the game clock is not real in a smoke run.
     pub seconds: f32,
     pub triangles: usize,
     pub chunks: usize,
@@ -123,6 +125,7 @@ fn load_in_background(folder: PathBuf) -> Loader {
         parts: 0,
         baked: false,
         done: false,
+        started: std::time::Instant::now(),
         seconds: 0.0,
         triangles: 0,
         chunks: 0,
@@ -800,7 +803,6 @@ fn load(
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<Retro>>,
     mut exit: MessageWriter<AppExit>,
-    time: Res<Time<Real>>,
 ) {
     if loader.done {
         return;
@@ -847,7 +849,7 @@ fn load(
         return;
     }
     loader.done = true;
-    loader.seconds = time.elapsed_secs();
+    loader.seconds = loader.started.elapsed().as_secs_f32();
     let (spawn, yaw) = (game.places.spawn, game.places.spawn_yaw);
     game.place(Vec2::new(spawn.x, spawn.z), yaw + std::f32::consts::PI);
     game.park_cars();

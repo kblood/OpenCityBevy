@@ -290,7 +290,7 @@ fn hands(
     };
     if late || loader.error.is_some() {
         let step = format!("{:?}", smoke.steps.front());
-        smoke.check("time limit", false, format!("stopped at {step} after {:.0} s", smoke.limit));
+        smoke.check("time limit", false, format!("stopped at {step} after {:.0} s and {} frames", smoke.limit, smoke.settled));
         finish(smoke, Some(&loader), adapter.as_deref(), Some(&game), &mut exit);
         return;
     }
