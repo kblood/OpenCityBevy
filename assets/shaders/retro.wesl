@@ -64,7 +64,9 @@ fn vertex(v: Vertex) -> Varying {
     let world_from_local = get_world_from_local(v.instance);
     let world = mesh_position_local_to_world(world_from_local, vec4<f32>(v.position, 1.0));
     out.clip = position_world_to_clip(world.xyz);
-    if (look.grid.z > 0.0 && out.clip.w > 0.05) {
+    // The ground is left alone: moving the corners of its large flat pieces tilts their depth, and layers a few centimetres
+    // apart would show through each other.
+    if (look.grid.z > 0.0 && out.clip.w > 0.05 && world.y > 0.2) {
         let cells = look.grid.xy * 0.5 * look.grid.z;
         out.clip = vec4<f32>(floor(out.clip.xy / out.clip.w * cells + 0.5) / cells * out.clip.w, out.clip.zw);
     }
@@ -110,7 +112,7 @@ fn sky(dir: vec3<f32>) -> vec3<f32> {
         let cloud = smoothstep(0.52, 0.72, n) * smoothstep(0.02, 0.2, dir.y);
         c = mix(c, mix(vec3<f32>(0.97, 0.95, 0.92), look.fog.rgb * 1.25, night), cloud * mix(0.75, 0.35, night));
         let star = hash(floor(dir.xz / (dir.y + 0.4) * 90.0));
-        c += vec3<f32>(0.8, 0.85, 1.0) * step(0.994, star) * night * (1.0 - cloud) * smoothstep(0.1, 0.4, dir.y);
+        c += vec3<f32>(0.8, 0.85, 1.0) * step(0.994, star) * smoothstep(0.7, 1.0, night) * (1.0 - cloud) * smoothstep(0.1, 0.4, dir.y);
     }
     let disc = dot(dir, look.sun.xyz);
     c = mix(c, vec3<f32>(1.0, 0.96, 0.8), smoothstep(0.9988, 0.9992, disc) * step(night, 0.98));
@@ -210,7 +212,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     let ground = textureSampleLevel(baked, baked_sampler, in.world.xz / 1360.0 + 0.5, 0.0);
     let low = in.world.y < 2.4;
     var shadow = 1.0;
-    if (low && (n.y > 0.7 || (in.tag & TAG_TINT) != 0u)) { shadow = 1.0 - ground.r; }
+    if (low && (n.y > 0.7 || (in.tag & TAG_TINT) != 0u)) { shadow = 1.0 - 0.92 * smoothstep(0.30, 0.46, ground.r); }
     let facing = max(dot(n, look.sun.xyz), 0.0);
     var light = mix(look.ambient_down.rgb, look.ambient_up.rgb, n.y * 0.5 + 0.5);
     light += look.sun_colour.rgb * facing * shadow * look.sun.w;

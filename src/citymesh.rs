@@ -414,6 +414,29 @@ fn fill(poly: &[Vec2], out: &mut [u8], size: usize, from: usize, mut put: impl F
     }
 }
 
+/// A small blur (1 2 1, both ways), so the edges can be drawn smooth from few texels. Rows at the border of the part only
+/// blur sideways.
+fn soften(part: &mut [u8], size: usize) {
+    let mix = |a: u8, b: u8, c: u8| ((a as u16 + 2 * b as u16 + c as u16 + 2) / 4) as u8;
+    for row in part.chunks_mut(size) {
+        let mut before = row[0];
+        for x in 0..size - 1 {
+            let here = row[x];
+            row[x] = mix(before, here, row[x + 1]);
+            before = here;
+        }
+    }
+    let mut above = part[..size].to_vec();
+    for y in 1..(part.len() / size).saturating_sub(1) {
+        for (x, above) in above.iter_mut().enumerate() {
+            let i = y * size + x;
+            let here = part[i];
+            part[i] = mix(*above, here, part[i + size]);
+            *above = here;
+        }
+    }
+}
+
 /// Red: how much sun the ground misses. Green: street lamp light.
 pub fn bake(city: &City, size: usize) -> Vec<u8> {
     let scale = size as f32 / BAKE;
@@ -489,6 +512,7 @@ pub fn bake(city: &City, size: usize) -> Vec<u8> {
                         }
                     }
                 }
+                soften(&mut red, size);
                 for ((out, r), g) in band.chunks_exact_mut(2).zip(&red).zip(&green) {
                     out[0] = *r;
                     out[1] = (g.min(1.0) * 255.0) as u8;
@@ -505,8 +529,8 @@ pub fn bake_image(data: Vec<u8>, size: usize) -> Image {
     image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
         address_mode_u: ImageAddressMode::ClampToEdge,
         address_mode_v: ImageAddressMode::ClampToEdge,
-        mag_filter: ImageFilterMode::Nearest,
-        min_filter: ImageFilterMode::Nearest,
+        mag_filter: ImageFilterMode::Linear,
+        min_filter: ImageFilterMode::Linear,
         ..default()
     });
     image

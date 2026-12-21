@@ -93,6 +93,8 @@ enum Do {
         yaw: f32,
         pitch: f32,
     },
+    /// The same, behind and beside a car.
+    Beside(usize),
     Tap(KeyCode),
     Hour(usize),
     Picture(usize),
@@ -110,22 +112,23 @@ fn route() -> Vec<Do> {
         Shot("02-walk-street-180"),
         Walk { to: v(262.0, 260.6), run: true },
         Jump,
-        Push { yaw: 0.0, seconds: 2.5 },
         GetIn(4),
         Wait(0.6),
         Shot("03-in-the-car-180"),
-        Drive { through: vec![v(268.0, 254.2), v(300.0, 254.2), v(340.0, 254.2)], speed: 17.0 },
+        Drive { through: vec![v(268.0, 254.2), v(300.0, 254.2), v(322.0, 254.2)], speed: 17.0 },
         Shot("04-driving-180"),
-        Drive { through: vec![v(385.0, 254.2)], speed: 17.0 },
+        Drive { through: vec![v(342.0, 254.2)], speed: 17.0 },
         Brake(10.0),
-        Drive { through: vec![v(412.0, 252.0)], speed: 9.0 },
-        Crash { at: v(420.0, 285.0) },
+        Crash { at: v(386.0, 268.0) },
         Shot("05-crash-180"),
         Reverse(1.6),
         Brake(0.0),
         GetOut,
         Wait(0.4),
         Shot("06-got-out-180"),
+        stand(366.0, 262.0, 0.0, 0.05),
+        Wait(0.3),
+        Push { yaw: 0.0, seconds: 2.5 },
         // Pictures of the districts by day.
         stand(302.0, 326.0, 180.0, 0.02),
         Wait(1.0),
@@ -154,6 +157,20 @@ fn route() -> Vec<Do> {
         stand(-190.0, 560.0, 0.0, 0.1),
         Wait(1.0),
         Shot("16-lake-180"),
+        Picture(2),
+        Beside(0),
+        Wait(0.5),
+        Shot("22-car-0-360"),
+        Beside(1),
+        Wait(0.5),
+        Shot("23-car-1-360"),
+        Beside(2),
+        Wait(0.5),
+        Shot("24-car-2-360"),
+        Beside(5),
+        Wait(0.5),
+        Shot("25-car-5-360"),
+        Picture(0),
         Hour(1),
         stand(231.0, 0.0, 200.0, 0.02),
         Wait(1.2),
@@ -192,6 +209,8 @@ pub struct Smoke {
     checks: Vec<Value>,
     failed: bool,
     times: Vec<(u32, f32)>,
+    /// Frames over 33 ms, and what was going on.
+    slow: Vec<Value>,
     last: Option<Instant>,
     started: Instant,
     shots: Arc<Mutex<Vec<Value>>>,
@@ -291,9 +310,13 @@ fn hands(
         (smoke.peak, smoke.waypoint, smoke.stuck, smoke.shot_sent) = (0.0, 0, 0.0, false);
     }
     // Pictures and jumps to a new place are not play; their frames are not measured.
-    let measured = !matches!(step, Do::Shot(_) | Do::Stand { .. } | Do::Picture(_) | Do::Hour(_));
+    let measured = !matches!(step, Do::Shot(_) | Do::Stand { .. } | Do::Beside(_) | Do::Picture(_) | Do::Hour(_));
     if let Some(real) = real.filter(|_| measured && smoke.frames > 2) {
-        smoke.times.push((PICTURES[game.picture], real.as_secs_f32() * 1000.0));
+        let ms = real.as_secs_f32() * 1000.0;
+        smoke.times.push((PICTURES[game.picture], ms));
+        if ms > 33.0 {
+            smoke.slow.push(json!({ "ms": ms.round(), "step": format!("{step:?}"), "frame": smoke.frames }));
+        }
     }
     smoke.t += dt;
     smoke.frames += 1;
@@ -416,10 +439,12 @@ fn hands(
             }
             if speed > 0.65 {
                 out.keys.push(KeyCode::KeyS);
+            } else if speed < -0.65 {
+                out.keys.push(KeyCode::KeyW);
             }
             out.keys.push(KeyCode::Space);
             if speed.abs() < 0.1 && t > 0.1 || t > 12.0 {
-                let (from, way) = (smoke.peak, p.distance(smoke.mark));
+                let (from, way) = (smoke.peak.abs(), p.distance(smoke.mark));
                 let ok = speed.abs() < 0.1 && from >= *least && (from < 5.0 || way < from * from / 8.0);
                 smoke.check("brake", ok, format!("from {from:.1} m/s in {way:.1} m"));
                 done = true;
@@ -459,6 +484,14 @@ fn hands(
         Do::Stand { at, yaw, pitch } => {
             game.place(*at, *yaw);
             game.eye.pitch = *pitch;
+            done = true;
+        }
+        Do::Beside(i) => {
+            let car = &game.vehicles[*i].car;
+            let at = flat(car.position) + crate::car::left(car.yaw) * 3.0 - crate::car::forward(car.yaw) * 4.0;
+            let d = flat(car.position) - at;
+            game.place(at, d.x.atan2(d.y) + 0.3);
+            game.eye.pitch = 0.05;
             done = true;
         }
         Do::Tap(key) => {
@@ -576,6 +609,7 @@ fn finish(
     let slow = statistics(&all);
     smoke.check("frame time", slow["p95Ms"].as_f64().is_some_and(|t| t < 16.7), format!("{slow}"));
     let report = json!({
+        "slowFrames": smoke.slow,
         "schema": "opencity-bevy.smoke.v1",
         "version": env!("CARGO_PKG_VERSION"),
         "pass": !smoke.failed,
@@ -635,6 +669,7 @@ impl Plugin for SmokePlugin {
                 checks: Vec::new(),
                 failed: false,
                 times: Vec::new(),
+                slow: Vec::new(),
                 last: None,
                 started: Instant::now(),
                 shots: default(),
