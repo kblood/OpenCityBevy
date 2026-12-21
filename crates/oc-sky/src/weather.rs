@@ -1,0 +1,332 @@
+//! Weather by a plan: a seed gives the same days at any frame rate. One kind follows another slowly; wind veers and gusts, the
+//! road gets wet in minutes and dries in quarters of an hour, and a storm throws lightning whose thunder comes later.
+
+use crate::{
+    Roll,
+    look::{Air, smooth},
+};
+use glam::Vec2;
+use serde::{Deserialize, Serialize};
+use std::f32::consts::{FRAC_PI_2, TAU};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Clear,
+    Cloudy,
+    Overcast,
+    Rain,
+    Storm,
+    Fog,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Level {
+    cloud: f32,
+    rain: f32,
+    fog: f32,
+    storm: f32,
+    /// Mean wind, metres a second, and how gusty.
+    wind: f32,
+    gust: f32,
+}
+
+/// What a kind is like, how long it stays (seconds) and what may follow with which weight.
+struct Rule {
+    level: Level,
+    stays: (f32, f32),
+    next: &'static [(Kind, f32)],
+}
+
+impl Kind {
+    pub const ALL: [Kind; 6] = [Kind::Clear, Kind::Cloudy, Kind::Overcast, Kind::Rain, Kind::Storm, Kind::Fog];
+
+    pub fn name(self) -> &'static str {
+        ["clear", "cloudy", "overcast", "rain", "storm", "fog"][self as usize]
+    }
+    pub fn named(name: &str) -> Option<Kind> {
+        Kind::ALL.into_iter().find(|k| k.name() == name)
+    }
+
+    fn rule(self) -> Rule {
+        use Kind::*;
+        let l = |cloud, rain, fog, storm, wind, gust| Level { cloud, rain, fog, storm, wind, gust };
+        match self {
+            Clear => Rule {
+                level: l(0.06, 0.0, 0.0, 0.0, 2.5, 0.15),
+                stays: (300.0, 900.0),
+                next: &[(Cloudy, 0.55), (Fog, 0.10), (Overcast, 0.10), (Rain, 0.05)],
+            },
+            Cloudy => Rule {
+                level: l(0.52, 0.0, 0.0, 0.0, 4.0, 0.25),
+                stays: (180.0, 480.0),
+                next: &[(Clear, 0.35), (Overcast, 0.30), (Rain, 0.15), (Fog, 0.08)],
+            },
+            Overcast => Rule {
+                level: l(0.88, 0.0, 0.04, 0.0, 4.5, 0.25),
+                stays: (180.0, 420.0),
+                next: &[(Cloudy, 0.25), (Rain, 0.35), (Fog, 0.15), (Clear, 0.10), (Storm, 0.05)],
+            },
+            Rain => Rule {
+                level: l(0.92, 0.55, 0.08, 0.0, 6.0, 0.4),
+                stays: (150.0, 420.0),
+                next: &[(Overcast, 0.40), (Cloudy, 0.15), (Storm, 0.20), (Fog, 0.10), (Clear, 0.05)],
+            },
+            Storm => Rule {
+                level: l(1.0, 1.0, 0.14, 1.0, 12.0, 0.9),
+                stays: (90.0, 240.0),
+                next: &[(Rain, 0.65), (Overcast, 0.25), (Cloudy, 0.10)],
+            },
+            Fog => Rule {
+                level: l(0.55, 0.0, 1.0, 0.0, 1.2, 0.05),
+                stays: (150.0, 360.0),
+                next: &[(Clear, 0.40), (Cloudy, 0.35), (Overcast, 0.20), (Rain, 0.05)],
+            },
+        }
+    }
+}
+
+/// One lightning strike: up to three strokes close together.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Strike {
+    pub seconds: f64,
+    pub strokes: u8,
+    pub gap: f32,
+    pub power: f32,
+    pub distance: f32,
+    pub bearing: f32,
+    heard: bool,
+}
+impl Strike {
+    /// From the listener, on the ground.
+    pub fn way(&self) -> Vec2 {
+        Vec2::new(self.bearing.sin(), self.bearing.cos())
+    }
+    pub fn flash(&self, seconds: f64) -> f32 {
+        (0..self.strokes)
+            .map(|i| {
+                let age = (seconds - self.seconds) as f32 - i as f32 * self.gap;
+                if age < 0.0 { 0.0 } else { self.power * (1.0 - 0.28 * i as f32) * (-age / 0.055).exp() }
+            })
+            .sum()
+    }
+}
+
+/// The part of the weather worth saving.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Saved {
+    pub kind: Kind,
+    pub wet: f32,
+    pub puddles: f32,
+}
+
+const TICK: f32 = 0.25;
+const SOUND: f32 = 343.0;
+
+#[derive(Clone, Debug)]
+pub struct Skies {
+    kind: Kind,
+    from: Level,
+    /// Seconds into the change, and how long it takes; then how long the kind stays.
+    turned: f32,
+    turning: f32,
+    stays: f32,
+    /// A mission or a debug key keeps this kind.
+    held: bool,
+    wet: f32,
+    puddles: f32,
+    heading: f32,
+    goal: f32,
+    phases: [f32; 4],
+    /// Three streams, so that one more gust never changes the plan.
+    plan: Roll,
+    blow: Roll,
+    bolts: Roll,
+    next_bolt: Option<f32>,
+    pub strikes: Vec<Strike>,
+    seconds: f64,
+    rest: f32,
+}
+
+impl Skies {
+    pub fn new(seed: u64) -> Skies {
+        let mut plan = Roll(seed);
+        let mut blow = Roll(seed ^ 0x5711_AD5E_ED00_0001);
+        let kind = Kind::Clear;
+        let (low, high) = kind.rule().stays;
+        let heading = blow.between(0.0, TAU);
+        Skies {
+            kind,
+            from: kind.rule().level,
+            turned: 1.0,
+            turning: 1.0,
+            stays: plan.between(low, high),
+            held: false,
+            wet: 0.0,
+            puddles: 0.0,
+            heading,
+            goal: heading,
+            phases: std::array::from_fn(|_| blow.between(0.0, TAU)),
+            plan,
+            blow,
+            bolts: Roll(seed ^ 0xB017_0000_B017_0000),
+            next_bolt: None,
+            strikes: Vec::new(),
+            seconds: 0.0,
+            rest: 0.0,
+        }
+    }
+
+    pub fn resume(seed: u64, saved: Saved) -> Skies {
+        let mut skies = Skies::new(seed);
+        skies.kind = saved.kind;
+        skies.from = saved.kind.rule().level;
+        skies.wet = saved.wet.clamp(0.0, 1.0);
+        skies.puddles = saved.puddles.clamp(0.0, 1.0);
+        skies
+    }
+    pub fn saved(&self) -> Saved {
+        Saved { kind: self.kind, wet: self.wet, puddles: self.puddles }
+    }
+
+    pub fn kind(&self) -> Kind {
+        self.kind
+    }
+
+    /// Turns to a kind within `seconds`; `hold` keeps it until the next order.
+    pub fn order(&mut self, kind: Kind, seconds: f32, hold: bool) {
+        self.turn(kind, seconds.max(0.01));
+        self.held = hold;
+    }
+    /// Lets the plan go on.
+    pub fn release(&mut self) {
+        self.held = false;
+    }
+
+    fn turn(&mut self, kind: Kind, seconds: f32) {
+        self.from = self.level();
+        self.kind = kind;
+        (self.turned, self.turning) = (0.0, seconds);
+        let (low, high) = kind.rule().stays;
+        self.stays = self.plan.between(low, high);
+        self.goal = self.heading + self.blow.both() * FRAC_PI_2;
+    }
+
+    /// Clouds come before the rain and stay after it; lightning needs a storm that is nearly there.
+    fn level(&self) -> Level {
+        let (a, b) = (self.from, self.kind.rule().level);
+        let t = ((self.turned + self.rest) / self.turning).clamp(0.0, 1.0);
+        let ease = |a: f32, b: f32, up: (f32, f32), down: (f32, f32)| {
+            let (low, high) = if b > a { up } else { down };
+            a + (b - a) * smooth(low, high, t)
+        };
+        let whole = (0.0, 1.0);
+        Level {
+            cloud: ease(a.cloud, b.cloud, whole, whole),
+            rain: ease(a.rain, b.rain, (0.3, 1.0), (0.0, 0.7)),
+            fog: ease(a.fog, b.fog, whole, whole),
+            storm: ease(a.storm, b.storm, (0.5, 1.0), (0.0, 0.5)),
+            wind: ease(a.wind, b.wind, whole, whole),
+            gust: ease(a.gust, b.gust, whole, whole),
+        }
+    }
+
+    /// Goes on by `dt` in fixed ticks. Strikes whose thunder arrives now are added to `thunder`.
+    pub fn advance(&mut self, dt: f32, thunder: &mut Vec<Strike>) {
+        self.rest += dt.clamp(0.0, 30.0);
+        while self.rest >= TICK {
+            self.rest -= TICK;
+            self.tick();
+            for s in &mut self.strikes {
+                if !s.heard && self.seconds - s.seconds >= (s.distance / SOUND) as f64 {
+                    s.heard = true;
+                    thunder.push(*s);
+                }
+            }
+            self.strikes.retain(|s| !s.heard || self.seconds - s.seconds < 1.0);
+        }
+    }
+
+    fn tick(&mut self) {
+        self.seconds += TICK as f64;
+        self.turned += TICK;
+        if self.turned > self.turning && !self.held {
+            self.stays -= TICK;
+            if self.stays <= 0.0 {
+                let next = self.kind.rule().next;
+                let mut pick = self.plan.unit() * next.iter().map(|n| n.1).sum::<f32>();
+                let kind = next
+                    .iter()
+                    .find(|n| {
+                        pick -= n.1;
+                        pick < 0.0
+                    })
+                    .unwrap_or(&next[0])
+                    .0;
+                let seconds = self.plan.between(40.0, 80.0);
+                self.turn(kind, seconds);
+            }
+        }
+        let now = self.level();
+        self.heading += (self.goal - self.heading) * (1.0 - (-TICK / 45.0).exp());
+
+        // ---- the road
+        if now.rain < 0.05 {
+            let dry = (1.0 + 0.5 * now.wind / 12.0) * (1.0 - 0.6 * now.cloud);
+            self.wet -= TICK / 240.0 * dry;
+            self.puddles -= TICK / 700.0 * dry;
+        }
+        self.wet += (now.rain * 0.05 + now.fog * 0.002) * TICK;
+        self.puddles = (self.puddles + (now.rain - 0.22).max(0.0) / 150.0 * TICK).clamp(0.0, 1.0);
+        self.wet = self.wet.clamp(0.9 * self.puddles, 1.0);
+
+        // ---- lightning
+        if now.storm <= 0.2 {
+            self.next_bolt = None;
+            return;
+        }
+        let mean = 45.0 + (8.0 - 45.0) * now.storm;
+        let wait = |bolts: &mut Roll| (-(1.0 - bolts.unit()).ln() * mean).clamp(2.0, 80.0);
+        let left = self.next_bolt.unwrap_or_else(|| wait(&mut self.bolts)) - TICK;
+        self.next_bolt = Some(if left > 0.0 { left } else { wait(&mut self.bolts) });
+        if left <= 0.0 {
+            let b = &mut self.bolts;
+            let far = b.unit();
+            let distance = 250.0 + far * far * 6000.0;
+            self.strikes.push(Strike {
+                seconds: self.seconds,
+                strokes: 1 + (b.unit() * 3.0) as u8,
+                gap: b.between(0.09, 0.21),
+                power: ((0.45 + 0.55 * b.unit()) * (1.15 - distance / 9000.0)).clamp(0.15, 1.0),
+                distance,
+                bearing: b.between(0.0, TAU),
+                heard: false,
+            });
+        }
+    }
+
+    /// Seconds since this sky began, as [`Strike::seconds`] counts them.
+    pub fn now(&self) -> f64 {
+        self.seconds + self.rest as f64
+    }
+
+    pub fn air(&self) -> Air {
+        let l = self.level();
+        // Sines of the clock: smooth, never twice the same, and free of the frame rate.
+        let t = self.now();
+        let wave = |speed: f64, k: usize| ((t * speed + self.phases[k] as f64) % std::f64::consts::TAU).sin() as f32;
+        let n = 0.5 + 0.5 * (0.5 * wave(0.9, 0) + 0.3 * wave(2.1, 1) + 0.2 * wave(4.7, 2));
+        let speed = l.wind * (0.8 + 0.4 * n + 1.1 * smooth(0.45, 0.95, n) * l.gust);
+        let heading = self.heading + 0.3 * wave(0.05, 3);
+        Air {
+            cloud: l.cloud,
+            rain: l.rain,
+            fog: l.fog,
+            storm: l.storm,
+            wet: self.wet,
+            puddles: self.puddles,
+            flash: self.strikes.iter().map(|s| s.flash(t)).sum::<f32>().min(1.0),
+            wind: Vec2::new(heading.sin(), heading.cos()) * speed,
+        }
+    }
+}

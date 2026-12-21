@@ -1,0 +1,158 @@
+//! Plain triangles for this crate's shader (`assets/sky/sky.wesl`), in the vertex layout of the game's other material.
+
+use glam::{Vec2, Vec3};
+
+/// What a face is; the shader has the same list.
+pub mod code {
+    /// Painted, lit like the city.
+    pub const LIT: u8 = 0;
+    /// A lettered board from the atlas. By night its letters glow while the shop is open (`extra` = opening-hours group).
+    pub const SIGN: u8 = 1;
+    /// A traffic sign from the atlas with cut-out corners.
+    pub const CUT: u8 = 2;
+    /// A sprite that shines. `extra` is how solid it is, 0 to 127; the dither thins it.
+    pub const GLOW: u8 = 3;
+    /// A sprite lit by the sky: smoke, dust, splashes.
+    pub const PUFF: u8 = 4;
+    pub const DOME: u8 = 5;
+    /// A rain streak; the vertex shader moves it.
+    pub const RAIN: u8 = 6;
+    /// Far buildings that stay as shapes in the haze.
+    pub const FAR: u8 = 7;
+    /// A mark on the ground: skids, scorches.
+    pub const MARK: u8 = 8;
+    /// Like GLOW, but only as bright as the street lamps are on.
+    pub const NIGHT: u8 = 9;
+    /// A bird; the vertex shader flies it.
+    pub const BIRD: u8 = 10;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Paint {
+    pub colour: [u8; 3],
+    pub code: u8,
+    pub extra: u8,
+}
+impl Paint {
+    pub fn new(hex: u32, code: u8) -> Paint {
+        Paint { colour: rgb(hex), code, extra: 127 }
+    }
+    pub fn extra(self, extra: u8) -> Paint {
+        Paint { extra, ..self }
+    }
+    pub fn solid(self, part: f32) -> Paint {
+        self.extra((part.clamp(0.0, 1.0) * 127.0 + 0.5) as u8)
+    }
+}
+pub fn rgb(hex: u32) -> [u8; 3] {
+    [(hex >> 16) as u8, (hex >> 8) as u8, hex as u8]
+}
+
+/// The left, top, right and bottom edge of a picture in the atlas.
+pub type Uv = [f32; 4];
+
+#[derive(Clone, Debug, Default)]
+pub struct Shape {
+    pub at: Vec<[f32; 3]>,
+    /// The normal, and `extra`.
+    pub normal: Vec<[i8; 4]>,
+    pub uv: Vec<[f32; 2]>,
+    /// The colour, and the code.
+    pub colour: Vec<[u8; 4]>,
+    pub index: Vec<u32>,
+}
+
+impl Shape {
+    pub fn clear(&mut self) {
+        self.at.clear();
+        self.normal.clear();
+        self.uv.clear();
+        self.colour.clear();
+        self.index.clear();
+    }
+    pub fn quads(&self) -> usize {
+        self.index.len() / 6
+    }
+    pub fn bounds(&self) -> (Vec3, Vec3) {
+        let all = || self.at.iter().map(|p| Vec3::from(*p));
+        (all().fold(Vec3::INFINITY, Vec3::min), all().fold(Vec3::NEG_INFINITY, Vec3::max))
+    }
+
+    fn corner(&mut self, p: Vec3, n: [i8; 3], uv: [f32; 2], paint: Paint) {
+        self.at.push(p.to_array());
+        self.normal.push([n[0], n[1], n[2], paint.extra as i8]);
+        self.uv.push(uv);
+        self.colour.push([paint.colour[0], paint.colour[1], paint.colour[2], paint.code]);
+    }
+
+    /// Lower left, lower right, upper right, upper left, seen from the front.
+    pub fn quad(&mut self, corners: [Vec3; 4], normal: Vec3, [u0, v0, u1, v1]: Uv, paint: Paint) {
+        let i = self.at.len() as u32;
+        let n = (normal * 127.0).round();
+        for (p, uv) in corners.into_iter().zip([[u0, v1], [u1, v1], [u1, v0], [u0, v0]]) {
+            self.corner(p, [n.x as i8, n.y as i8, n.z as i8], uv, paint);
+        }
+        self.index.extend([i, i + 1, i + 2, i, i + 2, i + 3]);
+    }
+
+    /// An upright board: its middle, the way it faces (yaw) and its size.
+    pub fn board(&mut self, middle: Vec3, yaw: f32, size: Vec2, uv: Uv, paint: Paint) {
+        let (sin, cos) = yaw.sin_cos();
+        let (right, up) = (Vec3::new(cos, 0.0, -sin) * size.x / 2.0, Vec3::Y * size.y / 2.0);
+        self.quad(
+            [middle - right - up, middle + right - up, middle + right + up, middle - right + up],
+            Vec3::new(sin, 0.0, cos),
+            uv,
+            paint,
+        );
+    }
+
+    /// A box turned by `yaw`; `size` is width, height and depth. `faces`: 1 front, 2 back, 4 right, 8 left, 16 top, 32 bottom.
+    pub fn block(&mut self, middle: Vec3, yaw: f32, size: Vec3, faces: u8, paint: Paint) {
+        let (sin, cos) = yaw.sin_cos();
+        let (x, y, z) = (Vec3::new(cos, 0.0, -sin), Vec3::Y, Vec3::new(sin, 0.0, cos));
+        let h = size / 2.0;
+        for (bit, n, r, u, hn, hr, hu) in [
+            (1, z, x, y, h.z, h.x, h.y),
+            (2, -z, -x, y, h.z, h.x, h.y),
+            (4, x, -z, y, h.x, h.z, h.y),
+            (8, -x, z, y, h.x, h.z, h.y),
+            (16, y, x, -z, h.y, h.x, h.z),
+            (32, -y, x, z, h.y, h.x, h.z),
+        ] {
+            if faces & bit != 0 {
+                let (on, r, u) = (middle + n * hn, r * hr, u * hu);
+                self.quad([on - r - u, on + r - u, on + r + u, on - r + u], n, [0.0; 4], paint);
+            }
+        }
+    }
+
+    /// An upright five-sided post.
+    pub fn post(&mut self, foot: Vec3, radius: f32, height: f32, paint: Paint) {
+        let ring = |i: usize| {
+            let a = i as f32 / 5.0 * std::f32::consts::TAU;
+            Vec3::new(a.sin(), 0.0, a.cos())
+        };
+        for i in 0..5 {
+            let (a, b) = (ring(i), ring(i + 1));
+            let up = Vec3::Y * height;
+            self.quad(
+                [foot + a * radius, foot + b * radius, foot + b * radius + up, foot + a * radius + up],
+                (a + b).normalize(),
+                [0.0; 4],
+                paint,
+            );
+        }
+    }
+
+    /// A sprite that faces the camera, whose axes are `right` and `up`.
+    pub fn sprite(&mut self, middle: Vec3, right: Vec3, up: Vec3, uv: Uv, paint: Paint) {
+        let normal = right.cross(up).normalize_or(Vec3::Y);
+        self.quad([middle - right - up, middle + right - up, middle + right + up, middle - right + up], normal, uv, paint);
+    }
+}
+
+/// The way a yaw faces.
+pub fn facing(yaw: f32) -> Vec3 {
+    Vec3::new(yaw.sin(), 0.0, yaw.cos())
+}
