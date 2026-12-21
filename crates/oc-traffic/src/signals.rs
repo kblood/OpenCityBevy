@@ -152,8 +152,7 @@ impl Controller {
             Some(a) => demand.left[a.index()],
             None => {
                 let a = s.axis as usize * 2;
-                self.called[s.axis as usize]
-                    || (a..a + 2).any(|a| demand.ahead[a] || (demand.left[a] && self.gap_left[a]))
+                self.called[s.axis as usize] || (a..a + 2).any(|a| demand.ahead[a] || (demand.left[a] && self.gap_left[a]))
             }
         }
     }
@@ -289,12 +288,7 @@ impl Lights {
             lights.controllers[j.cluster].get_or_insert_with(|| Controller::new(graph, j.cluster));
             place[i] = Some(lights.of.len());
             lights.of.push(j.cluster);
-            lights.shown.junctions.push(Junction {
-                id: j.id.clone(),
-                at: j.at,
-                lamps: [Lamp::Red; 4],
-                walk: [WalkLamp::DontWalk; 2],
-            });
+            lights.shown.junctions.push(Junction { id: j.id.clone(), at: j.at, lamps: [Lamp::Red; 4], walk: [WalkLamp::DontWalk; 2] });
         }
         for pole in poles {
             if let Some(junction) = lights.shown.junctions.iter().position(|j| j.id == pole.junction) {
@@ -360,11 +354,82 @@ fn walk_heads(junction: usize, middle: Vec2, a: Vec2, b: Vec2) -> Vec<WalkHead> 
         away = -away;
     }
     [(a, along), (b, -along)]
-        .map(|(end, face)| WalkHead {
-            junction,
-            along: Approach::of(along).axis,
-            foot: end + face * KERBWARD + away * BESIDE,
-            face,
-        })
+        .map(|(end, face)| WalkHead { junction, along: Approach::of(along).axis, foot: end + face * KERBWARD + away * BESIDE, face })
         .to_vec()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_town;
+
+    #[test]
+    fn everybody_gets_a_turn_and_never_two_streets_at_once() {
+        let g = test_town::grid();
+        let mut lights = Lights::new(&g, &[]);
+        let at = lights.shown.junctions.iter().position(|j| j.id == "j:1,1").unwrap();
+        let mut demand = vec![Demand::default(); g.clusters.len()];
+        let busy = Demand { ahead: [true; 4], ahead_near: [true; 4], left: [true; 4], left_near: [true; 4], walkers: [true; 2] };
+        demand.fill(busy);
+        let (mut seen, mut walked, mut was) = ([0; 4], [0; 2], [Lamp::Red; 4]);
+        let mut arrows = [0; 4];
+        for _ in 0..3000 {
+            lights.step(0.1, &demand);
+            let j = &lights.shown.junctions[at];
+            let on = |a: usize| j.lamps[a] != Lamp::Red;
+            assert!(!((on(0) || on(1)) && (on(2) || on(3))), "{:?}", j.lamps);
+            for a in 0..4 {
+                seen[a] += usize::from(j.lamps[a] == Lamp::Green && was[a] != Lamp::Green);
+                arrows[a] += usize::from(j.lamps[a] == Lamp::Left && was[a] != Lamp::Left);
+                assert!(!(j.lamps[a] == Lamp::Red && matches!(was[a], Lamp::Green | Lamp::Left)), "no amber");
+                if j.lamps[a] == Lamp::Left {
+                    assert_eq!((0..4).filter(|&b| on(b)).count(), 1, "an arrow is for one approach");
+                }
+            }
+            for axis in 0..2 {
+                walked[axis] += usize::from(j.walk[axis] == WalkLamp::Walk);
+                assert!(j.walk[axis] == WalkLamp::DontWalk || j.lamps[axis * 2] == Lamp::Green, "walk against red");
+            }
+            was = j.lamps;
+        }
+        assert!(seen.iter().all(|&n| n >= 3), "{seen:?}");
+        // Across the two lanes of the main road a left needs an arrow; across the side street a gap will do.
+        assert!(arrows[2] == 0 && arrows[3] == 0 && arrows[0] >= 3 && arrows[1] >= 3, "{arrows:?}");
+        assert!(walked[0] > 100 && walked[1] > 100, "{walked:?}");
+    }
+
+    #[test]
+    fn the_main_road_rests_green() {
+        let g = test_town::grid();
+        let mut lights = Lights::new(&g, &[]);
+        let quiet = vec![Demand::default(); g.clusters.len()];
+        for _ in 0..600 {
+            lights.step(0.1, &quiet);
+        }
+        assert_eq!(lights.shown.find("j:1,1").unwrap().lamps, [Lamp::Red, Lamp::Red, Lamp::Green, Lamp::Green]);
+    }
+
+    #[test]
+    fn heads_look_at_those_they_serve() {
+        let g = test_town::grid();
+        let poles = [(1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)].map(|(x, z)| Pole {
+            junction: "j:1,1".into(),
+            foot: Vec2::new(x, z) * 11.35,
+            arm: Vec2::new(-x, -z),
+        });
+        let lights = Lights::new(&g, &poles);
+        let s = &lights.shown;
+        assert_eq!((s.car_heads.len(), s.walk_heads.len()), (16, 2 * (4 + 3)));
+        for h in &s.car_heads {
+            let way = if h.approach.plus { 1.0 } else { -1.0 };
+            let way = if h.approach.axis == Axis::X { Vec2::new(way, 0.0) } else { Vec2::new(0.0, way) };
+            assert_eq!(h.face, -way);
+        }
+        for h in &s.walk_heads {
+            let middle = s.junctions[h.junction].at;
+            // On its own kerb, looking over the street to the other one.
+            assert!((middle - h.foot).dot(h.face) > 10.0);
+            assert_eq!(Approach::of(h.face).axis, h.along);
+        }
+    }
 }

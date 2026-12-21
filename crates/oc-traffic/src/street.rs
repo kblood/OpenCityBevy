@@ -60,7 +60,11 @@ impl Thing {
 pub enum Event {
     Honk(u32),
     /// The car's front passed the line at the end of a lane, while its light showed this.
-    Line { car: u32, lane: usize, lamp: Option<Lamp> },
+    Line {
+        car: u32,
+        lane: usize,
+        lamp: Option<Lamp>,
+    },
 }
 
 // ---- a car --------------------------------------------------------------------------------------------------------------
@@ -216,6 +220,9 @@ impl Street {
         }
     }
 
+    pub fn flees(&self, id: u32) -> bool {
+        self.car(id).is_some_and(|c| self.now < c.flee_until)
+    }
     pub fn car(&self, id: u32) -> Option<&Car> {
         self.cars.iter().find(|c| c.id == id)
     }
@@ -503,9 +510,8 @@ impl Street {
             } else {
                 want.ahead[a] = true;
                 // Cars stuck behind one that waits for its arrow do not hold the green.
-                let stuck = self.cars.iter().any(|o| {
-                    o.edge == c.edge && o.s > c.s && self.next_turn(o) == Turn::Left && !control.gap_left[a]
-                });
+                let stuck =
+                    self.cars.iter().any(|o| o.edge == c.edge && o.s > c.s && self.next_turn(o) == Turn::Left && !control.gap_left[a]);
                 want.ahead_near[a] |= near && !stuck;
             }
         }
@@ -647,7 +653,8 @@ impl Street {
                 let (theirs, to) = self.passage(o);
                 if self.open(o.edge, self.next_turn(o))
                     && to.is_some_and(|to| self.room(k, to))
-                    && ways.iter().any(|&w| theirs.iter().any(|&h| meets(h, w).is_some())) {
+                    && ways.iter().any(|&w| theirs.iter().any(|&h| meets(h, w).is_some()))
+                {
                     return false;
                 }
             }
@@ -936,13 +943,7 @@ impl Street {
         };
         let start = c.odo + c.half.y;
         let back = c.odo + run.far + 1.6 * c.half.y + 0.5;
-        let aside = Aside {
-            start,
-            full: (c.odo + first.span.near - 1.0).min(start + TURN_OUT),
-            back,
-            end: back + 8.0,
-            by,
-        };
+        let aside = Aside { start, full: (c.odo + first.span.near - 1.0).min(start + TURN_OUT), back, end: back + 8.0, by };
         // Through the junction only with a grant for it.
         let line = self.graph.edges[c.edge].length() - c.s;
         let crosses = aside.end - c.odo + c.half.y > line;
@@ -1265,13 +1266,7 @@ impl Street {
         }
         let id = self.insert(model, lane, s, at, forward, speed);
         if let Some(c) = self.car_mut(id) {
-            c.aside = Some(Aside {
-                start: f32::NEG_INFINITY,
-                full: f32::NEG_INFINITY,
-                back: c.half.y,
-                end: c.half.y + 8.0,
-                by: side,
-            });
+            c.aside = Some(Aside { start: f32::NEG_INFINITY, full: f32::NEG_INFINITY, back: c.half.y, end: c.half.y + 8.0, by: side });
         }
         Some(id)
     }
@@ -1334,4 +1329,171 @@ const PATIENCE: f32 = 20.0;
 /// How far before the line a car asks for its grant: early enough that it need not brake.
 fn ask_from(speed: f32) -> f32 {
     speed * 1.05 + speed * speed / (2.0 * SOFT_BRAKE) + 8.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_town;
+
+    const DT: f32 = 0.1;
+
+    fn street(seed: u64) -> Street {
+        Street::new(test_town::grid(), &[], seed)
+    }
+    fn lane(s: &Street, id: &str) -> usize {
+        s.graph.edges.iter().position(|e| e.id == id).unwrap_or_else(|| panic!("no lane {id}"))
+    }
+    fn overlap(a: (Vec2, Vec2, Vec2), b: (Vec2, Vec2, Vec2)) -> f32 {
+        let plan = |(at, forward, half): (Vec2, Vec2, Vec2)| (at, right_of(forward), forward, half);
+        oc_city::collide::rects(plan(a), plan(b)).map_or(0.0, |c| c.depth)
+    }
+    fn plan(c: &Car) -> (Vec2, Vec2, Vec2) {
+        (c.at, c.forward, c.half)
+    }
+    fn thing(kind: Kind, at: Vec2, forward: Vec2) -> Thing {
+        let half = if matches!(kind, Kind::Walker | Kind::Player) { Vec2::splat(0.3) } else { Vec2::new(1.0, 2.1) };
+        Thing { id: 9, kind, at, forward, half, velocity: Vec2::ZERO, siren: false, on_road: true }
+    }
+    /// The deepest overlap of any two cars that are within reach of each other.
+    fn worst(s: &Street) -> (f32, String) {
+        let mut worst = (0.0, String::new());
+        for (i, a) in s.cars.iter().enumerate() {
+            for b in s.cars[..i].iter().filter(|b| b.at.distance_squared(a.at) < 100.0) {
+                let depth = overlap(plan(a), plan(b));
+                if depth > worst.0 {
+                    let tell = |c: &Car| format!("{} {} s {:.1} v {:.1}", c.id, s.graph.edges[c.edge].id, c.s, c.speed);
+                    worst = (depth, format!("{depth:.2} m: {} / {}", tell(a), tell(b)));
+                }
+            }
+        }
+        worst
+    }
+
+    /// Runs traffic and checks the three rules that must always hold.
+    fn watch(s: &mut Street, seconds: f32, centre: Vec2, count: usize) -> HashMap<u32, f32> {
+        s.populate(centre, count, count, &|_| true);
+        let mut driven: HashMap<u32, f32> = HashMap::new();
+        let mut was: HashMap<u32, Vec2> = HashMap::new();
+        for step in 0..(seconds / DT) as usize {
+            s.step(DT, &[], &[]);
+            let time = step as f32 * DT;
+            for c in &s.cars {
+                let before = was.insert(c.id, c.at).unwrap_or(c.at);
+                *driven.entry(c.id).or_default() += c.at.distance(before);
+                assert!(
+                    c.still < 150.0,
+                    "at {time:.0} s car {} stands on {} at {:.1}, light {:?}, waited {:.0}",
+                    c.id,
+                    s.graph.edges[c.edge].id,
+                    c.s,
+                    s.lamp(c.edge),
+                    c.waited
+                );
+            }
+            for e in &s.events {
+                assert!(!matches!(e, Event::Line { lamp: Some(Lamp::Red), .. }), "at {time:.0} s: {e:?}");
+            }
+            let (depth, who) = worst(s);
+            assert!(depth < 0.1, "at {time:.1} s cars overlap by {who}");
+        }
+        driven
+    }
+
+    #[test]
+    fn ten_minutes_without_jams_overlaps_or_red_lights_run() {
+        let mut s = street(1);
+        let driven = watch(&mut s, 600.0, Vec2::ZERO, 24);
+        assert!(driven.len() > 18, "{} cars", driven.len());
+        for (id, far) in driven {
+            assert!(far > 800.0, "car {id} drove {far:.0} m in ten minutes");
+        }
+    }
+
+    /// Needs the exported city, which is not in the repository: `OC_CITY_EXPORT=<its folder>`.
+    #[test]
+    fn the_real_city_flows_too() {
+        let Ok(folder) = std::env::var("OC_CITY_EXPORT") else { return };
+        let text = std::fs::read_to_string(std::path::Path::new(&folder).join("graph.json")).unwrap();
+        let mut s = Street::new(Graph::read(&text).unwrap(), &[], 5);
+        assert_eq!(s.lights.shown.junctions.len(), 43);
+        let driven = watch(&mut s, 180.0, Vec2::new(-100.0, 60.0), 26);
+        let mean = driven.values().sum::<f32>() / driven.len() as f32;
+        assert!(driven.len() > 20 && mean > 500.0, "{} cars drove {mean:.0} m each", driven.len());
+    }
+
+    #[test]
+    fn a_car_stops_for_somebody_in_the_road_honks_and_goes_on() {
+        let mut s = street(2);
+        let l = lane(&s, "lane:0,1>0,2:0");
+        let id = s.add(0, l, 20.0, 0.8).unwrap();
+        let (at, way) = s.graph.edges[l].path.sample(60.0);
+        // On the line itself, so that there is no way round.
+        let player = thing(Kind::Player, at, way);
+        let mut honks = 0;
+        for _ in 0..70 {
+            s.step(DT, &[player], &[]);
+            honks += s.events.iter().filter(|e| matches!(e, Event::Honk(_))).count();
+            assert!(overlap(plan(s.car(id).unwrap()), (at, way, player.half)) <= 0.0);
+        }
+        let c = s.car(id).unwrap();
+        assert!(c.speed < 0.5 && c.s > 48.0 && honks > 0, "speed {} at {}, {honks} honks", c.speed, c.s);
+        for _ in 0..60 {
+            s.step(DT, &[], &[]);
+        }
+        assert!(s.car(id).unwrap().speed > 4.0);
+    }
+
+    #[test]
+    fn a_car_that_stands_for_ever_is_passed_but_not_into_oncoming_cars() {
+        let mut s = street(3);
+        let (l, against) = (lane(&s, "lane:0,1>0,2:0"), lane(&s, "lane:0,2>0,1:0"));
+        let id = s.add(1, l, 12.0, 0.8).unwrap();
+        s.add(0, against, 15.0, 0.5).unwrap();
+        s.add(3, against, 40.0, 0.5).unwrap();
+        let (at, way) = s.graph.edges[l].path.sample(55.0);
+        let parked = thing(Kind::Car, at, way);
+        let mut passed = false;
+        for step in 0..600 {
+            s.step(DT, &[parked], &[]);
+            let Some(c) = s.car(id) else { break };
+            let hit = overlap(plan(c), (at, way, parked.half));
+            assert!(hit <= 0.0, "it scrapes the parked car by {hit:.2} m at {:.1} s", step as f32 * DT);
+            assert!(worst(&s).0 < 0.05, "{}", worst(&s).1);
+            passed |= c.edge != l || c.s > 70.0;
+        }
+        assert!(passed, "still at {:.1}", s.car(id).unwrap().s);
+    }
+
+    #[test]
+    fn on_two_lanes_a_car_changes_lane_round_a_wreck() {
+        let mut s = street(4);
+        let (l, other) = (lane(&s, "lane:1,0>1,1:0"), lane(&s, "lane:1,0>1,1:1"));
+        assert_eq!((s.graph.edges[l].right, s.graph.edges[other].left), (Some(other), Some(l)));
+        let id = s.add(0, l, 22.0, 0.5).unwrap();
+        let (at, way) = s.graph.edges[l].path.sample(75.0);
+        let wreck = thing(Kind::Car, at, way);
+        let mut changed = false;
+        for _ in 0..300 {
+            s.step(DT, &[wreck], &[]);
+            let c = s.car(id).unwrap();
+            changed |= c.edge == other;
+            assert!(overlap(plan(c), (at, way, wreck.half)) <= 0.0);
+        }
+        assert!(changed);
+    }
+
+    #[test]
+    fn a_siren_gets_room() {
+        let mut s = street(5);
+        let l = lane(&s, "lane:0,1>0,2:0");
+        let id = s.add(0, l, 40.0, 0.8).unwrap();
+        for step in 0..25 {
+            let (at, way) = s.graph.edges[l].path.sample(5.0 + step as f32);
+            let siren = Thing { siren: true, velocity: way * 10.0, ..thing(Kind::Car, at, way) };
+            s.step(DT, &[siren], &[]);
+        }
+        let c = s.car(id).unwrap();
+        assert!(c.off_line() > 0.5 && c.speed < s.graph.edges[l].limit * 0.7, "{} m aside, {} m/s", c.off_line(), c.speed);
+    }
 }

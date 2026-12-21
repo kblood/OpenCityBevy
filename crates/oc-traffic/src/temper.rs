@@ -68,3 +68,21 @@ impl Rest {
         self.still >= 0.4 || (self.age > 10.0 && speed < 1.0)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn drivers_differ_and_only_hard_hits_wreck() {
+        assert_eq!([0.1, 0.6, 0.9].map(at_gun), [Fright::HandsUp, Fright::BailOut, Fright::FloorIt]);
+        assert_eq!(after_crash(0.2, 5.0, true), AfterCrash::Angry);
+        assert_eq!(after_crash(0.2, 5.0, false), AfterCrash::DriveOn);
+        assert_eq!(after_crash(0.2, 12.0, true), AfterCrash::RunAway);
+        let mut wear = Wear::default();
+        (0..20).for_each(|_| wear.hit(4.0));
+        assert!(!wear.wreck());
+        wear.hit(18.0);
+        assert!(wear.wreck());
+    }
+}

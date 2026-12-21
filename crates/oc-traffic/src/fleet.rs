@@ -18,15 +18,7 @@ pub struct Model {
 const NORMAL: Driving = Driving { headway: 1.05, gap: 1.8, accel: 2.2, brake: 3.2 };
 
 pub const MODELS: [Model; 6] = [
-    Model {
-        id: "mote_hatch",
-        half: (1.0, 2.03),
-        wheelbase: 2.55,
-        politeness: 0.28,
-        pace: 1.0,
-        driving: NORMAL,
-        share: [46.0, 38.0, 52.0],
-    },
+    Model { id: "mote_hatch", half: (1.0, 2.03), wheelbase: 2.55, politeness: 0.28, pace: 1.0, driving: NORMAL, share: [46.0, 38.0, 52.0] },
     Model {
         id: "vireo_coupe",
         half: (1.03, 2.31),
@@ -74,8 +66,7 @@ pub const MODELS: [Model; 6] = [
     },
 ];
 /// Car colours, 0xRRGGBB.
-pub const PAINTS: [u32; 10] =
-    [0xc8402f, 0x3d6fb0, 0xe0ddd0, 0x3a3f46, 0xd9a02c, 0x4c7a58, 0x8fa3b0, 0x7a2f4a, 0x2f8f8a, 0xb8b2a4];
+pub const PAINTS: [u32; 10] = [0xc8402f, 0x3d6fb0, 0xe0ddd0, 0x3a3f46, 0xd9a02c, 0x4c7a58, 0x8fa3b0, 0x7a2f4a, 0x2f8f8a, 0xb8b2a4];
 
 /// A model for a car in this part of the city; `roll` from 0 to 1.
 pub fn pick(district: &str, roll: f32) -> usize {

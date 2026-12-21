@@ -28,13 +28,12 @@ const MAX_LEFT: usize = 6;
 pub struct TrafficPlugin;
 impl Plugin for TrafficPlugin {
     fn build(&self, app: &mut App) {
-        let running = resource_exists::<Town>.and_then(resource_exists::<Traffic>);
         app.init_resource::<Signals>()
             .add_message::<CallWalk>()
             .add_systems(Update, open.in_set(Phase::Think).run_if(resource_exists::<Town>).before(see))
-            .add_systems(Update, (see, think, fill).chain().in_set(Phase::Think).run_if(running.clone()))
-            .add_systems(Update, place.in_set(Phase::Move).run_if(running.clone()))
-            .add_systems(Update, (hear, crash).chain().in_set(Phase::React).run_if(running));
+            .add_systems(Update, (see, think, fill).chain().in_set(Phase::Think).run_if(resource_exists::<Traffic>))
+            .add_systems(Update, place.in_set(Phase::Move).run_if(resource_exists::<Traffic>))
+            .add_systems(Update, (hear, crash).chain().in_set(Phase::React).run_if(resource_exists::<Traffic>));
     }
 }
 
@@ -149,14 +148,7 @@ fn open(mut commands: Commands, town: Res<Town>, old: Option<Res<Traffic>>, mut 
     commands.insert_resource(traffic);
 }
 
-type Seen<'a> = (
-    Entity,
-    &'a Body,
-    Option<&'a Vehicle>,
-    Option<&'a Person>,
-    Has<Player>,
-    Option<&'a Seated>,
-);
+type Seen<'a> = (Entity, &'a Body, Option<&'a Vehicle>, Option<&'a Person>, Has<Player>, Option<&'a Seated>);
 
 /// Everything on the street that is not driven by us in its lane.
 fn see(
@@ -223,7 +215,6 @@ type PersonParts<'a> = (&'a Body, Option<&'a mut Act>, Option<&'a mut Walk>, Has
 
 /// Steps the traffic and the minds of its drivers.
 fn think(
-    mut commands: Commands,
     mut traffic: ResMut<Traffic>,
     mut signals: ResMut<Signals>,
     (clock, weather, town): (Res<Clock>, Option<Res<Weather>>, Res<Town>),
@@ -262,7 +253,9 @@ fn think(
         forget(t, car);
     }
     t.street.step(dt, &t.things, &t.walkers);
-    signals.clone_from(&t.street.lights.shown);
+    for (shown, new) in signals.bypass_change_detection().junctions.iter_mut().zip(&t.street.lights.shown.junctions) {
+        (shown.lamps, shown.walk) = (new.lamps, new.walk);
+    }
     for event in t.street.events.clone() {
         if let Event::Honk(id) = event
             && let Some(a) = t.autos.iter_mut().find(|a| matches!(a.state, State::Lane(l) if l == id))
@@ -334,11 +327,12 @@ fn think(
                 blinker = 2;
                 if rest.step(dt, body.velocity.length()) {
                     let after = after_crash(dice.unit(), a.hit.0, a.hit.1);
+                    a.hit = (0.0, false);
                     if a.wear.wreck() || vehicle.shape < 0.25 || vehicle.on_fire || !seated {
                         leave = true;
                     } else if after == AfterCrash::RunAway {
                         leave = true;
-                    } else if after == AfterCrash::Angry && *on_foot | (to_player < 30.0) {
+                    } else if after == AfterCrash::Angry && *on_foot && to_player < 30.0 {
                         if let Some(d) = a.driver {
                             out.get_out.write(GetOut { who: d, dive: false });
                         }
@@ -443,23 +437,6 @@ fn think(
             (vehicle.blinker, vehicle.horn, vehicle.lights) = (blinker, horn, lights);
         }
     }
-
-    // Cars nobody will drive again go when nobody looks: after a while, and the oldest when there are many.
-    let left = autos.iter().filter(|a| matches!(a.state, State::Left { .. })).count();
-    let mut spare = left.saturating_sub(MAX_LEFT);
-    let mut towed = vec![];
-    for a in autos.iter() {
-        let (State::Left { since }, Ok((body, ..))) = (a.state, cars.get(a.car)) else { continue };
-        let far = player.map_or(f32::MAX, |p| p.distance(body.at));
-        let old = now - since > 15.0;
-        if now - since > 1.0 && ((old && far > 90.0) || (far > 60.0 && spare > 0)) {
-            spare = spare.saturating_sub(1);
-            towed.push(a.car);
-        }
-    }
-    for car in towed {
-        remove(t, &mut commands, car);
-    }
 }
 
 fn act(people: &mut Query<PersonParts, (With<Person>, Without<Vehicle>)>, who: Option<Entity>, want: Act) {
@@ -495,6 +472,7 @@ fn fill(
     clock: Res<Clock>,
     town: Res<Town>,
     view: Option<Res<View>>,
+    bodies: Query<&Body, With<Vehicle>>,
     mut make_car: MessageWriter<MakeCar>,
     mut make_person: MessageWriter<MakePerson>,
 ) {
@@ -524,6 +502,22 @@ fn fill(
         } else {
             t.street.take(id);
         }
+    }
+    // Cars nobody will drive again go when nobody looks: after a while, and sooner when there are many.
+    let left = |a: &&Auto| matches!(a.state, State::Left { .. });
+    let mut spare = t.autos.iter().filter(left).count().saturating_sub(MAX_LEFT);
+    let mut towed = vec![];
+    for a in &t.autos {
+        let (State::Left { since }, Ok(body)) = (a.state, bodies.get(a.car)) else { continue };
+        let (stood, at) = (clock.seconds - since, flat(body.at));
+        let far = at.distance(near);
+        if (stood > 15.0 && (far > 90.0 || (far > 30.0 && hidden(at)))) || (spare > 0 && stood > 1.0 && far > 60.0) {
+            spare = spare.saturating_sub(1);
+            towed.push(a.car);
+        }
+    }
+    for car in towed {
+        remove(t, &mut commands, car);
     }
     // At once after the start or a jump across the city, then a few at a time.
     let most = if t.street.cars.len() < 4 { CARS } else { 3 };
@@ -657,12 +651,7 @@ fn hear(
 }
 
 /// Hits: how much they wear a car, and a light touch that only stops it for a moment.
-fn crash(
-    mut traffic: ResMut<Traffic>,
-    clock: Res<Clock>,
-    cars: Query<(&Motion, &Vehicle)>,
-    mut crashes: MessageReader<Crash>,
-) {
+fn crash(mut traffic: ResMut<Traffic>, clock: Res<Clock>, cars: Query<(&Motion, &Vehicle)>, mut crashes: MessageReader<Crash>) {
     let t = &mut *traffic;
     for c in crashes.read() {
         for (mine, other) in [(Some(c.car), c.other), (c.other, Some(c.car))] {
@@ -682,5 +671,124 @@ fn crash(
                 a.horn_until = clock.seconds + 0.6;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_town;
+    use std::sync::Arc;
+
+    /// The parts of core this needs: makes what is asked for, and seats who asks.
+    fn core(
+        mut commands: Commands,
+        mut cars: MessageReader<MakeCar>,
+        mut people: MessageReader<MakePerson>,
+        mut get_in: MessageReader<GetIn>,
+        mut vehicles: Query<&mut Vehicle>,
+    ) {
+        for m in cars.read() {
+            let half = MODELS[fleet::find(&m.model)].half;
+            let body = Body { at: m.at, yaw: m.yaw, half: Vec3::new(half.0, 0.7, half.1), ..Body::default() };
+            let vehicle = Vehicle { model: m.model.clone(), keeper: m.keeper, shape: 1.0, ..Vehicle::default() };
+            commands.entity(m.entity).insert((body, vehicle, m.motion, Pedals::default(), Owner(m.owner)));
+        }
+        for m in people.read() {
+            let body = Body { at: m.at, yaw: m.yaw, half: Vec3::new(0.3, 0.9, 0.3), ..Body::default() };
+            let person = Person { role: m.role, seed: m.seed };
+            commands.entity(m.entity).insert((body, person, Act::Move, Walk::default(), Owner(m.owner)));
+        }
+        for g in get_in.read() {
+            if let Ok(mut v) = vehicles.get_mut(g.car) {
+                v.seats[0] = Some(g.who);
+                commands.entity(g.who).insert(Seated { car: g.car, seat: 0 });
+            }
+        }
+    }
+
+    fn game() -> App {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        app.configure_sets(Update, (Phase::Input, Phase::Think, Phase::Move, Phase::Contact, Phase::React, Phase::Show).chain());
+        app.add_message::<MakeCar>().add_message::<MakePerson>().add_message::<GetIn>().add_message::<GetOut>();
+        app.add_message::<Release>().add_message::<Alarm>().add_message::<Say>().add_message::<GotIn>();
+        app.add_message::<Crash>();
+        let city = oc_city::export::City { tiles: vec![], parking: vec![], spawn: [0.0; 3], spawn_yaw: 0.0 };
+        app.insert_resource(Town {
+            city: Arc::new(city),
+            solids: Arc::new(oc_city::collide::World::from_boxes(vec![])),
+            folder: "none".into(),
+        });
+        app.insert_resource(Traffic::new(test_town::grid(), &[], 3));
+        app.insert_resource(Clock { dt: 0.05, hour: 22.0, ..Clock::default() });
+        app.world_mut().spawn((
+            Player,
+            Person { role: Role::Player, seed: 0 },
+            Body { at: Vec3::new(30.0, 0.16, 30.0), half: Vec3::new(0.3, 0.9, 0.3), ..Body::default() },
+        ));
+        app.add_plugins(TrafficPlugin).add_systems(Update, core.in_set(Phase::Contact));
+        app
+    }
+    fn run(app: &mut App, seconds: f32) {
+        for _ in 0..(seconds / 0.05) as usize {
+            app.world_mut().resource_mut::<Clock>().seconds += 0.05;
+            app.update();
+        }
+    }
+    fn ours(app: &mut App) -> Vec<(Entity, Body, Motion, Vehicle)> {
+        let mut q = app.world_mut().query::<(Entity, &Body, &Motion, &Vehicle, &Owner)>();
+        let all = q.iter(app.world()).filter(|c| c.4.0 == TRAFFIC);
+        all.map(|c| (c.0, *c.1, *c.2, c.3.clone())).collect()
+    }
+
+    #[test]
+    fn cars_come_with_drivers_and_drive_with_lights_at_night() {
+        let mut app = game();
+        run(&mut app, 8.0);
+        let before = ours(&mut app);
+        assert!(before.len() > 8, "{} cars", before.len());
+        assert!(before.iter().all(|c| c.3.seats[0].is_some() && c.3.lights && c.2 == Motion::Guided));
+        run(&mut app, 8.0);
+        let after = ours(&mut app);
+        let moved = before.iter().filter(|b| after.iter().any(|a| a.0 == b.0 && a.1.at.distance(b.1.at) > 5.0)).count();
+        assert!(moved * 2 > before.len(), "{moved} of {} moved", before.len());
+    }
+
+    #[test]
+    fn a_hit_car_is_let_go_and_a_released_one_is_forgotten() {
+        let mut app = game();
+        run(&mut app, 4.0);
+        let cars = ours(&mut app);
+        let (hit, stolen) = (cars[0].0, cars[1].0);
+        let count = app.world().resource::<Traffic>().driving();
+        *app.world_mut().get_mut::<Motion>(hit).unwrap() = Motion::Free;
+        app.world_mut().get_mut::<Body>(hit).unwrap().velocity = Vec3::ZERO;
+        app.world_mut().write_message(Crash { car: hit, other: None, speed: 25.0, at: cars[0].1.at });
+        app.world_mut().write_message(Release { entity: stolen, to: "somebody" });
+        run(&mut app, 0.1);
+        assert!(app.world().resource::<Traffic>().driving() <= count - 2);
+        run(&mut app, 1.0);
+        // A wreck: the driver has left it to stand there.
+        let t = app.world().resource::<Traffic>();
+        let wreck = t.autos.iter().find(|a| a.car == hit).unwrap();
+        assert!(matches!(wreck.state, State::Left { .. }) && wreck.driver.is_none());
+        assert!(!t.autos.iter().any(|a| a.car == stolen));
+        assert!(app.world().get::<Pedals>(hit).unwrap().handbrake);
+        assert_eq!(app.world().get::<Vehicle>(hit).unwrap().blinker, 2);
+    }
+
+    #[test]
+    fn a_shot_close_by_frightens_drivers() {
+        let mut app = game();
+        run(&mut app, 4.0);
+        let car = ours(&mut app)[0].clone();
+        app.world_mut().write_message(Alarm { at: car.1.at, kind: AlarmKind::Gunshot, by: None, reach: 80.0 });
+        app.update();
+        let now = app.world().resource::<Clock>().seconds;
+        let t = app.world().resource::<Traffic>();
+        let a = t.autos.iter().find(|a| a.car == car.0).unwrap();
+        let State::Lane(id) = a.state else { panic!("it left its lane") };
+        assert!(a.fright.is_some_and(|f| f.1 == now) || t.street.flees(id));
     }
 }

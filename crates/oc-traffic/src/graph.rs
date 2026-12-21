@@ -476,8 +476,7 @@ impl Graph {
             let best = lanes.iter().map(|&l| self.edges[l].class).max().unwrap_or_default();
             let straight = |l: usize| self.edges[l].next.iter().any(|&n| self.edges[n].turn == Turn::Straight);
             let through = lanes.iter().any(|&l| straight(l));
-            let yields: Vec<usize> =
-                lanes.iter().copied().filter(|&l| self.edges[l].class < best || (through && !straight(l))).collect();
+            let yields: Vec<usize> = lanes.iter().copied().filter(|&l| self.edges[l].class < best || (through && !straight(l))).collect();
             for l in yields {
                 self.edges[l].yields = true;
                 for n in self.edges[l].next.clone() {
@@ -500,5 +499,58 @@ impl Graph {
             }
         }
         best
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_town;
+
+    #[test]
+    fn a_path_knows_its_right_side() {
+        let p = Path::new(vec![Vec2::ZERO, Vec2::new(0.0, 10.0), Vec2::new(10.0, 10.0)]);
+        assert_eq!(p.length(), 20.0);
+        assert_eq!(p.sample(15.0), (Vec2::new(5.0, 10.0), Vec2::X));
+        // Driving along +z the kerb is at -x, as in the city's export.
+        assert_eq!(p.project(Vec2::new(-2.0, 4.0)), (4.0, 2.0));
+        assert_eq!(p.project(Vec2::new(3.0, 4.0)), (4.0, -3.0));
+    }
+
+    #[test]
+    fn ways_that_cross_or_merge_know_each_other_and_parallel_ones_do_not() {
+        let g = test_town::grid();
+        let find = |a: &str, b: &str| {
+            let id = format!("turn:lane:{a}:lane:{b}");
+            g.edges.iter().position(|e| e.id == id).unwrap_or_else(|| panic!("no {id}"))
+        };
+        let meets = |a: usize, b: usize| g.edges[a].zones.iter().any(|z| z.with == b);
+        let north = find("1,0>1,1:0", "1,1>1,2:0");
+        let north_kerb = find("1,0>1,1:1", "1,1>1,2:1");
+        let south = find("1,2>1,1:0", "1,1>1,0:0");
+        let east = find("0,1>1,1:0", "1,1>2,1:0");
+        let left = find("1,2>1,1:0", "1,1>2,1:0");
+        assert!(!meets(north, north_kerb) && !meets(north, south));
+        assert!(meets(north, east) && meets(east, north));
+        assert!(meets(left, north) && meets(left, east) && !meets(left, south));
+        // Where the side street ends at the main road it gives way.
+        let lane = |id: &str| g.edges.iter().find(|e| e.id == format!("lane:{id}")).unwrap();
+        assert!(lane("0,2>1,2:0").yields && !lane("1,1>1,2:0").yields);
+        assert!(lane("0,1>0,2:0").oncoming.is_some() && lane("1,0>1,1:0").oncoming.is_none());
+    }
+
+    #[test]
+    fn junctions_close_together_are_one_cluster() {
+        let mut raw = test_town::raw();
+        let before = Graph::new(&raw).unwrap().clusters.len();
+        // Pull one street in to a stub too short for a car.
+        for l in raw.lanes.iter_mut().filter(|l| l.link == "0,0-0,1" && l.kind == "lane") {
+            let (a, b): (Vec2, Vec2) = (l.path[0].into(), l.path[1].into());
+            let m = (a + b) / 2.0;
+            l.path = [a, b].map(|p| RawPoint::Pair((m + (p - m).clamp_length_max(2.0)).into())).to_vec();
+        }
+        let g = Graph::new(&raw).unwrap();
+        assert_eq!(g.clusters.len(), before - 1);
+        assert_eq!(g.edges.iter().filter(|e| e.lane && e.way).count(), 2);
     }
 }

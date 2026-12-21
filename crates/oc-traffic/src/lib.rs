@@ -13,4 +13,6 @@ pub mod plugin;
 pub mod signals;
 pub mod street;
 pub mod temper;
+#[cfg(test)]
+mod test_town;
 pub mod wants;

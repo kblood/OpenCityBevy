@@ -92,3 +92,33 @@ fn aim(graph: &Graph, car: Pose) -> Option<Vec2> {
     }
     best.map(|b| b.1)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{fleet::MODELS, street::Street, test_town};
+
+    #[test]
+    fn a_car_knocked_across_the_road_gets_back_into_a_lane() {
+        for (turn, side) in [(0.5f32, 1.0), (1.6, -2.0), (-1.2, 3.0), (3.0, 0.0)] {
+            let mut street = Street::new(test_town::grid(), &[], 1);
+            let lane = street.graph.edges.iter().find(|e| e.id == "lane:0,1>0,2:0").unwrap();
+            let (p, way) = lane.path.sample(40.0);
+            let mut at = p + right_of(way) * side;
+            let mut yaw = way.x.atan2(way.y) + turn;
+            let (mut speed, mut pilot) = (0.0f32, Pilot::default());
+            let m = &MODELS[0];
+            let back = (0..600).any(|_| {
+                let forward = Vec2::new(yaw.sin(), yaw.cos());
+                let pose = Pose { at, forward, speed, half_length: m.half.1, wheelbase: m.wheelbase };
+                let c = pilot.step(&street.graph, pose, 0.05, &|_| true);
+                speed = if c.handbrake { 0.0 } else { (speed + c.drive * 4.0 * 0.05).clamp(-3.0, 5.0) };
+                // Steering to the left adds to the yaw.
+                yaw += speed * (c.steer * 0.5).tan() / m.wheelbase * 0.05;
+                at += Vec2::new(yaw.sin(), yaw.cos()) * speed * 0.05;
+                speed > 0.5 && street.put(0, at, Vec2::new(yaw.sin(), yaw.cos()), speed).is_some()
+            });
+            assert!(back, "turned by {turn}: at {at} after {:.0} s", pilot.time);
+        }
+    }
+}
