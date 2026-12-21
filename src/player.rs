@@ -4,13 +4,16 @@ use crate::{
     car::{forward, left},
     collide::{World, stay_in_world},
 };
-use bevy::math::{Quat, Vec2, Vec3};
+use bevy::{
+    math::{Quat, Vec2, Vec3},
+    prelude::Component,
+};
 
 pub const RADIUS: f32 = 0.34;
 pub const HEIGHT: f32 = 1.76;
 pub const STEP_UP: f32 = 0.35;
-const WALK: f32 = 1.95;
-const RUN: f32 = 4.55;
+pub const WALK: f32 = 1.95;
+pub const RUN: f32 = 4.55;
 const GRIP: f32 = 36.0;
 const AIR_GRIP: f32 = 13.0;
 const JUMP: f32 = 5.2;
@@ -28,7 +31,7 @@ pub struct Wish {
     pub heading: f32,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Component, Clone, Debug)]
 pub struct Walker {
     pub position: Vec3,
     pub yaw: f32,
@@ -42,6 +45,8 @@ pub struct Walker {
     pub stride: f32,
     pub air: f32,
     pub blocked: bool,
+    /// Speed of the last touch-down, 0 while nothing was hit. Whoever reads it clears it.
+    pub landed: f32,
 }
 
 fn turn_towards(from: f32, to: f32, most: f32) -> f32 {
@@ -64,21 +69,51 @@ impl Walker {
             stride: 0.0,
             air: 0.0,
             blocked: false,
+            landed: 0.0,
         }
     }
 
     pub fn update(&mut self, wish: Wish, world: &World, dt: f32) {
         let step = wish.step.clamp_length_max(1.0);
         let want = (forward(wish.heading) * step.y - left(wish.heading) * step.x) * if wish.run { RUN } else { WALK };
+        self.go(want, None, wish.jump, world, dt);
+    }
+
+    /// Thrown off the feet or lifted by something.
+    pub fn throw(&mut self, velocity: Vec2, up: f32) {
+        self.velocity = velocity;
+        if up > 0.0 {
+            (self.fall, self.grounded, self.since_ground) = (up, false, 1.0);
+        }
+    }
+
+    /// Nothing to do: standing still on the ground.
+    pub fn idle(&self) -> bool {
+        self.grounded && self.velocity == Vec2::ZERO && self.fall == 0.0 && self.stride < 1e-3 && self.air < 1e-3
+    }
+
+    /// Limp: slides on along the ground until it stops.
+    pub fn slump(&mut self, world: &World, dt: f32) {
+        let slow = if self.grounded { 6.5 } else { 0.4 } * dt;
+        self.velocity -= self.velocity.clamp_length_max(slow);
+        self.travel(false, world, dt);
+        (self.stride, self.phase) = (0.0, 0.0);
+    }
+
+    /// Walks with a wanted world velocity, looking where it goes or at `face`.
+    pub fn go(&mut self, want: Vec2, face: Option<f32>, jump: bool, world: &World, dt: f32) {
         let grip = if self.grounded { GRIP } else { AIR_GRIP };
         self.velocity += (want - self.velocity).clamp_length_max(grip * dt);
-        if want.length_squared() > 0.01 {
-            let to = want.x.atan2(want.y);
+        let along = (want.length_squared() > 0.01).then(|| want.x.atan2(want.y));
+        if let Some(to) = face.or(along) {
             let d = turn_towards(self.yaw, to, std::f32::consts::PI) - self.yaw;
             self.yaw = turn_towards(self.yaw, to, d.abs().max(0.6) * 13.0 * dt);
         }
+        self.travel(jump, world, dt);
+    }
 
-        self.since_jump = if wish.jump { 0.0 } else { self.since_jump + dt };
+    fn travel(&mut self, jump: bool, world: &World, dt: f32) {
+        self.since_jump = if jump { 0.0 } else { self.since_jump + dt };
         self.since_ground = if self.grounded { 0.0 } else { self.since_ground + dt };
         if self.since_jump < BUFFER && self.since_ground < COYOTE {
             self.fall = JUMP;
@@ -122,6 +157,7 @@ impl Walker {
             }
             self.position.y += self.fall * dt;
             if self.fall <= 0.0 && self.position.y <= ground {
+                self.landed = self.landed.max(-self.fall);
                 self.position.y = ground;
                 self.fall = 0.0;
                 self.grounded = true;

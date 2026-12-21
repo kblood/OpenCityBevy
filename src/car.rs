@@ -5,7 +5,10 @@
 //! Height, pitch and roll come from the ground under the four wheels plus a body lean that is only for show.
 
 use crate::collide::{Contact, Plan, World, rects, stay_in_world};
-use bevy::math::{EulerRot, Quat, Vec2, Vec3};
+use bevy::{
+    math::{EulerRot, Quat, Vec2, Vec3},
+    prelude::Component,
+};
 use serde::Deserialize;
 use std::path::Path;
 
@@ -109,7 +112,7 @@ pub struct Pedals {
     pub handbrake: bool,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Component, Clone, Debug)]
 pub struct Car {
     /// Ground point under the model's origin, y at the wheels' contact.
     pub position: Vec3,
@@ -135,6 +138,10 @@ pub struct Car {
     pub slip: f32,
     /// Speed lost in the hardest hit of the last update.
     pub impact: f32,
+    /// Where the last hit on the city was, in the ground plane.
+    pub touched: Vec2,
+    /// Tyre grip, 1 on a dry road.
+    pub grip: f32,
 }
 
 pub fn forward(yaw: f32) -> Vec2 {
@@ -165,7 +172,48 @@ impl Car {
             braking: false,
             slip: 0.0,
             impact: 0.0,
+            touched: Vec2::ZERO,
+            grip: 1.0,
         }
+    }
+
+    /// How far the middle of the model lies ahead of its origin.
+    fn ahead(model: &Model) -> f32 {
+        (model.z[0] + model.z[1]) / 2.0
+    }
+
+    /// The middle of the car at road height, which is what the other systems know.
+    pub fn middle(&self, model: &Model) -> Vec3 {
+        let f = forward(self.yaw) * Car::ahead(model);
+        self.position + Vec3::new(f.x, 0.0, f.y)
+    }
+
+    /// Puts the middle of the car somewhere without touching its speed.
+    pub fn set_middle(&mut self, model: &Model, at: Vec3, yaw: f32) {
+        let f = forward(yaw) * Car::ahead(model);
+        self.position = at - Vec3::new(f.x, 0.0, f.y);
+        self.yaw = yaw;
+    }
+
+    /// Somebody else moves this car. Wheels, steering and brake lamps are worked out from how it moves.
+    pub fn follow(&mut self, model: &Model, at: Vec3, yaw: f32, velocity: Vec2, dt: f32) {
+        use std::f32::consts::{PI, TAU};
+        if dt > 0.0 {
+            let turned = (yaw - self.yaw + PI).rem_euclid(TAU) - PI;
+            self.yaw_rate += ((turned / dt).clamp(-2.5, 2.5) - self.yaw_rate) * (10.0 * dt).min(1.0);
+            let before = self.speed();
+            self.set_middle(model, at, yaw);
+            self.velocity = velocity;
+            let speed = self.speed();
+            self.braking = speed < before - 1.2 * dt && speed > 0.2 || speed.abs() < 0.05;
+            let steer = if speed.abs() > 0.5 { (self.yaw_rate * model.tuning.wheelbase / speed).atan() } else { self.steer };
+            self.steer += (steer.clamp(-0.6, 0.6) - self.steer) * (8.0 * dt).min(1.0);
+            for turn in &mut self.wheel_turn {
+                *turn = (*turn + speed / model.wheel_radius * dt) % TAU;
+            }
+        }
+        self.wheel_height = [at.y; 4];
+        (self.pitch, self.roll, self.fall, self.lean, self.impact, self.slip) = (0.0, 0.0, 0.0, Vec2::ZERO, 0.0, 0.0);
     }
 
     pub fn speed(&self) -> f32 {
@@ -179,8 +227,7 @@ impl Car {
 
     pub fn plan(&self, model: &Model) -> Plan {
         let f = forward(self.yaw);
-        let middle = (model.z[0] + model.z[1]) / 2.0;
-        (Vec2::new(self.position.x, self.position.z) + f * middle, left(self.yaw), f, model.half())
+        (Vec2::new(self.position.x, self.position.z) + f * Car::ahead(model), left(self.yaw), f, model.half())
     }
 
     fn inertia(&self, model: &Model) -> f32 {
@@ -243,13 +290,13 @@ impl Car {
         let (a, b) = (t.wheelbase / 2.0 - t.centre[2], t.wheelbase / 2.0 + t.centre[2]);
         let weight = t.mass * G;
         let shift = (-self.lean.x * 9.0).clamp(-0.6, 0.6) * t.mass * G * t.centre[1] / t.wheelbase;
-        let mu = t.grip * GRIP;
+        let mu = t.grip * GRIP * self.grip;
         let (front_limit, rear_limit) =
             (mu * (weight * b / t.wheelbase - shift).max(0.0), mu * (weight * a / t.wheelbase + shift).max(0.0));
 
         // Forces along the car.
         let roll_sign = vx.clamp(-1.0, 1.0);
-        let brakes = 4.0 * t.brake * GRIP * brake;
+        let brakes = 4.0 * t.brake * GRIP * self.grip * brake;
         let mut front_x = (engine * (1.0 - t.rear_drive) - brakes * 0.62 * roll_sign).clamp(-front_limit, front_limit);
         let mut rear_x = (engine * t.rear_drive - brakes * 0.38 * roll_sign).clamp(-rear_limit, rear_limit);
         let mut rear_side = 1.0;
@@ -359,6 +406,11 @@ impl Car {
         }
     }
 
+    /// The velocity of the car's own metal at a point in the ground plane.
+    pub fn velocity_at(&self, point: Vec2) -> Vec2 {
+        self.at(point).1
+    }
+
     fn at(&self, point: Vec2) -> (Vec2, Vec2) {
         let arm = point - Vec2::new(self.position.x, self.position.z);
         // Yaw turns forward (+z) towards +x, so omega x r is (r.z, -r.x) in this plane.
@@ -370,8 +422,9 @@ impl Car {
         self.yaw_rate += (arm.y * impulse.x - arm.x * impulse.y) / self.inertia(model);
     }
 
-    /// Takes the speed into a contact out of both bodies, with some friction. `other` is None for the city.
-    fn resolve(&mut self, model: &Model, contact: Contact, other: Option<(&mut Car, &Model)>) {
+    /// Takes the speed into a contact out of both bodies, with some friction, and returns it. `other` is None for the city and
+    /// for things that do not give way; those may move with `drift`.
+    fn resolve(&mut self, model: &Model, contact: Contact, other: Option<(&mut Car, &Model)>, drift: Vec2) -> f32 {
         let n = contact.normal;
         let cross = |arm: Vec2, d: Vec2| arm.y * d.x - arm.x * d.y;
         let (arm, v) = self.at(contact.point);
@@ -381,12 +434,12 @@ impl Car {
                 let (arm, v) = car.at(contact.point);
                 (arm, v, term(car, m, arm, n))
             }
-            None => (Vec2::ZERO, Vec2::ZERO, 0.0),
+            None => (Vec2::ZERO, drift, 0.0),
         };
         let relative = v - other_v;
         let into = relative.dot(n);
         if into >= 0.0 {
-            return;
+            return 0.0;
         }
         self.impact = self.impact.max(-into);
         let bounce = if into < -2.0 { 0.18 } else { 0.0 };
@@ -401,7 +454,9 @@ impl Car {
         if let Some((car, m)) = other {
             car.push(m, other_arm, -impulse);
             car.yaw_rate = car.yaw_rate.clamp(-3.5, 3.5);
+            car.impact = car.impact.max(-into);
         }
+        -into
     }
 
     /// Pushes the car out of the city.
@@ -412,7 +467,9 @@ impl Car {
             let Some(contact) = world.rect_contact(centre, forward, half, low, high) else { break };
             self.position.x += contact.normal.x * (contact.depth + 1e-3);
             self.position.z += contact.normal.y * (contact.depth + 1e-3);
-            self.resolve(model, contact, None);
+            if self.resolve(model, contact, None, Vec2::ZERO) > 0.0 {
+                self.touched = contact.point;
+            }
         }
         let p = Vec2::new(self.position.x, self.position.z);
         let kept = stay_in_world(p, model.half().y);
@@ -423,20 +480,39 @@ impl Car {
         }
     }
 
-    /// Two cars push each other apart, by mass.
-    pub fn collide_cars(a: (&mut Car, &Model), b: (&mut Car, &Model)) -> bool {
-        let ((car, model), (other, other_model)) = (a, b);
-        if (car.position.y - other.position.y).abs() > 1.5 {
-            return false;
+    fn meets(&self, model: &Model, other: &Car, other_model: &Model) -> Option<Contact> {
+        if (self.position.y - other.position.y).abs() > 1.5 {
+            return None;
         }
-        let Some(contact) = rects(car.plan(model), other.plan(other_model)) else { return false };
+        rects(self.plan(model), other.plan(other_model))
+    }
+
+    /// How fast two cars that overlap close in on each other, and where. Nothing moves.
+    pub fn closing(&self, model: &Model, other: &Car, other_model: &Model) -> Option<(f32, Vec2)> {
+        let contact = self.meets(model, other, other_model)?;
+        let speed = -(self.velocity_at(contact.point) - other.velocity_at(contact.point)).dot(contact.normal);
+        Some((speed, contact.point))
+    }
+
+    /// Two cars push each other apart, by mass. Returns the speed they met at and the place.
+    pub fn collide_cars(a: (&mut Car, &Model), b: (&mut Car, &Model)) -> Option<(f32, Vec2)> {
+        let ((car, model), (other, other_model)) = (a, b);
+        let contact = car.meets(model, other, other_model)?;
         let share = other_model.tuning.mass / (model.tuning.mass + other_model.tuning.mass);
         for (body, part) in [(&mut *car, share), (&mut *other, share - 1.0)] {
             body.position.x += contact.normal.x * contact.depth * part;
             body.position.z += contact.normal.y * contact.depth * part;
         }
-        car.resolve(model, contact, Some((other, other_model)));
-        true
+        Some((car.resolve(model, contact, Some((other, other_model)), Vec2::ZERO), contact.point))
+    }
+
+    /// Stops this car at another one that does not give way.
+    pub fn stop_at(&mut self, model: &Model, other: &Car, other_model: &Model) -> Option<(f32, Vec2)> {
+        let contact = self.meets(model, other, other_model)?;
+        self.position.x += contact.normal.x * contact.depth;
+        self.position.z += contact.normal.y * contact.depth;
+        let drift = other.velocity_at(contact.point);
+        Some((self.resolve(model, contact, None, drift), contact.point))
     }
 }
 
