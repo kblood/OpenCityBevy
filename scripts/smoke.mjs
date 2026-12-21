@@ -5,7 +5,8 @@
 //
 // Without --exe it takes the release build from cargo's target folder. Exit 0 only when every check passed.
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpus } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -24,6 +25,9 @@ rmSync(report, { force: true });
 const own = option('--exe') !== undefined;
 const env = { ...process.env, ...(own ? {} : { CARGO_MANIFEST_DIR: root }) };
 if (own) delete env.CARGO_MANIFEST_DIR;
+// How busy the whole PC was, the game included: frame times from a loaded PC say little about the game.
+const ticks = () => cpus().reduce((sum, { times: t }) => [sum[0] + t.idle, sum[1] + t.user + t.nice + t.sys + t.irq + t.idle], [0, 0]);
+const before = ticks();
 const child = spawn(exe, ['--smoke', '--out', out, '--limit', String(limit), '--size', option('--size', '1920x1080')], {
   cwd: own ? dirname(exe) : root, env, windowsHide: true, stdio: ['ignore', 'inherit', 'inherit'],
 });
@@ -33,7 +37,10 @@ child.on('exit', code => {
   clearTimeout(timer);
   if (!existsSync(report)) { console.error(`smoke: the game ended with ${code} and no report`); process.exit(code || 1); }
   const r = JSON.parse(readFileSync(report, 'utf8'));
+  const after = ticks();
+  r.pcBusyPercent = Math.round(100 * (1 - (after[0] - before[0]) / (after[1] - before[1])));
+  writeFileSync(report, `${JSON.stringify(r, null, 1)}\n`);
   for (const c of r.checks) console.log(`${c.ok ? 'ok  ' : 'FAIL'} ${c.name}: ${c.detail}`);
-  console.log(`smoke: ${r.pass ? 'PASS' : 'FAIL'} on ${r.gpu?.name} in ${r.seconds.toFixed(0)} s, exit ${code}`);
+  console.log(`smoke: ${r.pass ? 'PASS' : 'FAIL'} on ${r.gpu?.name} in ${r.seconds.toFixed(0)} s, PC ${r.pcBusyPercent} % busy, exit ${code}`);
   process.exit(r.pass && code === 0 ? 0 : code || 1);
 });

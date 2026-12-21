@@ -124,7 +124,8 @@ fn route() -> Vec<Do> {
         Shot("04-driving-180"),
         Drive { through: vec![v(342.0, 254.2)], speed: 17.0 },
         Brake(10.0),
-        Crash { at: v(386.0, 268.0) },
+        Drive { through: vec![v(368.0, 257.0)], speed: 6.0 },
+        Crash { at: v(380.0, 290.0) },
         Shot("05-crash-180"),
         Reverse(1.6),
         Brake(0.0),
@@ -457,7 +458,9 @@ fn hands(
         }
         Do::Crash { at } => {
             steer(&mut out, *at, false);
-            out.keys.push(KeyCode::KeyW);
+            if speed < 9.0 {
+                out.keys.push(KeyCode::KeyW);
+            }
             if first {
                 smoke.waypoint = game.hits;
             }
@@ -613,8 +616,11 @@ fn finish(
     let all: Vec<f32> = smoke.times.iter().map(|t| t.1).collect();
     let slow = statistics(&all);
     smoke.check("frame time", slow["p95Ms"].as_f64().is_some_and(|t| t < 16.7), format!("{slow}"));
+    let mut slowest = std::mem::take(&mut smoke.slow);
+    slowest.sort_by(|a, b| b["ms"].as_f64().unwrap_or(0.0).total_cmp(&a["ms"].as_f64().unwrap_or(0.0)));
     let report = json!({
-        "slowFrames": smoke.slow,
+        "framesOver33Ms": slowest.len(),
+        "slowestFrames": &slowest[..slowest.len().min(10)],
         "schema": "opencity-bevy.smoke.v1",
         "version": env!("CARGO_PKG_VERSION"),
         "pass": !smoke.failed,
