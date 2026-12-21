@@ -156,3 +156,13 @@ impl Shape {
 pub fn facing(yaw: f32) -> Vec3 {
     Vec3::new(yaw.sin(), 0.0, yaw.cos())
 }
+
+/// Shapes by squares of the ground, so that each is drawn only when it is near and in sight.
+#[derive(Clone, Debug, Default)]
+pub struct Patches(pub std::collections::BTreeMap<(i32, i32), Shape>);
+impl Patches {
+    pub const SIZE: f32 = 160.0;
+    pub fn at(&mut self, p: Vec3) -> &mut Shape {
+        self.0.entry(((p.x / Patches::SIZE).floor() as i32, (p.z / Patches::SIZE).floor() as i32)).or_default()
+    }
+}
