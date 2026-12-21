@@ -28,6 +28,10 @@ serde_json = "1"
 sha2 = "0.10"
 png = "0.18"
 
+[dev-dependencies]
+# The shader compiler Bevy uses, for checking our shader without a graphics card.
+naga = { version = "30.0.2", features = ["wgsl-in"] }
+
 [profile.dev]
 opt-level = 1
 [profile.dev.package."*"]

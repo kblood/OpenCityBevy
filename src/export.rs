@@ -1,0 +1,327 @@
+//! Reads `opencity.city-export.v1`, the city written by OpenCity's `tools/city-export.mjs`.
+//!
+//! The export's frame is ours: right-handed, y up, metres, `yaw = atan2(x, z)`, so nothing is converted.
+
+use serde::Deserialize;
+use std::{collections::HashMap, fs, path::Path};
+
+pub const SCHEMA: &str = "opencity.city-export.v1";
+pub const CURB: f32 = 0.16;
+
+pub const SOLID: u8 = 1;
+pub const HIDDEN: u8 = 2;
+
+/// Median slabs; the other kinds are block interiors and pavements.
+pub const SLAB_MEDIAN: u8 = 2;
+
+#[derive(Clone, Copy, Debug)]
+pub struct Rect {
+    pub x0: f32,
+    pub z0: f32,
+    pub x1: f32,
+    pub z1: f32,
+    /// Road class index, or slab kind.
+    pub kind: u8,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Flat {
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub width: f32,
+    pub depth: f32,
+    pub colour: u32,
+    /// 0 paint, 1 verge, pit or parking lot, 2 apron.
+    pub kind: u8,
+}
+
+/// A box by its centre and full size, turned by `Ry(yaw) * Rx(pitch)`.
+#[derive(Clone, Copy, Debug)]
+pub struct BoxRow {
+    pub centre: [f32; 3],
+    pub size: [f32; 3],
+    pub yaw: f32,
+    pub pitch: f32,
+    pub colour: u32,
+    pub flags: u8,
+    /// Index into the tile's facades, or -1.
+    pub facade: i32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Tree {
+    pub x: f32,
+    pub z: f32,
+    pub scale: f32,
+    pub yaw: f32,
+    pub species: u8,
+    pub crown: u32,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Facade {
+    pub layer: String,
+    #[serde(default)]
+    pub roof: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Prop {
+    pub kind: String,
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub yaw: f32,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Lamp {
+    pub x: f32,
+    pub z: f32,
+    pub bulb: [f32; 3],
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct SignalPole {
+    pub x: f32,
+    pub z: f32,
+    pub dx: f32,
+    pub dz: f32,
+    pub intersection: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct Section {
+    offset: usize,
+    count: usize,
+    stride: usize,
+    fields: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct Binary {
+    file: String,
+    bytes: usize,
+    sections: HashMap<String, Section>,
+}
+
+#[derive(Deserialize)]
+struct TileJson {
+    schema: String,
+    key: String,
+    bounds: Bounds,
+    binary: Binary,
+    strings: Vec<Facade>,
+    #[serde(default)]
+    sites: Vec<serde::de::IgnoredAny>,
+    #[serde(default)]
+    props: Vec<Prop>,
+    #[serde(default)]
+    lamps: Vec<Lamp>,
+    #[serde(default, rename = "signalPoles")]
+    signal_poles: Vec<SignalPole>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Bounds {
+    pub min_x: f32,
+    pub min_z: f32,
+    pub max_x: f32,
+    pub max_z: f32,
+}
+
+#[derive(Debug)]
+pub struct Tile {
+    pub key: String,
+    pub bounds: Bounds,
+    pub roads: Vec<Rect>,
+    pub slabs: Vec<Rect>,
+    pub flats: Vec<Flat>,
+    pub boxes: Vec<BoxRow>,
+    pub trees: Vec<Tree>,
+    pub facades: Vec<Facade>,
+    pub sites: usize,
+    pub props: Vec<Prop>,
+    pub lamps: Vec<Lamp>,
+    pub signal_poles: Vec<SignalPole>,
+}
+
+/// One straight run of kerbside parking.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Parking {
+    pub from: [f32; 2],
+    pub to: [f32; 2],
+    pub length: f32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Counts {
+    pub tiles: usize,
+    pub roads: usize,
+    pub slabs: usize,
+    pub flats: usize,
+    pub boxes: usize,
+    pub trees: usize,
+    pub sites: usize,
+    pub props: usize,
+    pub lamps: usize,
+    pub signal_poles: usize,
+}
+
+#[derive(Debug)]
+pub struct City {
+    pub tiles: Vec<Tile>,
+    pub parking: Vec<Parking>,
+    pub spawn: [f32; 3],
+    pub spawn_yaw: f32,
+}
+
+#[derive(Deserialize)]
+struct Layout {
+    schema: String,
+    tiles: Vec<TileRef>,
+    spawns: Spawns,
+}
+#[derive(Deserialize)]
+struct TileRef {
+    key: String,
+}
+#[derive(Deserialize)]
+struct Spawns {
+    player: Spawn,
+}
+#[derive(Deserialize)]
+struct Spawn {
+    position: [f32; 3],
+    yaw: f32,
+}
+#[derive(Deserialize)]
+struct Graph {
+    parking: Vec<Parking>,
+}
+
+fn json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, String> {
+    let text = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    serde_json::from_slice(&text).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Decodes one table of little-endian f64 rows after checking its columns are the ones this reader knows.
+fn rows<T>(tile: &str, binary: &Binary, data: &[u8], name: &str, fields: &[&str], make: impl Fn(&[f64]) -> T) -> Result<Vec<T>, String> {
+    let section = binary.sections.get(name).ok_or(format!("{tile}: no section {name}"))?;
+    if section.fields != fields || section.stride != fields.len() * 8 {
+        return Err(format!("{tile}: {name} has columns {:?}, expected {fields:?}", section.fields));
+    }
+    let bytes = data
+        .get(section.offset..section.offset + section.count * section.stride)
+        .ok_or(format!("{tile}: {name} runs past the end of the file"))?;
+    let mut row = vec![0f64; fields.len()];
+    Ok(bytes
+        .chunks_exact(section.stride)
+        .map(|chunk| {
+            for (value, raw) in row.iter_mut().zip(chunk.chunks_exact(8)) {
+                *value = f64::from_le_bytes(raw.try_into().unwrap());
+            }
+            make(&row)
+        })
+        .collect())
+}
+
+fn rect(r: &[f64]) -> Rect {
+    Rect { x0: r[0].min(r[2]) as f32, z0: r[1].min(r[3]) as f32, x1: r[0].max(r[2]) as f32, z1: r[1].max(r[3]) as f32, kind: r[4] as u8 }
+}
+
+fn read_tile(dir: &Path, key: &str) -> Result<Tile, String> {
+    let tile: TileJson = json(&dir.join(format!("tiles/{key}.json")))?;
+    if tile.schema != SCHEMA || tile.key != key {
+        return Err(format!("tile {key}: wrong schema or key"));
+    }
+    let path = dir.join("tiles").join(&tile.binary.file);
+    let data = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    if data.len() != tile.binary.bytes {
+        return Err(format!("tile {key}: {} bytes, expected {}", data.len(), tile.binary.bytes));
+    }
+    let b = &tile.binary;
+    Ok(Tile {
+        roads: rows(key, b, &data, "roads", &["x0", "z0", "x1", "z1", "class", "street"], rect)?,
+        slabs: rows(key, b, &data, "slabs", &["x0", "z0", "x1", "z1", "kind", "block"], rect)?,
+        flats: rows(key, b, &data, "flats", &["x", "y", "z", "width", "depth", "colour", "kind"], |r| Flat {
+            x: r[0] as f32,
+            y: r[1] as f32,
+            z: r[2] as f32,
+            width: r[3] as f32,
+            depth: r[4] as f32,
+            colour: r[5].max(0.0) as u32,
+            kind: r[6] as u8,
+        })?,
+        boxes: rows(
+            key,
+            b,
+            &data,
+            "boxes",
+            &["x", "y", "z", "width", "height", "depth", "yaw", "pitch", "colour", "flags", "facade"],
+            |r| BoxRow {
+                centre: [r[0] as f32, r[1] as f32, r[2] as f32],
+                size: [r[3] as f32, r[4] as f32, r[5] as f32],
+                yaw: r[6] as f32,
+                pitch: r[7] as f32,
+                colour: r[8].max(0.0) as u32,
+                flags: r[9] as u8,
+                facade: r[10] as i32,
+            },
+        )?,
+        trees: rows(key, b, &data, "trees", &["x", "z", "s", "yaw", "species", "crown"], |r| Tree {
+            x: r[0] as f32,
+            z: r[1] as f32,
+            scale: r[2] as f32,
+            yaw: r[3] as f32,
+            species: r[4] as u8,
+            crown: r[5] as u32,
+        })?,
+        key: tile.key,
+        bounds: tile.bounds,
+        facades: tile.strings,
+        sites: tile.sites.len(),
+        props: tile.props,
+        lamps: tile.lamps,
+        signal_poles: tile.signal_poles,
+    })
+}
+
+impl City {
+    pub fn read(dir: &Path) -> Result<City, String> {
+        let layout: Layout = json(&dir.join("layout.json"))?;
+        if layout.schema != SCHEMA {
+            return Err(format!("{}: schema {}, expected {SCHEMA}", dir.display(), layout.schema));
+        }
+        let graph: Graph = json(&dir.join("graph.json"))?;
+        // Files are independent, so a few threads share them.
+        let keys: Vec<&str> = layout.tiles.iter().map(|t| t.key.as_str()).collect();
+        let tiles = std::thread::scope(|scope| {
+            let workers: Vec<_> = keys
+                .chunks(keys.len().div_ceil(6).max(1))
+                .map(|part| scope.spawn(move || part.iter().map(|key| read_tile(dir, key)).collect::<Vec<_>>()))
+                .collect();
+            workers.into_iter().flat_map(|w| w.join().expect("a tile reader panicked")).collect::<Result<Vec<_>, _>>()
+        })?;
+        Ok(City { tiles, parking: graph.parking, spawn: layout.spawns.player.position, spawn_yaw: layout.spawns.player.yaw })
+    }
+
+    pub fn counts(&self) -> Counts {
+        let sum = |f: fn(&Tile) -> usize| self.tiles.iter().map(f).sum();
+        Counts {
+            tiles: self.tiles.len(),
+            roads: sum(|t| t.roads.len()),
+            slabs: sum(|t| t.slabs.len()),
+            flats: sum(|t| t.flats.len()),
+            boxes: sum(|t| t.boxes.len()),
+            trees: sum(|t| t.trees.len()),
+            sites: sum(|t| t.sites),
+            props: sum(|t| t.props.len()),
+            lamps: sum(|t| t.lamps.len()),
+            signal_poles: sum(|t| t.signal_poles.len()),
+        }
+    }
+}

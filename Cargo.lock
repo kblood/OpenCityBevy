@@ -3135,6 +3135,7 @@ name = "opencity-bevy"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "naga",
  "png",
  "serde",
  "serde_json",

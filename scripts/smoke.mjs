@@ -1,0 +1,39 @@
+#!/usr/bin/env node
+// Runs the game's smoke test: no window, a fixed route played through real key messages, pictures and smoke.json.
+//
+//   node scripts/smoke.mjs [--exe <OpenCityBevy.exe>] [--out <dir>] [--size 1920x1080] [--limit <seconds>]
+//
+// Without --exe it takes the release build from cargo's target folder. Exit 0 only when every check passed.
+import { spawn } from 'node:child_process';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const args = process.argv.slice(2);
+const option = (name, otherwise) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : otherwise; };
+const program = process.platform === 'win32' ? 'OpenCityBevy.exe' : 'OpenCityBevy';
+const exe = resolve(option('--exe', join(process.env.CARGO_TARGET_DIR ?? join(root, 'target'), 'release', program)));
+const out = resolve(option('--out', join(root, 'test-results', 'smoke')));
+const limit = Number(option('--limit', '180'));
+if (!existsSync(exe)) { console.error(`smoke: ${exe} is missing; build it first (cargo build --release)`); process.exit(2); }
+
+const report = join(out, 'smoke.json');
+rmSync(report, { force: true });
+// A build in the target folder finds its assets in the source tree; a play folder's program finds its own beside it.
+const own = option('--exe') !== undefined;
+const env = { ...process.env, ...(own ? {} : { CARGO_MANIFEST_DIR: root }) };
+if (own) delete env.CARGO_MANIFEST_DIR;
+const child = spawn(exe, ['--smoke', '--out', out, '--limit', String(limit), '--size', option('--size', '1920x1080')], {
+  cwd: own ? dirname(exe) : root, env, windowsHide: true, stdio: ['ignore', 'inherit', 'inherit'],
+});
+const timer = setTimeout(() => { console.error('smoke: over the hard time limit, stopping the game'); child.kill(); }, (limit + 40) * 1000);
+child.on('error', e => { console.error(`smoke: ${e.message}`); process.exit(2); });
+child.on('exit', code => {
+  clearTimeout(timer);
+  if (!existsSync(report)) { console.error(`smoke: the game ended with ${code} and no report`); process.exit(code || 1); }
+  const r = JSON.parse(readFileSync(report, 'utf8'));
+  for (const c of r.checks) console.log(`${c.ok ? 'ok  ' : 'FAIL'} ${c.name}: ${c.detail}`);
+  console.log(`smoke: ${r.pass ? 'PASS' : 'FAIL'} on ${r.gpu?.name} in ${r.seconds.toFixed(0)} s, exit ${code}`);
+  process.exit(r.pass && code === 0 ? 0 : code || 1);
+});

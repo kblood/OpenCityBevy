@@ -1,0 +1,441 @@
+//! Collision against the static city: turned boxes in a uniform grid, plus the flat raised pavements.
+
+use crate::export::{CURB, City, SOLID};
+use bevy::math::{Mat3, Quat, Vec2, Vec3};
+
+pub const CELL: f32 = 8.0;
+const ORIGIN: Vec2 = Vec2::new(-640.0, -1024.0);
+const NX: usize = 172;
+const NZ: usize = 244;
+
+/// Slopes up to this steep can be walked and driven on.
+const WALKABLE: f32 = 0.70;
+
+/// The world's hard limits: the city ends here, and east of the quay is the bay.
+pub const EDGE: f32 = 657.0;
+pub const QUAY: f32 = 611.0;
+/// The park lake (centre, radii).
+pub const LAKE: (Vec2, Vec2) = (Vec2::new(-190.0, 600.0), Vec2::new(126.0, 31.0));
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// Stops everything.
+    Solid,
+    /// Only a floor (pavement slabs and pitched ramps and roofs).
+    Floor,
+    /// Only stops the camera.
+    Camera,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Obb {
+    pub centre: Vec3,
+    pub half: Vec3,
+    /// Columns: right, up, forward.
+    pub axes: Mat3,
+    pub kind: Kind,
+    min: Vec3,
+    max: Vec3,
+}
+
+impl Obb {
+    pub fn new(centre: Vec3, size: Vec3, yaw: f32, pitch: f32, kind: Kind) -> Self {
+        let axes = Mat3::from_quat(Quat::from_rotation_y(yaw) * Quat::from_rotation_x(pitch));
+        let half = size * 0.5;
+        let extent = axes.x_axis.abs() * half.x + axes.y_axis.abs() * half.y + axes.z_axis.abs() * half.z;
+        Obb { centre, half, axes, kind, min: centre - extent, max: centre + extent }
+    }
+
+    pub fn bottom(&self) -> f32 {
+        self.min.y
+    }
+    pub fn top(&self) -> f32 {
+        self.max.y
+    }
+
+    /// The height of the box's top face at a point, if the point is over it (`margin` widens the face).
+    fn top_at(&self, p: Vec2, margin: f32) -> Option<f32> {
+        if p.x < self.min.x - margin || p.x > self.max.x + margin || p.y < self.min.z - margin || p.y > self.max.z + margin {
+            return None;
+        }
+        let up = self.axes.y_axis;
+        if up.y < 0.5 {
+            return None;
+        }
+        // The top face's plane, then a containment test in the face's own axes.
+        let on = self.centre + up * self.half.y;
+        let y = on.y - ((p.x - on.x) * up.x + (p.y - on.z) * up.z) / up.y;
+        let d = Vec3::new(p.x, y, p.y) - on;
+        (d.dot(self.axes.x_axis).abs() <= self.half.x + margin && d.dot(self.axes.z_axis).abs() <= self.half.z + margin).then_some(y)
+    }
+
+    /// The footprint's axes in the ground plane (for unpitched boxes).
+    fn plan(&self) -> (Vec2, Vec2, Vec2) {
+        let x = self.axes.x_axis;
+        let z = self.axes.z_axis;
+        (Vec2::new(self.centre.x, self.centre.z), Vec2::new(x.x, x.z), Vec2::new(z.x, z.z))
+    }
+
+    /// Distance along a ray to the box grown by `grow`. A ray that starts inside does not hit.
+    fn cast(&self, origin: Vec3, dir: Vec3, max: f32, grow: f32) -> Option<f32> {
+        let d = self.centre - origin;
+        let (mut near, mut far) = (0.0f32, max);
+        let mut outside = false;
+        for (axis, half) in [(self.axes.x_axis, self.half.x), (self.axes.y_axis, self.half.y), (self.axes.z_axis, self.half.z)] {
+            let (e, f, h) = (axis.dot(d), axis.dot(dir), half + grow);
+            if f.abs() < 1e-7 {
+                if e.abs() > h {
+                    return None;
+                }
+                continue;
+            }
+            let (mut a, mut b) = ((e - h) / f, (e + h) / f);
+            if a > b {
+                std::mem::swap(&mut a, &mut b);
+            }
+            if a > near {
+                near = a;
+                outside = true;
+            }
+            far = far.min(b);
+            if near > far {
+                return None;
+            }
+        }
+        outside.then_some(near)
+    }
+}
+
+/// How far a moving rectangle overlaps an obstacle: the push out of it, and where they touch.
+#[derive(Clone, Copy, Debug)]
+pub struct Contact {
+    /// Unit vector out of the obstacle.
+    pub normal: Vec2,
+    pub depth: f32,
+    pub point: Vec2,
+}
+
+#[derive(Default)]
+pub struct World {
+    boxes: Vec<Obb>,
+    starts: Vec<u32>,
+    items: Vec<u32>,
+}
+
+fn cell(v: f32, origin: f32, n: usize) -> usize {
+    (((v - origin) / CELL).floor().max(0.0) as usize).min(n - 1)
+}
+
+impl World {
+    pub fn from_boxes(boxes: Vec<Obb>) -> World {
+        // Two passes: count each cell's boxes, then fill one flat list.
+        let cells = |b: &Obb| {
+            let (x0, x1) = (cell(b.min.x, ORIGIN.x, NX), cell(b.max.x, ORIGIN.x, NX));
+            let (z0, z1) = (cell(b.min.z, ORIGIN.y, NZ), cell(b.max.z, ORIGIN.y, NZ));
+            (z0..=z1).flat_map(move |z| (x0..=x1).map(move |x| z * NX + x))
+        };
+        let mut starts = vec![0u32; NX * NZ + 1];
+        for b in &boxes {
+            for c in cells(b) {
+                starts[c + 1] += 1;
+            }
+        }
+        for i in 1..starts.len() {
+            starts[i] += starts[i - 1];
+        }
+        let mut next = starts.clone();
+        let mut items = vec![0u32; *starts.last().unwrap() as usize];
+        for (i, b) in boxes.iter().enumerate() {
+            for c in cells(b) {
+                items[next[c] as usize] = i as u32;
+                next[c] += 1;
+            }
+        }
+        World { boxes, starts, items }
+    }
+
+    pub fn from_city(city: &City) -> World {
+        let mut boxes = Vec::with_capacity(140_000);
+        for tile in &city.tiles {
+            for s in &tile.slabs {
+                let (cx, cz) = ((s.x0 + s.x1) / 2.0, (s.z0 + s.z1) / 2.0);
+                boxes.push(Obb::new(Vec3::new(cx, CURB / 2.0, cz), Vec3::new(s.x1 - s.x0, CURB, s.z1 - s.z0), 0.0, 0.0, Kind::Floor));
+            }
+            for b in tile.boxes.iter().filter(|b| b.flags & SOLID != 0) {
+                let size = Vec3::from(b.size);
+                // The bus shelters' thin roofs hang where a chase camera flies.
+                let shelter = (size.y - 0.08).abs() < 0.005 && (size.x - 1.91).abs() < 0.02 && (size.z - 4.44).abs() < 0.02;
+                let kind = if b.pitch != 0.0 && b.pitch.abs() < WALKABLE {
+                    Kind::Floor
+                } else if shelter {
+                    Kind::Camera
+                } else {
+                    Kind::Solid
+                };
+                boxes.push(Obb::new(Vec3::from(b.centre), size, b.yaw, b.pitch, kind));
+            }
+            let mut post = |x: f32, y: f32, z: f32, w: f32, h: f32, d: f32, yaw: f32| {
+                boxes.push(Obb::new(Vec3::new(x, y + h / 2.0, z), Vec3::new(w, h, d), yaw, 0.0, Kind::Solid));
+            };
+            for lamp in &tile.lamps {
+                post(lamp.x, 0.0, lamp.z, 0.2, 5.2, 0.2, 0.0);
+            }
+            for pole in &tile.signal_poles {
+                post(pole.x, 0.0, pole.z, 0.24, 3.6, 0.24, 0.0);
+            }
+            for tree in &tile.trees {
+                post(tree.x, 0.0, tree.z, 0.34, 3.0, 0.34, tree.yaw);
+            }
+            for p in &tile.props {
+                match p.kind.as_str() {
+                    "hydrant" => post(p.x, p.y, p.z, 0.4, 0.8, 0.4, p.yaw),
+                    "bin" => post(p.x, p.y, p.z, 0.54, 0.95, 0.54, p.yaw),
+                    "bench" => post(p.x, p.y, p.z, 1.8, 0.85, 0.6, p.yaw),
+                    _ => {}
+                }
+            }
+        }
+        World::from_boxes(boxes)
+    }
+
+    pub fn len(&self) -> usize {
+        self.boxes.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.boxes.is_empty()
+    }
+
+    /// Visits every box in the cells a rectangle touches; a box in several cells is visited once.
+    fn near(&self, min: Vec2, max: Vec2, mut visit: impl FnMut(&Obb)) {
+        if self.boxes.is_empty() {
+            return;
+        }
+        let (x0, x1) = (cell(min.x, ORIGIN.x, NX), cell(max.x, ORIGIN.x, NX));
+        let (z0, z1) = (cell(min.y, ORIGIN.y, NZ), cell(max.y, ORIGIN.y, NZ));
+        for z in z0..=z1 {
+            for x in x0..=x1 {
+                let c = z * NX + x;
+                for &i in &self.items[self.starts[c] as usize..self.starts[c + 1] as usize] {
+                    let b = &self.boxes[i as usize];
+                    // Only the first shared cell reports the box.
+                    if x == cell(b.min.x, ORIGIN.x, NX).max(x0) && z == cell(b.min.z, ORIGIN.y, NZ).max(z0) {
+                        visit(b);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The highest floor at or below `reach`. Streets and open ground are 0.
+    pub fn ground(&self, p: Vec2, reach: f32, margin: f32) -> f32 {
+        let mut best = 0.0f32;
+        self.near(p - margin, p + margin, |b| {
+            if b.kind != Kind::Camera
+                && b.max.y > best
+                && let Some(y) = b.top_at(p, margin)
+                && y <= reach
+            {
+                best = best.max(y);
+            }
+        });
+        best
+    }
+
+    /// The lowest ceiling above `from` at a point.
+    pub fn ceiling(&self, p: Vec2, from: f32) -> f32 {
+        let mut best = f32::INFINITY;
+        self.near(p, p, |b| {
+            if b.kind == Kind::Solid && b.min.y >= from && b.min.y < best && b.top_at(p, 0.0).is_some() {
+                best = b.min.y;
+            }
+        });
+        best
+    }
+
+    /// Pushes an upright cylinder out of every solid between `low` and `high`. Returns the new position and the last push.
+    pub fn slide(&self, mut p: Vec2, radius: f32, low: f32, high: f32) -> (Vec2, Option<Vec2>) {
+        let mut hit = None;
+        for _ in 0..4 {
+            let mut worst: Option<(f32, Vec2)> = None;
+            self.near(p - radius, p + radius, |b| {
+                if b.kind != Kind::Solid || b.max.y <= low || b.min.y >= high {
+                    return;
+                }
+                let (c, ax, az) = b.plan();
+                let d = p - c;
+                let local = Vec2::new(d.dot(ax), d.dot(az));
+                let half = Vec2::new(b.half.x, b.half.z);
+                let q = local.clamp(-half, half);
+                let gap = local - q;
+                let distance = gap.length();
+                let (depth, normal) = if distance > 1e-5 {
+                    (radius - distance, gap / distance)
+                } else {
+                    // The centre is inside: leave by the nearest side.
+                    let out = half - local.abs();
+                    if out.x < out.y {
+                        (radius + out.x, Vec2::new(local.x.signum(), 0.0))
+                    } else {
+                        (radius + out.y, Vec2::new(0.0, local.y.signum()))
+                    }
+                };
+                if depth > 1e-4 && worst.is_none_or(|(w, _)| depth > w) {
+                    worst = Some((depth, ax * normal.x + az * normal.y));
+                }
+            });
+            let Some((depth, normal)) = worst else { break };
+            p += normal * (depth + 1e-4);
+            hit = Some(normal);
+        }
+        (p, hit)
+    }
+
+    /// The deepest contact of a turned rectangle (`forward` is its long axis) with the solids between `low` and `high`.
+    pub fn rect_contact(&self, centre: Vec2, forward: Vec2, half: Vec2, low: f32, high: f32) -> Option<Contact> {
+        let side = Vec2::new(forward.y, -forward.x);
+        let reach = side.abs() * half.x + forward.abs() * half.y;
+        let mut worst: Option<Contact> = None;
+        self.near(centre - reach, centre + reach, |b| {
+            if b.kind != Kind::Solid || b.max.y <= low || b.min.y >= high {
+                return;
+            }
+            let (c, ax, az) = b.plan();
+            if let Some(contact) = rects((centre, side, forward, half), (c, ax, az, Vec2::new(b.half.x, b.half.z)))
+                && worst.is_none_or(|w| contact.depth > w.depth)
+            {
+                worst = Some(contact);
+            }
+        });
+        worst
+    }
+
+    /// How far a small sphere can fly from `origin` along the unit vector `dir`.
+    pub fn sweep(&self, origin: Vec3, dir: Vec3, max: f32, radius: f32) -> f32 {
+        let end = origin + dir * max;
+        let (a, b) = (Vec2::new(origin.x, origin.z), Vec2::new(end.x, end.z));
+        let mut best = max;
+        self.near(a.min(b) - radius, a.max(b) + radius, |b| {
+            if let Some(t) = b.cast(origin, dir, best, radius) {
+                best = best.min(t);
+            }
+        });
+        // The street itself.
+        if dir.y < 0.0 {
+            best = best.min(((origin.y - radius * 0.6) / -dir.y).max(0.0));
+        }
+        best
+    }
+}
+
+/// A rectangle in the ground plane: centre, unit side axis, unit forward axis, half sizes along them.
+pub type Plan = (Vec2, Vec2, Vec2, Vec2);
+
+/// Separating-axis test of two rectangles; the contact pushes `a` out of `b`.
+pub fn rects(a: Plan, b: Plan) -> Option<Contact> {
+    let between = a.0 - b.0;
+    let spread = |r: &Plan, n: Vec2| r.1.dot(n).abs() * r.3.x + r.2.dot(n).abs() * r.3.y;
+    let mut best: Option<(f32, Vec2)> = None;
+    for axis in [a.1, a.2, b.1, b.2] {
+        let gap = between.dot(axis);
+        let depth = spread(&a, axis) + spread(&b, axis) - gap.abs();
+        if depth <= 0.0 {
+            return None;
+        }
+        if best.is_none_or(|(d, _)| depth < d) {
+            best = Some((depth, if gap < 0.0 { -axis } else { axis }));
+        }
+    }
+    let (depth, normal) = best?;
+    // The contact point is the mean of the corners of each that lie inside the other.
+    let corners = |r: &Plan| [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)].map(|(u, v)| r.0 + r.1 * r.3.x * u + r.2 * r.3.y * v);
+    let inside = |r: &Plan, p: Vec2| {
+        let d = p - r.0;
+        d.dot(r.1).abs() <= r.3.x + 0.02 && d.dot(r.2).abs() <= r.3.y + 0.02
+    };
+    let mut sum = Vec2::ZERO;
+    let mut n = 0.0;
+    for p in corners(&a).into_iter().filter(|p| inside(&b, *p)).chain(corners(&b).into_iter().filter(|p| inside(&a, *p))) {
+        sum += p;
+        n += 1.0;
+    }
+    let point = if n > 0.0 { sum / n } else { a.0 - normal * spread(&a, normal) };
+    Some(Contact { normal, depth, point })
+}
+
+/// Keeps a round body out of the bay, the lake and the empty land past the city.
+pub fn stay_in_world(p: Vec2, radius: f32) -> Vec2 {
+    let mut p = Vec2::new(p.x.clamp(-EDGE + radius, QUAY - radius), p.y.clamp(-EDGE + radius, EDGE - radius));
+    let (c, r) = LAKE;
+    let r = r + radius;
+    let d = (p - c) / r;
+    let l = d.length();
+    if l < 1.0 {
+        p = c + if l > 1e-4 { d / l } else { Vec2::NEG_Y } * r;
+    }
+    p
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn wall() -> World {
+        World::from_boxes(vec![
+            Obb::new(Vec3::new(5.0, 2.0, 0.0), Vec3::new(1.0, 4.0, 10.0), 0.0, 0.0, Kind::Solid),
+            Obb::new(Vec3::new(-20.0, 0.1, 0.0), Vec3::new(6.0, 0.2, 6.0), 0.0, 0.0, Kind::Solid),
+            Obb::new(Vec3::new(-40.0, 1.0, 0.0), Vec3::new(4.0, 0.2, 10.0), 0.0, 0.2, Kind::Floor),
+            Obb::new(Vec3::new(20.0, 1.0, 20.0), Vec3::new(4.0, 2.0, 1.0), 0.6, 0.0, Kind::Solid),
+        ])
+    }
+
+    #[test]
+    fn a_cylinder_is_pushed_out_of_a_wall_and_slides_along_it() {
+        let (p, hit) = wall().slide(Vec2::new(4.4, 1.0), 0.34, 0.3, 1.7);
+        assert!((p.x - 4.16).abs() < 0.01 && (p.y - 1.0).abs() < 1e-4, "{p}");
+        assert_eq!(hit, Some(Vec2::NEG_X));
+        let (free, none) = wall().slide(Vec2::new(3.0, 1.0), 0.34, 0.3, 1.7);
+        assert_eq!((free, none), (Vec2::new(3.0, 1.0), None));
+    }
+
+    #[test]
+    fn a_turned_box_pushes_along_its_own_normal() {
+        let (p, hit) = wall().slide(Vec2::new(20.0, 19.3), 0.34, 0.3, 1.7);
+        let n = hit.unwrap();
+        assert!((n - Vec2::new(-0.6f32.sin(), -0.6f32.cos())).length() < 0.01, "{n}");
+        assert!(wall().slide(p, 0.34, 0.3, 1.7).1.is_none());
+    }
+
+    #[test]
+    fn low_boxes_are_steps_and_ramps_are_floors() {
+        let w = wall();
+        assert!((w.ground(Vec2::new(-20.0, 0.0), 0.35, 0.0) - 0.2).abs() < 1e-4);
+        assert_eq!(w.ground(Vec2::new(5.0, 0.0), 0.35, 0.0), 0.0);
+        // Rx(+pitch) tips forward (+z) down.
+        let (low, high) = (w.ground(Vec2::new(-40.0, 4.0), 5.0, 0.0), w.ground(Vec2::new(-40.0, -4.0), 5.0, 0.0));
+        assert!(high - low > 1.4 && high - low < 1.8, "{low} {high}");
+    }
+
+    #[test]
+    fn the_camera_stops_before_a_wall_but_not_when_it_starts_inside() {
+        let w = wall();
+        let d = w.sweep(Vec3::new(0.0, 1.5, 0.0), Vec3::X, 10.0, 0.25);
+        assert!((d - 4.25).abs() < 1e-3, "{d}");
+        assert_eq!(w.sweep(Vec3::new(0.0, 1.5, 0.0), Vec3::NEG_X, 3.0, 0.25), 3.0);
+    }
+
+    #[test]
+    fn rectangles_touch_with_the_smallest_push() {
+        let unit = |x: f32, z: f32| (Vec2::new(x, z), Vec2::X, Vec2::Y, Vec2::new(1.0, 2.0));
+        let c = rects(unit(1.8, 0.0), unit(0.0, 0.0)).unwrap();
+        assert_eq!(c.normal, Vec2::X);
+        assert!((c.depth - 0.2).abs() < 1e-5);
+        assert!(rects(unit(2.1, 0.0), unit(0.0, 0.0)).is_none());
+    }
+
+    #[test]
+    fn water_and_the_map_edge_are_closed() {
+        assert!(stay_in_world(Vec2::new(900.0, 0.0), 0.3).x < QUAY);
+        let p = stay_in_world(LAKE.0, 0.3);
+        assert!(((p - LAKE.0) / LAKE.1).length() >= 1.0);
+    }
+}

@@ -1,0 +1,649 @@
+//! `--smoke`: plays a fixed route without a window, through the same key and mouse messages a player's hands make, and writes
+//! pictures and a report. The exit code says whether everything on the way worked.
+
+use crate::{
+    game::{Game, Loader, Output, PICTURES, Stage},
+    look::HOURS,
+};
+use bevy::{
+    input::{
+        ButtonState,
+        keyboard::{Key, KeyboardInput},
+        mouse::MouseMotion,
+    },
+    log::tracing,
+    prelude::*,
+    render::{
+        Render, RenderApp, RenderSystems,
+        renderer::{RenderAdapterInfo, RenderDevice},
+        view::screenshot::{Screenshot, ScreenshotCaptured},
+    },
+};
+use serde_json::{Value, json};
+use std::{
+    collections::VecDeque,
+    path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::{Duration, Instant},
+};
+
+pub const FRAME: Duration = Duration::from_nanos(16_666_667);
+
+static ERRORS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Collects everything logged as an error.
+pub struct ErrorCounter;
+
+impl<S: tracing::Subscriber> bevy::log::tracing_subscriber::Layer<S> for ErrorCounter {
+    fn on_event(&self, event: &tracing::Event<'_>, _: bevy::log::tracing_subscriber::layer::Context<'_, S>) {
+        if *event.metadata().level() != tracing::Level::ERROR {
+            return;
+        }
+        struct Text(String);
+        impl tracing::field::Visit for Text {
+            fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+                if field.name() == "message" {
+                    self.0 = format!("{value:?}");
+                }
+            }
+        }
+        let mut text = Text(String::new());
+        event.record(&mut text);
+        let mut errors = ERRORS.lock().unwrap();
+        if errors.len() < 40 {
+            errors.push(format!("{}: {}", event.metadata().target(), text.0));
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+enum Do {
+    /// Let some game time pass with no keys down.
+    Wait(f32),
+    Walk {
+        to: Vec2,
+        run: bool,
+    },
+    Jump,
+    /// Walk into whatever is in this direction for a while; it must hold.
+    Push {
+        yaw: f32,
+        seconds: f32,
+    },
+    /// Walk to a car and get in with the key.
+    GetIn(usize),
+    Drive {
+        through: Vec<Vec2>,
+        speed: f32,
+    },
+    /// Brake to a stop from at least this speed.
+    Brake(f32),
+    /// Drive at something until it stops the car.
+    Crash {
+        at: Vec2,
+    },
+    Reverse(f32),
+    GetOut,
+    /// A camera position for a picture; the only step that is not played by hand.
+    Stand {
+        at: Vec2,
+        yaw: f32,
+        pitch: f32,
+    },
+    Tap(KeyCode),
+    Hour(usize),
+    Picture(usize),
+    Shot(&'static str),
+}
+
+fn route() -> Vec<Do> {
+    use Do::*;
+    let v = Vec2::new;
+    let stand = |x: f32, z: f32, degrees: f32, pitch: f32| Stand { at: v(x, z), yaw: degrees.to_radians(), pitch };
+    vec![
+        Wait(1.0),
+        Shot("01-spawn-day-180"),
+        Walk { to: v(238.0, 260.6), run: false },
+        Shot("02-walk-street-180"),
+        Walk { to: v(262.0, 260.6), run: true },
+        Jump,
+        Push { yaw: 0.0, seconds: 2.5 },
+        GetIn(4),
+        Wait(0.6),
+        Shot("03-in-the-car-180"),
+        Drive { through: vec![v(268.0, 254.2), v(300.0, 254.2), v(340.0, 254.2)], speed: 17.0 },
+        Shot("04-driving-180"),
+        Drive { through: vec![v(385.0, 254.2)], speed: 17.0 },
+        Brake(10.0),
+        Drive { through: vec![v(412.0, 252.0)], speed: 9.0 },
+        Crash { at: v(420.0, 285.0) },
+        Shot("05-crash-180"),
+        Reverse(1.6),
+        Brake(0.0),
+        GetOut,
+        Wait(0.4),
+        Shot("06-got-out-180"),
+        // Pictures of the districts by day.
+        stand(302.0, 326.0, 180.0, 0.02),
+        Wait(1.0),
+        Shot("07-downtown-180"),
+        Picture(1),
+        Shot("08-downtown-270"),
+        Picture(2),
+        Shot("09-downtown-360"),
+        stand(73.0, 70.0, 0.0, 0.05),
+        Wait(1.0),
+        Shot("10-plaza-360"),
+        Picture(0),
+        Shot("11-plaza-180"),
+        stand(-304.0, 308.0, 90.0, 0.05),
+        Wait(1.0),
+        Shot("12-midrise-180"),
+        stand(266.0, -277.0, 90.0, 0.08),
+        Wait(1.0),
+        Shot("13-suburb-180"),
+        stand(-112.0, -140.0, 60.0, 0.08),
+        Wait(1.0),
+        Shot("14-corridor-180"),
+        stand(606.0, 40.0, 110.0, 0.05),
+        Wait(1.0),
+        Shot("15-quay-180"),
+        stand(-190.0, 560.0, 0.0, 0.1),
+        Wait(1.0),
+        Shot("16-lake-180"),
+        Hour(1),
+        stand(231.0, 0.0, 200.0, 0.02),
+        Wait(1.2),
+        Shot("17-dusk-180"),
+        Hour(2),
+        stand(302.0, 326.0, 180.0, 0.02),
+        Wait(1.2),
+        Shot("18-night-downtown-180"),
+        Picture(1),
+        Shot("19-night-downtown-270"),
+        Picture(0),
+        GetIn(0),
+        Drive { through: vec![v(262.0, 254.2), v(285.0, 254.2)], speed: 12.0 },
+        Shot("20-night-drive-180"),
+        Brake(8.0),
+        GetOut,
+        Tap(KeyCode::Escape),
+        Wait(0.2),
+        Shot("21-paused-180"),
+    ]
+}
+
+#[derive(Resource)]
+pub struct Smoke {
+    dir: PathBuf,
+    limit: f32,
+    steps: VecDeque<Do>,
+    /// Game seconds and frames in this step.
+    t: f32,
+    frames: usize,
+    held: Vec<KeyCode>,
+    mark: Vec3,
+    peak: f32,
+    waypoint: usize,
+    stuck: f32,
+    checks: Vec<Value>,
+    failed: bool,
+    times: Vec<(u32, f32)>,
+    last: Option<Instant>,
+    started: Instant,
+    shots: Arc<Mutex<Vec<Value>>>,
+    pending: Arc<AtomicUsize>,
+    shot_sent: bool,
+    settled: usize,
+    finished: bool,
+}
+
+impl Smoke {
+    fn check(&mut self, name: impl Into<String>, ok: bool, detail: impl Into<String>) {
+        let (name, detail) = (name.into(), detail.into());
+        info!("{} {name}: {detail}", if ok { "PASS" } else { "FAIL" });
+        self.failed |= !ok;
+        self.checks.push(json!({ "name": name, "ok": ok, "detail": detail }));
+    }
+}
+
+fn flat(v: Vec3) -> Vec2 {
+    Vec2::new(v.x, v.z)
+}
+
+fn angle(from: f32, to: f32) -> f32 {
+    use std::f32::consts::{PI, TAU};
+    (to - from + PI).rem_euclid(TAU) - PI
+}
+
+/// What the hands do this frame.
+#[derive(Default)]
+struct Hands {
+    keys: Vec<KeyCode>,
+    /// Turn of the view, in radians.
+    turn: f32,
+}
+
+fn logical(key: KeyCode) -> Key {
+    match key {
+        KeyCode::Space => Key::Space,
+        KeyCode::Escape => Key::Escape,
+        KeyCode::ShiftLeft => Key::Shift,
+        other => Key::Character(format!("{other:?}").trim_start_matches("Key").to_lowercase().into()),
+    }
+}
+
+/// Runs the route: looks at the game, decides which keys are down, and sends the changes as input messages.
+#[allow(clippy::too_many_arguments)]
+fn hands(
+    mut smoke: ResMut<Smoke>,
+    game: Option<ResMut<Game>>,
+    loader: Option<Res<Loader>>,
+    stage: Option<Res<Stage>>,
+    output: Res<Output>,
+    adapter: Option<Res<RenderAdapterInfo>>,
+    mut keys: MessageWriter<KeyboardInput>,
+    mut mouse: MessageWriter<MouseMotion>,
+    mut exit: MessageWriter<AppExit>,
+    mut commands: Commands,
+) {
+    let smoke = &mut *smoke;
+    if smoke.finished {
+        return;
+    }
+    let now = Instant::now();
+    let real = smoke.last.replace(now).map(|t| now - t);
+    let late = smoke.started.elapsed().as_secs_f32() > smoke.limit;
+    let (Some(mut game), Some(loader), Some(stage)) = (game, loader, stage) else {
+        if late {
+            finish(smoke, None, adapter.as_deref(), None, &mut exit);
+        }
+        return;
+    };
+    if late || loader.error.is_some() {
+        let step = format!("{:?}", smoke.steps.front());
+        smoke.check("time limit", false, format!("stopped at {step} after {:.0} s", smoke.limit));
+        finish(smoke, Some(&loader), adapter.as_deref(), Some(&game), &mut exit);
+        return;
+    }
+    if !game.ready {
+        return;
+    }
+    // The first frames after loading compile pipelines and upload meshes.
+    smoke.settled += 1;
+    if smoke.settled < 90 {
+        return;
+    }
+
+    let dt = FRAME.as_secs_f32();
+    let Some(step) = smoke.steps.front().cloned() else {
+        if smoke.pending.load(Ordering::SeqCst) == 0 {
+            finish(smoke, Some(&loader), adapter.as_deref(), Some(&game), &mut exit);
+        }
+        return;
+    };
+    let first = smoke.frames == 0;
+    if first {
+        smoke.mark = game.focus();
+        (smoke.peak, smoke.waypoint, smoke.stuck, smoke.shot_sent) = (0.0, 0, 0.0, false);
+    }
+    // Pictures and jumps to a new place are not play; their frames are not measured.
+    let measured = !matches!(step, Do::Shot(_) | Do::Stand { .. } | Do::Picture(_) | Do::Hour(_));
+    if let Some(real) = real.filter(|_| measured && smoke.frames > 2) {
+        smoke.times.push((PICTURES[game.picture], real.as_secs_f32() * 1000.0));
+    }
+    smoke.t += dt;
+    smoke.frames += 1;
+    let t = smoke.t;
+    let p = game.focus();
+    let speed = game.driving.map_or(game.walker.velocity.length(), |i| game.vehicles[i].car.speed());
+    let mut out = Hands::default();
+    let mut done = false;
+    let aim = |out: &mut Hands, yaw: f32| {
+        // A hand turns the view at most this fast.
+        out.turn = angle(game.eye.yaw, yaw).clamp(-6.0 * dt, 6.0 * dt);
+        angle(game.eye.yaw, yaw).abs() < 0.25
+    };
+    let steer = |out: &mut Hands, to: Vec2, back: bool| {
+        let Some(i) = game.driving else { return };
+        let car = &game.vehicles[i].car;
+        let d = to - flat(car.position);
+        // Steer at where the car will be pointing, so it does not weave.
+        let off = angle(car.yaw + car.yaw_rate * 0.22, d.x.atan2(d.y) + if back { std::f32::consts::PI } else { 0.0 });
+        if off.abs() > 0.035 {
+            out.keys.push(if (off < 0.0) != back { KeyCode::KeyD } else { KeyCode::KeyA });
+        }
+    };
+
+    match &step {
+        Do::Wait(seconds) => done = t >= *seconds,
+        Do::Walk { to, run } => {
+            let d = *to - flat(p);
+            if aim(&mut out, d.x.atan2(d.y)) {
+                out.keys.push(KeyCode::KeyW);
+                if *run {
+                    out.keys.push(KeyCode::ShiftLeft);
+                }
+            }
+            smoke.peak = smoke.peak.max(speed);
+            if d.length() < 0.6 {
+                let (peak, want) = (smoke.peak, if *run { 4.3 } else { 1.8 });
+                smoke.check(if *run { "run" } else { "walk" }, peak > want && peak < 4.7, format!("{peak:.2} m/s to {to}"));
+                done = true;
+            } else if t > 25.0 {
+                smoke.check("walk", false, format!("stuck at {p} on the way to {to}"));
+                done = true;
+            }
+        }
+        Do::Jump => {
+            if t < 0.1 {
+                out.keys.push(KeyCode::Space);
+            }
+            smoke.peak = smoke.peak.max(p.y - smoke.mark.y);
+            if t > 0.4 && game.walker.grounded || t > 3.0 {
+                let peak = smoke.peak;
+                smoke.check("jump", peak > 0.6 && peak < 1.2 && game.walker.grounded, format!("{peak:.2} m high"));
+                done = true;
+            }
+        }
+        Do::Push { yaw, seconds } => {
+            if aim(&mut out, *yaw) {
+                out.keys.push(KeyCode::KeyW);
+            }
+            if t > *seconds {
+                let inside = game.solids.slide(flat(p), 0.3, p.y + 0.4, p.y + 1.7).1.is_some();
+                // Between the camera and the player's head there must be nothing.
+                let head = p + Vec3::Y * 1.5;
+                let to = game.eye.place - head;
+                let clear = game.solids.sweep(head, to.normalize(), to.length(), 0.02) > to.length() - 0.05;
+                let ok = game.walker.blocked && !inside && clear;
+                smoke.check("wall", ok, format!("blocked {}, inside {inside}, camera clear {clear}, at {p}", game.walker.blocked));
+                done = true;
+            }
+        }
+        Do::GetIn(i) => {
+            if first && p.distance(game.vehicles[*i].car.position) > 40.0 {
+                // Too far to walk in a smoke run: start on the pavement beside it.
+                let car = &game.vehicles[*i].car;
+                let (at, yaw) = (flat(car.position) - crate::car::left(car.yaw) * 2.6, car.yaw);
+                game.place(at, yaw);
+                return;
+            }
+            if game.driving == Some(*i) {
+                smoke.check("get in", true, game.models[game.vehicles[*i].model].name.clone());
+                done = true;
+            } else if game.car_in_reach() == Some(*i) && speed < 0.4 {
+                if t % 0.4 < 0.1 {
+                    out.keys.push(KeyCode::KeyF);
+                }
+            } else if game.car_in_reach() != Some(*i) {
+                let d = flat(game.vehicles[*i].car.position) - flat(p);
+                if aim(&mut out, d.x.atan2(d.y)) {
+                    out.keys.push(KeyCode::KeyW);
+                }
+            }
+            if t > 25.0 {
+                smoke.check("get in", false, format!("not in car {i}; at {p}"));
+                done = true;
+            }
+        }
+        Do::Drive { through, speed: limit } => {
+            let to = through[smoke.waypoint];
+            steer(&mut out, to, false);
+            if speed < *limit {
+                out.keys.push(KeyCode::KeyW);
+            }
+            smoke.peak = smoke.peak.max(speed);
+            smoke.stuck = if speed.abs() < 0.3 { smoke.stuck + dt } else { 0.0 };
+            if flat(p).distance(to) < 4.5 + speed.abs() * 0.12 {
+                smoke.waypoint += 1;
+                if smoke.waypoint == through.len() {
+                    let peak = smoke.peak;
+                    smoke.check("drive", game.driving.is_some() && peak > limit * 0.55, format!("top {peak:.1} m/s to {to}"));
+                    done = true;
+                }
+            } else if t > 25.0 || smoke.stuck > 4.0 {
+                smoke.check("drive", false, format!("at {p}, {speed:.1} m/s, on the way to {to}"));
+                done = true;
+            }
+        }
+        Do::Brake(least) => {
+            if first {
+                smoke.peak = speed;
+            }
+            if speed > 0.65 {
+                out.keys.push(KeyCode::KeyS);
+            }
+            out.keys.push(KeyCode::Space);
+            if speed.abs() < 0.1 && t > 0.1 || t > 12.0 {
+                let (from, way) = (smoke.peak, p.distance(smoke.mark));
+                let ok = speed.abs() < 0.1 && from >= *least && (from < 5.0 || way < from * from / 8.0);
+                smoke.check("brake", ok, format!("from {from:.1} m/s in {way:.1} m"));
+                done = true;
+            }
+        }
+        Do::Crash { at } => {
+            steer(&mut out, *at, false);
+            out.keys.push(KeyCode::KeyW);
+            if first {
+                smoke.waypoint = game.hits;
+            }
+            smoke.stuck = if speed.abs() < 0.5 && t > 1.0 { smoke.stuck + dt } else { 0.0 };
+            if smoke.stuck > 0.5 || t > 15.0 {
+                let ok = game.hits > smoke.waypoint && smoke.stuck > 0.5;
+                smoke.check("crash", ok, format!("{} hits, stopped at {p}", game.hits - smoke.waypoint));
+                done = true;
+            }
+        }
+        Do::Reverse(seconds) => {
+            out.keys.push(KeyCode::KeyS);
+            if t > *seconds {
+                smoke.check("reverse", speed < -1.0, format!("{speed:.1} m/s"));
+                done = true;
+            }
+        }
+        Do::GetOut => {
+            if t < 0.1 {
+                out.keys.push(KeyCode::KeyF);
+            }
+            if t > 0.3 {
+                let out_of = game.driving.is_none();
+                let free = game.solids.slide(flat(p), 0.3, p.y + 0.4, p.y + 1.7).1.is_none();
+                smoke.check("get out", out_of && free, format!("at {p}"));
+                done = true;
+            }
+        }
+        Do::Stand { at, yaw, pitch } => {
+            game.place(*at, *yaw);
+            game.eye.pitch = *pitch;
+            done = true;
+        }
+        Do::Tap(key) => {
+            if t < 0.1 {
+                out.keys.push(*key);
+            }
+            done = t > 0.2;
+        }
+        Do::Hour(want) => {
+            if game.hour != *want && t % 0.2 < 0.1 {
+                out.keys.push(KeyCode::KeyN);
+            }
+            done = game.hour == *want && (game.hour_now - *want as f32).abs() < 0.01 && t % 0.2 > 0.12;
+        }
+        Do::Picture(want) => {
+            if game.picture != *want && t % 0.2 < 0.1 {
+                out.keys.push(KeyCode::KeyP);
+            }
+            done = game.picture == *want && t > 0.5 && t % 0.2 > 0.12;
+        }
+        Do::Shot(name) => {
+            // A few frames so the picture shows this very place.
+            if smoke.frames == 6 && !smoke.shot_sent {
+                smoke.shot_sent = true;
+                let image = output.image.clone().expect("the smoke draws into an image");
+                let (path, name) = (smoke.dir.join(format!("{name}.png")), name.to_string());
+                let (shots, pending) = (smoke.shots.clone(), smoke.pending.clone());
+                pending.fetch_add(1, Ordering::SeqCst);
+                let (scene, hour) = (stage.picture, HOURS[game.hour]);
+                commands.spawn(Screenshot::image(image)).observe(move |shot: On<ScreenshotCaptured>| {
+                    let result = save(&shot.image, &path);
+                    let (ok, detail) = match result {
+                        Ok(colours) => (colours > 24, format!("{colours} colours")),
+                        Err(e) => (false, e),
+                    };
+                    shots.lock().unwrap().push(json!({
+                        "file": format!("{name}.png"), "scene": [scene.x, scene.y], "hour": hour, "ok": ok, "detail": detail
+                    }));
+                    pending.fetch_sub(1, Ordering::SeqCst);
+                });
+            }
+            done = smoke.frames > 8 && smoke.pending.load(Ordering::SeqCst) == 0;
+        }
+    }
+
+    // Only changes are sent, like a keyboard does.
+    let send = |keys: &mut MessageWriter<KeyboardInput>, key: KeyCode, state: ButtonState| {
+        keys.write(KeyboardInput {
+            key_code: key,
+            logical_key: logical(key),
+            state,
+            text: None,
+            repeat: false,
+            window: Entity::PLACEHOLDER,
+        });
+    };
+    if done {
+        out.keys.clear();
+        smoke.steps.pop_front();
+        (smoke.t, smoke.frames) = (0.0, 0);
+    }
+    for key in smoke.held.iter().filter(|k| !out.keys.contains(k)) {
+        send(&mut keys, *key, ButtonState::Released);
+    }
+    for key in out.keys.iter().filter(|k| !smoke.held.contains(k)) {
+        send(&mut keys, *key, ButtonState::Pressed);
+    }
+    smoke.held = out.keys;
+    if out.turn != 0.0 {
+        mouse.write(MouseMotion { delta: Vec2::new(-out.turn / 0.0025, 0.0) });
+    }
+}
+
+/// Writes a captured picture and returns how many different colours it has.
+fn save(image: &Image, path: &Path) -> Result<usize, String> {
+    let data = image.data.as_ref().ok_or("the picture is empty")?;
+    let size = image.size();
+    let file = std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), size.x, size.y);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.write_header().and_then(|mut w| w.write_image_data(data)).map_err(|e| e.to_string())?;
+    let colours: std::collections::HashSet<&[u8]> = data.chunks_exact(4).step_by(7).collect();
+    Ok(colours.len())
+}
+
+fn statistics(times: &[f32]) -> Value {
+    if times.is_empty() {
+        return Value::Null;
+    }
+    let mut sorted = times.to_vec();
+    sorted.sort_by(f32::total_cmp);
+    let at = |q: f32| sorted[((sorted.len() - 1) as f32 * q) as usize];
+    let round = |v: f32| (v as f64 * 100.0).round() / 100.0;
+    json!({
+        "frames": sorted.len(), "averageMs": round(sorted.iter().sum::<f32>() / sorted.len() as f32), "p50Ms": round(at(0.5)),
+        "p95Ms": round(at(0.95)), "p99Ms": round(at(0.99)), "maxMs": round(at(1.0)), "over16Ms": sorted.iter().filter(|t| **t > 16.7).count(),
+    })
+}
+
+fn finish(
+    smoke: &mut Smoke,
+    loader: Option<&Loader>,
+    adapter: Option<&RenderAdapterInfo>,
+    game: Option<&Game>,
+    exit: &mut MessageWriter<AppExit>,
+) {
+    smoke.finished = true;
+    let shots = smoke.shots.lock().unwrap().clone();
+    let bad: Vec<String> = shots.iter().filter(|s| s["ok"] != true).map(|s| s["file"].to_string()).collect();
+    smoke.check("pictures", bad.is_empty() && !shots.is_empty(), format!("{} taken, bad: {bad:?}", shots.len()));
+    let errors = ERRORS.lock().unwrap().clone();
+    smoke.check("errors", errors.is_empty(), format!("{} logged", errors.len()));
+    let all: Vec<f32> = smoke.times.iter().map(|t| t.1).collect();
+    let slow = statistics(&all);
+    smoke.check("frame time", slow["p95Ms"].as_f64().is_some_and(|t| t < 16.7), format!("{slow}"));
+    let report = json!({
+        "schema": "opencity-bevy.smoke.v1",
+        "version": env!("CARGO_PKG_VERSION"),
+        "pass": !smoke.failed,
+        "seconds": smoke.started.elapsed().as_secs_f32(),
+        "gpu": adapter.map(|a| json!({ "name": a.name, "backend": format!("{:?}", a.backend), "driver": a.driver_info })),
+        "frameTimeNote": "main loop and a finished GPU, no vsync, over the played steps",
+        "frameTimes": slow,
+        "load": loader.map(|l| json!({ "seconds": l.seconds, "chunks": l.chunks, "triangles": l.triangles })),
+        "solids": game.map(|g| g.solids.len()),
+        "cars": game.map(|g| g.vehicles.len()),
+        "checks": smoke.checks,
+        "errors": errors,
+        "shots": shots,
+    });
+    let path = smoke.dir.join("smoke.json");
+    if let Err(e) = std::fs::write(&path, format!("{report:#}\n")) {
+        eprintln!("{}: {e}", path.display());
+        smoke.failed = true;
+    }
+    println!("smoke: {} ({} checks), {}", if smoke.failed { "FAIL" } else { "PASS" }, smoke.checks.len(), path.display());
+    exit.write(if smoke.failed { AppExit::error() } else { AppExit::Success });
+}
+
+/// Waits until the GPU has finished the frame, so a frame's time holds all of its work.
+fn wait_for_gpu(device: Res<RenderDevice>) {
+    let _ = device.poll(bevy::render::render_resource::PollType::wait_indefinitely());
+}
+
+pub struct SmokePlugin {
+    pub dir: PathBuf,
+    /// Real seconds before it gives up.
+    pub limit: f32,
+}
+
+impl Plugin for SmokePlugin {
+    fn build(&self, app: &mut App) {
+        std::fs::create_dir_all(&self.dir).expect("cannot make the output folder");
+        // If the renderer itself hangs, nothing above can end the run.
+        let hard = Duration::from_secs_f32(self.limit + 20.0);
+        std::thread::spawn(move || {
+            std::thread::sleep(hard);
+            eprintln!("smoke: hung, giving up after {hard:?}");
+            std::process::exit(3);
+        });
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(FRAME))
+            .insert_resource(Smoke {
+                dir: self.dir.clone(),
+                limit: self.limit,
+                steps: route().into(),
+                t: 0.0,
+                frames: 0,
+                held: Vec::new(),
+                mark: Vec3::ZERO,
+                peak: 0.0,
+                waypoint: 0,
+                stuck: 0.0,
+                checks: Vec::new(),
+                failed: false,
+                times: Vec::new(),
+                last: None,
+                started: Instant::now(),
+                shots: default(),
+                pending: default(),
+                shot_sent: false,
+                settled: 0,
+                finished: false,
+            })
+            .add_systems(First, hands);
+        app.sub_app_mut(RenderApp).add_systems(Render, wait_for_gpu.after(RenderSystems::Render));
+    }
+}
