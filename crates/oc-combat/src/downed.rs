@@ -46,7 +46,11 @@ impl Trip {
     /// How dark the screen is, 0 to 1.
     pub fn dark(&self, now: f64) -> f32 {
         let t = self.at(now) - Self::LIE;
-        if t <= Self::FADE + Self::BLACK { (t / Self::FADE).clamp(0.0, 1.0) } else { (1.0 - (t - Self::FADE - Self::BLACK) / Self::FADE).max(0.0) }
+        if t <= Self::FADE + Self::BLACK {
+            (t / Self::FADE).clamp(0.0, 1.0)
+        } else {
+            (1.0 - (t - Self::FADE - Self::BLACK) / Self::FADE).max(0.0)
+        }
     }
     /// Dark enough to be moved.
     pub fn move_now(&self, now: f64) -> bool {

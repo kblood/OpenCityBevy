@@ -1,0 +1,66 @@
+//! The player is dead or cuffed: the screen goes dark, and they come back at a hospital or outside the police station.
+
+use super::*;
+use crate::downed::{Trip, bill, wake_at};
+
+/// The trip the player is on, if any.
+#[derive(Resource, Default)]
+pub struct Away(Option<Trip>);
+impl Away {
+    /// Out of the player's hands: not yet at the other end.
+    pub fn is_away(&self) -> bool {
+        self.0.is_some_and(|t| !t.moved)
+    }
+}
+
+pub fn travel(
+    mut commands: Commands,
+    clock: Res<Clock>,
+    mut away: ResMut<Away>,
+    mut black: ResMut<Blackout>,
+    wallet: Option<Res<Wallet>>,
+    mut cuffed: MessageReader<Cuffed>,
+    mut folk: Folk,
+    mut get_out: MessageWriter<GetOut>,
+    mut teleport: MessageWriter<Teleport>,
+    mut pay: MessageWriter<Pay>,
+    mut setback: MessageWriter<Setback>,
+) {
+    let now = clock.seconds;
+    let Some(mut p) = folk.iter_mut().find(|p| p.player) else { return };
+    let cuffed = cuffed.read().filter(|c| c.who == p.id).count() > 0;
+    if away.0.is_none() && (p.dead.is_some() || cuffed) {
+        away.0 = Some(Trip { arrested: p.dead.is_none(), since: now, moved: false });
+        p.fight.drop_everything(now);
+        if p.seated.is_some() {
+            get_out.write(GetOut { who: p.id, dive: false });
+        }
+    }
+    let Some(trip) = &mut away.0 else { return };
+    if trip.move_now(now) {
+        trip.moved = true;
+        let (at, yaw) = wake_at(trip.arrested, p.body.at);
+        teleport.write(Teleport { who: p.id, at, yaw });
+        if trip.arrested {
+            p.fight.arms.clear();
+        } else {
+            commands.entity(p.id).remove::<Dead>();
+        }
+        p.health.now = p.health.full;
+        p.body.velocity = Vec3::ZERO;
+        *p.act = Act::Move;
+        let arms = std::mem::take(&mut p.fight.arms);
+        *p.fight = Combatant { arms, ..Combatant::default() };
+        let amount = bill(trip.arrested, wallet.map_or(0, |w| w.cash));
+        if amount > 0 {
+            pay.write(Pay { amount: -amount, why: if trip.arrested { "Bail" } else { "Hospital" }.into() });
+        }
+        setback.write(Setback { arrested: trip.arrested });
+    }
+    let text = if trip.arrested { "BUSTED" } else { "DOWN" };
+    black.set_if_neq(Blackout { dark: trip.dark(now), text });
+    if trip.over(now) {
+        away.0 = None;
+        black.set_if_neq(Blackout::default());
+    }
+}

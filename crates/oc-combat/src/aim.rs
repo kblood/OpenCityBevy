@@ -67,7 +67,7 @@ mod tests {
 
     #[test]
     fn a_near_miss_is_bent_and_only_when_asked() {
-        let (eye, at) = (Vec3::Y * 1.6, [Vec3::new(0.3, 1.2, 20.0), Vec3::new(8.0, 1.2, 20.0)]);
+        let (eye, at) = (Vec3::Y * 1.6, [Vec3::new(0.3, 1.4, 20.0), Vec3::new(8.0, 1.2, 20.0)]);
         let help = Help { magnet: 1.0, pull: 1.0 };
         let miss = |way: Vec3| way.angle_between(at[0] - eye);
         assert!(miss(bend(eye, Vec3::Z, 60.0, help, &at)) < 1e-3);

@@ -18,7 +18,7 @@ impl Part {
         if self == Part::Head { 1.6 } else { 1.0 }
     }
     /// How much of the push reaches the balance.
-    fn balance(self) -> f32 {
+    pub fn balance(self) -> f32 {
         match self {
             Part::Head => 0.8,
             Part::Chest => 1.0,
@@ -67,11 +67,11 @@ pub struct Balance {
     first_hit: f64,
 }
 impl Balance {
-    pub fn push(&mut self, impulse: f32, part: Part, footing: Footing, now: f64) -> Reaction {
+    pub fn push(&mut self, impulse: f32, footing: Footing, now: f64) -> Reaction {
         const SCALE: f32 = 0.37;
         const WINDOW: f64 = 3.0;
         const HITS: u32 = 7;
-        self.strain = (self.strain - footing.decay * (now - self.at) as f32).max(0.0) + impulse * SCALE * part.balance();
+        self.strain = (self.strain - footing.decay * (now - self.at) as f32).max(0.0) + impulse * SCALE;
         self.at = now;
         if now - self.first_hit > WINDOW {
             (self.hits, self.first_hit) = (0, now);
@@ -156,12 +156,12 @@ mod tests {
     #[test]
     fn shots_knock_down_sooner_when_they_come_fast() {
         let mut quick = Balance::default();
-        assert!(matches!(quick.push(3.8, Part::Chest, SHOT, 10.0), Reaction::Stagger(_)));
-        quick.push(3.8, Part::Chest, SHOT, 10.2);
-        assert!(matches!(quick.push(3.8, Part::Leg, SHOT, 10.4), Reaction::Fall(_)));
+        assert!(matches!(quick.push(3.8, SHOT, 10.0), Reaction::Stagger(_)));
+        quick.push(3.8, SHOT, 10.2);
+        assert!(matches!(quick.push(3.8 * Part::Leg.balance(), SHOT, 10.4), Reaction::Fall(_)));
         let mut slow = Balance::default();
         for i in 0..10 {
-            assert!(!matches!(slow.push(3.8, Part::Chest, SHOT, 10.0 + 4.0 * f64::from(i)), Reaction::Fall(_)));
+            assert!(!matches!(slow.push(3.8, SHOT, 10.0 + 4.0 * f64::from(i)), Reaction::Fall(_)));
         }
     }
 

@@ -39,7 +39,8 @@ pub struct Move {
 impl Blow {
     /// The bare move, then as a weapon changes it.
     pub fn with(self, club: Option<&Club>) -> Move {
-        let m = |time, open, close, cost, reach, arc, damage, push, height| Move { time, open, close, cost, reach, arc, damage, push, height };
+        let m =
+            |time, open, close, cost, reach, arc, damage, push, height| Move { time, open, close, cost, reach, arc, damage, push, height };
         let mut m = match self {
             Blow::Jab => m(0.42, 0.145, 0.218, 9.0, 1.24, 0.81, 11.0, 3.8, 1.30),
             Blow::Cross => m(0.52, 0.195, 0.282, 14.0, 1.32, 0.78, 16.0, 5.1, 1.28),

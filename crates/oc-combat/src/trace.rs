@@ -293,9 +293,8 @@ mod tests {
         let people = [person(1, Vec3::new(0.0, 0.0, 10.0)), person(2, Vec3::new(4.0, 0.0, 5.0))];
         let (open, low) = (World::default(), wall(Vec3::new(0.0, 0.5, 5.0), Vec3::new(4.0, 1.0, 0.4)));
         let high = wall(Vec3::new(0.0, 2.0, 5.0), Vec3::new(4.0, 4.0, 0.4));
-        let clear = |solids: &World, people: &[Someone<u32>]| {
-            Scene { solids, people, cars: &[] }.clear(&[], me, people[0].chest(), Some(1))
-        };
+        let clear =
+            |solids: &World, people: &[Someone<u32>]| Scene { solids, people, cars: &[] }.clear(&[], me, people[0].chest(), Some(1));
         assert!(clear(&open, &people) && clear(&low, &people), "over a low wall");
         assert!(!clear(&high, &people));
         let mut crowd = people;
