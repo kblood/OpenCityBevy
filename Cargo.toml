@@ -28,6 +28,11 @@ serde_json = "1"
 sha2 = "0.10"
 png = "0.18"
 
+# On Linux the window goes through X11 (Wayland desktops run it through XWayland). X11 is loaded when the game starts, so the
+# build needs no X11 headers.
+[target.'cfg(target_os = "linux")'.dependencies]
+bevy = { version = "=0.20.1", default-features = false, features = ["x11"] }
+
 [dev-dependencies]
 # The shader compiler Bevy uses, for checking our shader without a graphics card.
 naga = { version = "30.0.2", features = ["wgsl-in"] }
