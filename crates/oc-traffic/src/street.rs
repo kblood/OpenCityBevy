@@ -116,7 +116,6 @@ pub struct Car {
     pub still: f32,
     /// Seconds it has stood for something other than a red light.
     pub held_up: f32,
-    accel: f32,
     pace: f32,
     ahead: VecDeque<usize>,
     odo: f32,
@@ -155,8 +154,8 @@ impl Car {
     }
 }
 
-/// The edges ahead of a car, each with the distance from the car's middle to its start.
-type Route = Vec<(usize, f32)>;
+/// An edge ahead of a car, with the distance from the car's middle to its start.
+type Stretch = (usize, f32);
 
 /// A body seen along a car's route: from `near` to `far` ahead of the car's middle, `left` to `right` across its line.
 #[derive(Clone, Copy, Debug)]
@@ -275,7 +274,7 @@ impl Street {
         }
         self.grants(dt);
         for i in 0..self.cars.len() {
-            self.think(i);
+            self.think(i, dt);
         }
         let wishes: Vec<(f32, Option<Ahead>, bool)> = (0..self.cars.len()).map(|i| self.drive(i, dt)).collect();
         for (i, (accel, ahead, red)) in wishes.into_iter().enumerate() {
@@ -337,7 +336,7 @@ impl Street {
         next[0]
     }
 
-    fn route(&self, i: usize, far: f32) -> Route {
+    fn route(&self, i: usize, far: f32) -> Vec<Stretch> {
         let c = &self.cars[i];
         let mut route = vec![(c.edge, -c.s)];
         let mut at = self.graph.edges[c.edge].length() - c.s;
@@ -351,12 +350,12 @@ impl Street {
         route
     }
     /// Place and direction on the car's own track, `arc` metres ahead of its middle.
-    fn track(&self, c: &Car, route: &Route, arc: f32) -> (Vec2, Vec2) {
+    fn track(&self, c: &Car, route: &[Stretch], arc: f32) -> (Vec2, Vec2) {
         let (edge, base) = route.iter().rev().find(|(_, base)| *base <= arc).copied().unwrap_or(route[0]);
         let (p, way) = self.graph.edges[edge].path.sample(arc - base);
         (p + right_of(way) * c.offset(arc), way)
     }
-    fn span(&self, route: &Route, at: Vec2, forward: Vec2, half: Vec2) -> Option<Span> {
+    fn span(&self, route: &[Stretch], at: Vec2, forward: Vec2, half: Vec2) -> Option<Span> {
         let mut best: Option<(f32, f32, usize, f32)> = None;
         for &(e, base) in route {
             let (s, side) = self.graph.edges[e].path.project(at);
@@ -384,7 +383,7 @@ impl Street {
     }
 
     /// Everything in the car's way within `look` metres, in no order.
-    fn in_way(&self, i: usize, route: &Route, look: f32) -> Vec<Ahead> {
+    fn in_way(&self, i: usize, route: &[Stretch], look: f32) -> Vec<Ahead> {
         let c = &self.cars[i];
         let mut found = vec![];
         for (j, o) in self.cars.iter().enumerate() {
@@ -554,7 +553,11 @@ impl Street {
                 }
             }
             let c = &mut self.cars[i];
-            c.waited = if !c.go && first && open && d < 2.0 && c.speed < 0.3 { c.waited + dt } else { 0.0 };
+            if c.go || !first || d >= 2.0 || c.speed >= 0.3 {
+                c.waited = 0.0;
+            } else if open {
+                c.waited += dt;
+            }
         }
         // Those who go first ask first; among equals, who waited longest.
         let mut order: Vec<usize> = (0..self.cars.len())
@@ -639,10 +642,12 @@ impl Street {
                 }
             }
             // One who has waited too long gets a gap from those who can still stop.
-            let kind = o.waited > PATIENCE && o.waited > c.waited && o.edge != c.edge;
-            if kind && !reckless && c.speed * c.speed < 2.0 * SOFT_BRAKE * d.max(0.0) + 0.1 {
-                let theirs = self.passage(o).0;
-                if ways.iter().any(|&w| theirs.iter().any(|&h| meets(h, w).is_some())) {
+            let yields_to = o.waited > PATIENCE && o.waited > c.waited && o.edge != c.edge;
+            if yields_to && !reckless && c.speed * c.speed < 2.0 * SOFT_BRAKE * d.max(0.0) + 0.1 {
+                let (theirs, to) = self.passage(o);
+                if self.open(o.edge, self.next_turn(o))
+                    && to.is_some_and(|to| self.room(k, to))
+                    && ways.iter().any(|&w| theirs.iter().any(|&h| meets(h, w).is_some())) {
                     return false;
                 }
             }
@@ -682,8 +687,9 @@ impl Street {
     fn stranger_comes(&self, c: &Car, ways: &[usize]) -> bool {
         self.things.iter().filter(|t| !t.person() && t.on_road && t.velocity.length() > 2.0).any(|t| {
             let to = t.at - c.at;
-            let behind = to.dot(c.forward) < 0.0 && t.velocity.dot(c.forward) > 0.0;
-            if behind && to.dot(right_of(c.forward)).abs() < 2.5 {
+            // In our own lane, before or behind us: we follow each other.
+            let along = t.velocity.dot(c.forward) > 0.7 * t.velocity.length();
+            if along && to.dot(right_of(c.forward)).abs() < 2.5 {
                 return false;
             }
             if t.siren && to.length() < 45.0 && t.velocity.dot(to) < 0.0 {
@@ -719,12 +725,12 @@ impl Street {
 
     // ---- changing lanes and passing -------------------------------------------------------------------------------------
 
-    fn think(&mut self, i: usize) {
+    fn think(&mut self, i: usize, dt: f32) {
         let now = self.now;
         if self.cars[i].aside.is_some_and(|a| self.cars[i].odo - self.cars[i].half.y >= a.end) {
             (self.cars[i].aside, self.cars[i].passing) = (None, false);
         }
-        self.keep_aside(i);
+        self.keep_aside(i, dt);
         if now < self.cars[i].think_at || now < self.cars[i].halt_until {
             return;
         }
@@ -746,7 +752,7 @@ impl Street {
     }
 
     /// Leans to the kerb for a siren, and away from the player on foot.
-    fn keep_aside(&mut self, i: usize) {
+    fn keep_aside(&mut self, i: usize, dt: f32) {
         let c = &self.cars[i];
         let mut lean = 0.0;
         for t in &self.things {
@@ -761,7 +767,7 @@ impl Street {
             }
         }
         // The wheels must roll to move the car aside.
-        let most = c.speed.abs() * 0.012;
+        let most = c.speed.abs() * 0.15 * dt;
         let c = &mut self.cars[i];
         c.lean += (lean - c.lean).clamp(-most, most);
     }
@@ -813,7 +819,7 @@ impl Street {
         }
         let model = c.model();
         let limit = e.limit * c.pace;
-        let (now_lead, now_follow) = self.around(i, c.edge, c.s);
+        let (now_lead, _) = self.around(i, c.edge, c.s);
         let mine_now = model.driving.follow(c.speed, limit, now_lead.0, now_lead.1);
         let siren = self.things.iter().any(|t| t.siren && self.siren_near(c, t));
         let mut best: Option<(f32, usize, f32, f32)> = None;
@@ -833,7 +839,6 @@ impl Street {
                 theirs_now: behind.follow(follow.1, limit, follow.0 + lead.0 + 2.0 * c.half.y, lead.1),
                 theirs_there: behind.follow(follow.1, limit, follow.0, c.speed),
             };
-            let _ = now_follow;
             let bias = if siren { bias } else { 0.0 };
             if let Some(worth) = change.worth(model.politeness)
                 && best.is_none_or(|b| worth + bias > b.0)
@@ -919,7 +924,7 @@ impl Street {
             return;
         }
         let e = &self.graph.edges[c.edge];
-        let beside = c.half.x + 0.35;
+        let beside = c.half.x + 0.55;
         let (to_right, to_left) = (run.right + beside, run.left - beside);
         let far_left = if e.oncoming.is_some() || e.left.is_some() { -4.0 } else { -0.9 };
         let by = if to_right <= 0.9 {
@@ -933,7 +938,7 @@ impl Street {
         let back = c.odo + run.far + 1.6 * c.half.y + 0.5;
         let aside = Aside {
             start,
-            full: (c.odo + first.span.near - 0.3).min(start + TURN_OUT),
+            full: (c.odo + first.span.near - 1.0).min(start + TURN_OUT),
             back,
             end: back + 8.0,
             by,
@@ -950,7 +955,7 @@ impl Street {
     }
 
     /// Nobody is, or will be, where the car drives beside its lane.
-    fn clear_beside(&self, i: usize, route: &Route, aside: &Aside) -> bool {
+    fn clear_beside(&self, i: usize, route: &[Stretch], aside: &Aside) -> bool {
         let c = &self.cars[i];
         let end = aside.end - c.odo;
         let seconds = end / 4.0 + 1.0;
@@ -1061,7 +1066,6 @@ impl Street {
         let c = &mut self.cars[i];
         c.still = if c.speed.abs() < STANDING { c.still + dt } else { 0.0 };
         c.held_up = if c.speed.abs() < STANDING && !closed { c.held_up + dt } else { 0.0 };
-        c.accel = 0.0;
         if c.speed.abs() > 1.0 {
             c.backed = false;
         }
@@ -1109,7 +1113,6 @@ impl Street {
             if c.speed < 0.05 && accel <= 0.0 {
                 c.speed = 0.0;
             }
-            c.accel = accel;
             (before + c.speed) / 2.0 * dt
         };
         let line = self.graph.edges[c.edge].length() - c.half.y;
@@ -1194,9 +1197,7 @@ impl Street {
         let lanes: Vec<usize> = (0..self.graph.edges.len())
             .filter(|&e| {
                 let edge = &self.graph.edges[e];
-                let (s, side) = edge.path.project(near);
-                let _ = s;
-                edge.lane && !edge.way && !edge.dead_end && side.abs() < RING.1
+                edge.lane && !edge.way && !edge.dead_end && edge.path.project(near).1.abs() < RING.1
             })
             .collect();
         let mut new = vec![];
@@ -1291,7 +1292,6 @@ impl Street {
             blinker: 0,
             still: 0.0,
             held_up: 0.0,
-            accel: 0.0,
             pace: m.pace * self.dice.between(0.82, 1.04),
             ahead: VecDeque::new(),
             odo: 0.0,
@@ -1329,7 +1329,7 @@ impl Street {
 }
 
 /// Waiting longer than this at an open light or a sign earns a gap from the others.
-const PATIENCE: f32 = 25.0;
+const PATIENCE: f32 = 20.0;
 
 /// How far before the line a car asks for its grant: early enough that it need not brake.
 fn ask_from(speed: f32) -> f32 {

@@ -73,8 +73,9 @@ pub const MODELS: [Model; 6] = [
         share: [3.0, 6.0, 2.0],
     },
 ];
-/// The colours a car can have, as `Vehicle::paint` counts them.
-pub const PAINTS: u32 = 8;
+/// Car colours, 0xRRGGBB.
+pub const PAINTS: [u32; 10] =
+    [0xc8402f, 0x3d6fb0, 0xe0ddd0, 0x3a3f46, 0xd9a02c, 0x4c7a58, 0x8fa3b0, 0x7a2f4a, 0x2f8f8a, 0xb8b2a4];
 
 /// A model for a car in this part of the city; `roll` from 0 to 1.
 pub fn pick(district: &str, roll: f32) -> usize {
