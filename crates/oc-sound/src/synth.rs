@@ -338,7 +338,8 @@ pub fn talk(text: &str, station: u32) -> Vec<f32> {
         if first > 0.0 {
             for (h, s) in strength.iter_mut().enumerate() {
                 let hz = pitch * (h + 1) as f32;
-                *s = ((-((hz - first) / 170.0).powi(2)).exp() + 0.6 * (-((hz - second) / 260.0).powi(2)).exp() + 0.02) / (1.0 + h as f32 * 0.25);
+                *s = ((-((hz - first) / 170.0).powi(2)).exp() + 0.6 * (-((hz - second) / 260.0).powi(2)).exp() + 0.02)
+                    / (1.0 + h as f32 * 0.25);
             }
         }
         for k in 0..(seconds * R) as usize {

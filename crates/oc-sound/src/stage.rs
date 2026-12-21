@@ -126,7 +126,12 @@ impl Stage {
         });
     }
 
-    /// The names of the voices the desk plays, for tests and for a debug line.
+    /// How many voices have this name, heard or still to come.
+    pub fn count(&self, name: &str) -> usize {
+        self.voices.iter().filter(|v| v.spec.name == name).count()
+    }
+
+    /// The names of the voices that sound now.
     pub fn names(&self) -> impl Iterator<Item = &'static str> {
         self.voices.iter().filter(|v| v.playing).map(|v| v.spec.name)
     }

@@ -69,6 +69,7 @@ pub enum Command {
     },
     /// The world stands still; radio and menus go on.
     Freeze(bool),
+    /// Everything ends at once.
     Quiet,
 }
 
@@ -130,7 +131,21 @@ impl Desk {
                 let now = if soft { Tone { left: 0.0, right: 0.0, ..tone } } else { tone };
                 let wait = (delay.max(0.0) * RATE as f32) as usize;
                 let (low, high) = Default::default();
-                self.voices.push(Playing { id, clip, at, now, to: tone, ease: ease(0.012), ending: false, looped, wait, thin, always, low, high });
+                self.voices.push(Playing {
+                    id,
+                    clip,
+                    at,
+                    now,
+                    to: tone,
+                    ease: ease(0.012),
+                    ending: false,
+                    looped,
+                    wait,
+                    thin,
+                    always,
+                    low,
+                    high,
+                });
             }
             Command::Set { id, tone } => {
                 if let Some(v) = self.voices.iter_mut().find(|v| v.id == id && !v.ending) {
@@ -145,7 +160,7 @@ impl Desk {
                 }
             }
             Command::Freeze(on) => self.frozen = on,
-            Command::Quiet => self.voices.clear(),
+            Command::Quiet => *self = Desk::default(),
         }
     }
 
