@@ -136,11 +136,10 @@ impl Level {
     pub fn in_area(&self, at: Vec3) -> bool {
         self.area().is_some_and(|(c, r)| c.distance(flat(at)) <= r)
     }
-    /// Whether what an officer sees fits what the police know. Nothing known fits anybody in the area.
+    /// Whether what an officer sees fits what the police know.
     pub fn fits(&self, suspect: &Suspect) -> bool {
         match (&self.car, &suspect.car) {
             (Some(told), Some(seen)) => told == seen,
-            (None, Some(_)) => !self.broken,
             _ => true,
         }
     }

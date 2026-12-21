@@ -36,7 +36,16 @@ impl Heli {
     pub fn new(goal: Vec2, from: f32) -> Heli {
         let p = goal + ahead(from) * COMES_FROM;
         let at = Vec3::new(p.x, ALTITUDE + 20.0, p.y);
-        Heli { at, velocity: Vec2::ZERO, yaw: wrap(from + std::f32::consts::PI), beam: p, lit: false, angle: from, low: 0.0, leaving: false }
+        Heli {
+            at,
+            velocity: Vec2::ZERO,
+            yaw: wrap(from + std::f32::consts::PI),
+            beam: p,
+            lit: false,
+            angle: from,
+            low: 0.0,
+            leaving: false,
+        }
     }
 
     /// One step. `goal` is the last known place, `seen` where the suspect is if an officer sees them. Returns whether it is gone.

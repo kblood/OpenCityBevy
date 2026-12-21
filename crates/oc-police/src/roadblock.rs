@@ -107,7 +107,9 @@ pub fn plan(roads: &Roads, at: Vec2, heading: f32, stars: u8, usable: impl Fn(&B
             let p = &roads.edges[*i].path;
             (p.sample(p.length()).1 - yaw).cos()
         };
-        let Some(next) = roads.next(edge).iter().copied().max_by(|a, b| bend(a).total_cmp(&bend(b))).filter(|n| bend(n) > 0.3) else { break };
+        let Some(next) = roads.next(edge).iter().copied().max_by(|a, b| bend(a).total_cmp(&bend(b))).filter(|n| bend(n) > 0.3) else {
+            break;
+        };
         (edge, s) = (next, 0.0);
     }
     best.map(|b| b.1)
@@ -182,9 +184,10 @@ mod tests {
             // Nobody drives through: the cars reach across, and no two stand in each other.
             let half = Vec2::new(1.158, 2.383);
             for y in [-103.0, -101.0, -99.0, -97.0] {
-                let shut = b.cars.iter().any(|c| {
-                    crate::Plan { at: c.at, yaw: c.yaw, half }.cuts(Vec2::new(gone - 105.0, y), Vec2::new(gone - 65.0, y), 0.95)
-                });
+                let shut = b
+                    .cars
+                    .iter()
+                    .any(|c| crate::Plan { at: c.at, yaw: c.yaw, half }.cuts(Vec2::new(gone - 105.0, y), Vec2::new(gone - 65.0, y), 0.95));
                 assert!(shut, "a gap at {y}");
             }
             assert!(b.strip.covers(Vec2::new(b.strip.at.x, -98.0)) && !b.strip.covers(Vec2::new(b.strip.at.x, -103.0)));

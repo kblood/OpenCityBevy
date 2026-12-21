@@ -1,6 +1,6 @@
 //! The police's eyes and ears: a cone ahead, a range that shrinks at night, and a moment to be sure.
 
-use crate::{ahead, wrap, yaw_of};
+use crate::{wrap, yaw_of};
 use glam::Vec2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,7 +114,7 @@ pub fn hears(reach: f32, distance: f32, clear: bool) -> bool {
 
 /// Where to look when looking round.
 pub fn glance(yaw: f32, now: f64, id: u32) -> f32 {
-    yaw_of(ahead(yaw + ((now * 0.9) as f32 + id as f32).sin() * 0.9))
+    wrap(yaw + ((now * 0.9) as f32 + id as f32).sin() * 0.9)
 }
 
 #[cfg(test)]

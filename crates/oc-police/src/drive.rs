@@ -13,9 +13,10 @@ const GRIP: f32 = 6.5;
 const GAP: f32 = 2.5;
 /// Seconds of wanting to go and standing before it backs off, and for how long it does.
 const STUCK: f32 = 1.8;
-const BACK_OFF: f32 = 1.3;
+const BACK_OFF: f32 = 2.0;
 /// How far beside the path it passes things.
-pub const PASS: f32 = 3.2;
+const PASS: f32 = 3.2;
+const PASS_LENGTH: f32 = 22.0;
 
 /// What to do this frame. `curve` is 1/radius, positive to the left (growing yaw).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -31,6 +32,8 @@ pub struct Follower {
     pub s: f32,
     /// Metres to the right of the path, to pass something or not to drive in file.
     pub side: f32,
+    /// Metres still to drive beside the path.
+    beside: f32,
     waiting: f32,
     backing: f32,
     passes: u32,
@@ -64,6 +67,7 @@ impl Follower {
         (self.s, _) = self.path.project(at, self.s - 4.0, self.s + 14.0);
         if self.backing > 0.0 {
             self.backing -= dt;
+            // Backwards with the wheel to the left turns the nose to the right.
             let bend = if self.side >= 0.0 { 0.6 } else { -0.6 };
             return Order { speed: -3.0, curve: bend / TURN_RADIUS };
         }
@@ -94,15 +98,25 @@ impl Follower {
             }
         } else if speed.abs() > 2.0 {
             self.waiting = 0.0;
+            if speed > 7.0 {
+                self.passes = 0;
+            }
+        }
+        if self.side != 0.0 {
+            self.beside -= speed.max(0.0) * dt;
+            if self.beside <= 0.0 {
+                self.side = 0.0;
+            }
         }
         Order { speed: if want < 0.3 { 0.0 } else { want }, curve }
     }
 
-    /// Back off and try the other side.
+    /// Back off and go round: twice on the right, then twice on the left.
     pub fn pass(&mut self) {
         (self.waiting, self.backing) = (0.0, BACK_OFF);
+        self.side = if self.passes % 4 < 2 { PASS } else { -PASS };
+        self.beside = PASS_LENGTH;
         self.passes += 1;
-        self.side = if self.side > 0.0 { -PASS } else { PASS };
     }
     pub fn fresh(&mut self) {
         (self.passes, self.waiting, self.side) = (0, 0.0, 0.0);

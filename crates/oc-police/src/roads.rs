@@ -208,22 +208,28 @@ impl Roads {
         best
     }
 
+    /// The lanes of the road nearest to `p`, on both sides.
+    fn beside(&self, p: Vec2) -> Vec<Spot> {
+        let Some(near) = self.nearest(p, None, true) else { return vec![] };
+        let spot = |(i, e): (usize, &Edge)| {
+            let (s, off) = e.path.nearest(p);
+            (e.lane && off <= near.off + 8.0).then_some(Spot { edge: i, s, off })
+        };
+        self.edges.iter().enumerate().filter_map(spot).collect()
+    }
+
     /// The way for a police car from `from`, now heading along `yaw`, to the road nearest `to`. It may go against the traffic.
     pub fn way(&self, from: Vec2, yaw: f32, to: Vec2) -> Option<Path> {
-        let (start, goal) = (self.nearest(from, None, false)?, self.nearest(to, None, true)?);
-        let (first, last) = (&self.edges[start.edge], &self.edges[goal.edge]);
-        let with = (first.path.sample(start.s).1 - yaw).cos() >= 0.0;
-        let about = |along: bool| if along == with { 0.0 } else { ABOUT };
-        let same_side = first.lane && last.lane && first.path.sample(start.s).0.distance(last.path.sample(goal.s).0) < 6.0;
-        if start.edge == goal.edge || same_side {
+        let start = self.nearest(from, None, false)?;
+        let goals = self.beside(to);
+        let first = &self.edges[start.edge];
+        if let Some(goal) = goals.iter().find(|g| g.edge == start.edge) {
             let mut path = Path::new([from]);
-            if start.edge == goal.edge {
-                path.append(&first.path, start.s, goal.s);
-            } else {
-                path.push(last.path.sample(goal.s).0);
-            }
+            path.append(&first.path, start.s, goal.s);
             return Some(path);
         }
+        let with = (first.path.sample(start.s).1 - yaw).cos() >= 0.0;
+        let about = |along: bool| if along == with { 0.0 } else { ABOUT };
         // Dijkstra from the car over junctions; `came` is the edge and whether it was driven along its direction.
         let mut cost = vec![f32::INFINITY; self.nodes.len()];
         let mut came: Vec<Option<(usize, bool)>> = vec![None; self.nodes.len()];
@@ -242,9 +248,12 @@ impl Roads {
                 break;
             }
             let g = cost[node as usize];
-            for (at, c, along) in [(last.from, goal.s, true), (last.to, (last.path.length() - goal.s) * WRONG_WAY, false)] {
-                if node == at && g + c < best {
-                    (best, end) = (g + c, Some((node, along)));
+            for goal in &goals {
+                let last = &self.edges[goal.edge];
+                for (at, c, along) in [(last.from, goal.s, true), (last.to, (last.path.length() - goal.s) * WRONG_WAY, false)] {
+                    if node == at && g + c < best {
+                        (best, end) = (g + c, Some((node, along, *goal)));
+                    }
                 }
             }
             let forward = self.out[node as usize].iter().map(|e| (*e, true));
@@ -258,8 +267,8 @@ impl Roads {
                 }
             }
         }
-        let (mut node, along) = end?;
-        let mut legs = vec![(goal.edge, if along { 0.0 } else { last.path.length() }, goal.s)];
+        let (mut node, along, goal) = end?;
+        let mut legs = vec![(goal.edge, if along { 0.0 } else { self.edges[goal.edge].path.length() }, goal.s)];
         for _ in 0..self.nodes.len() {
             let (i, along) = came[node as usize]?;
             let e = &self.edges[i];
