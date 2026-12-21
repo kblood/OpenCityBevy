@@ -34,6 +34,11 @@ pub const FRAME: Duration = Duration::from_nanos(16_666_667);
 
 static ERRORS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
+/// What was logged as an error so far.
+pub fn errors() -> Vec<String> {
+    ERRORS.lock().unwrap().clone()
+}
+
 /// Collects everything logged as an error.
 pub struct ErrorCounter;
 
@@ -603,7 +608,7 @@ fn finish(
     let shots = smoke.shots.lock().unwrap().clone();
     let bad: Vec<String> = shots.iter().filter(|s| s["ok"] != true).map(|s| s["file"].to_string()).collect();
     smoke.check("pictures", bad.is_empty() && !shots.is_empty(), format!("{} taken, bad: {bad:?}", shots.len()));
-    let errors = ERRORS.lock().unwrap().clone();
+    let errors = errors();
     smoke.check("errors", errors.is_empty(), format!("{} logged", errors.len()));
     let all: Vec<f32> = smoke.times.iter().map(|t| t.1).collect();
     let slow = statistics(&all);

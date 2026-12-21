@@ -9,7 +9,7 @@ use bevy::{
     window::{ExitCondition, PresentMode, WindowResolution},
     winit::WinitPlugin,
 };
-use opencity_bevy::{game, smoke};
+use opencity_bevy::{game, smoke, window_check};
 use std::{path::PathBuf, process::ExitCode, time::Duration};
 
 fn count_errors(_: &mut App) -> Option<BoxedLayer> {
@@ -20,6 +20,18 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let value = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1));
     let offscreen = args.iter().any(|a| a == "--smoke");
+    let out = |name: &str| value("--out").map_or_else(|| PathBuf::from(name), PathBuf::from);
+    let mut hidden = None;
+    if args.iter().any(|a| a == "--window-check") {
+        match window_check::allowed() {
+            Ok(desktop) => hidden = Some(desktop),
+            Err(e) => {
+                eprintln!("OpenCityBevy: {e}");
+                return ExitCode::from(3);
+            }
+        }
+        let _ = std::fs::create_dir_all(out("test-results/window"));
+    }
     let assets = match game::find_assets() {
         Ok(path) => path,
         Err(e) => {
@@ -51,6 +63,7 @@ fn main() -> ExitCode {
                 // One dot of the picture is a whole number of screen pixels, whatever the desktop's scaling.
                 resolution: WindowResolution::new(size.x, size.y).with_scale_factor_override(1.0),
                 present_mode: PresentMode::AutoVsync,
+                focused: hidden.is_none(),
                 ..default()
             }),
             ..default()
@@ -58,9 +71,12 @@ fn main() -> ExitCode {
     }
     app.insert_resource(ClearColor(Color::BLACK)).add_plugins(game::GamePlugin { assets, output: size, offscreen });
     if offscreen {
-        let dir = value("--out").map_or_else(|| PathBuf::from("test-results/smoke"), PathBuf::from);
+        let dir = out("test-results/smoke");
         let limit = value("--limit").and_then(|s| s.parse().ok()).unwrap_or(240.0);
         app.add_plugins(smoke::SmokePlugin { dir, limit });
+    }
+    if let Some(desktop) = hidden {
+        app.add_plugins(window_check::WindowCheckPlugin { dir: out("test-results/window"), desktop });
     }
     match app.run() {
         AppExit::Success => ExitCode::SUCCESS,

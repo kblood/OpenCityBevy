@@ -9,6 +9,7 @@ use crate::{
     input::{self, Controls},
     look::*,
     player::{HEIGHT, Part, RADIUS, Walker, Wish},
+    window_check::FreeMouse,
 };
 use bevy::{
     asset::RenderAssetUsages,
@@ -1095,6 +1096,7 @@ fn mind_window(
     buttons: Res<ButtonInput<MouseButton>>,
     mut focus: MessageReader<WindowFocused>,
     mut exit: MessageWriter<AppExit>,
+    free_mouse: Option<Res<FreeMouse>>,
     window: Option<Single<(&mut Window, &mut CursorOptions), With<PrimaryWindow>>>,
 ) {
     let Some(window) = window else { return };
@@ -1127,7 +1129,7 @@ fn mind_window(
             }
         }
     }
-    let catch = game.ready && !game.paused;
+    let catch = game.ready && !game.paused && free_mouse.is_none();
     let grab = if catch { CursorGrabMode::Locked } else { CursorGrabMode::None };
     if cursor.grab_mode != grab {
         cursor.grab_mode = grab;
