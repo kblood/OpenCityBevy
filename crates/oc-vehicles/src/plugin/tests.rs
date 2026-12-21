@@ -1,0 +1,189 @@
+//! The plugin with a stand-in for core: a street with one lamp, a few cars and people.
+
+use super::*;
+use crate::{damage::Stage, wants::Debris};
+use oc_city::{collide::World as Solids, export};
+use std::sync::Arc;
+
+#[derive(Resource, Default)]
+struct Heard {
+    hurt: Vec<Hurt>,
+    out: Vec<GetOut>,
+    solids: Vec<ChangeSolids>,
+    shoves: Vec<Shove>,
+    crimes: Vec<Crime>,
+    hurries: usize,
+}
+
+fn listen(
+    mut heard: ResMut<Heard>,
+    mut hurt: MessageReader<Hurt>,
+    mut out: MessageReader<GetOut>,
+    mut solids: MessageReader<ChangeSolids>,
+    mut shoves: MessageReader<Shove>,
+    mut crimes: MessageReader<Crime>,
+    mut hurries: MessageReader<Hurry>,
+) {
+    heard.hurt.extend(hurt.read());
+    heard.out.extend(out.read());
+    heard.solids.extend(solids.read().cloned());
+    heard.shoves.extend(shoves.read());
+    heard.crimes.extend(crimes.read());
+    heard.hurries += hurries.read().count();
+}
+
+/// Core's part: owners change, people leave their seats, brakes work.
+fn core(
+    mut clock: ResMut<Clock>,
+    mut release: MessageReader<Release>,
+    mut out: MessageReader<GetOut>,
+    mut owners: Query<&mut Owner>,
+    mut cars: Query<(&mut Vehicle, &mut Body, &Pedals)>,
+    mut commands: Commands,
+) {
+    clock.dt = 0.05;
+    clock.seconds += 0.05;
+    for r in release.read() {
+        if let Ok(mut o) = owners.get_mut(r.entity) {
+            o.0 = r.to;
+        }
+    }
+    let left: Vec<Entity> = out.read().map(|g| g.who).collect();
+    for (mut car, mut body, pedals) in &mut cars {
+        for seat in &mut car.seats {
+            if seat.is_some_and(|who| left.contains(&who)) {
+                commands.entity(seat.take().unwrap()).remove::<Seated>();
+            }
+        }
+        if pedals.drive < 0.0 || pedals.handbrake {
+            body.velocity *= 0.8;
+        }
+        let step = body.velocity * 0.05;
+        body.at += step;
+    }
+}
+
+fn game() -> (App, Entity) {
+    let bounds = export::Bounds { min_x: -50.0, min_z: -50.0, max_x: 50.0, max_z: 50.0 };
+    let tile = export::Tile {
+        key: "0".into(),
+        bounds,
+        roads: vec![],
+        slabs: vec![],
+        flats: vec![],
+        boxes: vec![],
+        trees: vec![],
+        facades: vec![],
+        sites: 0,
+        props: vec![],
+        lamps: vec![export::Lamp { x: 0.0, z: 30.0, bulb: [1.0, 5.2, 30.0] }],
+        signal_poles: vec![],
+    };
+    let city = export::City { tiles: vec![tile], parking: vec![], spawn: [0.0; 3], spawn_yaw: 0.0 };
+    let solids = Solids::from_city(&city);
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    app.add_message::<Release>().add_message::<GetOut>().add_message::<Hurt>().add_message::<PlaySound>().add_message::<Effect>();
+    app.add_message::<Crash>().add_message::<Alarm>().add_message::<Crime>();
+    app.configure_sets(Update, (Phase::Input, Phase::Think, Phase::Move, Phase::Contact, Phase::React, Phase::Show).chain());
+    app.insert_resource(Town { city: Arc::new(city), solids: Arc::new(solids), folder: Default::default() });
+    app.init_resource::<Clock>().init_resource::<Heard>().init_resource::<Held>();
+    app.insert_resource(View { eye: Vec3::new(0.0, 2.0, -4.0), forward: Vec3::Z });
+    app.add_plugins(VehiclesPlugin);
+    app.add_systems(Update, (core.in_set(Phase::Move), listen.in_set(Phase::Show)));
+    let player = person(&mut app, Role::Player, Vec3::ZERO);
+    app.world_mut().entity_mut(player).insert(Player);
+    app.update();
+    (app, player)
+}
+
+fn person(app: &mut App, role: Role, at: Vec3) -> Entity {
+    app.world_mut().spawn((Person { role, seed: 1 }, Body { at, ..default() }, Act::Move, Owner("people"))).id()
+}
+
+fn car(app: &mut App, owner: &'static str, at: Vec3, velocity: Vec3, driver: Option<Entity>) -> Entity {
+    let model = "mote_hatch".to_string();
+    let vehicle = Vehicle { model, shape: 1.0, seats: [driver, None, None, None], ..default() };
+    let id = app.world_mut().spawn((Body { at, velocity, ..default() }, vehicle, Motion::Free, Pedals::default(), Owner(owner))).id();
+    if let Some(who) = driver {
+        app.world_mut().entity_mut(who).insert(Seated { car: id, seat: 0 });
+    }
+    id
+}
+
+fn run(app: &mut App, seconds: f32) {
+    for _ in 0..(seconds / 0.05) as usize {
+        app.update();
+    }
+}
+
+#[test]
+fn a_shot_car_burns_its_driver_leaves_and_the_blast_reaches_others() {
+    let (mut app, player) = game();
+    let driver = person(&mut app, Role::Civilian, Vec3::new(0.0, 0.0, 20.0));
+    let burning = car(&mut app, "traffic", Vec3::new(0.0, 0.0, 20.0), Vec3::ZERO, Some(driver));
+    let next = car(&mut app, "core", Vec3::new(3.0, 0.0, 20.0), Vec3::ZERO, None);
+    let watcher = person(&mut app, Role::Civilian, Vec3::new(-4.0, 0.0, 20.0));
+    app.update();
+    let hit = HitCar { car: burning, by: Some(player), amount: 700.0, at: Vec3::new(0.0, 0.7, 18.03), way: Vec3::Z };
+    app.world_mut().write_message(hit);
+    run(&mut app, 1.0);
+    assert!(app.world().get::<Vehicle>(burning).unwrap().on_fire);
+    assert_eq!(app.world().get::<Vehicle>(burning).unwrap().seats[0], None, "the driver got out");
+    assert_eq!(app.world().get::<Owner>(driver).unwrap().0, "people");
+    assert_eq!(app.world().resource::<Heard>().crimes.len(), 1);
+    run(&mut app, 5.0);
+    let world = app.world();
+    assert!(world.get::<Damage>(burning).unwrap().stage == Stage::Wreck && world.get::<Vehicle>(burning).unwrap().shape == 0.0);
+    assert!(world.get::<Damage>(next).unwrap().stage >= Stage::Fire, "it spreads to the car beside it");
+    let heard = world.resource::<Heard>();
+    assert!(heard.hurt.iter().any(|h| h.who == watcher && h.by == Some(player) && h.how == Harm::Blast && h.amount > 20.0));
+    // The wreck stays while somebody is about, then goes unseen.
+    run(&mut app, 70.0);
+    assert!(app.world().get_entity(burning).is_ok());
+    app.world_mut().get_mut::<Body>(player).unwrap().at = Vec3::new(0.0, 0.0, -300.0);
+    app.world_mut().resource_mut::<View>().eye = Vec3::new(0.0, 2.0, -304.0);
+    run(&mut app, 4.0);
+    assert!(app.world().get_entity(burning).is_err());
+}
+
+#[test]
+fn a_car_takes_the_lamp_down_and_a_repair_makes_it_whole() {
+    let (mut app, player) = game();
+    let id = car(&mut app, "core", Vec3::new(0.0, 0.0, 20.0), Vec3::new(0.0, 0.0, 14.0), Some(player));
+    run(&mut app, 1.0);
+    let heard = app.world().resource::<Heard>();
+    assert!(matches!(heard.solids[..], [ChangeSolids::Hide { at, .. }] if at == Vec2::new(0.0, 30.0)), "{:?}", heard.solids);
+    assert!(heard.shoves.iter().any(|s| s.who == id && s.change.z < -1.0));
+    assert_eq!(app.world_mut().query::<&Debris>().iter(app.world()).count(), 1);
+    app.world_mut().write_message(Crash { car: id, other: None, speed: 15.0, at: Vec3::new(0.3, 0.6, 60.0) });
+    app.world_mut().get_mut::<Body>(id).unwrap().at = Vec3::new(0.0, 0.0, 57.9);
+    app.update();
+    let car = app.world().get::<Vehicle>(id).unwrap();
+    assert!(car.shape < 0.8 && app.world().get::<Handling>(id).unwrap().power < 1.0, "{}", car.shape);
+    app.world_mut().get_mut::<Vehicle>(id).unwrap().shape = 1.0;
+    app.update();
+    let damage = app.world().get::<Damage>(id).unwrap();
+    assert!(damage.dents.is_empty() && damage.version > 0 && app.world().get::<Vehicle>(id).unwrap().shape == 1.0);
+}
+
+#[test]
+fn a_gun_stops_traffic_one_way_or_the_other() {
+    let (mut app, _) = game();
+    *app.world_mut().resource_mut::<Held>() = Held { weapon: "pistol".into(), aiming: true, ..default() };
+    let mut drivers = vec![];
+    // One after the other, straight in the line of fire; each with a temper of its own.
+    for seed in 0..12 {
+        let who = person(&mut app, Role::Civilian, Vec3::ZERO);
+        app.world_mut().get_mut::<Person>(who).unwrap().seed = seed;
+        let id = car(&mut app, "traffic", Vec3::new(0.0, 0.0, 15.0), Vec3::new(0.0, 0.0, 6.0), Some(who));
+        app.world_mut().get_mut::<Motion>(id).unwrap().set_if_neq(Motion::Guided);
+        run(&mut app, 4.0);
+        drivers.push((who, app.world().get::<Seated>(who).is_none(), *app.world().get::<Act>(who).unwrap()));
+        app.world_mut().despawn(id);
+    }
+    let ran = drivers.iter().filter(|d| d.1).count();
+    let hands = drivers.iter().filter(|d| d.2 == Act::HandsUp).count();
+    let floored = app.world().resource::<Heard>().hurries;
+    assert!(ran > 0 && hands > 0 && floored > 0 && ran + hands + floored >= 12, "{ran} {hands} {floored}");
+}

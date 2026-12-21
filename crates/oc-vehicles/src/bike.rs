@@ -735,10 +735,7 @@ mod tests {
         assert!(b.lean.abs() > 1.2 && b.velocity.length() < 0.01 && b.at.z > 10.0 && b.at.z < 30.0, "{b:?}");
         b.pick_up();
         assert!(b.fall.is_none() && b.foot_down);
-    }
 
-    #[test]
-    fn small_hits_in_a_row_add_up_and_fade() {
         let mut b = Bike::rolling(Vec3::ZERO, 0.0, 15.0);
         for _ in 0..4 {
             b.hit(2.0, Vec2::Y);

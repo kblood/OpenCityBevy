@@ -1,9 +1,124 @@
 //! Joins the rules to the game through `oc-contract`.
 
-use bevy::prelude::*;
+mod drivers;
+mod street;
+mod wear;
+
+use crate::{
+    damage::{Damage, Handling},
+    facts,
+    wants::{AddBreakable, Blast, ChangeSolids, HitCar, Hurry, Shove},
+};
+use bevy::{ecs::system::SystemParam, prelude::*};
+use oc_contract::*;
+
+/// Our name in [`Owner`] and [`Release`]: wrecks, broken-down cars and those their driver left. They go once nobody looks.
+pub const VEHICLES: &str = "vehicles";
+const TRAFFIC: &str = "traffic";
+const PEOPLE: &str = "people";
 
 pub struct VehiclesPlugin;
 
 impl Plugin for VehiclesPlugin {
-    fn build(&self, _app: &mut App) {}
+    fn build(&self, app: &mut App) {
+        app.add_message::<ChangeSolids>()
+            .add_message::<AddBreakable>()
+            .add_message::<Shove>()
+            .add_message::<HitCar>()
+            .add_message::<Blast>()
+            .add_message::<Hurry>();
+        app.add_systems(
+            Update,
+            (
+                wear::fit,
+                (drivers::frighten, drivers::act).chain(),
+                street::open.run_if(not(resource_exists::<street::Things>)),
+                street::add.run_if(resource_exists::<street::Things>),
+                // After everybody has decided how to drive, and before core moves the cars.
+                street::smash.run_if(resource_exists::<street::Things>),
+            )
+                .chain()
+                .in_set(Phase::Think)
+                .run_if(resource_exists::<Town>),
+        );
+        app.add_systems(
+            Update,
+            (
+                wear::crashes,
+                wear::shots,
+                wear::blasts,
+                wear::falls,
+                wear::burn,
+                wear::tow,
+                street::live.run_if(resource_exists::<street::Things>),
+            )
+                .chain()
+                .in_set(Phase::React)
+                .run_if(resource_exists::<Town>),
+        );
+    }
 }
+
+/// What the plugin remembers about one vehicle.
+#[derive(Component, Default)]
+struct Track {
+    /// The shape written last; a higher one was a repair.
+    shape: f32,
+    /// Who did the last harm, for the blast that may follow.
+    by: Option<Entity>,
+    /// The last time the police heard of damage to it.
+    told_at: Option<f64>,
+    /// Rammed this frame: how hard and by whom.
+    rammed: Option<(f32, Entity)>,
+    shot_at: Option<f64>,
+    /// Its driver has had a fright and does not get another before this.
+    calm_until: f64,
+    /// Broken down or left alone for this long, and not looked at for this long.
+    idle: f32,
+    unseen: f32,
+    left: bool,
+    puff: f32,
+    speed: f32,
+    thrown: bool,
+}
+
+#[derive(SystemParam)]
+struct Out<'w> {
+    sound: MessageWriter<'w, PlaySound>,
+    effect: MessageWriter<'w, Effect>,
+    alarm: MessageWriter<'w, Alarm>,
+    crime: MessageWriter<'w, Crime>,
+    hurt: MessageWriter<'w, Hurt>,
+    get_out: MessageWriter<'w, GetOut>,
+    release: MessageWriter<'w, Release>,
+    shove: MessageWriter<'w, Shove>,
+    blast: MessageWriter<'w, Blast>,
+}
+impl Out<'_> {
+    fn sound(&mut self, name: &str, at: Vec3, volume: f32, pitch: f32) {
+        self.sound.write(PlaySound { name: name.into(), at: Some(at), volume, pitch });
+    }
+    fn effect(&mut self, kind: Fx, at: Vec3, way: Vec3, size: f32) {
+        self.effect.write(Effect { kind, at, way, size });
+    }
+}
+
+fn flat(v: Vec3) -> Vec2 {
+    Vec2::new(v.x, v.z)
+}
+/// Between the world and a vehicle's own frame.
+fn inside(body: &Body, p: Vec3) -> Vec3 {
+    Quat::from_rotation_y(-body.yaw) * (p - body.at)
+}
+fn outside(body: &Body, p: Vec3) -> Vec3 {
+    body.at + Quat::from_rotation_y(body.yaw) * p
+}
+/// Could the player see this place?
+fn seen(view: &View, at: Vec3) -> bool {
+    let way = at - view.eye;
+    let far = way.length();
+    far < 10.0 || far < 250.0 && way.dot(view.forward) > 0.45 * far
+}
+
+#[cfg(test)]
+mod tests;

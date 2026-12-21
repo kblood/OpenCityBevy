@@ -1,0 +1,601 @@
+//! What a vehicle has been through: metal, engine, glass, lamps, tyres, fuel and fire, and what that does to its driving.
+//!
+//! It only gets worse, stage by stage, until somebody repairs it: clean, light smoke, dark smoke, fire, and after some seconds
+//! of fire a blast that leaves a burnt wreck.
+
+use crate::dent::{self, Dent};
+use crate::facts::Facts;
+use crate::tyres::{self, Tyres};
+use glam::Vec3;
+
+/// Seconds from the first flame to the blast.
+pub const FUSE: f32 = 5.0;
+const LEAK_SECONDS: f32 = 12.0;
+const BURNS: f32 = 0.08;
+const FIRE_AT: f32 = 0.72;
+/// Speed changes softer than this leave no mark.
+const CRUMPLES: f32 = 1.2;
+/// What a hit takes per m² / s² over the first few m/s.
+const CRASH_SCALE: f32 = 0.0024;
+const FREE_SPEED: f32 = 4.0;
+/// What a shot takes per point it would take from a person: about thirty pistol rounds stop a car.
+const SHOT_SCALE: f32 = 0.0011;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub enum Stage {
+    #[default]
+    Clean,
+    Light,
+    Dark,
+    Fire,
+    Wreck,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    Front,
+    Rear,
+    Left,
+    Right,
+    Top,
+}
+const SIDES: [Side; 5] = [Side::Front, Side::Rear, Side::Left, Side::Right, Side::Top];
+
+/// What has just happened, for sound and effects.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum News {
+    Glass(Vec3),
+    Lamp(Vec3),
+    /// A tyre lost its air.
+    Tyre(Vec3),
+    Leaking,
+    Fire,
+    Exploded,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "game", derive(bevy::prelude::Component))]
+pub struct Damage {
+    /// 1 new, 0 falls apart. The engine has its own, 0 good to 1 dead.
+    pub health: f32,
+    pub engine: f32,
+    /// By [`Side`].
+    pub sides: [f32; 5],
+    pub stage: Stage,
+    /// Seconds of leaking fuel, and of fire.
+    leak: Option<f32>,
+    fire: f32,
+    /// For [`dent::dent`], together with the car's mesh.
+    pub dents: Vec<Dent>,
+    /// Broken: front, rear, left and right.
+    pub glass: [bool; 4],
+    /// Broken: front left, front right, rear left, rear right.
+    pub lamps: [bool; 4],
+    pub tyres: Tyres,
+    /// Goes up when the car looks different: rebuild the mesh and the skin.
+    pub version: u32,
+}
+
+impl Default for Damage {
+    fn default() -> Self {
+        Damage {
+            health: 1.0,
+            engine: 0.0,
+            sides: [0.0; 5],
+            stage: Stage::Clean,
+            leak: None,
+            fire: 0.0,
+            dents: Vec::new(),
+            glass: [false; 4],
+            lamps: [false; 4],
+            tyres: Tyres::default(),
+            version: 0,
+        }
+    }
+}
+
+/// How the driving changes. Core reads it from the car; without it a car is as new.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "game", derive(bevy::prelude::Component))]
+pub struct Handling {
+    /// Multiply the engine's force.
+    pub power: f32,
+    /// Multiply the tyres' grip and the brakes.
+    pub grip: f32,
+    /// Add to the steering pedal, 1 is full left. Only counts while it rolls.
+    pub pull: f32,
+    /// Extra drag against the way it rolls, newtons.
+    pub drag: f32,
+    /// No engine force above this speed, m/s.
+    pub top: f32,
+}
+impl Default for Handling {
+    fn default() -> Self {
+        Handling { power: 1.0, grip: 1.0, pull: 0.0, drag: 0.0, top: f32::MAX }
+    }
+}
+
+/// How much a change of speed takes from a car: nothing for bumps, then with the square.
+pub fn crash_cost(speed: f32) -> f32 {
+    let u = speed - FREE_SPEED;
+    let excess = match u {
+        ..=-1.0 => 0.0,
+        1.0.. => u * u,
+        _ => (u + 1.0).powi(4) / 16.0,
+    };
+    (excess * CRASH_SCALE).min(1.0)
+}
+
+/// Which side a push into the body comes from.
+fn side_of(way: Vec3) -> Side {
+    if way.y < -0.75 {
+        Side::Top
+    } else if way.x.abs() > way.z.abs() {
+        if way.x < 0.0 { Side::Left } else { Side::Right }
+    } else if way.z < 0.0 {
+        Side::Front
+    } else {
+        Side::Rear
+    }
+}
+
+impl Damage {
+    /// A used car whose `Vehicle::shape` is all that is known, such as one from a save: its marks follow from the number.
+    pub fn used(facts: &Facts, shape: f32) -> Damage {
+        let mut d = Damage::default();
+        let worn = (1.0 - shape).clamp(0.0, 0.95);
+        if worn < 0.02 {
+            return d;
+        }
+        // So that `shape` gives the same number back.
+        d.engine = worn * 0.68;
+        d.health = (1.0 - worn) / (1.0 - 0.35 * d.engine);
+        let half = facts.half();
+        let marks = [
+            (Vec3::new(0.4, 0.45, 1.0), Vec3::NEG_Z),
+            (Vec3::new(1.0, 0.45, -0.3), Vec3::NEG_X),
+            (Vec3::new(-1.0, 0.45, 0.35), Vec3::X),
+            (Vec3::new(-0.35, 0.45, -1.0), Vec3::Z),
+        ];
+        for (i, (at, way)) in marks.into_iter().enumerate().take((worn * 5.0).ceil() as usize) {
+            let at = Vec3::new(at.x * half.x, at.y * facts.size.y, facts.middle() + at.z * half.z);
+            d.sides[side_of(way) as usize] = worn * 0.8;
+            d.dents.push(Dent::small(at, way, (0.03 + worn * 0.25) * (1.0 - 0.15 * i as f32)));
+        }
+        d.lamps[0] = worn > 0.45;
+        d.glass[2] = worn > 0.6;
+        d.restage();
+        d.version = 1;
+        d
+    }
+
+    /// `Vehicle::shape`.
+    pub fn shape(&self) -> f32 {
+        if self.stage == Stage::Wreck { 0.0 } else { (self.health * (1.0 - 0.35 * self.engine)).clamp(0.01, 1.0) }
+    }
+    pub fn on_fire(&self) -> bool {
+        self.stage == Stage::Fire
+    }
+    /// It does not drive any more.
+    pub fn dead(&self) -> bool {
+        self.stage >= Stage::Wreck || self.health <= 0.0 || self.engine >= 1.0
+    }
+    pub fn leaking(&self) -> bool {
+        self.leak.is_some()
+    }
+
+    fn restage(&mut self) {
+        let now = if self.engine >= FIRE_AT {
+            Stage::Fire
+        } else if self.engine >= 0.55 || self.health <= 0.0 {
+            Stage::Dark
+        } else if self.engine >= 0.38 || self.health < 0.5 {
+            Stage::Light
+        } else {
+            Stage::Clean
+        };
+        self.stage = self.stage.max(now);
+    }
+
+    fn wear(&mut self, side: Side, amount: f32) {
+        self.sides[side as usize] = (self.sides[side as usize] + amount * 1.35).min(1.0);
+        if self.health > 0.0 {
+            self.health = (self.health - amount).max(0.0);
+            self.engine += amount * if side == Side::Front { 1.25 } else { 0.34 };
+        } else {
+            self.engine += amount;
+        }
+        self.engine = self.engine.min(1.0);
+        self.restage();
+    }
+
+    pub fn ignite(&mut self) {
+        if self.stage < Stage::Fire {
+            self.engine = self.engine.max(FIRE_AT);
+            self.stage = Stage::Fire;
+        }
+    }
+
+    /// Ran into something, or was run into: `way` points into the body, `speed` is the change of its own speed.
+    pub fn crash(&mut self, facts: &Facts, at: Vec3, way: Vec3, speed: f32) -> Vec<News> {
+        let mut news = Vec::new();
+        if self.stage == Stage::Wreck || speed < CRUMPLES {
+            return news;
+        }
+        if let Some(d) = Dent::from_hit(at, way, speed) {
+            dent::add(&mut self.dents, d);
+            self.version += 1;
+        }
+        let side = side_of(way);
+        self.wear(side, crash_cost(speed));
+        self.shatter(facts, side, at, &mut news);
+        news
+    }
+
+    /// Lamps and glass that give way with the metal around them.
+    fn shatter(&mut self, facts: &Facts, side: Side, at: Vec3, news: &mut Vec<News>) {
+        let hurt = self.sides[side as usize];
+        let end = match side {
+            Side::Front => 0,
+            Side::Rear => 2,
+            _ => usize::MAX,
+        };
+        if end != usize::MAX && hurt > 0.12 {
+            for k in 0..2 {
+                let own = if k == 0 { at.x > -0.15 } else { at.x < 0.15 };
+                if (own || hurt > 0.44) && !self.lamps[end + k] {
+                    self.lamps[end + k] = true;
+                    news.push(News::Lamp(facts.lamp(end + k)));
+                }
+            }
+        }
+        for (k, s) in SIDES.iter().enumerate().take(4) {
+            let limit = if *s == side { 0.45 } else { 0.8 };
+            if self.sides[k] > limit && !self.glass[k] {
+                self.glass[k] = true;
+                news.push(News::Glass(facts.pane(k)));
+            }
+        }
+        if !news.is_empty() {
+            self.version += 1;
+        }
+    }
+
+    /// A bullet or a blow. `amount` is what it would do to a person's chest, `way` is its flight.
+    pub fn shot(&mut self, facts: &Facts, at: Vec3, way: Vec3, amount: f32) -> Vec<News> {
+        let mut news = Vec::new();
+        if self.stage == Stage::Wreck {
+            return news;
+        }
+        if let Some(wheel) = Tyres::met(facts, at, way) {
+            let tyre = &mut self.tyres.0[wheel];
+            let whole = tyre.damage < 0.25;
+            tyre.hit(tyres::SHOT * (amount / 25.0).max(0.9), false);
+            if whole {
+                self.version += 1;
+                news.push(News::Tyre(facts.wheels[wheel]));
+            }
+            return news;
+        }
+        let half = facts.half();
+        let along = (at.z - facts.middle()) / half.z;
+        let side = if along > 0.96 {
+            Side::Front
+        } else if along < -0.96 {
+            Side::Rear
+        } else {
+            side_of(way)
+        };
+        let pane = side as usize;
+        if pane < 4 && at.y > facts.belt - 0.02 && at.y < facts.size.y - 0.08 {
+            // Through the window: the glass goes, the car itself hardly notices.
+            if !self.glass[pane] {
+                self.glass[pane] = true;
+                self.version += 1;
+                news.push(News::Glass(at));
+            }
+            return news;
+        }
+        let tank = at.distance(facts.tank) < half.x + 0.25 && at.y < facts.belt * 0.8;
+        if tank && self.stage < Stage::Fire {
+            // The first hit opens the tank, one into the leaking fuel lights it.
+            if self.leak.is_some() {
+                self.ignite();
+                news.push(News::Fire);
+            } else {
+                self.leak = Some(0.0);
+                news.push(News::Leaking);
+            }
+        }
+        for lamp in 0..4 {
+            if !self.lamps[lamp] && at.distance(facts.lamp(lamp)) < 0.3 {
+                self.lamps[lamp] = true;
+                self.version += 1;
+                news.push(News::Lamp(at));
+            }
+        }
+        dent::add(&mut self.dents, Dent::small(at, way, 0.012));
+        self.version += 1;
+        let before = self.stage;
+        self.wear(side, amount * SHOT_SCALE);
+        if self.stage == Stage::Fire && before < Stage::Fire {
+            news.push(News::Fire);
+        }
+        news
+    }
+
+    /// An explosion of this strength at the car, 0 to 1.
+    pub fn blast(&mut self, facts: &Facts, from: Vec3, strength: f32) -> Vec<News> {
+        let mut news = Vec::new();
+        if self.stage == Stage::Wreck || strength <= 0.0 {
+            return news;
+        }
+        let way = Vec3::new(-from.x, 0.0, facts.middle() - from.z).normalize_or(Vec3::NEG_Y);
+        let half = facts.half();
+        let at = Vec3::new(from.x.clamp(-half.x, half.x), facts.size.y * 0.45, from.z.clamp(facts.z[0], facts.z[1]));
+        dent::add(&mut self.dents, Dent::small(at, way, 0.06 + 0.2 * strength));
+        self.version += 1;
+        self.health = (self.health - 1.2 * strength).max(0.0);
+        self.engine = (self.engine + 0.9 * strength).min(1.0);
+        let side = side_of(way);
+        self.sides[side as usize] = (self.sides[side as usize] + strength).min(1.0);
+        self.shatter(facts, side, at, &mut news);
+        let before = self.stage;
+        self.restage();
+        if strength >= 0.45 {
+            self.ignite();
+        }
+        if self.stage == Stage::Fire && before < Stage::Fire {
+            news.push(News::Fire);
+        }
+        news
+    }
+
+    /// Time passes: fuel leaks, tyres empty, fire spreads.
+    pub fn step(&mut self, facts: &Facts, speed: f32, dt: f32) -> Vec<News> {
+        let mut news = Vec::new();
+        if self.stage == Stage::Wreck {
+            return news;
+        }
+        if self.tyres.step(speed.abs(), dt) {
+            self.version += 1;
+        }
+        if let Some(t) = &mut self.leak {
+            *t += dt;
+            if *t > LEAK_SECONDS {
+                self.leak = None;
+            }
+        }
+        if self.stage == Stage::Fire {
+            if self.fire == 0.0 {
+                news.push(News::Fire);
+            }
+            self.fire += dt;
+            self.health = (self.health - BURNS * dt).max(0.0);
+            if self.fire >= FUSE {
+                self.wreck(facts);
+                news.push(News::Exploded);
+            }
+        }
+        news
+    }
+
+    /// Burnt out, whatever happened before.
+    pub fn wreck(&mut self, facts: &Facts) {
+        (self.health, self.engine, self.stage, self.leak) = (0.0, 1.0, Stage::Wreck, None);
+        (self.glass, self.lamps, self.sides) = ([true; 4], [true; 4], [1.0; 5]);
+        self.tyres.0.iter_mut().for_each(|t| t.hit(1.0, true));
+        // The roof sinks and the engine bay opens.
+        let (h, middle) = (facts.size.y, facts.middle());
+        dent::add(&mut self.dents, Dent { at: Vec3::new(0.0, h, middle), way: Vec3::NEG_Y, depth: 0.14, radius: 1.3 });
+        dent::add(&mut self.dents, Dent { at: facts.engine.with_y(h * 0.7), way: Vec3::NEG_Y, depth: 0.18, radius: 0.9 });
+        self.version += 1;
+    }
+
+    /// As good as new.
+    pub fn repair(&mut self) {
+        *self = Damage { version: self.version + 1, ..Damage::default() };
+    }
+
+    /// `tick` counts frames, or anything else that goes on: a sick engine skips beats.
+    pub fn handling(&self, facts: &Facts, tick: u32) -> Handling {
+        let r = self.tyres.rolling(facts);
+        let mut power = 1.0 - 0.85 * self.engine;
+        if self.dead() {
+            power = 0.0;
+        } else if self.engine >= 0.5 {
+            let skipped = 2 + ((self.engine - 0.5) * 12.0) as u32;
+            if tick % 29 < skipped.min(7) {
+                power *= 0.3;
+            }
+        }
+        Handling { power, grip: r.grip, pull: r.pull, drag: r.drag, top: r.top }
+    }
+
+    /// Paint turns this much towards soot, 0 to 1.
+    pub fn soot(&self) -> f32 {
+        match self.stage {
+            Stage::Wreck => 1.0,
+            Stage::Fire => 0.3 * (self.fire / FUSE).min(1.0),
+            _ => 0.0,
+        }
+    }
+}
+
+impl Facts {
+    /// A lamp: front left, front right, rear left, rear right.
+    pub fn lamp(&self, i: usize) -> Vec3 {
+        let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+        let x = if self.wheels[1].x.abs() < 0.1 { 0.0 } else { self.size.x * 0.36 };
+        Vec3::new(x * side, self.belt * 0.66, self.z[if i < 2 { 1 } else { 0 }])
+    }
+    /// The middle of a window: front, rear, left, right.
+    pub fn pane(&self, i: usize) -> Vec3 {
+        let y = (self.belt + self.size.y) / 2.0;
+        let seat = self.seats[0].z;
+        match i {
+            0 => Vec3::new(0.0, y, seat + 0.7),
+            1 => Vec3::new(0.0, y, self.z[0] * 0.6),
+            _ => Vec3::new(self.size.x * if i == 2 { 0.42 } else { -0.42 }, y, seat),
+        }
+    }
+}
+
+/// A car's skin (128 × 128 RGBA, see `Model`) after what broke: dark lamps, white cracks and holes for glass, soot. The left and
+/// the right side share one picture, so a broken side window shows on both.
+pub fn worn_skin(skin: &[u8], damage: &Damage) -> Vec<u8> {
+    const W: usize = 128;
+    let mut out = skin.to_vec();
+    if skin.len() != W * W * 4 {
+        return out;
+    }
+    let soot = damage.soot();
+    for (i, p) in out.chunks_exact_mut(4).enumerate() {
+        let (x, y) = (i % W, i / W);
+        // Side, top, front and back views, as `tools/convert-cars.mjs` lays them out.
+        let (view, u, v) = match (x, y) {
+            (_, ..42) => (2, x, y),
+            (_, ..84) => (4, x, y - 42),
+            (..64, _) => (0, x, y - 84),
+            _ => (1, x - 64, y - 84),
+        };
+        let glass = p[3] == 255 && p[2] > p[0] + 12 && p[2] < 110 && p[0] < 80;
+        if glass {
+            let broken = match view {
+                4 => damage.glass[if u >= 64 { 0 } else { 1 }],
+                2 => damage.glass[2] || damage.glass[3],
+                end => damage.glass[end],
+            };
+            if broken {
+                // A star of cracks round a hole, in every pane.
+                let (a, b) = (u as i32 % 14 - 7, v as i32 % 12 - 6);
+                let hole = a.abs() + b.abs() < 6;
+                let crack = a == 0 || b == 0 || a == b || a == -b;
+                p[..3].copy_from_slice(if hole {
+                    &[12, 13, 15]
+                } else if crack {
+                    &[186, 196, 204]
+                } else {
+                    &[70, 82, 94]
+                });
+            }
+        }
+        if (p[3] == 64 || p[3] == 32) && view < 2 {
+            // Picture left is the vehicle's right.
+            let lamp = view * 2 + usize::from(u < 32);
+            if damage.lamps[lamp] {
+                p.copy_from_slice(&[24, 24, 27, 255]);
+            }
+        }
+        if soot > 0.0 {
+            let patch = 0.72 + 0.28 * (((x * 7 + y * 13) % 11) as f32 / 10.0);
+            let k = soot * patch;
+            let base = if p[3] == 128 { [120.0; 3] } else { [p[0], p[1], p[2]].map(f32::from) };
+            let burnt = [30.0, 27.0, 25.0];
+            for c in 0..3 {
+                p[c] = (base[c] + (burnt[c] - base[c]) * k) as u8;
+            }
+            if soot > 0.9 {
+                p[3] = 255;
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{G, blast, facts};
+
+    #[test]
+    fn a_crash_costs_by_its_speed() {
+        let car = facts::of("mote_hatch");
+        let front = Vec3::new(0.5, 0.6, car.z[1]);
+        let mut d = Damage::default();
+        d.crash(car, front, Vec3::NEG_Z, 2.0);
+        assert!(d.health == 1.0 && d.dents.len() == 1, "a dent, nothing worse");
+        d.crash(car, front, Vec3::NEG_Z, 14.0);
+        let h = d.handling(car, 28);
+        assert!((0.6..0.9).contains(&d.health) && h.power < 0.85 && d.lamps[0] && !d.lamps[2], "{d:?}");
+        assert!(d.version >= 2 && d.shape() < d.health);
+        d.crash(car, front, Vec3::NEG_Z, 30.0);
+        assert!(d.glass[0] && d.dead() && d.handling(car, 28).power == 0.0);
+        d.repair();
+        assert!(d.shape() == 1.0 && d.dents.is_empty() && d.handling(car, 3) == Handling::default());
+    }
+
+    #[test]
+    fn bullets_make_smoke_then_fire_then_a_blast_and_a_wreck() {
+        let car = facts::of("halden_suv");
+        let hood = Vec3::new(0.0, 0.7, car.z[1]);
+        let mut d = Damage::default();
+        let mut stages = vec![d.stage];
+        let mut shots = 0;
+        while !d.on_fire() {
+            d.shot(car, hood, Vec3::NEG_Z, 28.0);
+            shots += 1;
+            if stages.last() != Some(&d.stage) {
+                stages.push(d.stage);
+            }
+        }
+        assert_eq!(stages, [Stage::Clean, Stage::Light, Stage::Dark, Stage::Fire]);
+        assert!((12..40).contains(&shots), "{shots}");
+        let mut seconds = 0.0;
+        while !d.step(car, 0.0, 0.05).contains(&News::Exploded) {
+            seconds += 0.05;
+        }
+        assert!((seconds - FUSE).abs() < 0.2, "{seconds}");
+        assert!(d.stage == Stage::Wreck && d.shape() == 0.0 && d.soot() == 1.0);
+        assert!(d.shot(car, hood, Vec3::NEG_Z, 500.0).is_empty(), "nothing left to break");
+    }
+
+    #[test]
+    fn glass_only_breaks_a_leaking_tank_lights_and_a_save_keeps_the_shape() {
+        let car = facts::of("vireo_coupe");
+        let mut d = Damage::default();
+        assert!(matches!(d.shot(car, Vec3::new(1.0, 1.05, 0.0), Vec3::NEG_X, 30.0)[..], [News::Glass(_)]));
+        assert!(d.glass == [false, false, true, false] && d.health == 1.0);
+        let rear = car.tank.with_z(car.z[0]);
+        assert!(d.shot(car, rear, Vec3::Z, 30.0).contains(&News::Leaking) && d.leaking());
+        assert!(d.shot(car, rear, Vec3::Z, 30.0).contains(&News::Fire) && d.on_fire());
+
+        let car = facts::of("mote_hatch");
+        for shape in [1.0, 0.9, 0.55, 0.2] {
+            let d = Damage::used(car, shape);
+            assert!((d.shape() - shape).abs() < 0.002 && !d.on_fire() && !d.dead(), "{shape}: {}", d.shape());
+        }
+    }
+
+    #[test]
+    fn blasts_fade_with_distance_and_light_only_the_next_car() {
+        assert!(blast::strength(1.0, 1.0) == 1.0 && blast::strength(10.0, 1.0) == 0.0);
+        let car = facts::of("mote_hatch");
+        let hit = |x: f32| {
+            let mut d = Damage::default();
+            d.blast(car, Vec3::new(x, 0.5, 0.0), blast::strength(x - 1.0, 1.0));
+            d
+        };
+        assert!(hit(2.5).on_fire() && !hit(7.0).on_fire() && hit(7.0).health < 1.0 && hit(12.0) == Damage::default());
+        let up = blast::throw(Vec3::ZERO, Vec3::X * 3.0, 1.0, Some(1135.0));
+        assert!(up.x > 3.0 && up.y * up.y / (2.0 * G) < 2.0, "{up}");
+    }
+
+    #[test]
+    fn the_skin_shows_what_broke() {
+        let mut skin = vec![0u8; 128 * 128 * 4];
+        // One lamp on each side of the front view, one pane on the side view.
+        for (x, y, p) in [(10, 100, [246, 240, 214, 64]), (54, 100, [246, 240, 214, 64]), (66, 12, [42, 54, 70, 255])] {
+            skin[(y * 128 + x) * 4..][..4].copy_from_slice(&p);
+        }
+        let mut d = Damage::default();
+        assert_eq!(worn_skin(&skin, &d), skin);
+        d.lamps[0] = true;
+        d.glass[2] = true;
+        let worn = worn_skin(&skin, &d);
+        let alpha = |x: usize, y: usize| worn[(y * 128 + x) * 4 + 3];
+        // The vehicle's left is on the right of the front view.
+        assert!(alpha(54, 100) == 255 && alpha(10, 100) == 64);
+        assert_ne!(worn[(12 * 128 + 66) * 4], 42);
+    }
+}
