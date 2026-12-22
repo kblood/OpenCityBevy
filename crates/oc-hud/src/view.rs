@@ -118,12 +118,14 @@ pub enum Icon {
     Work,
     /// A ramp to jump, or a race against the clock.
     Sport,
+    /// Bicycles for everybody.
+    Bicycle,
     /// Where helicopters land. Only the big map has it; the ground there has the same colour.
     Pad,
     /// The player's own marker.
     Marker,
 }
-pub const ICONS: [(Icon, &str); 16] = [
+pub const ICONS: [(Icon, &str); 17] = [
     (Icon::Mission, "Mission"),
     (Icon::Goal, "Goal"),
     (Icon::Shop, "Shop"),
@@ -138,6 +140,7 @@ pub const ICONS: [(Icon, &str); 16] = [
     (Icon::Home, "Home"),
     (Icon::Work, "Work"),
     (Icon::Sport, "Jump or race"),
+    (Icon::Bicycle, "Bicycles"),
     (Icon::Pad, "Helipad"),
     (Icon::Marker, "Marker"),
 ];
@@ -159,7 +162,7 @@ impl Icon {
             Icon::Event | Icon::Home => 4,
             Icon::Shop | Icon::Garage | Icon::Work => 5,
             Icon::Air | Icon::Sport => 6,
-            Icon::Bus => 7,
+            Icon::Bus | Icon::Bicycle => 7,
             Icon::Pad => 8,
         }
     }
@@ -203,6 +206,7 @@ pub fn draw_icon(c: &mut Canvas, x: i32, y: i32, icon: Icon) {
         Icon::Home => (["ooooooo", "o#o#o#o", "o#####o", "o#ooo#o", "o#o#o#o", "o#####o", "ooooooo"], [240, 238, 226, 255]),
         Icon::Work => ([".ooooo.", ".o###o.", "oo#o#oo", "o#####o", "ooo#ooo", "o#####o", "ooooooo"], [178, 150, 255, 255]),
         Icon::Sport => (["ooooo..", "o###ooo", "o#####o", "o###ooo", "o#ooo..", "o#o....", "ooo...."], [95, 200, 232, 255]),
+        Icon::Bicycle => (["ooooooo", "oo#o##o", "oo###oo", "ooo#ooo", "###o###", "#o#o#o#", "###o###"], [120, 232, 160, 255]),
         Icon::Pad => (["#######", "#o###o#", "#o###o#", "#ooooo#", "#o###o#", "#o###o#", "#######"], PAD_INK),
         Icon::Marker => (["...o...", "..o#o..", ".o###o.", "o##o##o", ".o###o.", "..o#o..", "...o..."], ROUTE_MARKER),
     };
@@ -519,6 +523,8 @@ pub struct WheelShown {
     pub at: usize,
     /// What lies in each field, and whether there is anything to take.
     pub fields: [(&'static str, bool); 8],
+    /// The key of each field. The HUD puts the player's own there.
+    pub keys: [String; 8],
     /// The weapon pointed at, its rounds, and how to get at the next one in the same field.
     pub name: String,
     pub count: String,
@@ -767,13 +773,16 @@ fn draw_wheel(c: &mut Canvas, a: Area, s: &WheelShown) {
         let p = Area::new(mid.0 - plate / 2, mid.1 - HIGH / 2, plate, HIGH);
         c.rect(p, PANEL);
         c.frame(p, if i == s.at { AMBER } else { DARK });
-        let text = cut(name, plate - 6);
+        let key = cut(&s.keys[i], plate / 3);
+        let left = if key.is_empty() { 0 } else { width(&key) + 4 };
+        c.text(p.x + 3, p.y + 2, &key, 1, DIM);
+        let text = cut(name, plate - 6 - left);
         let ink = match (i == s.at, there) {
             (true, true) => AMBER,
             (_, true) => WHITE,
             _ => FAINT,
         };
-        c.text(mid.0 - width(&text) / 2, p.y + 2, &text, 1, ink);
+        c.text(p.x + left + (plate - left - width(&text)) / 2, p.y + 2, &text, 1, ink);
     }
     let room = a.w - 2 * plate - 6;
     for (i, (text, ink)) in [(&s.name, WHITE), (&s.count, AMBER), (&s.hint, DIM)].into_iter().enumerate() {

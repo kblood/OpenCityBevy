@@ -18,7 +18,10 @@ pub struct Model {
 
 const NORMAL: Driving = Driving { headway: 1.05, gap: 1.8, accel: 2.2, brake: 3.2 };
 
-pub const MODELS: [Model; 17] = [
+/// How those pedal who ride a bicycle.
+const PEDALLING: Driving = Driving { headway: 0.9, gap: 1.2, accel: 1.1, brake: 2.6 };
+
+pub const MODELS: [Model; 19] = [
     Model { id: "mote_hatch", half: (1.0, 2.03), wheelbase: 2.55, politeness: 0.28, pace: 1.0, driving: NORMAL, share: [46.0, 38.0, 52.0] },
     Model {
         id: "vireo_coupe",
@@ -157,7 +160,13 @@ pub const MODELS: [Model; 17] = [
         driving: Driving { headway: 1.0, gap: 1.8, accel: 2.2, brake: 3.2 },
         share: [6.0, 24.0, 1.5],
     },
+    // The bicycles come last, and by their own number: see [`cycle`].
+    Model { id: "tallow_city", half: (0.31, 0.9), wheelbase: 1.08, politeness: 1.0, pace: 1.0, driving: PEDALLING, share: [0.0; 3] },
+    Model { id: "tallow_sprint", half: (0.26, 0.85), wheelbase: 1.0, politeness: 1.0, pace: 1.0, driving: PEDALLING, share: [0.0; 3] },
 ];
+/// The first bicycle, and how fast each of them goes at most, m/s.
+const CYCLES: usize = 17;
+const CYCLE_PACE: [f32; 2] = [4.8, 7.2];
 pub const TAXI: &str = "city_taxi";
 /// Where people wait for a taxi: the city's end of the road to the airfield, and the two motels.
 pub const RANKS: [Vec2; 3] = [Vec2::new(-624.0, 0.0), Vec2::new(-360.8, -187.2), Vec2::new(-88.8, -187.2)];
@@ -190,6 +199,21 @@ pub fn pick(district: &str, rank: bool, roll: f32) -> usize {
     0
 }
 
+/// Is this model a bicycle?
+pub fn cycle(model: usize) -> bool {
+    model >= CYCLES
+}
+
+/// A bicycle for a street; one in three is a racer.
+pub fn pick_cycle(roll: f32) -> usize {
+    CYCLES + usize::from(roll > 0.66)
+}
+
+/// How fast this model may go where the street allows `limit`.
+pub fn limit(model: usize, limit: f32) -> f32 {
+    if cycle(model) { limit.min(CYCLE_PACE[model - CYCLES]) } else { limit }
+}
+
 /// The model with this id; an unknown one drives like the first.
 pub fn find(id: &str) -> usize {
     MODELS.iter().position(|m| m.id == id).unwrap_or(0)
@@ -208,6 +232,15 @@ mod tests {
         assert!(taxis("corridor", true) > town && taxis("suburb", true) > town);
         let taxi = find(TAXI);
         assert!(MODELS[taxi].id == TAXI && paint(taxi, 0) == paint(taxi, 5) && paint(0, 0) == PAINTS[0]);
+    }
+
+    #[test]
+    fn bicycles_are_never_among_the_cars() {
+        assert!((0..1000).all(|i| !cycle(pick("downtown", false, i as f32 / 1000.0))));
+        let ids = [0.0, 0.5, 0.7, 0.99].map(|roll| MODELS[pick_cycle(roll)].id);
+        assert_eq!(ids, ["tallow_city", "tallow_city", "tallow_sprint", "tallow_sprint"]);
+        assert!(MODELS.iter().enumerate().all(|(i, m)| cycle(i) == m.id.starts_with("tallow_")));
+        assert_eq!((limit(0, 17.9), limit(17, 17.9), limit(17, 3.0)), (17.9, 4.8, 3.0));
     }
 
     #[test]

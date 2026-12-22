@@ -66,6 +66,19 @@ pub fn caw() -> Vec<f32> {
     })
 }
 
+/// A hawk, high up: one long, hoarse cry that falls.
+pub fn hawk_cry() -> Vec<f32> {
+    let mut dice = Chance(343);
+    let (mut phase, mut breath) = (0.0, 0.0);
+    make(1.15, |t| {
+        breath += (dice.unit() * 2.0 - 1.0 - breath) * 0.7;
+        let hz = 2300.0 + 750.0 * (t / 0.09).min(1.0) - 1050.0 * (t - 0.12).max(0.0);
+        let p = step(&mut phase, hz * (1.0 + 0.012 * (TAU * 58.0 * t).sin()));
+        let rasp = 0.72 + 0.28 * (TAU * 105.0 * t).sin();
+        ((p.sin() + 0.4 * (2.0 * p).sin()) * 0.36 * rasp + breath * 0.14) * hill(t, 1.15, 0.04, 0.55)
+    })
+}
+
 /// A parrot, twice: harsh and high.
 pub fn squawk() -> Vec<f32> {
     let mut dice = Chance(342);
@@ -112,7 +125,7 @@ mod tests {
 
     #[test]
     fn every_voice_is_loud_enough_and_ends_softly() {
-        for (i, voice) in [chirp, birdsong, caw, squawk, quack, hoot].into_iter().enumerate() {
+        for (i, voice) in [chirp, birdsong, caw, hawk_cry, squawk, quack, hoot].into_iter().enumerate() {
             let wave = voice();
             let peak = wave.iter().fold(0.0f32, |m, s| m.max(s.abs()));
             let offset = wave.iter().sum::<f32>() / wave.len() as f32;

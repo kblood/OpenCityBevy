@@ -6,17 +6,18 @@
 mod buses;
 mod ferries;
 mod riders;
+mod shifts;
 #[cfg(test)]
 mod tests;
 mod trams;
 
 use crate::{
     bus::{HALF, Other, Rig, Run},
-    chance, ferry, flat,
+    chance, depot, ferry, flat,
     lines::{self, LINES, Place},
     roads::{Roads, Route, Rule},
     tram,
-    wants::{Block, Blocks, Hangline, Lights},
+    wants::{AskWork, Block, Blocks, Elsewhere, Hangline, Lights, Work, WorkGoal},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_city::collide::Obb;
@@ -41,6 +42,9 @@ impl Plugin for TransitPlugin {
     fn build(&self, app: &mut App) {
         let think = (
             observe,
+            shifts::stands,
+            shifts::begin,
+            shifts::work,
             buses::dispatch,
             riders::queue,
             riders::aboard,
@@ -50,13 +54,14 @@ impl Plugin for TransitPlugin {
             ferries::tickets,
             leave,
         );
+        app.init_resource::<Elsewhere>().init_resource::<Work>().init_resource::<WorkGoal>().add_message::<AskWork>();
         app.init_resource::<Office>().init_resource::<Lights>().init_resource::<Hangline>().add_message::<Blocks>().add_systems(
             Update,
             (
                 think.chain().in_set(Phase::Think),
                 (buses::drive, trams::carry).in_set(Phase::Move),
-                (riders::hear, ferries::hear).chain().in_set(Phase::React),
-                blips.in_set(Phase::Show),
+                (riders::hear, shifts::hear, ferries::hear).chain().in_set(Phase::React),
+                (blips, shifts::mark).chain().in_set(Phase::Show),
             )
                 .run_if(resource_exists::<Town>),
         );
@@ -117,6 +122,8 @@ struct Coach {
     empty: bool,
     /// Somebody waits for it: it may appear in view.
     called: bool,
+    /// The player drives in its place. It gets no body, and loses the one it has as soon as nobody looks.
+    off: bool,
 }
 
 /// Somebody at a stop.
@@ -172,6 +179,7 @@ struct Office {
     count: u32,
     /// The player has been told about the first stop.
     told: bool,
+    duty: shifts::Duty,
 }
 impl Office {
     fn seed(&mut self) -> u32 {
@@ -190,7 +198,15 @@ impl Office {
         for (line, (l, route)) in LINES.iter().zip(&routes).enumerate() {
             for n in 0..l.buses {
                 let seed = self.seed();
-                self.fleet.push(Coach { run: Run::new(line, n, l.buses, route), seed, real: None, away: 0.0, empty: false, called: false });
+                self.fleet.push(Coach {
+                    run: Run::new(line, n, l.buses, route),
+                    seed,
+                    real: None,
+                    away: 0.0,
+                    empty: false,
+                    called: false,
+                    off: false,
+                });
             }
         }
         self.routes = routes;
@@ -254,7 +270,7 @@ fn observe(
             Ok(routes) => {
                 p.open(routes, &mut lights);
                 hang.open = true;
-                for (key, list) in tram::blocks().into_iter().chain(ferry::blocks()) {
+                for (key, list) in tram::blocks().into_iter().chain(ferry::blocks()).chain(depot::blocks()) {
                     // The lamps are drawn apart, so that they glow.
                     blocks.write(Blocks { key, blocks: list.iter().filter(|s| !s.lit).map(piece).collect() });
                 }

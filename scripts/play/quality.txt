@@ -1,0 +1,72 @@
+# What the quality is worth, and that nobody sees it change: the same place downtown at noon in Low, Middle and High, each filled
+# anew, with the people and cars there, the frames, and what the people and the traffic cost; then High goes down to Low while the
+# player looks on; and the row in the settings. Under three minutes. In a run like this the quality never changes by itself.
+#   node scripts/smoke.mjs --play scripts/play/quality.txt --limit 200 --out test-results/quality
+wait 2
+tap backspace 3
+title off
+guard
+weather clear
+hour 12
+
+# ---- the three steps in one place; far off in between, so that each begins with an empty street
+quality 0
+place -252 -265 -20
+wait 1.5
+place 126 84 -90
+wait 8
+state
+shot quality-1-low
+frames 6 quality-low
+costs 3 people
+costs 3 traffic
+quality 1
+place -252 -265 -20
+wait 1.5
+place 126 84 -90
+wait 8
+state
+shot quality-2-middle
+frames 6 quality-middle
+costs 3 people
+costs 3 traffic
+quality 2
+place -252 -265 -20
+wait 1.5
+place 126 84 -90
+wait 8
+state
+shot quality-3-high
+frames 6 quality-high
+costs 3 people
+costs 3 traffic
+
+# ---- down to Low before the player's eyes: whoever is in the picture stays in it or walks out of it; the count falls behind the back
+turn -90 0
+wait 0.3
+shot quality-4-before
+quality 0
+wait 0.7
+shot quality-5-at-once
+wait 3
+shot quality-6-soon
+wait 12
+state
+turn 90 0.05
+wait 0.4
+shot quality-7-behind
+
+# ---- the row in the settings: chosen by hand, then Auto with what it has come to
+tap escape
+wait 0.4
+tap up 6
+tap enter
+wait 0.4
+tap enter
+wait 0.4
+tap down
+wait 0.4
+shot quality-8-by-hand
+tap left
+wait 0.4
+shot quality-9-auto

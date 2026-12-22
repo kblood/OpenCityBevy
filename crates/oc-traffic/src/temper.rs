@@ -69,9 +69,40 @@ impl Rest {
     }
 }
 
+/// Somebody behind the car blows the horn at it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Honked {
+    /// Gets on with it.
+    MovesOn,
+    /// Says through the window what they think of it.
+    Shouts,
+    HonksBack,
+    Shrugs,
+}
+pub fn honked_at(roll: f32, at_light: bool) -> Honked {
+    // Nobody drives through a red light for a horn.
+    let [moves, shouts, honks] = if at_light { [0.0, 0.45, 0.75] } else { [0.5, 0.7, 0.85] };
+    if roll < moves {
+        Honked::MovesOn
+    } else if roll < shouts {
+        Honked::Shouts
+    } else if roll < honks {
+        Honked::HonksBack
+    } else {
+        Honked::Shrugs
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_horn_moves_some_drivers_but_none_at_a_red_light() {
+        use Honked::*;
+        assert_eq!([0.2, 0.6, 0.8, 0.95].map(|r| honked_at(r, false)), [MovesOn, Shouts, HonksBack, Shrugs]);
+        assert_eq!([0.0, 0.6, 0.8].map(|r| honked_at(r, true)), [Shouts, HonksBack, Shrugs]);
+    }
 
     #[test]
     fn drivers_differ_and_only_hard_hits_wreck() {

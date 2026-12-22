@@ -308,7 +308,7 @@ fn depots(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
             desk.troupe.car(Job::Depot, new, st);
         }
 
-        let busy = desk.work.is_some() || desk.story.is_some();
+        let busy = desk.work.is_some() || desk.story.is_some() || desk.replay.is_some();
         let sent = desk.sent == Some(n);
         if busy {
             desk.sent = None;

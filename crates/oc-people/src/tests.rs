@@ -2,7 +2,7 @@ use crate::{
     crowd::{Crowd, Seen},
     lights::{Car, Lamp, may_cross, own_cycle},
     mind::*,
-    population::{Eye, FULL, Piles, Population, wanted},
+    population::{Eye, FULL, LEVELS, Piles, Population, wanted},
     streets::*,
     temper::*,
     trouble::{AIMED, BLOCK, IMPACT, MOST, SHOT, Trouble},
@@ -176,7 +176,7 @@ impl Sim {
         self.crowd.alarm(self.now, &self.solids, &self.streets, fright, at, 0.0, by, 80.0);
     }
     fn crime(&mut self, by: Id, victim: Option<Id>, at: Vec2, loud: bool) {
-        self.crowd.crime(self.now, &self.solids, &Seen { number: 1, by, victim, at, y: 0.0, grave: 5, talk: 3.6, loud });
+        self.crowd.crime(self.now, &self.solids, &Seen { number: 1, by, victim, at, y: 0.0, grave: 5, talk: 3.6, loud, trifle: false });
     }
     fn doing(&self, id: Id) -> Doing {
         self.crowd.get(id).unwrap().doing
@@ -543,6 +543,25 @@ fn nobody_calls_about_what_nobody_saw() {
     assert_eq!(s.crowd.minds.iter().filter(|m| m.call.is_some()).count(), 2);
 }
 
+/// The same street, a bicycle and a car: whoever stands far off tells of the car only.
+#[test]
+fn few_people_call_about_a_bicycle() {
+    let (mut near, mut far, mut cars) = (0, 0, 0);
+    for seed in 0..40 {
+        for (x, trifle, calls) in [(43.0, true, &mut near), (52.0, true, &mut far), (43.0, false, &mut cars)] {
+            let mut s = Sim::new();
+            let id = s.add(Vec2::new(x, 9.5), |m| m.sort == Sort::Shopper, false);
+            s.crowd.get_mut(id).unwrap().luck = Luck(seed * 977 + 5);
+            let at = Vec2::new(35.0, 11.5);
+            let theft = Seen { number: 1, by: HERO, victim: None, at, y: 0.0, grave: 2, talk: 3.4, loud: false, trifle };
+            s.crowd.crime(s.now, &s.solids, &theft);
+            *calls += s.crowd.minds.iter().filter(|m| m.call.is_some()).count();
+        }
+    }
+    assert_eq!(far, 0);
+    assert!((8..=30).contains(&near) && cars > near, "{near} near, {cars} for a car");
+}
+
 #[test]
 fn held_up_people_pay_or_fight() {
     let mut s = Sim::new();
@@ -648,6 +667,38 @@ fn people_jump_aside_for_a_car() {
 }
 
 #[test]
+fn who_is_in_front_of_a_horn_steps_aside_and_others_stay() {
+    // A car on the pavement: two before it, then one across the road, one behind it and one far ahead.
+    let car = (Vec2::new(18.0, 8.5), Vec2::X);
+    let mut s = Sim::new();
+    let places = [Vec2::new(27.0, 9.1), Vec2::new(30.0, 7.9), Vec2::new(27.0, -8.5), Vec2::new(13.0, 8.5), Vec2::new(45.0, 8.5)];
+    let ids = places.map(|at| s.sort(at, Sort::Regular));
+    s.crowd.honked(s.now, &s.streets, car.0, car.1);
+    let steps = ids.map(|id| matches!(s.doing(id), Doing::BackOff(_)));
+    assert_eq!(steps, [true, true, false, false, false]);
+    let says = |s: &Sim| s.crowd.deeds.iter().filter(|d| matches!(d, Deed::Says { line: Speech::Honked(_), .. })).count();
+    assert_eq!(says(&s), 1, "one of them says something");
+    // Again at once: nobody begins anew, and nobody repeats themselves.
+    s.crowd.honked(s.now + 0.5, &s.streets, car.0, car.1);
+    assert_eq!(says(&s), 1);
+    s.run(1.8);
+    let (a, b) = (s.at(ids[0]), s.at(ids[1]));
+    assert!(a.y > 9.7 && b.y < 7.3, "each to their own side: {a} {b}");
+}
+
+#[test]
+fn who_stands_in_the_road_walks_off_it_at_a_horn() {
+    let mut s = Sim::new();
+    let id = s.sort(Vec2::new(30.0, 1.0), Sort::Regular);
+    let now = s.now;
+    s.crowd.get_mut(id).unwrap().start(Doing::Look(Vec2::new(18.0, 0.0)), now, 60.0);
+    s.crowd.honked(now, &s.streets, Vec2::new(18.0, 0.0), Vec2::X);
+    assert_eq!(s.doing(id), Doing::Walk);
+    s.run(4.0);
+    assert!(!s.streets.on_road(s.at(id), 0.0), "still at {}", s.at(id));
+}
+
+#[test]
 fn fewer_at_night_and_in_rain() {
     assert!(out_walking(12.0, 0.0) > 0.98);
     assert!((0..24).all(|h| out_walking(h as f32, 0.0) >= out_walking(2.0, 0.0) - 0.05));
@@ -698,6 +749,39 @@ fn people_come_and_go_unseen() {
         s.now += 0.5;
     }
     assert!(s.crowd.minds.len() < full * 3 / 4, "{} at night, {full} by day", s.crowd.minds.len());
+}
+
+/// A lower quality takes people away behind the player's back only, and a higher one brings them the same way.
+#[test]
+fn the_quality_changes_the_crowd_unseen() {
+    let mut s = Sim::new();
+    s.player = Player { at: Vec2::new(70.0, 8.5), on_foot: true, ..s.player };
+    let eye = Eye { at: Vec3::new(66.0, 2.0, 8.5), forward: Vec3::X };
+    let mut population = Population::new(5);
+    let mut run = |s: &mut Sim, full: f32, steps: u32, dt: f64, watched: bool| {
+        population.full = full;
+        for _ in 0..steps {
+            let before: Vec<(Id, Vec2, f32)> = s.crowd.minds.iter().map(|m| (m.id, m.at, m.y)).collect();
+            let scene =
+                Scene { now: s.now, hour: 12.0, rain: 0.0, solids: &s.solids, cars: &[], others: &[], player: s.player, lamps: &[] };
+            for b in population.step(&mut s.crowd, &scene, &s.streets, &eye) {
+                assert!(!watched || eye.misses(&s.solids, b.at, b.y), "{b:?} comes in sight");
+                let id = s.now.to_bits() ^ u64::from(b.seed);
+                s.crowd.add(Mind::new(id, b.seed, b.criminal, b.at, b.y, b.link, s.now));
+            }
+            for (id, at, y) in before {
+                let far = at.distance(s.player.at) > 40.0;
+                assert!(s.crowd.has(id) || far && eye.misses(&s.solids, at, y), "somebody at {at} goes in sight");
+            }
+            s.now += dt;
+        }
+        s.crowd.minds.iter().filter(|m| !m.criminal).count()
+    };
+    let usual = run(&mut s, FULL, 60, 1.0 / 30.0, false);
+    let low = run(&mut s, LEVELS[0], 60, 0.5, true);
+    let high = run(&mut s, LEVELS[2], 120, 0.5, true);
+    note(format!("{usual} people, {low} in low and {high} in high quality"));
+    assert!(usual > 75 && low as f32 <= LEVELS[0] * 1.1 + 1.0 && low > 40 && high > usual, "{usual}, {low}, {high}");
 }
 
 /// Newcomers appear outside of a fight, there are fewer of them, and the street fills again bit by bit.

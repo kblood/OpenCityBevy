@@ -1,6 +1,6 @@
 //! All birds near the player: who lives where, who comes and goes unseen, and what frightens them.
 //!
-//! What it costs is bounded: at most [`FLOCKS`] flocks that sit, one group of each other sort, and so never more than about 200
+//! What it costs is bounded: at most [`Aviary::flocks`] flocks that sit, one group of each other sort, and so never more than about 200
 //! birds; most of the time there are thirty. Who comes and goes is looked at every [`PLAN`] steps, and each group looks round for
 //! people and cars in one step out of four.
 
@@ -25,6 +25,8 @@ pub const STEP: f32 = 1.0 / 30.0;
 const PLAN: u32 = 24;
 /// Most flocks that sit somewhere.
 pub const FLOCKS: usize = 6;
+/// The same for the low, the middle and the high quality.
+pub const LEVELS: [usize; 3] = [3, FLOCKS, 8];
 /// Somebody who comes on foot finds a tree nearer than this as it is: no flock settles in it.
 const NEAR: f32 = 16.0;
 /// Frightened again and again, a group minds it less and less, up to so many times; it forgets one of them in a minute.
@@ -142,6 +144,8 @@ fn room(solids: &World, p: Vec2) -> Option<Vec3> {
 #[derive(Clone, Debug)]
 pub struct Aviary {
     groups: Vec<Group>,
+    /// One of [`LEVELS`]. A flock that is one too many stays until the player is far off.
+    pub flocks: usize,
     luck: Luck,
     throat: Throat,
     /// Steps since the start, and the seconds they make.
@@ -166,7 +170,18 @@ impl Default for Aviary {
 impl Aviary {
     pub fn new(seed: u64) -> Aviary {
         let (groups, throat) = (Vec::new(), Throat(0.0));
-        Aviary { groups, luck: Luck(seed), throat, tick: 0, time: 0.0, seen_from: None, flyers: Vec::new(), vee: None, temper: 6.0 }
+        Aviary {
+            groups,
+            flocks: FLOCKS,
+            luck: Luck(seed),
+            throat,
+            tick: 0,
+            time: 0.0,
+            seen_from: None,
+            flyers: Vec::new(),
+            vee: None,
+            temper: 6.0,
+        }
     }
 
     /// How many groups there are now.
@@ -289,7 +304,7 @@ impl Aviary {
         // Flocks that sit. The kinds that are not here yet come first.
         let mut here: Vec<(usize, Kind)> = self.groups.iter().filter_map(Group::sits).collect();
         let owned = eyrie(places);
-        while here.len() < FLOCKS {
+        while here.len() < self.flocks {
             let mut best: Option<(u32, usize, Kind, usize)> = None;
             for (i, site) in places.sites.iter().enumerate() {
                 let far = s.far(site.at);

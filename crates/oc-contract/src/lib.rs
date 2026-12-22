@@ -59,6 +59,23 @@ pub struct Weather {
     pub wind: Vec2,
 }
 
+/// How full the city may be: 0 low, 1 middle, 2 high. Core copies the quality from the settings, and it can change at any time.
+/// Whoever fills the streets, the sky or the sea keeps to it, and lets the ones too many go where nobody looks. People of missions
+/// and side stories, police, rescuers and soldiers are never fewer.
+#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Plenty(pub u8);
+impl Default for Plenty {
+    fn default() -> Plenty {
+        Plenty(1)
+    }
+}
+impl Plenty {
+    /// The one for this level, of low, middle and high.
+    pub fn of<T: Copy>(self, each: [T; 3]) -> T {
+        each[self.0.min(2) as usize]
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Action {
     EnterCar,
@@ -99,6 +116,8 @@ pub enum Action {
     RadioLast,
     /// Held: the weapon wheel is open.
     Wheel,
+    /// A number key: 1 to 8 are the fields of the weapon wheel in their order, 9 is what was in the hand before.
+    Weapon(u8),
 }
 
 /// The player's input this frame, written in `Phase::Input` by the bindings.
@@ -233,6 +252,8 @@ pub enum BlipIcon {
     Work,
     /// A ramp to jump, or the start or next gate of a time trial.
     Sport,
+    /// Bicycles for everybody stand there.
+    Bicycle,
 }
 
 /// The one-line hint ("F  GET IN"). Rebuilt each frame: cleared by core before `Think`; the highest rank is shown.
@@ -461,6 +482,10 @@ impl Vehicle {
     pub fn for_hire(&self) -> bool {
         self.model == "city_taxi" && self.shape > 0.0 && self.seats[0].is_some() && self.seats[1..].iter().all(Option::is_none)
     }
+    /// A bicycle: no engine, no fuel, no plate.
+    pub fn pedalled(&self) -> bool {
+        self.model.starts_with("tallow_")
+    }
 }
 /// On a [`Vehicle`] that is neither a car nor a bike. Its own system moves it, and answers who gets in and out.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
@@ -639,6 +664,65 @@ pub enum Spoken {
     /// Everybody else, and the radio: forgotten when late.
     Street,
 }
+/// Somebody says something with their voice. Answered by sound, which has a few recorded lines for each [`Cue`] and picks one that
+/// the person has not just said; what cannot be heard is left out. A caption, if there is to be one, is a [`Say`] beside it in the
+/// same frame. Without this message sound looks for the speaker of a `Say` by itself, and may take the wrong one of two.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Utter {
+    pub who: Entity,
+    pub what: Cue,
+}
+/// What a voice means to say.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Cue {
+    // Calm.
+    Hello,
+    ShopHello,
+    /// To somebody who begins to talk: "Yes? What is it?"
+    Yes,
+    Rain,
+    Thanks,
+    NoIdea,
+    /// Does not want to talk.
+    Refuses,
+    Goodbye,
+    /// Goes, and not as a friend.
+    Leaves,
+    Insulted,
+    /// "What are you looking at?"
+    Stare,
+    /// "Are you following me?"
+    Followed,
+    /// "Aren't you the one they're looking for?"
+    Wanted,
+    CallsPolice,
+    // Loud.
+    Bumped,
+    /// A car has just missed them.
+    NearMiss,
+    /// Sees a weapon in somebody's hand.
+    Armed,
+    /// Has seen a crime.
+    Shocked,
+    Threat,
+    Defies,
+    /// Gives what is asked for.
+    Surrenders,
+    LeaveMe,
+    Help,
+    Panic,
+    Carjacked,
+    Pain,
+    // Orders.
+    MoveAlong,
+    Stop,
+    Hands,
+    Ground,
+    Drop,
+    Arrest,
+    LastWarning,
+    OfficerDown,
+}
 /// Answered by sound. `at` is `None` for sounds in the player's head, such as menu clicks.
 #[derive(Message, Clone, Debug)]
 pub struct PlaySound {
@@ -738,7 +822,16 @@ pub enum AlarmKind {
     Body,
     Blast,
     Siren,
+    /// Once for each time a horn is blown. For one at the wheel `by` is the car, not the driver.
     Horn,
+}
+/// The player whistled, on foot. A dog or a horse of theirs comes, others look up. From the game, once for each whistle.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Whistled {
+    pub by: Entity,
+    pub at: Vec3,
+    /// Heard this far.
+    pub reach: f32,
 }
 /// Somebody broke the law. The police system decides whether anyone saw it; a crime nobody saw gives no stars.
 #[derive(Message, Clone, Copy, Debug)]
@@ -793,6 +886,10 @@ impl Muffled {
         quiet.map_or(usual, |q| usual.min(q.0))
     }
 }
+
+/// On the player while the lamp on their gun burns. Whoever sees less far by night sees them as by day. Written by weapons.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Shines;
 
 /// Which big game the player may shoot just now, by [`Quarry::kind`]: with a licence, and below the limit. Written by hunting. While
 /// a kind is not in it, a shot only drives such an animal off. Whoever wants it inserts it with `init_resource`.

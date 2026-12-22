@@ -15,7 +15,7 @@
 //! - `meet [s]`: up to the nearest person in the street, until E would speak to them; `hitch [s]`: asks drivers who stand for a
 //!   ride until one takes the player along
 //! - `fight role n seconds`, `fire seconds [left|right|ahead]`
-//! - `near model metres [parked]`: sets the player down with a look at the nearest of these vehicles (`army_heli`, `roadblock` and `soldier` too,
+//! - `near model metres [parked|driven]`: sets the player down with a look at the nearest of these vehicles (`army_heli`, `roadblock` and `soldier` too,
 //!   `police:model` only if it is theirs, and `rescue:model` only if it was sent to help), `gaze model
 //!   seconds`: keeps looking at it, `flee metres`: sets the player down that far off or further, under a roof
 //! - `boot`: sets the player down behind their nearest car
@@ -83,7 +83,7 @@
 //!   `films on|off` (sequences, off until then), `film id` (plays one), `new-game` (as from the title page), `until film s` and
 //!   `until nofilm s` (one has begun, or is over),
 //!   `ending signed|burnt` (the story is over, as after loading such a save), `size 0|1|2` (the picture's, 0 the smallest),
-//!   `quality 0|1|2` (the light's and the weather's, 0 the cheapest), `lines on|off` (outlines)
+//!   `quality 0|1|2` (the light's, the weather's and how full the city is, 0 the cheapest), `lines on|off` (outlines)
 
 mod pilot;
 mod prowl;
@@ -623,7 +623,8 @@ impl Play {
     fn nearest(&self, w: &World, kind: &str) -> Option<Entity> {
         let good = |c: &&Wagon| {
             let free = c.vehicle.seats.iter().all(Option::is_none);
-            let normal = c.vehicle.shape > 0.3 && !c.lies && !self.shut_out.contains(&c.id) && c.half.x > 0.6;
+            let normal =
+                c.vehicle.shape > 0.3 && !c.lies && !self.shut_out.contains(&c.id) && (c.half.x > 0.6 || kind.starts_with("tallow_"));
             normal
                 && match kind {
                     "parked" => {
@@ -871,6 +872,15 @@ fn key(name: &str) -> Option<KeyCode> {
         (KeyW, "w"),
         (KeyX, "x"),
         (KeyZ, "z"),
+        (Digit1, "1"),
+        (Digit2, "2"),
+        (Digit3, "3"),
+        (Digit4, "4"),
+        (Digit5, "5"),
+        (Digit6, "6"),
+        (Digit7, "7"),
+        (Digit8, "8"),
+        (Digit9, "9"),
         (Comma, "comma"),
         (Period, "period"),
         (Escape, "escape"),
@@ -1454,7 +1464,8 @@ fn act(
         "near" | "gaze" => {
             let far = |b: &Body| b.at.distance(w.me.at);
             let parked = word(3) == "parked";
-            let of = |c: &&Wagon| named(c, word(1)) && watch::in_depot(c.at) == parked;
+            let ridden = |c: &Wagon| word(3) != "driven" || c.vehicle.seats[0].is_some();
+            let of = |c: &&Wagon| named(c, word(1)) && watch::in_depot(c.at) == parked && ridden(c);
             let body = |c: &Wagon| Body { at: c.at, yaw: c.yaw, velocity: c.velocity, half: c.half };
             let all = w.cars.iter().filter(of).map(body).chain(ships.iter().copied().filter(|_| word(1) == "army_heli"));
             let block = look.army.0.iter().find(|f| f.1 == oc_army::ROADBLOCK && word(1) == "roadblock");
@@ -1966,7 +1977,10 @@ fn act(
         // How fine the picture is made: 0, 1 or 2; and lines round things: `lines on`, `lines off`.
         "quality" => {
             let quality = number(1, 1.0).clamp(0.0, 2.0) as usize;
-            commands.queue(move |world: &mut bevy::prelude::World| world.resource_mut::<oc_hud::wants::Settings>().quality = quality);
+            commands.queue(move |world: &mut bevy::prelude::World| {
+                let mut settings = world.resource_mut::<oc_hud::wants::Settings>();
+                (settings.quality, settings.auto) = (quality, false);
+            });
             done = Some(true);
         }
         "lines" => {
@@ -2147,7 +2161,7 @@ fn act(
                 }
             }
         }
-        "set" | "sweep" | "lay" | "arm" | "stun" | "upto" | "regard" | "how" | "fell" | "helped" => {
+        "set" | "sweep" | "lay" | "arm" | "holds" | "stun" | "upto" | "regard" | "how" | "fell" | "helped" => {
             let mut range = std::mem::take(&mut play.range);
             done = range.go(play, &w, (&mut send, &mut shelf, &mut commands, &mut hands), &words, first, &mut place);
             play.range = range;
@@ -2238,6 +2252,7 @@ fn look_aside(play: Res<Play>, riders: Query<&Rider>, boats: Query<&Body>, mut g
     let out = Vec3::new(yaw.sin(), 0.2, yaw.cos()).normalize();
     let middle = middle + Vec3::Y * 0.25;
     game.eye.place = middle + out * (near + 1.1 * wide);
+    game.eye.own = None;
     (game.eye.yaw, game.eye.pitch) = ((-out.x).atan2(-out.z), out.y.asin());
     *view = View { eye: game.eye.place, forward: -out };
 }

@@ -39,6 +39,37 @@ pub struct Steer {
     pub stop: f32,
 }
 
+/// Something else has the player's goal line, such as a mission or a race: no shift begins, and one that runs is over. **Core writes it.**
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Elsewhere(pub bool);
+
+/// The player chose "Bus driver" among the jobs on the phone: it shows the way to the nearest bus, and ends a shift. **Core sends it.**
+#[derive(Message, Clone, Copy, Debug)]
+pub struct AskWork;
+
+/// What the player has to do at work in a bus. **Core shows** it as the goal line, with a mark on the map and a ring on the road, while
+/// nothing else has these.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct WorkGoal(pub Option<Aim>);
+#[derive(Clone, Debug, PartialEq)]
+pub struct Aim {
+    pub text: String,
+    pub at: Vec3,
+    /// Seconds until the bus is due.
+    pub left: Option<f32>,
+    /// Stops served, of how many.
+    pub count: Option<(u32, u32)>,
+}
+
+/// How the work stands, for the row on the phone. **Core reads it**, also so that nobody rings a driver at work.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Work {
+    pub on: bool,
+    /// On the right of the row.
+    pub right: String,
+    pub note: String,
+}
+
 // ---- for drawing --------------------------------------------------------------------------------------------------------
 
 /// On every bus of ours, also a stolen one: the line it shows. **Core draws** the number over the windscreen and beside the front door.

@@ -356,6 +356,33 @@ fn alone(kind: Kind, at: Vec3) -> Pets {
 }
 
 #[test]
+fn a_whistle_brings_a_stray_or_makes_it_bark_and_means_nothing_to_a_cat() {
+    let (scene, places) = (Scene::new(World::default(), Vec3::Y * 2.0), Places::default());
+    let mut pets = alone(Kind::Dog, Vec3::Z * 10.0);
+    let (mut came, mut barked) = (0, 0);
+    for _ in 0..16 {
+        let mut told = Told::default();
+        let p = &mut pets.list[0];
+        (p.body.at, p.mind, p.fear) = (Vec3::Z * 10.0, Mind::Rests(9.0), 0.0);
+        pets.whistled(Vec3::ZERO, &places, &mut told);
+        let barks = told.0.iter().any(|n| matches!(n, News::Sound { name: "bark", .. }));
+        let comes = matches!(pets.list[0].mind, Mind::Roams(to) if (to.length() - 1.7).abs() < 0.01);
+        assert!(barks != comes, "{:?}", pets.list[0].mind);
+        (came, barked) = (came + usize::from(comes), barked + usize::from(barks));
+        (0..steps(1.2)).for_each(|_| pets.step(&scene.senses(), &places, &mut told, STEP));
+    }
+    assert!(came > 0 && barked > 0, "{came} came, {barked} barked");
+    let p = &mut pets.list[0];
+    (p.mind, p.friend) = (Mind::Rests(9.0), 60.0);
+    pets.whistled(Vec3::ZERO, &places, &mut Told::default());
+    assert_eq!(pets.list[0].mind, Mind::Follows);
+    let (mut cat, mut told) = (alone(Kind::Cat, Vec3::Z * 3.0), Told::default());
+    let was = cat.list[0].mind;
+    cat.whistled(Vec3::ZERO, &places, &mut told);
+    assert!(cat.list[0].mind == was && told.0.is_empty());
+}
+
+#[test]
 fn a_stray_can_be_stroked_and_comes_along() {
     let mut scene = Scene::new(World::default(), Vec3::Y * 2.0);
     let (mut pets, mut told, places) = (alone(Kind::Dog, Vec3::Z * 10.0), Told::default(), Places::default());
@@ -670,6 +697,20 @@ fn pelicans_rest_between_moored_boats_but_not_beside_people() {
     assert!(kinds(&scene).is_empty(), "a boat comes in");
     scene.movers = vec![person(Vec3::new(637.0, -1.4, 55.0), Vec3::ZERO)];
     assert!(kinds(&scene).is_empty(), "somebody stands at the pile");
+}
+
+#[test]
+fn a_weak_machine_has_one_flock_of_a_kind() {
+    let scene = Scene::new(wild(vec![]), Vec3::ZERO);
+    let sites = [25.0, 45.0, 65.0, 85.0].map(|x| site(Class::Ground, Vec3::new(x, 0.0, 0.0)));
+    let places = Places { sites: sites.into(), ..Default::default() };
+    let flocks = |few| {
+        let mut birds = Birds::new(5);
+        birds.few = few;
+        (0..6).for_each(|_| birds.plan(&scene.senses(), &places, true));
+        birds.flocks.iter().filter(|f| f.kind == Kind::Pigeon).count()
+    };
+    assert_eq!((flocks(true), flocks(false)), (1, 3));
 }
 
 #[test]

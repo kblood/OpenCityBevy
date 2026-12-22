@@ -354,7 +354,8 @@ fn wheels(
     }
     *wait = PUFF_EVERY;
     near.clear();
-    near.extend(cars.iter().filter_map(|(body, pedals, car)| {
+    // A bicycle has no tailpipe, and its thin tyres throw nothing.
+    near.extend(cars.iter().filter(|(.., car)| !car.pedalled()).filter_map(|(body, pedals, car)| {
         let far = body.at.distance_squared(view.eye);
         let runs = car.lights || car.seats[0].is_some() || pedals.drive != 0.0 || body.velocity.length_squared() > 0.3;
         (runs && far < WHEELS_SEEN * WHEELS_SEEN).then_some((far, *body, *pedals))

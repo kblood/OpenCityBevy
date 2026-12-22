@@ -325,15 +325,15 @@ fn fishing(l: &mut Leisure, s: &mut Session, now: &Now, show: &mut Playing, out:
     }
 
     match news {
-        Some(fish::News::Thrown) => out.play("whoosh", hand, 0.5, 1.3),
+        Some(fish::News::Thrown) => out.play("cast", hand, 1.0, 1.0),
         Some(fish::News::Splash(p)) => {
             splash(p, 0.3, out);
-            out.play("drip", p, 0.8, 0.8);
+            out.play("plop", p, 1.0, 1.0);
         }
-        Some(fish::News::Twitch(p)) => out.play("drip", p, 0.35, 1.2),
+        Some(fish::News::Twitch(p)) => out.play("plop", p, 0.4, 1.25),
         Some(fish::News::Bite(p)) => {
             splash(p, 0.5, out);
-            out.play("plunge", place, 0.6, 1.5);
+            out.play("plop", p, 1.0, 0.85);
         }
         Some(fish::News::Hooked) => out.play("stroke", place, 0.6, 1.1),
         Some(fish::News::Runs) => splash(float, 0.6, out),
@@ -379,7 +379,7 @@ fn fishing(l: &mut Leisure, s: &mut Session, now: &Now, show: &mut Playing, out:
         Stage::Fight(f) => {
             if s.tick <= 0.0 && (now.keys.main || f.runs) {
                 s.tick = if f.runs { 0.09 } else { 0.17 };
-                out.play("safe_dial", place, 0.22, 1.0 + 0.6 * f.tension);
+                out.play("reel", place, 0.6, 1.0 + 0.6 * f.tension);
             }
             Some(("LINE", f.tension.min(1.0), (SLACK..HIGH).contains(&f.tension)))
         }
@@ -408,10 +408,10 @@ fn hoops(l: &mut Leisure, s: &mut Session, now: &Now, show: &mut Playing, out: &
                 s.since = 0.0;
                 out.play("whoosh", now.body.at, 0.35, 0.9);
             }
-            hoops::News::Knock(p) => out.play("metal_light", p + floor, 0.5, 0.8),
-            hoops::News::Floor(p) => out.play("step_wood", p + floor, 0.8, 0.6),
+            hoops::News::Knock(p) => out.play("rim", p + floor, 0.8, 1.0),
+            hoops::News::Floor(p) => out.play("ball", p + floor, 0.9, 1.0),
             hoops::News::Basket(points, clean) => {
-                out.tell("menu-yes", 0.5, if clean { 1.2 } else { 1.0 });
+                out.play("net", RIM + floor, 1.0, if clean { 1.1 } else { 1.0 });
                 word = Some(match (points, clean) {
                     (3, true) => "Three, and nothing but net!",
                     (3, false) => "Three points!",
@@ -483,7 +483,7 @@ fn golf(l: &mut Leisure, s: &mut Session, now: &Now, show: &mut Playing, out: &m
         match n {
             golf::News::Struck(power) => {
                 (s.since, s.waited) = (0.0, 0.0);
-                out.play("stone", now.body.at, 0.3 + 0.4 * power, 1.7);
+                out.play("putt", now.body.at, 0.5 + 0.5 * power, 1.0);
             }
             golf::News::Knock(p, speed) => out.play("step_wood", high(p), (speed * 0.2).clamp(0.1, 0.7), 1.4),
             golf::News::Splash(p) => {
@@ -492,7 +492,7 @@ fn golf(l: &mut Leisure, s: &mut Session, now: &Now, show: &mut Playing, out: &m
                 word = Some("Into the water: one stroke more.".to_owned());
             }
             golf::News::Sunk(strokes, par) => {
-                out.tell("chime", 0.5, 1.0);
+                out.tell("cup", 0.8, 1.0);
                 word = Some(match (strokes, strokes as i32 - par as i32) {
                     (1, _) => "A hole in one!".into(),
                     (n, ..0) => format!("In after {n}, under par!"),
@@ -588,10 +588,10 @@ fn range(l: &mut Leisure, s: &mut Session, now: &Now, show: &mut Playing, out: &
             range::News::Shot => {
                 s.since = 0.0;
                 show.turn.y += 0.008;
-                out.play("crack_pistol", now.body.at + Vec3::Y * 1.4, 0.22, 1.9);
+                out.play("air_rifle", now.body.at + Vec3::Y * 1.4, 1.0, 1.0);
             }
             range::News::Hit(p, points) => {
-                out.play("metal_light", p + floor, 0.9, 1.0 + points as f32 * 0.04);
+                out.play("plate", p + floor, 1.0, 0.9 + points as f32 * 0.02);
                 word = Some(if points == 10 { "Ten! Right in the middle.".to_owned() } else { format!("{points}.") });
             }
             range::News::Dust(p) => {
@@ -655,10 +655,10 @@ fn arcade(l: &mut Leisure, s: &mut Session, now: &Now, show: &mut Playing, out: 
     }
     for n in news {
         match n {
-            arcade::News::Saved(_) => out.tell("chime", 0.35, 1.2),
-            arcade::News::Ghost => out.tell("menu-denied", 0.5, 0.7),
-            arcade::News::Wreck => out.tell("glass_small", 0.6, 0.7),
-            arcade::News::Level(_) => out.tell("menu-yes", 0.6, 1.3),
+            arcade::News::Saved(_) => out.tell("arcade_good", 0.8, 1.0),
+            arcade::News::Ghost => out.tell("arcade_bad", 0.8, 1.0),
+            arcade::News::Wreck => out.tell("arcade_crash", 0.9, 1.0),
+            arcade::News::Level(_) => out.tell("arcade_level", 0.9, 1.0),
             arcade::News::Over(score) => {
                 // The last picture says that it is over.
                 s.tick = 0.0;

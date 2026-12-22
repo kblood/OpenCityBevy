@@ -49,6 +49,8 @@ pub const CATALOGUE: [(&str, &str, i64); 8] = [
     ("merrow_sedan", "Merrow Grand", 880),
     ("sirel_sport", "Sirel S2", 1090),
 ];
+/// Bicycles: he deals in nothing that has no engine.
+const BICYCLES: [(&str, &str, i64); 2] = [("tallow_city", "Tallow Bicycle", 45), ("tallow_sprint", "Tallow Racer", 160)];
 /// Vehicles of the army: he takes them, but never has one to sell.
 const ARMY: [(&str, &str, i64); 3] =
     [("army_truck", "Bastion Hauler", 1900), ("army_scout", "Bastion Outrider", 2600), ("army_tracked", "Bastion Crawler", 6000)];
@@ -65,14 +67,14 @@ pub fn name_of(model: &str) -> String {
     if let Some(s) = STANDS.iter().find(|s| s.0 == model) {
         return s.1.into();
     }
-    if let Some(b) = BIKES.iter().chain(&CATALOGUE).chain(&ARMY).find(|b| b.0 == model) {
+    if let Some(b) = BIKES.iter().chain(&CATALOGUE).chain(&ARMY).chain(&BICYCLES).find(|b| b.0 == model) {
         return b.1.into();
     }
     let words = model.split(['_', '-']).filter(|w| !w.is_empty());
     words.map(|w| w[..1].to_uppercase() + &w[1..]).collect::<Vec<_>>().join(" ")
 }
 pub fn list_price(model: &str) -> i64 {
-    let other = BIKES.iter().chain(&CATALOGUE).chain(&ARMY).find(|b| b.0 == model).map(|b| b.2);
+    let other = BIKES.iter().chain(&CATALOGUE).chain(&ARMY).chain(&BICYCLES).find(|b| b.0 == model).map(|b| b.2);
     other.or(STANDS.iter().find(|s| s.0 == model).map(|s| s.2)).unwrap_or(UNKNOWN)
 }
 
@@ -99,6 +101,8 @@ pub fn worth(offer: &Offer) -> i64 {
 pub fn sale(offer: &Offer) -> Row {
     let refusal = if offer.police {
         Some("Not touching a police car")
+    } else if BICYCLES.iter().any(|b| b.0 == offer.model) {
+        Some("No bicycles, only what has an engine")
     } else if offer.shape <= 0.0 {
         Some("Scrap, not a sale")
     } else if offer.wanted {

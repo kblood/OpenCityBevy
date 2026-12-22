@@ -85,7 +85,8 @@ impl Plugin for HudPlugin {
             .add_systems(
                 Update,
                 (load_city.run_if(resource_exists::<Town>), remember, listen, set_marker, show).chain().in_set(Phase::Show),
-            );
+            )
+            .add_systems(Update, keep_views.in_set(Phase::Show));
     }
 }
 
@@ -514,11 +515,12 @@ fn input(
 }
 
 /// Pause and the map are answered here and not passed on.
-const ACTIONS: [(&str, Action); 33] = [
+const ACTIONS: [(&str, Action); 44] = [
     ("enter", Action::EnterCar),
     ("interact", Action::Interact),
     ("jump", Action::Jump),
     ("run", Action::Run),
+    ("sprint", Action::Run),
     ("crouch", Action::Crouch),
     ("aim", Action::Aim),
     ("car-aim", Action::Aim),
@@ -548,13 +550,35 @@ const ACTIONS: [(&str, Action); 33] = [
     ("car-look-behind", Action::LookBehind),
     ("camera", Action::Camera),
     ("wheel", Action::Wheel),
+    ("weapon-1", Action::Weapon(1)),
+    ("weapon-2", Action::Weapon(2)),
+    ("weapon-3", Action::Weapon(3)),
+    ("weapon-4", Action::Weapon(4)),
+    ("weapon-5", Action::Weapon(5)),
+    ("weapon-6", Action::Weapon(6)),
+    ("weapon-7", Action::Weapon(7)),
+    ("weapon-8", Action::Weapon(8)),
+    ("weapon-9", Action::Weapon(9)),
+    // On foot; in a car the same key has its headlights.
+    ("gun-lamp", Action::Headlights),
 ];
+
+/// The keys of the wheel's fields.
+const WEAPON_KEYS: [&str; 8] = ["weapon-1", "weapon-2", "weapon-3", "weapon-4", "weapon-5", "weapon-6", "weapon-7", "weapon-8"];
 
 fn keep(file: &SettingsFile, settings: &Settings, bindings: &Bindings) {
     if let Some(path) = &file.0
         && let Err(e) = settings::write(path, settings, bindings)
     {
         warn!("settings are not saved: {e}");
+    }
+}
+
+/// The camera's places are chosen while one plays, and no page closes over them.
+fn keep_views(file: Res<SettingsFile>, settings: Res<Settings>, bindings: Res<Bindings>, mut kept: Local<Option<(usize, usize)>>) {
+    let now = (settings.foot_view, settings.car_view);
+    if kept.replace(now).is_some_and(|k| k != now) {
+        keep(&file, &settings, &bindings);
     }
 }
 
@@ -1218,6 +1242,7 @@ fn icon_of(icon: BlipIcon) -> Icon {
         BlipIcon::Home => Icon::Home,
         BlipIcon::Work => Icon::Work,
         BlipIcon::Sport => Icon::Sport,
+        BlipIcon::Bicycle => Icon::Bicycle,
     }
 }
 
@@ -1443,7 +1468,12 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
     // What lies under the wheel waits.
     match &game.wheel.0 {
         Some(w) => Shown {
-            wheel: Some(crate::view::WheelShown { hint: bindings.say(&w.hint, side), ..w.clone() }),
+            wheel: Some(crate::view::WheelShown {
+                hint: bindings.say(&w.hint, side),
+                // A pad has no such buttons.
+                keys: if side == Side::Keys { WEAPON_KEYS.map(|id| bindings.label(id, side)) } else { Default::default() },
+                ..w.clone()
+            }),
             notice: Default::default(),
             aim: Default::default(),
             tip: Default::default(),

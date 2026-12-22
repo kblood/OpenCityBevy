@@ -11,6 +11,7 @@ use crate::{
     wants::{
         Backs, Brake, Bulk, Bump, Din, Folk, Hero, Hunted, InWater, Mover, News, Offer, Ranger, Senses, Swell, Told, Who, WildlifeMesh,
     },
+    wild::LEVELS,
 };
 use bevy::{
     asset::RenderAssetUsages,
@@ -290,7 +291,7 @@ fn think(
     mut commands: Commands,
     (town, clock, view, pressed): (Res<Town>, Res<Clock>, Res<View>, Res<Pressed>),
     (weather, swell, wet, wanted, backs): (Option<Res<Weather>>, Res<Swell>, Res<InWater>, Option<Res<Wanted>>, Res<Backs>),
-    (season, hunt): (Res<Season>, Res<Hunt>),
+    (season, hunt, plenty): (Res<Season>, Res<Hunt>, Option<Res<Plenty>>),
     mut wild: ResMut<Wildlife>,
     mut near: Around,
     mut out: Out,
@@ -408,6 +409,7 @@ fn think(
             }
         }
     }
+    life.wild.most = plenty.as_deref().copied().unwrap_or_default().of(LEVELS);
     life.advance(&senses, clock.dt, told);
     wild.cold = senses.cold();
 

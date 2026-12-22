@@ -3,6 +3,8 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Offence {
     CarTheft,
+    /// One star, just so; a second one the same day is no more than that.
+    CycleTheft,
     CarJacking,
     Assault,
     Murder,
@@ -26,6 +28,7 @@ pub enum Loot {
     Boat,
     Aircraft,
     Horse,
+    Bicycle,
 }
 
 /// The heat at which each of the five stars comes on.
@@ -40,6 +43,7 @@ impl Offence {
     pub fn heat(self) -> f32 {
         match self {
             Offence::CarTheft | Offence::Burglary => 27.0,
+            Offence::CycleTheft => 20.0,
             Offence::CarJacking => 36.0,
             Offence::Assault | Offence::HitAndRun => 22.0,
             Offence::Murder => 46.0,
@@ -65,6 +69,8 @@ impl Offence {
             Offence::CarJacking if loot == Loot::Aircraft => "Aircraft taken by force, units respond.",
             Offence::CarTheft if loot == Loot::Horse => "Stolen horse reported, units respond.",
             Offence::CarJacking if loot == Loot::Horse => "Horse taken by force, units respond.",
+            Offence::CycleTheft => "Stolen bicycle reported, one unit take a look.",
+            Offence::CarJacking if loot == Loot::Bicycle => "Rider pulled off a bicycle, units respond.",
             Offence::Resisting => "Suspect resisting arrest, units pursue.",
             Offence::ShotFired if stars >= 3 => "Shots fired, all units respond.",
             Offence::ShotFired => "Shots fired in the area, approach with caution.",

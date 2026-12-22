@@ -19,10 +19,13 @@ pub const LIMITS: [u32; 3] = [0, 60, 30];
 /// The usual field of view, and the least and the most.
 pub const FOV: u8 = 60;
 pub const FOVS: (u8, u8) = (45, 85);
+/// So many places the camera has on foot, and in or on a vehicle; the last of each is the player's own eyes. The camera key goes
+/// through them, and no page has them.
+pub const VIEWS: (usize, usize) = (4, 5);
 /// How much is shown of the sequences that tell the story.
 pub const FILMS: [&str; 3] = ["Full", "Short", "Off"];
 pub const WOBBLES: [&str; 3] = ["Off", "Subtle", "Strong"];
-/// What the light, the wet streets and the weather may cost. docs/LOOK.md says what each step has.
+/// What the light, the wet streets and the weather may cost, and how full the city is. docs/LOOK.md says what each step has.
 pub const QUALITIES: [&str; 3] = ["Low", "Middle", "High"];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -31,8 +34,10 @@ pub const QUALITIES: [&str; 3] = ["Low", "Middle", "High"];
 pub struct Settings {
     /// Index into [`PICTURES`].
     pub picture: usize,
-    /// Index into [`QUALITIES`].
+    /// Index into [`QUALITIES`]: what the player chose, or with `auto` what the game has come to.
     pub quality: usize,
+    /// The game itself looks for the quality that runs smoothly.
+    pub auto: bool,
     pub dither: bool,
     /// Dark lines round things.
     pub outline: bool,
@@ -84,6 +89,9 @@ pub struct Settings {
     pub tips: bool,
     /// Kinds of marks the maps leave out, by their name in `view::ICONS`.
     pub hidden: Vec<String>,
+    /// The places of the camera that were chosen last, of so many as [`VIEWS`] has.
+    pub foot_view: usize,
+    pub car_view: usize,
 }
 
 impl Default for Settings {
@@ -91,6 +99,7 @@ impl Default for Settings {
         Settings {
             picture: 2,
             quality: 1,
+            auto: true,
             dither: true,
             outline: false,
             wobble: 1,
@@ -122,6 +131,8 @@ impl Default for Settings {
             turn_map: true,
             tips: true,
             hidden: Vec::new(),
+            foot_view: 1,
+            car_view: 1,
         }
     }
 }
@@ -160,6 +171,8 @@ impl Settings {
         self.colours = self.colours.min(COLOURS.len() - 1);
         self.hidden = view::ICONS.iter().filter(|(i, name)| !i.stays() && self.hides(name)).map(|i| i.1.to_owned()).collect();
         self.fov = self.fov.clamp(FOVS.0, FOVS.1);
+        self.foot_view = self.foot_view.min(VIEWS.0 - 1);
+        self.car_view = self.car_view.min(VIEWS.1 - 1);
         self
     }
 }
@@ -180,7 +193,11 @@ pub fn parse(text: &str) -> (Settings, Bindings, Vec<String>) {
         Err(e) => return (Settings::default(), Bindings::default(), vec![e.to_string()]),
     };
     let (bindings, mut problems) = Bindings::from_json(&value["controls"]);
-    let settings = one_by_one(&value["settings"], &mut problems);
+    let mut settings = one_by_one(&value["settings"], &mut problems);
+    // From before the quality could look after itself: it may have been chosen by hand.
+    if value["settings"].get("quality").is_some() && value["settings"].get("auto").is_none() {
+        settings.auto = false;
+    }
     (settings.tidy(), bindings, problems)
 }
 

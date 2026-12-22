@@ -18,6 +18,8 @@ const GONE: f32 = 110.0;
 const HAND: f32 = 1.9;
 /// How long a stroked dog comes along, in seconds.
 const FRIENDS: f32 = 180.0;
+/// So far off a dog that is nobody's cares for a whistle.
+const WHISTLE: f32 = 18.0;
 /// Fear: looks up, warns, bolts.
 const ALERT: f32 = 0.25;
 const WARNS: f32 = 0.5;
@@ -236,6 +238,29 @@ impl Pets {
         }
     }
 
+    /// Somebody whistles there. A dog that is the player's friend comes back to them; of the others some come to have a look, and
+    /// some say something. A cat has heard it, and that is all.
+    pub fn whistled(&mut self, at: Vec3, places: &Places, told: &mut Told) {
+        for p in self.list.iter_mut().filter(|p| p.dog() && p.body.at.distance(at) < WHISTLE) {
+            let calm = p.sore <= 0.0 && p.fear < WARNS && matches!(p.mind, Mind::Rests(_) | Mind::Roams(_) | Mind::Follows);
+            if !calm {
+                continue;
+            }
+            if p.friend > 0.0 {
+                p.mind = Mind::Follows;
+                continue;
+            }
+            // Up to a polite distance.
+            let to = flat(at) + (flat(p.body.at) - flat(at)).clamp_length_max(1.7);
+            if self.luck.unit() < 0.5 && !places.no_goal(to) {
+                p.mind = Mind::Roams(to);
+            } else {
+                (p.mind, p.body.pose) = (Mind::Rests(4.0), Pose::Stand);
+                p.calls(&mut self.luck, told);
+            }
+        }
+    }
+
     pub fn shot(&mut self, from: Vec3, to: Vec3, told: &mut Told) -> bool {
         let mut touched = false;
         for p in &mut self.list {
@@ -322,6 +347,12 @@ impl Pets {
                 feel(p, s, dt);
             }
             act(p, s, places, luck, told, dt);
+            // A cat without a worry says so now and then.
+            let calm = !p.dog() && p.call <= 0.0 && p.fear < 0.2 && matches!(p.mind, Mind::Rests(_) | Mind::Roams(_));
+            if calm && s.eye.distance(p.body.at) < 16.0 && luck.often(0.05, dt) {
+                p.call = 3.0;
+                told.sound("meow", p.body.at, 0.7, luck.between(0.92, 1.12) * p.body.voice());
+            }
             if p.wall.is_none()
                 && !matches!(p.mind, Mind::Stunned(_) | Mind::Leaps { .. })
                 && let Some(push) = bumped(&mut p.body, s.solids, s.movers)

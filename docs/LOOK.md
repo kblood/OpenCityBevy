@@ -49,6 +49,26 @@ Bounds of the work each frame on the CPU: `wheels` runs seven times a second for
 | Leaves and crowns in the wind, finer waves | no | yes | yes |
 | Rays of a low sun | no | no | yes |
 | Cars that throw dust and spray | 2 | 6 | 6 |
+| People in the street downtown at noon | 60 | 110 | 150 |
+| Cars that drive | 16 | 26 | 34 |
+| Parked cars at most; places in use | 95; about half | 160; all | 220; all |
+| Guests of beach, club, market and fair, in all and at one | 18, 12 | 30, 20 | 40, 26 |
+| Wild animals: groups, heads | 4, 17 | 6, 26 | 8, 34 |
+| Flocks that sit in trees and on wires | 3 | 6 | 8 |
+| Flocks of pigeons, gulls and herons in the city | 1 each | 3, 2, 2 | 3, 2, 2 |
+| Schools and single fish in open water | 2, 3 | 3, 4 | 4, 5 |
+
+The counts come from `oc_contract::Plenty`, which core copies from the settings. People of missions, side stories, police, rescue and
+army are never fewer. When the level falls, people and cars go only behind the camera or behind something solid, a few at a time and
+from 40 m on; guests of a place walk away; animals stay until the player is far off. When it rises, newcomers appear unseen too.
+
+**Auto** is the first choice of the quality in the settings and the one a new player has. It starts from Middle and goes by the time of
+the frames (`oc_hud::auto`): five seconds in a row on average 9 ms longer than wanted, and it goes one step down; forty in a row less
+than 4 ms longer, and it goes one step up. Wanted are 60 frames a second, or the player's own limit when that is lower. After a step
+eight seconds do not count, and a step up that has to be taken back within 90 s is tried again only after four times as long. The row
+in the settings says what it has come to, such as `Auto: Low`, and the next session starts there. Nothing changes in a menu, a film or
+behind another window, and never when the player has chosen a level. A settings file from before Auto keeps its level. Scripts, bots
+and smokes never change it by themselves. `scripts/play/quality.txt` compares the steps in one place.
 
 Outlines and dithering are settings of their own. A script sets them with `quality 0|1|2` and `lines on|off`.
 

@@ -23,7 +23,7 @@ use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_city::collide::World as Solids;
 use oc_contract::{
     Act, Alarm, Attack, Body, Clock, Dead, Dice, Effect, Fired, Fx, GetIn, GetOut, GiveWeapon, Health, Hurt, Keeper, MakeCar, MakePerson,
-    Motion, Notice, Person, Phase, PlaySound, Player, Release, Role, Say, Seated, Spoken, Town, Vehicle,
+    Motion, Notice, Person, Phase, PlaySound, Player, Release, Role, Say, Seated, Shines, Spoken, Town, Vehicle,
 };
 use std::collections::BTreeMap;
 
@@ -88,6 +88,8 @@ struct Mark {
     gave_up: bool,
     dead: bool,
     hides: wants::Concealed,
+    /// The lamp on their gun burns.
+    shines: bool,
 }
 impl Mark {
     /// Where to aim.
@@ -569,7 +571,7 @@ fn observe(
     hides: Res<wants::Concealed>,
     mut army: ResMut<Army>,
     mut out: Out,
-    people: Query<(Entity, &Body, &Person, Has<Dead>, Option<&Seated>, Option<&Act>, Has<Player>)>,
+    people: Query<(Entity, &Body, &Person, Has<Dead>, Option<&Seated>, Option<&Act>, Has<Player>, Has<Shines>)>,
     cars: Query<(Entity, &Body), With<Vehicle>>,
 ) {
     let p = &mut *army;
@@ -594,14 +596,14 @@ fn observe(
     }));
     p.folk.clear();
     p.mark = None;
-    for (who, body, person, dead, seated, act, player) in &people {
+    for (who, body, person, dead, seated, act, player, shines) in &people {
         // Somebody in a car is where the car is.
         let car = seated.map(|s| s.car);
         let ride = car.and_then(|c| cars.get(c).ok()).map_or(body, |c| c.1);
         p.folk.push(Folk { who, at: ride.at, role: person.role, dead, car });
         if player {
             let gave_up = act.is_some_and(|a| matches!(a, Act::HandsUp | Act::Cuffed));
-            p.mark = Some(Mark { who, at: ride.at, velocity: flat(ride.velocity), car, gave_up, dead, hides: *hides });
+            p.mark = Some(Mark { who, at: ride.at, velocity: flat(ride.velocity), car, gave_up, dead, hides: *hides, shines });
         }
     }
 }

@@ -12,6 +12,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { encodePng } from '../../../tools/lib/png.mjs';
+import { makeBicycles } from './bicycles.mjs';
 import { moreBikes, moreCars } from './more-vehicles.mjs';
 
 const OUT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../assets/vehicles');
@@ -514,12 +515,13 @@ const write = (id, out, skin) => {
   writeFileSync(join(OUT, `${id}.json`), `${JSON.stringify(out).replace(/"(vertices|body|front|wheels)":\[\[/g, '\n"$1":[[')}\n`);
   writeFileSync(join(OUT, `${id}.png`), encodePng(SIZE, SIZE, skin));
 };
-const cars = CARS.map(makeCar), bikes = BIKES.map(makeBike);
+const cars = CARS.map(makeCar), bikes = BIKES.map(makeBike), bicycles = makeBicycles({ Mesh, C, SIZE, unit, sub, round });
 for (const c of cars) { write(c.out.id, c.out, c.skin); console.log(`${c.out.id}: ${c.triangles.length} triangles, top ${topSpeed(c.out)} m/s`); }
-for (const b of bikes) { write(b.out.id, b.out, b.skin); console.log(`${b.out.id}: ${b.triangles.length} triangles`); }
+for (const b of [...bikes, ...bicycles]) { write(b.out.id, b.out, b.skin); console.log(`${b.out.id}: ${b.triangles.length} triangles`); }
 const at = process.argv.indexOf('--preview');
 if (at > 0) {
   const dir = resolve(process.argv[at + 1]); mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'cars.png'), preview(cars.map(c => ({ skin: c.skin, tint: [0.3, 0.5, 0.75], length: c.out.size[2], height: c.out.size[1], triangles: [...c.triangles, ...wheelsOf(c.out, c.skin)] }))));
   writeFileSync(join(dir, 'bikes.png'), preview(bikes.map(b => ({ skin: b.skin, tint: [0.75, 0.3, 0.18], length: 2.1, height: 1.15, triangles: b.triangles }))));
+  writeFileSync(join(dir, 'bicycles.png'), preview(bicycles.map((b, i) => ({ skin: b.skin, tint: [[0.37, 0.5, 0.39], [0.72, 0.27, 0.23]][i], length: 1.8, height: 1.05, triangles: b.triangles }))));
 }

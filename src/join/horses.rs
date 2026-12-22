@@ -13,11 +13,11 @@ use crate::{
 use bevy::prelude::*;
 use oc_contract::*;
 use oc_figures::wants::{Perch, Rides};
-use oc_hideouts::wants::{Lamp, Lamps, Noticed};
+use oc_hideouts::wants::{Lamp, Lamps};
 use oc_horses::{
     places,
     plugin::{Horses, Mount},
-    wants::{Bulk, Gauge, Jolt, Quiet, Rider, Thrown},
+    wants::{Bulk, Gauge, Jolt, Rider, Thrown},
 };
 use oc_hud::wants::{Bar, Bars};
 use oc_sky::wants::Beacons;
@@ -28,7 +28,7 @@ impl Plugin for HorsesJoin {
     fn build(&self, app: &mut App) {
         let there = resource_exists::<Town>;
         app.add_systems(Startup, beacons)
-            .add_systems(Update, (backs, quiet).in_set(Between::Begin))
+            .add_systems(Update, backs.in_set(Between::Begin))
             .add_systems(Update, grounds.in_set(Between::Answer).run_if(there))
             .add_systems(Update, (figures, falls).after(Horses::Moves).in_set(Phase::Move))
             .add_systems(
@@ -83,11 +83,6 @@ fn lights(view: Res<View>, light: Res<oc_sky::wants::Light>, mut lamps: ResMut<L
         lamps.0.retain(|l| l.colour != GLOW);
         lamps.0.extend(near());
     }
-}
-
-/// Near guards a whistle is meant for them.
-fn quiet(noticed: Option<Res<Noticed>>, mut quiet: ResMut<Quiet>) {
-    quiet.set_if_neq(Quiet(noticed.is_some_and(|n| n.near)));
 }
 
 /// Horses that stand, and the rails of the course, among the city's solids.

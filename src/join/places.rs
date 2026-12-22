@@ -12,6 +12,7 @@ use oc_leisure::{
     places::{self as games, CABINETS, GOLF_DESK, KEEPERS, PIERS, PLAYS, RANGE_DESK, STALL},
 };
 use oc_transit::{
+    depot,
     ferry::{self, DECK, LANDINGS},
     lines, tram,
 };
@@ -27,7 +28,7 @@ fn solid(at: Vec3, size: Vec3, yaw: f32) -> Obb {
 /// All that the games and the ferry, the buses and the hanging tram build, on flat ground.
 fn others() -> World {
     let games = build::all(|_| 0.0).into_iter().flat_map(|b| b.1).filter(|b| b.solid).map(|b| solid(b.centre, b.size, b.yaw));
-    let rides = ferry::blocks().into_iter().chain(tram::blocks()).flat_map(|b| b.1);
+    let rides = ferry::blocks().into_iter().chain(tram::blocks()).chain(depot::blocks()).flat_map(|b| b.1);
     World::from_boxes(games.chain(rides.filter(|b| b.solid).map(|b| solid(b.at, b.size, 0.0))).collect())
 }
 /// All that the city life builds, everything set up at once.
@@ -89,6 +90,7 @@ fn nobody_of_the_city_life_stands_or_walks_where_others_play_and_wait() {
     taken.extend(KEEPERS.iter().map(|k| k.at));
     taken.extend(PIERS.iter().map(|p| flat(p.at)));
     taken.extend(LANDINGS.iter().map(|l| l.stage));
+    taken.push(depot::CLERK);
     taken.extend(lines::Place::all().flat_map(|q| (0..5).flat_map(move |n| [q.stop().queue(n), q.stop().off(n)])));
     let ours = ours();
     for t in &taken {

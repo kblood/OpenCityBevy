@@ -1,16 +1,19 @@
-//! Riding a motorbike, one fixed step at a time: our two-wheel kit in the ground plane.
+//! Riding a motorbike or a bicycle, one fixed step at a time: our two-wheel kit in the ground plane.
 //!
 //! The bike balances by steering. A wish to lean left first turns the bars a little to the right (countersteer), the tyres push
 //! the wheels out from under the rider, and the lean settles where the turn holds it up. Load moves between the wheels under
 //! throttle and brakes, so a hard launch lifts the front and hard braking the rear. A slide, too much lean, a looped wheelie or
 //! a wall throws the rider ([`Bike::fall`]), and the bike lies down and scrapes to a stop.
 //! [`aids`] stands between all-or-nothing keys and the tyres, as a practised rider would.
+//!
+//! A bicycle has [`Legs`] instead of an engine: a steady push, a sprint that lasts until the rider is out of breath, gears that keep
+//! the cranks at a comfortable pace, and a hop. A kerb that it does not hop takes some of its speed.
 
-use crate::bikes::BikeSpec;
+use crate::bikes::{BikeSpec, Legs};
 use crate::{G, forward, left, smooth};
 use glam::{EulerRot, Quat, Vec2, Vec3};
 use oc_city::collide::{Plan, World};
-use std::f32::consts::TAU;
+use std::f32::consts::{FRAC_PI_2, TAU};
 
 const GRIP: f32 = 1.22;
 const CAMBER: f32 = 0.14;
@@ -26,6 +29,18 @@ const WHEELIE: f32 = 0.30;
 const STOPPIE: f32 = 0.15;
 /// Speed lost at once that throws the rider, head on.
 pub const THROW: f32 = 6.0;
+/// The same on a bicycle.
+pub const SPILL: f32 = 4.0;
+/// How fast a bicycle hops up, m/s: a third of a metre high, half a second long.
+const HOP: f32 = 2.6;
+/// What a kerb leaves of the speed of a bicycle that rides into it, and how high the front wheel must climb at once for that.
+const JOLT: f32 = 0.8;
+const KERB: f32 = 0.12;
+/// The cranks go no slower and no faster than this before the next gear, rad/s: 57 and 95 turns a minute.
+const CADENCE: [f32; 2] = [6.0, 9.9];
+/// A rider out of breath sprints again from here on, and until then pushes less.
+const RESTED: f32 = 0.3;
+const SPENT: f32 = 0.75;
 /// Kerbs lower than this pass under.
 const CLEARANCE: f32 = 0.32;
 const WHEEL_INERTIA: f32 = 0.55;
@@ -97,6 +112,15 @@ pub struct Bike {
     pub fall: Option<Fall>,
     /// Speed lost in the hardest hit of the last step.
     pub impact: f32,
+    /// The rider of a bicycle wants to sprint, and to hop: whoever steers writes it. A hop is done once.
+    pub sprint: bool,
+    pub hop: bool,
+    /// Turn of the cranks, 0 with the left pedal at the bottom; and whether the rider pushes them round.
+    pub crank: f32,
+    pub pedalling: bool,
+    /// What is left for a sprint, from 1 to 0, and whether all of it is gone and has to come back first.
+    pub breath: f32,
+    pub spent: bool,
     slope: f32,
     drop: f32,
     lean_rate: f32,
@@ -110,6 +134,9 @@ pub struct Bike {
     sliding: f32,
     lost: f32,
     shift: f32,
+    /// How much speed lost at once throws this rider, and seconds until the next kerb may jolt them.
+    sits: f32,
+    jolt: f32,
 }
 
 /// Where the rider's body goes, in the world.
@@ -150,6 +177,12 @@ impl Bike {
             slip: 0.0,
             fall: None,
             impact: 0.0,
+            sprint: false,
+            hop: false,
+            crank: FRAC_PI_2,
+            pedalling: false,
+            breath: 1.0,
+            spent: false,
             slope: 0.0,
             drop: 0.0,
             lean_rate: 0.0,
@@ -163,6 +196,8 @@ impl Bike {
             sliding: 0.0,
             lost: 0.0,
             shift: 0.0,
+            sits: THROW,
+            jolt: 0.0,
         }
     }
 
@@ -183,8 +218,7 @@ impl Bike {
 
     /// Picks a fallen bike up again: call it when somebody gets on.
     pub fn pick_up(&mut self) {
-        let (at, yaw) = (self.at, self.yaw);
-        *self = Bike::new(at, yaw);
+        *self = Bike { breath: self.breath, spent: self.spent, ..Bike::new(self.at, self.yaw) };
     }
 
     /// Nobody holds it: it falls over where it is.
@@ -215,6 +249,11 @@ impl Bike {
         for (turn, radius) in self.turn.iter_mut().zip(spec.radius) {
             *turn = (*turn + speed / radius * dt) % TAU;
         }
+        if let Some(legs) = &spec.legs {
+            // They let the pedals stand when they slow down.
+            self.pedalling = speed > 0.3 && speed > self.tread[0] - 0.8 * dt;
+            self.wind(spec, legs, speed, dt);
+        }
         self.tread = [speed; 2];
         (self.pitch, self.fall, self.impact) = (0.0, None, 0.0);
     }
@@ -222,8 +261,13 @@ impl Bike {
     /// The whole step: riding, walls and ground. `grip` is 1 on dry asphalt.
     pub fn step(&mut self, spec: &BikeSpec, ride: Ride, grip: f32, world: &World, dt: f32) {
         self.impact = 0.0;
+        self.sits = if spec.legs.is_some() { SPILL } else { THROW };
         self.drive(spec, aids(spec, ride, self, grip), grip, dt);
         self.collide(spec, world);
+        let hops = std::mem::take(&mut self.hop) && spec.legs.is_some();
+        if hops && self.fall.is_none() && self.drop == 0.0 && self.speed() > 0.8 {
+            self.drop = HOP;
+        }
         self.settle(spec, world, dt);
     }
 
@@ -240,7 +284,7 @@ impl Bike {
         let span = spec.wheelbase;
         let vx = self.velocity.dot(f);
         let speed = self.velocity.length();
-        let airborne = self.drop < -1.5;
+        let airborne = self.drop < -1.5 || spec.legs.is_some() && self.drop != 0.0;
         let throttle = ride.throttle.clamp(0.0, 1.0);
         let brakes = ride.brakes.map(|b| b.clamp(0.0, 1.0));
         let back = ride.back && speed <= 1.25 && vx < 0.15 && throttle == 0.0;
@@ -305,7 +349,10 @@ impl Bike {
         self.slip = rear.angle;
 
         // Engine and brakes, let go before the bike goes over a wheel.
-        let mut motor = self.engine(spec, throttle, vx, dt);
+        let mut motor = match &spec.legs {
+            Some(legs) => self.pedal(spec, legs, throttle, vx, dt),
+            None => self.engine(spec, throttle, vx, dt),
+        };
         if back {
             motor = -mass * (5.0 * (vx + 1.2)).clamp(0.0, 2.6);
         }
@@ -371,7 +418,7 @@ impl Bike {
     pub fn hit(&mut self, lost: f32, way: Vec2) {
         self.impact = self.impact.max(lost);
         self.lost += lost * (0.65 + 0.35 * way.dot(forward(self.yaw)).abs().min(1.0));
-        if self.lost > THROW {
+        if self.lost > self.sits {
             self.throw(Fall::Hit);
         }
     }
@@ -416,8 +463,59 @@ impl Bike {
         force
     }
 
+    /// Force at the back tyre for the pedals. A sprint takes breath, everything easier gives it back.
+    fn pedal(&mut self, spec: &BikeSpec, legs: &Legs, throttle: f32, vx: f32, dt: f32) -> f32 {
+        self.pedalling = throttle > 0.02;
+        let sprints = self.sprints();
+        self.breath += dt
+            * match (sprints, self.pedalling) {
+                (true, _) => -1.0 / legs.breath,
+                (_, true) => 0.5 / legs.rest,
+                _ => 1.0 / legs.rest,
+            };
+        self.breath = self.breath.clamp(0.0, 1.0);
+        self.spent = self.breath <= 0.0 || self.spent && self.breath < RESTED;
+        self.wind(spec, legs, vx, dt);
+        throttle * self.push(spec, legs, vx, sprints)
+    }
+
+    /// Sprints now, and not only wants to.
+    pub fn sprints(&self) -> bool {
+        self.sprint && self.pedalling && !self.spent
+    }
+
+    /// The push of the back tyre at a speed, newtons. Whoever starts stands on the pedals.
+    fn push(&self, spec: &BikeSpec, legs: &Legs, speed: f32, sprints: bool) -> f32 {
+        let watts = if sprints { legs.sprint } else { legs.cruise * if self.spent { SPENT } else { 1.0 } };
+        let start = 1.0 + 2.0 * (1.0 - speed / 6.5).clamp(0.0, 1.0);
+        (watts * start * spec.efficiency / speed.max(0.5)).min(legs.push)
+    }
+
+    /// Changes gear and turns the cranks with the wheel while they are pushed.
+    fn wind(&mut self, spec: &BikeSpec, legs: &Legs, vx: f32, dt: f32) {
+        self.gear = self.gear.min(legs.gears.len());
+        let rate = |gear: usize| vx.max(0.0) / spec.radius[1] / legs.gears[gear - 1];
+        if rate(self.gear) > CADENCE[1] && self.gear < legs.gears.len() {
+            self.gear += 1;
+        } else if rate(self.gear) < CADENCE[0] && self.gear > 1 {
+            self.gear -= 1;
+        }
+        let rate = if self.pedalling { rate(self.gear) } else { 0.0 };
+        self.rpm = rate * 60.0 / TAU;
+        self.crank = (self.crank + rate * dt) % TAU;
+    }
+
+    /// The middle of the left and of the right pedal, in the bike's own frame.
+    pub fn pedals(&self, legs: &Legs) -> [Vec3; 2] {
+        let (sin, cos) = self.crank.sin_cos();
+        [1.0, -1.0].map(|side| legs.crank + Vec3::new(legs.pedal, -legs.arm * cos, -legs.arm * sin) * side)
+    }
+
     /// What full throttle gives in this gear at a speed, and what the engine takes away without any, both in m/s².
     fn pulls(&self, spec: &BikeSpec, speed: f32) -> (f32, f32) {
+        if let Some(legs) = &spec.legs {
+            return (self.push(spec, legs, speed, self.sprints()) / spec.all_up(), 0.0);
+        }
         let ratio = spec.ratios[self.gear - 1] * spec.primary * spec.last;
         let share = ratio / spec.radius[1] / spec.all_up();
         let coupled = speed.max(0.0) / spec.radius[1] * 60.0 / TAU * ratio;
@@ -552,15 +650,21 @@ impl Bike {
         let (front, rear) = (world.ground(p + f * half, reach, 0.0), world.ground(p - f * half, reach, 0.0));
         let ground = (front + rear) / 2.0;
         if self.at.y > ground + 0.12 || self.drop != 0.0 {
+            let bears = if spec.legs.is_some() { 6.5 } else { 7.5 };
             self.drop -= G * dt;
             self.at.y += self.drop * dt;
             if self.at.y <= ground {
-                if self.drop < -7.5 {
+                if self.drop < -bears {
                     self.throw(Fall::Hit);
                 }
                 (self.at.y, self.drop) = (ground, 0.0);
             }
         } else {
+            self.jolt = (self.jolt - dt).max(0.0);
+            let climbs = front - rear > KERB && self.slope.abs() < 0.05;
+            if climbs && self.jolt == 0.0 && spec.legs.is_some() && self.speed() > 2.0 {
+                (self.velocity, self.jolt) = (self.velocity * JOLT, 0.5);
+            }
             let ease = 1.0 - (-28.0 * dt).exp();
             self.at.y += (ground - self.at.y) * ease;
             self.slope += (((front - rear) / spec.wheelbase).atan() - self.slope) * ease;
@@ -586,13 +690,17 @@ impl Bike {
             let grip = spec.grip * Vec3::new(side, 1.0, 1.0);
             self.point(spec, spec.steer_top + bars * (grip - spec.steer_top))
         };
-        let foot = |p: Vec3, side: f32| self.point(spec, p * Vec3::new(side, 1.0, 1.0));
+        // The ball of the foot is on the pedal, the ankle behind it.
+        let [left, right] = match &spec.legs {
+            Some(legs) => self.pedals(legs).map(|p| p + Vec3::new(0.0, 0.015, -0.08)),
+            None => [spec.peg, spec.peg * Vec3::new(-1.0, 1.0, 1.0)],
+        };
         Rider {
             seat: self.point(spec, spec.seat),
             turn: self.turned(),
             hands: [hand(1.0), hand(-1.0)],
-            feet: [foot(if self.foot_down { spec.foot_down } else { spec.peg }, 1.0), foot(spec.peg, -1.0)],
-            torso_lean: spec.torso_lean,
+            feet: [if self.foot_down { spec.foot_down } else { left }, right].map(|p| self.point(spec, p)),
+            torso_lean: spec.torso_lean + if self.sprints() { 0.14 } else { 0.0 },
         }
     }
 }
@@ -686,7 +794,7 @@ pub fn aids(spec: &BikeSpec, mut ride: Ride, bike: &Bike, grip: f32) -> Ride {
 mod tests {
     use super::*;
     use crate::STEP;
-    use crate::bikes::BIKES;
+    use crate::bikes::{BICYCLES, BIKES};
     use oc_city::collide::{Kind, Obb};
 
     fn run(bike: &mut Bike, spec: &BikeSpec, world: &World, seconds: f32, ride: impl Fn(&Bike) -> Ride) {
@@ -857,5 +965,109 @@ mod tests {
         (b.lean, b.foot_down) = (0.5, false);
         let r = b.rider(spec);
         assert!(r.seat.x > 3.3 && r.seat.y < 0.75 && r.feet[0].y < r.feet[1].y, "{r:?}");
+    }
+
+    #[test]
+    fn somebody_pedals_sprints_and_runs_out_of_breath() {
+        let world = World::default();
+        for spec in &BICYCLES {
+            let mut b = Bike::new(Vec3::ZERO, 0.0);
+            run(&mut b, spec, &world, 15.0, keys(1.0, 0.0));
+            let easy = b.speed();
+            assert!(easy > 5.5 && easy < 10.0 && b.gear > 1 && b.breath == 1.0, "{}: {easy}", spec.id);
+            b.sprint = true;
+            run(&mut b, spec, &world, 12.0, keys(1.0, 0.0));
+            assert!(b.sprints() && b.speed() > easy + 1.5 && b.breath < 0.5, "{}: {} from {easy}", spec.id, b.speed());
+            let mut seconds = 0;
+            while !b.spent && seconds < 20 {
+                run(&mut b, spec, &world, 1.0, keys(1.0, 0.0));
+                seconds += 1;
+            }
+            let top = b.speed();
+            run(&mut b, spec, &world, 5.0, keys(1.0, 0.0));
+            assert!(b.spent && !b.sprints() && b.speed() < top - 0.4, "{}: {} after {top}", spec.id, b.speed());
+            // Getting off and on does not help, resting does.
+            b.pick_up();
+            assert!(b.spent && b.breath < RESTED);
+            run(&mut b, spec, &world, 10.0, keys(0.0, 0.0));
+            assert!(!b.spent && b.breath > RESTED && b.fall.is_none(), "{}: {}", spec.id, b.breath);
+        }
+    }
+
+    #[test]
+    fn a_bicycle_weaves_and_brakes_on_held_keys() {
+        let world = World::default();
+        for spec in &BICYCLES {
+            for (speed, drive) in [(4.0, 1.0), (7.0, 1.0), (7.0, -1.0), (12.0, 1.0), (12.0, -1.0)] {
+                let mut b = Bike::rolling(Vec3::ZERO, 0.0, speed);
+                b.sprint = true;
+                for part in 0..6 {
+                    run(&mut b, spec, &world, 0.9, keys(drive, if part % 2 == 0 { 1.0 } else { -1.0 }));
+                }
+                assert!(b.fall.is_none(), "{} at {speed} with {drive}: {:?}", spec.id, b.fall);
+            }
+        }
+    }
+
+    #[test]
+    fn feet_cranks_and_wheels_go_round_together() {
+        let spec = &BICYCLES[0];
+        let legs = spec.legs.as_ref().unwrap();
+        let mut b = Bike::rolling(Vec3::ZERO, 0.0, 6.0);
+        let (mut cranks, mut wheels, mut was) = (0.0, 0.0, (b.crank, b.turn[1]));
+        for _ in 0..180 {
+            b.step(spec, keys(1.0, 0.0)(&b), 1.0, &World::default(), STEP);
+            cranks += (b.crank - was.0).rem_euclid(TAU);
+            wheels += (b.turn[1] - was.1).rem_euclid(TAU);
+            was = (b.crank, b.turn[1]);
+            // One foot is down when the other is up.
+            let r = b.rider(spec);
+            let middle = b.point(spec, legs.crank + Vec3::new(0.0, 0.015, -0.08));
+            assert!((r.feet[0] + r.feet[1]).distance(middle * 2.0) < 1e-3 && (r.feet[0].distance(r.feet[1]) - 0.46).abs() < 0.01, "{r:?}");
+        }
+        let turns = wheels / cranks;
+        assert!(cranks > TAU && turns > legs.gears[0] - 0.01 && turns < legs.gears[3] + 0.01, "{cranks} {turns}");
+        // Without the feet they stand while the wheels roll on.
+        let still = b.crank;
+        run(&mut b, spec, &World::default(), 1.0, keys(0.0, 0.0));
+        assert!(b.crank == still && !b.pedalling && b.speed() > 4.0);
+        // So too when the traffic moves it.
+        let mut led = Bike::rolling(Vec3::ZERO, 0.0, 5.0);
+        led.follow(spec, Vec3::ZERO, 0.0, Vec2::Y * 5.0, 0.0, STEP);
+        let on = led.crank;
+        assert!(on != Bike::new(Vec3::ZERO, 0.0).crank);
+        led.follow(spec, Vec3::ZERO, 0.0, Vec2::Y * 4.9, 0.0, STEP);
+        assert_eq!(led.crank, on);
+    }
+
+    #[test]
+    fn a_hop_carries_a_bicycle_over_the_kerb() {
+        let kerb = World::from_boxes(vec![Obb::new(Vec3::new(0.0, 0.08, 30.0), Vec3::new(40.0, 0.16, 30.0), 0.0, 0.0, Kind::Floor)]);
+        for spec in &BICYCLES {
+            let [rides, hops] = [f32::MAX, 13.6].map(|place| {
+                let mut b = Bike::rolling(Vec3::ZERO, 0.0, 6.0);
+                let (mut asked, mut top) = (false, 0.0f32);
+                for _ in 0..480 {
+                    b.hop = !asked && b.at.z > place;
+                    asked |= b.hop;
+                    b.step(spec, keys(0.5, 0.0)(&b), 1.0, &kerb, STEP);
+                    top = top.max(b.at.y);
+                }
+                assert!((b.at.y - 0.16).abs() < 0.03 && b.fall.is_none(), "{}: {} {:?}", spec.id, b.at, b.fall);
+                (b.speed(), top)
+            });
+            assert!(rides.1 < 0.2 && hops.1 > 0.28 && hops.0 > rides.0 + 0.3, "{}: {rides:?} {hops:?}", spec.id);
+        }
+    }
+
+    #[test]
+    fn a_bicycle_throws_its_rider_sooner() {
+        let wall = World::from_boxes(vec![Obb::new(Vec3::new(0.0, 2.0, 8.0), Vec3::new(40.0, 4.0, 0.4), 0.0, 0.0, Kind::Solid)]);
+        for (speed, falls) in [(3.0, false), (7.0, true)] {
+            let mut b = Bike::rolling(Vec3::ZERO, 0.0, speed);
+            run(&mut b, &BICYCLES[0], &wall, 4.0, keys(0.0, 0.0));
+            assert_eq!(b.fall.is_some(), falls, "{speed}");
+            assert!(b.at.z < 7.5, "{}", b.at.z);
+        }
     }
 }

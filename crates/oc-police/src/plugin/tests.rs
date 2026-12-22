@@ -14,7 +14,8 @@ use oc_city::{
     export::City,
 };
 use oc_contract::{
-    Blips, Crash, CrimeKind, Died, Fired, GotIn, GotOut, Health, OffRoad, Owner, Pedals, Prompt, Release, Restored, View, Walk, Weather,
+    AlarmKind, Blips, Crash, CrimeKind, Died, Fired, GotIn, GotOut, Health, OffRoad, Owner, Pedals, Prompt, Release, Restored, View, Walk,
+    Weather,
 };
 use std::sync::Arc;
 
@@ -334,6 +335,25 @@ fn the_dispatcher_says_what_was_stolen() {
     }
 }
 
+/// Near by it is a star, and only one; from farther off, where a stolen car would be, nobody looks up.
+#[test]
+fn a_stolen_bicycle_is_noticed_less_but_counts() {
+    // The theft of what, how far from the officer, and the stars.
+    for (model, far, stars) in [("tallow_city", 8.0, 1), ("tallow_city", 30.0, 0), ("mote_hatch", 30.0, 1)] {
+        let mut g = Game::new(vec![]);
+        let at = Vec3::new(0.0, 0.0, -94.0 + far);
+        let officer = g.officer(at, std::f32::consts::PI);
+        g.app.world_mut().get_mut::<Cop>(officer).unwrap().post = Some(flat(at));
+        let car = g.app.world_mut().spawn(Vehicle { model: model.into(), shape: 1.0, ..default() }).id();
+        g.app.world_mut().entity_mut(g.me).insert(Seated { car, seat: 0 });
+        g.run(0.1);
+        let crime = g.crime(CrimeKind::CarTheft, g.me);
+        g.send(crime);
+        g.run(0.6);
+        assert_eq!(g.stars(), stars, "{model} at {far} m");
+    }
+}
+
 #[test]
 fn an_armed_suspect_is_shot_at_until_the_hands_go_up() {
     let mut g = Game::new(vec![]);
@@ -469,6 +489,34 @@ fn nobody_offers_or_shouts_anything_right_after_the_hospital() {
     g.run(5.0);
     assert!(!offered(&mut g));
     assert_eq!((g.stars(), g.app.world().resource::<Messages<Say>>().len()), (0, 0));
+}
+
+#[test]
+fn a_horn_at_an_officer_earns_a_word_and_never_a_star() {
+    let mut g = Game::new(vec![]);
+    g.officer(Vec3::new(0.0, 0.0, -82.0), std::f32::consts::PI);
+    let car = g.make_car(Vec3::new(0.0, 0.0, -94.0), 0.0, 0);
+    g.send(GetIn { who: g.me, car, seat: 0, force: false });
+    g.run(0.5);
+    let blow = |g: &mut Game, by: Entity| {
+        g.send(Alarm { at: Vec3::new(0.0, 1.0, -94.0), kind: AlarmKind::Horn, by: Some(by), reach: 35.0 });
+        g.app.world_mut().resource_mut::<Messages<Say>>().clear();
+        g.run(0.05);
+        let said = g.app.world_mut().resource_mut::<Messages<Say>>().drain().filter(|s| s.who == "Officer").count();
+        g.run(0.5);
+        said
+    };
+    let stranger = g.app.world_mut().spawn_empty().id();
+    let strange: usize = (0..6).map(|_| blow(&mut g, stranger)).sum();
+    assert_eq!(strange, 0, "other people's horns are none of the player's");
+    let said: Vec<usize> = (0..12).map(|_| blow(&mut g, car)).collect();
+    // The third is one too many; then the officer has said it, for a while.
+    assert_eq!(said, [0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(g.stars(), 0);
+    // Once more after a while, but with a bell.
+    g.run(10.0);
+    g.app.world_mut().get_mut::<Vehicle>(car).unwrap().model = "tallow_city".into();
+    assert_eq!((0..4).map(|_| blow(&mut g, car)).sum::<usize>(), 0, "a bell is no nuisance");
 }
 
 #[test]

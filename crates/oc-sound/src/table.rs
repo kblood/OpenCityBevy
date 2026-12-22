@@ -73,6 +73,7 @@ pub const SOUNDS: &[Sound] = &[
     once("bark", Made(animals::bark), Effects, 1, 0.6, 0.08, 3.0, 55.0),
     once("yelp", Made(animals::yelp), Effects, 1, 0.5, 0.06, 3.0, 40.0),
     once("hiss", Made(animals::hiss), Effects, 1, 0.45, 0.06, 1.5, 14.0),
+    once("meow", Made(animals::meow), Effects, 1, 0.35, 0.08, 1.5, 18.0),
     once("purr", Made(animals::purr), Effects, 1, 0.5, 0.04, 1.0, 7.0),
     once("gator", Made(animals::gator), Effects, 2, 0.8, 0.05, 4.0, 45.0),
     once("blow", Made(animals::blow), Effects, 1, 0.6, 0.1, 5.0, 70.0),
@@ -93,9 +94,11 @@ pub const SOUNDS: &[Sound] = &[
     once("cluck", Made(farm::cluck), Effects, 0, 0.35, 0.08, 1.5, 25.0),
     once("crow", Made(farm::crow), Effects, 1, 0.5, 0.03, 6.0, 140.0),
     once("gaggle", Made(farm::gaggle), Effects, 1, 0.5, 0.07, 3.0, 60.0),
+    once("donkey", Made(farm::donkey), Effects, 1, 0.5, 0.05, 5.0, 100.0),
     once("chirp", Made(birds::chirp), Effects, 0, 0.3, 0.05, 2.5, 45.0),
     once("birdsong", Made(birds::birdsong), Effects, 0, 0.32, 0.06, 3.0, 50.0),
     once("caw", Made(birds::caw), Effects, 0, 0.45, 0.05, 6.0, 95.0),
+    once("hawk_cry", Made(birds::hawk_cry), Effects, 0, 0.4, 0.05, 8.0, 120.0),
     once("squawk", Made(birds::squawk), Effects, 0, 0.42, 0.05, 6.0, 90.0),
     once("quack", Made(birds::quack), Effects, 0, 0.4, 0.05, 4.0, 60.0),
     once("hoot", Made(birds::hoot), Effects, 0, 0.45, 0.02, 7.0, 80.0),
@@ -235,6 +238,8 @@ pub const SOUNDS: &[Sound] = &[
     once("winch", Made(things::winch), Effects, 2, 0.5, 0.03, 4.0, 45.0).at_most(2),
     once("medkit", Made(things::medkit), Effects, 2, 0.55, 0.04, 2.0, 15.0).at_most(2),
     // In the hand and at the table.
+    once("pickup", Made(things::pickup), Effects, 2, 0.7, 0.06, 2.0, 15.0).at_most(2),
+    once("cuffs", Made(things::cuffs), Effects, 2, 0.8, 0.04, 2.0, 18.0).at_most(2),
     once("camera_shutter", Made(things::camera_shutter), Effects, 4, 0.6, 0.04, 0.0, 0.0).at_most(3),
     once("rustle", Made(things::rustle), Effects, 2, 0.6, 0.08, 2.0, 15.0).at_most(3),
     lasting("meal", Made(things::meal), Effects, 0, 0.3, 1.2, 9.0).at_most(2),
@@ -264,6 +269,7 @@ pub const SOUNDS: &[Sound] = &[
     lasting("tram", Made(things::tram), Vehicles, 1, 0.45, 8.0, 90.0).at_most(3),
     once("tram_door", Made(things::tram_door), Vehicles, 2, 0.5, 0.03, 4.0, 35.0).at_most(3),
     once("ferry_horn", Made(things::ferry_horn), Vehicles, 2, 0.7, 0.02, 15.0, 350.0).carries(40.0, 700.0).at_most(1),
+    lasting("bike_bell", Made(things::bike_bell), Vehicles, 2, 0.5, 3.0, 45.0).at_most(3),
     // The wetland.
     lasting("frogs", Made(things::frogs), Effects, 1, 0.4, 6.0, 60.0).at_most(3),
     // Feet.
@@ -273,8 +279,8 @@ pub const SOUNDS: &[Sound] = &[
     once("step_wet", Made(synth::wet_step), Effects, 0, 0.35, 0.12, 1.5, 18.0),
     once("step_wood", Made(synth::wood_step), Effects, 0, 0.5, 0.1, 1.5, 24.0),
     // Police.
-    once("scanner", Made(synth::scanner), Voices, 2, 0.35, 0.03, 0.0, 0.0),
-    once("police_whistle", Made(synth::pea_whistle), Voices, 2, 0.6, 0.04, 4.0, 70.0),
+    once("scanner", Made(synth::scanner), Effects, 2, 0.39, 0.03, 0.0, 0.0),
+    once("police_whistle", Made(synth::pea_whistle), Effects, 2, 0.67, 0.04, 4.0, 70.0),
     // Menus and messages.
     once("click", Made(synth::click), Effects, 4, 0.4, 0.0, 0.0, 0.0),
     once("accept", Made(synth::accept), Effects, 4, 0.5, 0.0, 0.0, 0.0),
@@ -306,13 +312,13 @@ const WORDS: &[(&[&str], &str)] = &[
     (&["garage", "shutter"], "shutter"),
     (&["tyre", "tire", "burst"], "burst"),
     (&["paint"], "spray"),
-    (&["door", "lock", "unlock", "trunk", "boot", "cuff"], "door"),
+    (&["door", "lock", "unlock", "trunk", "boot"], "door"),
     (&["starter", "ignition", "engine"], "starter"),
     (&["phone", "ring"], "phone"),
     (&["scanner", "police", "dispatch"], "scanner"),
     (&["fail", "wasted", "busted", "lost"], "lost"),
     (&["passed", "won", "success", "complete"], "won"),
-    (&["cash", "money", "coin", "buy", "sell", "purchase", "register", "till", "pay", "pickup"], "cash"),
+    (&["cash", "money", "coin", "buy", "sell", "purchase", "register", "till", "pay"], "cash"),
     (&["mission", "notice", "checkpoint", "goal", "objective", "message", "stars", "repair"], "chime"),
     (&["cancel", "close", "back"], "back"),
     (&["accept", "confirm", "select", "choose", "open", "save"], "accept"),
@@ -404,7 +410,7 @@ mod tests {
             ("hold", "whoosh"),
             ("splash", "splash"),
             ("cash", "cash"),
-            ("pickup", "cash"),
+            ("pickup", "pickup"),
             // Those of vehicles, economy, missions and the HUD.
             ("tyre_burst", "burst"),
             ("fire_start", "whoosh"),
@@ -423,7 +429,7 @@ mod tests {
             ("menu.choose", "accept"),
             ("menu_accept", "accept"),
             ("menu.back", "back"),
-            ("cuffs", "door"),
+            ("cuffs", "cuffs"),
             ("big_thunder", "thunder"),
             ("siren", "siren"),
             // Water, air, army and hideouts.
@@ -497,8 +503,17 @@ mod tests {
                     let asked = |before: &str, names: &mut HashSet<String>| {
                         names.extend(text.split(before).skip(1).filter_map(|rest| rest.split('"').next()).map(String::from));
                     };
-                    for before in ["PlaySound { name: \"", ".noise(\"", ".sound(\"", ".play(\""] {
+                    for before in ["Sound { name: \"", "noise(\"", ".sound(\"", ".play(\"", "click(\""] {
                         asked(before, &mut once);
+                    }
+                    // The voices of the zoo, the farm and the birds stand in tables.
+                    if let Some((_, voices)) =
+                        text.split_once("fn voice(").filter(|_| path.to_string_lossy().contains("oc-zoo") || name == "herd.rs")
+                    {
+                        once.extend(voices.split("=> (\"").skip(1).filter_map(|rest| rest.split('"').next()).map(String::from));
+                    }
+                    if name == "kinds.rs" && path.to_string_lossy().contains("oc-birds") {
+                        asked("], (\"", &mut once);
                     }
                     asked("Hum { sound: \"", &mut lasting);
                     // The engines of the boats.
@@ -510,14 +525,97 @@ mod tests {
                 }
             }
         }
+        // The birds without a voice.
+        once.remove("");
         let silent: Vec<_> = once.iter().filter(|n| find(n).is_none_or(|s| s.looped)).collect();
         assert!(silent.is_empty(), "nothing is heard for {silent:?}");
         let silent: Vec<_> = lasting.iter().filter(|n| sound(n).is_none_or(|s| !s.looped)).collect();
         assert!(silent.is_empty(), "nothing hums for {silent:?}");
         assert!(
-            once.contains("cannon") && once.contains("plunge") && lasting.contains("rotor") && lasting.len() >= 8,
+            ["cannon", "plunge", "trumpet", "donkey", "hoot", "moo"].iter().all(|n| once.contains(*n))
+                && lasting.contains("rotor")
+                && lasting.len() >= 8,
             "{once:?} {lasting:?}"
         );
+    }
+
+    /// A sound that nobody plays is work and memory for nothing.
+    #[test]
+    fn no_sound_lies_idle() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut folders = vec![root.join("src"), root.join("crates"), root.join("assets/scenes")];
+        let mut idle: HashSet<&str> = SOUNDS.iter().map(|s| s.name).collect();
+        // Those that are meant when somebody says it in other words.
+        idle.retain(|name| !WORDS.iter().any(|(_, to)| to == name));
+        while let Some(folder) = folders.pop() {
+            for path in fs::read_dir(folder).unwrap().map(|e| e.unwrap().path()) {
+                let name = path.file_name().unwrap().to_string_lossy().into_owned();
+                if path.is_dir() {
+                    if name != "tests" && name != "examples" && name != "target" {
+                        folders.push(path);
+                    }
+                } else if name.ends_with(".json")
+                    || name.ends_with(".rs") && !name.contains("test") && !path.ends_with("oc-sound/src/table.rs")
+                {
+                    let text = fs::read_to_string(&path).unwrap();
+                    let said = text
+                        .lines()
+                        .filter(|line| !line.trim_start().starts_with("//"))
+                        .flat_map(|line| line.split('"').skip(1).step_by(2));
+                    said.for_each(|word| _ = idle.remove(word));
+                }
+            }
+        }
+        assert!(idle.is_empty(), "nobody plays {idle:?}");
+    }
+
+    /// The music of the sequences and what is heard in them, from their files.
+    #[test]
+    fn every_sequence_has_music_and_known_sounds() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/scenes");
+        let mut played = HashSet::new();
+        for path in fs::read_dir(folder).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "json")) {
+            let scene: serde_json::Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+            let music = scene["music"].as_str().unwrap_or_else(|| panic!("{path:?} is silent"));
+            assert!(sound(music).is_some_and(|s| s.looped && s.group == Music), "{path:?}: {music}");
+            played.insert(music.to_owned());
+            let noises = scene["shots"].as_array().into_iter().flatten().filter_map(|shot| shot["sounds"].as_array()).flatten();
+            for noise in noises.filter_map(|n| n[1].as_str()) {
+                assert!(find(noise).is_some_and(|s| !s.looped), "{path:?}: {noise}");
+            }
+        }
+        assert!(crate::score::NAMES.iter().all(|name| played.contains(*name)), "{played:?}");
+    }
+
+    /// How far things carry, in metres: what is dangerous or big further than what is small.
+    #[test]
+    fn everything_carries_as_far_as_it_should() {
+        for (name, least, most) in [
+            ("siren", 400.0, 600.0),
+            ("siren_hospital", 400.0, 600.0),
+            ("siren_fire", 400.0, 600.0),
+            ("beeper", 40.0, 100.0),
+            ("rotor", 250.0, 450.0),
+            ("rotor_far", 700.0, 1200.0),
+            ("propeller", 350.0, 700.0),
+            ("ferry_horn", 500.0, 900.0),
+            ("diesel", 100.0, 250.0),
+            ("outboard", 100.0, 250.0),
+            ("jetski", 100.0, 250.0),
+            ("airboat", 200.0, 450.0),
+            ("sail", 20.0, 60.0),
+            ("oars", 20.0, 60.0),
+            ("tram", 60.0, 150.0),
+            ("car_alarm", 60.0, 150.0),
+            ("roar", 150.0, 300.0),
+            ("whale_song", 250.0, 500.0),
+            ("donkey", 60.0, 150.0),
+            ("meow", 10.0, 30.0),
+            ("cuffs", 8.0, 30.0),
+        ] {
+            let end = sound(name).unwrap().end;
+            assert!((least..=most).contains(&end), "{name} is heard up to {end} m");
+        }
     }
 
     #[test]
@@ -525,6 +623,9 @@ mod tests {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/sound");
         let mut wanted: HashSet<String> = SOUNDS.iter().flat_map(|s| s.files()).collect();
         wanted.extend(crate::radio::stations().iter().flat_map(|s| s.tracks.iter().map(|t| format!("radio/{}", t.file))));
+        let voices: serde_json::Value = serde_json::from_str(include_str!("../../../assets/sound/voices/lines.json")).unwrap();
+        let strips = voices["voices"].as_array().unwrap().iter().flat_map(|v| v["strips"].as_array().unwrap());
+        wanted.extend(strips.map(|s| s["file"].as_str().unwrap().to_string()));
         let (mut found, mut bytes, mut folders) = (HashSet::new(), 0, vec![root.clone()]);
         while let Some(folder) = folders.pop() {
             for entry in fs::read_dir(folder).unwrap().map(Result::unwrap) {
@@ -541,7 +642,7 @@ mod tests {
         }
         assert_eq!(wanted.difference(&found).collect::<Vec<_>>(), Vec::<&String>::new(), "missing");
         assert_eq!(found.difference(&wanted).collect::<Vec<_>>(), Vec::<&String>::new(), "unused");
-        assert!(bytes < 25_000_000, "{bytes}");
+        assert!(bytes < 40_000_000, "{bytes}");
     }
 
     #[test]

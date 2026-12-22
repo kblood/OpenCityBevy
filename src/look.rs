@@ -57,11 +57,14 @@ pub const CONE: u8 = 64;
 pub const HALO: u8 = 65;
 /// Like PLAIN, but never in the colour of the tag: what is inside a car is not painted like its outside.
 pub const LINING: u8 = 66;
+/// The inside of the car the player looks out of. With a car's skin it is open where that has glass, and the sun does not reach it.
+pub const INSIDE: u8 = 67;
 
 // ---- mesh tags ----------------------------------------------------------------------------------------------------------
 pub const TAG_DETAIL: u32 = 0x0100_0000;
 pub const TAG_BRAKE: u32 = 0x0200_0000;
 pub const TAG_LAMPS: u32 = 0x0400_0000;
+/// Thin when it is near; of the body of a car the glass is open, and nothing else changes.
 pub const TAG_SEE_THROUGH: u32 = 0x0800_0000;
 /// The low 24 bits are a colour; the object also takes the baked ground shadow.
 pub const TAG_TINT: u32 = 0x1000_0000;
@@ -1119,9 +1122,16 @@ mod tests {
 
     #[test]
     fn the_shader_knows_the_new_codes() {
-        for (name, code) in
-            [("CONE", CONE), ("HALO", HALO), ("LINING", LINING), ("DECAL", DECAL), ("CABLE", CABLE), ("LAMP", LAMP), ("LIT_COOL", LIT_COOL)]
-        {
+        for (name, code) in [
+            ("CONE", CONE),
+            ("HALO", HALO),
+            ("LINING", LINING),
+            ("INSIDE", INSIDE),
+            ("DECAL", DECAL),
+            ("CABLE", CABLE),
+            ("LAMP", LAMP),
+            ("LIT_COOL", LIT_COOL),
+        ] {
             assert!(RETRO.contains(&format!("const {name}: u32 = {code}u;")), "{name}");
         }
         assert!(RETRO.contains(&format!("const LEAF: u32 = {}u;", Layer::Leaf as u8)));

@@ -19,6 +19,7 @@ play/encounters-kerb.txt 300
 play/encounters-late.txt 300
 play/encounters-again.txt 420
 play/camera.txt 360
+play/first-person.txt 480
 play/look-rain.txt 200
 play/arms.txt 360
 play/arms-2.txt 240
@@ -27,6 +28,8 @@ play/arms-grenades.txt 300
 play/arms-bottle.txt 200
 play/arms-3.txt 420
 play/arms-thrown.txt 420
+play/arms-keys.txt 240
+play/horn.txt 300
 play/tactics.txt 300
 play/tactics-night.txt 300
 play/tactics-team.txt 300
@@ -133,3 +136,7 @@ play/films-short.txt 300
 play/films-ends.txt 300
 play/films-hunted.txt 300
 play/acts.txt 300
+play/bicycle.txt 300
+play/mission-replay.txt 300
+play/bus-shift.txt 300
+play/quality.txt 240

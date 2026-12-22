@@ -4,7 +4,7 @@ use crate::{
     crowd::{Crowd, Seen},
     lights::{Car, Lamp, own_cycle},
     mind::{Deed, Doing, Id, Kind, Mind, Orders, Player as Hero, Pose, Scene, Seat, Someone, Speech},
-    population::{Eye, Piles, Population},
+    population::{Eye, LEVELS, Piles, Population},
     streets::Streets,
     temper::{Fright, hash},
     trouble::{AIMED, ARMOUR, BLOCK, CLEARED, IMPACT, Trouble},
@@ -16,6 +16,8 @@ use std::time::{Duration, Instant};
 
 /// Our name in [`Owner`] and [`Release`]. Whoever is released to it walks on as one of the crowd, in a hurry to get away.
 pub const PEOPLE: &str = "people";
+/// Nobody farther off than this looks round at a whistle.
+const WHISTLE: f32 = 14.0;
 /// Nobody farther off than this matters to the crowd.
 const NEAR: f32 = 140.0;
 /// How long a body may take to appear.
@@ -38,7 +40,7 @@ pub struct PeoplePlugin;
 impl Plugin for PeoplePlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<Witnessed>().add_message::<CallStopped>().add_message::<CrossingCall>().add_message::<DropCash>();
-        app.add_message::<StrollOn>();
+        app.add_message::<StrollOn>().add_message::<Whistled>();
         app.add_message::<Treat>().init_resource::<Meeting>();
         app.init_resource::<WalkLights>().init_resource::<Masked>().init_resource::<Lying>();
         let ready = resource_exists::<Pavement>;
@@ -144,6 +146,7 @@ struct Around<'w, 's> {
     wallet: Option<Res<'w, Wallet>>,
     wanted: Option<Res<'w, Wanted>>,
     pressed: Option<Res<'w, Pressed>>,
+    plenty: Option<Res<'w, Plenty>>,
     folk: Query<'w, 's, OnOther, Without<Mine>>,
     owners: Query<'w, 's, &'static Owner>,
     cars: Query<'w, 's, (Entity, &'static Body, Has<OffRoad>, &'static Vehicle)>,
@@ -277,6 +280,7 @@ fn think(around: Around, mut people: ResMut<People>, mut meeting: ResMut<Meeting
         .view
         .as_deref()
         .map_or(Eye { at: hero_body.at + Vec3::Y * 2.0, forward: Vec3::ZERO }, |v| Eye { at: v.eye, forward: v.forward });
+    people.population.full = around.plenty.as_deref().copied().unwrap_or_default().of(LEVELS);
     for b in people.population.step(&mut people.crowd, &scene, streets, &eye) {
         // Runners wear their clothes from the start.
         let pastime = b.jogs.then_some(Pastime::Jog);
@@ -578,6 +582,10 @@ fn carry_out(deed: Deed, people: &mut People, around: &Around, mine: &Query<OnMi
                     let lines = ["Hey! Watch it!", "Eyes open, pal!", "Excuse you!", "In a hurry, are we?", "I'm walking here!"];
                     ("Passer-by", lines[n as usize % lines.len()])
                 }
+                Speech::Honked(n) => {
+                    let lines = ["All right, all right!", "I've got legs, not wheels!", "Where's the fire?", "I'm going, I'm going!"];
+                    ("Passer-by", lines[n as usize % lines.len()])
+                }
                 Speech::ComeHere => ("Passer-by", "That's it. Come here!"),
                 Speech::KeepRunning => ("Passer-by", "Yeah, you keep running!"),
                 Speech::Likes(n) => {
@@ -618,6 +626,7 @@ struct News<'w, 's> {
     fired: MessageReader<'w, 's, Fired>,
     crash: MessageReader<'w, 's, Crash>,
     crime: MessageReader<'w, 's, Crime>,
+    whistled: MessageReader<'w, 's, Whistled>,
 }
 
 /// What the player's words did to them.
@@ -642,6 +651,7 @@ fn hear(
     mut news: News,
     known: Query<(&Body, Option<&Person>, Has<Player>)>,
     quiet: Query<&Muffled>,
+    (riders, vehicles): (Query<&Seated>, Query<&Vehicle>),
     // Not a writer: this system reads the same messages.
     mut commands: Commands,
 ) {
@@ -719,6 +729,16 @@ fn hear(
             people.crowd.trouble.note(now, flat(at), CLEARED);
         }
         people.crowd.alarm(now, solids, streets, fright, flat(at), at.y, e.by.map(Entity::to_bits), e.reach);
+        // Somebody sits at that horn: it is a car, and it wants to go on.
+        if e.kind == AlarmKind::Horn
+            && let Some((body, None, _)) = e.by.and_then(|by| known.get(by).ok())
+        {
+            people.crowd.honked(now, streets, flat(body.at), Vec2::new(body.yaw.sin(), body.yaw.cos()));
+        }
+    }
+    for e in news.whistled.read() {
+        // Some look round.
+        people.crowd.alarm(now, solids, streets, Fright::Horn, flat(e.at), e.at.y, Some(e.by.to_bits()), e.reach.min(WHISTLE));
     }
     for crime in news.crime.read() {
         // The police break no law here, and one crime is one story: not each shot of a burst.
@@ -740,6 +760,8 @@ fn hear(
             grave,
             talk,
             loud: crime.kind == CrimeKind::ShotFired && !quiet.contains(crime.by),
+            trifle: crime.kind == CrimeKind::CarTheft
+                && riders.get(crime.by).ok().and_then(|s| vehicles.get(s.car).ok()).is_some_and(Vehicle::pedalled),
         };
         // Whoever was pulled out of the car reports it once they are on their feet.
         let waits = people.joining.iter_mut().find(|j| Some(j.who) == crime.victim);
@@ -912,6 +934,17 @@ mod tests {
         (0..3).for_each(|_| app.update());
         assert!(!app.world().resource::<People>().crowd.has(taken.to_bits()));
         assert!(app.world().get::<Body>(taken).is_some() && app.world().get::<Mine>(taken).is_none());
+    }
+
+    #[test]
+    fn a_low_quality_has_fewer_people() {
+        let [low, usual] = [0, 1].map(|level| {
+            let (mut app, _) = game();
+            app.insert_resource(Plenty(level));
+            (0..90).for_each(|_| app.update());
+            ours(&mut app).len()
+        });
+        assert!((30..70).contains(&low) && usual > low + 20, "{low} and {usual}");
     }
 
     #[test]

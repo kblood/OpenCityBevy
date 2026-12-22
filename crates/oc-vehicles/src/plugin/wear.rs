@@ -19,14 +19,19 @@ const EFFECTS: f32 = 130.0;
 const RESCUE: &str = "rescue";
 
 /// New vehicles get their damage; a `shape` below 1 is a used car. Boats leak instead of burning, and see to it themselves;
-/// horses do neither.
-pub(super) fn fit(mut commands: Commands, mut cars: Query<(Entity, &mut Vehicle, Option<&OffRoad>), Without<Damage>>) {
+/// horses do neither. On a bicycle there is nothing that burns, leaks or splinters: it has no damage, only a rider to lose.
+pub(super) fn fit(mut commands: Commands, mut cars: Query<(Entity, &mut Vehicle, Option<&OffRoad>), (Without<Damage>, Without<Track>)>) {
     for (id, mut car, _) in cars.iter_mut().filter(|c| !matches!(c.2, Some(OffRoad::Boat | OffRoad::Horse))) {
         if car.shape <= 0.0 {
             car.shape = 1.0;
         }
+        let track = Track { shape: car.shape, ..default() };
+        if car.pedalled() {
+            commands.entity(id).try_insert((Handling::default(), track));
+            continue;
+        }
         let damage = Damage::used(facts::of(&car.model), car.shape);
-        commands.entity(id).try_insert((damage, Handling::default(), Track { shape: car.shape, ..default() }));
+        commands.entity(id).try_insert((damage, Handling::default(), track));
     }
 }
 
@@ -222,6 +227,10 @@ pub(super) fn falls(mut bikes: Query<(&Bike, &Body, &Vehicle, &mut Track)>, mut 
             }
         }
         track.thrown = bike.fall.is_some();
+        if car.pedalled() {
+            // The others hear of their speed with their damage.
+            track.speed = body.velocity.length();
+        }
     }
 }
 

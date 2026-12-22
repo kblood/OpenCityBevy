@@ -2,6 +2,7 @@
 //! HUD come from their own systems and meet here. Nothing here changes the rules.
 
 use crate::{
+    cab,
     car::Car,
     citymesh,
     core::{Built, Fleet},
@@ -102,7 +103,7 @@ pub struct Patch {
 #[derive(Component)]
 pub struct CarParts {
     pub body: Entity,
-    /// Four wheels; of a bike the fork, then the front and the rear wheel.
+    /// Four wheels; of a bike the fork, then the front and the rear wheel, and the cranks, the pedals and the stand if it has any.
     pub(crate) wheels: Vec<Entity>,
     blob: Entity,
     /// The version of the damage the body shows.
@@ -120,7 +121,7 @@ pub type Drawn = (Mesh3d, MeshMaterial3d<Retro>, Aabb, NoAutoAabb);
 #[derive(Resource)]
 pub(crate) struct Pieces {
     pub(crate) bodies: Vec<Drawn>,
-    /// Right and left in front, then the same behind; of a bike the fork and both wheels.
+    /// Right and left in front, then the same behind; of a bike the fork, both wheels, the cranks, the pedals and the stand.
     pub(crate) wheels: Vec<Vec<Drawn>>,
     blob: Drawn,
 }
@@ -136,7 +137,7 @@ impl Pieces {
             bodies: models.iter().enumerate().map(|(i, m)| add(car_mesh(&m.vertices, i))).collect(),
             wheels: (models.iter().enumerate())
                 .map(|(i, m)| match &m.bike {
-                    Some(b) => [&b.front, &b.wheels[0], &b.wheels[1]].map(|v| add(car_mesh(v, i))).into(),
+                    Some(b) => [&b.front, &b.wheels[0], &b.wheels[1]].into_iter().chain(&b.cranks).map(|v| add(car_mesh(v, i))).collect(),
                     None => {
                         let army = ARMY.contains(&m.id.as_str());
                         let mut pair = |k: usize| [-1.0, 1.0].map(|side| add(wheel_mesh(m.radius(k), side, army)));
@@ -568,11 +569,21 @@ pub(crate) fn show_cars(
             let front = whole * Transform::from_translation(shape.through - bars * shape.through).with_rotation(bars);
             let wheel = |i: usize| Transform::from_translation(shape.axles[i]).with_rotation(Quat::from_rotation_x(bike.turn[i]));
             let places = [whole, front, front * wheel(0), whole * wheel(1)];
+            // The cranks turn with the chain; the pedals stay level; the stand is out while nobody is on.
+            let stands = bike.fall.is_none() && bike.foot_down && !players && vehicle.seats[0].is_none();
+            let stand = if stands { Quat::IDENTITY } else { Quat::from_rotation_y(0.36) * Quat::from_rotation_x(1.5) };
+            let turning = shape.spec.legs.as_ref().map(|legs| {
+                let [left, right] = bike.pedals(legs).map(|p| whole * Transform::from_translation(p));
+                let cranks = Transform::from_translation(legs.crank).with_rotation(Quat::from_rotation_x(bike.crank));
+                let stand = Transform::from_translation(legs.stand).with_rotation(stand);
+                [whole * cranks, left, right, whole * stand]
+            });
+            let places = places.into_iter().chain(turning.into_iter().flatten());
             for (entity, place) in std::iter::once(&parts.body).chain(&parts.wheels).zip(places) {
                 if let Ok((mut at, mut tag, _)) = pieces.get_mut(*entity) {
                     tag.set_if_neq(tags.clone());
-                    if moved {
-                        *at = place;
+                    if moved || shape.spec.legs.is_some() {
+                        at.set_if_neq(place);
                     }
                 }
             }
@@ -583,7 +594,9 @@ pub(crate) fn show_cars(
             continue;
         }
         if let Ok((mut at, mut tag, _)) = pieces.get_mut(parts.body) {
-            tag.set_if_neq(MeshTag::new(TAG_TINT | paint & 0xff_ffff | lamps | brake | shade));
+            // Whoever looks out of it sees through its glass.
+            let open = if players && game.eye.own.is_some() { TAG_SEE_THROUGH } else { 0 };
+            tag.set_if_neq(MeshTag::new(TAG_TINT | paint & 0xff_ffff | lamps | brake | shade | open));
             let place = low.extend(-middle);
             if moved || at.translation != place {
                 // The parent stands level; the body leans on it.
@@ -740,6 +753,7 @@ impl Plugin for StagePlugin {
                         dent_cars,
                         tuned::dress,
                         show_cars,
+                        cab::show,
                     )
                         .chain()
                         .in_set(Phase::Show)

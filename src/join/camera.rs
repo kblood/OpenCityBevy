@@ -89,6 +89,7 @@ fn look_through(lens: Res<camera::Lens>, mut lent: ResMut<Lent>, mut game: ResMu
     lent.0 = Some((game.eye.clone(), *view, at.hour.map(|_| clock.hour)));
     let eye = &mut game.eye;
     (eye.place, eye.yaw, eye.pitch, eye.roll, eye.fov, eye.behind) = (at.eye, at.yaw, at.pitch, at.tilt, at.fov, false);
+    eye.own = None;
     *view = View { eye: at.eye, forward: ahead(at.yaw, at.pitch) };
     if let Some(hour) = at.hour {
         clock.hour = hour;

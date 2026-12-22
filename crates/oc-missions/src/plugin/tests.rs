@@ -1054,7 +1054,9 @@ fn a_choice_can_cost_more_than_the_mission_pays() {
 }
 
 mod asked;
+mod replay;
 mod strangers;
+mod valet;
 
 #[test]
 fn a_horse_is_no_cab_and_no_racing_car() {

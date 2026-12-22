@@ -25,6 +25,8 @@ pub struct Seen {
     pub talk: f32,
     /// Shots are heard, also behind a corner.
     pub loud: bool,
+    /// A stolen bicycle: only those near it look up, and half of them shrug.
+    pub trifle: bool,
 }
 
 /// The player holds somebody up.
@@ -72,6 +74,9 @@ impl Default for Luck {
 /// How far away the player can hold somebody up, and stop a call at gunpoint.
 const HOLD_UP: f32 = 10.0;
 const HUSH: f32 = 15.0;
+/// A horn moves whoever is this far before the middle of the car at most, and this far beside its way.
+const HONK_AHEAD: f32 = 16.0;
+const HONK_WIDE: f32 = 2.0;
 /// Witnesses look this far.
 const WITNESS: f32 = 30.0;
 /// The player runs into people faster than this, and this near.
@@ -382,6 +387,37 @@ impl Crowd {
         }
     }
 
+    /// A car that looks along `way` blows its horn: whoever stands or walks close before it steps out of its way, and one of them
+    /// may say what they think of it. Everybody else only hears it, see [`Crowd::alarm`].
+    pub fn honked(&mut self, now: f64, streets: &Streets, at: Vec2, way: Vec2) {
+        let side = right(way);
+        let mut word = None;
+        for m in &mut self.minds {
+            let to = m.at - at;
+            let (ahead, off) = (to.dot(way), to.dot(side));
+            if !(0.0..HONK_AHEAD).contains(&ahead) || off.abs() > HONK_WIDE || Reaction::BackOff as i32 <= m.doing.rank() {
+                continue;
+            }
+            if streets.on_road(m.at, 0.0) {
+                // Nobody stands about out here: they walk on, or off the road.
+                if m.doing != Doing::Walk {
+                    m.start(Doing::Walk, now, 0.0);
+                }
+                m.hurry_until = now + 8.0;
+            } else {
+                // Away from the middle of the car's way, to the side where they are.
+                let middle = at + way * ahead - side * 0.5f32.copysign(off);
+                m.frighten(Reaction::BackOff, middle, streets, now);
+            }
+            m.next = now + f64::from(m.luck.between(0.1, 0.4));
+            word = word.or(Some((m.id, Speech::Honked(m.seed))));
+        }
+        if let Some((who, line)) = word.filter(|_| now >= self.word_at) {
+            self.word_at = now + 6.0;
+            self.deeds.push(Deed::Says { who, line });
+        }
+    }
+
     /// Somebody of ours was hurt by `by`; `armed` when it was more than a fist.
     pub fn hurt(&mut self, now: f64, streets: &Streets, id: Id, by: Option<Id>, armed: bool) {
         let from = by.and_then(|b| self.near.find(b)).map(|b| b.at);
@@ -466,10 +502,11 @@ impl Crowd {
         if busy >= CALLERS {
             return;
         }
+        let (reach, care) = if c.trifle { (WITNESS * 0.4, 0.5) } else { (WITNESS, 1.0) };
         let mut witnesses: Vec<(f32, usize, bool)> = Vec::new();
         for (i, m) in self.minds.iter().enumerate() {
             let distance = m.at.distance(c.at);
-            if distance > WITNESS || !able(m) || Some(m.id) == c.victim || matches!(m.doing, Doing::HandsUp(_) | Doing::Fight(_)) {
+            if distance > reach || !able(m) || Some(m.id) == c.victim || matches!(m.doing, Doing::HandsUp(_) | Doing::Fight(_)) {
                 continue;
             }
             let seen = sees(solids, m.at, m.y, c.at, c.y);
@@ -483,7 +520,7 @@ impl Crowd {
                 break;
             }
             let m = &mut self.minds[i];
-            if m.luck.unit() < m.sort.calls() {
+            if m.luck.unit() < m.sort.calls() * care {
                 let (a, b, far) = (m.luck.unit(), m.luck.unit(), distance / WITNESS);
                 let heard = if seen { 0.0 } else { 0.4 };
                 m.call = call(1.1 + 0.8 * a + far + heard, 1.4 + 0.6 * a + c.talk + 1.2 * b + 1.5 * far);

@@ -209,6 +209,8 @@ fn the_wheel_fits_and_leaves_nothing_behind() {
             name: LONG.into(),
             count: "30 / 120, silenced".into(),
             hint: "Wheel down: 2 of 3".into(),
+            // The last two on keys with long names.
+            keys: ["1", "2", "3", "4", "5", "6", "Mouse back", "Shift+PgDn"].map(String::from),
         };
         let open = Shown { wheel: Some(wheel), ..Default::default() };
         let mut c = Canvas::new(w as usize, h as usize);
@@ -312,6 +314,11 @@ fn the_first_keys_do_not_clash_and_can_be_read() {
     assert_eq!(did.just, ["gas"]);
     b.read(MENU, [&held(&["Escape"], &["Escape"], &[]), &Controls::default()], &mut did);
     assert!(did.now("cancel") && did.now("pause") && !did.is("enter"));
+    // Shift runs on foot and sprints on a bicycle; on a pad that is X and A together, which does not hop.
+    b.read(CAR, [&held(&["Shift"], &["Shift"], &[]), &Controls::default()], &mut did);
+    assert_eq!(did.down, ["sprint"]);
+    b.read(CAR, [&Controls::default(), &held(&["Pad.West", "Pad.South"], &["Pad.South"], &[])], &mut did);
+    assert!(did.is("sprint") && !did.is("handbrake"), "{did:?}");
 }
 
 #[test]
@@ -441,6 +448,12 @@ fn a_bad_settings_file_costs_nothing_else() {
     assert_eq!((b.label("enter", Side::Keys), problems.len()), ("F".into(), 3), "{problems:?}");
     let (s, ..) = settings::parse(r#"{"settings":{"quality":9,"outline":true}}"#);
     assert_eq!((s.quality, s.outline, s.picture), (2, true, 2));
+    // A file from before there was Auto keeps its quality; a new one keeps both.
+    assert!(!s.auto && Settings::default().auto);
+    let (s, ..) = settings::parse(r#"{"settings":{"quality":0,"auto":true}}"#);
+    assert_eq!((s.quality, s.auto), (0, true));
+    let (s, ..) = settings::parse(r#"{"settings":{"foot_view":9,"car_view":9}}"#);
+    assert_eq!((s.foot_view, s.car_view), (settings::VIEWS.0 - 1, settings::VIEWS.1 - 1));
     let odd = r#"{"settings":{"radio":300,"invert":true,"voices":"loud","subtitles":false,"mouse":4,"of tomorrow":1}}"#;
     let (s, _, problems) = settings::parse(odd);
     assert_eq!(s, Settings { invert: true, subtitles: false, mouse: 4, ..Settings::default() }, "one bad value costs only itself");
@@ -554,6 +567,27 @@ fn pages_open_change_things_and_close() {
     let mut desk = Desk { settings: &mut settings, bindings: &mut bindings, saves: &saves, no_save: "" };
     assert_eq!(pages.caught(Caught::Chord(Chord::parse("I").unwrap()), &mut desk), Some(Do::Changed));
     assert_eq!((bindings.label("forward", Side::Keys), pages.capture.is_none()), ("I".into(), true));
+}
+
+#[test]
+fn the_quality_row_has_auto_first_and_says_what_it_came_to() {
+    let (mut settings, mut bindings) = (Settings { quality: 0, ..Default::default() }, Bindings::default());
+    let mut desk = Desk { settings: &mut settings, bindings: &mut bindings, saves: &[], no_save: "" };
+    let mut pages = Pages::default();
+    pages.show(Page::Pause);
+    pages.show(Page::Section(Section::Picture));
+    let row = pages.sheet(&desk).unwrap().rows.iter().position(|r| r.text == "Quality").unwrap();
+    pages.point(row, None);
+    let shows = |pages: &Pages, desk: &Desk| pages.sheet(desk).unwrap().rows[row].right.clone();
+    assert_eq!(shows(&pages, &desk), "Auto: Low", "what the game has come to");
+    assert_eq!(pages.press(Nav::Less, &mut desk), None, "nothing comes before it");
+    let mut seen = vec![];
+    for nav in [Nav::More, Nav::More, Nav::More, Nav::Accept] {
+        assert_eq!(pages.press(nav, &mut desk), Some(Do::Changed));
+        seen.push((shows(&pages, &desk), desk.settings.auto, desk.settings.quality));
+    }
+    let is = |text: &str, auto, quality| (text.to_string(), auto, quality);
+    assert_eq!(seen, [is("Low", false, 0), is("Middle", false, 1), is("High", false, 2), is("Auto: Middle", true, 1)]);
 }
 
 #[test]

@@ -32,7 +32,7 @@ impl Plugin for CitylifeJoin {
         let answer = (solids, lamps, stalls, music, clothes, bathers, loads, tell);
         app.add_systems(Update, answer.in_set(Between::Answer).run_if(resource_exists::<Town>));
         app.add_systems(Update, ride.after(water::ride).before(core::follow_player).in_set(Between::Drive));
-        app.add_systems(Update, (postures, shells).after(Shown).in_set(Phase::Show));
+        app.add_systems(Update, (postures, shells, wheel).after(Shown).in_set(Phase::Show));
         app.add_systems(Update, (places, things).after(Shown).in_set(Phase::Show).run_if(resource_exists::<Stage>));
     }
 }
@@ -171,6 +171,18 @@ fn stalls(ours: Res<Stalls>, mut open: ResMut<oc_economy::wants::Stalls>) {
 fn music(mut commands: Commands, new: Query<(Entity, &Music), Added<Music>>) {
     for (e, m) in &new {
         commands.entity(e).try_insert(Hum { sound: m.sound, volume: m.volume, pitch: 1.0 });
+    }
+}
+
+/// The big wheel is heard while it turns.
+fn wheel(mut commands: Commands, things: Query<(Entity, &Thing, Ref<Transform>, Has<Hum>)>) {
+    for (e, _, at, hums) in things.iter().filter(|t| t.1.0 == Gear::Rim) {
+        let turns = at.is_changed() && !at.is_added();
+        if turns && !hums {
+            commands.entity(e).try_insert(Hum { sound: "big_wheel", volume: 1.0, pitch: 1.0 });
+        } else if hums && !turns {
+            commands.entity(e).try_remove::<Hum>();
+        }
     }
 }
 

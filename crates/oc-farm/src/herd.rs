@@ -62,6 +62,8 @@ pub struct Beast {
     pub again: f32,
     /// How long somebody has stood right against it.
     touch: f32,
+    /// Something it has heard: it holds its head up and looks there until then.
+    heeds: Option<(Vec2, f32)>,
 }
 impl Beast {
     pub fn at(&self) -> Vec2 {
@@ -214,7 +216,7 @@ impl Herds {
         let list = crowd().map(|(kind, coat, size, herd)| {
             let mut f = Figure { size, ..Figure::new(kind, coat, Vec3::ZERO, luck.between(-3.1, 3.1)) };
             f.seed = luck.between(0.0, 50.0);
-            Beast { herd, f, room: 0, doing: Doing::Stand, goal: None, until: 0.0, from: Vec2::X, again: 0.0, touch: 0.0 }
+            Beast { herd, f, room: 0, doing: Doing::Stand, goal: None, until: 0.0, from: Vec2::X, again: 0.0, touch: 0.0, heeds: None }
         });
         let list: Vec<Beast> = list.collect();
         // Only what stands free inside the rooms counts; walls and fences lie outside of them.
@@ -522,6 +524,20 @@ impl Herds {
     pub fn alarm(&mut self, at: Vec2, reach: f32) {
         for b in self.list.iter_mut().filter(|b| b.up() && b.f.kind != Kind::Dog && b.at().distance(at) < reach) {
             (b.from, b.doing, b.goal, b.until) = (at, Doing::Flee, None, self.time + 3.5);
+        }
+    }
+
+    /// A horn or a whistle, too far off to run from: heads go up, and the dog has something to say. What they do they go on with.
+    pub fn heed(&mut self, at: Vec2, reach: f32, out: &mut Vec<News>) {
+        for b in self.list.iter_mut().filter(|b| b.up() && b.at().distance(at) < reach) {
+            if matches!(b.doing, Doing::Flee | Doing::Paw | Doing::Charge(_)) {
+                continue;
+            }
+            // A second horn does not make the dog bark on top of itself.
+            if b.f.kind == Kind::Dog && b.heeds.is_none() {
+                out.push(News::Sound { name: "bark", at: b.f.at, volume: 0.6, pitch: 1.0 });
+            }
+            b.heeds = Some((at, self.time + self.luck.between(2.5, 5.0)));
         }
     }
 
@@ -953,13 +969,15 @@ impl Herds {
     fn bend(&mut self, i: usize) {
         let time = self.time;
         let b = &mut self.list[i];
+        b.heeds = b.heeds.filter(|h| time < h.1);
+        let heeds = b.heeds.map(|h| h.0 - b.at());
         let (doing, going) = (b.doing, b.goal.is_some() || b.f.speed > 0.15);
         let f = &mut b.f;
         let ease = |now: &mut f32, to: f32, rate: f32| *now += (to - *now).clamp(-rate * STEP, rate * STEP);
         let bird = f.kind.is_bird();
         let beat = (time * if bird { 1.7 } else { 0.21 } + f.seed).sin();
         let down = match doing {
-            _ if going => 0.0,
+            _ if going || heeds.is_some() => 0.0,
             // Between bites they look up.
             Doing::Graze if beat > if bird { 0.1 } else { -0.75 } => 1.0,
             Doing::Drink(_) => 0.55,
@@ -972,7 +990,11 @@ impl Herds {
         ease(&mut f.fall, f32::from(u8::from(doing == Doing::Down)), 2.6);
         let wings = bird && (doing == Doing::Flee || doing == Doing::Follow && f.kind == Kind::Goose);
         ease(&mut f.flap, f32::from(u8::from(wings)), 5.0);
-        ease(&mut f.look, (time * 0.31 + f.seed).sin().powi(3) * if going { 0.2 } else { 0.7 }, 0.9);
+        let look = match heeds {
+            Some(to) if !going => turn(f.yaw, to.x.atan2(to.y)).clamp(-0.9, 0.9),
+            _ => (time * 0.31 + f.seed).sin().powi(3) * if going { 0.2 } else { 0.7 },
+        };
+        ease(&mut f.look, look, if heeds.is_some() { 2.4 } else { 0.9 });
         f.paws = doing == Doing::Paw;
     }
 
@@ -1077,12 +1099,12 @@ pub fn voice(kind: Kind) -> (&'static str, f32) {
         Kind::Sheep => ("baa", 1.0),
         Kind::Goat => ("baa", 1.35),
         Kind::Pig => ("oink", 1.0),
-        Kind::Donkey => ("gaggle", 0.55),
+        Kind::Donkey => ("donkey", 1.0),
         Kind::Dog => ("bark", 1.1),
         Kind::Cat => ("purr", 1.0),
         Kind::Hen => ("cluck", 1.0),
         Kind::Rooster => ("cluck", 0.8),
-        Kind::Duck => ("gaggle", 1.6),
+        Kind::Duck => ("quack", 1.0),
         Kind::Goose => ("gaggle", 1.0),
     }
 }
