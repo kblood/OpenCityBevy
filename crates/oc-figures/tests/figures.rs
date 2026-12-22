@@ -28,6 +28,8 @@ fn now(solids: &World) -> Now<'_> {
         seat: None,
         gun: None,
         water: None,
+        load: None,
+        pulled: None,
         target: None,
         dt: DT,
         solids,

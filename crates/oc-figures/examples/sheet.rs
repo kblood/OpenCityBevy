@@ -1,15 +1,15 @@
 //! Draws the figures to PNG on the CPU, in the light of the game's midday, to judge shapes and poses without a window.
 //!
 //! `cargo run -p oc-figures --example sheet -- <picture> <out.png>`, where `<picture>` is one of `looks`, `close`, `acts`, `fights`, `walk`,
-//! `stairs`, `falls`, `rise`, `props`, `rides`, `driveby`, `water`, `boats`, `slopes`, `street`; or `bench` for the time 150 people
-//! take. `boats` puts them in the models of `assets/boats`, or of another folder named last, as far as they are there.
+//! `stairs`, `falls`, `rise`, `props`, `rides`, `driveby`, `water`, `boats`, `slopes`, `uniforms`, `street`; or `bench` for the time
+//! 150 people take. `boats` puts them in the models of `assets/boats`, or of another folder named last, as far as they are there.
 
 use glam::{Affine3A, Quat, Vec2, Vec3, Vec3Swizzles};
 use oc_city::collide::{Kind as Solid, Obb, World};
 use oc_figures::{
     acts::Doing,
-    figure::{Figure, Now, Perch, Seat},
-    looks::{Kind, Looks},
+    figure::{Carries, Figure, Load, Now, Perch, Seat},
+    looks::{FieldDress, Kind, Looks},
     props::{IDS, prop},
     rig::{HIPS, SIDE, smooth},
     sculpt::Batch,
@@ -183,6 +183,8 @@ struct Actor {
     seat: Option<Seat>,
     gun: Option<(Vec3, Vec3)>,
     water: Option<Afloat>,
+    load: Option<Load>,
+    pulled: Option<[Vec3; 2]>,
     target: Option<Vec3>,
 }
 
@@ -200,6 +202,8 @@ impl Actor {
             seat: None,
             gun: None,
             water: None,
+            load: None,
+            pulled: None,
             target: None,
         }
     }
@@ -224,6 +228,8 @@ impl Actor {
             seat: self.seat,
             gun: self.gun,
             water: self.water,
+            load: self.load,
+            pulled: self.pulled,
             target: self.target,
             dt: DT,
             solids,
@@ -448,6 +454,131 @@ fn falls(rise: bool) -> Picture {
         }
     }
     g.picture
+}
+
+/// The colours of the army, as its lane has them.
+const RIFLEMAN: FieldDress = FieldDress {
+    helmet: 0x6b7350,
+    helmet_band: 0x3a3f2c,
+    vest: 0x565e40,
+    shirt: 0x9a9468,
+    trousers: 0x8a855c,
+    trim: 0xc9b98a,
+    boots: 0x4a3b2a,
+    soles: 0x1f1b16,
+    pack: Some(0x4c5338),
+    goggles: None,
+};
+const CREWMAN: FieldDress = FieldDress { vest: 0x474e36, pack: None, goggles: Some(0x2c3a3e), ..RIFLEMAN };
+const GUARD: FieldDress = FieldDress { helmet: 0xb5a678, pack: None, ..RIFLEMAN };
+/// Those of the gangs: top, legs, hat.
+const GANGS: [(u32, u32, Option<u32>); 3] =
+    [(0xc9b78f, 0x5b4c3c, None), (0x2c3e5a, 0x30343a, Some(0x1f2a3c)), (0xe8e8e2, 0x2f4a38, Some(0x4f8a57))];
+
+fn soldier(dress: &FieldDress, seed: u32) -> Actor {
+    let looks = Looks::new(Kind::Officer, seed).in_field_dress(dress);
+    Actor { figure: Figure::new(looks, seed as f32), wields: "harrier", ..Actor::new(Kind::Officer, seed) }
+}
+
+/// Soldiers and police, the gangs, a box carried, a body dragged; and soldiers and police at 40 m.
+fn uniforms() -> Picture {
+    let mut g = Grid::new(10, 7, (150, 230));
+    let world = World::default();
+    let high = Vec3::Y * 0.94;
+    let police = || Actor::new(Kind::Officer, 9);
+    for (i, mut a) in [soldier(&RIFLEMAN, 3), soldier(&CREWMAN, 4), soldier(&GUARD, 5), police()].into_iter().enumerate() {
+        a.play(0.3, &world);
+        g.put(2 * i, 0, &a.batch(), high, 4.0, 0.45);
+        g.put(2 * i + 1, 0, &a.batch(), high, 4.0, 2.5);
+    }
+    for (i, dress) in [RIFLEMAN, CREWMAN].iter().enumerate() {
+        let mut a = soldier(dress, 7 + i as u32);
+        a.doing = Doing::Aim(0.0);
+        a.play(0.5, &world);
+        g.put(8 + i, 0, &a.batch(), high, 4.0, 1.0);
+    }
+    for i in 0..9 {
+        let (top, legs, hat) = GANGS[i / 3];
+        let seed = 11 + i as u32;
+        let looks = Looks::new(Kind::Criminal, seed).in_colours(top, legs, hat);
+        let mut a = Actor { figure: Figure::new(looks, seed as f32), ..Actor::new(Kind::Criminal, seed) };
+        a.play(0.3, &world);
+        g.put(i, 1, &a.batch(), high, 4.0, if i % 3 == 2 { 2.6 } else { 0.5 });
+    }
+    // The box: standing, walking, turning, crouched; from the front, the side and behind.
+    let mut a = Actor::new(Kind::Player, 0);
+    a.load = Some(Load::Box(Carries::default()));
+    for column in 0..10 {
+        a.crouch = column >= 8;
+        a.velocity = Quat::from_rotation_y(a.yaw) * Vec3::Z * [0.0, 1.6, 1.6, 1.6, 1.6, 1.6, 1.6, 0.0, 0.0, 1.0][column];
+        for _ in 0..if column == 0 { 40 } else { 18 } {
+            a.yaw += if column == 5 { 0.06 } else { 0.0 };
+            a.play(DT, &world);
+        }
+        let turn = a.yaw + [0.5, 1.57, 1.57, 1.57, 0.5, 2.6, 2.6, 0.0, 1.57, 0.9][column];
+        g.put(column, 2, &a.batch(), a.at + high, 4.4, turn);
+    }
+    // The body: on its back, and on its belly.
+    for (row, push) in [(3, Vec3::new(0.0, 0.5, 14.0)), (5, Vec3::new(1.0, 0.5, -14.0))] {
+        let mut limp = Actor::new(Kind::Criminal, 5 + row as u32);
+        limp.yaw = if row == 3 { PI } else { 0.0 };
+        limp.play(0.4, &world);
+        limp.figure.hit(push, Vec3::Y * 1.3);
+        limp.doing = Doing::Limp;
+        limp.play(3.0, &world);
+        let mut by = Actor::new(Kind::Player, 0);
+        let hands = limp.figure.limp.as_ref().map_or(Vec3::ZERO, |l| l.hands()[0]);
+        by.at = hands.with_y(0.0) - Vec3::Z * 0.7;
+        by.yaw = PI;
+        by.play(0.3, &world);
+        for column in 0..20 {
+            let (steps, yaw, speed) = match column {
+                0 => (0, PI, 0.0),
+                1..6 => (7, PI, 0.0),
+                6..11 => (20, PI, 1.0),
+                11..15 => (18, PI + 0.4 * (column - 10) as f32, 1.0),
+                15..17 => (30, PI + 1.6, 1.0),
+                _ => (12, PI + 1.6, 1.4),
+            };
+            by.yaw = yaw;
+            for _ in 0..steps {
+                let pull = limp.figure.limp.as_ref().filter(|_| column < 17).map(|l| (l.middle(), l.hands()));
+                by.load = pull.map(|(middle, hands)| Load::Body { middle, hands });
+                limp.pulled = pull.map(|_| by.figure.grips(by.at));
+                by.velocity = Quat::from_rotation_y(yaw) * Vec3::Z * speed;
+                by.play(DT, &world);
+                limp.play(DT, &world);
+            }
+            let mut b = by.batch();
+            limp.figure.draw(true, &mut b);
+            let middle = by.at + Vec3::Y * 0.6 + Vec3::Z * 0.5;
+            floor(&mut b, &world, middle, 0.2);
+            g.put(column % 10, row + column / 10, &b, middle, 6.0, 1.2);
+        }
+    }
+    // What the game shows of soldiers and police at 40 m: 320 x 180 for an angle of 1.03, here a strip of it, enlarged.
+    let mut far = Picture::new(300, 23, Vec3::new(0.60, 0.68, 0.76));
+    let mut b = Batch::default();
+    for i in 0..16 {
+        let seed = 30 + i as u32;
+        let mut a = match i % 4 {
+            0 => soldier(&RIFLEMAN, seed),
+            1 => Actor::new(Kind::Officer, seed),
+            2 => soldier(&GUARD, seed),
+            _ => Actor::new(Kind::Officer, seed),
+        };
+        a.at = Vec3::new(i as f32 * 1.7 - 12.8, 0.0, 41.0);
+        a.yaw = if i / 4 % 2 == 0 { PI + 0.4 } else { 0.3 };
+        a.play(0.3, &world);
+        a.figure.draw(false, &mut b);
+    }
+    let angle = 2.0 * ((0.5f32 * 1.03).tan() * 23.0 / 180.0).atan();
+    far.draw(&b, &Eye { corner: (0, 0), size: (300, 23), from: Vec3::new(0.0, 1.5, 0.0), to: Vec3::new(0.0, 0.95, 41.0), angle });
+    let far = far.grown(5);
+    let mut out = Picture::new(g.picture.wide, g.picture.high + far.high, PAPER);
+    out.pixels[..g.picture.pixels.len()].copy_from_slice(&g.picture.pixels);
+    out.pixels[g.picture.pixels.len()..].copy_from_slice(&far.pixels);
+    out
 }
 
 fn quad(b: &mut Batch, corners: [Vec3; 4], colour: [u8; 4]) {
@@ -1003,6 +1134,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         "water" => swims(),
         "boats" => boats(args.get(2).map_or("assets/boats", String::as_str)),
         "slopes" => slopes(),
+        "uniforms" => uniforms(),
         "street" => street(),
         "bench" => {
             bench();

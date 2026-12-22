@@ -3,7 +3,8 @@
 use bevy::prelude::*;
 
 pub use crate::{
-    figure::Perch,
+    figure::{Carries, Perch},
+    looks::FieldDress,
     swim::{Afloat, Way},
 };
 
@@ -81,4 +82,12 @@ pub struct CarAim {
     pub from: Vec3,
     /// Where it points, length 1.
     pub way: Vec3,
+}
+
+/// On somebody limp whom `by` pulls along by the hands. The pull is all in the picture: the body goes where those hands are, `by`
+/// turns round to it and walks backwards. **Core** copies it from the hideouts' `Dragged` (there `by` is always the player) and
+/// takes it away with it. Who moves `Body` stays the same.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Dragged {
+    pub by: Entity,
 }
