@@ -87,6 +87,9 @@ pub(super) fn open(
     if !rules::serves(shop) && shelf.end.0.shuts(shop.kind).is_none() {
         return;
     }
+    if shop.kind.is_stall() && !shelf.stalls.0.contains(&shop.id) {
+        return;
+    }
     if let Some(why) = closed(i, &clock, &shelf) {
         prompt.offer(RANK, format!("{} · {why}", shop.name));
         return;
@@ -128,6 +131,7 @@ pub(super) struct Shelf<'w> {
     held: Res<'w, Held>,
     holdings: Res<'w, Holdings>,
     end: Res<'w, wants::StoryEnd>,
+    stalls: Res<'w, wants::Stalls>,
     parts: Res<'w, wants::GunParts>,
     masked: Res<'w, wants::Masked>,
 }

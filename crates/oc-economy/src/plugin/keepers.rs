@@ -40,7 +40,7 @@ fn seed(shop: usize, count: u32) -> u32 {
 pub(super) fn staff(
     mut commands: Commands,
     mut staff: ResMut<Staff>,
-    (clock, town, end): (Res<Clock>, Res<Town>, Res<wants::StoryEnd>),
+    (clock, town, end, stalls): (Res<Clock>, Res<Town>, Res<wants::StoryEnd>, Res<wants::Stalls>),
     player: Query<&Body, With<Player>>,
     owners: Query<(&Owner, Has<Dead>)>,
     mut make: MessageWriter<MakePerson>,
@@ -48,7 +48,12 @@ pub(super) fn staff(
     let Ok(me) = player.single() else { return };
     for (i, (shop, post)) in SHOPS.iter().zip(&mut staff.posts).enumerate() {
         let d = shop.counter.distance(flat(me.at));
-        let open = shop.open(clock.hour) && end.0.shuts(shop.kind).is_none();
+        let stall = shop.kind.is_stall();
+        let open = shop.open(clock.hour) && end.0.shuts(shop.kind).is_none() && (!stall || stalls.0.contains(&shop.id));
+        // Nobody appears at a stall in front of the player: one sees it from far away.
+        let (near, comes, leaves) = if stall { (18.0, 130.0, 160.0) } else { (0.0, COMES, LEAVES) };
+        // Nor vanishes there when it closes.
+        let shuts = if stall { 60.0 } else { 25.0 };
         if let Some(keeper) = post.keeper {
             match owners.get(keeper) {
                 // Just asked for, core has not made them yet; or gone without us.
@@ -63,7 +68,7 @@ pub(super) fn staff(
                     }
                     let ours = owner.0 == OWNER;
                     let busy = post.stickup.unfinished() && !dead;
-                    if d > LEAVES && !busy || d > TOO_FAR || (!open && d > 25.0 && !busy && !dead) {
+                    if d > leaves && !busy || d > TOO_FAR || (!open && d > shuts && !busy && !dead) {
                         if ours {
                             commands.entity(keeper).despawn();
                         }
@@ -75,12 +80,12 @@ pub(super) fn staff(
         }
         post.stickup.wait(clock.dt, shop.kind.till());
         if let Some(since) = post.dead_since {
-            if clock.seconds - since < MOURNING || d < COMES {
+            if clock.seconds - since < MOURNING || d < comes {
                 continue;
             }
             *post = Post { count: post.count + 1, stickup: post.stickup.again(), ..default() };
         }
-        if open && d < COMES {
+        if open && d < comes && d >= near {
             let entity = commands.spawn_empty().id();
             let (at, yaw) = (grounded(&town, shop.keeper), shop.keeper_yaw());
             make.write(MakePerson { entity, owner: OWNER, role: Role::Shopkeeper, seed: seed(i, post.count), at, yaw });

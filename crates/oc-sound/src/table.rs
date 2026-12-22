@@ -146,6 +146,9 @@ pub const SOUNDS: &[Sound] = &[
     once("treasure", Made(synth::treasure), Effects, 4, 0.6, 0.0, 0.0, 0.0),
     once("blast", Made(synth::blast), Effects, 4, 1.0, 0.03, 15.0, 450.0).carries(90.0, 1000.0),
     lasting("fire", Made(synth::fire), Effects, 1, 0.55, 3.0, 45.0).at_most(6),
+    // Music of places: a club street and a stage.
+    lasting("dance", Made(synth::dance), Effects, 2, 0.5, 5.0, 85.0),
+    lasting("band", Made(synth::band_plays), Effects, 2, 0.6, 9.0, 130.0),
     once("cannon", Made(synth::cannon), Effects, 4, 1.0, 0.03, 15.0, 450.0).carries(90.0, 1000.0),
     once("smoke", Made(synth::smoke), Effects, 2, 0.6, 0.04, 3.0, 45.0),
     // Guarded places.

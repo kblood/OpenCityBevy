@@ -57,6 +57,7 @@ impl Plugin for SkyPlugin {
             .init_resource::<Streets>()
             .add_message::<SkyOrder>()
             .add_message::<Lightning>()
+            .add_message::<Firework>()
             .configure_sets(Update, Lit.in_set(Phase::Show))
             .add_systems(
                 Update,
@@ -207,6 +208,7 @@ fn effects(
     town: Option<Res<Town>>,
     mut asked: MessageReader<Effect>,
     mut crashes: MessageReader<Crash>,
+    mut fireworks: MessageReader<Firework>,
     mut pool: ResMut<Effects>,
 ) {
     let pool = &mut pool.0;
@@ -216,6 +218,9 @@ fn effects(
         if e.at.distance(view.eye) < reach || e.kind == Fx::Tracer {
             pool.burst(burst(e.kind), e.at, e.way, e.size);
         }
+    }
+    for f in fireworks.read() {
+        pool.firework(f.at, f.colour, f.size);
     }
     for c in crashes.read().filter(|c| c.speed > 3.0 && c.at.distance(view.eye) < SEEN) {
         let hard = (c.speed / 9.0).min(2.0);

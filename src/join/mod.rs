@@ -14,6 +14,7 @@ pub mod bodywork;
 pub mod camera;
 pub mod chart;
 pub mod chat;
+pub mod citylife;
 pub mod copter;
 pub mod den;
 pub mod encounters;
@@ -124,6 +125,7 @@ impl Plugin for JoinPlugin {
             .init_resource::<solids::Hidden>()
             .init_resource::<solids::Dark>();
         app.add_plugins(workshop::WorkshopJoin);
+        app.add_plugins(citylife::CitylifeJoin);
         app.add_plugins(wardrobe::WardrobeJoin);
         app.add_plugins(tactics::TacticsJoin);
     }

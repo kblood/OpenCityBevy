@@ -97,6 +97,8 @@ sum. What the works fitted costs nothing, so that every part can be taken off ag
 * **After signing** (`StoryEnd::Signed`): rent waits in the lobby of Sawgrass Tower, which is a home with a lift to the roof and a
   helicopter. Its guards take the player for a guest. Nobody robs the player's shops, keepers are polite, and at the diner nobody
   looks up.
+* Eight stalls sell only while their place is open: the beach kiosk, two on the promenade, the bakers' table until eleven, two at the
+  Saturday market, one at the funfair and the bar of The Tin Gull. They are on the map while they are. A turn on the wheel costs $5.
 
 ## In the save
 

@@ -58,6 +58,8 @@ pub fn chart() -> Chart {
         ("Bus 30", v(-597.0, 160.0)),
         ("Hangline", v(-300.0, 0.0)),
         ("Ferry", v(LANDINGS[1].berth.x, 230.0)),
+        ("Funfair", v(576.0, -125.0)),
+        ("Plaza", v(82.0, 50.0)),
         ("Pelicans", v(EDGE - 19.0, MOLE)),
         ("Alligators", LAKE),
     ];

@@ -18,6 +18,7 @@
 //! - `animal kind [metres]`: looks at the nearest animal of a kind for a second; with metres it sets the player down so far from it
 //! - `roam seconds [model]`: runs to and fro about the place, until the model is near, as somebody does who is hunted; with `guard` handcuffs are always shaken off
 //! - `frames seconds name`: lets the frames run free and measures them, and of slow ones tells where the time went
+//! - `costs seconds [crate]`: tells what this crate's systems, or those of the eight dearest, use of a frame, in ms
 //! - `choose text`: moves to that row of the open menu and takes it
 //! - `reads seconds text`: waits for these words in the open menu, the hint line, or a message or spoken line of the last eight seconds
 //! - `creep x z`: rolls straight to a place as into a garage, and stops there
@@ -61,6 +62,7 @@ use crate::{
     game::{Game, Loader},
     smoke::{self, FRAME, Pace, PacePlugin},
     stage::Output,
+    timetable::Timetable,
     watch::{self, Meter, WatchPlugin},
 };
 use bevy::{
@@ -867,7 +869,7 @@ fn act(
     output: Option<Res<Output>>,
     mut title: ResMut<AtTitle>,
     (mut pace, mut time): (ResMut<Pace>, ResMut<TimeUpdateStrategy>),
-    laps: (Res<Laps>, Res<Drawing>),
+    mut laps: (Res<Laps>, Res<Drawing>, Option<ResMut<Timetable>>),
     mut meter: ResMut<Meter>,
 ) {
     let play = &mut *play;
@@ -1350,6 +1352,23 @@ fn act(
                 done = Some(true);
             }
         }
+        "costs" => match &mut laps.2 {
+            Some(table) => {
+                table.close(w.clock.seconds, !first);
+                if first || t > number(1, 6.0) {
+                    // At first this only drops what an earlier step has left.
+                    let report = table.report();
+                    let rows = report["rows"].as_array().into_iter().flatten();
+                    let rows = rows.filter(|r| word(2).is_empty() || r["crate"] == word(2)).take(8);
+                    let told: Vec<String> = rows.map(|r| format!("{} {}", r["crate"], r["ms"])).collect();
+                    if !first {
+                        play.say(w.clock.seconds, format!("COSTS of a frame of {}: {}", report["frameMs"], told.join(", ")));
+                        done = Some(!told.is_empty());
+                    }
+                }
+            }
+            None => done = Some(false),
+        },
         "choose" => {
             let text = line.split_once(' ').map_or("", |x| x.1).to_lowercase();
             let row = w.menu.rows.iter().position(|r| r.text.to_lowercase().contains(&text));

@@ -55,5 +55,6 @@ impl Plugin for SystemsPlugin {
         app.add_plugins(oc_bodywork::plugin::BodyworkPlugin);
         app.add_plugins(oc_workshop::plugin::WorkshopPlugin);
         app.add_plugins(oc_leisure::plugin::LeisurePlugin);
+        app.add_plugins(oc_citylife::plugin::CitylifePlugin);
     }
 }

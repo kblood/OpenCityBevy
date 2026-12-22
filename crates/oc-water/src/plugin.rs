@@ -810,6 +810,7 @@ struct InWater {
     motion: &'static mut Motion,
     walk: Option<&'static Walk>,
     boards: Option<&'static Boards>,
+    bathes: Has<Bather>,
     player: Has<Player>,
     dead: Has<Dead>,
 }
@@ -837,7 +838,7 @@ fn swim(
     hulls.extend(boats.iter().map(|(e, c)| (e, c.boat.hull(&yard.0[c.kind].model))));
     knocks.retain(|_, t| clock.seconds - *t < 1.0);
     let (mut near, mut news) = (Vec::new(), Vec::new());
-    for InWaterItem { who, person, mut body, mut state, mut motion, walk, boards, player, dead } in &mut people {
+    for InWaterItem { who, person, mut body, mut state, mut motion, walk, boards, bathes, player, dead } in &mut people {
         if dead {
             commands.entity(who).try_remove::<Swimmer>();
             continue;
@@ -862,7 +863,9 @@ fn swim(
                 let way = (flat(craft.boat.at) - here).normalize_or_zero();
                 Wish { way, sprint: true, rise: true, ..default() }
             }
-            None if person.role == Role::Story => walk.map_or_else(|| swim::escape(body.at), |w| swim::led(body.at, w.way, w.speed > 2.5)),
+            None if bathes || person.role == Role::Story => {
+                walk.map_or_else(|| swim::escape(body.at), |w| swim::led(body.at, w.way, w.speed > 2.5))
+            }
             None => swim::escape(body.at),
         };
         let before = state.stroke;

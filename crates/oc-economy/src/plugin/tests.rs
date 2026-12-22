@@ -620,6 +620,28 @@ fn life_goes_on_after_both_endings() {
 }
 
 #[test]
+fn who_sells_at_a_stall_does_not_vanish_in_plain_sight() {
+    let counter = counter_of("stall-beach");
+    let mut g = Game::new("stall", counter + Vec2::new(35.0, 0.0));
+    let sells = |g: &mut Game| {
+        let there = move |q: Query<(&Body, &Person)>| {
+            q.iter().filter(|(b, p)| p.role == Role::Shopkeeper && flat(b.at).distance(counter) < 2.5).count()
+        };
+        g.app.world_mut().run_system_once(there).unwrap()
+    };
+    g.res_mut::<wants::Stalls>().0 = vec!["stall-beach"];
+    g.run(0.3);
+    assert_eq!(sells(&mut g), 1);
+    // It closes, thirty-five metres before his eyes.
+    g.res_mut::<wants::Stalls>().0.clear();
+    g.run(0.3);
+    assert_eq!(sells(&mut g), 1);
+    g.walk_to(counter + Vec2::new(75.0, 0.0));
+    g.run(0.3);
+    assert_eq!(sells(&mut g), 0);
+}
+
+#[test]
 fn the_broker_brings_boats_and_aircraft() {
     use Action::*;
     let mut g = Game::new("broker", counter_of("broker"));

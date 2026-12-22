@@ -73,6 +73,11 @@ pub struct Masked(pub bool);
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct StoryEnd(pub End);
 
+/// The stalls that stand open now, by the id of their shop: one of `Kind::is_stall` serves only while it is in here. **Whoever builds
+/// them writes it**; without anybody they do not exist, not on the map either.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Stalls(pub Vec<&'static str>);
+
 /// What fits on the guns the player carries. **Core copies it** from combat, which also answers `GiveWeapon` with "silencer",
 /// "magazine" and "plates".
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
