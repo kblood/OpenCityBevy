@@ -21,6 +21,7 @@ impl Plugin for SystemsPlugin {
             oc_combat::plugin::CombatPlugin,
             oc_economy::plugin::EconomyPlugin { saves: self.saves.clone() },
             oc_missions::plugin::MissionsPlugin,
+            oc_hideouts::plugin::HideoutsPlugin,
             oc_figures::plugin::FiguresPlugin,
             oc_sound::plugin::SoundPlugin,
             oc_hud::plugin::HudPlugin,

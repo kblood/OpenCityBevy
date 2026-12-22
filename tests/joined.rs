@@ -100,6 +100,33 @@ fn a_life_in_the_joined_city() {
 
     drivers(&mut app, me);
     supply(&mut app);
+    guards(&mut app, me);
+}
+
+/// The walls of a hideout stand, so its guards come, in their colours, and whoever is asked to sleep lies down.
+fn guards(app: &mut App, me: Entity) {
+    let place = app.world().resource::<oc_hideouts::wants::Hideouts>().find("depot").expect("no depot").clone();
+    let gate = place.ways_in[0].1;
+    let away = (gate - place.at).with_y(0.0).normalize();
+    app.world_mut().write_message(Teleport { who: me, at: gate + away * 12.0, yaw: 0.0 });
+    let mut found = Vec::new();
+    // Their paths are worked out beside the game, in real time.
+    let begin = Instant::now();
+    while found.is_empty() && begin.elapsed().as_secs() < 20 {
+        run(app, 0.1);
+        std::thread::sleep(Duration::from_millis(2));
+        let world = app.world_mut();
+        found = world
+            .query::<(Entity, &Owner, &oc_figures::wants::Colours)>()
+            .iter(world)
+            .filter(|g| g.1.0 == "hideouts")
+            .map(|g| g.0)
+            .collect();
+    }
+    assert!(!found.is_empty(), "nobody guards the depot");
+    app.world_mut().write_message(oc_hideouts::wants::Sleep { who: found[0], seconds: 30.0 });
+    run(app, 1.0);
+    assert_eq!(app.world().get::<Act>(found[0]), Some(&Act::Limp));
 }
 
 /// The nearest cars of the traffic that drive in their lanes, with their drivers.

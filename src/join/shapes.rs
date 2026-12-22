@@ -1,7 +1,10 @@
 //! What core draws for the other systems, with its one material: the things in the street that can break, the garages, loose parts,
 //! spike strips, and the rings of the missions.
 
-use super::{copter, solids::Hidden};
+use super::{
+    copter,
+    solids::{Asked, Hidden},
+};
 use crate::{
     citymesh,
     look::*,
@@ -84,30 +87,30 @@ fn break_things(hidden: Res<Hidden>, mut things: Query<(&Thing, &mut Patch)>) {
     }
 }
 
-/// The garages, their shutters, and what else the economy builds.
+/// The garages and their shutters, the hideouts, and what else is built of boxes.
 fn blocks(
     mut commands: Commands,
     stage: Res<Stage>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut asked: MessageReader<oc_economy::wants::Blocks>,
+    mut asked: Asked,
     mut built: Local<HashMap<String, Entity>>,
 ) {
-    for b in asked.read() {
-        if b.blocks.is_empty() {
-            if let Some(e) = built.remove(&b.key) {
+    for (key, blocks) in asked.read() {
+        if blocks.is_empty() {
+            if let Some(e) = built.remove(&key) {
                 commands.entity(e).try_despawn();
             }
             continue;
         }
         let mut out = Builder::default();
         let mut middle = Vec3::ZERO;
-        for block in &b.blocks {
+        for block in &blocks {
             let layer = if block.size.max_element() > 2.0 { Layer::Concrete } else { Layer::Plain };
             let paint = Paint::new(block.colour, layer);
             out.cuboid(block.centre, block.size / 2.0, Mat3::from_rotation_y(block.yaw), 0x3f, paint, paint);
-            middle += block.centre / b.blocks.len() as f32;
+            middle += block.centre / blocks.len() as f32;
         }
-        let entity = *built.entry(b.key.clone()).or_insert_with(|| commands.spawn((Transform::IDENTITY, Visibility::Hidden)).id());
+        let entity = *built.entry(key).or_insert_with(|| commands.spawn((Transform::IDENTITY, Visibility::Hidden)).id());
         let patch = Patch { centre: Vec2::new(middle.x, middle.z), detail: false, gone: false };
         commands.entity(entity).insert((dress(&stage, &mut meshes, out.finish()), MeshTag::new(0), patch));
     }

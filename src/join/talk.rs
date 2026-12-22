@@ -5,9 +5,10 @@ use bevy::prelude::*;
 use oc_contract::*;
 use std::collections::HashMap;
 use {
-    oc_combat::{pickups::Loot, wants as combat},
+    oc_combat::{pickups::Loot, plugin::Combatant, wants as combat},
     oc_economy::wants as economy,
     oc_figures::wants as figures,
+    oc_hideouts::wants as hideouts,
     oc_hud::wants as hud,
     oc_missions::wants as missions,
     oc_people::{lights, wants as people},
@@ -337,6 +338,22 @@ pub fn wields(mut commands: Commands, armed: Query<(Entity, &combat::Wields), Ch
     }
 }
 
+/// Whom the player put to sleep in a hideout stays down for as long as the guards' rules say.
+pub fn sleep(clock: Res<Clock>, mut asked: MessageReader<hideouts::Sleep>, mut folk: Query<&mut Combatant>) {
+    for s in asked.read() {
+        if let Ok(mut c) = folk.get_mut(s.who) {
+            c.sleep_until(clock.seconds + f64::from(s.seconds));
+        }
+    }
+}
+
+/// The guards wear their group's colours.
+pub fn uniforms(mut commands: Commands, guards: Query<(Entity, &hideouts::Uniform), Changed<hideouts::Uniform>>) {
+    for (e, u) in &guards {
+        commands.entity(e).try_insert(figures::Colours { top: u.top, legs: u.legs, hat: u.hat });
+    }
+}
+
 // ---- sound and words ----------------------------------------------------------------------------------------------------
 
 pub fn thunder(mut flash: MessageReader<sky::Lightning>, mut tell: MessageWriter<sound::Lightning>) {
@@ -358,12 +375,19 @@ pub fn pad(pad: Res<hud::OnPad>, mut help: ResMut<combat::AimHelp>) {
     }
 }
 
-/// The eye, the ring on the map and the bars over the prompt.
-pub fn watch(watch: Res<police::Watch>, mut eye: ResMut<hud::Suspicion>, mut bars: ResMut<hud::Bars>) {
-    if !watch.is_changed() {
+/// The eye, the ring on the map and the bars over the prompt. The eye is the guards' while no police are after the player.
+pub fn watch(
+    watch: Res<police::Watch>,
+    guards: Res<hideouts::Noticed>,
+    wanted: Res<Wanted>,
+    mut eye: ResMut<hud::Suspicion>,
+    mut bars: ResMut<hud::Bars>,
+) {
+    if !watch.is_changed() && !guards.is_changed() && !wanted.is_changed() {
         return;
     }
-    *eye = hud::Suspicion { notice: watch.sure, radius: watch.radius };
+    let notice = if wanted.stars == 0 && guards.near { guards.notice.max(watch.sure) } else { watch.sure };
+    *eye = hud::Suspicion { notice, radius: watch.radius };
     let mut put = |key, text: &str, fill: Option<f32>, good| match fill {
         Some(fill) => drop(bars.0.insert(key, hud::Bar { text: text.into(), fill, good })),
         None => drop(bars.0.remove(key)),
