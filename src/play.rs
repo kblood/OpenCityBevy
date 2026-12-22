@@ -23,7 +23,7 @@
 //! - `wildlife kind [metres]`: the same with a wild animal; `wildlife put kind [metres]`: one or a group of them so far ahead;
 //!   `wildlife soon [s]`: the next errand with an animal, once there is a place for it; `wildlife mark [metres]`: to where it goes on
 //! - `roam seconds [model|says text]`: runs to and fro about the place, until the model is near or somebody says it, as somebody does who is hunted; with `guard` handcuffs are always shaken off
-//! - `flee seconds words`: waits for the police and runs from whoever comes within seven metres, never far from the place, until
+//! - `outrun seconds words`: waits for the police and runs from whoever comes within seven metres, never far from the place, until
 //!   somebody says these words
 //! - `frames seconds name`: lets the frames run free and measures them, and of slow ones tells where the time went
 //! - `costs seconds [crate]`: tells what this crate's systems, or those of the eight dearest, use of a frame, in ms
@@ -1468,7 +1468,7 @@ fn act(
                 done = Some(there || word(2).is_empty());
             }
         }
-        "flee" => {
+        "outrun" => {
             if first {
                 play.home = w.at();
             }

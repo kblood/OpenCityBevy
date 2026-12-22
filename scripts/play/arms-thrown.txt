@@ -122,7 +122,8 @@ shot shell-hits
 grip off
 wait 0.6
 shot shell-burns
-wait 2
+wait 3
+shot car-on-fire
 state
 sweep
 stars 0

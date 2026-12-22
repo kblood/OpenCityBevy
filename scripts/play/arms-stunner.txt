@@ -10,7 +10,7 @@ place 116 72 90
 wait 1
 stars 1
 state
-flee 90 stunner
+outrun 90 stunner
 grip w+shift
 shot stunner-shout
 wait 1.2
