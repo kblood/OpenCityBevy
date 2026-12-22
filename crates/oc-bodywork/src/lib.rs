@@ -1,5 +1,6 @@
 //! What a car's body does besides driving: its doors, bonnet and boot open, come loose and tear off ([`cut`], [`swing`]), the boot
-//! holds things ([`boot`]), and the whole car can fall on its side or roof and be pushed upright again ([`tip`], [`rescue`]).
+//! holds things ([`boot`]), and the whole car can fall on its side or roof ([`tip`]), show what is under it ([`underside`]) and be
+//! pushed upright again ([`rescue`]).
 //!
 //! All of these are plain rules. [`plugin`] joins them to the game through `oc-contract` and [`wants`].
 //!
@@ -11,6 +12,7 @@ pub mod rescue;
 pub mod roof;
 pub mod swing;
 pub mod tip;
+pub mod underside;
 
 #[cfg(feature = "game")]
 pub mod plugin;

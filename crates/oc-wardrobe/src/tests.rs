@@ -156,7 +156,10 @@ fn the_barber_takes_money_for_what_is_new_only() {
     assert!(p.tried(&c).1);
     p.choose(4, &c);
     press(&mut p, &mut c, 100, &[Accept, Down]);
-    assert!(!p.tried(&c).1, "an arm is not on the head");
+    let (tried, near) = p.tried(&c);
+    assert!(!near, "an arm is not on the head");
+    assert_eq!((tried.at(Place::Top), tried.at(Place::Jacket)), (Some(on("vest-top", 0)), None), "the arm is bare in the mirror");
+    assert!(c.style.at(Place::Jacket).is_some(), "and the jacket stays on in the shop");
     assert_eq!(press(&mut p, &mut c, 100, &[Accept, Accept]).pay, Some((TATTOO, "Bands")));
     assert_eq!(c.style.arms, [0, 1]);
     assert_eq!(press(&mut p, &mut c, 100, &[Accept]).pay, None);

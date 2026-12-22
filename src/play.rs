@@ -55,8 +55,9 @@
 //!   `air model x y z degrees speed` (flying one), `air off` (back on foot, then `place`), `boat model x z [degrees]` (with
 //!   somebody in every seat; the one before is gone), `side degrees [metres]` (looks at its people from so far round from the bow
 //!   to the left; `side off`), `blast [n]` (against what the player sits in), `guard [off]` (wounds close at once),
-//!   `strike role n [metres]` (the nearest die), `tip [m/s] [model]` (hits the nearest car so hard in the side), `beside back|front|left|right`
-//!   (sets the player down at that side of the nearest car), `park x z [degrees]` (sets down the car he sits in),
+//!   `strike role n [metres]` (the nearest die), `tip [m/s] [model]` (hits the nearest car so hard in the side), `beside back|front|left|right
+//!   [model]` (sets the player down at that side of the nearest car; for a model, there and in `near` and `gaze`, also `driven`, one of
+//!   the traffic, and `tipped`, the one that `tip` hit last), `park x z [degrees]` (sets down the car he sits in),
 //!   `ending signed|burnt` (the story is over, as after loading such a save), `size 0|1|2` (the picture's, 0 the smallest),
 //!   `quality 0|1|2` (the light's and the weather's, 0 the cheapest), `lines on|off` (outlines)
 
@@ -140,6 +141,11 @@ impl Wagon {
     fn is(&self, name: &str) -> bool {
         match name.strip_prefix("police:") {
             Some(model) => self.vehicle.keeper == Keeper::Police && self.vehicle.model == model,
+            // One of the traffic, whatever it is.
+            None if name == "driven" => {
+                let someone = self.vehicle.seats[0].is_some() || self.motion == Motion::Guided;
+                someone && self.vehicle.keeper == Keeper::Civilian && self.half.x > 0.6 && !self.lies
+            }
             None => self.vehicle.model == name,
         }
     }
@@ -207,6 +213,8 @@ struct Play {
     behind: f32,
     round: Option<(Entity, f32, f32)>,
     target: Option<Entity>,
+    /// What `tip` hit last: `tipped` in `near`, `gaze`, `beside` and `tip`.
+    tipped: Option<Entity>,
     /// Set down before a goal instead of driving all the way, and where to.
     skip: bool,
     jump: Option<(Vec2, f32)>,
@@ -1052,6 +1060,8 @@ fn act(
     let mut done: Option<bool> = None;
     let mut place = None;
     let to = Vec2::new(number(1, 0.0), number(2, 0.0));
+    let tipped = play.tipped;
+    let named = |c: &Wagon, name: &str| if name == "tipped" { tipped == Some(c.id) } else { c.is(name) };
     match word(0) {
         "" | "#" => done = Some(true),
         "wait" => done = (t >= number(1, 1.0)).then_some(true),
@@ -1324,7 +1334,7 @@ fn act(
         "near" | "gaze" => {
             let far = |b: &Body| b.at.distance(w.me.at);
             let parked = word(3) == "parked";
-            let of = |c: &&Wagon| c.is(word(1)) && watch::in_depot(c.at) == parked;
+            let of = |c: &&Wagon| named(c, word(1)) && watch::in_depot(c.at) == parked;
             let body = |c: &Wagon| Body { at: c.at, yaw: c.yaw, velocity: c.velocity, half: c.half };
             let all = w.cars.iter().filter(of).map(body).chain(ships.iter().copied().filter(|_| word(1) == "army_heli"));
             let block = look.army.0.iter().find(|f| f.1 == oc_army::ROADBLOCK && word(1) == "roadblock");
@@ -1582,7 +1592,8 @@ fn act(
                 }
                 if far < 0.3 + speed * speed / 10.0 {
                     hands.keys.push(KeyCode::Space);
-                } else if speed < 2.5 {
+                } else if speed < 1.8 {
+                    // At walking pace: whoever steps in the way is not knocked down.
                     hands.keys.push(KeyCode::KeyW);
                 }
                 done = (far < 0.8 && speed.abs() < 0.2).then_some(true);
@@ -1716,17 +1727,19 @@ fn act(
             let near = w
                 .cars
                 .iter()
-                .filter(|c| word(2).is_empty() || c.vehicle.model == word(2))
+                .filter(|c| word(2).is_empty() || named(c, word(2)))
                 .min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)));
             if let Some(c) = near {
                 let change = Vec3::new(c.yaw.cos(), 0.0, -c.yaw.sin()) * number(1, 9.0);
                 send.shove.write(oc_vehicles::wants::Shove { who: c.id, change, spin: 0.0 });
             }
+            play.tipped = near.map(|c| c.id);
             done = Some(near.is_some());
         }
         "beside" => {
             // On foot at one side of the nearest car, looking at it.
-            let near = w.cars.iter().min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)));
+            let of = |c: &&Wagon| word(2).is_empty() || named(c, word(2));
+            let near = w.cars.iter().filter(of).min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)));
             if let Some(c) = near {
                 let (ahead, left) = (Vec3::new(c.yaw.sin(), 0.0, c.yaw.cos()), Vec3::new(c.yaw.cos(), 0.0, -c.yaw.sin()));
                 let to = match word(1) {

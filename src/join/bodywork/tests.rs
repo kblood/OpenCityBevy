@@ -106,7 +106,7 @@ fn looks(app: &mut App, car: Entity, lost: bool) -> Looks {
     let world = app.world_mut();
     let parts = world.get::<CarParts>(car).expect("it is drawn");
     let (body, wheels) = (parts.body, parts.wheels.clone());
-    let mut all = world.query::<(Entity, &Mesh3d, &MeshTag, &Visibility, &ChildOf)>();
+    let mut all = world.query_filtered::<(Entity, &Mesh3d, &MeshTag, &Visibility, &ChildOf), Without<underside::Piece>>();
     let mut off = world.query_filtered::<(Entity, &Mesh3d, &MeshTag, &Visibility), With<Off>>();
     let torn: Vec<Entity> = off.iter(world).map(|o| o.0).collect();
     let mut seen: Vec<(Handle<Mesh>, u32)> = Vec::new();
@@ -263,10 +263,16 @@ fn a_tuned_car_that_rolls_over_stays_low_between_its_wheels() {
     let whole = looks(&mut app, car, false);
     app.world_mut().write_message(Shove { who: car, change: Vec3::X * 11.0, spin: 0.0 });
     let mut over = false;
+    assert!(beneath(&mut app).is_empty(), "nobody sees what is under it");
     for _ in 0..30 {
         run(&mut app, 0.1);
         low(&app, car);
-        over |= app.world().get::<Car>(car).unwrap().tip.over();
+        let now = app.world().get::<Car>(car).unwrap().tip.over();
+        over |= now;
+        if now {
+            let body = app.world().get::<CarParts>(car).unwrap().body;
+            assert_eq!(beneath(&mut app), [body], "one underside, on its body");
+        }
     }
     assert!(over, "it fell over");
     let lies = app.world().get::<Car>(car).unwrap().tip.over();
@@ -276,8 +282,44 @@ fn a_tuned_car_that_rolls_over_stays_low_between_its_wheels() {
     }
     run(&mut app, 0.5);
     assert!(!app.world().get::<Car>(car).unwrap().tip.over());
+    assert!(beneath(&mut app).is_empty(), "away again");
     looks(&mut app, car, false).same(&whole);
     low(&app, car);
+}
+
+/// The bodies that show what is under them.
+fn beneath(app: &mut App) -> Vec<Entity> {
+    let world = app.world_mut();
+    world.query_filtered::<&ChildOf, With<underside::Piece>>().iter(world).map(ChildOf::parent).collect()
+}
+
+#[test]
+fn what_is_under_a_car_shows_in_a_jump_near_by_only() {
+    let (mut app, car) = tuned_car();
+    // Straight up, metres a second.
+    let jump = |app: &mut App, up: f32| {
+        app.world_mut().write_message(Shove { who: car, change: Vec3::Y * up, spin: 0.0 });
+    };
+    jump(&mut app, 1.5);
+    for _ in 0..20 {
+        app.update();
+        assert!(beneath(&mut app).is_empty(), "over a kerb");
+    }
+    jump(&mut app, 6.0);
+    run(&mut app, 0.3);
+    assert!(app.world().get::<Car>(car).unwrap().position.y > 0.5);
+    assert_eq!(beneath(&mut app).len(), 1, "in the air");
+    run(&mut app, 1.5);
+    assert!(beneath(&mut app).is_empty(), "down again");
+    // The camera goes with the player.
+    let world = app.world_mut();
+    world.query_filtered::<&mut Body, With<Player>>().single_mut(world).unwrap().at = Vec3::new(5.0, 0.0, 80.0);
+    run(&mut app, 0.5);
+    assert!(app.world().resource::<View>().eye.z > 65.0);
+    jump(&mut app, 6.0);
+    run(&mut app, 0.3);
+    assert!(app.world().get::<Car>(car).unwrap().position.y > 0.5);
+    assert!(beneath(&mut app).is_empty(), "too far away");
 }
 
 /// On its roof a lowered car neither hovers nor sinks in: its body lies as deep as that of any other.

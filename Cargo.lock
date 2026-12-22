@@ -3434,6 +3434,7 @@ dependencies = [
  "bevy",
  "glam",
  "oc-contract",
+ "png",
  "serde_json",
 ]
 

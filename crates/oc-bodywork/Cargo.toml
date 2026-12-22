@@ -18,5 +18,9 @@ glam.workspace = true
 oc-contract = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 
+[dev-dependencies]
+png = "0.18"
+serde_json.workspace = true
+
 [lints]
 workspace = true
