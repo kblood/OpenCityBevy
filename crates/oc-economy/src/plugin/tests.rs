@@ -535,6 +535,13 @@ fn the_broker_brings_boats_and_aircraft() {
     let stand = craft::stands(&g.res::<Holdings>().0, End::Open)[0];
     let [(plane, at, Keeper::Player)] = g.craft(model)[..] else { panic!("one aircraft") };
     assert_eq!(at, stand.at);
+    // A mission may borrow it and put it elsewhere.
+    let borrow = |g: &mut Game, keeper| g.app.world_mut().get_mut::<Vehicle>(plane).unwrap().keeper = keeper;
+    borrow(&mut g, Keeper::Story);
+    g.app.world_mut().get_mut::<Body>(plane).unwrap().at = stand.at + Vec3::X * 22.0;
+    g.run(2.5);
+    assert!(g.app.world().get_entity(plane).is_ok(), "the mission needs it");
+    borrow(&mut g, Keeper::Player);
     // Left somewhere far away it is back on its place.
     g.app.world_mut().get_mut::<Body>(plane).unwrap().at = Vec3::new(0.0, 0.0, 300.0);
     g.run(2.5);
