@@ -177,6 +177,29 @@ fn it_waits_until_it_is_bored_and_goes_home() {
 }
 
 #[test]
+fn whoever_waits_runs_from_a_car_and_comes_back_to_the_same_place() {
+    let mut scene = Scene::new(Vec::new());
+    let mut d = dog(Vec3::X * 1.4);
+    let post = flat(d.body.at);
+    d.wait_here(&mut Vec::new());
+    let car = Mover { at: Vec3::new(1.2, 0.0, -24.0), velocity: Vec3::Z * 8.0, half: Vec3::new(0.9, 0.7, 2.2), ..Default::default() };
+    scene.movers.push(car);
+    // It drives up to that very place and stops.
+    while scene.movers[0].at.z < 0.0 {
+        scene.movers[0].at.z += 8.0 * STEP;
+        scene.run(&mut d, STEP * 1.5, Vec3::ZERO);
+    }
+    scene.movers[0].velocity = Vec3::ZERO;
+    scene.run(&mut d, 5.0, Vec3::ZERO);
+    let off = |d: &OwnDog| flat(d.body.at).distance(post);
+    assert!(d.mind == Mind::Waits && off(&d) > 0.9, "{:?}, {} m from its place", d.mind, off(&d));
+    assert_eq!(d.body.pose, oc_beasts::Pose::Sit);
+    scene.movers.clear();
+    scene.run(&mut d, 8.0, Vec3::ZERO);
+    assert!(d.mind == Mind::Waits && off(&d) < 0.9, "{:?}, {} m from its place", d.mind, off(&d));
+}
+
+#[test]
 fn it_rides_along_and_gets_out_again() {
     let mut scene = Scene::new(Vec::new());
     let mut d = dog(Vec3::X * 2.0);
