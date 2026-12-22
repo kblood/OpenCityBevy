@@ -17,7 +17,7 @@ web paths with `public/` or `docs/` start at its root.
 | Police by stars, roadblocks | yes: `city/police-response.js` | yes: `Session/PoliceHost.Roadblock.cs` | yes: `crates/oc-police/src/force.rs`, `play/tactics.txt` |
 | Helicopter | at 5 stars: `docs/B7_POLICE_NOTES.md`, `city/police-air.js` | at 5 stars: `Session/PoliceHelicopter.cs` | at 3 stars: `crates/oc-police/src/heli.rs` |
 | Army at 5 stars | no | no | yes: `crates/oc-army/src/hunt.rs`, `play/army.txt` |
-| Crime without the player | yes, muggers and car thieves: `city/crime-world.js` | partly: a mugger of the player, `Session/Mugger.cs` | partly: muggers whom police arrest, `crates/oc-people/src/mind.rs`; no car thieves who drive off |
+| Crime without the player | yes, muggers and car thieves: `city/crime-world.js` | partly: a mugger of the player, `Session/Mugger.cs` | yes: muggers whom police arrest, `crates/oc-people/src/mind.rs`; car thieves who drive off, `crates/oc-people/src/thief.rs`, `play/car-thieves.txt` |
 | Traffic offences | no | no | no: not in `CrimeKind`, `crates/oc-contract/src/lib.rs` |
 | Swimming and diving | yes: `water/swim-player.js` | no | yes: `crates/oc-water`, `play/dive.txt` |
 | Boats | no | no | yes: `play/bay.txt`, `play/leisure-boat.txt` |
@@ -46,7 +46,7 @@ In the order in which a player would notice them. Small, medium and large compar
 | 1 | **First person** on foot, in cars, boats and aircraft: a fifth step of the camera key, own arms and weapon in view, own head hidden | `src/game.rs` (`Eye`), `oc-figures`, `oc-combat` | large; on foot alone is medium |
 | 2 | **Quality for weak machines**: fewer people and cars in Low, and an Auto setting that steps down when frames stay slow. `FULL` = 110 people and `CARS` = 26 are now fixed | `oc-hud`, `oc-people` (`population.rs`), `oc-traffic` (`plugin.rs`) | medium |
 | 3 | **Spoken voices**: greetings, screams, shouts at drivers, police orders. The web version's pack is CC0, about 7 MB, and can be reused; its Opus files may need converting | `oc-sound`, `oc-chat`, `oc-people` | medium |
-| 4 | **Car thieves in the city**: somebody takes a car, a witness calls, police chase that car, and the player may help, watch or profit | `oc-people`, `oc-traffic`, `oc-police` | large |
+| 4 | *Done:* **Car thieves in the city**: somebody takes a car, a witness calls, police chase that car, and the player may help, watch or profit | `oc-people`, `oc-traffic`, `oc-police` | large |
 | 5 | **Groups that hold their streets**: the three groups of the hideouts stand on their corners, know a player who robbed them, and lose or win back ground | `oc-hideouts`, `oc-people` | large |
 | 6 | **Number keys for weapons**, 1 to 9, and in the key settings | `oc-combat`, `oc-hud` (`bindings.rs`) | small |
 | 7 | **Radio with more to hear**: each of the five stations has two songs and six lines of text; more songs, and hosts who speak (after 3) | `oc-sound`, `assets/sound/radio` | medium |

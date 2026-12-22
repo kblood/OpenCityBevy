@@ -22,6 +22,8 @@ pub(super) struct Tale<'w, 's> {
     says: MessageReader<'w, 's, Say>,
     meet: MessageWriter<'w, oc_encounters::wants::StartTale>,
     met: MessageReader<'w, 's, oc_encounters::wants::EncounterNews>,
+    folk: Option<ResMut<'w, oc_people::plugin::People>>,
+    traffic: Option<Res<'w, oc_traffic::plugin::Traffic>>,
 }
 
 #[derive(Default)]
@@ -188,6 +190,43 @@ impl Told {
                 } else {
                     (t > number(1, 60.0)).then_some(false)
                 }
+            }
+            // Somebody steals a car: the thief at it, or the car they drive.
+            "thief" => {
+                if first
+                    && word(1) == "soon"
+                    && let Some(folk) = &mut tale.folk
+                {
+                    folk.thefts.soon();
+                }
+                let who = tale.folk.as_ref().and_then(|f| f.thefts.thief());
+                let man = who.and_then(|id| w.people.iter().find(|p| p.id.to_bits() == id)).map(|p| p.at);
+                let taken = tale.traffic.as_ref().and_then(|t| t.stolen().find(|s| s.1)).map(|s| s.0);
+                let car = taken.and_then(|id| w.cars.iter().find(|c| c.id == id)).map(|c| c.at);
+                if first || t % 5.0 < w.dt {
+                    let of =
+                        |at: Option<Vec3>| at.map_or("nowhere".into(), |p| format!("at {:.0}, {:.0} m off", flat(p), p.distance(w.me.at)));
+                    println!("{:7.1}  THIEF on foot {}, in a car {}", w.clock.seconds, of(man), of(car));
+                }
+                let so = match word(1) {
+                    "soon" => who.is_some(),
+                    "drives" => taken.is_some(),
+                    "over" => who.is_none() && taken.is_none(),
+                    "look" => {
+                        if let Some(at) = man.or(car) {
+                            play.look(w, hands, at + Vec3::Y);
+                        }
+                        t > 1.0 && (man.is_some() || car.is_some())
+                    }
+                    "upto" => {
+                        if let Some(at) = man {
+                            play.walk(w, hands, flat(at), true, 1.8);
+                        }
+                        w.prompt.text.contains("STEP IN")
+                    }
+                    _ => false,
+                };
+                if so { Some(true) } else { (t > number(2, 30.0)).then_some(false) }
             }
             // Behind the broken-down car, against it with the key held, until it is over.
             "push" => {
