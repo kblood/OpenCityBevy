@@ -129,7 +129,7 @@ fn the_player_boards_sails_out_jumps_in_and_climbs_aboard_again() {
 }
 
 #[test]
-fn a_skipper_is_thrown_out_and_swims_ashore() {
+fn a_skipper_gives_a_ride_and_is_thrown_out_and_swims_ashore() {
     let (mut app, me) = app();
     run(&mut app, 30 * 3);
     let (car, _, vehicle) = boats(&mut app).into_iter().find(|b| b.2.model == "cormorant_trawler" && b.1.course.is_some()).unwrap();
@@ -137,6 +137,12 @@ fn a_skipper_is_thrown_out_and_swims_ashore() {
     // By the harbour wall, a short way from a ladder and clear of the pontoons: beside one the skipper only steps onto it.
     app.world_mut().write_message(Teleport { who: car, at: Vec3::new(622.0, SEA, 200.0), yaw: 0.0 });
     app.world_mut().get_mut::<Body>(me).unwrap().at = Vec3::new(619.5, SEA, 200.0);
+    // First the ordinary way: a ride along, and the skipper stays at the helm.
+    run(&mut app, 1);
+    press(&mut app, Action::Interact);
+    run(&mut app, 1);
+    assert_eq!(app.world().get::<Seated>(me).map(|s| (s.car, s.seat)), Some((car, 1)));
+    assert_eq!(app.world().get::<Vehicle>(car).unwrap().seats[0], Some(skipper));
     app.world_mut().write_message(GetIn { who: me, car, seat: 0, force: true });
     run(&mut app, 5);
     assert_eq!(app.world().get::<Seated>(me).map(|s| s.car), Some(car));
