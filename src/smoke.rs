@@ -477,7 +477,7 @@ impl Round {
 fn wheel(car: &crate::car::Car, bike: bool, to: Vec2) -> f32 {
     let d = to - flat(car.position);
     // Steer at where it will be pointing, so it does not weave. A bike turns on until it stands up again.
-    let (lead, enough) = if bike { (0.5, 0.05) } else { (0.22, 0.035) };
+    let (lead, enough) = if bike { (0.35, 0.05) } else { (0.22, 0.035) };
     let off = angle(car.yaw + car.yaw_rate * lead, d.x.atan2(d.y));
     if off.abs() > enough { -off.signum() } else { 0.0 }
 }
