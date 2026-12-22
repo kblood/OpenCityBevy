@@ -22,7 +22,7 @@ wildlife iguana 4
 wait 0.6
 wildlife iguana
 shot 03-iguana-on-a-trunk
-costs 5 wildlife 0.05
+costs 5 wildlife 0.065
 # By the motel stand the only garden walls of that part of the city.
 place -370 -180 180
 wait 5
