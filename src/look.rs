@@ -59,6 +59,8 @@ pub const HALO: u8 = 65;
 pub const LINING: u8 = 66;
 /// The inside of the car the player looks out of. With a car's skin it is open where that has glass, and the sun does not reach it.
 pub const INSIDE: u8 = 67;
+/// Leaves of a tree, see [`Builder::leaves`]: the shader draws tufts on them and frays the outline.
+pub const CROWN: u8 = 68;
 
 // ---- mesh tags ----------------------------------------------------------------------------------------------------------
 pub const TAG_DETAIL: u32 = 0x0100_0000;
@@ -1083,6 +1085,47 @@ impl Builder {
         }
     }
 
+    /// A clump of leaves: six-sided rings over each other, each with its height over `foot`, its radius and how bright it is, open below
+    /// and closed above. The light falls on it as on a ball round a point `middle` metres up; without one, as on a slim cone.
+    pub fn leaves(&mut self, foot: Vec3, turn: f32, middle: Option<f32>, rings: &[[f32; 3]], paint: impl Fn(f32) -> Paint) {
+        const SIDES: usize = 6;
+        let out = |i: usize| {
+            let a = turn + i as f32 / SIDES as f32 * std::f32::consts::TAU;
+            Vec3::new(a.sin(), 0.0, a.cos())
+        };
+        let normal = |i: usize, y: f32, r: f32| match middle {
+            Some(middle) => (out(i) * r + Vec3::Y * (y - middle)).normalize_or(Vec3::Y),
+            None => (out(i) + Vec3::Y * 0.45).normalize(),
+        };
+        // The picture of the leaves goes round a whole number of times, or a seam would show.
+        let wide = rings.iter().fold(0.0, |wide: f32, ring| wide.max(ring[1]));
+        let step = (SIDES as f32 * wide / TILE).round().max(1.0) / SIDES as f32;
+        let mut v = 0.0;
+        let mut below: Option<(u32, [f32; 2])> = None;
+        for &[y, r, bright] in rings {
+            if let Some((_, [low, wide])) = below {
+                v -= Vec2::new(y - low, r - wide).length() / TILE;
+            }
+            let first = self.positions.len() as u32;
+            for i in 0..=SIDES {
+                self.vertex(foot + out(i) * r + Vec3::Y * y, normal(i, y, r), Vec2::new(i as f32 * step, v), paint(bright));
+            }
+            if let Some((low, _)) = below {
+                self.indices.extend((0..SIDES as u32).flat_map(|i| {
+                    let (a, b) = (low + i, first + i);
+                    [a, a + 1, b + 1, a, b + 1, b]
+                }));
+            }
+            below = Some((first, [y, r]));
+        }
+        let Some(&[y, r, bright]) = rings.last() else { return };
+        let top = self.vertex(foot + Vec3::Y * y, Vec3::Y, Vec2::ZERO, paint(bright));
+        for i in 0..SIDES {
+            self.vertex(foot + out(i) * r + Vec3::Y * y, normal(i, y, r), out(i).xz() * r / TILE, paint(bright));
+        }
+        self.indices.extend((0..SIDES as u32).flat_map(|i| [top, top + 1 + i, top + 1 + (i + 1) % SIDES as u32]));
+    }
+
     /// A round upright trunk, open at both ends, that the shader keeps a pixel wide.
     pub fn trunk(&mut self, foot: Vec3, r0: f32, r1: f32, height: f32, sides: usize, paint: Paint) {
         let paint = paint.code(TRUNK);
@@ -1146,6 +1189,7 @@ mod tests {
             ("HALO", HALO),
             ("LINING", LINING),
             ("INSIDE", INSIDE),
+            ("CROWN", CROWN),
             ("DECAL", DECAL),
             ("CABLE", CABLE),
             ("LAMP", LAMP),
@@ -1217,6 +1261,33 @@ mod tests {
             assert!((sum - bright).abs() < 0.04, "{bright}: {sum}");
         }
         assert!(melted(0.0) == 0.0 && melted(0.003) < 1.0 / 32.0, "no pixel stands alone at the rim");
+    }
+
+    /// Leaves look outwards like a ball, all faces from outside, and cost no more than the flat cones they were.
+    #[test]
+    fn a_crown_is_round_and_closed() {
+        let paint = |bright: f32| Paint { colour: [(bright * 100.0) as u8; 3], ..Paint::new(0, Layer::Leaf).code(CROWN) };
+        for middle in [Some(1.0), None] {
+            let (mut b, foot) = (Builder::default(), Vec3::new(9.0, 2.0, -4.0));
+            b.leaves(foot, 0.4, middle, &[[0.0, 0.5, 0.6], [0.8, 1.1, 0.9], [1.9, 0.3, 1.1]], paint);
+            assert_eq!((b.triangles(), b.positions.len()), (2 * 12 + 6, 3 * 7 + 7));
+            let at = |i: u32| Vec3::from(b.positions[i as usize]) - foot;
+            for t in b.indices.chunks_exact(3) {
+                let [p, q, r] = [at(t[0]), at(t[1]), at(t[2])];
+                let face = (q - p).cross(r - p);
+                assert!(face.length() > 0.01 && face.dot((p + q + r) / 3.0 - Vec3::Y) > 0.0, "{p} {q} {r}");
+                for i in t {
+                    let n = Vec3::from_slice(&b.normals[*i as usize].map(f32::from)[..3]) / 127.0;
+                    assert!((n.length() - 1.0).abs() < 0.02 && n.dot(at(*i).with_y(0.0)) >= -0.01, "{n}");
+                }
+            }
+            // The first and the last corner of a ring lie on one place, a whole picture apart.
+            let turns = b.uvs[6][0] - b.uvs[0][0];
+            assert!(at(0).abs_diff_eq(at(6), 1e-5) && turns > 0.99 && turns.fract().min(1.0 - turns.fract()) < 1e-5, "{turns}");
+        }
+        for text in ["if (in.code == CROWN && rich > 0.5) {", "base *= 1.55 - 1.1 * tuft;"] {
+            assert!(RETRO.contains(text), "{text}");
+        }
     }
 
     #[test]

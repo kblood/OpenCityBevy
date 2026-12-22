@@ -232,6 +232,7 @@ const CONE: u32 = 64u;
 const HALO: u32 = 65u;
 const LINING: u32 = 66u;
 const INSIDE: u32 = 67u;
+const CROWN: u32 = 68u;
 
 const TAG_DETAIL: u32 = 0x1000000u;
 const TAG_BRAKE: u32 = 0x2000000u;
@@ -561,6 +562,15 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     var glow = 0.0;
     var shine = 0.0;
 
+    if (in.code == CROWN && rich > 0.5) {
+        // Tufts of two sizes stand out of the leaves. Where a crown turns away from the eye only some of them are there, which frays its
+        // outline; far away both end, or it would glitter.
+        let fade = 1.0 - smoothstep(70.0, 160.0, distance);
+        let tuft = 0.5 + (noise(in.uv * 19.0) * 0.6 + noise(in.uv * 47.0 + 3.0) * 0.4 - 0.5) * fade;
+        if (tuft > 1.24 - fade + 0.85 * max(dot(n, -eye), 0.0)) { discard; }
+        base *= 1.55 - 1.1 * tuft;
+        n = normalize(n + vec3<f32>(0.0, (0.5 - tuft) * 1.6, 0.0));
+    }
     if (in.code == PANE && threshold > 0.5) { discard; }
     if (in.code == DISC) {
         // Turning blades: mostly air, a little more of it to the outside, and two faint arms that go round. Texture coordinates run

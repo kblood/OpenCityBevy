@@ -118,7 +118,7 @@ fn add_tree(big: &mut Builder, t: &Tree) {
     let foot = Vec3::new(t.x, 0.1, t.z);
     let r = |k: i32| chance((t.x * 8.0) as i32, (t.z * 8.0) as i32, k);
     let bark = Paint::new(0x5c4a3a, Layer::Bark);
-    let leaf = |k: f32| Paint { colour: dark(t.crown, 1.15 * k), ..Paint::new(0, Layer::Leaf) };
+    let leaf = |k: f32| Paint { colour: dark(t.crown, 1.15 * k), ..Paint::new(0, Layer::Leaf).code(CROWN) };
     let trunk = 0.09 + 0.05 * t.scale;
     if is_palm(t) {
         return add_palm(big, t, foot, height, bark);
@@ -128,7 +128,9 @@ fn add_tree(big: &mut Builder, t: &Tree) {
         // A slim, stepped crown.
         for (k, (y, w)) in [(0.24, 0.17), (0.46, 0.14), (0.68, 0.10)].into_iter().enumerate() {
             let at = foot + Vec3::Y * height * y;
-            big.cone(at, height * w, height * w * 0.35, height * 0.32, 6, t.yaw + k as f32, leaf(0.86 + 0.12 * k as f32), true);
+            let bright = 0.86 + 0.12 * k as f32;
+            let rings = [[0.0, height * w, 0.72 * bright], [height * 0.32, height * w * 0.35, 1.12 * bright]];
+            big.leaves(at, t.yaw + k as f32, None, &rings, leaf);
         }
         return;
     }
@@ -140,9 +142,9 @@ fn add_tree(big: &mut Builder, t: &Tree) {
         let mid = foot + Vec3::new(a.sin() * off, height * (0.66 + 0.07 * (k as f32 - 1.0) * r(k + 5)), a.cos() * off);
         let shade = 0.88 + 0.16 * r(k + 9);
         let low = mid - Vec3::Y * w * 0.85;
-        big.cone(low, w * 0.45, w, w * 0.6, 6, a, leaf(shade * 0.8), false);
-        big.cone(low + Vec3::Y * w * 0.6, w, w * 0.82, w * 0.6, 6, a, leaf(shade), false);
-        big.cone(low + Vec3::Y * w * 1.2, w * 0.82, w * 0.25, w * 0.5, 6, a, leaf(shade * 1.08), true);
+        // Dark below, where no light comes through the leaves.
+        let rings = [[0.0, 0.45, 0.62], [0.6, 1.0, 0.86], [1.2, 0.82, 1.04], [1.7, 0.25, 1.14]].map(|[y, r, k]| [y * w, r * w, k * shade]);
+        big.leaves(low, a, Some(w * 0.85), &rings, leaf);
     }
 }
 
