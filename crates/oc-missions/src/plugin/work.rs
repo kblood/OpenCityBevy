@@ -102,8 +102,15 @@ fn taxi(desk: &mut Desk, st: &mut Stage, hero: &Hero, mut shift: Shift, car: Ent
         Some(taxi::Event::Fare(n)) => {
             let fare = &shift.fares[n];
             let seed = (n as u32).wrapping_mul(7919) + shift.streak;
-            let new =
-                NewPerson { id: "rider", role: Role::Story, seed, at: fare.hailer, yaw: heading(fare.pickup - fare.hailer), weapon: None };
+            let new = NewPerson {
+                id: "rider",
+                role: Role::Story,
+                seed,
+                at: fare.hailer,
+                height: None,
+                yaw: heading(fare.pickup - fare.hailer),
+                weapon: None,
+            };
             desk.troupe.person(Job::Work, new, st);
             st.play("notice");
         }
@@ -164,7 +171,7 @@ fn race_on(desk: &mut Desk, st: &mut Stage, hero: &Hero, mut race: Race, mut car
                 NewCar { id: &id, model: &rival.model, paint: colour(&rival.paint), keeper: Keeper::Story, at, yaw, motion: Motion::Free };
             let entity = desk.troupe.car(Job::Work, new, st);
             let driver = format!("driver{n}");
-            let new = NewPerson { id: &driver, role: Role::Story, seed: rival.seed, at, yaw, weapon: None };
+            let new = NewPerson { id: &driver, role: Role::Story, seed: rival.seed, at, height: None, yaw, weapon: None };
             desk.troupe.person(Job::Work, new, st);
             desk.troupe.list.last_mut().expect("just made").seat = Some((entity, 0));
             desk.troupe.get_mut(Job::Work, &id).expect("just made").driver = Driver::new(race.line(n));
@@ -349,7 +356,15 @@ fn service(desk: &mut Desk, st: &mut Stage, hero: &Hero, mut run: emergency::Run
             if run.service == Service::Medic {
                 // On the pavement beside the stop.
                 let out = spot.map_or(Vec2::ZERO, |s| (run.site - s.at).normalize_or_zero() * 3.0);
-                let new = NewPerson { id: "patient", role: Role::Story, seed: 900 + run.level, at: run.site + out, yaw, weapon: None };
+                let new = NewPerson {
+                    id: "patient",
+                    role: Role::Story,
+                    seed: 900 + run.level,
+                    at: run.site + out,
+                    height: None,
+                    yaw,
+                    weapon: None,
+                };
                 desk.troupe.person(Job::Work, new, st);
             } else {
                 let model = ["mote_hatch", "linden_saloon", "vireo_coupe"][run.level as usize % 3];

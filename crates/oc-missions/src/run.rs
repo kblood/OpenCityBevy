@@ -19,6 +19,12 @@ pub struct Sight {
     pub yaw: f32,
     /// Of the player, or of the car they are in.
     pub speed: f32,
+    /// Of the player's feet, or of what they are in.
+    pub height: f32,
+    /// In an aircraft that is off the ground.
+    pub flying: bool,
+    /// At what a `look` goal is about, with nothing in between.
+    pub looking: bool,
     pub down: bool,
     pub arrested: bool,
     pub stars: u8,
@@ -83,7 +89,10 @@ pub enum State {
 /// Where a retry starts: how things stood when the goal began.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Check {
+    /// Not always the lost goal: nobody can be put back into the middle of a flight.
+    pub goal: usize,
     pub at: Vec2,
+    pub height: f32,
     pub yaw: f32,
     pub driving: Option<String>,
     pub cars: BTreeMap<String, (Vec2, f32)>,
@@ -169,10 +178,15 @@ const CLEAR_SECONDS: f32 = 0.1;
 const CAST_GRACE: f32 = 6.0;
 const LOSE_SECONDS: f32 = 8.0;
 const LOSE_LEAST: f32 = 45.0;
+/// A rival's boat has one of the things when it is this near.
+const RIVAL_REACH: f32 = 6.0;
 const VICTIM_AWAY: f32 = 95.0;
 const VICTIM_SECONDS: f32 = 3.0;
 /// Without a star after this long, there is nobody to shake off.
 const QUIET_SECONDS: f32 = 6.0;
+
+/// On a long drive the retry comes along: every so many metres, while nobody is after the player.
+const ROLLS: f32 = 250.0;
 
 pub const HOSPITAL: &str = "You were hospitalized.";
 pub const ARRESTED: &str = "You were arrested.";
@@ -190,6 +204,7 @@ impl Run {
                 What::Go { to, .. } | What::Deliver { to, .. } | What::Follow { to, .. } | What::Escape { to, .. } => {
                     Some(vec![to.at(map)?])
                 }
+                What::Lead { to, .. } | What::Look { at: to, .. } => Some(vec![to.at(map)?]),
                 What::LoseWanted { hint: Some(to) } => Some(vec![to.at(map)?]),
                 What::Talk { to: Some(to), .. } | What::Take { at: to, .. } => Some(vec![to.at(map)?]),
                 What::Chase { to, .. } | What::Collect { at: to, .. } | What::Shadow { to, .. } => to.iter().map(|p| p.at(map)).collect(),
@@ -237,7 +252,7 @@ impl Run {
     pub fn seconds_left(&self) -> Option<f32> {
         let whole = match &self.now().what {
             What::Survive { seconds } | What::Protect { seconds, .. } => Some(*seconds),
-            What::Take { seconds, .. } if self.held > 0.0 => return Some((seconds - self.held).max(0.0)),
+            What::Take { seconds, .. } | What::Look { seconds, .. } if self.held > 0.0 => return Some((seconds - self.held).max(0.0)),
             _ => self.now().limit,
         };
         whole.map(|w| (w - self.spent).max(0.0))
@@ -291,7 +306,8 @@ impl Run {
                     What::Shadow { who, .. } => who == id,
                     What::Talk { with, .. } => with.iter().any(|w| w == id),
                     What::Follow { who, .. } | What::Chase { who, .. } | What::Escape { from: who, .. } => who == id,
-                    What::Eliminate { who } => who.iter().any(|w| w == id),
+                    What::Eliminate { who } | What::Lead { who, .. } => who.iter().any(|w| w == id),
+                    What::Collect { rival, .. } => rival.as_deref() == Some(id),
                     What::Protect { who, against, .. } => who == id || against.iter().any(|w| w == id),
                     _ => false,
                 }
@@ -301,7 +317,7 @@ impl Run {
         let driver = self.mission.people.iter().any(|(who, p)| p.drives.as_deref() == Some(id) && self.needs_person(who));
         driver
             || self.ahead().any(|g| match &g.what {
-                What::Go { car, .. } | What::Deliver { car, .. } => car.as_deref() == Some(id),
+                What::Go { car, .. } | What::Deliver { car, .. } | What::Collect { car, .. } => car.as_deref() == Some(id),
                 What::Enter { car } => car == id,
                 _ => false,
             })
@@ -314,11 +330,15 @@ impl Run {
         let spots = self.spots();
         match &self.now().what {
             // First back into the car, then on.
-            What::Go { car: Some(id), .. } | What::Deliver { car: Some(id), .. } if s.driving.as_ref() != Some(id) => {
+            What::Go { car: Some(id), .. } | What::Deliver { car: Some(id), .. } | What::Collect { car: Some(id), .. }
+                if s.driving.as_ref() != Some(id) =>
+            {
                 car(id).map(Mark::Car).into_iter().collect()
             }
             What::Enter { car: id } => car(id).map(Mark::Car).into_iter().collect(),
-            What::Go { .. } | What::Deliver { .. } | What::LoseWanted { .. } => spots.iter().copied().map(Mark::Place).collect(),
+            What::Go { .. } | What::Deliver { .. } | What::Lead { .. } | What::Look { .. } | What::LoseWanted { .. } => {
+                spots.iter().copied().map(Mark::Place).collect()
+            }
             What::Follow { who, .. } => person(who).map(Mark::Friend).into_iter().collect(),
             What::Chase { who, .. } => person(who).map(Mark::Enemy).into_iter().collect(),
             What::Eliminate { who } => who.iter().filter_map(person).map(Mark::Enemy).collect(),
@@ -329,7 +349,10 @@ impl Run {
             }
             What::Take { .. } => vec![Mark::Place(s.thing.map_or(spots[0], |t| t.at))],
             What::Survive { .. } | What::Choice { .. } => Vec::new(),
-            What::Collect { .. } => spots.iter().enumerate().filter(|(n, _)| !self.is_taken(*n)).map(|(_, p)| Mark::Place(*p)).collect(),
+            What::Collect { rival, .. } => {
+                let left = spots.iter().enumerate().filter(|(n, _)| !self.is_taken(*n)).map(|(_, p)| Mark::Place(*p));
+                left.chain(rival.as_ref().and_then(person).map(Mark::Enemy)).collect()
+            }
             What::Protect { who, against, .. } => {
                 person(who).map(Mark::Friend).into_iter().chain(against.iter().filter_map(person).map(Mark::Enemy)).collect()
             }
@@ -361,6 +384,8 @@ impl Run {
 
         self.spent += s.dt;
         self.scene(s, &mut out);
+        self.roll(s);
+        self.level_hint(s);
         self.clear_for = if self.reached(s, &mut out) { self.clear_for + s.dt } else { 0.0 };
         if self.clear_for >= CLEAR_SECONDS {
             self.goal = self.next();
@@ -381,11 +406,17 @@ impl Run {
     pub fn retry(&mut self, s: &Sight) -> Vec<Event> {
         let mut out = Vec::new();
         if matches!(self.state, State::Failed(_)) {
+            self.rewind();
             self.state = State::Playing;
             out.push(Event::Stars(0));
             self.begin(s, true, &mut out);
         }
         out
+    }
+
+    /// Back to the goal where the retry starts. Before its people and cars are asked for.
+    pub fn rewind(&mut self) {
+        self.goal = self.check.goal;
     }
 
     fn begin(&mut self, s: &Sight, again: bool, out: &mut Vec<Event>) {
@@ -397,10 +428,8 @@ impl Run {
             // Whoever comes back is alive again; who fell for an earlier goal stays down.
             self.met.clear();
             self.fallen.clear();
-        } else {
-            let cars = s.cars.iter().map(|(id, c)| (id.clone(), (c.at, c.yaw))).collect();
-            let people = s.people.iter().filter(|(_, p)| !p.dead).map(|(id, p)| (id.clone(), p.at)).collect();
-            self.check = Check { at: s.at, yaw: s.yaw, driving: s.driving.clone(), cars, people, tags: self.tags.clone() };
+        } else if !s.flying {
+            self.keep(s);
         }
         self.taken = vec![false; self.spots().len()];
         out.push(Event::Goal(self.goal));
@@ -414,6 +443,40 @@ impl Run {
         if stars > 0 {
             self.heat_seen = false;
             out.push(Event::Stars(stars));
+        }
+    }
+
+    fn keep(&mut self, s: &Sight) {
+        let cars = s.cars.iter().map(|(id, c)| (id.clone(), (c.at, c.yaw))).collect();
+        let people = s.people.iter().filter(|(_, p)| !p.dead).map(|(id, p)| (id.clone(), p.at)).collect();
+        let (driving, tags) = (s.driving.clone(), self.tags.clone());
+        self.check = Check { goal: self.goal, at: s.at, height: s.height, yaw: s.yaw, driving, cars, people, tags };
+    }
+
+    /// Nobody drives a long way twice.
+    fn roll(&mut self, s: &Sight) {
+        let goal = self.now();
+        let (What::Go { car: Some(car), .. } | What::Deliver { car: Some(car), .. }) = &goal.what else { return };
+        let calm = goal.limit.is_none() && goal.stars == 0 && s.stars == 0 && !s.flying;
+        let sound = s.cars.get(car).is_some_and(|c| c.shape > 0.5);
+        if calm && sound && s.driving.as_ref() == Some(car) && self.check.goal == self.goal && s.at.distance(self.check.at) > ROLLS {
+            self.keep(s);
+        }
+    }
+
+    /// At the right place, but not at the right height.
+    fn high_enough(&self, s: &Sight) -> bool {
+        self.now().level.is_none_or(|[low, high]| (low..=high).contains(&s.height))
+    }
+    fn level_hint(&mut self, s: &Sight) {
+        let near = self.spots().iter().enumerate().any(|(n, p)| !self.is_taken(n) && p.distance(s.at) < 40.0);
+        if let Some([low, high]) = self.now().level.filter(|_| near && !self.high_enough(s)) {
+            let hint = match () {
+                () if high < 0.0 => "Dive. Hold {crouch}.",
+                () if s.height < low => "Fly higher.",
+                () => "Fly lower.",
+            };
+            self.warning = Some(hint.into());
         }
     }
 
@@ -479,9 +542,21 @@ impl Run {
         let drives = |car: &Option<String>| car.is_none() || s.driving == *car;
         let down = |id: &String| self.fallen.contains(id);
         match what {
-            What::Go { radius, car, .. } => drives(car) && s.at.distance(spot) <= *radius,
+            What::Go { radius, car, .. } => drives(car) && s.at.distance(spot) <= *radius && self.high_enough(s),
             What::Enter { car } => s.driving.as_ref() == Some(car),
-            What::Deliver { radius, car, .. } => drives(car) && s.at.distance(spot) <= *radius && s.speed.abs() < STOPPED,
+            What::Deliver { radius, car, .. } => {
+                drives(car) && s.at.distance(spot) <= *radius && s.speed.abs() < STOPPED && self.high_enough(s)
+            }
+            What::Lead { who, radius, .. } => {
+                let there = |id: &String| at(id).is_some_and(|p| p.distance(spot) <= *radius + 4.0);
+                s.at.distance(spot) <= *radius && who.iter().all(there)
+            }
+            What::Look { far, seconds, .. } => {
+                if s.looking && s.at.distance(spot) <= *far {
+                    self.held += s.dt;
+                }
+                self.held >= *seconds
+            }
             What::Follow { who, radius, .. } => at(who).is_some_and(|p| p.distance(spot) <= FOLLOW_RADIUS && p.distance(s.at) <= *radius),
             What::Chase { who, radius, hold, .. } => {
                 self.held = if at(who).is_some_and(|p| p.distance(s.at) <= *radius) { self.held + s.dt } else { 0.0 };
@@ -493,9 +568,10 @@ impl Run {
                 s.at.distance(spot) <= ESCAPE_RADIUS && at(from).is_none_or(|p| p.distance(s.at) > *radius)
             }
             What::LoseWanted { .. } => s.stars == 0 && (self.heat_seen || self.spent > QUIET_SECONDS),
-            What::Collect { radius, .. } => {
+            What::Collect { radius, car, .. } => {
+                let able = drives(car) && self.high_enough(s);
                 for n in 0..self.places[self.goal].len() {
-                    if !self.taken[n] && self.places[self.goal][n].distance(s.at) <= *radius {
+                    if able && !self.taken[n] && self.places[self.goal][n].distance(s.at) <= *radius {
                         self.taken[n] = true;
                         out.push(Event::Collected(n));
                     }
@@ -544,7 +620,7 @@ impl Run {
         let cars: Vec<String> = self
             .ahead()
             .filter_map(|g| match &g.what {
-                What::Go { car, .. } | What::Deliver { car, .. } => car.clone(),
+                What::Go { car, .. } | What::Deliver { car, .. } | What::Collect { car, .. } => car.clone(),
                 What::Enter { car } => Some(car.clone()),
                 _ => None,
             })
@@ -564,7 +640,7 @@ impl Run {
 
         let needed: Vec<&String> = match &goal.what {
             What::Follow { who, .. } | What::Protect { who, .. } | What::Shadow { who, .. } => goal.needs.iter().chain([who]).collect(),
-            What::Talk { with, .. } => goal.needs.iter().chain(with).collect(),
+            What::Talk { with, .. } | What::Lead { who: with, .. } => goal.needs.iter().chain(with).collect(),
             _ => goal.needs.iter().collect(),
         };
         for id in needed {
@@ -578,6 +654,7 @@ impl Run {
         let targets: Vec<&String> = match &goal.what {
             What::Eliminate { who } | What::Protect { against: who, .. } => who.iter().collect(),
             What::Chase { who, .. } => vec![who],
+            What::Collect { rival: Some(rival), .. } => vec![rival],
             _ => Vec::new(),
         };
         for id in targets.iter().filter(|id| !s.people.contains_key(**id) && !self.fallen.contains(**id)) {
@@ -611,6 +688,16 @@ impl Run {
             What::Protect { who, .. } => {
                 let far = at(who)?.at.distance(s.at) > LOSE_LEAST;
                 (far, LOSE_SECONDS, format!("You left {} alone.", name(who)), format!("Too far from {}", name(who)))
+            }
+            What::Lead { who, .. } => {
+                let away = who.iter().find(|id| at(id).is_some_and(|p| p.at.distance(s.at) > LOSE_LEAST));
+                let name = away.map_or(String::new(), name);
+                (away.is_some(), LOSE_SECONDS, format!("You left {name} behind."), format!("Too far from {name}"))
+            }
+            What::Collect { rival: Some(rival), .. } => {
+                let there = at(rival)?.at;
+                let first = (0..self.spots().len()).any(|n| !self.is_taken(n) && self.spots()[n].distance(there) < RIVAL_REACH);
+                return first.then(|| format!("{} was faster.", name(rival)));
             }
             What::Chase { who, .. } => {
                 let runner = at(who)?.at;
