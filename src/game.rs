@@ -297,7 +297,7 @@ pub struct Eye {
     pub roll: f32,
     /// The player looks over their shoulder; only the picture turns, not the way they walk.
     pub behind: bool,
-    /// The chosen views on foot and in a car: indices into [`NEAR_FAR`], and in a car one more, over the bonnet.
+    /// The chosen views on foot and in or on a vehicle: indices into [`NEAR_FAR`], [`BONNET`], and the player's own eyes last.
     pub on_foot: usize,
     pub in_car: usize,
     /// Degrees the player wants to see more or less than usual.
@@ -312,25 +312,91 @@ pub struct Eye {
     pub scope: Option<f32>,
     /// The phone's camera is up, and the player may look up steeply. The camera behind them stays as far down as it was.
     phone: bool,
+    /// The picture is from the player's own eyes in this frame. Whoever lends the camera to something else takes it away.
+    pub own: Option<Sight>,
+    /// How much lower the eye is of somebody who crouches, metres.
+    low: f32,
 }
+
+/// The picture from the player's own eyes.
+#[derive(Clone, Copy, Debug)]
+pub struct Sight {
+    /// How far the picture leans with the seat.
+    pub lean: Quat,
+    /// How the seat is turned; `None` on foot.
+    pub seat: Option<Quat>,
+    /// How far it is to what stands before the eye, up to [`REACH`].
+    pub room: f32,
+    /// The wheel before them: see [`SeatEye`].
+    pub wheel: Option<(Vec3, f32)>,
+}
+
+/// What of the player matters for the view from their eyes. Core writes it before it places the camera.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Head {
+    /// Something else has the view now: a fall, the water, handcuffs.
+    pub kept: bool,
+    /// They fall from so high up that they are watched until they have landed.
+    pub falls: bool,
+    pub crouch: f32,
+    pub seat: Option<SeatEye>,
+}
+/// The eye of somebody in or on a vehicle, in the world, and how their seat is turned.
+#[derive(Clone, Copy, Debug)]
+pub struct SeatEye {
+    pub at: Vec3,
+    pub turn: Quat,
+    /// How much of the seat's leaning the picture takes over: 1 where there is an inside to see.
+    pub leans: f32,
+    /// At the wheel of a car: its middle from the eye, in the frame of the seat, and how far it is turned to the left.
+    pub wheel: Option<(Vec3, f32)>,
+}
+
+/// The height of the eye over the feet, how much lower it is in a crouch, and how far ahead of the middle of the body.
+const EYES: f32 = 1.62;
+const CROUCHED: f32 = 0.42;
+const FORWARD: f32 = 0.06;
+/// How far from the eye a wall matters for what is in the hands.
+pub const REACH: f32 = 2.0;
+/// How far up and down one looks from their own eyes, on foot and on a seat, and how far round on a seat.
+const OWN_FOOT: (f32, f32) = (-1.2, 1.25);
+const OWN_SEAT: (f32, f32) = (-0.8, 0.95);
+const ROUND: f32 = 2.5;
+
 /// How far up the player looks on foot, without a phone before their eyes.
 const UP: f32 = 0.6;
 /// How far off the camera stays, as a part of the usual distance.
 const NEAR_FAR: [f32; 3] = [0.72, 1.0, 1.5];
 /// The camera on foot minds the cars that it will come to in this many seconds.
 const SOON: f32 = 0.25;
-const VIEWS: [&str; 4] = ["CLOSE VIEW", "NORMAL VIEW", "WIDE VIEW", "VIEW OVER THE BONNET"];
+const VIEWS: [&str; 5] = ["CLOSE VIEW", "NORMAL VIEW", "WIDE VIEW", "VIEW OVER THE BONNET", "FIRST PERSON"];
+/// Places in [`VIEWS`]; on foot there is no bonnet, and the player's own eyes come right after the wide view.
+const BONNET: usize = 3;
+pub const OWN_IN_CAR: usize = 4;
+pub const OWN_ON_FOOT: usize = 3;
 
 impl Eye {
     /// The next view; over a shoulder the camera changes sides instead. Returns its name.
-    pub fn next_view(&mut self, seated: bool, bike: bool, aiming: bool) -> &'static str {
+    /// `bonnet`: it is a car, with a view over its bonnet too.
+    pub fn next_view(&mut self, seated: bool, bonnet: bool, aiming: bool) -> &'static str {
         if aiming && !seated {
             self.left = !self.left;
             return if self.left { "LEFT SHOULDER" } else { "RIGHT SHOULDER" };
         }
-        let (view, count) = if seated { (&mut self.in_car, if bike { 3 } else { 4 }) } else { (&mut self.on_foot, 3) };
-        *view = (*view + 1) % count;
-        VIEWS[*view]
+        if !seated {
+            self.on_foot = (self.on_foot + 1) % (OWN_ON_FOOT + 1);
+            return if self.on_foot == OWN_ON_FOOT { VIEWS[OWN_IN_CAR] } else { VIEWS[self.on_foot] };
+        }
+        self.in_car = (self.in_car + 1) % VIEWS.len();
+        if self.in_car == BONNET && !bonnet {
+            self.in_car += 1;
+        }
+        VIEWS[self.in_car]
+    }
+
+    /// The usual distance times this.
+    fn far(&self, view: usize) -> f32 {
+        *NEAR_FAR.get(view).unwrap_or(&1.0)
     }
 
     /// Which way the picture looks.
@@ -340,7 +406,15 @@ impl Eye {
 
     /// On foot, in radians.
     pub fn most_up(&self) -> f32 {
-        if self.phone { oc_camera::pose::STEEPEST } else { UP }
+        match self.own {
+            _ if self.phone => oc_camera::pose::STEEPEST,
+            Some(Sight { seat: None, .. }) => -OWN_FOOT.0,
+            _ => UP,
+        }
+    }
+    /// How far down, on foot.
+    pub fn most_down(&self) -> f32 {
+        if self.own.is_some_and(|o| o.seat.is_none()) { OWN_FOOT.1 } else { 0.95 }
     }
     /// Takes up the phone's camera or puts it away, and then nobody looks up more than usual.
     pub fn hold_phone(&mut self, up: bool) {
@@ -361,9 +435,10 @@ impl Eye {
     pub fn turn(&mut self, look: Vec2, in_car: bool, flies: bool, dt: f32) {
         self.yaw -= look.x;
         let range = match () {
+            _ if self.own.is_some_and(|o| o.seat.is_some()) => OWN_SEAT,
             _ if flies => (-0.7, 1.35),
             _ if in_car => (-0.05, 0.9),
-            _ => (-self.most_up(), 0.95),
+            _ => (-self.most_up(), self.most_down()),
         };
         self.pitch = (self.pitch - look.y).clamp(range.0, range.1);
         self.idle = if look.length_squared() > 1e-8 { 0.0 } else { self.idle + dt };
@@ -411,6 +486,7 @@ pub struct Game {
     pub(crate) sitting: f32,
     /// A jump to another place that core has yet to make.
     pub(crate) sent: Option<(Vec3, f32)>,
+    pub head: Head,
     /// The vehicles the camera has to mind in this frame. It is kept for its room.
     near: Vec<Stand>,
     /// Hits of the player's car.
@@ -444,6 +520,8 @@ impl Game {
                 car_yaw: None,
                 scope: None,
                 phone: false,
+                own: None,
+                low: 0.0,
             },
             flight: None,
             turntable: None,
@@ -455,6 +533,7 @@ impl Game {
             reach: None,
             sitting: 0.0,
             sent: None,
+            head: Head::default(),
             near: Vec::new(),
             hits: 0,
         }
@@ -495,6 +574,11 @@ impl Game {
     /// Places the camera behind the walker's shoulder or behind the car, never on the far side of a wall.
     pub(crate) fn look(&mut self, dt: f32, ahead: f32, aiming: bool, cover: Option<CoverView>) {
         use std::f32::consts::{PI, TAU};
+        self.eye.low += (CROUCHED * self.head.crouch - self.eye.low) * (1.0 - (-12.0 * dt).exp());
+        self.eye.own = None;
+        if self.from_own_eyes(aiming, cover.is_some()) {
+            return self.look_out(dt, ahead, aiming);
+        }
         let ease = |rate: f32| 1.0 - (-rate * dt).exp();
         let (anchor, side, back, fov);
         let was = self.eye.car_yaw.take();
@@ -503,12 +587,14 @@ impl Game {
                 self.eye.yaw += ((f.yaw - self.eye.yaw + PI).rem_euclid(TAU) - PI) * ease(3.0);
                 self.eye.pitch += (f.pitch - self.eye.pitch) * ease(2.5);
             }
-            (anchor, side, back, fov) = (f.anchor, 0.0, f.back, f.fov);
+            // Nobody goes nearer to the car on the turntable, or further from it.
+            let far = if self.turntable.is_some() { 1.0 } else { self.eye.far(self.eye.in_car) };
+            (anchor, side, back, fov) = (f.anchor, 0.0, f.back * far, f.fov);
         } else if let Some(i) = self.driving {
             let v = &self.vehicles[i];
             let m = &self.models[v.model];
             let speed = v.car.speed();
-            let bonnet = self.eye.in_car == 3 && m.bike.is_none() && !self.eye.behind;
+            let bonnet = self.eye.in_car == BONNET && m.bike.is_none() && !self.eye.behind;
             if bonnet {
                 // The view turns with the car.
                 self.eye.yaw += was.map_or(0.0, |was| (v.car.yaw - was + PI).rem_euclid(TAU) - PI);
@@ -533,7 +619,7 @@ impl Game {
                 back = 0.01;
             } else {
                 anchor = v.car.position + Vec3::new(on.x, 0.0, on.y) + Vec3::Y * up;
-                back = (m.size[2] * 0.62 + 3.1 + speed.abs() * 0.035) * NEAR_FAR.get(self.eye.in_car).unwrap_or(&1.0);
+                back = (m.size[2] * 0.62 + 3.1 + speed.abs() * 0.035) * self.eye.far(self.eye.in_car);
             }
             fov = 60.0 + speed.abs().min(40.0) * 0.28;
         } else if let Some(r) = self.ride {
@@ -545,7 +631,7 @@ impl Game {
             }
             anchor = r.at + Vec3::Y * r.up;
             side = 0.0;
-            back = r.back + speed * 0.06;
+            back = r.back * self.eye.far(self.eye.in_car) + speed * 0.06;
             fov = 60.0 + speed.min(40.0) * 0.35;
         } else {
             let on = self.walker.velocity * ahead;
@@ -558,7 +644,7 @@ impl Game {
                 }
                 None => {
                     let hand = if self.eye.left { -1.0 } else { 1.0 };
-                    let far = 3.7 * NEAR_FAR[self.eye.on_foot];
+                    let far = 3.7 * self.eye.far(self.eye.on_foot);
                     if aiming { (0.62 * hand, 1.7, 48.0) } else { (0.5 * hand, far, 59.0 + self.walker.stride * 3.0) }
                 }
             };
@@ -616,6 +702,75 @@ impl Game {
         self.eye.roll += (self.flight.filter(|_| !self.eye.steady).map_or(0.0, |f| f.roll) - self.eye.roll) * ease(4.0);
     }
 
+    /// Whether the picture is from the player's own eyes. The glass on a gun, the phone's camera and the edge of a cover have views
+    /// of their own.
+    fn from_own_eyes(&self, aiming: bool, cover: bool) -> bool {
+        if self.head.kept || self.turntable.is_some() {
+            return false;
+        }
+        if self.head.seat.is_some() {
+            return self.eye.in_car == OWN_IN_CAR;
+        }
+        let glass = aiming && self.eye.scope.is_some();
+        self.walks() && self.eye.on_foot == OWN_ON_FOOT && !glass && !cover && !self.eye.phone
+    }
+
+    /// Places the camera in the player's own eyes.
+    fn look_out(&mut self, dt: f32, ahead: f32, aiming: bool) {
+        use std::f32::consts::{PI, TAU};
+        let ease = |rate: f32| 1.0 - (-rate * dt).exp();
+        let round = |a: f32| (a + PI).rem_euclid(TAU) - PI;
+        let was = self.eye.car_yaw.take();
+        let fov = if let Some(seat) = self.head.seat {
+            let nose = seat.turn * Vec3::Z;
+            let yaw = nose.x.atan2(nose.z);
+            // The view turns with the seat, and comes back to the way ahead while one drives.
+            self.eye.yaw += was.map_or(0.0, |was| round(yaw - was));
+            self.eye.car_yaw = Some(yaw);
+            let speed = self.driving.map(|i| self.vehicles[i].car.speed().abs()).or(self.ride.map(|r| r.velocity.length())).unwrap_or(20.0);
+            let mut off = round(self.eye.yaw - yaw);
+            if self.eye.idle > 1.1 && speed > 2.0 || self.eye.idle > 8.0 {
+                off *= 1.0 - ease(3.0);
+                self.eye.pitch += (0.05 - self.eye.pitch) * ease(2.0);
+            }
+            self.eye.yaw = yaw + off.clamp(-ROUND, ROUND);
+            let level = seat.turn * Quat::from_rotation_y(-yaw);
+            let leans = if self.eye.steady { 0.25 * seat.leans } else { seat.leans };
+            self.eye.own = Some(Sight { lean: Quat::IDENTITY.slerp(level, leans), seat: Some(seat.turn), room: REACH, wheel: seat.wheel });
+            self.eye.place = seat.at;
+            self.near.clear();
+            60.0 + if self.eye.steady { 0.0 } else { speed.min(40.0) * 0.15 }
+        } else {
+            let on = self.walker.velocity * ahead;
+            let feet = self.walker.position + Vec3::new(on.x, 0.0, on.y);
+            let (sy, cy) = self.eye.yaw.sin_cos();
+            // Up from the chest, which is where the walker has room: never through a low ceiling.
+            let chest = feet + Vec3::Y * 1.0;
+            let to = Vec3::new(sy * FORWARD, EYES - self.eye.low - 1.0, cy * FORWARD);
+            let far = to.length();
+            self.eye.place = chest + to / far * self.solids.sweep(chest, to / far, far, 0.12).min(far);
+            self.eye.own = Some(Sight { lean: Quat::IDENTITY, seat: None, room: self.room(), wheel: None });
+            if aiming { 48.0 } else { 59.0 + if self.eye.steady { 0.0 } else { self.walker.stride * 3.0 } }
+        };
+        // Whatever comes next begins at the head, and goes back from there.
+        (self.eye.boom, self.eye.side) = (0.3, 0.0);
+        let wider = if aiming && self.head.seat.is_none() { 0.0 } else { self.eye.wider };
+        self.eye.fov += (f32::to_radians(fov + wider) - self.eye.fov) * ease(if aiming { 12.0 } else { 6.0 });
+        self.eye.roll -= self.eye.roll * ease(4.0);
+    }
+
+    /// How far it is from the eye to the next wall or car, along the look and from where a gun is held.
+    fn room(&mut self) -> f32 {
+        let eye = self.eye.place;
+        self.mind(eye, REACH);
+        let (sy, cy) = self.eye.facing().sin_cos();
+        let (sp, cp) = self.eye.pitch.sin_cos();
+        let (way, right) = (Vec3::new(sy * cp, -sp, cy * cp), Vec3::new(-cy, 0.0, sy));
+        let cars = Stands { all: &self.near, models: &self.models };
+        let free = |from: Vec3| self.solids.sweep(from, way, REACH, 0.04).min(cars.sweep(from, way, REACH, Vec3::splat(0.04)));
+        free(eye).min(free(eye + right * 0.12 - Vec3::Y * 0.15)).clamp(0.0, REACH)
+    }
+
     /// Finds the vehicles that stand within reach.
     fn mind(&mut self, place: Vec3, reach: f32) {
         self.near.clear();
@@ -646,7 +801,21 @@ impl Game {
 
     pub fn eye_transform(&self) -> Transform {
         let turn = Quat::from_euler(EulerRot::YXZ, self.eye.facing() + std::f32::consts::PI, -self.eye.pitch, -self.eye.roll);
-        Transform::from_translation(self.eye.place).with_rotation(turn)
+        Transform::from_translation(self.eye.place).with_rotation(self.eye.own.map_or(Quat::IDENTITY, |o| o.lean) * turn)
+    }
+
+    /// Which way the picture looks.
+    pub fn forward(&self) -> Vec3 {
+        let (sy, cy) = self.eye.facing().sin_cos();
+        let (sp, cp) = self.eye.behind_pitch().sin_cos();
+        self.eye.own.map_or(Quat::IDENTITY, |o| o.lean) * Vec3::new(sy * cp, -sp, cy * cp)
+    }
+
+    /// What the figures need to draw the player for a picture from their own eyes.
+    pub fn own_eyes(&self) -> Option<oc_figures::wants::Own> {
+        let own = self.eye.own?;
+        let look = own.seat.unwrap_or_else(|| Quat::from_rotation_y(self.eye.facing()) * Quat::from_rotation_x(self.eye.pitch));
+        Some(oc_figures::wants::Own { eye: self.eye.place, look, room: own.room, wheel: own.wheel })
     }
 }
 
@@ -860,6 +1029,105 @@ mod tests {
         app.update();
         assert!(app.should_exit().is_none());
         assert!(app.world().resource::<Loader>().done && app.world().contains_resource::<Town>());
+    }
+
+    #[test]
+    fn one_key_goes_through_the_views() {
+        let mut eye = Game::new(Arc::default()).eye;
+        let mut five = |seated: bool, bonnet: bool| [(); 5].map(|()| eye.next_view(seated, bonnet, false));
+        assert_eq!(five(false, false), ["WIDE VIEW", "FIRST PERSON", "CLOSE VIEW", "NORMAL VIEW", "WIDE VIEW"]);
+        assert_eq!(five(true, true), ["WIDE VIEW", "VIEW OVER THE BONNET", "FIRST PERSON", "CLOSE VIEW", "NORMAL VIEW"]);
+        assert_eq!(five(true, false), ["WIDE VIEW", "FIRST PERSON", "CLOSE VIEW", "NORMAL VIEW", "WIDE VIEW"], "a boat has no bonnet");
+        assert_eq!((eye.on_foot, eye.in_car), (2, 2), "each for itself");
+    }
+
+    /// Somebody at (3, -2) who looks out of their own eyes along +z, among these boxes.
+    fn looks_out(boxes: Vec<oc_city::collide::Obb>) -> Game {
+        let mut game = Game::new(Arc::default());
+        game.solids = Arc::new(Solids::from_boxes(boxes));
+        game.walker = Walker::new(Vec3::new(3.0, 0.0, -2.0), 0.0);
+        (game.eye.on_foot, game.eye.yaw, game.eye.pitch) = (OWN_ON_FOOT, 0.0, 0.0);
+        game
+    }
+    fn settle(game: &mut Game, aiming: bool) {
+        for _ in 0..90 {
+            game.look(1.0 / 60.0, 0.0, aiming, None);
+        }
+    }
+
+    #[test]
+    fn own_eyes_are_in_the_head_and_never_in_a_ceiling() {
+        use oc_city::collide::{Kind, Obb};
+        let mut game = looks_out(Vec::new());
+        settle(&mut game, false);
+        let eye = game.eye.place;
+        assert!(eye.distance(Vec3::new(3.0, EYES, -2.0)) < 0.1, "{eye}");
+        assert!(game.forward().z > 0.99 && game.eye.own.is_some_and(|o| o.seat.is_none() && o.room > REACH - 0.01));
+        assert_eq!(game.own_eyes().map(|o| o.eye), Some(eye), "the figures get the same");
+        game.head.crouch = 1.0;
+        settle(&mut game, false);
+        assert!((eye.y - game.eye.place.y - CROUCHED).abs() < 0.02, "{}", game.eye.place);
+
+        let mut low = looks_out(vec![Obb::new(Vec3::new(3.0, 1.7, -2.0), Vec3::new(4.0, 0.4, 4.0), 0.0, 0.0, Kind::Solid)]);
+        settle(&mut low, false);
+        assert!(low.eye.place.y < 1.45, "{}", low.eye.place);
+        // As near to a wall as somebody can stand, the eye is before it, and what they hold has that much room.
+        let face = -2.0 + crate::player::RADIUS;
+        let mut near = looks_out(vec![Obb::new(Vec3::new(3.0, 2.0, face + 0.2), Vec3::new(8.0, 4.0, 0.4), 0.0, 0.0, Kind::Solid)]);
+        settle(&mut near, false);
+        let room = near.eye.own.unwrap().room;
+        assert!(near.eye.place.z < face - 0.1 && (0.1..0.35).contains(&room), "{} {room}", near.eye.place);
+    }
+
+    #[test]
+    fn whatever_has_a_view_of_its_own_gives_it_back() {
+        let mut game = looks_out(Vec::new());
+        let own = |game: &mut Game, aiming: bool| {
+            settle(game, aiming);
+            game.eye.own.is_some()
+        };
+        assert!(own(&mut game, false) && own(&mut game, true), "the usual aim is from there too");
+        game.eye.scope = Some(13.0);
+        assert!(own(&mut game, false) && !own(&mut game, true), "the glass on a gun");
+        game.eye.scope = None;
+        game.eye.hold_phone(true);
+        assert!(!own(&mut game, false));
+        game.eye.hold_phone(false);
+        assert!(own(&mut game, false));
+        game.head.kept = true;
+        assert!(!own(&mut game, false) && game.eye.place.distance(game.walker.position) > 2.0, "{}", game.eye.place);
+        game.head.kept = false;
+        assert!(own(&mut game, false));
+        let over = Some(CoverView { normal: Vec2::NEG_Y, low: true, out: 1.0, towards: Vec2::X, round: false });
+        game.look(1.0 / 60.0, 0.0, true, over);
+        assert!(game.eye.own.is_none());
+        game.eye.on_foot = 0;
+        assert!(!own(&mut game, false));
+    }
+
+    #[test]
+    fn a_seat_carries_the_eyes_round_and_leans_them() {
+        let mut game = looks_out(Vec::new());
+        game.eye.in_car = OWN_IN_CAR;
+        let seat = |yaw: f32, roll: f32| {
+            let turn = Quat::from_rotation_y(yaw) * Quat::from_rotation_z(roll);
+            Some(SeatEye { at: Vec3::new(8.0, 1.2, 4.0), turn, leans: 1.0, wheel: None })
+        };
+        game.head.seat = seat(0.0, 0.0);
+        settle(&mut game, false);
+        assert!(game.eye.place == Vec3::new(8.0, 1.2, 4.0) && game.eye_transform().forward().z > 0.99);
+        // The seat turns to the left, which is +x, and the look goes with it.
+        game.head.seat = seat(0.5, 0.0);
+        game.look(1.0 / 60.0, 0.0, false, None);
+        assert!((game.eye.yaw - 0.5).abs() < 0.05 && (game.forward().x - 0.5f32.sin()).abs() < 0.05, "{}", game.eye.yaw);
+        game.head.seat = seat(0.5, 0.2);
+        game.look(1.0 / 60.0, 0.0, false, None);
+        let leans = game.eye_transform().up().angle_between(Vec3::Y);
+        assert!((leans - 0.2).abs() < 0.01, "{leans}");
+        // Nobody turns their head right round.
+        game.eye.turn(Vec2::new(-9.0, -9.0), true, false, 0.01);
+        game.look(1.0 / 60.0, 0.0, false, None);
+        assert!((game.eye.yaw - 0.5 - ROUND).abs() < 0.01 && game.eye.pitch <= OWN_SEAT.1, "{}", game.eye.yaw);
     }
 
     #[test]

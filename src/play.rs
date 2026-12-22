@@ -872,6 +872,15 @@ fn key(name: &str) -> Option<KeyCode> {
         (KeyW, "w"),
         (KeyX, "x"),
         (KeyZ, "z"),
+        (Digit1, "1"),
+        (Digit2, "2"),
+        (Digit3, "3"),
+        (Digit4, "4"),
+        (Digit5, "5"),
+        (Digit6, "6"),
+        (Digit7, "7"),
+        (Digit8, "8"),
+        (Digit9, "9"),
         (Comma, "comma"),
         (Period, "period"),
         (Escape, "escape"),
@@ -1467,7 +1476,8 @@ fn act(
                 None => done = (t > 3.0).then_some(false),
                 Some(b) if word(0) == "near" => {
                     let far = number(2, 15.0);
-                    // At one that was tipped no other car may stand in the picture, from the camera behind the player on.
+                    // At one that was tipped, and at one that was sent to help, no other car may stand in the picture, from the camera
+                    // behind the player on. At the latter, among parked cars, one at least not where the camera is.
                     let open = |p: Vec2| {
                         let way = (flat(b.at) - p).normalize_or_zero();
                         let mut line = (0..60).map(|i| i as f32 - 4.5).take_while(|d| *d < far - b.half.z).map(|d| p + way * d);
@@ -1475,7 +1485,13 @@ fn act(
                         !line.any(|p| others.clone().any(|c| c.covers(p, 0.4)))
                     };
                     let ground = if b.at.y > 6.0 { 0.0 } else { b.at.y };
-                    let free = (word(1) == "tipped").then(|| watch::place_from(&w.game.solids, &b, ground, far, open)).flatten();
+                    let behind = |p: Vec2| {
+                        let way = (flat(b.at) - p).normalize_or_zero();
+                        !(0..6).any(|i| w.cars.iter().any(|c| c.covers(p - way * i as f32 * 0.9, 0.5)))
+                    };
+                    let sent = word(1).starts_with("rescue:");
+                    let free = (sent || word(1) == "tipped").then(|| watch::place_from(&w.game.solids, &b, ground, far, open)).flatten();
+                    let free = free.or_else(|| sent.then(|| watch::place_from(&w.game.solids, &b, ground, far, behind)).flatten());
                     place = free.or_else(|| watch::place_near(&w.game.solids, &b, far));
                     done = if place.is_some() { Some(true) } else { (t > 3.0).then_some(false) };
                 }
@@ -2145,7 +2161,7 @@ fn act(
                 }
             }
         }
-        "set" | "sweep" | "lay" | "arm" | "stun" | "upto" | "regard" | "how" | "fell" | "helped" => {
+        "set" | "sweep" | "lay" | "arm" | "holds" | "stun" | "upto" | "regard" | "how" | "fell" | "helped" => {
             let mut range = std::mem::take(&mut play.range);
             done = range.go(play, &w, (&mut send, &mut shelf, &mut commands, &mut hands), &words, first, &mut place);
             play.range = range;
@@ -2236,6 +2252,7 @@ fn look_aside(play: Res<Play>, riders: Query<&Rider>, boats: Query<&Body>, mut g
     let out = Vec3::new(yaw.sin(), 0.2, yaw.cos()).normalize();
     let middle = middle + Vec3::Y * 0.25;
     game.eye.place = middle + out * (near + 1.1 * wide);
+    game.eye.own = None;
     (game.eye.yaw, game.eye.pitch) = ((-out.x).atan2(-out.z), out.y.asin());
     *view = View { eye: game.eye.place, forward: -out };
 }

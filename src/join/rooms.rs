@@ -2,6 +2,7 @@
 
 use super::{shapes::dress, solids::edit};
 use crate::{
+    cab,
     game::Game,
     look::*,
     stage::{Drawn, Stage},
@@ -89,6 +90,9 @@ fn show(
         let drawn: Drawn = dress(&stage, &mut meshes, build(&oc_interiors::pieces(&rooms.0[i])).finish());
         built.push((i, commands.spawn((drawn, MeshTag::new(TAG_ROOM), Transform::IDENTITY, Visibility::Visible)).id()));
     }
+    // It does not rain in the car either that the player looks out of.
+    let dry = cab::dry(&game).or_else(|| near.first().map(|i| rooms.0[*i].light()[0]));
+    indoors.set_if_neq(Indoors(dry.unwrap_or(Vec4::ZERO)));
     if near == *shown {
         return;
     }
@@ -102,7 +106,6 @@ fn show(
         to.copy_from_slice(&rooms.0[*i].light());
     }
     live.rooms = lights;
-    indoors.set_if_neq(Indoors(near.first().map_or(Vec4::ZERO, |i| rooms.0[*i].light()[0])));
     *shown = near;
 }
 

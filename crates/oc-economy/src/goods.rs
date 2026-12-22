@@ -11,6 +11,8 @@ pub enum Gives {
     /// A part for the gun that [`Fits`] names.
     Silencer,
     Magazine,
+    Sight,
+    Lamp,
     /// So many of something to throw.
     Thrown(&'static str, u32),
     /// A weapon, with this many rounds in all.
@@ -107,6 +109,8 @@ const GUNS: &[Goods] = &[
     goods("flare", "Road Flares", 24, Gives::Thrown("flare", 2)),
     goods("silencer", "Silencer", 240, Gives::Silencer),
     goods("magazine", "Larger magazine", 160, Gives::Magazine),
+    goods("sight", "Red dot sight", 130, Gives::Sight),
+    goods("lamp", "Gun lamp", 40, Gives::Lamp),
     goods("pistol-rounds", "15 pistol rounds", 15, Gives::Rounds("pistol", 15)),
     goods("shotgun-rounds", "6 shells", 18, Gives::Rounds("shotgun", 6)),
     goods("smg-rounds", "30 SMG rounds", 22, Gives::Rounds("smg", 30)),
@@ -164,6 +168,8 @@ pub struct Fits {
     /// The gun that the next one would go on.
     pub silencer: Option<&'static str>,
     pub magazine: Option<&'static str>,
+    pub sight: Option<&'static str>,
+    pub lamp: Option<&'static str>,
     /// Every weapon he carries, by id, and how many more of it or rounds for it he can carry.
     pub room: [Option<(&'static str, u32)>; 24],
 }
@@ -188,6 +194,8 @@ pub fn refusal(gives: Gives, buyer: &Buyer) -> Option<&'static str> {
         Gives::Plates if buyer.armour >= FULL_PLATES - 0.5 => Some("Armour is full"),
         Gives::Silencer if buyer.fits.silencer.is_none() => Some("You carry no gun that takes one"),
         Gives::Magazine if buyer.fits.magazine.is_none() => Some("You carry no gun that takes one"),
+        Gives::Sight if buyer.fits.sight.is_none() => Some("You carry no gun that takes one"),
+        Gives::Lamp if buyer.fits.lamp.is_none() => Some("You carry no gun that takes one"),
         Gives::Rounds(gun, _) if buyer.holds != gun => Some("Hold the gun it is for"),
         Gives::Weapon(id, 0) if lost(id, 0) => Some("You have one"),
         Gives::Thrown(id, n) | Gives::Weapon(id, n) | Gives::Rounds(id, n) if lost(id, n) => Some("You cannot carry that many"),
@@ -203,6 +211,8 @@ pub fn rows(kind: Kind, buyer: &Buyer, free: bool) -> Vec<Row> {
         Gives::Plates => format!("Armour up to {FULL_PLATES}"),
         Gives::Silencer => format!("Goes on the {}", buyer.fits.silencer.unwrap_or_default()),
         Gives::Magazine => format!("Goes in the {}", buyer.fits.magazine.unwrap_or_default()),
+        Gives::Sight => format!("Steadier aim. Goes on the {}", buyer.fits.sight.unwrap_or_default()),
+        Gives::Lamp => format!("Goes on the {}", buyer.fits.lamp.unwrap_or_default()),
         Gives::Weapon(_, n) if n > 0 => format!("With {n} rounds"),
         _ => String::new(),
     };

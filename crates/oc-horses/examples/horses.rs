@@ -379,7 +379,7 @@ fn ways() -> Picture {
                 mind.send(to, if home { yaw } else { 0.0 }, home);
                 let (mut t, mut last, mut bumps) = (0.0, h.at, 0);
                 while matches!(mind.task, Task::Leads(..)) && t < 90.0 {
-                    let reins = mind.think(&h, &world, &Sees { hour: 12.0, me: None, dt: STEP });
+                    let reins = mind.think(&h, &world, &Sees { hour: 12.0, me: None, aside: Vec2::ZERO, back: Vec2::ZERO, dt: STEP });
                     h.step(&reins, &world, false, &mut news);
                     bumps += news.drain(..).filter(|n| matches!(n, News::Bumps { .. } | News::Balks(_))).count();
                     t += STEP;
@@ -403,7 +403,7 @@ fn ways() -> Picture {
         mind.send(way, yaw, false);
         let mut t = 0.0;
         while matches!(mind.task, Task::Leads(..)) && t < 60.0 {
-            let reins = mind.think(&h, &world, &Sees { hour: 12.0, me: None, dt: STEP });
+            let reins = mind.think(&h, &world, &Sees { hour: 12.0, me: None, aside: Vec2::ZERO, back: Vec2::ZERO, dt: STEP });
             h.step(&reins, &world, false, &mut news);
             t += STEP;
         }

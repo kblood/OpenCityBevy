@@ -18,6 +18,8 @@ const GONE: f32 = 110.0;
 const HAND: f32 = 1.9;
 /// How long a stroked dog comes along, in seconds.
 const FRIENDS: f32 = 180.0;
+/// So far off a dog that is nobody's cares for a whistle.
+const WHISTLE: f32 = 18.0;
 /// Fear: looks up, warns, bolts.
 const ALERT: f32 = 0.25;
 const WARNS: f32 = 0.5;
@@ -231,6 +233,29 @@ impl Pets {
                 p.bolt(flat(at), 4.0 + 4.0 * self.luck.unit());
             } else if p.dog() && matches!(p.mind, Mind::Rests(_) | Mind::Roams(_)) {
                 p.mind = Mind::Warns { at: flat(at), left: 2.5 };
+                p.calls(&mut self.luck, told);
+            }
+        }
+    }
+
+    /// Somebody whistles there. A dog that is the player's friend comes back to them; of the others some come to have a look, and
+    /// some say something. A cat has heard it, and that is all.
+    pub fn whistled(&mut self, at: Vec3, places: &Places, told: &mut Told) {
+        for p in self.list.iter_mut().filter(|p| p.dog() && p.body.at.distance(at) < WHISTLE) {
+            let calm = p.sore <= 0.0 && p.fear < WARNS && matches!(p.mind, Mind::Rests(_) | Mind::Roams(_) | Mind::Follows);
+            if !calm {
+                continue;
+            }
+            if p.friend > 0.0 {
+                p.mind = Mind::Follows;
+                continue;
+            }
+            // Up to a polite distance.
+            let to = flat(at) + (flat(p.body.at) - flat(at)).clamp_length_max(1.7);
+            if self.luck.unit() < 0.5 && !places.no_goal(to) {
+                p.mind = Mind::Roams(to);
+            } else {
+                (p.mind, p.body.pose) = (Mind::Rests(4.0), Pose::Stand);
                 p.calls(&mut self.luck, told);
             }
         }

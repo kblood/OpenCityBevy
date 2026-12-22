@@ -98,6 +98,11 @@ fn the_gun_shop_sells_parts_for_what_is_carried() {
     b.fits.room[0] = Some(("grenade", 0));
     let has = ids(&b);
     assert!(has.contains(&"silencer".into()) && !has.contains(&"grenade".into()) && has.contains(&"smoke".into()));
+    // A lamp for one gun, a sight for none.
+    b.fits.lamp = Some("Kestrel Service");
+    let rows = goods::rows(Kind::Guns, &b, false);
+    let row = |id: &str| rows.iter().find(|r| r.id == id).unwrap();
+    assert!(row("lamp").refusal.is_none() && row("lamp").note.contains("Kestrel Service") && row("sight").refusal.is_some());
     // Only the rounds of the gun in hand are on the shelf; with bare hands all of them, each with its reason.
     let rounds = |b: &Buyer| goods::rows(Kind::Guns, b, false).iter().filter(|r| r.id.ends_with("-rounds")).count();
     assert_eq!((rounds(&b), rounds(&Buyer { holds: String::new(), ..b.clone() })), (1, 10));

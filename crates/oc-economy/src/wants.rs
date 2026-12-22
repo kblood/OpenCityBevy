@@ -79,7 +79,7 @@ pub struct StoryEnd(pub End);
 pub struct Stalls(pub Vec<&'static str>);
 
 /// What fits on the guns the player carries. **Core copies it** from combat, which also answers `GiveWeapon` with "silencer",
-/// "magazine" and "plates".
+/// "magazine", "sight", "lamp" and "plates".
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GunParts(pub Fits);
 

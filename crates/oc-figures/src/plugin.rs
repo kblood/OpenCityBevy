@@ -8,8 +8,8 @@ use crate::{
     props::{Prop, prop},
     sculpt::Batch,
     wants::{
-        Afloat, Airborne, CarAim, Carries, Colours, Dragged, FieldDress, FigureMesh, Holds, Lies, Loose, Muzzle, Posed, Rides, Stance,
-        Wears, Wields,
+        Afloat, Airborne, CarAim, Carries, Colours, Dragged, FieldDress, FigureMesh, Holds, Lies, Loose, Muzzle, OwnEyes, Posed, Rides,
+        Stance, Wears, Wields,
     },
 };
 use bevy::{
@@ -46,7 +46,7 @@ pub struct FiguresPlugin;
 
 impl Plugin for FiguresPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, make_meshes);
+        app.init_resource::<OwnEyes>().add_systems(Startup, make_meshes);
         app.add_systems(Update, (dress, feel, show).chain().in_set(Phase::Show).run_if(resource_exists::<Town>));
     }
 }
@@ -227,6 +227,7 @@ struct Scene<'w, 's> {
     dragged: Query<'w, 's, (Entity, &'static Dragged)>,
     divers: Query<'w, 's, (), With<crate::wants::Diver>>,
     filming: Option<Res<'w, Filming>>,
+    eyes: ResMut<'w, OwnEyes>,
 }
 
 /// What [`show`] keeps from frame to frame.
@@ -246,10 +247,10 @@ fn show(
     cars: Query<(&Body, Option<&Pedals>), Without<Drawn>>,
     loose: Query<(&Loose, &Transform, Has<Airborne>)>,
     mut meshes: ResMut<Assets<Mesh>>,
-    drawn_on: Query<(&FigureMesh, &Mesh3d)>,
+    mut drawn_on: Query<(&FigureMesh, &Mesh3d, &mut MeshTag)>,
     mut kept: Local<Kept>,
 ) {
-    let Scene { town, clock, view, held, pressed, boxes, things: held_on, dragged, divers, filming } = scene;
+    let Scene { town, clock, view, held, pressed, boxes, things: held_on, dragged, divers, filming, mut eyes } = scene;
     let filming = filming.map_or_else(default, |f| *f);
     let Kept { frame, things, room } = &mut *kept;
     *frame = frame.wrapping_add(1);
@@ -320,10 +321,12 @@ fn show(
             // Core places the transform where the body is by now, a part of a step after `Body`; there the cars are drawn too.
             let (stands, turn) = placed.map_or((body.at, Quat::from_rotation_y(body.yaw)), |t| (t.translation, t.rotation));
             let posed = posed.filter(|_| seated.is_none() && afloat.is_none() && matches!(*act, Act::Move | Act::Sit | Act::Talk));
+            let sees = eyes.now.filter(|_| player);
             let seat = match (rides, car) {
                 (Some(r), _) if seated.is_some() => {
                     Some(Seat { perch: r.pose, hips: r.seat, turn: r.turn, hands: Some(r.hands), feet: r.feet, lean: r.torso_lean })
                 }
+                (_, Some(_)) if let Some(sees) = &sees => Some(Seat::own_car(sees, figure.frame.size)),
                 // Core puts `Body.at` of a seated person at the hips.
                 (_, Some((s, (_, pedals)))) => Some(Seat::car(stands, turn, (s.seat == 0).then(|| pedals.map_or(0.0, |p| p.steer)))),
                 _ if let Some(p) = posed => {
@@ -362,12 +365,16 @@ fn show(
                 load: loads.iter().find(|l| l.0 == entity).map(|l| l.1),
                 pulled: pulled.iter().find(|p| p.0 == entity).map(|p| p.1),
                 target,
+                own: sees,
                 dt: std::mem::take(owed),
                 solids: &town.solids,
                 cars: &near_cars,
             };
             figure.update(&now);
             // No seat of a car has room for a tank.
+            if player && seated.is_some() {
+                eyes.eye = figure.eye_from_the_seat();
+            }
             figure.dives(divers.contains(entity) && (seated.is_none() || rides.is_some()));
 
             let lying = figure.limp.as_ref().map(|l| Lies { at: l.middle(), asleep: l.asleep });
@@ -405,8 +412,13 @@ fn show(
 
     // A little more than now, so that the next frame need not grow it.
     *room = [0, 1].map(|i| batches[i].positions.len() * 9 / 8 + 64);
-    for (which, on) in &drawn_on {
-        let batch = std::mem::take(&mut batches[usize::from(*which == FigureMesh::Player)]);
+    for (which, on, mut tag) in &mut drawn_on {
+        let player = *which == FigureMesh::Player;
+        if player {
+            // A camera behind them looks through them when it is near; from their own eyes their hands are always near.
+            tag.set_if_neq(MeshTag::new(TAG_TINT | if eyes.now.is_some() { 0 } else { TAG_SEE_THROUGH } | 0xffffff));
+        }
+        let batch = std::mem::take(&mut batches[usize::from(player)]);
         _ = meshes.insert(&on.0, mesh_of(batch));
     }
 }

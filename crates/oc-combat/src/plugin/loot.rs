@@ -37,7 +37,7 @@ fn hand_over(p: &mut OneItem, loot: &Loot, now: f64) -> bool {
 }
 
 /// Answers [`GiveWeapon`]. Besides the weapons it knows "ammo" (for every gun carried), "armour", "plates", "medkit", and
-/// the parts "silencer" and "magazine", which go on the gun that [`Arms::wants`] names.
+/// the parts "silencer", "magazine", "sight" and "lamp", which go on the gun that [`Arms::wants`] names.
 pub fn give(clock: Res<Clock>, mut gifts: MessageReader<GiveWeapon>, mut folk: Folk) {
     for g in gifts.read() {
         let Ok(mut p) = folk.get_mut(g.who) else { continue };
@@ -215,15 +215,20 @@ pub fn save(
     }
 }
 
-/// [`Held`] and [`Fits`] for the player, [`Wields`] and [`Muffled`] for everybody.
-pub fn show_hands(
-    mut commands: Commands,
-    mut held: ResMut<Held>,
-    mut fits: ResMut<Fits>,
-    mut hands: Query<(Entity, &Combatant, &mut Wields, Option<&Muffled>, Has<Player>)>,
-) {
-    for (who, f, mut wields, muffled, player) in &mut hands {
+/// What the player learns when a lamp on a gun burns for the first time.
+const LAMP: (&str, &str, &str) = ("gun-lamp", "Lamp", "{gun-lamp}: lamp on or off. By night it shows where you are.");
+
+type Armed<'w, 's> = Query<
+    'w,
+    's,
+    (Entity, &'static Combatant, &'static mut Wields, &'static mut Fitted, Option<&'static Muffled>, Has<Player>, Has<Shines>, Has<Dead>),
+>;
+
+/// [`Held`], [`Fits`] and [`Shines`] for the player, [`Wields`], [`Fitted`] and [`Muffled`] for everybody.
+pub fn show_hands(mut commands: Commands, mut held: ResMut<Held>, mut fits: ResMut<Fits>, mut hint: MessageWriter<Hint>, mut hands: Armed) {
+    for (who, f, mut wields, mut fitted, muffled, player, shines, dead) in &mut hands {
         let now = f.arms.held();
+        fitted.set_if_neq(Fitted(now.map_or("", |c| parts::shown(c.weapon.id, c.parts))));
         wields.set_if_neq(Wields(now.map_or("", |c| c.weapon.id)));
         let quiet = now.and_then(|c| c.gun()).filter(|g| g.loud < QUIET).map(|g| Muffled(g.loud));
         if quiet != muffled.copied() {
@@ -234,6 +239,14 @@ pub fn show_hands(
         }
         if !player {
             continue;
+        }
+        let burns = !dead && !f.sits && !f.lamp_off && now.is_some_and(|c| c.parts.lamp);
+        if burns && !shines {
+            commands.entity(who).try_insert(Shines);
+            let (id, title, text) = LAMP;
+            hint.write(Hint { id: id.into(), title: title.into(), text: text.into() });
+        } else if shines && !burns {
+            commands.entity(who).try_remove::<Shines>();
         }
         let (id, name) = now.map_or(("", ""), |c| (c.weapon.id, c.weapon.name));
         let (loaded, spare) = now.map_or((0, 0), |c| (c.rounds.loaded, c.rounds.spare));
@@ -248,6 +261,7 @@ pub fn show_hands(
         let wants = |part: Part| f.arms.wants(part).map(|w| w.name);
         let mut room = [None; 24];
         room.iter_mut().zip(f.arms.all()).for_each(|(to, c)| *to = Some((c.weapon.id, c.room())));
-        fits.set_if_neq(Fits { silencer: wants(Part::Silencer), magazine: wants(Part::Magazine), room });
+        let [silencer, magazine, sight, lamp] = [Part::Silencer, Part::Magazine, Part::Sight, Part::Lamp].map(wants);
+        fits.set_if_neq(Fits { silencer, magazine, sight, lamp, room });
     }
 }

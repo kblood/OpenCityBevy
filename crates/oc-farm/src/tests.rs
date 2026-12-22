@@ -184,6 +184,33 @@ fn cows_walk_home_in_the_evening() {
 }
 
 #[test]
+fn heads_go_up_at_a_horn_and_the_grazing_goes_on() {
+    let mut herds = Herds::new(SEED);
+    let s = noon(None, &[]);
+    lives(&mut herds, &s, 0.2);
+    let (cow, dog, time) = (first(&herds, Kind::Cow), first(&herds, Kind::Dog), herds.time);
+    let b = &mut herds.list[cow];
+    (b.doing, b.goal, b.until, b.f.down, b.f.speed) = (Doing::Graze, None, time + 60.0, 1.0, 0.0);
+    // To her left.
+    let at = b.at() + ahead(b.f.yaw + 0.8) * 20.0;
+    let mut out = Vec::new();
+    herds.heed(at, 35.0, &mut out);
+    assert!(!out.iter().any(|n| matches!(n, News::Sound { name: "bark", .. })), "the dog is far away");
+    lives(&mut herds, &s, 1.5);
+    let b = &herds.list[cow];
+    assert!(b.f.down < 0.05 && b.f.look > 0.6 && b.doing == Doing::Graze, "{} {} {:?}", b.f.down, b.f.look, b.doing);
+    let down = (0..12).any(|_| {
+        lives(&mut herds, &s, 1.0);
+        herds.list[cow].f.down > 0.9
+    });
+    assert!(down, "back to the grass");
+    let at = herds.list[dog].at() + Vec2::X * 9.0;
+    (0..3).for_each(|_| herds.heed(at, 35.0, &mut out));
+    let barks = out.iter().filter(|n| matches!(n, News::Sound { name: "bark", .. })).count();
+    assert_eq!(barks, 1);
+}
+
+#[test]
 fn the_bull_warns_and_then_knocks_over_whoever_stays_and_nobody_outside() {
     let mut herds = Herds::new(SEED);
     let i = first(&herds, Kind::Bull);

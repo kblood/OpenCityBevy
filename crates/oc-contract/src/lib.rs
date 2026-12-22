@@ -116,6 +116,8 @@ pub enum Action {
     RadioLast,
     /// Held: the weapon wheel is open.
     Wheel,
+    /// A number key: 1 to 8 are the fields of the weapon wheel in their order, 9 is what was in the hand before.
+    Weapon(u8),
 }
 
 /// The player's input this frame, written in `Phase::Input` by the bindings.
@@ -820,7 +822,16 @@ pub enum AlarmKind {
     Body,
     Blast,
     Siren,
+    /// Once for each time a horn is blown. For one at the wheel `by` is the car, not the driver.
     Horn,
+}
+/// The player whistled, on foot. A dog or a horse of theirs comes, others look up. From the game, once for each whistle.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Whistled {
+    pub by: Entity,
+    pub at: Vec3,
+    /// Heard this far.
+    pub reach: f32,
 }
 /// Somebody broke the law. The police system decides whether anyone saw it; a crime nobody saw gives no stars.
 #[derive(Message, Clone, Copy, Debug)]
@@ -875,6 +886,10 @@ impl Muffled {
         quiet.map_or(usual, |q| usual.min(q.0))
     }
 }
+
+/// On the player while the lamp on their gun burns. Whoever sees less far by night sees them as by day. Written by weapons.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Shines;
 
 /// Which big game the player may shoot just now, by [`Quarry::kind`]: with a licence, and below the limit. Written by hunting. While
 /// a kind is not in it, a shot only drives such an animal off. Whoever wants it inserts it with `init_resource`.

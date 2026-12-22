@@ -180,7 +180,7 @@ const fn menu(id: &'static str, name: &'static str, keys: &'static str, too: &'s
     Doing { keys_fixed: true, pad_fixed: true, ..act(id, name, MENU, keys, too, pad) }
 }
 
-pub const DOINGS: [Doing; 67] = [
+pub const DOINGS: [Doing; 77] = [
     stick("forward", "Forward", "W", "Up"),
     stick("back", "Backward", "S", "Down"),
     stick("left", "Left", "A", "Left"),
@@ -199,6 +199,17 @@ pub const DOINGS: [Doing; 67] = [
     act("next-weapon", "Next weapon", FOOT, "Wheel.Down", "", "Pad.Right"),
     act("last-weapon", "Last weapon", FOOT, "Wheel.Up", "", "Pad.Left"),
     act("wheel", "Weapon wheel", PLAY, "Tab", "", ""),
+    // In the order of the wheel's fields. A pad has the wheel.
+    act("weapon-1", "Bare hands", PLAY, "1", "", ""),
+    act("weapon-2", "Melee weapon", PLAY, "2", "", ""),
+    act("weapon-3", "Handgun", PLAY, "3", "", ""),
+    act("weapon-4", "Automatic", PLAY, "4", "", ""),
+    act("weapon-5", "Shotgun", PLAY, "5", "", ""),
+    act("weapon-6", "Rifle", PLAY, "6", "", ""),
+    act("weapon-7", "Heavy weapon", PLAY, "7", "", ""),
+    act("weapon-8", "Thrown weapon", PLAY, "8", "", ""),
+    act("weapon-9", "The weapon before", PLAY, "9", "", ""),
+    with_x(act("gun-lamp", "Lamp on the gun", FOOT, "L", "", ""), "Pad.Left"),
     pedal("gas", "Throttle", "Pad.RT"),
     pedal("brake", "Brake, reverse", "Pad.LT"),
     act("handbrake", "Handbrake", CAR, "Space", "", "Pad.South"),

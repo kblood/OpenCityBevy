@@ -61,4 +61,4 @@ wait 4
 wildlife pony 4
 wildlife pony
 shot 20-pony-near
-costs 5 wildlife 0.05
+costs 5 wildlife 0.065

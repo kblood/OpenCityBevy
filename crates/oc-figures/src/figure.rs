@@ -18,6 +18,9 @@ use glam::{Affine3A, Mat3, Quat, Vec2, Vec3, Vec3Swizzles};
 use oc_city::collide::World;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
+mod own;
+pub use own::{EYE_IN_A_CAR, Own, RIM, WHEEL, WHEEL_LEANS};
+
 /// How somebody is on their seat. The names are those of the boat files.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Perch {
@@ -150,6 +153,8 @@ pub struct Now<'a> {
     pub pulled: Option<[Vec3; 2]>,
     /// The feet of the person a blow is for.
     pub target: Option<Vec3>,
+    /// The picture is from their own eyes.
+    pub own: Option<Own>,
     pub dt: f32,
     pub solids: &'a World,
     /// Cars near a limp body.
@@ -257,6 +262,13 @@ pub struct Figure {
     floor: f32,
     /// A diver's tank and mask, over water and under it.
     gear: Option<[Shape; 2]>,
+    /// The picture is from their own eyes: how, and the near shape for it.
+    own: Option<Own>,
+    headless: Option<Shape>,
+    /// 0 with the gun at ease, 1 with the eye behind it; and the room it has.
+    sights: f32,
+    room: f32,
+    leans_out: bool,
 }
 
 /// The names of the blows, in the order the fists and the tools know them.
@@ -338,6 +350,11 @@ impl Figure {
             life,
             floor: 0.0,
             gear: None,
+            own: None,
+            headless: None,
+            sights: 0.0,
+            room: f32::INFINITY,
+            leans_out: false,
         }
     }
 
@@ -345,6 +362,7 @@ impl Figure {
     pub fn dress(&mut self, looks: Looks) {
         (self.near, self.far, self.frame, self.looks) = (body::near(&looks), body::far(&looks), body::frame(&looks), looks);
         self.gear = self.gear.take().map(|_| body::gear(&self.looks));
+        self.headless = None;
     }
 
     /// Puts the diving gear on, or takes it off.
@@ -380,6 +398,7 @@ impl Figure {
     pub fn update(&mut self, n: &Now) {
         self.life += n.dt;
         self.take_tool(n);
+        self.see(n);
         if n.doing == Doing::Limp && n.seat.is_none() {
             self.fall(n);
             return;
@@ -405,6 +424,7 @@ impl Figure {
         let at = n.at + self.shift * (1.0 - rise);
         let load = self.load(n);
         let ahead = if place == Place::Ground { self.face(n, load) } else { n.yaw };
+        let ahead = self.own_heading(n, load).unwrap_or(ahead);
         let yaw = ahead + self.twist * (1.0 - rise);
         let root = match n.seat {
             Some(seat) => seat.root(self.frame.size),
@@ -790,6 +810,9 @@ impl Figure {
         if let Some(up) = n.doing.aim() {
             self.aim_up += (up - self.aim_up) * if self.doing.aim().is_some() { ease(26.0, dt) } else { 1.0 };
         }
+        if let Some(up) = self.own_up(n) {
+            self.aim_up = up;
+        }
         if let (Some((from, way)), Some(seat)) = (n.gun, n.seat) {
             let back = seat.turn.inverse();
             let way = back * way;
@@ -846,8 +869,9 @@ impl Figure {
         let walk = smooth(speed / 1.3) * (1.0 - g.air);
         let (run, crouch) = (g.run * (1.0 - g.air), self.crouch);
         let jog = g.jog * run;
-        let aim = n.doing.aim().map(|_| self.aim_up);
         let load = self.load(n);
+        let own = self.holds_before_the_eye(n, load);
+        let aim = (own || n.doing.aim().is_some()).then_some(self.aim_up);
         let calm = (1.0 - walk) * (1.0 - g.air);
         let breath = (self.life * 1.7).sin() * 0.010;
         // A look about now and then.
@@ -906,7 +930,14 @@ impl Figure {
         let ride = |v: Vec3| at + carry * (v * f.size - from);
 
         let shoulder = |i: usize| at + whole[CHEST] * f.joint[ARM[i]];
-        let arms = if let Some(up) = aim {
+        // The same arms as their owner sees them come with a share of their own.
+        let mut shares = [0, 1].map(|i| k(acts::ARMS + i).clamp(0.0, 1.0));
+        let arms = if own {
+            let eye = at + whole[CHEST] * f.joint[HEAD] + whole[HEAD] * own::EYE * f.size;
+            let [left, right] = self.own_arms(n, eye, [shoulder(0), shoulder(1)], walk, run);
+            shares = [left.1, right.1];
+            [left.0, right.0]
+        } else if let Some(up) = aim {
             self.aim(up, &whole, at, [shoulder(0), shoulder(1)])
         } else if let Some(load) = load {
             let palms = match load {
@@ -978,7 +1009,7 @@ impl Figure {
         };
         for (i, arm) in arms.into_iter().enumerate() {
             let swung = self.swing(i, walk, run, &whole[CHEST]);
-            let share = k(acts::ARMS + i).clamp(0.0, 1.0);
+            let share = shares[i];
             let mix = |a: Quat, b: Quat| if share >= 1.0 { b } else { a.slerp(b, share) };
             whole[ARM[i]] = mix(swung.upper, arm.upper);
             whole[ARM[i] + 1] = mix(swung.lower, arm.lower);
@@ -1027,7 +1058,7 @@ impl Figure {
             // The stock against the shoulder, the barrel under the eye.
             shoulder[1] + whole[CHEST] * Vec3::new(0.055, 0.015, 0.065) * s + ahead * (prop.stock - kick * 0.12) - over * 0.045
         } else {
-            let eye = chest + whole[CHEST] * f.joint[HEAD] + whole[HEAD] * Vec3::new(0.0, 0.165, 0.09) * s;
+            let eye = chest + whole[CHEST] * f.joint[HEAD] + whole[HEAD] * own::EYE * s;
             eye - Vec3::X * 0.035 * s + ahead * (0.37 * s - kick * 0.16) - over * 0.075
         };
         let gun = pointing(ahead, over);
@@ -1307,11 +1338,13 @@ impl Figure {
     /// The end of the barrel in the world, for the flash.
     pub fn muzzle(&self) -> Option<Vec3> {
         let (_, prop) = self.tool.as_ref()?;
-        prop.hold.gun().then(|| self.tool_place().transform_point3(prop.tip))
+        prop.hold.gun().then(|| self.tool_place().transform_point3(prop.tip) + self.moved_to_the_eye())
     }
 
     pub fn draw(&self, near: bool, out: &mut Batch) {
-        let shape = if near { &self.near } else { &self.far };
+        let own = self.own.and(self.headless.as_ref());
+        let shape = own.unwrap_or(if near { &self.near } else { &self.far });
+        let first = out.positions.len();
         let mut skin: [Affine3A; BONES] = std::array::from_fn(|i| self.bones[i] * Affine3A::from_translation(-self.frame.rest[i]));
         if near {
             for (arm, g) in ARM.into_iter().zip(self.grip) {
@@ -1322,7 +1355,10 @@ impl Figure {
             }
         }
         out.skinned(shape, &skin);
-        if near && let Some(gear) = &self.gear {
+        if near
+            && own.is_none()
+            && let Some(gear) = &self.gear
+        {
             out.skinned(&gear[usize::from(self.swim.under())], &skin);
         }
         if near && let Some((_, prop)) = &self.tool {
@@ -1336,6 +1372,10 @@ impl Figure {
         }
         if let Some((c, shape)) = &self.parcel {
             out.stiff(shape, &self.parcel_place(c.size));
+        }
+        if own.is_some() {
+            let by = self.moved_to_the_eye();
+            out.positions[first..].iter_mut().for_each(|p| *p = (Vec3::from(*p) + by).to_array());
         }
         if self.floor > f32::MIN {
             let (at, ahead, half) = match &self.limp {

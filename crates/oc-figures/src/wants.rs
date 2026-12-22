@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 
 pub use crate::{
-    figure::{Carries, Holds, Perch},
+    figure::{Carries, Holds, Own, Perch},
     looks::{FieldDress, Looks},
     swim::{Afloat, Way},
 };
@@ -18,7 +18,7 @@ pub enum FigureMesh {
 }
 
 /// The weapon id a person has in hand, empty for bare hands. **Weapons** write it on everybody (combat has the same component).
-/// A gun with a silencer has `-quiet` behind its id. Without it the player's hand is read from `Held`, and others who aim or swing get a pistol or a baton.
+/// A gun with a silencer has `-quiet` behind its id, one with a sight `-sight` and one with a lamp `-lamp`, in this order. Without it the player's hand is read from `Held`, and others who aim or swing get a pistol or a baton.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Wields(pub &'static str);
 
@@ -44,6 +44,15 @@ pub struct Inside;
 /// same as [`Inside`], which whoever keeps the armour takes away again.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Unseen;
+
+/// Whether the picture is from the player's own eyes, and from where: they are then drawn without a head, with their hands before
+/// the eye, and exactly where the camera is. **Core** writes `now` in every frame before `Phase::Show`; `eye` is **written here**:
+/// where the eye of the player is on their seat, from the hips and in the frame of the seat, for whoever places the camera there.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct OwnEyes {
+    pub now: Option<Own>,
+    pub eye: Vec3,
+}
 
 /// How somebody stands besides their `Act`. **Core** writes `crouch` for walkers, **combat** writes `lean` behind cover. Without
 /// it the player crouches while `Action::Crouch` is down.

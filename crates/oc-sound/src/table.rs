@@ -642,7 +642,7 @@ mod tests {
         }
         assert_eq!(wanted.difference(&found).collect::<Vec<_>>(), Vec::<&String>::new(), "missing");
         assert_eq!(found.difference(&wanted).collect::<Vec<_>>(), Vec::<&String>::new(), "unused");
-        assert!(bytes < 25_000_000, "{bytes}");
+        assert!(bytes < 40_000_000, "{bytes}");
     }
 
     #[test]

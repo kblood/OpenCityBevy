@@ -27,8 +27,8 @@ use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_city::collide::{QUAY, World as Solids};
 use oc_contract::{
     Act, Alarm, Attack, Body, Clock, Crime, Dead, Dice, Effect, Fired, Fx, GetIn, GetOut, GiveWeapon, Held, Hurt, Keeper, MakeCar,
-    MakePerson, Motion, Notice, OffRoad, Person, Phase, PlaySound, Player, Pressed, Role, Say, Seated, Setback, Spoken, Teleport, Town,
-    Vehicle, Wanted,
+    MakePerson, Motion, Notice, OffRoad, Person, Phase, PlaySound, Player, Pressed, Role, Say, Seated, Setback, Shines, Spoken, Teleport,
+    Town, Vehicle, Wanted,
 };
 
 /// The name in `Owner`.
@@ -109,6 +109,8 @@ struct Mark {
     indoors: bool,
     house: Option<hide::House>,
     wears: Option<wants::Clothes>,
+    /// The lamp on their gun burns.
+    shines: bool,
 }
 impl Mark {
     /// A driver on the road, for roadblocks and spikes.
@@ -204,6 +206,7 @@ struct Police {
     no_grab_until: f64,
     /// The player was just dead or in cuffs: nobody shouts at them or offers anything.
     quiet_until: f64,
+    honks: know::Honks,
     cases: Vec<Case>,
     tips: Vec<Tip>,
     /// Criminals in cuffs.
@@ -262,6 +265,7 @@ impl Default for Police {
             busted: None,
             no_grab_until: 0.0,
             quiet_until: 0.0,
+            honks: know::Honks::default(),
             cases: vec![],
             tips: vec![],
             jailed: vec![],
@@ -574,7 +578,7 @@ fn observe(
     held: Option<Res<Held>>,
     pressed: Option<Res<Pressed>>,
     mut police: ResMut<Police>,
-    people: Query<(Entity, &Body, &Person, Has<Dead>, Option<&Seated>, Option<&Act>, Has<Player>)>,
+    people: Query<(Entity, &Body, &Person, Has<Dead>, Option<&Seated>, Option<&Act>, Has<Player>, Has<Shines>)>,
     cars: Query<(Entity, &Body, &Vehicle)>,
     off_road: Query<(), With<OffRoad>>,
     crafts: Query<&Body, (Without<Person>, Without<Vehicle>)>,
@@ -611,7 +615,7 @@ fn observe(
     }));
     p.folk.clear();
     p.mark = None;
-    for (who, body, person, dead, seated, act, player) in &people {
+    for (who, body, person, dead, seated, act, player, shines) in &people {
         let car = seated.map(|s| s.car);
         // Somebody in a car, a boat or an aircraft is where that is.
         let ride = car.and_then(|c| cars.get(c).ok());
@@ -653,6 +657,7 @@ fn observe(
             indoors: concealed.indoors,
             house: concealed.house,
             wears: appearance.0,
+            shines,
         });
     }
     if let Some(mark) = p.mark.as_ref().filter(|m| m.gave_up) {

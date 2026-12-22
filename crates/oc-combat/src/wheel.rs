@@ -1,5 +1,5 @@
 //! The weapon wheel: eight fields round the middle, bare hands on top. The mouse or the stick points at a field; the keys for the
-//! next and the last weapon go through what lies in it.
+//! next and the last weapon go through what lies in it. The number keys choose the same fields without it.
 
 use crate::weapons::{Arms, Carried, Weapon};
 use glam::Vec2;
@@ -46,15 +46,56 @@ pub struct Wheel {
     within: [usize; FIELDS],
 }
 
+/// The number key for what was in the hand before; the keys below it are the fields.
+pub const BEFORE: u8 = 9;
+
+/// What a number key takes: the weapon of that field used last, or the first in it, and pressed again the next one. `fits` says what
+/// can be drawn here. `Keep`: there is nothing of that kind.
+pub fn by_key(arms: &Arms, key: u8, fits: impl Fn(&Weapon) -> bool) -> Choice {
+    let held = arms.held().map(|c| c.weapon.id);
+    let before = arms.last().map(|c| c.weapon).filter(|w| Some(w.id) != held);
+    if key == 1 {
+        return Choice::Hands;
+    }
+    if key == BEFORE {
+        return match before {
+            None => Choice::Hands,
+            Some(w) if fits(w) => Choice::Weapon(w.id),
+            Some(_) => Choice::Keep,
+        };
+    }
+    let lie = || Wheel::lie(arms, usize::from(key).wrapping_sub(1)).map(|c| c.weapon).filter(|w| fits(w));
+    let next = match lie().position(|w| Some(w.id) == held) {
+        Some(i) => lie().chain(lie()).nth(i + 1),
+        None => lie().find(|w| before.is_some_and(|b| b.id == w.id)).or_else(|| lie().next()),
+    };
+    next.map_or(Choice::Keep, |w| Choice::Weapon(w.id))
+}
+
 impl Wheel {
     /// Opens on what is in the hand.
     pub fn open(arms: &Arms) -> Wheel {
         let mut wheel = Wheel::default();
-        if let Some(held) = arms.held() {
-            wheel.at = field(held.weapon);
-            wheel.within[wheel.at] = Self::lie(arms, wheel.at).position(|c| c.weapon.id == held.weapon.id).unwrap_or(0);
-        }
+        wheel.point(arms, arms.held());
         wheel
+    }
+
+    fn point(&mut self, arms: &Arms, weapon: Option<&Carried>) {
+        self.at = weapon.map_or(0, |c| field(c.weapon));
+        if let Some(c) = weapon {
+            self.within[self.at] = Self::lie(arms, self.at).position(|x| x.weapon.id == c.weapon.id).unwrap_or(0);
+        }
+    }
+
+    /// A number key while the wheel is open points at its field; pressed again it goes on to the next weapon there.
+    pub fn press(&mut self, arms: &Arms, key: u8) {
+        // The hand on the mouse begins anew from here.
+        self.way = Vec2::ZERO;
+        match usize::from(key).wrapping_sub(1) {
+            at if at == self.at => self.turn(arms, Vec2::ZERO, 1),
+            at if at < FIELDS => self.at = at,
+            _ => self.point(arms, arms.last()),
+        }
     }
 
     /// The weapons carried that lie in a field.
@@ -118,6 +159,66 @@ mod tests {
         assert_eq!(w.choice(&arms), Choice::Hands);
         w.turn(&arms, Vec2::new(-1.0, 0.0), 3);
         assert_eq!(w.choice(&arms), Choice::Keep);
+    }
+
+    #[test]
+    fn number_keys_take_a_kind_and_go_through_it() {
+        let mut arms = Arms::default();
+        for id in ["pistol", "revolver", "bat", "rifle"] {
+            arms.give(find(id).unwrap(), 0);
+        }
+        let any = |_: &Weapon| true;
+        let mut press = |key: u8, short: bool| {
+            let choice = by_key(&arms, key, |w| !short || w.one_handed());
+            match choice {
+                Choice::Keep => {}
+                Choice::Hands => arms.draw(None, 0.0),
+                Choice::Weapon(id) => arms.draw(Some(id), 0.0),
+            }
+            (choice != Choice::Keep, arms.held().map_or("", |c| c.weapon.id))
+        };
+        // The two handguns in turn, whatever their order in the bag is.
+        let first = press(3, false).1;
+        let second = press(3, false).1;
+        assert!(first != second && [first, second].iter().all(|id| ["pistol", "revolver"].contains(id)), "{first} {second}");
+        assert_eq!(press(3, false).1, first, "round again");
+        press(3, false);
+        assert_eq!(press(6, false), (true, "rifle"));
+        assert_eq!(press(6, false), (true, "rifle"), "the only one stays");
+        assert_eq!(press(3, false).1, second, "the one used last, not the first");
+        assert_eq!(press(5, false), (false, second), "no shotgun");
+        assert_eq!(press(9, false), (true, "rifle"));
+        assert_eq!(press(9, false).1, second, "there and back");
+        // Out of a window only what one hand holds.
+        assert_eq!(press(6, true), (false, second));
+        assert_eq!(press(9, true), (false, second));
+        assert_eq!(press(1, false), (true, ""));
+        assert_eq!(press(9, false).1, second);
+        assert_eq!(press(9, false), (true, ""), "and back to the bare hands");
+        assert_eq!(by_key(&Arms::default(), 9, any), Choice::Hands);
+        assert_eq!((by_key(&arms, 0, any), by_key(&arms, 200, any)), (Choice::Keep, Choice::Keep), "no such keys");
+    }
+
+    #[test]
+    fn number_keys_point_the_open_wheel() {
+        let mut arms = Arms::default();
+        for id in ["pistol", "revolver", "bat"] {
+            arms.give(find(id).unwrap(), 0);
+        }
+        arms.draw(Some("bat"), 0.0);
+        arms.draw(Some("pistol"), 0.0);
+        let mut w = Wheel::open(&arms);
+        w.press(&arms, 3);
+        assert_eq!(w.choice(&arms), Choice::Weapon("revolver"));
+        w.press(&arms, 5);
+        assert_eq!((w.at, w.choice(&arms)), (4, Choice::Keep));
+        w.press(&arms, 9);
+        assert_eq!(w.choice(&arms), Choice::Weapon("bat"));
+        // A mouse that lies still does not take it back.
+        w.turn(&arms, Vec2::ZERO, 0);
+        assert_eq!(w.choice(&arms), Choice::Weapon("bat"));
+        w.press(&arms, 1);
+        assert_eq!(w.choice(&arms), Choice::Hands);
     }
 
     #[test]
