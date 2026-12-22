@@ -403,8 +403,9 @@ impl Extra {
         let round = |a: Vec2, b: Vec2, floor: f32| way_round(&st.town.solids, a, floor, b, (a.distance(b) * 3.0 + 12.0).min(DOORS));
         let off = from.distance(to);
         // On an airfield or a big yard the nearest pavement is far off, and nobody goes there first.
-        let open = |p: Vec2| map.pavement(p).is_none_or(|n| n.0.distance(p) > 12.0);
-        let direct = off < 16.0 || open(from) && open(to);
+        let astray = |p: Vec2| map.pavement(p).map_or(f32::INFINITY, |n| n.0.distance(p));
+        let (a, b) = (astray(from), astray(to));
+        let direct = off < 16.0 || a.min(b) > 12.0;
         if direct && st.clear(from, to) {
             return vec![to];
         }
@@ -413,6 +414,10 @@ impl Extra {
             && let Some(way) = round(from, to, floor)
         {
             return way;
+        }
+        // A plane the player sat down in a moment ago still stands there as a wall of the city.
+        if direct && off < a + b {
+            return vec![to];
         }
         let (Some(mut way), Some(here), Some(there)) = (map.walk(from, to), map.pavement(from), map.pavement(to)) else {
             return vec![to];

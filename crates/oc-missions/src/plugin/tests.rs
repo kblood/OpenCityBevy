@@ -6,6 +6,7 @@ use crate::{
     emergency::Service,
     map::{forward, small},
 };
+use oc_city::collide::{Kind, Obb, World};
 use std::sync::Arc;
 
 /// What was sent, for the tests to look at.
@@ -671,7 +672,12 @@ fn a_companion_comes_into_the_car_and_goes_on_talking() {
     game.put(hero, -60.0, 40.0);
     assert!(game.until(20.0, |g| g.res::<Goal>().text == "Listen."));
     let (who, car) = (game.extra("bo"), game.extra("car"));
+    // Like a parked plane, which is a wall of the city until it moves.
+    let hull = Obb::new(Vec3::new(-60.0, 1.0, -10.0), Vec3::new(9.0, 2.4, 7.0), 0.0, 0.0, Kind::Solid);
+    game.app.world_mut().resource_mut::<Town>().solids = Arc::new(World::from_boxes(vec![hull]));
     game.send(GetIn { who: hero, car, seat: 0, force: false });
+    game.wait(CLIMB as f32 + 0.6);
+    game.app.world_mut().resource_mut::<Town>().solids = default();
     // The pavements would lead Bo twice as far, by the corner of the streets.
     let there = |g: &mut Game| g.app.world().get::<Seated>(who).is_some_and(|s| s.car == car);
     assert!(game.until(16.0, there), "Bo stands at {}", game.at(who));

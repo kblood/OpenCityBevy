@@ -12,6 +12,8 @@ onto 100 armoured truck across
 board tolvan_box 40
 hop 120 go into the bank
 shot at-the-door
+# On the road and not between the parked cars, so that both doors open.
+bring 89 129 90
 out
 walk 89.9 138
 onto 40 hold the hall

@@ -11,6 +11,8 @@ onto 100 park the cleaners
 board dray_box 40
 hop 120 empty the vault
 shot parked
+# On the road and not between the parked cars, so that both doors open.
+bring 58 129 90
 out
 walk 74 137.4
 shot the-guard
