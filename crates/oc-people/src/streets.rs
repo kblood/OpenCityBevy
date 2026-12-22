@@ -1,7 +1,12 @@
 //! Where people walk: pavement lines, crossings, carriageways, benches and districts, read from the city export.
 
+use crate::trouble::Trouble;
 use glam::Vec2;
-use oc_city::{collide::World, export::City};
+use oc_city::{
+    collide::World,
+    export::{BoxRow, City},
+    graph::read_anchors,
+};
 use serde::Deserialize;
 use std::{collections::HashMap, fs, path::Path, sync::OnceLock};
 
@@ -74,6 +79,35 @@ pub struct Bench {
     pub front: Vec2,
 }
 
+/// The roof of a bus stop, open to the street.
+#[derive(Clone, Debug)]
+pub struct Shelter {
+    pub at: Vec2,
+    /// Towards the road.
+    pub front: Vec2,
+    /// Where people stand, the ones at the back first.
+    pub places: Vec<Vec2>,
+}
+impl Shelter {
+    pub fn new(at: Vec2, front: Vec2, y: f32, solids: &World) -> Shelter {
+        let spot = |ahead: f32, side: f32| at + front * ahead + right(front) * side;
+        let rows = [(0.1, 0.0), (0.1, 1.4), (0.1, -1.4), (0.1, 0.7), (0.1, -0.7), (0.8, 1.05), (0.8, 0.0), (0.8, -1.05)];
+        let places = rows.map(|(ahead, side)| spot(ahead, side)).into_iter().filter(|p| !in_solid(solids, *p, y)).collect();
+        Shelter { at, front, places }
+    }
+}
+
+/// Where a musician plays, and where people stop to listen.
+#[derive(Clone, Debug)]
+pub struct Stage {
+    pub at: Vec2,
+    /// Towards the listeners.
+    pub front: Vec2,
+    pub places: Vec<Vec2>,
+}
+/// The named places with a musician nearby.
+const STAGES: [&str; 3] = ["plaza-centre", "downtown-street", "midrise-street"];
+
 #[derive(Clone, Copy, Debug)]
 struct Strip {
     x0: f32,
@@ -106,6 +140,8 @@ pub struct Streets {
     pub out: Vec<Vec<u32>>,
     pub crossings: Vec<Crossing>,
     pub benches: Vec<Bench>,
+    pub shelters: Vec<Shelter>,
+    pub stages: Vec<Stage>,
     roads: Vec<Strip>,
     road_cells: HashMap<(i32, i32), Vec<u32>>,
     districts: Vec<(String, Vec2, Vec2)>,
@@ -195,6 +231,26 @@ impl Streets {
                 streets.benches.push(Bench { at, y: p.y, front });
             }
         }
+        // Every bus stop has the same roof, 1.91 m by 4.44 m; the road is to one of its long sides.
+        let is = |a: f32, b: f32| (a - b).abs() < 0.02;
+        let roof = |b: &&BoxRow| is(b.size[0], 1.91) && is(b.size[1], 0.08) && is(b.size[2], 4.44) && b.centre[1] < 4.0;
+        for b in city.tiles.iter().flat_map(|t| &t.boxes).filter(roof) {
+            let (at, front) = (Vec2::new(b.centre[0], b.centre[2]), Vec2::new(b.yaw.cos(), -b.yaw.sin()));
+            if streets.shelters.iter().any(|s| s.at.distance(at) < 1.0) {
+                continue;
+            }
+            let road = |way: Vec2| (2..=8).find(|&m| streets.on_road(at + way * m as f32, 0.0)).unwrap_or(99);
+            let front = if road(-front) < road(front) { -front } else { front };
+            let shelter = Shelter::new(at, front, 0.16, solids);
+            streets.shelters.push(shelter);
+        }
+        let anchors = read_anchors(folder)?;
+        let spot = |p: [f32; 3]| Vec2::new(p[0], p[2]);
+        let doors: Vec<Vec2> = anchors.iter().filter(|a| a.name.ends_with("-door")).map(|a| spot(a.position)).collect();
+        for a in anchors.iter().filter(|a| STAGES.contains(&a.name.as_str())) {
+            let stage = streets.stage(spot(a.position), a.position[1], solids, &doors);
+            streets.stages.extend(stage);
+        }
         Ok(streets)
     }
 
@@ -251,6 +307,42 @@ impl Streets {
                 p.x > r.x0 - grow && p.x < r.x1 + grow && p.y > r.z0 - grow && p.y < r.z1 + grow
             })
         })
+    }
+
+    /// No road on the straight line from `a` to `b`.
+    pub fn dry_way(&self, a: Vec2, b: Vec2) -> bool {
+        let steps = a.distance(b).ceil().max(1.0) as i32;
+        (0..=steps).all(|i| !self.on_road(a.lerp(b, i as f32 / steps as f32), 0.1))
+    }
+
+    /// The best place for a musician near `wish`: room for listeners, his back to a wall, out of the way of whoever walks by.
+    pub fn stage(&self, wish: Vec2, y: f32, solids: &World, doors: &[Vec2]) -> Option<Stage> {
+        let on = |l: &Link, p: Vec2| l.point(l.place(p).0.clamp(0.0, l.length), 0.0).distance(p);
+        let lines: Vec<&Link> = self.links.iter().step_by(2).filter(|l| on(l, wish) < 16.0).collect();
+        let aside = |p: Vec2, gap: f32| lines.iter().all(|l| on(l, p) > gap);
+        let free = |p: Vec2| !self.on_road(p, 0.4) && !in_solid(solids, p, y) && doors.iter().all(|d| d.distance(p) > 3.0);
+        let mut best: Option<(f32, Stage)> = None;
+        for i in 0..17 * 17 {
+            let at = wish + Vec2::new((i % 17 - 8) as f32, (i / 17 - 8) as f32) * 1.25;
+            if !aside(at, 1.1) || !free(at) {
+                continue;
+            }
+            for front in (0..8).map(|k| Vec2::from_angle(k as f32 * std::f32::consts::FRAC_PI_4)) {
+                let arc = [(0.0, 2.6), (0.45, 2.3), (-0.45, 2.3), (0.95, 2.5), (-0.95, 2.5)];
+                let spots = arc.map(|(turn, reach)| at + Vec2::from_angle(turn).rotate(front) * reach);
+                let places: Vec<Vec2> = spots.into_iter().filter(|p| free(*p) && free(at.midpoint(*p))).collect();
+                if places.len() < 3 {
+                    continue;
+                }
+                let roomy = places.iter().filter(|p| aside(**p, 0.7)).count() as f32;
+                let wall = if in_solid(solids, at - front * 1.2, y) { 1.5 } else { 0.0 };
+                let score = places.len() as f32 + roomy + wall - at.distance(wish) * 0.1;
+                if best.as_ref().is_none_or(|b| score > b.0) {
+                    best = Some((score, Stage { at, front, places }));
+                }
+            }
+        }
+        best.map(|b| b.1)
     }
 
     /// The nearest point on a pavement line: the link, the point and its distance.
@@ -331,7 +423,8 @@ impl Streets {
     }
 
     /// Up to four links to a random place at least two links away, inside `reach` of `centre` when there is one.
-    pub fn trip(&self, start: u32, came_from: u32, centre: Vec2, reach: f32, roll: f32) -> Vec<u32> {
+    /// Never into `trouble`, so there may be none.
+    pub fn trip(&self, start: u32, came_from: u32, centre: Vec2, reach: f32, roll: f32, trouble: &Trouble) -> Vec<u32> {
         let mut steps = vec![(start, usize::MAX, 0u32, 0u8, true)];
         let mut seen = vec![start];
         if self.out[start as usize].iter().any(|&l| self.link(l).to != came_from) {
@@ -342,8 +435,8 @@ impl Streets {
             let (node, _, _, depth, inside) = steps[i];
             if depth < 4 {
                 for &l in &self.out[node as usize] {
-                    let to = self.link(l).to;
-                    if !seen.contains(&to) {
+                    let Link { to, a, b, .. } = *self.link(l);
+                    if !seen.contains(&to) && trouble.bars(a, b).is_none() {
                         seen.push(to);
                         steps.push((to, i, l, depth + 1, inside && self.nodes[to as usize].distance(centre) < reach));
                     }
@@ -359,11 +452,11 @@ impl Streets {
         trace(&steps, end.unwrap_or(0), |s| (s.1, s.2))
     }
 
-    /// The way along pavements, never over a crossing, that best trades distance from `danger` for its length.
-    pub fn escape(&self, start: u32, danger: Vec2) -> Vec<u32> {
+    /// The way along pavements, never over a crossing, that best trades distance from `danger` and all `trouble` for its length.
+    pub fn escape(&self, start: u32, danger: Vec2, trouble: &Trouble) -> Vec<u32> {
         let mut steps = vec![(start, usize::MAX, 0u32, 0u8, 0.0f32)];
         let mut seen = vec![start];
-        let (mut best, mut score) = (0, self.nodes[start as usize].distance(danger));
+        let (mut best, mut score) = (0, trouble.gap(self.nodes[start as usize], danger));
         let mut i = 0;
         while i < steps.len() {
             let (node, _, _, depth, cost) = steps[i];
@@ -376,7 +469,7 @@ impl Streets {
                     seen.push(link.to);
                     let cost = cost + link.length;
                     steps.push((link.to, i, l, depth + 1, cost));
-                    let worth = link.b.distance(danger) - cost * 0.45;
+                    let worth = trouble.gap(link.b, danger) - cost * 0.45;
                     if worth > score {
                         (best, score) = (steps.len() - 1, worth);
                     }

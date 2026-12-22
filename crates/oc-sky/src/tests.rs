@@ -1,7 +1,7 @@
 //! The rules that matter, without Bevy; all but one without the city export.
 
 use crate::{
-    art, far,
+    Roll, art, far,
     fx::{self, BITS, Burst, CarLamps, LIGHTS, MARKS, Pool, Spot},
     look::{self, Air, look},
     mesh::{Shape, code, facing},
@@ -186,6 +186,47 @@ fn the_pool_keeps_its_caps_and_empties() {
 }
 
 #[test]
+fn smoke_is_thin_before_the_camera_and_never_hides_most_of_the_picture() {
+    let atlas = art::Faces::default().pack();
+    // The camera looks along -Z.
+    let eye = Vec3::Y * 1.7;
+    let draw = |pool: &Pool| {
+        let mut out = Shape::default();
+        pool.draw(eye, [Vec3::X, Vec3::Y], &atlas, &mut out);
+        out
+    };
+    let solid = |deep: f32| {
+        let mut pool = Pool::default();
+        pool.burst(Burst::Smoke, eye - Vec3::Z * deep, Vec3::Y * 0.2, 2.0);
+        pool.step(1.0, Vec2::ZERO);
+        draw(&pool).normal.first().map_or(0, |n| n[3])
+    };
+    assert_eq!((solid(-3.0), solid(1.0)), (0, 0), "none behind the camera or at it");
+    assert!(solid(3.0) > 0 && solid(3.0) * 2 < solid(5.0) && solid(5.0) < solid(8.0), "{} {} {}", solid(3.0), solid(5.0), solid(8.0));
+    assert!(solid(8.0) > 80, "smoke farther off stays thick");
+
+    // In the middle of the blackest cloud.
+    let (mut pool, mut roll) = (Pool::default(), Roll(3));
+    for _ in 0..400 {
+        let off = Vec3::new(roll.both() * 10.0, roll.both() * 4.0, roll.both() * 10.0);
+        pool.burst(Burst::Smoke, eye + off, Vec3::Y * 0.2, 4.0);
+    }
+    pool.step(1.5, Vec2::ZERO);
+    let cloud = draw(&pool);
+    let mut hidden = 0.0;
+    for i in 0..32 * 18 {
+        let ray = Vec2::new(((i % 32) as f32 - 15.5) / 9.0, ((i / 32) as f32 - 8.5) / 9.0) * 0.57;
+        let covers = cloud.at.chunks(4).zip(cloud.normal.chunks(4)).filter(|(at, _)| {
+            let (a, c) = (Vec3::from(at[0]), Vec3::from(at[2]));
+            let (middle, half) = (a.midpoint(c) - eye, (c.x - a.x) / 2.0);
+            (ray * -middle.z).distance(middle.truncate()) < half * 0.9
+        });
+        hidden += covers.map(|(_, n)| n[0][3] as f32 / 127.0).fold(0.0, f32::max) / (32.0 * 18.0);
+    }
+    assert!((0.3..0.45).contains(&hidden), "{hidden}");
+}
+
+#[test]
 fn a_tracer_ends_where_the_shot_did_and_rubber_fades() {
     let atlas = art::Faces::default().pack();
     let (from, way) = (Vec3::new(1.0, 1.5, 2.0), Vec3::new(12.0, 1.0, -30.0));
@@ -316,7 +357,7 @@ fn no_post_stands_on_a_road_of_the_city() {
 #[test]
 fn every_sign_can_be_written() {
     let boards = signs::read(SIGNS).unwrap();
-    assert_eq!(boards.len(), 475);
+    assert_eq!(boards.len(), 488);
     for b in &boards {
         assert!(art::writable(&b.text.to_uppercase()), "{}", b.text);
         assert!(b.size.min_element() > 0.1 && b.at.is_finite());

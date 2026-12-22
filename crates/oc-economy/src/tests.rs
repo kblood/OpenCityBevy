@@ -36,8 +36,8 @@ fn a_purchase_needs_two_presses_of_its_own() {
     assert_eq!(d.accept(4), Answer::Refused);
     assert_eq!(d.note(), NO_CASH);
     assert_eq!([d.accept(9), d.accept(9), d.accept(9)], [Answer::Confirm, Answer::Buy("a".into()), Answer::Confirm]);
-    assert_eq!(d.note(), "Apple for $5?");
-    assert_eq!((d.step(1), d.index()), (Answer::Nothing, 0), "no moving while it asks");
+    assert_eq!(d.note(), "Apple for $5? Press again");
+    assert_eq!((d.step(1), d.step(-1), d.accept(9)), (Answer::Moved, Answer::Moved, Answer::Confirm), "moving is a no");
     // The price changes under his finger: it asks again.
     d.refresh(rows(6));
     assert_eq!(d.accept(9), Answer::Confirm);
@@ -49,6 +49,9 @@ fn a_purchase_needs_two_presses_of_its_own() {
     assert_eq!(d.accept(0), Answer::Closed, "the last row leaves");
     d.step(1);
     assert_eq!((d.index(), d.accept(9), d.back(), d.back()), (0, Answer::Confirm, Answer::Moved, Answer::Closed));
+    // Money for him is not asked about.
+    let mut d = Dialog::new("Till", vec![Row { payout: true, ..Row::new("till", "Collect", 50) }.easy()]);
+    assert_eq!(d.accept(0), Answer::Buy("till".into()));
 }
 
 #[test]

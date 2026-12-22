@@ -172,7 +172,9 @@ pub(super) fn doors(
         let near = |h: &estate::Home| h.there(end.0) && h.door.distance(at) < REACH && body.at.y < ground(&town, at) + 1.5;
         let Some(i) = HOMES.iter().position(near) else { return };
         let h = &HOMES[i];
-        let text = if holdings.0.has(h, end.0) {
+        let text = if h.id == TOWER && holdings.0.rent > 0 {
+            format!("E  {} · {} waiting", h.name, money::dollars(holdings.0.rent))
+        } else if holdings.0.has(h, end.0) {
             format!("E  {}", h.name)
         } else {
             format!("E  {} · for sale, {}", h.name, money::dollars(h.price))
@@ -191,7 +193,7 @@ pub(super) fn on_roof(body: &Body) -> bool {
 pub(super) fn door_rows(what: Counter, estate: &Estate, end: End) -> Vec<Row> {
     match what {
         Counter::Home(i) => estate.home_rows(&HOMES[i], end),
-        _ => vec![Row::new("down", "Lift to the street", 0)],
+        _ => vec![Row::new("down", "Lift to the street", 0).easy()],
     }
 }
 

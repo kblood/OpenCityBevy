@@ -1,15 +1,16 @@
 //! Police cars: who sends them, where they drive, when the crew gets out, and when they go away.
 
-use super::{Cop, Duty, Out, POLICE, Police, Unit, make_unit, vacant};
+use super::{CarSeen, Cop, Duty, Out, POLICE, Police, Unit, make_unit, vacant};
 use crate::{
+    Plan,
     drive::{self, Order},
-    flat, force, right,
+    flat, force, park, right,
     roads::Path,
     wanted::State,
 };
 use bevy::prelude::*;
 use oc_city::collide::World as Solids;
-use oc_contract::{Alarm, AlarmKind, Body, Clock, Dead, Motion, Owner, Pedals, Role, Seated, Town, Vehicle, View};
+use oc_contract::{Alarm, AlarmKind, Body, Clock, Dead, Keeper, Motion, Owner, Pedals, Role, Seated, Town, Vehicle, View};
 
 const PATROLS: usize = 2;
 const PATROL_AGAIN: f64 = 20.0;
@@ -30,6 +31,13 @@ const REPLAN: f64 = 1.2;
 const REAL_WITHIN: f32 = 40.0;
 const SEARCH_ON_FOOT: f64 = 25.0;
 const SIREN_REACH: f32 = 120.0;
+/// They stop at most this far before the place they would like, and look again after this long when all is full.
+const FURTHER_OUT: f32 = 90.0;
+const PARK_AGAIN: f64 = 0.5;
+/// Whoever waits outside the army's fight stays where they are until their place is this far off.
+const WAIT_NEAR: f32 = 45.0;
+/// Without a place there they try this much further out each time, up to the second.
+const FURTHER: (f32, f32) = (20.0, 80.0);
 
 pub fn dispatch(
     mut commands: Commands,
@@ -187,8 +195,8 @@ struct Errand {
 }
 impl Errand {
     /// Not into the army's fight: wait at its edge, in the car.
-    fn outside(self, fronts: &[(Vec2, f32)], at: Vec2) -> Errand {
-        match force::hold_back(fronts, at, self.at) {
+    fn outside(self, fronts: &[(Vec2, f32)], at: Vec2, more: f32) -> Errand {
+        match force::hold_further(fronts, at, self.at, more) {
             Some(edge) => Errand { at: edge, known: false, drives: false, speed: 0.0, walk: false, pace: PACE[1] },
             None => self,
         }
@@ -210,7 +218,8 @@ fn errand(p: &mut Police, unit: &mut Unit, at: Vec2, now: f64) -> Option<Errand>
             }
             let lead = flat(p.level.last_known()?);
             let report = p.level.state() == State::Reported;
-            if at.distance(lead) < 25.0 {
+            // The crew may come on foot from further out.
+            if at.distance(lead) < 25.0 || unit.out && (now - unit.since) as f32 * 4.0 > at.distance(lead) {
                 p.level.on_scene();
             }
             if report || unit.search.is_none() {
@@ -247,6 +256,29 @@ fn errand(p: &mut Police, unit: &mut Unit, at: Vec2, now: f64) -> Option<Errand>
     }
 }
 
+/// How far ahead a car stands or creeps at the kerb to let us by, when the road beside it is free.
+fn pulled_over(p: &Police, solids: &Solids, me: Entity, body: &Body, unit: &Unit, mark: Option<Entity>) -> Option<f32> {
+    let at = flat(body.at);
+    let nose = crate::ahead(body.yaw);
+    let place = |d: f32, side: f32| {
+        let (on, yaw) = unit.go.path.sample((unit.go.s + d).min(unit.go.path.length()));
+        on + right(yaw) * side
+    };
+    let far = |c: &CarSeen| (c.plan.at - at).dot(nose);
+    let there = p.cars.iter().filter(|c| c.who != me && Some(c.who) != mark && c.keeper == Keeper::Civilian);
+    let slow = there.filter(|c| c.velocity.length() < 3.0 && (8.0..40.0).contains(&far(c)));
+    let first = slow.filter(|c| c.plan.holds(place(far(c), 0.0), 1.1)).min_by(|a, b| far(a).total_cmp(&far(b)))?;
+    let beside = far(first) + 14.0;
+    // Those who come towards us need twice as much room.
+    let free = p.cars.iter().filter(|c| c.who != me && c.who != first.who).all(|c| {
+        let reach = beside + (-c.velocity.dot(nose)).max(0.0) * 3.0;
+        (1..).map(|n| n as f32 * 3.0).take_while(|d| *d < reach).all(|d| !c.plan.holds(place(d, -2.7), 1.1))
+    });
+    let (low, high) = (body.at.y + 0.4, body.at.y + 1.4);
+    let open = |d: &f32| solids.slide(place(*d, -2.7), 0.9, low, high).1.is_none();
+    (free && (1..).map(|n| n as f32 * 1.8).take_while(|d| *d < beside).all(|d| open(&d))).then_some(far(first))
+}
+
 /// How far the way ahead is free, along the path the car is about to take.
 fn room(p: &Police, solids: &Solids, me: Entity, body: &Body, unit: &Unit, ram: Option<Entity>) -> f32 {
     let (at, half) = (flat(body.at), body.half.z);
@@ -258,7 +290,7 @@ fn room(p: &Police, solids: &Solids, me: Entity, body: &Body, unit: &Unit, ram: 
     let mut d = half + 0.6;
     while d < reach + half {
         let (on, yaw) = unit.go.path.sample((unit.go.s + d).min(unit.go.path.length()));
-        let q = (at + nose * d).lerp(on + right(yaw) * unit.go.side, (d / 9.0).min(1.0));
+        let q = (at + nose * d).lerp(on + right(yaw) * (unit.go.side + unit.go.pull(unit.go.s + d)), (d / 9.0).min(1.0));
         // Whoever drives on ahead of us leaves room.
         for c in &cars {
             if c.plan.holds(q, 1.1) {
@@ -273,6 +305,38 @@ fn room(p: &Police, solids: &Solids, me: Entity, body: &Body, unit: &Unit, ram: 
     reach
 }
 
+/// Finds a place for the car to stop on its path, at best `short` metres before the end.
+fn stop_at(
+    p: &Police,
+    solids: &Solids,
+    me: Entity,
+    body: &Body,
+    unit: &Unit,
+    short: f32,
+    waits: bool,
+    places: &[(Entity, Plan)],
+) -> Option<park::Place> {
+    let (path, half) = (&unit.go.path, Vec2::new(body.half.x, body.half.z));
+    let end = path.end()?;
+    // Not what it can no longer brake for.
+    let first = unit.go.s + unit.speed * unit.speed / 9.0 + 2.0;
+    let best = path.length() - short;
+    let last = if waits { best.max(first).min(path.length()) } else { best };
+    // Whoever still drives counts where they are going to stop.
+    let on_its_way = |c: &CarSeen| places.iter().any(|q| q.0 == c.who && q.1.at.distance(c.plan.at) > 4.0);
+    let standing = p.cars.iter().filter(|c| c.who != me && c.velocity.length() < 0.5 && !on_its_way(c));
+    let standing = standing.map(|c| park::Stands { car: c.plan, stays: c.keeper != Keeper::Civilian });
+    let promised = places.iter().filter(|q| q.0 != me).map(|q| park::Stands { car: q.1, stays: true });
+    let near = |c: &park::Stands| c.car.at.distance(end) < FURTHER_OUT + 40.0;
+    let standing: Vec<park::Stands> = standing.chain(promised).filter(near).collect();
+    let usable = |car: &Plan| {
+        p.fronts.iter().all(|(c, r)| c.distance(car.at) > r + 4.0)
+            && solids.rect_contact(car.at, crate::ahead(car.yaw), half * 0.95, body.at.y + 0.35, body.at.y + 1.4).is_none()
+    };
+    let lanes = p.roads.around(end, FURTHER_OUT + 20.0);
+    park::find(path, (first.max(last - FURTHER_OUT), last), half, &lanes, &p.strips, &standing, usable)
+}
+
 pub fn plan(
     clock: Res<Clock>,
     town: Res<Town>,
@@ -283,6 +347,7 @@ pub fn plan(
     let p = &mut *police;
     let (now, dt) = (clock.seconds, clock.dt);
     let dark = crate::sight::dark(clock.hour) > 0.3;
+    let mut places: Vec<(Entity, Plan)> = units.iter().filter(|u| !u.2.out).filter_map(|u| Some((u.0, u.2.park?.car))).collect();
     for (car, body, mut unit, mut vehicle, mut motion, mut pedals) in &mut units {
         let unit = &mut *unit;
         let at = flat(body.at);
@@ -303,18 +368,28 @@ pub fn plan(
         }
         let goal = errand(p, unit, at, now);
         let waits = goal.as_ref().is_some_and(|e| force::hold_back(&p.fronts, at, e.at).is_some());
-        let goal = goal.map(|e| e.outside(&p.fronts, at));
+        if !waits {
+            unit.further = 0.0;
+        }
+        let goal = goal.map(|e| e.outside(&p.fronts, at, unit.further));
         let suspects_car = p.mark.as_ref().and_then(|m| m.car);
         // In and out.
         let stopped = unit.speed.abs() < 3.2;
         let ended = unit.go.left() < STAND_OFF + 3.0 && unit.go.path.length() > 0.0;
+        let parked = unit.parked();
         if let Some(e) = &goal {
             let far = at.distance(e.at);
             let halts = !e.drives || e.speed < 1.2;
             if !unit.out {
                 let near = far < if e.known && now - unit.since > 5.0 { 32.0 } else { ARRIVE };
-                if stopped && halts && e.walk && (near || ended && far < 120.0 || unit.go.hopeless() && far < 120.0) {
-                    (unit.out, unit.since) = (true, now);
+                // Not in the middle of the road, unless there is no getting on.
+                // A place from before the suspect went elsewhere, or the army left, does not count.
+                let there = match unit.park {
+                    Some(_) => parked && unit.goal.distance(e.at) < 12.0 || near && unit.go.tried(),
+                    None => near || ended,
+                };
+                if stopped && halts && e.walk && far < 120.0 && (there || unit.go.hopeless()) {
+                    (unit.out, unit.since, unit.left_at) = (true, now, far);
                     unit.go.fresh();
                     if let Some(s) = &mut unit.search {
                         s.1 = now + SEARCH_ON_FOOT;
@@ -323,9 +398,10 @@ pub fn plan(
             } else {
                 let away = e.drives && e.speed > 4.0 && far > FOLLOW_BY_CAR;
                 let done = !e.known && unit.search.is_some_and(|s| now > s.1) || !e.known && now - unit.since > SEARCH_ON_FOOT;
-                if now - unit.since > 3.0 && (away || far > 70.0 || done || waits) {
+                if now - unit.since > 3.0 && (away || far > (unit.left_at + 30.0).max(70.0) || done || waits) {
                     (unit.out, unit.since) = (false, now);
                     unit.go.set(Path::default());
+                    unit.park = None;
                     if done {
                         // Another place next, not the same again.
                         unit.search = Some((at, now - 1.0));
@@ -346,7 +422,8 @@ pub fn plan(
         let after = matches!(unit.duty, Duty::Respond | Duty::Case(_));
         vehicle.siren = after && (!unit.out || p.level.stars() >= 3 && now - unit.since < 6.0);
         vehicle.lights = dark;
-        if vehicle.siren && now >= unit.noise_at {
+        // Whoever waits at the side does not stop the traffic.
+        if vehicle.siren && !(waits && parked) && now >= unit.noise_at {
             unit.noise_at = now + 1.0;
             out.alarm.write(Alarm { at: body.at, kind: AlarmKind::Siren, by: Some(car), reach: SIREN_REACH });
         }
@@ -362,16 +439,37 @@ pub fn plan(
         let (pace, short) = match &goal {
             Some(e) => {
                 let moved = unit.goal.distance(e.at) > 6.0 || unit.go.left() < 3.0 || unit.go.path.length() == 0.0;
-                if moved && now - unit.planned_at > REPLAN && !unit.go.backing() {
+                let outside = p.fronts.iter().all(|(c, r)| c.distance(at) > *r);
+                let stays = waits && parked && outside && at.distance(e.at) < WAIT_NEAR;
+                if moved && !stays && now - unit.planned_at > REPLAN && !unit.go.backing() {
                     (unit.goal, unit.planned_at) = (e.at, now + (unit.number % 5) as f64 * 0.05);
                     if let Some(way) = p.roads.way(at, body.yaw, e.at) {
                         unit.go.set(way);
+                        unit.park = None;
                     }
                 }
                 let beside = unit.go.path.end().map_or(0.0, |q| q.distance(e.at));
-                (e.pace, if e.drives && e.speed > 3.0 { 0.0 } else { (STAND_OFF - beside).max(1.0) })
+                let short = if e.drives && e.speed > 3.0 { 0.0 } else { (STAND_OFF - beside).max(1.0) };
+                // To the side of the road, unless the suspect drives on or it only looks round.
+                let stops = (!e.drives || e.speed < 1.2) && (e.walk || waits);
+                let taken = |q: &park::Place| {
+                    p.cars.iter().any(|c| c.who != car && c.velocity.length() < 0.3 && park::meets(&q.car, &c.plan, 0.3, 0.3))
+                };
+                unit.park = unit.park.filter(|q| stops && (unit.parked() || !taken(q)));
+                if stops && unit.park.is_none() && now >= unit.park_at && unit.go.path.length() > 0.0 {
+                    unit.park_at = now + PARK_AGAIN;
+                    unit.park = stop_at(p, &town.solids, car, body, unit, short, waits, &places);
+                    if waits && unit.park.is_none() && unit.speed < 1.0 {
+                        unit.further = (unit.further + FURTHER.0).min(FURTHER.1);
+                    }
+                }
+                places.retain(|q| q.0 != car);
+                places.extend(unit.park.map(|q| (car, q.car)));
+                unit.go.kerb = unit.park.map(|q| (q.s, q.side));
+                (e.pace, unit.park.map_or(short, |q| unit.go.path.length() - q.s))
             }
             None => {
+                (unit.park, unit.go.kerb) = (None, None);
                 if unit.go.left() < 20.0 && now - unit.planned_at > REPLAN {
                     unit.planned_at = now;
                     let mut dice = p.dice;
@@ -385,8 +483,15 @@ pub fn plan(
         };
         // From three stars they do not mind a bump.
         let ram = suspects_car.filter(|_| unit.duty == Duty::Respond && p.level.stars() >= 3);
+        if vehicle.siren
+            && unit.go.side == 0.0
+            && !unit.go.backing()
+            && let Some(far) = pulled_over(p, &town.solids, car, body, unit, suspects_car)
+        {
+            unit.go.overtake(far);
+        }
         let free = room(p, &town.solids, car, body, unit, ram);
-        unit.order = unit.go.steer(at, body.yaw, unit.speed, pace, short, free, dt);
+        unit.order = if unit.parked() { Order::default() } else { unit.go.steer(at, body.yaw, unit.speed, pace, short, free, dt) };
         if unit.go.backing() && blocked(p, &town.solids, car, body, -1.0) {
             unit.order.speed = 0.0;
         }

@@ -1,24 +1,47 @@
 //! What waits its turn on the screen: notices, spoken lines and the change in cash. Also the repeat of a held menu key.
 
 use crate::view::{LineShown, Money, NoticeShown, dollars};
-use std::collections::VecDeque;
+use std::{cmp::Ordering, collections::VecDeque};
 
 const SMALL: f32 = 3.0;
 const BIG: f32 = 4.0;
 /// While others wait, a notice makes room after this long.
 const BUSY: f32 = 1.6;
 const WAITING: usize = 4;
+/// Lines at once, with the one that is shown. Those of a mission may be more.
 const LINES: usize = 6;
+/// A line of the street that has waited this long is not said any more.
+const LATE: f32 = 4.0;
+/// A line of the street that is shown gives way to a warning after this long.
+const YIELDS: f32 = 1.0;
 /// A longer line is said in parts, so that it fits under the picture.
 const LONG: usize = 84;
 const CHANGE: f32 = 2.5;
+
+/// What becomes of a line that waits. The first is the most important.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Rank {
+    /// Never dropped.
+    Mission,
+    Warning,
+    Street,
+}
+
+#[derive(Clone, Debug)]
+struct Line {
+    who: String,
+    parts: Vec<String>,
+    seconds: f32,
+    rank: Rank,
+    waited: f32,
+}
 
 #[derive(Clone, Debug, Default)]
 pub struct Feed {
     notices: VecDeque<NoticeShown>,
     /// How long the first notice and the first line have been up.
     notice_for: f32,
-    lines: VecDeque<(LineShown, f32)>,
+    lines: VecDeque<Line>,
     line_for: f32,
     cash: Option<i64>,
     change: i64,
@@ -48,18 +71,41 @@ impl Feed {
         }
     }
 
-    pub fn say(&mut self, who: &str, text: &str, seconds: f32) {
-        // Without a length of its own a line stays as long as it takes to read.
-        let seconds = if seconds > 0.0 { seconds } else { 1.5 + text.chars().count() as f32 * 0.055 };
-        let text = text.trim();
-        if self.lines.len() >= LINES || text.is_empty() {
+    /// Mission lines go before warnings, warnings before the street, and equals in the order they came.
+    pub fn say(&mut self, who: &str, text: &str, seconds: f32, rank: Rank) {
+        let (who, text) = (who.trim(), text.trim());
+        if text.is_empty() {
             return;
         }
-        let all = text.chars().count() as f32;
-        for part in parts(text) {
-            let share = part.chars().count() as f32 / all;
-            self.lines.push_back((LineShown { who: who.trim().into(), text: part }, seconds * share));
+        // Without a length of its own a line stays as long as it takes to read.
+        let seconds = if seconds > 0.0 { seconds } else { reading(text) };
+        let line = Line { who: who.into(), parts: parts(text), seconds, rank, waited: 0.0 };
+        // Only the last order of somebody counts, or a shouting policeman would fall ever further behind.
+        if rank == Rank::Warning
+            && let Some(old) = self.lines.iter_mut().skip(1).find(|l| l.rank == rank && l.who == line.who)
+        {
+            *old = line;
+            return;
         }
+        let at = (1..self.lines.len()).find(|i| self.lines[*i].rank > rank).unwrap_or(self.lines.len());
+        self.lines.insert(at, line);
+        if self.lines.len() > LINES {
+            let value = |i: &usize| (self.lines[*i].rank, self.lines[*i].waited);
+            let others = (1..self.lines.len()).filter(|i| *i != at && self.lines[*i].rank != Rank::Mission);
+            if let Some(oldest) = others.max_by(|a, b| value(a).partial_cmp(&value(b)).unwrap_or(Ordering::Equal)) {
+                self.lines.remove(oldest);
+            }
+        }
+    }
+
+    /// Time that passes while a menu hides the lines: nobody wants to read afterwards what the street said meanwhile.
+    pub fn hidden(&mut self, dt: f32) {
+        self.lines.iter_mut().for_each(|l| l.waited += dt);
+        let keep = |l: &Line| l.rank == Rank::Mission || l.waited <= LATE;
+        if !self.lines.front().is_some_and(keep) {
+            self.line_for = 0.0;
+        }
+        self.lines.retain(keep);
     }
 
     pub fn cash(&mut self, now: i64) {
@@ -78,11 +124,21 @@ impl Feed {
                 self.notice_for = 0.0;
             }
         }
-        if let Some((_, seconds)) = self.lines.front() {
+        self.lines.iter_mut().skip(1).for_each(|l| l.waited += dt);
+        let mut first = true;
+        self.lines.retain(|l| std::mem::take(&mut first) || l.rank == Rank::Mission || l.waited <= LATE);
+        if let Some(line) = self.lines.front() {
             self.line_for += dt;
-            if self.line_for >= *seconds {
+            let called = line.rank == Rank::Street && self.lines.iter().any(|l| l.rank == Rank::Warning);
+            if self.line_for >= if called { line.seconds.min(YIELDS) } else { line.seconds } {
                 self.lines.pop_front();
                 self.line_for = 0.0;
+                // What is heard began when it was sent, so a late line of the radio ends with the voice, if it can be read by then.
+                if let Some(next) = self.lines.front_mut().filter(|l| l.rank != Rank::Mission) {
+                    let least = reading(&next.parts.join(" ")).min(next.seconds);
+                    next.seconds = (next.seconds - next.waited).max(least);
+                    next.waited = 0.0;
+                }
             }
         }
         self.change_left = (self.change_left - dt).max(0.0);
@@ -92,7 +148,15 @@ impl Feed {
         self.notices.front().cloned().unwrap_or_default()
     }
     pub fn first_line(&self) -> LineShown {
-        self.lines.front().map(|l| l.0.clone()).unwrap_or_default()
+        let Some(line) = self.lines.front() else { return LineShown::default() };
+        // Every part has its share of the time.
+        let all: usize = line.parts.iter().map(|p| p.chars().count()).sum();
+        let (now, mut end) = (self.line_for / line.seconds * all as f32, 0.0);
+        let part = line.parts.iter().find(|p| {
+            end += p.chars().count() as f32;
+            now < end
+        });
+        LineShown { who: line.who.clone(), text: part.or(line.parts.last()).cloned().unwrap_or_default() }
     }
     pub fn money(&self) -> Money {
         let Some(cash) = self.cash else { return Money::default() };
@@ -104,6 +168,10 @@ impl Feed {
         };
         Money { cash: dollars(cash), change, gain: self.change > 0 }
     }
+}
+
+fn reading(text: &str) -> f32 {
+    1.5 + text.chars().count() as f32 * 0.055
 }
 
 /// Parts of about the same length, each at most [`LONG`] characters unless one word is longer. A part ends with a sentence where

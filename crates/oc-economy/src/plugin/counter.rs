@@ -90,12 +90,12 @@ pub(super) fn open(
         prompt.offer(RANK, format!("{} · {why}", shop.name));
         return;
     }
-    prompt.offer(RANK, format!("E  {}", shop.name));
+    prompt.offer(RANK, format!("E  {}{}", shop.name, shelf.holdings.0.hint(shop.id)));
     if pressed.now(Action::Interact) {
         let parked: Vec<Vec2> = cars.iter().map(|b| flat(b.at)).collect();
         desk.show(Counter::Shop(i), Dialog::new(shop.name, shelf.rows(i, person, health, &parked)), &mut menu, &mut pressed);
         if let Some(text) = shelf.end.0.greeting(shop.kind) {
-            say.write(Say { who: shop.name.into(), text: text.into(), seconds: 2.5 });
+            say.write(Say { who: shop.name.into(), text: text.into(), seconds: 2.5, kind: Spoken::Street });
         }
     }
 }

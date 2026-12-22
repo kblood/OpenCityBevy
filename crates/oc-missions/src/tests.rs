@@ -235,7 +235,7 @@ fn every_goal_can_be_lost_and_tried_again() {
                 _ => {}
             }
             if let What::Lead { who, .. } = &goal.what {
-                let why = format!("You left {} behind.", capital(&mission.people[&who[0]].name));
+                let why = format!("You left {} behind.", mission.people[&who[0]].name);
                 losses.push((why, 10.0, Box::new(|w| w.s.at = Vec2::new(-900.0, -900.0))));
             }
             if let What::Collect { rival: Some(rival), .. } = &goal.what {
@@ -244,7 +244,7 @@ fn every_goal_can_be_lost_and_tried_again() {
                 losses.push((why, 1.0, Box::new(move |w| w.s.people.get_mut(&rival).unwrap().at = *w.run.spots().last().unwrap())));
             }
             if let What::Shadow { who, .. } = &goal.what {
-                let why = format!("You lost {}.", capital(&mission.people[who].name));
+                let why = format!("You lost {}.", mission.people[who].name);
                 losses.push((why, 10.0, Box::new(|w| w.s.at = Vec2::new(-900.0, -900.0))));
             }
             let looks = if let What::Shadow { who, .. } = &goal.what { Some(who) } else { goal.watchers.first().filter(|_| goal.secret) };
@@ -362,6 +362,19 @@ fn lines_fit_the_picture() {
     }
 }
 
+/// Whoever was arrested comes with bare hands: a mission that asks for a fight with an armed man brings the weapon.
+#[test]
+fn nobody_must_fight_a_gun_with_bare_hands() {
+    for (id, mission) in missions() {
+        for (at, goal) in mission.goals.iter().enumerate() {
+            let What::Eliminate { who } = &goal.what else { continue };
+            let gun = who.iter().any(|w| mission.people[w].weapon.as_deref().is_some_and(|w| w != "bat"));
+            let given = mission.goals[..=at].iter().any(|g| g.gives.iter().any(|(w, rounds)| w != "bat" && *rounds > 0));
+            assert!(given || !gun, "{id}: goal {} needs a weapon", at + 1);
+        }
+    }
+}
+
 /// A mistyped key of a goal would be ignored silently; and nobody's work may wait for itself.
 #[test]
 fn the_files_say_nothing_unknown_and_all_can_be_reached() {
@@ -449,6 +462,45 @@ fn a_boat_is_steered_from_place_to_place() {
     }
 }
 
+/// Places that belong together: those who talk together, the stops of a round, and what is collected on one errand.
+fn together(m: &Mission) -> Vec<(String, &Place, &Place)> {
+    let rounds = m.people.iter().map(|(id, p)| (id.clone(), p.at.iter().chain(&p.round).collect()));
+    let errands = m.goals.iter().filter_map(|g| match &g.what {
+        What::Talk { with, .. } => Some(("a talk".to_string(), with.iter().filter_map(|id| m.people[id].at.as_ref()).collect())),
+        What::Collect { at, car: None, .. } => Some(("what is collected".to_string(), at.iter().collect())),
+        _ => None,
+    });
+    let all: Vec<(String, Vec<&Place>)> = rounds.chain(errands).collect();
+    all.iter().flat_map(|(what, places)| places.windows(2).map(|p| (what.clone(), p[0], p[1])).collect::<Vec<_>>()).collect()
+}
+
+#[test]
+fn people_find_the_door() {
+    use oc_city::collide::{Kind, Obb, World};
+    let wall = |x: f32, z: f32, w: f32, d: f32| Obb::new(glam::Vec3::new(x, 1.5, z), glam::Vec3::new(w, 3.0, d), 0.0, 0.0, Kind::Solid);
+    // Two shops side by side, each with a door of 1.2 m to the pavement in the south.
+    let shops = |door: f32| {
+        let mut walls =
+            vec![wall(0.0, 10.0, 22.0, 0.3), wall(-11.0, 5.0, 0.3, 10.0), wall(0.0, 5.0, 0.3, 10.0), wall(11.0, 5.0, 0.3, 10.0)];
+        for x in [-5.5, 5.5] {
+            walls.extend([-1.0, 1.0].map(|side| wall(x + side * (2.75 + door / 4.0), 0.0, 5.5 - door / 2.0, 0.3)));
+        }
+        World::from_boxes(walls)
+    };
+    let (from, to) = (Vec2::new(-9.0, 7.0), Vec2::new(9.0, 7.0));
+    let way = map::way_round(&shops(1.2), from, 0.0, to, 45.0).expect("a way through both doors");
+    assert_eq!(way.last(), Some(&to));
+    assert!(way.len() < 12 && map::length(&way) < 30.0, "{way:?}");
+    for x in [-5.5, 5.5] {
+        let line: Vec<Vec2> = std::iter::once(from).chain(way.iter().copied()).collect();
+        let near = line.windows(2).map(|p| crate::drive::near(Vec2::new(x, 0.0), p[0], p[1])).fold(f32::INFINITY, f32::min);
+        assert!(near < 0.4, "not through the door at {x}: {way:?}");
+    }
+    assert!(map::way_round(&shops(0.0), from, 0.0, to, 45.0).is_none(), "through a wall");
+    assert!(map::way_round(&shops(1.2), from, 0.0, to, 20.0).is_none(), "longer than allowed");
+    assert_eq!(map::way_round(&shops(1.2), from, 0.0, from, 45.0), Some(vec![from]));
+}
+
 /// Needs the exported city, which is not in the repository: `OC_CITY`, or `assets/imported/city-export`.
 #[test]
 fn every_place_exists_and_can_be_reached() {
@@ -501,6 +553,15 @@ fn every_place_exists_and_can_be_reached() {
             check(format!("{id}, {what} at {p}"), there);
             let way = map.nearest_lane(start, None).zip(map.nearest_lane(p, None)).and_then(|(a, b)| map.road(a, b));
             check(format!("{id}, {what} at {p}"), way.map(drop).ok_or("no road from the start".into()));
+        }
+        for (what, a, b) in together(&m) {
+            let (Some(a), Some(b)) = (a.at(&map), b.at(&map)) else { continue };
+            let off = a.distance(b);
+            let ashore = |p: Vec2| !sea::floats(p) && !sea::on_pontoon(p) && !sea::on_airfield(p) && !sea::in_depot(p);
+            if off < 40.0 && ashore(a) && ashore(b) && map::way_round(&solids, a, solids.ground(a, 1.0, 0.0), b, off * 1.3 + 4.0).is_none()
+            {
+                check(format!("{id}, {what}, {a} and {b}"), Err("a wall is in between".into()));
+            }
         }
         for (n, g) in m.goals.iter().enumerate() {
             let (Some([low, high]), Some(p)) =

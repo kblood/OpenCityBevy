@@ -134,7 +134,7 @@ pub(super) fn stickups(
         let mind = seed(i, post.count);
         let crime = Crime { kind: CrimeKind::Robbery, by: me, victim: Some(keeper), at: body.at };
         let mut line = |text: &str| {
-            say.write(Say { who: shop.name.into(), text: text.into(), seconds: 2.5 });
+            say.write(Say { who: shop.name.into(), text: text.into(), seconds: 2.5, kind: Spoken::Street });
         };
         for event in post.stickup.tick(Sees { aimed, distance, alive: !dead, grab, dt: clock.dt }, till, mind) {
             match event {

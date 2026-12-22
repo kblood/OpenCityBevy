@@ -173,7 +173,7 @@ const QUIET: &str = r##"{ "id": "job", "name": "The Job", "giver": "Ada Bell", "
     "start": [-60, 7], "news": { "low-tide": "A bag is gone." },
     "people": { "ada": { "name": "Ada", "seed": 1, "at": [-60, 9], "does": "waits" },
                 "guard": { "name": "the guard", "seed": 2, "at": [60, 7], "does": "watches", "stand_in": true },
-                "clerk": { "name": "the clerk", "seed": 3, "at": [7, 60], "does": "waits", "from": 3 } },
+                "clerk": { "name": "the clerk", "seed": 3, "at": [7, 60], "does": "watches", "round": [[7, 90], [7, 60]], "from": 2 } },
     "goals": [ { "goal": "talk", "with": ["ada"], "lines": ["Ada: One.", "Ada: Two.", "Ada: Three."], "text": "Listen." },
                { "goal": "take", "thing": "the bag", "at": [60, 9], "seconds": 1, "hideout": "den", "watchers": ["guard"], "text": "Take it.",
                  "gives": [["bat", 1]] },
@@ -331,6 +331,12 @@ impl Game {
         self.press(&[Action::Interact]);
         self.wait(0.3);
         assert_eq!((self.ours(), self.res::<Goal>().text.as_str()), (3, "Take the van."));
+    }
+    fn start_guest(&mut self) {
+        self.put(self.hero, -60.0, 7.0);
+        self.wait(0.1);
+        self.press(&[Action::Interact]);
+        self.wait(0.3);
     }
     fn steal(&mut self) {
         let (who, car) = (self.hero, self.extra("van"));
@@ -539,6 +545,9 @@ fn a_quiet_job_in_a_hideout() {
     let menu = game.res::<Menu>();
     assert_eq!((menu.owner.as_str(), menu.title.as_str(), menu.rows.len()), (scene::CHOICE, "Whose is it?", 2));
     assert_eq!(game.res::<Pressed>().focus, Focus::Menu);
+    // Whoever takes their time finds the clerk where they stood, not half way round.
+    game.wait(3.0);
+    assert!(game.at(game.extra("clerk")).distance(Vec2::new(7.0, 60.0)) < 0.5, "off without the player");
     game.press(&[Action::Down, Action::Accept]);
     assert_eq!((game.res::<Menu>().owner.as_str(), game.res::<Pressed>().focus), ("", Focus::Game));
     game.put(hero, 7.0, 85.0);
@@ -641,6 +650,8 @@ fn without_a_hideout_the_stand_ins_watch() {
     game.put(hero, 60.0, 9.0);
     game.wait(1.5);
     assert_eq!(game.res::<Menu>().owner, scene::CHOICE, "loud is no failure");
+    game.wait(3.0);
+    assert!(game.at(game.extra("clerk")).distance(Vec2::new(7.0, 60.0)) < 0.5, "the clerk knows what only the guard saw");
     game.press(&[Action::Accept]);
     game.wait(0.5);
     follow_the_clerk(&mut game);
@@ -687,4 +698,23 @@ fn a_guest_is_noticed_and_the_next_mission_goes_on_at_once() {
     game.wait(0.5);
     let log = game.res::<Log>();
     assert_eq!((log.ended.len(), log.news.len(), log.freed), (2, 1, 1), "{:?}", log.told);
+}
+
+#[test]
+fn a_script_goes_straight_to_a_late_mission() {
+    let mut game = Game::with(GUEST);
+    game.app.world_mut().resource_mut::<Desk>().missions.insert("after".into(), Mission::parse(AFTER).unwrap());
+    game.app.insert_resource(Hideouts(vec![("roof".into(), Vec3::new(60.0, 0.0, 20.0))]));
+    game.start_guest();
+    assert_eq!(*game.res::<Step>(), Step { mission: "job".into(), goal: 0, of: 3 });
+    let to = StartAt { id: "after".into(), tags: vec!["job/seen".into()] };
+    game.send(to);
+    game.wait(0.3);
+    assert_eq!(*game.res::<Step>(), Step::default(), "what was on is over");
+    assert_eq!(game.at(game.hero), Vec2::new(-60.0, 7.0));
+    assert_eq!(game.res::<Prompt>().text, "E  START THE ROOF", "the one before counts as done");
+    assert_eq!(game.res::<Desk>().done.keys().map(String::as_str).collect::<Vec<_>>(), ["job", "job/seen"]);
+    game.press(&[Action::Interact]);
+    game.wait(0.3);
+    assert_eq!((game.res::<Step>().goal, game.res::<Goal>().text.as_str()), (0, "Up."));
 }

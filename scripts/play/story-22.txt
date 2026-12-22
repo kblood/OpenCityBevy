@@ -1,0 +1,40 @@
+# Mission 22, Penmanship: after Tess on foot, by car, on foot and over the water, and home with her aboard. Unarmed.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+mission penmanship
+wait 2
+shot start
+onto 70 stay with tess. don't
+shot run
+onto 90 anything with wheels
+place 145 72 90
+board basalt_roadster 20
+# She drives slowly, and first out of the bay in front of us.
+wait 3
+drive 301.5 200 11 through
+shot after-her
+drive 447 262 11 through
+drive 595 80 11
+onto 60 run after tess
+shot quay
+out
+onto 60 other jet ski
+place 638 55.6 0
+board gannet_jetski 25
+wait 1
+shot ski
+onto 240 ride up to tess
+onto 90 take tess on board
+shot ride
+wait 6
+sail 690 -200 8
+sail 672 -213 7 stop
+onto 60 let tess finish
+shot beach
+won 90
+wait 3
+shot paid
+state

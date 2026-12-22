@@ -13,9 +13,11 @@ mod tests;
 mod units;
 
 use crate::{
-    Plan, drive, flat,
+    Plan,
+    crimes::Loot,
+    drive, flat,
     force::{self, Dispatcher},
-    nav, officer, roadblock, roads,
+    nav, officer, park, roadblock, roads,
     sight::{Crowns, Eye, Sighting},
     wanted::{CarLook, Level, Suspect},
     wants::{self, PlayerHeld, RedLanes},
@@ -24,8 +26,8 @@ use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_city::collide::{QUAY, World as Solids};
 use oc_contract::{
     Act, Alarm, Attack, Body, Clock, Crime, Dead, Dice, Effect, Fired, Fx, GetIn, GetOut, GiveWeapon, Held, Hurt, Keeper, MakeCar,
-    MakePerson, Motion, Notice, OffRoad, Person, Phase, PlaySound, Player, Pressed, Role, Say, Seated, Setback, Teleport, Town, Vehicle,
-    Wanted,
+    MakePerson, Motion, Notice, OffRoad, Person, Phase, PlaySound, Player, Pressed, Role, Say, Seated, Setback, Spoken, Teleport, Town,
+    Vehicle, Wanted,
 };
 
 /// The name in `Owner`.
@@ -127,6 +129,9 @@ struct Folk {
 struct CarSeen {
     who: Entity,
     plan: Plan,
+    /// The ground under it, and how high its roof is over that.
+    y: f32,
+    high: f32,
     velocity: Vec2,
     keeper: Keeper,
 }
@@ -165,6 +170,8 @@ struct Standing {
 #[derive(Resource)]
 struct Police {
     roads: roads::Roads,
+    /// Kerbside parking.
+    strips: Vec<(Vec2, Vec2)>,
     loaded: bool,
     dice: Dice,
     level: Level,
@@ -175,6 +182,8 @@ struct Police {
     /// The suspect attacked the police with a weapon: they shoot whatever the stars say.
     hostile: bool,
     shot_at: f64,
+    /// What the suspect stole last.
+    loot: Loot,
     surrender: bool,
     arrest: Option<Arrest>,
     /// Since when the cuffs are on.
@@ -186,6 +195,8 @@ struct Police {
     tips: Vec<Tip>,
     /// Criminals in cuffs.
     jailed: Vec<Entity>,
+    /// Where officers step aside to, so that no two go to the same place.
+    asides: Vec<(Entity, Vec2)>,
     block: Option<Standing>,
     blocks_made: u32,
     next_block: f64,
@@ -217,6 +228,7 @@ impl Default for Police {
     fn default() -> Police {
         Police {
             roads: roads::Roads::default(),
+            strips: vec![],
             loaded: false,
             dice: Dice(0x9011CE),
             level: Level::default(),
@@ -226,6 +238,7 @@ impl Default for Police {
             cars: vec![],
             hostile: false,
             shot_at: f64::NEG_INFINITY,
+            loot: Loot::Car,
             surrender: false,
             arrest: None,
             busted: None,
@@ -234,6 +247,7 @@ impl Default for Police {
             cases: vec![],
             tips: vec![],
             jailed: vec![],
+            asides: vec![],
             block: None,
             blocks_made: 0,
             next_block: 0.0,
@@ -307,6 +321,13 @@ struct Unit {
     since: f64,
     goal: Vec2,
     planned_at: f64,
+    /// Where on its path it is going to stop, and when to look for such a place again.
+    park: Option<park::Place>,
+    park_at: f64,
+    /// It waits this much further outside the army's fight, as there was no place.
+    further: f32,
+    /// How far from the errand the crew got out.
+    left_at: f32,
     /// Where it searches, and until when.
     search: Option<(Vec2, f64)>,
     eye: Sighting,
@@ -314,6 +335,22 @@ struct Unit {
     look_at: f64,
     noise_at: f64,
     free_since: f64,
+}
+
+impl Unit {
+    /// It stands where it wanted to stop.
+    fn parked(&self) -> bool {
+        self.speed.abs() < 0.6 && self.park.is_some_and(|q| self.go.s > q.s - 2.5)
+    }
+}
+
+/// A place to the side with a clear line of fire.
+#[derive(Clone, Copy, Debug)]
+struct Aside {
+    to: Vec2,
+    /// Where the suspect was then.
+    from: Vec2,
+    since: f64,
 }
 
 /// On an officer.
@@ -330,6 +367,9 @@ struct Cop {
     down_until: f64,
     /// At a roadblock: where to stand until the suspect is near.
     post: Option<Vec2>,
+    aside: Option<Aside>,
+    /// When to look for a clear line again.
+    aside_at: f64,
     weapon: &'static str,
     /// The next request to core, so that it is not asked every frame.
     ask_at: f64,
@@ -350,6 +390,8 @@ impl Cop {
             look_at: 0.0,
             down_until: 0.0,
             post,
+            aside: None,
+            aside_at: 0.0,
             weapon: "",
             ask_at: 0.0,
             goal: None,
@@ -383,19 +425,27 @@ struct Out<'w> {
 }
 impl Out<'_> {
     fn radio(&mut self, text: &str) {
-        self.say.write(Say { who: "Dispatch".into(), text: text.into(), seconds: 3.5 });
+        self.say.write(Say { who: "Dispatch".into(), text: text.into(), seconds: 3.5, kind: Spoken::Street });
         self.sound.write(PlaySound { name: "scanner".into(), at: None, volume: 1.0, pitch: 1.0 });
     }
     fn shout(&mut self, text: &str) {
-        self.say.write(Say { who: "Officer".into(), text: text.into(), seconds: 2.0 });
+        self.say.write(Say { who: "Officer".into(), text: text.into(), seconds: 2.0, kind: Spoken::Street });
     }
-    /// Over the radio or the loudspeaker of the helicopter.
+    /// What the suspect has to do at once, or is shot at.
+    fn order(&mut self, text: &str) {
+        self.say.write(Say { who: "Officer".into(), text: text.into(), seconds: 2.0, kind: Spoken::Warning });
+    }
+    /// Over the radio of the helicopter.
     fn air(&mut self, text: impl Into<String>) {
-        self.say.write(Say { who: "Air unit".into(), text: text.into(), seconds: 3.0 });
+        self.say.write(Say { who: "Air unit".into(), text: text.into(), seconds: 3.0, kind: Spoken::Street });
+    }
+    /// Over its loudspeaker, to the suspect.
+    fn hail(&mut self, text: &str) {
+        self.say.write(Say { who: "Air unit".into(), text: text.into(), seconds: 3.0, kind: Spoken::Warning });
     }
     /// Over the loudspeaker of a patrol boat.
     fn loud(&mut self, text: &str) {
-        self.say.write(Say { who: "Patrol boat".into(), text: text.into(), seconds: 3.5 });
+        self.say.write(Say { who: "Patrol boat".into(), text: text.into(), seconds: 3.5, kind: Spoken::Warning });
     }
     fn fx(&mut self, kind: Fx, at: Vec3, way: Vec3, size: f32) {
         self.effect.write(Effect { kind, at, way, size });
@@ -450,10 +500,10 @@ fn make_unit(
         let stand = post.unwrap_or(at + side);
         let stand = Vec3::new(stand.x, 0.0, stand.y);
         out.make_person.write(MakePerson { entity: who, owner: POLICE, role: Role::Officer, seed: p.dice.roll(), at: stand, yaw });
-        commands.entity(who).insert(Cop::new(p.count, car, seat, post));
+        commands.entity(who).try_insert(Cop::new(p.count, car, seat, post));
         people.push(who);
     }
-    commands.entity(car).insert(Unit {
+    commands.entity(car).try_insert(Unit {
         number,
         duty,
         crew: people,
@@ -464,6 +514,10 @@ fn make_unit(
         since: now,
         goal: at,
         planned_at: 0.0,
+        park: None,
+        park_at: 0.0,
+        further: 0.0,
+        left_at: 0.0,
         search: None,
         eye: Sighting::new(Eye::Car),
         clear: false,
@@ -503,6 +557,7 @@ fn observe(
     }
     if !p.loaded {
         p.loaded = true;
+        p.strips = town.city.parking.iter().map(|s| (s.from.into(), s.to.into())).collect();
         let text = std::fs::read_to_string(town.folder.join("graph.json")).map_err(|e| e.to_string());
         match text.and_then(|t| roads::Roads::parse(&t)) {
             Ok(roads) => p.roads = roads,
@@ -515,6 +570,8 @@ fn observe(
     p.cars.extend(there.map(|(who, body, car)| CarSeen {
         who,
         plan: Plan { at: flat(body.at), yaw: body.yaw, half: Vec2::new(body.half.x, body.half.z) },
+        y: body.at.y,
+        high: body.half.y * 2.0,
         velocity: flat(body.velocity),
         keeper: car.keeper,
     }));

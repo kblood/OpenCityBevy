@@ -170,11 +170,13 @@ pub fn command(
                     }
                 }
                 Task::Block => {
-                    if super::extras::block_road(&mut commands, &mut out, p, &town.solids, view, group.vehicles, now) {
+                    // A roadblock is of no use against somebody out on the water.
+                    let wet = p.spot.y < crate::SEA / 2.0;
+                    if !wet && super::extras::block_road(&mut commands, &mut out, p, &town.solids, view, group.vehicles, now) {
                         out.radio(group.words);
                         p.hunt.sent();
                         p.column = (0, None);
-                    } else if now - since > TRIES {
+                    } else if now - since > if wet { TRIES / 4.0 } else { TRIES } {
                         p.hunt.sent();
                         p.column = (0, None);
                     }

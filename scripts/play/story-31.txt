@@ -1,0 +1,66 @@
+# Missions 31 and 32: the army truck to the front door, the lobby, the lift, the vault, the last door, and the Ledger burns.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+hour 5
+mission the-ledger completion-day/lobby dead-air/tess
+wait 2
+shot start
+onto 100 army truck round
+board army_truck 30
+wait 1
+taxi 453 40 5 9
+taxi 453 9 6 9
+taxi 490 10.6 5 7
+hold space 2
+reach 5 front door
+shot front
+out
+onto 60 lift to the 30th
+wait 1
+shot lobby
+prowl sawgrass-tower/lift_hall
+reach 5 out of the vault
+shot lift-hall
+prowl sawgrass-tower/heart
+tap e
+reach 15 alarm is on
+shot vault
+prowl sawgrass-tower/last_door run
+reach 5 cover her
+shot last-door
+reach 60 go in to lucian
+prowl sawgrass-tower/office
+wait 8
+shot fairweather
+won 80
+# 32 goes on by itself.
+reach 15 last page
+wait 5
+shot last-page
+until menu 70
+wait 1
+shot choice
+choose burn it
+reach 5 flower pot
+prowl sawgrass-tower/flower_pot
+wait 3
+shot burning
+reach 15 down to the street
+prowl sawgrass-tower/service_door run
+onto 30 away from the tower
+shot street
+board linden_saloon 30
+bring -560 -320 0
+until nostars 200
+reach 10 diner
+bring 60 131.5 90
+hop 60 behind the counter
+walk 101 146
+shot diner
+won 90
+wait 3
+shot end
+state

@@ -10,7 +10,7 @@ use bevy::{
     window::{ExitCondition, PresentMode, WindowResolution},
     winit::WinitPlugin,
 };
-use opencity_bevy::{bot, game, headless, play, smoke, stage, start, window_check};
+use opencity_bevy::{bot, faults, game, headless, play, smoke, stage, start, window_check};
 use std::{path::PathBuf, process::ExitCode, time::Duration};
 
 fn main() -> ExitCode {
@@ -46,6 +46,8 @@ fn main() -> ExitCode {
         .unwrap_or(if offscreen { UVec2::new(1920, 1080) } else { UVec2::new(1280, 720) });
 
     let mut app = App::new();
+    // First of all, so that it holds for the drawing side as well.
+    app.set_error_handler(faults::handle);
     let automatic = bare || offscreen || hidden.is_some() || flag("--bot");
     if bare {
         start::add_bare(&mut app, &assets, number("--threads", 3.0).clamp(1.0, 64.0) as usize);
@@ -108,7 +110,7 @@ fn main() -> ExitCode {
         Err(cause) => {
             let text = cause.downcast_ref::<String>().map(String::as_str).or(cause.downcast_ref::<&str>().copied());
             if bare {
-                let report = serde_json::json!({ "schema": "opencity-bevy.headless.v1", "pass": false, "seed": seed, "panic": text });
+                let report = serde_json::json!({ "schema": "opencity-bevy.headless.v1", "pass": false, "seed": seed, "panic": text, "engineFaults": faults::report() });
                 println!("{report:#}");
             }
             ExitCode::from(101)

@@ -1,0 +1,50 @@
+# Mission 11, High Water: the speedboat, buoys and crates against a rival. The player dies on the way and tries again.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+mission high-water
+wait 2
+shot start
+onto 60 red speedboat
+place 645.4 56 0
+board skerry_speedboat 20
+reach 5 four buoys
+sail 690 30 9
+shot buoy
+sail 740 -40 9
+sail 810 20 9
+sail 745 110 9
+reach 5 three crates
+shot crates
+sail 820 170 6
+# Death on the water, and the second try from this goal.
+die
+lost 10
+shot died
+until alive 40
+guard
+again
+reach 10 three crates
+shot again
+sail 820 170 6
+sail 900 60 6
+sail 960 -70 6
+reach 5 back to the pontoon
+sail 647 60 5 stop
+reach 5 mara on the quay
+shot pontoon
+out
+wait 2
+state
+walk 633 55
+walk 621 55
+walk 610 55
+onto 40 open a crate
+wait 4
+shot crate
+won 60
+wait 3
+shot paid
+state

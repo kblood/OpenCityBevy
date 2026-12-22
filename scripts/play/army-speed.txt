@@ -1,4 +1,5 @@
-# The frame time at five stars, as soon as the first soldiers are there. Played by scripts/smoke.mjs; army-frames.txt is the long one.
+# The frame time at five stars, as soon as the first soldiers are there, and then a look at one of them. Played by scripts/smoke.mjs;
+# army-frames.txt is the long one.
 hour 14
 weather clear
 guard
@@ -8,4 +9,9 @@ stars 5
 roam 120 soldier
 frames 8 five-stars
 shot five-stars
+# They come to wherever somebody is seen, so one is near again soon.
+roam 60 soldier
+near soldier 8
+gaze soldier 0.8
+shot soldier
 state

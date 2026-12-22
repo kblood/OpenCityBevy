@@ -1,0 +1,45 @@
+# Mission 29, Reserve Duty, the loud way: a shot inside the depot, five stars, and out with their truck.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+give pistol 60
+mission reserve-duty
+wait 2
+shot start
+onto 100 drive the laundry van
+board tolvan_box 40
+taxi -8 592 4 6
+taxi 4 601 4 6
+shot gate
+taxi 54 601 4 7
+hold space 2
+reach 5 take a pass
+out
+fire 1.5
+wait 2
+shot alarm
+walk 66 586
+walk 76 569.5
+wait 1
+walk 88 582
+walk 94 594
+walk 100.5 606.5
+reach 5 beside the parked
+board army_truck 40
+reach 10 five stars
+shot five-stars
+taxi 58 601 5 8
+taxi 10 601 6 12
+state
+shot out
+bring -560 -320 0
+until nostars 200
+reach 10 hide the truck
+hop 90 phone
+shot hidden
+won 60
+wait 3
+shot paid
+state

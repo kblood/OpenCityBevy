@@ -17,6 +17,8 @@ const BACK_OFF: f32 = 2.6;
 /// How far beside the path it passes things.
 const PASS: f32 = 3.2;
 const PASS_LENGTH: f32 = 22.0;
+/// It pulls in to the kerb over this distance.
+const PULL_IN: f32 = 12.0;
 
 /// What to do this frame. `curve` is 1/radius, positive to the left (growing yaw).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -32,6 +34,8 @@ pub struct Follower {
     pub s: f32,
     /// Metres to the right of the path, to pass something or not to drive in file.
     pub side: f32,
+    /// Where it stops at the side of the road: metres along the path, and to the right of it.
+    pub kerb: Option<(f32, f32)>,
     /// Metres still to drive beside the path.
     beside: f32,
     waiting: f32,
@@ -46,13 +50,21 @@ pub fn stopping(room: f32) -> f32 {
 
 impl Follower {
     pub fn set(&mut self, path: Path) {
-        (self.path, self.s) = (path, 0.0);
+        (self.path, self.s, self.kerb) = (path, 0.0, None);
     }
     pub fn left(&self) -> f32 {
         self.path.length() - self.s
     }
     pub fn backing(&self) -> bool {
         self.backing > 0.0
+    }
+    /// Metres to the right of the path at `s` on the way in to the kerb.
+    pub fn pull(&self, s: f32) -> f32 {
+        self.kerb.map_or(0.0, |(at, side)| side * (1.0 - (at - s) / PULL_IN).clamp(0.0, 1.0))
+    }
+    /// Has been stuck a moment ago.
+    pub fn tried(&self) -> bool {
+        self.passes > 0
     }
     /// Has been stuck several times on the way.
     pub fn hopeless(&self) -> bool {
@@ -77,7 +89,7 @@ impl Follower {
         let look = if self.side == 0.0 { 3.5 + speed.abs() * 0.55 } else { 2.5 + speed.abs() * 0.4 }.clamp(4.0, 16.0);
         let (point, along) = self.path.sample((self.s + look).min(self.path.length()));
         // The offset fades out at the end, where the car stops.
-        let aim = point + right(along) * self.side * (left / 12.0).clamp(0.0, 1.0);
+        let aim = point + right(along) * (self.side * (left / 12.0).clamp(0.0, 1.0) + self.pull(self.s + look));
         let turn = wrap(yaw_of(aim - at) - yaw);
         let reach = at.distance(aim).max(1.0);
         let curve = if turn.abs() > 1.5 { turn.signum() / TURN_RADIUS } else { 2.0 * turn.sin() / reach };
@@ -119,6 +131,10 @@ impl Follower {
         self.side = if self.passes % 4 < 2 { PASS } else { -PASS };
         self.beside = PASS_LENGTH;
         self.passes += 1;
+    }
+    /// Goes round a car that has pulled over `far` metres ahead, without stopping first.
+    pub fn overtake(&mut self, far: f32) {
+        (self.side, self.beside) = (-PASS * 0.85, far + 12.0);
     }
     pub fn fresh(&mut self) {
         (self.passes, self.waiting, self.side) = (0, 0.0, 0.0);
@@ -162,6 +178,22 @@ mod tests {
         assert!((15.0..45.0).contains(&seconds), "{seconds} s");
         assert!(off < 2.2, "{off} m beside the path");
         assert!((7.0..11.0).contains(&car.left()));
+    }
+
+    #[test]
+    fn it_pulls_in_to_the_kerb_and_stops_there() {
+        let mut car = Follower::default();
+        car.set(Path::new([Vec2::ZERO, Vec2::new(0.0, 100.0)]));
+        // To the right is where x falls.
+        for side in [0.6, 2.9] {
+            car.kerb = Some((80.0, side));
+            let (mut at, mut yaw, mut speed) = (Vec2::ZERO, 0.0f32, 0.0);
+            for _ in 0..60 * 20 {
+                let order = car.steer(at, yaw, speed, 18.0, 20.0, 100.0, 1.0 / 60.0);
+                (at, yaw, speed) = roll(at, yaw, speed, order, 1.0 / 60.0);
+            }
+            assert!((at - Vec2::new(-side, 80.0)).length() < 0.7 && yaw.abs() < 0.2, "at {at}, heading {yaw}");
+        }
     }
 
     #[test]
