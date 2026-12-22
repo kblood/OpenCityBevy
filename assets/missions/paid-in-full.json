@@ -14,14 +14,14 @@
   "after": ["quay-credit-job", "shallow-end", "ground-school"],
   "start": "shop-diner-1-door",
   "people": {
-    "mara": { "name": "Mara", "seed": 4301, "at": [104.0, 146.0], "yaw": 3.1416, "does": "waits" },
+    "mara": { "name": "Mara", "seed": 4301, "at": [104.4, 150.6], "yaw": 3.1416, "does": "waits" },
     "tess": { "name": "Tess", "seed": 4501, "at": [100.5, 151.0], "yaw": 3.1416, "does": "waits" },
-    "odo": { "name": "Odo", "seed": 4701, "at": [95.0, 145.0], "yaw": 1.5708, "does": "waits" },
-    "lem": { "name": "Lem", "seed": 4702, "at": [97.0, 145.0], "yaw": -1.5708, "does": "waits" },
-    "pax": { "name": "Pax", "seed": 4401, "at": [93.0, 150.0], "yaw": 1.5708, "does": "waits" },
-    "birdie": { "name": "Birdie", "seed": 4403, "at": [95.0, 150.5], "yaw": -1.5708, "does": "waits" },
-    "iona": { "name": "Iona", "seed": 4101, "at": [109.0, 150.0], "yaw": -1.5708, "does": "waits" },
-    "neri": { "name": "Neri", "seed": 4201, "at": [109.5, 144.0], "yaw": 3.1416, "does": "waits" }
+    "odo": { "name": "Odo", "seed": 4701, "at": [97.0, 146.6], "yaw": 0.0, "does": "waits" },
+    "lem": { "name": "Lem", "seed": 4702, "at": [97.0, 148.4], "yaw": 3.1416, "does": "waits" },
+    "pax": { "name": "Pax", "seed": 4401, "at": [104.8, 145.2], "yaw": 0.0, "does": "waits" },
+    "birdie": { "name": "Birdie", "seed": 4403, "at": [104.8, 146.8], "yaw": 3.1416, "does": "waits" },
+    "iona": { "name": "Iona", "seed": 4101, "at": [98.2, 143.0], "yaw": -1.5708, "does": "waits" },
+    "neri": { "name": "Neri", "seed": 4201, "at": [96.7, 143.0], "yaw": 1.5708, "does": "waits" }
   },
   "cars": {
     "hatch": { "name": "Tess's hatchback", "model": "mote_hatch", "paint": "#b5563c", "at": [112.0, 134.9], "yaw": 1.5708 }
@@ -37,7 +37,7 @@
         "Remy: You tore it up. Just like that?",
         "Mara: I said you would owe me nothing. You owe me nothing. Is there pie?"
       ] },
-    { "goal": "collect", "at": [[99.5, 146.5], [104.0, 148.0], [108.0, 146.0], [94.0, 148.6]], "radius": 1.6, "needs": ["tess"],
+    { "goal": "collect", "at": [[99.0, 147.0], [103.0, 146.6], [102.6, 151.4], [98.2, 151.0]], "radius": 1.6, "needs": ["tess"],
       "text": "Carry the plates to the tables.",
       "says": ["Tess: You own a diner again! So carry something! Four plates, and mind the pie."] },
     { "goal": "talk", "with": ["odo", "lem"], "radius": 5.0, "text": "Sit down with Odo and Lem.",

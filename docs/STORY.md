@@ -230,7 +230,7 @@ Mara's bookkeeper ran with a ledger. His car stands at the pumps, his guard at t
 **19. Getaway Arithmetic.** Pax. Put a hatchback in the yard in Ledger Heights and a black Skarv, whose keys hang in the Courtesy's Car Barn, on the quay. Then drive the way in time.
 **Turn:** Pax opens an envelope for the first time, and finds the notice of a neighbour. It ends in the sea.
 
-**20. The Quay Credit Job. Heist one.** Iona's plan, your approach. *Quiet:* empty the vault while the guard sings at the other end of the hall. *Loud:* park the truck across the door and hold the hall while Iona counts aloud. Then the yard, the quay, two changes of car and **four stars with roadblocks**. Iona takes the bus.
+**20. The Quay Credit Job. Heist one.** Iona's plan, your approach. *Quiet:* empty the vault while the guard sings outside at the corner. *Loud:* park the truck across the door and hold the hall while Iona counts aloud. Then the yard, the quay, two changes of car and **four stars with roadblocks**. Iona takes the bus.
 **Turn:** Iona leaves half of the money. She wants the files. *Her invoice has a line for "unforeseen heroics", and next to it lies a blue bag with $21,400.*
 
 **21. Paid in Full.** The Marrow Diner. Everyone you met is there. Pay Mara the debt; she tears up the paper. Carry plates, sit down with your friends, the best evening of the story. Then drive Tess home, and put the loan next to the pages from mission 2.
