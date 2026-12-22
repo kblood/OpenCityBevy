@@ -6,7 +6,7 @@ use crate::{
     art::{Atlas, Sprite},
     look::smooth,
     mesh::{Paint, Shape, code, rgb},
-    wants::SPOTS,
+    wants::{Beam, SPOTS},
 };
 use glam::{Vec2, Vec3, Vec4};
 
@@ -565,11 +565,46 @@ fn line(out: &mut Shape, eye: Vec3, a: Vec3, b: Vec3, half: f32, uv: [f32; 4], p
     }
 }
 
+/// A beam is drawn in so many pieces.
+const BEAM: usize = 8;
+
 /// A soft shine at a lamp, drawn a little towards the eye so that the lamp does not cover it.
 pub fn halo(out: &mut Shape, eye: Vec3, at: Vec3, half: f32, colour: [u8; 3], solid: f32, axes: [Vec3; 2], atlas: &Atlas) {
     let near = at + (eye - at).normalize_or_zero() * 0.2;
     let paint = Paint { colour, code: code::GLOW, extra: 0 }.solid(solid);
     out.sprite(near, axes[0] * half, axes[1] * half, atlas.sprite(Sprite::Halo), paint);
+}
+
+/// How strongly a beam shines into an eye: 0 beside it, 1 where it points nearly there; also from below, at the foot of a pier.
+pub fn dazzles(beam: &Beam, eye: Vec3) -> f32 {
+    let to = (eye - beam.at).normalize_or_zero();
+    ((to.dot(beam.way) - 0.90) / 0.07).clamp(0.0, 1.0)
+}
+
+/// A beam in the air, softer towards its sides and its end, and the flash of its lamp when it points at the eye.
+pub fn beam(out: &mut Shape, eye: Vec3, beam: &Beam, solid: f32, axes: [Vec3; 2], atlas: &Atlas) {
+    let [_, r, g, b] = beam.colour.to_be_bytes();
+    let flash = dazzles(beam, eye) * solid;
+    if flash > 0.05 {
+        // Before the glass, which would hide it.
+        let before = beam.at + (eye - beam.at).normalize_or_zero() * beam.glass;
+        halo(out, eye, before, 1.2 + eye.distance(beam.at) * 0.012, [r, g, b], flash, axes, atlas);
+    }
+    let paint = Paint { colour: [r, g, b], code: code::GLOW, extra: 0 };
+    // The upper half of the soft shine, drawn out: full at the lamp, nothing at the end.
+    let [u0, v0, u1, v1] = atlas.sprite(Sprite::Halo);
+    let edge = |i: usize| {
+        let share = i as f32 / BEAM as f32;
+        let middle = beam.at + beam.way * (beam.glass + beam.long * share);
+        let side = beam.way.cross(middle - eye).normalize_or_zero() * (0.7 + 0.05 * beam.long * share);
+        (middle, side, (v0 + v1) / 2.0 + (v0 - v1) / 2.0 * share)
+    };
+    for i in 0..BEAM {
+        let ((a, s, va), (b, t, vb)) = (edge(i), edge(i + 1));
+        // No wall of light where it goes past close by the eye.
+        let near = ((a.distance(eye).min(b.distance(eye)) - 3.0) / 14.0).clamp(0.0, 1.0);
+        out.quad([a - s, a + s, b + t, b - t], Vec3::Y, [u0, vb, u1, va], paint.solid(solid * 0.6 * near));
+    }
 }
 
 /// The light a car's lamps throw on the road ahead of it.

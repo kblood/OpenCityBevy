@@ -324,6 +324,27 @@ mod tests {
     }
 
     #[test]
+    fn bought_stripes_cover_the_ones_from_the_works() {
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+        let skin = read_skin(&crate::game::car_file(&assets, "brannock_muscle", "png")).unwrap();
+        let wide = facts::of("brannock_muscle").size.x;
+        // The view from above: 42 rows from one side to the other, below the 42 rows of the side view.
+        let mut rows = 0;
+        for y in 0..42 {
+            let row = &skin[(42 + y) * 128 * 4..(43 + y) * 128 * 4];
+            if row.chunks_exact(4).any(|p| p[3] == 200) {
+                rows += 1;
+                let x = ((y as f32 + 0.5) / 42.0 - 0.5) * wide;
+                let up = |x: f32, z: f32| [x, 1.0, z, 0.0, 1.0, 0.0, 0.0, 0.0];
+                let bit = [up(x, 0.0), up(x, 0.01), up(x + 0.001, 0.0)];
+                let frame = Frame { size: Vec3::new(wide, 1.4, 4.8), z: [-2.4, 2.4], belly: 0.2, belt: 0.9, bike: false, open: false };
+                assert!(coat(&bit, &frame, 2).iter().all(|t| t.1), "row {y} at {x}");
+            }
+        }
+        assert_eq!(rows, 10, "two stripes");
+    }
+
+    #[test]
     fn a_car_without_tuning_is_as_before() {
         assert_eq!(glass_and_drop((None, None)), (0, 0.0));
         let dark = Tuned(Tune { windows: 2, suspension: 3, ..Tune::default() });

@@ -8,7 +8,7 @@ use crate::{
     roads::{Arm, Link, Roads, street_name},
     signals::{self, Shows},
     signs,
-    wants::{BLOCK, Junction, Lamp, Light, SPOTS, Walk},
+    wants::{BLOCK, Beam, Junction, Lamp, Light, SPOTS, Walk},
     weather::{Kind, Skies},
 };
 use glam::{Vec2, Vec3, Vec4};
@@ -267,6 +267,26 @@ fn rain_splashes_outside_only_and_the_best_lights_are_kept() {
     let many: Vec<Spot> = (1..12).map(|i| Spot::now(Vec3::X * i as f32 * 10.0, 8.0, Vec3::ONE)).collect();
     let kept = pool.spots(Vec3::ZERO, &many);
     assert_eq!(kept.map(|s| s[0].x), [10.0, 20.0, 30.0, 40.0]);
+}
+
+#[test]
+fn a_beam_is_seen_from_the_side_and_flashes_only_into_the_eye() {
+    let atlas = art::Faces::default().pack();
+    let beam = Beam { at: Vec3::Y * 24.0, glass: 1.5, way: Vec3::X, long: 130.0, colour: 0xfff2c4 };
+    let seen = |eye: Vec3| {
+        let mut out = Shape::default();
+        fx::beam(&mut out, eye, &beam, 1.0, [Vec3::X, Vec3::Y], &atlas);
+        out
+    };
+    let beside = seen(Vec3::new(0.0, 2.0, 60.0));
+    // It begins at the glass and ends where it is no longer seen.
+    let along = |f: fn(f32, f32) -> f32, from: f32| beside.at.iter().map(|p| p[0]).fold(from, f);
+    assert!((along(f32::min, 999.0) - 1.5).abs() < 0.1 && (along(f32::max, 0.0) - 131.5).abs() < 0.1);
+    assert!(beside.at.iter().all(|p| (p[1] - 24.0).abs() < 8.0));
+    // One picture more where it points at somebody, and none that hides the view there.
+    let into = seen(Vec3::new(90.0, 20.0, 0.0));
+    assert_eq!(into.quads(), beside.quads() + 1);
+    assert_eq!((fx::dazzles(&beam, Vec3::new(0.0, 2.0, 60.0)), fx::dazzles(&beam, Vec3::new(90.0, 24.0, 0.0))), (0.0, 1.0));
 }
 
 #[test]

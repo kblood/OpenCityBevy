@@ -44,8 +44,9 @@ wait 2
 reads 5 Ferry
 state
 shot 10-landing
+# Where the prompt offers it, this waits for the next one.
 tap e
-reads 60 E  Ferry to
+reads 75 E  Ferry to
 shot 11-ferry-lies-here
 # With the police after them nobody gets a ride.
 stars 1

@@ -1,0 +1,28 @@
+# Small wild animals, fifth part: deer on an outer street and drivers who wait, then the panther far off. 2 minutes.
+#   node scripts/smoke.mjs --play scripts/play/wildlife-dusk.txt --limit 260 --out test-results/wildlife-dusk
+wait 2
+tap backspace 3
+title off
+weather clear
+guard
+cash 500
+hour 20
+place -600 -140 0
+wait 3
+shot 41-outer-street-at-dusk
+# In the middle of the street: the cars stop, and drive on when they have gone.
+wildlife put deer 14
+wait 2
+wildlife deer
+shot 42-deer-on-the-street
+wait 6
+shot 43-drivers-wait
+wait 10
+shot 44-traffic-flows-again
+state
+# A long look into the dusk.
+hour 19.4
+place -1300 300 270
+wait 50
+wildlife panther
+shot 45-panther-far-off

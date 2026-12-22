@@ -31,11 +31,21 @@ const RED: u32 = 0xb8402f;
 const NAVY: u32 = 0x25365e;
 const AMBER: u32 = 0xe8a93a;
 
-/// Which way a sign looks.
+/// Which way a sign looks: to +z, to -x, or to -z.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Side {
+pub enum Side {
     South,
     West,
+    North,
+}
+impl Side {
+    fn way(self) -> Vec2 {
+        match self {
+            Side::South => Vec2::Y,
+            Side::West => Vec2::NEG_X,
+            Side::North => Vec2::NEG_Y,
+        }
+    }
 }
 
 struct Kit {
@@ -63,7 +73,7 @@ impl Kit {
         let (w, h) = (font::width(text) as f32 * dot, 5.0 * dot);
         let edge = dot * 1.6;
         let size = |long: f32, high: f32, thick: f32| match side {
-            Side::South => (long, high, thick),
+            Side::South | Side::North => (long, high, thick),
             Side::West => (thick, high, long),
         };
         self.put(middle, foot, size(w + 2.0 * edge, h + 2.0 * edge, 0.1), board);
@@ -74,6 +84,7 @@ impl Kit {
                 + match side {
                     Side::South => Vec2::new(along, 0.07),
                     Side::West => Vec2::new(-0.07, along),
+                    Side::North => Vec2::new(-along, -0.07),
                 };
             self.paint(at, foot + edge + (4 - row) as f32 * dot, size(long as f32 * dot, dot, 0.05), ink);
         }
@@ -247,11 +258,12 @@ fn pier(i: usize) -> Vec<Block> {
     let p = &PIERS[i];
     let mut k = Kit::new(p.at.y);
     k.put(p.sign, 0.0, (0.1, 1.5, 0.1), WOOD);
-    k.sign("FISHING", p.sign + Vec2::Y * 0.1, 1.3, 0.035, Side::South, NAVY, WHITE);
+    let way = p.side.way();
+    k.sign("FISHING", p.sign + way * 0.1, 1.3, 0.035, p.side, NAVY, WHITE);
     // Rods to lend lean on it, over a bucket.
-    k.add(p.sign + Vec2::new(0.12, -0.12), 0.0, (0.03, 2.1, 0.03), 0.4, DARK, false);
-    k.add(p.sign + Vec2::new(-0.12, -0.12), 0.0, (0.03, 1.9, 0.03), 0.9, WOOD, false);
-    k.put(p.sign + Vec2::new(0.0, -0.28), 0.0, (0.26, 0.28, 0.26), 0x3f78a8);
+    k.add(p.sign - way * 0.12 + way.perp() * 0.12, 0.0, (0.03, 2.1, 0.03), 0.4, DARK, false);
+    k.add(p.sign - way * 0.12 - way.perp() * 0.12, 0.0, (0.03, 1.9, 0.03), 0.9, WOOD, false);
+    k.put(p.sign - way * 0.28, 0.0, (0.26, 0.28, 0.26), 0x3f78a8);
     k.out
 }
 

@@ -7,12 +7,13 @@ guard
 mission house-contents contents-insured/front hired-hands/bastian the-way-home/road
 wait 2
 shot start
+tap e
 onto 60 movers' van
 board dray_box 40
 onto 60 walk in at the front
 out
 shot front
-prowl show-home/heart
+prowl show-home/heart run
 tap e
 reach 20 wire behind the painting
 shot painting
@@ -31,8 +32,9 @@ onto 60 get to the skarv
 board skarv_gt 40
 reach 10 shake off the guards
 shot guards-behind
-onto 240 crane's garage
-onto 90 call crane
+# Set down before the Corridor, with the guards' car left behind in Alderbank.
+hop 90 crane's garage
+hop 60 call crane
 shot garage
 won 90
 wait 3
