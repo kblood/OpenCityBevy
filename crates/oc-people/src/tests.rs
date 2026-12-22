@@ -62,9 +62,17 @@ pub(crate) fn town() -> (Streets, World) {
     }
     // A bench in the middle of a pavement, right beside the walk line.
     boxes.push(Obb::new(Vec3::new(35.0, 0.42, 8.75), Vec3::new(1.8, 0.85, 0.6), 0.0, 0.0, Solid::Solid));
+    // A bus stop on another one: walls at the back and at both ends.
+    let stop = Vec3::new(110.0, 1.2, 61.3);
+    boxes.push(Obb::new(stop - Vec3::Z * 0.9, Vec3::new(4.2, 2.4, 0.08), 0.0, 0.0, Solid::Solid));
+    for side in [-2.1, 2.1] {
+        boxes.push(Obb::new(stop + Vec3::new(side, 0.0, -0.17), Vec3::new(0.08, 2.4, 1.45), 0.0, 0.0, Solid::Solid));
+    }
     let mut streets = Streets::build(nodes, &lines, roads.collect(), &signals);
     streets.benches.push(Bench { at: Vec2::new(35.0, 8.75), y: 0.0, front: Vec2::Y });
-    (streets, World::from_boxes(boxes))
+    let solids = World::from_boxes(boxes);
+    streets.shelters.push(Shelter::new(Vec2::new(stop.x, stop.z), Vec2::Y, 0.0, &solids));
+    (streets, solids)
 }
 
 /// Straight to the log, also when the test passes.
@@ -78,6 +86,7 @@ struct Sim {
     crowd: Crowd,
     now: f64,
     hour: f32,
+    rain: f32,
     cars: Vec<Car>,
     player: Player,
     lamps: Vec<Option<[Lamp; 2]>>,
@@ -87,7 +96,18 @@ impl Sim {
     fn new() -> Sim {
         let (streets, solids) = town();
         let player = Player { id: HERO, at: Vec2::new(35.0, -9.0), on_foot: false, ..Default::default() };
-        Sim { streets, solids, crowd: Crowd::default(), now: 0.0, hour: 12.0, cars: vec![], player, lamps: vec![], deeds: vec![] }
+        Sim {
+            streets,
+            solids,
+            crowd: Crowd::default(),
+            now: 0.0,
+            hour: 12.0,
+            rain: 0.0,
+            cars: vec![],
+            player,
+            lamps: vec![],
+            deeds: vec![],
+        }
     }
     /// Somebody of this sort (and nerve) on the pavement nearest to `at`.
     fn add(&mut self, at: Vec2, fits: impl Fn(&Mind) -> bool, criminal: bool) -> Id {
@@ -122,7 +142,7 @@ impl Sim {
         let scene = Scene {
             now,
             hour: self.hour,
-            rain: 0.0,
+            rain: self.rain,
             solids: &self.solids,
             cars: &self.cars,
             others: if self.player.on_foot { &others } else { &[] },
@@ -688,6 +708,8 @@ fn the_real_city() {
     let solids = World::from_city(&city);
     let streets = Streets::read(&folder, &city, &solids).unwrap();
     note(format!("{} links, {} crossings, {} benches", streets.links.len(), streets.crossings.len(), streets.benches.len()));
+    let roomy = streets.shelters.iter().filter(|s| s.places.len() > 4 && streets.on_road(s.at + s.front * 4.0, 0.0)).count();
+    assert!(roomy >= 15, "{roomy} of {} bus stops can be used", streets.shelters.len());
     assert!(streets.links.len() > 2000 && streets.benches.len() > 40);
     let at = Vec2::new(city.spawn[0], city.spawn[2]);
     let mut s = Sim { streets, solids, ..Sim::new() };
@@ -713,4 +735,200 @@ fn the_real_city() {
     note(format!("{} people; frames in the road {astray_for}, stuck {stuck}, inside {inside}", s.crowd.minds.len()));
     assert!(s.crowd.minds.len() > 80);
     assert!(astray_for < 200 && stuck < 200);
+}
+
+// ---- small life ---------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn others_join_two_who_talk() {
+    let mut s = Sim::new();
+    s.player.at = Vec2::new(30.0, -9.0);
+    let ids: Vec<Id> = [30.0, 31.2, 32.5, 28.5].map(|x| s.sort(Vec2::new(x, -8.5), Sort::Commuter)).into();
+    s.step(0.03);
+    for (who, doing) in ids.iter().zip([Doing::Talk(ids[1]), Doing::Talk(ids[0]), Doing::Idle, Doing::Idle]) {
+        s.crowd.get_mut(*who).unwrap().start(doing, s.now, 40.0);
+    }
+    s.run(12.0);
+    let circle: Vec<Vec2> = s.crowd.minds.iter().filter(|m| matches!(m.doing, Doing::Talk(_))).map(|m| m.at).collect();
+    assert!(circle.len() >= 3, "{} talk", circle.len());
+    for (i, a) in circle.iter().enumerate() {
+        assert!(circle[..i].iter().all(|b| (0.6..3.2).contains(&a.distance(*b))), "{circle:?}");
+    }
+    // One gets a fright, and it is over for them all.
+    s.crowd.get_mut(ids[0]).unwrap().start(Doing::Walk, s.now, 0.0);
+    s.run(0.5);
+    assert!(!s.crowd.minds.iter().any(|m| m.doing == Doing::Talk(ids[0])));
+}
+
+#[test]
+fn people_stand_under_a_roof_in_the_rain_and_wait_for_the_bus() {
+    let mut s = Sim::new();
+    let at = Vec2::new(110.0, 61.3);
+    s.player.at = at;
+    let under = |s: &Sim| s.crowd.minds.iter().filter(|m| matches!(m.doing, Doing::Shelter { .. }) && m.at.distance(at) < 2.3).count();
+    s.rain = 1.0;
+    let folk = [90.0, 92.0, 95.0, 98.0, 121.0, 124.0, 127.0, 129.0].map(|x| s.sort(Vec2::new(x, 61.5), Sort::Regular));
+    let mut most = 0;
+    for _ in 0..120 {
+        s.run(0.25);
+        most = most.max(under(&s));
+        for id in folk {
+            assert!(depth(&s.solids, s.at(id), 0.0) < 0.05, "{:?} in the wall at {}", s.doing(id), s.at(id));
+        }
+    }
+    assert!(most >= 3, "only {most} came in out of the rain");
+    let dry = under(&s);
+    s.run(40.0);
+    assert!(under(&s) >= dry, "somebody walks out into the rain");
+    s.rain = 0.0;
+    s.run(100.0);
+    assert!(under(&s) <= 3, "{} still wait", under(&s));
+    // On a dry day some wait for the bus. When somebody shoots there they run.
+    s.fill(70);
+    most = 0;
+    for _ in 0..240 {
+        s.run(0.5);
+        most = most.max(under(&s));
+        if most >= 2 {
+            break;
+        }
+    }
+    assert!(most >= 1, "nobody waits for the bus");
+    s.alarm(Fright::Shot, at + Vec2::Y * 9.0, None);
+    s.run(3.0);
+    assert_eq!(s.crowd.minds.iter().filter(|m| matches!(m.doing, Doing::Shelter { .. })).count(), 0);
+}
+
+#[test]
+fn joggers_run_by_day_and_do_not_stop_to_chat() {
+    let mut s = Sim::new();
+    let id = s.sort(Vec2::new(20.0, -8.5), Sort::Student);
+    s.crowd.get_mut(id).unwrap().jogs = true;
+    let (mut way, mut moving, mut last) = (0.0, 0, s.at(id));
+    for _ in 0..1200 {
+        s.step(1.0 / 20.0);
+        let doing = s.doing(id);
+        assert!(matches!(doing, Doing::Walk | Doing::Wait), "{doing:?}");
+        if doing == Doing::Walk {
+            (way, moving) = (way + s.at(id).distance(last), moving + 1);
+        }
+        last = s.at(id);
+    }
+    let speed = way / (moving as f32 / 20.0);
+    assert!((2.0..3.3).contains(&speed), "{speed} m/s");
+    assert!(jogging("suburb", 8.0, 0.0) > jogging("downtown", 8.0, 0.0));
+    assert_eq!((jogging("suburb", 2.0, 0.0), jogging("suburb", 8.0, 1.0)), (0.0, 0.0));
+}
+
+#[test]
+fn some_film_an_accident_and_nobody_films_a_gunfight() {
+    for shots in [false, true] {
+        let mut s = Sim::new();
+        let at = Vec2::new(35.0, 1.0);
+        for i in 0..12 {
+            s.sort(Vec2::new(18.0 + i as f32 * 3.0, 9.8), Sort::Student);
+        }
+        if shots {
+            s.crowd.trouble.note(s.now, at, SHOT);
+        }
+        s.alarm(Fright::Crash, at, None);
+        s.run(7.0);
+        let film: Vec<&Mind> = s.crowd.minds.iter().filter(|m| m.orders.pose == Pose::Film).collect();
+        assert!(if shots { film.is_empty() } else { (3..=6).contains(&film.len()) }, "{} film", film.len());
+        assert!(film.iter().all(|m| m.at.distance(at) < 14.0 && !s.streets.on_road(m.at, 0.0)));
+        assert_eq!(s.deeds.iter().any(|d| matches!(d, Deed::Says { line: Speech::Films(_), .. })), !shots);
+        s.run(28.0);
+        assert!(!s.crowd.minds.iter().any(|m| matches!(m.doing, Doing::Film(_))));
+    }
+}
+
+#[test]
+fn whoever_is_pushed_answers() {
+    // Runs into them once and stops.
+    fn push(s: &mut Sim, id: Id, speed: f32) {
+        s.player = Player { at: s.at(id) - Vec2::X * 0.7, velocity: Vec2::X * speed, on_foot: true, ..s.player };
+        s.step(1.0 / 30.0);
+        s.player.velocity = Vec2::ZERO;
+    }
+    let says = |s: &Sim, line: Speech| s.deeds.iter().any(|d| matches!(d, Deed::Says { line: l, .. } if *l == line));
+    let mut s = Sim::new();
+    let id = s.add(Vec2::new(30.0, -8.5), |m| m.sort == Sort::Regular && (0.4..0.6).contains(&m.nerve), false);
+    s.run(0.3);
+    push(&mut s, id, 1.9);
+    assert!(s.deeds.is_empty(), "walking past is no push: {:?}", s.deeds);
+    push(&mut s, id, 4.5);
+    assert_eq!(s.doing(id), Doing::Speak(HERO));
+    assert!(says(&s, Speech::Hey(s.crowd.get(id).unwrap().seed)));
+    s.run(4.0);
+    assert!(s.doing(id).at_ease(), "{:?}", s.doing(id));
+    push(&mut s, id, 4.5);
+    assert_eq!(s.doing(id), Doing::Fight(HERO));
+    // He comes after the player, who gets away.
+    let from = s.at(id);
+    s.player.at += Vec2::X * 8.0;
+    s.run(1.5);
+    assert!(s.at(id).x > from.x + 3.0 && says(&s, Speech::ComeHere));
+    s.player.at += Vec2::X * 14.0;
+    s.run(0.3);
+    assert!(says(&s, Speech::KeepRunning) && !matches!(s.doing(id), Doing::Fight(_)));
+
+    let mut s = Sim::new();
+    let id = s.sort(Vec2::new(30.0, -8.5), Sort::Shopper);
+    s.run(0.3);
+    push(&mut s, id, 4.5);
+    assert!(matches!(s.doing(id), Doing::BackOff(_)), "{:?}", s.doing(id));
+}
+
+#[test]
+fn the_player_can_stop_a_mugging_or_let_it_be() {
+    // A robbery that has just begun, 6 m from the player.
+    let robbery = || {
+        let mut s = Sim::new();
+        s.player = Player { at: Vec2::new(46.0, -8.5), on_foot: true, ..s.player };
+        let victim = s.sort(Vec2::new(40.0, -8.5), Sort::Commuter);
+        let mugger = s.add(Vec2::new(36.0, -8.5), |_| true, true);
+        s.step(0.03);
+        s.crowd.get_mut(mugger).unwrap().start(Doing::Stalk(victim), s.now, 18.0);
+        for _ in 0..240 {
+            s.step(1.0 / 30.0);
+            if s.doing(victim) == Doing::HandsUp(mugger) {
+                break;
+            }
+        }
+        assert_eq!(s.doing(mugger), Doing::Rob(victim));
+        assert!(s.deeds.contains(&Deed::Says { who: victim, line: Speech::Help }));
+        assert_eq!(s.crowd.mugger_near(s.at(mugger), 4.0), Some(mugger));
+        s.run(3.0);
+        (s, victim, mugger)
+    };
+    let reward =
+        |s: &Sim| s.crowd.deeds.iter().chain(&s.deeds).find_map(|d| if let Deed::Rewards { amount } = d { Some(*amount) } else { None });
+    for fists in [false, true] {
+        let (mut s, victim, mugger) = robbery();
+        if fists {
+            s.crowd.hurt(s.now, &s.streets, mugger, Some(HERO), false);
+        } else {
+            s.crowd.step_in(s.now, &s.streets, &s.player, mugger);
+        }
+        assert!((10..60).contains(&reward(&s).unwrap_or(0)), "{:?}", reward(&s));
+        assert_eq!(s.doing(victim), Doing::Speak(HERO));
+        assert!(matches!(s.doing(mugger), Doing::Fight(HERO) | Doing::Flee(_)), "{:?}", s.doing(mugger));
+        assert_eq!(s.crowd.get(mugger).unwrap().loot, 0);
+        assert!(s.crowd.caught(s.now, Some(mugger)) && !s.crowd.caught(s.now, Some(victim)));
+    }
+    let (mut s, victim, mugger) = robbery();
+    s.run(5.0);
+    assert!(reward(&s).is_none() && s.crowd.get(mugger).unwrap().loot > 0);
+    assert!(matches!(s.doing(victim), Doing::Flee(_)), "{:?}", s.doing(victim));
+}
+
+#[test]
+fn other_people_at_other_hours_and_places() {
+    let mut population = Population::new(3);
+    let mut share = |who: Sort, district: &str, hour: f32| {
+        (0..1500).filter(|_| Sort::of(population.somebody(district, hour)) == who).count() as f32 / 1500.0
+    };
+    assert!(share(Sort::Shopper, "downtown", 13.0) > 3.0 * share(Sort::Shopper, "downtown", 1.0));
+    assert!(share(Sort::Commuter, "downtown", 8.0) > 1.3 * share(Sort::Commuter, "midrise", 13.0));
+    assert!(share(Sort::Regular, "corridor", 13.0) > 1.3 * share(Sort::Regular, "downtown", 13.0));
 }

@@ -8,7 +8,7 @@ use crate::{
     streets::Streets,
     temper::{Fright, hash},
     trouble::{AIMED, ARMOUR, BLOCK, CLEARED, IMPACT, Trouble},
-    wants::{CallStopped, CrossingCall, DropCash, Films, WalkLights, Witnessed},
+    wants::{CallStopped, CrossingCall, DropCash, WalkLights, Witnessed},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::*;
@@ -85,7 +85,7 @@ pub struct Mine {
     /// Where they are to sit, and where they do.
     seat: Option<Seat>,
     sits: Option<Seat>,
-    films: bool,
+    pastime: Option<Pastime>,
 }
 
 #[derive(Resource, Default)]
@@ -245,7 +245,7 @@ fn think(around: Around, mut people: ResMut<People>, mut mine: Query<OnMine>, mu
             prompt.offer(60, "E  STEP IN");
         }
         if keys.now(Action::Interact) {
-            people.crowd.step_in(&scene, streets, id);
+            people.crowd.step_in(now, streets, &scene.player, id);
         }
     }
 
@@ -260,7 +260,13 @@ fn think(around: Around, mut people: ResMut<People>, mut mine: Query<OnMine>, mu
         .as_deref()
         .map_or(Eye { at: hero_body.at + Vec3::Y * 2.0, forward: Vec3::ZERO }, |v| Eye { at: v.eye, forward: v.forward });
     for b in people.population.step(&mut people.crowd, &scene, streets, &eye) {
-        let who = out.commands.spawn(Mine::default()).id();
+        // Runners wear their clothes from the start.
+        let pastime = b.jogs.then_some(Pastime::Jog);
+        let mut new = out.commands.spawn(Mine { pastime, ..default() });
+        if let Some(p) = pastime {
+            new.insert(p);
+        }
+        let who = new.id();
         let role = if b.criminal { Role::Criminal } else { Role::Civilian };
         out.make.write(MakePerson { entity: who, owner: PEOPLE, role, seed: b.seed, at: Vec3::new(b.at.x, b.y, b.at.y), yaw: b.yaw });
         let mind = Mind::new(who.to_bits(), b.seed, b.criminal, b.at, b.y, b.link, now);
@@ -270,10 +276,10 @@ fn think(around: Around, mut people: ResMut<People>, mut mine: Query<OnMine>, mu
     for m in &people.crowd.minds {
         if let Ok((.., mut walk, mut act, dead, mut mine)) = mine.get_mut(entity(m.id)) {
             wear(m, dead.is_some(), now, &mut walk, &mut act, &mut mine);
-            let films = *act == Act::CallPhone && m.orders.pose == Pose::Film;
-            if films != std::mem::replace(&mut mine.films, films) {
+            let pastime = pastime(m).filter(|_| dead.is_none());
+            if pastime != std::mem::replace(&mut mine.pastime, pastime) {
                 let mut who = out.commands.entity(entity(m.id));
-                _ = if films { who.try_insert(Films) } else { who.try_remove::<Films>() };
+                _ = if let Some(p) = pastime { who.try_insert(p) } else { who.try_remove::<Pastime>() };
             }
         }
     }
@@ -366,7 +372,7 @@ fn sync(people: &mut People, around: &Around, mine: &mut Query<OnMine>, commands
         if remove {
             commands.entity(entity(id)).try_despawn();
         } else {
-            commands.entity(entity(id)).try_remove::<Mine>();
+            commands.entity(entity(id)).try_remove::<(Mine, Pastime)>();
         }
     }
 
@@ -405,6 +411,15 @@ fn sync(people: &mut People, around: &Around, mine: &mut Query<OnMine>, commands
         }
         false
     });
+}
+
+/// What the figure shows besides the act.
+fn pastime(m: &Mind) -> Option<Pastime> {
+    match m.doing {
+        _ if m.orders.pose == Pose::Film => Some(Pastime::Film { both: m.seed.is_multiple_of(2) }),
+        Doing::Walk | Doing::Wait if m.jogs => Some(Pastime::Jog),
+        _ => None,
+    }
 }
 
 /// Orders to the body. Other systems show things on it too (a flinch, a punch): theirs stands for a while.

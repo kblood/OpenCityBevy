@@ -43,8 +43,3 @@ pub struct DropCash {
     pub at: Vec3,
     pub amount: i64,
 }
-
-/// On somebody who holds up the phone to film an accident; their `Act` is `CallPhone` meanwhile. Written by the crowd; **figures** may
-/// show a raised phone instead of one at the ear.
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Films;

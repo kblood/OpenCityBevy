@@ -1,7 +1,7 @@
 //! Everybody of the street together: they take turns to think, and answer what happens around them.
 
 use crate::{
-    mind::{Call, Ctx, Deed, Doing, Id, Luck, Mind, Near, Nudge, Scene, Speech, sees},
+    mind::{Call, Ctx, Deed, Doing, Id, Luck, Mind, Near, Nudge, Player, Scene, Someone, Speech, sees},
     streets::{Streets, in_solid, right},
     temper::{Fright, Outcome, Reaction, Shoved, Sort, held_up, hits_back, react, shoved},
     trouble::{BLAST, SHOT, Trouble},
@@ -202,14 +202,15 @@ impl Crowd {
             let b = self.near.find(with).filter(|b| b.talks_to == Some(a.id) && a.id < b.id && s.now > a.since + 3.0)?;
             let more = self.near.round(a.at).filter(|o| o.talks_to == Some(a.id) || o.talks_to == Some(b.id)).count();
             // Three, sometimes four.
-            if more > if a.seed.is_multiple_of(3) { 3 } else { 2 } {
+            let most = if a.seed.is_multiple_of(3) { 4 } else { 3 };
+            if more >= most {
                 return None;
             }
             let (middle, out) = (a.at.midpoint(b.at), right(b.at - a.at).normalize_or(Vec2::X) * 1.05);
             let open = |p: &Vec2| {
                 !streets.on_road(*p, 0.4)
                     && !in_solid(s.solids, *p, a.y)
-                    && self.near.round(*p).all(|o| o.at.distance(*p) > 0.6 || !o.talks_to.is_some())
+                    && self.near.round(*p).all(|o| o.at.distance(*p) > 0.6 || o.talks_to.is_none())
             };
             let spot = [middle + out, middle - out].into_iter().find(open)?;
             Some((beside(spot, a.id)?.id, a.id, spot))
@@ -238,7 +239,7 @@ impl Crowd {
         if !p.on_foot || speed < RUNS {
             return;
         }
-        let hit = |o: &&crate::mind::Someone| {
+        let hit = |o: &&Someone| {
             let to = o.at - p.at;
             !o.down && !o.busy && to.length_squared() < BUMP * BUMP && to.dot(p.velocity) > 0.5 * speed * to.length()
         };
@@ -283,15 +284,14 @@ impl Crowd {
     }
 
     /// The player steps in: the mugger turns on him or runs.
-    pub fn step_in(&mut self, s: &Scene, streets: &Streets, mugger: Id) {
-        self.saved(s.now, streets, mugger);
-        let p = &s.player;
+    pub fn step_in(&mut self, now: f64, streets: &Streets, p: &Player, mugger: Id) {
+        self.saved(now, streets, mugger);
         let Some(m) = self.get_mut(mugger) else { return };
         let line = if m.nerve > 0.6 && !p.armed {
-            m.start(Doing::Fight(p.id), s.now, 10.0);
+            m.start(Doing::Fight(p.id), now, 10.0);
             Speech::StayOut
         } else {
-            m.flee(p.at, streets, s.now);
+            m.flee(p.at, streets, now);
             Speech::NotWorthIt
         };
         self.deeds.push(Deed::Says { who: mugger, line });

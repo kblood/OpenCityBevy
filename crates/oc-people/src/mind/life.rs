@@ -34,7 +34,8 @@ impl Mind {
             return;
         }
         let to = other.at - self.at;
-        if to.length() > if joined { 1.9 } else { 1.3 } {
+        let near = if joined { 1.9 } else { 1.3 };
+        if to.length() > near {
             self.orders.velocity = self.steer(c, to.normalize_or_zero() * 0.8);
         }
         self.orders.face = Some(yaw_of(to));
@@ -63,12 +64,13 @@ impl Mind {
     pub fn film(&mut self, at: Vec2, solids: &World, streets: &Streets, now: f64) {
         let seconds = self.luck.between(14.0, 26.0);
         let (from, reach) = ((self.at - at).normalize_or(Vec2::X), self.luck.between(6.0, 9.0));
-        let turn = self.luck.between(-0.7, 0.7);
+        let turn = self.luck.between(-0.4, 0.4);
         self.start(Doing::Film(at), now, seconds);
         if self.at.distance(at) <= reach {
             return;
         }
-        let spots = [turn, -turn, 0.0].map(|t| at + Vec2::from_angle(t).rotate(from) * reach);
+        // Round it as far as the pavement goes.
+        let spots = [turn, -turn, 0.7, -0.7, 1.2, -1.2].map(|t| at + Vec2::from_angle(t).rotate(from) * reach);
         self.spot = spots.into_iter().find(|p| !in_solid(solids, *p, self.y) && streets.dry_way(self.at, *p));
     }
 
@@ -89,10 +91,11 @@ impl Mind {
     pub(super) fn maybe_rest(&mut self, c: &mut Ctx) {
         let (now, rain) = (c.scene.now, c.scene.rain);
         let wet = rain > WET;
-        if self.criminal || now < self.bench_at || !wet && (self.jogs || now < self.hurry_until) {
+        let due = if wet { self.roof_at } else { self.bench_at };
+        if self.criminal || now < due || !wet && (self.jogs || now < self.hurry_until) {
             return;
         }
-        self.bench_at = now + if wet { 2.0 } else { 4.0 };
+        (self.bench_at, self.roof_at) = (now + 4.0, now + 2.0);
         if self.on_crossing(c.streets) || c.trouble.around(self.at, 20.0).is_some() {
             return;
         }
@@ -128,7 +131,7 @@ impl Mind {
         if self.told && over && wet && waited < 240.0 {
             self.until = now + 15.0;
         } else if over || !self.told && waited > 14.0 {
-            self.bench_at = now + 60.0;
+            (self.bench_at, self.roof_at) = (now + 60.0, now + 60.0);
             return self.start(Doing::Walk, now, 0.0);
         }
         if !self.told {
@@ -166,8 +169,7 @@ impl Mind {
         let up = b.at + b.front * 0.68 + along;
         let late = !self.told && c.scene.now - self.since > 9.0;
         if over || late || c.scene.rain > WET {
-            // Out of the rain at once, or a while on their feet.
-            self.bench_at = c.scene.now + if c.scene.rain > WET { 0.5 } else { 60.0 };
+            self.bench_at = c.scene.now + 60.0;
             return self.start(Doing::Walk, c.scene.now, 0.0);
         }
         if !self.told && self.at.distance(up) > 0.35 {

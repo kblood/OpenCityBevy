@@ -388,7 +388,9 @@ pub struct Mind {
     told: bool,
     /// Cowers because there is no way out.
     cornered: bool,
+    /// When they look for a bench or a bus stop again, and in the rain for a roof.
     bench_at: f64,
+    roof_at: f64,
     strike_at: f64,
     pub born: f64,
 }
@@ -455,6 +457,7 @@ impl Mind {
             told: false,
             cornered: false,
             bench_at: now + f64::from(luck.between(2.0, 20.0)),
+            roof_at: now + f64::from(luck.between(0.0, 3.0)),
             strike_at: 0.0,
             born: now,
             luck,
