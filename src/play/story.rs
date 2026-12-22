@@ -149,7 +149,19 @@ impl Told {
                 Some(n) if boat.is_some() => steer(pilot::sail(n, to, number(3, 5.0), word(4) == "stop"), 150.0),
                 _ => Some(false),
             },
-            "taxi" => now.map_or(Some(false), |n| steer(pilot::taxi(craft.is_some(), &n, to, number(3, 4.0), number(4, 5.0)), 90.0)),
+            "taxi" => now.map_or(Some(false), |n| {
+                // Not over those who cross in front of it.
+                let ahead = Vec2::new(n.yaw.sin(), n.yaw.cos());
+                let crosses = |p: &Man| {
+                    let off = flat(p.at - n.at);
+                    let along = off.dot(ahead);
+                    !p.dead && p.seated.is_none() && (0.0..9.0).contains(&along) && (off - ahead * along).length() < 2.0
+                };
+                if craft.is_none() && w.people.iter().any(crosses) {
+                    return steer((vec![KeyCode::Space], false), 90.0);
+                }
+                steer(pilot::taxi(craft.is_some(), &n, to, number(3, 4.0), number(4, 5.0)), 90.0)
+            }),
             "fly" | "land" => match (&now, craft) {
                 (Some(n), Some(c)) => {
                     let spec = Spec::built_in(&c.vehicle.model);
@@ -180,6 +192,16 @@ impl Told {
                 if way.xz().length() < number(4, 2.0) && level { Some(true) } else { (t > 90.0).then_some(false) }
             }
             "board" => self.board(play, w, hands, word(1), number(2, 45.0)),
+            // After somebody who may not notice: near enough not to lose them, too far off to be seen.
+            "tail" => {
+                let marks = w.blips.0.iter().filter(|(k, _)| k.starts_with("missions/goal")).map(|(_, b)| flat(b.at));
+                let next = marks.min_by(|a, b| a.distance(w.at()).total_cmp(&b.distance(w.at())));
+                if let Some(them) = next.filter(|m| m.distance(w.at()) > number(1, 24.0)) {
+                    play.walk(w, hands, them, false, 1.0);
+                }
+                let there = w.goal.text.to_lowercase().contains(&text.to_lowercase());
+                if there || self.end == Some(false) { Some(there) } else { (t > 240.0).then_some(false) }
+            }
             "behind" => {
                 // In when nobody who watches looks that way, and not into their arms.
                 let looks = |p: &&Man| {
@@ -226,7 +248,8 @@ impl Told {
     /// Up to a car, a boat or an aircraft, over land or through the water, and in by the key the prompt names.
     fn board(&self, play: &mut Play, w: &World, hands: &mut Hands, model: &str, most: f32) -> Option<bool> {
         let near = |c: &&Wagon| c.vehicle.model == model && c.vehicle.shape > 0.05;
-        let car = w.cars.iter().filter(near).min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)))?;
+        let car = w.cars.iter().filter(near).min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)));
+        let Some(car) = car else { return (play.t > most).then_some(false) };
         if w.me.seated.is_some_and(|s| s.car == car.id) {
             return Some(true);
         }

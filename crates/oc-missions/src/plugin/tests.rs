@@ -173,7 +173,7 @@ const QUIET: &str = r##"{ "id": "job", "name": "The Job", "giver": "Ada Bell", "
     "start": [-60, 7], "news": { "low-tide": "A bag is gone." },
     "people": { "ada": { "name": "Ada", "seed": 1, "at": [-60, 9], "does": "waits" },
                 "guard": { "name": "the guard", "seed": 2, "at": [60, 7], "does": "watches", "stand_in": true },
-                "clerk": { "name": "the clerk", "seed": 3, "at": [7, 60], "does": "waits", "from": 3 } },
+                "clerk": { "name": "the clerk", "seed": 3, "at": [7, 60], "does": "watches", "round": [[7, 90], [7, 60]], "from": 2 } },
     "goals": [ { "goal": "talk", "with": ["ada"], "lines": ["Ada: One.", "Ada: Two.", "Ada: Three."], "text": "Listen." },
                { "goal": "take", "thing": "the bag", "at": [60, 9], "seconds": 1, "hideout": "den", "watchers": ["guard"], "text": "Take it.",
                  "gives": [["bat", 1]] },
@@ -545,6 +545,9 @@ fn a_quiet_job_in_a_hideout() {
     let menu = game.res::<Menu>();
     assert_eq!((menu.owner.as_str(), menu.title.as_str(), menu.rows.len()), (scene::CHOICE, "Whose is it?", 2));
     assert_eq!(game.res::<Pressed>().focus, Focus::Menu);
+    // Whoever takes their time finds the clerk where they stood, not half way round.
+    game.wait(3.0);
+    assert!(game.at(game.extra("clerk")).distance(Vec2::new(7.0, 60.0)) < 0.5, "off without the player");
     game.press(&[Action::Down, Action::Accept]);
     assert_eq!((game.res::<Menu>().owner.as_str(), game.res::<Pressed>().focus), ("", Focus::Game));
     game.put(hero, 7.0, 85.0);
