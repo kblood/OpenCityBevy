@@ -234,15 +234,10 @@ impl Limp {
 
     /// Pulled along by the hands: `by` are the left and the right hand of whoever does it. Nothing lets go.
     pub fn pull(&mut self, by: Option<[Vec3; 2]>) {
-        if let Some(by) = by {
-            // Arms that cross would turn the body over; the shoulders have to come round some way before the hands change.
-            let across = self.across(by[0] - by[1]);
-            if self.pulled.is_none() || across.abs() > 0.4 {
-                self.crossed = across < 0.0;
-            }
-        }
         if by.is_some() != self.pulled.is_some() {
             self.wake();
+            // Once for the whole way: whichever hand is nearer, so that the arms do not cross.
+            self.crossed = by.is_some_and(|by| self.across(by[0] - by[1]) < 0.0);
         }
         self.pulled = by;
     }
