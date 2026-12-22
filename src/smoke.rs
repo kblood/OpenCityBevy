@@ -474,12 +474,19 @@ impl Round {
 }
 
 /// The wheel towards a place: 1 is right, 0 when it points there well enough.
-fn wheel(car: &crate::car::Car, bike: bool, to: Vec2) -> f32 {
+///
+/// `lean` is that of a bike, positive to the left.
+fn wheel(car: &crate::car::Car, lean: Option<f32>, to: Vec2) -> f32 {
     let d = to - flat(car.position);
-    // Steer at where it will be pointing, so it does not weave. A bike turns on until it stands up again.
-    let (lead, enough) = if bike { (0.35, 0.05) } else { (0.22, 0.035) };
-    let off = angle(car.yaw + car.yaw_rate * lead, d.x.atan2(d.y));
-    if off.abs() > enough { -off.signum() } else { 0.0 }
+    let way = d.x.atan2(d.y);
+    let tap = |off: f32, enough: f32| if off.abs() > enough { -off.signum() } else { 0.0 };
+    if let Some(lean) = lean {
+        // A bike turns as long as it leans: lean it only as far as the way asks, and stand it up in time.
+        let (off, speed) = (angle(car.yaw, way), car.speed());
+        return if speed < 2.4 { tap(off, 0.05) } else { tap((off * speed / 9.81).atan().clamp(-0.7, 0.7) - lean, 0.03) };
+    }
+    // Steer at where it will be pointing, so it does not weave.
+    tap(angle(car.yaw + car.yaw_rate * 0.22, way), 0.035)
 }
 
 /// Runs the route: looks at the game, decides which keys are down, and sends the changes as input messages.
@@ -588,7 +595,7 @@ fn hands(
     let steer = |out: &mut Hands, to: Vec2| {
         let Some(i) = game.driving else { return };
         let v = &game.vehicles[i];
-        let way = wheel(&v.car, game.models[v.model].bike.is_some(), to);
+        let way = wheel(&v.car, v.bike.as_ref().map(|b| b.lean), to);
         if way != 0.0 {
             out.keys.push(if way > 0.0 { KeyCode::KeyD } else { KeyCode::KeyA });
         }
@@ -1048,7 +1055,7 @@ mod tests {
                     false if car.speed() > pace + 1.0 => -1.0,
                     false => f32::from(car.speed() < pace.min(12.0)),
                 };
-                let pedals = Pedals { drive, steer: if back { 0.0 } else { wheel(&car, false, aim) }, ..default() };
+                let pedals = Pedals { drive, steer: if back { 0.0 } else { wheel(&car, None, aim) }, ..default() };
                 for _ in 0..(dt / STEP).round() as u32 {
                     car.drive(&model, pedals, STEP);
                     car.collide(&model, &world);
@@ -1096,7 +1103,7 @@ mod tests {
                 false if me.speed() > pace + 1.0 => -1.0,
                 false => f32::from(me.speed() < pace.min(13.0)),
             };
-            let pedals = Pedals { drive, steer: if back { 0.0 } else { wheel(&me, true, aim) }, ..default() };
+            let pedals = Pedals { drive, steer: if back { 0.0 } else { wheel(&me, Some(bike.lean), aim) }, ..default() };
             crate::ride::step(&mut me, &mut bike, spec, pedals, true, false, &world, dt);
             for (other, m) in &row {
                 let hit = me.closing(&model, other, m);
