@@ -288,11 +288,11 @@ impl Pets {
         if p.friend > 0.0 {
             (p.friend, p.mind, p.home) = (0.0, Mind::Rests(20.0), p.body.at);
             p.body.pose = Pose::Sit;
-            told.add(News::Tell("THE DOG STAYS HERE"));
+            told.add(News::Reply("THE DOG STAYS HERE"));
         } else if p.dog() {
             (p.friend, p.mind) = (FRIENDS, Mind::Follows);
             told.sound("bark", p.body.at, 0.5, 1.25);
-            told.add(News::Tell("THE DOG COMES WITH YOU FOR A WHILE"));
+            told.add(News::Reply("THE DOG COMES WITH YOU FOR A WHILE"));
         } else {
             p.mind = Mind::Rests(12.0);
             p.body.pose = Pose::Sit;

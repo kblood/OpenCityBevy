@@ -276,6 +276,7 @@ fn think(
             News::Splash { at, size } => _ = out.effects.write(Effect { kind: Fx::Splash, at, way: Vec3::Y, size }),
             News::Dust { at, size } => _ = out.effects.write(Effect { kind: Fx::Dust, at, way: Vec3::Y, size }),
             News::Tell(text) => _ = out.notices.write(Notice { text: text.into(), big: false, answer: false }),
+            News::Reply(text) => _ = out.notices.write(Notice { text: text.into(), big: false, answer: true }),
             News::Speak(text) => {
                 out.says.write(Say { who: "Dog walker".into(), text: text.into(), seconds: 4.5, kind: Spoken::Street });
             }
