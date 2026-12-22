@@ -25,10 +25,10 @@ impl Turns {
     fn legs(&mut self, left: usize, a: f32, b: f32) {
         (self.turn[left], self.turn[left + 1]) = (nod(a), nod(b));
     }
-    /// The same turned like mirror images: outer ends up, and back.
-    fn wings(&mut self, left: usize, up: f32, back: f32) {
-        let one = |s: f32| Quat::from_euler(EulerRot::YZX, back * s, up * s, 0.0);
-        (self.turn[left], self.turn[left + 1]) = (one(1.0), one(-1.0));
+    /// The same turned like mirror images: outer ends up.
+    fn wings(&mut self, left: usize, up: f32) {
+        let one = Quat::from_rotation_z(up);
+        (self.turn[left], self.turn[left + 1]) = (one, one.conjugate());
     }
     /// The hind legs under the haunches, seen from an animal tipped up so far.
     fn haunches(&mut self) {
@@ -285,14 +285,14 @@ fn insect(c: &Creature, t: &mut Turns, time: f32) {
     match c.kind {
         Kind::Butterfly => {
             let up = if sits { 1.0 + 0.4 * (time * 2.0).sin() } else { 0.35 + 0.95 * (time * 17.0).sin() };
-            t.wings(2, up, 0.0);
-            t.wings(4, up * 0.9, 0.0);
+            t.wings(2, up);
+            t.wings(4, up * 0.9);
         }
         Kind::Dragonfly => {
-            t.wings(2, 0.35 * (time * 60.0).sin(), 0.0);
-            t.wings(4, 0.35 * (time * 60.0 + 2.0).sin(), 0.0);
+            t.wings(2, 0.35 * (time * 60.0).sin());
+            t.wings(4, 0.35 * (time * 60.0 + 2.0).sin());
         }
-        _ => t.wings(2, 0.3 + 0.6 * (time * 90.0).sin(), 0.0),
+        _ => t.wings(2, 0.3 + 0.6 * (time * 90.0).sin()),
     }
 }
 
