@@ -28,7 +28,7 @@
     "ada": { "name": "Ada Abel", "seed": 5501, "at": [98.0, 138.4], "yaw": 3.1416, "does": "waits", "from": 6 },
     "otto": { "name": "Otto Zabel", "seed": 5502, "at": [101.5, 139.4], "yaw": 3.1416, "does": "waits", "from": 6 },
     "plums": { "name": "the neighbour with the lamp", "seed": 5503, "at": [94.5, 139.4], "yaw": 3.1416, "does": "waits", "from": 6 },
-    "child": { "name": "the baker", "seed": 5504, "at": [96.0, 137.0], "yaw": 2.6, "does": "waits", "from": 6 },
+    "baker": { "name": "the baker", "seed": 5504, "at": [96.0, 137.0], "yaw": 2.6, "does": "waits", "from": 6 },
     "nurse": { "name": "the night nurse", "seed": 5505, "at": [104.5, 138.2], "yaw": 3.1416, "does": "waits", "from": 6 },
     "driver": { "name": "the bus driver", "seed": 5506, "at": [106.5, 139.6], "yaw": -2.6, "does": "waits", "from": 6 },
     "tess": { "name": "Tess", "seed": 4501, "at": [115.5, 139.6], "yaw": -1.5708, "does": "waits", "from": 6 }
@@ -81,7 +81,7 @@
         "Pax: Remy? The phone rings. Everybody's phone rings. They're going outside!",
         "Pruitt: Take my car. And don't tell them anything from me. They've had enough letters."
       ] },
-    { "goal": "talk", "with": ["ada", "otto"], "radius": 9.0, "needs": ["plums", "child", "nurse", "driver"], "text": "Talk to the people in front of the diner.",
+    { "goal": "talk", "with": ["ada", "otto"], "radius": 9.0, "needs": ["plums", "baker", "nurse", "driver"], "text": "Talk to the people in front of the diner.",
       "lines": [
         "Ada: They read my name on the radio. I came out to see if I still live here.",
         "Otto: I came because I was last. I'm always last. I wanted to hear how it ends.",
@@ -89,7 +89,7 @@
         "Ada: Four hundred and twelve. We've counted twice. And nobody knew anybody.",
         "Otto: We do now."
       ] },
-    { "goal": "talk", "with": ["tess"], "radius": 5.0, "needs": ["ada", "otto", "plums", "child", "nurse", "driver"],
+    { "goal": "talk", "with": ["tess"], "radius": 5.0, "needs": ["ada", "otto", "plums", "baker", "nurse", "driver"],
       "text": "Somebody is standing at the back, alone.",
       "lines": [
         "Tess: I'm not here.",

@@ -74,6 +74,9 @@ pub struct Unarmed(pub bool);
 //   make a car of it.
 // * A boat that somebody of the mission steers has `Pedals` written by this crate, as a car has.
 // * `GetIn` for seats 1 to 3 while the player is at the helm: somebody comes along.
+// * `GetIn` for seats 0 to 3 of a boat at anchor out in the bay, which nobody of us can walk to: guests on a yacht, and somebody who
+//   jumps from a pontoon onto a jet ski. The player climbs aboard from the water, at whichever side.
+// * A boat of a mission may lie at anchor for minutes. It does not drift further than a few metres.
 
 // ---- hideouts: mirrors of what `oc-hideouts` has in its `wants.rs`, as much of it as missions use -----------------------------
 //

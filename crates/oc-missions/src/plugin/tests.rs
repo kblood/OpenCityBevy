@@ -180,6 +180,16 @@ const JOB: &str = r##"{ "id": "job", "name": "The Job", "giver": "Ada Bell", "gi
                { "goal": "eliminate", "who": ["man"], "needs": ["friend"], "text": "Take the man down." },
                { "goal": "deliver", "to": [1.7, -60], "car": "van", "text": "Bring the van." } ] }"##;
 
+/// Somebody who runs, drives off with a friend and gets out again, and who is not to be hurt.
+const RUNNER: &str = r##"{ "id": "job", "name": "The Runner", "giver": "Ada Bell", "giver_seed": 1, "about": "Stay close.", "pays": 100,
+    "start": [-60, 7], "unarmed": true,
+    "people": { "cy": { "name": "Cy", "seed": 2, "at": [7, 60], "does": "flees", "later": [[1, "hatch"], [2, null]] },
+                "di": { "name": "Di", "seed": 3, "rides": "hatch", "does": "waits" } },
+    "cars": { "hatch": { "name": "the hatchback", "model": "mote_hatch", "paint": "#ffffff", "at": [4, 30], "yaw": 3.14 } },
+    "goals": [ { "goal": "chase", "stay": true, "who": "cy", "to": [[7, 50], [7, 40]], "radius": 10, "text": "Run." },
+               { "goal": "chase", "stay": true, "who": "cy", "to": [[1.7, -60]], "radius": 45, "needs": ["di"], "text": "Drive." },
+               { "goal": "talk", "with": ["cy"], "radius": 45, "lines": ["Cy: Fine."], "text": "Listen." } ] }"##;
+
 /// Somebody who comes along, something to look at, and a boat that lies elsewhere already.
 const TOUR: &str = r##"{ "id": "job", "name": "The Tour", "giver": "Ada Bell", "giver_seed": 1, "about": "See the sea.", "pays": 100,
     "start": [-60, 7],
@@ -553,6 +563,35 @@ fn a_tour_with_company_a_view_and_a_borrowed_boat() {
     game.wait(3.0);
     assert_eq!(keeper(&game), Keeper::Nobody, "given back");
     assert!(game.app.world().get::<Vehicle>(boat).is_some());
+}
+
+#[test]
+fn a_runner_changes_cars_and_must_not_be_hurt() {
+    let mut game = Game::with(RUNNER);
+    let hero = game.hero;
+    game.put(hero, -60.0, 7.0);
+    game.wait(0.1);
+    game.press(&[Action::Interact]);
+    game.wait(1.0);
+    let (cy, di, hatch) = (game.extra("cy"), game.extra("di"), game.extra("hatch"));
+    let seat = |g: &Game, who| g.app.world().get::<Seated>(who).map(|s| (s.car, s.seat));
+    assert_eq!((seat(&game, cy), seat(&game, di)), (None, Some((hatch, 1))));
+    assert_eq!(game.app.world().get::<Vehicle>(hatch).unwrap().keeper, Keeper::Story, "nobody else drives off in it");
+    assert!(game.res::<Unarmed>().0);
+
+    game.put(hero, 7.0, 45.0);
+    assert!(game.until(20.0, |g| g.res::<Goal>().text == "Drive."), "Cy is at {}", game.at(cy));
+    game.put(hero, 7.0, -50.0);
+    game.wait(2.0);
+    assert_eq!(seat(&game, cy), Some((hatch, 0)));
+    assert!(game.until(60.0, |g| g.res::<Goal>().text == "Listen."), "the hatchback is at {}", game.at(hatch));
+    assert!(game.until(2.0, |g| seat(g, cy).is_none()), "out again");
+
+    game.app.world_mut().get_mut::<Health>(cy).unwrap().now = 0.0;
+    game.app.world_mut().entity_mut(cy).insert(Dead { since: 0.0, by: None });
+    game.wait(0.3);
+    assert!(game.told("Cy is dead."), "{:?}", game.res::<Log>().told);
+    assert!(!game.res::<Unarmed>().0, "a lost mission gives the weapons back");
 }
 
 #[test]
