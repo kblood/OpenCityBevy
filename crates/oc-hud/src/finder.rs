@@ -8,8 +8,8 @@ use crate::{
 
 const MARGIN: i32 = 6;
 const ROW: i32 = 11;
-/// How wide the list of dials is.
-const LIST: i32 = 132;
+/// How wide the list of dials is: "Colours" and "< Black and white >" side by side with a gap between them.
+const LIST: i32 = 152;
 const BAR: [u8; 4] = [10, 11, 18, 150];
 
 #[derive(Clone, Debug, Default, PartialEq)]

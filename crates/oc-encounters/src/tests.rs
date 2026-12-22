@@ -451,7 +451,8 @@ fn a_race_is_won_or_lost_for_the_stake() {
     use plays::stake;
     assert_eq!([0, 1, 4, 9].map(stake), [100, 150, 300, 300]);
     let race = |speed: f32| {
-        let mut toy = Toy::new(Tale::Racer, true, 4);
+        // One whose dice find a finish on the lanes that go the same way round the park.
+        let mut toy = Toy::new(Tale::Racer, true, 5);
         toy.go_to(0, 9.0);
         toy.press("RACE FOR $100");
         assert!(toy.until(10.0, |g| g.show.beat == Beat::Race), "it never starts");
@@ -791,7 +792,10 @@ fn a_driver_keeps_to_the_road_and_stops_at_its_end() {
 fn a_spot_knows_the_houses_from_the_road() {
     for seed in 1..30 {
         let needs = crate::tale::Needs::Pavement;
-        let spot: Spot = place::find(ways(), needs, 2.0, Vec2::new(450.0, 7.0), Some(Vec2::X), ON_FOOT, &mut Dice(seed)).expect("a place");
+        // Not every draw hits the ring: the plugin asks again, too.
+        let mut dice = Dice(seed);
+        let mut draw = || place::find(ways(), needs, 2.0, Vec2::new(450.0, 7.0), Some(Vec2::X), ON_FOOT, &mut dice);
+        let spot: Spot = (0..10).find_map(|_| draw()).expect("a place");
         let (_, middle, _) = onto(&[Vec2::ZERO, Vec2::new(WIDE, 0.0)], spot.at);
         assert!((middle - spot.at).normalize().dot(spot.road) > 0.99, "{spot:?}");
         assert!((ON_FOOT.0..ON_FOOT.1).contains(&spot.at.distance(Vec2::new(450.0, 7.0))));

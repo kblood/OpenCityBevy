@@ -54,6 +54,9 @@ impl Plugin for CombatPlugin {
             .init_resource::<Blackout>()
             .init_resource::<InCover>()
             .init_resource::<Unarmed>()
+            .init_resource::<crate::wants::Lenient>()
+            .init_resource::<crate::wants::TeamSmoke>()
+            .init_resource::<crate::wants::GasOut>()
             .init_resource::<trip::Away>()
             .init_resource::<Manners>()
             .insert_resource(Luck(Dice(0x0C0B)));
@@ -85,7 +88,18 @@ impl Plugin for CombatPlugin {
         );
         app.add_systems(
             Update,
-            (shots::shoot, blows::strike, throw::launch, throw::shot_at, throw::fly, throw::burn, throw::smoke, throw::gas, foes::mark)
+            (
+                shots::shoot,
+                blows::strike,
+                throw::launch,
+                throw::shot_at,
+                throw::fly,
+                throw::burn,
+                throw::smoke,
+                throw::gas,
+                foes::mark,
+                foes::gas_out,
+            )
                 .chain()
                 .in_set(Phase::Contact)
                 .run_if(resource_exists::<Town>),

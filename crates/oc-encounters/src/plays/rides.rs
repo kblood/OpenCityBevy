@@ -203,7 +203,7 @@ pub fn drunk(w: &mut Show, s: &Scene) {
                 w.notice("Walk ahead, slowly. Or fetch a car.");
                 w.to(s, Beat::Carry);
             } else if near && w.hold(s, "TAKE THE WALLET") {
-                return pockets(w, s);
+                pockets(w, s);
             } else if boards(w, s, 0, "DRIVE THEM HOME") {
                 w.flag = false;
             } else if w.flag && (s.off(0) > 70.0 || t > 200.0) {
