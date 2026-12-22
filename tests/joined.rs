@@ -60,15 +60,19 @@ fn a_life_in_the_joined_city() {
 
     // Somebody else's car: one crime, not two, however many systems have an opinion.
     let world = app.world_mut();
-    let near = world
+    let (near, body) = world
         .query::<(Entity, &Vehicle, &Body)>()
         .iter(world)
-        .filter(|c| c.1.keeper == Keeper::Civilian && c.1.seats[0].is_some())
+        .filter(|c| c.1.keeper == Keeper::Civilian && c.1.seats[0].is_none() && c.2.velocity.length() < 0.1)
         .min_by(|a, b| a.2.at.distance(spawn).total_cmp(&b.2.at.distance(spawn)))
-        .map(|c| c.0)
-        .expect("no traffic");
-    world.write_message(GetIn { who: me, car: near, seat: 0, force: true });
-    run(&mut app, 3.0);
+        .map(|c| (c.0, *c.2))
+        .expect("no parked cars");
+    // Beside the driver's door.
+    let beside = body.at + Vec3::new(body.yaw.cos(), 0.0, -body.yaw.sin()) * (body.half.x + 0.6);
+    world.write_message(Teleport { who: me, at: beside, yaw: body.yaw });
+    run(&mut app, 0.3);
+    app.world_mut().write_message(GetIn { who: me, car: near, seat: 0, force: true });
+    run(&mut app, 6.0);
     let thefts = |app: &App| {
         let crimes = &app.world().resource::<Heard>().crimes;
         crimes.iter().filter(|c| c.by == me && matches!(c.kind, CrimeKind::CarTheft | CrimeKind::CarJacking)).count()

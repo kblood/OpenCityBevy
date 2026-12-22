@@ -23,10 +23,12 @@ fn count_errors(_: &mut App) -> Option<BoxedLayer> {
 
 /// Bevy's own plugins as every run has them.
 pub fn plugins(assets: &Path) -> PluginGroupBuilder {
+    // Without a renderer Bevy itself complains that there is none.
+    let filter = format!("{},bevy_extract=off", bevy::log::DEFAULT_FILTER);
     DefaultPlugins
         .set(AssetPlugin { file_path: assets.to_string_lossy().into_owned(), ..default() })
         .set(ImagePlugin::default_nearest())
-        .set(LogPlugin { custom_layer: count_errors, ..default() })
+        .set(LogPlugin { custom_layer: count_errors, filter, ..default() })
         // Bevy's own opens the sound device at once; the sound crate adds it when this run may be heard.
         .disable::<AudioPlugin>()
 }
