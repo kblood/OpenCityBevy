@@ -319,6 +319,7 @@ fn everything_stands_on_free_ground_in_the_real_city() {
         return println!("SKIPPED: no city export in {}", folder.display());
     }
     let world = World::from_city(&oc_city::export::City::read(&folder).unwrap());
+    assert!(world.len() > 100_000, "the whole city");
     let ground = |p| world.ground(p, 1.0, 0.0);
     let mut wrong = Vec::new();
     for shop in &SHOPS {

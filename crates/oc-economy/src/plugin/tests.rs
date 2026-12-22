@@ -218,11 +218,9 @@ fn he_buys_by_menu_and_pays_once() {
 #[test]
 fn a_till_is_robbed_with_a_gun_and_the_keeper_phones_later() {
     let mut g = Game::new("rob", counter_of("gas-1"));
-    let keeper = g
-        .app
-        .world_mut()
-        .run_system_once(|q: Query<(Entity, &Body), (With<Person>, Without<Player>)>| q.iter().map(|(e, b)| (e, b.at)).next().unwrap());
-    let (keeper, at) = keeper.unwrap();
+    let staff =
+        |q: Query<(Entity, &Body, &Person)>| q.iter().find(|(_, _, p)| p.role == Role::Shopkeeper).map(|(e, b, _)| (e, b.at)).unwrap();
+    let (keeper, at) = g.app.world_mut().run_system_once(staff).unwrap();
     let eye = g.app.world().get::<Body>(g.me).unwrap().at + Vec3::Y * 1.6;
     *g.res_mut::<View>() = View { eye, forward: (at + Vec3::Y * 1.4 - eye).normalize() };
     *g.res_mut::<Held>() = Held { weapon: "pistol".into(), aiming: true, ..default() };
@@ -305,6 +303,8 @@ fn a_stolen_car_sells_for_half_and_a_respray_loses_the_police() {
     g.press(&[Down, Accept, Accept]);
     assert_eq!((g.cash(), g.res::<Heard>().cleared), (350, 0), "not while they look");
     g.res_mut::<Wanted>().seen = false;
+    // The menu shows the new state a frame later.
+    g.run(0.1);
     g.press(&[Accept, Accept]);
     assert_eq!((g.cash(), g.res::<Heard>().cleared), (230, 1));
     assert_eq!(g.app.world().get::<Vehicle>(car).unwrap().paint, respray::PAINTS[0].1);

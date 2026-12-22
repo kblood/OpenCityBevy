@@ -28,7 +28,8 @@ const fn food(id: &'static str, name: &'static str, price: i64, health: f32) -> 
     goods(id, name, price, Gives::Health(health))
 }
 
-pub const FULL_VEST: f32 = 100.0;
+/// The combat crate counts a full vest as this much armour.
+pub const FULL_VEST: f32 = 40.0;
 
 const FIRST_AID: Goods = food("first_aid", "First aid kit", 25, 50.0);
 const MARKET: &[Goods] = &[
