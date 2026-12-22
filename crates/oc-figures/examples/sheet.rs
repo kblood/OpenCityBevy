@@ -194,21 +194,24 @@ impl Actor {
         for _ in 0..(seconds / DT).round() as usize {
             self.at += self.velocity * DT;
             self.at.y = solids.ground(self.at.xz(), self.at.y + 0.45, 0.1);
-            self.figure.update(&Now {
-                at: self.at,
-                yaw: self.yaw,
-                velocity: self.velocity,
-                doing: self.doing,
-                wields: self.wields,
-                crouch: self.crouch,
-                lean: self.lean,
-                seat: self.seat,
-                target: self.target,
-                dt: DT,
-                solids,
-                cars: &[],
-            });
+            self.step(solids);
         }
+    }
+    fn step(&mut self, solids: &World) {
+        self.figure.update(&Now {
+            at: self.at,
+            yaw: self.yaw,
+            velocity: self.velocity,
+            doing: self.doing,
+            wields: self.wields,
+            crouch: self.crouch,
+            lean: self.lean,
+            seat: self.seat,
+            target: self.target,
+            dt: DT,
+            solids,
+            cars: &[],
+        });
     }
     fn batch(&self) -> Batch {
         let mut b = Batch::default();
@@ -399,6 +402,101 @@ fn falls(rise: bool) -> Picture {
     g.picture
 }
 
+/// Seats, bikes, jumps and looking out of cover. Grey bars stand for the bike.
+fn rides() -> Picture {
+    let mut g = Grid::new(10, 5, (150, 170));
+    let flat = World::default();
+    let bar = |b: &mut Batch, from: Vec3, to: Vec3, thick: f32| {
+        let turn = Quat::from_rotation_arc(Vec3::Z, (to - from).normalize());
+        let side = [Vec3::X, Vec3::Y, -Vec3::X, -Vec3::Y].map(|v| turn * v * thick);
+        for i in 0..4 {
+            let (u, v) = (side[i], side[(i + 1) % 4]);
+            let first = b.positions.len() as u32;
+            for p in [from + u, from + v, to + v, to + u] {
+                b.positions.push(p.into());
+                b.normals.push([0, 127, 0, 0]);
+                b.uvs.push([0.0; 2]);
+                b.colours.push([70, 74, 82, 0]);
+            }
+            b.indices.extend([0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2].map(|i| first + i));
+        }
+    };
+    let hips = Vec3::Y * 0.5;
+    for (row, sides) in [(0, 2.1), (1, 0.6)] {
+        for column in 0..5 {
+            let mut a = Actor::new(if column % 2 == 0 { Kind::Player } else { Kind::Civilian }, column as u32);
+            a.at = hips;
+            let steer = [Some(-1.0), Some(0.0), Some(1.0), None, Some(0.3)][column];
+            a.seat = Some(Seat::car(hips, Quat::IDENTITY, steer));
+            (a.doing, a.wields) = if column == 4 { (Doing::Aim(0.0), "kestrel") } else { (Doing::Sit, "") };
+            a.play(0.6, &flat);
+            g.put(column, row, &a.batch(), hips + Vec3::new(0.0, 0.15, 0.25), 3.6, sides);
+        }
+        for column in 5..10 {
+            let (roll, bars, down) =
+                [(0.06, 0.0, true), (0.0, 0.0, false), (-0.6, 0.1, false), (0.6, -0.1, false), (0.0, 0.5, false)][column - 5];
+            let upright = column == 9;
+            let turn = Quat::from_rotation_z(-roll);
+            let to = |v: Vec3| turn * v;
+            let (seat, grip, peg, lean) = if upright {
+                (Vec3::new(0.0, 0.77, -0.15), Vec3::new(0.32, 0.98, 0.27), Vec3::new(0.18, 0.31, -0.08), 0.12)
+            } else {
+                (Vec3::new(0.0, 0.80, -0.14), Vec3::new(0.34, 1.0, 0.33), Vec3::new(0.19, 0.32, -0.14), 0.26)
+            };
+            let top = Vec3::new(0.0, 0.92, 0.38);
+            let hand = |s: f32| to(top + Quat::from_rotation_y(bars) * (grip * Vec3::new(s, 1.0, 1.0) - top));
+            let foot = if down { to(Vec3::new(0.42, 0.0, -0.1)) } else { to(peg) };
+            let feet = [foot, to(peg * Vec3::new(-1.0, 1.0, 1.0))];
+            let mut a = Actor::new(if column % 2 == 0 { Kind::Player } else { Kind::Criminal }, column as u32);
+            let hands = [hand(1.0), hand(-1.0)];
+            a.seat = Some(Seat { hips: to(seat), turn, hands: Some(hands), feet, lean });
+            a.play(0.6, &flat);
+            let mut b = a.batch();
+            bar(&mut b, hands[0], hands[1], 0.02);
+            bar(&mut b, to(seat + Vec3::new(0.0, -0.12, -0.35)), to(seat + Vec3::new(0.0, -0.08, 0.45)), 0.10);
+            bar(&mut b, to(Vec3::new(0.0, 0.3, -0.98)), to(Vec3::new(0.0, 0.3, -0.42)), 0.09);
+            bar(&mut b, to(Vec3::new(0.0, 0.3, 0.42)), to(Vec3::new(0.0, 0.3, 0.98)), 0.09);
+            g.put(column, row, &b, Vec3::Y * 0.8, 4.3, sides);
+        }
+    }
+    // A running jump and a jump on the spot.
+    let mut a = Actor::new(Kind::Player, 2);
+    for (row, speed) in [(2, 4.5), (3, 0.0)] {
+        a.velocity = Vec3::Z * speed;
+        a.play(1.0, &flat);
+        let mut up = 4.6f32;
+        for column in 0..10 {
+            for _ in 0..5 {
+                if a.at.y > 0.0 || up > 0.0 {
+                    a.at.y = (a.at.y + up * DT).max(0.0);
+                    up -= 11.0 * DT;
+                } else {
+                    up = 0.0;
+                }
+                a.at += Vec3::Z * speed * DT;
+                a.velocity.y = up;
+                a.step(&flat);
+            }
+            g.put(column, row, &a.batch(), a.at.with_y(1.0), 4.8, 1.4);
+        }
+        (a.at.y, a.velocity) = (0.0, Vec3::ZERO);
+    }
+    for column in 0..10 {
+        let mut a = Actor::new(if column < 5 { Kind::Officer } else { Kind::Criminal }, column as u32);
+        (a.doing, a.crouch, a.lean) = [
+            (Doing::Cover, false, 0.0),
+            (Doing::Aim(0.0), false, 1.0),
+            (Doing::Aim(0.0), false, -1.0),
+            (Doing::Cover, true, 0.0),
+            (Doing::Aim(0.0), true, 0.0),
+        ][column % 5];
+        a.wields = if column < 5 { "kestrel" } else { "corvid" };
+        a.play(0.8, &flat);
+        g.put(column, 4, &a.batch(), Vec3::Y * 0.88, 4.3, 0.5);
+    }
+    g.picture
+}
+
 fn props() -> Picture {
     let mut g = Grid::new(6, IDS.len().div_ceil(6), (200, 110));
     for (i, id) in IDS.iter().enumerate() {
@@ -546,6 +644,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         "falls" => falls(false),
         "rise" => falls(true),
         "props" => props(),
+        "rides" => rides(),
         "street" => street(),
         "bench" => {
             bench();

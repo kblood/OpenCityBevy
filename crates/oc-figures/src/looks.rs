@@ -200,11 +200,14 @@ impl Looks {
     }
 }
 
-/// At work nobody is old, and hair is tied or cut.
+/// At work nobody is old, and hair is tied or cut and not dyed.
 fn working(l: &mut Looks, d: &mut Dice) {
     l.stoop = 0.0;
     l.extra = None;
     l.build = l.build.min(0.7);
+    if DYES.contains(&l.hair) {
+        l.hair = d.of(&HAIRS[..3]);
+    }
     if matches!(l.cut, Cut::Long | Cut::Afro | Cut::Quiff) {
         l.cut = if l.woman { d.of(&[Cut::Ponytail, Cut::Bun]) } else { Cut::Short };
     }
