@@ -7,6 +7,7 @@ use crate::{
     population::{Eye, Piles, Population},
     streets::Streets,
     temper::{Fright, hash},
+    trouble::{AIMED, ARMOUR, BLOCK, CLEARED, IMPACT, Trouble},
     wants::{CallStopped, CrossingCall, DropCash, WalkLights, Witnessed},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
@@ -18,6 +19,13 @@ pub const PEOPLE: &str = "people";
 const NEAR: f32 = 140.0;
 /// How long a body may take to appear.
 const PATIENCE: f64 = 5.0;
+/// Models that empty a street by being there, whoever drives them.
+const ARMOURED: [&str; 2] = ["army_scout", "army_tracked"];
+const TRUCK: &str = "army_truck";
+/// From this many stars on, police and army vehicles that stand on a road close it to people.
+const HUNTED: u8 = 3;
+/// A warning that carries this far is meant for everybody in the street.
+const SHOUTED: f32 = 40.0;
 
 pub struct PeoplePlugin;
 
@@ -47,6 +55,8 @@ pub struct People {
     crimes: Vec<Known>,
     count: u32,
     lamps: Vec<Option<[Lamp; 2]>>,
+    /// When to look round for trouble again, and where the player was the last time.
+    watch: (f64, Vec2),
 }
 struct Joining {
     who: Entity,
@@ -95,10 +105,11 @@ fn open(town: Res<Town>, mut commands: Commands) {
         crimes: Vec::new(),
         count: 0,
         lamps: Vec::new(),
+        watch: (0.0, Vec2::ZERO),
     });
 }
 
-type OnOther = (Entity, &'static Body, &'static Person, Has<Dead>, Has<Seated>);
+type OnOther = (Entity, &'static Body, &'static Person, Has<Dead>, Has<Seated>, Option<&'static Act>);
 type OnPlayer = (Entity, &'static Body, Option<&'static Seated>, Has<Dead>);
 type AfootPlayer = (With<Player>, Without<Seated>, Without<Dead>);
 
@@ -117,7 +128,7 @@ struct Around<'w, 's> {
     pressed: Option<Res<'w, Pressed>>,
     folk: Query<'w, 's, OnOther, Without<Mine>>,
     owners: Query<'w, 's, &'static Owner>,
-    cars: Query<'w, 's, (Entity, &'static Body, Has<OffRoad>), With<Vehicle>>,
+    cars: Query<'w, 's, (Entity, &'static Body, Has<OffRoad>, &'static Vehicle)>,
     player: Query<'w, 's, OnPlayer, With<Player>>,
 }
 
@@ -169,8 +180,8 @@ fn think(around: Around, mut people: ResMut<People>, mut mine: Query<OnMine>, mu
     let others: Vec<Someone> = around
         .folk
         .iter()
-        .filter(|(who, body, _, _, seated)| !seated && (*who != hero || on_foot) && flat(body.at).distance(centre) < NEAR)
-        .map(|(who, body, person, dead, _)| {
+        .filter(|(who, body, _, _, seated, _)| !seated && (*who != hero || on_foot) && flat(body.at).distance(centre) < NEAR)
+        .map(|(who, body, person, dead, ..)| {
             let kind = match person.role {
                 _ if who == hero => Kind::Player,
                 Role::Officer => Kind::Officer,
@@ -183,8 +194,8 @@ fn think(around: Around, mut people: ResMut<People>, mut mine: Query<OnMine>, mu
         .cars
         .iter()
         // What flies over them frightens nobody.
-        .filter(|(_, body, off_road)| flat(body.at).distance(centre) < NEAR && (!off_road || body.at.y < 3.0))
-        .map(|(car, body, _)| Car {
+        .filter(|(_, body, off_road, _)| flat(body.at).distance(centre) < NEAR && (!off_road || body.at.y < 3.0))
+        .map(|(car, body, ..)| Car {
             id: car.to_bits(),
             at: flat(body.at),
             way: Vec2::new(body.yaw.sin(), body.yaw.cos()),
@@ -221,6 +232,11 @@ fn think(around: Around, mut people: ResMut<People>, mut mine: Query<OnMine>, mu
         }
     }
 
+    // Once a second is enough, and at once after a jump, before anybody is put there.
+    if now >= people.watch.0 || people.watch.1.distance(centre) > 30.0 {
+        people.watch = (now + 1.0, centre);
+        watch(&mut people.crowd.trouble, &around, centre, player.stars);
+    }
     people.crowd.step(&scene, streets);
     let eye = around
         .view
@@ -251,6 +267,31 @@ fn think(around: Around, mut people: ResMut<People>, mut mine: Query<OnMine>, mu
         blips.0.retain(|k, _| !k.starts_with("caller "));
         for m in people.crowd.minds.iter().filter(|m| m.doing == Doing::Call) {
             blips.0.insert(format!("caller {}", m.id), Blip { at: Vec3::new(m.at.x, m.y, m.at.y), icon: BlipIcon::Enemy, far: false });
+        }
+    }
+}
+
+/// What makes a street dangerous before the first shot: armour, a roadblock, a gun held on somebody.
+fn watch(trouble: &mut Trouble, around: &Around, centre: Vec2, stars: u8) {
+    let now = around.clock.seconds;
+    for (_, body, off_road, car) in &around.cars {
+        let at = flat(body.at);
+        // On a road only: not in a yard or a car park.
+        if off_road || at.distance(centre) > NEAR || !around.pavement.0.on_road(at, 0.0) {
+            continue;
+        }
+        let (model, hunted) = (car.model.as_str(), stars >= HUNTED);
+        if ARMOURED.contains(&model) && car.shape > 0.0 && (hunted || car.seats.iter().any(Option::is_some)) {
+            trouble.note(now, at, ARMOUR);
+        } else if hunted && (car.keeper == Keeper::Police || model == TRUCK) && body.velocity.length() < 0.5 {
+            trouble.note(now, at, BLOCK);
+        }
+    }
+    for (_, body, person, dead, seated, act) in &around.folk {
+        // Whom the player holds up stays; and people of a mission may only pose.
+        let threat = !dead && !seated && !matches!(person.role, Role::Player | Role::Story);
+        if threat && matches!(act, Some(Act::Aim(_) | Act::Fire(_))) && flat(body.at).distance(centre) < NEAR {
+            trouble.note(now, flat(body.at), AIMED);
         }
     }
 }
@@ -312,7 +353,7 @@ fn sync(people: &mut People, around: &Around, mine: &mut Query<OnMine>, commands
         if crowd.has(id) || j.who == hero || now - j.since > PATIENCE {
             return false;
         }
-        let Ok((_, body, person, dead, seated)) = around.folk.get(j.who) else { return true };
+        let Ok((_, body, person, dead, seated, _)) = around.folk.get(j.who) else { return true };
         if !matches!(person.role, Role::Civilian | Role::Criminal) || dead {
             return false;
         }
@@ -525,6 +566,10 @@ fn hear(
     for e in news.fired.read() {
         let at = place(Some(e.by), e.from);
         people.crowd.alarm(now, solids, streets, Fright::Shot, flat(at), at.y, Some(e.by.to_bits()), 80.0);
+        // Where it lands is no better, unless it goes into the sky.
+        if e.to.y < at.y + 6.0 && flat(e.to).distance(flat(at)) > 20.0 {
+            people.crowd.trouble.note(now, flat(e.to), IMPACT);
+        }
     }
     for e in news.crash.read().filter(|e| e.speed > 4.0) {
         people.crowd.alarm(now, solids, streets, Fright::Crash, flat(e.at), 0.0, None, (15.0 + e.speed).min(45.0));
@@ -541,6 +586,9 @@ fn hear(
             AlarmKind::Horn => Fright::Horn,
         };
         let at = place(e.by, e.at);
+        if e.kind == AlarmKind::WeaponDrawn && e.reach >= SHOUTED {
+            people.crowd.trouble.note(now, flat(at), CLEARED);
+        }
         people.crowd.alarm(now, solids, streets, fright, flat(at), at.y, e.by.map(Entity::to_bits), e.reach);
     }
     for crime in news.crime.read() {
@@ -711,10 +759,60 @@ mod tests {
         assert_eq!(app.world().get::<Walk>(victim).unwrap().speed, 0.0);
 
         // Another system takes somebody: the crowd forgets them and leaves the entity alone.
-        app.world_mut().write_message(Release { entity: people[1], to: "police" });
+        let far = |app: &App, e: Entity| app.world().get::<Body>(e).unwrap().at.distance(Vec3::new(70.0, 0.0, 8.5));
+        let left = ours(&mut app).into_iter().filter(|e| *e != victim);
+        let taken = left.min_by(|a, b| far(&app, *a).total_cmp(&far(&app, *b))).unwrap();
+        app.world_mut().write_message(Release { entity: taken, to: "police" });
         (0..3).for_each(|_| app.update());
-        assert!(!app.world().resource::<People>().crowd.has(people[1].to_bits()));
-        assert!(app.world().get::<Body>(people[1]).is_some() && app.world().get::<Mine>(people[1]).is_none());
+        assert!(!app.world().resource::<People>().crowd.has(taken.to_bits()));
+        assert!(app.world().get::<Body>(taken).is_some() && app.world().get::<Mine>(taken).is_none());
+    }
+
+    /// Whoever shoots, aims or drives it: the player does nothing at all here.
+    #[test]
+    fn guns_and_armour_of_others_empty_the_street() {
+        let calm = |app: &App, at: Vec2, reach: f32| {
+            let minds = &app.world().resource::<People>().crowd.minds;
+            minds.iter().filter(|m| m.at.distance(at) < reach && m.doing.at_ease()).count()
+        };
+        let officer = |app: &mut App, at: Vec3, act: Act| {
+            let person = Person { role: Role::Officer, seed: 3 };
+            app.world_mut().spawn((Body { at, ..default() }, person, Owner("police"), act)).id()
+        };
+        let wait = |app: &mut App, seconds: f32| (0..(seconds * 30.0) as i32).for_each(|_| app.update());
+
+        // An officer or a soldier shoots: near them, and where it lands.
+        let (mut app, _) = game();
+        wait(&mut app, 3.0);
+        let at = Vec3::new(100.0, 0.0, 8.5);
+        assert!(calm(&app, flat(at), 30.0) > 2);
+        let by = officer(&mut app, at, Act::Move);
+        app.world_mut().write_message(Fired { by, from: at + Vec3::Y * 1.4, to: Vec3::new(35.0, 0.5, 8.5), hit: None });
+        wait(&mut app, 0.7);
+        assert_eq!((calm(&app, flat(at), 45.0), calm(&app, Vec2::new(35.0, 8.5), 22.0)), (0, 0));
+
+        // One who only aims, and one who does not.
+        for (act, empty) in [(Act::Aim(0.0), true), (Act::Move, false)] {
+            let (mut app, _) = game();
+            officer(&mut app, at, act);
+            wait(&mut app, 4.0);
+            assert_eq!(calm(&app, flat(at), if empty { 18.0 } else { 30.0 }) == 0, empty);
+        }
+
+        // Armour in the road; in a yard it frightens nobody. A police car that stands in the road does from three stars on.
+        let (road, yard) = (Vec3::new(35.0, 0.0, 0.0), Vec3::new(35.0, 0.0, 14.0));
+        for (model, at, stars, empty) in
+            [("army_tracked", road, 0, true), ("army_tracked", yard, 0, false), ("patrol", road, 3, true), ("patrol", road, 1, false)]
+        {
+            let (mut app, _) = game();
+            app.insert_resource(Wanted { stars, ..default() });
+            let driver = app.world_mut().spawn_empty().id();
+            let car =
+                Vehicle { model: model.into(), keeper: Keeper::Police, shape: 1.0, seats: [Some(driver), None, None, None], ..default() };
+            app.world_mut().spawn((car, Body { at, half: Vec3::new(1.0, 0.8, 2.4), ..default() }));
+            wait(&mut app, 4.0);
+            assert_eq!(calm(&app, flat(at), if empty { 22.0 } else { 35.0 }) == 0, empty, "{model} at {at}, {stars} stars");
+        }
     }
 
     #[derive(Resource, Default)]

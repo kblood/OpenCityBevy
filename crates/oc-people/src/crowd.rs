@@ -4,6 +4,7 @@ use crate::{
     mind::{Call, Ctx, Deed, Doing, Id, Luck, Mind, Near, Nudge, Scene, Speech, sees},
     streets::Streets,
     temper::{Fright, Outcome, Reaction, held_up, hits_back, react},
+    trouble::{BLAST, SHOT, Trouble},
 };
 use glam::Vec2;
 use oc_city::collide::World;
@@ -40,6 +41,8 @@ pub struct Crowd {
     pub minds: Vec<Mind>,
     index: HashMap<Id, usize>,
     pub near: Near,
+    /// What they all keep away from.
+    pub trouble: Trouble,
     pub deeds: Vec<Deed>,
     nudges: Vec<Nudge>,
     seats: Vec<(u16, u8)>,
@@ -102,6 +105,7 @@ impl Crowd {
     pub fn step(&mut self, s: &Scene, streets: &Streets) {
         self.near.clear();
         self.seats.clear();
+        self.trouble.step(s.now);
         for m in &self.minds {
             self.near.add(m.someone());
             if let Doing::Sit { bench, seat } = m.doing {
@@ -116,6 +120,7 @@ impl Crowd {
                 scene: s,
                 streets,
                 near: &self.near,
+                trouble: &self.trouble,
                 deeds: &mut self.deeds,
                 nudges: &mut self.nudges,
                 seats: &mut self.seats,
@@ -160,7 +165,11 @@ impl Crowd {
         if self.minds.iter().filter(|m| matches!(m.doing, Doing::Talk(_))).count() >= 6 {
             return;
         }
-        let free = |m: &Mind| !m.criminal && m.call.is_none() && s.now > m.since + 0.8 && m.at.distance(s.player.at) < 45.0;
+        let trouble = &self.trouble;
+        let free = |m: &Mind| {
+            let near = m.at.distance(s.player.at) < 45.0 && trouble.around(m.at, 20.0).is_none();
+            near && !m.criminal && m.call.is_none() && s.now > m.since + 0.8
+        };
         let pair = self.minds.iter().filter(|m| m.doing == Doing::Idle && free(m)).find_map(|a| {
             let b = self.near.round(a.at).filter(|o| o.id != a.id && o.at.distance(a.at) < 3.5).find_map(|o| {
                 self.get(o.id).filter(|b| matches!(b.doing, Doing::Idle | Doing::Walk) && free(b) && !b.on_crossing(streets))
@@ -187,6 +196,11 @@ impl Crowd {
                 return;
             }
             self.last_alarm = Some((fright, at, now));
+        }
+        match fright {
+            Fright::Shot => self.trouble.note(now, at, SHOT),
+            Fright::Blast => self.trouble.note(now, at, BLAST),
+            _ => {}
         }
         for m in &mut self.minds {
             let distance = m.at.distance(at);

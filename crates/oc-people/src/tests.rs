@@ -5,6 +5,7 @@ use crate::{
     population::{Eye, FULL, Piles, Population, wanted},
     streets::*,
     temper::*,
+    trouble::{BLOCK, SHOT, Trouble},
 };
 use glam::{Vec2, Vec3};
 use oc_city::collide::{Kind as Solid, Obb, World};
@@ -321,6 +322,73 @@ fn shots_empty_the_street() {
     assert!(calm > 68, "{calm} are calm again");
 }
 
+/// The shooting goes on for a minute: nobody within 48 m goes about their business, stays to chat or strolls in. Then they come back.
+#[test]
+fn while_the_shooting_lasts_everybody_keeps_away() {
+    let mut s = Sim::new();
+    let at = Vec2::new(35.0, 8.0);
+    s.player.at = at;
+    s.fill(80);
+    s.run(5.0);
+    let calm = |s: &Sim, reach: f32| s.crowd.minds.iter().filter(|m| m.at.distance(at) < reach && m.doing.at_ease()).count();
+    let before = calm(&s, 48.0);
+    assert!(before > 8, "{before}");
+    let mut left = 0;
+    for i in 0..60 {
+        // Two who shoot at each other.
+        s.alarm(Fright::Shot, at + Vec2::X * (i % 2) as f32 * 15.0, None);
+        for _ in 0..30 {
+            s.step(1.0 / 30.0);
+            assert!(s.crowd.minds.iter().all(|m| !astray(&s.streets, m.at)), "somebody runs in the road");
+            let here = s.crowd.minds.iter().find(|m| i > 0 && m.at.distance(at) < 48.0 && m.doing.at_ease());
+            assert!(here.is_none(), "{:?} at {:?} after {i} s", here.unwrap().doing, here.unwrap().at);
+        }
+        left = s.crowd.minds.iter().filter(|m| m.at.distance(at) < 30.0).count();
+    }
+    note(format!("{before} calm people near before the shots, {left} within 30 m after a minute of them"));
+    assert!(left * 3 <= before, "{left} of {before} are still near");
+    s.run(15.0);
+    assert_eq!(calm(&s, 48.0), 0, "back too soon");
+    s.run(75.0);
+    assert!(calm(&s, 48.0) > 3 && calm(&s, 999.0) > 70, "{} came back, {} are calm", calm(&s, 48.0), calm(&s, 999.0));
+}
+
+#[test]
+fn nobody_walks_into_a_roadblock() {
+    let mut s = Sim::new();
+    s.fill(80);
+    let at = Vec2::new(70.0, 35.0);
+    let near = |s: &Sim, reach: f32| s.crowd.minds.iter().filter(|m| m.at.distance(at) < reach).count();
+    s.run(5.0);
+    assert!(near(&s, 26.0) > 0);
+    for i in 0..90 {
+        s.crowd.trouble.note(s.now, at, BLOCK);
+        s.run(1.0);
+        assert!(i < 40 || near(&s, 25.0) == 0, "{} people after {i} s", near(&s, 25.0));
+    }
+    // They go about their day everywhere else.
+    let calm = s.crowd.minds.iter().filter(|m| m.doing.at_ease()).count();
+    assert!(calm > 60, "{calm}");
+}
+
+#[test]
+fn trouble_is_a_short_list() {
+    let mut t = Trouble::default();
+    t.note(0.0, Vec2::ZERO, SHOT);
+    t.note(1.0, Vec2::X * 8.0, SHOT);
+    assert_eq!(t.places.len(), 1);
+    assert!(t.around(Vec2::X * 49.0, 0.0).is_some() && t.around(Vec2::X * 60.0, 0.0).is_none() && t.around(Vec2::X * 60.0, 20.0).is_some());
+    // Past it on both sides, but through the middle.
+    let (a, b) = (Vec2::new(-80.0, 10.0), Vec2::new(80.0, 10.0));
+    assert!(t.bars(a, b).is_some() && t.bars(a, Vec2::new(-60.0, 90.0)).is_none());
+    for i in 0..100 {
+        t.note(2.0 + f64::from(i), Vec2::Y * 60.0 * i as f32, SHOT);
+    }
+    assert!(t.places.len() <= 16 && t.around(Vec2::Y * 60.0 * 99.0, 0.0).is_some());
+    t.step(500.0);
+    assert!(t.places.is_empty());
+}
+
 #[test]
 fn a_drawn_weapon_is_noticed_once() {
     let mut s = Sim::new();
@@ -528,6 +596,35 @@ fn people_come_and_go_unseen() {
         s.now += 0.5;
     }
     assert!(s.crowd.minds.len() < full * 3 / 4, "{} at night, {full} by day", s.crowd.minds.len());
+}
+
+/// Newcomers appear outside of a fight, there are fewer of them, and the street fills again bit by bit.
+#[test]
+fn the_street_empties_and_fills_again() {
+    let mut s = Sim::new();
+    let at = Vec2::new(70.0, 8.5);
+    s.player = Player { at, on_foot: true, ..s.player };
+    let eye = Eye { at: Vec3::new(66.0, 2.0, 8.5), forward: Vec3::X };
+    let mut population = Population::new(5);
+    let mut step = |s: &mut Sim, dt: f64| {
+        s.now += dt;
+        s.crowd.trouble.step(s.now);
+        let scene = Scene { now: s.now, hour: 12.0, rain: 0.0, solids: &s.solids, cars: &[], others: &[], player: s.player, lamps: &[] };
+        for b in population.step(&mut s.crowd, &scene, &s.streets, &eye) {
+            assert!(s.crowd.trouble.around(b.at, 10.0).is_none(), "somebody appears at {} in a fight", b.at);
+            let id = s.now.to_bits() ^ u64::from(b.seed);
+            s.crowd.add(Mind::new(id, b.seed, b.criminal, b.at, b.y, b.link, s.now));
+        }
+    };
+    s.crowd.trouble.note(s.now, at, SHOT);
+    (0..60).for_each(|_| step(&mut s, 1.0 / 30.0));
+    let few = s.crowd.minds.len();
+    (0..64).for_each(|_| step(&mut s, 0.5));
+    let soon = s.crowd.minds.len();
+    (0..180).for_each(|_| step(&mut s, 0.5));
+    let late = s.crowd.minds.len();
+    note(format!("{few} people round a fight, {soon} nine seconds after it, {late} at last"));
+    assert!((5..60).contains(&few) && soon < 80 && late > 75 && late > few + 20, "{few}, {soon}, {late}");
 }
 
 #[test]
