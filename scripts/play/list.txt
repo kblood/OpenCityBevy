@@ -29,6 +29,7 @@ play/tactics-team.txt 300
 play/tactics-chase.txt 300
 play/tactics-dog.txt 300
 play/tactics-guard.txt 300
+play/tactics-box.txt 300
 play/parity.txt 360
 play/finds.txt 480
 play/car-body.txt 360

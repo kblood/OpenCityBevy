@@ -218,6 +218,11 @@ pub struct Lenient(pub bool);
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GasOut(pub bool);
 
+/// The player stands where no officer reaches them and stayed there in spite of all orders. Written here; **core** hands it to combat,
+/// where an officer with a clear line then uses the stunner.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct OutOfReach(pub bool);
+
 /// The tactical team's smoke is out or on its way. Written here; **core** hands it to combat, whose police keep their gas meanwhile.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SmokeOut(pub bool);

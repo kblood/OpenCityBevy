@@ -18,7 +18,7 @@ use crate::{
     crimes::Loot,
     drive, flat,
     force::{self, Dispatcher},
-    nav, officer, park, roadblock, roads,
+    nav, officer, park, perch, roadblock, roads,
     sight::{Crowns, Eye, Sighting},
     wanted::{CarLook, Level, Suspect},
     wants::{self, PlayerHeld, RedLanes},
@@ -201,6 +201,9 @@ struct Police {
     tips: Vec<Tip>,
     /// Criminals in cuffs.
     jailed: Vec<Entity>,
+    /// The suspect stands out of reach, and who climbs up to them.
+    perch: perch::Perch,
+    climber: Option<Entity>,
     /// Where officers step aside to, so that no two go to the same place.
     asides: Vec<(Entity, Vec2)>,
     block: Option<Standing>,
@@ -254,6 +257,8 @@ impl Default for Police {
             cases: vec![],
             tips: vec![],
             jailed: vec![],
+            perch: perch::Perch::default(),
+            climber: None,
             asides: vec![],
             block: None,
             blocks_made: 0,
@@ -295,6 +300,7 @@ impl Police {
         (self.blocks_made, self.helis, self.heli_at, self.from_above) = (0, 0, None, false);
         (self.boats, self.boat_at) = (0, None);
         self.spiked.clear();
+        (self.perch, self.climber) = (perch::Perch::default(), None);
         self.tactics.stand_down();
     }
 }

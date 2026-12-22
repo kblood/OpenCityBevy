@@ -167,6 +167,10 @@ pub const STUN_AGAIN: f64 = 11.0;
 /// The player lies this long: enough for the officer to walk up, not enough for a nap.
 pub const PLAYER_LIES: f64 = 2.6;
 
+/// Whoever stands this much higher than the officer slides off towards them, at four times this many metres a second.
+pub const UP: f32 = 0.6;
+pub const TOPPLES: f32 = 22.0;
+
 /// Nobody else beside the line of the shot, and a little beyond its end.
 pub fn free_lane(from: Vec3, to: Vec3, mut others: impl Iterator<Item = Vec3>) -> bool {
     let way = to - from;

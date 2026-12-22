@@ -8,7 +8,7 @@ use crate::{
     foes::{self as rules, Ploy, SIDES, Side, Siege},
     throw::{self as flight, STEEP, Thing},
     trace::{CHEST, Scene, flat},
-    wants::{GasCloud, GasOut, TeamSmoke},
+    wants::{GasCloud, GasOut, OutOfReach, TeamSmoke},
 };
 
 /// Between two looks round.
@@ -22,8 +22,18 @@ const EYES: f32 = 1.6;
 
 #[derive(Clone, Copy)]
 enum Doing {
-    Throw { ploy: Ploy, from: Vec3, velocity: Vec3, to: Vec3 },
-    Stun { fired: bool, still: f64 },
+    Throw {
+        ploy: Ploy,
+        from: Vec3,
+        velocity: Vec3,
+        to: Vec3,
+    },
+    /// `up`: at somebody who stands out of reach, and not at one who runs.
+    Stun {
+        fired: bool,
+        still: f64,
+        up: bool,
+    },
 }
 
 /// Somebody at work with it. `at` is when it leaves the hand or the barrel, or when all is over.
@@ -96,7 +106,7 @@ pub fn plan(
     keys: Res<Pressed>,
     town: Res<Town>,
     away: Res<trip::Away>,
-    smoke: Res<TeamSmoke>,
+    (smoke, high): (Res<TeamSmoke>, Res<OutOfReach>),
     wanted: Option<Res<Wanted>>,
     mut foes: ResMut<Foes>,
     mut folk: Folk,
@@ -191,9 +201,9 @@ pub fn plan(
                 w.done(f, now);
                 false
             }
-            Doing::Stun { fired, still } => {
+            Doing::Stun { fired, still, up } => {
                 *still = if speed < 1.0 { *still + f64::from(dt) } else { 0.0 };
-                let over = if *fired { due } else { now > w.at + 1.0 || *still > rules::GIVES_IN || !fair };
+                let over = if *fired { due } else { now > w.at + 1.0 || !fair || if *up { !high.0 } else { *still > rules::GIVES_IN } };
                 if over {
                     w.done(f, now);
                     return false;
@@ -284,26 +294,36 @@ pub fn plan(
         foes.works.push(Work { who: who.id, side, had, at: now + rules::WARNING, doing: Doing::Throw { ploy, from, velocity, to } });
     }
 
-    // Running from an arrest.
+    // Running from an arrest, or out of reach.
     let runs = foes.runs.is_some_and(|t| now - t >= rules::RUNS_FOR);
-    if wanted.stars != 1 || !wanted.seen || shoots || !runs || now < foes.stun_at || foes.works.iter().any(|w| w.side == Side::Police) {
+    let up = high.0 && wanted.stars > 0;
+    if !(up || wanted.stars == 1 && runs)
+        || !wanted.seen
+        || shoots
+        || now < foes.stun_at
+        || foes.works.iter().any(|w| w.side == Side::Police)
+    {
         return;
     }
-    let near = members.iter().filter(|m| m.side == Side::Police && m.free);
-    let Some(who) = near.min_by(|a, b| a.at.distance_squared(at).total_cmp(&b.at.distance_squared(at))) else { return };
-    if !lane(&scene, who.id, who.at, player, chest, rules::STUN_RANGE.0, &|id| alive(&folk, id)) {
-        return;
+    let mut near: Vec<&Member> = members.iter().filter(|m| m.side == Side::Police && m.free).collect();
+    near.sort_by(|a, b| a.at.distance_squared(at).total_cmp(&b.at.distance_squared(at)));
+    if !up {
+        // Whoever runs is the business of the nearest.
+        near.truncate(1);
     }
+    let sure = |m: &&Member| lane(&scene, m.id, m.at, player, chest, rules::STUN_RANGE.0, &|id| alive(&folk, id));
+    let Some(who) = near.into_iter().find(sure) else { return };
     let (Ok(mut p), Some(taser)) = (folk.get_mut(who.id), find("taser")) else { return };
     let f = &mut *p.fight;
     let had = f.arms.held().map(|c| c.weapon.id);
     f.arms.give(taser, 2);
     f.arms.draw(Some("taser"), now);
     f.raised = 0.0;
-    say.write(Say { who: "Officer".into(), text: "Stop running! Stunner!".into(), seconds: 1.8, kind: Spoken::Warning });
+    let text = if up { "Come down! Stunner!" } else { "Stop running! Stunner!" };
+    say.write(Say { who: "Officer".into(), text: text.into(), seconds: 1.8, kind: Spoken::Warning });
     out.sound("weapon_draw", who.at, 0.8);
     foes.stun_at = now + rules::STUN_AGAIN;
-    let doing = Doing::Stun { fired: false, still: 0.0 };
+    let doing = Doing::Stun { fired: false, still: 0.0, up };
     foes.works.push(Work { who: who.id, side: Side::Police, had, at: now + rules::STUN_WARNING, doing });
 }
 

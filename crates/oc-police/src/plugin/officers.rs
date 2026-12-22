@@ -6,12 +6,13 @@ use crate::{
     crimes::Offence,
     fire, flat, force, nav,
     officer::{self, Cuffs, Sense, Struggle},
+    perch::{CLIMBS, SCENE, Step, UP},
     places::REACH,
     right,
     sight::glance,
     wanted::OFFICER_CALL,
     wants::{Arrested, Cuffed, PlayerHeld, STATION},
-    yaw_of,
+    wrap, yaw_of,
 };
 use bevy::prelude::*;
 use oc_city::collide::World as Solids;
@@ -36,6 +37,11 @@ const LOOK_AGAIN: f64 = 0.7;
 const ASIDE: f64 = 3.0;
 /// They look for a new place once the suspect is this far from where they were.
 const MOVED: f32 = 8.0;
+/// The cuffs hold somebody this near.
+const HOLDS: f32 = 2.2;
+/// Below somebody out of reach: they stand back between these, best at the last, and this far from each other.
+const RING: (f32, f32, f32) = (3.5, 6.0, 4.5);
+const ABREAST: f32 = 2.0;
 /// No second try with the cuffs for this long after one failed.
 const REGRAB: f64 = 3.0;
 /// After the hospital or the station, before the police say or offer anything again.
@@ -83,6 +89,7 @@ pub fn act(
     let mut plans = PLANS;
     p.asides = cops.iter().filter_map(|c| Some((c.0, c.2.aside?.to))).collect();
     let outlines = outlines(&p.cars);
+    perched(p, &mut out, cops.iter().filter(|c| c.5.is_none() && now >= c.2.down_until).map(|c| (c.0, c.1.at)).collect(), now);
     for (me, body, mut cop, mut walk, mut act, seated) in &mut cops {
         let cop = &mut *cop;
         let at = flat(body.at);
@@ -153,6 +160,51 @@ pub fn act(
             continue;
         };
         engage(p, &town.solids, &outlines, me, body, cop, &mut walk, &mut act, &mut out, now, dt, &mut plans, &t);
+    }
+}
+
+/// What the officers on foot in `near` do about a suspect who stands out of their reach. Whoever is armed is met as always.
+fn perched(p: &mut Police, out: &mut Out, mut near: Vec<(Entity, Vec3)>, now: f64) {
+    if p.level.stars() > 0 && !p.level.identified() {
+        // Out of sight for a moment.
+        return;
+    }
+    let calm = p.level.stars() > 0 && p.arrest.is_none() && p.busted.is_none() && now >= p.quiet_until && now - p.shot_at > 3.0;
+    let stands = |m: &&Mark| calm && !m.dead && m.car.is_none() && !m.armed && !m.flies && !m.swims && !m.dives;
+    let mark = p.mark.as_ref().filter(stands).filter(|m| !force::embattled(&p.fronts, flat(m.at))).map(|m| (m.at, m.gave_up));
+    let far = |c: &(Entity, Vec3)| mark.map_or(f32::INFINITY, |m| flat(m.0).distance(flat(c.1)));
+    near.retain(|c| far(c) < SCENE);
+    let up = mark.and_then(|(at, _)| {
+        let high = near.iter().map(|c| at.y - c.1.y).min_by(f32::total_cmp)?;
+        (high > UP).then_some((flat(at), high))
+    });
+    let help = p.perch.step(up, mark.is_some_and(|m| m.1), now);
+    let climbs = p.perch.now() == Step::Climb;
+    p.climber = near.iter().copied().min_by(|a, b| far(a).total_cmp(&far(b))).filter(|_| climbs).map(|c| c.0);
+    if help && p.force.help(now) {
+        out.radio("Suspect is out of reach. Another unit is on its way.");
+    }
+}
+
+/// Goes to the wall below `there` and up it, as anybody does who jumps in front of one.
+fn climb(solids: &Solids, cars: &[Plan], body: &Body, cop: &mut Cop, walk: &mut Walk, there: Vec2, now: f64, dt: f32, plans: &mut u32) {
+    let at = flat(body.at);
+    let way = (there - at).normalize_or(Vec2::Y);
+    let wall = [0.45, 0.6, 0.75].iter().any(|d| {
+        let q = at + way * *d;
+        solids.ground(q, body.at.y + CLIMBS.1, 0.05) > body.at.y + CLIMBS.0 || cars.iter().any(|c| c.holds(q, 0.0) && c.holds(there, 0.3))
+    });
+    if wall {
+        // Only when they face it, or it would be a hop.
+        let faces = wrap(yaw_of(way) - body.yaw).abs() < 0.3;
+        *walk = Walk { way, speed: officer::SEARCH_WALK, face: Some(yaw_of(way)), jump: faces };
+        return;
+    }
+    walk.face = None;
+    go(solids, cars, body, cop, walk, there, officer::RUN, now, dt, plans);
+    if walk.way == Vec2::ZERO {
+        // As near as the ground leads: the last bit straight to the wall.
+        (walk.way, walk.speed) = (way, officer::SEARCH_WALK);
     }
 }
 
@@ -459,8 +511,31 @@ fn engage(
     if plan.aim || distance < 10.0 && sees {
         walk.face = Some(to_target);
     }
-    if plan.grab {
+    // The cuffs would not hold somebody that much higher up.
+    if plan.grab && (t.car.is_some() || body.at.distance(t.at) < HOLDS) {
         grab(p, me, t, out, cop, now);
+        return;
+    }
+    let below = matches!(p.perch.now(), Step::Stun | Step::Climb) && p.mark.as_ref().is_some_and(|m| m.who == t.who);
+    if below && !plan.fire && !plan.blocked {
+        if p.climber == Some(me) {
+            climb(solids, cars, body, cop, walk, there, now, dt, plans);
+            return;
+        }
+        // From right below nobody has a clear line, nor beside a colleague.
+        let mates = p.folk.iter().filter(|f| f.who != me && f.role == Role::Officer && !f.dead && f.car.is_none());
+        let crowded = mates.map(|f| flat(f.at).distance(at)).any(|d| d < ABREAST);
+        if crowded || !(RING.0..RING.1).contains(&at.distance(there)) {
+            let turn = if !crowded {
+                0.0
+            } else if cop.number.is_multiple_of(2) {
+                0.6
+            } else {
+                -0.6
+            };
+            let goal = there + ahead(yaw_of((at - there).normalize_or(Vec2::Y)) + turn) * RING.2;
+            finish(solids, cars, body, cop, walk, goal, t, &plan, now, dt, plans);
+        }
         return;
     }
     // A clear line comes before cover and the post.
@@ -646,7 +721,7 @@ pub fn cuff(
         return;
     };
     // Over the side of a boat they reach farther.
-    let holds = |b: &Body, sits: bool| if sits { p.alongside } else { b.at.distance(mark.at) < 2.2 };
+    let holds = |b: &Body, sits: bool| if sits { p.alongside } else { b.at.distance(mark.at) < HOLDS };
     let officer = cops.get_mut(arrest.by).ok().filter(|(b, c, s)| now >= c.down_until && holds(b, s.is_some()));
     let Some((body, mut cop, _)) = officer.filter(|_| mark.car.is_none() && p.level.stars() > 0) else {
         p.arrest = None;
