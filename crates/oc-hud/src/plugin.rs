@@ -6,6 +6,7 @@ use crate::{
     city_map::{CityMap, NORTH},
     devices::Devices,
     feed::{Feed, Rank, Repeat},
+    finder::FinderShown,
     gps::{Gps, Roads},
     pages::{Desk, Do, Look, MapShown, MapView, Nav, Page, Pages, Row, Sheet, draw_down, draw_loading},
     settings::{self, Settings},
@@ -63,6 +64,9 @@ impl Plugin for HudPlugin {
             .init_resource::<Scope>()
             .init_resource::<Chart>()
             .init_resource::<Mirror>()
+            .init_resource::<MenuPicture>()
+            .init_resource::<Finder>()
+            .init_resource::<PhotoMode>()
             .init_resource::<Hud>()
             .add_message::<NewGame>()
             .add_message::<LoadSlot>()
@@ -97,6 +101,7 @@ enum Screen {
         step: u8,
     },
     Play(Box<Shown>),
+    Finder(Box<FinderShown>),
 }
 
 /// Where pain came from, how strong, and how long it still shows.
@@ -172,6 +177,9 @@ struct Orders<'w> {
     save: MessageWriter<'w, SaveRequest>,
     sound: MessageWriter<'w, PlaySound>,
     exit: MessageWriter<'w, AppExit>,
+    photo: ResMut<'w, PhotoMode>,
+    picture: Res<'w, MenuPicture>,
+    real: Res<'w, Time<Real>>,
 }
 impl Orders<'_> {
     fn click(&mut self, name: &str) {
@@ -210,6 +218,19 @@ fn input(
     if orders.title.0 && ready && hud.pages.open().is_none() {
         hud.pages.show(Page::Title);
     }
+    if orders.photo.on && ready && !orders.title.0 {
+        // The game stands still, and so does its time.
+        let photo = aim_photo(hud, &hands, &settings, orders.real.delta_secs().min(0.1));
+        pressed.focus = Focus::Paused;
+        if !photo.on {
+            hud.pages.after_photo();
+            hud.was_menu = false;
+            orders.click("menu.choose");
+        }
+        orders.photo.set_if_neq(photo);
+        return;
+    }
+    orders.photo.set_if_neq(PhotoMode::default());
     let own = hud.pages.open().is_some() || !ready;
     let theirs = !own && (pressed.focus == Focus::Menu || !menu.owner.is_empty());
     if (own || theirs) != hud.was_menu {
@@ -274,7 +295,7 @@ fn input(
         let step = if hud.repeat.step(held, dt) { held } else { None };
         let close = hud.did.now("pause") && !hud.did.now("cancel");
         if theirs {
-            let sheet = menu_sheet(&menu, wallet.as_deref(), &hands.mirror);
+            let sheet = menu_sheet(&menu, wallet.as_deref(), &orders.picture, &hands.mirror);
             let mut act = |a: Action| {
                 pressed.down.push(a);
                 pressed.just.push(a);
@@ -352,7 +373,7 @@ fn input(
         } else if let Some(order) = order {
             carry_out(order, hud, &mut orders);
         }
-        if hud.pages.open().is_none() {
+        if hud.pages.open().is_none() && !orders.photo.on {
             pressed.focus = Focus::Game;
         }
         return;
@@ -383,10 +404,7 @@ fn input(
     }
     pressed.step = go;
 
-    let turn = hud.devices.turn;
-    let speed = settings.mouse as f32 / 10.0;
-    let look = (hands.motion.delta * Vec2::new(MOUSE, -MOUSE) + turn * turn.length() * STICK * dt) * speed;
-    pressed.look = if settings.invert { look * Vec2::new(1.0, -1.0) } else { look };
+    pressed.look = look(&hands, hud.devices.turn, &settings, dt);
 
     if did.now("hide-tip") {
         hud.tips.hide();
@@ -459,9 +477,50 @@ fn close_pages(pages: &mut Pages, title: bool) -> Option<Do> {
     Some(Do::Resume)
 }
 
+/// The keys of photo mode are the same for everybody. A press that opened it does nothing until it is let go.
+fn aim_photo(hud: &mut Hud, hands: &Hands, settings: &Settings, dt: f32) -> PhotoMode {
+    hud.devices.without(&mut hud.held);
+    let d = &hud.devices;
+    let is = |names: &[&'static str]| names.iter().any(|n| d.keys.down.contains(n) || d.pad.down.contains(n));
+    let now = |names: &[&'static str]| names.iter().any(|n| d.keys.just.contains(n) || d.pad.just.contains(n));
+    if now(&["Escape", "Backspace", "P", "Pad.East", "Pad.Start"]) {
+        return PhotoMode::default();
+    }
+    let axis = |more, less| is(&[more]) as i8 as f32 - is(&[less]) as i8 as f32;
+    let depth = |trigger| d.depth(trigger).unwrap_or(0.0);
+    let (left, right) = (["Left", "Pad.Left"], ["Right", "Pad.Right"]);
+    let look = look(hands, d.turn, settings, dt);
+    PhotoMode {
+        on: true,
+        go: (Vec2::new(axis("D", "A"), axis("W", "S")) + d.stick).clamp_length_max(1.0),
+        up: (axis("E", "Q") + depth("Pad.RT") - depth("Pad.LT")).clamp(-1.0, 1.0),
+        look,
+        fast: is(&["Shift", "Pad.LB", "Pad.RB"]),
+        wheel: now(&["Wheel.Up"]) as i32 - now(&["Wheel.Down"]) as i32,
+        row: now(&["Down", "Pad.Down"]) as i32 - now(&["Up", "Pad.Up"]) as i32,
+        held: is(&right) as i32 - is(&left) as i32,
+        tap: now(&right) as i32 - now(&left) as i32,
+        shoot: now(&["Space", "Enter", "Mouse.Left", "Pad.South"]),
+        hide: now(&["H", "Pad.West"]),
+        reset: now(&["R", "Pad.North"]),
+    }
+}
+
+/// What the mouse and the right stick turn the view by, in radians.
+fn look(hands: &Hands, turn: Vec2, settings: &Settings, dt: f32) -> Vec2 {
+    let speed = settings.mouse as f32 / 10.0;
+    let look = (hands.motion.delta * Vec2::new(MOUSE, -MOUSE) + turn * turn.length() * STICK * dt) * speed;
+    if settings.invert { look * Vec2::new(1.0, -1.0) } else { look }
+}
+
 fn carry_out(order: Do, hud: &mut Hud, orders: &mut Orders) {
     let starts = match order {
         Do::Resume | Do::Changed => false,
+        Do::Photo => {
+            *orders.photo = PhotoMode { on: true, ..Default::default() };
+            hud.held = [hud.devices.keys.down.clone(), hud.devices.pad.down.clone()].concat();
+            false
+        }
         Do::NewGame => {
             orders.new_game.write(NewGame);
             (hud.tips, hud.feed, hud.gps) = Default::default();
@@ -538,7 +597,7 @@ fn steer_map(hud: &mut Hud, (w, h): (i32, i32), cursor: Option<(i32, i32)>, dt: 
     (did.now("cancel") || did.now("map")).then(|| hud.pages.back()).flatten()
 }
 
-fn menu_sheet(menu: &Menu, wallet: Option<&Wallet>, mirror: &Mirror) -> Sheet {
+fn menu_sheet(menu: &Menu, wallet: Option<&Wallet>, picture: &MenuPicture, mirror: &Mirror) -> Sheet {
     let row = |r: &MenuRow| Row { text: r.text.clone(), right: r.right.clone(), greyed: r.greyed, ..Default::default() };
     Sheet {
         title: menu.title.clone(),
@@ -548,6 +607,7 @@ fn menu_sheet(menu: &Menu, wallet: Option<&Wallet>, mirror: &Mirror) -> Sheet {
         note: menu.note.clone(),
         look: Look::Panel,
         mirror: mirror.0.clone(),
+        picture: picture.shown.clone().filter(|_| picture.owner == menu.owner),
         ..Default::default()
     }
 }
@@ -690,6 +750,9 @@ struct Around<'w, 's> {
     swims: Res<'w, Swims>,
     wheel: Res<'w, Wheel>,
     scope: Res<'w, Scope>,
+    picture: Res<'w, MenuPicture>,
+    finder: Res<'w, Finder>,
+    photo: Res<'w, PhotoMode>,
     player: Query<'w, 's, PlayerParts, With<Player>>,
     cars: Query<'w, 's, (&'static Body, &'static Vehicle, Option<&'static Gear>, Has<OffRoad>)>,
 }
@@ -739,10 +802,16 @@ fn show(
     } else if let Some(sheet) = hud.pages.sheet(&desk) {
         Screen::Sheet(sheet)
     } else if !game.menu.owner.is_empty() {
-        Screen::Sheet(menu_sheet(&game.menu, game.wallet.as_deref(), &game.mirror))
+        Screen::Sheet(menu_sheet(&game.menu, game.wallet.as_deref(), &game.picture, &game.mirror))
     } else if let Some((arrested, step)) = down(hud, &game.curtain) {
         Screen::Down { arrested, step }
     } else if game.player.is_empty() || game.town.is_none() {
+        Screen::Nothing
+    } else if let Some(framed) = &game.finder.0 {
+        hud.feed.step(dt);
+        Screen::Finder(Box::new(finder_shown(hud, framed, desk.bindings, side)))
+    } else if game.photo.on {
+        // The camera answers in the next frame.
         Screen::Nothing
     } else {
         hud.feed.step(dt);
@@ -762,6 +831,7 @@ fn show(
         Screen::Sheet(sheet) => sheet.draw(c),
         Screen::Map(map) => map.draw(c, &hud.city),
         Screen::Down { arrested, step } => draw_down(c, *arrested, *step),
+        Screen::Finder(finder) => finder.draw(c),
         Screen::Play(shown) => {
             let last = if let Some(Screen::Play(last)) = &hud.screen { Some(&**last) } else { None };
             view::draw(c, &hud.city, shown, last);
@@ -774,6 +844,21 @@ fn show(
     {
         let row = c.width * 4;
         data[from * row..to * row].copy_from_slice(&c.dots[from * row..to * row]);
+    }
+}
+
+fn finder_shown(hud: &Hud, f: &Framed, bindings: &Bindings, side: Side) -> FinderShown {
+    FinderShown {
+        title: f.title.clone(),
+        right: f.right.clone(),
+        rows: f.rows.clone(),
+        chosen: f.chosen,
+        hint: bindings.say(&f.hint[(side == Side::Pad) as usize], side),
+        note: f.note.clone(),
+        flash: f.flash,
+        bare: f.bare,
+        line: hud.feed.first_line(),
+        notice: hud.feed.first_notice(),
     }
 }
 

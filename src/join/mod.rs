@@ -10,6 +10,7 @@ pub mod animals;
 pub mod arms;
 pub mod army;
 pub mod bay;
+pub mod camera;
 pub mod chart;
 pub mod chat;
 pub mod copter;
@@ -36,6 +37,7 @@ impl Plugin for JoinPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(arms::ArmsJoin);
         app.add_plugins(rescue::RescueJoin);
+        app.add_plugins(camera::CameraJoin);
         app.add_plugins(encounters::EncountersJoin);
         app.add_plugins(animals::AnimalsJoin);
         app.add_plugins((water::WaterJoin, army::ArmyJoin, bay::BayJoin))

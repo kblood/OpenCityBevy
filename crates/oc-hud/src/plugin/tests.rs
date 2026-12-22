@@ -203,3 +203,32 @@ fn others_may_set_the_marker() {
     app.update();
     assert_eq!(app.world().resource::<Hud>().gps.marker, None);
 }
+
+#[test]
+fn photo_mode_takes_the_keys_until_it_is_left() {
+    let mut app = app();
+    for key in [KeyCode::KeyP, KeyCode::ArrowDown, KeyCode::ArrowDown] {
+        press(&mut app, key);
+        change(&mut app, |k| k.release(key));
+    }
+    let photo = |app: &App| *app.world().resource::<PhotoMode>();
+    press(&mut app, KeyCode::Enter);
+    assert!(photo(&app).on && !photo(&app).shoot, "the press that chose it takes no picture");
+    assert_eq!(app.world().resource::<Pressed>().focus, Focus::Paused);
+    assert!(matches!(screen(&app), Screen::Nothing));
+    change(&mut app, |k| k.release(KeyCode::Enter));
+    app.world_mut().resource_mut::<Finder>().0 = Some(Framed { title: "Photo mode".into(), ..Default::default() });
+    press(&mut app, KeyCode::KeyD);
+    assert_eq!((photo(&app).go, photo(&app).shoot), (Vec2::X, false));
+    assert!(matches!(screen(&app), Screen::Finder(_)));
+    press(&mut app, KeyCode::ArrowRight);
+    assert_eq!((photo(&app).tap, photo(&app).held), (1, 1));
+    press(&mut app, KeyCode::Space);
+    assert_eq!((photo(&app).tap, photo(&app).held, photo(&app).shoot), (0, 1, true));
+    app.update();
+    assert!(!photo(&app).shoot, "one picture for one press");
+    press(&mut app, KeyCode::Escape);
+    assert_eq!(photo(&app), PhotoMode::default());
+    let Screen::Sheet(sheet) = screen(&app) else { panic!("no pause menu") };
+    assert_eq!((sheet.title.as_str(), sheet.rows[sheet.chosen].text.as_str()), ("Paused", "Photo mode"));
+}

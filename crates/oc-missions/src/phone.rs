@@ -60,6 +60,8 @@ pub enum Order {
     Cab(usize),
     SendCabAway,
     Save,
+    /// Another system's app, by its id.
+    App(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -130,6 +132,18 @@ pub struct Facts<'a> {
     /// Destinations of a cab, and the price to each.
     pub cab: Vec<(String, i64)>,
     pub cab_called: bool,
+    /// Other systems' apps.
+    pub apps: Vec<App>,
+}
+
+/// A row on the first page that opens another system's app.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct App {
+    pub id: String,
+    pub name: String,
+    pub right: String,
+    pub note: String,
+    pub why: Option<String>,
 }
 
 const WANTED: &str = "Not with the police after you. Lose them first.";
@@ -247,6 +261,10 @@ impl Facts<'_> {
         } else {
             Row::new("Call a taxi", Act::Open(Page::Cab))
         });
+        rows.extend(self.apps.iter().map(|a| {
+            let row = Row::new(a.name.clone(), Act::Do(Order::App(a.id.clone())));
+            row.right(a.right.clone()).note(a.note.clone()).why(a.why.clone())
+        }));
         let why = if self.wanted {
             Some("Not while the police are after you.")
         } else if self.running.is_some() || self.work.is_some() {
@@ -405,6 +423,11 @@ impl Phone {
             }
         }
         None
+    }
+
+    /// Chooses the row with this text on the page that is shown, such as an app the player comes back from.
+    pub fn point(&mut self, text: &str) {
+        self.choose(text);
     }
 
     fn choose(&mut self, id: &str) {

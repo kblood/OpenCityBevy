@@ -38,6 +38,8 @@ pub struct Light {
     pub drops: Vec4,
     /// The rain's velocity.
     pub fall: Vec3,
+    /// The colour filter of photo mode, 0 for none; `grade` in the shaders has them. **Written by core**, kept here.
+    pub filter: u8,
 }
 
 /// Small lamps that shine far at night: along a runway, on a pad. Where, and in which colour. **Core copies them** from whoever
@@ -60,7 +62,7 @@ impl Light {
         out[16] = self.drift;
         out[ROWS..ROWS + 2 * SPOTS].copy_from_slice(self.seen_spots().as_flattened());
         out[BLOCK - 2] = self.drops;
-        out[BLOCK - 1] = self.fall.extend(0.0);
+        out[BLOCK - 1] = self.fall.extend(self.filter as f32);
         out
     }
 }
@@ -72,6 +74,7 @@ impl Default for Light {
             spots: [[Vec4::ZERO; 2]; SPOTS],
             drops: Vec4::ZERO,
             fall: Vec3::NEG_Y,
+            filter: 0,
         }
     }
 }

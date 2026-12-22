@@ -353,6 +353,7 @@ fn show_light(
         spots: pool.0.spots(view.eye, &sirens),
         drops: sky.drops.as_vec3().extend(look.rain),
         fall: sky.fall,
+        filter: light.filter,
     };
 }
 

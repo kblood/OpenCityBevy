@@ -45,6 +45,7 @@ oc-tally = { path = "crates/oc-tally", features = ["game"] }
 oc-wardrobe = { path = "crates/oc-wardrobe", features = ["game"] }
 oc-water = { path = "crates/oc-water", features = ["game"] }
 oc-rescue = { path = "crates/oc-rescue", features = ["game"] }
+oc-camera = { path = "crates/oc-camera", features = ["game"] }
 
 [workspace.lints.clippy]
 # Bevy systems take what they need as arguments, and `chunks_exact(4)` reads better than `as_chunks::<4>().0`.
@@ -95,6 +96,7 @@ oc-army.workspace = true
 oc-wardrobe.workspace = true
 oc-water.workspace = true
 oc-rescue.workspace = true
+oc-camera.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"

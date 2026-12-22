@@ -66,6 +66,13 @@ pub struct Stage {
     pub scale: u32,
 }
 
+impl Stage {
+    /// The small picture of the city, without the HUD. Another one after the picture's size has changed.
+    pub fn scene(&self) -> Handle<Image> {
+        self.scene.clone()
+    }
+}
+
 #[derive(Component)]
 pub struct SceneCamera;
 #[derive(Component)]
@@ -568,7 +575,7 @@ fn mind_window(
     mut focus: MessageReader<WindowFocused>,
     mut keys: MessageWriter<KeyboardInput>,
     mut pausing: Local<bool>,
-    free_mouse: Option<Res<FreeMouse>>,
+    (free_mouse, photo): (Option<Res<FreeMouse>>, Option<Res<oc_hud::wants::PhotoMode>>),
     window: Option<Single<(Entity, &mut Window, &mut CursorOptions), With<PrimaryWindow>>>,
 ) {
     let Some(window) = window else { return };
@@ -577,7 +584,8 @@ fn mind_window(
         let full = WindowMode::BorderlessFullscreen(MonitorSelection::Current);
         window.mode = if settings.full_screen { full } else { WindowMode::Windowed };
     }
-    let playing = game.ready && pressed.focus == Focus::Game;
+    // The free camera of photo mode is turned with the mouse too.
+    let playing = game.ready && (pressed.focus == Focus::Game || photo.is_some_and(|p| p.on));
     let left = focus.read().any(|f| !f.focused) && playing && free_mouse.is_none();
     if left || *pausing {
         let state = if left { ButtonState::Pressed } else { ButtonState::Released };
