@@ -4,7 +4,8 @@ tap backspace 3
 weather clear
 hour 14
 guard
-# The roof, over the city.
+place 492 24 0
+wait 4
 put 496.1 107.4 69 180
 wait 1
 face 300 60 100 1.5
