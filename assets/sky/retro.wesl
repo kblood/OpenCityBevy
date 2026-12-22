@@ -223,6 +223,7 @@ const CABLE: u32 = 15u;
 const SIGNAL: u32 = 16u;
 const CONE: u32 = 64u;
 const HALO: u32 = 65u;
+const LINING: u32 = 66u;
 
 const TAG_DETAIL: u32 = 0x1000000u;
 const TAG_BRAKE: u32 = 0x2000000u;
@@ -503,7 +504,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
             shine = 0.35;
             base *= 1.0 - 0.36 * f32((in.tag >> SHADE_SHIFT) & 3u);
         }
-    } else if ((in.tag & TAG_TINT) != 0u) {
+    } else if ((in.tag & TAG_TINT) != 0u && in.code != LINING) {
         base *= vec3<f32>(f32((in.tag >> 16u) & 255u), f32((in.tag >> 8u) & 255u), f32(in.tag & 255u)) / 255.0;
     }
 
@@ -550,7 +551,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     } else if (in.code == LAMP) {
         base = mix(vec3<f32>(0.85, 0.84, 0.78), vec3<f32>(1.0, 0.86, 0.55), lamps);
         glow = max(lamps, 0.35);
-    } else if (in.code >= SIGNAL) {
+    } else if (in.code >= SIGNAL && in.code < CONE) {
         // Signal lamps: 16 + phase * 6 + axis * 3 + lamp, on one forty-second cycle.
         let s = in.code - SIGNAL;
         let lamp = s % 3u;

@@ -55,6 +55,8 @@ pub const SIGNAL: u8 = 16;
 pub const CONE: u8 = 64;
 /// The shine round a lamp's bulb: a point that the shader makes a sprite.
 pub const HALO: u8 = 65;
+/// Like PLAIN, but never in the colour of the tag: what is inside a car is not painted like its outside.
+pub const LINING: u8 = 66;
 
 // ---- mesh tags ----------------------------------------------------------------------------------------------------------
 pub const TAG_DETAIL: u32 = 0x0100_0000;
@@ -1117,7 +1119,9 @@ mod tests {
 
     #[test]
     fn the_shader_knows_the_new_codes() {
-        for (name, code) in [("CONE", CONE), ("HALO", HALO), ("DECAL", DECAL), ("CABLE", CABLE), ("LAMP", LAMP), ("LIT_COOL", LIT_COOL)] {
+        for (name, code) in
+            [("CONE", CONE), ("HALO", HALO), ("LINING", LINING), ("DECAL", DECAL), ("CABLE", CABLE), ("LAMP", LAMP), ("LIT_COOL", LIT_COOL)]
+        {
             assert!(RETRO.contains(&format!("const {name}: u32 = {code}u;")), "{name}");
         }
         assert!(RETRO.contains(&format!("const LEAF: u32 = {}u;", Layer::Leaf as u8)));
