@@ -14,6 +14,8 @@ pub const BACKS: [&str; 3] = ["None", "Half", "Solid"];
 pub const COLOURS: [&str; 3] = ["Normal", "Red-green", "Blue-yellow"];
 /// One step of the sticks' dead zone; the setting is in steps.
 pub const DEAD: f32 = 0.04;
+/// The most frames a second; 0 follows the screen.
+pub const LIMITS: [u32; 3] = [0, 60, 30];
 /// The usual field of view, and the least and the most.
 pub const FOV: u8 = 60;
 pub const FOVS: (u8, u8) = (45, 85);
@@ -29,6 +31,8 @@ pub struct Settings {
     /// How much the corners of things snap to the picture's dots; index into [`WOBBLES`].
     pub wobble: usize,
     pub full_screen: bool,
+    /// Index into [`LIMITS`].
+    pub limit: usize,
     /// Volumes, 0 to 10.
     pub volume: u8,
     pub effects: u8,
@@ -79,6 +83,7 @@ impl Default for Settings {
             dither: true,
             wobble: 1,
             full_screen: false,
+            limit: 0,
             volume: 8,
             effects: 10,
             radio: 7,
@@ -128,6 +133,7 @@ impl Settings {
     fn tidy(mut self) -> Settings {
         self.picture = self.picture.min(PICTURES.len() - 1);
         self.wobble = self.wobble.min(WOBBLES.len() - 1);
+        self.limit = self.limit.min(LIMITS.len() - 1);
         for v in [&mut self.volume, &mut self.effects, &mut self.radio, &mut self.voices] {
             *v = (*v).min(10);
         }

@@ -157,6 +157,8 @@ This makes a folder that runs by double-click, with no Rust and no Visual C++ pa
 | `src/look.rs`, `assets/sky/retro.wesl` | the look: small textures, light, fog, dithering |
 | `src/game.rs` | loading, the camera, what the program knows of its player |
 | `src/stage.rs` | drawing |
+| `src/farewell.rs` | what the player is told when the game cannot go on |
+| `src/limit.rs` | the frame limit, and fewer frames while nobody looks |
 | `src/systems.rs`, `src/join/` | adds the plugin of every system, and passes on what one tells another |
 | `src/ride.rs` | motorbikes |
 | `src/headless.rs`, `src/bot.rs` | the run without a picture, and the player that plays by itself |

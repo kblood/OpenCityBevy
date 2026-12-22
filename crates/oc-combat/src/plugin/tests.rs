@@ -242,6 +242,22 @@ fn death_costs_a_little_and_arrest_costs_the_weapons() {
 }
 
 #[test]
+fn an_arrest_does_not_follow_the_player_into_another_game() {
+    let mut s = Street::new(vec![]);
+    s.send(Cuffed { who: s.player });
+    // Half dark, and not yet at the station.
+    s.run(2.2);
+    assert!(s.app.world().resource::<Blackout>().dark > 0.0);
+    s.send(Restored);
+    s.run(0.1);
+    assert_eq!(*s.app.world().resource::<Blackout>(), Blackout::default());
+    assert!(s.watch(4.0, |b: &Setback| b.arrested).is_empty(), "no bail, no station");
+    let world = s.app.world();
+    assert!(!world.get::<Combatant>(s.player).unwrap().arms.all().is_empty(), "still armed");
+    assert!(world.get::<Body>(s.player).unwrap().at.x.abs() < 1.0 && s.act(s.player) == Act::Move);
+}
+
+#[test]
 fn the_save_brings_back_health_and_weapons() {
     let mut s = Street::new(vec![]);
     s.send(GiveWeapon { who: s.player, weapon: "shotgun".into(), rounds: 10 });

@@ -3521,6 +3521,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-rescue"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "oc-sky"
 version = "0.1.0"
 dependencies = [
@@ -3642,6 +3654,7 @@ dependencies = [
  "oc-missions",
  "oc-people",
  "oc-police",
+ "oc-rescue",
  "oc-sky",
  "oc-sound",
  "oc-tally",

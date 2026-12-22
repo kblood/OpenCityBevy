@@ -29,7 +29,8 @@ fn beside(a: Vec3, b: Vec3, p: Vec3) -> f32 {
 
 type Folk = (Entity, &'static Person, &'static Body, &'static Health, Option<&'static Seated>, Option<&'static Wields>, Has<Dead>);
 
-/// Officers and armed drivers in cars shoot at whoever shoots at them, and officers at three stars without waiting for that.
+/// Officers and armed drivers in cars shoot at whoever shoots at them, and officers at three stars without waiting for that, as
+/// long as the police see the player.
 pub fn fire_back(
     clock: Res<Clock>,
     town: Res<Town>,
@@ -69,7 +70,7 @@ pub fn fire_back(
         let foe = if officer { player.filter(|_| wanted.stars > 0 && !given_up) } else { grudge };
         let Some(foe) = foe.filter(|f| *f != who) else { continue };
         let under_fire = grudge == Some(foe);
-        if !under_fire && (wanted.stars < 3 || holds.contains(who)) {
+        if !under_fire && (wanted.stars < 3 || !wanted.seen || holds.contains(who)) {
             continue;
         }
         let (Ok((_, _, foe_body, _, foe_seat, _, false)), Ok((_, car))) = (people.get(foe), cars.get(seated.car)) else { continue };
@@ -125,5 +126,34 @@ pub fn behind_cover(mut commands: Commands, cover: Res<InCover>, mut player: Que
         (None, Some(new)) => _ = commands.entity(me).try_insert(new),
         (Some(_), None) => _ = commands.entity(me).try_remove::<Stance>(),
         (None, None) => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oc_city::{collide::World as Solids, export::City};
+    use std::sync::Arc;
+
+    #[test]
+    fn officers_in_a_car_open_fire_only_on_somebody_the_police_see() {
+        let mut app = App::new();
+        app.add_message::<Fired>().add_message::<Attack>().add_systems(Update, fire_back);
+        let city = City { tiles: vec![], parking: vec![], spawn: [0.0; 3], spawn_yaw: 0.0 };
+        app.insert_resource(Town { city: Arc::new(city), solids: Arc::new(Solids::from_boxes(vec![])), folder: "".into() });
+        let health = Health { now: 100.0, full: 100.0, armour: 0.0 };
+        let body = |z: f32, half: Vec3| Body { at: Vec3::Z * z, half, ..default() };
+        let person = |role: Role| (Person { role, seed: 1 }, health);
+        let man = Vec3::new(0.3, 0.9, 0.3);
+        app.world_mut().spawn((Player, person(Role::Player), body(15.0, man)));
+        let car = app.world_mut().spawn((Vehicle::default(), body(0.0, Vec3::new(1.0, 0.75, 2.1)))).id();
+        app.world_mut().spawn((person(Role::Officer), body(0.0, man), Seated { car, seat: 1 }));
+        for (i, (stars, seen, shoots)) in [(3, false, false), (2, true, false), (3, true, true)].into_iter().enumerate() {
+            app.insert_resource(Clock { seconds: 1.0 + i as f64, dt: 0.02, ..default() });
+            app.insert_resource(Wanted { stars, seen, ..default() });
+            app.update();
+            let orders = app.world_mut().resource_mut::<Messages<Attack>>().drain().count();
+            assert_eq!(orders > 0, shoots, "{stars} stars, seen: {seen}");
+        }
     }
 }

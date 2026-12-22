@@ -244,6 +244,10 @@ impl Level {
         if self.stars() == 0 {
             // Small things are forgotten.
             self.heat = (self.heat - 0.5 * dt).max(0.0);
+            if self.heat == 0.0 {
+                // So is the car somebody saw, or the next report would be about it.
+                self.car = None;
+            }
             self.state = State::Clear;
             return learned;
         }
@@ -386,5 +390,22 @@ mod tests {
         assert!(l.fits(&red) && !l.fits(&blue));
         run(&mut l, now, 5.0, &blue);
         assert!(l.broken() && l.cooling() > 0.0, "cools even inside the area");
+    }
+
+    #[test]
+    fn a_car_from_a_forgotten_trifle_is_forgotten_too() {
+        let mut l = Level::default();
+        let car = |paint| Suspect { car: Some(CarLook { model: "a".into(), paint }), ..at(0.0) };
+        let act = l.commit(Offence::Damage, 0.0);
+        l.call(1, act, Offence::Damage, Vec3::ZERO, 0.0, 0.0, false, &car(1));
+        let now = run(&mut l, 0.0, 1.0, &car(1));
+        assert!(l.stars() == 0 && l.heat() > 0.0 && !l.fits(&car(2)), "still remembered");
+        let now = run(&mut l, now, 15.0, &car(1));
+        assert_eq!(l.heat(), 0.0);
+        // Then something on foot, and away in another car.
+        let act = l.commit(Offence::Assault, now);
+        l.call(2, act, Offence::Assault, Vec3::ZERO, now, 0.0, false, &at(0.0));
+        run(&mut l, now, 1.0, &car(2));
+        assert!(l.stars() == 1 && l.fits(&car(2)) && !l.broken(), "nobody described a car this time");
     }
 }

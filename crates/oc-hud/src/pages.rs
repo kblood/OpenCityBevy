@@ -5,7 +5,7 @@ use crate::{
     bindings::{Bindings, Capture, Caught, Chord, DOINGS, Doing, NONE, SIDES, Side},
     canvas::{AMBER, Area, Canvas, DARK, DIM, FAINT, Ink, LINE, PANEL, RED, WHITE, cut, width, wrap},
     city_map::{CityMap, Flat, NORTH},
-    settings::{BACKS, COLOURS, FOVS, PICTURES, Settings, TEXT_SIZES, TEXTS, WOBBLES},
+    settings::{BACKS, COLOURS, FOVS, LIMITS, PICTURES, Settings, TEXT_SIZES, TEXTS, WOBBLES},
     view::{Icon, Mark, Search, draw_arrow, draw_icon, draw_route, draw_search, sixteenth, thin},
 };
 use glam::Vec2;
@@ -130,6 +130,7 @@ enum Set {
     Wobble,
     Fov,
     FullScreen,
+    Limit,
     Volume,
     Effects,
     Radio,
@@ -154,12 +155,13 @@ enum Set {
     TurnMap,
     Tips,
 }
-const SETS: [Set; 28] = [
+const SETS: [Set; 29] = [
     Set::Picture,
     Set::Dither,
     Set::Wobble,
     Set::Fov,
     Set::FullScreen,
+    Set::Limit,
     Set::Volume,
     Set::Effects,
     Set::Radio,
@@ -633,6 +635,7 @@ fn on_page(d: &Doing) -> bool {
 fn set_note(set: Set) -> &'static str {
     match set {
         Set::Wobble => "How much corners snap to the picture's dots.",
+        Set::Limit => "Fewer frames a second keep the PC cool. Off follows the screen.",
         Set::Dead => "How far a stick leans before it counts. More helps against a stick that drifts.",
         Set::ToggleRun | Set::ToggleAim | Set::ToggleCrouch => "Hold the key, or press once to start and once to end.",
         Set::Text => "How large all letters are.",
@@ -656,6 +659,7 @@ fn set_row(set: Set, s: &Settings) -> Row {
         Set::Wobble => ("Wobble", WOBBLES[s.wobble].into(), None),
         Set::Fov => ("Field of view", s.fov.to_string(), None),
         Set::FullScreen => ("Full screen", on(s.full_screen), None),
+        Set::Limit => ("Frame limit", if LIMITS[s.limit] == 0 { "Off".into() } else { LIMITS[s.limit].to_string() }, None),
         Set::Volume => ("Volume", String::new(), Some(s.volume as f32 / 10.0)),
         Set::Effects => ("  Effects", String::new(), Some(s.effects as f32 / 10.0)),
         Set::Radio => ("  Radio", String::new(), Some(s.radio as f32 / 10.0)),
@@ -702,6 +706,7 @@ fn change(set: Set, s: &mut Settings, step: i32) -> bool {
         Set::Wobble => pick(&mut s.wobble, step, WOBBLES.len()),
         Set::Fov => slide(&mut s.fov, step * 5, FOVS.0 as i32, FOVS.1 as i32),
         Set::FullScreen => flip(&mut s.full_screen, step),
+        Set::Limit => pick(&mut s.limit, step, LIMITS.len()),
         Set::Volume => slide(&mut s.volume, step, 0, 10),
         Set::Effects => slide(&mut s.effects, step, 0, 10),
         Set::Radio => slide(&mut s.radio, step, 0, 10),

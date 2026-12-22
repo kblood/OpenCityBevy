@@ -1,0 +1,225 @@
+//! How a rescue vehicle follows a path: how fast, how to steer, and how to get off whatever it is stuck on.
+
+use crate::{ahead, right, roads::Path, wrap, yaw_of};
+use glam::Vec2;
+
+/// The tightest circle an ambulance drives; longer ones need more, see [`Follower::wide`].
+pub const TURN_RADIUS: f32 = 5.5;
+const BRAKE: f32 = 7.0;
+const ACCEL: f32 = 6.0;
+/// Sideways grip used in corners.
+const GRIP: f32 = 6.5;
+/// It keeps this clear of whatever is ahead.
+const GAP: f32 = 2.5;
+/// Seconds of wanting to go and standing before it backs off, and for how long it does.
+const STUCK: f32 = 1.8;
+const BACK_OFF: f32 = 2.6;
+/// How far beside the path it passes things.
+const PASS: f32 = 3.2;
+const PASS_LENGTH: f32 = 22.0;
+/// It pulls in to the kerb over this distance.
+const PULL_IN: f32 = 12.0;
+
+/// What to do this frame. `curve` is 1/radius, positive to the left (growing yaw).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Order {
+    pub speed: f32,
+    pub curve: f32,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Follower {
+    pub path: Path,
+    /// Metres along the path.
+    pub s: f32,
+    /// Metres to the right of the path, to pass something or not to drive in file.
+    pub side: f32,
+    /// Where it stops at the side of the road: metres along the path, and to the right of it.
+    pub kerb: Option<(f32, f32)>,
+    /// Metres still to drive beside the path.
+    beside: f32,
+    /// Its tightest circle is this much more than [`TURN_RADIUS`].
+    pub wide: f32,
+    waiting: f32,
+    backing: f32,
+    passes: u32,
+}
+
+/// The speed from which a car still stops within `room`.
+pub fn stopping(room: f32) -> f32 {
+    (2.0 * BRAKE * 0.7 * room.max(0.0)).sqrt()
+}
+
+impl Follower {
+    /// `wide`: its tightest circle is this much more than [`TURN_RADIUS`].
+    pub fn new(wide: f32) -> Follower {
+        Follower { wide, ..Follower::default() }
+    }
+    pub fn set(&mut self, path: Path) {
+        (self.path, self.s, self.kerb) = (path, 0.0, None);
+    }
+    pub fn left(&self) -> f32 {
+        self.path.length() - self.s
+    }
+    pub fn backing(&self) -> bool {
+        self.backing > 0.0
+    }
+    /// Metres to the right of the path at `s` on the way in to the kerb.
+    pub fn pull(&self, s: f32) -> f32 {
+        self.kerb.map_or(0.0, |(at, side)| side * (1.0 - (at - s) / PULL_IN).clamp(0.0, 1.0))
+    }
+    /// Has been stuck a moment ago.
+    pub fn tried(&self) -> bool {
+        self.passes > 0
+    }
+    /// Has been stuck several times on the way.
+    pub fn hopeless(&self) -> bool {
+        self.passes >= 6
+    }
+
+    /// `room` is the free road ahead of the bumper. The car stops `short` metres before the end of the path.
+    pub fn steer(&mut self, at: Vec2, yaw: f32, speed: f32, cruise: f32, short: f32, room: f32, dt: f32) -> Order {
+        if self.path.points().len() < 2 {
+            return Order::default();
+        }
+        let tightest = 1.0 / (TURN_RADIUS + self.wide);
+        (self.s, _) = self.path.project(at, self.s - 4.0, self.s + 14.0);
+        if self.backing > 0.0 {
+            self.backing -= dt;
+            // Straight back along the path: turning on the way back would swing the tail to the wrong side.
+            // Backwards with the wheel to the left turns the nose to the right.
+            let askew = wrap(yaw - self.path.sample(self.s).1);
+            return Order { speed: -3.0, curve: (askew * 0.2).clamp(-tightest, tightest) };
+        }
+        let left = self.left() - short;
+        // Going round something it turns out sooner.
+        let look = if self.side == 0.0 { 3.5 + speed.abs() * 0.55 } else { 2.5 + speed.abs() * 0.4 }.clamp(4.0, 16.0);
+        let (point, along) = self.path.sample((self.s + look).min(self.path.length()));
+        // The offset fades out at the end, where the car stops.
+        let aim = point + right(along) * (self.side * (left / 12.0).clamp(0.0, 1.0) + self.pull(self.s + look));
+        let turn = wrap(yaw_of(aim - at) - yaw);
+        let reach = at.distance(aim).max(1.0);
+        let curve = if turn.abs() > 1.5 { turn.signum() * tightest } else { 2.0 * turn.sin() / reach };
+        let curve = curve.clamp(-tightest, tightest);
+
+        let mut want = cruise.min(stopping(left)).min((GRIP / curve.abs().max(1e-3)).sqrt());
+        let mut d = 0.0;
+        while d < 45.0 && self.s + d + 6.0 < self.path.length() {
+            let bend = wrap(self.path.sample(self.s + d + 6.0).1 - self.path.sample(self.s + d).1).abs() / 6.0;
+            let corner = (GRIP / bend.max(1e-3)).sqrt().max(4.0);
+            want = want.min((corner * corner + 2.0 * BRAKE * 0.6 * d).sqrt());
+            d += 5.0;
+        }
+        let open = want;
+        want = want.min(stopping(room - GAP));
+        if open > 1.0 && want < 0.6 && speed.abs() < 0.6 {
+            self.waiting += dt;
+            if self.waiting > STUCK {
+                self.pass();
+            }
+        } else if speed.abs() > 2.0 {
+            self.waiting = 0.0;
+            if speed > 7.0 {
+                self.passes = 0;
+            }
+        }
+        if self.side != 0.0 {
+            self.beside -= speed.max(0.0) * dt;
+            if self.beside <= 0.0 {
+                self.side = 0.0;
+            }
+        }
+        Order { speed: if want < 0.3 { 0.0 } else { want }, curve }
+    }
+
+    /// Back off and go round: twice on the right, then twice on the left.
+    pub fn pass(&mut self) {
+        (self.waiting, self.backing) = (0.0, BACK_OFF);
+        self.side = if self.passes % 4 < 2 { PASS } else { -PASS };
+        self.beside = PASS_LENGTH;
+        self.passes += 1;
+    }
+    /// Goes round a car that has pulled over `far` metres ahead, without stopping first.
+    pub fn overtake(&mut self, far: f32) {
+        (self.side, self.beside) = (-PASS * 0.85, far + 12.0);
+    }
+    pub fn fresh(&mut self) {
+        (self.passes, self.waiting, self.side) = (0, 0.0, 0.0);
+    }
+}
+
+/// Rolls a guided car one step. Returns the new place, heading and speed.
+pub fn roll(at: Vec2, yaw: f32, speed: f32, order: Order, dt: f32) -> (Vec2, f32, f32) {
+    let rate = if order.speed.abs() < speed.abs() || order.speed * speed < 0.0 { BRAKE } else { ACCEL };
+    let speed = speed + (order.speed - speed).clamp(-rate * dt, rate * dt);
+    let turned = yaw + order.curve * speed * dt;
+    (at + ahead(yaw + (turned - yaw) * 0.5) * speed * dt, wrap(turned), speed)
+}
+
+/// The same order as pedals and a wheel, for a car that rolls by itself: (drive, steer), steer 1 is left.
+pub fn pedals(order: Order, speed: f32) -> (f32, f32) {
+    let drive = ((order.speed - speed) * 0.45).clamp(-1.0, 1.0);
+    // Braking to a stand is not reversing.
+    let drive = if order.speed >= 0.0 && speed < 0.4 { drive.max(0.0) } else { drive };
+    (drive, (order.curve * TURN_RADIUS).clamp(-1.0, 1.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::roads::{Roads, tests::block};
+
+    #[test]
+    fn a_car_drives_round_the_block_and_stops_where_told() {
+        let roads = Roads::parse(&block()).unwrap();
+        let (mut at, mut yaw, mut speed) = (Vec2::new(0.0, -98.0), std::f32::consts::FRAC_PI_2, 0.0);
+        let mut car = Follower::default();
+        car.set(roads.way(at, yaw, Vec2::new(20.0, 98.0)).unwrap());
+        let (mut off, mut seconds) = (0.0f32, 0.0);
+        while seconds < 60.0 && !(car.left() < 10.0 && speed < 0.1) {
+            let order = car.steer(at, yaw, speed, 20.0, 9.0, 100.0, 1.0 / 60.0);
+            (at, yaw, speed) = roll(at, yaw, speed, order, 1.0 / 60.0);
+            off = off.max(car.path.nearest(at).1);
+            seconds += 1.0 / 60.0;
+        }
+        assert!((15.0..45.0).contains(&seconds), "{seconds} s");
+        assert!(off < 2.2, "{off} m beside the path");
+        assert!((7.0..11.0).contains(&car.left()));
+    }
+
+    #[test]
+    fn it_pulls_in_to_the_kerb_and_stops_there() {
+        let mut car = Follower::default();
+        car.set(Path::new([Vec2::ZERO, Vec2::new(0.0, 100.0)]));
+        // To the right is where x falls.
+        for side in [0.6, 2.9] {
+            car.kerb = Some((80.0, side));
+            let (mut at, mut yaw, mut speed) = (Vec2::ZERO, 0.0f32, 0.0);
+            for _ in 0..60 * 20 {
+                let order = car.steer(at, yaw, speed, 18.0, 20.0, 100.0, 1.0 / 60.0);
+                (at, yaw, speed) = roll(at, yaw, speed, order, 1.0 / 60.0);
+            }
+            assert!((at - Vec2::new(-side, 80.0)).length() < 0.7 && yaw.abs() < 0.2, "at {at}, heading {yaw}");
+        }
+    }
+
+    #[test]
+    fn it_stops_for_what_is_ahead_then_goes_round() {
+        let mut car = Follower::default();
+        car.set(Path::new([Vec2::ZERO, Vec2::new(0.0, 200.0)]));
+        let wall = 60.0;
+        let (mut at, mut yaw, mut speed, mut nearest, mut past) = (Vec2::ZERO, 0.0f32, 0.0, f32::INFINITY, false);
+        for _ in 0..60 * 30 {
+            let blocked = at.x.abs() < 2.1 && at.y < wall;
+            let room = if blocked { wall - at.y - 2.4 } else { 100.0 };
+            if blocked {
+                nearest = nearest.min(room);
+            }
+            let order = car.steer(at, yaw, speed, 18.0, 5.0, room, 1.0 / 60.0);
+            (at, yaw, speed) = roll(at, yaw, speed, order, 1.0 / 60.0);
+            past |= at.y > wall + 5.0;
+        }
+        assert!(nearest > 0.5, "touched it: {nearest}");
+        assert!(past, "still at {at}");
+    }
+}

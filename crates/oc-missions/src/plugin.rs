@@ -199,7 +199,7 @@ fn open(town: Res<Town>, mut commands: Commands) {
     }));
 }
 
-fn think(mut desk: ResMut<Desk>, mut stage: Stage) {
+fn think(mut desk: ResMut<Desk>, mut stage: Stage, elsewhere: Option<Res<crate::wants::FireServiceElsewhere>>) {
     let desk = &mut *desk;
     stage.rings.0.clear();
     stage.blips.0.retain(|key, _| !key.starts_with(MISSIONS));
@@ -232,7 +232,9 @@ fn think(mut desk: ResMut<Desk>, mut stage: Stage) {
     stage.step.set_if_neq(step.unwrap_or_default());
     work::think(desk, &mut stage, &hero);
     town::cab(desk, &mut stage, &hero);
-    town::fire(desk, &mut stage, &hero);
+    if !elsewhere.is_some_and(|e| e.0) {
+        town::fire(desk, &mut stage, &hero);
+    }
     desk.troupe.tidy(&mut stage, &hero, &desk.heard);
 
     let heard = &mut desk.heard;

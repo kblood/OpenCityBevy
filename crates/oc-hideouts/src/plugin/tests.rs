@@ -437,6 +437,69 @@ fn a_new_day_brings_a_rumour_and_somebody_who_remembers() {
 }
 
 #[test]
+fn whoever_wakes_up_while_dragged_leaves_the_hands_free() {
+    let (i, l) = site("lock-ups");
+    for wakes in [true, false] {
+        let mut game = Game::new(l.at + Vec3::Z * 60.0);
+        game.wait(i);
+        game.all_asleep(i);
+        let me = game.me;
+        let who = game.gangs().sites[i].souls[0].entity;
+        // Only the dragging itself is of interest here, not where one can reach whom.
+        game.app.world_mut().resource_mut::<Gangs>().dragged = Some(who);
+        game.app.world_mut().entity_mut(who).insert(Dragged);
+        game.app.world_mut().entity_mut(me).insert(Carries { what: "somebody" });
+        let at = game.app.world().get::<Body>(who).unwrap().at;
+        game.go(at + Vec3::X * 0.5);
+        game.app.world_mut().resource_mut::<Pressed>().down = vec![Action::Interact];
+        game.run(0.3);
+        assert!(game.gangs().dragged == Some(who) && game.app.world().get::<Carries>(me).is_some());
+        if wakes {
+            game.app.world_mut().resource_mut::<Gangs>().sites[i].squad.as_mut().unwrap().guards[0].down = None;
+        } else {
+            game.go(l.at + Vec3::Z * 60.0);
+        }
+        game.run(0.1);
+        let world = game.app.world();
+        assert!(game.gangs().dragged.is_none(), "woken: {wakes}");
+        assert!(world.get::<Carries>(me).is_none() && world.get::<Dragged>(who).is_none(), "woken: {wakes}");
+    }
+}
+
+#[test]
+fn a_hideout_where_only_the_guards_were_beaten_is_manned_again() {
+    let (i, l) = site("lock-ups");
+    let mut game = Game::new(l.at + Vec3::Z * 60.0);
+    game.wait(i);
+    game.all_asleep(i);
+    game.go(l.safe + Vec3::new(l.safe_yaw.sin(), 0.0, l.safe_yaw.cos()) * 1.1);
+    game.run(0.2);
+    game.go(l.at + Vec3::Z * 60.0);
+    game.run(3.0);
+    assert!(game.news().contains(&What::Left { unseen: true, cleared: true, looted: false, alive: true }), "{:?}", game.news());
+    let mut ledger = game.gangs().ledger.clone();
+    assert_eq!((ledger.of(l.id).posts(l).len(), ledger.of(l.id).back_on), (0, Some(3)));
+    ledger.mornings(&LAYOUTS, 3, |_| false, &mut crate::dice::Dice(1));
+    assert_eq!(ledger.of(l.id).posts(l).len(), 4);
+}
+
+#[test]
+fn nobody_leaves_the_station_with_stolen_goods_in_their_arms() {
+    let (i, l) = site("lock-ups");
+    let goods = l.loot.iter().find(|x| x.what == Kind::Goods).unwrap();
+    let mut game = Game::new(l.at + Vec3::Z * 60.0);
+    game.wait(i);
+    game.all_asleep(i);
+    game.go(goods.at + Vec3::new(1.0, 0.0, 0.0));
+    game.hold(Action::Interact, 0.1);
+    assert!(game.app.world().get::<Carries>(game.me).is_some());
+    game.go(l.at + Vec3::Z * 200.0);
+    game.send(Setback { arrested: true });
+    game.run(0.2);
+    assert!(game.gangs().carried.is_none() && game.app.world().get::<Carries>(game.me).is_none());
+}
+
+#[test]
 fn up_and_down_by_lift_and_the_whole_tower_is_one_place() {
     let (i, l) = site("sawgrass-tower");
     let [(_, lobby, _), (_, hall, yaw)] = l.lifts[0].ends;

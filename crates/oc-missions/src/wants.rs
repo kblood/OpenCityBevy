@@ -28,6 +28,11 @@ pub struct Douse {
     pub out: bool,
 }
 
+/// Somebody else sends fire engines to the burning cars of the city: this crate then sends none of its own. The player's fire runs are
+/// not touched by it. **Core** sets it.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct FireServiceElsewhere(pub bool);
+
 /// The street of the race that is on, from behind the grid to past the last gate; `None` without a race. **Traffic stays out of it.**
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct RaceStreet(pub Option<(Vec2, Vec2)>);

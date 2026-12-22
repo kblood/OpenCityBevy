@@ -950,11 +950,25 @@ impl Mind {
         Some((on - self.at).normalize_or_zero() * 2.4)
     }
 
+    /// The same walk, but along a car that stands in the way instead of against its side, to the nearer end.
+    fn round_cars(&self, c: &Ctx, wish: Vec2) -> Vec2 {
+        let ahead = self.at + wish.normalize_or_zero() * 0.5;
+        let near = |car: &&Car| car.at.distance_squared(self.at) < 64.0 && car.gap(ahead) < (RADIUS + 0.06).min(car.gap(self.at));
+        let Some(car) = c.scene.cars.iter().find(near) else { return wish };
+        let (side, on) = (right(car.way), car.local(self.at));
+        let along = if wish.dot(side).abs() > wish.dot(car.way).abs() {
+            car.way * if on.y < 0.0 { -1.0 } else { 1.0 }
+        } else {
+            side * if on.x < 0.0 { -1.0 } else { 1.0 }
+        };
+        along * wish.length()
+    }
+
     /// Walks along the route, `haste` times as fast as usual.
     fn stroll(&mut self, c: &mut Ctx, haste: f32) {
         let now = c.scene.now;
         if let Some(back) = self.back_to_pavement(c) {
-            self.orders.velocity = back;
+            self.orders.velocity = self.round_cars(c, back);
             return;
         }
         let fleeing = matches!(self.doing, Doing::Flee(_));
