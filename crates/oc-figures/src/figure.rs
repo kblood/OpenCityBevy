@@ -228,8 +228,6 @@ pub struct Figure {
     grip: [f32; 2],
     tool: Option<(String, Prop)>,
     parcel: Option<(Carries, Shape)>,
-    /// A diver's tank and mask, over water and under it.
-    gear: Option<[Shape; 2]>,
     /// Which way somebody looks who does not look where `Now::yaw` says: they pull a body, or have just let go of one.
     faces: Option<f32>,
     /// How far their hands are on the way down to the body, 0 to 1, and up with it, 1 to 2. It begins once they look at it.
@@ -237,6 +235,8 @@ pub struct Figure {
     shown: bool,
     life: f32,
     floor: f32,
+    /// A diver's tank and mask, over water and under it.
+    gear: Option<[Shape; 2]>,
 }
 
 /// The names of the blows, in the order the fists and the tools know them.
@@ -310,12 +310,12 @@ impl Figure {
             grip: [0.35; 2],
             tool: None,
             parcel: None,
-            gear: None,
             faces: None,
             takes: 0.0,
             shown: false,
             life,
             floor: 0.0,
+            gear: None,
         }
     }
 

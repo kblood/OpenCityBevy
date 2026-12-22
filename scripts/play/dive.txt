@@ -14,7 +14,7 @@ wait 3
 shot 01a-hovers
 hold c 23
 shot 01b-last-breath
-place 649 54.2 180
+place 646.4 54.2 180
 turn 180 0.45
 wait 1
 shot 02-tank

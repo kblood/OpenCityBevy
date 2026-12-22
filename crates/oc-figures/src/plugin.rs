@@ -7,7 +7,7 @@ use crate::{
     looks::{Kind, Looks},
     props::{Prop, prop},
     sculpt::Batch,
-    wants::{Afloat, CarAim, Carries, Colours, Diver, Dragged, FieldDress, FigureMesh, Lies, Loose, Muzzle, Rides, Stance, Wields},
+    wants::{Afloat, CarAim, Carries, Colours, Dragged, FieldDress, FigureMesh, Lies, Loose, Muzzle, Rides, Stance, Wields},
 };
 use bevy::{
     asset::RenderAssetUsages,
@@ -193,7 +193,7 @@ struct Scene<'w, 's> {
     pressed: Option<Res<'w, Pressed>>,
     boxes: Query<'w, 's, (Entity, &'static Carries)>,
     dragged: Query<'w, 's, (Entity, &'static Dragged)>,
-    divers: Query<'w, 's, (), With<Diver>>,
+    divers: Query<'w, 's, (), With<crate::wants::Diver>>,
 }
 
 /// What [`show`] keeps from frame to frame.
