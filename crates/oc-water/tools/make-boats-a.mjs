@@ -37,7 +37,7 @@ function line(knots, { z, x, y }) {
 // ---- skin ---------------------------------------------------------------------------------------------------------------
 
 const FONT = { A: '010101111101101', B: '110101110101110', D: '110101101101110', E: '111100110100111', G: '111100101101111', I: '111010010010111', K: '101101110101101',
-  N: '101111111111101', O: '010101101101010', R: '110101110101101', S: '111100111001111', T: '111010010010010', Y: '101101010010010', W: '101101111111101', 0: '111101101101111',
+  N: '111101101101101', O: '010101101101010', R: '110101110101101', S: '111100111001111', T: '111010010010010', Y: '101101010010010', W: '101101111111101', 0: '111101101101111',
   1: '010110010010111', 3: '111001011001111', 7: '111001010010010', 9: '111101111001111', '-': '000000111000000' };
 
 /** The 128 x 128 skin: views of the boat above, and in the last eight rows a 4 x 4 field for every flat colour. */
@@ -192,10 +192,10 @@ function speedboat() {
   const v = { ...sides('', [L.spray, L.sheer], -3.02, 3.44, [0, 0, 128, 28], [0, 28]), deck: above([0, 56, 128, 40], -3.02, 3.44, 1.2), dash: flat([0, 96, 32, 16], [0.95, 0.93], [-0.95, 0.45], p => [p[0], p[1]]),
     transom: flat([32, 96, 48, 24], [1.1, 0.56], [-1.1, -0.4], p => [p[0], p[1]]), cowl: flat([80, 96, 32, 24], [-3.0, 1.16], [-3.68, 0.4], p => [p[2], p[1]]), lining: flat([0, 112, 32, 8], [back, 0.75], [front, FLOOR], p => [p[2], p[1]]) };
   const s = new Skin(v), cream = [232, 219, 192, 255], tan = [164, 94, 52, 255], teak = [186, 132, 80, 255], seam = [122, 78, 46, 255], hood = [50, 54, 62, 255], pane = [104, 146, 168, 255], under = [40, 48, 66, 255];
-  // Topsides: body paint, a white flash that grows towards the stern with a thin line below it, a dark rub rail.
+  // Topsides: body paint, a white flash that grows towards the stern, a dark rub rail.
   for (const side of ['left', 'right']) {
     s.rect(side, -9, -9, 9, 9, 'paint');
-    s.band(side, -3.1, 2.9, t => 0.56 + 0.13 * t, t => 0.8 - 0.09 * t, 'white'); s.band(side, -3.1, 2.2, 0.46, 0.5, 'white');
+    s.band(side, -3.1, 2.9, t => 0.5 + 0.18 * t, 0.78, 'white');
     s.band(side, -3.1, 3.6, 0.88, 2, hood); s.band(side, -3.1, 3.6, -1, 0.05, shade(C.paint, 0.6));
     s.text(side, 'SKERRY', -1.75, 0.25, 'white', 1, 2); s.text(side, 'S-19', 1.75, 0.27, 'white', 1, 2);
   }
@@ -336,9 +336,9 @@ function jetski() {
     s.rect(side, -9, -9, 9, 9, 'paint'); s.band(side, -1.7, 1.7, -1, 0.5, dark); s.band(side, -1.7, 1.7, 0.5, 0.62, sun); s.band(side, -1.7, 1.7, 0.62, 0.8, dark); 
     s.fill(side, [[0.6, -1], [0.92, 0.62], [1.7, 0.62], [1.7, -1]], 'paint');
     // Hood: a white wing over a dark crease, lamps at its tip.
-    const h = `${side}hood`; s.rect(h, -9, -9, 9, 9, 'paint'); s.band(h, -0.2, 1.6, -1, 0.1, dark); s.band(h, -0.2, 1.36, 0.43, 0.5, dark); s.fill(h, [[-0.05, 0.5], [0.14, 0.8], [0.78, 0.8], [0.98, 0.5]], 'white'); s.fill(h, [[0.86, 0.8], [1.02, 0.8], [1.2, 0.5], [1.06, 0.5]], sun);
+    const h = `${side}hood`; s.rect(h, -9, -9, 9, 9, 'paint'); s.band(h, -0.2, 1.6, -1, 0.1, dark); s.band(h, -0.2, 1.36, 0.43, 0.5, dark); s.fill(h, [[-0.05, 0.5], [0.14, 0.8], [0.78, 0.8], [0.98, 0.5]], 'white'); s.rect(h, 1.02, 0.5, 1.14, 0.84, sun);
     s.band(h, 1.2, 1.44, 0.5, 0.84, 'head');
-    const b = `${side}box`; s.rect(b, -9, -9, 9, 9, 'paint'); s.band(b, -2, 1, -1, 0.1, dark); s.band(b, -2, 1, 0.86, 2, 'white'); s.text(b, 'GANNET', -0.7, 0.47, 'white');
+    const b = `${side}box`; s.rect(b, -9, -9, 9, 9, 'paint'); s.band(b, -2, 1, -1, 0.1, dark); s.band(b, -2, 1, 0.86, 2, 'white'); s.text(b, 'GANNET', -0.78, 0.47, 'white');
   }
   s.rect('deck', -9, -9, 9, 9, (x, y) => (x + (y & 1)) % 3 === 0 ? dark : mat); // ribbed foot mats
   s.rect('deck', 0.1, -0.5, 1.7, 0.5, 'paint'); both(k => s.rect('deck', 0.9, k * 0.03, 1.7, k * 0.1, 'white')); for (const z of [0.98, 1.08]) s.rect('deck', z, -0.12, z + 0.05, 0.12, dark);
@@ -470,7 +470,7 @@ function airboat() {
 
   return {
     skin: s, lines: L, tint: [0.42, 0.62, 0.22],
-    out: { id: 'reed_airboat', name: 'Reed Airboat', size: [2.28, 0.74, 5.2], waterline: 0.14, mass: 880, drive: 'airprop', topSpeed: 21, reverse: 0, accelTime: 5, turnRate: 0.95, planeSpeed: 5, draught: 0.14,
+    out: { id: 'reed_airboat', name: 'Reed Airboat', size: [2.28, 0.74, 5.2], waterline: 0.14, mass: 880, drive: 'airprop', topSpeed: 21, reverse: 1, accelTime: 5, turnRate: 0.95, planeSpeed: 5, draught: 0.14,
       thrust: [HUB[0], HUB[1], -2.1], deckY: FLOOR, deck: outline(-2.5, 1.7, 7, z => L.top.atZ(z)[0] - 0.14),
       seats: [{ at: [0, 1.44, -0.2], yaw: 0, pose: 'sit' }, { at: [0.39, 0.67, 0.6], yaw: 0, pose: 'sit' }, { at: [-0.39, 0.67, 0.6], yaw: 0, pose: 'sit' }], board: [[1.08, 0.4, 1.1], [-1.08, 0.4, 1.1], [0, 0.64, 2.45]] },
     floats: [[0, -2.4], [0.9, -2.4], [0, -0.8], [0.92, -0.8], [0, 0.8], [0.9, 0.8], [0, 2.0], [0.8, 2.0]],
@@ -612,9 +612,9 @@ const orbit = (angle, up, far, to = [0, 0.4, 0]) => ({ eye: add(to, [Math.sin(an
 
 function preview(dir, boat) {
   const { out, skin, tint } = boat, long = out.size[2], solid = boat.parts.flatMap(p => p[1].triangles), item = { triangles: solid, skin, tint }, crew = { triangles: people(boat, skin), skin, tint };
-  const air = out.drive === 'airprop', mid = [0, air ? 1.05 : 0.35, 0], big = (a, up, to = mid, far = 3.2, fit = 1.0, extra = []) => shot([item, ...extra], { w: 700, h: 430, ...orbit(a, up, long * far, to), focal: 700 * far * fit * (air ? 0.8 : 0.95) });
+  const air = out.drive === 'airprop', mid = [0, air ? 1.05 : 0.35, 0], big = (a, up, to = mid, far = 3.2, fit = 1.0, extra = []) => shot([item, ...extra], { w: 700, h: 430, ...orbit(a, up, long * far, to), focal: 700 * far * fit * (air ? 0.8 : extra.length && out.drive === 'jet' ? 0.75 : 0.95) });
   const small = (a, up, fit = 0.82, sea = true) => shot([item], { w: 348, h: 250, ...orbit(a, up, long * 8, mid), focal: 348 * 8 * fit, sea });
-  writeFileSync(join(dir, `${out.id}.png`), sheet([[big(0.75, 0.3), big(Math.PI - 0.7, 0.42)], [small(Math.PI / 2, 0.03), small(0, 0.05, 1.2), small(Math.PI, 0.05, 1.2), small(Math.PI / 2, Math.PI / 2 - 0.01)], [big(-0.6, 0.35, mid, 2.2, 1.05, [crew]), big(Math.PI + 0.45, 0.75, [0, 0.4, -long * 0.08], 1.5, 1.35)]]));
+  writeFileSync(join(dir, `${out.id}.png`), sheet([[big(0.75, 0.3), big(Math.PI - 0.7, 0.42)], [small(Math.PI / 2, 0.03), small(0, 0.05, 1.2), small(Math.PI, 0.05, 1.2), small(Math.PI / 2, Math.PI / 2 - 0.01)], [big(-0.6, 0.35, out.drive === 'jet' ? [0, 0.65, 0] : mid, 2.2, 1.05, [crew]), big(Math.PI + 0.45, 0.75, [0, 0.4, -long * 0.08], 1.5, 1.35)]]));
   // As the game shows it: 60 degrees high on 360 rows, cut out and enlarged three times.
   const real = (a, up, far, w = 154, h = 104) => shot([item, crew], { w, h, ...orbit(a, up, far, mid), focal: 312, grow: 3 });
   const from = [0.7, Math.PI / 2, Math.PI - 0.6];
@@ -640,7 +640,7 @@ for (const b of boats) {
 }
 if (dir && (!only || only === 'lineup')) { // All three at one scale.
   let x = 6.2; const items = boats.map(b => { x -= b.out.size[2] / 2 + 0.4; const at = x; x -= b.out.size[2] / 2 + 0.4; return { skin: b.skin, tint: b.tint, triangles: [...b.parts.flatMap(p => p[1].triangles), ...people(b, b.skin)].map(t => t.map(p => [p[0] * 0.5 + p[2] * 0.87 + at - 0.3, p[1], p[2] * 0.5 - p[0] * 0.87, p[3] * 0.5 + p[5] * 0.87, p[4], p[5] * 0.5 - p[3] * 0.87, p[6], p[7]])) }; });
-  writeFileSync(join(dir, 'boats-a.png'), sheet([[shot(items, { w: 1400, h: 520, eye: [-1, 5, 17], to: [-1, 0.7, 0], focal: 1500 })]]));
+  writeFileSync(join(dir, 'boats-a.png'), sheet([[shot(items, { w: 1400, h: 520, eye: [-2.3, 5, 17], to: [-2.3, 0.8, 0], focal: 1330 })]]));
 }
 if (bad) { console.error('nothing written'); process.exit(1); }
-for (const b of boats) { writeFileSync(join(OUT, `${b.out.id}.json`), JSON.stringify(b.out)); writeFileSync(join(OUT, `${b.out.id}.png`), encodePng(SIZE, SIZE, b.skin.data)); }
+if (only !== 'lineup') for (const b of boats) { writeFileSync(join(OUT, `${b.out.id}.json`), JSON.stringify(b.out)); writeFileSync(join(OUT, `${b.out.id}.png`), encodePng(SIZE, SIZE, b.skin.data)); }
