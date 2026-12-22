@@ -10,7 +10,7 @@ use crate::{
     wants::*,
     water::{Sea, bottom, flat, hold, is_basin, still},
 };
-use bevy::{pbr::PbrPlugin, prelude::*};
+use bevy::{ecs::query::QueryData, pbr::PbrPlugin, prelude::*};
 use oc_contract::*;
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, path::PathBuf, sync::Arc};
@@ -54,7 +54,7 @@ impl Plugin for WaterPlugin {
             .add_systems(
                 Update,
                 (
-                    (answer_teleport, answer_get_in, answer_get_out, tidy_seats).chain(),
+                    (answer_make, answer_teleport, answer_get_in, answer_get_out, tidy_seats).chain(),
                     (move_boats, set_footing, fall_in, swim, drift, seat_riders, afloat).chain(),
                 )
                     .chain()
@@ -109,6 +109,15 @@ pub struct Craft {
     course: Option<(usize, usize, Entity)>,
     /// Seconds since it went down.
     down: f32,
+    /// The player's own, also while a mission has it.
+    yours: bool,
+}
+
+/// On somebody in the water who was told to get into a boat that is still too far off: they swim to it.
+#[derive(Component)]
+struct Boards {
+    car: Entity,
+    until: f64,
 }
 
 #[derive(Resource)]
@@ -146,16 +155,16 @@ fn set_sea(clock: Res<Clock>, weather: Res<Weather>, mut sea: ResMut<Sea>) {
 impl Craft {
     fn new(kind: usize, at: Vec2, yaw: f32, sea: &Sea) -> Craft {
         let boat = Boat { tied: Some((at, yaw)), ..Boat::new(at, yaw, sea) };
-        Craft { boat, kind, home: None, course: None, down: 0.0 }
+        Craft { boat, kind, home: None, course: None, down: 0.0, yours: false }
     }
 
     /// Everything a boat entity has.
-    fn bundle(self, yard: &Yard, paint: u32, keeper: Keeper) -> impl Bundle + use<> {
+    fn bundle(self, yard: &Yard, paint: u32, keeper: Keeper, owner: &'static str) -> impl Bundle + use<> {
         let m = &yard.0[self.kind].model;
         (
             Vehicle { model: m.id.clone(), paint, keeper, shape: self.boat.shape, ..default() },
             Body { at: self.boat.at, yaw: self.boat.yaw, velocity: Vec3::ZERO, half: m.half() },
-            Owner(OWNER),
+            Owner(owner),
             Pedals::default(),
             Motion::Guided,
             OffRoad::Boat,
@@ -167,13 +176,14 @@ impl Craft {
 /// Farther away than this from the player boats come and go.
 const UNSEEN: f32 = 170.0;
 
-/// Fills empty berths and rounds while nobody is near, and clears away what is sunk or left behind.
+/// Fills empty berths and rounds while nobody is near, and clears away what is sunk or left behind. What a mission has or made is
+/// the mission's to clear away.
 fn keep_boats(
     mut commands: Commands,
     (clock, sea, yard): (Res<Clock>, Res<Sea>, Res<Yard>),
     mut bay: ResMut<Bay>,
     player: Query<&Body, With<Player>>,
-    mut boats: Query<(Entity, &mut Craft, &Vehicle)>,
+    mut boats: Query<(Entity, &mut Craft, &Vehicle, &Owner)>,
     mut make: MessageWriter<MakePerson>,
 ) {
     bay.wait -= clock.dt;
@@ -187,19 +197,29 @@ fn keep_boats(
 
     let mut taken: Vec<Vec2> = Vec::new();
     let mut yours = false;
-    for (entity, mut craft, vehicle) in &mut boats {
+    for (entity, mut craft, vehicle, owner) in &mut boats {
         let at = flat(craft.boat.at);
+        let lent = vehicle.keeper == Keeper::Story;
+        if !lent {
+            craft.yours = vehicle.keeper == Keeper::Player;
+        }
         let empty = vehicle.seats.iter().all(Option::is_none);
         let away = |k: usize| at.distance(BERTHS[k].place(&yard.0[craft.kind].model)) > 15.0;
         if craft.home.is_some_and(away) {
             craft.home = None;
         }
-        let kept = craft.home.is_some() || craft.course.is_some() || vehicle.keeper == Keeper::Player;
-        if craft.down > 12.0 && empty || !kept && empty && far(at) {
+        let theirs = match owner.0 {
+            OWNER => lent,
+            // Left behind by a mission, with somebody in it or not.
+            "core" => false,
+            _ => true,
+        };
+        let kept = craft.home.is_some() || craft.course.is_some() || craft.yours;
+        if !theirs && empty && (craft.down > 12.0 || !kept && far(at)) {
             commands.entity(entity).try_despawn();
         } else {
             taken.push(at);
-            yours |= vehicle.keeper == Keeper::Player;
+            yours |= craft.yours;
         }
     }
 
@@ -217,7 +237,7 @@ fn keep_boats(
             Whose::Police => Keeper::Police,
         };
         let craft = Craft { home: Some(k), ..Craft::new(kind, at, berth.yaw, &sea) };
-        bay.berths[k] = Some(commands.spawn(craft.bundle(&yard, berth.paint, keeper)).id());
+        bay.berths[k] = Some(commands.spawn(craft.bundle(&yard, berth.paint, keeper, OWNER)).id());
     }
 
     for (r, route) in ROUTES.iter().enumerate() {
@@ -245,7 +265,7 @@ fn keep_boats(
             yaw,
         });
         let craft = Craft { course: Some((r, next, who)), ..Craft::new(kind, at, yaw, &sea) };
-        bay.routes[r] = Some(commands.spawn(craft.bundle(&yard, route.paint, Keeper::Civilian)).id());
+        bay.routes[r] = Some(commands.spawn(craft.bundle(&yard, route.paint, Keeper::Civilian, OWNER)).id());
     }
 }
 
@@ -259,15 +279,17 @@ fn crew(
 ) {
     for (car, mut craft, vehicle, mut pedals) in &mut boats {
         let Some((_, _, who)) = craft.course else { continue };
+        // A mission took it before the skipper was aboard.
+        let lent = vehicle.keeper == Keeper::Story;
         match people.get(who) {
             // Core has not made them yet.
             Ok((false, ..)) => {}
             Ok((true, false, false)) if vehicle.seats[0] == Some(who) => {}
             // They may have begun to swim before anybody took them aboard.
-            Ok((true, false, _)) if vehicle.seats[0].is_none() && craft.boat.tied.is_some() => {
+            Ok((true, false, _)) if !lent && vehicle.seats[0].is_none() && craft.boat.tied.is_some() => {
                 get_in.write(GetIn { who, car, seat: 0, force: false });
             }
-            Err(_) if vehicle.seats[0].is_none() && craft.boat.tied.is_some() => commands.entity(car).try_despawn(),
+            Err(_) if !lent && vehicle.seats[0].is_none() && craft.boat.tied.is_some() => commands.entity(car).try_despawn(),
             seen => {
                 craft.course = None;
                 *pedals = Pedals::default();
@@ -346,7 +368,7 @@ fn prompts(
         let (key, action) = if own.is_some() { ("E", Action::Interact) } else { ("F", Action::EnterCar) };
         let verb = match vehicle.keeper {
             _ if skipper => "TAKE OVER THE",
-            Keeper::Player | Keeper::Nobody => "BOARD THE",
+            Keeper::Player | Keeper::Nobody | Keeper::Story => "BOARD THE",
             _ => "STEAL THE",
         };
         prompt.offer(RANK, format!("{key}  {verb} {name}"));
@@ -419,11 +441,24 @@ fn put_off(
     }
 }
 
+/// A boat somebody asks for. Its owner stays who asked, and it lies at anchor where it is put.
+fn answer_make(mut asked: MessageReader<MakeCar>, (yard, sea): (Res<Yard>, Res<Sea>), mut commands: Commands) {
+    for m in asked.read() {
+        let (Some(kind), at) = (yard.find(&m.model), flat(m.at)) else { continue };
+        if still(at).is_none() {
+            warn!("no water for the {} at {at}", m.model);
+        } else if let Ok(mut e) = commands.get_entity(m.entity) {
+            e.try_insert(Craft::new(kind, at, m.yaw, &sea).bundle(&yard, m.paint, m.keeper, m.owner));
+        }
+    }
+}
+
 fn answer_get_in(
     mut asked: MessageReader<GetIn>,
-    (yard, sea): (Res<Yard>, Res<Sea>),
+    (yard, sea, clock): (Res<Yard>, Res<Sea>, Res<Clock>),
     mut boats: Afloat,
     mut people: Folk,
+    swimmers: Query<(), (With<Swimmer>, Without<Player>)>,
     mut commands: Commands,
     mut got_in: MessageWriter<GotIn>,
     mut got_out: MessageWriter<GotOut>,
@@ -435,6 +470,10 @@ fn answer_get_in(
         let own = craft.course.is_some_and(|c| c.2 == g.who);
         let near = craft.boat.gap(m, body.at + Vec3::Y * 0.6) < REACH + 1.2 && craft.boat.velocity.length() < boat::BOARDS + 2.0;
         let there = vehicle.seats.get(seat).copied().flatten();
+        if !near && swimmers.contains(g.who) && body.at.distance(craft.boat.at) < 40.0 {
+            // Asked again and again until they sit.
+            commands.entity(g.who).try_insert(Boards { car: g.car, until: clock.seconds + 1.0 });
+        }
         if seat >= m.seats.len() || !(own || near) || craft.down > 0.0 || there == Some(g.who) || there.is_some() && !g.force {
             continue;
         }
@@ -456,7 +495,7 @@ fn answer_get_in(
             craft.boat.tied = None;
         }
         vehicle.seats[seat] = Some(g.who);
-        commands.entity(g.who).try_insert(Seated { car: g.car, seat: g.seat }).try_remove::<Swimmer>();
+        commands.entity(g.who).try_insert(Seated { car: g.car, seat: g.seat }).try_remove::<(Swimmer, Boards)>();
         if let Ok((_, mut act, mut motion, ..)) = people.get_mut(g.who) {
             *act = Act::Sit;
             motion.set_if_neq(Motion::Free);
@@ -496,6 +535,10 @@ fn answer_teleport(
 ) {
     for t in asked.read() {
         if let Ok((mut craft, mut body)) = boats.get_mut(t.who) {
+            if still(flat(t.at)).is_none() {
+                warn!("a boat cannot be put on land at {}", t.at);
+                continue;
+            }
             let new = Boat::new(flat(t.at), t.yaw, &sea);
             craft.boat = Boat { shape: craft.boat.shape, tied: Some((flat(t.at), t.yaw)), ..new };
             (body.at, body.yaw, body.velocity) = (craft.boat.at, t.yaw, Vec3::ZERO);
@@ -570,10 +613,10 @@ fn move_boats(
         } else {
             Helm::default()
         };
-        // Lets go when the skipper wants to; ties up or anchors when it lies still without one.
+        // Lets go when the skipper wants to; ties up or anchors when it lies still without one, or when they hold the brake.
         if boat.tied.is_some() && (helm.drive != 0.0 || helm.steer != 0.0) {
             boat.tied = None;
-        } else if boat.tied.is_none() && vehicle.seats[0].is_none() && flat(boat.velocity).length() < 0.5 && !boat.sunk {
+        } else if boat.tied.is_none() && (vehicle.seats[0].is_none() || helm.brake) && flat(boat.velocity).length() < 0.5 && !boat.sunk {
             boat.tied = Some((flat(boat.at), boat.yaw));
         }
         let riders = vehicle.seats.map(|s| s.is_some());
@@ -708,14 +751,25 @@ fn splash(at: Vec3, size: f32, sea: &Sea, now: f64, effect: &mut MessageWriter<E
     rings.add(at, 0.8 + size, now);
 }
 
-type InWater<'w, 's> =
-    Query<'w, 's, (Entity, &'static mut Body, &'static mut Swimmer, &'static mut Motion, Option<&'static Walk>, Has<Player>, Has<Dead>)>;
+#[derive(QueryData)]
+#[query_data(mutable)]
+struct InWater {
+    who: Entity,
+    person: &'static Person,
+    body: &'static mut Body,
+    state: &'static mut Swimmer,
+    motion: &'static mut Motion,
+    walk: Option<&'static Walk>,
+    boards: Option<&'static Boards>,
+    player: Has<Player>,
+    dead: Has<Dead>,
+}
 
 #[allow(clippy::too_many_arguments)]
 fn swim(
     (clock, sea, yard, pressed, view): (Res<Clock>, Res<Sea>, Res<Yard>, Res<Pressed>, Res<View>),
     boats: Query<(Entity, &Craft), Without<Swimmer>>,
-    mut people: InWater,
+    mut people: Query<InWater>,
     mut commands: Commands,
     mut rings: ResMut<Rings>,
     (mut hurt, mut effect, mut struck, mut sound): (
@@ -734,7 +788,7 @@ fn swim(
     hulls.extend(boats.iter().map(|(e, c)| (e, c.boat.hull(&yard.0[c.kind].model))));
     knocks.retain(|_, t| clock.seconds - *t < 1.0);
     let (mut near, mut news) = (Vec::new(), Vec::new());
-    for (who, mut body, mut state, mut motion, walk, player, dead) in &mut people {
+    for InWaterItem { who, person, mut body, mut state, mut motion, walk, boards, player, dead } in &mut people {
         if dead {
             commands.entity(who).try_remove::<Swimmer>();
             continue;
@@ -750,7 +804,16 @@ fn swim(
                 struck.write(Struck { who, car: *car, speed: blow, at: body.at + Vec3::Y * 1.3 });
             }
         }
-        let wish = if player { players_wish(&pressed, &view, walk) } else { swim::escape(body.at) };
+        let boat = boards.filter(|b| clock.seconds < b.until).and_then(|b| boats.get(b.car).ok());
+        let wish = match boat {
+            _ if player => players_wish(&pressed, &view, walk),
+            Some((_, craft)) => {
+                let way = (flat(craft.boat.at) - here).normalize_or_zero();
+                Wish { way, sprint: true, rise: true, ..default() }
+            }
+            None if person.role == Role::Story => walk.map_or_else(|| swim::escape(body.at), |w| swim::led(body.at, w.way, w.speed > 2.5)),
+            None => swim::escape(body.at),
+        };
         let before = state.stroke;
         let body = &mut *body;
         news.clear();
@@ -870,7 +933,7 @@ fn save(mut asked: MessageReader<Saving>, boats: Query<(&Craft, &Vehicle)>, mut 
     if asked.read().count() == 0 {
         return;
     }
-    let own = boats.iter().filter(|(c, v)| v.keeper == Keeper::Player && !c.boat.sunk);
+    let own = boats.iter().filter(|(c, v)| (c.yours || v.keeper == Keeper::Player) && !c.boat.sunk);
     let list: Vec<Saved> =
         own.map(|(c, v)| Saved { model: v.model.clone(), paint: v.paint, at: flat(c.boat.at), yaw: c.boat.yaw, shape: v.shape }).collect();
     match serde_json::to_value(list) {
@@ -883,7 +946,7 @@ fn restore(
     mut told: MessageReader<Restored>,
     parts: Res<SaveParts>,
     (yard, sea): (Res<Yard>, Res<Sea>),
-    boats: Query<(Entity, &Vehicle), With<Craft>>,
+    boats: Query<(Entity, &Vehicle, &Craft)>,
     mut bay: ResMut<Bay>,
     mut commands: Commands,
 ) {
@@ -896,7 +959,8 @@ fn restore(
         Vec::new()
     });
     bay.open = false;
-    for (e, _) in boats.iter().filter(|(_, v)| v.keeper == Keeper::Player && v.seats.iter().all(Option::is_none)) {
+    let own = |v: &Vehicle, c: &Craft| c.yours || v.keeper == Keeper::Player;
+    for (e, ..) in boats.iter().filter(|(_, v, c)| own(v, c) && v.seats.iter().all(Option::is_none)) {
         commands.entity(e).try_despawn();
     }
     for s in list {
@@ -906,7 +970,7 @@ fn restore(
         }
         let mut craft = Craft::new(kind, s.at, s.yaw, &sea);
         craft.boat.shape = s.shape.clamp(0.4, 1.0);
-        commands.spawn(craft.bundle(&yard, s.paint, Keeper::Player));
+        commands.spawn(craft.bundle(&yard, s.paint, Keeper::Player, OWNER));
     }
 }
 

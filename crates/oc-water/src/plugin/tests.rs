@@ -37,6 +37,7 @@ fn app() -> (App, Entity) {
         .init_resource::<Heard>()
         .insert_resource(town)
         .add_message::<MakePerson>()
+        .add_message::<MakeCar>()
         .add_message::<Release>()
         .add_message::<GetIn>()
         .add_message::<GetOut>()
@@ -145,6 +146,51 @@ fn a_skipper_is_thrown_out_and_swims_ashore() {
     assert!(app.world().get::<Swimmer>(skipper).is_none(), "still in the water at {}", body(&app, skipper).at);
     assert!(body(&app, skipper).at.y > -0.1);
     assert_eq!(app.world().resource::<Heard>().harm, 0.0);
+}
+
+#[test]
+fn a_mission_has_a_yacht_made_that_people_reach_from_the_water_and_that_lies_at_anchor() {
+    let (mut app, _) = app();
+    let at = Vec3::new(850.0, 0.0, 100.0);
+    let [yacht, on_land] = [at, Vec3::ZERO].map(|at| {
+        let entity = app.world_mut().spawn_empty().id();
+        let model = "heron_cruiser".into();
+        let (keeper, motion) = (Keeper::Story, Motion::Free);
+        app.world_mut().write_message(MakeCar { entity, owner: "missions", model, paint: 0xffffff, keeper, at, yaw: 1.0, motion });
+        entity
+    });
+    let crew = [Vec3::new(-10.0, -1.6, 0.0), Vec3::new(4.0, -1.6, 9.0)].map(|by| app.world_mut().spawn(person(Role::Story, at + by)).id());
+    let off = app.world_mut().spawn(person(Role::Story, at + Vec3::new(0.0, -1.6, 40.0))).id();
+    app.world_mut().entity_mut(off).insert(Walk { way: Vec2::X, speed: 3.0, ..default() });
+    // A mission asks until they sit.
+    for _ in 0..25 {
+        for (who, seat) in crew.into_iter().zip(0..) {
+            app.world_mut().write_message(GetIn { who, car: yacht, seat, force: false });
+        }
+        run(&mut app, 18);
+    }
+    let vehicle = app.world().get::<Vehicle>(yacht).unwrap();
+    assert_eq!((vehicle.seats, vehicle.keeper), ([Some(crew[0]), Some(crew[1]), None, None], Keeper::Story));
+    assert_eq!(app.world().get::<Owner>(yacht).unwrap().0, "missions");
+    assert!(app.world().get::<Craft>(on_land).is_none());
+    assert!(body(&app, off).at.x > at.x + 12.0, "swims where it is sent: {}", body(&app, off).at);
+
+    // The skipper holds the brake in a gale; and nobody puts a boat on land.
+    app.world_mut().get_mut::<Pedals>(yacht).unwrap().handbrake = true;
+    run(&mut app, 60);
+    *app.world_mut().resource_mut::<Weather>() = Weather { wind: Vec2::new(-14.0, 12.0), rain: 1.0, ..default() };
+    app.world_mut().write_message(Teleport { who: yacht, at: Vec3::ZERO, yaw: 0.0 });
+    run(&mut app, 30 * 60);
+    let lies = body(&app, yacht).at;
+    assert!(flat(lies).distance(flat(at)) < 4.0, "drifts to {lies}");
+
+    // What the mission leaves behind goes when nobody is near.
+    for who in crew {
+        app.world_mut().despawn(who);
+    }
+    app.world_mut().get_mut::<Owner>(yacht).unwrap().0 = "core";
+    run(&mut app, 90);
+    assert!(app.world().get_entity(yacht).is_err());
 }
 
 #[test]

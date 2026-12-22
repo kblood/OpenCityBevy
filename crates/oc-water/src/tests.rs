@@ -116,6 +116,16 @@ fn breath_runs_out_under_water_and_only_then_it_hurts() {
 }
 
 #[test]
+fn who_falls_in_comes_up_at_once() {
+    for (speed, seconds) in [(6.0, 1.3), (12.0, 2.0)] {
+        let mut at = Vec3::new(DEEP.x, SEA - 1.3, DEEP.y);
+        let (mut yaw, mut news) = (0.0, Vec::new());
+        Swimmer::new(Vec3::NEG_Y * speed).advance(&mut at, &mut yaw, &Wish::default(), &calm(), &[], seconds, &mut news);
+        assert_eq!(news, [swim::News::Surfaced(false)], "{speed} m/s: at {at}");
+    }
+}
+
+#[test]
 fn a_sprint_tires_and_the_frame_rate_changes_nothing() {
     let swim = |dt: f32, sprint: bool, seconds: f32| {
         let mut at = Vec3::new(DEEP.x, SEA - TREAD, DEEP.y);
@@ -198,9 +208,8 @@ fn boats_turn_the_way_they_are_steered_and_the_airboat_slides() {
 #[test]
 fn the_sloop_sails_across_the_wind_but_not_into_it() {
     let m = model("tern_sloop");
-    let wind = Vec2::new(0.0, 8.0);
-    let sea = Sea { wind, ..calm() };
-    let sail = |yaw: f32| {
+    let sail = |yaw: f32, wind: f32| {
+        let sea = Sea { wind: Vec2::new(0.0, wind), ..calm() };
         let mut b = Boat::new(DEEP, yaw, &sea);
         // Take the sheet in, then only steer straight.
         run(&mut b, m, full(0.0), 2.0, |_| sea);
@@ -210,11 +219,17 @@ fn the_sloop_sails_across_the_wind_but_not_into_it() {
         }
         (b.speed(), b)
     };
-    let (reach, b) = sail(std::f32::consts::FRAC_PI_2);
-    assert!(reach > 2.4, "{reach}");
+    let (_, b) = sail(std::f32::consts::FRAC_PI_2, 8.0);
     // Heading +x, the wind blows towards +z, which is the right hand: the boom goes there and the right side dips.
     assert!(b.boom < -0.2 && b.roll > 0.03, "{} {}", b.boom, b.roll);
-    assert!(sail(std::f32::consts::PI).0 < 0.7);
+    for wind in [2.5, 5.0, 12.0] {
+        // 10 to 15 km/h with the wind from the side or from behind.
+        for yaw in [0.0, 0.8, std::f32::consts::FRAC_PI_2] {
+            let speed = sail(yaw, wind).0 * 3.6;
+            assert!((9.5..15.5).contains(&speed), "{speed} km/h at {yaw} in {wind} m/s");
+        }
+        assert!(sail(std::f32::consts::PI, wind).0 < 0.7);
+    }
 }
 
 #[test]
