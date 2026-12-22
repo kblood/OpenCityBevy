@@ -1,49 +1,66 @@
-# What the web and Unity versions have that this one lacks
+# This version beside the web and Unity versions
 
-Compared on 2026-12-22 in the code of all three versions, at commit 2c9b5089 of this one. Sorted by what a player would miss
-most. **Size**: S under half a day of work, M about a day, L several days. **State** says what branch `port/parity` did about it;
-"built" has a test and compiles, but nobody had played it when this was written.
+Compared on 2026-12-22 by reading the code and the play scripts of all three: this one at 41b2efb9, web at 1f70c884, Unity at b63ab43.
+Nothing was built or played for it. "Yes" means that the code is there and joined to the game, not that it was tried again.
 
-| # | What the player cannot do here | Web | Unity | Size | Where it belongs | State |
-|---|---|---|---|---|---|---|
-| 1 | Talk to people in the street: greet, ask the way, news, small talk, compliment, insult | yes | planned | M | `oc-chat` (new), `oc-people` | built |
-| 2 | Ride along in somebody's car; move over to the wheel | yes | yes | M | `src/doors.rs`, `oc-traffic` | built |
-| 3 | Look back while driving; choose how near the camera is | yes | look back | S | `src/game.rs`, `oc-hud` | built |
-| 4 | Open doors, bonnet and boot; keep things in the boot | yes | yes | L | `oc-bodywork` (new), `src/join/bodywork.rs` | built on `port/car-body` |
-| 5 | Tip a car over in a crash, and push it upright | yes | yes | L | `oc-bodywork`, `src/car.rs` | built on `port/car-body` |
-| 6 | Hear people talk with each other; people who notice being followed | yes | no | S | `oc-chat` | built |
-| 7 | Use indicators and hazard lights in the own car (the traffic here does use its indicators) | yes | yes | S | `src/blinkers.rs` (new), `oc-hud` | built |
-| 8 | A page with statistics | yes | planned | S | `oc-tally` (new), `oc-hud` | built |
-| 9 | Bank account and cash machines | yes | planned | M | `oc-economy` | open: dying costs only a 75 dollar hospital fee, so an account would protect nothing yet |
-| 10 | Go back to the previous radio station (each car keeps its own station here too) | yes | yes | S | `oc-sound` | built |
-| 11 | Set the field of view | yes | yes | S | `oc-hud`, `src/game.rs` | built |
-| 12 | Pick a weapon with a number key | yes | yes | S | `oc-combat` | built |
-| 13 | Swap the shoulder the camera looks over while aiming | no | yes | S | `src/game.rs` | built |
-| 14 | Fuel: a gauge, and filling up at Brindle Fuel | yes | planned | M | `oc-economy`, `oc-vehicles` | open |
-| 15 | Watch a crash again | yes | planned | L | a new crate | open |
-| 16 | People who speak with real voices; here lines are only text | yes | no | L | `oc-sound` and a voice pack | open |
-| 17 | City people who steal cars from each other | yes | planned | L | `oc-people`, `oc-police` | one kind is in `oc-encounters`: a thief at a car by the kerb |
-| 18 | Larger HUD, map colours for the colour-blind, picture chosen by the frame time | yes | partly | M | `oc-hud` | open |
-| 19 | Snow, and seasons | snow | planned | L | `oc-sky` | open |
+Paths of this version start at the root, and `play/` is `scripts/play/`. Web paths start at `src/game/`, Unity paths at `Assets/OpenCity/`;
+web paths with `public/` or `docs/` start at its root.
+"No" means that a search of the code found nothing.
 
-Neither of the others has these, but a player expects them of such a game:
+| Feature | Web | Unity | Bevy |
+|---|---|---|---|
+| Story in four acts | partly: 4 missions, `missions/data.js` | partly: the same 4, `Missions/Resources/OpenCityMissions/missions.json` | yes: 32 main missions, `docs/STORY.md`, `play/acts.txt`, `play/story-32-sign.txt` |
+| Side quests, people with stories | partly: street races, taxi, `activities/` | no | yes: `docs/SIDESTORIES.md`, `docs/PEOPLE.md`, `crates/oc-encounters`, `play/people-pell.txt` |
+| Criminal areas to rob or sneak through | no; shops can be held up, `business/stickup.js` | no | yes: `crates/oc-hideouts`, `play/story-20-quiet.txt` |
+| Criminal groups that hold streets | no | no | partly: grudges and two hunters, `crates/oc-hideouts/src/plugin/street.rs` |
+| Stealth | no | no | yes: `crates/oc-missions/src/stealth.rs`, `crates/oc-hideouts/src/sense.rs`, `play/story-29-quiet.txt` |
+| Police by stars, roadblocks | yes: `city/police-response.js` | yes: `Session/PoliceHost.Roadblock.cs` | yes: `crates/oc-police/src/force.rs`, `play/tactics.txt` |
+| Helicopter | at 5 stars: `docs/B7_POLICE_NOTES.md`, `city/police-air.js` | at 5 stars: `Session/PoliceHelicopter.cs` | at 3 stars: `crates/oc-police/src/heli.rs` |
+| Army at 5 stars | no | no | yes: `crates/oc-army/src/hunt.rs`, `play/army.txt` |
+| Crime without the player | yes, muggers and car thieves: `city/crime-world.js` | partly: a mugger of the player, `Session/Mugger.cs` | partly: muggers whom police arrest, `crates/oc-people/src/mind.rs`; no car thieves who drive off |
+| Traffic offences | no | no | no: not in `CrimeKind`, `crates/oc-contract/src/lib.rs` |
+| Swimming and diving | yes: `water/swim-player.js` | no | yes: `crates/oc-water`, `play/dive.txt` |
+| Boats | no | no | yes: `play/bay.txt`, `play/leisure-boat.txt` |
+| Flying | no | no | yes: `crates/oc-air/src/flight.rs`, `play/plane.txt` |
+| Bicycle | no | yes: `TwoWheel/Ride/BikeCatalog.cs` | no: four motorbikes, `BIKES` in `src/game.rs` |
+| Animals | partly, cats, dogs and birds: `animals/index.js` | no | yes: `play/animals.txt`, `play/wildlife-night.txt`, `play/horses.txt`, `play/sealife.txt` |
+| First person | only through a gun's sight: `combat/weapon-view.js` | no | partly: a scope, and a view over the bonnet (`VIEWS` in `src/game.rs`) |
+| Quality levels | yes, four: `auto-quality.js` | yes, four: `Runtime/Tiers/QualityTiers.cs` | partly, three: they change the picture (`crates/oc-sky/src/wants.rs`), not how many people and cars there are |
+| Quality chosen by frame time | yes: `auto-quality.js` | no | no |
+| Spoken voices | yes: `social/index.js`, `public/audio/voices/` | no | no: lines are text; the radio has a wordless murmur, `crates/oc-sound/src/synth.rs` |
+| Pick a weapon with a number key | yes: `combat/index.js` | yes: `Runtime/Weapons/PlayerWeapons.cs` | yes: `crates/oc-hud/src/bindings.rs`, `play/arms-keys.txt` |
+| Homes, garages, own cars | yes: `buildings/index.js` | partly, garages: `Session/GarageHost.cs` | yes: `crates/oc-economy`, `play/estate.txt` |
+| Rooms to walk into | yes: `buildings/index.js` | no | yes: `crates/oc-interiors/src/rooms.rs`, `play/interiors.txt` |
+| Drive a bus as work | yes: `transit/shifts.js` | no | no: only rides, `play/transit-rides.txt` |
+| Finished missions again | only the courier job: `missions/data.js` | only the courier job: `Missions/Runtime/MissionDirector.cs` | only the courier job: `open()` in `crates/oc-missions/src/mission.rs` |
+| Crash replay | yes: `replay/viewer.js` | no | no |
+| Fuel, cash machines | yes: `business/index.js` | no | no |
+| Snow | yes: `time-weather.js` | no | no |
 
-| # | What | Size | Where it belongs | State |
-|---|---|---|---|---|
-| A | Climb over a low wall, a fence or a hedge; a jump reaches 0.9 m and nothing higher | S | `src/player.rs` | built |
-| B | A pad that shakes in a crash, when hit and when shooting | S | `src/join`, `oc-hud` | built |
-| C | Stand on a car's roof | M | `oc-bodywork`, `src/sim.rs` | built on `port/car-body` |
+## The twelve most worthwhile gaps
+
+In the order in which a player would notice them. Small, medium and large compare the pieces of work with each other.
+
+| # | Gap | Where | Size |
+|---|---|---|---|
+| 1 | **First person** on foot, in cars, boats and aircraft: a fifth step of the camera key, own arms and weapon in view, own head hidden | `src/game.rs` (`Eye`), `oc-figures`, `oc-combat` | large; on foot alone is medium |
+| 2 | **Quality for weak machines**: fewer people and cars in Low, and an Auto setting that steps down when frames stay slow. `FULL` = 110 people and `CARS` = 26 are now fixed | `oc-hud`, `oc-people` (`population.rs`), `oc-traffic` (`plugin.rs`) | medium |
+| 3 | **Spoken voices**: greetings, screams, shouts at drivers, police orders. The web version's pack is CC0, about 7 MB, and can be reused; its Opus files may need converting | `oc-sound`, `oc-chat`, `oc-people` | medium |
+| 4 | **Car thieves in the city**: somebody takes a car, a witness calls, police chase that car, and the player may help, watch or profit | `oc-people`, `oc-traffic`, `oc-police` | large |
+| 5 | **Groups that hold their streets**: the three groups of the hideouts stand on their corners, know a player who robbed them, and lose or win back ground | `oc-hideouts`, `oc-people` | large |
+| 6 | **Number keys for weapons**, 1 to 9, and in the key settings | `oc-combat`, `oc-hud` (`bindings.rs`) | small |
+| 7 | **Radio with more to hear**: each of the five stations has two songs and six lines of text; more songs, and hosts who speak (after 3) | `oc-sound`, `assets/sound/radio` | medium |
+| 8 | **A bicycle** to ride, and cyclists in the streets. The sound for it is already there (`Make::Bicycle` in `oc-sound`) | `src/car.rs`, `oc-vehicles`, `oc-figures`, `oc-traffic` | medium |
+| 9 | **Play a finished mission again** from a list by act, without changing the story or paying twice | `oc-missions` (`phone.rs`) | small |
+| 10 | **Have the own car brought** by phone for a fee; now the player walks to it or fetches it from the tow lot | `oc-economy` (`garage.rs`), `oc-missions` (`phone.rs`) | small |
+| 11 | **Traffic offences**: a patrol that sees a red light run or wild speeding stops the player for a fine; driving on gives a star | `oc-police`, `oc-contract`, `oc-traffic` | medium |
+| 12 | **Work as a bus driver**: stops, timetable, passengers and pay on the lines that exist | `oc-transit`, `oc-missions` | medium |
+
+Next in line: crash replay (large), sights and lamps for guns (medium; now only silencer and larger magazine, `crates/oc-combat/src/parts.rs`),
+fuel and cash machines (medium), snow (large).
 
 ## Looked for, and not missing
 
-These are in the code already: kicks, dodges, blocking and the hold from behind on somebody unaware (`oc-combat`), breakable lamps,
-bins and hydrants (`oc-vehicles/src/smash.rs`), taking a moving car and rolling out of one (`src/doors.rs`), parked cars with locks
-and alarms, tills and street robbery, cover, shooting from cars, homes, garages, the towing yard, races and taxi shifts.
-
-Better here than in both: boats, diving, aircraft, the army, hideouts with guards, cover, and a story of more than thirty missions.
-
-## Left out on purpose
-
-Others were writing these on the same day, so they are not judged here: animals, buses, tram, ferry and taxi rides, small games,
-hidden things and stunt jumps, street encounters, ambulance, fire and towing, the phone camera and photo mode, the wetland and the
-islands, side missions, more weapons, clothes, new cars and tuning, beach life, police tactics, light and picture, shop interiors.
+Easy to take for gaps, but in the code: umbrellas and shelter for walkers in the rain (`crates/oc-people/src/mind/life.rs`), muggers in the
+street, help with aiming on a pad (`crates/oc-combat/src/aim.rs`), own cars on the map (`crates/oc-economy/src/plugin/cars.rs`), larger letters
+and colours for the colour-blind (`crates/oc-hud/src/settings.rs`), a second try in a failed mission (`play/story-again.txt`).
