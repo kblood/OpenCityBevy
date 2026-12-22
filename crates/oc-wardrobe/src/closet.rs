@@ -93,7 +93,7 @@ pub struct On {
 }
 impl On {
     /// Of our own names only.
-    fn first(id: &str) -> On {
+    pub(crate) fn first(id: &str) -> On {
         On { piece: find(id).unwrap_or(0), colour: 0 }
     }
     fn cloth(self) -> Cloth {

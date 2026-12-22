@@ -240,7 +240,8 @@ shot 08-grelmoor-yard
 board drover_chopper 20
 park 150.6 160 0
 wait 1
-hold w 4
+# It is twice as quick as the cars, and who hits one of them falls off.
+hold w 2
 state
 shot 08-grelmoor-road
 hold space 2

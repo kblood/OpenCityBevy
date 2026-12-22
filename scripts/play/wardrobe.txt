@@ -86,6 +86,8 @@ choose right arm
 choose vine
 reads 2 for $45?
 shot 10-tattoo
+wait 2
+shot 10b-tattoo-from-another-side
 tap enter
 reads 3 Done
 tap backspace 2
