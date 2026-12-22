@@ -6,7 +6,8 @@ use crate::{
     arsenal,
     sight::Breath,
     wants::{BreathView, Breathing, FieldView, WheelView},
-    wheel::{Choice, FIELDS, Wheel},
+    weapons::Weapon,
+    wheel::{Choice, FIELDS, Wheel, by_key},
 };
 use oc_contract::Action;
 
@@ -40,6 +41,7 @@ pub fn turn(
     mut shown: ResMut<WheelNow>,
     mut me: Me,
     mut out: Out,
+    mut notice: MessageWriter<Notice>,
 ) {
     let now = clock.seconds;
     let Ok((mut f, body, seated, dead, busy)) = me.single_mut() else { return };
@@ -60,8 +62,13 @@ pub fn turn(
     };
     let open = keys.is(Action::Wheel) || hand.since.is_some_and(|t| now - t >= LONG);
 
+    let number = keys.just.iter().find_map(|a| if let Action::Weapon(key) = a { Some(*key) } else { None });
+
     if open {
         let mut wheel = hand.wheel.unwrap_or_else(|| Wheel::open(&f.arms));
+        if let Some(key) = number {
+            wheel.press(&f.arms, key);
+        }
         let step = i32::from(keys.now(Action::NextWeapon)) - i32::from(keys.now(Action::LastWeapon));
         wheel.turn(&f.arms, keys.look, step);
         hand.wheel = Some(wheel);
@@ -77,14 +84,30 @@ pub fn turn(
         breathing.set_if_neq(Breathing(None));
         return;
     }
-    if let Some(wheel) = hand.wheel.take() {
-        shown.set_if_neq(WheelNow(None));
+    // In a seat only what fits out of the window.
+    let fits = |w: &Weapon| seated.is_none() || w.one_handed();
+    let choice = match (hand.wheel.take(), number) {
+        (Some(wheel), _) => {
+            shown.set_if_neq(WheelNow(None));
+            Some(wheel.choice(&f.arms))
+        }
+        (None, Some(key)) => {
+            let choice = by_key(&f.arms, key, fits);
+            if choice == Choice::Keep {
+                let there = by_key(&f.arms, key, |_| true) != Choice::Keep;
+                let text = if there { "Not out of the window" } else { "You carry none of those" };
+                notice.write(Notice { text: text.into(), big: false, answer: true });
+            }
+            Some(choice)
+        }
+        (None, None) => None,
+    };
+    if let Some(choice) = choice {
         let held = f.arms.held().map(|c| c.weapon.id);
-        let next = match wheel.choice(&f.arms) {
+        let next = match choice {
             Choice::Keep => held,
             Choice::Hands => None,
-            // In a seat only what fits out of the window.
-            Choice::Weapon(id) => find(id).filter(|w| seated.is_none() || w.one_handed()).map_or(held, |w| Some(w.id)),
+            Choice::Weapon(id) => find(id).filter(|w| fits(w)).map_or(held, |w| Some(w.id)),
         };
         if next != held {
             f.arms.draw(next, now);

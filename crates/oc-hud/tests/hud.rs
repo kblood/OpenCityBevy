@@ -209,6 +209,8 @@ fn the_wheel_fits_and_leaves_nothing_behind() {
             name: LONG.into(),
             count: "30 / 120, silenced".into(),
             hint: "Wheel down: 2 of 3".into(),
+            // The last two on keys with long names.
+            keys: ["1", "2", "3", "4", "5", "6", "Mouse back", "Shift+PgDn"].map(String::from),
         };
         let open = Shown { wheel: Some(wheel), ..Default::default() };
         let mut c = Canvas::new(w as usize, h as usize);

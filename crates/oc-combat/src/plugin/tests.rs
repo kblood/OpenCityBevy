@@ -500,6 +500,48 @@ fn everybody_else_knows_what_the_weapons_are() {
 }
 
 #[test]
+fn number_keys_draw_but_not_in_a_menu_and_say_what_is_missing() {
+    let mut s = Street::new(vec![]);
+    let player = s.player;
+    s.send(GiveWeapon { who: player, weapon: "rifle".into(), rounds: 30 });
+    s.run(0.1);
+    // One press, however long it is held.
+    s.hold(&[Action::Weapon(3)]);
+    s.run(0.3);
+    assert_eq!(s.held().weapon, "pistol");
+    s.hold(&[Action::Weapon(2)]);
+    s.run(0.1);
+    assert_eq!(s.held().weapon, "bat");
+    for focus in [Focus::Menu, Focus::Play, Focus::Paused] {
+        s.hold(&[Action::Weapon(6)]);
+        s.app.world_mut().resource_mut::<Pressed>().focus = focus;
+        s.run(0.1);
+        assert_eq!(s.held().weapon, "bat", "{focus:?}");
+    }
+    s.hold(&[Action::Weapon(5)]);
+    let said = s.watch(0.1, |n: &Notice| n.text.clone());
+    assert_eq!((said, s.held().weapon.as_str()), (vec!["You carry none of those".into()], "bat"));
+    // While the wheel is open a number points; letting go takes it.
+    s.hold(&[Action::Wheel]);
+    s.run(0.1);
+    s.hold(&[Action::Wheel, Action::Weapon(6)]);
+    s.run(0.1);
+    assert_eq!((s.app.world().resource::<WheelNow>().0.unwrap().at, s.held().weapon.as_str()), (5, "bat"));
+    s.hold(&[]);
+    s.run(0.1);
+    assert_eq!(s.held().weapon, "rifle");
+    // In a car only what fits out of the window.
+    s.car(Vec3::ZERO, 0.0, &[(player, 0)]);
+    s.run(0.1);
+    s.hold(&[Action::Weapon(3)]);
+    s.run(0.1);
+    assert_eq!(s.held().weapon, "pistol");
+    s.hold(&[Action::Weapon(6)]);
+    let said = s.watch(0.1, |n: &Notice| n.text.clone());
+    assert_eq!((said, s.held().weapon.as_str()), (vec!["Not out of the window".into()], "pistol"));
+}
+
+#[test]
 fn the_wheel_brings_a_grenade_that_goes_off_while_others_run() {
     let mut s = Street::new(vec![]);
     s.send(GiveWeapon { who: s.player, weapon: "grenade".into(), rounds: 2 });

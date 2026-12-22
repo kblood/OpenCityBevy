@@ -36,6 +36,9 @@ On foot:
 | B | RB | block |
 | Mouse wheel | left, right | change weapon |
 | Tab, held | right, held | weapon wheel: point with the mouse or the right stick, let go to take it |
+| 1 to 8 | | a weapon of that field of the wheel: bare hands, melee, handguns, automatics, shotguns, rifles, heavy, thrown; again for the next one there |
+| 9 | | the weapon you held before |
+| L | X + left | lamp on the gun, if it has one |
 | Right mouse, then left | LT, then RT | with something to throw in hand: show where it lands, throw it |
 | Shift, aiming through a glass | LB | hold your breath, so that the sight lies still |
 | E, at a live grenade or can | B | throw it back |
@@ -57,6 +60,7 @@ In a car or on a motorbike (A and D lean it into the turn, Space is the rear bra
 | Right mouse, left mouse | LB, RB | aim and fire out of the car |
 | Mouse wheel | left | change weapon |
 | Tab, held | left, held | weapon wheel; only what fits out of the window is taken |
+| 1 to 9 | | a weapon by its kind, as on foot |
 
 In the water: C dives, Space comes up and climbs out at ladders and jetties, Shift swims faster. F boards a boat from a pontoon or out of the water, and gets off again. A boat steers like a car; under sail W and S work the sheet.
 

@@ -871,6 +871,15 @@ fn key(name: &str) -> Option<KeyCode> {
         (KeyW, "w"),
         (KeyX, "x"),
         (KeyZ, "z"),
+        (Digit1, "1"),
+        (Digit2, "2"),
+        (Digit3, "3"),
+        (Digit4, "4"),
+        (Digit5, "5"),
+        (Digit6, "6"),
+        (Digit7, "7"),
+        (Digit8, "8"),
+        (Digit9, "9"),
         (Comma, "comma"),
         (Period, "period"),
         (Escape, "escape"),
@@ -2140,7 +2149,7 @@ fn act(
                 }
             }
         }
-        "set" | "sweep" | "lay" | "arm" | "stun" | "upto" | "regard" | "how" | "fell" | "helped" => {
+        "set" | "sweep" | "lay" | "arm" | "holds" | "stun" | "upto" | "regard" | "how" | "fell" | "helped" => {
             let mut range = std::mem::take(&mut play.range);
             done = range.go(play, &w, (&mut send, &mut shelf, &mut commands, &mut hands), &words, first, &mut place);
             play.range = range;

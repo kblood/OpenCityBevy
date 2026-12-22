@@ -514,7 +514,7 @@ fn input(
 }
 
 /// Pause and the map are answered here and not passed on.
-const ACTIONS: [(&str, Action); 33] = [
+const ACTIONS: [(&str, Action); 43] = [
     ("enter", Action::EnterCar),
     ("interact", Action::Interact),
     ("jump", Action::Jump),
@@ -548,7 +548,21 @@ const ACTIONS: [(&str, Action); 33] = [
     ("car-look-behind", Action::LookBehind),
     ("camera", Action::Camera),
     ("wheel", Action::Wheel),
+    ("weapon-1", Action::Weapon(1)),
+    ("weapon-2", Action::Weapon(2)),
+    ("weapon-3", Action::Weapon(3)),
+    ("weapon-4", Action::Weapon(4)),
+    ("weapon-5", Action::Weapon(5)),
+    ("weapon-6", Action::Weapon(6)),
+    ("weapon-7", Action::Weapon(7)),
+    ("weapon-8", Action::Weapon(8)),
+    ("weapon-9", Action::Weapon(9)),
+    // On foot; in a car the same key has its headlights.
+    ("gun-lamp", Action::Headlights),
 ];
+
+/// The keys of the wheel's fields.
+const WEAPON_KEYS: [&str; 8] = ["weapon-1", "weapon-2", "weapon-3", "weapon-4", "weapon-5", "weapon-6", "weapon-7", "weapon-8"];
 
 fn keep(file: &SettingsFile, settings: &Settings, bindings: &Bindings) {
     if let Some(path) = &file.0
@@ -1443,7 +1457,12 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
     // What lies under the wheel waits.
     match &game.wheel.0 {
         Some(w) => Shown {
-            wheel: Some(crate::view::WheelShown { hint: bindings.say(&w.hint, side), ..w.clone() }),
+            wheel: Some(crate::view::WheelShown {
+                hint: bindings.say(&w.hint, side),
+                // A pad has no such buttons.
+                keys: if side == Side::Keys { WEAPON_KEYS.map(|id| bindings.label(id, side)) } else { Default::default() },
+                ..w.clone()
+            }),
             notice: Default::default(),
             aim: Default::default(),
             tip: Default::default(),

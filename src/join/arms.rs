@@ -118,7 +118,7 @@ fn label(w: &WheelView) -> WheelShown {
     let Some(at) = w.fields.get(w.at).copied().flatten() else {
         let name = NAMES.get(w.at).copied().unwrap_or_default();
         let count = if w.at == 0 { "Nothing in hand" } else { "None" };
-        return WheelShown { at: w.at, fields, name: name.into(), count: count.into(), hint: String::new() };
+        return WheelShown { at: w.at, fields, name: name.into(), count: count.into(), ..WheelShown::default() };
     };
     let mut count = match at {
         v if v.thrown => format!("x{}", v.loaded),
@@ -130,7 +130,7 @@ fn label(w: &WheelView) -> WheelShown {
         count += ", silenced";
     }
     let hint = if at.of > 1 { format!("{{last-weapon}}: another, {} here", at.of) } else { String::new() };
-    WheelShown { at: w.at, fields, name: at.name.into(), count, hint }
+    WheelShown { at: w.at, fields, name: at.name.into(), count, hint, ..WheelShown::default() }
 }
 
 /// The way of a throw while the arm is back: a fixed row of dots and a ring, and the red rings where somebody else's will end. Made

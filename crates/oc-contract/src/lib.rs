@@ -99,6 +99,8 @@ pub enum Action {
     RadioLast,
     /// Held: the weapon wheel is open.
     Wheel,
+    /// A number key: 1 to 8 are the fields of the weapon wheel in their order, 9 is what was in the hand before.
+    Weapon(u8),
 }
 
 /// The player's input this frame, written in `Phase::Input` by the bindings.
