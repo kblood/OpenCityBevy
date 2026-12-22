@@ -206,7 +206,7 @@ use Place as P;
 use Sewn as S;
 
 /// The first colours of `tee`, `zip`, `jeans` and `trainers` are what the game begins in.
-pub static PIECES: [Piece; 64] = [
+pub static PIECES: [Piece; 65] = [
     piece(P::Top, "tee", "Plain tee", S::Tee, 12, BASICS),
     striped(piece(P::Top, "stripe-tee", "Striped tee", S::Tee, 15, STRIPES)),
     piece(P::Top, "vest-top", "Sleeveless top", S::Sleeveless, 10, BASICS),
