@@ -487,6 +487,7 @@ fn a_quiet_job_in_a_hideout() {
     assert_eq!(game.res::<Pressed>().focus, Focus::Menu);
     game.press(&[Action::Down, Action::Accept]);
     assert_eq!((game.res::<Menu>().owner.as_str(), game.res::<Pressed>().focus), ("", Focus::Game));
+    game.put(hero, 7.0, 85.0);
     game.wait(0.5);
     assert_eq!(game.res::<Goal>().text, "After them.");
     follow_the_clerk(&mut game);
