@@ -367,7 +367,8 @@ fn fight(
         taken.retain(|o| o.0 != t.number);
         taken.extend(t.cover.map(|c| (t.number, c.hide)));
     }
-    let clear = p.free_line(me, at, spot, 0.6);
+    // As wide as a rifle scatters at that distance.
+    let clear = p.free_line(me, at, spot, 0.6, ((1.0 + 0.16 * far).to_radians() * 1.3).min(0.1));
     let sense = Sense {
         now,
         distance: far,

@@ -7,7 +7,7 @@ place 250 256 0
 wait 1
 frames 8 street-before
 stars 5
-roam 90 soldier
+roam 120 soldier
 frames 8 hunt-trucks
 place 250 256 0
 roam 120 army_heli
