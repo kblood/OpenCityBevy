@@ -9,6 +9,8 @@ repository.workspace = true
 publish = false
 
 [features]
+# On by default, so that a test of the whole workspace also tests the plugin.
+default = ["game"]
 # The Bevy plugin. Without it the crate is plain rules, quick to test.
 game = ["dep:bevy", "dep:oc-contract"]
 
