@@ -403,10 +403,10 @@ fn show(
         }
         return;
     };
-    // Animals first, then the boards, which never move.
+    // Only the boards are, and they never move.
     let boards =
         fauna.signs.iter().enumerate().flat_map(|(i, s)| s.solids().into_iter().enumerate().map(move |(k, b)| (100 + 2 * i + k, b)));
-    let solid = || fauna.bulk().enumerate().chain(boards.clone());
+    let solid = || boards.clone();
     let moved = |a: &(u32, Obb), b: &(usize, Obb)| {
         a.0 as usize != b.0 || a.1.centre.distance_squared(b.1.centre) > 0.0025 || a.1.axes.z_axis.dot(b.1.axes.z_axis) < 0.999
     };

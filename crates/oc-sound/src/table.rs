@@ -1,7 +1,7 @@
 //! Every sound the game can make, by name.
 
 use crate::wants::Group::{self, *};
-use crate::{animals, guitar, synth};
+use crate::{animals, gators, guitar, synth};
 
 #[derive(Clone, Copy, Debug)]
 pub enum Takes {
@@ -73,6 +73,11 @@ pub const SOUNDS: &[Sound] = &[
     once("purr", Made(animals::purr), Effects, 1, 0.5, 0.04, 1.0, 7.0),
     once("gator", Made(animals::gator), Effects, 2, 0.8, 0.05, 4.0, 45.0),
     once("blow", Made(animals::blow), Effects, 1, 0.6, 0.1, 5.0, 70.0),
+    once("gator_bellow", Made(gators::bellow), Effects, 1, 0.8, 0.05, 8.0, 150.0),
+    once("gator_snap", Made(gators::snap), Effects, 2, 0.8, 0.06, 4.0, 60.0),
+    once("hatchling", Made(gators::hatchling), Effects, 1, 0.4, 0.06, 2.0, 26.0),
+    once("bubbles", Made(gators::bubbles), Effects, 2, 0.6, 0.08, 3.0, 32.0),
+    once("tape", Made(gators::tape), Effects, 1, 0.6, 0.04, 2.0, 18.0),
     // Engines.
     lasting("idle_a", file("cars/idle_a.ogg"), Vehicles, 1, 1.0, 4.0, 60.0),
     lasting("idle_b", file("cars/idle_b.ogg"), Vehicles, 1, 1.0, 4.0, 60.0),

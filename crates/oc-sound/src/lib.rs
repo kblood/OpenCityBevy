@@ -8,6 +8,7 @@ pub mod ambience;
 pub mod animals;
 pub mod desk;
 pub mod drive;
+pub mod gators;
 pub mod guitar;
 pub mod guns;
 pub mod mix;
