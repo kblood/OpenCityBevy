@@ -380,7 +380,9 @@ impl Play {
                     1.2
                 };
         let far = w.me.at.distance(foe.at);
-        if far > 22.0 || !w.clear(chest) {
+        // Whoever may run gets it from near by.
+        let from = if foe.role == Role::Story { 9.0 } else { 22.0 };
+        if far > from || !w.clear(chest) {
             self.walk(w, hands, flat(foe.at), true, 1.0);
             return false;
         }
@@ -399,7 +401,7 @@ impl Play {
             );
         }
         hands.buttons.push(MouseButton::Right);
-        if off < 0.02 + 0.25 / far.max(1.0) && w.held.aiming && self.t % 0.3 < 0.1 {
+        if off < 0.02 + 0.25 / far.max(1.0) && w.held.aiming && (w.held.weapon == "smg" || self.t % 0.3 < 0.1) {
             hands.buttons.push(MouseButton::Left);
         }
         false
@@ -456,6 +458,10 @@ impl Play {
             }
             let who = w.people.iter().filter(|p| !p.dead && p.role == Role::Story);
             let who = who.min_by(|a, b| flat(a.at).distance(foe).total_cmp(&flat(b.at).distance(foe))).map(|p| p.id);
+            if self.t % 4.0 < w.dt {
+                let them = w.people.iter().find(|p| Some(p.id) == who);
+                self.say(w.clock.seconds, format!("foe at {foe:.0}: {:?}", them.map(|p| (flat(p.at).round(), p.act, p.health))));
+            }
             match who {
                 Some(who) if w.at().distance(foe) < 55.0 => _ = self.attack(w, hands, who),
                 _ => self.travel(w, hands, foe, 16.0),
