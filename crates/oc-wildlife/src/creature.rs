@@ -256,6 +256,9 @@ pub fn off_line(p: Vec3, a: Vec3, b: Vec3) -> f32 {
     (a + way * t).distance(p)
 }
 
+/// For so many steps whoever stands quite still trusts that the ground under it stays and nothing solid is put into it.
+const TRUSTS: u8 = 8;
+
 /// What was, so that the picture runs smoothly between two steps.
 #[derive(Clone, Copy, Debug, Default)]
 struct Was {
@@ -289,6 +292,8 @@ pub struct Creature {
     /// Carries something shiny in its mouth.
     pub loot: bool,
     was: Was,
+    /// Where it stands quite still, and the steps until it looks at the ground again.
+    rest: Option<(Vec3, u8)>,
 }
 
 impl Creature {
@@ -310,6 +315,7 @@ impl Creature {
             ground: Some(at.y),
             loot: false,
             was: Was { at, yaw, pitch: 0.0, phase },
+            rest: None,
         }
     }
 
@@ -398,7 +404,23 @@ impl Creature {
 
     /// Stands where it is.
     pub fn stay(&mut self, solids: &World, dt: f32) {
+        // Half a degree of a leg is nothing.
+        let stands = |c: &Creature| turn(c.phase, 0.0).abs() < 0.01 && c.pitch == 0.0;
+        let from = self.at;
+        if let Some((at, steps)) = self.rest
+            && steps > 0
+            && (at, self.velocity, self.spin) == (from, Vec3::ZERO, 0.0)
+            && stands(self)
+        {
+            self.rest = Some((at, steps - 1));
+            return;
+        }
         self.tread(solids, Vec2::ZERO, 0.0, dt);
+        // Neither is a tenth of a millimetre.
+        self.rest = None;
+        if self.at.distance_squared(from) < 1e-8 && stands(self) {
+            (self.velocity, self.rest) = (Vec3::ZERO, Some((self.at, TRUSTS)));
+        }
     }
 
     /// Slides on after a blow, or falls from a tree, and lies.
