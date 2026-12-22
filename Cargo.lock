@@ -3476,6 +3476,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-interiors"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "oc-city",
+ "oc-economy",
+ "serde_json",
+]
+
+[[package]]
 name = "oc-missions"
 version = "0.1.0"
 dependencies = [
@@ -3618,6 +3628,7 @@ dependencies = [
  "oc-figures",
  "oc-hideouts",
  "oc-hud",
+ "oc-interiors",
  "oc-missions",
  "oc-people",
  "oc-police",

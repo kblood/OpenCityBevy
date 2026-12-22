@@ -1,0 +1,172 @@
+//! All rooms in the real city, which is not in the repository.
+
+use crate::*;
+use glam::Vec2;
+use oc_city::{collide::World, export::City};
+use std::{collections::VecDeque, path::Path, sync::OnceLock};
+
+const RADIUS: f32 = 0.34;
+const TALL: f32 = 1.76;
+const STEP: f32 = 0.35;
+
+/// The city with everything solid in the rooms, or nothing where the export is missing.
+fn town() -> Option<&'static (World, Vec<Room>)> {
+    static TOWN: OnceLock<Option<(World, Vec<Room>)>> = OnceLock::new();
+    TOWN.get_or_init(|| {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export");
+        if !folder.join("layout.json").exists() {
+            println!("SKIPPED: no city export");
+            return None;
+        }
+        let mut world = World::from_city(&City::read(&folder).unwrap());
+        let rooms = rooms();
+        world.add(solids(&rooms));
+        Some((world, rooms))
+    })
+    .as_ref()
+}
+
+fn up(p: Vec2, y: f32) -> Vec3 {
+    Vec3::new(p.x, y, p.y)
+}
+
+/// Whether somebody can stand there: nothing in the way above what one steps over.
+fn stands(world: &World, floor: f32, p: Vec2) -> bool {
+    world.slide(p, RADIUS, floor + STEP, floor + TALL).1.is_none()
+}
+
+/// Rays from eye height in many directions end within the room or at its walls: no sky, no rain, and no camera outside.
+#[test]
+fn every_room_is_closed_upwards() {
+    let Some((world, rooms)) = town() else { return };
+    let mut faults = Vec::new();
+    for room in rooms {
+        let (half, deep) = (room.half(), room.depth());
+        let floor = world.ground(room.at(0.0, deep / 2.0), 1.0, 0.0);
+        if (floor - room.floor).abs() > 0.03 {
+            faults.push(format!("{}: the floor is at {floor}, not {}", room.name, room.floor));
+        }
+        let mut open = 0;
+        for i in 0..5 {
+            for k in 0..5 {
+                let p = room.at((i as f32 - 2.0) * (half - 0.5) / 2.0, 0.5 + k as f32 * (deep - 1.0) / 4.0);
+                if !stands(world, room.floor, p) {
+                    continue;
+                }
+                let eye = up(p, room.floor + 1.6);
+                for turn in 0..12 {
+                    for rise in [0.4_f32, 0.8, 1.2, 1.57] {
+                        let (s, c) = (turn as f32 * 0.5236).sin_cos();
+                        let way = Vec3::new(s * rise.cos(), rise.sin(), c * rise.cos());
+                        let end = eye + way * world.sweep(eye, way, 40.0, 0.02);
+                        // The front is glass or wall up to the ceiling; its thickness is outside the room.
+                        open += (end.y > room.ceiling + 0.05 || room.distance(Vec2::new(end.x, end.z)) > 0.6) as u32;
+                    }
+                }
+            }
+        }
+        if open > 0 {
+            faults.push(format!("{} at {}: {open} rays get out", room.name, room.at(0.0, deep / 2.0)));
+        }
+    }
+    assert!(faults.is_empty(), "{} rooms:\n{}", faults.len(), faults.join("\n"));
+}
+
+/// Every place of the missions: all pairs of numbers in their files.
+fn mission_places() -> Vec<Vec2> {
+    fn dig(v: &serde_json::Value, all: &mut Vec<Vec2>) {
+        match v {
+            serde_json::Value::Array(list) => {
+                if let [Some(x), Some(z)] = list.iter().map(|n| n.as_f64()).collect::<Vec<_>>()[..] {
+                    all.push(Vec2::new(x as f32, z as f32));
+                }
+                list.iter().for_each(|v| dig(v, all));
+            }
+            serde_json::Value::Object(o) => o.values().for_each(|v| dig(v, all)),
+            _ => {}
+        }
+    }
+    let mut all = Vec::new();
+    for file in std::fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/missions")).unwrap() {
+        let path = file.unwrap().path();
+        if path.extension().is_some_and(|e| e == "json") {
+            dig(&serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap(), &mut all);
+        }
+    }
+    all
+}
+
+/// From outside every door one walks to every other door, to the counter and to the places of the missions, and the keepers have
+/// room to stand.
+#[test]
+fn the_way_is_free_in_every_room() {
+    let Some((world, rooms)) = town() else { return };
+    let missions = mission_places();
+    let shops = oc_economy::shops::SHOPS;
+    let (mut faults, mut asked) = (Vec::new(), 0);
+    for room in rooms {
+        let grid = if room.half() > 20.0 { 0.25 } else { 0.15 };
+        // Squares of the room and a metre and a half before it.
+        let (wide, long) = ((room.half() * 2.0 / grid) as usize, ((room.depth() + 1.5) / grid) as usize);
+        let place = |i: usize, k: usize| room.at((i as f32 + 0.5) * grid - room.half(), (k as f32 + 0.5) * grid - 1.5);
+        let mut reached = vec![false; wide * long];
+        let mut queue = VecDeque::new();
+        let start = (((room.doors[0][0] + room.doors[0][1]) / 2.0 + room.half()) / grid) as usize;
+        if !stands(world, room.floor, place(start, 4)) {
+            faults.push(format!("{}: something stands before the door at {}", room.name, place(start, 4)));
+        }
+        reached[4 * wide + start] = true;
+        queue.push_back((start, 4));
+        while let Some((i, k)) = queue.pop_front() {
+            for (a, b) in [(i.wrapping_sub(1), k), (i + 1, k), (i, k.wrapping_sub(1)), (i, k + 1)] {
+                if a < wide && b < long && !reached[b * wide + a] && stands(world, room.floor, place(a, b)) {
+                    reached[b * wide + a] = true;
+                    queue.push_back((a, b));
+                }
+            }
+        }
+        let mut goals: Vec<(String, Vec2, f32)> = Vec::new();
+        for (i, door) in room.doors.iter().enumerate() {
+            goals.push((format!("door {i}"), room.at((door[0] + door[1]) / 2.0, 0.8), 0.2));
+        }
+        for shop in shops.iter().filter(|s| room.holds(s.counter)) {
+            goals.push((format!("the counter of {}", shop.id), shop.counter, 0.2));
+            if !stands(world, room.floor, shop.keeper) {
+                faults.push(format!("{}: no room for the keeper at {}", room.name, shop.keeper));
+            }
+        }
+        goals.extend(missions.iter().filter(|p| room.holds(**p)).map(|p| ("a mission".to_string(), *p, 0.35)));
+        asked += goals.len();
+        for (what, at, near) in goals {
+            let hit = (0..wide * long).any(|n| reached[n] && place(n % wide, n / wide).distance(at) < near);
+            if !hit {
+                faults.push(format!("{}: no way to {what} at {at}", room.name));
+            }
+        }
+    }
+    println!("{asked} places in {} rooms", rooms.len());
+    assert!(faults.is_empty(), "{} faults:\n{}", faults.len(), faults.join("\n"));
+}
+
+/// Whatever the direction of the front, a place goes there and back, and a side that looks to the door does.
+#[test]
+fn a_room_knows_its_directions() {
+    let rooms = rooms();
+    for room in &rooms {
+        let p = room.at(1.5, 2.0);
+        assert!(room.holds(p) && room.from(p).distance(Vec2::new(1.5, 2.0)) < 1e-3, "{}", room.name);
+        for door in &room.doors {
+            assert!(door[0] > -room.half() - 0.01 && door[1] < room.half() + 0.01 && door[0] < door[1], "{}: {door:?}", room.name);
+        }
+        let front = room.piece([0.0, 0.0, 1.0], [1.0, 1.0, 2.0], 0, Skin::Plain, rooms::side::FRONT);
+        assert_eq!(front.faces, if room.out > 0.0 { 16 } else { 32 });
+        let towards = room.at(0.5, 0.0) - room.at(0.5, 1.5);
+        assert_eq!(towards.y.signum(), room.out);
+    }
+    // No two rooms share a place.
+    for (i, a) in rooms.iter().enumerate() {
+        for b in &rooms[..i] {
+            assert!(a.low.cmpge(b.high).any() || b.low.cmpge(a.high).any(), "{} and {}", a.name, b.name);
+        }
+    }
+}

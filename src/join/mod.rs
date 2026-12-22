@@ -13,6 +13,7 @@ pub mod copter;
 pub mod den;
 pub mod estate;
 pub mod fight;
+pub mod rooms;
 pub mod saves;
 pub mod shapes;
 pub mod solids;
@@ -74,7 +75,7 @@ impl Plugin for JoinPlugin {
             .add_systems(
                 Update,
                 (
-                    (solids::blocks, solids::change, solids::posts, air::solids).chain().in_set(Between::Answer),
+                    (solids::blocks, solids::change, solids::posts, rooms::solids, air::solids).chain().in_set(Between::Answer),
                     (air::camera, air::riders, air::hums, air::instruments).in_set(Phase::Move).after(oc_air::plugin::Air::Moves),
                     (talk::thefts, talk::rams, talk::car_aims).in_set(Phase::React),
                     fight::fire_back.in_set(Phase::Think),
@@ -86,6 +87,7 @@ impl Plugin for JoinPlugin {
             )
             .add_systems(Update, estate::story_end.in_set(Between::Begin))
             .add_systems(Startup, air::lamps)
+            .init_resource::<rooms::Rooms>()
             .init_resource::<solids::Hidden>()
             .init_resource::<solids::Dark>();
     }

@@ -1,0 +1,20 @@
+[package]
+name = "oc-interiors"
+description = "The rooms the player can go into: where they are, their ceilings, walls, lamps and furniture"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+glam.workspace = true
+oc-city.workspace = true
+
+[dev-dependencies]
+oc-economy = { path = "../oc-economy" }
+serde_json.workspace = true
+
+[lints]
+workspace = true

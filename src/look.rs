@@ -41,6 +41,8 @@ pub const TAG_LAMPS: u32 = 0x0400_0000;
 pub const TAG_SEE_THROUGH: u32 = 0x0800_0000;
 /// The low 24 bits are a colour; the object also takes the baked ground shadow.
 pub const TAG_TINT: u32 = 0x1000_0000;
+/// The inside of a room: drawn a little nearer than it is, so that no bare wall shows through its lining.
+pub const TAG_ROOM: u32 = 0x2000_0000;
 
 /// Texture layers. `CARS` is the first of the car skins.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,6 +63,14 @@ pub enum Layer {
     Bark,
     Curtain,
     Ground,
+    /// Indoors: dark and light squares of half a metre.
+    Checker,
+    /// Boards of a quarter of a metre, along the first axis.
+    Boards,
+    /// Tiles of a quarter of a metre.
+    Tiles,
+    /// A hung ceiling of plates.
+    Plates,
     Cars,
 }
 /// One texture tile covers this many metres.
@@ -96,8 +106,13 @@ pub struct Retro {
     /// The nearest lamps that are not part of the baked light: where the bulb is, and how far it reaches. 0 ends the list.
     #[uniform(6)]
     pub bulbs: [Vec4; BULBS],
+    /// The nearest rooms, three vectors each as `oc_interiors::Room::light` gives them. A ceiling at 0 ends the list.
+    #[uniform(7)]
+    pub rooms: [Vec4; 3 * ROOMS],
 }
 pub const BULBS: usize = 8;
+/// So many rooms are drawn and lit at once.
+pub const ROOMS: usize = 3;
 
 const NORMAL_LAYER: MeshVertexAttribute = MeshVertexAttribute::new("NormalLayer", 7_304_188_201, VertexFormat::Snorm8x4);
 const COLOUR_CODE: MeshVertexAttribute = MeshVertexAttribute::new("ColourCode", 7_304_188_202, VertexFormat::Unorm8x4);
@@ -232,6 +247,25 @@ fn texel(layer: Layer, x: usize, y: usize) -> [f32; 4] {
             let v = 0.48 + (cloud(x, y, 9, 16) - 0.5) * 0.18 + speck * 0.16;
             [v * 1.02, v, v * 0.95, 1.0]
         }
+        Layer::Checker => {
+            let light = (xi / 8 + yi / 8) % 2 == 0;
+            grey(if light { 0.55 } else { 0.27 } + (chance(xi / 8, yi / 8, 31) - 0.5) * 0.05 + speck * 0.03)
+        }
+        Layer::Boards => {
+            let (row, joint) = (yi / 4, y % 4 == 3);
+            let end = (xi + (chance(row, 0, 32) * 64.0) as i32) % 64 == 0;
+            let own = (chance(row, 1, 33) - 0.5) * 0.10 + (cloud(x, y, 32, 34) - 0.5) * 0.06;
+            grey(0.52 + own + speck * 0.05 - if joint { 0.10 } else { 0.0 } - if end { 0.12 } else { 0.0 })
+        }
+        Layer::Tiles => {
+            let joint = x.is_multiple_of(4) || y.is_multiple_of(4);
+            grey(if joint { 0.42 } else { 0.52 + (chance(xi / 4, yi / 4, 35) - 0.5) * 0.06 } + speck * 0.015)
+        }
+        Layer::Plates => {
+            let joint = x.is_multiple_of(16) || y.is_multiple_of(16);
+            let hole = chance(xi, yi, 36) > 0.9;
+            grey(if joint { 0.36 } else { 0.52 } - if hole { 0.05 } else { 0.0 } + (chance(xi / 16, yi / 16, 37) - 0.5) * 0.03)
+        }
         Layer::Cars => grey(0.5),
     }
 }
@@ -252,6 +286,10 @@ const DRAWN: [Layer; Layer::Cars as usize] = [
     Layer::Bark,
     Layer::Curtain,
     Layer::Ground,
+    Layer::Checker,
+    Layer::Boards,
+    Layer::Tiles,
+    Layer::Plates,
 ];
 
 /// Half-size copy. Codes in alpha survive because a mip texel is one of its four sources there, and their mean in colour.

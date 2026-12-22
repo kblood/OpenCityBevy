@@ -9,6 +9,7 @@ use crate::{
     join::{
         army,
         copter::{self, AIRCRAFT},
+        rooms::RoomsPlugin,
         shapes::ShapesPlugin,
         solids::Dark,
     },
@@ -201,6 +202,7 @@ fn setup(
         baked: images.add(citymesh::bake_image(vec![0; 2 * 4 * 4], 4)),
         dark: [Vec4::splat(1e5); 2],
         bulbs: [Vec4::ZERO; BULBS],
+        rooms: [Vec4::ZERO; 3 * ROOMS],
     });
     let mut add = |(mesh, bounds): (Mesh, Aabb)| (Mesh3d(meshes.add(mesh)), MeshMaterial3d(retro.clone()), bounds, NoAutoAabb);
 
@@ -379,7 +381,8 @@ fn show_world(
         rows[last + 1] = Vec4::new(1.0, 1.0, 0.92, 0.0) * (0.25 + 1.3 * light.look.night);
     }
     // The water dims its own.
-    shine.rows = rows;
+    let own = shine.rows.len();
+    shine.rows.copy_from_slice(&rows[..own]);
     veil.over(&mut rows);
     let at = Vec2::new(eye.translation.x, eye.translation.z);
     if let Some(mut m) = materials.get_mut(&stage.retro) {
@@ -616,7 +619,7 @@ impl Plugin for StagePlugin {
             let mut images = app.world_mut().resource_mut::<Assets<Image>>();
             images.add(blank(self.output, TextureFormat::Rgba8UnormSrgb))
         });
-        app.add_plugins((MaterialPlugin::<Retro>::default(), ShapesPlugin))
+        app.add_plugins((MaterialPlugin::<Retro>::default(), ShapesPlugin, RoomsPlugin))
             .insert_resource(AssetsAt(self.assets.clone()))
             .insert_resource(Output { size: self.output, image })
             .add_systems(Startup, setup.run_if(resource_exists::<Fleet>))

@@ -1,0 +1,129 @@
+//! The insides of the buildings, see [`oc_interiors`]: solid from the start, drawn and lit only near the camera.
+
+use super::{shapes::dress, solids::edit};
+use crate::{
+    game::Game,
+    look::*,
+    stage::{Drawn, Stage},
+};
+use bevy::{mesh::MeshTag, prelude::*};
+use oc_contract::{Phase, Town};
+use oc_interiors::{Piece, Room, Skin};
+use oc_sky::wants::Indoors;
+
+/// From the street a room is only seen through its open door.
+const NEAR: f32 = 25.0;
+
+#[derive(Resource)]
+pub struct Rooms(pub Vec<Room>);
+impl Default for Rooms {
+    fn default() -> Rooms {
+        Rooms(oc_interiors::rooms())
+    }
+}
+
+/// The ceilings and the furniture stand in the way of people and of the camera.
+pub fn solids(town: Option<ResMut<Town>>, game: Option<ResMut<Game>>, rooms: Res<Rooms>, mut built: Local<bool>) {
+    let (Some(mut town), Some(mut game)) = (town, game) else { return };
+    if !std::mem::replace(&mut *built, true) {
+        edit(&mut town, &mut game, |world| world.add(oc_interiors::solids(&rooms.0)));
+    }
+}
+
+/// One mesh for all of a room.
+fn build(pieces: &[Piece]) -> Builder {
+    let mut out = Builder::default();
+    for p in pieces {
+        let (layer, code) = match p.skin {
+            Skin::Plain => (Layer::Plain, PLAIN),
+            Skin::Plaster => (Layer::Stucco, PLAIN),
+            Skin::Concrete => (Layer::Concrete, PLAIN),
+            Skin::Block => (Layer::Block, PLAIN),
+            Skin::Boards => (Layer::Boards, PLAIN),
+            Skin::Checker => (Layer::Checker, PLAIN),
+            Skin::Tiles => (Layer::Tiles, PLAIN),
+            Skin::Plates => (Layer::Plates, PLAIN),
+            Skin::Lamp => (Layer::Plain, LAMP),
+        };
+        let paint = Paint::new(p.colour, layer).code(code);
+        out.cuboid(p.centre, p.size / 2.0, Mat3::IDENTITY, p.faces, paint, paint);
+    }
+    out
+}
+
+/// The rooms near the eye, nearest first.
+fn nearest(rooms: &[Room], eye: Vec3) -> Vec<usize> {
+    let far = |r: &Room| r.distance(Vec2::new(eye.x, eye.z)).hypot((eye.y - r.ceiling).max(0.0));
+    let mut near: Vec<(f32, usize)> = rooms.iter().enumerate().map(|(i, r)| (far(r), i)).filter(|r| r.0 < NEAR).collect();
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    near.into_iter().take(ROOMS).map(|r| r.1).collect()
+}
+
+/// Shows the nearest rooms and gives the shaders their light. A room is built when it is first near, one in a frame.
+fn show(
+    mut commands: Commands,
+    game: Res<Game>,
+    rooms: Res<Rooms>,
+    stage: Res<Stage>,
+    mut indoors: ResMut<Indoors>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<Retro>>,
+    mut built: Local<Vec<(usize, Entity)>>,
+    mut shown: Local<Vec<usize>>,
+    mut seen: Query<&mut Visibility>,
+) {
+    let near = nearest(&rooms.0, game.eye_transform().translation);
+    if let Some(&i) = near.iter().find(|i| built.iter().all(|b| b.0 != **i)) {
+        let drawn: Drawn = dress(&stage, &mut meshes, build(&oc_interiors::pieces(&rooms.0[i])).finish());
+        built.push((i, commands.spawn((drawn, MeshTag::new(TAG_ROOM), Transform::IDENTITY, Visibility::Visible)).id()));
+    }
+    if near == *shown {
+        return;
+    }
+    for (i, entity) in built.iter() {
+        if let Ok(mut visible) = seen.get_mut(*entity) {
+            visible.set_if_neq(if near.contains(i) { Visibility::Visible } else { Visibility::Hidden });
+        }
+    }
+    let mut lights = [Vec4::ZERO; 3 * ROOMS];
+    for (to, i) in lights.chunks_exact_mut(3).zip(&near) {
+        to.copy_from_slice(&rooms.0[*i].light());
+    }
+    if let Some(mut m) = materials.get_mut(&stage.retro) {
+        m.rooms = lights;
+    }
+    indoors.set_if_neq(Indoors(near.first().map_or(Vec4::ZERO, |i| rooms.0[*i].light()[0])));
+    *shown = near;
+}
+
+/// Draws the rooms.
+pub struct RoomsPlugin;
+impl Plugin for RoomsPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Update, show.in_set(Phase::Show).run_if(resource_exists::<Stage>.and_then(resource_exists::<Game>)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What a room may cost, and that only the nearest are drawn.
+    #[test]
+    fn rooms_are_cheap_and_few() {
+        let rooms = Rooms::default().0;
+        let mut worst = (0, "");
+        for room in &rooms {
+            let triangles = build(&oc_interiors::pieces(room)).triangles();
+            assert_eq!(triangles as u32, oc_interiors::pieces(room).iter().map(Piece::triangles).sum::<u32>());
+            worst = worst.max((triangles, room.name));
+        }
+        println!("the most triangles: {worst:?}");
+        assert!(worst.0 < 12_000, "{worst:?}");
+        // On the High Street, in the bank, and high over it.
+        assert_eq!(nearest(&rooms, Vec3::new(89.97, 1.6, 136.0)).len(), ROOMS);
+        assert_eq!(rooms[nearest(&rooms, Vec3::new(89.97, 1.6, 148.0))[0]].name, "bank-1");
+        assert!(nearest(&rooms, Vec3::new(89.97, 60.0, 148.0)).is_empty());
+        assert!(nearest(&rooms, Vec3::new(0.0, 1.6, 0.0)).is_empty());
+    }
+}

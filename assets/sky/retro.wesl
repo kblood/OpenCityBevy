@@ -28,6 +28,7 @@ struct Look {
     spots: array<vec4<f32>, 8>, // four lights: position and reach, colour
     drops: vec4<f32>,        // how far the rain has come in its box, w: how much of it falls
     fall: vec4<f32>,         // the rain's velocity
+    room: vec4<f32>,         // the walls (x, z, x, z) of the closed room nearest to the camera, or 0
 };
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> look: Look;
 
@@ -151,6 +152,9 @@ fn fog_at(distance: f32) -> f32 {
 @group(constants::MATERIAL_BIND_GROUP) @binding(5) var<uniform> dark: array<vec4<f32>, 2>;
 // Lamps that are not in the baked light: where the bulb is, and its reach on the ground. The first without one ends the list.
 @group(constants::MATERIAL_BIND_GROUP) @binding(6) var<uniform> bulbs: array<vec4<f32>, 8>;
+// The nearest three rooms: walls (x, z, x, z); ceiling, lamps along x and z, where the front looks; the lamps' colour, and how much
+// daylight comes in. A ceiling at 0 ends the list.
+@group(constants::MATERIAL_BIND_GROUP) @binding(7) var<uniform> rooms: array<vec4<f32>, 9>;
 
 // Vertex codes; the same list is in src/look.rs.
 const LIT_WARM: u32 = 1u;
@@ -173,6 +177,7 @@ const TAG_BRAKE: u32 = 0x2000000u;
 const TAG_LAMPS: u32 = 0x4000000u;
 const TAG_SEE_THROUGH: u32 = 0x8000000u;
 const TAG_TINT: u32 = 0x10000000u;
+const TAG_ROOM: u32 = 0x20000000u;
 
 struct Vertex {
     @builtin(instance_index) instance: u32,
@@ -204,6 +209,8 @@ fn vertex(v: Vertex) -> Varying {
         world = vec4<f32>(world.xyz + mesh_normal_local_to_world(v.normal.xyz, v.instance) * max(pixel * 0.55 - 0.1, 0.0), 1.0);
     }
     out.clip = wobble(position_world_to_clip(world.xyz), world.y);
+    // The wall behind a lining wobbles by itself; this keeps it behind. Floors do not wobble.
+    if ((get_tag(v.instance) & TAG_ROOM) != 0u && world.y > 0.2) { out.clip.z *= 1.01; }
     out.world = world.xyz;
     out.normal = mesh_normal_local_to_world(v.normal.xyz, v.instance);
     out.uv = v.uv;
@@ -238,6 +245,31 @@ fn bulb_light(at: vec3<f32>, n: vec3<f32>) -> f32 {
         best = max(best, pool * (0.45 + 0.55 * max(dot(n, normalize(way + vec3<f32>(0.0, 0.01, 0.0))), 0.0)));
     }
     return best;
+}
+
+// Which of the rooms a place is in, or 9.
+fn room_of(at: vec3<f32>) -> u32 {
+    for (var i = 0u; i < 9u; i += 3u) {
+        let top = rooms[i + 1u].x;
+        if (top <= 0.0) { break; }
+        let walls = rooms[i];
+        if (at.y < top + 0.05 && all(at.xz > walls.xy) && all(at.xz < walls.zw)) { return i; }
+    }
+    return 9u;
+}
+
+// The light in a room: the lamps stand in even rows, so only the nearest one is asked. By day some comes in at the front.
+fn room_light(room: u32, at: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    let walls = rooms[room];
+    let plan = rooms[room + 1u];
+    let colour = rooms[room + 2u];
+    let apart = (walls.zw - walls.xy) / plan.yz;
+    let off = (fract((at.xz - walls.xy) / apart) - 0.5) * apart;
+    let down = max(plan.x - 0.2 - at.y, 0.0);
+    let near = 1.0 / (1.0 + 0.16 * (dot(off, off) + 0.45 * down * down));
+    let facing = 0.60 + 0.22 * n.y + 0.10 * abs(n.x);
+    let front = select(at.z - walls.y, walls.w - at.z, plan.w > 0.0);
+    return colour.rgb * facing * (0.62 + 0.85 * near) + look.ambient_up.rgb * colour.w * exp(-max(front, 0.0) / 3.0);
 }
 
 // Rings of raindrops: how they tilt the water.
@@ -292,6 +324,8 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     if ((in.tag & TAG_SEE_THROUGH) != 0u && threshold > distance * 1.1 - 0.35) { discard; }
 
     let lamps = lamps_at(in.world.xz);
+    let room = room_of(in.world);
+    let indoors = room < 9u;
     var n = normalize(in.normal);
     var base = in.colour * texel.rgb * 2.0;
     var glow = 0.0;
@@ -334,6 +368,13 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
             glow = on * mix(0.55, 1.0, night);
             base = mix(vec3<f32>(0.98, 0.84, 0.52), vec3<f32>(0.72, 0.86, 0.92), step(0.27, r)) * (0.62 + r * 0.8);
         }
+    } else if (indoors && (in.code == LIT_WARM || in.code == LIT_COOL || in.code == DARK_GLASS)) {
+        // The same pane from inside: the street as a blur, light above and dark below.
+        base = mix(look.ambient_down.rgb * 0.8, mix(look.fog.rgb, look.zenith.rgb, 0.3), smoothstep(-0.16, 0.10, eye.y));
+        glow = 1.0;
+    } else if (indoors && in.code == LAMP) {
+        base = min(rooms[room + 2u].rgb * 1.1 + 0.08, vec3<f32>(1.0));
+        glow = 1.0;
     } else if (in.code == LIT_WARM || in.code == LIT_COOL) {
         // A front at street level. Late at night most go dark.
         shine = 0.4;
@@ -363,7 +404,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     var reflects = 0.0;
     var soft = 0.0;
     let steep = pow(1.0 - clamp(-eye.y, 0.0, 1.0), 3.0);
-    if (look.wet.x > 0.0 && n.y > 0.7 && (in.tag & TAG_TINT) == 0u && in.code != CAR) {
+    if (look.wet.x > 0.0 && !indoors && n.y > 0.7 && (in.tag & TAG_TINT) == 0u && in.code != CAR) {
         let street = in.layer >= 1u && in.layer <= 3u;
         base *= 1.0 - look.wet.x * select(0.14, 0.30, street);
         if (street && flat_ground) {
@@ -392,7 +433,9 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         let pool = ground.y * clamp(1.15 - in.world.y / 6.5, 0.0, 1.0) * (0.62 + 0.38 * max(n.y, 0.0));
         light += LAMP_LIGHT * pool * 0.95 * lamps * (0.35 + 0.65 * night);
     }
-    light += beam(in.world, n) + spots(in.world, n) + LAMP_LIGHT * bulb_light(in.world, n) * 0.85 * (0.35 + 0.65 * night);
+    light += beam(in.world, n) + LAMP_LIGHT * bulb_light(in.world, n) * 0.85 * (0.35 + 0.65 * night);
+    if (indoors) { light = room_light(room, in.world, n); }
+    light += spots(in.world, n);
     var c = base * mix(light, vec3<f32>(1.0), glow);
 
     if (reflects > 0.0) {
@@ -407,6 +450,6 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     }
 
     // ---- fog, lamps shine through it a little further
-    let fog = fog_at(distance);
+    let fog = select(fog_at(distance), 0.0, indoors);
     return finish(mix(c, look.fog.rgb, mix(fog, fog * fog, glow)), threshold);
 }
