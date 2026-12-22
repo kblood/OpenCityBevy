@@ -760,12 +760,8 @@ impl Dice {
 
 // ---- hunting ------------------------------------------------------------------------------------------------------------
 
-/// Kinds that may be hunted with a licence, by the names their owners give them. Every other animal is protected: whoever owns it
-/// never lets it die.
-pub const GAME: [&str; 6] = ["deer", "boar", "rabbit", "duck", "goose", "alligator"];
-
-/// What the hunting system tells those who own wild animals. It writes this before `Phase::Think`; they read it when their animals
-/// look, listen and smell. Without it nothing is different from a walk in the country.
+/// What the hunting system tells those who own wild animals, beside [`Season`]. It writes this before `Phase::Think`; they read it
+/// when their animals look, listen and smell. Without it nothing is different from a walk in the country.
 #[derive(Resource, Clone, Debug)]
 pub struct Hunt {
     /// The way the player's smell drifts with the wind, as long as it is far, in metres.
@@ -774,7 +770,7 @@ pub struct Hunt {
     pub shown: f32,
     /// Calls and feed: who is calm and near enough comes to have a look.
     pub lures: Vec<Lure>,
-    /// Single animals for a task. The owner of the kind keeps each of them near its place as long as it stands here.
+    /// Single animals for a task. The owner of the kind keeps each of them near its place for as long as it stands here.
     pub special: Vec<Special>,
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -786,10 +782,10 @@ pub struct Lure {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Special {
     pub kind: &'static str,
-    /// Comes back in [`GameHit`] and [`Quarry`]; an ordinary animal has none.
-    pub name: &'static str,
+    /// Comes back as [`Quarry::id`]; ordinary animals have numbers from 1000 on.
+    pub id: u32,
     /// 1 is an ordinary one.
-    pub size: f32,
+    pub scale: f32,
     pub at: Vec3,
 }
 impl Default for Hunt {
@@ -806,37 +802,12 @@ impl Hunt {
     }
 }
 
-/// The player's shot or bolt hit an animal that lives wild, protected ones too. From the owner of the animal.
+/// Dead game is dragged, carried or lies in a car: from hunting, whenever it moves. The animal's system draws it there, limp, until
+/// it is [`Bag::Taken`]; `hidden` is in a boot with the lid shut.
 #[derive(Message, Clone, Copy, Debug)]
-pub struct GameHit {
+pub struct Haul {
     pub kind: &'static str,
-    pub name: &'static str,
-    pub size: f32,
-    pub at: Vec3,
-    pub by: Entity,
-    pub fate: Fate,
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Fate {
-    /// Game that fell at once: its [`Quarry`].
-    Down(Entity),
-    /// Game that was hit badly. It runs and leaves [`Trod`] with `hurt`, and falls after a while; a second hit ends it sooner.
-    Runs,
-    /// Protected: it is only stunned, or runs.
-    Lives,
-}
-
-/// Game that lies dead, on an entity of its own. The owner of the animal spawns it and draws it, limp, at this place for as long as
-/// it is there. From then on it is the hunting system's: that one moves it, hides it in a boot, and takes the entity away.
-#[derive(Component, Clone, Copy, Debug, PartialEq)]
-pub struct Quarry {
-    pub kind: &'static str,
-    pub name: &'static str,
-    pub size: f32,
-    /// It fell at the first hit.
-    pub clean: bool,
-    /// Which of its looks it has; only the owner knows what that means.
-    pub coat: u8,
+    pub id: u32,
     pub at: Vec3,
     pub yaw: f32,
     pub hidden: bool,
@@ -848,6 +819,7 @@ pub struct Trod {
     pub kind: &'static str,
     pub at: Vec3,
     pub yaw: f32,
+    /// It was hit, and will fall before long.
     pub hurt: bool,
     /// So many seconds ago: 0, or more for the tracks somebody finds who comes there later.
     pub age: f32,
