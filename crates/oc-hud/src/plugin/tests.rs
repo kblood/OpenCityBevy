@@ -147,3 +147,15 @@ fn facts_show_and_only_changes_touch_the_picture() {
     app.update();
     assert!(app.world().resource::<SaveParts>().0.contains_key("hud"));
 }
+
+#[test]
+fn others_may_set_the_marker() {
+    let mut app = app();
+    let at = Vec2::new(300.0, -80.0);
+    app.world_mut().write_message(SetMarker(Some(at)));
+    app.update();
+    assert_eq!(app.world().resource::<Hud>().gps.marker, Some(at));
+    app.world_mut().write_message(SetMarker(None));
+    app.update();
+    assert_eq!(app.world().resource::<Hud>().gps.marker, None);
+}

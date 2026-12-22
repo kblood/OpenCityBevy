@@ -62,8 +62,12 @@ impl Plugin for HudPlugin {
             .init_resource::<Hud>()
             .add_message::<NewGame>()
             .add_message::<LoadSlot>()
+            .add_message::<SetMarker>()
             .add_systems(Update, input.in_set(Phase::Input))
-            .add_systems(Update, (load_city.run_if(resource_exists::<Town>), listen, remember, show).chain().in_set(Phase::Show));
+            .add_systems(
+                Update,
+                (load_city.run_if(resource_exists::<Town>), listen, set_marker, remember, show).chain().in_set(Phase::Show),
+            );
     }
 }
 
@@ -615,6 +619,13 @@ fn listen(
             }
             hud.pains.push(Pain { from, strength: (h.amount / 12.0).clamp(1.0, 3.0), left: PAIN });
         }
+    }
+}
+
+/// Somebody told the player of a place.
+fn set_marker(mut asked: MessageReader<SetMarker>, mut hud: ResMut<Hud>) {
+    if let Some(m) = asked.read().last() {
+        hud.gps.marker = m.0;
     }
 }
 
