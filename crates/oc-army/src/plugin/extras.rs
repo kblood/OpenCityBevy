@@ -27,6 +27,7 @@ const AIR_ROUND: f32 = 9.0;
 /// The barrier of the gate opens for army vehicles this near, and breaks when hit this hard.
 const OPENS: f32 = 17.0;
 const BREAKS: f32 = 4.0;
+const UNDER: f32 = 5.0;
 
 fn level(p: Vec2) -> Vec3 {
     Vec3::new(p.x, 0.0, p.y)
@@ -132,8 +133,9 @@ pub fn depot(
             out.effect(Fx::Dust, Vec3::new(gate.x, 0.8, gate.y), Vec3::Y, 1.5);
             Boom::Broken { until: now + RESTOCK }
         }
-        _ if rides.iter().any(|b| flat(b.at).distance(gate) < OPENS) => Boom::Open { until: now + 3.0 },
-        Boom::Open { until } if now < until => p.boom,
+        _ if p.watch.welcome() || rides.iter().any(|b| flat(b.at).distance(gate) < OPENS) => Boom::Open { until: now + 3.0 },
+        // It never comes down on the player's car.
+        Boom::Open { until } if now < until || p.mark.is_some_and(|m| flat(m.at).distance(gate) < UNDER) => p.boom,
         _ => Boom::Shut,
     };
     let shut = p.boom == Boom::Shut;
@@ -158,7 +160,7 @@ pub fn depot(
         guards.iter().filter(|g| g.2.guard.is_some()).for_each(|g| commands.entity(g.0).try_despawn());
     }
 
-    p.watch.quiet = rules.quiet;
+    p.watch.rules(rules.quiet, rules.guests);
     let mut took = None;
     for (car, _, vehicle, bay, owner) in &parked {
         if vehicle.seats[0] == Some(mark.who) && owner.0 == ARMY {
@@ -172,6 +174,8 @@ pub fn depot(
         let Some(i) = t.guard else { continue };
         if dead && p.fell[i] < t.dead_since.unwrap_or(now) {
             p.fell[i] = now;
+            // Also one who made no sound: a guest who does that is none.
+            p.noise |= rules.guests;
         }
         // Outside the fence they talk to whoever comes near; inside they have to see somebody.
         seen |= !dead && (t.sees || p.depot.off(here) >= 0.0 && flat(body.at).distance(here) < 16.0);
