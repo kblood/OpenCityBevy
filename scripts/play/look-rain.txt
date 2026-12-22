@@ -19,6 +19,7 @@ shot 2-shops-the-same
 hold w 0.6
 wait 0.3
 shot 3-shops-nearer
+# Low has no streaks on the ground; the light of the signs on the pavement stays.
 quality 0
 wait 0.5
 shot 4-shops-low
