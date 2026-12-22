@@ -58,17 +58,35 @@ pub struct Order {
 pub enum Mind {
     Routine,
     /// Goes to see what that was.
-    Look { at: Vec3, since: f64, there: Option<f64>, fast: bool },
+    Look {
+        at: Vec3,
+        since: f64,
+        there: Option<f64>,
+        fast: bool,
+    },
     /// Talks to a stranger.
-    Warn { since: f64, said: usize },
+    Warn {
+        since: f64,
+        said: usize,
+    },
     Fight,
-    Search { spot: Option<Vec3>, there: Option<f64> },
+    Search {
+        spot: Option<Vec3>,
+        there: Option<f64>,
+    },
     /// Calls for more people.
-    Call { since: f64 },
+    Call {
+        since: f64,
+    },
     /// Wakes a comrade.
-    Wake { who: usize, there: Option<f64> },
+    Wake {
+        who: usize,
+        there: Option<f64>,
+    },
     /// Goes to the switch.
-    Switch { there: Option<f64> },
+    Switch {
+        there: Option<f64>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -237,6 +255,8 @@ impl Squad {
         if let Some(at) = at {
             (self.last_known, self.last_seen) = (Some(at), now);
         }
+        // Told without a place, they begin with a search.
+        self.last_seen = self.last_seen.max(now - LOST);
         self.shout_at = None;
         if self.standing() == 0 {
             return;
@@ -259,6 +279,45 @@ impl Squad {
         for g in self.guards.iter_mut().filter(|g| g.up()) {
             g.set(Mind::Routine);
             g.notice = 0.0;
+        }
+    }
+
+    /// One was hurt and is still on his feet. `from` is who did it.
+    pub fn struck(&mut self, who: usize, from: Vec3, now: f64, news: &mut Vec<News>) {
+        let Some(g) = self.guards.get_mut(who).filter(|g| g.up()) else { return };
+        // From far away he only knows that he was hit.
+        let known = g.at.distance(from) < 40.0;
+        let at = if known { from } else { g.at };
+        (g.notice, g.yaw) = (1.0, yaw_to(g.at, from));
+        if !matches!(g.mind, Mind::Fight) {
+            g.set(Mind::Fight);
+        }
+        (self.last_known, self.last_seen) = (Some(at), if known { now } else { now - LOST });
+        if known && !self.seen {
+            self.seen = true;
+            news.push(News::Seen);
+        }
+        if !self.alarm {
+            self.shout_at.get_or_insert(now + SHOUT);
+        }
+    }
+
+    /// People from outside, still in their car.
+    pub fn join(&mut self, gun: bool, at: Vec3, yaw: f32) {
+        let mut g = Guard::new(None, gun, false, at, yaw);
+        g.away = true;
+        self.guards.push(g);
+    }
+    /// One of them is out of the car.
+    pub fn arrived(&mut self, who: usize, now: f64) {
+        let mind = match self.last_known {
+            _ if self.alarm => Mind::Fight,
+            Some(at) => Mind::Look { at, since: now, there: None, fast: true },
+            None => Mind::Routine,
+        };
+        if let Some(g) = self.guards.get_mut(who).filter(|g| g.away) {
+            g.away = false;
+            g.set(mind);
         }
     }
 
@@ -300,10 +359,12 @@ impl Squad {
             _ => 3,
         };
         let fast = matches!(noise.kind, NoiseKind::Fight | NoiseKind::Shot | NoiseKind::Glass | NoiseKind::Crash);
+        let mut turned = false;
         for &(_, i) in ears.iter().take(many) {
             let g = &mut self.guards[i];
             match &mut g.mind {
                 Mind::Routine | Mind::Switch { .. } => {
+                    turned = true;
                     g.set(Mind::Look { at: noise.at, since: s.now, there: None, fast });
                 }
                 Mind::Look { at, there, .. } => {
@@ -319,7 +380,9 @@ impl Squad {
                 g.notice = g.notice.max(CURIOUS);
             }
         }
-        self.say(first, s.layout.group.lines.curious, s.now, news);
+        if turned {
+            self.say(first, s.layout.group.lines.curious, s.now, news);
+        }
     }
 
     pub fn think(&mut self, s: &Scene, news: &mut Vec<News>) {

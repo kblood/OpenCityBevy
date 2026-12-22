@@ -1,0 +1,337 @@
+//! The plugin among the city's real walls, with a few lines of core and combat.
+
+use super::*;
+use crate::layout::What as Kind;
+use bevy::ecs::message::Messages;
+use oc_city::export::City;
+use std::time::{Duration, Instant};
+
+const DT: f32 = 0.05;
+
+struct Game {
+    app: App,
+    me: Entity,
+}
+#[derive(Resource, Default)]
+struct Heard {
+    news: Vec<HideoutNews>,
+    paid: i64,
+    people: usize,
+    cars: Vec<Entity>,
+    weapons: usize,
+    attacks: usize,
+    blocks: Vec<String>,
+    rumours: usize,
+}
+
+type Movers = (Entity, &'static mut Body, &'static Walk, Has<Seated>);
+
+fn small_core(
+    mut commands: Commands,
+    mut people: MessageReader<MakePerson>,
+    mut cars: MessageReader<MakeCar>,
+    mut release: MessageReader<Release>,
+    mut get_in: MessageReader<GetIn>,
+    mut get_out: MessageReader<GetOut>,
+    mut got_in: MessageWriter<GotIn>,
+    mut teleport: MessageReader<Teleport>,
+    town: Res<Town>,
+    mut bodies: Query<Movers>,
+    mut driven: Query<(&mut Body, &Pedals), Without<Walk>>,
+) {
+    let half = Vec3::new(0.3, 0.9, 0.3);
+    for m in people.read() {
+        let body = Body { at: m.at, yaw: m.yaw, half, ..default() };
+        commands.entity(m.entity).insert((body, Person { role: m.role, seed: m.seed }, Owner(m.owner), Act::Move, Walk::default()));
+    }
+    for m in cars.read() {
+        let body = Body { at: m.at, yaw: m.yaw, half: Vec3::new(0.9, 0.7, 2.2), ..default() };
+        let v = Vehicle { model: m.model.clone(), keeper: m.keeper, shape: 1.0, ..default() };
+        commands.entity(m.entity).insert((body, v, m.motion, Owner(m.owner), Pedals::default()));
+    }
+    for r in release.read() {
+        commands.entity(r.entity).insert(Owner(r.to));
+    }
+    for m in get_in.read() {
+        commands.entity(m.who).insert(Seated { car: m.car, seat: m.seat });
+        got_in.write(GotIn { who: m.who, car: m.car, seat: m.seat, pulled_out: None });
+    }
+    for m in get_out.read() {
+        commands.entity(m.who).remove::<Seated>();
+    }
+    for t in teleport.read() {
+        if let Ok((_, mut b, ..)) = bodies.get_mut(t.who) {
+            (b.at, b.yaw) = (t.at, t.yaw);
+        }
+    }
+    for (_, mut b, w, seated) in bodies.iter_mut().filter(|b| !b.3) {
+        debug_assert!(!seated);
+        let q = flat(b.at) + w.way * w.speed * DT;
+        let q = town.solids.slide(q, 0.34, b.at.y + 0.35, b.at.y + 1.76).0;
+        b.velocity = Vec3::new(w.way.x, 0.0, w.way.y) * w.speed;
+        b.at = Vec3::new(q.x, town.solids.ground(q, b.at.y + 0.35, 0.14), q.y);
+        b.yaw = w.face.unwrap_or(if w.speed > 0.0 { w.way.x.atan2(w.way.y) } else { b.yaw });
+    }
+    // Good enough for a car: it turns with its wheels and gets as fast as it is told to.
+    for (mut b, p) in &mut driven {
+        let ahead = |yaw: f32| Vec3::new(yaw.sin(), 0.0, yaw.cos());
+        let speed = b.velocity.dot(ahead(b.yaw));
+        let speed = if p.handbrake { 0.0 } else { (speed + p.drive * 6.0 * DT).clamp(-3.0, 20.0) };
+        b.yaw += p.steer * speed / 5.5 * DT;
+        b.velocity = ahead(b.yaw) * speed;
+        let v = b.velocity;
+        b.at += v * DT;
+    }
+}
+
+fn hear(
+    mut h: ResMut<Heard>,
+    mut news: MessageReader<HideoutNews>,
+    mut pay: MessageReader<Pay>,
+    mut people: MessageReader<MakePerson>,
+    mut cars: MessageReader<MakeCar>,
+    mut weapons: MessageReader<GiveWeapon>,
+    mut attacks: MessageReader<Attack>,
+    mut blocks: MessageReader<Blocks>,
+    mut rumours: MessageReader<Rumour>,
+) {
+    h.news.extend(news.read().cloned());
+    h.paid += pay.read().map(|p| p.amount).sum::<i64>();
+    h.people += people.read().count();
+    h.cars.extend(cars.read().map(|c| c.entity));
+    h.weapons += weapons.read().count();
+    h.attacks += attacks.read().count();
+    h.blocks.extend(blocks.read().map(|b| b.key.clone()));
+    h.rumours += rumours.read().count();
+}
+
+macro_rules! messages {
+    ($app:ident: $($m:ty),*) => { $($app.add_message::<$m>();)* };
+}
+
+impl Game {
+    fn new(at: Vec3) -> Game {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        messages!(app: MakePerson, MakeCar, Release, GetIn, GetOut, Teleport, Pay, GiveWeapon, Attack, Hurt, Notice, Say, PlaySound);
+        messages!(app: GotIn, Died, Alarm, Setback, Saving, Restored);
+        use Phase::*;
+        app.configure_sets(Update, (Input, Think, Move, Contact, React, Show).chain());
+        app.init_resource::<Held>().init_resource::<View>().init_resource::<Pressed>().init_resource::<Prompt>();
+        app.init_resource::<Blips>().init_resource::<SaveParts>().init_resource::<Heard>().init_resource::<Goal>();
+        app.insert_resource(Clock { seconds: 0.0, dt: DT, day: 2, hour: 23.0 });
+        let city = City { tiles: Vec::new(), parking: Vec::new(), spawn: [0.0; 3], spawn_yaw: 0.0 };
+        app.insert_resource(Town { city: Arc::new(city), solids: Arc::new(crate::tests::world()), folder: "".into() });
+        app.add_plugins(HideoutsPlugin);
+        app.add_systems(Update, (small_core.in_set(Move), hear.in_set(Show)));
+        let tick = |mut p: ResMut<Prompt>, mut c: ResMut<Clock>| {
+            *p = Prompt::default();
+            c.seconds += f64::from(c.dt);
+        };
+        app.add_systems(Update, tick.in_set(Input));
+        app.add_systems(Update, (|mut p: ResMut<Pressed>| p.just.clear()).after(Show));
+        let body = Body { at, half: Vec3::new(0.3, 0.9, 0.3), ..default() };
+        let me = app.world_mut().spawn((Player, body, Person { role: Role::Player, seed: 1 }, Act::Move, Walk::default())).id();
+        let mut game = Game { app, me };
+        game.run(0.1);
+        game
+    }
+    fn run(&mut self, seconds: f32) {
+        (0..(seconds / DT).ceil() as i32).for_each(|_| self.app.update());
+    }
+    fn go(&mut self, at: Vec3) {
+        self.app.world_mut().get_mut::<Body>(self.me).unwrap().at = at;
+    }
+    /// Until the guards of a place are there; the ground is looked at on another thread.
+    fn wait(&mut self, i: usize) {
+        let start = Instant::now();
+        while self.gangs().sites[i].squad.is_none() {
+            assert!(start.elapsed() < Duration::from_secs(20), "nobody comes to {}", LAYOUTS[i].id);
+            std::thread::sleep(Duration::from_millis(2));
+            self.app.update();
+        }
+        self.run(0.2);
+    }
+    fn hold(&mut self, action: Action, seconds: f32) {
+        let mut p = self.app.world_mut().resource_mut::<Pressed>();
+        (p.down, p.just) = (vec![action], vec![action]);
+        self.run(seconds);
+        self.app.world_mut().resource_mut::<Pressed>().down.clear();
+        self.run(DT);
+    }
+    fn send<M: Message>(&mut self, m: M) {
+        self.app.world_mut().resource_mut::<Messages<M>>().write(m);
+    }
+    fn gangs(&self) -> &Gangs {
+        self.app.world().resource()
+    }
+    fn heard(&self) -> &Heard {
+        self.app.world().resource()
+    }
+    fn news(&self) -> Vec<What> {
+        self.heard().news.iter().map(|n| n.what.clone()).collect()
+    }
+    fn hideout(&self, i: usize) -> &Hideout {
+        &self.app.world().resource::<Hideouts>().0[i]
+    }
+    /// The player puts all of them to sleep, as combat's hold does.
+    fn all_asleep(&mut self, i: usize) {
+        let who: Vec<Entity> = self.gangs().sites[i].souls.iter().map(|s| s.entity).collect();
+        for who in who {
+            let by = Some(self.me);
+            self.send(Hurt { who, by, amount: 0.0, how: Harm::Fist, at: Vec3::ZERO, push: Vec3::ZERO });
+        }
+        self.run(DT);
+    }
+}
+
+fn site(id: &str) -> (usize, &'static Layout) {
+    let i = Layout::find(id).unwrap();
+    (i, &LAYOUTS[i])
+}
+
+#[test]
+fn guards_come_with_the_player_and_go_again() {
+    let (i, l) = site("lock-ups");
+    let mut game = Game::new(l.at + Vec3::X * 150.0);
+    game.run(1.0);
+    assert_eq!((game.heard().people, game.hideout(i).guards), (0, 4), "nobody is made far away");
+    assert!(game.heard().blocks.contains(&"hideouts/lock-ups".into()) && game.heard().blocks.len() == 18);
+    game.go(l.at + Vec3::X * 100.0);
+    game.wait(i);
+    assert_eq!((game.heard().people, game.heard().weapons), (4, 4));
+    let one = game.gangs().sites[i].souls[0].entity;
+    game.go(l.at + Vec3::X * 300.0);
+    game.run(0.2);
+    assert!(game.app.world().get_entity(one).is_err() && game.gangs().sites[i].souls.is_empty());
+    assert!(!game.hideout(i).known && game.app.world().resource::<Blips>().0.is_empty());
+}
+
+#[test]
+fn a_silent_robbery_from_the_first_step_to_the_reward_and_the_save() {
+    let (i, l) = site("lock-ups");
+    let mut game = Game::new(l.at + Vec3::Z * 60.0);
+    game.wait(i);
+    game.all_asleep(i);
+    game.go(l.heart);
+    game.run(0.2);
+    assert!(game.hideout(i).inside && game.hideout(i).guards == 0);
+    // They stay on the ground, whatever combat does with them.
+    let act = game.app.world().get::<Act>(game.gangs().sites[i].souls[0].entity);
+    assert_eq!(act, Some(&Act::Limp));
+    game.hold(Action::Interact, 1.0);
+    assert_eq!(game.heard().paid, 0, "a safe takes longer");
+    game.hold(Action::Interact, 3.3);
+    let safe = game.heard().paid;
+    assert!(safe > 1000, "{safe}");
+    game.go(l.at + Vec3::Z * 60.0);
+    game.run(3.0);
+    assert_eq!(game.heard().paid, safe + (safe as f32 * 0.04).round() as i64 * 10, "nobody saw it");
+    let news = game.news();
+    let at = |w: &What| news.iter().position(|n| n == w).unwrap_or_else(|| panic!("{w:?} in {news:?}"));
+    let left = What::Left { unseen: true, cleared: true, looted: true, alive: true };
+    assert!(at(&What::Cleared) < at(&What::Entered) && at(&What::Discovered) <= at(&What::Entered));
+    assert!(at(&What::Looted { loot: "safe".into(), worth: safe }) < at(&left));
+    assert!(game.hideout(i).back_on == Some(5) && game.app.world().resource::<Blips>().0.contains_key("hideouts/lock-ups"));
+
+    game.send(Saving);
+    game.run(0.1);
+    let before = game.gangs().ledger.clone();
+    game.app.world_mut().resource_mut::<Gangs>().ledger = Ledger::default();
+    game.send(Restored);
+    game.run(0.1);
+    assert!(game.gangs().ledger == before && game.gangs().sites[i].souls.len() < 4);
+}
+
+#[test]
+fn a_mission_keeps_a_place_and_puts_its_own_thing_there() {
+    let (i, l) = site("show-home");
+    let mut game = Game::new(l.at + Vec3::Z * 70.0);
+    game.wait(i);
+    let by = String::from("m1");
+    game.send(Reserve { by: by.clone(), hideout: String::new(), fresh: false });
+    game.run(0.1);
+    assert_eq!(game.hideout(i).reserved_by, "m1", "the nearest");
+    game.send(Reserve { by: "m2".into(), hideout: "show-home".into(), fresh: true });
+    let (key, name) = (String::from("ledger"), String::from("the ledger"));
+    game.send(PlaceThing { by: by.clone(), hideout: l.id.into(), key: key.clone(), name, spot: Spot::Shelf(0) });
+    game.run(0.1);
+    assert_eq!(game.hideout(i).reserved_by, "m1", "taken");
+    game.all_asleep(i);
+    game.go(l.shelves[0]);
+    game.run(0.1);
+    assert_eq!(game.app.world().resource::<Prompt>().text, "E  TAKE THE LEDGER");
+    game.hold(Action::Interact, 0.1);
+    assert!(game.news().contains(&What::ThingTaken { key }) && game.heard().news.iter().any(|n| n.by == "m1"));
+    game.send(Unreserve { by });
+    game.run(0.1);
+    assert_eq!(game.hideout(i).reserved_by, "");
+}
+
+#[test]
+fn goods_are_heavy_go_into_the_car_and_to_the_buyer() {
+    let (i, l) = site("lock-ups");
+    let goods = l.loot.iter().find(|x| x.what == Kind::Goods).unwrap();
+    let mut game = Game::new(l.at + Vec3::Z * 60.0);
+    game.wait(i);
+    game.all_asleep(i);
+    game.go(goods.at + Vec3::new(1.0, 0.0, 0.0));
+    game.hold(Action::Interact, 0.1);
+    assert!(game.app.world().get::<Carries>(game.me).is_some_and(|c| c.what == goods.name));
+    assert!(game.app.world().resource::<Blips>().0.contains_key("hideouts/buyer"));
+    // Core says run; the box says no.
+    game.app.world_mut().get_mut::<Walk>(game.me).unwrap().speed = 4.5;
+    game.run(DT);
+    assert!(game.app.world().get::<Walk>(game.me).unwrap().speed < 2.0);
+    let (me, car) = (game.me, game.app.world_mut().spawn((Body::default(), Vehicle::default())).id());
+    game.send(GetIn { who: me, car, seat: 0, force: false });
+    game.run(0.2);
+    assert!(game.gangs().carried.is_none() && game.gangs().stowed.len() == 1);
+    let shop = stash::BUYERS[0].1;
+    game.app.world_mut().get_mut::<Body>(car).unwrap().at = shop;
+    game.app.world_mut().get_mut::<Walk>(me).unwrap().speed = 0.0;
+    game.go(shop);
+    game.run(0.2);
+    assert_eq!(game.heard().paid, goods.worth);
+    assert!(!game.app.world().resource::<Blips>().0.contains_key("hideouts/buyer"));
+}
+
+#[test]
+fn an_alarm_brings_one_car_with_three_people_and_no_more() {
+    let (i, l) = site("lock-ups");
+    // Out of the way of the car, in no guard's sight.
+    let mut game = Game::new(l.at + Vec3::new(60.0, 0.0, 60.0));
+    game.app.world_mut().resource_mut::<View>().forward = Vec3::Z;
+    game.app.world_mut().resource_mut::<View>().eye = l.at + Vec3::new(60.0, 2.0, 60.0);
+    game.wait(i);
+    for _ in 0..3 {
+        game.send(SetAlarm { hideout: l.id.into(), on: true });
+        game.run(27.0);
+    }
+    assert_eq!((game.heard().cars.len(), game.heard().people, game.gangs().sites[i].souls.len()), (1, 7, 7));
+    let squad = game.gangs().sites[i].squad.as_ref().unwrap();
+    assert!(squad.guards.iter().all(Guard::up), "all are out of the car");
+    let car = game.app.world().get::<Body>(game.heard().cars[0]).unwrap().at;
+    assert!(flat(car).distance(*l.drive.last().unwrap()) < 6.0, "{car}");
+    assert_eq!(game.hideout(i).of, 7);
+}
+
+#[test]
+fn a_new_day_brings_a_rumour_and_somebody_who_remembers() {
+    let mut game = Game::new(Vec3::new(400.0, 0.0, -700.0));
+    game.app.world_mut().resource_mut::<View>().forward = Vec3::Z;
+    game.app.world_mut().resource_mut::<View>().eye = Vec3::new(400.0, 1.6, -700.0);
+    game.app.world_mut().resource_mut::<Gangs>().mornings = vec![Morning::Rumour(2), Morning::Hunt(1)];
+    game.app.world_mut().resource_mut::<Goal>().text = "BUSY".into();
+    game.run(0.5);
+    assert_eq!((game.heard().rumours, game.heard().people), (0, 0), "not during a mission");
+    game.app.world_mut().resource_mut::<Goal>().text.clear();
+    game.run(2.0);
+    assert!(game.heard().rumours == 1 && game.hideout(2).known);
+    assert_eq!(game.heard().people, 2);
+    game.run(25.0);
+    assert!(game.heard().attacks > 0, "they found the player");
+    game.go(Vec3::new(-400.0, 0.0, -700.0));
+    game.run(0.2);
+    assert!(game.gangs().hunt.is_none());
+}

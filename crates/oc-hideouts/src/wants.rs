@@ -11,7 +11,7 @@ use bevy::prelude::*;
 #[derive(Message, Clone, Debug, PartialEq)]
 pub struct Reserve {
     pub by: String,
-    /// One of [`Hideouts`], such as `rust-yard`; empty for any that is free and not robbed lately, the nearest to the player first.
+    /// One of [`Hideouts`], such as `lock-ups`; empty for any that is free and not robbed lately, the nearest to the player first.
     pub hideout: String,
     /// Set it up anew, as if nobody had ever been there: all guards, a full safe. Never while the player is inside.
     pub fresh: bool,
@@ -216,9 +216,31 @@ pub struct Sleep {
     pub seconds: f32,
 }
 
-/// The player carries goods from a hideout: walk slower, no running. Written by this crate, which already slows the player's
-/// `Walk`. **Figures** may draw a box in the arms. On the player while it lasts.
+/// The player carries goods from a hideout (`what` is their name) or drags somebody (`somebody`). This crate slows the player's
+/// `Walk` itself, between `Phase::Think` and `Phase::Move`. **Figures** may draw a box in the arms. On the player while it lasts.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Carries {
     pub what: &'static str,
+}
+
+/// Somebody on the ground whom the player pulls along by the shoulders. **Figures** may stretch the arms. This crate moves the body.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Dragged;
+
+/// A message for the player's phone: somebody heard where a hideout is. **Missions** may put it into the phone's list; this crate
+/// has already put the place on the map and shown the text as a notice.
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct Rumour {
+    pub from: &'static str,
+    pub text: String,
+    pub hideout: &'static str,
+}
+
+/// The player found the key of a boat: lay one there, the player's own, for as long as nobody takes it. **Water answers.** `at` is
+/// beside the quay; the height is up to the water.
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct LayBoat {
+    pub model: &'static str,
+    pub at: Vec3,
+    pub yaw: f32,
 }
