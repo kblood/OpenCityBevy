@@ -77,7 +77,7 @@ fn goods_cost_what_they_did_and_are_refused_when_useless() {
     assert_eq!(price(Kind::Market, "vest"), Some(60));
     assert_eq!([price(Kind::Guns, "pistol"), price(Kind::Guns, "shotgun"), price(Kind::Guns, "rifle")], [Some(95), Some(260), Some(420)]);
     assert!(goods::sold_at(Kind::Clothes).iter().all(|g| g.price == 40));
-    let fit = Buyer { health: 100.0, full: 100.0, armour: 100.0, holds: "pistol".into(), look: 7 };
+    let fit = Buyer { health: 100.0, full: 100.0, armour: 100.0, holds: "pistol".into(), look: 7, ..Buyer::default() };
     let hurt = Buyer { health: 40.0, armour: 0.0, holds: String::new(), look: 8, ..fit.clone() };
     for gives in [Gives::Health(5.0), Gives::Vest, Gives::Look(7), Gives::Rounds("rifle", 30)] {
         assert!(goods::refusal(gives, &fit).is_some(), "{gives:?}");
@@ -85,6 +85,26 @@ fn goods_cost_what_they_did_and_are_refused_when_useless() {
     for gives in [Gives::Health(5.0), Gives::Vest, Gives::Look(7), Gives::Weapon("bat", 0)] {
         assert_eq!(goods::refusal(gives, &hurt), None, "{gives:?}");
     }
+}
+
+#[test]
+fn the_gun_shop_sells_parts_for_what_is_carried() {
+    let ids = |b: &Buyer| goods::rows(Kind::Guns, b, false).into_iter().filter(|r| r.refusal.is_none()).map(|r| r.id).collect::<Vec<_>>();
+    let mut b = Buyer { health: 100.0, full: 100.0, armour: 40.0, holds: "marksman".into(), ..Buyer::default() };
+    let had = ids(&b);
+    assert!(had.contains(&"plates".into()) && had.contains(&"marksman-rounds".into()) && had.contains(&"grenade".into()));
+    assert!(!had.contains(&"vest".into()) && !had.contains(&"silencer".into()) && !had.contains(&"magazine".into()));
+    b.fits = goods::Fits { silencer: Some("Heron Longsight"), magazine: None, full: [Some("grenade"), None, None, None] };
+    let has = ids(&b);
+    assert!(has.contains(&"silencer".into()) && !has.contains(&"grenade".into()) && has.contains(&"smoke".into()));
+    // Only the rounds of the gun in hand are on the shelf; with bare hands all of them, each with its reason.
+    let rounds = |b: &Buyer| goods::rows(Kind::Guns, b, false).iter().filter(|r| r.id.ends_with("-rounds")).count();
+    assert_eq!((rounds(&b), rounds(&Buyer { holds: String::new(), ..b.clone() })), (1, 10));
+    // Every id is there once, and the launcher is a large piece of the story's money.
+    let all: Vec<&str> = goods::sold_at(Kind::Guns).iter().map(|g| g.id).collect();
+    assert_eq!(all.iter().collect::<HashSet<_>>().len(), all.len());
+    let dear = goods::sold_at(Kind::Guns).iter().max_by_key(|g| g.price).unwrap();
+    assert_eq!((dear.id, (4_000..6_000).contains(&dear.price)), ("launcher", true));
 }
 
 fn keeper(wanted: Temper) -> u32 {

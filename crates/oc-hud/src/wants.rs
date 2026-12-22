@@ -123,6 +123,15 @@ pub struct Instruments {
     pub alarm: bool,
 }
 
+/// The weapon wheel while it is held open, eight fields round the middle, the first on top and then clockwise. **Core** copies it
+/// from combat, which keeps it.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Wheel(pub Option<crate::view::WheelShown>);
+
+/// The player looks through the glass on a gun. **Core** copies it from combat.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Scope(pub bool);
+
 /// The player's last press came from a pad. Written here; **combat** wants more help with aiming then, and prompts name buttons.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct OnPad(pub bool);

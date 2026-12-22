@@ -75,6 +75,7 @@ pub(super) fn open(
     player: Query<Hero, With<Player>>,
     cars: Query<&Body, With<Vehicle>>,
     mut say: MessageWriter<Say>,
+    mut met: Local<bool>,
 ) {
     let Ok((_, body, person, health, None, false)) = player.single() else { return };
     if desk.open.is_some() || desk.just_shut || !menu.owner.is_empty() || pressed.focus != Focus::Game || shelf.held.aiming {
@@ -96,12 +97,22 @@ pub(super) fn open(
         desk.show(Counter::Shop(i), Dialog::new(shop.name, shelf.rows(i, person, health, &parked)), &mut menu, &mut pressed);
         if let Some(text) = shelf.end.0.greeting(shop.kind) {
             say.write(Say { who: shop.name.into(), text: text.into(), seconds: 2.5, kind: Spoken::Street });
+        } else if shop.kind == Kind::Guns && !std::mem::replace(&mut *met, true) {
+            let text = "Silencers, larger magazines, and under the counter a thing or two that flies.";
+            say.write(Say { who: shop.name.into(), text: text.into(), seconds: 4.0, kind: Spoken::Street });
         }
     }
 }
 
-fn buyer(person: &Person, health: &Health, held: &Held) -> goods::Buyer {
-    goods::Buyer { health: health.now, full: health.full, armour: health.armour, holds: held.weapon.clone(), look: person.seed }
+fn buyer(person: &Person, health: &Health, held: &Held, parts: &wants::GunParts) -> goods::Buyer {
+    goods::Buyer {
+        health: health.now,
+        full: health.full,
+        armour: health.armour,
+        holds: held.weapon.clone(),
+        look: person.seed,
+        fits: parts.0,
+    }
 }
 /// Whether a car can be put down before the tow hut, with these standing about.
 pub(super) fn spot_free(cars: &[Vec2]) -> bool {
@@ -117,6 +128,7 @@ pub(super) struct Shelf<'w> {
     held: Res<'w, Held>,
     holdings: Res<'w, Holdings>,
     end: Res<'w, wants::StoryEnd>,
+    parts: Res<'w, wants::GunParts>,
 }
 impl Shelf<'_> {
     fn rows(&self, i: usize, person: &Person, health: &Health, cars: &[Vec2]) -> Vec<crate::dialog::Row> {
@@ -126,7 +138,7 @@ impl Shelf<'_> {
             Kind::TowLot => garage::tow_rows(&self.garaged.fleet, spot_free(cars), |g| estate.opens(g), dealer::name_of),
             Kind::Broker => craft::rows(estate, craft::free_berth(cars).is_some()),
             kind => {
-                let goods = goods::rows(kind, &buyer(person, health, &self.held), end.treats(kind));
+                let goods = goods::rows(kind, &buyer(person, health, &self.held, &self.parts), end.treats(kind));
                 estate.with_business(shop.id, end, goods)
             }
         }
@@ -137,7 +149,7 @@ impl Shelf<'_> {
 pub(super) fn trade(
     mut desk: ResMut<Desk>,
     mut wallet: ResMut<Wallet>,
-    (held, end): (Res<Held>, Res<wants::StoryEnd>),
+    (held, end, parts): (Res<Held>, Res<wants::StoryEnd>, Res<wants::GunParts>),
     mut player: Query<(Entity, &Body, &mut Person, &mut Health), With<Player>>,
     mut give: MessageWriter<GiveWeapon>,
     mut out: Out,
@@ -146,7 +158,7 @@ pub(super) fn trade(
     let Some(item) = goods::sold_at(SHOPS[i].kind).iter().find(|g| g.id == id) else { return };
     let Ok((me, body, mut person, mut health)) = player.single_mut() else { return };
     let Some((_, dialog)) = &mut desk.open else { return };
-    if let Some(why) = goods::refusal(item.gives, &buyer(&person, &health, &held)) {
+    if let Some(why) = goods::refusal(item.gives, &buyer(&person, &health, &held, &parts)) {
         dialog.say(why);
         return;
     }
@@ -157,8 +169,11 @@ pub(super) fn trade(
     }
     match item.gives {
         goods::Gives::Health(h) => health.now = (health.now + h).min(health.full),
-        goods::Gives::Vest => health.armour = goods::FULL_VEST,
-        goods::Gives::Weapon(weapon, rounds) | goods::Gives::Rounds(weapon, rounds) => {
+        goods::Gives::Vest => health.armour = goods::FULL_VEST.max(health.armour),
+        goods::Gives::Plates => health.armour = goods::FULL_PLATES,
+        goods::Gives::Silencer => _ = give.write(GiveWeapon { who: me, weapon: "silencer".into(), rounds: 0 }),
+        goods::Gives::Magazine => _ = give.write(GiveWeapon { who: me, weapon: "magazine".into(), rounds: 0 }),
+        goods::Gives::Weapon(weapon, rounds) | goods::Gives::Rounds(weapon, rounds) | goods::Gives::Thrown(weapon, rounds) => {
             give.write(GiveWeapon { who: me, weapon: weapon.into(), rounds });
         }
         goods::Gives::Look(seed) => person.seed = seed,

@@ -1,6 +1,11 @@
 //! What this crate needs that the contract does not have yet. Each says who should answer or write it.
 
-use crate::{aim::Help, pickups::Loot};
+use crate::{
+    aim::Help,
+    pickups::Loot,
+    throw::{Arc, Thing},
+    wheel::FIELDS,
+};
 use bevy::prelude::*;
 
 /// A bullet or a swing hit a car. Answered by the vehicles system: it wears the car, breaks glass, starts a fire.
@@ -102,4 +107,70 @@ pub struct Pickup {
     pub loot: Loot,
     /// When it goes away. `None` stays.
     pub until: Option<f64>,
+}
+
+/// An explosion of something thrown or launched. Answered by the vehicles system, which hurts, breaks, lights and is heard.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Blast {
+    pub at: Vec3,
+    pub by: Option<Entity>,
+    /// 1 is a burning car.
+    pub size: f32,
+}
+
+/// On everything that flies or lies there lit, beside its `Transform`. Drawn by the figures system under the name `thing.shape()`.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Flies(pub Thing);
+
+/// The way of the throw while the arm is back. Written here; drawn by core as a row of dots and a ring where it comes down.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Aimed(pub Option<Arc>);
+
+/// Smoke out of a can, on an entity with a `Body`; `size` is its radius now. This crate sends `Fx::Smoke` for it. **Whoever looks for
+/// people** does not see through it, as through the army's.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct SmokeCloud {
+    pub size: f32,
+}
+
+/// Burning ground, on an entity with a `Body` as long as it burns. **Sound** may let it crackle.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Burns;
+
+/// The player looks through the glass on the gun: the field of view, in degrees. **Core** narrows the camera to it, and the **HUD**
+/// draws the glass.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Scope(pub Option<f32>);
+
+/// The weapon wheel while it is open. Drawn by the **HUD**. This crate takes the look and the fire keys out of `Pressed` meanwhile.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct WheelNow(pub Option<WheelView>);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WheelView {
+    /// The field it points at; the first is bare hands. From the top, clockwise.
+    pub at: usize,
+    pub fields: [Option<FieldView>; FIELDS],
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FieldView {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub loaded: u32,
+    pub spare: u32,
+    /// How many are left of something thrown.
+    pub thrown: bool,
+    pub silenced: bool,
+    /// How many weapons lie in this field.
+    pub of: usize,
+}
+
+/// What there is still room for. `full`: what is thrown and carried up to its most.
+///
+/// The gun that the next silencer and the next larger magazine would go on: the one in hand if it takes one, else another that is
+/// carried. `None`: nobody should sell one. Written here for the **shops**.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Fits {
+    pub silencer: Option<&'static str>,
+    pub magazine: Option<&'static str>,
+    pub full: [Option<&'static str>; 4],
 }

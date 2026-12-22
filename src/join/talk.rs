@@ -338,9 +338,18 @@ pub fn car_aims(
     }
 }
 
-pub fn wields(mut commands: Commands, armed: Query<(Entity, &combat::Wields), Changed<combat::Wields>>) {
-    for (e, w) in &armed {
-        commands.entity(e).try_insert((figures::Wields(w.0), sound::Wields(w.0)));
+type Rearmed = Or<(Changed<combat::Wields>, Changed<Muffled>)>;
+
+pub fn wields(mut commands: Commands, armed: Query<(Entity, &combat::Wields, Has<Muffled>), Rearmed>) {
+    for (e, w, quiet) in &armed {
+        let shown = match w.0 {
+            "pistol" if quiet => "pistol-quiet",
+            "smg" if quiet => "smg-quiet",
+            "rifle" if quiet => "rifle-quiet",
+            "marksman" if quiet => "marksman-quiet",
+            id => id,
+        };
+        commands.entity(e).try_insert((figures::Wields(shown), sound::Wields(w.0)));
     }
 }
 

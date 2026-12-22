@@ -128,7 +128,7 @@ const fn menu(id: &'static str, name: &'static str, keys: &'static str, too: &'s
     Doing { keys_fixed: true, pad_fixed: true, ..act(id, name, MENU, keys, too, pad) }
 }
 
-pub const DOINGS: [Doing; 46] = [
+pub const DOINGS: [Doing; 47] = [
     stick("forward", "Forward", "W", "Up"),
     stick("back", "Backward", "S", "Down"),
     stick("left", "Left", "A", "Left"),
@@ -146,6 +146,7 @@ pub const DOINGS: [Doing; 46] = [
     act("block", "Block", FOOT, "B", "", "Pad.RB"),
     act("next-weapon", "Next weapon", FOOT, "Wheel.Down", "", "Pad.Right"),
     act("last-weapon", "Last weapon", FOOT, "Wheel.Up", "", "Pad.Left"),
+    act("wheel", "Weapon wheel", PLAY, "Tab", "", ""),
     pedal("gas", "Throttle", "Pad.RT"),
     pedal("brake", "Brake, reverse", "Pad.LT"),
     act("handbrake", "Handbrake", CAR, "Space", "", "Pad.South"),

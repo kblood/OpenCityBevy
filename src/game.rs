@@ -243,6 +243,8 @@ pub struct Eye {
     pub fov: f32,
     /// How far the picture leans to the right, radians.
     pub roll: f32,
+    /// The picture through the glass on a gun: its width in degrees while the player looks through it.
+    pub scope: Option<f32>,
 }
 
 impl Eye {
@@ -308,7 +310,17 @@ impl Game {
             walker: Walker::new(Vec3::ZERO, 0.0),
             vehicles: Vec::new(),
             driving: None,
-            eye: Eye { yaw: 0.0, pitch: 0.17, boom: 4.6, side: 0.0, idle: 9.0, place: Vec3::Y, fov: 59f32.to_radians(), roll: 0.0 },
+            eye: Eye {
+                yaw: 0.0,
+                pitch: 0.17,
+                boom: 4.6,
+                side: 0.0,
+                idle: 9.0,
+                place: Vec3::Y,
+                fov: 59f32.to_radians(),
+                roll: 0.0,
+                scope: None,
+            },
             flight: None,
             ready: false,
             me: Entity::PLACEHOLDER,
@@ -419,7 +431,9 @@ impl Game {
         // Pull in at once, ease back out.
         self.eye.boom = if clear < self.eye.boom { clear } else { self.eye.boom + (clear - self.eye.boom) * ease(7.0) };
         self.eye.place = pivot - ahead * self.eye.boom;
-        self.eye.fov += (f32::to_radians(fov) - self.eye.fov) * ease(5.0);
+        // Through the glass from where the aim is taken, so that the figure is beside the narrow picture.
+        let fov = self.eye.scope.filter(|_| aiming).unwrap_or(fov);
+        self.eye.fov += (f32::to_radians(fov) - self.eye.fov) * ease(if self.eye.scope.is_some() { 12.0 } else { 5.0 });
         self.eye.roll += (self.flight.map_or(0.0, |f| f.roll) - self.eye.roll) * ease(4.0);
     }
 

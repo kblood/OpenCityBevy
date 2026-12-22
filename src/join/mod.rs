@@ -6,6 +6,7 @@ use bevy::prelude::*;
 use oc_contract::*;
 
 pub mod air;
+pub mod arms;
 pub mod army;
 pub mod bay;
 pub mod chart;
@@ -26,6 +27,7 @@ pub struct JoinPlugin {
 }
 impl Plugin for JoinPlugin {
     fn build(&self, app: &mut App) {
+        app.add_plugins(arms::ArmsJoin);
         app.add_plugins((water::WaterJoin, army::ArmyJoin, bay::BayJoin))
             .insert_resource(chart::chart())
             .insert_resource(saves::Slots(self.saves.clone()))

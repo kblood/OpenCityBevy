@@ -750,8 +750,8 @@ const FOLLOWS: f32 = 4.4;
 /// Shots near by, a gun that points at them, or a wound.
 fn alarmed(e: &Extra, st: &Stage, hero: &Hero, heard: &Heard) -> bool {
     let Some(at) = st.at(e.entity) else { return false };
-    let shot = heard.shots.iter().any(|(by, from, to)| {
-        *by != e.entity && (from.distance(at) < 40.0 || to.distance(at) < 20.0 || crate::drive::near(at, *from, *to) < 6.0)
+    let shot = heard.shots.iter().any(|(by, from, to, loud)| {
+        *by != e.entity && (from.distance(at) < *loud || to.distance(at) < 20.0 || crate::drive::near(at, *from, *to) < 6.0)
     });
     let way = Vec2::new(st.view.forward.x, st.view.forward.z).normalize_or_zero();
     let aimed =
@@ -762,8 +762,9 @@ fn alarmed(e: &Extra, st: &Stage, hero: &Hero, heard: &Heard) -> bool {
 /// From how far a weapon is used.
 fn reach(weapon: Option<&str>) -> f32 {
     match weapon {
-        None | Some("knife" | "bat") => 1.5,
-        Some("shotgun") => 12.0,
+        None => 1.5,
+        Some(id) if Hands::of(id) == Hands::Melee => 1.5,
+        Some("shotgun" | "sawnoff") => 12.0,
         _ => 22.0,
     }
 }

@@ -13,7 +13,7 @@ use crate::{
     heli::{self, Cue, Heli, Stage},
     squad::{Cry, SMOKE_RADIUS, SMOKE_TIME, WARNED},
     uniform,
-    wants::{ArmyVehicle, Blast, Block, ClosedLanes, DepotEvent, DepotRules, Gunship, SetStars, SmokeCloud},
+    wants::{ArmyVehicle, Blast, Block, ClosedLanes, DepotEvent, DepotRules, Gunship, SetStars, SmokeCloud, Smokes},
 };
 use bevy::prelude::*;
 use oc_city::collide::World as Solids;
@@ -499,8 +499,12 @@ pub fn smoke(
     mut out: Out,
     mut puff: Local<f64>,
     mut clouds: Query<(Entity, &Body, &mut SmokeCloud)>,
+    others: Res<Smokes>,
 ) {
     let p = &mut *army;
+    if others.is_changed() {
+        p.haze.clone_from(&others.0);
+    }
     let now = clock.seconds;
     for s in &mut p.smokes {
         let age = (now - s.1) as f32;

@@ -439,7 +439,7 @@ fn answer(
     held: Res<Held>,
     menu: Res<Menu>,
     wanted: Res<Wanted>,
-    armed: Query<(Option<&Wields>, Option<&Seated>)>,
+    armed: Query<(Option<&Wields>, Option<&Seated>, Has<Muffled>)>,
     vehicles: Query<(&Body, &Vehicle)>,
 ) {
     let studio = &mut *studio;
@@ -452,11 +452,11 @@ fn answer(
         let pellet = before.shots.insert(shot.by, now).is_some_and(|t| now - t < 0.03);
         let own = studio.player == Some(shot.by);
         if !pellet {
-            let (hand, seat) = armed.get(shot.by).unwrap_or_default();
+            let (hand, seat, quiet) = armed.get(shot.by).unwrap_or_default();
             // Whoever shoots from an army vehicle stands at its gun; the player has their own in hand.
             let mounted = seat.and_then(|s| vehicles.get(s.car).ok()).map(|(_, v)| v.model.as_str()).filter(|m| m.starts_with("army_"));
             let weapon = if own { held.weapon.as_str() } else { mounted.or(hand.map(|w| w.0)).unwrap_or_default() };
-            studio.shoot(guns::gun(weapon), shot.from, own, town);
+            studio.shoot(guns::in_hand(weapon, quiet), shot.from, own, town);
         }
         let (name, gain) = match shot.hit {
             Some(e) if !vehicles.contains(e) => ("body", 0.6),

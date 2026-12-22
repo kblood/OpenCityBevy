@@ -18,7 +18,7 @@ pub enum FigureMesh {
 }
 
 /// The weapon id a person has in hand, empty for bare hands. **Weapons** write it on everybody (combat has the same component).
-/// Without it the player's hand is read from `Held`, and others who aim or swing get a pistol or a baton.
+/// A gun with a silencer has `-quiet` behind its id. Without it the player's hand is read from `Held`, and others who aim or swing get a pistol or a baton.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Wields(pub &'static str);
 
@@ -77,6 +77,11 @@ pub struct Muzzle(pub Vec3);
 /// `Pickup`) adds it; this crate draws it, slowly turning.
 #[derive(Component, Clone, Debug)]
 pub struct Loose(pub String);
+
+/// Beside [`Loose`] on what flies through the air, or fell and lies where it fell: it is drawn as its `Transform` turns it, the
+/// barrel or the shaft along +z, and does not float over the ground.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Airborne;
 
 /// On everybody in a car whose gun is out of the window: they lean out and hold it along `way`. **Combat** writes it (its own
 /// component of this name) and takes it away again; `Act` is then `Aim`, `Fire` or `Reload` instead of `Sit`.
