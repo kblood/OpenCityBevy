@@ -751,17 +751,14 @@ fn a_patrol_car_turns_round_between_parked_cars_and_touches_neither_them_nor_som
         g.run(0.051);
         let world = g.app.world();
         let (body, unit) = (world.get::<Body>(car).unwrap(), world.get::<Unit>(car).unwrap());
-        if !unit.go.turning() {
-            turned = steps > 0;
-            if turned {
-                break;
-            }
-            continue;
-        }
-        steps += 1;
         let plan = Plan { at: flat(body.at), yaw: body.yaw, half: Vec2::new(body.half.x, body.half.z) };
         let near = places.iter().find(|q| crate::turn::overlap(&plan, &Plan { at: **q, yaw: PI / 2.0, ..plan }));
         assert!(near.is_none() && !plan.holds(stands, 0.2), "{plan:?} touches {near:?} or who stands at {stands}");
+        turned = steps > 0 && !unit.go.turning();
+        if turned {
+            break;
+        }
+        steps += i32::from(unit.go.turning());
     }
     let yaw = g.app.world().get::<Body>(car).unwrap().yaw;
     assert!(turned && steps < 220 && yaw.sin() > 0.8, "after {steps} steps it heads along {yaw}");

@@ -27,6 +27,9 @@ const AFTER: [f32; 2] = [4.0, 10.0];
 const WORTH: f32 = 8.0;
 /// Seconds until it tries to turn again where it did not work.
 const NOT_HERE: f32 = 8.0;
+/// Faster than this it does not throw the wheel round for what lies behind it. It slows down to that speed first.
+const THROWS: f32 = 6.5;
+const SLOWS: f32 = 5.0;
 /// It pulls in to the kerb over this distance.
 const PULL_IN: f32 = 12.0;
 
@@ -93,6 +96,10 @@ impl Follower {
         let behind = |d: f32| wrap(self.path.sample((self.s + d).min(self.path.length())).1 - yaw).abs() > 2.0;
         self.turning() || !self.backing() && self.rest <= 0.0 && self.left() > WORTH && AFTER.into_iter().all(behind)
     }
+    /// Whether the path is out of date, because `goal` went by: it is behind the car, and the path does not go back yet.
+    pub fn passed(&self, at: Vec2, yaw: f32, goal: Vec2) -> bool {
+        self.rest <= 0.0 && (goal - at).dot(ahead(yaw)) < 0.0 && !self.has_to_turn(yaw)
+    }
     /// Turns the car round, once `has_to_turn`. `None`: from here on it steers along its path as usual.
     pub fn turn_round<W: Fn(&Plan) -> bool>(&mut self, car: &Plan, speed: f32, around: &Around<W>, dt: f32) -> Option<Order> {
         (self.s, _) = self.path.project(car.at, self.s - 4.0, self.s + 14.0);
@@ -143,6 +150,9 @@ impl Follower {
         let reach = at.distance(aim).max(1.0);
         let curve = if turn.abs() > 1.5 { turn.signum() / TURN_RADIUS } else { 2.0 * turn.sin() / reach };
         let curve = curve.clamp(-1.0 / TURN_RADIUS, 1.0 / TURN_RADIUS);
+        // Straight on until it is slow, and far enough past to turn round with a look at what stands there.
+        let past = turn.abs() > 1.5 && (speed > THROWS || self.left() <= WORTH);
+        let (cruise, curve) = if past { (cruise.min(SLOWS), 0.0) } else { (cruise, curve) };
 
         let mut want = cruise.min(stopping(left)).min((GRIP / curve.abs().max(1e-3)).sqrt());
         let mut d = 0.0;
@@ -234,6 +244,22 @@ mod tests {
         assert!((15.0..45.0).contains(&seconds), "{seconds} s");
         assert!(off < 2.2, "{off} m beside the path");
         assert!((7.0..11.0).contains(&car.left()));
+    }
+
+    #[test]
+    fn it_does_not_throw_the_wheel_round_for_somebody_who_has_just_gone_by() {
+        let mut car = Follower::default();
+        car.set(Path::new([Vec2::ZERO, Vec2::new(0.0, 30.0)]));
+        let goal = Vec2::new(4.0, 20.0);
+        assert!(!car.passed(Vec2::ZERO, 0.0, goal) && car.passed(Vec2::new(0.0, 25.0), 0.0, goal));
+        // Past the end of its path, fast and slowly.
+        for speed in [12.0, 4.0] {
+            let order = car.steer(Vec2::new(0.0, 32.0), 0.0, speed, 24.0, 0.0, 100.0, 0.05);
+            assert!(order.curve == 0.0 && order.speed <= SLOWS, "{order:?} at {speed} m/s");
+        }
+        // Once the path goes back, there is nothing out of date about it.
+        car.set(Path::new([Vec2::new(0.0, 32.0), Vec2::ZERO]));
+        assert!(car.has_to_turn(0.0) && !car.passed(Vec2::new(0.0, 32.0), 0.0, goal));
     }
 
     #[test]

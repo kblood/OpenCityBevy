@@ -120,7 +120,8 @@ impl Turn {
     pub fn step<W: Fn(&Plan) -> bool>(&mut self, car: &Plan, speed: f32, target: f32, around: &Around<W>, dt: f32) -> Option<Order> {
         self.seconds += dt;
         if wrap(target - car.yaw).abs() < DONE || self.legs > LEGS || self.seconds > SECONDS {
-            return None;
+            // While it still rolls backwards, nobody but this looks behind it.
+            return (speed < -LITTLE).then(Order::default);
         }
         if speed > FORWARD + 0.3 {
             // It brakes first, and leans to that side if it can.

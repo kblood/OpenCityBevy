@@ -137,6 +137,10 @@ pub fn box_in(p: &Police, solids: &Solids, car: Entity, body: &Body, unit: &Unit
     let side = pack.side(car)?;
     let target = p.mark.as_ref()?.car?;
     let (suspect, me) = (p.car(target)?, p.car(car)?.plan);
+    // Whoever comes towards it passes first, and then it turns round with a look at what stands there.
+    if crate::ahead(me.yaw).dot(suspect.velocity) < -0.4 * suspect.velocity.length() {
+        return None;
+    }
     let push = pack.push && side == Side::Behind;
     let shut = pack.shut.then(|| chase::room(p.level.stars(), suspect.velocity.length()));
     let order = chase::steer(side, &me, unit.speed, &suspect.plan, suspect.velocity, push, shut);
