@@ -216,7 +216,8 @@ mod tests {
         }
     }
     fn flight<'a>(world: &'a World, id: &str, at: Vec3, yaw: f32) -> Flight<'a> {
-        let craft = Craft { engine: true, ..Craft::new(at, yaw) };
+        let mut craft = Craft::new(at, yaw);
+        craft.engine = true;
         let land = Land { solids: world, wind: Vec2::new(2.0, 1.0) };
         Flight { spec: Spec::built_in(id), craft, hands: Hands::default(), land, t: 0.0, hits: 0, slowest: 99.0 }
     }
