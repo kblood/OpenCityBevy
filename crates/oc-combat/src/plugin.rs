@@ -116,7 +116,7 @@ pub struct Combatant {
     /// Head height while crouched behind cover; the wall's normal and what still comes through.
     low: Option<f32>,
     shield: Option<(Vec2, f32)>,
-    /// Sits in a car; the weapon too big for it; what the road does to the aim.
+    /// Sits in a car; the weapon that waits until there is room or a hand for it; what the road does to the aim.
     sits: bool,
     stowed: Option<&'static str>,
     shake: Shake,
