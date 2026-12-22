@@ -529,8 +529,8 @@ fn both_shaders_agree_with_each_other_and_with_the_rules() {
         &text[from..text.find("// ---- ... to here").unwrap()]
     };
     assert!(shared(RETRO) == shared(SKY), "the shared lines differ");
-    // The water has its own rows after these, and does without the street lamps.
-    let rows = shared(SKY).split_once("struct Look {").unwrap().1.split_once("};").unwrap().0;
+    // The water has its own rows after these, and does without the rooms, which come last, and the street lamps.
+    let rows = shared(SKY).split_once("struct Look {").unwrap().1.split_once("    room: vec4<f32>,").unwrap().0;
     assert!(WATER.contains(rows), "the water reads other rows");
     for function in shared(SKY).split("\nfn ").skip(1).filter(|f| !f.starts_with("lamps_at")) {
         let whole = &function[..function.find("\n}").unwrap()];
