@@ -186,9 +186,6 @@ impl Prop {
         let height = t.piece.y + t.lift;
         Obb::new(self.at + Vec3::Y * height / 2.0, Vec3::new(t.foot.x * 2.0, height, t.foot.y * 2.0), self.yaw, 0.0, Solid::Solid)
     }
-    fn plan(&self) -> Plan {
-        (Vec2::new(self.at.x, self.at.z), left(self.yaw), forward(self.yaw), self.kind.traits().foot)
-    }
 }
 
 /// A part that flew off. It moves as a box until it rests.
