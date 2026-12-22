@@ -47,7 +47,7 @@ In a car or on a motorbike (A and D lean it into the turn, Space is the rear bra
 | H | left stick click | horn |
 | L | down | headlights |
 | Q, C, V | | indicate left, right, hazard lights; an indicator goes out after the turn |
-| . (period) | right | next radio station |
+| . (period), , (comma) | right | next, last radio station |
 | Right mouse, left mouse | LB, RB | aim and fire out of the car |
 | Mouse wheel | left | change weapon |
 

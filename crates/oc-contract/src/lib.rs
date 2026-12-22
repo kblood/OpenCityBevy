@@ -95,6 +95,8 @@ pub enum Action {
     SignalLeft,
     SignalRight,
     Hazards,
+    /// The station before this one.
+    RadioLast,
 }
 
 /// The player's input this frame, written in `Phase::Input` by the bindings.
