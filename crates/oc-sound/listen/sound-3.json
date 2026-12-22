@@ -1,0 +1,49 @@
+[
+{"id": "maaltid", "sound": "meal", "group": "Mad, kamera og småting", "title": "Nogen spiser ved bordet", "note": "Høres svagt, når folk sidder og spiser på en café tæt på dig", "far": 1.5, "ask": "Lyder det som bestik og en kop, eller bare som klirren?"},
+{"id": "froer", "sound": "frogs", "group": "Vådområdet", "title": "Frøer i sivene", "note": "Om natten ude ved sivene", "far": 12, "ask": "Kan du høre, at det er frøer, og kan du holde ud at høre på dem længe?"},
+{"id": "pariserhjul", "sound": "big_wheel", "group": "Stranden", "title": "Pariserhjulet kører", "note": "Motoren, kæden og et sæde, der knirker", "far": 12, "ask": "Lyder det som et stort hjul, der drejer, eller som en almindelig maskine?"},
+{"id": "ambulance", "sound": "siren_hospital", "group": "Redning", "title": "Ambulancens sirene", "note": "En høj og en lav tone på skift", "far": 15, "ask": "Kan du høre, at det er en ambulance og ikke politiet, og er den for skrap?"},
+{"id": "brandbil", "sound": "siren_fire", "group": "Redning", "title": "Brandbilens sirene", "note": "En dyb, ru tone, der går op og ned", "far": 15, "siren": "fire_engine", "round": 5, "ask": "Lyder den stor og tung nok til en brandbil?"},
+{"id": "svaevebane", "sound": "tram", "group": "Bus, bane og færge", "title": "Svævebanen kører", "note": "Hangline: vognen, der hænger under skinnen. Du hører den hele turen, når du kører med", "far": 15, "ask": "Kan du holde ud at høre den en hel tur?"},
+
+{"id": "lyddaemper", "sound": "silenced", "group": "Våben", "title": "Skud med lyddæmper", "note": "Dit eget skud med en pistol, der har lyddæmper på", "weapon": "pistol", "quiet": true},
+{"id": "stroempistol", "sound": "stun", "group": "Våben", "title": "Strømpistol", "note": "Når du skyder med strømpistolen", "weapon": "taser", "quiet": true},
+{"id": "signalpistol", "sound": "flare_shot", "group": "Våben", "title": "Signalpistol", "note": "Når du skyder et nødblus af sted", "weapon": "flaregun"},
+{"id": "noedblus", "sound": "flare", "group": "Våben", "title": "Nødblus, der brænder", "note": "Så længe et nødblus ligger og lyser på jorden", "far": 6},
+{"id": "granat-tikker", "sound": "fuse", "group": "Våben", "title": "Granat på jorden", "note": "Tikker som en advarsel, til den springer", "far": 6, "times": [[0, 0.5, 1], [0.45, 0.5, 1], [0.9, 0.5, 1], [1.35, 0.5, 1]]},
+
+{"id": "kranvogn-bip", "sound": "beeper", "group": "Redning", "title": "Kranvognens bip", "note": "Når kranvognen er på vej eller arbejder", "far": 10},
+{"id": "brandslange", "sound": "hose", "group": "Redning", "title": "Brandslangen sprøjter", "note": "Så længe der kommer vand ud af slangen", "far": 12},
+{"id": "slangekobling", "sound": "clang", "group": "Redning", "title": "Slangen kobles på", "note": "Metal mod metal, når slangen sættes på. Bruges også til kæder", "far": 8},
+{"id": "spil", "sound": "winch", "group": "Redning", "title": "Kranvognens spil", "note": "Når spillet trækker en bil op på ladet", "far": 10},
+{"id": "foerstehjaelp", "sound": "medkit", "group": "Redning", "title": "Førstehjælpstasken", "note": "En lynlås og et stykke tape, når du får hjælp af redningsfolk", "far": 1.5},
+
+{"id": "kamera", "sound": "camera_shutter", "group": "Mad, kamera og småting", "title": "Du tager et billede", "note": "Kameraets klik"},
+{"id": "raslen", "sound": "rustle", "group": "Mad, kamera og småting", "title": "Noget skifter hænder", "note": "Stof og papir, når nogen samler en pakke eller en taske op", "far": 1.5},
+
+{"id": "fisk-kast", "sound": "cast", "group": "Fiskeri", "title": "Du kaster snøren ud", "note": "Stangen svirper, og linen løber", "far": 1},
+{"id": "fisk-plop", "sound": "plop", "group": "Fiskeri", "title": "Krogen rammer vandet", "note": "Også når flåddet bliver trukket ned", "far": 12},
+{"id": "fisk-hjul", "sound": "reel", "group": "Fiskeri", "title": "Du hjuler ind", "note": "Et klik ad gangen. Tonen stiger, når linen bliver stram", "far": 1, "times": [[0, 0.6, 1], [0.17, 0.6, 1.04], [0.34, 0.6, 1.08], [0.51, 0.6, 1.12], [0.68, 0.6, 1.16], [0.85, 0.6, 1.2], [1.02, 0.6, 1.24], [1.19, 0.6, 1.28], [1.36, 0.6, 1.32], [1.53, 0.6, 1.36]]},
+
+{"id": "basket-bold", "sound": "ball", "group": "Basketball og golf", "title": "Basketbolden hopper", "note": "Tre hop mod banen", "far": 6, "times": [[0, 1, 1], [0.75, 0.8, 1], [1.3, 0.6, 1]]},
+{"id": "basket-ring", "sound": "rim", "group": "Basketball og golf", "title": "Bolden rammer ringen", "note": "Når skuddet ikke er helt rent", "far": 6},
+{"id": "basket-net", "sound": "net", "group": "Basketball og golf", "title": "Bolden går gennem nettet", "note": "Når du scorer", "far": 5},
+{"id": "golf-slag", "sound": "putt", "group": "Basketball og golf", "title": "Du slår til golfbolden", "note": "Minigolf", "far": 1},
+{"id": "golf-hul", "sound": "cup", "group": "Basketball og golf", "title": "Golfbolden falder i hullet", "note": "Minigolf", "far": 5},
+
+{"id": "luftgevaer", "sound": "air_rifle", "group": "Skydebane og spillemaskine", "title": "Luftgevær", "note": "Skud på skydebanen", "far": 1},
+{"id": "skydeskive", "sound": "plate", "group": "Skydebane og spillemaskine", "title": "Skiven bliver ramt", "note": "En lille plade af stål", "far": 20},
+{"id": "maskine-point", "sound": "arcade_good", "group": "Skydebane og spillemaskine", "title": "Spillemaskinen: godt klaret", "note": "Når du redder et skib i spillet på maskinen", "far": 0.5},
+{"id": "maskine-fejl", "sound": "arcade_bad", "group": "Skydebane og spillemaskine", "title": "Spillemaskinen: fejl", "note": "Når du lyser på et spøgelsesskib", "far": 0.5},
+{"id": "maskine-bane", "sound": "arcade_level", "group": "Skydebane og spillemaskine", "title": "Spillemaskinen: ny bane", "note": "Når du kommer videre", "far": 0.5},
+{"id": "maskine-brag", "sound": "arcade_crash", "group": "Skydebane og spillemaskine", "title": "Spillemaskinen: forlis", "note": "Når et skib rammer skærene", "far": 0.5},
+
+{"id": "volleyball", "sound": "volley", "group": "Stranden", "title": "Volleyball", "note": "To slag til bolden på stranden", "far": 10, "times": [[0, 1, 1], [1.2, 1, 1.03]]},
+{"id": "raket", "sound": "rocket", "group": "Stranden", "title": "Raketten går op", "note": "Fyrværkeri ved stranden om aftenen", "far": 60},
+{"id": "fyrvaerkeri", "sound": "firework", "group": "Stranden", "title": "Fyrværkeriet springer", "note": "Et brag og knitren, mens stjernerne falder", "far": 120},
+
+{"id": "busdoere", "sound": "bus_door", "group": "Bus, bane og færge", "title": "Bussens døre", "note": "Når bussen holder ved et stop, og når den kører igen", "far": 6},
+{"id": "busklokke", "sound": "bus_bell", "group": "Bus, bane og færge", "title": "Bussens klokke", "note": "Når det næste stop bliver vist, mens du kører med", "far": 2},
+{"id": "banedoere", "sound": "tram_door", "group": "Bus, bane og færge", "title": "Svævebanens døre", "note": "To bløde toner, og så glider dørene", "far": 5},
+{"id": "faerge-horn", "sound": "ferry_horn", "group": "Bus, bane og færge", "title": "Færgens horn", "note": "Når færgen sejler fra kajen", "far": 60}
+]

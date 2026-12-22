@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenCity: lyt til de 39 nye lyde</title>
+<style>
+:root { color-scheme: light dark; --bg: #f5f4f0; --card: #fff; --ink: #1d2327; --soft: #5c666d; --line: #d9d7cf; --mark: #0b6e8a; --on: #fff; --good: #2c7a4b; --bad: #b23a30; --loud: #96650a; }
+@media (prefers-color-scheme: dark) { :root { --bg: #14181b; --card: #1d2327; --ink: #e9ecee; --soft: #a0abb2; --line: #333c42; --mark: #58bdd8; --on: #10171a; --good: #6cc78f; --bad: #f08a80; --loud: #e3b355; } }
+* { box-sizing: border-box; }
+html { scroll-padding-top: 150px; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, "Segoe UI", sans-serif; }
+main, .bar > div { max-width: 900px; margin: 0 auto; padding: 0 16px; }
+h1 { font-size: 1.7rem; line-height: 1.2; margin: 28px 0 8px; text-wrap: balance; }
+h2 { font-size: 1.2rem; margin: 36px 0 8px; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+h2 small, .note, .time { color: var(--soft); font-size: .875rem; font-weight: 400; }
+p { max-width: 65ch; margin: 8px 0; }
+.bar { position: sticky; top: 0; z-index: 2; background: var(--card); border-bottom: 1px solid var(--line); }
+.bar > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; padding-top: 10px; padding-bottom: 10px; }
+.bar label { display: flex; align-items: center; gap: 8px; }
+.bar input { width: 150px; accent-color: var(--mark); }
+#level, #count { font-variant-numeric: tabular-nums; }
+#count { color: var(--soft); margin-left: auto; }
+nav { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 14px 0; }
+a { color: var(--mark); }
+button { font: inherit; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; min-height: 40px; cursor: pointer; }
+button:hover { border-color: var(--mark); }
+:focus-visible { outline: 3px solid var(--mark); outline-offset: 2px; }
+.main { background: var(--mark); border-color: var(--mark); color: var(--on); font-weight: 600; }
+ul { list-style: none; margin: 0; padding: 0; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+li { display: grid; grid-template-columns: 96px 1fr auto; align-items: center; gap: 6px 14px; padding: 10px 12px; }
+li + li { border-top: 1px solid var(--line); }
+.play { width: 44px; height: 44px; padding: 0; border-radius: 50%; display: grid; place-items: center; }
+.play svg { width: 18px; height: 18px; fill: currentColor; }
+.play .stop, .playing .play .go { display: none; }
+.playing .play .stop { display: block; }
+.playing .play { background: var(--mark); border-color: var(--mark); color: var(--on); }
+.name { min-width: 0; }
+.name b { font-weight: 600; display: block; }
+.note { display: block; }
+.vote { display: flex; gap: 6px; }
+.vote button { white-space: nowrap; }
+.vote [aria-pressed=true] { font-weight: 600; box-shadow: inset 0 0 0 1px currentColor; border-color: currentColor; }
+.vote [data-v=god][aria-pressed=true] { color: var(--good); }
+.vote [data-v=skift][aria-pressed=true] { color: var(--bad); }
+.vote [data-v=hoej][aria-pressed=true], .vote [data-v=lav][aria-pressed=true] { color: var(--loud); }
+#out { margin: 36px 0 60px; }
+textarea { width: 100%; height: 220px; font: 14px/1.5 ui-monospace, Consolas, monospace; background: var(--card); color: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+.error { color: var(--bad); }
+@media (max-width: 640px) { li { grid-template-columns: 96px 1fr; } .vote { grid-column: 1 / -1; } .vote button { flex: 1; padding: 6px 4px; } #count { margin-left: 0; } }
+.go-row { display: flex; gap: 8px; }
+.loop { width: 44px; height: 44px; padding: 0; border-radius: 50%; display: grid; place-items: center; }
+.loop svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.looping .loop { background: var(--mark); border-color: var(--mark); color: var(--on); }
+.ask { display: block; margin-top: 4px; }
+.say { grid-column: 2 / -1; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; width: 100%; min-height: 40px; }
+@media (max-width: 640px) { .say { grid-column: 1 / -1; } }
+.key { display: inline-grid; vertical-align: middle; width: 26px; height: 26px; place-items: center; border: 1px solid var(--line); border-radius: 50%; }
+.key svg { width: 13px; height: 13px; fill: currentColor; }
+.key .line { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+</style>
+</head>
+<body>
+<div class="bar"><div>
+<label for="volume">Lydstyrke <input id="volume" type="range" min="0" max="100" value="50"> <span id="level">50 %</span></label>
+<button id="stop">Stop lyden</button>
+<button id="copy" class="main">Kopiér svarene</button>
+<span id="count" role="status"></span>
+</div></div>
+<main>
+<h1>Lyt til de 39 nye lyde i OpenCity</h1>
+<p>Lydene er lavet til det, der er på vej ind i spillet: redningsfolk, fiskeri, spil, strand, bus og bane, vådområdet og nye våben. Ingen har hørt dem endnu, så dine svar afgør, hvad der bliver lavet om.</p>
+<p>Tryk på <span class="key"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2l10 6-10 6z"/></svg></span> for at høre en lyd. Nogle lyde bliver ved i spillet. De har også <span class="key"><svg class="line" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 7V6a2.5 2.5 0 0 1 2.5-2.5h7M10.5 1.5l2 2-2 2M13 9v1a2.5 2.5 0 0 1-2.5 2.5h-7M5.5 14.5l-2-2 2-2"/></svg></span>, som gentager lyden, til du trykker igen.</p>
+<p>Vælg bagefter <b>God</b>, <b>Skift den</b>, <b>For høj</b> eller <b>For lav</b>. Tryk på det samme valg igen for at fortryde. Når du er færdig, trykker du på <b>Kopiér svarene</b> og sætter teksten ind i chatten. Du behøver ikke svare på alle. Svarene bliver gemt i denne browser.</p>
+<p>En svag lyd her er også svag i spillet, så lad helst lydstyrken stå, mens du sammenligner.</p>
+<nav id="jump" aria-label="Grupper"></nav>
+<div id="list"></div>
+<section id="out" hidden><h2>Dine svar som tekst</h2><p id="told" role="status"></p><textarea id="text" readonly aria-label="Dine svar som tekst"></textarea></section>
+</main>
+<script src="loops.js"></script>
+<script>
+const SOUNDS = /*SOUNDS*/;
+const CHOICES = [['god', 'God'], ['skift', 'Skift den'], ['hoej', 'For høj'], ['lav', 'For lav']];
+const KEY = 'opencity-lyde-sound-3';
+const FIRST = 'Hør disse først';
+const $ = id => document.getElementById(id);
+const make = (tag, more = {}, ...inside) => { const e = Object.assign(document.createElement(tag), more); e.append(...inside); return e; };
+let votes = {}, words = {};
+try { ({ votes = {}, words = {} } = JSON.parse(localStorage.getItem(KEY)) || {}); } catch { /* no answers yet */ }
+const keep = () => { try { localStorage.setItem(KEY, JSON.stringify({ votes, words })); } catch { /* this browser keeps nothing; copying still works */ } };
+
+// One sound at a time: a new one always stops the one before.
+const player = new Audio();
+player.preload = 'none';
+player.volume = 0.5;
+let row = null, desk = null, gain = null, round = null, turn = 0;
+function stop() {
+  turn++;
+  player.pause();
+  if (round) { round.stop(); round = null; }
+  if (row) {
+    row.classList.remove('playing', 'looping');
+    row.querySelector('.play').setAttribute('aria-label', 'Afspil ' + row.dataset.title);
+    row.querySelector('.loop')?.setAttribute('aria-pressed', false);
+  }
+  row = null;
+}
+function play(li) {
+  const same = row === li && li.classList.contains('playing');
+  stop();
+  if (same) return;
+  row = li;
+  li.classList.add('playing');
+  li.querySelector('.play').setAttribute('aria-label', 'Stop ' + li.dataset.title);
+  player.src = li.dataset.file;
+  player.play().catch(error => { if (error.name !== 'AbortError' && row === li) failed(); });
+}
+// The round itself is repeated sample by sample, so there is no gap that is not in the game.
+async function loop(li) {
+  const same = row === li && li.classList.contains('looping');
+  stop();
+  if (same) return;
+  row = li;
+  li.classList.add('looping');
+  li.querySelector('.loop').setAttribute('aria-pressed', true);
+  const mine = turn;
+  try {
+    if (!desk) { desk = new AudioContext({ sampleRate: 48000 }); gain = desk.createGain(); gain.gain.value = player.volume; gain.connect(desk.destination); }
+    desk.resume();
+    const buffer = await desk.decodeAudioData(Uint8Array.from(atob(LOOPS[li.dataset.id]), c => c.charCodeAt(0)).buffer);
+    if (mine !== turn) return;
+    round = desk.createBufferSource();
+    Object.assign(round, { buffer, loop: true });
+    round.connect(gain);
+    round.start();
+  } catch { if (mine === turn) failed(); }
+}
+function failed() {
+  if (!row) return;
+  const note = row.querySelector('.note');
+  note.textContent = 'Lyden kunne ikke afspilles. Ligger ' + (row.classList.contains('looping') ? 'loops.js' : row.dataset.file) + ' i samme mappe som siden?';
+  note.classList.add('error');
+  stop();
+}
+player.addEventListener('ended', stop);
+player.addEventListener('error', failed);
+
+const answered = s => votes[s.id] || words[s.id]?.trim();
+const count = () => {
+  $('count').textContent = SOUNDS.filter(answered).length + ' af ' + SOUNDS.length + ' har fået svar';
+  for (const small of document.querySelectorAll('h2 small')) {
+    const all = SOUNDS.filter(s => (s.ask ? FIRST : s.group) === small.dataset.group);
+    small.textContent = all.length ? all.filter(answered).length + ' af ' + all.length : '';
+  }
+};
+function vote(sound, value, box) {
+  if (votes[sound.id] === value) delete votes[sound.id]; else votes[sound.id] = value;
+  keep();
+  for (const b of box.children) b.setAttribute('aria-pressed', votes[sound.id] === b.dataset.v);
+  count();
+}
+const GO = '<svg class="go" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2l10 6-10 6z"/></svg><svg class="stop" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3h10v10H3z"/></svg>';
+const AGAIN = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 7V6a2.5 2.5 0 0 1 2.5-2.5h7M10.5 1.5l2 2-2 2M13 9v1a2.5 2.5 0 0 1-2.5 2.5h-7M5.5 14.5l-2-2 2-2"/></svg>';
+function card(s) {
+  const button = make('button', { className: 'play', innerHTML: GO });
+  button.setAttribute('aria-label', 'Afspil ' + s.title);
+  const buttons = make('div', { className: 'go-row' }, button);
+  const text = s.far > 2 ? s.note + '. ' + s.far + ' meter væk' : s.note;
+  const name = make('div', { className: 'name' }, make('b', { textContent: s.title }), make('span', { className: 'note', textContent: text }));
+  const box = make('div', { className: 'vote' });
+  const li = make('li', { id: 'l-' + s.id }, buttons, name, box);
+  Object.assign(li.dataset, { id: s.id, title: s.title, file: s.file });
+  button.onclick = () => play(li);
+  if (s.loop) {
+    const again = make('button', { className: 'loop', innerHTML: AGAIN, title: 'Gentag, til du stopper den', onclick: () => loop(li) });
+    again.setAttribute('aria-label', 'Gentag ' + s.title);
+    again.setAttribute('aria-pressed', false);
+    buttons.append(again);
+  }
+  for (const [value, label] of CHOICES) {
+    const b = make('button', { textContent: label, onclick: () => vote(s, value, box) });
+    b.dataset.v = value;
+    b.setAttribute('aria-pressed', votes[s.id] === value);
+    box.append(b);
+  }
+  if (s.ask) {
+    name.append(make('span', { className: 'ask', textContent: s.ask }));
+    const say = make('input', { className: 'say', type: 'text', value: words[s.id] || '', placeholder: 'Skriv kort, hvis du vil' });
+    say.setAttribute('aria-label', s.ask);
+    say.oninput = () => { words[s.id] = say.value; keep(); count(); };
+    li.append(say);
+  }
+  return li;
+}
+const groups = [FIRST, ...new Set(SOUNDS.filter(s => !s.ask).map(s => s.group))];
+for (const s of SOUNDS) if (!groups.includes(s.group)) groups.push(s.group);
+for (const [n, group] of groups.entries()) {
+  $('jump').append(make('a', { href: '#g' + n, textContent: group }));
+  const small = make('small'); small.dataset.group = group;
+  const mine = SOUNDS.filter(s => group === FIRST ? s.ask : s.group === group && !s.ask);
+  $('list').append(make('h2', { id: 'g' + n }, group, small));
+  if (group === FIRST) $('list').append(make('p', { textContent: 'De seks lyde her er jeg mest i tvivl om. De har hver et kort spørgsmål.' }));
+  if (mine.length) $('list').append(make('ul', {}, ...mine.map(card)));
+  const above = group === FIRST ? [] : SOUNDS.filter(s => s.ask && s.group === group);
+  if (above.length) $('list').append(make('p', { className: 'note' }, 'Øverst på siden: ', ...above.flatMap((s, i) => [i ? ', ' : '', make('a', { href: '#l-' + s.id, textContent: s.title })])));
+}
+count();
+
+$('volume').oninput = e => { player.volume = e.target.value / 100; if (gain) gain.gain.value = player.volume; $('level').textContent = e.target.value + ' %'; };
+$('volume').value = 50;
+$('stop').onclick = stop;
+function answers() {
+  const lines = ['OpenCity-lyde, de 39 nye: ' + SOUNDS.filter(answered).length + ' af ' + SOUNDS.length + ' har fået svar'];
+  const line = s => '- ' + s.group + ': ' + s.title + ' [' + s.id + ']';
+  for (const [value, text] of [CHOICES[1], CHOICES[2], CHOICES[3], CHOICES[0]]) {
+    const these = SOUNDS.filter(s => votes[s.id] === value);
+    lines.push('', text + ' (' + these.length + '):', ...these.map(line));
+  }
+  const said = SOUNDS.filter(s => words[s.id]?.trim());
+  if (said.length) lines.push('', 'Svar på spørgsmålene:', ...said.map(s => line(s) + ' ' + s.ask + ' ' + words[s.id].trim()));
+  return lines.join('\n');
+}
+$('copy').onclick = async () => {
+  const text = answers();
+  $('out').hidden = false;
+  $('text').value = text;
+  let done = false;
+  try { await navigator.clipboard.writeText(text); done = true; } catch { $('text').select(); try { done = document.execCommand('copy'); } catch { /* by hand */ } }
+  $('told').textContent = done ? 'Teksten er kopieret. Sæt den ind i chatten med Ctrl+V.' : 'Browseren ville ikke kopiere. Markér teksten her, og kopiér den med Ctrl+C.';
+  $('copy').textContent = done ? 'Kopieret' : 'Kopiér svarene';
+  setTimeout(() => { $('copy').textContent = 'Kopiér svarene'; }, 2000);
+  if (!done) $('out').scrollIntoView();
+};
+</script>
+</body>
+</html>
