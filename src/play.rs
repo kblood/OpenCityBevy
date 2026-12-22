@@ -11,7 +11,7 @@
 //! - `near model metres [parked]`: sets the player down with a look at the nearest of these vehicles (`army_heli`, `roadblock` and `soldier` too), `gaze model
 //!   seconds`: keeps looking at it, `flee metres`: sets the player down that far off or further, under a roof
 //! - `roam seconds [model]`: runs to and fro about the place, until the model is near, as somebody does who is hunted; with `guard` handcuffs are always shaken off
-//! - `frames seconds name`: lets the frames run free and measures them
+//! - `frames seconds name`: lets the frames run free and measures them, and of slow ones tells where the time went
 //! - `choose text`: moves to that row of the open menu and takes it
 //! - `follow seconds [skip]`: does what the map asks until the mission or the job is over; with `skip` the car is set down
 //!   shortly before each goal
@@ -215,6 +215,10 @@ impl Laps {
         let frame = if whole(&p.now) > whole(&p.last) { &p.now } else { &p.last };
         frame.iter().map(|(what, ms)| format!(" {what} {ms:.1}")).collect()
     }
+}
+/// Where the time of a slow frame went.
+fn tell_slow(clock: f64, ms: f32, game: &Laps, drawing: &Laps) {
+    println!("{clock:7.1}  SLOW {ms:.1} ms: game{}; drawing{}", game.slower(), drawing.slower());
 }
 /// The same of the drawing side.
 #[derive(Resource)]
@@ -985,7 +989,7 @@ fn act(
                 all.push(ms);
                 *last = now;
                 if ms > 16.0 && all.len() > 10 {
-                    println!("{:7.1}  SLOW {ms:.1} ms: game{}; drawing{}", w.clock.seconds, laps.0.slower(), laps.1.0.slower());
+                    tell_slow(w.clock.seconds, ms, &laps.0, &laps.1.0);
                 }
             }
             if all.iter().sum::<f32>() > number(1, 5.0) * 1000.0 {
@@ -1157,6 +1161,8 @@ fn act(
         "frames" => {
             if first {
                 meter.name = Some(word(2).into());
+            } else if let Some(ms) = meter.slow() {
+                tell_slow(w.clock.seconds, ms, &laps.0, &laps.1.0);
             }
             // Slowly round once.
             hands.turn = Vec2::new(std::f32::consts::TAU / number(1, 6.0) * 0.004, 0.0);
