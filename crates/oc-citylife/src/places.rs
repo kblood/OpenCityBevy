@@ -633,7 +633,7 @@ fn work() -> Vec<Venue> {
         let (from, to) = (from + left, to + left);
         spot(from.x, from.y, towards(from, to), Does::Carry { to }).wears(wear)
     };
-    let (bed, long) = BEDS;
+    let (bed, _) = BEDS;
     let hoe = |i: usize, x: f32| spot(GARDEN.x + x, bed[i] + 1.35, NORTH, Does::Hoe).wears(GREEN);
     vec![
         plain(

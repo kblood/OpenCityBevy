@@ -108,7 +108,7 @@ pub(super) fn minds(
     (town, clock, view, wheel): (Res<Town>, Res<Clock>, Res<View>, Res<ride::Wheel>),
     places: Res<Places>,
     me: Me,
-    mut guests: Query<Row>,
+    mut guests: Query<Row, Without<Player>>,
     mut players: Local<usize>,
 ) {
     let now = clock.seconds;
@@ -263,7 +263,7 @@ pub(super) fn minds(
                     } else {
                         wish.face = Some(spot.yaw);
                     }
-                    if d == Does::Talk && (moment / 3.5) as u64 % 2 == 0 {
+                    if d == Does::Talk && ((moment / 3.5) as u64).is_multiple_of(2) {
                         does = Act::Talk;
                     }
                 }
@@ -294,8 +294,13 @@ pub(super) fn minds(
                 }
                 if fled {
                     let away = (at - g.danger).normalize_or(Vec2::NEG_X);
-                    // Not into the water, and out of it.
-                    let away = if at.x > 645.0 { Vec2::new(-away.x.abs() - 0.5, away.y).normalize() } else { away };
+                    // Out of the water and not into it: on the last metres of sand they run along it.
+                    let along = away.y + if away.y < 0.0 { -0.5 } else { 0.5 };
+                    let away = match at.x {
+                        x if x > 645.0 => Vec2::new(-1.0, along).normalize(),
+                        x if x > 638.0 => Vec2::new(away.x.min(0.0), along).normalize(),
+                        _ => away,
+                    };
                     if now < g.since {
                         // They have not understood yet.
                     } else if g.seed.is_multiple_of(5) && now - g.since < 4.0 {
