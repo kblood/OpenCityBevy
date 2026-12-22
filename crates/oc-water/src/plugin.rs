@@ -862,16 +862,18 @@ fn restore(
     parts: Res<SaveParts>,
     (yard, sea): (Res<Yard>, Res<Sea>),
     boats: Query<(Entity, &Vehicle), With<Craft>>,
+    mut bay: ResMut<Bay>,
     mut commands: Commands,
 ) {
     if told.read().count() == 0 {
         return;
     }
-    let Some(part) = parts.0.get(KEY) else { return };
-    let list = match Vec::<Saved>::deserialize(part) {
-        Ok(list) => list,
-        Err(e) => return warn!("water: its part of the save is not readable: {e}"),
-    };
+    // A new game, or a save from before there was water, has no part: then the boat lies at its first place.
+    let list = parts.0.get(KEY).map_or(Ok(Vec::new()), Vec::<Saved>::deserialize).unwrap_or_else(|e| {
+        warn!("water: its part of the save is not readable: {e}");
+        Vec::new()
+    });
+    bay.open = false;
     for (e, _) in boats.iter().filter(|(_, v)| v.keeper == Keeper::Player && v.seats.iter().all(Option::is_none)) {
         commands.entity(e).try_despawn();
     }
