@@ -2,6 +2,7 @@ use crate::{
     berths::*,
     boat::{self, *},
     mesh,
+    pilot::*,
     swim::{self, *},
     wants::*,
     water::*,
@@ -320,6 +321,34 @@ fn the_traffic_sails_its_rounds_and_touches_nothing() {
     }
     assert!(news.iter().all(|n| !matches!(n, boat::News::Hit { .. })), "{news:?}");
     assert!(fleet.iter().all(|f| f.3 >= 3), "{:?}", fleet.iter().map(|f| f.3).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_pilot_goes_round_pontoons_mole_and_boats_and_stops_in_time() {
+    let berth = &BERTHS[5];
+    let lies = (Vec2::new(684.0, 0.0), Vec2::ZERO, 4.0);
+    for (id, from, yaw, to, near) in [
+        // Out of its berth to somebody on the quay; round both pontoons; past the mole; full speed at the quay.
+        ("harbour_patrol", berth.place(model("harbour_patrol")), berth.yaw, Vec2::new(610.0, 200.0), 14.0),
+        ("skerry_speedboat", Vec2::new(700.0, -300.0), 0.0, Vec2::new(620.0, 425.0), 12.0),
+        ("gannet_jetski", Vec2::new(640.0, -100.0), 0.0, Vec2::new(720.0, -400.0), 12.0),
+        ("harbour_patrol", Vec2::new(900.0, 250.0), -std::f32::consts::FRAC_PI_2, Vec2::new(612.0, 250.0), 14.0),
+    ] {
+        let (m, mut b, mut news) = (model(id), Boat::new(from, yaw, &calm()), Vec::new());
+        let (mut closest, mut fastest) = (f32::MAX, 0.0f32);
+        let sail = Sail { to, pace: 1.0, stop: 8.0 };
+        for _ in 0..(75.0 * 30.0) as u32 {
+            let helm = pilot(&sail, &b, m, &[lies]);
+            for _ in 0..(1.0 / 30.0 / boat::STEP).round() as u32 {
+                b.step(m, &helm, ALONE, &calm(), &mut news);
+            }
+            closest = closest.min(flat(b.at).distance(lies.0));
+            fastest = fastest.max(b.speed());
+        }
+        assert!(flat(b.at).distance(to) < near && b.speed().abs() < 0.8, "{id} from {from} is at {} with {} m/s", b.at, b.speed());
+        assert!(news.iter().all(|n| !matches!(n, boat::News::Hit { .. })), "{id} from {from}: {news:?}");
+        assert!(closest > 7.0 && fastest > m.top_speed * 0.5, "{id} from {from}: {closest} m, {fastest} m/s");
+    }
 }
 
 #[test]

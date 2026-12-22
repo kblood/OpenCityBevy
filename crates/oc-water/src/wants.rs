@@ -231,7 +231,7 @@ pub use game::*;
 
 #[cfg(feature = "game")]
 mod game {
-    pub use crate::{boat::Rider, swim::Swimmer};
+    pub use crate::{boat::Rider, pilot::Sail, swim::Swimmer};
     use bevy::prelude::*;
 
     /// On everybody in deep water or falling into it, swimming, limp or dead, until they are out or seated. **Written here** in

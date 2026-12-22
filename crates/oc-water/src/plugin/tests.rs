@@ -194,6 +194,26 @@ fn a_mission_has_a_yacht_made_that_people_reach_from_the_water_and_that_lies_at_
 }
 
 #[test]
+fn a_police_crew_takes_its_seats_at_once_and_sails_where_it_is_sent() {
+    let (mut app, _) = app();
+    let place = |x: f32, z: f32| Vec3::new(x, -1.6, z);
+    let boat = app.world_mut().spawn_empty().id();
+    let crew = [place(900.0, 0.0), place(905.0, 60.0)].map(|at| app.world_mut().spawn((person(Role::Officer, at), Owner("army"))).id());
+    let model = "harbour_patrol".into();
+    let (keeper, motion, at) = (Keeper::Police, Motion::Free, place(900.0, 0.0));
+    app.world_mut().write_message(MakeCar { entity: boat, owner: "army", model, paint: 0xffffff, keeper, at, yaw: 0.0, motion });
+    for (who, seat) in crew.into_iter().zip([0, 2]) {
+        app.world_mut().write_message(GetIn { who, car: boat, seat, force: false });
+    }
+    app.world_mut().entity_mut(boat).insert(Sail { to: Vec2::new(760.0, 90.0), pace: 1.0, stop: 12.0 });
+    run(&mut app, 3);
+    assert_eq!(app.world().get::<Vehicle>(boat).unwrap().seats, [Some(crew[0]), None, Some(crew[1]), None]);
+    run(&mut app, 30 * 40);
+    let now = body(&app, boat);
+    assert!(flat(now.at).distance(Vec2::new(760.0, 90.0)) < 20.0 && now.velocity.length() < 1.5, "{} at {}", now.at, now.velocity);
+}
+
+#[test]
 fn who_walks_off_the_quay_swims_and_the_save_keeps_the_boat_where_it_lies() {
     let (mut app, me) = app();
     let mine = |app: &mut App| boats(app).into_iter().filter(|b| b.2.keeper == Keeper::Player).collect::<Vec<_>>();

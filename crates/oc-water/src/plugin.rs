@@ -6,6 +6,7 @@
 use crate::{
     berths::{self, BERTHS, ROUTES, Whose},
     boat::{self, Boat, Drive, Helm, Landing, Model, Rider, Solid},
+    pilot::pilot,
     swim::{self, Hull, Swimmer, Way, Wish},
     wants::*,
     water::{Sea, bottom, flat, hold, is_basin, still},
@@ -303,22 +304,35 @@ fn crew(
 }
 
 fn traffic(
-    mut boats: Query<(Entity, &mut Craft, &mut Pedals)>,
+    mut boats: Query<(Entity, &mut Craft, &Vehicle, &mut Pedals, Option<&Sail>)>,
     swimmers: Query<&Body, With<Swimmer>>,
+    player: Query<Entity, With<Player>>,
     yard: Res<Yard>,
     mut others: Local<Vec<(Entity, berths::Other)>>,
 ) {
     others.clear();
-    others.extend(boats.iter().map(|(e, c, _)| (e, (flat(c.boat.at), flat(c.boat.velocity), yard.0[c.kind].model.half().z))));
+    others.extend(boats.iter().map(|(e, c, ..)| (e, (flat(c.boat.at), flat(c.boat.velocity), yard.0[c.kind].model.half().z))));
     others.extend(swimmers.iter().map(|b| (Entity::PLACEHOLDER, (flat(b.at), flat(b.velocity), 1.5))));
     let mut near = Vec::new();
-    for (entity, mut craft, mut pedals) in &mut boats {
-        let Some((route, mut next, who)) = craft.course.filter(|_| craft.boat.tied.is_none()) else { continue };
+    for (entity, mut craft, vehicle, mut pedals, sail) in &mut boats {
+        let sail = sail.filter(|_| vehicle.seats[0].is_some_and(|who| !player.contains(who)));
+        let course = craft.course.filter(|_| craft.boat.tied.is_none());
+        if sail.is_none() && course.is_none() {
+            continue;
+        }
         near.clear();
         near.extend(others.iter().filter(|o| o.0 != entity).map(|o| o.1));
-        let helm = berths::sail_on(&ROUTES[route], &mut next, &craft.boat, &yard.0[craft.kind].model, &near);
-        craft.course = Some((route, next, who));
-        *pedals = Pedals { drive: helm.drive, steer: helm.steer, handbrake: false };
+        let model = &yard.0[craft.kind].model;
+        let helm = if let Some(sail) = sail {
+            pilot(sail, &craft.boat, model, &near)
+        } else if let Some((route, mut next, who)) = course {
+            let helm = berths::sail_on(&ROUTES[route], &mut next, &craft.boat, model, &near);
+            craft.course = Some((route, next, who));
+            helm
+        } else {
+            continue;
+        };
+        *pedals = Pedals { drive: helm.drive, steer: helm.steer, handbrake: helm.brake };
     }
 }
 
@@ -459,6 +473,7 @@ fn answer_get_in(
     mut boats: Afloat,
     mut people: Folk,
     swimmers: Query<(), (With<Swimmer>, Without<Player>)>,
+    owners: Query<&Owner>,
     mut commands: Commands,
     mut got_in: MessageWriter<GotIn>,
     mut got_out: MessageWriter<GotOut>,
@@ -467,10 +482,12 @@ fn answer_get_in(
         let Ok((craft, vehicle, _)) = boats.get(g.car) else { continue };
         let Ok((body, _, _, seated, _, false)) = people.get(g.who) else { continue };
         let (m, seat) = (&yard.0[craft.kind].model, g.seat as usize);
-        let own = craft.course.is_some_and(|c| c.2 == g.who);
+        // A crew that was made together with its boat takes its places at once.
+        let crew = || owners.get(g.car).is_ok_and(|o| o.0 != "core" && owners.get(g.who).is_ok_and(|w| w == o));
+        let own = craft.course.is_some_and(|c| c.2 == g.who) || vehicle.keeper == Keeper::Police && crew();
         let near = craft.boat.gap(m, body.at + Vec3::Y * 0.6) < REACH + 1.2 && craft.boat.velocity.length() < boat::BOARDS + 2.0;
         let there = vehicle.seats.get(seat).copied().flatten();
-        if !near && swimmers.contains(g.who) && body.at.distance(craft.boat.at) < 40.0 {
+        if !near && !own && swimmers.contains(g.who) && body.at.distance(craft.boat.at) < 40.0 {
             // Asked again and again until they sit.
             commands.entity(g.who).try_insert(Boards { car: g.car, until: clock.seconds + 1.0 });
         }
