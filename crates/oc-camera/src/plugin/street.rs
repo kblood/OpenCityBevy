@@ -152,12 +152,7 @@ pub fn listen(
     folk: Folk,
     player: Query<(Entity, &Body), With<Player>>,
     mut commands: Commands,
-    (mut filmed, mut take, mut say, mut notice): (
-        MessageWriter<Filmed>,
-        MessageWriter<Take>,
-        MessageWriter<Say>,
-        MessageWriter<Notice>,
-    ),
+    (mut filmed, mut take, mut say, mut notice): (MessageWriter<Filmed>, MessageWriter<Take>, MessageWriter<Say>, MessageWriter<Notice>),
     mut desk: ResMut<Desk>,
 ) {
     if news.restored.read().count() > 0 {

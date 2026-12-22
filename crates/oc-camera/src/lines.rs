@@ -354,34 +354,25 @@ pub fn about(sight: Sight) -> (&'static [&'static str], &'static [&'static str])
             &["Just another day on {place}.", "They do this every time I go out."],
             &["How are you THIS close?", "Zoom out! Run! Then zoom in again!", "My mother drives like that."],
         ),
-        Sight::Lightning => (
-            &["Got it!", "One in a million. I took a million."],
-            &["Wow. And also: go inside.", "I blinked at the same time. This helps."],
-        ),
+        Sight::Lightning => {
+            (&["Got it!", "One in a million. I took a million."], &["Wow. And also: go inside.", "I blinked at the same time. This helps."])
+        }
         Sight::Fire => (
             &["Warm evening on {place}.", "Somebody call somebody."],
             &["Step back! Further! Nice light though.", "I hope everybody got out. And the plants."],
         ),
-        Sight::Police => (
-            &["Blue is my colour.", "Not for me this time."],
-            &["What did you do?", "The light suits {place}."],
-        ),
-        Sight::Flyer => (
-            &["Going up.", "Not a bird."],
-            &["I heard that one through two pillows.", "Wave! They like that."],
-        ),
-        Sight::Wreck => (
-            &["Needs a little polish.", "Runs on memories."],
-            &["I had one like that. Exactly like that.", "Is the radio for sale?"],
-        ),
+        Sight::Police => (&["Blue is my colour.", "Not for me this time."], &["What did you do?", "The light suits {place}."]),
+        Sight::Flyer => (&["Going up.", "Not a bird."], &["I heard that one through two pillows.", "Wave! They like that."]),
+        Sight::Wreck => {
+            (&["Needs a little polish.", "Runs on memories."], &["I had one like that. Exactly like that.", "Is the radio for sale?"])
+        }
         Sight::High => (
             &["You can see my rent from here.", "The lift was broken. Worth it."],
             &["My knees went soft looking at this.", "I can see my washing!"],
         ),
-        Sight::Sunrise => (
-            &["Up before the pigeons.", "The good hour."],
-            &["So that is what mornings are for.", "I will see this one at noon."],
-        ),
+        Sight::Sunrise => {
+            (&["Up before the pigeons.", "The good hour."], &["So that is what mornings are for.", "I will see this one at noon."])
+        }
         Sight::Sunset => (
             &["No filter. Well.", "The sky over {place} worked late."],
             &["I was looking at my shoes. Thank you.", "Framed. In my heart. Frames cost money."],
@@ -390,10 +381,7 @@ pub fn about(sight: Sight) -> (&'static [&'static str], &'static [&'static str])
             &["Everybody came.", "Find the one who is not on the phone."],
             &["I am behind the tall one!", "What are they queueing for? I want it."],
         ),
-        Sight::Boat => (
-            &["Floats. So far.", "Quay life."],
-            &["I get seasick from pictures.", "That boat has seen things. Mostly water."],
-        ),
+        Sight::Boat => (&["Floats. So far.", "Quay life."], &["I get seasick from pictures.", "That boat has seen things. Mostly water."]),
         Sight::Own => (
             &["Me, being here.", "They said show your good side. This is the only one."],
             &["You look like your own lawyer.", "Coat of the week.", "I sat behind you on the bus once."],
@@ -406,14 +394,8 @@ pub fn about(sight: Sight) -> (&'static [&'static str], &'static [&'static str])
             &["Parked with confidence.", "Not mine. Yet."],
             &["My cousin had one. It had my cousin, really.", "That colour is a decision."],
         ),
-        Sight::Fog => (
-            &["{place}, probably.", "Portrait of nothing much."],
-            &["My screen is clean, I checked twice.", "Deep."],
-        ),
-        Sight::Rain => (
-            &["Wet, but with style.", "{place} is having a bath."],
-            &["I can hear this picture.", "Your lens is crying."],
-        ),
+        Sight::Fog => (&["{place}, probably.", "Portrait of nothing much."], &["My screen is clean, I checked twice.", "Deep."]),
+        Sight::Rain => (&["Wet, but with style.", "{place} is having a bath."], &["I can hear this picture.", "Your lens is crying."]),
         Sight::Night => (
             &["The city, with the lights left on.", "Late, but so is everybody."],
             &["Go to bed. After one more.", "I think that window is mine. Hello!"],
@@ -464,12 +446,9 @@ impl Temper {
                 "Your arm must be tired. Rest it.",
                 "One heart from me: no hearts.",
             ],
-            Temper::Busy => &[
-                "Not now, I am late.",
-                "If this is a survey: no.",
-                "I am walking here. Film faster.",
-                "Two seconds. That is all you get.",
-            ],
+            Temper::Busy => {
+                &["Not now, I am late.", "If this is a survey: no.", "I am walking here. Film faster.", "Two seconds. That is all you get."]
+            }
             Temper::Vain => &[
                 "From the left. My left.",
                 "Wait. Chin. Now.",

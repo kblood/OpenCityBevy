@@ -9,6 +9,7 @@ use crate::{
     view::{ICONS, Icon, Mark, Search, draw_arrow, draw_icon, draw_route, draw_search, sixteenth},
 };
 use glam::Vec2;
+use std::{fmt, sync::Arc};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
@@ -45,6 +46,8 @@ pub enum Do {
     Quit,
     /// Settings or controls changed: write the file.
     Changed,
+    /// The free camera, while the game stands still.
+    Photo,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,6 +81,7 @@ enum Item {
     Back,
     Resume,
     Map,
+    Photo,
     Save,
     Settings,
     Controls,
@@ -136,6 +140,29 @@ pub struct Row {
     pub warn: bool,
 }
 
+/// A picture over the rows, such as a photo on the phone.
+#[derive(Clone, Default)]
+pub struct Pictured {
+    /// Another number for another picture.
+    pub stamp: u64,
+    pub width: u32,
+    pub height: u32,
+    /// Three bytes a dot, from the top left.
+    pub rgb: Arc<[u8]>,
+    /// As large as it goes.
+    pub large: bool,
+}
+impl PartialEq for Pictured {
+    fn eq(&self, o: &Pictured) -> bool {
+        (self.stamp, self.large, self.width, self.height) == (o.stamp, o.large, o.width, o.height)
+    }
+}
+impl fmt::Debug for Pictured {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "Pictured({}, {} x {}, large: {})", self.stamp, self.width, self.height, self.large)
+    }
+}
+
 /// A list on a panel. Also what other systems' menus are drawn as.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Sheet {
@@ -149,6 +176,7 @@ pub struct Sheet {
     pub note: String,
     pub hint: String,
     pub look: Look,
+    pub picture: Option<Pictured>,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Look {
@@ -181,6 +209,9 @@ impl Default for Pages {
     }
 }
 
+/// The row of photo mode in the pause menu.
+const PHOTO: usize = 2;
+
 impl Pages {
     pub fn open(&self) -> Option<Page> {
         self.stack.last().map(|s| s.0)
@@ -188,6 +219,11 @@ impl Pages {
     pub fn show(&mut self, page: Page) {
         self.note.clear();
         self.stack.push((page, 0));
+    }
+    /// The pause menu again, where photo mode was chosen.
+    pub fn after_photo(&mut self) {
+        self.show(Page::Pause);
+        self.point(PHOTO, None);
     }
     pub fn close_all(&mut self) {
         self.stack.clear();
@@ -198,7 +234,17 @@ impl Pages {
     fn items(&self, page: Page, desk: &Desk) -> Vec<Item> {
         match page {
             Page::Title => vec![Item::Continue, Item::NewGame, Item::Load, Item::Settings, Item::Controls, Item::Quit],
-            Page::Pause => vec![Item::Resume, Item::Map, Item::Save, Item::Load, Item::Settings, Item::Controls, Item::ToTitle, Item::Quit],
+            Page::Pause => vec![
+                Item::Resume,
+                Item::Map,
+                Item::Photo,
+                Item::Save,
+                Item::Load,
+                Item::Settings,
+                Item::Controls,
+                Item::ToTitle,
+                Item::Quit,
+            ],
             Page::Load => (0..desk.saves.len()).map(Item::Slot).chain([Item::Back]).collect(),
             Page::Settings => SETS.iter().map(|s| Item::Set(*s)).chain([Item::Defaults, Item::Back]).collect(),
             Page::Controls => {
@@ -227,6 +273,7 @@ impl Pages {
             Item::Back => plain("Back"),
             Item::Resume => plain("Resume"),
             Item::Map => plain("Map"),
+            Item::Photo => plain("Photo mode"),
             Item::Save => Row { greyed: !desk.no_save.is_empty(), ..plain("Save game") },
             Item::Settings => plain("Settings"),
             Item::Controls => plain("Controls"),
@@ -267,6 +314,7 @@ impl Pages {
         }
         match item {
             Some(Item::Continue) if !desk.saves.iter().any(|s| s.good) => "No saved game yet.".into(),
+            Some(Item::Photo) => "The city stands still for your picture.".into(),
             Some(Item::Save) => desk.no_save.into(),
             Some(Item::Set(Set::Wobble)) => "How much corners snap to the picture's dots.".into(),
             Some(Item::Set(Set::Calm)) => "Less shaking, blinking and wobble.".into(),
@@ -305,6 +353,7 @@ impl Pages {
             note: self.note(items.get(chosen), desk),
             hint: hint.into(),
             look: if page == Page::Title { Look::Title } else { Look::Panel },
+            picture: None,
         })
     }
 
@@ -373,6 +422,10 @@ impl Pages {
                     Item::Resume => {
                         self.close_all();
                         Some(Do::Resume)
+                    }
+                    Item::Photo => {
+                        self.close_all();
+                        Some(Do::Photo)
                     }
                     Item::Save => {
                         self.note = "Saved.".into();
@@ -517,10 +570,40 @@ pub struct SheetPlaces {
     /// The first row shown, and the places of those that fit.
     pub first: usize,
     pub rows: Vec<Area>,
+    /// Nothing wide without one.
+    pub picture: Area,
     pub note: Area,
     pub hint: Area,
     /// Left edges of the keys and pad columns.
     pub columns: [i32; 2],
+}
+
+impl Pictured {
+    /// Fills an area; every dot is the mean of what lies under it.
+    fn draw(&self, c: &mut Canvas, a: Area) {
+        let (w, h) = (self.width as usize, self.height as usize);
+        if w == 0 || h == 0 || self.rgb.len() < w * h * 3 {
+            return;
+        }
+        let span = |i: i32, of: i32, all: usize| {
+            let from = i as usize * all / of as usize;
+            from..((i as usize + 1) * all / of as usize).max(from + 1).min(all)
+        };
+        for y in 0..a.h {
+            for x in 0..a.w {
+                let (mut sum, mut n) = ([0u32; 3], 0);
+                for v in span(y, a.h, h) {
+                    for u in span(x, a.w, w) {
+                        let at = (v * w + u) * 3;
+                        (0..3).for_each(|k| sum[k] += u32::from(self.rgb[at + k]));
+                        n += 1;
+                    }
+                }
+                let [r, g, b] = sum.map(|s| (s / n) as u8);
+                c.dot(a.x + x, a.y + y, [r, g, b, 255]);
+            }
+        }
+    }
 }
 
 impl Sheet {
@@ -529,6 +612,8 @@ impl Sheet {
         let wide = match (title_look, self.rows.iter().any(|r| !r.third.is_empty())) {
             (true, _) => 170,
             (false, true) => 300,
+            // A large picture may be as wide as the screen.
+            (false, false) if self.picture.as_ref().is_some_and(|p| p.large) => 520,
             (false, false) => 240,
         }
         .min(w - 8);
@@ -536,20 +621,35 @@ impl Sheet {
         let note = if self.note.is_empty() { 0 } else { wrap(&self.note, wide - 12).len().min(3) as i32 * LINE + 3 };
         let hint = if self.hint.is_empty() { 0 } else { LINE + 2 };
         let top = if title_look { h * 45 / 100 } else { 4 };
-        let room = ((h - 4 - top - head - note - hint - 6) / ROW).max(1);
+        // A picture keeps its shape, and leaves room for some rows unless it is to be large.
+        let free = h - 4 - top - head - note - hint - 6;
+        let (across, down) = self.picture.as_ref().map_or((0, 0), |p| {
+            let high = match (p.large, h) {
+                (true, _) => free - self.rows.len().min(1) as i32 * ROW - 4,
+                (false, ..240) => 54,
+                (false, ..300) => 72,
+                _ => 108,
+            };
+            let (wide_, high_) = (p.width.max(1) as i32, p.height.max(1) as i32);
+            let high = high.min((wide - 12) * high_ / wide_).max(1);
+            (high * wide_ / high_, high)
+        });
+        let above = if down > 0 { down + 4 } else { 0 };
+        let room = ((free - above) / ROW).max(1);
         let shown = room.min(self.rows.len() as i32);
-        let tall = head + shown * ROW + note + hint + 6;
+        let tall = head + above + shown * ROW + note + hint + 6;
         let y = if title_look { top } else { (h - tall) / 2 };
         let panel = Area::new((w - wide) / 2, y, wide, tall);
         // The chosen row stays in the middle of a long list.
         let first = (self.chosen as i32 - shown / 2).clamp(0, (self.rows.len() as i32 - shown).max(0));
-        let rows = (0..shown).map(|i| Area::new(panel.x + 4, y + head + 2 + i * ROW, wide - 8, ROW)).collect();
-        let after = y + head + 2 + shown * ROW;
+        let rows = (0..shown).map(|i| Area::new(panel.x + 4, y + head + above + 2 + i * ROW, wide - 8, ROW)).collect();
+        let after = y + head + above + 2 + shown * ROW;
         SheetPlaces {
             panel,
             title: Area::new(panel.x + 4, y + 3, wide - 8, head - 4),
             first: first as usize,
             rows,
+            picture: Area::new(panel.x + (wide - across) / 2, y + head + 1, across, down),
             note: Area::new(panel.x + 6, after + 2, wide - 12, note),
             hint: Area::new(panel.x + 6, after + note + 2, wide - 12, hint),
             columns: [panel.x + wide * 46 / 100, panel.x + wide * 76 / 100],
@@ -596,6 +696,10 @@ impl Sheet {
         }
         if !self.cash.is_empty() {
             c.text(p.title.x + p.title.w - 2 - width(&self.cash), p.title.y + 3, &self.cash, 1, WHITE);
+        }
+        if let Some(picture) = &self.picture {
+            c.frame(Area::new(p.picture.x - 1, p.picture.y - 1, p.picture.w + 2, p.picture.h + 2), FAINT);
+            picture.draw(c, p.picture);
         }
         for (i, a) in p.rows.iter().enumerate() {
             let n = p.first + i;

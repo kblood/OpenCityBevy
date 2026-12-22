@@ -218,11 +218,8 @@ fn tell(
     if *shown != Some(now) {
         *shown = Some(now);
         let kept = format!("{} / {}", desk.album.len(), crate::album::MOST);
-        let why = if seated {
-            Some("Not at the wheel. Get out first.")
-        } else {
-            busy.0.then_some("You need your hands for something else.")
-        };
+        let why =
+            if seated { Some("Not at the wheel. Get out first.") } else { busy.0.then_some("You need your hands for something else.") };
         let row = |id, name, right: String, note: &str| AppRow { id, name, right, note: note.into(), why: None };
         let unread = if desk.feed.unread > 0 { format!("{} new", desk.feed.unread) } else { String::new() };
         let note = desk.feed.posts.front().map_or("What the city talks about.".into(), |p| format!("{}: {}", p.who, p.text));

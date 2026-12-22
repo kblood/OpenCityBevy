@@ -7,7 +7,10 @@ use std::{collections::BTreeMap, path::PathBuf};
 /// What lies round the city, for both maps. **Core** puts it together from the water, the aircraft and the army. The map is drawn anew
 /// when it changes.
 pub use crate::city_map::{Chart, Ground, Patch, Stroke};
-pub use crate::{pages::SaveSlot, settings::Settings};
+pub use crate::{
+    pages::{Pictured, SaveSlot},
+    settings::Settings,
+};
 
 /// The HUD's picture. The handle stays the same for the whole run. **Core** sets `size` and `dot` whenever its low-resolution
 /// picture changes, and lays the image over the window from the top left, `dot` window pixels a dot, without smoothing.
@@ -126,3 +129,50 @@ pub struct Instruments {
 /// The player's last press came from a pad. Written here; **combat** wants more help with aiming then, and prompts name buttons.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct OnPad(pub bool);
+
+/// A picture over the rows of the open menu, such as a photo on the phone. Shown only while the menu is `owner`'s. **Core** passes it
+/// on from the camera.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct MenuPicture {
+    pub owner: String,
+    pub shown: Option<Pictured>,
+}
+
+/// The player looks through a camera: this stands round the picture instead of everything else. **Core** passes it on from the camera.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Finder(pub Option<Framed>);
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Framed {
+    pub title: String,
+    pub right: String,
+    pub rows: Vec<(String, String)>,
+    pub chosen: usize,
+    /// With the keyboard, and with the pad. `{id}` stands for the key of that name.
+    pub hint: [String; 2],
+    pub note: String,
+    /// 0 to 4.
+    pub flash: u8,
+    pub bare: bool,
+}
+
+/// Photo mode, from the pause menu: the world stands still and these keys move a free camera. Written here in `Phase::Input`; **core**
+/// passes them on to the camera, which answers with [`Finder`].
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct PhotoMode {
+    pub on: bool,
+    /// Right, and ahead.
+    pub go: Vec2,
+    pub up: f32,
+    /// Radians: right, and up.
+    pub look: Vec2,
+    pub fast: bool,
+    /// Steps of the wheel, forward is nearer.
+    pub wheel: i32,
+    pub row: i32,
+    /// The chosen row's value: the key is held, or was pressed this frame.
+    pub held: i32,
+    pub tap: i32,
+    pub shoot: bool,
+    pub hide: bool,
+    pub reset: bool,
+}

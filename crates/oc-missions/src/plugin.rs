@@ -60,6 +60,7 @@ impl Plugin for MissionsPlugin {
             .init_resource::<Unarmed>();
         app.add_message::<DepotAlarm>().init_resource::<DepotRules>().init_resource::<StoryEnd>();
         app.add_message::<StartAt>().init_resource::<Step>();
+        app.add_message::<AppOpened>().add_message::<BackToPhone>().init_resource::<PhoneApps>();
         let waiting = |town: Option<Res<Town>>, desk: Option<Res<Desk>>| town.is_some() && desk.is_none();
         let ready = |town: Option<Res<Town>>, desk: Option<Res<Desk>>| town.is_some() && desk.is_some();
         app.add_systems(Update, open.in_set(Phase::Think).run_if(waiting));

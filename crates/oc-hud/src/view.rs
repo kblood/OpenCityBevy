@@ -551,7 +551,7 @@ fn draw_goal(c: &mut Canvas, a: Area, g: &GoalShown) {
     }
 }
 
-fn draw_notice(c: &mut Canvas, a: Area, n: &NoticeShown) {
+pub(crate) fn draw_notice(c: &mut Canvas, a: Area, n: &NoticeShown) {
     if n.text.is_empty() {
         return;
     }
@@ -655,7 +655,7 @@ fn draw_prompt(c: &mut Canvas, a: Area, text: &str) {
     c.text(x + 4, a.y + 4, &text, 1, WHITE);
 }
 
-fn draw_line(c: &mut Canvas, a: Area, l: &LineShown) {
+pub(crate) fn draw_line(c: &mut Canvas, a: Area, l: &LineShown) {
     if l.text.is_empty() {
         return;
     }

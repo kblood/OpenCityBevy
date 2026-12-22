@@ -149,10 +149,9 @@ impl App {
                 let Some(post) = f.feed.posts.iter().find(|p| p.id == id) else { return Vec::new() };
                 let what = if post.picture == Picture::None { "Only words" } else { "Look at the picture" };
                 let mut rows = vec![Row { right: count(post.hearts_at(f.now), "heart"), ..row(LOOK, what) }];
-                rows.extend(post.answers_at(f.now).enumerate().map(|(n, a)| Row {
-                    right: "answers".into(),
-                    ..row(ANSWER + n as u32, a.1)
-                }));
+                rows.extend(
+                    post.answers_at(f.now).enumerate().map(|(n, a)| Row { right: "answers".into(), ..row(ANSWER + n as u32, a.1) }),
+                );
                 rows
             }
         }

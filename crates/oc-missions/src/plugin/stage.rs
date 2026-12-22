@@ -8,8 +8,8 @@ use crate::{
     run::{line_seconds, parts},
     sea,
     wants::{
-        DepotRules, Douse, Hideouts, Ignite, Noticed, PlaceThing, RadioNews, Reserve, Ring, Rings, SetAlarm, SetTruce, SetWanted, Step,
-        StoryEnd, Unarmed, Unreserve,
+        AppOpened, BackToPhone, DepotRules, Douse, Hideouts, Ignite, Noticed, PhoneApps, PlaceThing, RadioNews, Reserve, Ring, Rings,
+        SetAlarm, SetTruce, SetWanted, Step, StoryEnd, Unarmed, Unreserve,
     },
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
@@ -40,6 +40,7 @@ pub struct Stage<'w, 's> {
     pub end: ResMut<'w, StoryEnd>,
     pub step: ResMut<'w, Step>,
     pub hideouts: Res<'w, Hideouts>,
+    pub apps: Res<'w, PhoneApps>,
 
     pub bodies: Query<'w, 's, Bodies>,
     pub vehicles: Query<'w, 's, &'static mut Vehicle>,
@@ -62,6 +63,8 @@ pub struct Stage<'w, 's> {
     pub effect: MessageWriter<'w, Effect>,
     pub crime: MessageWriter<'w, Crime>,
     pub save: MessageWriter<'w, SaveRequest>,
+    pub opened: MessageWriter<'w, AppOpened>,
+    pub back: MessageReader<'w, 's, BackToPhone>,
     pub started: MessageWriter<'w, MissionStarted>,
     pub ended: MessageWriter<'w, MissionEnded>,
     pub heat: MessageWriter<'w, SetWanted>,
