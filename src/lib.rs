@@ -1,10 +1,12 @@
 pub mod blinkers;
+pub mod boom;
 pub mod bot;
 pub mod car;
 pub mod citymesh;
 pub mod core;
 pub mod doors;
 pub mod dress;
+pub mod face;
 pub mod farewell;
 pub mod faults;
 pub mod game;

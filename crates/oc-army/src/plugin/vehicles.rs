@@ -172,14 +172,18 @@ pub fn command(
                 Task::Block => {
                     // A roadblock is of no use against somebody out on the water.
                     let wet = p.spot.y < crate::SEA / 2.0;
-                    if !wet && super::extras::block_road(&mut commands, &mut out, p, &town.solids, view, group.vehicles, now) {
-                        out.radio(group.words);
-                        p.hunt.sent();
-                        p.column = (0, None);
-                    } else if now - since > if wet { TRIES / 4.0 } else { TRIES } {
-                        p.hunt.sent();
-                        p.column = (0, None);
+                    let set = if wet {
+                        Err("the player is in the water".into())
+                    } else {
+                        super::extras::block_road(&mut commands, &mut out, p, &town.solids, view, group.vehicles, now)
+                    };
+                    match set {
+                        Ok(()) => out.radio(group.words),
+                        Err(why) if now - since > if wet { TRIES / 4.0 } else { TRIES } => info!("no roadblock in this hunt: {why}"),
+                        Err(_) => return,
                     }
+                    p.hunt.sent();
+                    p.column = (0, None);
                 }
                 Task::Fly => {
                     super::extras::take_off(&mut commands, p, &town.solids, view, here);

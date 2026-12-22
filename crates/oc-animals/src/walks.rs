@@ -8,6 +8,7 @@ use crate::{
     wants::{Din, Hero, Leg, News, Order, Senses, Told},
 };
 use glam::{Vec2, Vec3};
+use oc_beasts::four::joint::NECK_TOP;
 
 pub const MOST: usize = 2;
 const GONE: f32 = 105.0;
@@ -66,7 +67,8 @@ impl Walk {
         let (at, _, up) = self.person?;
         let near = flat(at).distance(flat(self.dog.at)) < LEAD + 0.8;
         let hand = at + Vec3::Y * 0.85 + lift(ahead(self.dog.yaw) * 0.1, 0.0);
-        let neck = self.dog.at + lift(ahead(self.dog.yaw) * 0.26, 0.52) * self.dog.size;
+        let collar = self.dog.breed()?.model.joints[NECK_TOP].place;
+        let neck = self.dog.at + lift(ahead(self.dog.yaw) * collar.z, collar.y) * self.dog.size;
         (near && up && !matches!(self.heel, Heel::Stunned(_))).then_some((hand, neck))
     }
 }
@@ -190,7 +192,7 @@ impl Walks {
                 Din::Horn | Din::Siren if w.bark > 0.0 => {}
                 Din::Horn | Din::Siren => {
                     w.bark = self.luck.between(6.0, 10.0);
-                    told.sound("bark", w.dog.at, 0.8, self.luck.between(0.9, 1.1));
+                    told.sound("bark", w.dog.at, 0.8, self.luck.between(0.9, 1.1) * w.dog.voice());
                     w.dog.pose = Pose::Call;
                 }
                 _ => {
@@ -217,7 +219,7 @@ impl Walks {
     pub fn shot(&mut self, from: Vec3, to: Vec3, told: &mut Told) -> bool {
         let mut touched = false;
         for w in &mut self.list {
-            if off_line(w.dog.middle(), from, to) < w.dog.kind.girth().0 {
+            if off_line(w.dog.middle(), from, to) < w.dog.girth().0 {
                 w.knock((to - from).normalize_or_zero() * 2.0, self.luck.between(12.0, 18.0), told);
                 free(w, told);
                 touched = true;
@@ -295,7 +297,7 @@ fn free(w: &mut Walk, told: &mut Told) {
 impl Walk {
     fn knock(&mut self, push: Vec3, seconds: f32, told: &mut Told) {
         if !matches!(self.heel, Heel::Stunned(_)) {
-            told.sound("yelp", self.dog.at, 0.9, 1.0);
+            told.sound("yelp", self.dog.at, 0.9, self.dog.voice());
         }
         self.dog.velocity = push.clamp_length_max(7.0);
         self.heel = Heel::Stunned(seconds);

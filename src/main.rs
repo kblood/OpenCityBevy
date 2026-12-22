@@ -11,7 +11,7 @@ use bevy::{
     winit::WinitPlugin,
 };
 use oc_hud::wants::SettingsFile;
-use opencity_bevy::{bot, farewell, faults, game, headless, limit, play, smoke, stage, start, timetable, window_check};
+use opencity_bevy::{bot, face, farewell, faults, game, headless, limit, play, smoke, stage, start, timetable, window_check};
 use std::{path::PathBuf, process::ExitCode, time::Duration};
 
 fn main() -> ExitCode {
@@ -77,6 +77,7 @@ fn main() -> ExitCode {
             }),
             ..default()
         }));
+        app.add_plugins(face::FacePlugin);
     }
     let costs = |file: &PathBuf| std::fs::read_to_string(file).is_ok_and(|s| s.lines().any(|l| l.trim_start().starts_with("costs")));
     if !bare && script.as_ref().is_some_and(costs) {

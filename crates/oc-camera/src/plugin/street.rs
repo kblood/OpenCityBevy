@@ -54,6 +54,7 @@ impl Folk<'_, '_> {
                 _ if car.on_fire => Thing::Burning,
                 _ if car.shape <= 0.02 => Thing::Wreck,
                 Some(OffRoad::Boat) => Thing::Boat,
+                Some(OffRoad::Horse) => Thing::Animal,
                 Some(OffRoad::Aircraft) if body.at.y > 5.0 => Thing::Flyer,
                 _ if car.siren || car.keeper == Keeper::Police && car.seats[0].is_some() => Thing::Police,
                 _ => Thing::Car,

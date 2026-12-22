@@ -8,7 +8,7 @@ use crate::{
     wants::Pickup,
     weapons::Weapon,
 };
-use oc_contract::Owner;
+use oc_contract::{Owner, TakeWeapon};
 use serde::{Deserialize, Serialize};
 
 const NAME: &str = "combat";
@@ -60,6 +60,15 @@ pub fn give(clock: Res<Clock>, mut gifts: MessageReader<GiveWeapon>, mut folk: F
                     warn!("no weapon called {weapon}");
                 }
             }
+        }
+    }
+}
+
+/// Answers [`TakeWeapon`]: a loan goes back.
+pub fn take(mut back: MessageReader<TakeWeapon>, mut folk: Folk) {
+    for b in back.read() {
+        if let Ok(mut p) = folk.get_mut(b.who) {
+            p.fight.arms.part_with(b.weapon);
         }
     }
 }

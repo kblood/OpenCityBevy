@@ -178,6 +178,17 @@ pub struct Leg {
     pub next: Vec<u32>,
 }
 
+/// A box somebody builds, solid or not.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Block {
+    pub centre: Vec3,
+    pub size: Vec3,
+    pub yaw: f32,
+    /// 0xRRGGBB.
+    pub colour: u32,
+    pub solid: bool,
+}
+
 #[cfg(feature = "game")]
 mod resources {
     use super::*;
@@ -200,6 +211,25 @@ mod resources {
     /// What is solid of the animals now, by number. The game puts it among the city's solids.
     #[derive(Resource, Clone, Default)]
     pub struct Bulk(pub Vec<(u32, Obb)>);
+
+    /// Boxes the game builds, drawn and solid.
+    #[derive(Message, Clone, Debug)]
+    pub struct Blocks {
+        pub key: String,
+        pub blocks: Vec<Block>,
+    }
+
+    /// The doors of the player's homes, written by the game: there the player's dog waits.
+    #[derive(Resource, Clone, Debug, Default, PartialEq)]
+    pub struct HomeDoors(pub Vec<crate::own::Door>);
+
+    /// The car in which the player sits, and a free seat in it as seen from the car; written by the game.
+    #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+    pub struct Seat(pub Option<(Entity, Vec3)>);
+
+    /// The lamp over the shelter's door, while it burns. The game lights the ground under it.
+    #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+    pub struct Lantern(pub Option<Vec3>);
 
     /// The one mesh with all animals. The game gives it its material.
     #[derive(Component, Clone, Copy, Debug)]

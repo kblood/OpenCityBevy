@@ -13,7 +13,6 @@ use crate::{
     wants::{Din, Hero, Leg, Senses, Told},
 };
 use glam::Vec3;
-use oc_city::collide::Obb;
 
 pub const STEP: f32 = 1.0 / 30.0;
 /// Steps between two looks at who comes and who goes.
@@ -29,6 +28,8 @@ pub struct Fauna {
     pub lake: Lake,
     pub signs: Vec<Sign>,
     pub places: Places,
+    /// The last shot hit a cat or a dog: somebody's.
+    pub tame: bool,
     /// Time not yet stepped.
     owed: f32,
     tick: u32,
@@ -51,6 +52,7 @@ impl Fauna {
             lake: Lake::new(seed ^ 0xA11),
             signs,
             places,
+            tame: false,
             owed: 0.0,
             tick: 0,
             seen_from: None,
@@ -74,7 +76,7 @@ impl Fauna {
             self.pets.step(s, &self.places, told, STEP);
             self.walks.step(s, told, STEP);
             self.bay.step(s, told, STEP);
-            self.lake.step(s, told, STEP);
+            self.lake.step(s, STEP);
         }
     }
 
@@ -107,17 +109,15 @@ impl Fauna {
             self.pets.shot(from, to, told),
             self.walks.shot(from, to, told),
             self.bay.shot(from, to, told),
-            self.lake.shot(from, to, told),
+            self.lake.shot(from, to),
         ];
+        self.tame = hits[1] || hits[2];
         hits.contains(&true)
     }
 
     /// A fist, a bat or a knife that ends at a place.
     pub fn blow(&mut self, at: Vec3, reach: f32, told: &mut Told) -> bool {
-        self.pets.blow(at, reach, told)
-            || self.walks.blow(at, reach, told)
-            || self.lake.blow(at, reach, told)
-            || self.bay.blow(at, reach, told)
+        self.pets.blow(at, reach, told) || self.walks.blow(at, reach, told) || self.lake.blow(at, reach) || self.bay.blow(at, reach, told)
     }
 
     /// What the player may do with the animal beside them.
@@ -134,11 +134,6 @@ impl Fauna {
         } else {
             self.walks.stroke(hero, told);
         }
-    }
-
-    /// What is solid of them now.
-    pub fn bulk(&self) -> impl Iterator<Item = Obb> {
-        self.lake.bulk()
     }
 
     pub fn draw(&self, shapes: &Shapes, eye: &Eye, out: &mut Batch) {

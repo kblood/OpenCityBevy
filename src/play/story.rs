@@ -175,6 +175,19 @@ impl Told {
                     (t > number(1, 60.0)).then_some(false)
                 }
             }
+            // Behind the broken-down car, against it with the key held, until it is over.
+            "push" => {
+                let rear = |c: &Wagon| flat(c.at) - Vec2::new(c.yaw.sin(), c.yaw.cos()) * 3.1;
+                let mark = w.blips.0.get("encounters/now").map_or(w.at(), |b| flat(b.at));
+                if let Some(car) = w.cars.iter().min_by(|a, b| rear(a).distance(mark).total_cmp(&rear(b).distance(mark))) {
+                    let off = play.look(w, hands, car.at + Vec3::Y);
+                    hands.keys.push(KeyCode::KeyE);
+                    if off < 0.4 {
+                        hands.keys.push(KeyCode::KeyW);
+                    }
+                }
+                if self.met.is_empty() { Some(true) } else { (t > number(1, 30.0)).then_some(false) }
+            }
             "again" => {
                 if first {
                     self.began.clear();
@@ -248,7 +261,7 @@ impl Told {
                     hands.keys.push(if way.y > 0.0 { KeyCode::Space } else { KeyCode::KeyC });
                 }
                 let level = to.y > -4.0 || way.y.abs() < 1.5;
-                if way.xz().length() < number(4, 2.0) && level { Some(true) } else { (t > 90.0).then_some(false) }
+                if way.xz().length() < number(4, 2.0) && level { Some(true) } else { (t > number(5, 90.0)).then_some(false) }
             }
             "board" => self.board(play, w, hands, word(1), number(2, 45.0)),
             // After somebody who may not notice: near enough not to lose them, too far off to be seen.

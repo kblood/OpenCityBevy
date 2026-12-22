@@ -1,0 +1,45 @@
+# Sunniva Drake: A Hundred and Nine Steps: a lens of glass by boat to Gannet Light, up the tower, and what the doorstep has to do with it.
+wait 2
+tap backspace 3
+weather clear
+hour 9
+guard
+place 597 345 90
+wait 3
+shot sunniva-found
+mission a-hundred-and-nine-steps
+wait 2
+shot sunniva-scene
+tap e
+reach 6 supply boat
+place 658 326 45
+board harbour_rib 40
+reach 6 well out
+sail 800 -150 14
+reach 5 bring the lens
+shot sunniva-sea
+sail 990 -600 16
+sail 1012 -640 7 stop
+reach 12 carry the lens
+shot sunniva-dock
+out
+put 1094 22.9 -641.7 0
+wait 2
+shot sunniva-light
+reach 16 go down
+put 1088 2.7 -637 60
+wait 2
+shot sunniva-foot
+tap e
+won 20
+wait 3
+shot sunniva-paid
+state
+# The skippers' watch, once the light is turned by hand. Another mission is only begun so that this choice counts as made.
+mission lesson-one fog-duty/by-hand
+wait 1
+put 1088 2.7 -640 0
+wait 3
+face 1087.5 3.6 -632 1
+shot sunniva-watch
+state

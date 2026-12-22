@@ -20,8 +20,8 @@ shot 03-lifeguard
 place 622 -262 90
 wait 3
 shot 04-towels
-# Close to the water, with the net and the parasols behind the camera.
-place 644 -251 90
+# In the water with them: from the sand their heads are only dots.
+place 663 -259 113
 wait 3
 shot 05-swimmers
 costs 6 citylife

@@ -168,6 +168,7 @@ pub fn notice(
     let begin = calls.step(&passers, now, |what, eye| line(&town.solids, eye + Vec3::Y * 1.6, what + Vec3::Y * 0.8));
     let ear = view.map(|v| v.eye);
     for (who, need) in begin {
+        info!("{now:.1} somebody phones: {need:?}");
         let at = passers.iter().find(|p| p.who == who).map(|p| p.at);
         if at.zip(ear).is_some_and(|(a, e)| a.distance(e) < 22.0) {
             let text = match need {

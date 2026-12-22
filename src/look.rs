@@ -99,6 +99,8 @@ pub enum Layer {
     Goods,
     Bottles,
     Gear,
+    /// Steel under a car: seams, dirt and rust, 32 texels a metre.
+    Underside,
     /// 4 x 4 pictures with holes: lids, stains, cracks, grilles. See [`cell`].
     Decal,
     /// 4 x 4 posters.
@@ -110,6 +112,7 @@ pub enum Layer {
 /// One texture tile covers this many metres.
 pub const TILE: f32 = 8.0;
 const N: usize = 128;
+const _: () = assert!(N == oc_bodywork::underside::TEXELS);
 
 // ---- material -----------------------------------------------------------------------------------------------------------
 
@@ -508,6 +511,10 @@ fn texel(layer: Layer, x: usize, y: usize) -> [f32; 4] {
                 _ => own(0x3a352f, 0.9),
             }
         }
+        Layer::Underside => {
+            let [r, g, b] = oc_bodywork::underside::texel(x, y);
+            [r, g, b, 1.0]
+        }
         Layer::Decal => decal(x / 32 + y / 32 * 4, x % 32, y % 32),
         Layer::Poster => poster(xi / 32 + yi / 32 * 4, x % 32, y % 32),
         Layer::Mural => mural(x, y),
@@ -804,6 +811,7 @@ const DRAWN: [Layer; Layer::Cars as usize] = [
     Layer::Goods,
     Layer::Bottles,
     Layer::Gear,
+    Layer::Underside,
     Layer::Decal,
     Layer::Poster,
     Layer::Mural,

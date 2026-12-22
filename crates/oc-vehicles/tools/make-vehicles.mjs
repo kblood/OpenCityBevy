@@ -338,6 +338,47 @@ const CARS = [
       ends(d, g, { headY: 0.9, tailY: 0.72, x0: 0.7, x1: 1.02, bumper: 0.2 });
     },
   },
+  {
+    // The farm's: small wheels in front and big ones behind, each as large as its hub is high. The game draws all four.
+    id: 'burdock_tractor', name: 'Burdock Tractor', size: [2.1, 2.62, 4.3], z: [-2.6, 1.7], belly: 0.36, wheelRadius: 0.42, rearHub: 0.8, track: 1.56, axles: [1.15, -1.05], base: 'paint',
+    seats: [[0.24, 0.86, -0.72], [-0.24, 0.86, -0.72]],
+    tuning: { massKg: 2600, wheelbaseM: 2.2, trackM: 1.56, centerM: [0, 0.8, -0.2], grip: 0.92, corneringStiffnessN: 60000, brakeN: 9000, handbrakeN: 9000, handbrakeGrip: 0.6, maxSteerRad: 0.78,
+      drag: 5.5, rollingN: 110, rearDrive: 1, finalDrive: 6.4, reverseRatio: 6.0, efficiency: 0.84, reverseLimitMps: 4, ratios: [5.2, 3.5, 2.4, 1.7, 1.2],
+      torqueCurve: [[600, 210], [1100, 330], [1700, 330], [2200, 260], [2600, 0]], launchRpm: 1000, shiftUpRpm: 2150, shiftDownRpm: 1000 },
+    build(mesh) {
+      // Bonnet with a sloped nose, the engine under it, the axle in front.
+      mesh.box([-0.34, 0.86, 0.3], [0.34, 1.42, 1.3], null);
+      const nose = [[-0.34, 0.86, 1.3], [0.34, 0.86, 1.3], [0.34, 1.42, 1.3], [-0.34, 1.42, 1.3], [-0.3, 0.9, 1.68], [0.3, 0.9, 1.68], [0.3, 1.32, 1.68], [-0.3, 1.32, 1.68]];
+      for (const [a, b, c, d] of [[4, 5, 6, 7], [1, 2, 6, 5], [0, 4, 7, 3], [3, 7, 6, 2], [0, 1, 5, 4]]) mesh.quad(nose[a], nose[b], nose[c], nose[d]);
+      mesh.box([-0.24, 0.46, -1.2], [0.24, 0.86, 1.5], 'grey'); mesh.box([-0.66, 0.36, 1.06], [0.66, 0.5, 1.24], 'trim');
+      mesh.tube([-0.24, 1.42, 0.85], [-0.24, 2.05, 0.85], 0.045, 0.045, 6, 'metal'); mesh.tube([-0.24, 2.05, 0.85], [-0.24, 2.2, 0.8], 0.06, 0.05, 6, 'trim');
+      // The floor, the bench for two, the wheel, and a roof on four posts.
+      mesh.box([-0.56, 0.72, -1.35], [0.56, 0.86, 0.3], 'trim'); mesh.box([-0.5, 0.86, -1.1], [0.5, 1.1, -0.62], 'black'); mesh.box([-0.5, 1.1, -1.18], [0.5, 1.5, -1.06], 'black');
+      mesh.tube([0.24, 1.2, 0.3], [0.24, 1.42, 0.02], 0.03, 0.03, 5, 'trim'); mesh.tube([0.24, 1.4, 0.03], [0.24, 1.43, 0.0], 0.19, 0.19, 9, 'black');
+      for (const x of [-0.54, 0.54]) for (const z of [-1.22, 0.26]) mesh.box([x - 0.035, 0.86, z - 0.035], [x + 0.035, 2.5, z + 0.035], 'trim', ['+y', '-y']);
+      mesh.box([-0.68, 2.5, -1.36], [0.68, 2.62, 0.42], 'white');
+      mesh.box([-0.52, 1.42, 0.25], [0.52, 1.46, 0.3], 'trim'); mesh.box([-0.52, 0.86, -1.26], [0.52, 1.3, -1.2], null);
+      for (const x of [-1, 1]) {
+        const side = (a, b) => [Math.min(x * a, x * b), Math.max(x * a, x * b)];
+        // Mudguards with a lamp each, and a step.
+        const [m0, m1] = side(0.56, 1.03);
+        mesh.box([m0, 1.64, -1.5], [m1, 1.7, -0.6], null); mesh.quad([m0, 1.7, -0.6], [m0, 1.4, -0.24], [m1, 1.4, -0.24], [m1, 1.7, -0.6]); mesh.quad([m1, 1.64, -0.6], [m1, 1.34, -0.24], [m0, 1.34, -0.24], [m0, 1.64, -0.6], 'trim');
+        mesh.box([x * 0.92 - 0.08, 1.7, -0.7], [x * 0.92 + 0.08, 1.82, -0.6], 'amber'); mesh.box([x * 0.92 - 0.08, 1.54, -1.54], [x * 0.92 + 0.08, 1.64, -1.5], 'tail');
+        mesh.box([x * 0.22 - 0.07, 1.06, 1.66], [x * 0.22 + 0.07, 1.2, 1.7], 'head'); mesh.box([x * 0.42 - 0.12, 0.5, -0.1], [x * 0.42 + 0.12, 0.54, 0.16], 'trim');
+        mesh.box([x * 0.42 - 0.03, 0.5, -2.05], [x * 0.42 + 0.03, 0.56, -1.2], 'metal');
+      }
+      mesh.box([-0.2, 0.92, 1.66], [0.2, 1.02, 1.695], 'black'); mesh.box([-0.3, 1.24, 1.66], [0.3, 1.3, 1.7], 'metal');
+      // The harrow it carries: two beams and their teeth.
+      for (const z of [-2.02, -2.5]) { mesh.box([-1.02, 0.46, z - 0.05], [1.02, 0.56, z + 0.05], 'orange'); for (let i = 0; i < 8; i++) { const px = -0.96 + i * 0.274 + (z < -2.3 ? 0 : 0.03); mesh.tube([px, 0.48, z], [px, 0.1, z - 0.07], 0.035, 0.012, 3, 'metal', false); } }
+      for (const px of [-0.8, 0, 0.8]) mesh.box([px - 0.04, 0.47, -2.5], [px + 0.04, 0.55, -2.02], 'orange');
+      mesh.tube([0, 1.1, -1.24], [0, 0.56, -2.3], 0.03, 0.03, 4, 'metal');
+    },
+    skin(d) {
+      // A pale stripe along the bonnet, and slits for air.
+      d.rect('side', 0.3, 1.26, 9, 1.33, 'white'); for (let i = 0; i < 4; i++) d.rect('side', 0.5 + i * 0.18, 0.96, 0.6 + i * 0.18, 1.2, 'trim');
+      d.rect('front', -0.26, 0.92, 0.26, 1.28, 'trim'); d.rect('back', -0.2, 1.0, 0.2, 1.16, 'plate');
+    },
+  },
 ];
 
 CARS.push(...moreCars({ loft, wells, window, ends, shade, C }));
@@ -348,7 +389,7 @@ function makeCar(car) {
   const x = car.track / 2, r = car.wheelRadius, [f, b] = car.axles;
   return { skin, triangles: mesh.triangles, out: {
     schema: 'opencity-bevy.car.v1', id: car.id, name: car.name, source: { made: 'crates/oc-vehicles/tools/make-vehicles.mjs', licence: 'MIT' }, size: car.size, z: car.z, belly: car.belly,
-    wheelRadius: r, wheels: [[-x, r, f], [x, r, f], [-x, r, b], [x, r, b]], engineGain: 1, tuning: car.tuning, ...(car.seats && { seats: car.seats }), vertices: mesh.triangles.flat() } };
+    wheelRadius: r, wheels: [[-x, r, f], [x, r, f], [-x, car.rearHub ?? r, b], [x, car.rearHub ?? r, b]], engineGain: 1, tuning: car.tuning, ...(car.seats && { seats: car.seats }), vertices: mesh.triangles.flat() } };
 }
 
 // ---- motorbikes ---------------------------------------------------------------------------------------------------------
@@ -457,7 +498,7 @@ function preview(items) {
 /** Plain wheels for the preview; the game draws its own. */
 function wheelsOf(car, skin) {
   const m = new Mesh((_, s) => () => [(66 + SWATCH.indexOf(s) * 4) / SIZE, 126 / SIZE]);
-  for (const [x, y, z] of car.wheels) { m.tube([x - 0.1, y, z], [x + 0.1, y, z], car.wheelRadius, car.wheelRadius, 12, 'black'); m.tube([x - 0.11, y, z], [x + 0.11, y, z], car.wheelRadius * 0.6, car.wheelRadius * 0.6, 10, 'metal'); }
+  for (const [x, y, z] of car.wheels) { m.tube([x - 0.1, y, z], [x + 0.1, y, z], y, y, 12, 'black'); m.tube([x - 0.11, y, z], [x + 0.11, y, z], y * 0.6, y * 0.6, 10, 'metal'); }
   return m.triangles;
 }
 /** Where drag and drive meet, m/s: the same sum the driving model makes. */

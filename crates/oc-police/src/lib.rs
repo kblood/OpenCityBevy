@@ -16,6 +16,7 @@ pub mod likeness;
 pub mod nav;
 pub mod officer;
 pub mod park;
+pub mod perch;
 pub mod places;
 pub mod roadblock;
 pub mod roads;

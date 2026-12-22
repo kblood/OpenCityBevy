@@ -170,10 +170,11 @@ fn what_hangs_in_the_air_is_left_out_and_is_there_again() {
     let part = world.spawn((Body::default(), Visibility::Inherited, ChildOf(heli))).id();
     let torch = world.spawn((Moves, Visibility::Inherited)).id();
     let unused = world.spawn((Moves, Visibility::Hidden)).id();
+    let [farm, zoo] = [world.spawn((FarmMesh, Visibility::Visible)).id(), world.spawn((ZooMesh, Visibility::Visible)).id()];
     let house = world.spawn(Visibility::Visible).id();
     let cast = world.spawn((Body::default(), Cast, Visibility::Visible)).id();
     let gone = world.spawn((Body::default(), Visibility::Visible)).id();
-    let all = [heli, part, torch, unused, house, cast];
+    let all = [heli, part, torch, unused, farm, zoo, house, cast];
     let seen = |app: &App| all.map(|e| *app.world().get::<Visibility>(e).unwrap());
     let before = seen(&app);
     app.world_mut().run_system_once(leave_out).unwrap();
@@ -181,7 +182,7 @@ fn what_hangs_in_the_air_is_left_out_and_is_there_again() {
     app.insert_resource(Filming { on: true, live: false });
     app.world_mut().run_system_once(leave_out).unwrap();
     use Visibility::*;
-    assert_eq!(seen(&app), [Hidden, Inherited, Hidden, Hidden, Visible, Visible]);
+    assert_eq!(seen(&app), [Hidden, Inherited, Hidden, Hidden, Hidden, Hidden, Visible, Visible]);
     app.world_mut().despawn(gone);
     app.world_mut().run_system_once(give_back).unwrap();
     assert_eq!(seen(&app), before);

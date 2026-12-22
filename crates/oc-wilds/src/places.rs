@@ -21,6 +21,8 @@ const RED: u32 = 0xb2432f;
 const RUST: u32 = 0x7d4a35;
 const GLOW: u32 = 0xffd9a0;
 const PANE: u32 = 0x3c4a52;
+/// How thick the cord of a bulb is.
+pub const CORD: f32 = 0.04;
 
 /// Something with a name out here.
 #[derive(Default)]
@@ -101,7 +103,9 @@ impl Place {
         self.shape.bricks.push(b);
     }
     /// A bulb without a post.
-    fn bulb(&mut self, at: Vec3, reach: f32) {
+    /// A bulb on its cord, `up` metres under the roof.
+    fn bulb(&mut self, at: Vec3, up: f32, reach: f32) {
+        self.put(Brick::on(at + Vec3::Y * 0.12, [CORD, up - 0.12, CORD], STEEL).airy());
         self.put(Brick::on(at - Vec3::Y * 0.12, [0.22, 0.24, 0.22], GLOW).code(LAMP).airy());
         self.lamps.push(at.extend(reach));
     }
@@ -168,6 +172,8 @@ impl Place {
             self.put(Brick { at, ..slope });
             let end = [put(s * w / 2.0, eave, s * d / 2.0), put(s * w / 2.0, eave, -s * d / 2.0), put(s * w / 2.0, eave + rise, 0.0)];
             self.shape.tri(end, wall.0, wall.1);
+            // One sees it from inside as well.
+            self.shape.tri([end[0], end[2], end[1]], wall.0, wall.1);
         }
     }
 
@@ -304,7 +310,7 @@ fn village() -> Place {
         let colour = [0xc8603a, 0xd8b04a, 0x3f7fa0][i % 3];
         out.put(Brick::on(v3(240.4 + i as f32, DECK + 0.7 + 0.6 * (i % 2) as f32, -802.95), [0.5, 0.4, 0.25], colour).airy());
     }
-    out.bulb(v3(243.5, DECK + 2.5, -808.2), 9.0);
+    out.bulb(v3(243.5, DECK + 2.5, -808.2), 1.43, 9.0);
     out.front(shop, South, 0.0, DECK + 2.42, [5.2, 0.62], 0xf0e6c8, PLAIN);
     // A fish over the door.
     out.put(Brick::on(v3(243.2, DECK + 3.5, -810.9), [1.9, 0.6, 0.12], GLOW).code(LAMP).airy());
@@ -328,7 +334,7 @@ fn village() -> Place {
         }
     }
     for x in [262.0, 269.0] {
-        out.bulb(v3(x, DECK + 2.6, -806.4), 8.0);
+        out.bulb(v3(x, DECK + 2.6, -806.4), 2.3, 8.0);
     }
     out.put(Brick::on(v3(265.5, DECK + 3.2, -810.8), [6.0, 0.9, 0.12], GLOW).code(LAMP).airy());
 
@@ -372,7 +378,7 @@ fn boardwalk() -> Place {
     }
     out.gable(hide, y + 2.7, 1.6, 0x6a6a48, (LOG, Look::Wood));
     out.put(Brick::on(v3(323.0, y, -730.2), [5.0, 0.46, 0.5], PLANK).look(Look::Wood));
-    out.bulb(v3(323.0, y + 2.5, -733.5), 9.0);
+    out.bulb(v3(323.0, y + 2.5, -733.5), 1.8, 9.0);
     // Lamps stand in the mud beside the boards.
     for (x, z) in [(224.0, -753.6), (246.0, -758.0), (261.0, -742.0), (283.0, -731.2), (302.0, -735.2)] {
         let foot = on_ground(x, z);
@@ -406,7 +412,7 @@ fn camp() -> Place {
     out.put(Brick::on(v3(147.4, 0.0, -950.6), [2.1, 0.5, 0.95], PLANK).look(Look::Wood));
     out.put(Brick::on(v3(147.4, 0.5, -950.6), [2.0, 0.14, 0.9], 0x7f8f6a).airy());
     out.crate_(v3(153.1, 0.0, -951.1), 0.8, 0.0);
-    out.bulb(v3(152.2, 2.35, -945.7), 9.0);
+    out.bulb(v3(152.2, 2.35, -945.7), 0.17, 9.0);
     out.lamp(on_ground(130.0, -926.0), 4.6, 13.0);
 
     // The well, the flagpole without a flag, the cold fire with its logs.
@@ -437,7 +443,7 @@ fn hummock() -> Place {
     out.put(Brick::on(v3(432.0, y, -842.2), [2.1, 0.5, 0.95], PLANK).look(Look::Wood));
     out.put(Brick::on(v3(431.4, y, -838.6), [1.2, 0.78, 0.8], LOG).look(Look::Wood));
     out.crate_(v3(436.6, y, -842.2), 0.8, 0.0);
-    out.bulb(v3(434.0, y + 2.3, -840.2), 8.0);
+    out.bulb(v3(434.0, y + 2.3, -840.2), 1.87, 8.0);
     out.barrel(v3(438.4, y, -837.9), 0x3f6f8c);
     out.lamp(v3(441.0, y, -836.0), 2.8, 10.0);
     out
@@ -467,12 +473,15 @@ fn lighthouse() -> Place {
     }
     out.shape.cone(v3(LIGHT.x, floor, LIGHT.z), [1.2, 1.2], 2.0, 8, (GLOW, Look::Plain, LAMP), false);
     out.shape.cone(v3(LIGHT.x, floor + 2.0, LIGHT.z), [1.6, 0.0], 1.2, 8, (RED, Look::Sheet, PLAIN), false);
+    // Its underside, from the glass out to the rim.
+    out.shape.cone(v3(LIGHT.x, floor + 1.9, LIGHT.z), [1.2, 1.6], 0.1, 8, (RED, Look::Sheet, PLAIN), false);
     out.put(Brick::on(v3(LIGHT.x, floor, LIGHT.z), [2.0, 2.8, 2.0], RED).unseen());
     out.lamps.push(LIGHT.extend(12.0));
 
     out.house([1072.0, -636.0, 1080.0, -630.0], y, 2.7, East, WHITE, 0x8c4a3a, true);
     out.lamp(on_ground(1084.0, -634.5), 3.6, 13.0);
-    out.lamp(on_ground(1058.0, -638.4), 3.6, 12.0);
+    // Low, because a lamp lights nothing more than 6 m below it, and the beach is steep.
+    out.lamp(on_ground(1058.0, -638.4), 3.0, 10.0);
     out.pier(&PIERS[16]);
     out.lamp(v3(1020.4, STAGE, -638.8), 2.6, 10.0);
     out.beacons.push((v3(1020.4, STAGE + 2.8, -638.8), 0x5ad07a));
@@ -568,6 +577,8 @@ fn wreck() -> Place {
     };
     // The after part, open where it broke.
     part(0.0, 0.0, 0.0, [5.2, 0.45, 11.0], 0.0, shade(RUST, 0.7));
+    // A plate has come down in front of it: the floor alone is higher than anybody steps.
+    part(0.0, 0.0, 5.9, [3.2, 0.18, 0.8], 0.0, shade(RUST, 0.8));
     part(-2.6, 0.0, 0.0, [0.25, 3.3, 11.0], 0.0, RUST);
     part(2.6, 0.0, 0.0, [0.25, 3.3, 11.0], 0.0, RUST);
     part(0.0, 0.0, -5.6, [5.4, 3.3, 0.25], 0.0, shade(RUST, 1.1));
@@ -578,13 +589,13 @@ fn wreck() -> Place {
     part(-1.5, 0.0, 9.6, [0.25, 2.9, 5.4], 0.75, RUST);
     part(1.9, 0.0, 9.0, [0.25, 2.9, 5.4], -0.15, RUST);
     part(4.4, 0.0, 3.0, [1.6, 0.9, 1.1], 0.5, shade(RUST, 0.8));
-    out.bulb(at(0.0, 2.9, -2.2), 8.0);
+    out.bulb(at(0.0, 2.9, -2.2), 0.4, 8.0);
     // The mast lies with its head on the sand.
     let mast = Brick::on(Vec3::ZERO, [0.22, 7.0, 0.22], 0x6a5a4a).turned(yaw).tilted(1.2);
     out.put(Brick { at: at(-5.5, 1.0, 2.3), ..mast });
     let post = on_ground(822.0, -808.0);
-    out.lamp(post, 5.1, 15.0);
-    out.beacons.push((post + Vec3::Y * 5.4, 0xf0c04a));
+    out.lamp(post, 4.6, 15.0);
+    out.beacons.push((post + Vec3::Y * 4.9, 0xf0c04a));
     for (i, (x, z)) in [(816.0, -794.0), (836.0, -811.0)].into_iter().enumerate() {
         palm(&mut out.shape, on_ground(x, z), 0.9, 100 + i as i32);
     }

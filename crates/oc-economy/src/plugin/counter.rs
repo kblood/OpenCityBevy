@@ -154,7 +154,7 @@ impl Shelf<'_> {
 pub(super) fn trade(
     mut desk: ResMut<Desk>,
     mut wallet: ResMut<Wallet>,
-    (held, end, parts): (Res<Held>, Res<wants::StoryEnd>, Res<wants::GunParts>),
+    (held, end, parts, rebate): (Res<Held>, Res<wants::StoryEnd>, Res<wants::GunParts>, Res<wants::Rebate>),
     mut player: Query<(Entity, &Body, &mut Health), With<Player>>,
     (mut menu, mut pressed): (ResMut<Menu>, ResMut<Pressed>),
     (mut give, mut dress): (MessageWriter<GiveWeapon>, MessageWriter<wants::Dress>),
@@ -187,7 +187,14 @@ pub(super) fn trade(
             give.write(GiveWeapon { who: me, weapon: weapon.into(), rounds });
         }
     }
-    let paid = if free { "on the house".into() } else { money::dollars(item.price) };
+    // The shelf shows the full price; a friend's part comes back out of the till.
+    let back = if free { 0 } else { item.price * rebate.0.clamp(0, 50) / 100 };
+    wallet.cash += back;
+    let paid = match (free, back) {
+        (true, _) => "on the house".into(),
+        (_, 0) => money::dollars(item.price),
+        _ => format!("{}, and {} back for a friend", money::dollars(item.price), money::dollars(back)),
+    };
     dialog.say(format!("{} · {paid}", item.name));
     out.play("till", body.at);
 }

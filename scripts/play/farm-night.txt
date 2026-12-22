@@ -1,0 +1,59 @@
+# Who does not like visitors, and the hours: geese, the bull, cows on their way home, the night, rain, and what the farm costs.
+#   node scripts/smoke.mjs --play scripts/play/farm-night.txt --out test-results/farm-night
+hour 10
+weather clear
+# The pond and those who own it
+place -752 389 135
+reads 4 read the board
+tap e
+wait 1
+shot 01-pond
+animal goose 4
+wait 3
+animal goose
+shot 02-geese
+state
+place -776 412 290
+heal
+# The bull, from outside and then from inside
+place -808 467 0
+wait 1
+shot 03-bull
+animal bull 9
+wait 1
+shot 04-bull-warns
+wait 4
+shot 05-after-the-bull
+wait 4
+state
+place -776 412 290
+heal
+# Evening: the cows come in, the lamps are lit
+hour 18.4
+place -790 420.2 270
+wait 25
+shot 06-cows-come-in
+hour 23
+wait 3
+place -776 412 290
+wait 3
+shot 07-night-yard
+place -837 420 270
+wait 2
+shot 08-night-barn
+place -766 424.9 318
+wait 1
+state
+# Rain by day: everybody under a roof
+hour 12
+weather rain
+place -972 580 320
+wait 25
+shot 09-sheep-in-the-rain
+place -846 354 220
+wait 2
+shot 10-goats-in-the-rain
+weather clear
+place -776 412 290
+wait 3
+costs 6 farm

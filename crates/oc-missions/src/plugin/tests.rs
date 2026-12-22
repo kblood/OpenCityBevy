@@ -983,4 +983,20 @@ fn a_choice_can_cost_more_than_the_mission_pays() {
     assert!(game.told("Mission passed - The Advance - you paid $260"));
 }
 
+mod asked;
 mod strangers;
+
+#[test]
+fn a_horse_is_no_cab_and_no_racing_car() {
+    use bevy::ecs::system::RunSystemOnce;
+    let mut game = Game::new();
+    let world = game.app.world_mut();
+    let (body, vehicle) = (Body::default(), Vehicle { model: "horse_riding".into(), shape: 1.0, ..default() });
+    let horse = world.spawn((body, vehicle, Pedals::default(), Motion::Guided, OffRoad::Horse)).id();
+    world.entity_mut(game.hero).insert(Seated { car: horse, seat: 0 });
+    let wheel = |world: &mut bevy::prelude::World| world.run_system_once(|st: Stage| st.hero().map(|h| (h.car, h.wheel()))).unwrap();
+    assert_eq!(wheel(world), Some((Some(horse), None)));
+    // The same with an engine is driven.
+    world.entity_mut(horse).remove::<OffRoad>();
+    assert_eq!(wheel(world), Some((Some(horse), Some(horse))));
+}

@@ -274,7 +274,8 @@ impl Life {
     }
     /// The nearest one of a kind, for scripts.
     pub fn nearest(&self, kind: Kind, to: Vec3) -> Option<Vec3> {
-        let all = self.all().filter(|(k, _)| *k == kind).map(|(_, p)| p.at);
+        let flyers = self.roam.flyers.iter().filter(|_| kind == FlyingFish).map(|f| f.at);
+        let all = self.all().filter(|(k, _)| *k == kind).map(|(_, p)| p.at).chain(flyers);
         all.min_by(|a, b| a.distance_squared(to).total_cmp(&b.distance_squared(to)))
     }
 

@@ -7,7 +7,7 @@ use crate::{
     wants::Debris,
 };
 use oc_city::collide::{self, Plan};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 /// Vehicles further from the player than this meet the street's solids only.
 const NEAR: f32 = 200.0;
@@ -18,7 +18,8 @@ pub(super) struct Things {
     street: Street,
     /// Things from here on are not part of the city's own solids.
     added: usize,
-    drawn: HashMap<usize, Entity>,
+    /// In order, for they are taken away in it, and who is spawned next gets their numbers.
+    drawn: BTreeMap<usize, Entity>,
     drip: f32,
 }
 
@@ -32,7 +33,7 @@ fn part_key(i: usize) -> u64 {
 
 pub(super) fn open(mut commands: Commands, town: Res<Town>) {
     let street = Street::from_city(&town.city);
-    commands.insert_resource(Things { added: street.props.len(), street, drawn: HashMap::new(), drip: 0.0 });
+    commands.insert_resource(Things { added: street.props.len(), street, drawn: BTreeMap::new(), drip: 0.0 });
 }
 
 pub(super) fn add(mut things: ResMut<Things>, mut new: MessageReader<AddBreakable>, mut solids: MessageWriter<ChangeSolids>) {
@@ -207,7 +208,7 @@ pub(super) fn live(
     if drip {
         things.drip = 0.1;
     }
-    let mut now = HashMap::with_capacity(things.street.broken.len());
+    let mut now = BTreeMap::new();
     for b in &things.street.broken {
         let home = things.street.props[b.prop].at;
         if drip && b.jet > 0.0 && view.eye.distance(home) < 90.0 {

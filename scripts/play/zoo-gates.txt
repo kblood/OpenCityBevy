@@ -1,0 +1,36 @@
+# The zoo: the gates stood open. The animals in the road, the bucket, and penguins led home. Under 2 minutes.
+#   node scripts/smoke.mjs --play scripts/play/zoo-gates.txt --limit 240 --out test-results/zoo-gates
+wait 2
+tap backspace 3
+title off
+weather clear
+guard
+cash 200
+hour 11
+
+# ---- the gates stood open
+place -300 -650 180
+wait 4
+zoo loose
+wait 1
+shot 28-gates-open
+zoo giraffe
+shot 29-giraffe-on-the-road
+place -284.5 -705.8 180
+wait 1
+reads 4 bucket of feed
+tap e
+place -284 -738 0
+wait 3
+shot 30-penguins-follow
+
+# ---- along the path to their own gate, not too fast for short legs
+walk -271 -752 25
+wait 4
+shot 31-still-following
+walk -248 -752 25
+wait 4
+walk -227 -752 25
+reads 30 penguin is home
+shot 31b-one-is-home
+state

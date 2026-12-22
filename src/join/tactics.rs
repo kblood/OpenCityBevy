@@ -14,7 +14,7 @@ use {oc_combat::wants as combat, oc_figures::wants as figures, oc_hideouts::want
 pub struct TacticsJoin;
 impl Plugin for TacticsJoin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (team, plain, kneels, rooms, lenient, air, smoke).in_set(Between::Begin))
+        app.add_systems(Update, (team, plain, kneels, rooms, lenient, air, reach, smoke).in_set(Between::Begin))
             .add_systems(Update, (dog, torches).in_set(Phase::Show).run_if(resource_exists::<Stage>.and_then(resource_exists::<Town>)));
     }
 }
@@ -87,6 +87,10 @@ fn air(
 ) {
     no_gas.set_if_neq(combat::TeamSmoke(smoke.0));
     no_smoke.set_if_neq(police::GasOut(gas.0));
+}
+
+fn reach(from: Res<police::OutOfReach>, mut to: ResMut<combat::OutOfReach>) {
+    to.set_if_neq(combat::OutOfReach(from.0));
 }
 
 /// Nobody in a hideout sees through the team's smoke either.
@@ -235,6 +239,9 @@ fn torches(
 mod tests {
     use super::*;
     use bevy::ecs::system::RunSystemOnce;
+    use oc_city::collide::World as Solids;
+    use oc_police::{force, nav};
+    use std::io::Write;
 
     /// How many torches hang in the air, and how many of the lamps are theirs.
     fn seen(app: &mut App) -> (usize, usize) {
@@ -275,5 +282,60 @@ mod tests {
         world.resource_mut::<police::TeamSmoke>().0.clear();
         world.run_system_once(smoke).unwrap();
         assert_eq!(world.resource::<hideouts::Smokes>().0, [grenade]);
+    }
+
+    /// How an officer on foot leaves the army's fight round `middle` with the suspect at `spot`: seconds until out, if ever, and
+    /// how much nearer to the middle the way led. `looks` at the ways first, or goes to any place where one can stand.
+    fn leaves(solids: &Solids, middle: Vec2, spot: Vec2, mut at: Vec2, looks: bool) -> (Option<f32>, f32) {
+        const DT: f32 = 1.0 / 15.0;
+        let (start, mut deeper, mut walker) = (at.distance(middle), 0.0_f32, nav::Walker::default());
+        for i in 0..225 {
+            let (feet, time) = (Vec3::new(at.x, 0.0, at.y), i as f32 * DT);
+            let good = |q: Vec2| nav::stands(solids, 0.0, q, &[]);
+            let to = force::make_way(&[(middle, 26.0)], at, spot, good, |q| looks && nav::clear(solids, feet, q, &[]));
+            let Some(to) = to.filter(|to| *to != at) else { return (Some(time), deeper) };
+            let way = walker.way(solids, &[], feet, solids.ashore(to), 10.0 + f64::from(time), DT, &mut 1);
+            let next = at + way * oc_police::officer::RUN * DT;
+            at = if good(next) { next } else { at };
+            deeper = deeper.max(start - at.distance(middle));
+        }
+        (None, deeper)
+    }
+
+    #[test]
+    fn officers_on_foot_do_not_leave_a_fight_through_its_middle() {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/imported/city-export");
+        if !folder.join("layout.json").exists() {
+            println!("skipped: the city is not there");
+            return;
+        }
+        let solids = Solids::from_city(&oc_city::export::City::read(&folder).unwrap());
+        let mut cases = vec![];
+        // As it was in the joined test once: the suspect at the edge of the fight and an officer beside them.
+        for at in [Vec2::new(247.0, 251.0), Vec2::new(252.0, 252.0), Vec2::new(252.0, 264.0)] {
+            cases.push((Vec2::new(270.0, 254.0), Vec2::new(250.0, 254.6), at));
+        }
+        for n in 0..49 {
+            let spot = Vec2::new(139.0 + 37.0 * (n % 7) as f32, 143.0 + 37.0 * (n / 7) as f32);
+            let middle = spot + Vec2::from_angle(n as f32 * 2.4) * 20.0;
+            let round = (0..10).map(|k| (middle, spot, middle + Vec2::from_angle(k as f32 * 2.4) * (5.0 + 2.0 * k as f32)));
+            cases.extend(round.filter(|c| [c.1, c.2].iter().all(|q| nav::stands(&solids, 0.0, *q, &[]))));
+        }
+        let [any, looks] = [false, true].map(|looks| {
+            let ways: Vec<_> = cases.iter().map(|(middle, spot, at)| leaves(&solids, *middle, *spot, *at, looks)).collect();
+            let (never, deep) = (ways.iter().filter(|w| w.0.is_none()).count(), ways.iter().filter(|w| w.1 > 5.0).count());
+            let mean = ways.iter().filter_map(|w| w.0).sum::<f32>() / (ways.len() - never).max(1) as f32;
+            // Past the test's own capture: the numbers belong into every log.
+            let _ = writeln!(
+                std::io::stderr(),
+                "officers leave a fight, look first {looks}: {} of them, {deep} over 5 m deeper in, {never} not out after 15 s, mean \
+                 {mean:.1} s; the first three {:.1?}",
+                ways.len(),
+                &ways[..3]
+            );
+            (deep, never)
+        });
+        assert!(cases.len() > 100, "{} cases", cases.len());
+        assert!(looks.0 < any.0 && looks.1 <= any.1, "{looks:?} instead of {any:?}");
     }
 }

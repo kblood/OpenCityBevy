@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
     throw::Thing,
-    wants::{self, CarAim, GasOut, TeamSmoke},
+    wants::{self, CarAim, GasOut, OutOfReach, TeamSmoke},
 };
 use oc_city::{
     collide::{Kind, Obb, World as Solids},
@@ -805,6 +805,31 @@ fn who_runs_from_an_arrest_is_warned_and_stunned() {
             assert!(shots.is_empty() && s.act(s.player) == Act::Move);
         } else {
             assert!(shots.contains(&officer) && s.act(s.player) == Act::Limp, "{shots:?} {:?}", s.act(s.player));
+        }
+        assert_eq!(s.health(s.player), 100.0);
+    }
+}
+
+#[test]
+fn who_stays_out_of_reach_is_warned_and_stunned_down() {
+    for comes_down in [false, true] {
+        let mut s = Street::new(vec![]);
+        s.wanted(2);
+        let officer = s.person(Role::Officer, 4.5, std::f32::consts::PI);
+        s.app.world_mut().entity_mut(officer).insert(Owner("police"));
+        s.app.world_mut().get_mut::<Body>(s.player).unwrap().at.y = 1.96;
+        assert!(s.watch(1.0, |l: &Say| l.kind).is_empty(), "standing there is not enough");
+        s.app.insert_resource(OutOfReach(true));
+        assert_eq!(s.watch(0.8, |l: &Say| l.kind), [Spoken::Warning]);
+        assert_eq!(s.act(s.player), Act::Move, "not yet");
+        s.app.insert_resource(OutOfReach(!comes_down));
+        let shots = s.watch(1.4, |f: &Fired| f.by);
+        if comes_down {
+            assert!(shots.is_empty() && s.act(s.player) == Act::Move);
+        } else {
+            assert_eq!((shots, s.act(s.player)), (vec![officer], Act::Limp));
+            let slides = s.app.world().get::<Body>(s.player).unwrap().velocity;
+            assert!(slides.z > 4.0, "towards the officer: {slides}");
         }
         assert_eq!(s.health(s.player), 100.0);
     }

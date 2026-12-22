@@ -1,6 +1,6 @@
 # The police dog finds the player's trail round a corner, and cannot get up to them.
 #   node scripts/smoke.mjs --play scripts/play/tactics-dog.txt --out test-results/tactics-dog
-# The player stands on a box 1.96 m high in a yard. The log has "Find them!", then "Stop, or I let the dog go!". Look at: 1 the yard;
+# The player stands on a box 1.96 m high in a yard. They are set down there from its foot: a leap of more than 6 m ends the trail. The log has "Find them!", then "Stop, or I let the dog go!". Look at: 1 the yard;
 # 2 the dog on the trail with its handler; 3 and 4 the dog below, which does not climb, hang in the air or bite; 5 it has given up.
 title off
 wait 2
@@ -13,14 +13,14 @@ wait 1
 stars 2
 run -213.4 116.4
 run -213.4 163.2
-run -218 163.2
-put -222.35 1.96 163.18 90
+run -219.6 163.2
+put -221.6 1.96 163.18 90
 wait 1
 turn 90 0.4
 shot tactics-dog-1-yard
 reads 75 find them
 state
-reads 30 let the dog go
+reads 45 let the dog go
 shot tactics-dog-2-comes
 wait 3
 shot tactics-dog-3-below

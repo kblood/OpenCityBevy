@@ -794,13 +794,13 @@ fn draw_tip(c: &mut Canvas, a: Area, t: &TipShown) {
     c.rect(Area::new(a.x, a.y, 1, h), AMBER);
     c.text(a.x + 4, a.y + 3, &t.title, 1, AMBER);
     if !own_line && width(&t.title) + width(&t.hint) + 14 <= a.w {
-        c.text(a.x + a.w - 3 - width(&t.hint), a.y + 3, &t.hint, 1, FAINT);
+        c.text(a.x + a.w - 3 - width(&t.hint), a.y + 3, &t.hint, 1, DIM);
     }
     for (i, line) in body.iter().take(shown as usize).enumerate() {
         c.text(a.x + 4, a.y + 13 + i as i32 * LINE, line, 1, WHITE);
     }
     if own_line {
-        c.text(a.x + 4, a.y + 13 + shown * LINE, &t.hint, 1, FAINT);
+        c.text(a.x + 4, a.y + 13 + shown * LINE, &t.hint, 1, DIM);
     }
 }
 

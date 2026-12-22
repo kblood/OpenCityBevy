@@ -775,7 +775,7 @@ fn fill(
             entity: car,
             owner: TRAFFIC,
             model: MODELS[model].id.into(),
-            paint: PAINTS[t.dice.below(PAINTS.len())],
+            paint: fleet::paint(model, t.dice.below(PAINTS.len())),
             keeper: Keeper::Civilian,
             at,
             yaw,

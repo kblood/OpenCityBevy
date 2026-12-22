@@ -9,7 +9,7 @@ use crate::{
     places::{COUNTER, Line, Places, Site, Tree},
     rounds::{Album, BONUS, Round, SUBJECTS},
     station,
-    wants::{Deed, Folk, Hero, Mover, News, Senses, Told, Who},
+    wants::{Deed, Folk, Hero, Hunted, Mover, News, Senses, Told, Who},
     wild::{BANDS, BEASTS, Doing, Wild},
 };
 use glam::{Vec2, Vec3};
@@ -35,10 +35,12 @@ struct Scene {
     hour: f32,
     day: u32,
     rain: f32,
+    hunt: Hunted,
 }
 impl Scene {
     fn new(eye: Vec3, forward: Vec3, hour: f32) -> Scene {
-        Scene { solids: World::default(), movers: vec![], hero: None, eye: eye + Vec3::Y * 2.0, forward, hour, day: 1, rain: 0.0 }
+        let eye = eye + Vec3::Y * 2.0;
+        Scene { solids: World::default(), movers: vec![], hero: None, eye, forward, hour, day: 1, rain: 0.0, hunt: Hunted::default() }
     }
     /// Puts the player there; the camera comes along.
     fn walk(&mut self, at: Vec3, velocity: Vec3, low: bool) {
@@ -60,6 +62,7 @@ impl Scene {
             fog: 0.0,
             wet: self.rain,
             swell: &sea,
+            hunt: &self.hunt,
         }
     }
 }
@@ -288,6 +291,28 @@ fn an_iguana_lets_go_of_its_tree_when_it_is_cold() {
     assert!(told.0.iter().any(|n| matches!(n, News::Tell(t) if t.contains("let go"))));
 }
 
+#[test]
+fn an_iguana_lies_in_the_sun_on_a_trunk_where_there_are_no_garden_walls() {
+    let mut scene = Scene::new(FIELD, Vec3::NEG_X, 12.0);
+    let mut life = Life::new(3, grove(), false);
+    let mut told = Told::default();
+    let all = |life: &Life| -> Vec<Vec3> { life.smalls.list.iter().filter(|b| b.body.kind == Kind::Iguana).map(|b| b.body.at).collect() };
+    for _ in 0..90 * 30 {
+        life.advance(&scene.senses(), STEP, &mut told);
+        // Low enough to be seen, and never down on the street.
+        assert!(all(&life).iter().all(|p| (0.7..1.7).contains(&p.y)), "{:?}", all(&life));
+    }
+    let first = *all(&life).first().expect("no iguana");
+
+    // Somebody who comes too near sends it up; it comes down again when they have gone.
+    scene.walk(lift(flat(first), 0.0) + Vec3::X * 1.5, Vec3::ZERO, false);
+    (0..60).for_each(|_| life.advance(&scene.senses(), STEP, &mut told));
+    assert!(all(&life).iter().any(|p| flat(*p).distance(flat(first)) < 0.6 && p.y > 2.0), "{:?}", all(&life));
+    scene.walk(lift(flat(first), 0.0) + Vec3::X * 12.0, Vec3::ZERO, false);
+    (0..40 * 30).for_each(|_| life.advance(&scene.senses(), STEP, &mut told));
+    assert!(all(&life).iter().any(|p| flat(*p).distance(flat(first)) < 0.6 && p.y < 1.7), "{:?}", all(&life));
+}
+
 /// Trees in rows, and a bin in the middle.
 fn grove() -> Places {
     let mut places = Places::default();
@@ -423,6 +448,33 @@ fn a_snake_is_carried_out_of_a_shop_by_whoever_is_slow() {
 }
 
 #[test]
+fn a_snake_is_let_go_at_the_marked_tree_even_from_the_street_and_not_onto_it() {
+    let door = FIELD + Vec3::Z * 60.0;
+    // The tree stands at the kerb of a street that runs along the x axis; beyond the pavement there is another shop.
+    let foot = door + Vec3::Z * 21.0;
+    let street = (Vec2::new(foot.x - 60.0, foot.z + 1.0), Vec2::new(foot.x + 60.0, foot.z + 11.0));
+    let mut places = Places { shops: vec![shop_at(door)], roads: vec![street], ..Places::default() };
+    places.trees.put(flat(foot), Tree { foot, radius: 0.15, crown: 2.6 });
+    let mut scene = Scene::new(FIELD, Vec3::NEG_Z, 12.0);
+    scene.walk(FIELD, Vec3::ZERO, false);
+    let mut life = Life::new(2, places, false);
+    let mut told = Told::default();
+    life.soon();
+    life.advance(&scene.senses(), STEP, &mut told);
+    let Job::Guest(guest) = &life.jobs.job else { panic!("no snake") };
+    stand_by(&mut scene, guest.body.at);
+    presses(&mut life, &scene, &mut told, "E  PICK UP THE SNAKE");
+    assert_eq!(life.jobs.mark(), Some(foot));
+
+    scene.walk(foot + Vec3::Z * 5.0, Vec3::ZERO, false);
+    assert!(life.offer(&scene.senses()).is_none(), "in the middle of the street");
+    scene.walk(foot + Vec3::Z * 2.0, Vec3::ZERO, false);
+    presses(&mut life, &scene, &mut told, "E  LET THE SNAKE GO");
+    let at = life.all().find(|c| c.kind == Kind::Snake).unwrap().here();
+    assert!(!life.places.on_road(at) && at.distance(flat(foot)) < 1.5, "{at}");
+}
+
+#[test]
 fn an_errand_waits_for_open_shops_and_says_when_it_is_over() {
     let door = FIELD + Vec3::Z * 60.0;
     let mut scene = Scene::new(FIELD, Vec3::NEG_Z, 9.5);
@@ -458,6 +510,17 @@ fn a_shop_has_its_snake_away_from_the_counter_and_its_keeper_off_the_street() {
     let shop = places.shop(&World::from_boxes(vec![roof]), &anchors, &anchors[0]).unwrap();
     assert!(!places.on_road(flat(shop.stand)) && shop.stand.z < -1.0, "{}", shop.stand);
     assert!(shop.floor.iter().all(|p| p.distance(anchors[1].at()) > COUNTER && p.z > 0.0), "{:?}", shop.floor);
+}
+
+#[test]
+fn the_ranger_s_board_can_be_read_while_the_telephone_rings() {
+    let before = Vec3::new(-27.4, 0.0, -629.8);
+    let mut scene = Scene::new(before, Vec3::NEG_Z, 10.0);
+    scene.walk(before, Vec3::ZERO, false);
+    scene.hero.as_mut().unwrap().yaw = std::f32::consts::PI;
+    let (rank, text, deed) = Life::new(1, Places::default(), true).offer(&scene.senses()).unwrap();
+    // A call has the rank 4, and who comes first keeps the line.
+    assert!(rank > 4 && deed == Deed::Board, "{rank} {text}");
 }
 
 #[test]
@@ -518,6 +581,22 @@ fn insects_are_few_and_stay_at_home_in_the_rain() {
 }
 
 #[test]
+fn fireflies_and_dragonflies_can_be_put_somewhere() {
+    let shapes = Shapes::default();
+    for (kind, hour) in [(Kind::Firefly, 21.0), (Kind::Dragonfly, 12.0), (Kind::Butterfly, 12.0)] {
+        let mut life = Life::new(1, Places::default(), false);
+        // Some homes have none.
+        (0..12).for_each(|i| life.place(kind, FIELD + Vec3::new(i as f32 - 6.0, 0.0, 6.0)));
+        let air = Air { hour, rain: 0.0, wind: 0.0, cold: false };
+        let seen = |time: f32| {
+            let eye = Eye { at: FIELD + Vec3::Y * 1.6, forward: Vec3::Z, time };
+            bugs::draw(&life.places, &air, &eye, &shapes, &mut Batch::default())
+        };
+        assert!((0..8).any(|t| seen(t as f32) > 0), "no {}", kind.name());
+    }
+}
+
+#[test]
 fn many_homes_give_few_animals_and_the_same_seed_the_same_ones() {
     let run = || {
         let mut places = grove();
@@ -563,4 +642,150 @@ fn homes_keep_away_from_the_ground_of_others() {
         let city = s.at.abs().max_element() < 620.0;
         assert!(!inside && (!city || s.kind == Kind::Otter), "a {} at {}", s.kind.name(), s.at);
     }
+}
+
+/// Shoots from high above, where nobody is in the way, at the first of them, or `beside` its middle, as a share of its width.
+fn shoot(wild: &mut Wild, scene: &Scene, beside: f32, told: &mut Told) -> (u32, Option<(Vec3, bool)>) {
+    let b = wild.bands[0].all[0];
+    let to = b.body.middle() + Vec3::X * beside * b.body.kind.girth().0 * b.body.size;
+    (b.id, wild.hunted(to + Vec3::Y * 40.0, to - Vec3::Y * 0.3, &scene.senses(), told))
+}
+fn shots(told: &Told, id: u32) -> Vec<bool> {
+    let of = |n: &News| if let News::Shot { id: i, dead, .. } = n { (*i == id).then_some(*dead) } else { None };
+    told.0.iter().filter_map(of).collect()
+}
+
+#[test]
+fn a_clean_shot_in_season_ends_it_at_once_and_the_body_stays_until_it_is_taken() {
+    let mut scene = Scene::new(FIELD, Vec3::X, 8.0);
+    scene.hunt.open = vec![Kind::Deer];
+    let (mut wild, mut told) = (band(Kind::Deer, FIELD, &scene), Told::default());
+    let many = wild.bands[0].all.len();
+    let (id, hit) = shoot(&mut wild, &scene, 0.0, &mut told);
+    assert!(id >= 1000 && hit.is_some_and(|h| h.1));
+    assert_eq!(shots(&told, id), [false, true]);
+    assert_eq!((wild.dead.len(), wild.all().count()), (1, many - 1));
+    // Nobody can take a picture of it, and it does not get up again.
+    for _ in 0..600 {
+        wild.step(&scene.senses(), &Places::default(), &mut told, STEP);
+    }
+    assert!(wild.dead[0].down() && wild.dead[0].body.pose == Pose::Limp && wild.all().all(|b| b.id != id));
+    // In a car it goes along, however far.
+    let far = FIELD + Vec3::Z * 900.0;
+    wild.haul(id, far, 1.0, true);
+    wild.plan(&scene.senses(), &Places::default(), false, 1.0);
+    assert!(wild.dead[0].body.at == far && wild.dead[0].hidden);
+    wild.take(id);
+    assert!(wild.dead.is_empty());
+}
+
+#[test]
+fn a_bad_shot_leaves_a_trail_and_the_animal_falls_later() {
+    let mut scene = Scene::new(FIELD, Vec3::X, 8.0);
+    scene.hunt.open = vec![Kind::Deer];
+    let (mut wild, mut told) = (band(Kind::Deer, FIELD, &scene), Told::default());
+    let from = wild.bands[0].all[0].body.at;
+    let (id, _) = shoot(&mut wild, &scene, 0.8, &mut told);
+    assert_eq!(shots(&told, id), [false]);
+    for _ in 0..(16.0 / STEP) as u32 {
+        wild.step(&scene.senses(), &Places::default(), &mut told, STEP);
+    }
+    assert_eq!(shots(&told, id), [false, true]);
+    let trail = told.0.iter().filter(|n| matches!(n, News::Trod { hurt: true, .. })).count();
+    let far = wild.dead[0].body.at.distance(from);
+    assert!(trail > 6 && (15.0..160.0).contains(&far), "{trail} prints, {far} m");
+}
+
+#[test]
+fn out_of_season_nothing_dies_and_it_is_reported() {
+    let scene = Scene::new(FIELD, Vec3::X, 8.0);
+    let (mut wild, mut told) = (band(Kind::Deer, FIELD, &scene), Told::default());
+    let (id, hit) = shoot(&mut wild, &scene, 0.0, &mut told);
+    assert!(hit.is_some_and(|h| !h.1) && wild.dead.is_empty() && wild.bands[0].all[0].doing == Doing::Stunned);
+    assert_eq!(shots(&told, id), [false]);
+}
+
+#[test]
+fn a_bear_that_is_shot_at_comes_for_the_hunter() {
+    let mut scene = Scene::new(FIELD, Vec3::X, 20.0);
+    let (mut wild, mut told) = (band(Kind::Bear, FIELD, &scene), Told::default());
+    let at = wild.bands[0].all[0].body.at;
+    scene.walk(at + Vec3::X * 15.0, Vec3::ZERO, false);
+    let from = scene.hero.unwrap().at + Vec3::Y;
+    assert!(wild.hunted(from, wild.bands[0].all[0].body.middle(), &scene.senses(), &mut told).is_some());
+    assert_eq!(wild.bands[0].all[0].doing, Doing::Charge);
+}
+
+#[test]
+fn deer_smell_who_stands_upwind_and_come_to_a_call() {
+    let wary = |scent: Vec2| {
+        let mut scene = Scene::new(FIELD, Vec3::X, 8.0);
+        scene.hunt.scent = scent;
+        let mut wild = band(Kind::Deer, FIELD, &scene);
+        // Hidden and still, 40 m away: only the nose is left.
+        scene.hunt.shown = 0.0;
+        scene.walk(FIELD + Vec3::X * 40.0, Vec3::ZERO, true);
+        (0..90).for_each(|_| wild.step(&scene.senses(), &Places::default(), &mut Told::default(), STEP));
+        wild.all().map(|b| b.wary).fold(0.0, f32::max)
+    };
+    assert!(wary(Vec2::NEG_X * 70.0) > 0.3 && wary(Vec2::X * 70.0) == 0.0);
+
+    let mut scene = Scene::new(FIELD, Vec3::X, 8.0);
+    let to = flat(FIELD) + Vec2::Y * 45.0;
+    scene.hunt.lures = vec![(Kind::Deer, to, 80.0)];
+    let mut wild = band(Kind::Deer, FIELD, &scene);
+    for _ in 0..(80.0 / STEP) as u32 {
+        wild.step(&scene.senses(), &Places::default(), &mut Told::default(), STEP);
+    }
+    let near = wild.all().filter(|b| b.body.here().distance(to) < 14.0).count();
+    assert!(near >= 3, "only {near} came");
+}
+
+#[test]
+fn the_hunts_own_animal_comes_once_and_not_again() {
+    let mut scene = Scene::new(FIELD + Vec3::Z * 60.0, Vec3::Z, 20.0);
+    scene.hunt.open = vec![Kind::Boar];
+    scene.hunt.special = vec![(Kind::Boar, 7, 1.3, flat(FIELD))];
+    let mut wild = Wild::new(3);
+    let mut told = Told::default();
+    (0..3).for_each(|_| wild.plan(&scene.senses(), &Places::default(), true, 1.0));
+    assert_eq!(wild.all().filter(|b| b.id == 7).count(), 1);
+    assert_eq!(shoot(&mut wild, &scene, 0.0, &mut told).0, 7);
+    (0..3).for_each(|_| wild.plan(&scene.senses(), &Places::default(), true, 1.0));
+    assert_eq!((wild.dead.len(), wild.all().filter(|b| b.id == 7).count()), (1, 0));
+}
+
+#[test]
+fn what_is_shot_waits_for_the_hunter_wherever_they_go() {
+    let mut scene = Scene::new(FIELD, Vec3::X, 8.0);
+    scene.hunt.open = vec![Kind::Deer];
+    let (mut wild, mut told) = (band(Kind::Deer, FIELD, &scene), Told::default());
+    let (id, _) = shoot(&mut wild, &scene, 0.8, &mut told);
+    // The limit is reached by another one, and the hunter is far off before it falls.
+    scene.hunt.open.clear();
+    scene.eye += Vec3::Z * 240.0;
+    for k in 0..(16.0 / STEP) as u32 {
+        wild.step(&scene.senses(), &Places::default(), &mut told, STEP);
+        if k.is_multiple_of(30) {
+            wild.plan(&scene.senses(), &Places::default(), false, 1.0);
+        }
+    }
+    assert_eq!(shots(&told, id), [false, true], "it vanished with the bolt in it");
+    assert!(told.0.iter().any(|n| matches!(n, News::Trod { hurt: true, .. })), "no trail to follow");
+    wild.plan(&scene.senses(), &Places::default(), false, 1.0);
+    assert_eq!(wild.dead.len(), 1, "sold without a body");
+    wild.take(id);
+    assert!(wild.dead.is_empty());
+}
+
+#[test]
+fn a_wounded_one_can_be_ended_when_the_season_is_over() {
+    let mut scene = Scene::new(FIELD, Vec3::X, 8.0);
+    scene.hunt.open = vec![Kind::Deer];
+    let (mut wild, mut told) = (band(Kind::Deer, FIELD, &scene), Told::default());
+    let (id, _) = shoot(&mut wild, &scene, 0.8, &mut told);
+    scene.hunt.open.clear();
+    let (again, hit) = shoot(&mut wild, &scene, 0.0, &mut told);
+    assert!(again == id && hit.is_some_and(|h| h.1));
+    assert_eq!(shots(&told, id), [false, false, true]);
 }

@@ -25,6 +25,7 @@ pub enum Loot {
     Car,
     Boat,
     Aircraft,
+    Horse,
 }
 
 /// The heat at which each of the five stars comes on.
@@ -62,6 +63,8 @@ impl Offence {
             Offence::CarTheft if loot == Loot::Aircraft => "Stolen aircraft reported, units respond.",
             Offence::CarJacking if loot == Loot::Boat => "Boat taken by force, units respond.",
             Offence::CarJacking if loot == Loot::Aircraft => "Aircraft taken by force, units respond.",
+            Offence::CarTheft if loot == Loot::Horse => "Stolen horse reported, units respond.",
+            Offence::CarJacking if loot == Loot::Horse => "Horse taken by force, units respond.",
             Offence::Resisting => "Suspect resisting arrest, units pursue.",
             Offence::ShotFired if stars >= 3 => "Shots fired, all units respond.",
             Offence::ShotFired => "Shots fired in the area, approach with caution.",

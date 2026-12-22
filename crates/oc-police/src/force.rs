@@ -34,6 +34,8 @@ pub struct Dispatcher {
     sent: u32,
     worst: u8,
     live: u32,
+    /// Cars somebody asked for, beyond what the stars bring.
+    extra: u32,
 }
 impl Dispatcher {
     /// Whether to send a car now. `live` counts the cars that still have an officer at work.
@@ -48,13 +50,21 @@ impl Dispatcher {
             *next = next.max(now + REINFORCE);
         }
         self.live = live;
-        now >= *next && live < units(stars) && self.sent < units(self.worst) + reserves(self.worst)
+        now >= *next && live < units(stars) + self.extra && self.sent < units(self.worst) + reserves(self.worst) + self.extra
     }
     /// A car is on its way.
     pub fn sent(&mut self, now: f64) {
         self.sent += 1;
         self.live += 1;
         self.next = Some(now + NEXT);
+    }
+    /// Officers ask for one more car, which takes as long as one for a lost car. Whether they get it: once in an incident.
+    pub fn help(&mut self, now: f64) -> bool {
+        let first = self.extra == 0;
+        if first {
+            (self.extra, self.next) = (1, Some(self.next.unwrap_or(now).max(now + REINFORCE)));
+        }
+        first
     }
     /// A whole car with its crew was taken back unhurt, so another may come instead.
     pub fn back(&mut self) {
@@ -68,6 +78,8 @@ impl Dispatcher {
 
 /// How far from the army's fight the police stand.
 const CORDON: f32 = 14.0;
+/// And how far from whom the army fights, who may be at the edge of the circle: bullets go past them.
+const ASIDE: f32 = 20.0;
 
 /// Where soldiers fight the police stay out: the place to wait instead of `to`, on the side where `at` is. `fronts` are circles.
 pub fn hold_back(fronts: &[(Vec2, f32)], at: Vec2, to: Vec2) -> Option<Vec2> {
@@ -81,14 +93,18 @@ pub fn hold_further(fronts: &[(Vec2, f32)], at: Vec2, to: Vec2, more: f32) -> Op
 }
 
 /// Where an officer without a car goes when the army fights at `spot` or where they stand themselves: out of all `fronts` by the
-/// nearest way that ends at a `good` place. Whoever is out already stays there. Nothing when it does not concern them.
-pub fn make_way(fronts: &[(Vec2, f32)], at: Vec2, spot: Vec2, good: impl Fn(Vec2) -> bool) -> Option<Vec2> {
-    let inside = |p: Vec2, more: f32| fronts.iter().find(|(c, r)| c.distance(p) < r + more);
-    let Some((middle, radius)) = inside(at, CORDON * 0.5) else { return inside(spot, 0.0).map(|_| at) };
-    let from = crate::yaw_of((at - *middle).normalize_or(Vec2::Y));
-    let out = |turn: f32| *middle + crate::ahead(from + turn) * (radius + CORDON);
+/// nearest way that ends at a `good` place, if there is one straight along an `open` way that leads no deeper in. Whoever is out
+/// already stays there. Nothing when it does not concern them.
+pub fn make_way(fronts: &[(Vec2, f32)], at: Vec2, spot: Vec2, good: impl Fn(Vec2) -> bool, open: impl Fn(Vec2) -> bool) -> Option<Vec2> {
+    let target = fronts.iter().any(|(c, r)| c.distance(spot) < *r).then_some((spot, ASIDE));
+    let inside = |p: Vec2, more: f32| fronts.iter().copied().chain(target).find(|(c, r)| c.distance(p) < r + more);
+    let Some((middle, radius)) = inside(at, CORDON * 0.5) else { return target.map(|_| at) };
+    let from = crate::yaw_of((at - middle).normalize_or(Vec2::Y));
+    let out = |turn: f32| middle + crate::ahead(from + turn) * (radius + CORDON);
     let mut ways = (0..=8).flat_map(|i| [1.0, -1.0].map(|side| out(i as f32 * 0.35 * side)));
-    Some(ways.find(|q| inside(*q, CORDON * 0.5).is_none() && good(*q)).unwrap_or(out(0.0)))
+    let fine = |q: &Vec2| inside(*q, CORDON * 0.5).is_none() && good(*q);
+    let straight = ways.clone().find(|q| (*q - at).dot(at - middle) >= 0.0 && fine(q) && open(*q));
+    Some(straight.or_else(|| ways.find(fine)).unwrap_or(out(0.0)))
 }
 
 /// Whether the camera could see something appear at `p`.
@@ -158,6 +174,26 @@ mod tests {
     }
 
     #[test]
+    fn who_asks_for_help_gets_one_car_once_and_not_at_once() {
+        let mut d = Dispatcher::default();
+        let mut live = 0;
+        let mut send = |d: &mut Dispatcher, from: u32, to: u32| {
+            for now in from..to {
+                if d.step(f64::from(now), 2, live) {
+                    d.sent(f64::from(now));
+                    live += 1;
+                }
+            }
+            live
+        };
+        assert_eq!(send(&mut d, 0, 40), units(2));
+        assert!(d.help(40.0) && !d.help(41.0));
+        assert_eq!(send(&mut d, 41, 50), units(2), "it takes its time");
+        assert!(!d.help(50.0));
+        assert_eq!(send(&mut d, 50, 200), units(2) + 1);
+    }
+
+    #[test]
     fn new_cars_start_out_of_sight() {
         let roads = Roads::parse(&block()).unwrap();
         let (eye, forward) = (Vec3::new(0.0, 2.0, -98.0), Vec3::X);
@@ -182,10 +218,20 @@ mod tests {
         // On foot: out of both circles, not into a wall, and not back in.
         let fronts = [(Vec2::new(100.0, 0.0), 40.0), (Vec2::new(40.0, 0.0), 30.0)];
         let (at, spot) = (Vec2::new(80.0, 0.0), Vec2::new(100.0, 0.0));
-        let to = make_way(&fronts, at, spot, |q| q.y < 0.0).unwrap();
+        let to = make_way(&fronts, at, spot, |q| q.y < 0.0, |_| true).unwrap();
         assert!(to.y < 0.0 && fronts.iter().all(|(c, r)| c.distance(to) > *r), "{to}");
-        assert_eq!(make_way(&fronts, to, spot, |_| true), Some(to));
-        assert_eq!(make_way(&fronts, to, Vec2::new(300.0, 0.0), |_| true), None);
+        assert_eq!(make_way(&fronts, to, spot, |_| true, |_| true), Some(to));
+        assert_eq!(make_way(&fronts, to, Vec2::new(300.0, 0.0), |_| true, |_| true), None);
+        // The suspect at the edge of the circle: nobody stays right behind them, where the bullets go.
+        let (fronts, at) = ([(Vec2::new(19.0, 0.0), 24.0)], Vec2::new(-13.0, 0.0));
+        let to = make_way(&fronts, at, Vec2::ZERO, |_| true, |_| true).unwrap();
+        assert!(to.length() > ASIDE + 5.0 && to.distance(fronts[0].0) > 30.0, "{to}");
+        assert_eq!(make_way(&fronts, to, Vec2::ZERO, |_| true, |_| true), Some(to));
+        // A wall on the one side: out on the other, not round it through the fight.
+        let to = make_way(&fronts, at, Vec2::ZERO, |_| true, |q| q.y < 0.0).unwrap();
+        assert!(to.y < 0.0 && (to - at).dot(at - fronts[0].0) >= 0.0, "{to}");
+        // No open way at all: some way is better than none.
+        assert!(make_way(&fronts, at, Vec2::ZERO, |_| true, |_| false).unwrap().distance(fronts[0].0) > 30.0);
         assert_eq!((units(5), crew(5), reserves(5)), (units(4), crew(4), reserves(4)), "the army comes instead of more police");
     }
 }

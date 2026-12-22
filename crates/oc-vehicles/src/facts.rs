@@ -681,9 +681,38 @@ fn army_vehicles() -> [Facts; 3] {
     ]
 }
 
+/// The farm's tractor: its wheels behind are about twice as large as the ones in front.
+fn tractor() -> Facts {
+    let wheel = |i: usize| {
+        let (y, z) = if i < 2 { (0.42, 1.15) } else { (0.8, -1.05) };
+        Vec3::new(if i.is_multiple_of(2) { -0.78 } else { 0.78 }, y, z)
+    };
+    Facts {
+        id: "burdock_tractor",
+        name: "Burdock Tractor",
+        used_for: Use::Goods,
+        size: Vec3::new(2.1, 2.62, 4.3),
+        z: [-2.6, 1.7],
+        belly: 0.36,
+        // Nothing but a roof on posts above the bonnet.
+        belt: 1.46,
+        wheel_radius: 0.42,
+        wheels: std::array::from_fn(wheel),
+        mass: 2600.0,
+        top_speed: 13.7,
+        price: 380,
+        seats: vec![Vec3::new(0.24, 1.14, -0.8), Vec3::new(-0.24, 1.14, -0.8)],
+        doors: Vec::new(),
+        engine: Vec3::new(0.0, 1.1, 1.0),
+        tank: Vec3::new(0.0, 0.7, -0.9),
+        beacons: Vec::new(),
+        armour: 1.0,
+    }
+}
+
 /// Every model this crate knows.
 pub static MODELS: LazyLock<Vec<Facts>> =
-    LazyLock::new(|| ROWS.iter().map(Row::facts).chain(BIKES.iter().map(bike)).chain(army_vehicles()).collect());
+    LazyLock::new(|| ROWS.iter().map(Row::facts).chain(BIKES.iter().map(bike)).chain(army_vehicles()).chain([tractor()]).collect());
 
 pub fn find(id: &str) -> Option<&'static Facts> {
     MODELS.iter().find(|m| m.id == id)

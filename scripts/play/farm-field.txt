@@ -1,0 +1,68 @@
+# The tractor: its wheels from near and on the move, out of its shed, and the marked piece of the field until it is dark.
+#   node scripts/smoke.mjs --play scripts/play/farm-field.txt --out test-results/farm-field
+hour 9
+weather clear
+cash 100
+place -776 396.5 204
+wait 2
+gaze burdock_tractor 1
+shot 01-tractor-in-its-shed
+# The worker has two jobs; he tells the second when the first is not wanted
+place -790.3 436.7 306
+reads 4 talk to pim
+tap e
+wait 9.5
+reads 4 talk to pim
+tap e
+reads 4 take the job: the field
+tap e
+reach 4 get on the tractor
+place -779.5 396.5 180
+board burdock_tractor 20
+reach 4 drive over the marked piece
+taxi -779.5 410 4 5
+taxi -772.5 440 4 6
+shot 02-on-the-track
+taxi -772.5 480 2.5 4
+taxi -759 483 3 4
+shot 03-through-the-gap
+taxi -747 506 4 5
+taxi -747 521 3 5
+taxi -747 546 3 6.5
+taxi -747 573 3 6.5
+shot 05-first-row
+taxi -735 582 4 5
+taxi -735 567 3 5
+taxi -735 542 3 6.5
+taxi -735 515 3 6.5
+taxi -743 506 4 5
+taxi -743 521 3 5
+taxi -743 546 3 6.5
+taxi -743 573 3 6.5
+taxi -731 582 4 5
+taxi -731 567 3 5
+taxi -731 542 3 6.5
+taxi -731 515 3 6.5
+shot 06-half-of-it
+taxi -739 506 4 5
+taxi -739 521 3 5
+taxi -739 546 3 6.5
+taxi -739 573 3 6.5
+taxi -727 582 4 5
+taxi -727 567 3 5
+taxi -727 542 3 6.5
+taxi -727 515 3 6.5
+until nogoal 1
+shot 07-field-done
+state
+hold space 1
+out
+near burdock_tractor 5
+gaze burdock_tractor 1
+shot 08-tractor-near
+beside left
+wait 0.5
+shot 09-left-wheels
+beside right
+wait 0.5
+shot 10-right-wheels

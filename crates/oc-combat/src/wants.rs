@@ -205,6 +205,11 @@ pub struct Fits {
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TeamSmoke(pub bool);
 
+/// The player stands where no officer reaches them and does not come down. **Core** copies it from the police. An officer with a clear
+/// line warns them and uses the stunner, as on somebody who runs from an arrest.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct OutOfReach(pub bool);
+
 /// Gas is in the air, or somebody shouted that it comes. Written here; **core** hands it to the police, whose team keeps its smoke.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GasOut(pub bool);

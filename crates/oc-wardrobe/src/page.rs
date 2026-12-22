@@ -285,6 +285,12 @@ impl Page {
             style.take_off(Place::Hat);
             style.take_off(Place::Mask);
         }
+        // Nobody buys a tattoo under a sleeve.
+        if matches!(self.shelf, Some(Shelf::Arm(_))) {
+            style.take_off(Place::Set);
+            style.take_off(Place::Jacket);
+            style.wear(On::first("vest-top"));
+        }
         (style, near)
     }
 

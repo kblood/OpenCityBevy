@@ -36,6 +36,7 @@ pub struct CombatPlugin;
 impl Plugin for CombatPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<ShotCar>()
+            .add_message::<oc_contract::TakeWeapon>()
             .add_message::<Cuffed>()
             .add_message::<TurnView>()
             .add_message::<Blast>()
@@ -59,6 +60,7 @@ impl Plugin for CombatPlugin {
             .init_resource::<crate::wants::Lenient>()
             .init_resource::<crate::wants::TeamSmoke>()
             .init_resource::<crate::wants::GasOut>()
+            .init_resource::<crate::wants::OutOfReach>()
             .init_resource::<trip::Away>()
             .init_resource::<Manners>()
             .insert_resource(Luck(Dice(0x0C0B)));
@@ -110,7 +112,7 @@ impl Plugin for CombatPlugin {
         app.add_systems(
             Update,
             (
-                loot::give,
+                (loot::give, loot::take).chain(),
                 hurts::accidents,
                 hurts::suffer,
                 trip::travel,

@@ -3,7 +3,7 @@
 
 use crate::{
     flat, force, nav, officer,
-    plugin::{Cop, Out, POLICE, Police, boats::Aboard, line},
+    plugin::{Cop, Out, POLICE, Police, boats::Aboard, line, officers},
     yaw_of,
 };
 use bevy::prelude::*;
@@ -230,7 +230,7 @@ fn talk(
     let to = flat(body.at) - flat(own.at);
     let Some(since) = c.asked else {
         if to.length() > 2.0 {
-            let way = walker.way(&town.solids, &[], own.at, flat(body.at), now, clock.dt, &mut 1);
+            let way = walker.way(&town.solids, &officers::outlines(&p.cars), own.at, flat(body.at), now, clock.dt, &mut 1);
             *walk = Walk { way, speed: if to.length() > 7.0 { officer::RUN } else { 2.4 }, ..Walk::default() };
         } else {
             c.asked = Some(now);

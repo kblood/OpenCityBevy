@@ -61,7 +61,7 @@ impl Plugin for MissionsPlugin {
             .init_resource::<Unarmed>()
             .init_resource::<MapMark>();
         app.add_message::<DepotAlarm>().init_resource::<DepotRules>().init_resource::<StoryEnd>();
-        app.add_message::<StartAt>().init_resource::<Step>().add_message::<Film>();
+        app.add_message::<StartAt>().add_message::<Begin>().init_resource::<Step>().add_message::<Film>();
         app.add_message::<AppOpened>().add_message::<BackToPhone>().init_resource::<PhoneApps>();
         let waiting = |town: Option<Res<Town>>, desk: Option<Res<Desk>>| town.is_some() && desk.is_none();
         let ready = |town: Option<Res<Town>>, desk: Option<Res<Desk>>| town.is_some() && desk.is_some();
@@ -114,6 +114,8 @@ pub struct Desk {
     pub tracked: Option<String>,
     pub phone: Phone,
     story: Option<story::Story>,
+    /// What somebody of the city has asked for, and when.
+    asked: Option<(Begin, f64)>,
     work: Option<work::Work>,
     /// The depot the player was sent to.
     sent: Option<usize>,
@@ -138,6 +140,7 @@ struct Heard {
     setback: Option<bool>,
     restored: bool,
     start_at: Option<StartAt>,
+    begin: Option<Begin>,
     /// Who, from, to, and how far one hears it.
     shots: Vec<(Entity, Vec2, Vec2, f32)>,
     /// Whose, where, and how far it is heard.
@@ -169,6 +172,15 @@ pub fn folder(city: &Path) -> Option<PathBuf> {
 }
 
 impl Desk {
+    /// A mission or a paid job is on, or a lost one may still be tried again.
+    pub fn is_busy(&self) -> bool {
+        self.story.is_some() || self.work.is_some() || self.asked.is_some()
+    }
+    /// Whether this mission could begin if nothing else were on.
+    pub fn offers(&self, id: &str) -> bool {
+        !self.shut.contains(id) && self.missions.get(id).is_some_and(|m| m.open(&self.done))
+    }
+
     pub fn read(city: &Path) -> Result<Desk, String> {
         let map = Map::read(city)?;
         let folder = folder(city).ok_or("no assets/missions folder")?;
@@ -228,6 +240,10 @@ fn think(mut desk: ResMut<Desk>, mut stage: Stage, elsewhere: Option<Res<crate::
 
     desk.mark = stage.map_mark.0;
     desk::think(desk, &mut stage, &hero);
+    if let Some(begin) = desk.heard.begin.take() {
+        desk.asked = Some((begin, stage.now()));
+    }
+    story::asked(desk, &mut stage, &hero);
     story::think(desk, &mut stage, &hero);
     strangers::think(desk, &mut stage, &hero);
     let unarmed = Unarmed(desk.story.as_ref().is_some_and(|s| s.playing() && s.run.mission.unarmed));
@@ -286,6 +302,7 @@ fn drop_all(desk: &mut Desk, stage: &mut Stage) {
         desk::close(&mut desk.phone, stage);
     }
     (desk.work, desk.sent, desk.cab, desk.tracked) = (None, None, None, None);
+    desk.asked = None;
     desk.fire = default();
     desk.phone.reset();
 }
@@ -314,6 +331,10 @@ fn start_at(desk: &mut Desk, stage: &mut Stage, hero: &Hero, to: &StartAt) {
     let at = stage.ground(at);
     stage.heat.write(SetWanted { stars: 0, at });
     stage.teleport.write(Teleport { who: hero.id, at, yaw: 0.0 });
+    // Nobody asks for it in the middle of a script, so it begins as soon as the player is there.
+    if desk.missions[&to.id].asked_by.is_some() {
+        desk.asked = Some((Begin { id: to.id.clone(), who: None }, stage.now()));
+    }
 }
 
 fn hear(
@@ -325,7 +346,7 @@ fn hear(
     mut entered: MessageReader<GotIn>,
     mut reserved: MessageReader<Reserved>,
     mut hideouts: MessageReader<HideoutNews>,
-    (mut depot, mut starts): (MessageReader<DepotAlarm>, MessageReader<StartAt>),
+    (mut depot, mut starts, mut begins): (MessageReader<DepotAlarm>, MessageReader<StartAt>, MessageReader<Begin>),
 ) {
     let heard = &mut desk.heard;
     if let Some(s) = setbacks.read().last() {
@@ -344,6 +365,7 @@ fn hear(
     heard.reserved.extend(reserved.read().cloned());
     heard.hideouts.extend(hideouts.read().cloned());
     heard.depot |= depot.read().count() > 0;
+    heard.begin = begins.read().last().cloned().or(heard.begin.take());
     heard.start_at = starts.read().last().cloned().or(heard.start_at.take());
 }
 

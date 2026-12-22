@@ -1,0 +1,42 @@
+# The milk round: the van out of the yard and through the traffic to town, three doors. Lent, it is no theft.
+#   node scripts/smoke.mjs --play scripts/play/farm-milk.txt --out test-results/farm-milk
+hour 9
+weather clear
+cash 100
+place -790.3 436.7 306
+wait 2
+reads 4 talk to pim
+tap e
+reads 4 take the job: the milk
+shot 01-worker
+tap e
+reach 4 get into the milk van
+board dray_box 20
+reach 4 milk to
+state
+shot 02-milk-van
+taxi -779 432 4 4
+taxi -775.5 424.5 3.5 4
+taxi -764 420.2 4 4
+taxi -700 420.2 6 12
+shot 03-out-of-the-gate
+taxi -612 420.2 6 12
+state
+drive 45.97 136 13
+reads 4 unload the milk
+shot 04-slice-cellar
+tap e
+drive 100.97 136 10
+reads 4 unload the milk
+tap e
+# The third is five streets on
+park -24.16 -305.5 0
+reads 4 unload the milk
+shot 05-cafe
+tap e
+until nogoal 4
+reads 4 three doors
+state
+out
+wait 5
+state

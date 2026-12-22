@@ -88,7 +88,7 @@ pub fn by_the_water(eye: Vec3) -> bool {
     let p = Vec2::new(eye.x, eye.z);
     eye.y < 160.0 && (p.x > QUAY - 45.0 && p.y.abs() < FAR.y + 200.0 || ((p - LAKE).abs() - LAKE_RADII).max_element() < 45.0)
 }
-/// The part of the beach where crabs live.
+/// The part of the beach where crabs live, down to where it drops off knee-deep under the water.
 pub fn on_beach(p: Vec2) -> bool {
-    (QUAY + 4.0..660.0).contains(&p.x) && (SOUTH + 8.0..MOLE - 8.0).contains(&p.y)
+    (QUAY + 4.0..664.0).contains(&p.x) && (SOUTH + 8.0..MOLE - 8.0).contains(&p.y)
 }

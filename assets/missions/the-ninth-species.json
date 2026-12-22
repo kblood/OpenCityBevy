@@ -1,0 +1,69 @@
+{
+  "id": "the-ninth-species",
+  "name": "The Ninth",
+  "giver": "Amadou Reeve",
+  "giver_seed": 7811,
+  "about": "There are eight kinds of frog in Heron Flats. Last night I heard nine. I've washed my ears. Nine.",
+  "asked_by": "amadou",
+  "pays": 90,
+  "after": ["boots-in-the-reeds"],
+  "start": [211.5, -754.0],
+  "people": {
+    "amadou": { "name": "Amadou", "seed": 7811, "at": [209.0, -753.0], "yaw": 1.5708, "does": "waits" },
+    "amadou_b": { "name": "Amadou", "seed": 7811, "at": [320.5, -735.5], "yaw": 1.5708, "does": "waits", "from": 3 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["amadou"], "text": "Talk to Amadou.",
+      "lines": [
+        "Amadou: It sang at four in the morning. Like somebody blowing over a bottle, but shy.",
+        "Remy: Maybe it was somebody blowing over a bottle.",
+        "Amadou: I asked Benoit. He was asleep. His bottles were asleep.",
+        "Amadou: Three microphones along the boardwalk. Then we'll know where it sits.",
+        "Amadou: And walk softly. If it's new, then we are, too."
+      ] },
+    { "goal": "collect", "at": [[240.0, -755.8], [263.2, -743.0], [292.0, -733.2]], "radius": 2.5, "text": "Put up the three microphones along the boardwalk.",
+      "says": [
+        "Amadou: Testing. One. Two. ... I can hear your shoes. They're worried.",
+        "Amadou: Now I hear Gerald. Gerald, not now."
+      ] },
+    { "goal": "take", "thing": "quiet", "at": [325.0, -733.0], "seconds": 14.0, "radius": 3.0, "text": "Go into the hide and keep still until it sings.",
+      "says": [
+        "Amadou: Don't move. Don't think loudly.",
+        "Remy: ...",
+        "Amadou: There. Oh, there. Did you hear? Left of the reeds."
+      ] },
+    { "goal": "look", "at": [334.0, -724.0], "height": -0.4, "far": 26.0, "seconds": 5.0, "text": "Take its picture, over the rail.",
+      "says": ["Remy: It's tiny. It's blue. It's looking at me as if I owed it rent."] },
+    { "goal": "talk", "with": ["amadou_b"], "radius": 9.0, "text": "Amadou has come into the hide. Show him.",
+      "lines": [
+        "Amadou: Nine years. And it was here all the time, thinking: let him find out.",
+        "Remy: What happens now?",
+        "Amadou: If I tell, it gets a name, and a fence, and nobody can ever send a pump.",
+        "Amadou: It also gets people. With sandwiches. All day, all along here.",
+        "Amadou: If I don't tell, it has its peace. And I have a secret, and I'm bad at those."
+      ] },
+    { "goal": "choice", "ask": "Should the world know about the ninth frog?", "text": "Decide with Amadou.",
+      "picks": [
+        { "text": "Tell them. Let everybody see it", "tag": "told", "note": "The boardwalk gets visitors, and the frog gets a name.",
+          "news": { "low-tide": "A ninth kind of frog has been found in Heron Flats. It is blue, and does not care for the attention." } },
+        { "text": "Tell nobody. It has never asked for us", "tag": "secret", "note": "There's a new sign by the boardwalk. It says that there's nothing here.",
+          "news": { "low-tide": "The frog counter of Heron Flats wishes to say that nothing whatever has happened. He rang us twice to say so." } }
+      ] },
+    { "goal": "talk", "when": "told", "with": ["amadou_b"], "radius": 9.0, "text": "Talk to Amadou.",
+      "lines": [
+        "Amadou: Then I must write to the museum. They'll want it in Latin.",
+        "Remy: What will you call it?",
+        "Amadou: One names it after whoever saw it first. Would you mind being a frog?",
+        "Remy: Is it a good frog?",
+        "Amadou: It is a very good frog."
+      ] },
+    { "goal": "talk", "when": "secret", "with": ["amadou_b"], "radius": 9.0, "text": "Talk to Amadou.",
+      "lines": [
+        "Amadou: Good. Then I'll write: eight.",
+        "Remy: You've never written down a wrong number in your life.",
+        "Amadou: Eight, approximately.",
+        "Amadou: Listen. It's started again. It doesn't know that we've gone quiet for it."
+      ] }
+  ],
+  "thanks": "$n, from the biscuit tin. And there's an airboat at the landing stage in Stiltwater. Take it when you like. Slowly, by the reeds."
+}

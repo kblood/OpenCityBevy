@@ -190,7 +190,7 @@ fn the_pool_keeps_its_caps_and_empties() {
 fn a_firework_is_a_wide_ball_that_lights_the_beach_and_costs_less_in_the_smallest_picture() {
     let atlas = art::Faces::default().pack();
     let (at, eye) = (Vec3::Y * 90.0, Vec3::new(0.0, 1.5, 100.0));
-    for (fine, bits, most) in [(true, 66, 256), (false, 30, 100)] {
+    for (fine, bits, most) in [(true, 72, 256), (false, 30, 100)] {
         let mut pool = Pool::default();
         pool.firework(at, 0x62b8ff, 1.0, fine, 1.0);
         assert_eq!((pool.bits(), pool.lights()), (bits, 1));
@@ -408,7 +408,7 @@ fn no_post_stands_on_a_road_of_the_city() {
 #[test]
 fn every_sign_can_be_written() {
     let boards = signs::read(SIGNS).unwrap();
-    assert_eq!(boards.len(), 488);
+    assert_eq!(boards.len(), 493);
     for b in &boards {
         assert!(art::writable(&b.text.to_uppercase()), "{}", b.text);
         assert!(b.size.min_element() > 0.1 && b.at.is_finite());
@@ -501,6 +501,7 @@ fn wet_streets_mirror_lamps_from_the_right_side() {
         brake: false,
         blinker: 0,
         siren: false,
+        sign: false,
         beam: false,
         own: 1,
     };
@@ -556,6 +557,9 @@ fn the_three_qualities_differ() {
     assert!(ends[0] < 0.75 * ends[1] && ends[1] == ends[2], "{ends:?}");
     let detail = [0, 1, 2, 9].map(|q| of(q).detail());
     assert!(detail[0] < detail[1] && detail[1] < detail[2] && detail[2] == detail[3]);
+    // The streaks of signs and quay lamps lie in meshes that are always there, so the shader leaves them out in low quality.
+    let streak = SKY.split_once("fn mirror_at(").unwrap().1.split_once("\n}").unwrap().0;
+    assert!(streak.contains("if (look.beam_dir.w < 0.5 || "));
     let mut rows = Light::default().block();
     Picture { quality: 2, outline: true, ..Picture::default() }.mark(&mut rows);
     assert_eq!((rows[8].w, rows[15].w), (2.0, 1.0));

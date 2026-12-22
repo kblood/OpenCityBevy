@@ -1,4 +1,4 @@
-//! What the maps show round the city: the coast, the airfield, the army's depot, the docks and the pads. All of it comes from the
+//! What the maps show round the city: the coast, the airfield, the stables, the army's depot, the docks and the pads. All of it comes from the
 //! data these are built from.
 
 use bevy::math::{Vec2, Vec3};
@@ -6,10 +6,12 @@ use oc_air::places::{self, Look};
 use oc_army::depot::Depot;
 use oc_city::collide::LAND;
 use oc_city::outland::{self, ISLES, KNOLLS, MARSH, PIERS, ROAD, ROAD_HALF, TRACK, TRACK_HALF};
+use oc_horses::places as stables;
 use oc_hud::wants::{Chart, Ground, Patch, Stroke};
 use oc_transit::{ferry::LANDINGS, lines::LINES, tram::STATIONS};
 use oc_water::water::{self, EDGE, LAKE, LAKE_RADII, MOLE, NORTH, QUAY, SEA, SLABS, SOUTH};
 use oc_wilds::shape::{self, Brick};
+use oc_zoo::layout as zoo;
 
 /// Aircraft turn round before they are this far out over the sea.
 const SEA_END: f32 = 1700.0;
@@ -40,8 +42,11 @@ pub fn chart() -> Chart {
     let mut out = Chart::default();
     coast(&mut out);
     airfield(&mut out);
+    stable(&mut out);
     depot(&mut out);
     wilds(&mut out);
+    zoo(&mut out);
+    farm(&mut out);
     for pad in &places::PADS {
         plan(&mut out, Ground::Pad, pad.at, Vec3::splat(places::PAD * 2.0));
     }
@@ -49,6 +54,7 @@ pub fn chart() -> Chart {
     let v = Vec2::new;
     out.names = vec![
         ("Airfield", v(-850.0, places::FENCE.0.y + 22.0)),
+        ("Stables", v(-752.0, 672.0)),
         ("Depot", Depot::built_in().middle()),
         ("Harbour", v(EDGE + 60.0, 320.0)),
         ("Beach", v(EDGE, -400.0)),
@@ -62,6 +68,8 @@ pub fn chart() -> Chart {
         ("Plaza", v(82.0, 50.0)),
         ("Pelicans", v(EDGE - 19.0, MOLE)),
         ("Alligators", LAKE),
+        ("Zoo", v(-270.0, -835.0)),
+        ("Farm", v(-806.0, 422.0)),
     ];
     out.names.extend(oc_wilds::places::PLACES.iter().filter(|p| !p.name.is_empty()).map(|p| (p.name, p.middle)));
     out
@@ -153,6 +161,27 @@ fn airfield(out: &mut Chart) {
     }
 }
 
+/// Barn, paddock, arena, the track as a ring of strokes, and the road there.
+fn stable(out: &mut Chart) {
+    lay(out, Ground::Yard, stables::GROUNDS.0, stables::GROUNDS.1);
+    lay(out, Ground::Country, stables::PADDOCK.0, stables::PADDOCK.1);
+    lay(out, Ground::Sand, stables::ARENA.0, stables::ARENA.1);
+    const PIECES: usize = 24;
+    let on = |i: usize| stables::on_track(i as f32 * stables::LAP / PIECES as f32, 0.0).0;
+    let width = stables::TRACK_HALF * 2.0;
+    out.strokes.extend((0..PIECES).map(|i| Stroke { ground: Ground::Sand, from: on(i), to: on(i + 1), width }));
+    for b in stables::bricks().iter().filter(|b| b.seen && b.size.x.min(b.size.z) > 2.0) {
+        let ground = match b.look {
+            _ if b.solid.is_some() && b.at.y + b.size.y / 2.0 > HOUSE && b.pitch == 0.0 => Ground::House,
+            stables::Look::Asphalt => Ground::Road,
+            _ => continue,
+        };
+        // What is turned stands along the axes all the same.
+        let size = if b.yaw.sin().abs() > 0.7 { Vec3::new(b.size.z, b.size.y, b.size.x) } else { b.size };
+        plan(out, ground, b.at, size);
+    }
+}
+
 fn depot(out: &mut Chart) {
     let depot = Depot::built_in();
     let [x0, z0, x1, z1] = depot.area;
@@ -167,6 +196,41 @@ fn depot(out: &mut Chart) {
         }
     }
     plan(out, Ground::Pad, Vec3::new(depot.pad.x, 0.0, depot.pad.y), Vec3::splat(places::PAD * 2.0));
+}
+
+/// Its paths, pools and houses.
+fn zoo(out: &mut Chart) {
+    let mut rect = |ground: Ground, [x0, z0, x1, z1]: zoo::Rect| lay(out, ground, Vec2::new(x0, z0), Vec2::new(x1, z1));
+    rect(Ground::Yard, zoo::GROUNDS);
+    rect(Ground::Road, zoo::ROAD);
+    rect(Ground::Paved, zoo::PLAZA);
+    for house in [zoo::CAFE, zoo::BARN, zoo::OFFICE, zoo::PENS[zoo::SNAKES].rect] {
+        rect(Ground::House, house);
+    }
+    for (a, b, _) in zoo::WAYS.iter().filter(|w| w.2 == zoo::Way::Path) {
+        let (from, to) = (zoo::NODES[*a], zoo::NODES[*b]);
+        out.strokes.push(Stroke { ground: Ground::Paved, from, to, width: 2.0 * zoo::PATH_HALF });
+    }
+    for pen in zoo::PENS.iter() {
+        if let Some((middle, radii)) = pen.pool {
+            // Pens look along the axes, so a pool lies along them too.
+            let (at, end) = (pen.at(middle.x, middle.y), pen.at(middle.x + radii.x, middle.y + radii.y));
+            out.patches.push(Patch::oval(Ground::Water, at, (end - at).abs()));
+        }
+    }
+}
+
+fn farm(out: &mut Chart) {
+    use oc_farm::places as f;
+    for (ground, plots) in [
+        (Ground::Yard, &[f::PASTURE, f::SHEEP_FIELD, f::BULL_FIELD, f::GOAT_FIELD, f::PLOUGH_FIELD, f::WHEAT, f::STY, f::HEN_RUN][..]),
+        (Ground::Road, &[f::ROAD, f::DRIVE, f::TRACK, f::LANE]),
+        (Ground::Paved, &[f::YARD, f::BACK_YARD]),
+        (Ground::House, &[f::BARN, f::SHED, f::HOUSE, f::TOOLS, f::HEN_HOUSE]),
+    ] {
+        plots.iter().for_each(|p| lay(out, ground, p.0, p.1));
+    }
+    out.patches.push(Patch::oval(Ground::Water, f::POND, f::POND_RADII));
 }
 
 #[cfg(test)]
@@ -199,7 +263,9 @@ mod tests {
         let depot = Depot::built_in();
         for (name, at, least) in [
             ("airfield", Vec2::new(-850.0, 0.0), 6),
+            ("stables", Vec2::new(-790.0, 730.0), 4),
             ("depot", depot.middle(), 5),
+            ("farm", Vec2::new(-820.0, 420.0), 5),
             ("harbour", Vec2::new(QUAY, water::PONTOONS[0]), 3),
             ("bay pad", Vec2::new(585.0, -60.0), 3),
         ] {

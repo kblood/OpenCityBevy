@@ -9,8 +9,11 @@ pub mod animals;
 pub mod birds;
 pub mod desk;
 pub mod drive;
+pub mod farm;
+pub mod gators;
 pub mod guitar;
 pub mod guns;
+pub mod horses;
 pub mod mix;
 pub mod radio;
 pub mod score;
@@ -21,6 +24,8 @@ pub mod synth;
 pub mod table;
 pub mod wants;
 pub mod wildlife;
+pub mod woods;
+pub mod zoo;
 
 #[cfg(feature = "game")]
 pub mod plugin;

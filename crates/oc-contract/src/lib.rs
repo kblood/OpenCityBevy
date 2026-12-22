@@ -414,11 +414,18 @@ pub struct Vehicle {
     /// -1 left, 1 right, 2 hazard.
     pub blinker: i8,
 }
+impl Vehicle {
+    /// A taxi with nobody in it but the driver: its sign is lit.
+    pub fn for_hire(&self) -> bool {
+        self.model == "city_taxi" && self.shape > 0.0 && self.seats[0].is_some() && self.seats[1..].iter().all(Option::is_none)
+    }
+}
 /// On a [`Vehicle`] that is neither a car nor a bike. Its own system moves it, and answers who gets in and out.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OffRoad {
     Boat,
     Aircraft,
+    Horse,
 }
 /// In a query of vehicles: only those on wheels, for engines, tyres, skids and lamps.
 pub type OnRoad = Without<OffRoad>;
@@ -515,6 +522,12 @@ pub struct GiveWeapon {
     pub who: Entity,
     pub weapon: String,
     pub rounds: u32,
+}
+/// What was lent goes back, with whatever is left in it. Answered by weapons.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct TakeWeapon {
+    pub who: Entity,
+    pub weapon: &'static str,
 }
 /// A person wants to use what it holds at `target`. Answered by weapons and melee.
 #[derive(Message, Clone, Copy, Debug)]
@@ -737,6 +750,36 @@ impl Muffled {
     }
 }
 
+/// Which big game the player may shoot just now, by [`Quarry::kind`]: with a licence, and below the limit. Written by hunting. While
+/// a kind is not in it, a shot only drives such an animal off. Whoever wants it inserts it with `init_resource`.
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct Season(pub Vec<&'static str>);
+impl Season {
+    pub fn is_open(&self, kind: &str) -> bool {
+        self.0.contains(&kind)
+    }
+}
+/// Something happened to big game that one system moves and another counts. `Hit` and `Dead` come from the animal's own system,
+/// `Taken` from hunting: then the animal's system takes the body away.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Quarry {
+    /// Such as `alligator`, or `crocodile`, which is protected.
+    pub kind: &'static str,
+    /// The same animal has the same number for as long as it lives.
+    pub id: u32,
+    /// Its length in metres.
+    pub size: f32,
+    pub at: Vec3,
+    pub by: Option<Entity>,
+    pub state: Bag,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Bag {
+    Hit,
+    Dead,
+    Taken,
+}
+
 /// What a weapon id stands for, for everybody who has to look at somebody's hands without knowing the weapons.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hands {
@@ -756,7 +799,7 @@ impl Hands {
         match weapon {
             "" => Hands::Empty,
             "knife" | "bat" | "crowbar" | "hammer" | "golf" => Hands::Melee,
-            "shotgun" | "rifle" | "marksman" | "launcher" => Hands::Long,
+            "shotgun" | "rifle" | "marksman" | "launcher" | "crossbow" => Hands::Long,
             "grenade" | "firebottle" | "smoke" | "flare" => Hands::Thrown,
             _ => Hands::Short,
         }
@@ -785,6 +828,73 @@ impl Dice {
     pub fn between(&mut self, low: f32, high: f32) -> f32 {
         low + (high - low) * self.unit()
     }
+}
+
+// ---- hunting ------------------------------------------------------------------------------------------------------------
+
+/// What the hunting system tells those who own wild animals, beside [`Season`]. It writes this before `Phase::Think`; they read it
+/// when their animals look, listen and smell. Without it nothing is different from a walk in the country.
+#[derive(Resource, Clone, Debug)]
+pub struct Hunt {
+    /// The way the player's smell drifts with the wind, as long as it is far, in metres.
+    pub scent: Vec2,
+    /// How much of the player there is to see: 1 in the open, little in a blind or up in a high seat.
+    pub shown: f32,
+    /// Calls and feed: who is calm and near enough comes to have a look.
+    pub lures: Vec<Lure>,
+    /// Single animals for a task. The owner of the kind keeps each of them near its place for as long as it stands here.
+    pub special: Vec<Special>,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lure {
+    pub kinds: &'static [&'static str],
+    pub at: Vec3,
+    pub reach: f32,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Special {
+    pub kind: &'static str,
+    /// Comes back as [`Quarry::id`]; ordinary animals have numbers from 1000 on.
+    pub id: u32,
+    /// 1 is an ordinary one.
+    pub scale: f32,
+    pub at: Vec3,
+}
+impl Default for Hunt {
+    fn default() -> Hunt {
+        Hunt { scent: Vec2::ZERO, shown: 1.0, lures: Vec::new(), special: Vec::new() }
+    }
+}
+impl Hunt {
+    /// How strongly somebody at `at` smells to a nose at `nose`, 0 to 1. It drifts in a cone with the wind.
+    pub fn smells(&self, at: Vec2, nose: Vec2) -> f32 {
+        let (far, to) = (self.scent.length(), nose - at);
+        let long = to.length();
+        if far < 1.0 || long >= far || to.dot(self.scent) < 0.86 * long * far { 0.0 } else { 1.0 - long / far }
+    }
+}
+
+/// Dead game is dragged, carried or lies in a car: from hunting, whenever it moves. The animal's system draws it there, limp, until
+/// it is [`Bag::Taken`]; `hidden` is in a boot with the lid shut.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct DeadGame {
+    pub kind: &'static str,
+    pub id: u32,
+    pub at: Vec3,
+    pub yaw: f32,
+    pub hidden: bool,
+}
+
+/// An animal set its feet there: every few metres, by its owner, near the player only. Hunting draws the tracks and lets them fade.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Trod {
+    pub kind: &'static str,
+    pub at: Vec3,
+    pub yaw: f32,
+    /// It was hit, and will fall before long.
+    pub hurt: bool,
+    /// So many seconds ago: 0, or more for the tracks somebody finds who comes there later.
+    pub age: f32,
 }
 
 #[cfg(test)]
@@ -816,5 +926,15 @@ mod tests {
         p.offer(5, "high");
         p.offer(3, "middle");
         assert_eq!(p.text, "high");
+    }
+
+    #[test]
+    fn smell_goes_with_the_wind_and_no_farther() {
+        let hunt = Hunt { scent: Vec2::new(0.0, 60.0), ..Hunt::default() };
+        let smells = |x: f32, z: f32| hunt.smells(Vec2::ZERO, Vec2::new(x, z));
+        assert!(smells(0.0, 10.0) > smells(0.0, 40.0) && smells(0.0, 40.0) > 0.0);
+        // Against the wind, across it, and too far off.
+        assert_eq!([smells(0.0, -5.0), smells(20.0, 0.0), smells(0.0, 61.0)], [0.0; 3]);
+        assert_eq!(Hunt::default().smells(Vec2::ZERO, Vec2::Y), 0.0);
     }
 }

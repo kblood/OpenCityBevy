@@ -42,12 +42,15 @@ fn drawn(p: Vec2) -> f32 {
     lay(p) - sink
 }
 
+/// The yards by the road are trodden earth.
+fn yard(p: Vec2) -> bool {
+    KNOLLS[..3].iter().any(|k| k.ring(p) < k.flat * 0.95)
+}
+
 fn marsh_paint(p: Vec2, h: f32) -> (u32, Look) {
     let shadow = 0.9 + 0.2 * chance((p.x * 3.0) as i32, (p.y * 3.0) as i32, 5);
-    // The yards by the road are trodden earth.
-    let yard = KNOLLS[..3].iter().any(|k| k.ring(p) < k.flat * 0.95);
     let (colour, look) = match h {
-        _ if yard => (DIRT, Look::Earth),
+        _ if yard(p) => (DIRT, Look::Earth),
         _ if h > -0.5 => (GRASS, Look::Grass),
         _ if h > -1.75 => (mix(GRASS, SEDGE, (-0.5 - h) / 0.8), Look::Grass),
         _ => (mix(mix(SEDGE, MUD, (-1.75 - h) / 0.3), DEEP, (SEA - 0.2 - h) / 1.1), Look::Earth),
@@ -147,10 +150,12 @@ fn ribbon(
         };
         [put(half + 1.6, lift - 0.75), put(half, lift), put(-half, lift), put(-half - 1.6, lift - 0.75)]
     };
+    // In a yard the sides are of its earth, or a strip of grass runs through it.
+    let sides = |k: usize| if yard(line[k].0) { (DIRT, Look::Earth) } else { (SEDGE, Look::Grass) };
     for k in from + 1..=to {
-        let (a, b) = (across(k - 1), across(k));
-        for (e, side) in [(0, SEDGE), (1, colour), (2, SEDGE)] {
-            out.quad([a[e + 1], b[e + 1], b[e], a[e]], side, if e == 1 { look } else { Look::Grass });
+        let (a, b, side) = (across(k - 1), across(k), sides(k));
+        for (e, (colour, look)) in [side, (colour, look), side].into_iter().enumerate() {
+            out.quad([a[e + 1], b[e + 1], b[e], a[e]], colour, look);
         }
     }
 }

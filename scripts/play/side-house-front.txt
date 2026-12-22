@@ -12,6 +12,8 @@ onto 60 movers' van
 board dray_box 40
 onto 60 walk in at the front
 out
+# The map of the house knows nothing of the van, which stands between.
+place 81 -409 180
 shot front
 prowl show-home/heart run
 tap e

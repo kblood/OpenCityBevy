@@ -249,6 +249,21 @@ fn a_boat_lies_still_while_one_fishes_from_it() {
     t.run(2);
     t.holds(Prop::Rod);
     assert!((t.place(Prop::Rod).unwrap().rotation * Vec3::Z).x > 0.5);
+    // It is held as high as the seat is.
+    let high = |t: &mut Test| t.place(Prop::Rod).unwrap().translation.y - at.y;
+    let bench = high(&mut t);
+    t.get_mut::<Hips>().0 += 0.9;
+    t.run(1);
+    assert!((high(&mut t) - bench - 0.9).abs() < 0.01 && (0.45..0.8).contains(&bench), "{bench}");
+    // With the line out they face the float, and the player looks where they like.
+    t.tap(Action::Fire, 6);
+    t.run(30);
+    t.get_mut::<View>().forward = Vec3::NEG_X;
+    t.run(5);
+    let (float, grip) = (t.place(Prop::Float).unwrap(), t.get::<Playing>().hands.unwrap());
+    assert!((float.translation.y + 2.0).abs() < 0.2 && float.translation.x > at.x + 5.0, "{}", float.translation);
+    assert!(crate::turn_to(grip.yaw, FRAC_PI_2).abs() < 0.1, "{}", grip.yaw);
+    t.holds(Prop::Rod);
     // Something tows it away.
     t.app.world_mut().get_mut::<Body>(boat).unwrap().velocity = Vec3::X * 5.0;
     t.run(2);

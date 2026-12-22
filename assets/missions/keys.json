@@ -1,0 +1,85 @@
+{
+  "id": "keys",
+  "name": "Keys",
+  "giver": "Leopoldine Marsh",
+  "giver_seed": 7430,
+  "about": "My daughter wants my keys. She says I can't see. I can see perfectly well what she's up to. Go and talk to her for me.",
+  "asked_by": "leopoldine",
+  "pays": 120,
+  "after": ["the-milk-round-record"],
+  "start": [265.5, -297.5],
+  "people": {
+    "leopoldine": { "name": "Leopoldine", "seed": 7430, "at": [263.5, -297.5], "yaw": 3.1416, "does": "waits" },
+    "cordula": { "name": "Cordula", "seed": 7435, "at": [301.5, -297.5], "yaw": 3.1416, "does": "waits" },
+    "racer": { "name": "Leopoldine", "seed": 7430, "drives": "red", "does": "flees", "from": 3 },
+    "leopoldine_b": { "name": "Leopoldine", "seed": 7430, "at": [400.0, -297.0], "yaw": 3.1416, "does": "waits", "from": 5 },
+    "cordula_b": { "name": "Cordula", "seed": 7435, "at": [402.5, -296.5], "yaw": 3.1416, "does": "waits", "from": 5 }
+  },
+  "cars": {
+    "red": { "name": "the red Skarv", "model": "skarv_gt", "paint": "#a8232b", "at": [330.0, -298.3], "yaw": 1.5708, "from": 2 },
+    "suv": { "name": "Cordula's car", "model": "halden_suv", "paint": "#7c8590", "at": [268.7, -340.0], "yaw": 0.0 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["leopoldine"], "text": "Talk to Leopoldine.",
+      "lines": [
+        "Leopoldine: She's down the street, being reasonable. I can hear it from here.",
+        "Remy: Can you see her?",
+        "Leopoldine: Of course. In the grey coat.",
+        "Remy: That's a letterbox."
+      ] },
+    { "goal": "talk", "with": ["cordula"], "radius": 7.0, "text": "Talk to Cordula, a little way down the street.",
+      "lines": [
+        "Cordula: She drove me to school at a hundred and ten. I was never late. I was often sick.",
+        "Cordula: On Sunday she greeted a hedge. By name. I won't get that phone call, Remy.",
+        "Remy: Did she do it on purpose?",
+        "Cordula: She says so. Where's the red car? It stood just up the street. Just now."
+      ] },
+    { "goal": "enter", "car": "suv", "text": "Take Cordula's car, just round the corner to the north.",
+      "says": ["Cordula: That's the engine! That's her! She's taken the keys from the biscuit tin!"] },
+    { "goal": "chase", "stay": true, "who": "racer", "radius": 75.0, "to": [[450.0, -301.7], [400.0, -207.5]],
+      "text": "Stay with Leopoldine until she stops.",
+      "says": [
+        "Leopoldine: Is that you behind me? You're sitting up straight! Good!",
+        "Leopoldine: One more lap! I only wanted to hear her sing!"
+      ] },
+    { "goal": "talk", "text": "Call Leopoldine.",
+      "lines": [
+        "Leopoldine: I've stopped. There was a red light.",
+        "Remy: There's no light on that road.",
+        "Leopoldine: No. I know. I thought there was one. That's why I've stopped.",
+        "Leopoldine: ... I'll walk back from here. Meet me further up our street. Bring the girl."
+      ] },
+    { "goal": "talk", "with": ["leopoldine_b", "cordula_b"], "radius": 8.0, "text": "Meet the two of them further up their street.",
+      "lines": [
+        "Cordula: You could have died.",
+        "Leopoldine: I could have died in 'seventy-one, 'seventy-four and twice in 'eighty.",
+        "Cordula: You'd still have the pupils. You don't need eyes for that. You listen.",
+        "Leopoldine: Or I give you the keys, and I grow something. People say that one can.",
+        "Leopoldine: Remy. You've sat beside me. What do I do?"
+      ] },
+    { "goal": "choice", "ask": "What happens to the keys?", "text": "Decide with them.",
+      "picks": [
+        { "text": "She teaches: the pupil has the wheel", "tag": "wheel", "note": "A driving school in Alderbank, and the red car stays on the road.",
+          "news": { "chrome-hours": "A driving school has opened in Alderbank. The first lesson is tea. Insurance companies are nervous." } },
+        { "text": "Cordula keeps the keys", "tag": "keys", "note": "The hatchback becomes a flower bed. Cordula pays you $50.", "pays": 50,
+          "news": { "chrome-hours": "In Alderbank somebody has planted a car. Geraniums, mostly. It has never looked faster." } }
+      ] },
+    { "goal": "talk", "when": "wheel", "with": ["leopoldine_b", "cordula_b"], "radius": 8.0, "text": "Hear them out.",
+      "lines": [
+        "Leopoldine: Pupils. Cones. A sign. Cordula does the sign, she has tidy handwriting.",
+        "Cordula: And you never drive alone.",
+        "Leopoldine: I never did. There was always somebody behind me.",
+        "Cordula: ... Was I really never late?",
+        "Leopoldine: Not once. You were green, but you were first."
+      ] },
+    { "goal": "talk", "when": "keys", "with": ["leopoldine_b", "cordula_b"], "radius": 8.0, "text": "Hear them out.",
+      "lines": [
+        "Leopoldine: Here. The small one sticks. You have to talk to it.",
+        "Cordula: What do I say?",
+        "Leopoldine: \"Come on, old girl.\" That's all I've ever said to anybody.",
+        "Cordula: You said it to me. On my first day of school.",
+        "Leopoldine: You started, didn't you?"
+      ] }
+  ],
+  "thanks": "$n. The red one is yours whenever you ask. She wants to be driven by somebody who can read."
+}

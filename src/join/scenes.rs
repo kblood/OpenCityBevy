@@ -18,6 +18,7 @@ use oc_air::{
 };
 use oc_birds::wants::BirdMesh;
 use oc_contract::*;
+use oc_farm::wants::FarmMesh;
 use oc_figures::{
     looks::{Hat, HatShape, Kind as Figure, Looks, Top},
     wants::{Colours, Rides, Wears},
@@ -46,6 +47,7 @@ use oc_water::{
     wants::Swimmer,
 };
 use oc_wildlife::wants::WildlifeMesh;
+use oc_zoo::wants::ZooMesh;
 use std::collections::{HashMap, HashSet};
 
 /// The sequence of a new game.
@@ -628,7 +630,8 @@ fn movers(town: &Town, eye: Vec3, left: f32, city: &City) -> Movers {
 }
 
 /// What moves in the city stands still now, and would hang in the air or lie about in somebody else's scene.
-type Movable = (Without<Cast>, Without<ChildOf>, Or<(With<Body>, With<Moves>, With<BirdMesh>, With<WildlifeMesh>, With<SeaMesh>)>);
+type Animals = Or<(With<BirdMesh>, With<WildlifeMesh>, With<SeaMesh>, With<FarmMesh>, With<ZooMesh>)>;
+type Movable = (Without<Cast>, Without<ChildOf>, Or<(With<Body>, With<Moves>, Animals)>);
 
 fn leave_out(filming: Res<Filming>, mut lent: ResMut<Lent>, mut all: Query<(Entity, &mut Visibility), Movable>) {
     if !filming.hides(false) {

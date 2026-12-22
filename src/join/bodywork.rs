@@ -34,6 +34,7 @@ use std::{borrow::Cow, sync::Arc};
 
 #[cfg(test)]
 mod tests;
+mod underside;
 
 /// Wear of a side from which this may matter to a door.
 const WORN: f32 = 0.4;
@@ -59,7 +60,7 @@ impl Plugin for BodyworkJoin {
         app.add_systems(Update, (shapes.run_if(resource_added::<Fleet>), mirror, boxes).in_set(Between::Begin));
         app.add_systems(Update, (doors, answer, haul).in_set(Between::Answer));
         app.add_systems(Update, (lift.before(core::move_all), lay.after(core::carry_seated)).in_set(Between::Drive));
-        let draw = (draw, swing, fly).chain().after(stage::show_cars).in_set(Phase::Show);
+        let draw = ((draw, swing, fly).chain(), underside::show).after(stage::show_cars).in_set(Phase::Show);
         app.add_systems(Update, draw.run_if(resource_exists::<Stage>).run_if(resource_exists::<Town>));
     }
 }

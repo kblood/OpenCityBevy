@@ -41,6 +41,8 @@ pub struct Extra {
     pub boat: bool,
     /// A boat or an aircraft that was here before us and stays afterwards, and whose it was.
     borrowed: Option<Keeper>,
+    /// Somebody of the city who takes part, and who looks after them otherwise. They go back there.
+    lent: Option<&'static str>,
     since: f64,
     /// It has a body.
     pub there: bool,
@@ -147,6 +149,13 @@ impl Troupe {
         entity
     }
 
+    /// Somebody who stands there already takes part under this name. They are ours by now.
+    pub fn adopt(&mut self, job: Job, id: &str, (entity, owner): (Entity, &'static str), yaw: f32, now: f64) {
+        let mut extra = Extra::new(entity, job, id, false, yaw, now);
+        (extra.lent, extra.there) = (Some(owner), true);
+        self.list.push(extra);
+    }
+
     pub fn get(&self, job: Job, id: &str) -> Option<&Extra> {
         self.list.iter().find(|e| e.job == job && e.id == id && e.leaving.is_none())
     }
@@ -209,6 +218,10 @@ impl Troupe {
                 return !lost;
             };
             let (at, seated, owner) = (flat(body.at), seated.copied(), owner.map_or("", |o| o.0));
+            if let Some(to) = e.lent.filter(|_| e.leaving.is_some()) {
+                st.release.write(Release { entity: e.entity, to });
+                return false;
+            }
             if !e.there {
                 (e.there, e.since) = (true, now);
             }
@@ -335,6 +348,7 @@ impl Extra {
             car,
             boat: false,
             borrowed: None,
+            lent: None,
             since: now,
             there: false,
             leaving: None,

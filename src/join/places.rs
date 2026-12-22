@@ -116,6 +116,20 @@ fn who_fishes_has_water_before_them() {
     }
 }
 
+/// The camera has room behind whoever fishes, over either shoulder: no sign, rod or shelter stands there.
+#[test]
+fn who_fishes_is_seen_from_behind() {
+    let world = others();
+    for pier in &PIERS {
+        let (sin, cos) = pier.yaw.sin_cos();
+        for hand in [-0.5, 0.5] {
+            let eyes = pier.at + Vec3::new(-cos * hand, 1.52, sin * hand);
+            let room = world.sweep(eyes, Vec3::new(-sin, 0.0, -cos), 3.7, 0.26);
+            assert!(room > 3.6, "{}: {room} m over the shoulder at {hand}", pier.name);
+        }
+    }
+}
+
 /// Both answer the use key a few steps from each other. Only one of them does at any place.
 #[test]
 fn one_fishes_on_the_pontoon_and_takes_the_ferry_on_its_stage() {
@@ -134,4 +148,17 @@ fn one_fishes_on_the_pontoon_and_takes_the_ferry_on_its_stage() {
         }
     }
     assert_eq!(shared, 2);
+}
+
+#[test]
+fn nobody_builds_jumps_or_walks_on_the_grounds_of_the_stable() {
+    let (low, high) = oc_horses::places::GROUNDS;
+    let there = |p: Vec2| p.cmpge(low).all() && p.cmple(high).all();
+    for (who, p) in everybody() {
+        assert!(!there(p), "{who} at {p}");
+    }
+    for (key, blocks) in build::all(|_| 0.0) {
+        assert!(blocks.iter().all(|b| !there(flat(b.centre))), "{key}");
+    }
+    assert!(oc_finds::ramps::RAMPS.iter().all(|r| !there(r.lip)));
 }

@@ -12,12 +12,23 @@ onto 60 garden gate
 place 62.8 -460 0
 wait 1
 shot gate
-prowl show-home/heart
+# Behind the hedge until the one in the garden has looked over it from the terrace and goes off to the east.
+walk 60.6 -460 5
+expect passed 68.7 -436.2 90
+# Along the wall in the west while he walks away, and in by the side door: the one at the desk has his back to it.
+prowl 60.4 0.16 -430 run
+grip c
+walk 60.4 -421.3 20
+walk 62.6 -421.3 6
+walk 64.2 -422.4 6
 tap e
 reach 20 told her followers
 shot painting
 state
-prowl show-home/garden run
+# Out as he came in, before the one at the desk gets up.
+walk 62.4 -421.3 6
+walk 60.4 -421.3 6
+grip off
 place 300 -300 0
 until nostars 200
 reach 10 swim out to the speedboat

@@ -1,0 +1,20 @@
+# The zoo: the frame time at a feeding and with the gates open. It measures, so it runs alone and is not in list.txt.
+#   node scripts/smoke.mjs --play scripts/play/zoo-speed.txt --limit 180 --out test-results/zoo-speed
+wait 2
+tap backspace 3
+title off
+weather clear
+guard
+cash 200
+hour 9.95
+
+place -236 -750.5 0
+wait 25
+zoo penguin
+frames 6 zoo-feeding
+hour 11
+zoo loose
+place -284 -738 0
+wait 4
+frames 6 zoo-loose
+state

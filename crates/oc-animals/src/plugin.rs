@@ -4,6 +4,7 @@ use crate::{
     batch::{Batch, Eye, Shapes},
     creature::{ahead, flat, lift},
     fauna::{Fauna, spare},
+    kennel,
     places::{POND, Places, SEA, ring},
     signs,
     wants::{AnimalMesh, Bulk, Din, Hero, InWater, Lanes, Mover, News, Senses, Swell, Told},
@@ -53,13 +54,14 @@ pub struct AnimalsPlugin;
 impl Plugin for AnimalsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Lanes>().init_resource::<Swell>().init_resource::<InWater>().init_resource::<Bulk>().init_resource::<Zoo>();
-        app.add_systems(Startup, make_mesh);
+        app.add_systems(Startup, make_mesh).add_message::<Quarry>();
         let there = resource_exists::<Town>;
         // The title and the pause stop `Think`, and the places are looked for meanwhile.
         app.add_systems(Update, (look_up.run_if(there), missions).before(Phase::Think));
         app.add_systems(Update, (settle, think).chain().in_set(Phase::Think).run_if(there));
         app.add_systems(Update, stroke.in_set(Phase::React).run_if(there));
         app.add_systems(Update, show.in_set(Phase::Show).run_if(there));
+        kennel::build(app);
     }
 }
 
@@ -78,7 +80,9 @@ pub struct Zoo {
     /// Is being made, away from the game's own thread.
     coming: Option<Task<Fauna>>,
     walkers: Vec<Walker>,
-    movers: Vec<Mover>,
+    /// Who and what is near the camera, and the player: as of this frame.
+    pub(crate) movers: Vec<Mover>,
+    pub(crate) hero: Option<Hero>,
     told: Told,
     /// What the prompt offers now, and to whom.
     offered: Option<(&'static str, Hero)>,
@@ -124,10 +128,10 @@ fn settle(lanes: Res<Lanes>, mut zoo: ResMut<Zoo>) {
     }
 }
 
-type PersonRow = (Entity, &'static Body, &'static Act, &'static Owner, Has<Player>, Has<Dead>, Has<Seated>);
+pub(crate) type PersonRow = (Entity, &'static Body, &'static Act, &'static Owner, Has<Player>, Has<Dead>, Has<Seated>);
 
 #[derive(SystemParam)]
-struct Around<'w, 's> {
+pub(crate) struct Around<'w, 's> {
     people: Query<'w, 's, PersonRow, With<Person>>,
     cars: Query<'w, 's, (&'static Body, &'static Vehicle)>,
     alarms: MessageReader<'w, 's, Alarm>,
@@ -137,7 +141,7 @@ struct Around<'w, 's> {
 }
 
 #[derive(SystemParam)]
-struct Out<'w> {
+pub(crate) struct Out<'w> {
     sounds: MessageWriter<'w, PlaySound>,
     effects: MessageWriter<'w, Effect>,
     notices: MessageWriter<'w, Notice>,
@@ -145,6 +149,7 @@ struct Out<'w> {
     hurts: MessageWriter<'w, Hurt>,
     make: MessageWriter<'w, MakePerson>,
     release: MessageWriter<'w, Release>,
+    quarry: MessageWriter<'w, Quarry>,
 }
 
 fn din(kind: AlarmKind) -> Option<Din> {
@@ -159,7 +164,7 @@ fn din(kind: AlarmKind) -> Option<Din> {
 }
 
 /// Without the game's own water it is flat.
-fn still(p: Vec2) -> f32 {
+pub(crate) fn still(p: Vec2) -> f32 {
     if p.x > QUAY + 1.0 {
         SEA
     } else if ring(p) < 1.0 {
@@ -169,7 +174,7 @@ fn still(p: Vec2) -> f32 {
     }
 }
 
-fn think(
+pub(crate) fn think(
     mut commands: Commands,
     (town, clock, view, pressed): (Res<Town>, Res<Clock>, Res<View>, Res<Pressed>),
     (weather, swell, wet, wanted): (Option<Res<Weather>>, Res<Swell>, Res<InWater>, Option<Res<Wanted>>),
@@ -179,6 +184,7 @@ fn think(
     mut out: Out,
 ) {
     let zoo = &mut *zoo;
+    zoo.hero = None;
     let (Some(fauna), told) = (&mut zoo.fauna, &mut zoo.told) else {
         near.alarms.clear();
         near.shots.clear();
@@ -215,6 +221,7 @@ fn think(
         }
     }
 
+    zoo.hero = hero;
     if wanted.is_some_and(|w| w.stars > 0) {
         fauna.walks.stay_in(HUNTED);
     }
@@ -238,6 +245,10 @@ fn think(
     }
     for f in near.shots.read().filter(|f| f.from.distance(view.eye) < HEARD) {
         fauna.shot(f.from, f.to, told);
+        if fauna.tame && Some(f.by) == me {
+            // Pets are nobody's game: whoever hunts loses the licence.
+            out.quarry.write(Quarry { kind: "pet", id: 0, size: 0.5, at: f.to, by: me, state: Bag::Hit });
+        }
     }
 
     // How those with the dogs are.
@@ -404,10 +415,10 @@ fn show(
         }
         return;
     };
-    // Animals first, then the boards, which never move.
+    // Only the boards are, and they never move.
     let boards =
         fauna.signs.iter().enumerate().flat_map(|(i, s)| s.solids().into_iter().enumerate().map(move |(k, b)| (100 + 2 * i + k, b)));
-    let solid = || fauna.bulk().enumerate().chain(boards.clone());
+    let solid = || boards.clone();
     let moved = |a: &(u32, Obb), b: &(usize, Obb)| {
         a.0 as usize != b.0 || a.1.centre.distance_squared(b.1.centre) > 0.0025 || a.1.axes.z_axis.dot(b.1.axes.z_axis) < 0.999
     };
@@ -468,6 +479,8 @@ mod tests {
         app.add_message::<MakePerson>().add_message::<Release>().add_message::<PlaySound>().add_message::<Effect>();
         app.add_message::<Notice>().add_message::<Say>().add_message::<Hurt>().add_message::<Alarm>().add_message::<Fired>();
         app.add_message::<MissionStarted>().add_message::<MissionEnded>();
+        app.add_message::<Pay>().add_message::<Attack>().add_message::<Saving>().add_message::<Restored>();
+        app.init_resource::<Blips>().init_resource::<Menu>().init_resource::<Wallet>().init_resource::<SaveParts>();
         app.init_resource::<Clock>().init_resource::<Prompt>().init_resource::<Pressed>().init_resource::<Assets<Mesh>>();
         app.world_mut().resource_mut::<Clock>().hour = 12.0;
         app.insert_resource(View { eye: Vec3::Y * 2.0, forward: Vec3::Z });

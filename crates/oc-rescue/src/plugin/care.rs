@@ -146,6 +146,8 @@ pub fn work(
                 hand.task = task;
             }
         };
+        // Each way takes longer when no street leads there.
+        let patience = PATIENCE + town.solids.car_stop(c.at).map_or(0.0, |s| s.distance(c.at) as f64);
         let far = |who: Entity, to: Vec2| spot(r, who).map_or(f32::INFINITY, |p| p.distance(to));
         let waited = now - c.since;
         // One on each side of the patient.
@@ -165,7 +167,7 @@ pub fn work(
                     out.release.write(Release { entity: c.patient, to: super::RESCUE });
                     out.says("Medic", if c.up { "Can you hear me? Stay with us." } else { "This one comes with us. Get the stretcher!" });
                     c.next(Step::Help, now);
-                } else if waited > PATIENCE + far(lead, c.at) as f64 {
+                } else if waited > patience + far(lead, c.at) as f64 {
                     // No way to them.
                     r.calls.give_up(c.patient.to_bits(), Need::Medic);
                     done = true;
@@ -200,7 +202,7 @@ pub fn work(
                 let to = doors(&van, 0.9);
                 order(lead, kneel(0));
                 order(other, Task::Go { to, run: true });
-                if far(other, to) < 1.3 || waited > PATIENCE {
+                if far(other, to) < 1.3 || waited > patience {
                     c.bed = (doors(&van, 1.6), yaw_of(c.at - van.at));
                     let at = upon(&town.solids, c.bed.0, ground);
                     let half = Vec3::new(0.31, 0.45, 1.0);
@@ -216,7 +218,7 @@ pub fn work(
                 let to = sides[1] - across * 1.3;
                 order(other, Task::Go { to, run: false });
                 let bed_there = c.bed.0.distance(c.at) < 1.9;
-                if far(other, to) < 0.7 || bed_there && far(other, c.at) < 2.4 || waited > PATIENCE + 10.0 {
+                if far(other, to) < 0.7 || bed_there && far(other, c.at) < 2.4 || waited > patience + 10.0 {
                     c.bed = (c.at - across * 1.0, yaw_of(across) + std::f32::consts::FRAC_PI_2);
                     c.next(Step::Lift, now);
                 }
@@ -244,7 +246,7 @@ pub fn work(
                 if other != lead {
                     order(lead, Task::Go { to: to + right(van.yaw) * 1.1, run: false });
                 }
-                if far(other, to) < 0.8 || waited > PATIENCE + 14.0 {
+                if far(other, to) < 0.8 || waited > patience + 14.0 {
                     c.bed = (doors(&van, 1.05), van.yaw);
                     c.next(Step::Stow, now);
                 }
