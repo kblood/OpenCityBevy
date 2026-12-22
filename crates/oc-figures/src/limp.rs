@@ -72,7 +72,9 @@ const LOOSE: [(usize, usize, f32, f32); 5] =
 const LOOSE_SECONDS: f32 = 1.3;
 
 /// The hands of somebody who is pulled come into the hands that pull at no more than this, in m/s.
-const PULLED: f32 = 3.0;
+const PULLED: f32 = 2.2;
+/// And no part of them goes faster than this: arms held fast and joints at their ends would fling the rest about.
+const PULLED_MOST: f32 = 3.0;
 
 const STEP: f32 = 1.0 / 120.0;
 const ROUNDS: usize = 7;
@@ -232,20 +234,28 @@ impl Limp {
 
     /// Pulled along by the hands: `by` are the left and the right hand of whoever does it. Nothing lets go.
     pub fn pull(&mut self, by: Option<[Vec3; 2]>) {
+        if let Some(by) = by {
+            // Arms that cross would turn the body over; the shoulders have to come round some way before the hands change.
+            let across = self.across(by[0] - by[1]);
+            if self.pulled.is_none() || across.abs() > 0.4 {
+                self.crossed = across < 0.0;
+            }
+        }
         if by.is_some() != self.pulled.is_some() {
             self.wake();
         }
         self.pulled = by;
-        // On the back the left hand is on the left of somebody who faces the body, on the belly it is on the right.
-        let up = self.chest().z.y;
-        if up.abs() > 0.4 {
-            self.crossed = up < 0.0;
-        }
     }
 
-    /// The hands, first the one for the left hand of whoever pulls.
-    pub fn hands(&self) -> [Vec3; 2] {
-        [0, 1].map(|i| self.at[HAND[i ^ usize::from(self.crossed)]])
+    /// 1 if the left shoulder is to the `left` of the right one, -1 if it is the other way round.
+    fn across(&self, left: Vec3) -> f32 {
+        (self.at[SHOULDER[0]] - self.at[SHOULDER[1]]).normalize_or_zero().dot(left.normalize_or_zero())
+    }
+
+    /// The hands, first the one for the left hand of somebody who comes from `from` to pull.
+    pub fn hands(&self, from: Vec3) -> [Vec3; 2] {
+        let crossed = if self.pulled.is_some() { self.crossed } else { self.across(Vec3::Y.cross(self.middle() - from)) < 0.0 };
+        [0, 1].map(|i| self.at[HAND[i ^ usize::from(crossed)]])
     }
 
     pub fn middle(&self) -> Vec3 {
@@ -308,11 +318,14 @@ impl Limp {
             self.speed[i] = ((self.speed[i] + pull * STEP) * (drag - WATER_DRAG * wet * STEP)).clamp_length_max(26.0);
             self.at[i] += self.speed[i] * STEP;
         }
-        let mut hands = [Vec3::ZERO; 2];
+        let (mut hands, mut work) = ([Vec3::ZERO; 2], 0.0f32);
         if let Some(by) = self.pulled {
             for i in 0..2 {
                 let was = self.was[HAND[i]];
-                hands[i] = was + (by[i ^ usize::from(self.crossed)] - was).clamp_length_max(PULLED * STEP);
+                let on = (by[i ^ usize::from(self.crossed)] - was).clamp_length_max(PULLED * STEP);
+                hands[i] = was + on;
+                // Enough to give all of the body the speed of the hands.
+                work = work.max(0.5 * MASS.iter().sum::<f32>() * on.length_squared() / (STEP * STEP));
             }
         }
         let mut held = [0.0f32; POINTS];
@@ -353,6 +366,11 @@ impl Limp {
                     self.at[i].y += deep;
                     held[i] += deep;
                 }
+            }
+        }
+        if self.pulled.is_some() {
+            for (at, was) in self.at.iter_mut().zip(self.was) {
+                *at = was + (*at - was).clamp_length_max(PULLED_MOST * STEP);
             }
         }
         if walls {
@@ -403,10 +421,11 @@ impl Limp {
             }
             self.speed[i] = v;
         }
-        // Joints that pull against each other in a body folded up in a corner would throw it: only falls and cars make it faster.
+        // Joints that pull against each other in a body folded up in a corner would throw it: only falls, cars and those who pull
+        // make it faster.
         let (faster, higher) = self.energy();
-        let most = (fast + high - higher).max(0.0);
-        if faster > most && !floats && self.pulled.is_none() && shoved.iter().all(|v| *v == Vec3::ZERO) {
+        let most = (fast + high - higher).max(0.0).max(work);
+        if faster > most && !floats && shoved.iter().all(|v| *v == Vec3::ZERO) {
             let less = (most / faster).sqrt();
             self.speed.iter_mut().for_each(|v| *v *= less);
         }

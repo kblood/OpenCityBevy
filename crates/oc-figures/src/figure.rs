@@ -105,7 +105,7 @@ pub fn bears(doing: Doing) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Load {
     Box(Carries),
-    /// Somebody limp who is pulled along: their middle, and their hands as [`Limp::hands`] has them.
+    /// Somebody limp who is pulled along: their middle, and their hands as [`Limp::hands`] gives them.
     Body {
         middle: Vec3,
         hands: [Vec3; 2],
@@ -230,7 +230,7 @@ pub struct Figure {
     parcel: Option<(Carries, Shape)>,
     /// Which way somebody looks who does not look where `Now::yaw` says: they pull a body, or have just let go of one.
     faces: Option<f32>,
-    /// How far their hands are on the way to the body, 0 to 1: they reach for it once they look at it.
+    /// How far their hands are on the way down to the body, 0 to 1, and up with it, 1 to 2. It begins once they look at it.
     takes: f32,
     shown: bool,
     life: f32,
@@ -241,7 +241,7 @@ pub struct Figure {
 const PUNCHES: [&str; 7] = ["jab", "cross", "hook", "kick", "whip", "takedown", "subdue"];
 const RISE_SECONDS: f32 = 0.95;
 /// How fast somebody turns round to a body they pull, and back again, in radians a second.
-const TURNS_ROUND: f32 = 6.0;
+const TURNS_ROUND: f32 = 5.0;
 const REACH_SECONDS: f32 = 0.3;
 
 /// A turn whose z is `ahead` and whose y is as near to `up` as it can be.
@@ -561,7 +561,7 @@ impl Figure {
         };
         let left = wrap(to.unwrap_or(n.yaw) - from);
         let reaches = to.is_some() && (self.takes > 0.0 || left.abs() < 0.5);
-        self.takes = if reaches { (self.takes + n.dt / REACH_SECONDS).min(1.0) } else { 0.0 };
+        self.takes = if reaches { (self.takes + n.dt / REACH_SECONDS).min(2.0) } else { 0.0 };
         let by = left.clamp(-TURNS_ROUND * n.dt, TURNS_ROUND * n.dt);
         self.faces = (to.is_some() || by != left).then_some(from + by);
         self.faces.unwrap_or(n.yaw)
@@ -798,13 +798,10 @@ impl Figure {
                     let grip = Vec3::new(0.0, 1.08 + 0.14 * self.crouch, 0.21) + (box_grip(size) + Vec3::Z * size.z / 2.0) / f.size;
                     SIDE.map(|x| ride(grip.with_x(x * (size.x / 2.0 / f.size + 0.03))))
                 }
-                // Down to the hands of the body, and up with them.
                 Load::Body { hands, .. } => {
-                    let (inverse, before, grip) = (self.root.inverse(), self.before(n.at), smooth(self.takes));
-                    [0, 1].map(|i| {
-                        let far = hands[i].distance(before[i]);
-                        inverse.transform_point3(before[i].lerp(hands[i], grip * smooth((far - 0.05) / 0.20)))
-                    })
+                    let (inverse, before) = (self.root.inverse(), self.before(n.at));
+                    let down = smooth(1.0 - (self.takes - 1.0).abs());
+                    [0, 1].map(|i| inverse.transform_point3(before[i].lerp(hands[i], down)))
                 }
             };
             [0, 1].map(|i| {

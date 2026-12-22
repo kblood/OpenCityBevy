@@ -527,7 +527,7 @@ fn uniforms() -> Picture {
         limp.doing = Doing::Limp;
         limp.play(3.0, &world);
         let mut by = Actor::new(Kind::Player, 0);
-        let hands = limp.figure.limp.as_ref().map_or(Vec3::ZERO, |l| l.hands()[0]);
+        let hands = limp.figure.limp.as_ref().map_or(Vec3::ZERO, |l| l.hands(Vec3::NEG_Z * 9.0)[0]);
         by.at = hands.with_y(0.0) - Vec3::Z * 0.7;
         by.yaw = PI;
         by.play(0.3, &world);
@@ -542,7 +542,7 @@ fn uniforms() -> Picture {
             };
             by.yaw = yaw;
             for _ in 0..steps {
-                let pull = limp.figure.limp.as_ref().filter(|_| column < 17).map(|l| (l.middle(), l.hands()));
+                let pull = limp.figure.limp.as_ref().filter(|_| column < 17).map(|l| (l.middle(), l.hands(by.at)));
                 by.load = pull.map(|(middle, hands)| Load::Body { middle, hands });
                 limp.pulled = pull.and_then(|_| by.figure.grips(by.at));
                 by.velocity = Quat::from_rotation_y(yaw) * Vec3::Z * speed;

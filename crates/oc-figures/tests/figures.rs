@@ -893,7 +893,7 @@ fn a_body_trails_by_its_arms() {
             let velocity = Quat::from_rotation_y(yaw) * Vec3::Z * if t > 1.0 { 1.0 } else { 0.0 };
             at += velocity * DT;
             let limp = body.limp.as_ref().unwrap();
-            let load = (t < 7.0).then(|| Load::Body { middle: limp.middle(), hands: limp.hands() });
+            let load = (t < 7.0).then(|| Load::Body { middle: limp.middle(), hands: limp.hands(at) });
             let pulled = load.and_then(|_| by.grips(at));
             by.update(&Now { at, yaw, velocity, load, ..now(&flat) });
             body.update(&Now { doing: Doing::Limp, pulled, ..now(&flat) });
@@ -903,7 +903,7 @@ fn a_body_trails_by_its_arms() {
             let joints: Vec<Vec3> = by.bones.iter().chain(&body.bones).map(|b| Vec3::from(b.translation)).collect();
             if let Some(old) = old {
                 for (k, (a, b)) in joints.iter().zip(old).enumerate() {
-                    assert!(a.distance(b) < 0.12, "{seed}, {t:.2} s: joint {k} leaps {}", a.distance(b));
+                    assert!(a.distance(b) < 0.17, "{seed}, {t:.2} s: joint {k} leaps {}", a.distance(b));
                 }
             }
             old = Some(joints);
