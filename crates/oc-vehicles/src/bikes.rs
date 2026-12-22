@@ -1,6 +1,7 @@
-//! The motorbikes: numbers, and where a rider's body goes. Both are our own designs; no real make or model.
+//! The motorbikes: numbers, and where a rider's body goes. All are our own designs; no real make or model.
 //!
 //! The Basalt 650 is our Unity version's `basalt_roadster`. The Pip 125 is new here: a light commuter in the same proportions.
+//! The Wisp 110 is a step-through scooter on small wheels, the Drover 1100 a long low chopper.
 //! Points are in the bike's own frame, +x left, origin on the ground midway between the wheels.
 
 use glam::Vec3;
@@ -65,7 +66,7 @@ impl BikeSpec {
     }
 }
 
-pub const BIKES: [BikeSpec; 2] = [
+pub const BIKES: [BikeSpec; 4] = [
     BikeSpec {
         id: "basalt_roadster",
         name: "Basalt 650",
@@ -141,6 +142,82 @@ pub const BIKES: [BikeSpec; 2] = [
         steer_low: Vec3::new(0.0, 0.68, 0.425),
         paint: 0x3f6f8a,
         price: 310,
+    },
+    BikeSpec {
+        id: "wisp_scooter",
+        name: "Wisp 110",
+        size: [0.72, 1.14, 1.92],
+        wheelbase: 1.24,
+        radius: [0.225, 0.225],
+        tyre: [0.1, 0.1],
+        rake: 0.44,
+        mass: 108.0,
+        rider_mass: 72.0,
+        centre: Vec3::new(0.0, 0.57, -0.04),
+        drag_area: 0.56,
+        rolling: 0.016,
+        max_lean: 0.7,
+        brakes: [8.5, 4.5],
+        idle_rpm: 1700.0,
+        redline_rpm: 9400.0,
+        peak_power: 8600.0,
+        peak_power_rpm: 7600.0,
+        peak_torque: 11.4,
+        peak_torque_rpm: 6000.0,
+        primary: 2.8,
+        ratios: &[2.5, 1.85, 1.42, 1.14, 0.95],
+        last: 3.2,
+        efficiency: 0.88,
+        seat: Vec3::new(0.0, 0.76, -0.24),
+        grip: Vec3::new(0.31, 0.98, 0.22),
+        peg: Vec3::new(0.13, 0.3, 0.16),
+        foot_down: Vec3::new(0.4, 0.0, -0.06),
+        torso_lean: 0.02,
+        entry: Vec3::new(0.75, 0.0, 0.0),
+        lamp: Vec3::new(0.0, 0.95, 0.4),
+        tail: Vec3::new(0.0, 0.56, -0.85),
+        steer_top: Vec3::new(0.0, 0.92, 0.3),
+        steer_low: Vec3::new(0.0, 0.62, 0.441),
+        paint: 0x5f9a86,
+        price: 180,
+    },
+    BikeSpec {
+        id: "drover_chopper",
+        name: "Drover 1100",
+        size: [0.86, 1.3, 2.52],
+        wheelbase: 1.78,
+        radius: [0.34, 0.32],
+        tyre: [0.1, 0.21],
+        rake: 0.69,
+        mass: 292.0,
+        rider_mass: 72.0,
+        centre: Vec3::new(0.0, 0.5, -0.04),
+        drag_area: 0.74,
+        rolling: 0.014,
+        max_lean: 0.66,
+        brakes: [8.8, 5.0],
+        idle_rpm: 850.0,
+        redline_rpm: 5700.0,
+        peak_power: 47_000.0,
+        peak_power_rpm: 5000.0,
+        peak_torque: 98.0,
+        peak_torque_rpm: 3100.0,
+        primary: 1.6,
+        ratios: &[3.0, 2.1, 1.55, 1.22, 1.0],
+        last: 2.45,
+        efficiency: 0.88,
+        seat: Vec3::new(0.0, 0.64, -0.34),
+        grip: Vec3::new(0.37, 1.16, 0.04),
+        peg: Vec3::new(0.25, 0.35, 0.4),
+        foot_down: Vec3::new(0.44, 0.0, -0.08),
+        torso_lean: -0.1,
+        entry: Vec3::new(0.9, 0.0, -0.3),
+        lamp: Vec3::new(0.0, 0.94, 0.62),
+        tail: Vec3::new(0.0, 0.6, -1.17),
+        steer_top: Vec3::new(0.0, 0.98, 0.36),
+        steer_low: Vec3::new(0.0, 0.8, 0.509),
+        paint: 0x2b2d33,
+        price: 940,
     },
 ];
 

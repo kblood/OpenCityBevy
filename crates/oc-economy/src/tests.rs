@@ -368,7 +368,7 @@ fn everything_stands_on_free_ground_in_the_real_city() {
         }
     }
     let mut spots: Vec<(Vec2, f32)> = (0..6).map(dealer::stand).collect();
-    spots.extend([garage::TOW_SPOT, dealer::SELL_BAY, respray::BAY].map(|b| (b.at, b.yaw)));
+    spots.extend([garage::TOW_SPOT, dealer::SELL_BAY, dealer::DELIVERY, respray::BAY].map(|b| (b.at, b.yaw)));
     // A lamp stands before the right half of the one the city has built.
     spots.extend(GARAGES.iter().map(|g| (g.point(if g.front.is_some() { -0.8 } else { 0.0 }, -4.0), g.yaw)));
     for (at, yaw) in spots {

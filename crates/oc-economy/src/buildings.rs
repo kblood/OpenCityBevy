@@ -110,6 +110,7 @@ pub fn all(ground: impl Fn(Vec2) -> f32) -> Vec<(String, Vec<Block>)> {
     let front = dealer::BOOTH + Vec2::new(1.6, 0.0);
     let mut lot = booth(front, ground(front), -FRAC_PI_2, 2.6, 3.2);
     lot.extend(lines(dealer::SELL_BAY, ground(dealer::SELL_BAY.at)));
+    lot.extend(lines(dealer::DELIVERY, ground(dealer::DELIVERY.at)));
     for i in 0..dealer::STANDS.len() {
         let (at, yaw) = dealer::stand(i);
         lot.extend(lines(Bay { at, half: Vec2::new(1.6, 3.2), yaw }, ground(at)));

@@ -114,6 +114,15 @@ pub fn step(car: &mut Car, bike: &mut Bike, spec: &BikeSpec, pedals: Pedals, rid
     if !rider && (coasting || blow > TOPPLE) {
         bike.lay_down();
     }
+    // The throttle ends at full: what the workshop added is in the engine and the brakes.
+    let more = car.worn.power.max(1.0);
+    let tuned = (more > 1.0 || car.worn.bite != 1.0).then(|| BikeSpec {
+        peak_power: spec.peak_power * more,
+        peak_torque: spec.peak_torque * more,
+        brakes: spec.brakes.map(|b| b * car.worn.bite),
+        ..spec.clone()
+    });
+    let spec = tuned.as_ref().unwrap_or(spec);
     let mut lost = 0.0f32;
     let steps = (h / car::STEP).round().max(1.0) as usize;
     for _ in 0..steps {
@@ -124,7 +133,7 @@ pub fn step(car: &mut Car, bike: &mut Bike, spec: &BikeSpec, pedals: Pedals, rid
             } else if speed > car.worn.top {
                 0.0
             } else {
-                car.worn.power
+                car.worn.power.min(1.0)
             };
             let ride = Ride::from_pedals(pedals.drive * push, -pedals.steer, pedals.handbrake, speed);
             // At a walking pace without the pedals the feet stop it.

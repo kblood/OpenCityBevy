@@ -17,7 +17,7 @@ pub struct Model {
 
 const NORMAL: Driving = Driving { headway: 1.05, gap: 1.8, accel: 2.2, brake: 3.2 };
 
-pub const MODELS: [Model; 6] = [
+pub const MODELS: [Model; 16] = [
     Model { id: "mote_hatch", half: (1.0, 2.03), wheelbase: 2.55, politeness: 0.28, pace: 1.0, driving: NORMAL, share: [46.0, 38.0, 52.0] },
     Model {
         id: "vireo_coupe",
@@ -63,6 +63,89 @@ pub const MODELS: [Model; 6] = [
         pace: 1.1,
         driving: Driving { headway: 0.95, gap: 1.7, accel: 2.9, brake: 3.8 },
         share: [3.0, 6.0, 2.0],
+    },
+    Model {
+        id: "bobbin_city",
+        half: (0.8, 1.5),
+        wheelbase: 1.97,
+        politeness: 0.34,
+        pace: 0.94,
+        driving: Driving { headway: 1.1, gap: 1.6, accel: 1.9, brake: 3.0 },
+        share: [9.0, 14.0, 8.0],
+    },
+    Model {
+        id: "harrow_pickup",
+        half: (0.99, 2.65),
+        wheelbase: 3.32,
+        politeness: 0.3,
+        pace: 0.98,
+        driving: Driving { headway: 1.15, gap: 2.0, accel: 1.9, brake: 2.9 },
+        share: [9.0, 3.0, 10.0],
+    },
+    Model { id: "marlow_cabrio", half: (0.92, 2.14), wheelbase: 2.6, politeness: 0.3, pace: 1.0, driving: NORMAL, share: [4.0, 4.0, 4.0] },
+    Model {
+        id: "brannock_muscle",
+        half: (0.98, 2.42),
+        wheelbase: 2.86,
+        politeness: 0.16,
+        pace: 1.08,
+        driving: Driving { headway: 0.95, gap: 1.8, accel: 2.8, brake: 3.2 },
+        share: [4.0, 3.0, 4.0],
+    },
+    Model {
+        id: "merrow_sedan",
+        half: (1.03, 2.8),
+        wheelbase: 3.28,
+        politeness: 0.55,
+        pace: 0.95,
+        driving: Driving { headway: 1.4, gap: 2.2, accel: 1.7, brake: 2.8 },
+        share: [4.0, 7.0, 5.0],
+    },
+    Model {
+        id: "tarn_offroad",
+        half: (1.01, 2.15),
+        wheelbase: 2.6,
+        politeness: 0.3,
+        pace: 0.96,
+        driving: Driving { headway: 1.2, gap: 1.9, accel: 1.8, brake: 2.9 },
+        share: [4.0, 2.0, 7.0],
+    },
+    Model {
+        id: "carter_van",
+        half: (1.06, 2.8),
+        wheelbase: 3.42,
+        politeness: 0.45,
+        pace: 0.94,
+        driving: Driving { headway: 1.4, gap: 2.2, accel: 1.4, brake: 2.6 },
+        share: [6.0, 9.0, 4.0],
+    },
+    Model {
+        id: "sirel_sport",
+        half: (0.98, 2.15),
+        wheelbase: 2.56,
+        politeness: 0.14,
+        pace: 1.12,
+        driving: Driving { headway: 0.9, gap: 1.7, accel: 3.2, brake: 4.0 },
+        share: [1.0, 3.0, 1.0],
+    },
+    // Bikes keep to the lane like everybody else; the wheels of the model are the front and the rear one.
+    Model {
+        id: "wisp_scooter",
+        half: (0.36, 0.96),
+        wheelbase: 1.24,
+        politeness: 0.3,
+        pace: 0.86,
+        driving: Driving { headway: 1.15, gap: 1.8, accel: 1.8, brake: 3.0 },
+        share: [3.0, 5.0, 3.0],
+    },
+    Model {
+        id: "drover_chopper",
+        half: (0.43, 1.26),
+        wheelbase: 1.78,
+        politeness: 0.25,
+        pace: 1.0,
+        driving: Driving { headway: 1.1, gap: 2.0, accel: 2.4, brake: 3.2 },
+        share: [2.0, 1.0, 2.0],
     },
 ];
 /// Car colours, 0xRRGGBB.

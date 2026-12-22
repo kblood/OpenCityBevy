@@ -11,6 +11,7 @@ use crate::{
         copter::{self, AIRCRAFT},
         shapes::ShapesPlugin,
         solids::Dark,
+        tuned,
     },
     look::*,
     window_check::FreeMouse,
@@ -87,10 +88,10 @@ pub struct Patch {
 pub struct CarParts {
     pub body: Entity,
     /// Four wheels; of a bike the fork, then the front and the rear wheel.
-    wheels: Vec<Entity>,
+    pub(crate) wheels: Vec<Entity>,
     blob: Entity,
     /// The version of the damage the body shows.
-    pub worn: u32,
+    pub(crate) worn: u32,
 }
 #[derive(Component)]
 pub(crate) struct Piece;
@@ -103,9 +104,9 @@ pub type Drawn = (Mesh3d, MeshMaterial3d<Retro>, Aabb, NoAutoAabb);
 
 #[derive(Resource)]
 pub(crate) struct Pieces {
-    pub bodies: Vec<Drawn>,
+    pub(crate) bodies: Vec<Drawn>,
     /// Right and left side; of a bike the fork and both wheels.
-    wheels: Vec<Vec<Drawn>>,
+    pub(crate) wheels: Vec<Vec<Drawn>>,
     blob: Drawn,
 }
 
@@ -115,7 +116,7 @@ fn blank(size: UVec2, format: TextureFormat) -> Image {
     image
 }
 
-fn car_mesh(vertices: &[[f32; 8]], skin: usize) -> (Mesh, Aabb) {
+pub(crate) fn car_mesh(vertices: &[[f32; 8]], skin: usize) -> (Mesh, Aabb) {
     let mut b = Builder::default();
     let paint = Paint { colour: [255; 3], code: CAR, layer: Layer::Cars as u8 + skin as u8 };
     for t in vertices.chunks_exact(3) {
@@ -426,7 +427,8 @@ fn dent_cars(
     stage: Res<Stage>,
     pieces: Res<Pieces>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut cars: Query<(&Car, &Built, &Damage, &mut CarParts), Without<CutOpen>>,
+    // Open ones are drawn by the bodywork's join, tuned ones by the workshop's, dents and all.
+    mut cars: Query<(&Car, &Built, &Damage, &mut CarParts), (Without<CutOpen>, Without<tuned::Coated>)>,
 ) {
     let near = |c: &Car| c.position.distance_squared(view.eye) < WHEELS * WHEELS;
     for (_, built, damage, mut parts) in cars.iter_mut().filter(|(car, _, d, p)| d.version != p.worn && near(car)).take(2) {
@@ -443,11 +445,22 @@ fn dent_cars(
 }
 
 /// Paint under soot, 0 to 1.
-fn sooty(paint: u32, soot: f32) -> u32 {
+pub(crate) fn sooty(paint: u32, soot: f32) -> u32 {
     let mix = |shift: u32| (((paint >> shift & 0xff) as f32 * (1.0 - soot) + 26.0 * soot) as u32) << shift;
     mix(16) | mix(8) | mix(0)
 }
 
+type CarDrawn = (
+    Entity,
+    Ref<'static, Car>,
+    &'static Built,
+    &'static Vehicle,
+    Ref<'static, CarParts>,
+    Option<&'static Damage>,
+    Option<&'static Bike>,
+    &'static mut Visibility,
+    tuned::Shown,
+);
 type PieceRow = (&'static mut Transform, &'static mut MeshTag, &'static mut Visibility);
 
 pub(crate) fn show_cars(
@@ -455,12 +468,12 @@ pub(crate) fn show_cars(
     view: Res<View>,
     fleet: Res<Fleet>,
     light: Res<sky::Light>,
-    mut cars: Query<(Entity, Ref<Car>, &Built, &Vehicle, Ref<CarParts>, Option<&Damage>, Option<&Bike>, &mut Visibility), Without<Piece>>,
+    mut cars: Query<CarDrawn, Without<Piece>>,
     mut pieces: Query<PieceRow, With<Piece>>,
 ) {
     let dark = light.look.lamps > DARK;
     let fog = light.look.haze(view.eye.y).1 + 10.0;
-    for (entity, car, built, vehicle, parts, damage, bike, mut visible) in &mut cars {
+    for (entity, car, built, vehicle, parts, damage, bike, mut visible, fitted) in &mut cars {
         let distance = car.position.distance(view.eye);
         if distance > fog {
             visible.set_if_neq(Visibility::Hidden);
@@ -473,10 +486,12 @@ pub(crate) fn show_cars(
         let players = game.at_wheel == Some(entity);
         let broken = damage.is_some_and(|d| d.lamps == [true; 4]);
         let lamps = if lit(vehicle, players, driven, dark) && !broken && !car.tip.over() { TAG_LAMPS } else { 0 };
-        let paint = damage.map_or(vehicle.paint, |d| sooty(vehicle.paint, d.soot()));
+        let paint = tuned::paint(vehicle, fitted);
+        let paint = damage.map_or(paint, |d| sooty(paint, d.soot()));
+        let (shade, drop) = tuned::glass_and_drop(fitted);
         let brake = if driven && car.braking { TAG_BRAKE } else { 0 };
         let moved = car.is_changed() || parts.is_added();
-        let off = car.tip.offset(&model.hull);
+        let (off, low) = tuned::settle(car.tip.offset(&model.hull), car.tip.angle, drop);
         if let (Some(bike), Some(shape)) = (bike, &model.bike) {
             let tags = MeshTag::new(TAG_TINT | paint & 0xff_ffff | lamps | brake);
             let level = Quat::from_rotation_y(-bike.yaw);
@@ -501,10 +516,11 @@ pub(crate) fn show_cars(
             continue;
         }
         if let Ok((mut at, mut tag, _)) = pieces.get_mut(parts.body) {
-            tag.set_if_neq(MeshTag::new(TAG_TINT | paint & 0xff_ffff | lamps | brake));
-            if moved {
+            tag.set_if_neq(MeshTag::new(TAG_TINT | paint & 0xff_ffff | lamps | brake | shade));
+            let place = low.extend(-middle);
+            if moved || at.translation != place {
                 // The parent stands level; the body leans on it.
-                *at = Transform::from_xyz(off.x, off.y, -middle).with_rotation(Quat::from_rotation_y(-car.yaw) * car.rotation());
+                *at = Transform::from_translation(place).with_rotation(Quat::from_rotation_y(-car.yaw) * car.rotation());
             }
         }
         let near = distance < WHEELS;
@@ -634,7 +650,7 @@ impl Plugin for StagePlugin {
                     take_city.before(Phase::Input),
                     show_loading.before(Phase::Input),
                     (mind_window, show_plates, clothe).chain().in_set(Phase::Show),
-                    (show_world.before(Water::Drawn), dress_cars, dent_cars, show_cars)
+                    (show_world.before(Water::Drawn), dress_cars, dent_cars, tuned::dress, show_cars)
                         .chain()
                         .in_set(Phase::Show)
                         .after(oc_sky::plugin::Lit),

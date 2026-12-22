@@ -127,6 +127,17 @@ pub struct Hum {
     pub pitch: f32,
 }
 
+/// A horn that the works did not fit. **Core writes it.** While it is `sounding` it is heard without the button.
+#[cfg_attr(feature = "game", derive(Component))]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OwnHorn {
+    /// `"horn_high"`, `"horn_dual"` or `"horn_deep"`.
+    pub sound: &'static str,
+    pub pitch: f32,
+    pub volume: f32,
+    pub sounding: bool,
+}
+
 /// How a room sounds when nobody does anything in it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Room {

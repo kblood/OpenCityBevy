@@ -33,5 +33,6 @@ impl Plugin for SystemsPlugin {
             JoinPlugin { saves: self.saves.clone().unwrap_or_else(Store::usual) },
         ));
         app.add_plugins(oc_bodywork::plugin::BodyworkPlugin);
+        app.add_plugins(oc_workshop::plugin::WorkshopPlugin);
     }
 }

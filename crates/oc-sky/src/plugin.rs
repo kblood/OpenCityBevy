@@ -60,7 +60,7 @@ impl Plugin for SkyPlugin {
                 Update,
                 (
                     go_on.in_set(Phase::Think),
-                    (save, restore, effects, skids).chain().in_set(Phase::React),
+                    (save, restore, effects, skids, show_smoke).chain().in_set(Phase::React),
                     (open_town.run_if(resource_added::<Town>), street_name).chain().in_set(Phase::Show),
                     show_light.in_set(Lit),
                 ),
@@ -234,12 +234,12 @@ fn effects(
 fn skids(
     weather: Res<Weather>,
     view: Res<View>,
-    cars: Query<(Entity, &Body, &Pedals), (With<Vehicle>, OnRoad)>,
+    cars: Query<(Entity, &Body, &Pedals, Option<&TyreSmoke>), (With<Vehicle>, OnRoad)>,
     mut pool: ResMut<Effects>,
     mut last: Local<HashMap<Entity, [Vec3; 2]>>,
 ) {
     last.retain(|e, _| cars.contains(*e));
-    for (id, body, pedals) in &cars {
+    for (id, body, pedals, smoke) in &cars {
         let ahead = crate::mesh::facing(body.yaw);
         let right = Vec3::new(-ahead.z, 0.0, ahead.x);
         let (along, side) = (body.velocity.dot(ahead), body.velocity.dot(right));
@@ -264,8 +264,30 @@ fn skids(
             pool.0.skid(from, to, 0.11, 0.75 * dry);
         }
         if along.hypot(side) > 7.0 && dry > 0.6 {
-            pool.0.burst(Burst::Smoke, now[0].midpoint(now[1]) + Vec3::Y * 0.2, Vec3::Y * 0.5 + body.velocity * 0.15, 0.3);
+            let way = Vec3::Y * 0.5 + body.velocity * 0.15;
+            if let Some(own) = smoke {
+                for at in now {
+                    pool.0.coloured(at + Vec3::Y * 0.2, way, own.colour);
+                }
+            } else {
+                pool.0.burst(Burst::Smoke, now[0].midpoint(now[1]) + Vec3::Y * 0.2, way, 0.3);
+            }
         }
+    }
+}
+
+/// The smoke of a car on the workshop's lift, to be looked at.
+fn show_smoke(clock: Res<Clock>, cars: Query<(&Body, &TyreSmoke)>, mut pool: ResMut<Effects>, mut wait: Local<f32>) {
+    let Some((body, smoke)) = cars.iter().find(|c| c.1.shown) else { return };
+    *wait -= clock.dt;
+    if *wait > 0.0 {
+        return;
+    }
+    *wait = 0.16;
+    let ahead = crate::mesh::facing(body.yaw);
+    let side = Vec3::new(-ahead.z, 0.0, ahead.x) * body.half.x * 0.8;
+    for side in [-side, side] {
+        pool.0.coloured(body.at - ahead * body.half.z * 0.7 + side + Vec3::Y * 0.2, Vec3::Y * 0.6 - ahead * 1.2, smoke.colour);
     }
 }
 

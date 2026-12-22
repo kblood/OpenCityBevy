@@ -83,6 +83,8 @@ pub struct Damage {
     pub tyres: Tyres,
     /// Goes up when the car looks different: rebuild the mesh and the skin.
     pub version: u32,
+    /// Plates that the workshop fitted: what is left of the damage of a shot, a crash or a blast. 1 without.
+    pub plating: f32,
 }
 
 impl Default for Damage {
@@ -101,6 +103,7 @@ impl Default for Damage {
             lamps: [false; 4],
             tyres: Tyres::default(),
             version: 0,
+            plating: 1.0,
         }
     }
 }
@@ -246,7 +249,7 @@ impl Damage {
             self.version += 1;
         }
         let side = side_of(way);
-        self.wear(side, crash_cost(speed) * facts.armour);
+        self.wear(side, crash_cost(speed) * facts.armour * self.plating);
         self.shatter(facts, side, at, &mut news);
         news
     }
@@ -340,7 +343,7 @@ impl Damage {
         dent::add(&mut self.dents, Dent::small(at, way, 0.012));
         self.version += 1;
         let before = self.stage;
-        self.wear(side, amount * SHOT_SCALE * facts.armour);
+        self.wear(side, amount * SHOT_SCALE * facts.armour * self.plating);
         if self.stage == Stage::Fire && before < Stage::Fire {
             self.sparks = SPARKS;
             news.push(News::Fire);
@@ -350,13 +353,13 @@ impl Damage {
 
     /// Would an explosion of this strength set it alight?
     pub fn catches(&self, facts: &Facts, strength: f32) -> bool {
-        self.stage < Stage::Fire && strength * facts.armour >= LIGHTS
+        self.stage < Stage::Fire && strength * facts.armour * self.plating >= LIGHTS
     }
 
     /// The blast of another car: as [`Damage::blast`], but it only lights the car when `lit` says how many sparks that one
     /// passes on. Otherwise the car is battered, still drives, and starts no chain of its own if it burns later.
     pub fn blast_of_car(&mut self, facts: &Facts, from: Vec3, strength: f32, lit: Option<u8>) -> Vec<News> {
-        let force = strength * facts.armour;
+        let force = strength * facts.armour * self.plating;
         if self.stage == Stage::Wreck || force <= 0.0 {
             return Vec::new();
         }
@@ -377,7 +380,7 @@ impl Damage {
 
     /// An explosion of this strength at the car, 0 to 1.
     pub fn blast(&mut self, facts: &Facts, from: Vec3, strength: f32) -> Vec<News> {
-        let strength = strength * facts.armour;
+        let strength = strength * facts.armour * self.plating;
         if self.stage == Stage::Wreck || strength <= 0.0 {
             return Vec::new();
         }

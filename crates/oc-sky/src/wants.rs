@@ -152,6 +152,15 @@ pub struct Posts(pub Vec<Obb>);
 #[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
 pub struct Here(pub String);
 
+/// On a car whose tyres smoke in a colour of their own. **Core writes it**; this crate draws it when the car slides, and all the
+/// time while it is `shown`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "game", derive(bevy::prelude::Component))]
+pub struct TyreSmoke {
+    pub colour: u32,
+    pub shown: bool,
+}
+
 /// Set the hour or the weather. **Answered by this crate**; missions, debug keys and sleeping in a safe house may send it.
 #[derive(Clone, Debug, Default)]
 #[cfg_attr(feature = "game", derive(bevy::prelude::Message))]

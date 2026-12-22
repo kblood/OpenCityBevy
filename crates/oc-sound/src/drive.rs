@@ -21,7 +21,7 @@ impl Make {
             Make::Aircraft
         } else if is(&["tallow", "bicycle"]) {
             Make::Bicycle
-        } else if is(&["basalt", "motorcycle", "motorbike", "scooter", "roadster"]) {
+        } else if is(&["basalt", "motorcycle", "motorbike", "scooter", "roadster", "chopper"]) {
             Make::Motorcycle
         } else {
             Make::Car
@@ -213,6 +213,11 @@ fn voice_of(model: &str) -> ((&'static str, f32), f32) {
         "halden_suv" | "linden_saloon" => (a, 0.9),
         "vireo_coupe" => (b, 1.0),
         "skarv_gt" => (b, 1.1),
+        "sirel_sport" => (b, 1.18),
+        "marlow_cabrio" => (b, 0.94),
+        "bobbin_city" => (a, 1.2),
+        "harrow_pickup" | "merrow_sedan" | "carter_van" | "tarn_offroad" => (a, 0.86),
+        "brannock_muscle" => (a, 0.76),
         "tolvan_box" | "army_scout" => (a, 0.8),
         "army_truck" => (a, 0.72),
         "army_tracked" => (a, 0.62),
@@ -341,9 +346,9 @@ pub fn skid(velocity: Vec3, yaw: f32, drive: f32, handbrake: bool, wet: f32) -> 
 /// The horn of a model: name, pitch and strength.
 pub fn horn(model: &str) -> (&'static str, f32, f32) {
     match model.rsplit('_').next().unwrap_or_default() {
-        "hatch" | "roadster" => ("horn_high", 1.0, 0.85),
-        "coupe" | "gt" => ("horn_dual", 1.0, 0.9),
-        "suv" => ("horn_deep", 1.0, 1.0),
+        "hatch" | "roadster" | "city" | "scooter" => ("horn_high", 1.0, 0.85),
+        "coupe" | "gt" | "cabrio" | "sport" => ("horn_dual", 1.0, 0.9),
+        "suv" | "sedan" | "pickup" | "offroad" => ("horn_deep", 1.0, 1.0),
         "van" => ("horn_deep", 0.9, 1.0),
         "truck" | "box" | "bus" | "scout" | "tracked" => ("horn_deep", 0.82, 1.0),
         "trawler" | "cruiser" | "patrol" => ("horn_deep", 0.7, 1.0),

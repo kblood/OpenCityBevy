@@ -21,7 +21,7 @@ use std::{
 };
 
 /// The cars, in the order of their skins in the texture array. The first six stand round the start.
-pub const CARS: [&str; 11] = [
+pub const CARS: [&str; 19] = [
     "mote_hatch",
     "vireo_coupe",
     "halden_suv",
@@ -33,10 +33,18 @@ pub const CARS: [&str; 11] = [
     "dray_box",
     "fire_engine",
     "police_saloon",
+    "bobbin_city",
+    "harrow_pickup",
+    "marlow_cabrio",
+    "brannock_muscle",
+    "merrow_sedan",
+    "tarn_offroad",
+    "carter_van",
+    "sirel_sport",
 ];
 
 /// The motorbikes come after them in the fleet and in the texture array.
-pub const BIKES: [&str; 2] = ["basalt_roadster", "pip_commuter"];
+pub const BIKES: [&str; 4] = ["basalt_roadster", "pip_commuter", "wisp_scooter", "drover_chopper"];
 
 /// The army's vehicles are the last in the fleet.
 pub const ARMY: [&str; 3] = ["army_truck", "army_scout", "army_tracked"];
@@ -316,6 +324,8 @@ pub struct Game {
     pub at_wheel: Option<Entity>,
     /// Where the camera belongs while the player flies.
     pub flight: Option<oc_air::wants::Look>,
+    /// Where it belongs while the player looks at a car in the workshop.
+    pub turntable: Option<oc_air::wants::Look>,
     pub ride: Option<Ride>,
     /// The car the player left last; it is not cleaned away.
     pub last_car: Option<Entity>,
@@ -355,6 +365,7 @@ impl Game {
                 car_yaw: None,
             },
             flight: None,
+            turntable: None,
             ready: false,
             me: Entity::PLACEHOLDER,
             at_wheel: None,
@@ -405,7 +416,7 @@ impl Game {
         let ease = |rate: f32| 1.0 - (-rate * dt).exp();
         let (anchor, side, back, fov);
         let was = self.eye.car_yaw.take();
-        if let Some(f) = self.flight {
+        if let Some(f) = self.turntable.or(self.flight) {
             if self.eye.idle > 1.1 {
                 self.eye.yaw += ((f.yaw - self.eye.yaw + PI).rem_euclid(TAU) - PI) * ease(3.0);
                 self.eye.pitch += (f.pitch - self.eye.pitch) * ease(2.5);
