@@ -378,11 +378,15 @@ fn sync(people: &mut People, around: &Around, mine: &mut Query<OnMine>, commands
         }
     }
     for (id, remove) in lost {
-        people.crowd.remove(id);
+        let sat = people.crowd.remove(id).is_some_and(|m| m.orders.seat.is_some());
         if remove {
             commands.entity(entity(id)).try_despawn();
         } else {
             commands.entity(entity(id)).try_remove::<(Mine, Pastime)>();
+            if sat {
+                // Off the bench: nobody else would let them move again.
+                commands.entity(entity(id)).try_insert(Motion::Free);
+            }
         }
     }
 
@@ -843,6 +847,21 @@ mod tests {
         (0..3).for_each(|_| app.update());
         assert!(!app.world().resource::<People>().crowd.has(taken.to_bits()));
         assert!(app.world().get::<Body>(taken).is_some() && app.world().get::<Mine>(taken).is_none());
+    }
+
+    #[test]
+    fn whoever_is_taken_from_a_bench_can_move_again() {
+        let (mut app, _) = game();
+        (0..60).for_each(|_| app.update());
+        let who = ours(&mut app)[0];
+        let at = flat(app.world().get::<Body>(who).unwrap().at);
+        app.world_mut().entity_mut(who).insert(Motion::Guided);
+        let mut people = app.world_mut().resource_mut::<People>();
+        people.crowd.get_mut(who.to_bits()).unwrap().orders.seat = Some(crate::mind::Seat { at, yaw: 0.0, up: at });
+        app.world_mut().write_message(Release { entity: who, to: "police" });
+        (0..3).for_each(|_| app.update());
+        assert!(app.world().get::<Mine>(who).is_none());
+        assert_eq!(*app.world().get::<Motion>(who).unwrap(), Motion::Free);
     }
 
     /// Whoever shoots, aims or drives it: the player does nothing at all here.
