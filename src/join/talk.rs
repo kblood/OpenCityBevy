@@ -323,12 +323,6 @@ pub fn wields(mut commands: Commands, armed: Query<(Entity, &combat::Wields), Ch
 
 // ---- sound and words ----------------------------------------------------------------------------------------------------
 
-pub fn rotors(mut commands: Commands, new: Query<Entity, Added<police::Helicopter>>) {
-    for e in &new {
-        commands.entity(e).try_insert(sound::Hum { sound: "rotor", volume: 1.0, pitch: 1.0 });
-    }
-}
-
 pub fn thunder(mut flash: MessageReader<sky::Lightning>, mut tell: MessageWriter<sound::Lightning>) {
     for l in flash.read() {
         tell.write(sound::Lightning { distance: l.distance, strength: l.strength });

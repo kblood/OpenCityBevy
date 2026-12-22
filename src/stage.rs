@@ -6,7 +6,11 @@ use crate::{
     citymesh,
     core::{Built, Fleet},
     game::{Arrived, Game, Loader, car_file},
-    join::{shapes::ShapesPlugin, solids::Dark},
+    join::{
+        copter::{self, AIRCRAFT},
+        shapes::ShapesPlugin,
+        solids::Dark,
+    },
     look::*,
     window_check::FreeMouse,
 };
@@ -174,7 +178,9 @@ fn setup(
     mut materials: ResMut<Assets<Retro>>,
     mut exit: MessageWriter<AppExit>,
 ) {
-    let skin_data = match fleet.models.iter().map(|m| read_skin(&car_file(&at.0, &m.id, "png"))).collect::<Result<Vec<_>, _>>() {
+    let cars = fleet.models.iter().map(|m| car_file(&at.0, &m.id, "png"));
+    let files = cars.chain(AIRCRAFT.map(|id| at.0.join(format!("aircraft/{id}.png"))));
+    let skin_data = match files.map(|f| read_skin(&f)).collect::<Result<Vec<_>, _>>() {
         Ok(all) => all,
         Err(e) => {
             error!("{e}");
@@ -194,6 +200,13 @@ fn setup(
     commands.spawn((add(citymesh::surroundings()), NoFrustumCulling));
 
     let models = &fleet.models;
+    match copter::read(&at.0, models.len(), &mut add) {
+        Ok(copter) => commands.insert_resource(copter),
+        Err(e) => {
+            error!("{e}");
+            exit.write(AppExit::error());
+        }
+    }
     commands.insert_resource(Pieces {
         bodies: models.iter().enumerate().map(|(i, m)| add(car_mesh(&m.vertices, i))).collect(),
         wheels: (models.iter().enumerate())

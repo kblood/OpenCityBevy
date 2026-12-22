@@ -160,7 +160,8 @@ const CAR: u32 = 6u;
 const BLOB: u32 = 7u;
 const WATER: u32 = 8u;
 const LIT_COOL: u32 = 9u;
-const TRUNK: u32 = 10u;
+const PANE: u32 = 10u;
+const TRUNK: u32 = 11u;
 const SIGNAL: u32 = 16u;
 
 const TAG_DETAIL: u32 = 0x1000000u;
@@ -275,7 +276,8 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     var glow = 0.0;
     var shine = 0.0;
 
-    if (in.code == CAR) {
+    if (in.code == PANE && threshold > 0.5) { discard; }
+    if (in.code == CAR || in.code == PANE) {
         base = texel.rgb;
         let a = u32(texel.a * 255.0 + 0.5);
         if (a > 100u && a < 160u) {

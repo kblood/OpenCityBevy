@@ -5,6 +5,7 @@ use crate::core::Between;
 use bevy::prelude::*;
 use oc_contract::*;
 
+pub mod copter;
 pub mod fight;
 pub mod saves;
 pub mod shapes;
@@ -28,7 +29,7 @@ impl Plugin for JoinPlugin {
                 (
                     (talk::walk_lights, talk::sky_lights, talk::red_lanes).run_if(resource_exists::<Town>),
                     (talk::crossing_calls, talk::shots, talk::reports, talk::stars, talk::cuffs, talk::spikes, talk::fires),
-                    (talk::thunder, talk::wields, talk::rotors, talk::radio, talk::volumes, talk::pad),
+                    (talk::thunder, talk::wields, (copter::news, copter::hits), talk::radio, talk::volumes, talk::pad),
                     talk::keepers.run_if(resource_exists::<Town>),
                     (saves::new_game, saves::load_slot, saves::set_clock).chain().run_if(resource_exists::<Town>),
                     saves::book,
