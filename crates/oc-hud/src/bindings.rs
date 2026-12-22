@@ -180,7 +180,7 @@ const fn menu(id: &'static str, name: &'static str, keys: &'static str, too: &'s
     Doing { keys_fixed: true, pad_fixed: true, ..act(id, name, MENU, keys, too, pad) }
 }
 
-pub const DOINGS: [Doing; 65] = [
+pub const DOINGS: [Doing; 66] = [
     stick("forward", "Forward", "W", "Up"),
     stick("back", "Backward", "S", "Down"),
     stick("left", "Left", "A", "Left"),
@@ -222,6 +222,8 @@ pub const DOINGS: [Doing; 65] = [
     act("fly-right", "Fly: turn right", AIR, "E", "", "Pad.RB"),
     act("air-aim", "Aim in the air", AIR, "Mouse.Right", "", "Pad.West"),
     act("air-fire", "Fire in the air", AIR, "Mouse.Left", "", "Pad.South"),
+    // E turns the craft there.
+    act("air-interact", "Use in the air", AIR, "R", "", "Pad.East"),
     act("phone", "Phone", PLAY, "T", "", "Pad.Up"),
     act("map", "Map", ALL, "M", "", "Pad.Select"),
     Doing { pad_fixed: true, ..act("pause", "Pause", ALL, "P", "Escape", "Pad.Start") },
@@ -298,6 +300,7 @@ pub struct Bindings {
 const WORDS: [(&str, &str); 3] = [("CROUCH: ", "crouch"), ("RUN: ", "run"), ("JUMP: ", "jump")];
 /// What stands before a key in a hint.
 const BEFORE: [&str; 4] = ["HOLD ", "Hold ", "PRESS ", "Press "];
+const WIDE: &str = "     ";
 
 impl Bindings {
     pub fn get(&self, id: &str, side: Side) -> Chord {
@@ -377,9 +380,11 @@ impl Bindings {
     /// ALONG`. This puts the player's own keys there.
     pub fn rekey(&self, text: &str, side: Side, place: u8) -> String {
         if text.contains('{') {
-            return self.say(text, side);
+            return if place == AIR { self.say(&text.replace("{interact}", "{air-interact}"), side) } else { self.say(text, side) };
         }
-        text.split(" · ").map(|part| self.rekey_part(part, side, place)).collect::<Vec<_>>().join(" · ")
+        // Some write a second key behind a wide gap: `PRESS E FAST TO BREAK FREE  30 %     R  GIVE UP`.
+        let parts = |half: &str| half.split(" · ").map(|part| self.rekey_part(part, side, place)).collect::<Vec<_>>().join(" · ");
+        text.split(WIDE).map(parts).collect::<Vec<_>>().join(WIDE)
     }
 
     fn rekey_part(&self, text: &str, side: Side, place: u8) -> String {
@@ -391,7 +396,9 @@ impl Bindings {
         let own = |gap: &str, moves: bool| {
             let (key, tail) = rest.split_once(gap).filter(|(key, _)| !key.is_empty())?;
             let here = |d: &&Doing| d.place & place & PLAY != 0 && (moves || !d.pad_fixed);
-            let d = DOINGS.iter().filter(here).find(|d| d.keys.label().eq_ignore_ascii_case(key))?;
+            // Whoever writes E means using something, also where another key does that.
+            let uses = doing("air-interact").filter(|_| place == AIR && key == "E");
+            let d = uses.or_else(|| DOINGS.iter().filter(here).find(|d| d.keys.label().eq_ignore_ascii_case(key)))?;
             // `SPACE  CLIMB OUT` is written in capitals throughout.
             let shouts = key.len() > 1 && !key.contains(char::is_lowercase);
             let new = if shouts { name(d.id).to_uppercase() } else { name(d.id) };
@@ -399,6 +406,12 @@ impl Bindings {
         };
         // `PRESS E FAST` has no gap after the key.
         own("  ", true).or_else(|| if before.is_empty() { None } else { own(" ", false) }).unwrap_or_else(|| text.into())
+    }
+
+    /// Whether something outside the menus is on this key, alone or together with another.
+    pub fn takes(&self, control: &str) -> bool {
+        let on = |c: Chord| c.control == control || c.with == control;
+        DOINGS.iter().filter(|d| d.place & PLAY != 0).any(|d| on(self.get(d.id, Side::Keys)) || on(d.keys_too))
     }
 
     /// Other actions on the same control in a place both work. Two that are both fixed are meant that way.

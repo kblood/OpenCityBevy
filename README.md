@@ -69,6 +69,7 @@ In an aircraft (F gets in and out; in the air it jumps, and Space opens the para
 | Q, E | LB, RB | turn left, right | rudder |
 | Space, Shift | RT, LT | up, down | more, less throttle |
 | Right mouse, left mouse | X, A | aim, fire | aim, fire |
+| R | B | use, skip a talk | use, skip a talk |
 
 The airfield is west of the city, at the end of the road through the fields; an ultralight that anybody may take stands in a field on the way. There is a helicopter for everybody on the pad at the bay, a seaplane at its dock on the quay, and more on the roofs of the hospital and the police station, with stairs from the street. The map shows the airfield, the field, the pad at the bay and the dock.
 

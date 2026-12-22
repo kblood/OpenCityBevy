@@ -1,6 +1,6 @@
 //! For players who cannot or will not keep a key held: one press starts running, aiming or crouching, the next one ends it.
 
-use crate::bindings::{CAR, Did, FOOT};
+use crate::bindings::{AIR, CAR, Did, FOOT};
 
 const RUN: usize = 0;
 const AIM: usize = 1;
@@ -37,7 +37,7 @@ impl Latches {
         }
         let pressed = DOES.map(|ids| ids.iter().any(|id| did.now(id)));
         for (k, ids) in DOES.into_iter().enumerate() {
-            let works = wants[k] && (way.place == FOOT || k == AIM && way.place == CAR);
+            let works = wants[k] && (way.place == FOOT || k == AIM);
             if !works {
                 self.on[k] = false;
                 continue;
@@ -57,7 +57,11 @@ impl Latches {
             }
             did.down.retain(|d| !ids.contains(d));
             if self.on[k] {
-                did.down.push(ids[(k == AIM && way.place == CAR) as usize]);
+                did.down.push(match way.place {
+                    CAR => "car-aim",
+                    AIR => "air-aim",
+                    _ => ids[0],
+                });
             } else {
                 did.just.retain(|d| !ids.contains(d));
             }

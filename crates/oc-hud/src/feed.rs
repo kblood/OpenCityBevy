@@ -44,6 +44,8 @@ pub struct Feed {
     notices: VecDeque<NoticeShown>,
     /// How long the first notice and the first line have been up.
     notice_for: f32,
+    /// Answers put up since the last step.
+    answers: usize,
     lines: VecDeque<Line>,
     line_for: f32,
     /// How wide a spoken line can be in the present picture, in dots, and of how many rows.
@@ -76,16 +78,34 @@ impl Feed {
         }
     }
 
-    /// Takes the place of the notice that is up; those that wait stay in line.
+    /// Takes the place of the notice that is up; those that wait stay in line. Several of one moment follow each other.
     pub fn answer(&mut self, text: &str, big: bool) {
         let text = text.trim();
-        if text.is_empty() {
+        let up = self.answers.min(self.notices.len());
+        if text.is_empty() || self.notices.iter().take(up).any(|n| n.text == text) {
             return;
         }
-        self.notices.pop_front();
+        if up == 0 {
+            // A big one that nobody can have read yet comes again after a small one.
+            if let Some(old) = self.notices.pop_front().filter(|n| n.big && !big && self.notice_for < BUSY) {
+                self.notices.push_front(old);
+            }
+            self.notice_for = 0.0;
+        }
         self.notices.retain(|n| n.text != text);
-        self.notices.push_front(NoticeShown { text: text.into(), big });
-        self.notice_for = 0.0;
+        self.notices.insert(up, NoticeShown { text: text.into(), big });
+        self.notices.truncate(WAITING);
+        self.answers = up + 1;
+    }
+
+    /// Takes back what is not true any more.
+    pub fn forget(&mut self, text: &str) {
+        if let Some(i) = self.notices.iter().position(|n| n.text == text.trim()) {
+            self.notices.remove(i);
+            if i == 0 {
+                self.notice_for = 0.0;
+            }
+        }
     }
 
     /// Where spoken lines are shown: they come in parts that fit there.
@@ -122,6 +142,7 @@ impl Feed {
 
     /// Time that passes while a menu hides the lines: nobody wants to read afterwards what the street said meanwhile.
     pub fn hidden(&mut self, dt: f32) {
+        self.answers = 0;
         self.lines.iter_mut().for_each(|l| l.waited += dt);
         let keep = |l: &Line| l.rank == Rank::Mission || l.waited <= LATE;
         if !self.lines.front().is_some_and(keep) {
@@ -138,6 +159,7 @@ impl Feed {
     }
 
     pub fn step(&mut self, dt: f32) {
+        self.answers = 0;
         if let Some(first) = self.notices.front() {
             self.notice_for += dt;
             let most = if first.big { BIG } else { SMALL };

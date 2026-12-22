@@ -361,6 +361,14 @@ fn hints_name_the_players_own_keys() {
     assert_eq!(b.rekey("F  STEAL · E  RIDE ALONG", Side::Keys, FOOT), "G  STEAL · E  RIDE ALONG");
     assert_eq!(b.rekey("E  ASK TO STOP · F  GET OUT", Side::Pad, CAR), "B  ASK TO STOP · Y  GET OUT");
     assert_eq!(b.rekey("Closed · E  LOOK", Side::Pad, FOOT), "Closed · B  LOOK");
+    let dog = "PRESS E FAST TO SHAKE OFF THE DOG  30 %     R  GIVE UP";
+    assert_eq!(b.rekey(dog, Side::Keys, FOOT), dog);
+    assert_eq!(b.rekey(dog, Side::Pad, FOOT), "PRESS B FAST TO SHAKE OFF THE DOG  30 %     X  GIVE UP");
+    assert_eq!((b.rekey("E  SKIP", Side::Keys, AIR), b.rekey("E  SKIP", Side::Pad, AIR)), ("R  SKIP".into(), "B  SKIP".into()));
+    assert_eq!(b.rekey("{interact}  TALK · {enter}  GET OUT", Side::Pad, AIR), "B  TALK · Y  GET OUT");
+    assert!(b.takes("G") && b.takes("Up") && !b.takes("N") && !b.takes("Enter"), "no menu keys");
+    b.set("phone", Side::Keys, Chord::parse("Ctrl+N").unwrap());
+    assert!(b.takes("N") && b.takes("Ctrl"));
     assert_eq!(b.say("{enter} and {save}{", Side::Pad), "Y and F5{", "no pad button: the key is named");
     assert_eq!(b.say("Hold {wheel}", Side::Pad), "Hold Pad right", "held, the button for the next weapon opens the wheel");
 }
@@ -408,6 +416,9 @@ fn one_press_runs_aims_and_crouches_until_the_next() {
     assert!(!step(&["aim"], foot, [true; 3]).is("aim"), "the second press ends it");
     let car = Way { place: CAR, ..foot };
     assert!(step(&["car-aim"], car, [true; 3]).is("car-aim"));
+    let air = Way { place: AIR, ..foot };
+    assert!(step(&["air-aim"], air, [true; 3]).is("air-aim") && step(&[], air, [true; 3]).is("air-aim"));
+    assert!(!step(&["air-aim"], air, [true; 3]).is("air-aim"));
     assert!(!step(&[], foot, [true; 3]).is("aim"), "getting out ends it");
     assert!(step(&["run"], foot, [false; 3]).is("run") && !step(&[], foot, [false; 3]).is("run"), "held as usual");
 }
@@ -924,6 +935,36 @@ fn an_answer_takes_the_place_of_the_notice_that_is_up() {
         }
     }
     assert_eq!(order, ["Game saved", "Autosaved", "Your takings are waiting", ""], "the others keep their turn");
+}
+
+#[test]
+fn an_answer_loses_neither_a_big_notice_nor_another_answer() {
+    let shown = |f: &mut Feed| {
+        let mut order = vec![f.first_notice().text];
+        for _ in 0..300 {
+            f.step(0.05);
+            if order.last() != Some(&f.first_notice().text) {
+                order.push(f.first_notice().text);
+            }
+        }
+        order
+    };
+    let mut f = Feed::default();
+    f.notice("MISSION PASSED", true);
+    f.step(0.3);
+    for text in ["Rounds", "Armour", "Rounds"] {
+        f.answer(text, false);
+    }
+    assert_eq!(shown(&mut f), ["Rounds", "Armour", "MISSION PASSED", ""]);
+    f.notice("MISSION PASSED", true);
+    f.step(2.0);
+    f.answer("Lights on", false);
+    assert_eq!(shown(&mut f), ["Lights on", ""], "that one was read");
+    // From one moment to the next the newer one takes the place, also behind a shop's menu.
+    f.answer("Sold", false);
+    f.hidden(0.05);
+    f.answer("Not enough money", false);
+    assert_eq!(shown(&mut f), ["Not enough money", ""]);
 }
 
 /// Steps until nothing is said any more: what was shown, and when it came.

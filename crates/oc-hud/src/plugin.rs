@@ -1,7 +1,7 @@
 //! Joins the rules to the game: devices into [`Pressed`] in `Phase::Input`, everything on the screen in `Phase::Show`.
 
 use crate::{
-    bindings::{AIR, Bindings, CAR, Did, FOOT, MENU, Side},
+    bindings::{AIR, Bindings, CAR, Chord, Did, FOOT, MENU, Side},
     canvas::{BLUE, Canvas, DIM, LINE, Manner, RED},
     city_map::{CityMap, NORTH},
     devices::Devices,
@@ -435,9 +435,12 @@ fn input(
 
     let axis = |more: &str, less: &str| did.is(more) as i8 as f32 - did.is(less) as i8 as f32;
     let mut go = Vec2::new(axis("right", "left"), axis("forward", "back"));
-    // As far as the trigger is pulled, or all the way for a key.
+    // As far as the trigger is pulled, or all the way for a key. One that is still held from a menu, or that belongs to two buttons
+    // pressed together, gives nothing; one that is only touched is not a press yet.
     let pull = |id: &str| {
-        let depth = hud.devices.depth(bindings.get(id, Side::Pad).control).filter(|d| *d > 0.0);
+        let Chord { control, with } = bindings.get(id, Side::Pad);
+        let touched = with.is_empty() && !hud.held.contains(&control) && !hud.devices.pad.down.contains(&control);
+        let depth = hud.devices.depth(control).filter(|d| *d > 0.0 && (did.is(id) || touched));
         depth.unwrap_or(did.is(id) as i8 as f32)
     };
     if flies {
@@ -481,7 +484,7 @@ fn input(
 }
 
 /// Pause and the map are answered here and not passed on.
-const ACTIONS: [(&str, Action); 32] = [
+const ACTIONS: [(&str, Action); 33] = [
     ("enter", Action::EnterCar),
     ("interact", Action::Interact),
     ("jump", Action::Jump),
@@ -493,6 +496,7 @@ const ACTIONS: [(&str, Action); 32] = [
     ("car-fire", Action::Fire),
     ("air-aim", Action::Aim),
     ("air-fire", Action::Fire),
+    ("air-interact", Action::Interact),
     ("reload", Action::Reload),
     ("next-weapon", Action::NextWeapon),
     ("last-weapon", Action::LastWeapon),
@@ -648,7 +652,9 @@ fn steer_map(
         match step {
             Some("up") => *row = (*row + count - 1) % count,
             Some("down") => *row = (*row + 1) % count,
-            Some(_) => flip(*row),
+            // Left hides and right shows, or a held key would turn it over and over.
+            Some(way) if kinds[*row].shown == (way == "less") => flip(*row),
+            Some(_) => {}
             None if did.now("accept") => flip(*row),
             None => {}
         }
@@ -857,10 +863,12 @@ fn listen(
         hud.feed.say(if settings.names { &l.who } else { "" }, &l.text, l.seconds, rank);
     }
     if hud.radio != *on_air {
+        let text = |r: &OnAir| format!("{}{}{}", r.station, if r.title.is_empty() { "" } else { " - " }, r.title);
+        // Whoever looks for a station does not want to read afterwards which ones they passed.
+        hud.feed.forget(&text(&hud.radio));
         hud.radio = on_air.clone();
         if !on_air.station.is_empty() {
-            let dash = if on_air.title.is_empty() { "" } else { " - " };
-            hud.feed.notice(&format!("{}{dash}{}", on_air.station, on_air.title), false);
+            hud.feed.notice(&text(&hud.radio), false);
         }
     }
     if let Some(w) = wallet {
