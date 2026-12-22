@@ -43,7 +43,7 @@ impl Plugin for JoinPlugin {
                         talk::thunder,
                         talk::wields,
                         (copter::news, copter::hits, talk::sleep, talk::uniforms, den::ask, den::answer),
-                        talk::radio,
+                        (talk::radio, talk::news),
                         talk::volumes,
                         talk::pad,
                     ),

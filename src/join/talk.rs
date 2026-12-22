@@ -373,6 +373,11 @@ pub fn radio(now: Res<sound::RadioNow>, mut shown: ResMut<hud::OnAir>) {
     }
 }
 
+/// What a radio station tells of a mission.
+pub fn news(mut told: MessageReader<missions::RadioNews>, mut tell: MessageWriter<sound::RadioNews>) {
+    tell.write_batch(told.read().map(|n| sound::RadioNews { station: n.station.clone(), text: n.text.clone() }));
+}
+
 /// A stick is not a mouse: with a pad the aim is drawn to people.
 pub fn pad(pad: Res<hud::OnPad>, mut help: ResMut<combat::AimHelp>) {
     if pad.is_changed() {
