@@ -758,6 +758,73 @@ impl Dice {
     }
 }
 
+// ---- hunting ------------------------------------------------------------------------------------------------------------
+
+/// What the hunting system tells those who own wild animals, beside [`Season`]. It writes this before `Phase::Think`; they read it
+/// when their animals look, listen and smell. Without it nothing is different from a walk in the country.
+#[derive(Resource, Clone, Debug)]
+pub struct Hunt {
+    /// The way the player's smell drifts with the wind, as long as it is far, in metres.
+    pub scent: Vec2,
+    /// How much of the player there is to see: 1 in the open, little in a blind or up in a high seat.
+    pub shown: f32,
+    /// Calls and feed: who is calm and near enough comes to have a look.
+    pub lures: Vec<Lure>,
+    /// Single animals for a task. The owner of the kind keeps each of them near its place for as long as it stands here.
+    pub special: Vec<Special>,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lure {
+    pub kinds: &'static [&'static str],
+    pub at: Vec3,
+    pub reach: f32,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Special {
+    pub kind: &'static str,
+    /// Comes back as [`Quarry::id`]; ordinary animals have numbers from 1000 on.
+    pub id: u32,
+    /// 1 is an ordinary one.
+    pub scale: f32,
+    pub at: Vec3,
+}
+impl Default for Hunt {
+    fn default() -> Hunt {
+        Hunt { scent: Vec2::ZERO, shown: 1.0, lures: Vec::new(), special: Vec::new() }
+    }
+}
+impl Hunt {
+    /// How strongly somebody at `at` smells to a nose at `nose`, 0 to 1. It drifts in a cone with the wind.
+    pub fn smells(&self, at: Vec2, nose: Vec2) -> f32 {
+        let (far, to) = (self.scent.length(), nose - at);
+        let long = to.length();
+        if far < 1.0 || long >= far || to.dot(self.scent) < 0.86 * long * far { 0.0 } else { 1.0 - long / far }
+    }
+}
+
+/// Dead game is dragged, carried or lies in a car: from hunting, whenever it moves. The animal's system draws it there, limp, until
+/// it is [`Bag::Taken`]; `hidden` is in a boot with the lid shut.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Haul {
+    pub kind: &'static str,
+    pub id: u32,
+    pub at: Vec3,
+    pub yaw: f32,
+    pub hidden: bool,
+}
+
+/// An animal set its feet there: every few metres, by its owner, near the player only. Hunting draws the tracks and lets them fade.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Trod {
+    pub kind: &'static str,
+    pub at: Vec3,
+    pub yaw: f32,
+    /// It was hit, and will fall before long.
+    pub hurt: bool,
+    /// So many seconds ago: 0, or more for the tracks somebody finds who comes there later.
+    pub age: f32,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
