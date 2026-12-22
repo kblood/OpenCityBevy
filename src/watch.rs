@@ -135,6 +135,8 @@ struct Known {
     still: f64,
     told: bool,
     sight: bool,
+    /// It was in a wall at the last look.
+    walled: bool,
 }
 
 type Rolling<'w, 's> = Query<'w, 's, (Entity, &'static Body, &'static Vehicle), With<ArmyVehicle>>;
@@ -184,7 +186,7 @@ fn watch(
                 body.at,
                 if sight { ", IN SIGHT" } else { "" }
             ));
-            Known { name: name.clone(), since: now, last: body.at, near: None, here: false, still: now, told: false, sight }
+            Known { name: name.clone(), since: now, last: body.at, near: None, here: false, still: now, told: false, sight, walled: false }
         });
         k.near = if far < HERE { k.near.or(Some(now)) } else { None };
         if let Some(came) = k.near.filter(|t| !k.here && now - t > STAYS) {
@@ -206,6 +208,14 @@ fn watch(
             say(format!("{name} STANDS at {:.0}, {far:.0} m off, {crew} aboard; {}", body.at, near.collect::<Vec<_>>().join(", ")));
         }
         (k.last, k.sight) = (body.at, sight);
+        // The same measure as the headless run has for every car.
+        let (at, ahead) = (Vec2::new(body.at.x, body.at.z), Vec2::new(body.yaw.sin(), body.yaw.cos()));
+        let half = Vec2::new(body.half.x, body.half.z) - 0.25;
+        let wall = if ships.contains(*e) { None } else { game.solids.rect_contact(at, ahead, half, body.at.y + 0.5, body.at.y + 1.2) };
+        if let Some(c) = wall.filter(|_| !k.walled) {
+            say(format!("{name} IN A WALL at {:.1}, {:.2} m deep at {:.1}", body.at, c.depth, c.point));
+        }
+        k.walled = wall.is_some();
         if tell {
             say(format!(
                 "{name} at {:.0}, {far:.0} m, {:.1} m/s, {crew} aboard{}",
