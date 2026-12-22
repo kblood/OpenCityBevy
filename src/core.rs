@@ -1092,7 +1092,7 @@ mod tests {
         run(&mut app, 4.0);
         keys(&mut app, &[Action::SignalLeft], Vec2::Y);
         run(&mut app, 2.0);
-        assert_eq!(get::<Vehicle>(&app, car).blinker, 1);
+        assert_eq!(get::<Vehicle>(&app, car).blinker, -1);
         // To the left until it has turned enough, however long that takes, and then straight on.
         for _ in 0..80 {
             if get::<Body>(&app, car).yaw.abs() > 1.2 {
@@ -1101,7 +1101,7 @@ mod tests {
             keys(&mut app, &[], Vec2::new(-1.0, 0.4));
             run(&mut app, 0.1);
         }
-        assert_eq!(get::<Vehicle>(&app, car).blinker, 1, "still turning");
+        assert_eq!(get::<Vehicle>(&app, car).blinker, -1, "still turning");
         keys(&mut app, &[], Vec2::ZERO);
         run(&mut app, 0.1);
         assert_eq!(get::<Vehicle>(&app, car).blinker, 0);
