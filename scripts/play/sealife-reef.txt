@@ -74,7 +74,7 @@ shot sealife-reef-16-ray
 animal barracuda 4.5
 animal barracuda
 shot sealife-reef-17-barracuda
-animal reefshark 8
+animal reefshark 6
 animal reefshark
 shot sealife-reef-18-reef-shark
 animal jellyfish 2.6

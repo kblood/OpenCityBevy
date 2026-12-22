@@ -71,7 +71,7 @@ fn habits(kind: Kind) -> ((f32, f32), f32, f32) {
         Landlord => ((0.9, 1.7), 0.9, 0.7),
         Barracuda => ((2.2, 3.6), 2.2, 2.0),
         Turtle => ((0.8, 3.0), 1.3, 0.8),
-        ReefShark => ((0.9, 2.6), 6.0, 1.1),
+        ReefShark => ((0.9, 2.6), 4.6, 1.1),
         Manatee => ((0.5, 1.6), 0.0, 0.7),
         _ => ((0.4, 1.5), 1.8, 2.0),
     }
@@ -323,7 +323,7 @@ impl Loner {
         } else if s.night() {
             0.95
         } else {
-            0.55
+            0.8
         };
         self.spread = ease(self.spread, out, if out < self.spread { 7.0 } else { 0.5 }, dt);
         // It follows a diver with its head.

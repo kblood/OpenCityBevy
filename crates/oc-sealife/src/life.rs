@@ -403,7 +403,9 @@ impl Life {
             // From above one sees what is out of the water, or hardly under it, or in the shallows.
             let top = level(p);
             // Whoever is deeper than that is not in the shallows: no need to ask for the bed.
-            let shown = under || kind == Whale || at.y > top - 0.5 || at.y > top - 1.8 && (s.bed)(p) > top - 1.6;
+            // A whale's tail stands out of the water while its middle is far down, but not when it is deeper than that.
+            let reach = if kind == Whale { 0.7 * size } else { 0.5 };
+            let shown = under || at.y > top - reach || at.y > top - 1.8 && (s.bed)(p) > top - 1.6;
             let shadow = if under { None } else { shade(kind, size, top - at.y, far) };
             if !shown && shadow.is_none() {
                 continue;

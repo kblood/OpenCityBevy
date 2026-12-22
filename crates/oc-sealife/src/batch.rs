@@ -88,16 +88,15 @@ impl Batch {
         } else {
             self.bent.extend(shape.points.iter().map(|(p, limb)| (pose.at + sized * bend(kind, *p, *limb, pose)).to_array()));
         }
-        let bent = &self.bent;
-        self.positions.extend(sides.iter().flat_map(|f| f.at.map(|i| bent[usize::from(i)])));
-        self.normals.extend(sides.iter().flat_map(|f| [packed(turn * f.normal); 4]));
-        self.uvs.resize(self.positions.len(), [0.0; 2]);
-        match pose.dye {
-            Some((to, share)) => self.colours.extend(sides.iter().flat_map(|f| [blend(f.colour, to, share); 4])),
-            None => self.colours.extend(sides.iter().flat_map(|f| [f.colour; 4])),
+        // Four corners at a time: one by one would ask for room each time.
+        for (n, f) in sides.iter().enumerate() {
+            let corner = (first + n * 4) as u32;
+            self.positions.extend_from_slice(&f.at.map(|i| self.bent[usize::from(i)]));
+            self.normals.extend_from_slice(&[packed(turn * f.normal); 4]);
+            self.colours.extend_from_slice(&[pose.dye.map_or(f.colour, |(to, share)| blend(f.colour, to, share)); 4]);
+            self.indices.extend_from_slice(&[0, 1, 2, 0, 2, 3].map(|i| corner + i));
         }
-        let corners = |n: usize| [0, 1, 2, 0, 2, 3].map(|i| (first + n * 4 + i) as u32);
-        self.indices.extend((0..sides.len()).flat_map(corners));
+        self.uvs.resize(self.positions.len(), [0.0; 2]);
     }
 
     /// A shadow: half sizes across `way` and along it.
