@@ -108,22 +108,38 @@ fn a_life_in_the_joined_city() {
 fn reserved(app: &mut App) {
     use oc_missions::wants::*;
     #[derive(Resource, Default)]
-    struct Back(Vec<Reserved>, Vec<HideoutNews>);
+    struct Back(Vec<Reserved>, Vec<HideoutNews>, Vec<String>);
     app.init_resource::<Back>().add_systems(
         Last,
-        |mut back: ResMut<Back>, mut reserved: MessageReader<Reserved>, mut news: MessageReader<HideoutNews>| {
+        |mut back: ResMut<Back>,
+         mut reserved: MessageReader<Reserved>,
+         mut news: MessageReader<HideoutNews>,
+         mut truce: MessageReader<oc_hideouts::wants::SetTruce>| {
+            back.2.extend(truce.read().filter(|t| t.on).map(|t| t.hideout.clone()));
             back.0.extend(reserved.read().cloned());
             back.1.extend(news.read().cloned());
         },
     );
     let known = app.world().resource::<Hideouts>().0.clone();
     assert!(known.iter().any(|h| h.0 == "depot"), "{known:?}");
+    let places = app.world().resource::<oc_hideouts::wants::Hideouts>();
+    let marks: usize = places.0.iter().map(|p| p.marks.len()).sum();
+    assert!(marks > 0 && known.len() == places.0.len() + marks);
+    let cell = places.find("sunray-motel").unwrap().marks.iter().find(|m| m.0 == "cell").unwrap().1;
+    assert!(known.contains(&("sunray-motel/cell".into(), cell)), "{known:?}");
     let (by, hideout) = ("a-mission".to_string(), "depot".to_string());
     app.world_mut().write_message(Reserve { by: by.clone(), hideout: hideout.clone(), fresh: false });
     run(app, 0.3);
     let answer = Reserved { by: by.clone(), hideout: hideout.clone(), refused: String::new() };
     assert_eq!(app.world().resource::<Back>().0, [answer]);
     app.world_mut().write_message(PlaceThing { by: by.clone(), hideout: hideout.clone(), key: "k".into(), name: "ledger".into() });
+    app.world_mut().write_message(SetTruce { hideout: hideout.clone(), on: true });
+    app.insert_resource(Unarmed(true));
+    app.update();
+    assert!(app.world().resource::<oc_combat::wants::Unarmed>().0);
+    run(app, 0.1);
+    assert!(!app.world().resource::<oc_combat::wants::Unarmed>().0, "no mission is on");
+    assert_eq!(app.world().resource::<Back>().2, ["depot"]);
     app.world_mut().write_message(SetAlarm { hideout: hideout.clone(), on: true });
     run(app, 0.5);
     let mood = |app: &App| app.world().resource::<oc_hideouts::wants::Hideouts>().find("depot").unwrap().mood;

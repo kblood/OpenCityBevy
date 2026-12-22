@@ -14,7 +14,7 @@ use crate::{
     health::Balance,
     melee::{Fighter, Turns},
     trace::{Car, Pose, Someone},
-    wants::{AimHelp, Blackout, Cuffed, HandsFull, InCover, ShotCar, TurnView, Wields},
+    wants::{AimHelp, Blackout, Cuffed, HandsFull, InCover, ShotCar, TurnView, Unarmed, Wields},
     weapons::{Arms, Recoil, find},
 };
 use bevy::{
@@ -34,6 +34,7 @@ impl Plugin for CombatPlugin {
             .init_resource::<AimHelp>()
             .init_resource::<Blackout>()
             .init_resource::<InCover>()
+            .init_resource::<Unarmed>()
             .init_resource::<trip::Away>()
             .init_resource::<Manners>()
             .insert_resource(Luck(Dice(0x0C0B)));

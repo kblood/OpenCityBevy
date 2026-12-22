@@ -49,6 +49,11 @@ pub struct Wields(pub &'static str);
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HandsFull;
 
+/// The story has taken the player's weapons, or their will to use them: nothing is drawn and no blow starts, on foot or in a car.
+/// What they own stays theirs. Written by core.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Unarmed(pub bool);
+
 /// How dark the screen is while the player is taken to the hospital or the station, 0 to 1, with a word on it. Drawn by the HUD.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Blackout {
