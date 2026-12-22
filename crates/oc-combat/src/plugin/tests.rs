@@ -251,7 +251,7 @@ fn an_arrest_does_not_follow_the_player_into_another_game() {
     s.send(Restored);
     s.run(0.1);
     assert_eq!(*s.app.world().resource::<Blackout>(), Blackout::default());
-    assert_eq!(s.watch(4.0, |b: &Setback| b.arrested), []);
+    assert!(s.watch(4.0, |b: &Setback| b.arrested).is_empty(), "no bail, no station");
     let world = s.app.world();
     assert!(!world.get::<Combatant>(s.player).unwrap().arms.all().is_empty(), "still armed");
     assert!(world.get::<Body>(s.player).unwrap().at.x.abs() < 1.0 && s.act(s.player) == Act::Move);
