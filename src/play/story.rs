@@ -175,6 +175,19 @@ impl Told {
                     (t > number(1, 60.0)).then_some(false)
                 }
             }
+            // Behind the broken-down car, against it with the key held, until it is over.
+            "push" => {
+                let rear = |c: &Wagon| flat(c.at) - Vec2::new(c.yaw.sin(), c.yaw.cos()) * 3.1;
+                let mark = w.blips.0.get("encounters/now").map_or(w.at(), |b| flat(b.at));
+                if let Some(car) = w.cars.iter().min_by(|a, b| rear(a).distance(mark).total_cmp(&rear(b).distance(mark))) {
+                    let off = play.look(w, hands, car.at + Vec3::Y);
+                    hands.keys.push(KeyCode::KeyE);
+                    if off < 0.4 {
+                        hands.keys.push(KeyCode::KeyW);
+                    }
+                }
+                if self.met.is_empty() { Some(true) } else { (t > number(1, 30.0)).then_some(false) }
+            }
             "again" => {
                 if first {
                     self.began.clear();

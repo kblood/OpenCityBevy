@@ -1,0 +1,43 @@
+# The small events of the street, each called up out of sight and met as a player meets it: a van and its guard, a car thief at night, somebody who wants to go home.
+#   node scripts/smoke.mjs --play scripts/play/encounters-late.txt --limit 300 --out test-results/encounters-late
+title off
+wait 2
+tap backspace 3
+guard
+weather clear
+hour 11
+cash 500
+
+# ---- the van: left alone, only looked at
+hour 11
+place 250 260 90
+wait 1
+encounter van
+meet-event 60 14
+wait 3
+shot 17-van
+wait 8
+shot 18-van-guard
+
+# ---- a car thief at night, to see whether there is light enough
+hour 23
+place 200 245 -90
+wait 1
+encounter thief
+meet-event 60 12
+wait 4
+shot 19-thief
+meet-event 20 2.8 run
+shot 20-thief-near
+
+# ---- somebody who wants to go home
+place 250 260 90
+wait 1
+encounter drunk
+meet-event 60 8
+shot 21-drunk
+meet-event 20 2.6
+reads 5 TAKE THEM HOME
+tap e
+wait 7
+shot 22-drunk-follows

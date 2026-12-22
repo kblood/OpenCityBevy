@@ -14,6 +14,7 @@ use crate::{
     director::Director,
     memory::{Feeling, Known, Memory},
     place::{self, BY_CAR, ON_FOOT},
+    plays::ROLL,
     set::{self, CARS, PEOPLE},
     show::{Does, Order, Pose, Press, Scene, Seat, Show, Sign, Who, Wrong},
     tale::{ALL, Needs, Tale},
@@ -224,7 +225,7 @@ fn search(g: &mut Street, st: &mut Stage, ways: &Ways, me: &Me, around: &crate::
             continue;
         }
         let Some(set) = set::build(tale, spot, ways, old.as_ref(), &mut g.dice) else { continue };
-        if !fits(st, &set) {
+        if !fits(st, &set) || tale == Tale::Stranded && !rolls(st, &set) {
             continue;
         }
         let show = Show::new(tale, spot, set, old, g.times[place_of(tale)], u64::from(g.dice.roll()), st.now());
@@ -248,6 +249,12 @@ fn fits(st: &Stage, set: &set::Set) -> bool {
         })
         && set.built.iter().all(|b| st.hidden(b.at, b.up + b.size[1]) && st.builds(b))
         && set.loose.iter().all(|b| st.hidden(b.at, 1.0))
+}
+
+/// There is room before a car that somebody has to push.
+fn rolls(st: &Stage, set: &set::Set) -> bool {
+    let ahead = ROLL / 2.0;
+    set.cars.iter().all(|c| st.parks(c.at + crate::forward(c.yaw) * ahead, c.yaw, c.half + ahead))
 }
 
 impl On {

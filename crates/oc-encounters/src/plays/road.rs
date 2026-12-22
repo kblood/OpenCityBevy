@@ -9,7 +9,7 @@ use crate::{
 };
 
 /// Metres that a dead car has to roll until it lives.
-const ROLL: f32 = 13.0;
+pub const ROLL: f32 = 13.0;
 
 pub fn stranded(w: &mut Show, s: &Scene) {
     let (car, t) = (s.car(0), w.t(s));
