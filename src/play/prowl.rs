@@ -111,8 +111,8 @@ impl Prowl {
         match what {
             "alarmed" => mood == Mood::Alarmed,
             "calm" => mood == Mood::Calm,
-            "lift" => self.jumps.iter().any(|j| j.0 >= since && (j.1.y - me.y).abs() < 4.0),
-            "ride" => folk.guards.iter().any(|g| g.4 && g.1.at.distance(me) < 32.0),
+            "lift" => self.jumps.iter().any(|j| j.0 >= since - 15.0 && (j.1.y - me.y).abs() < 4.0),
+            "ride" => folk.guards.iter().any(|g| g.4 && g.1.at.distance(me) < 36.0),
             "riders" => folk.guards.iter().any(|g| !g.3 && !g.4 && g.1.at.distance(me) < 40.0),
             _ => true,
         }

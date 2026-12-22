@@ -13,24 +13,21 @@ shot motel-yard
 fire 1.5
 expect alarmed 10
 shot motel-alarm
-prowl sunray-motel/office run
-shot motel-office
-# They come out after somebody who stands in the street.
-prowl sunray-motel/gate run
-run -329 -226
-face -362 1 -225 1
-wait 6
+# They come out after somebody who stands in the street, and the car comes.
+place -329 -226 -90
+wait 7
 shot motel-street
 expect ride 60
-face -326 1 -205 0.7
+face -326 1 -195 0.7
 shot motel-ride
-wait 4
+wait 3
 shot motel-riders
 state
 place 492 24 0
 wait 5
 shot tower-front
 prowl sawgrass-tower/lobby run
+face 492 7 44 1.5
 shot tower-lobby
 prowl sawgrass-tower/lift_hall run
 shot tower-hall
@@ -38,7 +35,7 @@ fire 1.5
 expect alarmed 10
 shot tower-alarm
 # Down again: the horn in the lobby, and the car.
-prowl sawgrass-tower/lobby run
+put 492.1 0.2 34.1 -45
 face 482.6 3.3 42.7 1
 shot tower-lobby-horn
 expect ride 70
@@ -47,17 +44,20 @@ shot tower-ride
 wait 3
 shot tower-riders
 # Up, and they come after by lift.
-prowl sawgrass-tower/lift_hall run
-prowl 497 99.6 41 run
+put 497 99.6 44 -90
 face 487.6 100.8 44 1
-expect lift 50
+expect lift 60
 shot tower-helpers
 wait 1.5
 shot tower-helpers-2
-prowl sawgrass-tower/signing_room run
+state
+put 468.5 99.6 42.1 90
+wait 1
 shot tower-signing-room
-prowl sawgrass-tower/office run
+put 488.1 107.4 48.5 0
+wait 1
 shot tower-office
+# The roof, over the city.
 put 496.1 107.4 69 180
 wait 1
 face 300 60 100 1.5

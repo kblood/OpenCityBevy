@@ -4,22 +4,6 @@ tap backspace 3
 weather clear
 hour 22.5
 guard
-# The motel from the road, then in by the alley.
-place -330 -236 -70
-wait 5
-shot motel-road
-place -375.2 -207.9 180
-wait 3
-prowl sunray-motel/back_door
-shot motel-back-door
-prowl sunray-motel/cell
-shot motel-cell
-prowl sunray-motel/office
-face -378 0.8 -216.05 1
-shot motel-office
-prowl sunray-motel/transmitter
-shot motel-transmitter
-state
 # The tower: the lobby is open to everybody.
 place 492 16 0
 wait 5
@@ -55,4 +39,18 @@ face 300 60 100 1.5
 shot tower-roof-west
 face 496 40 -200 1.5
 shot tower-roof-south
+state
+# The motel from the road, then in by the alley.
+place -330 -236 -70
+wait 5
+shot motel-road
+place -375.2 -207.9 180
+wait 3
+prowl sunray-motel/back_door
+shot motel-back-door
+prowl sunray-motel/office
+face -378 0.8 -216.05 1
+shot motel-office
+prowl sunray-motel/transmitter
+shot motel-transmitter
 state
