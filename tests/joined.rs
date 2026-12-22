@@ -191,6 +191,17 @@ fn reserved(app: &mut App) {
 
 /// Up with the helicopter at the bay; then out of a plane, and with the parachute unhurt to the ground.
 fn flight(app: &mut App, me: Entity) {
+    // A mission's aircraft is the airfield's to make, and nobody makes a car of it.
+    let field = Vec3::new(-640.0, 0.0, 150.0);
+    let world = app.world_mut();
+    let entity = world.spawn_empty().id();
+    let (model, keeper) = (String::from("osprey_heli"), Keeper::Story);
+    world.write_message(MakeCar { entity, owner: "missions", model, paint: 0xffffff, keeper, at: field, yaw: 0.0, motion: Motion::Free });
+    run(app, 0.5);
+    let made = app.world().entity(entity);
+    assert!(made.contains::<oc_air::plugin::Aircraft>() && !made.contains::<Motion>() && at(app, entity).distance(field) < 3.0);
+    app.world_mut().despawn(entity);
+
     let solids = &app.world().resource::<Game>().solids;
     assert!((solids.ground(Vec2::new(62.0, 112.0), 9.5, 0.1) - 9.06).abs() < 0.1, "no pad on the hospital");
     assert!(solids.sweep(Vec3::new(-730.0, 1.0, 100.0), Vec3::NEG_X, 20.0, 0.2) < 19.0, "no fence round the airfield");
