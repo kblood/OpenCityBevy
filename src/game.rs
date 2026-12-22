@@ -308,7 +308,11 @@ pub struct Eye {
     car_yaw: Option<f32>,
     /// The picture through the glass on a gun: its width in degrees while the player looks through it.
     pub scope: Option<f32>,
+    /// The phone's camera is up, and the player may look up steeply. The camera behind them stays as far down as it was.
+    phone: bool,
 }
+/// How far up the player looks on foot, without a phone before their eyes.
+const UP: f32 = 0.6;
 /// How far off the camera stays, as a part of the usual distance.
 const NEAR_FAR: [f32; 3] = [0.72, 1.0, 1.5];
 /// The camera on foot minds the cars that it will come to in this many seconds.
@@ -332,13 +336,32 @@ impl Eye {
         self.yaw + if self.behind { std::f32::consts::PI } else { 0.0 }
     }
 
+    /// On foot, in radians.
+    pub fn most_up(&self) -> f32 {
+        if self.phone { oc_camera::pose::STEEPEST } else { UP }
+    }
+    /// Takes up the phone's camera or puts it away, and then nobody looks up more than usual.
+    pub fn hold_phone(&mut self, up: bool) {
+        if self.phone && !up {
+            self.pitch = self.pitch.max(-UP);
+        }
+        self.phone = up;
+    }
+    pub fn has_phone(&self) -> bool {
+        self.phone
+    }
+    /// The pitch of the camera behind the player.
+    pub fn behind_pitch(&self) -> f32 {
+        if self.phone { self.pitch.max(-UP) } else { self.pitch }
+    }
+
     /// `look` in radians: x right, y up.
     pub fn turn(&mut self, look: Vec2, in_car: bool, flies: bool, dt: f32) {
         self.yaw -= look.x;
         let range = match () {
             _ if flies => (-0.7, 1.35),
             _ if in_car => (-0.05, 0.9),
-            _ => (-0.6, 0.95),
+            _ => (-self.most_up(), 0.95),
         };
         self.pitch = (self.pitch - look.y).clamp(range.0, range.1);
         self.idle = if look.length_squared() > 1e-8 { 0.0 } else { self.idle + dt };
@@ -418,6 +441,7 @@ impl Game {
                 steady: false,
                 car_yaw: None,
                 scope: None,
+                phone: false,
             },
             flight: None,
             turntable: None,
@@ -538,7 +562,7 @@ impl Game {
             };
         }
         let (sy, cy) = self.eye.facing().sin_cos();
-        let (sp, cp) = self.eye.pitch.sin_cos();
+        let (sp, cp) = self.eye.behind_pitch().sin_cos();
         let right = Vec3::new(-cy, 0.0, sy);
         let ahead = Vec3::new(sy * cp, -sp, cy * cp);
         let (way, most) = (if side < 0.0 { -1.0 } else { 1.0 }, f32::abs(side));
@@ -711,6 +735,40 @@ impl Plugin for GamePlugin {
 mod tests {
     use super::*;
     use bevy::ecs::system::RunSystemOnce;
+
+    #[test]
+    fn only_the_phone_looks_up_steeply() {
+        let mut eye = Game::new(Arc::default()).eye;
+        let turned = |eye: &mut Eye, up: f32, in_car: bool, flies: bool| {
+            eye.turn(Vec2::Y * up, in_car, flies, 0.1);
+            eye.pitch
+        };
+        let usual = [(9.0, false, false), (-9.0, false, false), (9.0, true, false), (9.0, false, true)];
+        let all = |eye: &mut Eye| usual.map(|(up, in_car, flies)| turned(eye, up, in_car, flies));
+        assert_eq!(all(&mut eye), [-0.6, 0.95, -0.05, -0.7]);
+        eye.hold_phone(true);
+        let steep = all(&mut eye);
+        assert!((steep[0].to_degrees() + 75.0).abs() < 0.1, "{steep:?}");
+        assert_eq!(steep[1..], [0.95, -0.05, -0.7]);
+        turned(&mut eye, 9.0, false, false);
+        assert_eq!(eye.behind_pitch(), -0.6);
+        eye.hold_phone(false);
+        assert_eq!((eye.pitch, turned(&mut eye, 9.0, false, false)), (-0.6, -0.6));
+    }
+
+    #[test]
+    fn the_camera_behind_the_player_does_not_follow_the_phone_up() {
+        let place = |phone: bool, pitch: f32| {
+            let mut game = Game::new(Arc::default());
+            game.solids = Arc::new(oc_city::collide::World::from_boxes(Vec::new()));
+            game.eye.hold_phone(phone);
+            game.eye.pitch = pitch;
+            (0..10).for_each(|_| game.look(0.1, 0.0, false, None));
+            game.eye.place
+        };
+        assert_eq!(place(true, -1.3), place(false, -0.6));
+        assert_eq!(place(true, 0.3), place(false, 0.3));
+    }
 
     #[test]
     fn the_key_back_to_the_street_leaves_a_boat_where_it_is() {
