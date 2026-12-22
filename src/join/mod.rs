@@ -20,6 +20,7 @@ impl Plugin for JoinPlugin {
         app.insert_resource(saves::Slots(self.saves.clone()))
             .init_resource::<saves::Fresh>()
             .init_resource::<talk::Taken>()
+            .insert_resource(oc_economy::plugin::ParkCars(false))
             .insert_resource(oc_vehicles::wants::TrafficMinds)
             .add_systems(
                 Update,
