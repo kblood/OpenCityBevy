@@ -2,6 +2,7 @@
 //! once a frame, and tells who hit whom. Nothing here draws.
 
 use crate::{
+    blinkers,
     car::{self, Car, Model, Worn, forward, left},
     collide::{World as Solids, rects},
     doors::{self, Entering},
@@ -877,7 +878,7 @@ impl Plugin for CorePlugin {
             Update,
             (
                 (open_town.run_if(resource_added::<Town>), begin).chain().in_set(Between::Begin).run_if(resource_exists::<Game>),
-                (player_wishes, doors::player_at_door, passenger::rides_along).chain().in_set(Phase::Think),
+                (player_wishes, blinkers::blinkers, doors::player_at_door, passenger::rides_along).chain().in_set(Phase::Think),
                 (
                     answer_make,
                     answer_release,
@@ -1080,6 +1081,33 @@ mod tests {
         assert_eq!((get::<Owner>(&app, car).0, get::<Motion>(&app, car) == Motion::Guided), (CORE, false));
         assert!(app.world().get::<Seated>(driver).is_none());
         assert!(get::<Body>(&app, driver).at.distance(get::<Body>(&app, car).at) > 1.0);
+    }
+
+    #[test]
+    fn the_player_indicates_and_the_lamp_goes_out_after_the_turn() {
+        let mut app = plain(vec![]);
+        let car = car(&mut app, CORE, Vec3::new(2.6, 0.0, 0.0), 0.0, Motion::Still);
+        run(&mut app, 0.1);
+        keys(&mut app, &[Action::EnterCar], Vec2::ZERO);
+        run(&mut app, 4.0);
+        keys(&mut app, &[Action::SignalLeft], Vec2::Y);
+        run(&mut app, 2.0);
+        assert_eq!(get::<Vehicle>(&app, car).blinker, 1);
+        // To the left until it has turned enough, however long that takes, and then straight on.
+        for _ in 0..80 {
+            if get::<Body>(&app, car).yaw.abs() > 1.2 {
+                break;
+            }
+            keys(&mut app, &[], Vec2::new(-1.0, 0.4));
+            run(&mut app, 0.1);
+        }
+        assert_eq!(get::<Vehicle>(&app, car).blinker, 1, "still turning");
+        keys(&mut app, &[], Vec2::ZERO);
+        run(&mut app, 0.1);
+        assert_eq!(get::<Vehicle>(&app, car).blinker, 0);
+        keys(&mut app, &[Action::Hazards], Vec2::ZERO);
+        run(&mut app, 3.0);
+        assert_eq!(get::<Vehicle>(&app, car).blinker, 2);
     }
 
     #[test]

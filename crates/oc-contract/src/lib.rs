@@ -91,6 +91,10 @@ pub enum Action {
     LookBehind,
     /// The next camera distance; the other shoulder while aiming.
     Camera,
+    /// The indicators and hazard lights of the player's car.
+    SignalLeft,
+    SignalRight,
+    Hazards,
 }
 
 /// The player's input this frame, written in `Phase::Input` by the bindings.
