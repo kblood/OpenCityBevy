@@ -598,13 +598,15 @@ fn act(story: &Story, desk: &mut Desk, st: &mut Stage, hero: &Hero) {
                 }
             }
             Does::Watches => {
-                e.alarmed |= run.tags.contains(SEEN) || alarmed(e, st, hero, heard);
+                // Whom the player is still to follow knows nothing of what others saw.
+                let awaited = run.is_awaited(&e.id);
+                e.alarmed |= run.tags.contains(SEEN) && !awaited || alarmed(e, st, hero, heard);
                 if e.alarmed && !hero.dead {
                     e.fight(st, map, hero.id, reach(actor.weapon.as_deref()), 0.3);
                 } else if run.notice > 0.45 && hero.off(at) < 18.0 && st.clear(at, hero.at()) {
                     // "Is somebody there?"
                     e.stand(st, to_hero, Act::Move);
-                } else if actor.round.is_empty() {
+                } else if actor.round.is_empty() || awaited {
                     e.stand(st, actor.yaw, Act::Move);
                 } else {
                     let to = actor.round[e.leg % actor.round.len()].at(map).unwrap_or(at);
