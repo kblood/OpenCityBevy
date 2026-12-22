@@ -102,6 +102,8 @@ struct Site {
     /// Loot was taken or put there: draw it anew.
     stale: bool,
     lights_out: bool,
+    /// Howls while the alarm runs.
+    klaxon: Option<Entity>,
 }
 
 /// A box of goods on its way to a buyer.
@@ -299,8 +301,8 @@ impl Site {
             out.commands.entity(s.entity).try_despawn();
         }
         let ride = self.ride.take().and_then(|r| r.car);
-        for car in [ride, self.key_car.take()].into_iter().flatten() {
-            out.commands.entity(car).try_despawn();
+        for it in [ride, self.key_car.take(), self.klaxon.take()].into_iter().flatten() {
+            out.commands.entity(it).try_despawn();
         }
         (self.squad, self.visit, self.lights_out, self.hostile_until) = (None, None, false, 0.0);
     }
@@ -531,6 +533,14 @@ fn squads(mut gangs: ResMut<Gangs>, a: Around, mut folk: Query<Folk, (With<Unifo
             }
         }
         site.lights_out = squad.lights_out;
+        if squad.alarm && site.klaxon.is_none() {
+            let body = Body { at: l.fuse + Vec3::Y * 2.0, ..default() };
+            site.klaxon = Some(out.commands.spawn((body, Hum { sound: "klaxon", volume: 0.8, pitch: 1.0 })).id());
+        } else if !squad.alarm
+            && let Some(klaxon) = site.klaxon.take()
+        {
+            out.commands.entity(klaxon).try_despawn();
+        }
 
         for (guard, soul) in squad.guards.iter().zip(&mut site.souls) {
             let Ok((_, mut walk, mut act, dead, seated)) = folk.get_mut(soul.entity) else { continue };

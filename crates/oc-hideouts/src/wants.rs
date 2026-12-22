@@ -218,6 +218,15 @@ pub struct Uniform {
     pub hat: Option<u32>,
 }
 
+/// The klaxon of a place with an alarm: on an entity with a [`Body`](oc_contract::Body) that exists only while the alarm runs.
+/// **Core** copies it to sound's component of the same name and shape, which hums until the entity goes.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct Hum {
+    pub sound: &'static str,
+    pub volume: f32,
+    pub pitch: f32,
+}
+
 /// Keep somebody who was put to sleep on the ground, for so many seconds from now. **Combat answers** by moving its `down_until`.
 /// Without an answer this crate lays them down again itself with `Act::Limp`, with a twitch when combat lets them up.
 #[derive(Message, Clone, Copy, Debug)]

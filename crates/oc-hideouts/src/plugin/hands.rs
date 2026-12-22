@@ -10,6 +10,8 @@ use crate::{
 const RANK: u8 = 7;
 /// Seconds at the safe; less when the boss is on the ground and his key is at hand.
 const CRACK: (f32, f32) = (7.0, 3.0);
+/// The dial turns this often.
+const DIAL: f32 = 0.55;
 /// Walking with a box, and with somebody by the shoulders.
 const LADEN: (f32, f32) = (1.6, 1.0);
 
@@ -133,6 +135,10 @@ pub(crate) fn hands(mut gangs: ResMut<Gangs>, a: Around, mut cars: Mine, mut pro
             let quick = g.sites[i].squad.as_ref().is_none_or(|s| !s.guards.iter().any(|x| x.boss && x.down.is_none()));
             let need = if quick { CRACK.1 } else { CRACK.0 };
             if held {
+                let turns = |seconds: f32| (seconds / DIAL) as u32;
+                if use_it || turns(g.hold.1) != turns(g.hold.1 - a.clock.dt) {
+                    out.sound("safe_dial", LAYOUTS[i].safe + Vec3::Y * 0.6, 0.7);
+                }
                 prompt.offer(RANK, format!("CRACKING THE SAFE  {:.0} %", (g.hold.1 / need * 100.0).min(99.0)));
             } else {
                 prompt.offer(RANK, "HOLD E  CRACK THE SAFE");
@@ -207,7 +213,7 @@ fn take(g: &mut Gangs, i: usize, k: usize, me: Entity, now: f64, cars: &mut Mine
     visit.known.worth += worth;
     visit.known.safe |= x.what == Kind::Safe;
     g.told.push((i, What::Looted { loot: x.id.into(), worth }));
-    out.sound(if x.what == Kind::Safe { "door" } else { "pickup" }, x.at, 0.8);
+    out.sound(if x.what == Kind::Safe { "safe" } else { "pickup" }, x.at, 0.8);
     match x.what {
         Kind::Safe | Kind::Cash => out.pay(worth, format!("Taken from {}", l.group.name)),
         Kind::Goods => {

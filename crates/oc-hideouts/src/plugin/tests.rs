@@ -22,6 +22,7 @@ struct Heard {
     attacks: usize,
     blocks: Vec<String>,
     rumours: usize,
+    sounds: Vec<String>,
 }
 
 type Movers = (Entity, &'static mut Body, &'static Walk, Has<Seated>);
@@ -94,7 +95,9 @@ fn hear(
     mut attacks: MessageReader<Attack>,
     mut blocks: MessageReader<Blocks>,
     mut rumours: MessageReader<Rumour>,
+    mut sounds: MessageReader<PlaySound>,
 ) {
+    h.sounds.extend(sounds.read().map(|s| s.name.clone()));
     h.news.extend(news.read().cloned());
     h.paid += pay.read().map(|p| p.amount).sum::<i64>();
     h.people += people.read().count();
@@ -225,6 +228,8 @@ fn a_silent_robbery_from_the_first_step_to_the_reward_and_the_save() {
     game.hold(Action::Interact, 3.3);
     let safe = game.heard().paid;
     assert!(safe > 1000, "{safe}");
+    let heard = |name: &str| game.heard().sounds.iter().filter(|s| *s == name).count();
+    assert!(heard("safe") == 1 && (5..=12).contains(&heard("safe_dial")), "{:?}", game.heard().sounds);
     game.go(l.at + Vec3::Z * 60.0);
     game.run(3.0);
     assert_eq!(game.heard().paid, safe + (safe as f32 * 0.04).round() as i64 * 10, "nobody saw it");
@@ -354,6 +359,13 @@ fn an_alarm_brings_one_car_with_three_people_and_no_more() {
     let car = game.app.world().get::<Body>(game.heard().cars[0]).unwrap().at;
     assert!(flat(car).distance(*l.drive.last().unwrap()) < 6.0, "{car}");
     assert_eq!(game.hideout(i).of, 7);
+    // It howls once, and only as long as the alarm runs.
+    let mut hums = game.app.world_mut().query::<(&Hum, &Body)>();
+    let found: Vec<Vec3> = hums.iter(game.app.world()).map(|(_, b)| b.at).collect();
+    assert!(found.len() == 1 && l.holds(found[0], 0.0), "{found:?}");
+    game.send(SetAlarm { hideout: l.id.into(), on: false });
+    game.run(0.2);
+    assert_eq!(hums.iter(game.app.world()).count(), 0);
 }
 
 #[test]
