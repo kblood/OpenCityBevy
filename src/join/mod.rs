@@ -9,6 +9,7 @@ pub mod air;
 pub mod army;
 pub mod bay;
 pub mod chart;
+pub mod citylife;
 pub mod copter;
 pub mod den;
 pub mod estate;
@@ -88,5 +89,6 @@ impl Plugin for JoinPlugin {
             .add_systems(Startup, air::lamps)
             .init_resource::<solids::Hidden>()
             .init_resource::<solids::Dark>();
+        app.add_plugins(citylife::CitylifeJoin);
     }
 }

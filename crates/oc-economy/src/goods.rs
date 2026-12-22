@@ -79,15 +79,11 @@ const GRILL: &[Goods] = &[
     food("corn_cob", "Corn cob", 3, 9.0),
     food("lemonade", "Lemonade", 3, 6.0),
 ];
-const BAKERY: &[Goods] =
-    &[food("bread_loaf", "Bread", 3, 12.0), food("pastry", "Warm pastry", 3, 8.0), food("coffee", "Coffee", 2, 5.0)];
+const BAKERY: &[Goods] = &[food("bread_loaf", "Bread", 3, 12.0), food("pastry", "Warm pastry", 3, 8.0), food("coffee", "Coffee", 2, 5.0)];
 const GREENS: &[Goods] =
     &[food("apple", "Apple", 1, 6.0), food("berries", "Punnet of berries", 4, 11.0), food("bread_loaf", "Bread", 3, 12.0)];
-const BAR: &[Goods] = &[
-    food("ginger_beer", "Ginger beer", 4, 7.0),
-    food("fruit_punch", "Fruit punch", 6, 10.0),
-    food("nuts", "Bowl of nuts", 3, 6.0),
-];
+const BAR: &[Goods] =
+    &[food("ginger_beer", "Ginger beer", 4, 7.0), food("fruit_punch", "Fruit punch", 6, 10.0), food("nuts", "Bowl of nuts", 3, 6.0)];
 const GUNS: &[Goods] = &[
     goods("pistol", "Kestrel Service", 95, Gives::Weapon("pistol", 45)),
     goods("shotgun", "Brant Pump", 260, Gives::Weapon("shotgun", 18)),

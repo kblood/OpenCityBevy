@@ -1,0 +1,317 @@
+//! The plain rules: hours, the game of volleyball, the wheel, and that everything stands where it may.
+
+use crate::{
+    crowd::{AT_ONE, CAP, Eye, Progress, shares, steer},
+    fireworks::{self, CLIMB, RACK, shell},
+    hours::{Days, When, wet},
+    places::*,
+    poses, shapes, volley, wheel,
+};
+use glam::{Quat, Vec2, Vec3};
+use oc_city::collide::{Kind, Obb, World};
+
+/// Where missions, jobs and hideouts need their room, and the landing pad.
+const TAKEN: [(f32, f32); 32] = [
+    (540.0, -13.7),
+    (605.0, 30.0),
+    (608.0, 47.0),
+    (611.0, 65.0),
+    (605.0, 92.0),
+    (611.0, 104.0),
+    (608.0, 226.0),
+    (608.0, 229.0),
+    (608.0, 470.0),
+    (72.0, 90.0),
+    (60.0, 87.0),
+    (69.0, 75.0),
+    (76.0, 82.0),
+    (84.0, 76.0),
+    (99.0, 79.0),
+    (113.0, 84.0),
+    (128.0, 87.0),
+    (142.0, 86.0),
+    (668.0, -215.0),
+    (690.0, -225.0),
+    (662.0, -300.0),
+    (608.0, -210.0),
+    (585.0, -60.0),
+    (585.0, -55.0),
+    (580.0, -60.0),
+    (195.0, 65.0),
+    (200.0, 70.0),
+    (490.0, 57.0),
+    (495.0, 57.0),
+    (69.0, -432.0),
+    (75.0, -432.0),
+    (227.7, 137.6),
+];
+
+fn solids(set: &shapes::Set) -> impl Iterator<Item = Obb> {
+    set.parts.iter().filter(|p| p.solid).map(|p| Obb::new(p.at, p.size, p.yaw, p.pitch, Kind::Solid))
+}
+/// All that we build, everything set up at once, on flat ground.
+fn world() -> World {
+    World::from_boxes(shapes::sets(&|_| 0.0).iter().flat_map(solids).collect())
+}
+
+#[test]
+fn a_night_belongs_to_the_day_it_began() {
+    let club = When::new(Days::Every, 21.0, 4.0);
+    assert!(club.open(0, 22.0) && club.open(1, 3.9) && !club.open(1, 4.0) && !club.open(1, 20.9));
+    assert!(!club.open(0, 3.0), "there was no evening before the first day");
+    let friday = When::new(Days::Only(4), 21.0, 4.0);
+    assert!(friday.open(5, 1.0) && !friday.open(4, 1.0) && !friday.open(5, 22.0));
+}
+
+#[test]
+fn the_week_has_its_events() {
+    let all = venues();
+    let of = |id: &str| all.iter().find(|v| v.id == id).unwrap().when;
+    let days = |id: &str, hour: f32| (0..14).filter(|d| of(id).open(*d, hour)).collect::<Vec<_>>();
+    assert_eq!(days("market", 10.0), [5, 12]);
+    assert_eq!(days("concert", 20.0), [4, 11]);
+    assert_eq!(days("building site", 9.0).len(), 10);
+    // Every Saturday, and a few more.
+    assert_eq!(days("fireworks", 21.5), [5, 7, 12]);
+    assert_eq!(of("market").until(0, 10.0), Some(118.0));
+    assert_eq!(of("market").until(5, 9.0), Some(0.0));
+    assert_eq!(of("market").until(5, 16.0), Some(160.0));
+}
+
+#[test]
+fn people_know_what_is_on() {
+    let all = venues();
+    assert_eq!(what_is_on(&all, 0, 12.0, 0), "Funfair: today at 15:00. You should come.");
+    assert_eq!(what_is_on(&all, 5, 10.0, 0), "Saturday market? Go and see, it is on until 15:00.");
+    assert_eq!(what_is_on(&all, 5, 10.0, 1), "Funfair: today at 15:00. You should come.");
+    assert_eq!(what_is_on(&[], 5, 10.0, 0), "Nothing much is on this week.");
+}
+
+#[test]
+fn a_shower_does_not_send_everybody_to_and_fro() {
+    let mut was = false;
+    let felt: Vec<bool> = [0.0, 0.2, 0.3, 0.2, 0.12, 0.05, 0.2]
+        .into_iter()
+        .map(|rain| {
+            was = wet(was, rain);
+            was
+        })
+        .collect();
+    assert_eq!(felt, [false, false, true, true, true, false, false]);
+}
+
+#[test]
+fn the_cap_holds_and_the_nearest_place_comes_first() {
+    let mut asks = [(0, 50.0, 23), (1, 10.0, 15), (2, 80.0, 5)];
+    let got: Vec<_> = shares(&mut asks).collect();
+    assert_eq!(got, [(1, 15), (0, 15), (2, 0)]);
+    let mut one = [(7, 0.0, 99)];
+    assert_eq!(shares(&mut one).collect::<Vec<_>>(), [(7, AT_ONE)]);
+    assert!(AT_ONE <= CAP);
+}
+
+#[test]
+fn they_walk_round_what_stands_in_the_way() {
+    let mut side = 0.0;
+    assert_eq!(steer(Vec2::X, &mut side, |_| true), Vec2::X);
+    let way = steer(Vec2::X, &mut side, |w| w.y.abs() > 0.5);
+    assert!(way.y > 0.5 && way.x > 0.5 && side == 1.0);
+    // Whoever passes on the other side stays there.
+    side = -1.0;
+    assert!(steer(Vec2::X, &mut side, |w| w.y.abs() > 0.5).y < -0.5);
+    assert_eq!(steer(Vec2::X, &mut side, |_| false), Vec2::ZERO);
+    assert_eq!(side, 1.0);
+
+    let mut p = Progress::default();
+    for (x, now, stuck) in [(0.0, 1.0, 0), (0.1, 5.0, 1), (0.1, 9.0, 2), (2.0, 9.1, 0)] {
+        p.update(Vec2::new(x, 0.0), now);
+        assert_eq!(p.stuck, stuck, "at {now}");
+    }
+}
+
+#[test]
+fn nobody_appears_before_the_players_eyes() {
+    let wall = Obb::new(Vec3::new(0.0, 1.5, 10.0), Vec3::new(6.0, 5.0, 0.4), 0.0, 0.0, Kind::Solid);
+    let world = World::from_boxes(vec![wall]);
+    let eye = Eye { at: Vec3::new(0.0, 1.6, 0.0), forward: Vec3::Z };
+    assert!(!eye.misses(&world, Vec3::new(0.0, 0.0, 6.0)), "in front of the wall");
+    assert!(eye.misses(&world, Vec3::new(0.0, 0.0, 14.0)), "behind it");
+    assert!(eye.misses(&world, Vec3::new(0.0, 0.0, -9.0)), "behind the camera");
+    assert!(!eye.misses(&world, Vec3::new(40.0, 0.0, 60.0)), "beside the wall");
+    assert!(eye.misses(&world, Vec3::new(100.0, 0.0, 120.0)), "too far off");
+}
+
+#[test]
+fn the_volleyball_clears_the_net_and_meets_the_hands() {
+    let moment = |k: u64, t: f32| k as f64 * volley::TOUCH as f64 + t as f64;
+    for k in 0..400 {
+        let (a, b) = (volley::touch(k), volley::touch(k + 1));
+        assert!(a.x.abs() < 4.0 && a.z.abs() < 8.0 && (a.z < 0.0) == (volley::player(k) < 2));
+        if a.z * b.z < 0.0 {
+            let over = volley::TOUCH * a.z / (a.z - b.z);
+            assert!(volley::ball(moment(k, over)).y > volley::NET + 0.3);
+        }
+        // One flight ends where the next begins, and the right one is there with raised arms.
+        let end = moment(k, volley::TOUCH - 0.001);
+        assert!(volley::ball(end).distance(b) < 0.05);
+        let who = volley::player(k + 1);
+        assert!(volley::place(who, end).distance(Vec2::new(b.x, b.z)) < 1e-3 && volley::arms(who, end) > 0.9);
+    }
+}
+
+#[test]
+fn the_wheel_brings_everybody_to_the_platform() {
+    let gate = Vec3::new(0.0, wheel::PLATFORM, 0.0);
+    assert!(wheel::floor(0, 0.0).distance(gate) < 0.1);
+    let (mut angle, mut speed, mut seen, mut top) = (0.0f32, 0.0f32, [false; wheel::CABINS], 0.0f32);
+    for _ in 0..(100.0 / 0.05) as usize {
+        speed = wheel::speed(speed, true, 0.05);
+        let before = wheel::floor(3, angle);
+        angle += speed * 0.05;
+        let moved = wheel::floor(3, angle) - before;
+        assert!(moved.distance(wheel::velocity(3, angle, speed) * 0.05) < 0.01);
+        top = top.max(wheel::floor(3, angle).y);
+        assert!((0..wheel::CABINS).all(|i| wheel::floor(i, angle).y > wheel::PLATFORM));
+        if let Some(i) = wheel::waiting(angle) {
+            seen[i] = true;
+        }
+    }
+    assert!(seen.iter().all(|s| *s) && top > 20.0 && speed <= wheel::SPEED * 1.001);
+    (0..100).for_each(|_| speed = wheel::speed(speed, false, 0.05));
+    assert_eq!(speed, 0.0);
+}
+
+#[test]
+fn the_shells_burst_high_over_the_water() {
+    let foot = Vec3::new(RACK.x, 1.0, RACK.y);
+    for k in 0..100 {
+        let s = shell(5, k, foot);
+        assert_eq!((s.at(0.0), s), (foot, shell(5, k, foot)));
+        assert!(s.at(CLIMB).distance(s.to) < 0.01 && s.to.y > 70.0 && s.to.x > RACK.x - 20.0);
+        assert!((0.5..2.0).contains(&s.size));
+    }
+    assert!(CLIMB / fireworks::EVERY < fireworks::FLYING as f32);
+}
+
+#[test]
+fn everybody_has_a_spot_of_their_own_within_the_place() {
+    for v in venues() {
+        let inside = |p: Vec2| p.distance(v.middle) <= v.reach;
+        assert!(!v.spots.is_empty(), "{}", v.id);
+        for (i, s) in v.spots.iter().enumerate() {
+            assert!(inside(s.at) && s.does.to().is_none_or(inside), "{} spot {i}", v.id);
+            if !matches!(s.does, Does::Cabin(_)) {
+                let near = v.spots[..i].iter().filter(|o| !matches!(o.does, Does::Cabin(_))).any(|o| o.at.distance(s.at) < 0.5);
+                assert!(!near, "{} spot {i} is taken", v.id);
+            }
+        }
+        for id in v.stalls {
+            let stall = STALLS.iter().find(|s| s.id == *id).unwrap();
+            assert!(inside(stall.counter), "{id}");
+        }
+        let sets = shapes::sets(&|_| 0.0);
+        assert!(v.set.is_none_or(|key| sets.iter().any(|s| s.key == key && !s.always)), "{}", v.id);
+    }
+}
+
+#[test]
+fn nothing_stands_on_the_places_of_missions_and_hideouts() {
+    let taken = TAKEN.map(Vec2::from);
+    let free = |p: Vec2, reach: f32| taken.iter().all(|t| t.distance(p) > 3.0 + reach);
+    for v in venues() {
+        assert!(free(v.gate, 0.0), "gate of {}", v.id);
+        for (i, s) in v.spots.iter().enumerate() {
+            assert!(free(s.at, 0.0) && s.does.to().is_none_or(|to| free(to, 0.0)), "{} spot {i}", v.id);
+        }
+    }
+    for set in shapes::sets(&|_| 0.0) {
+        for p in set.parts.iter().filter(|p| p.solid && p.at.y - p.size.y / 2.0 < 2.2) {
+            assert!(free(Vec2::new(p.at.x, p.at.z), 0.0), "{} at {}", set.key, p.at);
+        }
+    }
+}
+
+/// Solids are few where they come and go, and none leans: a leaning box stands in the way with its whole plan.
+#[test]
+fn solids_are_few_and_upright() {
+    let sets = shapes::sets(&|_| 0.0);
+    let mut passing = 0;
+    for set in &sets {
+        assert!(set.parts.iter().filter(|p| p.solid).all(|p| p.pitch == 0.0 && p.roll == 0.0), "{}", set.key);
+        assert!(set.parts.iter().all(|p| p.size.min_element() > 0.0 && p.at.is_finite()), "{}", set.key);
+        passing += if set.always { 0 } else { solids(set).count() };
+    }
+    assert!(passing <= 40, "{passing}");
+}
+
+#[test]
+fn whoever_stands_or_walks_there_has_room() {
+    let world = world();
+    let stands = |p: Vec2| world.slide(p, 0.28, 0.35, 1.7).0.distance(p) < 0.05;
+    for v in venues() {
+        for (i, s) in v.spots.iter().enumerate().filter(|(_, s)| !s.does.fixed()) {
+            assert!(stands(s.at), "{} spot {i} is in something", v.id);
+            let Some(to) = s.does.to() else { continue };
+            let way = Vec3::new(to.x - s.at.x, 0.0, to.y - s.at.y);
+            let free = world.sweep(Vec3::new(s.at.x, 0.6, s.at.y), way.normalize(), way.length(), 0.28);
+            assert!(free > way.length() - 0.05, "{} spot {i} gets only {free} m", v.id);
+        }
+        assert!(stands(v.gate), "gate of {}", v.id);
+    }
+    for s in &STALLS {
+        assert!(stands(s.counter) && stands(s.keeper), "{}", s.id);
+    }
+}
+
+/// Hands that are farther from the shoulder than an arm is long let go of what they hold.
+#[test]
+fn hands_stay_within_reach_and_tools_on_the_ground() {
+    use Does::*;
+    let fits = |p: &poses::Posture, what: &str| {
+        let hands = p.hands.unwrap();
+        for (side, hand) in [0.2, -0.2].into_iter().zip(hands) {
+            let shoulder = p.turn * Vec3::new(side, 0.9 + 0.52 * p.lean.cos(), 0.52 * p.lean.sin());
+            assert!(shoulder.distance(hand) < 0.72, "{what}: {hand} from {shoulder}");
+        }
+    };
+    for t in (0..200).map(|i| i as f32 * 0.137) {
+        for (seed, does) in [Dance, Dance, Dance, Cheer, Guard, Dj, Sing, Strum, Paint, Knead, Hammer, Hoe].into_iter().enumerate() {
+            fits(&poses::pose(does, t, seed as u32).unwrap(), &format!("{does:?}"));
+        }
+        let (sweeps, hoes) = (poses::sweeping(t), poses::pose(Hoe, t, 3).unwrap());
+        fits(&sweeps, "Sweep");
+        fits(&poses::skating(t), "Skate");
+        fits(&poses::reaching((t * 0.3).fract()), "Volley");
+        for (does, p) in [(Sweep { to: Vec2::ZERO }, sweeps), (Hoe, hoes)] {
+            let (_, top, turn) = poses::tool(does, &p).unwrap();
+            let end = top + turn * Vec3::NEG_Y * 1.38;
+            assert!(end.y > -0.05 && end.y < 0.28, "{does:?} ends at {end}");
+        }
+    }
+    let lies = poses::pose(Lie, 1.0, 1).unwrap();
+    assert!(!lies.stands && lies.hips.y < 0.2 && lies.turn.dot(Quat::IDENTITY).abs() < 0.8);
+    assert!(poses::pose(Stand, 1.0, 1).is_none());
+}
+
+/// Against the real city, when `tools/fetch-assets.mjs` has fetched it.
+#[test]
+fn everything_stands_on_free_ground_in_the_real_city() {
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export");
+    if !folder.join("layout.json").exists() {
+        return println!("SKIPPED: no city export in {}", folder.display());
+    }
+    let world = World::from_city(&oc_city::export::City::read(&folder).unwrap());
+    let ground = |p| world.ground(p, 1.0, 0.0);
+    let mut wrong = Vec::new();
+    for v in venues() {
+        let spots = v.spots.iter().filter(|s| !s.stays && !matches!(s.does, Does::Swim | Does::Wade { .. }));
+        for p in spots.flat_map(|s| [Some(s.at), s.does.to()]).flatten().chain([v.gate]) {
+            let y = ground(p);
+            let moved = world.slide(p, 0.28, y + 0.35, y + 1.7).0.distance(p);
+            if moved > 0.12 {
+                wrong.push(format!("{}: {p} stands in something, {moved}", v.id));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}

@@ -262,7 +262,9 @@ fn show(
     let mut bumpers: Option<Vec<Bumper>> = None;
     let mut near_cars: Vec<Bumper> = Vec::new();
 
-    for (entity, body, act, mut drawn, seated, (rides, aim, afloat, posed), wields, stance, lies, muzzle, player, placed, pastime) in &mut people {
+    for (entity, body, act, mut drawn, seated, (rides, aim, afloat, posed), wields, stance, lies, muzzle, player, placed, pastime) in
+        &mut people
+    {
         let Drawn { figure, owed, seed, target, .. } = &mut *drawn;
         let limp = *act == Act::Limp && seated.is_none();
         let at = figure.limp.as_ref().map_or(body.at, |l| l.middle());

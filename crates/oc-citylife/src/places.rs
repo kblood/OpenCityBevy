@@ -179,8 +179,12 @@ pub const STALLS: [Stall; 8] = [
     stall("stall-club", [566.1, -31.0], [568.0, -31.0], 0x30303a),
 ];
 /// Stalls where there is only something to look at, by the middle of whoever stands in them; all face south.
-pub const MARKET: [(Vec2, u32); 4] =
-    [(Vec2::new(64.0, 44.0), 0x4a78b8), (Vec2::new(76.0, 44.0), 0xe0c050), (Vec2::new(88.0, 44.0), 0x9a5ab0), (Vec2::new(94.0, 44.0), 0x4aa890)];
+pub const MARKET: [(Vec2, u32); 4] = [
+    (Vec2::new(64.0, 44.0), 0x4a78b8),
+    (Vec2::new(76.0, 44.0), 0xe0c050),
+    (Vec2::new(88.0, 44.0), 0x9a5ab0),
+    (Vec2::new(94.0, 44.0), 0x4aa890),
+];
 pub const BOOTHS: [(Vec2, u32); 2] = [(Vec2::new(560.0, -113.0), 0x4a78b8), (Vec2::new(572.0, -113.0), 0xe0c050)];
 
 /// The parasols of the beach, each with two towels: the pole, and which way the feet point.
@@ -323,7 +327,11 @@ fn bonfire() -> Venue {
         let left = Vec2::new(a.cos(), -a.sin()) * if i % 2 == 0 { 0.42 } else { -0.38 };
         for side in [left, -left] {
             let at = round(a, LOGS.0) + side;
-            spots.push(spot(at.x, at.y, towards(at, FIRE), Does::Low { seat: LOG }).wears(if i % 2 == 0 { Wear::Light } else { Wear::Own }));
+            spots.push(spot(at.x, at.y, towards(at, FIRE), Does::Low { seat: LOG }).wears(if i % 2 == 0 {
+                Wear::Light
+            } else {
+                Wear::Own
+            }));
         }
     }
     let (a, b) = (round(3.3, 4.6), round(3.55, 4.6));
@@ -387,7 +395,8 @@ fn boardwalk() -> Venue {
 }
 
 fn skate() -> Venue {
-    let line = |x: f32, a: f32, b: f32| spot(x, a, if b > a { SOUTH } else { NORTH }, Does::Skate { to: Vec2::new(x, b) }).wears(Wear::Light);
+    let line =
+        |x: f32, a: f32, b: f32| spot(x, a, if b > a { SOUTH } else { NORTH }, Does::Skate { to: Vec2::new(x, b) }).wears(Wear::Light);
     let ledge = |i: usize, z: f32, yaw: f32| spot(LEDGES[i].x, LEDGES[i].y + z, yaw, Does::Low { seat: 0.42 });
     Venue {
         id: "skaters",
@@ -421,7 +430,8 @@ fn club() -> Venue {
         spot(553.9, -23.0, SOUTH, Does::Guard).wears(Wear::Work(0x16171c, 0x16171c, 0x101014)),
     ];
     let queue = |i: usize| spot(551.4 - i as f32 * 1.05, -22.4, EAST, if i % 3 == 1 { Does::Film } else { Does::Stand });
-    let dancers = [(557.2, -31.0), (559.6, -29.8), (561.2, -32.2), (555.6, -28.8), (558.4, -33.2), (562.0, -28.4), (556.0, -33.0), (560.2, -27.6)];
+    let dancers =
+        [(557.2, -31.0), (559.6, -29.8), (561.2, -32.2), (555.6, -28.8), (558.4, -33.2), (562.0, -28.4), (556.0, -33.0), (560.2, -27.6)];
     let dancer = |i: usize| {
         let (x, z) = dancers[i];
         // Two by two they face each other, the rest the one who plays.
@@ -448,7 +458,10 @@ fn club() -> Venue {
         ],
         music: Some(("dance", 0.9, Vec2::new(559.0, -36.0))),
         set: None,
-        event: Some(Event { name: "The Tin Gull", news: "Doors are open at The Tin Gull, down on the club street. The queue is short, still." }),
+        event: Some(Event {
+            name: "The Tin Gull",
+            news: "Doors are open at The Tin Gull, down on the club street. The queue is short, still.",
+        }),
         stalls: &["stall-club"],
     }
 }
@@ -566,7 +579,10 @@ fn concert() -> Venue {
         ],
         music: Some(("band", 1.0, Vec2::new(114.0, 29.0))),
         set: Some("stage"),
-        event: Some(Event { name: "Open-air concert", news: "Friday night, and there is a band on the Plaza. It costs nothing to listen." }),
+        event: Some(Event {
+            name: "Open-air concert",
+            news: "Friday night, and there is a band on the Plaza. It costs nothing to listen.",
+        }),
         stalls: &[],
     }
 }

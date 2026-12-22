@@ -848,7 +848,9 @@ fn swim(
                 let way = (flat(craft.boat.at) - here).normalize_or_zero();
                 Wish { way, sprint: true, rise: true, ..default() }
             }
-            None if bathes || person.role == Role::Story => walk.map_or_else(|| swim::escape(body.at), |w| swim::led(body.at, w.way, w.speed > 2.5)),
+            None if bathes || person.role == Role::Story => {
+                walk.map_or_else(|| swim::escape(body.at), |w| swim::led(body.at, w.way, w.speed > 2.5))
+            }
             None => swim::escape(body.at),
         };
         let before = state.stroke;

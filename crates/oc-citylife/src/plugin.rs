@@ -36,6 +36,10 @@ fn flat(v: Vec3) -> Vec2 {
     Vec2::new(v.x, v.z)
 }
 
+/// When everything of a frame is written that core draws or plays: at the end of ours in `Phase::Show`.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Shown;
+
 pub struct CitylifePlugin;
 
 impl Plugin for CitylifePlugin {
@@ -47,7 +51,7 @@ impl Plugin for CitylifePlugin {
         app.add_systems(Update, think.in_set(Phase::Think).run_if(resource_exists::<Town>));
         app.add_systems(Update, ride::turn.in_set(Phase::Move).run_if(resource_exists::<Town>));
         let show = (show::people, show::tools, show::ball, show::wheel, show::sparks).chain();
-        app.add_systems(Update, show.in_set(Phase::Show).run_if(resource_exists::<Town>));
+        app.add_systems(Update, show.in_set(Phase::Show).in_set(Shown).run_if(resource_exists::<Town>));
     }
 }
 
@@ -60,8 +64,10 @@ struct Live {
     /// The marks on the map: the event, then the stalls.
     marks: Vec<String>,
     marked: bool,
-    /// Its set in [`Built`].
-    set: Option<usize>,
+    /// Its set in [`Built`], the middle of that and how far it goes from there.
+    set: Option<(usize, Vec3, f32)>,
+    /// Since when that is waiting to be set up or taken away unseen.
+    waits: f64,
     /// By the clock, and by the clock, the rain and the shots.
     due: bool,
     open: bool,
@@ -84,7 +90,7 @@ struct Live {
 }
 impl Live {
     fn ready(&self, up: &[bool]) -> bool {
-        self.open && self.set.is_none_or(|s| up[s])
+        self.open && self.set.is_none_or(|s| up[s.0])
     }
     fn spot(&self, i: usize, angle: f32, foot: f32) -> Vec3 {
         let spot = &self.venue.spots[i];
@@ -130,7 +136,8 @@ fn open(town: Res<Town>, mut places: ResMut<Places>, mut built: ResMut<Built>) {
         ground: venue.spots.iter().map(|s| ground(s.at)).collect(),
         gate: ground(venue.gate),
         marks: std::iter::once(&venue.id).chain(venue.stalls).map(|id| format!("{OWNER}/{id}")).collect(),
-        set: venue.set.and_then(|key| sets.iter().position(|s| s.key == key)),
+        set: venue.set.and_then(|key| sets.iter().position(|s| s.key == key)).map(|i| (i, sets[i].middle(), sets[i].reach())),
+        waits: 0.0,
         venue,
         marked: false,
         due: false,
@@ -144,7 +151,7 @@ fn open(town: Res<Town>, mut places: ResMut<Places>, mut built: ResMut<Built>) {
         next: 0.0,
         visits: 0,
         here: 0,
-        called: 0.0,
+        called: f64::MIN,
         music: None,
     });
     *places = Places { live: live.collect(), foot: ground(wheel::FOOT), looked: f64::MIN, ..default() };
@@ -153,12 +160,7 @@ fn open(town: Res<Town>, mut places: ResMut<Places>, mut built: ResMut<Built>) {
 }
 
 /// A loaded game: all start again.
-fn restart(
-    mut restored: MessageReader<Restored>,
-    mut commands: Commands,
-    mut places: ResMut<Places>,
-    guests: Query<Entity, With<Guest>>,
-) {
+fn restart(mut restored: MessageReader<Restored>, mut commands: Commands, mut places: ResMut<Places>, guests: Query<Entity, With<Guest>>) {
     if restored.read().count() == 0 {
         return;
     }
@@ -233,12 +235,18 @@ fn tend(
             }
         }
         // What only stands here for a while comes and goes unseen, and not before the last guest has left.
-        if let Some(set) = l.set {
+        if let Some((set, middle, reach)) = l.set {
             let want = due && (dry || signs.built.up[set]);
-            let middle = Vec3::new(v.middle.x, l.gate, v.middle.y);
-            let away = l.far > 45.0 || l.sudden && now < l.fresh || l.far > 2.0 && eye.misses(&town.solids, middle);
-            if want != signs.built.up[set] && (away || first || jumped) && (want || l.here == 0 || l.far > FAR) {
-                signs.built.up[set] = want;
+            if want == signs.built.up[set] {
+                l.waits = now;
+            } else {
+                let far = at.distance(flat(middle)) - reach;
+                let misses = || eye.misses(&town.solids, middle);
+                // Whoever stands in the midst of it all the time must look away once.
+                let away = far > 45.0 || l.sudden && now < l.fresh || (far > 2.0 || now - l.waits > 30.0) && misses();
+                if (away || first || jumped) && (want || l.here == 0 || l.far > FAR) {
+                    signs.built.up[set] = want;
+                }
             }
         }
         let ready = l.ready(&signs.built.up);
@@ -431,6 +439,7 @@ fn fill(
             } else if spot.stays {
                 continue;
             } else if l.venue.town
+                && spot.wear == Wear::Own
                 && let Some(who) = passer(&passers, l.venue.middle, l.venue.reach + 25.0, flat(at))
             {
                 release.write(Release { entity: who, to: OWNER });

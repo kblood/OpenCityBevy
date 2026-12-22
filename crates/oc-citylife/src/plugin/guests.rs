@@ -163,6 +163,8 @@ pub(super) fn minds(
                 body.at = ride::gate(places.foot);
                 body.velocity = Vec3::ZERO;
                 *motion = Motion::Free;
+            } else if g.state != State::There && body.at.distance(player) > 100.0 && eye.misses(&town.solids, body.at) {
+                out.commands.entity(e).try_despawn();
             }
             continue;
         }
@@ -214,7 +216,8 @@ pub(super) fn minds(
                     let ball = places::COURT + flat(volley::ball(now)) - at;
                     let look = if playing { ball.x.atan2(ball.y) } else { spot.yaw };
                     let speed = (to.length() * 3.0).min(3.6);
-                    wish = Walk { way: to.normalize_or_zero(), speed: if speed < 0.5 { 0.0 } else { speed }, face: Some(look), jump: false };
+                    wish =
+                        Walk { way: to.normalize_or_zero(), speed: if speed < 0.5 { 0.0 } else { speed }, face: Some(look), jump: false };
                 }
                 Does::Swim => {
                     // Another point round the spot every few seconds.
@@ -246,7 +249,8 @@ pub(super) fn minds(
                     if let Does::Carry { .. } = d {
                         let holds = !g.back && now >= g.rest;
                         if holds && !loaded {
-                            let load = Load { size: Vec3::new(0.5, 0.36, 0.38), colour: [0xb58a4f, 0xc9a878, 0x7f8f6a][g.seed as usize % 3] };
+                            let load =
+                                Load { size: Vec3::new(0.5, 0.36, 0.38), colour: [0xb58a4f, 0xc9a878, 0x7f8f6a][g.seed as usize % 3] };
                             out.commands.entity(e).try_insert(load);
                         } else if !holds && loaded {
                             out.commands.entity(e).try_remove::<Load>();
@@ -355,4 +359,3 @@ pub(super) fn minds(
 
 /// Along the sea, for the cabins of the wheel.
 pub(super) const EAST: f32 = FRAC_PI_2;
-

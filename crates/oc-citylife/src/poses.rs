@@ -83,7 +83,7 @@ pub fn reaching(arms: f32) -> Posture {
 /// The strokes of a broom: the hands stay together on the pole, its foot swings from side to side.
 pub fn sweeping(t: f32) -> Posture {
     let swing = (t * 3.2).sin();
-    standing(apart(0.3), [vec3(0.1 - 0.04 * swing, 1.18, 0.24), vec3(-0.06 + 0.14 * swing, 0.86, 0.40)], 0.16)
+    standing(apart(0.3), [vec3(0.04 - 0.02 * swing, 1.18, 0.24), vec3(-0.04 + 0.10 * swing, 0.86, 0.40)], 0.16)
 }
 
 /// `t` is the time, `seed` the person: no two do quite the same. `None`: standing or walking is all there is to it.
@@ -152,7 +152,11 @@ pub fn pose(does: Does, t: f32, seed: u32) -> Option<Posture> {
         }
         Does::Hoe => {
             let pull = wave(0.55);
-            standing(apart(0.40), [vec3(0.10, 1.16 + 0.05 * pull, 0.20), vec3(-0.12, 0.88 + 0.10 * pull, 0.50)], 0.20 + 0.06 * pull)
+            standing(
+                apart(0.40),
+                [vec3(0.06, 1.20 + 0.05 * pull, 0.22 + 0.06 * pull), vec3(-0.10, 0.88 + 0.05 * pull, 0.36 + 0.06 * pull)],
+                0.20 + 0.06 * pull,
+            )
         }
         Does::Cabin(_) => cabin(),
         _ => return None,

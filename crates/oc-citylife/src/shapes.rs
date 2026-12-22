@@ -51,6 +51,17 @@ pub struct Set {
     pub always: bool,
     pub parts: Vec<Part>,
 }
+impl Set {
+    /// The mean of all its parts.
+    pub fn middle(&self) -> Vec3 {
+        self.parts.iter().map(|p| p.at).sum::<Vec3>() / self.parts.len().max(1) as f32
+    }
+    /// From there to its farthest part, on the map.
+    pub fn reach(&self) -> f32 {
+        let middle = self.middle();
+        self.parts.iter().map(|p| Vec2::new(p.at.x - middle.x, p.at.z - middle.z).length()).fold(0.0, f32::max)
+    }
+}
 
 const WOOD: u32 = 0x9a7448;
 const PALE: u32 = 0xd8cdb4;
@@ -327,7 +338,8 @@ fn club(s: &mut Site) {
     // Lights along the edge of the roof, and over them a gull of tin.
     for i in 0..14 {
         let x = (i as f32 - 6.5) * 1.45;
-        s.block(vec3(x, 3.8, half.y + 0.74), vec3(0.7, 0.12, 0.08), [0xff4a8a, 0x4ad0ff, 0xffd24a][i % 3]).glows(Glow::Party((i % 8) as u8));
+        s.block(vec3(x, 3.8, half.y + 0.74), vec3(0.7, 0.12, 0.08), [0xff4a8a, 0x4ad0ff, 0xffd24a][i % 3])
+            .glows(Glow::Party((i % 8) as u8));
     }
     for (side, x) in [(-1.0, -0.62), (1.0, 0.62)] {
         s.block(vec3(x - 4.0, 4.75, half.y + 0.4), vec3(1.4, 0.16, 0.1), 0xfff0d0).glows(Glow::Lamp);
@@ -447,7 +459,8 @@ fn fair(s: &mut Site) {
     s.round(vec3(0.0, 4.32, -0.45), vec3(0.4, 0.26, 0.12), 0xd8a24a);
 
     // Strings of lamps from mast to mast.
-    let masts = [Vec2::new(557.5, -108.0), Vec2::new(577.0, -108.0), Vec2::new(594.0, -110.0), Vec2::new(594.0, -139.0), Vec2::new(560.0, -139.0)];
+    let masts =
+        [Vec2::new(557.5, -108.0), Vec2::new(577.0, -108.0), Vec2::new(594.0, -110.0), Vec2::new(594.0, -139.0), Vec2::new(560.0, -139.0)];
     for (i, at) in masts.into_iter().enumerate() {
         s.go(at, 0.0, 0.0);
         s.pillar(vec3(0.0, 2.3, 0.0), vec3(0.16, 4.6, 0.12), [RED, 0xf0c040][i % 2]);
@@ -564,7 +577,8 @@ fn market(s: &mut Site) {
         let k = sells(id);
         s.stall(k.keeper, k.counter, k.cloth, goods);
     }
-    let goods = [[0xd8c8a0, 0x8ab8c8, 0xb06a8a], [0xc98a4a, 0xf0e0b0, 0xa85a3c], [0xe070a0, 0xf0d050, 0xa050c0], [0x6a8f9a, 0xe8e0d0, 0x3f5f7a]];
+    let goods =
+        [[0xd8c8a0, 0x8ab8c8, 0xb06a8a], [0xc98a4a, 0xf0e0b0, 0xa85a3c], [0xe070a0, 0xf0d050, 0xa050c0], [0x6a8f9a, 0xe8e0d0, 0x3f5f7a]];
     for ((at, cloth), goods) in MARKET.into_iter().zip(goods) {
         s.stall(at, at + Vec2::Y * 1.9, cloth, goods);
     }
@@ -727,4 +741,3 @@ fn cabin(s: &mut Site) {
     }
     s.round(vec3(0.0, wheel::HANG - 0.05, 0.0), vec3(1.7, 0.3, 0.3), RED);
 }
-
