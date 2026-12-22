@@ -10,7 +10,8 @@ use bevy::{
     window::{ExitCondition, PresentMode, WindowResolution},
     winit::WinitPlugin,
 };
-use opencity_bevy::{bot, faults, game, headless, play, smoke, stage, start, window_check};
+use oc_hud::wants::SettingsFile;
+use opencity_bevy::{bot, farewell, faults, game, headless, limit, play, smoke, stage, start, window_check};
 use std::{path::PathBuf, process::ExitCode, time::Duration};
 
 fn main() -> ExitCode {
@@ -33,10 +34,15 @@ fn main() -> ExitCode {
         }
         let _ = std::fs::create_dir_all(out("test-results/window"));
     }
+    // Nobody sits at a run that plays by itself.
+    let automatic = bare || offscreen || hidden.is_some() || flag("--bot");
     let assets = match game::find_assets() {
         Ok(path) => path,
         Err(e) => {
             eprintln!("OpenCityBevy: {e}");
+            if !automatic {
+                farewell::show(&e);
+            }
             return ExitCode::from(2);
         }
     };
@@ -48,7 +54,6 @@ fn main() -> ExitCode {
     let mut app = App::new();
     // First of all, so that it holds for the drawing side as well.
     app.set_error_handler(faults::handle);
-    let automatic = bare || offscreen || hidden.is_some() || flag("--bot");
     if bare {
         start::add_bare(&mut app, &assets, number("--threads", 3.0).clamp(1.0, 64.0) as usize);
     } else if offscreen {
@@ -72,6 +77,10 @@ fn main() -> ExitCode {
         }));
     }
     start::add_game(&mut app, &assets, bare, automatic);
+    if !automatic {
+        app.add_plugins(limit::LimitPlugin);
+        farewell::listen();
+    }
     if !bare {
         app.add_plugins(stage::StagePlugin { assets, output: size, offscreen });
     }
@@ -104,6 +113,10 @@ fn main() -> ExitCode {
     }
     // A panic in any system ends the run; without a window its text must still reach whoever reads the summary.
     let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| app.run()));
+    if !automatic && !matches!(run, Ok(AppExit::Success)) {
+        let file = SettingsFile::default().0.map(|f| f.with_file_name("last-fault.txt"));
+        farewell::say_why(file.as_deref());
+    }
     match run {
         Ok(AppExit::Success) => ExitCode::SUCCESS,
         Ok(AppExit::Error(code)) => ExitCode::from(code.get()),

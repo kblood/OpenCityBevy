@@ -6,6 +6,8 @@ use std::{fs, io, path::Path};
 
 /// Heights of the low-resolution picture.
 pub const PICTURES: [u32; 3] = [180, 270, 360];
+/// The most frames a second; 0 follows the screen.
+pub const LIMITS: [u32; 3] = [0, 60, 30];
 pub const WOBBLES: [&str; 3] = ["Off", "Subtle", "Strong"];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -18,6 +20,8 @@ pub struct Settings {
     /// How much the corners of things snap to the picture's dots; index into [`WOBBLES`].
     pub wobble: usize,
     pub full_screen: bool,
+    /// Index into [`LIMITS`].
+    pub limit: usize,
     /// Volumes, 0 to 10.
     pub volume: u8,
     pub effects: u8,
@@ -42,6 +46,7 @@ impl Default for Settings {
             dither: true,
             wobble: 1,
             full_screen: false,
+            limit: 0,
             volume: 8,
             effects: 10,
             radio: 7,
@@ -67,6 +72,7 @@ impl Settings {
     fn tidy(mut self) -> Settings {
         self.picture = self.picture.min(PICTURES.len() - 1);
         self.wobble = self.wobble.min(WOBBLES.len() - 1);
+        self.limit = self.limit.min(LIMITS.len() - 1);
         for v in [&mut self.volume, &mut self.effects, &mut self.radio, &mut self.voices] {
             *v = (*v).min(10);
         }
