@@ -54,6 +54,41 @@ fn run(app: &mut App, seconds: f32) {
 
 #[derive(Resource, Default)]
 struct Frames(usize);
+/// Evidence: who comes and goes, in order, with the number of each.
+#[derive(Resource, Default)]
+struct Diary(Vec<String>);
+type Whom<'a> = (Option<&'a Owner>, Option<&'a Person>, Option<&'a Vehicle>, Option<&'a Name>);
+fn told(who: Entity, all: &Query<Whom>) -> String {
+    all.get(who).map_or(String::new(), |(owner, person, car, name)| {
+        let person = person.map(|p| (p.role, p.seed));
+        format!("{who} {} {person:?} {:?} {name:?}", owner.map_or("", |o| o.0), car.map(|c| &c.model))
+    })
+}
+fn came(e: On<Add, Transform>, all: Query<Whom>, frame: Res<Frames>, mut diary: ResMut<Diary>) {
+    diary.0.push(format!("{} + {}", frame.0, told(e.entity, &all)));
+}
+fn stood(e: On<Add, Body>, all: Query<Whom>, frame: Res<Frames>, mut diary: ResMut<Diary>) {
+    diary.0.push(format!("{} body {}", frame.0, told(e.entity, &all)));
+}
+fn went(e: On<Despawn, Transform>, all: Query<Whom>, frame: Res<Frames>, mut diary: ResMut<Diary>) {
+    diary.0.push(format!("{} - {}", frame.0, told(e.entity, &all)));
+}
+fn fell(e: On<Despawn, Body>, all: Query<Whom>, frame: Res<Frames>, mut diary: ResMut<Diary>) {
+    diary.0.push(format!("{} -body {}", frame.0, told(e.entity, &all)));
+}
+/// The first lines at which the two part, and some before them.
+fn part(what: &str, ours: &str, theirs: &str) {
+    let (ours, theirs): (Vec<_>, Vec<_>) = (ours.lines().collect(), theirs.lines().collect());
+    let Some(i) = (0..ours.len().max(theirs.len())).find(|&i| ours.get(i) != theirs.get(i)) else {
+        let _ = writeln!(std::io::stderr(), "DIARY {what}: the same {} lines", ours.len());
+        return;
+    };
+    for (name, all) in [("ours", &ours), ("theirs", &theirs)] {
+        for (n, line) in all.iter().enumerate().skip(i.saturating_sub(12)).take(52) {
+            let _ = writeln!(std::io::stderr(), "DIARY {what} {name} {n}{}: {line}", if n == i { " <<<" } else { "" });
+        }
+    }
+}
 /// What the city looked like, once a second.
 #[derive(Resource, Default)]
 struct Trace(Vec<String>);
@@ -91,6 +126,11 @@ fn city(assets: &Path) -> App {
     app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(1.0 / 30.0)))
         .init_resource::<Frames>()
         .init_resource::<Trace>()
+        .init_resource::<Diary>()
+        .add_observer(came)
+        .add_observer(stood)
+        .add_observer(went)
+        .add_observer(fell)
         .init_resource::<Heard>()
         .add_systems(Startup, |mut loader: ResMut<Loader>| loader.wait())
         .add_systems(Last, hear);
@@ -128,7 +168,8 @@ fn a_life_in_the_joined_city() {
         return;
     }
     if let Some(file) = std::env::var_os(TWIN) {
-        let (lived, seen) = live(&assets);
+        let (lived, seen, diary) = live(&assets);
+        std::fs::write(Path::new(&file).with_extension("diary"), diary).unwrap();
         std::fs::write(file, seen.join(NEXT)).unwrap();
         return lived.unwrap_or_else(|why| resume_unwind(why));
     }
@@ -136,29 +177,28 @@ fn a_life_in_the_joined_city() {
     let mut twin = Command::new(std::env::current_exe().unwrap());
     twin.args(["--exact", "a_life_in_the_joined_city"]).env(TWIN, &file);
     let twin = std::thread::spawn(move || twin.output());
-    let others: Vec<_> = [7, 19, 31, 47, 61]
-        .map(|wait: usize| {
-            let mut other = Command::new(std::env::current_exe().unwrap());
-            other.args(["--exact", "a_life_in_the_joined_city", "--nocapture"]);
-            other.env(TWIN, std::env::temp_dir().join(format!("opencity-other-{wait}"))).env("OPENCITY_WAIT", wait.to_string());
-            (wait, other.output())
-        })
-        .into_iter()
-        .collect();
-    let (lived, seen) = live(&assets);
-    for (wait, other) in others {
-        let other = other.unwrap();
-        for text in [&other.stderr, &other.stdout] {
-            for line in
-                String::from_utf8_lossy(text).lines().filter(|l| l.contains("joined") || l.contains("panicked") || l.contains("in the"))
-            {
-                let _ = writeln!(std::io::stderr(), "WAIT {wait}: {line}");
-            }
-        }
+    let others = [1, 2, 3].map(|n| {
+        let file = std::env::temp_dir().join(format!("opencity-other-{}-{n}", std::process::id()));
+        let mut other = Command::new(std::env::current_exe().unwrap());
+        other.args(["--exact", "a_life_in_the_joined_city"]).env(TWIN, &file);
+        (n, std::thread::spawn(move || other.output()), file)
+    });
+    let (lived, seen, diary) = live(&assets);
+    let read = |file: &Path, tail: &str| {
+        let file = file.with_extension(tail);
+        let text = std::fs::read_to_string(&file).unwrap_or_default();
+        let _ = std::fs::remove_file(&file);
+        text
+    };
+    for (n, other, file) in others {
+        let _ = other.join();
+        part(&format!("{n} pictures"), &seen.join(NEXT), &read(&file, ""));
+        part(&format!("{n}"), &diary, &read(&file, "diary"));
     }
     let twin = twin.join().unwrap().expect("no second process");
     let theirs = std::fs::read_to_string(&file).unwrap_or_default();
     let _ = std::fs::remove_file(&file);
+    part("twin", &diary, &read(&file, "diary"));
     let theirs: Vec<&str> = theirs.split(NEXT).collect();
     let differs = (0..seen.len().max(theirs.len())).find(|&i| seen.get(i).map(String::as_str) != theirs.get(i).copied());
     let last = seen.last().and_then(|s| s.lines().next()).unwrap_or_default();
@@ -174,10 +214,11 @@ fn a_life_in_the_joined_city() {
 }
 
 /// Whether the life went as it should, and what the city looked like in each of its seconds.
-fn live(assets: &Path) -> (std::thread::Result<()>, Vec<String>) {
+fn live(assets: &Path) -> (std::thread::Result<()>, Vec<String>, String) {
     let mut app = city(assets);
     let lived = catch_unwind(AssertUnwindSafe(|| life(&mut app)));
-    (lived, std::mem::take(&mut app.world_mut().resource_mut::<Trace>().0))
+    let diary = app.world().resource::<Diary>().0.join("\n");
+    (lived, std::mem::take(&mut app.world_mut().resource_mut::<Trace>().0), diary)
 }
 
 fn life(app: &mut App) {
@@ -237,8 +278,6 @@ fn life(app: &mut App) {
     supply(app);
     guards(app, me);
     reserved(app);
-    let wait = std::env::var("OPENCITY_WAIT").map_or(0, |w| w.parse().unwrap());
-    (0..wait).for_each(|_| step(app));
     bystanders(app, me);
 }
 
