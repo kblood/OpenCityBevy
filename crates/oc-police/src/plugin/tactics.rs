@@ -52,7 +52,7 @@ pub struct Tactics {
     pub dog: dogs::Kennel,
     pub beat: Beat,
     street: street::Street,
-    deal: deals::Deal,
+    pub deal: deals::Deal,
     clouds: Vec<Cloud>,
     /// Where the player walked.
     trail: Trail,
@@ -79,7 +79,7 @@ impl Tactics {
         self.crews.stand_down();
         self.dog = dogs::Kennel::default();
         self.street.stand_down();
-        self.deal = deals::Deal::default();
+        self.deal.stand_down();
         self.beat.forget();
         self.word.forget();
         (self.reported, self.calls, self.stars) = (None, 0, 0);

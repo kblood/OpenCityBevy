@@ -73,8 +73,10 @@ wait 1.5
 state
 shot 14-upright
 
-# ---- inside while it falls
+# ---- inside while it falls; without stars, or an officer pulls the player out first
+stars 0
 steal parked
+stars 0
 wait 0.5
 tip 11
 wait 5
@@ -85,14 +87,20 @@ wait 1
 shot 16-climbed-out
 
 # ---- traffic: the driver climbs out, others help, and it drives on
+stars 0
 place 250 250 0
-wait 6
-tip 10
+wait 4
+near city_taxi 12
+wait 0.3
+tip 10 city_taxi
 wait 5
+gaze city_taxi 0.7
 shot 17-traffic-over
 wait 10
+gaze city_taxi 0.7
 shot 18-helpers
-wait 15
+wait 14
+gaze city_taxi 0.7
 state
 shot 19-after
 
@@ -100,6 +108,7 @@ shot 19-after
 place 88.97 93 0
 wait 2
 steal parked
+stars 0
 hold w 5
 wait 1
 hold s 3

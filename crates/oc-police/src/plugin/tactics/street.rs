@@ -60,7 +60,7 @@ pub struct Street {
     look_at: f64,
     turn: usize,
     chat: Option<Chat>,
-    /// Who has told what they know.
+    /// Who has told what they know, or could not be reached.
     asked: Vec<Entity>,
     hinder: Option<Hinder>,
     hinder_at: f64,
@@ -214,7 +214,12 @@ fn talk(
     clock: &Clock,
 ) -> Option<Chat> {
     let now = clock.seconds;
-    if p.level.identified() || now - c.began > TRIES {
+    if p.level.identified() {
+        return None;
+    }
+    if now - c.began > TRIES {
+        // Nobody gets to them. The next one, then.
+        asked.push(c.seen.who);
         return None;
     }
     let (_, own, cop, mut walk) = cops.get_mut(c.officer).ok()?;
