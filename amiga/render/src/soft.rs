@@ -15,7 +15,7 @@ use alloc::{vec, vec::Vec};
 
 const NEAR: Fx = ONE / 5;
 /// Open gaps kept in one row. When a row needs more, its narrowest gap is given up.
-const GAPS: usize = 24;
+const GAPS: usize = 40;
 const PIECE: i32 = 16;
 
 pub struct Soft {
@@ -47,6 +47,7 @@ struct Frame<'a> {
     city: &'a City,
     view: &'a View,
     r: &'a Reciprocals,
+    sines: &'a Sines,
     look: &'a Look,
 }
 
@@ -75,12 +76,12 @@ impl Soft {
     }
 
     /// Draws what `front` found.
-    pub fn draw(&mut self, city: &City, view: &View, front: &Front, r: &Reciprocals) {
+    pub fn draw(&mut self, city: &City, view: &View, front: &Front, r: &Reciprocals, sines: &Sines) {
         for (gaps, open) in self.gaps.iter_mut().zip(&mut self.open) {
             gaps[0] = (0, view.width as i16);
             *open = 1;
         }
-        let f = Frame { city, view, r, look: &city.looks[view.eye.night as usize] };
+        let f = Frame { city, view, r, sines, look: &city.looks[view.eye.night as usize] };
         for item in &front.items {
             match *item {
                 Item::Object(i) => self.object(&f, &city.objects[i as usize]),
@@ -168,7 +169,7 @@ impl Soft {
 
     fn mover(&mut self, f: &Frame, m: &Mover) {
         let (v, e, model) = (f.view, f.view.eye.at, &MODELS[m.kind as usize]);
-        let yaw = view_turn(f, m.yaw);
+        let yaw = (f.sines.sin(m.yaw), f.sines.cos(m.yaw));
         // The mover's own axes and place as the camera sees them.
         let world = |x: Dir, z: Dir| V3 {
             x: mul_dir(x, v.right.x) + mul_dir(z, v.right.z),
@@ -211,15 +212,7 @@ impl Soft {
         let lights = [light(yaw.1, -yaw.0), light(-yaw.1, yaw.0), light(-yaw.0, -yaw.1), light(yaw.0, yaw.1), f.look.light[4]];
         let first = &model.hulls[0];
         for p in model.patches {
-            let [a0, y0, a1, y1] = p.at;
-            let b = first.bottom;
-            let quad = match p.side {
-                0 => [(b[0] - 3, y0, a1), (b[0] - 3, y0, a0), (b[0] - 3, y1, a0), (b[0] - 3, y1, a1)],
-                1 => [(b[2] + 3, y0, a0), (b[2] + 3, y0, a1), (b[2] + 3, y1, a1), (b[2] + 3, y1, a0)],
-                2 => [(a0, y0, b[1] - 3), (a1, y0, b[1] - 3), (a1, y1, b[1] - 3), (a0, y1, b[1] - 3)],
-                _ => [(a1, y0, b[3] + 3), (a0, y0, b[3] + 3), (a0, y1, b[3] + 3), (a1, y1, b[3] + 3)],
-            };
-            let quad = quad.map(|(x, y, z)| place(x, y, z));
+            let quad = p.corners(first).map(|(x, y, z)| place(x, y, z));
             self.work.multiplies += 32;
             self.facet(f, &quad, colour(p.material, lights[p.side as usize]));
         }
@@ -484,13 +477,12 @@ impl Soft {
         let v = f.view;
         let (ahead, up, right) = if w.across_x { ((v.ahead.x, v.ahead.z), (v.up.x, v.up.z), (v.right.x, v.right.z)) } else { ((v.ahead.z, v.ahead.x), (v.up.z, v.up.x), (v.right.z, v.right.x)) };
         // How the ray turns from one pixel to the next, 8.24.
-        let one = f.r.div(1, v.focal, 24);
-        let step = (mul_dir(right.0, one), mul_dir(right.1, one));
+        let step = (mul_dir(right.0, v.pixel), mul_dir(right.1, v.pixel));
         let first = -v.width / 2;
         let sign = if w.away < 0 { -1 } else { 1 };
         let away = w.away.abs();
         // Texels in a pixel are the distance times this, 16.16.
-        let grain = f.r.div(w.texture.v_scale >> 9, v.focal, 16);
+        let grain = f.r.div(w.texture.v_scale, v.focal, 7);
         self.work.multiplies += 5;
         self.work.reciprocals += 2;
         let mut runs = [(0, 0); GAPS];
@@ -499,8 +491,7 @@ impl Soft {
             if n == 0 {
                 continue;
             }
-            let down = mul_dir(v.height - 1 - 2 * y as i32, one << 7) << 16; // rows above the middle, over the focal length
-            let down = if v.focal > 0 { row_part(v, y, one) } else { down };
+            let down = row_part(v, y);
             let to = ((ahead.0 + mul_dir(up.0, down)) + first * step.0 + step.0 / 2) * sign;
             let along = ahead.1 + mul_dir(up.1, down) + first * step.1 + step.1 / 2;
             let climb = v.ahead.y + mul_dir(v.up.y, down);
@@ -526,7 +517,8 @@ impl Soft {
                     let part = self.part[steps as usize];
                     let (du, dv) = (mul(next.1 - at.1, part), mul(next.2 - at.2, part));
                     let shades: &[u8; 64] = w.shades[haze(at.0) * 64..][..64].try_into().unwrap_or(&[0; 64]);
-                    let texels = mul(at.0, grain);
+                    // The larger of the two shrinkings, the sideways one at half weight so slanted walls keep some life.
+                    let texels = mul(at.0, grain).max(du.abs() << 6);
                     let level = if texels < 2 * ONE { (texels >= ONE) as usize } else { (texels >> 16).ilog2() as usize + 1 }.min(5);
                     let bits = 7 - level as u32;
                     let map = &w.texture.texels[MIP_AT[level]..][..1 << (2 * bits)];
@@ -560,8 +552,9 @@ impl Soft {
                 continue;
             }
             let slope = row_slope(f.view, y);
+            // Every other row is half a step on, which hides the bands.
             let colour = if slope >= 0 {
-                f.look.sky[(slope >> 19).clamp(0, 31) as usize]
+                f.look.sky[((slope + ((y as i32 & 1) << 18)) >> 19).clamp(0, 31) as usize]
             } else {
                 shades(f.look, f.look.base, f.look.light[4])[haze(f.r.div(below, -slope, 24)) * 64]
             };
@@ -576,21 +569,15 @@ impl Soft {
 }
 
 /// How far row `y` lies above the middle of the screen, as a slope in 8.24.
-fn row_part(v: &View, y: usize, one: i32) -> Dir {
-    (v.height - 1 - 2 * y as i32) * (one / 2)
+fn row_part(v: &View, y: usize) -> Dir {
+    (v.height - 1 - 2 * y as i32) * (v.pixel / 2)
 }
 
 /// How steeply the rays of row `y` climb.
 fn row_slope(v: &View, y: usize) -> Dir {
-    let one = UNIT / v.focal;
-    v.ahead.y + mul_dir(v.up.y, row_part(v, y, one))
+    v.ahead.y + mul_dir(v.up.y, row_part(v, y))
 }
 
 fn shades(look: &Look, material: u8, light: u8) -> &[u8] {
     &look.shades[material as usize * 2048 + light as usize * 512..][..512]
-}
-
-fn view_turn(f: &Frame, yaw: u16) -> (Dir, Dir) {
-    let _ = f;
-    crate::soft::TURNS.with(yaw)
 }

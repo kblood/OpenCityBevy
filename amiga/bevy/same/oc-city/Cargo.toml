@@ -16,6 +16,6 @@ default = ["game"]
 game = []
 
 [dependencies]
-glam.workspace = true
-serde.workspace = true
-serde_json.workspace = true
+glam = { workspace = true, features = ["std"] }
+serde = { workspace = true, features = ["std"] }
+serde_json = { workspace = true, features = ["std"] }

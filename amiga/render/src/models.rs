@@ -34,6 +34,19 @@ pub struct Patch {
     pub material: u8,
 }
 
+impl Patch {
+    /// Its corners, counter-clockwise seen from outside, just off the hull's foot.
+    pub fn corners(&self, hull: &Hull) -> [(i32, i32, i32); 4] {
+        let ([a0, y0, a1, y1], b) = (self.at, hull.bottom);
+        match self.side {
+            0 => [(b[0] - 3, y0, a1), (b[0] - 3, y0, a0), (b[0] - 3, y1, a0), (b[0] - 3, y1, a1)],
+            1 => [(b[2] + 3, y0, a0), (b[2] + 3, y0, a1), (b[2] + 3, y1, a1), (b[2] + 3, y1, a0)],
+            2 => [(a0, y0, b[1] - 3), (a1, y0, b[1] - 3), (a1, y1, b[1] - 3), (a0, y1, b[1] - 3)],
+            _ => [(a1, y0, b[3] + 3), (a0, y0, b[3] + 3), (a0, y1, b[3] + 3), (a1, y1, b[3] + 3)],
+        }
+    }
+}
+
 pub struct Model {
     pub hulls: &'static [Hull],
     pub patches: &'static [Patch],

@@ -30,6 +30,8 @@ pub struct View {
     pub height: i32,
     /// Pixels to a unit of slope.
     pub focal: i32,
+    /// The slope of one pixel.
+    pub pixel: Dir,
     pub right: V3,
     pub up: V3,
     pub ahead: V3,
@@ -56,7 +58,7 @@ impl View {
             z: mul_dir(ahead.z, slope) + sign * axis.z,
         };
         let planes = [plane(right, 1, sx), plane(right, -1, sx), plane(up, 1, sv), plane(up, -1, sv)];
-        View { eye, width, height, focal, right, up, ahead, planes }
+        View { eye, width, height, focal, pixel: UNIT / focal, right, up, ahead, planes }
     }
 
     /// Whether an upright box from the ground to `y1` may be on screen. Twelve multiplies at most.

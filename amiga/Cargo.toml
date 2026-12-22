@@ -1,6 +1,6 @@
 # Its own workspace: nothing here is part of the game. See STUDY.md.
 [workspace]
-members = ["render", "convert", "bevy/core-check", "bevy/cost", "bevy/same/*"]
+members = ["render", "convert", "bevy/core-check", "bevy/cost", "bevy/stand-in", "bevy/same/*"]
 resolver = "3"
 
 [workspace.package]
