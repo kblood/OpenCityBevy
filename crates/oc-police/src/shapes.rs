@@ -53,9 +53,18 @@ pub fn strip(length: f32) -> Vec<Block> {
     std::iter::once(block([0.0, 0.015, 0.0], [length, 0.03, 0.5], [34, 34, 38])).chain(spikes).collect()
 }
 
-/// Corners, normals and triangles of a list of boxes, each face with its own corners. Colours are linear, one for each corner.
-pub fn mesh(blocks: &[Block]) -> (Vec<[f32; 3]>, Vec<[f32; 3]>, Vec<[f32; 4]>, Vec<u32>) {
-    let (mut at, mut normals, mut colours, mut triangles) = (vec![], vec![], vec![], vec![]);
+/// What a Bevy `Mesh` needs. Colours are linear, one for each corner.
+#[derive(Clone, Debug, Default)]
+pub struct Faces {
+    pub at: Vec<[f32; 3]>,
+    pub normals: Vec<[f32; 3]>,
+    pub colours: Vec<[f32; 4]>,
+    pub triangles: Vec<u32>,
+}
+
+/// The faces of a list of boxes, each face with its own corners.
+pub fn mesh(blocks: &[Block]) -> Faces {
+    let Faces { mut at, mut normals, mut colours, mut triangles } = Faces::default();
     for b in blocks {
         let colour = b.colour.map(|c| (c as f32 / 255.0).powf(2.2));
         for axis in 0..3 {
@@ -77,7 +86,7 @@ pub fn mesh(blocks: &[Block]) -> (Vec<[f32; 3]>, Vec<[f32; 3]>, Vec<[f32; 4]>, V
             }
         }
     }
-    (at, normals, colours, triangles)
+    Faces { at, normals, colours, triangles }
 }
 
 #[cfg(test)]
@@ -86,7 +95,7 @@ mod tests {
 
     #[test]
     fn faces_look_outwards() {
-        let (at, normals, colours, triangles) = mesh(&HELICOPTER);
+        let Faces { at, normals, colours, triangles } = mesh(&HELICOPTER);
         assert_eq!((at.len(), colours.len(), triangles.len()), (13 * 24, 13 * 24, 13 * 36));
         for t in triangles.chunks_exact(3) {
             let [a, b, c] = [0, 1, 2].map(|i| Vec3::from(at[t[i] as usize]));

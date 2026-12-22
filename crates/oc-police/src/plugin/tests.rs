@@ -171,7 +171,9 @@ fn an_officer_sees_a_crime_only_in_front_and_not_through_a_wall() {
     let back = std::f32::consts::PI;
     for (walls, yaw, stars) in [(vec![], back, 1), (vec![], 0.0, 0), (vec![wall], back, 0)] {
         let mut g = Game::new(walls);
-        g.officer(Vec3::new(0.0, 0.0, -74.0), yaw);
+        let officer = g.officer(Vec3::new(0.0, 0.0, -74.0), yaw);
+        // On a post, or a stray officer would turn and walk off.
+        g.app.world_mut().get_mut::<Cop>(officer).unwrap().post = Some(Vec2::new(0.0, -74.0));
         g.run(0.2);
         let crime = g.crime(CrimeKind::Assault, g.me);
         g.send(crime);

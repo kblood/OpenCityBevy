@@ -13,7 +13,7 @@ const GRIP: f32 = 6.5;
 const GAP: f32 = 2.5;
 /// Seconds of wanting to go and standing before it backs off, and for how long it does.
 const STUCK: f32 = 1.8;
-const BACK_OFF: f32 = 2.0;
+const BACK_OFF: f32 = 2.6;
 /// How far beside the path it passes things.
 const PASS: f32 = 3.2;
 const PASS_LENGTH: f32 = 22.0;
@@ -67,12 +67,14 @@ impl Follower {
         (self.s, _) = self.path.project(at, self.s - 4.0, self.s + 14.0);
         if self.backing > 0.0 {
             self.backing -= dt;
+            // Straight back along the path: turning on the way back would swing the tail to the wrong side.
             // Backwards with the wheel to the left turns the nose to the right.
-            let bend = if self.side >= 0.0 { 0.6 } else { -0.6 };
-            return Order { speed: -3.0, curve: bend / TURN_RADIUS };
+            let askew = wrap(yaw - self.path.sample(self.s).1);
+            return Order { speed: -3.0, curve: (askew * 0.2).clamp(-1.0 / TURN_RADIUS, 1.0 / TURN_RADIUS) };
         }
         let left = self.left() - short;
-        let look = (3.5 + speed.abs() * 0.55).clamp(4.0, 16.0);
+        // Going round something it turns out sooner.
+        let look = if self.side == 0.0 { 3.5 + speed.abs() * 0.55 } else { 2.5 + speed.abs() * 0.4 }.clamp(4.0, 16.0);
         let (point, along) = self.path.sample((self.s + look).min(self.path.length()));
         // The offset fades out at the end, where the car stops.
         let aim = point + right(along) * self.side * (left / 12.0).clamp(0.0, 1.0);

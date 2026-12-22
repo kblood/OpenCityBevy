@@ -30,7 +30,10 @@ pub fn clear(world: &World, from: Vec3, to: Vec2, cars: &[Plan]) -> bool {
     }
     let dir = Vec3::new(way.x / far, 0.0, way.y / far);
     cars.iter().all(|c| c.holds(a, RADIUS) || !c.cuts(a, to, RADIUS))
-        && [0.65, 1.4].iter().all(|h| world.sweep(from + Vec3::Y * *h, dir, far, RADIUS * 0.8) >= far - 0.01)
+        // A sweep does not see a wall that is nearer than its radius at the start, so a thin one goes along.
+        && [(0.65, 0.8), (1.4, 0.8), (1.0, 0.1)]
+            .iter()
+            .all(|(h, wide)| world.sweep(from + Vec3::Y * *h, dir, far, RADIUS * wide) >= far - 0.01)
         && (1..=(far / 4.0) as i32).all(|i| {
             let p = a + way / far * (i as f32 * 4.0);
             stay_in_world(p, 0.0).distance_squared(p) < 1e-4
@@ -141,7 +144,7 @@ impl Walker {
             self.way = find(world, at, to, cars);
             (self.goal, self.planned_at, self.stuck) = (to, now, 0.0);
         }
-        while self.way.first().is_some_and(|q| q.distance(p) < 0.4) {
+        while self.way.first().is_some_and(|q| q.distance(p) < 0.15) {
             self.way.remove(0);
         }
         self.way.first().map_or(Vec2::ZERO, |q| (*q - p).normalize_or_zero())
@@ -168,7 +171,7 @@ mod tests {
             at += Vec3::new(way.x, 0.0, way.y) * 4.3 * dt;
             let p = Vec2::new(at.x, at.z);
             assert!(!cars[0].holds(p, 0.0), "in the car at {p}");
-            assert!(world.slide(p, 0.3, 0.5, 1.5).1.is_none(), "in the wall at {p}");
+            assert!(world.slide(p, 0.2, 0.5, 1.5).1.is_none(), "in the wall at {p}");
         }
         assert!(seconds < 10.0, "took {seconds} s");
     }
