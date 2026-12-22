@@ -136,7 +136,7 @@ impl Part {
         for (here, next) in points.chunks(sides).zip(points.chunks(sides).skip(1)) {
             for j in 0..sides {
                 let k = (j + 1) % sides;
-                self.face([here[j], here[k], next[k], next[j]], &paint);
+                self.face([here[j], here[k], next[k], next[j]], paint);
             }
         }
         if !closed {
@@ -145,10 +145,10 @@ impl Part {
         let (start, end) = (&points[..sides], &points[points.len() - sides..]);
         for j in (1..sides - 1).step_by(2) {
             if first.half != Vec2::ZERO {
-                self.face([start[0], start[j + 2], start[j + 1], start[j]], &paint);
+                self.face([start[0], start[j + 2], start[j + 1], start[j]], paint);
             }
             if last.half != Vec2::ZERO {
-                self.face([end[0], end[j], end[j + 1], end[j + 2]], &paint);
+                self.face([end[0], end[j], end[j + 1], end[j + 2]], paint);
             }
         }
     }

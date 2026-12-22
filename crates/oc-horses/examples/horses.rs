@@ -1,6 +1,6 @@
 //! Draws the horses and their stable to a PNG on the CPU, in the light of the game's midday, and rides the ways without a window.
 //!
-//! `cargo run -p oc-horses --example sheet -- <picture> <out.png>`, where `<picture>` is `coats`, `gaits`, `places`, or `ways`, which
+//! `cargo run -p oc-horses --example horses -- <picture> <out.png>`, where `<picture>` is `coats`, `gaits`, `places`, or `ways`, which
 //! draws where horses went by themselves and says how long it took.
 
 use glam::{Vec2, Vec3};

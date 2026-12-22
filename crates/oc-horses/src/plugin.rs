@@ -523,7 +523,6 @@ fn crew(
     mounts: Query<&Vehicle, With<Mount>>,
     mut people: Query<(&Body, &mut Act, &mut Walk, &Owner, Option<&Seated>, Has<Dead>), With<Person>>,
     mut wait: Local<[f32; HORSES - RIDERS]>,
-    mut commands: Commands,
     mut get_in: MessageWriter<GetIn>,
     mut release: MessageWriter<Release>,
 ) {
@@ -709,6 +708,7 @@ fn frights(
             stable.cower = 12.0;
         }
         for (e, mut m, vehicle) in &mut mounts {
+            let m = &mut *m;
             let far = m.horse.at.distance(a.at);
             // Its own rider's crash, and noises that go on.
             let own = a.by.is_some_and(|by| by == e || vehicle.seats[0] == Some(by));
