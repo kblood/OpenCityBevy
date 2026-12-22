@@ -1,4 +1,4 @@
-# Small wild animals, second part: the fields in the evening, with the camera. Deer, boar, ponies. 1.5 minutes.
+# Small wild animals, second part: the fields before the evening, with the camera. Deer, boar, ponies, and what they cost. 1.5 minutes.
 #   node scripts/smoke.mjs --play scripts/play/wildlife-country.txt --limit 240 --out test-results/wildlife-country
 wait 2
 tap backspace 3
@@ -6,7 +6,7 @@ title off
 weather clear
 guard
 cash 500
-hour 18.6
+hour 16.9
 # The camera from the ranger at the end of the south avenue.
 place -23 -629.2 180
 wait 2
@@ -21,14 +21,13 @@ wildlife put deer 20
 wait 1.6
 wildlife deer
 shot 11-deer-look-up
-hold c+w 1.5
-wildlife deer
 reads 5 photograph
 tap e
 wait 0.6
 shot 12-deer-on-the-roll
+hold c+w 1.5
 wildlife deer 6
-wait 0.4
+wildlife deer
 shot 13-deer-near
 hold w+shift 1.5
 wildlife deer
@@ -44,7 +43,7 @@ hold w 2.2
 wildlife boar
 shot 16-boar-bluffs
 wildlife boar 5
-wait 0.4
+wildlife boar
 shot 17-boar-near
 wait 5
 shot 18-after-the-boar
@@ -60,5 +59,6 @@ shot 19-ponies
 hold c+w 3
 wait 4
 wildlife pony 4
-wait 0.4
+wildlife pony
 shot 20-pony-near
+costs 6 wildlife

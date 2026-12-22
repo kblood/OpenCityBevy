@@ -40,8 +40,11 @@ pub fn sees(solids: &Solids, view: &View, body: &Body) -> bool {
 /// A place on the ground `far` metres from something, with a clear look at it and room for the camera behind; and the yaw there.
 /// It is looked for from the front quarter on.
 pub fn place_near(solids: &Solids, body: &Body, far: f32) -> Option<(Vec2, f32)> {
+    place_from(solids, body, if body.at.y > 6.0 { 0.0 } else { body.at.y }, far, |_| true)
+}
+/// The same for something that need not stand on the ground, which is this high there; and only where `clear` allows it.
+pub fn place_from(solids: &Solids, body: &Body, ground: f32, far: f32, clear: impl Fn(Vec2) -> bool) -> Option<(Vec2, f32)> {
     let to = Vec2::new(body.at.x, body.at.z);
-    let ground = if body.at.y > 6.0 { 0.0 } else { body.at.y };
     let mut places = [0.6f32, -0.6, 0.2, 1.1, -1.1, 1.6, -1.6, 2.2, -2.2, 2.8, -2.8].into_iter().map(|turn| {
         let yaw = body.yaw + turn;
         let way = Vec3::new(yaw.sin(), 0.0, yaw.cos());
@@ -58,7 +61,7 @@ pub fn place_near(solids: &Solids, body: &Body, far: f32) -> Option<(Vec2, f32)>
             && solids.sweep(start - Vec3::Y * 0.8, way, 4.5, 0.6) > 4.4
             && solids.sweep(start, d.normalize(), d.length(), 0.1) > d.length() - 0.5
     };
-    places.find(|(at, way)| free(*at, *way)).map(|(at, way)| (at, (-way.x).atan2(-way.z)))
+    places.find(|(at, way)| clear(*at) && free(*at, *way)).map(|(at, way)| (at, (-way.x).atan2(-way.z)))
 }
 
 /// A place to hide: a low roof above, also a bit to each side, and walls on so many of eight sides.
@@ -278,6 +281,18 @@ mod tests {
     use super::*;
     use crate::collide::{Kind, Obb};
 
+    #[test]
+    fn a_place_near_somebody_high_up_is_on_the_ground_and_not_in_a_car() {
+        // A bin with somebody on its lid.
+        let bin = Obb::new(Vec3::Y * 0.45, Vec3::new(0.6, 0.9, 0.6), 0.0, 0.0, Kind::Solid);
+        let solids = Solids::from_boxes(vec![bin]);
+        let body = Body { at: Vec3::Y * 0.95, half: Vec3::splat(0.2), ..Body::default() };
+        assert!(place_near(&solids, &body, 4.0).is_none());
+        let (at, yaw) = place_from(&solids, &body, 0.0, 4.0, |_| true).unwrap();
+        assert!((at.length() - 4.0).abs() < 0.01 && Vec2::new(yaw.sin(), yaw.cos()).dot(-at) > 3.9);
+        let (other, _) = place_from(&solids, &body, 0.0, 4.0, |p| p.distance(at) > 2.0).unwrap();
+        assert!(other.distance(at) > 2.0);
+    }
     #[test]
     fn a_wall_hides_a_lorry_and_the_watcher_stands_where_it_sees_it() {
         let lorry = Body { at: Vec3::new(0.0, 0.0, 60.0), half: Vec3::new(1.25, 1.5, 3.6), ..default() };

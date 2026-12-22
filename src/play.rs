@@ -1462,7 +1462,17 @@ fn act(
         "wildlife" => {
             let kind = |i: usize| oc_wildlife::creature::Kind::of(word(i));
             let near = |at: Vec3, yaw: f32, far: f32| {
-                watch::place_near(&w.game.solids, &Body { at, yaw, half: Vec3::splat(0.2), ..default() }, far)
+                // On the ground below it: it may sit on a lid, a wall or a trunk. And not in a car that is parked there.
+                let ground = w.game.solids.ground(Vec2::new(at.x, at.z), at.y - 0.3, 0.0);
+                let ground = if at.y - ground < 0.4 { at.y } else { ground };
+                let clear = |p: Vec2| {
+                    !w.cars.iter().any(|c| {
+                        let d = Quat::from_rotation_y(-c.yaw) * (Vec3::new(p.x, c.at.y, p.y) - c.at);
+                        d.x.abs() < c.half.x + 0.6 && d.z.abs() < c.half.z + 0.6
+                    })
+                };
+                let body = Body { at, yaw, half: Vec3::splat(0.2), ..default() };
+                [1.0, 0.85, 1.15].into_iter().find_map(|f| watch::place_from(&w.game.solids, &body, ground, far * f, &clear))
             };
             match (look.feral.life.as_mut(), word(1)) {
                 (None, _) => done = (t > 4.0).then_some(false),
@@ -1496,7 +1506,9 @@ fn act(
                             done = (t > 1.0).then_some(true);
                         }
                         Some(c) => {
-                            place = near(c.at, c.yaw, number(2, 5.0));
+                            // Of somebody on a trunk or a house wall one sees the back.
+                            let back = if c.pitch.abs() > 1.0 { std::f32::consts::PI } else { 0.0 };
+                            place = near(c.at, c.yaw + back, number(2, 5.0));
                             done = if place.is_some() { Some(true) } else { (t > 4.0).then_some(false) };
                         }
                         None => done = (t > 4.0).then_some(false),

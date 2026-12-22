@@ -30,9 +30,12 @@ wait 4
 wildlife otter
 shot 34-otters-once-more
 # The camp in the wetland, in the evening.
-hour 19
-place 146 -900 180
-wait 4
+# It comes only where nobody looks from near: from the track, sixty metres off, and then nearer.
+hour 17.2
+place 112 -866 150
+wait 5
+wildlife bear 20
+wait 1
 wildlife bear
 shot 35-bear-at-the-bins
 reads 4 photograph
@@ -42,7 +45,7 @@ wait 1.2
 wildlife bear
 shot 36-bear-stands-up
 wildlife bear 6
-wait 0.4
+wildlife bear
 shot 37-bear-near
 wait 6
 shot 38-after-the-bear
