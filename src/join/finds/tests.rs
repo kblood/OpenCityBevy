@@ -53,6 +53,11 @@ static MAP: LazyLock<Option<Map>> = LazyLock::new(|| {
     let blocks = oc_hideouts::layout::LAYOUTS.iter().flat_map(|l| &l.blocks).filter(|b| b.solid);
     let blocks = blocks.map(|b| Obb::new(b.centre, b.size, b.yaw, 0.0, Solidity::Solid));
     bare.add(oc_air::places::solids().chain(blocks));
+    // Ten of the crickets are in halls that have furniture.
+    bare.add(oc_interiors::solids(&oc_interiors::rooms()));
+    let garages = oc_economy::buildings::all(|p| bare.ground(p, 1.0, 0.0));
+    let garages = garages.iter().flat_map(|(_, blocks)| blocks).filter(|b| b.solid);
+    bare.add(garages.map(|b| Obb::new(b.centre, b.size, b.yaw, 0.0, Solidity::Solid)));
     let mut with = bare.clone();
     with.add(ramps::solids());
     let lanes = oc_city::graph::read_lanes(&folder).unwrap().into_iter().map(|l| l.path).collect();
@@ -218,14 +223,14 @@ fn the_ramps_leave_the_traffic_alone_and_have_a_clear_run() {
     }
 }
 
-/// Every place that a file names: lists of two or three numbers.
+/// Every place that a file names: lists of two or three numbers. A `level` is from and to in metres over the sea.
 fn places(v: &serde_json::Value, out: &mut Vec<Vec2>) {
     match v {
         serde_json::Value::Array(a) => match a.iter().map(|n| n.as_f64()).collect::<Option<Vec<f64>>>() {
             Some(n) if n.len() == 2 || n.len() == 3 => out.push(Vec2::new(n[0] as f32, n[n.len() - 1] as f32)),
             _ => a.iter().for_each(|v| places(v, out)),
         },
-        serde_json::Value::Object(o) => o.values().for_each(|v| places(v, out)),
+        serde_json::Value::Object(o) => o.iter().filter(|(k, _)| *k != "level").for_each(|(_, v)| places(v, out)),
         _ => {}
     }
 }
