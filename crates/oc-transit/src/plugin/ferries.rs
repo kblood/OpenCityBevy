@@ -46,6 +46,7 @@ pub(super) fn sail(
     if now < f.away {
         return;
     }
+    let lay = f.trip.lies();
     f.trip.pass(clock.dt, f.boat.is_some());
     let here = flat(me.at);
     let unseen = |at: Vec2, reach: f32| !in_picture(view.eye, view.forward, at, reach);
@@ -126,6 +127,9 @@ pub(super) fn sail(
         // The skipper holds it at the berth: without a word from here it would drift off with the last push of its engine.
         hold(&mut commands, boat.car, steer, LANDINGS[f.trip.from()].berth);
         return;
+    }
+    if lay {
+        out.sound("ferry_horn", Some(body.at), 1.0, 1.0);
     }
     let to = &LANDINGS[f.trip.to()];
     if at.distance(to.berth) < 4.5 && body.velocity.length() < 1.0 {

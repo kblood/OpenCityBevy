@@ -48,9 +48,9 @@ pub(super) fn tickets(
                     motion.set_if_neq(Motion::Free);
                 }
                 out.teleport.write(Teleport { who: me.who, at: s.off(tram::side(car)), yaw: s.up * -std::f32::consts::FRAC_PI_2 });
-                out.sound("door", None, 0.5, 1.2);
+                out.sound("tram_door", None, 1.0, 1.0);
             } else if left < clock.dt * 1.5 {
-                out.sound("chime", None, 0.4, 1.2);
+                out.sound("tram_door", None, 1.0, 1.0);
             }
             return;
         }
