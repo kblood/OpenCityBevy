@@ -88,7 +88,7 @@ export function moreCars({ loft, wells, window, ends, shade, C }) {
       ends(d, g, { headY: 0.74, tailY: 0.78, x0: 0.5, x1: 0.8, bumper: 0.24 });
       // The nose is one dark mouth with four round lamps in it.
       d.rect('front', -0.86, 0.62, 0.86, 0.86, 'black'); discs(d, 'front', 0.72, 0.74, 0.1, 'head'); discs(d, 'front', 0.48, 0.74, 0.1, 'head');
-      d.rect('back', -0.84, 0.7, 0.84, 0.9, 'black'); for (const x of [0.32, 0.5, 0.68]) d.pair('back', x, 0.73, x + 0.13, 0.87, 'tail'); d.rect('back', -0.24, 0.46, 0.24, 0.6, 'plate');
+      d.rect('back', -0.84, 0.7, 0.84, 0.9, 'black'); d.pair('back', 0.34, 0.75, 0.8, 0.85, 'tail'); d.rect('back', -0.24, 0.46, 0.24, 0.6, 'plate');
     },
   };
 
@@ -148,7 +148,7 @@ export function moreCars({ loft, wells, window, ends, shade, C }) {
   };
 
   const marlow = {
-    id: 'marlow_cabrio', name: 'Marlow Breeze', size: [1.84, 1.3, 4.28], z: [-2.14, 2.14], belly: 0.17, wheelRadius: 0.32, track: 1.52, axles: [1.32, -1.28], base: 'paint', extra: [158, 104, 62, 255], seats: [[0.36, 0.5, -0.34], [-0.36, 0.5, -0.34]],
+    id: 'marlow_cabrio', name: 'Marlow Tideway', size: [1.84, 1.3, 4.28], z: [-2.14, 2.14], belly: 0.17, wheelRadius: 0.32, track: 1.52, axles: [1.32, -1.28], base: 'paint', extra: [158, 104, 62, 255], seats: [[0.36, 0.5, -0.34], [-0.36, 0.5, -0.34]],
     tuning: { massKg: 1220, wheelbaseM: 2.6, trackM: 1.52, centerM: [0, 0.48, 0.02], grip: 1.03, corneringStiffnessN: 31500, brakeN: 5000, handbrakeN: 5000, handbrakeGrip: 0.52, maxSteerRad: 0.54,
       drag: 0.42, rollingN: 21, rearDrive: 1, finalDrive: 3.9, reverseRatio: 3.3, efficiency: 0.9, reverseLimitMps: 9, ratios: [3.5, 2.05, 1.42, 1.08, 0.86],
       torqueCurve: [[850, 120], [1900, 178], [3400, 205], [5200, 192], [6400, 160], [7000, 0]], launchRpm: 2200, shiftUpRpm: 6300, shiftDownRpm: 2700 },
@@ -201,7 +201,7 @@ export function moreCars({ loft, wells, window, ends, shade, C }) {
       d.rect('top', 0.4, -0.72, 0.74, 0.72, 'glass'); d.rect('top', 0.96, -0.5, 1.84, -0.46, seam); d.rect('top', 0.96, 0.46, 1.84, 0.5, seam); d.rect('top', -9, -9, 0.3, 9, 'white');
       d.fill('front', [[-0.72, 1.28], [-0.7, 1.8], [0.7, 1.8], [0.72, 1.28]], 'glass'); d.rect('front', -0.02, 1.28, 0.02, 1.8, 'trim'); d.rect('back', -0.62, 1.3, 0.62, 1.76, 'glass');
       ends(d, g, { headY: 0.98, tailY: 0.94, x0: 0.6, x1: 0.8, bumper: 0.1 });
-      d.rect('front', -0.8, 0.8, 0.8, 1.12, 'black'); for (let i = 0; i < 7; i++) d.rect('front', -0.36 + i * 0.12 - 0.03, 0.84, -0.36 + i * 0.12 + 0.03, 1.08, 'paint'); discs(d, 'front', 0.64, 0.97, 0.13, 'head'); d.rect('back', 0.36, 0.72, 0.74, 0.86, 'plate');
+      d.rect('front', -0.8, 0.8, 0.8, 1.12, 'black'); for (const y of [0.86, 0.94, 1.02]) d.rect('front', -0.44, y, 0.44, y + 0.04, 'trim'); discs(d, 'front', 0.64, 0.97, 0.13, 'head'); d.rect('back', 0.36, 0.72, 0.74, 0.86, 'plate');
     },
   };
 

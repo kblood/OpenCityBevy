@@ -19,6 +19,8 @@ pub const BOOTH: Vec2 = Vec2::new(199.2, 268.5);
 const STAND_Z: f32 = 286.4;
 /// Where a vehicle from the catalogue is put down, in white lines, nose to the street.
 pub const DELIVERY: Bay = Bay::new(214.0, 272.0, 1.7, 3.4, std::f32::consts::PI);
+/// What must be empty for that: room for the longest van behind another, or for one that stands across.
+const YARD: Bay = Bay::new(214.0, 272.0, 4.0, 6.2, std::f32::consts::PI);
 
 /// Model, name, list price and paint of the car on each stand, cheapest first.
 pub const STANDS: [(&str, &str, i64, u32); 6] = [
@@ -40,7 +42,7 @@ pub const BIKES: [(&str, &str, i64); 4] = [
 pub const CATALOGUE: [(&str, &str, i64); 8] = [
     ("bobbin_city", "Bobbin", 190),
     ("harrow_pickup", "Harrow Pickup", 610),
-    ("marlow_cabrio", "Marlow Breeze", 690),
+    ("marlow_cabrio", "Marlow Tideway", 690),
     ("carter_van", "Carter Parcel Van", 760),
     ("tarn_offroad", "Tarn Fellrunner", 790),
     ("brannock_muscle", "Brannock 400", 840),
@@ -139,7 +141,7 @@ pub fn ordered(row: &str) -> Option<(&str, u32)> {
 }
 /// Whether a vehicle can be put down in the yard, with these standing about.
 pub fn yard_free(cars: &[Vec2]) -> bool {
-    cars.iter().all(|p| p.distance(DELIVERY.at) > 4.5)
+    !cars.iter().any(|p| YARD.holds(*p))
 }
 /// All that he sells, the cars on the stands first.
 pub fn list(sold: &[bool; 6], cars: &[Vec2], wanted: bool) -> Vec<Row> {

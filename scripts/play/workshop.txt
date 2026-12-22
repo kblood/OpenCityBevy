@@ -1,5 +1,6 @@
 # The workshop as the player meets it: a car from the dealer's catalogue, tuned at Slant with every kind of part, driven, kept in a
 # garage, worked on again on its drive; then a scooter.
+# The other new vehicles are driven in new-cars.txt.
 #   node scripts/smoke.mjs --play scripts/play/workshop.txt --out test-results/workshop
 title off
 tap backspace
@@ -188,6 +189,7 @@ choose drive on
 out
 
 # ---- a scooter: less fits on it
+hour 12
 place 212 268.5 -90
 wait 1.5
 walk 202.3 268.5
@@ -201,7 +203,6 @@ wait 1
 board wisp_scooter 20
 park 220.72 122.6 90
 wait 1.5
-hour 12
 choose tuning
 reads 3 Engine
 choose second colour

@@ -344,7 +344,7 @@ const ROWS: [Row; 19] = [
     },
     Row {
         id: "marlow_cabrio",
-        name: "Marlow Breeze",
+        name: "Marlow Tideway",
         used_for: Use::Private,
         size: [1.84, 1.3, 4.28],
         z: [-2.14, 2.14],
