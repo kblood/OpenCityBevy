@@ -1098,21 +1098,21 @@ fn pavement() -> Picture {
     // What, where, looking where to, how fast.
     let all = [
         (film(true), 2.0, 2.4, 0.5, 0.0),
-        (film(false), -2.1, 3.0, 2.3, 0.0),
+        (film(false), -3.6, 3.0, 2.3, 0.0),
         (Doing::Umbrella(3), 0.2, 4.6, 3.0, 1.3),
         (Doing::Umbrella(0), -1.6, 6.5, 0.2, 1.3),
-        (Doing::Guitar, 3.6, 6.2, 2.6, 0.0),
-        (film(true), 5.0, 8.5, 2.9, 0.0),
+        (Doing::Guitar, 5.2, 6.2, 2.6, 0.0),
+        (film(true), 2.6, 8.5, 2.9, 0.0),
         (Doing::Jog, 1.2, 8.0, 3.1, 2.8),
-        (Doing::Jog, -3.4, 10.0, 0.1, 2.8),
+        (Doing::Jog, -8.9, 10.0, 0.1, 2.8),
         (Doing::Move, 0.0, 10.5, 3.3, 3.7),
         (Doing::Umbrella(1), 2.6, 13.0, 3.1, 1.2),
         (Doing::Umbrella(2), -5.5, 15.0, 1.5, 0.0),
         (film(false), 6.0, 15.0, 3.6, 0.0),
         (Doing::Umbrella(3), -3.0, 43.0, 3.1, 1.3),
-        (Doing::Umbrella(2), 4.0, 48.0, 0.1, 1.3),
+        (Doing::Umbrella(2), -0.6, 48.0, 0.1, 1.3),
         (Doing::Move, 1.0, 46.0, 0.1, 1.3),
-        (Doing::Umbrella(1), 9.0, 60.0, 0.1, 0.0),
+        (Doing::Umbrella(1), 20.0, 60.0, 3.1, 0.0),
     ];
     for (i, (doing, x, z, yaw, speed)) in all.into_iter().enumerate() {
         let mut a = if doing == Doing::Jog { jogger(i as u32) } else { Actor::new(Kind::Civilian, i as u32 + 100) };
