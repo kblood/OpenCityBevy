@@ -603,7 +603,7 @@ fn fly(
 
 /// People aboard sit where the aircraft is.
 fn seat_riders(
-    hangar: Res<Hangar>,
+    (hangar, field): (Res<Hangar>, Res<Field>),
     crafts: Query<(&Aircraft, &Body), Without<Person>>,
     mut people: Query<(Entity, &Seated, &mut Body, &mut Act, Option<&mut Rider>, Has<Dead>), With<Person>>,
     left: Query<Entity, (With<Rider>, Without<Seated>)>,
@@ -613,8 +613,10 @@ fn seat_riders(
         let Ok((a, now)) = crafts.get(seated.car) else { continue };
         let seats = &hangar.spec(a.kind).seats;
         let seat = &seats[(seated.seat as usize).min(seats.len() - 1)];
-        let turn = a.craft.turn * Quat::from_rotation_y(seat.yaw);
-        let hip = now.at + a.craft.turn * seat.at;
+        // Turned as it is drawn between two steps, or the cabin would tremble round somebody who looks out of it.
+        let stands = a.craft.turn * Quat::from_scaled_axis(a.craft.spin * field.owed);
+        let turn = stands * Quat::from_rotation_y(seat.yaw);
+        let hip = now.at + stands * seat.at;
         // The feet are what `Body` means.
         (body.at, body.yaw, body.velocity) = (hip - a.craft.up() * 0.45, now.yaw + seat.yaw, now.velocity);
         if !dead && *act == Act::Move {

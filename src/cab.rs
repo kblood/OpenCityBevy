@@ -15,6 +15,8 @@ use oc_figures::figure::{EYE_IN_A_CAR, WHEEL, WHEEL_LEANS};
 use oc_vehicles::facts::{self, Use};
 use std::{collections::HashMap, f32::consts::TAU};
 
+pub mod deck;
+
 /// An open one with a seat, a wheel and instruments of its own: the eye, and the middle of the wheel from there.
 const TRACTOR: (&str, Vec3, Vec3) = ("burdock_tractor", Vec3::new(0.24, 1.64, -0.51), Vec3::new(0.0, -0.225, 0.525));
 /// The seats of this one are under its roof plates; the eye is where its two panes are. They lie on a plate that has to be open too.
@@ -69,7 +71,10 @@ pub fn turned(car: &Car, model: &Model) -> f32 {
 pub fn dry(game: &Game) -> Option<Vec4> {
     let id = &game.models[game.vehicles[game.driving?].model].id;
     let eye = game.eye.own.filter(|o| o.seat.is_some() && id != TRACTOR.0 && id != OPEN).map(|_| game.eye.place)?;
-    Some(Vec4::new(eye.x - 1.0, eye.z - 1.0, eye.x + 1.0, eye.z + 1.0))
+    Some(round(eye))
+}
+fn round(eye: Vec3) -> Vec4 {
+    Vec4::new(eye.x - 1.0, eye.z - 1.0, eye.x + 1.0, eye.z + 1.0)
 }
 
 /// How far it is to the skin of the body, seen from inside or outside.

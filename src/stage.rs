@@ -744,6 +744,7 @@ impl Plugin for StagePlugin {
                         tuned::dress,
                         show_cars,
                         cab::show,
+                        cab::deck::show,
                     )
                         .chain()
                         .in_set(Phase::Show)

@@ -923,7 +923,9 @@ pub(crate) fn follow_player(
         let rides = rides?;
         // Until the figures have told where the eye is, about where it is.
         let up = eyes.as_ref().map(|e| e.eye).filter(|e| *e != Vec3::ZERO).unwrap_or(Vec3::new(0.0, 0.73, 0.05));
-        Some(SeatEye { at: rides.seat + rides.turn * up, turn: rides.turn, leans: 0.5, wheel: None })
+        // An aircraft has an inside, which would roll in the picture otherwise.
+        let leans = if game.flight.is_some() { 1.0 } else { 0.5 };
+        Some(SeatEye { at: rides.seat + rides.turn * up, turn: rides.turn, leans, wheel: None })
     });
     let crouch = stance.map_or_else(|| f32::from(u8::from(pressed.is(Action::Crouch))), |s| f32::from(u8::from(s.crouch)));
     game.head = Head { kept: dead || busy || falls, falls, crouch, seat };

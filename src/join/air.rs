@@ -2,7 +2,7 @@
 //! [`Game::look`], and the skins and the material come from the stage.
 
 use super::solids::edit;
-use crate::game::Game;
+use crate::{cab::deck, game::Game};
 use bevy::prelude::*;
 use oc_air::{
     flight::Craft,
@@ -53,12 +53,18 @@ pub fn camera(wish: Res<CameraWish>, game: Option<ResMut<Game>>) {
 
 pub fn riders(
     mut commands: Commands,
-    mut aboard: Query<(Entity, &Rider, Option<&mut Rides>)>,
+    game: Option<Res<Game>>,
+    mut aboard: Query<(Entity, &Rider, Option<&mut Rides>, Option<&Seated>)>,
+    crafts: Query<&Aircraft>,
     mut left: RemovedComponents<Rider>,
     others: Query<(), Without<Rider>>,
 ) {
-    for (who, r, rides) in &mut aboard {
-        let now = Rides { pose: Perch::Sit, seat: r.hip, turn: r.turn, hands: r.hands, feet: r.feet, torso_lean: r.lean };
+    // Whoever looks out of their own eyes sees the stick or the yoke that is drawn for them, and their hands on it.
+    let pilot = game.filter(|g| g.eye.own.is_some_and(|o| o.seat.is_some())).map(|g| g.me);
+    for (who, r, rides, seated) in &mut aboard {
+        let flies = seated.filter(|s| s.seat == 0 && pilot == Some(who)).and_then(|s| crafts.get(s.car).ok());
+        let hands = flies.map_or(r.hands, |a| deck::hands(a.kind, &a.moving).map(|h| r.hip + r.turn * h));
+        let now = Rides { pose: Perch::Sit, seat: r.hip, turn: r.turn, hands, feet: r.feet, torso_lean: r.lean };
         match rides {
             Some(mut old) => *old = now,
             // Whoever climbed in from the water swims no more.
