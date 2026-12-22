@@ -5,6 +5,7 @@
 //
 // Then it plays scripts/water.play (a bathe, a dive and four boats) and measures the frame time over the bay (scripts/water-speed.play)
 // and among an army at five stars (scripts/play/army-speed.txt): pictures in <dir>/<name>, what happened in <name>.log.
+// It lands on Sawgrass Tower too (scripts/play/tower.txt) and measures high over the city (tests/play/flight-speed.txt).
 // With --play <script> it plays that script instead (src/play.rs), and play.log beside the pictures holds what happened.
 // Without --exe it takes the release build from cargo's target folder. Exit 0 only when every check passed.
 import { spawn } from 'node:child_process';
@@ -61,7 +62,7 @@ child.on('close', code => {
   further(r.pass && code === 0 ? 0 : code || 1);
 });
 
-function further(result, scripts = ['water.play', 'water-speed.play', 'play/army-speed.txt']) {
+function further(result, scripts = ['water.play', 'water-speed.play', 'play/army-speed.txt', 'play/tower.txt', '../tests/play/flight-speed.txt']) {
   const [file, ...rest] = scripts;
   if (own || script || !file) process.exit(result);
   const name = basename(file, extname(file));

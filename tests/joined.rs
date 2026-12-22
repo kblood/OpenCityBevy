@@ -123,6 +123,12 @@ fn reserved(app: &mut App) {
     );
     let known = app.world().resource::<Hideouts>().0.clone();
     assert!(known.iter().any(|h| h.0 == "depot"), "{known:?}");
+    // Hideouts build and paint the landing place on the tower, aircraft know it and light it: it must be the same one.
+    let there = places.find("sawgrass-tower").unwrap().marks.iter().find(|m| m.0 == "helipad").unwrap().1;
+    let pad = oc_air::places::PADS.iter().find(|p| p.name == "SAWGRASS TOWER").unwrap();
+    assert!(there.distance(pad.at) < 0.05, "{there} is not {}", pad.at);
+    let roof = app.world().resource::<Town>().solids.ground(Vec2::new(there.x, there.z), 400.0, 0.5);
+    assert!((roof - there.y).abs() < 0.05, "the roof is at {roof}");
     let (by, hideout) = ("a-mission".to_string(), "depot".to_string());
     app.world_mut().write_message(Reserve { by: by.clone(), hideout: hideout.clone(), fresh: false });
     run(app, 0.3);
