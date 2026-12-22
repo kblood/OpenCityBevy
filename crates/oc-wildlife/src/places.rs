@@ -450,8 +450,9 @@ impl Places {
 
 /// How far from a shop's counter the snake keeps: somebody who bends down to it must not buy something by mistake.
 pub const COUNTER: f32 = 3.4;
-/// Places on a shop's floor: so far in from the door and so far to its side, the best ones first.
-const FLOOR: [(f32, f32); 12] = [
+/// Places on a shop's floor: so far in from the door and so far to its side, the best ones first. The deep ones are for the rows of
+/// shops whose rooms begin two and a half metres behind the door.
+const FLOOR: [(f32, f32); 22] = [
     (1.6, 1.3),
     (2.6, -1.2),
     (3.2, 1.0),
@@ -464,4 +465,14 @@ const FLOOR: [(f32, f32); 12] = [
     (2.0, 0.0),
     (1.0, -0.6),
     (3.0, 0.0),
+    (3.4, 2.8),
+    (3.4, -2.8),
+    (4.4, 1.2),
+    (4.4, -1.2),
+    (3.6, 3.8),
+    (3.6, -3.8),
+    (5.4, 1.6),
+    (5.4, -1.6),
+    (4.6, 3.4),
+    (4.6, -3.4),
 ];

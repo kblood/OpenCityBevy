@@ -30,7 +30,7 @@ struct Look {
     up: f32,
 }
 impl Look {
-    fn to_eye(&self) -> Vec3 {
+    fn to_eye(self) -> Vec3 {
         Vec3::new(self.turn.sin() * self.up.cos(), self.up.sin(), self.turn.cos() * self.up.cos())
     }
 }
