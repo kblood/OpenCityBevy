@@ -263,12 +263,17 @@ impl Horse {
         }
     }
 
-    /// What is ahead at the height of its chest, up to a distance from its middle.
+    /// What stands ahead, up to a distance from its middle: something it cannot step over, and no slope.
     pub fn bar(&self, world: &World, most: f32) -> Option<Bar> {
         // Along the slope it stands on, or every hill would be a fence.
         let way = (lift(ahead(self.yaw), 0.0) * self.pitch.cos() + Vec3::Y * self.pitch.sin()).normalize();
-        let far = world.sweep(self.at + Vec3::Y * 0.9, way, most, 0.12);
+        let far = world.sweep(self.at + Vec3::Y * 0.62, way, most, 0.09);
         if far >= most {
+            return None;
+        }
+        // A slope is hardly lower half a metre before it.
+        let hit = self.at + Vec3::Y * 0.62 + way * far;
+        if hit.y - world.ground(flat(hit - way * 0.5), hit.y + 0.1, 0.0) < 0.42 {
             return None;
         }
         let over = world.sweep(self.at + Vec3::Y * HIGH, way, far + 1.4, 0.05);
@@ -344,7 +349,7 @@ impl Horse {
         }
 
         // ---- pace
-        let most = if self.spent { 3.0 } else { 4.0 };
+        let most = if self.spent { 2.0 } else { 4.0 };
         let wants = asked(reins.drive).min(most);
         let quick = match (wants > self.level, reins.drive < -0.05) {
             (true, _) => 1.15 * kind.push / RIDING_PUSH,
@@ -375,8 +380,9 @@ impl Horse {
         }
         if self.gait == Gait::Gallop {
             self.breath = (self.breath - STEP / kind.breath).max(0.0);
-        } else if self.gait != Gait::Canter || self.spent {
-            self.breath = (self.breath + STEP / kind.rest).min(1.0);
+        } else {
+            let share = if self.gait == Gait::Canter { 0.3 } else { 1.0 };
+            self.breath = (self.breath + STEP * share / kind.rest).min(1.0);
         }
         if self.breath <= 0.0 && !self.spent {
             self.spent = true;

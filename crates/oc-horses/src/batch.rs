@@ -3,15 +3,20 @@
 use crate::{
     ahead,
     breed::{Build, Coat},
-    left, lift,
+    flat, left, lift,
     model::{Model, Part},
+    places::Brick,
     pose::{Head, bit, joints},
     ride::Horse,
 };
-use glam::{Affine3A, Vec2, Vec3, Vec3A};
+use glam::{Affine3A, Mat3, Quat, Vec2, Vec3, Vec3A};
 
 /// The material's code for a soft round shadow on the ground.
 const BLOB: u8 = 7;
+/// The code for what glows by itself.
+const GLOW: u8 = 13;
+/// A tile of the city's textures covers this many metres.
+const TILE: f32 = 8.0;
 /// The picture is about 90 degrees wide; what is nearer than this is always drawn.
 const SIGHT: f32 = 0.5;
 const BESIDE: f32 = 6.0;
@@ -78,6 +83,32 @@ impl Batch {
         let uv = [(0.0, 0.0), (0.0, 1.0), (1.0, 1.0), (1.0, 0.0)];
         let corners = uv.map(|(u, v)| at + x * (u * 2.0 - 1.0) + z * (v * 2.0 - 1.0));
         self.quad(corners, uv.map(|(u, v)| Vec2::new(u, v)), [0; 3], 0, BLOB);
+    }
+
+    /// A box of a place, its texture in metres. What lies flat shows only its top.
+    pub fn brick(&mut self, b: &Brick) {
+        let turn = Mat3::from_quat(Quat::from_rotation_y(b.yaw) * Quat::from_rotation_x(b.pitch));
+        let half = b.size / 2.0;
+        let (x, y, z) = (Vec3::X, Vec3::Y, Vec3::Z);
+        let sides = [(y, x, -z), (x, -z, y), (-x, z, y), (z, x, y), (-z, -x, y), (-y, x, z)];
+        // Paint and paving is thinner than anything that stands.
+        let lies = b.size.y <= 0.04;
+        let [_, red, green, blue] = b.colour.to_be_bytes();
+        for (n, u, v) in &sides[..if lies { 1 } else { 6 }] {
+            let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(s, t)| {
+                let p = (*n + *u * s + *v * t) * half;
+                let narrow = if p.y > 0.0 { b.taper } else { Vec2::ONE };
+                (p, b.at + turn * Vec3::new(p.x * narrow.x, p.y, p.z * narrow.y))
+            });
+            let uvs = corners.map(|(own, p)| if lies { flat(p) } else { Vec2::new(own.dot(*u), -own.dot(*v)) } / TILE);
+            self.quad(corners.map(|c| c.1), uvs, [red, green, blue], b.look as u8, b.code);
+        }
+    }
+
+    /// A light that stands in the world, such as the marks of a race.
+    pub fn glow(&mut self, foot: Vec3, height: f32, half: f32, colour: u32) {
+        let brick = Brick { code: GLOW, ..Brick::on(foot.x, foot.y, foot.z, [half * 2.0, height, half * 2.0], colour) };
+        self.brick(&brick);
     }
 
     /// A thin square stick between two places.
