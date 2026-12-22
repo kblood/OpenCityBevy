@@ -7,7 +7,9 @@ weather clear
 guard
 cash 500
 # From the end of the south avenue along the new road, in a car from the kerb.
-place 0 -560 180
+# The cars at the kerb come a moment after the player; the last of them stand well before the avenue's end.
+place 13.3 -500 180
+wait 2
 steal parked
 park 2 -596 180
 wait 1
