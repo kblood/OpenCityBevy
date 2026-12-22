@@ -228,6 +228,8 @@ pub struct Squad {
     said_at: f64,
     dice: Dice,
     paths: u32,
+    /// Who thinks first this time.
+    first: usize,
 }
 
 impl Squad {
@@ -246,6 +248,7 @@ impl Squad {
             said_at: f64::NEG_INFINITY,
             dice: Dice(seed),
             paths: 0,
+            first: 0,
         }
     }
 
@@ -411,7 +414,10 @@ impl Squad {
         self.look(s, news);
         self.find_bodies(s, news);
         self.agree(s, news);
-        for i in 0..self.guards.len() {
+        // In turns, so that nobody waits for a way for ever because others always ask before him.
+        self.first += 1;
+        for k in 0..self.guards.len() {
+            let i = (self.first + k) % self.guards.len();
             if self.guards[i].up() && self.guards[i].steps_out.is_none() {
                 self.act(i, s, news);
             }
@@ -634,14 +640,17 @@ impl Squad {
             (g.goal, g.stuck) = (None, 0.0);
             return true;
         }
-        if g.goal.is_none_or(|old| old.distance(to) > 1.2) {
-            if s.nav.apart(g.at, to) {
-                // As near as he gets. That costs no search, and leaves the ways to those who have one.
-                return true;
-            }
-            if self.paths == 0 {
-                return false;
-            }
+        let anew = g.goal.is_none_or(|old| old.distance(to) > 1.2);
+        if anew && s.nav.apart(g.at, to) {
+            // As near as he gets. That costs no search, and leaves the ways to those who have one.
+            return true;
+        }
+        // Until it is his turn he keeps to the old way.
+        let waits = anew && self.paths == 0;
+        if waits && g.goal.is_none() {
+            return false;
+        }
+        if anew && !waits {
             self.paths -= 1;
             let knee = Vec3::Y * 0.5;
             let path = match s.nav.path(s.world, g.at, to, false).or_else(|| s.nav.outside(s.world, g.at, to)) {
@@ -660,7 +669,7 @@ impl Squad {
                 Some(p) => break *p,
                 None => {
                     g.goal = None;
-                    return true;
+                    return !waits;
                 }
             }
         };

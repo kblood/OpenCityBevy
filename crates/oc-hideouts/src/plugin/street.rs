@@ -10,8 +10,8 @@ use crate::{
 const SETS_OUT: f64 = 75.0;
 /// So near the end no car turns up.
 const APPROACH: f32 = 40.0;
-/// Held up so long, for instance by a red light, they get out.
-const HELD_UP: f32 = 8.0;
+/// Held up so long, for instance by a red light, they get out; within a few steps of the place sooner.
+const HELD_UP: (f32, f32) = (8.0, 2.0);
 /// They sit in the car at most so long; then they walk.
 const PATIENCE: f64 = 45.0;
 /// The hunters give up after this many seconds, or metres.
@@ -26,7 +26,7 @@ fn help(group: &Group) -> (&'static str, u32, [&'static str; 3]) {
     }
 }
 
-/// Where the car may turn up, the farthest first: the place, the way it looks, and the point of the drive it goes to.
+/// Where the car may turn up, the nearest first, so that no traffic is in its way: the place, the way it looks, and the point of the drive it goes to.
 pub(super) fn starts(drive: &[Vec2]) -> Vec<(Vec2, f32, usize)> {
     let mut all = Vec::new();
     let mut left: f32 = drive.windows(2).map(|w| w[0].distance(w[1])).sum();
@@ -39,6 +39,7 @@ pub(super) fn starts(drive: &[Vec2]) -> Vec<(Vec2, f32, usize)> {
         }
         left -= long;
     }
+    all.reverse();
     all
 }
 
@@ -115,7 +116,8 @@ pub(crate) fn rides(mut gangs: ResMut<Gangs>, a: Around, mut cars: Cars, folk: Q
         let blocked = others || a.me.single().is_ok_and(|m| blocks(m.1.at));
         ride.held_up = if since > 5.0 && speed < 0.7 { ride.held_up + a.clock.dt } else { 0.0 };
         let there = ride.leg == last && to.length() < 3.0 && since > 1.0;
-        if gone || there || ride.held_up > HELD_UP || since > PATIENCE {
+        let enough = if at.distance(l.drive[last]) < 30.0 { HELD_UP.1 } else { HELD_UP.0 };
+        if gone || there || ride.held_up > enough || since > PATIENCE {
             ride.out = true;
         }
         if let Ok((_, _, Some(mut pedals))) = cars.get_mut(car) {
