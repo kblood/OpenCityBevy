@@ -633,6 +633,10 @@ fn think(
                     *since = now;
                     continue;
                 }
+                if vehicle.keeper == Keeper::Player {
+                    // The player's own by now: after a jump out it rolls on, and core stops it.
+                    pedals = None;
+                }
             }
         }
         if leave {
@@ -1158,7 +1162,11 @@ mod tests {
             let State::Lane(id) = std::mem::replace(&mut a.state, State::Left { since: 0.0 }) else { panic!() };
             a.driver = None;
             t.street.take(id);
+            app.world_mut().get_mut::<Pedals>(car).unwrap().handbrake = false;
         }
+        run(&mut app, 0.1);
+        // Whoever jumps out of a car they took lets it roll; one that was only left is held.
+        assert_eq!([stolen, plain].map(|car| app.world().get::<Pedals>(car).unwrap().handbrake), [false, true]);
         run(&mut app, 30.0);
         assert!(app.world().get_entity(stolen).is_ok() && app.world().get_entity(plain).is_err());
     }
