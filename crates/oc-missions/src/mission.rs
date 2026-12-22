@@ -65,6 +65,10 @@ pub struct Mission {
     /// number of a goal, from 1. See `docs/SEQUENCES.md`.
     #[serde(default)]
     pub films: BTreeMap<String, String>,
+    /// One of its `people`: a resident of the city, who asks for it in a talk. It has no mark, no ring and no call, and it begins
+    /// with [`Begin`](crate::wants::Begin). See `docs/PEOPLE.md`.
+    #[serde(default)]
+    pub asked_by: Option<String>,
 }
 
 /// How a side story is found. Without `who` its giver rings, after everybody of the main story.
@@ -236,6 +240,9 @@ pub struct Goal {
     /// Something burns at its place while the player is there.
     #[serde(default)]
     pub fire: bool,
+    /// Neither the map nor a ring on the ground shows where it is: the lines and the goal's text tell.
+    #[serde(default)]
+    pub unmarked: bool,
 }
 impl Goal {
     /// What has to be true for it: `"loud"`, `"!seen"`.
@@ -523,6 +530,12 @@ impl Mission {
             person(who)?;
             if self.people[who].at.is_none() || self.people[who].from > 0 {
                 return Err(format!("{who} cannot stand in the street from the start"));
+            }
+        }
+        if let Some(who) = &self.asked_by {
+            person(who)?;
+            if self.people[who].at.is_none() || self.people[who].from > 0 || self.side.is_some() {
+                return Err(format!("{who} cannot ask for it"));
             }
         }
         if let Some(line) = self.side.iter().flat_map(|s| &s.hails).find(|l| !l.contains(": ")) {

@@ -1,7 +1,7 @@
 //! The mission that is on: its people and cars, what they do for each goal, and every way it can end.
 
 use super::{
-    Desk, Heard,
+    Desk, Heard, MISSIONS,
     cast::{Extra, Job, NewCar, NewPerson},
     den::Den,
     scene,
@@ -137,7 +137,7 @@ fn rings(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
         return;
     }
     let mut start = None;
-    for m in desk.missions.values().filter(|m| m.open(&desk.done) && !desk.shut.contains(&m.id)) {
+    for m in desk.missions.values().filter(|m| m.open(&desk.done) && !desk.shut.contains(&m.id) && m.asked_by.is_none()) {
         let Some(at) = m.start.at(&desk.map) else { continue };
         let tracked = desk.tracked.as_ref() == Some(&m.id);
         st.blip(&m.id, at, if tracked { BlipIcon::Goal } else { BlipIcon::Mission }, tracked);
@@ -163,6 +163,34 @@ fn rings(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
     } else if st.offer(30, &format!("Start {}", m.name)) {
         begin(desk, st, m);
     }
+}
+
+/// Begins what somebody of the city has asked for, as soon as they are ours.
+pub fn asked(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
+    let Some((ask, since)) = desk.asked.take() else { return };
+    let mission = desk.missions.get(&ask.id).filter(|m| m.asked_by.is_some() && desk.offers(&m.id)).cloned();
+    let Some(mission) = mission.filter(|_| desk.story.is_none() && desk.work.is_none() && !hero.dead && st.wanted.stars == 0) else {
+        return give_up(ask.who, st);
+    };
+    let ours = ask.who.filter(|(e, _)| st.bodies.get(*e).is_ok_and(|b| b.5.is_some_and(|o| o.0 == MISSIONS)));
+    if ours.is_none() && st.now() - since < ASKED_SECONDS {
+        desk.asked = Some((ask, since));
+        return;
+    }
+    let who = mission.asked_by.clone().unwrap_or_default();
+    begin(desk, st, mission);
+    if desk.story.is_none() {
+        give_up(ask.who, st);
+    } else if let Some(them) = ours {
+        let yaw = st.pose(them.0).map_or(0.0, |p| p.yaw);
+        desk.troupe.adopt(Job::Story, &who, them, yaw, st.now());
+    }
+}
+/// So long somebody who is lent may take to become ours, and the player to be set down.
+const ASKED_SECONDS: f64 = 0.6;
+
+fn give_up(who: Option<(Entity, &'static str)>, st: &mut Stage) {
+    st.release.write_batch(who.map(|(entity, to)| Release { entity, to }));
 }
 
 pub fn begin(desk: &mut Desk, st: &mut Stage, mission: Mission) {
@@ -866,7 +894,8 @@ fn show(story: &mut Story, st: &mut Stage, sight: &Sight) {
         What::Collect { radius, .. } | What::Take { radius, .. } => *radius,
         _ => 3.0,
     };
-    for (n, mark) in run.marks(sight).into_iter().enumerate() {
+    let marks = if goal.unmarked { Vec::new() } else { run.marks(sight) };
+    for (n, mark) in marks.into_iter().enumerate() {
         match mark {
             Mark::Place(at) => {
                 st.blip(format!("goal{n}"), at, BlipIcon::Goal, true);

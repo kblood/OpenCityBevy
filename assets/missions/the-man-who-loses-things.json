@@ -1,0 +1,75 @@
+{
+  "id": "the-man-who-loses-things",
+  "name": "The Man Who Loses Things",
+  "giver": "Osric Fennimore",
+  "giver_seed": 7602,
+  "about": "A gentleman loses something on line thirty every day. Monday a glove. Tuesday the other glove. Yesterday a photograph of a dog. He has no dog.",
+  "asked_by": "osric",
+  "pays": 100,
+  "after": ["umbrella-114"],
+  "start": [242.5, 19.0],
+  "people": {
+    "osric": { "name": "Osric", "seed": 7602, "at": [240.0, 19.0], "yaw": 3.1416, "does": "waits" },
+    "tobin": { "name": "Tobin", "seed": 7683, "at": [130.0, 17.0], "yaw": -1.5708, "does": "waits", "from": 1 },
+    "tobin_b": { "name": "Tobin", "seed": 7683, "at": [237.5, 20.5], "yaw": 1.5708, "does": "waits", "from": 6 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["osric"], "text": "Talk to Osric.",
+      "lines": [
+        "Osric: I know how people lose things. They're in a hurry, or in love.",
+        "Osric: He's neither. He comes at four, collects the thing, and thanks me. Every day.",
+        "Remy: So what do you think he's doing?",
+        "Osric: I think that he is losing them on purpose. I had to sit down when I thought that.",
+        "Osric: He'll be walking towards the hospital. Follow him. Don't be a policeman about it."
+      ] },
+    { "goal": "go", "to": [143.0, 17.0], "radius": 9.0, "text": "Go to the pavement on the avenue, towards the hospital.",
+      "says": ["Osric: Grey hat, sad shoes. He'll have a bag with him. It's always a little emptier."] },
+    { "goal": "shadow", "who": "tobin", "to": [[100.0, 17.0], [60.0, 17.0], [45.0, 25.0]], "far": 45.0,
+      "text": "Follow the gentleman along the avenue. Don't let him notice you.",
+      "says": ["Remy: He's looking at every bench. Like somebody choosing a hotel."] },
+    { "goal": "look", "at": [47.0, 27.6], "height": 0.7, "far": 16.0, "seconds": 3.0, "watchers": ["tobin"], "secret": true,
+      "text": "Photograph what he has put down behind him. He mustn't see the camera.",
+      "says": ["Remy: A teapot. He's put down a teapot, and now he's pretending to look for a bus."] },
+    { "goal": "talk", "with": ["tobin"], "radius": 7.0, "text": "Talk to the gentleman.",
+      "lines": [
+        "Remy: That's a good teapot to lose.",
+        "Tobin: You weren't meant to ... Are you from the buses?",
+        "Remy: From Osric. He worries about you.",
+        "Tobin: He asks for my name. Every day. He writes it down, and then he says it back to me.",
+        "Tobin: Since Nora died nobody else does that. So I lose things.",
+        "Tobin: I'm down to the teapot. After that it's only the chairs."
+      ] },
+    { "goal": "talk", "with": ["osric"], "radius": 7.0, "text": "Tell Osric, at the stop on Ibis Avenue.",
+      "lines": [
+        "Osric: Tobin, with an i. I know. I have two hundred and six forms with his name on them.",
+        "Remy: He isn't careless, Osric. He's alone.",
+        "Osric: There's no form for that. I've looked. I looked under \"Miscellaneous\".",
+        "Osric: I could put out chairs on Thursdays. For people who've lost ... whatever. With tea.",
+        "Osric: Or he could work here. Somebody who knows how to lose things knows where to look."
+      ] },
+    { "goal": "choice", "ask": "What does Tobin need?", "text": "Decide with Osric.",
+      "picks": [
+        { "text": "Chairs on Thursdays, and tea for anybody", "tag": "chairs", "note": "The counter gets a table, and people who have lost nothing.",
+          "news": { "low-tide": "On Thursdays there is tea at the lost property counter on Ibis Avenue. You need not have lost anything. Many have." } },
+        { "text": "A cap and a job: finder on all three lines", "tag": "finder", "note": "Tobin rides the buses and brings things back.",
+          "news": { "low-tide": "The buses have a finder now. If you left your hat on line ten, look up: he is wearing it, so that you'll see it." } }
+      ] },
+    { "goal": "talk", "when": "chairs", "with": ["osric", "tobin_b"], "radius": 8.0, "text": "Tobin has come for his teapot.",
+      "lines": [
+        "Osric: Thursday, four o'clock. Regulation nine forbids tea. I've lost regulation nine.",
+        "Tobin: Then I'll bring the teapot.",
+        "Osric: Name?",
+        "Tobin: ... Tobin. With an i.",
+        "Osric: I know. I like to hear it."
+      ] },
+    { "goal": "talk", "when": "finder", "with": ["osric", "tobin_b"], "radius": 8.0, "text": "Tobin has come for his teapot.",
+      "lines": [
+        "Osric: Tobin, with an i. You start on Monday. Bring a pencil.",
+        "Tobin: What would I do?",
+        "Osric: You ride the ten, the twenty and the thirty, and look under things.",
+        "Tobin: And then?",
+        "Osric: Then you come back and tell me about it. That's in the contract. I wrote it in."
+      ] }
+  ],
+  "thanks": "$n. I have two hundred and six forms to throw away. I'll do it slowly."
+}

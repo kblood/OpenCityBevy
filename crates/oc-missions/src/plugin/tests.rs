@@ -983,6 +983,7 @@ fn a_choice_can_cost_more_than_the_mission_pays() {
     assert!(game.told("Mission passed - The Advance - you paid $260"));
 }
 
+mod asked;
 mod strangers;
 
 #[test]

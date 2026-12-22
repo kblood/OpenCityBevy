@@ -236,11 +236,11 @@ fn missions_bring_uniforms_once_their_goal_is_done() {
     assert_eq!(uniform_for("the-ledger", 2), Some("stewards"));
     assert_eq!(uniform_for("the-ledger", 4), None);
     let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/missions");
-    let others = ["completion-day", "reserve-duty", "cleaning-rota", "the-ledger"];
+    let others = ["completion-day", "reserve-duty", "cleaning-rota", "the-ledger", "the-hedge-treaty"];
     for id in CODES.iter().map(|c| c.0).chain(others) {
         assert!(folder.join(format!("{id}.json")).is_file(), "{id}");
     }
-    assert!(["stewards", "field", "overalls"].iter().all(|id| find(id).is_some_and(|i| !PIECES[i].for_sale())));
+    assert!(["stewards", "field", "overalls", "loft"].iter().all(|id| find(id).is_some_and(|i| !PIECES[i].for_sale())));
 }
 
 /// The numbers of the goals stand in our code, and the missions may be written anew.
@@ -251,9 +251,12 @@ fn the_goals_with_uniforms_are_where_we_look_for_them() {
         let mission: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
         mission["goals"].as_array().unwrap().clone()
     };
-    for (id, key, word) in
-        [("completion-day", "thing", "uniforms"), ("reserve-duty", "text", "coats"), ("cleaning-rota", "thing", "overalls")]
-    {
+    for (id, key, word) in [
+        ("completion-day", "thing", "uniforms"),
+        ("reserve-duty", "text", "coats"),
+        ("cleaning-rota", "thing", "overalls"),
+        ("the-hedge-treaty", "thing", "coat"),
+    ] {
         let goals = goals(id);
         let brings: Vec<usize> = (0..goals.len()).filter(|i| found(id, *i, i + 1).is_some()).collect();
         let fits: Vec<usize> = (0..goals.len()).filter(|i| goals[*i][key].as_str().is_some_and(|t| t.contains(word))).collect();

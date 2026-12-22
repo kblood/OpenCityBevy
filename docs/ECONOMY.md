@@ -16,6 +16,7 @@ in play. Everything in the second is a constant in `crates/oc-economy`, or for c
 | Ambulance | $135, the same way | about $1,000 | |
 | Story | $60–1,300 in Act 1, up to $5,200 later | about $1,900 | 32 missions, about $38,400 in all; signing brings $41,200 more |
 | Side stories | $340–880 a stranger's mission; a robbery $4,080–5,480 with its preparation | about $1,000; a robbery about $1,900 | 25 missions, once each, about $18,800 in all and up to $4,000 for what one chooses and for staying unseen ([SIDESTORIES.md](SIDESTORIES.md)). *Times are estimated, not yet played* |
+| People of the city | $70–170 a quest | about $200 | 30 quests, once each, $3,180 in all, and a favour from each of the twelve ([PEOPLE.md](PEOPLE.md)). *Times are estimated, not yet played* |
 | Hideout | $2,790–6,330, 40 % more unseen | $3,000–4,000 while one is full | Full again after three days: all seven give $30,600 in 144 minutes |
 | Farm | $36–95 a job: eggs, a stray cow, sheep, milk, a field | about $215 | Each job is there again after six hours of the game, eggs after twenty |
 | Tills | $55–240, food $90–320, guns $220–600, bank $180–700 | at most $1,350, with the police about $500 | *Was about $2,600 without an end* |

@@ -222,7 +222,12 @@ mod tests {
                 if file.extension().is_some_and(|e| e == "json") {
                     files += 1;
                     let mut found = Vec::new();
-                    places_in(&serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap(), &mut found);
+                    let mission: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+                    // What the people of the city ask for may lead out there; their places are looked at below.
+                    if mission.get("asked_by").is_some() {
+                        continue;
+                    }
+                    places_in(&mission, &mut found);
                     let name = file.file_name().unwrap().to_string_lossy().into_owned();
                     found.into_iter().for_each(|p| look(&name, p, 20.0));
                 }
@@ -359,6 +364,51 @@ mod tests {
         let end = walk(&world, &and_back);
         assert!(matches!(end, Ok(y) if y < 0.0), "out of the wreck: {end:?}");
         assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// Where the people of the city send the player on foot out here: each place lies by a way one can walk.
+    #[test]
+    fn one_walks_to_every_place_the_people_of_the_city_ask_for() {
+        let world = world();
+        let ways: [&[(f32, f32)]; 4] = [
+            // The boardwalk, from the road to the hide.
+            &[(205.0, -753.0), (212.0, -755.4), (240.0, -755.8), (263.2, -755.8), (263.2, -733.2), (325.0, -733.2)],
+            // The road to the village, and its deck.
+            &[(205.0, -753.0), (205.0, -768.0), (205.0, -815.6), (225.0, -815.6), (265.5, -815.0)],
+            // The track to the camp, through the open half of its gate.
+            &[(90.0, -742.0), (104.0, -800.0), (110.0, -860.0), (118.0, -885.0), (121.2, -890.0), (128.0, -915.0), (150.0, -935.0)],
+            &[(1022.0, -640.0), (1046.0, -640.0), (1086.0, -639.5)],
+        ];
+        let ways = ways.map(|w| w.iter().map(|p| v(p.0, p.1)).collect::<Vec<_>>());
+        let mut wrong: Vec<String> = ways.iter().filter_map(|w| walk(&world, w).err()).collect();
+        let mut seen = 0;
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/missions");
+        for file in std::fs::read_dir(folder).unwrap().map(|f| f.unwrap().path()).filter(|f| f.extension().is_some_and(|e| e == "json")) {
+            let mission: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+            if mission.get("asked_by").is_none() {
+                continue;
+            }
+            let mut found = Vec::new();
+            places_in(&mission["start"], &mut found);
+            mission["people"].as_object().unwrap().values().for_each(|a| places_in(&a["at"], &mut found));
+            // Not what is only looked at, what a car or a boat goes to, or what lies up the stairs.
+            let feet = |g: &&serde_json::Value| g["goal"] != "look" && ["car", "level"].iter().all(|k| g.get(k).is_none());
+            for g in mission["goals"].as_array().unwrap().iter().filter(feet) {
+                [&g["at"], &g["to"]].into_iter().for_each(|a| places_in(a, &mut found));
+            }
+            // With no margin at all, nothing inside the marsh would count.
+            for p in found.into_iter().filter(|p| touched(*p, 0.1)) {
+                seen += 1;
+                let near =
+                    ways.iter().flat_map(|w| w.windows(2)).map(|w| nearest_on(w, p)).min_by(|a, b| a.distance(p).total_cmp(&b.distance(p)));
+                let near = near.unwrap();
+                match walk(&world, &[near, p]) {
+                    Ok(_) if near.distance(p) < 16.0 => {}
+                    other => wrong.push(format!("{}: {p} from {near}: {other:?}", file.display())),
+                }
+            }
+        }
+        assert!(seen > 20 && wrong.is_empty(), "{seen} places, {wrong:#?}");
     }
 
     #[test]

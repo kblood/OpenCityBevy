@@ -1,0 +1,57 @@
+{
+  "id": "boots-in-the-reeds",
+  "name": "Boots in the Reeds",
+  "giver": "Amadou Reeve",
+  "giver_seed": 7811,
+  "about": "Forty frogs are missing. The big ones. The jumpers. And beside the water there are boots. Not the boots. The holes the boots made.",
+  "asked_by": "amadou",
+  "pays": 100,
+  "after": ["frogs-approximately"],
+  "start": [211.5, -754.0],
+  "people": {
+    "amadou": { "name": "Amadou", "seed": 7811, "at": [209.0, -753.0], "yaw": 1.5708, "does": "waits" },
+    "wick": { "name": "Wick", "seed": 7864, "at": [158.0, -942.0], "yaw": 1.5708, "does": "waits", "from": 3 },
+    "amadou_b": { "name": "Amadou", "seed": 7811, "at": [150.0, -935.0], "yaw": 3.1416, "does": "waits", "from": 6 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["amadou"], "text": "Talk to Amadou.",
+      "lines": [
+        "Amadou: Forty since Monday. Not eaten. Chosen. Somebody has taken the ones that jump.",
+        "Remy: Who'd want frogs that jump?",
+        "Amadou: Everybody I can think of is a heron.",
+        "Amadou: There's a new poster at Stiltwater, on the yard. I don't read posters. Would you?"
+      ] },
+    { "goal": "look", "at": [200.0, -810.0], "height": 1.3, "far": 14.0, "seconds": 3.0, "text": "Read the poster on the yard of Stiltwater.",
+      "says": [
+        "Remy: \"The Great Heron Flats Derby. Saturday. Forty runners. No whips.\"",
+        "Amadou: Runners? Frogs don't run. Who writes these things?"
+      ] },
+    { "goal": "go", "to": [104.0, -800.0], "radius": 7.0, "unmarked": true,
+      "text": "Find the boot prints: they leave the road where the track to the camp begins.",
+      "says": ["Remy: Big boots. And next to them, all the way, small wet spots.", "Amadou: Drips! He's keeping them wet. Then he isn't all bad."] },
+    { "goal": "go", "to": [118.0, -885.0], "radius": 7.0, "unmarked": true, "text": "Follow the prints along the track.",
+      "says": ["Remy: He stopped here. He put something down, and talked to it.", "Amadou: How can you see that he talked?", "Remy: The boots are facing the basket."] },
+    { "goal": "take", "thing": "a look into the baskets", "at": [146.0, -940.0], "seconds": 6.0, "radius": 2.4, "watchers": ["wick"], "secret": true,
+      "text": "Look into the baskets at Kingfisher camp. The man by the fire mustn't notice. Hold {crouch}.",
+      "says": ["Remy: Forty frogs. Every one of them has a number on. This one has a little scarf."] },
+    { "goal": "talk", "with": ["wick"], "radius": 7.0, "text": "Talk Wick out of his derby.",
+      "lines": [
+        "Wick: They like it! Seven likes it. Look at Seven!",
+        "Remy: Seven is asleep, Wick.",
+        "Wick: I've sold sixty tickets. My gran's coming. Nothing ever happens out here!",
+        "Remy: What do people come for? The frogs, or the race?",
+        "Wick: ... The shouting, mostly.",
+        "Remy: Then use tin ones. You wind them up. Nobody has to feed them, and Seven can watch."
+      ] },
+    { "goal": "talk", "with": ["wick", "amadou_b"], "radius": 14.0, "text": "Amadou has come for his frogs.",
+      "lines": [
+        "Amadou: Thirty-eight, thirty-nine, forty. You've put a scarf on Gerald.",
+        "Wick: He'd a cough.",
+        "Amadou: That's his voice.",
+        "Wick: I'm sorry, Mr Reeve. I carried them back myself, look. The basket's wet.",
+        "Amadou: ... Saturday, you said? Is there a grandstand?"
+      ] }
+  ],
+  "thanks": "$n. All forty are home. Seven has been different since. I think that he expected to win.",
+  "news": { "sol-y-asfalto": "The Great Heron Flats Derby was run on tin frogs. The winner fell off the table, and is being mended." }
+}

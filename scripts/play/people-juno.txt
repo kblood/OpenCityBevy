@@ -1,0 +1,52 @@
+# Juno Pallister: found on the promenade, talked to with the real keys, and Deep End, her pupil on the pink swan, against the current.
+wait 2
+tap backspace 3
+weather clear
+hour 9
+guard
+place 594 -204 180
+wait 3
+shot juno-found
+walk 594 -208.8
+reads 10 talk to juno
+tap e
+wait 0.5
+shot juno-talk
+choose can i help
+wait 0.4
+shot juno-offer
+choose i'll do it
+until goal 6
+reach 5 talk to juno
+wait 2
+shot juno-scene
+tap e
+reach 6 jet ski
+place 655 -258 90
+board gannet_jetski 40
+reach 6 pink swan
+sail 800 -322 12
+sail 824 -329 6 stop
+wait 1
+shot juno-swan
+reach 15 bring mr pim back
+sail 700 -266 10
+sail 676 -256 6 stop
+reach 10 how mr pim is
+out
+place 594 -254 180
+wait 2
+shot juno-pim
+tap e
+won 20
+wait 3
+shot juno-paid
+state
+# What becomes of her bay: the swimmers behind their buoys. Another mission is only begun so that this choice counts as made.
+mission lesson-one whose-bay/swimmers
+wait 1
+place 622 -222 110
+wait 3
+face 645 -0.5 -232 1
+shot juno-swimmers
+state

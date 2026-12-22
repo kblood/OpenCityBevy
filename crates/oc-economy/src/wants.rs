@@ -83,6 +83,10 @@ pub struct Stalls(pub Vec<&'static str>);
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GunParts(pub Fits);
 
+/// So many of a hundred dollars come back at every counter, for a friend of the trade. **Core copies it** from whoever arranged it.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Rebate(pub i64);
+
 /// Save to or load from one slot: 0 the autosave, 1 to 3 the player's. **This crate answers**; the pause menu may send it. A
 /// `SaveRequest` without a slot opens our slot menu while the game is paused, and otherwise autosaves or loads the newest save.
 #[derive(Message, Clone, Copy, Debug)]

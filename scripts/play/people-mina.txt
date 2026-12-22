@@ -1,0 +1,54 @@
+# Mina Takko: If It Rattles, all of it: a bedspring, a hose clamp, and the yellow plane taken for a walk on its wheels.
+wait 2
+tap backspace 3
+weather clear
+hour 9
+guard
+place -798 14 -90
+wait 3
+shot mina-found
+mission if-it-rattles
+wait 2
+shot mina-scene
+tap e
+reach 6 take mina's pickup
+place -815 -6 0
+board harrow_pickup 40
+reach 6 take a spring
+out
+place -90 -179.8 10
+wait 2
+shot mina-beds
+reach 12 find a hose clamp
+place -86 -120 90
+wait 2
+shot mina-crate
+reach 12 back to the airfield
+place -839 34 0
+wait 3
+shot mina-rattle
+reach 16 taxi the plane
+board plover_plane 40
+taxi -868 120 6
+reach 6 bring her back
+shot mina-taxi
+taxi -846 24 6
+hold space 3
+reach 8 get out and talk
+out
+place -803.5 14 -90
+wait 1.5
+shot mina-talk
+tap e
+won 20
+wait 3
+shot mina-paid
+state
+# The sign at the taxiway once she flies herself. Another mission is only begun so that this choice counts as made.
+mission lesson-one both-feet/sky
+wait 1
+place -857 36 90
+wait 3
+face -851 1.4 36 1
+shot mina-pilot
+state

@@ -1,0 +1,46 @@
+{
+  "id": "the-milk-round-record",
+  "name": "The Milk Round Record",
+  "giver": "Leopoldine Marsh",
+  "giver_seed": 7430,
+  "about": "Before the Coast Cup I drove milk. Six stops, eighty-nine seconds. Nobody has beaten it, because nobody else has ever wanted to.",
+  "asked_by": "leopoldine",
+  "pays": 110,
+  "after": ["lesson-one"],
+  "start": [265.5, -297.5],
+  "people": {
+    "leopoldine": { "name": "Leopoldine", "seed": 7430, "at": [263.5, -297.5], "yaw": 3.1416, "does": "waits" }
+  },
+  "cars": {
+    "float": { "name": "the milk van", "model": "dray_box", "paint": "#f0ead8", "at": [241.0, -298.3], "yaw": 1.5708 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["leopoldine"], "text": "Talk to Leopoldine.",
+      "lines": [
+        "Leopoldine: The dairy has found its old van. I've had it tuned. Don't tell the dairy.",
+        "Remy: You want me to deliver milk?",
+        "Leopoldine: I want you to beat me. I'm tired of being the best. It's lonely, and there's no cup.",
+        "Leopoldine: Six stops. Through each of them, no need to halt. In my day I threw."
+      ] },
+    { "goal": "enter", "car": "float", "text": "Get into the milk van." },
+    { "goal": "collect", "car": "float", "at": [[300.0, -301.7], [400.0, -301.7], [420.0, -399.7], [351.0, -399.7], [201.0, -399.7], [150.0, -301.7]], "radius": 9.0, "limit": 125.0, "shape": ["float", 0.4],
+      "text": "Do the six stops of the milk round before the time is up.",
+      "says": [
+        "Leopoldine: Go! Go! There are people without cream!",
+        "Leopoldine: The clock's an old one. It's generous. Don't get used to that."
+      ] },
+    { "goal": "deliver", "car": "float", "to": [241.0, -301.7], "radius": 9.0, "limit": 45.0, "shape": ["float", 0.3],
+      "text": "Back to Leopoldine, and stop.",
+      "says": ["Remy: That's six. I hit a dustbin.", "Leopoldine: In 'seventy-four I hit a goat. Brake late!"] },
+    { "goal": "talk", "with": ["leopoldine"], "radius": 14.0, "text": "Ask Leopoldine for your time.",
+      "lines": [
+        "Remy: Well?",
+        "Leopoldine: My watch has stopped. It stopped at the fifth. I was shouting.",
+        "Remy: So we don't know.",
+        "Leopoldine: I know. I saw the last corner. I'd have been proud of that corner.",
+        "Leopoldine: ... My daughter says I'm too old to stand in the road and shout. She has a point."
+      ] }
+  ],
+  "thanks": "$n, and a pint of milk. It's from the dairy's fridge. That makes it a trophy.",
+  "news": { "chrome-hours": "Residents of Alderbank report milk at ninety kilometres an hour. Nobody minds. It was on time." }
+}

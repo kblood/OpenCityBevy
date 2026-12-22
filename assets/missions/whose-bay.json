@@ -1,0 +1,70 @@
+{
+  "id": "whose-bay",
+  "name": "Whose Bay",
+  "giver": "Juno Pallister",
+  "giver_seed": 7124,
+  "about": "The harbour office decides this week who gets the bay. They like pictures. I've got a wet camera and a dry friend.",
+  "asked_by": "juno",
+  "pays": 100,
+  "after": ["buoy-oh-buoy"],
+  "start": [593.0, -213.5],
+  "people": {
+    "juno": { "name": "Juno", "seed": 7124, "at": [594.0, -210.5], "yaw": 1.5708, "does": "waits" },
+    "pim": { "name": "Mr Pim", "seed": 7120, "at": [594.0, -276.0], "yaw": 1.5708, "does": "waits", "from": 1 },
+    "kit": { "name": "Kit", "seed": 7148, "at": [594.0, -325.5], "yaw": 0.0, "does": "waits", "from": 3 },
+    "juno_b": { "name": "Juno", "seed": 7124, "at": [594.0, -240.0], "yaw": 3.1416, "does": "waits", "from": 6 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["juno"], "text": "Talk to Juno.",
+      "lines": [
+        "Juno: Three pictures. His skis among my swimmers, his price list, and his face.",
+        "Remy: Why his face?",
+        "Juno: So that they can see he's sorry. If he isn't, that's a picture too."
+      ] },
+    { "goal": "look", "at": [660.0, -244.0], "height": -1.5, "far": 52.0, "seconds": 3.0,
+      "text": "Go down the beach and photograph the jet skis tied up among the swimmers.",
+      "says": ["Juno: The skis are the noisy ones."] },
+    { "goal": "talk", "with": ["pim"], "radius": 7.0, "text": "Ask Mr Pim how the swimming goes.",
+      "lines": [
+        "Mr Pim: I'm on lesson four! It's called \"look out behind you\".",
+        "Remy: Is that a real lesson?",
+        "Mr Pim: It wasn't, until the motors came. I'm getting rather good at it."
+      ] },
+    { "goal": "look", "at": [600.0, -311.0], "height": 1.4, "far": 16.0, "seconds": 3.0,
+      "text": "Photograph Kit's price list, at the south end of the promenade.",
+      "says": ["Remy: One. A child's arm float under a jet ski. Nobody is wearing it, luckily."] },
+    { "goal": "talk", "with": ["kit"], "radius": 7.0, "text": "Talk to Kit. Keep the camera down.",
+      "lines": [
+        "Kit: Go on, take it. This is my good side. It's also my only income.",
+        "Remy: There are people swimming between your skis.",
+        "Kit: I slow down. I've got four skis on credit and a mother who thinks I'm a dentist.",
+        "Kit: If those pictures get lost, there's ninety in it. If not, I'm on foot by Friday.",
+        "Remy: And the swimmers?",
+        "Kit: There's a perfectly good lawn."
+      ] },
+    { "goal": "choice", "ask": "Who gets the bay?", "text": "Decide where the pictures go.",
+      "picks": [
+        { "text": "The swimmers: hand the pictures in", "tag": "swimmers", "note": "A line of buoys, and no motors inside it.",
+          "news": { "low-tide": "The bay off the beach belongs to swimmers now. Mind the yellow buoys. Mind Mr Pim." } },
+        { "text": "Kit: lose them in the sea", "tag": "hire", "note": "He pays $90. Juno will hear about it.", "pays": 90,
+          "news": { "low-tide": "Jet skis for hire on the beach, all day. Swimmers are asked to use the lawn." } }
+      ] },
+    { "goal": "talk", "when": "swimmers", "with": ["juno_b"], "radius": 8.0, "text": "Tell Juno.",
+      "lines": [
+        "Juno: They've said yes! A buoy line! Yellow! They asked me what shade!",
+        "Remy: Kit has four skis on credit.",
+        "Juno: I know. I've told him he can teach motors on Tuesdays. Behind the line.",
+        "Juno: He cried a bit. Good swimmers' lungs, that boy.",
+        "Juno: Now you. Lie on your back. I'll show you how one stays down for twice as long."
+      ] },
+    { "goal": "talk", "when": "hire", "with": ["juno_b"], "radius": 8.0, "text": "Tell Juno.",
+      "lines": [
+        "Juno: They wrote to me. \"No evidence was received.\"",
+        "Remy: The camera got wet.",
+        "Juno: The camera was wet when I gave it to you.",
+        "Juno: Eleven pupils. I'll teach them on the grass. They'll be the driest swimmers alive.",
+        "Juno: I promised to show you how to hold your breath. I keep mine. Lie down."
+      ] }
+  ],
+  "thanks": "$n. In through the nose, down into the belly, and think of something boring. That's all it is."
+}

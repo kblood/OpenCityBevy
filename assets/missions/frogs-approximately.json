@@ -1,0 +1,52 @@
+{
+  "id": "frogs-approximately",
+  "name": "Frogs, Approximately",
+  "giver": "Amadou Reeve",
+  "giver_seed": 7811,
+  "about": "The water board wants to know how many frogs live here. If nobody can say, they'll write nought, and send a pump. They need it today.",
+  "asked_by": "amadou",
+  "pays": 80,
+  "start": [211.5, -754.0],
+  "people": {
+    "amadou": { "name": "Amadou", "seed": 7811, "at": [209.0, -753.0], "yaw": 1.5708, "does": "waits" },
+    "dunning": { "name": "Mr Dunning", "seed": 7889, "at": [212.0, -806.0], "yaw": -1.5708, "does": "waits", "from": 4 },
+    "amadou_b": { "name": "Amadou", "seed": 7811, "at": [209.0, -806.0], "yaw": 1.5708, "does": "waits", "from": 4 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["amadou"], "text": "Talk to Amadou.",
+      "lines": [
+        "Amadou: Nine years I've counted frogs. The trouble is that they don't queue.",
+        "Remy: How many are there?",
+        "Amadou: It depends on the evening. Mr Dunning of the water board says that's not a number.",
+        "Amadou: He has a form with one box. An empty box is an empty pond, and then the pump comes.",
+        "Amadou: Take pictures, take the choir, look under the village. I'll do the sums. Slowly."
+      ] },
+    { "goal": "look", "at": [250.0, -746.0], "height": -0.6, "far": 24.0, "seconds": 4.0,
+      "text": "Take a picture of the frogs beside the boardwalk.",
+      "says": [
+        "Remy: I count six. No. Four. One was a leaf.",
+        "Amadou: Which one was a leaf? I know that leaf. I've counted it for years."
+      ] },
+    { "goal": "take", "thing": "the frogs' choir", "at": [322.0, -731.0], "seconds": 12.0, "radius": 3.0,
+      "text": "Record the choir from the hide at the end of the boardwalk. Stand still.",
+      "says": [
+        "Amadou: The deep one is Gerald. He comes in late. He has always come in late.",
+        "Remy: And the one that sounds like a door?",
+        "Amadou: That's a door. Old Tam's. I've written to him about it."
+      ] },
+    { "goal": "go", "to": [264.0, -815.0], "radius": 5.0, "unmarked": true,
+      "text": "Look under the village: \"where people walk on boards and frogs have a roof\".",
+      "says": ["Remy: There's a whole town down here. They've all stopped talking. They're looking at me."] },
+    { "goal": "talk", "with": ["dunning", "amadou_b"], "radius": 8.0, "text": "Mr Dunning is waiting with his form, by the village's yard.",
+      "lines": [
+        "Mr Dunning: One number. Not \"many\". Not \"it depends\". Last year he wrote \"yes\".",
+        "Amadou: It was the truth.",
+        "Remy: Four thousand and eleven.",
+        "Mr Dunning: Eleven. You see, Mr Reeve? That's what counting looks like.",
+        "Mr Dunning: Excuse me ... there's something in my hat.",
+        "Remy: Four thousand and twelve."
+      ] }
+  ],
+  "thanks": "$n. He has stamped it. Then he asked whether he might sit in the hide for a while. He's still in there.",
+  "news": { "quiet-hours": "The water board says there are four thousand and twelve frogs in Heron Flats. Tonight you can hear all of them. Good night, Gerald." }
+}

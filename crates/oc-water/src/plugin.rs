@@ -54,6 +54,7 @@ impl Plugin for WaterPlugin {
             .init_resource::<Murk>()
             .init_resource::<Rings>()
             .init_resource::<Dive>()
+            .init_resource::<Lungs>()
             .init_resource::<below::Air>()
             .init_resource::<below::Beasts>()
             .configure_sets(Update, (Water::Moves.in_set(Phase::Move), Water::Drawn.in_set(Phase::Show)))
@@ -828,7 +829,7 @@ struct InWater {
 
 #[allow(clippy::too_many_arguments)]
 fn swim(
-    (clock, sea, yard, pressed, view, dive): (Res<Clock>, Res<Sea>, Res<Yard>, Res<Pressed>, Res<View>, Res<Dive>),
+    (clock, sea, yard, pressed, view, dive, lungs): (Res<Clock>, Res<Sea>, Res<Yard>, Res<Pressed>, Res<View>, Res<Dive>, Res<Lungs>),
     boats: Query<(Entity, &Craft), Without<Swimmer>>,
     mut people: Query<InWater>,
     mut commands: Commands,
@@ -866,7 +867,11 @@ fn swim(
             }
         }
         near.extend(deep::solids_near(here));
-        state.air = if player && dive.tank { deep::TANK_AIR } else { 1.0 };
+        state.air = match player {
+            true if dive.tank => deep::TANK_AIR,
+            true if lungs.0 => 2.0,
+            _ => 1.0,
+        };
         let boat = boards.filter(|b| clock.seconds < b.until).and_then(|b| boats.get(b.car).ok());
         let wish = match boat {
             _ if player => players_wish(&pressed, &view, walk),

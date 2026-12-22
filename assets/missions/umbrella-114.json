@@ -1,0 +1,60 @@
+{
+  "id": "umbrella-114",
+  "name": "Umbrella No. 114",
+  "giver": "Osric Fennimore",
+  "giver_seed": 7602,
+  "about": "Umbrella, black, handed in on a Friday twenty-six years ago. Today its handle came loose. There was a note in it. I don't hold with notes.",
+  "asked_by": "osric",
+  "pays": 90,
+  "start": [242.5, 19.0],
+  "people": {
+    "osric": { "name": "Osric", "seed": 7602, "at": [240.0, 19.0], "yaw": 3.1416, "does": "waits" },
+    "winifred": { "name": "Winifred", "seed": 7655, "at": [576.0, 368.0], "yaw": 3.1416, "does": "waits", "from": 3 },
+    "osric_b": { "name": "Osric", "seed": 7602, "at": [573.5, 368.0], "yaw": 1.5708, "does": "waits", "from": 5 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["osric"], "text": "Talk to Osric.",
+      "lines": [
+        "Osric: Item one hundred and fourteen. Umbrella, black. Nobody has ever asked for it.",
+        "Remy: And the note?",
+        "Osric: \"I wait where one must declare everything, except the one thing.\" It's a riddle.",
+        "Osric: I've filled in a form for it. Under \"purpose\" I've written: please find out.",
+        "Remy: Where was the umbrella found?",
+        "Osric: On line twenty. They were all found on line twenty, now that you ask."
+      ] },
+    { "goal": "take", "thing": "a second umbrella", "at": [292.0, 303.0], "seconds": 4.0, "radius": 3.0, "unmarked": true,
+      "text": "Find the second note: at the stop of line 20 \"where one must declare everything\".",
+      "says": ["Osric: Customs, I'd say. One declares things at customs. But I don't hold with riddles."] },
+    { "goal": "take", "thing": "a third umbrella", "at": [227.0, 369.0], "seconds": 4.0, "radius": 3.0, "unmarked": true,
+      "text": "Find the third: \"I hold a ship in any storm. I'd hold you, too. I have a street.\"",
+      "says": [
+        "Remy: It says: \"I hold a ship in any storm. I'd hold you, too.\"",
+        "Osric: An anchor. Line twenty stops at Anchor Street. ... Why is it warm in here?"
+      ] },
+    { "goal": "go", "to": [574.0, 366.5], "radius": 6.0, "unmarked": true,
+      "text": "Go where the last note says: \"The last stop before the water. I'll be there on Fridays.\"",
+      "says": [
+        "Remy: \"The last stop before the water. I'll be there on Fridays.\"",
+        "Osric: Quayside. ... Remy. Today is a Friday. It's always a Friday, once a week."
+      ] },
+    { "goal": "talk", "with": ["winifred"], "radius": 7.0, "text": "Talk to the lady with the umbrella.",
+      "lines": [
+        "Winifred: Three black umbrellas under one arm. So he's sent somebody else.",
+        "Remy: You wrote the notes?",
+        "Winifred: I drove the twenty. Every Friday I lost an umbrella, so I could go and ask for it.",
+        "Winifred: He'd write down my name, look up and say: \"Sign here.\" Three years! I ran out.",
+        "Remy: He never looked in the handle.",
+        "Winifred: He looked at the label. It was always a very neat label."
+      ] },
+    { "goal": "talk", "with": ["osric_b", "winifred"], "radius": 8.0, "text": "Osric has come. He closed the counter.",
+      "lines": [
+        "Osric: Miss Ashe. Line twenty. Eleven umbrellas, four gloves, and a hat with a cherry.",
+        "Winifred: You remember.",
+        "Osric: I remember everything that was lost. It's what was meant that I'm not good at.",
+        "Winifred: It looks like rain, Osric.",
+        "Osric: ... I happen to have a hundred and fourteen umbrellas."
+      ] }
+  ],
+  "thanks": "$n. I've closed item one hundred and fourteen. Under \"collected by\" I've written: the owner. My hand shook. You can see it.",
+  "news": { "low-tide": "The buses' lost property counter was closed on Friday afternoon, for the first time in thirty years. The sign said: found." }
+}

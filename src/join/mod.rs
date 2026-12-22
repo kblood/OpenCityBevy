@@ -20,12 +20,13 @@ pub mod citylife;
 pub mod copter;
 pub mod den;
 pub mod encounters;
+pub mod errands;
 pub mod estate;
 pub mod farm;
 pub mod fight;
 pub mod finds;
-pub mod horses;
 pub mod gators;
+pub mod horses;
 pub mod hunting;
 pub mod leisure;
 #[cfg(test)]
@@ -142,6 +143,7 @@ impl Plugin for JoinPlugin {
             .init_resource::<solids::Dark>();
         app.add_plugins(workshop::WorkshopJoin);
         app.add_plugins(citylife::CitylifeJoin);
+        app.add_plugins(errands::ErrandsJoin);
         app.add_plugins(wardrobe::WardrobeJoin);
         app.add_plugins(tactics::TacticsJoin);
         app.add_plugins(horses::HorsesJoin);
