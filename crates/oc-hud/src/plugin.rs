@@ -616,7 +616,8 @@ fn remember(mut saving: MessageReader<Saving>, mut restored: MessageReader<Resto
     if restored.read().count() > 0 {
         hud.tips = parts.0.get("hud").map_or(Tips::default(), Tips::from_json);
         (hud.feed, hud.gps) = Default::default();
-        (hud.pains.clear(), hud.arrested) = ((), 0.0);
+        hud.pains.clear();
+        hud.arrested = 0.0;
     }
 }
 
