@@ -171,6 +171,32 @@ fn a_car_takes_the_lamp_down_and_a_repair_makes_it_whole() {
     assert!(damage.dents.is_empty() && damage.version > 0 && app.world().get::<Vehicle>(id).unwrap().shape == 1.0);
 }
 
+/// Entity numbers are used again, last freed first. Taken away in a random order, the loose parts would make the next people
+/// others in every run.
+#[test]
+fn loose_parts_go_in_the_same_order_in_every_run() {
+    let next = || {
+        let (mut app, player) = game();
+        for i in 0..8 {
+            let at = Vec3::new(i as f32 * 0.9 - 3.1, 0.0, 20.0);
+            app.world_mut().write_message(AddBreakable { kind: crate::smash::Kind::Bin, at, yaw: 0.0 });
+        }
+        run(&mut app, 0.2);
+        app.world_mut().write_message(Blast { at: Vec3::new(0.0, 0.5, 18.0), by: Some(player), size: 1.0 });
+        run(&mut app, 10.0);
+        let parts: Vec<Entity> = app.world_mut().query_filtered::<Entity, With<Debris>>().iter(app.world()).collect();
+        assert_eq!(parts.len(), 8);
+        app.world_mut().get_mut::<Body>(player).unwrap().at = Vec3::new(0.0, 0.0, -300.0);
+        app.world_mut().resource_mut::<View>().eye = Vec3::new(0.0, 2.0, -304.0);
+        run(&mut app, 4.0);
+        assert_eq!(app.world_mut().query::<&Debris>().iter(app.world()).count(), 0, "all mended");
+        let next: Vec<Entity> = (0..8).map(|_| person(&mut app, Role::Civilian, Vec3::ZERO)).collect();
+        assert!(next.iter().all(|n| parts.iter().any(|p| p.index() == n.index())), "{next:?} after {parts:?}");
+        next
+    };
+    assert_eq!(next(), next());
+}
+
 #[test]
 fn traffic_pushes_a_fallen_lamp_out_of_its_way() {
     let (mut app, player) = game();
