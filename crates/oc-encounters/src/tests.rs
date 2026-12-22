@@ -312,6 +312,16 @@ fn whoever_does_nothing_loses_nothing_and_it_ends() {
 }
 
 #[test]
+fn a_driver_may_go_the_long_way_round() {
+    for (by_car, off, stays) in [(false, 190.0, true), (false, 260.0, false), (true, 260.0, true), (true, 340.0, false)] {
+        let mut toy = Toy::new(Tale::Racer, by_car, 2);
+        toy.hero.at = toy.people[0].at + Vec2::Y * off;
+        toy.wait(3.0);
+        assert_eq!(toy.show.end.is_none(), stays, "by car {by_car}, {off} m away");
+    }
+}
+
+#[test]
 fn who_has_done_nothing_does_not_stay_to_be_hurt() {
     let play = |seed| {
         let mut toy = Toy::new(Tale::Busker, false, seed);
