@@ -1,0 +1,40 @@
+# Every kind of room by day and at dusk, the ceiling, rain at the windows, and a lit shop from the street.
+title off
+guard
+weather clear
+hour 12
+put 89.97 0.23 146.90 0
+wait 0.8
+turn 0 0.12
+wait 0.7
+shot 05-bank-day
+put -485.53 0.22 -553.89 -30
+wait 0.8
+turn -30 0.12
+wait 0.7
+shot 16-fuel-day
+put -381.77 0.22 -171.46 180
+wait 0.8
+turn 180 0.12
+wait 0.7
+shot 20-motel-day
+put 404.46 0.23 35.75 0
+wait 0.8
+turn 0 0.12
+wait 0.7
+shot 21-flats-day
+put 492.13 0.23 34.15 0
+wait 0.8
+turn 0 0.12
+wait 0.7
+shot 22-tower-day
+put 492.13 0.23 36.75 0
+wait 0.8
+turn 0 0.12
+wait 0.7
+shot 23-tower-hall-day
+put 495.5 0.23 40.6 180
+wait 0.8
+turn 180 0.12
+wait 0.7
+shot 24-tower-out-day
