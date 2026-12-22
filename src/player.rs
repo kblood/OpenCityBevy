@@ -5,7 +5,7 @@ use crate::{
     collide::{World, stay_in_world},
 };
 use bevy::{
-    math::{Quat, Vec2, Vec3},
+    math::{Vec2, Vec3},
     prelude::Component,
 };
 
@@ -170,98 +170,6 @@ impl Walker {
         self.air += (if self.grounded { 0.0 } else { 1.0 } - self.air) * (1.0 - (-14.0 * dt).exp());
         let length = 0.66 + 0.42 * (speed / RUN).min(1.0);
         self.phase = (self.phase + speed / length * std::f32::consts::PI * dt * 0.82) % std::f32::consts::TAU;
-    }
-}
-
-/// The body's joints, parents first.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Part {
-    Hips,
-    Chest,
-    Head,
-    ArmL,
-    ArmR,
-    ForearmL,
-    ForearmR,
-    ThighL,
-    ThighR,
-    ShinL,
-    ShinR,
-}
-
-impl Part {
-    pub const ALL: [Part; 11] = [
-        Part::Hips,
-        Part::Chest,
-        Part::Head,
-        Part::ArmL,
-        Part::ArmR,
-        Part::ForearmL,
-        Part::ForearmR,
-        Part::ThighL,
-        Part::ThighR,
-        Part::ShinL,
-        Part::ShinR,
-    ];
-
-    pub fn parent(self) -> Option<Part> {
-        Some(match self {
-            Part::Hips => return None,
-            Part::Chest | Part::ThighL | Part::ThighR => Part::Hips,
-            Part::Head | Part::ArmL | Part::ArmR => Part::Chest,
-            Part::ForearmL => Part::ArmL,
-            Part::ForearmR => Part::ArmR,
-            Part::ShinL => Part::ThighL,
-            Part::ShinR => Part::ThighR,
-        })
-    }
-
-    /// The joint's place in its parent.
-    pub fn joint(self) -> Vec3 {
-        match self {
-            Part::Hips => Vec3::new(0.0, 0.92, 0.0),
-            Part::Chest => Vec3::new(0.0, 0.1, 0.0),
-            Part::Head => Vec3::new(0.0, 0.46, 0.0),
-            Part::ArmL => Vec3::new(0.215, 0.4, 0.0),
-            Part::ArmR => Vec3::new(-0.215, 0.4, 0.0),
-            Part::ForearmL | Part::ForearmR => Vec3::new(0.0, -0.28, 0.0),
-            Part::ThighL => Vec3::new(0.095, -0.02, 0.0),
-            Part::ThighR => Vec3::new(-0.095, -0.02, 0.0),
-            Part::ShinL | Part::ShinR => Vec3::new(0.0, -0.43, 0.0),
-        }
-    }
-
-    /// The joint's turn for a pose. Positive x-rotation swings a hanging limb back.
-    pub fn pose(self, walker: &Walker, time: f32) -> (Vec3, Quat) {
-        let (s, air) = (walker.stride, walker.air);
-        let moving = (s * 6.0).min(1.0);
-        let swing = (0.36 + 0.5 * s) * moving * (1.0 - air);
-        let side = match self {
-            Part::ArmL | Part::ForearmL | Part::ThighL | Part::ShinL => 1.0,
-            _ => -1.0,
-        };
-        let wave = (walker.phase + if side > 0.0 { 0.0 } else { std::f32::consts::PI }).sin();
-        let lag = (walker.phase + if side > 0.0 { 0.0 } else { std::f32::consts::PI } + 1.15).sin();
-        let breath = (time * 1.7).sin();
-        let x = Quat::from_rotation_x;
-        let turn = match self {
-            Part::Hips => Quat::from_rotation_y(walker.phase.sin() * 0.1 * moving),
-            Part::Chest => {
-                x(0.02 + 0.17 * s * s + 0.012 * breath * (1.0 - moving)) * Quat::from_rotation_y(-walker.phase.sin() * 0.2 * moving)
-            }
-            Part::Head => x(-0.1 * s * s) * Quat::from_rotation_y(walker.phase.sin() * 0.1 * moving),
-            Part::ThighL | Part::ThighR => x(-wave * swing - air * if side > 0.0 { 0.85 } else { 0.1 }),
-            Part::ShinL | Part::ShinR => {
-                x((0.12 + (0.35 + 0.85 * s) * lag.max(0.0)) * moving * (1.0 - air) + air * if side > 0.0 { 1.1 } else { 0.5 })
-            }
-            Part::ArmL | Part::ArmR => x(wave * swing * 0.85 - air * 0.5) * Quat::from_rotation_z(side * (0.07 + 0.35 * air)),
-            Part::ForearmL | Part::ForearmR => x(-(0.14 + 1.15 * s * s * moving + 0.5 * air)),
-        };
-        let mut place = self.joint();
-        if self == Part::Hips {
-            place.y += (walker.phase * 2.0).cos() * 0.022 * moving * (0.5 + s) - 0.03 * s - 0.004 * (1.0 - breath) * (1.0 - moving);
-        }
-        (place, turn)
     }
 }
 

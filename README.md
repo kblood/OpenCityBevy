@@ -81,7 +81,7 @@ This makes a folder that runs by double-click, with no Rust and no Visual C++ pa
 | `src/core.rs` | the order of a frame, the contract's requests, parked cars, the player's wishes |
 | `src/doors.rs` | getting in, pulling a driver out, getting out, diving out |
 | `src/citymesh.rs` | merges the city into chunk meshes and bakes the ground shadows and lamp light |
-| `src/look.rs`, `assets/shaders/retro.wesl` | the look: small textures, light, fog, dithering |
+| `src/look.rs`, `assets/sky/retro.wesl` | the look: small textures, light, fog, dithering |
 | `src/game.rs` | loading, the camera, what the program knows of its player |
 | `src/stage.rs`, `src/input.rs`, `src/hud.rs` | drawing, keys and gamepad, the text |
 | `src/systems.rs` | adds the plugin of every system |

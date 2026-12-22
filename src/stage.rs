@@ -1,56 +1,46 @@
-//! Everything on the screen that core draws: the small picture and its plate, the city, the cars, and simple stand-ins for people,
-//! sky and text until their own systems take over ([`Fallbacks`]). Nothing here changes the rules.
+//! Everything on the screen that core draws: the small picture and the plate it lies on, the city, the cars. People, sky and the
+//! HUD come from their own systems and meet here. Nothing here changes the rules.
 
 use crate::{
-    car::{Car, Model},
+    car::Car,
     citymesh,
     core::{Built, Fleet},
-    game::{Arrived, CARS, Game, Loader, PICTURES},
-    hud::{self, Canvas, Shown},
-    input::{self, Controls},
+    game::{Arrived, CARS, Game, Loader, car_file},
+    join::shapes::ShapesPlugin,
     look::*,
-    player::{Part, Walker},
     window_check::FreeMouse,
 };
 use bevy::{
-    asset::RenderAssetUsages,
     camera::RenderTarget,
     camera::primitives::Aabb,
     camera::visibility::{NoAutoAabb, NoFrustumCulling},
     core_pipeline::tonemapping::{DebandDither, Tonemapping},
     image::ImageSampler,
+    input::{
+        ButtonState,
+        keyboard::{Key, KeyboardInput},
+    },
     mesh::MeshTag,
     prelude::*,
-    render::render_resource::{Extent3d, TextureDimension, TextureFormat},
+    render::render_resource::TextureFormat,
     window::{CursorGrabMode, CursorOptions, MonitorSelection, PrimaryWindow, WindowFocused, WindowMode},
 };
-use oc_contract::{Act, Body, Clock, Dead, Focus, Keeper, Notice, Person, Phase, Player, Pressed, Prompt, Seated, Vehicle, View};
+use oc_contract::{Clock, Focus, Keeper, Phase, Pressed, Vehicle, View};
+use oc_figures::wants::FigureMesh;
+use oc_hud::{
+    settings::PICTURES,
+    wants::{HudPicture, Loading, Settings},
+};
+use oc_police::wants::Helicopter;
+use oc_sky::{look::ROWS, wants as sky};
+use oc_vehicles::{damage::Damage, dent::dent};
 use std::path::PathBuf;
 
-const DETAIL_DISTANCE: f32 = 125.0;
-/// Wheels turn and stand-in figures walk only this near the camera.
+pub const DETAIL_DISTANCE: f32 = 125.0;
+/// Wheels turn only this near the camera, and dents show.
 const WHEELS: f32 = 70.0;
-const FIGURES: f32 = 90.0;
-
-/// What core still does itself because the system for it is not in the program. Switched off one by one as they join.
-#[derive(Resource, Clone, Copy, Debug)]
-pub struct Fallbacks {
-    /// Keys into `Pressed`, and the pause key.
-    pub keys: bool,
-    pub hud: bool,
-    pub figures: bool,
-    /// Day, dusk and night on a key.
-    pub sky: bool,
-}
-impl Default for Fallbacks {
-    fn default() -> Self {
-        Fallbacks { keys: true, hud: true, figures: true, sky: true }
-    }
-}
-
-/// The chosen row of the stand-in pause menu.
-#[derive(Resource, Default)]
-pub struct PauseMenu(pub usize);
+/// From this level of the street lamps on, driven cars have their lights on.
+const DARK: f32 = 0.35;
 
 /// Where the finished picture goes: the window, or an image in the smoke run.
 #[derive(Resource, Clone)]
@@ -63,9 +53,6 @@ pub struct Output {
 pub struct Stage {
     pub retro: Handle<Retro>,
     scene: Handle<Image>,
-    hud: Handle<Image>,
-    canvas: Canvas,
-    shown: Option<Shown>,
     built: (UVec2, usize),
     pub picture: UVec2,
     pub scale: u32,
@@ -77,12 +64,14 @@ pub struct SceneCamera;
 struct ScenePlate;
 #[derive(Component)]
 struct HudPlate;
-#[derive(Component)]
-struct Dome;
+/// A piece of the city that is drawn while the camera is near enough.
 #[derive(Component)]
 pub struct Patch {
-    centre: Vec2,
-    detail: bool,
+    pub centre: Vec2,
+    /// Only seen from the street in front of it.
+    pub detail: bool,
+    /// Broken just now.
+    pub gone: bool,
 }
 
 /// The pieces a car is drawn from, as its children.
@@ -91,24 +80,20 @@ struct CarParts {
     body: Entity,
     wheels: [Entity; 4],
     blob: Entity,
-}
-/// The pieces of a stand-in figure.
-#[derive(Component)]
-struct Figure {
-    limbs: [Entity; 11],
-    blob: Entity,
+    /// The version of the damage the body shows.
+    worn: u32,
 }
 #[derive(Component)]
 struct Piece;
 
-type Drawn = (Mesh3d, MeshMaterial3d<Retro>, Aabb, NoAutoAabb);
+/// What an entity needs to be drawn with the game's one material.
+pub type Drawn = (Mesh3d, MeshMaterial3d<Retro>, Aabb, NoAutoAabb);
 
 #[derive(Resource)]
 struct Pieces {
     bodies: Vec<Drawn>,
     /// Right and left side.
     wheels: Vec<[Drawn; 2]>,
-    limbs: Vec<Drawn>,
     blob: Drawn,
 }
 
@@ -118,68 +103,10 @@ fn blank(size: UVec2, format: TextureFormat) -> Image {
     image
 }
 
-fn hud_image(canvas: &Canvas) -> Image {
-    let size = Extent3d { width: canvas.width as u32, height: canvas.height as u32, depth_or_array_layers: 1 };
-    let mut image = Image::new(
-        size,
-        TextureDimension::D2,
-        canvas.dots.clone(),
-        TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::RENDER_WORLD | RenderAssetUsages::MAIN_WORLD,
-    );
-    image.sampler = ImageSampler::nearest();
-    image
-}
-
-fn part_mesh(part: Part) -> (Mesh, Aabb) {
-    let mut b = Builder::default();
-    let p = |hex: u32| Paint::new(hex, Layer::Plain);
-    let (jacket, stripe, shirt, skin, hair, jeans, shoe, sole) =
-        (p(0xd98a2b), p(0xe9e2cf), p(0x2f4b57), p(0xc98f6b), p(0x3a2a22), p(0x35496b), p(0x2a2b30), p(0xd8d4c8));
-    let v = Vec3::new;
-    let s = Vec2::new;
-    match part {
-        Part::Hips => {
-            b.taper(v(0.0, -0.1, 0.0), s(0.29, 0.2), s(0.31, 0.21), 0.14, 0.0, jeans);
-            b.taper(v(0.0, 0.03, 0.0), s(0.32, 0.22), s(0.32, 0.22), 0.05, 0.0, shoe);
-        }
-        Part::Chest => {
-            b.taper(v(0.0, -0.05, 0.0), s(0.34, 0.24), s(0.40, 0.26), 0.3, 0.0, jacket);
-            b.taper(v(0.0, 0.25, 0.0), s(0.40, 0.26), s(0.30, 0.19), 0.17, 0.0, jacket);
-            b.taper(v(0.0, 0.14, 0.0), s(0.392, 0.262), s(0.402, 0.266), 0.05, 0.0, stripe);
-            b.taper(v(0.0, 0.02, 0.118), s(0.09, 0.03), s(0.13, 0.03), 0.34, -0.02, shirt);
-            b.taper(v(0.0, 0.41, 0.0), s(0.12, 0.12), s(0.11, 0.11), 0.07, 0.0, skin);
-        }
-        Part::Head => {
-            b.taper(v(0.0, 0.0, 0.015), s(0.13, 0.15), s(0.18, 0.2), 0.12, 0.0, skin);
-            b.taper(v(0.0, 0.12, 0.015), s(0.18, 0.2), s(0.17, 0.17), 0.1, -0.005, skin);
-            b.taper(v(0.0, 0.17, -0.012), s(0.2, 0.225), s(0.14, 0.15), 0.1, -0.01, hair);
-            b.taper(v(0.0, 0.04, -0.075), s(0.17, 0.07), s(0.2, 0.09), 0.15, 0.0, hair);
-            b.taper(v(0.0, 0.085, 0.115), s(0.035, 0.03), s(0.025, 0.02), 0.05, -0.005, skin);
-            for x in [-0.043, 0.043] {
-                b.block(v(x, 0.137, 0.114), v(0.032, 0.022, 0.012), p(0x17181c));
-            }
-        }
-        Part::ArmL | Part::ArmR => b.taper(v(0.0, -0.3, 0.0), s(0.095, 0.105), s(0.125, 0.135), 0.33, 0.0, jacket),
-        Part::ForearmL | Part::ForearmR => {
-            b.taper(v(0.0, -0.21, 0.0), s(0.08, 0.085), s(0.095, 0.105), 0.23, 0.0, jacket);
-            b.taper(v(0.0, -0.225, 0.0), s(0.086, 0.092), s(0.086, 0.092), 0.03, 0.0, stripe);
-            b.taper(v(0.0, -0.32, 0.008), s(0.06, 0.075), s(0.07, 0.08), 0.1, 0.0, skin);
-        }
-        Part::ThighL | Part::ThighR => b.taper(v(0.0, -0.45, 0.0), s(0.125, 0.135), s(0.155, 0.18), 0.48, 0.0, jeans),
-        Part::ShinL | Part::ShinR => {
-            b.taper(v(0.0, -0.4, 0.0), s(0.1, 0.11), s(0.12, 0.13), 0.42, 0.0, jeans);
-            b.taper(v(0.0, -0.455, 0.045), s(0.1, 0.26), s(0.095, 0.16), 0.075, -0.04, shoe);
-            b.taper(v(0.0, -0.47, 0.045), s(0.105, 0.27), s(0.105, 0.27), 0.02, 0.0, sole);
-        }
-    }
-    b.finish()
-}
-
-fn car_mesh(model: &Model, skin: usize) -> (Mesh, Aabb) {
+fn car_mesh(vertices: &[[f32; 8]], skin: usize) -> (Mesh, Aabb) {
     let mut b = Builder::default();
     let paint = Paint { colour: [255; 3], code: CAR, layer: Layer::Cars as u8 + skin as u8 };
-    for t in model.vertices.chunks_exact(3) {
+    for t in vertices.chunks_exact(3) {
         let at = |i: usize| Vec3::new(t[i][0], t[i][1], t[i][2]);
         let uv = |i: usize| Vec2::new(t[i][6], t[i][7]);
         b.triangle([at(0), at(1), at(2)], [uv(0), uv(1), uv(2)], paint);
@@ -240,13 +167,13 @@ fn setup(
     at: Res<AssetsAt>,
     output: Res<Output>,
     fleet: Res<Fleet>,
+    hud: Res<HudPicture>,
     mut images: ResMut<Assets<Image>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<Retro>>,
     mut exit: MessageWriter<AppExit>,
 ) {
-    let read = CARS.iter().map(|id| read_skin(&at.0.join(format!("cars/{id}.png")))).collect::<Result<Vec<_>, _>>();
-    let skin_data = match read {
+    let skin_data = match CARS.iter().map(|id| read_skin(&car_file(&at.0, id, "png"))).collect::<Result<Vec<_>, _>>() {
         Ok(all) => all,
         Err(e) => {
             error!("{e}");
@@ -255,21 +182,19 @@ fn setup(
         }
     };
     let retro = materials.add(Retro {
-        look: hour(0.0),
+        look: Look::default(),
         skins: images.add(skins(&skin_data)),
         baked: images.add(citymesh::bake_image(vec![0; 2 * 4 * 4], 4)),
     });
     let mut add = |(mesh, bounds): (Mesh, Aabb)| (Mesh3d(meshes.add(mesh)), MeshMaterial3d(retro.clone()), bounds, NoAutoAabb);
 
-    // The sky's dome and the land and water beyond the city.
-    commands.spawn((add(citymesh::dome()), NoFrustumCulling, Dome));
+    // The land and water beyond the city.
     commands.spawn((add(citymesh::surroundings()), NoFrustumCulling));
 
     let models = &fleet.models;
     commands.insert_resource(Pieces {
-        bodies: models.iter().enumerate().map(|(i, m)| add(car_mesh(m, i))).collect(),
+        bodies: models.iter().enumerate().map(|(i, m)| add(car_mesh(&m.vertices, i))).collect(),
         wheels: models.iter().map(|m| [add(wheel_mesh(m.wheel_radius, -1.0)), add(wheel_mesh(m.wheel_radius, 1.0))]).collect(),
-        limbs: Part::ALL.iter().map(|p| add(part_mesh(*p))).collect(),
         blob: add(blob_mesh()),
     });
 
@@ -285,8 +210,6 @@ fn setup(
         DebandDither::Disabled,
         SceneCamera,
     ));
-    let canvas = Canvas::new(640, 360);
-    let hud = images.add(hud_image(&canvas));
     let mut plate = commands.spawn((
         Camera2d,
         Camera { order: 1, clear_color: ClearColorConfig::Custom(Color::BLACK), ..default() },
@@ -298,17 +221,8 @@ fn setup(
         plate.insert(RenderTarget::Image(image.clone().into()));
     }
     commands.spawn((Sprite::from_image(scene.clone()), Transform::from_xyz(0.0, 0.0, 0.0), ScenePlate));
-    commands.spawn((Sprite::from_image(hud.clone()), Transform::from_xyz(0.0, 0.0, 5.0), HudPlate));
-    commands.insert_resource(Stage {
-        retro,
-        scene,
-        hud,
-        canvas,
-        shown: None,
-        built: (UVec2::ZERO, 9),
-        picture: UVec2::new(320, 180),
-        scale: 4,
-    });
+    commands.spawn((Sprite::from_image(hud.image.clone()), Transform::from_xyz(0.0, 0.0, 5.0), HudPlate));
+    commands.insert_resource(Stage { retro, scene, built: (UVec2::ZERO, 9), picture: UVec2::new(320, 180), scale: 4 });
 }
 
 /// Puts the finished parts of the city on the graphics card, a few a frame.
@@ -343,67 +257,44 @@ fn take_city(
             NoAutoAabb,
             MeshTag::new(if chunk.detail { TAG_DETAIL } else { 0 }),
             Visibility::Hidden,
-            Patch { centre: chunk.centre, detail: chunk.detail },
+            Patch { centre: chunk.centre, detail: chunk.detail, gone: false },
         ));
     }
 }
 
-/// Day, dusk and night on a key, with a short fade.
-fn stand_in_sky(
-    controls: Res<Controls>,
-    time: Res<Time>,
-    mut game: ResMut<Game>,
-    mut clock: ResMut<Clock>,
-    mut notice: MessageWriter<Notice>,
-) {
-    if controls.hour && game.ready {
-        game.hour = (game.hour + 1) % HOURS.len();
-        notice.write(Notice { text: HOURS[game.hour].into(), big: false });
-    }
-    let dt = time.delta_secs().min(0.1);
-    let towards = game.hour as f32 - game.hour_now;
-    // Day follows night by jumping back.
-    game.hour_now = if towards < -1.5 { game.hour as f32 } else { game.hour_now + towards.clamp(-dt * 1.2, dt * 1.2) };
-    clock.hour = [13.0, 19.5, 23.0][game.hour];
-}
-
-/// The pause key and the stand-in menu's keys.
-fn stand_in_pause(
-    controls: Res<Controls>,
-    game: Res<Game>,
-    mut pressed: ResMut<Pressed>,
-    mut menu: ResMut<PauseMenu>,
-    mut exit: MessageWriter<AppExit>,
-) {
-    if !game.ready {
-        return;
-    }
-    if controls.pause {
-        pressed.focus = if pressed.focus == Focus::Paused { Focus::Game } else { Focus::Paused };
-        menu.0 = 0;
-    } else if pressed.focus == Focus::Paused {
-        if controls.up || controls.down {
-            menu.0 = 1 - menu.0.min(1);
-        }
-        if controls.confirm {
-            if menu.0 == 1 {
-                exit.write(AppExit::Success);
-            }
-            pressed.focus = Focus::Game;
-            // The key that chose "resume" must not also make the player jump.
-            pressed.just.clear();
-        }
+/// The HUD shows its loading screen until everything is on the graphics card.
+fn show_loading(game: Res<Game>, loader: Res<Loader>, mut loading: ResMut<Loading>) {
+    let now = if game.ready { 1.0 } else { (loader.percent() as f32 / 100.0).min(0.99) };
+    if loading.0 != now {
+        loading.0 = now;
     }
 }
 
+/// The crowd and the player are two meshes that the figures fill; they wear the city's material.
+fn clothe(mut commands: Commands, stage: Res<Stage>, figures: Query<Entity, (With<FigureMesh>, Without<MeshMaterial3d<Retro>>)>) {
+    for e in &figures {
+        commands.entity(e).insert(MeshMaterial3d(stage.retro.clone()));
+    }
+}
+
+/// Whether a car has its lamps on. The player's own key turns round what the dark decides.
+fn lit(vehicle: &Vehicle, players: bool, driven: bool, dark: bool) -> bool {
+    if players { vehicle.lights != dark } else { vehicle.lights || driven && dark }
+}
+
+/// The light of the hour and the weather, the headlamps, and which pieces of the city are near enough.
 fn show_world(
     game: Res<Game>,
     clock: Res<Clock>,
     fleet: Res<Fleet>,
     stage: Res<Stage>,
+    light: Res<sky::Light>,
+    settings: Res<Settings>,
+    mut picture: ResMut<sky::Picture>,
     mut materials: ResMut<Assets<Retro>>,
     mut camera: Single<(&mut Transform, &mut Projection), With<SceneCamera>>,
-    mut dome: Single<&mut Transform, (With<Dome>, Without<SceneCamera>)>,
+    cars: Query<&Vehicle>,
+    helicopters: Query<&Helicopter>,
     mut patches: Query<(&Patch, &mut Visibility)>,
 ) {
     let eye = game.eye_transform();
@@ -411,28 +302,37 @@ fn show_world(
     if let Projection::Perspective(p) = &mut *camera.1 {
         p.fov = game.eye.fov;
     }
-    dome.translation = eye.translation;
 
-    let mut look = hour(game.hour_now);
-    look.ambient_up.w = clock.seconds as f32;
-    look.ambient_down.w = game.dither as u8 as f32;
-    look.grid = Vec4::new(stage.picture.x as f32, stage.picture.y as f32, [0.0, 1.0, 0.4][game.snap], DETAIL_DISTANCE);
-    if let Some(i) = game.driving.filter(|_| game.hour_now > 0.4) {
-        let v = &game.vehicles[i];
+    let snap = if settings.calm { 0.0 } else { [0.0, 1.0, 0.4][settings.wobble.min(2)] };
+    let size = stage.picture.as_vec2();
+    picture.set_if_neq(sky::Picture { size, snap, dither: settings.dither });
+    let mut rows = light.block();
+    rows[2].w = clock.seconds as f32;
+    rows[3].w = settings.dither as u8 as f32;
+    rows[6] = Vec4::new(size.x, size.y, snap, DETAIL_DISTANCE);
+    let dark = light.look.lamps > DARK;
+    if let Some(v) = game.driving.map(|i| &game.vehicles[i])
+        && cars.get(v.entity).is_ok_and(|vehicle| lit(vehicle, true, true, dark))
+    {
         let turn = v.car.rotation();
         let nose = v.car.position + turn * Vec3::new(0.0, 0.7, fleet.models[v.model].z[1]);
-        look.beam = nose.extend((game.hour_now - 0.4).min(1.0));
-        look.beam_dir = (turn * Vec3::new(0.0, -0.10, 1.0)).normalize().extend(0.0);
+        rows[7] = nose.extend(light.look.lamps.max(0.25));
+        rows[8] = (turn * Vec3::new(0.0, -0.10, 1.0)).normalize().extend(0.0);
     }
-    let far = look.fog.w;
+    if let Some(h) = helicopters.iter().find(|h| h.lit) {
+        // The last of the sky's spots of light is lent to the searchlight.
+        let last = ROWS + 2 * (sky::SPOTS - 1);
+        rows[last] = (h.beam + Vec3::Y * 2.5).extend(11.0);
+        rows[last + 1] = Vec4::new(1.0, 1.0, 0.92, 0.0) * (0.25 + 1.3 * light.look.night);
+    }
     if let Some(mut m) = materials.get_mut(&stage.retro) {
-        m.look = look;
+        m.look.rows = rows;
     }
     let at = Vec2::new(eye.translation.x, eye.translation.z);
     for (patch, mut visible) in &mut patches {
         // Buildings lean out of their chunk by up to half their size.
-        let reach = if patch.detail { DETAIL_DISTANCE + 46.0 } else { far + 75.0 };
-        let want = if patch.centre.distance(at) < reach { Visibility::Visible } else { Visibility::Hidden };
+        let reach = if patch.detail { DETAIL_DISTANCE + 46.0 } else { light.look.fog_end + 75.0 };
+        let want = if !patch.gone && patch.centre.distance(at) < reach { Visibility::Visible } else { Visibility::Hidden };
         visible.set_if_neq(want);
     }
 }
@@ -446,9 +346,40 @@ fn dress_cars(mut commands: Commands, pieces: Res<Pieces>, fleet: Res<Fleet>, ca
             body: piece(&pieces.bodies[built.model], TAG_TINT | vehicle.paint),
             wheels: model.wheels.map(|place| piece(&pieces.wheels[built.model][(place[0] > 0.0) as usize], TAG_TINT | 0xffffff)),
             blob: piece(&pieces.blob, 0),
+            worn: 0,
         };
         commands.entity(entity).try_insert(parts);
     }
+}
+
+/// Crumples the bodies that were hit, at most two a frame.
+fn dent_cars(
+    mut commands: Commands,
+    view: Res<View>,
+    fleet: Res<Fleet>,
+    stage: Res<Stage>,
+    pieces: Res<Pieces>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut cars: Query<(&Car, &Built, &Damage, &mut CarParts)>,
+) {
+    let near = |c: &Car| c.position.distance_squared(view.eye) < WHEELS * WHEELS;
+    for (_, built, damage, mut parts) in cars.iter_mut().filter(|(car, _, d, p)| d.version != p.worn && near(car)).take(2) {
+        parts.worn = damage.version;
+        let model = &fleet.models[built.model];
+        let drawn = if damage.dents.is_empty() {
+            pieces.bodies[built.model].clone()
+        } else {
+            let (mesh, bounds) = car_mesh(&dent(&model.vertices, &damage.dents, Vec3::from(model.size)), built.model);
+            (Mesh3d(meshes.add(mesh)), MeshMaterial3d(stage.retro.clone()), bounds, NoAutoAabb)
+        };
+        commands.entity(parts.body).try_insert(drawn);
+    }
+}
+
+/// Paint under soot, 0 to 1.
+fn sooty(paint: u32, soot: f32) -> u32 {
+    let mix = |shift: u32| (((paint >> shift & 0xff) as f32 * (1.0 - soot) + 26.0 * soot) as u32) << shift;
+    mix(16) | mix(8) | mix(0)
 }
 
 type PieceRow = (&'static mut Transform, &'static mut MeshTag, &'static mut Visibility);
@@ -457,12 +388,13 @@ fn show_cars(
     game: Res<Game>,
     view: Res<View>,
     fleet: Res<Fleet>,
-    mut cars: Query<(Entity, Ref<Car>, &Built, &Vehicle, Ref<CarParts>, &mut Visibility), Without<Piece>>,
+    light: Res<sky::Light>,
+    mut cars: Query<(Entity, Ref<Car>, &Built, &Vehicle, Ref<CarParts>, Option<&Damage>, &mut Visibility), Without<Piece>>,
     mut pieces: Query<PieceRow, With<Piece>>,
 ) {
-    let night = game.hour_now > 0.4;
-    let fog = hour(game.hour_now).fog.w + 10.0;
-    for (entity, car, built, vehicle, parts, mut visible) in &mut cars {
+    let dark = light.look.lamps > DARK;
+    let fog = light.look.fog_end + 10.0;
+    for (entity, car, built, vehicle, parts, damage, mut visible) in &mut cars {
         let distance = car.position.distance(view.eye);
         if distance > fog {
             visible.set_if_neq(Visibility::Hidden);
@@ -472,11 +404,14 @@ fn show_cars(
         let model = &fleet.models[built.model];
         let middle = (model.z[0] + model.z[1]) / 2.0;
         let driven = game.at_wheel == Some(entity) || vehicle.keeper != Keeper::Nobody && vehicle.seats[0].is_some();
-        let lamps = if vehicle.lights || driven && night { TAG_LAMPS } else { 0 };
+        let players = game.at_wheel == Some(entity);
+        let broken = damage.is_some_and(|d| d.lamps == [true; 4]);
+        let lamps = if lit(vehicle, players, driven, dark) && !broken { TAG_LAMPS } else { 0 };
+        let paint = damage.map_or(vehicle.paint, |d| sooty(vehicle.paint, d.soot()));
         let brake = if driven && car.braking { TAG_BRAKE } else { 0 };
         let moved = car.is_changed() || parts.is_added();
         if let Ok((mut at, mut tag, _)) = pieces.get_mut(parts.body) {
-            tag.set_if_neq(MeshTag::new(TAG_TINT | vehicle.paint & 0xff_ffff | lamps | brake));
+            tag.set_if_neq(MeshTag::new(TAG_TINT | paint & 0xff_ffff | lamps | brake));
             if moved {
                 // The parent stands level; the body leans on it.
                 *at = Transform::from_xyz(0.0, 0.0, -middle).with_rotation(Quat::from_rotation_y(-car.yaw) * car.rotation());
@@ -504,71 +439,12 @@ fn show_cars(
     }
 }
 
-/// Clothes for the stand-ins, laid over the one set of colours the figure has.
-const TINTS: [u32; 8] = [0xffffff, 0x9fb4d8, 0xd8a0a0, 0xa6cfa8, 0xd9cf9a, 0xb9a3d6, 0x8f9aa6, 0xe6b58a];
-
-fn dress_people(
-    mut commands: Commands,
-    pieces: Res<Pieces>,
-    view: Res<View>,
-    people: Query<(Entity, &Person, &Body, Has<Player>), Without<Figure>>,
-) {
-    for (entity, person, body, player) in &people {
-        if !player && body.at.distance_squared(view.eye) > FIGURES * FIGURES {
-            continue;
-        }
-        let mut limbs = [Entity::PLACEHOLDER; 11];
-        let tint = if player { TAG_SEE_THROUGH | 0xffffff } else { TINTS[person.seed as usize % TINTS.len()] };
-        for (i, part) in Part::ALL.into_iter().enumerate() {
-            let parent = part.parent().and_then(|p| Part::ALL.iter().position(|q| *q == p)).map_or(entity, |p| limbs[p]);
-            let piece = (pieces.limbs[i].clone(), NoFrustumCulling, MeshTag::new(TAG_TINT | tint), Piece, ChildOf(parent));
-            limbs[i] = commands.spawn(piece).id();
-        }
-        let blob = commands.spawn((pieces.blob.clone(), MeshTag::new(0), Piece, ChildOf(entity))).id();
-        commands.entity(entity).try_insert(Figure { limbs, blob });
-    }
-}
-
-fn show_people(
-    game: Res<Game>,
-    view: Res<View>,
-    clock: Res<Clock>,
-    mut people: Query<(&Body, &Walker, &Act, &Figure, Has<Seated>, Has<Dead>, &mut Visibility), Without<Piece>>,
-    mut pieces: Query<PieceRow, With<Piece>>,
-) {
-    for (body, walker, act, figure, seated, dead, mut visible) in &mut people {
-        let hidden = seated || body.at.distance_squared(view.eye) > FIGURES * FIGURES;
-        visible.set_if_neq(if hidden { Visibility::Hidden } else { Visibility::Inherited });
-        if hidden {
-            continue;
-        }
-        let down = dead || *act == Act::Limp;
-        for (part, limb) in Part::ALL.into_iter().zip(figure.limbs) {
-            let Ok((mut at, ..)) = pieces.get_mut(limb) else { continue };
-            let (mut place, mut turn) = part.pose(walker, clock.seconds as f32);
-            if down && part == Part::Hips {
-                (place, turn) = (Vec3::new(0.0, 0.16, 0.0), Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2) * turn);
-            }
-            *at = Transform::from_translation(place).with_rotation(turn);
-        }
-        if let Ok((mut at, ..)) = pieces.get_mut(figure.blob) {
-            let p = body.at;
-            let y = game.solids.ground(Vec2::new(p.x, p.z), p.y + 0.2, 0.05);
-            let size = 0.95 / (1.0 + (p.y - y).max(0.0) * 0.6);
-            *at = Transform::from_xyz(0.0, y - p.y + 0.028, 0.0).with_scale(Vec3::new(size, 1.0, if down { size * 1.9 } else { size }));
-        }
-    }
-}
-
 /// Sizes the small picture and the HUD to the output, and lays both on whole pixels from the top left corner.
 fn show_plates(
-    game: Res<Game>,
-    loader: Res<Loader>,
-    (fallbacks, pressed, menu, prompt, time): (Res<Fallbacks>, Res<Pressed>, Res<PauseMenu>, Res<Prompt>, Res<Time<Real>>),
-    mut notices: MessageReader<Notice>,
-    mut notice: Local<(String, f32)>,
+    settings: Res<Settings>,
     mut output: ResMut<Output>,
     mut stage: ResMut<Stage>,
+    mut hud: ResMut<HudPicture>,
     mut images: ResMut<Assets<Image>>,
     window: Option<Single<&Window, With<PrimaryWindow>>>,
     mut target: Single<&mut RenderTarget, With<SceneCamera>>,
@@ -579,112 +455,60 @@ fn show_plates(
         output.size = window.physical_size();
     }
     let size = output.size;
-    if size.x < 16 || size.y < 16 {
-        return; // minimised
+    let wanted = settings.picture.min(PICTURES.len() - 1);
+    if size.x < 16 || size.y < 16 || stage.built == (size, wanted) {
+        return; // minimised, or as it was
     }
-    if stage.built != (size, game.picture) {
-        stage.built = (size, game.picture);
-        // Whole-number scale nearest to the wanted height; the picture then fills the window, cut at the far edges.
-        let scale = ((size.y as f32 / PICTURES[game.picture] as f32).round() as u32).max(1);
-        let picture = UVec2::new(size.x.div_ceil(scale), size.y.div_ceil(scale));
-        (stage.scale, stage.picture) = (scale, picture);
-        let image = images.add(blank(picture, TextureFormat::Rgba8UnormSrgb));
-        **target = RenderTarget::Image(image.clone().into());
-        images.remove(&stage.scene);
-        stage.scene = image.clone();
-        let corner = |s: Vec2, z: f32| Vec3::new((s.x - size.x as f32) / 2.0, (size.y as f32 - s.y) / 2.0, z);
-        let big = (picture * scale).as_vec2();
-        scene.0.image = image;
-        scene.0.custom_size = Some(big);
-        scene.1.translation = corner(big, 0.0);
+    stage.built = (size, wanted);
+    // Whole-number scale nearest to the wanted height; the picture then fills the window, cut at the far edges.
+    let scale = ((size.y as f32 / PICTURES[wanted] as f32).round() as u32).max(1);
+    let picture = UVec2::new(size.x.div_ceil(scale), size.y.div_ceil(scale));
+    (stage.scale, stage.picture) = (scale, picture);
+    let image = images.add(blank(picture, TextureFormat::Rgba8UnormSrgb));
+    **target = RenderTarget::Image(image.clone().into());
+    images.remove(&stage.scene);
+    stage.scene = image.clone();
+    let corner = |s: Vec2, z: f32| Vec3::new((s.x - size.x as f32) / 2.0, (size.y as f32 - s.y) / 2.0, z);
+    let big = (picture * scale).as_vec2();
+    scene.0.image = image;
+    scene.0.custom_size = Some(big);
+    scene.1.translation = corner(big, 0.0);
 
-        let dot = ((size.y as f32 / 360.0).round() as u32).max(1);
-        let dots = UVec2::new(size.x.div_ceil(dot), size.y.div_ceil(dot));
-        stage.canvas = Canvas::new(dots.x as usize, dots.y as usize);
-        stage.shown = None;
-        let image = images.add(hud_image(&stage.canvas));
-        images.remove(&stage.hud);
-        stage.hud = image.clone();
-        hud_plate.0.image = image;
-        hud_plate.0.custom_size = Some((dots * dot).as_vec2());
-        hud_plate.1.translation = corner((dots * dot).as_vec2(), 5.0);
-    }
-    if !fallbacks.hud {
-        return;
-    }
-    if let Some(news) = notices.read().last() {
-        *notice = (news.text.clone(), 2.4);
-    }
-    notice.1 -= time.delta_secs();
-    let shown = Shown {
-        loading: (!game.ready).then(|| loader.percent()),
-        paused: (pressed.focus == Focus::Paused).then_some(menu.0),
-        hidden: game.hud_hidden,
-        speed: game.driving.map(|i| {
-            let car = &game.vehicles[i].car;
-            let gear = if car.gear == 0 { 'R' } else { char::from(b'0' + car.gear as u8) };
-            ((car.speed().abs() * 3.6).round() as u32, gear)
-        }),
-        prompt: prompt.text.clone(),
-        notice: if notice.1 > 0.0 { notice.0.clone() } else { String::new() },
-        hour: HOURS[game.hour],
-        picture: format!("{} X {}  X{}", stage.picture.x, stage.picture.y, stage.scale),
-        controls: true,
-        driving: game.driving.is_some(),
-    };
-    if stage.shown.as_ref() != Some(&shown) {
-        hud::draw(&mut stage.canvas, &shown);
-        if let Some(mut image) = images.get_mut(&stage.hud) {
-            image.data = Some(stage.canvas.dots.clone());
-        }
-        stage.shown = Some(shown);
-    }
+    let dot = ((size.y as f32 / 360.0).round() as u32).max(1);
+    // The HUD never draws smaller than this; on a tiny window its far edges are cut.
+    let dots = UVec2::new(size.x.div_ceil(dot), size.y.div_ceil(dot)).max(UVec2::new(320, 180));
+    (hud.size, hud.dot) = (dots, dot as f32);
+    hud_plate.0.custom_size = Some((dots * dot).as_vec2());
+    hud_plate.1.translation = corner((dots * dot).as_vec2(), 5.0);
 }
 
-/// The real window's side: the mouse is caught while playing, and let go in the menu or when the window loses focus.
+/// The real window's side: the mouse is caught while playing and let go in every menu, and the game pauses when the window loses
+/// the keyboard, by the player's own pause key.
 fn mind_window(
-    controls: Res<Controls>,
     game: Res<Game>,
-    mut pressed: ResMut<Pressed>,
-    mut menu: ResMut<PauseMenu>,
-    fallbacks: Res<Fallbacks>,
-    stage: Res<Stage>,
-    buttons: Res<ButtonInput<MouseButton>>,
+    pressed: Res<Pressed>,
+    settings: Res<Settings>,
     mut focus: MessageReader<WindowFocused>,
-    mut exit: MessageWriter<AppExit>,
+    mut keys: MessageWriter<KeyboardInput>,
+    mut pausing: Local<bool>,
     free_mouse: Option<Res<FreeMouse>>,
-    window: Option<Single<(&mut Window, &mut CursorOptions), With<PrimaryWindow>>>,
+    window: Option<Single<(Entity, &mut Window, &mut CursorOptions), With<PrimaryWindow>>>,
 ) {
     let Some(window) = window else { return };
-    let (mut window, mut cursor) = window.into_inner();
-    if controls.fullscreen {
-        window.mode = match window.mode {
-            WindowMode::Windowed => WindowMode::BorderlessFullscreen(MonitorSelection::Current),
-            _ => WindowMode::Windowed,
-        };
+    let (entity, mut window, mut cursor) = window.into_inner();
+    if settings.full_screen != matches!(window.mode, WindowMode::BorderlessFullscreen(_)) {
+        let full = WindowMode::BorderlessFullscreen(MonitorSelection::Current);
+        window.mode = if settings.full_screen { full } else { WindowMode::Windowed };
     }
-    if focus.read().any(|f| !f.focused) && game.ready {
-        (pressed.focus, menu.0) = (Focus::Paused, 0);
+    let playing = game.ready && pressed.focus == Focus::Game;
+    let left = focus.read().any(|f| !f.focused) && playing && free_mouse.is_none();
+    if left || *pausing {
+        let state = if left { ButtonState::Pressed } else { ButtonState::Released };
+        let (key_code, logical_key) = (KeyCode::Escape, Key::Escape);
+        keys.write(KeyboardInput { key_code, logical_key, state, text: None, repeat: false, window: entity });
+        *pausing = left;
     }
-    if fallbacks.hud && pressed.focus == Focus::Paused {
-        let dot = window.physical_height() as f32 / stage.canvas.height as f32;
-        if let Some(p) = window.physical_cursor_position().map(|p| p / dot) {
-            let over = (0..hud::MENU.len()).find(|&i| {
-                let [x, y, w, h] = hud::menu_box(stage.canvas.width, stage.canvas.height, i).map(|v| v as f32);
-                p.x >= x && p.x < x + w && p.y >= y && p.y < y + h
-            });
-            if let Some(entry) = over {
-                menu.0 = entry;
-                if buttons.just_pressed(MouseButton::Left) {
-                    pressed.focus = Focus::Game;
-                    if entry == 1 {
-                        exit.write(AppExit::Success);
-                    }
-                }
-            }
-        }
-    }
-    let catch = game.ready && pressed.focus == Focus::Game && free_mouse.is_none();
+    let catch = playing && free_mouse.is_none();
     let grab = if catch { CursorGrabMode::Locked } else { CursorGrabMode::None };
     if cursor.grab_mode != grab {
         cursor.grab_mode = grab;
@@ -706,7 +530,7 @@ impl Plugin for StagePlugin {
             let mut images = app.world_mut().resource_mut::<Assets<Image>>();
             images.add(blank(self.output, TextureFormat::Rgba8UnormSrgb))
         });
-        app.add_plugins(MaterialPlugin::<Retro>::default())
+        app.add_plugins((MaterialPlugin::<Retro>::default(), ShapesPlugin))
             .insert_resource(AssetsAt(self.assets.clone()))
             .insert_resource(Output { size: self.output, image })
             .add_systems(Startup, setup.run_if(resource_exists::<Fleet>))
@@ -714,30 +538,11 @@ impl Plugin for StagePlugin {
                 Update,
                 (
                     take_city.before(Phase::Input),
-                    (mind_window, show_plates, show_world, dress_cars, show_cars).chain().in_set(Phase::Show),
-                    (dress_people, show_people).chain().in_set(Phase::Show).run_if(|f: Res<Fallbacks>| f.figures),
+                    show_loading.before(Phase::Input),
+                    (mind_window, show_plates, clothe).chain().in_set(Phase::Show),
+                    (show_world, dress_cars, dent_cars, show_cars).chain().in_set(Phase::Show).after(oc_sky::plugin::Lit),
                 )
                     .run_if(resource_exists::<Stage>),
             );
-    }
-}
-
-/// Keys and stand-ins that also a run without a picture needs.
-pub struct StandInPlugin;
-
-impl Plugin for StandInPlugin {
-    fn build(&self, app: &mut App) {
-        app.init_resource::<Fallbacks>().init_resource::<PauseMenu>().add_systems(
-            Update,
-            (
-                input::read,
-                input::play_keys.run_if(|f: Res<Fallbacks>| f.keys),
-                stand_in_pause.run_if(|f: Res<Fallbacks>| f.keys),
-                stand_in_sky.run_if(|f: Res<Fallbacks>| f.sky),
-            )
-                .chain()
-                .in_set(Phase::Input)
-                .run_if(resource_exists::<Game>),
-        );
     }
 }

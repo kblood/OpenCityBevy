@@ -1,4 +1,19 @@
-//! The HUD, map, menus and key bindings.
+//! The HUD, the maps, the menus and the key bindings. Everything but `plugin` and `wants` is plain rules and drawing without an
+//! engine: the picture is painted in software into a [`canvas::Canvas`], so that every screen can be looked at as a file.
+
+pub mod bindings;
+pub mod canvas;
+pub mod city_map;
+pub mod feed;
+pub mod gps;
+pub mod pages;
+pub mod settings;
+pub mod tips;
+pub mod view;
 
 #[cfg(feature = "game")]
+mod devices;
+#[cfg(feature = "game")]
 pub mod plugin;
+#[cfg(feature = "game")]
+pub mod wants;

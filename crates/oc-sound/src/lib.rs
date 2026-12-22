@@ -1,4 +1,20 @@
 //! Sound, city ambience and radio.
+//!
+//! The way of a sound: a fact of the game becomes a name from [`table`], [`stage`] keeps the voices, limits them and works out
+//! with [`mix`] how loud each is where the player stands, and [`desk`] mixes them to stereo in our own code. Only the last step
+//! needs a sound device, so everything can be tested in silence.
+
+pub mod ambience;
+pub mod desk;
+pub mod drive;
+pub mod guns;
+pub mod mix;
+pub mod radio;
+pub mod stage;
+pub mod steps;
+pub mod synth;
+pub mod table;
+pub mod wants;
 
 #[cfg(feature = "game")]
 pub mod plugin;

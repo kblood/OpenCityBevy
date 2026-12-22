@@ -66,7 +66,16 @@ fn round(v: f32) -> f64 {
     (v as f64 * 1000.0).round() / 1000.0
 }
 
-type People = (Entity, &'static Person, &'static Body, &'static Owner, &'static Knocked, Option<&'static Seated>, Has<Dead>, Has<Entering>);
+type People = (
+    Entity,
+    (&'static Person, &'static Act),
+    &'static Body,
+    &'static Owner,
+    &'static Knocked,
+    Option<&'static Seated>,
+    Has<Dead>,
+    Has<Entering>,
+);
 
 /// Looks for broken states twice a second, and ends the run.
 fn watch(
@@ -100,7 +109,8 @@ fn watch(
     if clock.seconds >= tally.next_look {
         tally.next_look = clock.seconds + 0.5;
         let mut now: BTreeMap<String, usize> = BTreeMap::new();
-        for (entity, person, body, owner, knocked, seated, dead, entering) in &people {
+        for (entity, (person, act), body, owner, knocked, seated, dead, entering) in &people {
+            *now.entry(format!("{act:?} {}", if seated.is_some() { "in cars" } else { "on foot" })).or_default() += 1;
             *now.entry(format!("{:?}", person.role)).or_default() += 1;
             *now.entry(format!("people of {}", owner.0)).or_default() += 1;
             if !body.at.is_finite() || !body.velocity.is_finite() || !body.yaw.is_finite() {
@@ -115,7 +125,12 @@ fn watch(
             }
             let p = Vec2::new(body.at.x, body.at.z);
             let low = body.at.y + 0.45;
-            if !dead && !entering && !knocked.limp && town.solids.slide(p, RADIUS - 0.1, low, body.at.y + HEIGHT - 0.1).1.is_some() {
+            if !dead
+                && !entering
+                && !knocked.limp
+                && *act != Act::Sit
+                && town.solids.slide(p, RADIUS - 0.1, low, body.at.y + HEIGHT - 0.1).1.is_some()
+            {
                 tally.problem("a person stands in a wall", || format!("{:?} of {} at {}", person.role, owner.0, body.at));
             }
             if body.at.y < -0.5 || body.at.y > 400.0 {
@@ -141,8 +156,8 @@ fn watch(
             let half = model.half() - 0.25;
             let ahead = Vec2::new(body.yaw.sin(), body.yaw.cos());
             let at = Vec2::new(body.at.x, body.at.z);
-            if town.solids.rect_contact(at, ahead, half, body.at.y + 0.5, body.at.y + 1.2).is_some() {
-                tally.problem("a car stands in a wall", || format!("{} of {} at {}", vehicle.model, owner.0, body.at));
+            if let Some(c) = town.solids.rect_contact(at, ahead, half, body.at.y + 0.5, body.at.y + 1.2) {
+                tally.problem("a car stands in a wall", || format!("{} of {} at {}, {c:?}", vehicle.model, owner.0, body.at));
             }
         }
         for (name, n) in now {

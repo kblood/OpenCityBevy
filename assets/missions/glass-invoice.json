@@ -1,0 +1,26 @@
+{
+  "id": "glass-invoice",
+  "name": "Glass Invoice",
+  "giver": "Iona Vale",
+  "giver_seed": 4101,
+  "about": "A man owes me for two jobs and paid with a photo of his coupe. I would rather have the coupe.",
+  "pays": 680,
+  "start": [310.248, 149.791],
+  "people": {
+    "guard": { "name": "the guard", "seed": 4102, "at": [456.9, 24.5], "yaw": -1.57, "does": "guards" }
+  },
+  "cars": {
+    "vireo": { "name": "the coupe", "model": "vireo_coupe", "paint": "#2f63b5", "at": [452.983, 20.0], "yaw": 3.1416, "locked": true }
+  },
+  "goals": [
+    { "goal": "go", "to": [455.483, 20.0], "text": "Reach the street where the Vireo is parked.",
+      "says": ["Iona: The blue coupe belongs to a man who invoices twice."] },
+    { "goal": "eliminate", "who": ["guard"], "text": "Take down the guard watching the Vireo." },
+    { "goal": "enter", "car": "vireo", "text": "Break into the blue Vireo." },
+    { "goal": "go", "to": [0.0, 379.579], "car": "vireo", "shape": ["vireo", 0.65],
+      "text": "Take the coupe through the west intersection." },
+    { "goal": "deliver", "to": [0.0, 505.7], "car": "vireo", "shape": ["vireo", 0.65],
+      "text": "Stop the coupe at Iona's collection point.",
+      "says": ["Iona: Every new dent comes out of the invoice."] }
+  ]
+}

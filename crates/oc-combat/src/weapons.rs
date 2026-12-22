@@ -33,6 +33,8 @@ pub struct Gun {
     pub raise: f32,
     /// How far a shot is heard.
     pub loud: f32,
+    /// Can be held out of a car window.
+    pub one_hand: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -72,6 +74,10 @@ impl Weapon {
             Kind::Club(c) => Some(c),
             Kind::Gun(_) => None,
         }
+    }
+    /// A gun for one hand, the only kind used in a car.
+    pub fn one_handed(&self) -> bool {
+        self.gun().is_some_and(|g| g.one_hand)
     }
 }
 
@@ -114,6 +120,7 @@ pub static WEAPONS: [Weapon; 6] = [
             settle: 0.3,
             raise: 0.16,
             loud: 35.0,
+            one_hand: true,
         }),
         swap: 0.32,
         pace: 1.0,
@@ -141,6 +148,7 @@ pub static WEAPONS: [Weapon; 6] = [
             settle: 0.42,
             raise: 0.2,
             loud: 36.0,
+            one_hand: true,
         }),
         swap: 0.42,
         pace: 0.98,
@@ -168,6 +176,7 @@ pub static WEAPONS: [Weapon; 6] = [
             settle: 0.3,
             raise: 0.26,
             loud: 50.0,
+            one_hand: false,
         }),
         swap: 0.5,
         pace: 0.96,
@@ -195,6 +204,7 @@ pub static WEAPONS: [Weapon; 6] = [
             settle: 0.38,
             raise: 0.25,
             loud: 46.0,
+            one_hand: false,
         }),
         swap: 0.5,
         pace: 0.96,
@@ -409,16 +419,23 @@ impl Arms {
 
     /// Round the ring: bare hands, then each weapon.
     pub fn step(&mut self, by: i32, now: f64) {
-        let here = self.held.and_then(|id| self.carried.iter().position(|c| c.weapon.id == id)).map_or(0, |i| i + 1);
-        let next = (here as i32 + by).rem_euclid(self.carried.len() as i32 + 1) as usize;
-        let id = next.checked_sub(1).map(|i| self.carried[i].weapon.id);
-        self.draw(id, now);
+        self.step_among(by, now, |_| true);
+    }
+    /// The same with only the weapons that fit.
+    pub fn step_among(&mut self, by: i32, now: f64, fits: fn(&Weapon) -> bool) {
+        let ring: Vec<&'static str> = self.carried.iter().filter(|c| fits(c.weapon)).map(|c| c.weapon.id).collect();
+        let here = self.held.and_then(|id| ring.iter().position(|r| *r == id)).map_or(0, |i| i + 1);
+        let next = (here as i32 + by).rem_euclid(ring.len() as i32 + 1) as usize;
+        self.draw(next.checked_sub(1).map(|i| ring[i]), now);
     }
 
     /// Aiming with empty hands draws the gun used last, or the first one carried.
     pub fn draw_gun(&mut self, now: f64) {
-        let is_gun = |id: &str| self.carried.iter().any(|c| c.weapon.id == id && c.weapon.gun().is_some());
-        let id = self.last.filter(|id| is_gun(id)).or_else(|| self.carried.iter().find(|c| c.weapon.gun().is_some()).map(|c| c.weapon.id));
+        self.draw_gun_among(now, |w| w.gun().is_some());
+    }
+    pub fn draw_gun_among(&mut self, now: f64, fits: fn(&Weapon) -> bool) {
+        let fitting = |id: &str| self.carried.iter().any(|c| c.weapon.id == id && fits(c.weapon));
+        let id = self.last.filter(|id| fitting(id)).or_else(|| self.carried.iter().find(|c| fits(c.weapon)).map(|c| c.weapon.id));
         if id.is_some() {
             self.draw(id, now);
         }

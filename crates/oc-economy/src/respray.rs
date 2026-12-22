@@ -1,0 +1,45 @@
+//! Slant Motor Works: a repair, or a respray with the repair in it.
+
+use crate::{dialog::Row, places::Bay};
+
+pub const NAME: &str = "Slant Motor Works";
+pub const BAY: Bay = Bay::new(220.719, 122.6, 3.6, 2.4, 0.0);
+pub const REPAIR: i64 = 90;
+pub const RESPRAY: i64 = 120;
+
+pub const PAINTS: [(&str, u32); 6] =
+    [("Sea glass", 0x34776d), ("Dune", 0xb49565), ("Mulberry", 0x81475e), ("Slate", 0x4b596a), ("Brick", 0x9a3a2c), ("Pitch", 0x1f2326)];
+
+#[derive(Clone, Copy, Debug)]
+pub struct Car {
+    /// 1 new, 0 wrecked.
+    pub shape: f32,
+    pub paint: u32,
+    pub stars: u8,
+    /// The police see the player now.
+    pub seen: bool,
+}
+
+/// Why the mechanics touch nothing.
+pub fn refusal(car: &Car) -> Option<&'static str> {
+    if car.shape <= 0.0 {
+        return Some("Past repair");
+    }
+    (car.stars > 0 && car.seen).then_some("Not with the cops watching")
+}
+
+/// A new colour while nobody looks: the police search for a car that is no more.
+pub fn loses_police(car: &Car) -> bool {
+    car.stars > 0 && refusal(car).is_none()
+}
+
+pub fn rows(car: &Car) -> Vec<Row> {
+    let no = refusal(car);
+    let fix = no.or((car.shape >= 0.995).then_some("Nothing to fix"));
+    let note = if loses_police(car) { "The police lose you" } else { "Repair included" };
+    let mut rows = vec![Row::new("repair", "Repair", REPAIR).refused(fix)];
+    rows.extend(PAINTS.iter().map(|&(name, paint)| {
+        Row::new(name, format!("Respray {name}"), RESPRAY).note(note).refused(no.or((car.paint == paint).then_some("Current colour")))
+    }));
+    rows
+}

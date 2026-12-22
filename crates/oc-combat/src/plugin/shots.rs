@@ -1,8 +1,11 @@
 //! Every shot of the frame, once the bodies have moved.
 
-use super::*;
+use super::{
+    aboard::{aboard, own},
+    *,
+};
 use crate::{
-    aim,
+    aim, driveby,
     health::Part,
     trace::{CHEST, Hit, Scene, Struck, forward},
     weapons::{Trigger, scatter},
@@ -57,18 +60,24 @@ pub fn shoot(
     if shooters.is_empty() {
         return;
     }
-    let cars = all_cars(&cars);
-    let people = everybody(&folk, &cars, now);
-    let scene = Scene { solids: &town.solids, people: &people, cars: &cars };
+    let bodies = all_cars(&cars);
+    let people = everybody(&folk, &bodies, now);
+    let scene = Scene { solids: &town.solids, people: &people, cars: &bodies };
     for id in shooters {
-        let speed_of = |who: Option<Entity>| who.and_then(|w| folk.get(w).ok()).map_or(0.0, |t| t.body.velocity.length());
         let Ok(me) = folk.get(id) else { continue };
         let (at, role, player, skill) = (me.body.at, me.person.role, me.player, me.fight.order.map_or(0.5, |o| o.skill));
         let (blind, aim_at, foe, shots) = (me.fight.blind, me.fight.aim_at, me.fight.foe, me.fight.shots);
-        let foe_speed = speed_of(foe);
+        // In a car: how fast the target goes as seen from there.
+        let ride = aboard(me.seated, me.body, &cars);
+        let drift = ride.map_or(Vec3::ZERO, |r| r.velocity);
+        let foe_speed = foe.and_then(|w| folk.get(w).ok()).map_or(0.0, |t| (t.body.velocity - drift).length());
+        let foe_car = foe.and_then(|foe| people.iter().find(|p| p.id == foe)).and_then(|p| p.car);
+        let own = own(id, ride.map(|r| r.car), &people);
         let Some(gun) = me.fight.arms.gun() else { continue };
-        let chest = at + Vec3::Y * CHEST;
-        let start = blind.unwrap_or(chest);
+        let chest = ride.map_or(at + Vec3::Y * CHEST, |r| r.seat.shoulder());
+        // Out of the window, unless a wall or another car is right beside it.
+        let window = ride.map(|r| r.seat.muzzle()).filter(|m| scene.clear(&own, chest, *m, None));
+        let start = blind.or(window).unwrap_or(chest);
 
         // Where the shot goes, before the spread.
         let way = if player {
@@ -78,14 +87,30 @@ pub fn shoot(
             } else {
                 // What the view points at, looking past the player's own back; then from the chest to there.
                 let eye = view.eye + ahead * (chest - view.eye).dot(ahead).max(0.0);
-                let bent = aim::bend(eye, ahead, gun.range, help.0, &super::orders::targets(&scene, id, eye, gun.range));
-                let mark = scene.shoot(&[id], eye, bent, gun.range).at;
-                (mark - start).normalize_or(ahead)
+                // With one eye on the road the help is twice as strong.
+                let magnet = if ride.is_some() { (help.0.magnet * 2.0).min(1.0) } else { help.0.magnet };
+                let help = aim::Help { magnet, ..help.0 };
+                let bent = aim::bend(eye, ahead, gun.range, help, &super::orders::targets(&scene, &own, eye, gun.range));
+                let mark = scene.shoot(&own, eye, bent, gun.range).at;
+                let way = (mark - start).normalize_or(ahead);
+                match &ride {
+                    None => way,
+                    Some(r) => {
+                        let Some(way) = r.seat.aim(way) else {
+                            if let Ok(mut me) = folk.get_mut(id) {
+                                me.fight.trigger = None;
+                            }
+                            continue;
+                        };
+                        way
+                    }
+                }
             }
         } else {
             let Some(target) = aim_at else { continue };
-            // Never through a wall or somebody else.
-            if !scene.clear(&[id], start, target, foe) {
+            // Never through a wall or somebody else. The door of the car the target sits in is worth a shot.
+            let open = |to: Option<Entity>| scene.clear(&own, start, target, to);
+            if !(open(foe) || foe_car.is_some() && open(foe_car)) {
                 if let Ok(mut me) = folk.get_mut(id) {
                     me.fight.trigger = None;
                 }
@@ -128,6 +153,7 @@ pub fn shoot(
             let distance = aim_at.map_or(10.0, |a| a.distance(start));
             spread(distance, foe_speed, shots % 8, skill).max(gun.aimed)
         };
+        let wide = ride.map_or(wide, |r| driveby::spread(wide, r.velocity.length(), f.shake.now, r.seat.seat == 0));
         let (kick, kick_side) = f.recoil.shot(gun, luck.0.unit());
         if player {
             let more = if blind.is_some() { 1.5 } else { 1.0 };
@@ -139,13 +165,13 @@ pub fn shoot(
         }
 
         // The pellets; what they do to one person counts as one hit.
-        let muzzle = if blind.is_some() { start } else { chest + way * 0.5 };
+        let muzzle = if blind.is_some() || ride.is_some() { start } else { chest + way * 0.5 };
         let mut people_hit: Vec<(Entity, Harmed)> = vec![];
         let mut cars_hit: Vec<(Entity, f32, Vec3)> = vec![];
         let mut first: Option<Hit<Entity>> = None;
         for pellet in 0..gun.pellets {
             let flies = scatter(way, wide, luck.0.unit(), luck.0.unit());
-            let hit = scene.shoot(&[id], start, flies, gun.range);
+            let hit = scene.shoot(&own, start, flies, gun.range);
             let amount = gun.damage_at(hit.distance);
             if let Struck::Car(car) = hit.what {
                 add(&mut cars_hit, car, amount, hit.at);

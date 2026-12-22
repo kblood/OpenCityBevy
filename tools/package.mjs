@@ -29,7 +29,7 @@ execFileSync(process.execPath, [join(ROOT, 'tools/fetch-assets.mjs'), '--check',
 
 mkdirSync(join(out, 'assets'), { recursive: true });
 copyFileSync(exe, join(out, program));
-for (const [from, to] of [['assets/shaders', 'assets/shaders'], ['assets/cars', 'assets/cars'], ['assets/imported/city-export', 'assets/city']]) {
+for (const [from, to] of [...['cars', 'vehicles', 'sky', 'economy', 'missions', 'sound', 'figures'].map(f => [`assets/${f}`, `assets/${f}`]), ['assets/imported/city-export', 'assets/city']]) {
   cpSync(join(ROOT, from), join(out, to), { recursive: true });
 }
 for (const f of ['LICENSE-MIT', 'LICENSE-APACHE', 'PROVENANCE.md']) copyFileSync(join(ROOT, f), join(out, f));
@@ -59,18 +59,20 @@ Keep the assets folder beside the program.
 
   WASD or arrows   walk, or drive
   Mouse            look around
-  Shift            run
-  Space            jump; handbrake in a car
-  F or Enter       get in or out of a car
-  P                picture size: 320x180, 480x270, 640x360
-  N                day, dusk, night
-  V / B            vertex wobble / dithering on and off
+  Left / right     fire or hit / aim
+  Shift, Space     run, jump; handbrake in a car
+  C / Q            crouch / take cover
+  F                get in or out of a car
+  E                use, talk
+  R, mouse wheel   reload, change weapon
+  T / M            phone / map
+  H / L / .        horn / headlights / radio
+  N                go on to noon, dusk or night
   U                back to the street when stuck
-  H                hide the text
   F11              borderless fullscreen
-  Esc              pause, free the mouse, quit
+  Esc or P         pause: settings, controls, save, load, quit
 
-A gamepad works too: sticks to move and look, triggers to drive.
+A gamepad works too. The other keys, and how to change them, are under Settings.
 Licences: LICENSE-MIT, LICENSE-APACHE, PROVENANCE.md, THIRD-PARTY.txt.
 `.replace(/\n/g, linux ? '\n' : '\r\n'));
 console.log(`package: ${out}`);

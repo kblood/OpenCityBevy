@@ -67,6 +67,11 @@ pub fn flat(v: Vec3) -> Vec2 {
     Vec2::new(v.x, v.z)
 }
 
+/// How high the metal of a car goes; the windows are above it.
+pub fn sill(half: Vec3) -> f32 {
+    half.y * 2.0 * if half.x < 0.6 { 0.75 } else { 0.6 }
+}
+
 /// Distance along the unit ray to a ball; 0 from inside.
 fn ball(from: Vec3, dir: Vec3, centre: Vec3, radius: f32) -> Option<f32> {
     let to = centre - from;
@@ -121,7 +126,8 @@ impl<K: Copy> Someone<K> {
             Pose::Standing => self.at + Vec3::Y * 1.2,
             Pose::Low(head) => self.at + Vec3::Y * (head - 0.25),
             Pose::Lying => self.at + Vec3::Y * 0.25,
-            Pose::Seat(seat) => self.at + self.seat(seat) + Vec3::Y * 0.85,
+            // Over the door, where the window is.
+            Pose::Seat(seat) => self.at + self.seat(seat) + Vec3::Y * 1.0,
         }
     }
 
@@ -173,7 +179,7 @@ impl<K: Copy> Car<K> {
     fn hit(&self, from: Vec3, dir: Vec3) -> (Option<f32>, Option<f32>) {
         let (half, height) = (self.half, self.half.y * 2.0);
         let low = 0.22;
-        let sill = if half.x < 0.6 { height * 0.75 } else { height * 0.6 };
+        let sill = sill(half);
         let part = |low: f32, high: f32, wide: f32, long: f32| {
             let half = Vec3::new(half.x * wide, (high - low) / 2.0, half.z * long);
             upright_box(from, dir, self.at + Vec3::Y * (low + high) / 2.0, half, self.yaw)

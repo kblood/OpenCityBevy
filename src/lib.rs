@@ -5,13 +5,13 @@ pub mod core;
 pub mod doors;
 pub mod game;
 pub mod headless;
-pub mod hud;
-pub mod input;
+pub mod join;
 pub mod look;
 pub mod player;
 pub mod sim;
 pub mod smoke;
 pub mod stage;
+pub mod start;
 pub mod systems;
 pub mod window_check;
 

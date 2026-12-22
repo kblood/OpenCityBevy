@@ -1,0 +1,347 @@
+//! The whole plugin in a made-up city of one block, with a small stand-in for core.
+
+use super::*;
+use crate::{
+    roads::tests::block,
+    wants::{Arrested, ClearStars, Cuffed, Helicopter, Report, ReportStopped, SetStars, SpikeStrip},
+};
+use oc_city::{
+    collide::{Kind, Obb},
+    export::City,
+};
+use oc_contract::{
+    Blips, Crash, CrimeKind, Died, Fired, GotIn, GotOut, Health, Owner, Pedals, Prompt, Release, Restored, View, Walk, Weather,
+};
+use std::sync::Arc;
+
+/// What core and combat do, as far as the police notice.
+fn stand_in(
+    mut commands: Commands,
+    mut clock: ResMut<Clock>,
+    mut news: ParamSet<(MessageReader<MakePerson>, MessageReader<MakeCar>, MessageReader<GetIn>, MessageReader<GetOut>)>,
+    mut release: MessageReader<Release>,
+    mut cars: Query<(&mut Body, &mut Vehicle, &Pedals, &Motion), Without<Person>>,
+    mut people: Query<(Entity, &mut Body, &Walk, Option<&Seated>, Has<Dead>), With<Person>>,
+) {
+    clock.dt = 0.05;
+    clock.seconds += 0.05;
+    let dt = clock.dt;
+    for m in release.read() {
+        commands.entity(m.entity).insert(Owner(m.to));
+    }
+    for m in news.p0().read() {
+        let half = Vec3::new(0.3, 0.9, 0.3);
+        commands.entity(m.entity).insert((
+            Body { at: m.at, yaw: m.yaw, velocity: Vec3::ZERO, half },
+            Person { role: m.role, seed: m.seed },
+            (Walk::default(), Act::Move, Owner(m.owner), Health { now: 100.0, full: 100.0, armour: 0.0 }),
+        ));
+    }
+    for m in news.p1().read() {
+        let half = Vec3::new(1.158, 0.87, 2.383);
+        let vehicle = Vehicle { model: m.model.clone(), paint: m.paint, keeper: m.keeper, shape: 1.0, ..Vehicle::default() };
+        commands.entity(m.entity).insert((
+            Body { at: m.at, yaw: m.yaw, velocity: Vec3::ZERO, half },
+            vehicle,
+            m.motion,
+            Pedals::default(),
+            Owner(m.owner),
+        ));
+    }
+    for m in news.p2().read().copied().collect::<Vec<_>>() {
+        if let Ok((_, mut car, ..)) = cars.get_mut(m.car)
+            && car.seats[m.seat as usize].is_none_or(|s| m.force || s == m.who)
+        {
+            if let Some(old) = car.seats[m.seat as usize].replace(m.who).filter(|old| *old != m.who) {
+                commands.entity(old).remove::<Seated>();
+            }
+            commands.entity(m.who).insert(Seated { car: m.car, seat: m.seat });
+        }
+    }
+    for m in news.p3().read().copied().collect::<Vec<_>>() {
+        let Ok((_, mut body, _, Some(seated), _)) = people.get_mut(m.who) else { continue };
+        let Ok((car, mut vehicle, ..)) = cars.get_mut(seated.car) else { continue };
+        vehicle.seats[seated.seat as usize] = None;
+        let side = if seated.seat.is_multiple_of(2) { -1.9 } else { 1.9 };
+        let out = crate::right(car.yaw) * side;
+        body.at = car.at + Vec3::new(out.x, 0.0, out.y);
+        commands.entity(m.who).remove::<Seated>();
+    }
+    for (mut body, _, pedals, motion) in &mut cars {
+        if *motion == Motion::Free {
+            let speed = flat(body.velocity).dot(crate::ahead(body.yaw)) + pedals.drive * 6.0 * dt;
+            body.yaw += pedals.steer * speed * dt / drive::TURN_RADIUS;
+            let v = crate::ahead(body.yaw) * if pedals.handbrake { 0.0 } else { speed };
+            body.velocity = Vec3::new(v.x, 0.0, v.y);
+            let step = body.velocity * dt;
+            body.at += step;
+        }
+    }
+    for (_, mut body, walk, seated, dead) in &mut people {
+        if seated.is_some() || dead {
+            continue;
+        }
+        body.velocity = Vec3::new(walk.way.x, 0.0, walk.way.y) * walk.speed;
+        let step = body.velocity * dt;
+        body.at += step;
+        if walk.way.length() > 0.1 || walk.face.is_some() {
+            body.yaw = walk.face.unwrap_or(crate::yaw_of(walk.way));
+        }
+    }
+}
+
+struct Game {
+    app: App,
+    me: Entity,
+    attacks: usize,
+    cuffed: usize,
+    arrested: usize,
+}
+impl Game {
+    /// The player stands beside the road at (0, -94), looking into the block.
+    fn new(walls: Vec<Obb>) -> Game {
+        let mut app = App::new();
+        app.configure_sets(Update, (Phase::Input, Phase::Think, Phase::Move, Phase::Contact, Phase::React, Phase::Show).chain());
+        app.add_message::<MakePerson>().add_message::<MakeCar>().add_message::<GetIn>().add_message::<GetOut>().add_message::<GiveWeapon>();
+        app.add_message::<Attack>().add_message::<Say>().add_message::<PlaySound>().add_message::<Notice>().add_message::<Alarm>();
+        app.add_message::<Teleport>().add_message::<Setback>().add_message::<Restored>().add_message::<Crime>().add_message::<Fired>();
+        app.add_message::<Died>().add_message::<Crash>().add_message::<GotIn>().add_message::<GotOut>().add_message::<Release>();
+        app.insert_resource(Clock { hour: 12.0, ..Clock::default() }).init_resource::<Weather>().init_resource::<Pressed>();
+        app.init_resource::<Held>().init_resource::<Prompt>().init_resource::<Blips>();
+        app.insert_resource(View { eye: Vec3::new(0.0, 2.0, -97.0), forward: Vec3::Z });
+        let city = City { tiles: vec![], parking: vec![], spawn: [0.0; 3], spawn_yaw: 0.0 };
+        app.insert_resource(Town { city: Arc::new(city), solids: Arc::new(Solids::from_boxes(walls)), folder: "none".into() });
+        app.add_plugins(PolicePlugin).add_systems(Update, stand_in.in_set(Phase::Move));
+        let mut police = app.world_mut().resource_mut::<Police>();
+        (police.roads, police.loaded) = (roads::Roads::parse(&block()).unwrap(), true);
+        // No patrols: they would make the tests a matter of luck.
+        police.next_patrol = f64::INFINITY;
+        let me = Game::put(&mut app, Role::Player, Vec3::new(0.0, 0.0, -94.0), 0.0);
+        app.world_mut().entity_mut(me).insert(Player);
+        Game { app, me, attacks: 0, cuffed: 0, arrested: 0 }
+    }
+    fn put(app: &mut App, role: Role, at: Vec3, yaw: f32) -> Entity {
+        let body = Body { at, yaw, velocity: Vec3::ZERO, half: Vec3::new(0.3, 0.9, 0.3) };
+        app.world_mut().spawn((body, Person { role, seed: 1 }, Walk::default(), Act::Move, Owner("people"))).id()
+    }
+    /// An officer on foot whose car is gone.
+    fn officer(&mut self, at: Vec3, yaw: f32) -> Entity {
+        let world = self.app.world_mut();
+        let unit = world.spawn_empty().id();
+        let who = Game::put(&mut self.app, Role::Officer, at, yaw);
+        self.app.world_mut().entity_mut(who).insert(Cop {
+            number: 1,
+            unit,
+            seat: 0,
+            brain: officer::Brain::default(),
+            walker: nav::Walker::default(),
+            eye: Sighting::new(Eye::Foot),
+            clear: false,
+            look_at: 0.0,
+            down_until: 0.0,
+            post: None,
+            weapon: "",
+            ask_at: 0.0,
+            goal: None,
+            dead_since: None,
+        });
+        who
+    }
+    fn send<M: Message>(&mut self, m: M) {
+        self.app.world_mut().write_message(m);
+    }
+    fn crime(&mut self, kind: CrimeKind, by: Entity) -> Crime {
+        let at = self.app.world().get::<Body>(by).unwrap().at;
+        Crime { kind, by, victim: None, at }
+    }
+    fn run(&mut self, seconds: f32) {
+        for _ in 0..(seconds / 0.05) as u32 {
+            self.app.update();
+            let world = self.app.world_mut();
+            self.attacks += world.resource_mut::<Messages<Attack>>().drain().count();
+            self.cuffed += world.resource_mut::<Messages<Cuffed>>().drain().count();
+            self.arrested += world.resource_mut::<Messages<Arrested>>().drain().count();
+        }
+    }
+    fn stars(&self) -> u8 {
+        self.app.world().resource::<Wanted>().stars
+    }
+    fn count<T: Component>(&mut self) -> usize {
+        self.app.world_mut().query::<&T>().iter(self.app.world()).count()
+    }
+}
+
+#[test]
+fn an_officer_sees_a_crime_only_in_front_and_not_through_a_wall() {
+    let wall = Obb::new(Vec3::new(0.0, 2.0, -84.0), Vec3::new(12.0, 4.0, 0.5), 0.0, 0.0, Kind::Solid);
+    let back = std::f32::consts::PI;
+    for (walls, yaw, stars) in [(vec![], back, 1), (vec![], 0.0, 0), (vec![wall], back, 0)] {
+        let mut g = Game::new(walls);
+        let officer = g.officer(Vec3::new(0.0, 0.0, -74.0), yaw);
+        // On a post, or a stray officer would turn and walk off.
+        g.app.world_mut().get_mut::<Cop>(officer).unwrap().post = Some(Vec2::new(0.0, -74.0));
+        g.run(0.2);
+        let crime = g.crime(CrimeKind::Assault, g.me);
+        g.send(crime);
+        g.run(0.6);
+        assert_eq!(g.stars(), stars, "looking {yaw}");
+    }
+}
+
+#[test]
+fn a_call_brings_one_car_after_a_delay_and_the_officers_cuff_a_quiet_suspect() {
+    let mut g = Game::new(vec![]);
+    let witness = Game::put(&mut g.app, Role::Civilian, Vec3::new(20.0, 0.0, -90.0), 0.0);
+    let crime = g.crime(CrimeKind::Assault, g.me);
+    g.send(crime);
+    g.send(Report { who: witness, crime, calls_in_seconds: 6.0 });
+    g.run(3.0);
+    g.send(ReportStopped { who: witness });
+    g.run(20.0);
+    assert_eq!((g.stars(), g.count::<Unit>()), (0, 0), "a call that was stopped brings nobody");
+    g.send(crime);
+    g.send(Report { who: witness, crime, calls_in_seconds: 6.0 });
+    g.run(5.5);
+    assert_eq!((g.stars(), g.count::<Unit>()), (0, 0));
+    g.run(1.0);
+    assert_eq!((g.stars(), g.count::<Unit>()), (1, 0), "stars first, the car later");
+    g.run(5.0);
+    assert_eq!((g.count::<Unit>(), g.count::<Cop>()), (1, 2));
+    g.run(60.0);
+    assert_eq!((g.cuffed, g.attacks), (1, 0), "arrested without a shot");
+    // Nobody answers `Cuffed` here, so the police bring the player to the station themselves.
+    assert_eq!((g.stars(), g.app.world().resource::<PlayerHeld>().by), (0, None));
+}
+
+#[test]
+fn an_armed_suspect_is_shot_at_until_the_hands_go_up() {
+    let mut g = Game::new(vec![]);
+    *g.app.world_mut().resource_mut::<Held>() = Held { weapon: "pistol".into(), aiming: true, ..Held::default() };
+    g.send(SetStars { stars: 3 });
+    g.run(45.0);
+    assert!(g.attacks > 5, "{} shots", g.attacks);
+    g.app.world_mut().resource_mut::<Held>().aiming = false;
+    g.app.world_mut().resource_mut::<Police>().surrender = true;
+    g.run(0.2);
+    g.attacks = 0;
+    g.run(20.0);
+    assert_eq!((g.attacks, g.cuffed), (0, 1));
+}
+
+#[test]
+fn killing_officers_for_ever_does_not_bring_officers_for_ever() {
+    let mut g = Game::new(vec![]);
+    g.send(SetStars { stars: 5 });
+    let mut made = std::collections::HashSet::new();
+    let mut most = 0;
+    for _ in 0..80 {
+        g.run(3.0);
+        let now = g.app.world().resource::<Clock>().seconds;
+        let world = g.app.world_mut();
+        let alive: Vec<Entity> = world.query_filtered::<Entity, (With<Cop>, Without<Dead>)>().iter(world).collect();
+        made.extend(alive.iter().copied());
+        most = most.max(alive.len());
+        // One falls every three seconds. The player keeps being seen.
+        if let Some(who) = alive.first() {
+            world.entity_mut(*who).insert(Dead { since: now, by: None });
+        }
+        let mut police = world.resource_mut::<Police>();
+        police.level.at_least(5, Vec3::new(0.0, 0.0, -94.0), now);
+        let suspect = police.mark.as_ref().unwrap().suspect();
+        police.level.identify(&suspect, now);
+        (police.arrest, police.no_grab_until) = (None, f64::INFINITY);
+    }
+    let cap = ((force::units(5) + force::reserves(5)) * force::crew(5) as u32) as usize;
+    assert!(made.len() > 12 && made.len() <= cap, "{} officers", made.len());
+    assert!(most <= (force::units(5) * force::crew(5) as u32) as usize);
+}
+
+#[test]
+fn five_stars_bring_a_roadblock_and_a_helicopter_and_all_go_when_it_is_over() {
+    let mut g = Game::new(vec![]);
+    let car = g.app.world_mut().spawn_empty().id();
+    let (at, yaw) = (Vec3::new(-85.0, 0.0, -98.0), std::f32::consts::FRAC_PI_2);
+    g.send(MakeCar {
+        entity: car,
+        owner: "x",
+        model: "mote_hatch".into(),
+        paint: 1,
+        keeper: Keeper::Player,
+        at,
+        yaw,
+        motion: Motion::Free,
+    });
+    g.send(GetIn { who: g.me, car, seat: 0, force: false });
+    g.app.world_mut().insert_resource(View { eye: at, forward: Vec3::NEG_X });
+    g.run(0.1);
+    // Still sitting in the car: the first message may have come before the car.
+    g.send(GetIn { who: g.me, car, seat: 0, force: true });
+    g.send(SetStars { stars: 5 });
+    g.run(0.2);
+    let now = g.app.world().resource::<Clock>().seconds;
+    let mut police = g.app.world_mut().resource_mut::<Police>();
+    let look = Some(CarLook { model: "mote_hatch".into(), paint: 1 });
+    police.level.identify(&Suspect { at, heading: Some(yaw), car: look }, now);
+    g.run(1.0);
+    assert_eq!((g.count::<SpikeStrip>(), g.count::<Helicopter>()), (1, 1));
+    assert_eq!(g.app.world().resource::<RedLanes>().0.len(), 2);
+    // Over the spikes.
+    let strip = g.app.world().resource::<Police>().block.as_ref().unwrap().plan.strip.at;
+    let mut body = g.app.world_mut().get_mut::<Body>(car).unwrap();
+    (body.at, body.velocity) = (Vec3::new(strip.x - 3.0, 0.0, strip.y), Vec3::new(12.0, 0.0, 0.0));
+    g.run(0.5);
+    assert_eq!(g.app.world().resource::<Police>().spiked, [car]);
+    let mut body = g.app.world_mut().get_mut::<Body>(car).unwrap();
+    (body.at, body.velocity) = (Vec3::new(-98.0, 0.0, 400.0), Vec3::ZERO);
+    g.app.world_mut().insert_resource(View { eye: Vec3::new(-98.0, 2.0, 400.0), forward: Vec3::Z });
+    g.send(ClearStars);
+    g.run(60.0);
+    assert_eq!((g.stars(), g.count::<SpikeStrip>(), g.count::<Helicopter>()), (0, 0, 0));
+    assert_eq!((g.count::<Unit>(), g.count::<Cop>()), (0, 0));
+    assert!(g.app.world().resource::<RedLanes>().0.is_empty());
+}
+
+#[test]
+fn a_patrol_arrests_a_criminal_it_sees() {
+    let mut g = Game::new(vec![]);
+    g.app.world_mut().resource_mut::<Police>().next_patrol = 0.0;
+    g.run(3.0);
+    assert_eq!(g.count::<Unit>(), 1);
+    g.app.world_mut().resource_mut::<Police>().next_patrol = f64::INFINITY;
+    let thief = Game::put(&mut g.app, Role::Criminal, Vec3::new(30.0, 0.0, -94.0), 0.0);
+    let witness = Game::put(&mut g.app, Role::Civilian, Vec3::new(20.0, 0.0, -90.0), 0.0);
+    let crime = g.crime(CrimeKind::Robbery, thief);
+    g.send(Report { who: witness, crime, calls_in_seconds: 0.0 });
+    for _ in 0..12 {
+        // Somebody keeps an eye on the thief until the car is there.
+        g.run(3.0);
+        let now = g.app.world().resource::<Clock>().seconds;
+        g.app.world_mut().resource_mut::<Police>().cases.iter_mut().for_each(|c| c.seen_at = now);
+    }
+    assert_eq!((g.arrested, g.stars()), (1, 0));
+    let thief = g.app.world().entity(thief);
+    assert_eq!((thief.get::<Owner>().unwrap().0, *thief.get::<Act>().unwrap()), (POLICE, Act::Cuffed));
+}
+
+#[test]
+fn when_the_driver_falls_the_other_takes_the_wheel_and_an_empty_crew_rolls_no_further() {
+    let mut g = Game::new(vec![]);
+    g.app.world_mut().resource_mut::<Police>().next_patrol = 0.0;
+    g.run(4.0);
+    // No second patrol.
+    g.app.world_mut().resource_mut::<Police>().next_patrol = f64::INFINITY;
+    let world = g.app.world_mut();
+    let (car, driver, other) = {
+        let (car, unit) = world.query::<(Entity, &Unit)>().single(world).unwrap();
+        (car, unit.crew[0], unit.crew[1])
+    };
+    assert_eq!(world.get::<Vehicle>(car).unwrap().seats[0], Some(driver));
+    world.entity_mut(driver).insert(Dead { since: 0.0, by: None });
+    g.run(20.0);
+    assert_eq!(g.app.world().get::<Vehicle>(car).unwrap().seats[0], Some(other));
+    assert!(g.app.world().get::<Body>(car).unwrap().velocity.length() > 1.0);
+    g.app.world_mut().entity_mut(other).insert(Dead { since: 0.0, by: None });
+    g.run(4.0);
+    assert!(g.app.world().get::<Body>(car).unwrap().velocity.length() < 0.1);
+    assert!(g.count::<Cop>() <= 2, "nobody comes for the dead");
+}

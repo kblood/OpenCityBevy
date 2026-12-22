@@ -1,9 +1,482 @@
 //! Joins the rules to the game through `oc-contract`.
 
-use bevy::prelude::*;
+// A system's queries are its types.
+#![allow(clippy::type_complexity)]
 
+mod extras;
+mod know;
+mod officers;
+#[cfg(test)]
+mod tests;
+mod units;
+
+use crate::{
+    Plan, drive, flat,
+    force::{self, Dispatcher},
+    nav, officer, roadblock, roads,
+    sight::{Eye, Sighting},
+    wanted::{CarLook, Level, Suspect},
+    wants::{self, PlayerHeld, RedLanes},
+};
+use bevy::{ecs::system::SystemParam, prelude::*};
+use oc_city::collide::World as Solids;
+use oc_contract::{
+    Act, Alarm, Attack, Body, Clock, Crime, Dead, Dice, GetIn, GetOut, GiveWeapon, Held, Keeper, MakeCar, MakePerson, Motion, Notice,
+    Person, Phase, PlaySound, Player, Pressed, Role, Say, Seated, Setback, Teleport, Town, Vehicle, Wanted,
+};
+
+/// The name in `Owner`.
+pub const POLICE: &str = "police";
+const CAR: &str = "halden_suv";
+const HEAVY_CAR: &str = "tolvan_box";
+const PAINT: u32 = 0x1C2642;
+
+/// Add it once core has registered the contract's messages. Its order among the other systems' plugins does not matter.
 pub struct PolicePlugin;
 
 impl Plugin for PolicePlugin {
-    fn build(&self, _app: &mut App) {}
+    fn build(&self, app: &mut App) {
+        let think = (
+            observe,
+            know::callers,
+            know::look,
+            know::tick,
+            units::dispatch,
+            units::plan,
+            officers::act,
+            officers::cuff,
+            officers::prisoners,
+            extras::roadblock,
+            extras::helicopter,
+        );
+        app.init_resource::<Wanted>()
+            .init_resource::<PlayerHeld>()
+            .init_resource::<RedLanes>()
+            .init_resource::<Police>()
+            .init_resource::<wants::Watch>()
+            .add_message::<wants::Report>()
+            .add_message::<wants::ReportStopped>()
+            .add_message::<wants::ClearStars>()
+            .add_message::<wants::SetStars>()
+            .add_message::<wants::Cuffed>()
+            .add_message::<wants::Arrested>()
+            .add_message::<wants::Spiked>()
+            .add_systems(
+                Update,
+                (
+                    think.chain().in_set(Phase::Think),
+                    units::roll.in_set(Phase::Move),
+                    (know::hear, officers::pose).chain().in_set(Phase::React),
+                    (extras::blips, know::tell).in_set(Phase::Show),
+                )
+                    .run_if(resource_exists::<Town>),
+            );
+    }
+}
+
+/// The player as they really are. Officers use it only for what is in their view.
+#[derive(Clone, Debug)]
+struct Mark {
+    who: Entity,
+    at: Vec3,
+    velocity: Vec2,
+    car: Option<Entity>,
+    look: Option<CarLook>,
+    armed: bool,
+    aiming: bool,
+    gave_up: bool,
+    dead: bool,
+}
+impl Mark {
+    fn suspect(&self) -> Suspect {
+        let heading = (self.velocity.length() > 1.5).then(|| crate::yaw_of(self.velocity));
+        Suspect { at: self.at, heading, car: self.look.clone() }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Folk {
+    who: Entity,
+    at: Vec3,
+    velocity: Vec2,
+    role: Role,
+    dead: bool,
+    car: Option<Entity>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct CarSeen {
+    who: Entity,
+    plan: Plan,
+    velocity: Vec2,
+    keeper: Keeper,
+}
+
+/// A criminal the police are after.
+#[derive(Clone, Debug)]
+struct Case {
+    who: Entity,
+    armed: bool,
+    at: Vec3,
+    seen_at: f64,
+    shot_at: f64,
+    /// Who is cuffing them, and since when.
+    cuffs: Option<(Entity, f64)>,
+}
+/// A call about a criminal.
+#[derive(Clone, Copy, Debug)]
+struct Tip {
+    who: Entity,
+    crime: Crime,
+    lands: f64,
+}
+#[derive(Clone, Copy, Debug)]
+struct Arrest {
+    by: Entity,
+    struggle: officer::Struggle,
+}
+#[derive(Clone, Debug)]
+struct Standing {
+    plan: roadblock::Block,
+    since: f64,
+    strip: Entity,
+    cars: Vec<Entity>,
+}
+
+#[derive(Resource)]
+struct Police {
+    roads: roads::Roads,
+    loaded: bool,
+    dice: Dice,
+    level: Level,
+    force: Dispatcher,
+    mark: Option<Mark>,
+    folk: Vec<Folk>,
+    cars: Vec<CarSeen>,
+    /// The suspect attacked the police with a weapon: they shoot whatever the stars say.
+    hostile: bool,
+    shot_at: f64,
+    surrender: bool,
+    arrest: Option<Arrest>,
+    /// Since when the cuffs are on.
+    busted: Option<f64>,
+    no_grab_until: f64,
+    cases: Vec<Case>,
+    tips: Vec<Tip>,
+    /// Criminals in cuffs.
+    jailed: Vec<Entity>,
+    block: Option<Standing>,
+    blocks_made: u32,
+    next_block: f64,
+    heli_sent: bool,
+    spiked: Vec<Entity>,
+    next_patrol: f64,
+    next_try: f64,
+    next_shout: f64,
+    /// Numbers for units and officers.
+    units: u32,
+    count: u32,
+}
+impl Default for Police {
+    fn default() -> Police {
+        Police {
+            roads: roads::Roads::default(),
+            loaded: false,
+            dice: Dice(0x9011CE),
+            level: Level::default(),
+            force: Dispatcher::default(),
+            mark: None,
+            folk: vec![],
+            cars: vec![],
+            hostile: false,
+            shot_at: f64::NEG_INFINITY,
+            surrender: false,
+            arrest: None,
+            busted: None,
+            no_grab_until: 0.0,
+            cases: vec![],
+            tips: vec![],
+            jailed: vec![],
+            block: None,
+            blocks_made: 0,
+            next_block: 0.0,
+            heli_sent: false,
+            spiked: vec![],
+            next_patrol: 0.0,
+            next_try: 0.0,
+            next_shout: 0.0,
+            units: 0,
+            count: 0,
+        }
+    }
+}
+impl Police {
+    fn person(&self, who: Entity) -> Option<&Folk> {
+        self.folk.iter().find(|f| f.who == who)
+    }
+    fn alive(&self, who: Entity) -> bool {
+        self.person(who).is_some_and(|f| !f.dead)
+    }
+    fn car(&self, who: Entity) -> Option<&CarSeen> {
+        self.cars.iter().find(|c| c.who == who)
+    }
+    /// The hunt is over, however it ended.
+    fn stand_down(&mut self) {
+        self.level.clear();
+        (self.hostile, self.surrender, self.arrest, self.busted) = (false, false, None, None);
+        (self.blocks_made, self.heli_sent) = (0, false);
+        self.spiked.clear();
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Duty {
+    Patrol,
+    /// After the player.
+    Respond,
+    /// After a criminal.
+    Case(Entity),
+    /// Stands across the road.
+    Block,
+    /// Done: the crew gets in and the car drives away.
+    Leave,
+    /// Stolen or wrecked.
+    Lost,
+}
+
+/// On a police car.
+#[derive(Component)]
+struct Unit {
+    number: u32,
+    duty: Duty,
+    /// Everybody who came in it, also the dead. Nobody is ever added.
+    crew: Vec<Entity>,
+    go: drive::Follower,
+    order: drive::Order,
+    speed: f32,
+    /// The crew is, or should be, out on foot.
+    out: bool,
+    /// When `out` last changed.
+    since: f64,
+    goal: Vec2,
+    planned_at: f64,
+    /// Where it searches, and until when.
+    search: Option<(Vec2, f64)>,
+    eye: Sighting,
+    clear: bool,
+    look_at: f64,
+    noise_at: f64,
+    free_since: f64,
+}
+
+/// On an officer.
+#[derive(Component)]
+struct Cop {
+    number: u32,
+    unit: Entity,
+    seat: u8,
+    brain: officer::Brain,
+    walker: nav::Walker,
+    eye: Sighting,
+    clear: bool,
+    look_at: f64,
+    down_until: f64,
+    /// At a roadblock: where to stand until the suspect is near.
+    post: Option<Vec2>,
+    weapon: &'static str,
+    /// The next request to core, so that it is not asked every frame.
+    ask_at: f64,
+    goal: Option<(Vec2, f64)>,
+    dead_since: Option<f64>,
+}
+
+/// Everything the police say to other systems.
+#[derive(SystemParam)]
+struct Out<'w> {
+    make_person: MessageWriter<'w, MakePerson>,
+    make_car: MessageWriter<'w, MakeCar>,
+    get_in: MessageWriter<'w, GetIn>,
+    get_out: MessageWriter<'w, GetOut>,
+    give: MessageWriter<'w, GiveWeapon>,
+    attack: MessageWriter<'w, Attack>,
+    say: MessageWriter<'w, Say>,
+    sound: MessageWriter<'w, PlaySound>,
+    notice: MessageWriter<'w, Notice>,
+    alarm: MessageWriter<'w, Alarm>,
+    teleport: MessageWriter<'w, Teleport>,
+    setback: MessageWriter<'w, Setback>,
+    cuffed: MessageWriter<'w, wants::Cuffed>,
+    arrested: MessageWriter<'w, wants::Arrested>,
+    spiked: MessageWriter<'w, wants::Spiked>,
+}
+impl Out<'_> {
+    fn radio(&mut self, text: &str) {
+        self.say.write(Say { who: "Dispatch".into(), text: text.into(), seconds: 3.5 });
+        self.sound.write(PlaySound { name: "scanner".into(), at: None, volume: 1.0, pitch: 1.0 });
+    }
+    fn shout(&mut self, text: &str) {
+        self.say.write(Say { who: "Officer".into(), text: text.into(), seconds: 2.0 });
+    }
+    fn noise(&mut self, name: &str, at: Vec3) {
+        self.sound.write(PlaySound { name: name.into(), at: Some(at), volume: 1.0, pitch: 1.0 });
+    }
+}
+
+/// Whether nothing solid is between two points.
+fn line(solids: &Solids, from: Vec3, to: Vec3) -> bool {
+    let way = to - from;
+    let far = way.length();
+    far < 0.4 || solids.sweep(from, way / far, far, 0.05) >= far - 0.35
+}
+
+/// Makes a police car with its whole crew.
+fn make_unit(
+    commands: &mut Commands,
+    out: &mut Out,
+    p: &mut Police,
+    at: Vec2,
+    yaw: f32,
+    duty: Duty,
+    crew: u8,
+    heavy: bool,
+    post: Option<Vec2>,
+    now: f64,
+) -> Entity {
+    let car = commands.spawn_empty().id();
+    p.units += 1;
+    let number = p.units;
+    let motion = if duty == Duty::Block { Motion::Still } else { Motion::Guided };
+    let place = Vec3::new(at.x, 0.0, at.y);
+    let model = if heavy { HEAVY_CAR } else { CAR };
+    out.make_car.write(MakeCar {
+        entity: car,
+        owner: POLICE,
+        model: model.into(),
+        paint: PAINT,
+        keeper: Keeper::Police,
+        at: place,
+        yaw,
+        motion,
+    });
+    let mut people = vec![];
+    for seat in 0..crew.min(4) {
+        let who = commands.spawn_empty().id();
+        p.count += 1;
+        let side =
+            crate::right(yaw) * if seat.is_multiple_of(2) { -1.9 } else { 1.9 } + crate::ahead(yaw) * if seat < 2 { 0.4 } else { -0.8 };
+        let stand = post.unwrap_or(at + side);
+        let stand = Vec3::new(stand.x, 0.0, stand.y);
+        out.make_person.write(MakePerson { entity: who, owner: POLICE, role: Role::Officer, seed: p.dice.roll(), at: stand, yaw });
+        commands.entity(who).insert(Cop {
+            number: p.count,
+            unit: car,
+            seat,
+            brain: officer::Brain::default(),
+            walker: nav::Walker::default(),
+            eye: Sighting::new(Eye::Foot),
+            clear: false,
+            look_at: 0.0,
+            down_until: 0.0,
+            post,
+            weapon: "",
+            ask_at: 0.0,
+            goal: None,
+            dead_since: None,
+        });
+        people.push(who);
+    }
+    commands.entity(car).insert(Unit {
+        number,
+        duty,
+        crew: people,
+        go: drive::Follower::default(),
+        order: drive::Order::default(),
+        speed: 0.0,
+        out: duty == Duty::Block,
+        since: now,
+        goal: at,
+        planned_at: 0.0,
+        search: None,
+        eye: Sighting::new(Eye::Car),
+        clear: false,
+        look_at: 0.0,
+        noise_at: 0.0,
+        free_since: f64::NEG_INFINITY,
+    });
+    car
+}
+
+/// Whether a car fits there, free of walls and other cars, where the player cannot see it appear.
+fn vacant(cars: &[CarSeen], solids: &Solids, eye: Vec3, forward: Vec3, at: Vec2, yaw: f32) -> bool {
+    !force::in_picture(eye, forward, at, 90.0)
+        && cars.iter().all(|c| c.plan.at.distance(at) > 8.0)
+        && solids.rect_contact(at, crate::ahead(yaw), Vec2::new(1.2, 2.5), 0.3, 1.5).is_none()
+}
+
+/// Reads the graph once, and takes a picture of everybody for this frame's systems.
+fn observe(
+    town: Res<Town>,
+    held: Option<Res<Held>>,
+    pressed: Option<Res<Pressed>>,
+    mut police: ResMut<Police>,
+    people: Query<(Entity, &Body, &Person, Has<Dead>, Option<&Seated>, Option<&Act>, Has<Player>)>,
+    cars: Query<(Entity, &Body, &Vehicle)>,
+) {
+    let p = &mut *police;
+    if !p.loaded {
+        p.loaded = true;
+        let text = std::fs::read_to_string(town.folder.join("graph.json")).map_err(|e| e.to_string());
+        match text.and_then(|t| roads::Roads::parse(&t)) {
+            Ok(roads) => p.roads = roads,
+            Err(e) => warn!("no roads for the police: {e}"),
+        }
+    }
+    p.cars.clear();
+    p.cars.extend(cars.iter().map(|(who, body, car)| CarSeen {
+        who,
+        plan: Plan { at: flat(body.at), yaw: body.yaw, half: Vec2::new(body.half.x, body.half.z) },
+        velocity: flat(body.velocity),
+        keeper: car.keeper,
+    }));
+    p.folk.clear();
+    p.mark = None;
+    for (who, body, person, dead, seated, act, player) in &people {
+        let car = seated.map(|s| s.car);
+        // Somebody in a car is where the car is.
+        let ride = car.and_then(|c| cars.get(c).ok());
+        let (at, velocity) = ride.map_or((body.at, body.velocity), |(_, b, _)| (b.at, b.velocity));
+        p.folk.push(Folk { who, at, velocity: flat(velocity), role: person.role, dead, car });
+        if !player {
+            continue;
+        }
+        if let Some(pressed) = &pressed
+            && (pressed.step.length() > 0.1 || pressed.is(oc_contract::Action::Fire) || pressed.is(oc_contract::Action::Aim))
+        {
+            p.surrender = false;
+        }
+        let up = p.surrender || act.is_some_and(|a| matches!(a, Act::HandsUp | Act::Cuffed));
+        p.mark = Some(Mark {
+            who,
+            at,
+            velocity: flat(velocity),
+            car,
+            look: ride.map(|(_, _, v)| CarLook { model: v.model.clone(), paint: v.paint }),
+            armed: held.as_ref().is_some_and(|h| !h.weapon.is_empty()),
+            aiming: held.as_ref().is_some_and(|h| h.aiming && !h.weapon.is_empty()),
+            gave_up: up || p.busted.is_some(),
+            dead,
+        });
+    }
+}
+
+/// How dark and foggy it is, for the eyes.
+#[derive(SystemParam)]
+struct Air<'w> {
+    clock: Res<'w, Clock>,
+    weather: Option<Res<'w, oc_contract::Weather>>,
+}
+impl Air<'_> {
+    fn range(&self, eye: Eye) -> f32 {
+        eye.range(crate::sight::dark(self.clock.hour), self.weather.as_ref().map_or(0.0, |w| w.fog))
+    }
 }

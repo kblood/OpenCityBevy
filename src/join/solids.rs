@@ -1,0 +1,117 @@
+//! The city's solids change while the game runs: posts that cars knock over, the garages and their shutters, signs.
+
+use crate::{
+    collide::{Kind, Obb, World},
+    core::CORE,
+    game::Game,
+};
+use bevy::prelude::*;
+use oc_contract::Town;
+use oc_vehicles::wants::ChangeSolids;
+use std::{
+    collections::{HashMap, HashSet},
+    hash::{DefaultHasher, Hash, Hasher},
+    sync::Arc,
+};
+
+/// The street things that lie broken now, by their place in centimetres. Whoever draws them leaves them out.
+#[derive(Resource, Default)]
+pub struct Hidden(pub HashSet<IVec2>);
+impl Hidden {
+    pub fn key(at: Vec2) -> IVec2 {
+        (at * 100.0).round().as_ivec2()
+    }
+}
+
+/// Changes the solids in place. `Town` is not marked as changed: that means a new city.
+pub fn edit(town: &mut ResMut<Town>, game: &mut Game, change: impl FnOnce(&mut World)) {
+    // With one owner nothing is copied.
+    game.solids = Arc::default();
+    let town = town.bypass_change_detection();
+    change(Arc::make_mut(&mut town.solids));
+    game.solids = town.solids.clone();
+}
+
+/// What breaks and what stands again. It runs before anybody moves, so that a car does not stop at a lamp it just broke.
+pub fn change(
+    town: Option<ResMut<Town>>,
+    game: Option<ResMut<Game>>,
+    mut changes: MessageReader<ChangeSolids>,
+    mut hidden: ResMut<Hidden>,
+) {
+    let (Some(mut town), Some(mut game)) = (town, game) else { return };
+    if changes.is_empty() {
+        return;
+    }
+    edit(&mut town, &mut game, |world| {
+        for c in changes.read() {
+            match c {
+                ChangeSolids::Hide { at, .. } => {
+                    world.hide(*at);
+                    hidden.0.insert(Hidden::key(*at));
+                }
+                ChangeSolids::Show { at, .. } => {
+                    world.show(*at);
+                    hidden.0.remove(&Hidden::key(*at));
+                }
+                ChangeSolids::Put { key, solid } => world.put(*key, *solid),
+                ChangeSolids::Remove { key } => world.remove(*key),
+            }
+        }
+    });
+}
+
+/// Keys of our own, far from those of the vehicles.
+fn key(name: &str, i: usize) -> u64 {
+    let mut h = DefaultHasher::new();
+    (CORE, name, i).hash(&mut h);
+    h.finish() | 1 << 63
+}
+
+/// The economy's walls and shutters. They are drawn in `shapes`.
+pub fn blocks(
+    town: Option<ResMut<Town>>,
+    game: Option<ResMut<Game>>,
+    mut asked: MessageReader<oc_economy::wants::Blocks>,
+    mut standing: Local<HashMap<String, usize>>,
+) {
+    let (Some(mut town), Some(mut game)) = (town, game) else { return };
+    if asked.is_empty() {
+        return;
+    }
+    edit(&mut town, &mut game, |world| {
+        let mut walls = Vec::new();
+        for b in asked.read() {
+            let solid = b.blocks.iter().filter(|b| b.solid);
+            let boxes: Vec<Obb> = solid.map(|b| Obb::new(b.centre, b.size, b.yaw, 0.0, Kind::Solid)).collect();
+            // Only shutters ever change; the rest comes once and joins the city, where it costs nothing to look past.
+            if !b.key.contains("/shutter/") {
+                walls.extend(boxes);
+                continue;
+            }
+            for i in 0..standing.insert(b.key.clone(), boxes.len()).unwrap_or(0) {
+                world.remove(key(&b.key, i));
+            }
+            for (i, solid) in boxes.into_iter().enumerate() {
+                world.put(key(&b.key, i), solid);
+            }
+        }
+        if !walls.is_empty() {
+            world.add(walls);
+        }
+    });
+}
+
+/// The posts of the signs, once they are planned. Cars park only after that, or some would stand in a post.
+pub fn posts(
+    town: Option<ResMut<Town>>,
+    game: Option<ResMut<Game>>,
+    posts: Res<oc_sky::wants::Posts>,
+    mut park: ResMut<oc_economy::plugin::ParkCars>,
+) {
+    let (Some(mut town), Some(mut game)) = (town, game) else { return };
+    if posts.is_changed() && !posts.0.is_empty() {
+        edit(&mut town, &mut game, |world| world.add(posts.0.iter().copied()));
+        park.0 = true;
+    }
+}

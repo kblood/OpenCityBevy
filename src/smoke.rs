@@ -2,8 +2,7 @@
 //! pictures and a report. The exit code says whether everything on the way worked.
 
 use crate::{
-    game::{Game, Loader},
-    look::HOURS,
+    game::{Game, HOURS, Loader},
     stage::{Output, Stage},
 };
 use bevy::{
@@ -21,6 +20,9 @@ use bevy::{
     },
     time::TimeUpdateStrategy,
 };
+use oc_hud::settings::Settings;
+use oc_sky::wants::SkyOrder;
+use oc_traffic::wants::{Approach, Lamp, Signals};
 use serde_json::{Value, json};
 use std::{
     collections::VecDeque,
@@ -143,7 +145,9 @@ enum Do {
     /// The same, behind and beside a car.
     Beside(usize),
     Tap(KeyCode),
+    /// One of the [`HOURS`], in clear weather.
     Hour(usize),
+    Weather(&'static str),
     Picture(usize),
     Shot(&'static str),
     /// Four real seconds without the frame limit, turning once round at a place. Only these frames count as speed.
@@ -159,6 +163,8 @@ fn route() -> Vec<Do> {
     let v = Vec2::new;
     let stand = |x: f32, z: f32, degrees: f32, pitch: f32| Stand { at: v(x, z), yaw: degrees.to_radians(), pitch };
     vec![
+        Picture(0),
+        Hour(0),
         Wait(1.0),
         Shot("01-spawn-day-180"),
         Walk { to: v(238.0, 260.6), run: false },
@@ -171,7 +177,7 @@ fn route() -> Vec<Do> {
         Drive { through: vec![v(268.0, 254.2), v(300.0, 254.2), v(322.0, 254.2)], speed: 17.0 },
         Shot("04-driving-180"),
         Drive { through: vec![v(342.0, 254.2)], speed: 17.0 },
-        Brake(10.0),
+        Brake(7.0),
         Drive { through: vec![v(368.0, 257.0)], speed: 6.0 },
         Crash { at: v(380.0, 290.0) },
         Shot("05-crash-180"),
@@ -224,6 +230,11 @@ fn route() -> Vec<Do> {
         Beside(5),
         Wait(0.5),
         Shot("25-car-5-360"),
+        stand(238.0, 260.6, 90.0, 0.02),
+        Weather("rain"),
+        Wait(2.0),
+        Shot("26-rain-360"),
+        Weather("clear"),
         Picture(0),
         Hour(1),
         stand(231.0, 0.0, 200.0, 0.02),
@@ -280,6 +291,10 @@ pub struct Smoke {
     shot_sent: bool,
     settled: usize,
     finished: bool,
+    /// The cars parked round the first place; the route counts them.
+    cars: Vec<Entity>,
+    /// Which of the [`HOURS`] it is.
+    hour: usize,
 }
 
 impl Smoke {
@@ -317,6 +332,27 @@ fn logical(key: KeyCode) -> Key {
     }
 }
 
+/// The city has traffic of its own: whether car `i` must stop for a light or for somebody in front.
+fn must_wait(game: &Game, signals: &Signals, i: usize) -> bool {
+    let car = &game.vehicles[i].car;
+    let (at, face, speed) = (flat(car.position), crate::car::forward(car.yaw), car.speed().max(0.0));
+    let room = speed * speed / 12.0 + 1.5;
+    let ahead = |p: Vec2| {
+        let d = p - at;
+        (d.dot(face), d.perp_dot(face).abs())
+    };
+    let blocked = game.vehicles.iter().enumerate().any(|(j, v)| {
+        let (far, side) = ahead(flat(v.car.position));
+        j != i && far > 0.0 && far < room + 6.0 && side < 1.9 && v.car.velocity.dot(face) < speed.max(1.0)
+    });
+    // The stop line is some 13 m before the middle.
+    blocked
+        || signals.junctions.iter().any(|j| {
+            let (far, side) = ahead(j.at);
+            side < 8.0 && far > 14.0 && far < 14.0 + room + 1.0 && j.lamps[Approach::of(face).index()] != Lamp::Green
+        })
+}
+
 /// Runs the route: looks at the game, decides which keys are down, and sends the changes as input messages.
 #[allow(clippy::too_many_arguments)]
 fn hands(
@@ -332,6 +368,9 @@ fn hands(
     mut commands: Commands,
     mut pace: ResMut<Pace>,
     mut clock: ResMut<TimeUpdateStrategy>,
+    mut sky: MessageWriter<SkyOrder>,
+    mut settings: ResMut<Settings>,
+    signals: Res<Signals>,
 ) {
     let smoke = &mut *smoke;
     if smoke.finished {
@@ -354,6 +393,9 @@ fn hands(
     }
     if !game.ready {
         return;
+    }
+    if smoke.cars.is_empty() {
+        smoke.cars = game.vehicles.iter().take(6).map(|v| v.entity).collect();
     }
     // The first frames after loading compile pipelines and upload meshes.
     smoke.settled += 1;
@@ -459,6 +501,13 @@ fn hands(
             }
         }
         Do::GetIn(i) => {
+            let Some(i) = game.vehicles.iter().position(|v| smoke.cars.get(*i) == Some(&v.entity)) else {
+                smoke.check("get in", false, format!("car {i} is gone"));
+                smoke.steps.pop_front();
+                (smoke.t, smoke.frames) = (0.0, 0);
+                return;
+            };
+            let i = &i;
             if first && p.distance(game.vehicles[*i].car.position) > 40.0 {
                 // Too far to walk in a smoke run: start on the pavement beside it.
                 let car = &game.vehicles[*i].car;
@@ -487,11 +536,14 @@ fn hands(
         Do::Drive { through, speed: limit } => {
             let to = through[smoke.waypoint];
             steer(&mut out, to, false);
-            if speed < *limit {
+            let waits = game.driving.is_some_and(|i| must_wait(&game, &signals, i));
+            if waits && speed > 0.4 {
+                out.keys.push(KeyCode::KeyS);
+            } else if !waits && speed < *limit {
                 out.keys.push(KeyCode::KeyW);
             }
             smoke.peak = smoke.peak.max(speed);
-            smoke.stuck = if speed.abs() < 0.3 { smoke.stuck + dt } else { 0.0 };
+            smoke.stuck = if speed.abs() < 0.3 && !waits { smoke.stuck + dt } else { 0.0 };
             if flat(p).distance(to) < 4.5 + speed.abs() * 0.12 {
                 smoke.waypoint += 1;
                 if smoke.waypoint == through.len() {
@@ -499,7 +551,7 @@ fn hands(
                     smoke.check("drive", game.driving.is_some() && peak > limit * 0.55, format!("top {peak:.1} m/s to {to}"));
                     done = true;
                 }
-            } else if t > 25.0 || smoke.stuck > 4.0 {
+            } else if t > 75.0 || smoke.stuck > 4.0 {
                 smoke.check("drive", false, format!("at {p}, {speed:.1} m/s, on the way to {to}"));
                 done = true;
             }
@@ -560,12 +612,18 @@ fn hands(
             done = true;
         }
         Do::Beside(i) => {
-            let car = &game.vehicles[*i].car;
+            done = true;
+            let Some(v) = game.vehicles.iter().find(|v| smoke.cars.get(*i) == Some(&v.entity)) else {
+                smoke.check("beside", false, format!("car {i} is gone"));
+                smoke.steps.pop_front();
+                (smoke.t, smoke.frames) = (0.0, 0);
+                return;
+            };
+            let car = &v.car;
             let at = flat(car.position) + crate::car::left(car.yaw) * 3.0 - crate::car::forward(car.yaw) * 4.0;
             let d = flat(car.position) - at;
             game.place(at, d.x.atan2(d.y) + 0.3);
             game.eye.pitch = 0.05;
-            done = true;
         }
         Do::Speed { at, .. } => {
             if first {
@@ -581,16 +639,21 @@ fn hands(
             done = t > 0.2;
         }
         Do::Hour(want) => {
-            if game.hour != *want && t % 0.2 < 0.1 {
-                out.keys.push(KeyCode::KeyN);
+            if first {
+                smoke.hour = *want;
+                sky.write(SkyOrder { hour: Some(HOURS[*want].0), weather: Some("clear".into()), seconds: 0.0 });
             }
-            done = game.hour == *want && (game.hour_now - *want as f32).abs() < 0.01 && t % 0.2 > 0.12;
+            done = t > 0.3;
+        }
+        Do::Weather(name) => {
+            if first {
+                sky.write(SkyOrder { hour: None, weather: Some((*name).into()), seconds: 0.0 });
+            }
+            done = t > 0.3;
         }
         Do::Picture(want) => {
-            if game.picture != *want && t % 0.2 < 0.1 {
-                out.keys.push(KeyCode::KeyP);
-            }
-            done = game.picture == *want && t > 0.5 && t % 0.2 > 0.12;
+            settings.picture = *want;
+            done = t > 0.3;
         }
         Do::Shot(name) => {
             // A few frames so the picture shows this very place.
@@ -600,7 +663,7 @@ fn hands(
                 let (path, name) = (smoke.dir.join(format!("{name}.png")), name.to_string());
                 let (shots, pending) = (smoke.shots.clone(), smoke.pending.clone());
                 pending.fetch_add(1, Ordering::SeqCst);
-                let (scene, hour) = (stage.picture, HOURS[game.hour]);
+                let (scene, hour) = (stage.picture, HOURS[smoke.hour].1);
                 commands.spawn(Screenshot::image(image)).observe(move |shot: On<ScreenshotCaptured>| {
                     let result = save(&shot.image, &path);
                     let (ok, detail) = match result {
@@ -768,6 +831,8 @@ impl Plugin for SmokePlugin {
                 shot_sent: false,
                 settled: 0,
                 finished: false,
+                cars: Vec::new(),
+                hour: 0,
             })
             .add_plugins(PacePlugin)
             .add_systems(First, hands);

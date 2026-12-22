@@ -1,0 +1,31 @@
+{
+  "id": "quiet-exit",
+  "name": "Quiet Exit",
+  "giver": "Mara Silt",
+  "giver_seed": 4301,
+  "about": "My bookkeeper checked into the Sawgrass motel and took the ledger along. His car stands outside. I want the car, not him.",
+  "pays": 1300,
+  "after": ["night-manifest"],
+  "start": "shop-gas-1-door",
+  "people": {
+    "lookout": { "name": "the lookout", "seed": 4802, "at": "motel-sawgrass", "yaw": 0.0, "does": "fights", "weapon": "pistol" },
+    "tail": { "name": "the tail", "seed": 4803, "drives": "saloon", "does": "hunts", "from": 2 }
+  },
+  "cars": {
+    "linden": { "name": "the Linden", "model": "linden_saloon", "paint": "#7a2f35", "at": "gas-1-pump-1", "yaw": 3.1416, "locked": true },
+    "saloon": { "name": "the tail's car", "model": "vireo_coupe", "paint": "#20242b", "from": 2 }
+  },
+  "goals": [
+    { "goal": "eliminate", "who": ["lookout"], "text": "Deal with the lookout at the Sawgrass motel.",
+      "says": ["Mara: One man at the motel door. He is paid to notice you, so do not be polite."] },
+    { "goal": "enter", "car": "linden", "text": "Take the Linden at the gas pumps." },
+    { "goal": "escape", "from": "tail", "to": "drive-corridor", "radius": 60.0, "limit": 200.0, "stars": 1, "stars_again": 1,
+      "text": "Shake off the tail and reach the Corridor.",
+      "says": ["Mara: He had a friend with him. Of course he did."] },
+    { "goal": "lose_wanted", "stars_again": 1, "text": "Lose the police." },
+    { "goal": "deliver", "to": "respray", "car": "linden", "limit": 240.0, "shape": ["linden", 0.4],
+      "text": "Stop the Linden at the paint shop.",
+      "says": ["Mara: New colour, new papers, no ledger. Bring it to the paint shop."] }
+  ],
+  "thanks": "The ledger balances again. $n, and I never called you."
+}

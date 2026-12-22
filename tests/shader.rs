@@ -13,8 +13,12 @@ fn position_world_to_clip(p: vec3<f32>) -> vec4<f32> { return vec4<f32>(p, 1.0);
 ";
 
 #[test]
-fn the_shader_compiles() {
-    let source = include_str!("../assets/shaders/retro.wesl");
+fn the_shaders_compile() {
+    compile(include_str!("../assets/sky/retro.wesl"));
+    compile(include_str!("../assets/sky/sky.wesl"));
+}
+
+fn compile(source: &str) {
     let ours: String = source.lines().filter(|l| !l.starts_with("import ")).map(|l| format!("{l}\n")).collect();
     let text = format!("{BEVY}{}", ours.replace("constants::MATERIAL_BIND_GROUP", "3"));
     let module = naga::front::wgsl::parse_str(&text).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&text)));

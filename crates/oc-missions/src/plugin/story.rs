@@ -1,0 +1,602 @@
+//! The mission that is on: its people and cars, what they do for each goal, and every way it can end.
+
+use super::{
+    Desk, Heard,
+    cast::{Extra, Job, NewCar, NewPerson},
+    stage::{GOAL, Hero, START, Stage},
+};
+use crate::{
+    map::{Map, forward, heading},
+    mission::{Does, Mission, START_RADIUS, What},
+    phone,
+    run::{Check, Event, Mark, Run, Seen, SeenCar, Sight, State, capital},
+    wants::SetWanted,
+};
+use bevy::prelude::*;
+use oc_contract::*;
+use std::{collections::BTreeMap, sync::Arc};
+
+/// A failed mission waits this long to be tried again.
+const SECOND_CHANCE: f64 = 90.0;
+/// Below this speed a car may start a mission by standing in its ring.
+const SLOW: f32 = 4.0;
+
+pub struct Story {
+    pub run: Run,
+    failed_at: f64,
+    retry: Option<Retry>,
+    /// Who says something, and until when.
+    talks: Option<(String, f64)>,
+    warned: bool,
+}
+/// The steps of a retry: the player is back, the cast is back, the player sits again.
+#[derive(Clone, Copy)]
+struct Retry {
+    since: f64,
+    asked: f64,
+}
+
+impl Story {
+    pub fn playing(&self) -> bool {
+        self.run.state == State::Playing
+    }
+}
+
+pub fn think(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
+    let Some(mut story) = desk.story.take() else {
+        rings(desk, st, hero);
+        return;
+    };
+    if story.retry.is_some() {
+        if retry(&mut story, desk, st, hero) {
+            desk.story = Some(story);
+        }
+        return;
+    }
+    if !story.playing() {
+        if second_chance(&mut story, st, hero) {
+            desk.story = Some(story);
+        } else {
+            leave(desk, st);
+        }
+        return;
+    }
+
+    let sight = look(&story, desk, st, hero);
+    let events = story.run.step(&sight);
+    for event in events {
+        happen(&mut story, desk, st, hero, event);
+    }
+    match &story.run.state {
+        State::Playing => {
+            act(&story, desk, st, hero);
+            show(&mut story, st, &sight);
+            desk.story = Some(story);
+        }
+        State::Failed(why) => {
+            let why = why.clone();
+            story.failed_at = st.now();
+            let mission = &story.run.mission;
+            st.tell(format!("Mission failed - {why}"), true);
+            st.play("mission_failed");
+            st.ended.write(MissionEnded { id: mission.id.clone(), won: false });
+            desk.phone.inbox.add(&mission.giver, phone::sorry(&why));
+            desk.troupe.dismiss(Job::Story, st.now());
+            desk.story = Some(story);
+        }
+        State::Won => won(&story, desk, st),
+    }
+}
+
+/// Where missions can be started, on the map and on the ground.
+fn rings(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
+    if desk.work.is_some() || hero.dead {
+        return;
+    }
+    let mut start = None;
+    for m in desk.missions.values().filter(|m| m.open(&desk.done)) {
+        let Some(at) = m.start.at(&desk.map) else { continue };
+        let tracked = desk.tracked.as_ref() == Some(&m.id);
+        st.blip(&m.id, at, if tracked { BlipIcon::Goal } else { BlipIcon::Mission }, tracked);
+        let off = hero.off(at);
+        if off < 90.0 {
+            st.ring(at, START_RADIUS, if tracked { GOAL } else { START });
+        }
+        // A car stops at the kerb beside it.
+        let reach = if hero.car.is_some() { 7.0 } else { START_RADIUS };
+        if off < reach && start.as_ref().is_none_or(|(o, _)| off < *o) {
+            start = Some((off, m.id.clone()));
+        }
+    }
+    if let Some(m) = desk.tracked.as_ref().and_then(|id| desk.missions.get(id)) {
+        let to = m.start.at(&desk.map).unwrap_or_default();
+        st.goal.text = format!("Meet {} in {}", m.first_name(), desk.map.district(to));
+    }
+    let Some(m) = start.and_then(|(_, id)| desk.missions.get(&id)).cloned() else { return };
+    if st.wanted.stars > 0 {
+        st.prompt.offer(30, format!("{} waits until you lose the police", m.first_name()));
+    } else if hero.pose.speed.abs() > SLOW {
+        st.prompt.offer(30, format!("Stop in the ring to start {}", m.name));
+    } else if st.offer(30, &format!("Start {}", m.name)) {
+        begin(desk, st, m);
+    }
+}
+
+pub fn begin(desk: &mut Desk, st: &mut Stage, mission: Mission) {
+    let Some(run) = Run::new(Arc::new(mission), &desk.map) else {
+        st.tell("Nobody is here.", false);
+        return;
+    };
+    desk.tracked = None;
+    desk.sent = None;
+    // What an earlier try left on the street goes first.
+    desk.troupe.clear(Some(Job::Story), st);
+    st.tell(run.mission.name.clone(), true);
+    st.play("mission");
+    st.started.write(MissionStarted { id: run.mission.id.clone() });
+    desk.story = Some(Story { run, failed_at: 0.0, retry: None, talks: None, warned: false });
+}
+
+fn won(story: &Story, desk: &mut Desk, st: &mut Stage) {
+    let m = &story.run.mission;
+    let times = desk.done.entry(m.id.clone()).or_default();
+    let pay = m.pay(*times);
+    *times += 1;
+    st.give(pay, m.name.clone());
+    st.tell(format!("Mission passed - {} - ${pay}", m.name), true);
+    st.play("mission_passed");
+    desk.phone.inbox.add(&m.giver, phone::thanks(m, pay));
+    leave(desk, st);
+    st.ended.write(MissionEnded { id: m.id.clone(), won: true });
+    st.save.write(SaveRequest { load: false });
+}
+
+/// The player gives it up. Pays nothing.
+pub fn abandon(desk: &mut Desk, st: &mut Stage) {
+    let Some(story) = desk.story.take() else { return };
+    let m = &story.run.mission;
+    if story.playing() {
+        st.ended.write(MissionEnded { id: m.id.clone(), won: false });
+    }
+    desk.phone.inbox.add(&m.giver, phone::WALKED_AWAY);
+    st.tell(format!("{} abandoned", m.name), false);
+    leave(desk, st);
+}
+
+/// The one way out of a mission, whatever the end was: nobody and nothing of it stays.
+fn leave(desk: &mut Desk, st: &mut Stage) {
+    desk.troupe.dismiss(Job::Story, st.now());
+}
+
+/// A failed mission can be tried again from its last goal. False when the time for that is over.
+fn second_chance(story: &mut Story, st: &mut Stage, hero: &Hero) -> bool {
+    let State::Failed(why) = &story.run.state else { return false };
+    if st.now() - story.failed_at > SECOND_CHANCE {
+        return false;
+    }
+    st.goal.text = format!("{} failed - {why}", story.run.mission.name);
+    if !hero.dead && st.now() - story.failed_at > 1.5 && st.offer(3, &format!("Try {} again", story.run.mission.name)) {
+        again(story, st, hero);
+    }
+    true
+}
+
+/// Asked for by the phone.
+pub fn try_again(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
+    if let Some(mut story) = desk.story.take() {
+        if matches!(story.run.state, State::Failed(_)) && !hero.dead {
+            again(&mut story, st, hero);
+        }
+        desk.story = Some(story);
+    }
+}
+
+fn again(story: &mut Story, st: &mut Stage, hero: &Hero) {
+    let check = &story.run.check;
+    // Everybody of the failed try goes at once, then the player is put back, then the cast comes anew.
+    let at = st.ground(check.at);
+    st.teleport.write(Teleport { who: hero.id, at, yaw: check.yaw });
+    st.heat.write(SetWanted { stars: 0, at });
+    story.retry = Some(Retry { since: st.now(), asked: -10.0 });
+}
+
+/// False when the mission has to be given up.
+fn retry(story: &mut Story, desk: &mut Desk, st: &mut Stage, hero: &Hero) -> bool {
+    let Some(mut step) = story.retry else { return true };
+    let waited = st.now() - step.since;
+    let check = story.run.check.clone();
+    if waited < 0.1 {
+        return true;
+    }
+    if step.asked < 0.0 {
+        desk.troupe.clear(Some(Job::Story), st);
+        enter(&story.run, desk, st, hero, Some(&check));
+        step.asked = 0.0;
+        story.retry = Some(step);
+        return true;
+    }
+    // Back at the wheel, if that is where the goal began.
+    if let Some(car) = check.driving.as_ref().and_then(|id| desk.troupe.get(Job::Story, id)).filter(|_| waited < 6.0)
+        && hero.wheel() != Some(car.entity)
+    {
+        if car.there && st.now() - step.asked > 1.0 {
+            step.asked = st.now();
+            st.get_in.write(GetIn { who: hero.id, car: car.entity, seat: 0, force: true });
+            story.retry = Some(step);
+        }
+        return true;
+    }
+    story.retry = None;
+    st.started.write(MissionStarted { id: story.run.mission.id.clone() });
+    let sight = look(story, desk, st, hero);
+    for event in story.run.retry(&sight) {
+        happen(story, desk, st, hero, event);
+    }
+    true
+}
+
+/// Brings the people and cars that belong to the present goal. With a check, also those of earlier goals who are still needed.
+fn enter(run: &Run, desk: &mut Desk, st: &mut Stage, hero: &Hero, check: Option<&Check>) {
+    let m = run.mission.clone();
+    let comes = |from: usize, needed: bool| if check.is_some() { from <= run.goal && needed } else { from == run.goal };
+    let Desk { map, troupe, .. } = desk;
+    for (id, car) in m.cars.iter().filter(|(id, c)| comes(c.from, run.needs_car(id))) {
+        if troupe.get(Job::Story, id).is_some() {
+            continue;
+        }
+        let kept = check.and_then(|c| c.cars.get(id)).copied();
+        let driver = m.people.values().find(|p| p.drives.as_ref() == Some(id));
+        let (at, yaw) = if let Some(kept) = kept.filter(|_| driver.is_none()) {
+            kept
+        } else if let Some(at) = car.at.as_ref().and_then(|p| p.at(map)) {
+            (Map::free_place(at, forward(car.yaw), |p| st.car_near(p, 5.0)), car.yaw)
+        } else if let Some(spot) = arrival(map, st, hero) {
+            spot
+        } else {
+            continue;
+        };
+        let keeper = if driver.is_some() || car.locked { Keeper::Story } else { Keeper::Nobody };
+        let new = NewCar { id, model: &car.model, paint: car.colour(), keeper, at, yaw, motion: Motion::Free };
+        let entity = troupe.car(Job::Story, new, st);
+        let opened = m.goals[..run.goal].iter().any(|g| matches!(&g.what, What::Enter { car } if car == id));
+        troupe.list.last_mut().expect("just made").alarmed = car.locked && !opened;
+        for (who, p) in m.people.iter().filter(|(_, p)| p.drives.as_ref() == Some(id)) {
+            let new = NewPerson { id: who, role: Role::Story, seed: p.seed, at, yaw, weapon: p.weapon.as_deref() };
+            troupe.person(Job::Story, new, st);
+            troupe.list.last_mut().expect("just made").seat = Some((entity, 0));
+        }
+    }
+    for (id, p) in m.people.iter().filter(|(id, p)| p.drives.is_none() && comes(p.from, run.needs_person(id))) {
+        if troupe.get(Job::Story, id).is_some() {
+            continue;
+        }
+        let kept = check.filter(|_| p.from < run.goal).map(|c| c.people.get(id).copied());
+        // Whoever fell for an earlier goal does not come back.
+        let Some(at) = kept.unwrap_or_else(|| p.at.as_ref().and_then(|a| a.at(map))) else { continue };
+        let new = NewPerson { id, role: Role::Story, seed: p.seed, at, yaw: p.yaw, weapon: p.weapon.as_deref() };
+        troupe.person(Job::Story, new, st);
+    }
+}
+
+/// Where a rival's car comes from: out of sight, on a street towards the player.
+fn arrival(map: &Map, st: &Stage, hero: &Hero) -> Option<(Vec2, f32)> {
+    let taken = |p: Vec2| st.sees(p) || st.car_near(p, 7.0);
+    let spot = map.out_of_sight(hero.at(), 45.0, 110.0, 75.0, taken).or_else(|| {
+        // Nowhere hidden: then at least farther off.
+        map.out_of_sight(hero.at(), 90.0, 200.0, 120.0, |p| st.car_near(p, 7.0))
+    })?;
+    Some((spot.at, heading(spot.way)))
+}
+
+/// What the rules see this frame.
+fn look(story: &Story, desk: &Desk, st: &Stage, hero: &Hero) -> Sight {
+    let mut s = Sight {
+        dt: st.dt(),
+        at: hero.at(),
+        yaw: hero.pose.yaw,
+        speed: hero.pose.speed,
+        down: hero.dead || desk.heard.setback == Some(false),
+        arrested: desk.heard.setback == Some(true),
+        stars: st.wanted.stars,
+        ..default()
+    };
+    for e in desk.troupe.of(Job::Story).filter(|e| e.there) {
+        let Some(pose) = st.pose(e.entity) else { continue };
+        if e.car {
+            s.cars.insert(e.id.clone(), SeenCar { at: pose.at, yaw: pose.yaw, shape: st.shape(e.entity) });
+            if hero.wheel() == Some(e.entity) {
+                s.driving = Some(e.id.clone());
+            }
+        } else if story.run.mission.people.contains_key(&e.id) {
+            s.people.insert(e.id.clone(), Seen { at: pose.at, dead: st.is_dead(e.entity), fleeing: e.fleeing });
+        }
+    }
+    s
+}
+
+fn happen(story: &mut Story, desk: &mut Desk, st: &mut Stage, hero: &Hero, event: Event) {
+    match event {
+        Event::Goal(n) => {
+            if n > 0 {
+                st.play("checkpoint");
+            }
+            story.talks = None;
+            enter(&story.run, desk, st, hero, None);
+            // Who has no part any more goes; the others start the goal afresh.
+            let run = &story.run;
+            let over: Vec<String> = desk
+                .troupe
+                .of(Job::Story)
+                .filter(|e| if e.car { !run.needs_car(&e.id) } else { !run.needs_person(&e.id) })
+                .map(|e| e.id.clone())
+                .collect();
+            for id in over {
+                desk.troupe.dismiss_one(Job::Story, &id, st.now());
+            }
+            for e in desk.troupe.list.iter_mut().filter(|e| e.job == Job::Story) {
+                e.leg = 0;
+            }
+        }
+        Event::Say(who, text) => {
+            // Lines of one goal come one after another.
+            st.speak(&who, &text);
+            story.talks = Some((who, st.now() + 6.0));
+        }
+        Event::Stars(stars) => {
+            let at = st.ground(hero.at());
+            st.heat.write(SetWanted { stars, at });
+        }
+        Event::Collected(_) => {
+            st.play("pickup");
+            if let Some((done, all)) = story.run.count()
+                && done < all
+            {
+                st.tell(format!("{done} of {all}"), false);
+            }
+        }
+        // Handled where the state is read.
+        Event::Won | Event::Failed(_) => {}
+    }
+}
+
+/// Everybody of the mission does their part.
+fn act(story: &Story, desk: &mut Desk, st: &mut Stage, hero: &Hero) {
+    let Desk { map, troupe, heard, .. } = desk;
+    let run = &story.run;
+    let goal = &run.now().what;
+    let talks = story.talks.as_ref().filter(|(_, until)| st.now() < *until).map(|(who, _)| who.clone());
+    let ids: BTreeMap<String, Entity> = troupe.of(Job::Story).map(|e| (e.id.clone(), e.entity)).collect();
+
+    // A locked car is opened the hard way.
+    for e in troupe.list.iter_mut().filter(|e| e.job == Job::Story && e.car && e.alarmed) {
+        if hero.wheel() == Some(e.entity) {
+            e.alarmed = false;
+            let at = st.at(e.entity).unwrap_or(hero.at());
+            let window = st.ground(at) + Vec3::Y;
+            st.effect.write(Effect { kind: Fx::Glass, at: window, way: Vec3::Y, size: 1.0 });
+            st.play_at("glass", at);
+            st.crime.write(Crime { kind: CrimeKind::CarTheft, by: hero.id, victim: None, at: window });
+        }
+    }
+
+    let mut lost = Vec::new();
+    for i in 0..troupe.list.len() {
+        let e = &mut troupe.list[i];
+        if e.job != Job::Story || e.car || !e.there || st.is_dead(e.entity) {
+            continue;
+        }
+        let Some(actor) = run.mission.people.get(&e.id) else { continue };
+        let Some(at) = st.at(e.entity) else { continue };
+        let to_hero = heading(hero.at() - at);
+
+        if let Some(car) = actor.drives.as_ref().and_then(|c| ids.get(c)).copied() {
+            let id = e.id.clone();
+            let Some(car) = troupe.list.iter_mut().find(|c| c.entity == car && c.there) else { continue };
+            if !car.has_driver(st, ids[&id]) {
+                continue;
+            }
+            match (actor.does, goal) {
+                (Does::Hunts, What::Escape { .. }) => {
+                    if car.hunt_failed(st, hero) {
+                        lost.push((id, car.id.clone()));
+                    } else {
+                        car.hunt(st, map, hero);
+                    }
+                }
+                (Does::Flees, What::Chase { who, .. }) if *who == id => {
+                    let legs = run.spots();
+                    let to = legs[car.leg.min(legs.len() - 1)];
+                    let last = car.leg + 1 >= legs.len();
+                    // Not out of sight in the first minute: a chase needs somebody to chase.
+                    let pace = if hero.off(at) > 60.0 { 0.75 } else { 1.12 };
+                    car.drive(st, map, to, pace, last);
+                    if !last && st.at(car.entity).is_some_and(|p| p.distance(to) < 14.0) {
+                        car.leg += 1;
+                    }
+                }
+                _ => car.brake(st),
+            }
+            continue;
+        }
+
+        match actor.does {
+            Does::Waits => waits(e, story, st, map, hero, &ids, talks.as_deref().is_some_and(|t| actor.name.contains(t))),
+            Does::Guards => {
+                e.alarmed |= alarmed(e, st, hero, heard);
+                if e.alarmed {
+                    e.flee(st, hero.at(), 4.0);
+                } else {
+                    let yaw = if hero.off(at) < 8.0 { to_hero } else { actor.yaw };
+                    e.stand(st, yaw, Act::Move);
+                }
+            }
+            Does::Fights => {
+                let sees = hero.off(at) < 20.0 && !hero.dead && st.clear(at, hero.at());
+                e.alarmed |= sees || alarmed(e, st, hero, heard);
+                if e.alarmed && !hero.dead {
+                    e.fight(st, map, hero.id, reach(actor.weapon.as_deref()), 0.35);
+                } else {
+                    e.stand(st, actor.yaw, Act::Move);
+                }
+            }
+            Does::Attacks => {
+                let friend = match goal {
+                    What::Protect { who, .. } => ids.get(who).copied().filter(|f| !st.is_dead(*f)),
+                    _ => None,
+                };
+                // Whoever the player hurts, or who has nobody else to go for, turns on the player.
+                e.alarmed |= st.bodies.get(e.entity).is_ok_and(|b| b.6.is_some_and(|h| h.now < h.full));
+                let target = friend.filter(|_| !(e.alarmed && hero.off(at) < 14.0)).unwrap_or(hero.id);
+                e.fight(st, map, target, reach(actor.weapon.as_deref()), 0.3);
+            }
+            Does::Flees => {
+                if let What::Chase { who, .. } = goal
+                    && *who == e.id
+                {
+                    let legs = run.spots();
+                    let to = legs[e.leg.min(legs.len() - 1)];
+                    e.fleeing = true;
+                    // A little slower than the player runs, and they look round when nobody is behind them.
+                    let speed = if hero.off(at) > 45.0 { 2.6 } else { 3.9 };
+                    if e.go(st, map, to, speed) && e.leg + 1 < legs.len() {
+                        e.leg += 1;
+                    }
+                } else {
+                    e.stand(st, to_hero, Act::HandsUp);
+                }
+            }
+            Does::Hunts => e.fight(st, map, hero.id, reach(actor.weapon.as_deref()), 0.3),
+        }
+    }
+    // A rival who fell too far behind comes back into the game from another street.
+    for (driver, car) in lost {
+        if let Some((at, yaw)) = arrival(map, st, hero) {
+            let ids = [&driver, &car].map(|id| troupe.get(Job::Story, id).map(|e| e.entity));
+            if let [Some(_), Some(car_entity)] = ids {
+                let place = st.ground(at);
+                st.teleport.write(Teleport { who: car_entity, at: place, yaw });
+                if let Some(e) = troupe.get_mut(Job::Story, &car) {
+                    e.forget_way();
+                    e.driver = default();
+                }
+            }
+        }
+    }
+}
+
+fn waits(e: &mut Extra, story: &Story, st: &mut Stage, map: &Map, hero: &Hero, ids: &BTreeMap<String, Entity>, talking: bool) {
+    let run = &story.run;
+    let Some(at) = st.at(e.entity) else { return };
+    let off = hero.off(at);
+    if let What::Follow { who, radius, .. } = &run.now().what
+        && *who == e.id
+    {
+        let to = run.spots()[0];
+        // They wait for the player before they are out of reach, and look back.
+        if off > radius + 5.0 {
+            e.stand(st, heading(hero.at() - at), Act::Move);
+        } else {
+            e.go(st, map, to, 1.35);
+        }
+        return;
+    }
+    let followed = run.mission.goals[..run.goal].iter().any(|g| matches!(&g.what, What::Follow { who, .. } if *who == e.id));
+    let rides = run.mission.people.get(&e.id).and_then(|p| p.rides.as_ref());
+    let car = rides.and_then(|id| ids.get(id)).copied().filter(|c| followed && hero.wheel() == Some(*c));
+    if let Some(car) = car {
+        e.seat = Some((car, 1));
+        return;
+    }
+    if st.seat(e.entity).is_some() {
+        return;
+    }
+    e.seat = None;
+    if let What::Protect { who, .. } = &run.now().what
+        && *who == e.id
+    {
+        e.stand(st, e.yaw, Act::Cower);
+    } else if off < 14.0 {
+        e.stand(st, heading(hero.at() - at), if talking { Act::Talk } else { Act::Move });
+    } else {
+        e.stand(st, e.yaw, if talking { Act::Talk } else { Act::Move });
+    }
+}
+
+/// Shots near by, a gun that points at them, or a wound.
+fn alarmed(e: &Extra, st: &Stage, hero: &Hero, heard: &Heard) -> bool {
+    let Some(at) = st.at(e.entity) else { return false };
+    let shot = heard.shots.iter().any(|(by, from, to)| {
+        *by != e.entity && (from.distance(at) < 40.0 || to.distance(at) < 20.0 || crate::drive::near(at, *from, *to) < 6.0)
+    });
+    let way = Vec2::new(st.view.forward.x, st.view.forward.z).normalize_or_zero();
+    let aimed =
+        st.held.aiming && !st.held.weapon.is_empty() && hero.off(at) < 35.0 && way.dot((at - hero.at()).normalize_or_zero()) > 0.985;
+    let hurt = st.bodies.get(e.entity).is_ok_and(|b| b.6.is_some_and(|h| h.now < h.full));
+    shot || hurt || (aimed && st.clear(hero.at(), at))
+}
+
+/// From how far a weapon is used.
+fn reach(weapon: Option<&str>) -> f32 {
+    match weapon {
+        None | Some("knife" | "bat") => 1.5,
+        Some("shotgun") => 12.0,
+        _ => 22.0,
+    }
+}
+
+/// The goal line, the map and the rings.
+fn show(story: &mut Story, st: &mut Stage, sight: &Sight) {
+    let run = &story.run;
+    let mission = &run.mission;
+    let goal = run.now();
+    // Out of the car the goal needs, the way back to it is the goal.
+    let car = match &goal.what {
+        What::Go { car, .. } | What::Deliver { car, .. } => car.as_ref().filter(|c| sight.driving.as_ref() != Some(*c)),
+        _ => None,
+    };
+    let text = match (&run.warning, car) {
+        (Some(warning), _) => warning.clone(),
+        (None, Some(car)) => format!("Get back into {}.", mission.cars[car].name),
+        (None, None) => goal.text.clone(),
+    };
+    *st.goal = Goal { text, seconds_left: run.seconds_left(), count: run.count() };
+    let warned = run.warning.is_some();
+    if warned && !story.warned {
+        st.play("notice");
+    }
+    if let What::Escape { from, radius, .. } = &goal.what
+        && let Some(rival) = sight.people.get(from).filter(|p| !p.dead)
+    {
+        let off = rival.at.distance(sight.at);
+        if off < *radius {
+            st.goal.text = format!("{} is on you - {off:.0} m", capital(&mission.people[from].name));
+        }
+    }
+    let radius = match &goal.what {
+        What::Go { radius, .. } | What::Deliver { radius, .. } => radius.min(5.0),
+        What::Collect { radius, .. } => *radius,
+        _ => 3.0,
+    };
+    for (n, mark) in run.marks(sight).into_iter().enumerate() {
+        match mark {
+            Mark::Place(at) => {
+                st.blip(format!("goal{n}"), at, BlipIcon::Goal, true);
+                st.ring(at, radius, GOAL);
+            }
+            Mark::Car(at) => st.blip(format!("goal{n}"), at, BlipIcon::Car, true),
+            Mark::Friend(at) => st.blip(format!("goal{n}"), at, BlipIcon::Goal, true),
+            Mark::Enemy(at) => st.blip(format!("goal{n}"), at, BlipIcon::Enemy, true),
+        }
+    }
+    story.warned = warned;
+}
+
+/// The name and state for the phone.
+pub fn running(desk: &Desk) -> Option<phone::Running> {
+    let story = desk.story.as_ref()?;
+    let name = story.run.mission.name.clone();
+    Some(match &story.run.state {
+        State::Failed(why) => phone::Running::Failed(name, why.clone()),
+        _ => phone::Running::Playing(name),
+    })
+}

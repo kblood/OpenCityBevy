@@ -7,20 +7,35 @@ use crate::{
     collide::World as Solids,
     core::Fleet,
     export::City,
-    input::Controls,
     player::{HEIGHT, RADIUS, Walker},
 };
 use bevy::prelude::*;
-use oc_contract::{Focus, Notice, Pressed, Teleport, Town};
+use oc_contract::{Clock, Focus, Notice, Pressed, Teleport, Town};
+use oc_sky::wants::SkyOrder;
 use std::{
     path::{Path, PathBuf},
     sync::{Arc, Mutex, mpsc},
 };
 
-/// The cars, in the order of their skins in the texture array.
-pub const CARS: [&str; 6] = ["mote_hatch", "vireo_coupe", "halden_suv", "linden_saloon", "skarv_gt", "tolvan_box"];
-/// Heights the scene can be drawn at. The width follows the window.
-pub const PICTURES: [u32; 3] = [180, 270, 360];
+/// The cars, in the order of their skins in the texture array. The first six stand round the start.
+pub const CARS: [&str; 11] = [
+    "mote_hatch",
+    "vireo_coupe",
+    "halden_suv",
+    "linden_saloon",
+    "skarv_gt",
+    "tolvan_box",
+    "ambulance_van",
+    "city_taxi",
+    "dray_box",
+    "fire_engine",
+    "police_saloon",
+];
+
+/// A car's file: the ordinary ones are in `cars`, those with a job in `vehicles`.
+pub fn car_file(assets: &Path, id: &str, kind: &str) -> PathBuf {
+    ["cars", "vehicles"].map(|folder| assets.join(format!("{folder}/{id}.{kind}"))).into_iter().find(|p| p.exists()).unwrap_or_default()
+}
 const BAKE_SIZE: usize = 4096;
 
 // ---- loading ------------------------------------------------------------------------------------------------------------
@@ -33,7 +48,7 @@ pub fn find_assets() -> Result<PathBuf, String> {
     [exe, tree, here]
         .into_iter()
         .flatten()
-        .find(|p| p.join("shaders/retro.wesl").exists())
+        .find(|p| p.join("sky/retro.wesl").exists())
         .ok_or("cannot find the assets folder next to the program".into())
 }
 
@@ -247,13 +262,6 @@ pub struct Game {
     pub(crate) sent: Option<(Vec3, f32)>,
     /// Hits of the player's car.
     pub hits: usize,
-    // Switches of the picture.
-    pub hour: usize,
-    pub hour_now: f32,
-    pub snap: usize,
-    pub dither: bool,
-    pub picture: usize,
-    pub hud_hidden: bool,
 }
 
 impl Game {
@@ -274,12 +282,6 @@ impl Game {
             sitting: 0.0,
             sent: None,
             hits: 0,
-            hour: 0,
-            hour_now: 0.0,
-            snap: 1,
-            dither: true,
-            picture: 0,
-            hud_hidden: false,
         }
     }
 
@@ -361,48 +363,37 @@ impl Game {
     }
 }
 
-/// The switches that are not part of the game's rules, and the way back to the street.
+/// Two keys of core's own, beside the player's bindings: N goes on to noon, dusk or midnight, U back to the street.
 fn switches(
-    controls: Res<Controls>,
+    keys: Res<ButtonInput<KeyCode>>,
     pressed: Res<Pressed>,
-    mut game: ResMut<Game>,
+    game: Res<Game>,
+    clock: Res<Clock>,
+    mut sky: MessageWriter<SkyOrder>,
     mut notice: MessageWriter<Notice>,
     mut teleport: MessageWriter<Teleport>,
 ) {
-    let c = *controls;
     if !game.ready || pressed.focus != Focus::Game {
         return;
     }
-    let mut say = |text: &str| {
-        notice.write(Notice { text: text.into(), big: false });
-    };
-    if c.pixels {
-        game.picture = (game.picture + 1) % PICTURES.len();
-        say(&format!("PIXELS: {} LINES", PICTURES[game.picture]));
+    if keys.just_pressed(KeyCode::KeyN) {
+        let next = HOURS.iter().find(|h| h.0 > clock.hour + 0.1).unwrap_or(&HOURS[0]);
+        sky.write(SkyOrder { hour: Some(next.0), weather: None, seconds: 0.0 });
+        notice.write(Notice { text: next.1.into(), big: false });
     }
-    if c.snap {
-        game.snap = (game.snap + 1) % 3;
-        say(["WOBBLE OFF", "WOBBLE SUBTLE", "WOBBLE STRONG"][game.snap]);
-    }
-    if c.dither {
-        game.dither = !game.dither;
-        say(if game.dither { "DITHER ON" } else { "DITHER OFF" });
-    }
-    if c.hud {
-        game.hud_hidden = !game.hud_hidden;
-    }
-    if c.unstuck {
+    if keys.just_pressed(KeyCode::KeyU) {
         let p = game.focus();
         if let Some((at, yaw)) = game.nearest_lane(Vec2::new(p.x, p.z)) {
             teleport.write(Teleport { who: game.at_wheel.unwrap_or(game.me), at: Vec3::new(at.x, 0.0, at.y), yaw });
-            say("BACK ON THE STREET");
+            notice.write(Notice { text: "BACK ON THE STREET".into(), big: false });
         }
     }
 }
+pub const HOURS: [(f32, &str); 3] = [(13.0, "DAY"), (18.1, "DUSK"), (23.0, "NIGHT")];
 
 /// Reads the car models and starts loading the city. Everything that can be missing is reported here.
 pub fn open(assets: &Path, bare: bool) -> Result<(Fleet, Loader), String> {
-    let models = CARS.iter().map(|id| Model::read(&assets.join(format!("cars/{id}.json")))).collect::<Result<Vec<_>, _>>()?;
+    let models = CARS.iter().map(|id| Model::read(&car_file(assets, id, "json"))).collect::<Result<Vec<_>, _>>()?;
     Ok((Fleet { models: Arc::new(models) }, load_in_background(city_folder(assets)?, bare)))
 }
 
@@ -427,7 +418,7 @@ impl Plugin for GamePlugin {
                 exit.write(AppExit::error());
             }
         };
-        app.init_resource::<Controls>().init_resource::<Arrived>().add_systems(PreStartup, start).add_systems(
+        app.init_resource::<Arrived>().add_systems(PreStartup, start).add_systems(
             Update,
             (
                 load.run_if(resource_exists::<Loader>).before(oc_contract::Phase::Input),

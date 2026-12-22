@@ -158,6 +158,14 @@ impl World {
         World { boxes, starts, items, ..Default::default() }
     }
 
+    /// Adds many boxes that stay, such as the posts of signs. It sorts everything anew, so do it once.
+    pub fn add(&mut self, more: impl IntoIterator<Item = Obb>) {
+        let mut boxes = std::mem::take(&mut self.boxes);
+        boxes.extend(more);
+        let World { starts, items, boxes, .. } = World::from_boxes(boxes);
+        (self.starts, self.items, self.boxes) = (starts, items, boxes);
+    }
+
     pub fn from_city(city: &City) -> World {
         let mut boxes = Vec::with_capacity(140_000);
         for tile in &city.tiles {

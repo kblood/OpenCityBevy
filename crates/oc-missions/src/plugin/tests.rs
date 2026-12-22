@@ -1,0 +1,411 @@
+//! The plugin in a small town with a stand-in for core: whatever way a mission ends, nobody and nothing of it stays.
+
+use super::*;
+use crate::{
+    drive::{Feet, Pose, roll},
+    emergency::Service,
+    map::{forward, small},
+};
+use std::sync::Arc;
+
+/// What was sent, for the tests to look at.
+#[derive(Resource, Default)]
+struct Log {
+    told: Vec<String>,
+    paid: Vec<i64>,
+    ended: Vec<bool>,
+    saves: usize,
+    water: usize,
+}
+
+const DT: f32 = 0.05;
+
+fn clock(mut clock: ResMut<Clock>, mut prompt: ResMut<Prompt>) {
+    clock.dt = DT;
+    clock.seconds += f64::from(DT);
+    *prompt = Prompt::default();
+}
+
+type Cars<'w, 's> = Query<'w, 's, (Entity, &'static mut Vehicle, &'static mut Body, &'static Pedals), Without<Person>>;
+type People<'w, 's> = Query<'w, 's, (Entity, &'static mut Body, &'static Walk, Option<&'static Seated>), With<Person>>;
+
+fn make(
+    mut commands: Commands,
+    mut people: MessageReader<MakePerson>,
+    mut cars: MessageReader<MakeCar>,
+    mut release: MessageReader<Release>,
+) {
+    for m in people.read() {
+        let body = Body { at: m.at, yaw: m.yaw, half: Vec3::new(0.35, 0.9, 0.35), ..default() };
+        let health = Health { now: 100.0, full: 100.0, armour: 0.0 };
+        let person = Person { role: m.role, seed: m.seed };
+        commands.entity(m.entity).insert((body, person, Walk::default(), Act::default(), health, Owner(m.owner)));
+    }
+    for m in cars.read() {
+        let body = Body { at: m.at, yaw: m.yaw, half: Vec3::new(0.9, 0.7, 2.2), ..default() };
+        let vehicle = Vehicle { model: m.model.clone(), paint: m.paint, keeper: m.keeper, shape: 1.0, ..default() };
+        commands.entity(m.entity).insert((body, vehicle, Pedals::default(), m.motion, Owner(m.owner)));
+    }
+    for m in release.read() {
+        commands.entity(m.entity).insert(Owner(m.to));
+    }
+}
+
+fn seats(
+    mut commands: Commands,
+    mut into: MessageReader<GetIn>,
+    mut out: MessageReader<GetOut>,
+    mut got_in: MessageWriter<GotIn>,
+    mut cars: Cars,
+    player: Query<Entity, With<Player>>,
+) {
+    for m in into.read() {
+        let Ok((_, mut car, ..)) = cars.get_mut(m.car) else { continue };
+        let seat = &mut car.seats[usize::from(m.seat)];
+        if seat.is_some() && !m.force {
+            continue;
+        }
+        *seat = Some(m.who);
+        commands.entity(m.who).insert(Seated { car: m.car, seat: m.seat });
+        got_in.write(GotIn { who: m.who, car: m.car, seat: m.seat, pulled_out: None });
+        if m.seat == 0 && player.contains(m.who) {
+            commands.entity(m.car).insert(Owner("core"));
+        }
+    }
+    for m in out.read() {
+        for (_, mut car, ..) in &mut cars {
+            car.seats.iter_mut().filter(|s| **s == Some(m.who)).for_each(|s| *s = None);
+        }
+        commands.entity(m.who).remove::<Seated>();
+    }
+}
+
+fn motion(mut teleport: MessageReader<Teleport>, mut cars: Cars, mut people: People) {
+    for m in teleport.read() {
+        if let Ok((_, _, mut body, _)) = cars.get_mut(m.who) {
+            (body.at, body.yaw, body.velocity) = (m.at, m.yaw, Vec3::ZERO);
+        } else if let Ok((_, mut body, ..)) = people.get_mut(m.who) {
+            (body.at, body.yaw) = (m.at, m.yaw);
+        }
+    }
+    for (_, _, mut body, pedals) in &mut cars {
+        let mut pose = Pose { at: flat(body.at), yaw: body.yaw, speed: flat(body.velocity).dot(forward(body.yaw)) };
+        roll(&mut pose, Feet { drive: pedals.drive, steer: pedals.steer, handbrake: pedals.handbrake }, DT);
+        let way = forward(pose.yaw) * pose.speed;
+        *body = Body { at: Vec3::new(pose.at.x, body.at.y, pose.at.y), yaw: pose.yaw, velocity: Vec3::new(way.x, 0.0, way.y), ..*body };
+    }
+    for (_, mut body, walk, seated) in &mut people {
+        if let Some((_, _, car, _)) = seated.and_then(|s| cars.get(s.car).ok()) {
+            body.at = car.at;
+        } else {
+            body.velocity = Vec3::new(walk.way.x, 0.0, walk.way.y) * walk.speed;
+            let step = body.velocity * DT;
+            body.at += step;
+        }
+    }
+}
+
+fn listen(
+    mut log: ResMut<Log>,
+    mut wallet: ResMut<Wallet>,
+    mut notices: MessageReader<Notice>,
+    mut pays: MessageReader<Pay>,
+    mut ended: MessageReader<MissionEnded>,
+    mut requests: MessageReader<SaveRequest>,
+    mut water: MessageReader<Douse>,
+    mut saving: MessageWriter<Saving>,
+) {
+    log.told.extend(notices.read().map(|n| n.text.clone()));
+    for pay in pays.read() {
+        wallet.cash += pay.amount;
+        log.paid.push(pay.amount);
+    }
+    log.ended.extend(ended.read().map(|e| e.won));
+    for _ in requests.read() {
+        log.saves += 1;
+        saving.write(Saving);
+    }
+    log.water += water.read().count();
+}
+
+const JOB: &str = r##"{ "id": "job", "name": "The Job", "giver": "Ada Bell", "giver_seed": 1, "about": "A van and a man.", "pays": 100,
+    "start": [-60, 7],
+    "people": { "man": { "name": "the man", "seed": 2, "at": [7, 60], "does": "guards" },
+                "friend": { "name": "Bo", "seed": 3, "at": [60, 7], "does": "waits", "rides": "van" } },
+    "cars": { "van": { "name": "the van", "model": "tolvan_box", "paint": "#ffffff", "at": [-40, -4], "yaw": 1.57, "locked": true } },
+    "goals": [ { "goal": "enter", "car": "van", "text": "Take the van." },
+               { "goal": "eliminate", "who": ["man"], "needs": ["friend"], "text": "Take the man down." },
+               { "goal": "deliver", "to": [1.7, -60], "car": "van", "text": "Bring the van." } ] }"##;
+
+struct Game {
+    app: App,
+    hero: Entity,
+}
+impl Game {
+    fn new() -> Game {
+        let mut app = App::new();
+        app.configure_sets(Update, (Phase::Input, Phase::Think, Phase::Move, Phase::Contact, Phase::React, Phase::Show).chain());
+        app.add_message::<MakePerson>().add_message::<MakeCar>().add_message::<Release>().add_message::<GetIn>().add_message::<GetOut>();
+        app.add_message::<Teleport>().add_message::<Pay>().add_message::<GiveWeapon>().add_message::<Attack>().add_message::<Notice>();
+        app.add_message::<Say>().add_message::<PlaySound>().add_message::<Effect>().add_message::<Crime>().add_message::<SaveRequest>();
+        app.add_message::<MissionStarted>().add_message::<MissionEnded>().add_message::<Setback>().add_message::<Restored>();
+        app.add_message::<Fired>().add_message::<Crash>().add_message::<GotIn>().add_message::<Saving>();
+        app.init_resource::<Clock>().init_resource::<Pressed>().init_resource::<Wanted>().init_resource::<Held>().init_resource::<Blips>();
+        app.init_resource::<Prompt>().init_resource::<Menu>().init_resource::<SaveParts>().init_resource::<Log>();
+        app.insert_resource(Wallet { cash: 500 });
+        // Nobody looks, so whoever has to go can go.
+        app.insert_resource(View { eye: Vec3::new(0.0, 900.0, 0.0), forward: Vec3::Y });
+        let city = oc_city::export::City { tiles: Vec::new(), parking: Vec::new(), spawn: [0.0; 3], spawn_yaw: 0.0 };
+        app.insert_resource(Town { city: Arc::new(city), solids: default(), folder: "nowhere".into() });
+        app.add_plugins(MissionsPlugin);
+        let mission = Mission::parse(JOB).unwrap();
+        let depot = Depot {
+            service: Service::Fire,
+            name: "Fire run".into(),
+            model: "tolvan_box".into(),
+            paint: "#9e2931".into(),
+            at: "none".into(),
+        };
+        let cab = CabFirm {
+            name: "Cabs".into(),
+            model: "linden_saloon".into(),
+            paint: "#d6a92c".into(),
+            stops: vec![("Hospital".into(), "hospital-1".into())],
+        };
+        let jobs = Jobs { depots: vec![depot], races: Vec::new(), cab };
+        app.insert_resource(Desk { map: small(), missions: BTreeMap::from([("job".into(), mission)]), jobs, ..default() });
+        app.add_systems(Update, clock.in_set(Phase::Input));
+        app.add_systems(Update, (make, seats, motion).chain().in_set(Phase::Move));
+        app.add_systems(Update, listen.in_set(Phase::React));
+        let body = Body { at: Vec3::new(-60.0, 0.0, 30.0), half: Vec3::new(0.35, 0.9, 0.35), ..default() };
+        let health = Health { now: 100.0, full: 100.0, armour: 0.0 };
+        let hero =
+            app.world_mut().spawn((Player, Person { role: Role::Player, seed: 0 }, body, Walk::default(), Act::default(), health)).id();
+        let mut game = Game { app, hero };
+        game.wait(0.2);
+        game
+    }
+
+    fn wait(&mut self, seconds: f32) {
+        for _ in 0..(seconds / DT).ceil() as usize {
+            self.app.update();
+            self.pressed().just.clear();
+        }
+    }
+    /// Until something is so; false when it takes too long.
+    fn until(&mut self, seconds: f32, mut so: impl FnMut(&mut Game) -> bool) -> bool {
+        (0..(seconds / DT) as usize).any(|_| {
+            self.wait(DT);
+            so(self)
+        })
+    }
+    fn pressed(&mut self) -> Mut<'_, Pressed> {
+        self.app.world_mut().resource_mut::<Pressed>()
+    }
+    fn press(&mut self, actions: &[Action]) {
+        for action in actions {
+            self.pressed().just.push(*action);
+            self.wait(DT);
+        }
+    }
+    fn send<M: Message>(&mut self, message: M) {
+        self.app.world_mut().write_message(message);
+    }
+    fn put(&mut self, who: Entity, x: f32, z: f32) {
+        self.app.world_mut().get_mut::<Body>(who).unwrap().at = Vec3::new(x, 0.0, z);
+    }
+    fn res<R: Resource>(&self) -> &R {
+        self.app.world().resource::<R>()
+    }
+    fn at(&self, who: Entity) -> Vec2 {
+        flat(self.app.world().get::<Body>(who).unwrap().at)
+    }
+    fn told(&self, what: &str) -> bool {
+        self.res::<Log>().told.iter().any(|t| t.contains(what))
+    }
+    fn extra(&self, id: &str) -> Entity {
+        self.res::<Desk>().troupe.list.iter().find(|e| e.id == id).unwrap_or_else(|| panic!("no {id}")).entity
+    }
+    /// How many people and cars in the city are ours.
+    fn ours(&mut self) -> usize {
+        let world = self.app.world_mut();
+        world.query::<&Owner>().iter(world).filter(|o| o.0 == MISSIONS).count()
+    }
+
+    /// Into the ring, and the van and both people are there.
+    fn start(&mut self) {
+        let hero = self.hero;
+        self.put(hero, -60.0, 7.0);
+        self.wait(0.1);
+        assert_eq!(self.res::<Prompt>().text, "E  START THE JOB");
+        self.press(&[Action::Interact]);
+        self.wait(0.3);
+        assert_eq!((self.ours(), self.res::<Goal>().text.as_str()), (3, "Take the van."));
+    }
+    fn steal(&mut self) {
+        let (who, car) = (self.hero, self.extra("van"));
+        self.send(GetIn { who, car, seat: 0, force: false });
+        self.wait(0.6);
+        assert_eq!(self.res::<Goal>().text, "Take the man down.");
+        assert_eq!(self.app.world().get::<Owner>(car), Some(&Owner(MISSIONS)), "asked back from core");
+    }
+}
+
+#[test]
+fn a_won_mission_pays_saves_and_leaves_nobody() {
+    let mut game = Game::new();
+    game.start();
+    game.steal();
+    let (man, van) = (game.extra("man"), game.extra("van"));
+    game.app.world_mut().entity_mut(man).insert(Dead { since: 0.0, by: None });
+    game.wait(0.3);
+    assert_eq!(game.res::<Goal>().text, "Bring the van.");
+    game.put(van, 1.7, -60.0);
+    game.wait(0.5);
+    assert_eq!((game.res::<Log>().ended.as_slice(), game.res::<Log>().paid.as_slice()), (&[true][..], &[100][..]));
+    assert_eq!(game.res::<SaveParts>().0[MISSIONS], serde_json::json!({ "job": 1 }), "finished missions and nothing else");
+    game.wait(3.0);
+    assert_eq!(game.ours(), 0);
+    assert_eq!(game.app.world().get::<Owner>(van), Some(&Owner("core")), "the player keeps the van they sit in");
+    assert!(game.res::<Desk>().story.is_none() && game.res::<Goal>().text.is_empty());
+    assert!(!game.res::<Blips>().0.contains_key("missions/job"), "it is not offered again");
+}
+
+#[test]
+fn every_other_end_leaves_nobody_either() {
+    type End = (&'static str, fn(&mut Game), &'static [bool]);
+    let ends: [End; 6] = [
+        ("hospital", |g| g.send(Setback { arrested: false }), &[false]),
+        ("arrested", |g| g.send(Setback { arrested: true }), &[false]),
+        (
+            "dead",
+            |g| {
+                let hero = g.hero;
+                g.app.world_mut().entity_mut(hero).insert(Dead { since: 0.0, by: None });
+            },
+            &[false],
+        ),
+        (
+            "van wrecked",
+            |g| {
+                let van = g.extra("van");
+                g.app.world_mut().get_mut::<Vehicle>(van).unwrap().shape = 0.0;
+            },
+            &[false],
+        ),
+        ("abandoned", |g| g.press(&[Action::Phone, Action::Accept, Action::Accept]), &[false]),
+        (
+            "loaded",
+            |g| {
+                g.app.world_mut().resource_mut::<SaveParts>().0.insert(MISSIONS.into(), serde_json::json!({ "job": 2, "gone": 1 }));
+                g.send(Restored);
+            },
+            &[false],
+        ),
+    ];
+    for (name, end, ended) in ends {
+        let mut game = Game::new();
+        game.start();
+        game.steal();
+        end(&mut game);
+        game.wait(0.3);
+        assert_eq!(game.res::<Log>().ended, ended, "{name}");
+        // Core puts the player somewhere else, or they walk away.
+        let who = game.hero;
+        game.send(GetOut { who, dive: false });
+        game.wait(0.1);
+        game.put(who, -60.0, -90.0);
+        game.wait(3.0);
+        assert_eq!((game.ours(), game.res::<Desk>().troupe.list.len()), (0, 0), "{name}");
+        assert!(game.res::<Log>().paid.is_empty(), "{name}");
+        game.wait(95.0);
+        assert!(game.res::<Desk>().story.is_none() && game.res::<Goal>().text.is_empty(), "{name}: over for good");
+        let done = if name == "loaded" { BTreeMap::from([("job".to_string(), 2)]) } else { BTreeMap::new() };
+        assert_eq!(game.res::<Desk>().done, done, "{name}");
+    }
+}
+
+#[test]
+fn a_second_try_brings_the_cast_and_the_wheel_back() {
+    let mut game = Game::new();
+    game.start();
+    game.steal();
+    game.send(Setback { arrested: true });
+    game.wait(0.2);
+    let who = game.hero;
+    game.send(GetOut { who, dive: false });
+    game.wait(0.1);
+    game.put(who, 100.0, -7.0);
+    game.wait(2.0);
+    assert_eq!(game.ours(), 0);
+    assert!(game.res::<Prompt>().text.contains("TRY THE JOB AGAIN"), "{}", game.res::<Prompt>().text);
+    game.press(&[Action::Interact]);
+    game.wait(2.5);
+    assert_eq!((game.ours(), game.res::<Goal>().text.as_str()), (3, "Take the man down."), "the goal that was lost, not the first");
+    let van = game.extra("van");
+    assert_eq!(game.app.world().get::<Seated>(who).map(|s| (s.car, s.seat)), Some((van, 0)));
+}
+
+#[test]
+fn the_phone_takes_a_job_and_goes_away_when_hit() {
+    let mut game = Game::new();
+    game.press(&[Action::Phone]);
+    let menu = game.res::<Menu>();
+    assert_eq!((menu.owner.as_str(), menu.title.as_str(), menu.rows[0].text.as_str()), (PHONE, "Phone", "Contacts"));
+    assert_eq!(game.res::<Pressed>().focus, Focus::Menu);
+    // Contacts, Ada Bell, Take the job.
+    game.press(&[Action::Accept, Action::Accept, Action::Accept]);
+    assert_eq!((game.res::<Menu>().owner.as_str(), game.res::<Pressed>().focus), ("", Focus::Game));
+    game.wait(0.1);
+    assert_eq!(game.res::<Goal>().text, "Meet Ada in Ledger Heights");
+    assert!(game.res::<Blips>().0["missions/job"].far);
+
+    game.press(&[Action::Phone]);
+    let hero = game.hero;
+    game.app.world_mut().get_mut::<Health>(hero).unwrap().now = 80.0;
+    game.wait(0.1);
+    assert_eq!((game.res::<Menu>().owner.as_str(), game.res::<Pressed>().focus), ("", Focus::Game));
+    // Somebody else's menu is left alone.
+    game.app.world_mut().resource_mut::<Menu>().owner = "shop".into();
+    game.press(&[Action::Phone]);
+    assert_eq!(game.res::<Menu>().owner, "shop");
+}
+
+#[test]
+fn a_cab_comes_drives_and_is_paid() {
+    let mut game = Game::new();
+    let hero = game.hero;
+    game.put(hero, -60.0, -7.0);
+    game.press(&[Action::Phone, Action::Down, Action::Down, Action::Down, Action::Accept, Action::Accept]);
+    assert!(game.told("a cab is on its way"), "{:?}", game.res::<Log>().told);
+    assert!(game.until(90.0, |g| g.told("Your cab is here")), "it stands at {}", game.at(game.extra("cab")));
+    let cab = game.at(game.extra("cab"));
+    assert!(cab.distance(Vec2::new(-60.0, -7.0)) < 15.0, "{cab}");
+    game.put(hero, cab.x, cab.y - 2.0);
+    game.wait(0.1);
+    assert!(game.res::<Prompt>().text.starts_with("E  RIDE TO HOSPITAL"), "{}", game.res::<Prompt>().text);
+    game.press(&[Action::Interact]);
+    assert!(game.until(90.0, |g| g.told("Hospital - $")), "at {}", game.at(hero));
+    assert!(game.until(2.0, |g| g.app.world().get::<Seated>(g.hero).is_none()));
+    assert!(game.at(hero).distance(Vec2::new(7.0, 90.0)) < 20.0, "{}", game.at(hero));
+    let paid = game.res::<Log>().paid.clone();
+    assert!(paid.len() == 1 && paid[0] < -8, "{paid:?}");
+    game.put(hero, 7.0, -100.0);
+    game.wait(5.0);
+    assert_eq!(game.ours(), 0);
+}
+
+#[test]
+fn a_burning_car_brings_a_fire_truck() {
+    let mut game = Game::new();
+    let hero = game.hero;
+    game.put(hero, -20.0, 20.0);
+    let body = Body { at: Vec3::new(1.7, 0.0, 40.0), half: Vec3::new(0.9, 0.7, 2.2), ..default() };
+    let wreck = game.app.world_mut().spawn((body, Vehicle { on_fire: true, shape: 0.2, ..default() }, Pedals::default())).id();
+    assert!(game.until(110.0, |g| g.res::<Log>().water > 5), "the truck stands at {}", game.at(game.extra("truck")));
+    let truck = game.extra("truck");
+    assert!((6.0..32.0).contains(&game.at(truck).distance(game.at(wreck))), "{}", game.at(truck));
+    game.app.world_mut().get_mut::<Vehicle>(wreck).unwrap().on_fire = false;
+    assert!(game.until(110.0, |g| g.ours() == 0), "it does not leave");
+    assert!(game.app.world().get::<Vehicle>(wreck).is_some(), "the wreck is not ours to take");
+}
