@@ -7,7 +7,7 @@ use glam::Vec3;
 use serde::Deserialize;
 use std::{collections::HashMap, sync::OnceLock};
 
-/// The acts of the contract, as the figure sees them.
+/// The acts of the contract, as the figure sees them, and then its pastimes.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Doing {
     #[default]
@@ -30,6 +30,18 @@ pub enum Doing {
     GetIn,
     GetOut,
     Limp,
+    /// With a raised phone, in both hands or in the right one.
+    Film {
+        both: bool,
+    },
+    /// Under an open umbrella of this colour.
+    Umbrella(u8),
+    Guitar,
+    /// On a seat: at a table, or out of the hand.
+    Eat {
+        table: bool,
+    },
+    Jog,
 }
 
 impl Doing {
@@ -41,6 +53,20 @@ impl Doing {
         match self {
             Doing::Aim(up) | Doing::Fire(up) => Some(up),
             _ => None,
+        }
+    }
+    /// On their own feet and free to go: whoever lies gets up first.
+    pub fn free(self) -> bool {
+        matches!(self, Doing::Move | Doing::Film { .. } | Doing::Umbrella(_) | Doing::Guitar | Doing::Jog)
+    }
+    /// Whether a pastime closes this hand.
+    pub fn grips(self, i: usize) -> bool {
+        match self {
+            Doing::Film { both } => both || i == 1,
+            Doing::Umbrella(_) => i == 1,
+            Doing::Guitar => i == 0,
+            Doing::Eat { .. } | Doing::Jog => true,
+            _ => false,
         }
     }
 }
