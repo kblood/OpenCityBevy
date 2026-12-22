@@ -67,6 +67,8 @@ Nine shops can be bought at their own counters, where the money they earn is als
 
 From two stars on the police have boats out on the bay, and they warn before they shoot.
 
+They know only what somebody saw or told them. Out of sight, other clothes or another car break the description that goes over the radio. In a chase some cars box you in while others wait at the crossings ahead; from three stars one nudges you, after a warning. On foot they search alleys, bins, parked cars and the ways into hideouts, with torches at night, and ask people who saw you. A dog follows where you walked: a car or water breaks the trail, E shakes it off, R gives up. One car comes in plain paint, and at four stars a tactical team uses smoke. Whoever gives up with E, also out of a standing car, keeps their weapons and pays half the bail. At one star a tired officer who is alone may take money (R).
+
 Sawgrass Tower stands downtown. Its lobby is open to everybody. Lifts go to the 30th floor, where nobody is welcome, and there is room for a helicopter on the roof.
 
 The pause menu lists the keys under Controls, where most can be changed.

@@ -82,6 +82,17 @@ pub fn pea_whistle() -> Vec<f32> {
     })
 }
 
+/// Two barks of a big dog: a voice that falls, with a rough edge.
+pub fn bark() -> Vec<f32> {
+    let mut rough = Chance(61);
+    make(0.52, |t| {
+        let (local, length) = if t < 0.26 { (t, 0.17) } else { (t - 0.28, 0.2) };
+        let tone = 420.0 - 900.0 * local.max(0.0);
+        let voice = (0..5).map(|n| sine(tone * (n + 1) as f32, t) / (n + 1) as f32).sum::<f32>();
+        (voice * 0.45 + rough.noise() * 0.22) * envelope(local, length, 0.012, 0.09)
+    })
+}
+
 /// Low thumps eleven times a second over a turbine's whine and the wind.
 pub fn rotor() -> Vec<f32> {
     let mut dice = Chance(58);

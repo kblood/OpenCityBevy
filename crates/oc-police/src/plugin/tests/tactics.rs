@@ -1,0 +1,263 @@
+//! What the police do together, in the same made-up city.
+
+use super::*;
+use crate::{
+    deals,
+    plugin::tactics::torchlit,
+    wants::{Dog, Kneels, Lenient, PlainClothes, Tactical, Torch},
+};
+use bevy::ecs::system::RunSystemOnce;
+use oc_contract::{Pay, Wallet};
+use std::f32::consts::PI;
+
+impl Game {
+    fn now(&self) -> f64 {
+        self.app.world().resource::<Clock>().seconds
+    }
+    /// A hunt to which only those cars come that the test makes itself.
+    fn hunt(stars: u8) -> Game {
+        let mut g = Game::new(vec![]);
+        g.police().next_try = f64::INFINITY;
+        g.send(SetStars { stars });
+        g.run(0.1);
+        assert_eq!(g.stars(), stars);
+        g
+    }
+    /// One more car of the hunt, with two officers.
+    fn car_of_the_hunt(&mut self, at: Vec2, yaw: f32) -> Entity {
+        let now = self.now();
+        let make = move |mut commands: Commands, mut out: Out, mut police: ResMut<Police>| {
+            let car = make_unit(&mut commands, &mut out, &mut police, at, yaw, Duty::Respond, 2, false, None, now);
+            police.force.sent(now);
+            car
+        };
+        self.app.world_mut().run_system_once(make).unwrap()
+    }
+    fn gets_out(&mut self, car: Entity) {
+        let now = self.now();
+        let mut unit = self.app.world_mut().get_mut::<Unit>(car).unwrap();
+        (unit.out, unit.since) = (true, now);
+    }
+    /// Officers who see nothing and stay where they are, but for what they are led to.
+    fn dazed(&mut self) {
+        let world = self.app.world_mut();
+        world.query::<&mut Cop>().iter_mut(world).for_each(|mut c| c.down_until = f64::INFINITY);
+    }
+    fn holder(&self) -> Option<Entity> {
+        self.app.world().resource::<PlayerHeld>().by
+    }
+    fn offered(&mut self) -> String {
+        std::mem::take(&mut *self.app.world_mut().resource_mut::<Prompt>()).text
+    }
+    /// What was said and what hurt, in so many seconds.
+    fn listen(&mut self, seconds: f32) -> (String, f32) {
+        let (mut said, mut hurt) = (String::new(), 0.0);
+        for _ in 0..(seconds / 0.05) as u32 {
+            self.run(0.051);
+            let world = self.app.world_mut();
+            for s in world.resource_mut::<Messages<Say>>().drain() {
+                said = said + &s.text + "\n";
+            }
+            hurt += world.resource_mut::<Messages<Hurt>>().drain().map(|h| h.amount).sum::<f32>();
+        }
+        (said, hurt)
+    }
+}
+
+/// The player walked away along the pavement and stands 40 m further; the dog has come out of the car behind them.
+fn followed_by_a_dog() -> Game {
+    let mut g = Game::hunt(2);
+    let car = g.car_of_the_hunt(Vec2::new(0.0, -74.0), 0.0);
+    g.run(0.1);
+    g.gets_out(car);
+    g.dazed();
+    for i in 1..=40 {
+        g.place(g.me, Vec3::new(i as f32, 0.0, -94.0));
+        g.run(0.2);
+    }
+    assert_eq!(g.count::<Dog>(), 1, "one dog, once they were lost for a while");
+    g
+}
+
+#[test]
+fn a_dog_follows_the_trail_warns_and_holds_without_hurting_much() {
+    let mut g = followed_by_a_dog();
+    let mut said = String::new();
+    for _ in 0..60 {
+        if g.holder().is_none() {
+            said += &g.listen(0.5).0;
+        }
+    }
+    let world = g.app.world_mut();
+    let dog = world.query_filtered::<Entity, With<Dog>>().single(world).unwrap();
+    assert_eq!(g.holder(), Some(dog), "{said}");
+    assert!(said.contains("let the dog go"), "{said}");
+    let (_, hurt) = g.listen(4.0);
+    assert!((1.0..12.0).contains(&hurt), "{hurt}");
+    assert!(g.offered().contains("SHAKE OFF THE DOG"));
+    // Shaken off, it leaves them alone for a while.
+    for _ in 0..30 {
+        g.app.world_mut().resource_mut::<Pressed>().just = vec![Action::Interact];
+        g.run(0.051);
+        g.app.world_mut().resource_mut::<Pressed>().just.clear();
+        g.run(0.051);
+    }
+    assert_eq!(g.holder(), None);
+    g.run(5.0);
+    assert_eq!((g.holder(), g.count::<Dog>()), (None, 1));
+}
+
+#[test]
+fn a_car_takes_the_trail_from_the_dog() {
+    let mut g = followed_by_a_dog();
+    let car = g.make_car(Vec3::new(41.0, 0.0, -94.0), 0.0, 1);
+    g.send(GetIn { who: g.me, car, seat: 0, force: true });
+    g.run(0.1);
+    g.app.world_mut().get_mut::<Body>(car).unwrap().at = Vec3::new(41.0, 0.0, 120.0);
+    let (said, _) = g.listen(15.0);
+    assert!(said.contains("lost the trail"), "{said}");
+    assert_eq!(g.holder(), None);
+}
+
+#[test]
+fn a_passer_by_who_saw_more_than_the_police_points_the_way() {
+    let mut g = Game::hunt(1);
+    let officer = g.officer(Vec3::new(10.0, 0.0, -80.0), PI);
+    g.app.world_mut().get_mut::<Cop>(officer).unwrap().down_until = 3.0;
+    let witness = Game::put(&mut g.app, Role::Civilian, Vec3::new(25.0, 0.0, -90.0), 0.0);
+    g.place(g.me, Vec3::new(20.0, 0.0, -94.0));
+    g.run(2.5);
+    // Round the corner and away, before the officer looks up.
+    g.place(g.me, Vec3::new(0.0, 0.0, 400.0));
+    let mut said = String::new();
+    for _ in 0..30 {
+        if !said.contains("that way") {
+            said += &g.listen(0.5).0;
+        }
+    }
+    assert!(said.contains("They ran that way!"), "{said}");
+    assert_eq!(g.app.world().get::<Owner>(witness).unwrap().0, POLICE, "stands still for the officer");
+    g.run(3.0);
+    let lead = g.police().level.last_known().unwrap();
+    assert!(lead.distance(Vec3::new(20.0, 0.0, -94.0)) < 1.0, "{lead}");
+    assert_eq!(g.app.world().get::<Owner>(witness).unwrap().0, "people", "and may go on");
+}
+
+#[test]
+fn the_second_car_is_a_plain_one_until_its_crew_gets_out_and_four_stars_bring_a_team() {
+    let mut g = Game::hunt(2);
+    let first = g.car_of_the_hunt(Vec2::new(60.0, -98.0), PI / 2.0);
+    let second = g.car_of_the_hunt(Vec2::new(-60.0, 98.0), PI / 2.0);
+    g.dazed();
+    g.run(0.2);
+    let siren = |g: &Game, car| g.app.world().get::<Vehicle>(car).unwrap().siren;
+    assert_eq!((siren(&g, first), siren(&g, second)), (true, false));
+    assert_eq!(g.count::<PlainClothes>(), 3, "the car and both officers");
+    assert!(!g.app.world().get::<PlainClothes>(second).unwrap().shown);
+    g.gets_out(second);
+    g.run(0.1);
+    assert!(g.app.world().get::<PlainClothes>(second).unwrap().shown);
+    g.send(SetStars { stars: 4 });
+    g.run(0.1);
+    g.car_of_the_hunt(Vec2::new(98.0, 0.0), 0.0);
+    g.run(0.1);
+    g.car_of_the_hunt(Vec2::new(98.0, 40.0), 0.0);
+    g.run(0.1);
+    assert_eq!((g.count::<Tactical>(), g.count::<PlainClothes>()), (3, 3), "one of each in a hunt");
+}
+
+#[test]
+fn an_officer_bandages_a_wounded_one() {
+    let mut g = Game::new(vec![]);
+    let wounded = g.officer(Vec3::new(0.0, 0.0, -80.0), 0.0);
+    g.officer(Vec3::new(8.0, 0.0, -80.0), 0.0);
+    g.officer(Vec3::new(16.0, 0.0, -80.0), 0.0);
+    g.app.world_mut().entity_mut(wounded).insert(Health { now: 20.0, full: 100.0, armour: 0.0 });
+    let mut knelt = 0;
+    for _ in 0..28 {
+        g.run(0.5);
+        knelt = knelt.max(g.count::<Kneels>());
+    }
+    assert_eq!((knelt, g.count::<Kneels>()), (1, 0));
+    assert_eq!(g.app.world().get::<Health>(wounded).unwrap().now, 60.0);
+}
+
+#[test]
+fn a_tired_officer_who_is_alone_takes_money_or_does_not() {
+    for takes in [true, false] {
+        let mut g = Game::hunt(1);
+        g.app.insert_resource(Wallet { cash: 1000 });
+        g.officer(Vec3::new(0.0, 0.0, -87.0), PI);
+        // Officer number one is tired at noon.
+        assert!(deals::tired(1, 12.0));
+        let price = deals::price(1);
+        let offer = format!("OFFER ${price}");
+        let offers = |g: &mut Game| (0..40).any(|_| (g.run(0.051), g.offered().contains(&offer)).1);
+        assert!(offers(&mut g));
+        let seed = (0..200).find(|s| deals::takes(Dice(*s).unit()) == takes).unwrap();
+        g.police().dice = Dice(seed);
+        g.app.world_mut().resource_mut::<Pressed>().just = vec![Action::Reload];
+        g.run(0.051);
+        g.app.world_mut().resource_mut::<Pressed>().just.clear();
+        let paid: Vec<i64> = g.app.world_mut().resource_mut::<Messages<Pay>>().drain().map(|p| p.amount).collect();
+        assert_eq!(paid, if takes { vec![-price] } else { vec![] });
+        g.offered();
+        g.run(0.6);
+        assert_eq!(g.stars() == 0, takes);
+        assert!(!offers(&mut g), "one offer in a hunt");
+    }
+}
+
+#[test]
+fn giving_up_counts_unless_the_police_were_attacked() {
+    for (hands_up, hostile, mild) in [(true, false, true), (false, false, false), (true, true, false)] {
+        let mut g = Game::hunt(1);
+        g.officer(Vec3::new(0.0, 0.0, -87.0), PI);
+        g.police().hostile = hostile;
+        g.police().surrender = hands_up;
+        for _ in 0..60 {
+            if g.cuffed == 0 {
+                g.run(0.5);
+            }
+        }
+        g.run(0.1);
+        assert_eq!((g.cuffed, g.app.world().resource::<Lenient>().0), (1, mild), "{hands_up} {hostile}");
+    }
+}
+
+#[test]
+fn torches_come_out_at_night_and_light_whoever_is_in_the_beam() {
+    let mut g = Game::new(vec![]);
+    let officer = g.officer(Vec3::new(0.0, 0.0, -80.0), PI);
+    g.run(0.1);
+    assert_eq!(g.count::<Torch>(), 0);
+    g.app.world_mut().resource_mut::<Clock>().hour = 23.0;
+    g.run(0.1);
+    assert_eq!(g.count::<Torch>(), 1);
+    let mark = g.police().mark.clone().unwrap();
+    let body = |z: f32, yaw: f32| Body { at: Vec3::new(0.0, 0.0, z), yaw, ..*g.app.world().get::<Body>(officer).unwrap() };
+    assert_eq!(torchlit(&body(-80.0, PI), &mark, 1.0), 0.0);
+    assert_eq!((torchlit(&body(-80.0, 0.0), &mark, 1.0), torchlit(&body(-60.0, PI), &mark, 1.0)), (1.0, 1.0));
+}
+
+#[test]
+fn other_clothes_put_on_unseen_are_not_what_the_police_look_for() {
+    let mut g = Game::hunt(1);
+    g.officer(Vec3::new(0.0, 0.0, -70.0), PI);
+    g.run(2.0);
+    let known = |g: &mut Game| {
+        let now = g.now();
+        g.police().tactics.known(now)
+    };
+    let wears = |g: &mut Game, seed| g.app.world_mut().get_mut::<Person>(g.me).unwrap().seed = seed;
+    assert!(g.police().level.identified());
+    // Under their eyes it does not help.
+    wears(&mut g, 2);
+    g.run(0.2);
+    assert!(known(&mut g));
+    g.place(g.me, Vec3::new(0.0, 0.0, 400.0));
+    g.run(0.5);
+    wears(&mut g, 3);
+    g.run(0.1);
+    assert!(!known(&mut g));
+}

@@ -162,6 +162,7 @@ pub const SOUNDS: &[Sound] = &[
     // Police.
     once("scanner", Made(synth::scanner), Voices, 2, 0.35, 0.03, 0.0, 0.0),
     once("police_whistle", Made(synth::pea_whistle), Voices, 2, 0.6, 0.04, 4.0, 70.0),
+    once("bark", Made(synth::bark), Effects, 2, 0.6, 0.06, 4.0, 80.0),
     // Menus and messages.
     once("click", Made(synth::click), Effects, 4, 0.4, 0.0, 0.0, 0.0),
     once("accept", Made(synth::accept), Effects, 4, 0.5, 0.0, 0.0, 0.0),

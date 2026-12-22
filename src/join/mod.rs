@@ -16,6 +16,7 @@ pub mod fight;
 pub mod saves;
 pub mod shapes;
 pub mod solids;
+pub mod tactics;
 pub mod talk;
 pub mod water;
 
@@ -88,5 +89,6 @@ impl Plugin for JoinPlugin {
             .add_systems(Startup, air::lamps)
             .init_resource::<solids::Hidden>()
             .init_resource::<solids::Dark>();
+        app.add_plugins(tactics::TacticsJoin);
     }
 }

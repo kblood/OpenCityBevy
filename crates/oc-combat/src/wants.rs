@@ -103,3 +103,7 @@ pub struct Pickup {
     /// When it goes away. `None` stays.
     pub until: Option<f64>,
 }
+
+/// The player gave themselves up: they keep their weapons and pay half the bail. **Core** copies it from the police.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Lenient(pub bool);

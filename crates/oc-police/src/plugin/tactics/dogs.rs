@@ -18,8 +18,12 @@ const CREW: f32 = 45.0;
 const BEGINS: f32 = 14.0;
 /// It tells its handler this often where the trail leads.
 const TELLS: f64 = 4.0;
+/// The crew does not go back to the car sooner than this after the dog stopped.
+const STAYS: f64 = 10.0;
 /// A shot this near frightens it.
 const SCARES: f32 = 16.0;
+/// Two points of a trail are never farther apart.
+const LEAP: f32 = 8.0;
 /// No use following a trail older than this.
 const COLD: f64 = 110.0;
 
@@ -79,7 +83,7 @@ pub fn dogs(
     view: Option<Res<View>>,
     mut police: ResMut<Police>,
     mut out: Out,
-    units: Query<&Unit>,
+    mut units: Query<&mut Unit>,
     mut cops: Query<(Entity, &Body, &Cop, &mut Walk), (Without<Dead>, Without<Seated>, Without<Aboard>)>,
     mut dogs: Query<(Entity, &Body, &mut Hound)>,
 ) {
@@ -153,6 +157,15 @@ pub fn dogs(
         } else if h.mood == Mood::Home {
             h.mood = Mood::Heel(now + 2.0);
         }
+        if let Ok(mut unit) = units.get_mut(h.unit)
+            && !matches!(h.mood, Mood::Home | Mood::Heel(_))
+        {
+            // The crew stays out as long as the dog has something to follow.
+            unit.since = unit.since.max(now - STAYS);
+            if let Some(search) = &mut unit.search {
+                search.1 = search.1.max(now + STAYS);
+            }
+        }
         let chases = matches!(h.mood, Mood::Warns(_) | Mood::Chase(_) | Mood::Holds);
         if now - p.shot_at < 0.4 && far < SCARES && h.mood != Mood::Home || chases && (yields || !on_foot) {
             h.mood = Mood::Heel(now + dog::RESTS);
@@ -194,15 +207,14 @@ pub fn dogs(
                         h.told_at = now;
                         p.level.told(Vec3::new(at.x, body.at.y, at.y), None, h.scent);
                     }
-                    if let Some((next, when)) = p.tactics.trail.after(h.scent) {
+                    let trail = &p.tactics.trail;
+                    // Only if it goes on from here, not where they got out of a car again.
+                    if let Some((next, when)) = trail.after(h.scent).filter(|n| n.0.distance(at) < LEAP) {
                         (h.mood, h.scent) = (Mood::Track(next), when);
-                    } else if p.tactics.trail.is_empty() || now - h.scent > 6.0 {
+                    } else if trail.scent(here, dog::NOSE).is_none() {
                         // It ends here: they got into a car, or into the water.
-                        let fresh = p.tactics.trail.scent(here, dog::NOSE).is_some();
-                        if !fresh {
-                            h.mood = Mood::Heel(now + dog::RESTS);
-                            out.shout("The dog has lost the trail.");
-                        }
+                        h.mood = Mood::Heel(now + dog::RESTS);
+                        out.shout("The dog has lost the trail.");
                     }
                 }
             }

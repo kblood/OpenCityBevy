@@ -1,5 +1,7 @@
 //! The whole plugin in a made-up city of one block, with a small stand-in for core.
 
+mod tactics;
+
 use super::*;
 use crate::{
     SEA,
