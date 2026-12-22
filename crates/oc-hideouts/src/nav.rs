@@ -26,7 +26,7 @@ pub enum Move {
     Walk,
     /// Jumps and drops, only for the player.
     Climb,
-    /// From one door to the other, only for the player as well.
+    /// From one door to the other: the player, and [`Nav::lift`] for those who come to help.
     Lift,
 }
 #[derive(Clone, Debug)]
@@ -213,6 +213,23 @@ impl Nav {
             i = far;
         }
         Some(out)
+    }
+
+    /// The lift to take from `from` to `to`, when they are on different floors that one joins: its door here, and the place and the
+    /// way one looks when stepping out.
+    pub fn lift(&self, layout: &Layout, from: Vec3, to: Vec3) -> Option<(Vec3, Vec3, f32)> {
+        if layout.lifts.is_empty() {
+            return None;
+        }
+        let part = |p: Vec3| self.nearest(p, 2.0).and_then(|n| self.part.get(n as usize));
+        let (here, there) = (part(from)?, part(to)?);
+        if here == there {
+            return None;
+        }
+        let ends = layout.lifts.iter().flat_map(|l| [(l.ends[0], l.ends[1]), (l.ends[1], l.ends[0])]);
+        ends.filter(|(a, b)| part(a.1) == Some(here) && part(b.1) == Some(there))
+            .min_by(|a, b| a.0.1.distance(from).total_cmp(&b.0.1.distance(from)))
+            .map(|(a, b)| (a.1, b.1, b.2))
     }
 
     pub fn route(&self, a: u32, b: u32, climb: bool) -> Option<Vec<u32>> {

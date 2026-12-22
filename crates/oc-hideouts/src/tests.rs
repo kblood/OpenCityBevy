@@ -88,6 +88,9 @@ impl Play {
         let scene = self.scene(prey, hostile);
         self.squad.think(&scene, &mut self.news);
         for g in self.squad.guards.iter_mut().filter(|g| g.up()) {
+            if let Some((at, yaw)) = g.steps_out.take() {
+                (g.at, g.yaw) = (at, yaw);
+            }
             let o = g.order;
             let q = flat(g.at) + o.way * o.speed * DT;
             let q = self.p.world.slide(q, 0.34, g.at.y + 0.35, g.at.y + 1.76).0;
@@ -437,6 +440,32 @@ fn each_searches_his_own_floor() {
         play.squad.guards.iter().zip(&home).all(|(g, y)| y - l.at.y > 50.0 || (g.at.y - y).abs() < 0.5),
         "the lobby stays in the lobby"
     );
+}
+
+#[test]
+fn help_from_outside_comes_up_by_lift_and_goes_down_again() {
+    let mut play = Play::new("sawgrass-tower", 0);
+    let l = play.p.l;
+    let (posts, end) = (play.squad.guards.len(), *l.drive.last().unwrap());
+    play.squad.raise(Some(l.heart), play.now, &mut play.news);
+    for k in 0..3 {
+        play.squad.join(true, Vec3::new(end.x + k as f32, l.at.y, end.y + 2.0), 0.0);
+        play.squad.arrived(posts + k, play.now);
+    }
+    let up = |play: &Play| play.squad.guards[posts..].iter().filter(|g| g.at.y > l.at.y + 90.0).count();
+    // The player shows up there now and then, so that they do not give up.
+    let mut first = None;
+    for t in 0..450 {
+        play.squad.last_known = Some(l.heart);
+        if t % 50 == 0 {
+            play.squad.raise(Some(l.heart), play.now, &mut play.news);
+        }
+        play.step(None, false);
+        first = first.or((up(&play) > 0).then_some(t));
+    }
+    assert!(up(&play) == 3 && first.is_some_and(|t| t > 100), "{} are up, the first after {first:?}", up(&play));
+    play.run(150.0, None, false);
+    assert!(!play.squad.alarm && up(&play) == 0, "{} are still up", up(&play));
 }
 
 // ---- eyes and ears ---------------------------------------------------------------------------------------------------------

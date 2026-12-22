@@ -29,6 +29,8 @@ const CALL: (f64, f64) = (5.0, 7.0);
 pub const ASLEEP: f64 = 240.0;
 /// They follow this far out of the fence.
 const LEASH: f32 = 14.0;
+/// So long the lift takes from floor to floor.
+const LIFT: f64 = 5.0;
 /// Ways worked out at most in one go.
 const PATHS: u32 = 2;
 
@@ -123,6 +125,10 @@ pub struct Guard {
     stuck: f32,
     dodge: f32,
     was: Vec3,
+    /// At the door of a lift since then.
+    lift: Option<f64>,
+    /// The lift is up: he steps out there, looking that way. The caller sets him there and takes this away.
+    pub steps_out: Option<(Vec3, f32)>,
 }
 impl Guard {
     pub fn new(post: Option<usize>, gun: bool, boss: bool, at: Vec3, yaw: f32) -> Guard {
@@ -146,6 +152,8 @@ impl Guard {
             stuck: 0.0,
             dodge: 0.0,
             was: at,
+            lift: None,
+            steps_out: None,
         }
     }
     pub fn up(&self) -> bool {
@@ -328,6 +336,7 @@ impl Squad {
             let found = g.down.is_some_and(|d| d.found);
             g.down = Some(Down { dead, until: now + ASLEEP, found });
             (g.order, g.notice, g.sees) = (Order::default(), 0.0, false);
+            (g.lift, g.steps_out) = (None, None);
             g.set(Mind::Routine);
         }
     }
@@ -393,7 +402,7 @@ impl Squad {
         self.find_bodies(s, news);
         self.agree(s, news);
         for i in 0..self.guards.len() {
-            if self.guards[i].up() {
+            if self.guards[i].up() && self.guards[i].steps_out.is_none() {
                 self.act(i, s, news);
             }
         }
@@ -583,8 +592,32 @@ impl Squad {
 
     // ---- one ---------------------------------------------------------------------------------------------------------------
 
-    /// Walk there. True when there, or as near as one gets.
+    /// Get there. True when there, or as near as one gets. Those from outside take the lift, the others mind their own floor.
     fn go(&mut self, i: usize, s: &Scene, to: Vec3, speed: f32) -> bool {
+        let g = &self.guards[i];
+        let ride = if g.post.is_none() { s.nav.lift(s.layout, g.at, to) } else { None };
+        let Some((door, out, yaw)) = ride else {
+            self.guards[i].lift = None;
+            return self.walk(i, s, to, speed);
+        };
+        // Three do not fit in front of the door, so near is there.
+        if flat(door - g.at).length() > 1.5 && !self.walk(i, s, door, speed) {
+            return false;
+        }
+        let g = &mut self.guards[i];
+        let since = *g.lift.get_or_insert(s.now);
+        g.order = Order { face: Some(yaw_to(g.at, door)), ..Order::default() };
+        if s.now - since > LIFT {
+            // Side by side.
+            let side = (i % 3) as f32 - 1.0;
+            g.steps_out = Some((out + Vec3::new(yaw.cos(), 0.0, -yaw.sin()) * side * 0.8, yaw));
+            (g.lift, g.goal) = (None, None);
+        }
+        false
+    }
+
+    /// Walk there. True when there, or as near as one gets.
+    fn walk(&mut self, i: usize, s: &Scene, to: Vec3, speed: f32) -> bool {
         let g = &mut self.guards[i];
         let gap = to - g.at;
         if flat(gap).length() < 0.4 && gap.y.abs() < 1.0 {
@@ -626,7 +659,7 @@ impl Squad {
             g.dodge -= s.dt;
             way = (way * 0.3 + way.perp()).normalize_or_zero();
         }
-        g.order = Order { way, speed, face: None, pose: Pose::Move, attack: None };
+        g.order = Order { way, speed, ..Order::default() };
         false
     }
 
@@ -671,7 +704,9 @@ impl Squad {
             Mind::Fight => self.fight(i, s),
             Mind::Search { spot, there } => {
                 let Some(goal) = spot else {
-                    let spot = self.somewhere(at, s);
+                    // Help from outside goes up to where the prey was.
+                    let other = self.last_known.filter(|p| self.guards[i].post.is_none() && s.nav.lift(s.layout, at, *p).is_some());
+                    let spot = other.or_else(|| self.somewhere(at, s));
                     self.guards[i].mind = Mind::Search { spot: Some(spot.unwrap_or(at)), there: None };
                     return;
                 };
