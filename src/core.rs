@@ -1201,6 +1201,46 @@ mod tests {
     }
 
     #[test]
+    fn a_passenger_takes_the_wheel_from_a_dead_driver() {
+        let seed = (0..99).find(|s| passenger::agrees(*s, 0)).unwrap();
+        let (mut app, car, driver) = at_a_window(seed);
+        let me = me(&app);
+        run(&mut app, 4.0);
+        app.world_mut().entity_mut(driver).insert(Dead { since: 0.0, by: None });
+        run(&mut app, 0.1);
+        assert!(app.world().resource::<Prompt>().text.contains("TAKE THE WHEEL"));
+        keys(&mut app, &[Action::Interact], Vec2::ZERO);
+        run(&mut app, 0.2);
+        assert!(app.world().get::<Seated>(driver).is_none(), "out on the street");
+        assert_eq!((get::<Seated>(&app, me).seat, get::<Vehicle>(&app, car).seats), (0, [Some(me), None, None, None]));
+        assert_eq!((get::<Owner>(&app, car).0, get::<Motion>(&app, car)), (CORE, Motion::Free));
+    }
+
+    #[test]
+    fn a_driver_who_was_frightened_can_be_asked_to_stop_again() {
+        let seed = (0..99).find(|s| passenger::agrees(*s, 0)).unwrap();
+        let (mut app, car, _) = at_a_window(seed);
+        let me = me(&app);
+        run(&mut app, 4.0);
+        // The traffic moves the car; here only its speed matters.
+        let mut goes = |app: &mut App, speed: f32| {
+            app.world_mut().get_mut::<Body>(car).unwrap().velocity = Vec3::Z * speed;
+            run(app, 0.1);
+            app.world().resource::<Prompt>().text.contains("ASK TO STOP")
+        };
+        assert!(goes(&mut app, 8.0));
+        keys(&mut app, &[Action::Interact], Vec2::ZERO);
+        assert!(!goes(&mut app, 8.0) && !goes(&mut app, 3.0), "about to stop");
+        keys(&mut app, &[], Vec2::ZERO);
+        assert!(goes(&mut app, 6.0), "a shot: off again, and the hint is back");
+        keys(&mut app, &[Action::Interact], Vec2::ZERO);
+        assert!(!goes(&mut app, 2.0));
+        goes(&mut app, 0.0);
+        run(&mut app, 1.0);
+        assert!(app.world().get::<Seated>(me).is_none());
+    }
+
+    #[test]
     fn a_passenger_is_let_out_and_another_driver_says_no() {
         let seed = (0..99).find(|s| passenger::agrees(*s, 0)).unwrap();
         let (mut app, _, _) = at_a_window(seed);
