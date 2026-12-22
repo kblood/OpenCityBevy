@@ -351,7 +351,7 @@ impl Streets {
             }
             i += 1;
         }
-        let pick = |test: &dyn Fn(&(u32, usize, u32, u8, bool)) -> bool| {
+        let pick = |test: &dyn Fn(&Step) -> bool| {
             let fit: Vec<usize> = (1..steps.len()).filter(|&i| test(&steps[i])).collect();
             (!fit.is_empty()).then(|| fit[((roll * fit.len() as f32) as usize).min(fit.len() - 1)])
         };
@@ -387,6 +387,9 @@ impl Streets {
         trace(&steps, best, |s| (s.1, s.2))
     }
 }
+
+/// A node, the step before it, the link between, how many links from the start, and whether all of it is within reach.
+type Step = (u32, usize, u32, u8, bool);
 
 fn trace<T>(steps: &[T], mut at: usize, back: impl Fn(&T) -> (usize, u32)) -> Vec<u32> {
     let mut path = Vec::new();

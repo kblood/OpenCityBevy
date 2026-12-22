@@ -1,7 +1,7 @@
 //! Everybody of the street together: they take turns to think, and answer what happens around them.
 
 use crate::{
-    mind::{Call, Ctx, Deed, Doing, Id, Line, Luck, Mind, Near, Nudge, Scene, sees},
+    mind::{Call, Ctx, Deed, Doing, Id, Luck, Mind, Near, Nudge, Scene, Speech, sees},
     streets::Streets,
     temper::{Fright, Outcome, Reaction, held_up, hits_back, react},
 };
@@ -339,7 +339,7 @@ impl Crowd {
         m.used_to = Some((s.player.id, s.now + 12.0));
         if call.begun {
             self.deeds.push(Deed::HangsUp { who: id });
-            self.deeds.push(Deed::Says { who: id, line: Line::PutsPhoneAway });
+            self.deeds.push(Deed::Says { who: id, line: Speech::PutsPhoneAway });
         }
     }
 
@@ -425,14 +425,14 @@ impl Crowd {
                 _ => m.flee(player.at, streets, s.now),
             }
             let line = match outcome {
-                Outcome::Fight => Line::FightsBack,
+                Outcome::Fight => Speech::FightsBack,
                 Outcome::Flee => return,
                 Outcome::Pay | Outcome::PayAndCall => {
                     // At their feet, on the player's side.
                     let at = at + (player.at - at).normalize_or_zero() * 0.5;
                     let amount = purse(m, streets);
                     self.deeds.push(Deed::Drops { at, amount });
-                    Line::TakeIt
+                    Speech::TakeIt
                 }
             };
             self.deeds.push(Deed::Says { who: id, line });

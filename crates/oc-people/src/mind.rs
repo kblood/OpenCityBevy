@@ -259,7 +259,7 @@ pub enum Deed {
     },
     Says {
         who: Id,
-        line: Line,
+        line: Speech,
     },
     /// The button at a crossing: the crossing, and 0 for walking along x or 1 along z.
     Presses {
@@ -276,7 +276,7 @@ pub enum Deed {
     },
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Line {
+pub enum Speech {
     /// A mugger to the player, and how it ends.
     Demand,
     Thanks,
@@ -729,7 +729,7 @@ impl Mind {
             }
         }
         if aside != Vec2::ZERO {
-            let face = self.orders.face.or(Some(yaw_of(self.at - self.anchor)).filter(|_| self.at != self.anchor));
+            let face = self.orders.face.or((self.at != self.anchor).then(|| yaw_of(self.at - self.anchor)));
             self.orders.velocity = self.steer(c, aside.clamp_length_max(1.6));
             self.orders.face = face;
         }
@@ -1136,7 +1136,7 @@ impl Mind {
             c.deeds.push(Deed::Arms { who: self.id });
             c.deeds.push(Deed::Robbed { by: self.id, victim: whom, at: self.at });
             if victim.kind == Kind::Player {
-                c.deeds.push(Deed::Says { who: self.id, line: Line::Demand });
+                c.deeds.push(Deed::Says { who: self.id, line: Speech::Demand });
             } else {
                 c.nudges.push(Nudge::HandsUp { who: whom, by: self.id });
             }
@@ -1170,7 +1170,7 @@ impl Mind {
             return if self.nerve > 0.6 { self.start(Doing::Fight(whom), now, 12.0) } else { self.flee(player.at, c.streets, now) };
         }
         if to.length() > 13.0 || held > 12.0 {
-            c.deeds.push(Deed::Says { who: self.id, line: Line::Refused });
+            c.deeds.push(Deed::Says { who: self.id, line: Speech::Refused });
             return self.flee(player.at, c.streets, now);
         }
         if to.length() > 2.6 {
@@ -1183,7 +1183,7 @@ impl Mind {
             let amount = (self.luck.between(30.0, 120.0) as i64).min(player.cash);
             self.loot += amount;
             c.deeds.push(Deed::Takes { from: whom, amount });
-            c.deeds.push(Deed::Says { who: self.id, line: Line::Thanks });
+            c.deeds.push(Deed::Says { who: self.id, line: Speech::Thanks });
             self.flee(player.at, c.streets, now);
         }
     }

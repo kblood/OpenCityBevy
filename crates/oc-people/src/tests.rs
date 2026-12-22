@@ -8,7 +8,7 @@ use crate::{
 };
 use glam::{Vec2, Vec3};
 use oc_city::collide::{Kind as Solid, Obb, World};
-use std::time::Instant;
+use std::{io::Write, time::Instant};
 
 const PITCH: f32 = 70.0;
 const N: i32 = 3;
@@ -64,6 +64,11 @@ pub(crate) fn town() -> (Streets, World) {
     let mut streets = Streets::build(nodes, &lines, roads.collect(), &signals);
     streets.benches.push(Bench { at: Vec2::new(35.0, 8.75), y: 0.0, front: Vec2::Y });
     (streets, World::from_boxes(boxes))
+}
+
+/// Straight to the log, also when the test passes.
+fn note(text: String) {
+    let _ = writeln!(std::io::stderr(), "people: {text}");
 }
 
 struct Sim {
@@ -202,7 +207,7 @@ fn ten_minutes_in_the_street() {
         }
     }
     let least = walked[..40].iter().copied().fold(f32::MAX, f32::min);
-    println!("{crossed} crossings, least walked {least:.0} m, worst stuck {worst}, sat {sat}, talked {talked}");
+    note(format!("{crossed} crossings, least walked {least:.0} m, worst stuck {worst}, sat {sat}, talked {talked}"));
     assert!(worst < 6, "somebody was stuck {worst} times in a row");
     assert!(least > 120.0, "somebody walked only {least} m");
     assert!(crossed > 60);
@@ -410,7 +415,7 @@ fn muggers_rob_the_player_and_lose_it_again() {
         }
     }
     assert!((30..=120).contains(&taken), "{taken}, {:?} at {}", s.doing(id), s.at(id));
-    assert!(s.deeds.contains(&Deed::Says { who: id, line: Line::Demand }) && s.deeds.contains(&Deed::Arms { who: id }));
+    assert!(s.deeds.contains(&Deed::Says { who: id, line: Speech::Demand }) && s.deeds.contains(&Deed::Arms { who: id }));
     s.crowd.died(s.now, &s.streets, id, true);
     assert!(s.crowd.deeds.iter().any(|d| matches!(d, Deed::Drops { amount, .. } if *amount > taken)));
 }
@@ -546,18 +551,21 @@ fn a_full_street_is_cheap() {
             start.elapsed().as_secs_f64() * 1000.0 / 30.0
         })
         .fold(f64::MAX, f64::min);
-    println!("150 minds: {best:.3} ms a frame at 30 frames a second");
+    note(format!("150 minds: {best:.3} ms a frame at 30 frames a second"));
     assert!(best < 1.0, "{best:.3} ms a frame");
 }
 
-/// The real city, when `OPENCITY_EXPORT` names its folder.
+/// The real city, where it has been fetched.
 #[test]
 fn the_real_city() {
-    let Some(folder) = std::env::var_os("OPENCITY_EXPORT").map(std::path::PathBuf::from) else { return };
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export");
+    if !folder.exists() {
+        return note("no city export here: skipped".into());
+    }
     let city = oc_city::export::City::read(&folder).unwrap();
     let solids = World::from_city(&city);
     let streets = Streets::read(&folder, &city, &solids).unwrap();
-    println!("{} links, {} crossings, {} benches", streets.links.len(), streets.crossings.len(), streets.benches.len());
+    note(format!("{} links, {} crossings, {} benches", streets.links.len(), streets.crossings.len(), streets.benches.len()));
     assert!(streets.links.len() > 2000 && streets.benches.len() > 40);
     let at = Vec2::new(city.spawn[0], city.spawn[2]);
     let mut s = Sim { streets, solids, ..Sim::new() };
@@ -576,11 +584,11 @@ fn the_real_city() {
             inside += u32::from(m.orders.seat.is_none() && in_solid(&s.solids, m.at, m.y));
             if m.stuck == 5 {
                 stuck += 1;
-                println!("stuck at {:?} on {:?} {:?}", m.at, s.streets.link(m.link), m.doing);
+                note(format!("stuck at {:?} on {:?} {:?}", m.at, s.streets.link(m.link), m.doing));
             }
         }
     }
-    println!("{} people; frames in the road {astray_for}, stuck {stuck}, inside {inside}", s.crowd.minds.len());
+    note(format!("{} people; frames in the road {astray_for}, stuck {stuck}, inside {inside}", s.crowd.minds.len()));
     assert!(s.crowd.minds.len() > 80);
     assert!(astray_for < 200 && stuck < 200);
 }

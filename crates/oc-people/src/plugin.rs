@@ -3,7 +3,7 @@
 use crate::{
     crowd::{Crowd, Seen},
     lights::{Car, Lamp, own_cycle},
-    mind::{Deed, Doing, Id, Kind, Line, Mind, Orders, Player as Hero, Pose, Scene, Seat, Someone},
+    mind::{Deed, Doing, Id, Kind, Mind, Orders, Player as Hero, Pose, Scene, Seat, Someone, Speech},
     population::{Eye, Piles, Population},
     streets::Streets,
     temper::{Fright, hash},
@@ -98,6 +98,10 @@ fn open(town: Res<Town>, mut commands: Commands) {
     });
 }
 
+type OnOther = (Entity, &'static Body, &'static Person, Has<Dead>, Has<Seated>);
+type OnPlayer = (Entity, &'static Body, Option<&'static Seated>, Has<Dead>);
+type AfootPlayer = (With<Player>, Without<Seated>, Without<Dead>);
+
 /// What the crowd sees of the game.
 #[derive(SystemParam)]
 struct Around<'w, 's> {
@@ -111,10 +115,10 @@ struct Around<'w, 's> {
     wallet: Option<Res<'w, Wallet>>,
     wanted: Option<Res<'w, Wanted>>,
     pressed: Option<Res<'w, Pressed>>,
-    folk: Query<'w, 's, (Entity, &'static Body, &'static Person, Has<Dead>, Has<Seated>), Without<Mine>>,
+    folk: Query<'w, 's, OnOther, Without<Mine>>,
     owners: Query<'w, 's, &'static Owner>,
     cars: Query<'w, 's, (Entity, &'static Body), With<Vehicle>>,
-    player: Query<'w, 's, (Entity, &'static Body, Option<&'static Seated>, Has<Dead>), With<Player>>,
+    player: Query<'w, 's, OnPlayer, With<Player>>,
 }
 
 /// What the crowd does to the game.
@@ -435,12 +439,12 @@ fn carry_out(deed: Deed, people: &mut People, around: &Around, mine: &Query<OnMi
                 return;
             }
             let (name, text) = match line {
-                Line::Demand => ("Mugger", "Your cash. Now. Nice and slow."),
-                Line::Thanks => ("Mugger", "Pleasure doing business."),
-                Line::Refused => ("Mugger", "Forget it. You're not worth it."),
-                Line::TakeIt => ("Passer-by", "Take it! Just don't hurt me!"),
-                Line::FightsBack => ("Passer-by", "You picked the wrong one!"),
-                Line::PutsPhoneAway => ("Passer-by", "Okay, okay! I'm hanging up!"),
+                Speech::Demand => ("Mugger", "Your cash. Now. Nice and slow."),
+                Speech::Thanks => ("Mugger", "Pleasure doing business."),
+                Speech::Refused => ("Mugger", "Forget it. You're not worth it."),
+                Speech::TakeIt => ("Passer-by", "Take it! Just don't hurt me!"),
+                Speech::FightsBack => ("Passer-by", "You picked the wrong one!"),
+                Speech::PutsPhoneAway => ("Passer-by", "Okay, okay! I'm hanging up!"),
             };
             out.say.write(Say { who: name.into(), text: text.into(), seconds: 2.5 });
         }
@@ -449,7 +453,7 @@ fn carry_out(deed: Deed, people: &mut People, around: &Around, mine: &Query<OnMi
         }
         Deed::Arms { who } => {
             // One in five has more than a knife.
-            let gun = people.crowd.get(who).is_some_and(|m| hash(m.seed ^ 0xA2) % 5 == 0);
+            let gun = people.crowd.get(who).is_some_and(|m| hash(m.seed ^ 0xA2).is_multiple_of(5));
             let (weapon, rounds) = if gun { ("pistol", 12) } else { ("knife", 0) };
             out.arms.write(GiveWeapon { who: entity(who), weapon: weapon.into(), rounds });
         }
@@ -598,7 +602,7 @@ fn pick_up(
     clock: Res<Clock>,
     mut lying: ResMut<Lying>,
     mut drops: MessageReader<DropCash>,
-    player: Query<&Body, (With<Player>, Without<Seated>, Without<Dead>)>,
+    player: Query<&Body, AfootPlayer>,
     mut look: Local<Option<(Handle<Mesh>, Handle<StandardMaterial>)>>,
     meshes: Option<ResMut<Assets<Mesh>>>,
     materials: Option<ResMut<Assets<StandardMaterial>>>,
