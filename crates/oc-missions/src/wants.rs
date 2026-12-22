@@ -220,7 +220,7 @@ pub struct Occupied {
     pub works: bool,
 }
 
-/// Rows that other systems put on the phone's first page. **Core writes them**, from whoever has an app.
+/// Rows that other systems put on the phone's first page, or among its jobs if the `id` begins with `work/`. **Core writes them**, from whoever has an app.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct PhoneApps(pub Vec<PhoneApp>);
 #[derive(Clone, Debug, Default, PartialEq)]

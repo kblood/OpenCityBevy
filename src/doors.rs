@@ -950,7 +950,9 @@ pub(crate) fn player_at_door(
         }
         return;
     }
-    let taken = vehicle.seats[0].is_some() || *motion == Motion::Guided || owner.0 != CORE && vehicle.keeper != Keeper::Player;
+    // A bus on a stand of the bus lines waits for whoever wants to drive it as work.
+    let ours = owner.0 == CORE || vehicle.keeper == Keeper::Player || owner.0 == oc_transit::plugin::TRANSIT;
+    let taken = vehicle.seats[0].is_some() || *motion == Motion::Guided || !ours;
     let what = match (taken, model.bike.is_some()) {
         (true, _) => "STEAL",
         (_, true) => "GET ON",

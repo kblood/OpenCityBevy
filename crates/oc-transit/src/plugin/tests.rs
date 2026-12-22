@@ -2,12 +2,15 @@
 
 use super::*;
 use crate::{
+    bus::FRONT_DOOR,
+    depot::{CLERK, STANDS},
     ferry::{DECK, LANDINGS},
+    from_frame, shift,
     tram::STATIONS,
     wants::{Hangs, Shows, Steer},
 };
 use oc_city::{collide::World as Solids, export::City};
-use oc_contract::{Action, Held, Motion, Owner, Pedals, Role, Walk, Wallet, Wanted};
+use oc_contract::{Action, Crash, Held, Motion, Owner, Pedals, Role, Walk, Wallet, Wanted};
 use std::{collections::BTreeMap, sync::Arc};
 
 /// A short lane at every stop, and a straight way from each to the next of its line.
@@ -124,7 +127,7 @@ impl Game {
         app.configure_sets(Update, (Phase::Input, Phase::Think, Phase::Move, Phase::Contact, Phase::React, Phase::Show).chain());
         app.add_message::<MakePerson>().add_message::<MakeCar>().add_message::<GetIn>().add_message::<GetOut>().add_message::<Release>();
         app.add_message::<Teleport>().add_message::<Pay>().add_message::<Say>().add_message::<PlaySound>().add_message::<Notice>();
-        app.add_message::<GotIn>().add_message::<GotOut>().add_message::<Crime>().add_message::<Alarm>();
+        app.add_message::<GotIn>().add_message::<GotOut>().add_message::<Crime>().add_message::<Alarm>().add_message::<Crash>();
         app.init_resource::<Blips>().init_resource::<Prompt>().init_resource::<Pressed>().init_resource::<Held>().init_resource::<Wanted>();
         app.insert_resource(Clock { hour: 12.0, ..Clock::default() }).insert_resource(Wallet { cash: 100 });
         app.insert_resource(View { eye: at + Vec3::Y * 2.0, forward });
@@ -458,4 +461,204 @@ fn a_concrete_barrier_is_in_the_way_and_a_post_or_a_beam_is_not() {
     assert!((b.yaw - 0.4).abs() < 1e-4 && b.half.distance(Vec2::new(1.1, 0.3)) < 1e-5 && b.at == Vec2::new(8.0, 3.0));
     assert!(solid([0.0, 2.0, 0.0], [0.14, 4.0, 0.14]).is_none() && solid([0.0, 8.7, 0.0], [20.0, 0.8, 0.4]).is_none());
     assert!(solid([0.0, 0.02, 0.0], [3.0, 0.04, 3.0]).is_none());
+}
+
+// ---- work in a bus --------------------------------------------------------------------------------------------------------
+
+/// At the wheel of the bus of a stand, as core puts the player there.
+fn at_the_wheel(stand: usize) -> (Game, Entity) {
+    let from = STANDS[stand].at - Vec2::Y * 60.0;
+    // They look the other way while it is put there.
+    let mut g = Game::new(Vec3::new(from.x, 0.16, from.y), Vec3::NEG_Z);
+    (0..3).for_each(|_| _ = g.tick(false));
+    let (bus, _) = g.duty().parked[stand].expect("a bus stands ready");
+    let me = g.me;
+    let world = g.app.world_mut();
+    world.get_mut::<Vehicle>(bus).unwrap().seats[0] = Some(me);
+    world.entity_mut(bus).insert((Owner("core"), Motion::Free));
+    world.entity_mut(me).insert(Seated { car: bus, seat: 0 });
+    g.tick(false);
+    (g, bus)
+}
+impl Game {
+    fn duty(&self) -> &shifts::Duty {
+        &self.app.world().resource::<Office>().duty
+    }
+    fn shift(&mut self) -> &mut shifts::Shift {
+        self.app.world_mut().resource_mut::<Office>().into_inner().duty.shift.as_mut().expect("a shift")
+    }
+    /// Puts the bus of the shift where it has to stand for its next stop.
+    fn halt(&mut self) {
+        let (car, line, next) = (self.shift().car, self.shift().line, self.shift().next);
+        let stop = &LINES[line].stops[next];
+        let at = shift::spot(stop);
+        let mut body = self.app.world_mut().get_mut::<Body>(car).unwrap();
+        (body.at, body.yaw, body.velocity) = (Vec3::new(at.x, 0.0, at.y), crate::yaw_of(stop.way), Vec3::ZERO);
+        (0..10).for_each(|_| _ = self.tick(false));
+    }
+    /// Opens the doors, and whoever waits is at the front door at once. Gives how many got on.
+    fn take_on(&mut self) -> usize {
+        self.until("E  OPEN THE DOORS", 1);
+        self.tick(true);
+        self.until("E  CLOSE THE DOORS", 8);
+        let folk: Vec<Entity> = self.shift().folk.iter().map(|w| w.who).collect();
+        let bus = *self.get::<Body>(self.duty().shift.as_ref().unwrap().car);
+        for who in &folk {
+            self.app.world_mut().get_mut::<Body>(*who).unwrap().at = from_frame(bus.at, bus.yaw, FRONT_DOOR);
+        }
+        (0..5).for_each(|_| _ = self.tick(false));
+        folk.len() - self.shift().folk.len()
+    }
+}
+
+#[test]
+fn a_shift_goes_from_stop_to_stop_and_pays_for_care() {
+    let (mut g, bus) = at_the_wheel(0);
+    assert_eq!(g.app.world().get::<Shows>(bus), Some(&Shows(10)));
+    g.until("E  START A SHIFT ON LINE 10", 1);
+    g.tick(true);
+    let office = g.app.world().resource::<Office>();
+    let coach = office.duty.shift.as_ref().unwrap().coach;
+    assert!(office.fleet[coach].off && office.fleet.iter().filter(|c| c.off).count() == 1, "it drives in the place of one of the line");
+    g.tick(false);
+    let aim = g.app.world().resource::<WorkGoal>().0.clone().unwrap();
+    assert!(aim.text.starts_with("Line 10: Ledger High, ") && aim.count == Some((0, 8)) && aim.left.is_none(), "{aim:?}");
+    // The first stop, by day: somebody waits, gets on and pays.
+    g.halt();
+    let on = g.take_on();
+    assert!((1..=3).contains(&on) && g.paid == vec![3; on], "{on} {:?}", g.paid);
+    assert!(g.get::<Vehicle>(bus).seats[3].is_some());
+    g.tick(true);
+    assert_eq!(g.paid.last(), Some(&15), "on time and soft");
+    assert_eq!((g.shift().served, g.shift().next), (1, 6));
+    // At the next one somebody gets off, on the pavement.
+    let first = g.shift().riders[0].who;
+    g.shift().riders.iter_mut().for_each(|r| r.to = 7);
+    g.shift().riders[0].to = 6;
+    g.halt();
+    g.take_on();
+    assert!(g.app.world().get::<Seated>(first).is_none() && g.get::<Owner>(first) == &Owner("people"));
+    let stop = &LINES[0].stops[6];
+    assert!(flat(g.get::<Body>(first).at).distance(stop.shelter) < 6.0);
+    g.tick(true);
+    assert_eq!(g.paid.last(), Some(&15));
+    // Much later the third one is too late, and still paid.
+    g.app.world_mut().resource_mut::<Clock>().seconds += 100.0;
+    g.halt();
+    assert!(g.app.world().resource::<WorkGoal>().0.as_ref().unwrap().text.contains(" s late"));
+    g.take_on();
+    g.tick(true);
+    assert_eq!(g.paid.last(), Some(&10));
+    assert!(g.app.world().resource::<Office>().fleet[coach].real.is_none(), "the line's own bus keeps away");
+}
+
+#[test]
+fn a_whole_shift_ends_with_a_bonus() {
+    let (mut g, _) = at_the_wheel(2);
+    g.until("E  START A SHIFT ON LINE 20", 1);
+    g.tick(true);
+    for n in 0..5 {
+        g.halt();
+        let on = g.take_on();
+        assert!(n < 4 || on == 0, "nobody gets on at the last stop");
+        g.tick(true);
+    }
+    assert!(g.duty().shift.is_none());
+    let extra: Vec<i64> = g.paid.iter().copied().filter(|p| *p != 3).collect();
+    assert_eq!(extra, [15, 15, 15, 15, 15, 40]);
+    // Everybody gets off, and the next shift can begin.
+    (0..60).for_each(|_| _ = g.tick(false));
+    let bus = g.app.world().get::<Seated>(g.me).unwrap().car;
+    assert!(g.get::<Vehicle>(bus).seats[1..].iter().all(Option::is_none));
+    g.until("E  START A SHIFT ON LINE 20", 1);
+}
+
+#[test]
+fn leaving_the_bus_ends_the_shift() {
+    let (mut g, bus) = at_the_wheel(1);
+    g.until("E  START A SHIFT ON LINE 30", 1);
+    g.tick(true);
+    g.halt();
+    assert!(g.take_on() > 0);
+    let rider = g.shift().riders[0].who;
+    let who = g.me;
+    g.app.world_mut().write_message(GetOut { who, dive: false });
+    (0..60).for_each(|_| _ = g.tick(false));
+    assert!(g.duty().shift.is_none() && g.app.world().resource::<WorkGoal>().0.is_none());
+    assert!(!g.app.world().resource::<Work>().on);
+    assert!(g.get::<Vehicle>(bus).seats.iter().all(Option::is_none), "the passengers get off, too");
+    assert_eq!(g.get::<Owner>(rider), &Owner("people"));
+    let world = g.app.world();
+    let (office, now) = (world.resource::<Office>(), world.resource::<Clock>().seconds);
+    assert!(office.fleet.iter().all(|c| !c.off));
+    assert_eq!(office.fleet.iter().filter(|c| c.away > now + 30.0).count(), 1, "the line's own bus comes back in a while");
+}
+
+#[test]
+fn whoever_drives_wildly_drives_alone() {
+    let (mut g, bus) = at_the_wheel(1);
+    g.until("E  START A SHIFT", 1);
+    g.tick(true);
+    g.halt();
+    let on = g.take_on();
+    g.tick(true);
+    assert!(on > 0 && g.shift().riders.len() == on);
+    g.app.world_mut().get_mut::<Body>(bus).unwrap().velocity = Vec3::X * 10.0;
+    g.app.world_mut().write_message(Crash { car: bus, other: None, speed: 20.0, at: Vec3::ZERO });
+    (0..5).for_each(|_| _ = g.tick(false));
+    assert!(g.shift().fled && g.shift().riders.len() == on, "nobody jumps off while it rolls");
+    g.app.world_mut().get_mut::<Body>(bus).unwrap().velocity = Vec3::ZERO;
+    (0..5).for_each(|_| _ = g.tick(false));
+    assert!(g.shift().riders.is_empty() && g.shift().walkouts == 1);
+    // The second time the control room has had enough.
+    g.shift().fled = true;
+    g.tick(false);
+    assert!(g.duty().shift.is_none());
+}
+
+#[test]
+fn no_shift_with_the_police_or_other_work_about() {
+    let (mut g, _) = at_the_wheel(0);
+    g.stars(1);
+    assert!(g.tick(true).contains("NO SHIFT WITH THE POLICE"));
+    g.stars(0);
+    g.app.world_mut().resource_mut::<Elsewhere>().0 = true;
+    assert!(g.tick(true).contains("OTHER WORK") && g.duty().shift.is_none());
+    g.app.world_mut().resource_mut::<Elsewhere>().0 = false;
+    g.until("E  START A SHIFT", 1);
+    g.tick(true);
+    assert!(g.duty().shift.is_some());
+    // The phone ends it.
+    g.app.world_mut().write_message(AskWork);
+    g.tick(false);
+    assert!(g.duty().shift.is_none());
+    g.until("E  START A SHIFT", 1);
+    g.tick(true);
+    g.stars(2);
+    g.tick(false);
+    assert!(g.duty().shift.is_none());
+}
+
+#[test]
+fn the_depot_has_its_buses_and_somebody_to_ask() {
+    let (mut g, _) = at_the_wheel(0);
+    // The bay stays empty for a while. The others are full.
+    (0..100).for_each(|_| _ = g.tick(false));
+    let there: Vec<bool> = g.duty().parked.iter().map(Option::is_some).collect();
+    assert_eq!(there, [false, true, true, false, false]);
+    let who = g.me;
+    g.sent_to(Vec3::new(CLERK.x, 0.0, CLERK.y - 1.6));
+    assert!(g.tick(true).contains("E  ASK ABOUT DRIVING A BUS") && g.duty().asked == 1);
+    // The phone shows the way, until it is asked again.
+    g.app.world_mut().write_message(AskWork);
+    g.tick(false);
+    let aim = g.app.world().resource::<WorkGoal>().0.clone().unwrap();
+    assert!(aim.text.starts_with("Take the bus of line 20 at the depot"), "{aim:?}");
+    g.app.world_mut().write_message(AskWork);
+    g.tick(false);
+    assert!(g.app.world().resource::<WorkGoal>().0.is_none());
+    // Shots drive the clerk away.
+    g.app.world_mut().write_message(Alarm { at: g.at(), kind: oc_contract::AlarmKind::Gunshot, by: Some(who), reach: 100.0 });
+    (0..2).for_each(|_| _ = g.tick(false));
+    assert!(g.duty().clerk.is_none());
 }

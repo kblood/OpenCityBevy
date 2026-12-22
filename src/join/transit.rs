@@ -1,5 +1,5 @@
 //! Public transport in the joined game: its ferry gets a course, its drivers see the traffic lights, and the cars of the Hangline, the
-//! numbers on the buses and the lamps of the stations are drawn here. The stations themselves are built in [`super::solids`] and
+//! numbers on the buses and the lamps of the stations are drawn here. Who drives a bus as work has a goal, a mark and a row on the phone. The stations themselves are built in [`super::solids`] and
 //! [`super::shapes`]; the player's mark goes from the map to the phone, whose taxi drives there.
 
 use super::{shapes::dress, solids};
@@ -11,14 +11,14 @@ use crate::{
     stage::{CarParts, Drawn, Patch, Stage},
 };
 use bevy::{camera::primitives::Aabb, mesh::MeshTag, prelude::*};
-use oc_contract::{Body, Phase, Player, Town};
+use oc_contract::{Blip, BlipIcon, Blips, Body, Goal, Phase, Player, Town};
 use oc_hud::wants::Marker;
-use oc_missions::wants::MapMark;
+use oc_missions::wants::{AppOpened, MapMark, PhoneApp, PhoneApps, Ring, Rings};
 use oc_traffic::wants::{Lamp, Signals};
 use oc_transit::{
-    bus, ferry, numbers,
+    bus, depot, ferry, numbers,
     tram::{self, CAR, CAR_MIDDLE, Slab, TRACK},
-    wants::{Hangline, Hangs, Lights, Shows, Steer},
+    wants::{AskWork, Elsewhere, Hangline, Hangs, Lights, Shows, Steer, Work, WorkGoal},
 };
 use oc_water::wants::{Lawful, Sail};
 use std::collections::HashMap;
@@ -30,7 +30,9 @@ pub struct TransitJoin;
 impl Plugin for TransitJoin {
     fn build(&self, app: &mut App) {
         app.add_systems(Update, (courses, lamps, mark).in_set(Between::Begin))
-            .add_systems(Update, hulls.in_set(Between::Answer))
+            // The camera writes its own rows first.
+            .add_systems(Update, row.after(Between::Begin).before(Phase::Think))
+            .add_systems(Update, (hulls, goal, opened).in_set(Between::Answer))
             .add_systems(
                 Update,
                 camera.after(super::water::ride).before(core::follow_player).in_set(Between::Drive).run_if(resource_exists::<Town>),
@@ -133,6 +135,38 @@ fn camera(mut game: ResMut<Game>, hang: Res<Hangline>, player: Query<(&Body, &Ha
     game.ride = Some(Ride { at, yaw: body.yaw, velocity: Vec3::X * car.speed, up: 1.5, back: 6.5 });
 }
 
+// ---- work in a bus ------------------------------------------------------------------------------------------------------
+
+/// Our row among the jobs on the phone.
+const APP: &str = "work/bus";
+const RING: u32 = 0x2f_8f95;
+
+fn row(work: Res<Work>, mut phone: ResMut<PhoneApps>) {
+    let there = phone.0.iter().position(|a| a.id == APP);
+    if there.is_some_and(|i| phone.0[i].note == work.note) {
+        return;
+    }
+    let new = PhoneApp { id: APP.into(), name: "Bus driver".into(), right: work.right.clone(), note: work.note.clone(), why: None };
+    match there {
+        Some(i) => phone.0[i] = new,
+        None => phone.0.push(new),
+    }
+}
+
+fn opened(mut opened: MessageReader<AppOpened>, mut ask: MessageWriter<AskWork>) {
+    ask.write_batch(opened.read().filter(|o| o.id == APP).map(|_| AskWork));
+}
+
+/// Missions have cleared the goal, the rings and their own marks in this frame; what they show themselves goes first. The mark has a
+/// name of theirs, so that it is cleared with them and followed like them.
+fn goal(work: Res<WorkGoal>, mut elsewhere: ResMut<Elsewhere>, mut goal: ResMut<Goal>, mut rings: ResMut<Rings>, mut blips: ResMut<Blips>) {
+    elsewhere.set_if_neq(Elsewhere(!goal.text.is_empty()));
+    let Some(aim) = work.0.as_ref().filter(|_| !elsewhere.0) else { return };
+    *goal = Goal { text: aim.text.clone(), seconds_left: aim.left, count: aim.count };
+    rings.0.push(Ring { at: aim.at, radius: 3.0, colour: RING });
+    blips.0.insert("missions/goal/bus".into(), Blip { at: aim.at, icon: BlipIcon::Goal, far: true });
+}
+
 // ---- the picture --------------------------------------------------------------------------------------------------------
 
 /// The lamps of the stations and the landings: they glow when the street lamps do.
@@ -140,7 +174,7 @@ fn glows(mut commands: Commands, hang: Res<Hangline>, stage: Res<Stage>, mut mes
     if !hang.open || std::mem::replace(&mut *done, true) {
         return;
     }
-    for (_, slabs) in tram::blocks().into_iter().chain(ferry::blocks()) {
+    for (_, slabs) in tram::blocks().into_iter().chain(ferry::blocks()).chain(depot::blocks()) {
         let Some((shape, centre)) = lit(&slabs) else { continue };
         let patch = Patch { centre, detail: false, gone: false };
         commands.spawn((dress(&stage, &mut meshes, shape), MeshTag::new(0), patch, Transform::IDENTITY, Visibility::Hidden));

@@ -242,13 +242,14 @@ pub fn occupied(
     trials: Res<oc_finds::wants::Scene>,
     stable: Res<oc_horses::plugin::Stable>,
     zoo: Res<oc_zoo::plugin::Grounds>,
+    bus: Res<oc_transit::wants::Work>,
     mut now: ResMut<missions::Occupied>,
 ) {
     // The trail knows no hurry.
     let rides = matches!(stable.event, Event::Race(_) | Event::Course(_));
     // Away from the zoo nobody looks for its animals.
     let keeps = zoo.awake && zoo.zoo.as_ref().is_some_and(|z| z.tasks.round.is_some() || z.tasks.loose.is_some());
-    now.set_if_neq(missions::Occupied { dives: me.iter().any(|s| s.way == Way::Under), works: trials.trial || rides || keeps });
+    now.set_if_neq(missions::Occupied { dives: me.iter().any(|s| s.way == Way::Under), works: trials.trial || rides || keeps || bus.on });
 }
 
 pub fn spikes(mut spiked: MessageReader<police::Spiked>, mut cars: Query<&mut Damage>) {
