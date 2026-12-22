@@ -4,7 +4,7 @@ use crate::{
     geo::flat,
     kinds::Kind::{self, *},
     life::{Life, Sighted},
-    places::{APPROACH, BERTH, by_the_water, on_beach},
+    places::{APPROACH, BERTH, by_the_water, on_beach, round_reef},
     senses::{News, Senses, Told},
 };
 use glam::{Vec2, Vec3};
@@ -19,6 +19,8 @@ const EACH: i64 = 20;
 const ENOUGH: u32 = 10;
 const BONUS: [i64; 2] = [250, 400];
 const FREED: [i64; 2] = [60, 200];
+/// Over what the boats beside them offer: "steal" would hide them, and E would do nothing.
+const PEOPLE: u8 = 23;
 /// How near the camera must be to a fish.
 const LENS: f32 = 10.0;
 /// Seconds with the knife: a turtle's net, a whale's.
@@ -90,6 +92,8 @@ pub struct Aboard {
     pub player: bool,
     /// The player has the helm: that is no trip any more.
     pub robbed: bool,
+    /// The skipper lives, and is still one of ours.
+    pub fit: bool,
 }
 
 /// Where the skipper steers: to, share of the throttle, and how near is near enough.
@@ -111,6 +115,8 @@ pub struct Trip {
 pub struct Tasks {
     pub done: Done,
     pub trip: Trip,
+    /// The whale boat lies at its place, afloat, with its bow to the sea.
+    pub ready: bool,
     /// How far the net is cut, in seconds.
     pub cut: f32,
     /// The camera winds on.
@@ -151,7 +157,7 @@ fn hint(kind: Kind) -> &'static str {
 impl Tasks {
     pub fn new(done: Done) -> Tasks {
         let trip = Trip { leg: Leg::Ashore, alone: 0.0, said: 0 };
-        Tasks { done, trip, cut: 0.0, winds: 0.0, called: None, lines: 0 }
+        Tasks { done, trip, ready: true, cut: 0.0, winds: 0.0, called: None, lines: 0 }
     }
 
     /// Once a frame: who is in a net today, and that people hear of it.
@@ -189,14 +195,14 @@ impl Tasks {
         let h = s.hero.filter(|h| !h.busy)?;
         let near = |who: Option<Vec3>| h.on_foot && !h.swims && who.is_some_and(|w| w.distance(h.at) < 2.3);
         if near(falk) {
-            return Some((19, "E  TALK TO DR. FALK".into(), Deed::Talk));
+            return Some((PEOPLE, "E  TALK TO DR. FALK".into(), Deed::Talk));
         }
         if near(halm) {
             let open = self.trip.leg == Leg::Ashore && self.sails(s).is_none();
             return Some(if open {
-                (19, format!("E  WHALE TRIP  ${FARE}"), Deed::Book)
+                (PEOPLE, format!("E  WHALE TRIP  ${FARE}"), Deed::Book)
             } else {
-                (19, "E  TALK TO TOVE HALM".into(), Deed::Chat)
+                (PEOPLE, "E  TALK TO TOVE HALM".into(), Deed::Chat)
             });
         }
         if h.swims
@@ -233,6 +239,8 @@ impl Tasks {
             Some("Not in the dark. The whales manage without light. I do not.")
         } else if s.rain > 0.65 {
             Some("In this weather? You would only see your own breakfast.")
+        } else if !self.ready {
+            Some("Not now. The boat is not lying as it should, and I do not sail before it does. Ask me again in a minute.")
         } else {
             None
         }
@@ -377,7 +385,17 @@ impl Tasks {
             trip.leg = Leg::Ashore;
             return None;
         }
-        trip.alone = if a.player { 0.0 } else { trip.alone + dt };
+        // Nobody to sail it: shot, or in the water with everybody else.
+        let boards = matches!(trip.leg, Leg::Boarding(_));
+        if !(if boards { a.fit } else { a.skipper }) {
+            if boards {
+                told.add(News::Pay { amount: FARE, why: "whale trip" });
+            }
+            trip.leg = Leg::Ashore;
+            return None;
+        }
+        // Whoever is in the water with the young whale's net gets the time it takes.
+        trip.alone = if a.player { 0.0 } else { trip.alone + dt * if pod.netted().is_some() { 0.2 } else { 1.0 } };
         let far = a.boat.distance(pod.middle());
         let quits = trip.alone > 20.0 && matches!(trip.leg, Leg::Out | Leg::Watch(_));
         if quits {
@@ -409,12 +427,12 @@ impl Tasks {
                     trip.said += 1;
                     told.speak(HALM, line, 5.5);
                 }
-                if left < dt {
+                if left < dt && a.player {
                     self.done.trips += 1;
                     told.speak(HALM, "That was that. Nobody ever says much on the way back.", 4.5);
                     Leg::Home(0.0)
                 } else {
-                    Leg::Watch(left - dt)
+                    Leg::Watch((left - dt).max(0.0))
                 }
             }
             Leg::Home(so_far) => {
@@ -430,10 +448,16 @@ impl Tasks {
         match trip.leg {
             Leg::Ashore => None,
             Leg::Boarding(_) => Some(Steer { to: a.boat, pace: 0.0, stop: 30.0 }),
+            // Somebody is in the water: it waits, for nobody swims as fast as a whale.
+            Leg::Out | Leg::Watch(_) if !a.player => Some(Steer { to: a.boat, pace: 0.0, stop: 30.0 }),
             // Out along the pontoon first: another boat may lie beside it.
             Leg::Out => {
                 let clear = a.boat.x > APPROACH.x - 12.0;
-                Some(Steer { to: if clear { pod.view() } else { APPROACH }, pace: if clear { 0.8 } else { 0.35 }, stop: 8.0 })
+                Some(Steer {
+                    to: if clear { round_reef(a.boat, pod.view()) } else { APPROACH },
+                    pace: if clear { 0.8 } else { 0.35 },
+                    stop: 8.0,
+                })
             }
             Leg::Watch(_) => Some(Steer { to: pod.view(), pace: 0.3, stop: 14.0 }),
             Leg::Home(_) => {
@@ -442,7 +466,7 @@ impl Tasks {
                 Some(if inside {
                     Steer { to: BERTH, pace: 0.22, stop: 3.0 }
                 } else {
-                    Steer { to: APPROACH, pace: if near < 70.0 { 0.35 } else { 0.8 }, stop: 4.0 }
+                    Steer { to: round_reef(a.boat, APPROACH), pace: if near < 70.0 { 0.35 } else { 0.8 }, stop: 4.0 }
                 })
             }
         }

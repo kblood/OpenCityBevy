@@ -27,6 +27,14 @@ pub const REEF_QUIET: f32 = 62.0;
 pub fn on_reef(p: Vec2) -> bool {
     p.distance(REEF) < REEF_QUIET
 }
+/// A boat's next point on its way somewhere: not over the divers' heads.
+pub fn round_reef(from: Vec2, to: Vec2) -> Vec2 {
+    const CLEAR: f32 = 58.0;
+    let way = to - from;
+    let along = ((REEF - from).dot(way) / way.length_squared().max(1e-4)).min(1.0);
+    let off = from + way * along - REEF;
+    if along <= 0.0 || off.length() > CLEAR { to } else { REEF + off.normalize_or(Vec2::NEG_X) * (CLEAR + 12.0) }
+}
 /// The yellow buoy over it.
 pub const BUOY: Vec2 = Vec2::new(772.0, 150.0);
 
@@ -44,11 +52,13 @@ pub const WHALES_RADII: Vec2 = Vec2::new(62.0, 300.0);
 /// The biologist on the south pontoon, by the diving tank.
 pub const FALK: Vec3 = Vec3::new(644.5, -1.45, 55.9);
 pub const FALK_YAW: f32 = std::f32::consts::PI;
-/// The whale boat lies at the outer end of the north pontoon, with its bow to the sea.
-pub const BERTH: Vec2 = Vec2::new(643.6, 411.5);
+/// The whale boat lies at the middle pontoon with its bow to the sea, across from the seaplane. The ferry stops at the two others.
+pub const BERTH: Vec2 = Vec2::new(641.5, 231.5);
 pub const BERTH_YAW: f32 = std::f32::consts::FRAC_PI_2;
+/// Its skipper, on the pontoon beside it.
+pub const HALM: Vec3 = Vec3::new(638.9, -1.45, 234.3);
 /// Where it turns in again.
-pub const APPROACH: Vec2 = Vec2::new(674.0, 408.0);
+pub const APPROACH: Vec2 = Vec2::new(674.0, 229.0);
 
 pub fn in_bay(p: Vec2) -> bool {
     p.x > QUAY && (p.x > EDGE || (SOUTH..NORTH).contains(&p.y))

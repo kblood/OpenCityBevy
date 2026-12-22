@@ -112,3 +112,48 @@ fn clothe(mut commands: Commands, stage: Res<Stage>, naked: Query<Entity, (With<
         commands.entity(e).try_insert(MeshMaterial3d(stage.retro.clone()));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oc_sealife::{
+        places::{BERTH, BERTH_YAW, REEF},
+        senses::Told,
+        tasks::{Aboard, Leg, Tasks},
+    };
+    use oc_water::{
+        boat::{self, Boat, Model},
+        pilot::pilot,
+    };
+
+    /// The skipper's words, the water's pilot and the real hull together.
+    #[test]
+    fn the_whale_boat_leaves_its_berth_and_finds_it_again() {
+        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/boats/heron_cruiser.json");
+        let m = Model::read(&std::fs::read_to_string(file).unwrap()).unwrap();
+        let sea = Sea::new(0.0, Vec2::ZERO, 0.0);
+        // The seaplane at its dock lies just beyond the berth.
+        let others = [(Vec2::new(632.0, 238.6), Vec2::ZERO, 6.5)];
+        for seed in [1, 2] {
+            let (life, mut tasks, mut told, mut news) = (Life::new(seed), Tasks::default(), Told::default(), Vec::new());
+            let mut b = Boat::new(BERTH, BERTH_YAW, &sea);
+            tasks.trip.leg = Leg::Boarding(75.0);
+            let (mut seconds, mut reef) = (0.0, f32::MAX);
+            loop {
+                let at = Vec2::new(b.at.x, b.at.z);
+                let now = Aboard { boat: at, speed: b.speed().abs(), skipper: true, player: true, robbed: false, fit: true };
+                let Some(s) = tasks.sail(&now, &life, 0.1, &mut told) else { break };
+                let helm = pilot(&Sail { to: s.to, pace: s.pace, stop: s.stop }, &b, &m, &others);
+                for _ in 0..(0.1 / boat::STEP).round() as u32 {
+                    b.step(&m, &helm, [true, true, false, false], &sea, &mut news);
+                }
+                seconds += 0.1;
+                reef = reef.min(at.distance(REEF));
+            }
+            let end = Vec2::new(b.at.x, b.at.z);
+            assert!(tasks.done.trips == 1 && end.distance(BERTH) < 6.0, "seed {seed}: at {end} after {seconds} s");
+            assert!(seconds < 330.0 && reef > 45.0, "seed {seed}: {seconds} s, {reef} m from the reef");
+            assert!(news.iter().all(|n| !matches!(n, boat::News::Hit { .. })), "seed {seed}: {news:?}");
+        }
+    }
+}

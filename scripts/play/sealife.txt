@@ -116,7 +116,7 @@ animal whale
 shot 33-whale-from-the-water
 frames 6 whales
 # The whale boat: pay, step in, and be sailed out
-place 641 412.2 180
+place 639.9 234.5 180
 wait 2
 state
 shot 34-halm
@@ -124,7 +124,7 @@ tap e
 wait 8
 state
 shot 35-whale-boat
-tap f
+tap e
 wait 100
 state
 animal whale

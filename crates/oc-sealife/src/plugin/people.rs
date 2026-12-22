@@ -1,9 +1,9 @@
-//! The biologist on the south pontoon, the skipper on the north one, and the skipper's boat.
+//! The biologist on the south pontoon, the skipper on the middle one, and the skipper's boat.
 
 use super::{Sealife, US};
 use crate::{
-    geo::{flat, lift, yaw_of},
-    places::{BERTH, BERTH_YAW, FALK, FALK_YAW, SEA},
+    geo::{flat, lift, wrap, yaw_of},
+    places::{BERTH, BERTH_YAW, FALK, FALK_YAW, HALM, SEA},
     tasks::{Aboard, Leg},
     wants::Heading,
 };
@@ -29,13 +29,15 @@ pub struct Post {
     scared: f32,
     /// At sea.
     pub away: bool,
+    /// Not ours any more. Nobody stands there again before the player has been elsewhere, or there would be two of them.
+    gone: bool,
 }
 impl Post {
     pub fn falk() -> Post {
-        Post { entity: None, at: FALK, yaw: FALK_YAW, seed: 0x0FA1_4001, scared: 0.0, away: false }
+        Post { entity: None, at: FALK, yaw: FALK_YAW, seed: 0x0FA1_4001, scared: 0.0, away: false, gone: false }
     }
     pub fn halm() -> Post {
-        Post { entity: None, at: Vec3::new(641.0, -1.45, 414.3), yaw: 0.0, seed: 0x0FA1_4002, scared: 0.0, away: false }
+        Post { entity: None, at: HALM, yaw: 0.0, seed: 0x0FA1_4002, scared: 0.0, away: false, gone: false }
     }
 }
 
@@ -63,7 +65,12 @@ pub fn keep(
     mut alarms: MessageReader<Alarm>,
     mut commands: Commands,
     (mut person, mut car): (MessageWriter<MakePerson>, MessageWriter<MakeCar>),
-    (mut get_in, mut get_out, mut release): (MessageWriter<GetIn>, MessageWriter<GetOut>, MessageWriter<Release>),
+    (mut get_in, mut get_out, mut release, mut teleport): (
+        MessageWriter<GetIn>,
+        MessageWriter<GetOut>,
+        MessageWriter<Release>,
+        MessageWriter<Teleport>,
+    ),
 ) {
     let sea = &mut *sea;
     let dt = clock.dt;
@@ -75,7 +82,8 @@ pub fn keep(
     for (post, stays) in [(&mut sea.falk, false), (&mut sea.halm, at_sea)] {
         let far = eye.distance(post.at);
         let Some(entity) = post.entity else {
-            if far < COMES.0 {
+            post.gone &= far <= COMES.1;
+            if far < COMES.0 && !post.gone {
                 let entity = commands.spawn_empty().id();
                 person.write(MakePerson { entity, owner: US, role: Role::Shopkeeper, seed: post.seed, at: post.at, yaw: post.yaw });
                 (post.entity, post.scared, post.away) = (Some(entity), 0.0, false);
@@ -92,10 +100,11 @@ pub fn keep(
         };
         post.away = seated.is_some();
         if owner.0 != US {
-            post.entity = None;
+            (post.entity, post.gone) = (None, true);
             continue;
         }
-        if far > COMES.1 && !stays && !post.away {
+        // Nor do they vanish from the water beside the player.
+        if far.min(eye.distance(body.at)) > COMES.1 && !stays && !post.away {
             commands.entity(entity).try_despawn();
             post.entity = None;
             continue;
@@ -125,8 +134,12 @@ pub fn keep(
 
     // The boat, and the trip with it.
     let far = flat(eye).distance(BERTH);
+    sea.tasks.ready = false;
     let Some(boat) = &mut sea.boat else {
-        if far < BOAT_COMES.0 {
+        sea.tasks.trip.leg = Leg::Ashore;
+        sea.boat_gone &= far <= BOAT_COMES.1;
+        // The stolen one may have been brought back.
+        if far < BOAT_COMES.0 && !sea.boat_gone && boats.iter().all(|b| flat(b.0.at).distance(BERTH) > 8.0) {
             let entity = commands.spawn_empty().id();
             let (model, at) = (MODEL.to_string(), lift(BERTH, SEA));
             car.write(MakeCar {
@@ -153,8 +166,12 @@ pub fn keep(
     let sits = |who: Option<Entity>| who.is_some() && vehicle.seats.contains(&who);
     let me = player.map(|p| p.0);
     let robbed = me.is_some() && vehicle.seats[0] == me || owner.0 != US;
-    let skipper = sea.halm.entity.filter(|h| vehicle.seats[0] == Some(*h));
-    let now = Aboard { boat: flat(body.at), speed: flat(body.velocity).length(), skipper: skipper.is_some(), player: sits(me), robbed };
+    // The dead stay in their seat, but they steer nothing.
+    let fit = sea.halm.entity.is_some_and(|h| folk.get(h).is_ok_and(|f| !f.4));
+    let helm = sea.halm.entity.filter(|h| vehicle.seats[0] == Some(*h));
+    let skipper = helm.filter(|_| fit);
+    let speed = flat(body.velocity).length();
+    let now = Aboard { boat: flat(body.at), speed, skipper: skipper.is_some(), player: sits(me), robbed, fit };
     let steer = sea.tasks.sail(&now, &sea.life, dt, &mut sea.told);
     match steer {
         Some(steer) => _ = commands.entity(boat.entity).try_insert(Heading(steer)),
@@ -167,12 +184,23 @@ pub fn keep(
         }
         if let Some(h) = sea.halm.entity.filter(|_| sea.halm.away || at_sea) {
             release.write(Release { entity: h, to: "core" });
-            sea.halm.entity = None;
+            (sea.halm.entity, sea.halm.gone) = (None, true);
         }
-        sea.boat = None;
+        (sea.boat, sea.boat_gone) = (None, true);
         return;
     }
     let near_home = flat(body.at).distance(BERTH) < 9.0;
+    let afloat = vehicle.shape > 0.0 && body.at.y > SEA - 1.5;
+    let lies = flat(body.at).distance(BERTH) < 1.5 && wrap(body.yaw - BERTH_YAW).abs() < 0.5;
+    if sea.tasks.trip.leg == Leg::Ashore && afloat && near_home && vehicle.seats == [None; 4] {
+        let to = BERTH - flat(eye);
+        if lies {
+            sea.tasks.ready = true;
+        } else if to.length() > 100.0 || to.normalize_or_zero().dot(flat(view.forward)) < 0.2 {
+            // It came in bow first. She turns it round while nobody looks.
+            teleport.write(Teleport { who: boat.entity, at: lift(BERTH, SEA), yaw: BERTH_YAW });
+        }
+    }
     boat.again -= dt;
     if boat.again < 0.0
         && let Some(halm) = sea.halm.entity
@@ -186,7 +214,7 @@ pub fn keep(
     }
     // Out there for good, or not at its place: with nobody aboard and nobody near, the next one is a new one.
     if sea.tasks.trip.leg == Leg::Ashore && !sits(me) && eye.distance(body.at) > BOAT_COMES.1 {
-        if skipper.is_some()
+        if helm.is_some()
             && let Some(halm) = sea.halm.entity.take()
         {
             commands.entity(halm).try_despawn();

@@ -92,6 +92,8 @@ pub struct Sealife {
     falk: Post,
     halm: Post,
     boat: Option<Boat>,
+    /// Somebody took it: no new one before the player has been elsewhere.
+    boat_gone: bool,
     /// Until the radio may complain about shots again.
     complained: f32,
     /// Until the map is looked at again.
@@ -110,6 +112,7 @@ impl Default for Sealife {
             falk: Post::falk(),
             halm: Post::halm(),
             boat: None,
+            boat_gone: false,
             complained: 0.0,
             map: 0.0,
         }
@@ -256,8 +259,10 @@ fn think(
     sea.offered = world.sensed(&sea.kept, |s| {
         tasks.step(s, life, dt, told);
         life.advance(s, dt, told);
-        if let Some(h) = s.hero {
+        if !bulks.0.is_empty() {
             bulks.0.clear();
+        }
+        if let Some(h) = s.hero {
             bulks.0.extend(life.bulk(h.at).take(12));
             let buoy = marks::buoy(s);
             if buoy.distance(h.at) < 20.0 {
@@ -376,7 +381,7 @@ fn saves(
     for e in ours.into_iter().flatten().filter(|e| owners.get(*e).is_ok_and(|o| o.0 == US)) {
         commands.entity(e).try_despawn();
     }
-    (sea.falk, sea.halm) = (Post::falk(), Post::halm());
+    (sea.falk, sea.halm, sea.boat_gone) = (Post::falk(), Post::halm(), false);
 }
 
 /// The two on the pontoons, the reef once somebody has asked for it, today's net, and the whales for those who are out there.

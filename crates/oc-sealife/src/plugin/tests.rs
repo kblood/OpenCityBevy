@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::{
-    places::{BERTH, FALK},
+    places::{BERTH, FALK, HALM},
     tests::bed,
     wants::Heading,
 };
@@ -42,7 +42,12 @@ fn small_core(
     }
     for m in cars.read() {
         let body = Body { at: m.at, yaw: m.yaw, half: Vec3::new(1.3, 1.0, 4.0), ..default() };
-        commands.entity(m.entity).insert((body, Vehicle { model: m.model.clone(), ..default() }, OffRoad::Boat, Owner(m.owner)));
+        commands.entity(m.entity).insert((
+            body,
+            Vehicle { model: m.model.clone(), shape: 1.0, ..default() },
+            OffRoad::Boat,
+            Owner(m.owner),
+        ));
         heard.boats.push(m.entity);
     }
     for m in get_in.read() {
@@ -63,7 +68,7 @@ impl Game {
     fn new(at: Vec3) -> Game {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins);
-        messages!(app: MakePerson, MakeCar, Release, GetIn, GetOut, Hurt, Pay, Notice, Say, PlaySound, Effect, Alarm, Fired);
+        messages!(app: MakePerson, MakeCar, Release, GetIn, GetOut, Teleport, Hurt, Pay, Notice, Say, PlaySound, Effect, Alarm, Fired);
         messages!(app: MissionStarted, MissionEnded, Saving, Restored);
         use Phase::*;
         app.configure_sets(Update, (Input, Think, Move, Contact, React, Show).chain());
@@ -144,7 +149,7 @@ fn the_biologist_gives_the_camera_and_the_save_knows_it() {
 
 #[test]
 fn the_skipper_takes_the_helm_and_a_thief_ends_the_trip() {
-    let mut game = Game::new(Vec3::new(641.0, -1.45, 413.0));
+    let mut game = Game::new(HALM + Vec3::X * 1.5);
     assert_eq!(game.prompt(), "E  WHALE TRIP  $30");
     game.tap();
     assert_eq!(game.get::<Heard>().paid, -30);
@@ -164,6 +169,9 @@ fn the_skipper_takes_the_helm_and_a_thief_ends_the_trip() {
     game.run(0.2);
     assert!(game.app.world().get::<Heading>(boat).is_none());
     assert_eq!(game.get::<Sealife>().tasks.trip.leg, Leg::Ashore);
+    // No second skipper beside the first, and no second boat, before the thief has been elsewhere.
+    game.run(2.0);
+    assert_eq!((game.get::<Heard>().people.len(), game.get::<Heard>().boats.len()), (1, 1));
 }
 
 #[test]

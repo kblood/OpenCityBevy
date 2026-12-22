@@ -511,7 +511,7 @@ fn the_whale_boat_goes_out_waits_and_comes_home() {
     scene.with(|s| tasks.act(Deed::Book, s, FARE, &mut told));
     assert_eq!(paid(&told), -FARE);
 
-    let mut boat = Aboard { boat: BERTH, speed: 0.0, skipper: true, player: true, robbed: false };
+    let mut boat = Aboard { boat: BERTH, speed: 0.0, skipper: true, player: true, robbed: false, fit: true };
     let (dt, mut nearest, mut seconds) = (0.1, f32::MAX, 0.0);
     while let Some(steer) = tasks.sail(&boat, &life, dt, &mut told) {
         let to = steer.to - boat.boat;
@@ -519,6 +519,7 @@ fn the_whale_boat_goes_out_waits_and_comes_home() {
         boat.boat += step;
         boat.speed = step.length() / dt;
         nearest = nearest.min(boat.boat.distance(life.pod.middle()));
+        assert!(boat.boat.distance(REEF) > 50.0, "over the reef's divers at {}", boat.boat);
         seconds += dt;
         assert!(seconds < 500.0, "still {:?} at {}", tasks.trip.leg, boat.boat);
     }
@@ -531,4 +532,19 @@ fn the_whale_boat_goes_out_waits_and_comes_home() {
     boat.player = false;
     let steps = (0..2000).take_while(|_| tasks.sail(&boat, &life, dt, &mut told).is_some()).count();
     assert!((700..800).contains(&steps) && paid(&told) == 0, "{steps} steps, {}", paid(&told));
+
+    // So does who loses the skipper on the pontoon. Out there nobody steers without one, and nobody leaves a swimmer at once.
+    tasks.trip.leg = Leg::Boarding(75.0);
+    assert!(tasks.sail(&Aboard { fit: false, ..boat }, &life, dt, &mut told).is_none() && paid(&told) == FARE);
+    tasks.trip.leg = Leg::Watch(0.0);
+    let waits = tasks.sail(&boat, &life, dt, &mut told).unwrap();
+    assert!(waits.pace == 0.0 && tasks.trip.leg == Leg::Watch(0.0));
+    assert!(tasks.sail(&Aboard { skipper: false, ..boat }, &life, dt, &mut told).is_none() && tasks.trip.leg == Leg::Ashore);
+    // Nor is there a trip without a boat.
+    let near = Hero { at: lift(BERTH, -1.45), swims: false, on_foot: true, busy: false };
+    let scene = Scene { hero: Some(near), ..scene };
+    for (ready, deed) in [(true, Deed::Book), (false, Deed::Chat)] {
+        tasks.ready = ready;
+        scene.with(|s| assert_eq!(tasks.offer(s, &life, None, Some(near.at)).unwrap().2, deed));
+    }
 }
