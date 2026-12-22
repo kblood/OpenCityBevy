@@ -530,7 +530,12 @@ impl Play {
             let normal = c.vehicle.shape > 0.3 && !self.shut_out.contains(&c.id) && c.half.x > 0.6;
             normal
                 && match kind {
-                    "parked" => free && c.velocity.length() < 0.2 && c.motion != Motion::Guided && c.vehicle.keeper != Keeper::Police,
+                    "parked" => {
+                        free && !oc_air::spec::IDS.contains(&c.vehicle.model.as_str())
+                            && c.velocity.length() < 0.2
+                            && c.motion != Motion::Guided
+                            && c.vehicle.keeper != Keeper::Police
+                    }
                     "driven" => (!free || c.motion == Motion::Guided) && c.vehicle.keeper == Keeper::Civilian,
                     "police" => c.vehicle.keeper == Keeper::Police,
                     model => c.vehicle.model == model,
