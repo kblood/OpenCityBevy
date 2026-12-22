@@ -261,7 +261,7 @@ pub enum Beat {
     Wait,
 }
 
-/// The longest that any scene lasts, and how long one waits for a player who does not come.
+/// The longest that any scene lasts, twice that when the player is in the middle of it, and how long one waits for a player who does not come.
 const LONGEST: f64 = 420.0;
 const UNSEEN: f64 = 100.0;
 /// Farther than this the player has gone somewhere else.
@@ -376,7 +376,9 @@ impl Show {
         let near = (0..self.set.people.len()).map(|i| s.off(i)).fold(f32::INFINITY, f32::min);
         self.met |= near < 24.0;
         let far = near > LOST && s.cars.iter().all(|c| c.at.distance(s.hero.at) > LOST) && !matches!(self.beat, Beat::Carry | Beat::Race);
-        if s.now - self.began > LONGEST || far || !self.met && s.now - self.began > UNSEEN {
+        let busy = matches!(self.beat, Beat::Carry | Beat::Ride | Beat::Race | Beat::Chase | Beat::Fight);
+        let longest = if busy { 2.0 * LONGEST } else { LONGEST };
+        if s.now - self.began > longest || far || !self.met && s.now - self.began > UNSEEN {
             return self.finish("nobody came");
         }
         if self.wronged(s) {

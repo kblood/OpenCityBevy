@@ -811,3 +811,20 @@ fn the_dead_say_nothing() {
         assert_eq!(toy.said.iter().any(|t| t.starts_with("Take it!")), !dead);
     }
 }
+
+#[test]
+fn a_long_way_home_is_not_cut_off() {
+    let mut toy = Toy::new(Tale::Drunk, false, 1);
+    toy.go_to(0, 2.0);
+    toy.wait(150.0);
+    toy.press("TAKE THEM HOME");
+    let home = toy.show.goal.expect("a bed");
+    // So slowly that the whole of it takes longer than a scene may last without the player.
+    let speed = toy.hero.at.distance(home) / 400.0;
+    toy.until(500.0, |g| {
+        g.towards(home, speed, 0.5);
+        false
+    });
+    assert_eq!(toy.how(), "home safe");
+    assert!(toy.now > 420.0, "{}", toy.now);
+}
