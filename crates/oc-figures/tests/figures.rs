@@ -5,7 +5,7 @@ use oc_city::collide::{Kind as Solid, Obb, World};
 use oc_figures::{
     acts::Doing,
     body,
-    figure::{Carries, Figure, Holds, Load, Now, Own, Perch, RIM, Seat, WHEEL},
+    figure::{Cabin, Carries, Figure, Holds, Load, Now, Own, Perch, RIM, Seat, WHEEL},
     limp::{Bumper, Limp},
     looks::{FieldDress, Kind, Looks},
     pastime::{self, HELD, LIPS, Meal, TABLE, UMBRELLAS},
@@ -476,6 +476,7 @@ fn drivers_and_riders_hold_on() {
         hands: Some([1.0f32, -1.0].map(|s| Vec3::new(5.0, 0.86, 0.0) + turn * Vec3::new(0.31 * s, 0.17, 0.52))),
         feet: [1.0f32, -1.0].map(|s| Vec3::new(5.0, 0.86, 0.0) + turn * Vec3::new(0.16 * s, -0.55, 0.12)),
         lean: 0.35,
+        bows: 0.0,
     };
     for seat in [Seat::car(Vec3::new(5.0, 0.55, 0.0), turn, Some(0.6)), Seat::car(Vec3::new(5.0, 0.55, 0.0), turn, Some(-1.0)), bike] {
         let mut f = Figure::new(Looks::new(Kind::Player, 0), 0.0);
@@ -500,6 +501,27 @@ fn hands_go_round_with_the_wheel() {
     assert!((left - right).abs() < 1e-5 && low < left - 0.05 && high > right + 0.05, "{left} to {low}, {right} to {high}");
     let [high, low] = height(-0.7);
     assert!(low < right - 0.05 && high > left + 0.05, "{left} to {high}, {right} to {low}");
+    // Its top leans away from the driver: a hand that goes up goes ahead too.
+    let hands = Seat::car(Vec3::ZERO, Quat::IDENTITY, Some(0.7)).hands.unwrap();
+    assert!(hands[1].y > hands[0].y && hands[1].z > hands[0].z + 0.02, "{hands:?}");
+}
+
+/// Upright where there is room; under a low roof first further back, then lower, and nobody is made smaller for it.
+#[test]
+fn a_low_roof_puts_the_back_down() {
+    let seat = |size: f32, roof: f32| {
+        let mut f = Figure::new(Looks { size, ..Looks::new(Kind::Player, 0) }, 0.0);
+        let cabin = Cabin { roof: [roof; Cabin::ROWS], floor: -0.35, wheel: None, back: 0.61 };
+        let seat = f.in_cabin(Vec3::ZERO, Quat::IDENTITY, Some(0.0), &cabin, None);
+        assert_eq!(f.frame.size, size);
+        assert!(seat.feet.iter().all(|foot| foot.y > cabin.floor), "{:?}", seat.feet);
+        (seat.lean, seat.hips.y, seat.bows)
+    };
+    assert_eq!(seat(1.065, Cabin::SKY), (-0.16, 0.0, 0.0));
+    assert_eq!(seat(0.88, 0.9), (-0.16, 0.0, 0.0));
+    let (tall, lower) = (seat(1.065, 0.93), seat(1.065, 0.80));
+    assert!(tall.0 < -0.2 && tall.1 > -0.1, "{tall:?}");
+    assert!(lower.0 <= tall.0 && lower.1 < tall.1 - 0.05, "{lower:?} under a lower roof than {tall:?}");
 }
 
 /// The player with this in the hand, as they see themselves: they look to 0.7 and `up`, with this much room before the eye.
@@ -633,7 +655,7 @@ fn rowers_keep_hold_and_helms_stand_upright_on_a_rolling_boat() {
         // The grips of the oars, as they go round.
         let hands = SIDE.map(|s| Vec3::new(0.2 * s, 0.24 - 0.06 * a.sin(), 0.40 + 0.17 * a.cos()));
         let feet = SIDE.map(|s| Vec3::new(0.12 * s, -0.28, 0.62));
-        let seat = Seat { perch: Perch::Row, hips: Vec3::ZERO, turn: Quat::IDENTITY, hands: Some(hands), feet, lean: 0.0 };
+        let seat = Seat { perch: Perch::Row, hips: Vec3::ZERO, turn: Quat::IDENTITY, hands: Some(hands), feet, lean: 0.0, bows: 0.0 };
         f.update(&Now { doing: Doing::Sit, seat: Some(seat), ..now(&flat) });
         if i > 30 {
             let off = (0..2).map(|k| palm(&f, k).distance(hands[k])).fold(0.0, f32::max);
@@ -648,7 +670,7 @@ fn rowers_keep_hold_and_helms_stand_upright_on_a_rolling_boat() {
         let turn = Quat::from_rotation_z(roll);
         let feet = SIDE.map(|s| turn * Vec3::new(0.14 * s, 0.6, 0.0));
         let hands = SIDE.map(|s| turn * Vec3::new(0.18 * s, 1.70, 0.40));
-        let seat = Seat { perch: Perch::Stand, hips: turn * Vec3::Y * 1.53, turn, hands: Some(hands), feet, lean: 0.0 };
+        let seat = Seat { perch: Perch::Stand, hips: turn * Vec3::Y * 1.53, turn, hands: Some(hands), feet, lean: 0.0, bows: 0.0 };
         let mut f = person(1);
         for _ in 0..30 {
             f.update(&Now { doing: Doing::Sit, seat: Some(seat), ..now(&flat) });

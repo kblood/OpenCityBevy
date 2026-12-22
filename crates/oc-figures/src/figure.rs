@@ -18,7 +18,9 @@ use glam::{Affine3A, Mat3, Quat, Vec2, Vec3, Vec3Swizzles};
 use oc_city::collide::World;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
+mod cabin;
 mod own;
+pub use cabin::{Cabin, LOCK, Wheel};
 pub use own::{EYE_IN_A_CAR, Own, RIM, WHEEL, WHEEL_LEANS};
 
 /// How somebody is on their seat. The names are those of the boat files.
@@ -48,20 +50,21 @@ pub struct Seat {
     pub feet: [Vec3; 2],
     /// How far the back leans forward.
     pub lean: f32,
+    /// How far the head is bowed.
+    pub bows: f32,
+}
+
+/// How far somebody who sits bows their head by themselves.
+fn nods(lean: f32) -> f32 {
+    0.03 + 0.25 * lean.max(0.0)
 }
 
 impl Seat {
     /// In a car. `steer` is 1 for the wheel fully to the left, for the driver.
     pub fn car(hips: Vec3, turn: Quat, steer: Option<f32>) -> Seat {
         let to = |v: Vec3| hips + turn * v;
-        let hands = steer.map(|steer| {
-            SIDE.map(|side| {
-                let a = side * 1.15 + steer * 1.2;
-                let up = Quat::from_rotation_x(-0.5) * Vec3::Y;
-                to(Vec3::new(0.0, 0.29, 0.40) + (Vec3::X * a.sin() + up * a.cos()) * 0.17)
-            })
-        });
-        Seat { perch: Perch::Sit, hips, turn, hands, feet: SIDE.map(|s| to(Vec3::new(s * 0.12, -0.32, 0.52))), lean: -0.16 }
+        let hands = steer.map(|steer| cabin::USUAL.hands(steer * LOCK).map(to));
+        Seat { perch: Perch::Sit, hips, turn, hands, feet: SIDE.map(|s| to(Vec3::new(s * 0.12, -0.32, 0.52))), lean: -0.16, bows: 0.0 }
     }
 
     /// On a bench or a chair, with the feet on the ground at `at`.
@@ -69,7 +72,7 @@ impl Seat {
         let turn = Quat::from_rotation_y(yaw);
         let to = |v: Vec3| at + turn * v * size;
         let feet = SIDE.map(|s| to(Vec3::new(s * 0.12, 0.0, 0.40)));
-        Seat { perch: Perch::Sit, hips: to(Vec3::Y * BENCH), turn, hands: None, feet, lean: 0.02 }
+        Seat { perch: Perch::Sit, hips: to(Vec3::Y * BENCH), turn, hands: None, feet, lean: 0.02, bows: 0.0 }
     }
 
     /// Where the hips of this body are, and how it is turned. Those who stand stay upright while the boat rolls under them.
@@ -240,6 +243,8 @@ pub struct Figure {
     armed: usize,
     crouch: f32,
     lean: f32,
+    /// How they sit in the car they are in: worked out once.
+    fits: Option<((Cabin, bool), cabin::Fit)>,
     lean_ahead: f32,
     lean_side: f32,
     last_yaw: f32,
@@ -333,6 +338,7 @@ impl Figure {
             armed: 1,
             crouch: 0.0,
             lean: 0.0,
+            fits: None,
             lean_ahead: 0.0,
             lean_side: 0.0,
             last_yaw: 0.0,
@@ -362,7 +368,7 @@ impl Figure {
     pub fn dress(&mut self, looks: Looks) {
         (self.near, self.far, self.frame, self.looks) = (body::near(&looks), body::far(&looks), body::frame(&looks), looks);
         self.gear = self.gear.take().map(|_| body::gear(&self.looks));
-        self.headless = None;
+        (self.headless, self.fits) = (None, None);
     }
 
     /// Puts the diving gear on, or takes it off.
@@ -1229,7 +1235,7 @@ impl Figure {
         let banks = if seat.perch == Perch::Astride { self.lean_side } else { 0.0 };
         whole[HIPS] = turned(lean * 0.7, 0.0, 0.4 * banks);
         whole[CHEST] = turned(lean + breath + slump + back, 0.0, side + 0.4 * slump + banks);
-        whole[HEAD] = turned(if limp { 0.95 } else { 0.03 + 0.25 * lean.max(0.0) + nod }, 0.6 * banks, 0.4 * slump + 0.3 * banks);
+        whole[HEAD] = turned(if limp { 0.95 } else { nods(lean) + seat.bows + nod }, 0.6 * banks, 0.4 * slump + 0.3 * banks);
 
         let gun = n.gun.filter(|_| self.hold().is_some_and(Hold::gun)).map(|(from, _)| (to(from), self.aim_way));
         if let Some((from, way)) = gun
@@ -1240,7 +1246,9 @@ impl Figure {
             let out = if from.x.abs() > 0.3 { -0.26 * from.x.signum() } else { 0.0 };
             let aside = Quat::from_rotation_z(out);
             whole[HIPS] = Quat::from_rotation_z(0.4 * out) * turned(lean * 0.7, 0.20 * turn, 0.0);
-            whole[CHEST] = aside * turned(0.04 + back - 0.25 * up, (0.45 * turn).clamp(-0.95, 0.95), side);
+            // Those who lie back under a low roof stay there.
+            let low = (lean + 0.16).min(0.0);
+            whole[CHEST] = aside * turned(0.04 + low + back - 0.25 * up, (0.45 * turn).clamp(-0.95, 0.95), side);
             whole[HEAD] = aside.slerp(Quat::IDENTITY, 0.6) * turned(-up, (0.95 * turn).clamp(-1.75, 1.75), 0.0);
         }
         whole[SPINE] = whole[HIPS].slerp(whole[CHEST], 0.5);

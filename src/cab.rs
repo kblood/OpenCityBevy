@@ -5,20 +5,21 @@
 use crate::{
     car::{Car, Model},
     core::Fleet,
+    doors::seat_place,
     game::Game,
     join::shapes,
     look::{Builder, GLOW, INSIDE, Layer, Paint, TAG_TINT, rgb},
     stage::{CarParts, Drawn, Stage},
 };
 use bevy::{camera::primitives::Aabb, mesh::MeshTag, prelude::*};
-use oc_figures::figure::{EYE_IN_A_CAR, WHEEL, WHEEL_LEANS};
+use oc_figures::figure::{Cabin, EYE_IN_A_CAR, LOCK, WHEEL, WHEEL_LEANS, Wheel};
 use oc_vehicles::facts::{self, Use};
 use std::{collections::HashMap, f32::consts::TAU};
 
 pub mod deck;
 
-/// An open one with a seat, a wheel and instruments of its own: the eye, and the middle of the wheel from there.
-const TRACTOR: (&str, Vec3, Vec3) = ("burdock_tractor", Vec3::new(0.24, 1.64, -0.51), Vec3::new(0.0, -0.225, 0.525));
+/// An open one with a seat, a wheel and instruments of its own.
+const TRACTOR: &str = "burdock_tractor";
 /// The seats of this one are under its roof plates; the eye is where its two panes are. They lie on a plate that has to be open too.
 const SCOUT: (&str, Vec3) = ("army_scout", Vec3::new(0.45, 1.70, 0.55));
 /// Nobody looks out of these but through a slit.
@@ -27,8 +28,16 @@ const SHUT: &str = "army_tracked";
 const OPEN: &str = "marlow_cabrio";
 /// These have seats in their own shape.
 const SEATED: [&str; 2] = ["city_bus", OPEN];
-/// How far the wheel is turned at full lock, radians.
-const LOCK: f32 = 1.2;
+/// These have a wheel in their own shape, `make-vehicles.mjs` has it too: the driver's eye, and that wheel, in the frame of the model.
+static WHEELED: [(&str, Vec3, Wheel); 3] = [
+    (TRACTOR, Vec3::new(0.24, 1.85, -0.40), Wheel { middle: Vec3::new(0.235, 1.415, 0.015), rim: 0.185, leans: 0.785, hold: 1.9 }),
+    ("city_bus", Vec3::new(0.70, 1.70, 4.96), Wheel { middle: Vec3::new(0.71, 1.145, 5.285), rim: 0.22, leans: 1.03, hold: 1.9 }),
+    (OPEN, Vec3::new(0.36, 1.19, -0.22), Wheel { middle: Vec3::new(0.36, 0.77, 0.155), rim: 0.155, leans: 0.585, hold: 1.15 }),
+];
+
+fn wheeled(model: &Model) -> Option<&'static (&'static str, Vec3, Wheel)> {
+    WHEELED.iter().find(|w| w.0 == model.id)
+}
 
 /// Hips, in the frame of the model.
 fn hips(model: &Model, seat: u8) -> Option<Vec3> {
@@ -47,9 +56,12 @@ pub fn eye(model: &Model, seat: u8) -> Option<Vec3> {
     if model.id == SHUT || model.bike.is_some() {
         return None;
     }
-    if let Some((_, eye)) = [(TRACTOR.0, TRACTOR.1), SCOUT].into_iter().find(|p| p.0 == model.id) {
+    if let Some((_, eye, _)) = wheeled(model).filter(|_| seat == 0) {
+        return Some(*eye);
+    }
+    if model.id == SCOUT.0 {
         let aside = if seat.is_multiple_of(2) { 1.0 } else { -1.0 };
-        return Some(eye * Vec3::new(aside, 1.0, 1.0));
+        return Some(SCOUT.1 * Vec3::new(aside, 1.0, 1.0));
     }
     let hips = hips(model, seat)?;
     let least = belt(model).map_or(0.0, |b| b + 0.18);
@@ -59,7 +71,46 @@ pub fn eye(model: &Model, seat: u8) -> Option<Vec3> {
 
 /// The middle of the wheel from the driver's eye.
 pub fn wheel(model: &Model) -> Vec3 {
-    if model.id == TRACTOR.0 { TRACTOR.2 } else { WHEEL }
+    wheeled(model).map_or(WHEEL, |(_, eye, wheel)| wheel.middle - eye)
+}
+
+/// The room round a seat, for those who sit there: what is over their shoulders and under their feet, and the car's own wheel.
+pub fn cabin(model: &Model, seat: u8) -> Cabin {
+    /// Half of a head to both sides, and what is lower than somebody's chin is no roof.
+    const HEAD: f32 = 0.12;
+    const CHIN: f32 = 0.55;
+    let hips = seat_place(model, seat) + Vec3::Z * (model.z[0] + model.z[1]) / 2.0;
+    let behind = Cabin::AHEAD - Cabin::STEP * (Cabin::ROWS - 1) as f32;
+    let mut roof = [Cabin::SKY; Cabin::ROWS];
+    let mut belly = f32::MAX;
+    for t in model.vertices.chunks_exact(3) {
+        let [a, b, c] = [0, 1, 2].map(|i| Vec3::new(t[i][0], t[i][1], t[i][2]) - hips);
+        let (low, high) = (a.min(b).min(c), a.max(b).max(c));
+        belly = belly.min(low.y);
+        if high.y < CHIN || low.x > HEAD || high.x < -HEAD || low.z > Cabin::AHEAD || high.z < behind {
+            continue;
+        }
+        let normal = (b - a).cross(c - a);
+        if normal.y.abs() < 1e-7 {
+            continue;
+        }
+        for (i, over) in roof.iter_mut().enumerate() {
+            let z = Cabin::AHEAD - Cabin::STEP * i as f32;
+            for x in [-HEAD, 0.0, HEAD] {
+                // On the inner side of all three edges, seen from above.
+                let within = |s: Vec3, t: Vec3| ((t.z - s.z) * (x - s.x) - (t.x - s.x) * (z - s.z)) * normal.y.signum() >= -1e-6;
+                if within(a, b) && within(b, c) && within(c, a) {
+                    let y = a.y - (normal.x * (x - a.x) + normal.z * (z - a.z)) / normal.y;
+                    if y > CHIN {
+                        *over = over.min(y);
+                    }
+                }
+            }
+        }
+    }
+    let wheel = wheeled(model).filter(|_| seat == 0).map(|w| Wheel { middle: w.2.middle - hips, ..w.2 });
+    // Behind the front seats there is less room to lie back.
+    Cabin { roof, floor: belly, wheel, back: if seat < 2 { 0.61 } else { 0.36 } }
 }
 
 /// How far the wheel is turned to the left, radians.
@@ -70,7 +121,7 @@ pub fn turned(car: &Car, model: &Model) -> f32 {
 /// Where no rain falls round the eye of somebody in a car: x, z, x, z. The panes are about that far away.
 pub fn dry(game: &Game) -> Option<Vec4> {
     let id = &game.models[game.vehicles[game.driving?].model].id;
-    let eye = game.eye.own.filter(|o| o.seat.is_some() && id != TRACTOR.0 && id != OPEN).map(|_| game.eye.place)?;
+    let eye = game.eye.own.filter(|o| o.seat.is_some() && id != TRACTOR && id != OPEN).map(|_| game.eye.place)?;
     Some(round(eye))
 }
 fn round(eye: Vec3) -> Vec4 {
@@ -136,7 +187,7 @@ impl Fit {
 
 /// Everything inside a model but the wheel. `skin` is its place in the fleet. `None` where its own shape has it all.
 fn inside(model: &Model, skin: usize) -> Option<Fit> {
-    let eye = eye(model, 0).filter(|_| model.id != TRACTOR.0)?;
+    let eye = eye(model, 0).filter(|_| model.id != TRACTOR)?;
     let skin_of = |from: Vec3, way: Vec3, most: f32| free(&model.vertices, from, way, most);
     let mut fit = Fit(Builder::default());
     // The skin from inside. The shader leaves its glass open.
@@ -227,7 +278,8 @@ pub(crate) struct Steers;
 pub(crate) struct Shown {
     car: Entity,
     shell: Entity,
-    wheel: Entity,
+    /// None where the car's own shape has one.
+    wheel: Option<Entity>,
 }
 
 /// Hangs the inside of the player's car on its body while they look out of it, and takes it away again.
@@ -244,7 +296,7 @@ pub(crate) fn show(
     let vehicle = game.driving.filter(|_| looks_out).map(|i| &game.vehicles[i]);
     let now = vehicle.map(|v| v.entity);
     if let Some(old) = shown.take_if(|s| Some(s.car) != now) {
-        for piece in [old.shell, old.wheel] {
+        for piece in [Some(old.shell), old.wheel].into_iter().flatten() {
             commands.entity(piece).try_despawn();
         }
     }
@@ -252,7 +304,7 @@ pub(crate) fn show(
     let model = &fleet.models[v.model];
     let turn = Quat::from_rotation_x(WHEEL_LEANS) * Quat::from_rotation_z(-turned(&v.car, model));
     if let Some(shown) = &*shown {
-        if let Ok(mut at) = wheels.get_mut(shown.wheel)
+        if let Some(Ok(mut at)) = shown.wheel.map(|w| wheels.get_mut(w))
             && at.rotation != turn
         {
             at.rotation = turn;
@@ -268,8 +320,10 @@ pub(crate) fn show(
     let mut piece =
         |drawn: &Drawn, at: Transform| commands.spawn((drawn.clone(), at, MeshTag::new(TAG_TINT | 0xff_ffff), ChildOf(parts.body))).id();
     let shell = piece(shell, Transform::IDENTITY);
-    let wheel = piece(wheel_drawn, Transform::from_translation(eye + wheel(model)).with_rotation(turn));
-    commands.entity(wheel).insert(Steers);
+    let wheel = wheeled(model).is_none().then(|| piece(wheel_drawn, Transform::from_translation(eye + wheel(model)).with_rotation(turn)));
+    if let Some(wheel) = wheel {
+        commands.entity(wheel).insert(Steers);
+    }
     *shown = Some(Shown { car: v.entity, shell, wheel });
 }
 
@@ -277,6 +331,14 @@ pub(crate) fn show(
 mod tests {
     use super::*;
     use crate::game::{ARMY, CARS, TRANSIT, car_file};
+    use oc_city::collide::World;
+    use oc_figures::{
+        acts::Doing,
+        body,
+        figure::{Figure, Now, Own, Seat},
+        looks::{Cut, Hat, HatShape, Kind, Looks},
+        rig::{ARM, HEAD, LEG},
+    };
     use std::path::Path;
 
     fn all() -> impl Iterator<Item = Model> {
@@ -298,8 +360,8 @@ mod tests {
             assert!(eye.y > belt(&model).unwrap_or(1.0) + 0.1 && eye.y < high - 0.1, "{}: {eye} of {high}", model.id);
             assert!(eye.z > model.z[0] + 0.5 && eye.z < model.z[1] - 0.5, "{}: {eye}", model.id);
             let wheel = wheel(&model);
-            // Room for it before the windscreen.
-            if model.id != TRACTOR.0 {
+            // Room for it before the windscreen, unless it is the car's own.
+            if wheeled(&model).is_none() {
                 let ahead = free(&model.vertices, eye.with_y(eye.y + wheel.y), Vec3::Z, 9.0);
                 assert!(ahead > wheel.z - 0.05, "{}: {ahead} m", model.id);
             }
@@ -308,15 +370,173 @@ mod tests {
         assert_eq!(seen, CARS.len() + ARMY.len() + TRANSIT.len() - 1);
     }
 
-    /// Seen from outside they sit where they look out of, behind the windscreen; in high cabs hips and all.
+    /// Seen from outside they sit where they look out of, behind the windscreen.
     #[test]
     fn the_driver_of_every_car_sits_behind_its_windscreen() {
         for model in all() {
             let middle = Vec3::Z * (model.z[0] + model.z[1]) / 2.0;
             for seat in 0..2 {
                 let (hips, sits) = (hips(&model, seat).unwrap(), crate::doors::seat_place(&model, seat) + middle);
-                assert!((sits.z - hips.z).abs() < 0.6 && sits.x * hips.x >= 0.0, "{} seat {seat}: {sits} for {hips}", model.id);
-                assert!(model.size[1] < 2.4 || sits.distance(hips) < 0.01, "{} seat {seat}: {sits} for {hips}", model.id);
+                assert!(sits.distance(hips) < 0.01, "{} seat {seat}: {sits} for {hips}", model.id);
+            }
+        }
+    }
+
+    fn hips_in(model: &Model, seat: u8) -> Vec3 {
+        seat_place(model, seat) + Vec3::Z * (model.z[0] + model.z[1]) / 2.0
+    }
+
+    /// Small, usual and tall ones, with the highest hair and the widest hats.
+    fn folk() -> Vec<Looks> {
+        let usual = Looks::new(Kind::Player, 0);
+        let hat = |shape| Some(Hat { shape, colour: 0x24_504f, band: 0xf2_efe6 });
+        vec![
+            Looks { size: 0.88, woman: true, ..usual },
+            usual,
+            Looks { size: 1.065, hat: None, cut: Cut::Short, ..usual },
+            Looks { size: 1.065, hat: None, cut: Cut::Afro, ..usual },
+            Looks { size: 1.065, hat: None, cut: Cut::Mohawk, ..usual },
+            Looks { size: 1.0, hat: hat(HatShape::Peaked), ..usual },
+            Looks { size: 1.065, hat: hat(HatShape::Helmet), ..usual },
+            Looks { size: 1.04, hat: hat(HatShape::Sun), ..usual },
+        ]
+    }
+
+    /// Sits there in the frame of the model until the pose is at rest.
+    fn sits(figure: &mut Figure, hips: Vec3, turned: Option<f32>, cabin: &Cabin, own: Option<Own>) -> Seat {
+        let flat = World::default();
+        let seat = figure.in_cabin(hips, Quat::IDENTITY, turned, cabin, own.as_ref());
+        for _ in 0..40 {
+            figure.update(&Now {
+                at: hips,
+                yaw: 0.0,
+                velocity: Vec3::ZERO,
+                doing: Doing::Move,
+                wields: "",
+                crouch: false,
+                lean: 0.0,
+                seat: Some(seat),
+                gun: None,
+                water: None,
+                load: None,
+                pulled: None,
+                target: None,
+                own,
+                dt: 1.0 / 60.0,
+                solids: &flat,
+                cars: &[],
+            });
+        }
+        seat
+    }
+
+    fn palm(figure: &Figure, i: usize) -> Vec3 {
+        figure.bones[ARM[i] + 2].transform_point3(Vec3::NEG_Y * figure.frame.palm * 0.62)
+    }
+
+    /// No head, hair or hat goes through a roof or a windscreen, and no foot through the floor, whoever sits wherever.
+    #[test]
+    fn everybody_fits_into_every_car() {
+        let open: Vec<Model> = all().filter(|m| m.id != SHUT).collect();
+        for looks in folk() {
+            let head: Vec<Vec3> = {
+                let rest = body::frame(&looks).rest[HEAD];
+                let of_head = |v: &&oc_figures::sculpt::Vert| usize::from(if v.skin.w < 0.5 { v.skin.a } else { v.skin.b }) == HEAD;
+                let near = body::near(&looks).verts;
+                near.iter().filter(of_head).map(|v| Vec3::from(v.at) - rest).filter(|v| v.y > 0.1 * looks.size).collect()
+            };
+            assert!(head.len() > 20);
+            for model in &open {
+                let seats = model.seats.len().max(facts::of(&model.id).seats.len()).min(4);
+                for seat in 0..seats as u8 {
+                    let who = format!("{} seat {seat}, size {}, {:?} {:?}", model.id, looks.size, looks.cut, looks.hat.map(|h| h.shape));
+                    let (hips, cabin) = (hips_in(model, seat), cabin(model, seat));
+                    let mut figure = Figure::new(looks, 0.0);
+                    sits(&mut figure, hips, (seat == 0).then_some(0.0), &cabin, None);
+                    let bone = figure.bones[HEAD];
+                    let joint = Vec3::from(bone.translation);
+                    let about: Vec<[f32; 8]> = {
+                        let near = |t: &&[[f32; 8]]| {
+                            let [a, b, c] = [0, 1, 2].map(|i| Vec3::new(t[i][0], t[i][1], t[i][2]) - joint);
+                            a.min(b).min(c).max_element() < 0.7 && a.max(b).max(c).min_element() > -0.7
+                        };
+                        model.vertices.chunks_exact(3).filter(near).flatten().copied().collect()
+                    };
+                    for v in &head {
+                        let to = bone.transform_vector3(*v);
+                        let far = to.length();
+                        let skin = free(&about, joint, to / far, far);
+                        assert!(skin >= far, "{who}: {v} of the head is {} m through the skin", far - skin);
+                    }
+                    for leg in LEG {
+                        let sole = figure.bones[leg + 2].translation.y - figure.frame.ankle;
+                        assert!(sole > hips.y + cabin.floor - 0.03, "{who}: a foot at {sole}, the floor at {}", hips.y + cabin.floor);
+                    }
+                }
+            }
+        }
+    }
+
+    /// With the wheel straight and at both locks. A wheel that the car has in its own shape is held at its rim.
+    #[test]
+    fn the_hands_of_every_driver_reach_the_wheel() {
+        let open: Vec<Model> = all().filter(|m| m.id != SHUT).collect();
+        for looks in folk().into_iter().take(3) {
+            for model in &open {
+                let (hips, cabin) = (hips_in(model, 0), cabin(model, 0));
+                let mut figure = Figure::new(looks, 0.0);
+                for turned in [-LOCK, 0.0, LOCK] {
+                    let goals = sits(&mut figure, hips, Some(turned), &cabin, None).hands.unwrap();
+                    for (i, goal) in goals.into_iter().enumerate() {
+                        let palm = palm(&figure, i);
+                        let off = palm.distance(goal);
+                        assert!(off < 0.05, "{}, size {}, turned {turned}: hand {i} is {off} m off", model.id, looks.size);
+                        if let Some((_, _, wheel)) = wheeled(model) {
+                            let rim = palm.distance(wheel.middle);
+                            assert!((rim - wheel.rim).abs() < 0.05, "{}: hand {i} is {rim} m from the middle", model.id);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// The car's own wheels are where the table says: something of the shape is all round the rim.
+    #[test]
+    fn the_wheels_of_the_table_are_in_the_shapes() {
+        for model in all() {
+            let Some((_, eye, wheel)) = wheeled(&model) else { continue };
+            let near = |p: Vec3| model.vertices.iter().map(|v| p.distance(Vec3::new(v[0], v[1], v[2]))).fold(f32::MAX, f32::min);
+            for turned in [0.0, 0.4, -0.4] {
+                for hand in wheel.hands(turned) {
+                    assert!(near(hand) < 0.12, "{}: nothing within {} m of {hand}", model.id, near(hand));
+                }
+            }
+            assert!(eye.distance(wheel.middle) < 0.75, "{}", model.id);
+        }
+    }
+
+    /// The driver sees their hands on the wheel, and in a car with its own wheel these are where they are from outside.
+    #[test]
+    fn the_player_sits_the_same_from_within() {
+        let looks = Looks::new(Kind::Player, 0);
+        for model in all().filter(|m| m.id != SHUT) {
+            let (hips, cabin, eye) = (hips_in(&model, 0), cabin(&model, 0), eye(&model, 0).unwrap());
+            let middle = wheel(&model);
+            let mut figure = Figure::new(looks, 0.0);
+            sits(&mut figure, hips, Some(0.0), &cabin, None);
+            let off = figure.eye().distance(eye);
+            // In the scout one bends back to its panes.
+            let most = if model.id == SCOUT.0 { 0.4 } else { 0.2 };
+            assert!(off < most, "{}: the eye is {off} m from the one seen from outside", model.id);
+            let own = Own { eye, look: Quat::IDENTITY, room: 2.0, wheel: Some((middle, 0.0)) };
+            let mut figure = Figure::new(looks, 0.0);
+            sits(&mut figure, hips, Some(0.0), &cabin, Some(own));
+            let rim = wheeled(&model).map_or(oc_figures::figure::RIM, |w| w.2.rim);
+            for i in 0..2 {
+                // As it is drawn, with the figure's eye in the camera.
+                let far = (palm(&figure, i) + eye - figure.eye()).distance(eye + middle);
+                assert!((far - rim).abs() < 0.08, "{}: hand {i} is {far} m from the middle of the wheel", model.id);
             }
         }
     }
@@ -325,7 +545,7 @@ mod tests {
     fn the_inside_is_the_skin_and_a_little_furniture() {
         for (i, model) in all().enumerate() {
             let Some(fit) = inside(&model, i) else {
-                assert!(model.id == SHUT || model.id == TRACTOR.0, "{}", model.id);
+                assert!(model.id == SHUT || model.id == TRACTOR, "{}", model.id);
                 continue;
             };
             let more = fit.0.triangles() - model.vertices.len() / 3;

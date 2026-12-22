@@ -16,7 +16,7 @@ use crate::{
 use bevy::prelude::*;
 use oc_combat::wants::{CarAim, InCover, TurnView};
 use oc_contract::*;
-use oc_figures::wants::{Afloat, Dragged, Inside, OwnEyes, Posed, Rides, Stance};
+use oc_figures::wants::{Afloat, Cabin, Dragged, Inside, OwnEyes, Posed, Rides, Stance};
 use oc_missions::sea;
 use oc_traffic::wants::WaitThere;
 use oc_vehicles::{bike::Bike, damage::Handling, wants::Shove};
@@ -789,21 +789,30 @@ pub(crate) fn move_all(
     moves.took = began.elapsed();
 }
 
-type Carried = (Entity, &'static Seated, &'static mut Body, &'static mut Walker, &'static mut Act, Option<&'static mut Rides>, Has<Dead>);
+type Carried = (
+    (Entity, &'static Seated),
+    &'static mut Body,
+    &'static mut Walker,
+    &'static mut Act,
+    Option<&'static mut Rides>,
+    Option<&'static mut Cabin>,
+    Has<Dead>,
+);
 
-/// People in cars go where the car goes, and on bikes hands and feet too.
+/// People in cars go where the car goes, and on bikes hands and feet too. The room round a seat is measured once for each model.
 pub(crate) fn carry_seated(
     mut commands: Commands,
     moves: Res<Moves>,
     fleet: Res<Fleet>,
     cars: Query<(&Car, &Built, &Motion, Option<&Bike>), Without<Person>>,
     mut people: Query<Carried, With<Person>>,
-    off: Query<Entity, (With<Rides>, Without<Seated>)>,
+    off: Query<Entity, (Or<(With<Rides>, With<Cabin>)>, Without<Seated>)>,
+    mut cabins: Local<HashMap<(usize, u8), Cabin>>,
 ) {
     for e in &off {
-        commands.entity(e).try_remove::<Rides>();
+        commands.entity(e).try_remove::<(Rides, Cabin)>();
     }
-    for (who, seated, mut body, mut walker, mut act, rides, dead) in &mut people {
+    for ((who, seated), mut body, mut walker, mut act, rides, cabin, dead) in &mut people {
         let Ok((car, built, motion, bike)) = cars.get(seated.car) else { continue };
         let model = &fleet.models[built.model];
         if let (Some(bike), Some(parts)) = (bike, &model.bike) {
@@ -811,6 +820,12 @@ pub(crate) fn carry_seated(
             let now = ride::rides(bike, parts.spec, seated.seat, ahead);
             match rides {
                 Some(mut old) => *old = now,
+                None => _ = commands.entity(who).try_insert(now),
+            }
+        } else {
+            let now = *cabins.entry((built.model, seated.seat)).or_insert_with(|| cab::cabin(model, seated.seat));
+            match cabin {
+                Some(mut old) => _ = old.set_if_neq(now),
                 None => _ = commands.entity(who).try_insert(now),
             }
         }
