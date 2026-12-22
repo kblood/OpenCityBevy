@@ -65,6 +65,14 @@ pub struct SetAlarm {
     pub on: bool,
 }
 
+/// The people there let the player come and go, as guests do: they see and hear nothing until it is off again. It ends by itself
+/// with [`Unreserve`], with an alarm, and when the player hurts one of them or takes what is theirs. **This crate answers.**
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct SetTruce {
+    pub hideout: String,
+    pub on: bool,
+}
+
 // ---- for missions: news and what is where ------------------------------------------------------------------------------
 
 /// Something happened at a hideout, reserved or not. Written by this crate in `Phase::React`.
@@ -137,6 +145,8 @@ pub struct Hideout {
     pub ways_in: Vec<(&'static str, Vec3)>,
     /// Where [`Spot::Heart`] is.
     pub heart: Vec3,
+    /// Other places in it that a story needs, by name, such as `cell` or `transmitter`: on the floor, free to stand on.
+    pub marks: Vec<(&'static str, Vec3)>,
     pub mood: Mood,
     /// On their feet, and of how many.
     pub guards: u32,
@@ -206,6 +216,15 @@ pub struct Uniform {
     pub legs: u32,
     /// A cap or beanie in this colour.
     pub hat: Option<u32>,
+}
+
+/// The klaxon of a place with an alarm: on an entity with a [`Body`](oc_contract::Body) that exists only while the alarm runs.
+/// **Core** copies it to sound's component of the same name and shape, which hums until the entity goes.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct Hum {
+    pub sound: &'static str,
+    pub volume: f32,
+    pub pitch: f32,
 }
 
 /// Keep somebody who was put to sleep on the ground, for so many seconds from now. **Combat answers** by moving its `down_until`.

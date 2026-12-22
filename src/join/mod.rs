@@ -6,6 +6,7 @@ use bevy::prelude::*;
 use oc_contract::*;
 
 pub mod copter;
+pub mod den;
 pub mod fight;
 pub mod saves;
 pub mod shapes;
@@ -43,8 +44,8 @@ impl Plugin for JoinPlugin {
                     (
                         talk::thunder,
                         talk::wields,
-                        (copter::news, copter::hits, talk::sleep, talk::uniforms),
-                        talk::radio,
+                        (copter::news, copter::hits, talk::sleep, talk::uniforms, den::ask, den::answer, den::klaxon, den::burdens),
+                        (talk::radio, talk::news),
                         talk::volumes,
                         talk::pad,
                     ),

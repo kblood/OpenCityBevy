@@ -154,10 +154,11 @@ pub fn player(
     let f = &mut *p.fight;
     (f.trigger, f.blind) = (None, None);
     f.sit(p.seated.is_some(), now);
-    if p.busy && f.arms.held().is_some() {
+    let laden = p.busy && ride.is_none();
+    if laden && f.arms.held().is_some() {
         f.arms.draw(None, now);
     }
-    let fit = p.dead.is_none() && !p.busy && !away.is_away() && !f.down(now);
+    let fit = p.dead.is_none() && !laden && !away.is_away() && !f.down(now);
     if !fit || p.seated.is_some() != ride.is_some() || matches!(*p.act, Act::GetIn | Act::GetOut | Act::Cuffed) {
         f.drop_everything(now);
         in_cover.set_if_neq(InCover(None));

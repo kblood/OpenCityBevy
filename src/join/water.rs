@@ -15,6 +15,7 @@ use oc_figures::{
     swim,
     wants::{Afloat, Perch, Rides},
 };
+use oc_hideouts::wants::Carries;
 use oc_hud::wants::{Bar, Bars};
 use oc_sky::wants::Veil;
 use oc_sound::wants::Hum;
@@ -196,16 +197,17 @@ fn figures(mut commands: Commands, mut wet: Wet, mut riders: Query<(Entity, &Rid
     }
 }
 
-/// Swimmers need their hands.
+/// Swimmers need their hands. Whoever comes ashore with a load still has them full.
 fn hands(
     mut commands: Commands,
     new: Query<Entity, (With<Swimmer>, Without<HandsFull>)>,
-    done: Query<Entity, (With<HandsFull>, Without<Swimmer>)>,
+    mut ashore: RemovedComponents<Swimmer>,
+    free: Query<(), (With<HandsFull>, Without<Swimmer>, Without<Carries>)>,
 ) {
     for who in &new {
         commands.entity(who).try_insert(HandsFull);
     }
-    for who in &done {
+    for who in ashore.read().filter(|who| free.contains(*who)) {
         commands.entity(who).try_remove::<HandsFull>();
     }
 }

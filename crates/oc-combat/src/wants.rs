@@ -45,6 +45,11 @@ impl Default for AimHelp {
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Wields(pub &'static str);
 
+/// On somebody who carries a box, drags a body or swims: the weapon is put away, and no gun, blow, block or cover on foot until it is
+/// gone. Written by core.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HandsFull;
+
 /// How dark the screen is while the player is taken to the hospital or the station, 0 to 1, with a word on it. Drawn by the HUD.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Blackout {
@@ -93,8 +98,3 @@ pub struct Pickup {
     /// When it goes away. `None` stays.
     pub until: Option<f64>,
 }
-
-/// On somebody who needs both hands, such as a swimmer: they put their weapon away, and neither shoot nor strike. **Whoever moves
-/// them** writes it.
-#[derive(Component, Clone, Copy, Debug)]
-pub struct HandsFull;
