@@ -440,7 +440,7 @@ fn the_map_goes_on_past_the_city() {
             Patch::oval(Ground::Water, v(0.0, 60.0), v(40.0, 20.0)),
             Patch::new(Ground::Pad, v(110.0, 0.0), v(120.0, 10.0)),
         ],
-        names: Vec::new(),
+        ..Default::default()
     };
     let map = CityMap::of(&City { tiles: Vec::new(), parking: Vec::new(), spawn: [0.0; 3], spawn_yaw: 0.0 }, &chart);
     // Near and from far away.

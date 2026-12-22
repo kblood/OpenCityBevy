@@ -101,11 +101,22 @@ impl Patch {
     }
 }
 
-/// What the maps show beside the city: later patches lie on earlier ones, and places have names on the big map.
+/// Something thin, such as a wall or paint. It is drawn at least one dot wide at every scale; as a patch it would come and go.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stroke {
+    pub ground: Ground,
+    pub from: Vec2,
+    pub to: Vec2,
+    pub width: f32,
+}
+
+/// What the maps show beside the city: later patches lie on earlier ones, strokes on all of them, and places have names on the big
+/// map.
 #[derive(Clone, Debug, Default, PartialEq)]
 #[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
 pub struct Chart {
     pub patches: Vec<Patch>,
+    pub strokes: Vec<Stroke>,
     pub names: Vec<(&'static str, Vec2)>,
 }
 
@@ -156,6 +167,7 @@ pub struct CityMap {
     /// How far one can look on the big map: least and greatest corner.
     pub reach: (Vec2, Vec2),
     levels: Vec<Level>,
+    strokes: Vec<Stroke>,
     pub districts: Vec<District>,
     pub names: Vec<(&'static str, Vec2)>,
 }
@@ -184,8 +196,6 @@ impl Brush<'_> {
     fn patch(&mut self, p: &Patch) {
         let (w, h) = (self.level.width, self.level.height);
         let (middle, half) = ((p.low + p.high) / 2.0 - self.from, (p.high - p.low) / 2.0);
-        // Thin things are at least a dot wide.
-        let half = half.max(Vec2::splat(0.6));
         for y in side(middle.y - half.y, h)..side(middle.y + half.y, h) {
             let off = if p.oval { ((y as f32 + 0.5 - middle.y) / half.y).powi(2) } else { 0.0 };
             let wide = half.x * (1.0 - off).max(0.0).sqrt();
@@ -264,7 +274,7 @@ impl CityMap {
             }
             levels.push(Level { width: w, height: h, dots });
         }
-        CityMap { from, size, reach, levels, districts: Vec::new(), names: chart.names.clone() }
+        CityMap { from, size, reach, levels, strokes: chart.strokes.clone(), districts: Vec::new(), names: chart.names.clone() }
     }
 
     pub fn district(&self, at: Vec2) -> Option<&District> {
@@ -295,6 +305,17 @@ impl CityMap {
                     dot.copy_from_slice(&COLOURS[level.dots[j * level.width + i] as usize]);
                 }
                 p += across;
+            }
+        }
+        for s in &self.strokes {
+            // Dots are counted by their corner, not by their middle.
+            let [a, b] = [s.from, s.to].map(|p| Vec2::from(view.dot(p)) - 0.5);
+            let thick = (s.width * view.scale).round().max(1.0);
+            let (low, high) = (a.min(b) - thick, a.max(b) + thick);
+            let (x, y) = (area.x as f32, area.y as f32);
+            if high.x > x && high.y > y && low.x < x + area.w as f32 && low.y < y + area.h as f32 {
+                let ink = COLOURS[s.ground.kind() as usize];
+                c.line(a.into(), b.into(), thick as i32, ink, |x, y| area.holds(x, y) && keep(x, y));
             }
         }
     }
