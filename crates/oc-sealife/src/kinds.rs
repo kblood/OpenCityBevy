@@ -105,8 +105,8 @@ pub const FACTS: [Facts; KINDS] = [
     row(Starfish, "starfish", "starfish", (0.28, 0.42), 10.0, 28.0, 0.0, true),
     row(Seahorse, "seahorse", "seahorse", (0.28, 0.36), 9.0, 16.0, 0.0, true),
     row(FlyingFish, "flyingfish", "flying fish", (0.35, 0.45), 14.0, 70.0, 9.0, false),
-    row(ReefShark, "reefshark", "reef shark", (1.7, 2.1), 20.0, 50.0, 1.1, true),
-    row(Whale, "whale", "whale", (7.5, 12.5), 110.0, 460.0, 2.2, false),
+    row(ReefShark, "reefshark", "reef shark", (1.9, 2.4), 20.0, 50.0, 1.1, true),
+    row(Whale, "whale", "whale", (7.5, 12.5), 45.0, 460.0, 2.2, false),
     row(Manatee, "manatee", "manatee", (2.6, 3.2), 24.0, 70.0, 0.45, false),
 ];
 

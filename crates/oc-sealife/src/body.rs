@@ -413,7 +413,7 @@ pub fn shape(kind: Kind, detail: Detail) -> Vec<Face> {
         }
         Eel | Moray => {
             let moray = kind == Moray;
-            let (back, spot, belly) = if moray { (0x5c6a2c, 0xb09a3c, 0xc8bc6a) } else { (0x33382c, 0x3f4436, 0xa8a88c) };
+            let (back, spot, belly) = if moray { (0x8c9c30, 0xdcc44c, 0xece08c) } else { (0x33382c, 0x3f4436, 0xa8a88c) };
             let thick = if moray { 0.05 } else { 0.026 };
             let count = if near { 12 } else { 5 };
             let ring = |i: usize| {
