@@ -12,7 +12,7 @@ play/interiors.txt 420
 play/hud.txt 300
 play/wardrobe.txt 360
 play/rescue.txt 270
-play/rescue-fire.txt 270
+play/rescue-fire.txt 300
 play/animals.txt 360
 play/encounters-street.txt 300
 play/encounters-kerb.txt 300

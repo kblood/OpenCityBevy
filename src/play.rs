@@ -31,6 +31,8 @@
 //!   far from it, in its pen too, but not from a big one, which is solid and hides its own feet;
 //!   `zoo loose`: its gates were left open; `zoo goal`: to the pen where the feeding round goes on
 //! - `roam seconds [model|says text]`: runs to and fro about the place, until the model is near or somebody says it, as somebody does who is hunted; with `guard` handcuffs are always shaken off
+//! - `scoop seconds`: steps up to the grenade in the red ring until it can be thrown back; `scoop throw`: does so, at the nearest
+//!   soldier, and never gives up instead
 //! - `outrun seconds words`: waits for the police and runs from whoever comes within seven metres, never far from the place, until
 //!   somebody says these words
 //! - `frames seconds name`: lets the frames run free and measures them, and of slow ones tells where the time went
@@ -47,7 +49,8 @@
 //! - `mission id [tag ..]`: straight to the start of a mission, with these choices made before, and starts it with E; `again`: the second
 //!   try; `won s`, `lost s`: waits for its end
 //! - `encounter id [s]`: one of the small events of the street, such as `purse`, as soon as there is a place for it nearby;
-//!   `meet-event s [near] [run]`: up to what it has marked on the map, by foot or by car; `over s`: waits for its end;
+//!   `meet-event s [near] [run]`: up to what it has marked on the map, by foot or by car, with `hop` set down shortly before it in the
+//!   car; `over s`: waits for its end;
 //!   `push s`: pushes the car of `stranded` from behind until it lives
 //! - `reach s text`: waits until the goal line has this text; `onto s text` does meanwhile what the map asks, and `hop s text` sets the
 //!   car down shortly before each goal
@@ -68,7 +71,8 @@
 //!   to the left; `side off`), `blast [n]` (against what the player sits in), `guard [off]` (wounds close at once),
 //!   `strike role n [metres]` (the nearest die), `tip [m/s] [model]` (hits the nearest car so hard in the side), `beside back|front|left|right
 //!   [model]` (sets the player down at that side of the nearest car; for a model, there and in `near` and `gaze`, also `driven`, one of
-//!   the traffic, and `tipped`, the one that `tip` hit last), `park x z [degrees]` (sets down the car he sits in),
+//!   the traffic, and `tipped`, the one that `tip` hit last; `until lies s` and `until stands s` wait for that one),
+//!   `park x z [degrees]` (sets down the car he sits in),
 //!   `films on|off` (sequences, off until then), `film id` (plays one), `new-game` (as from the title page), `until film s` and
 //!   `until nofilm s` (one has begun, or is over),
 //!   `ending signed|burnt` (the story is over, as after loading such a save), `size 0|1|2` (the picture's, 0 the smallest),
@@ -166,6 +170,11 @@ impl Wagon {
             }
             _ => self.vehicle.model == name,
         }
+    }
+    /// Whether a place on the ground is in it, or closer to it than `more`.
+    fn covers(&self, p: Vec2, more: f32) -> bool {
+        let d = Quat::from_rotation_y(-self.yaw) * (Vec3::new(p.x, self.at.y, p.y) - self.at);
+        d.x.abs() < self.half.x + more && d.z.abs() < self.half.z + more
     }
 }
 
@@ -1395,7 +1404,17 @@ fn act(
             match all.min_by(|a, b| far(a).total_cmp(&far(b))) {
                 None => done = (t > 3.0).then_some(false),
                 Some(b) if word(0) == "near" => {
-                    place = watch::place_near(&w.game.solids, &b, number(2, 15.0));
+                    let far = number(2, 15.0);
+                    // At one that was tipped no other car may stand in the picture, from the camera behind the player on.
+                    let open = |p: Vec2| {
+                        let way = (flat(b.at) - p).normalize_or_zero();
+                        let mut line = (0..60).map(|i| i as f32 - 4.5).take_while(|d| *d < far - b.half.z).map(|d| p + way * d);
+                        let others = w.cars.iter().filter(|c| c.at.distance(b.at) > 0.5 && c.at.distance(b.at) < far + 12.0);
+                        !line.any(|p| others.clone().any(|c| c.covers(p, 0.4)))
+                    };
+                    let ground = if b.at.y > 6.0 { 0.0 } else { b.at.y };
+                    let free = (word(1) == "tipped").then(|| watch::place_from(&w.game.solids, &b, ground, far, open)).flatten();
+                    place = free.or_else(|| watch::place_near(&w.game.solids, &b, far));
                     done = if place.is_some() { Some(true) } else { (t > 3.0).then_some(false) };
                 }
                 Some(b) => {
@@ -1517,12 +1536,7 @@ fn act(
                 // Not in a car that is parked there, and at first also with nobody and no car before the camera, behind the player.
                 let clear = |p: Vec2, picky: bool| {
                     let back = (p - Vec2::new(at.x, at.z)).normalize_or_zero();
-                    let car = |p: Vec2| {
-                        w.cars.iter().any(|c| {
-                            let d = Quat::from_rotation_y(-c.yaw) * (Vec3::new(p.x, c.at.y, p.y) - c.at);
-                            d.x.abs() < c.half.x + 0.6 && d.z.abs() < c.half.z + 0.6
-                        })
-                    };
+                    let car = |p: Vec2| w.cars.iter().any(|c| c.covers(p, 0.6));
                     let somebody = |p: Vec2| w.people.iter().any(|m| m.seated.is_none() && Vec2::new(m.at.x, m.at.z).distance(p) < 1.3);
                     let before = [0.0, 1.5, 3.0, 4.5].map(|d| p + back * d);
                     let taken = car(p) || picky && before.into_iter().any(|p| car(p) || somebody(p));
@@ -1639,6 +1653,35 @@ fn act(
                 done = Some(there || word(2).is_empty());
             }
         }
+        "scoop" => {
+            let offered = w.prompt.text.contains("THROW IT BACK");
+            let far = |at: Vec3| at.distance(w.me.at);
+            if word(1) == "throw" {
+                let foe = look.soldiers.iter().map(|b| b.at + Vec3::Y * 1.2).min_by(|a, b| far(*a).total_cmp(&far(*b)));
+                let off = foe.map_or(0.0, |to| play.look(&w, &mut hands, to));
+                if !offered {
+                    done = Some(play.part > 0.0);
+                } else if play.part > 0.4 {
+                    done = Some(false);
+                } else if play.part > 0.0 {
+                    play.part += dt;
+                } else if off < 0.1 || t > 0.5 {
+                    hands.keys.push(KeyCode::KeyE);
+                    play.part = dt.max(0.001);
+                }
+            } else if offered {
+                done = Some(true);
+            } else {
+                // While it flies the ring is where the player stood.
+                let ring = shelf.rings.0.iter().flatten().copied().min_by(|a, b| far(*a).total_cmp(&far(*b)));
+                if let Some(ring) = ring.filter(|r| (1.0..7.0).contains(&far(*r))) {
+                    play.walk(&w, &mut hands, flat(ring), true, 0.8);
+                }
+                if t > number(1, 20.0) {
+                    done = Some(false);
+                }
+            }
+        }
         "outrun" => {
             if first {
                 play.home = w.at();
@@ -1748,6 +1791,8 @@ fn act(
                 "foot" => w.me.seated.is_none(),
                 "car" => w.me.seated.is_some(),
                 "slow" => w.velocity.length() < 0.5,
+                "lies" => w.cars.iter().any(|c| tipped == Some(c.id) && c.lies),
+                "stands" => w.cars.iter().any(|c| tipped == Some(c.id) && !c.lies),
                 "film" => look.showing.on,
                 "nofilm" => !look.showing.on,
                 _ => true,

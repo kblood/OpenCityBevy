@@ -5,12 +5,14 @@ use bevy::input::{
     mouse::{MouseScrollUnit, MouseWheel},
     touch::TouchPhase,
 };
-use oc_combat::{plugin::Launch, throw::Thing};
+use oc_combat::{plugin::Launch, throw::Thing, wants::Incoming};
 
 /// The messages of these steps.
 #[derive(SystemParam)]
 pub(super) struct Shelf<'w> {
     launch: MessageWriter<'w, Launch>,
+    /// The red rings.
+    pub(super) rings: Res<'w, Incoming>,
 }
 
 /// The seat behind the wheel, off the middle of a car: to the left, ahead and up to the driver's chest.

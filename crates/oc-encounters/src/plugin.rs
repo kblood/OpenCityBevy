@@ -13,7 +13,7 @@ use crate::{
     dice::Dice,
     director::Director,
     memory::{Feeling, Known, Memory},
-    place::{self, BY_CAR, ON_FOOT},
+    place::{self, BY_CAR, CLEAR, ON_FOOT},
     plays::ROLL,
     set::{self, CARS, PEOPLE},
     show::{Does, Order, Pose, Press, Scene, Seat, Show, Sign, Who, Wrong},
@@ -81,6 +81,23 @@ struct Key {
     done: bool,
 }
 
+/// What was wrong with the places looked at for a scene that was asked for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Why {
+    nowhere: u32,
+    marked: u32,
+    parts: u32,
+    taken: u32,
+    seen: u32,
+}
+impl std::fmt::Display for Why {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let Why { nowhere, marked, parts, taken, seen } = self;
+        write!(f, "{nowhere} times nothing near by, {marked} places marked on the map, {parts} without a place for a part of it, ")?;
+        write!(f, "{taken} taken, {seen} in sight")
+    }
+}
+
 /// All that this crate keeps.
 #[derive(Resource)]
 pub(crate) struct Street {
@@ -101,6 +118,7 @@ pub(crate) struct Street {
     /// When to see again whether the boxes can go.
     tidy: f64,
     asked: Option<(Tale, f64)>,
+    why: Why,
     key: Key,
 }
 impl Default for Street {
@@ -119,6 +137,7 @@ impl Default for Street {
             look: 0.0,
             tidy: 0.0,
             asked: None,
+            why: Why::default(),
             key: Key::default(),
         }
     }
@@ -169,7 +188,7 @@ fn think(
     let other = started.read().count() > 0 || around.mission || setback;
     if let Some(a) = asked.read().last() {
         match Tale::by_id(&a.id) {
-            Some(tale) => g.asked = Some((tale, now + 25.0)),
+            Some(tale) => (g.asked, g.why) = (Some((tale, now + 25.0)), Why::default()),
             None => warn!("there is no encounter {}", a.id),
         }
     }
@@ -185,7 +204,10 @@ fn think(
     } else {
         st.blips.0.remove(MARK);
         g.key.press = Press::None;
-        if g.asked.is_some_and(|a| now > a.1) {
+        if let Some((tale, _)) = g.asked.filter(|a| now > a.1) {
+            let out = g.people.len() + g.cars.len();
+            let left = if g.left.is_some() { ", and the last one's things still stand" } else { "" };
+            info!("no place for the encounter {}: {}; {out} on their way out{left}", tale.id(), g.why);
             g.asked = None;
         }
         if (due || g.asked.is_some()) && now >= g.look && g.left.is_none() && g.people.len() + g.cars.len() < MOST {
@@ -215,17 +237,29 @@ fn search(g: &mut Street, st: &mut Stage, ways: &Ways, me: &Me, around: &crate::
     }
     let ahead = if me.hero.speed > 1.0 { Some(crate::forward(me.hero.yaw)) } else { None };
     for _ in 0..TRIES {
-        let Some(spot) = place::find(ways, rule.needs, set::width(tale), me.hero.at, ahead, ring, &mut g.dice) else { return };
+        let Some(spot) = place::find(ways, rule.needs, set::width(tale), me.hero.at, ahead, ring, &mut g.dice) else {
+            g.why.nowhere += 1;
+            return;
+        };
         // The one they came for may live in another part of the town.
         if forced.is_none() && !rule.in_district(ways.district(spot.at)) {
             continue;
         }
-        let near = if rule.needs == Needs::ShopDoor { 1.0 } else { 14.0 };
+        let near = if rule.needs == Needs::ShopDoor { 1.0 } else { CLEAR };
         if st.marked(spot.at, near) {
+            g.why.marked += 1;
             continue;
         }
-        let Some(set) = set::build(tale, spot, ways, old.as_ref(), &mut g.dice) else { continue };
-        if !fits(st, &set) || tale == Tale::Stranded && !rolls(st, &set) {
+        let Some(set) = set::build(tale, spot, ways, old.as_ref(), &mut g.dice) else {
+            g.why.parts += 1;
+            continue;
+        };
+        if !free(st, &set) || tale == Tale::Stranded && !rolls(st, &set) {
+            g.why.taken += 1;
+            continue;
+        }
+        if !unseen(st, &set) {
+            g.why.seen += 1;
             continue;
         }
         let show = Show::new(tale, spot, set, old, g.times[place_of(tale)], u64::from(g.dice.roll()), st.now());
@@ -239,15 +273,17 @@ fn search(g: &mut Street, st: &mut Stage, ways: &Ways, me: &Me, around: &crate::
     }
 }
 
-/// All of it is free, and none of it can be seen.
-fn fits(st: &Stage, set: &set::Set) -> bool {
-    let people = set.people.iter().all(|p| st.hidden(p.at, 1.8) && (p.sits.is_some() || st.stands(p.at)));
-    people
-        && set.cars.iter().all(|c| {
-            let free = if c.lent { !st.wheels_near(c.at, 12.0) } else { st.parks(c.at, c.yaw, c.half) };
-            free && st.car_hidden(c.at, c.yaw, c.half)
-        })
-        && set.built.iter().all(|b| st.hidden(b.at, b.up + b.size[1]) && st.builds(b))
+/// There is room for all of it.
+fn free(st: &Stage, set: &set::Set) -> bool {
+    set.people.iter().all(|p| p.sits.is_some() || st.stands(p.at))
+        && set.cars.iter().all(|c| if c.lent { !st.wheels_near(c.at, 12.0) } else { st.parks(c.at, c.yaw, c.half) })
+        && set.built.iter().all(|b| st.builds(b))
+}
+/// The player sees none of it.
+fn unseen(st: &Stage, set: &set::Set) -> bool {
+    set.people.iter().all(|p| st.hidden(p.at, 1.8))
+        && set.cars.iter().all(|c| st.car_hidden(c.at, c.yaw, c.half))
+        && set.built.iter().all(|b| st.hidden(b.at, b.up + b.size[1]))
         && set.loose.iter().all(|b| st.hidden(b.at, 1.0))
 }
 

@@ -265,8 +265,9 @@ pub enum Beat {
 /// player who does not come.
 const LONGEST: f64 = 420.0;
 const UNSEEN: f64 = 100.0;
-/// Farther than this the player has gone somewhere else.
+/// Farther than this the player has gone somewhere else. A car often has to drive away first to get round to a place.
 const LOST: f32 = 210.0;
+const LOST_BY_CAR: f32 = 320.0;
 /// Words carry so far.
 const EAR: f32 = 34.0;
 
@@ -379,7 +380,8 @@ impl Show {
         self.speak(s);
         let near = (0..self.set.people.len()).map(|i| s.off(i)).fold(f32::INFINITY, f32::min);
         self.met |= near < 24.0;
-        let far = near > LOST && s.cars.iter().all(|c| c.at.distance(s.hero.at) > LOST) && !matches!(self.beat, Beat::Carry | Beat::Race);
+        let lost = if s.hero.drives() { LOST_BY_CAR } else { LOST };
+        let far = near > lost && s.cars.iter().all(|c| c.at.distance(s.hero.at) > lost) && !matches!(self.beat, Beat::Carry | Beat::Race);
         let busy = matches!(self.beat, Beat::Carry | Beat::Ride | Beat::Race | Beat::Chase | Beat::Fight);
         let longest = if busy { 2.0 * LONGEST } else { LONGEST };
         if s.now - self.began > longest || far || !self.met && s.now - self.began > UNSEEN {
