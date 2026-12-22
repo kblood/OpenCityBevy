@@ -71,17 +71,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn chance_is_fair_and_repeats() {
+    fn chance_is_fair_and_minutes_are_never_too_early() {
         let all: Vec<f32> = (0..400).map(|n| chance(7, n)).collect();
         let mean = all.iter().sum::<f32>() / 400.0;
         assert!((0.42..0.58).contains(&mean), "{mean}");
         assert!(all.iter().all(|v| (0.0..1.0).contains(v)));
         assert_eq!(chance(7, 3), all[3]);
         assert_ne!(chance(8, 3), all[3]);
-    }
-
-    #[test]
-    fn minutes_are_never_too_early() {
         assert_eq!((minutes(5.0), minutes(30.0), minutes(61.0)), ("NOW".into(), "1 MIN".into(), "2 MIN".into()));
     }
 }

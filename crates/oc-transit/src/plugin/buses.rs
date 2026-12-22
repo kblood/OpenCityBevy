@@ -23,7 +23,7 @@ pub(super) fn dispatch(
     mut office: ResMut<Office>,
     mut commands: Commands,
     mut out: Out,
-    mut cars: Query<(&Body, &mut Vehicle, &mut Motion, &mut Pedals, &Owner), Without<Person>>,
+    mut cars: Query<(&Body, &Vehicle, &mut Motion, &mut Pedals, &Owner), Without<Person>>,
     people: Query<(Has<Dead>, Option<&Seated>), With<Person>>,
 ) {
     let (now, dt) = (clock.seconds, clock.dt);
@@ -36,12 +36,17 @@ pub(super) fn dispatch(
             if now < coach.away {
                 continue;
             }
-            coach.run.pass(route, dt);
             let rig = Rig::new(route, coach.run.s);
             let (at, yaw) = rig.pose();
             let far = at.distance(flat(me.at));
-            let hidden = coach.called && far > 60.0 || !in_picture(view.eye, view.forward, at, 150.0);
-            if bodies >= BODIES || !COMES.contains(&far) || !hidden || !vacant(&p.others, at) {
+            let hidden = coach.called && far > 50.0 || !in_picture(view.eye, view.forward, at, 150.0);
+            // A bus the player waits for comes in any case.
+            let room = bodies < BODIES + usize::from(coach.called);
+            if !room || !COMES.contains(&far) || !hidden || !vacant(&p.others, at) {
+                // It does not pass the player as a ghost, but comes round the corner when they look away.
+                if far > COMES.start + 40.0 {
+                    coach.run.pass(route, dt);
+                }
                 continue;
             }
             bodies += 1;
@@ -52,7 +57,7 @@ pub(super) fn dispatch(
             let place = Vec3::new(at.x, 0.0, at.y);
             commands.entity(car).insert(Shows(line.number));
             out.make_car.write(MakeCar { entity: car, owner: TRANSIT, model: MODEL.into(), paint: line.colour, keeper: Keeper::Civilian, at: place, yaw, motion: Motion::Guided });
-            let mut somebody = |seed: u32| MakePerson { entity: Entity::PLACEHOLDER, owner: TRANSIT, role: Role::Civilian, seed, at: place, yaw };
+            let somebody = |seed: u32| MakePerson { entity: Entity::PLACEHOLDER, owner: TRANSIT, role: Role::Civilian, seed, at: place, yaw };
             out.make_person.write(MakePerson { entity: driver, ..somebody(coach.seed) });
             // By day somebody is often aboard already.
             let seed = coach.seed.wrapping_add(p.count);
@@ -64,17 +69,17 @@ pub(super) fn dispatch(
             } else {
                 vec![]
             };
-            coach.empty = false;
             coach.real = Some(Real { car, driver, rig, y: 0.0, since: now, riders, stuck: 0.0, calm: 0.0, held: 0.0, hold: false, robbed: 0.0 });
             continue;
         };
         let age = now - real.since;
         let aboard = me.seat.is_some_and(|s| s.0 == real.car);
+        real.hold = false;
         let mut lost = false;
         match cars.get_mut(real.car) {
             // Core has not made it yet, or somebody has cleared it away.
             Err(_) => lost = age > 3.0,
-            Ok((body, mut vehicle, mut motion, mut pedals, owner)) => {
+            Ok((body, vehicle, mut motion, mut pedals, owner)) => {
                 let driver = people.get(real.driver);
                 let sits = vehicle.seats[0] == Some(real.driver);
                 lost |= owner.0 != TRANSIT || driver.is_ok_and(|d| d.0) || age > 4.0 && !sits || vehicle.shape < 0.3 || vehicle.on_fire;
@@ -90,7 +95,7 @@ pub(super) fn dispatch(
                 }
                 if *motion != Motion::Guided && !lost {
                     // A knock: it rolls out with the brakes on, and then drives on if it still can.
-                    pedals.set_if_neq(Pedals { drive: 0.0, steer: 0.0, handbrake: true });
+                    *pedals = Pedals { drive: 0.0, steer: 0.0, handbrake: true };
                     real.calm = if body.velocity.length() < 0.4 { real.calm + dt } else { 0.0 };
                     if real.calm > 1.6 {
                         let (rig, s) = Rig::resume(route, coach.run.s, flat(body.at), body.yaw);
@@ -98,28 +103,27 @@ pub(super) fn dispatch(
                         if !lost {
                             (real.rig, real.calm, real.stuck) = (rig, 0.0, 0.0);
                             coach.run.s = s;
-                            pedals.set_if_neq(Pedals::default());
+                            *pedals = Pedals::default();
                             *motion = Motion::Guided;
                         }
                     }
                 }
-                vehicle.bypass_change_detection();
             }
         }
         if lost {
-            let real = coach.real.take().into_iter();
-            for real in real {
+            if let Some(real) = coach.real.take() {
                 if cars.get(real.car).is_ok_and(|c| c.4.0 == TRANSIT) {
                     out.release.write(Release { entity: real.car, to: "core" });
                     if aboard {
                         out.notice("THIS BUS GOES NO FARTHER");
                     }
-                } else if me.seat.is_none_or(|s| s.0 == real.car) && age > 4.0 {
+                } else if me.seat.is_some_and(|s| s == (real.car, 0)) {
                     out.say("Driver", "Hey! That is a bus, not a taxi!");
                 }
                 p.leaving.extend([real.driver].into_iter().chain(real.riders.iter().map(|r| r.who)).map(|who| (who, now + 40.0)));
             }
-            coach.away = now + REPLACED;
+            // Another bus and another driver take its place.
+            (coach.away, coach.empty, coach.seed) = (now + REPLACED, false, coach.seed ^ 0x5eed);
             p.queue.folk.iter_mut().filter(|w| w.boards.is_some_and(|b| b.0 == n)).for_each(|w| w.boards = None);
             continue;
         }
@@ -269,12 +273,13 @@ pub(super) fn tickets(
         }
         let [front, middle, driver] = doors(body).map(|d| d.distance(here));
         let ready = vehicle.seats[0] == Some(real.driver);
-        if ready && real.robbed == 0.0 && held.aiming && !held.weapon.is_empty() && driver < 6.5 {
+        if ready && !coach.empty && held.aiming && !held.weapon.is_empty() && driver < 6.5 {
             let to = from_frame(body.at, body.yaw, TO_DRIVER) + Vec3::Y * 1.2 - view.eye;
             if to.normalize_or_zero().dot(view.forward) > 0.94 {
                 prompt.offer(25, "E  DEMAND THE FARE BOX");
                 if tap {
                     real.robbed = now + 9.0;
+                    coach.empty = true;
                     run.stands = run.stands.max(6.0);
                     let at = body.at;
                     out.pay.write(Pay { amount: takings(coach.seed), why: "Fare box".into() });
@@ -286,13 +291,13 @@ pub(super) fn tickets(
                 return;
             }
         }
-        if front.min(middle) > 2.7 || run.stands <= 0.0 || !ready {
+        if front.min(middle) > 3.2 || run.stands <= 0.0 || !ready {
             continue;
         }
         // The driver sees somebody at the door.
         real.hold = true;
         let toward = run.halted(route).map_or("", |s| line.stops[s].toward);
-        let text = match () {
+        let text: String = match () {
             () if real.robbed > 0.0 => "THE DRIVER WILL NOT LET YOU ON · F  TAKE THE BUS".into(),
             () if wanted.stars > 0 => "NO RIDE WITH THE POLICE AFTER YOU · F  TAKE THE BUS".into(),
             () if wallet.cash < FARE => format!("LINE {} · THE FARE IS ${FARE}", line.number),

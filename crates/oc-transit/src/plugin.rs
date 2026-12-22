@@ -16,7 +16,7 @@ use crate::{
     lines::{self, LINES, Place},
     roads::{Roads, Route, Rule},
     tram,
-    wants::{self, Block, Blocks, Hangline, Lights},
+    wants::{Block, Blocks, Hangline, Lights},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::{
@@ -30,7 +30,7 @@ pub const TRANSIT: &str = "transit";
 /// Buses with a body at one time. The others only count their way.
 const BODIES: usize = 4;
 /// A bus gets its body in this range from the player, and loses it beyond the second.
-const COMES: Range<f32> = 80.0..190.0;
+const COMES: Range<f32> = 30.0..190.0;
 const GOES: f32 = 235.0;
 
 /// Add it once core has registered the contract's messages. Its order among the other systems' plugins does not matter.
@@ -106,6 +106,7 @@ struct Coach {
     real: Option<Real>,
     /// Nothing runs in its place until then: it was stolen or wrecked.
     away: f64,
+    /// Its fare box is empty.
     empty: bool,
     /// Somebody waits for it: it may appear in view.
     called: bool,
@@ -266,20 +267,20 @@ fn observe(
 }
 
 /// People in a bus that is not ours any more ask to get out until they are, and then go their way.
-fn leave(clock: Res<Clock>, mut office: ResMut<Office>, seated: Query<Has<Seated>, With<Person>>, mut out: Out) {
+fn leave(clock: Res<Clock>, mut office: ResMut<Office>, folk: Query<(Has<Seated>, Has<Dead>), With<Person>>, mut out: Out) {
     if office.leaving.is_empty() {
         return;
     }
     let every = (clock.seconds / 1.5) as i64 != ((clock.seconds - f64::from(clock.dt)) / 1.5) as i64;
     office.leaving.retain(|(who, until)| {
-        let Ok(sits) = seated.get(*who) else { return false };
-        if sits && clock.seconds < *until {
+        let Ok((sits, dead)) = folk.get(*who) else { return false };
+        if sits && !dead && clock.seconds < *until {
             if every {
                 out.get_out.write(GetOut { who: *who, dive: false });
             }
             return true;
         }
-        out.release.write(Release { entity: *who, to: if sits { "core" } else { "people" } });
+        out.release.write(Release { entity: *who, to: if sits || dead { "core" } else { "people" } });
         false
     });
 }

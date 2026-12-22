@@ -117,7 +117,7 @@ mod tests {
     }
 
     #[test]
-    fn a_loop_has_no_end() {
+    fn a_loop_has_no_end_and_can_be_cut() {
         let p = square();
         assert_eq!(p.length(), 40.0);
         assert!(p.around(45.0).0.distance(Vec2::new(0.0, 5.0)) < 1e-4);
@@ -125,10 +125,6 @@ mod tests {
         // Heading north along +z, the right hand is towards -x.
         let b = p.beside_around(Vec2::new(-1.0, 4.0), 38.0, 10.0);
         assert!((b.s - 44.0).abs() < 1e-3 && (b.right - 1.0).abs() < 1e-3, "{b:?}");
-    }
-
-    #[test]
-    fn parts_are_cut_and_copied() {
         let mut p = square();
         let mut part = Path::default();
         p.copy(5.0, 15.0, &mut part);
