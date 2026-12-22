@@ -85,7 +85,7 @@ impl Hound {
     /// The handler says it every time before the dog is let go.
     fn warns(&mut self, now: f64, out: &mut Out) {
         (self.mood, self.bark_at) = (Mood::Warns(now), now);
-        out.order("Stop, or I let the dog go!");
+        out.threat("Stop, or I let the dog go!");
     }
 }
 
