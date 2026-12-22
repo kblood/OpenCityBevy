@@ -29,6 +29,8 @@ pub struct Fauna {
     pub lake: Lake,
     pub signs: Vec<Sign>,
     pub places: Places,
+    /// The last shot hit a cat or a dog: somebody's.
+    pub tame: bool,
     /// Time not yet stepped.
     owed: f32,
     tick: u32,
@@ -51,6 +53,7 @@ impl Fauna {
             lake: Lake::new(seed ^ 0xA11),
             signs,
             places,
+            tame: false,
             owed: 0.0,
             tick: 0,
             seen_from: None,
@@ -109,6 +112,7 @@ impl Fauna {
             self.bay.shot(from, to, told),
             self.lake.shot(from, to, told),
         ];
+        self.tame = hits[1] || hits[2];
         hits.contains(&true)
     }
 

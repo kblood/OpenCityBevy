@@ -1,0 +1,27 @@
+[package]
+name = "oc-hunting"
+description = "A hunters' lodge, licences, tracks, and game that is brought home"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[features]
+# The Bevy plugin. Without it the crate is plain rules, quick to test.
+game = ["dep:bevy", "dep:oc-contract", "dep:serde_json"]
+
+[dependencies]
+bevy = { workspace = true, optional = true }
+glam.workspace = true
+oc-city.workspace = true
+oc-contract = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+
+[dev-dependencies]
+# The picture of the lodge and the tracks, drawn without a graphics card.
+png = "0.18"
+
+[lints]
+workspace = true
