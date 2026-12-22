@@ -3,7 +3,7 @@
 use crate::*;
 use glam::Vec2;
 use oc_city::{collide::World, export::City};
-use std::{collections::VecDeque, path::Path, sync::OnceLock};
+use std::{collections::VecDeque, f32::consts::FRAC_PI_6, path::Path, sync::OnceLock};
 
 const RADIUS: f32 = 0.34;
 const TALL: f32 = 1.76;
@@ -35,7 +35,8 @@ fn stands(world: &World, floor: f32, p: Vec2) -> bool {
     world.slide(p, RADIUS, floor + STEP, floor + TALL).1.is_none()
 }
 
-/// Rays from eye height in many directions end within the room or at its walls: no sky, no rain, and no camera outside.
+/// Rays from eye height in many directions end within the room or at its walls: no sky, no rain, and no camera outside. Only an
+/// open door lets them out, and only under its lintel, which every door must have.
 #[test]
 fn every_room_is_closed_upwards() {
     let Some((world, rooms)) = town() else { return };
@@ -45,6 +46,18 @@ fn every_room_is_closed_upwards() {
         let floor = world.ground(room.at(0.0, deep / 2.0), 1.0, 0.0);
         if (floor - room.floor).abs() > 0.03 {
             faults.push(format!("{}: the floor is at {floor}, not {}", room.name, room.floor));
+        }
+        let mut lintels = Vec::new();
+        for [a, b] in &room.doors {
+            let over = [a + 0.1, (a + b) / 2.0, b - 0.1].map(|x| {
+                let foot = up(room.at(x, -0.05), room.floor + 1.0);
+                foot.y + world.sweep(foot, Vec3::Y, 40.0, 0.02) + 0.02
+            });
+            let lintel = over.into_iter().fold(0.0, f32::max);
+            if lintel > room.ceiling {
+                faults.push(format!("{}: nothing closes the wall over the door at {a}..{b}", room.name));
+            }
+            lintels.push(lintel);
         }
         let mut open = 0;
         for i in 0..5 {
@@ -56,11 +69,20 @@ fn every_room_is_closed_upwards() {
                 let eye = up(p, room.floor + 1.6);
                 for turn in 0..12 {
                     for rise in [0.4_f32, 0.8, 1.2, 1.57] {
-                        let (s, c) = (turn as f32 * 0.5236).sin_cos();
+                        let (s, c) = (turn as f32 * FRAC_PI_6).sin_cos();
                         let way = Vec3::new(s * rise.cos(), rise.sin(), c * rise.cos());
                         let end = eye + way * world.sweep(eye, way, 40.0, 0.02);
-                        // The front is glass or wall up to the ceiling; its thickness is outside the room.
-                        open += (end.y > room.ceiling + 0.05 || room.distance(Vec2::new(end.x, end.z)) > 0.6) as u32;
+                        // The thickness of the walls is outside the room.
+                        if end.y <= room.ceiling + 0.05 && room.distance(Vec2::new(end.x, end.z)) <= 0.6 {
+                            continue;
+                        }
+                        // Where it goes through the front, if it goes that way at all.
+                        let far = room.from(p).y / (way.z * room.out);
+                        let gate = eye + way * far;
+                        let across = room.from(Vec2::new(gate.x, gate.z)).x;
+                        let mut doors = room.doors.iter().zip(&lintels);
+                        let by_door = far > 0.0 && doors.any(|([a, b], lintel)| across > *a && across < *b && gate.y < *lintel);
+                        open += !by_door as u32;
                     }
                 }
             }
