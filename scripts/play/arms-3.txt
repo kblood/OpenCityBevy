@@ -84,7 +84,7 @@ stars 0
 # A driver in the traffic, who stops for somebody in the lane: through the windscreen. The car stands until the driver wakes.
 place 262 254.4 -90
 arm taser
-stun driver 70
+stun driver 35
 shot traffic-hit
 wait 0.6
 upto 1.4

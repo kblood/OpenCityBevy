@@ -1,0 +1,25 @@
+# The officers' stunner: one star, bare hands, running to and fro until one of them is near enough and shouts, and on from there. Whoever
+# stands still is not stunned.
+#   node scripts/smoke.mjs --play scripts/play/arms-stunner.txt --out test-results/arms-stunner
+wait 2
+tap backspace 3
+hour 14
+weather clear
+guard
+place 258 278 180
+wait 1
+stars 1
+state
+roam 100 says stunner
+grip w+shift
+shot stunner-shout
+wait 1.2
+shot stunned
+wait 0.6
+grip off
+shot stunned-lies
+state
+wait 4
+shot stunned-over
+state
+stars 0
