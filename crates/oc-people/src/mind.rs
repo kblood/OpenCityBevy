@@ -371,6 +371,11 @@ pub struct Ctx<'a> {
 }
 
 const RUN: f32 = 3.35;
+/// This near to a player whom others shoot at, people are in the line of fire of all of them.
+const HEART: f32 = 18.0;
+/// There they lie frozen only this long.
+const FROZEN: f64 = 2.5;
+static CALM: Trouble = Trouble { places: Vec::new() };
 
 impl Mind {
     pub fn new(id: Id, seed: u32, criminal: bool, at: Vec2, y: f32, link: u32, now: f64) -> Mind {
@@ -527,7 +532,7 @@ impl Mind {
             return;
         }
         if let Some(p) = c.trouble.around(self.at, 0.0) {
-            return self.flee(p.at, c.streets, now);
+            return self.flee(self.heart(c).unwrap_or(p.at), c.streets, now);
         }
         if self.doing != Doing::Walk || self.on_crossing(c.streets) {
             return;
@@ -549,18 +554,32 @@ impl Mind {
         self.start(Doing::Look(at), now, seconds);
     }
 
+    /// Where the player is, when others fight them there and this one is in the middle of it.
+    fn heart(&self, c: &Ctx) -> Option<Vec2> {
+        let p = c.scene.player.at;
+        (self.at.distance_squared(p) < HEART * HEART && c.trouble.around(p, 0.0).is_some()).then_some(p)
+    }
+
+    /// What to run from. In the middle of a fight that is only the middle: whoever weighs up every gun around it stays there, in
+    /// everybody's line of fire.
+    fn danger<'a>(&self, c: &Ctx<'a>, from: Vec2) -> (Vec2, &'a Trouble) {
+        self.heart(c).map_or((from, c.trouble), |p| (p, &CALM))
+    }
+
     /// Whether there is anywhere to run from here, away from `from`.
     fn way_out(&self, c: &Ctx, from: Vec2) -> bool {
+        let (from, trouble) = self.danger(c, from);
         let link = c.streets.link(self.link);
         // The same end of the line that `flee` runs to.
         let (end, node) = if (link.b - self.at).dot(self.at - from) < 0.0 { (link.a, link.from) } else { (link.b, link.to) };
-        self.at.distance(end) > 4.0 || !c.streets.escape(node, from, c.trouble).is_empty() || self.way_over(c, node, from).is_some()
+        self.at.distance(end) > 4.0 || !c.streets.escape(node, from, trouble).is_empty() || self.way_over(c, node, from).is_some()
     }
 
     /// A crossing from `node` that leads away from all danger, when it can be crossed now.
     fn way_over(&self, c: &Ctx, node: u32, from: Vec2) -> Option<u32> {
-        let gap = |l: &u32| c.trouble.gap(c.streets.link(*l).b, from);
-        let here = c.trouble.gap(c.streets.nodes[node as usize], from);
+        let (from, trouble) = self.danger(c, from);
+        let gap = |l: &u32| trouble.gap(c.streets.link(*l).b, from);
+        let here = trouble.gap(c.streets.nodes[node as usize], from);
         let ways = c.streets.out[node as usize].iter().copied().filter(|&l| c.streets.link(l).crossing.is_some());
         ways.filter(|l| gap(l) > here + 3.0 && self.may_go(c, *l, 0.0)).max_by(|a, b| gap(a).total_cmp(&gap(b)))
     }
@@ -619,12 +638,16 @@ impl Mind {
                 self.orders.face = Some(yaw_of(from - self.at));
             }
             Doing::Cower => {
-                if over && let Some(p) = c.trouble.around(self.at, 0.0) {
+                let heart = self.heart(c);
+                // In the middle of it nobody lies still for long, however many shots there are.
+                let up = over || heart.is_some() && now - self.since > FROZEN;
+                if up && let Some(p) = heart.or(c.trouble.around(self.at, 0.0).map(|p| p.at)) {
                     // It goes on: up to run, or not at all.
-                    if self.way_out(c, p.at) {
-                        return self.flee(p.at, c.streets, now);
+                    if self.way_out(c, p) {
+                        return self.flee(p, c.streets, now);
                     }
                     self.cornered = true;
+                    self.since = now;
                     self.until = now + f64::from(self.luck.between(3.0, 6.0));
                 } else if over {
                     let from = self.call.map_or(c.scene.player.at, |call| call.at);
@@ -946,7 +969,8 @@ impl Mind {
         if let Doing::Flee(from) = self.doing
             && fleeing
         {
-            self.route = c.streets.escape(link.to, from, c.trouble).into();
+            let (away, trouble) = self.danger(c, from);
+            self.route = c.streets.escape(link.to, away, trouble).into();
             if self.route.is_empty() {
                 self.route.extend(self.way_over(c, link.to, from));
             }

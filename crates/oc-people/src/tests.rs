@@ -353,6 +353,29 @@ fn while_the_shooting_lasts_everybody_keeps_away() {
     assert!(calm(&s, 48.0) > 3 && calm(&s, 999.0) > 70, "{} came back, {} are calm", calm(&s, 48.0), calm(&s, 999.0));
 }
 
+/// Guns all round the player, and a shot every half second: whoever lies beside the player gets up and runs, between the guns.
+#[test]
+fn nobody_stays_in_everybodys_line_of_fire() {
+    // Halfway along a pavement, and at a corner.
+    for at in [Vec2::new(35.0, 8.0), Vec2::new(61.5, 8.5)] {
+        let mut s = Sim::new();
+        s.player.at = at;
+        let folk: Vec<Id> = [-6.0, -4.5, -3.0, -1.5, 1.0, 2.0].map(|x| s.add(at + Vec2::X * x, |_| true, false)).into();
+        s.run(1.0);
+        for id in &folk {
+            let m = s.crowd.get_mut(*id).unwrap();
+            m.frighten(Reaction::Cower, at, &s.streets, s.now);
+        }
+        for i in 0..30 {
+            s.alarm(Fright::Shot, at + Vec2::from_angle(i as f32 * 2.4) * 25.0, None);
+            s.run(0.5);
+            let near = s.crowd.minds.iter().filter(|m| m.at.distance(at) < 5.0).count();
+            assert!(i < 16 || near == 0, "{near} people beside the player at {at} after {} s", i / 2);
+        }
+        assert!(s.crowd.minds.iter().all(|m| !astray(&s.streets, m.at)));
+    }
+}
+
 #[test]
 fn nobody_walks_into_a_roadblock() {
     let mut s = Sim::new();
