@@ -60,6 +60,19 @@ pub struct PlayerHeld {
     pub hands_up: bool,
 }
 
+/// What the player may know of the police's work. Written here in `Phase::Show`. **The HUD** fills its eye and its bars with it.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Watch {
+    /// How sure the surest officer is of having found the suspect, 0 to 1.
+    pub sure: f32,
+    /// How wide they search, in metres. 0 when nobody does.
+    pub radius: f32,
+    /// A witness near the player is telling them: how far the call is, 0 to 1.
+    pub call: Option<f32>,
+    /// The player works at getting out of the cuffs, 0 to 1.
+    pub free: Option<f32>,
+}
+
 /// Lanes (ids in graph.json) closed by a roadblock. **Traffic reads it** and sends no cars there.
 #[derive(Resource, Clone, Debug, Default)]
 pub struct RedLanes(pub HashSet<String>);

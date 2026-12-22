@@ -22,6 +22,7 @@ use bevy::{
 };
 use oc_hud::settings::Settings;
 use oc_sky::wants::SkyOrder;
+use oc_traffic::wants::{Approach, Lamp, Signals};
 use serde_json::{Value, json};
 use std::{
     collections::VecDeque,
@@ -176,7 +177,7 @@ fn route() -> Vec<Do> {
         Drive { through: vec![v(268.0, 254.2), v(300.0, 254.2), v(322.0, 254.2)], speed: 17.0 },
         Shot("04-driving-180"),
         Drive { through: vec![v(342.0, 254.2)], speed: 17.0 },
-        Brake(10.0),
+        Brake(7.0),
         Drive { through: vec![v(368.0, 257.0)], speed: 6.0 },
         Crash { at: v(380.0, 290.0) },
         Shot("05-crash-180"),
@@ -331,6 +332,27 @@ pub(crate) fn logical(key: KeyCode) -> Key {
     }
 }
 
+/// The city has traffic of its own: whether car `i` must stop for a light or for somebody in front.
+fn must_wait(game: &Game, signals: &Signals, i: usize) -> bool {
+    let car = &game.vehicles[i].car;
+    let (at, face, speed) = (flat(car.position), crate::car::forward(car.yaw), car.speed().max(0.0));
+    let room = speed * speed / 12.0 + 1.5;
+    let ahead = |p: Vec2| {
+        let d = p - at;
+        (d.dot(face), d.perp_dot(face).abs())
+    };
+    let blocked = game.vehicles.iter().enumerate().any(|(j, v)| {
+        let (far, side) = ahead(flat(v.car.position));
+        j != i && far > 0.0 && far < room + 6.0 && side < 1.9 && v.car.velocity.dot(face) < speed.max(1.0)
+    });
+    // The stop line is some 13 m before the middle.
+    blocked
+        || signals.junctions.iter().any(|j| {
+            let (far, side) = ahead(j.at);
+            side < 8.0 && far > 14.0 && far < 14.0 + room + 1.0 && j.lamps[Approach::of(face).index()] != Lamp::Green
+        })
+}
+
 /// Runs the route: looks at the game, decides which keys are down, and sends the changes as input messages.
 #[allow(clippy::too_many_arguments)]
 fn hands(
@@ -348,6 +370,7 @@ fn hands(
     mut clock: ResMut<TimeUpdateStrategy>,
     mut sky: MessageWriter<SkyOrder>,
     mut settings: ResMut<Settings>,
+    signals: Res<Signals>,
 ) {
     let smoke = &mut *smoke;
     if smoke.finished {
@@ -513,11 +536,14 @@ fn hands(
         Do::Drive { through, speed: limit } => {
             let to = through[smoke.waypoint];
             steer(&mut out, to, false);
-            if speed < *limit {
+            let waits = game.driving.is_some_and(|i| must_wait(&game, &signals, i));
+            if waits && speed > 0.4 {
+                out.keys.push(KeyCode::KeyS);
+            } else if !waits && speed < *limit {
                 out.keys.push(KeyCode::KeyW);
             }
             smoke.peak = smoke.peak.max(speed);
-            smoke.stuck = if speed.abs() < 0.3 { smoke.stuck + dt } else { 0.0 };
+            smoke.stuck = if speed.abs() < 0.3 && !waits { smoke.stuck + dt } else { 0.0 };
             if flat(p).distance(to) < 4.5 + speed.abs() * 0.12 {
                 smoke.waypoint += 1;
                 if smoke.waypoint == through.len() {
@@ -525,7 +551,7 @@ fn hands(
                     smoke.check("drive", game.driving.is_some() && peak > limit * 0.55, format!("top {peak:.1} m/s to {to}"));
                     done = true;
                 }
-            } else if t > 25.0 || smoke.stuck > 4.0 {
+            } else if t > 75.0 || smoke.stuck > 4.0 {
                 smoke.check("drive", false, format!("at {p}, {speed:.1} m/s, on the way to {to}"));
                 done = true;
             }

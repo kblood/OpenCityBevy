@@ -1,6 +1,6 @@
 //! What one system tells another through us, a frame later at most.
 
-use crate::game::Game;
+use crate::{car::Car, game::Game};
 use bevy::prelude::*;
 use oc_contract::*;
 use std::collections::HashMap;
@@ -350,6 +350,29 @@ pub fn radio(now: Res<sound::RadioNow>, mut shown: ResMut<hud::OnAir>) {
 pub fn pad(pad: Res<hud::OnPad>, mut help: ResMut<combat::AimHelp>) {
     if pad.is_changed() {
         help.0.pull = if pad.0 { 0.6 } else { 0.0 };
+    }
+}
+
+/// The eye, the ring on the map and the bars over the prompt.
+pub fn watch(watch: Res<police::Watch>, mut eye: ResMut<hud::Suspicion>, mut bars: ResMut<hud::Bars>) {
+    if !watch.is_changed() {
+        return;
+    }
+    *eye = hud::Suspicion { notice: watch.sure, radius: watch.radius };
+    let mut put = |key, text: &str, fill: Option<f32>, good| match fill {
+        Some(fill) => drop(bars.0.insert(key, hud::Bar { text: text.into(), fill, good })),
+        None => drop(bars.0.remove(key)),
+    };
+    put("a-cuffs", "BREAK FREE", watch.free, true);
+    put("call", "SOMEBODY CALLS THE POLICE", watch.call, false);
+}
+
+/// The gear of the player's car, for the dashboard.
+pub fn gear(mut commands: Commands, game: Res<Game>, cars: Query<(&Car, Option<&hud::Gear>)>) {
+    let Some((entity, (car, shown))) = game.at_wheel.and_then(|e| Some((e, cars.get(e).ok()?))) else { return };
+    let gear = if car.gear == 0 { -1 } else { car.gear as i8 };
+    if shown.is_none_or(|g| g.0 != gear) {
+        commands.entity(entity).try_insert(hud::Gear(gear));
     }
 }
 

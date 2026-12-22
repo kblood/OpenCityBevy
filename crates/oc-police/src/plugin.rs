@@ -53,6 +53,7 @@ impl Plugin for PolicePlugin {
             .init_resource::<PlayerHeld>()
             .init_resource::<RedLanes>()
             .init_resource::<Police>()
+            .init_resource::<wants::Watch>()
             .add_message::<wants::Report>()
             .add_message::<wants::ReportStopped>()
             .add_message::<wants::ClearStars>()
@@ -66,7 +67,7 @@ impl Plugin for PolicePlugin {
                     think.chain().in_set(Phase::Think),
                     units::roll.in_set(Phase::Move),
                     (know::hear, officers::pose).chain().in_set(Phase::React),
-                    extras::blips.in_set(Phase::Show),
+                    (extras::blips, know::tell).in_set(Phase::Show),
                 )
                     .run_if(resource_exists::<Town>),
             );
