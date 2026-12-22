@@ -1,0 +1,386 @@
+//! What only shows when all systems play together, in the real city. Needs the city: `node tools/fetch-assets.mjs`.
+
+use bevy::{
+    input::{ButtonState, keyboard::KeyboardInput},
+    prelude::*,
+    time::TimeUpdateStrategy,
+};
+use oc_contract::*;
+use opencity_bevy::{game::Game, start};
+use std::{
+    path::Path,
+    time::{Duration, Instant},
+};
+
+#[derive(Resource, Default)]
+struct Heard {
+    crimes: Vec<Crime>,
+    setbacks: usize,
+}
+fn hear(mut heard: ResMut<Heard>, mut crimes: MessageReader<Crime>, mut setbacks: MessageReader<Setback>) {
+    heard.crimes.extend(crimes.read().copied());
+    heard.setbacks += setbacks.read().count();
+}
+
+fn run(app: &mut App, seconds: f32) {
+    for _ in 0..(seconds * 30.0) as usize {
+        app.update();
+    }
+}
+fn at(app: &App, e: Entity) -> Vec3 {
+    app.world().get::<Body>(e).unwrap().at
+}
+fn cash(app: &App) -> i64 {
+    app.world().resource::<Wallet>().cash
+}
+
+#[test]
+fn a_life_in_the_joined_city() {
+    let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+    if !assets.join("imported/city-export/layout.json").exists() {
+        println!("skipped: the city is not there");
+        return;
+    }
+    let mut app = App::new();
+    start::add_bare(&mut app, &assets, 3);
+    start::add_game(&mut app, &assets, true, true);
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(1.0 / 30.0)))
+        .init_resource::<Heard>()
+        .add_systems(Last, hear);
+    app.finish();
+    app.cleanup();
+    let begin = Instant::now();
+    while !app.world().get_resource::<Game>().is_some_and(|g| g.ready) {
+        assert!(begin.elapsed().as_secs() < 90, "the city never came");
+        std::thread::sleep(Duration::from_millis(5));
+        app.update();
+    }
+    run(&mut app, 4.0);
+    let me = app.world().resource::<Game>().me;
+    let (first, spawn) = (cash(&app), at(&app, me));
+
+    // Crossings in the crowd's list follow the lights of the traffic.
+    assert!(!app.world().resource::<oc_people::wants::WalkLights>().0.is_empty(), "nobody knows the lights");
+
+    // Somebody else's car: one crime, not two, however many systems have an opinion.
+    let world = app.world_mut();
+    let (near, body) = world
+        .query::<(Entity, &Vehicle, &Body)>()
+        .iter(world)
+        .filter(|c| c.1.keeper == Keeper::Civilian && c.1.seats[0].is_none() && c.2.velocity.length() < 0.1)
+        .min_by(|a, b| a.2.at.distance(spawn).total_cmp(&b.2.at.distance(spawn)))
+        .map(|c| (c.0, *c.2))
+        .expect("no parked cars");
+    // Beside the driver's door.
+    let beside = body.at + Vec3::new(body.yaw.cos(), 0.0, -body.yaw.sin()) * (body.half.x + 0.6);
+    world.write_message(Teleport { who: me, at: beside, yaw: body.yaw });
+    run(&mut app, 0.3);
+    app.world_mut().write_message(GetIn { who: me, car: near, seat: 0, force: true });
+    run(&mut app, 6.0);
+    let thefts = |app: &App| {
+        let crimes = &app.world().resource::<Heard>().crimes;
+        crimes.iter().filter(|c| c.by == me && matches!(c.kind, CrimeKind::CarTheft | CrimeKind::CarJacking)).count()
+    };
+    assert_eq!(app.world().get::<Seated>(me).map(|s| s.car), Some(near));
+    assert_eq!(thefts(&app), 1);
+
+    // An arrest costs once, and ends outside the station without stars.
+    app.world_mut().write_message(GetOut { who: me, dive: false });
+    run(&mut app, 2.0);
+    app.world_mut().write_message(oc_police::wants::Cuffed { who: me });
+    run(&mut app, 15.0);
+    assert_eq!(app.world().resource::<Heard>().setbacks, 1);
+    let left = cash(&app);
+    assert!(left <= first, "{first} became {left}");
+    assert_eq!(app.world().resource::<Wanted>().stars, 0);
+    run(&mut app, 15.0);
+    assert_eq!((cash(&app), app.world().resource::<Heard>().setbacks), (left, 1), "charged again");
+
+    // A new game: the first place, the first money.
+    app.world_mut().write_message(oc_hud::wants::NewGame);
+    run(&mut app, 2.0);
+    assert_eq!(cash(&app), oc_economy::money::STARTING_CASH);
+    assert!(at(&app, me).distance(spawn) < 6.0, "{} is not {spawn}", at(&app, me));
+
+    boats(&mut app, me);
+    flight(&mut app, me);
+    drivers(&mut app, me);
+    supply(&mut app);
+    guards(&mut app, me);
+    reserved(&mut app);
+}
+
+/// One yacht and no car for a mission; the swimmer's hints; the boat of a found key.
+fn boats(app: &mut App, me: Entity) {
+    use oc_hud::wants::Swims;
+    use oc_water::plugin::Craft;
+    let (home, sea) = (at(app, me), Vec3::new(900.0, 0.0, 120.0));
+    let world = app.world_mut();
+    let entity = world.spawn_empty().id();
+    let model = String::from("heron_cruiser");
+    let (keeper, motion) = (Keeper::Story, Motion::Free);
+    world.write_message(MakeCar { entity, owner: "missions", model, paint: 0xffffff, keeper, at: sea, yaw: 0.0, motion });
+    world.write_message(oc_hideouts::wants::LayBoat { model: "skerry_speedboat", at: Vec3::new(614.5, 0.0, 260.0), yaw: 0.0 });
+    world.write_message(Teleport { who: me, at: sea + Vec3::new(20.0, -1.6, 0.0), yaw: 0.0 });
+    run(app, 1.0);
+    let yacht = app.world().entity(entity);
+    assert!(yacht.contains::<Craft>() && yacht.get::<Motion>() == Some(&Motion::Guided) && at(app, entity).distance(sea) < 6.0);
+    assert!(app.world().resource::<Swims>().0);
+    let world = app.world_mut();
+    let laid = |v: &Vehicle, b: &Body| v.model == "skerry_speedboat" && v.keeper == Keeper::Player && b.at.z > 200.0;
+    assert_eq!(world.query_filtered::<(&Vehicle, &Body), With<Craft>>().iter(world).filter(|(v, b)| laid(v, b)).count(), 1);
+    world.write_message(Teleport { who: me, at: home, yaw: 0.0 });
+    run(app, 1.0);
+    assert!(!app.world().resource::<Swims>().0 && at(app, me).distance(home) < 3.0);
+    app.world_mut().despawn(entity);
+}
+
+/// A mission keeps a hideout and puts something there: the answer comes back through the join, and it hears of an alarm.
+fn reserved(app: &mut App) {
+    use oc_missions::wants::*;
+    #[derive(Resource, Default)]
+    struct Back(Vec<Reserved>, Vec<HideoutNews>, Vec<String>);
+    app.init_resource::<Back>().add_systems(
+        Last,
+        |mut back: ResMut<Back>,
+         mut reserved: MessageReader<Reserved>,
+         mut news: MessageReader<HideoutNews>,
+         mut truce: MessageReader<oc_hideouts::wants::SetTruce>| {
+            back.2.extend(truce.read().filter(|t| t.on).map(|t| t.hideout.clone()));
+            back.0.extend(reserved.read().cloned());
+            back.1.extend(news.read().cloned());
+        },
+    );
+    let known = app.world().resource::<Hideouts>().0.clone();
+    assert!(known.iter().any(|h| h.0 == "depot"), "{known:?}");
+    let places = app.world().resource::<oc_hideouts::wants::Hideouts>();
+    let marks: usize = places.0.iter().map(|p| p.marks.len()).sum();
+    assert!(marks > 0 && known.len() == places.0.len() + marks);
+    let cell = places.find("sunray-motel").unwrap().marks.iter().find(|m| m.0 == "cell").unwrap().1;
+    assert!(known.contains(&("sunray-motel/cell".into(), cell)), "{known:?}");
+    let (by, hideout) = ("a-mission".to_string(), "depot".to_string());
+    app.world_mut().write_message(Reserve { by: by.clone(), hideout: hideout.clone(), fresh: false });
+    run(app, 0.3);
+    let answer = Reserved { by: by.clone(), hideout: hideout.clone(), refused: String::new() };
+    assert_eq!(app.world().resource::<Back>().0, [answer]);
+    app.world_mut().write_message(PlaceThing { by: by.clone(), hideout: hideout.clone(), key: "k".into(), name: "ledger".into() });
+    app.world_mut().write_message(SetTruce { hideout: hideout.clone(), on: true });
+    app.insert_resource(Unarmed(true));
+    app.update();
+    assert!(app.world().resource::<oc_combat::wants::Unarmed>().0);
+    run(app, 0.1);
+    assert!(!app.world().resource::<oc_combat::wants::Unarmed>().0, "no mission is on");
+    assert_eq!(app.world().resource::<Back>().2, ["depot"]);
+    app.world_mut().write_message(SetAlarm { hideout: hideout.clone(), on: true });
+    run(app, 0.5);
+    let mood = |app: &App| app.world().resource::<oc_hideouts::wants::Hideouts>().find("depot").unwrap().mood;
+    // Told without a place, they begin with a search.
+    use oc_hideouts::wants::Mood;
+    assert!(matches!(mood(app), Mood::Searching | Mood::Alarmed), "{:?}", mood(app));
+    let what = oc_hideouts::wants::What::ThingTaken { key: "k".into() };
+    app.world_mut().write_message(oc_hideouts::wants::HideoutNews { hideout: hideout.clone(), by: by.clone(), what });
+    run(app, 0.3);
+    let taken = HideoutNews { hideout: hideout.clone(), what: Happened::ThingTaken { key: "k".into() } };
+    assert!(app.world().resource::<Back>().1.contains(&taken));
+    app.world_mut().write_message(SetAlarm { hideout, on: false });
+    app.world_mut().write_message(Unreserve { by });
+    run(app, 0.3);
+    let places = app.world().resource::<oc_hideouts::wants::Hideouts>();
+    assert_eq!(places.find("depot").unwrap().reserved_by, "");
+}
+
+/// Up with the helicopter at the bay; then out of a plane, and with the parachute unhurt to the ground.
+fn flight(app: &mut App, me: Entity) {
+    // A mission's aircraft is the airfield's to make, and nobody makes a car of it.
+    let field = Vec3::new(-640.0, 0.0, 150.0);
+    let world = app.world_mut();
+    let entity = world.spawn_empty().id();
+    let (model, keeper) = (String::from("osprey_heli"), Keeper::Story);
+    world.write_message(MakeCar { entity, owner: "missions", model, paint: 0xffffff, keeper, at: field, yaw: 0.0, motion: Motion::Free });
+    run(app, 0.5);
+    let made = app.world().entity(entity);
+    assert!(made.contains::<oc_air::plugin::Aircraft>() && !made.contains::<Motion>() && at(app, entity).distance(field) < 3.0);
+    // It lands on the roof of Sawgrass Tower too.
+    let roof = Vec3::new(496.13, 107.36, 68.95);
+    app.world_mut().write_message(Teleport { who: entity, at: roof, yaw: 0.0 });
+    run(app, 1.0);
+    assert!(at(app, entity).distance(roof) < 0.6, "not on the tower but at {}", at(app, entity));
+    app.world_mut().despawn(entity);
+
+    let solids = &app.world().resource::<Game>().solids;
+    assert!((solids.ground(Vec2::new(62.0, 112.0), 9.5, 0.1) - 9.06).abs() < 0.1, "no pad on the hospital");
+    assert!(solids.sweep(Vec3::new(-730.0, 1.0, 100.0), Vec3::NEG_X, 20.0, 0.2) < 19.0, "no fence round the airfield");
+
+    let pad = Vec3::new(585.0, 0.0, -60.0);
+    app.world_mut().write_message(Teleport { who: me, at: pad + Vec3::Z * 2.0, yaw: 0.0 });
+    run(app, 1.0);
+    let world = app.world_mut();
+    let mut crafts = world.query_filtered::<(Entity, &Body), With<OffRoad>>();
+    let car = crafts.iter(world).find(|c| c.1.at.distance(pad) < 3.0).map(|c| c.0).expect("no helicopter at the bay");
+    world.write_message(GetIn { who: me, car, seat: 0, force: false });
+    run(app, 0.3);
+    assert_eq!(app.world().get::<Seated>(me).map(|s| s.car), Some(car));
+    assert!(app.world().get::<oc_figures::wants::Rides>(me).is_some(), "sits nowhere");
+
+    let key = |app: &mut App, state| {
+        let (key_code, logical_key, window) = (KeyCode::Space, bevy::input::keyboard::Key::Space, Entity::PLACEHOLDER);
+        app.world_mut().write_message(KeyboardInput { key_code, logical_key, state, text: None, repeat: false, window });
+    };
+    key(app, ButtonState::Pressed);
+    run(app, 12.0);
+    key(app, ButtonState::Released);
+    run(app, 0.2);
+    assert!(at(app, car).y > 25.0, "only {} high", at(app, car));
+    assert!(app.world().resource::<Game>().flight.is_some() && app.world().resource::<oc_hud::wants::Flight>().0.is_some());
+    assert!(app.world().get::<oc_sound::wants::Hum>(car).is_some(), "silent");
+
+    let from = Vec3::new(-640.0, 70.0, 150.0);
+    opencity_bevy::join::air::aloft(app.world_mut(), me, "plover_plane", from, 0.0, 28.0);
+    app.world_mut().get_mut::<Health>(me).unwrap().now = 100.0;
+    run(app, 0.3);
+    app.world_mut().write_message(GetOut { who: me, dive: false });
+    run(app, 1.0);
+    key(app, ButtonState::Pressed);
+    run(app, 0.2);
+    key(app, ButtonState::Released);
+    run(app, 16.0);
+    let (world, there) = (app.world(), at(app, me));
+    assert!(world.get::<Seated>(me).is_none() && there.y < 1.0 && there.distance(from) < 250.0, "{there}");
+    assert!(world.get::<Health>(me).unwrap().now > 95.0, "hurt by the landing");
+    assert!(world.resource::<Game>().flight.is_none() && world.get::<oc_figures::wants::Rides>(me).is_none());
+}
+
+/// The walls of a hideout stand, so its guards come, in their colours, and whoever is asked to sleep lies down.
+fn guards(app: &mut App, me: Entity) {
+    let place = app.world().resource::<oc_hideouts::wants::Hideouts>().find("depot").expect("no depot").clone();
+    let gate = place.ways_in[0].1;
+    let away = (gate - place.at).with_y(0.0).normalize();
+    app.world_mut().write_message(Teleport { who: me, at: gate + away * 12.0, yaw: 0.0 });
+    let mut found = Vec::new();
+    // Their paths are worked out beside the game, in real time.
+    let begin = Instant::now();
+    while found.is_empty() && begin.elapsed().as_secs() < 20 {
+        run(app, 0.1);
+        std::thread::sleep(Duration::from_millis(2));
+        let world = app.world_mut();
+        found = world
+            .query::<(Entity, &Owner, &oc_figures::wants::Colours)>()
+            .iter(world)
+            .filter(|g| g.1.0 == "hideouts")
+            .map(|g| g.0)
+            .collect();
+    }
+    assert!(!found.is_empty(), "nobody guards the depot");
+    app.world_mut().write_message(oc_hideouts::wants::Sleep { who: found[0], seconds: 30.0 });
+    run(app, 1.0);
+    assert_eq!(app.world().get::<Act>(found[0]), Some(&Act::Limp));
+}
+
+/// The nearest cars of the traffic that drive in their lanes, with their drivers.
+fn lanes(app: &mut App, me: Entity) -> Vec<(Entity, Entity)> {
+    let from = at(app, me);
+    let world = app.world_mut();
+    let mut all: Vec<_> = world
+        .query::<(Entity, &Vehicle, &Body, &Motion, &Owner)>()
+        .iter(world)
+        .filter(|c| *c.3 == Motion::Guided && c.4.0 == oc_traffic::wants::TRAFFIC)
+        .filter_map(|c| Some((c.2.at.distance(from), c.0, c.1.seats[0]?)))
+        .collect();
+    all.sort_by(|a, b| a.0.total_cmp(&b.0));
+    all.into_iter().map(|c| (c.1, c.2)).collect()
+}
+/// Puts the player on the ground some metres to the right of a car.
+fn stand_by(app: &mut App, me: Entity, car: Entity) {
+    let body = *app.world().get::<Body>(car).unwrap();
+    let side = Vec3::new(-body.yaw.cos(), 0.0, body.yaw.sin()) * 6.0;
+    app.world_mut().write_message(Teleport { who: me, at: body.at + side, yaw: body.yaw });
+}
+
+/// Shots by the street: some drivers hold up their hands, some leave the car and run. After a knock from the player some get out
+/// to complain, get in again, and the car is back in its lane.
+fn drivers(app: &mut App, me: Entity) {
+    let (mut hands, mut ran) = (0, 0);
+    // Whoever holds up their hands stands there for a while and stays the nearest: ask another one each time.
+    let mut asked = Vec::new();
+    for _ in 0..16 {
+        if hands > 0 && ran > 0 {
+            break;
+        }
+        let Some((car, driver)) = lanes(app, me).into_iter().find(|c| !asked.contains(&c.0)) else { break };
+        asked.push(car);
+        stand_by(app, me, car);
+        run(app, 0.1);
+        let Some(body) = app.world().get::<Body>(car).copied() else { continue };
+        app.world_mut().write_message(Alarm { at: body.at, kind: AlarmKind::Gunshot, by: Some(me), reach: 80.0 });
+        let mut seen = (false, false);
+        for _ in 0..90 {
+            app.update();
+            let Ok(who) = app.world().get_entity(driver) else { break };
+            seen.0 |= who.contains::<Seated>() && who.get::<Act>() == Some(&Act::HandsUp);
+            seen.1 |= !who.contains::<Seated>();
+        }
+        hands += seen.0 as u32;
+        ran += seen.1 as u32;
+    }
+    assert!(hands > 0 && ran > 0, "{hands} held up their hands, {ran} ran");
+
+    // The player's own car is what knocks them, so somebody is to blame.
+    let world = app.world_mut();
+    let mine = world.query::<(Entity, &Vehicle)>().iter(world).find(|c| c.1.keeper != Keeper::Civilian && c.1.seats[0].is_none());
+    let mine = mine.map(|c| c.0).expect("no car of our own");
+    app.world_mut().get_mut::<Vehicle>(mine).unwrap().keeper = Keeper::Player;
+    let (mut complained, mut back) = (0, 0);
+    for _ in 0..10 {
+        if complained > 0 && back > 0 {
+            break;
+        }
+        let Some(&(car, driver)) = lanes(app, me).first() else { break };
+        stand_by(app, me, car);
+        run(app, 0.1);
+        let Some(body) = app.world().get::<Body>(car).copied() else { continue };
+        app.world_mut().entity_mut(car).insert(Motion::Free);
+        app.world_mut().write_message(Crash { car, other: Some(mine), speed: 3.0, at: body.at });
+        let mut out = false;
+        for _ in 0..(18 * 30) {
+            app.update();
+            let world = app.world();
+            let (Ok(auto), Ok(who)) = (world.get_entity(car), world.get_entity(driver)) else { break };
+            out |= !who.contains::<Seated>() && who.get::<Act>() == Some(&Act::Talk);
+            if who.contains::<Seated>() && auto.get::<Motion>() == Some(&Motion::Guided) {
+                back += 1;
+                break;
+            }
+        }
+        complained += out as u32;
+    }
+    assert!(complained > 0 && back > 0, "{complained} complained, {back} drove on");
+}
+
+/// Every officer falls as soon as one comes: after the last car of the incident nobody comes any more.
+fn supply(app: &mut App) {
+    let (mut fallen, mut quiet) = (0, 0);
+    // In half seconds.
+    for i in 0..300 {
+        if i % 6 == 0 {
+            app.world_mut().write_message(oc_police::wants::SetStars { stars: 2 });
+        }
+        run(app, 0.5);
+        let world = app.world_mut();
+        let officers: Vec<(Entity, Vec3)> = world
+            .query_filtered::<(Entity, &Person, &Body), Without<Dead>>()
+            .iter(world)
+            .filter(|p| p.1.role == Role::Officer)
+            .map(|p| (p.0, p.2.at))
+            .collect();
+        quiet = if officers.is_empty() { quiet + 1 } else { 0 };
+        for (who, at) in officers {
+            fallen += 1;
+            world.write_message(Hurt { who, by: None, amount: 1000.0, how: Harm::Shot, at, push: Vec3::ZERO });
+        }
+        if fallen > 0 && quiet > 50 {
+            break;
+        }
+    }
+    assert!(quiet > 50, "they still come after {fallen}");
+    assert!((4..=16).contains(&fallen), "{fallen} officers");
+}

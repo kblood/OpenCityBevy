@@ -15,7 +15,7 @@ use bevy::{
     shader::ShaderRef,
 };
 
-// ---- vertex codes (assets/shaders/retro.wesl has the same list) --------------------------------------------------------
+// ---- vertex codes (assets/sky/retro.wesl has the same list) --------------------------------------------------------
 pub const PLAIN: u8 = 0;
 pub const LIT_WARM: u8 = 1;
 pub const DARK_GLASS: u8 = 2;
@@ -24,8 +24,11 @@ pub const LAMP: u8 = 4;
 pub const SKY: u8 = 5;
 pub const CAR: u8 = 6;
 pub const BLOB: u8 = 7;
-pub const WATER: u8 = 8;
 pub const LIT_COOL: u8 = 9;
+/// Like a car, but only every other pixel is there: panes of aircraft.
+pub const PANE: u8 = 10;
+/// Its normals point away from the middle, and the shader keeps it a pixel wide far away.
+pub const TRUNK: u8 = 11;
 /// 16 + phase (0..8) * 6 + axis * 3 + lamp (0 red, 1 amber, 2 green).
 pub const SIGNAL: u8 = 16;
 
@@ -64,17 +67,15 @@ const N: usize = 128;
 
 // ---- material -----------------------------------------------------------------------------------------------------------
 
-#[derive(ShaderType, Clone, Copy, Debug, Default)]
+/// The uniform of `assets/sky/retro.wesl`: the light as the sky crate writes it, and in rows 2, 3 and 6 to 8 what only core knows.
+#[derive(ShaderType, Clone, Copy, Debug)]
 pub struct Look {
-    pub sun: Vec4,
-    pub sun_colour: Vec4,
-    pub ambient_up: Vec4,
-    pub ambient_down: Vec4,
-    pub fog: Vec4,
-    pub zenith: Vec4,
-    pub grid: Vec4,
-    pub beam: Vec4,
-    pub beam_dir: Vec4,
+    pub rows: [Vec4; oc_sky::wants::BLOCK],
+}
+impl Default for Look {
+    fn default() -> Look {
+        Look { rows: oc_sky::wants::Light::default().block() }
+    }
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
@@ -87,17 +88,24 @@ pub struct Retro {
     #[texture(3)]
     #[sampler(4)]
     pub baked: Handle<Image>,
+    /// Four broken street lamps, two in each vector.
+    #[uniform(5)]
+    pub dark: [Vec4; 2],
+    /// The nearest lamps that are not part of the baked light: where the bulb is, and how far it reaches. 0 ends the list.
+    #[uniform(6)]
+    pub bulbs: [Vec4; BULBS],
 }
+pub const BULBS: usize = 8;
 
 const NORMAL_LAYER: MeshVertexAttribute = MeshVertexAttribute::new("NormalLayer", 7_304_188_201, VertexFormat::Snorm8x4);
 const COLOUR_CODE: MeshVertexAttribute = MeshVertexAttribute::new("ColourCode", 7_304_188_202, VertexFormat::Unorm8x4);
 
 impl Material for Retro {
     fn vertex_shader() -> ShaderRef {
-        "shaders/retro.wesl".into()
+        "sky/retro.wesl".into()
     }
     fn fragment_shader() -> ShaderRef {
-        "shaders/retro.wesl".into()
+        "sky/retro.wesl".into()
     }
     fn enable_prepass() -> bool {
         false
@@ -121,57 +129,9 @@ impl Material for Retro {
     }
 }
 
-// ---- times of day -------------------------------------------------------------------------------------------------------
-
-/// The way to the sun; the baked shadows use it, so it is the same at every hour (at night it is the moon).
+/// The way to the sun of the baked shadows, the same at every hour.
 pub fn sun_direction() -> Vec3 {
     Vec3::new(0.52, 0.80, 0.42).normalize()
-}
-
-pub const HOURS: [&str; 3] = ["DAY", "DUSK", "NIGHT"];
-
-/// The colours of an hour: 0 day, 1 dusk, 2 night, and anything between.
-pub fn hour(at: f32) -> Look {
-    let c = |r: f32, g: f32, b: f32, w: f32| Vec4::new(r, g, b, w);
-    let sun = sun_direction().extend(1.0);
-    let day = Look {
-        sun,
-        sun_colour: c(0.66, 0.60, 0.48, 0.0),
-        ambient_up: c(0.54, 0.58, 0.66, 0.0),
-        ambient_down: c(0.40, 0.38, 0.38, 0.0),
-        fog: c(0.70, 0.78, 0.84, 520.0),
-        zenith: c(0.27, 0.47, 0.74, 90.0),
-        ..default()
-    };
-    let dusk = Look {
-        sun,
-        sun_colour: c(0.62, 0.32, 0.20, 0.55),
-        ambient_up: c(0.42, 0.36, 0.50, 0.0),
-        ambient_down: c(0.32, 0.25, 0.30, 0.0),
-        fog: c(0.86, 0.52, 0.40, 480.0),
-        zenith: c(0.23, 0.20, 0.44, 70.0),
-        ..default()
-    };
-    let night = Look {
-        sun,
-        sun_colour: c(0.10, 0.13, 0.22, 1.0),
-        ambient_up: c(0.17, 0.20, 0.34, 0.0),
-        ambient_down: c(0.12, 0.13, 0.22, 0.0),
-        fog: c(0.075, 0.09, 0.17, 430.0),
-        zenith: c(0.02, 0.03, 0.09, 50.0),
-        ..default()
-    };
-    let (a, b, t) = if at <= 1.0 { (day, dusk, at) } else { (dusk, night, at - 1.0) };
-    let t = t.clamp(0.0, 1.0);
-    Look {
-        sun,
-        sun_colour: a.sun_colour.lerp(b.sun_colour, t),
-        ambient_up: a.ambient_up.lerp(b.ambient_up, t),
-        ambient_down: a.ambient_down.lerp(b.ambient_down, t),
-        fog: a.fog.lerp(b.fog, t),
-        zenith: a.zenith.lerp(b.zenith, t),
-        ..default()
-    }
 }
 
 // ---- textures -----------------------------------------------------------------------------------------------------------
@@ -527,6 +487,20 @@ impl Builder {
                     [Vec2::new(u0, 0.0), Vec2::new(u1, 0.0), Vec2::new((u0 + u1) / 2.0, -v)],
                     paint,
                 );
+            }
+        }
+    }
+
+    /// A round upright trunk, open at both ends, that the shader keeps a pixel wide.
+    pub fn trunk(&mut self, foot: Vec3, r0: f32, r1: f32, height: f32, sides: usize, paint: Paint) {
+        let paint = paint.code(TRUNK);
+        for i in 0..=sides {
+            let a = i as f32 / sides as f32 * std::f32::consts::TAU;
+            let (n, u) = (Vec3::new(a.sin(), 0.0, a.cos()), i as f32 * 0.09);
+            let low = self.vertex(foot + n * r0, n, Vec2::new(u, 0.0), paint);
+            self.vertex(foot + n * r1 + Vec3::Y * height, n, Vec2::new(u, -height / TILE), paint);
+            if i < sides {
+                self.indices.extend([low, low + 2, low + 3, low, low + 3, low + 1]);
             }
         }
     }

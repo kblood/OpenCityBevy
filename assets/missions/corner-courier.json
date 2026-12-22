@@ -1,0 +1,16 @@
+{
+  "id": "corner-courier",
+  "name": "Corner Courier",
+  "giver": "Pax Reed",
+  "giver_seed": 4401,
+  "about": "Envelopes. They weigh nothing and they are always late. Run one for me.",
+  "pays": 115,
+  "again": true,
+  "after": ["final-notice"],
+  "start": [310.248, 272.679],
+  "goals": [
+    { "goal": "go", "to": [310.248, 272.679], "text": "Pick up the envelope.",
+      "says": ["Pax: Three blocks. I'll pay more each time you make it."] },
+    { "goal": "go", "to": [455.483, 20.0], "limit": 340.0, "text": "Take the envelope to the courier drop." }
+  ]
+}

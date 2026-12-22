@@ -1,0 +1,170 @@
+//! The plugin in a small app without a renderer, in a made-up town of two junctions.
+
+use super::*;
+use oc_city::{
+    collide::World as Solids,
+    export::{Bounds, City, SignalPole, Tile},
+};
+use std::{fs, sync::Arc};
+
+const GRAPH: &str = r#"{
+    "intersections": [{"id": "j:a", "x": 0, "z": 0, "mode": "signal"}, {"id": "j:b", "x": 120, "z": 0, "mode": "stop"}],
+    "links": [
+        {"id": "w", "street": "arterial.ew", "class": "arterial", "from": "j:w", "to": "j:a", "length": 120, "standEnd": 10, "line": [[-120, 0], [0, 0]]},
+        {"id": "e", "street": "arterial.ew", "class": "arterial", "from": "j:a", "to": "j:b", "length": 120, "standStart": 10, "line": [[0, 0], [120, 0]]},
+        {"id": "n", "street": "downtown.v1", "class": "downtown", "from": "j:n", "to": "j:a", "length": 80, "line": [[0, -80], [0, 0]]},
+        {"id": "s", "street": "downtown.v1", "class": "downtown", "from": "j:a", "to": "j:s", "length": 80, "line": [[0, 0], [0, 80]]},
+        {"id": "c", "street": "midrise.u1", "class": "local", "from": "j:b", "to": "j:c", "length": 80, "line": [[120, 0], [120, 80]]}
+    ],
+    "lanes": [{"link": "w", "speedLimit": 17.9}],
+    "sidewalks": [
+        {"link": "w", "kerbOffset": 8}, {"link": "w", "kerbOffset": -8}, {"link": "e", "kerbOffset": 8}, {"link": "e", "kerbOffset": -8},
+        {"link": "c", "kerbOffset": 4}, {"link": "c", "kerbOffset": -4}
+    ]
+}"#;
+const LAYOUT: &str = r#"{"streets": [
+    {"id": "arterial.ew", "line": [[-120, 0], [120, 0]]}, {"id": "downtown.v1", "line": [[0, -80], [0, 80]]}
+]}"#;
+
+fn town(name: &str) -> Town {
+    let folder = std::env::temp_dir().join(format!("oc-sky-{}-{name}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("graph.json"), GRAPH).unwrap();
+    fs::write(folder.join("layout.json"), LAYOUT).unwrap();
+    let pole = SignalPole { x: 9.0, z: 9.0, dx: -1.0, dz: -1.0, intersection: "j:a".into() };
+    let tile = Tile {
+        key: "0".into(),
+        bounds: Bounds { min_x: -200.0, min_z: -200.0, max_x: 200.0, max_z: 200.0 },
+        roads: Vec::new(),
+        slabs: Vec::new(),
+        flats: Vec::new(),
+        boxes: Vec::new(),
+        trees: Vec::new(),
+        facades: Vec::new(),
+        sites: 0,
+        props: Vec::new(),
+        lamps: Vec::new(),
+        signal_poles: vec![pole],
+    };
+    let city = City { tiles: vec![tile], parking: Vec::new(), spawn: [0.0; 3], spawn_yaw: 0.0 };
+    Town { city: Arc::new(city), solids: Arc::new(Solids::from_boxes(Vec::new())), folder }
+}
+
+#[derive(Resource, Default)]
+struct Thunder(usize);
+
+fn app(name: &str) -> App {
+    let mut app = App::new();
+    let town = town(name);
+    let folder = town.folder.clone();
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<Clock>()
+        .init_resource::<Weather>()
+        .init_resource::<SaveParts>()
+        .init_resource::<Thunder>()
+        .insert_resource(View { eye: Vec3::new(-50.0, 2.0, 3.0), forward: Vec3::X })
+        .insert_resource(town)
+        .add_message::<Effect>()
+        .add_message::<Crash>()
+        .add_message::<Saving>()
+        .add_message::<Restored>()
+        .configure_sets(Update, (Phase::Think, Phase::React, Phase::Show).chain())
+        .add_plugins(SkyPlugin)
+        .add_systems(PostUpdate, |mut heard: MessageReader<Lightning>, mut count: ResMut<Thunder>| count.0 += heard.read().count());
+    run(&mut app, 1, 0.0);
+    fs::remove_dir_all(folder).unwrap();
+    app
+}
+
+fn run(app: &mut App, frames: usize, dt: f32) {
+    for _ in 0..frames {
+        let mut clock = app.world_mut().resource_mut::<Clock>();
+        clock.dt = dt;
+        clock.seconds += dt as f64;
+        app.update();
+    }
+}
+
+fn order(app: &mut App, hour: f32, weather: &str) {
+    app.world_mut().write_message(SkyOrder { hour: Some(hour), weather: Some(weather.into()), seconds: 1.0 });
+}
+
+#[test]
+fn a_game_starts_at_ten_with_signs_and_follows_orders() {
+    let mut app = app("start");
+    let world = app.world();
+    assert_eq!(world.resource::<Clock>().hour, FIRST_HOUR);
+    assert_eq!(world.resource::<Here>().0, "CORAL GATE BLVD");
+    let streets = world.resource::<Streets>();
+    let [_, names, traffic, billboards] = streets.signs.as_ref().unwrap().count;
+    assert!(names >= 3 && traffic >= 4 && billboards >= 1, "{names} {traffic} {billboards}");
+    let posts = &world.resource::<Posts>().0;
+    assert!(posts.len() >= 5);
+    // The stop signs of both streets at the second junction: to the right of the driver, behind the kerb.
+    for stop in [Vec2::new(119.5, 8.62), Vec2::new(124.62, 0.5)] {
+        assert!(posts.iter().any(|p| Vec2::new(p.centre.x, p.centre.z).distance(stop) < 0.01), "no post at {stop}");
+    }
+    // One corner: a head over the road, one beside it and two walk signs, each towards those who come.
+    assert_eq!((streets.layout.heads.len(), streets.layout.masts.len()), (4, 1));
+
+    // While the game is paused nothing goes on.
+    run(&mut app, 20, 0.0);
+    assert_eq!(app.world().resource::<Clock>().hour, FIRST_HOUR);
+
+    order(&mut app, 23.0, "storm");
+    run(&mut app, 1500, 0.1);
+    let world = app.world();
+    let (clock, weather, light) = (world.resource::<Clock>(), world.resource::<Weather>(), world.resource::<Light>());
+    assert!((0.2..2.0).contains(&(clock.hour + 24.0 * clock.day as f32 - 23.0)));
+    assert!(weather.rain > 0.95 && weather.wet > 0.9 && weather.wind.length() > 5.0);
+    assert!(light.look.night > 0.99 && light.look.lamps > 0.99 && light.drops.w > 0.95);
+    assert!(world.resource::<Thunder>().0 > 5, "{} strikes", world.resource::<Thunder>().0);
+}
+
+#[test]
+fn the_save_brings_hour_and_weather_back() {
+    let mut app = app("save");
+    order(&mut app, 20.5, "rain");
+    run(&mut app, 600, 0.1);
+    app.world_mut().write_message(Saving);
+    run(&mut app, 1, 0.0);
+    let hour = app.world().resource::<Clock>().hour;
+    assert!(app.world().resource::<SaveParts>().0.contains_key("sky"));
+
+    order(&mut app, 12.0, "clear");
+    run(&mut app, 200, 0.1);
+    assert!(app.world().resource::<Weather>().rain < 0.01);
+    app.world_mut().write_message(Restored);
+    run(&mut app, 2, 0.0);
+    let world = app.world();
+    let (clock, weather) = (world.resource::<Clock>(), world.resource::<Weather>());
+    assert!((clock.hour - hour).abs() < 0.001 && clock.day == 0);
+    assert!(weather.rain > 0.5 && weather.wet > 0.8);
+}
+
+#[test]
+fn effects_near_the_camera_and_sliding_cars_show() {
+    let mut app = app("effects");
+    let blast = |at: Vec3| Effect { kind: Fx::Blast, at, way: Vec3::Y, size: 1.0 };
+    app.world_mut().write_message(blast(Vec3::X * 5000.0));
+    run(&mut app, 1, 0.02);
+    assert_eq!(app.world().resource::<Effects>().0.bits(), 0);
+    app.world_mut().write_message(blast(Vec3::new(-40.0, 0.0, 0.0)));
+    run(&mut app, 1, 0.02);
+    assert!(app.world().resource::<Effects>().0.bits() > 20);
+    assert!(app.world().resource::<Light>().spots[0][0].w > 10.0, "the blast lights the street");
+
+    let marks = app.world().resource::<Effects>().0.marks();
+    let velocity = Vec3::new(9.0, 0.0, 4.0);
+    let body = Body { at: Vec3::new(-60.0, 0.0, 0.0), yaw: 0.0, velocity, half: Vec3::new(0.9, 0.7, 2.2) };
+    let car = app.world_mut().spawn((body, Vehicle { siren: true, ..default() }, Pedals { handbrake: true, ..default() })).id();
+    let mut blue = false;
+    for _ in 0..60 {
+        app.world_mut().get_mut::<Body>(car).unwrap().at += velocity * 0.02;
+        run(&mut app, 1, 0.02);
+        blue |= app.world().resource::<Light>().spots.iter().any(|s| s[1].z > 2.0 * s[1].x && s[1].z > 0.1);
+    }
+    let new = app.world().resource::<Effects>().0.marks() - marks;
+    assert!((10..80).contains(&new), "{new} marks");
+    assert!(blue, "the siren colours the street");
+}

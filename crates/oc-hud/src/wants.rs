@@ -1,0 +1,125 @@
+//! What the HUD offers and needs beyond the contract. Each item says who writes it and who reads it. All of it may be missing:
+//! the HUD then shows less, but works.
+
+use bevy::prelude::*;
+use std::{collections::BTreeMap, path::PathBuf};
+
+pub use crate::{pages::SaveSlot, settings::Settings};
+
+/// The HUD's picture. The handle stays the same for the whole run. **Core** sets `size` and `dot` whenever its low-resolution
+/// picture changes, and lays the image over the window from the top left, `dot` window pixels a dot, without smoothing.
+#[derive(Resource, Clone, Debug)]
+pub struct HudPicture {
+    pub image: Handle<Image>,
+    /// In dots, between 320 x 180 and 640 x 360 or a little more.
+    pub size: UVec2,
+    /// Window pixels a dot; the mouse is found in the picture with it.
+    pub dot: f32,
+}
+
+/// How far the city's loading is, 0 to 1. **Core** writes it; the HUD draws the loading screen until it is 1. It starts at 1.
+#[derive(Resource, Clone, Copy, Debug)]
+pub struct Loading(pub f32);
+impl Default for Loading {
+    fn default() -> Self {
+        Loading(1.0)
+    }
+}
+
+/// The title screen is up. **Core** sets it at the start of an ordinary run (not in a smoke) and may let the camera drift over
+/// the city meanwhile. The HUD sets it for "Main menu" and takes it away when a game starts.
+#[derive(Resource, Clone, Copy, Debug, Default)]
+pub struct AtTitle(pub bool);
+
+/// Start afresh. **Core** answers: the player at the first place, all systems as after loading the city.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct NewGame;
+
+/// The saved games, newest first, and why one cannot save right now (empty when one can). Written by **saves**.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct SaveBook {
+    pub slots: Vec<SaveSlot>,
+    pub refuse: String,
+}
+/// Load the game with this id. Answered by **saves**. The newest one goes through the contract's `SaveRequest`.
+#[derive(Message, Clone, Debug)]
+pub struct LoadSlot(pub String);
+
+/// Where the settings and key bindings are kept; `None` keeps them nowhere. **Core** may insert it before adding the plugin, for
+/// smokes. The default is the player's own configuration folder.
+#[derive(Resource, Clone, Debug)]
+pub struct SettingsFile(pub Option<PathBuf>);
+impl Default for SettingsFile {
+    fn default() -> Self {
+        let set = |name| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
+        let folder = if cfg!(windows) { set("APPDATA") } else { set("XDG_CONFIG_HOME").or_else(|| set("HOME").map(|h| h.join(".config"))) };
+        SettingsFile(folder.map(|f| f.join("OpenCityBevy").join("settings.json")))
+    }
+}
+
+/// How sure the police are that they see the player, 0 to 1, for the eye that fills; and how wide they search, in metres, for the
+/// ring on the map (0: the HUD guesses by the stars). Written by the **police**.
+#[derive(Resource, Clone, Copy, Debug, Default)]
+pub struct Suspicion {
+    pub notice: f32,
+    pub radius: f32,
+}
+
+/// Named bars over the prompt: a witness's call to the police, struggling out of cuffs, picking a lock. Every system has its own
+/// key and removes it when done; the first is shown. Written by **police, people and missions**.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct Bars(pub BTreeMap<&'static str, Bar>);
+#[derive(Clone, Debug, Default)]
+pub struct Bar {
+    pub text: String,
+    /// 0 to 1.
+    pub fill: f32,
+    /// Green rather than red.
+    pub good: bool,
+}
+
+/// The gear a car is in: -1 reverse, 0 neutral. **Core** may put it on the player's car; without it the HUD guesses by the speed.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct Gear(pub i8);
+
+/// How dark the screen is while the player is taken to the hospital or the station, 0 to 1. **Combat** knows it (`Blackout`) and
+/// core passes it on. Without it the HUD darkens by itself while the player is `Dead` and for a moment after an arrest.
+#[derive(Resource, Clone, Copy, Debug, Default)]
+pub struct Curtain {
+    pub dark: f32,
+    pub arrested: bool,
+}
+
+/// The station and song on the car's radio, shown for a moment when it changes. **Core** passes it on from sound (`RadioNow`).
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct OnAir {
+    pub station: String,
+    pub title: String,
+}
+
+/// The player swims. **Core** writes it; other tips fit then.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Swims(pub bool);
+
+/// The instruments of whatever the player flies, or of the parachute over them. **Core** passes them on from the aircraft (`FlightNow`).
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Flight(pub Option<Instruments>);
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Instruments {
+    /// Metres over what is below.
+    pub height: f32,
+    /// Metres a second.
+    pub climb: f32,
+    /// 0 north, 90 east.
+    pub heading: f32,
+    /// Throttle, 0 to 1.
+    pub power: Option<f32>,
+    /// What the pilot must know now: `STALL`. Empty is all well.
+    pub word: &'static str,
+    /// The word is in red.
+    pub alarm: bool,
+}
+
+/// The player's last press came from a pad. Written here; **combat** wants more help with aiming then, and prompts name buttons.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct OnPad(pub bool);

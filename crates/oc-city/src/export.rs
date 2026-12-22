@@ -171,7 +171,7 @@ pub struct Counts {
     pub signal_poles: usize,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct City {
     pub tiles: Vec<Tile>,
     pub parking: Vec<Parking>,

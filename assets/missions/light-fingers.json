@@ -1,0 +1,47 @@
+{
+  "id": "light-fingers",
+  "name": "Light Fingers",
+  "giver": "Tess Orrin",
+  "giver_seed": 4501,
+  "about": "Somebody lifted my cash box on market day. I know the coat, I know the shoes, and I know he cannot run forever.",
+  "call": [
+    "Tess: Are you near the market? Say yes.",
+    "Remy: Yes?",
+    "Tess: Somebody has my cash box. Grey coat, new shoes, bad conscience.",
+    "Tess: He's still here. He's buying a sandwich with my money!"
+  ],
+  "pays": 560,
+  "after": ["loose-pages"],
+  "start": "plaza-market",
+  "people": {
+    "tess": { "name": "Tess", "seed": 4501, "at": "plaza-centre", "yaw": 0.0, "does": "waits" },
+    "thief": { "name": "the thief", "seed": 4602, "at": "shop-barber-door", "does": "flees" },
+    "partner": { "name": "the partner", "seed": 4603, "drives": "hatch", "does": "flees", "from": 1 },
+    "odo": { "name": "Odo", "seed": 4701, "at": [66.2, 137.6], "yaw": 3.1416, "does": "waits", "from": 2 }
+  },
+  "cars": {
+    "hatch": { "name": "the hatchback", "model": "mote_hatch", "paint": "#c8a13a", "at": [156.79, 230.0], "yaw": 3.1416, "from": 1 }
+  },
+  "goals": [
+    { "goal": "chase", "who": "thief", "to": ["shop-diner-1-door", "shop-volt-1-door", "bus-stop-4", "hospital-1"], "radius": 2.5,
+      "needs": ["tess"], "text": "Catch the thief.",
+      "says": ["Tess: Grey coat, at the barber's. He has seen you already!"] },
+    { "goal": "chase", "who": "partner", "radius": 14.0, "hold": 4.0,
+      "to": [[303.198, 252.679], [303.198, 379.579], [448.433, 379.579], [448.433, 129.791], [152.24, 129.791], [152.24, 505.7], [597.7, 505.7]],
+      "text": "Stay on the partner's hatchback until they give up.",
+      "says": ["Thief: I never had it! My partner has it, the yellow hatchback on the next street!"] },
+    { "goal": "deliver", "to": "shop-pawn-1-door", "radius": 7.0, "text": "Bring the cash box to the pawn shop.",
+      "says": ["Tess: Take it to Odo, at Three Rings. Nobody robs a pawnbroker twice."] },
+    { "goal": "talk", "with": ["odo"], "radius": 10.0, "text": "Give the box to Odo.",
+      "lines": [
+        "Odo: So much running, for eleven dollars and a stamp.",
+        "Remy: What kind of stamp?",
+        "Odo: A notary's. It makes a lie official. I have seen marriages with less.",
+        "Remy: Why does a bookkeeper need that?",
+        "Tess: Hello, yes, still on the phone. Please don't mention the stamp to anyone.",
+        "Odo: I am a pawnbroker, dear. I have never seen anything."
+      ] }
+  ],
+  "thanks": "The box, the coins and even the lid. $n for you. We don't need to talk about the rest.",
+  "news": { "rustline": "Foot race on the plaza today. The winner kept the cash box." }
+}

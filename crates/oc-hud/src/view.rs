@@ -1,0 +1,779 @@
+//! What the HUD shows during play, where each part stands, and how it is drawn. Every part has its own place that no other part
+//! touches, so a part is redrawn alone, and only when it changed.
+
+use crate::{
+    canvas::{AMBER, Area, BLUE, Canvas, DARK, DIM, FAINT, GREEN, Ink, LINE, PANEL, RED, WHITE, cut, width, wrap},
+    city_map::{CityMap, Flat, NORTH},
+};
+use glam::Vec2;
+
+const MARGIN: i32 = 4;
+
+/// Where everything stands on a picture of a given size.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Places {
+    pub map: Area,
+    pub vitals: Area,
+    pub stars: Area,
+    pub money: Area,
+    pub gun: Area,
+    pub goal: Area,
+    pub notice: Area,
+    pub aim: Area,
+    pub tip: Area,
+    pub bar: Area,
+    pub prompt: Area,
+    pub lines: Area,
+    pub dash: Area,
+    pub flight: Area,
+}
+
+impl Places {
+    pub fn of(w: i32, h: i32) -> Places {
+        let m = MARGIN;
+        let side = h * 3 / 10;
+        let vitals = Area::new(m, h - m - 6, side, 6);
+        let map = Area::new(m, vitals.y - 2 - side, side, side);
+        let column = (w / 4 + 24).min(170);
+        let right = w - m - column;
+        let dash = Area::new(w - m - 62, h - m - 26, 62, 26);
+        // The middle column, between the small map and the speed.
+        let (x0, x1) = (map.x + side + 4, dash.x - 4);
+        let tall = if h < 240 { 3 } else { 4 };
+        // As wide as fits evenly round the middle of the picture.
+        let half = (w / 2 - x0).min(x1 - w / 2);
+        let lines = Area::new(w / 2 - half, h - m - (tall * LINE + 3), 2 * half, tall * LINE + 3);
+        let prompt = Area::new(lines.x, lines.y - 16, lines.w, 14);
+        let bar = Area::new(lines.x, prompt.y - 14, lines.w, 12);
+        let reach = h * 22 / 180;
+        let aim = Area::new(w / 2 - reach, h / 2 - reach, 2 * reach, 2 * reach);
+        let notice = Area::new(m, 47, w - 2 * m, 21);
+        let tip = Area::new(m, notice.y + notice.h + 1, (aim.x - 2 * m).min(200), 44);
+        Places {
+            map,
+            vitals,
+            stars: Area::new(right, m, column, 10),
+            money: Area::new(right, m + 11, column, 10),
+            gun: Area::new(right, m + 22, column, 20),
+            goal: Area::new(m, m, (right - 2 * m).min(260), 42),
+            notice,
+            aim,
+            tip,
+            bar,
+            prompt,
+            lines,
+            dash,
+            flight: Area::new(dash.x, dash.y - 50, dash.w, 48),
+        }
+    }
+
+    pub fn all(&self) -> [(&'static str, Area); 14] {
+        [
+            ("map", self.map),
+            ("vitals", self.vitals),
+            ("stars", self.stars),
+            ("money", self.money),
+            ("gun", self.gun),
+            ("goal", self.goal),
+            ("notice", self.notice),
+            ("aim", self.aim),
+            ("tip", self.tip),
+            ("bar", self.bar),
+            ("prompt", self.prompt),
+            ("lines", self.lines),
+            ("dash", self.dash),
+            ("flight", self.flight),
+        ]
+    }
+}
+
+// ---- marks on the maps --------------------------------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Icon {
+    Mission,
+    Goal,
+    Shop,
+    Garage,
+    Police,
+    Enemy,
+    Car,
+    Air,
+    /// The player's own marker.
+    Marker,
+}
+pub const ICONS: [(Icon, &str); 9] = [
+    (Icon::Mission, "Mission"),
+    (Icon::Goal, "Goal"),
+    (Icon::Shop, "Shop"),
+    (Icon::Garage, "Garage"),
+    (Icon::Police, "Police"),
+    (Icon::Enemy, "Enemy"),
+    (Icon::Car, "Your car"),
+    (Icon::Air, "Aircraft"),
+    (Icon::Marker, "Marker"),
+];
+pub const ROUTE_GOAL: Ink = [250, 224, 138, 255];
+pub const ROUTE_MARKER: Ink = [200, 107, 255, 255];
+
+/// Drawn with its middle at the point.
+pub fn draw_icon(c: &mut Canvas, x: i32, y: i32, icon: Icon) {
+    let (rows, ink): ([&str; 7], Ink) = match icon {
+        Icon::Mission => (["ooooooo", "o#ooo#o", "o##o##o", "o#o#o#o", "o#ooo#o", "o#ooo#o", "ooooooo"], [239, 188, 101, 255]),
+        Icon::Goal => ([".ooooo.", "oo###oo", "o##o##o", "o#o#o#o", "o##o##o", "oo###oo", ".ooooo."], ROUTE_GOAL),
+        Icon::Shop => (["..ooo..", ".oo#oo.", ".o#o#o.", "o#####o", "o#####o", "o#####o", "ooooooo"], [143, 209, 106, 255]),
+        Icon::Garage => (["..ooo..", ".oo#oo.", "oo###oo", "o#####o", "o#ooo#o", "o#ooo#o", "ooooooo"], [242, 79, 208, 255]),
+        Icon::Police => (["ooooooo", "o#####o", "o#####o", "o##o##o", "oo###oo", ".oo#oo.", "..ooo.."], BLUE),
+        Icon::Enemy => ([".......", "..ooo..", ".o###o.", ".o###o.", ".o###o.", "..ooo..", "......."], [252, 80, 80, 255]),
+        Icon::Car => ([".ooooo.", ".o###o.", "o#ooo#o", "o#####o", "o#o#o#o", "o#####o", "ooo.ooo"], [79, 209, 255, 255]),
+        Icon::Air => (["..ooo..", "ooo#ooo", "o#####o", "ooo#ooo", ".oo#oo.", ".o###o.", ".ooooo."], [214, 226, 240, 255]),
+        Icon::Marker => (["...o...", "..o#o..", ".o###o.", "o##o##o", ".o###o.", "..o#o..", "...o..."], ROUTE_MARKER),
+    };
+    c.stamp(x - 3, y - 3, &rows, ink);
+}
+
+/// The player: an arrowhead turned to one of sixteen directions; 0 is up, then clockwise.
+pub fn draw_arrow(c: &mut Canvas, x: i32, y: i32, turn: u8) {
+    let (sin, cos) = (turn as f32 * std::f32::consts::TAU / 16.0).sin_cos();
+    let place = |a: f32, b: f32| (x as f32 + a * cos - b * sin, y as f32 + a * sin + b * cos);
+    let (tip, left, notch, right) = (place(0.0, -4.0), place(-3.0, 3.0), place(0.0, 1.5), place(3.0, 3.0));
+    for (ink, thick) in [(DARK, 3), (WHITE, 1)] {
+        for (a, b) in [(tip, left), (left, notch), (notch, right), (right, tip), (tip, notch)] {
+            c.line(a, b, thick, ink, |_, _| true);
+        }
+    }
+}
+
+/// Which of the sixteen directions `way` is on a map where `up` is up.
+pub fn sixteenth(way: Vec2, up: Vec2) -> u8 {
+    let right = Vec2::new(-up.y, up.x);
+    let angle = way.dot(right).atan2(way.dot(up));
+    (angle / std::f32::consts::TAU * 16.0).round().rem_euclid(16.0) as u8
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mark {
+    pub at: Vec2,
+    pub icon: Icon,
+    /// Stays at the rim when it is off the small map.
+    pub far: bool,
+}
+
+/// Where the police look for the player.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Search {
+    pub at: Vec2,
+    pub radius: f32,
+    pub ink: Ink,
+}
+
+/// The small map, already in dots, so that it compares equal until something moves by a dot.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SmallMap {
+    pub round: bool,
+    view: Flat,
+    arrow: u8,
+    marks: Vec<(i32, i32, Icon)>,
+    route: Vec<(i32, i32)>,
+    route_ink: Ink,
+    search: Option<(i32, i32, i32, Ink)>,
+    north: (i32, i32),
+}
+
+pub struct SmallMapInput<'a> {
+    pub at: Vec2,
+    /// Where the camera looks, and where the player faces.
+    pub look: Vec2,
+    pub face: Vec2,
+    /// Metres from the middle to the rim.
+    pub radius: f32,
+    pub round: bool,
+    pub turning: bool,
+    pub marks: &'a [Mark],
+    pub route: &'a mut dyn Iterator<Item = Vec2>,
+    pub route_ink: Ink,
+    pub search: Option<Search>,
+}
+
+/// Metres shown at walking pace, and with speed added: 52 to 94 as in the Unity game, or more to show a search.
+pub fn map_radius(speed: f32, at: Vec2, search: Option<Search>) -> f32 {
+    let near = 52.0 + (speed * 1.65).min(42.0);
+    search.map_or(near, |s| near.max((s.radius * 1.2).max(s.at.distance(at) + s.radius * 0.35).min(240.0)))
+}
+
+impl SmallMap {
+    pub fn new(place: Area, i: SmallMapInput) -> SmallMap {
+        let half = place.w as f32 / 2.0;
+        // Steps a little under one dot in place, turn and size.
+        let radius = (i.radius / 2.0).round() * 2.0;
+        let scale = half / radius;
+        let up = if i.turning && i.look.length_squared() > 1e-6 {
+            let step = 1.0 / half;
+            Vec2::from_angle((i.look.to_angle() / step).round() * step)
+        } else {
+            NORTH
+        };
+        let mid = (place.x as f32 + half, place.y as f32 + half);
+        let view = Flat { centre: (i.at * scale).round() / scale, mid, scale, up };
+        let rim = half - 4.0;
+        let round = |p: (f32, f32)| (p.0.round() as i32, p.1.round() as i32);
+        let pin = |p: (f32, f32)| {
+            let (x, y) = (p.0 - mid.0, p.1 - mid.1);
+            let far = if i.round { x.hypot(y) } else { x.abs().max(y.abs()) };
+            let k = if far > rim { rim / far } else { 1.0 };
+            (far > rim, (mid.0 + x * k, mid.1 + y * k))
+        };
+        let marks = i
+            .marks
+            .iter()
+            .filter_map(|m| {
+                let (out, p) = pin(view.dot(m.at));
+                (!out || m.far).then(|| (round(p).0, round(p).1, m.icon))
+            })
+            .collect();
+        let mut route = Vec::new();
+        let mut was_near = true;
+        for p in i.route {
+            // One point past the rim is enough.
+            let near = view.dot(p);
+            if !was_near {
+                break;
+            }
+            was_near = (near.0 - mid.0).hypot(near.1 - mid.1) < half * 2.5;
+            route.push(round(near));
+        }
+        let north = pin(view.dot(view.centre + NORTH * radius * 4.0)).1;
+        SmallMap {
+            round: i.round,
+            view,
+            arrow: sixteenth(i.face, up),
+            marks,
+            route,
+            route_ink: i.route_ink,
+            search: i.search.map(|s| {
+                let p = round(view.dot(s.at));
+                (p.0, p.1, (s.radius * scale) as i32, s.ink)
+            }),
+            north: round(north),
+        }
+    }
+
+    fn draw(&self, c: &mut Canvas, a: Area, city: &CityMap) {
+        let (cx, cy, half) = (a.x as f32 + a.w as f32 / 2.0, a.y as f32 + a.h as f32 / 2.0, a.w as f32 / 2.0);
+        let round = self.round;
+        // Squared, as this is asked for every dot.
+        let from_middle = move |x: i32, y: i32| (x as f32 + 0.5 - cx).powi(2) + (y as f32 + 0.5 - cy).powi(2);
+        let keep = move |x: i32, y: i32| a.holds(x, y) && (!round || from_middle(x, y) < (half - 0.6).powi(2));
+        city.draw(c, a, &self.view, keep);
+        if let Some((x, y, r, ink)) = self.search {
+            draw_search(c, (x as f32, y as f32), r as f32, ink, a, keep);
+        }
+        draw_route(c, &self.route, self.route_ink, keep);
+        if round {
+            for y in a.y..a.y + a.h {
+                for x in a.x..a.x + a.w {
+                    let d = from_middle(x, y);
+                    if d >= (half - 1.6).powi(2) && d < half * half {
+                        c.dot(x, y, DARK);
+                    }
+                }
+            }
+        } else {
+            c.frame(a, DARK);
+        }
+        let shown = |x: i32, y: i32| (x.clamp(a.x + 3, a.x + a.w - 4), y.clamp(a.y + 3, a.y + a.h - 4));
+        let (x, y) = shown(self.north.0, self.north.1);
+        c.text(x - 2, y - 3, "N", 1, WHITE);
+        for (x, y, icon) in &self.marks {
+            let (x, y) = shown(*x, *y);
+            draw_icon(c, x, y, *icon);
+        }
+        draw_arrow(c, cx as i32, cy as i32, self.arrow);
+    }
+}
+
+/// The ring the police search, lightly filled.
+pub fn draw_search(c: &mut Canvas, (x, y): (f32, f32), r: f32, ink: Ink, a: Area, keep: impl Fn(i32, i32) -> bool) {
+    let span = |v: f32, reach: f32, from: i32, long: i32| {
+        ((v - reach).ceil().max(from as f32) as i32, (v + reach).min((from + long - 1) as f32) as i32)
+    };
+    let (top, bottom) = span(y, r, a.y, a.h);
+    for j in top..=bottom {
+        let across = |r: f32| (r * r - (j as f32 - y).powi(2)).max(0.0).sqrt();
+        let (outer, inner) = (across(r), across((r - 1.5).max(0.0)));
+        let (left, right) = span(x, outer, a.x, a.w);
+        for i in (left..=right).filter(|&i| keep(i, j)) {
+            let cover = if (i as f32 - x).abs() >= inner { 220 } else { 60 };
+            c.dot(i, j, [ink[0], ink[1], ink[2], cover]);
+        }
+    }
+}
+
+pub fn draw_route(c: &mut Canvas, route: &[(i32, i32)], ink: Ink, keep: impl Fn(i32, i32) -> bool + Copy) {
+    for (ink, thick) in [(DARK, 4), (ink, 2)] {
+        for w in route.windows(2) {
+            let f = |p: (i32, i32)| (p.0 as f32, p.1 as f32);
+            c.line(f(w[0]), f(w[1]), thick, ink, keep);
+        }
+    }
+}
+
+// ---- the parts ----------------------------------------------------------------------------------------------------------
+
+/// Bars in dots of a hundred.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Vitals {
+    pub health: u8,
+    pub armour: u8,
+    pub flash: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Stars {
+    pub lit: u8,
+    /// The lit ones are hidden for this moment, or grey for a player who wants no blinking.
+    pub dark: bool,
+    pub grey: bool,
+    /// How sure the police are that it is you, 0 to 11; `None` hides the eye.
+    pub eye: Option<u8>,
+    pub seen: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Money {
+    pub cash: String,
+    /// `+$115` for a moment after a change.
+    pub change: String,
+    pub gain: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Gun {
+    pub name: String,
+    pub count: String,
+    pub warn: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GoalShown {
+    pub text: String,
+    pub time: String,
+    pub hurry: bool,
+    pub count: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NoticeShown {
+    pub text: String,
+    pub big: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LineShown {
+    pub who: String,
+    pub text: String,
+}
+
+/// A named bar in the middle, such as a witness's call or struggling out of cuffs.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BarShown {
+    pub text: String,
+    /// 0 to 100.
+    pub fill: u8,
+    pub good: bool,
+}
+
+/// The instruments of an aircraft, in the steps that are drawn.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FlightShown {
+    pub height: i32,
+    /// Tenths of a metre a second.
+    pub climb: i32,
+    /// Degrees from north.
+    pub heading: u16,
+    /// Dots of the bar, 0 to 58.
+    pub power: Option<u8>,
+    pub word: &'static str,
+    pub alarm: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Dash {
+    pub speed: u32,
+    pub gear: char,
+    /// How whole the car is, 0 to 100.
+    pub shape: u8,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TipShown {
+    pub title: String,
+    pub text: String,
+    pub hint: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Aim {
+    /// How far the crosshair's lines stand apart in dots; `None` hides it.
+    pub gap: Option<i32>,
+    pub hit: bool,
+    pub kill: bool,
+    /// Where pain came from: one of sixteen directions round the middle, 0 is ahead; and strength 1 to 3.
+    pub hurt: Vec<(u8, u8)>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Shown {
+    pub map: Option<SmallMap>,
+    pub vitals: Option<Vitals>,
+    pub stars: Stars,
+    pub money: Money,
+    pub gun: Gun,
+    pub goal: GoalShown,
+    pub notice: NoticeShown,
+    pub aim: Aim,
+    pub tip: TipShown,
+    pub bar: Option<BarShown>,
+    pub prompt: String,
+    pub line: LineShown,
+    pub dash: Option<Dash>,
+    pub flight: Option<FlightShown>,
+}
+
+const STAR: [&str; 9] =
+    ["...ooo...", "..oo#oo..", "ooo###ooo", "o#######o", "oo#####oo", ".oo###oo.", ".o##o##o.", "oo#ooo#oo", "ooo...ooo"];
+const EYE: [&str; 9] = [
+    "....ooooooo....",
+    "..ooo#####ooo..",
+    "ooo##ooooo##ooo",
+    "o##ooooooooo##o",
+    "o#ooooooooooo#o",
+    "o##ooooooooo##o",
+    "ooo##ooooo##ooo",
+    "..ooo#####ooo..",
+    "....ooooooo....",
+];
+
+fn draw_vitals(c: &mut Canvas, a: Area, v: &Vitals) {
+    c.rect(a, DARK);
+    let long = (a.w - 3) * 3 / 5;
+    let bar = |c: &mut Canvas, x: i32, w: i32, part: u8, ink: Ink| {
+        c.rect(Area::new(x, a.y + 1, w, a.h - 2), [44, 48, 58, 255]);
+        // Something left always shows.
+        let fill = if part == 0 { 0 } else { (w * part as i32 / 100).max(1) };
+        c.rect(Area::new(x, a.y + 1, fill, a.h - 2), ink);
+        c.rect(Area::new(x, a.y + 1, fill, 1), [255, 255, 255, 60]);
+    };
+    let health = if v.flash {
+        WHITE
+    } else if v.health <= 25 {
+        RED
+    } else {
+        GREEN
+    };
+    bar(c, a.x + 1, long, v.health, health);
+    bar(c, a.x + 2 + long, a.w - 3 - long, v.armour, BLUE);
+}
+
+fn draw_stars(c: &mut Canvas, a: Area, s: &Stars) {
+    if s.lit > 0 {
+        for i in 0..5 {
+            let ink = match (i < s.lit as i32 && !s.dark, s.grey) {
+                (true, false) => AMBER,
+                (true, true) => DIM,
+                _ => [52, 56, 68, 255],
+            };
+            c.stamp(a.x + a.w - 9 * (5 - i), a.y, &STAR, ink);
+        }
+    }
+    if let Some(fill) = s.eye {
+        let (x, y) = (a.x + a.w - 45 - 18, a.y);
+        let ink = if s.seen { RED } else { WHITE };
+        c.stamp(x, y, &EYE, ink);
+        // Fills from left to right inside the lids, round a dark pupil.
+        for (row, (from, to)) in [(2, (5, 10)), (3, (3, 12)), (4, (2, 13)), (5, (3, 12)), (6, (5, 10))] {
+            for i in from..to.min(2 + fill as i32) {
+                if !(6..9).contains(&i) || !(3..6).contains(&row) {
+                    c.dot(x + i, y + row, if s.seen { RED } else { AMBER });
+                }
+            }
+        }
+        c.rect(Area::new(x + 7, y + 4, 1, 1), ink);
+    }
+}
+
+fn draw_money(c: &mut Canvas, a: Area, m: &Money) {
+    if m.cash.is_empty() {
+        return;
+    }
+    let right = a.x + a.w - 1;
+    c.edged_right(right, a.y + 1, &m.cash, 1, WHITE);
+    let room = a.w - width(&m.cash) - 9;
+    if !m.change.is_empty() && width(&m.change) <= room {
+        c.edged_right(right - width(&m.cash) - 6, a.y + 1, &m.change, 1, if m.gain { GREEN } else { RED });
+    }
+}
+
+fn draw_gun(c: &mut Canvas, a: Area, g: &Gun) {
+    if g.name.is_empty() {
+        return;
+    }
+    let right = a.x + a.w - 1;
+    c.edged_right(right, a.y + 1, &cut(&g.name, a.w - 2), 1, DIM);
+    c.edged_right(right, a.y + 11, &g.count, 1, if g.warn { RED } else { WHITE });
+}
+
+fn draw_goal(c: &mut Canvas, a: Area, g: &GoalShown) {
+    let mut y = a.y + 1;
+    if !g.text.is_empty() {
+        let mut lines = wrap(&g.text, a.w - 2);
+        if lines.len() > 3 {
+            let rest = lines.split_off(2).join(" ");
+            // Too long to be cut by its width alone: the third line takes what fits.
+            lines.push(cut(&(rest + "…"), a.w - 2));
+        }
+        for line in lines {
+            c.edged(a.x + 1, y, &line, 1, AMBER);
+            y += LINE;
+        }
+    }
+    let mut x = a.x + 1;
+    if !g.time.is_empty() {
+        c.edged(x, y, &g.time, 1, if g.hurry { RED } else { WHITE });
+        x += width(&g.time) + 10;
+    }
+    if !g.count.is_empty() {
+        c.edged(x, y, &g.count, 1, WHITE);
+    }
+}
+
+fn draw_notice(c: &mut Canvas, a: Area, n: &NoticeShown) {
+    if n.text.is_empty() {
+        return;
+    }
+    let mid = a.x + a.w / 2;
+    if n.big && width(&n.text) * 2 + 4 <= a.w {
+        c.edged_mid(mid, a.y + 2, &n.text, 2, AMBER);
+        return;
+    }
+    let mut lines = wrap(&n.text, a.w - 2);
+    if lines.len() > 2 {
+        let rest = lines.split_off(1).join(" ");
+        lines.push(cut(&rest, a.w - 2));
+    }
+    for (i, line) in lines.iter().enumerate() {
+        c.edged_mid(mid, a.y + 1 + i as i32 * LINE, line, 1, if n.big { AMBER } else { WHITE });
+    }
+}
+
+fn draw_aim(c: &mut Canvas, a: Area, s: &Aim) {
+    let (x, y) = (a.x + a.w / 2, a.y + a.h / 2);
+    if let Some(gap) = s.gap {
+        let gap = gap.clamp(2, a.w / 2 - 12);
+        for (grow, ink) in [(1, DARK), (0, WHITE)] {
+            let mut bar = |x: i32, y: i32, w: i32, h: i32| c.rect(Area::new(x - grow, y - grow, w + 2 * grow, h + 2 * grow), ink);
+            bar(x, y, 1, 1);
+            bar(x - gap - 4, y, 4, 1);
+            bar(x + gap + 1, y, 4, 1);
+            bar(x, y - gap - 4, 1, 4);
+            bar(x, y + gap + 1, 1, 4);
+        }
+    }
+    if s.hit {
+        for (grow, ink) in [(1, DARK), (0, if s.kill { RED } else { WHITE })] {
+            for i in 3..7 {
+                for (sx, sy) in [(1, 1), (1, -1), (-1, 1), (-1, -1)] {
+                    c.rect(Area::new(x + sx * i - grow, y + sy * i - grow, 1 + 2 * grow, 1 + 2 * grow), ink);
+                }
+            }
+        }
+    }
+    let rim = a.w as f32 / 2.0;
+    for (turn, strength) in &s.hurt {
+        let middle = *turn as f32 * std::f32::consts::TAU / 16.0;
+        for j in a.y..a.y + a.h {
+            for i in a.x..a.x + a.w {
+                let (dx, dy) = ((i - x) as f32 + 0.5, (j - y) as f32 + 0.5);
+                let d = dx.hypot(dy);
+                if d < rim - 0.5 && d > rim - 4.5 {
+                    let off = (dx.atan2(-dy) - middle + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+                    if off.abs() < 0.42 {
+                        c.dot(i, j, [235, 50, 40, 70 * *strength + 40]);
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn draw_tip(c: &mut Canvas, a: Area, t: &TipShown) {
+    if t.text.is_empty() {
+        return;
+    }
+    let body = wrap(&t.text, a.w - 7);
+    // On the smallest picture the hint goes into the heading's line, or is left out.
+    let own_line = 13 + (body.len() as i32 + 1) * LINE <= a.h;
+    let shown = ((a.h - 13) / LINE).min(body.len() as i32);
+    let h = 13 + (shown + own_line as i32) * LINE;
+    c.rect(Area::new(a.x, a.y, a.w, h), PANEL);
+    c.rect(Area::new(a.x, a.y, 1, h), AMBER);
+    c.text(a.x + 4, a.y + 3, &t.title, 1, AMBER);
+    if !own_line && width(&t.title) + width(&t.hint) + 14 <= a.w {
+        c.text(a.x + a.w - 3 - width(&t.hint), a.y + 3, &t.hint, 1, FAINT);
+    }
+    for (i, line) in body.iter().take(shown as usize).enumerate() {
+        c.text(a.x + 4, a.y + 13 + i as i32 * LINE, line, 1, WHITE);
+    }
+    if own_line {
+        c.text(a.x + 4, a.y + 13 + shown * LINE, &t.hint, 1, FAINT);
+    }
+}
+
+fn draw_bar(c: &mut Canvas, a: Area, b: &BarShown) {
+    let w = a.w.min(150);
+    let a = Area::new(a.x + (a.w - w) / 2, a.y, w, a.h);
+    c.rect(a, PANEL);
+    let ink = if b.good { [58, 138, 74, 255] } else { [170, 62, 40, 255] };
+    c.rect(Area::new(a.x + 1, a.y + 1, (a.w - 2) * b.fill.min(100) as i32 / 100, a.h - 2), ink);
+    c.frame(a, DARK);
+    let text = cut(&b.text, a.w - 6);
+    c.text(a.x + (a.w - width(&text)) / 2, a.y + 3, &text, 1, WHITE);
+}
+
+fn draw_prompt(c: &mut Canvas, a: Area, text: &str) {
+    if text.is_empty() {
+        return;
+    }
+    let text = cut(text, a.w - 8);
+    let w = width(&text) + 8;
+    let x = a.x + (a.w - w) / 2;
+    c.rect(Area::new(x, a.y, w, a.h), PANEL);
+    c.text(x + 4, a.y + 4, &text, 1, WHITE);
+}
+
+fn draw_line(c: &mut Canvas, a: Area, l: &LineShown) {
+    if l.text.is_empty() {
+        return;
+    }
+    let most = ((a.h - 3) / LINE) as usize;
+    let who = if l.who.is_empty() { String::new() } else { format!("{}: ", l.who) };
+    let mut lines = wrap(&format!("{who}{}", l.text), a.w - 8);
+    if lines.len() > most {
+        let rest = lines.split_off(most - 1).join(" ");
+        lines.push(cut(&rest, a.w - 8));
+    }
+    let w = lines.iter().map(|l| width(l)).max().unwrap_or(0) + 8;
+    let h = lines.len() as i32 * LINE + 3;
+    let (x, y) = (a.x + (a.w - w) / 2, a.y + a.h - h);
+    c.rect(Area::new(x, y, w, h), PANEL);
+    for (i, line) in lines.iter().enumerate() {
+        let (at, y) = (a.x + (a.w - width(line)) / 2, y + 2 + i as i32 * LINE);
+        c.text(at, y, line, 1, WHITE);
+        let name = who.trim_end();
+        if i == 0 && !name.is_empty() && line.starts_with(name) {
+            c.text(at, y, name, 1, AMBER);
+        }
+    }
+}
+
+fn draw_dash(c: &mut Canvas, a: Area, d: &Dash) {
+    let speed = d.speed.min(999).to_string();
+    c.edged_right(a.x + a.w - 27, a.y + 4, &speed, 2, WHITE);
+    c.edged(a.x + a.w - 24, a.y + 1, &d.gear.to_string(), 1, AMBER);
+    c.edged(a.x + a.w - 24, a.y + 11, "km/h", 1, DIM);
+    // The car's shape, once it has a scratch.
+    if d.shape < 100 {
+        let bar = Area::new(a.x + 1, a.y + a.h - 4, a.w - 2, 3);
+        c.rect(bar, DARK);
+        let ink = if d.shape < 30 { RED } else { AMBER };
+        c.rect(Area::new(bar.x + 1, bar.y + 1, ((bar.w - 2) * d.shape as i32 / 100).max(1), 1), ink);
+    }
+}
+
+fn draw_flight(c: &mut Canvas, a: Area, f: &FlightShown) {
+    let right = a.x + a.w - 2;
+    let mut row = |i: i32, name: &str, value: &str, ink: Ink| {
+        c.edged(a.x + 2, a.y + 1 + i * LINE, name, 1, DIM);
+        c.edged_right(right, a.y + 1 + i * LINE, value, 1, ink);
+    };
+    if f.word.is_empty() {
+        row(0, "HDG", &format!("{:03}", f.heading), WHITE);
+    } else {
+        row(0, "", f.word, if f.alarm { RED } else { AMBER });
+    }
+    row(1, "ALT", &format!("{} m", f.height), WHITE);
+    let sinks = f.climb < -60 && f.height < 40;
+    row(2, "V/S", &format!("{:+.1}", f.climb as f32 / 10.0), if sinks { RED } else { WHITE });
+    if let Some(power) = f.power {
+        row(3, "PWR", "", WHITE);
+        let bar = Area::new(a.x + 1, a.y + a.h - 6, a.w - 2, 4);
+        c.rect(bar, DARK);
+        c.rect(Area::new(bar.x + 1, bar.y + 1, (power as i32).min(bar.w - 2), 2), AMBER);
+    }
+}
+
+/// Redraws the parts that differ from `last`; with no `last` it wipes the picture and draws all of them. Returns how many.
+pub fn draw(c: &mut Canvas, city: &CityMap, now: &Shown, last: Option<&Shown>) -> usize {
+    let p = Places::of(c.width as i32, c.height as i32);
+    if last.is_none() {
+        c.wipe(c.whole());
+    }
+    let mut drawn = 0;
+    macro_rules! part {
+        ($field:ident, $area:expr, |$value:ident| $draw:expr) => {
+            if last.is_none_or(|l| l.$field != now.$field) {
+                // What a part draws outside its own place would stay there when the part goes.
+                c.within = Some($area);
+                c.wipe($area);
+                drawn += 1;
+                let $value = &now.$field;
+                $draw;
+                c.within = None;
+            }
+        };
+    }
+    part!(map, p.map, |v| if let Some(v) = v {
+        v.draw(c, p.map, city)
+    });
+    part!(vitals, p.vitals, |v| if let Some(v) = v {
+        draw_vitals(c, p.vitals, v)
+    });
+    part!(stars, p.stars, |v| draw_stars(c, p.stars, v));
+    part!(money, p.money, |v| draw_money(c, p.money, v));
+    part!(gun, p.gun, |v| draw_gun(c, p.gun, v));
+    part!(goal, p.goal, |v| draw_goal(c, p.goal, v));
+    part!(notice, p.notice, |v| draw_notice(c, p.notice, v));
+    part!(aim, p.aim, |v| draw_aim(c, p.aim, v));
+    part!(tip, p.tip, |v| draw_tip(c, p.tip, v));
+    part!(bar, p.bar, |v| if let Some(v) = v {
+        draw_bar(c, p.bar, v)
+    });
+    part!(prompt, p.prompt, |v| draw_prompt(c, p.prompt, v));
+    part!(line, p.lines, |v| draw_line(c, p.lines, v));
+    part!(dash, p.dash, |v| if let Some(v) = v {
+        draw_dash(c, p.dash, v)
+    });
+    part!(flight, p.flight, |v| if let Some(v) = v {
+        draw_flight(c, p.flight, v)
+    });
+    drawn
+}
+
+/// `$12,345`, with a minus in front of a debt.
+pub fn dollars(amount: i64) -> String {
+    let figures = amount.unsigned_abs().to_string();
+    let mut out = String::from(if amount < 0 { "-$" } else { "$" });
+    for (i, c) in figures.chars().enumerate() {
+        if i > 0 && (figures.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// `1:05`.
+pub fn clock(seconds: f32) -> String {
+    let s = seconds.max(0.0).ceil() as u32;
+    format!("{}:{:02}", s / 60, s % 60)
+}

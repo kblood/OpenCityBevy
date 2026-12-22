@@ -1,0 +1,284 @@
+//! The cab the player rings for, and the fire truck that comes to burning cars by itself.
+
+use super::{
+    Desk,
+    cast::{Job, NewCar, NewPerson},
+    colour,
+    stage::{Hero, Stage},
+    work::hose,
+};
+use crate::{
+    emergency::{Service, beside},
+    fire::{self, ENTER, Event, PACE},
+    map::{heading, length},
+    taxi::cab_price,
+};
+use bevy::prelude::*;
+use oc_contract::*;
+
+pub struct Cab {
+    to: Vec2,
+    name: String,
+    price: i64,
+    /// Where it comes to.
+    meet: Vec2,
+    stage: Stand,
+}
+enum Stand {
+    Coming {
+        since: f64,
+    },
+    Waiting {
+        since: f64,
+    },
+    Riding {
+        from: f64,
+    },
+    /// There; the player is let out.
+    There {
+        since: f64,
+        asked: bool,
+    },
+}
+
+const COMES: f64 = 120.0;
+const WAITS: f64 = 75.0;
+/// So near the cab's side one can get in.
+const REACH: f32 = 4.5;
+
+/// Where a cab takes people, and the price from here.
+pub fn stops(desk: &Desk, hero: &Hero) -> Vec<(String, i64)> {
+    let here = desk.map.nearest_lane(hero.at(), None);
+    let price = |anchor: &str| {
+        let to = desk.map.nearest_lane(desk.map.anchors.get(anchor)?.at(), None)?;
+        Some(cab_price(desk.map.road(here?, to).map(|l| length(&l))?))
+    };
+    desk.jobs.cab.stops.iter().filter_map(|(name, anchor)| Some((name.clone(), price(anchor)?))).collect()
+}
+
+pub fn call(desk: &mut Desk, st: &mut Stage, hero: &Hero, n: usize) {
+    let Some((name, price)) = desk.stops.get(n).cloned() else { return };
+    let Some((_, anchor)) = desk.jobs.cab.stops.iter().find(|(s, _)| *s == name) else { return };
+    let to = desk.map.nearest_lane(desk.map.anchors[anchor].at(), None).map(|s| beside(&s));
+    let meet = desk.map.nearest_lane(hero.at(), None).map(|s| s.at);
+    let from = desk.map.out_of_sight(hero.at(), 70.0, 220.0, 110.0, |p| st.sees(p) || st.car_near(p, 7.0));
+    let (Some(to), Some(meet), Some(from)) = (to, meet, from) else {
+        st.tell("No cab is free.", false);
+        return;
+    };
+    desk.troupe.dismiss(Job::Cab, st.now());
+    let firm = &desk.jobs.cab;
+    let (at, yaw) = (from.at, heading(from.way));
+    let new = NewCar { id: "cab", model: &firm.model, paint: colour(&firm.paint), keeper: Keeper::Civilian, at, yaw, motion: Motion::Free };
+    let cab = desk.troupe.car(Job::Cab, new, st);
+    let seed = 6000 + (st.now() as u32) % 97;
+    desk.troupe.person(Job::Cab, NewPerson { id: "cabbie", role: Role::Story, seed, at, height: None, yaw, weapon: None }, st);
+    desk.troupe.list.last_mut().expect("just made").seat = Some((cab, 0));
+    st.tell(format!("{}: a cab is on its way", firm.name), false);
+    desk.cab = Some(Cab { to, name, price, meet, stage: Stand::Coming { since: st.now() } });
+}
+
+pub fn send_away(desk: &mut Desk, st: &mut Stage) {
+    if desk.cab.take().is_some() {
+        desk.troupe.dismiss(Job::Cab, st.now());
+    }
+}
+
+fn off(desk: &mut Desk, st: &mut Stage, why: &str) {
+    if !why.is_empty() {
+        st.tell(why, false);
+    }
+    desk.troupe.dismiss(Job::Cab, st.now());
+}
+
+pub fn cab(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
+    let Some(mut cab) = desk.cab.take() else { return };
+    let now = st.now();
+    let Some((car, there)) = desk.troupe.get(Job::Cab, "cab").map(|e| (e.entity, e.there)) else {
+        return off(desk, st, "The cab does not come.");
+    };
+    let driver = desk.troupe.get(Job::Cab, "cabbie").map(|e| e.entity);
+    if !there || driver.is_none_or(|d| st.at(d).is_none()) {
+        desk.cab = Some(cab);
+        return;
+    }
+    let at = st.at(car).unwrap_or(cab.meet);
+    let sits = hero.car == Some(car);
+    // Stolen, wrecked, or the driver has seen enough.
+    if hero.wheel() == Some(car) || st.shape(car) <= 0.0 || driver.is_some_and(|d| st.is_dead(d)) {
+        return off(desk, st, "");
+    }
+    if st.wanted.stars > 0 && !sits {
+        return off(desk, st, "The cab turned round when it saw the police.");
+    }
+    if hero.dead {
+        return off(desk, st, "");
+    }
+    let Desk { map, troupe, .. } = desk;
+    let Some(e) = troupe.get_mut(Job::Cab, "cab") else { return };
+    let seated = driver.is_some_and(|d| e.has_driver(st, d));
+
+    match cab.stage {
+        Stand::Coming { since } => {
+            // The player walks on: so does the meeting place.
+            if hero.off(cab.meet) > 45.0
+                && let Some(spot) = map.nearest_lane(hero.at(), None)
+            {
+                cab.meet = spot.at;
+            }
+            let arrived = seated && e.drive(st, map, cab.meet, 1.0, true);
+            st.blip("cab", at, BlipIcon::Car, true);
+            if arrived {
+                cab.stage = Stand::Waiting { since: now };
+                st.play_at("horn", at);
+                st.tell("Your cab is here", false);
+            } else if now - since > COMES {
+                return off(desk, st, "The cab got stuck in traffic.");
+            }
+        }
+        Stand::Waiting { since } => {
+            e.brake(st);
+            e.lights(st, false, 1);
+            st.blip("cab", at, BlipIcon::Car, true);
+            if sits {
+                cab.stage = Stand::Riding { from: now };
+                e.lights(st, false, 0);
+                let line = format!("{}, right away.", cab.name);
+                st.speak("Driver", &line);
+            } else if hero.car.is_none() && hero.off(at) < REACH {
+                // Above core's "get in", which would steal it.
+                if st.offer(24, &format!("Ride to {} - ${}", cab.name, cab.price)) {
+                    if st.wallet.cash < cab.price {
+                        return off(desk, st, "You cannot pay for that.");
+                    }
+                    st.get_in.write(GetIn { who: hero.id, car, seat: 2, force: false });
+                }
+            } else if now - since > WAITS {
+                return off(desk, st, "The cab did not wait any longer.");
+            }
+        }
+        Stand::Riding { from } => {
+            if !sits {
+                // Out on the way: half the ride was driven, and all of it is not worth an argument.
+                st.give(-(cab.price / 2), "Cab fare");
+                return off(desk, st, "");
+            }
+            let mut arrived = seated && e.drive(st, map, cab.to, 1.1, true);
+            st.mark(cab.to, 4.0);
+            if !arrived && now - from > 2.0 && st.offer(24, "Skip the ride") {
+                let yaw = map.nearest_lane(cab.to, None).map_or(0.0, |s| heading(s.way));
+                let place = st.ground(cab.to);
+                st.teleport.write(Teleport { who: car, at: place, yaw });
+                arrived = true;
+            }
+            if arrived {
+                e.brake(st);
+                st.give(-cab.price, "Cab fare");
+                st.tell(format!("{} - ${}", cab.name, cab.price), false);
+                cab.stage = Stand::There { since: now, asked: false };
+            }
+        }
+        Stand::There { since, asked } => {
+            e.brake(st);
+            if !sits || now - since > 5.0 {
+                return off(desk, st, "");
+            }
+            if !asked && now - since > 0.3 {
+                st.get_out.write(GetOut { who: hero.id, dive: false });
+                cab.stage = Stand::There { since, asked: true };
+            }
+        }
+    }
+    desk.cab = Some(cab);
+}
+
+// ---- the fire service ---------------------------------------------------------------------------------------------------
+
+/// Fires farther from the player than this burn alone.
+const SEEN: f32 = 160.0;
+
+pub fn fire(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
+    // The player's own fire run needs no other truck.
+    let ours: Vec<Entity> =
+        desk.troupe.list.iter().filter(|e| e.car && (e.id == "burning" || e.job == Job::Fire)).map(|e| e.entity).collect();
+    let alight = |e: Entity| st.vehicles.get(e).is_ok_and(|v| v.on_fire) && !ours.contains(&e);
+    let goal = desk.fire.at;
+    let busy = desk.fire.stage != fire::Stage::Idle;
+    let burning = st
+        .vehicles_at()
+        .filter(|(e, at)| alight(*e) && hero.off(*at) < SEEN)
+        // One that is being dealt with stays the one.
+        .min_by(|a, b| if busy { a.1.distance(goal).total_cmp(&b.1.distance(goal)) } else { hero.off(a.1).total_cmp(&hero.off(b.1)) });
+
+    let truck = desk.troupe.get(Job::Fire, "truck").map(|e| (e.entity, e.there));
+    let pose = truck.filter(|(e, _)| st.shape(*e) > 0.0 && hero.wheel() != Some(*e)).and_then(|(e, _)| st.pose(e));
+    let sight = fire::Sight {
+        dt: st.dt(),
+        burning: burning.map(|b| b.1),
+        truck: pose.map(|p| (p.at, p.speed)),
+        unseen: pose.is_none_or(|p| hero.off(p.at) > 60.0 && !st.sees(p.at)),
+    };
+    match desk.fire.step(sight) {
+        Some(Event::Send(to)) => {
+            let from = desk.map.out_of_sight(to, ENTER.0, ENTER.1, ENTER.2, |p| st.sees(p) || st.car_near(p, 9.0));
+            let look = desk.jobs.depots.iter().find(|d| d.service == Service::Fire).map(|d| (d.model.clone(), colour(&d.paint)));
+            let (Some(from), Some((model, paint))) = (from, look) else { return };
+            let (at, yaw) = (from.at, heading(from.way));
+            let new = NewCar { id: "truck", model: &model, paint, keeper: Keeper::Civilian, at, yaw, motion: Motion::Free };
+            let truck = desk.troupe.car(Job::Fire, new, st);
+            for (n, id) in ["driver", "mate"].into_iter().enumerate() {
+                let new = NewPerson { id, role: Role::Firefighter, seed: 7000 + n as u32, at, height: None, yaw, weapon: None };
+                desk.troupe.person(Job::Fire, new, st);
+                desk.troupe.list.last_mut().expect("just made").seat = Some((truck, n as u8));
+            }
+        }
+        Some(Event::Water(_)) => {
+            if let (Some((truck, _)), Some((wreck, _))) = (truck, burning) {
+                // A puff at a time.
+                let puff = |t: f64| (t / 0.12).floor();
+                if puff(st.now()) != puff(st.now() - f64::from(st.dt())) {
+                    hose(st, truck, wreck, 0.12);
+                }
+            }
+        }
+        Some(Event::Leave) => {
+            if let Some(e) = desk.troupe.get_mut(Job::Fire, "truck") {
+                e.forget_way();
+                e.lights(st, false, 0);
+            }
+        }
+        Some(Event::Gone) => desk.troupe.dismiss(Job::Fire, st.now()),
+        None => {}
+    }
+
+    let (stage, place) = (desk.fire.stage, desk.fire.at);
+    let driver = desk.troupe.get(Job::Fire, "driver").map(|e| e.entity);
+    let Desk { map, troupe, .. } = desk;
+    let Some(e) = troupe.get_mut(Job::Fire, "truck").filter(|e| e.there) else { return };
+    if !driver.is_some_and(|d| e.has_driver(st, d)) {
+        return;
+    }
+    match stage {
+        fire::Stage::Responding => {
+            e.lights(st, true, 0);
+            // It stops short of the fire, not in it.
+            let near = st.at(e.entity).is_some_and(|p| p.distance(place) < 13.0);
+            if near {
+                e.brake(st);
+            } else {
+                e.drive(st, map, place, PACE, true);
+            }
+        }
+        fire::Stage::OnScene => {
+            e.brake(st);
+            e.lights(st, false, 2);
+        }
+        fire::Stage::Leaving => {
+            // Anywhere far off will do; it is gone before it gets there.
+            if let Some(home) = map.anchors.get("bus-stop-2").map(|a| a.at()) {
+                e.drive(st, map, home, 1.0, false);
+            }
+        }
+        _ => {}
+    }
+}

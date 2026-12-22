@@ -1,0 +1,548 @@
+//! Everybody and every car this crate has in the city: how they come, how they walk and drive, and how they go again.
+
+use super::{
+    Heard, MISSIONS, flat,
+    stage::{Hero, Stage},
+};
+use crate::{
+    drive::{Driver, Feet, HUNT_GONE, HUNT_PACE, HUNT_REPLAN, Hunt, kerb, sail},
+    map::{Map, forward, heading, left, turn},
+    sea,
+};
+use bevy::prelude::*;
+use oc_contract::*;
+
+/// What somebody is here for. A job's people and cars leave together.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Job {
+    Story,
+    Work,
+    Depot,
+    Cab,
+    Fire,
+}
+
+/// Where cars go that somebody else sits in when their job is over: core keeps what is used and removes what nobody sees.
+const CORE: &str = "core";
+/// A body that has not appeared after this long never will.
+const PATIENCE: f64 = 8.0;
+/// Longer than anybody needs to get in, also past a driver who fights.
+const GRIP: f64 = 8.0;
+const WALK: f32 = 1.35;
+
+pub struct Extra {
+    pub entity: Entity,
+    pub job: Job,
+    /// The name in the mission file.
+    pub id: String,
+    pub car: bool,
+    /// It goes on water, straight at its aim.
+    pub boat: bool,
+    /// A boat or an aircraft that was here before us and stays afterwards, and whose it was.
+    borrowed: Option<Keeper>,
+    since: f64,
+    /// It has a body.
+    pub there: bool,
+    leaving: Option<f64>,
+    /// The player got in, so core owns it until we ask for it back.
+    taken: Option<f64>,
+    /// Core has had it since then, and nobody sits in it yet.
+    gripped: Option<f64>,
+    asked: f64,
+
+    weapon: Option<String>,
+    /// Where they are to sit.
+    pub seat: Option<(Entity, u8)>,
+    pub yaw: f32,
+    pub alarmed: bool,
+    pub fleeing: bool,
+    /// Which place of a list they are going to.
+    pub leg: usize,
+    /// How long they have stood at it.
+    pub pause: f32,
+    path: Vec<Vec2>,
+    path_to: Vec2,
+    stood: f32,
+    side: f32,
+
+    pub driver: Driver,
+    drive_to: Vec2,
+    limit: f32,
+    hunt: Hunt,
+}
+
+#[derive(Default)]
+pub struct Troupe {
+    pub list: Vec<Extra>,
+}
+
+pub struct NewPerson<'a> {
+    pub id: &'a str,
+    pub role: Role,
+    pub seed: u32,
+    pub at: Vec2,
+    /// How high they stand, when that is not the street.
+    pub height: Option<f32>,
+    pub yaw: f32,
+    pub weapon: Option<&'a str>,
+}
+pub struct NewCar<'a> {
+    pub id: &'a str,
+    pub model: &'a str,
+    pub paint: u32,
+    pub keeper: Keeper,
+    pub at: Vec2,
+    pub yaw: f32,
+    pub motion: Motion,
+}
+
+impl Troupe {
+    pub fn person(&mut self, job: Job, new: NewPerson, st: &mut Stage) -> Entity {
+        let entity = st.commands.spawn_empty().id();
+        let mut at = st.ground(new.at);
+        at.y = new.height.unwrap_or(at.y);
+        st.make_person.write(MakePerson { entity, owner: MISSIONS, role: new.role, seed: new.seed, at, yaw: new.yaw });
+        let mut extra = Extra::new(entity, job, new.id, false, new.yaw, st.now());
+        extra.weapon = new.weapon.map(Into::into);
+        self.list.push(extra);
+        entity
+    }
+
+    pub fn car(&mut self, job: Job, new: NewCar, st: &mut Stage) -> Entity {
+        let craft = sea::is_boat(new.model) || sea::is_aircraft(new.model);
+        if let Some(entity) = craft.then(|| st.free_craft(new.model, new.at)).flatten() {
+            // One that lies or stands there already. If it is somewhere else it is brought.
+            let whose = st.vehicles.get_mut(entity).map(|mut v| std::mem::replace(&mut v.keeper, Keeper::Story)).ok();
+            if st.at(entity).is_none_or(|p| p.distance(new.at) > 6.0) {
+                let at = st.ground(new.at);
+                st.teleport.write(Teleport { who: entity, at, yaw: new.yaw });
+            }
+            let mut extra = Extra::new(entity, job, new.id, true, new.yaw, st.now());
+            (extra.borrowed, extra.boat) = (whose, sea::is_boat(new.model));
+            self.list.push(extra);
+            return entity;
+        }
+        let entity = st.commands.spawn_empty().id();
+        let at = st.ground(new.at);
+        st.make_car.write(MakeCar {
+            entity,
+            owner: MISSIONS,
+            model: new.model.into(),
+            paint: new.paint,
+            keeper: new.keeper,
+            at,
+            yaw: new.yaw,
+            motion: new.motion,
+        });
+        let mut extra = Extra::new(entity, job, new.id, true, new.yaw, st.now());
+        extra.boat = sea::is_boat(new.model);
+        self.list.push(extra);
+        entity
+    }
+
+    pub fn get(&self, job: Job, id: &str) -> Option<&Extra> {
+        self.list.iter().find(|e| e.job == job && e.id == id && e.leaving.is_none())
+    }
+    pub fn get_mut(&mut self, job: Job, id: &str) -> Option<&mut Extra> {
+        self.list.iter_mut().find(|e| e.job == job && e.id == id && e.leaving.is_none())
+    }
+    pub fn of(&self, job: Job) -> impl Iterator<Item = &Extra> {
+        self.list.iter().filter(move |e| e.job == job && e.leaving.is_none())
+    }
+
+    /// The job is over: they go on their own, and are taken away once nobody sees them.
+    pub fn dismiss(&mut self, job: Job, now: f64) {
+        self.dismiss_if(now, |e| e.job == job);
+    }
+    pub fn dismiss_one(&mut self, job: Job, id: &str, now: f64) {
+        self.dismiss_if(now, |e| e.job == job && e.id == id);
+    }
+    fn dismiss_if(&mut self, now: f64, which: impl Fn(&Extra) -> bool) {
+        for e in self.list.iter_mut().filter(|e| e.leaving.is_none() && which(e)) {
+            (e.leaving, e.seat, e.asked) = (Some(now), None, 0.0);
+        }
+    }
+
+    /// Takes them away this instant, all of them or one job. A car the player still sits in becomes core's.
+    pub fn clear(&mut self, job: Option<Job>, st: &mut Stage) {
+        let me = st.player.single().ok();
+        self.list.retain(|e| {
+            if job.is_some_and(|j| j != e.job) {
+                return true;
+            }
+            if let Some(whose) = e.borrowed {
+                give_back(e.entity, whose, st);
+            } else if e.car && me.is_some() && st.vehicles.get(e.entity).is_ok_and(|v| v.seats.contains(&me)) {
+                st.release.write(Release { entity: e.entity, to: CORE });
+            } else {
+                st.commands.entity(e.entity).try_despawn();
+            }
+            false
+        });
+    }
+
+    /// Once a frame, after everybody got their orders.
+    pub(super) fn tidy(&mut self, st: &mut Stage, hero: &Hero, heard: &Heard) {
+        let now = st.now();
+        for &(who, car, _) in &heard.entered {
+            if who == hero.id
+                && let Some(e) = self.list.iter_mut().find(|e| e.entity == car)
+            {
+                (e.taken, e.gripped) = (Some(now), None);
+            }
+        }
+        let ours: Vec<Entity> = self.list.iter().map(|e| e.entity).collect();
+        self.list.retain_mut(|e| {
+            let Ok((_, body, _, seated, dead, owner, _)) = st.bodies.get(e.entity) else {
+                // Not made yet, or removed by somebody else.
+                let lost = e.there || now - e.since > PATIENCE;
+                if lost {
+                    st.commands.entity(e.entity).try_despawn();
+                }
+                return !lost;
+            };
+            let (at, seated, owner) = (flat(body.at), seated.copied(), owner.map_or("", |o| o.0));
+            if !e.there {
+                (e.there, e.since) = (true, now);
+            }
+            if let Some(whose) = e.borrowed {
+                if e.leaving.is_some() {
+                    give_back(e.entity, whose, st);
+                }
+                return e.leaving.is_none();
+            }
+            if owner != MISSIONS && !owner.is_empty() {
+                match e.taken {
+                    // The player's own hands: it is still the mission's car.
+                    Some(since) if now - since < 1.5 && e.leaving.is_none() => {
+                        st.release.write(Release { entity: e.entity, to: MISSIONS });
+                    }
+                    // The player is at the door: core has the car from the first grip and tells of it only when they sit.
+                    None if owner == CORE && e.car && e.leaving.is_none() => {
+                        let since = *e.gripped.get_or_insert(now);
+                        if now - since > GRIP {
+                            // They let go of it again.
+                            e.gripped = None;
+                            st.release.write(Release { entity: e.entity, to: MISSIONS });
+                        }
+                    }
+                    // A garage, a tow truck or anybody else has it now.
+                    _ => return false,
+                }
+            }
+            if e.leaving.is_none() {
+                if now - e.since > 0.3
+                    && let Some(weapon) = e.weapon.take()
+                {
+                    st.arm.write(GiveWeapon { who: e.entity, weapon, rounds: 60 });
+                }
+                if let Some((car, seat)) = e.seat
+                    && !dead
+                    && seated.is_none_or(|s| s.car != car)
+                    && now - e.asked > 0.6
+                {
+                    e.asked = now;
+                    st.get_in.write(GetIn { who: e.entity, car, seat, force: false });
+                }
+                return true;
+            }
+
+            // On the way out.
+            let since = now - e.leaving.unwrap_or(now);
+            if e.car {
+                let guest = st.vehicles.get(e.entity).is_ok_and(|v| v.seats.iter().flatten().any(|p| !ours.contains(p)));
+                if guest {
+                    st.release.write(Release { entity: e.entity, to: CORE });
+                    return false;
+                }
+            }
+            let off = hero.off(at);
+            let unseen = off > 14.0 && !st.sees(at);
+            if unseen || off > 130.0 || (since > 45.0 && off > 25.0) {
+                st.commands.entity(e.entity).try_despawn();
+                return false;
+            }
+            if e.car {
+                e.drive_away(st);
+            } else if let Some(seat) = seated {
+                // Passengers of the player get out; a driver of ours leaves with the car.
+                if (!ours.contains(&seat.car) || seat.seat != 0) && now - e.asked > 1.0 {
+                    e.asked = now;
+                    st.get_out.write(GetOut { who: e.entity, dive: false });
+                }
+            } else if !dead && let Ok((mut walk, mut act)) = st.limbs.get_mut(e.entity) {
+                let way = (at - hero.at()).normalize_or(forward(e.yaw));
+                // Round a wall in the way rather than against it.
+                let free = |way: Vec2| {
+                    let from = Vec3::new(at.x, 1.1, at.y);
+                    st.town.solids.sweep(from, Vec3::new(way.x, 0.0, way.y), 3.0, 0.3) > 2.8
+                };
+                let round = [way, left(way), -left(way)].into_iter().find(|w| free(*w)).unwrap_or(-way);
+                *walk = Walk { way: round, speed: WALK, ..default() };
+                calm(&mut act, Act::Move);
+            }
+            true
+        });
+    }
+}
+
+/// A borrowed boat or aircraft belongs to whoever had it before.
+fn give_back(craft: Entity, whose: Keeper, st: &mut Stage) {
+    if let Ok(mut v) = st.vehicles.get_mut(craft)
+        && v.keeper == Keeper::Story
+    {
+        v.keeper = whose;
+    }
+}
+
+/// Sets an act without undoing a fall, a fight or a car door.
+fn calm(act: &mut Act, to: Act) {
+    if matches!(*act, Act::Move | Act::Talk | Act::CallPhone | Act::Cower | Act::HandsUp) && *act != to {
+        *act = to;
+    }
+}
+
+impl Extra {
+    fn new(entity: Entity, job: Job, id: &str, car: bool, yaw: f32, now: f64) -> Extra {
+        Extra {
+            entity,
+            job,
+            id: id.into(),
+            car,
+            boat: false,
+            borrowed: None,
+            since: now,
+            there: false,
+            leaving: None,
+            taken: None,
+            gripped: None,
+            asked: -10.0,
+            weapon: None,
+            seat: None,
+            yaw,
+            alarmed: false,
+            fleeing: false,
+            leg: 0,
+            pause: 0.0,
+            path: Vec::new(),
+            path_to: Vec2::INFINITY,
+            stood: 0.0,
+            side: 1.0,
+            driver: Driver::default(),
+            drive_to: Vec2::INFINITY,
+            limit: 11.2,
+            hunt: Hunt::default(),
+        }
+    }
+
+    /// Out of whatever they sit in, after a moment.
+    pub fn climb_out(&mut self, st: &mut Stage) {
+        self.pause += st.dt();
+        if self.pause > 0.6 {
+            self.pause = 0.0;
+            st.get_out.write(GetOut { who: self.entity, dive: false });
+        }
+    }
+
+    // ---- on foot ----
+
+    pub fn stand(&mut self, st: &mut Stage, face: f32, act: Act) {
+        if let Ok((mut walk, mut now)) = st.limbs.get_mut(self.entity) {
+            *walk = Walk { face: Some(face), ..default() };
+            calm(&mut now, act);
+        }
+    }
+
+    /// Walks or runs there over pavements and crossings. True on arrival.
+    pub fn go(&mut self, st: &mut Stage, map: &Map, to: Vec2, speed: f32) -> bool {
+        let Some(pose) = st.pose(self.entity) else { return false };
+        let dt = st.dt();
+        if pose.at.distance(to) < 0.8 {
+            self.stand(st, self.yaw, Act::Move);
+            return true;
+        }
+        if self.path.is_empty() || self.path_to.distance(to) > 2.5 {
+            let far = pose.at.distance(to) > 16.0 || !st.clear(pose.at, to);
+            self.path = if far { map.walk(pose.at, to) } else { None }.unwrap_or_else(|| vec![to]);
+            self.path_to = to;
+        }
+        if self.path.len() == 1 {
+            self.path[0] = to;
+        }
+        while self.path.len() > 1 && self.path[0].distance(pose.at) < 0.9 {
+            self.path.remove(0);
+        }
+        let mut way = (self.path[0] - pose.at).normalize_or(forward(pose.yaw));
+        let speed_now = st.bodies.get(self.entity).map_or(0.0, |b| flat(b.1.velocity).length());
+        self.stood = if speed_now < speed * 0.25 { self.stood + dt } else { (self.stood - dt).max(0.0) };
+        if self.stood > 0.8 {
+            // Something stands in the way: round it, by the other side the next time.
+            way = (way * 0.3 + left(way) * self.side).normalize();
+            if self.stood > 2.2 {
+                (self.stood, self.side) = (0.0, -self.side);
+            }
+        }
+        if let Ok((mut walk, mut act)) = st.limbs.get_mut(self.entity) {
+            *walk = Walk { way, speed, ..default() };
+            calm(&mut act, Act::Move);
+        }
+        self.yaw = heading(way);
+        false
+    }
+
+    /// Runs from somebody, along the way with the most free space.
+    pub fn flee(&mut self, st: &mut Stage, from: Vec2, speed: f32) {
+        let Some(pose) = st.pose(self.entity) else { return };
+        self.fleeing = true;
+        let away = (pose.at - from).normalize_or(forward(pose.yaw));
+        let eye = st.ground(pose.at) + Vec3::Y * 1.1;
+        let score = |turned: f32| {
+            let way = forward(heading(away) + turned);
+            let free = st.town.solids.sweep(eye, Vec3::new(way.x, 0.0, way.y), 14.0, 0.35);
+            // Rather go on than turn about.
+            free / 14.0 + 0.6 * turned.cos() + 0.35 * way.dot(forward(pose.yaw))
+        };
+        let best = (0..12).map(|n| n as f32 * std::f32::consts::TAU / 12.0).max_by(|a, b| score(*a).total_cmp(&score(*b)));
+        let way = forward(heading(away) + best.unwrap_or(0.0));
+        if let Ok((mut walk, mut act)) = st.limbs.get_mut(self.entity) {
+            *walk = Walk { way, speed, ..default() };
+            calm(&mut act, Act::Move);
+        }
+    }
+
+    /// Goes for somebody: near enough for the weapon, then at them.
+    pub fn fight(&mut self, st: &mut Stage, map: &Map, target: Entity, reach: f32, skill: f32) {
+        let (Some(me), Some(at)) = (st.at(self.entity), st.at(target)) else { return };
+        let off = me.distance(at);
+        let near = off < reach && (reach < 3.0 || st.clear(me, at));
+        if near {
+            self.stand(st, heading(at - me), Act::Move);
+            if st.now() - self.asked > 0.25 {
+                self.asked = st.now();
+                let chest = st.bodies.get(target).map_or(st.ground(at), |b| b.1.at) + Vec3::Y * 1.2;
+                st.attack.write(Attack { who: self.entity, target: chest, skill });
+            }
+        } else {
+            self.go(st, map, at, if off > reach + 2.0 { 4.2 } else { 2.4 });
+        }
+    }
+
+    // ---- driving ----
+
+    fn feet(&self, st: &mut Stage, feet: Feet) {
+        if let Ok(mut pedals) = st.pedals.get_mut(self.entity) {
+            *pedals = Pedals { drive: feet.drive, steer: feet.steer, handbrake: feet.handbrake };
+        }
+    }
+    pub fn brake(&self, st: &mut Stage) {
+        let speed = st.pose(self.entity).map_or(0.0, |p| p.speed);
+        self.feet(st, Feet { drive: if speed > 0.5 { -1.0 } else { 0.0 }, steer: 0.0, handbrake: true });
+    }
+
+    /// Whether one of ours sits at the wheel.
+    pub fn has_driver(&self, st: &Stage, who: Entity) -> bool {
+        st.vehicles.get(self.entity).is_ok_and(|v| v.seats[0] == Some(who)) && !st.is_dead(who)
+    }
+
+    /// Follows a line that is already set. True when it stands at the end.
+    pub fn follow(&mut self, st: &mut Stage, pace: f32, stop: bool) -> bool {
+        let Some(pose) = st.pose(self.entity) else { return false };
+        let gap = st.gap(self.entity, pose);
+        let feet = self.driver.step(pose, pace, gap, stop, st.dt());
+        self.feet(st, feet);
+        stop && self.driver.arrived(pose)
+    }
+
+    /// Drives there over the streets, `pace` times the limit, and stops at the kerb when `stop`. True on arrival.
+    pub fn drive(&mut self, st: &mut Stage, map: &Map, to: Vec2, pace: f32, stop: bool) -> bool {
+        let Some(pose) = st.pose(self.entity) else { return false };
+        if self.boat {
+            return self.sail(st, to, (pace * 0.7).min(1.0), stop);
+        }
+        if self.drive_to.distance(to) > 1.0 || self.driver.is_stuck() {
+            self.drive_to = to;
+            let (Some(a), Some(b)) = (map.nearest_lane(pose.at, Some(pose.yaw)), map.nearest_lane(to, None)) else { return false };
+            let mut line = map.road(a, b).unwrap_or_else(|| vec![pose.at, to]);
+            if stop && let Some(last) = line.last_mut() {
+                *last = kerb(b.at, b.way);
+            }
+            if line.len() < 2 {
+                line.insert(0, pose.at);
+            }
+            self.limit = map.lanes[a.lane].limit;
+            self.driver = Driver::new(line);
+        }
+        self.follow(st, self.limit * pace, stop)
+    }
+
+    /// Steers a boat straight there; the mission's places leave the way free. True on arrival.
+    pub fn sail(&mut self, st: &mut Stage, to: Vec2, pace: f32, stop: bool) -> bool {
+        let Some(pose) = st.pose(self.entity) else { return false };
+        let turning = turn(self.yaw, pose.yaw) / st.dt().max(1e-3);
+        self.yaw = pose.yaw;
+        let there = pose.at.distance(to) < 9.0;
+        if there && stop {
+            self.brake(st);
+        } else {
+            self.feet(st, sail(pose, turning, to, pace));
+        }
+        there
+    }
+
+    /// A rival's car after the player: by road from afar, straight at them close by.
+    pub fn hunt(&mut self, st: &mut Stage, map: &Map, hero: &Hero) {
+        let Some(pose) = st.pose(self.entity) else { return };
+        let dt = st.dt();
+        if self.boat {
+            self.sail(st, hero.at(), 0.8, false);
+            return;
+        }
+        if self.hunt.is_close(hero.off(pose.at)) {
+            let (aim, pace) = Hunt::aim(pose, hero.pose);
+            let feet = self.driver.at(pose, aim, pace, dt);
+            self.feet(st, feet);
+            return;
+        }
+        self.hunt.think -= dt;
+        if self.hunt.think <= 0.0 {
+            self.hunt.think = HUNT_REPLAN;
+            // Only when the player has moved on; a new line forgets where on it the car is.
+            if self.drive_to.distance(hero.at()) > 12.0 || self.driver.is_stuck() {
+                self.drive_to = Vec2::INFINITY;
+            }
+        }
+        let to = if self.drive_to == Vec2::INFINITY { hero.at() } else { self.drive_to };
+        self.drive(st, map, to, HUNT_PACE, false);
+    }
+    /// The hunt has come to nothing: far off, or stuck out of sight.
+    pub fn hunt_failed(&self, st: &Stage, hero: &Hero) -> bool {
+        st.pose(self.entity).is_some_and(|p| {
+            let off = hero.off(p.at);
+            (!self.boat && off > HUNT_GONE) || (self.driver.is_stuck() && off > 45.0)
+        })
+    }
+
+    /// Rolls on along the line it has, at an ordinary pace, or stands.
+    fn drive_away(&mut self, st: &mut Stage) {
+        let driven = st.vehicles.get(self.entity).is_ok_and(|v| v.seats[0].is_some_and(|d| !st.is_dead(d)));
+        if driven && self.driver.line.len() > 1 {
+            self.follow(st, 9.0, true);
+        } else if driven {
+            self.brake(st);
+        }
+    }
+
+    /// Lets a new order find a new way.
+    pub fn forget_way(&mut self) {
+        self.drive_to = Vec2::INFINITY;
+        self.path.clear();
+    }
+
+    pub fn lights(&self, st: &mut Stage, siren: bool, blinker: i8) {
+        if let Ok(mut v) = st.vehicles.get_mut(self.entity)
+            && (v.siren, v.blinker) != (siren, blinker)
+        {
+            (v.siren, v.blinker, v.lights) = (siren, blinker, true);
+        }
+    }
+}

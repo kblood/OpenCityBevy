@@ -1,0 +1,482 @@
+use crate::{
+    berths::*,
+    boat::{self, *},
+    mesh,
+    pilot::*,
+    swim::{self, *},
+    wants::*,
+    water::*,
+};
+use glam::{Vec2, Vec3};
+use std::{fs, path::Path, sync::LazyLock};
+
+static FLEET: LazyLock<Vec<Model>> = LazyLock::new(|| {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/boats");
+    BOATS.map(|id| Model::read(&fs::read_to_string(folder.join(format!("{id}.json"))).unwrap()).unwrap()).into()
+});
+fn model(id: &str) -> &'static Model {
+    FLEET.iter().find(|m| m.id == id).unwrap()
+}
+
+/// Open, deep water off the harbour.
+const DEEP: Vec2 = Vec2::new(850.0, 100.0);
+const ALONE: [bool; 4] = [true, false, false, false];
+
+fn calm() -> Sea {
+    Sea { waves: Default::default(), ..Sea::new(0.0, Vec2::ZERO, 0.0) }
+}
+fn gale(t: f64) -> Sea {
+    Sea::new(t, Vec2::new(-14.0, 12.0), 1.0)
+}
+
+/// Runs a boat for some seconds; the news of all steps.
+fn run(b: &mut Boat, m: &Model, helm: Helm, seconds: f32, sea: impl Fn(f64) -> Sea) -> Vec<boat::News> {
+    let mut news = Vec::new();
+    for i in 0..(seconds / boat::STEP) as u32 {
+        b.step(m, &helm, ALONE, &sea(i as f64 * boat::STEP as f64), &mut news);
+    }
+    news
+}
+fn full(steer: f32) -> Helm {
+    Helm { drive: 1.0, steer, brake: false }
+}
+
+#[test]
+fn the_surface_is_one_smooth_function_calm_on_the_lake_and_wilder_at_sea() {
+    let height = |t: f64, p: Vec2| gale(t).surface(p).unwrap();
+    let swing = |p: Vec2| (0..400).map(|i| (height(i as f64 * 0.1, p).height - still(p).unwrap()).abs()).fold(0.0, f32::max);
+    let (lake, harbour, open) = (swing(LAKE), swing(Vec2::new(630.0, 230.0)), swing(DEEP));
+    assert!(lake < 0.12 && lake < harbour && harbour < open * 0.6, "{lake} {harbour} {open}");
+    assert!((0.4..1.2).contains(&open), "{open}");
+    // The slope and the rise are those of the height.
+    for i in 0..50 {
+        let (p, t) = (DEEP + Vec2::new(i as f32 * 3.7, i as f32 * -2.3), i as f64 * 0.71);
+        let (s, d) = (height(t, p), 0.05);
+        let slope = Vec2::new(height(t, p + Vec2::X * d).height - s.height, height(t, p + Vec2::Y * d).height - s.height) / d;
+        let rise = (height(t + 0.01, p).height - s.height) / 0.01;
+        assert!(slope.distance(s.slope) < 0.03 && (rise - s.rise).abs() < 0.06, "{slope} {rise} {s:?}");
+    }
+    assert!(still(Vec2::new(0.0, 0.0)).is_none() && still(Vec2::new(630.0, 640.0)).is_none());
+}
+
+#[test]
+fn whoever_falls_in_anywhere_swims_to_dry_land() {
+    let mut worst = 0.0f32;
+    for (x, z) in [
+        (613.0, 0.0),
+        (640.0, 300.0),
+        (636.0, 56.0),
+        (655.0, 600.0),
+        (630.0, -146.0),
+        (630.0, -154.0),
+        (644.0, 60.0),
+        (700.0, 640.0),
+        (690.0, -400.0),
+        (670.0, -120.0),
+        (-190.0, 600.0),
+        (-90.0, 605.0),
+        (-190.0, 584.0),
+    ] {
+        let mut at = Vec3::new(x, still(Vec2::new(x, z)).unwrap() - TREAD, z);
+        let (mut s, mut yaw, mut news, mut t) = (Swimmer::default(), 0.0, Vec::new(), 0.0f64);
+        while !news.contains(&swim::News::Out) {
+            t += 0.05;
+            assert!(t < 180.0, "still in the water after {t} s: from {x} {z} to {at}");
+            let wish = escape(at);
+            s.advance(&mut at, &mut yaw, &wish, &gale(t), &[], 0.05, &mut news);
+        }
+        let floor = dry(flat(at), at.y + 0.3).unwrap();
+        assert!((at.y - floor).abs() < 0.35, "{at} stands on {floor}");
+        assert!(!must_swim(&gale(t), at), "{at}");
+        worst = worst.max(t as f32);
+    }
+    assert!(worst > 10.0);
+}
+
+#[test]
+fn breath_runs_out_under_water_and_only_then_it_hurts() {
+    let mut at = Vec3::new(DEEP.x, SEA - TREAD, DEEP.y);
+    let (mut s, mut yaw, mut news) = (Swimmer::default(), 0.0, Vec::new());
+    let mut go = |wish: Wish, seconds: f32, news: &mut Vec<swim::News>| {
+        news.clear();
+        s.advance(&mut at, &mut yaw, &wish, &calm(), &[], seconds, news);
+        (s, at)
+    };
+    let (_, deep) = go(Wish { dive: true, ..Default::default() }, 5.0, &mut news);
+    assert_eq!(news, [swim::News::Dived]);
+    assert!((SEA - 8.0..SEA - 4.0).contains(&deep.y), "{deep}");
+    let down = Wish { way: Vec2::X, ..Default::default() };
+    let (s, _) = go(down, 20.0, &mut news);
+    assert!(news.is_empty() && s.breath > 0.1 && s.way == Way::Under, "{news:?} {s:?}");
+    go(Wish { dive: true, ..Default::default() }, 12.0, &mut news);
+    let harm: f32 = news.iter().map(|n| if let swim::News::Drowning(a) = n { *a } else { 0.0 }).sum();
+    assert!((15.0..60.0).contains(&harm), "{harm}");
+    let (s, up) = go(Wish { rise: true, ..Default::default() }, 14.0, &mut news);
+    assert!(news.contains(&swim::News::Surfaced(true)) && s.breath > 0.95, "{news:?} {s:?}");
+    assert!((up.y - (SEA - TREAD)).abs() < 0.2, "{up}");
+}
+
+#[test]
+fn who_falls_in_comes_up_at_once() {
+    for (speed, seconds) in [(6.0, 1.3), (12.0, 2.0)] {
+        let mut at = Vec3::new(DEEP.x, SEA - 1.3, DEEP.y);
+        let (mut yaw, mut news) = (0.0, Vec::new());
+        Swimmer::new(Vec3::NEG_Y * speed).advance(&mut at, &mut yaw, &Wish::default(), &calm(), &[], seconds, &mut news);
+        assert_eq!(news, [swim::News::Surfaced(false)], "{speed} m/s: at {at}");
+    }
+}
+
+#[test]
+fn a_sprint_tires_and_the_frame_rate_changes_nothing() {
+    let swim = |dt: f32, sprint: bool, seconds: f32| {
+        let mut at = Vec3::new(DEEP.x, SEA - TREAD, DEEP.y);
+        let (mut s, mut yaw, mut news) = (Swimmer::default(), 0.0, Vec::new());
+        for _ in 0..(seconds / dt).round() as u32 {
+            s.advance(&mut at, &mut yaw, &Wish { way: Vec2::X, sprint, ..Default::default() }, &calm(), &[], dt, &mut news);
+        }
+        (at.x - DEEP.x, s.strength)
+    };
+    let (slow, fast) = (swim(1.0 / 60.0, false, 10.0), swim(1.0 / 60.0, true, 10.0));
+    assert!((9.0..13.0).contains(&slow.0) && (16.0..22.0).contains(&fast.0), "{slow:?} {fast:?}");
+    assert!(swim(1.0 / 60.0, true, 40.0).1 < 0.1);
+    let (a, b) = (swim(1.0 / 30.0, true, 12.0), swim(1.0 / 144.0, true, 12.0));
+    assert!((a.0 - b.0).abs() < 0.05, "{a:?} {b:?}");
+}
+
+#[test]
+fn nobody_comes_up_through_a_pontoon_or_swims_into_the_quay() {
+    let mut at = Vec3::new(636.0, SEA - 3.5, PONTOONS[0]);
+    let (mut yaw, mut news) = (0.0, Vec::new());
+    let mut s = Swimmer { way: Way::Under, ..Default::default() };
+    s.advance(&mut at, &mut yaw, &Wish { rise: true, ..Default::default() }, &calm(), &[], 6.0, &mut news);
+    assert!(at.y + 1.7 < SEA - 0.45 && s.way == Way::Under, "{at}");
+    s.advance(&mut at, &mut yaw, &Wish { rise: true, way: Vec2::Y, ..Default::default() }, &calm(), &[], 6.0, &mut news);
+    assert!(s.way == Way::Surface && at.z > PONTOONS[0] + PONTOON_HALF, "{at}");
+    let mut at = Vec3::new(616.0, SEA - TREAD, 20.0);
+    Swimmer::default().advance(&mut at, &mut yaw, &Wish { way: Vec2::NEG_X, ..Default::default() }, &calm(), &[], 9.0, &mut news);
+    assert!((QUAY + 0.3..QUAY + 0.5).contains(&at.x), "{at}");
+}
+
+#[test]
+fn every_boat_floats_at_its_waterline_and_stays_upright_in_a_gale() {
+    for m in FLEET.iter() {
+        let mut b = Boat::new(DEEP, 0.4, &calm());
+        run(&mut b, m, Helm::default(), 12.0, |_| calm());
+        assert!((b.at.y - SEA).abs() < 0.13, "{} lies at {}", m.id, b.at.y - SEA);
+        assert!(b.pitch.abs() < 0.12 && b.roll.abs() < 0.2, "{}: {} {}", m.id, b.pitch, b.roll);
+        let mut tilt = 0.0f32;
+        for i in 0..40 {
+            run(&mut b, m, full(0.3), 0.5, |t| gale(t + i as f64 * 0.5));
+            tilt = tilt.max(b.roll.abs()).max(b.pitch.abs());
+            assert!(b.at.is_finite() && (b.at.y - SEA).abs() < 2.5, "{}: {}", m.id, b.at);
+        }
+        assert!(tilt < 0.85 && b.shape == 1.0, "{}: {tilt}", m.id);
+    }
+}
+
+#[test]
+fn engines_reach_the_speed_in_the_file_and_planing_hulls_rise() {
+    for m in FLEET.iter().filter(|m| m.drive != Drive::Sail) {
+        let mut b = Boat::new(DEEP, 0.0, &calm());
+        run(&mut b, m, full(0.0), m.accel_time * 1.5, |_| calm());
+        let early = b.speed() / m.top_speed;
+        assert!((0.45..0.95).contains(&early), "{}: {early} after {} s", m.id, m.accel_time * 1.5);
+        run(&mut b, m, full(0.0), m.accel_time * 5.0, |_| calm());
+        let ratio = b.speed() / m.top_speed;
+        assert!((0.85..1.1).contains(&ratio), "{}: {ratio}", m.id);
+        if m.plane_speed.is_some() {
+            assert!(b.at.y > SEA + 0.02 && b.pitch > 0.0, "{} runs at {} {}", m.id, b.at.y - SEA, b.pitch);
+        }
+    }
+}
+
+#[test]
+fn boats_turn_the_way_they_are_steered_and_the_airboat_slides() {
+    let slide = |id: &str| {
+        let m = model(id);
+        let mut b = Boat::new(DEEP, 0.0, &calm());
+        run(&mut b, m, full(0.0), m.accel_time * 2.0, |_| calm());
+        run(&mut b, m, full(1.0), 1.2, |_| calm());
+        assert!(b.turn > 0.05 && b.yaw > 0.05, "{id} turns {} {}", b.turn, b.yaw);
+        let v = flat(b.velocity);
+        (v.dot(left(b.yaw)) / v.length()).abs()
+    };
+    let slides = BOATS.map(|id| if id == "tern_sloop" { 0.0 } else { slide(id) });
+    let (air, rib) = (slides[2], slides[3]);
+    assert!(air > rib * 1.8 && air > 0.2, "{air} {rib}");
+}
+
+#[test]
+fn the_sloop_sails_across_the_wind_but_not_into_it() {
+    let m = model("tern_sloop");
+    let sail = |yaw: f32, wind: f32| {
+        let sea = Sea { wind: Vec2::new(0.0, wind), ..calm() };
+        let mut b = Boat::new(DEEP, yaw, &sea);
+        // Take the sheet in, then only steer straight.
+        run(&mut b, m, full(0.0), 2.0, |_| sea);
+        for _ in 0..60 {
+            let helm = Helm { steer: (turn_to(b.yaw, yaw) * 2.0).clamp(-1.0, 1.0), ..Default::default() };
+            run(&mut b, m, helm, 0.5, |_| sea);
+        }
+        (b.speed(), b)
+    };
+    let (_, b) = sail(std::f32::consts::FRAC_PI_2, 8.0);
+    // Heading +x, the wind blows towards +z, which is the right hand: the boom goes there and the right side dips.
+    assert!(b.boom < -0.2 && b.roll > 0.03, "{} {}", b.boom, b.roll);
+    for wind in [2.5, 5.0, 12.0] {
+        // 10 to 15 km/h with the wind from the side or from behind.
+        for yaw in [0.0, 0.8, std::f32::consts::FRAC_PI_2] {
+            let speed = sail(yaw, wind).0 * 3.6;
+            assert!((9.5..15.5).contains(&speed), "{speed} km/h at {yaw} in {wind} m/s");
+        }
+        assert!(sail(std::f32::consts::PI, wind).0 < 0.7);
+    }
+}
+
+#[test]
+fn a_boat_bounces_off_the_quay_and_a_wreck_sinks() {
+    let m = model("skerry_speedboat");
+    let mut b = Boat::new(Vec2::new(680.0, 230.0), -std::f32::consts::FRAC_PI_2, &calm());
+    let mut news = run(&mut b, m, full(0.0), 7.0, |_| calm());
+    let hit = news.iter().find_map(|n| if let boat::News::Hit { speed, .. } = n { Some(*speed) } else { None }).unwrap();
+    assert!(hit > 10.0 && b.shape < 0.6, "{hit} {}", b.shape);
+    for plan in b.plans(m) {
+        assert!(plan.0.x > QUAY, "{}", plan.0);
+    }
+    b.shape = 0.0;
+    news.extend(run(&mut b, m, Helm::default(), 30.0, |_| calm()));
+    assert!(news.contains(&boat::News::Leaks) && news.contains(&boat::News::Sunk) && b.sunk);
+    assert!(b.at.y < SEA - 2.0 && b.at.y > -7.5, "{}", b.at.y);
+}
+
+#[test]
+fn two_boats_share_a_blow_by_their_weight() {
+    let (big, small) = (model("cormorant_trawler"), model("gannet_jetski"));
+    let mut a = Boat::new(DEEP, 0.0, &calm());
+    let mut b = Boat::new(DEEP + Vec2::new(12.0, 0.0), -std::f32::consts::FRAC_PI_2, &calm());
+    b.velocity.x = -12.0;
+    let (mut na, mut nb, mut met) = (Vec::new(), Vec::new(), false);
+    for _ in 0..240 {
+        a.step(big, &Helm::default(), [false; 4], &calm(), &mut na);
+        b.step(small, &Helm::default(), [false; 4], &calm(), &mut nb);
+        met |= collide(&mut a, big, &mut b, small, [&mut na, &mut nb]);
+    }
+    assert!(met && a.shape > 0.9 && b.shape < 0.85, "{met} {} {}", a.shape, b.shape);
+    assert!(flat(a.velocity).length() < 0.6, "{}", a.velocity);
+    assert!(!collide(&mut a, big, &mut b, small, [&mut na, &mut nb]) || b.at.x > a.at.x);
+}
+
+#[test]
+fn every_berth_is_free_water_and_one_steps_ashore_there() {
+    let mut lying: Vec<(Boat, &Model)> = Vec::new();
+    for berth in &BERTHS {
+        let m = model(berth.boat);
+        let mut b = Boat::new(berth.place(m), berth.yaw, &calm());
+        b.tied = Some((berth.place(m), berth.yaw));
+        assert!(floats_at(&calm(), flat(b.at), m), "{} at {}", m.id, b.at);
+        let news = run(&mut b, m, Helm::default(), 20.0, gale);
+        assert!(b.shape == 1.0 && !news.contains(&boat::News::Leaks), "{} knocks at {}", m.id, b.at);
+        assert!(flat(b.at).distance(berth.place(m)) < 1.0, "{} drifts to {}", m.id, b.at);
+        for (other, mo) in &mut lying {
+            assert!(!collide(&mut b, m, other, mo, [&mut Vec::new(), &mut Vec::new()]), "{} and {} touch", m.id, mo.id);
+        }
+        if berth.out != Vec2::ZERO {
+            let landing = b.leave(m, 0, &calm());
+            assert!(matches!(landing, Landing::Ashore(_)), "{} at {}: {landing:?}", m.id, b.at);
+        }
+        lying.push((b, m));
+    }
+    let b = Boat::new(DEEP, 0.0, &calm());
+    assert!(matches!(b.leave(model("harbour_rib"), 0, &calm()), Landing::Water(p) if must_swim(&calm(), p - Vec3::Y * 0.5)));
+}
+
+#[test]
+fn the_traffic_sails_its_rounds_and_touches_nothing() {
+    let mut fleet: Vec<(Boat, &Model, usize, usize)> = ROUTES
+        .iter()
+        .map(|r| {
+            let way = r.points[1] - r.points[0];
+            (Boat::new(r.points[0], way.x.atan2(way.y), &calm()), model(r.boat), 1, 0)
+        })
+        .collect();
+    let mut news = Vec::new();
+    for tick in 0..60 * 240 {
+        let sea = if tick % 20 == 0 { Some(gale(tick as f64 / 60.0)) } else { None };
+        let others: Vec<Other> = fleet.iter().map(|(b, m, ..)| (flat(b.at), flat(b.velocity), m.half().z)).collect();
+        for (i, (b, m, next, passed)) in fleet.iter_mut().enumerate() {
+            let near: Vec<Other> = others.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, o)| *o).collect();
+            let before = *next;
+            let helm = sail_on(&ROUTES[i], next, b, m, &near);
+            *passed += (*next != before) as usize;
+            for _ in 0..2 {
+                b.step(m, &helm, ALONE, &sea.unwrap_or_else(calm), &mut news);
+            }
+        }
+        for i in 1..fleet.len() {
+            let (a, b) = fleet.split_at_mut(i);
+            for x in a {
+                assert!(!collide(&mut x.0, x.1, &mut b[0].0, b[0].1, [&mut Vec::new(), &mut Vec::new()]), "{} meets {}", x.1.id, b[0].1.id);
+            }
+        }
+    }
+    assert!(news.iter().all(|n| !matches!(n, boat::News::Hit { .. })), "{news:?}");
+    assert!(fleet.iter().all(|f| f.3 >= 3), "{:?}", fleet.iter().map(|f| f.3).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_pilot_goes_round_pontoons_mole_and_boats_and_stops_in_time() {
+    let berth = &BERTHS[5];
+    let lies = (Vec2::new(684.0, 0.0), Vec2::ZERO, 4.0);
+    for (id, from, yaw, to, near) in [
+        // Out of its berth to somebody on the quay; round both pontoons; past the mole; full speed at the quay.
+        ("harbour_patrol", berth.place(model("harbour_patrol")), berth.yaw, Vec2::new(610.0, 200.0), 14.0),
+        ("skerry_speedboat", Vec2::new(700.0, -300.0), 0.0, Vec2::new(620.0, 425.0), 12.0),
+        ("gannet_jetski", Vec2::new(640.0, -100.0), 0.0, Vec2::new(720.0, -400.0), 12.0),
+        ("harbour_patrol", Vec2::new(900.0, 250.0), -std::f32::consts::FRAC_PI_2, Vec2::new(612.0, 250.0), 14.0),
+    ] {
+        let (m, mut b, mut news) = (model(id), Boat::new(from, yaw, &calm()), Vec::new());
+        let (mut closest, mut fastest) = (f32::MAX, 0.0f32);
+        let sail = Sail { to, pace: 1.0, stop: 8.0 };
+        for _ in 0..(75.0 * 30.0) as u32 {
+            let helm = pilot(&sail, &b, m, &[lies]);
+            for _ in 0..(1.0 / 30.0 / boat::STEP).round() as u32 {
+                b.step(m, &helm, ALONE, &calm(), &mut news);
+            }
+            closest = closest.min(flat(b.at).distance(lies.0));
+            fastest = fastest.max(b.speed());
+        }
+        assert!(flat(b.at).distance(to) < near && b.speed().abs() < 0.8, "{id} from {from} is at {} with {} m/s", b.at, b.speed());
+        assert!(news.iter().all(|n| !matches!(n, boat::News::Hit { .. })), "{id} from {from}: {news:?}");
+        assert!(closest > 7.0 && fastest > m.top_speed * 0.5, "{id} from {from}: {closest} m, {fastest} m/s");
+    }
+}
+
+#[test]
+fn walkers_find_jetties_beach_and_decks_and_cars_stay_dry() {
+    let mut f = Footing::default();
+    // From the quay down the gangway to the pontoon in steps one can walk.
+    let mut y = 0.0;
+    for i in 0..100 {
+        let p = Vec2::new(611.0 + i as f32 * 0.12, PONTOONS[0]);
+        let new = f.ground(0.0, p, y + 0.35, 0.14);
+        assert!((new - y).abs() < 0.1, "{p}: {y} to {new}");
+        assert!(f.keep(p, 0.34, new).distance(p) < 0.01, "{p} is blocked");
+        y = new;
+    }
+    assert!((y - (SEA + 0.55)).abs() < 0.01);
+    // The beach goes down to the water; beside the quay it falls away at once.
+    assert!((f.ground(0.0, Vec2::new(632.0, -300.0), 0.3, 0.14) + 1.0).abs() < 0.01);
+    assert!(f.ground(0.0, Vec2::new(613.0, 200.0), 0.3, 0.0) < -6.0);
+    // In the harbour the quay is a wall.
+    assert!(f.keep(Vec2::new(612.1, 200.0), 0.34, -3.4).x > 612.3);
+
+    let m = model("cormorant_trawler");
+    let mut b = Boat::new(DEEP, 0.7, &calm());
+    b.velocity.x = 2.0;
+    f.decks.push(Deck::of(&b, m, m.solids.clone().into()));
+    let on = b.place(Vec3::new(0.0, 0.5, -1.2));
+    let deck = f.ground(0.0, flat(on), on.y + 0.35, 0.0);
+    assert!((deck - (SEA + 0.5)).abs() < 0.05, "{deck}");
+    assert!((f.carries(Vec3::new(on.x, deck, on.z)).x - 2.0).abs() < 0.01);
+    let side = flat(b.place(Vec3::new(1.75, 0.5, -2.4)));
+    assert!(f.keep(side, 0.3, deck).distance(side) > 0.1, "the bulwark is solid");
+
+    // A lifeless body floats, and neither the quay nor the boat lets it through.
+    let quay = Vec3::new(612.6, -4.0, 200.0);
+    for start in [quay, b.place(Vec3::new(2.4, -1.0, 0.0)), Vec3::new(LAKE.x, -1.0, LAKE.y)] {
+        let mut at = start;
+        for i in 0..3600 {
+            f.sea = gale(i as f64 / 60.0);
+            at = f.float(at, 1.0 / 60.0).unwrap().0;
+        }
+        let surface = f.afloat(0.0, at).unwrap();
+        assert!((at.y - surface).abs() < 0.6 && flat(at).distance(flat(start)) < 30.0, "{start} drifts to {at}");
+        assert!(start != quay || at.x >= QUAY + 0.44, "{at}");
+    }
+    assert!(f.afloat(0.0, on).is_none() && f.afloat(0.0, Vec3::new(500.0, 0.0, 0.0)).is_none());
+
+    assert_eq!(keep_car(Vec2::new(630.0, -300.0), 1.0), Vec2::new(630.0, -300.0));
+    assert!(keep_car(Vec2::new(670.0, -300.0), 1.0).x < 650.0 && keep_car(Vec2::new(612.5, 100.0), 1.0).x < 611.1);
+    assert!(lake_ring(keep_car(LAKE, 1.0)) > 1.0);
+}
+
+#[test]
+fn the_ground_with_the_lake_cut_out_has_the_right_size() {
+    let square = [Vec2::new(-400.0, 560.0), Vec2::new(0.0, 560.0), Vec2::new(0.0, 612.0), Vec2::new(-400.0, 612.0)];
+    let size = |p: &[Vec2]| (0..p.len()).map(|i| p[i].perp_dot(p[(i + 1) % p.len()])).sum::<f32>().abs() / 2.0;
+    let pieces = without_lake(&square);
+    let left: f32 = pieces.iter().map(|p| size(p)).sum();
+    // Counted on a grid.
+    let hole = (0..40000).filter(|i| lake_ring(Vec2::new(-399.0 + (i % 400) as f32, 560.25 + (i / 400) as f32 * 0.52)) < 1.0).count();
+    let expected = size(&square) - hole as f32 * 0.52;
+    assert!((left - expected).abs() < 60.0, "{left} {expected}");
+    assert!(pieces.iter().flatten().all(|p| lake_ring(*p) > 0.99));
+    assert_eq!(without_lake(&[Vec2::ZERO, Vec2::X, Vec2::Y]).len(), 1);
+}
+
+#[test]
+fn hands_hold_what_steers_and_the_deck_keeps_the_water_out() {
+    for m in FLEET.iter() {
+        let mut b = Boat::new(DEEP, 0.0, &calm());
+        for (helm, oars) in [(0.0, 0.0), (1.0, 0.25), (-1.0, 0.6)] {
+            (b.helm, b.oars, b.throttle) = (helm, oars, 1.0);
+            for seat in 0..m.seats.len() {
+                let r = b.rider(m, seat);
+                let shoulder = r.hip + Vec3::Y * 0.5;
+                for h in r.hands {
+                    assert!(h.distance(shoulder) < 0.95, "{} seat {seat}: a hand {} m away", m.id, h.distance(shoulder));
+                }
+            }
+        }
+        let dry = mesh::Dry::of(m);
+        assert!(dry.half.iter().all(|w| (0.15..2.5).contains(w)) && dry.fore - dry.aft > 1.5, "{}: {dry:?}", m.id);
+    }
+    // The propeller of the speedboat goes round with its engine.
+    let m = model("skerry_speedboat");
+    let b = Boat { helm: 1.0, ..Default::default() };
+    let (engine, screw) = (m.part("outboard").unwrap(), m.part("propeller").unwrap());
+    let ((q, t), (u, w)) = (b.part_moves(m, engine), b.part_moves(m, screw));
+    assert!((q * screw.pivot + t).distance(u * screw.pivot + w) < 1e-4);
+    assert!((q * screw.pivot + t).x.abs() > 0.05);
+}
+
+#[test]
+fn the_drawings_are_whole() {
+    let mut wake = mesh::Wake::default();
+    let mut b = Boat { wet: 1.0, throttle: 1.0, ..Boat::new(DEEP, 0.0, &calm()) };
+    for i in 0..300 {
+        b.velocity.z = 12.0;
+        b.at.z += 0.2;
+        wake.follow(&b, model("harbour_rib"), i as f64 / 60.0);
+    }
+    let mut foam = mesh::Shape::default();
+    wake.draw(5.0, &mut foam);
+    assert!(foam.index.len() > 600);
+    for (name, s) in [("sea", mesh::sea()), ("lake", mesh::lake()), ("land", mesh::land()), ("foam", foam)] {
+        let n = s.at.len();
+        assert!(n > 100 && n < 40_000 && s.normal.len() == n && s.uv.len() == n && s.colour.len() == n, "{name}: {n}");
+        assert!(s.index.iter().all(|i| (*i as usize) < n) && s.index.len().is_multiple_of(3), "{name}");
+        assert!(s.at.iter().flatten().all(|v| v.is_finite()), "{name}");
+    }
+}
+
+/// As the game's own test of its shaders: Bevy's functions are replaced by empty ones with the same signatures.
+#[test]
+fn the_shader_compiles() {
+    use naga::valid::{Capabilities, ValidationFlags, Validator};
+    const BEVY: &str = "
+struct View { world_position: vec3<f32> };
+@group(0) @binding(0) var<uniform> view: View;
+fn get_world_from_local(i: u32) -> mat4x4<f32> { return mat4x4<f32>(); }
+fn mesh_position_local_to_world(m: mat4x4<f32>, p: vec4<f32>) -> vec4<f32> { return m * p; }
+fn mesh_normal_local_to_world(n: vec3<f32>, i: u32) -> vec3<f32> { return n; }
+fn get_tag(i: u32) -> u32 { return i; }
+fn position_world_to_clip(p: vec3<f32>) -> vec4<f32> { return vec4<f32>(p, 1.0); }
+";
+    let source = include_str!("../../../assets/water/water.wesl");
+    let ours: String = source.lines().filter(|l| !l.starts_with("import ")).map(|l| format!("{l}\n")).collect();
+    let text = format!("{BEVY}{}", ours.replace("constants::MATERIAL_BIND_GROUP", "3"));
+    let module = naga::front::wgsl::parse_str(&text).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&text)));
+    Validator::new(ValidationFlags::all(), Capabilities::all()).validate(&module).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&text)));
+    assert_eq!(module.entry_points.len(), 2);
+}

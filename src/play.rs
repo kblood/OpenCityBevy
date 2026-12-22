@@ -1,0 +1,1459 @@
+//! `--play <script>`: plays a written script through real key and mouse messages, as a person would, and tells what happens on the
+//! way: every notice, line, crime, wound, star and payment with its time. Without `--draw` there is no picture and no graphics
+//! card; with it, `shot` writes pictures. Always at most 30 frames a second. One command a line; `#` starts a remark.
+//!
+//! - `wait s`, `tap key [n]`, `hold key[+key] s`, `turn degrees [pitch]`, `shot name`, `state`, `log text`
+//! - `fast s [key+key]`: runs without the frame limit for so long, keys held, and tells the frame times
+//! - `police s`: tells where the patrol cars are
+//! - `walk x z`, `run x z`, `drive x z [speed] [through]`, `steal parked|driven|model [n]`, `out`, `dive`
+//! - `fight role n seconds`, `fire seconds [left|right|ahead]`
+//! - `near model metres [parked]`: sets the player down with a look at the nearest of these vehicles (`army_heli`, `roadblock` and `soldier` too), `gaze model
+//!   seconds`: keeps looking at it, `flee metres`: sets the player down that far off or further, under a roof
+//! - `roam seconds [model]`: runs to and fro about the place, until the model is near, as somebody does who is hunted; with `guard` handcuffs are always shaken off
+//! - `frames seconds name`: lets the frames run free and measures them
+//! - `choose text`: moves to that row of the open menu and takes it
+//! - `follow seconds [skip]`: does what the map asks until the mission or the job is over; with `skip` the car is set down
+//!   shortly before each goal
+//! - `until what seconds`: `dead alive stars:N nostars menu nomenu goal nogoal setback foot car` ends the run's step early
+//! - helps that a player does not have: `place x z [degrees]`, `hour h`, `weather w`, `give weapon n`, `cash n`, `heal`, `stars n`,
+//!   `air model x y z degrees speed` (flying one), `air off` (back on foot, then `place`), `blast [n]` (against what the player
+//!   sits in), `guard [off]` (wounds close at once), `strike role n [metres]` (the nearest die)
+
+use crate::{
+    game::{Game, Loader},
+    smoke::{self, FRAME, Pace, PacePlugin},
+    stage::Output,
+    watch::{self, Meter, WatchPlugin},
+};
+use bevy::{
+    ecs::system::SystemParam,
+    input::{
+        ButtonState,
+        keyboard::KeyboardInput,
+        mouse::{MouseButtonInput, MouseMotion},
+    },
+    prelude::*,
+    render::{
+        Render, RenderApp, RenderSystems,
+        renderer::RenderDevice,
+        view::screenshot::{Screenshot, ScreenshotCaptured},
+    },
+    time::TimeUpdateStrategy,
+};
+use oc_contract::*;
+use oc_hud::wants::AtTitle;
+use oc_missions::{
+    drive::{Driver, Feet as Pedals, Pose},
+    map::Map,
+};
+use oc_police::{Plan, nav::Walker as Feet};
+use oc_sky::wants::SkyOrder;
+use std::{
+    collections::{HashMap, HashSet, VecDeque},
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::{Duration, Instant},
+};
+
+/// Somebody or a car, as this frame has them.
+#[derive(Clone)]
+struct Man {
+    id: Entity,
+    at: Vec3,
+    role: Role,
+    act: Act,
+    seated: Option<Seated>,
+    dead: bool,
+    health: f32,
+}
+#[derive(Clone)]
+struct Wagon {
+    id: Entity,
+    at: Vec3,
+    yaw: f32,
+    half: Vec3,
+    velocity: Vec3,
+    vehicle: Vehicle,
+    motion: Motion,
+    /// Nobody minds when the player takes it.
+    ours: bool,
+}
+
+/// What the player at the keys can see and know.
+struct World<'a> {
+    game: &'a Game,
+    clock: Clock,
+    view: View,
+    held: &'a Held,
+    menu: &'a Menu,
+    goal: &'a Goal,
+    prompt: &'a Prompt,
+    blips: &'a Blips,
+    wanted: Wanted,
+    me: Man,
+    velocity: Vec3,
+    people: Vec<Man>,
+    cars: Vec<Wagon>,
+    dt: f32,
+}
+impl World<'_> {
+    fn at(&self) -> Vec2 {
+        flat(self.me.at)
+    }
+    fn car(&self) -> Option<&Wagon> {
+        let seat = self.me.seated?;
+        self.cars.iter().find(|c| c.id == seat.car)
+    }
+    fn clear(&self, to: Vec3) -> bool {
+        let from = self.me.at + Vec3::Y * 1.5;
+        let far = from.distance(to);
+        far < 0.5 || self.game.solids.sweep(from, (to - from) / far, far, 0.1) > far - 0.4
+    }
+}
+
+#[derive(Default)]
+struct Hands {
+    keys: Vec<KeyCode>,
+    buttons: Vec<MouseButton>,
+    /// Yaw to the left and pitch down, in radians.
+    turn: Vec2,
+}
+
+#[derive(Resource)]
+struct Play {
+    steps: VecDeque<String>,
+    t: f32,
+    first: bool,
+    keys: Vec<KeyCode>,
+    buttons: Vec<MouseButton>,
+    map: Option<Map>,
+    feet: Feet,
+    line: Vec<Vec2>,
+    line_to: Vec2,
+    driver: Driver,
+    road_to: Vec2,
+    road_at: f64,
+    steer: f32,
+    gas: f32,
+    /// Seconds behind something that stands, and the way round it: what, on which side, since when.
+    behind: f32,
+    round: Option<(Entity, f32, f32)>,
+    target: Option<Entity>,
+    /// Set down before a goal instead of driving all the way, and where to.
+    skip: bool,
+    jump: Option<(Vec2, f32)>,
+    flips: u32,
+    /// Wounds close at once.
+    guard: bool,
+    /// Seconds in the present part of a longer task.
+    part: f32,
+    quiet: f32,
+    shut_out: HashSet<Entity>,
+    pending: Arc<AtomicUsize>,
+    dir: PathBuf,
+    started: Instant,
+    limit: f32,
+    settled: u32,
+    step: f32,
+    setbacks: u32,
+    before: u32,
+    officers: HashMap<Entity, bool>,
+    units: HashSet<Entity>,
+    stars: u8,
+    goal: String,
+    text: String,
+    health: f32,
+    /// Where `roam` began, and whether E is down this frame.
+    home: Vec2,
+    shakes: bool,
+    done: bool,
+    failed: Vec<String>,
+    /// The end of the last frame, and how long each took, while they run free.
+    fast: Option<(Instant, Vec<f32>)>,
+}
+
+fn flat(v: Vec3) -> Vec2 {
+    Vec2::new(v.x, v.z)
+}
+fn turn(from: f32, to: f32) -> f32 {
+    use std::f32::consts::{PI, TAU};
+    (to - from + PI).rem_euclid(TAU) - PI
+}
+
+impl Play {
+    fn say(&self, clock: f64, text: impl AsRef<str>) {
+        println!("{clock:7.1}  {}", text.as_ref());
+    }
+
+    /// Every other frame.
+    fn shake(&mut self) -> bool {
+        self.shakes = !self.shakes;
+        self.shakes
+    }
+
+    /// Turns the view towards a place; how far off it still is.
+    fn look(&self, w: &World, hands: &mut Hands, to: Vec3) -> f32 {
+        let d = to - w.view.eye;
+        let yaw = turn(w.game.eye.yaw, d.x.atan2(d.z));
+        let pitch = -d.y.atan2(flat(d).length().max(0.1)) - w.game.eye.pitch;
+        let most = 7.0 * w.dt;
+        hands.turn = Vec2::new((yaw * 0.6).clamp(-most, most), (pitch * 0.6).clamp(-most, most));
+        yaw.abs().max(pitch.abs())
+    }
+
+    /// True when there.
+    fn walk(&mut self, w: &World, hands: &mut Hands, to: Vec2, run: bool, near: f32) -> bool {
+        let p = w.at();
+        if p.distance(to) < near {
+            return true;
+        }
+        if self.line.is_empty() || self.line_to.distance(to) > 3.0 {
+            self.line_to = to;
+            self.line = self.map.as_ref().filter(|_| p.distance(to) > 25.0).and_then(|m| m.walk(p, to)).unwrap_or_else(|| vec![to]);
+        }
+        while self.line.len() > 1 && p.distance(self.line[0]) < 1.6 {
+            self.line.remove(0);
+        }
+        let next = if self.line.len() == 1 { to } else { self.line[0] };
+        let cars: Vec<Plan> = w
+            .cars
+            .iter()
+            .filter(|c| c.at.distance(w.me.at) < 40.0)
+            .map(|c| Plan { at: flat(c.at), yaw: c.yaw, half: flat(c.half) })
+            .collect();
+        let way = self.feet.way(&w.game.solids, &cars, w.me.at, next, w.clock.seconds, w.dt, &mut 1);
+        let way = if way == Vec2::ZERO { (next - p).normalize_or_zero() } else { way };
+        let off = self.look(w, hands, w.view.eye + Vec3::new(way.x, -0.12, way.y) * 10.0);
+        if off < 0.5 {
+            hands.keys.push(KeyCode::KeyW);
+            if run {
+                hands.keys.push(KeyCode::ShiftLeft);
+            }
+        }
+        false
+    }
+
+    /// Along the lanes with the traffic; true when it stands there.
+    fn drive(&mut self, w: &World, hands: &mut Hands, to: Vec2, pace: f32, stop: bool) -> bool {
+        let Some(car) = w.car() else { return false };
+        let ahead = Vec2::new(car.yaw.sin(), car.yaw.cos());
+        let pose = Pose { at: flat(car.at), yaw: car.yaw, speed: flat(car.velocity).dot(ahead) };
+        let lost = self.driver.line.len() < 2 || self.road_to.distance(to) > 4.0;
+        if lost || self.driver.is_stuck() && w.clock.seconds - self.road_at > 15.0 {
+            if !lost {
+                self.say(w.clock.seconds, format!("(stuck at {:.0}, new way)", pose.at));
+            }
+            (self.road_to, self.road_at) = (to, w.clock.seconds);
+            let mut line = self
+                .map
+                .as_ref()
+                .filter(|_| !w.goal.text.contains("gates"))
+                .and_then(|m| {
+                    let goal = m.nearest_lane(to, None)?;
+                    let on = m.road(m.nearest_lane(pose.at, Some(pose.yaw))?, goal).filter(|l| l.len() > 1);
+                    let back = m.nearest_lane(pose.at, Some(pose.yaw + std::f32::consts::PI)).and_then(|from| m.road(from, goal));
+                    let back = back.filter(|l| l.len() > 1 && l[l.len() - 1].distance(to) < 9.0);
+                    // Nobody goes round the block for a place across the street.
+                    let long = |l: &Vec<Vec2>| l.windows(2).map(|p| p[0].distance(p[1])).sum::<f32>();
+                    match (on, back) {
+                        (Some(on), Some(back)) => Some(if long(&back) + 60.0 < long(&on) { back } else { on }),
+                        (on, back) => on.or(back).filter(|l| l.len() > 1),
+                    }
+                })
+                .unwrap_or_else(|| vec![pose.at, to]);
+            if line.last().is_some_and(|e| e.distance(to) > 0.8 && e.distance(to) < 9.0) {
+                line.push(to);
+            }
+            self.driver = Driver::new(line);
+        }
+        if pose.at.distance(to) < 3.4 && pose.speed.abs() < 0.8 || !stop && pose.at.distance(to) < 9.0 {
+            if stop {
+                hands.keys.push(KeyCode::Space);
+            }
+            return true;
+        }
+        // Whatever stands or drives in front.
+        let mut gap = 99.0f32;
+        let mut block = None;
+        // The nearest person in the way; for them one always brakes.
+        let mut soul = 99.0f32;
+        let manned = |car: Entity| w.people.iter().any(|m| !m.dead && m.seated.is_some_and(|s| s.car == car));
+        let bodies = w
+            .cars
+            .iter()
+            .filter(|c| c.id != car.id)
+            .map(|c| (c.at, c.half.x.max(0.9), Some(c)))
+            .chain(w.people.iter().filter(|m| m.seated.is_none() && !m.dead).map(|m| (m.at, 0.3, None)));
+        for (at, half, other) in bodies {
+            let d = flat(at) - pose.at;
+            let along = d.dot(ahead);
+            if along > 0.0 && (d - ahead * along).length() < car.half.x + half + 0.1 && (at.y - car.at.y).abs() < 2.0 {
+                let free = along - car.half.z - half;
+                if other.is_none() {
+                    soul = soul.min(free);
+                }
+                if free < gap {
+                    (gap, block) = (free, other.map(|c| (c.id, manned(c.id))));
+                }
+            }
+        }
+        // Nobody waits for ever behind a parked car: back a little and round it, first on the left.
+        let waits = gap < 4.5 && pose.speed.abs() < 0.6;
+        self.behind = if waits { self.behind + w.dt } else { (self.behind - w.dt).max(0.0) };
+        if self.round.is_none()
+            && let Some((id, manned)) = block
+            && self.behind > if manned && w.goal.seconds_left.is_none() { 14.0 } else { 2.5 }
+        {
+            let side = if self.behind > 30.0 || manned && self.behind > 20.0 { -1.0 } else { 1.0 };
+            (self.round, self.behind) = (Some((id, side, 0.0)), 0.0);
+        }
+        let mut feet = None;
+        if let Some((id, side, since)) = &mut self.round {
+            *since += w.dt;
+            let other = w.cars.iter().find(|c| c.id == *id);
+            let along = other.map_or(-9.0, |c| (flat(c.at) - pose.at).dot(ahead));
+            match other {
+                Some(c) if along > -1.0 && *since < 9.0 => {
+                    let left = Vec2::new(ahead.y, -ahead.x);
+                    let aim = flat(c.at) + left * *side * (c.half.x + car.half.x + 0.9) + ahead * 1.5;
+                    let back = *since < 1.6 && gap < 5.0;
+                    feet = Some(if soul < 5.0 && !back {
+                        Pedals { drive: if pose.speed > 0.2 { -1.0 } else { 0.0 }, steer: 0.0, handbrake: pose.speed < 1.0 }
+                    } else if back {
+                        Pedals { drive: -0.7, steer: -0.6 * *side, handbrake: false }
+                    } else {
+                        self.driver.at(pose, aim, 4.0, w.dt)
+                    });
+                }
+                _ => self.round = None,
+            }
+        }
+        let feet = feet.unwrap_or_else(|| self.driver.step(pose, pace, gap, stop, w.dt));
+        // Keys are down or up: what the pedals want in between becomes short presses.
+        self.steer = (self.steer + feet.steer).clamp(-1.0, 1.0);
+        self.gas = (self.gas + feet.drive).clamp(-1.0, 1.0);
+        if self.steer.abs() >= 0.5 {
+            hands.keys.push(if self.steer > 0.0 { KeyCode::KeyA } else { KeyCode::KeyD });
+            self.steer -= self.steer.signum();
+        }
+        if self.gas.abs() >= 0.5 {
+            hands.keys.push(if self.gas > 0.0 { KeyCode::KeyW } else { KeyCode::KeyS });
+            self.gas -= self.gas.signum();
+        }
+        if feet.handbrake {
+            hands.keys.push(KeyCode::Space);
+        }
+        false
+    }
+
+    /// Walks to a car and gets in; true when inside.
+    fn enter(&mut self, w: &World, hands: &mut Hands, car: Entity) -> bool {
+        if w.me.seated.is_some_and(|s| s.car == car) {
+            return true;
+        }
+        if w.me.seated.is_some() {
+            self.leave(w, hands);
+            return false;
+        }
+        let Some(c) = w.cars.iter().find(|c| c.id == car) else { return false };
+        if w.game.reach == Some(car) {
+            // A tap for a car that stands, held on for one that rolls.
+            if c.velocity.length() > 0.8 || self.t % 0.8 < 0.2 {
+                hands.keys.push(KeyCode::KeyF);
+            }
+            if c.velocity.length() > 0.8 {
+                let to = flat(c.at);
+                self.walk(w, hands, to, true, 0.5);
+            }
+        } else {
+            let left = Vec2::new(c.yaw.cos(), -c.yaw.sin());
+            let door = flat(c.at) + left * (c.half.x + 0.75);
+            let to = if w.at().distance(door) < 1.0 { flat(c.at) } else { door };
+            self.walk(w, hands, to, true, 0.3);
+        }
+        false
+    }
+
+    fn leave(&mut self, w: &World, hands: &mut Hands) -> bool {
+        let Some(car) = w.car() else { return true };
+        if car.velocity.length() > 1.0 {
+            hands.keys.push(KeyCode::Space);
+            let ahead = Vec3::new(car.yaw.sin(), 0.0, car.yaw.cos());
+            hands.keys.push(if car.velocity.dot(ahead) > 0.0 { KeyCode::KeyS } else { KeyCode::KeyW });
+        } else if self.t % 1.0 < 0.15 {
+            hands.keys.push(KeyCode::KeyF);
+        }
+        false
+    }
+
+    /// Aims at somebody and shoots; goes nearer when the line is not free. True when they are down for good.
+    fn attack(&mut self, w: &World, hands: &mut Hands, who: Entity) -> bool {
+        let Some(foe) = w.people.iter().find(|p| p.id == who).filter(|p| !p.dead) else { return true };
+        if w.me.seated.is_some() {
+            self.leave(w, hands);
+            return false;
+        }
+        let chest = foe.at
+            + Vec3::Y
+                * if foe.seated.is_some() {
+                    1.0
+                } else if foe.act == Act::Limp {
+                    0.3
+                } else {
+                    1.2
+                };
+        let far = w.me.at.distance(foe.at);
+        // Whoever may run gets it from near by.
+        let from = if foe.role == Role::Story { 9.0 } else { 22.0 };
+        if far > from || !w.clear(chest) {
+            self.walk(w, hands, flat(foe.at), true, 1.0);
+            return false;
+        }
+        let off = self.look(w, hands, chest);
+        if self.t % 5.0 < w.dt {
+            let (now, on) = (w.clock.seconds, w.held.aiming);
+            self.say(
+                now,
+                format!(
+                    "at {:.0} on {:?} at {:.0}, {far:.0} m, off {off:.2}, aims {on}, rounds {}",
+                    w.at(),
+                    foe.role,
+                    flat(foe.at),
+                    w.held.loaded
+                ),
+            );
+        }
+        hands.buttons.push(MouseButton::Right);
+        if off < 0.02 + 0.25 / far.max(1.0) && w.held.aiming && (w.held.weapon == "smg" || self.t % 0.3 < 0.1) {
+            hands.buttons.push(MouseButton::Left);
+        }
+        false
+    }
+
+    fn nearest(&self, w: &World, kind: &str) -> Option<Entity> {
+        let good = |c: &&Wagon| {
+            let free = c.vehicle.seats.iter().all(Option::is_none);
+            let normal = c.vehicle.shape > 0.3 && !self.shut_out.contains(&c.id) && c.half.x > 0.6;
+            normal
+                && match kind {
+                    "parked" => free && c.velocity.length() < 0.2 && c.motion != Motion::Guided && c.vehicle.keeper != Keeper::Police,
+                    "driven" => (!free || c.motion == Motion::Guided) && c.vehicle.keeper == Keeper::Civilian,
+                    "police" => c.vehicle.keeper == Keeper::Police,
+                    model => c.vehicle.model == model,
+                }
+        };
+        // A slow one is easier to catch, and for one of our own nobody calls the police.
+        let cost = |c: &Wagon| c.at.distance(w.me.at) + c.velocity.length() * 6.0 + if c.ours { 0.0 } else { 60.0 };
+        w.cars.iter().filter(good).min_by(|a, b| cost(a).total_cmp(&cost(b))).map(|c| c.id)
+    }
+
+    /// Does what the goal line and the map ask for.
+    fn follow(&mut self, w: &World, hands: &mut Hands) {
+        let text = w.goal.text.as_str();
+        let of = |icon: BlipIcon| -> Option<Vec2> {
+            let ours = w.blips.0.iter().filter(|(k, b)| k.starts_with("missions/goal") && b.icon == icon).map(|(_, b)| flat(b.at));
+            ours.min_by(|a, b| a.distance(w.at()).total_cmp(&b.distance(w.at())))
+        };
+        let (place, car, enemy) = (of(BlipIcon::Goal), of(BlipIcon::Car), of(BlipIcon::Enemy));
+        let says = |words: &[&str]| words.iter().any(|x| text.contains(x));
+        self.part += w.dt;
+        if let Some(car) = car {
+            let there = w.cars.iter().min_by(|a, b| flat(a.at).distance(car).total_cmp(&flat(b.at).distance(car))).map(|c| c.id);
+            if let Some(c) = there {
+                if w.at().distance(car) > 90.0 {
+                    self.travel(w, hands, car, 14.0);
+                } else {
+                    self.enter(w, hands, c);
+                }
+            }
+            return;
+        }
+        if let Some(foe) = enemy
+            && !says(&["distance", "on you"])
+        {
+            if says(&["Catch", "Stay on"]) {
+                if w.me.seated.is_some() || says(&["Stay on"]) {
+                    self.travel(w, hands, foe, 22.0);
+                } else {
+                    self.walk(w, hands, foe, true, 0.5);
+                }
+                return;
+            }
+            let who = w.people.iter().filter(|p| !p.dead && p.role == Role::Story);
+            let who = who.min_by(|a, b| flat(a.at).distance(foe).total_cmp(&flat(b.at).distance(foe))).map(|p| p.id);
+            if self.t % 4.0 < w.dt {
+                let them = w.people.iter().find(|p| Some(p.id) == who);
+                self.say(w.clock.seconds, format!("foe at {foe:.0}: {:?}", them.map(|p| (flat(p.at).round(), p.act, p.health))));
+            }
+            match who {
+                Some(who) if w.at().distance(foe) < 55.0 => _ = self.attack(w, hands, who),
+                _ => self.travel(w, hands, foe, 16.0),
+            }
+            return;
+        }
+        if let Some(to) = place {
+            if says(&["line up"]) && self.skip && w.me.seated.is_some() {
+                // On the mark at once, one way round or the other.
+                if self.part > 2.0
+                    && let Some(lane) = self.map.as_ref().and_then(|m| m.nearest_lane(to, None))
+                {
+                    self.flips += 1;
+                    self.part = 0.0;
+                    let half = if self.flips.is_multiple_of(2) { std::f32::consts::PI } else { 0.0 };
+                    self.jump = Some((to, lane.way.x.atan2(lane.way.y) + half));
+                }
+                hands.keys.push(KeyCode::Space);
+                return;
+            }
+            // Whom to follow walks slowly.
+            if says(&["Follow"]) {
+                self.walk(w, hands, to, false, 3.0);
+            } else {
+                self.travel(w, hands, to, if says(&["Survey", "gate", "Gate", "place"]) { 24.0 } else { 14.0 });
+            }
+            return;
+        }
+        if w.wanted.stars > 0
+            && let Some(map) = &self.map
+        {
+            // Nothing on the map but the police: away from here.
+            let n = (w.clock.seconds / 40.0) as usize * 37 % map.lanes.len();
+            let to = map.lanes[n].line[0];
+            self.travel(w, hands, to, 20.0);
+        }
+    }
+
+    /// By car when it is far, on foot when it is near.
+    fn travel(&mut self, w: &World, hands: &mut Hands, to: Vec2, pace: f32) {
+        let far = w.at().distance(to);
+        if self.t % 10.0 < w.dt {
+            let speed = w.car().map_or(0.0, |c| c.velocity.length());
+            self.say(w.clock.seconds, format!("at {:.0} to {:.0}, {speed:.0} m/s, waits {:.0}", w.at(), to, self.behind));
+        }
+        let gates = w.goal.text.contains("gates");
+        if self.skip && gates && far > 16.0 && self.jump.is_none() && w.me.seated.is_some() {
+            // Traffic comes through the race: on to the gate, the way the street goes.
+            let way = (to - w.at()).normalize_or(Vec2::Y);
+            let way = if way.x.abs() > way.y.abs() { Vec2::new(way.x.signum(), 0.0) } else { Vec2::new(0.0, way.y.signum()) };
+            self.jump = Some((to - way * 12.0, way.x.atan2(way.y)));
+            self.driver = Driver::default();
+            return;
+        }
+        if self.skip
+            && !gates
+            && far > 60.0
+            && self.jump.is_none()
+            && w.me.seated.is_some_and(|s| s.seat == 0)
+            && let Some(lane) = self.map.as_ref().and_then(|m| m.nearest_lane(to, None))
+        {
+            // From behind, along the lane, where no other car stands.
+            let spots = [30.0, 38.0, 46.0, 22.0].map(|back| lane.at - lane.way * back);
+            let stands = |p: Vec2, c: &Wagon| {
+                let d = flat(c.at) - p;
+                d.dot(lane.way).abs() < 8.0 && d.dot(lane.way.perp()).abs() < 2.4
+            };
+            let free = spots.into_iter().find(|p| !w.cars.iter().any(|c| stands(*p, c)));
+            self.jump = free.map(|p| (p, lane.way.x.atan2(lane.way.y)));
+            self.driver = Driver::default();
+            if self.jump.is_some() {
+                return;
+            }
+        }
+        if w.me.seated.is_some_and(|s| s.seat == 0) {
+            // A gate is driven through, not to.
+            let to = if gates { to + (to - w.at()).normalize_or_zero() * 25.0 } else { to };
+            if self.drive(w, hands, to, pace, !gates) {
+                self.quiet += w.dt;
+                if self.quiet > 4.0 {
+                    // It stands as near as it can, and nothing happens: the rest on foot.
+                    self.leave(w, hands);
+                }
+            } else {
+                self.quiet = 0.0;
+            }
+            return;
+        }
+        let parked =
+            self.target.filter(|t| w.cars.iter().any(|c| c.id == *t && c.vehicle.shape > 0.3)).or_else(|| self.nearest(w, "parked"));
+        if far > 110.0
+            && let Some(car) = parked
+        {
+            if self.target != Some(car) {
+                (self.target, self.part) = (Some(car), 0.0);
+            }
+            if self.part > 40.0 {
+                self.shut_out.insert(car);
+                self.target = None;
+            }
+            self.enter(w, hands, car);
+            return;
+        }
+        self.quiet = 0.0;
+        self.walk(w, hands, to, true, 0.4);
+    }
+
+    fn status(&self, w: &World, cash: i64) {
+        let car = w.car().map_or("on foot".into(), |c| {
+            format!(
+                "in {} seat {} at {:.0} m/s shape {:.2}",
+                c.vehicle.model,
+                w.me.seated.map_or(9, |s| s.seat),
+                c.velocity.length(),
+                c.vehicle.shape
+            )
+        });
+        let count = |role: Role, dead: bool| w.people.iter().filter(|p| p.role == role && p.dead == dead).count();
+        self.say(
+            w.clock.seconds,
+            format!(
+                "STATE day {} {:.1} h at {:.0} {:.0}, {:.1} up, {car}, act {:?}, health {:.0}, ${cash}, stars {} cooling {:.2}, holds '{}' {}/{}, officers {} ({} dead here; {} seen, {} of them died; {} police cars seen), people {}, cars {}, goal '{}', menu '{}' '{}', prompt '{}'",
+                w.clock.day,
+                w.clock.hour,
+                w.me.at.x,
+                w.me.at.z,
+                w.me.at.y,
+                w.me.act,
+                w.me.health,
+                w.wanted.stars,
+                w.wanted.cooling,
+                w.held.weapon,
+                w.held.loaded,
+                w.held.spare,
+                count(Role::Officer, false),
+                count(Role::Officer, true),
+                self.officers.len(),
+                self.officers.values().filter(|d| **d).count(),
+                self.units.len(),
+                w.people.len(),
+                w.cars.len(),
+                w.goal.text,
+                w.menu.owner,
+                w.menu.title,
+                w.prompt.text
+            ),
+        );
+        if !w.menu.owner.is_empty() {
+            for (i, r) in w.menu.rows.iter().enumerate() {
+                println!(
+                    "          {} {}{} | {}",
+                    if i == w.menu.chosen { '>' } else { ' ' },
+                    if r.greyed { "- " } else { "" },
+                    r.text,
+                    r.right
+                );
+            }
+            println!("          {}", w.menu.note);
+        }
+    }
+}
+
+fn key(name: &str) -> Option<KeyCode> {
+    use KeyCode::*;
+    let one = [
+        (KeyA, "a"),
+        (KeyB, "b"),
+        (KeyC, "c"),
+        (KeyD, "d"),
+        (KeyE, "e"),
+        (KeyF, "f"),
+        (KeyG, "g"),
+        (KeyH, "h"),
+        (KeyL, "l"),
+        (KeyM, "m"),
+        (KeyN, "n"),
+        (KeyP, "p"),
+        (KeyQ, "q"),
+        (KeyR, "r"),
+        (KeyS, "s"),
+        (KeyT, "t"),
+        (KeyU, "u"),
+        (KeyV, "v"),
+        (KeyW, "w"),
+        (Period, "period"),
+        (Escape, "escape"),
+        (Enter, "enter"),
+        (Space, "space"),
+        (ShiftLeft, "shift"),
+        (Backspace, "backspace"),
+        (ArrowUp, "up"),
+        (ArrowDown, "down"),
+        (ArrowLeft, "left"),
+        (ArrowRight, "right"),
+        (F5, "f5"),
+        (F9, "f9"),
+    ];
+    one.iter().find(|k| k.1 == name).map(|k| k.0)
+}
+fn role(name: &str) -> Role {
+    match name {
+        "officer" => Role::Officer,
+        "criminal" => Role::Criminal,
+        "story" => Role::Story,
+        "shopkeeper" => Role::Shopkeeper,
+        _ => Role::Civilian,
+    }
+}
+
+/// The world the way the keys' owner sees it.
+#[derive(SystemParam)]
+struct Look<'w, 's> {
+    game: Option<ResMut<'w, Game>>,
+    loader: Option<Res<'w, Loader>>,
+    town: Option<Res<'w, Town>>,
+    clock: Res<'w, Clock>,
+    view: Res<'w, View>,
+    held: Res<'w, Held>,
+    menu: Res<'w, Menu>,
+    goal: Res<'w, Goal>,
+    prompt: Res<'w, Prompt>,
+    blips: Res<'w, Blips>,
+    wanted: Res<'w, Wanted>,
+    wallet: Res<'w, Wallet>,
+    people: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static Body,
+            &'static Person,
+            &'static Act,
+            Option<&'static Seated>,
+            Has<Dead>,
+            Option<&'static mut Health>,
+            Has<Player>,
+        ),
+    >,
+    cars: Query<'w, 's, (Entity, &'static Body, &'static Vehicle, &'static Motion, &'static Owner), Without<Person>>,
+    ships: Query<'w, 's, &'static Body, (With<oc_army::wants::Gunship>, Without<Person>)>,
+    soldiers: Query<'w, 's, &'static Body, (With<oc_army::wants::Soldier>, Without<Dead>, Without<Seated>)>,
+    army: Res<'w, oc_army::wants::ArmyFront>,
+}
+
+#[derive(SystemParam)]
+struct Send<'w> {
+    keys: MessageWriter<'w, KeyboardInput>,
+    buttons: MessageWriter<'w, MouseButtonInput>,
+    mouse: MessageWriter<'w, MouseMotion>,
+    exit: MessageWriter<'w, AppExit>,
+    sky: MessageWriter<'w, SkyOrder>,
+    give: MessageWriter<'w, GiveWeapon>,
+    pay: MessageWriter<'w, Pay>,
+    stars: MessageWriter<'w, oc_police::wants::SetStars>,
+    hurt: MessageWriter<'w, Hurt>,
+    alarm: MessageWriter<'w, Alarm>,
+    teleport: MessageWriter<'w, Teleport>,
+}
+
+fn act(
+    mut play: ResMut<Play>,
+    mut look: Look,
+    mut send: Send,
+    mut commands: Commands,
+    output: Option<Res<Output>>,
+    mut title: ResMut<AtTitle>,
+    (mut pace, mut time): (ResMut<Pace>, ResMut<TimeUpdateStrategy>),
+    mut meter: ResMut<Meter>,
+) {
+    let play = &mut *play;
+    if play.done {
+        return;
+    }
+    let late = play.started.elapsed().as_secs_f32() > play.limit;
+    let (Some(game), Some(loader)) = (look.game.as_deref_mut(), look.loader.as_deref()) else { return };
+    if late || loader.error.is_some() {
+        println!("play: stopped at '{}' ({:?})", play.steps.front().map_or("", String::as_str), loader.error);
+        play.failed.push("out of time".into());
+        finish(play, &mut send);
+        return;
+    }
+    let Some(town) = look.town.as_deref().filter(|_| game.ready) else { return };
+    play.settled += 1;
+    if play.settled < 45 {
+        return;
+    }
+    if play.map.is_none() {
+        play.map = Map::read(&town.folder).map_err(|e| println!("play: {e}")).ok();
+    }
+    let mut me = None;
+    let mut velocity = Vec3::ZERO;
+    let mut people = Vec::new();
+    for (id, body, person, act, seated, dead, health, player) in &look.people {
+        let man =
+            Man { id, at: body.at, role: person.role, act: *act, seated: seated.copied(), dead, health: health.map_or(0.0, |h| h.now) };
+        if player {
+            (me, velocity) = (Some(man), body.velocity);
+        } else {
+            people.push(man);
+        }
+    }
+    let Some(me) = me else { return };
+    let cars: Vec<Wagon> = look
+        .cars
+        .iter()
+        .map(|(id, b, v, m, o)| Wagon {
+            id,
+            at: b.at,
+            yaw: b.yaw,
+            half: b.half,
+            velocity: b.velocity,
+            vehicle: v.clone(),
+            motion: *m,
+            ours: o.0 == crate::core::CORE || v.keeper == Keeper::Player,
+        })
+        .collect();
+    let me_id = me.id;
+    let ships: Vec<Body> = look.ships.iter().copied().collect();
+
+    // What changed since the last frame.
+    let now = look.clock.seconds;
+    for p in people.iter().filter(|p| p.role == Role::Officer) {
+        *play.officers.entry(p.id).or_default() |= p.dead;
+    }
+    play.units.extend(cars.iter().filter(|c| c.vehicle.keeper == Keeper::Police).map(|c| c.id));
+    if look.wanted.stars != play.stars {
+        play.say(now, format!("STARS {} -> {}", play.stars, look.wanted.stars));
+        play.stars = look.wanted.stars;
+    }
+    if look.goal.text != play.goal && !look.goal.text.contains(" on you - ") {
+        play.goal.clone_from(&look.goal.text);
+        play.say(now, format!("GOAL '{}' {:?}", play.goal, look.goal.seconds_left));
+    }
+    if look.prompt.text != play.text {
+        play.text.clone_from(&look.prompt.text);
+        if !play.text.is_empty() {
+            play.say(now, format!("prompt '{}'", play.text));
+        }
+    }
+    if (me.health - play.health).abs() > 4.0 {
+        play.say(now, format!("health {:.0}", me.health));
+        play.health = me.health;
+    }
+
+    let Some(line) = play.steps.front().cloned() else {
+        if play.pending.load(Ordering::SeqCst) == 0 {
+            finish(play, &mut send);
+        }
+        return;
+    };
+    let words: Vec<&str> = line.split_whitespace().collect();
+    let number = |i: usize, otherwise: f32| words.get(i).and_then(|w| w.parse::<f32>().ok()).unwrap_or(otherwise);
+    let word = |i: usize| words.get(i).copied().unwrap_or("");
+    let first = std::mem::take(&mut play.first);
+    if first {
+        play.say(now, format!("> {line}"));
+        (play.part, play.quiet, play.target, play.line, play.before) = (0.0, 0.0, None, Vec::new(), play.setbacks);
+        play.driver = Driver::default();
+    }
+    let dt = play.step;
+    play.t += dt;
+    let t = play.t;
+    if play.guard
+        && let Ok((.., Some(mut health), _)) = look.people.get_mut(me_id)
+    {
+        health.now = health.full;
+    }
+    let seated = me.seated;
+    let w = World {
+        game,
+        clock: *look.clock,
+        view: *look.view,
+        held: &look.held,
+        menu: &look.menu,
+        goal: &look.goal,
+        prompt: &look.prompt,
+        blips: &look.blips,
+        wanted: *look.wanted,
+        me,
+        velocity,
+        people,
+        cars,
+        dt,
+    };
+    let mut hands = Hands::default();
+    // `Some(false)` is a step that did not work.
+    let mut done: Option<bool> = None;
+    let mut place = None;
+    let to = Vec2::new(number(1, 0.0), number(2, 0.0));
+    match word(0) {
+        "" | "#" => done = Some(true),
+        "wait" => done = (t >= number(1, 1.0)).then_some(true),
+        "log" => done = Some(true),
+        "police" => {
+            // Where the patrol cars are, every four seconds.
+            if t % 4.0 < dt {
+                let mut all: Vec<_> = w.cars.iter().filter(|c| c.vehicle.keeper == Keeper::Police).collect();
+                all.sort_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)));
+                let crew = |c: &Wagon| c.vehicle.seats.iter().flatten().count();
+                let far = |at: Vec3| at.distance(w.me.at);
+                let list: Vec<String> = all
+                    .iter()
+                    .take(6)
+                    .map(|c| format!("{:.0} {:.0} m {:.0} m/s crew {} ", flat(c.at), far(c.at), c.velocity.length(), crew(c)))
+                    .collect();
+                let foot = w.people.iter().filter(|p| p.role == Role::Officer && p.seated.is_none() && !p.dead);
+                let near = foot.map(|p| far(p.at)).fold(999.0, f32::min);
+                play.say(w.clock.seconds, format!("police {list:?}, on foot nearest {near:.0} m"));
+            }
+            done = (t > number(1, 30.0)).then_some(true);
+        }
+        "state" => {
+            play.status(&w, look.wallet.cash);
+            done = Some(true);
+        }
+        "tap" => {
+            let times = number(2, 1.0);
+            if t < 0.4 * times && t % 0.4 < 0.12 {
+                match word(1) {
+                    "fire" => hands.buttons.push(MouseButton::Left),
+                    "aim" => hands.buttons.push(MouseButton::Right),
+                    name => hands.keys.extend(key(name)),
+                }
+            }
+            done = (t >= 0.4 * times).then_some(true);
+        }
+        "hold" => {
+            hands.keys.extend(word(1).split('+').filter_map(key));
+            done = (t >= number(2, 1.0)).then_some(true);
+        }
+        "fast" => {
+            hands.keys.extend(word(2).split('+').filter_map(key));
+            let now = Instant::now();
+            let (last, all) = play.fast.get_or_insert((now, Vec::new()));
+            if first {
+                pace.frame = None;
+                *time = TimeUpdateStrategy::Automatic;
+            } else {
+                all.push(now.duration_since(*last).as_secs_f32() * 1000.0);
+                *last = now;
+            }
+            if all.iter().sum::<f32>() > number(1, 5.0) * 1000.0 {
+                // The first frames still belong to what was before.
+                let told = smoke::statistics(&all[all.len().min(10)..]);
+                play.say(w.clock.seconds, format!("FRAMES {told}"));
+                play.fast = None;
+                pace.frame = Some(FRAME);
+                *time = TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(play.step));
+                done = Some(true);
+            }
+        }
+        "turn" => {
+            let yaw = number(1, 0.0).to_radians();
+            let pitch = number(2, 0.05);
+            let to = w.view.eye + Vec3::new(yaw.sin() * pitch.cos(), -pitch.sin(), yaw.cos() * pitch.cos()) * 10.0;
+            let off = play.look(&w, &mut hands, to);
+            done = (off < 0.02 || t > 2.0).then_some(true);
+        }
+        "walk" | "run" => {
+            let there = play.walk(&w, &mut hands, to, word(0) == "run", 0.6);
+            done = if there { Some(true) } else { (t > 240.0).then_some(false) };
+        }
+        "drive" => {
+            if (t % 5.0) < dt && t > 1.0 {
+                let speed = w.car().map_or(0.0, |c| c.velocity.length());
+                play.say(
+                    w.clock.seconds,
+                    format!("at {:.0}, {speed:.1} m/s, waits {:.0}, round {:?}, keys {:?}", w.at(), play.behind, play.round, play.keys),
+                );
+            }
+            let there = play.drive(&w, &mut hands, to, number(3, 14.0), word(4) != "through");
+            done = if there { Some(true) } else { (t > 300.0 || w.me.seated.is_none()).then_some(false) };
+        }
+        "ram" => {
+            // Straight at a place without looking.
+            if let Some(c) = w.car() {
+                let d = to - flat(c.at);
+                let off = turn(c.yaw, d.x.atan2(d.y));
+                if off.abs() > 0.05 {
+                    hands.keys.push(if off > 0.0 { KeyCode::KeyA } else { KeyCode::KeyD });
+                }
+                hands.keys.push(KeyCode::KeyW);
+            }
+            done = (t > number(3, 4.0)).then_some(true);
+        }
+        "steal" => {
+            if (t % 10.0) < dt && t > 1.0 {
+                let car = play.target.and_then(|c| w.cars.iter().find(|x| x.id == c));
+                play.say(
+                    w.clock.seconds,
+                    format!("at {:.1}, car {:?}", w.at(), car.map(|c| (c.vehicle.model.clone(), flat(c.at).round()))),
+                );
+            }
+            if play.target.is_none() || (word(1) == "driven" && play.part > 6.0) {
+                (play.target, play.part) = (play.nearest(&w, word(1)), 0.0);
+            }
+            play.part += dt;
+            if let Some(car) = play.target
+                && play.enter(&w, &mut hands, car)
+            {
+                done = Some(true);
+            }
+            if done.is_none() && t > 60.0 {
+                done = Some(false);
+            }
+        }
+        "out" => done = if play.leave(&w, &mut hands) { Some(true) } else { (t > 12.0).then_some(false) },
+        "dive" => {
+            hands.keys.push(KeyCode::KeyW);
+            if t < 0.2 {
+                hands.keys.push(KeyCode::KeyF);
+            }
+            done = if w.me.seated.is_none() { Some(true) } else { (t > 2.0).then_some(false) };
+        }
+        "fight" => {
+            let (wanted, many) = (role(word(1)), number(2, 1.0));
+            if first {
+                play.part = 0.0;
+            }
+            let gone = play.target.is_none_or(|t| w.people.iter().find(|p| p.id == t).is_none_or(|p| p.dead));
+            if gone {
+                if play.target.take().is_some() {
+                    play.part += 1.0;
+                }
+                let near = w.people.iter().filter(|p| p.role == wanted && !p.dead && p.seated.is_none());
+                play.target = near.min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at))).map(|p| p.id);
+            }
+            if let Some(who) = play.target {
+                play.attack(&w, &mut hands, who);
+            }
+            done = if play.part >= many || w.me.dead { Some(true) } else { (t > number(3, 60.0)).then_some(false) };
+        }
+        "fire" => {
+            let base = w.car().map_or(w.game.eye.yaw, |c| c.yaw);
+            let yaw = base
+                + match word(2) {
+                    "left" => 1.4,
+                    "right" => -1.4,
+                    _ => 0.0,
+                };
+            let off = play.look(&w, &mut hands, w.view.eye + Vec3::new(yaw.sin(), -0.06, yaw.cos()) * 20.0);
+            hands.buttons.push(MouseButton::Right);
+            if off < 0.1 && t % 0.4 < 0.15 {
+                hands.buttons.push(MouseButton::Left);
+            }
+            done = (t > number(1, 2.0)).then_some(true);
+        }
+        "near" | "gaze" => {
+            let far = |b: &Body| b.at.distance(w.me.at);
+            let parked = word(3) == "parked";
+            let of = |c: &&Wagon| c.vehicle.model == word(1) && watch::in_depot(c.at) == parked;
+            let body = |c: &Wagon| Body { at: c.at, yaw: c.yaw, velocity: c.velocity, half: c.half };
+            let all = w.cars.iter().filter(of).map(body).chain(ships.iter().copied().filter(|_| word(1) == "army_heli"));
+            let block = look.army.0.iter().find(|f| f.1 == oc_army::ROADBLOCK && word(1) == "roadblock");
+            let block = block.map(|f| Body { at: Vec3::new(f.0.x, 0.0, f.0.y), half: Vec3::new(3.0, 1.3, 3.0), ..default() });
+            let men = look.soldiers.iter().copied().filter(|b| word(1) == "soldier" && watch::in_depot(b.at) == parked);
+            let all = all.chain(block).chain(men);
+            match all.min_by(|a, b| far(a).total_cmp(&far(b))) {
+                None => done = (t > 3.0).then_some(false),
+                Some(b) if word(0) == "near" => {
+                    place = watch::place_near(&w.game.solids, &b, number(2, 15.0));
+                    done = if place.is_some() { Some(true) } else { (t > 3.0).then_some(false) };
+                }
+                Some(b) => {
+                    play.look(&w, &mut hands, b.at + Vec3::Y * b.half.y);
+                    done = (t > number(2, 1.0)).then_some(true);
+                }
+            }
+        }
+        "flee" => {
+            let old = Body { at: w.me.at, half: Vec3::splat(0.9), ..default() };
+            let ways = (0..1200).map(|i| (i as f32 * 0.7, number(1, 150.0) + (i / 9) as f32 * 1.5));
+            let spots = ways.map(|(yaw, far)| (w.at() + Vec2::new(yaw.sin(), yaw.cos()) * far, yaw));
+            let good = |(at, yaw): &(Vec2, f32), walls: usize| {
+                let view = View { eye: Vec3::new(at.x, 2.0, at.y), forward: -Vec3::new(yaw.sin(), 0.0, yaw.cos()) };
+                !watch::in_depot(Vec3::new(at.x, 0.0, at.y))
+                    && w.game.solids.slide(*at, 0.4, 0.4, 1.9).0.distance(*at) < 0.05
+                    && !watch::sees(&w.game.solids, &view, &old)
+                    && watch::hidden(&w.game.solids, *at, walls)
+            };
+            place = [8, 7, 6, 5].into_iter().find_map(|walls| spots.clone().find(|s| good(s, walls)));
+            if let Some((at, _)) = place {
+                play.say(w.clock.seconds, format!("hides at {at:.0}"));
+            }
+            done = Some(place.is_some());
+        }
+        "roam" => {
+            if first {
+                play.home = w.at();
+            }
+            let turn = (t / 5.0).floor() * 2.4;
+            let goal = play.home + Vec2::new(turn.sin(), turn.cos()) * 16.0;
+            play.walk(&w, &mut hands, goal, true, 1.0);
+            // Until what the script waits for is there.
+            // The tracked vehicle stays about 48 m off.
+            let near = |b: &Body| b.at.distance(w.me.at) < 60.0;
+            let there = match word(2) {
+                "" => false,
+                "soldier" => look.soldiers.iter().any(near),
+                "roadblock" => look.army.0.iter().any(|f| f.1 == oc_army::ROADBLOCK),
+                "army_heli" => ships.iter().any(near),
+                model => w.cars.iter().any(|c| c.vehicle.model == model && c.at.distance(w.me.at) < 60.0),
+            };
+            if there || t > number(1, 10.0) {
+                done = Some(there || word(2).is_empty());
+            }
+        }
+        "frames" => {
+            if first {
+                meter.name = Some(word(2).into());
+            }
+            // Slowly round once.
+            hands.turn = Vec2::new(std::f32::consts::TAU / number(1, 6.0) * 0.004, 0.0);
+            if !first && meter.seconds > number(1, 6.0) {
+                play.say(w.clock.seconds, meter.stop());
+                done = Some(true);
+            }
+        }
+        "choose" => {
+            let text = line.split_once(' ').map_or("", |x| x.1).to_lowercase();
+            let row = w.menu.rows.iter().position(|r| r.text.to_lowercase().contains(&text));
+            if t % 0.3 < 0.1 {
+                match row {
+                    Some(r) if r == w.menu.chosen => {
+                        if t > 0.3 {
+                            hands.keys.push(KeyCode::Enter);
+                            done = Some(true);
+                        }
+                    }
+                    Some(r) => hands.keys.push(if r > w.menu.chosen { KeyCode::ArrowDown } else { KeyCode::ArrowUp }),
+                    None => {}
+                }
+            }
+            if t > 9.0 {
+                play.status(&w, look.wallet.cash);
+                done = Some(false);
+            }
+        }
+        "follow" => {
+            if w.goal.text.is_empty() || w.goal.text.contains(" failed - ") {
+                play.part += dt;
+                if play.part > 3.0 {
+                    done = Some(!w.goal.text.contains(" failed - ") && t > 5.0);
+                }
+            } else {
+                if !w.goal.text.contains("line up") {
+                    play.part = 0.0;
+                }
+                play.skip = word(2) == "skip";
+                play.follow(&w, &mut hands);
+            }
+            if t > number(1, 300.0) {
+                play.status(&w, look.wallet.cash);
+                done = Some(false);
+            }
+        }
+        "until" => {
+            let (what, n) = word(1).split_once(':').unwrap_or((word(1), "0"));
+            let n: u8 = n.parse().unwrap_or(0);
+            let so = match what {
+                "dead" => w.me.dead,
+                "alive" => !w.me.dead,
+                "stars" => w.wanted.stars >= n,
+                "nostars" => w.wanted.stars == 0,
+                "menu" => !w.menu.owner.is_empty(),
+                "nomenu" => w.menu.owner.is_empty(),
+                "goal" => !w.goal.text.is_empty(),
+                "nogoal" => w.goal.text.is_empty(),
+                "setback" => play.setbacks > play.before,
+                "foot" => w.me.seated.is_none(),
+                "car" => w.me.seated.is_some(),
+                "slow" => w.velocity.length() < 0.5,
+                _ => true,
+            };
+            done = if so { Some(true) } else { (t > number(2, 30.0)).then_some(false) };
+            if done == Some(false) {
+                play.status(&w, look.wallet.cash);
+            }
+        }
+        "place" => {
+            place = Some((to, number(3, 0.0).to_radians()));
+            done = Some(true);
+        }
+        "air" => {
+            let (id, at) = (word(1).to_owned(), Vec3::new(number(2, 0.0), number(3, 100.0), number(4, 0.0)));
+            let (yaw, speed) = (number(5, 0.0).to_radians(), number(6, 0.0));
+            commands.queue(move |world: &mut bevy::prelude::World| _ = crate::join::air::aloft(world, me_id, &id, at, yaw, speed));
+            done = Some(true);
+        }
+        "hour" => {
+            send.sky.write(SkyOrder { hour: Some(number(1, 12.0)), weather: None, seconds: 0.0 });
+            done = Some(true);
+        }
+        "weather" => {
+            send.sky.write(SkyOrder { hour: None, weather: Some(word(1).into()), seconds: 0.0 });
+            done = Some(true);
+        }
+        "give" => {
+            send.give.write(GiveWeapon { who: me_id, weapon: word(1).into(), rounds: number(2, 0.0) as u32 });
+            done = Some(true);
+        }
+        "cash" => {
+            send.pay.write(Pay { amount: number(1, 0.0) as i64, why: "script".into() });
+            done = Some(true);
+        }
+        "stars" => {
+            send.stars.write(oc_police::wants::SetStars { stars: number(1, 1.0) as u8 });
+            done = Some(true);
+        }
+        "strike" => {
+            // Shots that never miss, to see what comes after many deaths.
+            let mut near: Vec<&Man> = w.people.iter().filter(|m| !m.dead && m.role == role(word(1)) && m.id != me_id).collect();
+            near.sort_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)));
+            for m in near.into_iter().filter(|m| m.at.distance(w.me.at) < number(3, 60.0)).take(number(2, 1.0) as usize) {
+                let at = m.at + Vec3::Y * 1.2;
+                send.hurt.write(Hurt { who: m.id, by: Some(me_id), amount: 500.0, how: Harm::Shot, at, push: Vec3::ZERO });
+            }
+            done = Some(true);
+        }
+        "blast" => {
+            if let Some(car) = w.car() {
+                let blast = Alarm { at: car.at, kind: AlarmKind::Blast, by: None, reach: 60.0 };
+                send.alarm.write_batch(std::iter::repeat_n(blast, number(1, 1.0) as usize));
+            }
+            done = Some(true);
+        }
+        "guard" => {
+            play.guard = word(1) != "off";
+            done = Some(true);
+        }
+        "heal" => {
+            if let Ok((.., Some(mut health), _)) = look.people.get_mut(me_id) {
+                health.now = health.full;
+            }
+            done = Some(true);
+        }
+        "title" => {
+            title.0 = word(1) != "off";
+            done = Some(true);
+        }
+        "shot" => {
+            match output.as_ref().and_then(|o| o.image.clone()) {
+                None => done = Some(true),
+                Some(image) => {
+                    // A frame first, so the picture shows this very moment.
+                    if first {
+                        play.pending.fetch_add(1, Ordering::SeqCst);
+                        let (path, pending) = (play.dir.join(format!("{}.png", word(1))), play.pending.clone());
+                        commands.spawn(Screenshot::image(image)).observe(move |shot: On<ScreenshotCaptured>| {
+                            if let Err(e) = smoke::save(&shot.image, &path) {
+                                println!("play: {e}");
+                            }
+                            pending.fetch_sub(1, Ordering::SeqCst);
+                        });
+                    }
+                    done = Some(true);
+                }
+            }
+        }
+        other => {
+            println!("play: no command '{other}'");
+            done = Some(false);
+        }
+    }
+    if play.guard && w.prompt.text.contains("BREAK FREE") && play.shake() {
+        hands.keys.push(KeyCode::KeyE);
+    }
+    drop(w);
+    if let (Some((to, yaw)), Some(seat)) = (play.jump.take(), seated) {
+        play.say(now, format!("(set down at {to:.0})"));
+        send.teleport.write(Teleport { who: seat.car, at: Vec3::new(to.x, 0.2, to.y), yaw });
+    }
+    if let Some((to, yaw)) = place {
+        game.place(to, yaw);
+    }
+    if let Some(ok) = done {
+        if !ok {
+            play.say(now, format!("FAILED '{line}'"));
+            play.failed.push(format!("{now:.0} {line}"));
+        }
+        play.steps.pop_front();
+        (play.t, play.first) = (0.0, true);
+    }
+    // Only changes are sent, as a keyboard does.
+    let window = Entity::PLACEHOLDER;
+    let old = std::mem::replace(&mut play.keys, hands.keys.clone());
+    let changes = old.iter().filter(|k| !hands.keys.contains(k)).map(|k| (*k, ButtonState::Released));
+    for (key_code, state) in changes.chain(hands.keys.iter().filter(|k| !old.contains(k)).map(|k| (*k, ButtonState::Pressed))) {
+        send.keys.write(KeyboardInput { key_code, logical_key: smoke::logical(key_code), state, text: None, repeat: false, window });
+    }
+    let old = std::mem::replace(&mut play.buttons, hands.buttons.clone());
+    let changes = old.iter().filter(|b| !hands.buttons.contains(b)).map(|b| (*b, ButtonState::Released));
+    for (button, state) in changes.chain(hands.buttons.iter().filter(|b| !old.contains(b)).map(|b| (*b, ButtonState::Pressed))) {
+        send.buttons.write(MouseButtonInput { button, state, window });
+    }
+    if hands.turn != Vec2::ZERO {
+        send.mouse.write(MouseMotion { delta: Vec2::new(-hands.turn.x, hands.turn.y) / 0.0025 });
+    }
+}
+
+fn finish(play: &mut Play, send: &mut Send) {
+    play.done = true;
+    let errors = smoke::errors();
+    for e in &errors {
+        println!("ERROR {e}");
+    }
+    let dead = play.officers.values().filter(|d| **d).count();
+    println!(
+        "play: {} steps failed {:?}, {} errors, {} officers seen, {dead} died, {} police cars, {:.0} s",
+        play.failed.len(),
+        play.failed,
+        errors.len(),
+        play.officers.len(),
+        play.units.len(),
+        play.started.elapsed().as_secs_f32()
+    );
+    let good = play.failed.is_empty() && errors.is_empty();
+    send.exit.write(if good { AppExit::Success } else { AppExit::error() });
+}
+
+/// Writes down what the systems tell each other about the player.
+fn listen(
+    mut play: ResMut<Play>,
+    clock: Res<Clock>,
+    player: Query<Entity, With<Player>>,
+    people: Query<(&Person, Option<&oc_army::wants::Soldier>, Option<&oc_army::wants::Gunship>)>,
+    (mut notices, mut says, mut crimes, mut deaths): (MessageReader<Notice>, MessageReader<Say>, MessageReader<Crime>, MessageReader<Died>),
+    (mut started, mut ended, mut setbacks, mut pays): (
+        MessageReader<MissionStarted>,
+        MessageReader<MissionEnded>,
+        MessageReader<Setback>,
+        MessageReader<Pay>,
+    ),
+    (mut got_in, mut got_out, mut crashes, mut saving, mut restored): (
+        MessageReader<GotIn>,
+        MessageReader<GotOut>,
+        MessageReader<Crash>,
+        MessageReader<Saving>,
+        MessageReader<Restored>,
+    ),
+    seated: Query<&Seated, With<Player>>,
+) {
+    let now = clock.seconds;
+    let Ok(me) = player.single() else { return };
+    let role = |e: Entity| match people.get(e) {
+        Ok((_, Some(_), _)) => "Soldier".to_string(),
+        Ok((p, ..)) => format!("{:?}", p.role),
+        Err(_) => "?".into(),
+    };
+    let mine = seated.single().ok().map(|s| s.car);
+    for n in notices.read() {
+        play.say(now, format!("NOTICE '{}'{}", n.text, if n.big { " big" } else { "" }));
+    }
+    for s in says.read() {
+        play.say(now, format!("SAY {}: {}", s.who, s.text));
+    }
+    for c in crimes.read().filter(|c| c.by == me) {
+        play.say(now, format!("crime {:?} on {}", c.kind, c.victim.map_or("-".into(), role)));
+    }
+    for d in deaths.read() {
+        play.say(now, format!("DIED {} by {} {:?}", role(d.who), d.by.map_or("-".into(), role), d.how));
+    }
+    for m in started.read() {
+        play.say(now, format!("MISSION {} starts", m.id));
+    }
+    for m in ended.read() {
+        play.say(now, format!("MISSION {} {}", m.id, if m.won { "WON" } else { "lost" }));
+    }
+    for s in setbacks.read() {
+        play.setbacks += 1;
+        play.say(now, if s.arrested { "SETBACK arrested" } else { "SETBACK hospital" });
+    }
+    for p in pays.read() {
+        play.say(now, format!("pay {} {}", p.amount, p.why));
+    }
+    for g in got_in.read().filter(|g| g.who == me) {
+        play.say(now, format!("in seat {} pulled out {}", g.seat, g.pulled_out.is_some()));
+    }
+    for _ in got_out.read().filter(|g| g.who == me) {
+        play.say(now, "out of the car");
+    }
+    for c in crashes.read().filter(|c| Some(c.car) == mine && c.speed > 4.0) {
+        play.say(now, format!("crash at {:.1} m/s", c.speed));
+    }
+    if saving.read().count() > 0 {
+        play.say(now, "SAVING");
+    }
+    if restored.read().count() > 0 {
+        play.say(now, "RESTORED");
+    }
+}
+
+pub struct PlayPlugin {
+    pub script: PathBuf,
+    /// Where pictures go.
+    pub dir: PathBuf,
+    /// Real seconds before it gives up.
+    pub limit: f32,
+    /// Game seconds a frame are this many thirtieths.
+    pub haste: f32,
+}
+
+impl Plugin for PlayPlugin {
+    fn build(&self, app: &mut App) {
+        std::fs::create_dir_all(&self.dir).expect("cannot make the output folder");
+        let script = std::fs::read_to_string(&self.script).unwrap_or_else(|e| panic!("{}: {e}", self.script.display()));
+        let hard = Duration::from_secs_f32(self.limit + 20.0);
+        std::thread::spawn(move || {
+            std::thread::sleep(hard);
+            eprintln!("play: hung, giving up after {hard:?}");
+            std::process::exit(3);
+        });
+        // The clock never steps more than a tenth of a second.
+        let step = FRAME.mul_f32(self.haste.clamp(0.5, 3.0));
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(step))
+            .insert_resource(Play {
+                steps: script.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(String::from).collect(),
+                t: 0.0,
+                first: true,
+                keys: Vec::new(),
+                buttons: Vec::new(),
+                map: None,
+                feet: Feet::default(),
+                line: Vec::new(),
+                line_to: Vec2::ZERO,
+                driver: Driver::default(),
+                road_to: Vec2::splat(f32::MAX),
+                road_at: 0.0,
+                steer: 0.0,
+                behind: 0.0,
+                guard: false,
+                skip: false,
+                jump: None,
+                flips: 0,
+                round: None,
+                gas: 0.0,
+                target: None,
+                part: 0.0,
+                quiet: 0.0,
+                shut_out: HashSet::new(),
+                pending: Arc::default(),
+                dir: self.dir.clone(),
+                started: Instant::now(),
+                limit: self.limit,
+                settled: 0,
+                step: step.as_secs_f32(),
+                setbacks: 0,
+                before: 0,
+                officers: HashMap::new(),
+                units: HashSet::new(),
+                stars: 0,
+                goal: String::new(),
+                text: String::new(),
+                health: 100.0,
+                home: Vec2::ZERO,
+                shakes: false,
+                done: false,
+                failed: Vec::new(),
+                fast: None,
+            })
+            .add_plugins((PacePlugin, WatchPlugin))
+            .add_systems(First, act)
+            .add_systems(Last, listen);
+        if let Some(render) = app.get_sub_app_mut(RenderApp) {
+            let there = resource_exists::<RenderDevice>;
+            render.add_systems(Render, smoke::wait_for_gpu.after(RenderSystems::Render).run_if(there));
+        }
+    }
+}

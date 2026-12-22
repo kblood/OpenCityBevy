@@ -295,6 +295,74 @@ fn the_next_song_starts_when_the_host_has_spoken() {
 }
 
 #[test]
+fn boats_army_and_helicopters_fit_in_beside_the_cars() {
+    // The engine alone, eight metres away unless it flies.
+    let engine = |model: &str, at: Vec3, speed: f32, hum: Option<Hum>, siren: bool| {
+        let (mut booth, _) = Booth::new(12.0, alone);
+        let car = booth.game.car(model, at);
+        let world = booth.game.0.world_mut();
+        world.get_mut::<Body>(car).unwrap().velocity = Vec3::Z * speed;
+        let mut vehicle = world.get_mut::<Vehicle>(car).unwrap();
+        (vehicle.keeper, vehicle.siren) = (Keeper::Police, siren);
+        if let Some(hum) = hum {
+            world.entity_mut(car).insert(hum);
+        }
+        booth.run(1.0, |_, _| {});
+        booth.run(2.6, |_, _| {})
+    };
+    let loud = |wave: &Wave| {
+        let mut levels = level(wave);
+        levels.sort_by(f32::total_cmp);
+        levels[levels.len() / 2]
+    };
+    let beside = HERE - Vec3::X * 8.0;
+    let car = loud(&engine("linden_saloon", beside, 14.0, None, false));
+    let mut heard: Vec<(&str, f32, std::ops::Range<f32>)> = vec![];
+    for (model, speed, fits) in [("army_truck", 12.0, 0.0..9.0), ("army_scout", 14.0, 0.0..9.0), ("army_tracked", 9.0, 4.0..14.0)] {
+        heard.push((model, loud(&engine(model, beside, speed, None, false)) - car, fits));
+    }
+    // As the water crate asks for them, at four fifths of their throttle.
+    for (model, sound, volume, pitch, fits) in [
+        ("skerry_speedboat", "outboard", 0.81, 1.03, 0.0..11.0),
+        ("gannet_jetski", "jetski", 0.76, 1.14, 0.0..11.0),
+        ("reed_airboat", "airboat", 0.88, 1.09, 0.0..13.0),
+        ("harbour_patrol", "diesel", 0.92, 1.18, 0.0..11.0),
+        ("cormorant_trawler", "diesel", 0.92, 0.68, 0.0..11.0),
+        ("tern_sloop", "sail", 0.8, 1.0, -14.0..3.0),
+    ] {
+        let wave = engine(model, beside + Vec3::Y, 8.0, Some(Hum { sound, volume, pitch }), false);
+        heard.push((model, loud(&wave) - car, fits));
+    }
+    // Rowing is a stroke every 2.4 seconds and next to nothing in between, so the strokes are what must be heard.
+    let rowing = engine("otter_rowboat", beside + Vec3::Y, 2.0, Some(Hum { sound: "oars", volume: 0.65, pitch: 1.0 }), false);
+    let stroke = level(&rowing).into_iter().fold(f32::MIN, f32::max) - car;
+    heard.push(("otter_rowboat", stroke, -8.0..4.0));
+    let rotor = |pitch: f32| Some(Hum { sound: "rotor", volume: 1.0, pitch });
+    for (model, pitch) in [("kestrel_heli", 1.0), ("army_heli", 0.9)] {
+        heard.push((model, loud(&engine(model, HERE + Vec3::Y * 40.0, 0.0, rotor(pitch), false)) - car, 0.0..10.0));
+    }
+    assert!(heard.iter().all(|(_, over, fits)| fits.contains(over)), "dB over a car: {heard:?}");
+    // A siren is louder than all of them.
+    let siren = loud(&engine("police_saloon", beside, 14.0, None, true)) - car;
+    assert!(heard.iter().all(|(_, over, _)| *over < siren), "{siren} dB, {heard:?}");
+
+    // Three blocks away one hears that it comes, and it does not drown the street.
+    let day = city(12.0);
+    let clear = over(&rowing, &day);
+    assert!((5.0..25.0).contains(&clear), "strokes {clear} dB over the city");
+    let far = [1.0, 0.9].map(|pitch| over(&engine("kestrel_heli", HERE + Vec3::new(0.0, 60.0, 294.0), 0.0, rotor(pitch), false), &day));
+    assert!(far.iter().all(|f| (0.0..9.0).contains(f)), "{far:?} at 300 m");
+}
+
+#[test]
+fn a_cannon_flashes_before_it_is_heard() {
+    let (mut booth, _) = Booth::new(12.0, alone);
+    booth.game.tell(PlaySound { name: "cannon".into(), at: Some(HERE + Vec3::Z * 200.0), volume: 1.0, pitch: 1.0 });
+    let heard = when_first(&booth.run(1.0, |_, _| {}));
+    assert!((0.56..0.62).contains(&heard), "{heard}");
+}
+
+#[test]
 fn everything_at_once_does_not_clip() {
     let (mut booth, me) = Booth::new(17.0, |_| {});
     for i in 0..6 {
@@ -302,6 +370,16 @@ fn everything_at_once_does_not_clip() {
         let mut vehicle = booth.game.0.world_mut().get_mut::<Vehicle>(car).unwrap();
         (vehicle.keeper, vehicle.siren, vehicle.horn) = (Keeper::Police, i < 2, i == 3);
         booth.game.0.world_mut().get_mut::<Body>(car).unwrap().velocity = Vec3::Z * 14.0;
+    }
+    // Five stars: the army and both helicopters.
+    for (model, z) in [("army_tracked", 9.0), ("army_scout", -9.0)] {
+        let car = booth.game.car(model, HERE + Vec3::new(-7.0, 0.0, z));
+        booth.game.0.world_mut().get_mut::<Vehicle>(car).unwrap().keeper = Keeper::Police;
+        booth.game.0.world_mut().get_mut::<Body>(car).unwrap().velocity = Vec3::Z * 9.0;
+    }
+    for x in [-20.0, 20.0] {
+        let body = Body { at: HERE + Vec3::new(x, 35.0, 0.0), ..default() };
+        booth.game.0.world_mut().spawn((body, Hum { sound: "rotor", volume: 1.0, pitch: 1.0 }));
     }
     booth.game.0.world_mut().resource_mut::<Held>().weapon = "shotgun".into();
     let wave = booth.run(6.0, |game, t| {
@@ -312,6 +390,7 @@ fn everything_at_once_does_not_clip() {
         if n % 125 == 0 {
             let far = [10.0, 250.0, 500.0][n as usize / 125 % 3];
             game.tell(Effect { kind: Fx::Blast, at: HERE + Vec3::Z * far, way: Vec3::Y, size: 1.0 });
+            game.tell(PlaySound { name: "cannon".into(), at: Some(HERE - Vec3::Z * 20.0), volume: 1.0, pitch: 1.0 });
         }
     });
     let peak = wave.iter().flatten().fold(0.0f32, |p, s| p.max(s.abs()));

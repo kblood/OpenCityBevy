@@ -1,9 +1,286 @@
 //! Joins the rules to the game through `oc-contract`.
+//!
+//! One system thinks for the whole crate, in `Phase::Think`; what happened since is heard in `Phase::React`. Everybody and every
+//! car this crate makes is in one list, [`cast::Troupe`], and leaves the city through it.
 
+mod cast;
+mod den;
+mod desk;
+mod scene;
+mod stage;
+mod story;
+#[cfg(test)]
+mod tests;
+mod town;
+mod work;
+
+use crate::{
+    emergency::Depot,
+    map::{Anchor, Map},
+    mission::{Mission, Place},
+    phone::Phone,
+    race::Course,
+    run::SEEN,
+    taxi::Fare,
+    wants::*,
+};
 use bevy::prelude::*;
+use cast::Troupe;
+use oc_contract::*;
+use serde::Deserialize;
+use stage::Stage;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::{Path, PathBuf},
+};
 
+/// Our name in [`Owner`] and our key in the save.
+pub const MISSIONS: &str = "missions";
+/// The [`Menu`] owner while the phone is out.
+pub const PHONE: &str = "phone";
+
+/// Add it after core's plugin, which registers the contract. The order among the other systems does not matter.
 pub struct MissionsPlugin;
 
 impl Plugin for MissionsPlugin {
-    fn build(&self, _app: &mut App) {}
+    fn build(&self, app: &mut App) {
+        app.add_message::<SetWanted>()
+            .add_message::<Ignite>()
+            .add_message::<Douse>()
+            .init_resource::<Rings>()
+            .init_resource::<Goal>()
+            .init_resource::<RaceStreet>();
+        app.add_message::<RadioNews>().add_message::<Reserve>().add_message::<Reserved>().add_message::<Unreserve>();
+        app.add_message::<PlaceThing>()
+            .add_message::<SetAlarm>()
+            .add_message::<SetTruce>()
+            .add_message::<HideoutNews>()
+            .init_resource::<Hideouts>()
+            .init_resource::<Noticed>()
+            .init_resource::<Unarmed>();
+        app.add_message::<DepotAlarm>().init_resource::<DepotRules>().init_resource::<StoryEnd>();
+        let waiting = |town: Option<Res<Town>>, desk: Option<Res<Desk>>| town.is_some() && desk.is_none();
+        let ready = |town: Option<Res<Town>>, desk: Option<Res<Desk>>| town.is_some() && desk.is_some();
+        app.add_systems(Update, open.in_set(Phase::Think).run_if(waiting));
+        app.add_systems(Update, (think, race_street).chain().in_set(Phase::Think).run_if(ready));
+        app.add_systems(Update, (hear, save).in_set(Phase::React).run_if(ready));
+    }
+}
+
+fn race_street(desk: Res<Desk>, mut street: ResMut<RaceStreet>) {
+    let now = match &desk.work {
+        Some(work::Work::Race { race, .. }) => Some(race.street()),
+        _ => None,
+    };
+    street.set_if_neq(RaceStreet(now));
+}
+
+/// Side work: `assets/missions/work/jobs.json`.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Jobs {
+    pub depots: Vec<Depot>,
+    pub races: Vec<Course>,
+    pub cab: CabFirm,
+}
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CabFirm {
+    pub name: String,
+    pub model: String,
+    pub paint: String,
+    /// What the driver calls it, and the anchor.
+    pub stops: Vec<(String, String)>,
+}
+
+/// Everything this crate remembers.
+#[derive(Resource, Default)]
+pub struct Desk {
+    pub map: Map,
+    pub missions: BTreeMap<String, Mission>,
+    pub jobs: Jobs,
+    fares: Vec<Fare>,
+    /// Finished missions and how often, and what was chosen in them, as `mission/tag`. This is all that is saved.
+    pub done: BTreeMap<String, u32>,
+    /// Missions with a place that is not there, such as a hideout nobody has built.
+    shut: BTreeSet<String>,
+    /// The hideouts as they were when `shut` was worked out.
+    hearts: Option<Vec<(String, Vec3)>>,
+    /// The mission whose start the map shows, after "Take the job".
+    pub tracked: Option<String>,
+    pub phone: Phone,
+    story: Option<story::Story>,
+    work: Option<work::Work>,
+    /// The depot the player was sent to.
+    sent: Option<usize>,
+    cab: Option<town::Cab>,
+    /// Where a cab goes from here and for how much, worked out when the phone comes out.
+    stops: Vec<(String, i64)>,
+    fire: crate::fire::Response,
+    troupe: Troupe,
+    heard: Heard,
+    /// The player's health a moment ago; a hit puts the phone away.
+    health: f32,
+    since_ring: f32,
+}
+
+/// What happened since the last thought.
+#[derive(Default)]
+struct Heard {
+    /// The player was taken away; true when arrested.
+    setback: Option<bool>,
+    restored: bool,
+    /// Who, from, to.
+    shots: Vec<(Entity, Vec2, Vec2)>,
+    /// Hard knocks of cars.
+    bumps: Vec<(Entity, f32)>,
+    /// Who got into which car, on which seat.
+    entered: Vec<(Entity, Entity, u8)>,
+    reserved: Vec<Reserved>,
+    hideouts: Vec<HideoutNews>,
+    /// The army's depot raised the alarm.
+    depot: bool,
+}
+
+fn flat(v: Vec3) -> Vec2 {
+    Vec2::new(v.x, v.z)
+}
+fn colour(paint: &str) -> u32 {
+    u32::from_str_radix(paint.trim_start_matches('#'), 16).unwrap_or(0x80_80_80)
+}
+
+/// `assets/missions`, found from the city's folder: `assets/imported/city-export` at home, `assets/city` in the packaged game.
+pub fn folder(city: &Path) -> Option<PathBuf> {
+    city.ancestors().skip(1).map(|a| a.join("missions")).find(|f| f.is_dir())
+}
+
+impl Desk {
+    pub fn read(city: &Path) -> Result<Desk, String> {
+        let map = Map::read(city)?;
+        let folder = folder(city).ok_or("no assets/missions folder")?;
+        let jobs = std::fs::read_to_string(folder.join("work/jobs.json")).map_err(|e| format!("work/jobs.json: {e}"))?;
+        let jobs = serde_json::from_str(&jobs).map_err(|e| format!("work/jobs.json: {e}"))?;
+        Ok(Desk { missions: Mission::read_all(&folder)?, fares: crate::taxi::fares(&map), map, jobs, ..default() })
+    }
+}
+
+impl Desk {
+    /// Makes every hideout's heart a place that missions can name, and sees which missions have all their places.
+    fn find_hideouts(&mut self, hearts: &[(String, Vec3)]) {
+        for (id, heart) in hearts {
+            let name = format!("hideout/{id}");
+            let anchor = Anchor { name: name.clone(), kind: "hideout".into(), position: heart.to_array(), yaw: 0.0 };
+            self.map.anchors.insert(name, anchor);
+        }
+        // A named place inside, such as `hideout/den/cell`, is the heart for a hideout that does not tell where it is.
+        let inside: Vec<(String, String)> = (self.missions.values().flat_map(|m| m.places()))
+            .filter_map(|(_, p, _)| if let Place::Named(n) = p { Some(n) } else { None })
+            .filter_map(|n| Some((n.clone(), n.strip_prefix("hideout/")?.split_once('/')?.0.to_string())))
+            .collect();
+        for (name, id) in inside {
+            if let Some(heart) = self.map.anchors.get(&format!("hideout/{id}")).cloned() {
+                self.map.anchors.entry(name.clone()).or_insert(Anchor { name, ..heart });
+            }
+        }
+        self.hearts = Some(hearts.to_vec());
+        let lost = |m: &&Mission| m.places().iter().any(|(_, place, _)| place.at(&self.map).is_none());
+        self.shut = self.missions.values().filter(lost).map(|m| m.id.clone()).collect();
+    }
+}
+
+fn open(town: Res<Town>, mut commands: Commands) {
+    commands.insert_resource(Desk::read(&town.folder).unwrap_or_else(|why| {
+        error!("no missions: {why}");
+        Desk::default()
+    }));
+}
+
+fn think(mut desk: ResMut<Desk>, mut stage: Stage) {
+    let desk = &mut *desk;
+    stage.rings.0.clear();
+    stage.blips.0.retain(|key, _| !key.starts_with(MISSIONS));
+    *stage.goal = Goal::default();
+    stage.noticed.0 = 0.0;
+    if std::mem::take(&mut desk.heard.restored) {
+        restore(desk, &mut stage);
+    }
+    if desk.hearts.as_ref() != Some(&stage.hideouts.0) {
+        desk.find_hideouts(&stage.hideouts.0);
+    }
+    let Some(hero) = stage.hero() else { return };
+
+    desk::think(desk, &mut stage, &hero);
+    story::think(desk, &mut stage, &hero);
+    let unarmed = Unarmed(desk.story.as_ref().is_some_and(|s| s.playing() && s.run.mission.unarmed));
+    stage.unarmed.set_if_neq(unarmed);
+    let guest = desk.story.as_ref().is_some_and(|s| s.playing() && s.run.mission.depot && !s.run.tags.contains(SEEN));
+    stage.depot.set_if_neq(DepotRules { quiet: guest, guests: guest });
+    stage.end.set_if_neq(match () {
+        () if desk.done.contains_key("fine-print/burn") => StoryEnd::Burnt,
+        () if desk.done.contains_key("fine-print/sign") => StoryEnd::Signed,
+        () => StoryEnd::Open,
+    });
+    work::think(desk, &mut stage, &hero);
+    town::cab(desk, &mut stage, &hero);
+    town::fire(desk, &mut stage, &hero);
+    desk.troupe.tidy(&mut stage, &hero, &desk.heard);
+
+    let heard = &mut desk.heard;
+    heard.setback = None;
+    heard.shots.clear();
+    heard.bumps.clear();
+    heard.entered.clear();
+    heard.reserved.clear();
+    heard.hideouts.clear();
+    heard.depot = false;
+}
+
+/// A save was loaded: nothing of the old game stays, and only finished missions come back.
+fn restore(desk: &mut Desk, stage: &mut Stage) {
+    desk.troupe.clear(None, stage);
+    if let Some(mut story) = desk.story.take()
+        && story.close(stage)
+    {
+        stage.ended.write(MissionEnded { id: story.run.mission.id.clone(), won: false });
+    }
+    if stage.menu.owner == PHONE {
+        desk::close(&mut desk.phone, stage);
+    }
+    (desk.work, desk.sent, desk.cab, desk.tracked) = (None, None, None, None);
+    desk.fire = default();
+    desk.phone.reset();
+    desk.done = stage.saves.0.get(MISSIONS).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
+    desk.done.retain(|id, times| desk.missions.contains_key(id.split('/').next().unwrap_or(id)) && *times > 0);
+}
+
+fn hear(
+    mut desk: ResMut<Desk>,
+    mut setbacks: MessageReader<Setback>,
+    mut restored: MessageReader<Restored>,
+    mut fired: MessageReader<Fired>,
+    mut crashes: MessageReader<Crash>,
+    mut entered: MessageReader<GotIn>,
+    mut reserved: MessageReader<Reserved>,
+    mut hideouts: MessageReader<HideoutNews>,
+    mut depot: MessageReader<DepotAlarm>,
+) {
+    let heard = &mut desk.heard;
+    if let Some(s) = setbacks.read().last() {
+        heard.setback = Some(s.arrested);
+    }
+    heard.restored |= restored.read().count() > 0;
+    heard.shots.extend(fired.read().map(|f| (f.by, flat(f.from), flat(f.to))));
+    heard.bumps.extend(crashes.read().map(|c| (c.car, c.speed)));
+    heard.entered.extend(entered.read().map(|g| (g.who, g.car, g.seat)));
+    heard.reserved.extend(reserved.read().cloned());
+    heard.hideouts.extend(hideouts.read().cloned());
+    heard.depot |= depot.read().count() > 0;
+}
+
+fn save(desk: Res<Desk>, mut saving: MessageReader<Saving>, mut parts: ResMut<SaveParts>) {
+    if saving.read().count() > 0
+        && let Ok(done) = serde_json::to_value(&desk.done)
+    {
+        parts.0.insert(MISSIONS.into(), done);
+    }
 }

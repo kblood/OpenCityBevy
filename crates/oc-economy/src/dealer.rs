@@ -1,0 +1,91 @@
+//! Wren Flat Motors: used cars on a lot, bought at the booth and sold in the bay.
+
+use crate::{dialog::Row, places::Bay};
+use glam::Vec2;
+
+const SELL_SHARE: f32 = 0.6;
+const STOLEN_SHARE: f32 = 0.5;
+const WORST: f32 = 0.15;
+const LEAST: i64 = 10;
+const UNKNOWN: i64 = 400;
+
+pub const SELL_BAY: Bay = Bay::new(228.0, 271.5, 2.4, 3.6, 0.0);
+/// Where the player stands after a sale, looking at the bay.
+pub const AFTER_SALE: Vec2 = Vec2::new(224.4, 271.5);
+/// The booth's middle; its window looks east.
+pub const BOOTH: Vec2 = Vec2::new(199.2, 268.5);
+const STAND_Z: f32 = 286.4;
+
+/// Model, name, list price and paint of the car on each stand, cheapest first.
+pub const STANDS: [(&str, &str, i64, u32); 6] = [
+    ("mote_hatch", "Mote Hatch", 240, 0x8a3b32),
+    ("vireo_coupe", "Vireo Coupe", 560, 0xc9bfa6),
+    ("linden_saloon", "Linden Saloon", 640, 0x2f4c6b),
+    ("halden_suv", "Halden SUV", 720, 0x5b6b3a),
+    ("skarv_gt", "Skarv GT", 980, 0x6b6f74),
+    ("tolvan_box", "Tolvan Box", 1150, 0x3e5a5e),
+];
+/// Model, name and list price of the bikes. He buys them but has none to sell.
+pub const BIKES: [(&str, &str, i64); 2] = [("basalt_roadster", "Basalt 650", 820), ("pip_commuter", "Pip 125", 310)];
+/// Vehicles of the army: he takes them, but never has one to sell.
+const ARMY: [(&str, &str, i64); 3] =
+    [("army_truck", "Bastion Hauler", 1900), ("army_scout", "Bastion Outrider", 2600), ("army_tracked", "Bastion Crawler", 6000)];
+/// Middle and yaw of a stand.
+pub fn stand(i: usize) -> (Vec2, f32) {
+    (Vec2::new(204.0 + 6.0 * i as f32, STAND_Z), std::f32::consts::PI)
+}
+
+/// A model's name for people.
+pub fn name_of(model: &str) -> String {
+    if let Some(s) = STANDS.iter().find(|s| s.0 == model) {
+        return s.1.into();
+    }
+    if let Some(b) = BIKES.iter().chain(&ARMY).find(|b| b.0 == model) {
+        return b.1.into();
+    }
+    let words = model.split(['_', '-']).filter(|w| !w.is_empty());
+    words.map(|w| w[..1].to_uppercase() + &w[1..]).collect::<Vec<_>>().join(" ")
+}
+pub fn list_price(model: &str) -> i64 {
+    let other = BIKES.iter().chain(&ARMY).find(|b| b.0 == model).map(|b| b.2);
+    other.or(STANDS.iter().find(|s| s.0 == model).map(|s| s.2)).unwrap_or(UNKNOWN)
+}
+
+#[derive(Clone, Debug)]
+pub struct Offer<'a> {
+    pub model: &'a str,
+    /// 1 new, 0 wrecked.
+    pub shape: f32,
+    /// He has papers for it.
+    pub owned: bool,
+    pub police: bool,
+    pub wanted: bool,
+}
+
+/// What the dealer pays, in steps of five dollars.
+pub fn worth(offer: &Offer) -> i64 {
+    let share = SELL_SHARE * offer.shape.clamp(WORST, 1.0) * if offer.owned { 1.0 } else { STOLEN_SHARE };
+    ((list_price(offer.model) as f32 * share / 5.0 + 1e-3).floor() as i64 * 5).max(LEAST)
+}
+
+pub fn sale(offer: &Offer) -> Row {
+    let refusal = if offer.police {
+        Some("Not touching a police car")
+    } else if offer.shape <= 0.0 {
+        Some("Scrap, not a sale")
+    } else {
+        offer.wanted.then_some("Not while the police want you")
+    };
+    let papers = if offer.owned { "Your car" } else { "No papers · half price" };
+    let note = format!("{papers} · condition {:.0}%", offer.shape.clamp(WORST, 1.0) * 100.0);
+    Row { payout: true, ..Row::new("sell", format!("Sell the {}", name_of(offer.model)), worth(offer)) }.note(note).refused(refusal)
+}
+
+/// The cars for sale. `sold` says which stands are empty.
+pub fn stock(sold: &[bool; 6], wanted: bool) -> Vec<Row> {
+    let row = |(i, s): (usize, &(&str, &str, i64, u32))| {
+        let refusal = if sold[i] { Some("Sold · more stock soon") } else { wanted.then_some("Not while the police want you") };
+        Row::new(s.0, format!("Used {}", s.1), s.2).note(format!("On the lot · stand {}", i + 1)).refused(refusal)
+    };
+    STANDS.iter().enumerate().map(row).collect()
+}

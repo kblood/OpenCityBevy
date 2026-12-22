@@ -1,0 +1,91 @@
+//! Which cars drive where, and how each model is driven.
+
+use crate::follow::Driving;
+
+#[derive(Clone, Copy, Debug)]
+pub struct Model {
+    pub id: &'static str,
+    /// Half width and half length.
+    pub half: (f32, f32),
+    pub wheelbase: f32,
+    pub politeness: f32,
+    pub pace: f32,
+    pub driving: Driving,
+    /// Its share of the cars, and its share downtown and in the suburbs.
+    share: [f32; 3],
+}
+
+const NORMAL: Driving = Driving { headway: 1.05, gap: 1.8, accel: 2.2, brake: 3.2 };
+
+pub const MODELS: [Model; 6] = [
+    Model { id: "mote_hatch", half: (1.0, 2.03), wheelbase: 2.55, politeness: 0.28, pace: 1.0, driving: NORMAL, share: [46.0, 38.0, 52.0] },
+    Model {
+        id: "vireo_coupe",
+        half: (1.03, 2.31),
+        wheelbase: 2.7,
+        politeness: 0.28,
+        pace: 1.0,
+        driving: NORMAL,
+        share: [27.0, 26.0, 20.0],
+    },
+    Model {
+        id: "halden_suv",
+        half: (1.16, 2.38),
+        wheelbase: 2.85,
+        politeness: 0.28,
+        pace: 1.0,
+        driving: NORMAL,
+        share: [16.0, 18.0, 24.0],
+    },
+    Model {
+        id: "tolvan_box",
+        half: (1.24, 3.81),
+        wheelbase: 4.2,
+        politeness: 0.6,
+        pace: 0.9,
+        driving: Driving { headway: 1.6, gap: 2.6, accel: 1.05, brake: 2.4 },
+        share: [6.0, 6.0, 4.0],
+    },
+    Model {
+        id: "linden_saloon",
+        half: (1.08, 2.72),
+        wheelbase: 3.2,
+        politeness: 0.5,
+        pace: 0.96,
+        driving: Driving { headway: 1.35, gap: 2.2, accel: 1.5, brake: 2.7 },
+        share: [5.0, 12.0, 4.0],
+    },
+    Model {
+        id: "skarv_gt",
+        half: (1.04, 2.22),
+        wheelbase: 2.68,
+        politeness: 0.18,
+        pace: 1.1,
+        driving: Driving { headway: 0.95, gap: 1.7, accel: 2.9, brake: 3.8 },
+        share: [3.0, 6.0, 2.0],
+    },
+];
+/// Car colours, 0xRRGGBB.
+pub const PAINTS: [u32; 10] = [0xc8402f, 0x3d6fb0, 0xe0ddd0, 0x3a3f46, 0xd9a02c, 0x4c7a58, 0x8fa3b0, 0x7a2f4a, 0x2f8f8a, 0xb8b2a4];
+
+/// A model for a car in this part of the city; `roll` from 0 to 1.
+pub fn pick(district: &str, roll: f32) -> usize {
+    let column = match district {
+        "downtown" => 1,
+        "suburb" | "suburbs" => 2,
+        _ => 0,
+    };
+    let mut left = roll * MODELS.iter().map(|m| m.share[column]).sum::<f32>();
+    for (i, m) in MODELS.iter().enumerate() {
+        left -= m.share[column];
+        if left < 0.0 {
+            return i;
+        }
+    }
+    0
+}
+
+/// The model with this id; an unknown one drives like the first.
+pub fn find(id: &str) -> usize {
+    MODELS.iter().position(|m| m.id == id).unwrap_or(0)
+}

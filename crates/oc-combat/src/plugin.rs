@@ -1,9 +1,282 @@
 //! Joins the rules to the game through `oc-contract`.
 
-use bevy::prelude::*;
+mod aboard;
+mod blows;
+mod hurts;
+mod loot;
+mod orders;
+mod shots;
+mod trip;
+
+use crate::{
+    cover::Cover,
+    driveby::Shake,
+    health::Balance,
+    melee::{Fighter, Turns},
+    trace::{Car, Pose, Someone},
+    wants::{AimHelp, Blackout, Cuffed, HandsFull, InCover, ShotCar, TurnView, Unarmed, Wields},
+    weapons::{Arms, Recoil, find},
+};
+use bevy::{
+    ecs::{query::QueryData, system::SystemParam},
+    prelude::*,
+};
+use oc_contract::*;
 
 pub struct CombatPlugin;
 
 impl Plugin for CombatPlugin {
-    fn build(&self, _app: &mut App) {}
+    fn build(&self, app: &mut App) {
+        app.add_message::<ShotCar>()
+            .add_message::<Cuffed>()
+            .add_message::<TurnView>()
+            .init_resource::<Held>()
+            .init_resource::<AimHelp>()
+            .init_resource::<Blackout>()
+            .init_resource::<InCover>()
+            .init_resource::<Unarmed>()
+            .init_resource::<trip::Away>()
+            .init_resource::<Manners>()
+            .insert_resource(Luck(Dice(0x0C0B)));
+        // The last word on `Walk` and `Act` before core moves the bodies: the down lie still, fighters face each other.
+        let running = |keys: Res<Pressed>| keys.focus != Focus::Paused;
+        app.add_systems(
+            Update,
+            (orders::equip, orders::others, orders::player, orders::steer, aboard::show)
+                .chain()
+                .after(Phase::Think)
+                .before(Phase::Move)
+                .run_if(resource_exists::<Town>)
+                .run_if(running),
+        );
+        app.add_systems(Update, (shots::shoot, blows::strike).chain().in_set(Phase::Contact).run_if(resource_exists::<Town>));
+        app.add_systems(
+            Update,
+            (
+                loot::give,
+                hurts::accidents,
+                hurts::suffer,
+                trip::travel,
+                loot::lay_out,
+                loot::pick_up,
+                hurts::mend,
+                loot::save,
+                loot::show_hands,
+            )
+                .chain()
+                .in_set(Phase::React)
+                .run_if(resource_exists::<Town>),
+        );
+    }
 }
+
+/// Everything a fight needs to know about one person.
+#[derive(Component, Default)]
+pub struct Combatant {
+    pub arms: Arms,
+    fighter: Fighter,
+    recoil: Recoil,
+    balance: Balance,
+    cover: Option<Cover>,
+    /// What an [`Attack`] asked for.
+    order: Option<Order>,
+    /// How far the gun is up, 0 to 1, and how long a shot from the hip keeps it there.
+    raised: f32,
+    raise_until: f64,
+    /// The trigger is pulled; true for a new press. Used up by the next shot.
+    trigger: Option<bool>,
+    /// A press waits this long for the gun to come up.
+    press_until: f64,
+    aim_at: Option<Vec3>,
+    /// Fires round or over the cover without looking, from here.
+    blind: Option<Vec3>,
+    shots: u32,
+    last_shot: f64,
+    down_until: f64,
+    stagger_until: f64,
+    flinch_until: f64,
+    /// An NPC raises its guard between these.
+    guard: (f64, f64),
+    dodge: Vec2,
+    /// Faces this one while striking.
+    foe: Option<Entity>,
+    hurt_at: f64,
+    /// Who hurt them, and when.
+    foes: Vec<(Entity, f64)>,
+    /// Whom the police heard about already for this victim, and when.
+    accused: Vec<(Entity, f64)>,
+    /// The cars that hit them, and when.
+    cars: Vec<(Entity, f64)>,
+    shown_at: f64,
+    shot_told_at: f64,
+    fight_told_at: f64,
+    /// Fastest drop since the feet left the ground.
+    fall: f32,
+    /// The car they sat in last frame: its speed and whether it is a bike.
+    ride: Option<(f32, bool)>,
+    /// Head height while crouched behind cover; the wall's normal and what still comes through.
+    low: Option<f32>,
+    shield: Option<(Vec2, f32)>,
+    /// Sits in a car; the weapon that waits until there is room or a hand for it; what the road does to the aim.
+    sits: bool,
+    stowed: Option<&'static str>,
+    shake: Shake,
+    /// The act written here last, so that nobody else's is undone.
+    act: Option<Act>,
+}
+
+#[derive(Clone, Copy)]
+struct Order {
+    target: Vec3,
+    skill: f32,
+    until: f64,
+}
+
+impl Combatant {
+    /// Stays on the ground at least until then.
+    pub fn sleep_until(&mut self, until: f64) {
+        self.down_until = self.down_until.max(until);
+    }
+    fn down(&self, now: f64) -> bool {
+        now < self.down_until
+    }
+    fn staggered(&self, now: f64) -> bool {
+        now < self.stagger_until
+    }
+    /// Fighting or hurt a moment ago, so not to be surprised.
+    fn wary(&self, now: f64) -> bool {
+        self.order.is_some_and(|o| now < o.until + 1.5) || (self.hurt_at > 0.0 && now - self.hurt_at < 10.0)
+    }
+    /// True the first time in `every` seconds.
+    fn once(list: &mut Vec<(Entity, f64)>, who: Entity, now: f64, every: f64) -> bool {
+        list.retain(|(_, at)| now - at < every);
+        let new = list.iter().all(|(e, _)| *e != who);
+        if new {
+            list.push((who, now));
+        }
+        new
+    }
+    /// A drawn gun among people is a crime of its own.
+    fn show_gun(&mut self, id: Entity, at: Vec3, people: &[Someone<Entity>], now: f64, out: &mut Out) {
+        let company = |s: &Someone<Entity>| s.id != id && s.at.xz().distance(at.xz()) < 12.0 && s.pose != Pose::Lying;
+        if self.raised > 0.5 && now - self.shown_at > 8.0 && people.iter().any(company) {
+            self.shown_at = now;
+            out.alarm.write(Alarm { at, kind: AlarmKind::WeaponDrawn, by: Some(id), reach: 12.0 });
+            out.crime.write(Crime { kind: CrimeKind::WeaponShown, by: id, victim: None, at });
+        }
+    }
+    /// Hands free of everything that was going on.
+    fn drop_everything(&mut self, until: f64) {
+        self.fighter.stop(until);
+        (self.trigger, self.press_until, self.raised, self.cover, self.low, self.shield, self.blind) =
+            (None, 0.0, 0.0, None, None, None, None);
+        if let Some(c) = self.arms.held_mut() {
+            c.rounds.stop_reload();
+        }
+    }
+}
+
+#[derive(QueryData)]
+#[query_data(mutable)]
+struct One {
+    id: Entity,
+    body: &'static mut Body,
+    person: &'static Person,
+    fight: &'static mut Combatant,
+    health: &'static mut Health,
+    walk: &'static mut Walk,
+    act: &'static mut Act,
+    motion: Option<&'static mut Motion>,
+    seated: Option<&'static Seated>,
+    dead: Option<&'static Dead>,
+    player: Has<Player>,
+    /// No hand free for a weapon.
+    busy: Has<HandsFull>,
+}
+type Folk<'w, 's> = Query<'w, 's, One>;
+type Cars<'w, 's> = Query<'w, 's, (Entity, &'static Body, &'static Vehicle), Without<Person>>;
+
+fn all_cars(cars: &Cars) -> Vec<Car<Entity>> {
+    cars.iter().map(|(id, b, _)| Car { id, at: b.at, yaw: b.yaw, half: b.half }).collect()
+}
+
+/// Everybody as a bullet sees them.
+fn everybody(folk: &Folk, cars: &[Car<Entity>], now: f64) -> Vec<Someone<Entity>> {
+    let one = |p: OneReadOnlyItem| {
+        let car = p.seated.and_then(|s| cars.iter().find(|c| c.id == s.car).map(|c| (c, s.seat)));
+        let (at, yaw) = car.map_or((p.body.at, p.body.yaw), |(c, _)| (c.at, c.yaw));
+        let pose = match (car, p.fight.low) {
+            (Some((_, seat)), _) => Pose::Seat(seat),
+            _ if p.dead.is_some() || p.fight.down(now) => Pose::Lying,
+            (_, Some(head)) => Pose::Low(head),
+            _ => Pose::Standing,
+        };
+        Someone { id: p.id, at, yaw, pose, car: car.map(|(c, _)| c.id) }
+    };
+    folk.iter().map(one).collect()
+}
+
+/// Whose turn it is to strike.
+#[derive(Resource, Default)]
+struct Manners(Turns<Entity>);
+
+#[derive(Resource)]
+struct Luck(Dice);
+
+/// The messages a fight sends.
+#[derive(SystemParam)]
+struct Out<'w> {
+    hurt: MessageWriter<'w, Hurt>,
+    fired: MessageWriter<'w, Fired>,
+    alarm: MessageWriter<'w, Alarm>,
+    crime: MessageWriter<'w, Crime>,
+    sound: MessageWriter<'w, PlaySound>,
+    effect: MessageWriter<'w, Effect>,
+    car: MessageWriter<'w, ShotCar>,
+    turn: MessageWriter<'w, TurnView>,
+}
+impl Out<'_> {
+    fn sound(&mut self, name: &str, at: Vec3, volume: f32) {
+        self.sound.write(PlaySound { name: name.into(), at: Some(at), volume, pitch: 1.0 });
+    }
+    fn effect(&mut self, kind: Fx, at: Vec3, way: Vec3, size: f32) {
+        self.effect.write(Effect { kind, at, way, size });
+    }
+}
+
+/// Whose deeds the police care about: officers do their work, and missions keep their own score.
+fn answers_to_the_law(role: Role) -> bool {
+    !matches!(role, Role::Officer | Role::Story)
+}
+
+/// The crime in hurting somebody, if it is one.
+fn crime_of(by: Role, victim: Role, died: bool, how: Harm, defended: bool) -> Option<CrimeKind> {
+    if !answers_to_the_law(by) || victim == Role::Story {
+        return None;
+    }
+    Some(match (victim, died) {
+        (Role::Officer, true) => CrimeKind::OfficerKilled,
+        (Role::Officer, false) => CrimeKind::OfficerHurt,
+        (_, true) => CrimeKind::Murder,
+        (_, false) if how == Harm::Car => CrimeKind::HitAndRun,
+        (_, false) if defended => return None,
+        (_, false) => CrimeKind::Assault,
+    })
+}
+
+/// What a new person carries.
+fn first_arms(role: Role) -> Arms {
+    let mut arms = Arms::default();
+    let ids: &[&str] = match role {
+        Role::Player => &["pistol", "bat"],
+        Role::Officer => &["pistol"],
+        _ => &[],
+    };
+    for weapon in ids.iter().filter_map(|id| find(id)) {
+        arms.give(weapon, weapon.gun().map_or(0, |g| g.magazine * 3));
+    }
+    arms
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,76 @@
+{
+  "id": "interview-room",
+  "name": "Interview Room",
+  "giver": "Inspector Stroud",
+  "giver_seed": 4801,
+  "about": "Stroud, Wren Police. I have a chair, a file and bad coffee. Come in by the front door, for once.",
+  "call": [
+    "Stroud: Stroud, Wren Police. You're sleeping in a boat.",
+    "Remy: Am I under arrest?",
+    "Stroud: Then I'd have to write it down. Come to the station. By the front door.",
+    "Remy: Why would I?",
+    "Stroud: Because I've waited eleven years, and you're the first who might be useful."
+  ],
+  "pays": 60,
+  "quiet": 120,
+  "after": ["low-season"],
+  "unarmed": true,
+  "start": [234.5, 122.2],
+  "people": {
+    "stroud": { "name": "Inspector Stroud", "seed": 4801, "at": [231.5, 108.5], "yaw": 0.6, "does": "waits" },
+    "sergeant": { "name": "the sergeant", "seed": 5402, "at": [238.6, 107.4], "yaw": 3.1416, "does": "watches", "round": [[238.6, 115.6], [238.6, 107.4]] }
+  },
+  "goals": [
+    { "goal": "go", "to": [235.0, 115.0], "radius": 1.8, "needs": ["stroud"], "text": "Go into the police station.",
+      "says": ["Sergeant: Weapons in the box. The box goes out to the back. You're number forty-one."] },
+    { "goal": "talk", "with": ["stroud"], "radius": 5.0, "text": "Sit down with Inspector Stroud.",
+      "lines": [
+        "Stroud: That chair has held better people than you. And worse.",
+        "Remy: Which am I?",
+        "Stroud: You drove. It's in here forty times. \"I only drive.\" It's a popular sentence.",
+        "Stroud: Eleven years. Do you know how many people with a tie I have arrested?",
+        "Remy: None?",
+        "Stroud: One. It was a costume party.",
+        "Stroud: No judge will sign a search of that tower. They all live in his houses.",
+        "Stroud: Look at the wall. I have to sharpen a pencil, and it takes all my attention."
+      ] },
+    { "goal": "look", "at": [229.2, 112.5], "height": 1.5, "far": 9.0, "seconds": 4.0, "needs": ["stroud"], "text": "Look at the photographs on the west wall.",
+      "says": [
+        "Remy: Photographs, and string. Loom. Mara. Me, with a pancake.",
+        "Remy: And Neri. With a pin in the Stewards' depot. The ink is still wet."
+      ] },
+    { "goal": "talk", "with": ["stroud"], "radius": 5.0, "text": "Talk to Stroud again.",
+      "lines": [
+        "Stroud: Bring me his list. Who he paid, and signed by him. In return I lose your file.",
+        "Remy: Is this legal?",
+        "Stroud: It's a napkin.",
+        "Remy: There's mustard on it.",
+        "Stroud: That's the seal.",
+        "Stroud: I'm getting coffee now. The sergeant watches the door. He walks up and down.",
+        "Remy: You want me to walk out?",
+        "Stroud: I want to see how."
+      ] },
+    { "goal": "go", "to": [234.5, 122.2], "radius": 2.0, "watchers": ["sergeant"], "text": "Leave the station while the sergeant looks the other way.",
+      "says": ["Sergeant: Hm-hm, hm-hm. Forty, forty-one. Hm-hm."] },
+    { "goal": "lose_wanted", "when": "seen", "stars": 2, "text": "Lose the police. Don't make it worse.",
+      "says": ["Sergeant: Number forty-one! You've forgotten to be released!"] },
+    { "goal": "collect", "at": [[233.0, 97.5]], "radius": 1.8, "text": "Fetch your things from the box behind the station.",
+      "says": ["Remy: Round the back. Number forty-one."] },
+    { "goal": "talk", "when": "!seen", "text": "Answer the phone.",
+      "lines": [
+        "Stroud: I didn't see you leave.",
+        "Remy: Good.",
+        "Stroud: No, I mean it. I was standing right there. Well done.",
+        "Stroud: Your friend with the gloves is in that depot. I can't go in. You can."
+      ] },
+    { "goal": "talk", "when": "seen", "text": "Answer the phone.",
+      "lines": [
+        "Stroud: The sergeant is writing it all down. It takes him a while. He draws the hats.",
+        "Stroud: My colleagues will know your face from now on. That was the test, by the way.",
+        "Remy: Did I pass?",
+        "Stroud: You're outside. Now get your friend out of that depot."
+      ] }
+  ],
+  "thanks": "$n from the coffee fund. If anybody asks, it was for coffee. S.",
+  "news": { "quiet-hours": "The police have lost a number forty-one. If you are number forty-one, sleep well." }
+}

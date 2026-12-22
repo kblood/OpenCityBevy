@@ -316,6 +316,47 @@ mod tests {
         assert!(find("zzz").is_none());
     }
 
+    /// Reads the other crates and the game itself: a name that finds nothing is silence, and nobody notices.
+    #[test]
+    fn whatever_the_game_asks_for_has_a_sound() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let (mut once, mut lasting, mut folders) = (HashSet::new(), HashSet::new(), vec![root.join("src"), root.join("crates")]);
+        while let Some(folder) = folders.pop() {
+            for path in fs::read_dir(folder).unwrap().map(|e| e.unwrap().path()) {
+                let name = path.file_name().unwrap().to_string_lossy().into_owned();
+                if name.contains("test") || name == "oc-sound" || name == "target" {
+                    continue;
+                }
+                if path.is_dir() {
+                    folders.push(path);
+                } else if name.ends_with(".rs") {
+                    let text = fs::read_to_string(&path).unwrap();
+                    let asked = |before: &str, names: &mut HashSet<String>| {
+                        names.extend(text.split(before).skip(1).filter_map(|rest| rest.split('"').next()).map(String::from));
+                    };
+                    for before in ["PlaySound { name: \"", ".noise(\"", ".sound(\""] {
+                        asked(before, &mut once);
+                    }
+                    asked("Hum { sound: \"", &mut lasting);
+                    // The engines of the boats.
+                    if text.contains("Drone { sound, volume, pitch }") {
+                        ["Outboard", "Jet", "Airprop", "Inboard", "Sail", "Oars"]
+                            .iter()
+                            .for_each(|drive| asked(&format!("Drive::{drive} => (\""), &mut lasting));
+                    }
+                }
+            }
+        }
+        let silent: Vec<_> = once.iter().filter(|n| find(n).is_none_or(|s| s.looped)).collect();
+        assert!(silent.is_empty(), "nothing is heard for {silent:?}");
+        let silent: Vec<_> = lasting.iter().filter(|n| sound(n).is_none_or(|s| !s.looped)).collect();
+        assert!(silent.is_empty(), "nothing hums for {silent:?}");
+        assert!(
+            once.contains("cannon") && once.contains("plunge") && lasting.contains("rotor") && lasting.len() >= 8,
+            "{once:?} {lasting:?}"
+        );
+    }
+
     #[test]
     fn every_file_is_used_and_every_name_has_its_files() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/sound");

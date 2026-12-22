@@ -1,0 +1,463 @@
+//! Cars that are bought, sold, painted, kept and fetched back.
+
+use super::*;
+use crate::{
+    dealer,
+    garage::{self, Arriving, Door, GARAGES, Place},
+    places::Visit,
+    shops::{self, Kind},
+};
+use std::{collections::HashSet, f32::consts::FRAC_PI_2};
+
+/// His own cars get a body this near, and lose it beyond the second.
+const APPEARS: f32 = 140.0;
+const VANISHES: f32 = 190.0;
+const LOT_NEAR: f32 = 150.0;
+const LOT_FAR: f32 = 220.0;
+const RESTOCK: f32 = 80.0;
+
+/// The cars on the dealer's stands.
+#[derive(Resource, Default)]
+pub struct Lot {
+    stands: [Option<Entity>; 6],
+}
+#[derive(Resource, Default)]
+pub struct Shutters {
+    doors: [Door; GARAGES.len()],
+}
+#[derive(Resource, Default)]
+pub struct Bays {
+    respray: Visit,
+    sell: Visit,
+    garages: [Visit; GARAGES.len()],
+}
+/// Just asked for: its wear is still to be set.
+#[derive(Component)]
+pub(super) struct Fresh;
+
+fn police_car(v: &Vehicle) -> bool {
+    v.keeper == Keeper::Police || v.model.contains("police") || v.model.contains("patrol")
+}
+pub(super) fn on_the_lift(v: &Vehicle, wanted: &Wanted) -> respray::Car {
+    respray::Car { shape: v.shape, paint: v.paint, stars: wanted.stars, seen: wanted.seen }
+}
+pub(super) fn offer<'a>(v: &'a Vehicle, owned: bool, wanted: &Wanted) -> dealer::Offer<'a> {
+    dealer::Offer { model: &v.model, shape: v.shape, owned, police: police_car(v), wanted: wanted.stars > 0 }
+}
+
+/// Takes a car out of the world: it becomes ours, everybody gets out, then it goes.
+pub(super) fn doom(commands: &mut Commands, release: &mut MessageWriter<Release>, car: Entity) {
+    release.write(Release { entity: car, to: OWNER });
+    commands.entity(car).remove::<(Mine, OnStand, Loose)>().insert(Doomed);
+}
+
+/// Watches the bay he has driven into: the respray shop, the dealer's, or a garage.
+pub(super) fn bays(
+    mut commands: Commands,
+    (mut desk, mut menu, mut pressed, mut prompt): (ResMut<Desk>, ResMut<Menu>, ResMut<Pressed>, ResMut<Prompt>),
+    (mut visits, mut garaged, mut shutters): (ResMut<Bays>, ResMut<Garaged>, ResMut<Shutters>),
+    (mut ferry, mut disk): (ResMut<Ferry>, ResMut<saving::Disk>),
+    (clock, wanted, staff): (Res<Clock>, Res<Wanted>, Res<keepers::Staff>),
+    player: Query<Hero, With<Player>>,
+    cars: Query<(Entity, &Body, &Vehicle, Option<&Mine>), (Without<Doomed>, OnRoad)>,
+    mut release: MessageWriter<Release>,
+    mut out: Out,
+) {
+    let driving = player.single().ok().and_then(|p| p.4).filter(|s| s.seat == 0 && !ferry.busy()).and_then(|s| cars.get(s.car).ok());
+    let Some((car, body, vehicle, mine)) = driving else {
+        *visits = Bays::default();
+        return;
+    };
+    let (at, speed, dt) = (flat(body.at), flat(body.velocity).length(), clock.dt);
+    let free = desk.open.is_none() && !desk.just_shut && menu.owner.is_empty() && pressed.focus == Focus::Game;
+    let again = pressed.now(Action::Interact);
+
+    let arrived = visits.respray.tick(driven_in(&respray::BAY, body), speed, dt);
+    if visits.respray.at_rest() && free {
+        prompt.offer(counter::RANK, format!("E  {}", respray::NAME));
+        if arrived || again {
+            let rows = respray::rows(&on_the_lift(vehicle, &wanted));
+            desk.show(Counter::Respray(car), Dialog::new(respray::NAME, rows), &mut menu, &mut pressed);
+            return;
+        }
+    }
+
+    let arrived = visits.sell.tick(driven_in(&dealer::SELL_BAY, body), speed, dt);
+    if visits.sell.at_rest() && free {
+        let (i, shop) = SHOPS.iter().enumerate().find(|(_, s)| s.kind == Kind::Dealer).expect("there is a dealer");
+        let here = staff.posts[i].keeper.is_some() && staff.posts[i].dead_since.is_none();
+        if !shop.open(clock.hour) {
+            prompt.offer(counter::RANK, format!("{} · Closed · opens {}", shop.name, shops::clock(shop.kind.hours().0)));
+        } else if here {
+            prompt.offer(counter::RANK, format!("E  SELL · {}", shop.name));
+            if arrived || again {
+                let rows = vec![dealer::sale(&offer(vehicle, mine.is_some(), &wanted))];
+                desk.show(Counter::Sell(car), Dialog::new(shop.name, rows), &mut menu, &mut pressed);
+                return;
+            }
+        }
+    }
+
+    for (i, g) in GARAGES.iter().enumerate() {
+        if !visits.garages[i].tick(g.driven_in(at), speed, dt) {
+            continue;
+        }
+        let id = mine.map(|m| m.0);
+        // He has just sat down in a car that is kept here.
+        let kept_here = |p: &Place| matches!(p, Place::Garage { id, .. } if id == g.id);
+        if id.and_then(|id| garaged.fleet.get(id)).is_some_and(|c| kept_here(&c.place)) {
+            continue;
+        }
+        let arriving =
+            Arriving { id, police: police_car(vehicle), no_car: body.half.x < 0.6, shape: vehicle.shape, wanted: wanted.stars > 0 };
+        let bay = garaged.fleet.free_bay(g, g.local(at).x, id);
+        let in_the_way = |bay: u8| cars.iter().any(|(e, b, ..)| e != car && flat(b.at).distance(g.stored(bay).0) < 2.5);
+        let no = garaged.fleet.refusal(g, &arriving).or(bay.is_some_and(in_the_way).then_some("Another car is in the way"));
+        let (None, Some(bay)) = (no, bay) else {
+            out.note(format!("{} · {}", g.name, no.unwrap_or("This garage is full")), false);
+            continue;
+        };
+        let place = Place::Garage { id: g.id.into(), bay };
+        match id.and_then(|id| garaged.fleet.get_mut(id)) {
+            Some(c) => (c.place, c.shape, c.paint) = (place, vehicle.shape, vehicle.paint),
+            None => _ = garaged.fleet.add(&vehicle.model, vehicle.paint, vehicle.shape, place),
+        }
+        // The one he drove goes; the fleet puts the same car neatly into its bay.
+        if let Some(id) = id {
+            garaged.out.remove(&id);
+        }
+        doom(&mut commands, &mut release, car);
+        let (p, yaw) = g.outside();
+        ferry.send(Vec3::new(p.x, body.at.y, p.y), yaw);
+        shutters.doors[i].hold_shut();
+        disk.autosave();
+        out.note(format!("Stored · {}", g.name), true);
+        out.play("garage-door", body.at);
+    }
+}
+
+/// Carries out what was chosen at the respray shop, the dealer's and the tow lot.
+pub(super) fn deal(
+    mut commands: Commands,
+    (mut desk, mut menu, mut pressed): (ResMut<Desk>, ResMut<Menu>, ResMut<Pressed>),
+    (mut wallet, mut garaged, mut staff, mut lot): (ResMut<Wallet>, ResMut<Garaged>, ResMut<keepers::Staff>, ResMut<Lot>),
+    (mut ferry, mut disk, wanted, town): (ResMut<Ferry>, ResMut<saving::Disk>, Res<Wanted>, Res<Town>),
+    mut cars: Query<(&Body, &mut Vehicle, Option<&Mine>)>,
+    (mut fix, mut clear, mut release): (MessageWriter<wants::Fix>, MessageWriter<wants::ClearWanted>, MessageWriter<Release>),
+    mut out: Out,
+) {
+    let Some((what, id)) = desk.bought.clone() else { return };
+    let Some((_, dialog)) = &mut desk.open else { return };
+    let cash = wallet.cash;
+    // The row as it is now, or the reason why not.
+    let check = |rows: Vec<crate::dialog::Row>| match rows.into_iter().find(|r| r.id == id) {
+        Some(row) => row.why(cash).map_or(Ok(row), Err),
+        None => Err("Not any more".into()),
+    };
+    match what {
+        Counter::Respray(car) => {
+            let Ok((body, mut v, _)) = cars.get_mut(car) else { return };
+            let facts = on_the_lift(&v, &wanted);
+            match check(respray::rows(&facts)) {
+                Err(why) => dialog.say(why),
+                Ok(row) if money::spend(&mut wallet.cash, row.price) => {
+                    let paint = respray::PAINTS.iter().find(|p| p.0 == row.id).map(|p| p.1);
+                    (v.shape, v.on_fire, v.paint) = (1.0, false, paint.unwrap_or(v.paint));
+                    fix.write(wants::Fix { car, paint });
+                    let lost = paint.is_some() && respray::loses_police(&facts);
+                    if lost {
+                        clear.write(wants::ClearWanted);
+                    }
+                    let text = match (paint, lost) {
+                        (_, true) => "RESPRAYED · Police lost you".into(),
+                        (Some(_), _) => format!("RESPRAYED · {}", respray::NAME),
+                        (None, _) => format!("REPAIRED · {}", respray::NAME),
+                    };
+                    out.note(text, true);
+                    out.play(if paint.is_some() { "spray" } else { "wrench" }, body.at);
+                    desk.shut(&mut menu, &mut pressed);
+                }
+                Ok(_) => {}
+            }
+        }
+        Counter::Sell(car) => {
+            let Ok((body, v, mine)) = cars.get(car) else { return };
+            match check(vec![dealer::sale(&offer(v, mine.is_some(), &wanted))]) {
+                Err(why) => dialog.say(why),
+                Ok(row) => {
+                    wallet.cash = money::pay(wallet.cash, row.price);
+                    if let Some(Mine(id)) = mine {
+                        garaged.fleet.remove(*id);
+                        garaged.out.remove(id);
+                        disk.autosave();
+                    }
+                    doom(&mut commands, &mut release, car);
+                    ferry.send(grounded(&town, dealer::AFTER_SALE), FRAC_PI_2);
+                    out.note(format!("SOLD · {} · +{}", dealer::name_of(&v.model), money::dollars(row.price)), true);
+                    out.play("till", body.at);
+                    desk.shut(&mut menu, &mut pressed);
+                }
+            }
+        }
+        Counter::Shop(i) if SHOPS[i].kind == Kind::Dealer => {
+            let row = match check(dealer::stock(&staff.sold, wanted.stars > 0)) {
+                Ok(row) => row,
+                Err(why) => return dialog.say(why),
+            };
+            let Some(n) = dealer::STANDS.iter().position(|s| s.0 == row.id) else { return };
+            let Some((car, (body, mut v, _))) = lot.stands[n].and_then(|e| Some((e, cars.get_mut(e).ok()?))) else {
+                return dialog.say("Not on its stand yet");
+            };
+            if money::spend(&mut wallet.cash, row.price) {
+                let id = garaged.fleet.add(&v.model, v.paint, v.shape, Place::Street { at: body.at, yaw: body.yaw });
+                garaged.out.insert(id);
+                v.keeper = Keeper::Player;
+                commands.entity(car).remove::<OnStand>().insert(Mine(id));
+                (lot.stands[n], staff.sold[n]) = (None, true);
+                dialog.say(format!("The {} on stand {} is yours", dealer::name_of(&v.model), n + 1));
+                out.play("till", body.at);
+                disk.autosave();
+            }
+        }
+        Counter::Shop(i) if SHOPS[i].kind == Kind::TowLot => {
+            let free = counter::spot_free(cars.iter().map(|c| c.0));
+            let row = match check(garage::tow_rows(&garaged.fleet, free, dealer::name_of)) {
+                Ok(row) => row,
+                Err(why) => return dialog.say(why),
+            };
+            let Some((how, n)) = row.id.split_once('/').and_then(|(how, n)| Some((how, n.parse::<u32>().ok()?))) else { return };
+            let to = GARAGES.iter().find_map(|g| Some((g, garaged.fleet.free_bay(g, 0.0, None)?)));
+            let (place, text) = match to {
+                _ if how == "here" => {
+                    let spot = garage::TOW_SPOT;
+                    (Place::Street { at: grounded(&town, spot.at), yaw: spot.yaw }, "It stands outside".to_string())
+                }
+                Some((g, bay)) => (Place::Garage { id: g.id.into(), bay }, format!("Delivered to {}", g.name)),
+                None => return,
+            };
+            if let Some(car) = garaged.fleet.get_mut(n)
+                && money::spend(&mut wallet.cash, row.price)
+            {
+                car.place = place;
+                dialog.say(text);
+                disk.autosave();
+            }
+        }
+        _ => {}
+    }
+}
+
+type Known = (Entity, &'static Body, &'static mut Vehicle, Option<&'static Mine>, Option<&'static Owner>, Has<Fresh>);
+
+/// Keeps the list of his cars and their bodies in step.
+pub(super) fn fleet(
+    mut commands: Commands,
+    mut garaged: ResMut<Garaged>,
+    (town, wanted, mut blips): (Res<Town>, Res<Wanted>, ResMut<Blips>),
+    player: Query<(Entity, &Body), With<Player>>,
+    mut cars: Query<Known>,
+    all: Query<&Mine>,
+    (mut got_in, mut got_out): (MessageReader<GotIn>, MessageReader<GotOut>),
+    mut make: MessageWriter<MakeCar>,
+    mut left_wanted: Local<HashSet<u32>>,
+    mut out: Out,
+) {
+    let Ok((hero, me)) = player.single() else { return };
+    let me = flat(me.at);
+    let Garaged { fleet, out: bodies } = &mut *garaged;
+    for e in got_in.read() {
+        if let Ok(Mine(id)) = all.get(e.car) {
+            left_wanted.remove(id);
+        }
+    }
+    for e in got_out.read().filter(|e| e.who == hero && wanted.stars > 0) {
+        if let Ok(Mine(id)) = all.get(e.car) {
+            left_wanted.insert(*id);
+        }
+    }
+
+    // A body that went without us was taken away by somebody else.
+    let there: HashSet<u32> = all.iter().map(|m| m.0).collect();
+    bodies.retain(|id| {
+        if there.contains(id) {
+            return true;
+        }
+        if let Some(car) = fleet.get_mut(*id) {
+            car.place = Place::Towed;
+            out.note(format!("Your {} was towed", dealer::name_of(&car.model)), false);
+        }
+        false
+    });
+
+    let mut standing = Vec::new();
+    for (entity, body, mut v, mine, owner, fresh) in &mut cars {
+        let at = flat(body.at);
+        standing.push(at);
+        let Some(&Mine(id)) = mine else { continue };
+        let Some(car) = fleet.get_mut(id) else {
+            commands.entity(entity).remove::<Mine>().insert(Loose);
+            continue;
+        };
+        if fresh {
+            (v.shape, v.paint) = (car.shape, car.paint);
+            commands.entity(entity).remove::<Fresh>();
+        }
+        (car.shape, car.paint) = (v.shape.clamp(0.0, 1.0), v.paint);
+        let still_kept = matches!(&car.place, Place::Garage { id, .. } if garage::find(id).is_some_and(|g| g.within(at)));
+        if !still_kept {
+            car.place = Place::Street { at: body.at, yaw: body.yaw };
+        }
+        if v.shape <= 0.0 {
+            out.note(format!("Your {} is wrecked", dealer::name_of(&v.model)), false);
+            fleet.remove(id);
+            bodies.remove(&id);
+            commands.entity(entity).remove::<Mine>().insert(Loose);
+            continue;
+        }
+        let empty = v.seats.iter().all(Option::is_none);
+        if at.distance(me) > VANISHES && empty && owner.is_some_and(|o| o.0 == OWNER) {
+            let roads = town.city.tiles.iter().flat_map(|t| &t.roads).map(|r| (Vec2::new(r.x0, r.z0), Vec2::new(r.x1, r.z1)));
+            let kerbs = town.city.parking.iter().map(|p| (Vec2::from(p.from), Vec2::from(p.to)));
+            let towed = left_wanted.remove(&id) || garage::left_in_lane(at, roads, kerbs);
+            if !still_kept && towed {
+                car.place = Place::Towed;
+                out.note(format!("Your {} was towed", dealer::name_of(&car.model)), false);
+            }
+            bodies.remove(&id);
+            commands.entity(entity).despawn();
+        }
+    }
+
+    for car in &fleet.cars {
+        let key = format!("{OWNER}/car/{}", car.id);
+        let Some((at, yaw)) = car.stands() else {
+            blips.0.remove(&key);
+            continue;
+        };
+        blips.0.insert(key, Blip { at: Vec3::new(at.x, 0.0, at.y), icon: BlipIcon::Car, far: false });
+        if bodies.contains(&car.id) || at.distance(me) > APPEARS || standing.iter().any(|p| p.distance(at) < 2.5) {
+            continue;
+        }
+        let entity = commands.spawn((Mine(car.id), Fresh)).id();
+        let (model, paint, at) = (car.model.clone(), car.paint, grounded(&town, at));
+        make.write(MakeCar { entity, owner: OWNER, model, paint, keeper: Keeper::Player, at, yaw, motion: Motion::Still });
+        bodies.insert(car.id);
+    }
+    // Marks of cars that are gone for good.
+    let prefix = format!("{OWNER}/car/");
+    blips.0.retain(|k, _| k.strip_prefix(&prefix).is_none_or(|n| n.parse().is_ok_and(|n| fleet.get(n).is_some())));
+}
+
+/// The cars on the dealer's stands, and old cars of ours that nobody needs.
+pub(super) fn lot(
+    mut commands: Commands,
+    (mut lot, mut staff, garaged, town): (ResMut<Lot>, ResMut<keepers::Staff>, Res<Garaged>, Res<Town>),
+    player: Query<&Body, With<Player>>,
+    cars: Query<(Entity, &Body, &Vehicle, &Owner, Has<Loose>)>,
+    mut make: MessageWriter<MakeCar>,
+) {
+    let Ok(me) = player.single() else { return };
+    let me = flat(me.at);
+    let idle = |v: &Vehicle, o: &Owner| o.0 == OWNER && v.seats.iter().all(Option::is_none);
+    for (entity, body, v, owner, loose) in &cars {
+        if loose && idle(v, owner) && flat(body.at).distance(me) > LOT_FAR {
+            commands.entity(entity).despawn();
+        }
+    }
+    let away = dealer::stand(2).0.distance(me);
+    for (i, &(model, _, _, paint)) in dealer::STANDS.iter().enumerate() {
+        if let Some(entity) = lot.stands[i] {
+            if commands.get_entity(entity).is_err() {
+                (lot.stands[i], staff.sold[i]) = (None, true);
+            } else if away > LOT_FAR && cars.get(entity).is_ok_and(|(_, _, v, o, _)| idle(v, o)) {
+                commands.entity(entity).despawn();
+                lot.stands[i] = None;
+            }
+            continue;
+        }
+        let (at, yaw) = dealer::stand(i);
+        let near = |p: Vec2| p.distance(at) < 2.5;
+        let taken = cars.iter().any(|c| near(flat(c.1.at))) || garaged.fleet.cars.iter().filter_map(|c| c.stands()).any(|(p, _)| near(p));
+        staff.sold[i] &= away < RESTOCK || taken;
+        if staff.sold[i] || taken || away > LOT_NEAR {
+            continue;
+        }
+        let entity = commands.spawn(OnStand(i)).id();
+        let (model, at) = (model.to_string(), grounded(&town, at));
+        make.write(MakeCar { entity, owner: OWNER, model, paint, keeper: Keeper::Civilian, at, yaw, motion: Motion::Still });
+        lot.stands[i] = Some(entity);
+    }
+}
+
+/// Somebody got into a car on a stand without paying.
+pub(super) fn taken(
+    mut commands: Commands,
+    mut got_in: MessageReader<GotIn>,
+    stands: Query<&OnStand>,
+    mut lot: ResMut<Lot>,
+    mut staff: ResMut<keepers::Staff>,
+) {
+    for e in got_in.read() {
+        if let Ok(&OnStand(i)) = stands.get(e.car) {
+            (lot.stands[i], staff.sold[i]) = (None, true);
+            commands.entity(e.car).remove::<OnStand>().insert(Loose);
+        }
+    }
+}
+
+pub(super) fn shutters(
+    mut shutters: ResMut<Shutters>,
+    (clock, town): (Res<Clock>, Res<Town>),
+    player: Query<&Body, With<Player>>,
+    cars: Query<&Body, With<Vehicle>>,
+    mut blocks: MessageWriter<wants::Blocks>,
+    mut out: Out,
+) {
+    let Ok(me) = player.single() else { return };
+    let me = flat(me.at);
+    for (g, door) in GARAGES.iter().zip(&mut shutters.doors) {
+        let away = g.door.distance(me);
+        if away > 60.0 && door.open == 0.0 {
+            continue;
+        }
+        let blocked = cars.iter().map(|b| flat(b.at)).chain([me]).any(|p| g.in_doorway(p));
+        let was_shut = door.open == 0.0;
+        if door.tick(away, blocked, clock.dt) {
+            let ground = ground(&town, g.point(0.0, 1.0));
+            if was_shut {
+                out.play("garage-door", Vec3::new(g.door.x, ground, g.door.y));
+            }
+            blocks.write(wants::Blocks { key: format!("{OWNER}/shutter/{}", g.id), blocks: buildings::shutter(g, ground, door.open) });
+        }
+    }
+}
+
+/// Lets people out of a car that is to go, puts the player where he belongs, and removes the car.
+pub(super) fn leave(
+    mut commands: Commands,
+    mut ferry: ResMut<Ferry>,
+    player: Query<(Entity, Has<Seated>), With<Player>>,
+    doomed: Query<(Entity, &Owner, &Vehicle), With<Doomed>>,
+    fresh: Query<&Vehicle, Added<Doomed>>,
+    mut get_out: MessageWriter<GetOut>,
+    mut teleport: MessageWriter<Teleport>,
+) {
+    let Ok((hero, seated)) = player.single() else { return };
+    for who in fresh.iter().flat_map(|v| v.seats.iter().flatten()).filter(|w| **w != hero) {
+        get_out.write(GetOut { who: *who, dive: false });
+    }
+    if let Some((at, yaw)) = ferry.to {
+        if !seated {
+            teleport.write(Teleport { who: hero, at, yaw });
+            ferry.to = None;
+        } else if !ferry.asked {
+            get_out.write(GetOut { who: hero, dive: false });
+            ferry.asked = true;
+        }
+    }
+    for (entity, owner, v) in &doomed {
+        if owner.0 == OWNER && v.seats.iter().all(Option::is_none) {
+            commands.entity(entity).despawn();
+        }
+    }
+}

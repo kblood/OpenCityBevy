@@ -1,0 +1,278 @@
+//! Where one can walk in a hideout, on several floors: a grid of half metres, found out from the solids themselves with the same
+//! numbers as the walker, so that it is right for whatever stands there.
+
+use crate::layout::Layout;
+use glam::{Vec2, Vec3};
+use oc_city::collide::{QUAY, World};
+use std::{
+    cmp::Reverse,
+    collections::{BinaryHeap, HashMap},
+};
+
+const CELL: f32 = 0.5;
+/// The walker's own numbers.
+const RADIUS: f32 = 0.34;
+const HEIGHT: f32 = 1.76;
+const STEP_UP: f32 = 0.35;
+const EDGE: f32 = 0.14;
+/// A jump gets the player this high, and a deeper drop hurts.
+const JUMP: f32 = 0.82;
+const DROP: f32 = 3.05;
+/// How far outside the fence it goes.
+const MARGIN: f32 = 7.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Move {
+    Walk,
+    /// Jumps and drops, only for the player.
+    Climb,
+    /// From one door to the other, only for the player as well.
+    Lift,
+}
+#[derive(Clone, Debug)]
+pub struct Node {
+    pub at: Vec3,
+    pub next: Vec<(u32, Move)>,
+    cell: (i32, i32),
+}
+
+/// Grown bit by bit with [`Nav::grow`].
+#[derive(Clone, Debug)]
+pub struct Nav {
+    pub nodes: Vec<Node>,
+    corner: Vec2,
+    low: f32,
+    high: f32,
+    size: (i32, i32),
+    cells: HashMap<(i32, i32), Vec<u32>>,
+    grown: usize,
+    /// Which nodes hang together on foot, once all are there.
+    part: Vec<u32>,
+}
+
+impl Nav {
+    pub fn new(layout: &Layout, world: &World) -> Nav {
+        let corner = Vec2::new(layout.at.x, layout.at.z) - layout.half - MARGIN;
+        let size = ((layout.half + MARGIN) * 2.0 / CELL).as_ivec2();
+        let mut nav = Nav {
+            nodes: Vec::new(),
+            corner,
+            low: layout.at.y - 3.6,
+            high: layout.top() + 7.0,
+            size: (size.x + 1, size.y + 1),
+            cells: HashMap::new(),
+            grown: 0,
+            part: Vec::new(),
+        };
+        // The first that can be stood on: by the safe, or where a guard stands.
+        let seeds = [layout.heart].into_iter().chain(layout.guards.iter().map(|g| g.stops[0].at));
+        for at in seeds {
+            if nav.seed(world, at).is_some() {
+                break;
+            }
+        }
+        for lift in &layout.lifts {
+            if let [Some(a), Some(b)] = lift.ends.map(|end| nav.seed(world, end.1)) {
+                nav.nodes[a as usize].next.push((b, Move::Lift));
+                nav.nodes[b as usize].next.push((a, Move::Lift));
+            }
+        }
+        nav
+    }
+
+    /// Begins a floor at the place to stand nearest to `at`.
+    fn seed(&mut self, world: &World, at: Vec3) -> Option<u32> {
+        let c = self.cell(at);
+        let around = (-2..=2).flat_map(|x| (-2..=2).map(move |z| (c.0 + x, c.1 + z)));
+        let all = around.filter_map(|here| Some((here, self.stand(world, here, at.y + 0.3).filter(|p| (p.y - at.y).abs() < 0.4)?)));
+        let (here, p) = all.min_by(|a, b| a.1.distance(at).total_cmp(&b.1.distance(at)))?;
+        Some(self.node(here, p))
+    }
+
+    fn cell(&self, p: Vec3) -> (i32, i32) {
+        let c = ((Vec2::new(p.x, p.z) - self.corner) / CELL).round().as_ivec2();
+        (c.x, c.y)
+    }
+
+    /// A place to stand in a cell, on the highest floor up to `reach`.
+    fn stand(&self, world: &World, cell: (i32, i32), reach: f32) -> Option<Vec3> {
+        let p = self.corner + Vec2::new(cell.0 as f32, cell.1 as f32) * CELL;
+        if p.x > QUAY - RADIUS {
+            return None;
+        }
+        let y = world.ground(p, reach, EDGE);
+        let (q, _) = world.slide(p, RADIUS, y + STEP_UP, y + HEIGHT);
+        if q.distance(p) > 0.2 || y < self.low || y > self.high {
+            return None;
+        }
+        // Moved a little, the floor may be another step.
+        let y = world.ground(q, y + STEP_UP, EDGE);
+        Some(Vec3::new(q.x, y, q.y))
+    }
+
+    fn node(&mut self, cell: (i32, i32), at: Vec3) -> u32 {
+        let here = self.cells.entry(cell).or_default();
+        if let Some(&n) = here.iter().find(|n| (self.nodes[**n as usize].at.y - at.y).abs() < 0.12) {
+            return n;
+        }
+        let n = self.nodes.len() as u32;
+        here.push(n);
+        self.nodes.push(Node { at, next: Vec::new(), cell });
+        n
+    }
+
+    pub fn done(&self) -> bool {
+        self.grown == self.nodes.len()
+    }
+
+    /// Looks at up to `most` more places. True when nothing is left to look at.
+    pub fn grow(&mut self, world: &World, most: usize) -> bool {
+        for _ in 0..most {
+            if self.done() {
+                break;
+            }
+            let i = self.grown;
+            self.grown += 1;
+            let (from, cell) = (self.nodes[i].at, self.nodes[i].cell);
+            for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)] {
+                let to = (cell.0 + dx, cell.1 + dz);
+                if to.0 < 0 || to.1 < 0 || to.0 >= self.size.0 || to.1 >= self.size.1 {
+                    continue;
+                }
+                let found = self.stand(world, to, from.y + JUMP).filter(|p| p.y <= from.y + JUMP + 0.01 && p.y >= from.y - DROP);
+                let found = found.filter(|p| free(world, from, *p));
+                // Something to jump on may hide the floor beside it.
+                let low = || self.stand(world, to, from.y + STEP_UP).filter(|p| p.y >= from.y - DROP && free(world, from, *p));
+                let Some(at) = found.or_else(low) else { continue };
+                let step = if (at.y - from.y).abs() <= STEP_UP { Move::Walk } else { Move::Climb };
+                let n = self.node(to, at);
+                self.nodes[i].next.push((n, step));
+            }
+        }
+        if self.done() && self.part.len() < self.nodes.len() {
+            self.part = self.parts();
+        }
+        self.done()
+    }
+
+    fn parts(&self) -> Vec<u32> {
+        let mut part: Vec<u32> = (0..self.nodes.len() as u32).collect();
+        fn root(part: &mut [u32], mut n: u32) -> u32 {
+            while part[n as usize] != n {
+                part[n as usize] = part[part[n as usize] as usize];
+                n = part[n as usize];
+            }
+            n
+        }
+        for (i, node) in self.nodes.iter().enumerate() {
+            for (m, _) in node.next.iter().filter(|m| m.1 == Move::Walk) {
+                let (a, b) = (root(&mut part, i as u32), root(&mut part, *m));
+                part[a as usize] = b;
+            }
+        }
+        (0..part.len() as u32).map(|n| root(&mut part, n)).collect()
+    }
+
+    pub fn nearest(&self, at: Vec3, within: f32) -> Option<u32> {
+        let c = self.cell(at);
+        let r = (within / CELL).ceil() as i32;
+        let mut best: Option<(f32, u32)> = None;
+        for (dx, dz) in (-r..=r).flat_map(|x| (-r..=r).map(move |z| (x, z))) {
+            for &n in self.cells.get(&(c.0 + dx, c.1 + dz)).into_iter().flatten() {
+                let d = self.nodes[n as usize].at - at;
+                let far = Vec2::new(d.x, d.z).length() + (d.y.abs() - 0.3).max(0.0) * 2.0;
+                if far <= within && best.is_none_or(|b| far < b.0) {
+                    best = Some((far, n));
+                }
+            }
+        }
+        best.map(|b| b.1)
+    }
+
+    /// The way on foot, without jumps unless `climb`. The first point is near `from`.
+    pub fn path(&self, world: &World, from: Vec3, to: Vec3, climb: bool) -> Option<Vec<Vec3>> {
+        let (a, b) = (self.nearest(from, 2.0)?, self.nearest(to, 2.0)?);
+        if !climb && self.part.get(a as usize) != self.part.get(b as usize) {
+            // On another floor. No need to look everywhere for a way.
+            return None;
+        }
+        let nodes = self.route(a, b, climb)?;
+        let points: Vec<Vec3> = nodes.iter().map(|n| self.nodes[*n as usize].at).collect();
+        if climb {
+            return Some(points);
+        }
+        // Cut the corners of the grid where the ground is even and free.
+        let mut out = vec![points[0]];
+        let mut i = 0;
+        while i + 1 < points.len() {
+            let mut far = i + 1;
+            while far + 1 < points.len() && far - i < 24 && straight(world, points[i], points[far + 1]) {
+                far += 1;
+            }
+            out.push(points[far]);
+            i = far;
+        }
+        Some(out)
+    }
+
+    pub fn route(&self, a: u32, b: u32, climb: bool) -> Option<Vec<u32>> {
+        let goal = self.nodes[b as usize].at;
+        // Centimetres, so that they can be compared.
+        let far = |n: u32| (self.nodes[n as usize].at.distance(goal) * 100.0) as u32;
+        let mut open = BinaryHeap::from([Reverse((far(a), a))]);
+        let mut came: HashMap<u32, (u32, u32)> = HashMap::from([(a, (0, a))]);
+        while let Some(Reverse((guess, n))) = open.pop() {
+            if n == b {
+                let mut way = vec![b];
+                while let Some(&(_, before)) = way.last().and_then(|n| came.get(n)) {
+                    if way.last() == Some(&before) {
+                        break;
+                    }
+                    way.push(before);
+                }
+                way.reverse();
+                return Some(way);
+            }
+            let cost = came[&n].0;
+            if guess > cost + far(n) {
+                continue;
+            }
+            for &(m, step) in &self.nodes[n as usize].next {
+                if step != Move::Walk && !climb {
+                    continue;
+                }
+                let more = cost + (self.nodes[n as usize].at.distance(self.nodes[m as usize].at) * 100.0) as u32 + 1;
+                if came.get(&m).is_none_or(|c| more < c.0) {
+                    came.insert(m, (more, n));
+                    open.push(Reverse((more + far(m), m)));
+                }
+            }
+        }
+        None
+    }
+}
+
+/// Whether nothing stands between two neighbouring places.
+fn free(world: &World, a: Vec3, b: Vec3) -> bool {
+    let y = a.y.max(b.y);
+    [0.33, 0.67].iter().all(|t| {
+        let p = a.lerp(b, *t);
+        let p = Vec2::new(p.x, p.z);
+        world.slide(p, RADIUS, y + STEP_UP, y + HEIGHT).0.distance(p) < 0.12
+    })
+}
+
+/// Whether one can walk in a straight line over even ground.
+pub fn straight(world: &World, a: Vec3, b: Vec3) -> bool {
+    let d = b - a;
+    if d.y.abs() > 0.05 {
+        return false;
+    }
+    let n = (Vec2::new(d.x, d.z).length() / 0.4).ceil().max(1.0);
+    (1..n as u32).all(|i| {
+        let p = a + d * (i as f32 / n);
+        let q = Vec2::new(p.x, p.z);
+        (world.ground(q, a.y + STEP_UP, EDGE) - a.y).abs() < 0.05
+            && world.slide(q, RADIUS + 0.04, a.y + STEP_UP, a.y + HEIGHT).0.distance(q) < 0.01
+    })
+}

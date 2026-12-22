@@ -1,0 +1,163 @@
+{
+  "id": "fine-print",
+  "name": "Fine Print",
+  "giver": "Neri Moss",
+  "giver_seed": 4201,
+  "about": "You have the Ledger, and there's one page left. It's yours to read. The front door is open. I'll be downstairs.",
+  "call": [
+    "Neri: He's still up there. He's waiting for you. He has made tea.",
+    "Remy: And the soldiers?",
+    "Neri: They guard whoever owns the building. At the moment nobody knows who that is.",
+    "Neri: So they're being very polite to everyone."
+  ],
+  "pays": 2,
+  "after": ["the-ledger"],
+  "start": [492.0, 24.0],
+  "hideout": "sawgrass-tower",
+  "truce": true,
+  "people": {
+    "fairweather": { "name": "Lucian Fairweather", "seed": 4803, "at": "hideout/sawgrass-tower/office", "yaw": -1.5708, "does": "waits" },
+    "tess": { "name": "Tess", "seed": 4501, "at": "hideout/sawgrass-tower/last door", "yaw": 1.5708, "does": "waits" },
+    "friend": { "name": "Tess", "seed": 4501, "at": [100.5, 151.0], "yaw": 3.1416, "does": "waits", "from": 6 },
+    "odo": { "name": "Odo", "seed": 4701, "at": [104.0, 146.0], "yaw": 3.1416, "does": "waits", "from": 6 },
+    "neri": { "name": "Neri", "seed": 4201, "at": [109.5, 144.0], "yaw": 3.1416, "does": "waits", "from": 6 },
+    "pax": { "name": "Pax", "seed": 4401, "at": [93.0, 150.0], "yaw": 1.5708, "does": "waits", "from": 6 },
+    "captain": { "name": "the captain", "seed": 5603, "at": "hideout/sawgrass-tower/lift hall", "yaw": 3.1416, "does": "waits", "from": 9 },
+    "collector": { "name": "the young collector", "seed": 5604, "at": "hideout/sawgrass-tower/lobby", "yaw": 0.0, "does": "waits", "from": 9 }
+  },
+  "cars": {
+    "linden": { "name": "the grey Linden", "model": "linden_saloon", "paint": "#9a9c98", "at": [480.1, 93.0], "yaw": -1.5708, "spare": true }
+  },
+  "goals": [
+    { "goal": "go", "to": "hideout/sawgrass-tower/office", "radius": 6.0, "level": [105.0, 112.0], "called_off": true,
+      "text": "Go up to Fairweather's office on the roof of the tower." },
+    { "goal": "talk", "with": ["fairweather"], "radius": 6.0, "text": "Read the last page of the Ledger.",
+      "lines": [
+        "Remy: \"Whoever holds this book, and signs here, is the registrar of Port Wren.\"",
+        "Remy: That's all? No name, no seal?",
+        "Fairweather: It's a very old town. They trusted each other. It was cheaper.",
+        "Fairweather: Burn it, and tomorrow someone writes a new one. Someone always does.",
+        "Fairweather: Sign it, and it's you. You would be kinder. I was going to be kinder.",
+        "Remy: I only drive.",
+        "Fairweather: No. You stopped saying that some time ago. I noticed."
+      ] },
+    { "goal": "choice", "ask": "The last page is empty.", "text": "Burn it, or sign it.",
+      "picks": [
+        { "text": "Burn it", "tag": "burn", "note": "No loan, no deed and no debt can be proved any more. Yours neither.",
+          "news": {
+            "low-tide": "The Quay Credit Bank is closed for lunch. It has been lunch since Friday.",
+            "rustline": "Whose house is it? Whoever's in it. That's the whole report.",
+            "chrome-hours": "A man in a white suit was arrested tonight, for parking across two bays. Drive slowly.",
+            "quiet-hours": "Nobody can prove that you owe anything. Sleep well. All of you.",
+            "sol-y-asfalto": "Four hundred and twelve doors, and nobody knocks! Turn it up!"
+          } },
+        { "text": "Sign it", "tag": "sign", "pays": 41198, "note": "Four hundred and twelve addresses. A hundred dollars from each, to begin with.",
+          "news": {
+            "low-tide": "Congratulations to the new registrar. The rent is due on the first, as it always was.",
+            "rustline": "We wrote a song about the registrar. Then we got a letter. It was a very polite letter.",
+            "chrome-hours": "The lights are on in the tower. All thirty floors. Somebody is working late.",
+            "quiet-hours": "If a car waits outside your door tonight, it is only somebody who drives.",
+            "sol-y-asfalto": "New owner, same song! Please dial two for the fountain."
+          } }
+      ] },
+    { "goal": "take", "when": "burn", "thing": "the last page", "at": "hideout/sawgrass-tower/flower pot", "seconds": 7.0, "radius": 2.2, "fire": true, "needs": ["fairweather"],
+      "text": "Hold the Ledger over the flower pot on the roof until it burns.",
+      "says": [
+        "Fairweather: You won't. Nobody burns what they could own.",
+        "Remy: It's a nice pot.",
+        "Fairweather: It was going to be the fountain."
+      ] },
+    { "goal": "go", "when": "burn", "to": [480.1, 89.0], "radius": 7.0, "level": [-5.0, 8.0], "stars": 5,
+      "text": "Get down to the street. The grey car is at the service door.",
+      "says": [
+        "Fairweather: Stop them! Somebody stop them!",
+        "Steward: On whose authority, sir? We'd need it in writing.",
+        "Fairweather: Then the army! I've paid for the whole week!",
+        "Neri: Remy, the soldiers haven't heard about the paper. They only heard the shouting. Run!"
+      ] },
+    { "goal": "lose_wanted", "when": "burn", "stars": 3, "text": "Get away from the tower and lose them.",
+      "says": [
+        "Pruitt: The army has reached our apology. The tank is reading it aloud.",
+        "Stroud: I've sent half of my people to a parking offence. White suit, two bays. A dream.",
+        "Stroud: The other half I couldn't reach. They're very keen. I'm sorry."
+      ] },
+    { "goal": "go", "when": "burn", "to": "shop-diner-1-door", "radius": 6.0, "text": "Go to the diner. It's morning, more or less.",
+      "says": [
+        "Neri: Four hundred and twelve households, and they're all doing the same thing.",
+        "Remy: What?",
+        "Neri: Nothing. They're staying where they are. It looks wonderful.",
+        "Iona: Item one: the ledger. Item two: my name. I can't prove either. Good night."
+      ] },
+    { "goal": "talk", "when": "burn & dead-air/tess", "with": ["friend"], "needs": ["odo", "neri", "pax"], "radius": 6.0, "text": "Go behind the counter. Somebody wants coffee.",
+      "lines": [
+        "Tess: One coffee, please. I'd like to pay for it.",
+        "Remy: It's free. Nobody can prove that I own it.",
+        "Tess: Two dollars. And I want a receipt. With a line on it, where you sign.",
+        "Remy: Tess.",
+        "Tess: Shh. T. E. Double s. I've never done this one slowly. It's harder than the others.",
+        "Remy: You close your o.",
+        "Tess: Do I? I didn't know that. Nobody ever looked.",
+        "Odo: Is this the bill? Whose is it?",
+        "Tess: Mine. It's mine."
+      ] },
+    { "goal": "talk", "when": "burn & dead-air/alone", "with": ["odo"], "needs": ["neri", "pax"], "radius": 6.0, "text": "Go behind the counter. Odo has kept a letter for you.",
+      "lines": [
+        "Odo: She waited until the oven was clean. Then she left you this. And two dollars.",
+        "Remy: \"You told me to go home. I looked for it all night, and it isn't a place here.\"",
+        "Remy: \"I'm not angry. The two dollars are for a coffee. I had it in April.\"",
+        "Remy: \"I've signed this with my own name. It took three tries.\"",
+        "Odo: Is it her writing?",
+        "Remy: I don't know. I've never seen it before."
+      ] },
+    { "goal": "take", "when": "sign", "thing": "your name", "at": "hideout/sawgrass-tower/office", "seconds": 4.0, "radius": 2.6, "needs": ["fairweather"],
+      "text": "Sit down at the desk and sign.",
+      "says": [
+        "Fairweather: There. It doesn't hurt. Keep the chair, it's adjustable.",
+        "Fairweather: I'd have thanked you, you know. In the speech. By name."
+      ] },
+    { "goal": "talk", "when": "sign & dead-air/tess", "with": ["tess"], "radius": 5.0, "text": "Tess is at the last door.",
+      "lines": [
+        "Tess: Let me see it.",
+        "Remy: It's only a name.",
+        "Tess: You closed your a.",
+        "Remy: I was in a hurry.",
+        "Tess: You never close your a. I practised it for a week. It was the one thing of yours.",
+        "Tess: I'll take the stairs. You'll want the lift."
+      ] },
+    { "goal": "talk", "when": "sign & dead-air/alone", "text": "Call Tess.",
+      "lines": [
+        "Tess: Hi! This is Tess! I'm out, or I'm hiding. Leave a message, or a cake.",
+        "Remy: It's me. It's done. Nobody has to move. I'll be careful with it.",
+        "Remy: I closed my a. I don't know why I'm telling you that.",
+        "Remy: Call me back. I own the phone company now. I think."
+      ] },
+    { "goal": "talk", "when": "sign", "text": "Everybody rings to congratulate you.",
+      "lines": [
+        "Pruitt: Congratulations! How would you rate the new owner? I've put ten. Is ten enough?",
+        "Odo: Congratulations, sir or madam. I didn't know how else to begin.",
+        "Remy: Odo, it's me.",
+        "Odo: Yes. I've put the rent in the usual envelope.",
+        "Iona: One last invoice. For services, final. I've crossed out the sum. That's goodbye.",
+        "Neri: One exit, Remy. I counted twice."
+      ] },
+    { "goal": "talk", "when": "sign", "with": ["captain"], "radius": 5.0, "text": "Go down to the 30th floor. The captain is waiting for orders.",
+      "lines": [
+        "Captain: Officer present! Good evening! We guard whoever owns the building!",
+        "Remy: An hour ago you were shooting at me.",
+        "Captain: An hour ago you didn't own it.",
+        "Captain: There's somebody for you in the lobby. No appointment. Shall we be polite?"
+      ] },
+    { "goal": "talk", "when": "sign", "with": ["collector"], "radius": 5.0, "text": "Somebody is waiting in the lobby.",
+      "lines": [
+        "Collector: Good evening. I'm from recovery. I have the list for Monday. You need to sign it.",
+        "Remy: You're young.",
+        "Collector: I started this week. It pays on time.",
+        "Collector: There's a mistake, I think. The last name on it. That's my mother's.",
+        "Remy: Is it spelled correctly?",
+        "Collector: Yes.",
+        "Remy: Then what do you want me to do?",
+        "Collector: Nothing. I only drive."
+      ] }
+  ],
+  "thanks": "$n. That's what's left when everything is added up. There were two exits. You took one."
+}

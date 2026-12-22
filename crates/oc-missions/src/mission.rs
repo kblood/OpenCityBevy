@@ -1,0 +1,625 @@
+//! Mission files: `assets/missions/*.json`, one mission each. A file says who and what takes part, where, and the goals in order.
+
+use crate::{map::Map, run::SEEN, sea};
+use glam::Vec2;
+use serde::Deserialize;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Mission {
+    pub id: String,
+    pub name: String,
+    /// The full name of whoever gives it; the first name is used in talk.
+    pub giver: String,
+    pub giver_seed: u32,
+    /// What they say on the phone.
+    pub about: String,
+    pub pays: i64,
+    /// May be done again, for a little more each time.
+    #[serde(default)]
+    pub again: bool,
+    /// Missions that must be finished before the giver rings: all of them, and `a|b` is one of the two.
+    #[serde(default)]
+    pub after: Vec<String>,
+    pub start: Place,
+    #[serde(default)]
+    pub people: BTreeMap<String, Actor>,
+    #[serde(default)]
+    pub cars: BTreeMap<String, Car>,
+    pub goals: Vec<Goal>,
+    /// What the giver writes afterwards.
+    #[serde(default)]
+    pub thanks: String,
+    /// The talk on the phone when their call is answered; without it they say `about`.
+    #[serde(default)]
+    pub call: Vec<String>,
+    /// Paid on top when nobody noticed the player.
+    #[serde(default)]
+    pub quiet: i64,
+    /// What a radio station says about it afterwards, by the station's id.
+    #[serde(default)]
+    pub news: BTreeMap<String, String>,
+    /// A hideout that is kept for it, also without a `take` goal there.
+    #[serde(default)]
+    pub hideout: Option<String>,
+    /// The guards there let the player come and go.
+    #[serde(default)]
+    pub truce: bool,
+    /// The player's weapons stay where they are while it is on.
+    #[serde(default)]
+    pub unarmed: bool,
+    /// The army's depot takes the player for a guest until somebody notices them.
+    #[serde(default)]
+    pub depot: bool,
+    /// The mission that goes on where this one ends, without a ring and whoever is after the player.
+    #[serde(default)]
+    pub next: Option<String>,
+}
+
+/// What the guards of the hideout are told when a goal starts. It holds until another goal says something else.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Guards {
+    Truce,
+    Alarm,
+}
+
+/// An anchor's name, or a point. `hideout/<id>` is the heart of a hideout and `hideout/<id>/<mark>` a place in it, once the
+/// hideouts are there.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(untagged)]
+pub enum Place {
+    Named(String),
+    Point([f32; 2]),
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Actor {
+    pub name: String,
+    pub seed: u32,
+    #[serde(default)]
+    pub at: Option<Place>,
+    /// Sits at the wheel of this car instead of standing somewhere.
+    #[serde(default)]
+    pub drives: Option<String>,
+    /// From these goals on they are at the wheel of something else, or on their feet: `[[2, "hatch"], [3, null]]`.
+    #[serde(default)]
+    pub later: Vec<(usize, Option<String>)>,
+    #[serde(default)]
+    pub yaw: f32,
+    /// After a followed walk they ride along in this car when the player drives it. Without a place of their own they are in it from
+    /// the start.
+    #[serde(default)]
+    pub rides: Option<String>,
+    pub does: Does,
+    #[serde(default)]
+    pub weapon: Option<String>,
+    /// Comes when this goal starts.
+    #[serde(default)]
+    pub from: usize,
+    /// Where they walk to and fro while they watch.
+    #[serde(default)]
+    pub round: Vec<Place>,
+    /// Stays away when a hideout with guards of its own is used.
+    #[serde(default)]
+    pub stand_in: bool,
+}
+impl Actor {
+    /// Whose wheel they are at during a goal.
+    pub fn wheel(&self, goal: usize) -> Option<&String> {
+        self.later.iter().rev().find(|(from, _)| *from <= goal).map_or(self.drives.as_ref(), |(_, car)| car.as_ref())
+    }
+    /// Everything they drive from this goal on.
+    pub fn wheels(&self, goal: usize) -> impl Iterator<Item = &String> {
+        self.wheel(goal).into_iter().chain(self.later.iter().filter(move |(from, _)| *from > goal).filter_map(|(_, car)| car.as_ref()))
+    }
+    /// The car they sit in as a passenger from the start.
+    pub fn aboard(&self) -> Option<&String> {
+        self.rides.as_ref().filter(|_| self.at.is_none() && self.drives.is_none())
+    }
+}
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Does {
+    /// Stands or sits and waits; walks when a `follow` goal says so.
+    Waits,
+    /// Watches a spot; runs away when shot or aimed at.
+    Guards,
+    /// Watches a spot and shoots at the player who comes too near.
+    Fights,
+    /// Goes for whoever a `protect` goal is about, or else the player.
+    Attacks,
+    /// Hunts the player's car with their own.
+    Hunts,
+    /// Runs or drives for a place of a `chase` goal.
+    Flees,
+    /// Guards a place on a round and fights once the player is noticed.
+    Watches,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Car {
+    pub name: String,
+    pub model: String,
+    /// `#rrggbb`
+    pub paint: String,
+    /// Without a place the car arrives by road from out of sight.
+    #[serde(default)]
+    pub at: Option<Place>,
+    #[serde(default)]
+    pub yaw: f32,
+    #[serde(default)]
+    pub locked: bool,
+    #[serde(default)]
+    pub from: usize,
+    /// Only there in case the player wants it; no goal asks for it.
+    #[serde(default)]
+    pub spare: bool,
+}
+impl Car {
+    pub fn colour(&self) -> u32 {
+        u32::from_str_radix(self.paint.trim_start_matches('#'), 16).unwrap_or(0x80_80_80)
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Goal {
+    pub text: String,
+    #[serde(flatten)]
+    pub what: What,
+    /// Said when the goal starts: `"Iona: The blue coupe ..."`.
+    #[serde(default)]
+    pub says: Vec<String>,
+    /// Seconds until it is too late.
+    #[serde(default)]
+    pub limit: Option<f32>,
+    /// Fails when the named car's shape falls below this.
+    #[serde(default)]
+    pub shape: Option<(String, f32)>,
+    /// People who must stay alive and near.
+    #[serde(default)]
+    pub needs: Vec<String>,
+    /// The police come when this goal starts: so many stars.
+    #[serde(default)]
+    pub stars: u8,
+    /// Those stars when the goal is tried again; the first time they are left from the goal before.
+    #[serde(default)]
+    pub stars_again: u8,
+    /// Who can notice the player now. Then the tag `seen` is set and they fight.
+    #[serde(default)]
+    pub watchers: Vec<String>,
+    /// To be noticed is the end of it.
+    #[serde(default)]
+    pub secret: bool,
+    /// Only with this tag, or without it: `"loud"`, `"!seen"`, `"bank-plan/loud"` for a choice in another mission, and `"a & !b"`.
+    #[serde(default)]
+    pub when: Option<String>,
+    /// Weapons and rounds the player gets when it starts.
+    #[serde(default)]
+    pub gives: Vec<(String, u32)>,
+    /// The player has to be this high as well, from and to: under water, in the air, or on an upper floor.
+    #[serde(default)]
+    pub level: Option<[f32; 2]>,
+    #[serde(default)]
+    pub guards: Option<Guards>,
+    /// Somebody who may do so sends the police home when it starts.
+    #[serde(default)]
+    pub called_off: bool,
+    /// Something burns at its place while the player is there.
+    #[serde(default)]
+    pub fire: bool,
+}
+impl Goal {
+    /// What has to be true for it: `"loud"`, `"!seen"`.
+    pub fn conditions(&self) -> impl Iterator<Item = &str> {
+        self.when.iter().flat_map(|w| w.split('&')).map(str::trim)
+    }
+    pub fn fits(&self, tags: &BTreeSet<String>) -> bool {
+        self.conditions().all(|c| holds(c, tags))
+    }
+}
+pub fn holds(condition: &str, tags: &BTreeSet<String>) -> bool {
+    match condition.strip_prefix('!') {
+        Some(not) => !tags.contains(not),
+        None => tags.contains(condition),
+    }
+}
+
+/// One way to go on. The tag is kept with the finished mission, so that others can come `after` `mission/tag`.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Pick {
+    pub text: String,
+    pub tag: String,
+    #[serde(default)]
+    pub note: String,
+    /// Added to the payment, or taken from it.
+    #[serde(default)]
+    pub pays: i64,
+    /// What the radio says after this choice, as `news` of the mission.
+    #[serde(default)]
+    pub news: BTreeMap<String, String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(tag = "goal", rename_all = "snake_case")]
+pub enum What {
+    /// Reach a place, in `car` when it is given.
+    Go {
+        to: Place,
+        #[serde(default = "nine")]
+        radius: f32,
+        #[serde(default)]
+        car: Option<String>,
+    },
+    /// Drive this car.
+    Enter {
+        car: String,
+    },
+    /// Stop at a place: with `car`, or on foot with what was collected.
+    Deliver {
+        to: Place,
+        #[serde(default = "nine")]
+        radius: f32,
+        #[serde(default)]
+        car: Option<String>,
+    },
+    /// Stay near somebody who walks to a place.
+    Follow {
+        who: String,
+        to: Place,
+        #[serde(default = "nine")]
+        radius: f32,
+    },
+    /// Catch somebody who runs or drives away: be within `radius` for `hold` seconds.
+    Chase {
+        who: String,
+        to: Vec<Place>,
+        #[serde(default = "nine")]
+        radius: f32,
+        #[serde(default)]
+        hold: f32,
+        /// They are not to be caught or hurt: the player stays with them as far as they go.
+        #[serde(default)]
+        stay: bool,
+    },
+    Eliminate {
+        who: Vec<String>,
+    },
+    Survive {
+        seconds: f32,
+    },
+    /// Get to a place with nobody within `radius`.
+    Escape {
+        from: String,
+        to: Place,
+        radius: f32,
+    },
+    LoseWanted {
+        #[serde(default)]
+        hint: Option<Place>,
+    },
+    Collect {
+        at: Vec<Place>,
+        #[serde(default = "two")]
+        radius: f32,
+        /// From this car or boat.
+        #[serde(default)]
+        car: Option<String>,
+        /// Somebody who comes for the same things from the other end. The first they get is the end of it.
+        #[serde(default)]
+        rival: Option<String>,
+    },
+    /// Bring people who come after the player to a place, on foot or in whatever the player drives.
+    Lead {
+        who: Vec<String>,
+        to: Place,
+        #[serde(default = "nine")]
+        radius: f32,
+    },
+    /// Take a good look at something, `height` over the ground, from no farther than `far`.
+    Look {
+        at: Place,
+        #[serde(default)]
+        height: f32,
+        #[serde(default = "thirty")]
+        far: f32,
+        seconds: f32,
+    },
+    /// Keep somebody alive until the time is over and their attackers are down.
+    Protect {
+        who: String,
+        seconds: f32,
+        against: Vec<String>,
+    },
+    /// A scene: lines one after the other, while the player is near the first of `with`, or near a place. With neither it is a
+    /// call, and goes on anywhere.
+    Talk {
+        #[serde(default)]
+        with: Vec<String>,
+        #[serde(default)]
+        to: Option<Place>,
+        #[serde(default = "six")]
+        radius: f32,
+        lines: Vec<String>,
+    },
+    /// Go after somebody who walks from place to place and looks back at each, without being noticed.
+    Shadow {
+        who: String,
+        to: Vec<Place>,
+        #[serde(default = "far")]
+        far: f32,
+    },
+    /// Stay at a place for so long, to take something or to work on something. In a hideout that answers it is a thing there.
+    Take {
+        thing: String,
+        at: Place,
+        seconds: f32,
+        #[serde(default = "two")]
+        radius: f32,
+        /// A hideout's id; empty for the nearest that is free.
+        #[serde(default)]
+        hideout: Option<String>,
+    },
+    Choice {
+        ask: String,
+        picks: Vec<Pick>,
+    },
+}
+fn six() -> f32 {
+    6.0
+}
+fn thirty() -> f32 {
+    30.0
+}
+fn far() -> f32 {
+    45.0
+}
+fn nine() -> f32 {
+    9.0
+}
+fn two() -> f32 {
+    2.0
+}
+
+/// How near is near enough to start a mission in its ring.
+pub const START_RADIUS: f32 = 2.5;
+/// Below this a car, or a walker, has stopped at a delivery.
+pub const STOPPED: f32 = 2.0;
+/// A place of an escape or a followed walk counts as reached within this.
+pub const ESCAPE_RADIUS: f32 = 18.0;
+pub const FOLLOW_RADIUS: f32 = 2.0;
+const AGAIN_BONUS: i64 = 35;
+const AGAIN_MOST: u32 = 20;
+
+impl Mission {
+    pub fn parse(text: &str) -> Result<Mission, String> {
+        let mission: Mission = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        mission.check()?;
+        Ok(mission)
+    }
+
+    /// All missions of a folder, by id. A broken file is an error with its name.
+    pub fn read_all(folder: &Path) -> Result<BTreeMap<String, Mission>, String> {
+        let mut all = BTreeMap::new();
+        for entry in std::fs::read_dir(folder).map_err(|e| format!("{}: {e}", folder.display()))?.flatten() {
+            let path = entry.path();
+            if path.extension().is_none_or(|e| e != "json") {
+                continue;
+            }
+            let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+            let text = std::fs::read_to_string(&path).map_err(|e| format!("{name}: {e}"))?;
+            let mission = Mission::parse(&text).map_err(|e| format!("{name}: {e}"))?;
+            if mission.id != name {
+                return Err(format!("{name}: the id is {}", mission.id));
+            }
+            all.insert(name, mission);
+        }
+        for m in all.values() {
+            let known = |id: &str| match id.split_once('/') {
+                Some((other, tag)) => all.get(other).is_some_and(|o| {
+                    o.picks().any(|p| p.tag == tag) || (tag == SEEN && o.goals.iter().any(|g| !g.watchers.is_empty() && !g.secret))
+                }),
+                None => all.contains_key(id),
+            };
+            if let Some(lost) =
+                m.after.iter().flat_map(|a| a.split('|')).find(|id| !known(id) || id.split('/').next() == Some(m.id.as_str()))
+            {
+                return Err(format!("{}: comes after unknown mission {lost}", m.id));
+            }
+            let tags = m.goals.iter().flat_map(|g| g.conditions()).map(|w| w.trim_start_matches('!'));
+            if let Some(lost) = tags.filter(|t| t.contains('/')).find(|t| !known(t)) {
+                return Err(format!("{}: nobody can have chosen {lost}", m.id));
+            }
+            if m.next.as_ref().is_some_and(|n| all.get(n).is_none_or(|n| n.after != [m.id.clone()])) {
+                return Err(format!("{}: what goes on after it does not come after it", m.id));
+            }
+        }
+        Ok(all)
+    }
+
+    pub fn first_name(&self) -> &str {
+        self.giver.split(' ').next().unwrap_or(&self.giver)
+    }
+
+    /// The payment, with `done` finished runs before this one.
+    pub fn pay(&self, done: u32) -> i64 {
+        self.pays + if self.again { done.min(AGAIN_MOST) as i64 * AGAIN_BONUS } else { 0 }
+    }
+
+    /// Every choice in it.
+    pub fn picks(&self) -> impl Iterator<Item = &Pick> {
+        self.goals.iter().flat_map(|g| if let What::Choice { picks, .. } = &g.what { picks.as_slice() } else { &[] })
+    }
+
+    /// Whether the giver has it to offer.
+    pub fn open(&self, done: &BTreeMap<String, u32>) -> bool {
+        (self.again || !done.contains_key(&self.id)) && self.after.iter().all(|a| a.split('|').any(|id| done.contains_key(id)))
+    }
+
+    /// Everything a file can say wrongly without a city: unknown names, numbers that make no sense, goals out of order.
+    fn check(&self) -> Result<(), String> {
+        let person = |id: &String| self.people.get(id).map(|_| ()).ok_or(format!("nobody is called {id}"));
+        let car = |id: &String| self.cars.get(id).map(|_| ()).ok_or(format!("no car is called {id}"));
+        if self.goals.is_empty() || self.id.is_empty() || self.pays <= 0 {
+            return Err("needs an id, a payment and goals".into());
+        }
+        for (id, c) in &self.cars {
+            if c.paint.len() != 7 || u32::from_str_radix(&c.paint[1..], 16).is_err() {
+                return Err(format!("{id}: paint {} is not #rrggbb", c.paint));
+            }
+            if c.at.is_none() && !self.people.values().any(|p| p.drives.as_ref() == Some(id)) {
+                return Err(format!("{id} has no place and no driver"));
+            }
+        }
+        for (id, p) in &self.people {
+            match &p.drives {
+                Some(c) => car(c)?,
+                None if p.at.is_none() && p.rides.is_none() => return Err(format!("{id} has no place")),
+                None => {}
+            }
+            for (goal, later) in p.later.iter().filter_map(|(n, c)| Some((n, c.as_ref()?))) {
+                car(later)?;
+                if self.cars[later].from > *goal || self.cars[later].at.is_none() {
+                    return Err(format!("{id} cannot get into {later} yet"));
+                }
+            }
+        }
+        self.people.values().filter_map(|p| p.rides.as_ref()).try_for_each(car)?;
+        for (n, goal) in self.goals.iter().enumerate() {
+            let wrong = |why: String| format!("goal {}: {why}", n + 1);
+            if goal.text.is_empty() || goal.limit.is_some_and(|l| l < 5.0) {
+                return Err(wrong("needs a text and at least 5 seconds".into()));
+            }
+            let lines: &[String] = if let What::Talk { lines, .. } = &goal.what { lines } else { &[] };
+            if let Some(line) = goal.says.iter().chain(lines).find(|l| !l.contains(": ")) {
+                return Err(wrong(format!("nobody says \"{line}\"")));
+            }
+            let people: Vec<&String> = match &goal.what {
+                What::Follow { who, .. } | What::Chase { who, .. } | What::Escape { from: who, .. } => vec![who],
+                What::Eliminate { who } => who.iter().collect(),
+                What::Protect { who, against, .. } => against.iter().chain([who]).collect(),
+                What::Talk { with, .. } => with.iter().collect(),
+                What::Shadow { who, .. } => vec![who],
+                What::Lead { who, .. } => who.iter().collect(),
+                What::Collect { rival: Some(rival), .. } => vec![rival],
+                _ => Vec::new(),
+            };
+            for tag in goal.conditions().map(|w| w.trim_start_matches('!')) {
+                let chosen =
+                    self.goals[..n].iter().any(|g| matches!(&g.what, What::Choice { picks, .. } if picks.iter().any(|p| p.tag == tag)));
+                if tag != SEEN && !tag.contains('/') && !chosen {
+                    return Err(wrong(format!("nobody can have chosen {tag} yet")));
+                }
+            }
+            for id in people.into_iter().chain(&goal.needs).chain(&goal.watchers) {
+                person(id).map_err(wrong)?;
+                if self.people[id].from > n {
+                    return Err(wrong(format!("{id} is not there yet")));
+                }
+            }
+            let used = match &goal.what {
+                What::Go { car, .. } | What::Deliver { car, .. } | What::Collect { car, .. } => car.as_ref(),
+                What::Enter { car } => Some(car),
+                _ => None,
+            };
+            for id in used.into_iter().chain(goal.shape.as_ref().map(|s| &s.0)) {
+                car(id).map_err(wrong)?;
+                if self.cars[id].from > n {
+                    return Err(wrong(format!("{id} is not there yet")));
+                }
+            }
+            match &goal.what {
+                What::Survive { seconds } | What::Protect { seconds, .. } if *seconds <= 0.0 => {
+                    return Err(wrong("needs seconds".into()));
+                }
+                What::Collect { at, .. } if at.is_empty() => return Err(wrong("nothing to collect".into())),
+                What::Eliminate { who } if who.is_empty() => return Err(wrong("nobody to eliminate".into())),
+                What::Chase { to, .. } | What::Shadow { to, .. } if to.is_empty() => return Err(wrong("nowhere to run".into())),
+                What::Talk { lines, .. } if lines.is_empty() => return Err(wrong("nobody says anything".into())),
+                What::Lead { who, .. } if who.is_empty() => return Err(wrong("nobody to lead".into())),
+                What::Take { seconds, .. } | What::Look { seconds, .. } if *seconds <= 0.0 => return Err(wrong("needs seconds".into())),
+                What::Choice { picks, .. } if picks.len() < 2 => return Err(wrong("nothing to choose".into())),
+                _ => {}
+            }
+        }
+        if self.goals.last().is_some_and(|g| matches!(g.what, What::Choice { .. })) {
+            return Err("a choice needs something after it".into());
+        }
+        Ok(())
+    }
+
+    /// What this car, boat or aircraft moves on.
+    fn ground(&self, car: &str) -> Ground {
+        match self.cars.get(car).map_or("", |c| c.model.as_str()) {
+            m if sea::is_boat(m) => Ground::Boat,
+            m if sea::is_aircraft(m) => Ground::Air,
+            _ => Ground::Car,
+        }
+    }
+
+    /// Every place in the file, with what it is for and how one gets there.
+    pub fn places(&self) -> Vec<(String, &Place, Ground)> {
+        let mut all = vec![("the start".to_string(), &self.start, Ground::Foot)];
+        all.extend(self.people.iter().filter_map(|(id, p)| Some((id.clone(), p.at.as_ref()?, Ground::Foot))));
+        all.extend(self.people.iter().flat_map(|(id, p)| p.round.iter().map(move |r| (format!("{id}'s round"), r, Ground::Foot))));
+        all.extend(self.cars.iter().filter_map(|(id, c)| Some((id.clone(), c.at.as_ref()?, self.ground(id)))));
+        // Whom one brings along, or what one takes, may be out on the water: then a boat has to get there.
+        let sail = |p: &Place| matches!(p, Place::Point(p) if sea::floats(Vec2::from(*p)));
+        let driven = |who: &String, goal: usize| self.people[who].wheel(goal).map(|car| self.ground(car));
+        for (n, goal) in self.goals.iter().enumerate() {
+            let name = format!("goal {}", n + 1);
+            let foot = if goal.level.is_some_and(|l| l[1] < 0.0) { Ground::Swim } else { Ground::Foot };
+            match &goal.what {
+                What::Go { to, car, .. } | What::Deliver { to, car, .. } => {
+                    all.push((name, to, car.as_ref().map_or(foot, |c| self.ground(c))));
+                }
+                What::Lead { to, .. } | What::Take { at: to, .. } if sail(to) => all.push((name, to, Ground::Boat)),
+                What::Follow { to, .. } | What::Lead { to, .. } => all.push((name, to, foot)),
+                What::Escape { to, from, .. } => all.push((name, to, driven(from, n).unwrap_or(Ground::Car))),
+                What::LoseWanted { hint: Some(to) } => all.push((name, to, Ground::Car)),
+                What::Chase { to, who, .. } => {
+                    let on = driven(who, n).unwrap_or(foot);
+                    all.extend(to.iter().map(|p| (name.clone(), p, on)));
+                }
+                What::Talk { to: Some(to), .. } | What::Take { at: to, .. } => all.push((name, to, foot)),
+                What::Look { at, .. } => all.push((name, at, Ground::Anywhere)),
+                What::Shadow { to, .. } => all.extend(to.iter().map(|p| (name.clone(), p, foot))),
+                What::Collect { at, car, .. } => {
+                    let on = car.as_ref().map_or(foot, |c| self.ground(c));
+                    all.extend(at.iter().map(|p| (name.clone(), p, on)));
+                }
+                _ => {}
+            }
+        }
+        all
+    }
+}
+
+/// How one gets to a place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ground {
+    Foot,
+    Car,
+    Boat,
+    Swim,
+    Air,
+    /// Only looked at.
+    Anywhere,
+}
+
+impl Place {
+    /// Where it is. `None` when there is no such anchor.
+    pub fn at(&self, map: &Map) -> Option<Vec2> {
+        match self {
+            Place::Named(name) => map.anchors.get(name).map(|a| a.at()),
+            Place::Point(p) => Some(Vec2::from(*p)),
+        }
+    }
+}

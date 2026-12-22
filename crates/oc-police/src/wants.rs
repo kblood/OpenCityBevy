@@ -1,0 +1,165 @@
+//! What this crate needs or offers that `oc-contract` does not have yet, and who answers it.
+
+use crate::shapes;
+use bevy::prelude::*;
+use oc_contract::Crime;
+use std::collections::HashSet;
+
+/// Somebody who saw a crime is telling the police and will be done in `calls_in_seconds`. **This crate answers.** Core turns the
+/// `Witnessed` of the people and the economy crates into this.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Report {
+    pub who: Entity,
+    pub crime: Crime,
+    pub calls_in_seconds: f32,
+}
+
+/// The caller was hurt or fled before the call was over. **This crate answers.** Core turns the `CallStopped` of people into this. The crowd shows the prompt and the mark on the map for it.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct ReportStopped {
+    pub who: Entity,
+}
+
+/// All stars, calls and searches end now. **This crate answers.** Core turns the `ClearWanted` of the economy (respray) into this.
+#[derive(Message, Clone, Copy, Debug, Default)]
+pub struct ClearStars;
+
+/// At least this many stars, with the police on their way to the player. **This crate answers.** Missions send it.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct SetStars {
+    pub stars: u8,
+}
+
+/// Somebody on the side of the police sees the player at this moment and knows them, as if an officer did: soldiers send it about
+/// once a second. **This crate answers**, if there are stars.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Spotted;
+
+/// The handcuffs are on the player. **Combat answers** (its message of the same name) with the way to the station and `Setback`.
+/// If no `Setback` comes within ten seconds, this crate sends it and moves the player to [`STATION`] itself.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Cuffed {
+    pub who: Entity,
+}
+
+/// A criminal was cuffed, for whoever wants to know (missions, HUD). This crate has already taken them over with `Release`: they
+/// stand in cuffs and are gone once nobody looks.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Arrested {
+    pub who: Entity,
+    pub by: Entity,
+}
+
+/// This car drove over a spike strip: its tyres are flat. **Vehicles answer** with less grip and speed. Sent once for each car.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Spiked {
+    pub car: Entity,
+}
+
+/// What the police do to the player's own body. **Core reads it**: while `by` is set the player cannot walk, turn or get into a
+/// car; while `hands_up` is set core leaves the player's `Act` alone, which is written here in `React`.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PlayerHeld {
+    /// The officer who is putting the cuffs on.
+    pub by: Option<Entity>,
+    pub hands_up: bool,
+}
+
+/// What the player may know of the police's work. Written here in `Phase::Show`. **The HUD** fills its eye and its bars with it.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Watch {
+    /// How sure the surest officer is of having found the suspect, 0 to 1.
+    pub sure: f32,
+    /// How wide they search, in metres. 0 when nobody does.
+    pub radius: f32,
+    /// A witness near the player is telling them: how far the call is, 0 to 1.
+    pub call: Option<f32>,
+    /// The player works at getting out of the cuffs, 0 to 1.
+    pub free: Option<f32>,
+}
+
+/// Lanes (ids in graph.json) closed by a roadblock. **Traffic reads it** and sends no cars there.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct RedLanes(pub HashSet<String>);
+
+/// The police helicopter, next to its `Body` (the middle of the cabin, [`crate::heli::SKID`] above its skids; the origin of the
+/// model file is on the ground, so draw that at `Body::at - Vec3::Y * SKID`). **Core draws** the model [`HELICOPTER_MODEL`], turning
+/// its parts `main_rotor` and `tail_rotor` while `turns`; until that file is there, the boxes [`shapes::HELICOPTER`],
+/// [`shapes::ROTOR`] and [`shapes::TAIL`]. While `lit` a cone of light goes from it to `beam`. **Sound** hums `rotor` on it while
+/// `turns`, and its gunner's `Fired` come from this entity: core gives it `Wields("smg")` for the right bang.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Helicopter {
+    /// Where the light falls.
+    pub beam: Vec3,
+    pub lit: bool,
+    /// Nose down and right side down are positive, in radians.
+    pub pitch: f32,
+    pub roll: f32,
+    /// The rotors turn. Not on the pad, and not in a wreck.
+    pub turns: bool,
+    /// Shot down and lying there: **core makes it solid** while it does. This crate removes it later, when nobody looks.
+    pub wreck: bool,
+}
+impl Helicopter {
+    /// The turn of the big rotor at a time, in radians.
+    pub fn rotor(seconds: f64) -> f32 {
+        ((seconds * 34.0) % std::f64::consts::TAU) as f32
+    }
+}
+pub const HELICOPTER_MODEL: &str = "osprey_heli";
+/// Where the light is in the model's own frame (+z ahead, +x left, origin on the ground). It shines along +z: turn it to `beam`.
+pub const LAMP: Vec3 = Vec3::new(0.5, 0.36, 1.78);
+
+/// The middle of the pad on the flat roof of the police station, and the heading of a helicopter there. **Core draws** the pad.
+pub const PAD: (Vec2, f32) = (Vec2::new(227.7, 155.2), std::f32::consts::FRAC_PI_2);
+
+/// What hides the player from the police besides walls. **Core writes it** from water (diving) and from houses one can go into.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Concealed {
+    pub under_water: bool,
+    pub indoors: bool,
+}
+
+/// Where soldiers fight, as circles (middle, radius); empty without them. **Core writes it** from the army. The police wait outside,
+/// put no roadblock there, and their gunner does not shoot into it.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct ArmyFront(pub Vec<(Vec2, f32)>);
+
+/// Clouds of smoke (middle, radius) nobody sees through. **Core writes it** from the army's grenades.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Smokes(pub Vec<(Vec3, f32)>);
+
+/// A round from the police helicopter hit the car, boat or aircraft somebody sits in. **Vehicles, boats and aircraft answer**; core
+/// passes it on as their own message for a shot. `amount` is on the scale of a person's health.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct HitCar {
+    pub car: Entity,
+    pub by: Entity,
+    pub amount: f32,
+    pub at: Vec3,
+    pub way: Vec3,
+}
+
+/// Where a police boat goes. Written here in `Phase::Think`; **core** copies it to the water's own component of the same fields.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct Course {
+    pub to: Vec2,
+    /// Share of full throttle.
+    pub pace: f32,
+    /// Stops this many metres before.
+    pub stop: f32,
+}
+
+/// On officers in a boat who have not warned the player yet, or do not see them. **Core**, which lets officers in seats shoot from
+/// three stars on, waits until it is gone.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Holds;
+
+/// A spike strip on the road, next to its `Body`. **Core draws it** from [`shapes::strip`]. It is flat, so it is not a solid.
+#[derive(Component, Clone, Debug)]
+pub struct SpikeStrip {
+    pub shape: Vec<shapes::Block>,
+}
+
+/// In front of the police station downtown, where somebody arrested comes out, and the heading there.
+pub const STATION: (Vec3, f32) = (Vec3::new(227.72, 0.16, 137.64), std::f32::consts::PI);

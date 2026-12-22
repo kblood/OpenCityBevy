@@ -269,6 +269,9 @@ fn boats_swimmers_and_helicopters_sound_like_themselves() {
     game.tell(Effect { kind: Fx::Splash, at: Vec3::Z * 5.0, way: Vec3::Y, size: 2.0 });
     game.tell(Alarm { at: Vec3::Z * 60.0, kind: AlarmKind::Siren, by: None, reach: 150.0 });
     game.tell(PlaySound { name: "gasp".into(), at: Some(Vec3::Z), volume: 0.8, pitch: 1.0 });
+    // The army's depot tells the radio from its yard and the radio answers: one beep.
+    game.tell(PlaySound { name: "scanner".into(), at: Some(Vec3::Z * 60.0), volume: 1.0, pitch: 1.0 });
+    game.tell(PlaySound { name: "scanner".into(), at: None, volume: 1.0, pitch: 0.8 });
     // A soldier at the gun of a scout car.
     let (scout, gunner) = (game.car("army_scout", Vec3::Z * 30.0), game.person(Vec3::Z * 30.0));
     game.0.world_mut().entity_mut(gunner).insert((Seated { car: scout, seat: 1 }, Wields("rifle")));
@@ -276,5 +279,31 @@ fn boats_swimmers_and_helicopters_sound_like_themselves() {
     let heard = game.hear(8);
     for name in ["rotor_far", "plunge", "alarm", "gasp", "crack_heavy"] {
         assert!(heard.contains(name), "{name} is missing in {heard:?}");
+    }
+    assert_eq!(game.0.world().resource::<Studio>().stage.count("scanner"), 1);
+}
+
+#[test]
+fn a_police_boat_has_its_engine_its_siren_and_its_officers_pistols() {
+    let mut game = Game::new();
+    game.player();
+    let at = Vec3::new(0.0, 1.0, 40.0);
+    let (boat, helm, officer) = (game.car("harbour_patrol", at), game.person(at), game.person(at));
+    // What the water, the police and the joined game write.
+    game.0.world_mut().entity_mut(boat).insert(Hum { sound: "diesel", volume: 0.9, pitch: 1.1 });
+    game.0.world_mut().get_mut::<Vehicle>(boat).unwrap().siren = true;
+    game.0.world_mut().get_mut::<Body>(boat).unwrap().velocity = Vec3::Z * 12.0;
+    game.0.world_mut().entity_mut(officer).insert((Seated { car: boat, seat: 1 }, Wields("pistol")));
+    game.enter(helm, boat);
+    game.tell(Alarm { at, kind: AlarmKind::Siren, by: Some(helm), reach: 160.0 });
+    game.tell(PlaySound { name: "scanner".into(), at: None, volume: 1.0, pitch: 1.0 });
+    game.tell(Fired { by: officer, from: at + Vec3::Y, to: Vec3::new(2.0, 1.0, 0.0), hit: None });
+    let heard = game.hear(12);
+    for name in ["diesel", "siren", "scanner", "crack_pistol"] {
+        assert!(heard.contains(name), "{name} is missing in {heard:?}");
+    }
+    // The howl of a guarded place, an army gun and a car's sounds are not among them.
+    for name in ["alarm", "crack_heavy", "door", "idle_a"] {
+        assert!(!heard.contains(name), "{name} in {heard:?}");
     }
 }

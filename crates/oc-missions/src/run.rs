@@ -1,0 +1,784 @@
+//! One mission being played: which goal is on, whether it is reached or lost, and what a retry goes back to.
+
+use crate::{
+    map::Map,
+    mission::{ESCAPE_RADIUS, FOLLOW_RADIUS, Goal, Guards, Mission, STOPPED, What, holds},
+    stealth::{Pace, notices, suspicion},
+};
+use glam::Vec2;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
+
+/// What the rules see of the world in one frame.
+#[derive(Clone, Debug, Default)]
+pub struct Sight {
+    pub dt: f32,
+    pub at: Vec2,
+    pub yaw: f32,
+    /// Of the player, or of the car they are in.
+    pub speed: f32,
+    /// Of the player's feet, or of what they are in.
+    pub height: f32,
+    /// In an aircraft that is off the ground.
+    pub flying: bool,
+    /// At what a `look` goal is about, with nothing in between.
+    pub looking: bool,
+    pub down: bool,
+    pub arrested: bool,
+    pub stars: u8,
+    /// The mission car the player drives.
+    pub driving: Option<String>,
+    /// People and cars of the mission that are in the world. One that is missing here is gone.
+    pub people: BTreeMap<String, Seen>,
+    pub cars: BTreeMap<String, SeenCar>,
+    pub pace: Pace,
+    /// The player has had enough of a scene.
+    pub skip: bool,
+    /// The pick of a choice.
+    pub chosen: Option<usize>,
+    /// Somebody on watch was shot at or hurt, or an alarm went off.
+    pub alarm: bool,
+    /// Where the thing of a `take` goal lies in a hideout that answers.
+    pub thing: Option<Thing>,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Thing {
+    pub at: Vec2,
+    pub taken: bool,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Seen {
+    pub at: Vec2,
+    pub yaw: f32,
+    /// Nothing solid between them and the player. Only filled in for whoever could notice the player.
+    pub clear: bool,
+    pub dead: bool,
+    pub hurt: bool,
+    pub fleeing: bool,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SeenCar {
+    pub at: Vec2,
+    pub yaw: f32,
+    pub shape: f32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Event {
+    /// This goal starts, for the first time or again.
+    Goal(usize),
+    Say(String, String),
+    /// The police are after the player with this many stars; 0 sends them home.
+    Stars(u8),
+    /// The nth thing of a `collect` goal was picked up.
+    Collected(usize),
+    /// Those on watch know that the player is there.
+    Noticed,
+    Won,
+    Failed(String),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum State {
+    Playing,
+    Won,
+    Failed(String),
+}
+
+/// Where a retry starts: how things stood when the goal began.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Check {
+    /// Not always the lost goal: nobody can be put back into the middle of a flight.
+    pub goal: usize,
+    pub at: Vec2,
+    pub height: f32,
+    pub yaw: f32,
+    pub driving: Option<String>,
+    pub cars: BTreeMap<String, (Vec2, f32)>,
+    /// The living.
+    pub people: BTreeMap<String, Vec2>,
+    pub tags: BTreeSet<String>,
+}
+
+/// What the map shows for a goal.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Mark {
+    Place(Vec2),
+    Car(Vec2),
+    Friend(Vec2),
+    Enemy(Vec2),
+}
+
+pub struct Run {
+    pub mission: Arc<Mission>,
+    pub state: State,
+    pub goal: usize,
+    pub check: Check,
+    /// Something the player should do at once, such as catching up.
+    pub warning: Option<String>,
+    /// What was chosen here and in other missions (`mission/tag`), and `seen`.
+    pub tags: BTreeSet<String>,
+    /// How sure somebody is that the player is there; at 1 they know.
+    pub notice: f32,
+    /// A hideout with its own guards is used, so the stand-ins stay away.
+    pub hideout: bool,
+    /// How many lines of a scene were said, and how long the last one still takes.
+    line: usize,
+    line_left: f32,
+    /// Where the scene is and how near the player must be; anywhere for a call.
+    scene_at: Option<(Vec2, f32)>,
+    /// The places of each goal.
+    places: Vec<Vec<Vec2>>,
+    began: bool,
+    spent: f32,
+    clear_for: f32,
+    /// How long the player has been too far away, or a victim out of reach.
+    apart: f32,
+    /// How long a runner has been within reach.
+    held: f32,
+    /// How long somebody who should be there has been missing.
+    missing: f32,
+    heat_seen: bool,
+    met: BTreeSet<String>,
+    fallen: BTreeSet<String>,
+    taken: Vec<bool>,
+}
+
+/// The most letters of a line that the smallest picture shows.
+pub const LINE: usize = 84;
+/// The tag of a mission in which the player was noticed. It is kept as a choice is, as `mission/seen`.
+pub const SEEN: &str = "seen";
+
+/// How long a spoken line takes to read.
+pub fn line_seconds(text: &str) -> f32 {
+    (1.4 + text.chars().count() as f32 * 0.055).clamp(2.2, 6.5)
+}
+
+/// A long speech in parts that fit the picture, broken after a sentence where that is possible.
+pub fn parts(text: &str) -> Vec<String> {
+    let mut parts = vec![String::new()];
+    let mut add = |piece: &str| {
+        let last = parts.last_mut().expect("never empty");
+        if last.is_empty() || last.chars().count() + piece.chars().count() < LINE {
+            last.push_str(if last.is_empty() { "" } else { " " });
+            last.push_str(piece);
+        } else {
+            parts.push(piece.into());
+        }
+    };
+    for sentence in text.split_inclusive(['.', '!', '?']).map(str::trim).filter(|s| !s.is_empty()) {
+        if sentence.chars().count() > LINE { sentence.split_whitespace().for_each(&mut add) } else { add(sentence) }
+    }
+    parts
+}
+
+const CLEAR_SECONDS: f32 = 0.1;
+/// People and cars get this long to appear.
+const CAST_GRACE: f32 = 6.0;
+const LOSE_SECONDS: f32 = 8.0;
+const LOSE_LEAST: f32 = 45.0;
+/// A rival's boat has one of the things when it is this near.
+const RIVAL_REACH: f32 = 6.0;
+const VICTIM_AWAY: f32 = 95.0;
+const VICTIM_SECONDS: f32 = 3.0;
+/// Without a star after this long, there is nobody to shake off.
+const QUIET_SECONDS: f32 = 6.0;
+
+/// On a long drive the retry comes along: every so many metres, while nobody is after the player.
+const ROLLS: f32 = 250.0;
+
+pub const HOSPITAL: &str = "You were hospitalized.";
+pub const ARRESTED: &str = "You were arrested.";
+pub const TIME: &str = "Time ran out.";
+pub const LOST_CAR: &str = "The mission vehicle was lost.";
+pub const NO_CONTACT: &str = "The mission contact is unavailable.";
+
+impl Run {
+    /// `None` when the city lacks one of the places. `chosen` are the picks of earlier missions, as `mission/tag`.
+    pub fn new(mission: Arc<Mission>, map: &Map, chosen: impl IntoIterator<Item = String>) -> Option<Run> {
+        let places = mission
+            .goals
+            .iter()
+            .map(|goal| match &goal.what {
+                What::Go { to, .. } | What::Deliver { to, .. } | What::Follow { to, .. } | What::Escape { to, .. } => {
+                    Some(vec![to.at(map)?])
+                }
+                What::Lead { to, .. } | What::Look { at: to, .. } => Some(vec![to.at(map)?]),
+                What::LoseWanted { hint: Some(to) } => Some(vec![to.at(map)?]),
+                What::Talk { to: Some(to), .. } | What::Take { at: to, .. } => Some(vec![to.at(map)?]),
+                What::Chase { to, .. } | What::Collect { at: to, .. } | What::Shadow { to, .. } => to.iter().map(|p| p.at(map)).collect(),
+                _ => Some(Vec::new()),
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let tags: BTreeSet<String> = chosen.into_iter().collect();
+        Some(Run {
+            goal: mission.goals.iter().position(|g| g.fits(&tags))?,
+            mission,
+            state: State::Playing,
+            tags,
+            notice: 0.0,
+            hideout: false,
+            line: 0,
+            line_left: 0.0,
+            scene_at: None,
+            check: Check::default(),
+            warning: None,
+            places,
+            began: false,
+            spent: 0.0,
+            clear_for: 0.0,
+            apart: 0.0,
+            held: 0.0,
+            missing: 0.0,
+            heat_seen: false,
+            met: BTreeSet::new(),
+            fallen: BTreeSet::new(),
+            taken: Vec::new(),
+        })
+    }
+
+    pub fn now(&self) -> &Goal {
+        &self.mission.goals[self.goal.min(self.mission.goals.len() - 1)]
+    }
+    /// The places of the present goal.
+    pub fn spots(&self) -> &[Vec2] {
+        &self.places[self.goal.min(self.places.len() - 1)]
+    }
+    pub fn is_taken(&self, n: usize) -> bool {
+        self.taken.get(n).copied().unwrap_or(false)
+    }
+
+    pub fn seconds_left(&self) -> Option<f32> {
+        let whole = match &self.now().what {
+            What::Survive { seconds } | What::Protect { seconds, .. } => Some(*seconds),
+            What::Take { seconds, .. } | What::Look { seconds, .. } if self.held > 0.0 => return Some((seconds - self.held).max(0.0)),
+            _ => self.now().limit,
+        };
+        whole.map(|w| (w - self.spent).max(0.0))
+    }
+
+    pub fn count(&self) -> Option<(u32, u32)> {
+        let (done, all) = match &self.now().what {
+            What::Eliminate { who } | What::Protect { against: who, .. } => {
+                (who.iter().filter(|id| self.fallen.contains(*id)).count(), who.len())
+            }
+            What::Collect { at, .. } => (self.taken.iter().filter(|t| **t).count(), at.len()),
+            _ => return None,
+        };
+        (all > 1).then_some((done as u32, all as u32))
+    }
+
+    /// The goals from the present one on that can still come, whatever is chosen.
+    fn ahead(&self) -> impl Iterator<Item = &Goal> {
+        let goals = &self.mission.goals[self.goal..];
+        let may_change = move |condition: &str| {
+            let tag = condition.trim_start_matches('!');
+            let open = goals.iter().any(|g| matches!(&g.what, What::Choice { picks, .. } if picks.iter().any(|p| p.tag == tag)));
+            open || (tag == SEEN && !self.tags.contains(SEEN))
+        };
+        goals.iter().filter(move |g| g.conditions().all(|c| holds(c, &self.tags) || may_change(c)))
+    }
+    /// The goal after the present one.
+    fn next(&self) -> usize {
+        let goals = &self.mission.goals;
+        (self.goal + 1..goals.len()).find(|n| goals[*n].fits(&self.tags)).unwrap_or(goals.len())
+    }
+    /// What is paid beside the mission's own payment, for the picks and for not being seen.
+    pub fn bonus(&self) -> i64 {
+        let picked: i64 = self.mission.picks().filter(|p| self.tags.contains(&p.tag)).map(|p| p.pays).sum();
+        picked + if self.tags.contains(SEEN) { 0 } else { self.mission.quiet }
+    }
+    /// Everybody who can notice the player during the present goal.
+    pub fn watchers(&self) -> impl Iterator<Item = &String> {
+        let who = if let What::Shadow { who, .. } = &self.now().what { Some(who) } else { None };
+        self.now().watchers.iter().chain(who)
+    }
+
+    /// Whether this person or car still has a part to play from the present goal on.
+    pub fn needs_person(&self, id: &str) -> bool {
+        if self.hideout && self.mission.people.get(id).is_some_and(|p| p.stand_in) {
+            return false;
+        }
+        self.ahead().any(|g| {
+            g.needs.iter().chain(&g.watchers).any(|n| n == id)
+                || match &g.what {
+                    What::Shadow { who, .. } => who == id,
+                    What::Talk { with, .. } => with.iter().any(|w| w == id),
+                    What::Follow { who, .. } | What::Chase { who, .. } | What::Escape { from: who, .. } => who == id,
+                    What::Eliminate { who } | What::Lead { who, .. } => who.iter().any(|w| w == id),
+                    What::Collect { rival, .. } => rival.as_deref() == Some(id),
+                    What::Protect { who, against, .. } => who == id || against.iter().any(|w| w == id),
+                    _ => false,
+                }
+        })
+    }
+    pub fn needs_car(&self, id: &str) -> bool {
+        let driver = self.mission.people.iter().any(|(who, p)| p.wheels(self.goal).any(|c| c == id) && self.needs_person(who));
+        let spare = self.mission.cars.get(id).is_some_and(|c| c.spare) && self.goal < self.mission.goals.len();
+        driver
+            || spare
+            || self.ahead().any(|g| match &g.what {
+                What::Go { car, .. } | What::Deliver { car, .. } | What::Collect { car, .. } => car.as_deref() == Some(id),
+                What::Enter { car } => car == id,
+                _ => false,
+            })
+    }
+
+    /// Everything the map should show for the present goal.
+    pub fn marks(&self, s: &Sight) -> Vec<Mark> {
+        let person = |id: &String| s.people.get(id).filter(|p| !p.dead).map(|p| p.at);
+        let car = |id: &String| s.cars.get(id).map(|c| c.at);
+        let spots = self.spots();
+        match &self.now().what {
+            // First back into the car, then on.
+            What::Go { car: Some(id), .. } | What::Deliver { car: Some(id), .. } | What::Collect { car: Some(id), .. }
+                if s.driving.as_ref() != Some(id) =>
+            {
+                car(id).map(Mark::Car).into_iter().collect()
+            }
+            What::Enter { car: id } => car(id).map(Mark::Car).into_iter().collect(),
+            What::Go { .. } | What::Deliver { .. } | What::Lead { .. } | What::Look { .. } | What::LoseWanted { .. } => {
+                spots.iter().copied().map(Mark::Place).collect()
+            }
+            What::Follow { who, .. } => person(who).map(Mark::Friend).into_iter().collect(),
+            What::Chase { who, stay: true, .. } => person(who).map(Mark::Friend).into_iter().collect(),
+            What::Chase { who, .. } => person(who).map(Mark::Enemy).into_iter().collect(),
+            What::Eliminate { who } => who.iter().filter_map(person).map(Mark::Enemy).collect(),
+            What::Escape { from, .. } => spots.iter().copied().map(Mark::Place).chain(person(from).map(Mark::Enemy)).collect(),
+            What::Shadow { who, .. } => person(who).map(Mark::Friend).into_iter().collect(),
+            What::Talk { with, .. } => {
+                with.first().and_then(person).map(Mark::Friend).into_iter().chain(spots.iter().copied().map(Mark::Place)).collect()
+            }
+            What::Take { .. } => vec![Mark::Place(s.thing.map_or(spots[0], |t| t.at))],
+            What::Survive { .. } | What::Choice { .. } => Vec::new(),
+            What::Collect { rival, .. } => {
+                let left = spots.iter().enumerate().filter(|(n, _)| !self.is_taken(*n)).map(|(_, p)| Mark::Place(*p));
+                left.chain(rival.as_ref().and_then(person).map(Mark::Enemy)).collect()
+            }
+            What::Protect { who, against, .. } => {
+                person(who).map(Mark::Friend).into_iter().chain(against.iter().filter_map(person).map(Mark::Enemy)).collect()
+            }
+        }
+    }
+
+    pub fn step(&mut self, s: &Sight) -> Vec<Event> {
+        let mut out = Vec::new();
+        if self.state != State::Playing {
+            return out;
+        }
+        if !self.began {
+            self.begin(s, false, &mut out);
+        }
+        self.warning = None;
+        self.heat_seen |= s.stars > 0;
+        for (id, person) in &s.people {
+            self.met.insert(id.clone());
+            if person.dead {
+                self.fallen.insert(id.clone());
+            }
+        }
+        let lost = self.failure(s).or_else(|| self.watch(s, &mut out));
+        if let Some(why) = lost {
+            self.state = State::Failed(why.clone());
+            out.push(Event::Failed(why));
+            return out;
+        }
+
+        self.spent += s.dt;
+        self.scene(s, &mut out);
+        self.roll(s);
+        self.level_hint(s);
+        self.clear_for = if self.reached(s, &mut out) { self.clear_for + s.dt } else { 0.0 };
+        if self.clear_for >= CLEAR_SECONDS {
+            self.goal = self.next();
+            if self.goal == self.mission.goals.len() {
+                self.state = State::Won;
+                out.push(Event::Won);
+            } else {
+                self.begin(s, false, &mut out);
+            }
+        } else if self.now().limit.is_some_and(|l| self.spent >= l) && self.clear_for == 0.0 {
+            self.state = State::Failed(TIME.into());
+            out.push(Event::Failed(TIME.into()));
+        }
+        out
+    }
+
+    /// Tries the lost goal again. The caller puts the player, people and cars back to [`Run::check`] first.
+    pub fn retry(&mut self, s: &Sight) -> Vec<Event> {
+        let mut out = Vec::new();
+        if matches!(self.state, State::Failed(_)) {
+            self.rewind();
+            self.state = State::Playing;
+            out.push(Event::Stars(0));
+            self.begin(s, true, &mut out);
+        }
+        out
+    }
+
+    /// Back to the goal where the retry starts. Before its people and cars are asked for.
+    pub fn rewind(&mut self) {
+        self.goal = self.check.goal;
+    }
+
+    fn begin(&mut self, s: &Sight, again: bool, out: &mut Vec<Event>) {
+        (self.began, self.spent, self.clear_for, self.apart, self.held, self.missing) = (true, 0.0, 0.0, 0.0, 0.0, 0.0);
+        (self.line, self.line_left, self.scene_at, self.notice) = (0, 0.0, None, 0.0);
+        self.warning = None;
+        if again {
+            self.tags = self.check.tags.clone();
+            // Whoever comes back is alive again; who fell for an earlier goal stays down.
+            self.met.clear();
+            self.fallen.clear();
+        } else if !s.flying {
+            self.keep(s);
+        }
+        self.taken = vec![false; self.spots().len()];
+        out.push(Event::Goal(self.goal));
+        let goal = self.now().clone();
+        for line in &goal.says {
+            if let Some((who, text)) = line.split_once(": ") {
+                out.push(Event::Say(who.into(), text.into()));
+            }
+        }
+        if goal.called_off {
+            out.push(Event::Stars(0));
+        }
+        let stars = if again { goal.stars.max(goal.stars_again) } else { goal.stars };
+        if stars > 0 {
+            self.heat_seen = false;
+            out.push(Event::Stars(stars));
+        }
+    }
+
+    fn keep(&mut self, s: &Sight) {
+        let cars = s.cars.iter().map(|(id, c)| (id.clone(), (c.at, c.yaw))).collect();
+        let people = s.people.iter().filter(|(_, p)| !p.dead).map(|(id, p)| (id.clone(), p.at)).collect();
+        let (driving, tags) = (s.driving.clone(), self.tags.clone());
+        self.check = Check { goal: self.goal, at: s.at, height: s.height, yaw: s.yaw, driving, cars, people, tags };
+    }
+
+    /// Nobody drives a long way twice.
+    fn roll(&mut self, s: &Sight) {
+        let goal = self.now();
+        let car = match (&goal.what, &s.driving) {
+            (What::Go { car: Some(car), .. } | What::Deliver { car: Some(car), .. }, _) | (What::Lead { .. }, Some(car)) => car,
+            _ => return,
+        };
+        let calm = goal.limit.is_none() && goal.stars == 0 && s.stars == 0 && !s.flying;
+        let sound = s.cars.get(car).is_some_and(|c| c.shape > 0.5);
+        if calm && sound && s.driving.as_ref() == Some(car) && self.check.goal == self.goal && s.at.distance(self.check.at) > ROLLS {
+            self.keep(s);
+        }
+    }
+
+    /// What the guards of the hideout were told last.
+    pub fn guards(&self) -> Option<Guards> {
+        let told = self.mission.goals[..=self.goal.min(self.mission.goals.len() - 1)].iter().rev();
+        told.filter(|g| g.fits(&self.tags)).find_map(|g| g.guards).or(self.mission.truce.then_some(Guards::Truce))
+    }
+
+    /// At the right place, but not at the right height.
+    fn high_enough(&self, s: &Sight) -> bool {
+        self.now().level.is_none_or(|[low, high]| (low..=high).contains(&s.height))
+    }
+    fn level_hint(&mut self, s: &Sight) {
+        let near = self.spots().iter().enumerate().any(|(n, p)| !self.is_taken(n) && p.distance(s.at) < 40.0);
+        let flies = matches!(
+            &self.now().what,
+            What::Go { car: Some(_), .. } | What::Deliver { car: Some(_), .. } | What::Collect { car: Some(_), .. }
+        );
+        let on_foot = !flies && !s.flying;
+        if let Some([low, high]) = self.now().level.filter(|_| near && !self.high_enough(s)) {
+            let hint = match () {
+                () if high < 0.0 => "Dive. Hold {crouch}.",
+                () if on_foot && s.height < low => "It is higher up. Take the lift or the stairs.",
+                () if on_foot => "Go down to the street.",
+                () if s.height < low => "Fly higher.",
+                () => "Fly lower.",
+            };
+            self.warning = Some(hint.into());
+        }
+    }
+
+    /// Near enough to a scene for it to go on.
+    pub fn in_scene(&self, at: Vec2) -> bool {
+        self.scene_at.is_none_or(|(p, radius)| p.distance(at) <= radius)
+    }
+
+    /// Says the lines of a scene, one after the other, while the player is near.
+    fn scene(&mut self, s: &Sight, out: &mut Vec<Event>) {
+        let What::Talk { with, radius, lines, .. } = &self.mission.goals[self.goal].what else { return };
+        let who = with.first().map(|id| s.people.get(id).map_or(Vec2::INFINITY, |p| p.at));
+        self.scene_at = who.or(self.spots().first().copied()).map(|p| (p, *radius));
+        if !self.in_scene(s.at) {
+            return;
+        }
+        if s.skip {
+            (self.line, self.line_left) = (lines.len(), 0.0);
+        }
+        self.line_left -= s.dt;
+        if self.line_left <= 0.0 && self.line < lines.len() {
+            if let Some((who, text)) = lines[self.line].split_once(": ") {
+                out.push(Event::Say(who.into(), text.into()));
+                self.line_left = line_seconds(text);
+            }
+            self.line += 1;
+        }
+    }
+
+    /// Whoever is on watch. Returns why it is over when it had to stay a secret.
+    fn watch(&mut self, s: &Sight, out: &mut Vec<Event>) -> Option<String> {
+        let goal = &self.mission.goals[self.goal];
+        let secret = goal.secret || matches!(goal.what, What::Shadow { .. });
+        if self.tags.contains(SEEN) && !secret {
+            self.notice = 0.0;
+            return None;
+        }
+        let best = self
+            .watchers()
+            .filter_map(|id| Some((id, s.people.get(id).filter(|p| !p.dead)?)))
+            .map(|(id, p)| (id, notices(p.at, p.yaw, s.at, s.pace, p.clear)))
+            .max_by(|a, b| a.1.total_cmp(&b.1));
+        let name = best.map(|(id, _)| capital(&self.mission.people[id].name));
+        self.notice = suspicion(self.notice, best.map_or(0.0, |b| b.1), s.dt);
+        if self.notice < 1.0 && !s.alarm {
+            if let Some(name) = name.filter(|_| self.notice > 0.3) {
+                self.warning = Some(format!("{name} is looking this way."));
+            }
+            return None;
+        }
+        if secret {
+            return Some(format!("{} saw you.", name.unwrap_or("Somebody".into())));
+        }
+        self.tags.insert(SEEN.into());
+        out.push(Event::Noticed);
+        None
+    }
+
+    fn reached(&mut self, s: &Sight, out: &mut Vec<Event>) -> bool {
+        let spot = self.spots().first().copied().unwrap_or_default();
+        let what = &self.mission.goals[self.goal].what;
+        let at = |id: &str| s.people.get(id).filter(|p| !p.dead).map(|p| p.at);
+        let drives = |car: &Option<String>| car.is_none() || s.driving == *car;
+        let down = |id: &String| self.fallen.contains(id);
+        match what {
+            What::Go { radius, car, .. } => drives(car) && s.at.distance(spot) <= *radius && self.high_enough(s),
+            What::Enter { car } => s.driving.as_ref() == Some(car),
+            What::Deliver { radius, car, .. } => {
+                drives(car) && s.at.distance(spot) <= *radius && s.speed.abs() < STOPPED && self.high_enough(s)
+            }
+            What::Lead { who, radius, .. } => {
+                let there = |id: &String| at(id).is_some_and(|p| p.distance(spot) <= *radius + 4.0);
+                s.at.distance(spot) <= *radius && who.iter().all(there)
+            }
+            What::Look { far, seconds, .. } => {
+                if s.looking && s.at.distance(spot) <= *far {
+                    self.held += s.dt;
+                }
+                self.held >= *seconds
+            }
+            What::Follow { who, radius, .. } => at(who).is_some_and(|p| p.distance(spot) <= FOLLOW_RADIUS && p.distance(s.at) <= *radius),
+            What::Chase { who, radius, stay: true, .. } => {
+                let runner = at(who);
+                self.at_the_end(who, runner) && runner.is_some_and(|p| p.distance(s.at) <= *radius)
+            }
+            What::Chase { who, radius, hold, .. } => {
+                self.held = if at(who).is_some_and(|p| p.distance(s.at) <= *radius) { self.held + s.dt } else { 0.0 };
+                down(who) || (self.held > 0.0 && self.held >= *hold)
+            }
+            What::Eliminate { who } => who.iter().all(down),
+            What::Survive { seconds } => self.spent >= *seconds,
+            What::Escape { from, radius, .. } => {
+                s.at.distance(spot) <= ESCAPE_RADIUS && at(from).is_none_or(|p| p.distance(s.at) > *radius)
+            }
+            What::LoseWanted { .. } => s.stars == 0 && (self.heat_seen || self.spent > QUIET_SECONDS),
+            What::Collect { radius, car, .. } => {
+                let able = drives(car) && self.high_enough(s);
+                for n in 0..self.places[self.goal].len() {
+                    if able && !self.taken[n] && self.places[self.goal][n].distance(s.at) <= *radius {
+                        self.taken[n] = true;
+                        out.push(Event::Collected(n));
+                    }
+                }
+                self.taken.iter().all(|t| *t)
+            }
+            What::Protect { seconds, against, .. } => self.spent >= *seconds && against.iter().all(down),
+            What::Talk { lines, .. } => self.line == lines.len() && self.line_left <= 0.0,
+            What::Shadow { who, .. } => {
+                let end = self.spots().last().copied().unwrap_or_default();
+                at(who).is_some_and(|p| p.distance(end) <= FOLLOW_RADIUS)
+            }
+            What::Take { seconds, radius, .. } => match s.thing {
+                Some(thing) => thing.taken,
+                None => {
+                    if s.at.distance(spot) <= *radius {
+                        self.held += s.dt;
+                    }
+                    self.held >= *seconds
+                }
+            },
+            What::Choice { picks, .. } => {
+                let tag = s.chosen.and_then(|n| picks.get(n)).map(|p| p.tag.clone());
+                let made = picks.iter().any(|p| self.tags.contains(&p.tag));
+                if let Some(tag) = tag.filter(|_| !made) {
+                    self.tags.insert(tag);
+                    return true;
+                }
+                made
+            }
+        }
+    }
+
+    fn failure(&mut self, s: &Sight) -> Option<String> {
+        if s.down {
+            return Some(HOSPITAL.into());
+        }
+        if s.arrested {
+            return Some(ARRESTED.into());
+        }
+        let mission = self.mission.clone();
+        let goal = &mission.goals[self.goal];
+
+        // A car that this or a later goal needs.
+        let mut gone = false;
+        let cars: Vec<String> = self
+            .ahead()
+            .filter_map(|g| match &g.what {
+                What::Go { car, .. } | What::Deliver { car, .. } | What::Collect { car, .. } => car.clone(),
+                What::Enter { car } => Some(car.clone()),
+                _ => None,
+            })
+            .collect();
+        for id in &cars {
+            match s.cars.get(id) {
+                Some(car) if car.shape <= 0.0 => return Some(LOST_CAR.into()),
+                None if mission.cars[id].from <= self.goal => gone = true,
+                _ => {}
+            }
+        }
+        if let Some((id, least)) = &goal.shape
+            && s.cars.get(id).is_some_and(|c| c.shape < *least)
+        {
+            return Some(format!("{} took too much damage.", capital(&mission.cars[id].name)));
+        }
+
+        let needed: Vec<&String> = match &goal.what {
+            What::Follow { who, .. } | What::Protect { who, .. } | What::Shadow { who, .. } => goal.needs.iter().chain([who]).collect(),
+            What::Talk { with, .. } | What::Lead { who: with, .. } => goal.needs.iter().chain(with).collect(),
+            What::Chase { who, stay: true, .. } => {
+                if s.people.get(who).is_some_and(|p| p.hurt && !p.dead) {
+                    return Some(format!("You hurt {}.", capital(&mission.people[who].name)));
+                }
+                goal.needs.iter().chain([who]).collect()
+            }
+            _ => goal.needs.iter().collect(),
+        };
+        for id in needed {
+            match s.people.get(id) {
+                Some(p) if p.dead => return Some(format!("{} is dead.", capital(&mission.people[id].name))),
+                Some(_) => {}
+                None => gone = true,
+            }
+        }
+        // Somebody to go for who never came. One who has been met and is gone was taken away after the fight.
+        let targets: Vec<&String> = match &goal.what {
+            What::Eliminate { who } | What::Protect { against: who, .. } => who.iter().collect(),
+            What::Chase { who, .. } => vec![who],
+            What::Collect { rival: Some(rival), .. } => vec![rival],
+            _ => Vec::new(),
+        };
+        for id in targets.iter().filter(|id| !s.people.contains_key(**id) && !self.fallen.contains(**id)) {
+            gone |= !self.met.contains(*id);
+            if self.met.contains(*id) {
+                return Some(got_away(&mission.people[*id].name));
+            }
+        }
+        self.missing = if gone { self.missing + s.dt } else { 0.0 };
+        if self.missing > CAST_GRACE {
+            let car = mission.cars.iter().any(|(id, c)| c.from <= self.goal && !s.cars.contains_key(id));
+            return Some(if car { LOST_CAR } else { NO_CONTACT }.into());
+        }
+
+        self.distance(goal, s)
+    }
+
+    /// Whoever runs or drives away has come to the last place.
+    fn at_the_end(&self, who: &str, runner: Option<Vec2>) -> bool {
+        let near = if self.mission.people[who].wheel(self.goal).is_some() { 14.0 } else { 2.0 };
+        self.spots().last().zip(runner).is_some_and(|(end, p)| end.distance(p) < near)
+    }
+
+    /// Too far from somebody for too long.
+    fn distance(&mut self, goal: &Goal, s: &Sight) -> Option<String> {
+        let at = |id: &str| s.people.get(id).filter(|p| !p.dead);
+        let name = |id: &String| capital(&self.mission.people[id].name);
+        let (far, seconds, lost, hint) = match &goal.what {
+            What::Follow { who, radius, .. } => {
+                let far = at(who)?.at.distance(s.at) > LOSE_LEAST.max(radius * 3.0);
+                (far, LOSE_SECONDS, format!("You lost {}.", name(who)), format!("Too far from {}", name(who)))
+            }
+            What::Shadow { who, far, .. } => {
+                let far = at(who)?.at.distance(s.at) > *far;
+                (far, LOSE_SECONDS, format!("You lost {}.", name(who)), format!("Too far from {}", name(who)))
+            }
+            What::Protect { who, .. } => {
+                let far = at(who)?.at.distance(s.at) > LOSE_LEAST;
+                (far, LOSE_SECONDS, format!("You left {} alone.", name(who)), format!("Too far from {}", name(who)))
+            }
+            What::Lead { who, .. } => {
+                let away = who.iter().find(|id| at(id).is_some_and(|p| p.at.distance(s.at) > LOSE_LEAST));
+                let name = away.map_or(String::new(), name);
+                (away.is_some(), LOSE_SECONDS, format!("You left {name} behind."), format!("Too far from {name}"))
+            }
+            What::Collect { rival: Some(rival), .. } => {
+                let there = at(rival)?.at;
+                let first = (0..self.spots().len()).any(|n| !self.is_taken(n) && self.spots()[n].distance(there) < RIVAL_REACH);
+                return first.then(|| format!("{} was faster.", name(rival)));
+            }
+            What::Chase { who, radius, stay, .. } => {
+                let runner = at(who)?.at;
+                let drives = self.mission.people[who].wheel(self.goal).is_some();
+                if !stay && self.spots().last().is_some_and(|p| p.distance(runner) < if drives { 9.0 } else { 3.0 }) && self.held == 0.0 {
+                    return Some(got_away(&self.mission.people[who].name));
+                }
+                let most = if *stay && self.at_the_end(who, Some(runner)) {
+                    *radius
+                } else if drives {
+                    150.0
+                } else {
+                    70.0
+                };
+                let far = runner.distance(s.at) > most;
+                (far, LOSE_SECONDS, got_away(&self.mission.people[who].name), format!("{} is getting away", name(who)))
+            }
+            What::Eliminate { who } => {
+                let away = |id: &&String| at(id).is_some_and(|p| p.fleeing && p.at.distance(s.at) > VICTIM_AWAY);
+                let runner = who.iter().find(away);
+                let name = runner.map_or(String::new(), |id| self.mission.people[id].name.clone());
+                (runner.is_some(), VICTIM_SECONDS, got_away(&name), format!("{} is getting away", capital(&name)))
+            }
+            _ => return None,
+        };
+        self.apart = if far { self.apart + s.dt } else { 0.0 };
+        if self.apart > seconds {
+            return Some(lost);
+        }
+        if far {
+            self.warning = Some(format!("{hint} - catch up - {:.0}s", (seconds - self.apart).ceil()));
+        }
+        None
+    }
+}
+
+fn got_away(name: &str) -> String {
+    format!("{} got away.", capital(name))
+}
+
+/// "the guard" at the start of a sentence.
+pub fn capital(name: &str) -> String {
+    let mut letters = name.chars();
+    letters.next().map(|c| c.to_uppercase().collect::<String>() + letters.as_str()).unwrap_or_default()
+}

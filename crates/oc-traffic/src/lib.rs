@@ -1,4 +1,18 @@
 //! Traffic: lanes, signals, drivers and queues.
+//!
+//! The rules know nothing of Bevy: [`graph`] reads the lanes, [`signals`] runs the lights, [`street`] drives the cars,
+//! [`temper`] and [`pilot`] say what happens after a hit. `plugin` joins them to the game.
 
+pub mod dice;
+pub mod fleet;
+pub mod follow;
+pub mod graph;
+pub mod pilot;
 #[cfg(feature = "game")]
 pub mod plugin;
+pub mod signals;
+pub mod street;
+pub mod temper;
+#[cfg(test)]
+mod test_town;
+pub mod wants;

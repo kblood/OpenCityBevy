@@ -1,0 +1,552 @@
+//! The mission files themselves: each is played by a scripted player in a made-up world, and its places are looked up in the city.
+
+use crate::{
+    drive::{Pose, sail},
+    emergency, map,
+    map::{Anchor, Map, heading},
+    mission::{Ground, Mission, Place, What},
+    race::{Course, Race},
+    run::*,
+    sea, taxi,
+};
+use glam::Vec2;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+fn assets() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/missions")
+}
+fn missions() -> BTreeMap<String, Mission> {
+    Mission::read_all(&assets()).expect("mission files")
+}
+fn jobs() -> serde_json::Value {
+    serde_json::from_str(&std::fs::read_to_string(assets().join("work/jobs.json")).unwrap()).unwrap()
+}
+
+/// Streets of the small town, and every named place somewhere far from the next.
+fn made_up(mission: &Mission) -> Map {
+    let mut map = map::small();
+    for (n, (_, place, _)) in mission.places().into_iter().enumerate() {
+        if let Place::Named(name) = place {
+            let position = [150.0 * n as f32, 0.0, 700.0];
+            map.anchors.insert(name.clone(), Anchor { name: name.clone(), kind: "walk".into(), position, yaw: 0.0 });
+        }
+    }
+    map
+}
+
+/// A world with a player who does what each goal asks.
+struct World {
+    map: Map,
+    run: Run,
+    s: Sight,
+    goals: Vec<usize>,
+    /// Which row of every choice, and whether whoever is on watch hears them.
+    way: Way,
+}
+/// Which of the picks of earlier missions it was, too.
+type Way = (usize, bool, usize);
+const WAYS: [Way; 8] = [(0, false, 0), (1, false, 0), (0, true, 0), (1, true, 0), (0, false, 1), (1, false, 1), (0, true, 1), (1, true, 1)];
+impl World {
+    fn new(mission: &Mission, way: Way) -> World {
+        let map = made_up(mission);
+        // One tag of each earlier mission that matters here.
+        let mut earlier: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+        for tag in mission.goals.iter().flat_map(|g| g.conditions()) {
+            if let Some((other, _)) = tag.trim_start_matches('!').split_once('/') {
+                earlier.entry(other).or_default().insert(tag);
+            }
+        }
+        let chosen: Vec<String> = earlier.values().filter_map(|t| t.iter().nth(way.2.min(t.len() - 1))).map(|t| t.to_string()).collect();
+        let run = Run::new(Arc::new(mission.clone()), &map, chosen).expect("all places");
+        // Not in the ring itself: a first goal at the giver's feet would be over at once.
+        let at = mission.start.at(&map).unwrap() + Vec2::Y * 30.0;
+        World { map, run, s: Sight { dt: 0.25, at, ..Sight::default() }, goals: Vec::new(), way }
+    }
+
+    fn step(&mut self) -> Vec<Event> {
+        let events = self.run.step(&self.s);
+        self.hear(&events);
+        events
+    }
+    /// The cast comes, and the police.
+    fn hear(&mut self, events: &[Event]) {
+        for event in events {
+            match event {
+                Event::Goal(n) => {
+                    self.goals.push(*n);
+                    self.cast(*n);
+                }
+                Event::Stars(n) => self.s.stars = *n,
+                _ => {}
+            }
+        }
+    }
+    fn cast(&mut self, goal: usize) {
+        let m = self.run.mission.clone();
+        let from_afar = self.s.at + Vec2::new(60.0, 0.0);
+        for (id, c) in m.cars.iter().filter(|(id, c)| c.from <= goal && self.run.needs_car(id)) {
+            let at = c.at.as_ref().map_or(from_afar, |p| p.at(&self.map).unwrap());
+            self.s.cars.entry(id.clone()).or_insert(SeenCar { at, yaw: c.yaw, shape: 1.0 });
+        }
+        for (id, p) in m.people.iter().filter(|(id, p)| p.from <= goal && self.run.needs_person(id)) {
+            let at = p.at.as_ref().map_or(from_afar, |p| p.at(&self.map).unwrap());
+            self.s.people.entry(id.clone()).or_insert(Seen { at, ..Seen::default() });
+        }
+    }
+
+    /// Does what the present goal asks, a step's worth of it.
+    fn play(&mut self) {
+        let goal = self.run.now().clone();
+        let spot = self.run.spots().first().copied().unwrap_or_default();
+        self.s.chosen = matches!(goal.what, What::Choice { .. }).then_some(self.way.0);
+        self.s.height = goal.level.map_or(0.0, |[low, high]| (low + high) / 2.0);
+        self.s.looking = matches!(goal.what, What::Look { .. });
+        // The guards of a hideout raise the alarm too.
+        let guarded = self.run.mission.hideout.is_some() && !self.run.mission.truce && !matches!(goal.what, What::Shadow { .. });
+        self.s.alarm = self.way.1 && !goal.secret && (guarded || !goal.watchers.is_empty());
+        match &goal.what {
+            What::Lead { who, .. } => {
+                who.iter().for_each(|id| self.s.people.get_mut(id).unwrap().at = spot);
+                self.s.at = spot;
+            }
+            What::Look { .. } => self.s.at = spot + Vec2::X * 5.0,
+            What::Go { car, .. } | What::Deliver { car, .. } => {
+                if let Some(id) = car {
+                    self.s.driving = Some(id.clone());
+                    self.s.cars.get_mut(id).unwrap().at = spot;
+                }
+                self.s.at = spot;
+            }
+            What::Enter { car } => {
+                self.s.at = self.s.cars[car].at;
+                self.s.driving = Some(car.clone());
+            }
+            What::Follow { who, .. } => {
+                self.s.people.get_mut(who).unwrap().at = spot;
+                self.s.at = spot + Vec2::X * 3.0;
+            }
+            What::Chase { who, stay, .. } => {
+                let runner = self.s.people.get_mut(who).unwrap();
+                runner.at = if *stay { *self.run.spots().last().unwrap() } else { runner.at };
+                self.s.at = runner.at;
+            }
+            What::Eliminate { who } | What::Protect { against: who, .. } => {
+                who.iter().for_each(|id| self.s.people.get_mut(id).unwrap().dead = true);
+            }
+            What::Escape { from, .. } => {
+                self.s.at = spot;
+                self.s.people.get_mut(from).unwrap().at = spot + Vec2::X * 400.0;
+            }
+            What::LoseWanted { .. } => self.s.stars = 0,
+            What::Collect { car, .. } => {
+                self.s.driving = car.clone().or(self.s.driving.take());
+                let next = (0..self.run.spots().len()).find(|n| !self.run.is_taken(*n));
+                self.s.at = next.map_or(self.s.at, |n| self.run.spots()[n]);
+            }
+            What::Survive { .. } | What::Choice { .. } => {}
+            What::Talk { with, .. } => {
+                let who = with.first().map(|id| self.s.people[id].at);
+                self.s.at = who.or(self.run.spots().first().copied()).unwrap_or(self.s.at);
+            }
+            What::Shadow { who, .. } => {
+                let end = *self.run.spots().last().unwrap();
+                self.s.people.get_mut(who).unwrap().at = end;
+                self.s.at = end + Vec2::X * 20.0;
+            }
+            What::Take { .. } => self.s.at = spot,
+        }
+    }
+    /// Plays on until this goal starts, or the mission is over.
+    fn play_to(&mut self, goal: usize) {
+        self.step();
+        for _ in 0..4000 {
+            if self.run.state != State::Playing || self.run.goal >= goal {
+                return;
+            }
+            self.play();
+            self.step();
+        }
+        panic!("{}: goal {} does not end: {:?}", self.run.mission.id, self.run.goal + 1, self.run.now());
+    }
+    fn failed(&mut self, seconds: f32) -> Option<String> {
+        for _ in 0..(seconds / self.s.dt) as usize {
+            self.step();
+            if let State::Failed(why) = &self.run.state {
+                return Some(why.clone());
+            }
+        }
+        None
+    }
+}
+
+#[test]
+fn every_mission_can_be_won() {
+    for (id, mission) in missions() {
+        let mut played = BTreeSet::new();
+        for way in WAYS {
+            let mut world = World::new(&mission, way);
+            world.play_to(usize::MAX);
+            assert_eq!(world.run.state, State::Won, "{id}");
+            assert!(world.goals.is_sorted(), "{id}");
+            played.extend(world.goals);
+            let run = &world.run;
+            assert!(mission.people.keys().all(|p| !run.needs_person(p)) && mission.cars.keys().all(|c| !run.needs_car(c)), "{id}");
+        }
+        assert_eq!(played.len(), mission.goals.len(), "{id}: only {played:?} can come");
+    }
+}
+
+/// Every goal of every mission, lost in every way it can be, and won after a retry from that same goal.
+#[test]
+fn every_goal_can_be_lost_and_tried_again() {
+    type Loss = (String, f32, Box<dyn Fn(&mut World)>);
+    for (id, mission) in missions() {
+        for (n, goal) in mission.goals.iter().enumerate() {
+            let mut losses: Vec<Loss> =
+                vec![(HOSPITAL.into(), 1.0, Box::new(|w| w.s.down = true)), (ARRESTED.into(), 1.0, Box::new(|w| w.s.arrested = true))];
+            if let Some(limit) = goal.limit {
+                // Dawdling near by: too far off would be another loss.
+                losses.push((TIME.into(), limit + 1.0, Box::new(|w| w.s.at -= Vec2::splat(20.0))));
+            }
+            if let What::Go { car: Some(car), .. }
+            | What::Deliver { car: Some(car), .. }
+            | What::Collect { car: Some(car), .. }
+            | What::Enter { car } = &goal.what
+            {
+                let id = car.clone();
+                losses.push((LOST_CAR.into(), 1.0, Box::new(move |w| w.s.cars.get_mut(&id).unwrap().shape = 0.0)));
+                let id = car.clone();
+                losses.push((LOST_CAR.into(), 8.0, Box::new(move |w| w.s.cars.retain(|car, _| *car != id))));
+            }
+            if let Some((car, least)) = goal.shape.clone() {
+                let why = format!("{} took too much damage.", capital(&mission.cars[&car].name));
+                losses.push((why, 1.0, Box::new(move |w| w.s.cars.get_mut(&car).unwrap().shape = least - 0.01)));
+            }
+            let mut friends = goal.needs.clone();
+            match &goal.what {
+                What::Follow { who, .. } | What::Protect { who, .. } | What::Shadow { who, .. } | What::Chase { who, stay: true, .. } => {
+                    friends.push(who.clone())
+                }
+                What::Talk { with, .. } | What::Lead { who: with, .. } => friends.extend(with.iter().cloned()),
+                _ => {}
+            }
+            if let What::Lead { who, .. } = &goal.what {
+                let why = format!("You left {} behind.", capital(&mission.people[&who[0]].name));
+                losses.push((why, 10.0, Box::new(|w| w.s.at = Vec2::new(-900.0, -900.0))));
+            }
+            if let What::Collect { rival: Some(rival), .. } = &goal.what {
+                let why = format!("{} was faster.", capital(&mission.people[rival].name));
+                let rival = rival.clone();
+                losses.push((why, 1.0, Box::new(move |w| w.s.people.get_mut(&rival).unwrap().at = *w.run.spots().last().unwrap())));
+            }
+            if let What::Shadow { who, .. } = &goal.what {
+                let why = format!("You lost {}.", capital(&mission.people[who].name));
+                losses.push((why, 10.0, Box::new(|w| w.s.at = Vec2::new(-900.0, -900.0))));
+            }
+            let looks = if let What::Shadow { who, .. } = &goal.what { Some(who) } else { goal.watchers.first().filter(|_| goal.secret) };
+            if let Some(who) = looks.cloned() {
+                let why = format!("{} saw you.", capital(&mission.people[&who].name));
+                let lose = move |w: &mut World| {
+                    let person = w.s.people.get_mut(&who).unwrap();
+                    (person.yaw, person.clear) = (0.0, true);
+                    w.s.at = person.at + Vec2::Y * 3.0;
+                };
+                losses.push((why, 2.0, Box::new(lose)));
+            }
+            for who in friends {
+                let why = format!("{} is dead.", capital(&mission.people[&who].name));
+                losses.push((why, 1.0, Box::new(move |w| w.s.people.get_mut(&who).unwrap().dead = true)));
+            }
+            if let What::Chase { who, .. } = &goal.what {
+                let why = format!("{} got away.", capital(&mission.people[who].name));
+                losses.push((why, 10.0, Box::new(|w| w.s.at = Vec2::new(-900.0, -900.0))));
+            }
+            if let What::Chase { who, stay: true, .. } = &goal.what {
+                let (why, who) = (format!("You hurt {}.", capital(&mission.people[who].name)), who.clone());
+                losses.push((why, 1.0, Box::new(move |w| w.s.people.get_mut(&who).unwrap().hurt = true)));
+            }
+
+            for (why, seconds, lose) in losses {
+                let to_it = |way: &Way| {
+                    let mut world = World::new(&mission, *way);
+                    world.play_to(n);
+                    (world.run.goal == n && world.run.state == State::Playing).then_some(world)
+                };
+                let mut world = WAYS.iter().find_map(to_it).unwrap_or_else(|| panic!("{id}: no way to goal {}", n + 1));
+                let check = world.run.check.clone();
+                lose(&mut world);
+                assert_eq!(world.failed(seconds), Some(why.clone()), "{id}, goal {}", n + 1);
+                assert!(world.step().is_empty(), "a lost mission stands still");
+
+                // As the plugin does: the player goes back, everybody else comes anew.
+                world.s = Sight { dt: 0.25, at: check.at, yaw: check.yaw, driving: check.driving, ..Sight::default() };
+                world.cast(n);
+                world.goals.clear();
+                let sight = world.s.clone();
+                let events = world.run.retry(&sight);
+                assert!(events.contains(&Event::Goal(n)), "{id}: {events:?}");
+                world.hear(&events);
+                world.play_to(usize::MAX);
+                assert_eq!(world.run.state, State::Won, "{id}, again from goal {} after {why:?}", n + 1);
+                assert_eq!(world.goals[0], n);
+            }
+        }
+    }
+}
+
+#[test]
+fn too_far_away_is_a_warning_before_it_is_the_end() {
+    let all = missions();
+    let mission = all.values().find(|m| m.goals.iter().any(|g| matches!(g.what, What::Follow { .. }))).expect("one with a walk");
+    let n = mission.goals.iter().position(|g| matches!(g.what, What::Follow { .. })).unwrap();
+    let mut world = World::new(mission, WAYS[0]);
+    world.play_to(n);
+    let near = world.s.at;
+    world.s.at += Vec2::X * 300.0;
+    assert_eq!(world.failed(6.0), None);
+    assert!(world.run.warning.as_ref().is_some_and(|w| w.contains("catch up")), "{:?}", world.run.warning);
+    world.s.at = near;
+    world.step();
+    assert_eq!(world.run.warning, None, "back in time");
+    world.s.at += Vec2::X * 300.0;
+    assert!(world.failed(9.0).is_some_and(|why| why.starts_with("You lost ")));
+}
+
+#[test]
+fn what_was_chosen_and_seen_changes_the_goals_and_the_pay() {
+    let mission = &missions()["courtesy-call"];
+    let play = |way| {
+        let mut world = World::new(mission, way);
+        world.play_to(usize::MAX);
+        let last = world.goals.pop().unwrap();
+        (last, world.goals.contains(&3), mission.pay(0) + world.run.bonus())
+    };
+    assert_eq!(play((0, true, 0)), (7, true, 500), "seen, and all of it given back");
+    assert_eq!(play((1, false, 0)), (8, false, 1050), "unseen, and kept");
+}
+
+#[test]
+fn a_scene_waits_for_the_player_and_can_be_hurried() {
+    let mut world = World::new(&missions()["courtesy-call"], WAYS[0]);
+    let says = |events: Vec<Event>| events.iter().filter(|e| matches!(e, Event::Say(..))).count();
+    let far: usize = (0..40).map(|_| says(world.step())).sum();
+    assert_eq!((far, world.run.goal), (0, 0));
+    world.s.at = world.s.people["odo"].at;
+    let near: usize = (0..24).map(|_| says(world.step())).sum();
+    assert_eq!((near, world.run.goal), (2, 0), "one line after the other");
+    world.s.skip = true;
+    world.step();
+    world.step();
+    assert_eq!(world.run.goal, 1);
+}
+
+#[test]
+fn lines_fit_the_picture() {
+    let long = "One short sentence. Then another one that goes on for quite a while, as people do. And a third, after which it is enough.";
+    let split = parts(long);
+    assert!(split.len() == 2 && split.iter().all(|p| p.chars().count() <= LINE), "{split:?}");
+    assert_eq!(split.join(" "), long);
+    let endless = "word ".repeat(40);
+    assert!(parts(&endless).len() == 3 && parts(&endless).iter().all(|p| p.chars().count() <= LINE));
+    for (id, m) in missions() {
+        let scenes = m.goals.iter().flat_map(|g| if let What::Talk { lines, .. } = &g.what { lines.iter() } else { [].iter() });
+        for line in m.goals.iter().flat_map(|g| &g.says).chain(scenes).chain(&m.call) {
+            let (who, text) = line.split_once(": ").unwrap_or_else(|| panic!("{id}: nobody says {line:?}"));
+            assert!(!who.is_empty() && text.chars().count() <= LINE, "{id}: too long: {line}");
+        }
+        assert!(m.call.len() <= 6, "{id}: more than the HUD keeps");
+    }
+}
+
+/// A mistyped key of a goal would be ignored silently; and nobody's work may wait for itself.
+#[test]
+fn the_files_say_nothing_unknown_and_all_can_be_reached() {
+    let known = "goal text says limit shape needs stars stars_again to radius car who hold seconds from hint at against \
+        with lines far thing hideout ask picks watchers secret when gives level rival height stay guards called_off fire";
+    let known: BTreeSet<&str> = known.split(' ').collect();
+    for id in missions().keys() {
+        let file: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(assets().join(format!("{id}.json"))).unwrap()).unwrap();
+        for goal in file["goals"].as_array().unwrap() {
+            let odd: Vec<_> = goal.as_object().unwrap().keys().filter(|k| !known.contains(k.as_str())).collect();
+            assert!(odd.is_empty(), "{id}: {odd:?}");
+        }
+    }
+    let all = missions();
+    let mut done = BTreeMap::new();
+    for _ in 0..all.len() {
+        let open: Vec<_> = all.values().filter(|m| m.open(&done)).map(|m| m.id.clone()).collect();
+        for id in open {
+            done.extend(all[&id].picks().map(|p| (format!("{id}/{}", p.tag), 1)));
+            done.insert(id, 1);
+        }
+    }
+    let lost: Vec<_> = all.keys().filter(|id| !done.contains_key(*id)).collect();
+    assert!(lost.is_empty(), "nobody ever offers {lost:?}");
+    assert!(
+        Mission::parse(
+            r#"{"id":"x","name":"X","giver":"A","giver_seed":1,"about":"","pays":1,"start":[0,0],
+        "goals":[{"goal":"eliminate","who":["nobody"],"text":"Go."}]}"#
+        )
+        .is_err_and(|e| e.contains("nobody is called nobody"))
+    );
+}
+
+/// A rival who comes for the same crates leaves enough time for a middling driver, and has a free course.
+#[test]
+fn boats_have_room_and_a_rival_can_be_beaten() {
+    const RIVAL: f32 = 25.0 * 0.8;
+    const PLAYER: f32 = 14.0;
+    let mut rivals = 0;
+    for (id, m) in missions() {
+        let point = |p: &Place| if let Place::Point(p) = p { Vec2::from(*p) } else { panic!("{id}: a boat needs a point") };
+        let boats = |car: &Option<String>| car.as_ref().is_some_and(|c| sea::is_boat(&m.cars[c].model));
+        let mut last: Option<Vec2> = None;
+        for (n, g) in m.goals.iter().enumerate() {
+            let runs = |who: &String| boats(&m.people[who].wheel(n).cloned());
+            let spots: Vec<Vec2> = match &g.what {
+                What::Collect { at, car, .. } if boats(car) => at.iter().map(point).collect(),
+                What::Deliver { to, car, .. } | What::Go { to, car, .. } if boats(car) => vec![point(to)],
+                What::Chase { to, who, .. } if runs(who) => to.iter().map(point).collect(),
+                What::Escape { to, from, .. } if runs(from) => vec![point(to)],
+                _ => Vec::new(),
+            };
+            let course: Vec<Vec2> = last.into_iter().chain(spots.iter().copied()).collect();
+            for leg in course.windows(2) {
+                let clear = (0..=40).all(|n| sea::floats(leg[0].lerp(leg[1], n as f32 / 40.0)));
+                assert!(clear, "{id}: no water from {} to {}", leg[0], leg[1]);
+            }
+            if let What::Collect { rival: Some(rival), .. } = &g.what {
+                rivals += 1;
+                let from = point(m.cars[m.people[rival].drives.as_ref().unwrap()].at.as_ref().unwrap());
+                let theirs = from.distance(*spots.last().unwrap()) / RIVAL;
+                assert!(map::length(&course) / PLAYER < theirs, "{id}: {theirs} s is too short");
+                assert!((0..=40).all(|n| sea::floats(from.lerp(*spots.last().unwrap(), n as f32 / 40.0))), "{id}: the rival runs aground");
+            }
+            last = spots.last().copied().or(last);
+        }
+    }
+    assert_eq!(rivals, 1);
+}
+
+/// Steered as the plugin does it, a boat with a slow helm reaches one place after the other.
+#[test]
+fn a_boat_is_steered_from_place_to_place() {
+    let (mut pose, mut turning, mut time) = (Pose { at: Vec2::new(1180.0, 640.0), yaw: 1.0, speed: 0.0 }, 0.0, 0.0);
+    for to in [Vec2::new(960.0, -70.0), Vec2::new(900.0, 60.0), Vec2::new(820.0, 170.0)] {
+        while pose.at.distance(to) > 6.0 {
+            let feet = sail(pose, turning, to, 0.7);
+            turning += (feet.steer * 0.8 - turning) * 0.05;
+            pose.yaw += turning * 0.05;
+            pose.speed += (feet.drive * 25.0 - pose.speed) * 0.03;
+            pose.at += map::forward(pose.yaw) * pose.speed * 0.05;
+            time += 0.05;
+            assert!(time < 120.0, "still {} m from {to}", pose.at.distance(to));
+        }
+    }
+}
+
+/// Needs the exported city, which is not in the repository: `OC_CITY`, or `assets/imported/city-export`.
+#[test]
+fn every_place_exists_and_can_be_reached() {
+    let folder = std::env::var_os("OC_CITY").map_or(assets().join("../imported/city-export"), PathBuf::from);
+    if !folder.join("anchors.json").is_file() {
+        eprintln!("skipped: no city at {}", folder.display());
+        return;
+    }
+    let map = Map::read(&folder).unwrap();
+    let city = oc_city::export::City::read(&folder).unwrap();
+    let solids = oc_city::collide::World::from_city(&city);
+    let hideouts: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(assets().join("../hideouts/hideouts.json")).unwrap()).unwrap();
+    // Each by its id, and its marks as `id/mark`.
+    let mut known = BTreeSet::new();
+    for h in hideouts.as_array().unwrap() {
+        let id = h["id"].as_str().unwrap();
+        known.insert(id.to_string());
+        known.extend(h["marks"].as_array().into_iter().flatten().map(|m| format!("{id}/{}", m[0].as_str().unwrap())));
+    }
+    let mut wrong = Vec::new();
+    let mut check = |what: String, found: Result<(), String>| wrong.extend(found.err().map(|why| format!("{what}: {why}")));
+
+    for (id, m) in missions() {
+        let start = m.start.at(&map).unwrap_or_default();
+        let places = m.places();
+        let dens = places.iter().filter_map(|(_, p, _)| if let Place::Named(n) = p { n.strip_prefix("hideout/") } else { None });
+        for id in dens.chain(m.hideout.as_deref()).filter(|id| !known.contains(*id)) {
+            check(id.to_string(), Err("no such hideout".into()));
+        }
+        for (what, place, on) in m.places() {
+            if matches!(place, Place::Named(n) if n.starts_with("hideout/")) {
+                continue;
+            }
+            let Some(p) = place.at(&map) else {
+                check(format!("{id}, {what}"), Err(format!("no anchor {place:?}")));
+                continue;
+            };
+            let there = match on {
+                Ground::Foot | Ground::Car | Ground::Air if sea::on_airfield(p) || sea::in_depot(p) => Ok(()),
+                Ground::Car => map.by_car(&solids, p),
+                Ground::Foot if sea::on_pontoon(p) => Ok(()),
+                Ground::Foot => map.on_foot(&solids, p),
+                Ground::Boat if sea::floats(p) || (m.cars.contains_key(&what) && sea::at_berth(p)) => Ok(()),
+                Ground::Swim if sea::still(p).is_some_and(|y| y - sea::bottom(p) > 2.0) => Ok(()),
+                Ground::Boat | Ground::Swim => Err("not enough water".into()),
+                // Nothing in the city stands in the way at this height: checked with the goal's level below.
+                Ground::Air | Ground::Anywhere => Ok(()),
+            };
+            check(format!("{id}, {what} at {p}"), there);
+            let way = map.nearest_lane(start, None).zip(map.nearest_lane(p, None)).and_then(|(a, b)| map.road(a, b));
+            check(format!("{id}, {what} at {p}"), way.map(drop).ok_or("no road from the start".into()));
+        }
+        for (n, g) in m.goals.iter().enumerate() {
+            let (Some([low, high]), Some(p)) =
+                (g.level, m.places().iter().find(|w| w.0 == format!("goal {}", n + 1)).and_then(|w| w.1.at(&map)))
+            else {
+                continue;
+            };
+            let top = solids.ground(p, 1000.0, 40.0);
+            if low > 0.0 && low < top + 10.0 {
+                check(format!("{id}, goal {}", n + 1), Err(format!("a roof is {top} m high there")));
+            }
+            if high < 0.0 && !(low..=high).contains(&(sea::bottom(p) + 0.5)) {
+                check(format!("{id}, goal {}", n + 1), Err(format!("the bed lies at {}", sea::bottom(p))));
+            }
+        }
+        let on_wheels = |c: &&crate::mission::Car| !sea::is_boat(&c.model) && !sea::is_aircraft(&c.model);
+        for (car, c) in m.cars.iter().filter(|(_, c)| c.at.is_some() && on_wheels(c)) {
+            check(format!("{id}, {car} stands"), map::fits(&solids, c.at.as_ref().unwrap().at(&map).unwrap_or_default(), c.yaw));
+        }
+    }
+    let jobs = jobs();
+    let named =
+        jobs["cab"]["stops"].as_array().unwrap().iter().map(|s| &s[1]).chain(jobs["depots"].as_array().unwrap().iter().map(|d| &d["at"]));
+    for name in named.map(|n| n.as_str().unwrap()) {
+        let place = map.anchors.get(name).ok_or("no such anchor".to_string());
+        check(format!("work at {name}"), place.and_then(|a| map.by_car(&solids, map.nearest_lane(a.at(), None).ok_or("no lane")?.at)));
+    }
+    for course in serde_json::from_value::<Vec<Course>>(jobs["races"].clone()).unwrap() {
+        let name = course.name.clone();
+        let Some(race) = Race::new(course, &map) else {
+            check(name, Err("no such lane".into()));
+            continue;
+        };
+        let stands = [race.grid, race.stand(0), race.stand(1)].into_iter().chain((0..4).map(|n| race.gate_at(n)));
+        for p in stands {
+            check(format!("{name} at {p}"), map::fits(&solids, p, heading(race.way)));
+        }
+    }
+    let fares = taxi::fares(&map);
+    let calls = emergency::sites(&map, map.anchors["hospital-1"].at());
+    assert!(fares.len() >= 6 && calls.len() >= 4, "{} fares, {} calls", fares.len(), calls.len());
+    for p in fares.iter().flat_map(|f| [f.pickup, f.drop]).chain(calls) {
+        check(format!("work at {p}"), map.by_car(&solids, p));
+    }
+    for f in &fares {
+        check(format!("a fare waits at {}", f.hailer), map.on_foot(&solids, f.hailer));
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
