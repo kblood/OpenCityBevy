@@ -62,9 +62,12 @@
       ] },
     { "goal": "escape", "from": "launch", "to": [985.0, -40.0], "radius": 85.0, "stars_again": 3, "text": "Get out on the bay and shake off the police launch.",
       "says": ["Stroud: Police launch. Switch off your engine, please. It's late, and I'm cold."] },
-    { "goal": "lose_wanted", "stars_again": 3, "text": "Lose the helicopter. Stay fast and stay away from the quay." },
-    { "goal": "deliver", "car": "rib", "to": [690.0, -225.0], "radius": 14.0, "text": "Bring the boat in to the beach.",
-      "says": ["Remy: All the lights are off along the quay. Even hers."] },
+    { "goal": "survive", "seconds": 40.0, "stars_again": 3, "text": "Hold out under the helicopter. Stay fast and stay away from the quay." },
+    { "goal": "deliver", "car": "rib", "to": [690.0, -225.0], "radius": 14.0, "called_off": true, "text": "Bring the boat in to the beach.",
+      "says": [
+        "Stroud: Air unit, go home. I know where this one sleeps.",
+        "Remy: All the lights are off along the quay. Even hers."
+      ] },
     { "goal": "talk", "text": "Call the diner.",
       "lines": [
         "Remy: Pick up. It's the diner. Somebody is always at the diner.",
