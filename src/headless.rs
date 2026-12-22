@@ -125,7 +125,12 @@ fn watch(
             }
             let p = Vec2::new(body.at.x, body.at.z);
             let low = body.at.y + 0.45;
-            if !dead && !entering && !knocked.limp && town.solids.slide(p, RADIUS - 0.1, low, body.at.y + HEIGHT - 0.1).1.is_some() {
+            if !dead
+                && !entering
+                && !knocked.limp
+                && *act != Act::Sit
+                && town.solids.slide(p, RADIUS - 0.1, low, body.at.y + HEIGHT - 0.1).1.is_some()
+            {
                 tally.problem("a person stands in a wall", || format!("{:?} of {} at {}", person.role, owner.0, body.at));
             }
             if body.at.y < -0.5 || body.at.y > 400.0 {
@@ -151,8 +156,8 @@ fn watch(
             let half = model.half() - 0.25;
             let ahead = Vec2::new(body.yaw.sin(), body.yaw.cos());
             let at = Vec2::new(body.at.x, body.at.z);
-            if town.solids.rect_contact(at, ahead, half, body.at.y + 0.5, body.at.y + 1.2).is_some() {
-                tally.problem("a car stands in a wall", || format!("{} of {} at {}", vehicle.model, owner.0, body.at));
+            if let Some(c) = town.solids.rect_contact(at, ahead, half, body.at.y + 0.5, body.at.y + 1.2) {
+                tally.problem("a car stands in a wall", || format!("{} of {} at {}, {c:?}", vehicle.model, owner.0, body.at));
             }
         }
         for (name, n) in now {

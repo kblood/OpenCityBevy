@@ -449,6 +449,22 @@ fn notices_and_lines_take_turns() {
     assert_eq!(f.first_line().who, "Ann");
     f.step(1.1);
     assert_eq!(f.first_line().text, "Go");
+    f.step(9.0);
+    let long =
+        "Take the van to the yard behind the market before the shift changes. Leave the keys on the wheel, and do not talk to anybody.";
+    f.say("Ann", long, 6.0);
+    let (mut said, mut time) = (Vec::new(), 0.0);
+    while !f.first_line().text.is_empty() {
+        let line = f.first_line();
+        assert!(line.who == "Ann" && line.text.len() <= 84, "{line:?}");
+        if said.last() != Some(&line.text) {
+            said.push(line.text);
+        }
+        f.step(0.05);
+        time += 0.05;
+    }
+    assert_eq!((said.len(), said.join(" ").as_str()), (2, long));
+    assert!((time - 6.0f32).abs() < 0.3, "{time}");
     f.cash(100);
     assert_eq!(f.money().change, "");
     f.cash(1300);
