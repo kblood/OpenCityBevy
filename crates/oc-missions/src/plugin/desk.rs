@@ -108,6 +108,7 @@ fn facts<'a>(desk: &'a Desk, st: &Stage, hero: &Hero, all: bool) -> Facts<'a> {
     let mut facts = Facts {
         missions: Some(&desk.missions),
         done: desk.done.clone(),
+        shut: desk.shut.clone(),
         tracked: desk.tracked.clone(),
         running: story::running(desk),
         work: desk.work.as_ref().map(|w| w.name().into()),

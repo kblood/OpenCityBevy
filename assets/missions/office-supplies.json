@@ -1,0 +1,74 @@
+{
+  "id": "office-supplies",
+  "name": "Office Supplies",
+  "giver": "Iona Vale",
+  "giver_seed": 4101,
+  "about": "Your loan is a sheet of paper in Quay Credit Bank, and so are four hundred others. Today we only look. Looking is free.",
+  "call": [
+    "Iona: You have a loan at a bank that has no idea who signed it.",
+    "Remy: They have a very good idea.",
+    "Iona: Then it stands in a file, and the file stands in the vault. Let's visit it.",
+    "Iona: The High Street, opposite the bank. Today you're a customer."
+  ],
+  "pays": 600,
+  "after": ["open-house", "customer-survey"],
+  "start": [104.0, 122.2],
+  "people": {
+    "iona": { "name": "Iona", "seed": 4101, "at": [107.0, 122.2], "yaw": 0.0, "does": "waits" },
+    "guard": { "name": "the guard", "seed": 5101, "at": [80.0, 160.0], "yaw": 1.5708, "does": "watches", "weapon": "pistol",
+      "round": [[70.0, 160.0], [106.0, 160.0]], "from": 3 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["iona"], "radius": 8.0, "text": "Talk to Iona across the street from the bank.",
+      "lines": [
+        "Iona: Customers look around because they're bored. So be bored, and look at everything.",
+        "Remy: What am I looking for?",
+        "Iona: The front, the vault and the back. In that order, and each of them once.",
+        "Iona: It's a small bank with a large vault. I'd call that a confession."
+      ] },
+    { "goal": "look", "at": "shop-bank-1-door", "height": 2.0, "far": 26.0, "seconds": 5.0,
+      "text": "Look at the front of the bank from across the street.",
+      "says": ["Iona: Count who goes in. Then count who comes out happy."] },
+    { "goal": "look", "at": "shop-bank-1-counter", "height": 1.2, "far": 9.0, "seconds": 6.0,
+      "text": "Go into the bank and look at the vault behind the counter.",
+      "says": [
+        "Iona: Stand in line. Ask about savings. It confuses them.",
+        "Remy: The man before me says he has been in this line since spring."
+      ] },
+    { "goal": "look", "at": [89.5, 157.6], "height": 1.8, "far": 34.0, "seconds": 6.0, "watchers": ["guard"], "secret": true,
+      "text": "Look at the back of the bank from the yard. The guard there must not see you.",
+      "says": ["Iona: Now the yard behind it. There's a man who gets paid to be alone there."] },
+    { "goal": "go", "to": [104.0, 122.2], "radius": 7.0, "needs": ["iona"], "text": "Go back to Iona." },
+    { "goal": "talk", "with": ["iona"], "radius": 9.0, "text": "Tell Iona what you saw.",
+      "lines": [
+        "Remy: Two guards. The vault has a time lock and a plant. The back has no door at all.",
+        "Iona: No door. Then everything that ever left this bank went out at the front.",
+        "Remy: Including people's houses.",
+        "Iona: Poetic. So, two ways. The cleaners come late, and nobody looks at cleaners.",
+        "Iona: Or we park something heavy across the door, and everybody looks.",
+        "Remy: Which one is better?",
+        "Iona: Quiet pays more. Loud is over sooner. I'm expensive in both."
+      ] },
+    { "goal": "choice", "ask": "How do we rob the Quay Credit Bank?", "text": "Decide how to do it.",
+      "picks": [
+        { "text": "Quiet: come as the cleaners", "tag": "quiet", "note": "First you need their van and their overalls." },
+        { "text": "Loud: block the door with a truck", "tag": "loud", "note": "First you need a truck that can take it." }
+      ] },
+    { "goal": "talk", "when": "quiet", "with": ["iona"], "radius": 9.0, "text": "Plan it with Iona.",
+      "lines": [
+        "Iona: Quiet. I hoped so. I own only one pair of ear plugs.",
+        "Remy: Who cleans for Mr Loom?",
+        "Iona: Halfmoon Cleaning. He signs their passes himself. He signs everything.",
+        "Iona: I'll find out where they park. You find out what a mop is."
+      ] },
+    { "goal": "talk", "when": "loud", "with": ["iona"], "radius": 9.0, "text": "Plan it with Iona.",
+      "lines": [
+        "Iona: Loud. Then we need something that doesn't mind being shot at.",
+        "Remy: Mara keeps an armoured truck at the net shed.",
+        "Iona: I didn't hear that, and you won't tell her. Tide people hate surprises.",
+        "Remy: And noise. And Tuesdays.",
+        "Iona: Today is a Tuesday. I'll put it on the invoice."
+      ] }
+  ],
+  "thanks": "$n for looking. Most people never do. I'll ring when I know more."
+}

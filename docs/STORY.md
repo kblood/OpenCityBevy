@@ -90,7 +90,7 @@ The player. The player chooses clothes and hair, and no line ever says "he" or "
 
 ## 5. The factions and their hideouts
 
-Each faction owns places that can be **attacked, robbed or sneaked through**, in missions and at any other time. After a hideout is hit, its guards are more careful for a few days. The hideouts lane has built six of the eight, on free ground that was checked. The missions ask the game where a hideout is, so the numbers here only help the reader. Not built yet: the Sunray Motel (wanted next, for Acts 2 and 3) and Sawgrass Tower (Act 4).
+Each faction owns places that can be **attacked, robbed or sneaked through**, in missions and at any other time. After a hideout is hit, its guards are more careful for a few days. The hideouts lane has built seven of the eight, on free ground that was checked. The missions ask the game where a hideout is, so the numbers here only help the reader. Not built yet: Sawgrass Tower (Act 4).
 
 ### The Courtesy
 Full name: the Corridor Merchants' Courtesy Association. They sell protection and follow up with a survey. Beige jackets, name badges, baseball bats with a small ribbon. They never swear.
@@ -98,7 +98,7 @@ Full name: the Corridor Merchants' Courtesy Association. They sell protection an
 | Hideout | Where | Inside | Used in |
 |---|---|---|---|
 | **The lock-ups** | A walled yard in the Corridor (-168, -98) | Collection money, stolen radios | 7 Courtesy Call |
-| **The Sunray Motel** | Corridor (-374, -166), *not built yet* | Pruitt's office, the membership book | 15 Customer Survey, 28 Dead Air |
+| **The Sunray Motel** | The walled yard behind the motel, Corridor (-362, -226). Ways in: the gate in the east, a gap in the north fence, the alley | Pruitt's office with the membership book, the room where they keep people, Rustline's transmitter | 15 Customer Survey, 28 Dead Air |
 | **The Car Barn** | North-west Corridor (-545, -385) | Stolen cars waiting for paint | 19 Getaway Arithmetic, side work |
 
 ### The Tide
@@ -107,7 +107,7 @@ Mara's smugglers. Quiet people in work jackets who are always on time. They hate
 | Hideout | Where | Inside | Used in |
 |---|---|---|---|
 | **The net shed** | The south end of the quay (588, 545) | Boats, crates, tide tables | 11 High Water, 23 Low Season |
-| **Low Tide, Top Deck** | The top deck of a car park in Ledger Heights (344, 46), 13 m up | Goods between two boats | 23 Low Season, side work |
+| **Low Tide, Top Deck** | The top deck of a car park in Ledger Heights (344, 46), 13 m up | Goods between two boats | Side work |
 
 ### Fairweather's people
 **Quay Credit Bank** makes the loans, **Fairweather & Daughters** takes the land (there are no daughters; the name tested well), and the **Civic Stewards** guard it all. Stewards wear white shirts and green sashes. They ask you to fill in a form. After the third form they shoot.
@@ -141,10 +141,11 @@ Mara's smugglers. Quiet people in work jackets who are always on time. They hate
 | **Flying** | 14 Ground School | `plover_plane`, the airstrip |
 | Shotgun, clearing a hideout | 15 Customer Survey | |
 | The airboat | 16 Shallow End | `reed_airboat` |
-| Planning a heist | 17 to 20 | Approach, crew cut, **four stars and roadblocks** |
-| Jet ski, boat chase | 22 Penmanship | `gannet_jetski` |
-| Police boat | 23 Low Season | `harbour_rib`, `harbour_patrol` |
-| Seaplane | 26, 27 | `pelican_seaplane` |
+| Planning a heist | 17 to 20 | Approach, preparation, changing cars, **four stars and roadblocks** |
+| Jet ski, a chase in which nobody is caught | 22 Penmanship | `gannet_jetski`, empty hands |
+| Losing a police boat | 23 Low Season | `harbour_rib`, `harbour_patrol` |
+| Leaving a room unseen | 24 Interview Room | What was seen counts in the next mission |
+| Seaplane, sailing a yacht | 26, 27 | `pelican_seaplane`, `heron_cruiser` |
 | Flying a helicopter | 30, 31 | `kestrel_heli` |
 | **Five stars and the army** | 29 Reserve Duty | Rifle, army truck |
 
@@ -201,63 +202,63 @@ Mara's bookkeeper ran with a ledger. His car stands at the pumps, his guard at t
 ### Act 2: Working Capital
 *Remy gets good at it. The best days, and the bill.*
 
-**11. High Water.** Mara, the net shed. Learn the speedboat between the buoys, then collect three floating crates before another boat does.
-**Turn:** the other boat flies Fairweather's green flag. *Boat: skerry_speedboat.*
+**11. High Water.** Mara, the quay. Learn the speedboat between four buoys, then fish out three crates before another boat does.
+**Turn:** the other boat flies Fairweather's green flag, and the crates hold surveyor's tools: somebody is measuring the harbour. Mara warns you about whoever would sell it. *Boat: skerry_speedboat.*
 
-**12. Breathing Room.** Neri, the beach. The drawers of the old registry were not lost, they were sunk. Dive for three of them in the bay, and come up for air in time.
-**Turn:** one drawer is empty and dry inside: somebody was here last week. *Learn: diving.*
+**12. Breathing Room.** Neri, near the beach. The drawers of the old registry were not lost, they were sunk. Dive for three of them where the sand falls away, and come up for air in time.
+**Turn:** the drawers hold cards but no deeds, and the third is empty and dry inside: somebody had it up last week and put it back. "Somebody tidy." *Learn: diving.*
 
-**13. Open House.** Iona, Alderbank. Fairweather's show home is a hideout with cushions. Go in at night, photograph the model of the new city and leave without a sound, or take the Stewards on.
-**Turn:** in the model the diner is a fountain. *Quiet or loud.*
+**13. Open House.** Iona, Alderbank. Fairweather's show home is a hideout with cushions. Photograph the model of the new city and leave without a sound, or take the Stewards on.
+**Turn:** in the model the diner is a fountain, Midrise is called Fairweather Gardens, and there is a flag with this month on it. *Quiet or loud.*
 
-**14. Ground School.** Birdie, the airstrip. Birdie flies anything and drives nothing: fetch her by car (she keeps her eyes shut), then take off, fly round the tower, drop leaflets for the election and land.
-**Turn:** Birdie flew the papers of the registry out of the city, and nobody ever asked her about it. *Aircraft: plover_plane.*
+**14. Ground School.** Birdie, Midrise. Birdie flies anything and drives nothing: bring her to the airstrip by car (she keeps her eyes shut), then take off, fly round the tower, drop leaflets for the election and land. Iona has printed the other side of the leaflets: "Is your name on our list? Ask the bank."
+**Turn:** Birdie flew forty boxes of the registry out of the city in the week of the "flood", dry as toast, and nobody ever asked her about it. *Aircraft: plover_plane.*
 
-**15. Customer Survey.** Odo, near the Sunray Motel. The Courtesy has Lem. Get him out of the motel through the back rooms, or through the front door.
-**Turn:** Pruitt is impressed and offers you a job, then a truce. He does not like the bank either: it never fills in his survey. *Weapon: shotgun.*
+**15. Customer Survey.** Odo, the street of the Sunray Motel. The Courtesy has Lem. The motel itself has no way out at the back, so it is the yard behind it: through the gate, the gap in the north fence or the alley. Find Lem in the locked room and bring him out: he walks behind you, and takes a seat when you drive.
+**Turn:** Pruitt is impressed and offers you a job, then a truce. The bank has never filled in the survey. *Weapon: shotgun.*
 
-**16. Shallow End.** Lem, the lake. Lem hid the radios in the reeds and forgot where. Search with an airboat while Stewards fence off "the future marina".
-**Turn:** under the radios lies the last drawer of the registry, with one page: it names the book they are all looking for, the Harbour Ledger. *Boat: reed_airboat.*
+**16. Shallow End.** Lem, the lake. Lem hid eleven radios in the reeds and forgot where. Search with an airboat, and run over the poles with which the Stewards fence off "the Future Marina".
+**Turn:** the radios lie in the last drawer of the registry, and a page sticks to its bottom. It names the book they are all looking for, the Harbour Ledger: "What the Ledger says is so. What it does not say, was never so." *Boat: reed_airboat.*
 
-**17. Office Supplies.** Iona, the bank. Look at the bank as a customer: three things to see, one of them from the roof opposite.
-**Choice, the first heist:** *quiet* (as the cleaners, with Loom's own pass) or *loud* (a truck through the wall on the car park side).
+**17. Office Supplies.** Iona, the High Street. Look at the bank as a customer: the front from across the street, the vault from the line, and the back from the yard, where a guard must not see you. The bank has no back door: everything that ever left it went out at the front.
+**Choice, the first heist:** *quiet* (as the cleaners) or *loud* (an armoured truck across the door).
 
-**18. The preparation.** Quiet: **Cleaning Rota**, borrow the cleaners' van and overalls and learn the guards' round. Loud: **Heavy Goods**, take an armoured Tolvan from the Tide's own yard without telling Mara.
+**18. The preparation.** Quiet: **Cleaning Rota**, borrow the overalls and the van of Halfmoon Cleaning, then follow the bank's guard on his round. He sings. Loud: **Heavy Goods**, take the Tide's armoured Tolvan from the street by the net shed and shake off its owners. Mara rings, politely.
 
-**19. Getaway Arithmetic.** Pax. Put two cars in the right streets and drive the way in time. One of the cars comes out of the Courtesy's Car Barn.
-**Turn:** Pax opens one envelope for the first time in his life, and finds a neighbour's notice.
+**19. Getaway Arithmetic.** Pax. Put a hatchback in the yard in Ledger Heights and a black Skarv, whose keys hang in the Courtesy's Car Barn, on the quay. Then drive the way in time.
+**Turn:** Pax opens an envelope for the first time, and finds the notice of a neighbour. It ends in the sea.
 
-**20. The Quay Credit Job. Heist one.** Iona's plan, your approach. Hold the vault while she counts aloud, take the bags and the loan files, change cars twice, and lose **four stars with roadblocks**.
-**Turn:** Iona leaves half of the money. She wants the files. *Everybody gets their cut; hers has a line for "unforeseen heroics".*
+**20. The Quay Credit Job. Heist one.** Iona's plan, your approach. *Quiet:* empty the vault while the guard sings at the other end of the hall. *Loud:* park the truck across the door and hold the hall while Iona counts aloud. Then the yard, the quay, two changes of car and **four stars with roadblocks**. Iona takes the bus.
+**Turn:** Iona leaves half of the money. She wants the files. *Her invoice has a line for "unforeseen heroics", and next to it lies a blue bag with $21,400.*
 
-**21. Paid in Full.** The Marrow Diner. Pay Mara the debt; she tears up the paper, and everyone is there: food, music, the best evening of the story. Then drive Tess home, and put the loan next to the pages from mission 2.
-**Turn:** the same hand. She is gone before the car stops. *End of Act 2.*
+**21. Paid in Full.** The Marrow Diner. Everyone you met is there. Pay Mara the debt; she tears up the paper. Carry plates, sit down with your friends, the best evening of the story. Then drive Tess home, and put the loan next to the pages from mission 2.
+**Turn:** the same hand, and Tess does not pick up the phone. In your coat are forty dollars: "It's what I got for yours." *End of Act 2.*
 
 ### Act 3: Default
 *Everything that was borrowed is asked back.*
 
-**22. Penmanship.** Nobody calls; you go. Tess runs: through the market, down to the quay, and out on a jet ski. Stay with her until the fuel is gone. No weapon can be drawn here.
-**Turn:** she tells you all of it. She hands you the notary's stamp. *Boat: gannet_jetski.*
+**22. Penmanship.** Nobody calls; you go. Tess buys her ink at the plaza market on the day the money comes. Tess runs: on foot through the plaza, in her hatchback down to the quay (Pax lends you a parcel with two wheels), on foot again along the pontoon, and out on a jet ski. Stay with her until the fuel is gone. She is not to be caught or hurt, and no weapon can be drawn here.
+**Turn:** out on the water she tells you all of it (section 9, *The same hand*). You bring her to the beach on your own jet ski, and she hands you the notary's stamp. "Without it, the pen is only ink." *Boat: gannet_jetski.*
 
-**23. Low Season.** Mara, the net shed. An ordinary night delivery. The shed is empty, the lights go on, and the police and the Stewards are both waiting.
-**Turn:** Mara sold the crew for the legal lease of the harbour. "I promised you would owe me nothing. You owe me nothing." Escape by boat with **three stars, helicopter and police launch.** *Boat: harbour_rib.* The diner is boarded up the same night.
+**23. Low Season.** Mara, the net shed. Ice before nine, an ordinary night delivery. Nobody says hello, and nobody carries anything in, only out. Mara waits in her office.
+**Turn:** Mara sold the crew for the legal lease of the harbour (*Low season*, section 9). "Left at the crates, Remy. I owe you nothing, but left at the crates." Escape by boat with **three stars, helicopter and police launch.** *Boat: harbour_rib.* On the beach you call the diner. "This number now belongs to Fairweather and Daughters. For the fountain, press two." Then Neri: "Two exits, Remy. They're standing in both of them."
 
-**24. Interview Room.** Inspector Stroud, the police station. You wake up without weapons. Stroud has waited eleven years to arrest somebody with a tie. She writes an agreement on a napkin and forgets to lock the side door.
-**Turn:** leaving is also a test: how you go, past the desk or through it, decides how her colleagues treat you in the next mission.
+**24. Interview Room.** Inspector Stroud, the police station. She rings: you are sleeping in a boat, and would you come in by the front door, for once. Your weapons go into a box. Stroud has waited eleven years to arrest somebody with a tie. She sharpens a pencil while you look at the wall (it says where Neri is), writes an agreement on a napkin (*The napkin*, section 9), and goes for coffee. The station has one door, and a sergeant walks up and down in front of it.
+**Turn:** leaving is also a test. Unseen, Stroud is pleased. Seen, it is two stars now, and her colleagues know your face in the next mission. Your things lie behind the station.
 
-**25. Stewardship.** Stroud, Ledger Heights. Neri is held at the Stewards' depot. **Hideout, quiet or loud.** Neri will not leave without the filing cabinet, so it comes too, on a truck.
-**Turn:** Neri's address was sold by Pax, for a parking permit. Pax has come to help, and brought the permit.
+**25. Stewardship.** Stroud, who is nobody, in the street west of the depot. If the sergeant saw you, lose her colleagues first. Neri is held at the Stewards' depot. **Hideout, quiet or loud.** Neri will not leave without the filing cabinet, the index of the registry ("They're terrible people, and they file beautifully"), so it comes too, on a truck. If the alarm went, a white car with a clipboard follows. The new address is Birdie's airstrip.
+**Turn:** Neri's address was sold by Pax, for a parking permit. Pax rides a bicycle. Pax has come to help, brought the permit, and gets the other end of the cabinet.
 
-**26. Guest List.** Iona, who is not angry, only itemised. Fairweather celebrates the coming signing on his yacht. Copy the guest list and choose:
-**Choice, the second heist:** *from below* (dive, climb the anchor side) or *from above* (Birdie lands a seaplane beside the party).
+**26. Guest List.** Iona, who is not angry, only thorough. Fairweather celebrates the coming signing on his yacht. Follow his party planner from the tower to the quay, and read the folder while the planner is on the phone about a swan. "Skipper: to be confirmed." Iona: "Write your own name there. Nobody looks at the one who drives."
+**Choice, the second heist:** *from below* (hide a jet ski at the seaplane dock) or *from above* (practise with Birdie's seaplane: off the bay, round the buoys, and down again).
 
-**27. The Regatta. Heist two.** On the `heron_cruiser` in the bay. Get in, find the key to the tower vault and Fairweather's signed list, and get out while he thanks you by name in his speech.
-**Turn:** Mara stands beside him. She sees you, and says nothing. She has already been paid. *Diving gear or pelican_seaplane.*
+**27. The Regatta. Heist two.** The `heron_cruiser` lies in the bay without a skipper. Dive under the lights, or land beside the party, climb aboard and take the wheel. Sail the yacht round three buoys while Fairweather speaks, then empty his jacket while everybody looks up at the fireworks: the key to the tower vault, and the signed list with a price beside every judge. He thanks his skipper by name before anyone has thought about it. Away with **three stars**, by jet ski from the Stewards' boat or by seaplane.
+**Turn:** Mara stands beside him. She sees you, and says nothing: "I was looking at the fireworks." She has been paid. By him, or by you. *gannet_jetski or pelican_seaplane.*
 
-**28. Dead Air.** Pruitt, the Sunray Motel. Rustline's transmitter stands behind the motel. Hold it for three minutes while Pax reads the fine print of Fairweather's contract on the radio, all of it, badly.
-**Turn:** it works. 412 people come out on the street. And Fairweather calls for the army. *End of Act 3. Tess is standing at the back of the crowd.*
+**28. Dead Air.** Pruitt, the Sunray Motel. The Courtesy has been dissolved by letter; it stands in the contract on page nineteen, under "pests". Its people let you in now, but they do not fight: they have been dissolved, and may only watch. Hold the transmitter in the yard behind the motel for three minutes, each with more Stewards than the last, while Pax reads the fine print of Fairweather's contract on the radio, all of it, badly.
+**Turn:** it works. 412 people come out on the High Street with lamps, and nobody knew anybody until now. Fairweather regrets a reading error, and borrows the army. *End of Act 3. Tess is standing at the back of the crowd.*
 
-**A small choice.** Before Act 4 you decide whether Tess may come along. If yes, she opens the last door with her own signature. If no, you open it with a drill, more slowly, and she waits in the diner. Both endings answer it.
+**A small choice**, at the end of 28. The last door of the tower wants a signature, and Tess can do his. "He closes his a." You decide whether she may come along. If yes, she opens it with her own hand. If no, you open it with a drill, more slowly, and she waits in the diner. Both endings answer it.
 
 ### Act 4: Foreclosure
 *One book, one roof, one signature.*
@@ -373,6 +374,9 @@ The five stations speak between two songs. After a mission each gets one or two 
 | 14 | Sol y Asfalto | "It rains paper on the promenade! Somebody up there has beautiful handwriting." |
 | 20 | Rustline | "Quay Credit was robbed. The bank says it has never felt so used. Join the queue." |
 | 23 | Low Tide | "The diner is closed. We will play something slow." |
+| 24 | Quiet Hours | "The police have lost a number forty-one. If you are number forty-one, sleep well." |
+| 25 | Chrome Hours | "The Civic Stewards miss a cabinet. There is a form for that. It was in the cabinet." |
+| 27 | Sol y Asfalto | "Fireworks over the bay! They say the skipper got the longest applause of the night!" |
 | 28 | all | Pax reads the fine print. No music for three minutes. |
 | 29 | Quiet Hours | "There are tanks on the ring road. They signal before they turn." |
 | Burn | Low Tide | "Nobody knows who owns this station today. So, good morning. It's yours." |
@@ -414,8 +418,9 @@ Short, optional, found on the street by a small mark. Two or three meetings each
 | Things on the sea bed, air, climbing on board | water | 12, 27 |
 | An airstrip, a helipad on the tower or near it, a mooring for the seaplane, a flown mission vehicle, dropping things | air | 14, 26, 27, 30, 31 |
 | The helicopter from three stars on, losing it under a roof | police-2 | 10, 23 |
-| The hideouts of section 5, with "unseen", "alarm", "taken" and "cleared" told to the mission | hideouts | 7, 13, 15, 19, 23, 25 (built, except the motel for 15) |
-| Next: the Sunray Motel with back rooms and a transmitter behind it, then Sawgrass Tower | hideouts | 15 and 28, then 30 to 32 |
+| The hideouts of section 5, with "unseen", "alarm", "taken" and "cleared" told to the mission | hideouts | 7, 13, 15, 19, 23, 25, 28 (built) |
+| Next: Sawgrass Tower | hideouts | 30 to 32 |
+| Empty hands: nothing is drawn and no blow starts while the story says so | weapons, melee | 22, 24 |
 | The depot, passes, a truck, the army at five stars | army | 29, 31 |
 | New lines on the radio after a mission | sound | all |
 | The four looks of the diner, posters | core | 1, 21, 23, 32 |
