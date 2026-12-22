@@ -623,6 +623,8 @@ fn remember(mut saving: MessageReader<Saving>, mut restored: MessageReader<Resto
 
 // ---- the picture --------------------------------------------------------------------------------------------------------
 
+type PlayerParts = (&'static Body, &'static Health, Option<&'static Act>, Option<&'static Seated>);
+
 #[derive(SystemParam)]
 struct Around<'w, 's> {
     town: Option<Res<'w, Town>>,
@@ -640,7 +642,7 @@ struct Around<'w, 's> {
     loading: Res<'w, Loading>,
     book: Res<'w, SaveBook>,
     pad: Res<'w, OnPad>,
-    player: Query<'w, 's, (&'static Body, &'static Health, Option<&'static Act>, Option<&'static Seated>), With<Player>>,
+    player: Query<'w, 's, PlayerParts, With<Player>>,
     cars: Query<'w, 's, (&'static Body, &'static Vehicle, Option<&'static Gear>)>,
 }
 

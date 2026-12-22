@@ -36,7 +36,7 @@ fn small_city() -> CityMap {
         lamps: Vec::new(),
         signal_poles: Vec::new(),
     };
-    for i in -3..3 {
+    for i in -3..3i32 {
         let at = i as f32 * 80.0;
         let half = [7.0, 4.0, 5.0][i.unsigned_abs() as usize % 3];
         let kind = [0, 3, 2][i.unsigned_abs() as usize % 3];
