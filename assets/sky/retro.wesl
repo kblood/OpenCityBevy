@@ -325,9 +325,11 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     if ((in.tag & TAG_SEE_THROUGH) != 0u && threshold > distance * 1.1 - 0.35) { discard; }
 
     let lamps = lamps_at(in.world.xz);
-    let room = room_of(in.world);
-    let indoors = room < 9u;
     var n = normalize(in.normal);
+    var room = room_of(in.world);
+    // The bare walls lie on the room's edge and the windows a hand's breadth behind it; what looks into the room belongs to it.
+    if (room > 8u) { room = room_of(in.world + n * 0.26); }
+    let indoors = room < 9u;
     var base = in.colour * texel.rgb * 2.0;
     var glow = 0.0;
     var shine = 0.0;
