@@ -539,7 +539,12 @@ impl Street {
     fn span(&self, route: &[Stretch], at: Vec2, forward: Vec2, half: Vec2) -> Option<Span> {
         let mut best: Option<(f32, f32, usize, f32)> = None;
         for &(e, base) in route {
-            let (s, side) = self.graph.edges[e].path.project(at);
+            let path = &self.graph.edges[e].path;
+            // Most bodies are nowhere near most of the way ahead.
+            if path.beyond(at, best.map_or(9.0, |b| b.0.abs())) {
+                continue;
+            }
+            let (s, side) = path.project(at);
             if side.abs() < 9.0 && best.is_none_or(|b| side.abs() < b.0.abs() - 1e-3) {
                 best = Some((side, base + s, e, s));
             }
@@ -914,7 +919,8 @@ impl Street {
             }
             (0..=5).any(|k| {
                 let p = t.at + t.velocity * (k as f32 * 0.5);
-                ways.iter().any(|&w| self.graph.edges[w].path.project(p).1.abs() < 1.0 + t.half.x + 0.3)
+                let wide = 1.0 + t.half.x + 0.3;
+                ways.iter().map(|&w| &self.graph.edges[w].path).any(|w| !w.beyond(p, wide) && w.project(p).1.abs() < wide)
             })
         })
     }
@@ -1393,7 +1399,11 @@ impl Street {
         let (mut lead, mut follow) = ((200.0, 50.0), (200.0, 0.0, None));
         for (k, o) in self.cars.iter().enumerate().filter(|&(k, _)| k != i) {
             // One that still moves over from this lane, or into it, counts too.
-            let (at, side) = if o.edge == lane && !o.cycle() { (o.s, 0.0) } else { e.path.project(o.at) };
+            let on_it = o.edge == lane && !o.cycle();
+            if !on_it && e.path.beyond(o.at, me.half.x + o.half.x + 0.3) {
+                continue;
+            }
+            let (at, side) = if on_it { (o.s, 0.0) } else { e.path.project(o.at) };
             if side.abs() > me.half.x + o.half.x + 0.3 || (o.edge != lane && !(at > 0.0 && at < e.length())) {
                 continue;
             }
@@ -1405,6 +1415,9 @@ impl Street {
             }
         }
         for t in &self.things {
+            if e.path.beyond(t.at, me.half.x + t.half.x + 0.3) {
+                continue;
+            }
             let (at, side) = e.path.project(t.at);
             if side.abs() > me.half.x + t.half.x + 0.3 || at <= 0.0 || at >= e.length() {
                 continue;
@@ -2214,6 +2227,35 @@ mod tests {
     fn thing(kind: Kind, at: Vec2, forward: Vec2) -> Thing {
         let half = if matches!(kind, Kind::Walker | Kind::Player) { Vec2::splat(0.3) } else { Vec2::new(1.0, 2.1) };
         Thing { id: 9, kind, at, forward, half, velocity: Vec2::ZERO, siren: false, on_road: true, light: false, empty: false }
+    }
+    #[test]
+    fn a_body_far_from_the_way_ahead_is_passed_over_and_no_other() {
+        let mut s = street(5);
+        s.populate(Vec2::ZERO, 40, 40, &|_| true);
+        (0..100).for_each(|_| s.step(DT, &[], &[]));
+        // As it was: every stretch measured to the centimetre.
+        let measured = |route: &[Stretch], at: Vec2| {
+            let mut best: Option<(f32, f32)> = None;
+            for &(e, base) in route {
+                let (along, side) = s.graph.edges[e].path.project(at);
+                if side.abs() < 9.0 && best.is_none_or(|b| side.abs() < b.0.abs() - 1e-3) {
+                    best = Some((side, base + along));
+                }
+            }
+            best
+        };
+        let (mut on, mut off) = (0, 0);
+        for (i, c) in s.cars.iter().enumerate() {
+            let route = s.route(i, 95.0);
+            for k in 0..400 {
+                let at = c.at + Vec2::new((k % 20) as f32 - 9.7, (k / 20) as f32 - 9.7) * 7.3;
+                // A body without any size: its edges are its middle.
+                let found = s.span(&route, at, c.forward, Vec2::ZERO).map(|f| (f.left, f.near));
+                assert_eq!(found, measured(&route, at), "{} at {at}", c.id);
+                if found.is_some() { on += 1 } else { off += 1 }
+            }
+        }
+        assert!(on > 200 && off > 200, "{on} on the way, {off} beside it");
     }
     /// The deepest overlap of any two cars that are within reach of each other.
     fn worst(s: &Street) -> (f32, String) {
