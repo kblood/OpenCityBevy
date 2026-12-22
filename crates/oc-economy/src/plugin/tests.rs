@@ -507,7 +507,9 @@ fn life_goes_on_after_both_endings() {
     assert_eq!(g.cash(), 350 + crate::estate::RENT);
     g.run(2.5);
     let [(_, at, Keeper::Player)] = g.craft("kestrel_heli")[..] else { panic!("his helicopter") };
-    g.press(&[Down, Down, Accept]);
+    let rows: Vec<_> = g.res::<Menu>().rows.iter().map(|r| r.text.clone()).collect();
+    assert_eq!(rows, ["Collect the rent", "Rest and save", "Wardrobe", "Lift to the roof"]);
+    g.press(&[Down, Down, Down, Accept]);
     g.run(0.3);
     let here = g.app.world().get::<Body>(g.me).unwrap().at;
     assert!(here.distance(ROOF.0) < 0.1 && here.distance(at) < 12.0, "{here}");
