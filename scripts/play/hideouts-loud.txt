@@ -1,0 +1,69 @@
+# The same two by day, with the alarm.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+give pistol 90
+place -330 -230 -90
+wait 5
+shot motel-gate
+prowl sunray-motel/front_door run
+shot motel-yard
+fire 1.5
+expect alarmed 10
+shot motel-alarm
+prowl sunray-motel/office run
+shot motel-office
+prowl sunray-motel/gate run
+expect ride 45
+face -330 1 -229.5 1
+shot motel-ride
+wait 4
+shot motel-riders
+state
+place 492 20 0
+wait 5
+shot tower-front
+prowl sawgrass-tower/lobby run
+prowl sawgrass-tower/lift_hall run
+shot tower-hall
+fire 1.5
+expect alarmed 10
+shot tower-alarm
+# Down again: the horn in the lobby, and the car.
+prowl sawgrass-tower/lobby run
+face 482.6 3.3 42.7 1
+shot tower-lobby-horn
+prowl sawgrass-tower/front_door run
+face 484 1 8 1
+expect ride 50
+shot tower-ride
+wait 3
+shot tower-riders
+# Up, and they come after by lift.
+prowl sawgrass-tower/lobby run
+prowl sawgrass-tower/lift_hall run
+prowl 497 99.6 41 run
+face 487.6 100.8 44 1
+expect lift 60
+shot tower-helpers
+wait 1.5
+shot tower-helpers-2
+prowl sawgrass-tower/vault run
+shot tower-vault
+prowl sawgrass-tower/signing_room run
+shot tower-signing-room
+prowl sawgrass-tower/roof_stairs run
+shot tower-roof-stairs
+prowl sawgrass-tower/office run
+shot tower-office
+prowl sawgrass-tower/helipad run
+face 300 60 100 1.5
+shot tower-roof-west
+face 496 40 -200 1.5
+shot tower-roof-south
+face 480 101 60 1.5
+shot tower-roof-guards
+frames 10 roof-day
+state

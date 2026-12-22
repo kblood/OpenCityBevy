@@ -1,0 +1,59 @@
+# The motel and the tower by night, past everybody.
+wait 2
+tap backspace 3
+weather clear
+hour 22.5
+guard
+# The motel from the road, then in by the alley.
+place -330 -236 -70
+wait 5
+shot motel-road
+place -375 -205 180
+wait 3
+prowl sunray-motel/back_door
+shot motel-back-door
+prowl sunray-motel/cell
+shot motel-cell
+prowl sunray-motel/office
+face -378 0.8 -216.05 1
+shot motel-office
+prowl sunray-motel/transmitter
+shot motel-transmitter
+state
+# The tower: the lobby is open to everybody.
+place 492 16 0
+wait 5
+shot tower-front
+face 492 100 45 1.5
+shot tower-up
+walk 492 31
+shot tower-lobby
+face 482.6 1.5 42 1
+shot tower-lobby-lift
+state
+# In by the street behind it.
+place 480 91 180
+wait 2
+shot tower-service-door
+prowl sawgrass-tower/service_lift
+wait 0.5
+shot tower-service-lift
+prowl sawgrass-tower/vault
+face 480.1 100.2 44.5 1
+shot tower-vault
+hold e 8
+shot tower-safe-open
+prowl sawgrass-tower/lift_hall
+face 487.6 101 50 1
+shot tower-lift-hall
+prowl sawgrass-tower/roof_stairs
+shot tower-roof-stairs
+prowl sawgrass-tower/last_door
+shot tower-last-door
+prowl sawgrass-tower/helipad
+face 300 60 100 1.5
+shot tower-roof-west
+face 496 40 -200 1.5
+shot tower-roof-south
+frames 8 roof-night
+state

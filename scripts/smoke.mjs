@@ -19,8 +19,8 @@ const option = (name, otherwise) => { const i = args.indexOf(name); return i >= 
 const program = process.platform === 'win32' ? 'OpenCityBevy.exe' : 'OpenCityBevy';
 const exe = resolve(option('--exe', join(process.env.CARGO_TARGET_DIR ?? join(root, 'target'), 'release', program)));
 const out = resolve(option('--out', join(root, 'test-results', 'smoke')));
-const script = option('--play');
-const limit = Number(option('--limit', script ? '900' : '300'));
+const script = option('--play', join(root, 'scripts/play/hideouts-quiet.txt'));
+const limit = Number(option('--limit', '380'));
 if (!existsSync(exe)) { console.error(`smoke: ${exe} is missing; build it first (cargo build --release)`); process.exit(2); }
 
 const report = join(out, 'smoke.json');
@@ -61,17 +61,17 @@ child.on('close', code => {
   further(r.pass && code === 0 ? 0 : code || 1);
 });
 
-function further(result, scripts = ['water.play', 'water-speed.play', 'play/army-speed.txt']) {
+function further(result, scripts = ['play/hideouts-loud.txt']) {
   const [file, ...rest] = scripts;
-  if (own || script || !file) process.exit(result);
+  if (own || !file) process.exit(result);
   const name = basename(file, extname(file));
   const [dir, log] = [join(out, name), join(out, `${name}.log`)];
   mkdirSync(dir, { recursive: true });
   const told = openSync(log, 'w');
-  const game = spawn(exe, ['--play', join(root, 'scripts', file), '--draw', '--out', dir, '--limit', '240', '--size', option('--size', '1920x1080')], {
+  const game = spawn(exe, ['--play', join(root, 'scripts', file), '--draw', '--out', dir, '--limit', '380', '--size', option('--size', '1920x1080')], {
     cwd: root, env, windowsHide: true, stdio: ['ignore', told, told],
   });
-  const timer = stop(game, 280);
+  const timer = stop(game, 410);
   game.on('error', e => { console.error(`smoke: ${e.message}`); process.exit(2); });
   game.on('exit', code => {
     clearTimeout(timer);
