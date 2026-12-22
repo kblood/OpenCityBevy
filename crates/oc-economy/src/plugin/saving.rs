@@ -30,6 +30,10 @@ impl Disk {
     pub(super) fn new(store: Store) -> Disk {
         Disk { store, played: 0.0, missions: BTreeSet::new(), on_mission: false, auto: false, choice: None, gathering: None }
     }
+    /// A new game: nothing played, no mission done, and no save on its way.
+    pub fn reset(&mut self) {
+        *self = Disk::new(self.store.clone());
+    }
     pub(super) fn autosave(&mut self) {
         self.auto = true;
     }

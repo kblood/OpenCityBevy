@@ -134,7 +134,7 @@ fn beam(at: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     let d = at - look.beam.xyz;
     let l = max(length(d), 0.01);
     let cone = smoothstep(0.84, 0.975, dot(d / l, look.beam_dir.xyz));
-    let part = cone * look.beam.w * (0.35 + 0.65 * max(dot(n, -d / l), 0.0)) * clamp(1.0 - l / 48.0, 0.0, 1.0) * 1.25;
+    let part = cone * look.beam.w * (0.35 + 0.65 * max(dot(n, -d / l), 0.0)) * clamp(1.0 - l / 48.0, 0.0, 1.0) * 2.4;
     return vec3<f32>(1.0, 0.95, 0.8) * part;
 }
 

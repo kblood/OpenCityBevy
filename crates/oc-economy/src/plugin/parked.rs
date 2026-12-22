@@ -90,8 +90,10 @@ pub(super) fn park(
         }
         kerbs.decided.insert(i);
         let Some(car) = parking::plan(&SLOTS[i], i, clock.day, clock.hour) else { continue };
-        let free =
-            away > 3.0 && standing.iter().all(|p| p.distance(car.at) > 4.5) && kerbs.clear.iter().all(|(p, r)| p.distance(car.at) > *r);
+        let free = away > 3.0
+            && !blocked(&town, car.at, car.yaw)
+            && standing.iter().all(|p| p.distance(car.at) > 4.5)
+            && kerbs.clear.iter().all(|(p, r)| p.distance(car.at) > *r);
         if !free {
             continue;
         }
@@ -109,6 +111,12 @@ pub(super) fn park(
         standing.push(car.at);
         (count, made) = (count + 1, made + 1);
     }
+}
+
+/// A lamp, a bin or a wall reaches into the parking place.
+fn blocked(town: &Town, at: Vec2, yaw: f32) -> bool {
+    let ground = grounded(town, at).y;
+    town.solids.rect_contact(at, Vec2::new(yaw.sin(), yaw.cos()), Vec2::new(0.9, 2.3), ground + 0.3, ground + 1.4).is_some()
 }
 
 /// A locked door means a broken window, and some cars complain loudly. So they do when somebody drives into them.

@@ -128,7 +128,7 @@ const fn menu(id: &'static str, name: &'static str, keys: &'static str, too: &'s
     Doing { keys_fixed: true, pad_fixed: true, ..act(id, name, MENU, keys, too, pad) }
 }
 
-pub const DOINGS: [Doing; 44] = [
+pub const DOINGS: [Doing; 46] = [
     stick("forward", "Forward", "W", "Up"),
     stick("back", "Backward", "S", "Down"),
     stick("left", "Left", "A", "Left"),
@@ -141,7 +141,7 @@ pub const DOINGS: [Doing; 44] = [
     act("interact", "Use, talk", PLAY, "E", "", "Pad.East"),
     act("aim", "Aim", FOOT, "Mouse.Right", "", "Pad.LT"),
     act("fire", "Fire, hit", FOOT, "Mouse.Left", "", "Pad.RT"),
-    act("reload", "Reload", FOOT, "R", "", "Pad.West"),
+    act("reload", "Reload", PLAY, "R", "", "Pad.West"),
     act("melee", "Punch, swing", FOOT, "V", "", "Pad.R3"),
     act("block", "Block", FOOT, "B", "", "Pad.RB"),
     act("next-weapon", "Next weapon", FOOT, "Wheel.Down", "", "Pad.Right"),
@@ -154,6 +154,8 @@ pub const DOINGS: [Doing; 44] = [
     act("radio", "Next station", CAR, "Period", "", "Pad.Right"),
     act("car-aim", "Aim from car", CAR, "Mouse.Right", "", "Pad.LB"),
     act("car-fire", "Fire from car", CAR, "Mouse.Left", "", "Pad.RB"),
+    act("car-weapon", "Next weapon in car", CAR, "Wheel.Down", "", "Pad.Left"),
+    act("car-last-weapon", "Last weapon in car", CAR, "Wheel.Up", "", ""),
     act("phone", "Phone", PLAY, "T", "", "Pad.Up"),
     act("map", "Map", ALL, "M", "", "Pad.Select"),
     Doing { pad_fixed: true, ..act("pause", "Pause", ALL, "P", "Escape", "Pad.Start") },
