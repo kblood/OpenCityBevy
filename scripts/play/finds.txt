@@ -16,7 +16,7 @@ reads 5 talk to odile
 tap e
 reads 5 you heard one
 shot 02-story
-wait 26
+wait 29
 tap e
 reads 6 metres
 shot 03-hint

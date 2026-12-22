@@ -133,10 +133,10 @@ fn leap(k: usize, speed: f32, bike: bool, change: impl Fn(f32, &mut Sample)) -> 
 
 #[test]
 fn a_clean_jump_is_measured() {
-    for k in 0..RAMPS.len() {
+    for (k, r) in RAMPS.iter().enumerate() {
         let news = leap(k, 20.0, false, |_, _| ());
-        let [jumps::News::Launch { show: true, .. }, jumps::News::Clean(j)] = news[..] else { panic!("{}: {news:?}", RAMPS[k].name) };
-        assert!(j.ramp == k && (18.0..30.0).contains(&j.far) && j.high > RAMPS[k].high && j.turns == 0.0, "{j:?}");
+        let [jumps::News::Launch { show: true, .. }, jumps::News::Clean(j)] = news[..] else { panic!("{}: {news:?}", r.name) };
+        assert!(j.ramp == k && (18.0..30.0).contains(&j.far) && j.high > r.high && j.turns == 0.0, "{j:?}");
     }
     let news = leap(0, 20.0, false, |t, s| s.yaw += (t * 4.0).min(PI));
     let Some(jumps::News::Clean(j)) = news.last() else { panic!("backwards is fine: {news:?}") };

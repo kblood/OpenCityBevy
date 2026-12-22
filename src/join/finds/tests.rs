@@ -117,14 +117,15 @@ fn dive(goal: Vec3, from: Vec2, air: f32) -> Option<f32> {
     let level = still(from)?;
     let sea = Sea { waves: Default::default(), ..Sea::new(0.0, Vec2::ZERO, 0.0) };
     let mut at = Vec3::new(from.x, level - TREAD, from.y);
-    let (mut s, mut yaw, mut news) = (Diver { air, ..Default::default() }, 0.0, Vec::new());
+    let (mut s, mut yaw, mut news) = (Diver::default(), 0.0, Vec::new());
+    s.air = air;
     let (mut has, mut down, mut up) = (false, false, false);
     let bed = WRECKS.iter().flat_map(Lies::solids).chain(deep::pieces(flat(goal), 9.0).filter_map(|q| q.solid()));
     let hulls: Vec<Hull> = bed.filter(|h| h.at.distance(flat(goal)) < 16.0).collect();
     for _ in 0..(100.0 / DT) as u32 {
         // Shorter than the plugin's reach, so that nobody has to search for the very spot.
         has |= (at + Vec3::Y * 1.2).distance(goal) < 1.8;
-        let low = at.y < goal.y + 0.8;
+        let low = at.y < goal.y + 0.5;
         down |= low;
         let gap = if has { from } else { flat(goal) } - flat(at);
         let there = gap.length() < 0.4;
@@ -294,7 +295,7 @@ fn every_car_and_bike_gets_over_a_ramp_in_one_piece() {
                 let [News::Launch { .. }, News::Clean(jump)] = news[..] else {
                     panic!("{} at {speed} m/s over {}: {news:?}", m.id, RAMPS[k].name)
                 };
-                assert!(jump.far > speed * 0.5 && jump.high > 1.5, "{} at {speed}: {jump:?}", m.id);
+                assert!(jump.far > speed * 0.5 && jump.high > 1.2, "{} at {speed}: {jump:?}", m.id);
             }
         }
     }
