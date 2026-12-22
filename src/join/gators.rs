@@ -73,7 +73,7 @@ mod tests {
         outland::{DECK, ROAD, ROAD_HALF, TRACK, TRACK_HALF, nearest_on},
     };
     use oc_gators::{
-        mind::{Does, Gator},
+        mind::{Does, Gator, strikes},
         pack::{Models, Pack},
         places::{BERTH, DENS, FIRST, Kind, MAUD, Part, SITES, boards, dry_spot, lets_go, nest},
         wants::{Hero, Senses, Told},
@@ -131,9 +131,9 @@ mod tests {
                 let home = pack.get(id).unwrap_or_else(|| panic!("den {i} is empty")).home;
                 let new = Gator::new(id, d.kind, d.part, d.length, home, false, &mut pack.luck);
                 *pack.get_mut(id).unwrap() = new;
-                // Somebody runs away from behind it, that way.
+                // Somebody stands within its reach, behind it, and then runs that way.
                 let way = Vec2::from_angle(side).rotate((flat(home.bank) - home.water).normalize());
-                let (mut p, mut ran, mut back) = (flat(home.bank) + way * 3.2, false, false);
+                let (mut p, mut ran, mut back) = (flat(home.bank) + way * (strikes(d.length, d.part) - 0.3), false, false);
                 for _ in 0..(90.0 / STEP) as usize {
                     let does = pack.get(id).unwrap().does;
                     if does == Does::Lunges {
