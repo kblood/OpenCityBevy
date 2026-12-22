@@ -19,7 +19,10 @@ use crate::{
 use bevy::{ecs::system::SystemParam, prelude::*, tasks::AsyncComputeTaskPool};
 use oc_city::collide::World as Solids;
 use oc_contract::*;
-use std::sync::{Arc, OnceLock};
+use std::{
+    collections::HashMap,
+    sync::{Arc, OnceLock},
+};
 
 /// The owner of our people and cars.
 pub(crate) const US: &str = "hideouts";
@@ -44,6 +47,24 @@ impl Plugin for HideoutsPlugin {
         app.add_systems(Update, hands::burden.after(Phase::Think).before(Phase::Move));
         let react = (news::falls, news::cars, news::missions, news::saves, news::tell).chain();
         app.add_systems(Update, react.in_set(Phase::React).run_if(resource_exists::<Town>));
+    }
+}
+
+/// The ground of hideouts, found out beforehand, by their ids. For machines where doing it in the game stops everything for
+/// seconds: insert it before the city is there. What is missing here is found out as always.
+#[derive(Resource, Default)]
+pub struct Walks(pub HashMap<String, Arc<OnceLock<Nav>>>);
+impl Walks {
+    /// Of all hideouts whose walls stand.
+    pub fn find(world: &Solids) -> Vec<(&'static str, Nav)> {
+        let there = LAYOUTS.iter().filter(|l| built(world, l));
+        there
+            .map(|l| {
+                let mut nav = Nav::new(l, world);
+                nav.grow(world, usize::MAX);
+                (l.id, nav)
+            })
+            .collect()
     }
 }
 
@@ -168,6 +189,7 @@ type Me = (Entity, &'static Body, Option<&'static Seated>, Has<Dead>);
 #[derive(SystemParam)]
 pub(crate) struct Around<'w, 's> {
     town: Res<'w, Town>,
+    walks: Option<Res<'w, Walks>>,
     smokes: Res<'w, Smokes>,
     clock: Res<'w, Clock>,
     weather: Option<Res<'w, Weather>>,
@@ -352,14 +374,18 @@ fn tend(mut gangs: ResMut<Gangs>, a: Around, mut out: Out) {
         let away = l.away(body.at);
         let inside = l.holds(body.at, 0.0) && !dead;
         if site.nav.is_none() && away < NEAR.0 && built(a.solids(), l) {
-            let (nav, world) = (Arc::new(OnceLock::new()), a.town.solids.clone());
-            site.nav = Some(nav.clone());
-            let work = async move {
-                let mut n = Nav::new(l, &world);
-                n.grow(&world, usize::MAX);
-                drop(nav.set(n));
-            };
-            AsyncComputeTaskPool::get().spawn(work).detach();
+            if let Some(known) = a.walks.as_ref().and_then(|w| w.0.get(l.id)) {
+                site.nav = Some(known.clone());
+            } else {
+                let (nav, world) = (Arc::new(OnceLock::new()), a.town.solids.clone());
+                site.nav = Some(nav.clone());
+                let work = async move {
+                    let mut n = Nav::new(l, &world);
+                    n.grow(&world, usize::MAX);
+                    drop(nav.set(n));
+                };
+                AsyncComputeTaskPool::get().spawn(work).detach();
+            }
         }
         if site.squad.is_none() && away < NEAR.1 && site.nav().is_some() {
             site.muster(i, &mut g.ledger, now, &mut out);

@@ -21,6 +21,12 @@ const DROP: f32 = 3.05;
 /// How far outside the fence it goes.
 const MARGIN: f32 = 7.0;
 
+/// The cells around one.
+const SIDES: [(i32, i32); 8] = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)];
+/// Packed: the bytes of a place, and what marks a step that is not to a neighbour.
+const PLACE: usize = 17;
+const FAR: u8 = 0xF0;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Move {
     Walk,
@@ -134,7 +140,7 @@ impl Nav {
             let i = self.grown;
             self.grown += 1;
             let (from, cell) = (self.nodes[i].at, self.nodes[i].cell);
-            for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)] {
+            for (dx, dz) in SIDES {
                 let to = (cell.0 + dx, cell.1 + dz);
                 if to.0 < 0 || to.1 < 0 || to.0 >= self.size.0 || to.1 >= self.size.1 {
                     continue;
@@ -171,6 +177,90 @@ impl Nav {
             }
         }
         (0..part.len() as u32).map(|n| root(&mut part, n)).collect()
+    }
+
+    /// All of it in a few bytes a place, for [`Nav::unpack`]: slow machines read it instead of finding it out.
+    pub fn pack(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        for v in [self.corner.x, self.corner.y, self.low, self.high] {
+            out.extend(v.to_le_bytes());
+        }
+        for v in [self.size.0 as u32, self.size.1 as u32, self.nodes.len() as u32] {
+            out.extend(v.to_le_bytes());
+        }
+        for n in &self.nodes {
+            for v in n.at.to_array() {
+                out.extend(v.to_le_bytes());
+            }
+            out.extend((n.cell.0 as u16).to_le_bytes());
+            out.extend((n.cell.1 as u16).to_le_bytes());
+            out.push(n.next.len() as u8);
+        }
+        for n in &self.nodes {
+            for &(to, step) in &n.next {
+                let cell = self.nodes[to as usize].cell;
+                let side = SIDES.iter().position(|s| (n.cell.0 + s.0, n.cell.1 + s.1) == cell);
+                let nth = self.cells[&cell].iter().position(|m| *m == to).filter(|n| *n < 15);
+                match (side, nth, step) {
+                    (Some(side), Some(nth), Move::Walk | Move::Climb) => {
+                        out.push((nth << 4) as u8 | ((step == Move::Climb) as u8) << 3 | side as u8);
+                    }
+                    // Anything else in full, after a byte that no neighbour has: the sixteenth floor of a cell.
+                    _ => {
+                        out.push(FAR | step as u8);
+                        out.extend(to.to_le_bytes());
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// `None` if the bytes are not from [`Nav::pack`].
+    pub fn unpack(mut bytes: &[u8]) -> Option<Nav> {
+        fn four(b: &mut &[u8]) -> Option<[u8; 4]> {
+            let (a, rest) = b.split_first_chunk()?;
+            *b = rest;
+            Some(*a)
+        }
+        let b = &mut bytes;
+        let mut float = || four(b).map(f32::from_le_bytes);
+        let (corner, low, high) = (Vec2::new(float()?, float()?), float()?, float()?);
+        let mut number = || four(b).map(u32::from_le_bytes);
+        let (size, count) = ((number()? as i32, number()? as i32), number()? as usize);
+        let mut nav = Nav { nodes: Vec::new(), corner, low, high, size, cells: HashMap::new(), grown: count, part: Vec::new() };
+        let (places, mut steps) = b.split_at_checked(count.checked_mul(PLACE)?)?;
+        nav.nodes.reserve_exact(count);
+        for (i, p) in places.chunks_exact(PLACE).enumerate() {
+            let float = |k: usize| f32::from_le_bytes([p[k], p[k + 1], p[k + 2], p[k + 3]]);
+            let cell = (u16::from_le_bytes([p[12], p[13]]) as i32, u16::from_le_bytes([p[14], p[15]]) as i32);
+            nav.cells.entry(cell).or_default().push(i as u32);
+            nav.nodes.push(Node { at: Vec3::new(float(0), float(4), float(8)), next: Vec::with_capacity(p[16] as usize), cell });
+        }
+        for (i, p) in places.chunks_exact(PLACE).enumerate() {
+            let cell = nav.nodes[i].cell;
+            for _ in 0..p[16] {
+                let (&step, rest) = steps.split_first()?;
+                steps = rest;
+                let next = if step & FAR == FAR {
+                    let to = u32::from_le_bytes(four(&mut steps)?);
+                    (to, [Move::Walk, Move::Climb, Move::Lift][(step & 3).min(2) as usize])
+                } else {
+                    let side = SIDES[(step & 7) as usize];
+                    let to = *nav.cells.get(&(cell.0 + side.0, cell.1 + side.1))?.get((step >> 4) as usize)?;
+                    (to, if step & 8 != 0 { Move::Climb } else { Move::Walk })
+                };
+                if next.0 as usize >= count {
+                    return None;
+                }
+                nav.nodes[i].next.push(next);
+            }
+        }
+        if !steps.is_empty() {
+            return None;
+        }
+        nav.part = nav.parts();
+        Some(nav)
     }
 
     pub fn nearest(&self, at: Vec3, within: f32) -> Option<u32> {
