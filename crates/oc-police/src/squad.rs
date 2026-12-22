@@ -2,7 +2,7 @@
 //! it goes through, and uses smoke.
 
 use crate::{ahead, right, yaw_of};
-use glam::Vec2;
+use glam::{Vec2, Vec3};
 use std::collections::VecDeque;
 
 pub const FROM_STARS: u8 = 4;
@@ -15,6 +15,9 @@ const SMOKE_AGAIN: f64 = 18.0;
 pub const FUSE: f64 = 1.3;
 pub const LASTS: f64 = 13.0;
 pub const SIZE: f32 = 4.2;
+/// Seconds between two puffs of a cloud, and how many of them it begins with.
+pub const PUFFS: f64 = 0.06;
+pub const AT_ONCE: u32 = 24;
 /// Only against somebody armed, and at such a distance.
 const RANGE: std::ops::RangeInclusive<f32> = 13.0..=34.0;
 
@@ -90,6 +93,12 @@ impl Drill {
     }
 }
 
+/// Where the puff with this number comes out of a cloud of this size: evenly over the ground, and up to above a head.
+pub fn puff(n: u32, size: f32) -> Vec3 {
+    let off = ahead(n as f32 * 2.4) * size * 0.8 * ((n * 11 % 30) as f32 / 30.0).sqrt();
+    Vec3::new(off.x, 0.3 + (n * 3 % 10) as f32 / 10.0 * size * 0.35, off.y)
+}
+
 /// Whether the team throws smoke before it crosses open ground.
 pub fn smokes(left: u8, last: Option<f64>, now: f64, distance: f32, armed: bool, sees: bool) -> bool {
     left > 0 && armed && sees && RANGE.contains(&distance) && last.is_none_or(|t| now - t > SMOKE_AGAIN)
@@ -129,6 +138,20 @@ mod tests {
         assert_eq!(enter.step(Some(1), true, true, 19.0), Drill::Inside);
         assert_eq!(Drill::Inside.step(None, false, false, 20.0), Drill::Line, "the suspect was seen elsewhere");
         assert!(matches!(stack.step(Some(1), false, false, 23.0), Drill::Ready { .. }), "not for ever");
+    }
+
+    #[test]
+    fn no_line_through_the_smoke_misses_all_its_puffs() {
+        // Two seconds of it are always in the air. A puff is a good metre wide when it is grown, and has risen a little by then.
+        for first in [0, 17, 100, 133] {
+            let puffs: Vec<Vec3> = (first..first + 30).map(|n| puff(n, SIZE) + Vec3::Y * 0.4).collect();
+            for i in 0..300 {
+                let (way, high) = (ahead((i / 25) as f32 * 0.262), if i % 2 == 0 { 1.2 } else { 1.6 });
+                let off = ((i % 25) as f32 - 12.0) / 12.0 * SIZE * 0.7;
+                let near = puffs.iter().map(|p| (Vec2::new(p.x, p.z).dot(way) - off).hypot(p.y - high)).fold(f32::INFINITY, f32::min);
+                assert!(near < 1.2, "{near} beside a line {off} from the middle");
+            }
+        }
     }
 
     #[test]

@@ -4,7 +4,7 @@ use super::{Arrest, Aside, CarSeen, Cop, Duty, Mark, Out, POLICE, Police, Unit, 
 use crate::{
     Plan, ahead,
     crimes::Offence,
-    fire, flat, force, nav,
+    fire, flat, force, hide, nav,
     officer::{self, Cuffs, Sense, Struggle},
     perch::{CLIMBS, SCENE, Step, UP},
     places::REACH,
@@ -37,16 +37,27 @@ const LOOK_AGAIN: f64 = 0.7;
 const ASIDE: f64 = 3.0;
 /// They look for a new place once the suspect is this far from where they were.
 const MOVED: f32 = 8.0;
+/// Officers this near go to the place where the suspect was seen to hide.
+const SEEKS: f32 = 60.0;
 /// The cuffs hold somebody this near.
 const HOLDS: f32 = 2.2;
 /// Below somebody out of reach: they stand back between these, best at the last, and this far from each other.
 const RING: (f32, f32, f32) = (3.5, 6.0, 4.5);
 const ABREAST: f32 = 2.0;
+/// So many go right up to somebody they arrest. The others stop this near, and step back when they are nearer than the second.
+const HANDS_ON: usize = 2;
+const CROWD: (f32, f32) = (3.5, 2.4);
+/// Officers who stand leave each other and the dog this much room.
+const ROOM: f32 = 1.5;
 /// No second try with the cuffs for this long after one failed.
 const REGRAB: f64 = 3.0;
 /// After the hospital or the station, before the police say or offer anything again.
 const QUIET: f64 = 3.0;
 const CASE_CUFFS: f64 = 3.0;
+/// A criminal who has not fired gives up so long after the first officer in sight came this near.
+const HEEDS: (f32, f64) = (18.0, 3.0);
+/// So far away the player hears what officers call to somebody else.
+const EARSHOT: f32 = 30.0;
 /// Seconds without an answer to `Cuffed` before the police finish it themselves.
 pub const ALONE: f64 = 10.0;
 
@@ -89,6 +100,12 @@ pub fn act(
     let mut plans = PLANS;
     p.asides = cops.iter().filter_map(|c| Some((c.0, c.2.aside?.to))).collect();
     let outlines = outlines(&p.cars);
+    seekers(
+        p,
+        cops.iter().filter(|c| c.5.is_none() && now >= c.2.down_until && c.2.post.is_none()).map(|c| (c.2, flat(c.1.at))),
+        &units,
+        now,
+    );
     perched(p, &mut out, cops.iter().filter(|c| c.5.is_none() && now >= c.2.down_until).map(|c| (c.0, c.1.at)).collect(), now);
     for (me, body, mut cop, mut walk, mut act, seated) in &mut cops {
         let cop = &mut *cop;
@@ -166,6 +183,52 @@ pub fn act(
             continue;
         };
         engage(p, &town.solids, &outlines, me, body, cop, &mut walk, &mut act, &mut out, now, dt, &mut plans, &t);
+    }
+}
+
+/// The two nearest of the officers on foot who are after the player go where somebody saw the player hide.
+fn seekers<'a>(p: &mut Police, on_foot: impl Iterator<Item = (&'a Cop, Vec2)>, units: &Query<&Unit>, now: f64) {
+    p.hiding.seekers = [0; 2];
+    let Some(spot) = p.hiding.spot(p.level.last_known(), now) else { return };
+    // Whoever has no car any more is after the player too.
+    let free = |unit: Entity| units.get(unit).ok().is_none_or(|u| u.duty == Duty::Lost || u.duty == Duty::Respond && u.out);
+    let far = on_foot.filter(|(cop, _)| free(cop.unit)).map(|(cop, at)| (at.distance(flat(spot.at)), cop.number));
+    let mut near: Vec<(f32, u32)> = far.filter(|c| c.0 < SEEKS).collect();
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for (seeker, (_, number)) in p.hiding.seekers.iter_mut().zip(near) {
+        *seeker = number;
+    }
+}
+
+/// Goes to that place, in at the door if it is in a house, and looks round there.
+fn seek(
+    hiding: &mut hide::Hiding,
+    spot: &hide::Spot,
+    solids: &Solids,
+    cars: &[Plan],
+    body: &Body,
+    cop: &mut Cop,
+    walk: &mut Walk,
+    now: f64,
+    dt: f32,
+    plans: &mut u32,
+) {
+    let (at, place) = (flat(body.at), flat(spot.at));
+    // What they looked for before does not matter any more.
+    cop.goal = None;
+    let inside = spot.house.filter(|h| h.holds(at));
+    let near = at.distance(place) < hide::THERE && (spot.house.is_none() || inside.is_some());
+    hiding.reached |= near;
+    let to = match inside.filter(|_| hiding.reached).map(|h| h.corner(cop.number, now)) {
+        Some(corner) if nav::stands(solids, body.at.y, corner, cars) => corner,
+        // There is something in that corner.
+        Some(_) => at,
+        None if near => at,
+        None => hide::way_in(at, spot, |q| nav::clear(solids, body.at, q, cars)),
+    };
+    let speed = if inside.is_some() { officer::SEARCH_WALK } else { officer::RUN };
+    if go(solids, cars, body, cop, walk, to, speed, now, dt, plans) {
+        *walk = Walk { face: Some(glance(body.yaw, now, cop.number)), ..Walk::default() };
     }
 }
 
@@ -248,7 +311,11 @@ fn criminal(p: &mut Police, solids: &Solids, body: &Body, who: Entity, now: f64)
     } else if now - case.seen_at > 3.0 {
         return None;
     }
-    let fighting = now - case.shot_at < 5.0;
+    // They run about as fast as the officers: it would never end.
+    if sees && there.car.is_none() && case.shot_at == f64::NEG_INFINITY && body.at.distance(there.at) < HEEDS.0 {
+        case.gave_up |= now - *case.ordered.get_or_insert(now) > HEEDS.1;
+    }
+    let (fighting, gave_up) = (now - case.shot_at < 5.0, case.gave_up);
     // An armed criminal is met like somebody with three stars once they shoot.
     let stars = if fighting {
         3
@@ -258,7 +325,7 @@ fn criminal(p: &mut Police, solids: &Solids, body: &Body, who: Entity, now: f64)
         1
     };
     let (velocity, ride, armed) = (there.velocity, there.car, case.armed && fighting);
-    Some(Target { who, at: there.at, velocity, car, ride, sees, armed, aiming: false, fighting, gave_up: false, stars, hostile: false })
+    Some(Target { who, at: there.at, velocity, car, ride, sees, armed, aiming: false, fighting, gave_up, stars, hostile: false })
 }
 
 /// Walks to `to` and says whether it is there.
@@ -337,6 +404,12 @@ fn search(
             let to = p.block.as_ref().map(|b| b.plan.yaw + std::f32::consts::PI);
             *walk = Walk { face: to, ..Walk::default() };
         }
+        return;
+    }
+    if p.hiding.after(cop.number)
+        && let Some(spot) = p.hiding.spot(p.level.last_known(), now)
+    {
+        seek(&mut p.hiding, &spot, solids, cars, body, cop, walk, now, dt, plans);
         return;
     }
     let middle = match unit.map(|u| u.duty) {
@@ -501,7 +574,15 @@ fn engage(
         gave_up: t.gave_up,
     };
     let plan = cop.brain.think(&sense);
-    if let Some(line) = plan.shout
+    if let Some(case) = p.cases.iter_mut().find(|c| c.who == t.who) {
+        // Each thing once, and only for a player who stands near.
+        if let Some(line) = plan.shout.filter(|l| *l != case.told) {
+            case.told = line;
+            if p.mark.as_ref().is_some_and(|m| m.at.distance(body.at) < EARSHOT) {
+                out.order_crook(line);
+            }
+        }
+    } else if let Some(line) = plan.shout
         && now >= p.next_shout
     {
         p.next_shout = now + SHOUT_GAP;
@@ -521,6 +602,15 @@ fn engage(
     };
     if plan.aim || distance < 10.0 && sees {
         walk.face = Some(to_target);
+    }
+    if (plan.grab || plan.close_to == Some(0.0)) && distance < CROWD.0 && crowded(p, me, body.at, t) {
+        let off = at - there;
+        if off.length() < CROWD.1 {
+            (walk.way, walk.speed) = (off.normalize_or(Vec2::Y), 1.2);
+        } else {
+            apart(p, me, at, walk);
+        }
+        return;
     }
     // The cuffs would not hold somebody that much higher up.
     if plan.grab && (t.car.is_some() || body.at.distance(t.at) < HOLDS) {
@@ -634,10 +724,23 @@ fn finish(
     walk.face = face;
 }
 
-/// Standing officers do not stand in each other.
+/// Whether enough others already have their hands on the suspect on foot. With the dog there one is enough.
+fn crowded(p: &Police, me: Entity, at: Vec3, t: &Target) -> bool {
+    let hunted = p.mark.as_ref().is_some_and(|m| m.who == t.who);
+    if !hunted || t.car.is_some() || p.perch.now() != Step::Order || p.arrest.is_some_and(|a| a.by == me) {
+        return false;
+    }
+    let most = if p.arrest.is_some() || p.tactics.dog.holds() { 1 } else { HANDS_ON };
+    let reach = at.distance(t.at).min(HOLDS);
+    let others = p.folk.iter().filter(|f| f.who != me && f.role == Role::Officer && !f.dead && f.car.is_none());
+    others.filter(|f| f.at.distance(t.at) < reach).count() >= most
+}
+
+/// Standing officers do not stand in each other, nor in the dog.
 fn apart(p: &Police, me: Entity, at: Vec2, walk: &mut Walk) {
     let others = p.folk.iter().filter(|f| f.who != me && f.role == Role::Officer && !f.dead && f.car.is_none());
-    let push: Vec2 = others.map(|f| at - flat(f.at)).filter(|d| d.length() < 1.4).map(|d| d.normalize_or(Vec2::X)).sum();
+    let near = others.map(|f| flat(f.at)).chain(p.tactics.dog.at()).map(|q| at - q).filter(|d| d.length() < ROOM);
+    let push: Vec2 = near.map(|d| d.normalize_or(Vec2::X)).sum();
     if push.length() > 0.1 {
         (walk.way, walk.speed) = (push.normalize(), 1.2);
     }
@@ -772,8 +875,8 @@ pub fn cuff(
 #[derive(Component)]
 pub struct Prisoner(&'static str);
 
-/// Takes over the criminals who are being cuffed. They stand still, and are gone once nobody looks. Whoever gets loose goes back
-/// to the system they came from.
+/// Takes over the criminals who gave up or are being cuffed. They stand still, and are gone once nobody looks. Whoever gets loose
+/// goes back to the system they came from.
 pub fn prisoners(
     mut commands: Commands,
     view: Option<Res<View>>,
@@ -786,7 +889,7 @@ pub fn prisoners(
     let (eye, forward) = view.map_or((here, Vec3::Z), |v| (v.eye, v.forward));
     for (who, body, mut walk, mut act, owner, dead, prisoner) in &mut people {
         let jailed = p.jailed.contains(&who);
-        let held = jailed || p.cases.iter().any(|c| c.who == who && c.cuffs.is_some());
+        let held = jailed || p.cases.iter().any(|c| c.who == who && (c.gave_up || c.cuffs.is_some()));
         let Some(prisoner) = prisoner else {
             if held && !dead {
                 release.write(Release { entity: who, to: POLICE });

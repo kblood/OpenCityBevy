@@ -1,6 +1,6 @@
 //! What is going on in the streets: who lies there, what burns, what stands in the way, who phones, and where it is dangerous.
 
-use super::{CarSeen, Fallen, Folk, Out, PEOPLE, POLICE, RESCUE, Rescue, Standing, VEHICLES, line};
+use super::{CarSeen, Fallen, Folk, Out, RESCUE, Rescue, Standing, VEHICLES, line};
 use crate::{
     Plan,
     calls::{Need, Passer},
@@ -111,9 +111,9 @@ pub fn notice(
     danger.step(now, |at| folk.iter().any(|f| f.role == Role::Officer && !f.dead && flat(f.at).distance(at) < 25.0));
     // The picture of everybody may be a moment older than the news of a death.
     fallen.retain(|who, f| now - f.since < 2.0 || folk.iter().any(|f| f.who == *who && f.dead));
-    for f in folk.iter().filter(|f| f.dead && f.car.is_none() && !f.player && f.role != Role::Story && near(flat(f.at))) {
+    for f in folk.iter().filter(|f| f.dead && f.in_reach(cars) && !f.player && f.role != Role::Story && near(flat(f.at))) {
         fallen.entry(f.who).or_insert(Fallen { cause: Cause::Shot, since: now });
-        if matches!(f.owner, PEOPLE | POLICE | RESCUE) {
+        if f.anyones() {
             calls.there(f.who.to_bits(), Need::Medic, f.at, now);
         }
     }

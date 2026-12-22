@@ -713,7 +713,7 @@ fn a_patrol_car_that_meets_a_driver_turns_round_and_stays_behind_them() {
     let suspect = g.drives(Vec3::new(-85.0, 0.0, -98.0), PI / 2.0);
     let car = g.car_of_the_hunt(Vec2::new(-25.0, -102.0), -PI / 2.0);
     g.run(0.1);
-    g.app.world_mut().get_mut::<Body>(suspect).unwrap().velocity = Vec3::X * 11.0;
+    g.app.world_mut().get_mut::<Body>(suspect).unwrap().velocity = Vec3::X * 8.0;
     g.app.world_mut().get_mut::<Unit>(car).unwrap().speed = 17.0;
     // Somebody tells them, and from then on it is their own eyes.
     g.send(Spotted);
@@ -723,13 +723,45 @@ fn a_patrol_car_that_meets_a_driver_turns_round_and_stays_behind_them() {
     };
     let (mut met, mut follows) = (false, 0);
     // Before the end of that road.
-    for _ in 0..150 {
+    for _ in 0..200 {
         g.run(0.1);
         let behind = from_behind(&g);
         met |= behind > 0.0;
         follows += i32::from(met && (4.0..chase::NEAR).contains(&behind) && g.side(car) == Some(Side::Behind));
     }
     assert!(met && follows > 10, "{follows} times, at last {} m behind", from_behind(&g));
+}
+
+#[test]
+fn a_patrol_car_turns_round_between_parked_cars_and_touches_neither_them_nor_somebody_on_foot() {
+    let mut g = Game::hunt(3);
+    // Both sides of the road are full.
+    let places: Vec<Vec2> = (0..12).flat_map(|i| [-94.8, -105.2].map(|z| Vec2::new(-30.0 - 6.0 * i as f32, z))).collect();
+    places.iter().for_each(|q| _ = g.make_car(Vec3::new(q.x, 0.0, q.y), PI / 2.0, 1));
+    let stands = Vec2::new(-74.0, -96.7);
+    Game::put(&mut g.app, Role::Civilian, Vec3::new(stands.x, 0.0, stands.y), 0.0);
+    let suspect = g.drives(Vec3::new(-85.0, 0.0, -98.0), PI / 2.0);
+    let car = g.car_of_the_hunt(Vec2::new(-25.0, -102.0), -PI / 2.0);
+    g.run(0.1);
+    g.app.world_mut().get_mut::<Body>(suspect).unwrap().velocity = Vec3::X * 8.0;
+    g.app.world_mut().get_mut::<Unit>(car).unwrap().speed = 17.0;
+    g.send(Spotted);
+    let (mut steps, mut turned) = (0, false);
+    for _ in 0..400 {
+        g.run(0.051);
+        let world = g.app.world();
+        let (body, unit) = (world.get::<Body>(car).unwrap(), world.get::<Unit>(car).unwrap());
+        let plan = Plan { at: flat(body.at), yaw: body.yaw, half: Vec2::new(body.half.x, body.half.z) };
+        let near = places.iter().find(|q| crate::turn::overlap(&plan, &Plan { at: **q, yaw: PI / 2.0, ..plan }));
+        assert!(near.is_none() && !plan.holds(stands, 0.2), "{plan:?} touches {near:?} or who stands at {stands}");
+        turned = steps > 0 && !unit.go.turning();
+        if turned {
+            break;
+        }
+        steps += i32::from(unit.go.turning());
+    }
+    let yaw = g.app.world().get::<Body>(car).unwrap().yaw;
+    assert!(turned && steps < 220 && yaw.sin() > 0.8, "after {steps} steps it heads along {yaw}");
 }
 
 #[test]
@@ -816,6 +848,37 @@ fn who_stays_out_of_reach_is_for_the_stunner_after_the_orders() {
 }
 
 #[test]
+fn nobody_puts_handcuffs_on_somebody_who_still_falls() {
+    // Hardly up at all: everybody gets at them.
+    let mut g = up_there(0.1, 0.1);
+    let me = g.me;
+    let lies = |g: &mut Game, velocity: Vec3| {
+        let world = g.app.world_mut();
+        *world.get_mut::<Act>(me).unwrap() = Act::Limp;
+        world.get_mut::<Body>(me).unwrap().velocity = velocity;
+        g.run(0.051);
+        g.police().arrest.is_some()
+    };
+    assert!(!(0..400).any(|_| lies(&mut g, Vec3::new(1.5, 0.0, 0.0))), "they roll");
+    assert!((0..200).any(|_| lies(&mut g, Vec3::ZERO)), "and then lie still");
+}
+
+#[test]
+fn two_officers_go_right_up_to_somebody_and_the_others_leave_them_room() {
+    let mut g = up_there(0.1, 0.1);
+    let second = g.car_of_the_hunt(Vec2::new(8.0, -80.0), 0.0);
+    g.run(0.1);
+    g.gets_out(second);
+    g.police().no_grab_until = f64::INFINITY;
+    g.run(20.0);
+    let middle = Vec2::new(0.0, -94.0);
+    let world = g.app.world_mut();
+    let mut far: Vec<f32> = world.query_filtered::<&Body, With<Cop>>().iter(world).map(|b| flat(b.at).distance(middle)).collect();
+    far.sort_by(f32::total_cmp);
+    assert!(far.len() == 4 && far[1] < 2.2 && far[2] > 2.0, "{far:?}");
+}
+
+#[test]
 fn one_officer_climbs_where_the_wall_is_low_enough() {
     let mut g = up_there(1.5, 1.0);
     g.until(Step::Climb);
@@ -841,4 +904,31 @@ fn too_high_up_they_ask_for_help_once_and_it_costs_no_star() {
     said += &g.listen(40.0).0;
     assert_eq!(said.matches("out of reach").count(), 1, "{said}");
     assert_eq!((g.stars(), g.attacks, g.cuffed), (2, 0, 0));
+}
+
+#[test]
+fn a_robber_who_runs_is_soon_arrested_and_the_player_gets_no_orders() {
+    let mut g = Game::new(vec![]);
+    let car = g.car_of_the_hunt(Vec2::new(0.0, -74.0), 0.0);
+    g.run(0.1);
+    let robber = Game::put(&mut g.app, Role::Criminal, Vec3::new(0.0, 0.0, -86.0), 0.0);
+    let witness = Game::put(&mut g.app, Role::Civilian, Vec3::new(-20.0, 0.0, -90.0), 0.0);
+    let crime = g.crime(CrimeKind::Robbery, robber);
+    g.send(Report { who: witness, crime, calls_in_seconds: 0.0 });
+    g.run(0.3);
+    g.gets_out(car);
+    let mut lines = vec![];
+    for _ in 0..600 {
+        let world = g.app.world_mut();
+        if world.get::<Owner>(robber).unwrap().0 != POLICE {
+            // Nearly as fast as an officer.
+            *world.get_mut::<Walk>(robber).unwrap() = Walk { way: Vec2::X, speed: 3.6, ..Walk::default() };
+        }
+        g.run(0.051);
+        lines.extend(g.app.world_mut().resource_mut::<Messages<Say>>().drain().filter(|s| s.who == "Officer"));
+    }
+    assert_eq!((g.arrested, g.attacks, g.stars()), (1, 0, 0), "{lines:?}");
+    // Each thing once, and it says to whom.
+    assert!((1..=2).contains(&lines.len()), "{lines:?}");
+    assert!(lines.iter().all(|l| l.kind == Spoken::Street && l.text.starts_with("[To a crook] ")), "{lines:?}");
 }

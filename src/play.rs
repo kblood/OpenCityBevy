@@ -24,7 +24,8 @@
 //!   word at the surface; `swim kind [near]`: to the nearest of a kind in the water
 //! - `bird kind [metres]`: the same with a bird, past the crowns of trees and no steeper up than one can look; where none is near,
 //!   with metres, it goes to a place where that kind lives at this hour first; `bird kind sits [metres]`: looks at one that sits in
-//!   sight, waits for it for 24 seconds, and with metres goes to another place every six
+//!   sight, waits for it for 45 seconds (cars and people scare them up again and again), and with metres goes to another place
+//!   every six
 //! - `wildlife kind [metres]`: the same with a wild animal; `wildlife put kind [metres]`: one or a group of them so far ahead;
 //!   `wildlife soon [s]`: the next errand with an animal, once there is a place for it; `wildlife mark [metres]`: to where it goes on;
 //!   `wildlife lies [metres]`: to dead game that nobody has taken along
@@ -56,14 +57,15 @@
 //!   car; `over s`: waits for its end;
 //!   `push s`: pushes the car of `stranded` from behind until it lives
 //! - `reach s text`: waits until the goal line has this text; `onto s text` does meanwhile what the map asks, and `hop s text` sets the
-//!   car down shortly before each goal
+//!   car down shortly before each goal; `alongside s text` is `onto` in a boat that comes to rest 15 m off
 //! - `board model [s]`: up to that car, boat or aircraft and in; `sail x z [near] [stop]`; `swim x y z [near]`, `y` under -4 dives
 //! - `taxi x z [near] [speed]` (cars too, where no road goes), `fly x y z [near]` (takes off by itself), `land x z degrees`: a plane or a helicopter with the keys
 //! - `tail metres text`: that far behind the one of the present goal, until the goal says the text; in a car it is set down behind
 //!   theirs when it falls back
 //! - `behind x z [s]`: waits until no one of the mission looks that way, and runs there
 //! - `set person x z degrees`, `set car|driver x z degrees model`: somebody who stands there, a car, or a car with somebody at the
-//!   wheel, to be shot at; `sweep` takes them away again, `how` tells how they are; `lay thing x y z [fuse]`: a grenade, a smoke can
+//!   wheel, to be shot at; `sweep` takes them away again, `how` tells how they are; `fell`: the last of them dies and is the city's;
+//!   `helped up|out s`: waits until medics have them on their feet or away, or out of the car; `lay thing x y z [fuse]`: a grenade, a smoke can
 //!   or another thrown thing lies there lit; `arm weapon`: through the weapons with the mouse until it is in the hand; `stun set|driver s`:
 //!   aims at the nearest of them, or of the drivers whose car stands, until one is down; `upto [metres]`, `regard s`: to them, looks at them
 //! - `bring x z [degrees]`: sets down what the player drives; `die`: the player dies
@@ -228,6 +230,8 @@ struct Play {
     steps: VecDeque<String>,
     t: f32,
     first: bool,
+    /// How high the feet have to be beside an animal in the water.
+    depth: Option<f32>,
     keys: Vec<KeyCode>,
     buttons: Vec<MouseButton>,
     /// Kept down until `grip off`.
@@ -1488,21 +1492,27 @@ fn act(
                     let bed = |p: Vec2| w.game.solids.shore.map_or(0.0, |s| (s.bed)(p));
                     // An alligator is looked at from the surface, too.
                     let dives = word(3) != "top" && oc_sealife::kinds::Kind::all().any(|k| k.name() == word(1));
-                    let spot = look.sealife.view(b.at, w.at(), number(2, 5.0), &bed).filter(|_| dives);
-                    let feet = spot.map_or(w.me.at.y, |p| p.y - 1.0);
-                    let off = feet - w.me.at.y;
+                    // Who is set down begins at the surface and dives with 1.25 m a second. Whales go on meanwhile: to where they will be.
+                    let drift = look.sealife.drift(word(1));
+                    let down = (oc_sealife::places::level(flat(b.at)) - 0.5 - b.at.y).max(0.0) / 1.25;
+                    let later = if dives { b.at + Vec3::new(drift.x, 0.0, drift.y) * down } else { b.at };
+                    let spot = look.sealife.view(later, w.at(), number(2, 5.0), &bed).filter(|_| dives);
+                    if first || drift == Vec2::ZERO {
+                        play.depth = spot.map(|p| p.y - 1.0);
+                    }
+                    let off = play.depth.map_or(0.0, |y| y - w.me.at.y);
                     if first {
                         let side = (w.at() - flat(b.at)).normalize_or(Vec2::NEG_X) * number(2, 5.0);
-                        let at = spot.map_or(flat(b.at) + side, flat);
-                        let way = flat(b.at) - at;
+                        let at = spot.map_or(flat(later) + side, flat);
+                        let way = flat(later) - at;
                         place = Some((at, way.x.atan2(way.y)));
                     } else if t > 0.3 && off.abs() < 0.4 {
                         done = Some(true);
-                    } else if spot.is_some() {
+                    } else if play.depth.is_some() {
                         // Who has just been set down floats up unless they dive at once.
                         hands.keys.push(if t < 0.3 || off < 0.0 { KeyCode::KeyC } else { KeyCode::Space });
                     }
-                    done = done.or((t > 6.0).then_some(false));
+                    done = done.or((t > 14.0).then_some(false));
                 }
                 Some(b) => {
                     place = watch::place_near(&w.game.solids, &b, number(2, 5.0));
@@ -1539,7 +1549,7 @@ fn act(
             let sits = word(2) == "sits";
             let metres = if sits { 3 } else { 2 };
             let trees = || town.city.tiles.iter().flat_map(|t| &t.trees);
-            let head = w.me.at + Vec3::Y * 1.6;
+            let (head, most) = (w.me.at + Vec3::Y * 1.6, w.game.eye.most_up());
             let far = |at: Vec3| at.distance(w.me.at);
             let all: Vec<(Vec3, bool)> =
                 look.birds.aviary.all().filter(|b| Some(b.kind) == kind && !b.hidden).map(|b| (b.middle(), b.air)).collect();
@@ -1550,7 +1560,7 @@ fn act(
             let beside = |at: Vec3| {
                 let near = |to: Vec3, clear: &dyn Fn(Vec2) -> bool| {
                     let body = Body { at: to, yaw: t, half: Vec3::splat(0.2), ..default() };
-                    let far = [1.0, 0.85, 1.15, 1.6, 2.2].map(|f| watch::away_from(at.y, number(metres, 8.0) * f));
+                    let far = [1.0, 0.85, 1.15, 1.6, 2.2].map(|f| watch::away_from(most, at.y, number(metres, 8.0) * f));
                     far.into_iter().find_map(|far| watch::place_from(&w.game.solids, &body, 0.0, far, clear))
                 };
                 let past = |p: Vec2| {
@@ -1566,17 +1576,18 @@ fn act(
                 watch::place_near(&w.game.solids, &body, number(metres, 8.0).max(18.0))
             };
             if sits {
-                let seen = |at: Vec3| far(at) < 45.0 && watch::looks_up(head, at) && w.clear(at) && !watch::crowned(trees(), head, at);
+                let seen =
+                    |at: Vec3| far(at) < 45.0 && watch::looks_up(most, head, at) && w.clear(at) && !watch::crowned(trees(), head, at);
                 let one = all.iter().filter(|b| !b.1 && seen(b.0)).min_by(|a, b| far(a.0).total_cmp(&far(b.0)));
                 let off = one.map_or(1.0, |b| play.look(&w, &mut hands, b.0));
                 play.part = if off < 0.03 { play.part + dt } else { 0.0 };
                 if !word(metres).is_empty() && (first || one.is_none() && t % 6.0 < dt) {
                     place = goal.map_or_else(home, |b| beside(b.0));
                 }
-                done = if first { None } else { (play.part > 0.4).then_some(true).or((t > 24.0).then_some(false)) };
+                done = if first { None } else { (play.part > 0.4).then_some(true).or((t > 45.0).then_some(false)) };
             } else if word(metres).is_empty() {
-                // Straight over the player nobody can look.
-                let steep = |at: Vec3| !watch::looks_up(head, at);
+                // Straight over the player nobody can look, not even with the phone.
+                let steep = |at: Vec3| !watch::looks_up(most, head, at);
                 let one = all.iter().min_by(|a, b| steep(a.0).cmp(&steep(b.0)).then(far(a.0).total_cmp(&far(b.0))));
                 match one {
                     Some(b) => {
@@ -1799,7 +1810,7 @@ fn act(
                     let report = table.report();
                     let rows = report["rows"].as_array().into_iter().flatten();
                     let rows = rows.filter(|r| word(2).is_empty() || r["crate"] == word(2)).take(8);
-                    let told: Vec<String> = rows.map(|r| format!("{} {}", r["crate"], r["ms"])).collect();
+                    let told: Vec<String> = rows.map(|r| format!("{} {} worst {}", r["crate"], r["ms"], r["worst"])).collect();
                     if !first {
                         play.say(w.clock.seconds, format!("COSTS of a frame of {}: {}", report["frameMs"], told.join(", ")));
                         done = Some(!told.is_empty());
@@ -2105,7 +2116,7 @@ fn act(
                 }
             }
         }
-        "set" | "sweep" | "lay" | "arm" | "stun" | "upto" | "regard" | "how" => {
+        "set" | "sweep" | "lay" | "arm" | "stun" | "upto" | "regard" | "how" | "fell" | "helped" => {
             let mut range = std::mem::take(&mut play.range);
             done = range.go(play, &w, (&mut send, &mut shelf, &mut commands, &mut hands), &words, first, &mut place);
             play.range = range;
@@ -2302,6 +2313,7 @@ impl Plugin for PlayPlugin {
                 steps: script.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(String::from).collect(),
                 t: 0.0,
                 first: true,
+                depth: None,
                 keys: Vec::new(),
                 buttons: Vec::new(),
                 grip: Vec::new(),

@@ -14,7 +14,8 @@ wildlife squirrel 4
 wait 0.6
 wildlife squirrel
 shot 01-squirrel
-wildlife squirrel 2
+# Nearer than 3.2 m it is up its tree: another one, on the ground.
+wildlife put squirrel 4
 wildlife squirrel
 shot 02-squirrel-near
 wildlife iguana 4
@@ -30,7 +31,10 @@ wait 0.6
 wildlife iguana
 shot 03b-iguana-by-the-motel
 place -60 -1100 180
-wildlife put butterfly 2.5
+# At each flower there are none to two.
+wildlife put butterfly 3
+wildlife put butterfly 4
+wildlife put butterfly 5
 wait 2.5
 shot 04-butterflies
 # The ranger and the board.

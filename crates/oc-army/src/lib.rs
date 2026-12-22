@@ -30,6 +30,8 @@ use glam::{Vec2, Vec3};
 
 /// The height of the bay when it is still.
 pub const SEA: f32 = -2.0;
+/// From so near somebody under water is still seen, in metres. The police have the same.
+pub const UNDER: f32 = 6.0;
 
 pub fn flat(p: Vec3) -> Vec2 {
     Vec2::new(p.x, p.z)

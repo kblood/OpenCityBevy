@@ -54,6 +54,7 @@ impl Plugin for ArmyPlugin {
             .init_resource::<ClosedLanes>()
             .init_resource::<DepotRules>()
             .init_resource::<wants::Smokes>()
+            .init_resource::<wants::Concealed>()
             .init_resource::<wants::ArmyFront>()
             .add_message::<wants::SetStars>()
             .add_message::<wants::Spotted>()
@@ -86,11 +87,16 @@ struct Mark {
     car: Option<Entity>,
     gave_up: bool,
     dead: bool,
+    hides: wants::Concealed,
 }
 impl Mark {
     /// Where to aim.
     fn chest(&self) -> Vec3 {
         self.at + Vec3::Y * if self.car.is_some() { 0.9 } else { 1.15 }
+    }
+    /// Too deep under water for somebody who looks from `eye`.
+    fn sunk(&self, eye: Vec3) -> bool {
+        self.hides.under_water && eye.distance(self.chest()) > crate::UNDER
     }
 }
 #[derive(Clone, Copy, Debug)]
@@ -560,6 +566,7 @@ fn hindrance(p: &Army, solids: &Solids, view: (Vec3, Vec3), at: Vec2, yaw: f32, 
 /// Reads the graph once, and takes a picture of everybody for this frame's systems.
 fn observe(
     town: Res<Town>,
+    hides: Res<wants::Concealed>,
     mut army: ResMut<Army>,
     mut out: Out,
     people: Query<(Entity, &Body, &Person, Has<Dead>, Option<&Seated>, Option<&Act>, Has<Player>)>,
@@ -594,7 +601,7 @@ fn observe(
         p.folk.push(Folk { who, at: ride.at, role: person.role, dead, car });
         if player {
             let gave_up = act.is_some_and(|a| matches!(a, Act::HandsUp | Act::Cuffed));
-            p.mark = Some(Mark { who, at: ride.at, velocity: flat(ride.velocity), car, gave_up, dead });
+            p.mark = Some(Mark { who, at: ride.at, velocity: flat(ride.velocity), car, gave_up, dead, hides: *hides });
         }
     }
 }

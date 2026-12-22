@@ -129,8 +129,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         let model = shapes.model(*kind, 0);
         let mut size = 0.0f32;
         for part in &model.near {
-            for v in &part.verts {
-                size = size.max((Vec3::from(v.at) + Vec3::from(model.bones[part.joint].1)).abs().max_element());
+            for p in part.faces.iter().flat_map(|f| f.corners) {
+                size = size.max((p + Vec3::from(model.bones[part.joint].1)).abs().max_element());
             }
         }
         let scale = CELL as f32 / (size * 2.35);

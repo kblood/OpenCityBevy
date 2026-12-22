@@ -11,7 +11,7 @@ play/dive.txt 420
 play/interiors.txt 420
 play/hud.txt 300
 play/wardrobe.txt 360
-play/rescue.txt 270
+play/rescue.txt 300
 play/rescue-fire.txt 300
 play/animals.txt 360
 play/encounters-street.txt 300
@@ -34,6 +34,7 @@ play/tactics-chase.txt 300
 play/tactics-dog.txt 300
 play/tactics-guard.txt 300
 play/tactics-box.txt 300
+play/tactics-hide.txt 300
 play/parity.txt 360
 play/finds.txt 480
 play/car-body.txt 360

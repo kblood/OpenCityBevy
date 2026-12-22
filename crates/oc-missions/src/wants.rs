@@ -208,6 +208,18 @@ pub struct Hideouts(pub Vec<(String, Vec3)>);
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct MapMark(pub Option<Vec2>);
 
+/// What keeps the player from answering the phone and only others know of: nobody rings meanwhile. What shows a [`Goal`], a film and
+/// the police are seen from here. **Core** writes it each frame.
+///
+/// [`Goal`]: oc_contract::Goal
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Occupied {
+    /// Under water.
+    pub dives: bool,
+    /// A round, a race or a trial that runs against the clock.
+    pub works: bool,
+}
+
 /// Rows that other systems put on the phone's first page. **Core writes them**, from whoever has an app.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct PhoneApps(pub Vec<PhoneApp>);

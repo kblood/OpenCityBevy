@@ -3,7 +3,7 @@
 use super::{Air, Case, Cop, Duty, Mark, Out, Police, Tip, Unit, boats::Launch, line, tactics::torchlit};
 use crate::{
     crimes::{Loot, Offence},
-    flat,
+    dog, flat, hide,
     sight::{Eye, Hint, Sighting, hears},
     wanted::OFFICER_CALL,
     wants::{self, ClearStars, Report, ReportStopped, SetStars},
@@ -47,8 +47,6 @@ struct Gaze {
     from: Vec3,
     yaw: f32,
     range: f32,
-    /// The suspect is under water, or in a house and this eye is not.
-    hidden: bool,
 }
 
 /// One look at the player. Walls are only tried now and then.
@@ -68,7 +66,8 @@ fn gaze(
     // Somebody high up in an aircraft is as far away as that.
     let far = g.from.distance(target);
     let looks = far < g.range.max(12.0) && eye.eye.field(flat(g.from), g.yaw, flat(target), g.range, eye.alert(now));
-    let field = !g.hidden && (looks || hint.lit && far < 140.0);
+    let hidden = mark.dives && far > hide::UNDER;
+    let field = !hidden && (looks || hint.lit && far < 140.0);
     if field && now >= *look_at {
         *look_at = now + 0.15 + (number % 6) as f64 * 0.01;
         *clear = line(solids, g.from, target) && !clouded(smokes, g.from, target);
@@ -80,6 +79,8 @@ fn gaze(
 
 /// So long somebody who told us still sees them; a bit more than the pause between two messages.
 const TOLD: f64 = 1.3;
+/// So near a dog knows where the suspect goes: as far as it is let go, and a bit more.
+const NOSE: f32 = dog::LETS_GO + 5.0;
 
 /// Officers look for the player.
 pub fn look(
@@ -91,6 +92,7 @@ pub fn look(
     mut cops: Query<(&Body, &mut Cop, Has<Dead>, Option<&Seated>)>,
     mut helis: Query<(&Body, &mut super::air::Pilot)>,
     mut boats: Query<(Entity, &Body, &mut Launch)>,
+    dogs: Query<&Body, With<wants::Dog>>,
     mut told: MessageReader<wants::Spotted>,
 ) {
     let p = &mut *police;
@@ -102,7 +104,7 @@ pub fn look(
         (wanted.seen, p.from_above) = (false, false);
         return;
     };
-    let suspect = mark.suspect();
+    let mut suspect = mark.suspect();
     let looks_right = p.level.fits(&suspect) && p.tactics.known(now);
     // They look for a driver where that road leads as well.
     let expected = p.level.in_area(mark.at) || p.tactics.pack.trail().is_some_and(|q| q.distance(flat(mark.at)) < 60.0);
@@ -114,7 +116,19 @@ pub fn look(
         unlike: 1.0 - p.level.likeness(&suspect),
         faceless: p.level.faceless(&suspect),
     };
-    let told = now < p.told_until && p.level.stars() > 0;
+    let hides = mark.dives || mark.indoors;
+    let smells = |b: &Body| b.at.distance(mark.at) < NOSE && line(&town.solids, b.at + Vec3::Y * 0.6, mark.at + Vec3::Y);
+    if p.hiding.goes(hides) && p.busted.is_none() && (p.level.identified() || wanted.seen && fits || dogs.iter().any(smells)) {
+        // Somebody saw them go there. That is where they search now, and nobody has to see them again for it.
+        p.hiding.seen(mark.at, mark.house, now);
+        p.level.went_in(mark.at, now);
+    }
+    if hides {
+        // From there nobody runs on along the street.
+        suspect.heading = None;
+    }
+    // Nobody sees somebody under water from afar, soldiers neither.
+    let told = now < p.told_until && p.level.stars() > 0 && !mark.dives;
     let (mut seen, mut knows) = (told, told);
     p.from_above = false;
     let dark = crate::sight::dark(air.clock.hour);
@@ -149,12 +163,7 @@ pub fn look(
             continue;
         }
         let cop = &mut *cop;
-        let g = Gaze {
-            from: body.at + Vec3::Y * 1.6,
-            yaw: body.yaw,
-            range: air.range_at(Eye::Foot, torchlit(body, &mark, dark)),
-            hidden: mark.dives,
-        };
+        let g = Gaze { from: body.at + Vec3::Y * 1.6, yaw: body.yaw, range: air.range_at(Eye::Foot, torchlit(body, &mark, dark)) };
         let hint = p.tactics.hint(hint, body.at, now);
         gaze(&mut cop.eye, &mut cop.clear, &mut cop.look_at, g, &mark, (&town.solids, &p.smokes), hint, now, dt, cop.number);
         seen |= cop.eye.sees;
@@ -167,7 +176,7 @@ pub fn look(
             continue;
         }
         let unit = &mut *unit;
-        let g = Gaze { from: body.at + Vec3::Y * 1.35, yaw: body.yaw, range: air.range(Eye::Car), hidden: mark.dives || mark.indoors };
+        let g = Gaze { from: body.at + Vec3::Y * 1.35, yaw: body.yaw, range: air.range(Eye::Car) };
         let hint = p.tactics.hint(hint, body.at, now);
         gaze(&mut unit.eye, &mut unit.clear, &mut unit.look_at, g, &mark, (&town.solids, &p.smokes), hint, now, dt, unit.number);
         seen |= unit.eye.sees;
@@ -183,13 +192,16 @@ pub fn look(
             boat.eye.forget();
             continue;
         }
-        let g = Gaze { from: body.at + Vec3::Y * 2.2, yaw: body.yaw, range: air.range(Eye::Deck), hidden: mark.dives || mark.indoors };
+        let g = Gaze { from: body.at + Vec3::Y * 2.2, yaw: body.yaw, range: air.range(Eye::Deck) };
         let hint = p.tactics.hint(hint, body.at, now);
         gaze(&mut boat.eye, &mut boat.clear, &mut boat.look_at, g, &mark, (&town.solids, &p.smokes), hint, now, dt, boat.number);
         seen |= boat.eye.sees;
         knows |= boat.eye.knows && boat.eye.sees;
     }
     if knows && p.busted.is_none() {
+        if hides {
+            p.hiding.seen(mark.at, mark.house, now);
+        }
         p.level.identify(&suspect, now);
     }
     wanted.seen = seen;
@@ -260,12 +272,15 @@ pub fn tick(clock: Res<Clock>, mut police: ResMut<Police>, mut wanted: ResMut<Wa
 }
 
 fn open_case(p: &mut Police, crime: &Crime, now: f64) {
-    let armed = offence(crime.kind).armed();
+    let what = offence(crime.kind);
+    let armed = what.armed();
     if let Some(case) = p.cases.iter_mut().find(|c| c.who == crime.by) {
         (case.at, case.seen_at, case.armed) = (crime.at, now, case.armed || armed);
     } else if p.cases.len() < CASES {
-        let shot_at = if armed { now } else { f64::NEG_INFINITY };
-        p.cases.push(Case { who: crime.by, armed, at: crime.at, seen_at: now, shot_at, cuffs: None });
+        // A robber has only shown the gun.
+        let shot_at = if armed && what != Offence::Robbery { now } else { f64::NEG_INFINITY };
+        let (who, at) = (crime.by, crime.at);
+        p.cases.push(Case { who, armed, at, seen_at: now, shot_at, ordered: None, told: "", gave_up: false, cuffs: None });
     }
 }
 

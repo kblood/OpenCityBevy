@@ -75,15 +75,17 @@ pub fn look(
                     && to.dot(ahead(body.yaw)) > d * wide
                     && p.sight(&town.solids, body.at + Vec3::Y * 1.6, mark.at + Vec3::Y * if mark.car.is_some() { 1.0 } else { 1.3 });
         }
+        t.sees &= !mark.sunk(body.at + Vec3::Y * 1.6);
         any = any.or(t.sees.then_some(body.at));
     }
     for (body, mut ride) in &mut rides {
         let manned = ride.crew.iter().any(|c| p.person(*c).is_some_and(|f| !f.dead && f.car.is_some()));
+        let top = body.at + Vec3::Y * (ride.kind.facts().size.y - 0.3);
         if now >= ride.look_at || jumped {
             ride.look_at = now + LOOK;
-            let top = body.at + Vec3::Y * (ride.kind.facts().size.y - 0.3);
             ride.sees = manned && top.distance(mark.at) < far * 1.1 && p.sight(&town.solids, top, mark.chest());
         }
+        ride.sees &= !mark.sunk(top);
         any = any.or(ride.sees.then_some(body.at));
     }
     if let Some(from) = any {

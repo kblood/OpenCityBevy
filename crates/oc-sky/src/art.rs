@@ -209,6 +209,26 @@ pub fn give_way() -> Canvas {
     })
 }
 
+/// What one sees from behind: bare metal of the same outline, with a folded rim and the two rails that hold it to its post.
+pub fn back(front: &Canvas) -> Canvas {
+    let (w, h) = (front.w, front.h);
+    let there = |x: usize, y: usize| x < w && y < h && front.px[y * w + x][3] > 127;
+    let mut c = Canvas::new(w, h, CLEAR);
+    for (x, y) in (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).filter(|(x, y)| there(*x, *y)) {
+        let inner = x > 0 && y > 0 && there(x - 1, y) && there(x + 1, y) && there(x, y - 1) && there(x, y + 1);
+        // Each rail is two texels high, with its shadow below.
+        let rail = [h * 3 / 10, h * 7 / 10].into_iter().find_map(|top| y.checked_sub(top).filter(|k| *k < 3));
+        let metal = match rail {
+            _ if !inner => 0x747b7e,
+            Some(2) => 0x858c8f,
+            Some(_) => 0xc3c9cb,
+            None => 0xa7adb0,
+        };
+        c.set(x, y, solid(metal));
+    }
+    c
+}
+
 pub fn speed_limit(mph: u32) -> Canvas {
     let mut c = Canvas::new(35, 43, solid(0xe8e6dd));
     c.frame(1, solid(0x26282b));
@@ -438,17 +458,36 @@ pub fn slogan(i: usize) -> [&'static str; 3] {
     [a, b, line]
 }
 
+/// Four flat bands from one colour to the other, not a smooth fade.
+fn bands(w: usize, h: usize, high: u32, low: u32) -> Canvas {
+    let (a, b) = (rgb(high), rgb(low));
+    let mut c = Canvas::new(w, h, CLEAR);
+    for y in 0..h {
+        let t = (y * 4 / h) as f32 / 3.0;
+        let mixed = [0, 1, 2].map(|k| (a[k] as f32 + (b[k] as f32 - a[k] as f32) * t) as u8);
+        c.rect(0, y, w, 1, [mixed[0], mixed[1], mixed[2], 150]);
+    }
+    c
+}
+
+/// The same brands upright, for the panel at the end of a bus shelter: 78 x 117 texels for 1.18 x 1.77 metres.
+pub fn poster(i: usize) -> Canvas {
+    let Brand(first, second, line, high, low, ink, picture) = BRANDS[i % BILLBOARDS];
+    let mut c = bands(78, 117, high, low);
+    c.picture(7, 7 + (11 - picture.len().min(11)) * 2, 4, picture);
+    c.centred(56, 2, first, solid(ink));
+    c.centred(73, 2, second, solid(ink));
+    for (k, line) in lines(line, Vec2::ONE).0.iter().enumerate() {
+        c.centred(93 + k * 10, 1, line, solid(ink));
+    }
+    c.frame(0, solid(0x3a3d40));
+    c
+}
+
 /// 128 x 56 texels, meant for 10 x 4.4 metres. The letters glow with the lamps, the rest is lit from below.
 pub fn billboard(i: usize) -> Canvas {
     let Brand(first, second, line, high, low, ink, picture) = BRANDS[i % BILLBOARDS];
-    let (a, b) = (rgb(high), rgb(low));
-    let mut c = Canvas::new(128, 56, CLEAR);
-    for y in 0..56 {
-        // Four flat bands, not a smooth fade.
-        let t = (y / 14) as f32 / 3.0;
-        let mixed = [0, 1, 2].map(|k| (a[k] as f32 + (b[k] as f32 - a[k] as f32) * t) as u8);
-        c.rect(0, y, 128, 1, [mixed[0], mixed[1], mixed[2], 150]);
-    }
+    let mut c = bands(128, 56, high, low);
     c.picture(4, 5 + (11 - picture.len().min(11)) * 3 / 2, 3, picture);
     c.text(56, 6, 2, first, solid(ink));
     c.text(56, 23, 2, second, solid(ink));
@@ -608,6 +647,11 @@ impl Faces {
             self.all.len() - 1
         })
     }
+    /// The back of a face that is there already.
+    pub fn back(&mut self, i: usize) -> usize {
+        let back = back(&self.all[i]);
+        self.add(format!("back of {i}"), || back)
+    }
     pub fn len(&self) -> usize {
         self.all.len()
     }
@@ -700,6 +744,10 @@ mod tests {
         for i in 0..BILLBOARDS {
             faces.add(format!("board {i}"), || billboard(i));
             assert!(slogan(i).iter().all(|t| writable(t) && width(t) <= 126), "{:?}", slogan(i));
+            faces.add(format!("poster {i}"), || poster(i));
+            let [first, second, line] = slogan(i);
+            let wide = lines(line, Vec2::ONE).0.into_iter().map(width).chain([width(first) * 2, width(second) * 2]).max();
+            assert!(wide <= Some(74), "{first} {second} does not fit on a poster");
         }
         let long = "BREAKWATER RESIDENCES";
         assert_eq!(lines(long, Vec2::new(3.0, 1.0)).0, ["BREAKWATER", "RESIDENCES"]);

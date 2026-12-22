@@ -12,6 +12,11 @@ use glam::{Vec2, Vec3};
 /// At most so many are drawn at once.
 pub const MOST: usize = 26;
 
+/// So far from its home one flies at most.
+pub fn strays(kind: Kind) -> f32 {
+    if kind == Kind::Firefly { 7.1 } else { 3.5 }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Air {
     pub hour: f32,
@@ -85,7 +90,8 @@ pub fn draw(places: &Places, air: &Air, eye: &Eye, shapes: &Shapes, out: &mut Ba
         // Fireflies also dance over the wetland's mud, butterflies and bees also in the high grass.
         let more = if kind == Kind::Firefly { &places.banks } else { &places.tufts };
         let all = homes.around(here, reach).chain(more.around(here, reach).filter(|_| kind != Kind::Dragonfly));
-        for (_, home) in all {
+        // Where one is takes some twenty sines: most homes are beside or behind the camera.
+        for (_, home) in all.filter(|(_, home)| eye.may_see(*home, strays(kind))) {
             let some = luck_of(flat(home), 5 + kind as u64).below(each + 1);
             for number in 0..some {
                 if many >= MOST {

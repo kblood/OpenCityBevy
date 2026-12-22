@@ -18,7 +18,7 @@ use crate::{
     crimes::Loot,
     drive, flat,
     force::{self, Dispatcher},
-    nav, officer, park, perch, roadblock, roads,
+    hide, nav, officer, park, perch, roadblock, roads,
     sight::{Crowns, Eye, Sighting},
     wanted::{CarLook, Level, Suspect},
     wants::{self, PlayerHeld, RedLanes},
@@ -104,9 +104,10 @@ struct Mark {
     /// High over the ground, or on or in water too deep to stand in.
     flies: bool,
     swims: bool,
-    /// Hidden from everybody, and hidden from those outside.
+    /// Under water, and in a house, if it is one with a door for officers.
     dives: bool,
     indoors: bool,
+    house: Option<hide::House>,
     wears: Option<wants::Clothes>,
 }
 impl Mark {
@@ -151,6 +152,11 @@ struct Case {
     at: Vec3,
     seen_at: f64,
     shot_at: f64,
+    /// Since when officers near them tell them to stop, and what they called last.
+    ordered: Option<f64>,
+    told: &'static str,
+    /// They stand still with their hands up.
+    gave_up: bool,
     /// Who is cuffing them, and since when.
     cuffs: Option<(Entity, f64)>,
 }
@@ -223,6 +229,7 @@ struct Police {
     crowns: Crowns,
     /// Until then the word of others counts that they see the suspect.
     told_until: f64,
+    hiding: hide::Hiding,
     /// Where soldiers fight.
     fronts: Vec<(Vec2, f32)>,
     smokes: Vec<(Vec3, f32)>,
@@ -272,6 +279,7 @@ impl Default for Police {
             from_above: false,
             crowns: Crowns::default(),
             told_until: 0.0,
+            hiding: hide::Hiding::default(),
             fronts: vec![],
             smokes: vec![],
             spiked: vec![],
@@ -302,6 +310,7 @@ impl Police {
         (self.boats, self.boat_at) = (0, None);
         self.spiked.clear();
         (self.perch, self.climber) = (perch::Perch::default(), None);
+        self.hiding = hide::Hiding::default();
         self.tactics.stand_down();
     }
 }
@@ -454,6 +463,10 @@ impl Out<'_> {
     fn order(&mut self, text: &str) {
         self.say.write(Say { who: "Officer".into(), text: text.into(), seconds: 2.0, kind: Spoken::Warning });
     }
+    /// To somebody else than the player, who must not take it for theirs.
+    fn order_crook(&mut self, text: &str) {
+        self.shout(&format!("[To a crook] {text}"));
+    }
     /// The last word before force.
     fn threat(&mut self, text: &str) {
         self.say.write(Say { who: "Officer".into(), text: text.into(), seconds: 2.4, kind: Spoken::Force });
@@ -550,8 +563,13 @@ fn vacant(cars: &[CarSeen], solids: &Solids, eye: Vec3, forward: Vec3, at: Vec2,
         && solids.rect_contact(at, crate::ahead(yaw), Vec2::new(1.2, 2.5), 0.3, 1.5).is_none()
 }
 
+/// Faster than this somebody who was knocked down still rolls, and only after so long at rest do they lie still.
+const ROLLS: f32 = 0.6;
+const LIES: f64 = 0.6;
+
 /// Reads the graph once, and takes a picture of everybody for this frame's systems.
 fn observe(
+    clock: Res<Clock>,
     town: Res<Town>,
     held: Option<Res<Held>>,
     pressed: Option<Res<Pressed>>,
@@ -608,6 +626,10 @@ fn observe(
         {
             p.surrender = false;
         }
+        if act == Some(&Act::Limp) && velocity.length() > ROLLS {
+            // Nobody puts handcuffs on somebody who still falls or rolls.
+            p.no_grab_until = p.no_grab_until.max(clock.seconds + LIES);
+        }
         let up = p.surrender || act.is_some_and(|a| matches!(a, Act::HandsUp | Act::Cuffed));
         let look = match (ride, car) {
             (Some((_, _, v)), _) => Some(CarLook { model: v.model.clone(), paint: v.paint }),
@@ -629,6 +651,7 @@ fn observe(
             swims: swims(&town.solids, at),
             dives: concealed.under_water,
             indoors: concealed.indoors,
+            house: concealed.house,
             wears: appearance.0,
         });
     }

@@ -1,21 +1,34 @@
-# The police search at night.
+# The police search at night, with torches.
 #   node scripts/smoke.mjs --play scripts/play/tactics-night.txt --out test-results/tactics-night
-# Look at: torches in the officers' hands that light the ground, at most the nearest eight lamps at once, and with luck the dog.
+# The player stands on a box 1.96 m high in a dark yard, and the officers come to its foot; now and then the player goes to its other
+# end, so that the stunner waits. At two stars there is no helicopter. Look at: 1 a torch in each officer's left hand, and what it
+# lights; 2 the same from the other side; 3 the street with its lamps and patrol cars: nowhere is the paving plain white.
 title off
 wait 2
 tap backspace 3
 hour 23
 weather clear
 guard
-place 250 256 0
-wait 2
+place -260 116.4 90
+wait 1
 stars 2
-roam 60 police_saloon
-roam 20
+run -213.4 116.4
+run -213.4 163.2
+run -219.6 163.2
+put -220.95 1.96 164.3 90
+wait 1
+turn 90 0.4
+reads 90 get on the ground
+wait 5
 shot tactics-night-1-torches
-roam 20
-shot tactics-night-2-search
-near police_saloon 9
-gaze police_saloon 1.5
-shot tactics-night-3-car
+put -223.75 1.96 162.05 90
+wait 6
+turn 120 0.5
+shot tactics-night-2-below
+put -220.95 1.96 164.3 90
+stars 0
+place -213.4 118 180
+stars 2
+wait 8
+shot tactics-night-3-street
 state

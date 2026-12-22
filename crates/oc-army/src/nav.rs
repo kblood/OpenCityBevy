@@ -6,6 +6,8 @@ use oc_city::collide::World;
 use std::{cmp::Reverse, collections::BinaryHeap};
 
 const RADIUS: f32 = 0.38;
+/// Whoever leans on a car is nearer to it than that. They may walk along it this near, but not through it.
+const LEANS: f32 = 0.2;
 /// The heights a person needs free above their feet.
 const LOW: f32 = 0.5;
 const HIGH: f32 = 1.5;
@@ -27,7 +29,11 @@ pub fn clear(world: &World, from: Vec3, to: Vec2, cars: &[Plan]) -> bool {
         return true;
     }
     let dir = Vec3::new(way.x / far, 0.0, way.y / far);
-    cars.iter().all(|c| c.holds(a, RADIUS) || !c.cuts(a, to, RADIUS))
+    let through = |c: &Plan| {
+        let grow = if c.holds(a, RADIUS) { LEANS } else { RADIUS };
+        !c.holds(a, grow) && c.cuts(a, to, grow)
+    };
+    !cars.iter().any(through)
         // A sweep does not see a wall that is nearer than its radius at the start, so a thin one goes along.
         && [(0.65, 0.8), (1.4, 0.8), (1.0, 0.1)]
             .iter()
@@ -172,5 +178,28 @@ mod tests {
             assert!(world.slide(p, 0.2, 0.5, 1.5).1.is_none(), "in the wall at {p}");
         }
         assert!(seconds < 10.0, "took {seconds} s");
+    }
+
+    #[test]
+    fn whoever_leans_on_a_car_walks_round_it_and_not_against_it_for_ever() {
+        let world = World::from_boxes(vec![]);
+        let car = Plan { at: Vec2::ZERO, yaw: 0.0, half: Vec2::new(1.158, 2.383) };
+        let dt = 1.0 / 30.0;
+        // As near to its side as anybody gets, and the goal is on the other side.
+        let body = car.half + 0.34;
+        for (along, to) in [(-1.5, Vec2::new(-6.0, 0.0)), (0.0, Vec2::new(-10.0, 3.0)), (1.0, Vec2::new(-3.0, 0.4))] {
+            let (mut p, mut me, mut seconds) = (Vec2::new(body.x + 0.01, along), Walker::default(), 0.0);
+            while p.distance(to) > 0.4 {
+                seconds += dt;
+                assert!(seconds < 8.0, "still at {p} on the way to {to}");
+                let way = me.way(&world, &[car], Vec3::new(p.x, 0.0, p.y), to, 10.0 + f64::from(seconds), dt, &mut 1);
+                p += way * 4.3 * dt;
+                // The car does not give way.
+                let deep = body - p.abs();
+                if deep.min_element() > 0.0 {
+                    p = if deep.x < deep.y { Vec2::new(body.x * p.x.signum(), p.y) } else { Vec2::new(p.x, body.y * p.y.signum()) };
+                }
+            }
+        }
     }
 }

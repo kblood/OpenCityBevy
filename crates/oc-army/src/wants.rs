@@ -121,6 +121,15 @@ pub struct SmokeCloud {
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct Smokes(pub Vec<(Vec3, f32)>);
 
+/// What hides the player besides walls and smoke, as the police have it. **Core writes it.**
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Concealed {
+    /// The head is below the surface: nobody sees them from further off than [`crate::UNDER`].
+    pub under_water: bool,
+    /// In a house or under the roof of a hideout: nobody sees them from the air. On the ground the walls decide.
+    pub indoors: bool,
+}
+
 // ---- this crate answers -------------------------------------------------------------------------------------------------
 
 /// Something hit the helicopter. Shots in `Fired` that pass through it are counted here already; send it for blasts and for

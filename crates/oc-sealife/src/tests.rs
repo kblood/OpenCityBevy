@@ -166,6 +166,26 @@ fn a_school_parts_round_a_diver_and_closes_again() {
 }
 
 #[test]
+fn what_nobody_can_see_from_above_takes_long_steps() {
+    let home = Vec2::new(1100.0, 0.0);
+    let moves = |down: f32, eye: f32| {
+        let scene = Scene::at(lift(home, eye));
+        let mut school = School::new(Mackerel, 16, lift(home, SEA - down), home, 60.0, Luck(5));
+        let mut moves = 0;
+        scene.with(|s| {
+            for _ in 0..30 {
+                let before = school.fish[0].at;
+                school.step(s, &[], DT);
+                moves += usize::from(school.fish[0].at != before);
+            }
+        });
+        moves
+    };
+    assert_eq!((moves(2.0, 2.0), moves(9.0, -6.0)), (30, 30), "a shadow near the boat, and a school beside a diver");
+    assert!((9..=11).contains(&moves(9.0, 2.0)), "{} steps deep under a boat", moves(9.0, 2.0));
+}
+
+#[test]
 fn nobody_swims_over_land_or_into_the_sand() {
     let home = Vec2::new(690.0, -300.0);
     let scene = Scene::at(lift(home, -3.0));
@@ -425,6 +445,10 @@ fn the_whales_blow_dive_and_leap_where_there_is_water() {
     });
     let blows = told.0.iter().filter(|n| matches!(n, News::Mist { .. })).count();
     assert!(blows > 60, "{blows}");
+    // One can tell where they will be.
+    let there = pod.middle() + pod.drift() * 8.0;
+    scene.with(|s| (0..240).for_each(|_| pod.step(s, DT, &mut told)));
+    assert!(pod.middle().distance(there) < 3.0, "{} but {there}", pod.middle());
     assert!(highest > 0.0, "nobody leaps: {highest}");
     assert!(lowest > 1.0, "{lowest} over the bed");
     // Their way keeps clear of the islands and of the shore.

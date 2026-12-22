@@ -482,10 +482,12 @@ pub fn helicopter(
 const STEEP: f32 = 0.3;
 const GLIMPSE: f64 = 0.7;
 
-/// The crew looks down: roofs and smoke hide the player.
-fn heli_sees(p: &mut Army, solids: &Solids, at: Vec3, mark: &super::Mark, now: f64) -> bool {
+/// The crew looks down: roofs, water and smoke hide the player.
+pub(super) fn heli_sees(p: &mut Army, solids: &Solids, at: Vec3, mark: &super::Mark, now: f64) -> bool {
     let steep = at.y - mark.at.y > flat(at).distance(flat(mark.at)) * STEEP;
-    let view = p.hunt.on() && !mark.dead && steep && at.distance(mark.at) < 130.0 && p.sight(solids, at + Vec3::Y * 0.8, mark.chest());
+    let hidden = mark.hides.under_water || mark.hides.indoors;
+    let view =
+        p.hunt.on() && !mark.dead && !hidden && steep && at.distance(mark.at) < 130.0 && p.sight(solids, at + Vec3::Y * 0.8, mark.chest());
     p.ship_since = if view { p.ship_since.or(Some(now)) } else { None };
     // A glimpse between two roofs is not enough.
     let sees = p.ship_since.is_some_and(|t| now - t > GLIMPSE);

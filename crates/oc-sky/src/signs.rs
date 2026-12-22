@@ -175,6 +175,7 @@ pub fn build(city: &City, world: &World, roads: &Roads, boards: &[Board], signal
     b.junctions();
     b.speed_limits();
     b.billboards();
+    b.posters(city);
     let Builder { faces, flats, mut patches, solids, count, .. } = b;
     let atlas = faces.pack();
     for f in flats {
@@ -190,6 +191,8 @@ pub fn build(city: &City, world: &World, roads: &Roads, boards: &[Board], signal
 const WHITE: u32 = 0xffffff;
 /// From the kerb to the middle of a post.
 const BESIDE: f32 = 0.62;
+/// The lower edge of a traffic sign. The camera behind somebody on the pavement passes below it.
+pub const CLEAR: f32 = 2.4;
 
 impl Builder<'_> {
     fn flat(&mut self, at: Vec3, yaw: f32, size: Vec2, face: usize, paint: Paint) {
@@ -262,7 +265,7 @@ impl Builder<'_> {
         [0.0, 0.8, -0.8, 1.6, -1.6, 2.4, 3.2, 4.2].into_iter().map(|d| best + along * d).find(|p| self.free(*p))
     }
     fn free(&self, p: Vec2) -> bool {
-        self.world.slide(p, 0.32, 0.4, 3.0).1.is_none() && self.taken.iter().all(|t| t.distance(p) > 0.9)
+        self.world.slide(p, 0.32, 0.4, CLEAR + 0.95).1.is_none() && self.taken.iter().all(|t| t.distance(p) > 0.9)
     }
 
     /// A post with its foot on the ground; returns that foot.
@@ -275,16 +278,17 @@ impl Builder<'_> {
         foot
     }
 
-    /// A traffic sign for those who drive `way`; its back is bare metal.
+    /// A traffic sign for those who drive `way`; its back is bare metal on two rails.
     fn sign_post(&mut self, best: Vec2, way: Vec2, face: usize, height: f32) {
         let Some(p) = self.place(best, -way) else { return };
         let (w, h) = self.faces.size(face);
         let size = Vec2::new(w as f32 / h as f32, 1.0) * height;
-        let foot = self.post(p, 2.05 + height * 0.8, 0.04);
+        let foot = self.post(p, CLEAR + height * 0.8, 0.04);
         let yaw = (-way.x).atan2(-way.y);
-        let at = foot + Vec3::Y * (2.05 + height / 2.0) + facing(yaw) * 0.06;
+        let at = foot + Vec3::Y * (CLEAR + height / 2.0) + facing(yaw) * 0.06;
         self.flat(at, yaw, size, face, Paint::new(WHITE, code::CUT).extra(0));
-        self.flat(at - facing(yaw) * 0.012, yaw + PI, size, face, Paint::new(0x6d7276, code::CUT).extra(1));
+        let back = self.faces.back(face);
+        self.flat(at - facing(yaw) * 0.012, yaw + PI, size, back, Paint::new(WHITE, code::CUT).extra(0));
         self.count[2] += 1;
     }
 
@@ -388,6 +392,13 @@ impl Builder<'_> {
                 shape.block(lamp, yaw, Vec3::new(0.5, 0.12, 0.2), 63, wood);
                 shape.block(lamp - front * 0.4, yaw, Vec3::new(0.06, 0.06, 0.8), 63, wood);
             }
+            // Behind it, what holds it: three ribs and as many beams.
+            let steel = Paint::new(0x8b9194, code::LIT);
+            for k in [-1.0f32, 0.0, 1.0] {
+                let rib = middle + Vec3::new(along.x, 0.0, along.y) * k * 3.0 - front * 0.21;
+                shape.block(rib, yaw, Vec3::new(0.18, SIZE.y, 0.12), 62, steel);
+                shape.block(middle + Vec3::Y * k * 1.6 - front * 0.18, yaw, Vec3::new(SIZE.x, 0.12, 0.06), 62, steel);
+            }
             self.flat(middle + front * 0.165, yaw, SIZE, art, Paint::new(WHITE, code::SIGN).extra(0));
             for x in [-3.0, 3.0] {
                 let foot = p + along * x;
@@ -398,6 +409,25 @@ impl Builder<'_> {
             }
             self.solids.push(Obb::new(middle, SIZE.extend(0.30), yaw, 0.0, Kind::Solid));
             self.count[3] += 1;
+        }
+    }
+
+    /// The panel at the end of each bus shelter is a bare dark box in the export: a lit poster on either side of it.
+    fn posters(&mut self, city: &City) {
+        let mut done: Vec<Vec3> = Vec::new();
+        for b in city.tiles.iter().flat_map(|t| &t.boxes).filter(|b| is_panel(b)) {
+            let middle = Vec3::from(b.centre);
+            // One stop is in the export twice.
+            if done.iter().any(|d| d.distance(middle) < 0.5) {
+                continue;
+            }
+            for (yaw, which) in [(b.yaw, done.len() * 3), (b.yaw + PI, done.len() * 3 + 5)] {
+                let which = which % art::BILLBOARDS;
+                let face = self.faces.add(format!("poster {which}"), || art::poster(which));
+                let at = middle + facing(yaw) * (b.size[2] / 2.0 + 0.012);
+                self.flat(at, yaw, POSTER, face, Paint::new(WHITE, code::SIGN).extra(0));
+            }
+            done.push(middle);
         }
     }
 
@@ -412,6 +442,12 @@ impl Builder<'_> {
                 .then_some((p, y))
         })
     }
+}
+
+const POSTER: Vec2 = Vec2::new(1.18, 1.77);
+/// The advertising panel of a bus shelter.
+pub fn is_panel(b: &BoxRow) -> bool {
+    b.colour == 0x2c3136 && Vec3::from(b.size).distance(Vec3::new(1.32, 1.92, 0.14)) < 0.02
 }
 
 /// How far a point is from a street's middle line.

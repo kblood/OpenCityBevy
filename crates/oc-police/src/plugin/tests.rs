@@ -1,5 +1,6 @@
 //! The whole plugin in a made-up city of one block, with a small stand-in for core.
 
+mod hide;
 mod tactics;
 
 use super::*;
@@ -591,7 +592,7 @@ fn a_helicopter_comes_at_three_stars_and_loses_whoever_changes_cars_under_a_roof
     g.send(GetIn { who: g.me, car: red, seat: 0, force: true });
     g.run(10.0);
     assert!(g.police().from_above, "but for the red one they do");
-    g.app.world_mut().insert_resource(crate::wants::Concealed { under_water: true, indoors: false });
+    g.app.world_mut().insert_resource(crate::wants::Concealed { under_water: true, ..default() });
     g.run(1.0);
     assert!(!g.police().from_above, "nor under water");
     g.send(ClearStars);

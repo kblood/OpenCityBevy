@@ -11,7 +11,6 @@ cash 100
 place 404.55 -198.3 0
 wait 3
 state
-bird cardinal sits 10
 # Somebody may be calling: that is turned down first.
 tap t
 until menu 3
@@ -23,12 +22,13 @@ choose camera
 until nomenu 3
 wait 0.6
 wheel 4
+# The hawk first: after half a minute it goes up by itself.
+bird hawk sits 13
+shot 03-hawk
 bird cardinal sits 10
 shot 01-cardinal
 bird parrot sits 10
 shot 02-parrot
-bird hawk sits 13
-shot 03-hawk
 # Another one, with jays, crows and starlings.
 place -180.8 -454.6 0
 wait 3

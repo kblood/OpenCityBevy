@@ -164,6 +164,8 @@ pub struct Piece {
 
 /// There is at most one piece in each cell of this many metres.
 pub const CELL: f32 = 3.0;
+/// The divers' reef, and how far round its middle no kelp grows: it would hide who lives there.
+const REEF: (Vec2, f32) = (Vec2::new(790.0, 150.0), 34.0);
 /// The drawers of the mission "Breathing Room" lie here.
 const KEPT_FREE: [Vec2; 3] = [Vec2::new(684.0, -205.0), Vec2::new(700.0, -235.0), Vec2::new(716.0, -190.0)];
 
@@ -189,6 +191,7 @@ pub fn piece(cell: IVec2) -> Option<Piece> {
         &[(0.13, Kind::Boulder), (0.32, Kind::Rock), (0.52, Kind::Kelp), (0.72, Kind::Weed), (0.79, Kind::Star)]
     };
     let kind = list.iter().find(|(most, _)| roll < *most).map_or(Kind::Grass, |l| l.1);
+    let kind = if kind == Kind::Kelp && p.distance(REEF.0) < REEF.1 { Kind::Grass } else { kind };
     let needs = match kind {
         Kind::Weed | Kind::Grass | Kind::Star => 1.0,
         Kind::Kelp => 4.5,

@@ -405,6 +405,77 @@ fn no_post_stands_on_a_road_of_the_city() {
     }
 }
 
+/// The camera behind somebody who walks there came so close to one that its bare back hid a third of the street.
+#[test]
+fn no_sign_hangs_in_the_way_of_the_camera() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export");
+    if !folder.join("graph.json").exists() {
+        eprintln!("SKIPPED: no {}", folder.display());
+        return;
+    }
+    let (city, roads) = (City::read(&folder).unwrap(), Roads::read(&folder).unwrap());
+    let world = World::from_city(&city);
+    let signs = signs::build(&city, &world, &roads, &[], &signals::layout(&city, &roads));
+    let mut seen = 0;
+    for shape in signs.patches.0.values() {
+        for (at, colour) in shape.at.chunks(4).zip(shape.colour.chunks(4)).filter(|(_, c)| c[0][3] == code::CUT) {
+            let low = Vec3::from(at[0]).min(Vec3::from(at[2]));
+            let over = low.y - world.ground(Vec2::new(low.x, low.z), 0.6, 0.0);
+            assert!(over > signs::CLEAR - 0.2, "a sign {over} m over the ground at {low}");
+            assert_eq!(colour[0][..3], [255; 3], "its picture has the colours, on the back too");
+            seen += 1;
+        }
+    }
+    assert!(seen > 2 * signs.count[2], "{seen}");
+}
+
+#[test]
+fn every_bus_shelter_has_a_poster_on_both_sides_of_its_panel() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export");
+    if !folder.join("graph.json").exists() {
+        eprintln!("SKIPPED: no {}", folder.display());
+        return;
+    }
+    let (city, roads) = (City::read(&folder).unwrap(), Roads::read(&folder).unwrap());
+    let signs = signs::build(&city, &World::from_city(&city), &roads, &[], &signals::layout(&city, &roads));
+    let quads = signs.patches.0.values().flat_map(|s| s.at.chunks(4).zip(s.uv.chunks(4)).zip(s.colour.chunks(4)));
+    let quads: Vec<_> = quads.filter(|(_, c)| c[0][3] == code::SIGN).map(|((at, uv), _)| (at, uv[0])).collect();
+    let panels: Vec<_> = city.tiles.iter().flat_map(|t| &t.boxes).filter(|b| signs::is_panel(b)).collect();
+    assert!(panels.len() > 15, "{}", panels.len());
+    for b in panels {
+        // Where each poster on it is in the panel's own frame: sideways, up, and before or behind it.
+        let (ahead, middle) = (facing(b.yaw), Vec3::from(b.centre));
+        let local = |p: &[f32; 3]| {
+            let d = Vec3::from(*p) - middle;
+            Vec3::new(d.dot(Vec3::new(ahead.z, 0.0, -ahead.x)), d.y, d.dot(ahead))
+        };
+        let on: Vec<_> = quads.iter().filter(|(at, _)| at.iter().all(|p| local(p).length() < 1.3)).collect();
+        assert_eq!(on.len(), 2, "at {middle}");
+        assert!(on[0].1 != on[1].1, "the same picture on both sides at {middle}");
+        assert!(local(&on[0].0[0]).z * local(&on[1].0[0]).z < 0.0, "both on one side at {middle}");
+        let size = Vec3::from(b.size) / 2.0;
+        assert!(on.iter().flat_map(|(at, _)| at.iter()).all(|p| {
+            let p = local(p).abs();
+            p.x < size.x && p.y < size.y && (0.005..0.03).contains(&(p.z - size.z))
+        }));
+    }
+}
+
+#[test]
+fn the_back_of_a_sign_shows_how_it_is_held() {
+    for front in [art::stop(), art::give_way(), art::speed_limit(25)] {
+        let back = art::back(&front);
+        let cut = |c: &art::Canvas| c.px.iter().map(|p| p[3] > 127).collect::<Vec<_>>();
+        assert!(cut(&front) == cut(&back), "another outline");
+        let mut tones: Vec<_> = back.px.iter().filter(|p| p[3] > 127).collect();
+        let bright = tones.iter().filter(|p| p[1] > 0xa0).count();
+        assert!(bright * 2 > tones.len(), "dark metal is a hole in the sky");
+        tones.sort();
+        tones.dedup();
+        assert_eq!(tones.len(), 4, "metal, rim, rails and their shadow");
+    }
+}
+
 #[test]
 fn every_sign_can_be_written() {
     let boards = signs::read(SIGNS).unwrap();
@@ -548,6 +619,16 @@ fn mirrored_signs_of_a_row_lie_side_by_side() {
     assert!(streaks.contains("noise(in.world.xz") && streaks.find("if (water)").unwrap() < streaks.find("sin(").unwrap());
     let cone = RETRO.split_once("if (in.code == CONE) {").unwrap().1.split_once("if (in.code == HALO)").unwrap().0;
     assert!(cone.contains("let near = smoothstep(6.0, 20.0, distance);") && cone.contains("* night * near;"));
+}
+
+#[test]
+fn many_lights_on_one_spot_do_not_burn_it_out_at_night() {
+    let text = "light *= mix(1.0, (1.15 - 0.15 * exp(1.0 - peak)) / peak, night);";
+    let (before, after) = RETRO.split_once(text).expect("the limit");
+    assert!(before.contains("light += spots(in.world, n);") && after.contains("var c = base * mix(light"), "after the last light");
+    // The same sum: it begins where the light did, always grows, and ends below what makes the paving white.
+    let limit = |peak: f32| 1.15 - 0.15 * (1.0 - peak).exp();
+    assert!((limit(1.0) - 1.0).abs() < 1e-6 && limit(2.0) > limit(1.5) && limit(9.0) <= 1.15);
 }
 
 #[test]

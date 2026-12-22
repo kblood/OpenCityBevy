@@ -51,7 +51,7 @@ impl Plugin for CameraJoin {
                 (
                     (give_back.run_if(game), levers).chain().after(Phase::Input).before(Hands),
                     (to_phone, develop).after(Hands).before(Phase::Think),
-                    (rows, on_page, finder, street, bolts, hands_full).in_set(Between::Begin),
+                    (rows, on_page, finder, street, bolts, hands_full, look_up.run_if(game)).in_set(Between::Begin),
                     // The world stands still: the view is lent for this frame's picture only.
                     look_through.run_if(game).run_if(free).after(Between::Begin).before(Phase::Think),
                     filter.after(Between::Begin).before(Phase::Think),
@@ -104,6 +104,13 @@ fn give_back(mut lent: ResMut<Lent>, mut game: ResMut<Game>, mut view: ResMut<Vi
     (game.eye, *view) = (eye, own);
     if let Some(hour) = hour {
         clock.hour = hour;
+    }
+}
+
+/// With the phone before the eyes one looks up at what flies overhead. When it goes down, so does the look, in the same frame.
+fn look_up(up: Res<camera::PhoneUp>, mut game: ResMut<Game>) {
+    if game.eye.has_phone() != up.0 {
+        game.eye.hold_phone(up.0);
     }
 }
 
@@ -292,6 +299,23 @@ mod tests {
         app.world_mut().run_system_once(give_back).unwrap();
         assert_eq!(seen(&app), own);
         assert!(app.world().resource::<Lent>().0.is_none());
+    }
+
+    #[test]
+    fn the_look_goes_down_with_the_phone() {
+        let mut app = App::new();
+        app.init_resource::<camera::PhoneUp>().insert_resource(Game::new(Arc::default())).add_systems(Update, look_up);
+        let step = |app: &mut App, up: bool| {
+            app.world_mut().resource_mut::<camera::PhoneUp>().0 = up;
+            app.update();
+            let mut game = app.world_mut().resource_mut::<Game>();
+            let before = game.eye.pitch;
+            game.eye.turn(Vec2::Y * 9.0, false, false, 0.1);
+            (before, game.eye.pitch)
+        };
+        let usual = step(&mut app, false).1;
+        assert_eq!(step(&mut app, true), (usual, -oc_camera::pose::STEEPEST));
+        assert_eq!(step(&mut app, false), (usual, usual));
     }
 
     #[test]

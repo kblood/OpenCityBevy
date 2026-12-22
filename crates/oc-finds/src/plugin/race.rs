@@ -202,6 +202,9 @@ pub(crate) fn trials(
             None => _ = blips.0.remove(GATE),
         }
     }
+    if scene.trial != now.run.is_some() {
+        scene.trial = now.run.is_some();
+    }
     if scene.gates != gates {
         scene.gates = gates;
     }

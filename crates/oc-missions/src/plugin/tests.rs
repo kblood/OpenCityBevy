@@ -524,6 +524,76 @@ fn the_phone_takes_a_job_and_goes_away_when_hit() {
     assert_eq!(game.res::<Menu>().owner, "shop");
 }
 
+/// What other systems show: the goal of their work, and a hint nobody cares about much.
+#[derive(Resource, Default)]
+struct Others {
+    work: bool,
+    bench: bool,
+}
+fn others(on: Res<Others>, mut goal: ResMut<Goal>, mut prompt: ResMut<Prompt>) {
+    if on.work && goal.text.is_empty() {
+        goal.text = "FIND THE EGGS".into();
+    }
+    if on.bench {
+        prompt.offer(0, "E  SIT DOWN");
+    }
+}
+fn with_others() -> Game {
+    let mut game = Game::new();
+    game.app.init_resource::<Others>().add_systems(Update, others.in_set(Phase::Move));
+    game
+}
+const CALLS: &str = "Ada Bell is calling - take out your phone";
+
+#[test]
+fn a_call_waits_until_the_player_is_free() {
+    type Set = fn(&mut bevy::prelude::World, bool);
+    let taken: [(&str, Set); 5] = [
+        ("under water", |w, on| w.resource_mut::<Occupied>().dives = on),
+        ("in a race", |w, on| w.resource_mut::<Occupied>().works = on),
+        ("in a film", |w, on| w.insert_resource(Filming { on, live: false })),
+        ("wanted", |w, on| w.resource_mut::<Wanted>().stars = u8::from(on)),
+        ("at work for somebody else", |w, on| w.resource_mut::<Others>().work = on),
+    ];
+    for (why, set) in taken {
+        let mut game = with_others();
+        assert!(game.until(30.0, |g| g.res::<Prompt>().text == CALLS), "{why}: {}", game.res::<Prompt>().text);
+        set(game.app.world_mut(), true);
+        // The goal of others is seen a frame later, and the phone looks twice a second.
+        game.wait(0.7);
+        assert!(game.res::<Prompt>().text.is_empty() && game.res::<Desk>().phone.call.is_none(), "{why}");
+        assert!(!game.until(30.0, |g| g.res::<Desk>().phone.call.is_some()), "{why}: nobody rings");
+        set(game.app.world_mut(), false);
+        assert!(game.until(6.0, |g| g.res::<Prompt>().text == CALLS), "{why}: free again");
+        assert!(!game.told("Missed call"), "{why}");
+    }
+}
+
+#[test]
+fn a_call_covers_no_hint_and_fades_into_a_message() {
+    let mut game = with_others();
+    let bench = |g: &mut Game, on| g.app.world_mut().resource_mut::<Others>().bench = on;
+    bench(&mut game, true);
+    assert!(!game.until(40.0, |g| g.res::<Desk>().phone.call.is_some()));
+    bench(&mut game, false);
+    assert!(!game.until(3.0, |g| g.res::<Desk>().phone.call.is_some()), "a few seconds after the hint");
+    assert!(game.until(4.0, |g| g.res::<Prompt>().text == CALLS));
+    bench(&mut game, true);
+    game.wait(0.1);
+    assert_eq!(game.res::<Prompt>().text, "E  SIT DOWN");
+    bench(&mut game, false);
+    game.wait(0.1);
+    assert_eq!(game.res::<Prompt>().text, CALLS);
+
+    assert!(game.until(11.0, |g| g.told("Missed call from Ada Bell")));
+    assert!(game.res::<Prompt>().text.is_empty());
+    // Messages, and back to Ada.
+    game.press(&[Action::Phone, Action::Down, Action::Down, Action::Accept, Action::Accept]);
+    assert_eq!(game.res::<Menu>().title, "Ada - The Job");
+    game.press(&[Action::Accept]);
+    assert_eq!(game.res::<Desk>().tracked.as_deref(), Some("job"));
+}
+
 #[test]
 fn a_cab_comes_drives_and_is_paid() {
     let mut game = Game::new();

@@ -1,5 +1,5 @@
 //! What the police need for their tactics and what shows of them: clothes of the special crews, the dog, torches at night, and
-//! what the police may know of hiding places and of the player's clothes.
+//! what the police may know of hiding places, of the player's clothes, and of where the player hides.
 
 use super::{scenes::Moves, shapes::dress};
 use crate::{
@@ -8,13 +8,20 @@ use crate::{
     stage::{Drawn, Stage},
 };
 use bevy::{mesh::MeshTag, prelude::*};
-use oc_contract::{Body, Clock, Person, Phase, Town, View};
-use {oc_combat::wants as combat, oc_figures::wants as figures, oc_hideouts::wants as hideouts, oc_police::wants as police};
+use oc_city::collide::World as Solids;
+use oc_contract::{Body, Clock, Person, Phase, Player, Town, View};
+use oc_interiors::Room;
+use oc_water::{swim::Way, wants as water};
+use {
+    oc_army::wants as army, oc_combat::wants as combat, oc_figures::wants as figures, oc_hideouts::wants as hideouts,
+    oc_police::wants as police,
+};
 
 pub struct TacticsJoin;
 impl Plugin for TacticsJoin {
     fn build(&self, app: &mut App) {
         app.add_systems(Update, (team, plain, kneels, rooms, lenient, air, reach, smoke).in_set(Between::Begin))
+            .add_systems(Update, hidden.in_set(Between::Begin).run_if(resource_exists::<Town>))
             .add_systems(Update, (dog, torches).in_set(Phase::Show).run_if(resource_exists::<Stage>.and_then(resource_exists::<Town>)));
     }
 }
@@ -98,6 +105,58 @@ fn smoke(all: Res<police::Smokes>, team: Res<police::TeamSmoke>, mut gangs: ResM
     if !gangs.0.iter().eq(all.0.iter().chain(&team.0)) {
         gangs.0 = [&all.0[..], &team.0].concat();
     }
+}
+
+// ---- where the player hides ---------------------------------------------------------------------------------------------
+
+/// From the feet to the top of the head.
+const TALL: f32 = 1.7;
+/// A roof higher over somebody than this belongs to something else.
+const ROOF: f32 = 12.0;
+/// This far before and behind a door.
+const STEP: f32 = 1.2;
+
+/// The head is below the surface: swimming alone hides nobody.
+fn dives(feet: f32, way: Option<Way>, surface: Option<f32>) -> bool {
+    way == Some(Way::Under) && surface.is_some_and(|s| feet + TALL < s)
+}
+
+/// The room of a shop or a home somebody with these feet is in.
+fn room_of(rooms: &[Room], feet: Vec3) -> Option<&Room> {
+    let level = |r: &&Room| feet.y > r.floor - 0.5 && feet.y < r.ceiling;
+    rooms.iter().filter(level).find(|r| r.holds(Vec2::new(feet.x, feet.z)))
+}
+
+/// The room for the officers who follow, with the door nearest to `at`.
+fn house(room: &Room, at: Vec2) -> Option<police::House> {
+    let across = room.from(at).x;
+    let middles = room.doors.iter().map(|d| (d[0] + d[1]) / 2.0);
+    let door = middles.min_by(|a, b| (a - across).abs().total_cmp(&(b - across).abs()))?;
+    Some(police::House { low: room.low, high: room.high, outside: room.at(door, -STEP), inside: room.at(door, STEP) })
+}
+
+fn roofed(solids: &Solids, feet: Vec3) -> bool {
+    solids.ceiling(Vec2::new(feet.x, feet.z), feet.y + TALL) - feet.y < ROOF
+}
+
+/// Tells the police and the army whether the player is under water or in a house. Hideouts count only under their roof, not in the yard, and
+/// have no door here: the team has its own way in.
+fn hidden(
+    town: Res<Town>,
+    houses: Res<super::rooms::Rooms>,
+    dens: Option<Res<hideouts::Hideouts>>,
+    player: Query<(&Body, Option<&water::Swimmer>, Option<&water::Floats>), With<Player>>,
+    (mut to, mut troops): (ResMut<police::Concealed>, ResMut<army::Concealed>),
+) {
+    let Ok((body, swimmer, floats)) = player.single() else { return };
+    let room = room_of(&houses.0, body.at);
+    let den = room.is_none() && dens.is_some_and(|d| d.0.iter().any(|h| h.inside)) && roofed(&town.solids, body.at);
+    to.set_if_neq(police::Concealed {
+        under_water: dives(body.at.y, swimmer.map(|s| s.way), floats.map(|f| f.surface)),
+        indoors: den || room.is_some(),
+        house: room.and_then(|r| house(r, Vec2::new(body.at.x, body.at.z))),
+    });
+    troops.set_if_neq(army::Concealed { under_water: to.under_water, indoors: to.indoors });
 }
 
 // ---- the dog ------------------------------------------------------------------------------------------------------------
@@ -211,8 +270,9 @@ fn torches(
     shine(&mut lamps.0, near.iter().map(|(_, b)| b.at + way(b) * 4.5 + Vec3::Y * 1.6));
     if pool.is_empty() {
         let mut b = Builder::default();
-        b.block(Vec3::ZERO, Vec3::new(0.05, 0.05, 0.22), Paint::new(0x1b1d20, Layer::Plain));
-        b.block(Vec3::new(0.0, 0.0, 0.13), Vec3::new(0.08, 0.08, 0.05), Paint::new(BEAM, Layer::Plain).code(LAMP));
+        // Larger than a real one, or it is less than a point of the picture some steps away.
+        b.block(Vec3::ZERO, Vec3::new(0.07, 0.07, 0.3), Paint::new(0x1b1d20, Layer::Plain));
+        b.block(Vec3::new(0.0, 0.0, 0.18), Vec3::new(0.14, 0.14, 0.07), Paint::new(BEAM, Layer::Plain).code(GLOW));
         let torch = dress(&stage, &mut meshes, b.finish());
         for _ in 0..TORCHES {
             let parts = (torch.clone(), MeshTag::new(TAG_TINT | TAG_LAMPS | 0xff_ffff), Transform::IDENTITY, Visibility::Hidden, Moves);
@@ -229,7 +289,7 @@ fn torches(
         // In the left hand; the right one is for the weapon.
         let ahead = way(b);
         let left = Vec3::new(ahead.z, 0.0, -ahead.x);
-        let place = b.at + ahead * 0.38 + left * 0.27 + Vec3::Y * 1.12;
+        let place = b.at + ahead * 0.46 + left * 0.3 + Vec3::Y * 1.2;
         at.set_if_neq(Transform::from_translation(place).with_rotation(Quat::from_rotation_y(b.yaw)));
         visible.set_if_neq(Visibility::Visible);
     }
@@ -239,7 +299,7 @@ fn torches(
 mod tests {
     use super::*;
     use bevy::ecs::system::RunSystemOnce;
-    use oc_city::collide::World as Solids;
+    use oc_city::collide::{Kind, Obb};
     use oc_police::{force, nav};
     use std::io::Write;
 
@@ -282,6 +342,86 @@ mod tests {
         world.resource_mut::<police::TeamSmoke>().0.clear();
         world.run_system_once(smoke).unwrap();
         assert_eq!(world.resource::<hideouts::Smokes>().0, [grenade]);
+    }
+
+    #[test]
+    fn only_a_head_below_the_surface_hides() {
+        let feet = -2.0 - TALL;
+        assert!(dives(feet - 0.1, Some(Way::Under), Some(-2.0)));
+        assert!(!dives(feet + 0.1, Some(Way::Under), Some(-2.0)), "the head is just out");
+        assert!(!dives(feet - 0.1, Some(Way::Surface), Some(-2.0)), "a wave went over it");
+        assert!(!dives(-9.0, None, None), "nobody swims there");
+    }
+
+    #[test]
+    fn in_a_shop_is_between_its_walls_floor_and_ceiling() {
+        let rooms = oc_interiors::rooms();
+        let bank = rooms.iter().find(|r| r.name == "bank-1").unwrap();
+        let name = |x: f32, y: f32, z: f32| room_of(&rooms, Vec3::new(x, y, z)).map(|r| r.name);
+        assert_eq!(name(89.97, bank.floor, 148.0), Some("bank-1"));
+        assert_eq!(name(89.97, bank.floor, 136.0), None, "in the street");
+        assert_eq!(name(89.97, bank.ceiling + 1.0, 148.0), None, "on its roof");
+        for room in &rooms {
+            let middle = (room.low + room.high) / 2.0;
+            let house = house(room, middle).unwrap();
+            assert!(room.holds(house.inside) && !room.holds(house.outside), "{}", room.name);
+            assert!((house.inside.distance(house.outside) - 2.0 * STEP).abs() < 1e-3);
+        }
+    }
+
+    #[test]
+    fn the_truth_about_the_player_reaches_the_police_and_the_army() {
+        assert_eq!(oc_army::UNDER, oc_police::hide::UNDER);
+        let mut world = World::new();
+        world.insert_resource(super::super::rooms::Rooms::default());
+        world.init_resource::<police::Concealed>();
+        world.init_resource::<army::Concealed>();
+        let city = oc_city::export::City { tiles: vec![], parking: vec![], spawn: [0.0; 3], spawn_yaw: 0.0 };
+        let solids = Solids::from_boxes(vec![]);
+        world.insert_resource(Town { city: std::sync::Arc::new(city), solids: std::sync::Arc::new(solids), folder: "none".into() });
+        let at = |x: f32, y: f32, z: f32| Body { at: Vec3::new(x, y, z), ..default() };
+        let me = world.spawn((at(89.97, 0.3, 148.0), Player)).id();
+        let now = |world: &mut World| {
+            world.run_system_once(hidden).unwrap();
+            let c = *world.resource::<police::Concealed>();
+            assert_eq!(*world.resource::<army::Concealed>(), army::Concealed { under_water: c.under_water, indoors: c.indoors });
+            (c.under_water, c.indoors, c.house.is_some())
+        };
+        assert_eq!(now(&mut world), (false, true, true));
+        world.entity_mut(me).insert(at(89.97, 0.2, 136.0));
+        assert_eq!(now(&mut world), (false, false, false));
+        let mut swimmer = water::Swimmer::default();
+        swimmer.way = Way::Under;
+        world.entity_mut(me).insert((at(700.0, -8.0, 20.0), swimmer, water::Floats { surface: -2.0 }));
+        assert_eq!(now(&mut world), (true, false, false));
+    }
+
+    #[test]
+    fn a_yard_has_no_roof_and_the_sky_is_none() {
+        let roof = Obb::new(Vec3::new(0.0, 5.0, 0.0), Vec3::new(10.0, 0.3, 10.0), 0.0, 0.0, Kind::Solid);
+        let solids = Solids::from_boxes(vec![roof]);
+        assert!(roofed(&solids, Vec3::ZERO) && !roofed(&solids, Vec3::X * 20.0));
+        assert!(!roofed(&solids, Vec3::Y * 5.2), "up on it");
+    }
+
+    #[test]
+    fn officers_get_in_at_the_doors_of_the_real_shops() {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/imported/city-export");
+        if !folder.join("layout.json").exists() {
+            println!("skipped: the city is not there");
+            return;
+        }
+        let rooms = oc_interiors::rooms();
+        let mut solids = Solids::from_city(&oc_city::export::City::read(&folder).unwrap());
+        solids.add(oc_interiors::solids(&rooms));
+        let shut = |r: &&Room| {
+            let h = house(r, (r.low + r.high) / 2.0).unwrap();
+            !nav::clear(&solids, Vec3::new(h.outside.x, r.floor, h.outside.y), h.inside, &[])
+        };
+        let closed: Vec<&str> = rooms.iter().filter(shut).map(|r| r.name).collect();
+        // Past the test's own capture: whoever adds a room looks here.
+        let _ = writeln!(std::io::stderr(), "rooms officers do not get into: {closed:?} of {}", rooms.len());
+        assert!(closed.len() * 4 < rooms.len(), "{closed:?}");
     }
 
     /// How an officer on foot leaves the army's fight round `middle` with the suspect at `spot`: seconds until out, if ever, and

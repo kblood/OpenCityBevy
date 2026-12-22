@@ -92,6 +92,7 @@ impl Plugin for JoinPlugin {
                         talk::spikes,
                         talk::fires,
                         talk::race_street,
+                        talk::occupied,
                     ),
                     (
                         talk::thunder,

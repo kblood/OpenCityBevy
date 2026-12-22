@@ -505,6 +505,23 @@ fn night_belongs_to_owls_and_bats_and_rain_makes_all_silent() {
 }
 
 #[test]
+fn a_hawk_sits_for_half_a_minute_between_its_rounds() {
+    let scene = Scene::new(only(home(Class::Edge, Vec3::new(40.0, 14.0, 0.0), Kind::Hawk)), Vec3::Y * 2.0);
+    let mut aviary = scene.first();
+    let (mut stays, mut stay) = (Vec::new(), 0);
+    for _ in 0..240 {
+        scene.run(&mut aviary, 1.0);
+        // Down at its perches; from one to the next it hops.
+        if aviary.all().all(|b| b.at.y < 17.0) {
+            stay += 1;
+        } else if stay > 0 {
+            stays.push(std::mem::take(&mut stay));
+        }
+    }
+    assert!(stays.len() >= 3 && stays.iter().all(|s| (25..50).contains(s)), "it was down for {stays:?} s");
+}
+
+#[test]
 fn crows_open_a_bin_and_do_not_leave_a_hawk_alone() {
     let mut scene = Scene::new(only(home(Class::Bin, Vec3::new(20.0, 0.9, 0.0), Kind::Crow)), Vec3::Y * 2.0);
     // A bin has one lid.

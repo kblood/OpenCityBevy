@@ -91,6 +91,8 @@ struct Looks {
     /// Square metres in the car's own colour and in the second one.
     first: f32,
     second: f32,
+    /// And of what only shows while something is open.
+    lining: f32,
     /// Triangles of what is bolted on.
     fittings: usize,
 }
@@ -122,7 +124,7 @@ fn looks(app: &mut App, car: Entity, lost: bool) -> Looks {
         seen.extend(off.iter(world).map(|o| (o.1.0.clone(), o.2.value)));
     }
     let meshes = world.resource::<Assets<Mesh>>();
-    let mut looks = Looks { first: 0.0, second: 0.0, fittings: 0 };
+    let mut looks = Looks { first: 0.0, second: 0.0, lining: 0.0, fittings: 0 };
     for (mesh, tag) in seen {
         let mesh = meshes.get(&mesh).expect("a mesh");
         let at = mesh.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|a| a.as_float3()).unwrap();
@@ -131,15 +133,15 @@ fn looks(app: &mut App, car: Entity, lost: bool) -> Looks {
         for t in corners.chunks_exact(3) {
             let [a, b, c] = [t[0], t[1], t[2]].map(|i| Vec3::from(at[i]));
             let area = (b - a).cross(c - a).length() / 2.0;
-            let [red, green, blue, code] = colours[t[0]];
+            let [.., code] = colours[t[0]];
             if code == CAR || code == COAT {
                 assert_eq!((tag & 0xff_ffff, tag & (3 * TAG_SHADE)), (PAINT, 2 * TAG_SHADE), "his paint and his dark glass");
             }
             match code {
                 CAR => looks.first += area,
                 COAT => looks.second += area,
-                // The dark inside of an opening is no fitting.
-                _ => looks.fittings += ([red, green, blue] != rgb(0x232428)) as usize,
+                LINING => looks.lining += area,
+                _ => looks.fittings += 1,
             }
         }
     }
@@ -180,6 +182,22 @@ fn a_tuned_car_keeps_its_looks_when_its_boot_opens_and_shuts() {
     assert!(app.world().get::<CutOpen>(car).is_none() && app.world().get::<Shown>(car).is_none(), "shut again");
     looks(&mut app, car, false).same(&whole);
     low(&app, car);
+}
+
+/// Who gets in sees a door from behind: its window in the skin of the car, and a card below it.
+#[test]
+fn an_open_door_has_a_window_from_inside() {
+    let (mut app, car) = tuned_car();
+    let whole = looks(&mut app, car, false);
+    assert_eq!(whole.lining, 0.0);
+    app.world_mut().write_message(OpenPanel { car, slot: 0, seconds: 0.6 });
+    run(&mut app, 0.4);
+    let open = looks(&mut app, car, false);
+    let window = open.first + open.second - whole.first - whole.second;
+    assert!((0.1..1.0).contains(&window) && open.lining > 1.0 && open.fittings == whole.fittings, "{open:?} and {whole:?}");
+    run(&mut app, 1.5);
+    looks(&mut app, car, false).same(&whole);
+    assert!(tone(Stuff::Card) != tone(Stuff::Seats) && tone(Stuff::Seats) != tone(Stuff::Dim));
 }
 
 #[test]

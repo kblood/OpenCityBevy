@@ -12,6 +12,7 @@ pub mod drive;
 pub mod fire;
 pub mod force;
 pub mod heli;
+pub mod hide;
 pub mod likeness;
 pub mod nav;
 pub mod officer;
@@ -23,6 +24,7 @@ pub mod roads;
 pub mod shapes;
 pub mod sight;
 pub mod squad;
+pub mod turn;
 pub mod wanted;
 
 #[cfg(feature = "game")]

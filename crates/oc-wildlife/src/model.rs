@@ -12,18 +12,19 @@ pub const JOINTS: usize = 14;
 /// The material's code for what shines by itself.
 const GLOW: u8 = 13;
 
+/// Four corners in the order that looks outward. As small as a line of the processor's cache: thousands are read in each frame.
 #[derive(Clone, Copy, Debug)]
-pub struct Vert {
-    pub at: Vec3A,
-    pub normal: Vec3A,
+pub struct Face {
+    pub corners: [Vec3; 4],
+    pub normal: Vec3,
     pub colour: [u8; 4],
 }
 
-/// What hangs stiffly on one joint. Its places are seen from the joint. Every four points are a face.
+/// What hangs stiffly on one joint. Its places are seen from the joint.
 #[derive(Clone, Debug, Default)]
 pub struct Part {
     pub joint: usize,
-    pub verts: Vec<Vert>,
+    pub faces: Vec<Face>,
 }
 
 /// The measures the poses need.
@@ -65,8 +66,7 @@ impl Part {
         let [a, b, c, d] = corners;
         let normal = (c - a).cross(d - b);
         if normal.length_squared() > 1e-16 {
-            let normal = Vec3A::from(normal.normalize());
-            self.verts.extend(corners.map(|p| Vert { at: p.into(), normal, colour: paint }));
+            self.faces.push(Face { corners, normal: normal.normalize(), colour: paint });
         }
     }
 
@@ -262,7 +262,7 @@ impl Model {
                 for side in sides {
                     let joint = usize::from(if *side < 0.0 { twin(kind, *joint) } else { *joint });
                     let found = parts.iter().position(|p| p.joint == joint).unwrap_or_else(|| {
-                        parts.push(Part { joint, verts: Vec::new() });
+                        parts.push(Part { joint, faces: Vec::new() });
                         parts.len() - 1
                     });
                     let place = |p: &[f32; 3]| Vec3::new(p[0] * side, p[1], p[2]) - Vec3::from(bones[joint].1);

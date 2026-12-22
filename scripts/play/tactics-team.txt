@@ -14,12 +14,12 @@ roam 100 police:halden_suv
 near police:halden_suv 9
 gaze police:halden_suv 1.5
 shot tactics-team-1-car
-roam 8
-near police:halden_suv 18
-gaze police:halden_suv 1.5
-shot tactics-team-2-on-foot
 give pistol 60
-wait 1
+# The team throws smoke only across open ground, 13 to 34 m, at somebody armed. So the player stands that far off while they get out:
+# after some seconds they are beside the player, and there is no smoke.
+near police:halden_suv 24
+gaze police:halden_suv 2
+shot tactics-team-2-on-foot
 fire 2
 reads 15 smoke! move up
 wait 2

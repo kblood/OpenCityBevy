@@ -6,6 +6,7 @@ use crate::{
     drive::{self, Order},
     flat, force, park, right,
     roads::Path,
+    turn::Around,
     wanted::State,
     wants::Overturned,
 };
@@ -28,6 +29,8 @@ const STAND_OFF: f32 = 11.0;
 /// A driver who gets this far away is followed by car again.
 const FOLLOW_BY_CAR: f32 = 34.0;
 const REPLAN: f64 = 1.2;
+/// And for whoever has just driven past.
+const REPLAN_PASSED: f64 = 0.25;
 /// Within this the car is a real one that bumps, not one on a rail.
 const REAL_WITHIN: f32 = 40.0;
 const SEARCH_ON_FOOT: f64 = 25.0;
@@ -335,6 +338,28 @@ fn room(p: &Police, solids: &Solids, me: Entity, body: &Body, unit: &Unit, ram: 
     reach
 }
 
+/// Turns the car round in the road if its path goes back the way it came from.
+fn turn_round(p: &Police, solids: &Solids, me: Entity, body: &Body, unit: &mut Unit, dt: f32) -> Option<Order> {
+    if !unit.go.has_to_turn(body.yaw) {
+        return None;
+    }
+    let car = Plan { at: flat(body.at), yaw: body.yaw, half: Vec2::new(body.half.x, body.half.z) };
+    let near = |q: Vec2| q.distance(car.at) < 24.0;
+    let others = p.cars.iter().filter(|c| c.who != me && near(c.plan.at));
+    // Whoever drives is soon a bit further on.
+    let soon = |c: &CarSeen| Plan { at: c.plan.at + c.velocity * 0.7, ..c.plan };
+    let around = Around {
+        cars: others.flat_map(|c| [Some(c.plan), (c.velocity.length() > 1.0).then(|| soon(c))]).flatten().collect(),
+        folk: p.folk.iter().filter(|f| f.car.is_none()).map(|f| flat(f.at)).filter(|q| near(*q)).collect(),
+        lanes: p.roads.near(car.at, 14.0),
+        wall: |c: &Plan| {
+            solids.rect_contact(c.at, crate::ahead(c.yaw), c.half, body.at.y + 0.35, body.at.y + 1.4).is_some()
+                || solids.keep_wheels(c.at, c.half.y).distance(c.at) > 0.01
+        },
+    };
+    unit.go.turn_round(&car, unit.speed, &around, dt)
+}
+
 /// Finds a place for the car to stop on its path, at best `short` metres before the end.
 fn stop_at(
     p: &Police,
@@ -475,7 +500,9 @@ pub fn plan(
                 let moved = unit.goal.distance(e.at) > 6.0 || unit.go.left() < 3.0 || unit.go.path.length() == 0.0;
                 let outside = p.fronts.iter().all(|(c, r)| c.distance(at) > *r);
                 let stays = waits && parked && outside && at.distance(e.at) < WAIT_NEAR;
-                if moved && !stays && now - unit.planned_at > REPLAN && !unit.go.backing() {
+                let passed = e.known && e.drives && e.speed > 3.0 && at.distance(e.at) < REAL_WITHIN && unit.go.passed(at, body.yaw, e.at);
+                let again = if passed { REPLAN_PASSED } else { REPLAN };
+                if moved && !stays && now - unit.planned_at > again && !unit.go.backing() {
                     (unit.goal, unit.planned_at) = (e.at, now + (unit.number % 5) as f64 * 0.05);
                     if let Some(way) = p.roads.way(at, body.yaw, e.at) {
                         unit.go.set(way);
@@ -520,12 +547,19 @@ pub fn plan(
         if vehicle.siren
             && unit.go.side == 0.0
             && !unit.go.backing()
+            && !unit.go.turning()
             && let Some(far) = pulled_over(p, &town.solids, car, body, unit, suspects_car)
         {
             unit.go.overtake(far);
         }
-        let free = room(p, &town.solids, car, body, unit, ram);
-        unit.order = if unit.parked() { Order::default() } else { unit.go.steer(at, body.yaw, unit.speed, pace, short, free, dt) };
+        unit.order = if unit.parked() {
+            Order::default()
+        } else if let Some(order) = turn_round(p, &town.solids, car, body, unit, dt) {
+            order
+        } else {
+            let free = room(p, &town.solids, car, body, unit, ram);
+            unit.go.steer(at, body.yaw, unit.speed, pace, short, free, dt)
+        };
         if unit.go.backing() && blocked(p, &town.solids, car, body, -1.0) {
             unit.order.speed = 0.0;
         }
@@ -546,11 +580,12 @@ pub fn plan(
             }
             _ => {}
         }
-        if chase && *motion == Motion::Free && !unit.go.backing() {
+        if chase && *motion == Motion::Free && !unit.go.backing() && !unit.go.turning() {
             unit.order = tactics::cars::box_in(p, &town.solids, car, body, unit).unwrap_or(unit.order);
         }
         *pedals = if *motion == Motion::Free {
-            let (drive, steer) = drive::pedals(unit.order, unit.speed);
+            let press = if unit.go.turning() { drive::firm_pedals } else { drive::pedals };
+            let (drive, steer) = press(unit.order, unit.speed);
             Pedals { drive, steer, handbrake: false }
         } else {
             Pedals::default()
@@ -594,9 +629,7 @@ pub fn roll(clock: Res<Clock>, town: Res<Town>, mut units: Query<(&mut Body, &mu
             let clear = from + push;
             (body.at.x, body.at.z, body.velocity) = (clear.x, clear.y, Vec3::ZERO);
             unit.speed = 0.0;
-            if !unit.go.backing() {
-                unit.go.pass();
-            }
+            unit.go.touched();
             continue;
         }
         unit.speed = speed;
