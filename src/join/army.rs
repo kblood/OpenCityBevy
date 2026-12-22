@@ -89,11 +89,21 @@ fn smokes(clouds: Query<(&Body, &SmokeCloud)>, mut cops: ResMut<police::Smokes>,
     }
 }
 
-/// THE PLACE FOR THE UNIFORMS. Until the figures draw field dress, soldiers wear its colours over an officer's clothes. The figures
-/// lane has `FieldDress` for it (port/figures-3), with the very fields of `Uniform`: write that here instead of `Colours`.
+/// Soldiers wear their field dress instead of an officer's clothes.
 fn uniforms(mut commands: Commands, soldiers: Query<(Entity, &Soldier), Changed<Soldier>>) {
     for (e, Soldier { uniform: u }) in &soldiers {
-        commands.entity(e).try_insert(figures::Colours { top: u.vest, legs: u.trousers, hat: Some(u.helmet) });
+        commands.entity(e).try_insert(figures::FieldDress {
+            helmet: u.helmet,
+            helmet_band: u.helmet_band,
+            vest: u.vest,
+            shirt: u.shirt,
+            trousers: u.trousers,
+            trim: u.trim,
+            boots: u.boots,
+            soles: u.soles,
+            pack: u.pack,
+            goggles: u.goggles,
+        });
     }
 }
 

@@ -26,6 +26,9 @@ shot depot-scout
 near army_tracked 10 parked
 wait 1
 shot depot-tracked
+near soldier 5 parked
+gaze soldier 1 parked
+shot depot-guard
 # Into the city, and five stars. In between one always stays in one place, so that all arrive by themselves.
 place 250 256 0
 wait 1
@@ -40,6 +43,12 @@ roam 30
 near army_truck 10
 gaze army_truck 1.5
 shot soldiers
+near soldier 7
+gaze soldier 0.6
+shot soldier
+near soldier 14
+gaze soldier 1
+shot soldiers-fight
 place 250 256 0
 roam 14
 near roadblock 24

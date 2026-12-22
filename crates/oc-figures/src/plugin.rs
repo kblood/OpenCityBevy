@@ -2,12 +2,12 @@
 
 use crate::{
     acts::Doing,
-    figure::{Figure, Now, Seat},
+    figure::{Figure, Load, Now, Seat, bears},
     limp::Bumper,
-    looks::{Hat, HatShape, Kind, Looks},
+    looks::{Kind, Looks},
     props::{Prop, prop},
     sculpt::Batch,
-    wants::{Afloat, CarAim, Colours, FigureMesh, Lies, Loose, Muzzle, Rides, Stance, Wields},
+    wants::{Afloat, CarAim, Carries, Colours, Dragged, FieldDress, FigureMesh, Lies, Loose, Muzzle, Rides, Stance, Wields},
 };
 use bevy::{
     asset::RenderAssetUsages,
@@ -118,17 +118,21 @@ fn mesh_of(mut b: Batch) -> Mesh {
         .with_inserted_indices(Indices::U32(b.indices))
 }
 
-/// A body for everybody new, and new clothes when the seed changes.
-fn dress(mut commands: Commands, mut people: Query<(Entity, Ref<Person>, Option<Ref<Colours>>, Option<&mut Drawn>)>) {
-    for (entity, person, colours, drawn) in &mut people {
-        if !person.is_changed() && !colours.as_ref().is_some_and(|c| c.is_changed()) && drawn.is_some() {
+type Dressed = (Entity, Ref<'static, Person>, Option<Ref<'static, Colours>>, Option<Ref<'static, FieldDress>>, Option<&'static mut Drawn>);
+
+/// A body for everybody new, and new clothes when the seed or the colours change.
+fn dress(mut commands: Commands, mut people: Query<Dressed>) {
+    for (entity, person, colours, field, drawn) in &mut people {
+        let other = colours.as_ref().is_some_and(|c| c.is_changed()) || field.as_ref().is_some_and(|f| f.is_changed());
+        if !person.is_changed() && !other && drawn.is_some() {
             continue;
         }
-        let mut looks = Looks::new(kind(person.role), person.seed);
-        if let Some(c) = colours {
-            (looks.cloth, looks.leg_cloth) = (c.top, c.legs);
-            looks.hat = c.hat.map(|colour| Hat { shape: HatShape::Cap, colour, band: colour });
-        }
+        let looks = Looks::new(kind(person.role), person.seed);
+        let looks = match (field, colours) {
+            (Some(f), _) => looks.in_field_dress(&f),
+            (_, Some(c)) => looks.in_colours(c.top, c.legs, c.hat),
+            _ => looks,
+        };
         match drawn {
             Some(mut drawn) if drawn.figure.looks != looks => drawn.figure.dress(looks),
             Some(_) => {}
@@ -181,12 +185,14 @@ type PersonRow = (
 );
 
 #[derive(SystemParam)]
-struct Scene<'w> {
+struct Scene<'w, 's> {
     town: Res<'w, Town>,
     clock: Res<'w, Clock>,
     view: Res<'w, View>,
     held: Option<Res<'w, Held>>,
     pressed: Option<Res<'w, Pressed>>,
+    boxes: Query<'w, 's, (Entity, &'static Carries)>,
+    dragged: Query<'w, 's, (Entity, &'static Dragged)>,
 }
 
 /// What [`show`] keeps from frame to frame.
@@ -209,11 +215,27 @@ fn show(
     drawn_on: Query<(&FigureMesh, &Mesh3d)>,
     mut kept: Local<Kept>,
 ) {
-    let Scene { town, clock, view, held, pressed } = scene;
+    let Scene { town, clock, view, held, pressed, boxes, dragged } = scene;
     let Kept { frame, things, room } = &mut *kept;
     *frame = frame.wrapping_add(1);
     let mut batches = room.map(Batch::with_room);
     let feet: Vec<(Entity, Vec3)> = people.iter().filter(|p| p.4.is_none()).map(|p| (p.0, p.1.at)).collect();
+    // Who has their hands full, and who is pulled by which hands: hardly ever anybody.
+    let mut loads: Vec<(Entity, Load)> = Vec::new();
+    let mut pulled: Vec<(Entity, [Vec3; 2])> = Vec::new();
+    for (who, d) in &dragged {
+        if let (Ok(them), Ok(by)) = (people.get(who), people.get(d.by))
+            && let Some(limp) = &them.3.figure.limp
+            && by.4.is_none()
+            && by.5.2.is_none()
+            && bears(doing(*by.2))
+        {
+            let at = by.11.map_or(by.1.at, |t| t.translation);
+            pulled.extend(by.3.figure.grips(at).map(|hands| (who, hands)));
+            loads.push((d.by, Load::Body { middle: limp.middle(), hands: limp.hands(at) }));
+        }
+    }
+    loads.extend(boxes.iter().map(|(e, c)| (e, Load::Box(*c))));
     let mut bumpers: Option<Vec<Bumper>> = None;
     let mut near_cars: Vec<Bumper> = Vec::new();
 
@@ -273,6 +295,8 @@ fn show(
                 seat,
                 gun: aim.filter(|_| seated.is_some()).map(|a| (a.from + stands - body.at, a.way)),
                 water: afloat.filter(|_| seated.is_none()).copied(),
+                load: loads.iter().find(|l| l.0 == entity).map(|l| l.1),
+                pulled: pulled.iter().find(|p| p.0 == entity).map(|p| p.1),
                 target,
                 dt: std::mem::take(owed),
                 solids: &town.solids,

@@ -8,8 +8,9 @@ use oc_city::{
 };
 use oc_contract::*;
 use oc_figures::{
+    looks::{HatShape, Top},
     plugin::{Drawn, FiguresPlugin},
-    wants::{Afloat, CarAim, FigureMesh, Lies, Loose, Muzzle, Perch, Rides, Wields},
+    wants::{Afloat, CarAim, Carries, Colours, Dragged, FieldDress, FigureMesh, Lies, Loose, Muzzle, Perch, Rides, Wields},
 };
 use std::{path::PathBuf, sync::Arc};
 
@@ -135,4 +136,60 @@ fn guns_come_out_of_the_window_and_stay_out_of_the_water() {
     app.world_mut().entity_mut(who).remove::<(Seated, Rides)>().insert((Act::Aim(0.0), Afloat { surface: 1.4, ..default() }));
     run(&mut app, 10);
     assert!(app.world().get::<Muzzle>(who).is_none(), "swimmers hold nothing");
+}
+
+#[test]
+fn soldiers_and_gangs_bring_their_colours() {
+    let mut app = game();
+    let soldier = person(&mut app, Role::Officer, Vec3::ZERO, Act::Move);
+    let guard = person(&mut app, Role::Criminal, Vec3::X, Act::Move);
+    let dress = FieldDress {
+        helmet: 0x6b7350,
+        helmet_band: 0x3a3f2c,
+        vest: 0x565e40,
+        shirt: 0x9a9468,
+        trousers: 0x8a855c,
+        trim: 0xc9b98a,
+        boots: 0x4a3b2a,
+        soles: 0x1f1b16,
+        pack: None,
+        goggles: None,
+    };
+    let looks = |app: &App, who: Entity| *app.world().get::<Drawn>(who).unwrap().looks();
+    run(&mut app, 2);
+    assert_eq!(looks(&app, soldier).top, Top::Uniform);
+    // They may come later than the person.
+    app.world_mut().entity_mut(soldier).insert(dress);
+    app.world_mut().entity_mut(guard).insert(Colours { top: 0xe8e8e2, legs: 0x2f4a38, hat: Some(0x4f8a57) });
+    run(&mut app, 2);
+    let (soldier, guard) = (looks(&app, soldier), looks(&app, guard));
+    assert!(soldier.top == Top::Field && soldier.hat.is_some_and(|h| h.shape == HatShape::Field && h.colour == dress.helmet));
+    assert!(guard.cloth == 0xe8e8e2 && guard.leg_cloth == 0x2f4a38 && guard.hat.is_some_and(|h| h.colour == 0x4f8a57));
+}
+
+#[test]
+fn boxes_are_carried_and_the_limp_dragged() {
+    let mut app = game();
+    let player = person(&mut app, Role::Player, Vec3::ZERO, Act::Move);
+    app.world_mut().entity_mut(player).insert(Player);
+    let body = person(&mut app, Role::Criminal, Vec3::Z * 1.2, Act::Limp);
+    run(&mut app, 240);
+    let empty = triangles(&mut app, FigureMesh::Player);
+    app.world_mut().entity_mut(player).insert(Carries::default());
+    run(&mut app, 2);
+    assert!(triangles(&mut app, FigureMesh::Player) >= empty + 12, "a box in the hands");
+    app.world_mut().entity_mut(player).remove::<Carries>();
+    app.world_mut().entity_mut(body).insert(Dragged { by: player });
+    for _ in 0..300 {
+        let mut on = app.world_mut().get_mut::<Body>(player).unwrap();
+        on.velocity = Vec3::NEG_Z;
+        on.at.z -= 1.0 / 60.0;
+        run(&mut app, 1);
+    }
+    assert_eq!(triangles(&mut app, FigureMesh::Player), empty, "the box is gone");
+    let lies = *app.world().get::<Lies>(body).unwrap();
+    assert!(!lies.asleep && (-4.8..-3.2).contains(&lies.at.z), "five metres on: {lies:?}");
+    app.world_mut().entity_mut(body).remove::<Dragged>();
+    run(&mut app, 300);
+    assert!(app.world().get::<Lies>(body).unwrap().asleep);
 }
