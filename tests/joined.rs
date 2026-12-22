@@ -755,8 +755,8 @@ fn bystanders(app: &mut App, me: Entity) {
         (police, army) = shots.iter().fold((0, 0), |n, s| if s.2 { (n.0, n.1 + 1) } else { (n.0 + 1, n.1) });
         let here = at(app, me);
         let world = app.world_mut();
-        type Uniform<'a> = (&'a Person, &'a Body, Has<oc_army::wants::Soldier>, &'a Act);
-        let mut uniforms = world.query_filtered::<Uniform, (Without<Dead>, Without<Seated>)>();
+        type Uniform<'a> = (&'a Person, &'a Body, bool, &'a Act);
+        let mut uniforms = world.query_filtered::<(&Person, &Body, Has<oc_army::wants::Soldier>, &Act), (Without<Dead>, Without<Seated>)>();
         let near = |soldier: bool, reach: f32, p: Uniform| p.0.role == Role::Officer && p.2 == soldier && p.1.at.distance(here) < reach;
         if fight > 0 || uniforms.iter(world).any(|p| near(true, 60.0, p)) {
             fight += 1;
