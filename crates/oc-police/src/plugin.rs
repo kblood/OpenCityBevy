@@ -13,7 +13,9 @@ mod tests;
 mod units;
 
 use crate::{
-    Plan, drive, flat,
+    Plan,
+    crimes::Loot,
+    drive, flat,
     force::{self, Dispatcher},
     nav, officer, roadblock, roads,
     sight::{Crowns, Eye, Sighting},
@@ -175,6 +177,8 @@ struct Police {
     /// The suspect attacked the police with a weapon: they shoot whatever the stars say.
     hostile: bool,
     shot_at: f64,
+    /// What the suspect stole last.
+    loot: Loot,
     surrender: bool,
     arrest: Option<Arrest>,
     /// Since when the cuffs are on.
@@ -226,6 +230,7 @@ impl Default for Police {
             cars: vec![],
             hostile: false,
             shot_at: f64::NEG_INFINITY,
+            loot: Loot::Car,
             surrender: false,
             arrest: None,
             busted: None,

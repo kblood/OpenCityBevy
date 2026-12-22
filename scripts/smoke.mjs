@@ -3,10 +3,10 @@
 //
 //   node scripts/smoke.mjs [--exe <OpenCityBevy.exe>] [--out <dir>] [--size 1920x1080] [--limit <seconds>] [--play <script>]
 //
-// Then it plays scripts/water.play (a bathe, a dive and four boats), scripts/play/tower.txt (Sawgrass Tower and its roof) and
-// scripts/play/bay.txt (the police boats) side by side, and measures the frame time over the bay (scripts/water-speed.play), among an
-// army at five stars (scripts/play/army-speed.txt) and high over the city (tests/play/flight-speed.txt), one after another:
-// pictures in <dir>/<name>, what happened in <name>.log.
+// Then it plays scripts/water.play (a bathe, a dive and four boats), scripts/water-seats.play (who sits where in each boat),
+// scripts/play/tower.txt (Sawgrass Tower and its roof) and scripts/play/bay.txt (the police boats) side by side, and measures the
+// frame time over the bay (scripts/water-speed.play), among an army at five stars (scripts/play/army-speed.txt) and high over the
+// city (tests/play/flight-speed.txt), one after another: pictures in <dir>/<name>, what happened in <name>.log.
 // With --play <script> it plays that script instead (src/play.rs), and play.log beside the pictures holds what happened.
 // Without --exe it takes the release build from cargo's target folder. Exit 0 only when every check passed.
 import { spawn } from 'node:child_process';
@@ -66,7 +66,7 @@ child.on('close', code => {
 // The scripts that only look at things run side by side; those that measure the frame time run one at a time, after them.
 async function further(result) {
   if (own || script) process.exit(result);
-  const looked = await Promise.all(['water.play', 'play/tower.txt', 'play/bay.txt'].map(file => play(file, 300)));
+  const looked = await Promise.all(['water.play', 'water-seats.play', 'play/tower.txt', 'play/bay.txt'].map(file => play(file, 300)));
   for (const file of ['water-speed.play', 'play/army-speed.txt', '../tests/play/flight-speed.txt']) looked.push(await play(file, 240));
   process.exit(result || looked.find(code => code !== 0) || 0);
 }
@@ -84,7 +84,7 @@ function play(file, limit) {
     game.on('error', e => { console.error(`smoke: ${e.message}`); process.exit(2); });
     game.on('exit', code => {
       clearTimeout(timer);
-      for (const line of readFileSync(log, 'utf8').split('\n')) if (/^ERROR|FAILED|FRAMES|^play:|panicked/.test(line)) console.log(`smoke: ${name} ${line.trim()}`);
+      for (const line of readFileSync(log, 'utf8').split('\n')) if (/^ERROR|FAILED|FRAMES|SLOW|^play:|panicked/.test(line)) console.log(`smoke: ${name} ${line.trim()}`);
       console.log(`smoke: ${name} ${code === 0 ? 'PASS' : 'FAIL'}, exit ${code}`);
       done(code ?? 1);
     });

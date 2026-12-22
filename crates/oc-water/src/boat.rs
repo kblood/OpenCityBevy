@@ -156,6 +156,14 @@ impl Model {
     }
 }
 
+/// Wheels that are drawn as a part of the hull and do not turn: the boat, the hub, the column's way to the driver, the radius.
+const WHEELS: [(&str, Vec3, Vec3, f32); 4] = [
+    ("harbour_rib", Vec3::new(0.0, 1.06, 0.12), Vec3::new(0.0, 0.6, -0.8), 0.17),
+    ("harbour_patrol", Vec3::new(-0.4, 1.22, 1.05), Vec3::new(0.0, 0.37, -0.93), 0.20),
+    ("cormorant_trawler", Vec3::new(0.0, 1.78, 2.38), Vec3::NEG_Z, 0.27),
+    ("heron_cruiser", Vec3::new(-0.55, 1.6, 0.16), Vec3::new(0.0, 0.41, -0.91), 0.21),
+];
+
 /// The ends of the oars, the rim of the wheel, the bar or the stick.
 fn grips(m: &Model) -> Vec<(usize, Vec3)> {
     // The middle of the vertices that lie farthest along `way`.
@@ -175,6 +183,12 @@ fn grips(m: &Model) -> Vec<(usize, Vec3)> {
             "handlebar" => out.extend([end(i, Vec3::X), end(i, Vec3::NEG_X)]),
             _ => {}
         }
+    }
+    let hull = m.parts.iter().position(|p| p.name == "hull");
+    if let (Some(hull), Some((_, hub, way, r))) = (hull, WHEELS.iter().find(|w| w.0 == m.id)) {
+        // At ten to two.
+        let up = way.cross(Vec3::X).normalize() * way.cross(Vec3::X).y.signum();
+        out.extend([1.0, -1.0].map(|side| (hull, *hub + (Vec3::X * side * 0.87 + up * 0.5) * *r)));
     }
     out.sort_by(|a, b| b.1.x.total_cmp(&a.1.x));
     out
@@ -716,10 +730,16 @@ impl Boat {
         let mut hip = s.at;
         let mut lean = 0.0;
         let (mut hands, feet) = match s.pose {
-            Pose::Sit => (if drives { pair(0.17, 0.32, 0.42) } else { pair(0.16, 0.02, 0.30) }, pair(0.13, -0.40, 0.46)),
+            Pose::Sit => {
+                // Against the back of the seat; the rowing boat's boards have none.
+                lean = if m.drive.has_engine() { -0.16 } else { -0.04 };
+                (if drives { pair(0.17, 0.32, 0.42) } else { pair(0.16, 0.02, 0.30) }, pair(0.13, -0.40, 0.46))
+            }
             Pose::Astride => {
                 lean = 0.22;
-                (if drives { pair(0.30, 0.34, 0.50) } else { pair(0.20, 0.08, 0.28) }, pair(0.30, -0.44, 0.10))
+                // The soles on the floor beside the saddle.
+                let floor = (m.deck_y - s.at.y).clamp(-0.78, -0.44);
+                (if drives { pair(0.30, 0.34, 0.50) } else { pair(0.18, 0.05, 0.27) }, pair(0.33, floor, 0.08))
             }
             Pose::Stand => {
                 hip.y += 0.93;
@@ -741,9 +761,24 @@ impl Boat {
             let mut held: Vec<Vec3> = held.collect();
             held.sort_by(|a, b| b.x.total_cmp(&a.x));
             match held[..] {
-                // One stick: the nearer hand, the other stays where it was.
-                [one] => hands[(one.x < 0.0) as usize] = one,
-                [a, b, ..] => hands = [a, b],
+                // One stick: the nearer hand; the other lies on the thigh.
+                [one] => {
+                    let holds = (one.x < 0.0) as usize;
+                    hands[holds] = one;
+                    if s.pose == Pose::Sit {
+                        hands[1 - holds] = pair(0.16, 0.02, 0.30)[1 - holds];
+                    }
+                }
+                [a, b, ..] => {
+                    hands = [a, b];
+                    // A wheel far ahead: on the edge of the seat, bent towards it.
+                    let far = ((a.z + b.z) / 2.0 - 0.48).clamp(0.0, 0.22);
+                    if s.pose == Pose::Sit && far > 0.0 {
+                        lean = 0.06;
+                        hip += own * Vec3::Z * far;
+                        hands = hands.map(|h| h - Vec3::Z * far);
+                    }
+                }
                 [] => {}
             }
         }
