@@ -168,7 +168,11 @@ impl Facts<'_> {
                 let mut rows: Vec<Row> = self
                     .open()
                     .into_iter()
-                    .map(|m| Row::new(m.giver.clone(), Act::Open(Page::Job(m.id.clone()))).right(m.name.clone()).note(m.about.clone()))
+                    .map(|m| Row {
+                        // One contact can have two jobs.
+                        id: m.id.clone(),
+                        ..Row::new(m.giver.clone(), Act::Open(Page::Job(m.id.clone()))).right(m.name.clone()).note(m.about.clone())
+                    })
                     .collect();
                 for m in self.missions.into_iter().flat_map(|all| all.values()).filter(|m| self.done.contains_key(&m.id) && !m.again) {
                     if !rows.iter().any(|r| r.text == m.giver) {
@@ -489,6 +493,23 @@ mod tests {
         assert!(phone.ring(&facts, 1.0));
         assert!(!phone.ring(&facts, RING_SECONDS + 1.0) && phone.call.is_none());
         assert_eq!((phone.inbox.unread(), phone.inbox.0[0].from.as_str()), (1, "Bo Reed"), "a missed call leaves a message");
+    }
+
+    #[test]
+    fn both_jobs_of_one_contact_can_be_chosen() {
+        let mut all = missions();
+        let mut other = all["a"].clone();
+        (other.id, other.name) = ("c".into(), "The c".into());
+        all.insert("c".into(), other);
+        let facts = Facts { missions: Some(&all), ..Facts::default() };
+        let mut phone = Phone::default();
+        phone.take_out(&facts);
+        phone.key(Key::Accept, &facts);
+        assert_eq!((phone.screen(&facts).title.as_str(), phone.screen(&facts).rows.len()), ("Contacts", 2));
+        phone.key(Key::Down, &facts);
+        assert_eq!(phone.screen(&facts).chosen, 1);
+        phone.key(Key::Accept, &facts);
+        assert_eq!(phone.key(Key::Accept, &facts), Some(Order::Take("c".into())));
     }
 
     #[test]
