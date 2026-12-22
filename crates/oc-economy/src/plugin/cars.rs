@@ -467,12 +467,15 @@ pub(super) fn leave(
         get_out.write(GetOut { who: *who, dive: false });
     }
     if let Some((at, yaw)) = ferry.to {
-        if !seated {
+        // The door does not open in a car that drives fast, or with a wall on both sides. Then he is taken out as he sits.
+        if !seated || ferry.asked.is_some_and(|frames| frames >= 5) {
             teleport.write(Teleport { who: hero, at, yaw });
             ferry.to = None;
-        } else if !ferry.asked {
+        } else if let Some(frames) = &mut ferry.asked {
+            *frames += 1;
+        } else {
             get_out.write(GetOut { who: hero, dive: false });
-            ferry.asked = true;
+            ferry.asked = Some(0);
         }
     }
     for (entity, owner, v) in &doomed {

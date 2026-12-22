@@ -54,12 +54,19 @@ fn small_core(
         commands.entity(r.entity).insert(Owner(r.to));
     }
     for o in out.read() {
-        if let Ok(s) = seated.get(o.who) {
+        // Nobody opens the door of a car that drives fast.
+        if let Ok(s) = seated.get(o.who)
+            && bodies.get(s.car).unwrap().velocity.length() < 4.0
+        {
             vehicles.get_mut(s.car).unwrap().seats[0] = None;
             commands.entity(o.who).remove::<Seated>();
         }
     }
     for t in teleport.read() {
+        if let Ok(s) = seated.get(t.who) {
+            vehicles.get_mut(s.car).unwrap().seats[0] = None;
+            commands.entity(t.who).remove::<Seated>();
+        }
         let mut b = bodies.get_mut(t.who).unwrap();
         (b.at, b.yaw) = (t.at, t.yaw);
     }
@@ -381,6 +388,23 @@ fn a_car_he_has_driven_is_still_his_when_he_walks_away() {
     assert!(g.mine().is_empty() && matches!(g.place(), Place::Street { at, .. } if at.x == 40.0), "{:?}", g.place());
     g.walk_to(Vec2::ZERO);
     assert_eq!(g.mine().len(), 1, "where he left it");
+}
+
+#[test]
+fn a_game_is_loaded_out_of_a_car_at_full_speed() {
+    let mut g = Game::new("fast", Vec2::new(5.0, 5.0));
+    g.app.world_mut().write_message(wants::SaveSlot { slot: 1, load: false });
+    g.run(0.3);
+    let car = g.stranger("skarv_gt", Vec2::new(90.0, 0.0));
+    g.drive(car, Vec2::new(90.0, 0.0));
+    g.app.world_mut().get_mut::<Body>(car).unwrap().velocity = Vec3::X * 30.0;
+    g.app.world_mut().write_message(wants::SaveSlot { slot: 1, load: true });
+    g.run(1.0);
+    let me = g.app.world().entity(g.me);
+    assert!(me.get::<Seated>().is_none() && flat(me.get::<Body>().unwrap().at) == Vec2::new(5.0, 5.0));
+    g.app.world_mut().write_message(wants::SaveSlot { slot: 2, load: false });
+    g.run(0.3);
+    assert!(g.heard("Game saved · Slot 2") && !g.heard("Can't save now"), "{:?}", g.res::<Heard>().notices);
 }
 
 #[test]
