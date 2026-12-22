@@ -520,11 +520,13 @@ pub fn smoke(
         }
     }
     if now >= *puff && !p.smokes.is_empty() {
-        *puff = now + 0.3;
+        *puff = now + 0.12;
         for i in 0..p.smokes.len() {
             let (at, _, size) = p.smokes[i];
-            let off = ahead(p.dice.between(-3.1, 3.1)) * p.dice.between(0.0, size * 0.7);
-            out.effect(Fx::Smoke, at + Vec3::new(off.x, p.dice.between(0.3, 1.8), off.y), Vec3::Y, (size * 0.6).max(0.4));
+            let off = ahead(p.dice.between(-3.1, 3.1)) * p.dice.between(0.0, size * 0.8);
+            // Many small puffs: those are pale, and one from 0.8 on is black like burning oil.
+            let from = at + Vec3::new(off.x, p.dice.between(0.3, 1.8), off.y);
+            out.effect(Fx::Smoke, from, Vec3::Y * 0.6, (size * 0.6).clamp(0.4, 0.78));
         }
     }
 }
