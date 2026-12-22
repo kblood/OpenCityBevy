@@ -1,0 +1,9 @@
+# What Bevy's scheduler and queries cost, measured on a PC with the features an Amiga would use.
+[package]
+name = "bevy-cost"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+bevy.workspace = true

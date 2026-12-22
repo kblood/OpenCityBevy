@@ -1,0 +1,13 @@
+[package]
+name = "oc-amiga-render"
+description = "A small city renderer for fast Amigas: no std, no floating point, two back ends"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+# The library itself uses nothing beyond core and alloc.
+[dependencies]
+
+[dev-dependencies]
+png = "0.18"

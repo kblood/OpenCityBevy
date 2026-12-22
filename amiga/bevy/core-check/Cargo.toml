@@ -1,0 +1,21 @@
+# Bevy's core as a program without std. It brings its own panic handler, so the build fails if anything links std.
+[package]
+name = "bevy-core-check"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[[bin]]
+name = "bevy-core-check"
+path = "src/main.rs"
+test = false
+
+[dependencies]
+bevy.workspace = true
+glam.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[features]
+# The control: with this the check must fail on a second panic handler.
+std = ["bevy/std"]

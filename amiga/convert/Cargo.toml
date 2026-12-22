@@ -1,0 +1,11 @@
+[package]
+name = "oc-amiga-convert"
+description = "Turns a district of our city export into the renderer's compact big-endian file (runs on a PC)"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+oc-city = { path = "../bevy/same/oc-city" }
+oc-amiga-render = { path = "../render" }

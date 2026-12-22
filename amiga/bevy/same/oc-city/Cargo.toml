@@ -1,0 +1,21 @@
+# The game's own source, unchanged, against the Bevy of this workspace.
+[package]
+name = "oc-city"
+version.workspace = true
+edition.workspace = true
+publish = false
+autobins = false
+
+[lib]
+path = "../../../../crates/oc-city/src/lib.rs"
+test = false
+doctest = false
+
+[features]
+default = ["game"]
+game = []
+
+[dependencies]
+glam.workspace = true
+serde.workspace = true
+serde_json.workspace = true
