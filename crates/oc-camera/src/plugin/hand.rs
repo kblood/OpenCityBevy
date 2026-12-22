@@ -26,7 +26,7 @@ const WIDE: f32 = SIZE.0 as f32 / SIZE.1 as f32;
 const TALL: u32 = 1080;
 
 /// While the phone is up these keys belong to it, or do nothing.
-const OURS: [Action; 14] = [
+const OURS: [Action; 16] = [
     Action::Fire,
     Action::Aim,
     Action::Melee,
@@ -41,6 +41,8 @@ const OURS: [Action; 14] = [
     Action::EnterCar,
     Action::Phone,
     Action::RadioNext,
+    Action::LookBehind,
+    Action::Camera,
 ];
 
 fn click(sound: &mut MessageWriter<PlaySound>, name: &str, pitch: f32) {
@@ -122,7 +124,7 @@ pub fn hands(
     let real = time.delta_secs().min(0.1);
     desk.flash = (desk.flash - real * 5.0).max(0.0);
     if levers.on {
-        photo_mode(desk, &levers, &view, &clock, &town, real, &mut lens, &mut take, &mut sound);
+        photo_mode(desk, &levers, &view, &turned, &clock, &town, real, &mut lens, &mut take, &mut sound);
         return;
     }
     if desk.photo.take().is_some() {
@@ -315,6 +317,7 @@ fn photo_mode(
     desk: &mut Desk,
     levers: &Levers,
     view: &View,
+    turned: &Turned,
     clock: &Clock,
     town: &Town,
     dt: f32,
@@ -327,7 +330,7 @@ fn photo_mode(
         desk.taking.retain(|t| !matches!(t.1, For::File));
     }
     let photo = desk.photo.get_or_insert_with(|| Photo {
-        free: Free::new(view.eye, view.forward, 60.0, clock.hour),
+        free: Free::new(view.eye, view.forward, turned.fov.to_degrees(), clock.hour),
         bare: false,
         held: 0.0,
         note: String::new(),

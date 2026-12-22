@@ -59,6 +59,7 @@ impl Plugin for HudPlugin {
             .init_resource::<Flight>()
             .init_resource::<OnPad>()
             .init_resource::<Swims>()
+            .init_resource::<Record>()
             .init_resource::<Chart>()
             .init_resource::<MenuPicture>()
             .init_resource::<Finder>()
@@ -66,8 +67,12 @@ impl Plugin for HudPlugin {
             .init_resource::<Hud>()
             .add_message::<NewGame>()
             .add_message::<LoadSlot>()
+            .add_message::<SetMarker>()
             .add_systems(Update, input.in_set(Phase::Input))
-            .add_systems(Update, (load_city.run_if(resource_exists::<Town>), listen, remember, show).chain().in_set(Phase::Show));
+            .add_systems(
+                Update,
+                (load_city.run_if(resource_exists::<Town>), listen, set_marker, remember, show).chain().in_set(Phase::Show),
+            );
     }
 }
 
@@ -162,6 +167,7 @@ struct Orders<'w> {
     title: ResMut<'w, AtTitle>,
     file: Res<'w, SettingsFile>,
     book: Res<'w, SaveBook>,
+    record: Res<'w, Record>,
     new_game: MessageWriter<'w, NewGame>,
     slot: MessageWriter<'w, LoadSlot>,
     save: MessageWriter<'w, SaveRequest>,
@@ -201,6 +207,9 @@ fn input(
     pressed.just.clear();
     (pressed.step, pressed.look) = (Vec2::ZERO, Vec2::ZERO);
 
+    if orders.record.is_changed() {
+        hud.pages.record.clone_from(&orders.record.0);
+    }
     let ready = loading.0 >= 1.0;
     if orders.title.0 && ready && hud.pages.open().is_none() {
         hud.pages.show(Page::Title);
@@ -410,7 +419,7 @@ fn input(
 }
 
 /// Pause and the map are answered here and not passed on.
-const ACTIONS: [(&str, Action); 22] = [
+const ACTIONS: [(&str, Action); 29] = [
     ("enter", Action::EnterCar),
     ("interact", Action::Interact),
     ("jump", Action::Jump),
@@ -433,6 +442,13 @@ const ACTIONS: [(&str, Action); 22] = [
     ("lights", Action::Headlights),
     ("radio", Action::RadioNext),
     ("phone", Action::Phone),
+    ("last-radio", Action::RadioLast),
+    ("signal-left", Action::SignalLeft),
+    ("signal-right", Action::SignalRight),
+    ("hazards", Action::Hazards),
+    ("look-behind", Action::LookBehind),
+    ("car-look-behind", Action::LookBehind),
+    ("camera", Action::Camera),
 ];
 
 fn keep(file: &SettingsFile, settings: &Settings, bindings: &Bindings) {
@@ -675,6 +691,13 @@ fn listen(
             }
             hud.pains.push(Pain { from, strength: (h.amount / 12.0).clamp(1.0, 3.0), left: PAIN });
         }
+    }
+}
+
+/// Somebody told the player of a place.
+fn set_marker(mut asked: MessageReader<SetMarker>, mut hud: ResMut<Hud>) {
+    if let Some(m) = asked.read().last() {
+        hud.gps.marker = m.0;
     }
 }
 

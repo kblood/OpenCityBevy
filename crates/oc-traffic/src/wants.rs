@@ -135,6 +135,15 @@ pub struct CallWalk {
     pub along: Axis,
 }
 
+/// Somebody has a word with the driver, such as to get in: a car in its lane brakes and waits there for so long. Written by core,
+/// answered by traffic. Cars that are not in a lane do not hear it.
+#[cfg(feature = "game")]
+#[derive(bevy::prelude::Message, Clone, Copy, Debug)]
+pub struct WaitThere {
+    pub car: bevy::prelude::Entity,
+    pub seconds: f32,
+}
+
 /// A street that is closed to traffic now, from one end to the other, such as for a race. Whoever closes it writes it, and `None`
 /// when it is over. Cars that are in it drive out; no others turn into it.
 #[cfg(feature = "game")]

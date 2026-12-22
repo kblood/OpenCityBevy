@@ -83,10 +83,17 @@ pub struct StoppedFilming {
 // ---- the lens -----------------------------------------------------------------------------------------------------------
 
 /// Where the game's own camera is turned to, in radians. **Written by core** before [`crate::plugin::Stance`].
-#[derive(Resource, Clone, Copy, Debug, Default)]
+#[derive(Resource, Clone, Copy, Debug)]
 pub struct Turned {
     pub yaw: f32,
     pub pitch: f32,
+    /// From the top to the bottom.
+    pub fov: f32,
+}
+impl Default for Turned {
+    fn default() -> Turned {
+        Turned { yaw: 0.0, pitch: 0.0, fov: 60f32.to_radians() }
+    }
 }
 
 /// The picture is to be taken from here instead of from the game's own camera. **Core places the view**, and puts everything back
