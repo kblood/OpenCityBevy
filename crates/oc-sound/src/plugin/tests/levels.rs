@@ -308,7 +308,7 @@ fn boats_army_and_helicopters_fit_in_beside_the_cars() {
             world.entity_mut(car).insert(hum);
         }
         booth.run(1.0, |_, _| {});
-        booth.run(2.0, |_, _| {})
+        booth.run(2.6, |_, _| {})
     };
     let loud = |wave: &Wave| {
         let mut levels = level(wave);
@@ -329,11 +329,14 @@ fn boats_army_and_helicopters_fit_in_beside_the_cars() {
         ("harbour_patrol", "diesel", 0.92, 1.18, 0.0..11.0),
         ("cormorant_trawler", "diesel", 0.92, 0.68, 0.0..11.0),
         ("tern_sloop", "sail", 0.8, 1.0, -14.0..3.0),
-        ("otter_rowboat", "oars", 0.65, 1.0, -16.0..3.0),
     ] {
         let wave = engine(model, beside + Vec3::Y, 8.0, Some(Hum { sound, volume, pitch }), false);
         heard.push((model, loud(&wave) - car, fits));
     }
+    // Rowing is a stroke every 2.4 seconds and next to nothing in between, so the strokes are what must be heard.
+    let rowing = engine("otter_rowboat", beside + Vec3::Y, 2.0, Some(Hum { sound: "oars", volume: 0.65, pitch: 1.0 }), false);
+    let stroke = level(&rowing).into_iter().fold(f32::MIN, f32::max) - car;
+    heard.push(("otter_rowboat", stroke, -8.0..4.0));
     let rotor = |pitch: f32| Some(Hum { sound: "rotor", volume: 1.0, pitch });
     for (model, pitch) in [("kestrel_heli", 1.0), ("army_heli", 0.9)] {
         heard.push((model, loud(&engine(model, HERE + Vec3::Y * 40.0, 0.0, rotor(pitch), false)) - car, 0.0..10.0));
@@ -345,6 +348,8 @@ fn boats_army_and_helicopters_fit_in_beside_the_cars() {
 
     // Three blocks away one hears that it comes, and it does not drown the street.
     let day = city(12.0);
+    let clear = over(&rowing, &day);
+    assert!((5.0..25.0).contains(&clear), "strokes {clear} dB over the city");
     let far = [1.0, 0.9].map(|pitch| over(&engine("kestrel_heli", HERE + Vec3::new(0.0, 60.0, 294.0), 0.0, rotor(pitch), false), &day));
     assert!(far.iter().all(|f| (0.0..9.0).contains(f)), "{far:?} at 300 m");
 }
