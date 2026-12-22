@@ -15,7 +15,7 @@ reach 6 take the list
 place 22 12.5 0
 wait 1
 shot ingrith-bram
-sneak 22 16
+sneak 22 17
 reach 10 fetch casimir
 place 44 23 60
 wait 1.5
@@ -26,7 +26,7 @@ reach 12 get into ingrith's car
 board merrow_sedan 40
 reach 10 drive casimir
 bring 599.4 290 180
-drive 599.4 252
+drive 599.4 244.9
 reach 15 listen to casimir
 out
 place 603.5 247 40

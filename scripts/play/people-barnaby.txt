@@ -24,7 +24,7 @@ tap e
 reach 6 follow the young man
 tail 22 talk to him
 shot barnaby-followed
-onto 30 call barnaby
+onto 60 call barnaby
 shot barnaby-rollo
 tap e
 won 30

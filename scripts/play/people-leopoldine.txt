@@ -21,8 +21,8 @@ shot leopoldine-tea
 drive 393 -301.7
 reach 20 north street
 # Set down round the corner: this shows the lesson, not a turn in the road.
-bring 420 -399.7 -90
-drive 352 -399.7
+bring 420 -402.7 -90
+drive 352 -402.7
 reach 20 home again
 shot leopoldine-north
 bring 200 -301.7 90

@@ -99,6 +99,8 @@ pub struct OwnDog {
     joy: f32,
     again: f32,
     home: Vec3,
+    /// Where it was told to wait.
+    post: Vec3,
     /// Goes just now, though it is near; seconds it has stood, has not got on, and until it barks again.
     goes: bool,
     idle: f32,
@@ -126,6 +128,7 @@ impl OwnDog {
             joy: 3.0,
             again: 0.0,
             home: at,
+            post: at,
             goes: false,
             idle: 0.0,
             stuck: 0.0,
@@ -191,7 +194,7 @@ impl OwnDog {
     }
 
     pub fn wait_here(&mut self, out: &mut Vec<Word>) {
-        (self.mind, self.again) = (Mind::Waits, 0.0);
+        (self.mind, self.again, self.post, self.goes, self.stuck) = (Mind::Waits, 0.0, self.body.at, false, 0.0);
         out.push(Word::Reply(format!("{} WAITS HERE", self.name)));
     }
     pub fn come(&mut self, out: &mut Vec<Word>) {
@@ -327,8 +330,20 @@ impl OwnDog {
                 }
             }
             Mind::Waits => {
-                self.body.watch((far < 14.0).then_some(flat(h.at)));
-                self.rest(s, false, dt);
+                // Back to its place after it had to run from a car, unless one stands there now.
+                let post = flat(self.post);
+                let off = post.distance(flat(self.body.at));
+                let taken = s.movers.iter().any(|m| m.is_vehicle() && m.gap(post) < 0.6);
+                self.goes = !taken && off > if self.goes { 0.3 } else { 0.8 };
+                if self.goes {
+                    self.go(s, post, 2.2, dt);
+                    if self.stuck > 4.0 {
+                        (self.post, self.stuck) = (self.body.at, 0.0);
+                    }
+                } else {
+                    self.body.watch((far < 14.0).then_some(flat(h.at)));
+                    self.rest(s, false, dt);
+                }
                 if far > BORED {
                     let place = self.go_home(a);
                     out.push(Word::Tell(format!("{} got bored and went home: {}", self.name, place)));
