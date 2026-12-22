@@ -473,7 +473,11 @@ pub fn underwater() -> Vec<f32> {
 
 /// The same beat as [`rotor`], as it comes from far away: only the thumps.
 pub fn rotor_far() -> Vec<f32> {
-    around(2.0, band(111, 0.03, 0.005), |t, n| pulse(11.0, t, 6.0) * (0.55 * sine(44.0, t) + 0.22 * sine(88.0, t) + n * 1.6) + n * 0.4)
+    around(2.0, band(111, 0.03, 0.005), |t, n| {
+        // The thump is felt; the slap of the blades is what a city lets through.
+        let slap = sine(264.0, t) + 0.8 * sine(352.0, t) + 0.6 * sine(440.0, t);
+        pulse(11.0, t, 6.0) * (0.5 * sine(44.0, t) + 0.22 * sine(88.0, t) + 0.14 * slap + n * 1.6) + n * 0.4
+    })
 }
 
 /// Steel tracks: links over the wheels, a squeal, and the ground under them.

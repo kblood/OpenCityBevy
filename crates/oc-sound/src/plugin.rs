@@ -225,7 +225,8 @@ impl Studio {
 
     fn play_late(&mut self, name: &str, at: Option<Vec3>, gain: f32, pitch: f32, delay: f32) {
         let Some(sound) = table::sound(name) else { return };
-        let place = at.unwrap_or(self.ear.at);
+        // What has no place in the world is in the ear, wherever it was asked for.
+        let place = at.filter(|_| sound.reach > 0.0).unwrap_or(self.ear.at);
         let far = sound.reach > 0.0 && place.distance(self.ear.at) > sound.end;
         if far || !self.first(sound.name, place) {
             return;
@@ -496,7 +497,9 @@ fn answer(
         } else if sound.looped {
             warn_once!("{:?} lasts: put a Hum on the entity that makes it", sound.name);
         } else {
-            studio.play(sound.name, wish.at, wish.volume, wish.pitch);
+            // What carries across the city takes its time: the flash of a cannon comes first.
+            let way = wish.at.filter(|_| sound.carry > 0.0).map_or(0.0, |at| at.distance(studio.ear.at));
+            studio.play_late(sound.name, wish.at, wish.volume, wish.pitch, way / mix::SPEED_OF_SOUND);
         }
     }
 }

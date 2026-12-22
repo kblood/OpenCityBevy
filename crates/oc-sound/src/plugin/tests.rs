@@ -268,6 +268,9 @@ fn boats_swimmers_and_helicopters_sound_like_themselves() {
     game.tell(Effect { kind: Fx::Splash, at: Vec3::Z * 5.0, way: Vec3::Y, size: 2.0 });
     game.tell(Alarm { at: Vec3::Z * 60.0, kind: AlarmKind::Siren, by: None, reach: 150.0 });
     game.tell(PlaySound { name: "gasp".into(), at: Some(Vec3::Z), volume: 0.8, pitch: 1.0 });
+    // The army's depot tells the radio from its yard and the radio answers: one beep.
+    game.tell(PlaySound { name: "scanner".into(), at: Some(Vec3::Z * 60.0), volume: 1.0, pitch: 1.0 });
+    game.tell(PlaySound { name: "scanner".into(), at: None, volume: 1.0, pitch: 0.8 });
     // A soldier at the gun of a scout car.
     let (scout, gunner) = (game.car("army_scout", Vec3::Z * 30.0), game.person(Vec3::Z * 30.0));
     game.0.world_mut().entity_mut(gunner).insert((Seated { car: scout, seat: 1 }, Wields("rifle")));
@@ -276,4 +279,5 @@ fn boats_swimmers_and_helicopters_sound_like_themselves() {
     for name in ["rotor_far", "plunge", "alarm", "gasp", "crack_heavy"] {
         assert!(heard.contains(name), "{name} is missing in {heard:?}");
     }
+    assert_eq!(game.0.world().resource::<Studio>().stage.count("scanner"), 1);
 }
