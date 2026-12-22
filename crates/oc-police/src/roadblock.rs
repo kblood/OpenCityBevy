@@ -155,7 +155,7 @@ fn site(roads: &Roads, lane: usize, s: f32, stars: u8) -> Option<Block> {
         let beside = low + width * (i as f32 + 0.5) / count as f32;
         let further = if two_rows { (i % 2) as f32 * row } else { (i as f32 - (count as f32 - 1.0) / 2.0) * 0.8 };
         let p = at + r * beside + f * further;
-        let turn = if i % 2 == 0 { CAR_ANGLE } else { -CAR_ANGLE };
+        let turn = if i.is_multiple_of(2) { CAR_ANGLE } else { -CAR_ANGLE };
         Parked { at: p, yaw: wrap(yaw + turn), heavy: heavy && i == 1, post: p + f * OFFICER_BACK }
     });
     let (mut a, mut b) = (f32::INFINITY, f32::NEG_INFINITY);

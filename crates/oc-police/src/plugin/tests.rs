@@ -15,7 +15,7 @@ use oc_contract::{
 use std::sync::Arc;
 
 /// What core and combat do, as far as the police notice.
-fn core(
+fn stand_in(
     mut commands: Commands,
     mut clock: ResMut<Clock>,
     mut news: ParamSet<(MessageReader<MakePerson>, MessageReader<MakeCar>, MessageReader<GetIn>, MessageReader<GetOut>)>,
@@ -56,7 +56,7 @@ fn core(
         let Ok((_, mut body, _, Some(seated), _)) = people.get_mut(m.who) else { continue };
         let Ok((car, mut vehicle, ..)) = cars.get_mut(seated.car) else { continue };
         vehicle.seats[seated.seat as usize] = None;
-        let side = if seated.seat % 2 == 0 { -1.9 } else { 1.9 };
+        let side = if seated.seat.is_multiple_of(2) { -1.9 } else { 1.9 };
         let out = crate::right(car.yaw) * side;
         body.at = car.at + Vec3::new(out.x, 0.0, out.y);
         commands.entity(m.who).remove::<Seated>();
@@ -105,7 +105,7 @@ impl Game {
         app.insert_resource(View { eye: Vec3::new(0.0, 2.0, -97.0), forward: Vec3::Z });
         let city = City { tiles: vec![], parking: vec![], spawn: [0.0; 3], spawn_yaw: 0.0 };
         app.insert_resource(Town { city: Arc::new(city), solids: Arc::new(Solids::from_boxes(walls)), folder: "none".into() });
-        app.add_plugins(PolicePlugin).add_systems(Update, core.in_set(Phase::Move));
+        app.add_plugins(PolicePlugin).add_systems(Update, stand_in.in_set(Phase::Move));
         let mut police = app.world_mut().resource_mut::<Police>();
         (police.roads, police.loaded) = (roads::Roads::parse(&block()).unwrap(), true);
         // No patrols: they would make the tests a matter of luck.

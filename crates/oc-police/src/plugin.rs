@@ -1,5 +1,8 @@
 //! Joins the rules to the game through `oc-contract`.
 
+// A system's queries are its types.
+#![allow(clippy::type_complexity)]
+
 mod extras;
 mod know;
 mod officers;
@@ -76,7 +79,6 @@ struct Mark {
     who: Entity,
     at: Vec3,
     velocity: Vec2,
-    yaw: f32,
     car: Option<Entity>,
     look: Option<CarLook>,
     armed: bool,
@@ -107,9 +109,6 @@ struct CarSeen {
     plan: Plan,
     velocity: Vec2,
     keeper: Keeper,
-    driver: Option<Entity>,
-    /// Can still drive.
-    sound: bool,
 }
 
 /// A criminal the police are after.
@@ -360,7 +359,8 @@ fn make_unit(
     for seat in 0..crew.min(4) {
         let who = commands.spawn_empty().id();
         p.count += 1;
-        let side = crate::right(yaw) * if seat % 2 == 0 { -1.9 } else { 1.9 } + crate::ahead(yaw) * if seat < 2 { 0.4 } else { -0.8 };
+        let side =
+            crate::right(yaw) * if seat.is_multiple_of(2) { -1.9 } else { 1.9 } + crate::ahead(yaw) * if seat < 2 { 0.4 } else { -0.8 };
         let stand = post.unwrap_or(at + side);
         let stand = Vec3::new(stand.x, 0.0, stand.y);
         out.make_person.write(MakePerson { entity: who, owner: POLICE, role: Role::Officer, seed: p.dice.roll(), at: stand, yaw });
@@ -434,8 +434,6 @@ fn observe(
         plan: Plan { at: flat(body.at), yaw: body.yaw, half: Vec2::new(body.half.x, body.half.z) },
         velocity: flat(body.velocity),
         keeper: car.keeper,
-        driver: car.seats[0],
-        sound: car.shape > 0.05 && !car.on_fire,
     }));
     p.folk.clear();
     p.mark = None;
@@ -458,7 +456,6 @@ fn observe(
             who,
             at,
             velocity: flat(velocity),
-            yaw: ride.map_or(body.yaw, |(_, b, _)| b.yaw),
             car,
             look: ride.map(|(_, _, v)| CarLook { model: v.model.clone(), paint: v.paint }),
             armed: held.as_ref().is_some_and(|h| !h.weapon.is_empty()),

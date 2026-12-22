@@ -28,6 +28,8 @@ pub struct Heli {
     /// Where the light falls.
     pub beam: Vec2,
     pub lit: bool,
+    /// The last place it was sent to.
+    post: Vec2,
     angle: f32,
     low: f32,
     pub leaving: bool,
@@ -42,6 +44,7 @@ impl Heli {
             yaw: wrap(from + std::f32::consts::PI),
             beam: p,
             lit: false,
+            post: goal,
             angle: from,
             low: 0.0,
             leaving: false,
@@ -53,6 +56,7 @@ impl Heli {
         self.low = if stars >= STAYS_TO { 0.0 } else { self.low + dt };
         self.leaving = stars == 0 || self.low > LINGER || goal.is_none();
         let me = flat(self.at);
+        self.post = goal.unwrap_or(self.post);
         let centre = seen.or(goal).unwrap_or(me);
         let mut want = if self.leaving {
             let away = if self.velocity.length() > 1.0 { self.velocity.normalize() } else { ahead(self.yaw) };
@@ -77,7 +81,7 @@ impl Heli {
             centre + Vec2::new(t.sin(), (t * 0.71).cos()) * SWEEP.0
         };
         self.beam = if self.lit { self.beam + (spot - self.beam).clamp_length_max(SLEW * dt) } else { me };
-        self.leaving && me.distance(goal.unwrap_or(Vec2::ZERO)) > GONE
+        self.leaving && me.distance(self.post) > GONE
     }
     pub fn lights(&self, p: Vec2) -> bool {
         self.lit && p.distance(self.beam) <= BEAM_RADIUS

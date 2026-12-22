@@ -143,9 +143,14 @@ pub struct Roads {
     into: Vec<Vec<usize>>,
 }
 
-#[derive(PartialEq, PartialOrd)]
+#[derive(PartialEq)]
 struct Cost(f32);
 impl Eq for Cost {}
+impl PartialOrd for Cost {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
 impl Ord for Cost {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
         self.0.total_cmp(&other.0)
@@ -165,7 +170,7 @@ impl Roads {
                     let t = i as f32 / 10.0;
                     a.lerp(m, t).lerp(m.lerp(b, t), t)
                 })),
-                _ => Path::new(pts),
+                _ => Path::new(pts.iter().copied()),
             };
             if path.points().len() < 2 {
                 continue;

@@ -68,7 +68,7 @@ pub fn act(
         let duty = unit.map_or(Duty::Lost, |u| u.duty);
         let outside = unit.is_none_or(|u| u.out) || duty == Duty::Lost;
         *walk = Walk::default();
-        let wants = if stars >= 3 && cop.number % 2 == 0 { "shotgun" } else { "pistol" };
+        let wants = if stars >= 3 && cop.number.is_multiple_of(2) { "shotgun" } else { "pistol" };
         if cop.weapon != wants && (cop.weapon.is_empty() || wants == "shotgun") {
             cop.weapon = wants;
             out.give.write(GiveWeapon { who: me, weapon: wants.into(), rounds: 240 });
@@ -399,7 +399,7 @@ fn engage(
         None => None,
         Some(_) if plan.drawn && sees && !sense.clear_shot && !t.gave_up => {
             // Round whoever is in the way.
-            let side = if cop.number % 2 == 0 { 40.0 } else { -40.0 };
+            let side = if cop.number.is_multiple_of(2) { 40.0 } else { -40.0 };
             Some(there + fan(side) * (at.distance(there) * 0.85).max(5.0))
         }
         Some(close) => {
