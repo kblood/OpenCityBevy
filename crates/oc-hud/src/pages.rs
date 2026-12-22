@@ -629,8 +629,10 @@ impl Sheet {
             c.rect(cell, AMBER);
         }
         let (whole, y) = (chosen && self.column.is_none(), a.y + 2);
+        // Grey on amber cannot be read in the smallest picture.
+        let faint = if whole { [112, 78, 30, 255] } else { FAINT };
         let ink = if row.greyed {
-            FAINT
+            faint
         } else if whole {
             on
         } else {
@@ -660,10 +662,10 @@ impl Sheet {
                 y,
                 &right,
                 1,
-                if whole {
+                if row.greyed {
+                    faint
+                } else if whole {
                     on
-                } else if row.greyed {
-                    FAINT
                 } else {
                     AMBER
                 },

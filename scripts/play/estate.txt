@@ -4,7 +4,6 @@
 title off
 tap backspace
 guard
-hour 10
 weather clear
 
 # ---- a shop: too expensive, then his
@@ -13,7 +12,7 @@ wait 2
 shot 01-barber-from-the-street
 walk 88.97 103.0
 turn 0 0.1
-reads 3 E  Barber
+reads 3 business for sale, $900
 shot 02-barber-counter
 tap e
 reads 3 Buy the business $900
@@ -44,11 +43,11 @@ size 0
 wait 0.5
 shot 06-takings-are-waiting-small
 size 2
+reads 3 E  Barber · $300 waiting
 tap e
 reads 3 Collect the takings +$300
 shot 07-takings
 choose takings
-tap enter
 wait 0.4
 state
 shot 08-collected
@@ -58,8 +57,8 @@ tap backspace
 place -97 -183 -92
 wait 2
 shot 09-motel-from-afar
-walk -106.8 -183.8
-turn -100 0.1
+walk -106.7 -186.3
+turn -90 0.1
 reads 3 for sale, $600
 shot 10-room-for-sale
 size 0
@@ -74,7 +73,6 @@ tap enter
 reads 3 YOURS
 shot 12-room-his
 choose rest and save
-tap enter
 reads 3 Slot 1
 shot 13-slots
 choose slot 1
@@ -88,13 +86,14 @@ state
 # ---- its garage
 place 212 268.5 -90
 wait 1.5
+shot 14a-dealer
 walk 202.3 268.5
 tap e
 choose mote hatch
 reads 2 for $240?
 tap enter
 reads 3 is yours
-shot 14-car-bought
+shot 14b-car-bought
 tap backspace
 steal mote_hatch
 park -121 -153 180
@@ -114,7 +113,10 @@ walk -121 -161
 turn 180 0.1
 wait 3
 shot 18-car-in-its-garage
-steal parked
+walk -121 -167.6
+reads 3 F  GET IN THE
+tap f
+until car 8
 hold w 2
 hold space 1.5
 state
@@ -122,10 +124,10 @@ shot 19-out-again
 out
 
 # ---- the other homes, as somebody sees them who looks for one
-place 234.4 2 0
+place 227 2 0
 wait 2
 shot 20-wren-flat
-walk 234.42 13.2
+walk 225.82 13.4
 reads 3 for sale, $4,500
 shot 21-wren-flat-door
 place 229 1 8
@@ -209,7 +211,8 @@ wait 2
 shot 38-airfield-from-afar
 place -834 11 -100
 wait 1
-walk -844.6 9.2
+walk -846.4 11
+turn 180 0.1
 wait 0.5
 shot 39-his-ultralight
 state
@@ -254,16 +257,16 @@ tap backspace
 
 # ---- after signing
 hour 12
-place 486.5 5 0
+place 492 5 0
 ending signed
 wait 2
 shot 45-tower-is-his
 hour 11
 reads 4 Your takings are waiting
 shot 46-rent-is-waiting
-walk 486.5 26.4
+walk 492.03 26.8
 turn 0 0.1
-reads 3 E  Sawgrass Tower
+reads 3 E  Sawgrass Tower · $4,120 waiting
 shot 47-lobby
 tap e
 reads 3 Collect the rent +$4,120
@@ -273,18 +276,17 @@ wait 0.5
 shot 48-rent-small
 size 2
 choose collect the rent
-tap enter
 wait 0.4
 shot 49-rent-collected
 state
 choose lift to the roof
-tap enter
 wait 2
 state
 shot 50-roof
 reads 3 E  LIFT
-walk 493.6 69.6
-shot 50-his-helicopter
+walk 495.3 71.3
+turn 180 0.1
+shot 50a-his-helicopter
 reads 3 F  FLY THE
 tap f
 until car 5

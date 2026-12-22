@@ -911,7 +911,8 @@ fn act(
         }
         "tap" => {
             let times = number(2, 1.0);
-            if t < 0.4 * times && t % 0.4 < 0.12 {
+            // A moment later, so that the key of the step before is up again.
+            if t < 0.4 * times && (0.05..0.17).contains(&(t % 0.4)) {
                 match word(1) {
                     "fire" => hands.buttons.push(MouseButton::Left),
                     "aim" => hands.buttons.push(MouseButton::Right),

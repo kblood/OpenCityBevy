@@ -90,7 +90,7 @@ pub(super) fn open(
         prompt.offer(RANK, format!("{} · {why}", shop.name));
         return;
     }
-    prompt.offer(RANK, format!("E  {}", shop.name));
+    prompt.offer(RANK, format!("E  {}{}", shop.name, shelf.holdings.0.hint(shop.id)));
     if pressed.now(Action::Interact) {
         let parked: Vec<Vec2> = cars.iter().map(|b| flat(b.at)).collect();
         desk.show(Counter::Shop(i), Dialog::new(shop.name, shelf.rows(i, person, health, &parked)), &mut menu, &mut pressed);
