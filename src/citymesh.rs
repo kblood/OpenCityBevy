@@ -24,6 +24,7 @@ const KERB: u32 = 0xa29d90;
 const MEDIAN: u32 = 0x9a958a;
 const GROUND: u32 = 0x6f705f;
 const GRASS: u32 = 0x6f8a52;
+const STEEL: u32 = 0x4a5054;
 
 pub struct Chunk {
     pub centre: Vec2,
@@ -138,77 +139,63 @@ fn add_tree(big: &mut Builder, t: &Tree) {
     }
 }
 
-fn turned(yaw: f32) -> impl Fn(f32, f32) -> Vec3 {
-    let (sin, cos) = yaw.sin_cos();
-    move |x, z| Vec3::new(x * cos + z * sin, 0.0, z * cos - x * sin)
+/// A street lamp with its foot at the origin; the arm reaches `arm` metres along +z, to a bulb at height `bulb`.
+pub fn lamp(arm: f32, bulb: f32) -> (Mesh, Aabb) {
+    let mut b = Builder::default();
+    let steel = Paint::new(STEEL, Layer::Plain);
+    b.cone(Vec3::ZERO, 0.10, 0.06, bulb + 0.1, 5, 0.0, steel, false);
+    b.cone(Vec3::ZERO, 0.17, 0.13, 0.5, 5, 0.0, steel, true);
+    b.cuboid(Vec3::new(0.0, bulb + 0.12, arm * 0.4), Vec3::new(0.035, 0.035, arm * 0.45), Mat3::IDENTITY, 0x3f, steel, steel);
+    let head = Vec3::new(0.0, bulb + 0.09, arm);
+    b.cuboid(head, Vec3::new(0.13, 0.06, 0.32), Mat3::IDENTITY, 0x3f, steel, steel);
+    let shine = Paint::new(0xfff0c8, Layer::Plain).code(LAMP);
+    b.cuboid(head - Vec3::Y * 0.085, Vec3::new(0.11, 0.04, 0.27), Mat3::IDENTITY, 0x3f, shine, shine);
+    b.finish()
 }
 
-fn add_street_things(big: &mut Builder, small: &mut Builder, tile: &Tile, mine: impl Fn(f32, f32) -> bool) {
-    let steel = Paint::new(0x4a5054, Layer::Plain);
-    for l in tile.lamps.iter().filter(|l| mine(l.x, l.z)) {
-        let foot = Vec3::new(l.x, 0.0, l.z);
-        let bulb = Vec3::from(l.bulb);
-        big.cone(foot, 0.10, 0.06, bulb.y + 0.1, 5, 0.0, steel, false);
-        small.cone(foot, 0.17, 0.13, 0.5, 5, 0.0, steel, true);
-        let top = Vec3::new(l.x, bulb.y + 0.12, l.z);
-        let arm = Vec3::new(bulb.x - l.x, 0.0, bulb.z - l.z);
-        let yaw = arm.x.atan2(arm.z);
-        let axes = Mat3::from_rotation_y(yaw);
-        big.cuboid(top + arm * 0.4, Vec3::new(0.035, 0.035, arm.length() * 0.45), axes, 0x3f, steel, steel);
-        let head = bulb + Vec3::Y * 0.09;
-        big.cuboid(head, Vec3::new(0.13, 0.06, 0.32), axes, 0x3f, steel, steel);
-        let shine = Paint::new(0xfff0c8, Layer::Plain).code(LAMP);
-        big.cuboid(head - Vec3::Y * 0.085, Vec3::new(0.11, 0.04, 0.27), axes, 0x3f, shine, shine);
-    }
-    for p in tile.signal_poles.iter().filter(|p| mine(p.x, p.z)) {
-        let foot = Vec3::new(p.x, CURB, p.z);
-        big.cone(foot, 0.09, 0.07, 3.6, 6, 0.0, steel, true);
-        let head = foot + Vec3::Y * 3.05 + Vec3::new(p.dx, 0.0, p.dz).normalize_or_zero() * 0.24;
-        let case = Paint::new(0x24272a, Layer::Plain);
-        big.cuboid(head, Vec3::new(0.17, 0.5, 0.17), Mat3::IDENTITY, 0x3f, case, case);
-        let phase = (p.intersection.bytes().fold(7u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32)) % 8) as u8;
-        // Traffic along x sees the faces across x, and the other way round.
-        for (axis, normal) in [(0u8, Vec3::X), (0, Vec3::NEG_X), (1, Vec3::Z), (1, Vec3::NEG_Z)] {
-            for (lamp, colour) in [0xff3a2a, 0xffb52e, 0x3dff7a].into_iter().enumerate() {
-                let paint = Paint::new(colour, Layer::Plain).code(SIGNAL + phase * 6 + axis * 3 + lamp as u8);
-                let at = head + normal * 0.18 + Vec3::Y * (0.31 - 0.31 * lamp as f32);
-                let half = Vec3::new(0.11, 0.11, 0.11) * (Vec3::ONE - normal.abs()) + normal.abs() * 0.02;
-                big.cuboid(at, half, Mat3::IDENTITY, 0x3f, paint, paint);
+/// A hydrant, bin or bench with its foot at the origin. `None` for what is not drawn as a thing of its own.
+pub fn prop(kind: &str) -> Option<(Mesh, Aabb)> {
+    let mut b = Builder::default();
+    let steel = Paint::new(STEEL, Layer::Plain);
+    let up = |y: f32| Vec3::Y * y;
+    let mut block = |c: Vec3, half: Vec3, paint: Paint| b.cuboid(c, half, Mat3::IDENTITY, 0x3f, paint, paint);
+    match kind {
+        "hydrant" => {
+            let red = Paint::new(0xc2402c, Layer::Plain);
+            block(up(0.44), Vec3::new(0.19, 0.055, 0.055), red);
+            b.cone(Vec3::ZERO, 0.16, 0.16, 0.07, 6, 0.0, red, true);
+            b.cone(Vec3::ZERO, 0.115, 0.105, 0.6, 6, 0.0, red, true);
+            b.cone(up(0.6), 0.135, 0.04, 0.17, 6, 0.0, Paint::new(0xd9d5c8, Layer::Plain), true);
+        }
+        "bin" => {
+            b.cone(Vec3::ZERO, 0.22, 0.27, 0.78, 8, 0.0, Paint::new(0x3f5a4b, Layer::Plain), true);
+            b.cone(up(0.78), 0.29, 0.2, 0.13, 8, 0.0, Paint::new(0x2c3833, Layer::Plain), true);
+        }
+        "bench" => {
+            let wood = Paint::new(0x8a6342, Layer::Plain);
+            for z in [-0.17, 0.0, 0.17] {
+                block(Vec3::new(0.0, 0.45, z), Vec3::new(0.88, 0.03, 0.07), wood);
+            }
+            for y in [0.62, 0.78] {
+                block(Vec3::new(0.0, y, -0.27), Vec3::new(0.88, 0.06, 0.025), wood);
+            }
+            for x in [-0.7, 0.7] {
+                block(Vec3::new(x, 0.21, 0.0), Vec3::new(0.04, 0.21, 0.24), steel);
             }
         }
+        _ => return None,
     }
-    for p in tile.props.iter().filter(|p| mine(p.x, p.z)) {
-        let foot = Vec3::new(p.x, p.y, p.z);
-        let local = turned(p.yaw);
-        let axes = Mat3::from_rotation_y(p.yaw);
-        match p.kind.as_str() {
-            "hydrant" => {
-                let red = Paint::new(0xc2402c, Layer::Plain);
-                small.cone(foot, 0.16, 0.16, 0.07, 6, 0.0, red, true);
-                small.cone(foot, 0.115, 0.105, 0.6, 6, 0.0, red, true);
-                small.cone(foot + Vec3::Y * 0.6, 0.135, 0.04, 0.17, 6, 0.0, Paint::new(0xd9d5c8, Layer::Plain), true);
-                small.cuboid(foot + Vec3::Y * 0.44, Vec3::new(0.19, 0.055, 0.055), axes, 0x3f, red, red);
-            }
-            "bin" => {
-                let green = Paint::new(0x3f5a4b, Layer::Plain);
-                small.cone(foot, 0.22, 0.27, 0.78, 8, 0.0, green, true);
-                small.cone(foot + Vec3::Y * 0.78, 0.29, 0.2, 0.13, 8, 0.0, Paint::new(0x2c3833, Layer::Plain), true);
-            }
-            "bench" => {
-                let wood = Paint::new(0x8a6342, Layer::Plain);
-                for z in [-0.17, 0.0, 0.17] {
-                    small.cuboid(foot + local(0.0, z) + Vec3::Y * 0.45, Vec3::new(0.88, 0.03, 0.07), axes, 0x3f, wood, wood);
-                }
-                for y in [0.62, 0.78] {
-                    small.cuboid(foot + local(0.0, -0.27) + Vec3::Y * y, Vec3::new(0.88, 0.06, 0.025), axes, 0x3f, wood, wood);
-                }
-                for x in [-0.7, 0.7] {
-                    small.cuboid(foot + local(x, 0.0) + Vec3::Y * 0.21, Vec3::new(0.04, 0.21, 0.24), axes, 0x3f, steel, steel);
-                }
-            }
-            _ => {}
-        }
-    }
+    Some(b.finish())
+}
+
+/// A tree thin enough for a car to knock over. It is a mesh of its own, already in its place.
+pub fn is_thin(t: &Tree) -> bool {
+    t.scale < 2.0
+}
+pub fn thin_tree(t: &Tree) -> (Mesh, Aabb) {
+    let mut b = Builder::default();
+    add_tree(&mut b, t);
+    b.finish()
 }
 
 /// Splits a rectangle along the chunk grid, so ground stays cullable and near vertices are never far apart.
@@ -269,19 +256,10 @@ pub fn tile_chunks(tile: &Tile) -> Vec<Chunk> {
         }
         add_box(&mut parts.entry(key(b.centre[0], b.centre[2])).or_default()[!is_big(b.size) as usize], b, tile);
     }
-    for t in &tile.trees {
+    // Lamps, benches and thin trees can be knocked over, so they are drawn one by one (`lamp`, `prop`, `thin_tree`).
+    for t in tile.trees.iter().filter(|t| !is_thin(t)) {
         add_tree(&mut parts.entry(key(t.x, t.z)).or_default()[0], t);
     }
-    let mut spots: Vec<(i32, i32)> = tile.lamps.iter().map(|l| key(l.x, l.z)).collect();
-    spots.extend(tile.props.iter().map(|p| key(p.x, p.z)));
-    spots.extend(tile.signal_poles.iter().map(|p| key(p.x, p.z)));
-    spots.sort_unstable();
-    spots.dedup();
-    for k in spots {
-        let [big, small] = parts.entry(k).or_default();
-        add_street_things(big, small, tile, |x, z| key(x, z) == k);
-    }
-
     let mut out = Vec::new();
     for ((i, j), pair) in parts {
         for (detail, part) in pair.into_iter().enumerate() {
