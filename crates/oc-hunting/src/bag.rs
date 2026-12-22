@@ -116,6 +116,8 @@ pub struct Bag {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Handle {
     PickUp(Tag),
+    /// A small one, and no place for it.
+    Full,
     Drag(Tag),
     LetGo,
     Load(u64),
@@ -222,11 +224,15 @@ impl Bag {
         }
         let near = |c: &&Carcass| flat(c.at).distance(here) < REACH && (c.at.y - hero.at.y).abs() < 1.5;
         let lying = self.all.iter().filter(|c| c.lies == Lies::Ground).filter(near);
-        let c = lying.min_by(|a, b| flat(a.at).distance(here).total_cmp(&flat(b.at).distance(here)))?;
+        // What can be taken comes before what does not fit any more.
+        let full = self.on_belt() >= BELT;
+        let far = |c: &Carcass| (full && c.game.small, flat(c.at).distance(here));
+        let c = lying.min_by(|a, b| far(a).0.cmp(&far(b).0).then(far(a).1.total_cmp(&far(b).1)))?;
         if !c.game.small {
             return Some((Handle::Drag(c.tag()), format!("HOLD E  DRAG THE {}", c.game.name.to_uppercase())));
         }
-        (self.on_belt() < BELT).then(|| (Handle::PickUp(c.tag()), format!("E  TAKE THE {}", c.game.name.to_uppercase())))
+        let what = if full { Handle::Full } else { Handle::PickUp(c.tag()) };
+        Some((what, format!("E  TAKE THE {}", c.game.name.to_uppercase())))
     }
 
     /// A car with room whose loading edge is here.
@@ -259,6 +265,7 @@ impl Bag {
                     told.sound("pickup", c.at, 0.6);
                 }
             }
+            Handle::Full => told.reply("Your belt is full. The lodge buys what hangs there."),
             Handle::Drag(tag) => set(tag, Lies::Dragged),
             Handle::LetGo | Handle::Load(_) => {
                 let Some(c) = self.all.iter_mut().find(|c| c.lies == Lies::Dragged) else { return };

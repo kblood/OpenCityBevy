@@ -265,14 +265,15 @@ fn small_game_hangs_on_the_belt_three_at_most() {
     let mut s = Scene::new();
     for id in 1001..=1004 {
         s.shoot("rabbit", id);
-        let offer = s.with(|h, s, _| h.offer(s));
-        if id == 1004 {
-            assert!(offer.is_none_or(|o| !matches!(o.2, Deed::Game(_))), "a fourth on the belt");
-            break;
-        }
-        let deed = offer.unwrap().2;
+        s.told.0.clear();
+        let deed = s.with(|h, s, _| h.offer(s)).unwrap().2;
         s.with(|h, s, told| h.act(deed, s, told));
+        assert_eq!(s.did(|n| matches!(n, News::Reply(text) if text.contains("full"))), id == 1004);
     }
+    // A deer a little farther off can be had, and the rabbit cannot.
+    s.shoot("deer", 1005);
+    s.hunting.bag.all[4].at = s.hero.at + Vec3::Z * 1.4;
+    assert_eq!(s.with(|h, s, _| h.offer(s)).unwrap().2, Deed::Game(Handle::Drag(("deer", 1005))));
     s.hero.at += Vec3::X * 40.0;
     s.run(0.1);
     let near = s.hunting.bag.all.iter().filter(|c| c.at.distance(s.hero.at) < 1.0).count();
