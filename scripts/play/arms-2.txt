@@ -31,7 +31,7 @@ wait 0.6
 shot shoulder-again
 stars 0
 # The gas: three stars, in cover against the front of a shop, out in the open where they see it. It drives one out; outside it passes.
-place 106.4 99.8 0
+place 108.5 99.8 0
 wait 1
 hold w 0.5
 tap q

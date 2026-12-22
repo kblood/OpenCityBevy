@@ -6,7 +6,7 @@ tap backspace 3
 hour 14
 weather clear
 guard
-place 258 278 180
+place 120 78 90
 wait 1
 stars 1
 state

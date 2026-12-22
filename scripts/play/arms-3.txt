@@ -18,8 +18,8 @@ give flare 2
 give bat 1
 give shotgun 12
 give rifle 60
-# The wheel, full.
-place 246 268 90
+# The wheel, full. Most of this is on the open square before the gun shop: nothing within thirty metres, and few officers.
+place 126 84 -90
 wait 1
 grip tab
 wait 0.4
@@ -45,8 +45,9 @@ grip off
 wait 0.5
 state
 # The stunner on somebody who stands there: aimed at, hit, on the ground, up again after six seconds.
-place 246 268 90
-set person 251 268 -90
+stars 0
+place 126 84 -90
+set person 121 84 90
 arm taser
 stun set 12
 shot stunned-hit
@@ -62,8 +63,8 @@ how
 sweep
 stars 0
 # Somebody at the wheel, through the side window.
-place 251 264.8 180
-set driver 251 261.5 90 linden_saloon
+place 118 80 180
+set driver 118 76.7 90 linden_saloon
 arm taser
 stun set 12
 shot window-hit
@@ -97,14 +98,14 @@ shot traffic-stands
 wait 5
 shot traffic-later
 stars 0
-# A grenade between two people 2.6 m off on either side: one behind the lamp post at 252 259, the other in the open.
-place 250.6 268 180
-set person 253.2 259.03 -90
-set person 248 259.03 90
+# A grenade between two people 2.6 m off on either side: one behind the lamp post at 145.9 90.7, the other in the open.
+place 136.5 91 90
+set person 145.89 89.45 0
+set person 145.89 94.65 180
 wait 0.5
 how
 shot post-before
-lay grenade 250.6 0.3 259.03 0.2
+lay grenade 145.89 0.3 92.05 0.2
 wait 0.3
 shot post-blast
 wait 0.4
@@ -147,7 +148,7 @@ place 101.4 88 8
 wait 12
 stars 0
 # The grenade, by hand: the arc, on the ground, the blast.
-place 236 268 90
+place 126 84 -90
 arm grenade
 grip aim
 wait 0.8
@@ -178,7 +179,7 @@ wait 13
 shot fire-out
 stars 0
 # The smoke can.
-place 236 268 90
+place 126 74 -90
 arm smoke
 shot smoke-in-the-hand
 grip aim
@@ -192,11 +193,11 @@ wait 3
 shot smoke
 state
 # The launcher against a car, by day.
-place 226 268 90
-set car 262 268 0 mote_hatch
+place 134 84 -90
+set car 98 84 0 mote_hatch
 arm launcher
 grip aim
-face 262 0.8 268 1.4
+face 98 0.8 84 1.4
 shot launcher
 grip aim+fire
 wait 0.2
@@ -214,7 +215,7 @@ sweep
 stars 0
 # The flare by night: in the hand, in the air, on the ground, and from near by.
 hour 23
-place 236 272 90
+place 126 80 -90
 arm flare
 shot flare-in-the-hand
 grip aim
@@ -225,13 +226,14 @@ shot flare-flies
 grip off
 wait 2
 shot flare-night
-place 247 272 90
+place 115 80 -90
 wait 1
 shot flare-near
 wait 1
 state
 # Fire and gas-light by night, and the launcher's trail.
-place 226 278 90
+stars 0
+place 134 70 -90
 arm firebottle
 grip aim
 wait 0.8
@@ -241,7 +243,7 @@ grip off
 wait 1.5
 shot fire-night
 arm launcher
-turn 90 -0.12
+turn -90 -0.12
 grip aim
 wait 1.2
 grip aim+fire
