@@ -24,11 +24,16 @@ const START: (f32, f32) = (160.0, 280.0);
 /// The crew of a truck gets out this near a player who does not drive off, and gets back in when they are this far.
 const DISMOUNT: f32 = 46.0;
 const REMOUNT: f32 = 95.0;
+/// After getting out farther away than that, once the player is so much farther still.
+const FARTHER: f32 = 40.0;
+/// Seconds a knocked vehicle rolls at most. Far from the player core does not move it at all, and it would never come to rest.
+const KNOCKED: f64 = 4.0;
 /// In a jam it does so already within `ENDED`, after so many seconds.
 const JAMMED: f32 = 20.0;
 /// After so long in a jam it pushes the cars before it aside, for a while, at a walk. Slower than the knock from which core makes a
 /// crash of it.
 const PATIENCE: f32 = 6.0;
+const TRACKED_PATIENCE: f32 = 2.5;
 const PUSHES: f64 = 6.0;
 const PUSH_PACE: f32 = 1.9;
 const PUSH: f32 = 2.6;
@@ -301,11 +306,12 @@ pub fn plan(
                 || (ride.go.hopeless() || ride.kind == Kind::Truck && ride.go.jammed > JAMMED) && far < ENDED
                 || lost_driver;
             if halt && ride.speed.abs() < 1.0 && now - ride.since > 2.0 {
-                (ride.out, ride.since) = (true, now);
+                (ride.out, ride.since, ride.left_at) = (true, now, far);
                 ride.go.fresh();
             }
             halt |= ride.sees && far < stand_off(ride.kind) + 2.0;
-        } else if fights && !ride.stands && ride.kind == Kind::Truck && far > REMOUNT && now - ride.since > 6.0 {
+        } else if fights && !ride.stands && ride.kind == Kind::Truck && far > REMOUNT.max(ride.left_at + FARTHER) && now - ride.since > 6.0
+        {
             (ride.out, ride.since) = (false, now);
             ride.go.set(Path::default());
         }
@@ -315,11 +321,12 @@ pub fn plan(
             // A hard knock. It stands still first, and then goes on.
             *pedals = Pedals { handbrake: true, ..Pedals::default() };
             (ride.order, ride.speed) = (Order::default(), 0.0);
-            if body.velocity.length() < 0.5 {
+            if body.velocity.length() < 0.5 || now - *ride.knocked.get_or_insert(now) > KNOCKED {
                 *motion = Motion::Guided;
             }
             continue;
         }
+        ride.knocked = None;
         *pedals = Pedals { handbrake: !drives, ..Pedals::default() };
         if !drives {
             ride.order = Order::default();
@@ -347,7 +354,8 @@ pub fn plan(
         }
         let beside = ride.go.path.end().map_or(0.0, |q| q.distance(goal));
         let short = if fights { (stand_off(ride.kind) - beside).max(1.0) } else { 1.0 };
-        if ride.go.jammed > PATIENCE {
+        let patience = if ride.kind == Kind::Tracked { TRACKED_PATIENCE } else { PATIENCE };
+        if ride.go.jammed > patience {
             ride.push_until = now + PUSHES;
         }
         let pushes = now < ride.push_until;

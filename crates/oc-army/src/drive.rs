@@ -64,7 +64,8 @@ impl Follower {
         Self { drive, ..Self::default() }
     }
     pub fn set(&mut self, path: Path) {
-        (self.path, self.s) = (path, 0.0);
+        // Without a path nothing would end the backing.
+        (self.path, self.s, self.backing) = (path, 0.0, 0.0);
     }
     pub fn left(&self) -> f32 {
         self.path.length() - self.s
@@ -186,6 +187,15 @@ mod tests {
         assert!((15.0..45.0).contains(&seconds), "{seconds} s");
         assert!(off < 3.0, "{off} m beside the path");
         assert!((7.0..11.0).contains(&car.left()));
+    }
+
+    #[test]
+    fn a_new_path_ends_the_backing() {
+        let mut car = Follower::default();
+        car.pass();
+        assert!(car.backing());
+        car.set(Path::default());
+        assert!(!car.backing(), "or it waits for ever for the end of it");
     }
 
     #[test]
