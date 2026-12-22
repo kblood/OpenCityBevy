@@ -39,7 +39,7 @@ near army_truck 18
 gaze army_truck 1.5
 shot truck-driving
 place 250 256 0
-roam 90 soldier
+roam 120 soldier
 near soldier 7
 gaze soldier 0.6
 shot soldier
@@ -72,7 +72,7 @@ gaze army_scout 1
 shot scout
 state
 place 250 256 0
-roam 200 army_tracked
+roam 260 army_tracked
 near army_tracked 16
 gaze army_tracked 1.5
 shot tracked-driving

@@ -308,13 +308,17 @@ pub fn gunners(
             }
             continue;
         }
-        let clear = p.free_line(me, flat(from), flat(target), 0.9);
+        let clear = p.free_line(me, flat(from), flat(target), 0.9, 0.04);
         if ride.bursts.step(now, may && clear && off < 0.07 && (4.0..guns::RANGE).contains(&far)) {
             // At a place nobody shows up any more it only keeps heads down.
             let wide = if ride.sees { 0.024 } else { 0.06 };
             let jitter = Vec3::new(p.dice.between(-wide, wide), p.dice.between(-wide, wide) * 0.7, p.dice.between(-wide, wide));
             let line = (way + jitter).normalize_or(way);
             let (end, hit) = guns::trace(&town.solids, &p.targets(me), from, line, guns::RANGE);
+            if hit.is_some_and(|w| w != mark.who && p.person(w).is_some()) {
+                // Somebody far down the street: the gunner lets go for a moment.
+                continue;
+            }
             round_ends(p, &mut out, gunner, from, end, hit, guns::ROUND_PLAYER);
             out.alarm.write(Alarm { at: from, kind: AlarmKind::Gunshot, by: Some(gunner), reach: 90.0 });
         }
@@ -388,7 +392,7 @@ pub fn helicopter(
             Stage::Pass { spot, .. } => spot,
             _ => goal,
         };
-        let lonely = guns::clear_of(line - way * 18.0, line + way * 6.0, p.others(me), 3.0);
+        let lonely = guns::clear_of(line - way * 18.0, line, p.others(me), 3.0, 0.02);
         let open = lonely && !mark.gave_up && !mark.dead;
         let seen = heli_sees(p, &town.solids, h.at, &mark, now) || p.unseen(now) < 2.0;
         let mut dice = p.dice;
