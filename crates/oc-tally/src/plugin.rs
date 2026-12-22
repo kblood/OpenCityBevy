@@ -52,7 +52,8 @@ fn count(
     let Ok((me, body, seated, dead)) = player.single() else { return };
     if clock.dt > 0.0 && !dead {
         let by = match seated.and_then(|s| Some((s, vehicles.get(s.car).ok()?.1))) {
-            None => By::Foot,
+            // On four feet, but on foot.
+            None | Some((_, Some(OffRoad::Horse))) => By::Foot,
             Some((_, Some(OffRoad::Boat))) => By::Boat,
             Some((_, Some(OffRoad::Aircraft))) => By::Air,
             Some((s, None)) if s.seat == 0 => By::Wheels,

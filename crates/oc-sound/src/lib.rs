@@ -10,6 +10,7 @@ pub mod desk;
 pub mod drive;
 pub mod guitar;
 pub mod guns;
+pub mod horses;
 pub mod mix;
 pub mod radio;
 pub mod stage;

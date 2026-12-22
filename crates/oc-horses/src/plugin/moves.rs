@@ -471,7 +471,13 @@ pub(super) fn seat_riders(
     mut commands: Commands,
 ) {
     for (who, seated, mut body, mut act, rider, dead) in &mut people {
-        let Ok((m, now)) = mounts.get(seated.car) else { continue };
+        let Ok((m, now)) = mounts.get(seated.car) else {
+            if rider.is_some() {
+                // Into a car, say.
+                commands.entity(who).try_remove::<Rider>();
+            }
+            continue;
+        };
         let h = Horse { at: now.at, yaw: now.yaw, ..m.horse };
         let s = saddle(&h, &joints(&h, &m.mind.head, drawer.0.model(m.looks), (clock.seconds % 3600.0) as f32));
         body.at = s.hip - Vec3::Y * HIP;

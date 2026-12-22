@@ -559,8 +559,8 @@ fn switches(
     if keys.just_pressed(KeyCode::KeyU) && !kept {
         let p = game.focus();
         if let Some((at, yaw)) = game.nearest_lane(Vec2::new(p.x, p.z)) {
-            // No boat is put on a street: its skipper goes there alone.
-            let boat = |car: &Entity| crafts.get(*car).is_ok_and(|kind| *kind == OffRoad::Boat);
+            // No boat or horse is put on a street: its skipper goes there alone.
+            let boat = |car: &Entity| crafts.get(*car).is_ok_and(|kind| matches!(kind, OffRoad::Boat | OffRoad::Horse));
             teleport.write(Teleport {
                 who: game.at_wheel.filter(|car| game.ride.is_none() && !boat(car)).unwrap_or(game.me),
                 at: Vec3::new(at.x, 0.0, at.y),

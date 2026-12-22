@@ -20,5 +20,8 @@ oc-contract = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 
+[dev-dependencies]
+png = "0.18"
+
 [lints]
 workspace = true

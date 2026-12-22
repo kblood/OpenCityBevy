@@ -122,13 +122,13 @@ pub fn rows(book: &Book, page: Page, cash: i64, gone: &[bool]) -> Vec<Row> {
     match page {
         Page::Main => {
             for slot in [book.own.map(|o| o.slot), book.rent.map(|r| r.slot)].into_iter().flatten() {
-                let note = "Saddled, at the rail in the yard. He knows the way.";
+                let note = "Saddled, at the rail in the yard. The horse knows the way.";
                 all.push(row(format!("BRING ME {}", book.name(slot)), "", Deed::Bring(slot), note));
             }
             if book.rent.is_none() {
                 all.push(row("RENT A HORSE", "A DAY", Deed::Open(Page::Rent), "Bring it back in the same number of pieces."));
             } else {
-                all.push(row("GIVE BACK THE RENTED HORSE", "", Deed::GiveBack, "No refund. He has already spent it on oats."));
+                all.push(row("GIVE BACK THE RENTED HORSE", "", Deed::GiveBack, "No refund. It has all gone on oats."));
             }
             all.push(row("BUY A HORSE", "", Deed::Open(Page::Buy), "One each. I have seen what happens with two."));
             if book.own.is_some() {

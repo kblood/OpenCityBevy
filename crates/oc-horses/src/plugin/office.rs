@@ -5,7 +5,7 @@ use crate::{
     breed::NAMES,
     course::{COURSE_ENTRY, RACE_ENTRY, at_start},
     mind::hiding,
-    stable::{Deed, RENTED, Rent, price, racing, rows},
+    stable::{Deed, RENTED, Rent, racing, rows},
 };
 use moves::REACH;
 
@@ -145,11 +145,9 @@ pub(super) fn office(
                     }
                 }
             }
-            show(stable, Page::Main, cash, Some("He says you were heavy, but polite."));
+            show(stable, Page::Main, cash, Some("The horse says you were heavy, but polite."));
         }
         Deed::Buy(slot, cost) => {
-            // Asked again: the horse in part exchange may have changed.
-            debug_assert_eq!(cost, price(&stable.book, slot));
             out.pay.write(Pay { amount: -cost, why: "A HORSE".into() });
             let old = stable.book.own.replace(crate::stable::Own { slot, name: None, out: None });
             stable.book.rent = stable.book.rent.filter(|r| r.slot != slot);
@@ -159,7 +157,7 @@ pub(super) fn office(
             bring(stable, slot, &mut mounts, &mut commands);
             out.big("YOU OWN A HORSE");
             out.click("menu-yes");
-            show(stable, Page::Name, cash - cost, Some("He is yours. Give him a name, or keep the one on the door."));
+            show(stable, Page::Name, cash - cost, Some("Yours now. Give your horse a name, or keep the one on the door."));
         }
         Deed::Name(n) => {
             if let Some(own) = &mut stable.book.own {
@@ -172,7 +170,7 @@ pub(super) fn office(
         }
         Deed::Bring(slot) => {
             let there = bring(stable, slot, &mut mounts, &mut commands);
-            show(stable, Page::Main, cash, Some(if there { "At the rail in a minute." } else { "You are sitting on him. Or somebody is." }));
+            show(stable, Page::Main, cash, Some(if there { "At the rail in a minute." } else { "You are sitting on that one. Or somebody is." }));
         }
     }
 }

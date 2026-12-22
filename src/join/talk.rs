@@ -173,7 +173,7 @@ pub fn thefts(
 #[derive(Resource, Default)]
 pub struct Taken(pub Vec<(Entity, Entity, u8)>);
 
-/// The water keeps and saves every boat of the player's own. A stolen one is only at hand, as a stolen car is.
+/// The water keeps and saves every boat of the player's own, the stable the one horse. A stolen one is only at hand, as a stolen car is.
 pub fn keepers(mut taken: ResMut<Taken>, mut cars: Query<(&mut Vehicle, Option<&OffRoad>)>) {
     taken.0.retain_mut(|(who, car, wait)| {
         *wait -= 1;
@@ -181,7 +181,7 @@ pub fn keepers(mut taken: ResMut<Taken>, mut cars: Query<(&mut Vehicle, Option<&
             && let Ok((mut v, kind)) = cars.get_mut(*car)
             && v.seats[0] == Some(*who)
         {
-            v.keeper = if kind == Some(&OffRoad::Boat) { Keeper::Nobody } else { Keeper::Player };
+            v.keeper = if matches!(kind, Some(OffRoad::Boat | OffRoad::Horse)) { Keeper::Nobody } else { Keeper::Player };
         }
         *wait > 0
     });

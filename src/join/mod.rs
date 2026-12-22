@@ -18,6 +18,7 @@ pub mod den;
 pub mod encounters;
 pub mod estate;
 pub mod fight;
+pub mod horses;
 pub mod rescue;
 pub mod rooms;
 pub mod rumble;
@@ -113,5 +114,6 @@ impl Plugin for JoinPlugin {
             .init_resource::<solids::Dark>();
         app.add_plugins(wardrobe::WardrobeJoin);
         app.add_plugins(tactics::TacticsJoin);
+        app.add_plugins(horses::HorsesJoin);
     }
 }
