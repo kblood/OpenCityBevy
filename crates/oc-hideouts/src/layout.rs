@@ -143,6 +143,25 @@ impl Layout {
         let d = Vec2::new(p.x - self.at.x, p.z - self.at.z).abs() - self.half;
         d.max(Vec2::ZERO).length()
     }
+    /// On foot from somewhere along the car's way: beside the car's way to its end, and in by the first way.
+    pub fn from_the_street(&self, world: &World, from: Vec3) -> Vec<Vec3> {
+        let mut path = vec![from];
+        let here = Vec2::new(from.x, from.z);
+        let near = |w: &[Vec2]| {
+            let way = w[1] - w[0];
+            w[0] + way * ((here - w[0]).dot(way) / way.length_squared().max(0.01)).clamp(0.0, 1.0)
+        };
+        let legs = self.drive.windows(2).enumerate().map(|(k, w)| (k, near(w)));
+        if let Some((k, p)) = legs.min_by(|a, b| a.1.distance(here).total_cmp(&b.1.distance(here))) {
+            let stands = |p: Vec2| Vec3::new(p.x, world.ground(p, from.y + 1.0, 0.0), p.y);
+            if p.distance(here) > 3.0 {
+                path.push(stands(p));
+            }
+            path.extend(self.drive[k + 1..].iter().map(|p| stands(*p)));
+        }
+        path.extend([self.ways[0].1, self.guards[0].stops[0].at]);
+        path
+    }
     /// The safe, with its door shut or open.
     pub fn safe_blocks(&self, open: bool) -> Vec<Block> {
         let block = |low: Vec3, high: Vec3, colour: u32| {
