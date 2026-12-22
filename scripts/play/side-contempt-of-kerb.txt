@@ -13,9 +13,10 @@ reach 10 shake off the owner
 wait 2
 shot owner-behind
 state
-onto 240 hand in the coupe
+# Set down before the car park, with the owner left behind in traffic.
+hop 90 hand in the coupe
 shot shaken-off
-onto 160 call the judge
+hop 90 call the judge
 shot station
 won 90
 wait 3

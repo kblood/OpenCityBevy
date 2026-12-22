@@ -21,7 +21,7 @@ pub struct Shell {
     pub from: Vec3,
     pub to: Vec3,
     pub colour: u32,
-    /// As in the sky's own message: 1 is about 25 metres across.
+    /// As in the sky's own message: 1 is about 45 metres across.
     pub size: f32,
 }
 

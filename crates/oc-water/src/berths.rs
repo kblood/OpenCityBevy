@@ -72,8 +72,9 @@ pub const BERTHS: [Berth; 12] = [
     at("otter_rowboat", north(0, 633.6), UP, FRAC_PI_2, Whose::Yours, 0x3f7a63),
     at("gannet_jetski", north(0, 639.4), UP, FRAC_PI_2, Whose::Somebodys, 0xe0a02c),
     at("harbour_patrol", south(1, 627.6), DOWN, FRAC_PI_2, Whose::Police, 0xdfe5ea),
-    at("harbour_rib", north(1, 627.4), UP, FRAC_PI_2, Whose::Somebodys, 0xd8662b),
-    at("skerry_speedboat", north(1, 637.6), UP, FRAC_PI_2, Whose::Somebodys, 0x3d6fb0),
+    at("skerry_speedboat", north(1, 627.4), UP, FRAC_PI_2, Whose::Somebodys, 0x3d6fb0),
+    // In front, with a free way out: in Low Season one flees in it.
+    at("harbour_rib", north(1, 637.6), UP, FRAC_PI_2, Whose::Somebodys, 0xd8662b),
     at("cormorant_trawler", (636.0, MOLE + 3.0), UP, FRAC_PI_2, Whose::Somebodys, 0x2c6a5c),
     // Just off the beach, where one wades out to it.
     at("gannet_jetski", (662.0, -300.0), (0.0, 0.0), FRAC_PI_2, Whose::Somebodys, 0xc23f6e),

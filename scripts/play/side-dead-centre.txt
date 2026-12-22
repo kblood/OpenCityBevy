@@ -7,7 +7,7 @@ guard
 mission dead-centre
 wait 2
 shot start
-onto 60 costume trunk
+onto 60 fetch the trunk
 place -578 -384 90
 wait 1
 shot gate
@@ -17,7 +17,7 @@ reach 20 bring the trunk to ottoline
 shot trunk
 state
 prowl car-barn/gate run
-place -262 -330 0
+place -266 -312 -90
 until nostars 120
 onto 60 open the trunk
 wait 3

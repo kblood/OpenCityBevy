@@ -27,6 +27,9 @@ state
 shot boat
 guard
 reach 5 get out on the bay
+# Out from the pontoon first, then round its end.
+sail 650 428 6
+sail 664 432 8
 sail 700 395 10
 sail 850 280 15
 shot launch

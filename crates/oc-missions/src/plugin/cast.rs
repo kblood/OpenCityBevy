@@ -5,7 +5,7 @@ use super::{
     stage::{Hero, Stage},
 };
 use crate::{
-    drive::{Driver, Feet, HUNT_GONE, HUNT_PACE, HUNT_REPLAN, Hunt, kerb, sail},
+    drive::{Driver, Feet, HUNT_GONE, HUNT_PACE, HUNT_REPLAN, Hunt, kerb, sail, sail_after},
     map::{Map, forward, heading, left, turn, way_round},
     sea,
 };
@@ -569,7 +569,9 @@ impl Extra {
         let Some(pose) = st.pose(self.entity) else { return };
         let dt = st.dt();
         if self.boat {
-            self.sail(st, hero.at(), 0.8, false);
+            let turning = turn(self.yaw, pose.yaw) / dt.max(1e-3);
+            self.yaw = pose.yaw;
+            self.feet(st, sail_after(pose, turning, hero.pose, 0.8));
             return;
         }
         if self.hunt.is_close(hero.off(pose.at)) {

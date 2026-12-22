@@ -11,7 +11,6 @@ use oc_combat::{plugin::Launch, throw::Thing};
 #[derive(SystemParam)]
 pub(super) struct Shelf<'w> {
     launch: MessageWriter<'w, Launch>,
-    scroll: MessageWriter<'w, MouseWheel>,
 }
 
 /// The seat behind the wheel, off the middle of a car: to the left, ahead and up to the driver's chest.
@@ -130,7 +129,7 @@ impl Range {
                 // One notch of the wheel at a time.
                 if (t % 0.3) < w.dt {
                     let (unit, window, phase) = (MouseScrollUnit::Line, Entity::PLACEHOLDER, TouchPhase::Moved);
-                    shelf.scroll.write(MouseWheel { unit, x: 0.0, y: -1.0, window, phase });
+                    send.wheel.write(MouseWheel { unit, x: 0.0, y: -1.0, window, phase });
                 }
                 None
             }

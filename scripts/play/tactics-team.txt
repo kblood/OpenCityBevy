@@ -1,0 +1,29 @@
+# The team at four stars.
+#   node scripts/smoke.mjs --play scripts/play/tactics-team.txt --out test-results/tactics-team
+# Look at: 1 the dark car of the team; 2 the team on foot in dark dress; 3 and 4 its smoke, which hides both sides.
+title off
+wait 2
+tap backspace 3
+hour 14
+weather clear
+guard
+place 250 256 0
+wait 2
+stars 4
+roam 100 police:halden_suv
+near police:halden_suv 9
+gaze police:halden_suv 1.5
+shot tactics-team-1-car
+roam 8
+near police:halden_suv 18
+gaze police:halden_suv 1.5
+shot tactics-team-2-on-foot
+give pistol 60
+wait 1
+fire 2
+reads 15 smoke! move up
+wait 2
+shot tactics-team-3-smoke
+wait 2
+shot tactics-team-4-smoke
+state

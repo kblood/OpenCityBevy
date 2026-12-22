@@ -21,6 +21,9 @@ pub const TIRES: f64 = 6.0;
 pub const REACHES: f32 = 0.95;
 /// After it was shaken off, or lost the trail.
 pub const RESTS: f64 = 14.0;
+/// Whoever gives up to it is guarded for so long without an officer who sees them, and may move this far.
+pub const GUARDS: f64 = 20.0;
+pub const MOVES: f32 = 3.0;
 /// It finds a trail that passes this near.
 pub const NOSE: f32 = 9.0;
 

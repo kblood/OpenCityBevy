@@ -395,6 +395,7 @@ pub fn hear(
         p.stand_down();
     }
     if afresh {
+        p.tactics.deal.over();
         p.cases.clear();
         p.tips.clear();
         cops.iter_mut().for_each(|(_, _, mut cop, ..)| cop.goal = None);

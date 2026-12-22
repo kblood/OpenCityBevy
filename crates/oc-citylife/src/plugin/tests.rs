@@ -210,6 +210,21 @@ fn the_whole_city_has_one_cap_and_the_club_dances() {
 }
 
 #[test]
+fn the_club_is_full_for_whoever_comes_from_the_bonfire() {
+    let mut g = Game::new(Vec2::new(621.0, -289.0), 0, 21.5);
+    g.run(5.0);
+    assert!(g.all().iter().filter(|p| p.0 == "bonfire").count() >= 10);
+    // By cab, to the pavement before it, with the whole of it in view.
+    let dances = |g: &mut Game| g.all().iter().filter(|p| p.1 == Does::Dance && p.2 == State::There).count();
+    g.walk_to(Vec2::new(546.0, -14.0));
+    g.app.insert_resource(View { eye: Vec3::new(544.5, 2.2, -10.0), forward: Vec3::new(0.35, 0.0, -0.94) });
+    g.run(2.5);
+    let all = g.all();
+    assert!(all.iter().all(|p| p.0 != "bonfire"), "{all:?}");
+    assert_eq!(dances(&mut g), 8, "{all:?}");
+}
+
+#[test]
 fn the_player_rides_the_wheel_and_gets_off_where_they_got_on() {
     let mut g = Game::new(wheel::GATE, 0, 16.0);
     g.run(2.0);

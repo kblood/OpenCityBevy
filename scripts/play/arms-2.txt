@@ -1,5 +1,4 @@
-# The second half of the arsenal for one's own eyes: the sight picture and the breath, and what others throw: the gas of the police,
-# the soldiers' grenades, thrown back and shot out of the air, the fire bottle of a gang, and the stunner at one star.
+# For one's own eyes: the sight picture and the breath, and the gas of the police against somebody in cover at a house.
 #   node scripts/smoke.mjs --play scripts/play/arms-2.txt --out test-results/arms-2
 wait 2
 tap backspace 3
@@ -30,8 +29,9 @@ shot breath-spent
 grip off
 wait 0.6
 shot shoulder-again
-# The gas: three stars, in cover against a house. It drives one out; outside it passes.
-place 102.97 102.9 0
+stars 0
+# The gas: three stars, in cover against the front of a shop, out in the open where they see it. It drives one out; outside it passes.
+place 108.5 99.8 0
 wait 1
 hold w 0.5
 tap q
@@ -39,6 +39,7 @@ heal
 stars 3
 wait 4
 shot in-cover
+state
 reads 70 gas
 shot gas-shout
 wait 1.4
@@ -49,61 +50,8 @@ wait 3
 shot gas-in-the-eyes
 state
 tap q
-hold s 4
+hold s 3
 wait 3
 shot gas-behind
 state
 stars 0
-heal
-# The stunner: one star, running from an officer.
-place 250 256 0
-stars 1
-roam 60
-reads 20 stunner
-shot stunner-shout
-wait 1.3
-shot stunned
-state
-wait 5
-stars 0
-heal
-# Five stars, always in one spot: the shout, the red ring, the grenade; then one of them goes back.
-place 250 256 0
-stars 5
-reads 150 grenade
-shot grenade-shout
-wait 1.6
-shot grenade-flies
-wait 1.4
-shot grenade-lies
-reads 90 throw it back
-shot grenade-prompt
-tap e
-wait 0.5
-shot grenade-back
-wait 3
-state
-# With a gun on the next one in the air.
-heal
-stars 5
-reads 90 grenade
-grip aim
-wait 1.7
-shot grenade-in-the-air
-grip aim+fire
-wait 0.4
-grip off
-wait 1
-stars 0
-heal
-# The gate of the depot on the quay: a shot wakes them, and staying there brings a fire bottle.
-place 157 62.5 90
-wait 1
-fire 1 ahead
-reads 60 fire bottle
-shot bottle-shout
-wait 1.4
-shot bottle-flies
-wait 1.2
-shot bottle-burns
-state

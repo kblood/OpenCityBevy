@@ -10,22 +10,25 @@ wait 3
 
 # ---- a police car on its side, and nobody wanted: its crew stays with it, sets it upright and drives on
 near police_saloon 14
-wait 1
-tip 9
+wait 0.3
+tip 9 police_saloon
 wait 8
+gaze police_saloon 0.7
 state
 shot 25-police-car-over
 wait 25
+gaze police_saloon 0.7
 state
 shot 26-police-car-up-again
 
 # ---- the same with stars: the crew comes on foot, nobody pushes, another car comes
 near police_saloon 14
-wait 1
-tip 9
+wait 0.3
+tip 9 police_saloon
 wait 5
 stars 2
-wait 6
+wait 5
+gaze police_saloon 0.7
 state
 shot 27-police-on-foot
 stars 0
