@@ -295,7 +295,7 @@ impl Mission {
                 _ => Vec::new(),
             };
             for id in people.into_iter().chain(&goal.needs) {
-                person(id).map_err(&wrong)?;
+                person(id).map_err(wrong)?;
                 if self.people[id].from > n {
                     return Err(wrong(format!("{id} is not there yet")));
                 }
@@ -306,7 +306,7 @@ impl Mission {
                 _ => None,
             };
             for id in used.into_iter().chain(goal.shape.as_ref().map(|s| &s.0)) {
-                car(id).map_err(&wrong)?;
+                car(id).map_err(wrong)?;
                 if self.cars[id].from > n {
                     return Err(wrong(format!("{id} is not there yet")));
                 }
