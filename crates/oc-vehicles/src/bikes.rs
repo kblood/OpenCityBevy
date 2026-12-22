@@ -1,7 +1,7 @@
 //! The motorbikes: numbers, and where a rider's body goes. All are our own designs; no real make or model.
 //!
 //! The Basalt 650 is our Unity version's `basalt_roadster`. The Pip 125 is new here: a light commuter in the same proportions.
-//! The Wisp 110 is a step-through scooter on small wheels, the Drover 1100 a long low chopper.
+//! The Wisp 110 is a step-through scooter on small wheels, the Grelmoor 1100 a long low chopper.
 //! Points are in the bike's own frame, +x left, origin on the ground midway between the wheels.
 
 use glam::Vec3;
@@ -183,7 +183,7 @@ pub const BIKES: [BikeSpec; 4] = [
     },
     BikeSpec {
         id: "drover_chopper",
-        name: "Drover 1100",
+        name: "Grelmoor 1100",
         size: [0.86, 1.3, 2.52],
         wheelbase: 1.78,
         radius: [0.34, 0.32],

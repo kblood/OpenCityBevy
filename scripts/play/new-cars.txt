@@ -27,6 +27,10 @@ hold w 4
 state
 shot 01-bobbin-road
 hold space 2
+hour 23
+wait 0.6
+shot 01-bobbin-night
+hour 10
 park 228 271.5 0
 reads 5 Sell the
 choose sell the
@@ -54,6 +58,10 @@ hold w 4
 state
 shot 02-harrow-road
 hold space 2
+hour 23
+wait 0.6
+shot 02-harrow-night
+hour 10
 park 228 271.5 0
 reads 5 Sell the
 choose sell the
@@ -81,6 +89,10 @@ hold w 4
 state
 shot 03-marlow-road
 hold space 2
+hour 23
+wait 0.6
+shot 03-marlow-night
+hour 10
 park 228 271.5 0
 reads 5 Sell the
 choose sell the
@@ -108,6 +120,10 @@ hold w 4
 state
 shot 04-carter-road
 hold space 2
+hour 23
+wait 0.6
+shot 04-carter-night
+hour 10
 park 228 271.5 0
 reads 5 Sell the
 choose sell the
@@ -135,6 +151,10 @@ hold w 4
 state
 shot 05-tarn-road
 hold space 2
+hour 23
+wait 0.6
+shot 05-tarn-night
+hour 10
 park 228 271.5 0
 reads 5 Sell the
 choose sell the
@@ -162,6 +182,10 @@ hold w 4
 state
 shot 06-merrow-road
 hold space 2
+hour 23
+wait 0.6
+shot 06-merrow-night
+hour 10
 park 228 271.5 0
 reads 5 Sell the
 choose sell the
@@ -189,6 +213,10 @@ hold w 4
 state
 shot 07-sirel-road
 hold space 2
+hour 23
+wait 0.6
+shot 07-sirel-night
+hour 10
 park 228 271.5 0
 reads 5 Sell the
 choose sell the
@@ -196,26 +224,30 @@ tap enter
 reads 3 Sold
 wait 1
 
-# ---- drover
+# ---- grelmoor
 place 212 268.5 -90
 wait 1.5
 walk 202.3 268.5
 tap e
 wait 0.3
-choose order drover
+choose order grelmoor
 tap enter
 reads 3 stands in the yard
 tap backspace
 wait 1
 turn 90 0.1
-shot 08-drover-yard
+shot 08-grelmoor-yard
 board drover_chopper 20
 park 150.6 160 0
 wait 1
 hold w 4
 state
-shot 08-drover-road
+shot 08-grelmoor-road
 hold space 2
+hour 23
+wait 0.6
+shot 08-grelmoor-night
+hour 10
 park 228 271.5 0
 reads 5 Sell the
 choose sell the

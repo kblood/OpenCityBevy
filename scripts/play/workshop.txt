@@ -187,6 +187,30 @@ wait 1
 shot 20-at-night
 choose drive on
 out
+wait 1
+
+# ---- the boot of the tuned car by night and by day, then on its side: colours, wing, wheels and height stay
+beside back
+wait 0.6
+tap e
+wait 0.8
+shot 20b-boot-at-night
+hour 12
+wait 0.4
+shot 20c-boot-by-day
+state
+tap e
+wait 1
+shot 20d-shut-again
+beside left
+wait 0.5
+tip 9
+wait 4
+shot 20e-on-its-side
+hold e 16
+wait 1
+shot 20f-upright
+state
 
 # ---- a scooter: less fits on it
 hour 12

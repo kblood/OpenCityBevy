@@ -36,7 +36,7 @@ pub const BIKES: [(&str, &str, i64); 4] = [
     ("basalt_roadster", "Basalt 650", 820),
     ("pip_commuter", "Pip 125", 310),
     ("wisp_scooter", "Wisp 110", 180),
-    ("drover_chopper", "Drover 1100", 940),
+    ("drover_chopper", "Grelmoor 1100", 940),
 ];
 /// Cars he buys, but does not keep on a stand: they are ordered from the catalogue on his lot.
 pub const CATALOGUE: [(&str, &str, i64); 8] = [
