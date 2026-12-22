@@ -29,11 +29,15 @@ swing -0.25 -0.25
 wait 0.3
 grip off
 wait 1.2
-place -60 -1100 180
+# Crouched, and with the wind from ahead: else they are off before the shot. Each time elsewhere, away from those that ran, and
+# more than 8 s later, so that `reads` cannot find the last one's weight.
+place -60 -1100 0
 wait 0.6
-wildlife put rabbit 7
-wait 1.2
-grip aim
+grip c
+wait 0.4
+wildlife put rabbit 14
+wait 0.6
+grip c+aim
 wildlife rabbit
 tap fire
 grip off
@@ -41,12 +45,14 @@ reads 17 kilos
 wildlife lies 1.1
 reads 2 take the rabbit
 tap e
-wait 1.6
-place -60 -1100 180
+wait 4.5
+place -60 -1150 0
 wait 0.6
-wildlife put rabbit 7
-wait 1.2
-grip aim
+grip c
+wait 0.4
+wildlife put rabbit 14
+wait 0.6
+grip c+aim
 wildlife rabbit
 tap fire
 grip off
