@@ -564,9 +564,12 @@ pub fn plan(
         {
             unit.go.overtake(far);
         }
-        let slow = unit.duty == Duty::Go && unit.speed.abs() < 0.8 && unit.go.side == 0.0 && !unit.go.backing();
-        (unit.go.queue, unit.go.gives, unit.go.open) =
-            if slow { stands_behind(r, &town.solids, car, body, unit) } else { (false, false, 0.0) };
+        // One it gives room to it minds until that is gone, also while it backs off and rolls.
+        let slow = unit.duty == Duty::Go && (unit.speed.abs() < 0.8 || unit.go.gives) && unit.go.side == 0.0;
+        if !unit.go.backing() || !slow {
+            (unit.go.queue, unit.go.gives, unit.go.open) =
+                if slow { stands_behind(r, &town.solids, car, body, unit) } else { (false, false, 0.0) };
+        }
         if unit.go.side != 0.0 && in_lane(r, car, body, unit, (-6.0, 18.0)).is_some() {
             unit.go.stay_beside();
         }

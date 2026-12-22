@@ -254,9 +254,11 @@ mod tests {
             let (mut at, mut yaw, mut speed) = (Vec2::new(0.0, 50.0), 0.0f32, 0.0f32);
             for step in 0..60 * 20 {
                 let room = 53.0 - at.y;
-                // As the plugin does: it only looks while it stands.
-                (car.queue, car.gives) = if speed.abs() < 0.8 && !car.backing() { (true, gives) } else { (false, false) };
-                let order = car.steer(at, yaw, speed, 15.0, 5.0, room.min(8.0), 1.0 / 60.0);
+                // As the plugin does: it begins to mind it when it stands, and sees further when it rolls.
+                if !car.backing() {
+                    (car.queue, car.gives) = if speed.abs() < 0.8 || car.gives { (true, gives) } else { (false, false) };
+                }
+                let order = car.steer(at, yaw, speed, 15.0, 5.0, room.min(8.0 + speed.abs() * 2.2), 1.0 / 60.0);
                 (at, yaw, speed) = roll(at, yaw, speed, order, 1.0 / 60.0);
                 // From then on it stands still.
                 assert!(step < 60 * 8 || speed.abs() < 0.05, "{gives}: {speed} m/s at {at}");
