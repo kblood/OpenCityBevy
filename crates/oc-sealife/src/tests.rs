@@ -273,14 +273,15 @@ fn a_reef_shark_goes_over_the_corals_and_not_through_them() {
     let mut told = Told::default();
     let (mut over, mut highest, mut fastest, mut rocks) = (f32::MAX, f32::MIN, 0.0_f32, 0);
     scene.with(|s| {
-        for _ in 0..(240.0 / DT) as usize {
+        // Far from the camera it only moves with every third step: a tenth of a second at a time.
+        for _ in 0..2400 {
             let before = shark.at.y;
-            shark.step(s, &[], DT, &mut told);
+            (0..3).for_each(|_| shark.step(s, &[], DT, &mut told));
             if let Some(top) = s.reef.top(flat(shark.at)) {
                 (over, rocks) = (over.min(shark.at.y - top), rocks + 1);
             }
             highest = highest.max(shark.at.y);
-            fastest = fastest.max((shark.at.y - before).abs() / DT);
+            fastest = fastest.max((shark.at.y - before).abs() / (3.0 * DT));
         }
     });
     assert!(rocks > 100 && over > 0.6, "it was {over} over a rock, {rocks} times");
