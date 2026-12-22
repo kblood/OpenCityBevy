@@ -81,7 +81,7 @@
         "Fairweather: And a hand for our skipper! One moment. It's written here. Remy...",
         "Fairweather: Remy Marrow! Thank you, Remy Marrow!"
       ] },
-    { "goal": "talk", "with": ["mara", "loom"], "radius": 26.0, "text": "Mara is looking at you.",
+    { "goal": "talk", "with": ["mara", "loom"], "radius": 26.0, "needs": ["lucian"], "text": "Mara is looking at you.",
       "lines": [
         "Loom: Marrow? Marrow!",
         "Fairweather: Mrs Silt, you've gone quite still. Is something the matter?",

@@ -34,6 +34,8 @@ pub(super) struct Told {
     end: Option<bool>,
     /// The small event of the street that began last.
     met: &'static str,
+    /// Where that was; its mark on the map comes only when one is near.
+    met_at: Vec2,
     /// Until when the lines so far take to read, and how far they ever were behind what happens.
     read_by: f64,
     behind: f64,
@@ -76,7 +78,7 @@ impl Told {
         }
         self.left = goal.seconds_left;
         for m in tale.met.read() {
-            self.met = if m.ended.is_none() { m.id } else { "" };
+            (self.met, self.met_at) = (if m.ended.is_none() { m.id } else { "" }, flat(m.at));
             println!("{now:7.1}  ENCOUNTER {} {} at {:.0}", m.id, m.ended.unwrap_or("begins"), m.at);
         }
         for s in tale.started.read() {
@@ -153,11 +155,12 @@ impl Told {
                 }
                 if self.met == word(1) { Some(true) } else { (t > number(2, 26.0)).then_some(false) }
             }
-            // To whatever it has marked on the map.
+            // To whatever it has marked on the map, and before that to where it began.
             "meet-event" => {
                 let mark = w.blips.0.get("encounters/now").map(|b| flat(b.at));
                 let there = mark.is_some_and(|m| m.distance(w.at()) < number(2, 2.6));
-                if let Some(to) = mark.filter(|_| !there) {
+                let first_way = (!self.met.is_empty() && self.met_at.distance(w.at()) > 12.0).then_some(self.met_at);
+                if let Some(to) = mark.or(first_way).filter(|_| !there) {
                     match w.me.seated {
                         Some(_) => play.travel(w, hands, to, 13.0),
                         None => _ = play.walk(w, hands, to, word(3) == "run", 0.8),

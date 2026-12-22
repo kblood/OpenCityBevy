@@ -220,6 +220,33 @@ fn a_bus_comes_and_takes_the_player_along_until_it_is_stolen() {
 }
 
 #[test]
+fn whoever_waits_beside_the_shelter_gets_on() {
+    for (at, line) in [([-13.8, -32.0], "10 LAKE ROAD"), ([295.4, 478.2], "20 QUAYSIDE"), ([-88.4, 13.8], "30 IBIS AVENUE")] {
+        let mut g = Game::new(Vec3::new(at[0], 0.16, at[1]), Vec3::Z);
+        g.until(&format!("E  RIDE LINE {line}"), 240);
+        let text = g.tick(true);
+        assert!(!text.contains("F  TAKE"), "the door is too far for that: {text}");
+        g.tick(false);
+        assert!(g.has::<Seated>() && g.paid == [-3], "{line}: {:?}", g.paid);
+    }
+}
+
+#[test]
+fn a_bus_that_cannot_appear_in_view_comes_from_farther_back() {
+    // They look at the stop while a bus stands there that has no body yet, and then go and wait beside it.
+    let mut g = Game::new(Vec3::new(-13.0, 0.16, -80.0), Vec3::Z);
+    let mut office = g.app.world_mut().resource_mut::<Office>();
+    let s = office.routes[0].stops[1];
+    let coach = office.fleet.iter_mut().find(|c| c.run.line == 0).unwrap();
+    (coach.run.s, coach.run.stands) = (s, 9.0);
+    g.tick(false);
+    let me = g.me;
+    g.app.world_mut().get_mut::<Body>(me).unwrap().at = Vec3::new(-13.8, 0.16, -32.0);
+    // Without E: the bus is on its way. The one behind it is minutes away.
+    assert!((0..50 * 20).any(|_| g.tick(false).contains("E  RIDE LINE 10 LAKE ROAD")), "no bus in 50 s");
+}
+
+#[test]
 fn the_player_rides_the_hangline() {
     let s = &STATIONS[2];
     let mut g = Game::new(s.off(1.0), Vec3::X);

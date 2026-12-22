@@ -52,11 +52,10 @@ impl Plugin for SystemsPlugin {
             oc_hud::plugin::HudPlugin,
             JoinPlugin { saves: self.saves.clone().unwrap_or_else(Store::usual) },
         ));
-        app.add_plugins(oc_bodywork::plugin::BodyworkPlugin);
-        app.add_plugins(oc_workshop::plugin::WorkshopPlugin);
-        app.add_plugins(oc_leisure::plugin::LeisurePlugin);
-        app.add_plugins(oc_citylife::plugin::CitylifePlugin);
-        app.add_plugins(oc_farm::plugin::FarmPlugin);
-        timetable::claim(app, "farm");
+        add!(oc_bodywork::plugin::BodyworkPlugin);
+        add!(oc_workshop::plugin::WorkshopPlugin);
+        add!(oc_leisure::plugin::LeisurePlugin);
+        add!(oc_citylife::plugin::CitylifePlugin);
+        add!(oc_farm::plugin::FarmPlugin);
     }
 }
