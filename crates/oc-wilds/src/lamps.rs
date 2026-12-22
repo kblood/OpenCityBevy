@@ -14,7 +14,15 @@ pub fn near(eye: Vec3) -> impl Iterator<Item = Vec4> {
     lamps.iter().copied()
 }
 
-/// The light of the lighthouse goes round: seen from one side it flashes for this part of its turn.
-pub fn flashes(seconds: f64) -> bool {
-    (seconds / 4.0).fract() < 0.22
+/// The light of the lighthouse goes round once in so many seconds, and shines two opposite ways.
+const ROUND: f64 = 8.0;
+/// The glass is so wide, and its beams are seen so far.
+pub const GLASS: f32 = 1.5;
+pub const BEAM: f32 = 130.0;
+
+/// Where its two beams go.
+pub fn beams(seconds: f64) -> [Vec3; 2] {
+    let yaw = ((seconds / ROUND).fract() * std::f64::consts::TAU) as f32;
+    let way = Vec3::new(yaw.sin(), 0.0, yaw.cos());
+    [way, -way]
 }

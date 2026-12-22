@@ -1,0 +1,77 @@
+# Evening and night at the lake: the great flock of starlings, a helicopter near it, bats at a lamp, sleepers and an owl. 2 minutes.
+#   node scripts/smoke.mjs --play scripts/play/birds-night.txt --limit 260 --out test-results/birds-night
+wait 2
+tap backspace 3
+title off
+weather clear
+guard
+hour 18.6
+cash 100
+place -190 545 0
+wait 4
+bird starling
+shot 01-starlings-at-dusk
+wait 4
+bird starling
+shot 02-they-turn-together
+frames 6 birds-dusk
+state
+air kestrel_heli -190 36 530 0 15
+wait 2
+bird starling
+shot 03-helicopter-comes
+wait 3
+bird starling
+shot 04-helicopter-among-them
+air off
+place -190 545 0
+wait 1
+# Bats at the lamp by the lake.
+hour 20.2
+wait 5
+bird bat 8
+wait 1
+bird bat
+shot 05-bats
+tap t
+until menu 3
+choose camera
+until nomenu 3
+wait 0.6
+wheel 2
+bird bat
+bird bat
+shot 06-bat
+# Everybody else sleeps.
+bird sparrow 9
+wait 1.5
+bird sparrow
+bird sparrow
+shot 07-sparrow
+# An owl in the trees by the lake.
+hour 23
+place -190 545 0
+wait 2
+bird owl 10
+tap t
+until menu 3
+choose camera
+until nomenu 3
+wait 0.6
+wheel 4
+bird owl
+bird owl
+shot 08-owl
+tap t
+until menu 3
+tap backspace 2
+until nomenu 3
+bird owl
+shot 09-owl-with-the-bare-eye
+# Nobody runs into the birdwatcher at this hour.
+place -204.5 563.5 270
+wait 1
+face -206 1.2 562.5 1
+shot 10-nobody-at-the-telescope
+frames 6 birds-night
+state

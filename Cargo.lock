@@ -3405,6 +3405,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-birds"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "png",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "oc-bodywork"
 version = "0.1.0"
 dependencies = [
@@ -3788,6 +3801,7 @@ dependencies = [
  "oc-air",
  "oc-animals",
  "oc-army",
+ "oc-birds",
  "oc-bodywork",
  "oc-camera",
  "oc-chat",
