@@ -239,3 +239,27 @@ fn missions_bring_uniforms_once_their_goal_is_done() {
     }
     assert!(["stewards", "field", "overalls"].iter().all(|id| find(id).is_some_and(|i| !PIECES[i].for_sale())));
 }
+
+/// The numbers of the goals stand in our code, and the missions may be written anew.
+#[test]
+fn the_goals_with_uniforms_are_where_we_look_for_them() {
+    let goals = |id: &str| -> Vec<serde_json::Value> {
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../assets/missions/{id}.json"));
+        let mission: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+        mission["goals"].as_array().unwrap().clone()
+    };
+    for (id, key, word) in
+        [("completion-day", "thing", "uniforms"), ("reserve-duty", "text", "coats"), ("cleaning-rota", "thing", "overalls")]
+    {
+        let goals = goals(id);
+        let brings: Vec<usize> = (0..goals.len()).filter(|i| found(id, *i, i + 1).is_some()).collect();
+        let fits: Vec<usize> = (0..goals.len()).filter(|i| goals[*i][key].as_str().is_some_and(|t| t.contains(word))).collect();
+        assert_eq!(brings, fits, "{id}");
+        // After the last goal there is no step any more, and nothing would be found.
+        assert!(brings[0] + 1 < goals.len(), "{id}");
+    }
+    // In uniform by the front door, and only there.
+    for (i, goal) in goals("the-ledger").iter().enumerate() {
+        assert_eq!(uniform_for("the-ledger", i).is_some(), goal["when"] == "completion-day/lobby", "goal {i}");
+    }
+}
