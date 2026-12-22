@@ -103,7 +103,7 @@ wait 1
 turn 0 0.2
 reads 5 CHANGE CLOTHES
 shot 11-behind-the-car
-tap e
+tap r
 reads 3 Wardrobe
 choose jackets
 choose nothing

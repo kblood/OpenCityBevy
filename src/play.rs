@@ -47,7 +47,7 @@
 //!   `air model x y z degrees speed` (flying one), `air off` (back on foot, then `place`), `boat model x z [degrees]` (with
 //!   somebody in every seat; the one before is gone), `side degrees [metres]` (looks at its people from so far round from the bow
 //!   to the left; `side off`), `blast [n]` (against what the player sits in), `guard [off]` (wounds close at once),
-//!   `strike role n [metres]` (the nearest die), `tip [m/s]` (hits the nearest car so hard in the side), `beside back|front|left|right`
+//!   `strike role n [metres]` (the nearest die), `tip [m/s] [model]` (hits the nearest car so hard in the side), `beside back|front|left|right`
 //!   (sets the player down at that side of the nearest car), `park x z [degrees]` (sets down the car he sits in),
 //!   `ending signed|burnt` (the story is over, as after loading such a save), `size 0|1|2` (the picture's, 0 the smallest)
 
@@ -122,6 +122,8 @@ struct Wagon {
     motion: Motion,
     /// Nobody minds when the player takes it.
     ours: bool,
+    /// On its side or roof.
+    lies: bool,
 }
 
 /// What the player at the keys can see and know.
@@ -538,7 +540,7 @@ impl Play {
     fn nearest(&self, w: &World, kind: &str) -> Option<Entity> {
         let good = |c: &&Wagon| {
             let free = c.vehicle.seats.iter().all(Option::is_none);
-            let normal = c.vehicle.shape > 0.3 && !self.shut_out.contains(&c.id) && c.half.x > 0.6;
+            let normal = c.vehicle.shape > 0.3 && !c.lies && !self.shut_out.contains(&c.id) && c.half.x > 0.6;
             normal
                 && match kind {
                     "parked" => {
@@ -810,6 +812,8 @@ fn role(name: &str) -> Role {
 }
 
 /// The world the way the keys' owner sees it.
+type Machine = (Entity, &'static Body, &'static Vehicle, Option<&'static Motion>, &'static Owner, Has<oc_bodywork::wants::Lying>);
+
 #[derive(SystemParam)]
 struct Look<'w, 's> {
     game: Option<ResMut<'w, Game>>,
@@ -838,7 +842,7 @@ struct Look<'w, 's> {
             Has<Player>,
         ),
     >,
-    cars: Query<'w, 's, (Entity, &'static Body, &'static Vehicle, Option<&'static Motion>, &'static Owner), Without<Person>>,
+    cars: Query<'w, 's, Machine, Without<Person>>,
     ships: Query<'w, 's, &'static Body, (With<oc_army::wants::Gunship>, Without<Person>)>,
     soldiers: Query<'w, 's, &'static Body, (With<oc_army::wants::Soldier>, Without<Dead>, Without<Seated>)>,
     army: Res<'w, oc_army::wants::ArmyFront>,
@@ -921,7 +925,7 @@ fn act(
     let cars: Vec<Wagon> = look
         .cars
         .iter()
-        .map(|(id, b, v, m, o)| Wagon {
+        .map(|(id, b, v, m, o, lies)| Wagon {
             id,
             at: b.at,
             yaw: b.yaw,
@@ -931,6 +935,7 @@ fn act(
             // Aircraft have none.
             motion: m.copied().unwrap_or_default(),
             ours: o.0 == crate::core::CORE || v.keeper == Keeper::Player,
+            lies,
         })
         .collect();
     let me_id = me.id;
@@ -1579,7 +1584,11 @@ fn act(
         }
         "tip" => {
             // As a hard hit in the side of the nearest car would.
-            let near = w.cars.iter().min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)));
+            let near = w
+                .cars
+                .iter()
+                .filter(|c| word(2).is_empty() || c.vehicle.model == word(2))
+                .min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)));
             if let Some(c) = near {
                 let change = Vec3::new(c.yaw.cos(), 0.0, -c.yaw.sin()) * number(1, 9.0);
                 send.shove.write(oc_vehicles::wants::Shove { who: c.id, change, spin: 0.0 });
