@@ -31,6 +31,7 @@ use bevy::{
 };
 use oc_contract::{Clock, Focus, Keeper, Phase, Pressed, Vehicle, View};
 use oc_figures::wants::FigureMesh;
+use oc_hideouts::wants::Lamps;
 use oc_hud::{
     settings::PICTURES,
     wants::{HudPicture, Loading, Settings},
@@ -193,6 +194,7 @@ fn setup(
         skins: images.add(skins(&skin_data)),
         baked: images.add(citymesh::bake_image(vec![0; 2 * 4 * 4], 4)),
         dark: [Vec4::splat(1e5); 2],
+        bulbs: [Vec4::ZERO; BULBS],
     });
     let mut add = |(mesh, bounds): (Mesh, Aabb)| (Mesh3d(meshes.add(mesh)), MeshMaterial3d(retro.clone()), bounds, NoAutoAabb);
 
@@ -302,6 +304,17 @@ fn lit(vehicle: &Vehicle, players: bool, driven: bool, dark: bool) -> bool {
     if players { vehicle.lights != dark } else { vehicle.lights || driven && dark }
 }
 
+/// The lamps of the hideouts that the shader lights: the nearest ones not too far away.
+fn nearest(lamps: &Lamps, eye: Vec3) -> [Vec4; BULBS] {
+    let mut near: Vec<(f32, Vec4)> = lamps.0.iter().map(|l| (l.at.distance(eye), l.at.extend(l.reach))).filter(|l| l.0 < 150.0).collect();
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut bulbs = [Vec4::ZERO; BULBS];
+    for (to, from) in bulbs.iter_mut().zip(near) {
+        *to = from.1;
+    }
+    bulbs
+}
+
 /// The light of the hour and the weather, the headlamps, and which pieces of the city are near enough.
 fn show_world(
     game: Res<Game>,
@@ -310,6 +323,7 @@ fn show_world(
     stage: Res<Stage>,
     light: Res<sky::Light>,
     broken: Res<Dark>,
+    lamps: Res<Lamps>,
     settings: Res<Settings>,
     mut picture: ResMut<sky::Picture>,
     mut materials: ResMut<Assets<Retro>>,
@@ -350,6 +364,7 @@ fn show_world(
     if let Some(mut m) = materials.get_mut(&stage.retro) {
         m.look.rows = rows;
         m.dark = broken.nearest(at);
+        m.bulbs = nearest(&lamps, eye.translation);
     }
     for (patch, mut visible) in &mut patches {
         // Buildings lean out of their chunk by up to half their size.

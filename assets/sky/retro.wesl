@@ -149,6 +149,8 @@ fn fog_at(distance: f32) -> f32 {
 @group(constants::MATERIAL_BIND_GROUP) @binding(4) var baked_sampler: sampler;
 // Four broken street lamps, two in each vector.
 @group(constants::MATERIAL_BIND_GROUP) @binding(5) var<uniform> dark: array<vec4<f32>, 2>;
+// Lamps that are not in the baked light: where the bulb is, and its reach on the ground. The first without one ends the list.
+@group(constants::MATERIAL_BIND_GROUP) @binding(6) var<uniform> bulbs: array<vec4<f32>, 8>;
 
 // Vertex codes; the same list is in src/look.rs.
 const LIT_WARM: u32 = 1u;
@@ -220,6 +222,20 @@ fn ground_light(at: vec2<f32>) -> vec2<f32> {
         light.y -= a * a + b * b;
     }
     return max(light, vec2<f32>(0.0));
+}
+
+// What `bulbs` give. The guards see as well by them as `light_at` in the hideouts crate says: the same pools.
+fn bulb_light(at: vec3<f32>, n: vec3<f32>) -> f32 {
+    var best = 0.0;
+    for (var i = 0u; i < 8u; i++) {
+        let bulb = bulbs[i];
+        if (bulb.w <= 0.0) { break; }
+        let way = bulb.xyz - at;
+        if (abs(way.y) > 6.0) { continue; }
+        let pool = clamp(1.6 * (1.0 - length(way.xz) / bulb.w), 0.0, 1.0);
+        best = max(best, pool * (0.45 + 0.55 * max(dot(n, normalize(way + vec3<f32>(0.0, 0.01, 0.0))), 0.0)));
+    }
+    return best;
 }
 
 // Rings of raindrops: how they tilt the water.
@@ -372,7 +388,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         let pool = ground.y * clamp(1.15 - in.world.y / 6.5, 0.0, 1.0) * (0.62 + 0.38 * max(n.y, 0.0));
         light += LAMP_LIGHT * pool * 0.95 * lamps * (0.35 + 0.65 * night);
     }
-    light += beam(in.world, n) + spots(in.world, n);
+    light += beam(in.world, n) + spots(in.world, n) + LAMP_LIGHT * bulb_light(in.world, n) * 0.85 * (0.35 + 0.65 * night);
     var c = base * mix(light, vec3<f32>(1.0), glow);
 
     if (reflects > 0.0) {
