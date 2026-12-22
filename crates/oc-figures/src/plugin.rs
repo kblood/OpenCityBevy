@@ -7,7 +7,7 @@ use crate::{
     looks::{Kind, Looks},
     props::{Prop, prop},
     sculpt::Batch,
-    wants::{Afloat, CarAim, Carries, Colours, Dragged, FieldDress, FigureMesh, Lies, Loose, Muzzle, Rides, Stance, Wields},
+    wants::{Afloat, CarAim, Carries, Colours, Dragged, FieldDress, FigureMesh, Holds, Lies, Loose, Muzzle, Rides, Stance, Wields},
 };
 use bevy::{
     asset::RenderAssetUsages,
@@ -215,6 +215,7 @@ struct Scene<'w, 's> {
     held: Option<Res<'w, Held>>,
     pressed: Option<Res<'w, Pressed>>,
     boxes: Query<'w, 's, (Entity, &'static Carries)>,
+    things: Query<'w, 's, (Entity, &'static Holds)>,
     dragged: Query<'w, 's, (Entity, &'static Dragged)>,
 }
 
@@ -238,7 +239,7 @@ fn show(
     drawn_on: Query<(&FigureMesh, &Mesh3d)>,
     mut kept: Local<Kept>,
 ) {
-    let Scene { town, clock, view, held, pressed, boxes, dragged } = scene;
+    let Scene { town, clock, view, held, pressed, boxes, things: held_on, dragged } = scene;
     let Kept { frame, things, room } = &mut *kept;
     *frame = frame.wrapping_add(1);
     let mut batches = room.map(Batch::with_room);
@@ -259,6 +260,7 @@ fn show(
         }
     }
     loads.extend(boxes.iter().map(|(e, c)| (e, Load::Box(*c))));
+    loads.extend(held_on.iter().map(|(e, h)| (e, Load::Thing(*h))));
     let mut bumpers: Option<Vec<Bumper>> = None;
     let mut near_cars: Vec<Bumper> = Vec::new();
 

@@ -100,6 +100,24 @@ impl Test {
         assert_eq!(on, self.get::<Playing>().on);
         (on, self.get::<Pressed>().focus)
     }
+    fn place(&mut self, prop: Prop) -> Option<Transform> {
+        let world = self.app.world_mut();
+        let mut all = world.query::<(&Prop, &Transform, &Visibility)>();
+        all.iter(world).find(|(p, _, v)| **p == prop && **v == Visibility::Visible).map(|x| *x.1)
+    }
+    /// Both fists are round a long thing, one behind the other.
+    fn holds(&mut self, prop: Prop) {
+        let thing = self.place(prop).unwrap();
+        let grip = self.get::<Playing>().hands.unwrap();
+        let at = self.app.world().get::<Body>(self.me).unwrap().at;
+        let own = |p: Vec3| Quat::from_rotation_y(-grip.yaw) * (p - at);
+        let (from, way) = (own(thing.translation), own(at + thing.rotation * Vec3::Z));
+        let far = grip.at.map(|palm| (palm - from).dot(way));
+        for (palm, far) in grip.at.into_iter().zip(far) {
+            assert!(palm.distance(from + way * far) < 0.01, "{prop:?}: a hand beside it, {palm}");
+        }
+        assert!(grip.fists && (far[1] - far[0]).abs() > 0.07, "{prop:?}: {far:?}");
+    }
     fn act(&self) -> Act {
         *self.app.world().get(self.me).unwrap()
     }
@@ -110,7 +128,9 @@ fn fishing_lends_the_keys_and_gives_them_back() {
     let mut t = Test::new(PIERS[0].at, 10);
     assert!(t.get::<Prompt>().text.contains("FISH"), "{}", t.get::<Prompt>().text);
     t.tap(Action::Interact, 1);
-    assert_eq!((t.plays(), t.get::<Wallet>().cash, t.act()), ((true, Focus::Play), 8, Act::Block));
+    assert_eq!((t.plays(), t.get::<Wallet>().cash, t.act()), ((true, Focus::Play), 8, Act::Move));
+    t.run(10);
+    t.holds(Prop::Rod);
     // A look at the pause page does not end it.
     t.get_mut::<Pressed>().focus = Focus::Paused;
     t.run(1);
@@ -167,8 +187,109 @@ fn golf_starts_at_the_tee_and_ends_when_the_police_come() {
         all.iter(world).any(|(p, v)| *p == Prop::GolfBall && *v == Visibility::Visible)
     };
     assert!(ball(&mut t));
+    t.run(10);
+    t.holds(Prop::Club);
+    assert!(t.get::<Playing>().hands.unwrap().bent);
     t.get_mut::<Wanted>().stars = 1;
     t.run(2);
     assert_eq!(t.plays(), (false, Focus::Game));
     assert!(!ball(&mut t));
+}
+
+#[test]
+fn the_key_is_ours_only_while_our_prompt_is_read() {
+    let mut t = Test::new(PIERS[0].at, 10);
+    // Somebody more urgent, who asks after us in the frame.
+    #[derive(Resource)]
+    struct Urgent(bool);
+    t.app.insert_resource(Urgent(true));
+    let asks = |mut p: ResMut<Prompt>, on: Res<Urgent>| {
+        if on.0 {
+            p.offer(30, "E  START");
+        }
+    };
+    t.app.add_systems(Update, asks.in_set(Phase::React));
+    t.run(2);
+    t.tap(Action::Interact, 1);
+    assert_eq!((t.plays(), t.get::<Wallet>().cash), ((false, Focus::Game), 10));
+    t.get_mut::<Urgent>().0 = false;
+    // With a box in the arms nobody fishes, and the key is free to put it down.
+    t.get_mut::<Laden>().0 = true;
+    t.run(2);
+    assert_eq!(t.get::<Prompt>().text, "");
+    t.tap(Action::Interact, 1);
+    assert!(!t.plays().0);
+    t.get_mut::<Laden>().0 = false;
+    t.run(2);
+    t.tap(Action::Interact, 1);
+    assert!(t.plays().0);
+}
+
+#[test]
+fn a_boat_lies_still_while_one_fishes_from_it() {
+    let at = Vec3::new(700.0, -1.6, -150.0);
+    let mut t = Test::new(at, 0);
+    t.get_mut::<Leisure>().book.rod = true;
+    let sails = Vehicle { model: SLOOP.into(), ..default() };
+    let body = Body { at, velocity: Vec3::X, ..default() };
+    let boat = t.app.world_mut().spawn((sails, body, OffRoad::Boat, Pedals::default())).id();
+    t.app.world_mut().entity_mut(t.me).insert(Seated { car: boat, seat: 0 });
+    t.run(2);
+    let text = t.get::<Prompt>().text.clone();
+    assert!(text.contains("FISH") && text.contains("GET OFF") && text.contains("SHEET"), "{text}");
+    t.tap(Action::Reload, 1);
+    assert!(t.plays().0);
+    let pedals = |t: &Test| *t.app.world().get::<Pedals>(boat).unwrap();
+    assert!(pedals(&t).handbrake && pedals(&t).drive < 0.0, "the sheet goes out first");
+    t.app.world_mut().get_mut::<Body>(boat).unwrap().velocity = Vec3::X * 0.2;
+    t.run(2);
+    assert!(pedals(&t).handbrake && pedals(&t).drive == 0.0);
+    // The rod goes where one looks, whichever way the boat lies.
+    t.get_mut::<View>().forward = Vec3::X;
+    t.run(2);
+    t.holds(Prop::Rod);
+    assert!((t.place(Prop::Rod).unwrap().rotation * Vec3::Z).x > 0.5);
+    // Something tows it away.
+    t.app.world_mut().get_mut::<Body>(boat).unwrap().velocity = Vec3::X * 5.0;
+    t.run(2);
+    assert_eq!(t.plays(), (false, Focus::Game));
+}
+
+#[test]
+fn a_ball_is_between_the_hands_and_the_cabinet_keeps_the_eyes() {
+    let mut t = Test::new(over(hoops::SPOTS[0], 0.0), 5);
+    t.tap(Action::Interact, 1);
+    t.run(20);
+    let (ball, grip) = (t.place(Prop::Basketball).unwrap().translation, t.get::<Playing>().hands.unwrap());
+    let body = *t.app.world().get::<Body>(t.me).unwrap();
+    let palms = grip.at.map(|p| body.at + Quat::from_rotation_y(body.yaw) * p);
+    assert!(((palms[0] + palms[1]) / 2.0).distance(ball) < 0.03 && !grip.fists, "{palms:?} {ball}");
+    assert!((palms[0].distance(palms[1]) / 2.0 - hoops::BALL).abs() < 0.02);
+
+    let mut t = Test::new(over(CABINETS[1] + Vec2::Y * PLAYS, 0.0), 5);
+    t.tap(Action::Interact, 1);
+    t.run(80);
+    assert!(t.plays().0);
+    // Looking to the east, which the mouse did, they are turned to the left again, to the north.
+    t.get_mut::<View>().forward = Vec3::X;
+    t.run(1);
+    assert!(t.get::<Playing>().turn.x > 0.05, "{}", t.get::<Playing>().turn);
+}
+
+#[test]
+fn whoever_cannot_get_to_the_ball_is_put_there_once() {
+    let mut t = Test::new(over(places::GOLF_DESK, 0.0), 5);
+    t.tap(Action::Interact, 1);
+    t.run(3);
+    // Stuck behind something.
+    t.app.world_mut().entity_mut(t.me).remove::<Walk>();
+    t.app.world_mut().get_mut::<Body>(t.me).unwrap().at = over(golf::HOLES[0].tee + Vec2::new(3.0, 3.0), 0.0);
+    let mut put = Vec::new();
+    for _ in 0..200 {
+        t.run(1);
+        put.extend(t.get_mut::<Messages<Teleport>>().drain());
+    }
+    assert!(t.plays().0);
+    assert_eq!(put.len(), 1, "{put:?}");
+    assert!(flat(put[0].at).distance(golf::HOLES[0].tee) < 0.7, "{put:?}");
 }

@@ -42,6 +42,10 @@ pub enum Prop {
     Guide,
 }
 
+/// The player's arms are full already: a box of goods, somebody they drag. **Core** writes it; no game begins meanwhile.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Laden(pub bool);
+
 /// What the player sees and holds while a game has the keys (`Focus::Play`). Written by this crate each frame.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct Playing {
@@ -61,8 +65,21 @@ pub struct Playing {
     pub bar: Option<(&'static str, f32, bool)>,
     /// The weapon id in the player's hands, only to be seen; empty for bare hands. **Figures** draw it.
     pub tool: &'static str,
+    /// Where both hands are on the rod, the ball, the club or the cabinet. **Figures** put them there.
+    pub hands: Option<Grip>,
     /// The cabinet's screen. **The HUD** fills the picture with it.
     pub picture: Option<Picture>,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Grip {
+    /// The left and the right palm, from the player's feet: to the left, up and ahead, in metres.
+    pub at: [Vec3; 2],
+    /// The way they face for it. On foot the body has that already; in a boat the rider turns on their seat.
+    pub yaw: f32,
+    /// Closed round it, or flat against its sides.
+    pub fists: bool,
+    /// Bent over it.
+    pub bent: bool,
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Camera {

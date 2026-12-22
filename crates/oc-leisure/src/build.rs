@@ -168,9 +168,9 @@ fn arcade(y: f32) -> Vec<Block> {
         k.put(at + Vec2::new(0.0, -0.15), 1.0, (0.8, 0.9, 0.45), side);
         k.put(at, 1.72, (0.8, 0.22, 0.72), DARK);
         // The stick and the buttons.
-        k.paint(at + Vec2::new(-0.18, 0.24), 1.0, (0.04, 0.1, 0.04), 0x202020);
-        k.paint(at + Vec2::new(-0.18, 0.24), 1.1, (0.08, 0.08, 0.08), RED);
-        k.paint(at + Vec2::new(0.16, 0.24), 1.0, (0.08, 0.03, 0.08), AMBER);
+        k.paint(at + Vec2::new(-0.18, 0.3), 1.0, (0.04, 0.1, 0.04), 0x202020);
+        k.paint(at + Vec2::new(-0.18, 0.3), 1.1, (0.08, 0.08, 0.08), RED);
+        k.paint(at + Vec2::new(0.16, 0.3), 1.0, (0.08, 0.03, 0.08), AMBER);
     }
     k.out
 }

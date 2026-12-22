@@ -21,7 +21,7 @@ use crate::{
     places::{self, CABINETS, Fun, PIERS, PLAYS},
     range::{self, Range, STAND},
     records::{BOX, Book},
-    wants::{Blocks, Lamps, Picture, Playing, Prop},
+    wants::{Blocks, Laden, Lamps, Picture, Playing, Prop},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::*;
@@ -33,6 +33,8 @@ pub const OWNER: &str = "leisure";
 const RANK: u8 = 18;
 /// Just over the boat's own "get off".
 const BOAT_RANK: u8 = 6;
+/// The boat with a sail: ahead and back are its sheet.
+const SLOOP: &str = "tern_sloop";
 pub const BAIT: i64 = 2;
 pub const ROD: i64 = 25;
 pub const COIN: i64 = 1;
@@ -47,6 +49,7 @@ impl Plugin for LeisurePlugin {
         app.add_message::<Blocks>()
             .init_resource::<Lamps>()
             .init_resource::<Playing>()
+            .init_resource::<Laden>()
             .init_resource::<Leisure>()
             .add_systems(Update, hold.after(Phase::Input).before(Phase::Think))
             .add_systems(
@@ -56,7 +59,7 @@ impl Plugin for LeisurePlugin {
             .add_systems(Update, stand.after(Phase::Think).before(Phase::Move).run_if(resource_exists::<Town>))
             .add_systems(Update, (props, lamps, marks).in_set(Phase::React).run_if(resource_exists::<Town>))
             // Saving also happens while the game is paused.
-            .add_systems(Update, save.in_set(Phase::Show));
+            .add_systems(Update, (save, seen).chain().in_set(Phase::Show));
     }
 }
 
@@ -155,6 +158,9 @@ pub struct Leisure {
     posts: [keepers::Post; places::KEEPERS.len()],
     /// The fish buyer's menu is open, with its last word.
     desk: Option<String>,
+    /// The prompt we asked for in this frame, and whether the last one was the one on the screen.
+    offered: String,
+    shown: bool,
     /// The act we last put on the player.
     posed: Option<Act>,
     /// The cabinet's last picture.
@@ -170,6 +176,8 @@ impl Default for Leisure {
             scene: Vec::with_capacity(MOST_PROPS),
             posts: Default::default(),
             desk: None,
+            offered: String::new(),
+            shown: false,
             posed: None,
             picture: None,
         }
@@ -180,6 +188,18 @@ impl Leisure {
         if self.scene.len() < MOST_PROPS {
             self.scene.push((prop, at));
         }
+    }
+    fn ask(&mut self, prompt: &mut Prompt, rank: u8, text: impl Into<String>) {
+        self.offered = text.into();
+        prompt.offer(rank, self.offered.as_str());
+    }
+}
+
+/// Whether the player could read our prompt. Only then its key is ours: somebody more urgent may ask after us.
+fn seen(mut l: ResMut<Leisure>, prompt: Res<Prompt>) {
+    if l.shown || !l.offered.is_empty() {
+        l.shown = !l.offered.is_empty() && prompt.text == l.offered;
+        l.offered.clear();
     }
 }
 
@@ -262,18 +282,18 @@ fn settle(mut l: ResMut<Leisure>, town: Res<Town>, mut blocks: MessageWriter<Blo
     }
 }
 
-type Boats<'w, 's> = Query<'w, 's, (&'static Body, &'static OffRoad), Without<Player>>;
+type Boats<'w, 's> = Query<'w, 's, (&'static Body, &'static OffRoad, &'static Vehicle), Without<Player>>;
 
 /// Tells what one can do here, and begins it.
 fn offer(
     mut l: ResMut<Leisure>,
     (mut pressed, mut prompt, mut menu): (ResMut<Pressed>, ResMut<Prompt>, ResMut<Menu>),
-    (town, wallet, wanted, held): (Res<Town>, Res<Wallet>, Res<Wanted>, Res<Held>),
+    (town, wallet, wanted, held, laden): (Res<Town>, Res<Wallet>, Res<Wanted>, Res<Held>, Res<Laden>),
     player: Query<Hero, With<Player>>,
     boats: Boats,
     mut out: Out,
 ) {
-    if l.session.is_some() || l.desk.is_some() || pressed.focus != Focus::Game || !menu.owner.is_empty() || held.aiming {
+    if l.session.is_some() || l.desk.is_some() || pressed.focus != Focus::Game || !menu.owner.is_empty() || held.aiming || laden.0 {
         return;
     }
     let Ok((me, body, act, seated, dead)) = player.single() else { return };
@@ -281,13 +301,14 @@ fn offer(
         return;
     }
     if let Some(seated) = seated {
-        let Ok((boat, OffRoad::Boat)) = boats.get(seated.car) else { return };
+        let Ok((boat, OffRoad::Boat, vehicle)) = boats.get(seated.car) else { return };
         let calm = seated.seat == 0 && boat.velocity.length() < 1.5 && wanted.stars == 0;
         if !l.book.rod || !calm || places::water(&town.solids, flat(boat.at)).is_none() {
             return;
         }
-        prompt.offer(BOAT_RANK, "{reload}  FISH · {enter}  GET OFF");
-        if pressed.now(Action::Reload) {
+        let sheet = if vehicle.model == SLOOP { " · UP AND DOWN: THE SHEET" } else { "" };
+        l.ask(&mut prompt, BOAT_RANK, format!("{{reload}}  FISH · {{enter}}  GET OFF{sheet}"));
+        if l.shown && pressed.now(Action::Reload) {
             let waters = if places::in_lake(flat(boat.at)) { Waters::Lake } else { Waters::Bay };
             l.session = Some(Session::new(Game::Fish(Fishing::new(waters)), body.at, Some(seated.car)));
             begin(&mut pressed);
@@ -297,18 +318,16 @@ fn offer(
 
     let Some((fun, _)) = places::near(body.at) else { return };
     if wanted.stars > 0 {
-        prompt.offer(RANK, "Not with the police after you");
+        l.ask(&mut prompt, RANK, "Not with the police after you");
         return;
     }
     if !l.staffed(fun) {
-        prompt.offer(RANK, "Nobody is here");
+        l.ask(&mut prompt, RANK, "Nobody is here");
         return;
     }
     let text = l.tells(fun);
-    // Something more urgent has the key.
-    let ours = prompt.rank <= RANK || prompt.text.is_empty();
-    prompt.offer(RANK, text);
-    if !ours || !pressed.now(Action::Interact) {
+    l.ask(&mut prompt, RANK, text);
+    if !l.shown || !pressed.now(Action::Interact) {
         return;
     }
     if fun == Fun::Stall {
@@ -401,9 +420,21 @@ impl Leisure {
 }
 
 /// Moves the player's body to where the game wants it, and gives it the pose. Core has already set its own wish for this frame.
-fn stand(mut l: ResMut<Leisure>, mut player: Query<(&Body, &mut Walk, &mut Act, Has<Seated>), With<Player>>) {
+/// A boat they fish from is held where it is: it drops anchor as soon as it is slow enough.
+fn stand(
+    mut l: ResMut<Leisure>,
+    mut player: Query<(&Body, &mut Walk, &mut Act, Has<Seated>), With<Player>>,
+    mut boats: Query<(&Body, &Vehicle, &mut Pedals), Without<Player>>,
+) {
     if l.session.is_none() && l.posed.is_none() {
         return;
+    }
+    if let Some((s, boat)) = l.session.as_ref().and_then(|s| Some((s, s.boat?)))
+        && let Ok((body, vehicle, mut pedals)) = boats.get_mut(boat)
+    {
+        // The sheet is let out first, or the sail pulls on.
+        let sails = vehicle.model == SLOOP && s.time < 1.3 && flat(body.velocity).length() > 0.3;
+        *pedals = Pedals { drive: if sails { -1.0 } else { 0.0 }, steer: 0.0, handbrake: true };
     }
     let Ok((body, mut walk, mut act, seated)) = player.single_mut() else { return };
     let ours = l.posed == Some(*act);

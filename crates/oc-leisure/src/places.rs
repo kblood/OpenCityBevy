@@ -33,8 +33,8 @@ const fn pier(name: &'static str, at: (f32, f32, f32), yaw: f32, waters: Waters,
 pub const PIERS: [Pier; 5] = [
     pier("the mole", (624.0, 0.62, -152.2), PI, Waters::Harbour, (626.6, -152.5)),
     pier("the end of the mole", (637.0, 0.62, -152.2), PI, Waters::Harbour, (639.6, -152.5)),
-    pier("the south pontoon", (650.9, -1.45, 55.0), FRAC_PI_2, Waters::Harbour, (650.6, 56.1)),
-    pier("the north pontoon", (650.9, -1.45, 415.0), FRAC_PI_2, Waters::Harbour, (650.6, 416.1)),
+    pier("the south pontoon", (650.9, -1.45, 54.5), FRAC_PI_2, Waters::Harbour, (650.6, 55.6)),
+    pier("the north pontoon", (650.9, -1.45, 414.5), FRAC_PI_2, Waters::Harbour, (650.6, 415.6)),
     pier("the lake jetty", (-190.0, 0.14, 581.7), 0.0, Waters::Lake, (-191.0, 581.0)),
 ];
 
@@ -42,7 +42,7 @@ pub const PIERS: [Pier; 5] = [
 pub const ARCADE: Vec2 = Vec2::new(84.0, 60.0);
 pub const CABINETS: [Vec2; 3] = [Vec2::new(81.8, 58.4), Vec2::new(84.0, 58.4), Vec2::new(86.2, 58.4)];
 /// Metres from a cabinet's middle to whoever plays it.
-pub const PLAYS: f32 = 0.95;
+pub const PLAYS: f32 = 0.76;
 /// Where to talk to the keepers, who stand behind counters.
 pub const GOLF_DESK: Vec2 = Vec2::new(51.0, 66.6);
 pub const RANGE_DESK: Vec2 = Vec2::new(70.0, 215.6);

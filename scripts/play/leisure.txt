@@ -94,6 +94,20 @@ shot 17-after-the-bite
 tap e
 wait 0.5
 
+# ---- its far end
+place 637 -150.6 180
+wait 2
+walk 637 -151.8
+turn 180
+reads 10 bait and a lent rod
+tap e
+wait 1.5
+hold space 0.9
+wait 2.5
+shot 17b-from-the-end-of-the-mole
+tap e
+wait 0.5
+
 # ---- the fish buyer, and a rod of one's own
 place 604 76 90
 wait 3
@@ -106,6 +120,18 @@ choose rod of your own
 reads 3 Yours. No more bait
 shot 19-his-menu
 tap backspace
+
+# ---- the north pontoon
+place 647 415 90
+wait 2
+walk 650.8 414.6
+turn 90
+reads 10 E  FISH
+tap e
+wait 1.5
+shot 19b-on-the-pontoon
+tap e
+wait 0.5
 
 # ---- the lake
 place -190 578.5 0
@@ -133,6 +159,9 @@ wait 1.5
 hold space 0.8
 wait 2.5
 shot 21-from-the-boat
+turn 0
+wait 3
+shot 21b-over-the-side
 tap e
 wait 0.5
 tap f

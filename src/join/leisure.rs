@@ -1,7 +1,7 @@
-//! Joins the places for fun: a running game's camera, its empty hands and its help on the screen, and the shapes of its things. The
-//! places themselves are built in [`super::solids`] and [`super::shapes`], and their lamps lit in `stage`.
+//! Joins the places for fun: a running game's camera, the hands on its things and its help on the screen, and the shapes of those
+//! things. The places themselves are built in [`super::solids`] and [`super::shapes`], and their lamps lit in `stage`.
 
-use super::{air, shapes::dress};
+use super::{air, shapes::dress, water};
 use crate::{
     core::Between,
     game::Game,
@@ -15,22 +15,25 @@ use bevy::{
 };
 use oc_air::wants::Look as Wish;
 use oc_combat::wants::{HandsFull, TurnView, Wields};
-use oc_contract::{Phase, Player, Seated};
+use oc_contract::{Body, Phase, Player, Seated};
 use oc_figures::wants as figures;
 use oc_hideouts::wants::Carries;
 use oc_hud::wants::{Bar, Bars, Drawing, GameCard};
 use oc_leisure::{
     golf, hoops, range,
-    wants::{Playing, Prop},
+    wants::{Grip, Laden, Playing, Prop},
 };
 use oc_water::wants::Swimmer;
-use std::{collections::HashMap, f32::consts::TAU};
+use std::{
+    collections::HashMap,
+    f32::consts::{PI, TAU},
+};
 
 pub struct LeisureJoin;
 impl Plugin for LeisureJoin {
     fn build(&self, app: &mut App) {
         app.add_systems(Update, hands.in_set(Between::Begin))
-            .add_systems(Update, camera.in_set(Phase::Move).after(air::camera))
+            .add_systems(Update, (camera.after(air::camera), aboard.after(water::figures)).in_set(Phase::Move))
             .add_systems(Update, (turn, card).in_set(Phase::React))
             .add_systems(Update, draw.in_set(Phase::Show).run_if(resource_exists::<Stage>));
     }
@@ -39,17 +42,34 @@ impl Plugin for LeisureJoin {
 /// Our bar among the others of the HUD; the first by name is shown.
 const BAR: &str = "a-leisure";
 
-type Me = (Entity, Option<&'static Wields>, Option<&'static figures::Wields>, Has<HandsFull>, Has<Swimmer>, Has<Carries>, Has<Seated>);
+type Me = (
+    Entity,
+    Option<&'static Wields>,
+    Option<&'static figures::Wields>,
+    Option<&'static figures::Holds>,
+    Has<HandsFull>,
+    Has<Swimmer>,
+    Has<Carries>,
+    Has<Seated>,
+);
 
-/// Whoever plays has put the weapon away, and may hold one of the game's instead, which is only seen.
-fn hands(mut commands: Commands, playing: Res<Playing>, player: Query<Me, With<Player>>, mut lent: Local<bool>) {
+/// Whoever plays has put the weapon away, and may hold one of the game's instead, which is only seen, or its rod, ball or club.
+/// Whoever has their arms full already cannot begin.
+fn hands(mut commands: Commands, playing: Res<Playing>, player: Query<Me, With<Player>>, mut laden: ResMut<Laden>, mut lent: Local<bool>) {
+    let Ok((me, own, shown, holds, full, swims, carries, seated)) = player.single() else { return };
+    laden.set_if_neq(Laden(carries || full && !*lent));
     if !playing.on && !*lent {
         return;
     }
-    let Ok((me, own, shown, full, swims, carries, seated)) = player.single() else { return };
     let mut e = commands.entity(me);
     if playing.on && !seated {
         *lent = true;
+        let new = playing.hands.map(|g| figures::Holds { hands: g.at, fists: g.fists, bent: g.bent });
+        match new {
+            Some(new) if holds != Some(&new) => _ = e.try_insert(new),
+            None if holds.is_some() => _ = e.try_remove::<figures::Holds>(),
+            _ => {}
+        }
         if !full {
             e.try_insert(HandsFull);
         }
@@ -60,13 +80,37 @@ fn hands(mut commands: Commands, playing: Res<Playing>, player: Query<Me, With<P
         if !swims && !carries {
             e.try_remove::<HandsFull>();
         }
+        e.try_remove::<figures::Holds>();
         e.try_insert(figures::Wields(own.map_or("", |w| w.0)));
     }
 }
 
+/// Who fishes out of a boat lets go of wheel, oars or sheet, and turns on the seat to where the line goes.
+fn aboard(playing: Res<Playing>, mut rider: Query<(&Body, &mut figures::Rides), (With<Player>, With<Seated>)>) {
+    if let (Some(grip), Ok((body, mut rides))) = (playing.hands, rider.single_mut()) {
+        *rides = turned(&rides, body.at, &grip);
+    }
+}
+fn turned(rides: &figures::Rides, feet: Vec3, grip: &Grip) -> figures::Rides {
+    let ahead = rides.turn * Vec3::Z;
+    let by = (grip.yaw - ahead.x.atan2(ahead.z) + PI).rem_euclid(TAU) - PI;
+    let hands = grip.at.map(|p| feet + Quat::from_rotation_y(grip.yaw) * p);
+    // On a saddle one stays astride as long as the arms reach.
+    if rides.pose == figures::Perch::Astride && by.abs() < 0.7 {
+        return figures::Rides { hands, ..*rides };
+    }
+    let round = Quat::from_rotation_y(by);
+    let pose = if rides.pose == figures::Perch::Stand { rides.pose } else { figures::Perch::Sit };
+    let feet = rides.feet.map(|f| rides.seat + round * (f - rides.seat));
+    figures::Rides { pose, seat: rides.seat, turn: round * rides.turn, hands, feet, torso_lean: 0.05 }
+}
+
 /// The aircraft's camera has been set just before, to nothing on the ground; so ours ends with its game.
 fn camera(playing: Res<Playing>, game: Option<ResMut<Game>>) {
-    if let (Some(c), Some(mut game)) = (playing.camera, game) {
+    let Some(mut game) = game.filter(|_| playing.on) else { return };
+    // In a boat the view would swing back over the bow as soon as nobody turns it.
+    game.eye.idle = 0.0;
+    if let Some(c) = playing.camera {
         // The way it looks now is the way it shall look: nothing eases back.
         let (yaw, pitch) = (game.eye.yaw, game.eye.pitch);
         game.flight = Some(Wish { anchor: c.anchor, yaw, pitch, back: c.back, fov: c.fov, roll: 0.0 });
@@ -228,5 +272,30 @@ mod tests {
         let (_, sails) = size(Prop::Sails);
         assert!((sails.y - 3.9).abs() < 0.05);
         assert!((size(Prop::Basketball).1.y - 2.0 * hoops::BALL).abs() < 0.01);
+    }
+
+    #[test]
+    fn who_fishes_from_a_boat_turns_on_the_seat() {
+        let deck = Vec3::new(5.0, -1.8, 3.0);
+        let old = figures::Rides {
+            pose: figures::Perch::Row,
+            seat: deck + Vec3::Y * 0.45,
+            turn: Quat::from_rotation_y(0.4),
+            hands: [Vec3::ZERO; 2],
+            feet: [0.15f32, -0.15].map(|x| deck + Quat::from_rotation_y(0.4) * Vec3::new(x, 0.0, 0.6)),
+            torso_lean: 0.3,
+        };
+        let grip = |yaw| Grip { at: [Vec3::new(-0.1, 0.9, 0.3), Vec3::new(-0.1, 1.1, 0.4)], yaw, fists: true, bent: false };
+        for yaw in [0.4, 2.0, -2.9, 3.5] {
+            let new = turned(&old, deck, &grip(yaw));
+            let own = |p: Vec3| Quat::from_rotation_y(-yaw) * (p - deck);
+            assert!(new.pose == figures::Perch::Sit && new.seat == old.seat);
+            assert!((new.turn * Vec3::Z).distance(Vec3::new(yaw.sin(), 0.0, yaw.cos())) < 1e-4, "{yaw}");
+            assert!(own(new.hands[1]).distance(Vec3::new(-0.1, 1.1, 0.4)) < 1e-4, "{yaw}");
+            assert!(own(new.feet[0]).distance(Vec3::new(0.15, 0.0, 0.6)) < 1e-4, "{yaw}");
+        }
+        let saddle = figures::Rides { pose: figures::Perch::Astride, ..old };
+        assert_eq!(turned(&saddle, deck, &grip(0.9)).pose, figures::Perch::Astride);
+        assert_eq!(turned(&saddle, deck, &grip(1.9)).pose, figures::Perch::Sit);
     }
 }

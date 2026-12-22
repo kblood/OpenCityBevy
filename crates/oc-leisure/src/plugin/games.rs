@@ -8,7 +8,7 @@ use crate::{
     hoops::{BALLS, RIM},
     range::{PELLETS, ROUNDS},
     turn_to,
-    wants::{Camera, Picture},
+    wants::{Camera, Grip, Picture},
     yaw_of,
 };
 
@@ -17,8 +17,13 @@ const PAINT: f32 = 1.0 / 30.0;
 /// Further than this from where it began, a game on the spot ends; one that leads about, much later.
 const ON_THE_SPOT: f32 = 5.0;
 const ABOUT: f32 = 70.0;
-/// Whoever cannot get to their place by then is helped.
+/// Whoever cannot get to their place by then is helped, but once.
 const PATIENCE: f32 = 4.0;
+const HELPED: f32 = 1000.0;
+/// A boat that goes faster than this is no place to fish from.
+const DRIFTS: f32 = 3.0;
+/// Seconds a ball takes from the chest to over the head.
+const LIFT: f32 = 0.12;
 /// Radians a second that A and D turn the aim.
 const FINE: f32 = 0.55;
 const LEAVE: &str = "{interact}: leave";
@@ -55,12 +60,17 @@ fn stretch(from: Vec3, to: Vec3) -> Transform {
     let turned = Quat::from_rotation_y(way.x.atan2(way.z)) * Quat::from_rotation_x(-(way.y / long).clamp(-1.0, 1.0).asin());
     Transform { translation: from, rotation: turned, scale: Vec3::new(1.0, 1.0, long) }
 }
+/// From somebody's own frame, which is to the left, up and ahead of their feet, to the city.
+fn before(feet: Vec3, yaw: f32, p: Vec3) -> Vec3 {
+    feet + Quat::from_rotation_y(yaw) * p
+}
+/// Both fists on something long that lies from one place to another in the player's own frame, so far from its start.
+fn grip(yaw: f32, from: Vec3, to: Vec3, fists: [f32; 2], bent: bool) -> Grip {
+    let way = (to - from).normalize_or(Vec3::Y);
+    Grip { at: fists.map(|far| from + way * far), yaw, fists: true, bent }
+}
 fn at(place: Vec3) -> Transform {
     Transform::from_translation(place)
-}
-fn along(yaw: f32, up: f32) -> Vec3 {
-    let (s, c) = up.sin_cos();
-    over(ahead(yaw) * c, s)
 }
 
 pub(super) fn play(
@@ -68,6 +78,7 @@ pub(super) fn play(
     (clock, town, view, wallet, wanted): (Res<Clock>, Res<Town>, Res<View>, Res<Wallet>, Res<Wanted>),
     (mut pressed, mut playing): (ResMut<Pressed>, ResMut<Playing>),
     player: Query<Hero, With<Player>>,
+    boats: Boats,
     mut hurts: MessageReader<Hurt>,
     mut out: Out,
 ) {
@@ -88,7 +99,10 @@ pub(super) fn play(
     };
     let reach = if matches!(s.game, Game::Golf(_) | Game::Hoops(_)) { ABOUT } else { ON_THE_SPOT };
     let gone = match s.boat {
-        Some(boat) => seated.is_none_or(|s| s.car != boat),
+        Some(boat) => {
+            let drifts = boats.get(boat).is_ok_and(|(b, ..)| flat(b.velocity).length() > DRIFTS);
+            drifts || seated.is_none_or(|s| s.car != boat)
+        }
         None => seated.is_some() || body.at.distance(s.start) > reach,
     };
     let left = pressed.now(Action::Interact) || pressed.now(Action::EnterCar);
@@ -268,9 +282,13 @@ fn fishing(l: &mut Leisure, s: &mut Session, now: &Now, show: &mut Playing, out:
         Stage::Fight(f) => 0.7 + 0.35 * f.tension.min(1.0),
         Stage::Landed(..) | Stage::Lost(..) => 0.9,
     };
-    let high = if aboard { 0.95 } else { 1.12 };
-    let hand = place + over(ahead(aim) * 0.38, high);
-    let tip = hand + along(aim, up) * 2.4;
+    // At the right hip, and up beside the head for the throw. Aboard they sit, and turn on their seat.
+    let back = if matches!(game.stage, Stage::Ready) { game.charge.power() } else { 0.0 };
+    let from = Vec3::new(-0.09, 1.10, 0.31).lerp(Vec3::new(-0.17, 1.30, 0.31), back) - Vec3::Y * if aboard { 0.14 } else { 0.0 };
+    let to = from + Vec3::new(0.0, up.sin(), up.cos()) * 2.4;
+    let yaw = if aboard { aim } else { now.body.yaw };
+    show.hands = Some(grip(yaw, from, to, [-0.08, 0.14], false));
+    let (hand, tip) = (before(place, yaw, from), before(place, yaw, to));
     let float = game.float_at(tip);
     l.show(Prop::Rod, stretch(hand, tip));
     l.show(Prop::Line, stretch(tip, float));
@@ -339,7 +357,6 @@ fn fishing(l: &mut Leisure, s: &mut Session, now: &Now, show: &mut Playing, out:
         }
         _ => None,
     };
-    s.pose = Act::Block;
 }
 
 // ---- basketball ---------------------------------------------------------------------------------------------------------
@@ -385,14 +402,15 @@ fn hoops(l: &mut Leisure, s: &mut Session, now: &Now, show: &mut Playing, out: &
     }
     let spot = game.spot();
     s.spot = Some((spot, if game.shot.is_some() { straight } else { now.keys.aim }));
-    let ball = match &game.shot {
-        Some(shot) => shot.at + floor,
-        None => {
-            let held = now.body.at + over(ahead(now.body.yaw) * 0.36, 1.32);
-            held - Vec3::Y * 0.25 * game.charge.power()
-        }
-    };
-    s.pose = if game.shot.is_none() && ready { Act::Block } else { Act::Move };
+    // Between both hands before the chest; then they go up with it, and stay there for a moment.
+    let low = 1.32 - 0.25 * game.charge.power();
+    let held = before(now.body.at, now.body.yaw, Vec3::new(0.0, low, 0.36));
+    let lift = if game.shot.is_some() { (s.since / LIFT).min(1.0) } else { 0.0 };
+    let ball = game.shot.as_ref().map_or(held, |shot| held.lerp(shot.at + floor, lift));
+    if game.shot.is_none() || s.since < 0.45 {
+        let palm = |side: f32| Vec3::new(0.125 * side, low, 0.34).lerp(Vec3::new(0.12 * side, 1.88, 0.28), lift);
+        show.hands = Some(Grip { at: [palm(1.0), palm(-1.0)], yaw: now.body.yaw, fists: false, bent: false });
+    }
     show.title = format!("Ball {} of {BALLS} · {} points", (game.thrown + 1).min(BALLS), game.points);
     show.text = if game.worth() == 3 {
         "Worth three. Hold {fire}, let go on green.".into()
@@ -421,7 +439,14 @@ fn golf(l: &mut Leisure, s: &mut Session, now: &Now, show: &mut Playing, out: &m
     let high = |p: Vec2| over(p, felt + golf::BALL);
     let still = !game.rolls() && game.done.is_none();
     let (stand, face) = beside(game.ball, now.keys.aim);
-    // A wall or the mill may be in the way: after a while one putts from where one is.
+    // The mill may be in the way: after a while one is put there, or if there is no room, putts from where one is.
+    if still && (PATIENCE..HELPED).contains(&s.waited) {
+        s.waited = HELPED;
+        let room = now.town.solids.slide(stand, 0.34, felt + 0.35, felt + 1.76).0;
+        if room.distance(stand) < 0.05 {
+            out.teleport.write(Teleport { who: now.me, at: over(stand, felt), yaw: face });
+        }
+    }
     let ready = still && (stand.distance(flat(now.body.at)) < 0.35 || s.waited > PATIENCE);
     let mut news = Vec::new();
     game.step(&now.keys, ready, now.clock.seconds, now.dt, &mut news);
@@ -482,14 +507,20 @@ fn golf(l: &mut Leisure, s: &mut Session, now: &Now, show: &mut Playing, out: &m
     if still && ready {
         l.show(Prop::Guide, stretch(ball - Vec3::Y * 0.03, ball - Vec3::Y * 0.03 + way * (1.0 + 2.0 * power)));
     }
-    // Back with the power, and through the ball after the stroke.
-    let swing = if s.since < 0.35 { 0.5 } else { -0.1 - 0.8 * power };
-    let hands = now.body.at + over(ahead(now.body.yaw) * 0.28, 0.95);
-    let foot = over(flat(now.body.at) + ahead(now.body.yaw) * 0.6, felt + 0.04);
-    if still || s.since < 1.0 {
-        l.show(Prop::Club, stretch(hands, foot + way * swing + Vec3::Y * swing * swing * 0.6));
+    if !game.over {
+        let (yaw, feet) = (now.body.yaw, now.body.at);
+        let putts = still && ready || s.since < 1.0;
+        let (from, to) = if putts {
+            // Back with the power, and through the ball after the stroke; the hole is to the left.
+            let swing = if s.since < 0.35 { 0.5 } else { -0.1 - 0.8 * power };
+            (Vec3::new(swing * 0.1, 0.93, 0.33), Vec3::new(swing, felt + 0.04 - feet.y + swing * swing * 0.6, 0.6))
+        } else {
+            // Carried on the way.
+            (Vec3::new(-0.05, 1.05, 0.30), Vec3::new(0.2, 0.42, 0.85))
+        };
+        show.hands = Some(grip(yaw, from, to, [0.05, 0.13], putts));
+        l.show(Prop::Club, stretch(before(feet, yaw, from), before(feet, yaw, to)));
     }
-    s.pose = if still && ready || s.since < 1.0 { Act::Block } else { Act::Move };
 
     let against = game.against_par();
     let sum = if game.card.is_empty() { String::new() } else { format!(" · {against:+}") };
@@ -612,5 +643,10 @@ fn arcade(l: &mut Leisure, s: &mut Session, now: &Now, show: &mut Playing, out: 
     show.picture.clone_from(&l.picture);
     show.title = "KEEPER'S LIGHT".into();
     show.text = "{left}, {right}: turn the beam   {fire}: flare, burns oil".into();
-    s.pose = Act::Block;
+    // The mouse turns the beam, and shall not leave the player looking elsewhere.
+    s.face = Some((PI, -0.05, 1.0));
+    if s.waited == 0.0 {
+        let hands = [Vec3::new(0.18, 1.14, 0.46), Vec3::new(-0.16, 1.07, 0.46)];
+        show.hands = Some(Grip { at: hands, yaw: now.body.yaw, fists: true, bent: false });
+    }
 }
