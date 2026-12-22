@@ -55,6 +55,11 @@ pub(super) fn goal(words: &[&str]) -> Option<Vec3> {
     Some(Vec3::new(n(1)?, n(2)?, n(3)?))
 }
 
+/// Whether one of the guards is at this place.
+pub(super) fn stands(folk: &Folk, at: Vec2) -> bool {
+    folk.guards.iter().any(|g| !g.3 && flat(g.1.at).distance(at) < 1.6)
+}
+
 impl Prowl {
     /// Tells of the guards near by.
     pub fn watch(&mut self, folk: &mut Folk, me: Vec3, now: f64) {

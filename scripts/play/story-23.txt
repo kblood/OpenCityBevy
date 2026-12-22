@@ -22,7 +22,11 @@ guard off
 state
 wait 1
 shot run
-board harbour_rib 75
+# Over the gangway and along the pontoon: in the water the speedboat lies in the way.
+run 605.3 415 60
+run 620 415 15
+run 637 415 15
+board harbour_rib 30
 state
 shot boat
 guard

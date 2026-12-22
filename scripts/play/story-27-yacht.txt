@@ -14,7 +14,8 @@ board gannet_jetski 40
 reach 5 ride out to the party
 bring 850 150 110
 hold space 1
-reach 10 dive under
+# On the jet ski the line reads "Dive. Hold ..." by now.
+reach 10 dive
 out
 wait 1
 swim 866 -7 141 2

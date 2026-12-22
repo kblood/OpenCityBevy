@@ -12,8 +12,8 @@ shot flight-plan-crane
 state
 tap e
 reach 20 follow the pay clerk
-# He goes as soon as he is to be followed: nearer first, and out of his hearing.
-run -746 -4
+# He goes as soon as he is to be followed: nearer first, and out of his hearing. Over the pavements it is too far round.
+place -746 -4 -90
 face -774 1.2 2.6 1
 shot flight-plan-clerk
 tail 24 take a good look
