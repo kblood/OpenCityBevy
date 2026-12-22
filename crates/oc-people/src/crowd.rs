@@ -47,6 +47,7 @@ pub struct Crowd {
     nudges: Vec<Nudge>,
     seats: Vec<(u16, u8)>,
     stands: Vec<(u16, u8)>,
+    band: Vec<(u16, u8)>,
     /// The player, and where he is.
     hero: (Id, Vec2),
     /// When the next angry word may fall.
@@ -118,6 +119,7 @@ impl Crowd {
         self.near.clear();
         self.seats.clear();
         self.stands.clear();
+        self.band.clear();
         self.hero = (s.player.id, s.player.at);
         self.trouble.step(s.now);
         for m in &self.minds {
@@ -125,6 +127,7 @@ impl Crowd {
             match m.doing {
                 Doing::Sit { bench, seat } => self.seats.push((bench, seat)),
                 Doing::Shelter { shelter, place } => self.stands.push((shelter, place)),
+                Doing::Band { stage, place } => self.band.push((stage, place)),
                 _ => {}
             }
         }
@@ -141,6 +144,7 @@ impl Crowd {
                 nudges: &mut self.nudges,
                 seats: &mut self.seats,
                 stands: &mut self.stands,
+                band: &mut self.band,
             });
         }
         for nudge in std::mem::take(&mut self.nudges) {

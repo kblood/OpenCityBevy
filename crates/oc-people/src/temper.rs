@@ -251,6 +251,14 @@ pub fn out_walking(hour: f32, rain: f32) -> f32 {
     let late = smooth(evening, 21.0, 25.0) * (1.0 - smooth(evening, 28.0, 30.5));
     day * (1.0 - 0.45 * late) * (1.0 - 0.34 * (rain * 0.8).clamp(0.0, 1.0))
 }
+/// When musicians play in the street, and when people eat outside.
+pub fn playtime(hour: f32) -> bool {
+    (10.0..22.0).contains(&hour)
+}
+pub fn mealtime(hour: f32) -> bool {
+    (11.5..14.0).contains(&hour) || (17.5..20.0).contains(&hour)
+}
+
 pub fn is_night(hour: f32) -> bool {
     !(6.5..20.5).contains(&hour)
 }

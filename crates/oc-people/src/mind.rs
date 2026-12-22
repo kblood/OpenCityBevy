@@ -146,6 +146,8 @@ pub enum Pose {
     Phone,
     /// The phone held up at something.
     Film,
+    /// Plays the guitar.
+    Play,
     Sit,
     Cower,
     HandsUp,
@@ -186,6 +188,11 @@ pub enum Doing {
         shelter: u16,
         place: u8,
     },
+    /// At a stage: place 0 plays, the others listen.
+    Band {
+        stage: u16,
+        place: u8,
+    },
     /// Has something to say to somebody's face.
     Speak(Id),
     Look(Vec2),
@@ -222,7 +229,7 @@ impl Doing {
     /// About their own business, as on any day.
     pub fn at_ease(self) -> bool {
         use Doing::*;
-        matches!(self, Walk | Wait | Idle | Phone | Talk(_) | Sit { .. } | Shelter { .. })
+        matches!(self, Walk | Wait | Idle | Phone | Talk(_) | Sit { .. } | Shelter { .. } | Band { .. })
     }
     pub fn busy(self) -> bool {
         self.rank() >= Reaction::BackOff as i32
@@ -322,6 +329,8 @@ pub enum Speech {
     KeepRunning,
     /// Beside an accident.
     Films(u32),
+    /// After some music.
+    Likes(u32),
 }
 
 /// Orders from one mind to another, carried out after everybody has thought.
@@ -357,6 +366,12 @@ pub struct Mind {
     pub hurry_until: f64,
     /// Out for a run.
     pub jogs: bool,
+    /// The stage they play at.
+    pub plays: Option<u16>,
+    /// Under an open umbrella, unless they sit or run.
+    pub umbrella: bool,
+    /// Has brought something to eat to the bench.
+    pub eats: bool,
     /// How often the player ran into them lately, and when last.
     pub(crate) pushed: (u32, f64),
     pub doing: Doing,
@@ -407,6 +422,8 @@ pub struct Ctx<'a> {
     pub seats: &'a mut Vec<(u16, u8)>,
     /// Taken places under a roof, as shelter and place.
     pub stands: &'a mut Vec<(u16, u8)>,
+    /// Taken places at a stage; whoever has number 0 plays.
+    pub band: &'a mut Vec<(u16, u8)>,
 }
 
 const RUN: f32 = 3.35;
@@ -435,6 +452,9 @@ impl Mind {
             pace: luck.between(1.05, 1.5),
             hurry_until: 0.0,
             jogs: false,
+            plays: None,
+            umbrella: false,
+            eats: false,
             pushed: (0, f64::NEG_INFINITY),
             doing: Doing::Walk,
             since: now,
@@ -648,6 +668,7 @@ impl Mind {
         }
         self.phone_police(c);
         self.keep_clear(c);
+        self.open_umbrella(c.scene.rain);
         let over = now >= self.until;
         match self.doing {
             Doing::Down => {}
@@ -666,6 +687,7 @@ impl Mind {
             Doing::Talk(with) => self.talk(c, with, over),
             Doing::Sit { bench, seat } => self.sit(c, bench, seat, over),
             Doing::Shelter { shelter, place } => self.shelter(c, shelter, place, over),
+            Doing::Band { stage, place } => self.band(c, stage, place, over),
             Doing::Speak(to) => self.speak(c, to, over),
             Doing::Film(at) => self.onlook(c, at, over),
             Doing::Look(at) => {
@@ -1264,7 +1286,8 @@ impl Mind {
             // The victim's own temper decides after a moment (see `Crowd::step`).
             // With the player near it takes a little longer: time to step in.
             let p = &c.scene.player;
-            if held > if p.on_foot && p.at.distance(self.at) < 40.0 { 7.0 } else { 2.4 } {
+            let enough = if p.on_foot && p.at.distance(self.at) < 40.0 { 7.0 } else { 2.4 };
+            if held > enough {
                 c.nudges.push(Nudge::LetGo { who: whom, by: self.id });
                 self.flee(victim.at, c.streets, now);
             }

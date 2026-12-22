@@ -2,9 +2,9 @@
 
 use crate::{
     crowd::Crowd,
-    mind::{Deed, Doing, Id, Luck, Mind, Scene},
+    mind::{Deed, Doing, Id, Luck, Mind, Scene, WET},
     streets::{Streets, in_solid, yaw_of},
-    temper::{Sort, is_night, jogging, out_walking, seen},
+    temper::{Sort, is_night, jogging, out_walking, playtime, seen},
     trouble::Trouble,
 };
 use glam::{Vec2, Vec3};
@@ -23,6 +23,8 @@ const SHY: f32 = 15.0;
 const UNEASY: f32 = 25.0;
 /// Seconds until an empty street is full again.
 const RETURN: f32 = 60.0;
+/// Seconds until the next musician comes.
+const BREAK: f64 = 60.0;
 
 /// The camera.
 #[derive(Clone, Copy, Debug, Default)]
@@ -74,6 +76,8 @@ pub struct Birth {
     pub yaw: f32,
     pub link: u32,
     pub jogs: bool,
+    /// Plays at this stage.
+    pub plays: Option<u16>,
 }
 
 pub struct Population {
@@ -88,17 +92,28 @@ pub struct Population {
     /// The share of the usual people that are about: it falls at once with trouble, and rises slowly when that is over.
     share: f32,
     shared: f64,
+    music_at: f64,
 }
 impl Population {
     pub fn new(seed: u64) -> Population {
-        Population { luck: Luck(seed), next: 0.0, fill: 0.0, last: None, around: Vec::new(), listed: None, share: 1.0, shared: 0.0 }
+        Population {
+            luck: Luck(seed),
+            next: 0.0,
+            fill: 0.0,
+            last: None,
+            around: Vec::new(),
+            listed: None,
+            share: 1.0,
+            shared: 0.0,
+            music_at: 0.0,
+        }
     }
 
     /// Takes the far ones out (as [`Deed::Leaves`]) and names newcomers. The host makes them and adds their minds.
     pub fn step(&mut self, crowd: &mut Crowd, s: &Scene, streets: &Streets, eye: &Eye) -> Vec<Birth> {
         let centre = s.player.at;
         if self.last.is_none_or(|last| last.distance(centre) > 50.0) {
-            (self.fill, self.next) = (s.now + 1.5, s.now);
+            (self.fill, self.next, self.music_at) = (s.now + 1.5, s.now, s.now);
         }
         self.last = Some(centre);
         if s.now < self.next {
@@ -117,7 +132,7 @@ impl Population {
         let (walkers, robbers) = (alive(false), alive(true));
         let short = want.saturating_sub(walkers).min(if filling { 14 } else { 4 });
         let rogue = robbers < criminals(s.hour, want);
-        let mut births: Vec<Birth> = Vec::new();
+        let mut births: Vec<Birth> = self.musician(crowd, s, streets, eye, filling).into_iter().collect();
         for i in 0..short + usize::from(rogue) {
             if let Some(b) = self.place(crowd, s, streets, eye, filling, &births) {
                 let criminal = i >= short;
@@ -142,7 +157,7 @@ impl Population {
         for m in crowd.minds.iter().filter(|m| !m.dead()) {
             let distance = m.at.distance(s.player.at);
             let pinned = matches!(m.doing, Doing::Call | Doing::HandsUp(_) | Doing::Rob(_) | Doing::Fight(_) | Doing::Down);
-            let too_many = surplus > 0 && !m.criminal && distance > 40.0;
+            let too_many = surplus > 0 && !m.criminal && m.plays.is_none() && distance > 40.0;
             let go = if pinned { distance > GONE * 1.6 } else { distance > GONE || m.stuck >= 8 || too_many };
             if go && (distance > GONE * 1.3 || hidden(m)) {
                 gone.push(m.id);
@@ -181,6 +196,27 @@ impl Population {
         }
         let uneasy = trouble.around(centre, UNEASY).is_some();
         open / f32::max(all, 1.0) * if uneasy { 0.5 } else { 1.0 }
+    }
+
+    /// Somebody with a guitar, for a stage nearby that has nobody.
+    fn musician(&mut self, crowd: &Crowd, s: &Scene, streets: &Streets, eye: &Eye, filling: bool) -> Option<Birth> {
+        if s.now < self.music_at || s.rain >= WET || !playtime(s.hour) {
+            return None;
+        }
+        let nearest = if filling { FILL } else { RING.0 };
+        let empty = |i: usize, at: Vec2| {
+            (nearest..RING.1).contains(&at.distance(s.player.at))
+                && crowd.trouble.around(at, 20.0).is_none()
+                && crowd.minds.iter().all(|m| m.plays != Some(i as u16) && m.at.distance(at) > 1.0)
+                && s.others.iter().all(|o| o.at.distance(at) > 1.0)
+                && (filling || eye.misses(s.solids, at, s.solids.ground(at, 1.0, 0.0)))
+        };
+        let (i, stage) = streets.stages.iter().enumerate().find(|(i, stage)| empty(*i, stage.at))?;
+        self.music_at = s.now + BREAK;
+        let (at, link) = (stage.at, streets.nearest(stage.at)?.0);
+        let seed = self.somebody(streets.district(at), s.hour);
+        let y = s.solids.ground(at, 1.0, 0.0);
+        Some(Birth { seed, criminal: false, at, y, yaw: yaw_of(stage.front), link, jogs: false, plays: Some(i as u16) })
     }
 
     /// Somebody of a sort that goes out there at that hour.
@@ -229,7 +265,7 @@ impl Population {
             let district = streets.district(at);
             let seed = self.somebody(district, s.hour);
             let jogs = self.luck.unit() < jogging(district, s.hour, s.rain);
-            return Some(Birth { seed, criminal: false, at, y, yaw: yaw_of(link.way), link: id, jogs });
+            return Some(Birth { seed, criminal: false, at, y, yaw: yaw_of(link.way), link: id, jogs, plays: None });
         }
         None
     }

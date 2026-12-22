@@ -72,6 +72,8 @@ pub(crate) fn town() -> (Streets, World) {
     streets.benches.push(Bench { at: Vec2::new(35.0, 8.75), y: 0.0, front: Vec2::Y });
     let solids = World::from_boxes(boxes);
     streets.shelters.push(Shelter::new(Vec2::new(stop.x, stop.z), Vec2::Y, 0.0, &solids));
+    // Room for a musician in front of a house.
+    streets.stages.extend(streets.stage(Vec2::new(105.0, 8.5), 0.0, &solids, &[]));
     (streets, solids)
 }
 
@@ -711,6 +713,10 @@ fn the_real_city() {
     let roomy = streets.shelters.iter().filter(|s| s.places.len() > 4 && streets.on_road(s.at + s.front * 4.0, 0.0)).count();
     assert!(roomy >= 15, "{roomy} of {} bus stops can be used", streets.shelters.len());
     assert!(streets.links.len() > 2000 && streets.benches.len() > 40);
+    for stage in &streets.stages {
+        note(format!("a musician at {} looks {}, {} listeners", stage.at, stage.front, stage.places.len()));
+    }
+    assert_eq!(streets.stages.len(), 3);
     let at = Vec2::new(city.spawn[0], city.spawn[2]);
     let mut s = Sim { streets, solids, ..Sim::new() };
     s.player.at = at;
@@ -931,4 +937,98 @@ fn other_people_at_other_hours_and_places() {
     assert!(share(Sort::Shopper, "downtown", 13.0) > 3.0 * share(Sort::Shopper, "downtown", 1.0));
     assert!(share(Sort::Commuter, "downtown", 8.0) > 1.3 * share(Sort::Commuter, "midrise", 13.0));
     assert!(share(Sort::Regular, "corridor", 13.0) > 1.3 * share(Sort::Regular, "downtown", 13.0));
+}
+
+#[test]
+fn people_stop_to_listen_to_a_musician() {
+    let mut s = Sim::new();
+    let stage = s.streets.stages[0].clone();
+    s.player.at = stage.at + Vec2::X * 12.0;
+    let id = s.sort(stage.at, Sort::Student);
+    s.crowd.get_mut(id).unwrap().plays = Some(0);
+    s.fill(70);
+    let listeners = |s: &Sim| {
+        let near = |m: &&Mind| matches!(m.doing, Doing::Band { place: 1.., .. }) && m.at.distance(stage.at) < 3.5;
+        s.crowd.minds.iter().filter(near).count()
+    };
+    let mut most = 0;
+    for _ in 0..240 {
+        s.run(0.5);
+        most = most.max(listeners(&s));
+        if most >= 2 {
+            break;
+        }
+    }
+    assert!((2..=5).contains(&most), "{most} listen");
+    let m = s.crowd.get(id).unwrap();
+    assert!(m.orders.pose == Pose::Play && m.at.distance(stage.at) < 0.6, "{:?} at {}", m.doing, m.at);
+    // He gets a fright and is back when it is over. Rain ends it.
+    s.crowd.get_mut(id).unwrap().start(Doing::Look(stage.at + Vec2::X), s.now, 2.0);
+    s.run(4.0);
+    assert_eq!(s.doing(id), Doing::Band { stage: 0, place: 0 });
+    s.rain = 1.0;
+    s.run(1.0);
+    assert!(!s.crowd.minds.iter().any(|m| matches!(m.doing, Doing::Band { .. })) && s.crowd.get(id).unwrap().plays.is_none());
+}
+
+#[test]
+fn one_musician_comes_by_day_when_it_is_dry() {
+    let mut s = Sim::new();
+    let stage = s.streets.stages[0].clone();
+    s.player = Player { at: stage.at - Vec2::X * 40.0, on_foot: true, ..s.player };
+    let eye = Eye { at: Vec3::new(s.player.at.x, 2.0, s.player.at.y), forward: -Vec3::X };
+    let come = |hour: f32, rain: f32| {
+        let mut population = Population::new(5);
+        let mut crowd = Crowd::default();
+        let mut players = 0;
+        for i in 0..300 {
+            let now = f64::from(i) * 0.5;
+            let scene = Scene { now, hour, rain, solids: &s.solids, cars: &[], others: &[], player: s.player, lamps: &[] };
+            for b in population.step(&mut crowd, &scene, &s.streets, &eye) {
+                players += u32::from(b.plays.is_some());
+                let mind = Mind::new(crowd.minds.len() as Id + 1, b.seed, b.criminal, b.at, b.y, b.link, now);
+                crowd.add(Mind { plays: b.plays, ..mind });
+            }
+        }
+        players
+    };
+    assert_eq!((come(12.0, 0.0), come(3.0, 0.0), come(12.0, 1.0)), (1, 0, 0));
+}
+
+#[test]
+fn some_open_an_umbrella_and_nobody_flees_with_it() {
+    let mut s = Sim::new();
+    s.fill(100);
+    s.run(0.5);
+    let open = |s: &Sim| s.crowd.minds.iter().filter(|m| m.under_umbrella()).count();
+    assert_eq!(open(&s), 0);
+    s.rain = 0.22;
+    s.run(0.5);
+    let few = open(&s);
+    s.rain = 1.0;
+    s.run(0.5);
+    let many = open(&s);
+    assert!(few > 5 && few < many && (25..55).contains(&many), "{few}, then {many} of 100");
+    for x in [0.0, 70.0, 140.0] {
+        s.alarm(Fright::Shot, Vec2::new(x, 70.0), None);
+        s.run(0.4);
+    }
+    let flee = s.crowd.minds.iter().filter(|m| matches!(m.doing, Doing::Flee(_)));
+    assert!(flee.clone().count() > 5 && flee.clone().all(|m| !m.under_umbrella()));
+    s.rain = 0.0;
+    s.run(0.5);
+    assert_eq!(open(&s), 0);
+}
+
+#[test]
+fn some_eat_on_a_bench_at_noon() {
+    let eats = |hour: f32, seconds: i32| {
+        let mut s = Sim { hour, ..Sim::new() };
+        s.fill(90);
+        (0..seconds).any(|_| {
+            s.run(1.0);
+            s.crowd.minds.iter().any(|m| m.eats && m.orders.pose == Pose::Sit)
+        })
+    };
+    assert!(eats(12.5, 300) && !eats(15.0, 60));
 }

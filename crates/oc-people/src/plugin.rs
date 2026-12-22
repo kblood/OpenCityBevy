@@ -270,7 +270,7 @@ fn think(around: Around, mut people: ResMut<People>, mut mine: Query<OnMine>, mu
         let role = if b.criminal { Role::Criminal } else { Role::Civilian };
         out.make.write(MakePerson { entity: who, owner: PEOPLE, role, seed: b.seed, at: Vec3::new(b.at.x, b.y, b.at.y), yaw: b.yaw });
         let mind = Mind::new(who.to_bits(), b.seed, b.criminal, b.at, b.y, b.link, now);
-        people.crowd.add(Mind { jogs: b.jogs, ..mind });
+        people.crowd.add(Mind { jogs: b.jogs, plays: b.plays, ..mind });
     }
 
     for m in &people.crowd.minds {
@@ -417,6 +417,9 @@ fn sync(people: &mut People, around: &Around, mine: &mut Query<OnMine>, commands
 fn pastime(m: &Mind) -> Option<Pastime> {
     match m.doing {
         _ if m.orders.pose == Pose::Film => Some(Pastime::Film { both: m.seed.is_multiple_of(2) }),
+        _ if m.orders.pose == Pose::Play => Some(Pastime::Guitar),
+        _ if m.under_umbrella() => Some(Pastime::Umbrella { colour: (m.seed >> 4) as u8 % 4 }),
+        Doing::Sit { .. } if m.eats => Some(Pastime::Meal { table: false }),
         Doing::Walk | Doing::Wait if m.jogs => Some(Pastime::Jog),
         _ => None,
     }
@@ -435,7 +438,7 @@ fn wear(m: &Mind, dead: bool, now: f64, walk: &mut Walk, act: &mut Act, mine: &m
     let speed = o.velocity.length();
     *walk = Walk { way: o.velocity.normalize_or_zero(), speed, face: o.face, jump: false };
     let want = match o.pose {
-        Pose::Move => Act::Move,
+        Pose::Move | Pose::Play => Act::Move,
         Pose::Talk => Act::Talk,
         Pose::Phone | Pose::Film => Act::CallPhone,
         Pose::Sit => Act::Sit,
@@ -539,6 +542,10 @@ fn carry_out(deed: Deed, people: &mut People, around: &Around, mine: &Query<OnMi
                 }
                 Speech::ComeHere => ("Passer-by", "That's it. Come here!"),
                 Speech::KeepRunning => ("Passer-by", "Yeah, you keep running!"),
+                Speech::Likes(n) => {
+                    let lines = ["Nice tune.", "Now that's music.", "Beats the radio."];
+                    ("Passer-by", lines[n as usize % lines.len()])
+                }
                 Speech::Films(n) => {
                     let lines = ["Are you getting this?", "This is going online.", "Did you see that?"];
                     ("Passer-by", lines[n as usize % lines.len()])
