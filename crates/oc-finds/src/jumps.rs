@@ -10,6 +10,12 @@ pub const SLOWEST: f32 = 9.0;
 pub const SHORTEST: f32 = 8.0;
 /// The nose may point this far from where the car goes when it lands.
 const STRAIGHT: f32 = 0.7;
+/// No engine gains so much speed in one frame, in m/s: somebody was rammed or blown along.
+const BLOWN: f32 = 2.5;
+/// Seconds after that in which no ramp counts.
+const DAZED: f32 = 1.0;
+/// Nobody goes so much farther in one frame than their speed takes them, in metres: they were set down there.
+const SET_DOWN: f32 = 6.0;
 /// Seconds after landing in which nothing may go wrong.
 const SETTLE: f32 = 1.0;
 /// Shape a landing may cost.
@@ -52,6 +58,7 @@ impl Jump {
             1 => " · A QUARTER TURN".into(),
             2 => " · HALF A TURN".into(),
             3 => " · THREE QUARTERS ROUND".into(),
+            4..=7 => " · ONCE ROUND".into(),
             n => format!(" · {} TIMES ROUND", n / 4),
         };
         format!("{:.0} M FAR · {:.1} M HIGH{turn}", self.far, self.high)
@@ -96,6 +103,8 @@ enum Stage {
 pub struct Watch {
     before: Option<Sample>,
     stage: Stage,
+    /// Seconds in which it still goes as fast as something threw it.
+    dazed: f32,
 }
 
 fn turn(from: f32, to: f32) -> f32 {
@@ -136,9 +145,17 @@ impl Watch {
 
     pub fn step(&mut self, s: &Sample, dt: f32) -> Option<News> {
         let before = self.before.replace(*s);
+        if let Some(b) = before {
+            let speed = b.velocity.length().max(s.velocity.length());
+            if crate::flat(b.at).distance(crate::flat(s.at)) > speed * dt * 1.5 + SET_DOWN {
+                (self.stage, self.dazed) = (Stage::Ground, 0.0);
+                return None;
+            }
+            self.dazed = if s.velocity.length() - b.velocity.length() > BLOWN { DAZED } else { (self.dazed - dt).max(0.0) };
+        }
         match self.stage {
             Stage::Ground => {
-                let before = before?;
+                let before = before.filter(|_| self.dazed <= 0.0)?;
                 let (ramp, speed) = RAMPS.iter().enumerate().find_map(|(k, r)| {
                     if r.lip.distance_squared(crate::flat(s.at)) > 64.0 {
                         return None;
@@ -166,6 +183,9 @@ impl Watch {
                 self.stage = Stage::Air(f);
                 if s.hit {
                     return self.spoil("NOT CLEAN: YOU HIT SOMETHING");
+                }
+                if self.dazed > 0.0 {
+                    return self.spoil("NOT CLEAN: SOMETHING PUSHED YOU");
                 }
                 if f.seconds > 9.0 {
                     self.stage = Stage::Ground;

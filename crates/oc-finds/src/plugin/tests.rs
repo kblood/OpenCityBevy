@@ -32,6 +32,7 @@ struct Heard {
     sounds: Vec<String>,
     launches: Vec<f32>,
     released: Vec<Entity>,
+    given: Vec<Entity>,
 }
 type Ears<'w, 's> = (
     MessageReader<'w, 's, Notice>,
@@ -40,14 +41,16 @@ type Ears<'w, 's> = (
     MessageReader<'w, 's, PlaySound>,
     MessageReader<'w, 's, Launch>,
     MessageReader<'w, 's, Release>,
+    MessageReader<'w, 's, Given>,
 );
-fn hear((mut n, mut s, mut p, mut o, mut l, mut r): Ears, mut heard: ResMut<Heard>) {
+fn hear((mut n, mut s, mut p, mut o, mut l, mut r, mut g): Ears, mut heard: ResMut<Heard>) {
     heard.notes.extend(n.read().map(|n| n.text.clone()));
     heard.says.extend(s.read().cloned());
     heard.pays.extend(p.read().map(|p| p.amount));
     heard.sounds.extend(o.read().map(|o| o.name.clone()));
     heard.launches.extend(l.read().map(|l| l.up));
     heard.released.extend(r.read().map(|r| r.entity));
+    heard.given.extend(g.read().map(|g| g.0));
 }
 
 fn app(at: Vec3) -> (App, Entity) {
@@ -142,6 +145,7 @@ fn a_cricket_is_heard_seen_and_taken_and_the_tenth_pays() {
     tap(&mut app);
     assert_eq!(get::<Heard>(&app).pays, [1_500]);
     run(&mut app, 0.6);
+    assert_eq!(get::<Heard>(&app).pays, [1_500], "once");
     let near = marks(&app);
     assert!((1..30).contains(&near), "{near}");
 }
@@ -173,7 +177,12 @@ fn odile_tells_her_story_gives_hints_and_a_car_in_the_end() {
     assert_eq!(app.world().get::<Vehicle>(car).unwrap().model, crickets::CAR);
     app.world_mut().write_message(GotIn { who: me, car, seat: 0, pulled_out: None });
     run(&mut app, 1.0);
-    assert!(get::<Book>(&app).car && get::<Heard>(&app).released == [car] && get::<Now>(&app).car.is_none());
+    assert!(
+        get::<Book>(&app).car
+            && get::<Heard>(&app).released == [car]
+            && get::<Heard>(&app).given == [car]
+            && get::<Now>(&app).car.is_none()
+    );
     assert!(app.world().get_entity(car).is_ok(), "it is the player's now");
 }
 
@@ -185,7 +194,7 @@ fn a_jump_is_thrown_shown_slowly_and_paid() {
     let (mut app, me) = app(Vec3::new(start.x, 0.0, start.y));
     let car = seat(&mut app, me, Vec3::new(start.x, 0.0, start.y), r.yaw());
     run(&mut app, 0.1);
-    assert!(prompt(&app).starts_with("RAMP: ALDER HOP · $250"), "{}", prompt(&app));
+    assert!(prompt(&app) == "FULL SPEED! $250 · ALDER HOP", "{}", prompt(&app));
     let (mut along, mut y, mut up, mut slow) = (-r.length() - 30.0, 0.0f32, None::<f32>, 0);
     for _ in 0..(5.0 / DT) as u32 {
         along += speed * DT;
@@ -220,7 +229,7 @@ fn a_trial_is_started_driven_paid_and_given_up() {
     let (mut app, me) = app(c.start());
     let car = seat(&mut app, me, c.start(), 0.0);
     run(&mut app, 0.1);
-    assert!(prompt(&app).starts_with("E  TIME TRIAL: THE GRID LINE · BRONZE"), "{}", prompt(&app));
+    assert!(prompt(&app).starts_with("E  TRIAL · BRONZE ") && prompt(&app).ends_with(" · THE GRID LINE"), "{}", prompt(&app));
     tap(&mut app);
     run(&mut app, 0.1);
     assert!(prompt(&app).starts_with("GATE 1 OF 13 · 0:00 · GOLD"), "{}", prompt(&app));
@@ -251,13 +260,6 @@ fn what_one_does_is_counted_saved_and_shown() {
     run(&mut app, 0.01);
     assert!(get::<SaveParts>(&app).0.is_empty(), "nothing done, nothing written");
 
-    for i in 1..=100 {
-        put(&mut app, me, from + Vec3::X * 0.1 * i as f32);
-        run(&mut app, 0.01);
-    }
-    // A bed or a lift is no walk.
-    put(&mut app, me, from);
-    run(&mut app, 0.01);
     let crime = |by| Crime { kind: CrimeKind::CarTheft, by, victim: None, at: from };
     let other = app.world_mut().spawn_empty().id();
     for by in [me, me, other] {
@@ -266,25 +268,19 @@ fn what_one_does_is_counted_saved_and_shown() {
     }
     run(&mut app, 11.0);
     app.world_mut().write_message(crime(me));
-    for (amount, arrested) in [(500, true), (-200, false)] {
-        app.world_mut().write_message(Pay { amount, why: String::new() });
-        app.world_mut().write_message(Setback { arrested });
-    }
     app.world_mut().write_message(Saving);
     run(&mut app, 0.1);
-    let t = get::<Book>(&app).tally;
-    assert!((t.foot - 10.0).abs() < 0.05, "{} m", t.foot);
-    assert_eq!((t.crimes, t.arrests, t.hospital, t.earned), (2, 1, 1, 500));
+    assert_eq!(get::<Book>(&app).crimes, 2);
 
     app.world_mut().resource_mut::<Pressed>().focus = Focus::Paused;
     run(&mut app, 0.1);
     let row = |app: &App, what: &str| get::<Page>(app).0.iter().find(|r| r.0 == what).map(|r| r.1.clone());
-    assert_eq!(row(&app, "On foot").as_deref(), Some("10 m"));
+    assert_eq!(row(&app, "Crimes").as_deref(), Some("2"));
 
     *app.world_mut().resource_mut::<Book>() = Book::default();
     app.world_mut().write_message(Restored);
     run(&mut app, 0.1);
-    assert_eq!((get::<Book>(&app).tally.crimes, get::<Book>(&app).tally.foot), (2, 10.0));
+    assert_eq!(get::<Book>(&app).crimes, 2);
     app.world_mut().resource_mut::<SaveParts>().0.clear();
     app.world_mut().write_message(Restored);
     run(&mut app, 0.1);

@@ -170,6 +170,15 @@ impl Ramp {
         out
     }
 
+    /// What one reads before it, with the longest jump so far. The name is last: where the picture is small only its end is cut.
+    pub fn hint(&self, best: Option<f32>) -> String {
+        let name = self.name.to_uppercase();
+        match best {
+            Some(best) => format!("BEST {best:.0} M · {name}"),
+            None => format!("FULL SPEED! {} · {name}", crate::book::dollars(self.pays)),
+        }
+    }
+
     /// Two lamps on the kerbs at the lip, and two at the foot.
     pub fn lamps(&self) -> [Vec3; 4] {
         [(-0.3, -1.0), (-0.3, 1.0), (0.3 - self.length(), -1.0), (0.3 - self.length(), 1.0)].map(|(along, side)| {

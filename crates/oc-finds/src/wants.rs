@@ -23,6 +23,10 @@ pub struct Launch {
     pub up: f32,
 }
 
+/// Odile's car is the player's now. **Core** puts it among the cars they own, or it would be gone as soon as they turn their back.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Given(pub Entity);
+
 /// How fast the game's time runs, 1 as always. **Core** sets it on the engine's clock.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct Pace(pub f32);

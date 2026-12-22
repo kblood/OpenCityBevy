@@ -2,7 +2,6 @@
 
 use super::*;
 use crate::{
-    book::dollars,
     clock,
     jumps::{self, News, SHOW, SLOW, Sample},
     ramps::RAMPS,
@@ -96,15 +95,7 @@ pub(crate) fn jumps(
         && now.watch.ramp().is_none()
         && let Some(k) = jumps::ahead(body.at, body.yaw)
     {
-        let r = &RAMPS[k];
-        let name = r.name.to_uppercase();
-        mine.prompt.offer(
-            LINE,
-            match book.jumps.get(&(k as u8)) {
-                Some(best) => format!("RAMP: {name} · BEST {best:.0} M"),
-                None => format!("RAMP: {name} · {} FOR A CLEAN LANDING. FULL SPEED!", dollars(r.pays)),
-            },
-        );
+        mine.prompt.offer(LINE, RAMPS[k].hint(book.jumps.get(&(k as u8)).copied()));
     }
 }
 
@@ -170,12 +161,11 @@ pub(crate) fn trials(
         let name = c.name.to_uppercase();
         // What is next to win.
         let next = trials::MEDALS.into_iter().find(|m| Some(*m) > book.medal(k)).unwrap_or(Medal::Gold);
-        let goal = format!("{name} · {} {}", next.name(), clock(c.time(next), false));
         let starts = if kind == Kind::Air {
-            mine.prompt.offer(LINE, format!("TIME TRIAL, FLY THROUGH THE RING: {goal}"));
+            mine.prompt.offer(LINE, c.hint(next));
             at.distance(c.start()) < c.radius
         } else {
-            mine.takes(START, format!("E  TIME TRIAL: {goal}"))
+            mine.takes(START, c.hint(next))
         };
         if starts {
             now.run = Some(Run::new(k, at));

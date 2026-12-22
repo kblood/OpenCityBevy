@@ -14,7 +14,7 @@ use crate::{
     book::Book,
     jumps::Watch,
     trials::Run,
-    wants::{Beside, Facts, GATES, Gate, Launch, Pace, Page, Scene},
+    wants::{Beside, Facts, GATES, Gate, Given, Launch, Pace, Page, Scene},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::*;
@@ -27,6 +27,7 @@ pub struct FindsPlugin;
 impl Plugin for FindsPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<Launch>()
+            .add_message::<Given>()
             .init_resource::<Facts>()
             .init_resource::<Pace>()
             .init_resource::<Beside>()
@@ -41,7 +42,7 @@ impl Plugin for FindsPlugin {
                     .in_set(Phase::Think)
                     .run_if(resource_exists::<Town>),
             )
-            .add_systems(Update, (tally::ways, tally::law, tally::fetched, tally::save, tally::restore).chain().in_set(Phase::React))
+            .add_systems(Update, (tally::law, tally::fetched, tally::save, tally::restore).chain().in_set(Phase::React))
             .add_systems(Update, tally::page.in_set(Phase::Show));
     }
 }
@@ -64,8 +65,6 @@ pub(crate) struct Now {
     /// Which way the camera looks at the jump that is on, if it is worth a look.
     show: Option<f32>,
     run: Option<Run>,
-    /// Where the player was, in what, the last time.
-    last: Option<(Vec3, tally::Means)>,
     crimes: Vec<(CrimeKind, f64)>,
     menu: bool,
 }
@@ -85,8 +84,11 @@ pub(crate) struct Mine<'w, 's> {
 impl Mine<'_, '_> {
     /// The key E for this offer: it does what the line says, and nobody else hears it.
     fn takes(&mut self, rank: u8, text: impl Into<String>) -> bool {
-        self.prompt.offer(rank, text);
-        let yes = self.prompt.rank == rank && self.pressed.focus == Focus::Game && self.pressed.now(Action::Interact);
+        let text = text.into();
+        self.prompt.offer(rank, text.clone());
+        // Somebody else may have offered something of the same rank before.
+        let yes =
+            self.prompt.rank == rank && self.prompt.text == text && self.pressed.focus == Focus::Game && self.pressed.now(Action::Interact);
         if yes {
             self.pressed.just.retain(|a| *a != Action::Interact);
         }

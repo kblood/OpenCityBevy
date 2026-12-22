@@ -211,7 +211,7 @@ pub const CART_AT: Vec3 = Vec3::new(609.2, 0.0, 192.2);
 /// Width, height and length of her cart, which is solid.
 pub const CART: Vec3 = Vec3::new(0.8, 0.9, 1.3);
 /// Her thanks for all forty stands here.
-pub const CAR: &str = "basalt_roadster";
+pub const CAR: &str = "skarv_gt";
 pub const CAR_PAINT: u32 = 0xb0_8d3c;
 pub const CAR_AT: (Vec3, f32) = (Vec3::new(609.0, 0.0, 176.0), 0.0);
 

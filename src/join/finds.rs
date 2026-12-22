@@ -14,12 +14,13 @@ use bevy::{
     prelude::*,
 };
 use oc_air::wants::Look;
-use oc_contract::{Body, Clock, Focus, Phase, Player, Pressed, Town, View};
+use oc_contract::{Body, Clock, Focus, Phase, Player, Pressed, Release, Town, Vehicle, View};
+use oc_economy::plugin::{Garaged, OWNER as ECONOMY};
 use oc_finds::{
     book::Missions,
     crickets::{CART_AT, CRICKETS},
     ramps::{self, Part, RAMPS},
-    wants::{Beside, CRICKETS as MOST, Facts, GATES, Launch, Pace, Scene},
+    wants::{Beside, CRICKETS as MOST, Facts, GATES, Given, Launch, Pace, Scene},
 };
 use oc_missions::plugin::Desk;
 use oc_sky::wants::Beacons;
@@ -36,7 +37,7 @@ impl Plugin for FindsJoin {
                 Update,
                 (
                     (swims, missions).in_set(Between::Begin),
-                    (solids.after(super::air::solids), launches, pace).in_set(Between::Answer),
+                    (solids.after(super::air::solids), launches, given, pace).in_set(Between::Answer),
                     beside.after(super::air::camera).in_set(Phase::Move),
                 ),
             )
@@ -95,6 +96,22 @@ fn lamps(mut beacons: ResMut<Beacons>) {
 fn launches(mut asked: MessageReader<Launch>, mut shove: MessageWriter<Shove>) {
     for l in asked.read() {
         shove.write(Shove { who: l.car, change: Vec3::Y * l.up, spin: 0.0 });
+    }
+}
+
+/// Odile's car goes to the player's own: the economy keeps, marks and saves those.
+fn given(
+    mut told: MessageReader<Given>,
+    cars: Query<(&Body, &Vehicle)>,
+    mut garaged: ResMut<Garaged>,
+    mut commands: Commands,
+    mut release: MessageWriter<Release>,
+) {
+    for g in told.read() {
+        if let Ok((body, vehicle)) = cars.get(g.0) {
+            commands.entity(g.0).try_insert(garaged.give(vehicle, body.at, body.yaw));
+            release.write(Release { entity: g.0, to: ECONOMY });
+        }
     }
 }
 

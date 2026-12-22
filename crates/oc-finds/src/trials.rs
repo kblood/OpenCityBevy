@@ -246,6 +246,11 @@ impl Course {
             Kind::Air => 75.0,
         }
     }
+    /// What one reads at the start, and the medal to win next. As with the ramps the name is last.
+    pub fn hint(&self, next: Medal) -> String {
+        let how = if self.kind == Kind::Air { "FLY THROUGH" } else { "E  TRIAL" };
+        format!("{how} · {} {} · {}", next.name(), crate::clock(self.time(next), false), self.name.to_uppercase())
+    }
     /// The way a gate faces: along the line there, as a yaw.
     pub fn facing(&self, i: usize) -> f32 {
         let (a, b) = (self.gate(i.saturating_sub(1)), self.gate((i + 1).min(self.gates.len() - 1)));

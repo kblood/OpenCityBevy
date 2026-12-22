@@ -7,7 +7,7 @@ use crate::{
     reach,
     trials::{self, COURSES, Kind, Medal, Run},
 };
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 use oc_city::collide::{self, Obb, World};
 use std::{collections::HashSet, f32::consts::PI};
 
@@ -163,6 +163,38 @@ fn a_jump_is_spoiled_by_a_knock_or_a_slide_and_a_hop_is_none() {
 }
 
 #[test]
+fn nobody_jumps_who_is_blown_along_or_set_down_elsewhere() {
+    let back = |s: &Sample| {
+        let r = &RAMPS[1];
+        r.local(crate::flat(s.at)).0
+    };
+    // Rolls up slowly, and something behind throws it over the lip.
+    let blown = |_: f32, s: &mut Sample| {
+        let part = if back(s) < -4.0 { 0.2 } else { 1.0 };
+        s.velocity *= part;
+    };
+    assert!(leap(1, 20.0, false, blown).is_empty());
+    // The same in the air.
+    let news = leap(1, 20.0, false, |t, s| s.velocity *= if t > 0.5 { 1.3 } else { 1.0 });
+    assert!(matches!(news[..], [jumps::News::Launch { .. }, jumps::News::Spoiled(_)]), "{news:?}");
+    // A mission or a bed takes the player away in the middle of it: no jump of a kilometre.
+    let away = |t: f32, s: &mut Sample| {
+        if t > 0.5 {
+            (s.at, s.ground, s.velocity) = (Vec3::new(700.0, 0.0, 300.0), 0.0, Vec2::ZERO);
+        }
+    };
+    let news = leap(1, 20.0, false, away);
+    assert!(matches!(news[..], [jumps::News::Launch { .. }]), "{news:?}");
+}
+
+#[test]
+fn a_jump_is_told_in_proper_words() {
+    let told = |turns| Jump { ramp: 0, far: 31.2, high: 4.0, turns }.words();
+    assert_eq!(told(0.0), "31 M FAR · 4.0 M HIGH");
+    assert!(told(1.0).ends_with(" · ONCE ROUND") && told(1.5).ends_with(" · ONCE ROUND") && told(2.0).ends_with(" · 2 TIMES ROUND"));
+}
+
+#[test]
 fn a_bike_is_not_thrown_so_high_that_its_rider_falls_off() {
     for r in &RAMPS {
         for speed in [10.0, 20.0, 40.0] {
@@ -269,7 +301,7 @@ fn full() -> Book {
     let mut book = Book { found: ALL, met: true, car: true, ..Default::default() };
     book.jumps = (0..RAMPS.len() as u8).map(|k| (k, 23.4)).collect();
     book.times = (0u8..).zip(&COURSES).map(|(k, c)| (k, c.time(Medal::Gold) - 0.6)).collect();
-    book.tally = Tally { foot: 12_345.6, car: 98_765.4, boat: 0.4, air: 999.9, crimes: 12, arrests: 2, hospital: 1, earned: 34_567 };
+    book.crimes = 12;
     book
 }
 
@@ -291,22 +323,22 @@ fn a_hundred_percent_is_everything_and_nothing_less() {
         [row("Game completed"), row("Tin crickets"), row("Stunt jumps"), row("Missions")],
         ["100 %", "40 of 40", "15 of 15", "33 of 33"]
     );
-    assert_eq!([row("On foot"), row("In the air"), row("Money earned"), row("Arrests")], ["12.3 km", "1000 m", "$34,567", "2"]);
+    assert_eq!((row("Crimes"), row("Longest jump")), ("12", "23 m"));
     assert!(row("The Grid Line").ends_with(" gold") && Book::default().page(all).iter().all(|r| !r.1.is_empty()));
 }
 
 #[test]
 fn the_save_is_small_and_forgives_nonsense() {
-    let book = full().rounded();
+    let book = full();
     let value = serde_json::to_value(&book).unwrap();
     assert!(value.to_string().len() < 1_000, "{}", value.to_string().len());
     assert_eq!(serde_json::from_value::<Book>(value).unwrap().checked(), book);
     assert_eq!(serde_json::from_str::<Book>("{}").unwrap(), Book::default());
 
-    let odd = r#"{"found":18446744073709551615,"jumps":{"3":12.5,"99":20.0,"4":-3.0},"times":{"1":200.0,"40":1.0},"tally":{"foot":-5.0,"car":7.0}}"#;
+    let odd = r#"{"found":18446744073709551615,"jumps":{"3":12.5,"99":20.0,"4":-3.0},"times":{"1":200.0,"40":1.0},"crimes":3,"tally":{"foot":-5.0}}"#;
     let book = serde_json::from_str::<Book>(odd).unwrap().checked();
     assert_eq!((book.count(), book.jumps.len(), book.times.len()), (40, 1, 1));
-    assert_eq!((book.tally.foot, book.tally.car), (0.0, 7.0));
+    assert_eq!(book.crimes, 3);
 }
 
 #[test]

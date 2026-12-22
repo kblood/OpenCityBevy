@@ -17,20 +17,6 @@ pub const ALL_JUMPS: i64 = 2_500;
 /// How much longer it has to be, in metres.
 const BY: f32 = 1.0;
 
-/// Metres and counts since the game began.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Tally {
-    pub foot: f64,
-    pub car: f64,
-    pub boat: f64,
-    pub air: f64,
-    pub crimes: u32,
-    pub arrests: u32,
-    pub hospital: u32,
-    pub earned: i64,
-}
-
 #[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -44,7 +30,8 @@ pub struct Book {
     pub met: bool,
     /// Her car has been fetched.
     pub car: bool,
-    pub tally: Tally,
+    /// Ways, money and arrests are counted by **tally**.
+    pub crimes: u32,
 }
 
 /// What a clean jump brought.
@@ -122,10 +109,8 @@ impl Book {
         (all.iter().map(|(weight, share)| weight * share).sum::<f64>() + 1e-6) as u32
     }
 
-    /// The statistics page: what, and how much.
+    /// The first lines of the statistics page: what, and how much.
     pub fn page(&self, missions: Missions) -> Vec<(String, String)> {
-        let t = &self.tally;
-        let way = |metres: f64| if metres < 1000.0 { format!("{metres:.0} m") } else { format!("{:.1} km", metres / 1000.0) };
         let longest = self.jumps.values().copied().fold(0.0, f32::max);
         let mut page = vec![
             ("Game completed".into(), format!("{} %", self.done(missions))),
@@ -144,27 +129,8 @@ impl Book {
             };
             page.push((c.name.into(), right));
         }
-        page.extend([
-            ("On foot".into(), way(t.foot)),
-            ("On the road".into(), way(t.car)),
-            ("By boat".into(), way(t.boat)),
-            ("In the air".into(), way(t.air)),
-            ("Money earned".into(), dollars(t.earned)),
-            ("Crimes".into(), t.crimes.to_string()),
-            ("Arrests".into(), t.arrests.to_string()),
-            ("Taken to hospital".into(), t.hospital.to_string()),
-        ]);
+        page.push(("Crimes".into(), self.crimes.to_string()));
         page
-    }
-
-    /// As it is saved: whole metres.
-    pub fn rounded(&self) -> Book {
-        let mut book = self.clone();
-        let t = &mut book.tally;
-        for metres in [&mut t.foot, &mut t.car, &mut t.boat, &mut t.air] {
-            *metres = metres.round();
-        }
-        book
     }
 
     /// Drops what no ramp, course or cricket of this game stands for, and numbers that make no sense.
@@ -172,12 +138,6 @@ impl Book {
         self.found &= (1 << crickets::COUNT) - 1;
         self.jumps.retain(|k, far| (*k as usize) < RAMPS.len() && far.is_finite() && *far > 0.0);
         self.times.retain(|k, time| (*k as usize) < COURSES.len() && time.is_finite() && *time > 0.0);
-        let t = &mut self.tally;
-        for metres in [&mut t.foot, &mut t.car, &mut t.boat, &mut t.air] {
-            if !metres.is_finite() || *metres < 0.0 {
-                *metres = 0.0;
-            }
-        }
         self
     }
 }

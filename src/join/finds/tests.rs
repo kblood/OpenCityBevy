@@ -10,6 +10,7 @@ use crate::{
     join::water,
     ride,
 };
+use bevy::ecs::message::Messages;
 use oc_finds::{
     crickets::{By, Cricket, ODILE_AT},
     jumps::{News, Sample, Watch},
@@ -108,7 +109,10 @@ fn one_can_walk_to_every_cricket_on_land() {
     let odile = flat(ODILE_AT.0);
     assert!(reach::free(&map.with, odile, 0.0) && !is_basin(odile));
     let car = oc_finds::crickets::CAR_AT.0;
-    assert!(map.with.slide(flat(car), 1.6, 0.35, 1.7).1.is_none() && !is_basin(flat(car)), "her car stands in something");
+    for z in [-1.8, 0.0, 1.8] {
+        let p = flat(car) + Vec2::Y * z;
+        assert!(map.with.slide(p, 1.6, 0.35, 1.7).1.is_none() && !is_basin(p), "her car stands in something");
+    }
 }
 
 /// Dives at `from` until the hand is at the cricket, and comes up again the same way. The breath that is left.
@@ -298,6 +302,51 @@ fn every_car_and_bike_gets_over_a_ramp_in_one_piece() {
             }
         }
     }
+}
+
+#[test]
+fn no_jump_ends_in_the_water() {
+    for r in &RAMPS {
+        for left in [-6.0, 0.0, 6.0] {
+            let wet = (0..=130).map(|a| r.place(a as f32, left)).find(|p| is_basin(*p));
+            assert!(wet.is_none(), "{}: water at {}", r.name, wet.unwrap());
+        }
+    }
+}
+
+/// Of a hint the smallest picture may only cut the name at its end.
+#[test]
+fn the_hints_say_what_counts_on_the_smallest_picture() {
+    use oc_finds::trials::{MEDALS, Medal};
+    let room = oc_hud::view::Places::of(320, 180).prompt.w - 8;
+    let ramps = RAMPS.iter().flat_map(|r| [r.hint(None), r.hint(Some(188.0))]);
+    let trials = COURSES.iter().flat_map(|c| MEDALS.map(|m: Medal| c.hint(m)));
+    for hint in ramps.chain(trials) {
+        let (counts, _) = hint.rsplit_once(" · ").unwrap();
+        // Room for a few letters of the name and the dots.
+        assert!(oc_hud::canvas::width(counts) + 14 <= room, "{hint}");
+    }
+}
+
+// ---- her thanks ----------------------------------------------------------------------------------------------------------
+
+#[test]
+fn odiles_car_is_a_car_and_belongs_to_the_player_like_a_bought_one() {
+    use oc_economy::garage::Place;
+    assert!(CARS.contains(&oc_finds::crickets::CAR), "a car was promised, and no garage takes a motorbike");
+    let mut app = App::new();
+    app.add_message::<Given>().add_message::<Release>().init_resource::<Garaged>().add_systems(Update, given);
+    let vehicle = Vehicle { model: oc_finds::crickets::CAR.into(), paint: 7, shape: 1.0, ..Default::default() };
+    let at = oc_finds::crickets::CAR_AT.0;
+    let car = app.world_mut().spawn((Body { at, ..Default::default() }, vehicle)).id();
+    app.world_mut().write_message(Given(car));
+    app.update();
+    let owned = &app.world().resource::<Garaged>().fleet.cars;
+    assert!(owned.len() == 1 && owned[0].paint == 7 && !owned[0].stolen, "{owned:?}");
+    assert_eq!(owned[0].place, Place::Street { at, yaw: 0.0 });
+    assert_eq!(app.world().get::<oc_economy::plugin::Mine>(car).map(|m| m.0), Some(owned[0].id));
+    let released = app.world_mut().resource_mut::<Messages<Release>>().drain().map(|r| (r.entity, r.to)).collect::<Vec<_>>();
+    assert_eq!(released, [(car, ECONOMY)]);
 }
 
 // ---- time trials --------------------------------------------------------------------------------------------------------
