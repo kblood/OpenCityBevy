@@ -604,7 +604,7 @@ fn nothing_swims_through_an_island() {
         // From a boat off the beach, so that their rounds lead over the island.
         scene.eye = lift(i.at_ring(i.at, 1.2), 0.0);
         let (mut bay, mut told) = (Bay::new(8), Told::default());
-        for k in 0..steps(120.0) {
+        for k in 0..steps(400.0) {
             if k % 24 == 0 {
                 bay.plan(&scene.senses(), false);
             }
@@ -612,6 +612,8 @@ fn nothing_swims_through_an_island() {
             for c in bay.all() {
                 let off = -i.inland(flat(c.at));
                 assert!(off > 13.5 && c.at.y < 3.0, "{} at {}, {off} m off the beach", c.kind.name(), c.at);
+                let floor = isle(flat(c.at));
+                assert!(floor < SEA - 3.0 && c.at.y > floor + 0.5, "{} at {} over {floor}", c.kind.name(), c.at);
                 near += usize::from(off < 16.0);
             }
         }
