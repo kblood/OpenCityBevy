@@ -98,6 +98,8 @@ struct Site {
     hostile_until: f64,
     /// The player is a guest here.
     truce: bool,
+    /// So it is without any mission, as in a building of his own: it holds again when a mission is over.
+    lasting: bool,
     key_car: Option<Entity>,
     ride: Option<Ride>,
     /// Loot was taken or put there: draw it anew.
@@ -264,6 +266,19 @@ fn gun(weapon: &str) -> bool {
 impl Site {
     fn nav(&self) -> Option<&Nav> {
         self.nav.as_ref()?.get().filter(|n| !n.nodes.is_empty())
+    }
+    /// The player is a guest from now on, and all that was is forgotten.
+    fn make_peace(&mut self) {
+        (self.truce, self.hostile_until) = (true, 0.0);
+        if let Some(squad) = &mut self.squad {
+            squad.calm(&mut Vec::new());
+            // Who lies there from before is no reason for a new alarm.
+            squad.guards.iter_mut().filter_map(|g| g.down.as_mut()).for_each(|d| d.found = true);
+        }
+    }
+    /// No guest behaves like this.
+    fn fall_out(&mut self) {
+        (self.truce, self.lasting) = (false, false);
     }
     fn open(&mut self, now: f64) -> &mut Visit {
         self.visit.get_or_insert_with(|| Visit { last: now, ..default() })
