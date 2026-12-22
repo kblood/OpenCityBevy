@@ -224,7 +224,8 @@ pub fn dogs(
             }
             Mood::Track(_) if near => h.warns(now, &mut out),
             Mood::Track(_) if now > h.until => {
-                h.mood = Mood::Heel(now + dog::RESTS);
+                // All that is left of this trail lies behind the same wall: only what is fresher counts from here on.
+                (h.mood, h.scent) = (Mood::Heel(now + dog::RESTS), now);
                 out.shout("The dog has lost the trail.");
             }
             Mood::Track(at) => {
