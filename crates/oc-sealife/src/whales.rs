@@ -88,9 +88,9 @@ impl Pod {
     pub fn middle(&self) -> Vec2 {
         self.beasts.iter().map(|b| flat(b.at)).sum::<Vec2>() / POD as f32
     }
-    /// Where a boat can lie and see them all: always on the city's side, so that it never has to cross their way.
+    /// Where a boat can lie and see them all from near: always on the city's side, so that it never has to cross their way.
     pub fn view(&self) -> Vec2 {
-        track(self.angle + 0.03).0 - Vec2::X * 42.0
+        track(self.angle + 0.03).0 - Vec2::X * 32.0
     }
     pub fn netted(&self) -> Option<&Beast> {
         self.beasts.iter().find(|b| b.netted)
@@ -144,15 +144,15 @@ impl Pod {
         let (p, yaw) = (middle + way.perp() * b.beside, yaw_of(way));
         let sea = if near { (s.swell)(p) } else { SEA };
         let deep = ((s.bed)(p) + 0.2 * b.size).max(SEA - 10.0);
-        // The back is awash when the middle is this far down.
-        let awash = sea - b.size * 0.07;
+        // The back lies on the water like a low island when the middle is this far down.
+        let awash = sea - b.size * 0.045;
         let t = b.since;
         let (y, pitch, roll) = match b.now {
             _ if b.netted => (awash - 0.02 * b.size + 0.12 * (t * 0.6).sin(), 0.03, 0.1 * (t * 0.35).sin()),
             // Up for each breath, and just under in between.
             Now::Up => {
                 let arch = (t / BREATH * TAU).cos();
-                (awash - b.size * 0.05 * (1.0 - arch), -0.13 * (t / BREATH * TAU).sin(), 0.0)
+                (awash - b.size * 0.04 * (1.0 - arch), -0.13 * (t / BREATH * TAU).sin(), 0.0)
             }
             // Over the top, and the tail last.
             Now::Fluke => {
