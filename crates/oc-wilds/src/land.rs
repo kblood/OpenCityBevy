@@ -150,10 +150,10 @@ fn ribbon(
         };
         [put(half + 1.6, lift - 0.75), put(half, lift), put(-half, lift), put(-half - 1.6, lift - 0.75)]
     };
+    // In a yard the sides are of its earth, or a strip of grass runs through it.
+    let sides = |k: usize| if yard(line[k].0) { (DIRT, Look::Earth) } else { (SEDGE, Look::Grass) };
     for k in from + 1..=to {
-        let (a, b) = (across(k - 1), across(k));
-        // In a yard the sides are of its earth, or a strip of grass runs through it.
-        let side = if yard(line[k].0) { (DIRT, Look::Earth) } else { (SEDGE, Look::Grass) };
+        let (a, b, side) = (across(k - 1), across(k), sides(k));
         for (e, (colour, look)) in [side, (colour, look), side].into_iter().enumerate() {
             out.quad([a[e + 1], b[e + 1], b[e], a[e]], colour, look);
         }
