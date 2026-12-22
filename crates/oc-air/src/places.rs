@@ -355,6 +355,12 @@ pub fn dock_floor(p: Vec2) -> Option<f32> {
     ((p.y - DOCK_Z).abs() < 0.85).then(|| DECK * (p.x - shore) / (near - shore))
 }
 
+/// A place on the deck for whoever steps off a seaplane beside it.
+pub fn ashore(p: Vec2) -> Option<Vec3> {
+    let on = p.clamp(Vec2::new(DOCK_X[1] + 1.0, DOCK_Z - 0.8), Vec2::new(DOCK_X[2] - 1.0, DOCK_Z + 0.8));
+    (on.distance(p) < 7.0).then_some(Vec3::new(on.x, DECK, on.y))
+}
+
 // ---- who stands where ---------------------------------------------------------------------------------------------------
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

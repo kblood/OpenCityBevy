@@ -14,6 +14,8 @@ pub mod flight;
 pub mod land;
 pub mod pilot;
 pub mod places;
+#[cfg(feature = "game")]
+pub mod plugin;
 pub mod shape;
 pub mod spec;
 pub mod traffic;

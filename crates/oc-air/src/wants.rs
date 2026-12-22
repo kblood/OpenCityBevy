@@ -68,8 +68,8 @@ mod game {
         pub roll: f32,
     }
 
-    /// The instruments, `Some` while the player sits in the pilot's seat or hangs under a parachute. **Written here** in
-    /// `Phase::React`, read by the **HUD**.
+    /// The instruments, `Some` while the player sits in the pilot's seat or hangs under a parachute. **Written here** at
+    /// the end of `Air::Moves`, read by the **HUD**.
     #[derive(Resource, Clone, Debug, Default, PartialEq)]
     pub struct FlightNow(pub Option<Gauge>);
     #[derive(Clone, Debug, PartialEq)]
