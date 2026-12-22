@@ -1372,7 +1372,10 @@ mod tests {
 
     /// Runs traffic and checks the three rules that must always hold.
     fn watch(s: &mut Street, seconds: f32, centre: Vec2, count: usize) -> HashMap<u32, f32> {
-        s.populate(centre, count, count, &|_| true);
+        // The game too asks again and again until the streets are full.
+        for _ in 0..20 {
+            s.populate(centre, count, count, &|_| true);
+        }
         let mut driven: HashMap<u32, f32> = HashMap::new();
         let mut was: HashMap<u32, Vec2> = HashMap::new();
         for step in 0..(seconds / DT) as usize {
@@ -1418,11 +1421,13 @@ mod tests {
             eprintln!("SKIPPED: no {file}");
             return;
         };
-        let mut s = Street::new(Graph::read(&text).unwrap(), &[], 5);
-        assert_eq!(s.lights.shown.junctions.len(), 43);
-        let driven = watch(&mut s, 180.0, Vec2::new(-100.0, 60.0), 26);
-        let mean = driven.values().sum::<f32>() / driven.len() as f32;
-        assert!(driven.len() > 20 && mean > 500.0, "{} cars drove {mean:.0} m each", driven.len());
+        for (seed, x, z) in [(5, -100.0, 60.0), (6, 450.0, 0.0), (7, 0.0, 450.0)] {
+            let mut s = Street::new(Graph::read(&text).unwrap(), &[], seed);
+            assert_eq!(s.lights.shown.junctions.len(), 43);
+            let driven = watch(&mut s, 180.0, Vec2::new(x, z), 26);
+            let mean = driven.values().sum::<f32>() / driven.len() as f32;
+            assert!(driven.len() > 20 && mean > 500.0, "round {x}, {z}: {} cars drove {mean:.0} m each", driven.len());
+        }
     }
 
     #[test]
