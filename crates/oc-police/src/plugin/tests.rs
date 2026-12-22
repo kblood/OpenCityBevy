@@ -95,6 +95,9 @@ struct Game {
     app: App,
     me: Entity,
     attacks: usize,
+    /// Who attacked, and how near to the line of fire anybody else ever was.
+    shooters: Vec<Entity>,
+    closest: f32,
     /// Shots of the gunner in the helicopter.
     rounds: usize,
     cuffed: usize,
@@ -122,7 +125,7 @@ impl Game {
         police.next_patrol = f64::INFINITY;
         let me = Game::put(&mut app, Role::Player, Vec3::new(0.0, 0.0, -94.0), 0.0);
         app.world_mut().entity_mut(me).insert(Player);
-        Game { app, me, attacks: 0, rounds: 0, cuffed: 0, arrested: 0 }
+        Game { app, me, attacks: 0, shooters: vec![], closest: f32::INFINITY, rounds: 0, cuffed: 0, arrested: 0 }
     }
     fn put(app: &mut App, role: Role, at: Vec3, yaw: f32) -> Entity {
         let body = Body { at, yaw, velocity: Vec3::ZERO, half: Vec3::new(0.3, 0.9, 0.3) };
@@ -147,7 +150,20 @@ impl Game {
         for _ in 0..(seconds / 0.05) as u32 {
             self.app.update();
             let world = self.app.world_mut();
-            self.attacks += world.resource_mut::<Messages<Attack>>().drain().count();
+            let attacks: Vec<Attack> = world.resource_mut::<Messages<Attack>>().drain().collect();
+            self.attacks += attacks.len();
+            for a in attacks {
+                self.shooters.push(a.who);
+                let from = flat(world.get::<Body>(a.who).unwrap().at);
+                let (dir, far) = ((flat(a.target) - from).normalize(), from.distance(flat(a.target)));
+                let mut others = world.query_filtered::<(Entity, &Body), (With<Person>, Without<Seated>, Without<Dead>, Without<Player>)>();
+                for (_, body) in others.iter(world).filter(|o| o.0 != a.who) {
+                    let d = flat(body.at) - from;
+                    if (0.3..far + 15.0).contains(&d.dot(dir)) {
+                        self.closest = self.closest.min(d.perp_dot(dir).abs());
+                    }
+                }
+            }
             let shots: Vec<Fired> = world.resource_mut::<Messages<Fired>>().drain().collect();
             self.rounds += shots.iter().filter(|s| world.get::<Helicopter>(s.by).is_some()).count();
             self.cuffed += world.resource_mut::<Messages<Cuffed>>().drain().count();
@@ -236,6 +252,61 @@ fn an_armed_suspect_is_shot_at_until_the_hands_go_up() {
     g.attacks = 0;
     g.run(20.0);
     assert_eq!((g.attacks, g.cuffed), (0, 1));
+}
+
+#[test]
+fn an_officer_behind_somebody_never_fires_past_them_but_steps_aside_first() {
+    for before in ["a colleague", "a soldier", "a bystander"] {
+        let mut g = Game::new(vec![]);
+        g.police().next_try = f64::INFINITY;
+        *g.app.world_mut().resource_mut::<Held>() = Held { weapon: "pistol".into(), aiming: true, ..Held::default() };
+        let (at, back) = (Vec3::new(0.0, 0.0, -82.0), std::f32::consts::PI);
+        match before {
+            "a colleague" => g.officer(at, back),
+            "a soldier" => Game::put(&mut g.app, Role::Officer, at, back),
+            _ => Game::put(&mut g.app, Role::Civilian, at, back),
+        };
+        let behind = g.officer(Vec3::new(0.0, 0.0, -77.0), back);
+        g.send(SetStars { stars: 3 });
+        g.run(15.0);
+        assert!(g.shooters.contains(&behind), "silent for ever behind {before}");
+        assert!(g.closest > 0.6, "{} m past {before}", g.closest);
+    }
+}
+
+#[test]
+fn cars_that_wait_in_a_full_street_leave_a_lane_open() {
+    let mut g = Game::new(vec![]);
+    let here = Vec3::new(0.0, 0.0, -94.0);
+    g.app.world_mut().resource_mut::<wants::ArmyFront>().0 = vec![(flat(here), 45.0)];
+    g.send(SetStars { stars: 5 });
+    for _ in 0..30 {
+        g.run(3.0);
+        let now = g.app.world().resource::<Clock>().seconds;
+        let mut police = g.police();
+        police.level.at_least(5, here, now);
+        let suspect = police.mark.as_ref().unwrap().suspect();
+        police.level.identify(&suspect, now);
+    }
+    let world = g.app.world_mut();
+    let units: Vec<(Plan, bool)> = world
+        .query::<(&Body, &Unit)>()
+        .iter(world)
+        .map(|(b, u)| (Plan { at: flat(b.at), yaw: b.yaw, half: Vec2::new(b.half.x, b.half.z) }, u.parked()))
+        .collect();
+    assert!(units.iter().filter(|u| u.1).count() >= 4, "{units:?}");
+    assert!(units.iter().all(|u| u.0.at.distance(flat(here)) > 45.0), "{units:?}");
+    // The lanes on the four sides of the block, 98 and 102 m from its middle.
+    let place = |side: u8, along: i32, lane: f32| match side {
+        0 => Vec2::new(along as f32, -lane),
+        1 => Vec2::new(along as f32, lane),
+        2 => Vec2::new(-lane, along as f32),
+        _ => Vec2::new(lane, along as f32),
+    };
+    for (side, along) in (0..4).flat_map(|side| (-88..=88).map(move |along| (side, along))) {
+        let shut = |lane: f32| (-4..=4).any(|d| units.iter().any(|u| u.0.holds(place(side, along + d, lane), 1.4)));
+        assert!(!(shut(98.0) && shut(102.0)), "nobody gets past {} in {units:?}", place(side, along, 100.0));
+    }
 }
 
 #[test]
