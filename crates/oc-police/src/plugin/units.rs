@@ -424,10 +424,11 @@ pub fn roll(clock: Res<Clock>, town: Res<Town>, mut units: Query<(&mut Body, &mu
         let (at, yaw, speed) = drive::roll(from, body.yaw, unit.speed, unit.order, dt);
         let half = Vec2::new(body.half.x, body.half.z) * 0.95;
         let touch = |at: Vec2, yaw: f32| town.solids.rect_contact(at, crate::ahead(yaw), half, body.at.y + 0.35, body.at.y + 1.4);
+        let deeper = |depth: f32| touch(from, body.yaw).is_none_or(|h| h.depth < depth - 1e-3);
         if let Some(hit) = touch(at, yaw)
-            && (at - from).dot(hit.normal) < 0.0
+            && ((at - from).dot(hit.normal) < 0.0 || deeper(hit.depth))
         {
-            // Into a wall: stand, push clear of it, and try another way.
+            // Into a wall, or the tail swings against a post: stand, push clear of it, and try another way.
             let clear = from + hit.normal * hit.depth.min(0.1);
             (body.at.x, body.at.z, body.velocity) = (clear.x, clear.y, Vec3::ZERO);
             unit.speed = 0.0;
