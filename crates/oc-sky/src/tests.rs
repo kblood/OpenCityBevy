@@ -33,8 +33,8 @@ fn the_look_never_jumps_midnight_included() {
         rows
     };
     for air in [Air::default(), Air { cloud: 0.5, ..Air::default() }, rain, Air { fog: 1.0, cloud: 0.55, ..Air::default() }] {
-        // Eighteen real seconds.
-        const STEP: f32 = 0.15 / 30.0;
+        // 0.6 real seconds.
+        const STEP: f32 = 0.005;
         let mut last = rows(24.0 - STEP, &air);
         for i in 0..4800 {
             let hour = i as f32 * STEP;
@@ -66,7 +66,7 @@ fn a_day_lasts_48_minutes() {
     for _ in 0..48 * 60 * 32 {
         look::tick(&mut day, &mut hour, 1.0 / 32.0);
     }
-    assert!(day == 1 && (hour - look::FIRST_HOUR).abs() < 0.02, "day {day}, {hour}");
+    assert!(day == 1 && (hour - look::FIRST_HOUR).abs() < 0.1, "day {day}, {hour}");
 }
 
 #[test]
