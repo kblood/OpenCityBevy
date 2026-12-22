@@ -389,6 +389,44 @@ fn show(game: &mut Game, owner: &str, chosen: usize) {
 
 // ---- the list -----------------------------------------------------------------------------------------------------------
 
+/// For the measurements: somebody shoots, a police car howls or something blows up at a place seen from the player's.
+fn shot_at(weapon: &'static str, away: Vec3) -> Set {
+    set(move |game| {
+        game.put(PAVEMENT);
+        let by = game.person(PAVEMENT + away);
+        game.0.world_mut().entity_mut(by).insert(Wields(weapon));
+        Box::new(move |game, now| {
+            if now.beat(0.2, 0.5, 3) {
+                let from = PAVEMENT + away + Vec3::Y * 1.4;
+                game.tell(Fired { by, from, to: from + Vec3::Z * 30.0, hit: None });
+            }
+        })
+    })
+}
+fn siren_at(away: Vec3, in_car: bool) -> Set {
+    set(move |game| {
+        let me = game.put(PAVEMENT);
+        if in_car {
+            let car = game.car("linden_saloon", PAVEMENT);
+            game.0.world_mut().entity_mut(me).insert(Seated { car, seat: 1 });
+            game.volume(|v| v.music = 0.0);
+        }
+        let police = game.car("police_saloon", PAVEMENT + away);
+        game.vehicle(police).siren = true;
+        Box::new(|_, _| {})
+    })
+}
+fn blast_at(away: Vec3) -> Set {
+    set(move |game| {
+        game.put(PAVEMENT);
+        Box::new(move |game, now| {
+            if now.at(0.2) {
+                game.tell(Effect { kind: Fx::Blast, at: PAVEMENT + away, way: Vec3::Y, size: 1.0 });
+            }
+        })
+    })
+}
+
 fn takes() -> Vec<Take> {
     let mut all = vec![];
     let mut add = |group, id, title, note, before, seconds, set| all.push(Take { id, group, title, note, before, seconds, set });
@@ -1160,6 +1198,19 @@ fn takes() -> Vec<Take> {
             })
         })
     });
+    // Not for the page: numbers only.
+    let round = |z: f32| Vec3::new(60.0, 0.0, z);
+    let g = "Måling";
+    add(g, "maal-pistol-25-hus", "", "", 0.0, 2.5, shot_at("pistol", Vec3::new(30.0, 0.0, 10.0)));
+    add(g, "maal-pistol-250-hus", "", "", 0.0, 2.5, shot_at("pistol", round(243.0)));
+    add(g, "maal-riffel-250", "", "", 0.0, 2.5, shot_at("rifle", Vec3::Z * 250.0));
+    add(g, "maal-haglgevaer-250", "", "", 0.0, 2.5, shot_at("shotgun", Vec3::Z * 250.0));
+    add(g, "maal-sirene-100-hus", "", "", 0.5, 6.0, siren_at(round(80.0), false));
+    add(g, "maal-sirene-200-hus", "", "", 0.5, 6.0, siren_at(round(191.0), false));
+    add(g, "maal-sirene-300-hus", "", "", 0.5, 6.0, siren_at(round(294.0), false));
+    add(g, "maal-sirene-200-i-bil", "", "", 0.5, 6.0, siren_at(round(191.0), true));
+    add(g, "maal-eksplosion-250-hus", "", "", 0.0, 4.0, blast_at(round(243.0)));
+    add(g, "maal-eksplosion-600-hus", "", "", 0.0, 5.0, blast_at(round(597.0)));
     all
 }
 
@@ -1265,7 +1316,7 @@ fn listening_page() {
                     let Some(take) = takes.get(i) else { break };
                     let wave = record(take, &shelf);
                     let peak = wave.iter().fold(0.0f32, |p, s| p.max(s.abs()));
-                    if !(0.004..0.999).contains(&peak) {
+                    if !(0.004..0.999).contains(&peak) && !take.id.starts_with("maal") {
                         bad.lock().unwrap().push((take.id, peak));
                     }
                     std::fs::write(folder.join(format!("{}.wav", take.id)), wav(&wave)).unwrap();
