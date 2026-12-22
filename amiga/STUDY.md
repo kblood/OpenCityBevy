@@ -346,9 +346,9 @@ trees some 300 m away, as the software renderer does.
 PC, **not yet timed on BigMig**: 3,095 triangles on average on full instead of 4,791, 1,140 on low instead of 1,855. Against the pictures from before, at most
 0.11 of 100 pixels differ clearly.
 
-One later run took 75.7 ms at 640x480 on full, over twice the 32.6 above, while 320x240 stayed at 31.8. The cause is not known. That run came after a first try of
-the game that had ended in an error and left its screen open, which the program now closes itself (`c11311ba`). **Until both versions have run one after
-the other on a freshly started machine, 640x480 for nearly nothing is not certain.**
+**640x480 for nearly nothing is confirmed** in a freshly started session, 20 pictures of each view: 32.5 ms on full and 15.9 on low, the program before that also
+32.5. One run in between had taken over twice as long. It came after a first try of the game that had ended in an error and left its screen open; without
+that the slowdown is gone. That the open screen itself was the cause is likely, not proven. The program now closes it however it ends (`c11311ba`, not yet run there).
 
 What each kind of call costs there, best of three:
 
@@ -431,7 +431,7 @@ handing over, before the hidden was left out:
 - BigMig's lines come from the tables above: drawing measured, rules estimated. "Nearest lane fixed" takes away the whole cost of that search; the new
   search will cost something.
 - The CM4's and the Pi's lines are older guesses from bare speeds and may be too good.
-- 640x480 cost 1 ms more than 320x240 through MiniGL in two runs and twice as much in a third, see above; in software it is not worth trying.
+- 640x480 costs 1 ms more than 320x240 through MiniGL; in software it is not worth trying.
 - Any of these can be wrong by a factor of two. Sound is not in them.
 
 ### How the renderer meets the weak spots of BigMig
