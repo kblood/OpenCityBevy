@@ -276,10 +276,11 @@ fn whoever_is_hit_falls_and_gets_up_again() {
     assert_eq!(herds.list[1].doing, Doing::Flee);
     let sheep = first(&herds, Kind::Sheep);
     let car = |at: Vec2, speed: f32| [Wheels { at, velocity: Vec2::Y * speed, yaw: 0.0, half: Vec2::new(1.0, 2.2), player: true }];
-    assert!(
-        !lives(&mut herds, &noon(None, &car(herds.list[sheep].at(), 1.5)), STEP * 1.5).iter().any(|n| matches!(n, News::Harmed { .. }))
-    );
-    assert!(lives(&mut herds, &noon(None, &car(herds.list[sheep].at(), 9.0)), STEP * 1.5).iter().any(|n| matches!(n, News::Harmed { .. })));
+    let harmed = |news: &[News]| news.iter().any(|n| matches!(n, News::Harmed { .. }));
+    for (speed, hit) in [(1.5, false), (9.0, true)] {
+        let near = car(herds.list[sheep].at(), speed);
+        assert_eq!(harmed(&lives(&mut herds, &noon(None, &near), STEP * 1.5)), hit, "{speed}");
+    }
 }
 
 #[test]

@@ -497,20 +497,8 @@ impl Herds {
                         1.5
                     }
                 }
-                Kind::Cat => {
-                    if runs {
-                        4.0
-                    } else {
-                        0.0
-                    }
-                }
-                Kind::Cow | Kind::Calf | Kind::Goat | Kind::Pig | Kind::Donkey => {
-                    if runs {
-                        3.2
-                    } else {
-                        0.0
-                    }
-                }
+                Kind::Cat if runs => 4.0,
+                Kind::Cow | Kind::Calf | Kind::Goat | Kind::Pig | Kind::Donkey if runs => 3.2,
                 // Shooing her on works at a walk too.
                 _ => 0.0,
             };
@@ -629,12 +617,10 @@ impl Herds {
                     (b.doing, b.goal, b.until, b.again) = (Doing::Stand, None, time + 2.5, time + RESTS);
                 }
             }
-            _ if time > b.again => {
-                if near.is_some_and(|h| h.at.distance(at) < BULL_NEAR) {
-                    (b.doing, b.goal, b.until) = (Doing::Paw, None, time + WARNS);
-                    out.push(News::Sound { name: "moo", at: b.f.at, volume: 0.9, pitch: 0.7 });
-                    out.push(News::Dust(b.f.at));
-                }
+            _ if time > b.again && near.is_some_and(|h| h.at.distance(at) < BULL_NEAR) => {
+                (b.doing, b.goal, b.until) = (Doing::Paw, None, time + WARNS);
+                out.push(News::Sound { name: "moo", at: b.f.at, volume: 0.9, pitch: 0.7 });
+                out.push(News::Dust(b.f.at));
             }
             _ => {}
         }
