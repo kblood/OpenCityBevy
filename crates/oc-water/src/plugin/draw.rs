@@ -21,6 +21,7 @@ use bevy::{
     },
     shader::ShaderRef,
 };
+use std::collections::BTreeMap;
 
 mod floor;
 
@@ -221,8 +222,9 @@ struct Shown {
     lamps: Option<[Entity; 2]>,
     wake: Wake,
 }
+/// In order, for in it the drawn boats are taken away, and who is spawned next gets their numbers.
 #[derive(Resource, Default)]
-struct Fleet(HashMap<Entity, Shown>);
+struct Fleet(BTreeMap<Entity, Shown>);
 
 /// Boats farther away than this are lost in the haze.
 const SEEN: f32 = 700.0;
