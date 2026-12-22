@@ -997,7 +997,7 @@ mod tests {
                 let mut top = 0.0f32;
                 for frame in 0..(seconds * 60.0) as usize {
                     let t = frame as f32 / 60.0;
-                    let side = if (t / every) as usize % 2 == 0 { 1.0 } else { -1.0 };
+                    let side = if ((t / every) as usize).is_multiple_of(2) { 1.0 } else { -1.0 };
                     let steer = if t % every < tap { side } else { 0.0 };
                     keys(&mut app, &[], Vec2::new(steer, 1.0));
                     run(&mut app, 1.01 / 60.0);
