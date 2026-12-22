@@ -1,4 +1,4 @@
-# The buses: a ride on line 10 by day, one on line 20 at night, and a stolen bus. The Hangline and the ferry have their own scripts.
+# The buses: a ride on line 10 by day, one on line 20 at night, and a stolen bus. The Hangline and the ferry are in transit-rides.txt.
 #   node scripts/smoke.mjs --play scripts/play/transit-bus.txt --out test-results/transit-bus
 wait 2
 tap backspace 3
