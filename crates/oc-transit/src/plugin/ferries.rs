@@ -12,6 +12,10 @@ use oc_contract::{Action, Keeper, Motion, Role, Wanted};
 /// It has a body within this range of the player, and loses it beyond the second.
 const COMES: f32 = 260.0;
 const GOES: f32 = 330.0;
+/// So near a landing one waits for it, and it neither appears nor vanishes there.
+const WAITS: f32 = 12.0;
+/// Nobody waits for one that is no farther off than this.
+const AWAY: f32 = 60.0;
 const REPLACED: f64 = 180.0;
 /// The water's own prompt lets one aboard within this of the hull.
 const STEP: f32 = 1.7;
@@ -46,6 +50,18 @@ pub(super) fn sail(
     let here = flat(me.at);
     let unseen = |at: Vec2, reach: f32| !in_picture(view.eye, view.forward, at, reach);
     let Some(mut boat) = f.boat else {
+        let (landing, off) = Landing::near(here);
+        let bound = if f.trip.lies() { f.trip.from() } else { f.trip.to() };
+        if off < WAITS && bound == landing {
+            // It cannot appear before their eyes, and one that only the timetable knows takes nobody along: it comes from farther out.
+            for _ in 0..400 {
+                let (at, far) = (f.trip.place(), f.trip.place().distance(here));
+                if far > 200.0 || far > 100.0 && unseen(at, 240.0) || f.called && far > 45.0 {
+                    break;
+                }
+                f.trip.back(0.5);
+            }
+        }
         let (at, far) = (f.trip.place(), f.trip.place().distance(here));
         if far < COMES && (far > 200.0 || unseen(at, 240.0) || f.called && far > 45.0) {
             p.count += 1;
@@ -124,6 +140,7 @@ pub(super) fn sail(
         moor(f, boat.car, &mut out);
         return;
     }
+    f.trip.measure(at.distance(to.berth), crate::wrap(body.yaw - yaw_of(to.berth - at)));
     hold(&mut commands, boat.car, steer, to.berth);
 }
 
@@ -207,15 +224,23 @@ pub(super) fn tickets(
         return;
     }
     let seconds = f.trip.eta(landing);
-    let can_wait = on_stage && seconds > 25.0 && f.boat.is_none();
+    // The real boat is out of the way too once it has left.
+    let away = |b: Boat| b.crewed && boats.get(b.car).is_ok_and(|(body, _)| flat(body.at).distance(flat(me.at)) > AWAY);
+    let can_wait = on_stage && seconds > 25.0 && f.boat.is_none_or(away);
     let text = format!("{name} · FERRY {}{}", minutes(seconds), if can_wait { " · E  WAIT" } else { "" });
     if press(&mut prompt, 6, text, tap) && can_wait {
-        f.called = true;
         for _ in 0..1000 {
-            if f.trip.eta(landing) <= 14.0 {
+            f.trip.pass(0.5, false);
+            if f.trip.eta(landing) <= 16.0 {
                 break;
             }
-            f.trip.pass(0.5, false);
+        }
+        match f.boat {
+            Some(boat) => {
+                let at = f.trip.place();
+                out.teleport.write(Teleport { who: boat.car, at: Vec3::new(at.x, DECK, at.y), yaw: heading(&f.trip) });
+            }
+            None => f.called = true,
         }
     }
 }

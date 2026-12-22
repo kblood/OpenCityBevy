@@ -3405,6 +3405,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-birds"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "png",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "oc-bodywork"
 version = "0.1.0"
 dependencies = [
@@ -3640,6 +3653,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-sealife"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "oc-sealife",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "oc-sky"
 version = "0.1.0"
 dependencies = [
@@ -3735,6 +3761,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-wildlife"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "png",
+ "serde_json",
+]
+
+[[package]]
 name = "oc-wilds"
 version = "0.1.0"
 dependencies = [
@@ -3800,6 +3838,7 @@ dependencies = [
  "oc-air",
  "oc-animals",
  "oc-army",
+ "oc-birds",
  "oc-bodywork",
  "oc-camera",
  "oc-chat",
@@ -3820,6 +3859,7 @@ dependencies = [
  "oc-people",
  "oc-police",
  "oc-rescue",
+ "oc-sealife",
  "oc-sky",
  "oc-sound",
  "oc-tally",
@@ -3828,6 +3868,7 @@ dependencies = [
  "oc-vehicles",
  "oc-wardrobe",
  "oc-water",
+ "oc-wildlife",
  "oc-wilds",
  "oc-workshop",
  "png",

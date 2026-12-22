@@ -6,8 +6,10 @@ hour 14
 guard
 mission house-contents contents-insured/garden hired-hands/ines the-way-home/water
 wait 2
+tap e
 onto 60 garden gate
-place 62.8 -462 0
+# Between the bus shelter and the gate.
+place 62.8 -460 0
 wait 1
 shot gate
 prowl show-home/heart
@@ -22,8 +24,9 @@ reach 10 swim out to the speedboat
 place 640 -222 90
 shot beach
 board skerry_speedboat 90
-sail 700 -100 10
-sail 700 380 10
+sail 700 -190 10
+bring 690 340 0
+sail 680 390 8
 sail 663 402 8 stop
 reach 10 call crane
 shot pontoon

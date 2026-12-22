@@ -6,7 +6,7 @@ use crate::{
     car::{Car, Model},
     core::{Built, Fleet},
     look::*,
-    stage::{self, CarParts, CutOpen, DETAIL_DISTANCE, Drawn, Pieces, Stage, sooty},
+    stage::{self, CarParts, CutOpen, Drawn, Pieces, Stage, sooty},
 };
 use bevy::{camera::primitives::Aabb, mesh::MeshTag, prelude::*};
 use oc_contract::{Vehicle, View};
@@ -17,6 +17,9 @@ use oc_workshop::{
     wants::{Trying, Tuned},
 };
 use std::{borrow::Cow, collections::HashMap, f32::consts::TAU};
+
+/// Nearer than this a car gets its looks, at every quality: its second colour is seen from afar.
+const SEEN: f32 = 125.0;
 
 /// The parts of the query that say what is fitted.
 pub type Shown = (Option<&'static Tuned>, Option<&'static Trying>);
@@ -248,7 +251,7 @@ pub(crate) fn dress(
 ) {
     let standard = Tune::default();
     for (entity, ((car, built, vehicle), mut parts, damage, seen, coated, open)) in &mut cars {
-        if car.position.distance_squared(view.eye) > DETAIL_DISTANCE * DETAIL_DISTANCE {
+        if car.position.distance_squared(view.eye) > SEEN * SEEN {
             continue;
         }
         let model = &fleet.models[built.model];
@@ -321,6 +324,27 @@ mod tests {
                 assert!(bounds.center.x.abs() < 1e-3);
             }
         }
+    }
+
+    #[test]
+    fn bought_stripes_cover_the_ones_from_the_works() {
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+        let skin = read_skin(&crate::game::car_file(&assets, "brannock_muscle", "png")).unwrap();
+        let wide = facts::of("brannock_muscle").size.x;
+        // The view from above: 42 rows from one side to the other, below the 42 rows of the side view.
+        let mut rows = 0;
+        for y in 0..42 {
+            let row = &skin[(42 + y) * 128 * 4..(43 + y) * 128 * 4];
+            if row.chunks_exact(4).any(|p| p[3] == 200) {
+                rows += 1;
+                let x = ((y as f32 + 0.5) / 42.0 - 0.5) * wide;
+                let up = |x: f32, z: f32| [x, 1.0, z, 0.0, 1.0, 0.0, 0.0, 0.0];
+                let bit = [up(x, 0.0), up(x, 0.01), up(x + 0.001, 0.0)];
+                let frame = Frame { size: Vec3::new(wide, 1.4, 4.8), z: [-2.4, 2.4], belly: 0.2, belt: 0.9, bike: false, open: false };
+                assert!(coat(&bit, &frame, 2).iter().all(|t| t.1), "row {y} at {x}");
+            }
+        }
+        assert_eq!(rows, 10, "two stripes");
     }
 
     #[test]

@@ -82,7 +82,7 @@ export function moreCars({ loft, wells, window, ends, shade, C }) {
       seams(d, [0.5, -0.6], 0.32, 0.95); handles(d, [-0.52], 0.84);
       // A crease that kicks up over the rear wheel, and two dark stripes from nose to tail.
       d.fill('side', [[2.3, 0.72], [-0.8, 0.68], [-1.2, 0.8], [-2.3, 0.82], [-2.3, 0.86], [-1.2, 0.84], [-0.8, 0.72], [2.3, 0.76]], seam);
-      for (const x of [-1, 1]) d.rect('top', -9, Math.min(x * 0.1, x * 0.32), 9, Math.max(x * 0.1, x * 0.32), 'black');
+      for (const x of [-1, 1]) d.rect('top', -9, Math.min(x * 0.1, x * 0.32), 9, Math.max(x * 0.1, x * 0.32), 'stripe');
       d.fill('top', [[0.6, -0.72], [0.08, -0.58], [0.08, 0.58], [0.6, 0.72]], 'glass'); d.fill('top', [[-1.8, -0.7], [-0.84, -0.57], [-0.84, 0.57], [-1.8, 0.7]], 'glass');
       d.fill('front', [[-0.72, 1.0], [-0.58, 1.3], [0.58, 1.3], [0.72, 1.0]], 'glass'); d.fill('back', [[-0.7, 1.06], [-0.58, 1.3], [0.58, 1.3], [0.7, 1.06]], 'glass');
       ends(d, g, { headY: 0.74, tailY: 0.78, x0: 0.5, x1: 0.8, bumper: 0.24 });

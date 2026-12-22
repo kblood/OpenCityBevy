@@ -179,7 +179,13 @@ pub(super) fn minds(
             g.legs = spot.legs();
         }
 
-        // Hours have passed in a moment: whoever was about to leave has long gone.
+        // Left far behind: nobody sees them go, and they are missed where the player is now.
+        if !l.near && !g.recruit && body.at.distance(player) > 140.0 {
+            out.commands.entity(e).try_despawn();
+            continue;
+        }
+
+        // Hours have passed in a moment, or the player was carried here: whoever was about to leave has long gone.
         let stays = l.open && g.spot < l.grant && matches!(g.state, State::Coming | State::There);
         if places.leapt == now && !stays {
             if !g.recruit {

@@ -199,6 +199,20 @@ impl Layout {
             }
         }
     }
+
+    /// What the wet street shows of the lamps for cars.
+    pub fn mirrors(&self, lamps: &[Junction], seconds: f64, eye: Vec3, out: &mut Shape) {
+        for h in self.heads.iter().filter(|h| !matches!(h.shows, Shows::People(_))) {
+            let (to, front) = (eye - h.at, facing(h.yaw));
+            if to.length_squared() > 90.0 * 90.0 || to.dot(front) < 0.0 {
+                continue;
+            }
+            for (place, _, colour) in shines(h.shows, &lamps[h.junction], seconds).into_iter().flatten() {
+                let at = lens(h, place);
+                out.streak(at.with_y(0.0), front, 0.22, at.y, rgb(colour));
+            }
+        }
+    }
 }
 
 fn lens(h: &Head, place: usize) -> Vec3 {

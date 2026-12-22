@@ -148,10 +148,12 @@ function convert(id, source, data) {
     front: p => [0.5 + p[0] / (2 * half), 1 - (p[1] - yl) / (yh - yl), -p[2]],
     back: p => [0.5 + p[0] / (2 * half), 1 - (p[1] - yl) / (yh - yl), p[2]],
   };
+  // The lining of the cabin comes through the roof where the original was made coarser: it is not seen from outside.
+  const outside = body.filter(t => !/^(Interior|Headliner|Carpet|Seat)/.test(t.material));
   const skin = new Uint8Array(SIZE * SIZE * 4);
   for (const [name, view] of Object.entries(views)) {
     const [rx, ry, rw, rh] = REGION[name], w = rw * SS, h = rh * SS, hit = new Array(w * h).fill(null);
-    const depth = raster(body, w, h, p => { const [u, v, d] = view(p); return [u * w, v * h, d]; }, (i, t) => { hit[i] = t.cls; });
+    const depth = raster(outside, w, h, p => { const [u, v, d] = view(p); return [u * w, v * h, d]; }, (i, t) => { hit[i] = t.cls; });
     const cells = [];
     for (let y = 0; y < rh; y++) for (let x = 0; x < rw; x++) {
       const votes = {}; let line = 0, n = 0;

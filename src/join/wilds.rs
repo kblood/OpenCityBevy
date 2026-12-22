@@ -10,7 +10,7 @@ use crate::{
 };
 use bevy::{mesh::MeshTag, prelude::*};
 use oc_contract::{Clock, Phase, Town, View};
-use oc_sky::wants::{Beacons, Light};
+use oc_sky::wants::{Beacons, Beam, Beams, Light};
 use oc_wilds::{
     lamps,
     pieces::{self, Piece},
@@ -43,17 +43,11 @@ fn beacons(mut beacons: ResMut<Beacons>) {
     beacons.0.extend(PLACES.iter().flat_map(|p| &p.beacons));
 }
 
-/// From afar the lighthouse flashes.
-fn turn_light(clock: Res<Clock>, mut beacons: ResMut<Beacons>, mut on: Local<bool>) {
-    let now = lamps::flashes(clock.seconds);
-    if now != *on {
-        *on = now;
-        if now {
-            beacons.0.push((LIGHT, 0xfff2c4));
-        } else {
-            beacons.0.retain(|b| b.0 != LIGHT);
-        }
-    }
+/// The two beams of the lighthouse go round; whoever they point at sees it flash.
+fn turn_light(clock: Res<Clock>, mut beams: ResMut<Beams>) {
+    let beam = |way| Beam { at: LIGHT, glass: lamps::GLASS, way, long: lamps::BEAM, colour: 0xfff2c4 };
+    beams.0.retain(|b| b.at != LIGHT);
+    beams.0.extend(lamps::beams(clock.seconds).map(beam));
 }
 
 /// On a piece of the country: from where to where it is seen.
@@ -348,7 +342,7 @@ mod tests {
             ("bunk", &[(128.0, -915.0), (150.0, -935.0), (150.0, -948.5)], 0.0),
             ("light", &[(1022.0, -640.0), (1046.0, -640.0), (1094.0, -639.5)], 2.6),
             ("house", &[(944.0, 769.0), (944.0, 759.5), (985.0, 759.5), (1010.0, 760.0), (1053.0, 768.6)], 1.6),
-            ("wreck", &[(844.2, -782.4), (847.0, -786.0), (842.0, -790.0)], 1.0),
+            ("wreck", &[(852.0, -778.0), (844.2, -782.4), (847.0, -786.0), (842.0, -790.0)], 1.0),
         ];
         let mut wrong = Vec::new();
         for (what, way, height) in ways {
@@ -358,6 +352,11 @@ mod tests {
                 other => wrong.push(format!("{what}: {other:?}, not {height}")),
             }
         }
+        // And out of the wreck again, the same way, down to the beach.
+        let there = [v(852.0, -778.0), v(844.2, -782.4), v(847.0, -786.0), v(842.0, -790.0)];
+        let and_back: Vec<Vec2> = there.iter().chain(there.iter().rev()).copied().collect();
+        let end = walk(&world, &and_back);
+        assert!(matches!(end, Ok(y) if y < 0.0), "out of the wreck: {end:?}");
         assert!(wrong.is_empty(), "{wrong:#?}");
     }
 

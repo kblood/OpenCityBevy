@@ -284,4 +284,16 @@ mod tests {
         app.update();
         assert_eq!(app.world().resource::<hideouts::Lamps>().0, vec![theirs, theirs]);
     }
+
+    #[test]
+    fn torches_at_night_do_not_make_the_lamps_more_and_more() {
+        let lamp = Lamp { at: Vec3::ONE, reach: 9.0, colour: 0xffffff };
+        let mut app = App::new();
+        app.init_resource::<hideouts::Lamps>().insert_resource(Lamps(vec![lamp]));
+        let torches = |mut all: ResMut<hideouts::Lamps>| super::super::tactics::shine(&mut all.0, [Vec3::X, Vec3::Z].into_iter());
+        app.add_systems(Update, (lamps, torches).chain());
+        (0..9).for_each(|_| app.update());
+        let all = &app.world().resource::<hideouts::Lamps>().0;
+        assert_eq!(all.iter().map(|l| l.at).collect::<Vec<_>>(), [Vec3::X, Vec3::Z, Vec3::ONE]);
+    }
 }
