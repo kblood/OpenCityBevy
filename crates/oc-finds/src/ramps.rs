@@ -35,7 +35,8 @@ const fn r(name: &'static str, x: f32, z: f32, way: u8, high: f32, pays: i64) ->
 
 /// The save keeps them by their number: add new ones at the end only.
 pub const RAMPS: [Ramp; 15] = [
-    r("The Front Door", -3.0, -623.0, 0, 2.0, 200),
+    // Across the road to the wetland, from its west side.
+    r("The Front Door", -12.0, -627.0, 2, 2.0, 200),
     r("Back Garden", -398.0, -621.0, 0, 2.0, 200),
     r("Alder Hop", -200.5, -324.0, 0, 2.0, 250),
     r("Out of the Park", 502.0, -224.0, 1, 1.8, 250),

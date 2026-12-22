@@ -4,13 +4,13 @@ use crate::{
     land::{self, clear},
     people::{BOATS, LOCALS},
     pieces::{NEAR, pieces},
-    places::{LIGHT, STAIRS},
+    places::{self, LIGHT, PLACES, STAIRS},
     plants::{self, MANGROVES},
-    shape::Shape,
+    shape::{Look, Shape},
     spots::{self, Kind, SPOTS},
 };
 use glam::{Vec2, Vec3};
-use oc_city::outland::{CHANNELS, ISLES, PIERS, ROAD, nearest_on};
+use oc_city::outland::{CAMP, CHANNELS, ISLES, PIERS, ROAD, SEA, nearest_on};
 
 #[test]
 fn every_piece_is_cheap_and_has_its_step() {
@@ -300,5 +300,40 @@ mod plugin {
         assert_eq!(game.press(STAIRS.head), "E  DOWN THE STAIRS");
         assert_eq!(game.heard().went, [STAIRS.head, STAIRS.foot]);
         assert_eq!(game.press(Vec3::ZERO), "");
+    }
+}
+
+#[test]
+fn no_strip_of_grass_runs_through_the_camps_yard() {
+    let roads = land::roads();
+    let faces = roads.iter().flat_map(|s| &s.faces).filter(|f| f.corners.iter().all(|c| CAMP.ring(flat(*c)) < 0.6));
+    let looks: Vec<Look> = faces.map(|f| f.look).collect();
+    assert!(looks.len() > 3 && looks.iter().all(|l| *l == Look::Earth), "{looks:?}");
+}
+
+#[test]
+fn every_bulb_hangs_from_a_roof() {
+    let world = oc_city::collide::World::from_boxes(places::solids().collect());
+    let cords: Vec<_> = PLACES.iter().flat_map(|p| &p.shape.bricks).filter(|b| b.size.x == places::CORD).collect();
+    assert_eq!(cords.len(), 7);
+    for c in cords {
+        let foot = c.at - Vec3::Y * c.size.y / 2.0;
+        let roof = world.sweep(foot, Vec3::Y, 8.0, 0.0);
+        assert!((roof - c.size.y).abs() < 0.1, "the cord at {foot} is {} m long, the roof {roof} m up", c.size.y);
+    }
+}
+
+/// The shader lights nothing more than 6 m below a bulb. Where the light still shows, that would be a hard edge on a beach.
+#[test]
+fn the_islands_lamps_light_their_beaches_without_an_edge() {
+    let shown = |l: &&glam::Vec4| l.truncate() != LIGHT && ISLES.iter().any(|i| i.ring(flat(l.truncate())) < 1.0);
+    let lamps: Vec<_> = LAMPS.iter().filter(shown).collect();
+    assert!(lamps.len() > 5);
+    for l in lamps {
+        for k in 0..32 * 12 {
+            let far = l.w * (k / 32 + 1) as f32 / 13.0;
+            let p = flat(l.truncate()) + Vec2::from_angle((k % 32) as f32 * std::f32::consts::TAU / 32.0) * far;
+            assert!(ground(p) < SEA || l.y - ground(p) < 6.0, "the light of the lamp at {l} ends at {p}");
+        }
     }
 }
