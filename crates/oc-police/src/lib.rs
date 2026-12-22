@@ -34,6 +34,11 @@ pub fn right(yaw: f32) -> Vec2 {
 pub fn yaw_of(way: Vec2) -> f32 {
     way.x.atan2(way.y)
 }
+/// Out at sea or in the park's lake.
+pub fn over_water(p: Vec2) -> bool {
+    let (middle, half) = oc_city::collide::LAKE;
+    p.x > oc_city::collide::QUAY || ((p - middle) / half).length() < 1.0
+}
 /// The same angle between minus pi and pi.
 pub fn wrap(angle: f32) -> f32 {
     angle.sin().atan2(angle.cos())

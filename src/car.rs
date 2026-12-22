@@ -4,7 +4,10 @@
 //! automatic gearbox on the engine's torque curve, and a kinematic blend at walking pace so a parked car stands still.
 //! Height, pitch and roll come from the ground under the four wheels plus a body lean that is only for show.
 
-use crate::collide::{Contact, Plan, World, rects, stay_in_world};
+use crate::{
+    collide::{Contact, Plan, World, rects, stay_in_world},
+    ride::BikeParts,
+};
 use bevy::{
     math::{EulerRot, Quat, Vec2, Vec3},
     prelude::Component,
@@ -72,6 +75,9 @@ pub struct Model {
     pub tuning: Tuning,
     /// Triangle corners: position, normal, uv.
     pub vertices: Vec<[f32; 8]>,
+    /// It has two wheels.
+    #[serde(skip)]
+    pub bike: Option<BikeParts>,
 }
 
 impl Model {
@@ -120,7 +126,7 @@ pub struct Car {
     /// World velocity in the ground plane (x, z).
     pub velocity: Vec2,
     pub yaw_rate: f32,
-    fall: f32,
+    pub(crate) fall: f32,
     /// Front wheel angle, positive to the left.
     pub steer: f32,
     /// 0 is reverse, 1.. forward.

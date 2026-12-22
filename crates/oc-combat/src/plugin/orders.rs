@@ -223,7 +223,13 @@ pub fn player(
         p.walk.face = Some(s.face);
         p.walk.jump = false;
     }
-    let view_of = |c: &Cover| CoverView { normal: c.wall.normal, low: !c.wall.tall, out: c.out };
+    let view_of = |c: &Cover| CoverView {
+        normal: c.wall.normal,
+        low: !c.wall.tall,
+        out: c.out,
+        towards: c.towards(),
+        round: matches!(c.peek, Some(cover::Peek::Side(..))),
+    };
     in_cover.set_if_neq(InCover(f.cover.as_ref().map(view_of)));
 
     // Shooting: the gun comes up first, and a press is not lost meanwhile.

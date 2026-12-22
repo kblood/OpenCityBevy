@@ -315,6 +315,22 @@ pub fn things(
     }
 }
 
+/// Who leans out of a car window with a gun.
+pub fn car_aims(
+    mut commands: Commands,
+    aims: Query<(Entity, &combat::CarAim), Changed<combat::CarAim>>,
+    mut done: RemovedComponents<combat::CarAim>,
+) {
+    for e in done.read() {
+        if let Ok(mut e) = commands.get_entity(e) {
+            e.try_remove::<figures::CarAim>();
+        }
+    }
+    for (e, a) in &aims {
+        commands.entity(e).try_insert(figures::CarAim { from: a.from, way: a.way });
+    }
+}
+
 pub fn wields(mut commands: Commands, armed: Query<(Entity, &combat::Wields), Changed<combat::Wields>>) {
     for (e, w) in &armed {
         commands.entity(e).try_insert((figures::Wields(w.0), sound::Wields(w.0)));
@@ -322,12 +338,6 @@ pub fn wields(mut commands: Commands, armed: Query<(Entity, &combat::Wields), Ch
 }
 
 // ---- sound and words ----------------------------------------------------------------------------------------------------
-
-pub fn rotors(mut commands: Commands, new: Query<Entity, Added<police::Helicopter>>) {
-    for e in &new {
-        commands.entity(e).try_insert(sound::Hum { sound: "rotor", volume: 1.0, pitch: 1.0 });
-    }
-}
 
 pub fn thunder(mut flash: MessageReader<sky::Lightning>, mut tell: MessageWriter<sound::Lightning>) {
     for l in flash.read() {

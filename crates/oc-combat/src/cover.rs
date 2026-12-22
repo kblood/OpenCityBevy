@@ -159,6 +159,11 @@ fn yaw_of(v: Vec2) -> f32 {
 }
 
 impl Cover {
+    /// The way along the wall they look out, or went last.
+    pub fn towards(&self) -> Vec2 {
+        self.wall.along() * self.side
+    }
+
     pub fn enter(wall: Wall, feet: Vec3, now: f64) -> Self {
         Cover {
             wall,
