@@ -49,6 +49,7 @@ pub mod tally;
 pub mod taxi;
 pub mod transit;
 pub mod tuned;
+pub mod turf;
 pub mod voices;
 pub mod wardrobe;
 pub mod water;
@@ -79,6 +80,7 @@ impl Plugin for JoinPlugin {
         app.add_plugins(gators::GatorsJoin);
         app.add_plugins(sealife::SealifeJoin);
         app.add_plugins(plenty::PlentyJoin);
+        app.add_plugins(turf::TurfJoin);
         app.add_plugins((water::WaterJoin, army::ArmyJoin, bay::BayJoin))
             .insert_resource(chart::chart())
             .insert_resource(saves::Slots(self.saves.clone()))

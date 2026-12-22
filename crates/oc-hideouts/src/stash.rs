@@ -4,6 +4,7 @@ use crate::{
     dice::Dice,
     groups::GROUPS,
     layout::{Layout, What},
+    turf::Streets,
 };
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
@@ -49,6 +50,7 @@ pub struct Ledger {
     /// How much each group wants the player, in the order of [`GROUPS`].
     pub grudges: [f32; 3],
     pub day: u32,
+    pub streets: Streets,
 }
 
 /// What a visit was like, told when the player is out again.

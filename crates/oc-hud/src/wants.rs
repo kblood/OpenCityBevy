@@ -167,6 +167,18 @@ pub struct MapLine {
 }
 pub const MOST_LINES: usize = 12;
 
+/// Ground that belongs to somebody, tinted on both maps, such as the streets that a group holds. Whoever knows it writes it.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct MapGrounds(pub Vec<MapGround>);
+#[derive(Clone, Debug)]
+pub struct MapGround {
+    /// `Quay Corner: The Tide`, shown on the big map when the player points at it.
+    pub name: String,
+    pub at: Vec2,
+    pub radius: f32,
+    pub ink: [u8; 3],
+}
+
 /// The player swims. **Core** writes it; other tips fit then.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Swims(pub bool);

@@ -164,3 +164,26 @@ fn nobody_builds_jumps_or_walks_on_the_grounds_of_the_stable() {
     }
     assert!(oc_finds::ramps::RAMPS.iter().all(|r| !there(r.lip)));
 }
+
+/// The painted walls of the street groups, and those who stand before them.
+#[test]
+fn the_street_groups_have_their_corners_to_themselves() {
+    let (others, ours, everybody) = (others(), ours(), everybody());
+    let stops: Vec<Vec2> = lines::Place::all().flat_map(|q| (0..5).flat_map(move |n| [q.stop().queue(n), q.stop().off(n)])).collect();
+    for c in &oc_hideouts::turf::CORNERS {
+        for b in c.wall_blocks() {
+            let (way, half) = (Vec2::new(b.yaw.sin(), b.yaw.cos()), flat(b.size) / 2.0);
+            let hit =
+                |w: &World| w.rect_contact(flat(b.centre), way, half, b.centre.y - b.size.y / 2.0, b.centre.y + b.size.y / 2.0).is_some();
+            assert!(!hit(&others) && !hit(&ours), "{} is built into something", c.id);
+        }
+        for s in oc_hideouts::turf::SPOTS {
+            let p = flat(c.place(s.x, s.y));
+            let room = |w: &World| w.slide(p, 0.3, 0.35, 1.76).0.distance(p) < 0.01;
+            assert!(room(&others) && room(&ours), "{}: something stands at {p}", c.id);
+            let near = everybody.iter().find(|e| e.1.distance(p) < 1.2);
+            assert!(near.is_none(), "{}: {near:?} is at {p}", c.id);
+            assert!(stops.iter().all(|q| q.distance(p) > 1.2), "{}: somebody waits for a bus at {p}", c.id);
+        }
+    }
+}
