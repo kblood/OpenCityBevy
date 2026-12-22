@@ -2,7 +2,7 @@ use crate::{
     crowd::{Crowd, Seen},
     lights::{Car, Lamp, may_cross, own_cycle},
     mind::*,
-    population::{Eye, FULL, Piles, Population, wanted},
+    population::{Eye, FULL, LEVELS, Piles, Population, wanted},
     streets::*,
     temper::*,
     trouble::{AIMED, BLOCK, IMPACT, MOST, SHOT, Trouble},
@@ -698,6 +698,39 @@ fn people_come_and_go_unseen() {
         s.now += 0.5;
     }
     assert!(s.crowd.minds.len() < full * 3 / 4, "{} at night, {full} by day", s.crowd.minds.len());
+}
+
+/// A lower quality takes people away behind the player's back only, and a higher one brings them the same way.
+#[test]
+fn the_quality_changes_the_crowd_unseen() {
+    let mut s = Sim::new();
+    s.player = Player { at: Vec2::new(70.0, 8.5), on_foot: true, ..s.player };
+    let eye = Eye { at: Vec3::new(66.0, 2.0, 8.5), forward: Vec3::X };
+    let mut population = Population::new(5);
+    let mut run = |s: &mut Sim, full: f32, steps: u32, dt: f64, watched: bool| {
+        population.full = full;
+        for _ in 0..steps {
+            let before: Vec<(Id, Vec2, f32)> = s.crowd.minds.iter().map(|m| (m.id, m.at, m.y)).collect();
+            let scene =
+                Scene { now: s.now, hour: 12.0, rain: 0.0, solids: &s.solids, cars: &[], others: &[], player: s.player, lamps: &[] };
+            for b in population.step(&mut s.crowd, &scene, &s.streets, &eye) {
+                assert!(!watched || eye.misses(&s.solids, b.at, b.y), "{b:?} comes in sight");
+                let id = s.now.to_bits() ^ u64::from(b.seed);
+                s.crowd.add(Mind::new(id, b.seed, b.criminal, b.at, b.y, b.link, s.now));
+            }
+            for (id, at, y) in before {
+                let far = at.distance(s.player.at) > 40.0;
+                assert!(s.crowd.has(id) || far && eye.misses(&s.solids, at, y), "somebody at {at} goes in sight");
+            }
+            s.now += dt;
+        }
+        s.crowd.minds.iter().filter(|m| !m.criminal).count()
+    };
+    let usual = run(&mut s, FULL, 60, 1.0 / 30.0, false);
+    let low = run(&mut s, LEVELS[0], 60, 0.5, true);
+    let high = run(&mut s, LEVELS[2], 120, 0.5, true);
+    note(format!("{usual} people, {low} in low and {high} in high quality"));
+    assert!(usual > 75 && low as f32 <= LEVELS[0] * 1.1 + 1.0 && low > 40 && high > usual, "{usual}, {low}, {high}");
 }
 
 /// Newcomers appear outside of a fight, there are fewer of them, and the street fills again bit by bit.

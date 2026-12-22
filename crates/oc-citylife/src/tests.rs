@@ -1,7 +1,7 @@
 //! The plain rules: hours, the game of volleyball, the wheel, and that everything stands where it may.
 
 use crate::{
-    crowd::{AT_ONE, CAP, Eye, LOOK, Progress, clear, shares, steer},
+    crowd::{AT_ONE, CAP, Eye, LEVELS, LOOK, Progress, clear, shares, steer},
     fireworks::{self, CLIMB, RACK, shell},
     hours::{Days, When, wet},
     places::*,
@@ -128,11 +128,14 @@ fn a_shower_does_not_send_everybody_to_and_fro() {
 #[test]
 fn the_cap_holds_and_the_nearest_place_comes_first() {
     let mut asks = [(0, 50.0, 23), (1, 10.0, 15), (2, 80.0, 5)];
-    let got: Vec<_> = shares(&mut asks).collect();
+    let got: Vec<_> = shares(&mut asks, (CAP, AT_ONE)).collect();
     assert_eq!(got, [(1, 15), (0, 15), (2, 0)]);
     let mut one = [(7, 0.0, 99)];
-    assert_eq!(shares(&mut one).collect::<Vec<_>>(), [(7, AT_ONE)]);
-    const { assert!(AT_ONE <= CAP) };
+    assert_eq!(shares(&mut one, (CAP, AT_ONE)).collect::<Vec<_>>(), [(7, AT_ONE)]);
+    // The far place gets what is left, also of a lower quality.
+    let few: usize = shares(&mut asks, LEVELS[0]).map(|s| s.1).sum();
+    assert_eq!((few, LEVELS[1]), (LEVELS[0].0, (CAP, AT_ONE)));
+    assert!(LEVELS.iter().all(|l| l.1 <= l.0) && LEVELS.is_sorted());
 }
 
 #[test]

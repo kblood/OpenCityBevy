@@ -195,7 +195,7 @@ fn the_whole_city_has_one_cap_and_the_club_dances() {
     let mut g = Game::new(Vec2::new(557.0, -20.0), 1, 22.0);
     g.app.insert_resource(View { eye: Vec3::new(557.0, 2.0, -18.0), forward: Vec3::NEG_Z });
     g.run(3.0);
-    assert_eq!(g.count(), CAP);
+    assert_eq!(g.count(), crowd::CAP);
     let world = g.app.world_mut();
     assert!(world.query::<&Posture>().iter(world).count() >= 8);
     assert_eq!(world.query::<&Music>().iter(world).count(), 1);
@@ -207,6 +207,23 @@ fn the_whole_city_has_one_cap_and_the_club_dances() {
     assert_eq!(g.count(), 0);
     let world = g.app.world_mut();
     assert_eq!(world.query::<&Music>().iter(world).count() + world.query::<&show::HeldBy>().iter(world).count(), 0);
+}
+
+#[test]
+fn a_low_quality_has_smaller_crowds() {
+    let mut g = Game::new(Vec2::new(557.0, -20.0), 1, 22.0);
+    g.app.insert_resource(Plenty(0));
+    g.app.insert_resource(View { eye: Vec3::new(557.0, 2.0, -18.0), forward: Vec3::NEG_Z });
+    g.run(3.0);
+    assert_eq!(g.count(), crowd::LEVELS[0].0);
+    // Set while the beach is full: those too many leave one after another.
+    let mut g = Game::new(Vec2::new(636.0, -230.0), 0, 12.0);
+    g.run(3.0);
+    g.app.insert_resource(Plenty(0));
+    g.run(1.0);
+    assert!(g.count() > crowd::LEVELS[0].1, "all at once");
+    g.run(60.0);
+    assert_eq!(g.count(), crowd::LEVELS[0].1);
 }
 
 #[test]

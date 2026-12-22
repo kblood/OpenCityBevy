@@ -510,6 +510,39 @@ fn cars_stand_at_the_kerb_and_complain_when_broken_into() {
 }
 
 #[test]
+fn parked_cars_follow_the_quality_where_nobody_looks() {
+    let me = Vec2::new(130.0, 122.0);
+    let mut g = Game::new("kerbs-by-quality", me);
+    g.res_mut::<ParkCars>().0 = true;
+    let view = View { eye: Vec3::new(me.x, 2.0, me.y), forward: Vec3::X };
+    g.app.insert_resource(view);
+    g.run(6.0);
+    let list = |g: &mut Game| {
+        let q = |q: Query<(&parked::Parked, &Body)>| q.iter().map(|(p, b)| (p.slot, b.at)).collect::<Vec<_>>();
+        g.app.world_mut().run_system_once(q).unwrap()
+    };
+    let seen = |at: Vec3| (at - view.eye).normalize().dot(Vec3::X) > 0.45;
+    let usual = list(&mut g);
+    // Lower: the ones he sees stay, and so do those near him; of the others about half.
+    g.app.insert_resource(Plenty(0));
+    g.run(40.0);
+    let low = list(&mut g);
+    let left = |c: &&(usize, Vec3)| low.iter().any(|l| l.0 == c.0);
+    assert!(usual.iter().filter(|c| seen(c.1) || flat(c.1).distance(me) < 40.0).all(|c| left(&c)));
+    assert!(low.len() + 8 < usual.len() && low.iter().all(|l| usual.contains(l)), "{} of {}", low.len(), usual.len());
+    // Higher again, and he looks the other way: the same cars come back, but for those he would see coming.
+    g.app.insert_resource(View { forward: Vec3::NEG_X, ..view });
+    g.app.insert_resource(Plenty(1));
+    g.run(10.0);
+    let back = list(&mut g);
+    assert!(back.iter().all(|b| low.contains(b) || (b.1 - view.eye).normalize().x > -0.45), "a car comes before his eyes");
+    assert!(back.iter().all(|b| usual.iter().any(|u| u.0 == b.0)));
+    g.app.insert_resource(view);
+    g.run(10.0);
+    assert!(list(&mut g).len() + 2 >= usual.len());
+}
+
+#[test]
 fn a_shop_of_his_own_pays_every_day_and_is_robbed_when_he_is_away() {
     use Action::*;
     let mut g = Game::new("shop", counter_of("barber"));

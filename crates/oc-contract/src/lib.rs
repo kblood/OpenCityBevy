@@ -59,6 +59,23 @@ pub struct Weather {
     pub wind: Vec2,
 }
 
+/// How full the city may be: 0 low, 1 middle, 2 high. Core copies the quality from the settings, and it can change at any time.
+/// Whoever fills the streets, the sky or the sea keeps to it, and lets the ones too many go where nobody looks. People of missions
+/// and side stories, police, rescuers and soldiers are never fewer.
+#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Plenty(pub u8);
+impl Default for Plenty {
+    fn default() -> Plenty {
+        Plenty(1)
+    }
+}
+impl Plenty {
+    /// The one for this level, of low, middle and high.
+    pub fn of<T: Copy>(self, each: [T; 3]) -> T {
+        each[self.0.min(2) as usize]
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Action {
     EnterCar,

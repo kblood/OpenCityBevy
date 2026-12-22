@@ -1906,7 +1906,22 @@ impl Street {
             .map(|c| c.id)
             .collect()
     }
+
+    /// Up to `spare` cars to clear away because there should be fewer now, the farthest first. None that is near, and none that
+    /// somebody has asked to wait.
+    pub fn thin(&self, near: Vec2, spare: usize, may_go: &dyn Fn(&Car) -> bool) -> Vec<u32> {
+        if spare == 0 {
+            return vec![];
+        }
+        let mut far: Vec<(f32, &Car)> = self.cars.iter().map(|c| (c.at.distance(near), c)).collect();
+        far.retain(|(distance, c)| *distance > THIN_FROM && c.halt_until <= self.now);
+        far.sort_by(|a, b| b.0.total_cmp(&a.0));
+        far.into_iter().map(|f| f.1).filter(|c| may_go(c)).take(spare).map(|c| c.id).collect()
+    }
 }
+
+/// Nobody notices from so far on that a car is missing round the corner.
+const THIN_FROM: f32 = 40.0;
 
 /// Waiting longer than this at an open light or a sign earns a gap from the others.
 const PATIENCE: f32 = 20.0;

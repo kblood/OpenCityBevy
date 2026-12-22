@@ -162,13 +162,15 @@ impl Flock {
 #[derive(Clone, Debug)]
 pub struct Birds {
     pub flocks: Vec<Flock>,
+    /// For a weak machine: one flock of each kind.
+    pub few: bool,
     luck: Luck,
     tick: u32,
 }
 
 impl Birds {
     pub fn new(seed: u64) -> Birds {
-        Birds { flocks: Vec::new(), luck: Luck(seed), tick: 0 }
+        Birds { flocks: Vec::new(), few: false, luck: Luck(seed), tick: 0 }
     }
 
     pub fn all(&self) -> impl Iterator<Item = &Creature> {
@@ -188,6 +190,7 @@ impl Birds {
                 Kind::Pigeon if s.rain > 0.6 || s.night() => 1,
                 Kind::Gull if s.night() => 1,
                 Kind::Gull | Kind::Pelican if s.rain > 0.8 => 0,
+                _ if self.few => 1,
                 _ => h.flocks,
             };
             // Who comes to the harbour finds the pelicans there already.

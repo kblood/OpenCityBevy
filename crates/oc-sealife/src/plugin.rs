@@ -143,6 +143,7 @@ struct World<'w> {
     weather: Option<Res<'w, Weather>>,
     swell: Res<'w, Swell>,
     feeding: Res<'w, Feeding>,
+    plenty: Option<Res<'w, Plenty>>,
 }
 impl World<'_> {
     fn sensed<T>(&self, kept: &Kept, then: impl FnOnce(&Senses) -> T) -> T {
@@ -263,6 +264,7 @@ fn think(
     let (life, tasks, told) = (&mut sea.life, &mut sea.tasks, &mut sea.told);
     let stands = |p: &Post| p.entity.and_then(|e| bodies.get(e).ok()).filter(|_| !p.away).map(|b| b.at);
     let (falk, halm) = (stands(&sea.falk), stands(&sea.halm));
+    life.roam.most = world.plenty.as_deref().copied().unwrap_or_default().of(crate::roam::LEVELS);
     sea.offered = world.sensed(&sea.kept, |s| {
         tasks.step(s, life, dt, told);
         life.advance(s, dt, told);
