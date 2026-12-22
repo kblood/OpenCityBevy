@@ -45,6 +45,7 @@ pub mod tally;
 pub mod taxi;
 pub mod transit;
 pub mod tuned;
+pub mod voices;
 pub mod wardrobe;
 pub mod water;
 pub mod wildlife;
@@ -155,5 +156,6 @@ impl Plugin for JoinPlugin {
         app.add_plugins(hunting::HuntingJoin);
         app.add_plugins(zoo::ZooJoin);
         app.add_plugins(taxi::TaxiJoin);
+        app.add_plugins(voices::VoicesJoin);
     }
 }
