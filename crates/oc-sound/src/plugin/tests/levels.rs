@@ -1,6 +1,7 @@
 //! How loud things really are: scenes through the whole plugin and the real desk, measured and never played.
 
 use super::*;
+use crate::radio::Station;
 use std::{f32::consts::TAU, path::Path, sync::OnceLock};
 
 /// Six blocks of the desk.
@@ -215,8 +216,9 @@ fn own_steps_are_just_heard_in_a_quiet_street_and_drown_in_traffic() {
     assert!(busy < -3.0 && busy_run < 1.0, "{busy} walking, {busy_run} running in traffic");
 }
 
-/// A radio in a parked car whose songs are one steady tone, so that every change of level is the radio's own doing.
-fn radio(wall: impl Fn(&Station) -> f64, seconds: f32, news: Option<&str>) -> (Wave, f32, f64) {
+/// A radio in a parked car whose songs are one steady tone, so that every change of level is the radio's own doing. The host is a
+/// second tone, and the music under the words a soft one.
+fn listen(wall: impl Fn(&Station) -> f64, seconds: f32, news: Option<&str>) -> (Wave, f32, f64) {
     let (mut booth, me) = Booth::new(12.0, |v| (v.city, v.vehicles) = (0.0, 0.0));
     let car = booth.game.car("mote_hatch", HERE);
     booth.game.enter(me, car);
@@ -224,23 +226,23 @@ fn radio(wall: impl Fn(&Station) -> f64, seconds: f32, news: Option<&str>) -> (W
     let name = booth.game.0.world().resource::<RadioNow>().station.clone();
     let station = radio::stations().into_iter().find(|s| s.name == name).unwrap();
     let start = wall(&station);
-    let tone = (0..8000 * 125).map(|i| (TAU * (i as f32 * 0.0625).fract()).sin() * 0.3);
-    let tone = Arc::new(Clip::new(tone, 1, 8000));
+    let tone = |loud: f32, seconds: usize| {
+        let wave = (0..8000 * seconds).map(move |i| (TAU * (i as f32 * 0.0625).fract()).sin() * loud);
+        Arc::new(Clip::new(wave, 1, 8000))
+    };
+    let (song, bed) = (tone(0.3, 125), tone(0.08, 16));
+    // The strip of a host is read at its own rate.
+    let strip = (0..hosts::rate() as usize * 260).map(|i| (TAU * (i as f32 * 0.02).fract()).sin() * 0.3);
+    let strip = Arc::new(Clip::new(strip, 1, hosts::rate()));
     let next = station.on_air(start + station.on_air(start).left + 0.01);
-    let talk = next.line.map(|_| {
-        let words = station.words(&next, 12.0, radio::sky(0.0, 0.0, 0.0));
-        let clip = Arc::new(Clip::new(synth::talk(&words, radio::hash(&station.id)), 1, synth::RATE));
-        (format!("talk/{}/{}", station.id, next.part), clip)
-    });
     let feed = |game: &mut Game, t: f32| {
         let mut studio = game.0.world_mut().resource_mut::<Studio>();
         studio.wall = Some(start + t as f64);
         for track in &station.tracks {
-            studio.bank.put(&format!("radio/{}", track.file), tone.clone());
+            studio.bank.put(&format!("radio/{}", track.file), song.clone());
         }
-        if let Some((key, clip)) = &talk {
-            studio.bank.put(key, clip.clone());
-        }
+        studio.bank.put(&format!("radio/{}", station.bed), bed.clone());
+        studio.bank.put(&format!("radio/{}", hosts::host(&station.id).unwrap().file), strip.clone());
     };
     // The hiss of tuning in.
     booth.run(2.0, |game, _| feed(game, 0.0));
@@ -259,9 +261,8 @@ fn radio(wall: impl Fn(&Station) -> f64, seconds: f32, news: Option<&str>) -> (W
 
 #[test]
 fn news_only_duck_the_music_and_only_while_they_are_shown() {
-    let calm =
-        |s: &Station| (0..9000).map(|i| 1.798e9 + i as f64).find(|t| s.on_air(*t).line.is_none() && s.on_air(*t).left > 60.0).unwrap();
-    let (wave, shown, _) = radio(calm, 12.0, Some("The diner got a letter today."));
+    let calm = |s: &Station| (0..9000).map(|i| 1.798e9 + i as f64).find(|t| !s.on_air(*t).talk && s.on_air(*t).left > 60.0).unwrap();
+    let (wave, shown, _) = listen(calm, 12.0, Some("The diner got a letter today."));
     let levels = level(&wave);
     let at = |t: f32| levels[(t * 100.0) as usize];
     let normal = at(shown - 0.3);
@@ -274,23 +275,28 @@ fn news_only_duck_the_music_and_only_while_they_are_shown() {
 }
 
 #[test]
-fn the_next_song_starts_when_the_host_has_spoken() {
+fn the_host_speaks_over_soft_music_and_then_the_next_song_starts() {
     // Three seconds before the end of a song.
     let end = |s: &Station| {
-        let now = (0..9000).map(|i| 1.798e9 + i as f64).find(|t| s.on_air(*t).line.is_none() && s.on_air(*t).left > 5.0).unwrap();
+        let now = (0..9000).map(|i| 1.798e9 + i as f64).find(|t| !s.on_air(*t).talk && s.on_air(*t).left > 5.0).unwrap();
         now + s.on_air(now).left - 3.0
     };
-    let (wave, shown, pause) = radio(end, 16.0, None);
-    assert!((3.0..11.0).contains(&pause) && (3.5..5.0).contains(&shown), "{pause} {shown}");
+    let (wave, shown, pause) = listen(end, 22.0, None);
+    // The first words come a second into the break.
+    assert!((14.0..16.0).contains(&pause) && (3.7..4.4).contains(&shown), "{pause} {shown}");
     let levels = level(&wave);
-    let song = levels[100];
+    let (song, over) = (levels[100], 3.0 + pause as f32);
+    let part = |from: f32, to: f32| &levels[(from * 100.0) as usize..(to * 100.0) as usize];
     let (mut silent, mut longest) = (0, 0);
-    for l in &levels[..((3.0 + pause as f32 + 2.0) * 100.0) as usize] {
-        silent = if *l < -65.0 { silent + 1 } else { 0 };
+    for l in part(0.2, over + 2.0) {
+        silent = if *l < song - 25.0 { silent + 1 } else { 0 };
         longest = longest.max(silent);
     }
-    assert!(longest < 90, "{longest} hundredths of a second without a sound");
-    let next = levels[((3.0 + pause as f32 + 0.6) * 100.0) as usize];
+    assert!(longest < 20, "{longest} hundredths of a second with next to nothing");
+    // The host is as loud as the songs, and is heard for a good part of the break.
+    let spoken = part(3.7, over).iter().filter(|l| (**l - song).abs() < 3.0).count() as f32 / 100.0;
+    assert!(spoken > pause as f32 * 0.4, "{spoken} s of words");
+    let next = levels[((over + 0.7) * 100.0) as usize];
     assert!((next - song).abs() < 0.5, "the next song: {next} dB, the last: {song} dB");
 }
 

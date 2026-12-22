@@ -622,6 +622,10 @@ mod tests {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/sound");
         let mut wanted: HashSet<String> = SOUNDS.iter().flat_map(|s| s.files()).collect();
         wanted.extend(crate::radio::stations().iter().flat_map(|s| s.tracks.iter().map(|t| format!("radio/{}", t.file))));
+        for s in crate::radio::stations() {
+            let host = crate::hosts::host(&s.id).unwrap();
+            wanted.extend([format!("radio/{}", s.bed), format!("radio/{}", host.file)]);
+        }
         let voices: serde_json::Value = serde_json::from_str(include_str!("../../../assets/sound/voices/lines.json")).unwrap();
         let strips = voices["voices"].as_array().unwrap().iter().flat_map(|v| v["strips"].as_array().unwrap());
         wanted.extend(strips.map(|s| s["file"].as_str().unwrap().to_string()));

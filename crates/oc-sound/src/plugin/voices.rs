@@ -131,7 +131,7 @@ impl Cabinet {
 }
 
 /// One line of a strip. The silence that stands in for every file in a muted game is not cut.
-fn cut(long: &Arc<Clip>, from: usize, frames: usize) -> Arc<Clip> {
+pub(super) fn cut(long: &Arc<Clip>, from: usize, frames: usize) -> Arc<Clip> {
     let end = (from + frames).min(long.samples.len());
     if from + frames / 2 >= end || long.channels != 1 {
         return long.clone();
