@@ -272,8 +272,8 @@ fn mirror_at(foot: vec3<f32>, faces: vec3<f32>, size: vec2<f32>) -> vec4<f32> {
     let way = to / far;
     let high = abs(size.y);
     let water = faces.y > 0.5;
-    // Under the ground, behind the sign, too far or nothing to mirror in: gone.
-    if (eye.y < foot.y + 0.3 || (!water && (dot(faces.xz, way) < 0.05 || look.wet.x < 0.1 || far > STREAK_END))) {
+    // In low quality, under the ground, behind the sign, too far or nothing to mirror in: gone.
+    if (look.beam_dir.w < 0.5 || eye.y < foot.y + 0.3 || (!water && (dot(faces.xz, way) < 0.05 || look.wet.x < 0.1 || far > STREAK_END))) {
         return vec4<f32>(eye - vec3<f32>(0.0, 500.0, 0.0), 1.0);
     }
     let middle = far * high / (high + eye.y - foot.y);

@@ -1,0 +1,39 @@
+{
+  "id": "nine-o-clock",
+  "hour": 21, "music": "score_low",
+  "cast": {
+    "one": { "car": "halden_suv", "paint": "#f0f0ea" },
+    "two": { "car": "halden_suv", "paint": "#f0f0ea" },
+    "three": { "car": "tolvan_box", "paint": "#f0f0ea" },
+    "a": { "seed": 5001, "top": "#f0f0ea" },
+    "b": { "seed": 5002, "top": "#f0f0ea" },
+    "c": { "seed": 5003, "top": "#f0f0ea" },
+    "d": { "seed": 5006, "top": "#f0f0ea" },
+    "heli": { "plane": "kestrel_heli", "paint": "#30343a" }
+  },
+  "shots": [
+    {
+      "seconds": 5.5, "fade": [0.4, 0],
+      "camera": { "from": [588.6, 0.7, 502.4], "to": [587.6, 0.9, 502.8], "look": [566, 1.2, 506.8], "lens": 40 },
+      "act": [
+        { "who": "one", "path": [[528, 507.3], [580, 507.3]], "speed": 15, "stops": true, "lights": true },
+        { "who": "two", "path": [[518, 507.3], [572.4, 507.3]], "speed": 15, "stops": true, "lights": true },
+        { "who": "three", "path": [[506, 507.3], [563.6, 507.3]], "speed": 15, "stops": true, "lights": true },
+        { "who": "heli", "path": [[470, 44, 514], [610, 36, 516]], "speed": 22, "lights": true }
+      ]
+    },
+    {
+      "seconds": 6, "short": true, "fade": [0, 0.6],
+      "camera": { "from": [585.4, 1.1, 526], "to": [585.4, 1.4, 528], "look": [585.6, 1.6, 514], "lens": 40 },
+      "act": [
+        { "who": "one", "at": [580, 507.3], "face": 90, "lights": true },
+        { "who": "two", "at": [589, 507.3], "face": 270, "lights": true },
+        { "who": "a", "path": [[583.4, 511], [583.4, 520.4]], "speed": 1.3, "from": 0.4 },
+        { "who": "b", "path": [[585, 512.6], [585, 522]], "speed": 1.3, "from": 0.2 },
+        { "who": "c", "path": [[586.6, 512.4], [586.8, 521.6]], "speed": 1.3, "from": 0.6 },
+        { "who": "d", "path": [[588, 511], [588, 520]], "speed": 1.3, "from": 0.8 },
+        { "who": "heli", "path": [[646, 36, 470], [604, 28, 500], [556, 32, 545]], "speed": 12, "lights": true }
+      ]
+    }
+  ]
+}

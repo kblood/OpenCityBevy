@@ -20,10 +20,15 @@ shot 03-lifeguard
 place 622 -262 90
 wait 3
 shot 04-towels
-# Close to the water, with the net and the parasols behind the camera.
-place 644 -251 90
+# In the water with them: from the sand their heads are only dots.
+# They swim round a spot at 674 -262, a third of the way every 9 s; from here, breast-deep, all of it is within 12 m.
+place 666 -263 90
 wait 3
 shot 05-swimmers
+wait 9
+shot 05b-swimmers
+wait 9
+shot 05c-swimmers
 costs 6 citylife
 state
 

@@ -12,12 +12,15 @@ wait 3
 near police_saloon 14
 wait 0.3
 tip 9 police_saloon
-wait 8
-gaze police_saloon 0.7
+until lies 3
+wait 6
+near tipped 9
+gaze tipped 0.7
 state
 shot 25-police-car-over
-wait 25
-gaze police_saloon 0.7
+until stands 40
+wait 1
+gaze tipped 0.7
 state
 shot 26-police-car-up-again
 
@@ -25,10 +28,12 @@ shot 26-police-car-up-again
 near police_saloon 14
 wait 0.3
 tip 9 police_saloon
-wait 5
+until lies 3
+wait 2
 stars 2
-wait 5
-gaze police_saloon 0.7
+wait 4
+near tipped 9
+gaze tipped 0.7
 state
 shot 27-police-on-foot
 stars 0

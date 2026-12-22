@@ -60,14 +60,23 @@ tap backspace
 until nomenu 3
 
 # ---- something to talk about, and people who film it
-give pistol 60
+# On a square with many passers-by. The first street has few, and Pell Marchetti stands there behind a shop's wall.
+place 250 256 0
+wait 6
+strike civilian 1 30
+reads 5 somebody films you
 wait 0.5
-fight civilian 2
-wait 3
 shot 11-somebody-films
+# Those who film may stand on any side.
+turn 120
+shot 11-to-the-left
+turn 240
+shot 11-to-the-right
+# By now the police have been called.
 wait 8
 shot 12-later
 stars 0
+place 88.97 93 0
 wait 40
 tap t
 until menu 3

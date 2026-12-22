@@ -112,7 +112,7 @@ pub(super) fn run(
     (mut disk, mut desk, mut ferry): (ResMut<Disk>, ResMut<Desk>, ResMut<Ferry>),
     (mut menu, mut pressed): (ResMut<Menu>, ResMut<Pressed>),
     (mut wallet, mut garaged, mut parts): (ResMut<Wallet>, ResMut<Garaged>, ResMut<SaveParts>),
-    (clock, wanted, town): (Res<Clock>, Res<Wanted>, Res<Town>),
+    (clock, wanted, town, filming): (Res<Clock>, Res<Wanted>, Res<Town>, Option<Res<Filming>>),
     mut player: Query<Living, With<Player>>,
     cars: Query<&Body, With<Vehicle>>,
     mine: Query<Entity, With<Mine>>,
@@ -120,7 +120,10 @@ pub(super) fn run(
     (mut clear, mut set_clock, mut release): (MessageWriter<wants::ClearWanted>, MessageWriter<wants::SetClock>, MessageWriter<Release>),
     mut out: Out,
 ) {
-    disk.played += clock.dt as f64;
+    // The seconds of a sequence are not the game's.
+    if !filming.is_some_and(|f| f.on) {
+        disk.played += clock.dt as f64;
+    }
     let Ok((body, mut person, mut health, seated, dead)) = player.single_mut() else { return };
 
     if let Some(slot) = disk.gathering.take() {

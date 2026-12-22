@@ -383,6 +383,8 @@ const FOAM_COLOUR: vec3<f32> = vec3<f32>(0.90, 0.95, 0.94);
 
 // How far the nearest upright wall in the water is: the quay, and the sea walls beside the city.
 fn wall_at(p: vec2<f32>) -> f32 {
+    // The wetland has banks of earth, and in its mouth there is no wall.
+    if (marsh(p) || abs(p.y + 935.0) < 15.0) { return 9.0; }
     if (p.x < QUAY - 0.5 || (p.x > EDGE + 6.0 && abs(p.y) < 640.0)) { return 9.0; }
     if (p.y > SOUTH && p.y < NORTH) { return max(p.x - QUAY, 0.0); }
     return max(p.x - EDGE, 0.0);

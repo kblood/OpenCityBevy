@@ -16,7 +16,11 @@ use crate::{
 use bevy::{ecs::system::SystemParam, pbr::PbrPlugin, prelude::*};
 use oc_city::collide::{Kind as Solidity, Obb};
 use oc_contract::*;
-use std::{collections::HashMap, path::PathBuf, sync::Arc};
+use std::{
+    collections::{BTreeMap, HashMap},
+    path::PathBuf,
+    sync::Arc,
+};
 
 mod around;
 mod draw;
@@ -715,7 +719,7 @@ fn instruments(
 fn put_solids(
     hangar: Res<Hangar>,
     crafts: Query<(Entity, &Aircraft)>,
-    mut standing: Local<HashMap<Entity, (u64, u64)>>,
+    mut standing: Local<BTreeMap<Entity, (u64, u64)>>,
     mut serial: Local<u64>,
     mut out: MessageWriter<AirSolid>,
 ) {

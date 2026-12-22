@@ -192,6 +192,11 @@ const FLIGHT: f32 = 1.0;
 /// Time to strike.
 pub const STRIKE: f32 = 0.9;
 
+/// How many times its size the float is drawn, so far from the rod: or it would be less than a dot of the picture.
+pub fn grown(far: f32) -> f32 {
+    1.0 + far.min(LINE) / 6.0
+}
+
 #[derive(Clone, Debug)]
 pub struct Fishing {
     pub waters: Waters,
@@ -211,22 +216,23 @@ impl Fishing {
         matches!(self.stage, Stage::Flying(_) | Stage::Waiting(..) | Stage::Bite(_) | Stage::Fight(_))
     }
 
-    /// Where the float is seen, with the rod's tip at `tip`.
+    /// Where the float is seen, with the rod's tip at `tip`. It dips as much deeper as it is [`grown`].
     pub fn float_at(&self, tip: Vec3) -> Vec3 {
+        let sunk = |by: f32| self.float - Vec3::Y * by * grown(tip.distance(self.float));
         match self.stage {
             Stage::Flying(t) => {
                 let k = (t / FLIGHT).min(1.0);
                 tip.lerp(self.float, k) + Vec3::Y * (4.0 * k * (1.0 - k)) * (0.6 + self.throw * 0.12)
             }
-            Stage::Waiting(_, twitch) if twitch < 0.12 => self.float - Vec3::Y * 0.05,
-            Stage::Bite(left) => self.float - Vec3::Y * (0.16 + 0.05 * (left * 25.0).sin()),
+            Stage::Waiting(_, twitch) => sunk(if twitch < 0.12 { 0.05 } else { 0.0 }),
+            Stage::Bite(left) => sunk(0.2 + 0.05 * (left * 25.0).sin()),
             Stage::Fight(f) => {
                 let way = flat(self.float - tip).normalize_or(Vec2::Y);
                 let side = Vec2::new(way.y, -way.x) * (f.far * 0.7).sin() * f.far.min(8.0) * 0.12;
                 let at = flat(tip) + way * f.far + side;
                 Vec3::new(at.x, self.float.y - 0.1, at.y)
             }
-            _ => tip - Vec3::Y * 0.5,
+            Stage::Ready | Stage::Landed(..) | Stage::Lost(..) => tip - Vec3::Y * 0.5,
         }
     }
 
@@ -359,6 +365,25 @@ mod tests {
     fn who_gives_line_when_it_runs_lands_nearly_everything() {
         let landed = (0..40).filter(|s| matches!(play(*s, |f| !f.runs && f.tension < 0.85).0, News::Landed(_))).count();
         assert!(landed >= 36, "{landed} of 40");
+    }
+
+    #[test]
+    fn the_float_lies_on_the_water_from_the_splash_to_the_bite() {
+        let tip = Vec3::new(0.0, 2.2, 1.5);
+        let float = Vec3::new(3.0, -2.0, 20.0);
+        let mut game = Fishing { float, ..Fishing::new(Waters::Bay) };
+        assert!(game.float_at(tip).distance(tip) < 0.6);
+        for twitch in [0.05, 0.12, 1.0, 3.5] {
+            game.stage = Stage::Waiting(5.0, twitch);
+            let seen = game.float_at(tip);
+            assert!((seen - float).abs().max_element() < 0.3, "{twitch}: {seen}");
+        }
+        for left in 0..=9 {
+            game.stage = Stage::Bite(left as f32 / 10.0);
+            // It is 0.14 m high over the water.
+            let deep = float.y - game.float_at(tip).y;
+            assert!(deep > 0.14 * grown(tip.distance(float)), "{left}: {deep}");
+        }
     }
 
     #[test]

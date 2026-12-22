@@ -4,7 +4,7 @@
 //! the beach, 9 flying fish.
 
 use crate::{
-    batch::{Batch, Eye},
+    batch::Batch,
     beach::Beach,
     body::{Pose, Shapes},
     geo::{Luck, ahead, flat, lift, smooth},
@@ -13,15 +13,17 @@ use crate::{
     places::{MANATEES, MANATEES_ROUND, REEF, REEF_ROUND, SEA, by_the_water, level},
     reef::Reef,
     roam::Roam,
-    school::School,
+    school::{Fish, School},
     senses::{Senses, THREATS, Threat, Told, threats},
-    whales::Pod,
+    whales::{Beast, Pod},
 };
 use glam::{Vec2, Vec3};
 
 const STEP: f32 = 1.0 / 30.0;
 /// After a long frame the rest is forgotten.
 const STEPS: usize = 3;
+/// In town only the whales' clock goes on, in steps of so many seconds.
+const ASLEEP: f32 = 0.25;
 /// The reef's people are there from here on, and gone from there.
 const REEF_NEAR: (f32, f32) = (95.0, 120.0);
 const COVE_NEAR: (f32, f32) = (80.0, 100.0);
@@ -36,6 +38,44 @@ pub struct Sighted {
     pub kind: Kind,
     pub at: Vec3,
     pub far: f32,
+}
+
+/// Anybody in the water. How they are held costs something and is asked only for those in sight.
+#[derive(Clone, Copy)]
+enum One<'a> {
+    Fish(Kind, &'a Fish),
+    Loner(&'a Loner),
+    Whale(&'a Beast),
+}
+impl One<'_> {
+    fn kind(&self) -> Kind {
+        match self {
+            One::Fish(kind, _) => *kind,
+            One::Loner(l) => l.kind,
+            One::Whale(_) => Whale,
+        }
+    }
+    fn at(&self) -> Vec3 {
+        match self {
+            One::Fish(_, f) => f.at,
+            One::Loner(l) => l.at,
+            One::Whale(b) => b.at,
+        }
+    }
+    fn size(&self) -> f32 {
+        match self {
+            One::Fish(_, f) => f.size,
+            One::Loner(l) => l.size,
+            One::Whale(b) => b.size,
+        }
+    }
+    fn pose(&self) -> Pose {
+        match self {
+            One::Fish(_, f) => f.pose(),
+            One::Loner(l) => l.pose(),
+            One::Whale(b) => b.pose(),
+        }
+    }
 }
 
 /// A thick rod that stops people and boats.
@@ -57,6 +97,8 @@ pub struct Life {
     pub beach: Beach,
     /// The turtle is in an old net today.
     pub turtle_netted: bool,
+    /// So many steps so far: without a new one the picture is still good.
+    pub steps: u32,
     threats: Vec<Threat>,
     left: f32,
     warned: f32,
@@ -75,6 +117,7 @@ impl Life {
             roam: Roam::new(Luck(luck.roll())),
             beach: Beach::default(),
             turtle_netted: false,
+            steps: 0,
             threats: Vec::with_capacity(THREATS),
             left: 0.0,
             warned: 0.0,
@@ -85,25 +128,37 @@ impl Life {
 
     /// Everything goes on by a frame.
     pub fn advance(&mut self, s: &Senses, dt: f32, told: &mut Told) {
+        if !by_the_water(s.eye.at) {
+            self.sleep(s, dt, told);
+            return;
+        }
         self.left = (self.left + dt).min(STEP * STEPS as f32);
         while self.left >= STEP {
             self.left -= STEP;
             self.step(s, STEP, told);
+            self.steps = self.steps.wrapping_add(1);
+        }
+    }
+
+    /// Nobody is near the water: everybody but the whales is gone.
+    fn sleep(&mut self, s: &Senses, dt: f32, told: &mut Told) {
+        self.beach.settle(s);
+        self.left += dt;
+        if self.left > ASLEEP {
+            let dt = std::mem::take(&mut self.left).min(1.0);
+            self.pod.step(s, dt, told);
+        }
+        if !self.reef.is_empty() || !self.cove.is_empty() || !self.roam.schools.is_empty() || !self.roam.singles.is_empty() {
+            self.schools.clear();
+            self.reef.clear();
+            self.cove.clear();
+            self.roam = Roam::new(Luck(self.luck.roll()));
         }
     }
 
     fn step(&mut self, s: &Senses, dt: f32, told: &mut Told) {
         self.pod.step(s, dt, told);
         self.beach.settle(s);
-        if !by_the_water(s.eye.at) {
-            if !self.reef.is_empty() || !self.cove.is_empty() || !self.roam.schools.is_empty() {
-                self.schools.clear();
-                self.reef.clear();
-                self.cove.clear();
-                self.roam = Roam::new(Luck(self.luck.roll()));
-            }
-            return;
-        }
         threats(s, &mut self.threats);
         let away = s.away(REEF);
         if self.reef.is_empty() && away < REEF_NEAR.0 {
@@ -251,30 +306,36 @@ impl Life {
         self.turtle_netted.then(|| (Turtle, turtle.unwrap_or(lift(REEF + NET, -8.2))))
     }
 
-    /// Everybody who lives alone or is one of a school, with the way they are held.
-    fn all(&self) -> impl Iterator<Item = (Kind, Pose)> + '_ {
+    /// Everybody who lives alone or is one of a school.
+    fn all(&self) -> impl Iterator<Item = One<'_>> {
         let schools = self.schools.iter().chain(&self.roam.schools);
-        let fish = schools.flat_map(|k| k.fish.iter().map(|f| (k.kind, f.pose())));
-        let ones = self.reef.iter().chain(&self.cove).chain(&self.roam.singles).chain(&self.beach.all).map(|l| (l.kind, l.pose()));
-        ones.chain(self.pod.beasts.iter().map(|b| (Whale, b.pose()))).chain(fish)
+        let fish = schools.flat_map(|k| k.fish.iter().map(|f| One::Fish(k.kind, f)));
+        let ones = self.reef.iter().chain(&self.cove).chain(&self.roam.singles).chain(&self.beach.all).map(One::Loner);
+        ones.chain(self.pod.beasts.iter().map(One::Whale)).chain(fish)
     }
 
     /// The best thing in the middle of the picture, up to a distance for small ones; whales are seen from farther.
-    pub fn sight(&self, eye: &Eye, most: f32, wanted: &dyn Fn(Kind) -> bool) -> Option<Sighted> {
-        let seen = self.all().filter(|(k, _)| wanted(*k)).filter_map(|(kind, pose)| {
-            let to = pose.at - eye.at;
+    pub fn sight(&self, s: &Senses, most: f32, wanted: &dyn Fn(Kind) -> bool) -> Option<Sighted> {
+        let eye = &s.eye;
+        let seen = self.all().filter(|one| wanted(one.kind())).filter_map(|one| {
+            let (kind, at, size) = (one.kind(), one.at(), one.size());
+            let to = at - eye.at;
             let far = to.length();
-            let reach = if kind == Whale { 70.0 } else { most.min(4.0 + pose.size * 9.0) };
+            let reach = if kind == Whale { 70.0 } else { most.min(4.0 + size * 9.0) };
             let straight = to.dot(eye.forward) / far.max(0.01);
-            // A big one may be off the middle.
-            let wide = 0.9 - (pose.size / far.max(1.0)).min(0.3);
-            (far < reach && straight > wide).then_some((Sighted { kind, at: pose.at, far }, straight - far / reach * 0.08))
+            // A big one may be off the middle, but not outside the frame.
+            let wide = 0.9 - (size / far.max(1.0)).min(0.06);
+            (far < reach && straight > wide).then_some((Sighted { kind, at, far }, straight - far / reach * 0.08))
         });
-        seen.max_by(|a, b| a.1.total_cmp(&b.1)).map(|s| s.0)
+        let mut seen: Vec<(Sighted, f32)> = seen.collect();
+        seen.sort_by(|a, b| b.1.total_cmp(&a.1));
+        // Not through a rock. A few rays at most, for this is asked in every frame.
+        seen.into_iter().map(|s| s.0).take(4).find(|one| (s.open)(eye.at, one.at))
     }
     /// The nearest one of a kind, for scripts.
     pub fn nearest(&self, kind: Kind, to: Vec3) -> Option<Vec3> {
-        let all = self.all().filter(|(k, _)| *k == kind).map(|(_, p)| p.at);
+        let flyers = self.roam.flyers.iter().filter(|_| kind == FlyingFish).map(|f| f.at);
+        let all = self.all().filter(|one| one.kind() == kind).map(|one| one.at()).chain(flyers);
         all.min_by(|a, b| a.distance_squared(to).total_cmp(&b.distance_squared(to)))
     }
 
@@ -327,65 +388,45 @@ impl Life {
 
     pub fn draw(&self, shapes: &Shapes, s: &Senses, out: &mut Batch) {
         let (eye, under) = (&s.eye, s.under());
-        for (kind, pose) in self.all() {
-            let f = kind.facts();
-            let most = if under { f.far.min(MURK) } else { f.far };
-            let Some(far) = eye.sees(pose.at, most + pose.size) else { continue };
-            let p = flat(pose.at);
+        for one in self.all() {
+            let (kind, at, size) = (one.kind(), one.at(), one.size());
+            let most = if under { kind.facts().far.min(MURK) } else { kind.facts().far };
+            let Some(far) = eye.sees(at, size * 0.6 + 0.2, most) else { continue };
+            let p = flat(at);
             // From above one sees what is out of the water, or hardly under it, or in the shallows.
             let top = level(p);
-            let shown = under || kind == Whale || pose.at.y > top - 0.5 || (s.bed)(p) > top - 1.6;
-            if shown {
-                out.body(kind, shapes.of(kind, far < f.near), &pose);
+            let shown = under || kind == Whale || at.y > top - 0.5 || (s.bed)(p) > top - 1.6;
+            let shadow = if under { None } else { shade(kind, size, top - at.y, far) };
+            if !shown && shadow.is_none() {
+                continue;
             }
-            if !under {
-                self.shadow(kind, &pose, far, top, s, out);
+            let pose = one.pose();
+            if shown {
+                out.body(kind, shapes.of(kind, size, far), &pose);
+            }
+            if let Some(half) = shadow {
+                out.blob(lift(p, (s.swell)(p) + 0.05), flat(pose.turn * Vec3::Z).normalize_or(Vec2::Y), half);
             }
         }
         for f in &self.roam.flyers {
-            if let Some(far) = eye.sees(f.at, FlyingFish.facts().far) {
-                out.body(FlyingFish, shapes.of(FlyingFish, far < FlyingFish.facts().near), &f.pose());
+            if let Some(far) = eye.sees(f.at, f.size, FlyingFish.facts().far) {
+                out.body(FlyingFish, shapes.of(FlyingFish, f.size, far), &f.pose());
             }
         }
         self.boils(shapes, s, under, out);
         self.nets(s, out);
     }
 
-    /// Whoever is a little way under the surface darkens it.
-    fn shadow(&self, kind: Kind, pose: &Pose, far: f32, top: f32, s: &Senses, out: &mut Batch) {
-        let down = top - pose.at.y;
-        let most = if kind == Whale { 12.0 } else { 4.6 };
-        let small = pose.size < 0.22 || matches!(kind, Crab | Lobster | Starfish | Seahorse | Moray | Octopus | Flounder | Eel);
-        if small || !(0.25..most).contains(&down) || far > (pose.size * 90.0).min(260.0) {
-            return;
-        }
-        let p = flat(pose.at);
-        let way = pose.turn * Vec3::Z;
-        // Fainter with the depth: the dots stay as dark, but there are fewer.
-        let share = 1.0 - 0.45 * smooth(0.5, most, down);
-        let wide = match kind {
-            Ray => 0.42,
-            Turtle | Jelly => 0.32,
-            Manatee | Whale => 0.17,
-            _ => 0.13,
-        };
-        let half = Vec2::new(wide * pose.size, 0.5 * pose.size) * share * 1.15;
-        out.blob(lift(p, (s.swell)(p) + 0.05), flat(way).normalize_or(Vec2::Y), half);
-    }
-
     fn boils(&self, shapes: &Shapes, s: &Senses, under: bool, out: &mut Batch) {
         for b in &self.roam.boils {
             let top = (s.swell)(b.at);
-            if s.eye.sees(lift(b.at, top), if under { MURK } else { 130.0 }).is_none() {
-                continue;
-            }
-            let near = s.away(b.at) < 20.0;
+            let Some(far) = s.eye.sees(lift(b.at, top), 3.0, if under { MURK } else { 130.0 }) else { continue };
             for (at, yaw, pitch) in b.leapers() {
                 let turn = crate::geo::facing(yaw, pitch, 0.0);
                 let size = b.kind.facts().length.1 * 1.15;
                 out.body(
                     b.kind,
-                    shapes.of(b.kind, near),
+                    shapes.of(b.kind, size, far),
                     &Pose { at: at + Vec3::Y * top, turn, size, phase: b.since * 30.0, ..Pose::default() },
                 );
             }
@@ -407,9 +448,10 @@ impl Life {
             Some(w) => (w.yaw, w.size, 0.13, 0.115),
             None => (self.reef.iter().find(|l| l.kind == Turtle).map_or(0.0, |t| t.yaw), 1.3, 0.42, 0.2),
         };
-        if s.eye.sees(at, if kind == Whale { 160.0 } else { MURK }).is_none() || s.under() && s.eye.at.distance(at) > MURK {
-            return;
-        }
+        let most = if kind == Whale && !s.under() { 160.0 } else { MURK * 0.7 };
+        let Some(far) = s.eye.sees(at, size, most) else { return };
+        // From some way off the meshes run into each other anyway.
+        let (along, across) = if far > size * 7.0 { (3, 4) } else { (6, 7) };
         let z = ahead(yaw);
         let x = Vec2::new(z.y, -z.x);
         let point = |i: f32, k: f32| {
@@ -420,14 +462,12 @@ impl Life {
         };
         let mut b = crate::body::Build::default();
         let thick = 0.011 * size.min(4.0);
-        const ALONG: usize = 6;
-        const ACROSS: usize = 7;
-        for i in 0..=ALONG {
-            for k in 0..ACROSS {
-                let (i0, k0, k1) = (i as f32 / ALONG as f32, k as f32 / ACROSS as f32, (k + 1) as f32 / ACROSS as f32);
+        for i in 0..=along {
+            for k in 0..across {
+                let (i0, k0, k1) = (i as f32 / along as f32, k as f32 / across as f32, (k + 1) as f32 / across as f32);
                 b.bar(point(i0, k0), point(i0, k1), (thick, thick), 0x3f7a4a);
-                if i < ALONG {
-                    b.bar(point(i0, k0), point(i0 + 1.0 / ALONG as f32, k0), (thick, thick), 0x35683f);
+                if i < along {
+                    b.bar(point(i0, k0), point(i0 + 1.0 / along as f32, k0), (thick, thick), 0x35683f);
                 }
             }
         }
@@ -438,4 +478,22 @@ impl Life {
         b.bar(float - Vec3::Y * 0.12, float + Vec3::Y * 0.34, (0.24, 0.16), 0xf07820);
         out.faces(&b.faces);
     }
+}
+
+/// Whoever is a little way under the surface darkens it: half sizes of the shadow, for a body of that length so far down.
+fn shade(kind: Kind, size: f32, down: f32, far: f32) -> Option<Vec2> {
+    let most = if kind == Whale { 12.0 } else { 4.6 };
+    let small = size < 0.22 || matches!(kind, Crab | Lobster | Starfish | Seahorse | Moray | Octopus | Flounder | Eel);
+    if small || !(0.25..most).contains(&down) || far > (size * 90.0).min(260.0) {
+        return None;
+    }
+    // Fainter with the depth: the dots stay as dark, but there are fewer.
+    let share = 1.0 - 0.45 * smooth(0.5, most, down);
+    let wide = match kind {
+        Ray => 0.42,
+        Turtle | Jelly => 0.32,
+        Manatee | Whale => 0.17,
+        _ => 0.13,
+    };
+    Some(Vec2::new(wide, 0.5) * size * share * 1.15)
 }

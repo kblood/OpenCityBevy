@@ -153,9 +153,19 @@ fn crowns<'a>(trees: impl Iterator<Item = &'a Tree>) -> Crowns {
     cells
 }
 
+/// Ground behind a hedge or a wall with one way in for those who are called there, such as the zoo.
+#[derive(Clone, Copy)]
+pub struct Yard {
+    /// Where a car stops for this place; `None` when that is not in there.
+    pub stop: fn(Vec2) -> Option<Vec2>,
+    /// The next place on foot from the first to the second: the second itself when nothing is between.
+    pub next: fn(Vec2, Vec2) -> Vec2,
+}
+
 /// Cheap to clone.
 #[derive(Clone, Default)]
 pub struct World {
+    pub yards: Vec<Yard>,
     /// Without it everything is flat, and [`stay_in_world`] keeps all from the water.
     pub shore: Option<Shore>,
     /// All that stays. Some 13 MB, so every copy of the world shares it, and it is never written to.
@@ -378,6 +388,15 @@ impl World {
             || p.x > QUAY && outland::isle(p) < KNEE_DEEP && self.shore.is_some_and(|s| (KNEE_DEEP..-1e-3).contains(&(s.bed)(p)))
     }
 
+    /// Where a car stops for somebody at a place no street leads to.
+    pub fn car_stop(&self, p: Vec2) -> Option<Vec2> {
+        self.yards.iter().find_map(|y| (y.stop)(p))
+    }
+    /// Where to walk first on the way to a place.
+    pub fn way_on(&self, from: Vec2, to: Vec2) -> Vec2 {
+        self.yards.iter().fold(to, |to, y| (y.next)(from, to))
+    }
+
     /// Where on foot one gets nearest to somebody in the water: straight to the shore from them.
     pub fn ashore(&self, p: Vec2) -> Vec2 {
         if self.walks(p, 0.5) {
@@ -419,12 +438,17 @@ impl World {
     }
 
     /// Pushes an upright cylinder out of every solid between `low` and `high`. Returns the new position and the last push.
-    pub fn slide(&self, mut p: Vec2, radius: f32, low: f32, high: f32) -> (Vec2, Option<Vec2>) {
+    pub fn slide(&self, p: Vec2, radius: f32, low: f32, high: f32) -> (Vec2, Option<Vec2>) {
+        self.slide_past(p, radius, low, high, |_| false)
+    }
+
+    /// The same without the boxes that `past` picks: an animal does not bump into its own back.
+    pub fn slide_past(&self, mut p: Vec2, radius: f32, low: f32, high: f32, past: impl Fn(&Obb) -> bool) -> (Vec2, Option<Vec2>) {
         let mut hit = None;
         for _ in 0..4 {
             let mut worst: Option<(f32, Vec2)> = None;
             self.near(p - radius, p + radius, |b| {
-                if b.kind != Kind::Solid || b.max.y <= low || b.min.y >= high {
+                if b.kind != Kind::Solid || b.max.y <= low || b.min.y >= high || past(b) {
                     return;
                 }
                 let (c, ax, az) = b.plan();
@@ -478,6 +502,11 @@ impl World {
     /// Where a small sphere first meets a box. Looks only into the cells along its way, the nearest first, and stops at the
     /// first that lies behind what it has met: a sight line across a block crosses some twenty cells of the rectangle's 150.
     fn first_box(&self, origin: Vec3, dir: Vec3, max: f32, radius: f32) -> f32 {
+        self.first_box_past(origin, dir, max, radius, |_| false)
+    }
+
+    /// The same without the boxes that `past` picks.
+    fn first_box_past(&self, origin: Vec3, dir: Vec3, max: f32, radius: f32, past: impl Fn(&Obb) -> bool) -> f32 {
         let end = origin + dir * max;
         let (a, b) = (Vec2::new(origin.x, origin.z), Vec2::new(end.x, end.z));
         let (low, high) = (a.min(b) - radius, a.max(b) + radius);
@@ -488,6 +517,7 @@ impl World {
                 && b.min.z <= high.y
                 && b.max.z >= low.y
                 && let Some(t) = b.cast(origin, dir, best, radius)
+                && !past(b)
             {
                 best = best.min(t);
             }
@@ -524,13 +554,22 @@ impl World {
                     break;
                 }
                 for b in self.held(x, z).iter().filter_map(|&i| self.there(i)) {
-                    if let Some(t) = b.cast(origin, dir, best, radius) {
+                    if let Some(t) = b.cast(origin, dir, best, radius)
+                        && !past(b)
+                    {
                         best = best.min(t);
                     }
                 }
             }
         }
         best
+    }
+
+    /// Whether no box is between two places, but for those that `past` picks: what one looks over or through.
+    pub fn is_clear(&self, from: Vec3, to: Vec3, past: impl Fn(&Obb) -> bool) -> bool {
+        let way = to - from;
+        let far = way.length();
+        far < 1e-3 || self.first_box_past(from, way / far, far, 0.0, past) >= far
     }
 
     /// How far a small sphere can fly from `origin` along the unit vector `dir`.
@@ -735,6 +774,26 @@ mod tests {
             met += (best < max) as u32;
         }
         assert!((500..2950).contains(&met), "{met}");
+    }
+
+    #[test]
+    fn a_wall_is_in_the_way_unless_one_looks_past_it() {
+        let wall = |x: f32, size: Vec3| Obb::new(Vec3::new(x, 1.0, 0.0), size, 0.0, 0.0, Kind::Solid);
+        let (glass, house) = (wall(3.0, Vec3::new(0.2, 2.0, 4.0)), wall(6.0, Vec3::new(1.0, 2.0, 4.0)));
+        let through = |b: &Obb| b.half == glass.half;
+        let (from, to) = (Vec3::Y, Vec3::new(9.0, 1.0, 0.0));
+        // As a box that stays, and as one that came later.
+        for late in [false, true] {
+            let world = |all: &[Obb]| {
+                let mut w = World::from_boxes(if late { Vec::new() } else { all.to_vec() });
+                all.iter().filter(|_| late).zip(0..).for_each(|(b, key)| w.put(key, *b));
+                w
+            };
+            assert!(!world(&[glass]).is_clear(from, to, |_| false));
+            assert!(world(&[glass]).is_clear(from, to, through));
+            assert!(!world(&[glass, house]).is_clear(from, to, through), "the house behind the glass");
+            assert!(world(&[glass, house]).is_clear(from, Vec3::new(5.0, 1.0, 0.0), through), "in front of the house");
+        }
     }
 
     #[test]

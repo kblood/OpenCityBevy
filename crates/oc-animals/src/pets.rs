@@ -8,6 +8,7 @@ use crate::{
 };
 use glam::{Vec2, Vec3};
 use oc_city::collide::World;
+use std::f32::consts::TAU;
 
 pub const DOGS: usize = 2;
 pub const CATS: usize = 3;
@@ -85,7 +86,7 @@ impl Pet {
         matches!(self.mind, Mind::Stunned(_))
     }
     fn runs(&self) -> f32 {
-        let fast = if self.dog() { 7.6 } else { 8.4 };
+        let fast = self.body.breed().map_or(7.6, |b| b.runs);
         if self.sore > 0.0 { fast * 0.55 } else { fast }
     }
     fn bolt(&mut self, from: Vec2, seconds: f32) {
@@ -98,7 +99,7 @@ impl Pet {
     /// Struck or shot at: down for a while, then it limps away.
     pub fn stun(&mut self, push: Vec3, seconds: f32, told: &mut Told) {
         if !self.stunned() {
-            told.sound(if self.dog() { "yelp" } else { "hiss" }, self.body.at, 0.9, 1.0);
+            told.sound(if self.dog() { "yelp" } else { "hiss" }, self.body.at, 0.9, self.body.voice());
         }
         self.body.velocity = push.clamp_length_max(7.0);
         self.mind = Mind::Stunned(seconds);
@@ -110,22 +111,26 @@ impl Pet {
         }
         let (name, volume) = if self.dog() { ("bark", 0.9) } else { ("hiss", 0.6) };
         self.call = if self.dog() { luck.between(0.35, 0.9) } else { luck.between(2.0, 3.5) };
-        told.sound(name, self.body.at + Vec3::Y * 0.4, volume, luck.between(0.9, 1.15) / self.body.size);
+        told.sound(name, self.body.at + Vec3::Y * 0.4, volume, luck.between(0.9, 1.15) * self.body.voice() / self.body.size);
     }
 }
 
 /// A vehicle that will hit something at this place soon.
-fn runs_down(m: &Mover, p: Vec2) -> bool {
+pub(crate) fn runs_down(m: &Mover, p: Vec2) -> bool {
     m.is_vehicle() && m.speed() > 2.0 && m.nears(p) > 1.0 && m.misses(p) < 1.2 && m.gap(p) < 2.0 + m.speed() * 1.1
 }
 
 /// Keeps an animal on its feet out of people and vehicles; a fast one knocks it over. Returns the blow.
 pub fn bumped(body: &mut Creature, solids: &World, movers: &[Mover]) -> Option<Vec3> {
-    let p = flat(body.at);
-    for m in movers {
+    shoved(&mut body.at, body.yaw, solids, movers, true)
+}
+/// The same for a place alone. Without `people` it lets them walk through.
+pub fn shoved(at: &mut Vec3, yaw: f32, solids: &World, movers: &[Mover], people: bool) -> Option<Vec3> {
+    let p = flat(*at);
+    for m in movers.iter().filter(|m| people || m.is_vehicle()) {
         let (radius, gap) = (if m.is_vehicle() { 0.24 } else { 0.14 }, m.gap(p));
         let high = if m.is_vehicle() { m.at.y + m.half.y * 2.0 } else { m.at.y + 1.7 };
-        if gap > radius || body.at.y > high || m.at.y > body.at.y + 0.6 {
+        if gap > radius || at.y > high || m.at.y > at.y + 0.6 {
             continue;
         }
         if m.is_vehicle() && m.speed() > 3.0 && m.nears(p) > 0.0 {
@@ -135,11 +140,11 @@ pub fn bumped(body: &mut Creature, solids: &World, movers: &[Mover]) -> Option<V
             let side = left(ahead(m.yaw));
             side * (p - flat(m.at)).dot(side).signum()
         } else {
-            (p - flat(m.at)).normalize_or(ahead(body.yaw))
+            (p - flat(m.at)).normalize_or(ahead(yaw))
         };
-        let to = solids.slide(p + out * (radius - gap).min(0.12), 0.18, body.at.y + 0.25, body.at.y + 0.6).0;
+        let to = solids.slide(p + out * (radius - gap).min(0.12), 0.18, at.y + 0.25, at.y + 0.6).0;
         if solids.walks(to, 0.1) {
-            body.at = lift(to, body.at.y);
+            *at = lift(to, at.y);
         }
     }
     None
@@ -234,7 +239,7 @@ impl Pets {
     pub fn shot(&mut self, from: Vec3, to: Vec3, told: &mut Told) -> bool {
         let mut touched = false;
         for p in &mut self.list {
-            if off_line(p.body.middle(), from, to) < p.body.kind.girth().0 {
+            if off_line(p.body.middle(), from, to) < p.body.girth().0 {
                 p.stun((to - from).normalize_or_zero() * 2.0, self.luck.between(12.0, 18.0), told);
                 touched = true;
             }
@@ -291,7 +296,7 @@ impl Pets {
             told.add(News::Reply("THE DOG STAYS HERE"));
         } else if p.dog() {
             (p.friend, p.mind) = (FRIENDS, Mind::Follows);
-            told.sound("bark", p.body.at, 0.5, 1.25);
+            told.sound("bark", p.body.at, 0.5, 1.25 * p.body.voice());
             told.add(News::Reply("THE DOG COMES WITH YOU FOR A WHILE"));
         } else {
             p.mind = Mind::Rests(12.0);
@@ -303,6 +308,13 @@ impl Pets {
     pub fn step(&mut self, s: &Senses, places: &Places, told: &mut Told, dt: f32) {
         for p in &mut self.list {
             p.body.keep();
+            p.body.tail = if p.friend > 0.0 {
+                1.0
+            } else if p.dog() {
+                0.35
+            } else {
+                0.15
+            };
             let luck = &mut self.luck;
             p.call = (p.call - dt).max(0.0);
             p.sore = (p.sore - dt).max(0.0);
@@ -410,7 +422,8 @@ fn act(p: &mut Pet, s: &Senses, places: &Places, luck: &mut Luck, told: &mut Tol
                 let top = places.walls[w].nearest(here + way.clamp_length_max(1.0) * speed * dt);
                 p.body.face(yaw_of(way), 5.0 * dt);
                 let gone = top.distance(p.body.at);
-                (p.body.at, p.body.phase) = (top, p.body.phase + gone * 8.0);
+                let stride = p.body.breed().map_or(0.4, |b| b.model.build.stride(speed)) * p.body.size;
+                (p.body.at, p.body.phase) = (top, p.body.phase + gone / stride * TAU);
                 p.body.velocity = lift(way.normalize_or_zero() * gone / dt, 0.0);
                 gone < 0.2 * speed * dt
             } else {
@@ -493,7 +506,8 @@ fn act(p: &mut Pet, s: &Senses, places: &Places, luck: &mut Luck, told: &mut Tol
             let way = flat(m.at) - here;
             p.body.pose = Pose::Stand;
             p.calls(luck, told);
-            p.body.tread(s.solids, way, if way.length() > 2.4 { 6.2 } else { 0.0 }, dt);
+            let speed = if way.length() > 2.4 { (p.runs() * 0.8).min(6.2) } else { 0.0 };
+            p.body.tread(s.solids, way, speed, dt);
             p.mind = Mind::Chases { left: left - dt };
         }
         Mind::Follows => {

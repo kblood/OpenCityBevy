@@ -41,6 +41,47 @@ impl Default for Loading {
 #[derive(Resource, Clone, Copy, Debug, Default)]
 pub struct AtTitle(pub bool);
 
+/// What a sequence puts on the screen. **Core** copies it from the sequences. While it is `on`, the HUD gives nobody the keys,
+/// shows this instead of itself, and writes [`FilmKeys`].
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Film {
+    pub on: bool,
+    /// The game goes on behind the black, but nobody has the keys.
+    pub runs: bool,
+    /// 0 to 1.
+    pub black: f32,
+    /// `Name: text`.
+    pub line: String,
+    pub card: Option<FilmCard>,
+    /// How far the bars above and below have come in, and how full the skip ring is, 0 to 1.
+    pub bars: f32,
+    pub ring: f32,
+    /// Say how to skip.
+    pub hint: bool,
+}
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FilmCard {
+    pub text: String,
+    pub under: String,
+    /// With the game's name over it.
+    pub title: bool,
+    /// How much of it is there, 0 to 1.
+    pub there: f32,
+}
+
+/// The keys of a sequence, written by the HUD while [`Film::on`].
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FilmKeys {
+    /// One of the keys that skip it is down.
+    pub skip: bool,
+    /// The pause menu is open over it.
+    pub paused: bool,
+}
+
+/// "Watch the intro" on the title page. **Core** answers.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct WatchIntro;
+
 /// Start afresh. **Core** answers: the player at the first place, all systems as after loading the city.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct NewGame;

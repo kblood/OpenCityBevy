@@ -7,10 +7,15 @@ weather clear
 guard
 hour 11
 cash 100
-place 640 55 180
+# On the pontoon, between the piles on which the cormorants sit.
+put 628.5 -1.4 55 180
 wait 3
 state
-bird cormorant 14
+# Somebody may be calling: that is turned down first.
+tap t
+until menu 3
+tap backspace 2
+until nomenu 3
 tap t
 until menu 3
 choose camera
@@ -20,24 +25,27 @@ wheel 4
 bird cormorant
 bird cormorant
 shot 01-cormorant
+# The osprey hunts off the next pontoon. In the air it needs a little more room in the picture.
+put 628.5 -1.4 235 90
+wait 1.5
+wheel -1
 bird osprey
 bird osprey
 shot 02-osprey
-animal pelican
-animal pelican
-shot 03-pelican
-animal gull
-animal gull
-shot 04-gull
 # On the sand, twelve steps from where the waves run out.
-place 641 -400 90
+place 641 -424 90
 wait 3
+wheel 1
 bird sandpiper
 bird sandpiper
 shot 05-sandpiper
 # The marsh, from the boardwalk and from the hide at its end.
 put 300 -1.2 -733.2 90
 wait 3
+tap t
+until menu 3
+tap backspace 2
+until nomenu 3
 tap t
 until menu 3
 choose camera
@@ -59,16 +67,20 @@ bird spoonbill
 bird spoonbill
 shot 09-spoonbill-from-the-hide
 state
-# High over open country, about noon.
+# High over open country, about noon: from the side, for nobody can look straight up.
 hour 13
-place -860 0 0
+place -860 160 180
 wait 3
+tap t
+until menu 3
+tap backspace 2
+until nomenu 3
 tap t
 until menu 3
 choose camera
 until nomenu 3
 wait 0.6
-wheel 4
+wheel 3
 bird vulture
 bird vulture
 shot 10-vulture
@@ -76,6 +88,8 @@ tap t
 until menu 3
 tap backspace 2
 until nomenu 3
+place -860 0 0
+wait 1
 bird vulture
 shot 11-vultures-with-the-bare-eye
 # A helicopter on its way through them: they keep clear of it.

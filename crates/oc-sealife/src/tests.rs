@@ -1,7 +1,7 @@
 use crate::{
     batch::{Batch, Eye, MOST},
     beach::Beach,
-    body::{Pose, Shapes, bend},
+    body::{Detail, Pose, Shape, Shapes, bend, shape},
     geo::{Luck, flat, lift, within, wrap},
     kinds::{Kind, Kind::*, Waters},
     life::{Bulk, Life},
@@ -10,11 +10,12 @@ use crate::{
     reef::{HIGHEST, Reef, inside},
     roam::Roam,
     school::School,
-    senses::{Guest, Hero, Hull, News, Senses, Threat, Told},
+    senses::{Guest, Hero, Hull, News, Senses, Threat, Told, open},
     tasks::{Aboard, Deed, Done, FARE, Leg, Tasks, list},
     whales::{Pod, track},
 };
 use glam::{Vec2, Vec3};
+use oc_city::collide::{Kind as Solid, Obb, Shore, World};
 
 const DT: f32 = 1.0 / 30.0;
 
@@ -41,12 +42,14 @@ struct Scene {
     hero: Option<Hero>,
     feeding: Vec<Vec3>,
     reef: Reef,
+    /// A wall somewhere, for the camera.
+    wall: Option<Obb>,
 }
 impl Scene {
     fn at(eye: Vec3) -> Scene {
         let reef = Reef::default();
         // A day without a net.
-        Scene { eye, forward: Vec3::X, hour: 12.0, day: 2, guests: vec![], hulls: vec![], hero: None, feeding: vec![], reef }
+        Scene { eye, forward: Vec3::X, hour: 12.0, day: 2, guests: vec![], hulls: vec![], hero: None, feeding: vec![], reef, wall: None }
     }
     fn reef() -> Scene {
         Scene { reef: Reef::new(&bed), ..Scene::at(lift(REEF - Vec2::X * 20.0, -5.0)) }
@@ -58,6 +61,12 @@ impl Scene {
     }
     fn with<T>(&self, then: impl FnOnce(&Senses) -> T) -> T {
         let eye = Eye { at: self.eye, forward: self.forward };
+        let clear = |from: Vec3, to: Vec3| {
+            let mut solids = World::from_boxes(Vec::new());
+            solids.shore = Some(Shore { bed, wheels: |p, _| p });
+            self.wall.iter().for_each(|w| solids.put(1, *w));
+            open(&solids, from, to)
+        };
         then(&Senses {
             eye,
             day: self.day,
@@ -71,6 +80,7 @@ impl Scene {
             feeding: &self.feeding,
             loud: &[],
             reef: &self.reef,
+            open: &clear,
         })
     }
 }
@@ -84,12 +94,15 @@ fn run(one: &mut Loner, scene: &Scene, seconds: f32) -> Told {
 // ---- shapes -------------------------------------------------------------------------------------------------------------
 
 #[test]
-fn every_kind_has_a_shape_near_and_a_plainer_one_far_away() {
-    let shapes = Shapes::default();
+fn every_kind_has_a_shape_near_and_plainer_ones_far_away() {
     for kind in Kind::all() {
-        let (near, far) = (shapes.of(kind, true), shapes.of(kind, false));
-        assert!(!far.is_empty() && far.len() <= near.len(), "{kind:?}: {} and {}", near.len(), far.len());
+        let [near, far, speck] = [Detail::Near, Detail::Plain, Detail::Speck].map(|d| shape(kind, d));
+        assert!(!speck.is_empty() && speck.len() <= far.len() && far.len() <= near.len(), "{kind:?}: {} and {}", near.len(), far.len());
         assert!(near.len() <= 240 && far.len() <= 130, "{kind:?}: {} and {}", near.len(), far.len());
+        // Each point is bent once, and the faces are still the same.
+        let drawn = Shape::new(&near);
+        assert!(drawn.points.len() <= near.len() * 3, "{kind:?}: {} points", drawn.points.len());
+        assert!(near.iter().zip(&drawn.sides).all(|(f, side)| f.at == side.at.map(|i| drawn.points[usize::from(i)].0)));
         for f in near {
             assert!(f.normal.is_normalized(), "{kind:?}");
             assert!(f.at.iter().all(|p| p.length() < 1.0), "{kind:?} reaches out to {:?}", f.at);
@@ -99,12 +112,12 @@ fn every_kind_has_a_shape_near_and_a_plainer_one_far_away() {
 
 #[test]
 fn a_stroke_bends_a_body_but_does_not_tear_it() {
-    let shapes = Shapes::default();
     for kind in Kind::all() {
+        let near = shape(kind, Detail::Near);
         for step in 0..12 {
             for spread in [0.0, 1.0] {
                 let pose = Pose { phase: step as f32 * 0.55, spread, ..Pose::default() };
-                for f in shapes.of(kind, true) {
+                for f in &near {
                     let to = f.at.map(|p| bend(kind, p, f.limb, &pose));
                     assert!(to.iter().all(|p| p.is_finite() && p.length() < 1.3), "{kind:?} at {step}");
                     // No side of a face becomes much longer than it was.
@@ -268,6 +281,8 @@ fn the_beach_has_the_same_crabs_when_one_comes_back() {
     let first = who(&beach);
     assert!(!first.is_empty() && first.len() <= 14);
     assert!(first.iter().all(|(_, p)| on_beach(flat(*p)) && (-2.7..-1.2).contains(&p.y)));
+    // The crabs leave room for those at the water's edge.
+    assert!([Crab, Starfish].iter().all(|k| first.iter().any(|(kind, _)| kind == k)), "{first:?}");
     Scene::at(Vec3::new(300.0, 1.0, -400.0)).with(|s| beach.settle(s));
     assert!(beach.all.is_empty());
     scene.with(|s| beach.settle(s));
@@ -320,7 +335,10 @@ fn the_whole_reef_lives_within_its_bounds_and_is_gone_from_afar() {
     assert!((60..=80).contains(&fish) && (30..=35).contains(&life.reef.len()), "{fish} and {}", life.reef.len());
     // Whatever is on the list can be found.
     for kind in list() {
-        assert!(life.nearest(kind, lift(REEF, -6.0)).is_some(), "no {kind:?}");
+        let at = life.nearest(kind, lift(REEF, -6.0)).unwrap_or_else(|| panic!("no {kind:?}"));
+        // And seen from somewhere in free water.
+        let eye = scene.reef.view(at, REEF, 2.5, &bed).unwrap_or_else(|| panic!("{kind:?} is hidden at {at}"));
+        assert!(!inside(&scene.reef.rocks, eye, 0.5) && (2.0..8.0).contains(&eye.distance(at)), "{kind:?} at {at} from {eye}");
     }
     let mut batch = Batch::default();
     scene.with(|s| life.draw(&Shapes::default(), s, &mut batch));
@@ -343,6 +361,10 @@ fn whoever_bites_there_swims_there() {
         let k = roam.pick(Waters::Harbour, 12.0, false).unwrap();
         assert!(!matches!(k, Tuna | Perch | Roach), "{k:?}");
     }
+    // With herring about, the next ones are others.
+    roam.schools.push(School::new(Herring, 3, Vec3::ZERO, Vec2::ZERO, 9.0, Luck(1)));
+    let herring = (0..200).filter(|_| roam.pick(Waters::Harbour, 12.0, false) == Some(Herring)).count();
+    assert!((5..60).contains(&herring), "{herring}");
     let night = (0..200).filter(|_| roam.pick(Waters::Harbour, 23.0, true) == Some(Eel)).count();
     let noon = (0..200).filter(|_| roam.pick(Waters::Harbour, 12.0, true) == Some(Eel)).count();
     assert!(night > noon * 2, "{night} eels at night, {noon} at noon");
@@ -464,8 +486,12 @@ fn the_camera_takes_what_is_before_it() {
         assert!(tasks.done.seen & Turtle.bit() != 0);
         assert!(tasks.offer(s, &life, None, None).is_none());
     });
-    scene.forward = Vec3::NEG_Z;
     tasks = Tasks::new(Done { asked: true, seen: !Turtle.bit(), ..Done::default() });
+    scene.wall = Some(Obb::new(from + Vec3::Z * 1.2, Vec3::new(6.0, 6.0, 0.4), 0.0, 0.0, Solid::Solid));
+    scene.with(|s| assert!(tasks.offer(s, &life, None, None).is_none(), "through a rock"));
+    scene.wall = None;
+    scene.with(|s| assert!(tasks.offer(s, &life, None, None).is_some(), "the rock is gone"));
+    scene.forward = Vec3::NEG_Z;
     scene.with(|s| assert!(tasks.offer(s, &life, None, None).is_none(), "behind the back"));
 }
 

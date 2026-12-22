@@ -153,6 +153,12 @@ fn effects_near_the_camera_and_sliding_cars_show() {
     run(&mut app, 1, 0.02);
     assert!(app.world().resource::<Effects>().0.bits() > 20);
     assert!(app.world().resource::<Light>().spots[0][0].w > 10.0, "the blast lights the street");
+    // In a sequence it hangs in the air where it was, so neither it nor its light is in the picture.
+    for (on, live) in [(true, false), (true, true)] {
+        app.insert_resource(Filming { on, live }).update();
+        assert_eq!(app.world().resource::<Light>().spots[0][0].w > 0.0, live, "live: {live}");
+    }
+    app.insert_resource(Filming::default());
 
     let marks = app.world().resource::<Effects>().0.marks();
     let velocity = Vec3::new(9.0, 0.0, 4.0);

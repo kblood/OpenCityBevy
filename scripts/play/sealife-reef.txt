@@ -1,0 +1,98 @@
+# The reef: the biologist and her camera, the tank, the turtle in the net, and everybody who lives there, by day and by night. Under
+# three minutes; a step that fails does not stop the rest. Whoever flees or is faster than a swimmer is not swum after: `animal ray 3`
+# sets the player down three metres beside it, as deep as it is.
+#   node scripts/smoke.mjs --play scripts/play/sealife-reef.txt --out test-results/sealife-reef
+title off
+tap backspace
+guard
+hour 13
+weather clear
+# The biologist on the south pontoon has a camera to lend, and the tank stands beside her
+place 642.5 55.3 75
+wait 1
+reads 4 DR. FALK
+shot sealife-reef-01-falk
+tap e
+wait 1
+shot sealife-reef-02-falk-talks
+place 646.8 54.0 180
+wait 0.5
+tap e
+wait 0.5
+state
+# Under the buoy: today's net
+place 766 154 0
+wait 0.5
+shot sealife-reef-03-buoy
+swim seaturtle 1
+reads 3 CUT THE NET
+animal seaturtle
+shot sealife-reef-04-turtle-in-the-net
+hold e+c 4.2
+animal seaturtle
+shot sealife-reef-05-turtle-free
+state
+# Round the rocks; E takes the picture for the biologist
+swim grouper 3
+animal grouper
+shot sealife-reef-06-grouper
+tap e
+swim landlord 4
+animal landlord
+shot sealife-reef-07-landlord
+tap e
+animal anthias 3
+animal anthias
+shot sealife-reef-08-anthias
+tap e
+swim angelfish 2.5
+animal angelfish
+shot sealife-reef-09-angelfish
+swim octopus 3
+animal octopus
+shot sealife-reef-10-octopus
+animal moray 2.6
+animal moray
+shot sealife-reef-11-moray
+animal lobster 2.6
+animal lobster
+shot sealife-reef-12-lobster
+animal damsel 2.5
+animal damsel
+shot sealife-reef-13-damselfish
+animal seahorse 1.8
+animal seahorse
+shot sealife-reef-14-seahorse
+costs 5 sealife
+animal ray 3
+animal ray
+shot sealife-reef-15-ray-under-sand
+# Too near: it goes
+animal ray 1.6
+animal ray
+shot sealife-reef-16-ray
+animal barracuda 4.5
+animal barracuda
+shot sealife-reef-17-barracuda
+animal reefshark 8
+animal reefshark
+shot sealife-reef-18-reef-shark
+animal jellyfish 2.6
+animal jellyfish
+shot sealife-reef-19-jellyfish
+state
+# By night: squid, and jellyfish that glow
+hour 23
+place 300 0 90
+wait 1
+place 784 158 0
+animal squid 4
+animal squid
+shot sealife-reef-20-squid
+animal jellyfish 2.6
+animal jellyfish
+shot sealife-reef-21-jellyfish-night
+animal octopus 3
+animal octopus
+shot sealife-reef-22-octopus-night
+state

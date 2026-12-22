@@ -1,0 +1,69 @@
+{
+  "id": "deepest-sympathies",
+  "name": "Deepest Sympathies",
+  "giver": "Pell Marchetti",
+  "giver_seed": 7312,
+  "about": "I wrote a beautiful obituary on Tuesday. On Wednesday the dead man bought a newspaper. I need to know which of us is wrong.",
+  "asked_by": "pell",
+  "pays": 80,
+  "start": [62.5, 95.0],
+  "people": {
+    "pell": { "name": "Pell", "seed": 7312, "at": [60.0, 95.0], "yaw": 1.5708, "does": "waits" },
+    "tansy": { "name": "Mrs Loam", "seed": 7364, "at": [170.0, 140.0], "yaw": 3.1416, "does": "waits", "from": 1 },
+    "abel": { "name": "Abel", "seed": 7321, "at": [105.0, 146.0], "yaw": 3.1416, "does": "waits", "from": 2 },
+    "pell_b": { "name": "Pell", "seed": 7312, "at": [96.0, 105.5], "yaw": 0.0, "does": "waits", "from": 5 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["pell"], "text": "Talk to Pell.",
+      "lines": [
+        "Pell: Abel Crumb. Piano tuner. Passed away peacefully, says the letter. Lovely letter.",
+        "Remy: Who sent it?",
+        "Pell: \"A friend\". I gave him eleven lines. Do you know what people do for eleven lines?",
+        "Pell: He had a neighbour, a Mrs Loam, on the street past the crossing. Start there."
+      ] },
+    { "goal": "talk", "with": ["tansy"], "radius": 7.0, "text": "Ask Mrs Loam about the late Abel Crumb.",
+      "lines": [
+        "Mrs Loam: Poor Abel. So sudden. He told me himself.",
+        "Remy: He told you himself?",
+        "Mrs Loam: On the stairs. \"Tansy,\" he said, \"I've passed away. Would you water the fern?\"",
+        "Mrs Loam: He looked very well on it. He had his bread bag and his folding chair.",
+        "Mrs Loam: He'll be where one can read the diner's menu without paying. He always is."
+      ] },
+    { "goal": "go", "to": [105.0, 147.0], "radius": 6.0, "unmarked": true,
+      "text": "Find the late Abel Crumb: where one can read the menu of the Marrow Diner without paying.",
+      "says": ["Remy: I know that menu. I painted the prices."] },
+    { "goal": "talk", "with": ["abel"], "radius": 7.0, "text": "Talk to the late Abel Crumb.",
+      "lines": [
+        "Remy: Mr Crumb? You look alive.",
+        "Abel: That's between me and the newspaper. Did you read it? \"He left every room in tune.\"",
+        "Abel: Forty years I tuned pianos. Nobody ever wrote to me. Then I died. Sixty letters!",
+        "Remy: You can't answer them.",
+        "Abel: No. That's the only thing wrong with it.",
+        "Abel: Will you tell her? She'll have to print that I'm alive. That's half a line. At most."
+      ] },
+    { "goal": "choice", "ask": "Is Abel Crumb alive?", "text": "Decide what the paper will say.",
+      "picks": [
+        { "text": "He is: he should answer his letters", "tag": "alive", "note": "Half a line on page nine, and sixty people to visit.",
+          "news": { "quiet-hours": "A correction: Mr Abel Crumb is alive, and would like his chair back from the piano club." } },
+        { "text": "Leave him dead: it suits him", "tag": "dead", "note": "Someone has collected for a bench. You get $40 of it.", "pays": 40,
+          "news": { "quiet-hours": "The Abel Crumb Memorial Bench was unveiled today. An old man in dark glasses clapped the loudest." } }
+      ] },
+    { "goal": "talk", "when": "alive", "with": ["pell_b"], "radius": 7.0, "text": "Tell Pell, near the Wren Corner Market.",
+      "lines": [
+        "Remy: He's alive. He sits opposite the diner.",
+        "Pell: Alive. Twenty-six years, and never a correction. What did he think of it?",
+        "Remy: He knows it by heart.",
+        "Pell: A whole line, then. \"Mr Crumb regrets being mistaken. At home on Sundays.\"",
+        "Pell: He'll need more cups."
+      ] },
+    { "goal": "talk", "when": "dead", "with": ["pell_b"], "radius": 7.0, "text": "Tell Pell, near the Wren Corner Market.",
+      "lines": [
+        "Remy: He's gone. I'm sure of it.",
+        "Pell: You hesitated. I've interviewed four hundred widows. I know a hesitation.",
+        "Remy: He's happier this way.",
+        "Pell: The dead usually are. Fine. Eleven lines stand. And the piano club wants a bench.",
+        "Pell: If he unveils it himself, I don't want to know."
+      ] }
+  ],
+  "thanks": "$n. It's the first time that I've been paid for a story in which nobody died. I may be getting old."
+}

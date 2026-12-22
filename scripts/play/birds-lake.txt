@@ -17,6 +17,11 @@ tap e
 reads 6 bird book
 shot 02-the-book-is-ours
 state
+# Somebody may be calling: that is turned down first.
+tap t
+until menu 3
+tap backspace 2
+until nomenu 3
 tap t
 until menu 3
 choose camera
@@ -45,11 +50,15 @@ bird goose
 bird goose
 shot 07-geese
 tap fire
-wait 6
+# And the whole flock, with less of a lens.
+wheel -2
 bird goose
-bird goose
-shot 08-geese-later
-# The bird book on the phone.
+shot 08-geese-the-whole-flock
+# The bird book on the phone. Where somebody is calling just now, `choose` goes back to the phone's first page.
+tap t
+until menu 3
+tap backspace 2
+until nomenu 3
 tap t
 until menu 3
 choose bird book
@@ -62,7 +71,7 @@ place -214 565 60
 wait 1
 reads 6 throw oats
 tap e
-wait 7
+wait 10
 bird duck
 shot 10-ducks-at-the-oats
 tap e

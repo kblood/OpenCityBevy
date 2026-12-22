@@ -32,10 +32,10 @@ pub enum Prop {
     Sails,
     /// A cabinet's shining screen, 0.62 by 0.42 m; it looks along +z.
     Screen,
-    /// A red and white float.
+    /// A red and white float. The further out it lies, the larger it is made.
     Float,
-    /// Boxes one metre long along +z from the origin, stretched by the scale: a fishing rod, its line, a golf club, and the line that
-    /// shows where a putt goes.
+    /// Boxes one metre long along +z from the origin, stretched by the scale: a fishing rod, a piece of its line, which is a metre thick
+    /// as well, a golf club, and the line that shows where a putt goes.
     Rod,
     Line,
     Club,
@@ -45,6 +45,16 @@ pub enum Prop {
 /// The player's arms are full already: a box of goods, somebody they drag. **Core** writes it; no game begins meanwhile.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Laden(pub bool);
+
+/// How high the hips of a player in a boat are over their `Body::at`: a rower's bench and a helmsman's seat differ by a metre. **Core**
+/// writes it.
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct Hips(pub f32);
+impl Default for Hips {
+    fn default() -> Hips {
+        Hips(0.45)
+    }
+}
 
 /// What the player sees and holds while a game has the keys (`Focus::Play`). Written by this crate each frame.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]

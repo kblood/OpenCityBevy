@@ -43,6 +43,8 @@ pub struct Life {
     pub folk: Folk,
     /// There is room for the ranger's hut.
     pub hut: bool,
+    /// How many flowers and tufts were put somewhere since the places were found.
+    pub grown: u32,
     /// Time not yet stepped.
     owed: f32,
     tick: u32,
@@ -74,6 +76,7 @@ impl Life {
             places,
             folk: Folk::default(),
             hut,
+            grown: 0,
             owed: 0.0,
             tick: 0,
             seen_from: None,
@@ -139,7 +142,20 @@ impl Life {
     /// A shot from one place to where it ended.
     pub fn shot(&mut self, from: Vec3, to: Vec3, by_player: bool, s: &Senses, told: &mut Told) {
         let near = |c: &Creature| off_line(c.middle(), from, to) < c.kind.girth().0 * c.size;
-        let hits = [self.wild.shot(from, to, told), self.smalls.shot(from, to, told), self.jobs.struck(near, flat(from), s.solids, told)];
+        if by_player {
+            // Nobody has anything to say against somebody with a licence.
+            if let Some((hit, legal)) = self.wild.hunted(from, to, s, told) {
+                if !legal {
+                    self.objects(hit, s, told);
+                }
+                return;
+            }
+        }
+        let hits = [
+            if by_player { None } else { self.wild.shot(from, to, told) },
+            self.smalls.shot(from, to, told),
+            self.jobs.struck(near, flat(from), s.solids, told),
+        ];
         if let Some(hit) = hits.into_iter().flatten().next().filter(|_| by_player) {
             self.objects(hit, s, told);
         }
@@ -202,13 +218,19 @@ impl Life {
         }
     }
 
-    pub fn draw(&self, shapes: &Shapes, station: &Station, air: &Air, eye: &Eye, out: &mut Batch) {
+    /// What stands still round a place.
+    pub fn still(&self, station: &Station, from: Vec3, out: &mut Batch) {
+        station.still(&self.places, self.hut, from, out);
+    }
+    /// What moves. The picture of what stands still was made at `from`.
+    pub fn draw(&self, shapes: &Shapes, station: &Station, from: Vec3, air: &Air, eye: &Eye, out: &mut Batch) {
         // They are drawn one step late, on their way to where they are.
         let t = self.owed / STEP;
         self.wild.all().for_each(|b| shapes.draw(&b.body.between(t), eye, out));
+        self.wild.dead.iter().filter(|b| !b.hidden).for_each(|b| shapes.draw(&b.body.between(t), eye, out));
         self.smalls.list.iter().for_each(|b| shapes.draw(&b.body.between(t), eye, out));
         self.jobs.draw(t, shapes, eye, out);
-        station.draw(&self.places, self.hut, eye, out);
+        station.sways(&self.places, from, eye, out);
         // From high up in the air there are no insects.
         if eye.at.y < 30.0 {
             bugs::draw(&self.places, air, eye, shapes, out);
@@ -218,7 +240,13 @@ impl Life {
     /// For trying it out: a home for one kind right there, or one small animal on the ground.
     pub fn place(&mut self, kind: Kind, at: Vec3) {
         if matches!(kind.rig(), crate::creature::Rig::Insect) {
-            self.places.flowers.put(flat(at), at);
+            let homes = match kind {
+                Kind::Firefly => &mut self.places.tufts,
+                Kind::Dragonfly => &mut self.places.banks,
+                _ => &mut self.places.flowers,
+            };
+            homes.put(flat(at), at);
+            self.grown += 1;
         } else if kind.feral() {
             self.wild.asked = Some(Site { id: self.luck.roll(), kind, at: flat(at), range: 7.0, road: None });
         } else {

@@ -1,0 +1,66 @@
+{
+  "id": "left-luggage",
+  "name": "Left Luggage",
+  "giver": "Osric Fennimore",
+  "giver_seed": 7602,
+  "about": "Keep your voice down. A brown suitcase, from the thirty. No label. It's ticking.",
+  "asked_by": "osric",
+  "pays": 140,
+  "after": ["the-man-who-loses-things"],
+  "start": [242.5, 19.0],
+  "people": {
+    "osric": { "name": "Osric", "seed": 7602, "at": [240.0, 19.0], "yaw": 3.1416, "does": "waits" },
+    "ansgar": { "name": "Ansgar", "seed": 7703, "at": [17.0, -572.0], "yaw": 3.1416, "does": "waits", "from": 6 }
+  },
+  "cars": {
+    "bobbin": { "name": "the lost property car", "model": "bobbin_city", "paint": "#7c9a8a", "at": [240.0, 10.9], "yaw": 1.5708 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["osric"], "text": "Talk to Osric. Quietly.",
+      "lines": [
+        "Osric: It has ticked since noon. I've put a cushion under it. It seemed polite.",
+        "Remy: Shouldn't we ring somebody?",
+        "Osric: We did, the last time. They blew up a cello.",
+        "Osric: Take my car. Go somewhere with nobody in it, and don't use the horn.",
+        "Remy: Why me?",
+        "Osric: You're the only person I know who doesn't fill in the form about risks."
+      ] },
+    { "goal": "take", "thing": "the ticking suitcase", "at": [235.5, 17.5], "seconds": 4.0, "radius": 2.4, "text": "Pick up the brown suitcase. Gently.",
+      "says": ["Osric: Both hands! And think of something soft!"] },
+    { "goal": "enter", "car": "bobbin", "text": "Put it into Osric's little car." },
+    { "goal": "deliver", "car": "bobbin", "to": [4.1, -598.6], "radius": 9.0, "limit": 120.0, "shape": ["bobbin", 0.7],
+      "text": "Drive it to the empty end of the north road, before it stops ticking. No bumps.",
+      "says": [
+        "Osric: Don't brake! Don't not brake! Oh, I can't listen. I'll listen.",
+        "Remy: It's ticking faster.",
+        "Osric: Is it? Or is that you? Hold your breath and count!"
+      ] },
+    { "goal": "go", "to": [17.0, -573.0], "radius": 6.0, "limit": 30.0, "text": "Get out and get away from it: to the trees by the pavement.",
+      "says": ["Osric: Leave the car! I'll write it off! I've always wanted to write something off!"] },
+    { "goal": "look", "at": [4.1, -598.6], "height": 1.0, "far": 45.0, "seconds": 7.0, "text": "Watch the car from here.",
+      "says": [
+        "Osric: What's it doing?",
+        "Remy: It's ... ringing.",
+        "Osric: Ringing?",
+        "Remy: All of it."
+      ] },
+    { "goal": "talk", "with": ["ansgar"], "radius": 8.0, "text": "Somebody is coming, waving both arms.",
+      "lines": [
+        "Ansgar: My suitcase! I can hear my suitcase!",
+        "Remy: That's yours? It was ticking!",
+        "Ansgar: It's thirty-one alarm clocks. I mend them. Ansgar Till, Lake Road.",
+        "Remy: Why are they all ringing now?",
+        "Ansgar: I set them for noon, more or less. So that I wouldn't forget the suitcase."
+      ] },
+    { "goal": "talk", "text": "Call Osric.",
+      "lines": [
+        "Osric: Are you in one piece?",
+        "Remy: Alarm clocks. He'd set them, so that he wouldn't forget the suitcase.",
+        "Osric: ... Owner? Name? Address?",
+        "Remy: Ansgar Till, Lake Road.",
+        "Osric: Item four thousand and two. One suitcase. Punctual."
+      ] }
+  ],
+  "thanks": "$n, and something better: I've written your name on the drivers' list. If you're tired, ask me. There's always a bus that isn't one.",
+  "news": { "rustline": "Residents by the north road report the loudest noon in living memory. It was a quarter past two." }
+}

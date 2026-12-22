@@ -1,0 +1,58 @@
+# The trapper's work by day: a stray alligator on the marsh road, let it run, tape it, carry it, and let it go. 2 minutes.
+#   node scripts/smoke.mjs --play scripts/play/gators-stray.txt --limit 220 --out test-results/gators-stray
+wait 2
+tap backspace 3
+title off
+weather clear
+guard
+hour 10
+cash 500
+# Maud Crickett by the rail of the village's deck, her airboat below.
+put 289 -0.9 -814.8 180
+wait 3
+reads 4 maud crickett
+shot gators-20-maud
+tap e
+reads 5 marsh road
+shot gators-21-the-job
+# The stray lies beside the road; it is there as soon as somebody is near enough.
+place 58 -734 90
+wait 3
+animal stray
+shot gators-22-stray
+animal stray 2.4
+animal stray
+reads 5 it hisses
+shot gators-23-it-hisses
+wait 4
+animal stray
+shot gators-24-out-of-breath
+animal stray 1.9
+reads 3 tape its snout
+tap e
+wait 0.6
+animal stray
+shot gators-25-taped
+# A second try, if it was only half out of breath.
+animal stray 1.9
+reads 3 pick it up
+tap e
+wait 0.6
+shot gators-26-in-both-arms
+state
+# At the end of the landing stage it goes over the edge.
+put 277.6 -0.9 -833 180
+wait 1
+reads 3 let it go
+tap e
+reads 5 all your fingers
+shot gators-27-home
+state
+# She says something else now.
+put 289 -0.9 -814.8 180
+wait 2
+reads 4 maud crickett
+tap e
+wait 1
+shot gators-28-afterwards
+state

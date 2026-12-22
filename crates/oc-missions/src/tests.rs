@@ -200,6 +200,25 @@ fn every_mission_can_be_won() {
     }
 }
 
+/// The police helicopter is faster than the jet ski and the seaplane: whoever does not lose it holds out, and Stroud sends it home.
+#[test]
+fn nobody_has_to_outrun_the_helicopter_after_the_regatta() {
+    let m = missions().remove("the-regatta").expect("the mission");
+    let flight = m.goals.iter().position(|g| matches!(g.what, What::LoseWanted { .. })).expect("the flight");
+    for way in [WAYS[0], WAYS[4]] {
+        let mut world = World::new(&m, way);
+        world.play_to(flight);
+        assert_eq!((world.run.goal, world.s.stars), (flight, 3));
+        let (mut seconds, mut said) = (0.0, vec![]);
+        while world.run.goal == flight && seconds < 60.0 {
+            said = world.step();
+            seconds += world.s.dt;
+        }
+        assert!((39.0..45.0).contains(&seconds) && world.s.stars == 0, "{seconds} s, {} stars", world.s.stars);
+        assert!(said.iter().any(|e| matches!(e, Event::Say(who, _) if who == "Stroud")), "{said:?}");
+    }
+}
+
 /// Whether somebody has a part from this goal on, whatever was chosen before it.
 fn has_part(runs: &mut [Run], id: &str, goal: usize) -> bool {
     runs.iter_mut().any(|run| {
@@ -258,6 +277,15 @@ fn whoever_attacks_stays_for_the_goal_they_come_with() {
         run.goal = goal;
         assert!(armed.iter().all(|id| run.needs_person(id) == there), "goal {}", goal + 1);
     }
+}
+
+/// No boat outruns the helicopter, and its lamp finds one at night: Low Season asks to hold out, and then the police are sent home.
+#[test]
+fn the_helicopter_over_the_bay_is_sent_home() {
+    let m = missions().remove("low-season").expect("the mission");
+    let n = m.goals.iter().position(|g| matches!(g.what, What::Survive { .. })).expect("the flight from the helicopter");
+    assert_eq!((m.goals[n].stars_again, m.goals[n + 1].called_off), (3, true));
+    assert!(m.goals.iter().all(|g| !matches!(g.what, What::LoseWanted { .. })));
 }
 
 /// Every goal of every mission, lost in every way it can be, and won after a retry from that same goal.
@@ -495,7 +523,7 @@ fn nobody_must_fight_a_gun_with_bare_hands() {
 #[test]
 fn the_files_say_nothing_unknown_and_all_can_be_reached() {
     let known = "goal text says limit shape needs stars stars_again to radius car who hold seconds from hint at against \
-        with lines far thing hideout ask picks watchers secret when gives level rival height stay guards called_off fire";
+        with lines far thing hideout ask picks watchers secret when gives level rival height stay guards called_off fire unmarked";
     let known: BTreeSet<&str> = known.split(' ').collect();
     for id in missions().keys() {
         let file: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(assets().join(format!("{id}.json"))).unwrap()).unwrap();
@@ -558,7 +586,7 @@ fn boats_have_room_and_a_rival_can_be_beaten() {
             last = spots.last().copied().or(last);
         }
     }
-    assert_eq!(rivals, 1);
+    assert_eq!(rivals, 2);
 }
 
 /// Steered as the plugin does it, a boat with a slow helm reaches one place after the other.
@@ -645,6 +673,13 @@ fn people_find_the_door() {
     assert_eq!(map::way_round(&shops(1.2), from, 0.0, from, 45.0), Some(vec![from]));
 }
 
+/// On the boards, the islands, the road or the track beyond the city, which its export knows nothing of. `src/join/wilds.rs` walks to
+/// these places.
+fn out_there(p: Vec2) -> bool {
+    use oc_city::outland::{ROAD, ROAD_HALF, nearest_on, wet};
+    wet(p) == Some(false) || p.y < -613.0 && nearest_on(&ROAD, p).distance(p) < ROAD_HALF + 2.0
+}
+
 /// Needs the exported city, which is not in the repository: `OC_CITY`, or `assets/imported/city-export`.
 #[test]
 fn every_place_exists_and_can_be_reached() {
@@ -685,6 +720,7 @@ fn every_place_exists_and_can_be_reached() {
             };
             let there = match on {
                 Ground::Foot | Ground::Car | Ground::Air if sea::on_airfield(p) || sea::in_depot(p) => Ok(()),
+                Ground::Foot | Ground::Car if out_there(p) => Ok(()),
                 Ground::Car => map.by_car(&solids, p),
                 Ground::Foot if sea::on_pontoon(p) => Ok(()),
                 Ground::Foot => map.on_foot(&solids, p),
@@ -701,7 +737,7 @@ fn every_place_exists_and_can_be_reached() {
         for (what, a, b) in together(&m) {
             let (Some(a), Some(b)) = (a.at(&map), b.at(&map)) else { continue };
             let off = a.distance(b);
-            let ashore = |p: Vec2| !sea::floats(p) && !sea::on_pontoon(p) && !sea::on_airfield(p) && !sea::in_depot(p);
+            let ashore = |p: Vec2| !sea::floats(p) && !sea::on_pontoon(p) && !sea::on_airfield(p) && !sea::in_depot(p) && !out_there(p);
             if off < 40.0 && ashore(a) && ashore(b) && map::way_round(&solids, a, solids.ground(a, 1.0, 0.0), b, off * 1.3 + 4.0).is_none()
             {
                 check(format!("{id}, {what}, {a} and {b}"), Err("a wall is in between".into()));
@@ -756,4 +792,5 @@ fn every_place_exists_and_can_be_reached() {
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
 
+mod people;
 mod side;

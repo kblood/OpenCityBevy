@@ -162,7 +162,10 @@ impl Told {
                 let first_way = (!self.met.is_empty() && self.met_at.distance(w.at()) > 12.0).then_some(self.met_at);
                 if let Some(to) = mark.or(first_way).filter(|_| !there) {
                     match w.me.seated {
-                        Some(_) => play.travel(w, hands, to, 13.0),
+                        Some(_) => {
+                            play.skip = word(3) == "hop";
+                            play.travel(w, hands, to, 13.0);
+                        }
                         None => _ = play.walk(w, hands, to, word(3) == "run", 0.8),
                     }
                 }
@@ -174,6 +177,19 @@ impl Told {
                 } else {
                     (t > number(1, 60.0)).then_some(false)
                 }
+            }
+            // Behind the broken-down car, against it with the key held, until it is over.
+            "push" => {
+                let rear = |c: &Wagon| flat(c.at) - Vec2::new(c.yaw.sin(), c.yaw.cos()) * 3.1;
+                let mark = w.blips.0.get("encounters/now").map_or(w.at(), |b| flat(b.at));
+                if let Some(car) = w.cars.iter().min_by(|a, b| rear(a).distance(mark).total_cmp(&rear(b).distance(mark))) {
+                    let off = play.look(w, hands, car.at + Vec3::Y);
+                    hands.keys.push(KeyCode::KeyE);
+                    if off < 0.4 {
+                        hands.keys.push(KeyCode::KeyW);
+                    }
+                }
+                if self.met.is_empty() { Some(true) } else { (t > number(1, 30.0)).then_some(false) }
             }
             "again" => {
                 if first {
@@ -244,11 +260,16 @@ impl Told {
                 if off < 0.5 && way.xz().length() > 0.8 {
                     hands.keys.extend([KeyCode::KeyW, KeyCode::ShiftLeft]);
                 }
-                if way.y.abs() > 0.4 && to.y < -4.0 || way.y > 0.4 && w.me.at.y < -4.0 {
+                // Two metres under the surface, of the sea or of the lake, one has to dive.
+                let deep = match oc_sealife::places::level(to.xz()) {
+                    top if top > -50.0 => top,
+                    _ => SEA,
+                } - 2.0;
+                if way.y.abs() > 0.4 && to.y < deep || way.y > 0.4 && w.me.at.y < deep {
                     hands.keys.push(if way.y > 0.0 { KeyCode::Space } else { KeyCode::KeyC });
                 }
-                let level = to.y > -4.0 || way.y.abs() < 1.5;
-                if way.xz().length() < number(4, 2.0) && level { Some(true) } else { (t > 90.0).then_some(false) }
+                let level = to.y > deep || way.y.abs() < 1.5;
+                if way.xz().length() < number(4, 2.0) && level { Some(true) } else { (t > number(5, 90.0)).then_some(false) }
             }
             "board" => self.board(play, w, hands, word(1), number(2, 45.0)),
             // After somebody who may not notice: near enough not to lose them, too far off to be seen.
@@ -334,10 +355,11 @@ impl Told {
             return if seat.car == car.id { Some(true) } else { (play.t > most).then_some(false) };
         }
         let far = flat(car.at).distance(w.at());
-        let offers = w.prompt.text.starts_with("F ") && !w.prompt.text.contains("GET OFF");
+        let line = if w.prompt.beside.is_empty() { &w.prompt.text } else { &w.prompt.beside };
+        let offers = line.starts_with("F ") && !line.contains("GET OFF");
         // Not into the one next to it: the prompt for a boat names the nearest.
         let plain = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
-        let named = plain(&w.prompt.text);
+        let named = plain(line);
         let other = w.cars.iter().any(|c| c.vehicle.model != model && named.contains(&plain(&c.vehicle.model)));
         if w.game.reach.map_or(offers && !other && far < car.half.z + 3.0, |c| c == car.id) {
             if play.t % 0.8 < 0.15 {

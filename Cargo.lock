@@ -3388,8 +3388,10 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "glam",
+ "oc-beasts",
  "oc-city",
  "oc-contract",
+ "serde_json",
 ]
 
 [[package]]
@@ -3402,6 +3404,16 @@ dependencies = [
  "oc-contract",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "oc-beasts"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
 ]
 
 [[package]]
@@ -3424,6 +3436,7 @@ dependencies = [
  "bevy",
  "glam",
  "oc-contract",
+ "png",
  "serde_json",
 ]
 
@@ -3518,6 +3531,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-errands"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "oc-errands",
+ "serde_json",
+]
+
+[[package]]
+name = "oc-farm"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "oc-farm",
+ "serde_json",
+]
+
+[[package]]
 name = "oc-figures"
 version = "0.1.0"
 dependencies = [
@@ -3543,6 +3580,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-gators"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-beasts",
+ "oc-city",
+ "oc-contract",
+ "oc-gators",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "oc-hideouts"
 version = "0.1.0"
 dependencies = [
@@ -3556,6 +3607,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-horses"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-beasts",
+ "oc-city",
+ "oc-contract",
+ "png",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "oc-hud"
 version = "0.1.0"
 dependencies = [
@@ -3564,6 +3629,19 @@ dependencies = [
  "oc-city",
  "oc-contract",
  "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "oc-hunting"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "oc-figures",
+ "png",
  "serde_json",
 ]
 
@@ -3630,6 +3708,18 @@ dependencies = [
 
 [[package]]
 name = "oc-rescue"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "oc-scenes"
 version = "0.1.0"
 dependencies = [
  "bevy",
@@ -3787,6 +3877,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-zoo"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "oc-zoo",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "offset-allocator"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3826,6 +3929,7 @@ dependencies = [
  "oc-air",
  "oc-animals",
  "oc-army",
+ "oc-beasts",
  "oc-birds",
  "oc-bodywork",
  "oc-camera",
@@ -3836,16 +3940,22 @@ dependencies = [
  "oc-contract",
  "oc-economy",
  "oc-encounters",
+ "oc-errands",
+ "oc-farm",
  "oc-figures",
  "oc-finds",
+ "oc-gators",
  "oc-hideouts",
+ "oc-horses",
  "oc-hud",
+ "oc-hunting",
  "oc-interiors",
  "oc-leisure",
  "oc-missions",
  "oc-people",
  "oc-police",
  "oc-rescue",
+ "oc-scenes",
  "oc-sealife",
  "oc-sky",
  "oc-sound",
@@ -3858,10 +3968,12 @@ dependencies = [
  "oc-wildlife",
  "oc-wilds",
  "oc-workshop",
+ "oc-zoo",
  "png",
  "serde",
  "serde_json",
  "sha2",
+ "winit",
 ]
 
 [[package]]

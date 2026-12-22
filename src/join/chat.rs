@@ -82,6 +82,10 @@ pub fn known() -> Known {
         plain("Parked cars: the quiet ones have no alarm. So I'm told. By a friend."),
         plain("If the police lose sight of you, stay out of it until they give up. I read that."),
         plain("Put on other clothes and nobody knows you. My uncle has done it for years."),
+        Tip {
+            text: "They rent horses by the day out south-west, at the Loose Rein. Mine brought itself back. I took the bus.".into(),
+            at: Some(Vec2::new(oc_horses::places::GATE.x, oc_horses::places::GATE.z)),
+        },
         plain("Tills are fullest late in the day. I used to work at one."),
     ];
     Known { places: shops.chain(garages).chain([station]).collect(), tips: hideouts.chain(more).collect() }
@@ -94,7 +98,7 @@ mod tests {
     #[test]
     fn people_know_the_city() {
         let known = known();
-        assert_eq!(known.tips.len(), LAYOUTS.len() + 5);
+        assert_eq!(known.tips.len(), LAYOUTS.len() + 6);
         // Each tip fits the small picture's note.
         for t in &known.tips {
             assert!(t.text.len() < 130, "{t:?}");

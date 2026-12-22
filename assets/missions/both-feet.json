@@ -1,0 +1,78 @@
+{
+  "id": "both-feet",
+  "name": "Both Feet",
+  "giver": "Mina Takko",
+  "giver_seed": 7514,
+  "about": "I've thought about it. I hated every minute. Take me up before I think again.",
+  "asked_by": "mina",
+  "pays": 130,
+  "after": ["if-it-rattles"],
+  "start": [-803.5, 14.0],
+  "people": {
+    "mina": { "name": "Mina", "seed": 7514, "at": [-806.0, 14.0], "yaw": 1.5708, "does": "waits" }
+  },
+  "cars": {
+    "plover": { "name": "the yellow Plover", "model": "plover_plane", "paint": "#e8b84a", "at": [-835.0, 40.0], "yaw": -1.5708 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["mina"], "text": "Talk to Mina.",
+      "lines": [
+        "Mina: I've checked the bolts. Then I checked them again, and then I checked the checklist.",
+        "Remy: And?",
+        "Mina: There's nothing wrong with the plane. I was hoping there would be.",
+        "Mina: If I scream, it's only air leaving. Don't land for it."
+      ] },
+    { "goal": "lead", "who": ["mina"], "to": [-829.0, 35.0], "radius": 7.0, "text": "Walk with Mina to the yellow plane.",
+      "says": ["Mina: It's farther than I remember.", "Remy: It's thirty metres.", "Mina: They've moved it."] },
+    { "goal": "enter", "car": "plover", "needs": ["mina"], "text": "Get into the yellow plane with Mina." },
+    { "goal": "go", "car": "plover", "to": [-420.0, 0.0], "radius": 120.0, "level": [50.0, 320.0], "needs": ["mina"],
+      "text": "Taxi to the runway, take off and climb towards the city.",
+      "says": [
+        "Mina: Out to the runway. Full throttle. Then pull, gently, like a drawer full of eggs.",
+        "Mina: Oil's good. Bolts are good. I'm not good. Never mind me!"
+      ] },
+    { "goal": "collect", "car": "plover", "at": [[608.0, -210.0], [1010.0, -520.0]], "radius": 130.0, "level": [40.0, 320.0], "needs": ["mina"],
+      "text": "Show her the beach, and Gannet Light far out in the bay.",
+      "says": [
+        "Mina: The houses! Somebody has put them all in a row! Has it always been this tidy?",
+        "Mina: Is that the sea? All of it?",
+        "Remy: That's only the bay.",
+        "Mina: ... Nineteen years. Nobody said that it was blue all the way."
+      ] },
+    { "goal": "deliver", "car": "plover", "to": [-900.0, 0.0], "radius": 190.0, "level": [-1.0, 5.0], "shape": ["plover", 0.3], "needs": ["mina"],
+      "text": "Take her home: land on the runway and stop.",
+      "says": [
+        "Mina: Now comes the part where people ring me.",
+        "Mina: Slower. Slower. She'll tell you when. There. Hear it? She's sighing."
+      ] },
+    { "goal": "talk", "with": ["mina"], "radius": 14.0, "text": "Hear what Mina says.",
+      "lines": [
+        "Mina: We're down.",
+        "Remy: Both feet.",
+        "Mina: I've got oil under my nails that has been up there two thousand times. Without me.",
+        "Mina: Birdie says she'd teach me. She says I'd be dreadful, and then good.",
+        "Mina: But I could also just know it now. And be on the ground, and hear them come home."
+      ] },
+    { "goal": "choice", "ask": "What should Mina do?", "text": "Say what you think.",
+      "picks": [
+        { "text": "Learn to fly, dreadfully and then well", "tag": "sky", "note": "The airfield gets a new pilot, and a very careful one.",
+          "news": { "rustline": "A pilot at the airfield has set a record: four hours of checks for nine minutes in the air." } },
+        { "text": "Stay down here and listen", "tag": "bench", "note": "She opens the workbench to anybody who wants to learn to hear.",
+          "news": { "rustline": "At the airfield you can now learn to repair an engine with your eyes shut. Bring your own eyes." } }
+      ] },
+    { "goal": "talk", "when": "sky", "with": ["mina"], "radius": 14.0, "text": "Hear what she makes of it.",
+      "lines": [
+        "Mina: Dreadful first. I can do that. I'm very thorough.",
+        "Remy: I'll come and watch.",
+        "Mina: Stand by the fence. And Remy? If you hear a rattle, don't tell me. Not that day."
+      ] },
+    { "goal": "talk", "when": "bench", "with": ["mina"], "radius": 14.0, "text": "Hear what she makes of it.",
+      "lines": [
+        "Mina: Good. I've seen it now. It's blue all the way. I can put that under the engines.",
+        "Remy: Under the engines?",
+        "Mina: When the young ones ask what it's all for. I never had an answer. I said: money.",
+        "Mina: I'll put up a bench. Two stools. One rule: first you listen."
+      ] }
+  ],
+  "thanks": "$n, and it isn't enough. Whenever something of yours is broken, ring. I'm serious. I'll hear it from here."
+}

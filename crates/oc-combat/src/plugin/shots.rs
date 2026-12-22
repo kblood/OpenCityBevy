@@ -222,13 +222,16 @@ pub fn shoot(
             out.car.write(ShotCar { car, by: Some(id), amount, at, way });
         }
         for (who, harm) in &people_hit {
-            let mut amount = harm.amount;
+            let (mut amount, mut push) = (harm.amount, harm.push);
             if let Ok(victim) = folk.get(*who)
                 && victim.player
             {
                 amount *= PLAYER_SHARE * if victim.seated.is_some() { IN_CAR } else { 1.0 };
+                if load == Load::Stun && victim.body.at.y > at.y + crate::foes::UP {
+                    push = way.with_y(0.0).normalize_or_zero() * -crate::foes::TOPPLES;
+                }
             }
-            out.hurt.write(Hurt { who: *who, by: Some(id), amount, how: Harm::Shot, at: harm.at, push: harm.push });
+            out.hurt.write(Hurt { who: *who, by: Some(id), amount, how: Harm::Shot, at: harm.at, push });
             if load == Load::Stun
                 && let Ok(mut victim) = folk.get_mut(*who)
             {

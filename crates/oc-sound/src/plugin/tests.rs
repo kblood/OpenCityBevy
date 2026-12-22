@@ -516,7 +516,8 @@ fn a_part_of_something_hums_where_it_is_in_the_world() {
 fn what_making_and_humming_cost() {
     use std::{io::Write, time::Instant};
     let mut rows: Vec<(f32, usize, &str)> = vec![];
-    for s in table::SOUNDS {
+    // The music of a sequence is not there all the time.
+    for s in table::SOUNDS.iter().filter(|s| !s.name.starts_with(crate::score::KIND)) {
         let Takes::Made(make) = s.takes else { continue };
         let start = Instant::now();
         let clip = Clip::new(make(), 1, synth::RATE);

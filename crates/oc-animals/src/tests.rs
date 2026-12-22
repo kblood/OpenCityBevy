@@ -4,9 +4,9 @@ use crate::{
     batch::{Batch, Eye, Shapes},
     bay::{BITE, Bay, Mood},
     birds::{Birds, MOST as BIRDS, Mode},
+    breeds,
     creature::{Creature, Kind, Luck, flat, lift, off_line, turn},
     fauna::{Fauna, STEP, spare},
-    lake::{GATORS, Lake, Lies},
     model::{Model, Part},
     pets::{CATS, DOGS, Mind, Pet, Pets},
     places::{Class, POND, Places, SEA, Site, Wall, ring},
@@ -438,76 +438,6 @@ fn a_dog_gets_out_of_the_way_of_a_car() {
 }
 
 #[test]
-fn an_alligator_warns_before_it_snaps_and_flees_from_a_shot() {
-    let mut scene = Scene::new(wild(vec![]), Vec3::new(-60.0, 2.0, 607.0));
-    let (mut lake, mut told) = (Lake::new(1), Told::default());
-    lake.plan(&scene.senses());
-    assert_eq!((lake.gators.len(), lake.bulk().count()), (GATORS, GATORS));
-    let den = lake.gators[0].body.at;
-    let out = Vec3::X;
-
-    scene.hero = Some(hero(den + out * 9.0, false));
-    (0..steps(4.0)).for_each(|_| lake.step(&scene.senses(), &mut told, STEP));
-    assert!(told.0.is_empty(), "nobody is near");
-
-    scene.hero = Some(hero(den + out * 2.0, false));
-    let (mut warned, mut bitten) = (None, None);
-    for i in 0..steps(4.0) {
-        lake.step(&scene.senses(), &mut told, STEP);
-        for news in told.0.drain(..) {
-            match news {
-                News::Tell(_) => warned = warned.or(Some(i)),
-                News::Bite { by: Kind::Alligator, .. } => bitten = bitten.or(Some(i)),
-                _ => {}
-            }
-        }
-    }
-    let (warned, bitten) = (warned.expect("it does not warn"), bitten.expect("it does not bite"));
-    assert!(bitten > warned + steps(0.9), "it leaves no time");
-
-    scene.hero = None;
-    let middle = lake.gators[0].body.middle();
-    assert!(lake.shot(middle + Vec3::new(5.0, 3.0, 0.0), middle, &mut told));
-    assert_eq!(lake.bulk().count(), GATORS - 1);
-    let mut until = |fits: fn(Lies) -> bool, seconds: f32| {
-        (0..steps(seconds)).any(|_| {
-            lake.step(&scene.senses(), &mut told, STEP);
-            fits(lake.gators[0].lies)
-        })
-    };
-    assert!(until(|l| matches!(l, Lies::Swims(_)), 20.0), "it does not reach the water");
-    assert!(until(|l| l == Lies::Basks, 240.0), "it does not come back");
-    assert!(lake.gators[0].body.at.distance(den) < 2.0);
-}
-
-#[test]
-fn an_alligator_spares_who_is_busy_and_gets_away_under_fire() {
-    let mut scene = Scene::new(wild(vec![]), Vec3::new(-60.0, 2.0, 607.0));
-    let (mut lake, mut told) = (Lake::new(1), Told::default());
-    lake.plan(&scene.senses());
-    let den = lake.gators[0].body.at;
-    scene.hero = Some(Hero { busy: true, ..hero(den + Vec3::X * 2.0, false) });
-    (0..steps(5.0)).for_each(|_| lake.step(&scene.senses(), &mut told, STEP));
-    assert!(told.0.iter().any(|n| matches!(n, News::Tell(_))), "it does not warn");
-    assert!(!told.0.iter().any(|n| matches!(n, News::Bite { .. })), "it snaps at who is on a mission");
-
-    // One shot after another.
-    let swims = (0..steps(20.0)).any(|_| {
-        lake.hear(den, Din::Shot);
-        lake.step(&scene.senses(), &mut told, STEP);
-        matches!(lake.gators[0].lies, Lies::Swims(_))
-    });
-    assert!(swims, "it stays where it is");
-
-    // Where somebody already stands it is in the water from the start.
-    scene.movers = vec![person(den, Vec3::ZERO)];
-    let mut lake = Lake::new(1);
-    lake.plan(&scene.senses());
-    assert!(matches!(lake.gators[0].lies, Lies::Swims(_)) && ring(flat(lake.gators[0].body.at)) < 0.8);
-    assert_eq!(lake.bulk().count(), GATORS - 1);
-}
-
-#[test]
 fn the_shark_leaves_who_is_busy_alone() {
     let mut scene = Scene::new(wild(vec![]), Vec3::new(790.0, -1.0, 0.0));
     let (mut bay, mut told) = (shark(&scene), Told::default());
@@ -686,7 +616,8 @@ fn shapes_look_outward_and_stay_small() {
             assert!((at(1) - at(0)).cross(at(2) - at(0)).dot(normal) > 0.0);
         }
     }
-    for kind in Kind::ALL {
+    // The shapes of dogs and cats are those of the kit.
+    for kind in Kind::ALL.into_iter().filter(|k| breeds::of(*k, 0).is_none()) {
         let model = Model::new(kind, 0);
         let count = |parts: &[Part]| parts.iter().map(|p| p.verts.len()).sum::<usize>();
         let (near, far) = (count(&model.near), count(&model.far));
@@ -710,6 +641,35 @@ fn only_what_is_in_sight_is_drawn() {
         let far = drawn(kind, 50.0).positions.len();
         assert!(far < n && drawn(kind, 400.0).indices.is_empty() && drawn(kind, -20.0).indices.is_empty());
     }
+}
+
+#[test]
+fn pelicans_rest_between_moored_boats_but_not_beside_people() {
+    let spots: Vec<Vec3> =
+        [(621.0, 53.44), (621.0, 56.56), (636.0, 53.44), (651.0, 53.44), (651.0, 56.56)].map(|(x, z)| Vec3::new(x, 0.1, z)).into();
+    let at = Vec3::new(636.0, 0.1, 54.7);
+    let places = Places { sites: vec![Site { class: Class::Harbour, at, spots }], ..Default::default() };
+    let mut scene = Scene::new(wild(vec![]), Vec3::new(640.0, 0.0, 61.0));
+    let boat = Mover { at: Vec3::new(639.4, -2.0, 57.6), half: Vec3::new(0.6, 0.6, 1.6), ..Default::default() };
+    let seller = person(Vec3::new(640.2, -1.4, 54.5), Vec3::ZERO);
+    let kinds = |scene: &Scene| {
+        let mut birds = Birds::new(5);
+        birds.plan(&scene.senses(), &places, true);
+        birds.flocks.iter().map(|f| f.kind).collect::<Vec<_>>()
+    };
+    scene.movers = vec![boat, seller];
+    assert_eq!(kinds(&scene), [Kind::Pelican]);
+    // They stay there, too.
+    let mut birds = Birds::new(5);
+    birds.plan(&scene.senses(), &places, true);
+    for _ in 0..steps(5.0) {
+        birds.step(&scene.senses(), &places, &mut Told::default(), STEP);
+    }
+    assert!(birds.flocks[0].settled());
+    scene.movers = vec![Mover { velocity: Vec3::X * 6.0, ..boat }];
+    assert!(kinds(&scene).is_empty(), "a boat comes in");
+    scene.movers = vec![person(Vec3::new(637.0, -1.4, 55.0), Vec3::ZERO)];
+    assert!(kinds(&scene).is_empty(), "somebody stands at the pile");
 }
 
 #[test]

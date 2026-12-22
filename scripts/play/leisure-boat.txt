@@ -48,12 +48,25 @@ wait 1.5
 hold space 0.8
 wait 2.5
 shot boat-04-ahead
+# The angler goes on facing the float; only the view turns.
 turn 0
-wait 3
-shot boat-05-over-the-side
+wait 0.7
+shot boat-05-from-the-side
 turn 270
-wait 3
-shot boat-06-over-the-stern
+wait 0.7
+shot boat-06-from-before
+tap e
+wait 0.5
+# Once more, over the side: they turn on the seat before the throw.
+reads 5 FISH
+tap r
+wait 0.3
+turn 0
+wait 1
+shot boat-07-turned-on-the-seat
+hold space 0.8
+wait 2.5
+shot boat-08-over-the-side
 tap e
 wait 0.5
 tap f

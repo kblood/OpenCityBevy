@@ -10,6 +10,7 @@ pub mod animals;
 pub mod arms;
 pub mod army;
 pub mod bay;
+pub mod beasts;
 pub mod birds;
 pub mod bodywork;
 pub mod camera;
@@ -19,9 +20,14 @@ pub mod citylife;
 pub mod copter;
 pub mod den;
 pub mod encounters;
+pub mod errands;
 pub mod estate;
+pub mod farm;
 pub mod fight;
 pub mod finds;
+pub mod gators;
+pub mod horses;
+pub mod hunting;
 pub mod leisure;
 #[cfg(test)]
 mod places;
@@ -29,12 +35,14 @@ pub mod rescue;
 pub mod rooms;
 pub mod rumble;
 pub mod saves;
+pub mod scenes;
 pub mod sealife;
 pub mod shapes;
 pub mod solids;
 pub mod tactics;
 pub mod talk;
 pub mod tally;
+pub mod taxi;
 pub mod transit;
 pub mod tuned;
 pub mod wardrobe;
@@ -42,6 +50,7 @@ pub mod water;
 pub mod wildlife;
 pub mod wilds;
 pub mod workshop;
+pub mod zoo;
 
 /// All joins but the drawing, which is [`shapes::ShapesPlugin`]. Add it after the systems.
 pub struct JoinPlugin {
@@ -60,6 +69,8 @@ impl Plugin for JoinPlugin {
         app.add_plugins(finds::FindsJoin);
         app.add_plugins(transit::TransitJoin);
         app.add_plugins(leisure::LeisureJoin);
+        app.add_plugins(beasts::BeastsJoin);
+        app.add_plugins(gators::GatorsJoin);
         app.add_plugins(sealife::SealifeJoin);
         app.add_plugins((water::WaterJoin, army::ArmyJoin, bay::BayJoin))
             .insert_resource(chart::chart())
@@ -132,9 +143,16 @@ impl Plugin for JoinPlugin {
             .init_resource::<solids::Dark>();
         app.add_plugins(workshop::WorkshopJoin);
         app.add_plugins(citylife::CitylifeJoin);
+        app.add_plugins(errands::ErrandsJoin);
         app.add_plugins(wardrobe::WardrobeJoin);
         app.add_plugins(tactics::TacticsJoin);
+        app.add_plugins(horses::HorsesJoin);
+        app.add_plugins(farm::FarmJoin);
+        app.add_plugins(scenes::ScenesJoin);
         app.add_plugins(birds::BirdsJoin);
         app.add_plugins(wildlife::WildlifeJoin);
+        app.add_plugins(hunting::HuntingJoin);
+        app.add_plugins(zoo::ZooJoin);
+        app.add_plugins(taxi::TaxiJoin);
     }
 }

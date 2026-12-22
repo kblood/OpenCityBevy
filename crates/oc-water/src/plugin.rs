@@ -54,6 +54,7 @@ impl Plugin for WaterPlugin {
             .init_resource::<Murk>()
             .init_resource::<Rings>()
             .init_resource::<Dive>()
+            .init_resource::<Lungs>()
             .init_resource::<below::Air>()
             .init_resource::<below::Beasts>()
             .configure_sets(Update, (Water::Moves.in_set(Phase::Move), Water::Drawn.in_set(Phase::Show)))
@@ -129,6 +130,17 @@ pub struct Craft {
     down: f32,
     /// The player's own, also while a mission has it.
     yours: bool,
+}
+impl Craft {
+    /// A boat of a sequence, which is nobody's: whoever moves it writes `boat`, and `Body` with it.
+    pub fn staged(yard: &Yard, model: &str, paint: u32, at: Vec3) -> Option<impl Bundle + use<>> {
+        let kind = yard.0.iter().position(|s| s.model.id == model)?;
+        let m = &yard.0[kind].model;
+        let boat = Boat { at, shape: 1.0, sheet: 0.8, ..default() };
+        let vehicle = Vehicle { model: m.id.clone(), paint, keeper: Keeper::Story, shape: boat.shape, ..default() };
+        let body = Body { at, half: m.half(), ..default() };
+        Some((vehicle, body, Pedals::default(), OffRoad::Boat, Craft { boat, kind, home: None, course: None, down: 0.0, yours: false }))
+    }
 }
 
 /// On somebody in the water who was told to get into a boat that is still too far off: they swim to it.
@@ -817,7 +829,7 @@ struct InWater {
 
 #[allow(clippy::too_many_arguments)]
 fn swim(
-    (clock, sea, yard, pressed, view, dive): (Res<Clock>, Res<Sea>, Res<Yard>, Res<Pressed>, Res<View>, Res<Dive>),
+    (clock, sea, yard, pressed, view, dive, lungs): (Res<Clock>, Res<Sea>, Res<Yard>, Res<Pressed>, Res<View>, Res<Dive>, Res<Lungs>),
     boats: Query<(Entity, &Craft), Without<Swimmer>>,
     mut people: Query<InWater>,
     mut commands: Commands,
@@ -855,7 +867,11 @@ fn swim(
             }
         }
         near.extend(deep::solids_near(here));
-        state.air = if player && dive.tank { deep::TANK_AIR } else { 1.0 };
+        state.air = match player {
+            true if dive.tank => deep::TANK_AIR,
+            true if lungs.0 => 2.0,
+            _ => 1.0,
+        };
         let boat = boards.filter(|b| clock.seconds < b.until).and_then(|b| boats.get(b.car).ok());
         let wish = match boat {
             _ if player => players_wish(&pressed, &view, walk),

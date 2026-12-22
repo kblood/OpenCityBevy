@@ -268,6 +268,8 @@ struct Unit {
 }
 impl Unit {
     fn set(&mut self, duty: Duty, now: f64) {
+        let Watch { driven, waited, worked } = self.watch;
+        info!("{now:.1} {}: {duty:?} after {driven:.0} s under way, {waited:.0} s outside, {worked:.0} s at work", self.kind.model);
         (self.duty, self.since) = (duty, now);
     }
     /// It stands where it wanted to stop.

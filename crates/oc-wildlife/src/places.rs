@@ -81,7 +81,7 @@ impl<T: Copy> Field<T> {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tree {
     pub foot: Vec3,
-    /// Of its trunk.
+    /// Of its trunk, half way up to the leaves.
     pub radius: f32,
     /// So high up somebody small is hidden by the leaves.
     pub crown: f32,
@@ -89,7 +89,9 @@ pub struct Tree {
 impl Tree {
     /// A place on the bark, on the side this angle looks to.
     pub fn bark(&self, angle: f32, high: f32) -> Vec3 {
-        self.foot + lift(ahead(angle) * self.radius, high)
+        // It is drawn thicker at the foot, and with five flat sides.
+        let thick = 1.15 - 0.4 * (high / self.crown).clamp(0.0, 1.0);
+        self.foot + lift(ahead(angle) * self.radius * thick, high)
     }
 }
 
@@ -230,6 +232,15 @@ const MARSH_SITES: [(Kind, f32, f32, f32); 16] = [
     (Kind::Snake, 106.4, -800.2, 1.6),
     (Kind::Snake, 60.9, -730.7, 2.0),
     (Kind::Snake, 177.2, -754.1, 2.0),
+];
+
+/// Game round the hunters' lodge west of the wetland, within a walk of its high seats.
+const HUNTING: [(Kind, f32, f32, f32); 5] = [
+    (Kind::Rabbit, 6.0, -806.0, 9.0),
+    (Kind::Deer, 8.0, -886.0, 16.0),
+    (Kind::Boar, 44.0, -968.0, 14.0),
+    (Kind::Deer, -52.0, -1010.0, 18.0),
+    (Kind::Boar, -30.0, -1110.0, 16.0),
 ];
 
 impl Places {
@@ -393,6 +404,12 @@ impl Places {
                 if street && !others && off(&ROAD, at) > 40.0 && (0..17).all(|d| clear(d as f32 * 2.0)) && meadow(solids, at, 7.0) {
                     self.settle(solids, Kind::Deer, at, 10.0, Some(road));
                 }
+            }
+        }
+        for (kind, x, z, range) in HUNTING {
+            let at = Vec2::new(x, z);
+            if meadow(solids, at, range * 0.6) {
+                self.settle(solids, kind, at, range, None);
             }
         }
         if self.marsh {

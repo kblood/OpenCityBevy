@@ -1,9 +1,9 @@
 //! The small animals of the city. Each one of them lives on something: a trunk, a garden wall, a bin, an alley, a lit house wall.
 
 use crate::{
-    creature::{Creature, Kind, Luck, Pose, ahead, flat, free, lift, off_line, toward, turn, way_out, yaw_of},
+    creature::{Creature, Kind, Luck, Pose, ahead, flat, free, lift, luck_of, off_line, toward, turn, way_out, yaw_of},
     places::{Line, Places, Tree},
-    wants::{Din, News, Senses, Told, between},
+    wants::{Din, Mover, News, Senses, Told, between},
 };
 use glam::{Vec2, Vec3};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -14,8 +14,16 @@ const GONE: f32 = 85.0;
 const STUNNED: f32 = 7.0;
 /// So far away that nobody minds.
 const NOWHERE: Vec2 = Vec2::splat(1e6);
+/// A car that passes farther to the side than this frightens nobody, and a passer-by has to come this much nearer than the player.
+const PASSES: f32 = 1.2;
+const USED: f32 = 0.45;
 /// How fast one climbs.
 const CLIMB: f32 = 1.5;
+/// Garden walls are few in this city: this share of the trees has a trunk on which an iguana likes to lie in the sun.
+const SUNNY: f32 = 0.15;
+/// So high up it lies there, and so long until it moves a little.
+const BASK: (f32, f32) = (0.8, 1.5);
+const DOZE: (f32, f32) = (15.0, 40.0);
 
 /// How many of a kind there are at most, and how close one is seen to come at all.
 const CAPS: [(Kind, usize); 7] =
@@ -103,6 +111,11 @@ fn shy(kind: Kind) -> (f32, f32) {
         Kind::Opossum => (2.6, 0.9),
         _ => (1.8, 1.2),
     }
+}
+
+/// Whether somebody is worth a look: on a trunk only the player is, and nobody minds a car that stands or passes by.
+fn minds(doing: &Doing, here: Vec2, m: &Mover) -> bool {
+    m.player || !matches!(doing, Doing::Climb { .. }) && (!m.is_vehicle() || m.speed() > 0.5 && m.misses(here) < PASSES)
 }
 
 impl Small {
@@ -235,7 +248,12 @@ impl Small {
                     told.sound("chitter", self.body.at, 0.35, 1.5);
                 }
                 if over && still {
-                    if to > 0.1 {
+                    if kind == Kind::Iguana {
+                        // It stays on its trunk, a little higher or lower.
+                        let to = self.luck.between(BASK.0, BASK.1).min(tree.crown);
+                        self.doing = Doing::Climb { tree, angle, high, to };
+                        self.left = self.luck.between(DOZE.0, DOZE.1);
+                    } else if to > 0.1 {
                         self.doing = Doing::Climb { tree, angle, high, to: 0.06 };
                         self.left = 6.0;
                     } else {
@@ -524,10 +542,17 @@ impl Smalls {
                 (tree.bark(angle, high), Doing::Climb { tree, angle, high, to: high })
             }
             Kind::Iguana => {
-                let all: Vec<_> = places.walls.around(eye, reach).collect();
-                let line = all.get(luck.below(all.len()))?.1;
-                let t = luck.between(0.15, 0.85);
-                (line.at(t), Doing::Run { line, t, to: t })
+                let walls: Vec<_> = places.walls.around(eye, reach).collect();
+                let trunks: Vec<_> = places.trees.around(eye, reach).filter(|(p, _)| luck_of(*p, 0x16A).unit() < SUNNY).collect();
+                let n = luck.below(walls.len() + trunks.len());
+                if let Some((_, line)) = walls.get(n) {
+                    let t = luck.between(0.15, 0.85);
+                    (line.at(t), Doing::Run { line: *line, t, to: t })
+                } else {
+                    let (_, tree) = *trunks.get(n - walls.len())?;
+                    let (angle, high) = (luck.between(-PI, PI), luck.between(BASK.0, BASK.1).min(tree.crown));
+                    (tree.bark(angle, high), Doing::Climb { tree, angle, high, to: high })
+                }
             }
             Kind::Gecko => {
                 let all: Vec<_> = places.lit.around(eye, reach).collect();
@@ -582,7 +607,7 @@ impl Smalls {
             }
             return;
         }
-        let Some((m, gap)) = s.nearest(here, 9.0) else { return };
+        let Some((m, gap)) = s.nearest(here, 9.0, |m| minds(&b.doing, here, m)) else { return };
         let high = (m.at.y - b.body.at.y).abs();
         if m.is_vehicle() && gap < 0.12 && m.speed() > 3.0 && high < 1.5 && !b.high_up() && kind != Kind::Raccoon {
             b.fear = flat(m.at);
@@ -590,7 +615,7 @@ impl Smalls {
         }
         let (near, _) = shy(kind);
         // Who creeps up gets nearer; who runs is noticed early.
-        let near = near * if m.low { 0.55 } else { 1.0 } + 0.45 * m.speed();
+        let near = near * if m.low { 0.55 } else { 1.0 } * if m.player || m.is_vehicle() { 1.0 } else { USED } + 0.45 * m.speed();
         if gap > near || high > 4.0 {
             return;
         }
@@ -599,7 +624,7 @@ impl Smalls {
             (Kind::Squirrel | Kind::Raccoon | Kind::Iguana, Doing::Climb { tree, angle, high, .. }) => {
                 b.fear = flat(m.at);
                 b.doing = Doing::Climb { tree, angle, high, to: tree.crown };
-                b.left = b.left.max(8.0);
+                b.left = b.left.clamp(8.0, 16.0);
             }
             (Kind::Opossum, _) => {
                 b.fear = flat(m.at);

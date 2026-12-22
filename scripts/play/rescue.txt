@@ -20,30 +20,30 @@ wait 6
 strike civilian 1 30
 wait 1
 shot somebody-lies-there
-roam 80 ambulance_van
+roam 80 rescue:ambulance_van
 # This is about the medics, not about a hunt: whenever the call to the police has been heard, it is over.
 stars 0
-near ambulance_van 16
-gaze ambulance_van 2
+near rescue:ambulance_van 16
+gaze rescue:ambulance_van 2
 shot ambulance-arrives
 wait 5
-near ambulance_van 13
-gaze ambulance_van 1
+near rescue:ambulance_van 13
+gaze rescue:ambulance_van 1
 shot medics-walk
 stars 0
 wait 6
-near ambulance_van 12
-gaze ambulance_van 1
+near rescue:ambulance_van 12
+gaze rescue:ambulance_van 1
 shot medics-kneel
 stars 0
 wait 9
-near ambulance_van 12
-gaze ambulance_van 1
+near rescue:ambulance_van 12
+gaze rescue:ambulance_van 1
 shot stretcher-or-up
 stars 0
 wait 8
-near ambulance_van 14
-gaze ambulance_van 1
+near rescue:ambulance_van 14
+gaze rescue:ambulance_van 1
 shot ambulance-packs
 # Out of their sight, so that they drive home and another can be sent.
 hour 21
@@ -55,10 +55,10 @@ place 250 256 0
 wait 5
 strike civilian 1 40
 set person 254 261.5 180
-roam 80 ambulance_van
+roam 80 rescue:ambulance_van
 stars 0
-near ambulance_van 15
-gaze ambulance_van 2
+near rescue:ambulance_van 15
+gaze rescue:ambulance_van 2
 shot ambulance-at-night
 wait 6
 stars 0

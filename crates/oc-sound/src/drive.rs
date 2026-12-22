@@ -11,11 +11,15 @@ pub enum Make {
     /// These two have no wheels to hear; their engines come as a `Hum`.
     Boat,
     Aircraft,
+    /// Its steps come from its own system.
+    Horse,
 }
 impl Make {
     pub fn of(model: &str) -> Make {
         let is = |words: &[&str]| words.iter().any(|w| model.contains(w));
-        if is(&["boat", "jetski", "harbour_", "trawler", "sloop", "heron_cruiser"]) {
+        if model.starts_with("horse") {
+            Make::Horse
+        } else if is(&["boat", "jetski", "harbour_", "trawler", "sloop", "heron_cruiser"]) {
             Make::Boat
         } else if is(&["_heli", "plane", "swift_stunt", "courier_twin", "ultralight"]) {
             Make::Aircraft
@@ -38,7 +42,7 @@ pub fn starts(model: &str) -> bool {
     match Make::of(model) {
         Make::Car | Make::Motorcycle => true,
         Make::Boat => !model.contains("sloop") && !model.contains("rowboat"),
-        Make::Bicycle | Make::Aircraft => false,
+        Make::Bicycle | Make::Aircraft | Make::Horse => false,
     }
 }
 
@@ -220,7 +224,7 @@ fn voice_of(model: &str) -> ((&'static str, f32), f32) {
         "brannock_muscle" => (a, 0.76),
         "tolvan_box" | "army_scout" => (a, 0.8),
         "army_truck" | "city_bus" => (a, 0.72),
-        "army_tracked" => (a, 0.62),
+        "army_tracked" | "burdock_tractor" => (a, 0.62),
         "ambulance_van" | "tow_truck" => (a, 0.82),
         "fire_engine" => (a, 0.7),
         _ => (a, 1.0),
@@ -271,7 +275,7 @@ pub fn heavy_layer(model: &str, rpm: f32) -> Option<Layer> {
         "city_bus" => 0.95,
         "army_scout" => 1.15,
         "army_tracked" => 0.8,
-        "fire_engine" => 0.9,
+        "fire_engine" | "burdock_tractor" => 0.9,
         "tow_truck" => 1.1,
         _ => return None,
     };
@@ -399,6 +403,7 @@ pub fn crash(speed: f32, make: Make) -> Vec<(&'static str, f32, f32)> {
     }
     match (make, speed) {
         (Make::Motorcycle | Make::Bicycle, _) => vec![("bike_crash", gain, 1.0)],
+        (Make::Horse, _) => vec![("body", gain, 0.8)],
         (Make::Boat, ..8.0) => vec![("hull", gain, 1.0)],
         (Make::Boat, _) => vec![("hull", gain, 0.85), ("crunch", gain * 0.6, 1.1)],
         (_, ..5.0) => vec![("metal_light", gain, 0.8), ("crunch", gain * 0.4, 1.3)],
@@ -477,6 +482,7 @@ mod tests {
         }
         assert!(starts("harbour_rib") && !starts("tern_sloop") && !starts("bicycle"));
         assert_eq!((Make::of("army_scout"), Make::of("police_saloon")), (Make::Car, Make::Car));
+        assert!(Make::of("horse_pony") == Make::Horse && !starts("horse_pony") && !has_radio("horse_pony"));
         assert!(has_radio("mote_hatch") && !has_radio("army_truck"));
         assert_eq!((roll("army_tracked", 5.0).name, roll("army_truck", 5.0).name), ("tracks", "tyre_roll"));
         assert!(heavy_layer("army_scout", 3000.0).unwrap().pitch > heavy_layer("army_tracked", 3000.0).unwrap().pitch);

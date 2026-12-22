@@ -28,6 +28,8 @@ use oc_contract::*;
 const US: &str = "birds";
 /// More than a word with a stranger or a stroked cat, less than a door or a vehicle.
 const RANK: u8 = 6;
+/// The lost parrot sits on street lamps, and cars are parked under them: it comes before every door and boot.
+const ARM_RANK: u8 = 27;
 /// People and vehicles farther from the camera than this mean nothing to any bird.
 const PEOPLE_NEAR: f32 = 65.0;
 const CARS_NEAR: f32 = 110.0;
@@ -436,7 +438,7 @@ fn think(
     // What the key does here.
     b.offered = hero.and_then(|h| Some((story.offer(&h, b.marten.at, places, aviary)?, h)));
     if let Some((offer, _)) = b.offered {
-        prompt.offer(RANK, offer.text());
+        prompt.offer(if offer == Offer::Arm { ARM_RANK } else { RANK }, offer.text());
     }
 
     // Seldom: the map, the phone, and what stands before its camera.
@@ -713,6 +715,23 @@ mod tests {
         app.insert_resource(View { eye: Vec3::new(-206.0, 2.0, 482.5), forward: Vec3::NEG_Z });
         (0..2).for_each(|_| app.update());
         assert_eq!(there(&mut app), 0);
+    }
+
+    #[test]
+    fn a_parked_car_does_not_stand_between_the_player_and_the_parrot() {
+        let mut app = game();
+        // The door of a car close by, as the core offers it.
+        app.add_systems(Update, (|mut prompt: ResMut<Prompt>| prompt.offer(20, "F  STEAL THE CAR")).in_set(Phase::Think));
+        app.update();
+        assert_eq!(app.world().resource::<Prompt>().text, "F  STEAL THE CAR");
+        let lamp = |x: f32| crate::places::Perch { at: Vec3::new(x, 5.5, 556.5), yaw: None };
+        let mut birds = app.world_mut().resource_mut::<Birds>();
+        birds.places.as_mut().unwrap().lost = vec![lamp(-206.0), lamp(-100.0), lamp(0.0)];
+        (0..4).for_each(|_| app.update());
+        assert_eq!(app.world().resource::<Prompt>().text, Offer::Arm.text());
+        press(&mut app, Action::Interact);
+        (0..4).for_each(|_| app.update());
+        assert_eq!(app.world().resource::<Prompt>().text, "F  STEAL THE CAR", "it has not flown on");
     }
 
     #[test]

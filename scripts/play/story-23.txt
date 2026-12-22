@@ -22,7 +22,11 @@ guard off
 state
 wait 1
 shot run
-board harbour_rib 75
+# Over the gangway and along the pontoon: in the water the speedboat lies in the way.
+run 605.3 415 60
+run 620 415 15
+run 637 415 15
+board harbour_rib 30
 state
 shot boat
 guard
@@ -34,12 +38,21 @@ sail 700 395 10
 sail 850 280 15
 shot launch
 sail 985 -40 40
-onto 90 lose the helicopter
+onto 90 hold out under the helicopter
 state
 shot helicopter
-sail 1050 -250 40
-until nostars 200
-reach 10 bring the boat in
+# Once round, never sharply, for that is slow, and beside a slow boat the patrol boat takes hold.
+sail 1010 -160 20
+sail 975 -270 20
+sail 885 -325 20
+sail 800 -300 20
+sail 765 -225 20
+sail 790 -120 20
+sail 870 -60 20
+sail 965 -75 20
+sail 1020 -150 20
+reach 15 bring the boat in
+until nostars 5
 sail 760 -230 15
 sail 690 -225 10 stop
 reach 30 call the diner

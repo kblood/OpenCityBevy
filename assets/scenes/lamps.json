@@ -1,0 +1,50 @@
+{
+  "id": "lamps",
+  "hour": 21.2, "weather": "clear",
+  "music": "score_end",
+  "cast": {
+    "ada": { "seed": 5501 }, "otto": { "seed": 5502 }, "lamp": { "seed": 5503 }, "baker": { "seed": 5504 },
+    "nurse": { "seed": 5505 }, "driver": { "seed": 5506 },
+    "a": { "seed": 5521 }, "b": { "seed": 5522 }, "c": { "seed": 5523 }, "d": { "seed": 5524 }, "e": { "seed": 5525 },
+    "f": { "seed": 5526 }, "g": { "seed": 5527 }, "h": { "seed": 5528 }, "i": { "seed": 5529 }, "j": { "seed": 5530 }
+  },
+  "shots": [
+    {
+      "seconds": 8, "fade": [1, 0],
+      "camera": { "from": [109, 1.5, 131.4], "to": [97, 1.5, 131.4], "look": [106, 1.4, 138.6], "look_to": [94, 1.4, 138.6], "lens": 40, "ease": "both" },
+      "act": [
+        { "who": "ada", "at": [105.4, 137.6], "face": 180, "does": "film" },
+        { "who": "nurse", "at": [106.8, 138.6], "face": 200, "does": "film" },
+        { "who": "driver", "at": [103.6, 139], "face": 170, "does": "film" },
+        { "who": "baker", "at": [101.8, 137.8], "face": 180, "does": "film" },
+        { "who": "lamp", "at": [100, 138.8], "face": 190, "does": "film" },
+        { "who": "a", "at": [98.2, 137.4], "face": 160, "does": "film" },
+        { "who": "b", "at": [96.6, 138.8], "face": 180, "does": "film" },
+        { "who": "otto", "at": [94.8, 137.8], "face": 170, "does": "film" }
+      ],
+      "lines": [[1.2, "Ada: One."], [5.2, "Otto: Four hundred and twelve."]]
+    },
+    {
+      "seconds": 8, "short": true, "crowd": [0, 28], "fade": [0, 1.4],
+      "camera": { "from": [100, 2.2, 128], "to": [106, 24, 122], "look": [94, 1.6, 137], "look_to": [66, 0, 134], "lens": 50, "ease": "both" },
+      "act": [
+        { "who": "ada", "at": [97.4, 132.6], "face": 90, "does": "film" },
+        { "who": "otto", "at": [95.4, 134], "face": 100, "does": "film" },
+        { "who": "lamp", "at": [93.4, 131.6], "face": 80, "does": "film" },
+        { "who": "baker", "at": [91, 133.4], "face": 90, "does": "film" },
+        { "who": "nurse", "at": [89, 130.8], "face": 95, "does": "film" },
+        { "who": "driver", "at": [87, 133], "face": 85, "does": "film" },
+        { "who": "a", "at": [85, 129], "face": 90, "does": "film" },
+        { "who": "b", "at": [83, 131.8], "face": 100, "does": "film" },
+        { "who": "c", "at": [80.6, 133.6], "face": 90, "does": "film" },
+        { "who": "d", "at": [78.4, 130], "face": 80, "does": "film" },
+        { "who": "e", "at": [76, 132.6], "face": 90, "does": "film" },
+        { "who": "f", "at": [73.4, 128.6], "face": 90, "does": "film" },
+        { "who": "g", "at": [71, 133], "face": 95, "does": "film" },
+        { "who": "h", "at": [68.4, 130.4], "face": 90, "does": "film" },
+        { "who": "i", "at": [65, 132.4], "face": 85, "does": "film" },
+        { "who": "j", "at": [61, 129.8], "face": 90, "does": "film" }
+      ]
+    }
+  ]
+}

@@ -60,8 +60,9 @@
         "Steward: Does it always ring when you clean it?",
         "Remy: Only the good ones."
       ] },
-    { "goal": "talk", "when": "hired-hands/bastian", "with": ["bastian"], "radius": 6.0, "text": "Meet Bastian on the pavement down the road.",
+    { "goal": "talk", "when": "hired-hands/bastian", "with": ["bastian"], "radius": 6.0, "text": "Meet Bastian on the pavement down the road.", "guards": "truce",
       "lines": [
+        "Bastian: They won't come past the hedge. It isn't on their form.",
         "Bastian: That's the picture? I've seen better on biscuit tins.",
         "Remy: We're leaving, Bastian.",
         "Bastian: I had a look through the terrace door. It's there. Walnut. It called me.",

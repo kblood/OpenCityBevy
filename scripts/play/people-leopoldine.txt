@@ -1,0 +1,45 @@
+# Leopoldine Marsh: Lesson One with a full cup of tea, and the last choice, after which there is a school on her street.
+wait 2
+tap backspace 3
+weather clear
+hour 9
+guard
+place 270 -297.5 -90
+wait 3
+shot leopoldine-found
+mission lesson-one
+wait 2
+shot leopoldine-scene
+tap e
+reach 6 yellow hatchback
+# Beside the school's car: others of its kind drive about.
+place 237.9 -300.8 0
+board mote_hatch 40
+reach 10 east end
+wait 2
+shot leopoldine-tea
+drive 393 -301.7
+reach 20 north street
+# Set down round the corner: this shows the lesson, not a turn in the road.
+bring 420 -402.7 -90
+drive 352 -402.7
+reach 20 home again
+shot leopoldine-north
+bring 200 -301.7 90
+drive 238 -301.7
+reach 20 what leopoldine thinks
+wait 2
+shot leopoldine-home
+tap e
+won 20
+wait 2
+out
+state
+# The driving school on her street, once she has the pupils and not the wheel. Another mission is only begun for the choice to count.
+mission deep-end keys/wheel
+wait 1
+place 280 -302 20
+wait 3
+face 284 1.5 -296 1
+shot leopoldine-school
+state

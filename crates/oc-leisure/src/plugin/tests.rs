@@ -105,6 +105,11 @@ impl Test {
         let mut all = world.query::<(&Prop, &Transform, &Visibility)>();
         all.iter(world).find(|(p, _, v)| **p == prop && **v == Visibility::Visible).map(|x| *x.1)
     }
+    fn all(&mut self, prop: Prop) -> Vec<Transform> {
+        let world = self.app.world_mut();
+        let mut all = world.query::<(&Prop, &Transform, &Visibility)>();
+        all.iter(world).filter(|(p, _, v)| **p == prop && **v == Visibility::Visible).map(|x| *x.1).collect()
+    }
     /// Both fists are round a long thing, one behind the other.
     fn holds(&mut self, prop: Prop) {
         let thing = self.place(prop).unwrap();
@@ -249,6 +254,38 @@ fn a_boat_lies_still_while_one_fishes_from_it() {
     t.run(2);
     t.holds(Prop::Rod);
     assert!((t.place(Prop::Rod).unwrap().rotation * Vec3::Z).x > 0.5);
+    // It is held as high as the seat is.
+    let high = |t: &mut Test| t.place(Prop::Rod).unwrap().translation.y - at.y;
+    let bench = high(&mut t);
+    t.get_mut::<Hips>().0 += 0.9;
+    t.run(1);
+    assert!((high(&mut t) - bench - 0.9).abs() < 0.01 && (0.45..0.8).contains(&bench), "{bench}");
+    // With the line out they face the float, and the player looks where they like.
+    t.tap(Action::Fire, 6);
+    t.run(30);
+    t.get_mut::<View>().forward = Vec3::NEG_X;
+    t.run(5);
+    let (float, grip) = (t.place(Prop::Float).unwrap(), t.get::<Playing>().hands.unwrap());
+    assert!((float.translation.y + 2.0).abs() < 0.2 && float.translation.x > at.x + 5.0, "{}", float.translation);
+    assert!(crate::turn_to(grip.yaw, FRAC_PI_2).abs() < 0.1, "{}", grip.yaw);
+    t.holds(Prop::Rod);
+    // The rod does not hide the float from the camera behind them, and points to their right.
+    let rod = t.place(Prop::Rod).unwrap();
+    let long = |p: &Transform| p.rotation * Vec3::Z * p.scale.z;
+    let aside = (Quat::from_rotation_y(-grip.yaw) * long(&rod)).x;
+    assert!((-0.8..-0.4).contains(&aside), "{aside}");
+    // The line runs from the tip to the float, and is a thread to an eye right beside it as well.
+    let tip = rod.translation + long(&rod);
+    let eye = tip.lerp(float.translation, 0.3) + Vec3::Z * 0.2;
+    t.get_mut::<View>().eye = eye;
+    t.run(1);
+    let line = t.all(Prop::Line);
+    let whole: f32 = line.iter().map(|p| p.scale.z).sum();
+    assert!(line.len() > 3 && (whole - tip.distance(float.translation)).abs() < 0.2, "{} pieces, {whole} m", line.len());
+    for p in &line {
+        let near = p.translation.distance(eye).min((p.translation + long(p)).distance(eye));
+        assert!(p.scale.x <= (near * 0.0031).max(0.0011) && p.scale.y == p.scale.x, "{} thick, {near} m away", p.scale.x);
+    }
     // Something tows it away.
     t.app.world_mut().get_mut::<Body>(boat).unwrap().velocity = Vec3::X * 5.0;
     t.run(2);

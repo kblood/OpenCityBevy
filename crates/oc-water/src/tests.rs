@@ -540,6 +540,8 @@ fn the_shader_has_the_same_islands_and_the_same_wetland() {
     }
     has(format!("p.x >= {:?} && p.x <= EDGE && p.y >= {:?} && p.y <= {:?}", MARSH.0.x, MARSH.0.y, MARSH.1.y));
     has(format!("abs(z + {:?})", -(MOUTH.0 + MOUTH.1) / 2.0));
+    // Nothing washes up a wall there, or all the water between the old quay and the sea is white.
+    has(format!("if (marsh(p) || abs(p.y + {:?}) < {:?}) {{ return 9.0; }}", -(MOUTH.0 + MOUTH.1) / 2.0, (MOUTH.1 - MOUTH.0) / 2.0));
     // The waves do not jump at the mouth, and the open sea does not feel the islands from afar.
     let (inside, outside) = (exposure(Vec2::new(658.9, -935.0)), exposure(Vec2::new(659.1, -935.0)));
     assert!((inside - outside).abs() < 0.03 && exposure(Vec2::new(400.0, -900.0)) < 0.1, "{inside} {outside}");

@@ -1,5 +1,5 @@
 # The land outside the city, second part: the three islands, then by airboat from the village out to sea. By day, 3 minutes.
-#   node scripts/smoke.mjs --play scripts/play/wilds-islands.txt --limit 260 --out test-results/wilds-islands
+#   node scripts/smoke.mjs --play scripts/play/wilds-islands.txt --limit 300 --out test-results/wilds-islands
 wait 2
 tap backspace 3
 title off
@@ -31,9 +31,9 @@ put 852 -0.8 -778 235
 wait 2
 shot 23-wreck
 # Round the bow, which lies turned across the way in.
-walk 844.2 -782.4
-walk 847 -786
-walk 842 -790
+walk 844.2 -782.4 20
+walk 847 -786 20
+walk 842 -790 20
 shot 24-hold
 # By airboat, over reeds as well.
 put 241.5 -1.4 -829 90

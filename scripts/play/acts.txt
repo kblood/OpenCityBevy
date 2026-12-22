@@ -1,0 +1,58 @@
+# The openings of the four acts where they play in the story, and one from the mission itself.
+#   node scripts/smoke.mjs --play scripts/play/acts.txt --out test-results/acts
+films on
+hour 11
+weather clear
+place 101 138.4 0
+wait 2
+film act-one
+until film 10
+wait 4
+shot 01-red-envelopes
+wait 7
+shot 02-midrise
+wait 9
+shot 03-the-bank
+wait 8
+shot 04-act-one
+until nofilm 20
+shot 05-in-the-game
+place 605.3 42 0
+wait 2
+film act-two
+until film 10
+wait 7
+shot 06-the-harbour
+wait 6
+shot 07-business-is-good
+wait 8
+shot 08-in-the-air
+wait 7
+shot 09-act-two
+until nofilm 20
+shot 10-in-the-game
+place 76 80 0
+wait 2
+film act-three
+until film 10
+wait 5
+shot 11-a-place-for-her
+wait 7
+shot 12-a-fountain
+wait 7
+shot 13-act-three
+until nofilm 20
+shot 14-in-the-game
+# From the mission, with its first words afterwards
+mission reserve-duty
+until film 20
+wait 5
+shot 15-the-army
+wait 7
+shot 16-the-tower
+wait 7
+shot 17-act-four
+until nofilm 20
+wait 1
+shot 18-the-mission
+state

@@ -26,7 +26,12 @@ wait 0.4
 shot fishing-05-the-line-flies
 wait 2
 shot fishing-06-the-float-lies
-wait 11
+# The angler goes on facing the float; only the view turns.
+turn 90
+wait 0.5
+shot fishing-06b-from-the-side
+turn 0
+wait 10
 shot fishing-07-after-the-bite
 tap e
 wait 0.5

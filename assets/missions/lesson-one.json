@@ -1,0 +1,52 @@
+{
+  "id": "lesson-one",
+  "name": "Lesson One",
+  "giver": "Leopoldine Marsh",
+  "giver_seed": 7430,
+  "about": "I saw you corner yesterday. I've been unwell since. Get in the hatchback, hold this cup of tea, and don't talk.",
+  "asked_by": "leopoldine",
+  "pays": 70,
+  "start": [265.5, -297.5],
+  "people": {
+    "leopoldine": { "name": "Leopoldine", "seed": 7430, "at": [263.5, -297.5], "yaw": 3.1416, "does": "waits", "rides": "hatch" }
+  },
+  "cars": {
+    "hatch": { "name": "the school hatchback", "model": "mote_hatch", "paint": "#e2c04c", "at": [237.9, -299.1], "yaw": 1.5708 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["leopoldine"], "text": "Talk to Leopoldine.",
+      "lines": [
+        "Leopoldine: You drive as if the road owed you money.",
+        "Remy: I've never had a complaint.",
+        "Leopoldine: The dead rarely complain. I won the Coast Cup three times with a full cup of tea.",
+        "Leopoldine: You'll drive me round my old practice loop. If I spill, we start again."
+      ] },
+    { "goal": "enter", "car": "hatch", "needs": ["leopoldine"], "text": "Get into the yellow hatchback." },
+    { "goal": "lead", "who": ["leopoldine"], "to": [400.0, -301.7], "radius": 14.0, "shape": ["hatch", 0.85],
+      "text": "Drive Leopoldine to the east end of the street. Touch nothing.",
+      "says": [
+        "Leopoldine: Hands at ten and two. That's a time. It's also a place.",
+        "Leopoldine: That was a hedge. It was there last week, too. Remember it."
+      ] },
+    { "goal": "lead", "who": ["leopoldine"], "to": [351.0, -402.7], "radius": 14.0, "shape": ["hatch", 0.8], "limit": 120.0,
+      "text": "Now round to the north street, while the tea is hot.",
+      "says": [
+        "Leopoldine: Faster. A slow corner is only a long mistake.",
+        "Remy: You said not to spill."
+      ] },
+    { "goal": "lead", "who": ["leopoldine"], "to": [241.0, -304.7], "radius": 14.0, "shape": ["hatch", 0.75], "limit": 100.0,
+      "text": "And home again, before it's cold.",
+      "says": [
+        "Leopoldine: Did you know that most people brake because they're sad?",
+        "Leopoldine: I've no proof. I've sat beside four thousand of them."
+      ] },
+    { "goal": "talk", "with": ["leopoldine"], "radius": 14.0, "text": "Hear what Leopoldine thinks.",
+      "lines": [
+        "Leopoldine: Hm.",
+        "Remy: Did you spill?",
+        "Leopoldine: I drank it at the second corner. I wasn't going to risk it.",
+        "Leopoldine: You're not good. But you're listening. That's rarer, and it costs less petrol."
+      ] }
+  ],
+  "thanks": "$n. That's what you'd have paid in dents. Come back when you've stopped thinking about your feet."
+}

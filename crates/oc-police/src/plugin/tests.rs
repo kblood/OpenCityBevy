@@ -6,7 +6,7 @@ use super::*;
 use crate::{
     SEA,
     roads::tests::block,
-    wants::{Arrested, ClearStars, Cuffed, Helicopter, Report, ReportStopped, SetStars, SpikeStrip, Spotted},
+    wants::{Arrested, ClearStars, Cuffed, Helicopter, Learned, Report, ReportStopped, SetStars, SpikeStrip, Spotted},
 };
 use oc_city::{
     collide::{Kind, Obb},
@@ -246,8 +246,73 @@ fn a_call_brings_one_car_after_a_delay_and_the_officers_cuff_a_quiet_suspect() {
 }
 
 #[test]
+fn others_hear_of_small_things_too_but_only_once_somebody_has_told_the_police() {
+    // The crime, then a report or none, stopped or not: how often the police say that they know.
+    for (reports, stops, times) in [(false, false, 0), (true, true, 0), (true, false, 1)] {
+        let mut g = Game::new(vec![]);
+        let witness = Game::put(&mut g.app, Role::Civilian, Vec3::new(20.0, 0.0, -90.0), 0.0);
+        g.run(0.1);
+        let (crime, at) = (g.crime(CrimeKind::Damage, g.me), g.app.world().resource::<Clock>().seconds);
+        g.send(crime);
+        if reports {
+            g.send(Report { who: witness, crime, calls_in_seconds: 2.0 });
+        }
+        let mut known = vec![];
+        for i in 0..60 {
+            if stops && i == 20 {
+                g.send(ReportStopped { who: witness });
+            }
+            g.run(0.05);
+            known.extend(g.app.world_mut().resource_mut::<Messages<Learned>>().drain().map(|l| l.began));
+            assert!(i > 35 || known.is_empty(), "before the call was over");
+        }
+        assert!(known.len() == times && known.iter().all(|t| (t - at).abs() < 0.11), "{known:?} at {at}");
+        assert_eq!(g.stars(), 0);
+    }
+}
+
+/// Walls round the middle of the block, with an opening far to one side that only the yard knows of.
+#[test]
+fn officers_walk_through_the_gate_of_a_yard_no_street_leads_to() {
+    fn within(p: Vec2) -> bool {
+        p.abs().max_element() < 60.0
+    }
+    let wall = |x: f32, z: f32, w: f32, d: f32| Obb::new(Vec3::new(x, 2.0, z), Vec3::new(w, 4.0, d), 0.0, 0.0, Kind::Solid);
+    let front = [wall(-11.0, -60.0, 98.0, 0.5), wall(51.0, -60.0, 18.0, 0.5)];
+    let mut world = Solids::from_boxes(
+        [&front[..], &[wall(0.0, 60.0, 120.0, 0.5), wall(-60.0, 0.0, 0.5, 120.0), wall(60.0, 0.0, 0.5, 120.0)]].concat(),
+    );
+    world.yards.push(oc_city::collide::Yard {
+        stop: |p| within(p).then_some(Vec2::new(40.0, -97.0)),
+        next: |from, to| match (within(from), within(to)) {
+            (false, true) if (from.x - 40.0).abs() < 2.0 && from.y > -66.0 => Vec2::new(40.0, -55.0),
+            (false, true) => Vec2::new(40.0, -64.0),
+            _ => to,
+        },
+    });
+    let mut g = Game::new(vec![]);
+    g.app.world_mut().resource_mut::<Town>().solids = Arc::new(world);
+    g.place(g.me, Vec3::ZERO);
+    let witness = Game::put(&mut g.app, Role::Civilian, Vec3::new(20.0, 0.0, 5.0), 0.0);
+    let crime = g.crime(CrimeKind::Assault, g.me);
+    g.send(crime);
+    g.send(Report { who: witness, crime, calls_in_seconds: 2.0 });
+    let mut seconds = 0;
+    while g.cuffed == 0 && seconds < 150 {
+        g.run(1.0);
+        seconds += 1;
+    }
+    assert_eq!((g.cuffed, g.attacks), (1, 0), "nobody came in");
+}
+
+#[test]
 fn the_dispatcher_says_what_was_stolen() {
-    for (off_road, words) in [(None, "Stolen car"), (Some(OffRoad::Boat), "Stolen boat"), (Some(OffRoad::Aircraft), "Stolen aircraft")] {
+    for (off_road, words) in [
+        (None, "Stolen car"),
+        (Some(OffRoad::Boat), "Stolen boat"),
+        (Some(OffRoad::Aircraft), "Stolen aircraft"),
+        (Some(OffRoad::Horse), "Stolen horse"),
+    ] {
         let mut g = Game::new(vec![]);
         let witness = Game::put(&mut g.app, Role::Civilian, Vec3::new(20.0, 0.0, -90.0), 0.0);
         let car = g.app.world_mut().spawn_empty().id();
@@ -340,6 +405,7 @@ fn officers_make_way_for_the_army_and_come_back_for_somebody_who_gives_up() {
     g.run(25.0);
     let near = on_foot(&mut g);
     assert!(!near.is_empty() && near.iter().all(|q| q.distance(here + Vec2::X * 10.0) > 25.0), "in the line of fire: {near:?}");
+    assert!(near.iter().all(|q| q.distance(here) > 20.0), "beside whom the army fights: {near:?}");
     assert_eq!(g.count::<Unit>(), units, "a crew lost its car by getting into it");
     g.send(Spotted);
     g.app.world_mut().resource_mut::<Held>().aiming = false;

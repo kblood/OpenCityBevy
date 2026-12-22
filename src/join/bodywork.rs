@@ -1,6 +1,7 @@
 //! Doors, bonnets, boots and overturned cars: core knows where people get in and how a car lies, and draws what stands open.
 
 use super::{
+    scenes::Moves,
     shapes::dress,
     solids,
     tuned::{self, Coated, Outfit},
@@ -33,6 +34,7 @@ use std::{borrow::Cow, sync::Arc};
 
 #[cfg(test)]
 mod tests;
+mod underside;
 
 /// Wear of a side from which this may matter to a door.
 const WORN: f32 = 0.4;
@@ -58,7 +60,7 @@ impl Plugin for BodyworkJoin {
         app.add_systems(Update, (shapes.run_if(resource_added::<Fleet>), mirror, boxes).in_set(Between::Begin));
         app.add_systems(Update, (doors, answer, haul).in_set(Between::Answer));
         app.add_systems(Update, (lift.before(core::move_all), lay.after(core::carry_seated)).in_set(Between::Drive));
-        let draw = (draw, swing, fly).chain().after(stage::show_cars).in_set(Phase::Show);
+        let draw = ((draw, swing, fly).chain(), underside::show).after(stage::show_cars).in_set(Phase::Show);
         app.add_systems(Update, draw.run_if(resource_exists::<Stage>).run_if(resource_exists::<Town>));
     }
 }
@@ -414,7 +416,7 @@ fn draw(
                     lies: false,
                 };
                 let at = Transform::from_translation(middle - place.rotation * panel.middle).with_rotation(place.rotation);
-                let off = commands.spawn((drawn, tag.clone(), at, Visibility::Visible, off)).id();
+                let off = commands.spawn((drawn, tag.clone(), at, Visibility::Visible, off, Moves)).id();
                 // Its spoiler or plate goes with it.
                 for (_, drawn) in fitted.iter().filter(|f| f.0 == slot) {
                     commands.spawn((drawn.clone(), plain.clone(), Transform::IDENTITY, Visibility::Inherited, ChildOf(off)));

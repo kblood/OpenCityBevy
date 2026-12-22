@@ -147,7 +147,7 @@ shot 15-driving-off
 # ---- it drives, and smokes in its colour
 park 150.6 160 0
 wait 1
-hold w 5
+hold w 2
 state
 shot 16-at-speed
 hold s 2
@@ -201,10 +201,19 @@ state
 tap e
 wait 1
 shot 20d-shut-again
-beside left
+# In the open, where nothing else stands; hit from the side the player is on, so that it falls away from there.
+stars 0
+board brannock_muscle 20
+park 221 263 0
+wait 1
+out
 wait 0.5
-tip 9
+beside right brannock_muscle
+wait 0.5
+tip 9 brannock_muscle
 wait 4
+beside right tipped
+wait 0.5
 shot 20e-on-its-side
 hold e 16
 wait 1
@@ -212,6 +221,7 @@ shot 20f-upright
 state
 
 # ---- a scooter: less fits on it
+stars 0
 hour 12
 place 212 268.5 -90
 wait 1.5

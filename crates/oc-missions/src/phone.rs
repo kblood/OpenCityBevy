@@ -168,7 +168,11 @@ impl Facts<'_> {
     fn open(&self) -> Vec<&Mission> {
         let mut open: Vec<&Mission> = self
             .missions
-            .map(|all| all.values().filter(|m| m.open(&self.done) && !self.shut.contains(&m.id) && !m.in_the_street()).collect())
+            .map(|all| {
+                all.values()
+                    .filter(|m| m.open(&self.done) && !self.shut.contains(&m.id) && !m.in_the_street() && m.asked_by.is_none())
+                    .collect()
+            })
             .unwrap_or_default();
         // The story before the side stories, and those before what can be done again and again.
         open.sort_by_key(|m| (m.again, m.side.is_some()));
@@ -188,7 +192,12 @@ impl Facts<'_> {
                         ..Row::new(m.giver.clone(), Act::Open(Page::Job(m.id.clone()))).right(m.name.clone()).note(m.about.clone())
                     })
                     .collect();
-                for m in self.missions.into_iter().flat_map(|all| all.values()).filter(|m| self.done.contains_key(&m.id) && !m.again) {
+                for m in self
+                    .missions
+                    .into_iter()
+                    .flat_map(|all| all.values())
+                    .filter(|m| self.done.contains_key(&m.id) && !m.again && m.asked_by.is_none())
+                {
                     if !rows.iter().any(|r| r.text == m.giver) {
                         rows.push(Row::new(m.giver.clone(), Act::Nothing).why(Some("We are even. I'll ring when there is work.".into())));
                     }

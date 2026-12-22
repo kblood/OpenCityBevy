@@ -8,18 +8,23 @@ in play. Everything in the second is a constant in `crates/oc-economy`, or for c
 | Way | One time | In ten minutes | Notes |
 |---|---|---|---|
 | Taxi | $26–30 for 300 m in 45 s | about $210 | No risk. The first mission shall pay more than a long ride |
+| Hunting | $132 a deer, $119 a boar, $15 a rabbit, $180 an alligator, each with one clean shot; half as much with many | about $150 | The bag of a day is worth about $740 at most: two, two, four and one. Once each: first hunt $100, old stag $400; every third day $220 for a boar in the fields, $240 for a poacher |
 | Races | $150 and $205 after the fee | about $450 | Only when won |
+| Horse race, jumping course | $220, 100, 50 after a fee of $50; $140, 70, 30 after $20 | about $290, once a day | Again on the same day it pays a third and at most the fee: $50, 30, 15 and $20, 20, 10. *Times are reckoned, not yet played* |
 | Corner Courier | $115 and a bonus | about $400 | |
 | Fire engine | $115, each call $32 more up to the ninth | about $900 | Without a break; the start counts again after a stop |
 | Ambulance | $135, the same way | about $1,000 | |
 | Story | $60–1,300 in Act 1, up to $5,200 later | about $1,900 | 32 missions, about $38,400 in all; signing brings $41,200 more |
 | Side stories | $340–880 a stranger's mission; a robbery $4,080–5,480 with its preparation | about $1,000; a robbery about $1,900 | 25 missions, once each, about $18,800 in all and up to $4,000 for what one chooses and for staying unseen ([SIDESTORIES.md](SIDESTORIES.md)). *Times are estimated, not yet played* |
+| People of the city | $70–170 a quest | about $200 | 30 quests, once each, $3,180 in all, and a favour from each of the twelve ([PEOPLE.md](PEOPLE.md)). *Times are estimated, not yet played* |
 | Hideout | $2,790–6,330, 40 % more unseen | $3,000–4,000 while one is full | Full again after three days: all seven give $30,600 in 144 minutes |
+| Farm | $36–95 a job: eggs, a stray cow, sheep, milk, a field | about $215 | Each job is there again after six hours of the game, eggs after twenty |
 | Tills | $55–240, food $90–320, guns $220–600, bank $180–700 | at most $1,350, with the police about $500 | *Was about $2,600 without an end* |
 | Stolen cars | half of 60 % of the price: $70–345, army up to $1,800 | about $250 | *Was without limit; now 100, 75, 50, 25 % and then nothing until tomorrow* |
 | All nine shops of one's own | $300–3,800 a day each | about $2,900 | They cost $73,800; one has to go and collect |
 | Fishing | $1–84 a fish, a tuna up to $350; the box holds twelve | about $80 from the quay by day, $230 at night, $300–350 out of a boat | With a full box and the way to the stall on the quay, where it is sold |
 | Games in the park | $10 basketball, $15 golf, $5 arcade, $10–25 air guns | $55 once a day | Only for a good result; a go costs $0, $5, $1 and $5 |
+| The zoo | $45 a pen and $60 in time: $240 the first feeding round; $60 an animal led home and $120 for all eight; $145 for the photo card, once | about $420, two rounds | *Rounds pay 100, 75, 50, 25 % and then nothing until tomorrow, $594 a day in all. The animals get out every third day at most ($600). Nothing while barred, nor for animals that shots, fists or other people's traffic drove home. Times are estimated, not yet played* |
 | Rent, after signing | $4,120 a day | about $860 | $10 from each of 412 addresses |
 
 ## What it goes to
@@ -31,6 +36,7 @@ in play. Everything in the second is a constant in `crates/oc-economy`, or for c
 | Thrown | $12 a flare, $20 fire bottle, $40 smoke, $75 grenade | |
 | Silencer, larger magazine, plate carrier | $240, $160, $220 | a tenth to a seventh each |
 | Heron Longsight, Moth Launcher | $1,150, $4,800 and $350 a shell | two thirds, 3 |
+| Hunting | $120 the licence for a week, crossbow $20 a day or $340, scoped rifle $60 a day, call $35, a bag of maize $6 | up to a quarter |
 | Clothes | $8–160 a piece, in all its colours | up to a tenth |
 | Haircut, hair colour, beard, tattoo | $15, $20, $8, $45 (bare arm again $30) | |
 | Repair, respray, tow lot | $90, $120, $150 | |
@@ -41,6 +47,7 @@ in play. Everything in the second is a constant in `crates/oc-economy`, or for c
 | Tuning, everything of the best | $2,230 | a little more than one |
 | Boats | $900 jet ski, $1,900 airboat, $2,600 RIB, $4,200 speedboat, $7,500 sloop, $9,500 trawler, $24,000 cruiser | half to 13 |
 | Aircraft | $4,800 ultralight, $14,000 Plover, $26,000 stunt plane, $45,000 helicopter, $60,000 twin | 3 to 32 |
+| Horses | $25–40 for a day; $1,800 pony, $2,900 heavy horse, $3,400 riding horse, half back in part exchange | 1 to 2 |
 | Homes | $600 motel room, $4,500 Wren Flat, $12,000 Alder Apartments, $38,000 house in Alderbank | a third to 20 |
 
 | Business | Price | A day | Pays for itself in |
@@ -105,6 +112,9 @@ sum. What the works fitted costs nothing, so that every part can be taken off ag
 The part `estate`: homes, businesses with the money that waits there, rent, aircraft, and how many stolen cars were sold today; less
 than 500 bytes with everything owned. Boats are in the water's part, cars in the list of cars. The part `workshop`: what is fitted, by
 the car's number; cars as the works made them have no line.
+
+The part `zoo`: the season ticket or else the photo card's bits, and three days as long as they are today: of the ticket, of being barred,
+of the open gates. How many feeding rounds were paid today is not saved.
 
 The part `leisure`: whether the player owns a rod, at most twelve fish, the heaviest of each kind, the best results and the last day of
 each prize.

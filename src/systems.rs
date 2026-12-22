@@ -57,7 +57,14 @@ impl Plugin for SystemsPlugin {
         add!(oc_workshop::plugin::WorkshopPlugin);
         add!(oc_leisure::plugin::LeisurePlugin);
         add!(oc_citylife::plugin::CitylifePlugin);
+        add!(oc_horses::plugin::HorsesPlugin);
+        add!(oc_gators::plugin::GatorsPlugin);
+        add!(oc_farm::plugin::FarmPlugin);
+        add!(oc_scenes::plugin::ScenesPlugin);
         add!(oc_wildlife::plugin::WildlifePlugin);
+        add!(oc_hunting::plugin::HuntingPlugin);
         add!(oc_sealife::plugin::SealifePlugin);
+        add!(oc_zoo::plugin::ZooPlugin);
+        add!(oc_errands::plugin::ErrandsPlugin);
     }
 }

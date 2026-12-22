@@ -90,17 +90,20 @@ shot 16-climbed-out
 stars 0
 place 250 250 0
 wait 4
-near city_taxi 12
+near driven 12
 wait 0.3
-tip 10 city_taxi
-wait 5
-gaze city_taxi 0.7
+tip 10 driven
+until lies 3
+wait 4
+near tipped 9
+gaze tipped 0.7
 shot 17-traffic-over
-wait 10
-gaze city_taxi 0.7
+wait 8
+gaze tipped 0.7
 shot 18-helpers
-wait 14
-gaze city_taxi 0.7
+until stands 30
+wait 5
+gaze tipped 0.7
 state
 shot 19-after
 
@@ -130,15 +133,34 @@ wait 1
 shot 23-at-night
 state
 
-# ---- the boot of the same parked car again, after going away and coming back: nothing in it
+# ---- the next day there is something in a boot at that place again; taken once, it is not there after going away and coming back
+# From far away both times, so that a car is parked there again; then to that car itself, not to whichever is nearest from the yard.
+stars 0
 hour 13
 place 400 -300 0
 wait 4
 place 88.97 93 0
 wait 3
+place 90 121 0
+wait 0.3
 beside back
-wait 0.6
+reads 3 OPEN THE BOOT
 tap e
 wait 0.8
 state
-shot 24-boot-again-empty
+shot 24-boot-the-next-day
+tap e
+wait 0.5
+place 400 -300 0
+wait 4
+place 88.97 93 0
+wait 3
+place 90 121 0
+wait 0.3
+beside back
+reads 3 OPEN THE BOOT
+tap e
+wait 0.8
+state
+reads 2 THE BOOT IS EMPTY
+shot 25-boot-again-empty

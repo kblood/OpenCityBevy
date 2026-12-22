@@ -137,7 +137,8 @@ fn dull(c: u32) -> bool {
 }
 
 /// The clothes a mission's goal brings into the wardrobe once it is done, by the number of the goal.
-const FOUND: [(&str, usize, &str); 3] = [("completion-day", 6, "stewards"), ("reserve-duty", 2, "field"), ("cleaning-rota", 1, "overalls")];
+const FOUND: [(&str, usize, &str); 4] =
+    [("completion-day", 6, "stewards"), ("reserve-duty", 2, "field"), ("cleaning-rota", 1, "overalls"), ("the-hedge-treaty", 2, "loft")];
 /// Goals the player goes to in uniform, if they own it.
 const IN_UNIFORM: (&str, std::ops::RangeInclusive<usize>, &str) = ("the-ledger", 1..=3, "stewards");
 

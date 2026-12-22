@@ -1,0 +1,35 @@
+# The intro of a new game, watched to its end: a picture of every shot, then the first steps in the game.
+#   node scripts/smoke.mjs --play scripts/play/intro.txt --out test-results/intro
+films on
+new-game
+until film 10
+wait 4
+shot 01-morning-from-the-air
+wait 5
+shot 02-gulls-water-line
+wait 7
+shot 03-water
+wait 6
+shot 04-plaza
+wait 8
+shot 05-taken-car
+wait 8
+shot 06-one-last-question
+wait 7
+shot 07-the-inspector
+wait 6
+shot 08-the-roof
+wait 7
+shot 09-the-bus-comes
+wait 6
+shot 10-remy
+wait 6
+shot 11-the-title
+wait 5
+shot 12-over-the-shoulder
+until nofilm 20
+shot 13-the-first-moment
+state
+hold w 2
+shot 14-the-first-steps
+state

@@ -19,6 +19,8 @@ const FOLLOWS: f32 = 60.0;
 const AWAY: f32 = 60.0;
 /// They wait for so long after the suspect was lost.
 const WAITS: f64 = 25.0;
+/// And for so long the others drive on the way the suspect went.
+const GOES_ON: f64 = 14.0;
 
 #[derive(Default)]
 pub struct Pack {
@@ -30,8 +32,15 @@ pub struct Pack {
     followed: bool,
     looked_at: f64,
     until: f64,
+    /// Where a driver was last seen, how fast they went, and when; and where that must have brought them.
+    went: Option<(Vec2, Vec2, f64)>,
+    trail: Option<Vec2>,
 }
 impl Pack {
+    /// Where to look now for a driver who has just got out of sight.
+    pub fn trail(&self) -> Option<Vec2> {
+        self.trail
+    }
     /// Which side of the suspect this car takes, if any.
     pub fn side(&self, car: Entity) -> Option<Side> {
         self.sides.iter().find(|s| s.0 == car).map(|s| s.1)
@@ -60,8 +69,19 @@ pub fn pack(clock: Res<Clock>, mut police: ResMut<Police>, mut out: Out, units: 
     let suspect = driven.and_then(|c| p.car(c)).copied().filter(|c| c.velocity.length() > chase::ROLLS);
     // Among soldiers they are not the police's to stop.
     let suspect = suspect.filter(|c| !force::embattled(&p.fronts, c.plan.at));
+    let lead = p.level.last_known().map(flat);
     let Some(suspect) = suspect else {
         let pack = &mut p.tactics.pack;
+        // Somebody who was found again, or of whom there is other news since, is not where they would have been.
+        pack.went = pack.went.filter(|w| !known && lead == Some(w.0) && now - w.2 < GOES_ON);
+        match pack.went {
+            None => pack.trail = None,
+            Some((at, way, when)) if now >= pack.looked_at + LOOKS || now - when < 1.5 * f64::from(clock.dt) => {
+                pack.looked_at = now;
+                pack.trail = chase::onward(&p.roads, at, yaw_of(way), way.length() * ((now - when) as f32 + 1.0));
+            }
+            _ => {}
+        }
         pack.sides.clear();
         (pack.push, pack.shut) = (false, false);
         if known || now > pack.until {
@@ -70,6 +90,8 @@ pub fn pack(clock: Res<Clock>, mut police: ResMut<Police>, mut out: Out, units: 
         return;
     };
     let (place, speed) = (suspect.plan.at, suspect.velocity.length());
+    p.tactics.pack.went = lead.map(|at| (at, suspect.velocity, now));
+    p.tactics.pack.trail = None;
     let way = suspect.velocity / speed;
     // Before and behind is where it drives, also for somebody who goes backwards.
     let moving = Plan { yaw: yaw_of(way), ..suspect.plan };
@@ -105,7 +127,7 @@ pub fn pack(clock: Res<Clock>, mut police: ResMut<Police>, mut out: Out, units: 
     let push = pack.nudge.step(now, stars, speed, in_place, safe);
     pack.push = push == Push::Go;
     if push == Push::Warn {
-        out.order("Stop the car, or we push you off the road!");
+        out.threat("Stop the car, or we push you off the road!");
     }
 }
 

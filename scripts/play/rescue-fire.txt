@@ -6,52 +6,56 @@ tap backspace 3
 hour 13
 weather clear
 guard
-# In the wide gap between the parked cars, where no other catches fire, and with somebody who sees it.
+# In the wide gap between the parked cars, where no other catches fire, and with some behind who see it. One car of this kind stands
+# in the city for a job all the time, so only those count that were sent.
 place 227.7 284 180
 wait 3
-set car 227.7 263 0 mote_hatch
-set person 240 274 230
+# Across, so that the grenade does not make it roll away.
+set car 227.7 263 90 mote_hatch
+set person 225 288 180
+set person 231 290 180
+set person 219 283 120
 wait 1
 shot fire-before
-lay grenade 227.7 0.3 260.2 1
+lay grenade 227.7 0.3 261.2 1
 wait 3
 shot car-burns
 wait 6
 shot wreck-burns
 stars 0
-roam 90 fire_engine
+roam 90 rescue:fire_engine
 stars 0
-near fire_engine 20
-gaze fire_engine 2
+near rescue:fire_engine 20
+gaze rescue:fire_engine 2
 shot engine-arrives
-wait 7
-near fire_engine 16
-gaze fire_engine 1
+# Out of the way of the hose, and near enough that the wreck stays.
+place 227.7 284 180
+reads 35 Water on
+near rescue:fire_engine 16
+gaze rescue:fire_engine 1
 shot hose-out
 stars 0
-wait 4
-near fire_engine 14
-gaze fire_engine 1
+place 227.7 284 180
+wait 2
 shot water
-wait 8
-near fire_engine 16
-gaze fire_engine 1
+reads 25 It is out
 shot fire-out
 stars 0
 # Now the wreck is only in the way. Somebody phones about that too.
-place 227.7 284 180
-roam 90 tow_truck
+roam 65 rescue:tow_truck
 stars 0
-near tow_truck 16
-gaze tow_truck 2
+near rescue:tow_truck 16
+gaze rescue:tow_truck 2
 shot tow-truck-arrives
-wait 8
-near tow_truck 13
-gaze tow_truck 1
+place 227.7 284 180
+wait 14
+near rescue:tow_truck 13
+gaze rescue:tow_truck 1
 shot winch
 stars 0
-wait 12
-near tow_truck 14
-gaze tow_truck 1
+place 227.7 284 180
+wait 14
+near rescue:tow_truck 14
+gaze rescue:tow_truck 1
 shot wreck-on-the-hook
 state

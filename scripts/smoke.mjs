@@ -10,7 +10,7 @@
 // The farm stops a step after 15 minutes. With OPENCITY_SMOKE_PARTS=<n> in a farm job of n steps that each run this file, every
 // step plays what fits and the next one goes on from there; only the last one's exit code tells how all of it went.
 // OPENCITY_SMOKE_SKIP=<name>,<name> leaves out scripts that another job has played, and "route" the route.
-// OPENCITY_SMOKE_ONLY=<name>,<name> plays only these, and the route only when it is among them.
+// OPENCITY_SMOKE_ONLY=<name>,<name> plays only these, and the route only when it is among them. In both, `zoo*` is all whose name begins so.
 // With --play <script> it plays that script instead (src/play.rs), and play.log beside the pictures holds what happened.
 // Without --exe it takes the release build from cargo's target folder. Exit 0 only when every check passed.
 import { execFileSync, spawn } from 'node:child_process';
@@ -81,7 +81,8 @@ function free() {
 }
 
 const [skip, only] = ['SKIP', 'ONLY'].map(which => (process.env[`OPENCITY_SMOKE_${which}`] ?? '').split(',').filter(Boolean));
-const wanted = name => !skip.includes(name) && (!only.length || only.includes(name));
+const among = (list, name) => list.some(l => l.endsWith('*') ? name.startsWith(l.slice(0, -1)) : l === name);
+const wanted = name => !among(skip, name) && (!only.length || among(only, name));
 if (past.route === null && parts > 1 && !wanted('route')) past.route = 0;
 let child;
 const watch = setInterval(() => child && taken(child, started), 2000);

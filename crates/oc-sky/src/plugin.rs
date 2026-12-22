@@ -4,7 +4,7 @@
 use crate::{
     far,
     fx::{self, Burst, CarLamps, Pool, Spot},
-    look::{self, FIRST_HOUR},
+    look::{self, Air, FIRST_HOUR},
     mesh::Shape,
     roads::Roads,
     signals::{self, Layout},
@@ -31,7 +31,8 @@ use bevy::{
     shader::ShaderRef,
 };
 use oc_contract::{
-    Body, Clock, Crash, Effect, Fired, Fx, OnRoad, Pedals, Phase, Player, Restored, SaveParts, Saving, Town, Vehicle, View, Weather,
+    Body, Cast, Clock, Crash, Effect, Filming, Fired, Fx, OnRoad, Pedals, Phase, Player, Restored, SaveParts, Saving, Town, Vehicle, View,
+    Weather,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -56,6 +57,7 @@ impl Plugin for SkyPlugin {
             .init_resource::<Posts>()
             .init_resource::<Here>()
             .init_resource::<Indoors>()
+            .init_resource::<SceneAir>()
             .init_resource::<Sky>()
             .init_resource::<Effects>()
             .init_resource::<Streets>()
@@ -144,7 +146,7 @@ fn go_on(
     let air = sky.skies.air();
     *weather = Weather { rain: air.rain, fog: air.fog, cloud: air.cloud, wet: air.wet, wind: air.wind };
     sky.drift += air.wind.as_dvec2() * 0.0014 * dt as f64;
-    sky.fall = Vec3::new(air.wind.x, -10.0 - 4.0 * air.rain, air.wind.y);
+    sky.fall = fall(&air);
     let come = sky.drops + sky.fall.as_dvec3() / far::RAIN_BOX.as_dvec3() * dt as f64;
     sky.drops = come - come.floor();
 }
@@ -535,9 +537,13 @@ fn street_name(view: Res<View>, time: Res<Time>, streets: Res<Streets>, mut here
     }
 }
 
+fn fall(air: &Air) -> Vec3 {
+    Vec3::new(air.wind.x, -10.0 - 4.0 * air.rain, air.wind.y)
+}
+
 // ---- light --------------------------------------------------------------------------------------------------------------
 
-type Cars<'w, 's> = Query<'w, 's, (Entity, &'static Body, &'static Vehicle, Option<&'static Pedals>), OnRoad>;
+type Cars<'w, 's> = Query<'w, 's, (Entity, &'static Body, &'static Vehicle, Option<&'static Pedals>, Has<Cast>), OnRoad>;
 
 fn lamps_of(id: Entity, body: &Body, car: &Vehicle, pedals: Option<&Pedals>, player: Option<Entity>) -> CarLamps {
     let ahead = body.velocity.dot(crate::mesh::facing(body.yaw));
@@ -549,6 +555,7 @@ fn lamps_of(id: Entity, body: &Body, car: &Vehicle, pedals: Option<&Pedals>, pla
         brake: pedals.is_some_and(|p| p.drive < 0.0 && ahead > 0.5 || p.handbrake),
         blinker: car.blinker,
         siren: car.siren,
+        sign: car.for_hire(),
         beam: player.is_some() && car.seats[0] == player,
         own: id.index_u32(),
     }
@@ -562,29 +569,39 @@ fn show_light(
     time: Res<Time>,
     town: Option<Res<Town>>,
     (pool, flashes): (Res<Effects>, Res<Flashes>),
-    room: Res<Indoors>,
+    (room, scene, filming): (Res<Indoors>, Res<SceneAir>, Option<Res<Filming>>),
     cars: Cars,
 ) {
+    let filming = filming.map_or_else(default, |f| *f);
     sky.look_up -= time.delta_secs();
     // In photo mode time stands still and the camera moves.
     if let Some(town) = town.filter(|_| sky.look_up <= 0.0 || clock.dt == 0.0) {
         sky.look_up = 0.2;
         sky.roof = town.solids.ceiling(Vec2::new(view.eye.x, view.eye.z), view.eye.y) < 60.0;
     }
-    let mut air = sky.skies.air();
+    let mut air = scene.0.and_then(Air::of).unwrap_or_else(|| sky.skies.air());
     air.flash *= flashes.0.clamp(0.0, 1.0);
     let look = look::look(clock.hour, &air);
+    // In a sequence the game's sky waits; its rain still falls, by the sequence's own clock.
+    let (fall, drops) = if filming.on {
+        let fall = fall(&air);
+        let come = fall.as_dvec3() / far::RAIN_BOX.as_dvec3() * clock.seconds;
+        (fall, come - come.floor())
+    } else {
+        (sky.fall, sky.drops)
+    };
     let sirens: Vec<Spot> = cars
         .iter()
-        .filter(|c| flashes.0 >= 0.5 && c.2.siren && c.1.at.distance(view.eye) < 120.0)
-        .filter_map(|(id, body, car, pedals)| lamps_of(id, body, car, pedals, None).flash(clock.seconds, look.night))
+        .filter(|c| flashes.0 >= 0.5 && c.2.siren && !filming.hides(c.4) && c.1.at.distance(view.eye) < 120.0)
+        .filter_map(|(id, body, car, pedals, _)| lamps_of(id, body, car, pedals, None).flash(clock.seconds, look.night))
         .collect();
     *light = Light {
         look,
         drift: Vec4::new(sky.drift.x as f32, sky.drift.y as f32, sky.roof as u8 as f32, 0.0),
-        spots: pool.0.spots(view.eye, &sirens),
-        drops: sky.drops.as_vec3().extend(look.rain),
-        fall: sky.fall,
+        // The city's own smoke, fire and sparks stand still in a sequence and are left out, with the light they throw.
+        spots: if filming.hides(false) { fx::brightest(sirens.iter(), view.eye) } else { pool.0.spots(view.eye, &sirens) },
+        drops: drops.as_vec3().extend(look.rain),
+        fall,
         filter: light.filter,
         room: room.0,
     };
@@ -746,7 +763,7 @@ fn draw(
     stage: Option<ResMut<Stage>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<SkyMaterial>>,
-    cars: Cars,
+    (cars, filming): (Cars, Option<Res<Filming>>),
     player: Query<Entity, With<Player>>,
     mut parts: Query<(&Part, &mut Transform, &mut Visibility), Without<Patch>>,
     mut patches: Query<(&Patch, &mut Visibility)>,
@@ -759,10 +776,12 @@ fn draw(
     let player = player.iter().next();
 
     // ---- cars, the nearest first
+    let filming = filming.map_or_else(default, |f| *f);
     let mut near: Vec<(f32, CarLamps)> = cars
         .iter()
-        .map(|(id, body, car, pedals)| (body.at.distance_squared(eye), lamps_of(id, body, car, pedals, player)))
-        .filter(|(d, c)| *d < 140.0 * 140.0 && (c.on || c.brake || c.siren || c.blinker != 0))
+        .filter(|c| !filming.hides(c.4))
+        .map(|(id, body, car, pedals, _)| (body.at.distance_squared(eye), lamps_of(id, body, car, pedals, player)))
+        .filter(|(d, c)| *d < 140.0 * 140.0 && (c.on || c.brake || c.siren || c.sign || c.blinker != 0))
         .collect();
     near.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
     near.truncate(CARS);
@@ -780,7 +799,9 @@ fn draw(
         near.iter().filter(|(d, _)| *d < 80.0 * 80.0).for_each(|(_, car)| car.mirrors(seconds, eye, &mut shape));
         streets.layout.mirrors(&lamps, seconds, eye, &mut shape);
     }
-    pool.0.draw(eye, axes, &signs.atlas, &mut shape);
+    if !filming.hides(false) {
+        pool.0.draw(eye, axes, &signs.atlas, &mut shape);
+    }
     let beacon = far::beacon(seconds) * dark;
     if beacon > 0.05 {
         fx::halo(&mut shape, eye, far::BEACON, 11.0, [255, 246, 214], beacon, axes, &signs.atlas);

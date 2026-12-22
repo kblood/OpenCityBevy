@@ -1,0 +1,82 @@
+{
+  "id": "check-out",
+  "name": "Check-out",
+  "giver": "Dolores Finch",
+  "giver_seed": 8005,
+  "about": "The owners have sent a man with a calculator, Mr Pike. He sleeps in number four tonight. If it's a room, he'll let it. If it's haunted, he'll run.",
+  "asked_by": "dolores",
+  "pays": 100,
+  "after": ["the-ghost-of-number-four"],
+  "start": [-104.5, -186.5],
+  "people": {
+    "dolores": { "name": "Dolores", "seed": 8005, "at": [-107.0, -186.5], "yaw": 1.5708, "does": "waits" },
+    "pike": { "name": "Mr Pike", "seed": 8100, "at": [-107.0, -192.2], "yaw": 1.5708, "does": "watches", "from": 1 },
+    "thaddeus": { "name": "Thaddeus", "seed": 8054, "at": [-125.0, -200.0], "yaw": 0.4, "does": "waits", "from": 2 },
+    "zinnia": { "name": "Zinnia", "seed": 8082, "at": [-105.4, -183.6], "yaw": 3.7, "does": "waits", "from": 6 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["dolores"], "text": "Talk to Dolores.",
+      "lines": [
+        "Dolores: He's counted the towels. He's counted me. He wrote: one, worn.",
+        "Remy: What do you want me to do?",
+        "Dolores: Haunt him. Nicely. I don't want him hurt, I want him in another town.",
+        "Dolores: The fuses are round the back. The pipe under his window sings if you turn it.",
+        "Dolores: He's before his door now, telling the owners that there are no ghosts."
+      ] },
+    { "goal": "take", "thing": "the fuse of number four", "at": [-118.4, -183.0], "seconds": 4.0, "radius": 2.6, "watchers": ["pike"], "secret": true,
+      "text": "Take out the fuse of number four, behind the house. Mr Pike mustn't see you.",
+      "says": ["Mr Pike: No, nothing at all. A perfectly ordinary ... the light's gone. It's simply gone."] },
+    { "goal": "take", "thing": "a turn of the singing pipe", "at": [-118.4, -192.0], "seconds": 6.0, "radius": 2.6, "watchers": ["pike"], "secret": true,
+      "text": "Turn the old pipe behind Mr Pike until it sings.",
+      "says": [
+        "Mr Pike: Can you hear that? It's ... it's humming. It's humming a WALTZ.",
+        "Dolores: That's the hot water. It's always been musical."
+      ] },
+    { "goal": "lead", "who": ["thaddeus"], "to": [-119.0, -190.0], "radius": 4.0, "text": "Fetch Thaddeus. Bring him close enough to be heard.",
+      "says": [
+        "Thaddeus: What am I to do?",
+        "Remy: What you always do. Say it slowly.",
+        "Thaddeus: Good ... eeevening. Have you any ... luggage?"
+      ] },
+    { "goal": "look", "at": [-107.0, -192.2], "height": 1.5, "far": 26.0, "seconds": 3.0, "text": "Take a picture of Mr Pike's face, for Dolores.",
+      "says": ["Mr Pike: Who said that? Who SAID that? I have no luggage! I have never HAD any luggage!"] },
+    { "goal": "talk", "with": ["pike"], "radius": 7.0, "text": "Talk to Mr Pike.",
+      "lines": [
+        "Mr Pike: You there! Did you hear a voice? An old voice? Very polite?",
+        "Remy: That's only number four.",
+        "Mr Pike: I shall write: \"One ghost.\" No. They'll charge it to me. I'll write: \"Unsuitable.\"",
+        "Mr Pike: Number four is not to be let. Never. I'm going home. On foot, if I must."
+      ] },
+    { "goal": "talk", "with": ["dolores", "zinnia"], "radius": 9.0, "text": "Tell Dolores. She has company.",
+      "lines": [
+        "Dolores: He's left his calculator! And number four's off the books. It's nobody's now.",
+        "Zinnia: Then can we have it? We're a band. We've been thrown out of three garages.",
+        "Dolores: I'd promised it to Thaddeus. But he says that bellboys don't live in rooms.",
+        "Zinnia: We're called The Apologies. We're very loud, but we say sorry after every song.",
+        "Dolores: You haunted it, Remy. You say who gets it."
+      ] },
+    { "goal": "choice", "ask": "Who gets number four?", "text": "Decide who lives in number four.",
+      "picks": [
+        { "text": "Thaddeus. He's made that bed for eleven years", "tag": "thaddeus", "note": "The bellboy has a door of his own, and a trolley before it.",
+          "news": { "chrome-hours": "The Ledger Motor Inn has a bellboy again. He was never gone. If you have no luggage, bring some; it makes him happy." } },
+        { "text": "The band. And Thaddeus gets the bell and a wage", "tag": "band", "note": "The Apologies play in the yard. The bellboy has a new cap.",
+          "news": { "chrome-hours": "This was The Apologies, live from a motel yard, with \"Sorry About Last Night\". They are sorry about it." } }
+      ] },
+    { "goal": "talk", "when": "thaddeus", "with": ["dolores"], "radius": 9.0, "text": "Talk to Dolores.",
+      "lines": [
+        "Dolores: I'll give him the key. He'll want to carry it up for himself.",
+        "Remy: And tip himself.",
+        "Dolores: He'll say that it's too much. ... I'll put the letter in the stove.",
+        "Remy: What letter?",
+        "Dolores: His. It came after all, eleven years ago. I couldn't."
+      ] },
+    { "goal": "talk", "when": "band", "with": ["dolores", "zinnia"], "radius": 9.0, "text": "Talk to Dolores and Zinnia.",
+      "lines": [
+        "Zinnia: We'll be quiet after ten!",
+        "Dolores: Nothing of the kind. I work nights. I've waited sixteen years for company.",
+        "Zinnia: ... Sorry?",
+        "Dolores: Don't be. And the old gentleman carries your drums. He'll insist. Tip him well."
+      ] }
+  ],
+  "thanks": "$n, and there's always a bed for you. On the house. The house doesn't know, so keep it down."
+}

@@ -1,0 +1,97 @@
+# The stable west of the city: the keeper, a rented horse, its gaits, on two legs, thrown at a wall, and the whistle.
+# About two and a half minutes. horses-games.txt, horses-race.txt and horses-own.txt play the rest.
+#   node scripts/smoke.mjs --play scripts/play/horses.txt --out test-results/horses
+title off
+tap backspace 3
+guard
+weather clear
+hour 11
+cash 500
+
+# ---- there
+place -640 529 -90
+wait 2
+shot horses-01-road-and-sign
+place -690 700 -90
+wait 2
+shot horses-02-gate
+place -742 697 -90
+wait 1
+shot horses-03-yard-and-barn
+place -768 700 -90
+wait 1
+shot horses-04-aisle-and-boxes
+place -759.6 703.5 0
+walk -759.6 705.2
+face -761.6 1.5 705.4 0.6
+reads 6 Dot
+shot horses-05-keeper
+
+# ---- a horse for a day
+tap e
+reads 3 loose rein
+shot horses-06-what-she-offers
+choose rent a horse
+reads 3 biscuit
+shot horses-07-list
+choose biscuit
+reads 3 rail in the yard
+tap backspace 2
+until nomenu 4
+place -746 696 -150
+face -750.4 1.4 688.3 24
+shot horses-08-led-to-the-rail
+state
+# A step stops up to 0.6 m short, and the prompt comes 1.5 m from its side.
+walk -749.2 688.6
+reads 8 ride biscuit
+face -750.4 1.4 688.3 0.6
+shot horses-09-from-near
+tap e
+tap f
+until car 6
+wait 1.5
+shot horses-10-in-the-saddle
+state
+
+# ---- gaits, on the open meadow, away from the trees
+bring -860 940 90
+wait 0.5
+hold w 1.2
+shot horses-11-walk w
+hold w 1.2
+shot horses-12-trot w
+hold w 1.5
+shot horses-13-canter w
+hold w+a 1.2
+shot horses-14-into-the-turn w+a
+hold w 3
+shot horses-15-gallop w
+state
+hold s 3
+until slow 6
+tap h
+wait 0.4
+shot horses-16-on-two-legs
+wait 2
+
+# ---- thrown: a wall, at a gallop, straight at the side of the barn
+bring -715 696 -90
+hold w 7
+until foot 4
+shot horses-17-thrown
+reads 6 comes when you whistle
+wait 3
+state
+heal
+stars 0
+
+# ---- the whistle, far out on the grass
+place -400 860 90
+wait 1
+hold c+r 0.4
+wait 9
+shot horses-18-it-comes
+reads 10 ride biscuit
+shot horses-19-it-is-there
+state

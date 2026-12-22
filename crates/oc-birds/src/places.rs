@@ -146,32 +146,84 @@ fn chance(a: i32, b: i32, c: i32) -> f32 {
     (h ^ (h >> 15)) as f32 / u32::MAX as f32
 }
 
-/// Places on the crown of a tree as it is drawn, the highest first.
+/// The middle of a tree, at the height of its crown. From this follows who lives there.
+fn tip(t: &Tree) -> Vec3 {
+    let share = if t.species == 1 { 1.0 } else { 0.8725 - 0.07 * chance((t.x * 8.0) as i32, (t.z * 8.0) as i32, 5) };
+    Vec3::new(t.x, 0.1 + 4.5 * t.scale * share, t.z)
+}
+
+/// Places on the crown of a tree as it is drawn (`add_tree` beside the picture of the city): on its leaves, the high ones first,
+/// and where somebody below can see who sits there.
 pub fn crown(t: &Tree) -> Vec<Vec3> {
     let height = 4.5 * t.scale;
     let foot = Vec3::new(t.x, 0.1, t.z);
+    let r = |k: usize| chance((t.x * 8.0) as i32, (t.z * 8.0) as i32, k as i32);
+    // Palms grow along the water, and here and there in the town.
+    if t.x > 470.0 || r(77) < 0.07 {
+        return palm(t, height, |k| r(20 + k));
+    }
     // On a six-sided cone, at a share of its height, over an edge.
-    let on = |low: f32, r0: f32, r1: f32, high: f32, turn: f32, share: f32, i: usize| {
-        let (r, a) = (r0 + (r1 - r0) * share, turn + i as f32 * TAU / 6.0);
-        foot + Vec3::new(a.sin() * r, low + high * share, a.cos() * r)
+    let on = |middle: Vec3, r0: f32, r1: f32, high: f32, turn: f32, share: f32, i: usize| {
+        middle + lift(ahead(turn + i as f32 * TAU / 6.0) * (r0 + (r1 - r0) * share), high * share)
     };
     if t.species == 1 {
         let steps = [(0.68, 0.10, 2.0), (0.46, 0.14, 1.0), (0.24, 0.17, 0.0)];
         let mut all = vec![foot + Vec3::Y * height];
         for (k, (low, wide, turn)) in steps.into_iter().enumerate() {
             let sides: &[usize] = [&[1, 4][..], &[0, 2, 4], &[1, 3, 5, 0]][k];
-            all.extend(sides.iter().map(|i| on(height * low, height * wide, height * wide * 0.35, height * 0.32, t.yaw + turn, 0.32, *i)));
+            let (at, wide) = (foot + Vec3::Y * height * low, height * wide);
+            all.extend(sides.iter().map(|i| on(at, wide, wide * 0.35, height * 0.32, t.yaw + turn, 0.32, *i)));
         }
         return all;
     }
-    // The first and largest of its clumps, in the middle.
-    let r = chance((t.x * 8.0) as i32, (t.z * 8.0) as i32, 5);
-    let (w, middle) = (height * 0.25, height * (0.66 - 0.07 * r));
-    let low = middle - w * 0.85;
-    let top = foot + Vec3::Y * (low + w * 1.7);
-    let mut all = vec![top, top + Vec3::new(t.yaw.cos(), 0.0, -t.yaw.sin()) * w * 0.17];
-    all.extend((0..6).map(|i| on(low + w * 1.2, w * 0.82, w * 0.25, w * 0.5, t.yaw, 0.3, i)));
+    // Three clumps, each a low lantern of three rings: its foot, how wide it is, and its turn.
+    let clumps: [(Vec3, f32, f32); 3] = std::array::from_fn(|k| {
+        let (turn, off) = (t.yaw + k as f32 * 2.2, if k == 0 { 0.0 } else { height * 0.15 });
+        let wide = height * if k == 0 { 0.25 } else { 0.17 + 0.03 * r(k) };
+        let middle = height * (0.66 + 0.07 * (k as f32 - 1.0) * r(k + 5)) - wide * 0.85;
+        (foot + lift(ahead(turn) * off, middle), wide, turn)
+    });
+    let within = |p: Vec3| {
+        clumps.iter().any(|(low, wide, _)| {
+            let (out, up) = (flat(p).distance(flat(*low)) / wide, (p.y - low.y) / wide);
+            let ring = if up < 0.6 {
+                0.45 + 0.92 * up
+            } else if up < 1.2 {
+                1.18 - 0.3 * up
+            } else {
+                2.188 - 1.14 * up
+            };
+            (0.0..1.7).contains(&up) && out < ring
+        })
+    };
+    // On the rims of the tops, and on the shoulders, with free air before them and down to the street.
+    let places = [(0.98, [0, 3]), (0.98, [2, 5]), (0.06, [0, 3]), (0.06, [1, 4]), (0.06, [2, 5])];
+    let open = |p: Vec3, out: Vec2| (0..8).map(|i| i as f32 * 0.25).all(|s| !within(p + lift(out * s, 0.12 - 0.3 * s)));
+    let mut all = Vec::new();
+    for (share, sides) in places {
+        for (low, wide, turn) in &clumps {
+            for i in sides {
+                let p = on(*low + Vec3::Y * wide * 1.2, wide * 0.82, wide * 0.25, wide * 0.5, *turn, share, i);
+                if all.len() < PERCHES && open(p, ahead(turn + i as f32 * TAU / 6.0)) {
+                    all.push(p);
+                }
+            }
+        }
+    }
     all
+}
+
+/// The leaves of a palm, where they hang over.
+fn palm(t: &Tree, height: f32, r: impl Fn(usize) -> f32) -> Vec<Vec3> {
+    const LEAVES: usize = 9;
+    let top = Vec3::new(t.x, 0.1 + height * (0.82 + 0.12 * r(0)), t.z);
+    let leaf = |k: usize| {
+        let turn = t.yaw + (k as f32 + 0.5 * r(k + 1)) / LEAVES as f32 * TAU;
+        let long = height * (0.30 + 0.07 * r(k + 12));
+        let (out, high) = (2.0 / 3.0, 0.10 + 0.30 * r(k + 24));
+        top + lift(ahead(turn) * long * out, long * (high * out * 2.2 - 1.15 * out * out))
+    };
+    (0..LEAVES).map(leaf).collect()
 }
 
 /// Whether a street runs here, or close by.
@@ -209,10 +261,13 @@ fn clear(solids: &World, at: Vec3) -> f32 {
 
 fn site(solids: &World, class: Class, high: Vec<Perch>, floor: Vec<Perch>) -> Option<Site> {
     let first = high.first().or(floor.first())?.at;
+    Some(site_at(first, solids, class, high, floor))
+}
+fn site_at(at: Vec3, solids: &World, class: Class, high: Vec<Perch>, floor: Vec<Perch>) -> Site {
     let mut perches = high;
     let count = perches.len();
     perches.extend(floor);
-    Some(Site { class, at: first, high: count, perches, clear: clear(solids, first), luck: hash(first) })
+    Site { class, at, high: count, perches, clear: clear(solids, at), luck: hash(at) }
 }
 
 /// Places in a row on a long thin thing: every 0.3 to 0.7 metres, with gaps, as birds sit.
@@ -264,7 +319,7 @@ impl Places {
                 cells.offer(Vec3::new(tree.x, 0.0, tree.z), || {
                     let high: Vec<Perch> = crown(tree).into_iter().filter(|p| airy(solids, *p)).map(|at| Perch { at, yaw: None }).collect();
                     let below = floor(t, solids, Vec2::new(tree.x, tree.z), 1.4, 4.2);
-                    (high.len() >= 6).then(|| site(solids, class, high, below)).flatten()
+                    (high.len() >= 6).then(|| site_at(tip(tree), solids, class, high, below))
                 });
             }
             for b in t.boxes.iter().filter(|b| is_wire(b) || is_edge(b)) {
@@ -317,7 +372,8 @@ impl Places {
             let all = city.tiles.iter().flat_map(|t| &t.lamps);
             let far = |l: &&Lamp| Vec2::new(l.x, l.z).distance_squared(wish);
             let lamp = all.min_by(|a, b| far(a).total_cmp(&far(b)));
-            out.lost.extend(lamp.map(|l| lamp_top(l)[0]));
+            // On the arm: over the light it is hidden from whoever stands below.
+            out.lost.extend(lamp.map(|l| lamp_top(l)[1]));
         }
         if out.lost.len() < LOST.len() {
             out.lost.clear();

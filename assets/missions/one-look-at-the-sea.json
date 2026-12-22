@@ -1,0 +1,80 @@
+{
+  "id": "one-look-at-the-sea",
+  "name": "One Look at the Sea",
+  "giver": "Ingrith Vale",
+  "giver_seed": 7701,
+  "about": "Room nine wants to see the sea. The form takes six weeks. He's eighty-one, and he can count.",
+  "asked_by": "ingrith",
+  "pays": 110,
+  "after": ["night-round"],
+  "start": [36.0, 21.5],
+  "people": {
+    "ingrith": { "name": "Ingrith", "seed": 7701, "at": [36.0, 24.0], "yaw": 3.1416, "does": "waits" },
+    "bram": { "name": "Bram", "seed": 7426, "at": [22.0, 28.0], "yaw": 0.0, "does": "watches", "from": 1 },
+    "casimir": { "name": "Casimir", "seed": 7762, "at": [46.0, 26.0], "yaw": 3.1416, "does": "waits", "from": 1 },
+    "marguerite": { "name": "Marguerite", "seed": 7819, "at": [606.0, 250.0], "yaw": -1.5708, "does": "waits", "from": 5 }
+  },
+  "cars": {
+    "sedan": { "name": "Ingrith's own car", "model": "merrow_sedan", "paint": "#5f7f9a", "at": [30.0, 10.9], "yaw": 1.5708 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["ingrith"], "text": "Talk to Ingrith.",
+      "lines": [
+        "Ingrith: Casimir Dell. Fifty years he mended ships' engines, down where there's no window.",
+        "Ingrith: He says that he's been to sea all his life, and seen it for about an hour.",
+        "Remy: And they won't let him out?",
+        "Ingrith: In six weeks. Bram has a list behind him of who may leave. Casimir isn't on it.",
+        "Ingrith: If the list were gone for an hour, nobody could say who isn't on it."
+      ] },
+    { "goal": "take", "thing": "the porter's list", "at": [22.0, 18.0], "seconds": 4.0, "radius": 2.2, "watchers": ["bram"], "secret": true,
+      "text": "Take the list from behind Bram, while he looks at the lawn. Hold {crouch}.",
+      "says": ["Bram: Nice evening. Nobody out who shouldn't be. That's how I like an evening."] },
+    { "goal": "lead", "who": ["casimir"], "to": [33.0, 14.5], "radius": 6.0, "text": "Fetch Casimir, and walk him to Ingrith's car.",
+      "says": ["Casimir: Are we escaping? I've put on my good slippers."] },
+    { "goal": "enter", "car": "sedan", "needs": ["casimir"], "text": "Get into Ingrith's car. Casimir sits in front." },
+    { "goal": "go", "car": "sedan", "to": [599.4, 248.0], "radius": 12.0, "needs": ["casimir"], "limit": 150.0,
+      "text": "Drive Casimir to the quay while there's still light on the water.",
+      "says": [
+        "Casimir: That engine wants oil. No, don't stop! It can want it for another hour.",
+        "Casimir: My sister lives on the quay. We haven't spoken since the year of the big ice."
+      ] },
+    { "goal": "talk", "with": ["casimir", "marguerite"], "radius": 14.0, "text": "Listen to Casimir and his sister.",
+      "lines": [
+        "Casimir: There. Look at her. She's got no idea how big she is.",
+        "Marguerite: You're in your slippers, Casi.",
+        "Casimir: You said: go to sea, then, and see if I care. That was the last thing you said.",
+        "Marguerite: Well?",
+        "Casimir: I've come to see.",
+        "Marguerite: ... I care, you old fool. Sit down. I've a room with a window on the bay."
+      ] },
+    { "goal": "talk", "text": "Call Ingrith.",
+      "lines": [
+        "Ingrith: The doctor's round is in half an hour. I can say that he's in the bath. Once.",
+        "Remy: His sister has a room with a window on the bay.",
+        "Ingrith: Here he has a bell, and me. There he has her, the sea, and four flights of stairs.",
+        "Ingrith: I've seen people get well from both. You're there. You tell me."
+      ] },
+    { "goal": "choice", "ask": "Where does Casimir belong?", "text": "Decide for room nine.",
+      "picks": [
+        { "text": "With his sister, by the window", "tag": "sister", "note": "Room nine is empty. The bench on the quay isn't.",
+          "news": { "quiet-hours": "To the gentleman on the quay who explains the ferry's engine to the ferry: they've written it down. Thank you." } },
+        { "text": "Back to the ward, with visits every day", "tag": "ward", "note": "Ingrith keeps him, and his sister brings him the sea.",
+          "news": { "quiet-hours": "The hospital thanks whoever has painted the sea for room nine. It hangs a little crooked. So does the sea, he says." } }
+      ] },
+    { "goal": "talk", "when": "sister", "with": ["casimir", "marguerite"], "radius": 14.0, "text": "Tell the two of them.",
+      "lines": [
+        "Casimir: Four flights of stairs? I've climbed out of engine rooms on fire.",
+        "Marguerite: You'll do one flight a day.",
+        "Casimir: Then I'll be up by Thursday.",
+        "Marguerite: ... I've kept your cup. I was angry at it for years. It's still a good cup."
+      ] },
+    { "goal": "talk", "when": "ward", "with": ["casimir", "marguerite"], "radius": 14.0, "text": "Tell the two of them.",
+      "lines": [
+        "Casimir: Back? Well. She'd get into trouble otherwise, the little nurse. She never sleeps.",
+        "Marguerite: I'll come at four. Every day. I paint, you know. I've only ever painted this.",
+        "Casimir: You'd bring me the sea on a tray.",
+        "Marguerite: On a board, Casi. With a frame. Hold still, you've got a gull on you."
+      ] }
+  ],
+  "thanks": "$n. Bram found his list again. It was under his own cup. He's apologised to me three times."
+}

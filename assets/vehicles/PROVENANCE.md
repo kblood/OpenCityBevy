@@ -21,6 +21,7 @@ No outside mesh, texture or photo is used. Licence: MIT, like the code.
 | `sirel_sport` | Low sports car with the engine behind the seats. |
 | `city_bus` | Low-floor city bus in cream and body paint, from `node crates/oc-transit/tools/make-transit.mjs`. No real operator. |
 | `tow_truck` | Truck with a deck and a crane; the cab takes the body paint. |
+| `burdock_tractor` | The farm's tractor with a harrow behind; the bonnet and the mudguards take the paint. |
 | `basalt_roadster`, `pip_commuter`, `wisp_scooter`, `drover_chopper` | The motorbikes, sized from `crates/oc-vehicles/src/bikes.rs`. |
 
 Names, makes and liveries are invented. Cars have the format `opencity-bevy.car.v1` of `assets/cars`; bikes have

@@ -1,0 +1,109 @@
+# Hunting, third part: what may not be. No licence, a protected animal that nobody and that somebody sees, a ban, and a bear. 3 minutes.
+#   node scripts/smoke.mjs --play scripts/play/hunting-law.txt --limit 240 --out test-results/hunting-law
+wait 2
+tap backspace 3
+title off
+weather clear
+guard
+cash 1500
+hour 10
+give crossbow 20
+# Without a licence: no money and a warning, no police out here where nobody sees it.
+place -60 -1100 180
+wait 1
+# The hunting weapon into the hand, through the wheel.
+grip tab
+swing -0.05 -0.25
+wait 0.2
+swing -0.25 -0.25
+wait 0.3
+grip off
+wait 1.2
+wildlife put deer 10
+wait 1.2
+grip aim
+wildlife deer
+tap fire
+grip off
+reads 3 not without a licence
+shot 31-no-licence
+wait 3
+until nostars 1
+state
+place 48.8 -759.9 180
+wait 2
+reads 6 marten
+tap e
+wait 0.6
+choose hunting licence
+tap backspace
+wait 0.5
+# A pony is nobody's game; out here nobody sees it, and the licence stays.
+place -500 -1200 180
+wait 1
+wildlife put pony 9
+wait 1.2
+grip aim
+wildlife pony
+tap fire
+grip off
+reads 3 protected
+shot 32-protected
+wait 3
+until nostars 1
+state
+place 48.8 -759.9 180
+wait 2
+reads 6 marten
+tap e
+wait 0.6
+reads 3 one more week
+shot 33-still-licensed
+tap backspace
+wait 0.5
+# In a street full of people somebody phones.
+hour 17
+place 101 138.4 0
+wait 4
+wildlife put pony 6
+wait 1
+grip aim
+wildlife pony
+tap fire
+grip off
+wait 2.5
+grip aim
+wildlife pony
+tap fire
+grip off
+# Not the warning, which names the licence too: the word that somebody did report it.
+reads 25 you were reported
+shot 34-reported
+stars 0
+state
+hour 18
+place 48.8 -759.9 180
+wait 2
+reads 6 marten
+tap e
+wait 0.6
+reads 3 not you
+shot 35-banned
+choose hunting licence
+tap backspace
+wait 0.5
+# A bear that was shot at comes nearer.
+place -60 -1300 180
+wait 1
+wildlife put bear 12
+wait 1.2
+grip aim
+wildlife bear
+tap fire
+grip off
+wildlife bear
+shot 36-bear
+wait 3
+until nostars 1
+state
+heal

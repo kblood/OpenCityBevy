@@ -4,12 +4,12 @@ use super::{MISSIONS, flat};
 use crate::{
     drive::{Block, Pose},
     map::forward,
-    mission::Place,
+    mission::{Mission, Place},
     run::{line_seconds, parts},
     sea,
     wants::{
-        AppOpened, BackToPhone, DepotRules, Douse, Hideouts, Ignite, MapMark, Noticed, PhoneApps, PlaceThing, RadioNews, Reserve, Ring,
-        Rings, SetAlarm, SetTruce, SetWanted, Step, StoryEnd, Unarmed, Unreserve,
+        AppOpened, BackToPhone, DepotRules, Douse, Film, Hideouts, Ignite, MapMark, Noticed, PhoneApps, PlaceThing, RadioNews, Reserve,
+        Ring, Rings, SetAlarm, SetTruce, SetWanted, Step, StoryEnd, Unarmed, Unreserve,
     },
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
@@ -45,6 +45,7 @@ pub struct Stage<'w, 's> {
 
     pub bodies: Query<'w, 's, Bodies>,
     pub vehicles: Query<'w, 's, &'static mut Vehicle>,
+    pub off_road: Query<'w, 's, &'static OffRoad>,
     pub limbs: Query<'w, 's, (&'static mut Walk, &'static mut Act)>,
     pub pedals: Query<'w, 's, &'static mut Pedals>,
     pub player: Query<'w, 's, Entity, With<Player>>,
@@ -74,6 +75,7 @@ pub struct Stage<'w, 's> {
     pub news: MessageWriter<'w, RadioNews>,
     pub reserve: MessageWriter<'w, Reserve>,
     pub unreserve: MessageWriter<'w, Unreserve>,
+    pub films: MessageWriter<'w, Film>,
     pub place: MessageWriter<'w, PlaceThing>,
     pub set_alarm: MessageWriter<'w, SetAlarm>,
     pub set_truce: MessageWriter<'w, SetTruce>,
@@ -121,7 +123,8 @@ impl Stage<'_, '_> {
         let car = seated.filter(|s| self.bodies.contains(s.car));
         let pose =
             car.and_then(|s| self.pose(s.car)).unwrap_or(Pose { at: flat(body.at), yaw: body.yaw, speed: flat(body.velocity).length() });
-        let drives = car.is_some_and(|s| s.seat == 0);
+        // A horse is ridden, not driven: no fares, no street races.
+        let drives = car.is_some_and(|s| s.seat == 0 && !matches!(self.off_road.get(s.car), Ok(OffRoad::Horse)));
         Some(Hero { id, pose, car: car.map(|s| s.car), drives, dead, health: health.map_or(100.0, |h| h.now) })
     }
 
@@ -152,7 +155,10 @@ impl Stage<'_, '_> {
     /// The street, or the water where it is lower.
     pub fn ground(&self, p: Vec2) -> Vec3 {
         let street = self.town.solids.ground(p, 1.2, 0.0);
-        Vec3::new(p.x, if street > 0.0 { street } else { sea::still(p).unwrap_or(0.0) }, p.y)
+        let water = sea::still(p).unwrap_or(if street < 0.0 { sea::SEA } else { 0.0 });
+        // Beaches, boards and docks lie lower than the street and higher than the water; 0 may also be a town that knows of no sea.
+        let dry = street > 0.0 || street < 0.0 && street > water;
+        Vec3::new(p.x, if dry { street } else { water }, p.y)
     }
 
     /// How high the floor of a named place in a hideout is.
@@ -244,6 +250,13 @@ impl Stage<'_, '_> {
     pub fn mark(&mut self, at: Vec2, radius: f32) {
         self.blip("goal", at, BlipIcon::Goal, true);
         self.ring(at, radius, GOAL);
+    }
+
+    /// The sequence that a mission has for this moment, if it has one.
+    pub fn film(&mut self, mission: &Mission, moment: &str) {
+        if let Some(id) = mission.films.get(moment) {
+            self.films.write(Film(id.clone()));
+        }
     }
 
     pub fn tell(&mut self, text: impl Into<String>, big: bool) {

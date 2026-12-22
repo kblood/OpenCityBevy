@@ -43,6 +43,12 @@ pub struct Follower {
     waiting: f32,
     backing: f32,
     passes: u32,
+    /// It stands behind others who drive on in a while, with no room beside them: it waits like them.
+    pub queue: bool,
+    /// Seconds it has stood like that.
+    pub queued: f32,
+    /// Where there is room to get past what stands ahead: 1 on the right, -1 on the left, 0 if nobody knows.
+    pub open: f32,
 }
 
 /// The speed from which a car still stops within `room`.
@@ -114,11 +120,13 @@ impl Follower {
         want = want.min(stopping(room - GAP));
         if open > 1.0 && want < 0.6 && speed.abs() < 0.6 {
             self.waiting += dt;
-            if self.waiting > STUCK {
+            if self.queue {
+                self.queued += dt;
+            } else if self.waiting > STUCK {
                 self.pass();
             }
         } else if speed.abs() > 2.0 {
-            self.waiting = 0.0;
+            (self.waiting, self.queued) = (0.0, 0.0);
             if speed > 7.0 {
                 self.passes = 0;
             }
@@ -132,10 +140,11 @@ impl Follower {
         Order { speed: if want < 0.3 { 0.0 } else { want }, curve }
     }
 
-    /// Back off and go round: twice on the right, then twice on the left.
+    /// Back off and go round: where there is room, else twice on the right, then twice on the left.
     pub fn pass(&mut self) {
         (self.waiting, self.backing) = (0.0, BACK_OFF);
-        self.side = if self.passes % 4 < 2 { PASS } else { -PASS };
+        let turns = if self.passes % 4 < 2 { 1.0 } else { -1.0 };
+        self.side = PASS * if self.open == 0.0 { turns } else { self.open };
         self.beside = PASS_LENGTH;
         self.passes += 1;
     }
@@ -143,8 +152,12 @@ impl Follower {
     pub fn overtake(&mut self, far: f32) {
         (self.side, self.beside) = (-PASS * 0.85, far + 12.0);
     }
+    /// It goes on beside its lane as long as others stand in there.
+    pub fn stay_beside(&mut self) {
+        self.beside = self.beside.max(8.0);
+    }
     pub fn fresh(&mut self) {
-        (self.passes, self.waiting, self.side) = (0, 0.0, 0.0);
+        (self.passes, self.waiting, self.queued, self.side) = (0, 0.0, 0.0, 0.0);
     }
 }
 

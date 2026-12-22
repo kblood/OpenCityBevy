@@ -22,12 +22,19 @@ pub struct Spot {
     pub water: Option<(Vec2, Vec2)>,
 }
 
-/// Where a boat can come loose: who misses it, where it drifts, and where it belongs.
+/// Nothing begins this near to something else on the map.
+pub const CLEAR: f32 = 14.0;
+/// Where a boat can come loose: who misses it, where it drifts, and where it belongs. Whoever misses it stands clear of the stalls
+/// and of everybody else on the quay who has a mark on the map, or it could never begin.
 const SHORES: [(Vec2, Vec2, Vec2); 3] = [
-    (Vec2::new(606.0, 87.0), Vec2::new(678.0, 100.0), Vec2::new(633.0, 80.0)),
-    (Vec2::new(606.0, 258.0), Vec2::new(684.0, 282.0), Vec2::new(633.0, 262.0)),
-    (Vec2::new(604.0, -215.0), Vec2::new(700.0, -228.0), Vec2::new(656.0, -216.0)),
+    (Vec2::new(606.0, 104.0), Vec2::new(678.0, 100.0), Vec2::new(633.0, 80.0)),
+    (Vec2::new(606.0, 228.0), Vec2::new(684.0, 258.0), Vec2::new(633.0, 236.0)),
+    (Vec2::new(604.0, -236.0), Vec2::new(700.0, -228.0), Vec2::new(656.0, -216.0)),
 ];
+/// Where those who miss a boat stand.
+pub fn owners() -> impl Iterator<Item = Vec2> {
+    SHORES.iter().map(|s| s.0)
+}
 
 /// How far from the player it may be, by foot and by car.
 pub const ON_FOOT: (f32, f32) = (36.0, 95.0);

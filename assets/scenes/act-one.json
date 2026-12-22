@@ -1,0 +1,44 @@
+{
+  "id": "act-one",
+  "music": "score_work",
+  "cast": {
+    "pax": { "seed": 4401, "hat": "#e07020" },
+    "loom": { "seed": 4901 },
+    "vireo": { "car": "vireo_coupe", "paint": "#2f63b5" },
+    "baker": { "seed": 5504 }
+  },
+  "shots": [
+    {
+      "seconds": 7, "hour": 6.4, "weather": "clear", "fade": [0.8, 0],
+      "camera": { "from": [109, 1.5, 131], "to": [80, 1.6, 131], "watch": "pax", "rise": 1.2, "lens": 36, "ease": "in" },
+      "act": [
+        { "who": "pax", "path": [[113, 139.4], [107, 138.4], [101, 139.4], [95, 138.4], [90, 139.4], [80, 138.4]], "speed": 4.4 },
+        { "who": "baker", "at": [86.6, 140.0], "face": "pax" }
+      ],
+      "lines": [[1.0, "Pax: Morning! A red one for you! And for you! And for you!"]]
+    },
+    {
+      "seconds": 7, "hour": 7.6, "weather": "clear", "crowd": [3, 6],
+      "camera": { "from": [-296.5, 1.7, 330], "to": [-282, 27, 300], "look": [-304, 1.5, 335], "look_to": [-335, 10, 352], "lens": 50, "ease": "both" },
+      "act": [
+        { "who": "pax", "path": [[-303, 338.5], [-307, 332], [-330, 330], [-355, 331]], "speed": 4.6 }
+      ],
+      "lines": [[1.0, "Pax: No, I don't know what it says! I never open them!"]]
+    },
+    {
+      "seconds": 9.2, "hour": 8.4, "weather": "clear", "crowd": [3, 5],
+      "camera": { "from": [85.2, 1.7, 130.4], "to": [86.2, 1.6, 131.4], "look": [91, 1.3, 137.6], "lens": 42, "ease": "both" },
+      "act": [
+        { "who": "loom", "at": [90, 138.7], "face": "pax" },
+        { "who": "vireo", "at": [92, 133.3], "face": 108 },
+        { "who": "pax", "path": [[101, 139.4], [92.2, 138.5]], "speed": 4.2, "face": "loom" }
+      ],
+      "lines": [[2.6, "Loom: And the diner?"], [5.1, "Pax: Under the door! It smells of pie in there!"]]
+    },
+    {
+      "seconds": 8, "short": true, "crowd": [4, 6],
+      "camera": { "from": [107, 10, 122], "to": [102.4, 3.2, 129.5], "look": [101, 3, 141], "look_to": [101, 1.6, 140], "lens": 50, "ease": "both", "home": 2.2 },
+      "card": { "text": "ACT ONE", "under": "Final Notice", "at": 0.6, "seconds": 5 }
+    }
+  ]
+}

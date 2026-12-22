@@ -21,6 +21,7 @@ use bevy::{
     },
     shader::ShaderRef,
 };
+use std::collections::BTreeMap;
 
 mod floor;
 
@@ -220,9 +221,12 @@ struct Shown {
     parts: Vec<Entity>,
     lamps: Option<[Entity; 2]>,
     wake: Wake,
+    /// Left out of a sequence's picture.
+    away: bool,
 }
+/// In order, for in it the drawn boats are taken away, and who is spawned next gets their numbers.
 #[derive(Resource, Default)]
-struct Fleet(HashMap<Entity, Shown>);
+struct Fleet(BTreeMap<Entity, Shown>);
 
 /// Boats farther away than this are lost in the haze.
 const SEEN: f32 = 700.0;
@@ -232,7 +236,8 @@ type Pieces<'w, 's> = Query<'w, 's, (&'static mut Transform, &'static mut Visibi
 fn fleet(
     stage: Option<Res<Stage>>,
     (clock, view, yard): (Res<Clock>, Res<View>, Res<Yard>),
-    boats: Query<(Entity, &Craft, &Body, &Vehicle, &Pedals)>,
+    boats: Query<(Entity, &Craft, &Body, &Vehicle, &Pedals, Has<Cast>)>,
+    filming: Option<Res<Filming>>,
     mut fleet: ResMut<Fleet>,
     mut pieces: Pieces,
     mut commands: Commands,
@@ -245,7 +250,8 @@ fn fleet(
         }
         stays
     });
-    for (entity, craft, body, vehicle, pedals) in &boats {
+    let filming = filming.map_or_else(default, |f| *f);
+    for (entity, craft, body, vehicle, pedals, cast) in &boats {
         let m = &yard.0[craft.kind].model;
         let mut tag = vehicle.paint & 0x00ff_ffff;
         if vehicle.lights || vehicle.seats[0].is_some() {
@@ -262,13 +268,17 @@ fn fleet(
             };
             let parts = stage.parts[craft.kind].iter().map(&mut piece).collect();
             let lamps = (m.id == "harbour_patrol").then(|| [piece(&stage.lamps[0]), piece(&stage.lamps[1])]);
-            Shown { root, parts, lamps, wake: Wake::default() }
+            Shown { root, parts, lamps, wake: Wake::default(), away: false }
         });
         let boat = Boat { at: body.at, yaw: body.yaw, ..craft.boat };
-        shown.wake.follow(&boat, m, clock.seconds);
+        shown.away = filming.hides(cast);
+        // In a sequence the others lie still.
+        if cast || !filming.on {
+            shown.wake.follow(&boat, m, clock.seconds);
+        }
         // New ones have their pieces from the next frame on.
         let Ok((mut root, mut seen, _)) = pieces.get_mut(shown.root) else { continue };
-        let near = body.at.distance(view.eye) < SEEN;
+        let near = !shown.away && body.at.distance(view.eye) < SEEN;
         seen.set_if_neq(if near { Visibility::Inherited } else { Visibility::Hidden });
         if !near {
             continue;
@@ -307,7 +317,7 @@ fn foam(
     let Some(mut stage) = stage else { return };
     let mut shape = std::mem::take(&mut stage.shape);
     shape.clear();
-    for shown in fleet.0.values() {
+    for shown in fleet.0.values().filter(|s| !s.away) {
         shown.wake.draw(clock.seconds, &mut shape);
     }
     for r in rings.0.iter().filter(|r| r.at.distance(flat(view.eye)) < 120.0) {

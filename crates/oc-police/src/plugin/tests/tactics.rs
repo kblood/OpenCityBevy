@@ -2,10 +2,11 @@
 
 use super::*;
 use crate::{
-    chase::Side,
+    chase::{self, Side},
     deals,
+    perch::Step,
     plugin::tactics::{cars::box_in, torchlit},
-    wants::{Appearance, ArmyFront, Clothes, Dog, Kneels, Lenient, PlainClothes, Room, Rooms, Tactical, TeamSmoke, Torch},
+    wants::{Appearance, ArmyFront, Clothes, Dog, Kneels, Lenient, OutOfReach, PlainClothes, Room, Rooms, Tactical, TeamSmoke, Torch},
 };
 use bevy::ecs::system::RunSystemOnce;
 use oc_contract::{Action, Pay, Wallet};
@@ -115,7 +116,12 @@ impl Game {
 
 /// The player walked away along the pavement and stands 40 m further; the dog has come out of the car behind them.
 fn followed_by_a_dog() -> Game {
+    followed_past(&[])
+}
+/// The same with cars parked along the kerb there.
+fn followed_past(parked: &[Vec3]) -> Game {
     let mut g = Game::hunt(2);
+    parked.iter().for_each(|at| _ = g.make_car(*at, PI / 2.0, 1));
     let car = g.car_of_the_hunt(Vec2::new(0.0, -74.0), 0.0);
     g.run(0.1);
     g.gets_out(car);
@@ -167,6 +173,19 @@ fn caught_by_a_dog() -> (Game, Entity) {
     }
     assert_eq!(g.holder(), Some(dog));
     (g, dog)
+}
+
+#[test]
+fn a_dog_goes_round_parked_cars() {
+    // Bumper to bumper between the police car and the pavement with the trail.
+    let mut g = followed_past(&[-1.0, 3.2, 7.4, 11.6].map(|x| Vec3::new(x, 0.0, -85.5)));
+    let mut said = String::new();
+    for _ in 0..60 {
+        if !said.contains("let the dog go") {
+            said += &g.listen(0.5).0;
+        }
+    }
+    assert!(said.contains("let the dog go") && !said.contains("lost the trail"), "{said}");
 }
 
 impl Game {
@@ -294,6 +313,31 @@ fn the_dog_never_bites_through_a_wall() {
         g.run(0.051);
         assert_eq!(g.holder(), None);
     }
+}
+
+#[test]
+fn a_dog_comes_along_when_its_handler_sees_them_first() {
+    let mut g = followed_by_a_dog();
+    // On a post where nobody gets at them, so that the officers do not end it.
+    let post = Obb::new(Vec3::new(41.0, 1.6, -94.0), Vec3::new(0.6, 3.2, 0.6), 0.0, 0.0, Kind::Solid);
+    g.app.world_mut().resource_mut::<Town>().solids = Arc::new(Solids::from_boxes(vec![post]));
+    let up = Vec3::new(41.0, 3.2, -94.0);
+    g.place(g.me, up);
+    // The crew ran ahead and stands before it, farther from the dog than its leash is long.
+    let world = g.app.world_mut();
+    let crew: Vec<Entity> = world.query_filtered::<Entity, With<Cop>>().iter(world).collect();
+    world.query::<&mut Cop>().iter_mut(world).for_each(|mut c| c.down_until = 0.0);
+    for (i, who) in crew.iter().enumerate() {
+        g.place(*who, Vec3::new(36.0, 0.0, -93.0 - i as f32 * 2.0));
+    }
+    g.heard(up);
+    let mut said = String::new();
+    for _ in 0..50 {
+        if !said.contains("let the dog go") {
+            said += &g.listen(0.5).0;
+        }
+    }
+    assert!(said.contains("let the dog go") && !said.contains("lost the trail"), "{said}");
 }
 
 #[test]
@@ -664,6 +708,52 @@ fn a_car_beside_the_quay_never_boxes_in_through_the_water() {
 }
 
 #[test]
+fn a_patrol_car_that_meets_a_driver_turns_round_and_stays_behind_them() {
+    let mut g = Game::hunt(3);
+    let suspect = g.drives(Vec3::new(-85.0, 0.0, -98.0), PI / 2.0);
+    let car = g.car_of_the_hunt(Vec2::new(-25.0, -102.0), -PI / 2.0);
+    g.run(0.1);
+    g.app.world_mut().get_mut::<Body>(suspect).unwrap().velocity = Vec3::X * 11.0;
+    g.app.world_mut().get_mut::<Unit>(car).unwrap().speed = 17.0;
+    // Somebody tells them, and from then on it is their own eyes.
+    g.send(Spotted);
+    let from_behind = |g: &Game| {
+        let at = |who| g.app.world().get::<Body>(who).unwrap().at.x;
+        at(suspect) - at(car)
+    };
+    let (mut met, mut follows) = (false, 0);
+    // Before the end of that road.
+    for _ in 0..150 {
+        g.run(0.1);
+        let behind = from_behind(&g);
+        met |= behind > 0.0;
+        follows += i32::from(met && (4.0..chase::NEAR).contains(&behind) && g.side(car) == Some(Side::Behind));
+    }
+    assert!(met && follows > 10, "{follows} times, at last {} m behind", from_behind(&g));
+}
+
+#[test]
+fn whoever_drove_out_of_sight_is_looked_for_further_along_the_road_and_not_on_foot() {
+    let mut g = Game::hunt(3);
+    let (from, east) = (Vec2::new(-60.0, -98.0), PI / 2.0);
+    let suspect = g.drives(Vec3::new(from.x, 0.0, from.y), east);
+    let car = g.car_of_the_hunt(Vec2::new(98.0, 40.0), 0.0);
+    g.run(0.1);
+    g.chase(&[(suspect, from, east, 11.0), (car, Vec2::new(98.0, 40.0), 0.0, 0.0)]);
+    // They drive on until the word of others is old, and are gone.
+    g.run(1.5);
+    let mut body = g.app.world_mut().get_mut::<Body>(suspect).unwrap();
+    (body.at, body.velocity) = (Vec3::new(0.0, 0.0, 400.0), Vec3::ZERO);
+    g.run(3.0);
+    let lead = g.police().level.last_known().unwrap().x;
+    let unit = g.app.world().get::<Unit>(car).unwrap();
+    assert!((8.0..70.0).contains(&(unit.goal.x - lead)) && !unit.out, "to {} after {lead}", unit.goal);
+    // Nobody knows for ever where that must have brought them.
+    g.run(14.0);
+    assert!(g.police().tactics.pack.trail().is_none());
+}
+
+#[test]
 fn whoever_goes_backwards_is_followed_from_the_other_side_and_soldiers_are_left_to_it() {
     let mut g = Game::hunt(2);
     let suspect = g.drives(Vec3::ZERO, 0.0);
@@ -677,4 +767,78 @@ fn whoever_goes_backwards_is_followed_from_the_other_side_and_soldiers_are_left_
     g.soldiers_fight(Vec2::ZERO, 10.0);
     g.chase(&[(suspect, Vec2::ZERO, 0.0, 8.0), cars[0], cars[1]]);
     assert_eq!(sides(&mut g), [None, None]);
+}
+
+/// The player stands in the middle of a block with this height and half width, and a crew has come for them.
+fn up_there(high: f32, half: f32) -> Game {
+    let mut g = Game::hunt(2);
+    let block = Obb::new(Vec3::new(0.0, high / 2.0, -94.0), Vec3::new(half * 2.0, high, half * 2.0), 0.0, 0.0, Kind::Solid);
+    g.app.world_mut().resource_mut::<Town>().solids = Arc::new(Solids::from_boxes(vec![block]));
+    g.place(g.me, Vec3::new(0.0, high, -94.0));
+    let car = g.car_of_the_hunt(Vec2::new(0.0, -80.0), 0.0);
+    g.run(0.1);
+    g.gets_out(car);
+    g
+}
+impl Game {
+    /// Runs until the police do that about somebody out of reach, and returns what was said.
+    fn until(&mut self, step: Step) -> String {
+        let mut said = String::new();
+        for _ in 0..90 {
+            if self.police().perch.now() != step {
+                said += &self.listen(0.5).0;
+            }
+        }
+        assert_eq!(self.police().perch.now(), step, "{said}");
+        said
+    }
+    fn stunner(&self) -> bool {
+        self.app.world().resource::<OutOfReach>().0
+    }
+}
+
+#[test]
+fn who_stays_out_of_reach_is_for_the_stunner_after_the_orders() {
+    let mut g = up_there(1.96, 1.0);
+    g.run(5.0);
+    assert!(!g.stunner(), "orders first");
+    assert!(g.until(Step::Stun).contains("Get on the ground!"));
+    g.run(3.0);
+    assert!(g.stunner());
+    let world = g.app.world_mut();
+    let far: Vec<f32> =
+        world.query_filtered::<&Body, With<Cop>>().iter(world).map(|b| flat(b.at).distance(Vec2::new(0.0, -94.0))).collect();
+    assert!(far.len() == 2 && far.iter().all(|d| (3.3..6.3).contains(d)), "they stand back for a clear line: {far:?}");
+    // Combat shoots, and the player falls off.
+    g.place(g.me, Vec3::new(0.0, 0.0, -90.0));
+    g.run(10.0);
+    assert_eq!((g.cuffed, g.attacks, g.stunner()), (1, 0, false));
+}
+
+#[test]
+fn one_officer_climbs_where_the_wall_is_low_enough() {
+    let mut g = up_there(1.5, 1.0);
+    g.until(Step::Climb);
+    let mut jumps = vec![];
+    for _ in 0..150 {
+        if jumps.is_empty() {
+            g.run(0.051);
+            let world = g.app.world_mut();
+            jumps = world.query_filtered::<(Entity, &Walk), With<Cop>>().iter(world).filter(|c| c.1.jump).map(|c| c.0).collect();
+        }
+    }
+    assert_eq!(jumps.len(), 1, "one, and the others keep watch");
+    // Core brings them up.
+    g.place(jumps[0], Vec3::new(0.7, 1.5, -94.0));
+    g.run(6.0);
+    assert_eq!((g.cuffed, g.attacks), (1, 0));
+}
+
+#[test]
+fn too_high_up_they_ask_for_help_once_and_it_costs_no_star() {
+    let mut g = up_there(3.2, 0.3);
+    let mut said = g.until(Step::Wait);
+    said += &g.listen(40.0).0;
+    assert_eq!(said.matches("out of reach").count(), 1, "{said}");
+    assert_eq!((g.stars(), g.attacks, g.cuffed), (2, 0, 0));
 }

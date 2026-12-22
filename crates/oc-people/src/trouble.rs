@@ -11,6 +11,19 @@ pub struct Place {
     pub until: f64,
 }
 
+impl Place {
+    /// The smallest circle round both, for as long as either lasts.
+    fn with(&self, other: &Place) -> Place {
+        let (big, small) = if self.radius >= other.radius { (self, other) } else { (other, self) };
+        let (far, until) = (big.at.distance(small.at), big.until.max(small.until));
+        if far + small.radius <= big.radius {
+            return Place { until, ..*big };
+        }
+        let radius = (far + big.radius + small.radius) / 2.0;
+        Place { at: big.at + (small.at - big.at) * ((radius - big.radius) / far), radius: radius + 0.01, until }
+    }
+}
+
 #[derive(Default)]
 pub struct Trouble {
     pub places: Vec<Place>,
@@ -30,7 +43,8 @@ pub const AIMED: (f32, f32) = (22.0, 4.0);
 /// Soldiers send everybody out of the street.
 pub const CLEARED: (f32, f32) = (45.0, 12.0);
 
-const MOST: usize = 16;
+/// More than a gunfight with the army has at once. Beyond that the nearest two become one: nothing is forgotten while it lasts.
+pub(crate) const MOST: usize = 48;
 /// Two places this near each other are one.
 const SAME: f32 = 12.0;
 
@@ -45,15 +59,30 @@ impl Trouble {
             *p = Place { at: p.at.lerp(at, 0.3), radius: p.radius.max(radius), until: p.until.max(until) };
             return;
         }
-        if self.places.len() >= MOST {
-            // The one that is over first makes room.
-            let first = (0..self.places.len()).min_by(|&a, &b| self.places[a].until.total_cmp(&self.places[b].until));
-            match first.filter(|&i| self.places[i].until <= until) {
-                Some(i) => _ = self.places.swap_remove(i),
-                None => return,
+        // Those inside the new one that end before it say nothing more.
+        self.places.retain(|p| p.until > until || p.at.distance(at) + p.radius > radius);
+        self.places.push(Place { at, radius, until });
+        if self.places.len() > MOST {
+            self.join_two();
+        }
+    }
+
+    /// Makes one place of the two that lose the least by it.
+    fn join_two(&mut self) {
+        let mut best: Option<(f32, usize, usize, Place)> = None;
+        for (j, b) in self.places.iter().enumerate() {
+            for (i, a) in self.places[..j].iter().enumerate() {
+                let both = a.with(b);
+                let more = both.radius - a.radius.max(b.radius);
+                if best.as_ref().is_none_or(|b| more < b.0) {
+                    best = Some((more, i, j, both));
+                }
             }
         }
-        self.places.push(Place { at, radius, until });
+        if let Some((_, i, j, both)) = best {
+            self.places[i] = both;
+            self.places.swap_remove(j);
+        }
     }
 
     /// Forgets what is over.

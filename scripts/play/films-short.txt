@@ -1,0 +1,48 @@
+# The short sequences before a mission.
+#   node scripts/smoke.mjs --play scripts/play/films-short.txt --out test-results/films-short
+films on
+hour 12
+weather clear
+place 13.7 178 0
+wait 2
+film nineteen-minutes
+until film 10
+wait 5
+shot 01-the-bank
+wait 6
+shot 02-the-bus-stop
+until nofilm 20
+place 101 137 0
+wait 2
+film full-house
+until film 10
+wait 5
+shot 03-the-diner
+wait 5
+shot 04-everybody
+until nofilm 20
+place 605.3 224 0
+wait 2
+film applause
+until film 10
+wait 5
+shot 05-the-yacht
+wait 7
+shot 06-the-dock
+until nofilm 20
+film nearly-six
+until film 10
+wait 3
+shot 07-the-tower
+wait 7
+shot 08-the-speech
+until nofilm 20
+film nine-o-clock
+until film 10
+wait 5
+shot 09-white-cars
+wait 5
+shot 10-the-gate
+until nofilm 20
+shot 11-in-the-game
+state

@@ -40,7 +40,7 @@ const WOOD: u32 = 0x7a5130;
 const GROWN: f32 = 1.15;
 
 /// Every id [`prop`] knows a shape of its own for.
-pub const IDS: [&str; 31] = [
+pub const IDS: [&str; 32] = [
     "kestrel",
     "pipit",
     "morrow",
@@ -63,6 +63,7 @@ pub const IDS: [&str; 31] = [
     "taser",
     "flaregun",
     "marksman",
+    "crossbow",
     "launcher",
     "grenade",
     "firebottle",
@@ -179,6 +180,29 @@ pub fn prop(id: &str) -> Option<Prop> {
                 s.bar(z - 0.010, z + 0.010, 0.094, 0.016, 0.026, STEEL);
             }
             s.done(Hold::Long, v(0.0, 0.026, 0.320), 0.335, v(0.0, 0.068, 0.820))
+        }
+        "crossbow" => {
+            s.bar(-0.110, 0.400, 0.052, 0.040, 0.044, WOOD);
+            s.bar(-0.300, -0.110, 0.030, 0.036, 0.092, WOOD);
+            s.peg(0.010, 0.032, 0.105, 0.030, 0.042, 0.35, DARK);
+            // The bow lies across, its ends bent back by the string.
+            s.bar(0.385, 0.425, 0.066, 0.200, 0.030, STEEL);
+            for side in [1.0f32, -1.0] {
+                for (z, x) in [(0.365, 0.135), (0.335, 0.190), (0.295, 0.235)] {
+                    s.0.cube(v(side * x, 0.066, z), v(0.066, 0.024, 0.044), Skin::on(HIPS), STEEL);
+                }
+                let (end, nut) = (v(side * 0.255, 0.070, 0.280), v(0.0, 0.078, 0.110));
+                s.0.plate((end + nut) / 2.0, (end - nut) / 2.0, Vec3::Y * 0.004, Skin::on(HIPS), 0xd8cfb4);
+                s.0.plate((end + nut) / 2.0, (nut - end) / 2.0, Vec3::Y * 0.004, Skin::on(HIPS), 0xd8cfb4);
+            }
+            // The bolt, with a bright tail, and the stirrup for the foot.
+            s.bar(0.110, 0.440, 0.082, 0.010, 0.010, 0xb9a06a);
+            s.bar(0.110, 0.160, 0.088, 0.008, 0.026, 0xd0552a);
+            s.bar(0.425, 0.480, 0.052, 0.060, 0.012, DARK);
+            // A short glass.
+            s.bar(-0.040, 0.080, 0.122, 0.030, 0.030, DARK);
+            s.bar(0.010, 0.030, 0.094, 0.014, 0.030, STEEL);
+            s.done(Hold::Long, v(0.0, 0.028, 0.270), 0.305, v(0.0, 0.082, 0.450))
         }
         "launcher" => {
             s.bar(-0.260, 0.460, 0.090, 0.098, 0.098, 0x55614a);

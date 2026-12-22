@@ -1,0 +1,59 @@
+# Pell Marchetti: who else is there to know, the phone's page, and Deepest Sympathies: a dead man to be found without a mark on the map.
+wait 2
+tap backspace 3
+weather clear
+hour 9
+guard
+place 66 95 -90
+wait 3
+shot pell-found
+walk 61.4 95
+reads 10 talk to pell
+tap e
+wait 0.5
+choose who else
+wait 0.5
+shot pell-who-else
+choose goodbye
+until nomenu 5
+tap t
+wait 0.5
+choose people
+wait 0.5
+shot pell-phone
+tap enter
+wait 0.5
+shot pell-page
+tap backspace 3
+mission deepest-sympathies
+wait 1
+tap e
+reach 6 ask mrs loam
+place 170 145 180
+wait 1.5
+shot pell-loam
+tap e
+reach 6 menu of the marrow diner
+place 116 146 -90
+wait 1
+walk 107 146.5
+reach 6 talk to the late
+wait 1
+shot pell-abel
+tap e
+until menu 10
+shot pell-choice
+choose leave him dead
+reach 6 tell pell
+place 96 111 180
+wait 1.5
+shot pell-told
+tap e
+won 20
+wait 2
+# The bench stands there from now on.
+place 116 144 -90
+wait 2
+face 107 0.8 147 1
+shot pell-bench
+state

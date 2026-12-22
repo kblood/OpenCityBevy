@@ -1,0 +1,99 @@
+# Alligators and crocodiles by day: the old giant and his picture, the nest, a warning in the water and what comes after it, and
+# the shy ones in the mangroves. 3 minutes.
+#   node scripts/smoke.mjs --play scripts/play/gators.txt --limit 260 --out test-results/gators
+wait 2
+tap backspace 3
+title off
+weather clear
+guard
+hour 15
+cash 500
+# The Landlord on his bank, from twelve metres: outside the cabin, with nothing in between, for a picture through its wall is none.
+put 427 -0.9 -831 243
+wait 2.5
+animal giant
+shot gators-01-landlord
+# Somebody may be calling: that is turned down first.
+tap t
+until menu 3
+tap backspace 2
+until nomenu 3
+tap t
+until menu 3
+choose camera
+until nomenu 3
+wait 0.6
+animal giant
+tap fire
+reads 5 that's him
+shot gators-02-his-picture
+# The phone goes away: its key leads from the camera back to the phone, and that is closed.
+tap t
+until menu 3
+tap backspace 2
+until nomenu 3
+# Nearer, 6 metres: he opens his mouth, and says so.
+put 421.5 -0.9 -833.7 243
+wait 1
+animal giant
+reads 5 landlord has seen you
+shot gators-03-landlord-warns
+hold s+shift 2
+state
+# The mother beside her nest, with no trunk before her.
+put 339.1 -2.2 -932.1 35
+wait 2.5
+animal mother
+shot gators-04-nest
+hold w 1
+reads 8 nest there
+animal mother
+shot gators-05-mother-warns
+hold s+shift 2.5
+heal
+# Wading in the creek beside the track: bubbles, birds, two eyes, a hiss, and then teeth.
+# (The guard would press the key by itself, and keep the health full.)
+guard off
+put 152 -2.3 -863.5 180
+reads 14 two eyes
+animal alligator
+shot gators-06-two-eyes
+reads 30 it hisses
+animal alligator
+shot gators-07-it-hisses
+reads 12 break free
+shot gators-08-it-has-a-leg
+tap e
+wait 0.1
+tap e
+wait 0.1
+tap e
+wait 0.1
+tap e
+wait 0.1
+tap e
+wait 0.1
+tap e
+wait 0.1
+tap e
+reads 2 offended
+shot gators-09-free
+state
+hold s+shift 3
+guard
+heal
+# A crocodile in the mangroves, from the trapper's boat: at rest it does not mind her, under way it is gone.
+put 277.6 -0.9 -833 90
+wait 1
+board reed_airboat 20
+sail 270 -850 8
+sail 330 -880 9
+sail 400 -905 9
+sail 480 -900 9
+sail 521 -936 4 stop
+animal crocodile
+shot gators-10-crocodile
+sail 520 -954 4
+animal crocodile
+shot gators-11-crocodile-gone
+state

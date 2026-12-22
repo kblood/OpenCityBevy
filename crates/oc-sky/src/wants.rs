@@ -49,6 +49,12 @@ pub struct Light {
 #[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
 pub struct Indoors(pub Vec4);
 
+/// The weather of a sequence, by its name in the weather's list; nothing outside of one. It changes the picture and not the weather
+/// itself, which waits. **Written by core.**
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
+pub struct SceneAir(pub Option<&'static str>);
+
 /// Small lamps that shine far at night: along a runway, on a pad. Where, and in which colour. **Core copies them** from whoever
 /// has some.
 #[derive(Clone, Debug, Default)]

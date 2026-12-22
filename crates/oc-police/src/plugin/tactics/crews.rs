@@ -4,7 +4,7 @@
 use super::Cloud;
 use crate::{
     ahead, deals, flat, force, nav, officer,
-    plugin::{Cop, Duty, Out, Police, Unit, boats::Aboard},
+    plugin::{Cop, Duty, Out, Police, Unit, boats::Aboard, officers},
     squad::{self, Drill, File},
     wants::{GasOut, Kneels, PlainClothes, Tactical},
     yaw_of,
@@ -165,7 +165,8 @@ pub fn aid(
         let Ok((_, body, _, mut walk, mut act, ..)) = cops.get_mut(aid.helper) else { return };
         let to = flat(there) - flat(body.at);
         if to.length() > 1.4 && aid.kneels.is_none() {
-            let way = p.tactics.crews.aid_walker.way(&town.solids, &[], body.at, flat(there), now, clock.dt, &mut 1);
+            let cars = officers::outlines(&p.cars);
+            let way = p.tactics.crews.aid_walker.way(&town.solids, &cars, body.at, flat(there), now, clock.dt, &mut 1);
             (*walk, *act) = (Walk { way, speed: officer::RUN, ..Walk::default() }, Act::Move);
         } else {
             if aid.kneels.is_none() {
@@ -288,6 +289,7 @@ pub fn team(
     let door = door.and_then(|i| room?.doors.get(i)).copied().unwrap_or(first);
     let inward = (middle - flat(door)).normalize_or(Vec2::Y);
     let place = |k: usize| squad::stack(flat(door), middle, from, k);
+    let cars = officers::outlines(&p.cars);
     let there = team.iter().enumerate().all(|(k, c)| flat(c.2).distance(place(k)) < 1.1);
     let through = (from - flat(door)).dot(inward) > 1.5;
     let next = crews.drill.step(nearest, there, through, now);
@@ -323,7 +325,7 @@ pub fn team(
             Drill::Enter { .. } => (flat(door) + inward * (6.0 - k as f32), 3.0),
         };
         if at.distance(goal) > 0.6 {
-            let way = crews.walkers[k].way(&town.solids, &[], body.at, goal, now, clock.dt, &mut 1);
+            let way = crews.walkers[k].way(&town.solids, &cars, body.at, goal, now, clock.dt, &mut 1);
             (*walk, *act) = (Walk { way, speed, ..Walk::default() }, Act::Move);
         } else {
             // Ready, with the back to the wall.

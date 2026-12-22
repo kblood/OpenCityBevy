@@ -3,6 +3,7 @@
 
 use super::{
     copter,
+    scenes::Moves,
     solids::{Asked, Hidden},
 };
 use crate::{
@@ -18,7 +19,7 @@ use bevy::{
     mesh::MeshTag,
     prelude::*,
 };
-use oc_contract::{Body, Phase, Town};
+use oc_contract::{Body, Filming, Phase, Town};
 use oc_missions::wants::Rings;
 use oc_police::{shapes, wants::SpikeStrip};
 use oc_vehicles::wants::Debris;
@@ -133,7 +134,7 @@ fn debris(
             }
             dress(&stage, &mut meshes, out.finish())
         });
-        commands.entity(e).try_insert((drawn.clone(), MeshTag::new(TAG_TINT | 0xff_ffff), Visibility::Visible));
+        commands.entity(e).try_insert((drawn.clone(), MeshTag::new(TAG_TINT | 0xff_ffff), Visibility::Visible, Moves));
     }
 }
 
@@ -159,29 +160,30 @@ fn police(
     }
 }
 
-/// Where missions start and lead to: low rings of light on the ground.
+/// Where missions start and lead to: low rings of light on the ground. None in a sequence, not even while it flies back to the player.
 fn rings(
     mut commands: Commands,
     stage: Res<Stage>,
-    rings: Res<Rings>,
+    (rings, filming): (Res<Rings>, Option<Res<Filming>>),
     mut meshes: ResMut<Assets<Mesh>>,
     mut pool: Local<Vec<Entity>>,
     mut drawn: Query<(&mut Transform, &mut MeshTag, &mut Visibility)>,
 ) {
+    let films = filming.is_some_and(|f| f.on);
     if pool.is_empty() && rings.0.is_empty() {
         return;
     }
     if pool.len() < rings.0.len() {
         let ring = dress(&stage, &mut meshes, ring_mesh());
         for _ in pool.len()..rings.0.len() {
-            let parts = (ring.clone(), NoFrustumCulling, MeshTag::new(TAG_TINT), Transform::IDENTITY, Visibility::Hidden);
+            let parts = (ring.clone(), NoFrustumCulling, MeshTag::new(TAG_TINT), Transform::IDENTITY, Visibility::Hidden, Moves);
             pool.push(commands.spawn(parts).id());
         }
         return;
     }
     for (i, e) in pool.iter().enumerate() {
         let Ok((mut at, mut tag, mut visible)) = drawn.get_mut(*e) else { continue };
-        let Some(r) = rings.0.get(i) else {
+        let Some(r) = rings.0.get(i).filter(|_| !films) else {
             visible.set_if_neq(Visibility::Hidden);
             continue;
         };

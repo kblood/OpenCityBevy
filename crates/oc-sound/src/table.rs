@@ -2,7 +2,7 @@
 
 use crate::synth::things;
 use crate::wants::Group::{self, *};
-use crate::{animals, birds, guitar, sealife, synth, wildlife};
+use crate::{animals, birds, farm, gators, guitar, horses, score, sealife, synth, wildlife, woods, zoo};
 
 #[derive(Clone, Copy, Debug)]
 pub enum Takes {
@@ -76,6 +76,23 @@ pub const SOUNDS: &[Sound] = &[
     once("purr", Made(animals::purr), Effects, 1, 0.5, 0.04, 1.0, 7.0),
     once("gator", Made(animals::gator), Effects, 2, 0.8, 0.05, 4.0, 45.0),
     once("blow", Made(animals::blow), Effects, 1, 0.6, 0.1, 5.0, 70.0),
+    // Horses.
+    once("hoof_soft", Made(horses::hoof_soft), Effects, 0, 0.55, 0.07, 2.5, 38.0),
+    once("hoof_hard", Made(horses::hoof_hard), Effects, 0, 0.5, 0.06, 3.0, 55.0),
+    once("neigh", Made(horses::neigh), Effects, 2, 0.6, 0.06, 5.0, 90.0),
+    once("snort", Made(horses::snort), Effects, 1, 0.5, 0.08, 2.0, 25.0),
+    once("rail", Made(horses::rail), Effects, 1, 0.7, 0.06, 3.0, 50.0),
+    once("gator_bellow", Made(gators::bellow), Effects, 1, 0.8, 0.05, 8.0, 150.0),
+    once("gator_snap", Made(gators::snap), Effects, 2, 0.8, 0.06, 4.0, 60.0),
+    once("hatchling", Made(gators::hatchling), Effects, 1, 0.4, 0.06, 2.0, 26.0),
+    once("bubbles", Made(gators::bubbles), Effects, 2, 0.6, 0.08, 3.0, 32.0),
+    once("tape", Made(gators::tape), Effects, 1, 0.6, 0.04, 2.0, 18.0),
+    once("moo", Made(farm::moo), Effects, 1, 0.6, 0.05, 5.0, 90.0),
+    once("baa", Made(farm::baa), Effects, 1, 0.45, 0.07, 3.0, 60.0),
+    once("oink", Made(farm::oink), Effects, 1, 0.5, 0.08, 2.0, 35.0),
+    once("cluck", Made(farm::cluck), Effects, 0, 0.35, 0.08, 1.5, 25.0),
+    once("crow", Made(farm::crow), Effects, 1, 0.5, 0.03, 6.0, 140.0),
+    once("gaggle", Made(farm::gaggle), Effects, 1, 0.5, 0.07, 3.0, 60.0),
     once("chirp", Made(birds::chirp), Effects, 0, 0.3, 0.05, 2.5, 45.0),
     once("birdsong", Made(birds::birdsong), Effects, 0, 0.32, 0.06, 3.0, 50.0),
     once("caw", Made(birds::caw), Effects, 0, 0.45, 0.05, 6.0, 95.0),
@@ -85,6 +102,10 @@ pub const SOUNDS: &[Sound] = &[
     once("chitter", Made(wildlife::chitter), Effects, 1, 0.45, 0.08, 2.0, 32.0),
     once("wild_snort", Made(wildlife::snort), Effects, 1, 0.6, 0.07, 3.0, 45.0),
     once("huff", Made(wildlife::huff), Effects, 2, 0.8, 0.05, 4.0, 60.0),
+    once("crossbow", Made(woods::crossbow), Effects, 3, 0.8, 0.04, 2.0, 30.0),
+    once("deer_call", Made(woods::deer_call), Effects, 1, 0.5, 0.05, 3.0, 60.0),
+    once("boar_call", Made(woods::boar_call), Effects, 1, 0.5, 0.05, 3.0, 60.0),
+    once("maize", Made(woods::maize), Effects, 1, 0.5, 0.06, 1.5, 20.0),
     once("croak", Made(wildlife::croak), Effects, 0, 0.4, 0.1, 2.0, 30.0),
     // The sea.
     once("whale_song", Made(sealife::whale_song), Effects, 2, 0.8, 0.05, 40.0, 420.0),
@@ -92,6 +113,13 @@ pub const SOUNDS: &[Sound] = &[
     once("boil", Made(sealife::boil), Effects, 1, 0.5, 0.08, 6.0, 90.0),
     once("reef_crackle", Made(sealife::reef_crackle), Effects, 0, 0.35, 0.06, 6.0, 50.0),
     once("manatee", Made(sealife::manatee), Effects, 1, 0.4, 0.08, 3.0, 35.0),
+    // The zoo.
+    once("trumpet", Made(zoo::trumpet), Effects, 2, 0.8, 0.05, 10.0, 160.0),
+    once("roar", Made(zoo::roar), Effects, 2, 0.9, 0.04, 14.0, 230.0),
+    once("grunt", Made(zoo::grunt), Effects, 1, 0.6, 0.08, 5.0, 70.0),
+    once("drum", Made(zoo::drum), Effects, 1, 0.7, 0.05, 6.0, 90.0),
+    once("chatter", Made(zoo::chatter), Effects, 1, 0.4, 0.1, 3.0, 40.0),
+    once("bray", Made(zoo::bray), Effects, 1, 0.4, 0.1, 3.0, 50.0),
     // Engines.
     lasting("idle_a", file("cars/idle_a.ogg"), Vehicles, 1, 1.0, 4.0, 60.0),
     lasting("idle_b", file("cars/idle_b.ogg"), Vehicles, 1, 1.0, 4.0, 60.0),
@@ -165,6 +193,11 @@ pub const SOUNDS: &[Sound] = &[
     // Music of places: a club street and a stage.
     lasting("dance", Made(synth::dance), Effects, 2, 0.5, 5.0, 85.0),
     lasting("band", Made(synth::band_plays), Effects, 2, 0.6, 9.0, 130.0),
+    // Music of sequences.
+    lasting("score_dawn", Made(score::dawn), Music, 4, 0.5, 0.0, 0.0),
+    lasting("score_work", Made(score::work), Music, 4, 0.45, 0.0, 0.0),
+    lasting("score_low", Made(score::low), Music, 4, 0.45, 0.0, 0.0),
+    lasting("score_end", Made(score::end), Music, 4, 0.5, 0.0, 0.0),
     once("cannon", Made(synth::cannon), Effects, 4, 1.0, 0.03, 15.0, 450.0).carries(90.0, 1000.0),
     once("smoke", Made(synth::smoke), Effects, 2, 0.6, 0.04, 3.0, 45.0),
     // Guarded places.

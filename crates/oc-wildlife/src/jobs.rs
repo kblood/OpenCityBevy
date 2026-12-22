@@ -9,6 +9,7 @@ use crate::{
 };
 use glam::{Affine3A, Vec2, Vec3};
 use oc_city::collide::World;
+use std::f32::consts::FRAC_PI_4;
 
 const TALK: u8 = 7;
 pub const WATCH_PAY: i64 = 90;
@@ -28,6 +29,8 @@ const WAITS: f32 = 300.0;
 /// The snake is let go at least so far from the door, or anywhere beyond the other distance.
 const OUT: f32 = 14.0;
 const FAR_OUT: f32 = 30.0;
+/// Who is so near to the tree that is marked is there.
+const BY_TREE: f32 = 3.0;
 /// The night in which raccoons work, and the hours at which every shop is open and stays so for long enough.
 const NIGHT: (f32, f32) = (20.0, 3.0);
 const SHOPS: (f32, f32) = (11.0, 16.5);
@@ -84,6 +87,8 @@ pub struct Guest {
     pub spot: usize,
     /// A tree that would do.
     pub tree: Option<Vec3>,
+    /// Beside it, and not on the street: many stand at the kerb.
+    beside: Option<Vec2>,
     left: f32,
     moves: f32,
     said: u32,
@@ -275,7 +280,17 @@ impl Guest {
         let door = flat(shop.door);
         let trees = places.trees.around(door, 70.0).filter(|(p, _)| p.distance(door) > OUT + 3.0);
         let nearest = trees.min_by(|a, b| a.0.distance_squared(door).total_cmp(&b.0.distance_squared(door)));
-        Guest { stage: Visit::InShop, body, shop, spot: 0, tree: nearest.map(|t| t.1.foot), left: CALLS, moves: 0.0, said: 0 }
+        let tree = nearest.map(|t| t.1.foot);
+        // Not on the street, and a step away from it.
+        let beside = nearest.and_then(|(p, t)| {
+            let round = |far: f32| (0..8).map(move |i| p + ahead(i as f32 * FRAC_PI_4) * (t.radius + far));
+            round(1.6).zip(round(0.7)).find(|(out, at)| !places.on_road(*out) && !places.on_road(*at)).map(|(_, at)| at)
+        });
+        Guest { stage: Visit::InShop, body, shop, spot: 0, tree, beside, left: CALLS, moves: 0.0, said: 0 }
+    }
+    /// At the tree it was told to go to.
+    fn at_tree(&self, p: Vec2) -> bool {
+        self.tree.is_some_and(|t| flat(t).distance(p) < BY_TREE)
     }
 
     /// Somewhere a snake would like to be, and nobody has to step over it.
@@ -285,7 +300,7 @@ impl Guest {
             let tree = places.trees.around(p, 4.0).next().is_some();
             tree || places.tufts.around(p, 3.0).next().is_some() || places.flowers.around(p, 3.0).next().is_some()
         };
-        away > OUT && !places.on_road(p) && (away > FAR_OUT || green())
+        away > OUT && (self.beside.is_some() && self.at_tree(p) || !places.on_road(p) && (away > FAR_OUT || green()))
     }
 
     fn step(&mut self, s: &Senses, hero: &Hero, told: &mut Told, dt: f32) -> bool {
@@ -502,6 +517,9 @@ impl Jobs {
         let Job::Guest(g) = &mut self.job else { return };
         let ahead = hero.here() + ahead(hero.yaw) * 0.8;
         let p = if free(solids, ahead, hero.at.y, 0.15) { ahead } else { hero.here() };
+        // Whoever stands in the street before the tree puts it down behind the kerb.
+        let beside = g.beside.filter(|b| g.at_tree(hero.here()) && free(solids, *b, hero.at.y, 0.15));
+        let p = beside.unwrap_or(p);
         let mut body = g.body;
         body.at = lift(p, solids.ground(p, hero.at.y + 0.4, 0.0));
         let near = p.distance(flat(g.shop.door)) < OUT;

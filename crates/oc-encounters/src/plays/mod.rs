@@ -8,6 +8,7 @@ mod street;
 mod trade;
 mod van;
 
+pub(crate) use road::ROLL;
 #[cfg(test)]
 pub(crate) use road::stake;
 #[cfg(test)]

@@ -1,7 +1,16 @@
 # The animals: birds in the streets and on the harbour, strays and dogs on a lead, the lake, the bay with its shark.
 #   node scripts/smoke.mjs --play scripts/play/animals.txt --out test-results/animals
+wait 2
+tap backspace 3
+title off
 hour 13
 weather clear
+# The dolphins' board on the quay: first, because a call on the phone hides its words later
+place 606 60 90
+wait 1
+reads 8 dolphins
+shot 09-board
+place 261 358 0
 # In the streets: whoever is near the start
 wait 4
 animal pigeon 5
@@ -39,10 +48,6 @@ animal pelican
 shot 07-pelicans
 animal gull
 shot 08-gulls
-place 606 60 90
-wait 1
-reads 4 dolphins
-shot 09-board
 # The mole
 put 630 0.65 -150 90
 wait 3
@@ -72,15 +77,21 @@ animal heron
 shot 15-heron
 animal turtle
 shot 16-turtle
-# In a fast boat off the harbour: dolphins come along
-boat skerry_speedboat 760 100 0
-wait 0.5
-hold w 14
+# In a fast boat from the south pontoon out of the harbour: dolphins come along
+place 626.4 55 0
+wait 1
+board skerry_speedboat 30
+stars 0
+sail 760 100 12
+hold w 5
 animal dolphin
 shot 17-dolphins
-hold w 6
+sail 900 60 20
 animal dolphin
 shot 18-dolphins-again
+out
+wait 1
+stars 0
 # Swimming far out: the shark swims rounds, warns, and bites who stays
 place 800 40 90
 hold c 1.5
@@ -99,10 +110,9 @@ shot 22-after-the-bite
 heal
 # The same by night
 hour 23
-place -52 612 260
-wait 2
-animal alligator 7
-wait 1
+# From the edge of the lake, ten metres from where it floats.
+place -96.3 614.1 210
+wait 3
 animal alligator
 shot 23-alligator-night
 place 640 61 180

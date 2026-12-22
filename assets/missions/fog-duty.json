@@ -1,0 +1,80 @@
+{
+  "id": "fog-duty",
+  "name": "Fog Duty",
+  "giver": "Sunniva Drake",
+  "giver_seed": 7914,
+  "about": "The lamp's motor has died, there's fog coming, and three boats are still out there. I can mend one thing at a time. You take the boats.",
+  "asked_by": "sunniva",
+  "pays": 170,
+  "after": ["a-hundred-and-nine-steps"],
+  "start": [602.5, 345.0],
+  "people": {
+    "sunniva": { "name": "Sunniva", "seed": 7914, "at": [605.0, 345.0], "yaw": -1.5708, "does": "waits" },
+    "hob": { "name": "Hob", "seed": 7953, "at": [1090.0, -633.0], "yaw": 1.5708, "does": "waits", "from": 4 },
+    "sunniva_b": { "name": "Sunniva", "seed": 7914, "at": [1093.5, -633.0], "yaw": -1.5708, "does": "waits", "from": 4 }
+  },
+  "cars": {
+    "supply": { "name": "the supply boat", "model": "harbour_rib", "paint": "#c8502f", "at": [664.0, 330.0], "yaw": 3.1416 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["sunniva"], "text": "Talk to Sunniva. Quickly.",
+      "lines": [
+        "Sunniva: The motor's gone. Without it she doesn't turn, and without her they can't find home.",
+        "Sunniva: Three boats: the Patience, the Second Patience, and Hob. Hob doesn't name his.",
+        "Remy: Can't you ring them?",
+        "Sunniva: Hob has thrown his telephone at a gull. Go alongside and point. They know my boat.",
+        "Sunniva: After that somebody has to turn the lamp by hand. I'll need both of yours."
+      ] },
+    { "goal": "enter", "car": "supply", "text": "Swim out to the supply boat." },
+    { "goal": "collect", "car": "supply", "at": [[780.0, 60.0], [920.0, -120.0], [860.0, -360.0]], "radius": 14.0, "limit": 170.0,
+      "text": "Find the three boats before the fog does, and show them the way.",
+      "says": [
+        "Sunniva: The Patience has a yellow lamp. She'll be the one that isn't in a hurry.",
+        "Hob: I'm not lost! I'm early for tomorrow!",
+        "Remy: Sunniva sent me.",
+        "Hob: ... Is she cross?"
+      ] },
+    { "goal": "deliver", "car": "supply", "to": [1012.0, -640.0], "radius": 12.0, "limit": 120.0, "text": "Lead them to the dock of Gannet Light.",
+      "says": ["Sunniva: I can see one light. Two. Keep them behind you, and off the rocks!"] },
+    { "goal": "take", "thing": "the lamp's crank", "at": [1094.0, -641.7], "seconds": 14.0, "radius": 3.0, "level": [20.0, 26.0],
+      "text": "Run up to the light and turn the lamp by hand.",
+      "says": [
+        "Sunniva: Round, and round. Not so fast, they'll think it's a party!",
+        "Remy: How long do you do this for?",
+        "Sunniva: Until it's morning. Or until somebody says thank you. So: until it's morning.",
+        "Hob: I see her! I see the old girl! Thank you!"
+      ] },
+    { "goal": "talk", "with": ["sunniva_b", "hob"], "radius": 10.0, "text": "Go down to Sunniva and Hob, at the foot of the light.",
+      "lines": [
+        "Hob: Three boats, eleven people, and a cake. All dry. The cake's a bit damp.",
+        "Sunniva: The harbour has offered me a machine. It turns, it lights, it rings if it's ill.",
+        "Hob: A machine wouldn't have sent anybody.",
+        "Sunniva: A machine wouldn't have been asleep when the motor died, Hob.",
+        "Hob: Then we'll take turns. I've two arms. The others have some, too."
+      ] },
+    { "goal": "choice", "ask": "Who should look after the light?", "text": "Decide with Sunniva.",
+      "picks": [
+        { "text": "The machine. Sunniva gets her nights back", "tag": "machine", "note": "There's a new mast by the light. In the evenings Sunniva sits on the quay.",
+          "news": { "quiet-hours": "Gannet Light now turns by itself. If you see its keeper on the quay at night: she's not lost. She's sitting." } },
+        { "text": "People. The boats take turns with her", "tag": "by-hand", "note": "The skippers keep watch at the light, with a list and a stove.",
+          "news": { "quiet-hours": "Gannet Light is turned by hand, and by a different hand each night. On Thursdays it goes a little fast. That's Hob." } }
+      ] },
+    { "goal": "talk", "when": "machine", "with": ["sunniva_b", "hob"], "radius": 10.0, "text": "Talk to Sunniva.",
+      "lines": [
+        "Sunniva: What does one do in the evening?",
+        "Hob: One sits. There's a table on the quay. There's cards.",
+        "Sunniva: I don't know any games.",
+        "Hob: Nor do I. I've been losing for thirty years.",
+        "Sunniva: ... I'd be able to see her from there. The light. From the outside."
+      ] },
+    { "goal": "talk", "when": "by-hand", "with": ["sunniva_b", "hob"], "radius": 10.0, "text": "Talk to Sunniva.",
+      "lines": [
+        "Sunniva: Thursdays. And wipe your boots. And it's a hundred and ten steps.",
+        "Hob: You always said a hundred and nine.",
+        "Sunniva: I've been corrected.",
+        "Hob: I'll bring the cake. It'll have dried by then.",
+        "Sunniva: Nobody's ever been up there with me. You'll have to say if I hum."
+      ] }
+  ],
+  "thanks": "$n, from eleven people. They passed a hat round. It's Hob's hat. He'd like it back."
+}

@@ -6,7 +6,7 @@ use crate::{
     car::{Car, Model},
     core::{Built, Fleet},
     look::*,
-    stage::{CarParts, CutOpen, Drawn, Pieces, Stage, sooty},
+    stage::{self, CarParts, CutOpen, Drawn, Pieces, Stage, sooty},
 };
 use bevy::{camera::primitives::Aabb, mesh::MeshTag, prelude::*};
 use oc_contract::{Vehicle, View};
@@ -192,7 +192,7 @@ const RIMS: [Rim; 6] = [
 
 fn rim_mesh(radius: f32, outward: f32, rim: &Rim) -> (Mesh, Aabb) {
     let mut b = Builder::default();
-    let half = (radius * 0.5 - 0.1).max(0.105);
+    let half = stage::tyre_half(radius);
     let tyre = 0x1d1e21;
     let n = rim.sectors;
     let at = |r: f32, i: usize, x: f32| {
@@ -246,8 +246,8 @@ pub(crate) fn dress(
     (view, fleet, stage, pieces): (Res<View>, Res<Fleet>, Res<Stage>, Res<Pieces>),
     mut meshes: ResMut<Assets<Mesh>>,
     mut cars: Query<(Entity, Row), Touched>,
-    // Of a model, a choice and a side.
-    mut rims: Local<HashMap<(usize, u8, bool), Drawn>>,
+    // Of a model, a choice, a side, and behind or not.
+    mut rims: Local<HashMap<(usize, u8, bool, bool), Drawn>>,
 ) {
     let standard = Tune::default();
     for (entity, ((car, built, vehicle), mut parts, damage, seen, coated, open)) in &mut cars {
@@ -290,15 +290,15 @@ pub(crate) fn dress(
         }
         let tune = tune(seen).unwrap_or(&standard);
         if coated.wheels != tune.wheels && model.bike.is_none() {
-            for (wheel, place) in parts.wheels.iter().zip(&model.wheels) {
+            for (k, (wheel, place)) in parts.wheels.iter().zip(&model.wheels).enumerate() {
                 let left = place[0] > 0.0;
                 let drawn = match RIMS.get((tune.wheels as usize).wrapping_sub(1)) {
                     Some(rim) => {
-                        let build = || rim_mesh(model.wheel_radius, if left { 1.0 } else { -1.0 }, rim);
-                        let known = rims.entry((built.model, tune.wheels, left));
+                        let build = || rim_mesh(model.radius(k), if left { 1.0 } else { -1.0 }, rim);
+                        let known = rims.entry((built.model, tune.wheels, left, k >= 2));
                         known.or_insert_with(|| shapes::dress(&stage, &mut meshes, build())).clone()
                     }
-                    None => pieces.wheels[built.model][left as usize].clone(),
+                    None => pieces.wheel(built.model, k, left).clone(),
                 };
                 commands.entity(*wheel).try_insert(drawn);
             }

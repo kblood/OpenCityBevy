@@ -133,3 +133,25 @@ fn a_bear_never_takes_the_last_of_somebody() {
     app.update();
     assert_eq!(app.world().resource::<Dealt>().0, [20.0]);
 }
+
+#[test]
+fn what_stands_still_is_drawn_anew_only_when_the_camera_has_come_some_way() {
+    let mut app = game();
+    let mesh = app.world_mut().query_filtered::<&Mesh3d, With<Still>>().single(app.world()).unwrap().0.clone();
+    let corners = |app: &App| app.world().resource::<Assets<Mesh>>().get(&mesh).unwrap().count_vertices();
+    let hut = corners(&app);
+    assert!(hut > 500, "{hut}");
+    // Whether it is made again shows when it was taken away.
+    _ = app.world_mut().resource_mut::<Assets<Mesh>>().insert(&mesh, mesh_of(Batch::default()));
+    app.world_mut().resource_mut::<View>().eye.x += station::STRAYS - 1.0;
+    (0..5).for_each(|_| app.update());
+    assert_eq!(corners(&app), 3);
+    app.world_mut().resource_mut::<View>().eye.x += 2.0;
+    app.update();
+    assert_eq!(corners(&app), hut);
+    // Flowers that are put somewhere are seen at once.
+    let at = app.world().resource::<View>().eye;
+    app.world_mut().resource_mut::<Wildlife>().life.as_mut().unwrap().place(Kind::Bee, at.with_y(0.0));
+    app.update();
+    assert!(corners(&app) > hut);
+}

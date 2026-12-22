@@ -1,0 +1,28 @@
+[package]
+name = "oc-horses"
+description = "Horses, the stables out of town, and riding"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[features]
+# The Bevy plugin. Without it the crate is plain rules, quick to test.
+game = ["dep:bevy", "dep:oc-beasts", "dep:oc-contract"]
+
+[dependencies]
+bevy = { workspace = true, optional = true }
+glam.workspace = true
+oc-beasts = { workspace = true, optional = true }
+oc-city.workspace = true
+oc-contract = { workspace = true, optional = true }
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+png = "0.18"
+
+[lints]
+workspace = true

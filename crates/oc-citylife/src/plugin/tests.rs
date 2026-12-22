@@ -469,6 +469,17 @@ fn fireworks_go_up_on_saturday_at_nine() {
     g.app.insert_resource(View { eye: Vec3::new(620.0, 2.0, -180.0), forward: Vec3::X });
     g.run(6.0);
     assert!(g.told().shells > 40, "{}", g.told().shells);
+
+    // A sequence lends the clock its own seconds. Nothing goes up meanwhile, and afterwards it goes on as if there had been none.
+    let (own, before) = (*g.app.world().resource::<Clock>(), g.told().shells);
+    g.app.insert_resource(Filming { on: true, live: false });
+    g.app.world_mut().resource_mut::<Clock>().seconds += 70.0;
+    g.run(3.0);
+    assert_eq!(g.told().shells, before);
+    g.app.insert_resource(own);
+    g.app.insert_resource(Filming::default());
+    g.run(6.0);
+    assert!(g.told().shells > before + 20, "{before}, then {}", g.told().shells);
     let blips = &g.app.world().resource::<Blips>().0;
     assert_eq!(blips.get("citylife/fireworks").map(|b| b.icon), Some(BlipIcon::Event));
 }

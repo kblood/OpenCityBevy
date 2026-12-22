@@ -1,0 +1,49 @@
+{
+  "id": "buoy-oh-buoy",
+  "name": "Buoy, Oh Buoy",
+  "giver": "Juno Pallister",
+  "giver_seed": 7124,
+  "about": "Kit Larkin hires out jet skis, and he wants my bay. We're settling it like adults: four buoys, two jet skis.",
+  "asked_by": "juno",
+  "pays": 110,
+  "after": ["deep-end"],
+  "start": [593.0, -213.5],
+  "people": {
+    "juno": { "name": "Juno", "seed": 7124, "at": [594.0, -210.5], "yaw": 1.5708, "does": "waits" },
+    "kit": { "name": "Kit", "seed": 7148, "drives": "red", "does": "waits" },
+    "kit_b": { "name": "Kit", "seed": 7148, "at": [594.0, -295.5], "yaw": 1.5708, "does": "waits", "from": 5 }
+  },
+  "cars": {
+    "ski": { "name": "Juno's jet ski", "model": "gannet_jetski", "paint": "#e8642f", "at": [668.0, -262.0], "yaw": 1.5708 },
+    "red": { "name": "Kit's jet ski", "model": "gannet_jetski", "paint": "#c8202c", "at": [920.0, 180.0], "yaw": 3.1416 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["juno"], "text": "Talk to Juno.",
+      "lines": [
+        "Juno: He starts from the harbour end, you start from mine. Four buoys lie in between.",
+        "Remy: And whoever gets the most, wins?",
+        "Juno: Whoever gets the last one. It has my old whistle on it.",
+        "Remy: Why don't you ride yourself?",
+        "Juno: I teach patience for a living. I'd ram him."
+      ] },
+    { "goal": "enter", "car": "ski", "text": "Get to Juno's jet ski." },
+    { "goal": "go", "car": "ski", "to": [690.0, -310.0], "radius": 9.0, "text": "Ride to the start, off the south end of the beach." },
+    { "goal": "collect", "car": "ski", "at": [[720.0, -340.0], [790.0, -300.0], [850.0, -360.0], [920.0, -300.0]], "radius": 7.0, "rival": "kit",
+      "text": "Get the four buoys before Kit has the last one.",
+      "says": [
+        "Kit: On your marks! I've already gone! That's business!",
+        "Juno: Knees loose! Look where you want to go, not where you are!"
+      ] },
+    { "goal": "deliver", "car": "ski", "to": [676.0, -290.0], "radius": 9.0, "text": "Bring the jet ski back to the beach.",
+      "says": ["Juno: The whistle! You've got the whistle! Don't blow it, I have no idea where it's been."] },
+    { "goal": "talk", "with": ["kit_b"], "radius": 8.0, "text": "Hear what Kit has to say, up on the promenade.",
+      "lines": [
+        "Kit: Fine. Fair. I've been beaten by a swimming teacher's driver.",
+        "Remy: So the bay is hers.",
+        "Kit: The bay is the city's. I've got a form in at the harbour office. Forms don't race.",
+        "Remy: You said we'd settle it like adults.",
+        "Kit: I did. Then I remembered what adults do."
+      ] }
+  ],
+  "thanks": "$n, and the whistle works. Three people on the beach stood to attention. One was a dog."
+}

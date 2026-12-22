@@ -5,12 +5,14 @@ use bevy::input::{
     mouse::{MouseScrollUnit, MouseWheel},
     touch::TouchPhase,
 };
-use oc_combat::{plugin::Launch, throw::Thing};
+use oc_combat::{plugin::Launch, throw::Thing, wants::Incoming};
 
 /// The messages of these steps.
 #[derive(SystemParam)]
 pub(super) struct Shelf<'w> {
     launch: MessageWriter<'w, Launch>,
+    /// The red rings.
+    pub(super) rings: Res<'w, Incoming>,
 }
 
 /// The seat behind the wheel, off the middle of a car: to the left, ahead and up to the driver's chest.
@@ -145,8 +147,9 @@ impl Range {
                     );
                     return Some(true);
                 }
-                hands.buttons.push(MouseButton::Right);
+                // Lowered until somebody is there: a driver who sees it raised does not stop, but drives off or gets out.
                 if let Some(m) = self.target(w, word(1) == "driver") {
+                    hands.buttons.push(MouseButton::Right);
                     let (to, far) = (Range::chest(w, m), m.at.distance(w.me.at));
                     let off = play.look(w, hands, to);
                     if off < 0.02 + 0.08 / far.max(1.0) && w.held.aiming && t > self.pressed_at + 0.75 {

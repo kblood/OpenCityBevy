@@ -18,7 +18,7 @@ use crate::{
     crimes::Loot,
     drive, flat,
     force::{self, Dispatcher},
-    nav, officer, park, roadblock, roads,
+    nav, officer, park, perch, roadblock, roads,
     sight::{Crowns, Eye, Sighting},
     wanted::{CarLook, Level, Suspect},
     wants::{self, PlayerHeld, RedLanes},
@@ -72,6 +72,7 @@ impl Plugin for PolicePlugin {
             .add_message::<wants::Spotted>()
             .add_message::<wants::Cuffed>()
             .add_message::<wants::Arrested>()
+            .add_message::<wants::Learned>()
             .add_message::<wants::Spiked>()
             .add_message::<wants::HitCar>()
             .add_systems(
@@ -201,6 +202,9 @@ struct Police {
     tips: Vec<Tip>,
     /// Criminals in cuffs.
     jailed: Vec<Entity>,
+    /// The suspect stands out of reach, and who climbs up to them.
+    perch: perch::Perch,
+    climber: Option<Entity>,
     /// Where officers step aside to, so that no two go to the same place.
     asides: Vec<(Entity, Vec2)>,
     block: Option<Standing>,
@@ -254,6 +258,8 @@ impl Default for Police {
             cases: vec![],
             tips: vec![],
             jailed: vec![],
+            perch: perch::Perch::default(),
+            climber: None,
             asides: vec![],
             block: None,
             blocks_made: 0,
@@ -295,6 +301,7 @@ impl Police {
         (self.blocks_made, self.helis, self.heli_at, self.from_above) = (0, 0, None, false);
         (self.boats, self.boat_at) = (0, None);
         self.spiked.clear();
+        (self.perch, self.climber) = (perch::Perch::default(), None);
         self.tactics.stand_down();
     }
 }
@@ -428,6 +435,7 @@ struct Out<'w> {
     setback: MessageWriter<'w, Setback>,
     cuffed: MessageWriter<'w, wants::Cuffed>,
     arrested: MessageWriter<'w, wants::Arrested>,
+    learned: MessageWriter<'w, wants::Learned>,
     spiked: MessageWriter<'w, wants::Spiked>,
     hit_car: MessageWriter<'w, wants::HitCar>,
     hurt: MessageWriter<'w, Hurt>,
@@ -445,6 +453,10 @@ impl Out<'_> {
     /// What the suspect has to do at once, or is shot at.
     fn order(&mut self, text: &str) {
         self.say.write(Say { who: "Officer".into(), text: text.into(), seconds: 2.0, kind: Spoken::Warning });
+    }
+    /// The last word before force.
+    fn threat(&mut self, text: &str) {
+        self.say.write(Say { who: "Officer".into(), text: text.into(), seconds: 2.4, kind: Spoken::Force });
     }
     /// Over the radio of the helicopter.
     fn air(&mut self, text: impl Into<String>) {

@@ -18,9 +18,10 @@ const EFFECTS: f32 = 130.0;
 /// The owner of the tow trucks.
 const RESCUE: &str = "rescue";
 
-/// New vehicles get their damage; a `shape` below 1 is a used car. Boats leak instead of burning, and see to it themselves.
+/// New vehicles get their damage; a `shape` below 1 is a used car. Boats leak instead of burning, and see to it themselves;
+/// horses do neither.
 pub(super) fn fit(mut commands: Commands, mut cars: Query<(Entity, &mut Vehicle, Option<&OffRoad>), Without<Damage>>) {
-    for (id, mut car, _) in cars.iter_mut().filter(|c| c.2 != Some(&OffRoad::Boat)) {
+    for (id, mut car, _) in cars.iter_mut().filter(|c| !matches!(c.2, Some(OffRoad::Boat | OffRoad::Horse))) {
         if car.shape <= 0.0 {
             car.shape = 1.0;
         }

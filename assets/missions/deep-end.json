@@ -1,0 +1,51 @@
+{
+  "id": "deep-end",
+  "name": "Deep End",
+  "giver": "Juno Pallister",
+  "giver_seed": 7124,
+  "about": "One of my pupils has gone out to sea on a swan. He is fifty-three, and he can't swim. That's why he's my pupil.",
+  "asked_by": "juno",
+  "pays": 90,
+  "start": [593.0, -213.5],
+  "people": {
+    "juno": { "name": "Juno", "seed": 7124, "at": [594.0, -210.5], "yaw": 1.5708, "does": "waits" },
+    "juno_b": { "name": "Juno", "seed": 7124, "at": [594.0, -257.5], "yaw": 1.5708, "does": "waits", "from": 3 },
+    "pim": { "name": "Mr Pim", "seed": 7120, "at": [594.0, -260.0], "yaw": 1.5708, "does": "waits", "from": 4 }
+  },
+  "cars": {
+    "ski": { "name": "Juno's jet ski", "model": "gannet_jetski", "paint": "#e8642f", "at": [668.0, -262.0], "yaw": 1.5708 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["juno"], "text": "Talk to Juno.",
+      "lines": [
+        "Juno: Lesson one is floating. Mr Pim didn't trust the water, so he brought a swan.",
+        "Remy: A real one?",
+        "Juno: An inflatable one. Pink. The wind likes it better than he does.",
+        "Juno: My jet ski is off the sand. Go straight out. He'll be the one shouting politely."
+      ] },
+    { "goal": "enter", "car": "ski", "text": "Swim out to Juno's jet ski." },
+    { "goal": "take", "thing": "Mr Pim", "at": [830.0, -330.0], "seconds": 5.0, "radius": 9.0, "limit": 100.0,
+      "text": "Reach the pink swan before the current does, and get Mr Pim off it.",
+      "says": [
+        "Juno: He's past the last buoy! After that it's only water and paperwork!",
+        "Mr Pim: Excuse me! I don't wish to be a bother! But help!"
+      ] },
+    { "goal": "deliver", "car": "ski", "to": [676.0, -256.0], "radius": 9.0, "shape": ["ski", 0.4],
+      "text": "Bring Mr Pim back to the beach. Gently.",
+      "says": [
+        "Mr Pim: I let go of the swan. I want it known that I let go of the swan.",
+        "Remy: How do you feel?",
+        "Mr Pim: Wet. Is that the deep end down there? How interesting. Please don't stop."
+      ] },
+    { "goal": "talk", "with": ["pim", "juno_b"], "radius": 8.0, "text": "Swim ashore and see how Mr Pim is.",
+      "lines": [
+        "Mr Pim: I floated. Between the swan and the jet ski I floated. For a second.",
+        "Juno: A second and a half. I was counting.",
+        "Mr Pim: Then I believe I've passed lesson one.",
+        "Juno: You have. Lesson two is not owning a swan.",
+        "Mr Pim: It's still out there. I hope it finds somebody."
+      ] }
+  ],
+  "thanks": "$n, from the lifebelt fund. You swim as if somebody owed you money. We'll work on that.",
+  "news": { "sol-y-asfalto": "Sailors report a pink swan, two metres high, heading out to sea. It did not answer the radio." }
+}

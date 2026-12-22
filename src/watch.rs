@@ -1,7 +1,7 @@
 //! Eyes for the written script ([`crate::play`]): it tells of everything the army sends - where it sets out and whether the
 //! player could see that, when it arrives, where it stands still - finds places to look at something, and measures frame times.
 
-use crate::{collide::World as Solids, smoke};
+use crate::{collide::World as Solids, export::Tree, look::chance, smoke};
 use bevy::{prelude::*, time::TimeUpdateStrategy};
 use oc_army::wants::{ArmyVehicle, DepotEvent, Gunship, HuntEvent, SetStars, Soldier, Spotted};
 use oc_contract::*;
@@ -40,8 +40,11 @@ pub fn sees(solids: &Solids, view: &View, body: &Body) -> bool {
 /// A place on the ground `far` metres from something, with a clear look at it and room for the camera behind; and the yaw there.
 /// It is looked for from the front quarter on.
 pub fn place_near(solids: &Solids, body: &Body, far: f32) -> Option<(Vec2, f32)> {
+    place_from(solids, body, if body.at.y > 6.0 { 0.0 } else { body.at.y }, far, |_| true)
+}
+/// The same for something that need not stand on the ground, which is this high there; and only where `clear` allows it.
+pub fn place_from(solids: &Solids, body: &Body, ground: f32, far: f32, clear: impl Fn(Vec2) -> bool) -> Option<(Vec2, f32)> {
     let to = Vec2::new(body.at.x, body.at.z);
-    let ground = if body.at.y > 6.0 { 0.0 } else { body.at.y };
     let mut places = [0.6f32, -0.6, 0.2, 1.1, -1.1, 1.6, -1.6, 2.2, -2.2, 2.8, -2.8].into_iter().map(|turn| {
         let yaw = body.yaw + turn;
         let way = Vec3::new(yaw.sin(), 0.0, yaw.cos());
@@ -58,7 +61,44 @@ pub fn place_near(solids: &Solids, body: &Body, far: f32) -> Option<(Vec2, f32)>
             && solids.sweep(start - Vec3::Y * 0.8, way, 4.5, 0.6) > 4.4
             && solids.sweep(start, d.normalize(), d.length(), 0.1) > d.length() - 0.5
     };
-    places.find(|(at, way)| free(*at, *way)).map(|(at, way)| (at, (-way.x).atan2(-way.z)))
+    places.find(|(at, way)| clear(*at) && free(*at, *way)).map(|(at, way)| (at, (-way.x).atan2(-way.z)))
+}
+
+/// How steeply a player on foot can look up, a little less than the camera's own limit: metres up for each metre away.
+const STEEP: f32 = 0.6;
+
+/// Whether the player can look up at something from here.
+pub fn looks_up(head: Vec3, at: Vec3) -> bool {
+    at.y - head.y < STEEP * Vec2::new(at.x - head.x, at.z - head.z).length()
+}
+/// So far away from something that is so high, and farther where one could not look up at it.
+pub fn away_from(high: f32, far: f32) -> f32 {
+    far.max((high - 1.6) / STEEP + 0.5)
+}
+
+/// Whether the crown of a tree is between two places. Leaves are no solids.
+pub fn crowned<'a>(mut trees: impl Iterator<Item = &'a Tree>, from: Vec3, to: Vec3) -> bool {
+    let near = |middle: Vec3, wide: f32| {
+        let along = (middle - from).dot(to - from) / (to - from).length_squared().max(1e-6);
+        (from + (to - from) * along.clamp(0.0, 1.0)).distance_squared(middle) < wide * wide
+    };
+    trees.any(|t| {
+        let height = 4.5 * t.scale;
+        let r = |k: i32| chance((t.x * 8.0) as i32, (t.z * 8.0) as i32, k);
+        // Three clumps, as `add_tree` draws them.
+        (0..3).any(|k| {
+            let (turn, off) = (t.yaw + k as f32 * 2.2, if k == 0 || t.species == 1 { 0.0 } else { 0.15 });
+            let high = 0.66 + 0.07 * (k as f32 - 1.0) * r(k + 5);
+            let wide = if t.species == 1 {
+                0.12
+            } else if k == 0 {
+                0.19
+            } else {
+                0.13 + 0.02 * r(k)
+            };
+            near(Vec3::new(t.x, 0.1, t.z) + Vec3::new(turn.sin() * off, high, turn.cos() * off) * height, wide * height)
+        })
+    })
 }
 
 /// A place to hide: a low roof above, also a bit to each side, and walls on so many of eight sides.
@@ -278,6 +318,39 @@ mod tests {
     use super::*;
     use crate::collide::{Kind, Obb};
 
+    #[test]
+    fn a_place_near_somebody_high_up_is_on_the_ground_and_not_in_a_car() {
+        // A bin with somebody on its lid.
+        let bin = Obb::new(Vec3::Y * 0.45, Vec3::new(0.6, 0.9, 0.6), 0.0, 0.0, Kind::Solid);
+        let solids = Solids::from_boxes(vec![bin]);
+        let body = Body { at: Vec3::Y * 0.95, half: Vec3::splat(0.2), ..Body::default() };
+        assert!(place_near(&solids, &body, 4.0).is_none());
+        let (at, yaw) = place_from(&solids, &body, 0.0, 4.0, |_| true).unwrap();
+        assert!((at.length() - 4.0).abs() < 0.01 && Vec2::new(yaw.sin(), yaw.cos()).dot(-at) > 3.9);
+        let (other, _) = place_from(&solids, &body, 0.0, 4.0, |p| p.distance(at) > 2.0).unwrap();
+        assert!(other.distance(at) > 2.0);
+    }
+    #[test]
+    fn a_bird_on_a_crown_is_seen_from_some_sides_and_not_from_others() {
+        let tree = Tree { x: 0.0, z: 0.0, scale: 2.0, yaw: 0.7, species: 0, crown: 0 };
+        for bird in oc_birds::places::crown(&tree) {
+            let eyes = (0..16).map(|i| Vec3::new((i as f32 * 0.393).sin() * 12.0, 1.6, (i as f32 * 0.393).cos() * 12.0));
+            let hidden = eyes.filter(|eye| crowned([tree].iter(), *eye, bird)).count();
+            assert!((3..14).contains(&hidden), "{bird} is hidden from {hidden} of 16 sides");
+        }
+    }
+    #[test]
+    fn what_is_high_up_is_looked_at_from_farther_away() {
+        let mut eye = crate::game::Game::new(Default::default()).eye;
+        eye.turn(Vec2::Y * 9.0, false, false, 0.1);
+        let most = (-eye.pitch).tan();
+        for (high, far) in [(0.5, 8.0), (4.0, 8.0), (8.5, 8.5), (12.0, 10.0), (100.0, 10.0)] {
+            let off = away_from(high, far);
+            let at = Vec3::new(0.0, high, off);
+            assert!(off >= far && looks_up(Vec3::Y * 1.6, at) && (high - 1.6) / off < most, "{high} m up from {off} m");
+        }
+        assert!(!looks_up(Vec3::Y * 1.6, Vec3::new(0.0, 8.5, 8.5)));
+    }
     #[test]
     fn a_wall_hides_a_lorry_and_the_watcher_stands_where_it_sees_it() {
         let lorry = Body { at: Vec3::new(0.0, 0.0, 60.0), half: Vec3::new(1.25, 1.5, 3.6), ..default() };

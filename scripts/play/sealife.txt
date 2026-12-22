@@ -1,130 +1,86 @@
-# The life in the sea: the biologist, the reef, the manatees, the beach, the lake, the whales, and the night. The trip with the
-# whale boat is sealife-trip.txt. About two minutes; a step that fails does not stop the rest.
+# The life in the sea but for the reef: the harbour's fish, the manatees, the beach, the lake, flying fish before the bow, and the
+# whales. The reef and the biologist are sealife-reef.txt, the trip with the whale boat is sealife-trip.txt. Under three minutes; a
+# step that fails does not stop the rest.
 #   node scripts/smoke.mjs --play scripts/play/sealife.txt --out test-results/sealife
 title off
 tap backspace
 guard
 hour 13
 weather clear
-# The biologist on the south pontoon, by the diving tank: she has a camera to lend
-place 644.5 54.2 0
-wait 2
-state
-shot sealife-01-falk
-tap e
+# What all this costs in the middle of the city
+place 300 0 90
 wait 1
-state
-shot sealife-02-falk-talks
-# Shadows of small fish by the pontoon, from above
-turn 90 0.7
-wait 1
-shot sealife-03-pontoon-shadows
-# The reef from a boat: shadows, shallows, the buoy
-boat skerry_speedboat 740 150 90
-wait 2
-shot sealife-04-buoy
-place 800 175 215
-wait 1
-turn 0 0.4
-shot sealife-05-reef-from-the-surface
-# Down there: the school parts round the diver, and closes again
-swim 775 -7 150 2
-wait 1
-shot sealife-06-reef
+costs 5 sealife
+# The harbour's fish, by the quay
+place 640 80 90
+wait 4
+animal herring 2.5
 animal herring
-shot sealife-07-school
-animal anthias
-shot sealife-08-anthias
-animal damsel
-shot sealife-09-damselfish
-tap e
-wait 1.5
-state
-animal landlord
-shot sealife-10-landlord
-animal octopus
-shot sealife-11-octopus
-animal moray
-shot sealife-12-moray
-animal ray
-shot sealife-13-ray-under-sand
-animal barracuda
-shot sealife-14-barracuda
-animal reefshark
-shot sealife-15-reef-shark
-animal seaturtle
-shot sealife-16-turtle
-animal grouper
-shot sealife-17-grouper
-animal lobster
-shot sealife-18-lobster
-animal seahorse
-shot sealife-19-seahorse
-state
-# From close by: an animal of the reef a few metres away, and the camera
-animal seaturtle 5
-wait 0.5
-animal seaturtle
-tap e
-wait 1
-state
-shot sealife-20-photo
-animal jellyfish 4
-wait 0.5
-animal jellyfish
-shot sealife-21-jellyfish
-# The manatees' corner behind the mole, their board, and the beach on the other side
+shot sealife-01-herring
+tap backspace
+animal flounder 2
+animal flounder
+shot sealife-02-flounder
+# The manatees' corner behind the mole, and their board
 place 607 -112 90
 wait 1
-shot sealife-22-board
-place 628 -108 150
-wait 2
+shot sealife-03-board
+place 628 -106 150
+wait 1
+shot sealife-04-manatees-from-above
+swim manatee 3.5
 animal manatee
-shot sealife-23-manatee
-place 640 -172 180
-wait 2
+shot sealife-05-manatee
+# The beach on the other side: crabs that run, and starfish where the water begins
+place 640 -200 90
+wait 1
+animal crab 2.5
+wait 0.3
 animal crab
-shot sealife-24-beach-crab
-hold w 1
-shot sealife-25-crabs-run
+shot sealife-06-beach-crab
+hold w 0.7
+animal crab
+shot sealife-07-crabs-run
+animal starfish 2
+wait 0.3
 animal starfish
-shot sealife-26-starfish
+shot sealife-08-starfish
 # The lake's fish
 place -190 600 90
-hold c 2
+wait 4
+animal pike 3
 animal pike
-shot sealife-27-pike
+shot sealife-09-pike
+animal carp 3
 animal carp
-shot sealife-28-carp
-# Flying fish before the bow, far out
-boat skerry_speedboat 960 -300 0
-wait 0.5
-hold w 14
-shot sealife-29-bow
+shot sealife-10-carp
+# Flying fish burst out before a fast bow on the open water
+place 628 55.4 0
+wait 1
+board skerry_speedboat 20
+sail 628 78 8
+sail 680 66 8
+grip w
 animal flyingfish
-shot sealife-30-flying-fish
-# The whales
-boat skerry_speedboat 1062 -60 90
-wait 2
+shot sealife-11-flying-fish
+grip off
+stars 0
+state
+# The whales, from the surface beside them, and from under them
+place 1000 -60 90
+wait 1
+animal whale 24 top
+wait 0.5
 animal whale
-shot sealife-31-whales
+shot sealife-12-whale
+wait 5
+animal whale
+shot sealife-13-whale-later
 wait 6
 animal whale
-shot sealife-32-whales-later
-animal whale 25
-wait 1
+shot sealife-14-whale-again
+costs 5 sealife
+animal whale 13
 animal whale
-shot sealife-33-whale-from-the-water
-frames 5 sealife-whales
-# By night: squid and glowing jellyfish
-hour 23
-place 775 135 0
-hold c 2
-animal squid
-shot sealife-34-squid
-animal jellyfish
-shot sealife-35-jellyfish-night
-swim 775 -7 150 2
-frames 5 sealife-reef-night
-shot sealife-36-reef-night
+shot sealife-15-whale-under-water
 state

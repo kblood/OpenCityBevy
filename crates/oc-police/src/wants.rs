@@ -61,6 +61,13 @@ pub struct Arrested {
     pub by: Entity,
 }
 
+/// The police have just learned of something the player did, by a call or from an officer: of the act that began then, by
+/// `Clock::seconds`. It is sent for small things as well, which give no star. **Hunting** takes the licence for it.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Learned {
+    pub began: f64,
+}
+
 /// This car drove over a spike strip: its tyres are flat. **Vehicles answer** with less grip and speed. Sent once for each car.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Spiked {
@@ -217,6 +224,11 @@ pub struct Lenient(pub bool);
 /// whoever sits in both sees nothing at all and has no way out.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GasOut(pub bool);
+
+/// The player stands where no officer reaches them and stayed there in spite of all orders. Written here; **core** hands it to combat,
+/// where an officer with a clear line then uses the stunner.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct OutOfReach(pub bool);
 
 /// The tactical team's smoke is out or on its way. Written here; **core** hands it to combat, whose police keep their gas meanwhile.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]

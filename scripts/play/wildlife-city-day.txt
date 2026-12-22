@@ -9,18 +9,26 @@ cash 500
 hour 10
 place 0 0 0
 wait 4
-# Near ones: a squirrel, an iguana on its wall, butterflies in the flowers.
+# Near ones: a squirrel, an iguana on a trunk, butterflies in the flowers. And what all of them cost.
 wildlife squirrel 4
 wait 0.6
 wildlife squirrel
 shot 01-squirrel
 wildlife squirrel 2
-wait 0.3
+wildlife squirrel
 shot 02-squirrel-near
-wildlife iguana 3
+wildlife iguana 4
 wait 0.6
 wildlife iguana
-shot 03-iguana-on-a-wall
+shot 03-iguana-on-a-trunk
+costs 6 wildlife
+# By the motel stand the only garden walls of that part of the city.
+place -370 -180 180
+wait 5
+wildlife iguana 4
+wait 0.6
+wildlife iguana
+shot 03b-iguana-by-the-motel
 place -60 -1100 180
 wildlife put butterfly 2.5
 wait 2.5
