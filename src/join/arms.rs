@@ -1,5 +1,6 @@
 //! The arsenal in the joined game: what is thrown is drawn and heard, its blast is the vehicles' blast, the way of a throw is shown,
-//! and the glass, the wheel and the parts for guns go to the camera, the HUD and the shops.
+//! where somebody else's will end is marked in red, and the glass, the breath, the gas, the wheel and the parts for guns go to the
+//! camera, the HUD and the shops.
 
 use super::shapes::{dress, ring_mesh};
 use crate::{core::Between, game::Game, look::*, stage::Stage};
@@ -9,7 +10,7 @@ use oc_combat::{
     wants::{self as combat, WheelView},
     wheel::NAMES,
 };
-use oc_contract::{Phase, Town};
+use oc_contract::{Clock, Phase, Player, Town};
 use oc_economy::{goods, wants as economy};
 use oc_figures::wants as figures;
 use oc_hud::{view::WheelShown, wants as hud};
@@ -19,12 +20,16 @@ use oc_vehicles::wants as vehicles;
 /// The dots on the way of a throw, and the ring where it comes down.
 const WAY: u32 = 0xff_f0b8;
 const END: u32 = 0xff_9a3c;
+/// Get away from here.
+const DANGER: u32 = 0xff_3524;
+/// How many of those can be shown.
+const DANGERS: usize = 3;
 
 pub struct ArmsJoin;
 impl Plugin for ArmsJoin {
     fn build(&self, app: &mut App) {
         app.add_systems(Update, (blasts, flying, burning, parts).in_set(Between::Begin))
-            .add_systems(Update, (glass, wheel).in_set(Between::Begin))
+            .add_systems(Update, (glass, wheel, breath, gas).in_set(Between::Begin))
             .add_systems(Update, way.in_set(Phase::Show).run_if(resource_exists::<Stage>.and_then(resource_exists::<Town>)));
     }
 }
@@ -53,10 +58,41 @@ fn parts(fits: Res<combat::Fits>, mut shop: ResMut<economy::GunParts>) {
     }
 }
 
-fn glass(scope: Res<combat::Scope>, mut game: ResMut<Game>, mut drawn: ResMut<hud::Scope>) {
+/// Behind the glass the camera is at the player's eye, so their figure is not drawn.
+fn glass(
+    mut commands: Commands,
+    scope: Res<combat::Scope>,
+    mut game: ResMut<Game>,
+    mut drawn: ResMut<hud::Scope>,
+    me: Query<Entity, With<Player>>,
+) {
     if scope.is_changed() {
         game.eye.scope = scope.0;
         drawn.set_if_neq(hud::Scope(scope.0.is_some()));
+        for e in &me {
+            if scope.0.is_some() {
+                commands.entity(e).try_insert(figures::Unseen);
+            } else {
+                commands.entity(e).try_remove::<figures::Unseen>();
+            }
+        }
+    }
+}
+
+/// The bar shows while the breath is held or has not come back yet.
+fn breath(now: Res<combat::Breathing>, mut bars: ResMut<hud::Bars>) {
+    if !now.is_changed() {
+        return;
+    }
+    match now.0.filter(|b| b.held || b.left < 1.0) {
+        Some(b) => _ = bars.0.insert("breath", hud::Bar { text: "BREATH".into(), fill: b.left, good: b.held }),
+        None => _ = bars.0.remove("breath"),
+    }
+}
+
+fn gas(now: Res<combat::Choked>, mut veil: ResMut<hud::Veil>) {
+    if now.is_changed() {
+        veil.set_if_neq(hud::Veil(now.0));
     }
 }
 
@@ -91,25 +127,31 @@ fn label(w: &WheelView) -> WheelShown {
     WheelShown { at: w.at, fields, name: at.name.into(), count, hint }
 }
 
-/// The way of a throw while the arm is back: a fixed row of dots and a ring, made with the first throw and hidden in between.
+/// The way of a throw while the arm is back: a fixed row of dots and a ring, and the red rings where somebody else's will end. Made
+/// with the first of either and hidden in between.
 fn way(
     mut commands: Commands,
     stage: Res<Stage>,
-    aimed: Res<combat::Aimed>,
+    (aimed, incoming): (Res<combat::Aimed>, Res<combat::Incoming>),
+    clock: Res<Clock>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut pool: Local<Vec<Entity>>,
     mut drawn: Query<(&mut Transform, &mut Visibility)>,
 ) {
     if pool.is_empty() {
-        if aimed.0.is_none() {
+        if aimed.0.is_none() && incoming.0[0].is_none() {
             return;
         }
         let mut out = Builder::default();
         out.block(Vec3::ZERO, Vec3::splat(0.07), Paint::new(0xffffff, Layer::Plain));
         let dot = dress(&stage, &mut meshes, out.finish());
         let ring = dress(&stage, &mut meshes, ring_mesh());
-        for i in 0..=DOTS {
-            let (part, colour) = if i < DOTS { (dot.clone(), WAY) } else { (ring.clone(), END) };
+        for i in 0..=DOTS + DANGERS {
+            let (part, colour) = match i {
+                ..DOTS => (dot.clone(), WAY),
+                DOTS => (ring.clone(), END),
+                _ => (ring.clone(), DANGER),
+            };
             let parts = (part, NoFrustumCulling, MeshTag::new(TAG_TINT | colour), Transform::IDENTITY, Visibility::Hidden);
             pool.push(commands.spawn(parts).id());
         }
@@ -118,12 +160,21 @@ fn way(
     // Not `is_changed`: the pool came a frame after the first way.
     for (i, e) in pool.iter().enumerate() {
         let Ok((mut at, mut visible)) = drawn.get_mut(*e) else { continue };
-        let place = aimed.0.as_ref().and_then(|a| if i < DOTS { a.dots.get(i).copied().filter(|_| i < a.count) } else { a.end });
+        let place = match i {
+            ..DOTS => aimed.0.as_ref().and_then(|a| a.dots.get(i).copied().filter(|_| i < a.count)),
+            DOTS => aimed.0.as_ref().and_then(|a| a.end),
+            _ => incoming.0[i - DOTS - 1],
+        };
         let Some(place) = place else {
             visible.set_if_neq(Visibility::Hidden);
             continue;
         };
-        let size = if i < DOTS { Vec3::ONE } else { Vec3::new(0.4, 0.25, 0.4) };
+        let size = match i {
+            ..DOTS => Vec3::ONE,
+            DOTS => Vec3::new(0.4, 0.25, 0.4),
+            // It beats, so that it is seen from the corner of the eye.
+            _ => Vec3::new(1.0, 0.4, 1.0) * (0.75 + 0.2 * (clock.seconds * 9.0).sin() as f32),
+        };
         at.set_if_neq(Transform::from_translation(place).with_scale(size));
         visible.set_if_neq(Visibility::Visible);
     }

@@ -40,6 +40,11 @@ pub struct Wears(pub Looks);
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Inside;
 
+/// On the player while the camera is at their own eye, behind the glass on a gun: they are not drawn. **Core** writes it. Not the
+/// same as [`Inside`], which whoever keeps the armour takes away again.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Unseen;
+
 /// How somebody stands besides their `Act`. **Core** writes `crouch` for walkers, **combat** writes `lean` behind cover. Without
 /// it the player crouches while `Action::Crouch` is down.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]

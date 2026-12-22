@@ -133,6 +133,21 @@ pub struct SmokeCloud {
     pub size: f32,
 }
 
+/// Stinging gas out of a can the police threw, on an entity with a `Body`; `size` is its radius now. One sees through it. This crate
+/// sends its `Fx::Smoke`, hurts the player in it and lets everybody else run from it.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct GasCloud {
+    pub size: f32,
+}
+
+/// How much gas the player has in the eyes, 0 to 1. **The HUD** lays a pale veil over the picture.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Choked(pub f32);
+
+/// Where something that others throw at the player will end, or lies by now; from the shout on. Drawn by core as red rings.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Incoming(pub [Option<Vec3>; 3]);
+
 /// Burning ground, on an entity with a `Body` as long as it burns. **Sound** may let it crackle.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Burns;
@@ -141,6 +156,16 @@ pub struct Burns;
 /// draws the glass.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Scope(pub Option<f32>);
+
+/// The breath of somebody who looks through the glass, `None` otherwise. Drawn by the **HUD** as a bar.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Breathing(pub Option<BreathView>);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BreathView {
+    /// 1 is full.
+    pub left: f32,
+    pub held: bool,
+}
 
 /// The weapon wheel while it is open. Drawn by the **HUD**. This crate takes the look and the fire keys out of `Pressed` meanwhile.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]

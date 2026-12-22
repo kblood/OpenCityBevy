@@ -236,3 +236,36 @@ fn photo_mode_takes_the_keys_until_it_is_left() {
     let Screen::Sheet(sheet) = screen(&app) else { panic!("no pause menu") };
     assert_eq!((sheet.title.as_str(), sheet.rows[sheet.chosen].text.as_str()), ("Paused", "Photo mode"));
 }
+
+#[test]
+fn the_wheel_is_not_upside_down_when_the_look_is() {
+    let mut app = app();
+    app.world_mut().resource_mut::<Settings>().invert = true;
+    app.world_mut().resource_mut::<AccumulatedMouseMotion>().delta = Vec2::new(0.0, -20.0);
+    let look = |app: &mut App| {
+        app.update();
+        app.world().resource::<Pressed>().look.y
+    };
+    assert!(look(&mut app) < 0.0, "the mouse goes up and the view down");
+    app.world_mut().resource_mut::<Wheel>().0 = Some(crate::view::WheelShown::default());
+    assert!(look(&mut app) > 0.0, "the wheel points where the mouse goes");
+    app.world_mut().resource_mut::<Wheel>().0 = None;
+    assert!(look(&mut app) < 0.0);
+}
+
+#[test]
+fn the_breath_has_its_tip_until_it_is_held() {
+    let mut app = app();
+    app.world_mut().resource_mut::<Hud>().tips = Tips::from_json(&serde_json::json!(["controls", "weapons", "map"]));
+    app.world_mut().resource_mut::<Scope>().0 = true;
+    for _ in 0..80 {
+        app.update();
+    }
+    let tip = |app: &App| if let Screen::Play(p) = screen(app) { (p.tip.title.clone(), p.aim.scope) } else { panic!("not playing") };
+    assert_eq!(tip(&app), ("Sight".into(), true));
+    app.world_mut().resource_mut::<Bars>().0.insert("breath", Bar { text: "BREATH".into(), fill: 0.8, good: true });
+    app.world_mut().resource_mut::<Veil>().0 = 0.6;
+    app.update();
+    assert_eq!(tip(&app).0, "");
+    assert!(matches!(screen(&app), Screen::Play(p) if p.veil == 3 && p.bar.is_some()));
+}

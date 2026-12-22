@@ -154,7 +154,9 @@ pub fn shoot(
             f.recoil.spread(gun, if raised > 0.9 { 1.0 } else { 0.0 }) * if blind.is_some() { BLIND_SPREAD } else { 1.0 }
         } else {
             let distance = aim_at.map_or(10.0, |a| a.distance(start));
-            spread(distance, foe_speed, shots % 8, skill).max(gun.aimed)
+            // The two darts of a stunner fly apart only a little, or it would be no warning but a lottery.
+            let sure = if load == Load::Stun { 0.35 } else { 1.0 };
+            (spread(distance, foe_speed, shots % 8, skill) * sure).max(gun.aimed)
         };
         let wide = ride.map_or(wide, |r| driveby::spread(wide, r.velocity.length(), f.shake.now, r.seat.seat == 0));
         let (kick, kick_side) = f.recoil.shot(gun, luck.0.unit());
@@ -175,7 +177,16 @@ pub fn shoot(
         let flying = if let Load::Flies(thing) = load { Some(thing) } else { None };
         if let Some(thing) = flying {
             let velocity = scatter(way, wide, luck.0.unit(), luck.0.unit()) * thing.ways().speed;
-            out.launch.write(super::throw::Launch { thing, at: start, velocity, by: id, own: ride.map(|r| r.car), harm: gun.damage });
+            out.launch.write(super::throw::Launch {
+                thing,
+                at: start,
+                velocity,
+                by: id,
+                own: ride.map(|r| r.car),
+                harm: gun.damage,
+                fuse: None,
+                mark: None,
+            });
         }
         let pellets = if flying.is_some() { 0 } else { gun.pellets };
         for pellet in 0..pellets {
@@ -222,7 +233,7 @@ pub fn shoot(
                 && let Ok(mut victim) = folk.get_mut(*who)
             {
                 out.effect(Fx::Spark, harm.at, -way, 0.3);
-                let seconds = if victim.player { 1.5 } else { arsenal::STUNS };
+                let seconds = if victim.player { crate::foes::PLAYER_LIES } else { arsenal::STUNS };
                 victim.fight.sleep_until(now + seconds);
                 victim.fight.drop_everything(now + seconds);
             }

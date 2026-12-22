@@ -134,6 +134,7 @@ fn full(w: i32, h: i32, city_at: Vec2, route: &[Vec2]) -> Shown {
         dash: Some(Dash { speed: 128, gear: '3', shape: 55 }),
         flight: Some(FlightShown { height: 1234, climb: -125, heading: 45, power: Some(58), word: "ENGINE OFF", alarm: true }),
         wheel: None,
+        veil: 0,
     }
 }
 
@@ -214,6 +215,40 @@ fn the_wheel_fits_and_leaves_nothing_behind() {
         draw(&mut c, &city, &Shown::default(), Some(&open));
         assert!(dots(&c).is_empty(), "{w}x{h}");
     }
+}
+
+#[test]
+fn the_sight_is_round_and_the_gas_lies_under_everything() {
+    let city = small_city();
+    for (w, h) in SIZES {
+        let ink = |c: &Canvas, x: i32, y: i32| c.dots[(y * w + x) as usize * 4 + 3];
+        let sight = Shown { aim: Aim { gap: Some(6), scope: true, ..Default::default() }, ..Default::default() };
+        let mut c = Canvas::new(w as usize, h as usize);
+        draw(&mut c, &city, &sight, None);
+        assert_eq!([ink(&c, 0, 0), ink(&c, w - 1, h - 1), ink(&c, 2, h / 2)], [255; 3], "black round it at {w}x{h}");
+        // Beside the cross one sees through, near the middle and far from it; the cross itself is open round the red dot.
+        for (x, y) in [(h / 10, h / 14), (-h / 4, h / 5), (0, 3)] {
+            assert_eq!(ink(&c, w / 2 + x, h / 2 + y), 0, "{x} {y} at {w}x{h}");
+        }
+        assert_eq!([ink(&c, w / 2, h / 2), ink(&c, w / 2 + h / 5, h / 2), ink(&c, w / 2, h / 2 - h * 2 / 5)], [255; 3]);
+        draw(&mut c, &city, &Shown::default(), Some(&sight));
+        assert!(c.dots.iter().all(|d| *d == 0), "nothing is left of it at {w}x{h}");
+    }
+    let (w, h) = (640, 360);
+    let gas = |veil: u8, cash: &str| Shown { veil, money: Money { cash: cash.into(), ..Default::default() }, ..Default::default() };
+    let mut c = Canvas::new(w, h);
+    let thick = [1, 3, 5].map(|veil| {
+        draw(&mut c, &city, &gas(veil, "$5"), None);
+        let alpha = |x: usize, y: usize| c.dots[(y * w + x) * 4 + 3];
+        assert!(alpha(0, h / 2) > alpha(w / 2, h / 2) && alpha(0, h / 2) < 235, "one still sees something");
+        alpha(w / 2, h / 2)
+    });
+    assert!(thick[0] > 0 && thick[0] < thick[1] && thick[1] < thick[2], "{thick:?}");
+    // A part that is drawn alone leaves no hole in it.
+    assert_eq!(draw(&mut c, &city, &gas(5, "$9"), Some(&gas(5, "$5"))), 1);
+    let mut whole = Canvas::new(w, h);
+    draw(&mut whole, &city, &gas(5, "$9"), None);
+    assert!(c.dots == whole.dots);
 }
 
 #[test]

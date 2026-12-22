@@ -4,7 +4,8 @@
 use super::*;
 use crate::{
     arsenal,
-    wants::{FieldView, WheelView},
+    sight::Breath,
+    wants::{BreathView, Breathing, FieldView, WheelView},
     wheel::{Choice, FIELDS, Wheel},
 };
 use oc_contract::Action;
@@ -19,10 +20,11 @@ pub struct Hand {
     since: Option<f64>,
     /// How fast the view turns while the aim is on somebody, from `aim::drag`.
     pub drag: f32,
+    breath: Breath,
 }
 impl Default for Hand {
     fn default() -> Self {
-        Hand { wheel: None, since: None, drag: 1.0 }
+        Hand { wheel: None, since: None, drag: 1.0, breath: Breath::default() }
     }
 }
 
@@ -34,7 +36,7 @@ pub fn turn(
     away: Res<trip::Away>,
     mut keys: ResMut<Pressed>,
     mut hand: ResMut<Hand>,
-    mut scope: ResMut<Scope>,
+    (mut scope, mut breathing): (ResMut<Scope>, ResMut<Breathing>),
     mut shown: ResMut<WheelNow>,
     mut me: Me,
     mut out: Out,
@@ -44,7 +46,9 @@ pub fn turn(
     let able = keys.focus == Focus::Game && !dead && !busy && !unarmed.0 && !away.is_away() && !f.down(now);
     if !able {
         (hand.wheel, hand.since) = (None, None);
+        hand.breath.rest(clock.dt);
         scope.set_if_neq(Scope(None));
+        breathing.set_if_neq(Breathing(None));
         shown.set_if_neq(WheelNow(None));
         return;
     }
@@ -68,7 +72,9 @@ pub fn turn(
         keys.down.retain(|a| !ours(a) || *a == Action::NextWeapon);
         keys.just.retain(|a| !ours(a));
         shown.set_if_neq(WheelNow(Some(view(&wheel, &f.arms))));
+        hand.breath.rest(clock.dt);
         scope.set_if_neq(Scope(None));
+        breathing.set_if_neq(Breathing(None));
         return;
     }
     if let Some(wheel) = hand.wheel.take() {
@@ -94,6 +100,17 @@ pub fn turn(
     let slow = through.map_or(1.0, arsenal::slow) * if keys.is(Action::Aim) { hand.drag } else { 1.0 };
     if slow < 1.0 && keys.look != Vec2::ZERO {
         keys.look *= slow;
+    }
+    if through.is_some() {
+        // The hand is never quite still. The key to run is free meanwhile: nobody runs while they aim.
+        let turn = hand.breath.step(keys.is(Action::Run), keys.step != Vec2::ZERO, clock.dt);
+        out.turn.write(TurnView { yaw: turn.x, pitch: turn.y });
+        // In steps, so that the HUD draws it anew only now and then.
+        let left = (hand.breath.left * 40.0).ceil() / 40.0;
+        breathing.set_if_neq(Breathing(Some(BreathView { left, held: hand.breath.held })));
+    } else {
+        hand.breath.rest(clock.dt);
+        breathing.set_if_neq(Breathing(None));
     }
 }
 

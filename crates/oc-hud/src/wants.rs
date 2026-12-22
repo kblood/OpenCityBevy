@@ -143,6 +143,11 @@ pub struct Wheel(pub Option<crate::view::WheelShown>);
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Scope(pub bool);
 
+/// How much gas the player has in the eyes, 0 to 1: a pale veil lies over the picture. **Core** copies it from combat, in few steps,
+/// because each redraws the whole HUD.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Veil(pub f32);
+
 /// The player's last press came from a pad. Written here; **combat** wants more help with aiming then, and prompts name buttons.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct OnPad(pub bool);
