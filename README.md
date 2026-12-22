@@ -60,6 +60,8 @@ In the water: C dives, Space comes up and climbs out at ladders and jetties, Shi
 
 Animals live here too. Pigeons, gulls and strays keep away from people who run and from noise; go slowly, or crouch, and E strokes a dog or a cat. Alligators lie on the banks of the lake and warn before they snap. Far out in the bay are dolphins, a manta and a shark, which swims rounds about a swimmer before it bites: leave the water, or hit it. Hurting an animal earns nothing; it lies stunned for a while and runs off.
 
+Out on the west road is Sorrel End Farm, a barn on the map. Its people have work by day: sheep to pen with the dog, a cow to bring home, eggs to find, milk to drive to town, a field to harrow with the tractor. Whoever carries feed is followed by everything that eats it, the bull charges those who come too near, and the geese own the pond.
+
 In an aircraft (F gets in and out; in the air it jumps, and Space opens the parachute):
 
 | Keys | Gamepad | Helicopter | Plane |

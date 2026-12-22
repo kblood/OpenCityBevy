@@ -88,7 +88,8 @@ impl Picture {
                     cut.push(a.lerp(*b, (0.2 - a.z) / (b.z - a.z)));
                 }
             }
-            let dots: Vec<Vec3> = cut.iter().map(|c| Vec3::new(middle.x + c.x / c.z * scale, middle.y - c.y / c.z * scale, -1.0 / c.z)).collect();
+            let dots: Vec<Vec3> =
+                cut.iter().map(|c| Vec3::new(middle.x + c.x / c.z * scale, middle.y - c.y / c.z * scale, -1.0 / c.z)).collect();
             for i in 2..dots.len() {
                 self.triangle([dots[0], dots[i - 1], dots[i]], colour, ([0, 0], [self.wide, high]));
             }

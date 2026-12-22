@@ -1,6 +1,6 @@
 {
 "schema": "opencity-bevy.signs.v1",
-"note": "The lettering of the city, from OpenCity (MIT) src/game/city/real-city.js, seed 1704: the export has the boards but not their texts. The last 13 are on the booths and lock-ups of oc-economy.",
+"note": "The lettering of the city, from OpenCity (MIT) src/game/city/real-city.js, seed 1704: the export has the boards but not their texts. 13 are on the booths and lock-ups of oc-economy; the last 5 are those of oc-farm.",
 "fields": ["text","x","y","z","width","height","yaw","colour","back","neon","lit","open","close"],
 "signs": [
 ["WREN PLAZA ROW",78.97,10.51,100.521,8.6,0.92,3.142,"f3ead6","2a4566",0,1,0,24],
@@ -490,6 +490,11 @@
 ["MOTEL GARAGE",-121,2.88,-166.97,3,0.42,0,"1d2a36","ed8f29",0,1,0,24],
 ["ALDER GARAGE",378,2.88,145.97,3,0.42,3.142,"1d2a36","ed8f29",0,1,0,24],
 ["ALDERBANK GARAGE",262.03,2.88,-254,3.4,0.42,1.571,"1d2a36","ed8f29",0,1,0,24],
-["6",-108.635,1.8,-184.97,0.3,0.36,1.571,"1d2a36","efe6cf",0,1,0,24]
+["6",-108.635,1.8,-184.97,0.3,0.36,1.571,"1d2a36","efe6cf",0,1,0,24],
+["SORREL END FARM",-610.8,3.2,413.09,3.7,0.6,0,"f3ead6","3f5f45",0,1,0,24],
+["EGGS · WORK · TURN LEFT",-610.8,2.62,413.09,3.7,0.42,0,"ffd27a","3f5f45",0,1,0,24],
+["SORREL END FARM",-610.8,3.2,412.91,3.7,0.6,3.142,"f3ead6","3f5f45",0,1,0,24],
+["EGGS · WORK · TURN RIGHT",-610.8,2.62,412.91,3.7,0.42,3.142,"ffd27a","3f5f45",0,1,0,24],
+["SORREL END FARM",-699.85,4.95,420.2,6.4,0.72,1.571,"f3ead6","3f5f45",0,1,0,24]
 ]
 }

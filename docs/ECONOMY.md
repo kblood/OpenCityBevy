@@ -15,6 +15,7 @@ in play. Everything in the second is a constant in `crates/oc-economy`, or for c
 | Story | $60–1,300 in Act 1, up to $5,200 later | about $1,900 | 32 missions, about $38,400 in all; signing brings $41,200 more |
 | Side stories | $340–880 a stranger's mission; a robbery $4,080–5,480 with its preparation | about $1,000; a robbery about $1,900 | 25 missions, once each, about $18,800 in all and up to $4,000 for what one chooses and for staying unseen ([SIDESTORIES.md](SIDESTORIES.md)). *Times are estimated, not yet played* |
 | Hideout | $2,790–6,330, 40 % more unseen | $3,000–4,000 while one is full | Full again after three days: all seven give $30,600 in 144 minutes |
+| Farm | $36–95 a job: eggs, a stray cow, sheep, milk, a field | about $215 | Each job is there again after six hours of the game, eggs after twenty |
 | Tills | $55–240, food $90–320, guns $220–600, bank $180–700 | at most $1,350, with the police about $500 | *Was about $2,600 without an end* |
 | Stolen cars | half of 60 % of the price: $70–345, army up to $1,800 | about $250 | *Was without limit; now 100, 75, 50, 25 % and then nothing until tomorrow* |
 | All nine shops of one's own | $300–3,800 a day each | about $2,900 | They cost $73,800; one has to go and collect |

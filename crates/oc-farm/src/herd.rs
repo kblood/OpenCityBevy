@@ -651,7 +651,7 @@ impl Herds {
             (b.doing, b.goal, b.until, b.again) = (Doing::Stand, None, time + 1.0, time + 5.0);
         } else if !on && far < GEESE_NEAR && time > b.again && inside(h.at, &b.herd.rooms()[0].plot) {
             (b.doing, b.goal, b.until) = (Doing::Follow, None, time + 99.0);
-            out.push(News::Sound { name: "honk", at: b.f.at, volume: 0.8, pitch: 1.0 });
+            out.push(News::Sound { name: "gaggle", at: b.f.at, volume: 0.8, pitch: 1.0 });
         } else if on && far < 0.85 && time > b.again {
             b.again = time + 1.6;
             let push = lift((h.at - b.at()).normalize_or(Vec2::X) * 1.2, 0.0);
@@ -1046,12 +1046,12 @@ pub fn voice(kind: Kind) -> (&'static str, f32) {
         Kind::Sheep => ("baa", 1.0),
         Kind::Goat => ("baa", 1.35),
         Kind::Pig => ("oink", 1.0),
-        Kind::Donkey => ("honk", 0.55),
+        Kind::Donkey => ("gaggle", 0.55),
         Kind::Dog => ("bark", 1.1),
         Kind::Cat => ("purr", 1.0),
         Kind::Hen => ("cluck", 1.0),
         Kind::Rooster => ("cluck", 0.8),
-        Kind::Duck => ("honk", 1.6),
-        Kind::Goose => ("honk", 1.0),
+        Kind::Duck => ("gaggle", 1.6),
+        Kind::Goose => ("gaggle", 1.0),
     }
 }
