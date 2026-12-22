@@ -82,3 +82,37 @@ fn clothe(mut commands: Commands, stage: Res<Stage>, naked: Query<Entity, (With<
         commands.entity(e).try_insert(MeshMaterial3d(stage.retro.clone()));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use bevy::prelude::*;
+    use oc_city::{collide::World, export::City, graph};
+    use oc_wildlife::{creature::Luck, jobs::route, places::Places, station};
+    use std::path::Path;
+
+    #[test]
+    fn the_real_city_has_room_for_the_hut_and_both_errands() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/imported/city-export");
+        if !folder.join("layout.json").exists() {
+            println!("skipped: the city is not there");
+            return;
+        }
+        let city = City::read(&folder).unwrap();
+        let mut world = World::from_city(&city);
+        world.add(oc_interiors::solids(&oc_interiors::rooms()));
+        world.add(oc_wilds::places::solids());
+        let places = Places::find(&city, &world, &graph::read_anchors(&folder).unwrap());
+        assert!(station::stands(&world) && places.marsh);
+
+        println!("{} shops for the snake", places.shops.len());
+        assert!(places.shops.len() >= 8, "only {} shops for the snake", places.shops.len());
+        for shop in &places.shops {
+            assert!(!places.on_road(shop.stand.xz()), "somebody waits in the street before the shop at {}", shop.door);
+        }
+        let mut luck = Luck(5);
+        let bins: Vec<Vec3> = places.bins.around(Vec2::ZERO, 1000.0).map(|b| b.1).collect();
+        let ways = bins.iter().filter(|b| route(&world, &places, **b, &mut luck).is_some()).count();
+        println!("the raccoon has a way from {ways} of {} bins", bins.len());
+        assert!(bins.len() > 50 && ways * 2 > bins.len(), "{ways} ways from {} bins", bins.len());
+    }
+}

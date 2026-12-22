@@ -26,6 +26,8 @@ const AWAY: f32 = 100.0;
 /// How long one lies after a blow, and how long an animal may stand on a road.
 const STUNNED: f32 = 9.0;
 const ON_ROAD: f32 = 6.0;
+/// So deep an otter dives.
+const UNDER: f32 = 0.9;
 /// The noticing at which one looks up, and at which it runs.
 pub const UP: f32 = 0.35;
 
@@ -391,6 +393,12 @@ impl Band {
                 let wet = !s.solids.walks(p, 0.4);
                 if wet == (*kind == Kind::Otter) && all.iter().all(|b| b.body.here().distance(p) > 1.2) && y > -10.0 {
                     let mut b = Beast::new(*kind, lift(p, y), luck);
+                    if wet {
+                        // They come up from below: the camera may look at the water all the time.
+                        b.body.at.y -= UNDER;
+                        let seconds = luck.between(0.6, 3.0);
+                        (b.seen, b.doing, b.left) = (site.at, Doing::Dive, seconds);
+                    }
                     // One stag, and the others without antlers.
                     if *kind == Kind::Deer {
                         b.body.coat = if all.is_empty() { 0 } else { 1 + b.body.coat % 3 };
@@ -584,7 +592,14 @@ impl Wild {
         for m in s.movers.iter().filter(|m| m.is_vehicle() && m.speed() > 0.6) {
             for b in self.all_mut() {
                 let here = b.body.here();
-                if here.distance_squared(flat(m.at)) > 40.0 * 40.0 || b.down() || (b.body.at.y - m.at.y).abs() > 3.0 {
+                if here.distance_squared(flat(m.at)) > 40.0 * 40.0 || (b.body.at.y - m.at.y).abs() > 3.0 {
+                    continue;
+                }
+                if b.down() {
+                    // It lies there for a little while only; nobody drives over it.
+                    if m.gap(here) > 0.3 {
+                        brakes(m, here, &mut waits, told);
+                    }
                     continue;
                 }
                 let (gap, comes, misses) = (m.gap(here), m.nears(here), m.misses(here));
@@ -602,10 +617,7 @@ impl Wild {
                     continue;
                 }
                 let soon = gap / comes;
-                if !m.player && gap < 7.0 + 1.4 * m.speed() && !waits.iter().any(|w| w.0 == m.id) {
-                    waits.push((m.id, 0.8));
-                    told.add(News::Brake { car: m.id, seconds: 1.2 });
-                }
+                brakes(m, here, &mut waits, told);
                 // A deer in the light of the lamps stands and stares, now and then for too long.
                 let stares = b.body.kind == Kind::Deer && s.night() && b.body.coat % 2 == 0;
                 if soon < if stares { 0.45 } else { 1.1 } && b.doing != Doing::Flee {
@@ -617,6 +629,12 @@ impl Wild {
             }
         }
         self.waits = waits;
+    }
+    /// Drivers wait for somebody small who crosses the street there.
+    pub fn crossing(&mut self, at: Vec3, s: &Senses, told: &mut Told) {
+        for m in s.movers.iter().filter(|m| m.is_vehicle() && m.speed() > 0.6 && (m.at.y - at.y).abs() < 3.0) {
+            brakes(m, flat(at), &mut self.waits, told);
+        }
     }
 
     pub fn hear(&mut self, at: Vec3, din: Din, s: &Senses) {
@@ -678,19 +696,31 @@ impl Wild {
         told.reply("It leans on your hand, and looks for sugar in your pocket.");
     }
 
-    /// What is solid: the big ones at hand, but nobody who runs at somebody.
-    pub fn bulk(&self, eye: Vec3) -> impl Iterator<Item = Obb> {
+    /// What is solid: the big ones at hand, but nobody who runs at somebody, and nothing where somebody or something is already.
+    pub fn bulk(&self, eye: Vec3, movers: &[Mover]) -> impl Iterator<Item = Obb> {
         let big = self.all().filter(move |b| {
             let runs = matches!(b.doing, Doing::Charge | Doing::Stunned | Doing::Flee);
             !runs && b.body.at.distance_squared(eye) < 34.0 * 34.0
         });
-        let boxes = big.filter_map(|b| {
+        let boxes = big.filter_map(move |b| {
             let half = b.body.kind.bulk()? * b.body.size;
+            if !movers.iter().all(|m| m.leaves_room(b.body.at, b.body.yaw, half)) {
+                return None;
+            }
             let low = if b.body.pose == Pose::Lie { 0.55 } else { 1.0 };
             let size = Vec3::new(half.x, half.y * low, half.z) * 2.0;
             Some(Obb::new(b.body.at + Vec3::Y * size.y * 0.5, size, b.body.yaw, 0.0, Stuff::Solid))
         });
         boxes.take(BACKS)
+    }
+}
+
+/// The driver of a car that comes straight at a place waits for a moment, and again if it is still taken then.
+fn brakes(m: &Mover, here: Vec2, waits: &mut Vec<(u64, f32)>, told: &mut Told) {
+    let comes = m.misses(here) <= 1.8 && m.nears(here) >= 1.0 && m.gap(here) < 7.0 + 1.4 * m.speed();
+    if comes && !m.player && !waits.iter().any(|w| w.0 == m.id) {
+        waits.push((m.id, 0.8));
+        told.add(News::Brake { car: m.id, seconds: 1.2 });
     }
 }
 
@@ -706,7 +736,7 @@ fn react(b: &mut Beast, peace: &mut f32, s: &Senses, told: &mut Told, said: &mut
     let hero = s.hero.filter(|h| h.on_foot && !h.swims && (h.at.y - b.body.at.y).abs() < 2.5);
     let near = hero.map_or(f32::MAX, |h| h.here().distance(here));
     if brave(kind)
-        && let Some(h) = hero.filter(|h| !h.busy)
+        && let Some(h) = hero.filter(|h| !h.busy && !h.weak)
     {
         match b.doing {
             Doing::Bluff => {
@@ -904,7 +934,7 @@ fn swim(b: &mut Beast, k: usize, home: Vec2, range: f32, s: &Senses, told: &mut 
     let mut deep = 0.0;
     match b.doing {
         Doing::Dive => {
-            deep = 0.9;
+            deep = UNDER;
             if b.left <= 0.0 {
                 told.add(News::Splash { at: lift(here, top), size: 0.35 });
                 b.start(Doing::Go(home), 12.0);

@@ -4,7 +4,7 @@ use crate::{
     batch::{Batch, Eye, Shapes},
     bugs::Air,
     creature::{ahead, flat, lift},
-    life::{Life, spare},
+    life::{Life, spare, weak},
     places::Places,
     rounds::Album,
     station::{self, Station},
@@ -38,6 +38,9 @@ const HEARD: f32 = 320.0;
 const AGAIN: f64 = 1.5;
 /// Frames between two looks at the city's solids without the animals' own backs.
 const FRESH: u32 = 8;
+/// Frames of play in a new city until its rooms, fences and houses are solid too, and until the animals are there.
+const BUILT: u32 = 4;
+const COME: u32 = 15;
 /// How far a fist or a bat reaches, and how wide it hits.
 const ARM: f32 = 0.9;
 const BLOW: f32 = 0.95;
@@ -75,8 +78,10 @@ struct One {
 
 #[derive(Resource, Default)]
 pub struct Wildlife {
-    /// `None` until the first step in a city.
+    /// `None` in the first moments in a city.
     pub life: Option<Life>,
+    /// Frames of play since the city is new, until the animals are there.
+    new: Option<u32>,
     /// Is being made, away from the game's own thread.
     coming: Option<Task<Life>>,
     /// The album of a save that was read before the animals were there.
@@ -100,30 +105,37 @@ pub struct Wildlife {
     cold: bool,
 }
 
-/// Finds the places once for each city, beside the game.
+/// Begins anew in another city.
 fn look_up(town: Res<Town>, mut wild: ResMut<Wildlife>) {
     if !town.is_changed() {
         return;
     }
-    let (city, solids, folder) = (town.city.clone(), town.solids.clone(), town.folder.clone());
-    let work = async move {
-        // Without the list of places in the city there are no shops to visit, and all the rest.
-        let anchors = read_anchors(&folder).unwrap_or_default();
-        Life::new(SEED, Places::find(&city, &solids, &anchors), station::stands(&solids))
-    };
     let old = std::mem::take(&mut *wild);
     let album = old.life.as_ref().map(|l| l.round.album).or(old.album);
     let mut told = old.told;
     // Whoever waited for something in the old city need not any more.
     told.0.clear();
     told.0.extend(old.folk.iter().map(|o| News::Go(o.who)));
-    let coming = Some(AsyncComputeTaskPool::get().spawn(work));
-    *wild = Wildlife { coming, album, folk: old.folk, left: old.left, told, mission: old.mission, ..default() };
+    *wild = Wildlife { new: Some(0), album, folk: old.folk, left: old.left, told, mission: old.mission, ..default() };
 }
 
-/// The animals are there from the first step on: how fast the computer finds the places must not decide who is seen where.
-fn settle(mut wild: ResMut<Wildlife>) {
-    if let Some(work) = wild.coming.take() {
+/// Finds the places once for each city, beside the game, as soon as everything in it stands: the others put up their rooms, houses
+/// and fences in its first frames. The animals come at a set frame: how fast the computer is must not decide who is seen where.
+fn settle(town: Res<Town>, mut wild: ResMut<Wildlife>) {
+    let Some(frames) = wild.new.map(|n| n + 1) else { return };
+    wild.new = (frames < COME).then_some(frames);
+    if frames == BUILT {
+        let (city, solids, folder) = (town.city.clone(), town.solids.clone(), town.folder.clone());
+        let work = async move {
+            // Without the list of places in the city there are no shops to visit, and all the rest.
+            let anchors = read_anchors(&folder).unwrap_or_default();
+            Life::new(SEED, Places::find(&city, &solids, &anchors), station::stands(&solids))
+        };
+        wild.coming = Some(AsyncComputeTaskPool::get().spawn(work));
+    }
+    if frames == COME
+        && let Some(work) = wild.coming.take()
+    {
         let mut life = block_on(work);
         life.round.album = wild.album.take().unwrap_or_default();
         wild.life = Some(life);
@@ -261,7 +273,8 @@ fn think(
             let held = matches!(act, Act::HandsUp | Act::Cuffed | Act::Limp | Act::GetIn | Act::GetOut);
             let busy = held || mission || pressed.focus != Focus::Game;
             let swims = wet.0 && !seated;
-            hero = Some(Hero { at: body.at, velocity: body.velocity, yaw: body.yaw, on_foot: !seated, swims, low, busy });
+            let weak = near.health.get(entity).is_ok_and(|h| weak(h.now));
+            hero = Some(Hero { at: body.at, velocity: body.velocity, yaw: body.yaw, on_foot: !seated, swims, low, busy, weak });
             me = Some(entity);
             // A blow counts once, when the arm goes out.
             let swings = matches!(act, Act::Punch(_) | Act::Swing(_)) && !seated;
@@ -490,7 +503,7 @@ fn show(
         return;
     };
     // Few and seldom: the list of solids is only touched when something has moved.
-    let solid = || life.bulk(view.eye);
+    let solid = || life.bulk(view.eye, &wild.movers);
     let moved = |a: &(u32, oc_city::collide::Obb), b: &(u32, oc_city::collide::Obb)| {
         a.0 != b.0 || a.1.centre.distance_squared(b.1.centre) > 0.0025 || a.1.axes.z_axis.dot(b.1.axes.z_axis) < 0.999
     };

@@ -16,6 +16,8 @@ pub const BONUS: i64 = 1500;
 /// More than the shops and the like, less than missions; a picture less than somebody to talk to.
 const TALK: u8 = 7;
 const PICTURE: u8 = 6;
+/// The ranks below are the game's own.
+const BOARD: u8 = 4;
 
 pub struct Subject {
     pub kind: Kind,
@@ -147,7 +149,7 @@ impl Round {
         if let Some(i) = self.aim(s, hero, animals) {
             return Some((PICTURE, SUBJECTS[i].prompt, Deed::Snap(i)));
         }
-        (board && reads(hero)).then_some((0, "E  READ THE RANGER'S BOARD", Deed::Board))
+        (board && reads(hero)).then_some((BOARD, "E  READ THE RANGER'S BOARD", Deed::Board))
     }
 
     pub fn act(&mut self, deed: Deed, hero: &Hero, marsh: bool, told: &mut Told) {

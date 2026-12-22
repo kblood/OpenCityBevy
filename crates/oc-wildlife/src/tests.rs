@@ -5,8 +5,8 @@ use crate::{
     bugs::{self, Air, MOST},
     creature::{Creature, Kind, Luck, Pose, flat, lift},
     jobs::{Chase, Job, SNAKE_PAY, WATCH_PAY, shop_at},
-    life::{Life, STEP, spare},
-    places::{Line, Places, Site, Tree},
+    life::{Life, STEP, spare, weak},
+    places::{COUNTER, Line, Places, Site, Tree},
     rounds::{Album, BONUS, Round, SUBJECTS},
     station,
     wants::{Deed, Folk, Hero, Mover, News, Senses, Told, Who},
@@ -14,8 +14,9 @@ use crate::{
 };
 use glam::{Vec2, Vec3};
 use oc_city::{
-    collide::{Kind as Stuff, Obb, World},
+    collide::{Kind as Stuff, LAKE, Obb, World},
     export::City,
+    graph::Anchor,
 };
 
 /// Somewhere in the open country, level and empty.
@@ -42,7 +43,7 @@ impl Scene {
     /// Puts the player there; the camera comes along.
     fn walk(&mut self, at: Vec3, velocity: Vec3, low: bool) {
         let yaw = if velocity == Vec3::ZERO { self.hero.map_or(0.0, |h| h.yaw) } else { velocity.x.atan2(velocity.z) };
-        self.hero = Some(Hero { at, velocity, yaw, on_foot: true, swims: false, low, busy: false });
+        self.hero = Some(Hero { at, velocity, yaw, on_foot: true, swims: false, low, busy: false, weak: false });
         self.movers = vec![Mover { id: 1, at, velocity, yaw, player: true, low, ..Mover::default() }];
         self.eye = at + Vec3::Y * 2.0;
     }
@@ -174,6 +175,72 @@ fn drivers_brake_for_a_deer_and_feel_the_one_they_hit() {
     wild.step(&scene.senses(), &Places::default(), &mut told, STEP);
     assert!(told.0.iter().any(|n| matches!(n, News::Bump { car: 77, .. })));
     assert!(wild.all().next().unwrap().down());
+
+    // The next one waits for what lies there, and a third for a raccoon that crosses.
+    let lies = wild.all().next().unwrap().body.at;
+    (car.id, car.at) = (78, lies - Vec3::Z * 12.0);
+    scene.movers = vec![car];
+    wild.step(&scene.senses(), &Places::default(), &mut told, STEP);
+    assert!(told.0.iter().any(|n| matches!(n, News::Brake { car: 78, .. })));
+    (car.id, car.at) = (79, FIELD + Vec3::new(200.0, 0.0, -12.0));
+    scene.movers = vec![car];
+    wild.crossing(FIELD + Vec3::X * 200.0, &scene.senses(), &mut told);
+    wild.crossing(FIELD + Vec3::X * 200.0, &scene.senses(), &mut told);
+    assert_eq!(told.0.iter().filter(|n| matches!(n, News::Brake { car: 79, .. })).count(), 1);
+}
+
+#[test]
+fn a_deer_is_solid_but_never_inside_somebody_or_right_before_a_fast_car() {
+    let scene = Scene::new(FIELD + Vec3::X * 10.0, Vec3::NEG_X, 8.0);
+    let wild = band(Kind::Deer, FIELD, &scene);
+    let deer = wild.all().next().unwrap().body;
+    let solid = |m: Mover| wild.bulk(scene.eye, &[m]).any(|b| flat(b.centre).distance(deer.here()) < 0.01);
+    let person = |off: f32| Mover { at: deer.at + Vec3::X * off, ..Mover::default() };
+    let car = |off: f32, speed: f32| {
+        let (at, velocity) = (deer.at - Vec3::Z * off, Vec3::Z * speed);
+        Mover { at, velocity, half: Vec3::new(0.9, 0.7, 2.2), ..Mover::default() }
+    };
+    assert!(solid(person(1.3)) && !solid(person(0.0)));
+    assert!(solid(car(8.0, 0.0)) && solid(car(8.0, 2.0)), "whoever rolls up to it is stopped");
+    assert!(!solid(car(8.0, 30.0)) && solid(car(16.0, 30.0)), "whoever comes fast knocks it over");
+    assert!(!solid(car(0.0, 0.0)));
+}
+
+#[test]
+fn a_boar_leaves_somebody_alone_who_can_hardly_stand() {
+    let mut scene = Scene::new(FIELD, Vec3::X, 18.0);
+    let mut wild = band(Kind::Boar, FIELD, &scene);
+    scene.walk(FIELD + Vec3::X * 4.0, Vec3::ZERO, false);
+    scene.hero.as_mut().unwrap().weak = true;
+    let mut told = Told::default();
+    for _ in 0..(12.0 / STEP) as usize {
+        wild.step(&scene.senses(), &Places::default(), &mut told, STEP);
+        assert!(!wild.all().any(|b| matches!(b.doing, Doing::Bluff | Doing::Charge)));
+    }
+    assert!(!told.0.iter().any(|n| matches!(n, News::Knock { .. } | News::Tell(_))));
+    assert!(weak(10.0) && !weak(30.0));
+}
+
+#[test]
+fn the_otters_of_the_lake_come_up_within_reach_of_the_camera() {
+    let city = City { tiles: vec![], parking: vec![], spawn: [0.0; 3], spawn_yaw: 0.0 };
+    let solids = World::default();
+    let places = Places::find(&city, &solids, &[]);
+    let site = places.sites.around(LAKE.0, 130.0).map(|s| s.1).find(|s| s.kind == Kind::Otter).unwrap();
+    let bank = (0..80).map(|i| site.at - Vec2::Y * (0.5 * i as f32)).find(|p| solids.walks(*p, 0.4)).unwrap();
+    let mut scene = Scene::new(lift(bank, 0.0), Vec3::Z, 9.0);
+    scene.walk(lift(bank, 0.0), Vec3::ZERO, true);
+    let mut wild = Wild::new(4);
+    wild.asked = Some(site);
+    wild.plan(&scene.senses(), &Places::default(), false, 0.0);
+    assert!(wild.all().count() > 0 && wild.all().all(|b| b.body.at.y < -1.0), "nobody sees them appear");
+    let near = SUBJECTS.iter().find(|s| s.kind == Kind::Otter).unwrap().near;
+    let mut seen = 0;
+    for _ in 0..(40.0 / STEP) as usize {
+        wild.step(&scene.senses(), &Places::default(), &mut Told::default(), STEP);
+        seen += u32::from(wild.all().any(|b| b.body.at.y > -0.5 && b.body.middle().distance(lift(bank, 0.0)) < near));
+    }
+    assert!(seen > 150, "for a picture there were {seen} steps");
 }
 
 #[test]
@@ -356,6 +423,44 @@ fn a_snake_is_carried_out_of_a_shop_by_whoever_is_slow() {
 }
 
 #[test]
+fn an_errand_waits_for_open_shops_and_says_when_it_is_over() {
+    let door = FIELD + Vec3::Z * 60.0;
+    let mut scene = Scene::new(FIELD, Vec3::NEG_Z, 9.5);
+    scene.walk(FIELD, Vec3::ZERO, false);
+    let mut life = Life::new(2, Places { shops: vec![shop_at(door)], ..Places::default() }, false);
+    let mut told = Told::default();
+    life.soon();
+    (0..30).for_each(|_| life.advance(&scene.senses(), STEP, &mut told));
+    assert!(matches!(life.jobs.job, Job::None), "not every shop is open yet");
+    scene.hour = 12.0;
+    life.soon();
+    (0..30).for_each(|_| life.advance(&scene.senses(), STEP, &mut told));
+    let Job::Guest(guest) = &life.jobs.job else { panic!("no snake") };
+    // The player is asked; then something frightens the shopkeeper away.
+    let stand = guest.shop.stand;
+    scene.walk(stand + Vec3::X * 2.0, Vec3::ZERO, false);
+    let told_so = |told: &Told| told.0.iter().any(|n| matches!(n, News::Tell(t) if t.contains("stopped waiting")));
+    life.advance(&scene.senses(), STEP, &mut told);
+    assert!(told.0.iter().any(|n| matches!(n, News::Speak { who: "Shopkeeper", .. })) && !told_so(&told));
+    (0..150).for_each(|_| life.advance(&scene.senses(), STEP, &mut told));
+    assert!(matches!(life.jobs.job, Job::None) && told_so(&told));
+}
+
+#[test]
+fn a_shop_has_its_snake_away_from_the_counter_and_its_keeper_off_the_street() {
+    let anchor = |name: &str, z: f32| Anchor { name: name.into(), kind: String::new(), position: [FIELD.x, 0.0, z], yaw: 0.0 };
+    let anchors = [anchor("shop-a-door", 0.0), anchor("shop-a-counter", 5.2)];
+    let roof = Obb::new(FIELD + Vec3::new(0.0, 4.0, 5.2), Vec3::new(12.0, 0.2, 10.0), 0.0, 0.0, Stuff::Solid);
+    // The street begins three metres before the door.
+    let street = (Vec2::new(FIELD.x - 50.0, -17.0), Vec2::new(FIELD.x + 50.0, -3.0));
+    let places = Places { roads: vec![street], ..Places::default() };
+    assert!(places.shop(&World::default(), &anchors, &anchors[0]).is_none(), "nobody waits in a shop without a roof");
+    let shop = places.shop(&World::from_boxes(vec![roof]), &anchors, &anchors[0]).unwrap();
+    assert!(!places.on_road(flat(shop.stand)) && shop.stand.z < -1.0, "{}", shop.stand);
+    assert!(shop.floor.iter().all(|p| p.distance(anchors[1].at()) > COUNTER && p.z > 0.0), "{:?}", shop.floor);
+}
+
+#[test]
 fn the_camera_is_lent_and_each_new_picture_is_paid_once() {
     let mut scene = Scene::new(FIELD, Vec3::Z, 19.0);
     scene.walk(FIELD, Vec3::ZERO, false);
@@ -431,7 +536,7 @@ fn many_homes_give_few_animals_and_the_same_seed_the_same_ones() {
             scene.walk(FIELD + way * (i as f32 * STEP) - Vec3::X * 90.0, way, false);
             life.advance(&scene.senses(), STEP, &mut told);
             assert!(life.wild.bands.len() <= BANDS && life.wild.all().count() <= BEASTS + 1 && life.smalls.list.len() <= 23);
-            assert!(life.bulk(scene.eye).count() <= crate::wants::BACKS);
+            assert!(life.bulk(scene.eye, &scene.movers).count() <= crate::wants::BACKS);
         }
         life.all().map(|c| (c.kind, c.at)).collect::<Vec<_>>()
     };

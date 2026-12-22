@@ -34,6 +34,8 @@ const ROAD: [Vec2; 8] = [
 ];
 const TRACK: [Vec2; 5] =
     [Vec2::new(90.0, -742.0), Vec2::new(104.0, -800.0), Vec2::new(110.0, -860.0), Vec2::new(128.0, -915.0), Vec2::new(150.0, -935.0)];
+/// Where in the park lake the otters play, from its middle: near the northern bank, where the ranger's camera reaches them.
+const PLAY: Vec2 = Vec2::new(-52.0, -19.0);
 /// The middle of the outer streets.
 const RING: f32 = 600.0;
 /// One piece of open country, with room for one kind of animal.
@@ -285,7 +287,7 @@ impl Places {
         }
         out.bank(solids);
         out.country(solids);
-        out.shops = anchors.iter().filter_map(|a| shop(solids, anchors, a)).collect();
+        out.shops = anchors.iter().filter_map(|a| out.shop(solids, anchors, a)).collect();
         out
     }
 
@@ -401,29 +403,50 @@ impl Places {
                 self.settle(solids, kind, at, range, road);
             }
         }
-        // The pair in the park lake.
-        self.settle(solids, Kind::Otter, LAKE.0 + Vec2::new(-52.0, 2.0), 12.0, None);
+        // The family in the park lake.
+        self.settle(solids, Kind::Otter, LAKE.0 + PLAY, 8.0, None);
+    }
+
+    /// The shop with this door, if a snake has room in it and somebody can wait outside.
+    pub(crate) fn shop(&self, solids: &World, anchors: &[Anchor], door: &Anchor) -> Option<Shop> {
+        let id = door.name.strip_prefix("shop-")?.strip_suffix("-door")?;
+        let counter = anchors.iter().find(|a| a.name.strip_prefix("shop-").and_then(|n| n.strip_suffix("-counter")) == Some(id))?;
+        let (at, desk) = (Vec3::from(door.position), Vec3::from(counter.position));
+        let way = flat(at - desk);
+        let out = if way.x.abs() > way.y.abs() { Vec2::X * way.x.signum() } else { Vec2::Y * way.y.signum() };
+        let open = |p: Vec2| {
+            let y = solids.ground(p, at.y + 0.4, 0.0);
+            ((y - at.y).abs() < 0.4 && free(solids, p, y, 0.35)).then_some(lift(p, y))
+        };
+        // Beside the way out, under the open sky, and on the pavement: some streets pass right before the door.
+        let outside = [(4.6, 1.4), (5.2, 1.4), (4.0, 1.4), (2.2, 1.9), (1.7, 1.9)];
+        let outside = outside.iter().flat_map(|(d, s)| [*s, -*s].map(|s| flat(at) + out * *d + left(out) * s));
+        let stand = outside.filter(|p| !self.on_road(*p)).filter_map(open).find(|p| solids.ceiling(flat(*p), p.y + 0.5) > 6.0)?;
+        // Under a roof, and not where the key opens the shop's list.
+        let floor: Vec<Vec3> = FLOOR
+            .into_iter()
+            .filter_map(|(d, s)| open(flat(at) - out * d + left(out) * s))
+            .filter(|p| flat(*p).distance(flat(desk)) > COUNTER && solids.ceiling(flat(*p), p.y + 0.5) < 9.0)
+            .take(3)
+            .collect();
+        Some(Shop { door: at, out, stand, floor: floor.try_into().ok()? })
     }
 }
 
-fn shop(solids: &World, anchors: &[Anchor], door: &Anchor) -> Option<Shop> {
-    let id = door.name.strip_prefix("shop-")?.strip_suffix("-door")?;
-    let counter = anchors.iter().find(|a| a.name.strip_prefix("shop-").and_then(|n| n.strip_suffix("-counter")) == Some(id))?;
-    let (at, desk) = (Vec3::from(door.position), Vec3::from(counter.position));
-    let way = flat(at - desk);
-    let out = if way.x.abs() > way.y.abs() { Vec2::X * way.x.signum() } else { Vec2::Y * way.y.signum() };
-    let open = |p: Vec2| {
-        let y = solids.ground(p, at.y + 0.4, 0.0);
-        ((y - at.y).abs() < 0.4 && free(solids, p, y, 0.35)).then_some(lift(p, y))
-    };
-    // Beside the way out, under the open sky.
-    let outside = [4.6, 5.2, 4.0].iter().flat_map(|d| [1.4, -1.4].map(|s| flat(at) + out * *d + left(out) * s));
-    let stand = outside.filter_map(open).find(|p| solids.ceiling(flat(*p), p.y + 0.5) > 6.0)?;
-    let floor: Vec<Vec3> = [(1.6, 1.3), (2.6, -1.2), (3.2, 1.0), (1.4, -1.5), (0.8, 0.9), (2.0, 0.0), (1.0, -0.6), (3.0, 0.0)]
-        .into_iter()
-        .filter_map(|(d, s)| open(flat(at) - out * d + left(out) * s))
-        .filter(|p| solids.ceiling(flat(*p), p.y + 0.5) < 9.0)
-        .take(3)
-        .collect();
-    Some(Shop { door: at, out, stand, floor: floor.try_into().ok()? })
-}
+/// How far from a shop's counter the snake keeps: somebody who bends down to it must not buy something by mistake.
+pub const COUNTER: f32 = 3.4;
+/// Places on a shop's floor: so far in from the door and so far to its side, the best ones first.
+const FLOOR: [(f32, f32); 12] = [
+    (1.6, 1.3),
+    (2.6, -1.2),
+    (3.2, 1.0),
+    (1.4, -1.5),
+    (2.4, 2.2),
+    (2.4, -2.3),
+    (0.8, 0.9),
+    (1.4, 2.4),
+    (1.4, -2.5),
+    (2.0, 0.0),
+    (1.0, -0.6),
+    (3.0, 0.0),
+];

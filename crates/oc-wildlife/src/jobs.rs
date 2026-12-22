@@ -28,6 +28,11 @@ const WAITS: f32 = 300.0;
 /// The snake is let go at least so far from the door, or anywhere beyond the other distance.
 const OUT: f32 = 14.0;
 const FAR_OUT: f32 = 30.0;
+/// The night in which raccoons work, and the hours at which every shop is open and stays so for long enough.
+const NIGHT: (f32, f32) = (20.0, 3.0);
+const SHOPS: (f32, f32) = (11.0, 16.5);
+/// Whoever has only been asked, and is farther away than this, need not know how it ended.
+const TOLD: f32 = 60.0;
 /// Between two looks for something to do.
 const LOOK: f32 = 6.0;
 /// Whoever moves faster than this is heard by a snake.
@@ -355,7 +360,7 @@ impl Jobs {
         self.wait = LOOK;
         // The night belongs to the day on which it began.
         let night = if s.hour < 12.0 { s.day.wrapping_sub(1) } else { s.day };
-        if between(s.hour, 20.0, 3.0) && self.night != Some(night) && s.rain < 0.5 {
+        if between(s.hour, NIGHT.0, NIGHT.1) && self.night != Some(night) && s.rain < 0.5 {
             if let Some(theft) = self.theft(s, &hero, places) {
                 told.add(News::Come {
                     who: Who::Robbed,
@@ -365,7 +370,7 @@ impl Jobs {
                 });
                 (self.job, self.night, self.alone) = (Job::Theft(Box::new(theft)), Some(night), 0.0);
             }
-        } else if between(s.hour, 9.0, 19.0)
+        } else if between(s.hour, SHOPS.0, SHOPS.1)
             && self.day != Some(s.day)
             && let Some(shop) = self.shop(s, &hero, places)
         {
@@ -412,6 +417,7 @@ impl Jobs {
         let Some(who) = self.client() else { return };
         // Somebody who ran away, or fell, or was never there needs no help any more.
         self.alone = if folk.at(who).is_some() { 0.0 } else { self.alone + dt };
+        let before = told.0.len();
         let goes = match (&mut self.job, s.hero) {
             (_, None) => false,
             _ if self.alone > 4.0 => false,
@@ -436,8 +442,30 @@ impl Jobs {
             (Job::None, _) => true,
         };
         if !goes {
+            let said = told.0[before..].iter().any(|n| matches!(n, News::Tell(_)));
+            if let Some(line) = s.hero.and_then(|h| self.farewell(&h)).filter(|_| !said) {
+                told.tell(line);
+            }
             self.stop(s, told);
         }
+    }
+
+    /// The words for an errand that ends by itself, for whoever has taken it on or still stands there.
+    fn farewell(&self, hero: &Hero) -> Option<&'static str> {
+        let near = |p: Vec3| flat(p).distance(hero.here()) < TOLD;
+        match &self.job {
+            Job::Theft(t) if t.stage != Chase::Calls || t.said != 0 && near(t.post) => {
+                Some("Nobody waits for the watch any more. The raccoon was right about people.")
+            }
+            Job::Guest(g) if g.stage != Visit::InShop || g.said != 0 && near(g.shop.door) => {
+                Some("The shopkeeper has stopped waiting for you. The snake never did.")
+            }
+            _ => None,
+        }
+    }
+    /// Where the raccoon with the watch runs now, if it does.
+    pub fn runs(&self) -> Option<Vec3> {
+        matches!(&self.job, Job::Theft(t) if t.stage == Chase::Goes).then(|| self.mark()).flatten()
     }
 
     /// Ends it as it is: the animal goes, and whoever waited walks on.
