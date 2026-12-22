@@ -501,6 +501,44 @@ fn position_world_to_clip(p: vec3<f32>) -> vec4<f32> { return vec4<f32>(p, 1.0);
     assert_eq!(module.entry_points.len(), 2);
 }
 
+#[test]
+fn the_shader_has_the_same_islands_and_the_same_wetland() {
+    use oc_city::outland::{ISLES, LIGHTHOUSE, MARSH, MOUTH};
+    let source = include_str!("../../../assets/water/water.wesl");
+    let has = |text: String| assert!(source.contains(&text), "the shader has no {text}");
+    for i in ISLES {
+        has(format!("(p - vec2<f32>({:?}, {:?})) / vec2<f32>({:?}, {:?})", i.at.x, i.at.y, i.radii.x, i.radii.y));
+        has(format!("* {:?}, {:?}, {:?});", i.radii.min_element(), i.slope, i.top));
+    }
+    has(format!("p.x >= {:?} && p.x <= EDGE && p.y >= {:?} && p.y <= {:?}", MARSH.0.x, MARSH.0.y, MARSH.1.y));
+    has(format!("abs(z + {:?})", -(MOUTH.0 + MOUTH.1) / 2.0));
+    // The waves do not jump at the mouth, and the open sea does not feel the islands from afar.
+    let (inside, outside) = (exposure(Vec2::new(658.9, -935.0)), exposure(Vec2::new(659.1, -935.0)));
+    assert!((inside - outside).abs() < 0.03 && exposure(Vec2::new(400.0, -900.0)) < 0.1, "{inside} {outside}");
+    assert_eq!(exposure(LIGHTHOUSE.at), 0.0);
+}
+
+#[test]
+fn an_airboat_crosses_the_wetland_and_a_swimmer_wades_out_of_its_channels() {
+    let m = model("reed_airboat");
+    let mut b = Boat::new(Vec2::new(520.0, -870.0), 0.0, &calm());
+    run(&mut b, m, full(0.0), 8.0, |_| calm());
+    assert!(b.at.z > -830.0 && b.aground < 0.5, "it lies at {}", b.at);
+    // A big boat stays in the channels; between them there is a foot of water.
+    assert!(!floats_at(&calm(), Vec2::new(600.0, -870.0), model("cormorant_trawler")));
+    assert!(floats_at(&calm(), Vec2::new(600.0, -932.5), model("skerry_speedboat")));
+    let mut at = Vec3::new(330.0, SEA - TREAD, -880.0);
+    let (mut s, mut yaw, mut news, mut t) = (Swimmer::default(), 0.0, Vec::new(), 0.0f64);
+    while !news.contains(&swim::News::Out) {
+        t += 0.05;
+        assert!(t < 40.0, "still swimming at {at}");
+        let wish = escape(at);
+        s.advance(&mut at, &mut yaw, &wish, &calm(), &[], 0.05, &mut news);
+    }
+    // Up onto the village's landing stage, which only a hand's reach over the water is.
+    assert!(hold(Vec2::new(243.6, -830.0)).is_some_and(|w| !w.ladder && (w.land.y - oc_city::outland::STAGE).abs() < 1e-3));
+}
+
 // ---- the sea floor ------------------------------------------------------------------------------------------------------
 
 /// Dives at `from` for a find and comes up again the same way. The breath that is left, if it was reached without harm.

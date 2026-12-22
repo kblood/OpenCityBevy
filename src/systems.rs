@@ -44,6 +44,7 @@ impl Plugin for SystemsPlugin {
             oc_animals::plugin::AnimalsPlugin,
             oc_wardrobe::plugin::WardrobePlugin,
             oc_water::plugin::WaterPlugin { assets: self.assets.clone() },
+            oc_wilds::plugin::WildsPlugin,
             oc_figures::plugin::FiguresPlugin,
             oc_air::plugin::AirPlugin { assets: self.assets.clone() },
             oc_sound::plugin::SoundPlugin,
