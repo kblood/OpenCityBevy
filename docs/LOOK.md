@@ -44,11 +44,27 @@ Bounds of the work each frame on the CPU: `wheels` runs seven times a second for
 | Small things seen to | 80 m | 125 m | 160 m |
 | Samples of a wet street's mirror | 1 | 3 | 5 |
 | Streaks of car lamps and signals | none | yes | yes |
-| Light in the air under street lamps, glow of signs in the mirror | no | yes | yes |
+| Light in the air under street lamps and round their bulbs, glow of signs in the mirror | no | yes | yes |
+| Shadows of the clouds on land and water, uneven walls and pavements | no | yes | yes |
 | Leaves and crowns in the wind, finer waves | no | yes | yes |
 | Rays of a low sun | no | no | yes |
 | Cars that throw dust and spray | 2 | 6 | 6 |
 
 Outlines and dithering are settings of their own. A script sets them with `quality 0|1|2` and `lines on|off`.
 
-`scripts/play/look-2.txt` visits fifteen places at chosen hours, and measures the frames of each step in the wet street.
+Low pays for the one thing it has more than before, the light of signs on the ground, by looking up only grass twice.
+
+## The order in which the picture is made
+
+Everything reads one block of 28 rows (`oc_sky::wants::BLOCK`); the last numbers of some rows are switches: `beam_dir.w` quality,
+`wet.w` outlines, `fall.w` the colour of photo mode. Whoever writes a row leaves the switch in it alone.
+
+1. The hour and the weather fill the rows, then the head lamps, the search light and the settings (`stage::show_world`).
+2. The murk under water goes over them last (`Veil::over` for the city and the sky, `Murk::dim` for the water).
+3. Each shader works out the light and the fog, then `finish()`: the colour of photo mode, then five bits with the dither.
+4. The outlines are drawn on the finished picture, on the window by `lines.wesl` and in a photo by `look::draw_lines`.
+
+With a switch at 0 its step returns the picture as it got it.
+
+`scripts/play/look.txt` shows every weather at three hours in the same three places, each quality step and the outlines there with
+their frame times, telling places, the colours of photo mode, and what could be in somebody's way.
