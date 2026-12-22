@@ -326,6 +326,10 @@ struct Trooper {
     cover: Option<cover::Spot>,
     cover_for: Vec2,
     cover_at: f64,
+    /// Since when somebody has been in the line of fire, when they last looked for a clear one, and until when they stay there.
+    blocked: Option<f64>,
+    aside_at: f64,
+    holds: f64,
     /// Where to stand until the player is near.
     post: Option<Vec2>,
     /// Which point of a guard's round is next, and until when to stand there.
@@ -434,6 +438,9 @@ fn make_soldier(
         cover: None,
         cover_for: Vec2::ZERO,
         cover_at: f64::NEG_INFINITY,
+        blocked: None,
+        aside_at: f64::NEG_INFINITY,
+        holds: f64::NEG_INFINITY,
         post: None,
         leg: 0,
         wait: 0.0,

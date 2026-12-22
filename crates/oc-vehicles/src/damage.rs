@@ -3,6 +3,7 @@
 //! It only gets worse, stage by stage, until somebody repairs it: clean, light smoke, dark smoke, fire, and after some seconds
 //! of fire a blast that leaves a burnt wreck.
 
+use crate::blast::{CHAIN_FUSE, LIGHTS, SPARKS};
 use crate::dent::{self, Dent};
 use crate::facts::Facts;
 use crate::tyres::{self, Tyres};
@@ -13,6 +14,10 @@ pub const FUSE: f32 = 5.0;
 const LEAK_SECONDS: f32 = 12.0;
 const BURNS: f32 = 0.08;
 const FIRE_AT: f32 = 0.72;
+/// Another car's blast that does not light a car leaves it at least this health, and an engine no worse than this.
+const SINGED: [f32; 2] = [0.25, 0.45];
+/// A blast breaks the windows on its side from this strength on.
+const PANES: f32 = 0.2;
 /// Speed changes softer than this leave no mark.
 const CRUMPLES: f32 = 1.2;
 /// What a hit takes per m² / s² over the first few m/s.
@@ -67,6 +72,8 @@ pub struct Damage {
     fire: f32,
     /// The fire lasts this long before the blast.
     fuse: f32,
+    /// How many others its own blast may still set alight, see [`crate::blast::share`].
+    pub sparks: u8,
     /// For [`dent::dent`], together with the car's mesh.
     pub dents: Vec<Dent>,
     /// Broken: front, rear, left and right.
@@ -88,6 +95,7 @@ impl Default for Damage {
             leak: None,
             fire: 0.0,
             fuse: FUSE,
+            sparks: SPARKS,
             dents: Vec::new(),
             glass: [false; 4],
             lamps: [false; 4],
@@ -315,6 +323,7 @@ impl Damage {
             // The first hit opens the tank, one into the leaking fuel lights it.
             if self.leak.is_some() {
                 self.ignite();
+                self.sparks = SPARKS;
                 news.push(News::Fire);
             } else {
                 self.leak = Some(0.0);
@@ -333,35 +342,75 @@ impl Damage {
         let before = self.stage;
         self.wear(side, amount * SHOT_SCALE * facts.armour);
         if self.stage == Stage::Fire && before < Stage::Fire {
+            self.sparks = SPARKS;
             news.push(News::Fire);
+        }
+        news
+    }
+
+    /// Would an explosion of this strength set it alight?
+    pub fn catches(&self, facts: &Facts, strength: f32) -> bool {
+        self.stage < Stage::Fire && strength * facts.armour >= LIGHTS
+    }
+
+    /// The blast of another car: as [`Damage::blast`], but it only lights the car when `lit` says how many sparks that one
+    /// passes on. Otherwise the car is battered, still drives, and starts no chain of its own if it burns later.
+    pub fn blast_of_car(&mut self, facts: &Facts, from: Vec3, strength: f32, lit: Option<u8>) -> Vec<News> {
+        let force = strength * facts.armour;
+        if self.stage == Stage::Wreck || force <= 0.0 {
+            return Vec::new();
+        }
+        let mut news = self.press(facts, from, force);
+        let [health, engine] = SINGED;
+        self.health = (self.health - 1.2 * force).max(health.min(self.health));
+        self.engine = (self.engine + 0.9 * force).min(engine.max(self.engine));
+        self.restage();
+        if self.stage < Stage::Fire {
+            self.sparks = lit.unwrap_or(0);
+            if lit.is_some() {
+                self.ignite_for(CHAIN_FUSE);
+                news.push(News::Fire);
+            }
         }
         news
     }
 
     /// An explosion of this strength at the car, 0 to 1.
     pub fn blast(&mut self, facts: &Facts, from: Vec3, strength: f32) -> Vec<News> {
-        let mut news = Vec::new();
         let strength = strength * facts.armour;
         if self.stage == Stage::Wreck || strength <= 0.0 {
-            return news;
+            return Vec::new();
         }
+        let mut news = self.press(facts, from, strength);
+        self.health = (self.health - 1.2 * strength).max(0.0);
+        self.engine = (self.engine + 0.9 * strength).min(1.0);
+        let before = self.stage;
+        self.restage();
+        if strength >= LIGHTS {
+            self.ignite();
+        }
+        if self.stage == Stage::Fire && before < Stage::Fire {
+            news.push(News::Fire);
+        }
+        news
+    }
+
+    /// What the pressure does to the metal and the glass.
+    fn press(&mut self, facts: &Facts, from: Vec3, strength: f32) -> Vec<News> {
+        let mut news = Vec::new();
         let way = Vec3::new(-from.x, 0.0, facts.middle() - from.z).normalize_or(Vec3::NEG_Y);
         let half = facts.half();
         let at = Vec3::new(from.x.clamp(-half.x, half.x), facts.size.y * 0.45, from.z.clamp(facts.z[0], facts.z[1]));
         dent::add(&mut self.dents, Dent::small(at, way, 0.06 + 0.2 * strength));
         self.version += 1;
-        self.health = (self.health - 1.2 * strength).max(0.0);
-        self.engine = (self.engine + 0.9 * strength).min(1.0);
         let side = side_of(way);
         self.sides[side as usize] = (self.sides[side as usize] + strength).min(1.0);
         self.shatter(facts, side, at, &mut news);
-        let before = self.stage;
-        self.restage();
-        if strength >= 0.45 {
-            self.ignite();
-        }
-        if self.stage == Stage::Fire && before < Stage::Fire {
-            news.push(News::Fire);
+        if strength >= PANES
+            && let Some(glass) = self.glass.get_mut(side as usize)
+            && !std::mem::replace(glass, true)
+        {
+            news.push(News::Glass(facts.pane(side as usize)));
         }
         news
     }

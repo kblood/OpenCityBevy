@@ -5,10 +5,12 @@
 
 pub mod crimes;
 pub mod drive;
+pub mod fire;
 pub mod force;
 pub mod heli;
 pub mod nav;
 pub mod officer;
+pub mod park;
 pub mod roadblock;
 pub mod roads;
 pub mod shapes;

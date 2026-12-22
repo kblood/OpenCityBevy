@@ -3,27 +3,44 @@
 //! card; with it, `shot` writes pictures. Always at most 30 frames a second. One command a line; `#` starts a remark.
 //!
 //! - `wait s`, `tap key [n]`, `hold key[+key] s`, `turn degrees [pitch]`, `shot name`, `state`, `log text`
-//! - `fast s [key+key]`: runs without the frame limit for so long, keys held, and tells the frame times
+//! - `fast s [key+key]`: runs without the frame limit for so long, keys held, and tells the frame times, and of slow ones
+//!   where the time went, in ms
 //! - `police s`: tells where the patrol cars are
 //! - `walk x z`, `run x z`, `drive x z [speed] [through]`, `steal parked|driven|model [n]`, `out`, `dive`
 //! - `fight role n seconds`, `fire seconds [left|right|ahead]`
 //! - `near model metres [parked]`: sets the player down with a look at the nearest of these vehicles (`army_heli`, `roadblock` and `soldier` too), `gaze model
 //!   seconds`: keeps looking at it, `flee metres`: sets the player down that far off or further, under a roof
 //! - `roam seconds [model]`: runs to and fro about the place, until the model is near, as somebody does who is hunted; with `guard` handcuffs are always shaken off
-//! - `frames seconds name`: lets the frames run free and measures them
+//! - `frames seconds name`: lets the frames run free and measures them, and of slow ones tells where the time went
 //! - `choose text`: moves to that row of the open menu and takes it
 //! - `reads seconds text`: waits for these words in the open menu, the hint line or a message of the last eight seconds
 //! - `creep x z`: rolls straight to a place as into a garage, and stops there
 //! - `follow seconds [skip]`: does what the map asks until the mission or the job is over; with `skip` the car is set down
 //!   shortly before each goal
 //! - `until what seconds`: `dead alive stars:N nostars menu nomenu goal nogoal setback foot car` ends the run's step early
+//! - `prowl hideout/mark|x y z [run]`: through a hideout past the eyes of its guards, or running; `face x y z s`: looks at a place
+//! - `expect alarmed|calm|lift|ride|riders s`: waits for the people of the hideout; `put x y z [degrees]`
+//! - `mission id [tag ..]`: straight to the start of a mission, with these choices made before, and starts it with E; `again`: the second
+//!   try; `won s`, `lost s`: waits for its end
+//! - `reach s text`: waits until the goal line has this text; `onto s text` does meanwhile what the map asks, and `hop s text` sets the
+//!   car down shortly before each goal
+//! - `board model [s]`: up to that car, boat or aircraft and in; `sail x z [near] [stop]`; `swim x y z [near]`, `y` under -4 dives
+//! - `taxi x z [near] [speed]` (cars too, where no road goes), `fly x y z [near]` (takes off by itself), `land x z degrees`: a plane or a helicopter with the keys
+//! - `behind x z [s]`: waits until no one of the mission looks that way, and runs there
+//! - `bring x z [degrees]`: sets down what the player drives; `die`: the player dies
 //! - helps that a player does not have: `place x z [degrees]`, `hour h`, `weather w`, `give weapon n`, `cash n`, `heal`, `stars n`,
-//!   `air model x y z degrees speed` (flying one), `air off` (back on foot, then `place`), `blast [n]` (against what the player
-//!   sits in), `guard [off]` (wounds close at once), `strike role n [metres]` (the nearest die),
-//!   `park x z [degrees]` (sets down the car he sits in), `ending signed|burnt` (the story is over, as after loading such a save),
-//!   `size 0|1|2` (the picture's, 0 the smallest)
+//!   `air model x y z degrees speed` (flying one), `air off` (back on foot, then `place`), `boat model x z [degrees]` (with
+//!   somebody in every seat; the one before is gone), `side degrees [metres]` (looks at its people from so far round from the bow
+//!   to the left; `side off`), `blast [n]` (against what the player sits in), `guard [off]` (wounds close at once),
+//!   `strike role n [metres]` (the nearest die), `park x z [degrees]` (sets down the car he sits in),
+//!   `ending signed|burnt` (the story is over, as after loading such a save), `size 0|1|2` (the picture's, 0 the smallest)
+
+mod pilot;
+mod prowl;
+mod story;
 
 use crate::{
+    core::Between,
     game::{Game, Loader},
     smoke::{self, FRAME, Pace, PacePlugin},
     stage::Output,
@@ -52,11 +69,12 @@ use oc_missions::{
 };
 use oc_police::{Plan, nav::Walker as Feet};
 use oc_sky::wants::SkyOrder;
+use oc_water::{wants::Rider, water::SEA};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     path::PathBuf,
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
@@ -68,6 +86,7 @@ struct Man {
     id: Entity,
     at: Vec3,
     role: Role,
+    yaw: f32,
     act: Act,
     seated: Option<Seated>,
     dead: bool,
@@ -179,6 +198,59 @@ struct Play {
     heard: Vec<(f64, String)>,
     /// The end of the last frame, and how long each took, while they run free.
     fast: Option<(Instant, Vec<f32>)>,
+    /// The boat the script made, and then its people.
+    made: Vec<Entity>,
+    /// Looks at them from this side, in radians, and from how far.
+    side: Option<(f32, f32)>,
+    prowl: prowl::Prowl,
+    told: story::Told,
+    since: f64,
+}
+
+/// Where the time of a frame goes, piece by piece.
+#[derive(Resource, Clone)]
+struct Laps(Arc<Mutex<Pieces>>);
+struct Pieces {
+    at: Instant,
+    now: Vec<(&'static str, f32)>,
+    last: Vec<(&'static str, f32)>,
+}
+impl Laps {
+    fn new() -> Laps {
+        Laps(Arc::new(Mutex::new(Pieces { at: Instant::now(), now: Vec::new(), last: Vec::new() })))
+    }
+    fn begin(&self) {
+        let mut p = self.0.lock().unwrap();
+        p.last = std::mem::take(&mut p.now);
+        p.at = Instant::now();
+    }
+    fn mark(&self, what: &'static str) {
+        let mut p = self.0.lock().unwrap();
+        let now = Instant::now();
+        let took = now.duration_since(p.at).as_secs_f32() * 1000.0;
+        p.now.push((what, took));
+        p.at = now;
+    }
+    /// The slower one of the last two frames: drawing is one behind.
+    fn slower(&self) -> String {
+        let p = self.0.lock().unwrap();
+        let whole = |f: &[(&str, f32)]| f.iter().map(|x| x.1).sum::<f32>();
+        let frame = if whole(&p.now) > whole(&p.last) { &p.now } else { &p.last };
+        frame.iter().map(|(what, ms)| format!(" {what} {ms:.1}")).collect()
+    }
+}
+/// Where the time of a slow frame went.
+fn tell_slow(clock: f64, ms: f32, game: &Laps, drawing: &Laps) {
+    println!("{clock:7.1}  SLOW {ms:.1} ms: game{}; drawing{}", game.slower(), drawing.slower());
+}
+/// The same of the drawing side.
+#[derive(Resource)]
+struct Drawing(Laps);
+fn begin_laps(laps: Res<Laps>) {
+    laps.begin();
+}
+fn lap(what: &'static str) -> impl FnMut(Res<Laps>) {
+    move |laps: Res<Laps>| laps.mark(what)
 }
 
 fn flat(v: Vec3) -> Vec2 {
@@ -518,7 +590,7 @@ impl Play {
             if says(&["Follow"]) {
                 self.walk(w, hands, to, false, 3.0);
             } else {
-                self.travel(w, hands, to, if says(&["Survey", "gate", "Gate", "place"]) { 24.0 } else { 14.0 });
+                self.travel(w, hands, to, if says(&["Survey", "gate", "Gate", "place", "wheels"]) { 24.0 } else { 14.0 });
             }
             return;
         }
@@ -736,6 +808,8 @@ struct Look<'w, 's> {
     ships: Query<'w, 's, &'static Body, (With<oc_army::wants::Gunship>, Without<Person>)>,
     soldiers: Query<'w, 's, &'static Body, (With<oc_army::wants::Soldier>, Without<Dead>, Without<Seated>)>,
     army: Res<'w, oc_army::wants::ArmyFront>,
+    folk: prowl::Folk<'w, 's>,
+    tale: story::Tale<'w, 's>,
 }
 
 #[derive(SystemParam)]
@@ -751,6 +825,9 @@ struct Send<'w> {
     hurt: MessageWriter<'w, Hurt>,
     alarm: MessageWriter<'w, Alarm>,
     teleport: MessageWriter<'w, Teleport>,
+    person: MessageWriter<'w, MakePerson>,
+    car: MessageWriter<'w, MakeCar>,
+    get_in: MessageWriter<'w, GetIn>,
 }
 
 fn act(
@@ -761,6 +838,7 @@ fn act(
     output: Option<Res<Output>>,
     mut title: ResMut<AtTitle>,
     (mut pace, mut time): (ResMut<Pace>, ResMut<TimeUpdateStrategy>),
+    laps: (Res<Laps>, Res<Drawing>),
     mut meter: ResMut<Meter>,
 ) {
     let play = &mut *play;
@@ -787,8 +865,16 @@ fn act(
     let mut velocity = Vec3::ZERO;
     let mut people = Vec::new();
     for (id, body, person, act, seated, dead, health, player) in &look.people {
-        let man =
-            Man { id, at: body.at, role: person.role, act: *act, seated: seated.copied(), dead, health: health.map_or(0.0, |h| h.now) };
+        let man = Man {
+            id,
+            at: body.at,
+            role: person.role,
+            yaw: body.yaw,
+            act: *act,
+            seated: seated.copied(),
+            dead,
+            health: health.map_or(0.0, |h| h.now),
+        };
         if player {
             (me, velocity) = (Some(man), body.velocity);
         } else {
@@ -838,6 +924,9 @@ fn act(
         play.health = me.health;
     }
 
+    play.prowl.watch(&mut look.folk, me.at, now);
+    play.told.watch(&mut look.tale, &look.goal, now);
+
     let Some(line) = play.steps.front().cloned() else {
         if play.pending.load(Ordering::SeqCst) == 0 {
             finish(play, &mut send);
@@ -852,6 +941,7 @@ fn act(
         play.say(now, format!("> {line}"));
         (play.part, play.quiet, play.target, play.line, play.before) = (0.0, 0.0, None, Vec::new(), play.setbacks);
         play.driver = Driver::default();
+        play.since = now;
     }
     let dt = play.step;
     play.t += dt;
@@ -932,8 +1022,12 @@ fn act(
                 pace.frame = None;
                 *time = TimeUpdateStrategy::Automatic;
             } else {
-                all.push(now.duration_since(*last).as_secs_f32() * 1000.0);
+                let ms = now.duration_since(*last).as_secs_f32() * 1000.0;
+                all.push(ms);
                 *last = now;
+                if ms > 16.0 && all.len() > 10 {
+                    tell_slow(w.clock.seconds, ms, &laps.0, &laps.1.0);
+                }
             }
             if all.iter().sum::<f32>() > number(1, 5.0) * 1000.0 {
                 // The first frames still belong to what was before.
@@ -951,6 +1045,32 @@ fn act(
             let to = w.view.eye + Vec3::new(yaw.sin() * pitch.cos(), -pitch.sin(), yaw.cos() * pitch.cos()) * 10.0;
             let off = play.look(&w, &mut hands, to);
             done = (off < 0.02 || t > 2.0).then_some(true);
+        }
+        "prowl" => {
+            let mut prowl = std::mem::take(&mut play.prowl);
+            let run = words.last() == Some(&"run");
+            let there = prowl::goal(&words).and_then(|to| prowl.go(play, &w, &look.folk, &mut hands, to, run));
+            play.prowl = prowl;
+            done = match there {
+                Some(true) => Some(true),
+                None if t > 4.0 => Some(false),
+                _ => (t > 110.0).then_some(false),
+            };
+        }
+        "face" => {
+            if let Some(to) = prowl::goal(&words) {
+                play.look(&w, &mut hands, to);
+            }
+            done = (t > number(4, 1.0)).then_some(true);
+        }
+        "expect" => {
+            let so = play.prowl.so(word(1), &look.folk, w.me.at, play.since);
+            done = if so { Some(true) } else { (t > number(2, 30.0)).then_some(false) };
+        }
+        "put" => {
+            let at = Vec3::new(number(1, 0.0), number(2, 0.0), number(3, 0.0));
+            send.teleport.write(Teleport { who: me_id, at, yaw: number(4, 0.0).to_radians() });
+            done = Some(true);
         }
         "walk" | "run" => {
             let there = play.walk(&w, &mut hands, to, word(0) == "run", 0.6);
@@ -1104,6 +1224,8 @@ fn act(
         "frames" => {
             if first {
                 meter.name = Some(word(2).into());
+            } else if let Some(ms) = meter.slow() {
+                tell_slow(w.clock.seconds, ms, &laps.0, &laps.1.0);
             }
             // Slowly round once.
             hands.turn = Vec2::new(std::f32::consts::TAU / number(1, 6.0) * 0.004, 0.0);
@@ -1239,6 +1361,37 @@ fn act(
             commands.queue(move |world: &mut bevy::prelude::World| _ = crate::join::air::aloft(world, me_id, &id, at, yaw, speed));
             done = Some(true);
         }
+        "boat" => {
+            if first {
+                play.made.drain(..).for_each(|e| commands.entity(e).try_despawn());
+                let at = Vec3::new(number(2, 0.0), SEA, number(3, 0.0));
+                let yaw = number(4, 0.0).to_radians();
+                let mut new = || commands.spawn_empty().id();
+                let (entity, crew) = (new(), [new(), new(), new(), new()]);
+                let (owner, model) = ("script", word(1).into());
+                send.car.write(MakeCar { entity, owner, model, paint: 0xc8482e, keeper: Keeper::Player, at, yaw, motion: Motion::Free });
+                for (seed, entity) in (11..).zip(crew) {
+                    send.person.write(MakePerson { entity, owner, role: Role::Civilian, seed, at, yaw });
+                }
+                play.made.push(entity);
+                play.made.extend(crew);
+            } else if let Some((car, crew)) = play.made.split_first() {
+                let sits = |who: Entity| w.people.iter().any(|p| p.id == who && p.seated.is_some());
+                let left: Vec<(u8, Entity)> = (0..).zip(crew.iter().copied()).filter(|c| !sits(c.1)).collect();
+                if t < 1.0 {
+                    send.get_in.write_batch(left.iter().map(|&(seat, who)| GetIn { who, car: *car, seat, force: false }));
+                } else {
+                    // There are not four seats in every boat.
+                    play.say(now, format!("{} with {} aboard", word(1), crew.len() - left.len()));
+                    left.iter().for_each(|c| commands.entity(c.1).try_despawn());
+                    done = Some(left.len() < crew.len());
+                }
+            }
+        }
+        "side" => {
+            play.side = (word(1) != "off").then(|| (number(1, 90.0).to_radians(), number(2, 2.6)));
+            done = Some(true);
+        }
         "hour" => {
             send.sky.write(SkyOrder { hour: Some(number(1, 12.0)), weather: None, seconds: 0.0 });
             done = Some(true);
@@ -1310,8 +1463,12 @@ fn act(
             }
         }
         other => {
-            println!("play: no command '{other}'");
-            done = Some(false);
+            let mut told = std::mem::take(&mut play.told);
+            done = told.go(play, &w, (&mut look.tale, &mut send, &mut hands), &line, first).unwrap_or_else(|| {
+                println!("play: no command '{other}'");
+                Some(false)
+            });
+            play.told = told;
         }
     }
     if play.guard && w.prompt.text.contains("BREAK FREE") && play.shake() {
@@ -1368,6 +1525,21 @@ fn finish(play: &mut Play, send: &mut Send) {
     );
     let good = play.failed.is_empty() && errors.is_empty();
     send.exit.write(if good { AppExit::Success } else { AppExit::error() });
+}
+
+/// `side`: the picture is of the people in the script's boat, not of the player.
+fn look_aside(play: Res<Play>, riders: Query<&Rider>, boats: Query<&Body>, mut game: ResMut<Game>, mut view: ResMut<View>) {
+    let (Some((from, near)), Some((boat, crew))) = (play.side, play.made.split_first()) else { return };
+    let hips: Vec<Vec3> = crew.iter().filter_map(|e| riders.get(*e).ok()).map(|r| r.hip).collect();
+    let (Ok(boat), false) = (boats.get(*boat), hips.is_empty()) else { return };
+    let middle = hips.iter().sum::<Vec3>() / hips.len() as f32;
+    let wide = hips.iter().map(|h| h.distance(middle)).fold(0.0, f32::max);
+    let yaw = boat.yaw + from;
+    let out = Vec3::new(yaw.sin(), 0.2, yaw.cos()).normalize();
+    let middle = middle + Vec3::Y * 0.25;
+    game.eye.place = middle + out * (near + 1.1 * wide);
+    (game.eye.yaw, game.eye.pitch) = ((-out.x).atan2(-out.z), out.y.asin());
+    *view = View { eye: game.eye.place, forward: -out };
 }
 
 /// Writes down what the systems tell each other about the player.
@@ -1465,6 +1637,7 @@ impl Plugin for PlayPlugin {
         });
         // The clock never steps more than a tenth of a second.
         let step = FRAME.mul_f32(self.haste.clamp(0.5, 3.0));
+        let (laps, drawing) = (Laps::new(), Laps::new());
         app.insert_resource(TimeUpdateStrategy::ManualDuration(step))
             .insert_resource(Play {
                 steps: script.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(String::from).collect(),
@@ -1511,13 +1684,40 @@ impl Plugin for PlayPlugin {
                 failed: Vec::new(),
                 heard: Vec::new(),
                 fast: None,
+                made: Vec::new(),
+                side: None,
+                prowl: prowl::Prowl::default(),
+                told: story::Told::default(),
+                since: 0.0,
             })
+            .insert_resource(laps)
+            .insert_resource(Drawing(drawing.clone()))
             .add_plugins((PacePlugin, WatchPlugin))
-            .add_systems(First, act)
-            .add_systems(Last, listen);
+            .add_systems(First, (begin_laps, act).chain())
+            .add_systems(
+                Update,
+                (
+                    look_aside.after(Between::Drive).before(Phase::Contact).run_if(resource_exists::<Game>),
+                    lap("input").after(Phase::Input).before(Between::Begin),
+                    lap("think").after(Phase::Think).before(Between::Answer),
+                    lap("answer").after(Between::Answer).before(Phase::Move),
+                    lap("move").after(Phase::Move).before(Between::Drive),
+                    lap("drive").after(Between::Drive).before(Phase::Contact),
+                    lap("react").after(Phase::React).before(Phase::Show),
+                    lap("show").after(Phase::Show),
+                ),
+            )
+            .add_systems(Last, (lap("rest"), listen).chain());
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             let there = resource_exists::<RenderDevice>;
-            render.add_systems(Render, smoke::wait_for_gpu.after(RenderSystems::Render).run_if(there));
+            render.insert_resource(drawing).add_systems(
+                Render,
+                (
+                    begin_laps.in_set(RenderSystems::ExtractCommands),
+                    lap("prepare").after(RenderSystems::PrepareBindGroups).before(RenderSystems::Render),
+                    (lap("draw"), smoke::wait_for_gpu.run_if(there), lap("gpu")).chain().after(RenderSystems::Render),
+                ),
+            );
         }
     }
 }

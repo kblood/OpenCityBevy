@@ -1,5 +1,5 @@
 //! A list of things to buy: choose, confirm, done. Each purchase needs its own two presses, so holding or hammering the button
-//! never buys twice by accident.
+//! never buys twice by accident. What costs nothing and does no harm needs one.
 
 use crate::money::dollars;
 
@@ -12,6 +12,8 @@ pub struct Row {
     pub price: i64,
     /// The shop pays the player.
     pub payout: bool,
+    /// Done at the first press.
+    pub easy: bool,
     /// Shown while the row is chosen.
     pub note: String,
     pub refusal: Option<String>,
@@ -23,6 +25,9 @@ impl Row {
     pub fn note(mut self, note: impl Into<String>) -> Row {
         self.note = note.into();
         self
+    }
+    pub fn easy(self) -> Row {
+        Row { easy: true, ..self }
     }
     pub fn refused(mut self, why: Option<impl Into<String>>) -> Row {
         self.refusal = why.map(Into::into);
@@ -95,9 +100,11 @@ impl Dialog {
     }
 
     pub fn step(&mut self, by: i32) -> Answer {
-        if self.confirming || by == 0 {
+        if by == 0 {
             return Answer::Nothing;
         }
+        // Going elsewhere is a no.
+        self.confirming = false;
         self.index = (self.index as i32 + by).rem_euclid(self.rows.len() as i32) as usize;
         self.message.clear();
         Answer::Moved
@@ -114,7 +121,7 @@ impl Dialog {
             return Answer::Refused;
         }
         self.message.clear();
-        self.confirming = !self.confirming;
+        self.confirming = !self.confirming && !row.easy;
         if self.confirming { Answer::Confirm } else { Answer::Buy(row.id.clone()) }
     }
 
@@ -135,7 +142,7 @@ impl Dialog {
         let row = &self.rows[self.index];
         if self.confirming {
             let price = if row.price > 0 { format!(" for {}", dollars(row.price)) } else { String::new() };
-            return format!("{}{price}?", row.label);
+            return format!("{}{price}? Press again", row.label);
         }
         if self.message.is_empty() { row.refusal.clone().unwrap_or(row.note.clone()) } else { self.message.clone() }
     }

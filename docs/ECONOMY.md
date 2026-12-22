@@ -51,6 +51,8 @@ in play. Everything in the second is a constant in `crates/oc-economy`; the test
   within 150 seconds saves the money; otherwise half to all of it is gone.
 * A home has a bed (full health, then the save slots) and, but for the tower, a garage that opens only for its owner. Sleeping does
   not move the clock, or it would be a way to earn.
+* The hint at a counter says what the business costs, or how much money waits there. Buying asks once more; his own money, his bed
+  and his lift do not.
 * A robbed keeper recovers in a minute; the till needs 25 minutes to fill again (guns 40, bank 50), evenly.
 * A stolen car that has been in a garage still has no papers.
 * The broker at the quay sells boats, which lie at a free berth at once, and aircraft, which stand at the airfield. A wreck, or one

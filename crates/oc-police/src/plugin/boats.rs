@@ -45,6 +45,9 @@ const BESIDE: (f32, f32, f32) = (8.0, 7.0, 15.0);
 const REACH: f32 = 6.0;
 const SLOW: f32 = 3.5;
 const HAUL: f64 = 1.5;
+/// From the cuffs to the seat in the wheelhouse.
+const LIFT: f64 = 0.5;
+const BENCH: u8 = 1;
 /// Somebody farther inland is no longer theirs.
 const INLAND: f32 = 70.0;
 
@@ -99,7 +102,7 @@ impl Launch {
 }
 
 /// Down at the water: in it, on a boat, on a pontoon or on the beach.
-fn at_sea(at: Vec3) -> bool {
+pub(super) fn at_sea(at: Vec3) -> bool {
     at.x > QUAY && at.y < SEA / 2.0
 }
 
@@ -202,6 +205,10 @@ pub fn boats(
         }
         if boat.task == Task::Adrift {
             continue;
+        }
+        let caught = p.busted.is_some_and(|t| now - t > LIFT) && p.arrest.is_some_and(|a| boat.crew.contains(&a.by) && sits(a.by));
+        if caught && mark.car.is_none() {
+            out.get_in.write(GetIn { who: mark.who, car: me, seat: BENCH, force: false });
         }
         boat.task = if lead.is_some() { Task::Hunt } else { Task::Leave };
         out_there += usize::from(boat.hunts());

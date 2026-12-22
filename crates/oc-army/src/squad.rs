@@ -195,9 +195,15 @@ const UP: f64 = 3.2;
 const DOWN: f64 = 1.7;
 /// Suppressing fire lasts this long after the last look at the enemy.
 const PIN: f32 = 6.0;
-const FAR: f32 = 85.0;
+pub const FAR: f32 = 85.0;
+/// Those who go round shoot from here on.
+pub const CLOSE: f32 = 22.0;
 
 impl Soldier {
+    /// Up again as soon as they are in their place.
+    pub fn ready(&mut self, now: f64) {
+        (self.up_since, self.down_until) = (None, now);
+    }
     pub fn step(&mut self, s: &Sense) -> (Move, Fire) {
         self.sees_since = if s.sees { self.sees_since.or(Some(s.now)) } else { None };
         let aimed = self.sees_since.is_some_and(|t| s.now - t > AIM_TIME);
@@ -221,7 +227,7 @@ impl Soldier {
         };
         if let Job::Flank(spot) = s.job {
             // Only at close range do they shoot on the move.
-            let fire = if s.sees && s.distance < 22.0 { shot(0.7) } else { Fire::No };
+            let fire = if s.sees && s.distance < CLOSE { shot(0.7) } else { Fire::No };
             return (if s.distance < KEEP * 0.7 { Move::Back } else { Move::To(spot) }, fire);
         }
         if s.distance < KEEP * 0.5 && s.sees {
