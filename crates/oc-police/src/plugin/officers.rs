@@ -13,7 +13,7 @@ use crate::{
     yaw_of,
 };
 use bevy::prelude::*;
-use oc_city::collide::World as Solids;
+use oc_city::collide::{QUAY, World as Solids};
 use oc_contract::{
     Act, Action, Attack, Body, Clock, Dead, Focus, GetIn, GetOut, GiveWeapon, Owner, Player, Pressed, Prompt, Release, Role, Seated,
     Setback, Teleport, Town, View, Walk,
@@ -134,7 +134,8 @@ fn suspect(p: &Police, cop: &Cop, now: f64) -> Option<Target> {
         who: mark.who,
         at: mark.at,
         velocity: mark.velocity,
-        car: mark.car.and_then(|c| p.car(c)).map(|c| c.plan),
+        // A boat or an aircraft is no car, but one has to get out of it as well.
+        car: mark.car.map(|c| p.car(c).map_or(Plan { at: flat(mark.at), yaw: 0.0, half: Vec2::splat(1.2) }, |c| c.plan)),
         sees: cop.eye.sees,
         armed: mark.armed,
         aiming: mark.aiming,
@@ -337,6 +338,9 @@ fn engage(
         let q = c.local(at);
         (q.abs() - c.half).max(Vec2::ZERO).length() + 0.35
     });
+    // Nobody reaches somebody in the air or on a roof.
+    let up = t.at.y - body.at.y;
+    let distance = if up.abs() > 3.0 { distance.hypot(up) } else { distance };
     let speed = t.velocity.length();
     let sees = t.sees && distance <= officer::SIGHT + 15.0;
     let sense = Sense {
@@ -398,6 +402,8 @@ fn engage(
     let hidden = plan.cover.then(|| cover(p, solids, body.at, at, t)).flatten();
     let goal = match plan.close_to {
         _ if hidden.is_some() => hidden,
+        // Nobody swims after them: along the shore.
+        Some(_) if crate::over_water(there) => Some(Vec2::new(there.x.min(QUAY - 2.0), there.y)).filter(|q| !crate::over_water(*q)),
         None => None,
         Some(_) if plan.drawn && sees && !sense.clear_shot && !t.gave_up => {
             // Round whoever is in the way.
