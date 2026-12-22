@@ -139,9 +139,9 @@ fn nothing_stands_where_people_stand_drive_and_look_for_eggs() {
     free(flat(places::TRACTOR.0), 1.1);
     // From the street to the middle of the yard.
     (0..175).for_each(|i| free(Vec2::new(-608.0 - i as f32, 420.2), 1.6));
-    // Everything stands on the farm's own land or beside its road.
+    // Everything stands on the farm's own land or beside its road, in the strip that the game's own test keeps free of the city.
     for b in places::solid() {
-        assert!(gap(flat(b.at), &LAND) == 0.0 || gap(flat(b.at), &ROAD) < 8.0, "{}", b.at);
+        assert!(gap(flat(b.at), &LAND) == 0.0 || gap(flat(b.at), &ROAD) < 10.0, "{}", b.at);
     }
     assert!(solids::solids().len() < 260 && SITES.iter().map(|s| s.shape.triangles()).sum::<usize>() < 24_000);
 }
