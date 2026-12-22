@@ -21,11 +21,11 @@
         "Remy: What's the answer?",
         "Mina: A bedspring and a hose clamp. An aeroplane is only a lorry with ambitions.",
         "Mina: Not a new spring. One that somebody has slept badly on. They're harder.",
-        "Mina: The Sawgrass Motel throws out its beds. The clamp you'll find at Brindle Fuel."
+        "Mina: The Ledger Motor Inn throws out its beds. The clamp you'll find at Brindle Fuel."
       ] },
     { "goal": "enter", "car": "truck", "text": "Take Mina's pickup." },
     { "goal": "take", "thing": "a bedspring", "at": [-90.0, -178.0], "seconds": 5.0, "radius": 2.6,
-      "text": "Take a spring from the old beds beside the Sawgrass Motel.",
+      "text": "Take a spring from the old beds beside the Ledger Motor Inn.",
       "says": [
         "Mina: You have me on the radio! Don't take a quiet one! It should complain!",
         "Remy: They all complain, Mina. It's a motel."

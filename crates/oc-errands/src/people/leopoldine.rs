@@ -33,7 +33,7 @@ pub static LEOPOLDINE: Person = Person {
     knows: &[
         ("pell", "Pell Marchetti, at the paper. She rings every winter to ask how I am. I know perfectly well what she means."),
         ("mina", "The best ear for an engine belongs to Mina Takko, at the airfield. She has never been up in one. Ask her why."),
-        ("dolores", "I once overshot the Sawgrass Motel by a mile. Dolores Finch still charged me for the night. A great woman."),
+        ("dolores", "I once overshot the Ledger Motor Inn by a mile. Dolores Finch still charged me for the night. A great woman."),
     ],
     quests: &[
         Quest {
