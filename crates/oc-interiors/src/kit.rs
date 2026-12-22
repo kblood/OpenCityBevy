@@ -320,8 +320,8 @@ impl Kit<'_> {
     }
     /// A carpet: two colours, flat on the floor and under the feet's shadows.
     pub fn rug(&mut self, s: Spot, w: f32, t: f32, colour: u32, edge: u32) {
-        self.part(s, [-w, w], [0.0, 0.016], [-t, t], (edge, Skin::Plain), TOP);
-        self.part(s, [-w + 0.15, w - 0.15], [0.0, 0.021], [-t + 0.15, t - 0.15], (colour, Skin::Plain), TOP);
+        self.part(s, [-w, w], [0.0, 0.0125], [-t, t], (edge, Skin::Plain), TOP);
+        self.part(s, [-w + 0.15, w - 0.15], [0.0, 0.015], [-t + 0.15, t - 0.15], (colour, Skin::Plain), TOP);
     }
 
     // ---- trades -----------------------------------------------------------------------------------------------------------------

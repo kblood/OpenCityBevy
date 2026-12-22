@@ -163,7 +163,7 @@ impl Plan {
 }
 
 const FLOOR: f32 = oc_city::export::CURB;
-/// Where the shops off the plazas have their paving.
+/// Where the shops off the plazas, the flats and the towers have their paving.
 const PAVED: f32 = 0.172;
 
 const FUEL: Plan = Plan { kind: Kind::Fuel, x: [-22.87, -3.12], z: [-19.88, -6.01], floor: PAVED, doors: &[[-9.75, -7.25]] };
@@ -173,8 +173,8 @@ const ANCHOR: Plan =
 const LAUNDRY: Plan = Plan { kind: Kind::Laundry, x: [-11.84, -3.7], z: [-7.83, 9.99], floor: PAVED, doors: &[[-8.05, -6.15]] };
 const PHARMACY: Plan = Plan { kind: Kind::Pharmacy, x: [-3.5, 4.7], z: [-7.83, 9.99], floor: PAVED, doors: &[[0.35, 2.25]] };
 const MOTEL: Plan = Plan { kind: Kind::Motel, x: [-27.88, -14.13], z: [9.12, 18.37], floor: PAVED, doors: &[[-21.75, -19.85]] };
-const FLATS: Plan = Plan { kind: Kind::Flats, x: [-5.875, 5.875], z: [-5.87, 2.0], floor: 0.18, doors: &[[-1.22, 1.22]] };
-const TOWER: Plan = Plan { kind: Kind::Tower, x: [-13.85, 9.85], z: [10.15, 24.0], floor: 0.18, doors: &[[-3.12, -0.68]] };
+const FLATS: Plan = Plan { kind: Kind::Flats, x: [-5.875, 5.875], z: [-5.87, 2.0], floor: PAVED, doors: &[[-1.22, 1.22]] };
+const TOWER: Plan = Plan { kind: Kind::Tower, x: [-13.85, 9.85], z: [10.15, 24.0], floor: PAVED, doors: &[[-3.12, -0.68]] };
 
 const STATIONS: [(&str, Lot); 12] = [
     ("corner-1", (-494.13, -562.9, -1.0)),
