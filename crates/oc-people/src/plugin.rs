@@ -378,21 +378,31 @@ fn sync(people: &mut People, around: &Around, mine: &mut Query<OnMine>, commands
         }
     }
     for (id, remove) in lost {
-        people.crowd.remove(id);
+        let sat = people.crowd.remove(id).is_some_and(|m| m.orders.seat.is_some());
         if remove {
             commands.entity(entity(id)).try_despawn();
         } else {
             commands.entity(entity(id)).try_remove::<(Mine, Pastime)>();
+            if sat {
+                // Off the bench: nobody else would let them move again.
+                commands.entity(entity(id)).try_insert(Motion::Free);
+            }
         }
     }
 
     let People { joining, crowd, .. } = people;
-    joining.retain(|j| {
+    joining.retain_mut(|j| {
         let id = j.who.to_bits();
+        let folk = around.folk.get(j.who);
+        if now - j.since > PATIENCE && around.ours(j.who) && folk.as_ref().is_ok_and(|f| f.4 && !f.3) {
+            // No room at the doors, or the car still rolled: they try again, or they would sit there for ever.
+            j.since = now;
+            commands.write_message(GetOut { who: j.who, dive: false });
+        }
         if crowd.has(id) || j.who == hero || now - j.since > PATIENCE {
             return false;
         }
-        let Ok((_, body, person, dead, seated, _)) = around.folk.get(j.who) else { return true };
+        let Ok((_, body, person, dead, seated, _)) = folk else { return true };
         if !matches!(person.role, Role::Civilian | Role::Criminal) || dead {
             return false;
         }
@@ -796,7 +806,12 @@ mod tests {
         app.configure_sets(Update, (Phase::Think, Phase::Move, Phase::Contact, Phase::React).chain());
         app.add_message::<MakePerson>().add_message::<Release>().add_message::<Attack>().add_message::<Crime>().add_message::<Pay>();
         app.add_message::<Say>().add_message::<GiveWeapon>().add_message::<PlaySound>().add_message::<GotIn>().add_message::<Struck>();
-        app.add_message::<Hurt>().add_message::<Died>().add_message::<Alarm>().add_message::<Fired>().add_message::<Crash>();
+        app.add_message::<GetOut>()
+            .add_message::<Hurt>()
+            .add_message::<Died>()
+            .add_message::<Alarm>()
+            .add_message::<Fired>()
+            .add_message::<Crash>();
         app.init_resource::<Clock>().init_resource::<Blips>().init_resource::<Prompt>().init_resource::<Pressed>().init_resource::<Held>();
         app.world_mut().resource_mut::<Clock>().hour = 12.0;
         app.add_plugins(PeoplePlugin);
@@ -843,6 +858,41 @@ mod tests {
         (0..3).for_each(|_| app.update());
         assert!(!app.world().resource::<People>().crowd.has(taken.to_bits()));
         assert!(app.world().get::<Body>(taken).is_some() && app.world().get::<Mine>(taken).is_none());
+    }
+
+    #[test]
+    fn whoever_is_taken_from_a_bench_can_move_again() {
+        let (mut app, _) = game();
+        (0..60).for_each(|_| app.update());
+        let who = ours(&mut app)[0];
+        let at = flat(app.world().get::<Body>(who).unwrap().at);
+        app.world_mut().entity_mut(who).insert(Motion::Guided);
+        let mut people = app.world_mut().resource_mut::<People>();
+        people.crowd.get_mut(who.to_bits()).unwrap().orders.seat = Some(crate::mind::Seat { at, yaw: 0.0, up: at });
+        app.world_mut().write_message(Release { entity: who, to: "police" });
+        (0..3).for_each(|_| app.update());
+        assert!(app.world().get::<Mine>(who).is_none());
+        assert_eq!(*app.world().get::<Motion>(who).unwrap(), Motion::Free);
+    }
+
+    #[test]
+    fn one_who_cannot_get_out_yet_is_not_forgotten_in_the_car() {
+        let (mut app, _) = game();
+        let car = app.world_mut().spawn_empty().id();
+        let body = Body { at: Vec3::new(60.0, 0.0, 8.5), ..default() };
+        let person = Person { role: Role::Civilian, seed: 3 };
+        let sits = (body, person, Owner(PEOPLE), Motion::Free, Walk::default(), Act::Sit, Seated { car, seat: 0 });
+        let who = app.world_mut().spawn(sits).id();
+        app.world_mut().write_message(Release { entity: who, to: PEOPLE });
+        let mut asked = 0;
+        for _ in 0..360 {
+            app.update();
+            asked += app.world().resource::<Messages<GetOut>>().iter_current_update_messages().count();
+        }
+        assert!(asked >= 2 && app.world().get::<Mine>(who).is_none(), "{asked}");
+        app.world_mut().entity_mut(who).remove::<Seated>();
+        (0..5).for_each(|_| app.update());
+        assert!(app.world().get::<Mine>(who).is_some());
     }
 
     /// Whoever shoots, aims or drives it: the player does nothing at all here.

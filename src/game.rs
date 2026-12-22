@@ -13,7 +13,7 @@ use crate::{
 };
 use bevy::prelude::*;
 use oc_combat::wants::CoverView;
-use oc_contract::{Clock, Focus, Notice, Pressed, Teleport, Town};
+use oc_contract::{Clock, Focus, Notice, OffRoad, Pressed, Teleport, Town};
 use oc_sky::wants::SkyOrder;
 use std::{
     path::{Path, PathBuf},
@@ -435,6 +435,7 @@ fn switches(
     pressed: Res<Pressed>,
     game: Res<Game>,
     clock: Res<Clock>,
+    crafts: Query<&OffRoad>,
     mut sky: MessageWriter<SkyOrder>,
     mut notice: MessageWriter<Notice>,
     mut teleport: MessageWriter<Teleport>,
@@ -450,8 +451,10 @@ fn switches(
     if keys.just_pressed(KeyCode::KeyU) {
         let p = game.focus();
         if let Some((at, yaw)) = game.nearest_lane(Vec2::new(p.x, p.z)) {
+            // No boat is put on a street: its skipper goes there alone.
+            let boat = |car: &Entity| crafts.get(*car).is_ok_and(|kind| *kind == OffRoad::Boat);
             teleport.write(Teleport {
-                who: game.at_wheel.filter(|_| game.ride.is_none()).unwrap_or(game.me),
+                who: game.at_wheel.filter(|car| game.ride.is_none() && !boat(car)).unwrap_or(game.me),
                 at: Vec3::new(at.x, 0.0, at.y),
                 yaw,
             });
@@ -499,5 +502,31 @@ impl Plugin for GamePlugin {
             )
                 .run_if(resource_exists::<Game>),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::ecs::system::RunSystemOnce;
+
+    #[test]
+    fn the_key_back_to_the_street_leaves_a_boat_where_it_is() {
+        let mut app = App::new();
+        app.add_message::<SkyOrder>().add_message::<Notice>().add_message::<Teleport>();
+        app.init_resource::<ButtonInput<KeyCode>>().init_resource::<Pressed>().init_resource::<Clock>();
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyU);
+        let [me, car, boat] = [(); 3].map(|()| app.world_mut().spawn_empty().id());
+        app.world_mut().entity_mut(boat).insert(OffRoad::Boat);
+        let mut game = Game::new(Arc::default());
+        (game.ready, game.me) = (true, me);
+        game.places.parking.push((Vec2::ZERO, Vec2::new(0.0, 50.0)));
+        app.insert_resource(game);
+        for (at_wheel, goes) in [(None, me), (Some(car), car), (Some(boat), me)] {
+            app.world_mut().resource_mut::<Game>().at_wheel = at_wheel;
+            app.world_mut().run_system_once(switches).unwrap();
+            let sent: Vec<Entity> = app.world_mut().resource_mut::<Messages<Teleport>>().drain().map(|t| t.who).collect();
+            assert_eq!(sent, [goes]);
+        }
     }
 }
