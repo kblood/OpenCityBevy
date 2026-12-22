@@ -73,7 +73,12 @@ fn app(chain: bool, systems: usize, entities: usize) -> App {
 }
 
 fn main() {
-    println!("Entity {}, Transform {}, GlobalTransform {} bytes", size_of::<Entity>(), size_of::<Transform>(), size_of::<GlobalTransform>());
+    println!(
+        "Entity {}, Transform {}, GlobalTransform {} bytes",
+        size_of::<Entity>(),
+        size_of::<Transform>(),
+        size_of::<GlobalTransform>()
+    );
     let start = HELD.load(Relaxed);
     let empty = frame(&mut app(false, 0, 0));
     let mut full = app(false, 64, 0);
@@ -84,7 +89,11 @@ fn main() {
         full.update();
     }
     println!("allocations per frame: {}", (CALLS.load(Relaxed) - calls) / 100);
-    println!("empty frame {empty:.0} ns; one idle system {:.1} ns; with a run condition {:.1} ns", (many - empty) / 64.0, (frame(&mut app(true, 64, 0)) - empty) / 64.0);
+    println!(
+        "empty frame {empty:.0} ns; one idle system {:.1} ns; with a run condition {:.1} ns",
+        (many - empty) / 64.0,
+        (frame(&mut app(true, 64, 0)) - empty) / 64.0
+    );
 
     let base = frame(&mut app(false, 0, 4000));
     let mut a = app(false, 0, 4000);
@@ -106,7 +115,11 @@ fn main() {
     a.add_systems(Update, |cars: Query<(Entity, Has<Marked>), With<Speed>>, mut commands: Commands| {
         for (e, marked) in cars.iter().take(100) {
             let mut e = commands.entity(e);
-            if marked { e.remove::<Marked>() } else { e.insert(Marked) };
+            if marked {
+                e.remove::<Marked>()
+            } else {
+                e.insert(Marked)
+            };
         }
     });
     println!("adding or removing a component: {:.0} ns", (frame(&mut a) - base) / 100.0);

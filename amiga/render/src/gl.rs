@@ -174,7 +174,12 @@ impl Scene {
             let map = if extra { s.shop } else { s.texture };
             if skin != WHITE || s.texture == NONE {
                 let scale = if skin == WHITE { (0, 0) } else { (city.textures[map as usize].u_scale, city.textures[map as usize].v_scale) };
-                let sides = [(WEST, (s.x0, s.z0), (s.x0, s.z1)), (EAST, (s.x1, s.z1), (s.x1, s.z0)), (NORTH, (s.x1, s.z0), (s.x0, s.z0)), (SOUTH, (s.x0, s.z1), (s.x1, s.z1))];
+                let sides = [
+                    (WEST, (s.x0, s.z0), (s.x0, s.z1)),
+                    (EAST, (s.x1, s.z1), (s.x1, s.z0)),
+                    (NORTH, (s.x1, s.z0), (s.x0, s.z0)),
+                    (SOUTH, (s.x0, s.z1), (s.x1, s.z1)),
+                ];
                 for (i, (bit, p, q)) in sides.into_iter().enumerate() {
                     if s.faces & bit == 0 {
                         continue;
@@ -223,7 +228,17 @@ impl Scene {
         let mut haze = [0; 3];
         haze.copy_from_slice(&look.palette[look.sky[0] as usize * 3..][..3]);
         let skins = b.skins.len() as u32;
-        Scene { ground, solid, movers, materials, haze, near: Vec::new(), skins, texture_bytes: skins * TEXTURE_BYTES as u32 * 2, vertices: b.all.len() as u32 }
+        Scene {
+            ground,
+            solid,
+            movers,
+            materials,
+            haze,
+            near: Vec::new(),
+            skins,
+            texture_bytes: skins * TEXTURE_BYTES as u32 * 2,
+            vertices: b.all.len() as u32,
+        }
     }
 
     /// One picture. The front half has already found the movers; chunks are found the same way.

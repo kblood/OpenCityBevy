@@ -64,7 +64,13 @@ pub static MODELS: [Model; KINDS as usize] = [
     Model {
         hulls: &[
             Hull { y0: 50, y1: 235, bottom: [-225, -560, 225, 560], top: [-218, -545, 218, 530], materials: [OWN; 5] },
-            Hull { y0: 235, y1: 375, bottom: [-205, -400, 205, 260], top: [-165, -310, 165, 100], materials: [GLASS, GLASS, GLASS, GLASS, OWN] },
+            Hull {
+                y0: 235,
+                y1: 375,
+                bottom: [-205, -400, 205, 260],
+                top: [-165, -310, 165, 100],
+                materials: [GLASS, GLASS, GLASS, GLASS, OWN],
+            },
         ],
         patches: &[
             wheel(0, -345),

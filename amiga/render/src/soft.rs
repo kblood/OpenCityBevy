@@ -116,7 +116,8 @@ impl Soft {
         let pz = dz.map(|d| V3 { x: mul_dir(d, v.right.z), y: mul_dir(d, v.up.z), z: mul_dir(d, v.ahead.z) });
         let py = dy.map(|d| (mul_dir(d, v.up.y), mul_dir(d, v.ahead.y)));
         self.work.multiplies += 16;
-        let corner = |x: usize, z: usize, y: usize| V3 { x: px[x].x + pz[z].x, y: px[x].y + pz[z].y + py[y].0, z: px[x].z + pz[z].z + py[y].1 };
+        let corner =
+            |x: usize, z: usize, y: usize| V3 { x: px[x].x + pz[z].x, y: px[x].y + pz[z].y + py[y].0, z: px[x].z + pz[z].z + py[y].1 };
         if self.hidden(f, |i| corner(i & 1, (i >> 1) & 1, i >> 2)) {
             self.work.hidden += 1;
             return;
@@ -145,14 +146,8 @@ impl Soft {
                 });
                 continue;
             }
-            let wall = |texture: u8, foot: Fx| Wall {
-                across_x,
-                away,
-                along,
-                up: e.y - foot,
-                texture: &f.city.textures[texture as usize],
-                shades,
-            };
+            let wall =
+                |texture: u8, foot: Fx| Wall { across_x, away, along, up: e.y - foot, texture: &f.city.textures[texture as usize], shades };
             if s.shop == NONE || s.y1 - s.y0 <= SHOP {
                 let w = wall(if s.shop == NONE { s.texture } else { s.shop }, s.y0);
                 self.polygon(f, &[a.0, b.0, b.1, a.1], |soft, f, y0, y1| soft.wall(f, y0, y1, &w));
@@ -194,7 +189,9 @@ impl Soft {
         };
         let r = model.radius;
         self.work.multiplies += 64;
-        if self.hidden(f, |i| place(if i & 1 == 0 { -r } else { r }, if i & 4 == 0 { 0 } else { model.height }, if i & 2 == 0 { -r } else { r })) {
+        if self.hidden(f, |i| {
+            place(if i & 1 == 0 { -r } else { r }, if i & 4 == 0 { 0 } else { model.height }, if i & 2 == 0 { -r } else { r })
+        }) {
             self.work.hidden += 1;
             return;
         }
@@ -308,7 +305,11 @@ impl Soft {
         };
         let code = |p: &V3| {
             let (wide, high) = (mul(p.z, sx), mul(p.z, sy));
-            (p.z < NEAR) as u8 | ((p.x < -wide) as u8) << 1 | ((p.x > wide) as u8) << 2 | ((p.y < -high) as u8) << 3 | ((p.y > high) as u8) << 4
+            (p.z < NEAR) as u8
+                | ((p.x < -wide) as u8) << 1
+                | ((p.x > wide) as u8) << 2
+                | ((p.y < -high) as u8) << 3
+                | ((p.y > high) as u8) << 4
         };
         let codes = [code(&corners[0]), code(&corners[1]), code(&corners[2]), code(&corners[3])];
         self.work.multiplies += 10;
@@ -475,7 +476,11 @@ impl Soft {
 
     fn wall(&mut self, f: &Frame, y0: usize, y1: usize, w: &Wall) {
         let v = f.view;
-        let (ahead, up, right) = if w.across_x { ((v.ahead.x, v.ahead.z), (v.up.x, v.up.z), (v.right.x, v.right.z)) } else { ((v.ahead.z, v.ahead.x), (v.up.z, v.up.x), (v.right.z, v.right.x)) };
+        let (ahead, up, right) = if w.across_x {
+            ((v.ahead.x, v.ahead.z), (v.up.x, v.up.z), (v.right.x, v.right.z))
+        } else {
+            ((v.ahead.z, v.ahead.x), (v.up.z, v.up.x), (v.right.z, v.right.x))
+        };
         // How the ray turns from one pixel to the next, 8.24.
         let step = (mul_dir(right.0, v.pixel), mul_dir(right.1, v.pixel));
         let first = -v.width / 2;

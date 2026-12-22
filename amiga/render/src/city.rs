@@ -236,7 +236,8 @@ impl City {
     fn check(&self, materials: usize) -> Result<(), Fault> {
         let m = |i: u8| (i as usize) < materials;
         let t = |i: u8| i == NONE || (i as usize) < self.textures.len();
-        let child = |at: usize, c: i16| if c < 0 { (!c as usize) < self.leaves.len() } else { c as usize > at && (c as usize) < self.nodes.len() };
+        let child =
+            |at: usize, c: i16| if c < 0 { (!c as usize) < self.leaves.len() } else { c as usize > at && (c as usize) < self.nodes.len() };
         let good = self.solids.iter().all(|s| m(s.wall) && m(s.roof) && t(s.texture) && t(s.shop))
             && self.objects.iter().all(|o| o.first as usize + o.count as usize <= self.solids.len())
             && self.leaves.iter().all(|&l| l == NO_OBJECT || (l as usize) < self.objects.len())

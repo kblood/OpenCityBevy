@@ -119,7 +119,8 @@ impl Gl for Counter {
                 continue;
             }
             let (w, h) = self.size;
-            let s: Vec<[f64; 3]> = poly.iter().map(|p| [(p[0] / p[3] + 1.0) * w / 2.0, (1.0 - p[1] / p[3]) * h / 2.0, 1.0 / p[3]]).collect();
+            let s: Vec<[f64; 3]> =
+                poly.iter().map(|p| [(p[0] / p[3] + 1.0) * w / 2.0, (1.0 - p[1] / p[3]) * h / 2.0, 1.0 / p[3]]).collect();
             // Screen y runs down, so what faces us turns the other way here.
             let area = (0..s.len()).map(|i| (s[i], s[(i + 1) % s.len()])).map(|(a, b)| a[0] * b[1] - a[1] * b[0]).sum::<f64>() / -2.0;
             if area <= 0.0 {
@@ -201,7 +202,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     let city = City::read(&fs::read(file)?).map_err(|e| format!("{e:?}"))?;
     let (r, sines) = (Reciprocals::default(), Sines::default());
     let mut front = Front::default();
-    println!("| view | size | nodes | things | hidden | cars, people | faces | clipped | triangles | rows | runs | 16-pixel pieces | textured | flat | sky | multiplies | reciprocals | PC ms |");
+    println!(
+        "| view | size | nodes | things | hidden | cars, people | faces | clipped | triangles | rows | runs | 16-pixel pieces | textured | flat | sky | multiplies | reciprocals | PC ms |"
+    );
     println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
     let (mut second, mut third) = (Vec::new(), Vec::new());
     for (width, height) in [(320, 240), (640, 480)] {
@@ -221,7 +224,22 @@ fn main() -> Result<(), Box<dyn Error>> {
             let w = soft.work;
             println!(
                 "| {} | {width}x{height} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {best:.2} |",
-                shot.name, w.nodes, w.objects, w.hidden, w.movers, w.faces, w.clipped, w.triangles, w.rows, w.runs, w.pieces, w.textured, w.flat, w.sky, w.multiplies, w.reciprocals
+                shot.name,
+                w.nodes,
+                w.objects,
+                w.hidden,
+                w.movers,
+                w.faces,
+                w.clipped,
+                w.triangles,
+                w.rows,
+                w.runs,
+                w.pieces,
+                w.textured,
+                w.flat,
+                w.sky,
+                w.multiplies,
+                w.reciprocals
             );
             if w.textured + w.flat + w.sky != (width * height) as u32 {
                 println!("  !! {} pixels written", w.textured + w.flat + w.sky);
@@ -231,7 +249,11 @@ fn main() -> Result<(), Box<dyn Error>> {
                 soft.draw(&city, &view, &front, &r, &sines);
             });
             let look = &city.looks[shot.night as usize];
-            let mut png = png::Encoder::new(BufWriter::new(fs::File::create(Path::new(folder).join(format!("{}-{width}.png", shot.name)))?), width as u32, height as u32);
+            let mut png = png::Encoder::new(
+                BufWriter::new(fs::File::create(Path::new(folder).join(format!("{}-{width}.png", shot.name)))?),
+                width as u32,
+                height as u32,
+            );
             png.set_color(png::ColorType::Indexed);
             png.set_palette(&look.palette[..]);
             png.write_header()?.write_image_data(&soft.pixels)?;
@@ -249,16 +271,34 @@ fn main() -> Result<(), Box<dyn Error>> {
             let screen = (width * height) as f64;
             second.push(format!(
                 "| {} | {width}x{height} | {} | {} | {} | {} | {} | {:.2} | {:.2} | {:.2} |",
-                shot.name, gl.calls, gl.vertices, gl.seen, gl.away, gl.models, gl.fill / screen, gl.textured / screen, gl.passed / screen
+                shot.name,
+                gl.calls,
+                gl.vertices,
+                gl.seen,
+                gl.away,
+                gl.models,
+                gl.fill / screen,
+                gl.textured / screen,
+                gl.passed / screen
             ));
             if width == 320 && shot.night {
-                println!("GL: {} skins, {} KB of textures, {} vertices, {} KB of vertices", scene.skins, scene.texture_bytes / 1024, scene.vertices, scene.vertices * 24 / 1024);
+                println!(
+                    "GL: {} skins, {} KB of textures, {} vertices, {} KB of vertices",
+                    scene.skins,
+                    scene.texture_bytes / 1024,
+                    scene.vertices,
+                    scene.vertices * 24 / 1024
+                );
             }
         }
     }
-    println!("\n| view | size | GL calls | vertices sent | quads drawn | facing away | models | fill in screens | of it textured | passes depth |\n|---|---|---|---|---|---|---|---|---|---|");
+    println!(
+        "\n| view | size | GL calls | vertices sent | quads drawn | facing away | models | fill in screens | of it textured | passes depth |\n|---|---|---|---|---|---|---|---|---|---|"
+    );
     second.iter().for_each(|l| println!("{l}"));
-    println!("\n| view | size | software: million PC instructions | in KB of code | our side of the 3D library: million | in KB |\n|---|---|---|---|---|---|");
+    println!(
+        "\n| view | size | software: million PC instructions | in KB of code | our side of the 3D library: million | in KB |\n|---|---|---|---|---|---|"
+    );
     third.iter().for_each(|l| println!("{l}"));
     Ok(())
 }

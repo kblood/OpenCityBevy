@@ -117,18 +117,46 @@ fn texture(which: u8) -> Vec<[f32; 2]> {
                     } else if inside {
                         [1.0, glow]
                     } else {
-                        [0.0, if sill { 0.0 } else if head { 0.75 } else { 0.24 + grain }]
+                        [
+                            0.0,
+                            if sill {
+                                0.0
+                            } else if head {
+                                0.75
+                            } else {
+                                0.24 + grain
+                            },
+                        ]
                     }
                 }
                 CURTAIN => {
                     let half = (a * 2.0).fract();
                     let mullion = half < 0.09;
                     let spandrel = b < 0.2;
-                    if mullion { [0.0, 0.35] } else if spandrel { [0.55, 0.5] } else { [1.0, (glow + if a < 0.5 { 0.0 } else { 0.03 }).min(1.0)] }
+                    if mullion {
+                        [0.0, 0.35]
+                    } else if spandrel {
+                        [0.55, 0.5]
+                    } else {
+                        [1.0, (glow + if a < 0.5 { 0.0 } else { 0.03 }).min(1.0)]
+                    }
                 }
                 RIBBON => {
                     let band = (0.34..0.8).contains(&b);
-                    if band && (a * 3.0).fract() > 0.07 { [1.0, glow] } else { [0.0, if band { 0.5 } else if b > 0.95 { 0.55 } else { 0.18 + grain }] }
+                    if band && (a * 3.0).fract() > 0.07 {
+                        [1.0, glow]
+                    } else {
+                        [
+                            0.0,
+                            if band {
+                                0.5
+                            } else if b > 0.95 {
+                                0.55
+                            } else {
+                                0.18 + grain
+                            },
+                        ]
+                    }
                 }
                 SHOPS => {
                     // One storey over the whole height, two bays to a shop.
@@ -150,7 +178,10 @@ fn texture(which: u8) -> Vec<[f32; 2]> {
                     let noise = |cells: usize, salt: usize| {
                         let at = |i: usize, j: usize| panes[(i % cells * 7 + j % cells * 13 + salt) % 64];
                         let (u, v) = (x * cells, y * cells);
-                        let ease = |t: usize| { let t = (t % 128) as f32 / 128.0; t * t * (3.0 - 2.0 * t) };
+                        let ease = |t: usize| {
+                            let t = (t % 128) as f32 / 128.0;
+                            t * t * (3.0 - 2.0 * t)
+                        };
                         let (i, j, s, t) = (u / 128, v / 128, ease(u), ease(v));
                         let low = at(i, j) + (at(i + 1, j) - at(i, j)) * s;
                         low + (at(i, j + 1) + (at(i + 1, j + 1) - at(i, j + 1)) * s - low) * t
@@ -275,7 +306,8 @@ fn is_glass(c: u32) -> bool {
 }
 
 fn buildings(tiles: &[&Tile], materials: &mut Materials) -> Vec<Thing> {
-    let boxes: Vec<(R4, &BoxRow)> = tiles.iter().flat_map(|t| &t.boxes).filter(|b| b.flags & 2 == 0).filter_map(|b| Some((outline(b)?, b))).collect();
+    let boxes: Vec<(R4, &BoxRow)> =
+        tiles.iter().flat_map(|t| &t.boxes).filter(|b| b.flags & 2 == 0).filter_map(|b| Some((outline(b)?, b))).collect();
     let mut roofs: Vec<(R4, f32, u32)> = boxes
         .iter()
         .filter(|(r, b)| {
@@ -387,7 +419,16 @@ fn street(tiles: &[&Tile], things: &mut Vec<Thing>, materials: &mut Materials) {
         let s = t.scale.clamp(0.6, 1.6);
         let leaf = mix(hex(t.crown), [84.0, 118.0, 62.0], 0.35);
         let leaf = materials.get(leaf, true);
-        let block = |half: f32, y0: f32, y1: f32, wall: u8, texture: u8, faces: u8| Block { rect: square(t.x, t.z, half), y0, y1, wall, roof: wall, texture, shop: NONE, faces };
+        let block = |half: f32, y0: f32, y1: f32, wall: u8, texture: u8, faces: u8| Block {
+            rect: square(t.x, t.z, half),
+            y0,
+            y1,
+            wall,
+            roof: wall,
+            texture,
+            shop: NONE,
+            faces,
+        };
         try_add(Thing {
             rect: square(t.x, t.z, 1.7 * s),
             far: 260.0,
@@ -399,8 +440,21 @@ fn street(tiles: &[&Tile], things: &mut Vec<Thing>, materials: &mut Materials) {
         });
     }
     let post = |x: f32, z: f32, high: f32, head: u8, far: f32| {
-        let block = |half: f32, y0: f32, y1: f32, wall: u8, faces: u8| Block { rect: square(x, z, half), y0, y1, wall, roof: wall, texture: NONE, shop: NONE, faces };
-        Thing { rect: square(x, z, 0.25), far, blocks: vec![block(0.0625, 0.0, high, steel, sides), block(0.25, high, high + 0.4, head, sides | TOP)] }
+        let block = |half: f32, y0: f32, y1: f32, wall: u8, faces: u8| Block {
+            rect: square(x, z, half),
+            y0,
+            y1,
+            wall,
+            roof: wall,
+            texture: NONE,
+            shop: NONE,
+            faces,
+        };
+        Thing {
+            rect: square(x, z, 0.25),
+            far,
+            blocks: vec![block(0.0625, 0.0, high, steel, sides), block(0.25, high, high + 0.4, head, sides | TOP)],
+        }
     };
     for l in tiles.iter().flat_map(|t| &t.lamps) {
         try_add(post(l.x, l.z, l.bulb[1].clamp(3.0, 9.0), models::WHITE_LAMP, 130.0));
@@ -434,7 +488,8 @@ impl Tree {
                 let lo = things.iter().filter(|t| t.rect[along + 2] <= at).count() as i32;
                 let hi = things.iter().filter(|t| t.rect[along] >= at).count() as i32;
                 let cut = things.len() as i32 - lo - hi;
-                if lo + cut > 0 && hi + cut > 0 && (lo > 0 || hi > 0) && (lo + cut < things.len() as i32 || hi + cut < things.len() as i32) {
+                if lo + cut > 0 && hi + cut > 0 && (lo > 0 || hi > 0) && (lo + cut < things.len() as i32 || hi + cut < things.len() as i32)
+                {
                     best = best.min_by_key3((lo - hi).abs() + 12 * cut, at, along);
                 }
             }
@@ -475,7 +530,15 @@ impl Tree {
         put(n, along as i32);
         children.into_iter().for_each(|c| put(n, c as i32));
         // The whole region and not only what stands in it, because cars and people walk about in there.
-        n.extend([((region[0] - 3.0) / 8.0).floor(), ((region[1] - 3.0) / 8.0).floor(), ((region[2] + 3.0) / 8.0).ceil(), ((region[3] + 3.0) / 8.0).ceil()].map(|v| v as i8 as u8));
+        n.extend(
+            [
+                ((region[0] - 3.0) / 8.0).floor(),
+                ((region[1] - 3.0) / 8.0).floor(),
+                ((region[2] + 3.0) / 8.0).ceil(),
+                ((region[3] + 3.0) / 8.0).ceil(),
+            ]
+            .map(|v| v as i8 as u8),
+        );
         put(n, round(top));
         here as i16
     }
@@ -527,7 +590,10 @@ fn ground(tiles: &[&Tile], materials: &mut Materials) -> Vec<Layer> {
         for (r, m) in layer {
             let r = clip(r);
             if r[2] - r[0] > 0.05 && r[3] - r[1] > 0.05 {
-                cells.entry((((r[0] + r[2]) / 2.0 / cell).floor() as i32, ((r[1] + r[3]) / 2.0 / cell).floor() as i32)).or_default().push((r, m));
+                cells
+                    .entry((((r[0] + r[2]) / 2.0 / cell).floor() as i32, ((r[1] + r[3]) / 2.0 / cell).floor() as i32))
+                    .or_default()
+                    .push((r, m));
             }
         }
         out.extend(cells.into_values().map(|rects| Layer { far, rects }));
@@ -539,8 +605,18 @@ fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().collect();
     let [_, folder, file] = &args[..] else { return Err("convert <export folder> <out.oca>".into()) };
     let city = City::read(Path::new(folder))?;
-    let tiles: Vec<&Tile> = city.tiles.iter().filter(|t| t.key.split_once('_').is_some_and(|(x, z)| [x, z].iter().all(|k| k.parse().is_ok_and(|k| TILES.contains(&k))))).collect();
-    println!("{} tiles, {} boxes, begins at {:?} looking {}", tiles.len(), tiles.iter().map(|t| t.boxes.len()).sum::<usize>(), city.spawn, city.spawn_yaw);
+    let tiles: Vec<&Tile> = city
+        .tiles
+        .iter()
+        .filter(|t| t.key.split_once('_').is_some_and(|(x, z)| [x, z].iter().all(|k| k.parse().is_ok_and(|k| TILES.contains(&k)))))
+        .collect();
+    println!(
+        "{} tiles, {} boxes, begins at {:?} looking {}",
+        tiles.len(),
+        tiles.iter().map(|t| t.boxes.len()).sum::<usize>(),
+        city.spawn,
+        city.spawn_yaw
+    );
 
     let mut materials = Materials::default();
     // The order `models` expects.
@@ -555,8 +631,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     ] {
         materials.0.push(Material { rgb, textured: false, glows });
     }
-    let paints: Vec<u8> = [[200, 38, 34], [34, 78, 150], [232, 232, 228], [34, 36, 40], [168, 172, 176], [226, 174, 40], [36, 108, 78], [122, 40, 60]].map(|c| materials.get(c.map(|c: i32| c as f32), false)).to_vec();
-    let shirts: Vec<u8> = [[212, 92, 48], [70, 128, 188], [226, 220, 200], [96, 140, 72], [150, 70, 130], [64, 66, 72]].map(|c| materials.get(c.map(|c: i32| c as f32), false)).to_vec();
+    let paints: Vec<u8> =
+        [[200, 38, 34], [34, 78, 150], [232, 232, 228], [34, 36, 40], [168, 172, 176], [226, 174, 40], [36, 108, 78], [122, 40, 60]]
+            .map(|c| materials.get(c.map(|c: i32| c as f32), false))
+            .to_vec();
+    let shirts: Vec<u8> = [[212, 92, 48], [70, 128, 188], [226, 220, 200], [96, 140, 72], [150, 70, 130], [64, 66, 72]]
+        .map(|c| materials.get(c.map(|c: i32| c as f32), false))
+        .to_vec();
 
     let mut things = buildings(&tiles, &mut materials);
     let houses = things.len();
@@ -572,9 +653,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut dice = Dice(20_261_222);
     let inside = |x: f32, z: f32, by: f32| x > AREA[0] + by && z > AREA[1] + by && x < AREA[2] - by && z < AREA[3] - by;
     let free = |movers: &[(f32, f32, f32, u8, u8)], things: &[Thing], x: f32, z: f32, room: f32| {
-        inside(x, z, 6.0) && !movers.iter().any(|m| (m.0 - x).hypot(m.1 - z) < room) && !things.iter().any(|t| overlap(&t.rect, &[x - 0.4, z - 0.4, x + 0.4, z + 0.4]))
+        inside(x, z, 6.0)
+            && !movers.iter().any(|m| (m.0 - x).hypot(m.1 - z) < room)
+            && !things.iter().any(|t| overlap(&t.rect, &[x - 0.4, z - 0.4, x + 0.4, z + 0.4]))
     };
-    let car = |dice: &mut Dice| (if dice.roll() < 0.16 { models::VAN } else { models::CAR }, paints[(dice.roll() * paints.len() as f32) as usize]);
+    let car = |dice: &mut Dice| {
+        (if dice.roll() < 0.16 { models::VAN } else { models::CAR }, paints[(dice.roll() * paints.len() as f32) as usize])
+    };
     for lane in graph::read_lanes(Path::new(folder))? {
         let mut next = 6.0 + dice.roll() * 60.0;
         for w in lane.path.windows(2) {
@@ -619,7 +704,14 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut tree = Tree::default();
     tree.part(things, AREA, 1);
     let solids: usize = tree.things.iter().map(|t| t.blocks.len()).sum();
-    println!("tree: {} nodes, {} leaves, {} things after cutting, {} deep; {solids} boxes, {} materials", tree.nodes.len(), tree.leaves.len(), tree.things.len(), tree.depth, materials.0.len());
+    println!(
+        "tree: {} nodes, {} leaves, {} things after cutting, {} deep; {solids} boxes, {} materials",
+        tree.nodes.len(),
+        tree.leaves.len(),
+        tree.things.len(),
+        tree.depth,
+        materials.0.len()
+    );
     if tree.depth > 60 || materials.0.len() > 250 {
         return Err("too deep a tree or too many materials".into());
     }
@@ -630,7 +722,18 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let mut out = b"OCA1".to_vec();
     let grounds: usize = layers.iter().map(|l| l.rects.len()).sum();
-    for n in [materials.0.len(), textures.len(), solids, tree.things.len(), tree.leaves.len(), tree.nodes.len(), grounds, layers.len(), movers.len(), 0] {
+    for n in [
+        materials.0.len(),
+        textures.len(),
+        solids,
+        tree.things.len(),
+        tree.leaves.len(),
+        tree.nodes.len(),
+        grounds,
+        layers.len(),
+        movers.len(),
+        0,
+    ] {
         out.extend(u16::try_from(n)?.to_be_bytes());
     }
     for night in [false, true] {
@@ -696,7 +799,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     });
     let mut first = 0u16;
     for l in &layers {
-        let r = l.rects.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |a, (r, _)| [a[0].min(r[0]), a[1].min(r[1]), a[2].max(r[2]), a[3].max(r[3])]);
+        let r = l
+            .rects
+            .iter()
+            .fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |a, (r, _)| [a[0].min(r[0]), a[1].min(r[1]), a[2].max(r[2]), a[3].max(r[3])]);
         put_rect(&mut out, &r);
         out.extend(first.to_be_bytes());
         out.extend((l.rects.len() as u16).to_be_bytes());
