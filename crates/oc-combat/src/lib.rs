@@ -3,6 +3,7 @@
 pub mod aim;
 pub mod cover;
 pub mod downed;
+pub mod driveby;
 pub mod health;
 pub mod melee;
 pub mod pickups;

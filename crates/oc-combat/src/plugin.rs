@@ -1,5 +1,6 @@
 //! Joins the rules to the game through `oc-contract`.
 
+mod aboard;
 mod blows;
 mod hurts;
 mod loot;
@@ -9,6 +10,7 @@ mod trip;
 
 use crate::{
     cover::Cover,
+    driveby::Shake,
     health::Balance,
     melee::{Fighter, Turns},
     trace::{Car, Pose, Someone},
@@ -39,7 +41,7 @@ impl Plugin for CombatPlugin {
         let running = |keys: Res<Pressed>| keys.focus != Focus::Paused;
         app.add_systems(
             Update,
-            (orders::equip, orders::others, orders::player, orders::steer)
+            (orders::equip, orders::others, orders::player, orders::steer, aboard::show)
                 .chain()
                 .after(Phase::Think)
                 .before(Phase::Move)
@@ -115,6 +117,10 @@ pub struct Combatant {
     /// Head height while crouched behind cover; the wall's normal and what still comes through.
     low: Option<f32>,
     shield: Option<(Vec2, f32)>,
+    /// Sits in a car; the weapon too big for it; what the road does to the aim.
+    sits: bool,
+    stowed: Option<&'static str>,
+    shake: Shake,
     /// The act written here last, so that nobody else's is undone.
     act: Option<Act>,
 }
@@ -145,6 +151,15 @@ impl Combatant {
             list.push((who, now));
         }
         new
+    }
+    /// A drawn gun among people is a crime of its own.
+    fn show_gun(&mut self, id: Entity, at: Vec3, people: &[Someone<Entity>], now: f64, out: &mut Out) {
+        let company = |s: &Someone<Entity>| s.id != id && s.at.xz().distance(at.xz()) < 12.0 && s.pose != Pose::Lying;
+        if self.raised > 0.5 && now - self.shown_at > 8.0 && people.iter().any(company) {
+            self.shown_at = now;
+            out.alarm.write(Alarm { at, kind: AlarmKind::WeaponDrawn, by: Some(id), reach: 12.0 });
+            out.crime.write(Crime { kind: CrimeKind::WeaponShown, by: id, victim: None, at });
+        }
     }
     /// Hands free of everything that was going on.
     fn drop_everything(&mut self, until: f64) {

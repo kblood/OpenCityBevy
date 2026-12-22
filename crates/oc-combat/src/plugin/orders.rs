@@ -1,12 +1,16 @@
 //! What everybody wants to do in the fight, just before the bodies move.
 
-use super::*;
+use super::{
+    aboard::{aboard, own},
+    *,
+};
 use crate::{
     aim,
     cover::{self, Fire, Wish},
     melee::{self, Blow},
     trace::{Scene, flat, forward, left},
     wants::CoverView,
+    weapons::Weapon,
 };
 use oc_contract::Action;
 
@@ -50,7 +54,9 @@ pub fn others(clock: Res<Clock>, mut attacks: MessageReader<Attack>, mut folk: F
     for id in fighters {
         let Ok(mut p) = folk.get_mut(id) else { continue };
         let (at, seated) = (p.body.at, p.seated.is_some());
+        let ride = aboard(p.seated, &p.body, &cars);
         let f = &mut *p.fight;
+        f.sit(seated, now);
         f.trigger = None;
         let club = f.arms.club();
         f.fighter.update(club, now, clock.dt);
@@ -62,21 +68,27 @@ pub fn others(clock: Res<Clock>, mut attacks: MessageReader<Attack>, mut folk: F
             f.order = None;
             continue;
         }
-        let active = now < order.until && !f.down(now) && !f.staggered(now) && !seated;
+        let active = now < order.until && !f.down(now) && !f.staggered(now) && ride.is_some() == seated;
         let lower = |f: &mut Combatant| f.raised = (f.raised - clock.dt / 0.3).max(0.0);
         if !active {
             lower(f);
             continue;
         }
         if f.arms.held().is_none() {
-            f.arms.draw_gun(now);
+            f.arms.draw_gun_among(now, if seated { Weapon::one_handed } else { |w| w.gun().is_some() });
         }
         // Who stands at the target: aim at the chest and not at the feet.
+        let mates = own(id, ride.map(|r| r.car), &people);
         let gap = |s: &Someone<Entity>| flat(s.chest() - order.target).length();
-        let target = people.iter().filter(|s| s.id != id && gap(s) < 1.2).min_by(|a, b| gap(a).total_cmp(&gap(b)));
+        let target = people.iter().filter(|s| !mates.contains(&s.id) && gap(s) < 1.2).min_by(|a, b| gap(a).total_cmp(&gap(b)));
         f.foe = target.map(|t| t.id);
         let aim = target.map_or(order.target, Someone::chest);
         p.walk.face = Some(yaw_to(at, aim));
+        if ride.is_some_and(|r| !r.seat.reaches(aim)) {
+            // Not out of this window.
+            lower(f);
+            continue;
+        }
         if let Some(gun) = f.arms.gun() {
             f.raised = (f.raised + clock.dt / gun.raise.max(0.22)).min(1.0);
             f.aim_at = Some(aim);
@@ -85,7 +97,7 @@ pub fn others(clock: Res<Clock>, mut attacks: MessageReader<Attack>, mut folk: F
             if f.raised >= 0.9 && now >= f.arms.ready_at && now - f.last_shot >= f64::from(pace) {
                 f.trigger = Some(true);
             }
-        } else if let Some(t) = target.filter(|t| t.pose == Pose::Standing) {
+        } else if let Some(t) = target.filter(|t| t.pose == Pose::Standing && !seated) {
             let blow = f.fighter.light(now);
             let near = melee::reaches(&blow.with(club), at, yaw_to(at, t.at), t.at, 0.3);
             if near && f.fighter.swing().is_none() && now >= f.arms.ready_at && manners.0.ask(t.id, id, now) {
@@ -95,7 +107,7 @@ pub fn others(clock: Res<Clock>, mut attacks: MessageReader<Attack>, mut folk: F
     }
 }
 
-/// The player's keys. On foot only: nothing is fired from a car.
+/// The player's keys on foot; [`super::aboard`] has the ones in a car.
 pub fn player(
     clock: Res<Clock>,
     keys: Res<Pressed>,
@@ -113,6 +125,7 @@ pub fn player(
     let Some(id) = folk.iter().find(|p| p.player).map(|p| p.id) else { return };
     // Only a car that stands still is cover.
     let resting: Vec<Entity> = cars.iter().filter(|(_, b, _)| b.velocity.length() < 0.5).map(|(id, ..)| id).collect();
+    let ride = folk.get(id).ok().and_then(|p| aboard(p.seated, p.body, &cars));
     let cars = all_cars(&cars);
     let people = everybody(&folk, &cars, now);
     let scene = Scene { solids: &town.solids, people: &people, cars: &cars };
@@ -135,10 +148,16 @@ pub fn player(
     let Ok(mut p) = folk.get_mut(id) else { return };
     let f = &mut *p.fight;
     (f.trigger, f.blind) = (None, None);
+    f.sit(p.seated.is_some(), now);
     let fit = p.dead.is_none() && !away.is_away() && !f.down(now);
-    if !fit || p.seated.is_some() || matches!(*p.act, Act::GetIn | Act::GetOut | Act::Cuffed) {
+    if !fit || p.seated.is_some() != ride.is_some() || matches!(*p.act, Act::GetIn | Act::GetOut | Act::Cuffed) {
         f.drop_everything(now);
         in_cover.set_if_neq(InCover(None));
+        return;
+    }
+    if let Some(ride) = &ride {
+        in_cover.set_if_neq(InCover(None));
+        aboard::player(&mut p, ride, &scene, &clock, &keys, &view, help.0, &mut out);
         return;
     }
     let playing = keys.focus == Focus::Game;
@@ -229,7 +248,7 @@ pub fn player(
         }
         p.walk.speed *= f.arms.held().map_or(1.0, |c| c.weapon.pace);
         if aiming && help.0.pull > 0.0 {
-            let chests = targets(&scene, id, view.eye, gun.range);
+            let chests = targets(&scene, &[id], view.eye, gun.range);
             let (yaw, pitch) = aim::pull(view.eye, view.forward, gun.range, help.0, &chests, dt);
             if yaw != 0.0 || pitch != 0.0 {
                 out.turn.write(TurnView { yaw, pitch });
@@ -282,13 +301,7 @@ pub fn player(
         p.walk.jump = false;
     }
 
-    // A drawn gun among people is a crime of its own.
-    let company = |s: &&Someone<Entity>| s.id != id && flat(s.at - at).length() < 12.0 && s.pose != Pose::Lying;
-    if f.raised > 0.5 && now - f.shown_at > 8.0 && people.iter().any(|s| company(&s)) {
-        f.shown_at = now;
-        out.alarm.write(Alarm { at, kind: AlarmKind::WeaponDrawn, by: Some(id), reach: 12.0 });
-        out.crime.write(Crime { kind: CrimeKind::WeaponShown, by: id, victim: None, at });
-    }
+    f.show_gun(id, at, &people, now, &mut out);
 
     // Somebody who is in a fight already sees the blow coming, now and then.
     if started
@@ -305,19 +318,40 @@ pub fn player(
     }
 }
 
-/// The chests in sight that aim help may look at. The dead and the lying are left alone.
-pub fn targets(scene: &Scene<Entity>, me: Entity, eye: Vec3, range: f32) -> Vec<Vec3> {
-    let near = |s: &&Someone<Entity>| s.id != me && s.pose != Pose::Lying && s.at.distance(eye) < range;
-    scene.people.iter().filter(near).filter(|s| scene.clear(&[me], eye, s.chest(), Some(s.id))).map(Someone::chest).collect()
+/// The chests in sight that aim help may look at. The dead and the lying are left alone, and so are the shooter's `own`.
+pub fn targets(scene: &Scene<Entity>, own: &[Entity], eye: Vec3, range: f32) -> Vec<Vec3> {
+    let near = |s: &&Someone<Entity>| !own.contains(&s.id) && s.pose != Pose::Lying && s.at.distance(eye) < range;
+    scene.people.iter().filter(near).filter(|s| scene.clear(own, eye, s.chest(), Some(s.id))).map(Someone::chest).collect()
 }
 
 /// The last word on how everybody stands and walks.
-pub fn steer(clock: Res<Clock>, away: Res<trip::Away>, mut folk: Folk, mut manners: ResMut<Manners>) {
+pub fn steer(clock: Res<Clock>, away: Res<trip::Away>, mut folk: Folk, cars: Cars, mut manners: ResMut<Manners>) {
     let now = clock.seconds;
     for mut p in &mut folk {
+        let ride = aboard(p.seated, &p.body, &cars);
         let f = &mut *p.fight;
         if p.seated.is_some() {
-            f.act = None;
+            if let Some(r) = &ride {
+                f.shake.feel(r.seat.at, r.velocity, clock.dt);
+            }
+            // Getting in and out, cuffs and the dead are not ours.
+            let ours = p.dead.is_none() && matches!(*p.act, Act::Sit | Act::Move | Act::Aim(_) | Act::Fire(_) | Act::Reload);
+            let act = match (f.aim_at, &ride) {
+                _ if !ours => None,
+                _ if f.arms.held().is_some_and(|c| c.rounds.reloading()) => Some(Act::Reload),
+                (Some(aim), Some(r)) if f.raised > 0.1 => {
+                    let to = aim - r.seat.muzzle();
+                    let pitch = to.y.atan2(flat(to).length().max(0.1));
+                    Some(if now - f.last_shot < 0.1 { Act::Fire(pitch) } else { Act::Aim(pitch) })
+                }
+                _ => None,
+            };
+            if let Some(act) = act {
+                p.act.set_if_neq(act);
+            } else if ours && f.act.is_some_and(|mine| mine == *p.act) {
+                *p.act = Act::Sit;
+            }
+            f.act = act;
             continue;
         }
         let limp = p.dead.is_some() || f.down(now);
