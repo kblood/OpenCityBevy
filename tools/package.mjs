@@ -7,7 +7,7 @@
 // same names in <dir> are replaced, nothing else in it is touched.
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -29,9 +29,9 @@ execFileSync(process.execPath, [join(ROOT, 'tools/fetch-assets.mjs'), '--check',
 
 mkdirSync(join(out, 'assets'), { recursive: true });
 copyFileSync(exe, join(out, program));
-for (const [from, to] of [...['cars', 'vehicles', 'sky', 'economy', 'missions', 'sound', 'figures', 'aircraft'].map(f => [`assets/${f}`, `assets/${f}`]), ['assets/imported/city-export', 'assets/city']]) {
-  cpSync(join(ROOT, from), join(out, to), { recursive: true });
-}
+// Every folder of ours, so that a new one is never forgotten.
+for (const f of readdirSync(join(ROOT, 'assets')).filter(f => f !== 'imported')) cpSync(join(ROOT, 'assets', f), join(out, 'assets', f), { recursive: true });
+cpSync(join(ROOT, 'assets/imported/city-export'), join(out, 'assets/city'), { recursive: true });
 for (const f of ['LICENSE-MIT', 'LICENSE-APACHE', 'PROVENANCE.md']) copyFileSync(join(ROOT, f), join(out, f));
 
 // The licences of the crates inside the program.
@@ -75,4 +75,14 @@ Keep the assets folder beside the program.
 A gamepad works too. The other keys, and how to change them, are under Settings.
 Licences: LICENSE-MIT, LICENSE-APACHE, PROVENANCE.md, THIRD-PARTY.txt.
 `.replace(/\n/g, linux ? '\n' : '\r\n'));
-console.log(`package: ${out}`);
+
+// Plays ten seconds with no window, picture or sound, far from the repository: whatever is missing in the folder shows here.
+const env = { ...process.env };
+delete env.CARGO_MANIFEST_DIR;
+try {
+  execFileSync(join(out, program), ['--headless', '--bot', '--seconds', '10', '--seed', '1', '--limit', '120'], { cwd: tmpdir(), env, encoding: 'utf8', timeout: 180_000, stdio: ['ignore', 'pipe', 'inherit'] });
+} catch (e) {
+  console.error(`package: the packaged game does not run by itself (${e.status ?? e.code})\n${e.stdout ?? ''}`);
+  process.exit(1);
+}
+console.log(`package: ${out}, plays by itself`);

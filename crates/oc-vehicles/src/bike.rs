@@ -416,6 +416,18 @@ impl Bike {
         force
     }
 
+    /// What full throttle gives in this gear at a speed, and what the engine takes away without any, both in m/s².
+    fn pulls(&self, spec: &BikeSpec, speed: f32) -> (f32, f32) {
+        let ratio = spec.ratios[self.gear - 1] * spec.primary * spec.last;
+        let share = ratio / spec.radius[1] / spec.all_up();
+        let coupled = speed.max(0.0) / spec.radius[1] * 60.0 / TAU * ratio;
+        let launch = spec.peak_torque_rpm * 0.9;
+        let clutch = 0.58 + 0.42 * (coupled / launch).clamp(0.0, 1.0);
+        let full = torque(spec, coupled.clamp(launch, spec.redline_rpm)) * spec.efficiency * clutch;
+        let drag = spec.peak_torque * 0.14 * ((coupled - spec.idle_rpm) / 1800.0).clamp(0.0, 1.0);
+        (full * share, drag * share)
+    }
+
     /// Spins one wheel and returns its tyre's force on the bike.
     fn wheel(&mut self, i: usize, t: &Tyre, limit: f32, motor: f32, brake: f32, rolling: f32, spec: &BikeSpec, dt: f32) -> Vec2 {
         let heavy = WHEEL_INERTIA / (spec.radius[i] * spec.radius[i]);
@@ -657,8 +669,9 @@ pub fn aids(spec: &BikeSpec, mut ride: Ride, bike: &Bike, grip: f32) -> Ride {
     }
     if ride.throttle > 0.0 {
         let allowed = (0.4 * room).min(0.2 * G * rear_arm / spec.centre.y);
-        let pull = G.min(spec.peak_power / (spec.all_up() * v.max(1.0)));
-        ride.throttle *= 1.0 + ((allowed / pull).min(1.0) - 1.0) * leaned;
+        // As much gas as really gives that, or a rider who tugs left and right would never get faster.
+        let (full, drag) = bike.pulls(spec, v);
+        ride.throttle *= 1.0 + (((allowed + drag) / (full + drag).max(0.1)).min(1.0) - 1.0) * leaned;
     }
     ride
 }
@@ -726,6 +739,17 @@ mod tests {
                 }
                 assert!(b.fall.is_none(), "{} at {speed} with {drive}: {:?}", spec.id, b.fall);
             }
+        }
+    }
+
+    #[test]
+    fn it_picks_up_speed_between_left_and_right() {
+        for (spec, least) in BIKES.iter().zip([10.0, 8.0]) {
+            let mut b = Bike::rolling(Vec3::ZERO, 0.0, 5.0);
+            for part in 0..6 {
+                run(&mut b, spec, &World::default(), 0.9, keys(1.0, if part % 2 == 0 { 1.0 } else { -1.0 }));
+            }
+            assert!(b.fall.is_none() && b.speed() > least, "{}: {} {:?}", spec.id, b.speed(), b.fall);
         }
     }
 
