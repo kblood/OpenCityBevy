@@ -1,0 +1,53 @@
+{
+  "id": "office-hours",
+  "name": "Office Hours",
+  "giver": "Iona Vale",
+  "giver_seed": 4101,
+  "about": "Mr Loom goes for a walk at twelve. I want to know who he walks to. Be somebody nobody remembers.",
+  "call": [
+    "Iona: It's almost twelve. Mr Loom is about to have the usual.",
+    "Remy: What is the usual?",
+    "Iona: That's what I'm paying you to find out.",
+    "Iona: Come to the High Street. Wear something forgettable."
+  ],
+  "pays": 520,
+  "after": ["glass-invoice"],
+  "start": [58.0, 137.4],
+  "people": {
+    "iona": { "name": "Iona", "seed": 4101, "at": [55.0, 137.4], "yaw": 1.57, "does": "waits" },
+    "loom": { "name": "Mr Loom", "seed": 4901, "at": "shop-bank-1-door", "yaw": 1.57, "does": "waits", "from": 1 },
+    "pruitt": { "name": "Pruitt", "seed": 4902, "at": [225.8, 122.2], "yaw": -1.57, "does": "waits", "from": 1 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["iona"], "radius": 8.0, "text": "Talk to Iona.",
+      "lines": [
+        "Iona: There, at the bank. The man who walks as if he owns the pavement.",
+        "Remy: He probably does.",
+        "Iona: Stay well behind. He stops at corners and looks back.",
+        "Iona: When he looks, be far away, or be a wall."
+      ] },
+    { "goal": "shadow", "who": "loom", "to": [[110.0, 137.4], [143.5, 137.4], [161.0, 122.2], [195.0, 122.2], [223.6, 122.2]],
+      "text": "Follow Loom. Keep your distance when he looks back." },
+    { "goal": "talk", "with": ["loom", "pruitt"], "radius": 14.0, "watchers": ["loom", "pruitt"], "secret": true, "limit": 150.0,
+      "text": "Listen in. Hold {crouch} and come closer.",
+      "lines": [
+        "Pruitt: Forty-one visits this month. All of them polite.",
+        "Loom: Three families are still at home.",
+        "Pruitt: We left a card and a broken window. The card was the friendly part.",
+        "Loom: Be friendlier. The day is coming, and I need the list empty.",
+        "Pruitt: And the signatures? People do say they never signed.",
+        "Loom: People say many things. The pen is very good."
+      ] },
+    { "goal": "go", "to": [160.5, 137.4], "radius": 8.0, "text": "Walk away. Slowly." },
+    { "goal": "talk", "text": "Tell Iona.",
+      "lines": [
+        "Remy: The bank pays the Courtesy to frighten people out of their homes.",
+        "Iona: Outsourcing. It's always cheaper.",
+        "Remy: And somebody writes the signatures. They call them the pen.",
+        "Iona: Then find the pen, and you find your name.",
+        "Remy: What does that cost?",
+        "Iona: More than you have. Keep working."
+      ] }
+  ],
+  "thanks": "$n for the walk. I have started a file on Mr Loom. It is a pleasure to read."
+}

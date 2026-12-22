@@ -6,6 +6,7 @@
   "about": "Envelopes. They weigh nothing and they are always late. Run one for me.",
   "pays": 115,
   "again": true,
+  "after": ["final-notice"],
   "start": [310.248, 272.679],
   "goals": [
     { "goal": "go", "to": [310.248, 272.679], "text": "Pick up the envelope.",

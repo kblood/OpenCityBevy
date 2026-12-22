@@ -4,7 +4,8 @@ use super::{MISSIONS, flat};
 use crate::{
     drive::Pose,
     map::forward,
-    wants::{Douse, Ignite, Ring, Rings, SetWanted},
+    run::{line_seconds, parts},
+    wants::*,
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::*;
@@ -28,6 +29,8 @@ pub struct Stage<'w, 's> {
     pub goal: ResMut<'w, Goal>,
     pub rings: ResMut<'w, Rings>,
     pub saves: Res<'w, SaveParts>,
+    pub noticed: ResMut<'w, Noticed>,
+    pub hideouts: Res<'w, Hideouts>,
 
     pub bodies: Query<'w, 's, Bodies>,
     pub vehicles: Query<'w, 's, &'static mut Vehicle>,
@@ -55,6 +58,10 @@ pub struct Stage<'w, 's> {
     pub heat: MessageWriter<'w, SetWanted>,
     pub ignite: MessageWriter<'w, Ignite>,
     pub douse: MessageWriter<'w, Douse>,
+    pub news: MessageWriter<'w, RadioNews>,
+    pub reserve: MessageWriter<'w, Reserve>,
+    pub unreserve: MessageWriter<'w, Unreserve>,
+    pub place: MessageWriter<'w, PlaceThing>,
 }
 
 /// The player in this frame.
@@ -186,9 +193,9 @@ impl Stage<'_, '_> {
         self.notice.write(Notice { text: text.into(), big });
     }
     pub fn speak(&mut self, who: &str, text: &str) {
-        // Long lines stay longer.
-        let seconds = (2.5 + text.len() as f32 * 0.055).clamp(4.0, 8.0);
-        self.say.write(Say { who: who.into(), text: text.into(), seconds });
+        for text in parts(text) {
+            self.say.write(Say { who: who.into(), seconds: line_seconds(&text), text });
+        }
     }
     pub fn play(&mut self, name: &str) {
         self.sound.write(PlaySound { name: name.into(), at: None, volume: 0.7, pitch: 1.0 });

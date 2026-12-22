@@ -16,6 +16,9 @@ struct Log {
     ended: Vec<bool>,
     saves: usize,
     water: usize,
+    placed: Vec<String>,
+    freed: usize,
+    news: Vec<RadioNews>,
 }
 
 const DT: f32 = 0.05;
@@ -128,6 +131,36 @@ fn listen(
     log.water += water.read().count();
 }
 
+/// Core and the hideouts together: whoever asks gets it.
+fn dens(
+    mut log: ResMut<Log>,
+    mut asked: MessageReader<Reserve>,
+    mut placed: MessageReader<PlaceThing>,
+    mut freed: MessageReader<Unreserve>,
+    mut news: MessageReader<RadioNews>,
+    mut answer: MessageWriter<Reserved>,
+) {
+    for r in asked.read() {
+        answer.write(Reserved { by: r.by.clone(), hideout: r.hideout.clone(), refused: String::new() });
+    }
+    log.placed.extend(placed.read().map(|p| p.key.clone()));
+    log.freed += freed.read().count();
+    log.news.extend(news.read().cloned());
+}
+
+/// Every kind of goal of a quiet job: a scene, something to take from under somebody's nose, a choice, somebody to go after.
+const QUIET: &str = r##"{ "id": "job", "name": "The Job", "giver": "Ada Bell", "giver_seed": 1, "about": "A bag.", "pays": 100, "quiet": 20,
+    "start": [-60, 7], "news": { "low-tide": "A bag is gone." },
+    "people": { "ada": { "name": "Ada", "seed": 1, "at": [-60, 9], "does": "waits" },
+                "guard": { "name": "the guard", "seed": 2, "at": [60, 7], "does": "watches", "stand_in": true },
+                "clerk": { "name": "the clerk", "seed": 3, "at": [7, 60], "does": "waits", "from": 3 } },
+    "goals": [ { "goal": "talk", "with": ["ada"], "lines": ["Ada: One.", "Ada: Two.", "Ada: Three."], "text": "Listen." },
+               { "goal": "take", "thing": "the bag", "at": [60, 9], "seconds": 1, "hideout": "den", "watchers": ["guard"], "text": "Take it.",
+                 "gives": [["bat", 1]] },
+               { "goal": "choice", "ask": "Whose is it?", "text": "Choose.",
+                 "picks": [ { "text": "Hers", "tag": "hers" }, { "text": "Mine", "tag": "mine", "pays": 7 } ] },
+               { "goal": "shadow", "who": "clerk", "to": [[7, 50], [7, 40]], "text": "After them." } ] }"##;
+
 const JOB: &str = r##"{ "id": "job", "name": "The Job", "giver": "Ada Bell", "giver_seed": 1, "about": "A van and a man.", "pays": 100,
     "start": [-60, 7],
     "people": { "man": { "name": "the man", "seed": 2, "at": [7, 60], "does": "guards" },
@@ -143,6 +176,9 @@ struct Game {
 }
 impl Game {
     fn new() -> Game {
+        Self::with(JOB)
+    }
+    fn with(job: &str) -> Game {
         let mut app = App::new();
         app.configure_sets(Update, (Phase::Input, Phase::Think, Phase::Move, Phase::Contact, Phase::React, Phase::Show).chain());
         app.add_message::<MakePerson>().add_message::<MakeCar>().add_message::<Release>().add_message::<GetIn>().add_message::<GetOut>();
@@ -158,7 +194,7 @@ impl Game {
         let city = oc_city::export::City { tiles: Vec::new(), parking: Vec::new(), spawn: [0.0; 3], spawn_yaw: 0.0 };
         app.insert_resource(Town { city: Arc::new(city), solids: default(), folder: "nowhere".into() });
         app.add_plugins(MissionsPlugin);
-        let mission = Mission::parse(JOB).unwrap();
+        let mission = Mission::parse(job).unwrap();
         let depot = Depot {
             service: Service::Fire,
             name: "Fire run".into(),
@@ -176,7 +212,7 @@ impl Game {
         app.insert_resource(Desk { map: small(), missions: BTreeMap::from([("job".into(), mission)]), jobs, ..default() });
         app.add_systems(Update, clock.in_set(Phase::Input));
         app.add_systems(Update, (make, seats, motion).chain().in_set(Phase::Move));
-        app.add_systems(Update, listen.in_set(Phase::React));
+        app.add_systems(Update, (listen, dens).in_set(Phase::React));
         let body = Body { at: Vec3::new(-60.0, 0.0, 30.0), half: Vec3::new(0.35, 0.9, 0.35), ..default() };
         let health = Health { now: 100.0, full: 100.0, armour: 0.0 };
         let hero =
@@ -408,4 +444,83 @@ fn a_burning_car_brings_a_fire_truck() {
     game.app.world_mut().get_mut::<Vehicle>(wreck).unwrap().on_fire = false;
     assert!(game.until(110.0, |g| g.ours() == 0), "it does not leave");
     assert!(game.app.world().get::<Vehicle>(wreck).is_some(), "the wreck is not ours to take");
+}
+
+/// From the shadow goal to the end: always twenty metres behind.
+fn follow_the_clerk(game: &mut Game) {
+    let hero = game.hero;
+    let won = game.until(60.0, |g| {
+        if g.res::<Desk>().story.is_some() {
+            let clerk = g.at(g.extra("clerk"));
+            g.put(hero, clerk.x, clerk.y + 20.0);
+        }
+        !g.res::<Log>().ended.is_empty()
+    });
+    assert!(won && game.res::<Log>().ended == [true], "{:?}", game.res::<Log>().told);
+}
+
+#[test]
+fn a_quiet_job_in_a_hideout() {
+    let mut game = Game::with(QUIET);
+    let hero = game.hero;
+    game.app.insert_resource(Hideouts(vec![("den".into(), Vec3::new(100.0, 0.0, 7.0))]));
+    game.put(hero, -60.0, 7.0);
+    game.wait(0.1);
+    game.press(&[Action::Interact]);
+    game.wait(0.5);
+    assert_eq!(game.res::<Prompt>().text, "E  SKIP");
+    game.press(&[Action::Interact]);
+    game.wait(0.5);
+    assert_eq!(game.res::<Goal>().text, "Take it.");
+    let desk = game.res::<Desk>();
+    assert!(desk.troupe.get(cast::Job::Story, "guard").is_none(), "the hideout has guards of its own");
+    let blip = game.res::<Blips>().0["missions/goal0"];
+    assert_eq!((blip.at.x, game.res::<Log>().placed.as_slice()), (100.0, &["thing".to_string()][..]));
+    game.put(hero, 100.0, 7.0);
+    game.wait(2.0);
+    assert_eq!(game.res::<Goal>().text, "Take it.", "only the hideout can say that it was taken");
+    game.send(HideoutNews { hideout: "den".into(), what: Happened::ThingTaken { key: "thing".into() } });
+    game.wait(0.5);
+
+    let menu = game.res::<Menu>();
+    assert_eq!((menu.owner.as_str(), menu.title.as_str(), menu.rows.len()), (scene::CHOICE, "Whose is it?", 2));
+    assert_eq!(game.res::<Pressed>().focus, Focus::Menu);
+    game.press(&[Action::Down, Action::Accept]);
+    assert_eq!((game.res::<Menu>().owner.as_str(), game.res::<Pressed>().focus), ("", Focus::Game));
+    game.wait(0.5);
+    assert_eq!(game.res::<Goal>().text, "After them.");
+    follow_the_clerk(&mut game);
+    game.wait(0.1);
+    let log = game.res::<Log>();
+    assert_eq!((log.paid.as_slice(), log.freed, log.news.len()), (&[127][..], 1, 1));
+    assert_eq!(game.res::<SaveParts>().0[MISSIONS], serde_json::json!({ "job": 1, "job/mine": 1 }));
+}
+
+#[test]
+fn without_a_hideout_the_stand_ins_watch() {
+    let mut game = Game::with(QUIET);
+    let hero = game.hero;
+    game.put(hero, -60.0, 7.0);
+    game.wait(0.1);
+    game.press(&[Action::Interact]);
+    game.wait(0.5);
+    game.press(&[Action::Interact]);
+    game.wait(0.5);
+    let guard = game.extra("guard");
+    // Behind their back, then under their eyes.
+    game.pressed().down = vec![Action::Crouch];
+    game.put(hero, 60.0, 5.0);
+    game.wait(0.8);
+    assert!(!game.told("They know you are here.") && game.res::<Noticed>().0 == 0.0);
+    game.pressed().down.clear();
+    let at = game.at(guard);
+    game.put(hero, at.x, at.y + 6.0);
+    assert!(game.until(2.0, |g| g.told("They know you are here.")), "{:?}", game.res::<Noticed>());
+    game.put(hero, 60.0, 9.0);
+    game.wait(1.5);
+    assert_eq!(game.res::<Menu>().owner, scene::CHOICE, "loud is no failure");
+    game.press(&[Action::Accept]);
+    game.wait(0.5);
+    follow_the_clerk(&mut game);
+    assert_eq!(game.res::<Log>().paid, [100], "nothing extra for being quiet");
 }

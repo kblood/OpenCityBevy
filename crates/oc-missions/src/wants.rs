@@ -38,3 +38,63 @@ pub struct Ring {
     /// `0xrrggbb`
     pub colour: u32,
 }
+
+/// How sure somebody in a mission is that the player is there, 0 to 1. Written by this crate each frame. **Core** may copy it to the
+/// HUD's `Suspicion` while the police do not use that; without it the goal line warns.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Noticed(pub f32);
+
+/// Something for a radio station to say between two songs, after a mission. **Sound answers**; it keeps the last few.
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct RadioNews {
+    /// A station's id, such as `low-tide`.
+    pub station: String,
+    pub text: String,
+}
+
+// ---- hideouts: mirrors of what `oc-hideouts` has in its `wants.rs`, as much of it as missions use -----------------------------
+//
+// **Core passes them on**, both ways. While [`Hideouts`] is empty nobody answers, and a mission brings its own guards.
+
+/// Keep a hideout for a mission and fill it up again.
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct Reserve {
+    pub by: String,
+    pub hideout: String,
+    pub fresh: bool,
+}
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct Reserved {
+    pub by: String,
+    pub hideout: String,
+    /// Empty when it worked.
+    pub refused: String,
+}
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct Unreserve {
+    pub by: String,
+}
+/// Put a thing of the mission at the heart of a hideout, for the player to take.
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct PlaceThing {
+    pub by: String,
+    pub hideout: String,
+    pub key: String,
+    pub name: String,
+}
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct HideoutNews {
+    pub hideout: String,
+    pub what: Happened,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub enum Happened {
+    /// `Seen` or `Alarm`.
+    Alarm,
+    ThingTaken {
+        key: String,
+    },
+}
+/// Every hideout's id and where its heart is.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Hideouts(pub Vec<(String, Vec3)>);
