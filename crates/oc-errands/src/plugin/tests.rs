@@ -3,7 +3,10 @@
 use super::*;
 use crate::people::{Favour, PEOPLE};
 use bevy::ecs::message::Messages;
-use oc_city::{collide::World as Solids, export::City};
+use oc_city::{
+    collide::{Kind, Obb, World as Solids},
+    export::City,
+};
 use std::sync::Arc;
 
 const DT: f32 = 0.05;
@@ -187,6 +190,28 @@ fn everybody_is_where_their_day_says_and_only_when_the_player_is_near() {
     assert!(game.res::<Errands>().out.is_empty() && game.res::<Blips>().0.is_empty() && game.res::<Marks>().0.is_empty());
     let world = game.app.world_mut();
     assert_eq!(world.query::<&Owner>().iter(world).count(), 0, "nobody is left behind");
+}
+
+#[test]
+fn nobody_is_talked_to_through_a_wall() {
+    let p = &PEOPLE[0];
+    let mut game = Game::new();
+    let hinted = |game: &Game| game.res::<Prompt>().text.starts_with(menus::HINT);
+    // Beside them is the player's place, 1.2 m off; the wall stands half way.
+    let wall = |game: &mut Game, high: f32| {
+        let at = noon(p) + Vec2::new(0.6, 0.0);
+        let wall = Obb::new(Vec3::new(at.x, high * 0.5, at.y), Vec3::new(0.2, high, 6.0), 0.0, 0.0, Kind::Solid);
+        game.set::<Town>().solids = Arc::new(Solids::from_boxes(vec![wall]));
+        game.run(0.2);
+    };
+    game.meets(p);
+    assert!(hinted(&game), "in the open");
+    wall(&mut game, 3.0);
+    assert!(!hinted(&game), "through a wall");
+    game.press(&[Action::Interact]);
+    assert!(game.res::<Menu>().owner.is_empty() && !game.life(p).met, "the key opens no talk through a wall");
+    wall(&mut game, 0.9);
+    assert!(hinted(&game), "over a counter");
 }
 
 #[test]
