@@ -314,6 +314,11 @@ fn the_first_keys_do_not_clash_and_can_be_read() {
     assert_eq!(did.just, ["gas"]);
     b.read(MENU, [&held(&["Escape"], &["Escape"], &[]), &Controls::default()], &mut did);
     assert!(did.now("cancel") && did.now("pause") && !did.is("enter"));
+    // Shift runs on foot and sprints on a bicycle; on a pad that is X and A together, which does not hop.
+    b.read(CAR, [&held(&["Shift"], &["Shift"], &[]), &Controls::default()], &mut did);
+    assert_eq!(did.down, ["sprint"]);
+    b.read(CAR, [&Controls::default(), &held(&["Pad.West", "Pad.South"], &["Pad.South"], &[])], &mut did);
+    assert!(did.is("sprint") && !did.is("handbrake"), "{did:?}");
 }
 
 #[test]

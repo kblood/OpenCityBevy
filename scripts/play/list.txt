@@ -136,3 +136,4 @@ play/films-short.txt 300
 play/films-ends.txt 300
 play/films-hunted.txt 300
 play/acts.txt 300
+play/bicycle.txt 300

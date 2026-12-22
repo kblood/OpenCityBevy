@@ -515,11 +515,12 @@ fn input(
 }
 
 /// Pause and the map are answered here and not passed on.
-const ACTIONS: [(&str, Action); 43] = [
+const ACTIONS: [(&str, Action); 44] = [
     ("enter", Action::EnterCar),
     ("interact", Action::Interact),
     ("jump", Action::Jump),
     ("run", Action::Run),
+    ("sprint", Action::Run),
     ("crouch", Action::Crouch),
     ("aim", Action::Aim),
     ("car-aim", Action::Aim),
@@ -1241,6 +1242,7 @@ fn icon_of(icon: BlipIcon) -> Icon {
         BlipIcon::Home => Icon::Home,
         BlipIcon::Work => Icon::Work,
         BlipIcon::Sport => Icon::Sport,
+        BlipIcon::Bicycle => Icon::Bicycle,
     }
 }
 
