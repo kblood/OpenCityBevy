@@ -17,7 +17,7 @@ most. **Size**: S under half a day of work, M about a day, L several days. **Sta
 | 9 | Bank account and cash machines | yes | planned | M | `oc-economy` | open: dying costs only a 75 dollar hospital fee, so an account would protect nothing yet |
 | 10 | Go back to the previous radio station (each car keeps its own station here too) | yes | yes | S | `oc-sound` | built |
 | 11 | Set the field of view | yes | yes | S | `oc-hud`, `src/game.rs` | built |
-| 12 | Pick a weapon with a number key | yes | yes | S | `oc-combat` | left to the weapons lane |
+| 12 | Pick a weapon with a number key | yes | yes | S | `oc-combat` | built |
 | 13 | Swap the shoulder the camera looks over while aiming | no | yes | S | `src/game.rs` | built |
 | 14 | Fuel: a gauge, and filling up at Brindle Fuel | yes | planned | M | `oc-economy`, `oc-vehicles` | open |
 | 15 | Watch a crash again | yes | planned | L | a new crate | open |

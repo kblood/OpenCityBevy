@@ -20,7 +20,7 @@ pub fn equip(mut commands: Commands, new: Query<(Entity, &Person, Has<Player>), 
         let fight = Combatant { arms: first_arms(if player { Role::Player } else { person.role }), ..Combatant::default() };
         let armour = if player { crate::health::MOST_ARMOUR } else { 0.0 };
         let health = Health { now: crate::health::FULL, full: crate::health::FULL, armour };
-        commands.entity(who).try_insert_if_new((fight, health, Walk::default(), Act::default(), Wields::default()));
+        commands.entity(who).try_insert_if_new((fight, health, Walk::default(), Act::default(), Wields::default(), Fitted::default()));
     }
 }
 

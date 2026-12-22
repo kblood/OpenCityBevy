@@ -24,7 +24,7 @@ pub const TIPS: [Tip<'static>; 14] = [
     Tip { id: "stealth", title: "Unseen", text: "The eye fills as somebody notices you. {crouch}: quieter steps." },
     Tip { id: "throw", title: "Throwing", text: "{aim} shows where it lands. {fire} throws." },
     Tip { id: "scope", title: "Sight", text: "Hold {run} to hold your breath for a steady aim." },
-    Tip { id: "wheel", title: "Weapon wheel", text: "Hold {wheel} and point at a weapon." },
+    Tip { id: "wheel", title: "Weapon wheel", text: "Hold {wheel} and point at a weapon, or press {weapon-1} to {weapon-9}." },
     Tip { id: "saving", title: "Saving", text: "The game saves itself. {pause}: save it yourself." },
     Tip { id: "phone", title: "Phone", text: "{phone} takes out the phone: messages, jobs and a cab." },
 ];

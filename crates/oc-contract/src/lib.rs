@@ -116,6 +116,8 @@ pub enum Action {
     RadioLast,
     /// Held: the weapon wheel is open.
     Wheel,
+    /// A number key: 1 to 8 are the fields of the weapon wheel in their order, 9 is what was in the hand before.
+    Weapon(u8),
 }
 
 /// The player's input this frame, written in `Phase::Input` by the bindings.
@@ -878,6 +880,10 @@ impl Muffled {
         quiet.map_or(usual, |q| usual.min(q.0))
     }
 }
+
+/// On the player while the lamp on their gun burns. Whoever sees less far by night sees them as by day. Written by weapons.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Shines;
 
 /// Which big game the player may shoot just now, by [`Quarry::kind`]: with a licence, and below the limit. Written by hunting. While
 /// a kind is not in it, a shot only drives such an animal off. Whoever wants it inserts it with `init_resource`.
