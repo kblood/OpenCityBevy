@@ -40,7 +40,10 @@ shot out
 bring -560 -320 0
 until nostars 200
 reach 10 hide the truck
-hop 90 phone
+# The yard is off the road, behind a row of trees.
+bring 290 404 0
+taxi 287 415 4 4
+reach 20 phone
 shot hidden
 won 60
 wait 3
