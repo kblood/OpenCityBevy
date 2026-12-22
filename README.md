@@ -39,7 +39,7 @@ On foot:
 | Right mouse, then left | LT, then RT | with something to throw in hand: show where it lands, throw it |
 | Shift, aiming through a glass | LB | hold your breath, so that the sight lies still |
 | E, at a live grenade or can | B | throw it back |
-| C and R, with bare hands | | whistle, so that a guard comes to look |
+| C and R, with bare hands | | whistle: a guard comes to look, your own dog and your horse come to you, stray dogs come or bark, people look round |
 | C and B | | throw a stone |
 
 E opens the boot of a standing car from behind; what is in it can be taken, and a box from a hideout put in. Held beside a car that lies on its side or roof, it pushes the car upright; people nearby lend a hand.
@@ -50,7 +50,7 @@ In a car or on a motorbike (A and D lean it into the turn, Space is the rear bra
 | --- | --- | --- |
 | W, S | RT, LT | throttle, brake and reverse |
 | Space | A | handbrake |
-| H | left stick click | horn |
+| H | left stick click | horn: people in front step aside, the driver ahead moves on or answers back, animals look up; an officer only gets annoyed |
 | L | down | headlights |
 | Q, C, V | X + left, right, down | indicate left, right, hazard lights; an indicator goes out after the turn |
 | . (period), , (comma) | right, X + left stick click | next, last radio station |
