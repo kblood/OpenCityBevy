@@ -14,7 +14,10 @@ play/wardrobe.txt 360
 play/rescue.txt 270
 play/rescue-fire.txt 270
 play/animals.txt 360
-play/encounters.txt 480
+play/encounters-street.txt 300
+play/encounters-kerb.txt 300
+play/encounters-late.txt 300
+play/encounters-again.txt 420
 play/camera.txt 360
 play/look-rain.txt 200
 play/arms.txt 360

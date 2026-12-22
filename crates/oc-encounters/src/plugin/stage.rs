@@ -4,7 +4,7 @@ use super::US;
 use crate::{
     director::Now,
     drive::Pose,
-    forward,
+    forward, left,
     set::Brick,
     show::{Hero, Ride},
     wants::{Block, Blocks, EncounterNews, Looks, Reported},
@@ -179,11 +179,19 @@ impl Stage<'_, '_> {
         let (to, _) = self.town.solids.slide(p, 0.36, y + 0.35, y + 1.8);
         to.distance(p) < 0.05 && y > -0.3 && y < 1.0 && !self.bodies.iter().any(|b| flat(b.1.at).distance(p) < b.1.half.x + 0.8)
     }
-    /// A car fits here, and none is near.
+    /// A car fits here. Those that pass in the next lane do not matter: in a full street there is always one of them.
     pub fn parks(&self, p: Vec2, yaw: f32, half: f32) -> bool {
         let y = self.ground(p).y;
         let clear = self.town.solids.rect_contact(p, forward(yaw), Vec2::new(1.05, half + 0.3), y + 0.3, y + 1.6).is_none();
-        clear && !self.wheels_near(p, half + 3.4)
+        let way = forward(yaw);
+        let beside = left(way);
+        clear
+            && !self.bodies.iter().filter(|b| b.2.is_none()).any(|(_, other, ..)| {
+                let off = flat(other.at) - p;
+                let long = forward(other.yaw);
+                let reach = |axis: Vec2| long.dot(axis).abs() * other.half.z + left(long).dot(axis).abs() * other.half.x;
+                off.dot(way).abs() < half + 0.8 + reach(way) && off.dot(beside).abs() < 1.35 + reach(beside)
+            })
     }
     /// A box fits here, and nobody stands in it.
     pub fn builds(&self, b: &Brick) -> bool {

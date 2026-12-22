@@ -191,6 +191,40 @@ fn it_begins_behind_the_players_back_and_everybody_leaves_in_the_end() {
     assert!(game.street().people.is_empty() && game.street().cars.is_empty());
 }
 
+/// Cars along every kerb lane, so many metres apart and so far to the right of its middle.
+fn traffic(game: &mut Game, apart: f32, right: f32) {
+    let ways = game.street().ways.clone().expect("the made-up town");
+    for &k in &ways.kerbs {
+        let path = &ways.lanes[k].path;
+        for i in 0..(crate::ways::length(path) / apart) as usize {
+            let on = crate::ways::along(path, i as f32 * apart);
+            let way = crate::ways::onto(path, on).2;
+            let at = on - crate::left(way) * right;
+            let body = Body { at: Vec3::new(at.x, 0.0, at.y), yaw: crate::heading(way), half: Vec3::new(0.9, 0.7, 2.2), ..default() };
+            game.app.world_mut().spawn((body, Vehicle { shape: 1.0, ..default() }, Pedals::default()));
+        }
+    }
+}
+
+#[test]
+fn a_full_street_beside_the_kerb_keeps_nobody_from_stopping_there() {
+    let mut game = Game::new();
+    traffic(&mut game, 7.0, 0.0);
+    game.begin("quarrel");
+    assert_eq!(game.street().on.as_ref().map(|on| on.cars.len()), Some(2));
+}
+
+#[test]
+fn a_car_breaks_down_only_where_there_is_room_to_push_it() {
+    let mut game = Game::new();
+    traffic(&mut game, 14.0, 2.6);
+    game.send(StartTale { id: "stranded".into() });
+    game.run(12.0);
+    assert!(game.street().on.is_none(), "a parked car stands right before it");
+    // Room enough for one that only stands there.
+    game.begin("thief");
+}
+
 #[test]
 fn a_tap_gives_and_a_long_press_takes() {
     let mut game = Game::new();
