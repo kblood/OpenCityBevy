@@ -54,6 +54,8 @@ play/side-nothing-to-keep.txt 300
 play/side-strangers.txt 420
 play/story-20-quiet.txt 420
 play/story-22.txt 480
+play/story-27-yacht.txt 300
+play/story-30-diner.txt 300
 play/story-29-quiet.txt 560
 play/story-29-loud.txt 560
 play/side-time-served.txt 300

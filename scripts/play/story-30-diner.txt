@@ -1,0 +1,21 @@
+# Mission 30, Completion Day: everybody is in the diner, and Gale Pruitt is there to say the line about the apology with a map.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+mission completion-day dead-air/tess
+onto 50 look at the plan
+onto 60 pax and birdie
+# Between the tables, with Pax and Birdie on one side and Pruitt on the other.
+place 101.4 148.9 120
+face 104.8 1.5 146 2
+shot diner-pax-birdie
+reads 20 my people will block
+face 104.4 1.4 150.6 1.5
+shot diner-pruitt
+face 104.4 1.4 150.6 2
+shot diner-pruitt-says
+state
+reach 15 talk to tess
+state
