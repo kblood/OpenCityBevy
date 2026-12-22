@@ -371,7 +371,7 @@ fn cafe() -> Shape {
         s.on(*t, 0.68, [1.1, 0.06, 1.1], WHITE, Look::Plain, 0.0);
         s.cone(lift(*t, 2.2), [1.5, 0.0], 0.6, 8, ([RED, 0xd9a43a, GREEN][i % 3], Look::Plain), false);
         for a in 0..4 {
-            s.see(*t + ahead(a as f32 * FRAC_PI_2 + 0.5) * 1.0, 0.0, [0.42, 0.45, 0.42], WOOD, Look::Wood, a as f32 * FRAC_PI_2 + 0.5);
+            s.see(*t + ahead(a as f32 * FRAC_PI_2 + 0.5), 0.0, [0.42, 0.45, 0.42], WOOD, Look::Wood, a as f32 * FRAC_PI_2 + 0.5);
         }
     }
     s

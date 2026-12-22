@@ -233,7 +233,8 @@ impl Zoo {
         let from = h.at + Vec3::Y * 0.9;
         let Some(i) = self.fauna.hit(from, from + lift(ahead(h.yaw) * 1.3, 0.0)) else { return };
         let big = self.fauna.list[i].kind().is_big();
-        if if big { self.fauna.provoke(i) } else { self.fauna.strike(i, flat(from), news) } {
+        let minds = if big { self.fauna.provoke(i) } else { self.fauna.strike(i, flat(from), news) };
+        if minds {
             self.wronged(i, s, news);
         }
     }

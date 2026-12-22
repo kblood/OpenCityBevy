@@ -671,7 +671,7 @@ fn plan(kind: Kind) -> Plan {
             ];
             let thick = |i: f32| 0.06 * (1.0 - ((i - 4.0) / 8.5).powi(2)).max(0.12);
             for i in 0..11 {
-                let (z, i) = (-0.19 * f32::from(i), i);
+                let z = -0.19 * f32::from(i);
                 let (h, k) = (thick(f32::from(i)), thick(f32::from(i) + 1.0));
                 let bar = b(i, [0.0, 0.055, z + 0.02], [h, h], [0.0, 0.055, z - 0.2], [k, k], [0, 0, 2]);
                 bars.push(bar.mark(Mark::Bands(2, 0.45, 1)));

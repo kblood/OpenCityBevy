@@ -89,7 +89,7 @@ impl Picture {
                 if w.iter().any(|w| *w < 0.0) {
                     continue;
                 }
-                let near = w.map(|w| w).iter().zip(p).map(|(w, p)| w / p.z).sum::<f32>();
+                let near = w.iter().zip(p).map(|(w, p)| w / p.z).sum::<f32>();
                 let at = (y + eye.corner.1) * self.wide + x + eye.corner.0;
                 if 1.0 / near > self.deep[at] {
                     continue;

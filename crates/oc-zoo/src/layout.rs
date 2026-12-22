@@ -2,7 +2,7 @@
 
 use crate::{kind::Kind, left, yaw_of};
 use glam::Vec2;
-use std::sync::LazyLock;
+use std::{f32::consts::PI, sync::LazyLock};
 
 /// Least x and z, greatest x and z.
 pub type Rect = [f32; 4];
@@ -688,7 +688,7 @@ pub const OFFICE: Rect = [-288.0, -712.5, -281.0, -707.5];
 /// Both ends of a bench are 0.9 m from its middle. The way one looks from it.
 pub static BENCHES: LazyLock<Vec<(Vec2, f32)>> = LazyLock::new(|| {
     // Across the path from the pens in the middle, and in the plaza.
-    let across = |i: usize, along: f32| (PENS[i].at(along, -6.1), PENS[i].yaw() + std::f32::consts::PI);
+    let across = |i: usize, along: f32| (PENS[i].at(along, -6.1), PENS[i].yaw() + PI);
     let mut all = vec![
         across(ELEPHANTS, 8.0),
         across(ELEPHANTS, -8.0),
@@ -748,6 +748,6 @@ pub const SIGNS: [Sign; 6] = [
         text: "FEEDING: PENGUINS 10 · SEALS 11:30 · ELEPHANTS 13 · HIPPOS 14:30 · GIRAFFES 16 · LIONS 18 · STAFF WHEN THERE IS TIME",
     },
     Sign { at: v(-376.8, -846.0), yaw: 1.571, text: "KEEPERS' YARD. HANDS WANTED FOR THE FEEDING ROUND. BRING BOTH." },
-    Sign { at: v(-340.0, -746.4), yaw: 3.1416, text: "CAFÉ THE TROUGH. WHAT FALLS UNDER THE TABLE BELONGS TO THE SPARROWS." },
+    Sign { at: v(-340.0, -746.4), yaw: PI, text: "CAFÉ THE TROUGH. WHAT FALLS UNDER THE TABLE BELONGS TO THE SPARROWS." },
     Sign { at: v(-286.0, -704.5), yaw: 0.0, text: "TICKETS $14. CLIMBING IN IS FREE, BUT YOU MISS THE LEAFLET." },
 ];

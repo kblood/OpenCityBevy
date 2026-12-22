@@ -159,7 +159,7 @@ fn thing(which: Thing) -> Part {
 /// From where on the far shape is enough, how far it is drawn at all, and the half size of its shadow.
 fn reach(kind: Kind) -> (f32, f32, Vec2) {
     let b = kind.build();
-    ((14.0 + 12.0 * b.back).min(46.0), (60.0 + 90.0 * b.back).min(260.0), Vec2::new(b.girth * 1.0, b.long * 0.95))
+    ((14.0 + 12.0 * b.back).min(46.0), (60.0 + 90.0 * b.back).min(260.0), Vec2::new(b.girth, b.long * 0.95))
 }
 
 impl Shapes {
