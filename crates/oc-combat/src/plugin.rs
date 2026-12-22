@@ -11,6 +11,8 @@ mod throw;
 mod trip;
 mod wheel;
 
+pub use throw::Launch;
+
 use crate::{
     cover::Cover,
     driveby::Shake,

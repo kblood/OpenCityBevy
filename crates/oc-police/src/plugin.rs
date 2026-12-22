@@ -606,7 +606,7 @@ fn observe(
             velocity: flat(velocity),
             car,
             look,
-            armed: held.as_ref().is_some_and(|h| !h.weapon.is_empty()),
+            armed: held.as_ref().is_some_and(|h| h.harms()),
             aiming: held.as_ref().is_some_and(|h| h.threatens()),
             gave_up: up || p.busted.is_some(),
             dead,

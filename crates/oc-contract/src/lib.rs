@@ -167,9 +167,13 @@ pub struct Held {
     pub aiming: bool,
 }
 impl Held {
+    /// Something that hurts. A smoke can or a road flare in the hand is no more than empty hands.
+    pub fn harms(&self) -> bool {
+        !matches!(self.weapon.as_str(), "" | "smoke" | "flare")
+    }
     /// Is somebody held at the point of it? Nobody puts their hands up for a smoke can or a road flare.
     pub fn threatens(&self) -> bool {
-        self.aiming && !matches!(self.weapon.as_str(), "" | "smoke" | "flare")
+        self.aiming && self.harms()
     }
 }
 
@@ -753,7 +757,7 @@ mod tests {
         let held = |weapon: &str, aiming| Held { weapon: weapon.into(), aiming, ..Held::default() };
         assert!(["pistol", "flaregun", "taser", "knife", "grenade", "firebottle"].iter().all(|w| held(w, true).threatens()));
         assert!(["", "smoke", "flare"].iter().all(|w| !held(w, true).threatens()));
-        assert!(!held("pistol", false).threatens());
+        assert!(!held("pistol", false).threatens() && held("pistol", false).harms() && !held("flare", false).harms());
     }
 
     #[test]

@@ -37,6 +37,10 @@
 //! - `tail metres text`: that far behind the one of the present goal, until the goal says the text; in a car it is set down behind
 //!   theirs when it falls back
 //! - `behind x z [s]`: waits until no one of the mission looks that way, and runs there
+//! - `set person x z degrees`, `set car|driver x z degrees model`: somebody who stands there, a car, or a car with somebody at the
+//!   wheel, to be shot at; `sweep` takes them away again, `how` tells how they are; `lay thing x y z [fuse]`: a grenade, a smoke can
+//!   or another thrown thing lies there lit; `arm weapon`: through the weapons with the mouse until it is in the hand; `stun set|driver s`:
+//!   aims at the nearest of them, or of the drivers whose car stands, until one is down; `beside [metres]`, `regard s`: to them, looks at them
 //! - `bring x z [degrees]`: sets down what the player drives; `die`: the player dies
 //! - helps that a player does not have: `place x z [degrees]`, `hour h`, `weather w`, `give weapon n`, `cash n`, `heal`, `stars n`,
 //!   `air model x y z degrees speed` (flying one), `air off` (back on foot, then `place`), `boat model x z [degrees]` (with
@@ -47,6 +51,7 @@
 
 mod pilot;
 mod prowl;
+mod range;
 mod story;
 
 use crate::{
@@ -216,6 +221,7 @@ struct Play {
     /// Looks at them from this side, in radians, and from how far.
     side: Option<(f32, f32)>,
     prowl: prowl::Prowl,
+    range: range::Range,
     told: story::Told,
     since: f64,
 }
@@ -851,7 +857,7 @@ struct Send<'w> {
 fn act(
     mut play: ResMut<Play>,
     mut look: Look,
-    mut send: Send,
+    (mut send, mut shelf): (Send, range::Shelf),
     mut commands: Commands,
     output: Option<Res<Output>>,
     mut title: ResMut<AtTitle>,
@@ -1565,6 +1571,11 @@ fn act(
                 }
             }
         }
+        "set" | "sweep" | "lay" | "arm" | "stun" | "beside" | "regard" | "how" => {
+            let mut range = std::mem::take(&mut play.range);
+            done = range.go(play, &w, (&mut send, &mut shelf, &mut commands, &mut hands), &words, first, &mut place);
+            play.range = range;
+        }
         other => {
             let mut told = std::mem::take(&mut play.told);
             done = told.go(play, &w, (&mut look.tale, &mut send, &mut hands), &line, first).unwrap_or_else(|| {
@@ -1796,6 +1807,7 @@ impl Plugin for PlayPlugin {
                 made: Vec::new(),
                 side: None,
                 prowl: prowl::Prowl::default(),
+                range: range::Range::default(),
                 told: story::Told::default(),
                 since: 0.0,
             })
