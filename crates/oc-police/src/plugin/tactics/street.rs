@@ -84,8 +84,8 @@ pub fn street(
     mut police: ResMut<Police>,
     mut out: Out,
     mut release: MessageWriter<Release>,
-    mut cops: Query<(Entity, &Body, &Cop, &mut Walk), (Without<Dead>, Without<Seated>, Without<Aboard>)>,
-    mut people: Query<(&Body, &Owner, &mut Walk, &mut Act), (Without<Cop>, Without<Player>, Without<Dead>, Without<Seated>)>,
+    mut cops: Cops,
+    mut people: People,
 ) {
     let p = &mut *police;
     let now = clock.seconds;
@@ -154,10 +154,10 @@ fn witnesses(p: &Police, s: &mut Street, town: &Town, now: f64) {
         }
         let heading = (mark.velocity.length() > 1.0).then(|| yaw_of(mark.velocity));
         let seen = Seen { who: f.who, at: mark.at, heading, drives: mark.car.is_some(), when: now };
-        match s.seen.iter_mut().find(|w| w.who == f.who) {
-            Some(old) => *old = seen,
-            None if s.seen.len() < WITNESSES => s.seen.push(seen),
-            None => {}
+        if let Some(old) = s.seen.iter_mut().find(|w| w.who == f.who) {
+            *old = seen;
+        } else if s.seen.len() < WITNESSES {
+            s.seen.push(seen);
         }
     }
 }

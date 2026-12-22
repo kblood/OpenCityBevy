@@ -7,7 +7,7 @@ use crate::{
     wants::{Dog, Kneels, Lenient, PlainClothes, Tactical, Torch},
 };
 use bevy::ecs::system::RunSystemOnce;
-use oc_contract::{Pay, Wallet};
+use oc_contract::{Action, Pay, Wallet};
 use std::f32::consts::PI;
 
 impl Game {
