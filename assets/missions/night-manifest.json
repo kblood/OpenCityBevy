@@ -1,0 +1,21 @@
+{
+  "id": "night-manifest",
+  "name": "Night Manifest",
+  "giver": "Mara Silt",
+  "giver_seed": 4301,
+  "about": "A Tolvan box truck sits on the east side with my goods and somebody else's papers. Bring me both.",
+  "pays": 1050,
+  "after": ["last-address"],
+  "start": [455.483, 272.679],
+  "cars": {
+    "tolvan": { "name": "the Tolvan", "model": "tolvan_box", "paint": "#c9c4b4", "at": [593.15, 399.579], "yaw": 0.0, "locked": true }
+  },
+  "goals": [
+    { "goal": "go", "to": [590.65, 399.579], "text": "Find the Tolvan box truck.",
+      "says": ["Mara: I need the whole truck. Don't open the cargo doors."] },
+    { "goal": "enter", "car": "tolvan", "text": "Take the Tolvan." },
+    { "goal": "go", "to": [0.0, 0.0], "car": "tolvan", "limit": 150.0, "text": "Drive the Tolvan to the north transfer street." },
+    { "goal": "deliver", "to": [0.0, 505.7], "car": "tolvan", "limit": 90.0,
+      "text": "Stop the truck at the drop-off before time runs out." }
+  ]
+}

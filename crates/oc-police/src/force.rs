@@ -1,0 +1,163 @@
+//! The dispatcher: how many cars come, when, and with how many officers. Each incident has a fixed number of cars; the dead are
+//! not replaced for ever.
+
+use crate::{flat, roads::Roads};
+use glam::{Vec2, Vec3};
+
+/// The first car is sent this long after the report, the next ones at this distance.
+pub const FIRST: f64 = 4.0;
+pub const NEXT: f64 = 2.5;
+/// A new car for a lost one takes longer.
+pub const REINFORCE: f64 = 10.0;
+/// Cars come into the city this far away, unseen.
+const RING: (f32, f32) = (40.0, 190.0);
+const BEST: f32 = 96.0;
+
+/// Cars at work at the same time. At five stars the army comes as well, so the police send no more than at four.
+pub fn units(stars: u8) -> u32 {
+    [0, 1, 2, 4, 5, 5][stars.min(5) as usize]
+}
+/// Cars that may come later for lost ones, in the whole incident.
+pub fn reserves(stars: u8) -> u32 {
+    [0, 1, 2, 3, 4, 4][stars.min(5) as usize]
+}
+pub fn crew(stars: u8) -> u8 {
+    match stars {
+        0..=3 => 2,
+        _ => 3,
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Dispatcher {
+    next: Option<f64>,
+    sent: u32,
+    worst: u8,
+    live: u32,
+}
+impl Dispatcher {
+    /// Whether to send a car now. `live` counts the cars that still have an officer at work.
+    pub fn step(&mut self, now: f64, stars: u8, live: u32) -> bool {
+        if stars == 0 {
+            *self = Dispatcher::default();
+            return false;
+        }
+        self.worst = self.worst.max(stars);
+        let next = self.next.get_or_insert(now + FIRST);
+        if live < self.live {
+            *next = next.max(now + REINFORCE);
+        }
+        self.live = live;
+        now >= *next && live < units(stars) && self.sent < units(self.worst) + reserves(self.worst)
+    }
+    /// A car is on its way.
+    pub fn sent(&mut self, now: f64) {
+        self.sent += 1;
+        self.live += 1;
+        self.next = Some(now + NEXT);
+    }
+    /// A whole car with its crew was taken back unhurt, so another may come instead.
+    pub fn back(&mut self) {
+        self.sent = self.sent.saturating_sub(1);
+        self.live = self.live.saturating_sub(1);
+    }
+    pub fn cars_sent(&self) -> u32 {
+        self.sent
+    }
+}
+
+/// How far from the army's fight the police stand.
+const CORDON: f32 = 14.0;
+
+/// Where soldiers fight the police stay out: the place to wait instead of `to`, on the side where `at` is. `fronts` are circles.
+pub fn hold_back(fronts: &[(Vec2, f32)], at: Vec2, to: Vec2) -> Option<Vec2> {
+    let (middle, radius) = fronts.iter().find(|(c, r)| c.distance(to) < *r)?;
+    Some(*middle + (at - *middle).normalize_or(Vec2::Y) * (radius + CORDON))
+}
+
+/// Whether the camera could see something appear at `p`.
+pub fn in_picture(eye: Vec3, forward: Vec3, p: Vec2, reach: f32) -> bool {
+    let to = p - flat(eye);
+    let far = to.length();
+    far < 12.0 || (far < reach && to.dot(flat(forward).normalize_or_zero()) > far * 0.55)
+}
+
+/// A place on a lane for a new car: out of the picture and free, at a good distance from `goal`. Returns the point and heading.
+pub fn entry(roads: &Roads, goal: Vec2, usable: impl Fn(Vec2, f32) -> bool, mut chance: impl FnMut() -> f32) -> Option<(Vec2, f32)> {
+    let mut best: Option<(f32, Vec2, f32)> = None;
+    for e in roads.edges.iter().filter(|e| e.lane && e.path.length() > 14.0) {
+        let mut s = 7.0;
+        while s < e.path.length() - 6.0 {
+            let (p, yaw) = e.path.sample(s);
+            s += 15.0;
+            let far = p.distance(goal);
+            if !(RING.0..=RING.1).contains(&far) {
+                continue;
+            }
+            // Rather heading there than away.
+            let toward = crate::ahead(yaw).dot(goal - p) / far;
+            let score = (far - BEST).abs() - 25.0 * toward + 40.0 * chance();
+            if best.is_none_or(|b| score < b.0) && usable(p, yaw) {
+                best = Some((score, p, yaw));
+            }
+        }
+    }
+    best.map(|(_, p, yaw)| (p, yaw))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::roads::{Roads, tests::block};
+
+    #[test]
+    fn the_first_car_takes_time_and_the_number_is_bounded_for_ever() {
+        for stars in 1..=5u8 {
+            let mut d = Dispatcher::default();
+            let (mut live, mut first, mut last_loss) = (0, None, 0.0);
+            for i in 0..60 * 60 * 10 {
+                let now = i as f64 * 0.1;
+                // Somebody shoots a whole crew every eight seconds, for an hour.
+                if live > 0 && now - last_loss > 8.0 {
+                    (live, last_loss) = (live - 1, now);
+                }
+                if d.step(now, stars, live) {
+                    d.sent(now);
+                    live += 1;
+                    first.get_or_insert(now);
+                    assert!(live <= units(stars));
+                }
+            }
+            assert!(first.unwrap() >= FIRST);
+            assert_eq!(d.cars_sent(), units(stars) + reserves(stars));
+            assert!(d.cars_sent() * crew(stars) as u32 <= 40);
+            d.step(4000.0, 0, 0);
+            assert!(!d.step(4000.0, stars, 0) && d.step(4000.0 + FIRST, stars, 0), "a new incident starts afresh");
+        }
+    }
+
+    #[test]
+    fn new_cars_start_out_of_sight() {
+        let roads = Roads::parse(&block()).unwrap();
+        let (eye, forward) = (Vec3::new(0.0, 2.0, -98.0), Vec3::X);
+        let hidden = |p: Vec2, _: f32| !in_picture(eye, forward, p, 90.0);
+        let mut n = 0u32;
+        for _ in 0..20 {
+            let (p, _) = entry(&roads, Vec2::new(0.0, -98.0), hidden, || {
+                n = n.wrapping_mul(1664525).wrapping_add(1013904223);
+                (n >> 16) as f32 / 65536.0
+            })
+            .unwrap();
+            assert!(p.distance(flat(eye)) >= 40.0 && hidden(p, 0.0));
+        }
+    }
+
+    #[test]
+    fn the_police_wait_outside_where_soldiers_fight() {
+        let fronts = [(Vec2::new(100.0, 0.0), 40.0)];
+        let wait = hold_back(&fronts, Vec2::new(-50.0, 0.0), Vec2::new(110.0, 5.0)).unwrap();
+        assert!((wait - Vec2::new(46.0, 0.0)).length() < 0.1, "{wait}");
+        assert_eq!(hold_back(&fronts, Vec2::ZERO, Vec2::new(30.0, 0.0)), None);
+        assert_eq!((units(5), crew(5), reserves(5)), (units(4), crew(4), reserves(4)), "the army comes instead of more police");
+    }
+}

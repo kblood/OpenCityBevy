@@ -1,0 +1,5 @@
+//! The city as data: the reader of the export, and collision against its boxes. No engine code.
+
+pub mod collide;
+pub mod export;
+pub mod graph;

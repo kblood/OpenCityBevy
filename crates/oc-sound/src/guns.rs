@@ -1,0 +1,139 @@
+//! A gunshot in layers, as heard at a distance: the crack, the body, the mechanism and the echo of the street. From the
+//! GameSystems weapons kit. Distances count in the weapon's loudness radius.
+
+use crate::mix::SPEED_OF_SOUND;
+
+#[derive(Debug)]
+pub struct Gun {
+    /// Names in the sound table.
+    pub crack: &'static str,
+    pub body: &'static str,
+    pub mechanism: &'static str,
+    /// Metres.
+    pub loudness: f32,
+    pub gains: [f32; 4],
+    pub pitch_jitter: f32,
+    pub gain_jitter: f32,
+    /// The note a very far shot is reduced to, hertz.
+    pub far_pop: f32,
+}
+
+pub const PISTOL: Gun = Gun {
+    crack: "crack_pistol",
+    body: "body_pistol",
+    mechanism: "slide",
+    loudness: 35.0,
+    gains: [1.0, 0.75, 0.32, 0.55],
+    pitch_jitter: 0.04,
+    gain_jitter: 0.08,
+    far_pop: 1400.0,
+};
+pub const SHOTGUN: Gun = Gun {
+    crack: "crack_shotgun",
+    body: "body_shotgun",
+    mechanism: "pump",
+    loudness: 50.0,
+    gains: [0.9, 1.0, 0.45, 0.75],
+    pitch_jitter: 0.03,
+    gain_jitter: 0.06,
+    far_pop: 900.0,
+};
+pub const RIFLE: Gun = Gun {
+    crack: "crack_rifle",
+    body: "body_rifle",
+    mechanism: "carrier",
+    loudness: 46.0,
+    gains: [1.0, 0.85, 0.25, 0.65],
+    pitch_jitter: 0.04,
+    gain_jitter: 0.08,
+    far_pop: 1600.0,
+};
+
+/// The gun of a weapon id: our three by name, others by their class. The small machine gun is a fast pistol.
+pub fn gun(weapon: &str) -> &'static Gun {
+    let is = |words: &[&str]| words.iter().any(|w| weapon.contains(w));
+    if is(&["brant", "shotgun"]) {
+        &SHOTGUN
+    } else if is(&["corvid", "rifle", "carbine"]) {
+        &RIFLE
+    } else {
+        &PISTOL
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Shot {
+    /// Seconds until it is heard.
+    pub delay: f32,
+    /// Crack, body, mechanism, echo.
+    pub gains: [f32; 4],
+    /// Low-pass and high-pass of the first three, hertz.
+    pub cutoff: f32,
+    pub thin: f32,
+    pub echo_cutoff: f32,
+    pub echo_pitch: f32,
+}
+
+/// `None` when out of earshot. `own` is the listener's own gun; `street` is how much stands around to echo, 0 to 1.
+pub fn shot(gun: &Gun, distance: f32, own: bool, street: f32) -> Option<Shot> {
+    let l = gun.loudness;
+    let d = if own { 0.0 } else { distance };
+    let audible = l * 10.0;
+    if d >= audible {
+        return None;
+    }
+    let edge = ((audible - d) / (audible * 0.3)).min(1.0);
+    let dry = edge / (1.0 + d / (l * 0.12));
+    let wet = edge / (1.0 + d / (l * 0.6));
+    let far = d > l * 4.0;
+    let cutoff = (20_000.0 * (-d / (l * 2.2)).exp()).clamp(600.0, 20_000.0);
+    let body = (1.0 - (d - l * 1.5) / (l * 2.5)).clamp(0.25, 1.0);
+    let mechanism = if own { 1.0 } else { 0.7 * (1.0 - d / 14.0).max(0.0) };
+    Some(Shot {
+        delay: (d / SPEED_OF_SOUND).min(1.5),
+        gains: [
+            gun.gains[0] * dry * if far { 1.6 } else { 1.0 },
+            if far { 0.0 } else { gun.gains[1] * dry * body },
+            gun.gains[2] * mechanism,
+            // Open ground still gives a little back.
+            gun.gains[3] * wet * (0.35 + 0.65 * street),
+        ],
+        cutoff: if far { gun.far_pop * 1.6 } else { cutoff },
+        thin: if far { gun.far_pop * 0.6 } else { 0.0 },
+        echo_cutoff: (cutoff * 0.55).clamp(450.0, 7000.0),
+        echo_pitch: if far { 0.92 } else { 1.0 },
+    })
+}
+
+/// A take other than the last one, so that two shots in a row never sound the same. `chance` is 0 to 1.
+pub fn pick_take(takes: usize, last: Option<usize>, chance: f32) -> usize {
+    match last {
+        _ if takes <= 1 => 0,
+        None => ((chance * takes as f32) as usize).min(takes - 1),
+        Some(last) => {
+            let next = ((chance * (takes - 1) as f32) as usize).min(takes - 2);
+            if next >= last { next + 1 } else { next }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_shot_changes_with_distance() {
+        let own = shot(&PISTOL, 3.0, true, 1.0).unwrap();
+        assert_eq!((own.delay, own.gains), (0.0, PISTOL.gains));
+        let near = shot(&PISTOL, 20.0, false, 1.0).unwrap();
+        let far = shot(&PISTOL, 200.0, false, 1.0).unwrap();
+        // The echo carries further than the crack, and a far shot is a late, thin pop.
+        assert!(near.gains[3] > near.gains[0] && near.gains[0] < own.gains[0]);
+        assert!(far.gains[1] == 0.0 && far.gains[2] == 0.0 && far.thin > 0.0 && (far.delay - 0.583).abs() < 0.01);
+        assert!(shot(&PISTOL, 351.0, false, 1.0).is_none());
+        assert!(shot(&PISTOL, 100.0, false, 0.0).unwrap().gains[3] < shot(&PISTOL, 100.0, false, 1.0).unwrap().gains[3]);
+        for i in 0..100 {
+            assert_ne!(pick_take(3, Some(1), i as f32 / 100.0), 1);
+        }
+    }
+}

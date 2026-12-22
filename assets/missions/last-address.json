@@ -1,0 +1,32 @@
+{
+  "id": "last-address",
+  "name": "Last Known Address",
+  "giver": "Neri Moss",
+  "giver_seed": 4201,
+  "about": "Someone sold my address. I need a driver who does not ask who bought it.",
+  "pays": 840,
+  "after": ["glass-invoice"],
+  "start": [159.29, 272.679],
+  "people": {
+    "neri": { "name": "Neri", "seed": 4201, "at": [159.29, 270.0], "yaw": 3.1416, "does": "waits", "rides": "halden" },
+    "rival": { "name": "the rival", "seed": 4203, "drives": "chaser", "does": "hunts", "from": 4 }
+  },
+  "cars": {
+    "halden": { "name": "the Halden", "model": "halden_suv", "paint": "#5b6470", "at": [156.79, 279.0], "yaw": 3.1416 },
+    "chaser": { "name": "the rival's car", "model": "skarv_gt", "paint": "#1d1f24", "from": 4 }
+  },
+  "goals": [
+    { "goal": "go", "to": [159.29, 272.679], "text": "Meet Neri at the pickup.",
+      "says": ["Neri: Meet me by the Halden. Someone sold my address."] },
+    { "goal": "follow", "who": "neri", "to": [159.29, 259.679], "radius": 11.0, "limit": 90.0,
+      "text": "Follow Neri to the pickup corner." },
+    { "goal": "enter", "car": "halden", "text": "Get behind the wheel of the Halden.", "needs": ["neri"] },
+    { "goal": "survive", "seconds": 25.0, "stars": 2, "needs": ["neri"], "text": "Stay alive while the police close in.",
+      "says": ["Neri: That siren is looking for us. Start driving."] },
+    { "goal": "escape", "from": "rival", "to": [597.7, 0.0], "radius": 52.0, "limit": 150.0, "stars_again": 2, "needs": ["neri"],
+      "text": "Put distance between you and the rival car." },
+    { "goal": "lose_wanted", "hint": [597.7, 0.0], "stars_again": 2, "needs": ["neri"],
+      "text": "Lose the police. Try the northeast streets." },
+    { "goal": "deliver", "to": [597.7, 379.579], "car": "halden", "needs": ["neri"], "text": "Stop at Neri's rendezvous." }
+  ]
+}

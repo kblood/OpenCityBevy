@@ -1,0 +1,395 @@
+//! The plugin in a small made-up world, with a few lines of core: it makes people and cars, and lets people out.
+
+use super::*;
+use crate::{
+    dealer,
+    garage::{GARAGES, Place, TOW_SPOT},
+    save::SaveFile,
+    tests::Folder,
+};
+use bevy::ecs::{message::Messages, system::RunSystemOnce};
+use oc_city::{collide::World as Solids, export::City};
+use std::sync::Arc;
+
+struct Game {
+    app: App,
+    me: Entity,
+    _folder: Folder,
+}
+
+#[derive(Resource, Default)]
+struct Heard {
+    crimes: Vec<Crime>,
+    calls: usize,
+    cleared: usize,
+    notices: Vec<String>,
+    weapons: Vec<GiveWeapon>,
+    clock: Option<(u32, f32)>,
+}
+
+fn small_core(
+    mut commands: Commands,
+    mut people: MessageReader<MakePerson>,
+    mut cars: MessageReader<MakeCar>,
+    mut release: MessageReader<Release>,
+    mut out: MessageReader<GetOut>,
+    mut teleport: MessageReader<Teleport>,
+    seated: Query<&Seated>,
+    mut vehicles: Query<&mut Vehicle>,
+    mut bodies: Query<&mut Body>,
+) {
+    for m in people.read() {
+        let body = Body { at: m.at, yaw: m.yaw, half: Vec3::new(0.3, 0.9, 0.3), ..default() };
+        let health = Health { now: 100.0, full: 100.0, armour: 0.0 };
+        let who = Person { role: m.role, seed: m.seed };
+        commands.entity(m.entity).insert((body, who, health, Owner(m.owner), Act::Move, Walk::default()));
+    }
+    for m in cars.read() {
+        let body = Body { at: m.at, yaw: m.yaw, half: Vec3::new(0.9, 0.7, 2.2), ..default() };
+        let v = Vehicle { model: m.model.clone(), paint: m.paint, keeper: m.keeper, shape: 1.0, ..default() };
+        commands.entity(m.entity).insert((body, v, m.motion, Owner(m.owner)));
+    }
+    for r in release.read() {
+        commands.entity(r.entity).insert(Owner(r.to));
+    }
+    for o in out.read() {
+        if let Ok(s) = seated.get(o.who) {
+            vehicles.get_mut(s.car).unwrap().seats[0] = None;
+            commands.entity(o.who).remove::<Seated>();
+        }
+    }
+    for t in teleport.read() {
+        let mut b = bodies.get_mut(t.who).unwrap();
+        (b.at, b.yaw) = (t.at, t.yaw);
+    }
+}
+
+fn listen(
+    mut heard: ResMut<Heard>,
+    mut crimes: MessageReader<Crime>,
+    mut calls: MessageReader<wants::Witnessed>,
+    mut cleared: MessageReader<wants::ClearWanted>,
+    mut notices: MessageReader<Notice>,
+    mut weapons: MessageReader<GiveWeapon>,
+    mut clock: MessageReader<wants::SetClock>,
+    mut saving: MessageReader<Saving>,
+    mut parts: ResMut<SaveParts>,
+) {
+    heard.crimes.extend(crimes.read().copied());
+    heard.calls += calls.read().count();
+    heard.cleared += cleared.read().count();
+    heard.notices.extend(notices.read().map(|n| n.text.clone()));
+    heard.weapons.extend(weapons.read().cloned());
+    heard.clock = clock.read().last().map(|c| (c.day, c.hour)).or(heard.clock);
+    // Another system's part of the save.
+    for _ in saving.read() {
+        parts.0.insert("radio".into(), serde_json::json!({ "station": 3 }));
+    }
+}
+
+macro_rules! messages {
+    ($app:ident: $($m:ty),*) => { $($app.add_message::<$m>();)* };
+}
+
+impl Game {
+    fn new(name: &str, at: Vec2) -> Game {
+        let folder = Folder::new(name);
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        messages!(app: MakePerson, MakeCar, Release, GetOut, Teleport, Pay, GiveWeapon, Attack, Notice, Say, PlaySound, Effect, SaveRequest);
+        messages!(app: GotIn, GotOut, Crash, Alarm, Crime, MissionStarted, MissionEnded, Saving, Restored);
+        use Phase::*;
+        app.configure_sets(Update, (Input, Think, Move, Contact, React, Show).chain());
+        app.init_resource::<Wanted>().init_resource::<Held>().init_resource::<View>().init_resource::<Pressed>();
+        app.init_resource::<Prompt>().init_resource::<Menu>().init_resource::<Blips>().init_resource::<Heard>();
+        app.insert_resource(Clock { seconds: 0.0, dt: 0.05, day: 2, hour: 12.0 });
+        let city = City { tiles: Vec::new(), parking: Vec::new(), spawn: [0.0; 3], spawn_yaw: 0.0 };
+        app.insert_resource(Town { city: Arc::new(city), solids: Arc::new(Solids::from_boxes(Vec::new())), folder: "".into() });
+        app.add_plugins(EconomyPlugin { saves: Some(Store::new(&folder.0)) });
+        app.insert_resource(ParkCars(false));
+        app.add_systems(Update, (small_core.in_set(Move), listen.in_set(React)));
+        app.add_systems(
+            Update,
+            (|mut p: ResMut<Prompt>, mut c: ResMut<Clock>| {
+                *p = Prompt::default();
+                c.seconds += c.dt as f64;
+            })
+            .in_set(Input),
+        );
+        app.add_systems(Update, (|mut p: ResMut<Pressed>| p.just.clear()).after(Show));
+        let health = Health { now: 40.0, full: 100.0, armour: 0.0 };
+        let body = Body { at: Vec3::new(at.x, 0.0, at.y), half: Vec3::new(0.3, 0.9, 0.3), ..default() };
+        let me = app.world_mut().spawn((Player, body, Person { role: Role::Player, seed: 1 }, health, Act::Move, Walk::default())).id();
+        let mut game = Game { app, me, _folder: folder };
+        game.run(0.2);
+        game
+    }
+    fn run(&mut self, seconds: f32) {
+        (0..(seconds / 0.05).ceil() as i32).for_each(|_| self.app.update());
+    }
+    fn press(&mut self, actions: &[Action]) {
+        for a in actions {
+            self.app.world_mut().resource_mut::<Pressed>().just = vec![*a];
+            self.app.update();
+        }
+    }
+    fn res<R: Resource>(&self) -> &R {
+        self.app.world().resource::<R>()
+    }
+    fn res_mut<R: Resource<Mutability = bevy::ecs::component::Mutable>>(&mut self) -> Mut<'_, R> {
+        self.app.world_mut().resource_mut::<R>()
+    }
+    fn cash(&self) -> i64 {
+        self.res::<Wallet>().cash
+    }
+    fn walk_to(&mut self, p: Vec2) {
+        self.app.world_mut().get_mut::<Body>(self.me).unwrap().at = Vec3::new(p.x, 0.0, p.y);
+        self.run(0.2);
+    }
+    /// Puts him at the wheel, as core does.
+    fn drive(&mut self, car: Entity, to: Vec2) {
+        let me = self.me;
+        let world = self.app.world_mut();
+        world.get_mut::<Vehicle>(car).unwrap().seats[0] = Some(me);
+        world.entity_mut(me).insert(Seated { car, seat: 0 });
+        world.write_message(GotIn { who: me, car, seat: 0, pulled_out: None });
+        self.app.update();
+        for who in [car, me] {
+            self.app.world_mut().get_mut::<Body>(who).unwrap().at = Vec3::new(to.x, 0.0, to.y);
+        }
+        self.run(1.0);
+    }
+    /// A car of the traffic.
+    fn stranger(&mut self, model: &str, at: Vec2) -> Entity {
+        let v = Vehicle { model: model.into(), shape: 1.0, paint: 0x111111, ..default() };
+        let body = Body { at: Vec3::new(at.x, 0.0, at.y), half: Vec3::new(0.9, 0.7, 2.2), ..default() };
+        self.app.world_mut().spawn((v, body, Owner("traffic"))).id()
+    }
+    fn mine(&mut self) -> Vec<(Entity, u32)> {
+        self.app.world_mut().run_system_once(|q: Query<(Entity, &Mine)>| q.iter().map(|(e, m)| (e, m.0)).collect::<Vec<_>>()).unwrap()
+    }
+    fn place(&self) -> &Place {
+        &self.res::<Garaged>().fleet.cars[0].place
+    }
+    fn heard(&self, text: &str) -> bool {
+        self.res::<Heard>().notices.iter().any(|n| n.contains(text))
+    }
+}
+fn counter_of(id: &str) -> Vec2 {
+    SHOPS.iter().find(|s| s.id == id).unwrap().counter
+}
+
+#[test]
+fn he_buys_by_menu_and_pays_once() {
+    use Action::*;
+    let mut g = Game::new("buy", counter_of("market"));
+    assert_eq!(g.cash(), money::STARTING_CASH);
+    assert!(g.res::<Prompt>().text.contains("Wren Corner Market"), "{:?}", g.res::<Prompt>());
+    g.press(&[Interact]);
+    assert_eq!((g.res::<Menu>().owner.as_str(), g.res::<Pressed>().focus), (OWNER, Focus::Menu));
+    // First aid: choose, confirm. A third press only asks again.
+    g.press(&[Accept, Accept, Accept]);
+    let health = |g: &Game| *g.app.world().get::<Health>(g.me).unwrap();
+    assert_eq!((g.cash(), health(&g).now), (325, 90.0));
+    g.press(&[Back, Back]);
+    assert_eq!((g.res::<Menu>().owner.as_str(), g.res::<Pressed>().focus), ("", Focus::Game));
+    // Clothes change the seed of his look; the gun shop hands over a gun.
+    g.walk_to(counter_of("outfitter"));
+    g.press(&[Interact, Accept, Accept, Back]);
+    assert_eq!((g.app.world().get::<Person>(g.me).unwrap().seed, g.cash()), (1_101, 285));
+    g.walk_to(counter_of("armory"));
+    g.press(&[Interact, Accept, Accept]);
+    assert_eq!((g.res::<Heard>().weapons[0].weapon.as_str(), g.cash()), ("pistol", 190));
+    // Too dear, then he walks off with the menu open.
+    g.press(&[Down, Accept, Accept]);
+    assert_eq!((g.cash(), g.res::<Heard>().weapons.len()), (190, 1));
+    g.walk_to(Vec2::ZERO);
+    assert_eq!(g.res::<Pressed>().focus, Focus::Game);
+    // Bills from elsewhere take what there is.
+    g.app.world_mut().write_message(Pay { amount: -1000, why: "Hospital".into() });
+    g.run(0.1);
+    assert_eq!(g.cash(), 0);
+    assert!(g.heard("-$190 · Hospital"));
+    g.res_mut::<Clock>().hour = 3.0;
+    g.walk_to(counter_of("market"));
+    assert!(g.res::<Prompt>().text.contains("opens 07:00"));
+}
+
+#[test]
+fn a_till_is_robbed_with_a_gun_and_the_keeper_phones_later() {
+    let mut g = Game::new("rob", counter_of("gas-1"));
+    let staff =
+        |q: Query<(Entity, &Body, &Person)>| q.iter().find(|(_, _, p)| p.role == Role::Shopkeeper).map(|(e, b, _)| (e, b.at)).unwrap();
+    let (keeper, at) = g.app.world_mut().run_system_once(staff).unwrap();
+    let eye = g.app.world().get::<Body>(g.me).unwrap().at + Vec3::Y * 1.6;
+    *g.res_mut::<View>() = View { eye, forward: (at + Vec3::Y * 1.4 - eye).normalize() };
+    *g.res_mut::<Held>() = Held { weapon: "pistol".into(), aiming: true, ..default() };
+    g.run(1.0);
+    assert_eq!(g.app.world().get::<Act>(keeper), Some(&Act::HandsUp));
+    let crime = g.res::<Heard>().crimes[0];
+    assert_eq!((crime.kind, crime.victim, crime.by), (CrimeKind::Robbery, Some(keeper), g.me));
+    g.run(6.0);
+    let cash = g.cash();
+    assert!(cash > 350 + 50, "{cash}");
+    g.res_mut::<Held>().aiming = false;
+    // No shopping after that.
+    g.press(&[Action::Interact]);
+    assert_eq!(g.res::<Menu>().owner, "");
+    let before = g.res::<Heard>().calls;
+    g.walk_to(counter_of("gas-1") + Vec2::new(120.0, 0.0));
+    g.run(10.0);
+    assert_eq!((g.res::<Heard>().calls, g.res::<Heard>().crimes.len(), g.cash()), (1, 1, cash));
+    assert!(before <= 1);
+}
+
+#[test]
+fn a_bought_car_is_kept_saved_and_loaded() {
+    use Action::*;
+    let mut g = Game::new("car", counter_of("dealer"));
+    g.press(&[Interact, Accept, Accept, Accept]);
+    assert_eq!(g.cash(), 110, "one hatch for $240, not two");
+    g.press(&[Back, Back]);
+    assert!(matches!(g.place(), Place::Street { .. }));
+    g.run(0.3);
+    assert!(g.heard("Autosaved"));
+    let [(car, id)] = g.mine()[..] else { panic!("one car") };
+    // Into the lock-up: he stands outside, the car stands inside, nose out.
+    let garage = &GARAGES[2];
+    g.drive(car, garage.point(0.0, 3.0));
+    assert!(g.heard("Stored · Cinder Row Garage"));
+    assert_eq!(g.place(), &Place::Garage { id: garage.id.into(), bay: 0 });
+    g.run(0.5);
+    let here = flat(g.app.world().get::<Body>(g.me).unwrap().at);
+    assert!(g.app.world().get::<Seated>(g.me).is_none() && here.distance(garage.outside().0) < 0.1);
+    let [(kept, same)] = g.mine()[..] else { panic!("still one car") };
+    assert_eq!((same, flat(g.app.world().get::<Body>(kept).unwrap().at)), (id, garage.stored(0).0));
+
+    g.app.world_mut().write_message(MissionStarted { id: "m1".into() });
+    g.run(0.1);
+    g.app.world_mut().write_message(wants::SaveSlot { slot: 2, load: false });
+    g.run(0.2);
+    assert!(g.heard("Can't save during a mission"));
+    g.app.world_mut().write_message(MissionEnded { id: "m1".into(), won: true });
+    g.app.world_mut().write_message(wants::SaveSlot { slot: 2, load: false });
+    g.run(0.3);
+    assert!(g.heard("Game saved · Slot 2"));
+
+    // Everything changes, and comes back.
+    g.res_mut::<Wallet>().cash = 7;
+    g.res_mut::<SaveParts>().0.clear();
+    g.app.world_mut().get_mut::<Health>(g.me).unwrap().now = 3.0;
+    let stolen = g.stranger("skarv_gt", Vec2::ZERO);
+    g.drive(stolen, Vec2::new(5.0, 5.0));
+    g.app.world_mut().write_message(wants::SaveSlot { slot: 2, load: true });
+    g.run(0.5);
+    assert!(g.heard("Loaded"));
+    assert_eq!((g.cash(), g.res::<Heard>().clock, g.res::<Heard>().cleared), (110, Some((2, 12.0)), 1));
+    assert_eq!(g.res::<SaveParts>().0["radio"]["station"], 3);
+    assert!(g.res::<saving::Disk>().missions.contains("m1"));
+    let me = g.app.world().entity(g.me);
+    assert!(me.get::<Seated>().is_none() && flat(me.get::<Body>().unwrap().at).distance(here) < 0.1);
+    assert_eq!(me.get::<Health>().unwrap().now, 40.0);
+    assert_eq!((g.mine().len(), g.place()), (1, &Place::Garage { id: garage.id.into(), bay: 0 }));
+}
+
+#[test]
+fn a_stolen_car_sells_for_half_and_a_respray_loses_the_police() {
+    use Action::*;
+    let mut g = Game::new("sell", counter_of("dealer"));
+    let car = g.stranger("linden_saloon", Vec2::new(228.0, 250.0));
+    *g.res_mut::<Wanted>() = Wanted { stars: 2, seen: true, ..default() };
+    g.drive(car, respray::BAY.at);
+    assert_eq!(g.res::<Menu>().title, respray::NAME);
+    g.press(&[Down, Accept, Accept]);
+    assert_eq!((g.cash(), g.res::<Heard>().cleared), (350, 0), "not while they look");
+    g.res_mut::<Wanted>().seen = false;
+    // The menu shows the new state a frame later.
+    g.run(0.1);
+    g.press(&[Accept, Accept]);
+    assert_eq!((g.cash(), g.res::<Heard>().cleared), (230, 1));
+    assert_eq!(g.app.world().get::<Vehicle>(car).unwrap().paint, respray::PAINTS[0].1);
+    *g.res_mut::<Wanted>() = Wanted::default();
+    g.drive(car, Vec2::new(228.0, 250.0));
+    g.drive(car, dealer::SELL_BAY.at);
+    g.press(&[Accept, Accept, Accept, Accept]);
+    g.run(0.5);
+    assert_eq!(g.cash(), 230 + 190);
+    assert!(g.app.world().get_entity(car).is_err(), "the car has gone");
+    let me = g.app.world().entity(g.me);
+    assert!(me.get::<Seated>().is_none() && flat(me.get::<Body>().unwrap().at).distance(dealer::AFTER_SALE) < 0.1);
+}
+
+#[test]
+fn a_lost_car_is_fetched_for_a_fee() {
+    use Action::*;
+    let mut g = Game::new("tow", Vec2::new(0.0, 0.0));
+    let at = Vec3::new(20.0, 0.0, 0.0);
+    g.res_mut::<Garaged>().fleet.add("mote_hatch", 5, 0.5, Place::Street { at, yaw: 1.0 });
+    g.run(0.3);
+    let [(car, _)] = g.mine()[..] else { panic!("one car") };
+    assert_eq!(g.app.world().get::<Vehicle>(car).unwrap().shape, 0.5, "as worn as it was");
+    // Far away the body goes and the car stays his; a body somebody else removed is towed.
+    g.walk_to(Vec2::new(500.0, 0.0));
+    assert!(g.mine().is_empty() && matches!(g.place(), Place::Street { .. }));
+    g.walk_to(Vec2::ZERO);
+    let [(car, _)] = g.mine()[..] else { panic!("back again") };
+    g.app.world_mut().despawn(car);
+    g.run(0.2);
+    assert_eq!(g.place(), &Place::Towed);
+    g.walk_to(counter_of("tow-lot"));
+    g.press(&[Interact, Accept, Accept, Accept, Accept]);
+    g.run(0.2);
+    assert_eq!(g.cash(), 350 - 150);
+    let [(car, _)] = g.mine()[..] else { panic!("on the lot") };
+    assert!(flat(g.app.world().get::<Body>(car).unwrap().at).distance(TOW_SPOT.at) < 0.1);
+}
+
+#[test]
+fn a_broken_save_changes_nothing() {
+    let mut g = Game::new("bad", Vec2::ZERO);
+    let store = Store::new(&g._folder.0);
+    std::fs::create_dir_all(&g._folder.0).unwrap();
+    std::fs::write(store.path(1), "{ \"schema\": \"opencity-bevy.save\", \"version\": 1, ").unwrap();
+    for (slot, text) in [(1, "Slot 1 cannot be loaded"), (3, "Slot 3 is empty")] {
+        g.app.world_mut().write_message(wants::SaveSlot { slot, load: true });
+        g.run(0.2);
+        assert!(g.heard(text), "{:?}", g.res::<Heard>().notices);
+    }
+    assert_eq!(g.cash(), 350);
+    assert!(g.app.world().resource::<Messages<Restored>>().is_empty());
+    // From the pause menu: our slots, where only a full one can be loaded.
+    g.res_mut::<Pressed>().focus = Focus::Paused;
+    g.app.world_mut().write_message(SaveRequest { load: false });
+    g.press(&[Action::Phone]);
+    assert_eq!((g.res::<Menu>().title.as_str(), g.res::<Pressed>().focus), ("Save game", Focus::Paused));
+    g.press(&[Action::Down, Action::Accept, Action::Accept]);
+    g.run(0.2);
+    assert_eq!(g.res::<Pressed>().focus, Focus::Game);
+    assert!(g.heard("Game saved · Slot 2"));
+    assert_eq!(store.read(2).map(|f: SaveFile| f.cash), Ok(350));
+}
+
+#[test]
+fn cars_stand_at_the_kerb_and_complain_when_broken_into() {
+    let mut g = Game::new("kerb", Vec2::new(130.0, 122.0));
+    g.res_mut::<ParkCars>().0 = true;
+    g.run(6.0);
+    let list = |g: &mut Game| {
+        let q = |q: Query<(Entity, &parked::Parked, &Body)>| q.iter().map(|(e, p, b)| (e, p.alarmed, b.at)).collect::<Vec<_>>();
+        g.app.world_mut().run_system_once(q).unwrap()
+    };
+    let cars = list(&mut g);
+    assert!((40..=crate::parking::MOST).contains(&cars.len()), "{}", cars.len());
+    let close = cars.iter().enumerate().any(|(i, a)| cars[..i].iter().any(|b| a.2.distance(b.2) < 4.5));
+    assert!(!close, "two cars in one place");
+    let (car, _, at) = *cars.iter().find(|c| c.1).expect("some car has an alarm");
+    g.drive(car, flat(at));
+    assert_eq!(g.app.world().get::<Vehicle>(car).unwrap().blinker, 2);
+    g.run(5.0);
+    let v = g.app.world().get::<Vehicle>(car).unwrap();
+    assert!(v.blinker == 0 && !v.horn, "it gives up when driven");
+    // Far away the street is empty again, but for the car he took.
+    g.walk_to(Vec2::new(5000.0, 0.0));
+    g.run(1.0);
+    assert!(list(&mut g).is_empty());
+}

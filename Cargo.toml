@@ -1,11 +1,56 @@
-[package]
-name = "opencity-bevy"
-description = "Our open city in Rust and Bevy, in a pixelated low-resolution 3D style"
+[workspace]
+members = ["crates/*"]
+resolver = "3"
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/kblood/OpenCityBevy"
+
+[workspace.dependencies]
+# No UI and no font features: the HUD is drawn with our own bitmap font.
+bevy = { version = "=0.20.1", default-features = false, features = [
+    "std", "async_executor", "multi_threaded", "bevy_asset", "bevy_log", "bevy_winit", "bevy_window",
+    "bevy_gilrs", "bevy_render", "bevy_core_pipeline", "bevy_pbr", "bevy_sprite", "bevy_sprite_render",
+    "bevy_mesh", "bevy_shader", "bevy_image", "bevy_camera", "bevy_color", "png", "keyboard", "mouse",
+    # Sound through lewton and hound, not Symphonia. X11 only matters on Linux.
+    "bevy_audio", "vorbis", "wav", "x11",
+] }
+bevy_ecs = { version = "=0.20.1", default-features = false, features = ["std"] }
+glam = { version = "0.33", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+oc-city = { path = "crates/oc-city" }
+oc-contract = { path = "crates/oc-contract" }
+oc-traffic = { path = "crates/oc-traffic", features = ["game"] }
+oc-people = { path = "crates/oc-people", features = ["game"] }
+oc-police = { path = "crates/oc-police", features = ["game"] }
+oc-combat = { path = "crates/oc-combat", features = ["game"] }
+oc-vehicles = { path = "crates/oc-vehicles", features = ["game"] }
+oc-missions = { path = "crates/oc-missions", features = ["game"] }
+oc-economy = { path = "crates/oc-economy", features = ["game"] }
+oc-hud = { path = "crates/oc-hud", features = ["game"] }
+oc-sound = { path = "crates/oc-sound", features = ["game"] }
+oc-figures = { path = "crates/oc-figures", features = ["game"] }
+oc-sky = { path = "crates/oc-sky", features = ["game"] }
+oc-hideouts = { path = "crates/oc-hideouts", features = ["game"] }
+
+[workspace.lints.clippy]
+# Bevy systems take what they need as arguments, and `chunks_exact(4)` reads better than `as_chunks::<4>().0`.
+too_many_arguments = "allow"
+type_complexity = "allow"
+chunks_exact_to_as_chunks = "allow"
+
+[package]
+name = "opencity-bevy"
+description = "Our open city in Rust and Bevy, in a pixelated low-resolution 3D style"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
 publish = false
 
 [lib]
@@ -17,14 +62,23 @@ name = "OpenCityBevy"
 path = "src/main.rs"
 
 [dependencies]
-# No audio, no UI and no font features: the HUD is drawn with our own bitmap font.
-bevy = { version = "=0.20.1", default-features = false, features = [
-    "std", "async_executor", "multi_threaded", "bevy_asset", "bevy_log", "bevy_winit", "bevy_window",
-    "bevy_gilrs", "bevy_render", "bevy_core_pipeline", "bevy_pbr", "bevy_sprite", "bevy_sprite_render",
-    "bevy_mesh", "bevy_shader", "bevy_image", "bevy_camera", "bevy_color", "png", "keyboard", "mouse",
-] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+bevy.workspace = true
+oc-city.workspace = true
+oc-contract.workspace = true
+oc-traffic.workspace = true
+oc-people.workspace = true
+oc-police.workspace = true
+oc-combat.workspace = true
+oc-vehicles.workspace = true
+oc-missions.workspace = true
+oc-economy.workspace = true
+oc-hud.workspace = true
+oc-sound.workspace = true
+oc-figures.workspace = true
+oc-sky.workspace = true
+oc-hideouts.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 sha2 = "0.10"
 png = "0.18"
 
@@ -41,7 +95,5 @@ opt-level = 3
 debug = false
 strip = true
 
-[lints.clippy]
-# Bevy systems take what they need as arguments, and `chunks_exact(4)` reads better than `as_chunks::<4>().0`.
-too_many_arguments = "allow"
-chunks_exact_to_as_chunks = "allow"
+[lints]
+workspace = true

@@ -1,31 +1,58 @@
 # OpenCityBevy
 
-An experiment: the open city from [OpenCity](https://github.com/kblood/OpenCity) in Rust with the [Bevy](https://bevyengine.org) engine (0.20.1), in a pixelated low-resolution 3D style. Walk around the city, take a parked car and drive.
+An experiment: the open city from [OpenCity](https://github.com/kblood/OpenCity) in Rust with the [Bevy](https://bevyengine.org) engine (0.20.1), in a pixelated low-resolution 3D style. Walk around the city, take a car, work, shop, fight, and keep away from the police.
 
-The main desktop game is [OpenCityUnity](https://github.com/kblood/OpenCityUnity). Traffic, police, missions, saves and sound are not part of this prototype.
+The main desktop game is [OpenCityUnity](https://github.com/kblood/OpenCityUnity). The game's systems (traffic, people, police, weapons, missions, shops, sound and more) are moved over one by one, a crate each.
 
 ## Keys
 
-| Key | Action |
-| --- | --- |
-| WASD or arrows | walk, or drive |
-| Mouse | look around |
-| Shift | run |
-| Space | jump; handbrake in a car |
-| F or Enter | get in or out of a car |
-| P | picture size: 320x180, 480x270, 640x360 |
-| N | day, dusk, night |
-| V / B | vertex wobble / dithering on and off |
-| R | put the player or the car back on free ground |
-| H | hide the text |
-| F11 | borderless fullscreen |
-| Esc | pause, free the mouse, quit |
+| Keys | Gamepad | Action |
+| --- | --- | --- |
+| WASD or arrows | left stick | walk; steer, drive and brake |
+| Mouse | right stick | look around |
+| F | Y | get in or out of a car, or pull its driver out; at speed it dives out |
+| E | B | use, talk, give up to the police; press it fast to break free of the cuffs |
+| T | up | phone |
+| M | Back | map |
+| P or Esc | Start | pause, settings, quit |
+| F5 / F9 | | quick save / quick load |
+| F11 | | borderless fullscreen |
+| Backspace | | hide a tip |
 
-A gamepad works too: sticks to move and look, triggers to drive.
+On foot:
+
+| Keys | Gamepad | Action |
+| --- | --- | --- |
+| Shift | LB | run |
+| Space | A | jump |
+| C | left stick click | crouch |
+| Q | down | take cover |
+| Right mouse | LT | aim |
+| Left mouse | RT | fire, hit |
+| R | X | reload |
+| V | right stick click | punch, swing |
+| B | RB | block |
+| Mouse wheel | left, right | change weapon |
+| C and R, with bare hands | | whistle, so that a guard comes to look |
+| C and B | | throw a stone |
+
+In a car:
+
+| Keys | Gamepad | Action |
+| --- | --- | --- |
+| W, S | RT, LT | throttle, brake and reverse |
+| Space | A | handbrake |
+| H | left stick click | horn |
+| L | down | headlights |
+| . (period) | right | next radio station |
+| Right mouse, left mouse | LB, RB | aim and fire out of the car |
+| Mouse wheel | left | change weapon |
+
+The pause menu lists all of them under Controls, where most can be changed.
 
 ## Build and run
 
-You need [Rust](https://rustup.rs) (the version in `rust-toolchain.toml` is picked by itself), the MSVC build tools on Windows, and Node 20 or newer and Git for the assets.
+You need [Rust](https://rustup.rs) (the version in `rust-toolchain.toml` is picked by itself), the MSVC build tools on Windows (on Linux a C compiler, `pkg-config` and `libudev-dev`), and Node 20 or newer and Git for the assets.
 
 ```
 node tools/fetch-assets.mjs     # fetches the city and the cars, checks every file
@@ -50,26 +77,52 @@ The smoke test opens no window. It sends real key messages, walks a street, take
 
 `node scripts/window-check.mjs` tests the real game window: it opens, F11 goes to fullscreen and back, and it closes by itself. It refuses to run on the desktop you are looking at, so start it from a job that has its own hidden Windows desktop. It never catches the mouse, so try mouse look by hand.
 
+### Without a graphics card
+
+```
+OpenCityBevy --headless --seconds 300 --seed 7 --bot
+```
+
+plays the whole game with no window, picture or sound, as fast as it goes, and prints a JSON summary: people and cars, messages between the systems, crimes, core's time per frame, and `problems` (somebody inside a wall, a seat that holds nobody) and `errors`. The exit code is 0 only when both are empty. `--bot` is a player that walks, steals cars, drives and shoots by itself; the seed repeats its choices. `--fps`, `--threads`, `--limit` and `--out <file>` are optional.
+
+### A written script
+
+```
+OpenCityBevy --play <script> [--draw] [--out <folder>]
+```
+
+plays a script through real key and mouse messages, as a person would, and tells what happens on the way: notices, crimes, wounds, stars and payments with their times. Without `--draw` it needs no graphics card; with it, the script can take pictures. The commands are listed at the top of `src/play.rs`.
+
+Runs that play by themselves and draw (the smoke, a script, or the bot in a window) make 30 frames a second and sleep in between. Only the last 20 seconds of the smoke run free, at the same five places each time, and only those frames count as speed. The game moves in ticks of 1/60 s, so the frame rate does not change what happens.
+
 ## Package
 
 ```
-cargo build --release
+node tools/build-release.mjs
 node tools/package.mjs --out <folder>
 ```
 
-This makes a folder that runs by double-click, with no Rust and no Visual C++ package installed. Test it with `node scripts/smoke.mjs --exe <folder>/OpenCityBevy.exe`. The exe holds folder names from the PC that built it, so build with `--remap-path-prefix` before you publish one.
+This makes a folder that runs by double-click, with no Rust and no Visual C++ package installed. On Linux it makes the Linux version, started with `./OpenCityBevy`. Test it with `node scripts/smoke.mjs --exe <folder>/OpenCityBevy.exe`. A plain `cargo build` leaves folder names of your PC in the program; `build-release.mjs` does not, and `package.mjs` refuses a program that has them.
 
 ## Code
 
 | File | What it does |
 | --- | --- |
-| `src/export.rs` | reads the city export |
-| `src/collide.rs` | collision against boxes, on foot, in a car and for the camera |
+| `crates/oc-city` | reads the city export, and collision against boxes on foot, in a car and for the camera |
+| `crates/oc-contract` | what the systems tell each other: components, resources and messages |
+| `crates/oc-*` | one system each: plain rules, and a Bevy plugin behind the feature `game` |
 | `src/car.rs`, `src/player.rs` | the car and the walker, without any engine code |
+| `src/sim.rs` | moves every person and car in fixed ticks, and finds who hit whom |
+| `src/core.rs` | the order of a frame, the contract's requests, parked cars, the player's wishes |
+| `src/doors.rs` | getting in, pulling a driver out, getting out, diving out |
 | `src/citymesh.rs` | merges the city into chunk meshes and bakes the ground shadows and lamp light |
-| `src/look.rs`, `assets/shaders/retro.wesl` | the look: small textures, light, fog, dithering |
-| `src/game.rs`, `src/input.rs`, `src/hud.rs` | the game loop, keys and gamepad, the text |
-| `src/smoke.rs` | the test route |
+| `src/look.rs`, `assets/sky/retro.wesl` | the look: small textures, light, fog, dithering |
+| `src/game.rs` | loading, the camera, what the program knows of its player |
+| `src/stage.rs` | drawing |
+| `src/systems.rs`, `src/join/` | adds the plugin of every system, and passes on what one tells another |
+| `src/ride.rs` | motorbikes |
+| `src/headless.rs`, `src/bot.rs` | the run without a picture, and the player that plays by itself |
+| `src/smoke.rs`, `src/play.rs` | the test route, and the player that follows a written script |
 | `src/window_check.rs` | the check of the real window |
 
 ## Licence

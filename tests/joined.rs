@@ -1,0 +1,239 @@
+//! What only shows when all systems play together, in the real city. Needs the city: `node tools/fetch-assets.mjs`.
+
+use bevy::{prelude::*, time::TimeUpdateStrategy};
+use oc_contract::*;
+use opencity_bevy::{game::Game, start};
+use std::{
+    path::Path,
+    time::{Duration, Instant},
+};
+
+#[derive(Resource, Default)]
+struct Heard {
+    crimes: Vec<Crime>,
+    setbacks: usize,
+}
+fn hear(mut heard: ResMut<Heard>, mut crimes: MessageReader<Crime>, mut setbacks: MessageReader<Setback>) {
+    heard.crimes.extend(crimes.read().copied());
+    heard.setbacks += setbacks.read().count();
+}
+
+fn run(app: &mut App, seconds: f32) {
+    for _ in 0..(seconds * 30.0) as usize {
+        app.update();
+    }
+}
+fn at(app: &App, e: Entity) -> Vec3 {
+    app.world().get::<Body>(e).unwrap().at
+}
+fn cash(app: &App) -> i64 {
+    app.world().resource::<Wallet>().cash
+}
+
+#[test]
+fn a_life_in_the_joined_city() {
+    let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+    if !assets.join("imported/city-export/layout.json").exists() {
+        println!("skipped: the city is not there");
+        return;
+    }
+    let mut app = App::new();
+    start::add_bare(&mut app, &assets, 3);
+    start::add_game(&mut app, &assets, true, true);
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(1.0 / 30.0)))
+        .init_resource::<Heard>()
+        .add_systems(Last, hear);
+    app.finish();
+    app.cleanup();
+    let begin = Instant::now();
+    while !app.world().get_resource::<Game>().is_some_and(|g| g.ready) {
+        assert!(begin.elapsed().as_secs() < 90, "the city never came");
+        std::thread::sleep(Duration::from_millis(5));
+        app.update();
+    }
+    run(&mut app, 4.0);
+    let me = app.world().resource::<Game>().me;
+    let (first, spawn) = (cash(&app), at(&app, me));
+
+    // Crossings in the crowd's list follow the lights of the traffic.
+    assert!(!app.world().resource::<oc_people::wants::WalkLights>().0.is_empty(), "nobody knows the lights");
+
+    // Somebody else's car: one crime, not two, however many systems have an opinion.
+    let world = app.world_mut();
+    let (near, body) = world
+        .query::<(Entity, &Vehicle, &Body)>()
+        .iter(world)
+        .filter(|c| c.1.keeper == Keeper::Civilian && c.1.seats[0].is_none() && c.2.velocity.length() < 0.1)
+        .min_by(|a, b| a.2.at.distance(spawn).total_cmp(&b.2.at.distance(spawn)))
+        .map(|c| (c.0, *c.2))
+        .expect("no parked cars");
+    // Beside the driver's door.
+    let beside = body.at + Vec3::new(body.yaw.cos(), 0.0, -body.yaw.sin()) * (body.half.x + 0.6);
+    world.write_message(Teleport { who: me, at: beside, yaw: body.yaw });
+    run(&mut app, 0.3);
+    app.world_mut().write_message(GetIn { who: me, car: near, seat: 0, force: true });
+    run(&mut app, 6.0);
+    let thefts = |app: &App| {
+        let crimes = &app.world().resource::<Heard>().crimes;
+        crimes.iter().filter(|c| c.by == me && matches!(c.kind, CrimeKind::CarTheft | CrimeKind::CarJacking)).count()
+    };
+    assert_eq!(app.world().get::<Seated>(me).map(|s| s.car), Some(near));
+    assert_eq!(thefts(&app), 1);
+
+    // An arrest costs once, and ends outside the station without stars.
+    app.world_mut().write_message(GetOut { who: me, dive: false });
+    run(&mut app, 2.0);
+    app.world_mut().write_message(oc_police::wants::Cuffed { who: me });
+    run(&mut app, 15.0);
+    assert_eq!(app.world().resource::<Heard>().setbacks, 1);
+    let left = cash(&app);
+    assert!(left <= first, "{first} became {left}");
+    assert_eq!(app.world().resource::<Wanted>().stars, 0);
+    run(&mut app, 15.0);
+    assert_eq!((cash(&app), app.world().resource::<Heard>().setbacks), (left, 1), "charged again");
+
+    // A new game: the first place, the first money.
+    app.world_mut().write_message(oc_hud::wants::NewGame);
+    run(&mut app, 2.0);
+    assert_eq!(cash(&app), oc_economy::money::STARTING_CASH);
+    assert!(at(&app, me).distance(spawn) < 6.0, "{} is not {spawn}", at(&app, me));
+
+    drivers(&mut app, me);
+    supply(&mut app);
+    guards(&mut app, me);
+}
+
+/// The walls of a hideout stand, so its guards come, in their colours, and whoever is asked to sleep lies down.
+fn guards(app: &mut App, me: Entity) {
+    let place = app.world().resource::<oc_hideouts::wants::Hideouts>().find("depot").expect("no depot").clone();
+    let gate = place.ways_in[0].1;
+    let away = (gate - place.at).with_y(0.0).normalize();
+    app.world_mut().write_message(Teleport { who: me, at: gate + away * 12.0, yaw: 0.0 });
+    let mut found = Vec::new();
+    // Their paths are worked out beside the game, in real time.
+    let begin = Instant::now();
+    while found.is_empty() && begin.elapsed().as_secs() < 20 {
+        run(app, 0.1);
+        std::thread::sleep(Duration::from_millis(2));
+        let world = app.world_mut();
+        found = world
+            .query::<(Entity, &Owner, &oc_figures::wants::Colours)>()
+            .iter(world)
+            .filter(|g| g.1.0 == "hideouts")
+            .map(|g| g.0)
+            .collect();
+    }
+    assert!(!found.is_empty(), "nobody guards the depot");
+    app.world_mut().write_message(oc_hideouts::wants::Sleep { who: found[0], seconds: 30.0 });
+    run(app, 1.0);
+    assert_eq!(app.world().get::<Act>(found[0]), Some(&Act::Limp));
+}
+
+/// The nearest cars of the traffic that drive in their lanes, with their drivers.
+fn lanes(app: &mut App, me: Entity) -> Vec<(Entity, Entity)> {
+    let from = at(app, me);
+    let world = app.world_mut();
+    let mut all: Vec<_> = world
+        .query::<(Entity, &Vehicle, &Body, &Motion, &Owner)>()
+        .iter(world)
+        .filter(|c| *c.3 == Motion::Guided && c.4.0 == oc_traffic::wants::TRAFFIC)
+        .filter_map(|c| Some((c.2.at.distance(from), c.0, c.1.seats[0]?)))
+        .collect();
+    all.sort_by(|a, b| a.0.total_cmp(&b.0));
+    all.into_iter().map(|c| (c.1, c.2)).collect()
+}
+/// Puts the player on the ground some metres to the right of a car.
+fn stand_by(app: &mut App, me: Entity, car: Entity) {
+    let body = *app.world().get::<Body>(car).unwrap();
+    let side = Vec3::new(-body.yaw.cos(), 0.0, body.yaw.sin()) * 6.0;
+    app.world_mut().write_message(Teleport { who: me, at: body.at + side, yaw: body.yaw });
+}
+
+/// Shots by the street: some drivers hold up their hands, some leave the car and run. After a knock from the player some get out
+/// to complain, get in again, and the car is back in its lane.
+fn drivers(app: &mut App, me: Entity) {
+    let (mut hands, mut ran) = (0, 0);
+    // Whoever holds up their hands stands there for a while and stays the nearest: ask another one each time.
+    let mut asked = Vec::new();
+    for _ in 0..16 {
+        if hands > 0 && ran > 0 {
+            break;
+        }
+        let Some((car, driver)) = lanes(app, me).into_iter().find(|c| !asked.contains(&c.0)) else { break };
+        asked.push(car);
+        stand_by(app, me, car);
+        run(app, 0.1);
+        let Some(body) = app.world().get::<Body>(car).copied() else { continue };
+        app.world_mut().write_message(Alarm { at: body.at, kind: AlarmKind::Gunshot, by: Some(me), reach: 80.0 });
+        let mut seen = (false, false);
+        for _ in 0..90 {
+            app.update();
+            let Ok(who) = app.world().get_entity(driver) else { break };
+            seen.0 |= who.contains::<Seated>() && who.get::<Act>() == Some(&Act::HandsUp);
+            seen.1 |= !who.contains::<Seated>();
+        }
+        hands += seen.0 as u32;
+        ran += seen.1 as u32;
+    }
+    assert!(hands > 0 && ran > 0, "{hands} held up their hands, {ran} ran");
+
+    // The player's own car is what knocks them, so somebody is to blame.
+    let world = app.world_mut();
+    let mine = world.query::<(Entity, &Vehicle)>().iter(world).find(|c| c.1.keeper != Keeper::Civilian && c.1.seats[0].is_none());
+    let mine = mine.map(|c| c.0).expect("no car of our own");
+    app.world_mut().get_mut::<Vehicle>(mine).unwrap().keeper = Keeper::Player;
+    let (mut complained, mut back) = (0, 0);
+    for _ in 0..10 {
+        if complained > 0 && back > 0 {
+            break;
+        }
+        let Some(&(car, driver)) = lanes(app, me).first() else { break };
+        stand_by(app, me, car);
+        run(app, 0.1);
+        let Some(body) = app.world().get::<Body>(car).copied() else { continue };
+        app.world_mut().entity_mut(car).insert(Motion::Free);
+        app.world_mut().write_message(Crash { car, other: Some(mine), speed: 3.0, at: body.at });
+        let mut out = false;
+        for _ in 0..(18 * 30) {
+            app.update();
+            let world = app.world();
+            let (Ok(auto), Ok(who)) = (world.get_entity(car), world.get_entity(driver)) else { break };
+            out |= !who.contains::<Seated>() && who.get::<Act>() == Some(&Act::Talk);
+            if who.contains::<Seated>() && auto.get::<Motion>() == Some(&Motion::Guided) {
+                back += 1;
+                break;
+            }
+        }
+        complained += out as u32;
+    }
+    assert!(complained > 0 && back > 0, "{complained} complained, {back} drove on");
+}
+
+/// Every officer falls as soon as one comes: after the last car of the incident nobody comes any more.
+fn supply(app: &mut App) {
+    let (mut fallen, mut quiet) = (0, 0);
+    // In half seconds.
+    for i in 0..300 {
+        if i % 6 == 0 {
+            app.world_mut().write_message(oc_police::wants::SetStars { stars: 2 });
+        }
+        run(app, 0.5);
+        let world = app.world_mut();
+        let officers: Vec<(Entity, Vec3)> = world
+            .query_filtered::<(Entity, &Person, &Body), Without<Dead>>()
+            .iter(world)
+            .filter(|p| p.1.role == Role::Officer)
+            .map(|p| (p.0, p.2.at))
+            .collect();
+        quiet = if officers.is_empty() { quiet + 1 } else { 0 };
+        for (who, at) in officers {
+            fallen += 1;
+            world.write_message(Hurt { who, by: None, amount: 1000.0, how: Harm::Shot, at, push: Vec3::ZERO });
+        }
+        if fallen > 0 && quiet > 50 {
+            break;
+        }
+    }
+    assert!(quiet > 50, "they still come after {fallen}");
+    assert!((4..=16).contains(&fallen), "{fallen} officers");
+}

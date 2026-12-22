@@ -1,0 +1,130 @@
+//! Loads, decodes and makes the clips in the background.
+
+use crate::desk::Clip;
+use crate::synth;
+use crate::table::{SOUNDS, Takes};
+use bevy::audio::{AudioSource, Decodable, Source};
+use bevy::prelude::*;
+use bevy::tasks::AsyncComputeTaskPool;
+use std::{
+    collections::HashMap,
+    sync::{Arc, OnceLock},
+};
+
+enum Slot {
+    Loading(Handle<AudioSource>),
+    Busy(Arc<OnceLock<Arc<Clip>>>),
+    Ready(Arc<Clip>),
+}
+
+/// Clips by their file in `assets/sound/`, or by name for made ones.
+pub struct Bank {
+    slots: HashMap<String, Slot>,
+    /// Stands in for every clip when nothing may be heard: a second of silence.
+    blank: Option<Arc<Clip>>,
+}
+
+pub fn decode(source: &AudioSource) -> Clip {
+    let sound = source.decoder();
+    let (channels, rate) = (sound.channels().get() as usize, sound.sample_rate().get());
+    Clip::new(sound, channels, rate)
+}
+
+impl Bank {
+    pub fn new(quiet: bool) -> Bank {
+        let blank = quiet.then(|| Arc::new(Clip::new(vec![0.0; 8000], 1, 8000)));
+        Bank { slots: HashMap::new(), blank }
+    }
+
+    /// Everything but the radio, which is loaded track by track.
+    pub fn open(&mut self, server: &AssetServer) {
+        for sound in SOUNDS {
+            match sound.takes {
+                Takes::Files(..) => sound.files().iter().for_each(|f| self.load(f, server)),
+                Takes::Made(make) => self.make(sound.name, move || Clip::new(make(), 1, synth::RATE)),
+            }
+        }
+    }
+
+    pub fn load(&mut self, file: &str, server: &AssetServer) {
+        if self.blank.is_none() && !self.slots.contains_key(file) {
+            self.slots.insert(file.into(), Slot::Loading(server.load(format!("sound/{file}"))));
+        }
+    }
+
+    pub fn make(&mut self, name: &str, work: impl FnOnce() -> Clip + Send + 'static) {
+        if self.blank.is_none() && !self.slots.contains_key(name) {
+            self.slots.insert(name.into(), busy(work));
+        }
+    }
+
+    /// Moves loaded files on to decoding, and decoded ones to ready.
+    pub fn step(&mut self, sources: Option<&Assets<AudioSource>>) {
+        for slot in self.slots.values_mut() {
+            let next = match slot {
+                Slot::Loading(file) => sources.and_then(|s| s.get(&*file)).cloned().map(|source| busy(move || decode(&source))),
+                Slot::Busy(clip) => clip.get().cloned().map(Slot::Ready),
+                Slot::Ready(_) => None,
+            };
+            if let Some(next) = next {
+                *slot = next;
+            }
+        }
+    }
+
+    pub fn clip(&self, key: &str) -> Option<Arc<Clip>> {
+        match self.slots.get(key) {
+            Some(Slot::Ready(clip)) => Some(clip.clone()),
+            _ => self.blank.clone(),
+        }
+    }
+
+    /// Drops the clips whose key begins with one of `kinds`, but for those in `keep`.
+    pub fn forget(&mut self, kinds: &[&str], keep: &[&str]) {
+        self.slots.retain(|key, _| !kinds.iter().any(|k| key.starts_with(k)) || keep.contains(&key.as_str()));
+    }
+}
+
+fn busy(work: impl FnOnce() -> Clip + Send + 'static) -> Slot {
+    let done = Arc::new(OnceLock::new());
+    let to = done.clone();
+    AsyncComputeTaskPool::get().spawn(async move { drop(to.set(Arc::new(work()))) }).detach();
+    Slot::Busy(done)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::radio;
+    use std::path::Path;
+
+    #[test]
+    fn every_file_can_be_decoded() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/sound");
+        let clip = |file: &str| decode(&AudioSource { bytes: std::fs::read(root.join(file)).unwrap().into() });
+        std::thread::scope(|threads| {
+            for sound in SOUNDS {
+                let clip = &clip;
+                threads.spawn(move || {
+                    for file in sound.files() {
+                        let c = clip(&file);
+                        let peak = c.samples.iter().map(|s| s.unsigned_abs()).max().unwrap_or(0);
+                        assert!(c.channels <= 2 && c.seconds() > 0.02 && peak > 1500, "{file}: {} s, peak {peak}", c.seconds());
+                    }
+                });
+            }
+            for station in radio::stations() {
+                let clip = &clip;
+                threads.spawn(move || {
+                    for t in station.tracks {
+                        let seconds = clip(&format!("radio/{}", t.file)).seconds() as f64;
+                        // The programme counts on the lengths in stations.json.
+                        assert!((seconds - t.seconds).abs() < 0.2, "{}: {seconds} s, not {}", t.file, t.seconds);
+                    }
+                });
+            }
+        });
+        // An engine loop has no silence at its end that would be heard as a gap.
+        assert!((clip("bikes/mc_engine_low.ogg").seconds() - 1.2).abs() < 0.005);
+    }
+}

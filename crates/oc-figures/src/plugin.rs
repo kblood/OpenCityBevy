@@ -1,0 +1,332 @@
+//! Joins the rules to the game through `oc-contract`: reads bodies and acts, fills two meshes with everybody in sight.
+
+use crate::{
+    acts::Doing,
+    figure::{Figure, Now, Seat},
+    limp::Bumper,
+    looks::{Hat, HatShape, Kind, Looks},
+    props::{Prop, prop},
+    sculpt::Batch,
+    wants::{Afloat, CarAim, Colours, FigureMesh, Lies, Loose, Muzzle, Rides, Stance, Wields},
+};
+use bevy::{
+    asset::RenderAssetUsages,
+    camera::visibility::NoFrustumCulling,
+    ecs::system::SystemParam,
+    mesh::{Indices, MeshTag, MeshVertexAttribute, PrimitiveTopology, VertexAttributeValues, VertexFormat},
+    prelude::*,
+};
+use glam::Affine3A;
+use oc_contract::{Act, Action, Attack, Body, Clock, Fired, Held, Hurt, Pedals, Person, Phase, Player, Pressed, Role, Seated, Town, View};
+use std::collections::HashMap;
+
+/// The far shape begins here; from here on a pose is also new only every third frame, and from [`DIM`] on every sixth.
+const FAR: f32 = 40.0;
+const DIM: f32 = 80.0;
+const GONE: f32 = 220.0;
+/// The picture is about 90 degrees wide; whoever is nearer than this is always drawn, for their shadow.
+const SIGHT: f32 = 0.52;
+const BESIDE: f32 = 5.0;
+const SWING_SECONDS: f64 = 0.6;
+
+// The vertex format of core's material, by the same ids.
+const NORMAL_LAYER: MeshVertexAttribute = MeshVertexAttribute::new("NormalLayer", 7_304_188_201, VertexFormat::Snorm8x4);
+const COLOUR_CODE: MeshVertexAttribute = MeshVertexAttribute::new("ColourCode", 7_304_188_202, VertexFormat::Unorm8x4);
+/// Take the baked ground shadow, and for the player: see through when the camera is close.
+const TAG_TINT: u32 = 0x1000_0000;
+const TAG_SEE_THROUGH: u32 = 0x0800_0000;
+
+pub struct FiguresPlugin;
+
+impl Plugin for FiguresPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Startup, make_meshes);
+        app.add_systems(Update, (dress, feel, show).chain().in_set(Phase::Show).run_if(resource_exists::<Town>));
+    }
+}
+
+/// The figure of a [`Person`]; this crate's own.
+#[derive(Component)]
+pub struct Drawn {
+    figure: Box<Figure>,
+    /// Time not yet played, for people far away.
+    owed: f32,
+    seed: u32,
+    /// Whom the last blow was meant for, and when.
+    target: Option<(Vec3, f64)>,
+}
+
+impl Drawn {
+    pub fn looks(&self) -> &Looks {
+        &self.figure.looks
+    }
+}
+
+fn kind(role: Role) -> Kind {
+    match role {
+        Role::Player => Kind::Player,
+        Role::Civilian | Role::Story => Kind::Civilian,
+        Role::Officer => Kind::Officer,
+        Role::Criminal => Kind::Criminal,
+        Role::Medic => Kind::Medic,
+        Role::Firefighter => Kind::Firefighter,
+        Role::Shopkeeper => Kind::Shopkeeper,
+    }
+}
+
+fn doing(act: Act) -> Doing {
+    match act {
+        Act::Move => Doing::Move,
+        Act::Aim(up) => Doing::Aim(up),
+        Act::Fire(up) => Doing::Fire(up),
+        Act::Reload => Doing::Reload,
+        Act::Punch(k) => Doing::Punch(k),
+        Act::Swing(k) => Doing::Swing(k),
+        Act::Block => Doing::Block,
+        Act::Flinch => Doing::Flinch,
+        Act::Cower => Doing::Cower,
+        Act::HandsUp => Doing::HandsUp,
+        Act::Cuffed => Doing::Cuffed,
+        Act::Talk => Doing::Talk,
+        Act::CallPhone => Doing::CallPhone,
+        Act::Cover => Doing::Cover,
+        Act::Sit => Doing::Sit,
+        Act::GetIn => Doing::GetIn,
+        Act::GetOut => Doing::GetOut,
+        Act::Limp => Doing::Limp,
+    }
+}
+
+fn make_meshes(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
+    for (which, tag) in [(FigureMesh::Crowd, TAG_TINT | 0xffffff), (FigureMesh::Player, TAG_TINT | TAG_SEE_THROUGH | 0xffffff)] {
+        let mesh = Mesh3d(meshes.add(mesh_of(Batch::default())));
+        commands.spawn((which, mesh, MeshTag::new(tag), NoFrustumCulling, Transform::IDENTITY, Visibility::Visible));
+    }
+}
+
+fn mesh_of(mut b: Batch) -> Mesh {
+    if b.indices.is_empty() {
+        // The renderer wants something: one triangle without a size.
+        b.positions = vec![[0.0, -100.0, 0.0]; 3];
+        (b.normals, b.uvs, b.colours, b.indices) = (vec![[0, 127, 0, 0]; 3], vec![[0.0; 2]; 3], vec![[0; 4]; 3], vec![0, 1, 2]);
+    }
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, b.positions)
+        .with_inserted_attribute(NORMAL_LAYER, VertexAttributeValues::Snorm8x4(b.normals))
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, b.uvs)
+        .with_inserted_attribute(COLOUR_CODE, VertexAttributeValues::Unorm8x4(b.colours))
+        .with_inserted_indices(Indices::U32(b.indices))
+}
+
+/// A body for everybody new, and new clothes when the seed changes.
+fn dress(mut commands: Commands, mut people: Query<(Entity, Ref<Person>, Option<Ref<Colours>>, Option<&mut Drawn>)>) {
+    for (entity, person, colours, drawn) in &mut people {
+        if !person.is_changed() && !colours.as_ref().is_some_and(|c| c.is_changed()) && drawn.is_some() {
+            continue;
+        }
+        let mut looks = Looks::new(kind(person.role), person.seed);
+        if let Some(c) = colours {
+            (looks.cloth, looks.leg_cloth) = (c.top, c.legs);
+            looks.hat = c.hat.map(|colour| Hat { shape: HatShape::Cap, colour, band: colour });
+        }
+        match drawn {
+            Some(mut drawn) if drawn.figure.looks != looks => drawn.figure.dress(looks),
+            Some(_) => {}
+            None => {
+                let figure = Box::new(Figure::new(looks, (person.seed % 1000) as f32 * 0.31));
+                commands.entity(entity).try_insert(Drawn { figure, owed: 0.0, seed: entity.index_u32(), target: None });
+            }
+        }
+    }
+}
+
+/// Hits, shots and blows.
+fn feel(
+    clock: Res<Clock>,
+    mut hurts: MessageReader<Hurt>,
+    mut shots: MessageReader<Fired>,
+    mut attacks: MessageReader<Attack>,
+    mut people: Query<&mut Drawn>,
+) {
+    for h in hurts.read() {
+        if let Ok(mut drawn) = people.get_mut(h.who) {
+            drawn.figure.hit(h.push, h.at);
+        }
+    }
+    for shot in shots.read() {
+        if let Ok(mut drawn) = people.get_mut(shot.by) {
+            drawn.figure.fired();
+        }
+    }
+    for a in attacks.read() {
+        if let Ok(mut drawn) = people.get_mut(a.who) {
+            drawn.target = Some((a.target, clock.seconds));
+        }
+    }
+}
+
+type PersonRow = (
+    Entity,
+    &'static Body,
+    &'static Act,
+    &'static mut Drawn,
+    Option<&'static Seated>,
+    (Option<&'static Rides>, Option<&'static CarAim>, Option<&'static Afloat>),
+    Option<&'static Wields>,
+    Option<&'static Stance>,
+    Option<&'static mut Lies>,
+    Option<&'static mut Muzzle>,
+    Has<Player>,
+    Option<&'static Transform>,
+);
+
+#[derive(SystemParam)]
+struct Scene<'w> {
+    town: Res<'w, Town>,
+    clock: Res<'w, Clock>,
+    view: Res<'w, View>,
+    held: Option<Res<'w, Held>>,
+    pressed: Option<Res<'w, Pressed>>,
+}
+
+/// What [`show`] keeps from frame to frame.
+#[derive(Default)]
+struct Kept {
+    frame: u32,
+    things: HashMap<String, Option<Prop>>,
+    /// Vertices of the crowd and of the player.
+    room: [usize; 2],
+}
+
+/// Poses everybody and writes the meshes.
+fn show(
+    mut commands: Commands,
+    scene: Scene,
+    mut people: Query<PersonRow>,
+    cars: Query<(&Body, Option<&Pedals>), Without<Drawn>>,
+    loose: Query<(&Loose, &Transform)>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    drawn_on: Query<(&FigureMesh, &Mesh3d)>,
+    mut kept: Local<Kept>,
+) {
+    let Scene { town, clock, view, held, pressed } = scene;
+    let Kept { frame, things, room } = &mut *kept;
+    *frame = frame.wrapping_add(1);
+    let mut batches = room.map(Batch::with_room);
+    let feet: Vec<(Entity, Vec3)> = people.iter().filter(|p| p.4.is_none()).map(|p| (p.0, p.1.at)).collect();
+    let mut bumpers: Option<Vec<Bumper>> = None;
+    let mut near_cars: Vec<Bumper> = Vec::new();
+
+    for (entity, body, act, mut drawn, seated, (rides, aim, afloat), wields, stance, lies, muzzle, player, placed) in &mut people {
+        let Drawn { figure, owed, seed, target } = &mut *drawn;
+        let limp = *act == Act::Limp && seated.is_none();
+        let at = figure.limp.as_ref().map_or(body.at, |l| l.middle());
+        let to = at + Vec3::Y - view.eye;
+        let away = to.length();
+        let seen = away < BESIDE || away < GONE && to.dot(view.forward) > SIGHT * away;
+        *owed += clock.dt;
+        let every = if player || away < FAR {
+            1
+        } else if away < DIM {
+            3
+        } else {
+            6
+        };
+        // The falling fall on when nobody looks, or they would do it in the player's face later.
+        let falling = limp && away < DIM;
+        if !(seen || falling) {
+            *owed = owed.min(0.1);
+            continue;
+        }
+        if (*frame).wrapping_add(*seed).is_multiple_of(every) {
+            let car = seated.and_then(|s| cars.get(s.car).ok().map(|c| (s, c)));
+            // Core places the transform where the body is by now, a part of a step after `Body`; there the cars are drawn too.
+            let (stands, turn) = placed.map_or((body.at, Quat::from_rotation_y(body.yaw)), |t| (t.translation, t.rotation));
+            let seat = match (rides, car) {
+                (Some(r), _) if seated.is_some() => {
+                    Some(Seat { perch: r.pose, hips: r.seat, turn: r.turn, hands: Some(r.hands), feet: r.feet, lean: r.torso_lean })
+                }
+                // Core puts `Body.at` of a seated person at the hips.
+                (_, Some((s, (_, pedals)))) => Some(Seat::car(stands, turn, (s.seat == 0).then(|| pedals.map_or(0.0, |p| p.steer)))),
+                _ if *act == Act::Sit => Some(Seat::bench(stands, body.yaw, figure.frame.size)),
+                _ => None,
+            };
+            near_cars.clear();
+            if limp {
+                let all = bumpers.get_or_insert_with(|| {
+                    // Whatever has a body and is no person is a car.
+                    cars.iter().map(|(b, _)| Bumper { at: b.at, yaw: b.yaw, half: b.half, velocity: b.velocity }).collect()
+                });
+                near_cars.extend(all.iter().filter(|c| c.at.distance_squared(at) < 49.0));
+            }
+            let blow = matches!(act, Act::Punch(_) | Act::Swing(_));
+            let target = blow.then(|| whom(entity, body, *target, clock.seconds, &feet)).flatten();
+            let own = held.as_ref().filter(|_| player).map_or("", |h| h.weapon.as_str());
+            let now = Now {
+                at: stands,
+                yaw: body.yaw,
+                velocity: body.velocity,
+                doing: doing(*act),
+                wields: wields.map_or(own, |w| w.0),
+                crouch: stance.map_or(player && pressed.as_ref().is_some_and(|p| p.is(Action::Crouch)), |s| s.crouch),
+                lean: stance.map_or(0.0, |s| s.lean),
+                seat,
+                gun: aim.filter(|_| seated.is_some()).map(|a| (a.from + stands - body.at, a.way)),
+                water: afloat.filter(|_| seated.is_none()).copied(),
+                target,
+                dt: std::mem::take(owed),
+                solids: &town.solids,
+                cars: &near_cars,
+            };
+            figure.update(&now);
+
+            let lying = figure.limp.as_ref().map(|l| Lies { at: l.middle(), asleep: l.asleep });
+            match (lies, lying) {
+                (Some(mut old), Some(new)) => _ = old.set_if_neq(new),
+                (None, Some(new)) => _ = commands.entity(entity).try_insert(new),
+                (Some(_), None) => _ = commands.entity(entity).try_remove::<Lies>(),
+                (None, None) => {}
+            }
+            match (muzzle, figure.muzzle().filter(|_| away < FAR)) {
+                (Some(mut old), Some(new)) => *old = Muzzle(new),
+                (None, Some(new)) => _ = commands.entity(entity).try_insert(Muzzle(new)),
+                (Some(_), None) => _ = commands.entity(entity).try_remove::<Muzzle>(),
+                (None, None) => {}
+            }
+        }
+        if seen {
+            figure.draw(away < FAR, &mut batches[usize::from(player)]);
+        }
+    }
+
+    for (thing, at) in &loose {
+        if at.translation.distance_squared(view.eye) < FAR * FAR {
+            let shape = things.entry(thing.0.clone()).or_insert_with(|| prop(&thing.0));
+            if let Some(p) = shape {
+                let turn = Quat::from_rotation_y((clock.seconds % 6.0) as f32 * std::f32::consts::TAU / 6.0);
+                let place = Affine3A::from_scale_rotation_translation(Vec3::splat(1.3), turn, at.translation + Vec3::Y * 0.12);
+                batches[0].stiff(&p.shape, &place);
+                batches[0].blob(at.translation + Vec3::Y * 0.028, Vec2::Y, Vec2::splat(0.28));
+            }
+        }
+    }
+
+    // A little more than now, so that the next frame need not grow it.
+    *room = [0, 1].map(|i| batches[i].positions.len() * 9 / 8 + 64);
+    for (which, on) in &drawn_on {
+        let batch = std::mem::take(&mut batches[usize::from(*which == FigureMesh::Player)]);
+        _ = meshes.insert(&on.0, mesh_of(batch));
+    }
+}
+
+/// The feet of the person a blow is for: whoever stands nearest to where it was aimed, or else right in front.
+fn whom(me: Entity, body: &Body, aimed: Option<(Vec3, f64)>, now: f64, feet: &[(Entity, Vec3)]) -> Option<Vec3> {
+    let ahead = Vec3::new(body.yaw.sin(), 0.0, body.yaw.cos());
+    let (at, reach) = match aimed {
+        Some((at, when)) if now - when < SWING_SECONDS => (at, 1.0),
+        _ => (body.at + ahead * 1.0, 0.8),
+    };
+    let off = |p: Vec3| (p - at).with_y(0.0).length_squared();
+    let near = feet.iter().filter(|(e, p)| *e != me && off(*p) < reach * reach && (p.y - body.at.y).abs() < 1.2);
+    near.min_by(|a, b| off(a.1).total_cmp(&off(b.1))).map(|(_, p)| *p)
+}

@@ -1,0 +1,888 @@
+//! The screens over the game: title, pause menu, settings, controls, the full-screen map, and the menus other systems own.
+//! Which one is open and what a press does is decided here; the plugin carries it out.
+
+use crate::{
+    bindings::{Bindings, Capture, Caught, Chord, DOINGS, Doing, NONE, SIDES, Side},
+    canvas::{AMBER, Area, Canvas, DARK, DIM, FAINT, Ink, LINE, PANEL, RED, WHITE, cut, width, wrap},
+    city_map::{CityMap, Flat, NORTH},
+    settings::{PICTURES, Settings, WOBBLES},
+    view::{ICONS, Icon, Mark, Search, draw_arrow, draw_icon, draw_route, draw_search, sixteenth},
+};
+use glam::Vec2;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Page {
+    Title,
+    Load,
+    Pause,
+    Settings,
+    Controls,
+    Map,
+}
+
+/// A saved game as the lists show it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SaveSlot {
+    pub id: String,
+    /// `Day 3, 14:20`.
+    pub text: String,
+    /// `$1,200`.
+    pub right: String,
+    /// It can be read.
+    pub good: bool,
+}
+
+/// What the player chose; the plugin does it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Do {
+    Resume,
+    NewGame,
+    /// The newest save.
+    Continue,
+    Load(String),
+    Save,
+    ToTitle,
+    Quit,
+    /// Settings or controls changed: write the file.
+    Changed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Nav {
+    Up,
+    Down,
+    Less,
+    More,
+    Accept,
+    Cancel,
+    Clear,
+}
+
+/// What the pages look at and change.
+pub struct Desk<'a> {
+    pub settings: &'a mut Settings,
+    pub bindings: &'a mut Bindings,
+    /// Newest first.
+    pub saves: &'a [SaveSlot],
+    /// Why the game cannot be saved now, if so.
+    pub no_save: &'a str,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Item {
+    Continue,
+    NewGame,
+    Load,
+    Quit,
+    Slot(usize),
+    Back,
+    Resume,
+    Map,
+    Save,
+    Settings,
+    Controls,
+    ToTitle,
+    Set(Set),
+    Bind(usize),
+    Defaults,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Set {
+    Picture,
+    Dither,
+    Wobble,
+    FullScreen,
+    Volume,
+    Effects,
+    Radio,
+    Voices,
+    Mouse,
+    Invert,
+    Subtitles,
+    Calm,
+    RoundMap,
+    TurnMap,
+    Tips,
+}
+const SETS: [Set; 15] = [
+    Set::Picture,
+    Set::Dither,
+    Set::Wobble,
+    Set::FullScreen,
+    Set::Volume,
+    Set::Effects,
+    Set::Radio,
+    Set::Voices,
+    Set::Mouse,
+    Set::Invert,
+    Set::Subtitles,
+    Set::Calm,
+    Set::RoundMap,
+    Set::TurnMap,
+    Set::Tips,
+];
+
+/// One line of a sheet.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Row {
+    pub text: String,
+    pub right: String,
+    /// The pad's button on the controls page.
+    pub third: String,
+    /// 0 to 1: drawn as a slider instead of `right`.
+    pub slider: Option<f32>,
+    pub greyed: bool,
+    pub warn: bool,
+}
+
+/// A list on a panel. Also what other systems' menus are drawn as.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Sheet {
+    pub title: String,
+    /// The player's money, in shops.
+    pub cash: String,
+    pub rows: Vec<Row>,
+    pub chosen: usize,
+    /// On the controls page: the keys or the pad column is picked.
+    pub column: Option<usize>,
+    pub note: String,
+    pub hint: String,
+    pub look: Look,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Look {
+    /// On a panel over the dimmed game.
+    #[default]
+    Panel,
+    /// The title screen: the city at night behind it.
+    Title,
+}
+
+/// The full-screen map.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MapView {
+    pub centre: Vec2,
+    /// Dots a metre.
+    pub scale: f32,
+}
+
+pub struct Pages {
+    stack: Vec<(Page, usize)>,
+    column: usize,
+    pub capture: Option<Capture>,
+    pub map: MapView,
+    /// One line about what just happened, until the next press.
+    note: String,
+}
+impl Default for Pages {
+    fn default() -> Pages {
+        Pages { stack: Vec::new(), column: 0, capture: None, map: MapView { centre: Vec2::ZERO, scale: 0.5 }, note: String::new() }
+    }
+}
+
+impl Pages {
+    pub fn open(&self) -> Option<Page> {
+        self.stack.last().map(|s| s.0)
+    }
+    pub fn show(&mut self, page: Page) {
+        self.note.clear();
+        self.stack.push((page, 0));
+    }
+    pub fn close_all(&mut self) {
+        self.stack.clear();
+        self.capture = None;
+        self.note.clear();
+    }
+
+    fn items(&self, page: Page, desk: &Desk) -> Vec<Item> {
+        match page {
+            Page::Title => vec![Item::Continue, Item::NewGame, Item::Load, Item::Settings, Item::Controls, Item::Quit],
+            Page::Pause => vec![Item::Resume, Item::Map, Item::Save, Item::Load, Item::Settings, Item::Controls, Item::ToTitle, Item::Quit],
+            Page::Load => (0..desk.saves.len()).map(Item::Slot).chain([Item::Back]).collect(),
+            Page::Settings => SETS.iter().map(|s| Item::Set(*s)).chain([Item::Defaults, Item::Back]).collect(),
+            Page::Controls => {
+                (0..DOINGS.len()).filter(|i| on_page(&DOINGS[*i])).map(Item::Bind).chain([Item::Defaults, Item::Back]).collect()
+            }
+            Page::Map => Vec::new(),
+        }
+    }
+
+    fn row(&self, page: Page, item: Item, desk: &Desk) -> Row {
+        let plain = |text: &str| Row { text: text.into(), ..Default::default() };
+        let any = desk.saves.iter().any(|s| s.good);
+        match item {
+            Item::Continue => Row {
+                right: desk.saves.iter().find(|s| s.good).map_or(String::new(), |s| s.text.clone()),
+                greyed: !any,
+                ..plain("Continue")
+            },
+            Item::NewGame => plain("New game"),
+            Item::Load => Row { greyed: !any, ..plain("Load game") },
+            Item::Quit => plain("Quit"),
+            Item::Slot(i) => {
+                let s = &desk.saves[i];
+                Row { text: s.text.clone(), right: s.right.clone(), greyed: !s.good, ..Default::default() }
+            }
+            Item::Back => plain("Back"),
+            Item::Resume => plain("Resume"),
+            Item::Map => plain("Map"),
+            Item::Save => Row { greyed: !desk.no_save.is_empty(), ..plain("Save game") },
+            Item::Settings => plain("Settings"),
+            Item::Controls => plain("Controls"),
+            Item::ToTitle => plain("Main menu"),
+            Item::Defaults if page == Page::Settings => plain("All back to normal"),
+            Item::Defaults => Row { greyed: !desk.bindings.changed(), ..plain("All back to normal") },
+            Item::Set(set) => set_row(set, desk.settings),
+            Item::Bind(i) => {
+                let d = &DOINGS[i];
+                let cell = |side: Side| match &self.capture {
+                    Some(c) if c.id == d.id && c.side == side => "press...".into(),
+                    _ if d.fixed(side) && d.first(side).is_none() => "stick".into(),
+                    _ => {
+                        let label = desk.bindings.label(d.id, side);
+                        if label.is_empty() { "-".into() } else { label }
+                    }
+                };
+                let fixed_keys = d.fixed(Side::Keys);
+                Row {
+                    text: d.name.into(),
+                    right: if fixed_keys { "W, S".into() } else { cell(Side::Keys) },
+                    third: cell(Side::Pad),
+                    warn: SIDES.iter().any(|s| !desk.bindings.clashes(d.id, *s).is_empty()),
+                    ..Default::default()
+                }
+            }
+        }
+    }
+
+    fn note(&self, item: Option<&Item>, desk: &Desk) -> String {
+        if let Some(c) = &self.capture {
+            let what = if c.side == Side::Keys { "a key or mouse button" } else { "a pad button" };
+            let name = DOINGS.iter().find(|d| d.id == c.id).map_or("", |d| d.name);
+            return format!("Press {what} for \"{name}\". Esc stops.");
+        }
+        if !self.note.is_empty() {
+            return self.note.clone();
+        }
+        match item {
+            Some(Item::Continue) if !desk.saves.iter().any(|s| s.good) => "No saved game yet.".into(),
+            Some(Item::Save) => desk.no_save.into(),
+            Some(Item::Set(Set::Wobble)) => "How much corners snap to the picture's dots.".into(),
+            Some(Item::Set(Set::Calm)) => "Less shaking, blinking and wobble.".into(),
+            Some(Item::Bind(i)) => {
+                let side = SIDES[self.column];
+                let clash = desk.bindings.clashes(DOINGS[*i].id, side);
+                if clash.is_empty() { String::new() } else { format!("Also used for: {}.", clash.join(", ")) }
+            }
+            _ => String::new(),
+        }
+    }
+
+    /// The open page as a list; `None` for the map and when nothing is open.
+    pub fn sheet(&self, desk: &Desk) -> Option<Sheet> {
+        let &(page, chosen) = self.stack.last().filter(|s| s.0 != Page::Map)?;
+        let items = self.items(page, desk);
+        let title = match page {
+            Page::Title => "",
+            Page::Load => "Load game",
+            Page::Pause => "Paused",
+            Page::Settings => "Settings",
+            Page::Controls => "Controls",
+            Page::Map => "Map",
+        };
+        let hint = match page {
+            Page::Controls => "Enter: change  Del: clear  Esc: back",
+            Page::Settings => "Left, right: change  Esc: back",
+            _ => "",
+        };
+        Some(Sheet {
+            title: title.into(),
+            cash: String::new(),
+            rows: items.iter().map(|i| self.row(page, *i, desk)).collect(),
+            chosen,
+            column: (page == Page::Controls && matches!(items.get(chosen), Some(Item::Bind(_)))).then_some(self.column),
+            note: self.note(items.get(chosen), desk),
+            hint: hint.into(),
+            look: if page == Page::Title { Look::Title } else { Look::Panel },
+        })
+    }
+
+    /// Picks a row by the mouse; true when it can be clicked.
+    pub fn point(&mut self, row: usize, column: Option<usize>) -> bool {
+        if self.capture.is_some() {
+            return false;
+        }
+        if let Some(top) = self.stack.last_mut() {
+            top.1 = row;
+        }
+        if let Some(column) = column {
+            self.column = column;
+        }
+        true
+    }
+
+    pub fn press(&mut self, nav: Nav, desk: &mut Desk) -> Option<Do> {
+        let &(page, chosen) = self.stack.last()?;
+        if page == Page::Map || self.capture.is_some() {
+            return None;
+        }
+        let items = self.items(page, desk);
+        let item = items[chosen.min(items.len() - 1)];
+        self.note.clear();
+        match nav {
+            Nav::Up | Nav::Down => {
+                let step = if nav == Nav::Up { items.len() - 1 } else { 1 };
+                let mut at = chosen;
+                for _ in 0..items.len() {
+                    at = (at + step) % items.len();
+                    if !self.row(page, items[at], desk).greyed {
+                        break;
+                    }
+                }
+                self.stack.last_mut()?.1 = at;
+                None
+            }
+            Nav::Cancel => self.back(),
+            Nav::Less | Nav::More => {
+                let step = if nav == Nav::More { 1 } else { -1 };
+                match item {
+                    Item::Set(set) => change(set, desk.settings, step).then_some(Do::Changed),
+                    Item::Bind(i) => {
+                        let column = (step == 1) as usize;
+                        if !DOINGS[i].fixed(SIDES[column]) {
+                            self.column = column;
+                        }
+                        None
+                    }
+                    _ => None,
+                }
+            }
+            Nav::Clear => match item {
+                Item::Bind(i) => desk.bindings.set(DOINGS[i].id, self.side_for(i), NONE).then_some(Do::Changed),
+                _ => None,
+            },
+            Nav::Accept => {
+                if self.row(page, item, desk).greyed {
+                    return None;
+                }
+                match item {
+                    Item::Continue => Some(Do::Continue),
+                    Item::NewGame => Some(Do::NewGame),
+                    Item::Quit => Some(Do::Quit),
+                    Item::Resume => {
+                        self.close_all();
+                        Some(Do::Resume)
+                    }
+                    Item::Save => {
+                        self.note = "Saved.".into();
+                        Some(Do::Save)
+                    }
+                    Item::ToTitle => Some(Do::ToTitle),
+                    Item::Slot(i) => Some(Do::Load(desk.saves[i].id.clone())),
+                    Item::Back => self.back(),
+                    Item::Set(set) => {
+                        // Round and round, so that one button is enough.
+                        if !change(set, desk.settings, 1) {
+                            while change(set, desk.settings, -1) {}
+                        }
+                        Some(Do::Changed)
+                    }
+                    Item::Bind(i) => {
+                        self.capture = Some(Capture::new(DOINGS[i].id, self.side_for(i)));
+                        None
+                    }
+                    Item::Defaults => {
+                        if page == Page::Settings {
+                            *desk.settings = Settings::default();
+                        } else {
+                            desk.bindings.reset();
+                        }
+                        Some(Do::Changed)
+                    }
+                    Item::Load | Item::Settings | Item::Controls | Item::Map => {
+                        self.show(match item {
+                            Item::Load => Page::Load,
+                            Item::Settings => Page::Settings,
+                            Item::Controls => Page::Controls,
+                            _ => Page::Map,
+                        });
+                        None
+                    }
+                }
+            }
+        }
+    }
+
+    fn side_for(&self, i: usize) -> Side {
+        let side = SIDES[self.column];
+        if DOINGS[i].fixed(side) { SIDES[1 - self.column] } else { side }
+    }
+
+    /// One page back. The title stays; from the pause menu it goes on with the game.
+    pub fn back(&mut self) -> Option<Do> {
+        self.note.clear();
+        if self.stack.len() == 1 && self.stack[0].0 == Page::Title {
+            return None;
+        }
+        self.stack.pop();
+        self.stack.is_empty().then_some(Do::Resume)
+    }
+
+    /// The press the controls page waited for.
+    pub fn caught(&mut self, caught: Caught, desk: &mut Desk) -> Option<Do> {
+        let chord: Chord = match caught {
+            Caught::Waiting => return None,
+            Caught::Cancelled => {
+                self.capture = None;
+                return None;
+            }
+            Caught::Chord(chord) => chord,
+        };
+        let c = self.capture.take()?;
+        desk.bindings.set(c.id, c.side, chord).then_some(Do::Changed)
+    }
+}
+
+/// Menu keys are the same for everybody and are not listed.
+fn on_page(d: &Doing) -> bool {
+    !(d.fixed(Side::Keys) && d.fixed(Side::Pad))
+}
+
+fn set_row(set: Set, s: &Settings) -> Row {
+    let on = |b: bool| if b { "On" } else { "Off" }.to_owned();
+    let (text, right, slider) = match set {
+        Set::Picture => ("Picture", format!("{} x {}", PICTURES[s.picture] * 16 / 9, PICTURES[s.picture]), None),
+        Set::Dither => ("Dithering", on(s.dither), None),
+        Set::Wobble => ("Wobble", WOBBLES[s.wobble].into(), None),
+        Set::FullScreen => ("Full screen", on(s.full_screen), None),
+        Set::Volume => ("Volume", String::new(), Some(s.volume as f32 / 10.0)),
+        Set::Effects => ("  Effects", String::new(), Some(s.effects as f32 / 10.0)),
+        Set::Radio => ("  Radio", String::new(), Some(s.radio as f32 / 10.0)),
+        Set::Voices => ("  Voices", String::new(), Some(s.voices as f32 / 10.0)),
+        Set::Mouse => ("Mouse speed", String::new(), Some((s.mouse - 1) as f32 / 19.0)),
+        Set::Invert => ("Look up is down", on(s.invert), None),
+        Set::Subtitles => ("Subtitles", on(s.subtitles), None),
+        Set::Calm => ("Reduced motion", on(s.calm), None),
+        Set::RoundMap => ("Small map", if s.round_map { "Round" } else { "Square" }.into(), None),
+        Set::TurnMap => ("Map turns with you", on(s.turn_map), None),
+        Set::Tips => ("Tips", on(s.tips), None),
+    };
+    Row { text: text.into(), right, slider, ..Default::default() }
+}
+
+/// One step up or down; false at the end of the range.
+fn change(set: Set, s: &mut Settings, step: i32) -> bool {
+    fn flip(b: &mut bool, step: i32) -> bool {
+        std::mem::replace(b, step > 0) != (step > 0)
+    }
+    fn pick(v: &mut usize, step: i32, count: usize) -> bool {
+        let next = (*v as i32 + step).clamp(0, count as i32 - 1) as usize;
+        std::mem::replace(v, next) != next
+    }
+    fn slide(v: &mut u8, step: i32, low: i32, high: i32) -> bool {
+        let next = (*v as i32 + step).clamp(low, high) as u8;
+        std::mem::replace(v, next) != next
+    }
+    match set {
+        Set::Picture => pick(&mut s.picture, step, PICTURES.len()),
+        Set::Dither => flip(&mut s.dither, step),
+        Set::Wobble => pick(&mut s.wobble, step, WOBBLES.len()),
+        Set::FullScreen => flip(&mut s.full_screen, step),
+        Set::Volume => slide(&mut s.volume, step, 0, 10),
+        Set::Effects => slide(&mut s.effects, step, 0, 10),
+        Set::Radio => slide(&mut s.radio, step, 0, 10),
+        Set::Voices => slide(&mut s.voices, step, 0, 10),
+        Set::Mouse => slide(&mut s.mouse, step, 1, 20),
+        Set::Invert => flip(&mut s.invert, step),
+        Set::Subtitles => flip(&mut s.subtitles, step),
+        Set::Calm => flip(&mut s.calm, step),
+        Set::RoundMap => flip(&mut s.round_map, step),
+        Set::TurnMap => flip(&mut s.turn_map, step),
+        Set::Tips => flip(&mut s.tips, step),
+    }
+}
+
+// ---- drawing a sheet ----------------------------------------------------------------------------------------------------
+
+const ROW: i32 = 11;
+/// How long a slider is.
+const SLIDER: i32 = 62;
+
+/// Where a sheet's parts stand, for drawing and for the mouse.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SheetPlaces {
+    pub panel: Area,
+    pub title: Area,
+    /// The first row shown, and the places of those that fit.
+    pub first: usize,
+    pub rows: Vec<Area>,
+    pub note: Area,
+    pub hint: Area,
+    /// Left edges of the keys and pad columns.
+    pub columns: [i32; 2],
+}
+
+impl Sheet {
+    pub fn places(&self, w: i32, h: i32) -> SheetPlaces {
+        let title_look = self.look == Look::Title;
+        let wide = match (title_look, self.rows.iter().any(|r| !r.third.is_empty())) {
+            (true, _) => 170,
+            (false, true) => 300,
+            (false, false) => 240,
+        }
+        .min(w - 8);
+        let head = if title_look { 0 } else { 25 };
+        let note = if self.note.is_empty() { 0 } else { wrap(&self.note, wide - 12).len().min(3) as i32 * LINE + 3 };
+        let hint = if self.hint.is_empty() { 0 } else { LINE + 2 };
+        let top = if title_look { h * 45 / 100 } else { 4 };
+        let room = ((h - 4 - top - head - note - hint - 6) / ROW).max(1);
+        let shown = room.min(self.rows.len() as i32);
+        let tall = head + shown * ROW + note + hint + 6;
+        let y = if title_look { top } else { (h - tall) / 2 };
+        let panel = Area::new((w - wide) / 2, y, wide, tall);
+        // The chosen row stays in the middle of a long list.
+        let first = (self.chosen as i32 - shown / 2).clamp(0, (self.rows.len() as i32 - shown).max(0));
+        let rows = (0..shown).map(|i| Area::new(panel.x + 4, y + head + 2 + i * ROW, wide - 8, ROW)).collect();
+        let after = y + head + 2 + shown * ROW;
+        SheetPlaces {
+            panel,
+            title: Area::new(panel.x + 4, y + 3, wide - 8, head - 4),
+            first: first as usize,
+            rows,
+            note: Area::new(panel.x + 6, after + 2, wide - 12, note),
+            hint: Area::new(panel.x + 6, after + note + 2, wide - 12, hint),
+            columns: [panel.x + wide * 46 / 100, panel.x + wide * 76 / 100],
+        }
+    }
+
+    /// The row under a dot, and the column on the controls page.
+    pub fn at(&self, w: i32, h: i32, dot: (i32, i32)) -> Option<(usize, Option<usize>)> {
+        let p = self.places(w, h);
+        let i = p.rows.iter().position(|r| r.holds(dot.0, dot.1))?;
+        let row = p.first + i;
+        let column = (!self.rows[row].third.is_empty()).then_some((dot.0 >= p.columns[1] - 3) as usize);
+        (!self.rows[row].greyed).then_some((row, column))
+    }
+
+    /// What a click on a dot means: the row, its column, and the key that does the same. Left of a slider's end is less.
+    pub fn click(&self, w: i32, h: i32, dot: (i32, i32)) -> Option<(usize, Option<usize>, Nav)> {
+        let (row, column) = self.at(w, h, dot)?;
+        let a = self.places(w, h).panel;
+        let nav = match self.rows[row].slider {
+            Some(part) if dot.0 < a.x + a.w - 13 - SLIDER + (SLIDER as f32 * part) as i32 => Nav::Less,
+            Some(_) => Nav::More,
+            None => Nav::Accept,
+        };
+        Some((row, column, nav))
+    }
+
+    pub fn draw(&self, c: &mut Canvas) {
+        let p = self.places(c.width as i32, c.height as i32);
+        c.wipe(c.whole());
+        if self.look == Look::Title {
+            skyline(c);
+            let size = if c.height < 240 { 4 } else { 6 };
+            c.edged_mid(c.width as i32 / 2, c.height as i32 * 16 / 100, "OPENCITY", size, AMBER);
+        } else {
+            c.rect(c.whole(), [10, 12, 24, 130]);
+        }
+        c.rect(p.panel, PANEL);
+        if !self.title.is_empty() {
+            let room = p.title.w - if self.cash.is_empty() { 2 } else { width(&self.cash) + 10 };
+            let size = if width(&self.title) * 2 <= room { 2 } else { 1 };
+            c.text(p.title.x + 2, p.title.y, &cut(&self.title, room), size, AMBER);
+            c.rect(Area::new(p.title.x, p.title.y + p.title.h - 1, p.title.w, 1), FAINT);
+        }
+        if !self.cash.is_empty() {
+            c.text(p.title.x + p.title.w - 2 - width(&self.cash), p.title.y + 3, &self.cash, 1, WHITE);
+        }
+        for (i, a) in p.rows.iter().enumerate() {
+            let n = p.first + i;
+            self.draw_row(c, *a, &self.rows[n], n == self.chosen, &p);
+        }
+        // More above or below.
+        if let (Some(top), Some(bottom)) = (p.rows.first(), p.rows.last()) {
+            if p.first > 0 {
+                c.text(top.x + top.w - 5, top.y - 1, "↑", 1, DIM);
+            }
+            if p.first + p.rows.len() < self.rows.len() {
+                c.text(bottom.x + bottom.w - 5, bottom.y + 2, "↓", 1, DIM);
+            }
+        }
+        for (i, line) in wrap(&self.note, p.note.w).iter().take(3).enumerate() {
+            c.text(p.note.x, p.note.y + i as i32 * LINE, line, 1, WHITE);
+        }
+        c.text(p.hint.x, p.hint.y, &cut(&self.hint, p.hint.w), 1, FAINT);
+    }
+
+    fn draw_row(&self, c: &mut Canvas, a: Area, row: &Row, chosen: bool, p: &SheetPlaces) {
+        let table = !row.third.is_empty();
+        let on: Ink = [20, 20, 24, 255];
+        if chosen {
+            let cell = match self.column {
+                Some(0) => Area::new(p.columns[0] - 3, a.y, p.columns[1] - p.columns[0], a.h),
+                Some(_) => Area::new(p.columns[1] - 3, a.y, a.x + a.w - p.columns[1] - 5, a.h),
+                None => a,
+            };
+            c.rect(a, [60, 64, 84, 255]);
+            c.rect(cell, AMBER);
+        }
+        let (whole, y) = (chosen && self.column.is_none(), a.y + 2);
+        let ink = if row.greyed {
+            FAINT
+        } else if whole {
+            on
+        } else {
+            WHITE
+        };
+        if table {
+            c.text(a.x + 3, y, &cut(&row.text, p.columns[0] - a.x - 8), 1, if row.warn { RED } else { ink });
+            for (k, text) in [&row.right, &row.third].into_iter().enumerate() {
+                let end = if k == 0 { p.columns[1] - 6 } else { a.x + a.w - 9 };
+                let ink = if chosen && self.column == Some(k) { on } else { DIM };
+                c.text(p.columns[k], y, &cut(text, end - p.columns[k]), 1, ink);
+            }
+            return;
+        }
+        // The arrows that say there is more stand at the right end.
+        let end = a.x + a.w - 9;
+        let mut room = end - a.x - 3;
+        if let Some(part) = row.slider {
+            let bar = Area::new(end - SLIDER, a.y + 3, SLIDER, 5);
+            c.rect(bar, DARK);
+            c.rect(Area::new(bar.x + 1, bar.y + 1, ((SLIDER - 2) as f32 * part) as i32, 3), if whole { WHITE } else { AMBER });
+            room -= SLIDER + 6;
+        } else if !row.right.is_empty() {
+            let right = cut(&row.right, room * 6 / 10);
+            c.text(
+                end - width(&right),
+                y,
+                &right,
+                1,
+                if whole {
+                    on
+                } else if row.greyed {
+                    FAINT
+                } else {
+                    AMBER
+                },
+            );
+            room -= width(&right) + 6;
+        }
+        let indent = row.text.chars().take_while(|c| *c == ' ').count() as i32 * 4;
+        c.text(a.x + 3 + indent, y, &cut(row.text.trim_start(), room - indent), 1, ink);
+    }
+}
+
+/// The city at night: three rows of houses with lit windows, the same every time.
+fn skyline(c: &mut Canvas) {
+    let (w, h) = (c.width as i32, c.height as i32);
+    for y in 0..h {
+        let t = y as f32 / h as f32;
+        let band = (t * 9.0).floor() / 9.0;
+        let mix = |a: f32, b: f32| (a + (b - a) * band) as u8;
+        c.rect(Area::new(0, y, w, 1), [mix(12.0, 92.0), mix(14.0, 52.0), mix(38.0, 74.0), 255]);
+    }
+    let mut seed = 1704u32;
+    let mut roll = |n: i32| {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (seed >> 16) as i32 % n
+    };
+    for _ in 0..w / 6 {
+        let (x, y) = (roll(w), roll(h * 4 / 10));
+        c.dot(x, y, [200, 200, 220, 160]);
+    }
+    for (layer, wall) in [[44, 34, 62, 255], [30, 26, 50, 255], [17, 17, 34, 255]].into_iter().enumerate() {
+        let layer = layer as i32;
+        let mut x = -roll(12);
+        while x < w {
+            let wide = 14 + roll(16) + layer * 3;
+            let tall = h * (52 - layer * 10) / 100 - roll(h / 5);
+            let top = h - tall;
+            c.rect(Area::new(x, top, wide, tall), wall);
+            if roll(3) == 0 {
+                c.rect(Area::new(x + wide / 2, top - 7, 1, 7), wall);
+            }
+            for j in 0..tall / 6 {
+                for i in 0..(wide - 4) / 4 {
+                    if roll(7 - layer) == 0 {
+                        let warm = if roll(4) == 0 { [130, 170, 190, 255] } else { [226, 172, 84, 255] };
+                        c.rect(Area::new(x + 3 + i * 4, top + 4 + j * 6, 2, 2 + layer / 2), warm);
+                    }
+                }
+            }
+            x += wide + roll(3) * layer;
+        }
+    }
+}
+
+pub fn draw_loading(c: &mut Canvas, part: f32) {
+    c.wipe(c.whole());
+    skyline(c);
+    let (w, h) = (c.width as i32, c.height as i32);
+    c.edged_mid(w / 2, h * 16 / 100, "OPENCITY", if h < 240 { 4 } else { 6 }, AMBER);
+    c.edged_mid(w / 2, h * 72 / 100, "Building the city", 1, WHITE);
+    let bar = Area::new(w / 2 - 82, h * 80 / 100, 164, 7);
+    c.rect(bar, DARK);
+    c.frame(bar, DIM);
+    c.rect(Area::new(bar.x + 2, bar.y + 2, (160.0 * part.clamp(0.0, 1.0)) as i32, 3), AMBER);
+}
+
+/// The player is down or in cuffs. `step` goes from 0 to 12 while the picture darkens; 12 is black.
+pub fn draw_down(c: &mut Canvas, arrested: bool, step: u8) {
+    c.wipe(c.whole());
+    let (w, h) = (c.width as i32, c.height as i32);
+    let cover = 20 * step.min(12) + 15;
+    c.rect(c.whole(), if arrested { [10, 16, 44, cover] } else { [40, 8, 8, cover] });
+    let band = Area::new(0, h / 2 - 27, w, 54);
+    c.rect(band, [8, 8, 14, 190]);
+    let (title, below, ink) = if arrested {
+        ("ARRESTED", "The police have you. You walk out of the station poorer.", [130, 170, 255, 255])
+    } else {
+        ("YOU ARE DOWN", "An ambulance is on its way. You wake up at the hospital.", RED)
+    };
+    c.edged_mid(w / 2, h / 2 - 18, title, 3, ink);
+    c.edged_mid(w / 2, h / 2 + 11, below, 1, WHITE);
+}
+
+// ---- the full-screen map ------------------------------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct MapShown {
+    pub view: MapView,
+    pub player: Vec2,
+    /// Which way the player faces.
+    pub face: Vec2,
+    pub marks: Vec<Mark>,
+    pub route: Vec<Vec2>,
+    pub route_ink: Ink,
+    pub search: Option<Search>,
+    /// `Marker, 640 m`.
+    pub status: String,
+    pub hint: String,
+}
+
+/// The map itself and the list of marks beside it.
+pub fn map_places(w: i32, h: i32) -> (Area, Area) {
+    let side = if w < 400 { 68 } else { 76 };
+    (Area::new(0, 13, w - side, h - 13 - 12), Area::new(w - side, 13, side, h - 13 - 12))
+}
+
+impl MapView {
+    fn flat(&self, a: Area) -> Flat {
+        Flat { centre: self.centre, mid: (a.x as f32 + a.w as f32 / 2.0, a.y as f32 + a.h as f32 / 2.0), scale: self.scale, up: NORTH }
+    }
+
+    /// Never past the city's edge, never smaller than the whole city or larger than four dots a metre.
+    pub fn settle(&mut self, city: &CityMap, w: i32, h: i32) {
+        let a = map_places(w, h).0;
+        let whole = (a.w as f32 / city.size.x.max(1.0)).min(a.h as f32 / city.size.y.max(1.0));
+        self.scale = self.scale.clamp(whole.min(4.0), 4.0);
+        self.centre = self.centre.clamp(city.from, city.from + city.size);
+    }
+
+    /// Dots to the right and down.
+    pub fn pan(&mut self, by: Vec2) {
+        self.centre += by / self.scale;
+    }
+
+    /// Zooms so that the world point under `dot` stays there.
+    pub fn zoom(&mut self, factor: f32, dot: Option<(i32, i32)>, w: i32, h: i32) {
+        let a = map_places(w, h).0;
+        let dot = dot.map(|d| (d.0 as f32, d.1 as f32));
+        let before = dot.map(|d| self.flat(a).world(d));
+        self.scale *= factor;
+        if let (Some(d), Some(p)) = (dot, before) {
+            self.centre += p - self.flat(a).world(d);
+        }
+    }
+
+    pub fn world(&self, dot: (i32, i32), w: i32, h: i32) -> Vec2 {
+        self.flat(map_places(w, h).0).world((dot.0 as f32, dot.1 as f32))
+    }
+
+    pub fn middle(w: i32, h: i32) -> (i32, i32) {
+        let a = map_places(w, h).0;
+        (a.x + a.w / 2, a.y + a.h / 2)
+    }
+
+    /// Sets the marker at a dot, or takes away the one already there.
+    pub fn mark(&self, marker: &mut Option<Vec2>, dot: (i32, i32), w: i32, h: i32) {
+        let near = marker.is_some_and(|m| {
+            let p = self.flat(map_places(w, h).0).dot(m);
+            (p.0 - dot.0 as f32).hypot(p.1 - dot.1 as f32) <= 6.0
+        });
+        *marker = (!near).then(|| self.world(dot, w, h));
+    }
+}
+
+impl MapShown {
+    pub fn draw(&self, c: &mut Canvas, city: &CityMap) {
+        let (w, h) = (c.width as i32, c.height as i32);
+        let (a, side) = map_places(w, h);
+        c.wipe(c.whole());
+        c.rect(c.whole(), [12, 14, 24, 255]);
+        c.text(4, 3, "Map", 1, AMBER);
+        c.text(28, 3, &cut(&self.status, w - 32), 1, WHITE);
+        c.text(4, h - 10, &cut(&self.hint, w - 8), 1, DIM);
+
+        let flat = self.view.flat(a);
+        let inside = |x: i32, y: i32| a.holds(x, y);
+        city.draw(c, a, &flat, |_, _| true);
+        if let Some(s) = self.search {
+            let (x, y) = flat.dot(s.at);
+            draw_search(c, (x, y), s.radius * flat.scale, s.ink, a, |_, _| true);
+        }
+        let route: Vec<(i32, i32)> = self.route.iter().map(|p| flat.dot(*p)).map(|p| (p.0.round() as i32, p.1.round() as i32)).collect();
+        draw_route(c, &route, self.route_ink, inside);
+        let mut names: Vec<Area> = Vec::new();
+        for d in &city.districts {
+            let p = flat.dot(d.middle());
+            let half = width(d.name()) / 2 + 2;
+            let mut place = Area::new(p.0 as i32 - half, p.1 as i32 - 2, 2 * half, LINE + 2);
+            // Zoomed out, a name moves down below the one it would lie on.
+            while let Some(other) = names.iter().find(|n| place.meets(n)) {
+                place.y = other.y + other.h;
+            }
+            if place.inside(&a) {
+                c.edged_mid(place.x + half, place.y + 2, d.name(), 1, DIM);
+                names.push(place);
+            }
+        }
+        for m in &self.marks {
+            let p = flat.dot(m.at);
+            let (mut x, mut y) = (p.0.round() as i32, p.1.round() as i32);
+            if m.far {
+                (x, y) = (x.clamp(a.x + 4, a.x + a.w - 5), y.clamp(a.y + 4, a.y + a.h - 5));
+            }
+            if inside(x - 3, y - 3) && inside(x + 3, y + 3) {
+                draw_icon(c, x, y, m.icon);
+            }
+        }
+        let p = flat.dot(self.player);
+        if inside(p.0 as i32 - 6, p.1 as i32 - 6) && inside(p.0 as i32 + 6, p.1 as i32 + 6) {
+            draw_arrow(c, p.0 as i32, p.1 as i32, sixteenth(self.face, NORTH));
+        }
+        // The cross the Enter key marks at.
+        let (x, y) = MapView::middle(w, h);
+        for (grow, ink) in [(1, DARK), (0, WHITE)] {
+            for (dx, dy, bw, bh) in [(-7, 0, 4, 1), (4, 0, 4, 1), (0, -7, 1, 4), (0, 4, 1, 4)] {
+                c.rect(Area::new(x + dx - grow, y + dy - grow, bw + 2 * grow, bh + 2 * grow), ink);
+            }
+        }
+
+        let mut y = side.y + 6;
+        draw_arrow(c, side.x + 8, y, 0);
+        c.text(side.x + 16, y - 3, "You", 1, WHITE);
+        for (icon, name) in ICONS {
+            y += 13;
+            if self.marks.iter().any(|m| m.icon == icon) || matches!(icon, Icon::Marker) {
+                draw_icon(c, side.x + 8, y, icon);
+                c.text(side.x + 16, y - 3, &cut(name, side.w - 18), 1, WHITE);
+            } else {
+                y -= 13;
+            }
+        }
+    }
+}
