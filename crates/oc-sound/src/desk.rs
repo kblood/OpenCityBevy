@@ -51,8 +51,6 @@ pub enum Command {
         from: f32,
         /// Seconds until it is heard.
         delay: f32,
-        /// High-pass, hertz; 0 for none.
-        thin: f32,
         /// Comes in softly.
         soft: bool,
         /// Goes on while the game is paused.
@@ -85,10 +83,8 @@ struct Playing {
     ending: bool,
     looped: bool,
     wait: usize,
-    thin: f32,
     always: bool,
     low: [[f32; 2]; 2],
-    high: [f32; 2],
 }
 
 fn ease(seconds: f32) -> f32 {
@@ -119,7 +115,7 @@ impl Desk {
 
     pub fn obey(&mut self, command: Command) {
         match command {
-            Command::Start { id, clip, tone, looped, from, delay, thin, soft, always } => {
+            Command::Start { id, clip, tone, looped, from, delay, soft, always } => {
                 let frames = clip.frames();
                 let mut at = from.max(0.0) as f64 * clip.rate as f64;
                 if looped && frames > 0 {
@@ -130,7 +126,6 @@ impl Desk {
                 }
                 let now = if soft { Tone { left: 0.0, right: 0.0, ..tone } } else { tone };
                 let wait = (delay.max(0.0) * RATE as f32) as usize;
-                let (low, high) = Default::default();
                 self.voices.push(Playing {
                     id,
                     clip,
@@ -141,10 +136,8 @@ impl Desk {
                     ending: false,
                     looped,
                     wait,
-                    thin,
                     always,
-                    low,
-                    high,
+                    low: Default::default(),
                 });
             }
             Command::Set { id, tone } => {
@@ -199,7 +192,6 @@ impl Playing {
         let speed = clip.rate as f64 / RATE as f64 * next.pitch.clamp(0.05, 4.0) as f64;
         let low = pole(next.cutoff.max(20.0));
         let filter = next.cutoff < OPEN;
-        let high = pole(self.thin);
         let (mut left, mut right) = (self.now.left, self.now.right);
         let (step_left, step_right) = ((next.left - left) / count, (next.right - right) / count);
         for frame in out[first * 2..].chunks_exact_mut(2) {
@@ -228,10 +220,6 @@ impl Playing {
                     self.low[0][c] += (s - self.low[0][c]) * low;
                     self.low[1][c] += (self.low[0][c] - self.low[1][c]) * low;
                     s = self.low[1][c];
-                }
-                if self.thin > 0.0 {
-                    self.high[c] += (s - self.high[c]) * high;
-                    s -= self.high[c];
                 }
                 *heard = s;
             }

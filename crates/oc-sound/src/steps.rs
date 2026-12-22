@@ -66,6 +66,11 @@ pub fn ground(city: &City, at: Vec3) -> Ground {
     found
 }
 
+/// How strongly the player hears a step of their own: a walk is lifted a little, a run is loud enough.
+pub fn own(strength: f32) -> f32 {
+    0.35 + 0.53 * strength
+}
+
 /// One person's walk.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Walker {

@@ -234,6 +234,8 @@ pub enum Whose {
     Public,
     Hospital,
     Police,
+    /// Somebody's own, who has built and painted it: only its lamps are made here.
+    Private,
 }
 
 /// A place for helicopters. `at` is its ground.
@@ -244,7 +246,7 @@ pub struct Pad {
     pub whose: Whose,
 }
 
-pub const PADS: [Pad; 7] = [
+pub const PADS: [Pad; 8] = [
     Pad { name: "BAY HELIPAD", at: Vec3::new(585.0, 0.0, -60.0), whose: Whose::Public },
     Pad { name: "HOSPITAL HELIPAD", at: Vec3::new(62.0, 9.06, 109.0), whose: Whose::Hospital },
     // On the station, beside the pad of the helicopter that chases people.
@@ -253,6 +255,8 @@ pub const PADS: [Pad; 7] = [
     Pad { name: "ROOFTOP PAD", at: Vec3::new(114.0, 13.36, 420.0), whose: Whose::Public },
     Pad { name: "ROOFTOP PAD", at: Vec3::new(-450.0, 11.46, -327.0), whose: Whose::Public },
     Pad { name: "ROOFTOP PAD", at: Vec3::new(-306.0, 11.46, 237.0), whose: Whose::Public },
+    // The `helipad` of the hideout there.
+    Pad { name: "SAWGRASS TOWER", at: Vec3::new(496.13, 107.36, 68.95), whose: Whose::Private },
 ];
 /// Half the width of a pad's square.
 pub const PAD: f32 = 5.0;
@@ -261,19 +265,19 @@ pub const POLICE_AIR: Vec2 = Vec2::new(45.0, 40.0);
 
 fn pad(out: &mut Vec<Brick>, p: &Pad) {
     let (x, y, z) = (p.at.x, p.at.y, p.at.z);
+    let corners = [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)];
+    out.extend(corners.map(|(s, t)| Brick::on(x + s * 4.9, y, z + t * 4.9, [0.2, 0.18, 0.2], 0xa8ffb0).code(LAMP)));
     let (ground, mark) = match p.whose {
         Whose::Public => (0x4b5054, YELLOW),
         Whose::Hospital => (0x9a3a34, WHITE),
         Whose::Police => (0x2f4a72, WHITE),
+        Whose::Private => return,
     };
     let line = |dx: f32, dz: f32, w: f32, d: f32| Brick::flat(x + dx, z + dz, [w, d], y + 0.05, mark, Look::Plain);
     out.push(Brick::flat(x, z, [PAD * 2.0, PAD * 2.0], y + 0.02, ground, Look::Concrete));
     out.extend([line(-1.2, 0.0, 0.6, 4.0), line(1.2, 0.0, 0.6, 4.0), line(0.0, 0.0, 1.8, 0.6)]);
     for s in [-1.0, 1.0] {
         out.extend([line(s * 4.6, 0.0, 0.3, 9.5), line(0.0, s * 4.6, 9.5, 0.3)]);
-        for t in [-1.0, 1.0] {
-            out.push(Brick::on(x + s * 4.9, y, z + t * 4.9, [0.2, 0.18, 0.2], 0xa8ffb0).code(LAMP));
-        }
     }
 }
 
