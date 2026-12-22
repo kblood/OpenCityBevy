@@ -454,6 +454,10 @@ impl Out<'_> {
     fn order(&mut self, text: &str) {
         self.say.write(Say { who: "Officer".into(), text: text.into(), seconds: 2.0, kind: Spoken::Warning });
     }
+    /// The last word before force.
+    fn threat(&mut self, text: &str) {
+        self.say.write(Say { who: "Officer".into(), text: text.into(), seconds: 2.4, kind: Spoken::Force });
+    }
     /// Over the radio of the helicopter.
     fn air(&mut self, text: impl Into<String>) {
         self.say.write(Say { who: "Air unit".into(), text: text.into(), seconds: 3.0, kind: Spoken::Street });

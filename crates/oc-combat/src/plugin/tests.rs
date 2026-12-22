@@ -793,12 +793,12 @@ fn who_runs_from_an_arrest_is_warned_and_stunned() {
         let run = |s: &mut Street, speed: f32| s.app.world_mut().get_mut::<Body>(s.player).unwrap().velocity = Vec3::X * speed;
         run(&mut s, 4.0);
         let warned = s.watch(1.6, |l: &Say| l.kind);
-        assert_eq!(warned, [Spoken::Warning]);
+        assert_eq!(warned, [Spoken::Force]);
         assert_eq!(s.act(s.player), Act::Move, "not yet");
         if stops {
             run(&mut s, 0.0);
         }
-        let shots = s.watch(1.4, |f: &Fired| f.by);
+        let shots = s.watch(2.8, |f: &Fired| f.by);
         let held = s.app.world().get::<Combatant>(officer).unwrap().arms.held().map(|c| c.weapon.id);
         assert_ne!(held, Some("taser"), "it is put away again");
         if stops {
@@ -820,10 +820,10 @@ fn who_stays_out_of_reach_is_warned_and_stunned_down() {
         s.app.world_mut().get_mut::<Body>(s.player).unwrap().at.y = 1.96;
         assert!(s.watch(1.0, |l: &Say| l.kind).is_empty(), "standing there is not enough");
         s.app.insert_resource(OutOfReach(true));
-        assert_eq!(s.watch(0.8, |l: &Say| l.kind), [Spoken::Warning]);
+        assert_eq!(s.watch(0.8, |l: &Say| l.kind), [Spoken::Force]);
         assert_eq!(s.act(s.player), Act::Move, "not yet");
         s.app.insert_resource(OutOfReach(!comes_down));
-        let shots = s.watch(1.4, |f: &Fired| f.by);
+        let shots = s.watch(2.6, |f: &Fired| f.by);
         if comes_down {
             assert!(shots.is_empty() && s.act(s.player) == Act::Move);
         } else {

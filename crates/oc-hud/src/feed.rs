@@ -17,6 +17,8 @@ const LINES: usize = 6;
 const LATE: f32 = 4.0;
 /// A line of the street that is shown gives way to a warning after this long.
 const YIELDS: f32 = 1.0;
+/// And everything but a mission gives way this soon to the last word before force.
+const AT_ONCE: f32 = 0.4;
 /// A longer line is said in parts, so that it fits under the picture.
 const LONG: usize = 84;
 const CHANGE: f32 = 2.5;
@@ -26,6 +28,8 @@ const CHANGE: f32 = 2.5;
 pub enum Rank {
     /// Never dropped.
     Mission,
+    /// The last word before force.
+    Force,
     Warning,
     Street,
 }
@@ -113,7 +117,8 @@ impl Feed {
         self.room = Some((wide, rows));
     }
 
-    /// Mission lines go before warnings, warnings before the street, and equals in the order they came.
+    /// Mission lines go before warnings, warnings before the street, and equals in the order they came. Whoever is about to use
+    /// force is heard before all other warnings.
     pub fn say(&mut self, who: &str, text: &str, seconds: f32, rank: Rank) {
         let (who, text) = (who.trim(), text.trim());
         if text.is_empty() {
@@ -122,12 +127,21 @@ impl Feed {
         // Without a length of its own a line stays as long as it takes to read.
         let seconds = if seconds > 0.0 { seconds } else { reading(text) };
         let line = Line { who: who.into(), parts: fitting(who, text, self.room), seconds, rank, waited: 0.0 };
-        // Only the last order of somebody counts, or a shouting policeman would fall ever further behind.
-        if rank == Rank::Warning
-            && let Some(old) = self.lines.iter_mut().skip(1).find(|l| l.rank == rank && l.who == line.who)
+        // Only the last order of somebody counts, or a shouting policeman would fall ever further behind. But what they say before
+        // they use force is not lost to an everyday order.
+        let order = |r: Rank| matches!(r, Rank::Force | Rank::Warning);
+        if order(rank)
+            && let Some(i) = (1..self.lines.len()).find(|i| order(self.lines[*i].rank) && self.lines[*i].who == line.who)
         {
-            *old = line;
-            return;
+            let old = self.lines[i].rank;
+            if old == rank {
+                self.lines[i] = line;
+                return;
+            }
+            if old < rank {
+                return;
+            }
+            self.lines.remove(i);
         }
         let at = (1..self.lines.len()).find(|i| self.lines[*i].rank > rank).unwrap_or(self.lines.len());
         self.lines.insert(at, line);
@@ -173,8 +187,13 @@ impl Feed {
         self.lines.retain(|l| std::mem::take(&mut first) || l.rank == Rank::Mission || l.waited <= LATE);
         if let Some(line) = self.lines.front() {
             self.line_for += dt;
-            let called = line.rank == Rank::Street && self.lines.iter().any(|l| l.rank == Rank::Warning);
-            if self.line_for >= if called { line.seconds.min(YIELDS) } else { line.seconds } {
+            let next = self.lines.iter().skip(1).map(|l| l.rank).filter(|r| *r != Rank::Mission).min();
+            let most = match (line.rank, next) {
+                (Rank::Warning | Rank::Street, Some(Rank::Force)) => AT_ONCE,
+                (Rank::Street, Some(Rank::Warning)) => YIELDS,
+                _ => f32::INFINITY,
+            };
+            if self.line_for >= line.seconds.min(most) {
                 self.lines.pop_front();
                 self.line_for = 0.0;
                 // What is heard began when it was sent, so a late line of the radio ends with the voice, if it can be read by then.

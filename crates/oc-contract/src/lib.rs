@@ -632,6 +632,8 @@ pub struct Say {
 pub enum Spoken {
     /// Part of a mission or a job: always shown, in the order it was sent.
     Mission,
+    /// The last word before force, such as "Come down! Stunner!": shown before every other order, and none takes its place.
+    Force,
     /// The player has to act on it at once, such as "Stop or we open fire": shown before `Street`, forgotten when late.
     Warning,
     /// Everybody else, and the radio: forgotten when late.

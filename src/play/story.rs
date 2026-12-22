@@ -162,7 +162,10 @@ impl Told {
                 let first_way = (!self.met.is_empty() && self.met_at.distance(w.at()) > 12.0).then_some(self.met_at);
                 if let Some(to) = mark.or(first_way).filter(|_| !there) {
                     match w.me.seated {
-                        Some(_) => play.travel(w, hands, to, 13.0),
+                        Some(_) => {
+                            play.skip = word(3) == "hop";
+                            play.travel(w, hands, to, 13.0);
+                        }
                         None => _ = play.walk(w, hands, to, word(3) == "run", 0.8),
                     }
                 }
