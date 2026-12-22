@@ -426,6 +426,13 @@ fn hands_hold_what_steers_and_the_deck_keeps_the_water_out() {
                 for h in r.hands {
                     assert!(h.distance(shoulder) < 0.95, "{} seat {seat}: a hand {} m away", m.id, h.distance(shoulder));
                 }
+                // An arm is about 0.6 m long, and the shoulders are 0.2 m to the side and lean with the back.
+                if seat == 0 && helm == 0.0 && m.drive.has_engine() {
+                    for (h, x) in r.hands.iter().zip([0.2, -0.2]) {
+                        let far = h.distance(r.hip + r.turn * Vec3::new(x, 0.5 * r.lean.cos(), 0.5 * r.lean.sin()));
+                        assert!(far < 0.64, "{}: the driver's hand {far} m away", m.id);
+                    }
+                }
             }
         }
         let dry = mesh::Dry::of(m);
