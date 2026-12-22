@@ -5,7 +5,7 @@
 mod tests;
 
 use crate::{
-    closet::{Closet, On},
+    closet::{Closet, On, Style},
     codes::{BONUS, Marks, PASSES, code_of, found, guise, uniform_for},
     page::{Key, Page, Room},
     pieces::{PIECES, Place, find},
@@ -81,6 +81,16 @@ impl Wardrobe {
         menu.rows.extend(o.page.lines(&self.closet).into_iter().map(row));
         menu.chosen = o.page.row();
         menu.note = o.page.note(&self.closet);
+    }
+}
+
+/// Takes a mission's uniform off again, unless the player has changed since, and puts back the set worn before it.
+fn give_back(style: &mut Style, (on, before): (On, Option<On>)) {
+    if style.at(Place::Set) == Some(on) {
+        style.take_off(Place::Set);
+        if let Some(before) = before {
+            style.wear(before);
+        }
     }
 }
 
@@ -222,19 +232,27 @@ fn boot(
 fn saves(
     mut wardrobe: ResMut<Wardrobe>,
     mut parts: ResMut<SaveParts>,
+    part: Res<Part>,
     (mut saving, mut restored): (MessageReader<Saving>, MessageReader<Restored>),
     (mut menu, mut pressed): (ResMut<Menu>, ResMut<Pressed>),
 ) {
     let w = wardrobe.bypass_change_detection();
     if saving.read().count() > 0 {
-        parts.0.insert(US.into(), w.closet.save());
+        // A uniform is worn for a mission, and no mission comes back with a save.
+        let mut closet = w.closet.clone();
+        if let Some(lent) = w.lent {
+            give_back(&mut closet.style, lent);
+        }
+        parts.0.insert(US.into(), closet.save());
     }
     if restored.read().count() > 0 {
         if w.open.is_some() && menu.owner == US {
             *menu = Menu::default();
             pressed.focus = Focus::Game;
         }
-        *w = Wardrobe { closet: Closet::load(parts.0.get(US)), advised: w.advised, ..Wardrobe::default() };
+        // The mission of the old game is still there for a frame or two; it dresses nobody any more.
+        let part = part.clone();
+        *w = Wardrobe { closet: Closet::load(parts.0.get(US)), part, advised: w.advised, ..Wardrobe::default() };
     }
 }
 
@@ -278,15 +296,9 @@ fn missions(
             w.lent = Some((on, before));
             notice.write(note(format!("You put on: {}", PIECES[piece].name)));
         }
-        (None, Some((on, before))) => {
+        (None, Some(lent)) => {
             w.lent = None;
-            // Unless the player has changed since.
-            if w.closet.style.at(Place::Set) == Some(on) {
-                w.closet.style.take_off(Place::Set);
-                if let Some(before) = before {
-                    w.closet.style.wear(before);
-                }
-            }
+            give_back(&mut w.closet.style, lent);
         }
         _ => {}
     }

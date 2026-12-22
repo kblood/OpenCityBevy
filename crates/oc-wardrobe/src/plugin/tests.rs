@@ -36,6 +36,10 @@ impl Game {
         self.0.world_mut().write_message(message);
         self.0.update();
     }
+    fn goal(&mut self, mission: &str, goal: usize) {
+        *self.0.world_mut().resource_mut::<Part>() = Part { mission: mission.into(), goal };
+        self.0.update();
+    }
     fn res<R: Resource>(&self) -> &R {
         self.0.world().resource::<R>()
     }
@@ -96,16 +100,30 @@ fn the_boot_of_an_own_car_opens_the_wardrobe_unless_the_police_look() {
 fn a_uniform_is_put_on_for_its_goals_and_the_old_clothes_come_back() {
     let mut g = Game::new();
     let first = g.res::<Worn>().0;
-    let goal = |g: &mut Game, mission: &str, goal: usize| {
-        *g.0.world_mut().resource_mut::<Part>() = Part { mission: mission.into(), goal };
-        g.0.update();
-    };
-    goal(&mut g, "completion-day", 6);
-    goal(&mut g, "completion-day", 9);
+    g.goal("completion-day", 6);
+    g.goal("completion-day", 9);
     assert_eq!(g.res::<Worn>().0, first);
-    goal(&mut g, "the-ledger", 0);
-    goal(&mut g, "the-ledger", 2);
+    g.goal("the-ledger", 0);
+    g.goal("the-ledger", 2);
     assert_eq!(g.res::<Worn>().0.top.main, 0xe8e8e2);
-    goal(&mut g, "the-ledger", 6);
+    g.goal("the-ledger", 6);
     assert_eq!(g.res::<Worn>().0, first);
+}
+
+#[test]
+fn no_uniform_stays_on_after_a_save_and_a_load() {
+    let mut g = Game::new();
+    let first = g.res::<Worn>().0;
+    g.goal("completion-day", 6);
+    g.goal("completion-day", 9);
+    g.goal("the-ledger", 2);
+    g.send(Saving);
+    assert_eq!(g.res::<Worn>().0.top.main, 0xe8e8e2, "saving changes nothing");
+    // The mission of the old game ends only after the load.
+    g.send(Restored);
+    assert_eq!(g.res::<Worn>().0, first);
+    g.goal("", 0);
+    assert_eq!(g.res::<Worn>().0, first);
+    g.goal("the-ledger", 1);
+    assert_eq!(g.res::<Worn>().0.top.main, 0xe8e8e2, "it is still owned");
 }
