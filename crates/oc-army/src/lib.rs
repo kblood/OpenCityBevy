@@ -16,6 +16,7 @@ pub mod guns;
 pub mod heli;
 pub mod hunt;
 pub mod nav;
+pub mod open;
 pub mod roads;
 pub mod squad;
 pub mod uniform;
