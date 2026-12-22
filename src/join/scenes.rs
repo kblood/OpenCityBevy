@@ -146,6 +146,7 @@ fn asked(
     (title, mut was_title): (Res<AtTitle>, Local<bool>),
     (mut new, mut load, mut watch): (MessageReader<NewGame>, MessageReader<LoadSlot>, MessageReader<WatchIntro>),
     (mut missions, mut restored, mut rolled): (MessageReader<MissionFilm>, MessageReader<Restored>, MessageReader<Rolled>),
+    mut again: MessageReader<oc_missions::wants::Memory>,
     mut curtain: ResMut<Curtain>,
     mut levers: ResMut<Levers>,
     mut roll: MessageWriter<Roll>,
@@ -172,8 +173,8 @@ fn asked(
     if watch.read().count() > 0 {
         roll.write(Roll(INTRO.into()));
     }
-    // Another life may see them again; another try at the same mission does not have to.
-    if restored.read().count() > 0 {
+    // Another life may see them again, and so may who plays a finished mission again; another try at the same mission does not have to.
+    if restored.read().count() + again.read().count() > 0 {
         seen.clear();
     }
     for film in missions.read() {
@@ -573,6 +574,7 @@ fn lend(
     let eye = &mut game.eye;
     (eye.place, eye.yaw, eye.pitch, eye.fov, eye.behind) = (place, yaw, pitch, fov, false);
     eye.roll *= picture.home;
+    eye.own = None;
     let forward = Vec3::new(yaw.sin() * pitch.cos(), -pitch.sin(), yaw.cos() * pitch.cos());
     *view = View { eye: place, forward };
     clock.dt = showing.dt;

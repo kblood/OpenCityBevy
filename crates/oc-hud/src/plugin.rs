@@ -85,7 +85,8 @@ impl Plugin for HudPlugin {
             .add_systems(
                 Update,
                 (load_city.run_if(resource_exists::<Town>), remember, listen, set_marker, show).chain().in_set(Phase::Show),
-            );
+            )
+            .add_systems(Update, keep_views.in_set(Phase::Show));
     }
 }
 
@@ -514,11 +515,12 @@ fn input(
 }
 
 /// Pause and the map are answered here and not passed on.
-const ACTIONS: [(&str, Action); 43] = [
+const ACTIONS: [(&str, Action); 44] = [
     ("enter", Action::EnterCar),
     ("interact", Action::Interact),
     ("jump", Action::Jump),
     ("run", Action::Run),
+    ("sprint", Action::Run),
     ("crouch", Action::Crouch),
     ("aim", Action::Aim),
     ("car-aim", Action::Aim),
@@ -569,6 +571,14 @@ fn keep(file: &SettingsFile, settings: &Settings, bindings: &Bindings) {
         && let Err(e) = settings::write(path, settings, bindings)
     {
         warn!("settings are not saved: {e}");
+    }
+}
+
+/// The camera's places are chosen while one plays, and no page closes over them.
+fn keep_views(file: Res<SettingsFile>, settings: Res<Settings>, bindings: Res<Bindings>, mut kept: Local<Option<(usize, usize)>>) {
+    let now = (settings.foot_view, settings.car_view);
+    if kept.replace(now).is_some_and(|k| k != now) {
+        keep(&file, &settings, &bindings);
     }
 }
 
@@ -1232,6 +1242,7 @@ fn icon_of(icon: BlipIcon) -> Icon {
         BlipIcon::Home => Icon::Home,
         BlipIcon::Work => Icon::Work,
         BlipIcon::Sport => Icon::Sport,
+        BlipIcon::Bicycle => Icon::Bicycle,
     }
 }
 

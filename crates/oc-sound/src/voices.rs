@@ -453,7 +453,8 @@ mod tests {
                 let has = |cue: &Cue| v.strips.iter().any(|s| s.lines.iter().any(|l| l.cue == *cue));
                 assert!(has(cue) || instead(*cue).iter().any(has), "{} has nothing for {cue:?}", v.id);
             }
-            for hour in 0..24 {
+            // The police here give orders only.
+            for hour in (0..24).filter(|_| !v.police) {
                 let hello = v.strips.iter().flat_map(|s| &s.lines).any(|l| l.cue == Hello && l.fits(hour as f32));
                 assert!(hello, "{} cannot greet at {hour}", v.id);
             }

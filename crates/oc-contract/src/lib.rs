@@ -252,6 +252,8 @@ pub enum BlipIcon {
     Work,
     /// A ramp to jump, or the start or next gate of a time trial.
     Sport,
+    /// Bicycles for everybody stand there.
+    Bicycle,
 }
 
 /// The one-line hint ("F  GET IN"). Rebuilt each frame: cleared by core before `Think`; the highest rank is shown.
@@ -479,6 +481,10 @@ impl Vehicle {
     /// A taxi with nobody in it but the driver: its sign is lit.
     pub fn for_hire(&self) -> bool {
         self.model == "city_taxi" && self.shape > 0.0 && self.seats[0].is_some() && self.seats[1..].iter().all(Option::is_none)
+    }
+    /// A bicycle: no engine, no fuel, no plate.
+    pub fn pedalled(&self) -> bool {
+        self.model.starts_with("tallow_")
     }
 }
 /// On a [`Vehicle`] that is neither a car nor a bike. Its own system moves it, and answers who gets in and out.

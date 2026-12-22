@@ -3,15 +3,19 @@
 //! All of them run all day by plain rules. A bus far from the player is a number that moves along its line; it becomes a real bus
 //! with a driver when it comes near. The tram is a function of its own clock, and the ferry is a real boat with a skipper.
 //!
+//! The player can also drive a bus as work, from the depot by Lake Road or from a stand in the street.
+//!
 //! Everything but `plugin` and `wants` is plain rules without an engine: metres, seconds, `yaw = atan2(x, z)`, and points on the
 //! ground as `Vec2(x, z)`. The lines are made up, like the stops' names.
 
 pub mod bus;
+pub mod depot;
 pub mod ferry;
 pub mod lines;
 pub mod numbers;
 pub mod path;
 pub mod roads;
+pub mod shift;
 pub mod tram;
 
 #[cfg(feature = "game")]

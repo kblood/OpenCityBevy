@@ -1,7 +1,7 @@
 //! The phone: contacts who ring, messages, jobs, a cab, and saving. It knows pages and answers; it changes nothing in the world
 //! itself but hands out an [`Order`].
 
-use crate::{emergency::Service, mission::Mission, run::HOSPITAL};
+use crate::{emergency::Service, mission::Mission, replay, run::HOSPITAL};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -48,6 +48,12 @@ pub enum Page {
     Work,
     Messages,
     Cab,
+    /// The finished missions, by act.
+    Again,
+    /// Those of one act, by its name.
+    Act(String),
+    /// The player's own cars, for somebody to bring one.
+    Cars,
 }
 
 /// What the player chose. The plugin does it.
@@ -71,6 +77,10 @@ pub enum Order {
     Save,
     /// Another system's app, by its id.
     App(String),
+    /// This finished mission once more.
+    PlayAgain(String),
+    /// Bring the player's own car with this number.
+    Bring(u32),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -148,6 +158,24 @@ pub struct Facts<'a> {
     pub engaged: bool,
     /// Another hint stood on the screen just now.
     pub hinted: bool,
+    /// The name of the mission that is played again, also before it begins and after it has ended.
+    pub replay: Option<String>,
+    /// Why the player cannot leave just now to play one again.
+    pub tied: Option<String>,
+    /// The player's own cars, and why nobody can bring any of them now.
+    pub cars: Vec<Ride>,
+    pub no_cars: Option<String>,
+}
+
+/// One of the player's own cars.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Ride {
+    pub id: u32,
+    pub name: String,
+    /// Where it stands, in words.
+    pub right: String,
+    /// Why this one cannot be brought.
+    pub why: Option<String>,
 }
 
 /// A row on the first page that opens another system's app.
@@ -160,6 +188,21 @@ pub struct App {
     pub why: Option<String>,
 }
 
+/// Who brings the player's own cars, and for how much.
+pub const VALET: &str = "Ivo Dunnet";
+pub const VALET_FEE: i64 = 60;
+
+impl App {
+    /// Work that another system gives stands among the jobs.
+    fn is_work(&self) -> bool {
+        self.id.starts_with("work/")
+    }
+    fn row(&self) -> Row {
+        let row = Row::new(self.name.clone(), Act::Do(Order::App(self.id.clone())));
+        row.right(self.right.clone()).note(self.note.clone()).why(self.why.clone())
+    }
+}
+
 const WANTED: &str = "Not with the police after you. Lose them first.";
 
 impl Facts<'_> {
@@ -168,8 +211,8 @@ impl Facts<'_> {
         if self.wanted {
             return Some(WANTED.into());
         }
-        match (&self.running, &self.work) {
-            (Some(Running::Playing(name) | Running::Failed(name, _)), _) | (None, Some(name)) => {
+        match (&self.running, &self.work, &self.replay) {
+            (Some(Running::Playing(name) | Running::Failed(name, _)), ..) | (None, Some(name), _) | (None, None, Some(name)) => {
                 Some(format!("Finish or abandon {name} first."))
             }
             _ => None,
@@ -191,6 +234,14 @@ impl Facts<'_> {
         // The story before the side stories, and those before what can be done again and again.
         open.sort_by_key(|m| (m.again, m.side.is_some()));
         open
+    }
+
+    /// The finished missions that have all their places, by act.
+    fn finished(&self) -> Vec<(&'static str, Vec<&Mission>)> {
+        let mut acts = self.missions.map(|all| replay::finished(all, &self.done)).unwrap_or_default();
+        acts.iter_mut().for_each(|(_, list)| list.retain(|m| !self.shut.contains(&m.id)));
+        acts.retain(|(_, list)| !list.is_empty());
+        acts
     }
 
     fn rows(&self, page: &Page, inbox: &Inbox) -> Vec<Row> {
@@ -216,6 +267,10 @@ impl Facts<'_> {
                         rows.push(Row::new(m.giver.clone(), Act::Nothing).why(Some("We are even. I'll ring when there is work.".into())));
                     }
                 }
+                if !self.cars.is_empty() {
+                    let note = format!("Has your spare keys. Leaves a car of yours at the kerb near you, for ${VALET_FEE}.");
+                    rows.push(Row::new(VALET, Act::Open(Page::Cars)).right("Brings your car").note(note));
+                }
                 rows
             }
             Page::Job(id) => self.mission(id).map(|m| self.job(m)).unwrap_or_default(),
@@ -236,6 +291,7 @@ impl Facts<'_> {
                     let note = format!("Street race. ${fee} to enter. The winner takes ${prize}.");
                     Row::new(name.clone(), Act::Do(Order::Race(n))).right(format!("${prize}")).why(why).note(note)
                 }));
+                rows.extend(self.apps.iter().filter(|a| a.is_work()).map(|a| Row { why: a.why.clone().or(busy.clone()), ..a.row() }));
                 rows
             }
             Page::Messages => {
@@ -259,6 +315,38 @@ impl Facts<'_> {
                 };
                 self.cab.iter().enumerate().map(row).collect()
             }
+            Page::Again => {
+                let row = |(act, list): (&'static str, Vec<&Mission>)| {
+                    Row::new(act, Act::Open(Page::Act(act.into()))).right(list.len().to_string()).note("Play one of them again.")
+                };
+                self.finished().into_iter().map(row).collect()
+            }
+            Page::Act(name) => {
+                let why = self.busy().or(self.tied.clone());
+                let row = |m: &Mission| Row {
+                    id: m.id.clone(),
+                    ..Row::new(m.name.clone(), Act::Do(Order::PlayAgain(m.id.clone())))
+                        .right(m.first_name())
+                        .note(m.about.clone())
+                        .why(why.clone())
+                        .ask(format!("Play {} again? It pays nothing, and afterwards you are back here with what you have now.", m.name))
+                };
+                self.finished().into_iter().filter(|(act, _)| act == name).flat_map(|(_, list)| list).map(row).collect()
+            }
+            Page::Cars => {
+                let poor = (self.cash < VALET_FEE).then(|| format!("That is ${VALET_FEE}, and you do not have it."));
+                let row = |c: &Ride| {
+                    let any = if self.wanted { Some(WANTED.into()) } else { self.no_cars.clone().or(poor.clone()) };
+                    Row {
+                        id: format!("{} {}", c.id, c.name),
+                        ..Row::new(c.name.clone(), Act::Do(Order::Bring(c.id)))
+                            .right(c.right.clone())
+                            .note(format!("At the kerb near you, for ${VALET_FEE}."))
+                            .why(c.why.clone().or(any))
+                    }
+                };
+                self.cars.iter().map(row).collect()
+            }
         }
     }
 
@@ -266,14 +354,17 @@ impl Facts<'_> {
         let mut rows = Vec::new();
         match &self.running {
             Some(Running::Playing(name)) => {
-                let ask = format!("Abandon {name}? It pays nothing.");
-                rows.push(Row::new("Abandon mission", Act::Do(Order::Abandon)).right(name.clone()).ask(ask));
+                let (text, ask) = match self.replay {
+                    Some(_) => ("Leave the mission", format!("Leave {name}? You go back to where you were.")),
+                    None => ("Abandon mission", format!("Abandon {name}? It pays nothing.")),
+                };
+                rows.push(Row::new(text, Act::Do(Order::Abandon)).right(name.clone()).ask(ask));
             }
             Some(Running::Failed(name, why)) => {
                 rows.push(Row::new("Try again", Act::Do(Order::Retry)).right(name.clone()).note(why.clone()));
                 rows.push(Row::new("Let it go", Act::Do(Order::Abandon)));
             }
-            None => {}
+            None => rows.extend(self.replay.iter().map(|name| Row::new("Go back now", Act::Do(Order::Abandon)).right(name.clone()))),
         }
         if let Some(name) = &self.work {
             rows.push(Row::new("End the work", Act::Do(Order::StopWork)).right(name.clone()));
@@ -287,13 +378,14 @@ impl Facts<'_> {
         } else {
             Row::new("Call a taxi", Act::Open(Page::Cab))
         });
-        rows.extend(self.apps.iter().map(|a| {
-            let row = Row::new(a.name.clone(), Act::Do(Order::App(a.id.clone())));
-            row.right(a.right.clone()).note(a.note.clone()).why(a.why.clone())
-        }));
+        let finished: usize = self.finished().iter().map(|(_, list)| list.len()).sum();
+        if finished > 0 {
+            rows.push(Row::new("Play again", Act::Open(Page::Again)).right(finished.to_string()).note("Missions you have finished."));
+        }
+        rows.extend(self.apps.iter().filter(|a| !a.is_work()).map(App::row));
         let why = if self.wanted {
             Some("Not while the police are after you.")
-        } else if self.running.is_some() || self.work.is_some() {
+        } else if self.running.is_some() || self.work.is_some() || self.replay.is_some() {
             Some("Not in the middle of a job.")
         } else {
             None
@@ -521,6 +613,9 @@ impl Phone {
             Page::Work => "Jobs".into(),
             Page::Messages => "Messages".into(),
             Page::Cab => "Call a taxi to".into(),
+            Page::Again => "Play again".into(),
+            Page::Act(name) => name.clone(),
+            Page::Cars => format!("{VALET} - bring me"),
         };
         let note = match (&self.question, self.refused.is_empty(), rows.get(chosen)) {
             (Some((ask, _)), ..) => format!("{ask} Accept or back."),
@@ -627,6 +722,17 @@ mod tests {
     }
 
     #[test]
+    fn work_that_others_give_stands_among_the_jobs() {
+        let app = |id: &str, name: &str| App { id: id.into(), name: name.into(), ..App::default() };
+        let mut facts = Facts { apps: vec![app("camera", "Camera"), app("work/bus", "Bus driver")], ..Facts::default() };
+        let has = |facts: &Facts, page, name: &str| facts.rows(&page, &Inbox::default()).iter().any(|r| r.text == name && r.why.is_none());
+        assert!(has(&facts, Page::Home, "Camera") && !has(&facts, Page::Home, "Bus driver"));
+        assert!(has(&facts, Page::Work, "Bus driver") && !has(&facts, Page::Work, "Camera"));
+        facts.wanted = true;
+        assert!(!has(&facts, Page::Work, "Bus driver"), "not with the police about");
+    }
+
+    #[test]
     fn a_missed_call_is_rung_back_from_the_messages() {
         let all = missions();
         let mut facts = Facts { missions: Some(&all), ..Facts::default() };
@@ -702,6 +808,92 @@ mod tests {
         assert_eq!(phone.key(Key::Accept, &facts), Some(Order::Save), "up from the first row is the last");
         phone.key(Key::Back, &facts);
         assert!(!phone.open);
+    }
+
+    #[test]
+    fn a_finished_mission_is_chosen_by_its_act_and_asked_first() {
+        let all = missions();
+        let mut facts = Facts { missions: Some(&all), ..Facts::default() };
+        let mut phone = Phone::default();
+        phone.take_out(&facts);
+        let rows = |phone: &mut Phone, facts: &Facts| phone.screen(facts).rows.into_iter().map(|r| r.0).collect::<Vec<_>>();
+        assert!(!rows(&mut phone, &facts).contains(&"Play again".to_string()), "nothing is finished");
+        facts.done.insert("a".into(), 1);
+        assert_eq!(rows(&mut phone, &facts), ["Contacts", "Jobs", "Messages", "Call a taxi", "Play again", "Quick save"]);
+        [Key::Up, Key::Up, Key::Accept].iter().for_each(|k| _ = phone.key(*k, &facts));
+        assert_eq!(phone.screen(&facts).rows, [(replay::SIDE.into(), "1".into(), false)]);
+        phone.key(Key::Accept, &facts);
+        let screen = phone.screen(&facts);
+        assert_eq!((screen.title.as_str(), screen.rows), (replay::SIDE, vec![("The a".into(), "Ada".into(), false)]));
+        // Not now.
+        facts.tied = Some("Get out first.".into());
+        assert_eq!((phone.key(Key::Accept, &facts), phone.screen(&facts).note.as_str()), (None, "Get out first."));
+        facts.wanted = true;
+        assert_eq!((phone.key(Key::Accept, &facts), phone.screen(&facts).note.as_str()), (None, WANTED));
+        (facts.tied, facts.wanted) = (None, false);
+        // Asked, taken back, and asked again.
+        assert_eq!(phone.key(Key::Accept, &facts), None);
+        assert!(phone.screen(&facts).note.starts_with("Play The a again? It pays nothing"));
+        assert_eq!((phone.key(Key::Back, &facts), phone.key(Key::Accept, &facts)), (None, None));
+        assert_eq!(phone.key(Key::Accept, &facts), Some(Order::PlayAgain("a".into())));
+    }
+
+    #[test]
+    fn a_mission_that_is_played_again_can_be_left_at_any_time() {
+        let all = missions();
+        let mut facts = Facts { missions: Some(&all), replay: Some("The a".into()), ..Facts::default() };
+        facts.done.insert("a".into(), 1);
+        let mut phone = Phone::default();
+        assert!((0..100).all(|_| !phone.ring(&facts, 1.0)), "nobody rings");
+        // Before it begins, and after it is passed.
+        phone.take_out(&facts);
+        let screen = phone.screen(&facts);
+        assert_eq!(screen.rows[0], ("Go back now".into(), "The a".into(), false));
+        assert_eq!(screen.rows.last(), Some(&("Quick save".into(), String::new(), true)));
+        assert_eq!(phone.key(Key::Accept, &facts), Some(Order::Abandon));
+        // In the middle of it.
+        facts.running = Some(Running::Playing("The a".into()));
+        phone.take_out(&facts);
+        assert_eq!(phone.key(Key::Accept, &facts), None);
+        let screen = phone.screen(&facts);
+        assert_eq!((screen.rows[0].0.as_str(), screen.note.starts_with("Leave The a?")), ("Leave the mission", true));
+        assert_eq!(phone.key(Key::Accept, &facts), Some(Order::Abandon));
+        // After it was lost.
+        facts.running = Some(Running::Failed("The a".into(), "It went wrong.".into()));
+        phone.take_out(&facts);
+        phone.key(Key::Down, &facts);
+        assert_eq!(phone.key(Key::Accept, &facts), Some(Order::Abandon));
+    }
+
+    #[test]
+    fn a_contact_brings_a_car_or_says_why_not() {
+        let all = missions();
+        let mut facts = Facts { missions: Some(&all), cash: 100, ..Facts::default() };
+        let mut phone = Phone::default();
+        phone.take_out(&facts);
+        phone.key(Key::Accept, &facts);
+        assert_eq!(phone.screen(&facts).rows.len(), 1, "who has no car needs nobody to bring it");
+        let ride =
+            |id, name: &str, right: &str, why: Option<&str>| Ride { id, name: name.into(), right: right.into(), why: why.map(Into::into) };
+        facts.cars = vec![ride(3, "Mote Hatch", "Downtown", None), ride(0, "Skarv GT", "Wrecked", Some("It is a wreck."))];
+        assert_eq!(phone.screen(&facts).rows[1], (VALET.into(), "Brings your car".into(), false));
+        [Key::Down, Key::Accept].iter().for_each(|k| _ = phone.key(*k, &facts));
+        let screen = phone.screen(&facts);
+        assert_eq!(screen.title, "Ivo Dunnet - bring me");
+        assert_eq!(screen.rows, [("Mote Hatch".into(), "Downtown".into(), false), ("Skarv GT".into(), "Wrecked".into(), true)]);
+        assert_eq!(phone.key(Key::Accept, &facts), Some(Order::Bring(3)));
+
+        let mut refused = |facts: &Facts, why: &str| {
+            assert_eq!((phone.key(Key::Accept, facts), phone.screen(facts).note.as_str()), (None, why));
+        };
+        facts.cash = VALET_FEE - 1;
+        refused(&facts, "That is $60, and you do not have it.");
+        facts.no_cars = Some("No road goes there.".into());
+        refused(&facts, "No road goes there.");
+        facts.wanted = true;
+        refused(&facts, WANTED);
+        phone.key(Key::Down, &facts);
+        assert_eq!((phone.key(Key::Accept, &facts), phone.screen(&facts).note.as_str()), (None, "It is a wreck."));
     }
 
     #[test]

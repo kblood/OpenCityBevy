@@ -18,6 +18,7 @@ pub mod chart;
 pub mod chat;
 pub mod citylife;
 pub mod copter;
+pub mod cycling;
 pub mod den;
 pub mod encounters;
 pub mod errands;
@@ -32,6 +33,7 @@ pub mod leisure;
 #[cfg(test)]
 mod places;
 pub mod plenty;
+pub mod replay;
 pub mod rescue;
 pub mod rooms;
 pub mod rumble;
@@ -140,7 +142,7 @@ impl Plugin for JoinPlugin {
             .add_systems(Update, (chat::street.in_set(Between::Begin), chat::outcome.in_set(Between::Answer)))
             .add_message::<bevy::input::gamepad::GamepadRumbleRequest>()
             .add_systems(Update, rumble::rumble.in_set(Phase::Show).run_if(resource_exists::<Game>))
-            .add_systems(Update, talk::field_of_view.in_set(Between::Begin).run_if(resource_exists::<Game>))
+            .add_systems(Update, (talk::field_of_view, talk::chosen_views).in_set(Between::Begin).run_if(resource_exists::<Game>))
             .add_systems(Update, tally::record.in_set(Phase::Show))
             .add_systems(Startup, air::lamps)
             .init_resource::<rooms::Rooms>()
@@ -149,6 +151,7 @@ impl Plugin for JoinPlugin {
         app.add_plugins(workshop::WorkshopJoin);
         app.add_plugins(citylife::CitylifeJoin);
         app.add_plugins(errands::ErrandsJoin);
+        app.add_plugins(cycling::CyclingJoin);
         app.add_plugins(wardrobe::WardrobeJoin);
         app.add_plugins(tactics::TacticsJoin);
         app.add_plugins(horses::HorsesJoin);
@@ -161,5 +164,6 @@ impl Plugin for JoinPlugin {
         app.add_plugins(zoo::ZooJoin);
         app.add_plugins(taxi::TaxiJoin);
         app.add_plugins(voices::VoicesJoin);
+        app.add_plugins(replay::ReplayJoin);
     }
 }

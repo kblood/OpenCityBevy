@@ -15,6 +15,7 @@
   "quiet": 400,
   "after": ["interview-room"],
   "start": [159.8, 95.0],
+  "no_cars": true,
   "hideout": "depot",
   "people": {
     "stroud": { "name": "Inspector Stroud", "seed": 4801, "at": [159.8, 98.0], "yaw": 3.1416, "does": "waits" },

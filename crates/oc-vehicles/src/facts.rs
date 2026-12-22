@@ -3,7 +3,7 @@
 //! Sizes and masses repeat the model files (a test compares them), so that rules need no file. Points are in the vehicle's own
 //! frame: +z forward, +x **left**, y from the road.
 
-use crate::bikes::{BIKES, BikeSpec};
+use crate::bikes::{BICYCLES, BIKES, BikeSpec};
 use glam::{Vec2, Vec3};
 use std::sync::LazyLock;
 
@@ -608,14 +608,17 @@ fn bike(spec: &BikeSpec) -> Facts {
         top_speed: match spec.id {
             "drover_chopper" => 46.0,
             "wisp_scooter" => 26.0,
+            "tallow_city" => 10.0,
+            "tallow_sprint" => 14.0,
             _ if spec.peak_power > 30_000.0 => 55.0,
             _ => 29.0,
         },
         price: spec.price,
-        seats: vec![spec.seat, spec.seat - Vec3::new(0.0, -0.04, 0.32)],
+        // Nobody sits behind a cyclist.
+        seats: if spec.legs.is_some() { vec![spec.seat] } else { vec![spec.seat, spec.seat - Vec3::new(0.0, -0.04, 0.32)] },
         doors: Vec::new(),
         engine: Vec3::new(0.0, 0.5, 0.1),
-        tank: Vec3::new(0.0, spec.seat.y + 0.05, 0.2),
+        tank: Vec3::new(0.0, (spec.seat.y + 0.05).min(size.y - 0.1), 0.2),
         beacons: Vec::new(),
         armour: 1.0,
     }
@@ -711,8 +714,9 @@ fn tractor() -> Facts {
 }
 
 /// Every model this crate knows.
-pub static MODELS: LazyLock<Vec<Facts>> =
-    LazyLock::new(|| ROWS.iter().map(Row::facts).chain(BIKES.iter().map(bike)).chain(army_vehicles()).chain([tractor()]).collect());
+pub static MODELS: LazyLock<Vec<Facts>> = LazyLock::new(|| {
+    ROWS.iter().map(Row::facts).chain(BIKES.iter().chain(&BICYCLES).map(bike)).chain(army_vehicles()).chain([tractor()]).collect()
+});
 
 pub fn find(id: &str) -> Option<&'static Facts> {
     MODELS.iter().find(|m| m.id == id)
@@ -793,10 +797,11 @@ mod tests {
         for m in MODELS.iter() {
             let half = m.half();
             let fits = |p: Vec3| p.x.abs() < half.x + 0.05 && p.y > 0.2 && p.y < m.size.y && p.z > m.z[0] - 0.05 && p.z < m.z[1] + 0.05;
-            assert!(m.seats.len() >= 2 && m.seats.iter().all(|s| fits(*s)), "{}", m.id);
+            let pedalled = BICYCLES.iter().any(|b| b.id == m.id);
+            assert!(m.seats.len() >= if pedalled { 1 } else { 2 } && m.seats.iter().all(|s| fits(*s)), "{}", m.id);
             assert!(m.used_for == Use::Bike || m.seats[0].x > 0.2 && m.seats[1].x < -0.2, "{}: the driver sits on the left", m.id);
             assert!(m.doors.iter().all(|d| fits(d.hinge) && d.hinge.z > d.handle.z && usize::from(d.seat) < m.seats.len()), "{}", m.id);
-            assert!(fits(m.engine) && fits(m.tank) && m.price > 0 && m.top_speed > 12.0, "{}", m.id);
+            assert!(fits(m.engine) && fits(m.tank) && m.price > 0 && m.top_speed > if pedalled { 9.0 } else { 12.0 }, "{}", m.id);
             assert_eq!(m.siren(), !m.beacons.is_empty());
             // Red and blue take turns.
             for i in 0..60 {

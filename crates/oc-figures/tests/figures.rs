@@ -5,7 +5,7 @@ use oc_city::collide::{Kind as Solid, Obb, World};
 use oc_figures::{
     acts::Doing,
     body,
-    figure::{Carries, Figure, Holds, Load, Now, Perch, Seat},
+    figure::{Carries, Figure, Holds, Load, Now, Own, Perch, RIM, Seat, WHEEL},
     limp::{Bumper, Limp},
     looks::{FieldDress, Kind, Looks},
     pastime::{self, HELD, LIPS, Meal, TABLE, UMBRELLAS},
@@ -32,6 +32,7 @@ fn now(solids: &World) -> Now<'_> {
         load: None,
         pulled: None,
         target: None,
+        own: None,
         dt: DT,
         solids,
         cars: &[],
@@ -489,6 +490,80 @@ fn drivers_and_riders_hold_on() {
             assert!(foot.distance(seat.feet[i]) < 0.05, "foot {i}: {}", foot.distance(seat.feet[i]));
         }
     }
+}
+
+/// The player with this in the hand, as they see themselves: they look to 0.7 and `up`, with this much room before the eye.
+fn own_view(wields: &'static str, up: f32, room: f32, aims: bool) -> (Figure, Own, Batch) {
+    let flat = World::default();
+    let look = Quat::from_rotation_y(0.7) * Quat::from_rotation_x(-up);
+    let own = Own { eye: Vec3::new(4.0, 1.62, 1.0), look, room, wheel: None };
+    let mut f = Figure::new(Looks::new(Kind::Player, 0), 0.0);
+    let doing = if aims { Doing::Aim(up) } else { Doing::Move };
+    for _ in 0..60 {
+        f.update(&Now { at: Vec3::new(4.0, 0.0, 1.0), yaw: 0.7, doing, wields, own: Some(own), ..now(&flat) });
+    }
+    let mut b = Batch::default();
+    f.draw(true, &mut b);
+    (f, own, b)
+}
+
+#[test]
+fn nobody_sees_the_inside_of_their_own_head() {
+    let usual = {
+        let mut b = Batch::default();
+        Figure::new(Looks::new(Kind::Player, 0), 0.0).draw(true, &mut b);
+        b.positions.len()
+    };
+    for (wields, up) in [("", 0.0), ("", -1.2), ("kestrel", 0.0), ("kestrel", -1.0), ("harrier", 0.0), ("harrier", 0.9)] {
+        for aims in [false, !wields.is_empty()] {
+            let (_, own, b) = own_view(wields, up, 2.0, aims);
+            assert!(!wields.is_empty() || b.positions.len() < usual, "without a head");
+            // What is beside or behind the eye is not in the picture.
+            let seen = |to: &Vec3| to.angle_between(own.look * Vec3::Z) < 0.7;
+            let near = b.positions.iter().map(|p| Vec3::from(*p) - own.eye).filter(seen).map(Vec3::length).fold(f32::MAX, f32::min);
+            assert!(near > 0.09, "{wields} {up} {aims}: something {near} m before the eye");
+        }
+    }
+}
+
+#[test]
+fn the_gun_is_before_the_eye_and_not_in_the_wall() {
+    for wields in ["kestrel", "harrier"] {
+        for up in [-0.6f32, 0.0, 0.6] {
+            let (f, own, _) = own_view(wields, up, 2.0, true);
+            let to = f.muzzle().unwrap() - own.eye;
+            let way = own.look * Vec3::Z;
+            assert!(to.length() > 0.3 && to.angle_between(way) < 0.25, "{wields} {up}: {to} along {way}");
+        }
+        for aims in [false, true] {
+            let (f, own, _) = own_view(wields, 0.0, 0.4, aims);
+            let ahead = (f.muzzle().unwrap() - own.eye).dot(own.look * Vec3::Z);
+            assert!(ahead < 0.46, "{wields}: {ahead} m with 0.4 m of room");
+        }
+    }
+}
+
+#[test]
+fn the_driver_sees_their_hands_go_round_with_the_wheel() {
+    let flat = World::default();
+    let hands = |turned: f32| {
+        let own = Own { eye: Vec3::new(4.0, 1.2, 1.0), look: Quat::from_rotation_y(0.4), room: 2.0, wheel: Some((WHEEL, turned)) };
+        let mut f = Figure::new(Looks::new(Kind::Player, 0), 0.0);
+        let seat = Seat::own_car(&own, f.frame.size);
+        for _ in 0..40 {
+            f.update(&Now { at: seat.hips, yaw: 0.4, seat: Some(seat), own: Some(own), ..now(&flat) });
+        }
+        assert!(f.eye().distance(own.eye) < 0.06, "the eye is {} off", f.eye() - own.eye);
+        let middle = own.eye + own.look * WHEEL;
+        [0, 1].map(|i| {
+            let palm = palm(&f, i) + own.eye - f.eye();
+            assert!((palm.distance(middle) - RIM).abs() < 0.07, "hand {i}: {} m from the middle", palm.distance(middle));
+            palm
+        })
+    };
+    let (straight, left) = (hands(0.0), hands(0.6));
+    assert!((straight[0].y - straight[1].y).abs() < 0.03, "{straight:?}");
+    assert!(left[0].y < straight[0].y - 0.03 && left[1].y > straight[1].y + 0.03, "to the left the left hand goes down: {left:?}");
 }
 
 /// The middle of the fist.

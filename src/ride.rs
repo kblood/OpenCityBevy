@@ -1,4 +1,4 @@
-//! Motorbikes in core. `oc-vehicles` rides them; here a bike's file becomes a [`Model`] like any car's, one step of a bike is taken
+//! Motorbikes and bicycles in core. `oc-vehicles` rides them; here a bike's file becomes a [`Model`] like any car's, one step of a bike is taken
 //! beside its [`Car`], which carries the numbers that everybody else reads, and the riders' hands and feet are found.
 
 use crate::{
@@ -31,6 +31,9 @@ pub struct BikeParts {
     /// Front and rear, each about its own axle.
     pub wheels: [Vec<[f32; 8]>; 2],
     pub axles: [Vec3; 2],
+    /// Of a bicycle the cranks, about their axle, the left and the right pedal about theirs, and the stand about its hinge; otherwise
+    /// nothing.
+    pub cranks: Vec<Vec<[f32; 8]>>,
 }
 
 #[derive(Deserialize)]
@@ -47,6 +50,8 @@ struct File {
     body: Vec<[f32; 8]>,
     front: Vec<[f32; 8]>,
     wheels: [Vec<[f32; 8]>; 2],
+    #[serde(default)]
+    cranks: Vec<Vec<[f32; 8]>>,
 }
 
 pub fn read(path: &Path) -> Result<Model, String> {
@@ -104,6 +109,7 @@ pub fn read(path: &Path) -> Result<Model, String> {
             axis: Vec3::from(file.steer.axis).normalize(),
             wheels: file.wheels,
             axles: [front.into(), rear.into()],
+            cranks: file.cranks,
         }),
     })
 }

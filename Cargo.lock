@@ -3506,6 +3506,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-cycling"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "oc-cycling",
+]
+
+[[package]]
 name = "oc-economy"
 version = "0.1.0"
 dependencies = [
@@ -3938,6 +3949,7 @@ dependencies = [
  "oc-citylife",
  "oc-combat",
  "oc-contract",
+ "oc-cycling",
  "oc-economy",
  "oc-encounters",
  "oc-errands",
