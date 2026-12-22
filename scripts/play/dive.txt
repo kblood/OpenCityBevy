@@ -1,0 +1,91 @@
+# The sea floor by day and by night: the tank, the harbour, the wrecks, what one finds there, the hollow and the lake.
+#   node scripts/smoke.mjs --play scripts/play/dive.txt --out test-results/dive
+hour 13
+weather clear
+# From the quay one sees where something lies; then the tank on the pontoon.
+place 609 138.7 90
+wait 1.5
+turn 90 0.6
+shot 01-bubbles-from-above
+place 649 54.2 180
+turn 180 0.45
+wait 1
+shot 02-tank
+tap e
+wait 0.5
+state
+shot 03-tank-taken
+# The harbour's bed
+place 640 180 20
+hold c 2
+shot 04-harbour
+place 632 -60 60
+hold c 2
+shot 05-harbour-south
+place 613.8 134 45
+hold c 2
+shot 06-car
+place 648.4 236.4 200
+hold c 1.5
+shot 07-dropped-bag
+tap e
+wait 0.6
+state
+shot 08-bag-taken
+# The coaster from outside, then down through the hatch to the strongbox
+place 920 418 150
+hold c 2
+shot 09-coaster
+hold space 3
+shot 10-coaster-from-above
+swim 929.4 -8 399.2 1
+hold c 3
+turn 220 0.3
+shot 11-in-the-hold
+swim 928.9 -13 397.3 1
+hold c 1
+state
+shot 12-strongbox
+tap e
+wait 0.6
+state
+shot 13-paid
+place 738 -404 0
+hold c 2
+shot 14-plane
+place 700 300 90
+hold c 2
+shot 15-open-sea
+hold w 3
+shot 16-fish
+# Ten metres down in the hollow, where one needs the tank
+place 1137 441 205
+hold c 12
+shot 17-hollow
+swim 1133.1 -26.5 434.1 1
+swim 1130.9 -26.5 429 1
+hold c 1
+shot 18-safe
+state
+place -150 601 0
+hold c 2
+shot 19-lake
+hold space 3
+shot 20-lake-surface
+hour 23
+place 640 180 20
+hold c 2
+shot 21-harbour-night
+place 613.8 134 45
+hold c 2
+shot 22-car-night
+place 920 418 150
+hold c 2
+shot 23-coaster-night
+place 738 -404 0
+hold c 2
+shot 24-plane-night
+place 609 138.7 90
+wait 1.5
+turn 90 0.6
+shot 25-bubbles-night
