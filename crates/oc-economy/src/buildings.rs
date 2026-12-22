@@ -1,4 +1,4 @@
-//! What stands on the empty ground the economy uses: lock-ups, the dealer's booth, the tow hut and painted marks. Plain boxes;
+//! What stands on the empty ground the economy uses: lock-ups, the booths of the dealer and the broker, the tow hut and painted marks. Plain boxes;
 //! core draws them with the city's material and makes the solid ones solid.
 
 use crate::{
@@ -50,7 +50,11 @@ impl Frame {
     }
 }
 
+/// Nothing for one that the city has built.
 pub fn garage(g: &Garage, ground: f32) -> Vec<Block> {
+    if g.front.is_some() {
+        return Vec::new();
+    }
     let mut f = Frame::new(g.door, ground, g.yaw);
     let w = g.width() / 2.0;
     f.put([-w, 0.0, 0.0], [-w + WALL, HEIGHT, DEPTH], WALLS);
@@ -65,10 +69,10 @@ pub fn garage(g: &Garage, ground: f32) -> Vec<Block> {
 /// The shutter, rolled up by `open` from 0 to 1. Nothing is left of an open one.
 pub fn shutter(g: &Garage, ground: f32, open: f32) -> Vec<Block> {
     let mut f = Frame::new(g.door, ground, g.yaw);
-    let foot = OPENING * open;
-    if OPENING - foot > 0.06 {
-        let w = g.bays as f32 * BAY_WIDTH / 2.0;
-        f.put([-w, foot, 0.06], [w, OPENING, 0.16], SHUTTER);
+    let (w, top) = g.front.map_or((g.bays as f32 * BAY_WIDTH / 2.0, OPENING), |f| (f.x / 2.0, f.y));
+    let foot = top * open;
+    if top - foot > 0.06 {
+        f.put([-w, foot, 0.06], [w, top, 0.16], SHUTTER);
     }
     f.blocks
 }
@@ -102,6 +106,7 @@ fn lines(bay: Bay, ground: f32) -> Vec<Block> {
 /// Everything but the shutters, by key. `ground` gives the height of the ground.
 pub fn all(ground: impl Fn(Vec2) -> f32) -> Vec<(String, Vec<Block>)> {
     let mut out: Vec<_> = GARAGES.iter().map(|g| (format!("garage/{}", g.id), garage(g, ground(g.point(0.0, 1.0))))).collect();
+    out.retain(|(_, blocks)| !blocks.is_empty());
     let front = dealer::BOOTH + Vec2::new(1.6, 0.0);
     let mut lot = booth(front, ground(front), -FRAC_PI_2, 2.6, 3.2);
     lot.extend(lines(dealer::SELL_BAY, ground(dealer::SELL_BAY.at)));
@@ -114,6 +119,8 @@ pub fn all(ground: impl Fn(Vec2) -> f32) -> Vec<(String, Vec<Block>)> {
     let mut tow = booth(front, ground(front), 0.0, 2.8, 2.4);
     tow.extend(lines(TOW_SPOT, ground(TOW_SPOT.at)));
     out.push(("tow-lot".into(), tow));
+    let front = Vec2::new(586.0, 62.0);
+    out.push(("broker".into(), booth(front, ground(front), -FRAC_PI_2, 2.6, 3.2)));
     out.push(("respray".into(), lines(respray::BAY, ground(respray::BAY.at))));
     out
 }

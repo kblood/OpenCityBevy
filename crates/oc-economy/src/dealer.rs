@@ -5,6 +5,8 @@ use glam::Vec2;
 
 const SELL_SHARE: f32 = 0.6;
 const STOLEN_SHARE: f32 = 0.5;
+/// Each further car without papers on one day is worth less to him, and after these he takes no more.
+const GLUT: [f32; 4] = [1.0, 0.75, 0.5, 0.25];
 const WORST: f32 = 0.15;
 const LEAST: i64 = 10;
 const UNKNOWN: i64 = 400;
@@ -60,11 +62,14 @@ pub struct Offer<'a> {
     pub owned: bool,
     pub police: bool,
     pub wanted: bool,
+    /// Cars without papers he has taken today already.
+    pub today: u32,
 }
 
 /// What the dealer pays, in steps of five dollars.
 pub fn worth(offer: &Offer) -> i64 {
-    let share = SELL_SHARE * offer.shape.clamp(WORST, 1.0) * if offer.owned { 1.0 } else { STOLEN_SHARE };
+    let papers = if offer.owned { 1.0 } else { STOLEN_SHARE * GLUT[(offer.today as usize).min(GLUT.len() - 1)] };
+    let share = SELL_SHARE * offer.shape.clamp(WORST, 1.0) * papers;
     ((list_price(offer.model) as f32 * share / 5.0 + 1e-3).floor() as i64 * 5).max(LEAST)
 }
 
@@ -73,10 +78,16 @@ pub fn sale(offer: &Offer) -> Row {
         Some("Not touching a police car")
     } else if offer.shape <= 0.0 {
         Some("Scrap, not a sale")
+    } else if offer.wanted {
+        Some("Not while the police want you")
     } else {
-        offer.wanted.then_some("Not while the police want you")
+        (!offer.owned && offer.today as usize >= GLUT.len()).then_some("No more without papers today")
     };
-    let papers = if offer.owned { "Your car" } else { "No papers · half price" };
+    let papers = match (offer.owned, offer.today) {
+        (true, _) => "Your car",
+        (_, 0) => "No papers · half price",
+        _ => "No papers again · less each time today",
+    };
     let note = format!("{papers} · condition {:.0}%", offer.shape.clamp(WORST, 1.0) * 100.0);
     Row { payout: true, ..Row::new("sell", format!("Sell the {}", name_of(offer.model)), worth(offer)) }.note(note).refused(refusal)
 }

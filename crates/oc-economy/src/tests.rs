@@ -1,7 +1,9 @@
 use crate::{
     buildings::{self, Block},
+    craft,
     dealer::{self, Offer},
     dialog::{Answer, Dialog, NO_CASH, Row},
+    estate::{self, BUSINESSES, End, Estate, HOMES},
     garage::{self, Arriving, Door, Fleet, GARAGES, OwnedCar, Place},
     goods::{self, Buyer, Gives},
     money,
@@ -103,9 +105,14 @@ fn a_meek_keeper_pays_once_and_phones_when_the_robber_has_gone() {
     let calls = robbery(&mut s, seed, 15.0, GONE);
     let [(at, Event::Call)] = calls[..] else { panic!("{calls:?}") };
     assert!((3.9..9.1).contains(&at));
-    // Later there is money again.
+    // The keeper gets over it in a minute, but the till fills slowly: at once there is next to nothing, later all of it.
     robbery(&mut s, seed, 60.0, GONE);
     assert_eq!(s.state, State::Calm);
+    let paid = |events: Vec<(f32, Event)>| events.iter().find_map(|e| if let Event::Paid(c) = e.1 { Some(c) } else { None });
+    let little = paid(robbery(&mut s, seed, 10.0, AT_COUNTER)).unwrap();
+    assert!(little > 0 && little * 8 < cash, "{little} of {cash}");
+    s.wait(1600.0, Kind::Market.till());
+    assert_eq!(paid(robbery(&mut s, seed, 10.0, AT_COUNTER)), Some(cash));
 }
 
 #[test]
@@ -138,7 +145,7 @@ fn some_keepers_ring_and_some_shoot_and_the_dead_do_neither() {
 
 #[test]
 fn the_dealer_pays_a_share_and_half_without_papers() {
-    let car = Offer { model: "linden_saloon", shape: 1.0, owned: true, police: false, wanted: false };
+    let car = Offer { model: "linden_saloon", shape: 1.0, owned: true, police: false, wanted: false, today: 0 };
     assert_eq!(dealer::worth(&car), 380);
     assert_eq!(dealer::worth(&Offer { owned: false, ..car.clone() }), 190);
     assert_eq!(dealer::worth(&Offer { shape: 0.01, ..car.clone() }), 55);
@@ -150,7 +157,12 @@ fn the_dealer_pays_a_share_and_half_without_papers() {
     assert_eq!(refusal(car.clone()), None);
     assert_eq!(refusal(Offer { police: true, wanted: true, ..car.clone() }).unwrap(), "Not touching a police car");
     assert_eq!(refusal(Offer { shape: 0.0, ..car.clone() }).unwrap(), "Scrap, not a sale");
-    assert_eq!(refusal(Offer { wanted: true, ..car }).unwrap(), "Not while the police want you");
+    assert_eq!(refusal(Offer { wanted: true, ..car.clone() }).unwrap(), "Not while the police want you");
+    // The fourth stolen car of a day is hardly worth the drive, and there is no fifth. His own always sells.
+    let stolen = |today| Offer { owned: false, today, ..car.clone() };
+    assert_eq!([0, 1, 2, 3].map(|n| dealer::worth(&stolen(n))), [190, 140, 95, 45]);
+    assert_eq!(refusal(stolen(4)).unwrap(), "No more without papers today");
+    assert_eq!((refusal(Offer { today: 9, ..car.clone() }), dealer::worth(&Offer { today: 9, ..car.clone() })), (None, 380));
     assert_eq!(dealer::name_of("some_new-car"), "Some New Car");
 }
 
@@ -186,7 +198,7 @@ fn garages_fill_up_and_keep_each_car_once() {
     assert_eq!(fleet.refusal(&GARAGES[1], &Arriving { shape: 0.0, ..ok }), Some("Too wrecked to keep"));
 
     // A list from a file with the same number twice, one bay taken twice and a garage that is no more.
-    let car = |id, place| OwnedCar { id, model: "mote_hatch".into(), paint: 0, shape: 1.0, place };
+    let car = |id, place| OwnedCar { id, model: "mote_hatch".into(), paint: 0, shape: 1.0, place, stolen: false };
     let lost = Place::Garage { id: "pulled-down".into(), bay: 0 };
     let fleet = Fleet::tidy(vec![car(1, kept(0)), car(1, kept(0)), car(0, kept(0)), car(4, lost)]);
     let ids: HashSet<u32> = fleet.cars.iter().map(|c| c.id).collect();
@@ -217,9 +229,10 @@ fn a_garage_door_opens_for_him_and_never_shuts_on_a_car() {
 #[test]
 fn a_lost_car_costs_the_same_fee_wherever_it_goes() {
     let mut fleet = Fleet::default();
-    assert!(garage::tow_rows(&fleet, true, dealer::name_of)[0].refusal.is_some());
+    assert!(garage::tow_rows(&fleet, true, |_| true, dealer::name_of)[0].refusal.is_some());
     let id = fleet.add("skarv_gt", 0, 0.5, Place::Towed);
-    let rows = garage::tow_rows(&fleet, false, dealer::name_of);
+    assert!(garage::tow_rows(&fleet, true, |_| false, dealer::name_of)[1].refusal.is_some(), "no garage opens for him");
+    let rows = garage::tow_rows(&fleet, false, |_| true, dealer::name_of);
     assert_eq!([rows[0].price, rows[1].price], [garage::FEE; 2]);
     assert_eq!((rows[0].id.clone(), rows[0].refusal.is_some(), rows[1].refusal.is_some()), (format!("here/{id}"), true, false));
     // A road of ten metres with a kerb line at its edge, as the city has them.
@@ -298,7 +311,7 @@ fn cars_and_keepers_fit_the_buildings() {
     for g in &GARAGES {
         assert!(shut.rect_contact(g.point(g.bay_across(0), 0.0), crate::places::heading(g.yaw), car, 0.2, 2.0).is_some());
     }
-    for shop in SHOPS.iter().filter(|s| matches!(s.kind, Kind::Dealer | Kind::TowLot)) {
+    for shop in SHOPS.iter().filter(|s| matches!(s.kind, Kind::Dealer | Kind::TowLot | Kind::Broker)) {
         for p in [shop.keeper, shop.counter] {
             assert_eq!(shut.slide(p, 0.3, 0.3, 1.8).0, p, "{}", shop.id);
         }
@@ -331,6 +344,17 @@ fn everything_stands_on_free_ground_in_the_real_city() {
             }
         }
     }
+    for home in &HOMES {
+        let y = ground(home.door);
+        if world.slide(home.door, 0.3, y + 0.35, y + 1.7).0.distance(home.door) > 0.1 {
+            wrong.push(format!("nobody can stand at {}", home.name));
+        }
+    }
+    let (roof, _) = estate::ROOF;
+    let floor = world.ground(flat(roof), roof.y + 0.5, 0.0);
+    if (floor - roof.y).abs() > 0.2 {
+        wrong.push(format!("the lift ends at {}, the roof is at {floor}", roof.y));
+    }
     for (key, blocks) in buildings::all(ground) {
         for b in blocks.iter().filter(|b| b.solid) {
             let half = Vec2::new(b.size.x, b.size.z) / 2.0;
@@ -342,7 +366,8 @@ fn everything_stands_on_free_ground_in_the_real_city() {
     }
     let mut spots: Vec<(Vec2, f32)> = (0..6).map(dealer::stand).collect();
     spots.extend([garage::TOW_SPOT, dealer::SELL_BAY, respray::BAY].map(|b| (b.at, b.yaw)));
-    spots.extend(GARAGES.iter().map(|g| (g.point(0.0, -4.0), g.yaw)));
+    // A lamp stands before the right half of the one the city has built.
+    spots.extend(GARAGES.iter().map(|g| (g.point(if g.front.is_some() { -0.8 } else { 0.0 }, -4.0), g.yaw)));
     for (at, yaw) in spots {
         let y = ground(at);
         if world.rect_contact(at, crate::places::heading(yaw), Vec2::new(0.95, 2.4), y + 0.25, y + 1.8).is_some() {
@@ -360,6 +385,85 @@ fn everything_stands_on_free_ground_in_the_real_city() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+#[test]
+fn tills_fill_every_day_and_wait_three_days() {
+    let mut e = Estate { fenced: 3, ..Estate::default() };
+    assert_eq!((e.morning(End::Open), e.fenced), (0, 0));
+    let b = estate::business("barber").unwrap();
+    e.tills.insert("barber".into(), 0);
+    assert_eq!([(); 5].map(|()| e.morning(End::Open)), [300, 600, 900, 900, 900]);
+    // Nobody pays rent after the fire, and no better day takes anything away.
+    assert_eq!((b.daily(End::Burnt), e.morning(End::Burnt), e.morning(End::Burnt), e.morning(End::Open)), (375, 1125, 1125, 1125));
+    assert_eq!(e.morning(End::Signed), 1125 + estate::RENT);
+    let taken = e.robbed(b, 7);
+    assert!((562..=1125).contains(&taken) && e.tills["barber"] == 1125 - taken);
+    assert_eq!(e.robbed(&BUSINESSES[3], 7), 0, "that one is not his");
+    // Somebody comes on about every eighth day, while the shop is open.
+    for b in &BUSINESSES {
+        let hours: Vec<f32> = (0..1000).filter_map(|day| b.raid_hour(day)).collect();
+        assert!((90..175).contains(&hours.len()), "{}: {}", b.shop, hours.len());
+        assert!(hours.iter().all(|h| b.place().open(*h)), "{}", b.shop);
+    }
+}
+
+/// `docs/ECONOMY.md` has the whole table; this keeps its shape.
+#[test]
+fn prices_fit_what_he_earns() {
+    assert!(BUSINESSES.is_sorted_by_key(|b| b.price) && craft::BOATS.is_sorted_by_key(|b| b.price));
+    for b in &BUSINESSES {
+        let days = b.price as f32 / b.takings as f32;
+        assert!((2.9..7.0).contains(&days), "{} pays for itself in {days} days", b.shop);
+    }
+    // The whole story pays about $38,000: enough for a few shops and a flat, not for everything.
+    let shops: i64 = BUSINESSES.iter().map(|b| b.price).sum();
+    let homes: i64 = HOMES.iter().map(|h| h.price).sum();
+    assert!(shops > 38_000 && homes > 38_000 && craft::AIRCRAFT.iter().all(|a| a.price > 1_150));
+    // One round over all the tills is worth less than a day of all the shops.
+    let tills: f32 = SHOPS.iter().map(|s| s.kind.till().payout).map(|(low, high)| (low + high) / 2.0).sum();
+    assert!((tills as i64) < BUSINESSES.iter().map(|b| b.takings).sum::<i64>() / 3, "{tills}");
+    assert!(SHOPS.iter().all(|s| s.kind.till().refill >= 20.0 * 60.0));
+}
+
+#[test]
+fn homes_have_garages_that_open_for_their_owner_only() {
+    let mut e = Estate::default();
+    for g in GARAGES.iter().filter(|g| g.with_home) {
+        let home = HOMES.iter().find(|h| h.id == g.id).expect("a home for every such garage");
+        assert!(!e.opens(g) && e.home_rows(home, End::Open)[0].id == "buy");
+        e.homes.insert(home.id.into());
+        assert!(e.opens(g) && e.home_rows(home, End::Open)[0].id == "rest");
+    }
+    assert_eq!((e.homes.len(), GARAGES.iter().filter(|g| !g.with_home).count()), (4, 3));
+    let tower = HOMES.iter().find(|h| h.id == estate::TOWER).unwrap();
+    assert!(!tower.there(End::Burnt) && tower.there(End::Signed) && e.has(tower, End::Signed) && !e.has(tower, End::Open));
+    // All there is to own fits a small part of a save, and comes back without what does not exist.
+    e.tills = BUSINESSES.iter().map(|b| (b.shop.to_string(), b.takings)).collect();
+    e.aircraft = craft::AIRCRAFT.iter().map(|a| a.model.to_string()).collect();
+    let text = serde_json::to_string(&e).unwrap();
+    assert!(text.len() < 500, "{}", text.len());
+    assert_eq!(serde_json::from_str::<Estate>(&text).unwrap().tidy(), e);
+    let odd = r#"{"homes":["moon","alder"],"tills":{"barber":-5,"moon":9},"aircraft":["ufo"],"rent":999999}"#;
+    let odd = serde_json::from_str::<Estate>(odd).unwrap().tidy();
+    assert_eq!((odd.homes.len(), odd.tills["barber"], odd.tills.len(), odd.aircraft.len()), (1, 0, 1, 0));
+    assert_eq!(odd.rent, estate::RENT * estate::KEPT_DAYS);
+}
+
+#[test]
+fn boats_and_aircraft_have_room() {
+    let mut there: Vec<Vec2> = Vec::new();
+    for _ in craft::BERTHS {
+        there.push(craft::free_berth(&there).expect("a free berth").place(1.7));
+    }
+    assert!(craft::free_berth(&there).is_none() && craft::rows(&Estate::default(), false)[0].refusal.is_some());
+    let mut e = Estate { aircraft: craft::AIRCRAFT.iter().map(|a| a.model.to_string()).collect(), ..Estate::default() };
+    let stands = craft::stands(&e, End::Signed);
+    assert_eq!(stands.len(), craft::AIRCRAFT.len() + 1);
+    let near = |a: &craft::Stand| stands.iter().filter(|b| a.at.distance(b.at) < 9.0).count();
+    assert!(stands.iter().all(|s| near(s) == 1), "each has its own place");
+    e.aircraft.clear();
+    assert!(craft::stands(&e, End::Burnt).is_empty());
+}
+
 /// A folder of its own for each test, gone afterwards.
 pub(crate) struct Folder(pub std::path::PathBuf);
 impl Folder {
@@ -375,7 +479,7 @@ impl Drop for Folder {
     }
 }
 fn sample() -> SaveFile {
-    let car = |id, place| OwnedCar { id, model: "mote_hatch".into(), paint: 0x34776d, shape: 0.75, place };
+    let car = |id, place| OwnedCar { id, model: "mote_hatch".into(), paint: 0x34776d, shape: 0.75, place, stolen: false };
     SaveFile {
         schema: SCHEMA.into(),
         version: VERSION,

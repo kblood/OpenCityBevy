@@ -291,7 +291,7 @@ One choice, two endings, and one small echo in each of what you told Tess in mis
 
 Neither ending is called the good one. The first costs you everything you earned; the second costs you everyone you earned it with.
 
-What comes *afterwards* is not built. The missions tell the rest of the game which ending it was (`StoryEnd`), so that the economy and the diner can answer.
+What comes *afterwards* is built, in the economy: `docs/ECONOMY.md` has the numbers. The missions tell the rest of the game which ending it was (`StoryEnd`); the looks of the diner are still to come.
 
 ## 9. Scenes in full
 
@@ -454,6 +454,6 @@ Short, optional, found on the street by a small mark. Two or three meetings each
 | Empty hands: nothing is drawn and no blow starts while the story says so | weapons, melee | 22, 24 |
 | The depot, a truck, the army at five stars | army | 29, 32 (built) |
 | A guest in the depot: the barrier up and nobody alarmed until the player is noticed (`DepotRules.guests`) | army | 29, the quiet way |
-| Which ending it was (`StoryEnd`): rent, free food, the bank, the tower | economy, core | after 32 |
+| Which ending it was (`StoryEnd`): rent, free food, the bank, the tower | economy, core | after 32 (built) |
 | New lines on the radio after a mission | sound | all |
 | The four looks of the diner, posters | core | 1, 21, 23, 32 |

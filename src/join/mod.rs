@@ -8,6 +8,7 @@ use oc_contract::*;
 pub mod army;
 pub mod copter;
 pub mod den;
+pub mod estate;
 pub mod fight;
 pub mod saves;
 pub mod shapes;
@@ -68,6 +69,7 @@ impl Plugin for JoinPlugin {
                     talk::gear.in_set(Phase::Show).run_if(resource_exists::<Town>),
                 ),
             )
+            .add_systems(Update, estate::story_end.in_set(Between::Begin))
             .init_resource::<solids::Hidden>()
             .init_resource::<solids::Dark>();
     }
