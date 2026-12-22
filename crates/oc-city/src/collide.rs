@@ -2,6 +2,7 @@
 
 use crate::export::{CURB, City, SOLID};
 use glam::{Mat3, Quat, Vec2, Vec3};
+use std::sync::Arc;
 
 pub const CELL: f32 = 8.0;
 const ORIGIN: Vec2 = Vec2::new(-640.0, -1024.0);
@@ -124,15 +125,23 @@ pub struct Shore {
     pub wheels: fn(Vec2, f32) -> Vec2,
 }
 
+/// The boxes that stay, and which of them lie in each cell.
+#[derive(Default)]
+struct Fixed {
+    boxes: Vec<Obb>,
+    starts: Vec<u32>,
+    items: Vec<u32>,
+}
+
+/// Cheap to clone.
 #[derive(Clone, Default)]
 pub struct World {
     /// Without it everything is flat, and [`stay_in_world`] keeps all from the water.
     pub shore: Option<Shore>,
-    boxes: Vec<Obb>,
-    starts: Vec<u32>,
-    items: Vec<u32>,
-    /// Boxes of the city that are gone for now, as they were.
-    hidden: Vec<(u32, Obb)>,
+    /// All that stays. Some 13 MB, so every copy of the world shares it, and it is never written to.
+    fixed: Arc<Fixed>,
+    /// A bit for each box of `fixed` that is gone for now; empty as long as none ever was.
+    gone: Vec<u64>,
     /// The few boxes that came later, by their owner's key.
     extra: Vec<(u64, Obb)>,
 }
@@ -166,15 +175,17 @@ impl World {
                 next[c] += 1;
             }
         }
-        World { boxes, starts, items, ..Default::default() }
+        World { fixed: Arc::new(Fixed { boxes, starts, items }), ..Default::default() }
     }
 
     /// Adds many boxes that stay, such as the posts of signs. It sorts everything anew, so do it once.
     pub fn add(&mut self, more: impl IntoIterator<Item = Obb>) {
-        let mut boxes = std::mem::take(&mut self.boxes);
+        let mut boxes = match Arc::try_unwrap(std::mem::take(&mut self.fixed)) {
+            Ok(ours) => ours.boxes,
+            Err(shared) => shared.boxes.clone(),
+        };
         boxes.extend(more);
-        let World { starts, items, boxes, .. } = World::from_boxes(boxes);
-        (self.starts, self.items, self.boxes) = (starts, items, boxes);
+        self.fixed = World::from_boxes(boxes).fixed;
     }
 
     pub fn from_city(city: &City) -> World {
@@ -222,10 +233,22 @@ impl World {
     }
 
     pub fn len(&self) -> usize {
-        self.boxes.len()
+        self.fixed.boxes.len()
     }
     pub fn is_empty(&self) -> bool {
-        self.boxes.is_empty()
+        self.fixed.boxes.is_empty()
+    }
+
+    /// A box that stays, unless it is gone for now.
+    fn there(&self, i: u32) -> Option<&Obb> {
+        let gone = self.gone.get(i as usize / 64).is_some_and(|w| (w >> (i % 64)) & 1 != 0);
+        if gone { None } else { Some(&self.fixed.boxes[i as usize]) }
+    }
+
+    /// The numbers of the boxes in a cell.
+    fn held(&self, x: usize, z: usize) -> &[u32] {
+        let (starts, c) = (&self.fixed.starts, z * NX + x);
+        &self.fixed.items[starts[c] as usize..starts[c + 1] as usize]
     }
 
     /// Takes the city's own post (lamp, sign, bin, bench, hydrant or tree) at a place away. Says whether there was one.
@@ -236,36 +259,32 @@ impl World {
                 && Vec2::new(b.centre.x, b.centre.z).distance(at) < 0.3
                 && b.min.y > -100.0
         };
-        let c = cell(at.y, ORIGIN.y, NZ) * NX + cell(at.x, ORIGIN.x, NX);
-        if self.boxes.is_empty() {
+        if self.is_empty() {
             return false;
         }
-        let found: Vec<u32> = self.items[self.starts[c] as usize..self.starts[c + 1] as usize]
-            .iter()
-            .copied()
-            .filter(|&i| post(&self.boxes[i as usize]))
-            .collect();
+        let here = self.held(cell(at.x, ORIGIN.x, NX), cell(at.y, ORIGIN.y, NZ));
+        let found: Vec<u32> = here.iter().copied().filter(|&i| self.there(i).is_some_and(post)).collect();
+        if !found.is_empty() {
+            self.gone.resize(self.len().div_ceil(64), 0);
+        }
         for &i in &found {
-            let b = &mut self.boxes[i as usize];
-            self.hidden.push((i, *b));
-            // Far under the street nothing asks for it, and it keeps its place in the grid.
-            for v in [&mut b.centre, &mut b.min, &mut b.max] {
-                v.y -= 1000.0;
-            }
+            self.gone[i as usize / 64] |= 1 << (i % 64);
         }
         !found.is_empty()
     }
 
     /// Puts back what [`World::hide`] took.
     pub fn show(&mut self, at: Vec2) {
-        let boxes = &mut self.boxes;
-        self.hidden.retain(|(i, was)| {
-            let here = Vec2::new(was.centre.x, was.centre.z).distance(at) < 0.3;
-            if here {
-                boxes[*i as usize] = *was;
+        for (n, word) in self.gone.iter_mut().enumerate().filter(|(_, w)| **w != 0) {
+            for bit in 0..64 {
+                if (*word >> bit) & 1 != 0 {
+                    let was = &self.fixed.boxes[n * 64 + bit];
+                    if Vec2::new(was.centre.x, was.centre.z).distance(at) < 0.3 {
+                        *word &= !(1 << bit);
+                    }
+                }
             }
-            !here
-        });
+        }
     }
 
     /// Adds a box, or moves the one with this key. Meant for tens of them, not thousands.
@@ -290,16 +309,14 @@ impl World {
                 visit(b);
             }
         }
-        if self.boxes.is_empty() {
+        if self.is_empty() {
             return;
         }
         let (x0, x1) = (cell(min.x, ORIGIN.x, NX), cell(max.x, ORIGIN.x, NX));
         let (z0, z1) = (cell(min.y, ORIGIN.y, NZ), cell(max.y, ORIGIN.y, NZ));
         for z in z0..=z1 {
             for x in x0..=x1 {
-                let c = z * NX + x;
-                for &i in &self.items[self.starts[c] as usize..self.starts[c + 1] as usize] {
-                    let b = &self.boxes[i as usize];
+                for b in self.held(x, z).iter().filter_map(|&i| self.there(i)) {
                     // Only the first shared cell reports the box.
                     if x == cell(b.min.x, ORIGIN.x, NX).max(x0) && z == cell(b.min.z, ORIGIN.y, NZ).max(z0) {
                         visit(b);
@@ -437,7 +454,7 @@ impl World {
                 best = best.min(t);
             }
         }
-        if self.boxes.is_empty() {
+        if self.is_empty() {
             return best;
         }
         // A turned box grown along its own axes reaches at most the root of three times as far along the grid's.
@@ -468,9 +485,8 @@ impl World {
                 if cross(origin.x, dir.x, x, ORIGIN.x, NX).0 > best {
                     break;
                 }
-                let c = z * NX + x;
-                for &i in &self.items[self.starts[c] as usize..self.starts[c + 1] as usize] {
-                    if let Some(t) = self.boxes[i as usize].cast(origin, dir, best, radius) {
+                for b in self.held(x, z).iter().filter_map(|&i| self.there(i)) {
+                    if let Some(t) = b.cast(origin, dir, best, radius) {
                         best = best.min(t);
                     }
                 }
@@ -684,6 +700,29 @@ mod tests {
         assert!(blocked(&w));
         w.remove(7);
         assert!(!blocked(&w));
+    }
+
+    #[test]
+    fn copies_of_the_world_share_the_city_but_not_what_changed() {
+        let post = |x: f32| Obb::new(Vec3::new(x, 2.0, 1.0), Vec3::new(0.2, 4.0, 0.2), 0.0, 0.0, Kind::Solid);
+        let blocked = |w: &World, x: f32| w.slide(Vec2::new(x, 1.0), 0.3, 0.3, 1.7).1.is_some();
+        // More than one word of bits.
+        let mut w = World::from_boxes((0..100).map(|i| post(i as f32 * 2.0)).collect());
+        let before = w.clone();
+        assert!(w.hide(Vec2::new(4.0, 1.0)) && w.hide(Vec2::new(180.0, 1.0)));
+        assert!(Arc::ptr_eq(&w.fixed, &before.fixed), "hiding a post copies nothing");
+        assert!(blocked(&before, 4.0) && blocked(&before, 180.0) && !blocked(&w, 4.0) && !blocked(&w, 180.0));
+        // New posts for good, while another copy is alive: what is gone stays gone.
+        w.add([post(-50.0)]);
+        assert_eq!((w.len(), before.len()), (101, 100));
+        assert!(blocked(&w, -50.0) && !blocked(&before, -50.0) && !blocked(&w, 4.0));
+        w.show(Vec2::new(180.0, 1.0));
+        assert!(blocked(&w, 180.0) && !blocked(&w, 4.0));
+        // The new one can go too, though the bits were laid out before it came.
+        assert!(w.hide(Vec2::new(-50.0, 1.0)) && !blocked(&w, -50.0));
+        w.show(Vec2::new(4.0, 1.0));
+        assert!(blocked(&w, 4.0) && !blocked(&w, -50.0));
+        assert!(!World::default().hide(Vec2::ZERO));
     }
 
     #[test]
