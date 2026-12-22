@@ -1,0 +1,85 @@
+# Work as a bus driver: the depot by Lake Road, the clerk, a shift on line 10 with one stop driven by hand, rough brakes, and out.
+#   node scripts/smoke.mjs --play scripts/play/bus-shift.txt --out test-results/bus-shift
+wait 2
+tap backspace 3
+hour 11
+weather clear
+cash 20
+# The buses are put there while nobody looks.
+place -33 490 180
+wait 2
+place -33 541 0
+wait 1
+shot bus-1-depot
+walk -22.6 546.6
+reads 6 ask about driving a bus
+tap e
+reads 4 bus of the line you like
+shot bus-2-clerk
+# The bay in the west is line 10's.
+walk -36 550
+walk -42 551.5
+board city_bus
+reads 6 start a shift on line 10
+shot bus-3-at-the-wheel
+tap e
+reads 4 first stop ledger high
+reach 4 line 10: ledger high
+# Out of the bay between the trees by hand.
+hold w 4
+shot bus-4-out-of-the-depot
+state
+# Far enough from the stop for people to come to it unseen.
+bring 8.9 300 180
+wait 2
+drive 8.9 212 9 through 40
+creep 8.9 183.6
+reads 8 open the doors
+shot bus-5-at-the-stop
+tap e
+reads 4 ledger high · on time
+wait 7
+shot bus-6-people-get-on
+reads 8 close the doors
+tap e
+reads 4 +$
+reach 4 line 10: coral gate
+wait 1
+shot bus-7-next-stop
+# Rough: full throttle, full brakes, and again. They complain, or get off.
+bring 7.475 150 180
+wait 1
+hold w 7
+hold s 2
+hold w 5
+hold s 2
+state
+shot bus-8-rough
+# The next stop, set down before it.
+bring 8.9 80 180
+wait 1
+bring 8.9 -20 180
+wait 1
+creep 8.9 -33.4
+reads 8 open the doors
+tap e
+wait 9
+shot bus-9-coral-gate
+reads 8 close the doors
+tap e
+wait 2
+state
+# Leaving the bus ends the shift.
+hold space 1
+out
+reads 6 you left the bus
+wait 3
+shot bus-10-shift-over
+# The depot at night, with its lamps and numbers.
+hour 22
+place -33 480 180
+wait 2
+place -33 539 0
+wait 1
+shot bus-11-depot-at-night
+wait 1

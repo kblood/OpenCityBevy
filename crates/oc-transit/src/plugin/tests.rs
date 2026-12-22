@@ -658,7 +658,8 @@ fn the_depot_has_its_buses_and_somebody_to_ask() {
     g.tick(false);
     assert!(g.app.world().resource::<WorkGoal>().0.is_none());
     // Shots drive the clerk away.
-    g.app.world_mut().write_message(Alarm { at: g.at(), kind: oc_contract::AlarmKind::Gunshot, by: Some(who), reach: 100.0 });
+    let at = g.at();
+    g.app.world_mut().write_message(Alarm { at, kind: oc_contract::AlarmKind::Gunshot, by: Some(who), reach: 100.0 });
     (0..2).for_each(|_| _ = g.tick(false));
     assert!(g.duty().clerk.is_none());
 }

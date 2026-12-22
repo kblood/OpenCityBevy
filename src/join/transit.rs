@@ -1,6 +1,7 @@
 //! Public transport in the joined game: its ferry gets a course, its drivers see the traffic lights, and the cars of the Hangline, the
-//! numbers on the buses and the lamps of the stations are drawn here. Who drives a bus as work has a goal, a mark and a row on the phone. The stations themselves are built in [`super::solids`] and
-//! [`super::shapes`]; the player's mark goes from the map to the phone, whose taxi drives there.
+//! numbers on the buses and the lamps of the stations are drawn here. The stations themselves are built in [`super::solids`] and
+//! [`super::shapes`]; the player's mark goes from the map to the phone, whose taxi drives there. Whoever drives a bus as work has a goal,
+//! a mark and a row on the phone.
 
 use super::{shapes::dress, solids};
 use crate::{

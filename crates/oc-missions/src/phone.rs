@@ -636,6 +636,17 @@ mod tests {
     }
 
     #[test]
+    fn work_that_others_give_stands_among_the_jobs() {
+        let app = |id: &str, name: &str| App { id: id.into(), name: name.into(), ..App::default() };
+        let mut facts = Facts { apps: vec![app("camera", "Camera"), app("work/bus", "Bus driver")], ..Facts::default() };
+        let has = |facts: &Facts, page, name: &str| facts.rows(&page, &Inbox::default()).iter().any(|r| r.text == name && r.why.is_none());
+        assert!(has(&facts, Page::Home, "Camera") && !has(&facts, Page::Home, "Bus driver"));
+        assert!(has(&facts, Page::Work, "Bus driver") && !has(&facts, Page::Work, "Camera"));
+        facts.wanted = true;
+        assert!(!has(&facts, Page::Work, "Bus driver"), "not with the police about");
+    }
+
+    #[test]
     fn a_missed_call_is_rung_back_from_the_messages() {
         let all = missions();
         let mut facts = Facts { missions: Some(&all), ..Facts::default() };
