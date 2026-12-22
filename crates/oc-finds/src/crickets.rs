@@ -100,19 +100,19 @@ pub const CRICKETS: [Cricket; COUNT] = [
         "Zora Pell",
         "No. 34. Zora Pell cleaned the towers' windows and waved at every desk.",
         [203.5, TOWER, 319.5],
-        air(207.0, TOWER, 316.5),
+        air(206.5, TOWER, 317.0),
     ),
     c(
         "August Lindqvist",
         "No. 35. August Lindqvist signed the first petition. Then the second.",
         [506.5, TOWER, 197.5],
-        air(503.0, TOWER, 194.5),
+        air(502.0, TOWER, 191.5),
     ),
     c(
         "The Widow Sarkis",
         "No. 36. The widow Sarkis would not sell. They built around her for a year.",
         [541.0, TOWER, 445.0],
-        air(544.5, TOWER, 442.5),
+        air(545.5, TOWER, 442.0),
     ),
     c(
         "Benny Oduya",
