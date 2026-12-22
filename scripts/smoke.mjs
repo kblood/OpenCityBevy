@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // Runs the game's smoke test: no window, a fixed route played through real key messages, pictures and smoke.json.
 //
-//   node scripts/smoke.mjs [--exe <OpenCityBevy.exe>] [--out <dir>] [--size 1920x1080] [--limit <seconds>]
+//   node scripts/smoke.mjs [--exe <OpenCityBevy.exe>] [--out <dir>] [--size 1920x1080] [--limit <seconds>] [--play <script>]
 //
+// With --play <script> it plays that script instead (src/play.rs), and play.log beside the pictures holds what happened.
 // Without --exe it takes the release build from cargo's target folder. Exit 0 only when every check passed.
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { cpus } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,7 +17,8 @@ const option = (name, otherwise) => { const i = args.indexOf(name); return i >= 
 const program = process.platform === 'win32' ? 'OpenCityBevy.exe' : 'OpenCityBevy';
 const exe = resolve(option('--exe', join(process.env.CARGO_TARGET_DIR ?? join(root, 'target'), 'release', program)));
 const out = resolve(option('--out', join(root, 'test-results', 'smoke')));
-const limit = Number(option('--limit', '300'));
+const script = option('--play');
+const limit = Number(option('--limit', script ? '900' : '300'));
 if (!existsSync(exe)) { console.error(`smoke: ${exe} is missing; build it first (cargo build --release)`); process.exit(2); }
 
 const report = join(out, 'smoke.json');
@@ -28,13 +30,24 @@ if (own) delete env.CARGO_MANIFEST_DIR;
 // How busy the whole PC was, the game included: frame times from a loaded PC say little about the game.
 const ticks = () => cpus().reduce((sum, { times: t }) => [sum[0] + t.idle, sum[1] + t.user + t.nice + t.sys + t.irq + t.idle], [0, 0]);
 const before = ticks();
-const child = spawn(exe, ['--smoke', '--out', out, '--limit', String(limit), '--size', option('--size', '1920x1080')], {
-  cwd: own ? dirname(exe) : root, env, windowsHide: true, stdio: ['ignore', 'inherit', 'inherit'],
+const started = Date.now();
+const child = spawn(exe, [...(script ? ['--play', resolve(script), '--draw'] : ['--smoke']), '--out', out, '--limit', String(limit), '--size', option('--size', '1920x1080')], {
+  cwd: own ? dirname(exe) : root, env, windowsHide: true, stdio: ['ignore', script ? 'pipe' : 'inherit', 'inherit'],
 });
+let told = '';
+child.stdout?.on('data', data => { told += data; process.stdout.write(data); });
 const timer = setTimeout(() => { console.error('smoke: over the hard time limit, stopping the game'); child.kill(); }, (limit + 40) * 1000);
 child.on('error', e => { console.error(`smoke: ${e.message}`); process.exit(2); });
-child.on('exit', code => {
+child.on('close', code => {
   clearTimeout(timer);
+  if (script) {
+    // The same report as the smoke's, with one check: the script's own verdict.
+    const [last = `no verdict, exit ${code}`] = told.match(/^play: .*steps failed.*$/m) ?? [];
+    const ok = code === 0;
+    mkdirSync(out, { recursive: true });
+    writeFileSync(join(out, 'play.log'), told);
+    writeFileSync(report, JSON.stringify({ checks: [{ name: 'script', ok, detail: last }], pass: ok, gpu: null, seconds: (Date.now() - started) / 1000 }));
+  }
   if (!existsSync(report)) { console.error(`smoke: the game ended with ${code} and no report`); process.exit(code || 1); }
   const r = JSON.parse(readFileSync(report, 'utf8'));
   const after = ticks();

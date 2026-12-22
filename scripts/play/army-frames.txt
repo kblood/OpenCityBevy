@@ -1,0 +1,21 @@
+# Frame times at the height of the hunt: everything it has is out and near.
+wait 2
+hour 14
+weather clear
+guard
+place 250 256 0
+wait 1
+frames 8 street-before
+stars 5
+wait 150
+near army_truck 14
+frames 10 hunt-trucks
+near army_heli 40
+frames 10 hunt-heli
+wait 100
+frames 10 hunt-street
+near army_tracked 16
+frames 10 hunt-tracked
+near army_tracked 16
+shot height-of-the-hunt
+state

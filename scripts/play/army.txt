@@ -1,0 +1,76 @@
+# The army at five stars, for one's own eyes: the depot, everything the hunt sends, and how one gets away.
+#   node scripts/smoke.mjs --play scripts/play/army.txt --out test-results/army
+wait 2
+hour 14
+weather clear
+guard
+# The depot, from the road, at the gate, and inside.
+place 6 590 40
+wait 1
+shot depot-road
+place 14 601 90
+wait 1
+shot depot-gate
+place 60 592 80
+wait 1
+shot depot-yard
+near army_truck 11 parked
+wait 1
+shot depot-truck
+near army_scout 10 parked
+wait 1
+shot depot-scout
+near army_tracked 11 parked
+wait 1
+shot depot-tracked
+# Into the city, and five stars.
+place 250 256 0
+wait 1
+heal
+stars 5
+wait 40
+near army_truck 18
+gaze army_truck 1.5
+shot truck-driving
+wait 12
+near army_truck 13
+gaze army_truck 1.5
+shot truck-here
+wait 6
+near army_truck 9
+gaze army_truck 1.5
+shot soldiers
+wait 25
+gaze army_truck 1
+shot roadblock-far
+wait 15
+near army_heli 40
+gaze army_heli 2
+shot heli
+gaze army_heli 3
+shot heli-2
+wait 25
+near army_scout 16
+gaze army_scout 1.5
+shot scout-driving
+wait 10
+near army_scout 10
+gaze army_scout 1
+shot scout
+state
+wait 110
+near army_tracked 20
+gaze army_tracked 1.5
+shot tracked-driving
+wait 25
+near army_tracked 12
+gaze army_tracked 1
+shot tracked
+wait 20
+state
+# Out of everybody's sight until they give up.
+flee 170
+wait 75
+state
+until nostars 60
+state

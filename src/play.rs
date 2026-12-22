@@ -6,6 +6,9 @@
 //! - `police s`: tells where the patrol cars are
 //! - `walk x z`, `run x z`, `drive x z [speed] [through]`, `steal parked|driven|model [n]`, `out`, `dive`
 //! - `fight role n seconds`, `fire seconds [left|right|ahead]`
+//! - `near model metres [parked]`: sets the player down with a look at the nearest of these vehicles (`army_heli` too), `gaze model
+//!   seconds`: keeps looking at it, `flee metres`: sets the player down that far off, where nobody sees the place
+//! - `frames seconds name`: lets the frames run free and measures them
 //! - `choose text`: moves to that row of the open menu and takes it
 //! - `follow seconds [skip]`: does what the map asks until the mission or the job is over; with `skip` the car is set down
 //!   shortly before each goal
@@ -17,6 +20,7 @@ use crate::{
     game::{Game, Loader},
     smoke::{self, FRAME, PacePlugin},
     stage::Output,
+    watch::{self, Meter, WatchPlugin},
 };
 use bevy::{
     ecs::system::SystemParam,
@@ -26,7 +30,11 @@ use bevy::{
         mouse::{MouseButtonInput, MouseMotion},
     },
     prelude::*,
-    render::view::screenshot::{Screenshot, ScreenshotCaptured},
+    render::{
+        Render, RenderApp, RenderSystems,
+        renderer::RenderDevice,
+        view::screenshot::{Screenshot, ScreenshotCaptured},
+    },
     time::TimeUpdateStrategy,
 };
 use oc_contract::*;
@@ -704,6 +712,7 @@ struct Look<'w, 's> {
         ),
     >,
     cars: Query<'w, 's, (Entity, &'static Body, &'static Vehicle, &'static Motion, &'static Owner), Without<Person>>,
+    ships: Query<'w, 's, &'static Body, (With<oc_army::wants::Gunship>, Without<Person>)>,
 }
 
 #[derive(SystemParam)]
@@ -727,6 +736,7 @@ fn act(
     mut commands: Commands,
     output: Option<Res<Output>>,
     mut title: ResMut<AtTitle>,
+    mut meter: ResMut<Meter>,
 ) {
     let play = &mut *play;
     if play.done {
@@ -776,6 +786,7 @@ fn act(
         })
         .collect();
     let me_id = me.id;
+    let ships: Vec<Body> = look.ships.iter().copied().collect();
 
     // What changed since the last frame.
     let now = look.clock.seconds;
@@ -983,6 +994,45 @@ fn act(
                 hands.buttons.push(MouseButton::Left);
             }
             done = (t > number(1, 2.0)).then_some(true);
+        }
+        "near" | "gaze" => {
+            let far = |b: &Body| b.at.distance(w.me.at);
+            let parked = word(3) == "parked";
+            let of = |c: &&Wagon| c.vehicle.model == word(1) && watch::in_depot(c.at) == parked;
+            let body = |c: &Wagon| Body { at: c.at, yaw: c.yaw, velocity: c.velocity, half: c.half };
+            let all = w.cars.iter().filter(of).map(body).chain(ships.iter().copied().filter(|_| word(1) == "army_heli"));
+            match all.min_by(|a, b| far(a).total_cmp(&far(b))) {
+                None => done = Some(false),
+                Some(b) if word(0) == "near" => {
+                    place = watch::place_near(&w.game.solids, &b, number(2, 15.0));
+                    done = Some(place.is_some());
+                }
+                Some(b) => {
+                    play.look(&w, &mut hands, b.at + Vec3::Y * b.half.y);
+                    done = (t > number(2, 1.0)).then_some(true);
+                }
+            }
+        }
+        "flee" => {
+            let old = Body { at: w.me.at, half: Vec3::splat(0.9), ..default() };
+            let ways = (0..32).map(|i| (i as f32 * 0.7, number(1, 150.0) + (i / 9) as f32 * 12.0));
+            let mut spots = ways.map(|(yaw, far)| (w.at() + Vec2::new(yaw.sin(), yaw.cos()) * far, yaw));
+            place = spots.find(|(at, yaw)| {
+                let view = View { eye: Vec3::new(at.x, 2.0, at.y), forward: -Vec3::new(yaw.sin(), 0.0, yaw.cos()) };
+                w.game.solids.slide(*at, 0.4, 0.4, 1.9).0.distance(*at) < 0.05 && !watch::sees(&w.game.solids, &view, &old)
+            });
+            done = Some(place.is_some());
+        }
+        "frames" => {
+            if first {
+                meter.name = Some(word(2).into());
+            }
+            // Slowly round once.
+            hands.turn = Vec2::new(std::f32::consts::TAU / number(1, 6.0) * 0.004, 0.0);
+            if !first && meter.seconds > number(1, 6.0) {
+                play.say(w.clock.seconds, meter.stop());
+                done = Some(true);
+            }
         }
         "choose" => {
             let text = line.split_once(' ').map_or("", |x| x.1).to_lowercase();
@@ -1303,8 +1353,12 @@ impl Plugin for PlayPlugin {
                 done: false,
                 failed: Vec::new(),
             })
-            .add_plugins(PacePlugin)
+            .add_plugins((PacePlugin, WatchPlugin))
             .add_systems(First, act)
             .add_systems(Last, listen);
+        if let Some(render) = app.get_sub_app_mut(RenderApp) {
+            let there = resource_exists::<RenderDevice>;
+            render.add_systems(Render, smoke::wait_for_gpu.after(RenderSystems::Render).run_if(there));
+        }
     }
 }
