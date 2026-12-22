@@ -24,6 +24,18 @@ impl Breed {
     fn new(name: &'static str, shape: FourLegs, runs: f32) -> Breed {
         Breed { name, model: shape.model(), voice: (0.52 / shape.withers).powf(0.45).clamp(0.75, 1.5), runs }
     }
+    /// What tells it from another from afar: height, length, height of the back, legs, and width, in metres.
+    pub fn outline(&self) -> [f32; 5] {
+        let m = &self.model;
+        let points = m.near.iter().flat_map(|p| p.verts.iter().map(|v| Vec3::from(v.at) + m.joints[p.joint].place));
+        let (low, high) = points.fold((Vec3::MAX, Vec3::MIN), |(low, high), p| (low.min(p), high.max(p)));
+        [high.y - low.y, high.z - low.z, m.build.high, m.build.leg, high.x - low.x]
+    }
+    /// How different two of them look; under 0.12 one takes them for the same.
+    pub fn differs(&self, other: &Breed) -> f32 {
+        let (a, b) = (self.outline(), other.outline());
+        (0..5).map(|k| ((a[k] - b[k]) / a[k].max(b[k])).abs()).sum()
+    }
 }
 
 pub fn dogs() -> &'static [Breed] {
