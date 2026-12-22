@@ -18,7 +18,7 @@
     "rival": { "name": "the other boat", "seed": 5010, "drives": "green", "does": "waits", "from": 3 }
   },
   "cars": {
-    "skerry": { "name": "the Skerry", "model": "skerry_speedboat", "paint": "#c8402f", "at": [626.4, 57.7], "yaw": 1.5708 },
+    "skerry": { "name": "the Skerry", "model": "skerry_speedboat", "paint": "#c8402f", "at": [645.4, 57.7], "yaw": 1.5708 },
     "green": { "name": "the green boat", "model": "skerry_speedboat", "paint": "#2f7a52", "at": [1180.0, 640.0], "yaw": 3.6, "from": 3 }
   },
   "goals": [

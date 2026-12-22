@@ -230,9 +230,9 @@ impl Stage<'_, '_> {
         self.notice.write(Notice { text: text.into(), big });
     }
     pub fn speak(&mut self, who: &str, text: &str) {
-        for text in parts(text) {
-            self.say.write(Say { who: who.into(), seconds: line_seconds(&text), text });
-        }
+        // As one line, so that nothing comes between its parts. The HUD splits it again.
+        let seconds = parts(text).iter().map(|p| line_seconds(p)).sum();
+        self.say.write(Say { who: who.into(), text: text.into(), seconds, kind: Spoken::Mission });
     }
     pub fn play(&mut self, name: &str) {
         self.sound.write(PlaySound { name: name.into(), at: None, volume: 0.7, pitch: 1.0 });

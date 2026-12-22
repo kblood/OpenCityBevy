@@ -20,8 +20,11 @@ out
 fire 1.5
 wait 2
 shot alarm
+walk 66 586
 walk 76 569.5
 wait 1
+walk 88 582
+walk 94 594
 walk 100.5 606.5
 reach 5 beside the parked
 board army_truck 40

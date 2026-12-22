@@ -6,7 +6,7 @@ use bevy::{
     time::TimeUpdateStrategy,
 };
 use oc_contract::*;
-use opencity_bevy::{game::Game, start};
+use opencity_bevy::{doors::Invented, game::Game, start};
 use std::{
     io::Write,
     path::Path,
@@ -103,6 +103,7 @@ fn a_life_in_the_joined_city() {
     assert_eq!(cash(&app), oc_economy::money::STARTING_CASH);
     assert!(at(&app, me).distance(spawn) < 6.0, "{} is not {spawn}", at(&app, me));
 
+    broken_off(&mut app, me);
     boats(&mut app, me);
     flight(&mut app, me);
     drivers(&mut app, me);
@@ -365,6 +366,39 @@ fn drivers(app: &mut App, me: Entity) {
     }
     assert_eq!(app.world().get::<Vehicle>(mine).map(|v| v.keeper), Some(Keeper::Player), "our own car is gone");
     assert!(complained > 0 && back > 0, "{complained} complained, {back} drove on");
+}
+
+/// A car of the traffic whose driver nobody has seen yet: the player lets go of it once they are out, and they walk away.
+fn broken_off(app: &mut App, me: Entity) {
+    let home = at(app, me);
+    let car = app.world_mut().spawn_empty().id();
+    // The empty plaza, where no traffic comes by.
+    let from = Vec3::new(73.0, 0.2, 66.0);
+    let (model, keeper, motion) = ("mote_hatch".into(), Keeper::Civilian, Motion::Guided);
+    let owner = oc_traffic::wants::TRAFFIC;
+    app.world_mut().write_message(MakeCar { entity: car, owner, model, paint: 0xffffff, keeper, at: from, yaw: 0.0, motion });
+    // Beside the driver's door.
+    app.world_mut().write_message(Teleport { who: me, at: from + Vec3::X * 1.6, yaw: 0.0 });
+    run(app, 0.2);
+    app.world_mut().write_message(GetIn { who: me, car, seat: 0, force: true });
+    let driver = (0..150).find_map(|_| {
+        app.update();
+        app.world_mut().query_filtered::<Entity, With<Invented>>().iter(app.world()).next()
+    });
+    let driver = driver.expect("nobody was pulled out");
+    app.world_mut().write_message(Teleport { who: me, at: from + Vec3::X * 5.0, yaw: 0.0 });
+    run(app, 1.0);
+    let stood = at(app, driver);
+    let mind = |app: &App| app.world().resource::<oc_people::plugin::People>().crowd.has(driver.to_bits());
+    assert!(mind(app), "nobody looks after the driver");
+    let gone = (0..240).any(|_| {
+        app.update();
+        app.world().get::<Body>(driver).is_none_or(|b| b.at.distance(stood) > 4.0)
+    });
+    assert!(gone, "the driver stands there for ever");
+    app.world_mut().despawn(car);
+    app.world_mut().write_message(Teleport { who: me, at: home, yaw: 0.0 });
+    run(app, 0.2);
 }
 
 /// Every officer falls as soon as one comes: after the last car of the incident nobody comes any more.

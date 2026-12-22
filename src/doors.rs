@@ -148,6 +148,13 @@ enum Stage {
     Climb,
 }
 
+/// A driver made here because `by` pulls them out of a car nobody was seen in. The crowd hears of them when `by` sits; until then
+/// nobody looks after them.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct Invented {
+    by: Entity,
+}
+
 /// A person on the way into a car.
 #[derive(Component, Clone, Copy, Debug)]
 pub struct Entering {
@@ -204,7 +211,7 @@ pub(crate) fn answer_get_in(
     mut commands: Commands,
     fleet: Res<Fleet>,
     centre: Res<Centre>,
-    people: Query<(&Body, &Knocked, Has<Player>), (With<Person>, Without<Dead>, Without<Seated>, Without<Entering>)>,
+    people: Query<(&Body, &Knocked, &Owner, Has<Player>), (With<Person>, Without<Dead>, Without<Seated>, Without<Entering>)>,
     dead: Query<(), With<Dead>>,
     seeds: Query<&Person>,
     mut cars: Cars,
@@ -212,7 +219,7 @@ pub(crate) fn answer_get_in(
 ) {
     let mut busy: Vec<Entity> = Vec::new();
     for g in asked.read() {
-        let Ok((body, knocked, player)) = people.get(g.who) else { continue };
+        let Ok((body, knocked, whose, player)) = people.get(g.who) else { continue };
         let Ok((_, car, built, mut vehicle, pedals, motion, owner)) = cars.get_mut(g.car) else { continue };
         if g.seat >= 4 || vehicle.shape <= 0.0 || knocked.limp || busy.contains(&g.who) || vehicle.seats.contains(&Some(g.who)) {
             continue;
@@ -241,8 +248,9 @@ pub(crate) fn answer_get_in(
             continue;
         }
         // Only a car that its owner moves can have a driver without a body. A parked one is empty, and so is a police car whose
-        // crew got out.
-        let unseen = g.seat == 0 && inside.is_none() && *motion == Motion::Guided && vehicle.keeper == Keeper::Civilian;
+        // crew got out, and so is one whose own driver comes back to it.
+        let guided = *motion == Motion::Guided && vehicle.keeper == Keeper::Civilian;
+        let unseen = g.seat == 0 && inside.is_none() && guided && *whose != *owner;
         let seed = inside.and_then(|e| seeds.get(e).ok()).map_or(g.car.index_u32() ^ vehicle.paint, |p| p.seed);
         let driver = unseen || inside.is_some_and(|e| !dead.contains(e));
         if player || g.force {
@@ -367,7 +375,7 @@ pub(crate) fn step_entering(
                     got_out.write(GotOut { who: out, car: e.car });
                     e.pulled = Some(out);
                 } else if e.unseen {
-                    let out = commands.spawn_empty().id();
+                    let out = commands.spawn(Invented { by: who }).id();
                     let seed = e.car.index_u32() ^ vehicle.paint;
                     make.write(MakePerson { entity: out, owner: "people", role: Role::Civilian, seed, at: feet, yaw });
                     e.pulled = Some(out);
@@ -402,7 +410,25 @@ pub(crate) fn step_entering(
                 }
                 commands.entity(who).try_insert(Seated { car: e.car, seat: e.seat }).try_remove::<Entering>();
                 got_in.write(GotIn { who, car: e.car, seat: e.seat, pulled_out: e.pulled });
+                if let Some(out) = e.pulled {
+                    commands.entity(out).try_remove::<Invented>();
+                }
             }
+        }
+    }
+}
+
+/// Whoever was to take the car gave up, died or is gone: the driver made for it joins the crowd, or they would stand there for ever.
+pub(crate) fn hand_over(
+    mut commands: Commands,
+    invented: Query<(Entity, &Invented)>,
+    entering: Query<&Entering>,
+    mut release: MessageWriter<Release>,
+) {
+    for (out, i) in &invented {
+        if !entering.get(i.by).is_ok_and(|e| e.pulled == Some(out)) {
+            commands.entity(out).try_remove::<Invented>();
+            release.write(Release { entity: out, to: "people" });
         }
     }
 }

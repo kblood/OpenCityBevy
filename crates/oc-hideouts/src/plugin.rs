@@ -524,7 +524,7 @@ fn squads(mut gangs: ResMut<Gangs>, a: Around, mut folk: Query<Folk, (With<Unifo
                 News::Say(k, line) => {
                     let near = me.is_some_and(|m| m.1.at.distance(squad.guards[k].at) < 28.0);
                     if near {
-                        out.say.write(Say { who: l.group.name.into(), text: line.into(), seconds: 2.6 });
+                        out.say.write(Say { who: l.group.name.into(), text: line.into(), seconds: 2.6, kind: Spoken::Street });
                     }
                 }
                 News::Called if site.ride.is_none() => {

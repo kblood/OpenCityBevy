@@ -413,6 +413,21 @@ fn rooms_and_water_keep_the_street_out() {
     assert!((8.0..28.0).contains(&clear), "breath {clear} dB over the deep");
     let loudest = level(&tank).into_iter().fold(f32::MIN, f32::max);
     assert!((-38.0..-20.0).contains(&loudest), "breath {loudest} dB");
+
+    // The same speedboat fifteen metres away, heard with the head over the water and under it.
+    let boat = |feet: f32, change: fn(&mut Volumes)| {
+        let (mut booth, me) = Booth::new(12.0, change);
+        let boat = booth.game.car("skerry_speedboat", Vec3::new(715.0, -2.0, 0.0));
+        let world = booth.game.0.world_mut();
+        world.entity_mut(boat).insert(Hum { sound: "outboard", volume: 0.8, pitch: 1.0 });
+        world.get_mut::<Body>(me).unwrap().at = Vec3::new(700.0, feet, 0.0);
+        booth.run(7.0, |_, _| {});
+        middle(&booth.run(4.0, |_, _| {}))
+    };
+    // What comes from outside, without the swimmer's own water; then everything.
+    let kept_out = boat(-3.46, |v| v.effects = 0.0) - boat(-7.0, |v| v.effects = 0.0);
+    let quieter = boat(-3.46, |_| {}) - boat(-7.0, |_| {});
+    assert!((10.0..40.0).contains(&kept_out) && quieter > 3.0, "the water keeps out {kept_out} dB; {quieter} dB quieter in all");
 }
 
 #[test]

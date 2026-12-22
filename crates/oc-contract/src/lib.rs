@@ -496,6 +496,17 @@ pub struct Say {
     pub who: String,
     pub text: String,
     pub seconds: f32,
+    pub kind: Spoken,
+}
+/// What becomes of a spoken line that has to wait for others.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Spoken {
+    /// Part of a mission or a job: always shown, in the order it was sent.
+    Mission,
+    /// The player has to act on it at once, such as "Stop or we open fire": shown before `Street`, forgotten when late.
+    Warning,
+    /// Everybody else, and the radio: forgotten when late.
+    Street,
 }
 /// Answered by sound. `at` is `None` for sounds in the player's head, such as menu clicks.
 #[derive(Message, Clone, Debug)]

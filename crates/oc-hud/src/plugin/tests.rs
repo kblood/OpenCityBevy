@@ -95,6 +95,27 @@ fn another_systems_menu_gets_menu_keys_and_is_drawn() {
 }
 
 #[test]
+fn spoken_lines_keep_their_kind() {
+    let mut app = app();
+    let say = |app: &mut App, who: &str, kind| {
+        app.world_mut().write_message(Say { who: who.into(), text: "Well, then.".into(), seconds: 2.0, kind });
+        app.update();
+    };
+    say(&mut app, "Driver", Spoken::Street);
+    say(&mut app, "Officer", Spoken::Warning);
+    say(&mut app, "Ann", Spoken::Mission);
+    let mut order = Vec::new();
+    for _ in 0..120 {
+        app.update();
+        let Screen::Play(shown) = screen(&app) else { panic!("not playing") };
+        if !shown.line.who.is_empty() && order.last() != Some(&shown.line.who) {
+            order.push(shown.line.who.clone());
+        }
+    }
+    assert_eq!(order, ["Driver", "Ann", "Officer"]);
+}
+
+#[test]
 fn facts_show_and_only_changes_touch_the_picture() {
     let mut app = app();
     for _ in 0..3 {
