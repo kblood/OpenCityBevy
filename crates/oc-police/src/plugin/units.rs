@@ -38,6 +38,8 @@ const PARK_AGAIN: f64 = 0.5;
 const WAIT_NEAR: f32 = 45.0;
 /// Without a place there they try this much further out each time, up to the second.
 const FURTHER: (f32, f32) = (20.0, 80.0);
+/// A car on a call is taken back this far from the player.
+const FAR: f32 = 700.0;
 
 pub fn dispatch(
     mut commands: Commands,
@@ -81,11 +83,12 @@ pub fn dispatch(
             Duty::Patrol => 260.0,
             Duty::Leave => 110.0,
             Duty::Lost => 150.0,
-            _ => 700.0,
+            _ => FAR,
         };
         let stuck = unit.go.hopeless() && !unit.out && unit.duty != Duty::Lost;
         if unseen(at, if stuck { 60.0 } else { far }) && driver != Some(mark.who) {
-            if stuck && unit.duty == Duty::Respond {
+            // Whoever only drove away from them has not beaten them.
+            if unit.duty == Duty::Respond && (stuck || working == unit.crew.len()) {
                 p.force.back();
             }
             commands.entity(car).try_despawn();
@@ -131,14 +134,18 @@ pub fn dispatch(
         }
         let carless = units.get(cop.unit).map_or(true, |u| u.2.duty == Duty::Lost);
         let lies = cop.dead_since.is_some_and(|t| now - t > 30.0);
-        if seated.is_none() && (lies || !dead && carless && stars == 0) && unseen(flat(body.at), 60.0) || gone.contains(&who) {
+        let at = flat(body.at);
+        let left = !dead && carless && (stars == 0 || unseen(at, FAR));
+        if seated.is_none() && (lies || left) && unseen(at, 60.0) || gone.contains(&who) {
             commands.entity(who).try_despawn();
         }
     }
     if p.roads.edges.is_empty() {
         return;
     }
-    if p.busted.is_none() && p.force.step(now, stars, live) && now >= p.next_try {
+    // Too far from the player a new car would be taken back at once.
+    let near = hunted.distance(here) < FAR - 200.0;
+    if p.busted.is_none() && p.force.step(now, stars, live) && near && now >= p.next_try {
         if let Some((_, car)) = lend
             && let Ok((_, _, mut unit, ..)) = units.get_mut(car)
         {
