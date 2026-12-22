@@ -11,7 +11,7 @@ pub struct Tip {
 }
 /// Short enough for three lines on the smallest picture.
 pub const TIPS: [Tip; 6] = [
-    Tip { id: "wanted", title: "Wanted", text: "Get out of sight, then out of the circle on the map. The stars fade." },
+    Tip { id: "wanted", title: "Wanted", text: "Stay unseen outside the map's circle until the stars go." },
     Tip { id: "controls", title: "Controls", text: "{pause} opens the menu. All keys are listed under Controls." },
     Tip { id: "cars", title: "Cars", text: "{enter} at a car gets in. In traffic it throws the driver out." },
     Tip { id: "shops", title: "Shops", text: "{interact} at a counter shows the goods. Garages repair and paint." },
