@@ -28,6 +28,7 @@ struct Look {
     spots: array<vec4<f32>, 8>, // four lights: position and reach, colour
     drops: vec4<f32>,        // how far the rain has come in its box, w: how much of it falls
     fall: vec4<f32>,         // the rain's velocity, w: the colour filter of photo mode
+    room: vec4<f32>,         // the walls (x, z, x, z) of the closed room nearest to the camera, or 0
 };
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> look: Look;
 
@@ -211,7 +212,10 @@ fn rain_at(seed: vec3<f32>, corner: vec2<f32>, rank: f32) -> vec3<f32> {
     let at = (fract(seed + look.drops.xyz - eye / RAIN_BOX) - 0.5) * RAIN_BOX + eye;
     let to = at - eye;
     let far = length(to);
-    if (rank >= look.drops.w || (look.drift.z > 0.5 && far < 9.0)) { return eye - vec3<f32>(0.0, 500.0, 0.0); }
+    // It never falls in a room. From inside one, it falls right before the window; under any other roof, not close by.
+    let indoors = all(at.xz > look.room.xy) && all(at.xz < look.room.zw) && at.y < 8.0;
+    let looks_out = all(eye.xz > look.room.xy) && all(eye.xz < look.room.zw);
+    if (rank >= look.drops.w || indoors || (look.drift.z > 0.5 && far < 9.0 && !looks_out)) { return eye - vec3<f32>(0.0, 500.0, 0.0); }
     let way = normalize(look.fall.xyz + vec3<f32>(0.0, -0.001, 0.0));
     let side = normalize(cross(way, to) + vec3<f32>(0.0001, 0.0, 0.0));
     return at + way * corner.y * (0.35 + 0.05 * length(look.fall.xyz)) + side * corner.x * max(0.004, far / max(look.grid.x, 160.0) * 0.55);
