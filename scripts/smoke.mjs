@@ -70,7 +70,7 @@ child.on('close', code => {
 // The scripts that only look at things run side by side; those that measure the frame time run one at a time, after them.
 async function further(result) {
   if (own || script) process.exit(result);
-  const looked = await Promise.all(['water.play', 'water-seats.play', 'play/tower.txt', 'play/bay.txt', 'play/block.txt', 'play/plane.txt', 'play/estate.txt', 'play/dive.txt'].map(file => play(file, 420)));
+  const looked = await Promise.all(['water.play', 'water-seats.play', 'play/tower.txt', 'play/bay.txt', 'play/block.txt', 'play/plane.txt', 'play/estate.txt', 'play/dive.txt', 'play/citylife.txt'].map(file => play(file, file.includes('citylife') ? 900 : 420)));
   for (const file of ['water-speed.play', 'play/army-speed.txt', '../tests/play/flight-speed.txt']) looked.push(await play(file, 240));
   for (const fault of faults) console.error(`FAIL engine fault in ${fault}`);
   if (faults.length) writeFileSync(report, `${JSON.stringify({ ...JSON.parse(readFileSync(report, 'utf8')), pass: false, faultsOfAll: faults }, null, 1)}\n`);
@@ -91,7 +91,7 @@ function play(file, limit) {
     game.on('error', e => { console.error(`smoke: ${e.message}`); process.exit(2); });
     game.on('exit', code => {
       clearTimeout(timer);
-      for (const line of readFileSync(log, 'utf8').split('\n')) if (/^ERROR|^ENGINE FAULT|FAILED|FRAMES|SLOW|^play:|panicked/.test(line)) console.log(`smoke: ${name} ${line.trim()}`);
+      for (const line of readFileSync(log, 'utf8').split('\n')) if (/^ERROR|^ENGINE FAULT|FAILED|FRAMES|COSTS|SLOW|^play:|panicked/.test(line)) console.log(`smoke: ${name} ${line.trim()}`);
       for (const [, fault] of readFileSync(log, 'utf8').matchAll(/^ENGINE FAULT (.*)$/gm)) faults.push(`${name}: ${fault.trim()}`);
       console.log(`smoke: ${name} ${code === 0 ? 'PASS' : 'FAIL'}, exit ${code}`);
       done(code ?? 1);
