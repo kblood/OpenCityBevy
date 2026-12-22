@@ -31,6 +31,8 @@
 //!   far from it, in its pen too, but not from a big one, which is solid and hides its own feet;
 //!   `zoo loose`: its gates were left open; `zoo goal`: to the pen where the feeding round goes on
 //! - `roam seconds [model|says text]`: runs to and fro about the place, until the model is near or somebody says it, as somebody does who is hunted; with `guard` handcuffs are always shaken off
+//! - `scoop seconds`: steps up to the grenade in the red ring until it can be thrown back; `scoop throw`: does so, at the nearest
+//!   soldier, and never gives up instead
 //! - `outrun seconds words`: waits for the police and runs from whoever comes within seven metres, never far from the place, until
 //!   somebody says these words
 //! - `frames seconds name`: lets the frames run free and measures them, and of slow ones tells where the time went
@@ -1637,6 +1639,35 @@ fn act(
             };
             if there || t > number(1, 10.0) {
                 done = Some(there || word(2).is_empty());
+            }
+        }
+        "scoop" => {
+            let offered = w.prompt.text.contains("THROW IT BACK");
+            let far = |at: Vec3| at.distance(w.me.at);
+            if word(1) == "throw" {
+                let foe = look.soldiers.iter().map(|b| b.at + Vec3::Y * 1.2).min_by(|a, b| far(*a).total_cmp(&far(*b)));
+                let off = foe.map_or(0.0, |to| play.look(&w, &mut hands, to));
+                if !offered {
+                    done = Some(play.part > 0.0);
+                } else if play.part > 0.4 {
+                    done = Some(false);
+                } else if play.part > 0.0 {
+                    play.part += dt;
+                } else if off < 0.1 || t > 0.5 {
+                    hands.keys.push(KeyCode::KeyE);
+                    play.part = dt.max(0.001);
+                }
+            } else if offered {
+                done = Some(true);
+            } else {
+                // While it flies the ring is where the player stood.
+                let ring = shelf.rings.0.iter().flatten().copied().min_by(|a, b| far(*a).total_cmp(&far(*b)));
+                if let Some(ring) = ring.filter(|r| (1.0..7.0).contains(&far(*r))) {
+                    play.walk(&w, &mut hands, flat(ring), true, 0.8);
+                }
+                if t > number(1, 20.0) {
+                    done = Some(false);
+                }
             }
         }
         "outrun" => {
