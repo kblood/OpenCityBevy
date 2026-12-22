@@ -183,6 +183,10 @@ fn photo_mode_takes_the_keys_until_it_is_left() {
     assert_eq!((photo(&app).tap, photo(&app).held, photo(&app).shoot), (0, 1, true));
     app.update();
     assert!(!photo(&app).shoot, "one picture for one press");
+    // Also while the player is taken away: the dark would hide the keys and the picture.
+    app.insert_resource(Curtain { dark: 0.8, arrested: true });
+    app.update();
+    assert!(matches!(screen(&app), Screen::Finder(_)));
     press(&mut app, KeyCode::Escape);
     assert_eq!(photo(&app), PhotoMode::default());
     let Screen::Sheet(sheet) = screen(&app) else { panic!("no pause menu") };

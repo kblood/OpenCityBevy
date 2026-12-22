@@ -790,7 +790,9 @@ fn show(
         Screen::Sheet(sheet)
     } else if !game.menu.owner.is_empty() {
         Screen::Sheet(menu_sheet(&game.menu, game.wallet.as_deref(), &game.picture))
-    } else if let Some((arrested, step)) = down(hud, &game.curtain) {
+    } else if !game.photo.on
+        && let Some((arrested, step)) = down(hud, &game.curtain)
+    {
         Screen::Down { arrested, step }
     } else if game.player.is_empty() || game.town.is_none() {
         Screen::Nothing
