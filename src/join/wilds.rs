@@ -396,7 +396,8 @@ mod tests {
             for g in mission["goals"].as_array().unwrap().iter().filter(feet) {
                 [&g["at"], &g["to"]].into_iter().for_each(|a| places_in(a, &mut found));
             }
-            for p in found.into_iter().filter(|p| touched(*p, 0.0)) {
+            // With no margin at all, nothing inside the marsh would count.
+            for p in found.into_iter().filter(|p| touched(*p, 0.1)) {
                 seen += 1;
                 let near =
                     ways.iter().flat_map(|w| w.windows(2)).map(|w| nearest_on(w, p)).min_by(|a, b| a.distance(p).total_cmp(&b.distance(p)));
