@@ -274,6 +274,11 @@ impl World {
         self.extra.push((key, solid));
     }
 
+    /// The boxes that came later: loose parts, wrecks and barriers, and whatever else `put` added.
+    pub fn extras(&self) -> &[(u64, Obb)] {
+        &self.extra
+    }
+
     pub fn remove(&mut self, key: u64) {
         self.extra.retain(|(k, _)| *k != key);
     }

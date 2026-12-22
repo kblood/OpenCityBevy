@@ -120,6 +120,10 @@ impl Follower {
         self.beside = PASS_LENGTH;
         self.passes += 1;
     }
+    /// Goes round a car that has pulled over `far` metres ahead, without stopping first.
+    pub fn overtake(&mut self, far: f32) {
+        (self.side, self.beside) = (-PASS * 0.85, far + 12.0);
+    }
     pub fn fresh(&mut self) {
         (self.passes, self.waiting, self.side) = (0, 0.0, 0.0);
     }
