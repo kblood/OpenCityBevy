@@ -47,11 +47,13 @@ impl Plugin for ArmyPlugin {
             extras::gunners,
             soldiers::squads,
             soldiers::act,
+            soldiers::fronts,
             extras::smoke,
         );
         app.init_resource::<Army>()
             .init_resource::<ClosedLanes>()
             .init_resource::<DepotRules>()
+            .init_resource::<wants::ArmyFront>()
             .add_message::<wants::SetStars>()
             .add_message::<wants::Spotted>()
             .add_message::<wants::Blocks>()

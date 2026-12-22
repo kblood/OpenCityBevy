@@ -177,6 +177,8 @@ fn five_stars_bring_trucks_late_and_the_soldiers_warn_before_they_shoot() {
         }
     }
     let now = g.app.world().resource::<Clock>().seconds;
+    let front = &g.app.world().resource::<wants::ArmyFront>().0;
+    assert!(front.iter().any(|(at, r)| at.distance(flat(STREET)) < *r && *r < 60.0), "the police know where to stay out: {front:?}");
     assert!(g.attacks > 0 && now - waited.unwrap() > squad::WARNED - 0.3, "{waited:?} {now}");
     // Hands up: nobody shoots any more.
     g.app.world_mut().entity_mut(g.me).insert(Act::HandsUp);
@@ -216,6 +218,7 @@ fn a_long_fight_never_brings_more_than_the_total_and_leaves_nothing_behind() {
     assert_eq!(g.hunt, [HuntEvent::Began, HuntEvent::Withdraws, HuntEvent::Over]);
     assert_eq!((g.all::<Ride>().len(), g.all::<Trooper>().len(), g.all::<Gunship>().len()), (0, 0, 0));
     assert!(g.blocks["army/shutter/block"] == 0 && g.app.world().resource::<ClosedLanes>().0.is_empty());
+    assert!(g.app.world().resource::<wants::ArmyFront>().0.is_empty());
 }
 
 #[test]

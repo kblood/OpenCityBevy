@@ -5,7 +5,7 @@ use crate::{
     Plan, ahead, cover, flat, guns, nav,
     squad::{self, Cry, Fire, Job, Member, Move, Sense},
     uniform,
-    wants::{HitAircraft, Spotted},
+    wants::{ArmyFront, HitAircraft, Spotted},
     yaw_of,
 };
 use bevy::prelude::*;
@@ -188,6 +188,39 @@ pub fn squads(clock: Res<Clock>, mut army: ResMut<Army>, mut out: Out, troops: Q
         }
         p.teams.insert(id, team);
     }
+}
+
+/// Tells the police where to stay out: round each team and vehicle that fights, the player included, and round the roadblock.
+pub fn fronts(
+    clock: Res<Clock>,
+    army: Res<Army>,
+    mut front: ResMut<ArmyFront>,
+    troops: Query<(&Body, &Trooper), (Without<Dead>, Without<Seated>)>,
+    rides: Query<(&Body, &Ride)>,
+) {
+    let p = &*army;
+    let now = clock.seconds;
+    let spot = flat(p.spot);
+    let mut next = ArmyFront::default();
+    let mut add = |mut points: Vec<Vec2>| {
+        points.retain(|q| q.distance(spot) < COME.0 + 10.0);
+        if !points.is_empty() {
+            points.push(spot);
+            let middle = points.iter().sum::<Vec2>() / points.len() as f32;
+            next.0.push((middle, points.iter().map(|q| q.distance(middle)).fold(0.0, f32::max) + 5.0));
+        }
+    };
+    if p.unseen(now) <= SEARCH {
+        for id in p.teams.keys().filter(|id| fights(p, **id == GUARDS, now)) {
+            add(troops.iter().filter(|(_, t)| t.team == *id).map(|(b, _)| flat(b.at)).collect());
+        }
+        if p.hunt.on() {
+            // The armoured ones fight from inside.
+            rides.iter().filter(|(_, r)| r.sees && r.kind.facts().turret.is_some()).for_each(|(b, _)| add(vec![flat(b.at)]));
+        }
+    }
+    next.0.extend(p.block.iter().map(|b| (b.plan.at, 22.0)));
+    front.set_if_neq(next);
 }
 
 /// They want everybody else out of the way.

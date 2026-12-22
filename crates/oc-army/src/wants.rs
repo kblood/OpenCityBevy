@@ -60,6 +60,11 @@ pub struct ShotCar {
 #[derive(Resource, Clone, Debug, Default)]
 pub struct ClosedLanes(pub HashSet<String>);
 
+/// Where soldiers fight now, as circles (middle, radius); empty without them. **This crate writes it** each frame, and core copies it
+/// into the police's resource of the same name: they wait outside and put no roadblock there.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct ArmyFront(pub Vec<(Vec2, f32)>);
+
 // ---- for drawing and sound ----------------------------------------------------------------------------------------------
 
 /// On every soldier, dead or alive. **Figures** dress them by it instead of as officers.
