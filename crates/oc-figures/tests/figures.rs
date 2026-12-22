@@ -229,19 +229,19 @@ fn feet_that_are_down_do_not_slide() {
 
 #[test]
 fn stairs_are_climbed_on_the_steps() {
-    for up in [true, false] {
+    for (up, speed) in [(true, 1.4), (false, 1.4), (false, 3.2)] {
         let solids = stairs(up);
         let mut z = if up { -0.5 } else { 0.95 };
         let mut y = solids.ground(Vec2::new(0.0, z), 9.0, 0.0);
         let (start, mut f) = (y, person(6));
         let [slid, under, _] = walk(&mut f, &solids, 5.5, |t| {
-            z += along(t, 1.4, 6.0) * DT;
+            z += along(t, speed, 6.0) * DT;
             // As core lifts a body onto a step.
             y += (solids.ground(Vec2::new(0.0, z), y + 0.45, 0.14) - y) * (1.0 - (-22.0 * DT).exp());
             (Vec3::new(0.0, y, z), 0.0, Doing::Move)
         });
         assert!((y - start).abs() > 3.0);
-        assert!(slid < 0.02 && under < 0.05, "up {up}: slid {slid}, {under} in a step");
+        assert!(slid < 0.02 && under < 0.05, "up {up}, {speed} m/s: slid {slid}, {under} in a step");
     }
 }
 

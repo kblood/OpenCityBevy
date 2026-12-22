@@ -32,6 +32,8 @@ pub struct Foot {
     goal_yaw: f32,
     u: f32,
     left: f32,
+    /// 0 to 1: it goes down a step.
+    drop: f32,
 }
 
 impl Foot {
@@ -58,6 +60,7 @@ impl Foot {
 
     fn lift_off(&mut self) {
         (self.from, self.from_yaw, self.from_pitch, self.u, self.down) = (self.at, self.yaw, self.pitch, 0.0, false);
+        self.drop = 0.0;
     }
 
     fn land(&mut self) {
@@ -69,14 +72,17 @@ impl Foot {
         self.u += (1.0 - self.u) * (dt / self.left.max(1e-4)).min(1.0);
         self.left -= dt;
         let u = self.u;
-        self.at = self.from.lerp(self.goal, smooth(u));
-        // Up a step early, down a step late.
         let up = self.goal.y - self.from.y;
+        // Down a step the foot is over its place early and comes down toes first, or the heel would hit the edge.
+        self.drop += (smooth(-up / 0.15) - self.drop) * ease(20.0, dt);
+        self.at = self.from.lerp(self.goal, smooth(u) + self.drop * (smooth(u / 0.8) - smooth(u)));
+        // Up a step early, down a step late.
         let rise = if up > 0.0 { smooth(u / 0.35) } else { smooth((u - 0.35) / 0.65) };
         self.at.y = self.from.y + up * rise;
         self.lift = (high + if up > 0.0 { 0.25 * up } else { -0.08 * up }) * (std::f32::consts::PI * u.powf(0.8)).sin().max(0.0);
         self.yaw = self.from_yaw + wrap(self.goal_yaw - self.from_yaw) * smooth(u);
-        self.pitch = (self.from_pitch + kick * smooth(u / 0.25)) * (1.0 - smooth((u - 0.1) / 0.65)) - 0.26 * smooth((u - 0.6) / 0.4);
+        let lands = -0.26 + 0.56 * self.drop * (1.0 - smooth(self.rise.length() / 0.2));
+        self.pitch = (self.from_pitch + kick * smooth(u / 0.25)) * (1.0 - smooth((u - 0.1) / 0.65)) + lands * smooth((u - 0.6) / 0.4);
     }
 }
 
@@ -299,8 +305,10 @@ impl Gait {
                 }
                 let s = p / duty;
                 let toe = 0.72 + 0.20 * self.run - 0.25 * g.crouch;
-                let roll = -0.26 * (1.0 - self.run) * (1.0 - smooth(s / 0.16)) + toe * smooth((s - 0.60 + 0.12 * self.run) / 0.40);
                 let foot = &mut self.feet[i];
+                // Who came down toes first only lowers the heel.
+                let heel = if foot.pitch > 0.0 { 0.0 } else { -0.26 * (1.0 - self.run) * (1.0 - smooth(s / 0.16)) };
+                let roll = heel + toe * smooth((s - 0.60 + 0.12 * self.run) / 0.40);
                 foot.pitch += (roll * forward.max(0.15) - foot.pitch) * ease(34.0, g.dt);
                 // A turn on the spot or back: this foot can no longer be reached, so the legs begin anew.
                 if (foot.at - g.at).xz().length() > 0.80 * f.size {
