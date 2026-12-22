@@ -4,10 +4,12 @@
 use crate::join::JoinPlugin;
 use bevy::prelude::*;
 use oc_economy::save::Store;
+use std::path::PathBuf;
 
 pub struct SystemsPlugin {
     /// Where the games are saved; `None` is the player's own folder.
     pub saves: Option<Store>,
+    pub assets: PathBuf,
 }
 
 impl Plugin for SystemsPlugin {
@@ -22,6 +24,7 @@ impl Plugin for SystemsPlugin {
             oc_economy::plugin::EconomyPlugin { saves: self.saves.clone() },
             oc_missions::plugin::MissionsPlugin,
             (oc_hideouts::plugin::HideoutsPlugin, oc_army::plugin::ArmyPlugin),
+            oc_water::plugin::WaterPlugin { assets: self.assets.clone() },
             oc_figures::plugin::FiguresPlugin,
             oc_sound::plugin::SoundPlugin,
             oc_hud::plugin::HudPlugin,

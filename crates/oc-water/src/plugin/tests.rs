@@ -1,0 +1,174 @@
+//! The plugin in a small app without a renderer: an empty town by the bay, and a stand-in for core that makes people.
+
+use super::*;
+use crate::{berths::BOATS, water::*};
+use oc_city::{collide::World as Solids, export::City};
+use std::path::Path;
+
+fn make(mut asked: MessageReader<MakePerson>, mut commands: Commands) {
+    for m in asked.read() {
+        commands.entity(m.entity).insert(person(m.role, m.at));
+    }
+}
+fn person(role: Role, at: Vec3) -> impl Bundle {
+    let half = Vec3::new(0.34, 0.88, 0.34);
+    (Person { role, seed: 1 }, Body { at, half, ..default() }, Motion::Free, Walk::default(), Act::Move)
+}
+
+#[derive(Resource, Default)]
+struct Heard {
+    pulled: usize,
+    harm: f32,
+}
+
+/// The player stands on the first pontoon beside their rowing boat.
+fn app() -> (App, Entity) {
+    let mut app = App::new();
+    let city = City { tiles: Vec::new(), parking: Vec::new(), spawn: [0.0; 3], spawn_yaw: 0.0 };
+    let town = Town { city: Arc::new(city), solids: Arc::new(Solids::from_boxes(Vec::new())), folder: PathBuf::new() };
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<Clock>()
+        .init_resource::<Weather>()
+        .init_resource::<Pressed>()
+        .init_resource::<View>()
+        .init_resource::<Prompt>()
+        .init_resource::<Blips>()
+        .init_resource::<SaveParts>()
+        .init_resource::<Heard>()
+        .insert_resource(town)
+        .add_message::<MakePerson>()
+        .add_message::<Release>()
+        .add_message::<GetIn>()
+        .add_message::<GetOut>()
+        .add_message::<GotIn>()
+        .add_message::<GotOut>()
+        .add_message::<Teleport>()
+        .add_message::<Crash>()
+        .add_message::<Struck>()
+        .add_message::<Hurt>()
+        .add_message::<Effect>()
+        .add_message::<Notice>()
+        .add_message::<PlaySound>()
+        .add_message::<Fired>()
+        .add_message::<Alarm>()
+        .add_message::<Saving>()
+        .add_message::<Restored>()
+        .configure_sets(Update, (Phase::Input, Phase::Think, Phase::Move, Phase::Contact, Phase::React, Phase::Show).chain())
+        .add_plugins(WaterPlugin { assets: Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets") })
+        .add_systems(Update, make.after(Phase::Think).before(Phase::Move))
+        .add_systems(PostUpdate, |mut i: MessageReader<GotIn>, mut h: MessageReader<Hurt>, mut heard: ResMut<Heard>| {
+            heard.pulled += i.read().filter(|g| g.pulled_out.is_some()).count();
+            heard.harm += h.read().map(|h| h.amount).sum::<f32>();
+        });
+    let at = Vec3::new(633.6, SEA + 0.55, PONTOONS[0] + 1.0);
+    let me = app.world_mut().spawn((Player, person(Role::Player, at))).id();
+    run(&mut app, 3);
+    (app, me)
+}
+
+fn run(app: &mut App, frames: usize) {
+    for _ in 0..frames {
+        let mut clock = app.world_mut().resource_mut::<Clock>();
+        clock.dt = 1.0 / 30.0;
+        clock.seconds += 1.0 / 30.0;
+        *app.world_mut().resource_mut::<Prompt>() = Prompt::default();
+        app.update();
+        app.world_mut().resource_mut::<Pressed>().just.clear();
+    }
+}
+fn press(app: &mut App, action: Action) {
+    app.world_mut().resource_mut::<Pressed>().just.push(action);
+    run(app, 1);
+}
+fn body(app: &App, e: Entity) -> Body {
+    *app.world().get::<Body>(e).unwrap()
+}
+fn boats(app: &mut App) -> Vec<(Entity, Craft, Vehicle)> {
+    app.world_mut().query::<(Entity, &Craft, &Vehicle)>().iter(app.world()).map(|(e, c, v)| (e, c.clone(), v.clone())).collect()
+}
+
+#[test]
+fn the_player_boards_sails_out_jumps_in_and_climbs_aboard_again() {
+    let (mut app, me) = app();
+    assert_eq!(boats(&mut app).len(), BERTHS.len() + ROUTES.len());
+    assert_eq!(app.world().resource::<Yard>().0.len(), BOATS.len());
+    assert_eq!(app.world().resource::<Prompt>().text, "F  BOARD THE OTTER ROWING BOAT");
+    press(&mut app, Action::EnterCar);
+    run(&mut app, 1);
+    let car = app.world().get::<Seated>(me).expect("aboard").car;
+    assert!(app.world().get::<Rider>(me).is_some());
+    let start = body(&app, car).at;
+
+    // To the right, clear of the boat that lies ahead, then straight on.
+    *app.world_mut().get_mut::<Pedals>(car).unwrap() = Pedals { drive: 1.0, steer: -1.0, handbrake: false };
+    run(&mut app, 45);
+    app.world_mut().get_mut::<Pedals>(car).unwrap().steer = 0.0;
+    run(&mut app, 30 * 13);
+    let now = body(&app, car);
+    assert!(now.at.distance(start) > 12.0 && now.at.z > start.z + 2.0, "{} to {}", start, now.at);
+    assert!(body(&app, me).at.distance(now.at) < 1.5);
+    assert!(app.world().resource::<Gauges>().boat.unwrap().speed > 1.0 && app.world().get::<Drone>(car).is_some());
+
+    app.world_mut().write_message(GetOut { who: me, dive: false });
+    run(&mut app, 20);
+    assert!(app.world().get::<Swimmer>(me).is_some() && app.world().get::<Seated>(me).is_none());
+    assert_eq!(*app.world().get::<Motion>(me).unwrap(), Motion::Guided);
+    assert!(app.world().resource::<Gauges>().strength.is_some());
+
+    app.world_mut().write_message(GetIn { who: me, car, seat: 0, force: true });
+    run(&mut app, 2);
+    assert!(app.world().get::<Swimmer>(me).is_none() && app.world().get::<Seated>(me).is_some());
+
+    // A wreck puts everybody into the water and is cleared away.
+    app.world_mut().get_mut::<Vehicle>(car).unwrap().shape = 0.0;
+    run(&mut app, 30 * 22);
+    assert!(app.world().get::<Seated>(me).is_none() && app.world().get::<Swimmer>(me).is_some());
+    run(&mut app, 30 * 14);
+    assert!(app.world().get_entity(car).is_err());
+}
+
+#[test]
+fn a_skipper_is_thrown_out_and_swims_ashore() {
+    let (mut app, me) = app();
+    run(&mut app, 30 * 3);
+    let (car, _, vehicle) = boats(&mut app).into_iter().find(|b| b.2.model == "cormorant_trawler" && b.1.course.is_some()).unwrap();
+    let skipper = vehicle.seats[0].expect("a skipper");
+    // Beside the harbour, so that the way is short.
+    app.world_mut().write_message(Teleport { who: car, at: Vec3::new(622.0, SEA, 230.0), yaw: 0.0 });
+    app.world_mut().get_mut::<Body>(me).unwrap().at = Vec3::new(619.5, SEA, 230.0);
+    app.world_mut().write_message(GetIn { who: me, car, seat: 0, force: true });
+    run(&mut app, 5);
+    assert_eq!(app.world().get::<Seated>(me).map(|s| s.car), Some(car));
+    assert_eq!(app.world().resource::<Heard>().pulled, 1);
+    assert!(app.world().get::<Swimmer>(skipper).is_some());
+    run(&mut app, 30 * 60);
+    assert!(app.world().get::<Swimmer>(skipper).is_none(), "still in the water at {}", body(&app, skipper).at);
+    assert!(body(&app, skipper).at.y > -0.1);
+    assert_eq!(app.world().resource::<Heard>().harm, 0.0);
+}
+
+#[test]
+fn who_walks_off_the_quay_swims_and_the_save_keeps_the_boat_where_it_lies() {
+    let (mut app, me) = app();
+    let mine = |app: &mut App| boats(app).into_iter().filter(|b| b.2.keeper == Keeper::Player).collect::<Vec<_>>();
+    let own = mine(&mut app)[0].0;
+    app.world_mut().write_message(Teleport { who: own, at: Vec3::new(700.0, 0.0, 250.0), yaw: 1.0 });
+    run(&mut app, 2);
+    app.world_mut().write_message(Saving);
+    run(&mut app, 1);
+    app.world_mut().write_message(Teleport { who: own, at: Vec3::new(640.0, 0.0, 100.0), yaw: 0.0 });
+    run(&mut app, 1);
+    app.world_mut().write_message(Restored);
+    run(&mut app, 2);
+    let after = mine(&mut app);
+    assert_eq!(after.len(), 1);
+    assert!(after[0].0 != own && flat(after[0].1.boat.at).distance(Vec2::new(700.0, 250.0)) < 0.5, "{}", after[0].1.boat.at);
+
+    *app.world_mut().get_mut::<Body>(me).unwrap() = Body { at: Vec3::new(614.0, -3.6, 200.0), velocity: Vec3::NEG_Y * 7.0, ..default() };
+    run(&mut app, 1);
+    let s = *app.world().get::<Swimmer>(me).expect("swims");
+    assert_eq!(s.way, Way::Under);
+    app.world_mut().resource_mut::<Pressed>().down.push(Action::Jump);
+    run(&mut app, 90);
+    assert_eq!(app.world().get::<Swimmer>(me).unwrap().way, Way::Surface);
+}

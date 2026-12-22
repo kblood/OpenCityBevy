@@ -334,6 +334,15 @@ pub struct Vehicle {
     /// -1 left, 1 right, 2 hazard.
     pub blinker: i8,
 }
+/// On a [`Vehicle`] that is neither a car nor a bike. Its own system moves it, and answers who gets in and out.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OffRoad {
+    Boat,
+    Aircraft,
+}
+/// In a query of vehicles: only those on wheels, for engines, tyres, skids and lamps.
+pub type OnRoad = Without<OffRoad>;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Keeper {
     #[default]

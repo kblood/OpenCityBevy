@@ -4,14 +4,15 @@
 
 use crate::{
     car::{Car, Model, forward, left},
-    collide::{World, stay_in_world},
     core::{Built, CORE, Centre, Fleet},
     game::Game,
+    join::water::Land,
     player::{HEIGHT, RADIUS, Walker},
     sim::{Knocked, gap},
 };
 use bevy::prelude::*;
 use oc_contract::*;
+use oc_water::wants::Footing;
 
 // ---- rules --------------------------------------------------------------------------------------------------------------
 
@@ -103,10 +104,10 @@ impl Block {
 }
 
 /// Whether a person can stand here, reached from `from` without passing a wall. Returns the feet.
-fn standing(solids: &World, blocks: &[Block], from: Vec3, p: Vec2) -> Option<Vec3> {
-    let y = solids.ground(p, from.y + 0.6, 0.1);
+fn standing(land: Land, blocks: &[Block], from: Vec3, p: Vec2) -> Option<Vec3> {
+    let y = land.ground(p, from.y + 0.6, 0.1);
     let feet = Vec3::new(p.x, y, p.y);
-    if (y - from.y).abs() > 0.8 || stay_in_world(p, RADIUS) != p || solids.slide(p, RADIUS, y + 0.36, y + HEIGHT).1.is_some() {
+    if (y - from.y).abs() > 0.8 || land.keep(p, y) != p || land.slide(p, RADIUS, y + 0.36, y + HEIGHT).1.is_some() {
         return None;
     }
     if blocks.iter().any(|b| (b.y - y).abs() < 1.6 && b.gap(p) < RADIUS) {
@@ -116,11 +117,12 @@ fn standing(solids: &World, blocks: &[Block], from: Vec3, p: Vec2) -> Option<Vec
     let start = Vec3::new(from.x, y + 1.0, from.z);
     let way = Vec3::new(p.x - from.x, 0.0, p.y - from.z);
     let length = way.length();
-    (length < 0.1 || solids.sweep(start, way / length, length, 0.1) >= length - 0.05).then_some(feet)
+    (length < 0.1 || land.sweep(start, way / length, length, 0.1) >= length - 0.05).then_some(feet)
 }
 
 /// Where somebody leaving a seat ends up: the own door, the other one, round the ends, then the nearest free place round the car.
-pub fn way_out(solids: &World, blocks: &[Block], car: &Car, model: &Model, seat: u8) -> Option<Vec3> {
+pub fn way_out<'a>(land: impl Into<Land<'a>>, blocks: &[Block], car: &Car, model: &Model, seat: u8) -> Option<Vec3> {
+    let land = land.into();
     let (centre, l, f, half) = car.plan(model);
     let from = Vec3::new(centre.x, car.position.y, centre.y);
     let side = side_of(seat);
@@ -132,7 +134,7 @@ pub fn way_out(solids: &World, blocks: &[Block], car: &Car, model: &Model, seat:
             centre + l * a.x * (half.x + grow + 0.4) + f * a.y * (half.y + grow + 0.4)
         })
     });
-    near.into_iter().chain(ring).find_map(|p| standing(solids, blocks, from, p))
+    near.into_iter().chain(ring).find_map(|p| standing(land, blocks, from, p))
 }
 
 // ---- in the game --------------------------------------------------------------------------------------------------------
@@ -264,7 +266,7 @@ pub(crate) fn answer_get_in(
 /// Plays the way into the car: to the door, the driver out, the thief in.
 pub(crate) fn step_entering(
     mut commands: Commands,
-    town: Res<Town>,
+    (town, footing): (Res<Town>, Option<Res<Footing>>),
     fleet: Res<Fleet>,
     clock: Res<Clock>,
     pressed: Res<Pressed>,
@@ -277,6 +279,7 @@ pub(crate) fn step_entering(
     mut make: MessageWriter<MakePerson>,
     mut hurt: MessageWriter<Hurt>,
 ) {
+    let land = Land::new(&town.solids, footing.as_deref());
     for (who, mut e, player, is_dead) in &mut entering {
         let stop = |commands: &mut Commands, people: &mut Query<Doorway>| {
             commands.entity(who).try_remove::<Entering>();
@@ -348,9 +351,7 @@ pub(crate) fn step_entering(
                 let own = side_of(e.seat);
                 let from = Vec3::new(car.position.x, car.position.y, car.position.z);
                 let beside = door(car, model, e.seat, own) - forward(car.yaw) * 0.95 + left(car.yaw) * own * 0.35;
-                let feet = standing(&town.solids, &blocks, from, beside)
-                    .or_else(|| way_out(&town.solids, &blocks, car, model, e.seat))
-                    .unwrap_or(body.at);
+                let feet = standing(land, &blocks, from, beside).or_else(|| way_out(land, &blocks, car, model, e.seat)).unwrap_or(body.at);
                 let yaw = car.yaw + own * std::f32::consts::FRAC_PI_2;
                 if let Some(out) = vehicle.seats[seat].take() {
                     let limp = dead.contains(out);
@@ -433,7 +434,7 @@ pub(crate) fn answer_get_out(
     mut asked: MessageReader<GetOut>,
     mut waiting: Local<Vec<(GetOut, f32)>>,
     mut commands: Commands,
-    town: Res<Town>,
+    (town, footing): (Res<Town>, Option<Res<Footing>>),
     fleet: Res<Fleet>,
     clock: Res<Clock>,
     seated: Query<(&Seated, Has<Player>, Has<Dead>)>,
@@ -442,6 +443,7 @@ pub(crate) fn answer_get_out(
     mut told: MessageWriter<GotOut>,
     mut notice: MessageWriter<Notice>,
 ) {
+    let land = Land::new(&town.solids, footing.as_deref());
     for g in asked.read() {
         if !waiting.iter().any(|(w, _)| w.who == g.who) {
             waiting.push((*g, 0.0));
@@ -466,11 +468,11 @@ pub(crate) fn answer_get_out(
             let from = Vec3::new(car.position.x, car.position.y, car.position.z);
             let beside = [side, -side].into_iter().find_map(|s| {
                 let p = door(car, model, sits.seat, s) + left(car.yaw) * s * 0.15;
-                standing(&town.solids, &blocks, from, p).map(|feet| (feet, s))
+                standing(land, &blocks, from, p).map(|feet| (feet, s))
             });
-            beside.or_else(|| way_out(&town.solids, &blocks, car, model, sits.seat).filter(|_| thrown).map(|feet| (feet, side)))
+            beside.or_else(|| way_out(land, &blocks, car, model, sits.seat).filter(|_| thrown).map(|feet| (feet, side)))
         } else {
-            way_out(&town.solids, &blocks, car, model, sits.seat).map(|feet| (feet, side))
+            way_out(land, &blocks, car, model, sits.seat).map(|feet| (feet, side))
         };
         let Some((feet, side)) = spot else {
             if player {
@@ -657,7 +659,7 @@ pub(crate) fn player_at_door(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::collide::{Kind, Obb};
+    use crate::collide::{Kind, Obb, World};
     use std::path::Path;
 
     fn model() -> Model {

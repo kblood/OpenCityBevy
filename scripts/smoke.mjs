@@ -3,12 +3,14 @@
 //
 //   node scripts/smoke.mjs [--exe <OpenCityBevy.exe>] [--out <dir>] [--size 1920x1080] [--limit <seconds>] [--play <script>]
 //
+// Then it plays scripts/water.play (a bathe, a dive and four boats) and measures the frame time over the bay (scripts/water-speed.play)
+// and among an army at five stars (scripts/play/army-speed.txt): pictures in <dir>/<name>, what happened in <name>.log.
 // With --play <script> it plays that script instead (src/play.rs), and play.log beside the pictures holds what happened.
 // Without --exe it takes the release build from cargo's target folder. Exit 0 only when every check passed.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { cpus } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -36,7 +38,8 @@ const child = spawn(exe, [...(script ? ['--play', resolve(script), '--draw'] : [
 });
 let told = '';
 child.stdout?.on('data', data => { told += data; process.stdout.write(data); });
-const timer = setTimeout(() => { console.error('smoke: over the hard time limit, stopping the game'); child.kill(); }, (limit + 40) * 1000);
+const stop = (game, seconds) => setTimeout(() => { console.error('smoke: over the hard time limit, stopping the game'); game.kill(); }, seconds * 1000);
+const timer = stop(child, limit + 40);
 child.on('error', e => { console.error(`smoke: ${e.message}`); process.exit(2); });
 child.on('close', code => {
   clearTimeout(timer);
@@ -55,5 +58,25 @@ child.on('close', code => {
   writeFileSync(report, `${JSON.stringify(r, null, 1)}\n`);
   for (const c of r.checks) console.log(`${c.ok ? 'ok  ' : 'FAIL'} ${c.name}: ${c.detail}`);
   console.log(`smoke: ${r.pass ? 'PASS' : 'FAIL'} on ${r.gpu?.name} in ${r.seconds.toFixed(0)} s, PC ${r.pcBusyPercent} % busy, exit ${code}`);
-  process.exit(r.pass && code === 0 ? 0 : code || 1);
+  further(r.pass && code === 0 ? 0 : code || 1);
 });
+
+function further(result, scripts = ['water.play', 'water-speed.play', 'play/army-speed.txt']) {
+  const [file, ...rest] = scripts;
+  if (own || script || !file) process.exit(result);
+  const name = basename(file, extname(file));
+  const [dir, log] = [join(out, name), join(out, `${name}.log`)];
+  mkdirSync(dir, { recursive: true });
+  const told = openSync(log, 'w');
+  const game = spawn(exe, ['--play', join(root, 'scripts', file), '--draw', '--out', dir, '--limit', '240', '--size', option('--size', '1920x1080')], {
+    cwd: root, env, windowsHide: true, stdio: ['ignore', told, told],
+  });
+  const timer = stop(game, 280);
+  game.on('error', e => { console.error(`smoke: ${e.message}`); process.exit(2); });
+  game.on('exit', code => {
+    clearTimeout(timer);
+    for (const line of readFileSync(log, 'utf8').split('\n')) if (/^ERROR|FAILED|FRAMES|^play:|panicked/.test(line)) console.log(`smoke: ${name} ${line.trim()}`);
+    console.log(`smoke: ${name} ${code === 0 ? 'PASS' : 'FAIL'}, exit ${code}`);
+    further(result || (code ?? 1), rest);
+  });
+}

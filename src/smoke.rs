@@ -899,7 +899,7 @@ pub(crate) fn save(image: &Image, path: &Path) -> Result<usize, String> {
     Ok(colours.len())
 }
 
-fn statistics(times: &[f32]) -> Value {
+pub(crate) fn statistics(times: &[f32]) -> Value {
     if times.is_empty() {
         return Value::Null;
     }

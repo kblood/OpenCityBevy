@@ -3565,6 +3565,7 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "glam",
+ "naga",
  "oc-city",
  "oc-contract",
  "serde",
@@ -3623,6 +3624,7 @@ dependencies = [
  "oc-sound",
  "oc-traffic",
  "oc-vehicles",
+ "oc-water",
  "png",
  "serde",
  "serde_json",

@@ -2,7 +2,8 @@
 //! way: every notice, line, crime, wound, star and payment with its time. Without `--draw` there is no picture and no graphics
 //! card; with it, `shot` writes pictures. Always at most 30 frames a second. One command a line; `#` starts a remark.
 //!
-//! - `wait s`, `tap key [n]`, `hold key s`, `turn degrees [pitch]`, `shot name`, `state`, `log text`
+//! - `wait s`, `tap key [n]`, `hold key[+key] s`, `turn degrees [pitch]`, `shot name`, `state`, `log text`
+//! - `fast s [key+key]`: runs without the frame limit for so long, keys held, and tells the frame times
 //! - `police s`: tells where the patrol cars are
 //! - `walk x z`, `run x z`, `drive x z [speed] [through]`, `steal parked|driven|model [n]`, `out`, `dive`
 //! - `fight role n seconds`, `fire seconds [left|right|ahead]`
@@ -15,11 +16,11 @@
 //!   shortly before each goal
 //! - `until what seconds`: `dead alive stars:N nostars menu nomenu goal nogoal setback foot car` ends the run's step early
 //! - helps that a player does not have: `place x z [degrees]`, `hour h`, `weather w`, `give weapon n`, `cash n`, `heal`, `stars n`,
-//!   `guard [off]` (wounds close at once), `strike role n [metres]` (the nearest die)
+//!   `blast [n]` (against what the player sits in), `guard [off]` (wounds close at once), `strike role n [metres]` (the nearest die)
 
 use crate::{
     game::{Game, Loader},
-    smoke::{self, FRAME, PacePlugin},
+    smoke::{self, FRAME, Pace, PacePlugin},
     stage::Output,
     watch::{self, Meter, WatchPlugin},
 };
@@ -169,6 +170,8 @@ struct Play {
     shakes: bool,
     done: bool,
     failed: Vec<String>,
+    /// The end of the last frame, and how long each took, while they run free.
+    fast: Option<(Instant, Vec<f32>)>,
 }
 
 fn flat(v: Vec3) -> Vec2 {
@@ -738,6 +741,7 @@ struct Send<'w> {
     pay: MessageWriter<'w, Pay>,
     stars: MessageWriter<'w, oc_police::wants::SetStars>,
     hurt: MessageWriter<'w, Hurt>,
+    alarm: MessageWriter<'w, Alarm>,
     teleport: MessageWriter<'w, Teleport>,
 }
 
@@ -748,6 +752,7 @@ fn act(
     mut commands: Commands,
     output: Option<Res<Output>>,
     mut title: ResMut<AtTitle>,
+    (mut pace, mut time): (ResMut<Pace>, ResMut<TimeUpdateStrategy>),
     mut meter: ResMut<Meter>,
 ) {
     let play = &mut *play;
@@ -908,8 +913,29 @@ fn act(
             done = (t >= 0.4 * times).then_some(true);
         }
         "hold" => {
-            hands.keys.extend(key(word(1)));
+            hands.keys.extend(word(1).split('+').filter_map(key));
             done = (t >= number(2, 1.0)).then_some(true);
+        }
+        "fast" => {
+            hands.keys.extend(word(2).split('+').filter_map(key));
+            let now = Instant::now();
+            let (last, all) = play.fast.get_or_insert((now, Vec::new()));
+            if first {
+                pace.frame = None;
+                *time = TimeUpdateStrategy::Automatic;
+            } else {
+                all.push(now.duration_since(*last).as_secs_f32() * 1000.0);
+                *last = now;
+            }
+            if all.iter().sum::<f32>() > number(1, 5.0) * 1000.0 {
+                // The first frames still belong to what was before.
+                let told = smoke::statistics(&all[all.len().min(10)..]);
+                play.say(w.clock.seconds, format!("FRAMES {told}"));
+                play.fast = None;
+                pace.frame = Some(FRAME);
+                *time = TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(play.step));
+                done = Some(true);
+            }
         }
         "turn" => {
             let yaw = number(1, 0.0).to_radians();
@@ -1173,6 +1199,13 @@ fn act(
             }
             done = Some(true);
         }
+        "blast" => {
+            if let Some(car) = w.car() {
+                let blast = Alarm { at: car.at, kind: AlarmKind::Blast, by: None, reach: 60.0 };
+                send.alarm.write_batch(std::iter::repeat_n(blast, number(1, 1.0) as usize));
+            }
+            done = Some(true);
+        }
         "guard" => {
             play.guard = word(1) != "off";
             done = Some(true);
@@ -1405,6 +1438,7 @@ impl Plugin for PlayPlugin {
                 shakes: false,
                 done: false,
                 failed: Vec::new(),
+                fast: None,
             })
             .add_plugins((PacePlugin, WatchPlugin))
             .add_systems(First, act)
