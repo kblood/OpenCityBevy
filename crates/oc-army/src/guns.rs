@@ -1,6 +1,6 @@
 //! The guns on vehicles and in the helicopter: turrets that need time to turn, bursts with rests, and a cannon that announces itself.
 
-use crate::{Plan, facts::Gun, flat, from_frame, wrap, yaw_of};
+use crate::{Plan, ahead, facts::Gun, flat, from_frame, wrap, yaw_of};
 use glam::{Vec2, Vec3};
 use oc_city::collide::World;
 
@@ -200,6 +200,28 @@ pub fn clear_of(a: Vec2, b: Vec2, others: impl Iterator<Item = Vec2>, wide: f32,
         let along = d.dot(dir);
         along < 0.2 || along > far + BEHIND || (d - dir * along).length() > wide + along * cone
     })
+}
+
+/// How far a rifle's rounds go off in one metre at this distance, with something to spare.
+pub fn scatter(far: f32) -> f32 {
+    ((1.0 + 0.16 * far).to_radians() * 1.3).min(0.1)
+}
+
+/// The nearest `good` place with another line to the target: to the side, as far off or nearer, but not nearer than `least`. Half
+/// of the soldiers rather go to the other side.
+pub fn aside(at: Vec2, target: Vec2, least: f32, other_side: bool, good: impl Fn(Vec2) -> bool) -> Option<Vec2> {
+    const STEP: f32 = 1.6;
+    const STEPS: i32 = 14;
+    let far = at.distance(target);
+    let from = yaw_of((at - target).normalize_or(Vec2::Y));
+    let ring = |r: f32| (-STEPS..=STEPS).map(move |i| (i, target + ahead(from + STEP * i as f32 / r.max(1.0)) * r));
+    let mut places: Vec<(f32, Vec2)> = ring(far)
+        .chain(ring((far * 0.65).max(least).min(far)))
+        .map(|(i, q)| (q.distance(at) + if (i < 0) == other_side { 0.0 } else { 1.0 }, q))
+        .filter(|(_, q)| q.distance(at) > 0.5)
+        .collect();
+    places.sort_by(|a, b| a.0.total_cmp(&b.0));
+    places.into_iter().map(|p| p.1).find(|q| good(*q))
 }
 
 #[cfg(test)]
