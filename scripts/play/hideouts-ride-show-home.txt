@@ -1,0 +1,18 @@
+# show-home: help comes by car after an alarm.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+give pistol 90
+place 69.0 -411.0 0
+wait 4
+fire 1.5
+expect alarmed 10
+shot show-home-alarm
+expect ride 75
+face 69.5 1 -402.7 0.7
+shot show-home-ride
+wait 4
+shot show-home-riders
+state

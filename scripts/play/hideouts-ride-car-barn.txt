@@ -1,0 +1,18 @@
+# car-barn: help comes by car after an alarm.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+give pistol 90
+place -567.0 -384.5 -90
+wait 4
+fire 1.5
+expect alarmed 10
+shot car-barn-alarm
+expect ride 75
+face -575 1 -384.5 0.7
+shot car-barn-ride
+wait 4
+shot car-barn-riders
+state

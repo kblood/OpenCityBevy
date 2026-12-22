@@ -1,0 +1,18 @@
+# depot: help comes by car after an alarm.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+give pistol 90
+place 172.0 62.5 -90
+wait 4
+fire 1.5
+expect alarmed 10
+shot depot-alarm
+expect ride 75
+face 164 1 62.5 0.7
+shot depot-ride
+wait 4
+shot depot-riders
+state

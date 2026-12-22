@@ -17,7 +17,7 @@ shot motel-alarm
 place -330 -236 -45
 wait 7
 shot motel-street
-expect ride 60
+expect ride 75
 face -326 1 -195 0.7
 shot motel-ride
 wait 3

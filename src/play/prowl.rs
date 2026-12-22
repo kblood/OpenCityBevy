@@ -15,6 +15,7 @@ type Guard = (Entity, &'static Body, &'static Act, Has<Dead>, Has<Seated>);
 #[derive(SystemParam)]
 pub(super) struct Folk<'w, 's> {
     guards: Query<'w, 's, Guard, With<Uniform>>,
+    cars: Query<'w, 's, (&'static Body, &'static Vehicle, &'static Owner)>,
     hums: Query<'w, 's, &'static Body, With<Hum>>,
     hideouts: Res<'w, Hideouts>,
     noticed: Res<'w, Noticed>,
@@ -103,6 +104,20 @@ impl Prowl {
             folk.hums.iter().map(|b| format!("{:.0} m", b.at.distance(me))).collect::<Vec<_>>()
         );
         near.iter().for_each(|g| println!("             {g}"));
+        // What stands around their car.
+        if let Some((_, b, ..)) = folk.guards.iter().find(|g| g.4) {
+            for (c, v, o) in folk.cars.iter().filter(|c| c.0.at.distance(b.at) < 16.0) {
+                let inside = v.seats.iter().flatten().count();
+                println!(
+                    "             car {} of {} {:.1} yaw {:.2} v{:.1}, {inside} in it",
+                    v.model,
+                    o.0,
+                    c.at,
+                    c.yaw,
+                    c.velocity.length()
+                );
+            }
+        }
     }
 
     /// What a script waits for.

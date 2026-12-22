@@ -1,0 +1,18 @@
+# net-shed: help comes by car after an alarm.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+give pistol 90
+place 585.5 530.0 180
+wait 4
+fire 1.5
+expect alarmed 10
+shot net-shed-alarm
+expect ride 75
+face 585 1 520 0.7
+shot net-shed-ride
+wait 4
+shot net-shed-riders
+state

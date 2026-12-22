@@ -1,0 +1,18 @@
+# lock-ups: help comes by car after an alarm.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+give pistol 90
+place -168.0 -113.0 180
+wait 4
+fire 1.5
+expect alarmed 10
+shot lock-ups-alarm
+expect ride 75
+face -168 1 -124 0.7
+shot lock-ups-ride
+wait 4
+shot lock-ups-riders
+state

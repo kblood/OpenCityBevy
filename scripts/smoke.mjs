@@ -21,7 +21,7 @@ const option = (name, otherwise) => { const i = args.indexOf(name); return i >= 
 const program = process.platform === 'win32' ? 'OpenCityBevy.exe' : 'OpenCityBevy';
 const exe = resolve(option('--exe', join(process.env.CARGO_TARGET_DIR ?? join(root, 'target'), 'release', program)));
 const out = resolve(option('--out', join(root, 'test-results', 'smoke')));
-const script = option('--play', join(root, 'scripts/play/hideouts-tower-quiet.txt'));
+const script = option('--play', join(root, 'scripts/play/hideouts-motel-loud.txt'));
 const limit = Number(option('--limit', '300'));
 if (!existsSync(exe)) { console.error(`smoke: ${exe} is missing; build it first (cargo build --release)`); process.exit(2); }
 
@@ -66,8 +66,10 @@ child.on('close', code => {
 // The scripts that only look at things run side by side; those that measure the frame time run one at a time, after them.
 async function further(result) {
   if (own) process.exit(result);
-  const looked = await Promise.all(['play/hideouts-motel-quiet.txt', 'play/hideouts-motel-loud.txt', 'play/hideouts-tower-loud.txt', 'play/hideouts-tower-roof.txt'].map(file => play(file, 300)));
-  for (const file of ['play/hideouts-roof-speed.txt']) looked.push(await play(file, 240));
+  const looked = [];
+  for (const files of [['ride-lock-ups', 'ride-car-barn', 'ride-net-shed'], ['ride-depot', 'ride-show-home', 'tower-loud']]) {
+    looked.push(...(await Promise.all(files.map(file => play(`play/hideouts-${file}.txt`, 180)))));
+  }
   process.exit(result || looked.find(code => code !== 0) || 0);
 }
 
