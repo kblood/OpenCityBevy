@@ -2,7 +2,7 @@
 
 use crate::{
     bag::{Handle, Lies, Shot, hold},
-    hunt::{Deed, Hunting},
+    hunt::{Deed, Hunting, LOANS},
     kinds::{CROP_BOAR, GAME, OLD_STAG, game},
     law::{BAN, FEE, FINE, LASTS, Law, OVER, Verdict},
     lodge::{self, COUNTER, FLOOR, HIDES, HUNTER, Hide, LODGE, Places},
@@ -89,6 +89,11 @@ impl Scene {
         let at = self.hero.at + Vec3::NEG_Z;
         self.with(|h, s, told| h.hit(kind, id, at, s, told));
     }
+    /// The police learn of what was done so many seconds ago.
+    fn reported(&mut self, ago: f64) {
+        let began = self.seconds - ago;
+        self.with(|h, s, told| h.reported(began, s, told));
+    }
     /// One shot, dead at once.
     fn shoot(&mut self, kind: &str, id: u32) {
         let (at, long) = (self.hero.at + Vec3::NEG_Z, game(kind).map_or(1.0, |g| g.long));
@@ -129,12 +134,14 @@ fn the_law_knows_game_limits_and_what_is_protected() {
     (0..GAME[0].limit).for_each(|_| law.count(0));
     assert_eq!(law.judge("deer", true, 1.5, 1.0), Verdict::Fair, "one that is asked for does not count");
     assert_eq!(law.judge("deer", false, 1.5, 2.0), Verdict::OneTooMany);
-    assert_eq!(law.judge("deer", false, 1.5, 5.0), Verdict::Known, "one fine for one mistake");
+    assert_eq!(law.judge("deer", false, 1.5, 5.0), Verdict::Known, "one warning for one mistake");
     law.dawn(2);
     assert_eq!(law.left(0), GAME[0].limit);
-    for (i, kind) in ["panther", "otter", "bear", "pony", "crocodile", "pet", "fox"].into_iter().enumerate() {
+    for (i, kind) in ["panther", "otter", "bear", "pony", "crocodile", "mother alligator", "fox"].into_iter().enumerate() {
         let mut law = Law { until: 9.0, ..Law::default() };
-        assert_eq!(law.judge(kind, false, 2.0, 100.0 * i as f64), Verdict::Protected { lost: true }, "{kind}");
+        assert_eq!(law.judge(kind, false, 2.0, 100.0 * i as f64), Verdict::Protected { licensed: true }, "{kind}");
+        assert!(law.licensed(2.1), "nobody has reported the {kind} yet");
+        law.lose(2.0);
         assert!(!law.licensed(2.1) && law.banned(2.0 + BAN - 0.1) && !law.renew(2.5) && law.renew(2.0 + BAN), "{kind}");
     }
 }
@@ -144,14 +151,45 @@ fn a_fine_never_makes_debts_and_no_licence_means_a_crime() {
     let mut s = Scene::new();
     s.cash = 90;
     s.hit("bear", 1001);
-    assert!(s.did(|n| matches!(n, News::Crime(_))) && s.paid() == [-90]);
+    assert!(s.did(|n| matches!(n, News::Crime(_))));
+    s.reported(0.0);
+    assert_eq!(s.paid(), [-90]);
     let mut s = Scene::new();
     s.hit("otter", 1001);
+    s.reported(0.0);
     assert_eq!(s.paid(), [-FINE]);
     s.seconds += 60.0;
     s.hit("deer", 1002);
     assert!(s.did(|n| matches!(n, News::Crime(_))) && s.paid().is_empty(), "the licence was gone");
     assert!(s.hunting.bag.all.is_empty() && s.with(|h, s, _| h.season(s)).is_empty());
+}
+
+#[test]
+fn a_protected_shot_costs_the_licence_only_when_the_police_hear_of_it() {
+    let mut s = Scene::new();
+    s.hit("pony", 1001);
+    assert!(s.did(|n| matches!(n, News::Crime(_))) && s.paid().is_empty());
+    s.seconds += 5.0;
+    // The second shot is told to the police as well, though the player is not told again.
+    s.hit("pony", 1001);
+    assert!(s.did(|n| matches!(n, News::Crime(_))) && !s.did(|n| matches!(n, News::Tell(_))));
+    s.seconds += 20.0;
+    // They hear of something else, before, between and after the two.
+    for ago in [40.0, 23.0, 10.0] {
+        s.reported(ago);
+    }
+    assert!(s.paid().is_empty() && s.hunting.law.licensed(3.5));
+    // Now of the second one, which began with the noise of the shot. And whoever phones next changes nothing.
+    s.reported(20.5);
+    s.reported(20.5);
+    s.reported(25.0);
+    assert!(s.paid() == [-FINE] && !s.hunting.law.licensed(3.5) && s.hunting.law.banned(3.3 + BAN - 0.1));
+    // Nor does a call about another game.
+    let mut s = Scene::new();
+    s.hit("pony", 1001);
+    s.with(|h, _, told| h.load(h.keep(), told));
+    s.reported(0.0);
+    assert!(s.paid().is_empty() && s.hunting.law.licensed(3.5));
 }
 
 #[test]
@@ -180,7 +218,7 @@ fn the_season_closes_kind_by_kind_and_opens_in_the_morning() {
     assert_eq!(s.with(|h, s, _| h.season(s)), ["boar", "rabbit", "alligator"]);
     s.told.0.clear();
     s.shoot("deer", 1003);
-    assert_eq!(s.paid(), [-OVER]);
+    assert!(s.paid().is_empty(), "fined, and nobody saw it");
     assert_eq!(s.hunting.bag.get(("deer", 1003)).unwrap().worth(), 0);
     s.day += 1;
     s.run(0.1);
@@ -227,14 +265,15 @@ fn small_game_hangs_on_the_belt_three_at_most() {
     let mut s = Scene::new();
     for id in 1001..=1004 {
         s.shoot("rabbit", id);
-        let offer = s.with(|h, s, _| h.offer(s));
-        if id == 1004 {
-            assert!(offer.is_none_or(|o| !matches!(o.2, Deed::Game(_))), "a fourth on the belt");
-            break;
-        }
-        let deed = offer.unwrap().2;
+        s.told.0.clear();
+        let deed = s.with(|h, s, _| h.offer(s)).unwrap().2;
         s.with(|h, s, told| h.act(deed, s, told));
+        assert_eq!(s.did(|n| matches!(n, News::Reply(text) if text.contains("full"))), id == 1004);
     }
+    // A deer a little farther off can be had, and the rabbit cannot.
+    s.shoot("deer", 1005);
+    s.hunting.bag.all[4].at = s.hero.at + Vec3::Z * 1.4;
+    assert_eq!(s.with(|h, s, _| h.offer(s)).unwrap().2, Deed::Game(Handle::Drag(("deer", 1005))));
     s.hero.at += Vec3::X * 40.0;
     s.run(0.1);
     let near = s.hunting.bag.all.iter().filter(|c| c.at.distance(s.hero.at) < 1.0).count();
@@ -397,11 +436,21 @@ fn a_loan_costs_every_day_and_goes_back_when_nobody_pays() {
     (s.day, s.cash) = (8, 5);
     s.run(0.1);
     assert!(s.did(|n| *n == News::TakeBack("crossbow")) && s.hunting.kit.lent[0].is_none());
-    // Thrown away or taken by the police: a bill.
-    (s.hunting.kit.lent[1], s.cash, s.arms) = (Some(20.0), 1000, vec!["crossbow"]);
+    // Thrown away or taken by the police: a bill, once, for a new one.
+    (s.hunting.kit.lent[1], s.cash, s.arms) = (Some(20.0), 2000, vec!["crossbow"]);
     s.told.0.clear();
     s.run(8.0);
-    assert!(s.paid() == [-287] && s.hunting.kit.lent[1].is_none());
+    assert!(s.paid() == [-LOANS[1].2] && s.hunting.kit.lent[1].is_none());
+    s.run(8.0);
+    assert!(s.paid().is_empty());
+}
+
+#[test]
+fn two_lost_loans_take_what_is_there_and_no_more() {
+    let mut s = Scene::new();
+    (s.hunting.kit.lent, s.cash, s.arms) = ([Some(20.0); 2], 500, Vec::new());
+    s.run(8.0);
+    assert_eq!(s.paid(), [-340, -160]);
 }
 
 #[test]
@@ -555,9 +604,40 @@ fn what_was_begun_by_the_rules_may_be_ended() {
     // The limit is reached meanwhile, but this one runs with a bolt in it.
     s.seconds += 5.0;
     s.hit("deer", 1001);
+    assert!(!s.did(|n| matches!(n, News::Crime(_))), "a crime to end it");
+    s.reported(0.0);
     assert!(s.paid().is_empty(), "fined for ending it");
     s.hit("deer", 1004);
+    s.reported(0.0);
     assert_eq!(s.paid(), [-OVER]);
+}
+
+#[test]
+fn one_too_many_is_fined_when_the_police_hear_of_it_and_once_for_each_animal() {
+    let mut s = Scene::new();
+    s.shoot("deer", 1001);
+    s.shoot("deer", 1002);
+    s.reported(0.0);
+    assert!(!s.did(|n| matches!(n, News::Crime(_))) && s.paid().is_empty(), "these two were allowed");
+    s.seconds += 20.0;
+    s.hit("deer", 1003);
+    assert!(s.did(|n| matches!(n, News::Crime(_))) && s.did(|n| matches!(n, News::Tell(text) if text.contains("enough deer"))));
+    s.reported(15.0);
+    assert!(s.paid().is_empty(), "they heard of something else");
+    s.reported(0.0);
+    s.reported(0.0);
+    assert!(s.paid() == [-OVER] && s.hunting.law.licensed(3.5), "it costs no licence");
+    // The same one again, and then two others in one act with a pony.
+    s.seconds += 20.0;
+    s.hit("deer", 1003);
+    s.reported(0.0);
+    assert!(s.paid().is_empty(), "twice for the same animal");
+    s.seconds += 20.0;
+    for (kind, id) in [("deer", 1004), ("deer", 1004), ("deer", 1005), ("pony", 1006)] {
+        s.hit(kind, id);
+    }
+    s.reported(0.0);
+    assert!(s.paid() == [-FINE, -OVER, -OVER] && !s.hunting.law.licensed(3.5));
 }
 
 #[test]
@@ -566,7 +646,7 @@ fn a_small_fine_does_not_cover_a_great_one() {
     law.dawn(1);
     (0..GAME[0].limit).for_each(|_| law.count(0));
     assert_eq!(law.judge("deer", false, 1.5, 0.0), Verdict::OneTooMany);
-    assert_eq!(law.judge("bear", false, 1.5, 3.0), Verdict::Protected { lost: true });
+    assert_eq!(law.judge("bear", false, 1.5, 3.0), Verdict::Protected { licensed: true });
     assert_eq!(law.judge("bear", false, 1.5, 5.0), Verdict::Known);
 }
 
@@ -582,6 +662,28 @@ fn whoever_dies_drops_the_belt_into_the_grass() {
     let c = s.hunting.bag.all[0];
     assert!(c.lies == Lies::Ground && c.at.y.abs() < 0.01, "{:?} at {}", c.lies, c.at);
     assert!(s.did(|n| matches!(n, News::Haul { id: 1001, at, .. } if *at == c.at)), "nobody was told");
+}
+
+#[test]
+fn the_police_keep_what_was_on_the_player_and_search_no_car() {
+    let mut s = Scene::new();
+    s.hunting.tasks.first = First::Bring;
+    for id in 1001..=1005 {
+        s.shoot("rabbit", id);
+    }
+    s.hunting.bag.all.iter_mut().zip([Lies::Belt, Lies::Dragged, Lies::Ground, Lies::Ground, Lies::Car(7)]).for_each(|(c, l)| c.lies = l);
+    s.hunting.bag.all[3].at += Vec3::X * 30.0;
+    s.with(|h, s, told| h.advance(s, told));
+    // Told when they stand before the police station already.
+    s.hero.at += Vec3::new(400.0, 0.0, 900.0);
+    s.told.0.clear();
+    s.with(|h, _, told| h.arrested(told));
+    assert_eq!(s.hunting.bag.all.iter().map(|c| c.id).collect::<Vec<_>>(), [1004, 1005]);
+    let taken = s.told.0.iter().filter(|n| matches!(n, News::Taken { .. })).count();
+    assert!(taken == 3 && s.did(|n| matches!(n, News::Tell(_))));
+    s.told.0.clear();
+    s.with(|h, _, told| h.arrested(told));
+    assert!(s.told.0.is_empty(), "nothing was taken, and they say so");
 }
 
 #[test]

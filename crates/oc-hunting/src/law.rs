@@ -34,11 +34,11 @@ pub enum Verdict {
     Fair,
     /// Without a licence.
     Poached,
-    /// The limit of the day was reached already.
+    /// The limit of the day was reached already: it costs a fine as soon as anybody tells the police.
     OneTooMany,
-    /// Protected, with the licence gone if there was one.
+    /// Protected: whoever has a licence loses it as soon as anybody tells the police.
     Protected {
-        lost: bool,
+        licensed: bool,
     },
     /// The same mistake still.
     Known,
@@ -74,17 +74,18 @@ impl Law {
             Some(_) if !self.licensed(now) => Verdict::Poached,
             Some(k) if wanted || self.left(k) > 0 => return Verdict::Fair,
             Some(_) => Verdict::OneTooMany,
-            None => Verdict::Protected { lost: self.licensed(now) },
+            None => Verdict::Protected { licensed: self.licensed(now) },
         };
         // The clock may have been set back by another game.
         if self.fined.is_some_and(|f| f.1 == discriminant(&verdict) && (0.0..SAME).contains(&(seconds - f.0))) {
             return Verdict::Known;
         }
         self.fined = Some((seconds, discriminant(&verdict)));
-        if let Verdict::Protected { lost: true } = verdict {
-            (self.until, self.banned) = (0.0, now + BAN);
-        }
         verdict
+    }
+    /// Somebody has seen what was shot at.
+    pub fn lose(&mut self, now: f64) {
+        (self.until, self.banned) = (0.0, now + BAN);
     }
     pub fn count(&mut self, kind: usize) {
         self.today[kind] += 1;

@@ -1,5 +1,5 @@
-//! Joins the hunt: its solid lodge and hides, the lantern, what the player carries, arms full of game, the sign on the HUD, the
-//! clothes of its people and the city's material.
+//! Joins the hunt: its solid lodge and hides, the lantern, what the player carries, arms full of game, what the police hear of, the
+//! sign on the HUD, the clothes of its people and the city's material.
 
 use super::solids::key;
 use crate::{core::Between, look::Retro, stage::Stage};
@@ -9,7 +9,8 @@ use oc_contract::{Phase, Player};
 use oc_figures::wants::Colours;
 use oc_hideouts::wants::Carries;
 use oc_hud::wants::{Bar, Bars};
-use oc_hunting::wants::{Arms, ArmsFull, Burden, Dress, HuntingMesh, LAMP, Sign, Walls, Who};
+use oc_hunting::wants::{Arms, ArmsFull, Burden, Dress, HuntingMesh, LAMP, Reported, Sign, Walls, Who};
+use oc_police::wants::Learned;
 use oc_sky::wants::Beacons;
 use oc_vehicles::wants::ChangeSolids;
 
@@ -20,7 +21,7 @@ pub struct HuntingJoin;
 impl Plugin for HuntingJoin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, |mut beacons: ResMut<Beacons>| beacons.0.push(LAMP))
-            .add_systems(Update, (walls, arms, load, dress).in_set(Between::Begin))
+            .add_systems(Update, (walls, arms, load, dress, reports).in_set(Between::Begin))
             .add_systems(Update, sign.in_set(Between::Answer))
             .add_systems(Update, clothe.in_set(Phase::Show).run_if(resource_exists::<Stage>));
     }
@@ -63,6 +64,11 @@ fn load(mut commands: Commands, me: Query<Load, With<Player>>, mut let_go: Remov
         commands.entity(entity).try_remove::<HandsFull>();
     }
     full.set_if_neq(ArmsFull(hands && !burden && !was_ours));
+}
+
+/// Whoever shoots at something protected loses the licence once the police know of it.
+fn reports(mut learned: MessageReader<Learned>, mut reported: MessageWriter<Reported>) {
+    reported.write_batch(learned.read().map(|l| Reported { began: l.began }));
 }
 
 /// Red while the hunter is easily noticed.

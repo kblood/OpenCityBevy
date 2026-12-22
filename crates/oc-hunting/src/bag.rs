@@ -13,6 +13,8 @@ const LOADS: f32 = 1.7;
 /// How far behind it comes, and at what distance one has lost it.
 const ROPE: f32 = 1.05;
 const TORN: f32 = 4.0;
+/// What lies so near somebody who is arrested was theirs a moment ago.
+const AT_FEET: f32 = 3.0;
 /// Small ones on the belt.
 pub const BELT: usize = 3;
 /// How fast one walks with it, by its weight: 1.2 m/s with a deer, never less than the other.
@@ -114,6 +116,8 @@ pub struct Bag {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Handle {
     PickUp(Tag),
+    /// A small one, and no place for it.
+    Full,
     Drag(Tag),
     LetGo,
     Load(u64),
@@ -220,11 +224,15 @@ impl Bag {
         }
         let near = |c: &&Carcass| flat(c.at).distance(here) < REACH && (c.at.y - hero.at.y).abs() < 1.5;
         let lying = self.all.iter().filter(|c| c.lies == Lies::Ground).filter(near);
-        let c = lying.min_by(|a, b| flat(a.at).distance(here).total_cmp(&flat(b.at).distance(here)))?;
+        // What can be taken comes before what does not fit any more.
+        let full = self.on_belt() >= BELT;
+        let far = |c: &Carcass| (full && c.game.small, flat(c.at).distance(here));
+        let c = lying.min_by(|a, b| far(a).0.cmp(&far(b).0).then(far(a).1.total_cmp(&far(b).1)))?;
         if !c.game.small {
             return Some((Handle::Drag(c.tag()), format!("HOLD E  DRAG THE {}", c.game.name.to_uppercase())));
         }
-        (self.on_belt() < BELT).then(|| (Handle::PickUp(c.tag()), format!("E  TAKE THE {}", c.game.name.to_uppercase())))
+        let what = if full { Handle::Full } else { Handle::PickUp(c.tag()) };
+        Some((what, format!("E  TAKE THE {}", c.game.name.to_uppercase())))
     }
 
     /// A car with room whose loading edge is here.
@@ -257,6 +265,7 @@ impl Bag {
                     told.sound("pickup", c.at, 0.6);
                 }
             }
+            Handle::Full => told.reply("Your belt is full. The lodge buys what hangs there."),
             Handle::Drag(tag) => set(tag, Lies::Dragged),
             Handle::LetGo | Handle::Load(_) => {
                 let Some(c) = self.all.iter_mut().find(|c| c.lies == Lies::Dragged) else { return };
@@ -382,6 +391,23 @@ impl Bag {
             let c = self.all.remove(i);
             told.add(News::Taken { kind: c.game.name, id: c.id, at: c.at });
         }
+    }
+    /// The player was arrested there: the police keep what was on them, and what they had to drop. A car is not searched. Says how
+    /// many it was.
+    pub fn seized(&mut self, place: Option<Vec3>, told: &mut Told) -> usize {
+        let before = self.all.len();
+        self.all.retain(|c| {
+            let theirs = match c.lies {
+                Lies::Belt | Lies::Dragged => true,
+                Lies::Ground => place.is_some_and(|p| p.distance(c.at) < AT_FEET),
+                Lies::Car(_) => false,
+            };
+            if theirs {
+                told.add(News::Taken { kind: c.game.name, id: c.id, at: c.at });
+            }
+            !theirs
+        });
+        before - self.all.len()
     }
     /// Another game is loaded, or another city: none of it is there any more.
     pub fn clear(&mut self, told: &mut Told) {

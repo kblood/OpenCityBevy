@@ -1,7 +1,7 @@
 //! All of the hunt together: what is offered, what a key does, what a shot means, and what the game has to be told.
 
 use crate::{
-    bag::{Bag, Handle, Lies, title},
+    bag::{Bag, Handle, Lies, Tag, title},
     kinds::{CROP_BOAR, GAME, OLD_STAG, place},
     law::{FINE, Law, OVER, Verdict},
     lodge::{self, COUNTER, HUNTER, Hide, Places, YARD},
@@ -41,6 +41,9 @@ const CALL_HEARD: f32 = 75.0;
 const HEAPS: (usize, f32, f32) = (2, 300.0, 95.0);
 /// The way a smell goes in light air, by the wind, and at most.
 const DRIFTS: (f32, f32, f32) = (18.0, 5.0, 70.0);
+/// What the police hear of is everything that was done in so many seconds; and after so many nobody phones about it any more.
+const ONE_ACT: f64 = 2.1;
+const FORGOTTEN: f64 = 60.0;
 /// Two frames farther apart than this are no walk.
 const LEAP: f32 = 60.0;
 
@@ -113,6 +116,11 @@ pub struct Hunting {
     pub trail: Trail,
     pub baits: Vec<Bait>,
     calls: Vec<f64>,
+    /// When something was shot at that is not covered by the licence, and nobody has told the police yet: one too many of its kind,
+    /// or `None` for something protected.
+    offences: Vec<(f64, Option<Tag>)>,
+    /// Those too many that were fined, and the day. Nobody pays twice for the same animal.
+    fined: Vec<(Tag, u32)>,
     /// The hunter is there, and how long there has been no sign of them all the same.
     hunter: bool,
     gone: f32,
@@ -144,6 +152,8 @@ impl Hunting {
         self.tasks.send_off(told);
         (self.law, self.kit, self.records, self.tasks) = (kept.law, kept.kit, kept.records, kept.tasks);
         (self.trail, self.baits, self.fresh, self.missing) = (Trail::default(), Vec::new(), 3.0, [0.0; 2]);
+        self.offences.clear();
+        self.fined.clear();
     }
 
     pub fn licensed(&self, s: &See) -> bool {
@@ -219,6 +229,16 @@ impl Hunting {
         // To end what was begun by the rules is no new mistake.
         let begun = self.bag.wounded(kind, id, s.seconds);
         let verdict = if begun { Verdict::Fair } else { self.law.judge(kind, wanted, s.now(), s.seconds) };
+        let licensed = self.licensed(s);
+        let extra = place(kind).filter(|k| licensed && !begun && !wanted && self.law.left(*k) == 0).map(|k| (GAME[k].name, id));
+        if place(kind).is_none() || extra.is_some() {
+            // Each shot may be the one that somebody sees.
+            told.add(News::Crime(at));
+            if licensed {
+                self.offences.retain(|o| (0.0..FORGOTTEN).contains(&(s.seconds - o.0)));
+                self.offences.push((s.seconds, extra));
+            }
+        }
         match verdict {
             Verdict::Fair => self.bag.hit(kind, id, PROPER.contains(&s.held), s.seconds),
             Verdict::Known => {}
@@ -229,16 +249,42 @@ impl Hunting {
                 }
             }
             Verdict::OneTooMany => {
-                told.tell(format!("That is enough {} for one day.", plural(kind)));
-                fine(OVER, "One too many", s, told);
+                told.tell(format!("That is enough {} for one day. If anybody reports it, you pay a fine.", plural(kind)));
             }
-            Verdict::Protected { lost } => {
-                told.add(News::Crime(at));
-                if lost {
-                    told.tell(format!("Protected: no {}. Your licence is gone for three days.", plural(kind)));
-                    fine(FINE, "Shot at something protected", s, told);
+            Verdict::Protected { licensed } => {
+                if licensed {
+                    told.tell(format!("Protected: no {}. If anybody reports it, your licence is gone.", plural(kind)));
                 }
             }
+        }
+    }
+
+    /// The police know now what the player did when an act of theirs `began`.
+    pub fn reported(&mut self, began: f64, s: &See, told: &mut Told) {
+        // The police write it down a frame later than it was done.
+        let known = self.offences.iter().filter(|o| (-0.2..ONE_ACT).contains(&(o.0 - began)));
+        let known: Vec<_> = known.map(|o| o.1).collect();
+        if known.contains(&None) {
+            self.offences.retain(|o| o.1.is_some());
+            self.law.lose(s.now());
+            told.tell("You were reported for what you shot at. Your licence is gone for three days.");
+            fine(FINE, "Shot at something protected", s, told);
+        }
+        self.fined.retain(|f| f.1 == s.day);
+        for tag in known.into_iter().flatten() {
+            if self.fined.iter().any(|f| f.0 == tag) {
+                continue;
+            }
+            self.fined.push((tag, s.day));
+            told.tell(format!("You were reported for one {} too many. That costs a fine.", tag.0));
+            fine(OVER, "One too many", s, told);
+        }
+    }
+
+    /// The player was cuffed, and is somewhere else by now. To be told before [`Hunting::advance`], which looks where they are.
+    pub fn arrested(&mut self, told: &mut Told) {
+        if self.bag.seized(self.was, told) > 0 {
+            told.tell("The police keep the game you had with you.");
         }
     }
 
@@ -542,8 +588,8 @@ impl Hunting {
             self.missing[i] = if s.arms.is_some() && !s.has(id) { self.missing[i] + s.dt } else { 0.0 };
             if self.missing[i] > 6.0 {
                 self.kit.lent[i] = None;
-                told.tell("The lodge misses something it has lent you, and sends a bill.");
-                fine(new / 4, "Lost loan", s, told);
+                told.tell(format!("The lodge bills you for the {} you have lost.", crate::shop::name(i)));
+                fine(new, "Lost loan", s, told);
             } else if s.now() >= until {
                 if s.cash >= a_day {
                     self.kit.lent[i] = Some(if until + 1.0 > s.now() { until } else { s.now() } + 1.0);
@@ -592,9 +638,10 @@ impl Hunting {
     }
 }
 
-/// Nobody is fined into debt.
+/// Nobody is fined into debt, not even by two bills at once.
 fn fine(amount: i64, why: &'static str, s: &See, told: &mut Told) {
-    let amount = amount.min(s.cash.max(0));
+    let paid: i64 = told.0.iter().map(|n| if let News::Pay { amount, .. } = n { *amount } else { 0 }).sum();
+    let amount = amount.min((s.cash + paid).max(0));
     if amount > 0 {
         told.pay(-amount, why);
     }

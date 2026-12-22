@@ -174,6 +174,38 @@ fn a_save_brings_it_all_back_and_nonsense_is_a_new_game() {
 }
 
 #[test]
+fn the_licence_goes_when_the_police_hear_of_a_protected_animal() {
+    let mut app = game();
+    hunting(&mut app).law.until = 9.0;
+    app.update();
+    let began = app.world().resource::<Clock>().seconds;
+    quarry(&mut app, "pony", 1001, HUNTER);
+    run(&mut app, 2);
+    assert!(app.world().resource::<Heard>().paid == 0 && hunting(&mut app).law.licensed(8.0));
+    app.world_mut().write_message(Reported { began });
+    run(&mut app, 2);
+    assert!(app.world().resource::<Heard>().paid == -crate::law::FINE && !hunting(&mut app).law.licensed(8.0));
+}
+
+#[test]
+fn the_hospital_leaves_the_game_alone_and_the_police_do_not() {
+    let mut app = game();
+    hunting(&mut app).law.until = 9.0;
+    app.update();
+    let there = Vec3::new(0.0, 0.0, -870.0);
+    let player = me(&mut app);
+    app.world_mut().get_mut::<Body>(player).unwrap().at = there;
+    quarry(&mut app, "rabbit", 1001, there + Vec3::Z);
+    app.update();
+    for (arrested, left) in [(false, 1), (true, 0)] {
+        app.world_mut().write_message(Setback { arrested });
+        run(&mut app, 2);
+        assert_eq!(hunting(&mut app).bag.all.len(), left);
+    }
+    assert_eq!(app.world().resource::<Heard>().taken, [1001]);
+}
+
+#[test]
 fn a_seat_is_climbed_and_others_kills_are_not_ours() {
     let mut app = game();
     let player = me(&mut app);

@@ -61,6 +61,13 @@ pub struct Arrested {
     pub by: Entity,
 }
 
+/// The police have just learned of something the player did, by a call or from an officer: of the act that began then, by
+/// `Clock::seconds`. It is sent for small things as well, which give no star. **Hunting** takes the licence for it.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Learned {
+    pub began: f64,
+}
+
 /// This car drove over a spike strip: its tyres are flat. **Vehicles answer** with less grip and speed. Sent once for each car.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Spiked {

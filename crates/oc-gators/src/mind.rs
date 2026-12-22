@@ -77,8 +77,9 @@ pub struct Gator {
     /// Seconds since it began that.
     pub t: f32,
     pub home: Home,
-    /// Shots that hit it, and blows on the snout just now.
+    /// Shots that hit it, how long until they are healed, and blows on the snout just now.
     pub wounds: u8,
+    pub heals: f32,
     pub blows: u8,
     /// How far the mouth is open, 0 to 1.
     pub gape: f32,
@@ -132,6 +133,7 @@ impl Gator {
             t: luck.between(0.0, 30.0),
             home,
             wounds: 0,
+            heals: 0.0,
             blows: 0,
             gape: 0.0,
             show: 0.022 * length,
@@ -253,8 +255,11 @@ impl Gator {
     /// One step. Call [`Beast::keep`] before.
     pub fn step(&mut self, b: &Build, s: &Senses, luck: &mut Luck, told: &mut Told, dt: f32) {
         self.t += dt;
-        for v in [&mut self.rest, &mut self.words, &mut self.call] {
+        for v in [&mut self.rest, &mut self.words, &mut self.call, &mut self.heals] {
             *v = (*v - dt).max(0.0);
+        }
+        if self.heals == 0.0 {
+            self.wounds = 0;
         }
         let warm = s.warm();
         let here = self.here();

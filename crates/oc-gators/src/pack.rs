@@ -22,6 +22,8 @@ pub const STRAYS: u32 = 1900;
 const EMPTY: u32 = 3;
 /// They forget who they had before.
 const FORGETS: f32 = 90.0;
+/// So long after the last shot a wound is as good as new: sooner than the hunt forgets who made it (180 s).
+const HEALS: f32 = 170.0;
 pub const YOUNG: usize = 5;
 
 /// The shapes, made once.
@@ -102,6 +104,8 @@ pub struct Meal {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Struck {
     pub kind: Kind,
+    /// What the hunt calls it: a mother at her nest is protected, and no game.
+    pub name: &'static str,
     pub id: u32,
     pub length: f32,
     pub at: Vec3,
@@ -417,7 +421,8 @@ impl Pack {
         true
     }
 
-    /// A shot from here to there. Out of season, and for all that are protected, it is only a fright.
+    /// A shot from here to there. Out of season, and for all that are protected, it is only a fright; but one that was hit in the
+    /// season may be put out of its misery.
     pub fn shot(&mut self, from: Vec3, to: Vec3, open: impl Fn(&str) -> bool, day: u32, told: &mut Told) -> Option<Struck> {
         let hit = |g: &&mut Gator| {
             let long = lift(ahead(g.beast.yaw), 0.0) * g.length;
@@ -431,16 +436,17 @@ impl Pack {
             return None;
         }
         let defence = g.attacks() || g.part == Part::Stray;
-        let mut struck = Struck { kind: g.kind, id: g.id, length: g.length, at: g.beast.at, dead: false, defence };
+        let name = if g.part == Part::Mother { "mother alligator" } else { g.kind.name() };
+        let mut struck = Struck { kind: g.kind, name, id: g.id, length: g.length, at: g.beast.at, dead: false, defence };
         g.hisses(&mut self.luck, told);
         if g.part == Part::Landlord {
             if g.is_news() {
                 told.tell("THE LANDLORD TAKES NOTE OF THAT, AND OF YOU");
             }
             struck.defence = true;
-        } else if g.kind == Kind::Alligator && g.part == Part::Plain && !defence && open(g.kind.name()) {
+        } else if g.kind == Kind::Alligator && g.part == Part::Plain && !defence && (g.wounds > 0 || open(g.kind.name())) {
             let head = off_line(g.snout(), from, to) < 0.1 + 0.05 * g.length;
-            g.wounds += if head { 3 } else { 1 };
+            (g.wounds, g.heals) = (g.wounds + if head { 3 } else { 1 }, HEALS);
             struck.dead = g.wounds > (g.length / 1.3) as u8;
         }
         if g.does == Does::Holds {

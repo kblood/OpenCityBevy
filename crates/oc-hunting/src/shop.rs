@@ -43,7 +43,8 @@ pub struct Line {
     pub note: String,
 }
 
-fn name(i: usize) -> &'static str {
+/// What the lodge calls what it lends, by the place in [`LOANS`].
+pub fn name(i: usize) -> &'static str {
     ["crossbow", "scoped rifle"][i]
 }
 
@@ -79,7 +80,13 @@ impl Hunting {
             let lent = self.kit.lent[i].is_some();
             let what = name(i);
             if lent {
-                line(Row::GiveBack(i), &format!("Hand back the {what}"), format!("${a_day} a day"), false, "Today is paid.".into());
+                line(
+                    Row::GiveBack(i),
+                    &format!("Hand back the {what}"),
+                    format!("${a_day} a day"),
+                    false,
+                    format!("Today is paid. If you lose it, it costs you ${new}."),
+                );
                 continue;
             }
             if s.has(id) {
