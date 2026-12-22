@@ -548,9 +548,10 @@ fn move_boats(
     mut commands: Commands,
     mut runs: Local<Vec<Run>>,
     mut rings: ResMut<Rings>,
-    (mut crash, mut effect, mut notice, mut told): (
+    (mut crash, mut effect, mut sound, mut notice, mut told): (
         MessageWriter<Crash>,
         MessageWriter<Effect>,
+        MessageWriter<PlaySound>,
         MessageWriter<Notice>,
         MessageWriter<GotOut>,
     ),
@@ -631,6 +632,7 @@ fn move_boats(
                         told.write(GotOut { who, car: entity });
                     }
                     rings.add(r.boat.at, 5.0, clock.seconds);
+                    sound.write(PlaySound { name: "plunge".into(), at: Some(r.boat.at), volume: 1.0, pitch: 0.7 });
                     if mine {
                         notice.write(Notice { text: "THE BOAT IS GONE".into(), big: false });
                     }
@@ -763,7 +765,8 @@ fn swim(
         }
         for n in &news {
             match *n {
-                swim::News::Dived => splash(body.at, 0.5, &sea, clock.seconds, &mut effect, &mut rings),
+                // Small: the dive itself is heard anyway.
+                swim::News::Dived => splash(body.at, 0.4, &sea, clock.seconds, &mut effect, &mut rings),
                 swim::News::Surfaced(gasps) => {
                     rings.add(body.at, 1.0, clock.seconds);
                     if gasps {
@@ -933,21 +936,28 @@ fn blip(me: Me, boats: Query<(&Craft, &Vehicle)>, mut blips: ResMut<Blips>) {
     }
 }
 
+/// What is heard of a boat at this throttle and speed, in the words of the **sound** crate. The wash along the hull, blows
+/// against it and everything about swimmers are heard without being asked for.
+pub fn voice(model: &Model, pull: f32, speed: f32) -> Drone {
+    let along = (speed / 4.0).min(0.8);
+    let (sound, volume, pitch) = match model.drive {
+        Drive::Outboard => ("outboard", 0.45 + 0.45 * pull, 0.55 + 0.6 * pull),
+        Drive::Jet => ("jetski", 0.4 + 0.45 * pull, 0.56 + 0.72 * pull),
+        Drive::Airprop => ("airboat", 0.4 + 0.6 * pull, 0.66 + 0.54 * pull),
+        // The heavier the boat, the lower its engine.
+        Drive::Inboard => ("diesel", 0.6 + 0.4 * pull, (0.5 + 0.6 * pull) * (5600.0 / model.mass).powf(0.3)),
+        Drive::Sail => ("sail", along, 1.0),
+        Drive::Oars => ("oars", along, 1.0),
+    };
+    Drone { sound, volume, pitch }
+}
+
 fn drones(yard: Res<Yard>, boats: Query<(Entity, &Craft, &Vehicle, Option<&Drone>)>, mut commands: Commands) {
     for (entity, craft, vehicle, drone) in &boats {
         let m = &yard.0[craft.kind].model;
         let works = vehicle.seats[0].is_some() && craft.boat.flood < 0.75;
-        let pull = craft.boat.throttle.abs();
-        let (sound, volume, pitch) = match m.drive {
-            Drive::Outboard => ("bike_low", 0.45 + 0.45 * pull, 0.55 + 0.6 * pull),
-            Drive::Jet => ("bike_low", 0.4 + 0.45 * pull, 0.7 + 0.9 * pull),
-            Drive::Airprop => ("rotor", 0.4 + 0.6 * pull, 1.1 + 0.9 * pull),
-            Drive::Inboard => ("idle_b", 0.6 + 0.4 * pull, 0.5 + 0.6 * pull),
-            // Nothing but the water along the hull.
-            Drive::Sail | Drive::Oars => ("water", (craft.boat.speed().abs() / 4.0).min(0.8), 1.2),
-        };
         if works {
-            let new = Drone { sound, volume, pitch };
+            let new = voice(m, craft.boat.throttle.abs(), craft.boat.speed().abs());
             if drone != Some(&new) {
                 commands.entity(entity).try_insert(new);
             }

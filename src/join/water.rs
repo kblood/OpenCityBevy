@@ -286,7 +286,10 @@ fn veil(murk: Res<Murk>, mut veil: ResMut<Veil>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use oc_water::water::{MOLE, PONTOONS, QUAY, SEA};
+    use oc_water::{
+        plugin::voice,
+        water::{MOLE, PONTOONS, QUAY, SEA},
+    };
 
     fn world() -> World {
         let mut w = World::default();
@@ -324,6 +327,17 @@ mod tests {
         assert!((w.sweep(from, Vec3::NEG_X, 60.0, 0.0) - 20.0).abs() < 0.05);
         assert_eq!(w.sweep(from, Vec3::new(0.0, -0.05, 1.0).normalize(), 60.0, 0.0), 60.0);
         assert!(w.keep_wheels(Vec2::new(640.0, 200.0), 2.0).x < QUAY && w.keep_wheels(Vec2::new(640.0, -300.0), 2.0).x > QUAY + 20.0);
+    }
+
+    #[test]
+    fn every_boat_asks_for_a_loop_that_sound_keeps_as_it_is() {
+        let yard = Yard::read(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/boats"));
+        assert!(yard.0.len() >= 8);
+        for kind in yard.0.iter() {
+            let asked = voice(&kind.model, 1.0, 5.0);
+            assert!(oc_sound::table::sound(asked.sound).is_some_and(|s| s.looped), "{}: {}", kind.model.id, asked.sound);
+            assert_eq!(oc_sound::drive::voice(&kind.model.id, asked.sound), (asked.sound, 1.0), "{}", kind.model.id);
+        }
     }
 
     #[test]
