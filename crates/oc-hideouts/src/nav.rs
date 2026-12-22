@@ -26,6 +26,8 @@ pub enum Move {
     Walk,
     /// Jumps and drops, only for the player.
     Climb,
+    /// From one door to the other, only for the player as well.
+    Lift,
 }
 #[derive(Clone, Debug)]
 pub struct Node {
@@ -44,6 +46,8 @@ pub struct Nav {
     size: (i32, i32),
     cells: HashMap<(i32, i32), Vec<u32>>,
     grown: usize,
+    /// Which nodes hang together on foot, once all are there.
+    part: Vec<u32>,
 }
 
 impl Nav {
@@ -54,24 +58,35 @@ impl Nav {
             nodes: Vec::new(),
             corner,
             low: layout.at.y - 3.6,
-            high: layout.at.y + 7.0,
+            high: layout.top() + 7.0,
             size: (size.x + 1, size.y + 1),
             cells: HashMap::new(),
             grown: 0,
+            part: Vec::new(),
         };
         // The first that can be stood on: by the safe, or where a guard stands.
         let seeds = [layout.heart].into_iter().chain(layout.guards.iter().map(|g| g.stops[0].at));
         for at in seeds {
-            let c = nav.cell(at);
-            for (dx, dz) in (-2..=2).flat_map(|x| (-2..=2).map(move |z| (x, z))) {
-                let here = (c.0 + dx, c.1 + dz);
-                if let Some(p) = nav.stand(world, here, at.y + 0.3).filter(|p| (p.y - at.y).abs() < 0.4) {
-                    nav.node(here, p);
-                    return nav;
-                }
+            if nav.seed(world, at).is_some() {
+                break;
+            }
+        }
+        for lift in &layout.lifts {
+            if let [Some(a), Some(b)] = lift.ends.map(|end| nav.seed(world, end.1)) {
+                nav.nodes[a as usize].next.push((b, Move::Lift));
+                nav.nodes[b as usize].next.push((a, Move::Lift));
             }
         }
         nav
+    }
+
+    /// Begins a floor at the place to stand nearest to `at`.
+    fn seed(&mut self, world: &World, at: Vec3) -> Option<u32> {
+        let c = self.cell(at);
+        let around = (-2..=2).flat_map(|x| (-2..=2).map(move |z| (c.0 + x, c.1 + z)));
+        let all = around.filter_map(|here| Some((here, self.stand(world, here, at.y + 0.3).filter(|p| (p.y - at.y).abs() < 0.4)?)));
+        let (here, p) = all.min_by(|a, b| a.1.distance(at).total_cmp(&b.1.distance(at)))?;
+        Some(self.node(here, p))
     }
 
     fn cell(&self, p: Vec3) -> (i32, i32) {
@@ -134,7 +149,28 @@ impl Nav {
                 self.nodes[i].next.push((n, step));
             }
         }
+        if self.done() && self.part.len() < self.nodes.len() {
+            self.part = self.parts();
+        }
         self.done()
+    }
+
+    fn parts(&self) -> Vec<u32> {
+        let mut part: Vec<u32> = (0..self.nodes.len() as u32).collect();
+        fn root(part: &mut [u32], mut n: u32) -> u32 {
+            while part[n as usize] != n {
+                part[n as usize] = part[part[n as usize] as usize];
+                n = part[n as usize];
+            }
+            n
+        }
+        for (i, node) in self.nodes.iter().enumerate() {
+            for (m, _) in node.next.iter().filter(|m| m.1 == Move::Walk) {
+                let (a, b) = (root(&mut part, i as u32), root(&mut part, *m));
+                part[a as usize] = b;
+            }
+        }
+        (0..part.len() as u32).map(|n| root(&mut part, n)).collect()
     }
 
     pub fn nearest(&self, at: Vec3, within: f32) -> Option<u32> {
@@ -156,6 +192,10 @@ impl Nav {
     /// The way on foot, without jumps unless `climb`. The first point is near `from`.
     pub fn path(&self, world: &World, from: Vec3, to: Vec3, climb: bool) -> Option<Vec<Vec3>> {
         let (a, b) = (self.nearest(from, 2.0)?, self.nearest(to, 2.0)?);
+        if !climb && self.part.get(a as usize) != self.part.get(b as usize) {
+            // On another floor. No need to look everywhere for a way.
+            return None;
+        }
         let nodes = self.route(a, b, climb)?;
         let points: Vec<Vec3> = nodes.iter().map(|n| self.nodes[*n as usize].at).collect();
         if climb {
@@ -198,7 +238,7 @@ impl Nav {
                 continue;
             }
             for &(m, step) in &self.nodes[n as usize].next {
-                if step == Move::Climb && !climb {
+                if step != Move::Walk && !climb {
                     continue;
                 }
                 let more = cost + (self.nodes[n as usize].at.distance(self.nodes[m as usize].at) * 100.0) as u32 + 1;

@@ -15,6 +15,7 @@ use oc_city::collide::{Kind, Obb, World};
 use std::{
     cmp::Reverse,
     collections::{BinaryHeap, HashMap, HashSet},
+    rc::Rc,
     sync::OnceLock,
 };
 
@@ -52,7 +53,7 @@ struct Place {
 }
 /// Each place is worked out once.
 fn place(id: &str) -> &'static Place {
-    static ALL: [OnceLock<Place>; 7] = [const { OnceLock::new() }; 7];
+    static ALL: [OnceLock<Place>; 8] = [const { OnceLock::new() }; 8];
     let i = Layout::find(id).unwrap();
     ALL[i].get_or_init(|| {
         let (l, world) = (&LAYOUTS[i], world());
@@ -110,8 +111,8 @@ impl Play {
 }
 
 #[test]
-fn seven_places_for_three_groups_each_with_a_boss_a_safe_and_two_ways_in() {
-    assert_eq!(LAYOUTS.len(), 7);
+fn eight_places_for_three_groups_each_with_a_boss_a_safe_and_two_ways_in() {
+    assert_eq!(LAYOUTS.len(), 8);
     for (i, l) in LAYOUTS.iter().enumerate() {
         let loot = |w: What| l.loot.iter().filter(|x| x.what == w).count();
         assert_eq!((loot(What::Safe), l.guards.iter().filter(|g| g.boss).count()), (1, 1), "{}", l.id);
@@ -185,6 +186,14 @@ fn every_hideout_can_be_reached_and_left_and_nobody_gets_trapped() {
 }
 
 #[test]
+fn the_rooms_the_story_names_are_there() {
+    for (id, name) in [("depot", "cell"), ("sunray-motel", "cell"), ("sunray-motel", "transmitter"), ("sawgrass-tower", "last door")] {
+        let l = LAYOUTS.iter().find(|l| l.id == id).unwrap();
+        assert!(l.marks.iter().any(|m| m.0 == name), "{id}/{name}");
+    }
+}
+
+#[test]
 fn guards_can_walk_their_rounds_and_the_car_has_a_free_way() {
     for id in LAYOUTS.iter().map(|l| l.id) {
         let Place { l, nav, world } = place(id);
@@ -192,7 +201,8 @@ fn guards_can_walk_their_rounds_and_the_car_has_a_free_way() {
             for (a, b) in g.stops.iter().zip(g.stops.iter().cycle().skip(1)) {
                 assert!(nav.path(world, a.at, b.at, false).is_some(), "{id}: guard {i} from {} to {}", a.at - l.at, b.at - l.at);
             }
-            assert!(nav.path(world, g.stops[0].at, l.fuse, false).is_some() || l.at.y < 1.0 && g.stops[0].at.y > l.at.y + 2.0, "{id}: {i}");
+            let upstairs = (g.stops[0].at.y - l.fuse.y).abs() > 2.0;
+            assert!(nav.path(world, g.stops[0].at, l.fuse, false).is_some() || upstairs, "{id}: {i}");
         }
         for w in l.drive.windows(2) {
             let way = (w[1] - w[0]).normalize();
@@ -225,6 +235,7 @@ struct Sneak<'a> {
     rounds: &'a [Vec<(Vec3, f32)>],
     light: HashMap<u32, f32>,
     known: HashMap<(u32, u32), bool>,
+    far: HashMap<[u32; 3], Rc<Vec<u32>>>,
 }
 impl Sneak<'_> {
     fn prey(&mut self, n: u32) -> Prey {
@@ -250,14 +261,43 @@ impl Sneak<'_> {
     /// The first way through time and place on which nobody sees anything. It ends with `stay` half seconds at the goal.
     fn way(&mut self, start: (u32, u32), goal: Vec3, near: f32, stay: u32) -> Option<Vec<(u32, u32)>> {
         let (nodes, world) = (&self.p.nav.nodes, &self.p.world);
-        let far = |n: u32| (flat(nodes[n as usize].at - goal).length() * 2.0) as u32;
-        let mut open = BinaryHeap::from([Reverse((start.1 + far(start.0), start))]);
+        // Straight steps of half a metre at a crouch; climbing takes longer, and so does the lift.
+        let steps = |n: u32| {
+            let here = nodes[n as usize].at;
+            let near = move |m: &&(u32, Move)| m.1 == Move::Lift || flat(nodes[m.0 as usize].at - here).length() < 0.62;
+            nodes[n as usize].next.iter().filter(near).map(|&(m, how)| match how {
+                Move::Walk => (m, 1),
+                Move::Climb => (m, 2),
+                Move::Lift => (m, 4),
+            })
+        };
+        let there = |n: u32| {
+            let at = nodes[n as usize].at;
+            flat(at - goal).length() < near && (at.y - goal.y).abs() < 0.8 && in_hand(world, at, goal)
+        };
+        let far = self.far.entry(goal.to_array().map(f32::to_bits)).or_insert_with(|| {
+            // How long it takes from everywhere when nobody looks.
+            let mut before: Vec<Vec<(u32, u32)>> = vec![Vec::new(); nodes.len()];
+            (0..nodes.len() as u32).for_each(|n| steps(n).for_each(|(m, long)| before[m as usize].push((n, long))));
+            let mut far = vec![u32::MAX; nodes.len()];
+            let mut open: BinaryHeap<_> = (0..nodes.len() as u32).filter(|n| there(*n)).map(|n| Reverse((0, n))).collect();
+            while let Some(Reverse((t, n))) = open.pop() {
+                if t < far[n as usize] {
+                    far[n as usize] = t;
+                    open.extend(before[n as usize].iter().map(|(m, long)| Reverse((t + long, *m))));
+                }
+            }
+            Rc::new(far)
+        });
+        let far = far.clone();
+        if far[start.0 as usize] == u32::MAX {
+            return None;
+        }
+        let mut open = BinaryHeap::from([Reverse((start.1 + far[start.0 as usize], start))]);
         let mut came: HashMap<(u32, u32), (u32, u32)> = HashMap::from([(start, start)]);
         while let Some(Reverse((_, s))) = open.pop() {
             let (n, t) = s;
-            let at = nodes[n as usize].at;
-            let there = flat(at - goal).length() < near && (at.y - goal.y).abs() < 0.8 && in_hand(world, at, goal);
-            if there && (1..=stay).all(|k| self.unseen(n, t + k)) {
+            if far[n as usize] == 0 && (1..=stay).all(|k| self.unseen(n, t + k)) {
                 let mut way: Vec<_> = (1..=stay).rev().map(|k| (n, t + k)).collect();
                 let mut at = s;
                 while at != start {
@@ -268,15 +308,11 @@ impl Sneak<'_> {
                 way.reverse();
                 return Some(way);
             }
-            let here = nodes[n as usize].at;
-            // Straight steps of half a metre at a crouch; climbing takes longer.
-            let steps = nodes[n as usize].next.iter().filter(|m| flat(nodes[m.0 as usize].at - here).length() < 0.62);
-            let steps = steps.map(|&(m, how)| (m, if how == Move::Walk { 1 } else { 2 })).chain([(n, 1)]);
-            for (m, long) in steps {
+            for (m, long) in steps(n).chain([(n, 1)]) {
                 let next = (m, t + long);
-                if !came.contains_key(&next) && (1..=long).all(|k| self.unseen(m, t + k)) {
+                if far[m as usize] < u32::MAX && !came.contains_key(&next) && (1..=long).all(|k| self.unseen(m, t + k)) {
                     came.insert(next, s);
-                    open.push(Reverse((next.1 + far(m), next)));
+                    open.push(Reverse((next.1 + far[m as usize], next)));
                 }
             }
         }
@@ -288,8 +324,9 @@ impl Sneak<'_> {
 /// guards who think, look and listen.
 fn sneak(id: &str) {
     let p = place(id);
-    let rounds = rounds(id, 240);
-    let mut plan = Sneak { p, rounds: &rounds, light: HashMap::new(), known: HashMap::new() };
+    // The way from the roof of the tower to its street is long.
+    let rounds = rounds(id, if p.l.lifts.is_empty() { 240 } else { 400 });
+    let mut plan = Sneak { p, rounds: &rounds, light: HashMap::new(), known: HashMap::new(), far: HashMap::new() };
     let mut wrong = Vec::new();
     for (name, from) in &p.l.ways {
         let start = (p.nav.nearest(*from, 1.0).unwrap(), 0);
@@ -310,6 +347,8 @@ fn sneak(id: &str) {
         for pair in way.windows(2) {
             let (a, b) = (p.nav.nodes[pair[0].0 as usize].at, p.nav.nodes[pair[1].0 as usize].at);
             let ticks = (pair[1].1 - pair[0].1) * 5;
+            // Out of the lift, and a moment to look around.
+            let a = if flat(b - a).length() > 1.0 { b } else { a };
             for k in 1..=ticks {
                 let at = a.lerp(b, k as f32 / ticks as f32);
                 let speed = flat(b - a).length() / (ticks as f32 * DT);
@@ -357,6 +396,47 @@ fn unseen_through_the_show_home() {
 #[test]
 fn unseen_through_the_motel() {
     sneak("sunray-motel");
+}
+
+#[test]
+fn unseen_through_the_tower() {
+    sneak("sawgrass-tower");
+}
+
+#[test]
+fn the_tower_has_a_public_front_three_floors_and_room_for_a_helicopter() {
+    let Place { l, world, nav } = place("sawgrass-tower");
+    let mark = |name: &str| l.marks.iter().find(|m| m.0 == name).unwrap_or_else(|| panic!("{name}")).1;
+    assert!(!l.holds(mark("lobby"), 1.0) && l.holds(mark("lobby"), 3.0) && l.holds(mark("lobby lift"), 0.0), "anybody may ask at the desk");
+    let floors = ["lobby lift", "vault", "office"].map(|m| l.floor(mark(m).y));
+    assert!(floors[0] < floors[1] && floors[1] < floors[2] && floors[2] == l.floor(mark("helipad").y));
+    // Eleven metres square, flat and free to the sky.
+    let pad = mark("helipad");
+    let grid = (-11..=11).flat_map(|x| (-11..=11).map(move |z| Vec2::new(x as f32, z as f32) * 0.5));
+    for p in grid.map(|d| flat(pad) + d) {
+        assert!((world.ground(p, pad.y + 60.0, 0.0) - pad.y).abs() < 0.05, "something stands at {}", p - flat(pad));
+    }
+    // From floor to floor only the player goes by lift; the stairs to the roof are for everybody.
+    let to = |a: &str, b: &str| nav.path(world, mark(a), mark(b), false).is_some();
+    assert!(!to("lobby", "vault") && to("vault", "office") && to("office", "helipad"));
+}
+
+#[test]
+fn each_searches_his_own_floor() {
+    let mut play = Play::new("sawgrass-tower", 0);
+    let (l, home) = (play.p.l, play.squad.guards.iter().map(|g| g.at.y).collect::<Vec<_>>());
+    play.squad.raise(Some(l.heart), play.now, &mut play.news);
+    let mut walked = vec![0.0; home.len()];
+    for _ in 0..300 {
+        let was: Vec<Vec3> = play.squad.guards.iter().map(|g| g.at).collect();
+        play.step(None, false);
+        play.squad.guards.iter().zip(was).zip(&mut walked).for_each(|((g, was), w)| *w += g.at.distance(was));
+    }
+    assert!(walked.iter().all(|w| *w > 6.0), "{walked:?}");
+    assert!(
+        play.squad.guards.iter().zip(&home).all(|(g, y)| y - l.at.y > 50.0 || (g.at.y - y).abs() < 0.5),
+        "the lobby stays in the lobby"
+    );
 }
 
 // ---- eyes and ears ---------------------------------------------------------------------------------------------------------
