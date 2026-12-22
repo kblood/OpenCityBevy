@@ -4,7 +4,7 @@ use crate::{
     boat::{Boat, Model, Part, ahead, left},
     water::*,
 };
-use glam::{Vec2, Vec3};
+use glam::{Affine3A, Vec2, Vec3};
 use std::{collections::VecDeque, f32::consts::TAU};
 
 /// Vertex codes; `assets/water/water.wesl` has the same list.
@@ -23,6 +23,10 @@ pub const GLASS: u8 = 5;
 pub const BOARDS: u8 = 6;
 /// Shines by itself.
 pub const GLOW: u8 = 7;
+/// Sways in the water; `uv.y` metres above its root.
+pub const WEED: u8 = 8;
+/// A shaft of light under water; `uv.x` 0 to 1 across, `uv.y` 0 at the surface to 1 where it ends.
+pub const SHAFT: u8 = 9;
 
 #[derive(Clone, Debug, Default)]
 pub struct Shape {
@@ -93,6 +97,46 @@ impl Shape {
                 if level { Vec2::new(along, across) } else { Vec2::new(p.y, along) }
             });
             self.quad(f, uv, paint);
+        }
+    }
+
+    /// A tube of flat faces along y: at each height a round of `sides` corners with its two radii. `bump` makes a corner stick out.
+    pub fn tube(&mut self, sides: usize, rings: &[(f32, Vec2)], bump: impl Fn(usize, usize) -> f32, paint: Paint) {
+        let corner = |r: usize, k: usize| {
+            let (y, radii) = rings[r];
+            let q = radii * Vec2::from_angle((k % sides) as f32 / sides as f32 * TAU) * bump(r, k % sides);
+            Vec3::new(q.x, y, q.y)
+        };
+        let end = rings.len() - 1;
+        for k in 0..sides {
+            for r in 0..end {
+                self.quad([corner(r, k), corner(r, k + 1), corner(r + 1, k + 1), corner(r + 1, k)], [Vec2::ZERO; 4], paint);
+            }
+            for r in [0, end] {
+                let middle = Vec3::Y * rings[r].0;
+                self.quad([middle, corner(r, k), corner(r, k + 1), middle], [Vec2::ZERO; 4], paint);
+            }
+        }
+    }
+
+    /// A block whose top is smaller than its foot: x and z of both, from least to greatest.
+    pub fn taper(&mut self, (y0, foot): (f32, [f32; 4]), (y1, top): (f32, [f32; 4]), paint: Paint) {
+        let round = |y: f32, [x0, z0, x1, z1]: [f32; 4]| [(x0, z0), (x1, z0), (x1, z1), (x0, z1)].map(|(x, z)| Vec3::new(x, y, z));
+        let (a, b) = (round(y0, foot), round(y1, top));
+        for k in 0..4 {
+            let n = (k + 1) % 4;
+            self.quad([a[k], a[n], b[n], b[k]], [Vec2::ZERO; 4], paint);
+        }
+        self.quad(b, [Vec2::ZERO; 4], paint);
+    }
+
+    /// Moves what was drawn since the point `from`.
+    pub fn moved(&mut self, from: usize, by: Affine3A) {
+        for (at, normal) in self.at[from..].iter_mut().zip(&mut self.normal[from..]) {
+            *at = by.transform_point3(Vec3::from(*at)).to_array();
+            let n = Vec3::new(normal[0] as f32, normal[1] as f32, normal[2] as f32);
+            let n = (by.transform_vector3(n).normalize_or(Vec3::Y) * 127.0).round();
+            [normal[0], normal[1], normal[2]] = [n.x as i8, n.y as i8, n.z as i8];
         }
     }
 
@@ -188,14 +232,18 @@ pub fn land() -> Shape {
     let sea = |p: Vec2| p.x > EDGE || p.y > SOUTH;
     s.sheet(&xs, &zs, |p| if p.x < QUAY { HEM } else { bottom(p) }, sea, (SAND, BED));
     // The harbour's bed is mud and drops straight from the wall.
-    let xs = [QUAY + 0.01, EDGE - 1.0, EDGE + 0.01, 672.0, 688.0, 720.0, 780.0, 900.0, 1300.0];
+    let xs = [QUAY + 0.01, EDGE - 1.0, EDGE + 0.01, 672.0, 688.0, 720.0, 780.0, 900.0, HOLLOW.x - 78.0, HOLLOW.x + 78.0, 1300.0];
     let zs: Vec<f32> = [MOLE + 0.01]
         .into_iter()
         .chain(lines(MOLE + 10.0, MOLE + 40.0, 10.0))
         .chain(lines(-90.0, NORTH, 26.0))
         .chain([700.0, 850.0, 1040.0, 1800.0, 3700.0])
         .collect();
-    s.sheet(&xs, &zs, bottom, |p| p.x > EDGE || p.y < NORTH, (MUD, BED));
+    // The hollow is finer; its square lies on lines of the wide sheet, and the bed is even along its rim.
+    let hollow = |p: Vec2| (p - HOLLOW).abs().max_element() < 78.0;
+    s.sheet(&xs, &zs, bottom, |p| (p.x > EDGE || p.y < NORTH) && !hollow(p), (MUD, BED));
+    let fine = |c: f32| lines(c - 78.0, c + 78.0, 12.0).collect::<Vec<f32>>();
+    s.sheet(&fine(HOLLOW.x), &fine(HOLLOW.y), bottom, |_| true, (MUD, BED));
     let rings: Vec<f32> = lines(0.0, 0.2, 0.2).chain(lines(0.3, 1.0, 0.05)).chain([1.012]).collect();
     s.round(&rings, |p| if lake_ring(p) > 1.005 { HEM } else { bottom(p) }, (0x6d6a4c, BED));
     lakeside(&mut s);

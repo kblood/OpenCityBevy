@@ -16,10 +16,10 @@
   "start": [13.7, 180.0],
   "people": {
     "iona": { "name": "Iona", "seed": 4101, "at": [13.7, 183.0], "yaw": 3.1416, "does": "waits" },
-    "singer": { "name": "the guard", "seed": 5101, "at": [70.0, 148.0], "yaw": -1.5708, "does": "watches", "weapon": "pistol",
-      "round": [[48.0, 148.0], [112.0, 148.0]], "from": 2 },
-    "counting": { "name": "Iona", "seed": 4101, "at": [93.0, 151.0], "yaw": 3.1416, "does": "waits", "from": 5 },
-    "first": { "name": "the first guard", "seed": 5101, "at": [58.0, 146.0], "yaw": 1.5708, "does": "attacks", "weapon": "pistol", "from": 6 },
+    "singer": { "name": "the guard", "seed": 5101, "at": [90.0, 145.5], "yaw": 3.1416, "does": "watches", "weapon": "pistol",
+      "round": [[116.0, 137.4], [90.0, 145.5]], "from": 2 },
+    "counting": { "name": "Iona", "seed": 4101, "at": [90.1, 152.0], "yaw": 3.1416, "does": "waits", "from": 5 },
+    "first": { "name": "the first guard", "seed": 5101, "at": [66.0, 137.4], "yaw": 1.5708, "does": "attacks", "weapon": "pistol", "from": 6 },
     "second": { "name": "the second guard", "seed": 5102, "at": [122.0, 122.2], "yaw": -1.5708, "does": "attacks", "weapon": "pistol", "from": 6 },
     "third": { "name": "the third guard", "seed": 5103, "at": [48.0, 122.2], "yaw": 1.5708, "does": "attacks", "weapon": "shotgun", "from": 6 },
     "waiting": { "name": "Iona", "seed": 4101, "at": [295.6, 474.0], "yaw": 3.1416, "does": "waits", "from": 14 }
@@ -44,10 +44,10 @@
       "text": "Park the cleaners' van in the High Street, near the bank.",
       "says": ["Iona: Slowly. We're two people with a bucket.", "Remy: We're one person with a bucket.", "Iona: I'm the management."] },
     { "goal": "take", "when": "office-supplies/quiet", "thing": "the loan files", "at": [89.5, 151.6], "seconds": 14.0, "radius": 2.4,
-      "watchers": ["singer"], "text": "Empty the vault behind the counter while the guard sings at the other end.",
+      "watchers": ["singer"], "text": "Empty the vault behind the counter while the guard sings at the corner.",
       "says": [
-        "Iona: Wait until he turns his back and starts the first verse.",
-        "Iona: Then you have fourteen seconds. I'll count aloud. It calms me."
+        "Iona: He walks out to the corner and starts the first verse. Go in behind his back.",
+        "Iona: The vault takes fourteen seconds. I'll count aloud. It calms me."
       ] },
     { "goal": "go", "when": "office-supplies/quiet", "to": [285.0, 420.0], "radius": 12.0, "car": "van", "stars": 4, "stars_again": 4,
       "text": "Get back to the van and drive to the yard.",

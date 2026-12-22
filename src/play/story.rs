@@ -42,7 +42,8 @@ pub(super) struct Told {
 impl Told {
     /// Tells of every step: how long it took, and what was left of its time.
     pub fn watch(&mut self, tale: &mut Tale, goal: &Goal, now: f64) {
-        for s in tale.says.read() {
+        // Only these are shown however late they are.
+        for s in tale.says.read().filter(|s| s.kind == Spoken::Mission) {
             let seconds = if s.seconds > 0.0 { s.seconds } else { oc_missions::run::line_seconds(&s.text) };
             let wait = (self.read_by - now).max(0.0);
             if wait > 6.0 {

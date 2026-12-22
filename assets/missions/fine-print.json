@@ -19,9 +19,9 @@
     "fairweather": { "name": "Lucian Fairweather", "seed": 4803, "at": "hideout/sawgrass-tower/office", "yaw": -1.5708, "does": "waits" },
     "tess": { "name": "Tess", "seed": 4501, "at": "hideout/sawgrass-tower/last door", "yaw": 1.5708, "does": "waits" },
     "friend": { "name": "Tess", "seed": 4501, "at": [100.5, 151.0], "yaw": 3.1416, "does": "waits", "from": 6 },
-    "odo": { "name": "Odo", "seed": 4701, "at": [104.0, 146.0], "yaw": 3.1416, "does": "waits", "from": 6 },
-    "neri": { "name": "Neri", "seed": 4201, "at": [109.5, 144.0], "yaw": 3.1416, "does": "waits", "from": 6 },
-    "pax": { "name": "Pax", "seed": 4401, "at": [93.0, 150.0], "yaw": 1.5708, "does": "waits", "from": 6 },
+    "odo": { "name": "Odo", "seed": 4701, "at": [97.0, 146.6], "yaw": 0.0, "does": "waits", "from": 6 },
+    "neri": { "name": "Neri", "seed": 4201, "at": [96.7, 143.0], "yaw": 1.5708, "does": "waits", "from": 6 },
+    "pax": { "name": "Pax", "seed": 4401, "at": [104.8, 145.2], "yaw": 0.0, "does": "waits", "from": 6 },
     "captain": { "name": "the captain", "seed": 5603, "at": "hideout/sawgrass-tower/lift hall", "yaw": 3.1416, "does": "waits", "from": 9 },
     "collector": { "name": "the young collector", "seed": 5604, "at": "hideout/sawgrass-tower/lobby", "yaw": 0.0, "does": "waits", "from": 9 }
   },
