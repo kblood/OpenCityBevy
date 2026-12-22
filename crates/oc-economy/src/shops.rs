@@ -149,8 +149,8 @@ pub const SHOPS: [Shop; 26] = [
     shop("stall-grill", "Smoke & Salt", Kind::Grill, [608.1, 148.0], [610.0, 148.0]),
     shop("stall-ices", "Quay Ices", Kind::Kiosk, [608.1, 172.0], [610.0, 172.0]),
     shop("stall-bakery", "Early Crust", Kind::Bakery, [40.0, 71.9], [40.0, 70.0]),
-    shop("stall-greens", "Saturday Greens", Kind::Greens, [70.0, 45.9], [70.0, 44.0]),
-    shop("stall-market", "Market Griddle", Kind::Grill, [82.0, 45.9], [82.0, 44.0]),
+    shop("stall-greens", "Saturday Greens", Kind::Greens, [80.0, 45.9], [80.0, 44.0]),
+    shop("stall-market", "Market Griddle", Kind::Grill, [90.0, 45.9], [90.0, 44.0]),
     shop("stall-fair", "Sugar Reel", Kind::Kiosk, [566.0, -111.1], [566.0, -113.0]),
     shop("stall-club", "The Tin Gull", Kind::Bar, [566.1, -31.0], [568.0, -31.0]),
 ];

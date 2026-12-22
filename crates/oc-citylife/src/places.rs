@@ -175,17 +175,18 @@ pub const STALLS: [Stall; 8] = [
     stall("stall-grill", [608.1, 148.0], [610.0, 148.0], 0xc8503a),
     stall("stall-ices", [608.1, 172.0], [610.0, 172.0], 0xe89ab0),
     stall("stall-bakery", [40.0, 71.9], [40.0, 70.0], 0xd8a24a),
-    stall("stall-greens", [70.0, 45.9], [70.0, 44.0], 0x5a9a4a),
-    stall("stall-market", [82.0, 45.9], [82.0, 44.0], 0xc8503a),
+    stall("stall-greens", [80.0, 45.9], [80.0, 44.0], 0x5a9a4a),
+    stall("stall-market", [90.0, 45.9], [90.0, 44.0], 0xc8503a),
     stall("stall-fair", [566.0, -111.1], [566.0, -113.0], 0xd860a0),
     stall("stall-club", [566.1, -31.0], [568.0, -31.0], 0x30303a),
 ];
-/// Stalls where there is only something to look at, by the middle of whoever stands in them; all face south.
+/// Stalls where there is only something to look at, by the middle of whoever stands in them; all face south. The market has the
+/// Plaza between the mini golf and the basketball court, and north of the arcade.
 pub const MARKET: [(Vec2, u32); 4] = [
-    (Vec2::new(64.0, 44.0), 0x4a78b8),
-    (Vec2::new(76.0, 44.0), 0xe0c050),
-    (Vec2::new(88.0, 44.0), 0x9a5ab0),
-    (Vec2::new(94.0, 44.0), 0x4aa890),
+    (Vec2::new(75.0, 44.0), 0x4a78b8),
+    (Vec2::new(85.0, 44.0), 0xe0c050),
+    (Vec2::new(95.0, 44.0), 0x9a5ab0),
+    (Vec2::new(100.0, 44.0), 0x4aa890),
 ];
 pub const BOOTHS: [(Vec2, u32); 2] = [(Vec2::new(560.0, -113.0), 0x4a78b8), (Vec2::new(572.0, -113.0), 0xe0c050)];
 
@@ -231,8 +232,8 @@ pub const CLUB_UP: f32 = 0.1;
 pub fn roofed(p: Vec2) -> bool {
     p.cmpge(CLUB.0 - 0.6).all() && p.cmple(CLUB.1 + 0.6).all()
 }
-/// The stage of the concert.
-pub const STAGE: (Vec2, Vec2) = (Vec2::new(104.0, 22.0), Vec2::new(124.0, 32.0));
+/// The stage of the concert. The listeners stand where the market is on another day.
+pub const STAGE: (Vec2, Vec2) = (Vec2::new(78.0, 22.0), Vec2::new(98.0, 32.0));
 pub const STAGE_UP: f32 = 0.9;
 /// Boxes on the way: the stack, and where they are put down.
 pub const DELIVERY: (Vec2, Vec2) = (Vec2::new(80.0, 95.5), Vec2::new(75.5, 98.0));
@@ -314,7 +315,7 @@ fn beach() -> Venue {
         spot(672.0, -240.0, EAST, Does::Swim).wears(Wear::Light),
         spot(645.5, -170.0, NORTH, Does::Jog { to: Vec2::new(645.5, -300.0) }).wears(Wear::Light),
         spot(674.0, -262.0, EAST, Does::Swim).wears(Wear::Light),
-        spot(655.0, -228.0, SOUTH, Does::Wade { to: Vec2::new(656.5, -190.0) }).wears(Wear::Light),
+        spot(655.0, -284.0, SOUTH, Does::Wade { to: Vec2::new(656.5, -250.0) }).wears(Wear::Light),
         spot(647.5, -296.0, SOUTH, Does::Jog { to: Vec2::new(647.5, -174.0) }).wears(Wear::Light),
         spot(671.0, -190.0, EAST, Does::Swim).wears(Wear::Light),
         spot(620.6, -201.0, WEST, Does::Talk).wears(Wear::Light),
@@ -537,28 +538,28 @@ fn market() -> Venue {
     let buyer = |x: f32, does: Does| spot(x, 46.0, NORTH, does);
     Venue {
         id: "market",
-        middle: Vec2::new(79.0, 48.0),
+        middle: Vec2::new(87.5, 48.0),
         reach: 22.0,
         when: When::new(Only(SATURDAY), 8.0, 15.0),
         roof: false,
         town: true,
-        gate: Vec2::new(79.0, 62.0),
+        gate: Vec2::new(95.0, 61.0),
         spots: vec![
             seller(0),
             seller(1),
             seller(2),
             seller(3),
-            buyer(64.3, Does::Stand),
-            buyer(87.5, Does::Talk),
-            buyer(76.4, Does::Stand),
-            spot(79.0, 55.0, SOUTH, Does::Guitar),
-            buyer(93.8, Does::Film),
-            spot(72.0, 52.0, EAST, Does::Talk),
-            spot(73.1, 52.0, WEST, Does::Talk),
-            buyer(88.7, Does::Stand),
-            spot(78.0, 57.2, NORTH, Does::Stand),
-            spot(80.3, 57.5, NORTH, Does::Film),
-            buyer(63.2, Does::Talk),
+            buyer(75.3, Does::Stand),
+            buyer(94.5, Does::Talk),
+            buyer(85.4, Does::Stand),
+            spot(92.0, 55.0, SOUTH, Does::Guitar),
+            buyer(99.8, Does::Film),
+            spot(80.0, 52.0, EAST, Does::Talk),
+            spot(81.1, 52.0, WEST, Does::Talk),
+            buyer(95.7, Does::Stand),
+            spot(91.0, 57.2, NORTH, Does::Stand),
+            spot(93.3, 57.5, NORTH, Does::Film),
+            buyer(74.2, Does::Talk),
         ],
         lit: Lit::Open,
         bulbs: Vec::new(),
@@ -572,35 +573,35 @@ fn market() -> Venue {
 fn concert() -> Venue {
     let band = |x: f32, z: f32, does: Does| spot(x, z, SOUTH, does).stays(STAGE_UP);
     let mut spots = vec![
-        band(114.0, 30.4, Does::Sing),
-        band(114.0, 25.6, Does::Drum).stays(STAGE_UP + 0.3),
-        band(110.0, 29.2, Does::Strum),
-        band(118.0, 29.0, Does::Strum),
+        band(88.0, 30.4, Does::Sing),
+        band(88.0, 25.6, Does::Drum).stays(STAGE_UP + 0.3),
+        band(84.0, 29.2, Does::Strum),
+        band(92.0, 29.0, Does::Strum),
     ];
     for i in 0..14 {
         let (row, seat) = (i / 5, i % 5);
         // The rows stand in the gaps of those before them.
-        let at = Vec2::new(109.6 + seat as f32 * 2.1 + (row % 2) as f32 * 1.0, 35.6 + row as f32 * 1.9);
+        let at = Vec2::new(83.6 + seat as f32 * 2.1 + (row % 2) as f32 * 1.0, 35.6 + row as f32 * 1.9);
         let does = [Does::Cheer, Does::Dance, Does::Film, Does::Cheer][(i * 7 + row) % 4];
-        spots.push(spot(at.x, at.y, towards(at, Vec2::new(114.0, 27.0)), does));
+        spots.push(spot(at.x, at.y, towards(at, Vec2::new(88.0, 27.0)), does));
     }
     Venue {
         id: "concert",
-        middle: Vec2::new(114.0, 32.0),
-        reach: 18.0,
+        middle: Vec2::new(88.0, 32.0),
+        reach: 20.0,
         when: When::new(Only(FRIDAY), 19.0, 23.0),
         roof: false,
         town: true,
-        gate: Vec2::new(114.0, 49.0),
+        gate: Vec2::new(96.0, 50.0),
         spots,
         lit: Lit::Open,
         bulbs: vec![
-            bulb(108.0, 30.0, 4.8, 12.0, 0xff7a4a),
-            bulb(114.0, 28.0, 4.8, 12.0, 0xfff0d0),
-            bulb(120.0, 30.0, 4.8, 12.0, 0x5a8aff),
-            bulb(114.0, 37.0, 4.0, 12.0, 0xc080ff),
+            bulb(82.0, 30.0, 4.8, 12.0, 0xff7a4a),
+            bulb(88.0, 28.0, 4.8, 12.0, 0xfff0d0),
+            bulb(94.0, 30.0, 4.8, 12.0, 0x5a8aff),
+            bulb(88.0, 37.0, 4.0, 12.0, 0xc080ff),
         ],
-        music: Some(("band", 1.0, Vec2::new(114.0, 29.0))),
+        music: Some(("band", 1.0, Vec2::new(88.0, 29.0))),
         set: Some("stage"),
         event: Some(Event {
             name: "Open-air concert",
@@ -665,15 +666,15 @@ fn work() -> Vec<Venue> {
             14.0,
             When::new(Every, 5.0, 7.5),
             Vec2::new(605.0, 250.0),
-            vec![sweep(608.6, 240.0, Vec2::new(608.6, 262.0)), sweep(610.4, 260.0, Vec2::new(610.4, 241.0))],
+            vec![sweep(608.6, 240.0, Vec2::new(608.6, 254.0)), sweep(610.4, 260.0, Vec2::new(610.4, 241.0))],
         ),
         plain(
             "plaza-sweepers",
-            Vec2::new(44.0, 51.0),
-            18.0,
+            Vec2::new(87.5, 51.0),
+            15.0,
             When::new(Every, 5.0, 7.5),
-            Vec2::new(28.0, 56.0),
-            vec![sweep(30.0, 49.0, Vec2::new(57.0, 49.0)), sweep(56.0, 54.0, Vec2::new(31.0, 54.0))],
+            Vec2::new(95.0, 61.0),
+            vec![sweep(75.0, 49.0, Vec2::new(100.0, 49.0)), sweep(99.0, 54.0, Vec2::new(76.0, 54.0))],
         ),
         Venue {
             bulbs: vec![bulb(40.0, 71.0, 2.3, 10.0, WARM)],

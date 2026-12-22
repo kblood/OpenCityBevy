@@ -10,8 +10,9 @@ use crate::{
 use glam::{Quat, Vec2, Vec3};
 use oc_city::collide::{Kind, Obb, World};
 
-/// Where missions, jobs and hideouts need their room, and the landing pad.
-const TAKEN: [(f32, f32); 32] = [
+/// Where missions, jobs and hideouts need their room, and the landing pad. At the end the owners of the boats that come loose, the
+/// place off the beach where one is brought back to, and those who fish from the mole.
+const TAKEN: [(f32, f32); 38] = [
     (540.0, -13.7),
     (605.0, 30.0),
     (608.0, 47.0),
@@ -44,6 +45,22 @@ const TAKEN: [(f32, f32); 32] = [
     (69.0, -432.0),
     (75.0, -432.0),
     (227.7, 137.6),
+    (606.0, 78.0),
+    (606.0, 258.0),
+    (604.0, -215.0),
+    (656.0, -216.0),
+    (624.0, -152.2),
+    (637.0, -152.2),
+];
+/// Ground on which others have built, from corner to corner, x before z: it is theirs at every hour.
+const BUILT: [(&str, [f32; 4]); 7] = [
+    ("the mini golf", [30.0, 24.0, 71.5, 60.0]),
+    ("its desk", [49.0, 62.5, 53.0, 67.6]),
+    ("the arcade", [79.6, 57.1, 88.4, 63.0]),
+    ("the basketball court", [103.6, 36.0, 120.4, 51.2]),
+    ("the range", [57.0, 186.0, 83.0, 220.0]),
+    ("the fish stall", [606.0, 74.2, 610.9, 77.8]),
+    ("the hanging tram", [-600.0, -3.2, 612.0, 3.2]),
 ];
 
 fn solids(set: &shapes::Set) -> impl Iterator<Item = Obb> {
@@ -52,6 +69,14 @@ fn solids(set: &shapes::Set) -> impl Iterator<Item = Obb> {
 /// All that we build, everything set up at once, on flat ground.
 fn world() -> World {
     World::from_boxes(shapes::sets(&|_| 0.0).iter().flat_map(solids).collect())
+}
+/// What stands there while this place is open: the market is never up beside the concert.
+fn beside(v: &Venue) -> World {
+    let hours = (0..14 * 48u32).map(|t| (t / 48, (t % 48) as f32 / 2.0));
+    let hours: Vec<(u32, f32)> = hours.filter(|(day, hour)| v.when.open(*day, *hour)).collect();
+    let all = venues();
+    let up = |key: &str| all.iter().any(|o| o.set == Some(key) && hours.iter().any(|(day, hour)| o.when.open(*day, *hour)));
+    World::from_boxes(shapes::sets(&|_| 0.0).iter().filter(|s| s.always || up(s.key)).flat_map(solids).collect())
 }
 
 #[test]
@@ -160,6 +185,28 @@ fn the_volleyball_clears_the_net_and_meets_the_hands() {
 }
 
 #[test]
+fn nobody_stands_in_the_rim_or_in_a_cabin() {
+    let aside = |p: Vec3, angle: f32| wheel::aside(p, 0.34, 1.76, angle);
+    let gate = Vec3::new(0.0, wheel::PLATFORM, wheel::GATE.y - wheel::FOOT.y);
+    let mut pushed = 0;
+    for angle in (0..160).map(|i| i as f32 * 0.0393) {
+        assert_eq!(aside(gate, angle), None, "whoever waits on the platform is left alone");
+        for (x, z) in (-24..=24).flat_map(|x| (-8..=8).map(move |z| (x as f32 * 0.4, z as f32 * 0.2))) {
+            // On the ground, on the platform, and in a jump.
+            for up in [0.0, wheel::PLATFORM, 1.1] {
+                let Some(out) = aside(Vec3::new(x, up, z), angle) else { continue };
+                pushed += 1;
+                assert!(out.y == up && out.distance(Vec3::new(x, up, z)) < 1.45, "{x} {up} {z} to {out}");
+                // Pushed along by a cabin, a jumper may come under the rim: that takes one step more.
+                let out = aside(out, angle).unwrap_or(out);
+                assert!(aside(out, angle).is_none_or(|p| p.distance(out) < 1e-3), "{out} is still in it");
+            }
+        }
+    }
+    assert!(pushed > 1000, "{pushed}");
+}
+
+#[test]
 fn the_wheel_brings_everybody_to_the_platform() {
     let gate = Vec3::new(0.0, wheel::PLATFORM, 0.0);
     assert!(wheel::floor(0, 0.0).distance(gate) < 0.1);
@@ -214,6 +261,32 @@ fn everybody_has_a_spot_of_their_own_within_the_place() {
     }
 }
 
+/// Where somebody stands, and all places between there and the other end of their way.
+fn on_the_way(s: &Spot) -> impl Iterator<Item = Vec2> {
+    let to = s.does.to().unwrap_or(s.at);
+    (0..=100).map(move |i| s.at.lerp(to, i as f32 / 100.0))
+}
+
+#[test]
+fn nothing_stands_on_the_ground_of_others() {
+    let on = |p: Vec2, reach: f32| {
+        let on = |[a, b, c, d]: [f32; 4]| p.x > a - reach && p.y > b - reach && p.x < c + reach && p.y < d + reach;
+        BUILT.iter().find(|b| on(b.1)).map(|b| b.0)
+    };
+    for v in venues() {
+        assert_eq!(on(v.gate, 0.4), None, "gate of {}", v.id);
+        for (i, s) in v.spots.iter().enumerate() {
+            let on = on_the_way(s).chain(s.by.into_iter().flatten()).find_map(|p| on(p, 0.4));
+            assert_eq!(on, None, "{} spot {i}", v.id);
+        }
+    }
+    for set in shapes::sets(&|_| 0.0) {
+        for p in set.parts.iter().filter(|p| p.solid) {
+            assert_eq!(on(Vec2::new(p.at.x, p.at.z), p.size.x.max(p.size.z) / 2.0), None, "{} at {}", set.key, p.at);
+        }
+    }
+}
+
 #[test]
 fn nothing_stands_on_the_places_of_missions_and_hideouts() {
     let taken = TAKEN.map(Vec2::from);
@@ -221,7 +294,7 @@ fn nothing_stands_on_the_places_of_missions_and_hideouts() {
     for v in venues() {
         assert!(free(v.gate, 0.0), "gate of {}", v.id);
         for (i, s) in v.spots.iter().enumerate() {
-            assert!(free(s.at, 0.0) && s.does.to().is_none_or(|to| free(to, 0.0)), "{} spot {i}", v.id);
+            assert!(on_the_way(s).all(|p| free(p, 0.0)), "{} spot {i}", v.id);
         }
     }
     for set in shapes::sets(&|_| 0.0) {
@@ -263,32 +336,32 @@ fn whoever_stands_or_walks_there_has_room() {
     }
 }
 
-/// Everybody's way in from the gate and out again, as their minds walk it, with everything set up.
+/// Everybody's way in from the gate and out again, as their minds walk it, with everything set up that can be there then.
 #[test]
 fn everybody_finds_the_way_in_and_out() {
-    let world = world();
-    let slide = |p: Vec2| world.slide(p, 0.28, 0.35, 1.7).0;
-    // Where somebody ends who does not get through.
-    let walk = |from: Vec2, way: &[(Vec2, f32)]| {
-        let (mut p, mut side) = (slide(from), 0.0);
-        for (to, near) in way {
-            let mut left = (p.distance(*to) / 1.35 * 2.0 + 10.0) / 0.2;
-            while p.distance(*to) > *near {
-                let want = (*to - p).normalize();
-                let look = LOOK.min(p.distance(*to));
-                let found = steer(want, &mut side, |w| clear(&world, Vec3::new(p.x, 0.0, p.y), w, look));
-                let way = if found == Vec2::ZERO { want } else { found };
-                (0..4).for_each(|_| p = slide(p + way * 1.35 * 0.05));
-                left -= 1.0;
-                if left < 0.0 {
-                    return Err((*to, p));
-                }
-            }
-        }
-        Ok(())
-    };
     let mut stuck = Vec::new();
     for v in venues() {
+        let world = beside(&v);
+        let slide = |p: Vec2| world.slide(p, 0.28, 0.35, 1.7).0;
+        // Where somebody ends who does not get through.
+        let walk = |from: Vec2, way: &[(Vec2, f32)]| {
+            let (mut p, mut side) = (slide(from), 0.0);
+            for (to, near) in way {
+                let mut left = (p.distance(*to) / 1.35 * 2.0 + 10.0) / 0.2;
+                while p.distance(*to) > *near {
+                    let want = (*to - p).normalize();
+                    let look = LOOK.min(p.distance(*to));
+                    let found = steer(want, &mut side, |w| clear(&world, Vec3::new(p.x, 0.0, p.y), w, look));
+                    let way = if found == Vec2::ZERO { want } else { found };
+                    (0..4).for_each(|_| p = slide(p + way * 1.35 * 0.05));
+                    left -= 1.0;
+                    if left < 0.0 {
+                        return Err((*to, p));
+                    }
+                }
+            }
+            Ok(())
+        };
         for (i, s) in v.spots.iter().enumerate().filter(|(_, s)| !matches!(s.does, Does::Cabin(_))) {
             assert_eq!(s.by.iter().take_while(|p| p.is_some()).count(), s.legs());
             assert!(s.by.iter().flatten().all(|p| slide(*p).distance(*p) < 0.05), "{} spot {i} goes through something", v.id);

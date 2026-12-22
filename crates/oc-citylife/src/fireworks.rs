@@ -4,7 +4,7 @@ use crate::hours::share;
 use glam::{Vec2, Vec3};
 
 /// The rack, out on the mole and away from everybody.
-pub const RACK: Vec2 = Vec2::new(634.0, -150.0);
+pub const RACK: Vec2 = Vec2::new(630.5, -150.0);
 /// Seconds between two shells.
 pub const EVERY: f32 = 0.9;
 /// Seconds a shell climbs.

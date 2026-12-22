@@ -39,6 +39,8 @@ pub(crate) struct Guest {
     way: Vec2,
     side: f32,
     looked: f64,
+    /// When it was last asked whether anybody would see them vanish.
+    glanced: f64,
     progress: Progress,
     /// So many of the places on the way in, [`Spot::by`], are behind them.
     legs: usize,
@@ -64,6 +66,7 @@ impl Guest {
             way: Vec2::ZERO,
             side: 0.0,
             looked: 0.0,
+            glanced: 0.0,
             progress: Progress::default(),
             legs: 0,
             held: false,
@@ -102,6 +105,15 @@ impl Guest {
             self.start(State::Fleeing, when);
         }
         self.danger = danger;
+    }
+
+    /// Whether to look again who sees them: that goes through half the city, and now and then is enough.
+    pub fn glances(&mut self, now: f64) -> bool {
+        let again = !(0.0..0.4).contains(&(now - self.glanced));
+        if again {
+            self.glanced = now;
+        }
+        again
     }
 
     /// Sweeps now, or walks on to the next heap.
@@ -211,7 +223,7 @@ pub(super) fn minds(
                 body.velocity = Vec3::ZERO;
                 *motion = Motion::Free;
                 g.held = false;
-            } else if g.state != State::There && body.at.distance(player) > 100.0 && eye.misses(&town.solids, body.at) {
+            } else if g.state != State::There && body.at.distance(player) > 100.0 && g.glances(now) && eye.misses(&town.solids, body.at) {
                 out.commands.entity(e).try_despawn();
             }
             continue;
@@ -342,8 +354,8 @@ pub(super) fn minds(
                     }
                     continue;
                 }
-                let hidden = body.at.distance(player) > 12.0 && eye.misses(&town.solids, body.at);
-                if hidden && now - g.since > if fled { 8.0 } else { 2.0 } {
+                let waited = now - g.since > if fled { 8.0 } else { 2.0 };
+                if waited && body.at.distance(player) > 12.0 && g.glances(now) && eye.misses(&town.solids, body.at) {
                     out.commands.entity(e).try_despawn();
                     continue;
                 }

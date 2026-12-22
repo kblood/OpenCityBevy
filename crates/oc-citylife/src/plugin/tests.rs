@@ -240,6 +240,30 @@ fn the_player_rides_the_wheel_and_gets_off_where_they_got_on() {
 }
 
 #[test]
+fn the_cabins_do_not_go_through_the_player() {
+    let mut g = Game::new(wheel::FOOT, 0, 16.0);
+    let foot = Vec3::new(wheel::FOOT.x, 0.0, wheel::FOOT.y);
+    let mut pushed = 0;
+    for _ in 0..800 {
+        // Somebody who wants to stand right under the hub.
+        g.walk_to(wheel::FOOT);
+        g.app.update();
+        let at = g.at(g.me) - foot;
+        let angle = g.app.world().resource::<ride::Wheel>().angle;
+        assert!(wheel::aside(at, 0.34, 1.76, angle).is_none_or(|p| p.distance(at) < 1e-3), "{at} at {angle}");
+        pushed += (at.length() > 0.1) as usize;
+    }
+    assert!((60..500).contains(&pushed), "{pushed}");
+}
+
+#[test]
+fn whoever_leaves_looks_round_only_now_and_then() {
+    let mut g = Guest::new(0, 0, 1, State::Going, 10.0, false);
+    let looks = (0..100).filter(|i| g.glances(10.0 + *i as f64 * 0.05)).count();
+    assert!((10..=13).contains(&looks), "{looks}");
+}
+
+#[test]
 fn the_key_does_only_what_the_prompt_says() {
     let mut g = Game::new(wheel::GATE, 0, 16.0);
     g.run(2.0);
@@ -290,10 +314,10 @@ fn passers_by_stop_at_the_market_and_walk_on_afterwards() {
 #[test]
 fn the_market_is_not_set_up_round_the_player_or_a_car() {
     // Where a counter will stand, on Saturday morning.
-    let mut g = Game::new(Vec2::new(64.0, 45.0), 5, 10.0);
+    let mut g = Game::new(Vec2::new(75.0, 45.0), 5, 10.0);
     g.run(1.0);
     assert!(!g.up("market"));
-    let body = Body { at: Vec3::new(88.0, 0.0, 45.0), ..default() };
+    let body = Body { at: Vec3::new(90.0, 0.0, 45.0), ..default() };
     let car = g.app.world_mut().spawn((body, Vehicle::default())).id();
     g.walk_to(Vec2::new(79.0, -60.0));
     g.run(1.0);
