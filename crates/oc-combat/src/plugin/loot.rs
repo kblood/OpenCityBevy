@@ -185,20 +185,15 @@ pub fn save(
         let mut arms = Arms::default();
         for (weapon, rounds) in s.weapons.iter().filter_map(|(id, n)| find(id).map(|w: &'static Weapon| (w, *n))) {
             arms.give(weapon, rounds);
-            if rounds == 0
-                && let Some(gun) = weapon.gun()
-            {
-                // An empty gun is saved as an empty gun, not as the full one a new weapon would be.
-                arms.draw(Some(weapon.id), 0.0);
-                if let Some(c) = arms.held_mut() {
-                    c.rounds = crate::weapons::Rounds::new(gun, 0);
-                }
-            }
         }
         for (id, on) in &s.parts {
             for (part, _) in parts::PARTS.iter().filter(|(part, _)| on.has(*part)) {
                 arms.fit(id, *part);
             }
+        }
+        // After the parts: a larger magazine has room for more. And an empty gun stays empty, where a new one would be full.
+        for (id, rounds) in &s.weapons {
+            arms.load(id, *rounds);
         }
         arms.draw(s.held.as_deref(), clock.seconds - 5.0);
         p.fight.arms = arms;

@@ -525,3 +525,27 @@ fn a_silencer_is_fitted_once_and_heard() {
     let heard = s.watch(0.3, |a: &Alarm| (a.kind, a.reach));
     assert!(heard.contains(&(AlarmKind::Gunshot, reach)) && reach < 25.0, "{heard:?}");
 }
+
+#[test]
+fn a_save_keeps_every_round_of_a_larger_magazine_and_an_empty_gun_empty() {
+    let mut s = Street::new(vec![]);
+    s.arm("shotgun", 0);
+    s.app.world_mut().get_mut::<Combatant>(s.player).unwrap().arms.load("shotgun", 0);
+    s.arm("pistol", 0);
+    s.send(GiveWeapon { who: s.player, weapon: "magazine".into(), rounds: 0 });
+    s.run(0.04);
+    s.arm("pistol", 500);
+    let rounds = |s: &Street, id: &str| {
+        let arms = &s.app.world().get::<Combatant>(s.player).unwrap().arms;
+        arms.all().iter().find(|c| c.weapon.id == id).map(|c| c.rounds.loaded + c.rounds.spare)
+    };
+    let had = rounds(&s, "pistol").unwrap();
+    assert!(had > 120, "more than a plain pistol has room for: {had}");
+    s.send(Saving);
+    s.run(0.04);
+    s.app.world_mut().get_mut::<Combatant>(s.player).unwrap().arms.clear();
+    s.send(Restored);
+    s.run(0.04);
+    assert_eq!((rounds(&s, "pistol"), rounds(&s, "shotgun")), (Some(had), Some(0)));
+    assert_eq!((s.held().weapon.as_str(), s.held().loaded), ("pistol", 24));
+}

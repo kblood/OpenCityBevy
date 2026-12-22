@@ -443,6 +443,15 @@ impl Arms {
         self.held().filter(lacks).or_else(|| self.carried.iter().find(lacks)).map(|c| c.weapon)
     }
 
+    /// Exactly so many rounds for a gun that is carried, as many of them loaded as go in with the parts that are on it.
+    pub fn load(&mut self, id: &str, rounds: u32) {
+        if let Some(c) = self.carried.iter_mut().find(|c| c.weapon.id == id)
+            && let Some(gun) = c.gun()
+        {
+            c.rounds = Rounds::new(gun, rounds);
+        }
+    }
+
     /// Puts a part on a gun that is carried. False when it does not fit, or is on already.
     pub fn fit(&mut self, id: &str, part: Part) -> bool {
         let Some(c) = self.carried.iter_mut().find(|c| c.weapon.id == id) else { return false };
