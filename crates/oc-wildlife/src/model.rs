@@ -11,13 +11,23 @@ use glam::{Vec2, Vec3, Vec3A};
 pub const JOINTS: usize = 14;
 /// The material's code for what shines by itself.
 const GLOW: u8 = 13;
+/// A face that is no farther out of another bar than this is hidden by it.
+const SNUG: f32 = 3e-4;
 
 /// Four corners in the order that looks outward. As small as a line of the processor's cache: thousands are read in each frame.
 #[derive(Clone, Copy, Debug)]
 pub struct Face {
     pub corners: [Vec3; 4],
     pub normal: Vec3,
+    /// Of an animal only the first number counts: which colour of its [`Paint`].
     pub colour: [u8; 4],
+}
+
+/// The colours of a coat by their marks; the one after the last is the last one, shining.
+pub type Paint = [[u8; 4]; MARKS + 1];
+pub fn paint(kind: Kind, coat: usize) -> Paint {
+    let hex = table(kind).1[coat % 4];
+    std::array::from_fn(|i| if i == MARKS { colour(hex[MARKS - 1], GLOW) } else { colour(hex[i], 0) })
 }
 
 /// What hangs stiffly on one joint. Its places are seen from the joint.
@@ -246,37 +256,99 @@ fn frame(f: &Four) -> Frame {
     Frame { hip: f.top, back: f.hind.1, belly, middle: (belly + top) / 2.0, top, wide, graze: neck, bow }
 }
 
+/// Whether a face lies in another bar of the same joint. Face to face neither is seen, side by side in one plane both are.
+fn hides(bar: &[Face], face: &Face) -> bool {
+    bar.len() == 6
+        && bar.iter().all(|side| {
+            let out = if side.normal.dot(face.normal) < 0.5 { SNUG } else { -SNUG };
+            face.corners.iter().all(|c| (*c - side.corners[0]).dot(side.normal) < out)
+        })
+}
+/// What can be seen from somewhere of the bars on one joint: where one goes on in the next, both have an end inside.
+fn outside(bars: &[Vec<Face>]) -> Vec<Face> {
+    let mut seen = Vec::new();
+    for (i, bar) in bars.iter().enumerate() {
+        for face in bar {
+            if !bars.iter().enumerate().any(|(k, other)| k != i && hides(other, face)) {
+                seen.push(*face);
+            }
+        }
+    }
+    seen
+}
+
 impl Model {
-    pub fn new(kind: Kind, coat: u8) -> Model {
-        let (shape, coats) = table(kind);
-        let paint = &coats[usize::from(coat % 4)];
-        let (bones, near, far, ball, frame) = match shape {
-            Table::Four(f) => (bones_of(f), four(f, coat.is_multiple_of(4)), four_far(f), f.ball, frame(f)),
+    pub fn new(kind: Kind, antlers: bool) -> Model {
+        let (bones, near, far, ball, frame) = match table(kind).0 {
+            Table::Four(f) => (bones_of(f), four(f, antlers), four_far(f), f.ball, frame(f)),
             Table::Bars { bones, bars, frame } => (bones.to_vec(), bars.to_vec(), bars.to_vec(), &[][..], frame),
         };
         let bones: Vec<(usize, Vec3A)> = bones.iter().map(|(p, at)| (usize::from(*p), Vec3A::from(*at))).collect();
         let build = |bars: &[Bar]| {
-            let mut parts: Vec<Part> = Vec::new();
+            // By joint, each bar by itself first.
+            let mut parts: Vec<(usize, Vec<Vec<Face>>)> = Vec::new();
             for Bar(joint, a, half_a, b, half_b, marks) in bars {
                 let sides: &[f32] = if a[0] + b[0] > 0.004 { &[1.0, -1.0] } else { &[1.0] };
                 for side in sides {
                     let joint = usize::from(if *side < 0.0 { twin(kind, *joint) } else { *joint });
-                    let found = parts.iter().position(|p| p.joint == joint).unwrap_or_else(|| {
-                        parts.push(Part { joint, faces: Vec::new() });
+                    let found = parts.iter().position(|p| p.0 == joint).unwrap_or_else(|| {
+                        parts.push((joint, Vec::new()));
                         parts.len() - 1
                     });
                     let place = |p: &[f32; 3]| Vec3::new(p[0] * side, p[1], p[2]) - Vec3::from(bones[joint].1);
-                    // The mark after the last one is the last colour, shining.
-                    let colours = marks.map(|i| {
-                        let i = usize::from(i);
-                        if i == MARKS { colour(paint[MARKS - 1], GLOW) } else { colour(paint[i], 0) }
-                    });
-                    parts[found].bar(place(a), Vec2::from(*half_a), place(b), Vec2::from(*half_b), colours);
+                    let mut bar = Part::default();
+                    bar.bar(place(a), Vec2::from(*half_a), place(b), Vec2::from(*half_b), marks.map(|i| [i, 0, 0, 0]));
+                    if kind.rig() == Rig::Insect && half_a[1].max(half_b[1]) < 0.002 {
+                        // Of a wing only the upper and the lower side: nobody sees an edge of two millimetres.
+                        bar.faces = vec![bar.faces[2], bar.faces[3]];
+                    }
+                    parts[found].1.push(bar.faces);
                 }
             }
-            parts
+            parts.into_iter().map(|(joint, bars)| Part { joint, faces: outside(&bars) }).collect::<Vec<_>>()
         };
         let ball = build(ball).pop();
         Model { near: build(&near), far: build(&far), ball, bones, frame }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bars(all: &[(f32, f32, f32)]) -> Vec<Vec<Face>> {
+        let one = |(from, to, half): &(f32, f32, f32)| {
+            let mut p = Part::default();
+            p.bar(Vec3::Z * *from, Vec2::splat(*half), Vec3::Z * *to, Vec2::splat(*half), [[0; 4]; 3]);
+            p.faces
+        };
+        all.iter().map(one).collect()
+    }
+
+    #[test]
+    fn only_faces_inside_another_bar_are_left_out() {
+        let left = |all: &[(f32, f32, f32)]| outside(&bars(all)).len();
+        assert_eq!(left(&[(0.0, 1.0, 0.1), (3.0, 4.0, 0.1)]), 12, "far from each other");
+        assert_eq!(left(&[(0.0, 1.0, 0.1), (1.0, 2.0, 0.1)]), 10, "end to end");
+        assert_eq!(left(&[(0.0, 1.0, 0.1), (1.0, 2.0, 0.2)]), 11, "the thicker one's end is seen round the other");
+        assert_eq!(left(&[(0.0, 1.0, 0.1), (0.5, 2.0, 0.1)]), 10, "one in the other, with their sides in one plane");
+        assert_eq!(left(&[(0.0, 1.0, 0.1), (0.0, 1.0, 0.1)]), 12, "the same twice");
+        assert_eq!(left(&[(0.0, 1.0, 0.1), (0.2, 0.8, 0.05)]), 6, "all of one in the other");
+    }
+
+    #[test]
+    fn a_coat_changes_only_the_colours_and_only_a_stag_has_antlers() {
+        for kind in Kind::ALL {
+            let many = |antlers: bool| Model::new(kind, antlers).near.iter().map(|p| p.faces.len()).sum::<usize>();
+            assert_eq!(many(true) > many(false), kind == Kind::Deer, "{}", kind.name());
+            assert!((8..260).contains(&many(true)), "{} has {} faces", kind.name(), many(true));
+            for part in &Model::new(kind, true).near {
+                assert!(part.faces.iter().all(|f| usize::from(f.colour[0]) <= MARKS), "{}", kind.name());
+            }
+        }
+        let paints = [0, 1].map(|coat| paint(Kind::Deer, coat));
+        assert!(paints[0] != paints[1] && paint(Kind::Deer, 4) == paints[0]);
+        let last = paint(Kind::Firefly, 0);
+        assert_eq!((last[MARKS][3], last[MARKS - 1][3], &last[MARKS][..3]), (GLOW, 0, &last[MARKS - 1][..3]));
     }
 }
