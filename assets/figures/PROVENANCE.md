@@ -2,7 +2,7 @@
 
 - `poses.json`: key poses of guard, punches, kick, takedown, dodge, swings, block and getting up. Reworked for the low-poly
   figures from our own `com.gamesystems.melee` (GameSystems, MIT), with more poses of our own (phone, cuffs, cower, reload and
-  others). Climbing out of the water (`climb-out`), carrying (`bear`), dragging (`haul`), filming
+  others). Climbing out of the water (`climb-out`), carrying (`bear`), dragging (`haul`), putting (`putt`), filming
   (`film`, `film-one`), `umbrella` and `guitar` are our own. No motion capture and nothing from outside.
 - Swimming, climbing a ladder, rowing, steering, shooting out of a car, eating, playing the strings and jogging have no keys: they
   are computed.

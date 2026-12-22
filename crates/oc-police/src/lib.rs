@@ -46,8 +46,11 @@ pub fn right(yaw: f32) -> Vec2 {
 pub fn yaw_of(way: Vec2) -> f32 {
     way.x.atan2(way.y)
 }
-/// Out at sea or in the park's lake.
+/// Out at sea, in the park's lake or in a deep channel of the wetland.
 pub fn over_water(p: Vec2) -> bool {
+    if let Some(wet) = oc_city::outland::wet(p) {
+        return wet;
+    }
     let (middle, half) = oc_city::collide::LAKE;
     p.x > oc_city::collide::QUAY || ((p - middle) / half).length() < 1.0
 }

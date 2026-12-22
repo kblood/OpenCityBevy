@@ -1,6 +1,7 @@
 //! Bays on the ground, and what "he parked here" means.
 
 use glam::{Quat, Vec2, Vec3};
+use oc_city::outland;
 
 /// Slower than this for [`REST`] seconds counts as parked.
 const STILL: f32 = 1.2;
@@ -67,8 +68,15 @@ impl Visit {
     }
 }
 
-/// The part of the city a point lies in.
+/// The part of the city a point lies in, or of the land outside it.
 pub fn district(p: Vec2) -> &'static str {
+    if outland::marsh(p) {
+        return "Heron Flats";
+    }
+    if p.x > outland::MARSH.1.x {
+        let ashore = outland::ISLES.iter().zip(["Gannet Light", "Merrow Key", "Rust Bank"]).find(|(i, _)| i.inland(p) > -20.0);
+        return ashore.map_or("The bay", |(_, name)| name);
+    }
     match (p.x >= 0.0, p.y >= 0.0) {
         (true, true) if p.y > 506.0 => "Lakeside",
         (true, true) => "Downtown",

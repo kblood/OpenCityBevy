@@ -119,6 +119,15 @@ fn another_systems_menu_gets_menu_keys_and_is_drawn() {
 }
 
 #[test]
+fn a_menu_that_wants_an_answer_offers_no_way_back() {
+    let hint = |owner: &str| {
+        let menu = Menu { owner: owner.into(), ..Default::default() };
+        their_sheet(&menu, None, &MenuPicture::default(), &Mirror::default(), &Bindings::default(), Side::Pad).hint
+    };
+    assert_eq!((hint("shop").as_str(), hint(Menu::MUST_CHOOSE).as_str()), ("A: choose  B: back", "A: choose"));
+}
+
+#[test]
 fn spoken_lines_keep_their_kind() {
     let mut app = app();
     let say = |app: &mut App, who: &str, kind| {
@@ -229,6 +238,158 @@ fn others_may_set_the_marker() {
     app.world_mut().write_message(SetMarker(None));
     app.update();
     assert_eq!(app.world().resource::<Hud>().gps.marker, None);
+}
+
+/// Presses and lets go of a pad's button.
+fn tap(app: &mut App, pad: Entity, button: GamepadButton) {
+    app.world_mut().get_mut::<Gamepad>(pad).unwrap().digital_mut().press(button);
+    app.update();
+    let mut there = app.world_mut().get_mut::<Gamepad>(pad).unwrap();
+    there.digital_mut().clear();
+    there.digital_mut().release(button);
+    app.update();
+    app.world_mut().get_mut::<Gamepad>(pad).unwrap().digital_mut().clear();
+}
+
+#[test]
+fn a_pad_alone_works_the_map() {
+    let mut app = app();
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    let blip = |x: f32, icon| Blip { at: Vec3::new(x, 0.0, 0.0), icon, far: false };
+    let blips = [("shop".to_owned(), blip(20.0, BlipIcon::Shop)), ("bus".to_owned(), blip(-20.0, BlipIcon::Bus))];
+    app.insert_resource(Blips(blips.into_iter().collect()));
+    let map = |app: &App| {
+        let Screen::Map(map) = screen(app) else { panic!("no map") };
+        (map.marks.iter().map(|m| m.icon).collect::<Vec<_>>(), map.focus, map.hint.clone())
+    };
+    tap(&mut app, pad, GamepadButton::Select);
+    let (marks, focus, hint) = map(&app);
+    assert_eq!((marks.len(), focus), (2, None));
+    assert!(hint.starts_with("A: mark  Y: list"), "{hint}");
+    tap(&mut app, pad, GamepadButton::North);
+    tap(&mut app, pad, GamepadButton::South);
+    assert_eq!((map(&app).0, map(&app).1), (vec![Icon::Bus], Some(0)), "shops are the first of the list");
+    assert_eq!(app.world().resource::<Settings>().hidden, ["Shop"]);
+    for (button, hidden) in
+        [(GamepadButton::DPadLeft, 1), (GamepadButton::DPadRight, 0), (GamepadButton::DPadRight, 0), (GamepadButton::DPadLeft, 1)]
+    {
+        tap(&mut app, pad, button);
+        assert_eq!(app.world().resource::<Settings>().hidden.len(), hidden, "left hides, right shows: {button:?}");
+    }
+    tap(&mut app, pad, GamepadButton::East);
+    assert_eq!(map(&app).1, None, "back on the map");
+    tap(&mut app, pad, GamepadButton::South);
+    assert!(app.world().resource::<Hud>().gps.marker.is_some_and(|m| m.length() < 3.0), "marked under the cross");
+    tap(&mut app, pad, GamepadButton::East);
+    assert!(matches!(screen(&app), Screen::Play(_)));
+    assert_eq!(app.world().resource::<Pressed>().focus, Focus::Game);
+}
+
+#[test]
+fn a_stick_rests_in_its_dead_zone_and_a_lost_pad_pauses() {
+    let mut app = app();
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    let push = |app: &mut App, y: f32| {
+        app.world_mut().get_mut::<Gamepad>(pad).unwrap().analog_mut().set(GamepadInput::Axis(GamepadAxis::LeftStickY), y);
+        app.update();
+        app.world().resource::<Pressed>().step.y
+    };
+    assert_eq!(push(&mut app, 0.12), 0.0);
+    let half = push(&mut app, 0.555);
+    assert!((half - 0.5).abs() < 0.01, "{half}");
+    assert_eq!(push(&mut app, 0.97), 1.0);
+    app.world_mut().despawn(pad);
+    app.update();
+    let Screen::Sheet(sheet) = screen(&app) else { panic!("no pause menu") };
+    assert!(sheet.title == "Paused" && sheet.note.contains("gamepad is gone"), "{sheet:?}");
+    assert_eq!((app.world().resource::<Pressed>().focus, app.world().resource::<OnPad>().0), (Focus::Paused, false));
+}
+
+#[test]
+fn in_the_air_the_keys_fly() {
+    let mut app = app();
+    let player = app.world_mut().query_filtered::<Entity, With<Player>>().single(app.world()).unwrap();
+    app.world_mut().entity_mut(player).insert(Seated { car: player, seat: 0 });
+    app.world_mut().resource_mut::<Flight>().0 = Some(Instruments::default());
+    press(&mut app, KeyCode::Space);
+    press(&mut app, KeyCode::KeyE);
+    let p = app.world().resource::<Pressed>();
+    assert_eq!((p.fly, p.just.len(), p.is(Action::Jump)), (Vec2::ONE, 0, false));
+    press(&mut app, KeyCode::KeyR);
+    assert_eq!(app.world().resource::<Pressed>().just, [Action::Interact], "a talk can be skipped up there too");
+    app.world_mut().resource_mut::<Flight>().0 = None;
+    app.update();
+    let p = app.world().resource::<Pressed>();
+    assert!(p.fly == Vec2::ZERO && p.is(Action::Handbrake), "in a car the same key is the handbrake");
+}
+
+#[test]
+fn a_trigger_held_since_the_map_gives_no_gas() {
+    let mut app = app();
+    let player = app.world_mut().query_filtered::<Entity, With<Player>>().single(app.world()).unwrap();
+    app.world_mut().entity_mut(player).insert(Seated { car: player, seat: 0 });
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    let pull = |app: &mut App, depth: f32| {
+        let trigger = GamepadButton::RightTrigger2;
+        let mut there = app.world_mut().get_mut::<Gamepad>(pad).unwrap();
+        there.analog_mut().set(GamepadInput::Button(trigger), depth);
+        if depth > 0.7 {
+            there.digital_mut().press(trigger)
+        } else {
+            there.digital_mut().release(trigger)
+        }
+        app.update();
+        app.world_mut().get_mut::<Gamepad>(pad).unwrap().digital_mut().clear();
+        app.world().resource::<Pressed>().step.y
+    };
+    assert_eq!(pull(&mut app, 0.4), 0.4, "a light touch counts");
+    pull(&mut app, 0.0);
+    tap(&mut app, pad, GamepadButton::Select);
+    pull(&mut app, 0.9);
+    tap(&mut app, pad, GamepadButton::East);
+    assert!(matches!(screen(&app), Screen::Play(_)));
+    assert_eq!(pull(&mut app, 0.9), 0.0, "it was for the map");
+    pull(&mut app, 0.0);
+    assert_eq!(pull(&mut app, 0.9), 0.9);
+    // Together with another button it is something else.
+    pull(&mut app, 0.0);
+    app.world_mut().resource_mut::<Bindings>().set("horn", Side::Pad, Chord::parse("Pad.LB+Pad.RT").unwrap());
+    app.world_mut().get_mut::<Gamepad>(pad).unwrap().digital_mut().press(GamepadButton::LeftTrigger);
+    assert_eq!(pull(&mut app, 0.9), 0.0);
+    assert!(app.world().resource::<Pressed>().now(Action::Horn));
+}
+
+#[test]
+fn only_the_last_station_is_told() {
+    let mut app = app();
+    let mut told = Vec::new();
+    for station in ["Harbour", "Hill", "Night"] {
+        *app.world_mut().resource_mut::<OnAir>() = OnAir { station: station.into(), title: "Song".into() };
+        app.update();
+    }
+    for _ in 0..80 {
+        let Screen::Play(shown) = screen(&app) else { panic!("not playing") };
+        if !shown.notice.text.is_empty() && told.last() != Some(&shown.notice.text) {
+            told.push(shown.notice.text.clone());
+        }
+        app.update();
+    }
+    assert_eq!(told, ["Night - Song"]);
+}
+
+#[test]
+fn notices_and_hints_name_the_players_keys() {
+    let mut app = app();
+    app.world_mut().write_message(Hint { id: "fair".into(), title: "The fair".into(), text: "{interact} buys a ride.".into() });
+    app.world_mut().write_message(Notice { text: "{enter} gets you out".into(), big: false, answer: true });
+    app.update();
+    let Screen::Play(shown) = screen(&app) else { panic!("not playing") };
+    assert_eq!(shown.notice.text, "F gets you out");
+    for _ in 0..70 {
+        app.update();
+    }
+    let Screen::Play(shown) = screen(&app) else { panic!("not playing") };
+    assert_eq!((shown.tip.title.as_str(), shown.tip.text.as_str(), shown.tip.hint.as_str()), ("The fair", "E buys a ride.", "Bksp: hide"));
 }
 
 #[test]

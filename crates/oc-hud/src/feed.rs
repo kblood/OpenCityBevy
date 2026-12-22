@@ -1,6 +1,9 @@
 //! What waits its turn on the screen: notices, spoken lines and the change in cash. Also the repeat of a held menu key.
 
-use crate::view::{LineShown, Money, NoticeShown, dollars};
+use crate::{
+    canvas::wrap,
+    view::{LineShown, Money, NoticeShown, dollars},
+};
 use std::{cmp::Ordering, collections::VecDeque};
 
 const SMALL: f32 = 3.0;
@@ -41,8 +44,12 @@ pub struct Feed {
     notices: VecDeque<NoticeShown>,
     /// How long the first notice and the first line have been up.
     notice_for: f32,
+    /// Answers put up since the last step.
+    answers: usize,
     lines: VecDeque<Line>,
     line_for: f32,
+    /// How wide a spoken line can be in the present picture, in dots, and of how many rows.
+    room: Option<(i32, usize)>,
     cash: Option<i64>,
     change: i64,
     change_left: f32,
@@ -71,16 +78,39 @@ impl Feed {
         }
     }
 
-    /// Takes the place of the notice that is up; those that wait stay in line.
+    /// Takes the place of the notice that is up; those that wait stay in line. Several of one moment follow each other.
     pub fn answer(&mut self, text: &str, big: bool) {
         let text = text.trim();
-        if text.is_empty() {
+        let up = self.answers.min(self.notices.len());
+        if text.is_empty() || self.notices.iter().take(up).any(|n| n.text == text) {
             return;
         }
-        self.notices.pop_front();
+        if up == 0 {
+            // A big one that nobody can have read yet comes again after a small one.
+            if let Some(old) = self.notices.pop_front().filter(|n| n.big && !big && self.notice_for < BUSY) {
+                self.notices.push_front(old);
+            }
+            self.notice_for = 0.0;
+        }
         self.notices.retain(|n| n.text != text);
-        self.notices.push_front(NoticeShown { text: text.into(), big });
-        self.notice_for = 0.0;
+        self.notices.insert(up, NoticeShown { text: text.into(), big });
+        self.notices.truncate(WAITING);
+        self.answers = up + 1;
+    }
+
+    /// Takes back what is not true any more.
+    pub fn forget(&mut self, text: &str) {
+        if let Some(i) = self.notices.iter().position(|n| n.text == text.trim()) {
+            self.notices.remove(i);
+            if i == 0 {
+                self.notice_for = 0.0;
+            }
+        }
+    }
+
+    /// Where spoken lines are shown: they come in parts that fit there.
+    pub fn room(&mut self, wide: i32, rows: usize) {
+        self.room = Some((wide, rows));
     }
 
     /// Mission lines go before warnings, warnings before the street, and equals in the order they came.
@@ -91,7 +121,7 @@ impl Feed {
         }
         // Without a length of its own a line stays as long as it takes to read.
         let seconds = if seconds > 0.0 { seconds } else { reading(text) };
-        let line = Line { who: who.into(), parts: parts(text), seconds, rank, waited: 0.0 };
+        let line = Line { who: who.into(), parts: fitting(who, text, self.room), seconds, rank, waited: 0.0 };
         // Only the last order of somebody counts, or a shouting policeman would fall ever further behind.
         if rank == Rank::Warning
             && let Some(old) = self.lines.iter_mut().skip(1).find(|l| l.rank == rank && l.who == line.who)
@@ -112,6 +142,7 @@ impl Feed {
 
     /// Time that passes while a menu hides the lines: nobody wants to read afterwards what the street said meanwhile.
     pub fn hidden(&mut self, dt: f32) {
+        self.answers = 0;
         self.lines.iter_mut().for_each(|l| l.waited += dt);
         let keep = |l: &Line| l.rank == Rank::Mission || l.waited <= LATE;
         if !self.lines.front().is_some_and(keep) {
@@ -128,6 +159,7 @@ impl Feed {
     }
 
     pub fn step(&mut self, dt: f32) {
+        self.answers = 0;
         if let Some(first) = self.notices.front() {
             self.notice_for += dt;
             let most = if first.big { BIG } else { SMALL };
@@ -186,19 +218,27 @@ fn reading(text: &str) -> f32 {
     1.5 + text.chars().count() as f32 * 0.055
 }
 
-/// Parts of about the same length, each at most [`LONG`] characters unless one word is longer. A part ends with a sentence where
+/// Parts that all fit with the speaker's name before them: shorter ones where the picture is small.
+fn fitting(who: &str, text: &str, room: Option<(i32, usize)>) -> Vec<String> {
+    let Some((wide, rows)) = room else { return parts(text, LONG) };
+    let name = if who.is_empty() { String::new() } else { format!("{who}: ") };
+    let fits = |p: &Vec<String>| p.iter().all(|p| wrap(&format!("{name}{p}"), wide).len() <= rows);
+    [LONG, 76, 68, 60, 52].into_iter().map(|long| parts(text, long)).find(fits).unwrap_or_else(|| parts(text, 44))
+}
+
+/// Parts of about the same length, each at most `long` characters unless one word is longer. A part ends with a sentence where
 /// one ends near its end.
-fn parts(text: &str) -> Vec<String> {
+fn parts(text: &str, long: usize) -> Vec<String> {
     let mut left = text.chars().count();
     let mut out = vec![String::new()];
-    let mut want = left.div_ceil(left.div_ceil(LONG).max(1));
+    let mut want = left.div_ceil(left.div_ceil(long).max(1));
     for word in text.split_whitespace() {
         let last = out.last_mut().unwrap();
         let (have, more) = (last.chars().count(), word.chars().count());
-        let sentence = last.ends_with(['.', '!', '?']) && have * 3 > want * 2 && left <= LONG;
-        if have > 0 && (have + 1 + more > LONG || have >= want || sentence) {
+        let sentence = last.ends_with(['.', '!', '?']) && have * 3 > want * 2 && left <= long;
+        if have > 0 && (have + 1 + more > long || have >= want || sentence) {
             out.push(word.into());
-            want = LONG;
+            want = long;
         } else {
             if have > 0 {
                 last.push(' ');

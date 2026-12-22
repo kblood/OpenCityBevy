@@ -88,6 +88,12 @@ pub fn think(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
     let ours = friends(&story.run, desk, hero);
     desk.heard.shots.retain(|(by, ..)| ours.contains(by));
     desk.heard.blasts.retain(|(by, ..)| ours.contains(by));
+    let Desk { troupe, heard, .. } = &mut *desk;
+    for e in troupe.list.iter_mut().filter(|e| e.job == Job::Story && !e.car) {
+        let car = st.seat(e.entity).map(|s| s.car);
+        e.harmed |= heard.hurts.iter().any(|(by, who)| *who == e.entity && ours.contains(by));
+        e.harmed |= heard.rams.iter().any(|(by, on, speed)| *speed > RAM && hero.wheel() == Some(*by) && car == Some(*on));
+    }
     story.den.hear(&mut story.run, &mut desk.troupe, &desk.heard, st);
     save_cars(&story.run, desk, st);
     let mut sight = look(&story, desk, st, hero);
@@ -162,7 +168,7 @@ fn rings(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
 pub fn begin(desk: &mut Desk, st: &mut Stage, mission: Mission) {
     let chosen = desk.done.keys().filter(|k| k.contains('/')).cloned();
     let Some(run) = Run::new(Arc::new(mission), &desk.map, chosen) else {
-        st.tell("Nobody is here.", false);
+        st.answer("Nobody is here.", false);
         return;
     };
     desk.tracked = None;
@@ -181,7 +187,7 @@ fn won(story: &mut Story, desk: &mut Desk, st: &mut Stage) {
     story.close(st);
     let m = &story.run.mission;
     let times = desk.done.entry(m.id.clone()).or_default();
-    let pay = (m.pay(*times) + story.run.bonus()).max(0);
+    let pay = m.pay(*times) + story.run.bonus();
     *times += 1;
     let picked: Vec<_> = m.picks().filter(|p| story.run.tags.contains(&p.tag)).collect();
     for pick in &picked {
@@ -194,7 +200,8 @@ fn won(story: &mut Story, desk: &mut Desk, st: &mut Stage) {
         st.news.write(RadioNews { station: station.clone(), text: text.clone() });
     }
     st.give(pay, m.name.clone());
-    st.tell(format!("Mission passed - {} - ${pay}", m.name), true);
+    let sum = if pay < 0 { format!("you paid ${}", -pay) } else { format!("${pay}") };
+    st.tell(format!("Mission passed - {} - {sum}", m.name), true);
     st.play("mission_passed");
     desk.phone.inbox.add(&m.giver, phone::thanks(m, pay));
     leave(desk, st);
@@ -216,7 +223,7 @@ pub fn abandon(desk: &mut Desk, st: &mut Stage) {
         st.ended.write(MissionEnded { id: m.id.clone(), won: false });
     }
     desk.phone.inbox.add(&m.giver, phone::WALKED_AWAY);
-    st.tell(format!("{} abandoned", m.name), false);
+    st.answer(format!("{} abandoned", m.name), false);
     leave(desk, st);
 }
 
@@ -389,6 +396,9 @@ fn save_cars(run: &Run, desk: &mut Desk, st: &mut Stage) {
 const SPENT: f32 = 0.25;
 const SAVED: f32 = 0.6;
 
+/// Metres a second at which a car of the player hurts who sits in the other.
+const RAM: f32 = 7.0;
+
 /// What the rules see this frame.
 fn look(story: &Story, desk: &Desk, st: &Stage, hero: &Hero) -> Sight {
     let mut s = Sight {
@@ -426,7 +436,7 @@ fn look(story: &Story, desk: &Desk, st: &Stage, hero: &Hero) -> Sight {
             let watches = !dead && watchers.contains(&&e.id);
             s.alarm |= watches && (e.alarmed || alarmed(e, st, hero, &desk.heard));
             let clear = watches && hero.off(pose.at) < 20.0 && st.clear(pose.at, hero.at());
-            let hurt = st.is_hurt(e.entity);
+            let hurt = e.harmed;
             s.people.insert(e.id.clone(), Seen { at: pose.at, yaw: pose.yaw, clear, dead, hurt, fleeing: e.fleeing });
         }
     }
@@ -462,7 +472,12 @@ fn happen(story: &mut Story, desk: &mut Desk, st: &mut Stage, hero: &Hero, event
             for id in over {
                 desk.troupe.dismiss_one(Job::Story, &id, st.now());
             }
-            for e in desk.troupe.list.iter_mut().filter(|e| e.job == Job::Story) {
+            // Not who walks a round: they would turn on their heel in the moment something is taken behind their back.
+            let on_round = |id: &str| {
+                let shadowed = matches!(&run.now().what, What::Shadow { who, .. } if who == id);
+                !shadowed && run.mission.people.get(id).is_some_and(|p| p.does == Does::Watches)
+            };
+            for e in desk.troupe.list.iter_mut().filter(|e| e.job == Job::Story && !on_round(&e.id)) {
                 (e.leg, e.pause) = (0, 0.0);
             }
             if story.run.now().guards.is_some() {
@@ -792,8 +807,7 @@ fn alarmed(e: &Extra, st: &Stage, hero: &Hero, heard: &Heard) -> bool {
     // Far off it is only a bang in the city.
     let blast = heard.blasts.iter().any(|(_, place, reach)| place.distance(at) < reach * 0.5);
     let way = Vec2::new(st.view.forward.x, st.view.forward.z).normalize_or_zero();
-    let aimed =
-        st.held.aiming && !st.held.weapon.is_empty() && hero.off(at) < 35.0 && way.dot((at - hero.at()).normalize_or_zero()) > 0.985;
+    let aimed = st.held.threatens() && hero.off(at) < 35.0 && way.dot((at - hero.at()).normalize_or_zero()) > 0.985;
     shot || blast || st.is_hurt(e.entity) || (aimed && st.clear(hero.at(), at))
 }
 

@@ -72,7 +72,7 @@ the steps save on a small card is still to be measured there.
 
 ## The order in which the picture is made
 
-Everything reads one block of 28 rows (`oc_sky::wants::BLOCK`); the last numbers of some rows are switches: `beam_dir.w` quality,
+Everything reads one block of 29 rows (`oc_sky::wants::BLOCK`; the water the first 28); the last numbers of some rows are switches: `beam_dir.w` quality,
 `wet.w` outlines, `fall.w` the colour of photo mode. Whoever writes a row leaves the switch in it alone.
 
 1. The hour and the weather fill the rows, then the head lamps, the search light and the settings (`stage::show_world`).

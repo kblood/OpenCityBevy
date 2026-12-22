@@ -32,7 +32,7 @@
         "Remy: Hold on to something.",
         "Wendeline: I'm holding on to the forecast!"
       ] },
-    { "goal": "talk", "with": ["wendeline"], "radius": 9.0, "text": "Look at the slips with Wendeline.",
+    { "goal": "talk", "with": ["wendeline", "bookie"], "radius": 9.0, "text": "Look at the slips with Wendeline.",
       "lines": [
         "Bookmaker: Take them! Take them all! She's never right! It was a business!",
         "Wendeline: Here he is. My producer. Fifty dollars, every Friday. On rain.",

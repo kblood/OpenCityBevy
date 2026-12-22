@@ -1,11 +1,19 @@
 //! What the player set, kept in one small file beside the saves.
 
-use crate::bindings::Bindings;
+use crate::{bindings::Bindings, view};
 use serde::{Deserialize, Serialize};
 use std::{fs, io, path::Path};
 
 /// Heights of the low-resolution picture.
 pub const PICTURES: [u32; 3] = [180, 270, 360];
+/// Heights of the HUD's own picture, about: the fewer dots, the larger the letters.
+pub const TEXTS: [u32; 3] = [360, 270, 180];
+pub const TEXT_SIZES: [&str; 3] = ["Normal", "Large", "Largest"];
+/// What lies behind spoken lines.
+pub const BACKS: [&str; 3] = ["None", "Half", "Solid"];
+pub const COLOURS: [&str; 3] = ["Normal", "Red-green", "Blue-yellow"];
+/// One step of the sticks' dead zone; the setting is in steps.
+pub const DEAD: f32 = 0.04;
 /// The most frames a second; 0 follows the screen.
 pub const LIMITS: [u32; 3] = [0, 60, 30];
 /// The usual field of view, and the least and the most.
@@ -38,18 +46,40 @@ pub struct Settings {
     pub voices: u8,
     /// Field of view on foot, degrees from top to bottom; a car adds to it with its speed.
     pub fov: u8,
-    /// Mouse and stick speed, 1 to 20; 10 is normal.
+    /// Mouse speed, 1 to 20; 10 is normal.
     pub mouse: u8,
+    /// The same for the right stick.
+    pub stick: u8,
+    /// How far a stick may lean before it counts, 1 to 10, in steps of [`DEAD`].
+    pub dead: u8,
     pub invert: bool,
     /// The pad shakes in crashes, when hurt and when shooting.
     pub rumble: bool,
+    /// One press starts running, aiming or crouching, and the next ends it; otherwise the key is held.
+    pub toggle_run: bool,
+    pub toggle_aim: bool,
+    pub toggle_crouch: bool,
+    /// Index into [`TEXTS`].
+    pub text: usize,
     pub subtitles: bool,
-    /// Less shaking, flashing and wobble.
+    /// Who speaks, before what is said.
+    pub names: bool,
+    /// Index into [`BACKS`].
+    pub back: usize,
+    /// Bright letters on dark panels, and marks with a white edge.
+    pub contrast: bool,
+    /// Index into [`COLOURS`]: for whom the colours are chosen.
+    pub colours: usize,
+    /// Less wobble, a camera that keeps its angle, and no blinking.
     pub calm: bool,
+    /// Lightning and sirens light the picture less, and nothing in the HUD blinks.
+    pub no_flash: bool,
     pub round_map: bool,
     /// The small map turns with the view; otherwise north stays up.
     pub turn_map: bool,
     pub tips: bool,
+    /// Kinds of marks the maps leave out, by their name in `view::ICONS`.
+    pub hidden: Vec<String>,
 }
 
 impl Default for Settings {
@@ -68,18 +98,40 @@ impl Default for Settings {
             voices: 10,
             fov: FOV,
             mouse: 10,
+            stick: 10,
+            dead: 4,
             invert: false,
             rumble: true,
+            toggle_run: false,
+            toggle_aim: false,
+            toggle_crouch: false,
+            text: 0,
             subtitles: true,
+            names: true,
+            back: 1,
+            contrast: false,
+            colours: 0,
             calm: false,
+            no_flash: false,
             round_map: true,
             turn_map: true,
             tips: true,
+            hidden: Vec::new(),
         }
     }
 }
 
 impl Settings {
+    /// The maps leave out marks of this kind.
+    pub fn hides(&self, kind: &str) -> bool {
+        self.hidden.iter().any(|h| h == kind)
+    }
+
+    /// Nothing in the HUD blinks.
+    pub fn steady(&self) -> bool {
+        self.calm || self.no_flash
+    }
+
     /// A volume from 0 to 1 with the main volume in it. Squared, so that the steps sound even.
     pub fn loud(&self, part: u8) -> f32 {
         (self.volume as f32 / 10.0 * part as f32 / 10.0).powi(2)
@@ -95,6 +147,12 @@ impl Settings {
             *v = (*v).min(10);
         }
         self.mouse = self.mouse.clamp(1, 20);
+        self.stick = self.stick.clamp(1, 20);
+        self.dead = self.dead.clamp(1, 10);
+        self.text = self.text.min(TEXTS.len() - 1);
+        self.back = self.back.min(BACKS.len() - 1);
+        self.colours = self.colours.min(COLOURS.len() - 1);
+        self.hidden = view::ICONS.iter().filter(|(i, name)| !i.stays() && self.hides(name)).map(|i| i.1.to_owned()).collect();
         self.fov = self.fov.clamp(FOVS.0, FOVS.1);
         self
     }

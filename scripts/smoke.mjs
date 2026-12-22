@@ -3,16 +3,16 @@
 //
 //   node scripts/smoke.mjs [--exe <OpenCityBevy.exe>] [--out <dir>] [--size 1920x1080] [--limit <seconds>] [--play <script>]
 //
-// Then it plays scripts/water.play (a bathe, a dive and four boats), scripts/water-seats.play (who sits where in each boat),
-// scripts/play/tower.txt (Sawgrass Tower, its roof and the big map), scripts/play/bay.txt (the police boats),
-// scripts/play/block.txt (the army's roadblock) and scripts/play/plane.txt (up from the airfield and out with the parachute) side by side, and measures the
-// frame time over the bay (scripts/water-speed.play), among an army at five stars (scripts/play/army-speed.txt) and high over the
-// city (tests/play/flight-speed.txt), one after another: pictures in <dir>/<name>, what happened in <name>.log.
+// Then it plays every script of scripts/play/list.txt, up to eight at once: pictures in <dir>/<name>, what happened in <name>.log,
+// one line each at the end and in <dir>/scripts.json. One that fails stops none of the others. Last and alone come the scripts that
+// measure the frame time: over the bay, among an army at five stars and high over the city.
+// The farm stops a step after 15 minutes. With OPENCITY_SMOKE_PARTS=<n> in a farm job of n steps that each run this file, every
+// step plays what fits and the next one goes on from there; only the last one's exit code tells how all of it went.
 // With --play <script> it plays that script instead (src/play.rs), and play.log beside the pictures holds what happened.
 // Without --exe it takes the release build from cargo's target folder. Exit 0 only when every check passed.
-import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { cpus } from 'node:os';
+import { execFileSync, spawn } from 'node:child_process';
+import { existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpus, freemem, tmpdir } from 'node:os';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -28,6 +28,18 @@ if (!existsSync(exe)) { console.error(`smoke: ${exe} is missing; build it first 
 
 const report = join(out, 'smoke.json');
 rmSync(report, { force: true });
+const farm = process.env.OPENCITY_FARM_JOB;
+const parts = farm ? Math.max(1, Number(process.env.OPENCITY_SMOKE_PARTS) || 1) : 1;
+// What the earlier steps of this farm job did; the job's own temp folder goes away with it.
+const memory = join(tmpdir(), `smoke-${farm}.json`);
+const past = parts > 1 && existsSync(memory) ? JSON.parse(readFileSync(memory, 'utf8')) : { part: 0, route: null, scripts: {}, faults: [] };
+past.part += 1;
+const lastPart = past.part >= parts;
+const remember = () => { if (parts > 1) writeFileSync(memory, JSON.stringify(past)); };
+remember();
+// Seconds since the farm's step began, the build before this file included.
+const stepAge = () => (farm ? Number(execFileSync('ps', ['-o', 'etimes=', '-p', String(process.ppid)], { encoding: 'utf8' })) : 0);
+const FARM_SECONDS = 850;
 // A build in the target folder finds its assets in the source tree; a play folder's program finds its own beside it.
 const own = option('--exe') !== undefined;
 const env = { ...process.env, ...(own ? {} : { CARGO_MANIFEST_DIR: root }) };
@@ -36,14 +48,15 @@ if (own) delete env.CARGO_MANIFEST_DIR;
 const ticks = () => cpus().reduce((sum, { times: t }) => [sum[0] + t.idle, sum[1] + t.user + t.nice + t.sys + t.irq + t.idle], [0, 0]);
 const before = ticks();
 const started = Date.now();
+// What the engine complained about in the route and in every script. The game goes on after it; the smoke fails.
+const { faults } = past;
+const stop = (game, seconds) => setTimeout(() => { console.error('smoke: over the hard time limit, stopping the game'); game.kill(); }, seconds * 1000);
+if (past.route !== null) await further();
 const child = spawn(exe, [...(script ? ['--play', resolve(script), '--draw'] : ['--smoke']), '--out', out, '--limit', String(limit), '--size', option('--size', '1920x1080')], {
   cwd: own ? dirname(exe) : root, env, windowsHide: true, stdio: ['ignore', script ? 'pipe' : 'inherit', 'inherit'],
 });
 let told = '';
-// What the engine complained about in the route and in every script. The game goes on after it; the smoke fails.
-const faults = [];
 child.stdout?.on('data', data => { told += data; process.stdout.write(data); });
-const stop = (game, seconds) => setTimeout(() => { console.error('smoke: over the hard time limit, stopping the game'); game.kill(); }, seconds * 1000);
 const timer = stop(child, limit + 40);
 child.on('error', e => { console.error(`smoke: ${e.message}`); process.exit(2); });
 child.on('close', code => {
@@ -56,7 +69,11 @@ child.on('close', code => {
     writeFileSync(join(out, 'play.log'), told);
     writeFileSync(report, JSON.stringify({ checks: [{ name: 'script', ok, detail: last }], pass: ok, gpu: null, seconds: (Date.now() - started) / 1000 }));
   }
-  if (!existsSync(report)) { console.error(`smoke: the game ended with ${code} and no report`); process.exit(code || 1); }
+  if (!existsSync(report)) {
+    console.error(`smoke: the game ended with ${code} and no report`);
+    if (own || script) process.exit(code || 1);
+    writeFileSync(report, JSON.stringify({ checks: [{ name: 'route', ok: false, detail: `ended with ${code} and no report` }], pass: false, gpu: null, seconds: (Date.now() - started) / 1000 }));
+  }
   const r = JSON.parse(readFileSync(report, 'utf8'));
   for (const { times, text } of r.engineFaults ?? []) faults.push(`route: ${times} times: ${text}`);
   const after = ticks();
@@ -64,37 +81,84 @@ child.on('close', code => {
   writeFileSync(report, `${JSON.stringify(r, null, 1)}\n`);
   for (const c of r.checks) console.log(`${c.ok ? 'ok  ' : 'FAIL'} ${c.name}: ${c.detail}`);
   console.log(`smoke: ${r.pass ? 'PASS' : 'FAIL'} on ${r.gpu?.name} in ${r.seconds.toFixed(0)} s, PC ${r.pcBusyPercent} % busy, exit ${code}`);
-  further(r.pass && code === 0 ? 0 : code || 1);
+  past.route = r.pass && code === 0 ? 0 : code || 1;
+  if (own || script) process.exit(past.route);
+  remember();
+  further();
 });
 
-// The scripts that only look at things run side by side; those that measure the frame time run one at a time, after them.
-async function further(result) {
-  if (own || script) process.exit(result);
-  const looked = await Promise.all(['water.play', 'water-seats.play', 'play/tower.txt', 'play/bay.txt', 'play/block.txt', 'play/plane.txt', 'play/estate.txt', 'play/dive.txt'].map(file => play(file, 420)));
-  for (const file of ['water-speed.play', 'play/army-speed.txt', '../tests/play/flight-speed.txt']) looked.push(await play(file, 240));
-  for (const fault of faults) console.error(`FAIL engine fault in ${fault}`);
-  if (faults.length) writeFileSync(report, `${JSON.stringify({ ...JSON.parse(readFileSync(report, 'utf8')), pass: false, faultsOfAll: faults }, null, 1)}\n`);
-  console.log(`smoke: ${faults.length} engine faults in the route and the scripts`);
-  process.exit(result || (faults.length ? 1 : 0) || looked.find(code => code !== 0) || 0);
+/** Whether one more game fits beside those that run: each takes about 0.7 GB of memory and 1 GB of the graphics card's. */
+function room() {
+  try {
+    if (Number(/MemAvailable:\s+(\d+)/.exec(readFileSync('/proc/meminfo', 'utf8'))[1]) < 2.5 * 2 ** 20) return false;
+    const cards = readdirSync('/sys/class/drm').map(card => join('/sys/class/drm', card, 'device')).filter(card => existsSync(join(card, 'mem_info_vram_total')));
+    const bytes = (card, what) => Number(readFileSync(join(card, `mem_info_vram_${what}`), 'utf8'));
+    const free = cards.map(card => bytes(card, 'total') - bytes(card, 'used'));
+    return !free.length || Math.max(...free) > 4 * 2 ** 30;
+  } catch { return freemem() > 2.5 * 2 ** 30; }
 }
 
-function play(file, limit) {
-  const name = basename(file, extname(file));
+async function further() {
+  const listed = readFileSync(join(root, 'scripts/play/list.txt'), 'utf8').split('\n').map(line => line.replace(/#.*/, '').trim()).filter(Boolean)
+    .map(line => { const [file, seconds] = line.split(/\s+/); return { file, seconds: Number(seconds), name: basename(file, extname(file)) }; });
+  const speed = ['water-speed.play', 'play/army-speed.txt', '../tests/play/flight-speed.txt'].map(file => ({ file, seconds: 240, name: basename(file, extname(file)) }));
+  const fits = ({ seconds }) => !farm || stepAge() + seconds + 45 < FARM_SECONDS;
+  // The longest first, or the others would wait for them at the end.
+  const waiting = listed.filter(s => !past.scripts[s.name]).sort((a, b) => b.seconds - a.seconds);
+  const most = Number(process.env.OPENCITY_SMOKE_SIDE) || 8;
+  const running = new Set();
+  while (waiting.length || running.size) {
+    const next = running.size < most && (running.size === 0 || room()) ? waiting.findIndex(fits) : -1;
+    if (next >= 0) {
+      const [one] = waiting.splice(next, 1);
+      const game = play(one).then(() => running.delete(game));
+      running.add(game);
+    } else if (!running.size) break;
+    // A game takes its memory in the first seconds, so the next one waits for a look at what is left.
+    await Promise.race([...running, new Promise(done => setTimeout(done, 5000))]);
+  }
+  // Alone, and only when no other script is left.
+  if (!waiting.length) for (const one of speed) if (!past.scripts[one.name] && fits(one)) await play(one);
+  if (!lastPart) {
+    console.log(`smoke: part ${past.part} of ${parts}: ${Object.keys(past.scripts).length} scripts played, ${waiting.length} go on in the next step`);
+    process.exit(0);
+  }
+  for (const { name } of [...listed, ...speed]) past.scripts[name] ??= { ok: false, exit: null, seconds: 0, verdict: 'NOT PLAYED, no time left' };
+  mkdirSync(out, { recursive: true });
+  writeFileSync(join(out, 'scripts.json'), `${JSON.stringify({ route: past.route, faults, scripts: past.scripts }, null, 1)}\n`);
+  for (const fault of faults) console.error(`FAIL engine fault in ${fault}`);
+  if (faults.length && existsSync(report)) writeFileSync(report, `${JSON.stringify({ ...JSON.parse(readFileSync(report, 'utf8')), pass: false, faultsOfAll: faults }, null, 1)}\n`);
+  console.log(`smoke: ${faults.length} engine faults in the route and the scripts`);
+  const all = Object.entries(past.scripts);
+  for (const [name, s] of all) console.log(`smoke: = ${s.ok ? 'PASS' : 'FAIL'} ${name}, ${Math.round(s.seconds)} s: ${s.verdict}`);
+  const bad = all.filter(([, s]) => !s.ok).length;
+  console.log(`smoke: route ${past.route === 0 ? 'PASS' : 'FAIL'}, ${all.length - bad} of ${all.length} scripts passed`);
+  process.exit(past.route || (faults.length || bad ? 1 : 0));
+}
+
+function play({ file, seconds: limit, name }) {
   const [dir, log] = [join(out, name), join(out, `${name}.log`)];
   mkdirSync(dir, { recursive: true });
   const told = openSync(log, 'w');
+  const from = Date.now();
   const game = spawn(exe, ['--play', join(root, 'scripts', file), '--draw', '--out', dir, '--limit', String(limit), '--size', option('--size', '1920x1080')], {
     cwd: root, env, windowsHide: true, stdio: ['ignore', told, told],
   });
   const timer = stop(game, limit + 40);
   return new Promise(done => {
-    game.on('error', e => { console.error(`smoke: ${e.message}`); process.exit(2); });
-    game.on('exit', code => {
+    const end = code => {
+      if (past.scripts[name]) return;
       clearTimeout(timer);
-      for (const line of readFileSync(log, 'utf8').split('\n')) if (/^ERROR|^ENGINE FAULT|FAILED|FRAMES|SLOW|^play:|panicked/.test(line)) console.log(`smoke: ${name} ${line.trim()}`);
-      for (const [, fault] of readFileSync(log, 'utf8').matchAll(/^ENGINE FAULT (.*)$/gm)) faults.push(`${name}: ${fault.trim()}`);
+      const text = readFileSync(log, 'utf8');
+      for (const line of text.split('\n')) if (/^ERROR|^ENGINE FAULT|FAILED|FRAMES|SLOW|COSTS of a frame|^play:|panicked/.test(line)) console.log(`smoke: ${name} ${line.trim()}`);
+      for (const [, fault] of text.matchAll(/^ENGINE FAULT (.*)$/gm)) faults.push(`${name}: ${fault.trim()}`);
+      const verdict = text.match(/^play: .*$/gm)?.at(-1) ?? `no verdict, exit ${code}`;
+      past.scripts[name] = { ok: code === 0, exit: code, seconds: (Date.now() - from) / 1000, verdict };
+      remember();
       console.log(`smoke: ${name} ${code === 0 ? 'PASS' : 'FAIL'}, exit ${code}`);
-      done(code ?? 1);
-    });
+      done();
+    };
+    game.on('error', e => { console.error(`smoke: ${name}: ${e.message}`); end(2); });
+    game.on('exit', code => end(code ?? 1));
   });
 }

@@ -3405,6 +3405,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-bodywork"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-contract",
+ "serde_json",
+]
+
+[[package]]
 name = "oc-camera"
 version = "0.1.0"
 dependencies = [
@@ -3433,6 +3443,17 @@ dependencies = [
  "glam",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "oc-citylife"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-citylife",
+ "oc-contract",
 ]
 
 [[package]]
@@ -3496,6 +3517,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-finds"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "oc-finds",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "oc-hideouts"
 version = "0.1.0"
 dependencies = [
@@ -3516,6 +3550,31 @@ dependencies = [
  "glam",
  "oc-city",
  "oc-contract",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "oc-interiors"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "oc-city",
+ "oc-economy",
+ "oc-hideouts",
+ "oc-sky",
+ "serde_json",
+]
+
+[[package]]
+name = "oc-leisure"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "oc-leisure",
  "serde",
  "serde_json",
 ]
@@ -3616,6 +3675,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-transit"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "oc-transit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "oc-vehicles"
 version = "0.1.0"
 dependencies = [
@@ -3646,6 +3718,32 @@ dependencies = [
  "naga",
  "oc-city",
  "oc-contract",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "oc-wilds"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "oc-wilds",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "oc-workshop"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "oc-workshop",
  "serde",
  "serde_json",
 ]
@@ -3690,16 +3788,21 @@ dependencies = [
  "oc-air",
  "oc-animals",
  "oc-army",
+ "oc-bodywork",
  "oc-camera",
  "oc-chat",
  "oc-city",
+ "oc-citylife",
  "oc-combat",
  "oc-contract",
  "oc-economy",
  "oc-encounters",
  "oc-figures",
+ "oc-finds",
  "oc-hideouts",
  "oc-hud",
+ "oc-interiors",
+ "oc-leisure",
  "oc-missions",
  "oc-people",
  "oc-police",
@@ -3708,9 +3811,12 @@ dependencies = [
  "oc-sound",
  "oc-tally",
  "oc-traffic",
+ "oc-transit",
  "oc-vehicles",
  "oc-wardrobe",
  "oc-water",
+ "oc-wilds",
+ "oc-workshop",
  "png",
  "serde",
  "serde_json",

@@ -80,11 +80,27 @@ pub fn hold_further(fronts: &[(Vec2, f32)], at: Vec2, to: Vec2, more: f32) -> Op
     Some(*middle + (at - *middle).normalize_or(Vec2::Y) * (radius + CORDON + more))
 }
 
+/// Where an officer without a car goes when the army fights at `spot` or where they stand themselves: out of all `fronts` by the
+/// nearest way that ends at a `good` place. Whoever is out already stays there. Nothing when it does not concern them.
+pub fn make_way(fronts: &[(Vec2, f32)], at: Vec2, spot: Vec2, good: impl Fn(Vec2) -> bool) -> Option<Vec2> {
+    let inside = |p: Vec2, more: f32| fronts.iter().find(|(c, r)| c.distance(p) < r + more);
+    let Some((middle, radius)) = inside(at, CORDON * 0.5) else { return inside(spot, 0.0).map(|_| at) };
+    let from = crate::yaw_of((at - *middle).normalize_or(Vec2::Y));
+    let out = |turn: f32| *middle + crate::ahead(from + turn) * (radius + CORDON);
+    let mut ways = (0..=8).flat_map(|i| [1.0, -1.0].map(|side| out(i as f32 * 0.35 * side)));
+    Some(ways.find(|q| inside(*q, CORDON * 0.5).is_none() && good(*q)).unwrap_or(out(0.0)))
+}
+
 /// Whether the camera could see something appear at `p`.
 pub fn in_picture(eye: Vec3, forward: Vec3, p: Vec2, reach: f32) -> bool {
     let to = p - flat(eye);
     let far = to.length();
     far < 12.0 || (far < reach && to.dot(flat(forward).normalize_or_zero()) > far * 0.55)
+}
+
+/// Whether `at` is in the army's fight or too near to it. Officers leave there or stay out by themselves, and nobody leads them back.
+pub fn embattled(fronts: &[(Vec2, f32)], at: Vec2) -> bool {
+    fronts.iter().any(|(c, r)| c.distance(at) < r + CORDON * 0.5)
 }
 
 /// A place on a lane for a new car: out of the picture and free, at a good distance from `goal`. Returns the point and heading.
@@ -163,6 +179,13 @@ mod tests {
         let wait = hold_back(&fronts, Vec2::new(-50.0, 0.0), Vec2::new(110.0, 5.0)).unwrap();
         assert!((wait - Vec2::new(46.0, 0.0)).length() < 0.1, "{wait}");
         assert_eq!(hold_back(&fronts, Vec2::ZERO, Vec2::new(30.0, 0.0)), None);
+        // On foot: out of both circles, not into a wall, and not back in.
+        let fronts = [(Vec2::new(100.0, 0.0), 40.0), (Vec2::new(40.0, 0.0), 30.0)];
+        let (at, spot) = (Vec2::new(80.0, 0.0), Vec2::new(100.0, 0.0));
+        let to = make_way(&fronts, at, spot, |q| q.y < 0.0).unwrap();
+        assert!(to.y < 0.0 && fronts.iter().all(|(c, r)| c.distance(to) > *r), "{to}");
+        assert_eq!(make_way(&fronts, to, spot, |_| true), Some(to));
+        assert_eq!(make_way(&fronts, to, Vec2::new(300.0, 0.0), |_| true), None);
         assert_eq!((units(5), crew(5), reserves(5)), (units(4), crew(4), reserves(4)), "the army comes instead of more police");
     }
 }

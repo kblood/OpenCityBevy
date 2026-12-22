@@ -34,8 +34,8 @@ const BUILT: &str = "encounters/loot/built";
 const LOOSE: &str = "encounters/loot/loose";
 /// Over the doors, under the police.
 const RANK: u8 = 26;
-/// Under everything else, for what can be done anywhere: one press must not do two things.
-const ASIDE: u8 = 1;
+/// Under everything else, also a talk and a climb, for what can be done anywhere: one press must not do two things.
+const ASIDE: u8 = 0;
 /// Seconds that make a press a long one.
 const LONG: f32 = 0.5;
 /// Seconds between two searches for a place, and how many places each looks at.

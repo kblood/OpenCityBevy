@@ -92,7 +92,7 @@ out
 # ---- the pause menu
 tap escape
 wait 0.4
-tap up 3
+tap up 4
 tap enter
 wait 0.4
 shot 19-statistics

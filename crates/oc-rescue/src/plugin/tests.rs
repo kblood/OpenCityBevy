@@ -283,6 +283,19 @@ fn a_car_left_in_a_lane_is_in_the_way_but_one_beside_the_road_is_not() {
 }
 
 #[test]
+fn nobody_is_sent_into_the_wetland_where_no_lane_leads() {
+    let mut g = Game::new();
+    let me = g.me;
+    g.app.world_mut().get_mut::<Body>(me).unwrap().at = Vec3::new(205.0, 0.0, -812.0);
+    let (hurt, wreck) = (g.body(Role::Civilian, 208.0, -806.0), g.parked("core", 200.0, -806.0, 0.0));
+    g.put(Role::Civilian, 205.0, -802.0);
+    g.run(20.0);
+    let calls = &g.app.world().resource::<Rescue>().calls;
+    assert!(calls.find(hurt.to_bits(), Need::Medic).is_none() && calls.find(wreck.to_bits(), Need::Fire).is_none());
+    assert!(g.units().is_empty());
+}
+
+#[test]
 fn whoever_steals_the_ambulance_keeps_it_and_no_other_comes_at_once() {
     let mut g = Game::new();
     g.body(Role::Criminal, 12.0, -93.0);

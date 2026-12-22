@@ -4,7 +4,7 @@ use super::{Arrest, Aside, CarSeen, Cop, Duty, Out, POLICE, Police, Unit, boats:
 use crate::{
     Plan, ahead,
     crimes::Offence,
-    fire, flat, nav,
+    fire, flat, force, nav,
     officer::{self, Cuffs, Sense, Struggle},
     places::REACH,
     right,
@@ -126,6 +126,18 @@ pub fn act(
             board(p, &town.solids, &outlines, me, body, cop, &mut walk, &mut out, now, dt, &mut plans, unit);
             continue;
         }
+        // Whoever has no car to leave in gets out of the soldiers' line of fire on foot.
+        if matches!(duty, Duty::Lost | Duty::Block)
+            && let Some(spot) = p.mark.as_ref().map(|m| flat(m.at))
+            && let Some(to) = force::make_way(&p.fronts, at, spot, |q| nav::stands(&town.solids, body.at.y, q, &outlines))
+        {
+            *act = Act::Move;
+            (cop.aside, cop.goal) = (None, None);
+            if go(&town.solids, &outlines, body, cop, &mut walk, to, officer::RUN, now, dt, &mut plans) {
+                *walk = Walk { face: Some(yaw_of(spot - at)), ..Walk::default() };
+            }
+            continue;
+        }
         let target = match duty {
             Duty::Case(who) => criminal(p, &town.solids, body, who, now),
             _ => suspect(p, cop, now),
@@ -235,7 +247,8 @@ fn board(
         walk.face = Some(yaw_of(car.plan.at - flat(body.at)));
         if now >= cop.ask_at {
             cop.ask_at = now + 1.0;
-            out.get_in.write(GetIn { who: me, car: cop.unit, seat: cop.seat, force: cop.seat == 0 });
+            // Never by force: core takes a car away from its owner when somebody takes the wheel by force.
+            out.get_in.write(GetIn { who: me, car: cop.unit, seat: cop.seat, force: false });
         }
     } else {
         go(solids, cars, body, cop, walk, door, officer::RUN, now, dt, plans);
@@ -270,6 +283,16 @@ fn search(
     let Some(middle) = middle else {
         // Nothing to look for: a stray officer walks off along the street.
         walk.face = Some(glance(body.yaw, now, cop.number));
+        if let Some(car) = unit.filter(|u| u.tipped).and_then(|_| p.car(cop.unit)) {
+            // Theirs only fell over. They go and stay beside it, and set it upright.
+            let (to, reach) = (at - car.plan.at, car.plan.half.length() + 1.5);
+            if to.length() > reach + 1.0 {
+                let beside = car.plan.at + to.normalize_or(Vec2::Y) * reach;
+                walk.face = None;
+                go(solids, cars, body, cop, walk, beside, 1.8, now, dt, plans);
+            }
+            return;
+        }
         if unit.is_none_or(|u| u.duty == Duty::Lost) {
             let from = p.mark.as_ref().map_or(at, |m| flat(m.at));
             go(solids, cars, body, cop, walk, at + (at - from).normalize_or(Vec2::Y) * 20.0, 1.4, now, dt, plans);
@@ -595,12 +618,14 @@ pub fn cuff(
     let playing = pressed.as_ref().filter(|k| k.focus == Focus::Game);
     let Some(mut arrest) = p.arrest else {
         let near = |(b, c, s): (&Body, &Cop, Option<&Seated>)| s.is_none() && c.eye.sees && b.at.distance(mark.at) < 14.0;
+        // The police wait outside while soldiers fight, but they come for somebody who gives up to the army.
+        let soldiers = now < p.told_until && force::hold_back(&p.fronts, flat(mark.at), flat(mark.at)).is_some();
         if p.level.stars() > 0
             && now >= p.quiet_until
             && mark.car.is_none()
             && !p.surrender
             && !p.tactics.dog.holds()
-            && (p.alongside || cops.iter().any(near))
+            && (p.alongside || soldiers || cops.iter().any(near))
         {
             if let Some(mut prompt) = prompt {
                 prompt.offer(30, "E  GIVE UP");

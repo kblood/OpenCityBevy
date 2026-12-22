@@ -326,6 +326,8 @@ struct Unit {
     speed: f32,
     /// The crew is, or should be, out on foot.
     out: bool,
+    /// Lost only because it lies on its side or roof: with the same crew it works again when it stands.
+    tipped: bool,
     /// When `out` last changed.
     since: f64,
     goal: Vec2,
@@ -511,6 +513,7 @@ fn make_unit(
         order: drive::Order::default(),
         speed: 0.0,
         out: duty == Duty::Block,
+        tipped: false,
         since: now,
         goal: at,
         planned_at: 0.0,
@@ -606,8 +609,8 @@ fn observe(
             velocity: flat(velocity),
             car,
             look,
-            armed: held.as_ref().is_some_and(|h| !h.weapon.is_empty()),
-            aiming: held.as_ref().is_some_and(|h| h.aiming && !h.weapon.is_empty()),
+            armed: held.as_ref().is_some_and(|h| h.harms()),
+            aiming: held.as_ref().is_some_and(|h| h.threatens()),
             gave_up: up || p.busted.is_some(),
             dead,
             flies: at.y - town.solids.ground(flat(at), at.y + 0.5, 0.0).max(crate::SEA) > 5.0,
@@ -616,6 +619,10 @@ fn observe(
             indoors: concealed.indoors,
             wears: appearance.0,
         });
+    }
+    if let Some(mark) = p.mark.as_ref().filter(|m| m.gave_up) {
+        // The soldiers hold their fire, and somebody has to bring the handcuffs.
+        p.fronts.retain(|(c, r)| c.distance(flat(mark.at)) >= *r);
     }
 }
 

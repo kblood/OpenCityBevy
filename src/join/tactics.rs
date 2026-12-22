@@ -14,7 +14,7 @@ use {oc_combat::wants as combat, oc_figures::wants as figures, oc_hideouts::want
 pub struct TacticsJoin;
 impl Plugin for TacticsJoin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (team, plain, kneels, rooms, lenient, air).in_set(Between::Begin))
+        app.add_systems(Update, (team, plain, kneels, rooms, lenient, air, smoke).in_set(Between::Begin))
             .add_systems(Update, (dog, torches).in_set(Phase::Show).run_if(resource_exists::<Stage>.and_then(resource_exists::<Town>)));
     }
 }
@@ -80,13 +80,20 @@ fn lenient(from: Res<police::Lenient>, mut to: ResMut<combat::Lenient>) {
 
 /// Never the team's smoke and stinging gas at once.
 fn air(
-    smoke: Res<police::TeamSmoke>,
+    smoke: Res<police::SmokeOut>,
     gas: Res<combat::GasOut>,
     mut no_gas: ResMut<combat::TeamSmoke>,
     mut no_smoke: ResMut<police::GasOut>,
 ) {
     no_gas.set_if_neq(combat::TeamSmoke(smoke.0));
     no_smoke.set_if_neq(police::GasOut(gas.0));
+}
+
+/// Nobody in a hideout sees through the team's smoke either.
+fn smoke(all: Res<police::Smokes>, team: Res<police::TeamSmoke>, mut gangs: ResMut<hideouts::Smokes>) {
+    if !gangs.0.iter().eq(all.0.iter().chain(&team.0)) {
+        gangs.0 = [&all.0[..], &team.0].concat();
+    }
 }
 
 // ---- the dog ------------------------------------------------------------------------------------------------------------
@@ -222,6 +229,7 @@ fn torches(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::ecs::system::RunSystemOnce;
 
     /// How many torches hang in the air, and how many of the lamps are theirs.
     fn seen(app: &mut App) -> (usize, usize) {
@@ -248,5 +256,19 @@ mod tests {
         app.world_mut().resource_mut::<hideouts::Lamps>().0 = vec![bulb];
         assert_eq!(seen(&mut app), (0, 0));
         assert_eq!(app.world().resource::<hideouts::Lamps>().0, [bulb]);
+    }
+
+    #[test]
+    fn a_hideout_hears_of_the_teams_smoke_and_of_its_end() {
+        let mut world = World::new();
+        let (grenade, thrown) = ((Vec3::X, 3.0), (Vec3::Z, 4.2));
+        world.insert_resource(police::Smokes(vec![grenade]));
+        world.insert_resource(police::TeamSmoke(vec![thrown]));
+        world.init_resource::<hideouts::Smokes>();
+        world.run_system_once(smoke).unwrap();
+        assert_eq!(world.resource::<hideouts::Smokes>().0, [grenade, thrown]);
+        world.resource_mut::<police::TeamSmoke>().0.clear();
+        world.run_system_once(smoke).unwrap();
+        assert_eq!(world.resource::<hideouts::Smokes>().0, [grenade]);
     }
 }

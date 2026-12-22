@@ -6,6 +6,7 @@ use crate::{
     emergency::Service,
     map::{forward, small},
 };
+use oc_city::collide::{Kind, Obb, World};
 use std::sync::Arc;
 
 /// What was sent, for the tests to look at.
@@ -249,7 +250,12 @@ impl Game {
         app.add_message::<Teleport>().add_message::<Pay>().add_message::<GiveWeapon>().add_message::<Attack>().add_message::<Notice>();
         app.add_message::<Say>().add_message::<PlaySound>().add_message::<Effect>().add_message::<Crime>().add_message::<SaveRequest>();
         app.add_message::<MissionStarted>().add_message::<MissionEnded>().add_message::<Setback>().add_message::<Restored>();
-        app.add_message::<Fired>().add_message::<Alarm>().add_message::<Crash>().add_message::<GotIn>().add_message::<Saving>();
+        app.add_message::<Fired>()
+            .add_message::<Alarm>()
+            .add_message::<Crash>()
+            .add_message::<Hurt>()
+            .add_message::<GotIn>()
+            .add_message::<Saving>();
         app.init_resource::<Clock>().init_resource::<Pressed>().init_resource::<Wanted>().init_resource::<Held>().init_resource::<Blips>();
         app.init_resource::<Prompt>().init_resource::<Menu>().init_resource::<SaveParts>().init_resource::<Log>();
         app.insert_resource(Wallet { cash: 500 });
@@ -539,6 +545,26 @@ fn a_cab_comes_drives_and_is_paid() {
 }
 
 #[test]
+fn a_cab_goes_to_the_mark_on_the_map() {
+    let mut game = Game::new();
+    let hero = game.hero;
+    game.put(hero, -60.0, -7.0);
+    game.app.insert_resource(MapMark(Some(Vec2::new(16.0, 80.0))));
+    game.press(&[Action::Phone, Action::Down, Action::Down, Action::Down, Action::Accept]);
+    let rows: Vec<String> = game.res::<Menu>().rows.iter().map(|r| r.text.clone()).collect();
+    assert_eq!(rows, [town::MARK, "Hospital"]);
+    game.press(&[Action::Accept]);
+    assert!(game.told("a cab is on its way"), "{:?}", game.res::<Log>().told);
+    assert!(game.until(90.0, |g| g.told("Your cab is here")));
+    let cab = game.at(game.extra("cab"));
+    game.put(hero, cab.x, cab.y - 2.0);
+    game.wait(0.1);
+    game.press(&[Action::Interact]);
+    assert!(game.until(90.0, |g| g.told("Your map mark - $")), "at {}", game.at(hero));
+    assert!(game.at(hero).distance(Vec2::new(7.0, 80.0)) < 20.0, "{}", game.at(hero));
+}
+
+#[test]
 fn a_cab_sent_away_on_the_road_is_paid_for_half() {
     let mut game = Game::new();
     let hero = game.hero;
@@ -552,6 +578,12 @@ fn a_cab_sent_away_on_the_road_is_paid_for_half() {
     game.press(&[Action::Interact]);
     game.wait(3.0);
     assert!(game.app.world().get::<Seated>(hero).is_some() && game.res::<Log>().paid.is_empty());
+    // With the police after them there is no skipping it.
+    assert!(game.res::<Prompt>().text.contains("SKIP THE RIDE"), "{}", game.res::<Prompt>().text);
+    game.app.world_mut().resource_mut::<Wanted>().stars = 1;
+    game.press(&[Action::Interact]);
+    assert!(!game.res::<Prompt>().text.contains("SKIP") && game.res::<Log>().paid.is_empty());
+    game.app.world_mut().resource_mut::<Wanted>().stars = 0;
     game.press(&[Action::Phone, Action::Down, Action::Down, Action::Down, Action::Accept]);
     game.wait(0.2);
     assert_eq!(game.res::<Log>().paid, [-(price / 2)]);
@@ -664,20 +696,34 @@ fn a_tour_with_company_a_view_and_a_borrowed_boat() {
     assert!(game.app.world().get::<Vehicle>(boat).is_some());
 }
 
+/// A parked plane is a wall of the city until it moves, and in that moment whoever comes along thinks out their way to it.
 #[test]
 fn a_companion_comes_into_the_car_and_goes_on_talking() {
-    let mut game = Game::with(LESSON);
-    let hero = game.hero;
-    game.start_guest();
-    game.put(hero, -60.0, 40.0);
-    assert!(game.until(20.0, |g| g.res::<Goal>().text == "Listen."));
-    let (who, car) = (game.extra("bo"), game.extra("car"));
-    game.send(GetIn { who: hero, car, seat: 0, force: false });
-    // The pavements would lead Bo twice as far, by the corner of the streets.
-    let there = |g: &mut Game| g.app.world().get::<Seated>(who).is_some_and(|s| s.car == car);
-    assert!(game.until(16.0, there), "Bo stands at {}", game.at(who));
-    assert!(game.until(15.0, |g| !g.res::<Log>().ended.is_empty()), "the talk goes on in the car");
-    assert_eq!(game.res::<Log>().ended, [true]);
+    // By the pavements it is twice as far to the first place. To the other they do set out that way, and must see that it is free.
+    for (place, seconds) in [(Vec2::new(-60.0, -10.0), 16.0), (Vec2::new(60.0, -60.0), 42.0)] {
+        let mut game = Game::with(LESSON);
+        let hero = game.hero;
+        game.start_guest();
+        game.put(hero, -60.0, 40.0);
+        assert!(game.until(20.0, |g| g.res::<Goal>().text == "Listen."));
+        let (who, car) = (game.extra("bo"), game.extra("car"));
+        game.put(car, place.x, place.y);
+        let hull = Obb::new(Vec3::new(place.x, 1.0, place.y), Vec3::new(9.0, 2.4, 7.0), 0.0, 0.0, Kind::Solid);
+        game.app.world_mut().resource_mut::<Town>().solids = Arc::new(World::from_boxes(vec![hull]));
+        game.send(GetIn { who: hero, car, seat: 0, force: false });
+        game.wait(CLIMB as f32 + 0.6);
+        game.app.world_mut().resource_mut::<Town>().solids = default();
+        // Straight at it as soon as the wall is gone.
+        game.wait(3.0);
+        let from = game.at(who);
+        game.wait(1.0);
+        let step = (game.at(who) - from).normalize_or_zero();
+        assert!(step.dot((place - from).normalize()) > 0.95, "{place}: from {from} Bo goes {step}");
+        let there = |g: &mut Game| g.app.world().get::<Seated>(who).is_some_and(|s| s.car == car);
+        assert!(game.until(seconds, there), "{place}: Bo stands at {}", game.at(who));
+        assert!(game.until(15.0, |g| !g.res::<Log>().ended.is_empty()), "the talk goes on in the car");
+        assert_eq!(game.res::<Log>().ended, [true]);
+    }
 }
 
 #[test]
@@ -693,6 +739,10 @@ fn a_runner_changes_cars_and_must_not_be_hurt() {
     assert_eq!((seat(&game, cy), seat(&game, di)), (None, Some((hatch, 1))));
     assert_eq!(game.app.world().get::<Vehicle>(hatch).unwrap().keeper, Keeper::Story, "nobody else drives off in it");
     assert!(game.res::<Unarmed>().0);
+    // Somebody has parked right in front of the hatchback, as in the row at the kerb where Tess leaves hers.
+    let entity = game.app.world_mut().spawn_empty().id();
+    let (owner, model, at) = ("core", "linden_saloon".into(), Vec3::new(4.0, 0.0, 23.5));
+    game.send(MakeCar { entity, owner, model, paint: 0, keeper: Keeper::Nobody, at, yaw: std::f32::consts::PI, motion: Motion::Still });
 
     game.put(hero, 7.0, 45.0);
     assert!(game.until(20.0, |g| g.res::<Goal>().text == "Drive."), "Cy is at {}", game.at(cy));
@@ -707,6 +757,75 @@ fn a_runner_changes_cars_and_must_not_be_hurt() {
     game.wait(0.3);
     assert!(game.told("Cy is dead."), "{:?}", game.res::<Log>().told);
     assert!(!game.res::<Unarmed>().0, "a lost mission gives the weapons back");
+}
+
+/// By a fist, or by the player's car, but not by a crash of their own.
+#[test]
+fn whoever_the_player_hurts_ends_the_chase() {
+    for ram in [false, true] {
+        let mut game = Game::with(RUNNER);
+        let hero = game.hero;
+        game.put(hero, -60.0, 7.0);
+        game.wait(0.1);
+        game.press(&[Action::Interact]);
+        game.wait(1.0);
+        let (cy, hatch) = (game.extra("cy"), game.extra("hatch"));
+        if ram {
+            game.put(hero, 7.0, 45.0);
+            assert!(game.until(20.0, |g| g.res::<Goal>().text == "Drive."));
+            game.wait(2.0);
+            let car = game.app.world_mut().spawn_empty().id();
+            let (owner, model, at) = ("core", "linden_saloon".into(), Vec3::new(7.0, 0.0, 45.0));
+            game.send(MakeCar {
+                entity: car,
+                owner,
+                model,
+                paint: 0,
+                keeper: Keeper::Nobody,
+                at,
+                yaw: std::f32::consts::PI,
+                motion: Motion::Still,
+            });
+            game.wait(0.1);
+            game.send(GetIn { who: hero, car, seat: 0, force: true });
+            game.wait(CLIMB as f32 + 0.3);
+            // Cy knocks against a wall, and somebody else against Cy: neither is the player's doing.
+            let hurt = |by| Hurt { who: cy, by, amount: 5.0, how: Harm::Car, at: Vec3::ZERO, push: Vec3::ZERO };
+            game.send(Crash { car: hatch, other: Some(car), speed: 12.0, at: Vec3::ZERO });
+            game.send(hurt(None));
+            game.send(hurt(Some(car)));
+            game.app.world_mut().get_mut::<Health>(cy).unwrap().now = 95.0;
+            game.wait(0.3);
+            assert!(!game.told("You hurt"), "{:?}", game.res::<Log>().told);
+            game.send(Crash { car, other: Some(hatch), speed: 12.0, at: Vec3::ZERO });
+        } else {
+            game.put(hero, 7.0, 56.0);
+            game.send(Hurt { who: cy, by: Some(hero), amount: 5.0, how: Harm::Fist, at: Vec3::ZERO, push: Vec3::ZERO });
+        }
+        game.wait(0.3);
+        assert!(game.told("You hurt Cy."), "{ram}: {:?}", game.res::<Log>().told);
+    }
+}
+
+/// The corporal turned on his heel in the moment the pass was taken behind his back.
+#[test]
+fn who_walks_a_round_goes_on_with_it_when_a_step_is_done() {
+    let mut game = Game::with(
+        r##"{ "id": "job", "name": "The Job", "giver": "Ada Bell", "giver_seed": 1, "about": "A pass.", "pays": 100, "start": [-60, 7],
+        "people": { "guard": { "name": "the guard", "seed": 2, "at": [7, 60], "does": "watches", "round": [[7, 60], [7, 90]] } },
+        "goals": [ { "goal": "go", "to": [-60, 40], "radius": 3, "watchers": ["guard"], "text": "Take it." },
+                   { "goal": "go", "to": [-60, 80], "radius": 3, "watchers": ["guard"], "text": "Away." } ] }"##,
+    );
+    let hero = game.hero;
+    game.put(hero, -60.0, 7.0);
+    game.wait(0.1);
+    game.press(&[Action::Interact]);
+    let guard = game.extra("guard");
+    assert!(game.until(20.0, |g| g.at(guard).y > 70.0), "the guard is at {}", game.at(guard));
+    game.put(hero, -60.0, 40.0);
+    game.wait(3.0);
+    assert_eq!(game.res::<Goal>().text, "Away.");
+    assert!(game.at(guard).y > 72.0, "back again: {}", game.at(guard));
 }
 
 #[test]
@@ -836,6 +955,27 @@ fn a_script_goes_straight_to_a_late_mission() {
     game.press(&[Action::Interact]);
     game.wait(0.3);
     assert_eq!((game.res::<Step>().goal, game.res::<Goal>().text.as_str()), (0, "Up."));
+}
+
+#[test]
+fn a_choice_can_cost_more_than_the_mission_pays() {
+    let mut game = Game::with(
+        r##"{ "id": "job", "name": "The Advance", "giver": "Ada Bell", "giver_seed": 1, "about": "Hire.", "pays": 40, "start": [-60, 7],
+        "goals": [ { "goal": "go", "to": [60, 7], "radius": 3, "text": "Go." },
+                   { "goal": "choice", "ask": "Who?", "text": "Choose.",
+                     "picks": [ { "text": "Bo", "tag": "bo", "pays": -300 }, { "text": "Cy", "tag": "cy" } ] },
+                   { "goal": "go", "to": [60, 40], "radius": 3, "text": "Go home." } ] }"##,
+    );
+    let hero = game.hero;
+    game.start_guest();
+    game.put(hero, 60.0, 7.0);
+    game.wait(0.5);
+    game.press(&[Action::Accept]);
+    game.put(hero, 60.0, 40.0);
+    game.wait(0.5);
+    let log = game.res::<Log>();
+    assert_eq!((log.ended.as_slice(), log.paid.as_slice()), (&[true][..], &[-260][..]), "{:?}", log.told);
+    assert!(game.told("Mission passed - The Advance - you paid $260"));
 }
 
 mod strangers;

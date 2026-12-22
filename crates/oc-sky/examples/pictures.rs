@@ -772,6 +772,7 @@ fn main() {
             fall: Vec3::new(shot.air.wind.x, -12.0, shot.air.wind.y),
             filter: 0,
             look,
+            room: Vec4::ZERO,
         };
         let axes = [cam.right, cam.up];
         let mut moving = Shape::default();

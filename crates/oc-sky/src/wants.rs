@@ -1,7 +1,7 @@
 //! What core has to join, because core owns the game's material, the city's mesh and the solids. In order of worth:
 //!
 //! 1. **Light** ([`Light`], written here at the start of `Phase::Show`). Each frame copy [`Light::block`] into the `Retro` uniform
-//!    (28 vectors, one after another) and fill in what only core knows: row 2 w = seconds, row 3 w = dither, row 6 = picture size,
+//!    (29 vectors, one after another) and fill in what only core knows: row 2 w = seconds, row 3 w = dither, row 6 = picture size,
 //!    snap, detail distance, rows 7 and 8 = the driven car's beam (on when `look.lamps` is over 0). Rows 0 to 8 are the old `Look` in
 //!    the old order. It replaces `look::hour()` and its three keys; the hour key can send [`SkyOrder`] instead. The end of the fog is
 //!    `light.look.fog_end` and decides, as before, which patches are drawn. Read it after `plugin::Lit`.
@@ -40,7 +40,14 @@ pub struct Light {
     pub fall: Vec3,
     /// The colour filter of photo mode, 0 for none; `grade` in the shaders has them. **Written by core**, kept here.
     pub filter: u8,
+    /// From [`Indoors`].
+    pub room: Vec4,
 }
+
+/// The walls (x, z, x, z) of the closed room nearest to the camera, or 0: no rain falls in it. **Written by core.**
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
+pub struct Indoors(pub Vec4);
 
 /// Small lamps that shine far at night: along a runway, on a pad. Where, and in which colour. **Core copies them** from whoever
 /// has some.
@@ -48,8 +55,30 @@ pub struct Light {
 #[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
 pub struct Beacons(pub Vec<(Vec3, u32)>);
 
+/// How strongly lightning lights the whole picture, 0 to 1; sirens throw their light on the street from a half upwards. The lamps
+/// themselves always flash. **Written by core** from the player's settings.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
+pub struct Flashes(pub f32);
+impl Default for Flashes {
+    fn default() -> Self {
+        Flashes(1.0)
+    }
+}
+
+/// A firework shell bursts there; with a `size` under 0.3 it is the spark that climbs. 1 is about 25 metres across. **Whoever lights
+/// one sends it**; this crate draws it, however far away it is.
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(feature = "game", derive(bevy::prelude::Message))]
+pub struct Firework {
+    pub at: Vec3,
+    /// `0xrrggbb`
+    pub colour: u32,
+    pub size: f32,
+}
+
 /// How many vectors [`Light::block`] gives.
-pub const BLOCK: usize = ROWS + 2 * SPOTS + 2;
+pub const BLOCK: usize = ROWS + 2 * SPOTS + 3;
 impl Light {
     /// The spots as the eye has them: by day a fire hardly lights the street.
     pub fn seen_spots(&self) -> [[Vec4; 2]; SPOTS] {
@@ -61,8 +90,9 @@ impl Light {
         out[..ROWS].copy_from_slice(&self.look.rows());
         out[16] = self.drift;
         out[ROWS..ROWS + 2 * SPOTS].copy_from_slice(self.seen_spots().as_flattened());
-        out[BLOCK - 2] = self.drops;
-        out[BLOCK - 1] = self.fall.extend(self.filter as f32);
+        out[BLOCK - 3] = self.drops;
+        out[BLOCK - 2] = self.fall.extend(self.filter as f32);
+        out[BLOCK - 1] = self.room;
         out
     }
 }
@@ -75,6 +105,7 @@ impl Default for Light {
             drops: Vec4::ZERO,
             fall: Vec3::NEG_Y,
             filter: 0,
+            room: Vec4::ZERO,
         }
     }
 }
@@ -174,6 +205,15 @@ pub struct Posts(pub Vec<Obb>);
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
 pub struct Here(pub String);
+
+/// On a car whose tyres smoke in a colour of their own. **Core writes it**; this crate draws it when the car slides, and all the
+/// time while it is `shown`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "game", derive(bevy::prelude::Component))]
+pub struct TyreSmoke {
+    pub colour: u32,
+    pub shown: bool,
+}
 
 /// Set the hour or the weather. **Answered by this crate**; missions, debug keys and sleeping in a safe house may send it.
 #[derive(Clone, Debug, Default)]
