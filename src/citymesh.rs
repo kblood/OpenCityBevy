@@ -569,6 +569,38 @@ mod tests {
         assert!(bounds.max().x > 2.4 && bounds.max().z > 5.0 && bounds.min().y < 0.1);
     }
 
+    /// Whether the way from one place to another goes through a triangle.
+    fn crosses(from: Vec3, to: Vec3, t: &[Vec3]) -> bool {
+        let (way, e, f, s) = (to - from, t[1] - t[0], t[2] - t[0], from - t[0]);
+        let (h, q) = (way.cross(f), s.cross(e));
+        let a = e.dot(h);
+        let (u, v, along) = (s.dot(h) / a, way.dot(q) / a, f.dot(q) / a);
+        a.abs() > 1e-6 && u >= 0.0 && v >= 0.0 && u + v <= 1.0 && (0.0..1.0).contains(&along)
+    }
+
+    #[test]
+    fn birds_sit_on_the_leaves_and_somebody_below_can_see_them() {
+        for (x, species) in [(600.0, 0), (31.0, 0), (45.5, 0), (12.0, 0), (31.0, 1)] {
+            let tree = Tree { x, z: 20.0, scale: 2.0, yaw: 0.7, species, crown: 0x4f7a3a };
+            assert_eq!(is_palm(&tree), x == 600.0);
+            let mut b = Builder::default();
+            add_tree(&mut b, &tree);
+            let mesh = b.finish().0;
+            let at = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap();
+            let corners: Vec<Vec3> = mesh.indices().unwrap().iter().map(|i| Vec3::from(at[i])).collect();
+            let hits = |from: Vec3, to: Vec3| corners.chunks(3).any(|t| crosses(from, to, t));
+            let perches = oc_birds::places::crown(&tree);
+            assert!(perches.len() >= 6);
+            for p in perches {
+                let bird = p + Vec3::Y * 0.22;
+                let below = |i: i32| p + Vec3::new((i % 3) as f32 * 0.1 - 0.1, -0.3, (i / 3) as f32 * 0.1 - 0.1);
+                assert!((0..9).any(|i| hits(bird, below(i))), "in the air at {p}");
+                let eye = |i: i32| Vec3::new(x + 14.0 * (i as f32 * 0.393).sin(), 1.6, 20.0 + 14.0 * (i as f32 * 0.393).cos());
+                assert!((0..16).filter(|i| !hits(eye(*i), bird)).count() >= 2, "among the leaves at {p}");
+            }
+        }
+    }
+
     #[test]
     fn a_bake_has_two_or_four_channels() {
         let format = |bytes: usize| bake_image(vec![0; bytes], 4).texture_descriptor.format;

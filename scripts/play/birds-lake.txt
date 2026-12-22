@@ -50,11 +50,10 @@ bird goose
 bird goose
 shot 07-geese
 tap fire
-wheel 3
-wait 2
+# And the whole flock, with less of a lens.
+wheel -2
 bird goose
-bird goose
-shot 08-geese-from-near
+shot 08-geese-the-whole-flock
 # The bird book on the phone.
 tap t
 until menu 3

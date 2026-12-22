@@ -13,6 +13,11 @@ put 427 -0.9 -831 243
 wait 2.5
 animal giant
 shot gators-01-landlord
+# Somebody may be calling: that is turned down first.
+tap t
+until menu 3
+tap backspace 2
+until nomenu 3
 tap t
 until menu 3
 choose camera
@@ -22,19 +27,21 @@ animal giant
 tap fire
 reads 5 that's him
 shot gators-02-his-picture
-# The phone goes away with the key it came with.
+# The phone goes away: its key leads from the camera back to the phone, and that is closed.
 tap t
-wait 0.5
-# Nearer: he opens his mouth, and says so.
+until menu 3
+tap backspace 2
+until nomenu 3
+# Nearer, 6 metres: he opens his mouth, and says so.
 put 421.5 -0.9 -833.7 243
-wait 0.5
+wait 1
 animal giant
 reads 5 landlord has seen you
 shot gators-03-landlord-warns
 hold s+shift 2
 state
-# The mother and her nest.
-put 346 -1.2 -934 12
+# The mother beside her nest, with no trunk before her.
+put 339.1 -2.2 -932.1 35
 wait 2.5
 animal mother
 shot gators-04-nest

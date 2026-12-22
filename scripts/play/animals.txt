@@ -110,10 +110,9 @@ shot 22-after-the-bite
 heal
 # The same by night
 hour 23
-place -52 612 260
-wait 2
-animal alligator 7
-wait 1
+# From the edge of the lake, ten metres from where it floats.
+place -96.3 614.1 210
+wait 3
 animal alligator
 shot 23-alligator-night
 place 640 61 180

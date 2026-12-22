@@ -34,8 +34,8 @@ pub enum Prop {
     Screen,
     /// A red and white float. The further out it lies, the larger it is made.
     Float,
-    /// Boxes one metre long along +z from the origin, stretched by the scale: a fishing rod, its line, a golf club, and the line that
-    /// shows where a putt goes.
+    /// Boxes one metre long along +z from the origin, stretched by the scale: a fishing rod, a piece of its line, which is a metre thick
+    /// as well, a golf club, and the line that shows where a putt goes.
     Rod,
     Line,
     Club,

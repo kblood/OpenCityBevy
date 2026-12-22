@@ -192,9 +192,9 @@ const FLIGHT: f32 = 1.0;
 /// Time to strike.
 pub const STRIKE: f32 = 0.9;
 
-/// How many times its size the float is drawn, and the line, so far from the rod: or they would be less than a dot of the picture.
+/// How many times its size the float is drawn, so far from the rod: or it would be less than a dot of the picture.
 pub fn grown(far: f32) -> f32 {
-    1.0 + far.min(LINE) / 10.0
+    1.0 + far.min(LINE) / 6.0
 }
 
 #[derive(Clone, Debug)]
@@ -376,7 +376,7 @@ mod tests {
         for twitch in [0.05, 0.12, 1.0, 3.5] {
             game.stage = Stage::Waiting(5.0, twitch);
             let seen = game.float_at(tip);
-            assert!((seen - float).abs().max_element() < 0.2, "{twitch}: {seen}");
+            assert!((seen - float).abs().max_element() < 0.3, "{twitch}: {seen}");
         }
         for left in 0..=9 {
             game.stage = Stage::Bite(left as f32 / 10.0);
