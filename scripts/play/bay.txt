@@ -15,8 +15,9 @@ shot 2-boat-comes
 wait 5
 gaze harbour_patrol 1
 shot 3-beside
-wait 3
-gaze harbour_patrol 0.5
+# Lifted aboard before it gets dark.
+until car 20
+wait 0.4
 shot 4-taken
 until foot 15
 wait 8
@@ -44,14 +45,4 @@ place 640 55 270
 roam 15
 gaze harbour_patrol 1
 shot 9-pontoon
-state
-# Back on land: the roadblock shuts both sides of a boulevard.
-place 250 256 0
-roam 120 roadblock
-near roadblock 24
-gaze roadblock 1.5
-shot 10-roadblock
-near roadblock 34
-gaze roadblock 1
-shot 11-roadblock-wide
 state
