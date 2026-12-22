@@ -24,7 +24,8 @@ pub struct Card {
 }
 
 fn scene(city: &mut City, night: bool, gl: &mut MiniGl) -> Scene {
-    let now = std::mem::replace(&mut city.movers, every_model(city));
+    let all = every_model(city);
+    let now = std::mem::replace(&mut city.movers, all);
     let scene = Scene::new(city, night, gl);
     city.movers = now;
     scene

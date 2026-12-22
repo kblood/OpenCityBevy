@@ -74,6 +74,13 @@ pub struct Picture {
     tale: Tale,
 }
 
+// SAFETY: Bevy asks for this of every resource. Its systems here all run on the thread that opened the screen: the crate is built
+// without `multi_threaded`. The game's other threads (loading, the guard) never see the world.
+#[cfg(target_os = "amigaos")]
+unsafe impl Send for Picture {}
+#[cfg(target_os = "amigaos")]
+unsafe impl Sync for Picture {}
+
 /// Every model in every colour, as the 3D library's side wants to know them beforehand.
 pub fn every_model(city: &City) -> Vec<Mover> {
     let materials = city.looks[0].rgb.len() as u8;

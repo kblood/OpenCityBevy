@@ -1,6 +1,6 @@
 # Its own workspace: nothing here is part of the game. See STUDY.md.
 [workspace]
-members = ["render", "convert", "bevy/core-check", "bevy/cost", "bevy/stand-in", "bevy/stand-in/derive", "bevy/game", "bevy/play", "bevy/same/*"]
+members = ["render", "convert", "bevy/core-check", "bevy/cost", "bevy/stand-in", "bevy/stand-in/derive", "bevy/game", "bevy/play", "bevy/no-async-io", "bevy/same/*"]
 exclude = ["minigl"]
 resolver = "3"
 
@@ -17,6 +17,9 @@ bevy_ecs = { version = "=0.20.1", default-features = false }
 glam = { version = "0.33", default-features = false, features = ["libm", "serde"] }
 serde = { version = "1", default-features = false, features = ["derive", "alloc"] }
 serde_json = { version = "1", default-features = false, features = ["alloc"] }
+
+[patch.crates-io]
+async-io = { path = "bevy/no-async-io" }
 
 [profile.dev]
 opt-level = 1

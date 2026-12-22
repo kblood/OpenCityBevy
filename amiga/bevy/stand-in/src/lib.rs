@@ -24,6 +24,15 @@ pub mod spans;
 pub mod sprite;
 #[cfg(all(feature = "measure", windows, target_arch = "x86_64"))]
 pub mod steps;
+/// Counting instructions one by one is only for a PC with Windows; elsewhere nothing is counted.
+#[cfg(all(feature = "measure", not(all(windows, target_arch = "x86_64"))))]
+pub mod steps {
+    pub fn begin() {}
+    pub fn end() {}
+    pub fn so_far() -> [u64; 2] {
+        [0; 2]
+    }
+}
 #[cfg(feature = "scene")]
 pub mod winit;
 

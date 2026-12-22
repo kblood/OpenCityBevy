@@ -35,6 +35,10 @@ fn main() -> ExitCode {
     let flag = |name: &str| args.iter().any(|a| a == name);
     let number = |name: &str, otherwise: f32| value(name).and_then(|s| s.parse().ok()).unwrap_or(otherwise);
     let amiga = cfg!(target_os = "amigaos");
+    if amiga {
+        // Threads get 256 KB there; those that load the city go deep. No other thread is there yet.
+        unsafe { std::env::set_var("RUST_MIN_STACK", "2097152") };
+    }
     #[cfg(feature = "spans")]
     if flag("--spans") {
         bevy::spans::begin();
