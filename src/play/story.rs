@@ -248,7 +248,7 @@ impl Told {
                     hands.keys.push(if way.y > 0.0 { KeyCode::Space } else { KeyCode::KeyC });
                 }
                 let level = to.y > -4.0 || way.y.abs() < 1.5;
-                if way.xz().length() < number(4, 2.0) && level { Some(true) } else { (t > 90.0).then_some(false) }
+                if way.xz().length() < number(4, 2.0) && level { Some(true) } else { (t > number(5, 90.0)).then_some(false) }
             }
             "board" => self.board(play, w, hands, word(1), number(2, 45.0)),
             // After somebody who may not notice: near enough not to lose them, too far off to be seen.

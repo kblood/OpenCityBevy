@@ -17,7 +17,8 @@
 //!   and `police:model` only if it is theirs), `gaze model
 //!   seconds`: keeps looking at it, `flee metres`: sets the player down that far off or further, under a roof
 //! - `boot`: sets the player down behind their nearest car
-//! - `animal kind [metres]`: looks at the nearest animal of a kind for a second; with metres it sets the player down so far from it
+//! - `animal kind [metres]`: looks at the nearest animal of a kind for a second, out of a boat from higher up; with metres it sets the
+//!   player down so far from it, in the water if that is where it is; `swim kind [near]`: to the nearest of a kind in the water
 //! - `bird kind [metres]`: the same with a bird; where none is near, with metres, it goes to a place where that kind lives at
 //!   this hour first
 //! - `wildlife kind [metres]`: the same with a wild animal; `wildlife put kind [metres]`: one or a group of them so far ahead;
@@ -1351,8 +1352,16 @@ fn act(
             match body.or_else(fish) {
                 None => done = (t > 4.0).then_some(false),
                 Some(b) if word(2).is_empty() => {
-                    play.look(&w, &mut hands, b.at + Vec3::Y * 0.2);
+                    // Whoever sits in a boat has to look over it.
+                    let low = if w.me.seated.is_some() { b.at.distance(w.view.eye) * 0.28 } else { -0.2 };
+                    play.look(&w, &mut hands, b.at - Vec3::Y * low);
                     done = (t > 1.0).then_some(true);
+                }
+                // In the water any place will do: on this side of it.
+                Some(b) if oc_sealife::places::level(flat(b.at)) > b.at.y + 0.3 => {
+                    let off = (w.at() - flat(b.at)).normalize_or(Vec2::NEG_X);
+                    place = Some((flat(b.at) + off * number(2, 5.0), (-off.x).atan2(-off.y)));
+                    done = Some(true);
                 }
                 Some(b) => {
                     place = watch::place_near(&w.game.solids, &b, number(2, 5.0));
@@ -1777,7 +1786,13 @@ fn act(
             done = range.go(play, &w, (&mut send, &mut shelf, &mut commands, &mut hands), &words, first, &mut place);
             play.range = range;
         }
+        "swim" if word(1).starts_with(char::is_alphabetic) && look.sealife.nearest(word(1), w.me.at).is_none() => {
+            done = (t > 4.0).then_some(false);
+        }
         other => {
+            // After an animal: it is somewhere else in each frame. The chest is to be as high as it is.
+            let after = (other == "swim").then(|| look.sealife.nearest(word(1), w.me.at)).flatten();
+            let line = after.map_or(line.clone(), |p| format!("swim {} {} {} {} 16", p.x, p.y - 0.8, p.z, number(2, 2.5)));
             let mut told = std::mem::take(&mut play.told);
             done = told.go(play, &w, (&mut look.tale, &mut send, &mut hands), &line, first).unwrap_or_else(|| {
                 println!("play: no command '{other}'");

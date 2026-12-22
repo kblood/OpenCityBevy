@@ -3,7 +3,7 @@
 
 use crate::{
     geo::{Luck, flat, lift},
-    kinds::Kind::{Crab, Starfish},
+    kinds::Kind::{self, Crab, Starfish},
     loner::Loner,
     places::on_beach,
     senses::Senses,
@@ -12,7 +12,9 @@ use glam::{IVec2, Vec2, Vec3};
 
 const CELL: f32 = 9.0;
 const NEAR: f32 = 34.0;
-const MOST: usize = 14;
+/// So many at most. Each has its own number, or the crabs higher up leave no room for the starfish at the water.
+const CRABS: usize = 9;
+const STARS: usize = 5;
 
 /// Everybody of one cell. At night twice as many crabs are out.
 fn dwellers(cell: IVec2, night: bool, s: &Senses, out: &mut Vec<Loner>) {
@@ -57,14 +59,18 @@ impl Beach {
         self.all.retain(|c| flat(c.at).distance(eye) < NEAR + 14.0);
         let middle = |c: IVec2| (c.as_vec2() + 0.5) * CELL;
         self.cells.retain(|c| middle(*c).distance(eye) < NEAR + 14.0);
-        for x in -4..=4 {
-            for z in -4..=4 {
-                let cell = here + IVec2::new(x, z);
-                if middle(cell).distance(eye) < NEAR && !self.cells.contains(&cell) && self.all.len() < MOST {
-                    self.cells.push(cell);
-                    dwellers(cell, s.night(), s, &mut self.all);
-                    self.all.truncate(MOST);
-                }
+        let round = (-4..=4).flat_map(|x| (-4..=4).map(move |z| here + IVec2::new(x, z)));
+        let mut cells: Vec<IVec2> = round.filter(|c| middle(*c).distance(eye) < NEAR && !self.cells.contains(c)).collect();
+        // The near ones first. A cell comes with all of its people or, for now, not at all.
+        cells.sort_by(|a, b| middle(*a).distance_squared(eye).total_cmp(&middle(*b).distance_squared(eye)));
+        let mut new = Vec::new();
+        for cell in cells {
+            new.clear();
+            dwellers(cell, s.night(), s, &mut new);
+            let fit = |kind: Kind, most: usize| self.all.iter().chain(&new).filter(|l| l.kind == kind).count() <= most;
+            if fit(Crab, CRABS) && fit(Starfish, STARS) {
+                self.cells.push(cell);
+                self.all.append(&mut new);
             }
         }
     }

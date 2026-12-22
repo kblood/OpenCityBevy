@@ -82,4 +82,5 @@ play/wildlife-night.txt 240
 play/wildlife-watch.txt 280
 play/wildlife-snake.txt 240
 play/sealife.txt 300
+play/sealife-reef.txt 300
 play/sealife-trip.txt 300
