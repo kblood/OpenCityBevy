@@ -3,7 +3,7 @@
 
 use super::Cloud;
 use crate::{
-    ahead, deals, flat, force, nav, officer,
+    deals, flat, force, nav, officer,
     plugin::{Cop, Duty, Out, Police, Unit, boats::Aboard, officers},
     squad::{self, Drill, File},
     wants::{GasOut, Kneels, PlainClothes, Tactical},
@@ -227,14 +227,18 @@ pub fn team(
             c.puff = now + 1.0;
             continue;
         }
+        // Nobody sees through it from the first moment on, so it has to look like that.
+        let mut puffs = 1;
         if c.puffs == 0 {
             out.noise("smoke", c.at);
+            puffs = squad::AT_ONCE;
         }
-        // Evenly over the round, and thinner towards the end.
-        let off = ahead(c.puffs as f32 * 2.4) * c.size * 0.75 * ((c.puffs * 7 % 10) as f32 / 10.0).sqrt();
-        out.fx(Fx::Smoke, c.at + Vec3::new(off.x, 0.3, off.y), Vec3::Y * 0.6, 0.75);
-        c.puffs += 1;
-        c.puff = now + if c.until - now > 4.0 { 0.16 } else { 0.4 };
+        for n in c.puffs..c.puffs + puffs {
+            out.fx(Fx::Smoke, c.at + squad::puff(n, c.size), Vec3::Y * 0.35, 0.78);
+        }
+        c.puffs += puffs;
+        // What is in the air when it is over stays for some seconds and gets thinner by itself.
+        c.puff = now + if c.until - now > 1.0 { squad::PUFFS } else { 0.3 };
     }
     let Some(car) = p.tactics.crews.team else { return };
     if units.get(car).is_ok_and(|u| !u.out || u.duty != Duty::Respond) || p.level.stars() == 0 || p.busted.is_some() {
