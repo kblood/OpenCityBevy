@@ -13,9 +13,10 @@ use oc_combat::{
     wants::{self as combat, WheelView},
     wheel::NAMES,
 };
-use oc_contract::{Clock, Phase, Player, Town};
+use oc_contract::{Body, Clock, Held, Phase, Player, Shines, Town, View};
 use oc_economy::{goods, wants as economy};
 use oc_figures::wants as figures;
+use oc_hideouts::wants as hideouts;
 use oc_hud::{view::WheelShown, wants as hud};
 use oc_sound::wants::Hum;
 use oc_vehicles::wants as vehicles;
@@ -33,6 +34,7 @@ impl Plugin for ArmsJoin {
     fn build(&self, app: &mut App) {
         app.add_systems(Update, (blasts, flying, burning, parts).in_set(Between::Begin))
             .add_systems(Update, (glass, wheel, breath, gas).in_set(Between::Begin))
+            .add_systems(Update, lamp.in_set(Phase::Show).run_if(resource_exists::<Town>))
             .add_systems(Update, way.in_set(Phase::Show).run_if(resource_exists::<Stage>.and_then(resource_exists::<Town>)));
     }
 }
@@ -60,7 +62,8 @@ fn burning(mut commands: Commands, fires: Query<Entity, Added<combat::Burns>>) {
 /// The gun shop sells a part only for a gun that takes it, and nothing that there is no room for.
 fn parts(fits: Res<combat::Fits>, mut shop: ResMut<economy::GunParts>) {
     if fits.is_changed() {
-        shop.0 = goods::Fits { silencer: fits.silencer, magazine: fits.magazine, room: fits.room };
+        let combat::Fits { silencer, magazine, sight, lamp, room } = *fits;
+        shop.0 = goods::Fits { silencer, magazine, sight, lamp, room };
     }
 }
 
@@ -118,7 +121,7 @@ fn label(w: &WheelView) -> WheelShown {
     let Some(at) = w.fields.get(w.at).copied().flatten() else {
         let name = NAMES.get(w.at).copied().unwrap_or_default();
         let count = if w.at == 0 { "Nothing in hand" } else { "None" };
-        return WheelShown { at: w.at, fields, name: name.into(), count: count.into(), hint: String::new() };
+        return WheelShown { at: w.at, fields, name: name.into(), count: count.into(), ..WheelShown::default() };
     };
     let mut count = match at {
         v if v.thrown => format!("x{}", v.loaded),
@@ -130,7 +133,43 @@ fn label(w: &WheelView) -> WheelShown {
         count += ", silenced";
     }
     let hint = if at.of > 1 { format!("{{last-weapon}}: another, {} here", at.of) } else { String::new() };
-    WheelShown { at: w.at, fields, name: at.name.into(), count, hint }
+    WheelShown { at: w.at, fields, name: at.name.into(), count, hint, ..WheelShown::default() }
+}
+
+/// The colour of the lamp on the player's gun, which also tells it from all others in the list.
+const BEAM: u32 = 0xfdf4e2;
+/// How far it throws its light, how much of the ground that lights, and how far before a wall it stops.
+const THROWS: f32 = 9.0;
+const REACH: f32 = 5.5;
+const BEFORE: f32 = 0.8;
+
+/// Where the light of a lamp that shines from `chest` along `way` lies: near what it falls on, or in the air some steps ahead.
+fn falls(chest: Vec3, way: Vec3, free: f32, feet: f32) -> Vec3 {
+    let at = chest + way * (free - BEFORE).clamp(0.4, 6.0);
+    // A light on the ground itself would light nothing.
+    at.with_y(at.y.max(feet + 1.0))
+}
+
+/// The lamp on the player's gun lights what is ahead. It stands at the front of the list, the end belongs to the city's lamps.
+fn lamp(
+    town: Res<Town>,
+    view: Res<View>,
+    held: Res<Held>,
+    me: Query<&Body, (With<Player>, With<Shines>)>,
+    mut lamps: ResMut<hideouts::Lamps>,
+) {
+    let now = me.iter().next().map(|body| {
+        let chest = body.at + Vec3::Y * 1.3;
+        let way = if held.aiming { view.forward } else { Vec3::new(body.yaw.sin(), -0.1, body.yaw.cos()) }.normalize_or(Vec3::Z);
+        falls(chest, way, town.solids.sweep(chest, way, THROWS, 0.0), body.at.y)
+    });
+    let there = lamps.0.iter().position(|l| l.colour == BEAM);
+    match (now, there) {
+        (Some(at), Some(i)) if lamps.0[i].at.distance(at) > 0.02 => lamps.0[i].at = at,
+        (Some(at), None) => lamps.0.insert(0, hideouts::Lamp { at, reach: REACH, colour: BEAM }),
+        (None, Some(i)) => _ = lamps.0.remove(i),
+        _ => {}
+    }
 }
 
 /// The way of a throw while the arm is back: a fixed row of dots and a ring, and the red rings where somebody else's will end. Made
@@ -189,7 +228,39 @@ fn way(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use oc_city::collide::{Kind, Obb, World as Solids};
     use oc_combat::wants::FieldView;
+    use std::sync::Arc;
+
+    #[test]
+    fn the_lamp_on_a_gun_lights_what_is_ahead_and_stops_at_a_wall() {
+        let mut app = App::new();
+        app.init_resource::<View>().init_resource::<Held>().init_resource::<hideouts::Lamps>().add_systems(Update, lamp);
+        let city = oc_city::export::City { tiles: vec![], parking: vec![], spawn: [0.0; 3], spawn_yaw: 0.0 };
+        let wall = Obb::new(Vec3::new(4.0, 2.0, 0.0), Vec3::new(0.4, 4.0, 6.0), 0.0, 0.0, Kind::Solid);
+        app.insert_resource(Town { city: Arc::new(city), solids: Arc::new(Solids::from_boxes(vec![wall])), folder: "none".into() });
+        let bulb = hideouts::Lamp { at: Vec3::ZERO, reach: 6.0, colour: 0xffe2a8 };
+        app.world_mut().resource_mut::<hideouts::Lamps>().0 = vec![bulb];
+        let me = app.world_mut().spawn((Player, Body::default())).id();
+        let seen = |app: &mut App| {
+            app.update();
+            app.world().resource::<hideouts::Lamps>().0.clone()
+        };
+        assert_eq!(seen(&mut app), [bulb], "it does not burn");
+        app.world_mut().entity_mut(me).insert(Shines);
+        let all = seen(&mut app);
+        assert!(all.len() == 2 && all[1] == bulb && all[0].at.z > 4.0 && all[0].at.y >= 1.0, "{all:?}");
+        // Turned to the wall, whose near side is at 3.8.
+        app.world_mut().get_mut::<Body>(me).unwrap().yaw = std::f32::consts::FRAC_PI_2;
+        let all = seen(&mut app);
+        assert!(all.len() == 2 && (2.0..3.8).contains(&all[0].at.x), "{all:?}");
+        // Aiming it goes where the view goes.
+        app.world_mut().resource_mut::<Held>().aiming = true;
+        app.world_mut().resource_mut::<View>().forward = Vec3::NEG_Z;
+        assert!(seen(&mut app)[0].at.z < -4.0);
+        app.world_mut().entity_mut(me).remove::<Shines>();
+        assert_eq!(seen(&mut app), [bulb]);
+    }
 
     #[test]
     fn the_wheel_says_what_is_in_it() {

@@ -381,6 +381,21 @@ fn a_diver_is_seen_from_near_only_and_nobody_in_a_house_from_the_air() {
     };
     assert!(sees(20.0, default()) && !sees(20.0, under) && sees(5.0, under) && !sees(7.0, under));
     assert!(sees(20.0, house), "through the open door as ever");
+    // By night so far off only somebody with a lamp burning.
+    let mut by_night = |lamp: bool| {
+        let me = g.me;
+        g.app.world_mut().resource_mut::<Clock>().hour = 23.0;
+        g.app.insert_resource(wants::Concealed::default());
+        if lamp {
+            g.app.world_mut().entity_mut(me).insert(Shines);
+        }
+        let mut body = g.app.world_mut().get_mut::<Body>(one).unwrap();
+        (body.at, body.yaw) = (STREET + Vec3::X * 70.0, crate::yaw_of(Vec2::NEG_X));
+        g.app.world_mut().get_mut::<Trooper>(one).unwrap().look_at = 0.0;
+        g.app.update();
+        g.app.world().get::<Trooper>(one).unwrap().sees
+    };
+    assert_eq!([by_night(false), by_night(true)], [false, true]);
     // The helicopter right above them, after a second look.
     let mut above = |how: wants::Concealed| {
         let mut army = g.app.world_mut().resource_mut::<Army>();

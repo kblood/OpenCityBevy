@@ -12,7 +12,7 @@ use crate::{
     pilot::{Pilot, Pose},
     signals::Pole,
     street::{Event, Kind, Street, Thing},
-    temper::{AfterCrash, Fright, Rest, Wear, after_crash, at_gun},
+    temper::{AfterCrash, Fright, Honked, Rest, Wear, after_crash, at_gun, honked_at},
     trouble::{BLAST, BLOCK, IMPACT, SHOT, SOLDIERS, Size},
     wants::{CallWalk, ClosedStreet, PEOPLE, Signals, TRAFFIC, WaitThere},
 };
@@ -40,6 +40,14 @@ const OUT: usize = 2;
 const LOOKS_WITHIN: f32 = 55.0;
 /// Shots this near make a driver run who is out of the car, or whose car cannot get away.
 const RUNS: f32 = 45.0;
+/// What a driver calls back to somebody who blows the horn behind them.
+const BACK: [&str; 5] = [
+    "And where would you like me to go?",
+    "Fly over, then!",
+    "Yes, it works. Well done!",
+    "I heard you the first time!",
+    "Keep your hat on!",
+];
 /// From so many stars on, police and army close streets.
 const HUNTED: u8 = 3;
 /// What the army owns, and how loud its soldiers send people away.
@@ -122,6 +130,8 @@ pub struct Traffic {
     autos: Vec<Auto>,
     dice: Dice,
     fill_at: f64,
+    /// Until then nobody answers a horn: one answer at a time is enough.
+    deaf_until: f64,
     /// Both ends of the crossings with lights: the junction's place in [`Signals`], and the axis.
     kerbs: Vec<(Vec2, usize, usize)>,
     // What `see` found for this frame.
@@ -160,6 +170,7 @@ impl Traffic {
             autos: vec![],
             dice: Dice(seed ^ 0x51),
             fill_at: 0.0,
+            deaf_until: 0.0,
             kerbs,
             things: vec![],
             junk: vec![],
@@ -173,6 +184,30 @@ impl Traffic {
             took: Duration::ZERO,
             taking: Duration::ZERO,
         }
+    }
+    /// Somebody at the wheel of the car `by`, which is none of ours, blows its horn: the driver ahead may answer, and says this.
+    fn honked(&mut self, vehicles: &Query<(&Vehicle, &Body)>, by: Entity, now: f64) -> Option<&'static str> {
+        let (vehicle, body) = vehicles.get(by).ok()?;
+        let ours = || self.autos.iter().any(|a| a.car == by && a.driver.is_some());
+        if now < self.deaf_until || vehicle.seats[0].is_none() || ours() {
+            return None;
+        }
+        let id = self.street.before(flat(body.at), Vec2::new(body.yaw.sin(), body.yaw.cos()))?;
+        let calm = |a: &Auto| matches!(a.state, State::Lane(l) if l == id) && a.fright.is_none() && a.driver.is_some();
+        let i = self.autos.iter().position(calm)?;
+        let at_light = self.street.car(id).is_some_and(|c| c.speed.abs() < 0.3 && c.held_up <= 0.0);
+        self.deaf_until = now + 1.0;
+        match honked_at(self.dice.unit(), at_light) {
+            Honked::MovesOn => self.street.go_on(id),
+            Honked::Shouts => {
+                self.deaf_until = now + 3.5;
+                return Some(BACK[self.dice.below(BACK.len())]);
+            }
+            // Only for the ears: a horn that answers a horn is no news to anybody.
+            Honked::HonksBack => self.autos[i].horn_until = now + 0.5,
+            Honked::Shrugs => {}
+        }
+        None
     }
     /// How many cars drive in the lanes now.
     pub fn driving(&self) -> usize {
@@ -421,6 +456,9 @@ fn think(
         }
     }
     t.street.step(dt, &t.things, &t.walkers);
+    for line in t.street.before_sirens(dt) {
+        info!("{now:.1} {line}");
+    }
     for (shown, new) in signals.bypass_change_detection().junctions.iter_mut().zip(&t.street.lights.shown.junctions) {
         (shown.lamps, shown.walk) = (new.lamps, new.walk);
     }
@@ -930,14 +968,14 @@ fn place(mut traffic: ResMut<Traffic>, clock: Res<Clock>, town: Res<Town>, mut c
     *taking += began.elapsed();
 }
 
-/// Shots, thefts and cars that change hands.
+/// Shots, horns, thefts and cars that change hands.
 fn hear(
     mut traffic: ResMut<Traffic>,
     clock: Res<Clock>,
     vehicles: Query<(&Vehicle, &Body)>,
     seated: Query<&Seated>,
     (folk, players): (Query<&Person>, Query<(), With<Player>>),
-    (mut alarms, mut fired): (MessageReader<Alarm>, MessageReader<Fired>),
+    (mut alarms, mut fired, mut say): (MessageReader<Alarm>, MessageReader<Fired>, MessageWriter<Say>),
     mut got_in: MessageReader<GotIn>,
     mut releases: ParamSet<(MessageReader<Release>, MessageWriter<Release>)>,
 ) {
@@ -1035,6 +1073,12 @@ fn hear(
         let near = match alarm.kind {
             AlarmKind::Gunshot | AlarmKind::Blast => CLOSE,
             AlarmKind::WeaponDrawn => 7.0,
+            AlarmKind::Horn => {
+                if let Some(text) = alarm.by.and_then(|by| t.honked(&vehicles, by, now)) {
+                    say.write(Say { who: "Driver".into(), text: text.into(), seconds: 2.5, kind: Spoken::Street });
+                }
+                continue;
+            }
             _ => continue,
         };
         let from = flat(alarm.at);
@@ -1243,6 +1287,39 @@ mod tests {
             }
             assert!(top > 2.0, "{top}");
         }
+    }
+
+    #[test]
+    fn drivers_answer_the_horn_of_a_stranger_behind_them_but_not_each_other() {
+        let mut app = game();
+        run(&mut app, 8.0);
+        let mut one = app.world_mut().query_filtered::<Entity, With<Player>>();
+        let me = one.single(app.world()).unwrap();
+        let vehicle = Vehicle { seats: [Some(me), None, None, None], shape: 1.0, ..Vehicle::default() };
+        // High enough up not to be in anybody's way.
+        let mine = app.world_mut().spawn((vehicle, Body { half: Vec3::new(1.0, 0.7, 2.0), ..Body::default() })).id();
+        let mut answers = [0, 0];
+        for round in 0..45 {
+            let stranger = round >= 5;
+            if answers[1] > 0 {
+                break;
+            }
+            let far = |c: &(Entity, Body, Motion, Vehicle)| flat(c.1.at).distance(Vec2::splat(30.0));
+            let cars = ours(&mut app);
+            let near = cars.iter().min_by(|a, b| far(a).total_cmp(&far(b))).expect("a car");
+            let way = Vec3::new(near.1.yaw.sin(), 0.0, near.1.yaw.cos());
+            let at = near.1.at - way * 8.0;
+            let mut body = app.world_mut().get_mut::<Body>(mine).unwrap();
+            (body.at, body.yaw) = (at + Vec3::Y * 6.0, near.1.yaw);
+            let by = if stranger { mine } else { cars[0].0 };
+            app.world_mut().write_message(Alarm { at, kind: AlarmKind::Horn, by: Some(by), reach: 35.0 });
+            for _ in 0..24 {
+                run(&mut app, 0.051);
+                let mut said = app.world_mut().resource_mut::<Messages<Say>>();
+                answers[usize::from(stranger)] += said.drain().filter(|s| BACK.contains(&s.text.as_str())).count();
+            }
+        }
+        assert!(answers[0] == 0 && answers[1] >= 1, "{answers:?}");
     }
 
     #[test]

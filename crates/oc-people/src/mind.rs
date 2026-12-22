@@ -344,6 +344,8 @@ pub enum Speech {
     MyCar(u32),
     /// The player ran into them. Which of the lines it is comes from the seed.
     Hey(u32),
+    /// A car behind them blew its horn. The line comes from the seed.
+    Honked(u32),
     ComeHere,
     KeepRunning,
     /// Beside an accident.

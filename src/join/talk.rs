@@ -361,18 +361,11 @@ pub fn car_aims(
     }
 }
 
-type Rearmed = Or<(Changed<combat::Wields>, Changed<Muffled>)>;
+type Rearmed = Or<(Changed<combat::Wields>, Changed<combat::Fitted>)>;
 
-pub fn wields(mut commands: Commands, armed: Query<(Entity, &combat::Wields, Has<Muffled>), Rearmed>) {
-    for (e, w, quiet) in &armed {
-        let shown = match w.0 {
-            "pistol" if quiet => "pistol-quiet",
-            "smg" if quiet => "smg-quiet",
-            "rifle" if quiet => "rifle-quiet",
-            "marksman" if quiet => "marksman-quiet",
-            id => id,
-        };
-        commands.entity(e).try_insert((figures::Wields(shown), sound::Wields(w.0)));
+pub fn wields(mut commands: Commands, armed: Query<(Entity, &combat::Wields, &combat::Fitted), Rearmed>) {
+    for (e, w, shown) in &armed {
+        commands.entity(e).try_insert((figures::Wields(shown.0), sound::Wields(w.0)));
     }
 }
 
@@ -468,6 +461,19 @@ pub fn field_of_view(settings: Res<hud::Settings>, mut game: ResMut<Game>, mut f
     }
 }
 
+/// The places of the camera that the player chose last, on foot and on wheels, are there again next time.
+pub fn chosen_views(mut settings: ResMut<hud::Settings>, mut game: ResMut<Game>) {
+    let (said, shown) = ((settings.foot_view, settings.car_view), (game.eye.on_foot, game.eye.in_car));
+    if said == shown {
+        return;
+    }
+    if settings.is_changed() || game.is_added() {
+        (game.eye.on_foot, game.eye.in_car) = said;
+    } else {
+        (settings.foot_view, settings.car_view) = shown;
+    }
+}
+
 /// The settings say how loud; sound wants shares of one.
 pub fn volumes(settings: Res<hud::Settings>, mut volumes: ResMut<sound::Volumes>) {
     if !settings.is_changed() {
@@ -485,6 +491,24 @@ pub fn volumes(settings: Res<hud::Settings>, mut volumes: ResMut<sound::Volumes>
 mod tests {
     use super::*;
     use bevy::ecs::system::RunSystemOnce;
+
+    #[test]
+    fn the_chosen_views_are_kept_and_come_back() {
+        let mut app = App::new();
+        app.insert_resource(hud::Settings { foot_view: 3, car_view: 4, ..default() }).insert_resource(Game::new(default()));
+        app.add_systems(Update, chosen_views);
+        let game = |app: &App| {
+            let eye = &app.world().resource::<Game>().eye;
+            (eye.on_foot, eye.in_car)
+        };
+        app.update();
+        assert_eq!(game(&app), (3, 4), "as they were last time");
+        app.world_mut().resource_mut::<Game>().eye.on_foot = 0;
+        app.update();
+        app.update();
+        let settings = app.world().resource::<hud::Settings>();
+        assert_eq!((settings.foot_view, settings.car_view, game(&app)), (0, 4, (0, 4)));
+    }
 
     #[test]
     fn nobody_rings_a_diver_or_a_racer() {

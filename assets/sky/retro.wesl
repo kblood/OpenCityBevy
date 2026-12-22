@@ -224,6 +224,7 @@ const SIGNAL: u32 = 16u;
 const CONE: u32 = 64u;
 const HALO: u32 = 65u;
 const LINING: u32 = 66u;
+const INSIDE: u32 = 67u;
 
 const TAG_DETAIL: u32 = 0x1000000u;
 const TAG_BRAKE: u32 = 0x2000000u;
@@ -421,6 +422,13 @@ fn edge_id(n: vec3<f32>, distance: f32, thing: bool, leaf: bool) -> f32 {
     return f32(kind * 32u + u32(clamp(log2(max(distance, 1.0)) * 3.7, 1.0, 30.0))) / 255.0;
 }
 
+// Panes on the skin of a car: opaque, and bluer than red by what the skins have for clear and for dark glass. Lamps and stripes have
+// another alpha, and the blue of the police and of beacons lies between and over these.
+fn is_glass(t: vec4<f32>) -> bool {
+    let blue = t.b - t.r;
+    return t.a > 0.9 && ((blue > 0.066 && blue < 0.145) || (blue > 0.24 && blue < 0.32));
+}
+
 @fragment
 fn fragment(in: Varying) -> @location(0) vec4<f32> {
     let threshold = bayer(in.clip.xy);
@@ -460,7 +468,9 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     }
     if (in.code == DECAL && threshold > texel.a) { discard; }
     if ((in.tag & TAG_DETAIL) != 0u && threshold < smoothstep(look.grid.w * 0.8, look.grid.w, distance)) { discard; }
-    if ((in.tag & TAG_SEE_THROUGH) != 0u && threshold > distance * 1.1 - 0.35) { discard; }
+    // The player looks out of this car: its glass is open, from both sides.
+    if ((in.code == INSIDE || ((in.tag & TAG_SEE_THROUGH) != 0u && (in.code == CAR || in.code == COAT))) && is_glass(texel)) { discard; }
+    if ((in.tag & TAG_SEE_THROUGH) != 0u && in.code != CAR && in.code != COAT && threshold > distance * 1.1 - 0.35) { discard; }
 
     let lamps = lamps_at(in.world.xz);
     let rich = look.beam_dir.w;
@@ -504,6 +514,8 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
             shine = 0.35;
             base *= 1.0 - 0.36 * f32((in.tag >> SHADE_SHIFT) & 3u);
         }
+    } else if (in.code == INSIDE) {
+        base = in.colour;
     } else if ((in.tag & TAG_TINT) != 0u && in.code != LINING) {
         base *= vec3<f32>(f32((in.tag >> 16u) & 255u), f32((in.tag >> 8u) & 255u), f32(in.tag & 255u)) / 255.0;
     }
@@ -608,7 +620,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     // Clouds draw their own shadows over the city while there is sun between them.
     let open = 1.0 - smoothstep(0.45, 0.85, look.cloud_top.w);
     if (open > 0.0 && look.disc.w > 0.0 && rich > 0.5) { shadow *= 1.0 - 0.38 * open * look.disc.w * clouds(in.world.xz * 0.0042).x; }
-    let facing = max(dot(n, look.sun.xyz), 0.0);
+    let facing = select(max(dot(n, look.sun.xyz), 0.0), 0.0, in.code == INSIDE);
     var light = mix(look.ambient_down.rgb, look.ambient_up.rgb, n.y * 0.5 + 0.5);
     light += look.sun_colour.rgb * facing * shadow * look.sun.w;
     if (lamps > 0.0) {

@@ -649,6 +649,38 @@ fn people_jump_aside_for_a_car() {
 }
 
 #[test]
+fn who_is_in_front_of_a_horn_steps_aside_and_others_stay() {
+    // A car on the pavement: two before it, then one across the road, one behind it and one far ahead.
+    let car = (Vec2::new(18.0, 8.5), Vec2::X);
+    let mut s = Sim::new();
+    let places = [Vec2::new(27.0, 9.1), Vec2::new(30.0, 7.9), Vec2::new(27.0, -8.5), Vec2::new(13.0, 8.5), Vec2::new(45.0, 8.5)];
+    let ids = places.map(|at| s.sort(at, Sort::Regular));
+    s.crowd.honked(s.now, &s.streets, car.0, car.1);
+    let steps = ids.map(|id| matches!(s.doing(id), Doing::BackOff(_)));
+    assert_eq!(steps, [true, true, false, false, false]);
+    let says = |s: &Sim| s.crowd.deeds.iter().filter(|d| matches!(d, Deed::Says { line: Speech::Honked(_), .. })).count();
+    assert_eq!(says(&s), 1, "one of them says something");
+    // Again at once: nobody begins anew, and nobody repeats themselves.
+    s.crowd.honked(s.now + 0.5, &s.streets, car.0, car.1);
+    assert_eq!(says(&s), 1);
+    s.run(1.8);
+    let (a, b) = (s.at(ids[0]), s.at(ids[1]));
+    assert!(a.y > 9.7 && b.y < 7.3, "each to their own side: {a} {b}");
+}
+
+#[test]
+fn who_stands_in_the_road_walks_off_it_at_a_horn() {
+    let mut s = Sim::new();
+    let id = s.sort(Vec2::new(30.0, 1.0), Sort::Regular);
+    let now = s.now;
+    s.crowd.get_mut(id).unwrap().start(Doing::Look(Vec2::new(18.0, 0.0)), now, 60.0);
+    s.crowd.honked(now, &s.streets, Vec2::new(18.0, 0.0), Vec2::X);
+    assert_eq!(s.doing(id), Doing::Walk);
+    s.run(4.0);
+    assert!(!s.streets.on_road(s.at(id), 0.0), "still at {}", s.at(id));
+}
+
+#[test]
 fn fewer_at_night_and_in_rain() {
     assert!(out_walking(12.0, 0.0) > 0.98);
     assert!((0..24).all(|h| out_walking(h as f32, 0.0) >= out_walking(2.0, 0.0) - 0.05));

@@ -573,6 +573,7 @@ fn lend(
     let eye = &mut game.eye;
     (eye.place, eye.yaw, eye.pitch, eye.fov, eye.behind) = (place, yaw, pitch, fov, false);
     eye.roll *= picture.home;
+    eye.own = None;
     let forward = Vec3::new(yaw.sin() * pitch.cos(), -pitch.sin(), yaw.cos() * pitch.cos());
     *view = View { eye: place, forward };
     clock.dt = showing.dt;

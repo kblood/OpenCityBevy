@@ -235,6 +235,7 @@ impl Actor {
             load: self.load,
             pulled: self.pulled,
             target: self.target,
+            own: None,
             dt: DT,
             solids,
             cars: &[],

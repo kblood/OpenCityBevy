@@ -4,6 +4,7 @@ use oc_city::collide::{Kind, Obb, World as Solids};
 use oc_city::export::{Bounds, City, Rect, Tile};
 
 mod levels;
+mod voices;
 
 /// A game without a window, a graphics card or a sound device: only our plugin, muted, in an empty town with one long wall.
 struct Game(App);
@@ -49,6 +50,7 @@ impl Game {
         app.add_message::<Alarm>().add_message::<Pay>().add_message::<Notice>().add_message::<Say>();
         app.add_message::<MissionStarted>().add_message::<MissionEnded>().add_message::<Setback>();
         app.add_message::<GotIn>().add_message::<GotOut>().add_message::<Crash>();
+        app.add_message::<Hurt>().add_message::<Died>().add_message::<Crime>();
         app.init_resource::<Pressed>().init_resource::<Held>().init_resource::<Menu>().init_resource::<Wanted>();
         app.insert_resource(Clock { dt: 0.02, hour: 12.0, ..default() }).init_resource::<Weather>();
         app.insert_resource(View { eye: Vec3::ZERO, forward: Vec3::NEG_Z });
