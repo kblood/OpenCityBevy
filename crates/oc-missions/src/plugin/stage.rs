@@ -45,6 +45,7 @@ pub struct Stage<'w, 's> {
 
     pub bodies: Query<'w, 's, Bodies>,
     pub vehicles: Query<'w, 's, &'static mut Vehicle>,
+    pub off_road: Query<'w, 's, &'static OffRoad>,
     pub limbs: Query<'w, 's, (&'static mut Walk, &'static mut Act)>,
     pub pedals: Query<'w, 's, &'static mut Pedals>,
     pub player: Query<'w, 's, Entity, With<Player>>,
@@ -121,7 +122,8 @@ impl Stage<'_, '_> {
         let car = seated.filter(|s| self.bodies.contains(s.car));
         let pose =
             car.and_then(|s| self.pose(s.car)).unwrap_or(Pose { at: flat(body.at), yaw: body.yaw, speed: flat(body.velocity).length() });
-        let drives = car.is_some_and(|s| s.seat == 0);
+        // A horse is ridden, not driven: no fares, no street races.
+        let drives = car.is_some_and(|s| s.seat == 0 && !matches!(self.off_road.get(s.car), Ok(OffRoad::Horse)));
         Some(Hero { id, pose, car: car.map(|s| s.car), drives, dead, health: health.map_or(100.0, |h| h.now) })
     }
 

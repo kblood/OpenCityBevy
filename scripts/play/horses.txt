@@ -1,5 +1,5 @@
 # The stable west of the city: the keeper, a rented horse, its gaits, on two legs, thrown at a wall, and the whistle.
-# About two and a half minutes. horses-games.txt and horses-own.txt play the rest.
+# About two and a half minutes. horses-games.txt, horses-race.txt and horses-own.txt play the rest.
 #   node scripts/smoke.mjs --play scripts/play/horses.txt --out test-results/horses
 title off
 tap backspace 3
@@ -75,10 +75,11 @@ shot horses-16-on-two-legs
 wait 2
 
 # ---- thrown: a wall, at a gallop, straight at the side of the barn
-bring -715 690 -90
-hold w 5
+bring -715 696 -90
+hold w 7
 until foot 4
 shot horses-17-thrown
+reads 6 comes when you whistle
 wait 3
 state
 heal

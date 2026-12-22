@@ -23,6 +23,9 @@ const TALKS: f32 = 2.4;
 const HEARS: f32 = 110.0;
 /// How long the first hint about the reins stays.
 const HINT: f32 = 9.0;
+/// The key that began an event does not end it when it is pressed twice.
+const WARY: f32 = 2.0;
+const TALK: &str = "E  TALK TO DOT ABOUT HORSES";
 
 /// Which horses the keeper cannot give away just now: somebody sits on them, or they are far off.
 fn gone(stable: &Stable, mounts: &Mounts) -> Vec<bool> {
@@ -74,8 +77,8 @@ pub(super) fn office(
         if !talks || pressed.focus != Focus::Game || !menu.owner.is_empty() {
             return;
         }
-        prompt.offer(RANK, "E  TALK TO DOT ABOUT HORSES");
-        if pressed.now(Action::Interact) {
+        prompt.offer(RANK, TALK);
+        if stable.shown == TALK && pressed.now(Action::Interact) {
             (stable.page, stable.chosen) = (Some(Page::Main), 0);
             let hello = match () {
                 _ if night(clock.hour) => "They sleep standing. So do I.",
@@ -98,6 +101,19 @@ pub(super) fn office(
 
     let away = gone(stable, &mounts);
     let all = rows(&stable.book, page, cash, &away);
+    let same = |(a, b): (&crate::stable::Row, &MenuRow)| a.text == b.text && a.right == b.right && a.greyed == b.greyed;
+    if all.len() != menu.rows.len() || !all.iter().zip(&menu.rows).all(same) {
+        // Something changed meanwhile, such as a horse that came back. The choice stays with its row; a key pressed for a row
+        // that is gone buys nothing else.
+        let chosen = menu.rows.get(menu.chosen).map(|r| r.text.clone());
+        let now = all.iter().position(|r| Some(&r.text) == chosen.as_ref());
+        stable.chosen = now.unwrap_or(stable.chosen).min(all.len() - 1);
+        let note = menu.note.clone();
+        draw(stable, page, cash, &away, now.map(|_| note.as_str()), &mut menu);
+        if now.is_none() {
+            return;
+        }
+    }
     let step = pressed.now(Action::Down) as usize + (all.len() - 1) * pressed.now(Action::Up) as usize;
     if step > 0 {
         stable.chosen = (stable.chosen + step) % all.len();
@@ -141,13 +157,7 @@ pub(super) fn office(
         Deed::GiveBack => {
             if let Some(rent) = stable.book.rent.take() {
                 whose(stable, rent.slot, &mut mounts);
-                if let Some(mut m) = stable.slots[rent.slot].and_then(|e| mounts.get_mut(e).ok()) {
-                    let way = to_yard(rent.slot, m.1.horse.at);
-                    if !at_home(m.1.horse.at) && crate::places::off_grounds(flat(m.1.horse.at)) <= 0.0 && in_yard(m.1.horse.at) {
-                        let home: Vec<Vec2> = way.into_iter().rev().chain([flat(stall(rent.slot).0)]).collect();
-                        m.1.mind.send(home, stall(rent.slot).1, true);
-                    }
-                }
+                send_home(stable, rent.slot, &mut mounts);
             }
             show(stable, Page::Main, cash, Some("The horse says you were heavy, but polite."));
         }
@@ -157,6 +167,9 @@ pub(super) fn office(
             stable.book.rent = stable.book.rent.filter(|r| r.slot != slot);
             for slot in old.map(|o| o.slot).into_iter().chain([slot]) {
                 whose(stable, slot, &mut mounts);
+            }
+            if let Some(old) = old {
+                send_home(stable, old.slot, &mut mounts);
             }
             bring(stable, slot, &mut mounts, &mut commands);
             out.big("YOU OWN A HORSE");
@@ -197,9 +210,46 @@ fn whose(stable: &Stable, slot: usize, mounts: &mut Mounts) {
     }
 }
 
+/// Has a horse led to its box that is the player's no longer, when it stands in the yard or was on its way there. Farther away it
+/// stays until nobody looks.
+pub(super) fn send_home(stable: &Stable, slot: usize, mounts: &mut Mounts) {
+    let Some((_, mut m, vehicle, ..)) = stable.slots[slot].and_then(|e| mounts.get_mut(e).ok()) else { return };
+    let at = m.horse.at;
+    if vehicle.seats[0].is_some() {
+        return;
+    }
+    let (inside, yaw) = stall(slot);
+    if in_yard(at) {
+        let way = to_yard(slot, at).into_iter().rev().chain([flat(inside)]).collect();
+        m.mind.send(way, yaw, true);
+    } else if at_home(at) && matches!(m.mind.task, Task::Leads(_, false)) {
+        if flat(at).x < PADDOCK.1.x {
+            // On the grass it stays there, or goes in with the others.
+            m.mind.set(Task::Waits);
+        } else {
+            m.mind.send(vec![way_out(slot, true)[1], flat(inside)], yaw, true);
+        }
+    }
+}
+
+/// A free place at the rail: the first is for the player's own horse, the second for a rented one, and nobody is led into another
+/// horse.
+fn post(stable: &Stable, slot: usize, mounts: &Mounts) -> (Vec3, f32) {
+    let wishes = if stable.book.own.is_some_and(|o| o.slot == slot) { [0, 2, 1] } else { [1, 2, 0] };
+    let taken = |post: usize| {
+        let there = |p: Vec2| p.distance(flat(RAIL[post].0)) < 1.5;
+        mounts.iter().filter(|m| m.1.slot != Some(slot)).any(|m| match m.1.mind.task {
+            Task::Leads(_, true) => false,
+            Task::Leads(..) => m.1.mind.way.last().is_some_and(|to| there(*to)),
+            _ => there(flat(m.1.horse.at)),
+        })
+    };
+    RAIL[wishes.into_iter().find(|i| !taken(*i)).unwrap_or(wishes[0])]
+}
+
 /// Has a horse led to the rail in the yard, from wherever it is. Not from under somebody.
 fn bring(stable: &mut Stable, slot: usize, mounts: &mut Mounts, commands: &mut Commands) -> bool {
-    let (post, yaw) = rail(stable.book.own.is_some_and(|o| o.slot == slot));
+    let (post, yaw) = post(stable, slot, mounts);
     let door = way_out(slot, true);
     let last = [post + Vec3::Z * 4.5, post].map(flat);
     if let Some(o) = &mut stable.book.own
@@ -251,9 +301,10 @@ pub(super) fn hands(
     if let Some(seated) = seated {
         stable.seated += clock.dt;
         let Ok((_, m, ..)) = mounts.get(seated.car) else { return };
+        stable.rode = m.slot.filter(|s| stable.book.may(*s));
         let h = &m.horse;
         if h.bolt > 0.0 || h.fright > 0.35 {
-            prompt.offer(STEADY, format!("HOLD S  STEADY {}", m.name));
+            prompt.offer(STEADY, format!("HOLD {{back}}  STEADY {}", m.name));
         } else if matches!(stable.event, Event::None)
             && let Some(event) = at_start(h)
         {
@@ -269,8 +320,8 @@ pub(super) fn hands(
                 Event::Trail(_) => ("E  RIDE THE TRAIL TO THE VIEW".to_string(), Some(0)),
                 Event::None => return,
             };
-            prompt.offer(RANK, text);
-            if let Some(cost) = cost.filter(|_| pressed.now(Action::Interact)) {
+            prompt.offer(RANK, text.as_str());
+            if let Some(cost) = cost.filter(|_| stable.shown == text && pressed.now(Action::Interact)) {
                 if cost > cash {
                     out.tell(format!("THAT IS ${cost}. YOU HAVE ${cash}."), true);
                     return;
@@ -280,23 +331,32 @@ pub(super) fn hands(
                 }
                 games::begin(stable, event, &mut out);
             }
-        } else if !matches!(stable.event, Event::None) && h.speed.abs() < 0.5 {
-            prompt.offer(RIDING + 1, "E  GIVE UP · F  GET OFF");
-            if pressed.now(Action::Interact) {
-                stable.stop();
+        } else if !matches!(stable.event, Event::None) && h.speed.abs() < 0.5 && stable.lasted > WARY {
+            const STOPS: &str = "E  GIVE UP · F  GET OFF";
+            prompt.offer(RIDING + 1, STOPS);
+            if stable.shown == STOPS && pressed.now(Action::Interact) {
                 out.tell("ENOUGH FOR TODAY", true);
+                stable.call_off(&mut out);
             }
         } else if stable.seated < HINT {
-            prompt.offer(RIDING, "HOLD W  FASTER · SPACE  JUMP · F  GET OFF");
+            prompt.offer(RIDING, "HOLD {forward}  FASTER · {handbrake}  JUMP · {enter}  GET OFF");
         }
         return;
     }
     stable.seated = 0.0;
+    if let Some(slot) = stable.rode.take()
+        && !stable.told
+    {
+        stable.told = true;
+        let name = stable.book.name(slot);
+        out.tell(format!("{name} COMES WHEN YOU WHISTLE: HOLD {{crouch}}, PRESS {{reload}}, EMPTY HANDS"), false);
+    }
 
     let near = (mounts.iter())
         .filter(|m| (m.4.at.y - body.at.y).abs() < 1.5 && m.1.horse.speed.abs() < 4.0 && !matches!(m.1.horse.doing, Doing::Down(_)))
         .map(|m| (m.1.horse.gap(flat(body.at)), m.0))
         .filter(|(gap, _)| *gap < REACH)
+        .filter(|(_, e)| mounts.get(*e).is_ok_and(|m| moves::in_reach(&m.1.horse, body.at, &town.solids)))
         .min_by(|a, b| a.0.total_cmp(&b.0));
     if let Some((_, car)) = near
         && let Ok((_, mut m, vehicle, ..)) = mounts.get_mut(car)
@@ -310,10 +370,11 @@ pub(super) fn hands(
         };
         let text = if rider { format!("F  {verb} {name}") } else { format!("F  {verb} {name} · E  PAT") };
         prompt.offer(RANK, text.as_str());
-        let shown = prompt.text == text;
-        if pressed.now(Action::EnterCar) {
+        // The key is somebody else's when they said so.
+        let theirs = stable.shown.contains("F  ") && !stable.shown.contains(name);
+        if pressed.now(Action::EnterCar) && !theirs {
             get_in.write(GetIn { who, car, seat: 0, force: true });
-        } else if shown && pressed.now(Action::Interact) && !rider {
+        } else if stable.shown == text && pressed.now(Action::Interact) && !rider {
             m.horse.fright = 0.0;
             m.horse.bolt = 0.0;
             out.sound("snort", Some(m.horse.at + Vec3::Y * 1.6), 0.6, pitch(m.looks.build));

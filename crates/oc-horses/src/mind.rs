@@ -253,8 +253,17 @@ impl Mind {
     }
 }
 
-/// A place from which a called horse can come: out of sight, on level ground, with a free start.
+/// So much room over somebody's feet lets a horse in; less is a room, and nobody whistles a horse into that.
+const HEADROOM: f32 = 4.5;
+
+/// A place from which a called horse can come: out of sight, on level ground under the open sky, with a free start. None for
+/// whoever is indoors or on a roof.
 pub fn hiding(world: &World, me: Vec3, forward: Vec2, seed: u64) -> Option<(Vec3, f32)> {
+    // Under an awning or just inside a door is well enough: it comes to the street before it.
+    let low = |by: Vec2| world.ceiling(flat(me) + by * 4.0, me.y + 1.0) < me.y + HEADROOM;
+    if [Vec2::ZERO, Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y].into_iter().all(low) {
+        return None;
+    }
     let mut luck = Luck(seed);
     let turned = luck.between(-0.3, 0.3);
     let behind = yaw_of(-forward);
@@ -264,7 +273,9 @@ pub fn hiding(world: &World, me: Vec3, forward: Vec2, seed: u64) -> Option<(Vec3
             let way = ahead(behind + by + turned);
             let p = flat(me) + way * far;
             let y = world.ground(p, me.y + 1.5, 0.3);
-            let level = (y - me.y).abs() < 1.6;
+            // The top of something is no place for a horse, however level it is.
+            let street = || (y - world.ground(p, 0.6, 0.3)).abs() < 0.05 && world.ceiling(p, y + 0.5) == f32::INFINITY;
+            let level = (y - me.y).abs() < 1.6 && street();
             let dry = world.keep_wheels(p, 1.5).distance_squared(p) < 1e-3;
             let clear = || world.slide(p, 1.4, y + 0.3, y + 2.0).1.is_none();
             let open = || world.sweep(lift(p, y + 1.0), lift(-way, 0.0), 12.0, 0.6) >= 12.0;

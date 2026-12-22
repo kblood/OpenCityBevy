@@ -95,9 +95,8 @@ fn show(
         let h = Horse { at: body.at, yaw: body.yaw, ..m.horse };
         let hands = vehicle.seats[0].and_then(|who| riders.get(who).ok()).map(|r| r.hands);
         // Out in the paddock they wear nothing.
-        let tack = vehicle.seats[0].is_some()
-            || matches!(m.mind.task, Task::Waits | Task::Comes)
-            || m.mind.task == Task::Leads(rail(true).1, false);
+        let tack =
+            vehicle.seats[0].is_some() || matches!(m.mind.task, Task::Waits | Task::Comes) || m.mind.task == Task::Leads(RAIL[0].1, false);
         drawer.0.draw(&h, &m.mind.head, m.looks, tack, hands, &eye, &mut batch);
     }
     if arena {

@@ -9,7 +9,7 @@ in play. Everything in the second is a constant in `crates/oc-economy`, or for c
 |---|---|---|---|
 | Taxi | $26–30 for 300 m in 45 s | about $210 | No risk. The first mission shall pay more than a long ride |
 | Races | $150 and $205 after the fee | about $450 | Only when won |
-| Horse race, jumping course | $220, 100, 50 after a fee of $50; $140, 70, 30 after $20 | about $290, once a day | The second time on a day pays a third. *Times are reckoned, not yet played* |
+| Horse race, jumping course | $220, 100, 50 after a fee of $50; $140, 70, 30 after $20 | about $290, once a day | Again on the same day it pays a third and at most the fee: $50, 30, 15 and $20, 20, 10. *Times are reckoned, not yet played* |
 | Corner Courier | $115 and a bonus | about $400 | |
 | Fire engine | $115, each call $32 more up to the ninth | about $900 | Without a break; the start counts again after a stop |
 | Ambulance | $135, the same way | about $1,000 | |

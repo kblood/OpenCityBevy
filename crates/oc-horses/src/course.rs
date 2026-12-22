@@ -13,7 +13,7 @@ pub const LAPS: f32 = 2.0;
 /// Everybody in the race; the player is the first.
 pub const FIELD: usize = 4;
 pub const RACE_ENTRY: i64 = 50;
-/// For the first three places. The full purse is paid once a day, a third of it after that.
+/// For the first three places. The full purse is paid once a day; see [`paid`] for what comes after that.
 pub const PURSE: [i64; 3] = [220, 100, 50];
 pub const COURSE_ENTRY: i64 = 20;
 /// Seconds and dollars, the best first.
@@ -23,8 +23,9 @@ pub const FAULT: f32 = 4.0;
 /// Races are ridden between these hours.
 pub const RACING: [f32; 2] = [7.0, 20.0];
 
-pub fn paid(purse: i64, again: bool) -> i64 {
-    if again { purse / 3 / 5 * 5 } else { purse }
+/// Whoever comes again on the same day gets a third, and never more than they paid to take part: nobody lives on it.
+pub fn paid(purse: i64, again: bool, entry: i64) -> i64 {
+    if again { (purse / 3 / 5 * 5).min(entry) } else { purse }
 }
 
 /// What the game has to tell or do.
@@ -172,7 +173,7 @@ impl Race {
                     self.stage = Stage::Gathers(0.0);
                 } else if *t <= 0.0 {
                     self.stage = Stage::Runs(0.0);
-                    told.extend([Told::Big("GO".into()), Told::Bell]);
+                    told.extend([Told::Big("GO".into()), Told::Bell, Told::Line("THEY ARE OFF".into())]);
                 } else if t.ceil() < before {
                     told.push(Told::Big(format!("{}", t.ceil())));
                 }
@@ -327,6 +328,17 @@ impl Trail {
             }
         } else if self.time > 1500.0 || at.distance(to) > 420.0 {
             told.push(Told::Stopped("THE TRAIL WILL STILL BE THERE TOMORROW"));
+        }
+    }
+}
+
+impl Event {
+    /// What it cost, and gives back as long as it has not begun.
+    pub fn owes(&self) -> Option<(i64, &'static str)> {
+        match self {
+            Event::Race(r) if !matches!(r.stage, Stage::Runs(_)) => Some((RACE_ENTRY, "RACE")),
+            Event::Course(c) if !c.started => Some((COURSE_ENTRY, "JUMPING COURSE")),
+            _ => None,
         }
     }
 }

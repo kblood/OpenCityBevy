@@ -1,5 +1,5 @@
-# On a rented horse: the course over its first fences, the race, and up the hill to the view.
-# About three minutes, half of it the race.
+# On a rented horse: the course over its first fences, and up the hill to the view.
+# About a minute and a half. The race has its own script, horses-race.txt.
 #   node scripts/smoke.mjs --play scripts/play/horses-games.txt --out test-results/horses-games
 title off
 tap backspace 3
@@ -41,46 +41,17 @@ until slow 4
 reads 3 give up
 tap e
 
-# ---- the race: two laps
-bring -889 783.9 -90
-reads 4 race
-tap e
-reads 26 go
-shot horses-games-04-off-they-go w
-taxi -948 782 8 11
-shot horses-games-05-first-bend w
-taxi -982 816 8 11
-taxi -948 850 8 11
-taxi -896 850 8 13
-shot horses-games-06-back-straight w
-taxi -844 850 8 13
-taxi -810 816 8 11
-taxi -844 782 8 11
-taxi -896 782 8 12
-state
-taxi -948 782 8 11
-taxi -982 816 8 11
-taxi -948 850 8 11
-taxi -896 850 8 13
-taxi -844 850 8 13
-taxi -810 816 8 11
-taxi -844 782 8 11
-taxi -896 782 6 14
-reads 6 laps
-shot horses-games-07-finish
-state
-
 # ---- the hill
 hold s 2
 bring -880 716 180
 taxi -884 712.5 2 4
 taxi -920 712 3 5
-shot horses-games-08-up-the-hill w
+shot horses-games-04-up-the-hill w
 taxi -953 712 2 3
 hold s 1.5
 face -640 30 500 1
-shot horses-games-09-the-view
+shot horses-games-05-the-view
 tap f
 until foot 5
-shot horses-games-10-off-again
+shot horses-games-06-off-again
 state

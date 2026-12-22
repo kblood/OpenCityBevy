@@ -2,8 +2,8 @@
 
 use super::*;
 use crate::{
-    course::{self, FAULT, FIELD, LAPS, PRIZES, PURSE, Race, Stage, Told, grid, paid, place, prize, time},
-    places::{FENCES, LAP, LOOKOUT, on_track},
+    course::{self, COURSE_ENTRY, FAULT, FIELD, LAPS, PRIZES, PURSE, RACE_ENTRY, Race, Stage, Told, grid, paid, place, prize, time},
+    places::{FENCES, LAP, LOOKOUT, TRACK_HALF, on_track, track_at},
 };
 
 /// Out of the saddle for so long, and it is over.
@@ -55,13 +55,14 @@ pub(super) fn games(
 ) {
     let stable = &mut *stable;
     let busy = started.read().count() + setback.read().count() > 0;
+    stable.lasted += clock.dt;
     if matches!(stable.event, Event::None) {
         after_race(stable, &me, &mut mounts, &mut commands);
         return;
     }
     let player = me.single().ok();
     if busy || player.is_none() {
-        stable.stop();
+        stable.call_off(&mut out);
         return;
     }
     let Some((_, body, seated, _)) = player else { return };
@@ -73,8 +74,8 @@ pub(super) fn games(
         }
         stable.afoot += dt;
         if stable.afoot > REMOUNT {
-            stable.stop();
             out.tell("IT WENT ON WITHOUT YOU", false);
+            stable.call_off(&mut out);
             return;
         }
     } else {
@@ -89,11 +90,13 @@ pub(super) fn games(
     match &mut stable.event {
         Event::None => {}
         Event::Race(race) => {
-            let mut all = [flat(at); FIELD];
+            // Only the horse gets on: on foot and in a car the player stays where they left the saddle.
+            let me = if horse.is_some() { flat(at) } else { on_track(race.field[0].gone, 0.0).0 };
+            let mut all = [me; FIELD];
             let mut ready = horse.is_some();
             for (i, spot) in all.iter_mut().enumerate().skip(1) {
                 let m = stable.slots[RIDERS + i - 1].and_then(|e| mounts.get_mut(e).ok());
-                let Some((_, mut m, ..)) = m else {
+                let Some((_, mut m, vehicle, ..)) = m else {
                     // Until it is there it stands where it began.
                     *spot = race.rest(i);
                     ready = false;
@@ -107,7 +110,7 @@ pub(super) fn games(
                 {
                     m.horse = Horse { breath: 1.0, ..Horse::new(m.looks.build, lift(to, 0.0), yaw) };
                 }
-                ready &= there;
+                ready &= there && vehicle.seats[0].is_some();
                 *spot = flat(m.horse.at);
             }
             race.step(all, ready, dt, &mut told);
@@ -140,7 +143,7 @@ fn answer(told: Told, stable: &mut Stable, at: Vec3, day: u32, out: &mut Out) {
         Told::Bell => out.sound("chime", Some(at + Vec3::Y * 2.0), 1.0, 1.5),
         Told::Raced(n, t) => {
             let again = stable.book.race_day == Some(day);
-            let purse = PURSE.get(n - 1).map_or(0, |p| paid(*p, again));
+            let purse = PURSE.get(n - 1).map_or(0, |p| paid(*p, again, RACE_ENTRY));
             let best = better(stable.book.race, t);
             if best {
                 stable.book.race = Some(t);
@@ -169,7 +172,10 @@ fn answer(told: Told, stable: &mut Stable, at: Vec3, day: u32, out: &mut Out) {
             match prize(t) {
                 Some((i, purse)) => {
                     stable.book.course_day = Some(day);
-                    out.pay.write(Pay { amount: paid(purse, again), why: ["GOLD ROSETTE", "SILVER ROSETTE", "BRONZE ROSETTE"][i].into() });
+                    out.pay.write(Pay {
+                        amount: paid(purse, again, COURSE_ENTRY),
+                        why: ["GOLD ROSETTE", "SILVER ROSETTE", "BRONZE ROSETTE"][i].into(),
+                    });
                 }
                 None => out.tell(format!("A ROSETTE TAKES {}", time(PRIZES[2].0)), false),
             }
@@ -186,14 +192,16 @@ fn answer(told: Told, stable: &mut Stable, at: Vec3, day: u32, out: &mut Out) {
         }
         Told::Stopped(why) => {
             out.tell(why, false);
-            stable.stop();
+            stable.call_off(out);
         }
     }
 }
 const KEEPER: &str = office::KEEPER_NAME;
 
-/// Brings the three others: the horses with their riders come up the straight behind the line.
+/// Brings the three others: the horses with their riders come up the straight behind the line. Who lost their rider gets another as
+/// long as nobody has started, and goes out of the way after that.
 fn rivals(stable: &mut Stable, mounts: &mut Mounts, commands: &mut Commands, make: &mut MessageWriter<MakePerson>) {
+    let gathers = matches!(&stable.event, Event::Race(r) if matches!(r.stage, Stage::Gathers(_)));
     for i in 1..FIELD {
         let slot = RIDERS + i - 1;
         let (p, yaw) = on_track(LAP - 36.0 - 8.0 * i as f32, -3.9 + 2.6 * i as f32);
@@ -201,24 +209,34 @@ fn rivals(stable: &mut Stable, mounts: &mut Mounts, commands: &mut Commands, mak
         match stable.slots[slot] {
             None => {
                 stable.spawn(slot, from, commands);
-                stable.riders[slot - RIDERS] = Some(rider(slot, from.0, yaw, commands, make));
+                stable.man(slot, from.0, yaw, commands, make);
             }
             Some(e) => {
                 // In the first frame there is no horse yet.
                 let Ok((_, mut m, vehicle, ..)) = mounts.get_mut(e) else { continue };
                 // Somebody else has taken it: then there are only two.
                 let taken = vehicle.seats[0].is_some() && vehicle.seats[0] != stable.riders[slot - RIDERS];
-                if m.rival == Some(i) || taken {
+                if taken {
                     continue;
                 }
-                m.rival = Some(i);
-                commands.entity(e).try_remove::<Guide>();
-                if flat(m.horse.at).distance(p) > 1.0 {
-                    m.horse = Horse::new(m.looks.build, from.0, yaw);
-                    m.mind.set(Task::Waits);
+                if m.rival != Some(i) {
+                    m.rival = Some(i);
+                    commands.entity(e).try_remove::<Guide>();
+                    if flat(m.horse.at).distance(p) > 1.0 {
+                        m.horse = Horse::new(m.looks.build, from.0, yaw);
+                        m.mind.set(Task::Waits);
+                    }
                 }
-                if vehicle.seats[0].is_none() && stable.riders[slot - RIDERS].is_none() {
-                    stable.riders[slot - RIDERS] = Some(rider(slot, from.0, yaw, commands, make));
+                let lone = vehicle.seats[0].is_none() && stable.riders[slot - RIDERS].is_none() && !m.horse.wild();
+                let at = m.horse.at;
+                if lone && gathers {
+                    stable.man(slot, at, m.horse.yaw, commands, make);
+                } else if lone && m.mind.task == Task::Waits {
+                    let (along, out) = track_at(flat(at));
+                    if out < TRACK_HALF - 1.6 {
+                        let (aside, yaw) = on_track(along + 9.0, TRACK_HALF - 0.8);
+                        m.mind.send(vec![aside], yaw, false);
+                    }
                 }
             }
         }

@@ -78,3 +78,7 @@ play/wildlife-watch.txt 280
 play/wildlife-snake.txt 240
 play/sealife.txt 300
 play/sealife-trip.txt 300
+play/horses.txt 300
+play/horses-own.txt 260
+play/horses-games.txt 240
+play/horses-race.txt 300

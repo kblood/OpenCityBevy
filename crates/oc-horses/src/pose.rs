@@ -199,9 +199,11 @@ pub fn bit(h: &Horse, joints: &Joints) -> [Vec3; 2] {
     [1.0, -1.0].map(|s| joints[2].transform_point3(by * Vec3::new(s, 1.0, 1.0)))
 }
 
-/// Beside the horse, where one stands before getting on and after getting off: the left side first, then the right, then behind.
-pub fn beside(h: &Horse) -> [Vec3; 3] {
+/// Beside the horse, where one stands before getting on and after getting off: the left side first, then the right, then behind; and
+/// where those are taken by its shoulders, by its croup and before it.
+pub fn beside(h: &Horse) -> [Vec3; 8] {
     let (f, l, half) = (ahead(h.yaw), left(ahead(h.yaw)), h.half());
-    let out = half.x + 0.5;
-    [l * out, -l * out, -f * (half.y + 0.5)].map(|by| h.at + lift(by, 0.0))
+    let (out, end) = (l * (half.x + 0.5), f * half.y);
+    let round = [out, -out, -end - f * 0.5, out + end * 0.8, end * 0.8 - out, out - end * 0.8, -out - end * 0.8, end + f * 0.5];
+    round.map(|by| h.at + lift(by, 0.0))
 }

@@ -20,9 +20,10 @@ pub struct Own {
     pub out: Option<(Vec3, f32)>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Rent {
     pub slot: usize,
+    /// In hours since the first midnight.
     pub until: f64,
 }
 
@@ -31,7 +32,6 @@ pub struct Rent {
 #[serde(default)]
 pub struct Book {
     pub own: Option<Own>,
-    #[serde(skip)]
     pub rent: Option<Rent>,
     /// Best times.
     pub race: Option<f32>,
@@ -52,6 +52,8 @@ impl Book {
             out: o.out.filter(|(at, yaw)| at.is_finite() && yaw.is_finite()),
             ..o
         });
+        let own = self.own.map(|o| o.slot);
+        self.rent = self.rent.filter(|r| r.until.is_finite() && Some(r.slot) != own && RESIDENTS.get(r.slot).is_some_and(|h| !h.rider));
         self
     }
     /// What a resident is called: its owner may have thought of something else.

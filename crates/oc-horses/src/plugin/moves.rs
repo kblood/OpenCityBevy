@@ -26,6 +26,30 @@ pub(super) type Folk<'w, 's> = Query<
 >;
 type Saddled<'w, 's> = Query<'w, 's, (&'static mut Mount, &'static mut Vehicle, &'static mut Pedals), Without<Person>>;
 
+/// Eyes look over a fence at this height, and not over a wall.
+const EYES: f32 = 1.4;
+/// Whether somebody on their feet can climb onto the horse: over a fence perhaps, but not through a wall.
+pub(super) fn in_reach(h: &Horse, feet: Vec3, solids: &Solids) -> bool {
+    let d = flat(feet) - flat(h.at);
+    let (f, l, half) = (ahead(h.yaw), left(ahead(h.yaw)), h.half());
+    let side = l * d.dot(l).clamp(-half.x, half.x) + f * d.dot(f).clamp(-half.y, half.y);
+    // The last bit is the horse itself, which is solid where it stands.
+    let far = (side - d).length() - 0.1;
+    far <= 0.0 || solids.sweep(feet + Vec3::Y * EYES, lift((side - d).normalize(), 0.0), far, 0.05) >= far
+}
+/// Whether nothing stands between the horse's side and a place beside it, not even a fence.
+fn way_down(m: &Mount, to: Vec3, solids: &Solids) -> bool {
+    let h = &m.horse;
+    let d = flat(to) - flat(h.at);
+    let (f, l, half) = (ahead(h.yaw), left(ahead(h.yaw)), h.half());
+    let (way, far) = (d.normalize_or(l), d.length());
+    // From where the line leaves the horse, or a little within: right after getting on it is still solid itself.
+    let edge = (half.x / way.dot(l).abs().max(1e-4)).min(half.y / way.dot(f).abs().max(1e-4));
+    let from = if m.wait > 0.0 { edge + 0.02 } else { edge - 0.1 };
+    let room = far - from;
+    room <= 0.0 || solids.sweep(h.at + lift(way * from, 0.8), lift(way, 0.0), room, 0.1) >= room
+}
+
 /// Takes somebody out of the saddle: beside the horse, or through the air with this velocity.
 fn put_off(
     who: Entity,
@@ -48,7 +72,9 @@ fn put_off(
     if let Some(change) = flies {
         // Over the ears or off the side, and only a little inside the horse.
         let way = flat(change).normalize_or(ahead(m.horse.yaw));
-        body.at = m.horse.at + lift(way * 0.5, m.horse.kind().back * 0.55);
+        let high = m.horse.kind().back * 0.55;
+        let room = if m.wait > 0.0 { 0.5 } else { solids.sweep(m.horse.at + Vec3::Y * high, lift(way, 0.0), 0.5, 0.3) };
+        body.at = m.horse.at + lift(way * room, high);
         body.velocity = Vec3::ZERO;
         stable.knocks.push((who, now + 2.0));
         if !dead {
@@ -59,7 +85,7 @@ fn put_off(
     }
     let free = |p: &Vec3| {
         let y = solids.ground(flat(*p), p.y + 0.6, 0.0);
-        (y - p.y).abs() < 0.7 && solids.slide(flat(*p), 0.32, y + 0.4, y + 1.7).1.is_none()
+        (y - p.y).abs() < 0.7 && solids.slide(flat(*p), 0.32, y + 0.4, y + 1.7).1.is_none() && way_down(m, *p, solids)
     };
     let at = beside(&m.horse).into_iter().find(free).unwrap_or(m.horse.at + Vec3::Y * 0.1);
     (body.at, body.velocity) = (at.with_y(solids.ground(flat(at), at.y + 0.6, 0.0).max(at.y - 0.7)), Vec3::ZERO);
@@ -98,7 +124,10 @@ pub(super) fn answer_get_in(
         // Who was made together with the horse gets on at once.
         let crew = || owners.get(g.car).is_ok_and(|o| o.0 != "core" && owners.get(g.who).is_ok_and(|w| w == o));
         let h = &m.horse;
-        let near = h.gap(flat(body.at)) < REACH + 0.8 && (body.at.y - h.at.y).abs() < 1.6 && h.speed.abs() < GETS_OFF + 2.0;
+        let near = h.gap(flat(body.at)) < REACH + 0.8
+            && (body.at.y - h.at.y).abs() < 1.6
+            && h.speed.abs() < GETS_OFF + 2.0
+            && in_reach(h, body.at, &town.solids);
         let there = vehicle.seats[0];
         let ready = h.doing == Doing::Goes && !h.aloft;
         if g.seat != 0 || !ready || !(near || crew()) || there == Some(g.who) || there.is_some() && !g.force {
@@ -238,6 +267,8 @@ pub(super) fn move_horses(
 
     for (car, mut m, mut vehicle, mut pedals, mut body) in &mut mounts {
         let m = &mut *m;
+        // A shot or a blast took it off its feet in the last frame.
+        news.extend(m.throws.take().map(News::Throws));
         let ridden = vehicle.seats[0].is_some();
         let mine = vehicle.seats[0].is_some_and(|who| people.get(who).is_ok_and(|p| p.4));
         // A horn is a pull at the reins, lamps are nothing, and nobody sets fire to a horse.

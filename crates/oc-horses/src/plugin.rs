@@ -81,7 +81,8 @@ impl Plugin for HorsesPlugin {
                     .in_set(Horses::Moves)
                     .run_if(there),
             )
-            .add_systems(Update, (frights, (save, restore).chain(), gauge, blips).in_set(Phase::React));
+            .add_systems(Update, (frights, (save, restore).chain(), gauge, blips).in_set(Phase::React))
+            .add_systems(Update, remember.in_set(Phase::Show));
         if app.world().contains_resource::<Assets<Mesh>>() {
             app.add_plugins(draw::DrawPlugin);
         }
@@ -116,6 +117,8 @@ pub struct Mount {
     /// Seconds since anybody sat on it, and since the last start it got.
     empty: f32,
     startled: f32,
+    /// Whoever sits on it flies off at the next step, with this velocity.
+    throws: Option<Vec3>,
 }
 
 impl Mount {
@@ -138,7 +141,16 @@ impl Mount {
             rival: None,
             empty: 0.0,
             startled: 0.0,
+            throws: None,
         }
+    }
+
+    /// Something struck it down, and whoever sits on it does not stay there.
+    fn struck(&mut self, ridden: bool, seconds: f32, push: Vec2) {
+        if ridden && !matches!(self.horse.doing, Doing::Down(_)) {
+            self.throws = Some(self.horse.velocity() * 0.6 + lift(push * 0.7, 3.0));
+        }
+        self.horse.fell(seconds, push);
     }
 
     fn bundle(self, keeper: Keeper, owner: &'static str) -> impl Bundle + use<> {
@@ -203,7 +215,19 @@ pub struct Stable {
     knocks: Vec<(Entity, f64)>,
     whistled: f64,
     objected: f64,
+    /// After a load, for a moment: the player and the clock are still on their way, and the player's horse has to be there with
+    /// them.
+    fresh: Option<f32>,
+    /// The prompt that won in the last frame. A key means only what stands there.
+    shown: String,
+    /// How long the event is on.
+    lasted: f32,
+    /// The horse of their own that the player rode just now, and whether they know of the whistle.
+    rode: Option<usize>,
+    told: bool,
 }
+/// How long everything is on its way after a load.
+const FRESH: f32 = 4.0;
 impl Default for Stable {
     fn default() -> Stable {
         Stable {
@@ -226,6 +250,11 @@ impl Default for Stable {
             knocks: Vec::new(),
             whistled: -100.0,
             objected: -100.0,
+            fresh: None,
+            shown: String::new(),
+            lasted: 0.0,
+            rode: None,
+            told: false,
         }
     }
 }
@@ -306,6 +335,18 @@ impl Stable {
         e
     }
 
+    /// Somebody new for one of the last three horses, instead of whoever was to ride it.
+    fn man(&mut self, slot: usize, at: Vec3, yaw: f32, commands: &mut Commands, make: &mut MessageWriter<MakePerson>) {
+        self.unman(slot, commands);
+        self.riders[slot - RIDERS] = Some(rider(slot, at, yaw, commands, make));
+    }
+    /// Takes away whoever is to ride a horse that is no longer there.
+    fn unman(&mut self, slot: usize, commands: &mut Commands) {
+        if let Some(who) = slot.checked_sub(RIDERS).and_then(|i| self.riders[i].take()) {
+            commands.entity(who).try_despawn();
+        }
+    }
+
     /// Ends a race, a course or a ride. The rivals trot on until nobody looks.
     fn stop(&mut self) {
         if let Event::Race(mut race) = std::mem::take(&mut self.event) {
@@ -313,7 +354,15 @@ impl Stable {
             race.field.iter_mut().for_each(|r| r.done = r.done.or(Some(999.0)));
             self.over = Some(race);
         }
-        self.afoot = 0.0;
+        (self.afoot, self.lasted) = (0.0, 0.0);
+    }
+    /// The same before its time: what has not begun costs nothing.
+    fn call_off(&mut self, out: &mut Out) {
+        if let Some((entry, what)) = self.event.owes() {
+            out.pay.write(Pay { amount: entry, why: format!("{what} CALLED OFF") });
+            out.tell(format!("IT HAD NOT BEGUN. YOU GET YOUR ${entry} BACK."), false);
+        }
+        self.stop();
     }
 }
 
@@ -351,10 +400,11 @@ fn keep(
     player: Query<(Entity, &Body), (With<Player>, Without<Mount>)>,
     people: Query<(&Body, Option<&Owner>, Has<Dead>), (With<Person>, Without<Mount>)>,
     mut mounts: Mounts,
-    mut make: MessageWriter<MakePerson>,
+    (mut make, mut release, mut get_out): (MessageWriter<MakePerson>, MessageWriter<Release>, MessageWriter<GetOut>),
     mut out: Out,
 ) {
     stable.wait -= clock.dt;
+    stable.fresh = stable.fresh.map(|f| f - clock.dt);
     stable.door -= clock.dt;
     stable.cower -= clock.dt;
     if stable.wait > 0.0 {
@@ -367,7 +417,16 @@ fn keep(
     let rides = (OUT[0]..OUT[1]).contains(&clock.hour) && rain < WET;
     let racing = matches!(stable.event, Event::Race(_));
 
+    if stable.fresh.is_some_and(|f| f <= 0.0) {
+        stable.fresh = None;
+        if let Some(rent) = stable.book.rent.filter(|r| hours(&clock) <= r.until) {
+            out.tell(format!("{} WAITS AT THE LOOSE REIN, OR COMES WHEN YOU WHISTLE", stable.book.name(rent.slot)), false);
+        }
+    }
+    // Right after a load the clock may still show another day.
+    let fresh = stable.fresh.is_some();
     if let Some(rent) = stable.book.rent
+        && !fresh
         && hours(&clock) > rent.until
         && stable.slots[rent.slot].is_none_or(|e| mounts.get(e).is_ok_and(|m| m.2.seats[0] != Some(hero)))
     {
@@ -377,6 +436,7 @@ fn keep(
         if let Some(mut m) = stable.slots[rent.slot].and_then(|e| mounts.get_mut(e).ok()) {
             m.2.keeper = Keeper::Civilian;
         }
+        office::send_home(&stable, rent.slot, &mut mounts);
     }
 
     // ---- those that are there
@@ -384,12 +444,19 @@ fn keep(
         let Some(e) = stable.slots[slot] else { continue };
         let Ok((_, mut m, vehicle, _, _, owner)) = mounts.get_mut(e) else {
             stable.slots[slot] = None;
+            stable.unman(slot, &mut commands);
             continue;
         };
         if owner.0 != OWNER {
-            // A mission or the police have it now, and it is theirs to clear away.
+            // A mission or the police have it now, and it is theirs to clear away. Its rider walks on.
             m.slot = None;
             stable.slots[slot] = None;
+            if let Some(who) = slot.checked_sub(RIDERS).and_then(|i| stable.riders[i].take()) {
+                if vehicle.seats[0] == Some(who) {
+                    get_out.write(GetOut { who, dive: false });
+                }
+                release.write(Release { entity: who, to: CROWD });
+            }
             continue;
         }
         let (at, rider) = (m.horse.at, vehicle.seats[0]);
@@ -411,9 +478,7 @@ fn keep(
                 commands.entity(who).try_despawn();
             }
             stable.slots[slot] = None;
-            if slot >= RIDERS {
-                stable.riders[slot - RIDERS] = None;
-            }
+            stable.unman(slot, &mut commands);
             continue;
         }
         if rider.is_some() || slot >= RIDERS || m.horse.wild() {
@@ -462,15 +527,16 @@ fn keep(
         }
         let place = stable.place(slot, if slot >= RIDERS { rides } else { outside }, clock.seconds);
         // In a box nobody sees it come unless they stand before it.
-        let hides = !seen(&view, place.0) || matches!(place.2, Task::Home(..)) && place.0.distance(me) > 25.0;
+        // After a load it was there all the while, beside whoever saved.
+        let own = fresh && stable.book.own.is_some_and(|o| o.slot == slot && o.out.is_some());
+        let hides = own || !seen(&view, place.0) || matches!(place.2, Task::Home(..)) && place.0.distance(me) > 25.0;
         let away = place.0.distance(me);
         if away > NEAR || away < 100.0 && !hides {
             continue;
         }
         let e = stable.spawn(slot, place, &mut commands);
         if slot >= RIDERS && rides {
-            let who = rider(slot, place.0, place.1, &mut commands, &mut make);
-            stable.riders[slot - RIDERS] = Some(who);
+            stable.man(slot, place.0, place.1, &mut commands, &mut make);
             commands.entity(e).try_insert(trail_guide(flat(place.0)));
         }
     }
@@ -522,11 +588,15 @@ fn crew(
     clock: Res<Clock>,
     mounts: Query<&Vehicle, With<Mount>>,
     mut people: Query<(&Body, &mut Act, &mut Walk, &Owner, Option<&Seated>, Has<Dead>), With<Person>>,
-    mut wait: Local<[f32; HORSES - RIDERS]>,
+    mut waits: Local<[(Option<Entity>, f32); HORSES - RIDERS]>,
     mut get_in: MessageWriter<GetIn>,
     mut release: MessageWriter<Release>,
+    mut commands: Commands,
 ) {
-    for (i, wait) in wait.iter_mut().enumerate() {
+    for (i, (whose, wait)) in waits.iter_mut().enumerate() {
+        if *whose != stable.riders[i] {
+            (*whose, *wait) = (stable.riders[i], 0.0);
+        }
         let (Some(who), Some(car)) = (stable.riders[i], stable.slots[RIDERS + i]) else {
             *wait = 0.0;
             continue;
@@ -535,7 +605,7 @@ fn crew(
         let (Ok(vehicle), Ok((.., owner, sits, dead))) = (mounts.get(car), people.get(who)) else {
             *wait += clock.dt;
             if *wait > 5.0 {
-                stable.riders[i] = None;
+                stable.unman(RIDERS + i, &mut commands);
             }
             continue;
         };
@@ -681,7 +751,7 @@ fn frights(
             if shot.hit == Some(e) {
                 // It is more frightened than hurt, and gets up again.
                 let push = (flat(shot.to) - flat(shot.from)).normalize_or_zero() * 1.5;
-                m.horse.fell(6.5, push);
+                m.struck(vehicle.seats[0].is_some(), 6.5, push);
                 hits += 1;
                 if vehicle.keeper == Keeper::Civilian && Some(shot.by) == me {
                     crime.write(Crime { kind: CrimeKind::Damage, by: shot.by, victim: vehicle.seats[0], at: m.horse.at });
@@ -717,7 +787,8 @@ fn frights(
             }
             m.startled = 1.5;
             if a.kind == AlarmKind::Blast && far < 7.0 {
-                m.horse.fell(7.0, (flat(m.horse.at) - flat(a.at)).normalize_or_zero() * 6.0);
+                let push = (flat(m.horse.at) - flat(a.at)).normalize_or_zero() * 6.0;
+                m.struck(vehicle.seats[0].is_some(), 7.0, push);
             } else {
                 m.scare(vehicle.seats[0].is_some(), much * (1.0 - 0.6 * far / reach), flat(a.at));
             }
@@ -725,10 +796,10 @@ fn frights(
     }
     // A car against one that stands: core took it for a wall.
     for c in crashes.read().filter(|c| c.speed > 3.0) {
-        for (e, mut m, _) in &mut mounts {
+        for (e, mut m, vehicle) in &mut mounts {
             if c.car != e && m.solid && (c.at.y - m.horse.at.y).abs() < 2.5 && m.horse.gap(flat(c.at)) < 0.6 {
                 let push = (flat(m.horse.at) - flat(c.at)).normalize_or_zero() * c.speed * 0.5;
-                m.horse.fell(6.0, push);
+                m.struck(vehicle.seats[0].is_some(), 6.0, push);
                 hits += 1;
             }
         }
@@ -745,6 +816,13 @@ fn frights(
             ];
             out.say(office::KEEPER_NAME, lines[(luck.unit() * 3.0) as usize % 3]);
         }
+    }
+}
+
+/// By now everybody has offered their prompt, and the player reads the one that won.
+fn remember(prompt: Res<Prompt>, mut stable: ResMut<Stable>) {
+    if stable.shown != prompt.text {
+        stable.shown.clone_from(&prompt.text);
     }
 }
 
@@ -766,6 +844,7 @@ fn restore(
     mut stable: ResMut<Stable>,
     mounts: Query<(Entity, &Mount, &Vehicle)>,
     player: Query<(), With<Player>>,
+    (mut menu, mut pressed): (ResMut<Menu>, ResMut<Pressed>),
     mut commands: Commands,
 ) {
     if told.read().count() == 0 {
@@ -783,8 +862,19 @@ fn restore(
             commands.entity(who).try_despawn();
         }
     }
-    let keeper = stable.keeper;
-    *stable = Stable { book: book.sound(), keeper, ..default() };
+    // Those who had not got into the saddle yet.
+    for who in stable.riders.into_iter().flatten() {
+        commands.entity(who).try_despawn();
+    }
+    // Nobody talks to the keeper any more, and a list without her would stay for good.
+    if menu.owner == OWNER {
+        *menu = Menu::default();
+        if pressed.focus == Focus::Menu {
+            pressed.focus = Focus::Game;
+        }
+    }
+    let (keeper, told) = (stable.keeper, stable.told);
+    *stable = Stable { book: book.sound(), keeper, told, fresh: Some(FRESH), ..default() };
 }
 
 fn gauge(stable: Res<Stable>, me: Me, mounts: Query<&Mount>, mut gauge: ResMut<Gauge>) {
@@ -828,11 +918,6 @@ fn block(h: &Horse) -> Obb {
     let half = h.kind().half;
     let size = Vec3::new(half[0] * 2.0, half[1] * 1.9, half[2] * 2.0);
     Obb::new(h.at + Vec3::Y * size.y / 2.0, size, h.yaw, 0.0, Kind::Solid)
-}
-
-/// The place at the hitching rail for the player's own horse, and for a rented one.
-fn rail(own: bool) -> (Vec3, f32) {
-    RAIL[if own { 0 } else { 1 }]
 }
 
 /// How high a build makes itself heard.
