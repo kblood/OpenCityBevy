@@ -133,14 +133,14 @@ impl Feed {
         if order(rank)
             && let Some(i) = (1..self.lines.len()).find(|i| order(self.lines[*i].rank) && self.lines[*i].who == line.who)
         {
-            let old = self.lines[i].rank;
-            if old == rank {
-                self.lines[i] = line;
+            match self.lines[i].rank.cmp(&rank) {
+                Ordering::Less => return,
+                Ordering::Equal => {
+                    self.lines[i] = line;
+                    return;
+                }
+                Ordering::Greater => _ = self.lines.remove(i),
             }
-            if old <= rank {
-                return;
-            }
-            self.lines.remove(i);
         }
         let at = (1..self.lines.len()).find(|i| self.lines[*i].rank > rank).unwrap_or(self.lines.len());
         self.lines.insert(at, line);
