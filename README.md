@@ -63,6 +63,8 @@ The airfield is west of the city, at the end of the road through the fields; an 
 
 The story begins on the phone: when it rings, take it out with T and answer. It goes on the same way, and the phone also keeps messages and other jobs.
 
+Nine shops can be bought at their own counters, where the money they earn is also collected. Four homes are for sale too, each with a bed to save the game in, and a broker on the quay sells boats and aircraft. [docs/ECONOMY.md](docs/ECONOMY.md) has the prices.
+
 From two stars on the police have boats out on the bay, and they warn before they shoot.
 
 Sawgrass Tower stands downtown. Its lobby is open to everybody. Lifts go to the 30th floor, where nobody is welcome, and there is room for a helicopter on the roof.

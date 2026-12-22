@@ -41,8 +41,12 @@ fn police_car(v: &Vehicle) -> bool {
 pub(super) fn on_the_lift(v: &Vehicle, wanted: &Wanted) -> respray::Car {
     respray::Car { shape: v.shape, paint: v.paint, stars: wanted.stars, seen: wanted.seen }
 }
-pub(super) fn offer<'a>(v: &'a Vehicle, owned: bool, wanted: &Wanted) -> dealer::Offer<'a> {
-    dealer::Offer { model: &v.model, shape: v.shape, owned, police: police_car(v), wanted: wanted.stars > 0 }
+/// Whether he can prove that this car is his: one that he stole and kept in a garage has no papers.
+pub(super) fn papers(mine: Option<&Mine>, garaged: &Garaged) -> bool {
+    mine.and_then(|m| garaged.fleet.get(m.0)).is_some_and(|c| !c.stolen)
+}
+pub(super) fn offer<'a>(v: &'a Vehicle, owned: bool, today: u32, wanted: &Wanted) -> dealer::Offer<'a> {
+    dealer::Offer { model: &v.model, shape: v.shape, owned, police: police_car(v), wanted: wanted.stars > 0, today }
 }
 
 /// Takes a car out of the world: it becomes ours, everybody gets out, then it goes.
@@ -57,7 +61,7 @@ pub(super) fn bays(
     (mut desk, mut menu, mut pressed, mut prompt): (ResMut<Desk>, ResMut<Menu>, ResMut<Pressed>, ResMut<Prompt>),
     (mut visits, mut garaged, mut shutters): (ResMut<Bays>, ResMut<Garaged>, ResMut<Shutters>),
     (mut ferry, mut disk): (ResMut<Ferry>, ResMut<saving::Disk>),
-    (clock, wanted, staff): (Res<Clock>, Res<Wanted>, Res<keepers::Staff>),
+    (clock, wanted, staff, holdings): (Res<Clock>, Res<Wanted>, Res<keepers::Staff>, Res<Holdings>),
     player: Query<Hero, With<Player>>,
     cars: Query<(Entity, &Body, &Vehicle, Option<&Mine>), (Without<Doomed>, OnRoad)>,
     mut release: MessageWriter<Release>,
@@ -91,7 +95,7 @@ pub(super) fn bays(
         } else if here {
             prompt.offer(counter::RANK, format!("E  SELL · {}", shop.name));
             if arrived || again {
-                let rows = vec![dealer::sale(&offer(vehicle, mine.is_some(), &wanted))];
+                let rows = vec![dealer::sale(&offer(vehicle, papers(mine, &garaged), holdings.0.fenced, &wanted))];
                 desk.show(Counter::Sell(car), Dialog::new(shop.name, rows), &mut menu, &mut pressed);
                 return;
             }
@@ -99,7 +103,7 @@ pub(super) fn bays(
     }
 
     for (i, g) in GARAGES.iter().enumerate() {
-        if !visits.garages[i].tick(g.driven_in(at), speed, dt) {
+        if !visits.garages[i].tick(g.driven_in(at), speed, dt) || !holdings.0.opens(g) {
             continue;
         }
         let id = mine.map(|m| m.0);
@@ -120,7 +124,10 @@ pub(super) fn bays(
         let place = Place::Garage { id: g.id.into(), bay };
         match id.and_then(|id| garaged.fleet.get_mut(id)) {
             Some(c) => (c.place, c.shape, c.paint) = (place, vehicle.shape, vehicle.paint),
-            None => _ = garaged.fleet.add(&vehicle.model, vehicle.paint, vehicle.shape, place),
+            None => {
+                let id = garaged.fleet.add(&vehicle.model, vehicle.paint, vehicle.shape, place);
+                garaged.fleet.get_mut(id).expect("just added").stolen = true;
+            }
         }
         // The one he drove goes; the fleet puts the same car neatly into its bay.
         if let Some(id) = id {
@@ -140,7 +147,8 @@ pub(super) fn bays(
 pub(super) fn deal(
     mut commands: Commands,
     (mut desk, mut menu, mut pressed): (ResMut<Desk>, ResMut<Menu>, ResMut<Pressed>),
-    (mut wallet, mut garaged, mut staff, mut lot): (ResMut<Wallet>, ResMut<Garaged>, ResMut<keepers::Staff>, ResMut<Lot>),
+    (mut wallet, mut garaged, mut holdings): (ResMut<Wallet>, ResMut<Garaged>, ResMut<Holdings>),
+    (mut staff, mut lot): (ResMut<keepers::Staff>, ResMut<Lot>),
     (mut ferry, mut disk, wanted, town): (ResMut<Ferry>, ResMut<saving::Disk>, Res<Wanted>, Res<Town>),
     mut cars: Query<(&Body, &mut Vehicle, Option<&Mine>)>,
     (mut fix, mut clear, mut release): (MessageWriter<wants::Fix>, MessageWriter<wants::ClearWanted>, MessageWriter<Release>),
@@ -182,10 +190,12 @@ pub(super) fn deal(
         }
         Counter::Sell(car) => {
             let Ok((body, v, mine)) = cars.get(car) else { return };
-            match check(vec![dealer::sale(&offer(v, mine.is_some(), &wanted))]) {
+            let owned = papers(mine, &garaged);
+            match check(vec![dealer::sale(&offer(v, owned, holdings.0.fenced, &wanted))]) {
                 Err(why) => dialog.say(why),
                 Ok(row) => {
                     wallet.cash = money::pay(wallet.cash, row.price);
+                    holdings.0.fenced += u32::from(!owned);
                     if let Some(Mine(id)) = mine {
                         garaged.fleet.remove(*id);
                         garaged.out.remove(id);
@@ -220,13 +230,14 @@ pub(super) fn deal(
             }
         }
         Counter::Shop(i) if SHOPS[i].kind == Kind::TowLot => {
-            let free = counter::spot_free(cars.iter().map(|c| c.0));
-            let row = match check(garage::tow_rows(&garaged.fleet, free, dealer::name_of)) {
+            let parked: Vec<Vec2> = cars.iter().map(|c| flat(c.0.at)).collect();
+            let opens = |g: &garage::Garage| holdings.0.opens(g);
+            let row = match check(garage::tow_rows(&garaged.fleet, counter::spot_free(&parked), opens, dealer::name_of)) {
                 Ok(row) => row,
                 Err(why) => return dialog.say(why),
             };
             let Some((how, n)) = row.id.split_once('/').and_then(|(how, n)| Some((how, n.parse::<u32>().ok()?))) else { return };
-            let to = GARAGES.iter().find_map(|g| Some((g, garaged.fleet.free_bay(g, 0.0, None)?)));
+            let to = GARAGES.iter().filter(|g| opens(g)).find_map(|g| Some((g, garaged.fleet.free_bay(g, 0.0, None)?)));
             let (place, text) = match to {
                 _ if how == "here" => {
                     let spot = garage::TOW_SPOT;
@@ -407,7 +418,7 @@ pub(super) fn taken(
 
 pub(super) fn shutters(
     mut shutters: ResMut<Shutters>,
-    (clock, town): (Res<Clock>, Res<Town>),
+    (clock, town, holdings): (Res<Clock>, Res<Town>, Res<Holdings>),
     player: Query<&Body, With<Player>>,
     cars: Query<&Body, With<Vehicle>>,
     mut blocks: MessageWriter<wants::Blocks>,
@@ -416,7 +427,8 @@ pub(super) fn shutters(
     let Ok(me) = player.single() else { return };
     let me = flat(me.at);
     for (g, door) in GARAGES.iter().zip(&mut shutters.doors) {
-        let away = g.door.distance(me);
+        // One that is not his stays shut.
+        let away = if holdings.0.opens(g) { g.door.distance(me) } else { f32::INFINITY };
         if away > 60.0 && door.open == 0.0 {
             continue;
         }
