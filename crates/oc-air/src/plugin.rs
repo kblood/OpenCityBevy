@@ -145,6 +145,7 @@ impl Aircraft {
             Body { at: c.at, yaw: c.yaw(), velocity: c.velocity, half: half(spec) },
             Owner(OWNER),
             Pedals::default(),
+            OffRoad::Aircraft,
             self,
         )
     }
@@ -220,7 +221,9 @@ fn read_sticks(pressed: Res<Pressed>, keys: Option<Res<ButtonInput<KeyCode>>>, p
         let key = |k: KeyCode| keys.as_ref().is_some_and(|i| i.pressed(k));
         new.main = pressed.step.clamp(Vec2::NEG_ONE, Vec2::ONE);
         new.turn = both(key(KeyCode::KeyE), key(KeyCode::KeyQ));
-        new.power = both(pressed.is(Action::Jump) || pressed.is(Action::Handbrake), pressed.is(Action::Run) || pressed.is(Action::Crouch));
+        // Who sits has no key for running, so Shift is read here.
+        let less = key(KeyCode::ShiftLeft) || key(KeyCode::ShiftRight) || pressed.is(Action::Run) || pressed.is(Action::Crouch);
+        new.power = both(pressed.is(Action::Jump) || pressed.is(Action::Handbrake), less);
         for pad in &pads {
             let depth = |b: GamepadButton| pad.get(b).unwrap_or(0.0);
             let power = depth(GamepadButton::RightTrigger2) - depth(GamepadButton::LeftTrigger2);

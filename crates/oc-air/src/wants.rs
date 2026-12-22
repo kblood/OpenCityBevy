@@ -7,10 +7,10 @@
 use crate::spec::IDS;
 use std::path::{Path, PathBuf};
 
-pub use crate::places::{LAND, dock_floor, solids, stay_in_world};
+pub use crate::places::{dock_floor, solids};
 
-/// Whether a `Vehicle::model` flies. **Everybody who treats every `Vehicle` as a car** (engine and door sounds, skids, tyres,
-/// garages, car parks, chases) leaves these alone. The damage of the vehicles crate is welcome: fire, blast and wreck come from it.
+/// Whether a `Vehicle::model` flies. All of them carry the contract's `OffRoad::Aircraft`, so that whoever minds cars (engine and
+/// door sounds, skids, headlamps, garages) leaves them alone. The damage of the vehicles crate is welcome: fire, blast and wreck come from it.
 pub fn is_aircraft(model: &str) -> bool {
     IDS.contains(&model)
 }

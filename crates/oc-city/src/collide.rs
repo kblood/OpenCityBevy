@@ -429,9 +429,27 @@ pub fn rects(a: Plan, b: Plan) -> Option<Contact> {
     Some(Contact { normal, depth, point })
 }
 
-/// Keeps a round body out of the bay, the lake and the empty land past the city.
+/// The land, least and greatest corner. West, north and south of the city it is open country as far as aircraft fly, with the
+/// airfield in it: nobody who lands out there may be pulled back.
+pub const LAND: (Vec2, Vec2) = (Vec2::new(-1875.0, -1675.0), Vec2::new(EDGE, 1675.0));
+
+/// Keeps a round body inside the outer edge of the land. The bay and the lake are open: who swims or floats uses this.
+pub fn stay_on_land(p: Vec2, radius: f32) -> Vec2 {
+    p.clamp(LAND.0 + radius, LAND.1 - radius)
+}
+
+/// Keeps a round body on dry land: out of the bay and the lake, and inside [`LAND`].
 pub fn stay_in_world(p: Vec2, radius: f32) -> Vec2 {
-    let mut p = Vec2::new(p.x.clamp(-EDGE + radius, QUAY - radius), p.y.clamp(-EDGE + radius, EDGE - radius));
+    let mut p = stay_on_land(p, radius);
+    // The bay lies between two headlands. Out of it by the shorter way.
+    let (east, along) = (p.x - (QUAY - radius), EDGE + radius - p.y.abs());
+    if east > 0.0 && along > 0.0 {
+        if east < along {
+            p.x -= east;
+        } else {
+            p.y += along.copysign(p.y);
+        }
+    }
     let (c, r) = LAKE;
     let r = r + radius;
     let d = (p - c) / r;
@@ -519,6 +537,11 @@ mod tests {
     #[test]
     fn water_and_the_map_edge_are_closed() {
         assert!(stay_in_world(Vec2::new(900.0, 0.0), 0.3).x < QUAY);
+        // A step off a headland does not end 40 m away.
+        assert_eq!(stay_in_world(Vec2::new(640.0, 656.0), 0.3), Vec2::new(640.0, EDGE + 0.3));
+        let field = Vec2::new(-900.0, 150.0);
+        assert_eq!(stay_in_world(field, 1.3), field);
+        assert!(stay_in_world(Vec2::new(-5000.0, 0.0), 0.3).x > LAND.0.x);
         let p = stay_in_world(LAKE.0, 0.3);
         assert!(((p - LAKE.0) / LAKE.1).length() >= 1.0);
     }

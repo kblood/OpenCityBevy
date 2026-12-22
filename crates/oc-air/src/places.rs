@@ -1,9 +1,9 @@
 //! Where one finds aircraft: the airfield west of the city, pads on roofs, a field, the quay and a dock. Data and plain functions:
 //! boxes to draw, boxes to run into, places to stand, marks for the map.
 
-use crate::land::{RIM, SEA, SOFT};
+use crate::land::SEA;
 use glam::{Vec2, Vec3};
-use oc_city::collide::{EDGE, Kind, LAKE, Obb, QUAY};
+use oc_city::collide::{Kind, Obb, QUAY};
 use std::f32::consts::{FRAC_PI_2, PI};
 
 /// The city's texture layers that are used here, by their number in core's list.
@@ -426,29 +426,11 @@ pub fn solids() -> impl Iterator<Item = Obb> {
     bricks().into_iter().filter(|b| b.solid).map(|b| b.obb())
 }
 
-/// The land people and cars may stand on: least and greatest corner. Aircraft turn round before its end, so nobody who lands
-/// outside the city is pulled back into it.
-pub const LAND: (Vec2, Vec2) = (Vec2::new(SOFT.0.x - RIM * 1.5, SOFT.0.y - RIM * 1.5), Vec2::new(QUAY, SOFT.1.y + RIM * 1.5));
-
-/// Takes the place of `oc_city::collide::stay_in_world`: out of the bay and the lake, but the land past the city is open.
-pub fn stay_in_world(p: Vec2, radius: f32) -> Vec2 {
-    // North and south of the bay the land reaches a little further out.
-    let east = if p.y.abs() < EDGE { QUAY } else { EDGE };
-    let mut p = Vec2::new(p.x.clamp(LAND.0.x + radius, east - radius), p.y.clamp(LAND.0.y + radius, LAND.1.y - radius));
-    let (c, r) = (LAKE.0, LAKE.1 + radius);
-    let d = (p - c) / r;
-    let l = d.length();
-    if l < 1.0 {
-        p = c + if l > 1e-4 { d / l } else { Vec2::NEG_Y } * r;
-    }
-    p
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{STEP, flat, flight::*, land::Land, spec::Spec};
-    use oc_city::collide::World;
+    use oc_city::collide::{LAND, World, stay_in_world};
 
     #[test]
     fn every_aircraft_stands_free_and_can_be_reached() {

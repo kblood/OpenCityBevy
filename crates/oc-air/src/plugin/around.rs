@@ -79,7 +79,7 @@ pub(super) fn keep_field(
     let marks =
         [("air.field", Vec3::new(-829.0, 0.0, 0.0)), ("air.dock", SPOTS[5].at), ("air.bay", PADS[0].at), ("air.meadow", SPOTS[0].at)];
     for (key, at) in marks {
-        blips.0.insert(key.into(), Blip { at, icon: BlipIcon::Car, far: false });
+        blips.0.insert(key.into(), Blip { at, icon: BlipIcon::Air, far: false });
     }
 }
 

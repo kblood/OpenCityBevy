@@ -282,7 +282,7 @@ fn listen(
     view: Res<View>,
     sources: Option<Res<Assets<AudioSource>>>,
     player: Query<(Entity, &Body, Option<&Seated>), With<Player>>,
-    cars: Query<(&Body, &Vehicle)>,
+    cars: Query<(&Body, &Vehicle), OnRoad>,
 ) {
     let studio = &mut *studio;
     studio.dt = time.delta_secs().min(0.1);
@@ -482,6 +482,7 @@ fn cars(
     mut got_out: MessageReader<GotOut>,
     mut crashes: MessageReader<Crash>,
     vehicles: Query<(Entity, &Body, &Vehicle, Option<&Pedals>)>,
+    off_road: Query<&OffRoad>,
     hums: Query<(Entity, &Body, &Hum)>,
     mut known: Local<HashMap<Entity, Heard>>,
 ) {
@@ -489,7 +490,9 @@ fn cars(
     let ride = studio.ride.map(|(e, _)| e);
     let place = |car: Entity, at: Vec3| (ride != Some(car)).then_some(at + Vec3::Y * 0.8);
 
-    for m in got_in.read() {
+    // What flies or floats has a `Hum` of its own; aircraft crash and burn as cars do, boats see to that themselves.
+    let boat = |v: Entity| off_road.get(v).is_ok_and(|o| *o == OffRoad::Boat);
+    for m in got_in.read().filter(|m| !off_road.contains(m.car)) {
         let Ok((_, body, vehicle, _)) = vehicles.get(m.car) else { continue };
         let (make, at) = (Make::of(&vehicle.model), place(m.car, body.at));
         if make == Make::Car {
@@ -504,7 +507,7 @@ fn cars(
             heard.on = IDLES;
         }
     }
-    for m in got_out.read() {
+    for m in got_out.read().filter(|m| !off_road.contains(m.car)) {
         let Ok((_, body, vehicle, _)) = vehicles.get(m.car) else { continue };
         let (make, at) = (Make::of(&vehicle.model), place(m.car, body.at));
         if make == Make::Car {
@@ -515,7 +518,7 @@ fn cars(
             studio.play("shutdown", at, 1.0, if make == Make::Car { 1.0 } else { 1.25 });
         }
     }
-    for m in crashes.read() {
+    for m in crashes.read().filter(|m| !boat(m.car)) {
         let Ok((_, _, vehicle, _)) = vehicles.get(m.car) else { continue };
         let heard = known.entry(m.car).or_default();
         // Scraping along a wall sends one after another; only a much harder one breaks through.
@@ -532,7 +535,8 @@ fn cars(
         }
     }
 
-    let mut near: Vec<_> = vehicles.iter().map(|v| (v.1.at.distance(studio.ear.at), v)).filter(|(d, _)| *d < 170.0).collect();
+    let mut near: Vec<_> =
+        vehicles.iter().filter(|v| !boat(v.0)).map(|v| (v.1.at.distance(studio.ear.at), v)).filter(|(d, _)| *d < 170.0).collect();
     near.sort_by(|a, b| a.0.total_cmp(&b.0));
     let (mut engines, mut sirens, mut fires, mut skids) = (0, 0, 0, 0);
     for (distance, (car, body, vehicle, pedals)) in near {
@@ -544,8 +548,10 @@ fn cars(
         let pitch = if own { 1.0 } else { mix::passing(&studio.ear, body.at, body.velocity) };
 
         // Traffic may drive without a person in the seat.
-        let driven =
-            vehicle.seats[0].is_some() || speed.abs() > 0.5 && matches!(vehicle.keeper, Keeper::Civilian | Keeper::Police | Keeper::Story);
+        let wheels = !off_road.contains(car);
+        let driven = wheels
+            && (vehicle.seats[0].is_some()
+                || speed.abs() > 0.5 && matches!(vehicle.keeper, Keeper::Civilian | Keeper::Police | Keeper::Story));
         heard.on = if vehicle.shape <= 0.0 && vehicle.on_fire {
             0.0
         } else if driven {
@@ -599,7 +605,7 @@ fn cars(
         }
         heard.speed = speed;
 
-        if skids < 3 && distance < 90.0 && make != Make::Bicycle {
+        if wheels && skids < 3 && distance < 90.0 && make != Make::Bicycle {
             let slide = drive::skid(body.velocity, body.yaw, pedals.drive, pedals.handbrake, weather.wet);
             if slide > 0.08 && town.as_ref().is_none_or(|t| steps::ground(&t.city, body.at) != Ground::Grass) {
                 skids += 1;

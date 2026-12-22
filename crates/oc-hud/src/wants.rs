@@ -97,6 +97,25 @@ pub struct OnAir {
     pub title: String,
 }
 
+/// The instruments of whatever the player flies, or of the parachute over them. **Core** passes them on from the aircraft (`FlightNow`).
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Flight(pub Option<Instruments>);
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Instruments {
+    /// Metres over what is below.
+    pub height: f32,
+    /// Metres a second.
+    pub climb: f32,
+    /// 0 north, 90 east.
+    pub heading: f32,
+    /// Throttle, 0 to 1.
+    pub power: Option<f32>,
+    /// What the pilot must know now: `STALL`. Empty is all well.
+    pub word: &'static str,
+    /// The word is in red.
+    pub alarm: bool,
+}
+
 /// The player's last press came from a pad. Written here; **combat** wants more help with aiming then, and prompts name buttons.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct OnPad(pub bool);

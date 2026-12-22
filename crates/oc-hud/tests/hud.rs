@@ -126,6 +126,7 @@ fn full(w: i32, h: i32, city_at: Vec2, route: &[Vec2]) -> Shown {
             text: "You are late. The car is round the corner, and the keys are in it. Drive carefully!".into(),
         },
         dash: Some(Dash { speed: 128, gear: '3', shape: 55 }),
+        flight: Some(FlightShown { height: 1234, climb: -125, heading: 45, power: Some(58), word: "ENGINE OFF", alarm: true }),
     }
 }
 
@@ -176,7 +177,7 @@ fn no_part_draws_outside_its_place() {
                 }
             )* };
         }
-        alone!(map map, vitals vitals, stars stars, money money, gun gun, goal goal, notice notice, aim aim, tip tip, bar bar, prompt prompt, line lines, dash dash);
+        alone!(map map, vitals vitals, stars stars, money money, gun gun, goal goal, notice notice, aim aim, tip tip, bar bar, prompt prompt, line lines, dash dash, flight flight);
     }
 }
 
@@ -592,6 +593,7 @@ fn every_screen_is_drawn_quickly_enough() {
             bar: None,
             line: LineShown::default(),
             dash: None,
+            flight: None,
             ..shown.clone()
         };
         draw(&mut c, &city, &calm, None);

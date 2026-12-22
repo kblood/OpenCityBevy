@@ -55,6 +55,7 @@ impl Plugin for HudPlugin {
             .init_resource::<Bars>()
             .init_resource::<Curtain>()
             .init_resource::<OnAir>()
+            .init_resource::<Flight>()
             .init_resource::<OnPad>()
             .init_resource::<Hud>()
             .add_message::<NewGame>()
@@ -639,13 +640,14 @@ struct Around<'w, 's> {
     wallet: Option<Res<'w, Wallet>>,
     menu: Res<'w, Menu>,
     suspicion: Res<'w, Suspicion>,
+    flight: Res<'w, Flight>,
     bars: Res<'w, Bars>,
     curtain: Res<'w, Curtain>,
     loading: Res<'w, Loading>,
     book: Res<'w, SaveBook>,
     pad: Res<'w, OnPad>,
     player: Query<'w, 's, PlayerParts, With<Player>>,
-    cars: Query<'w, 's, (&'static Body, &'static Vehicle, Option<&'static Gear>)>,
+    cars: Query<'w, 's, (&'static Body, &'static Vehicle, Option<&'static Gear>, Has<OffRoad>)>,
 }
 
 fn show(
@@ -747,6 +749,7 @@ fn marks(hud: &Hud, blips: Option<&Blips>) -> Vec<Mark> {
         BlipIcon::Police => Icon::Police,
         BlipIcon::Enemy => Icon::Enemy,
         BlipIcon::Car => Icon::Car,
+        BlipIcon::Air => Icon::Air,
     };
     let own = hud.gps.marker.map(|at| Mark { at, icon: Icon::Marker, far: true });
     let mut marks: Vec<Mark> =
@@ -895,6 +898,14 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
             text: bindings.say(t.text, side),
             hint: bindings.say(HINT, side),
         }),
+        flight: game.flight.0.as_ref().map(|f| FlightShown {
+            height: f.height.round() as i32,
+            climb: (f.climb * 5.0).round() as i32 * 2,
+            heading: f.heading.round() as u16 % 360,
+            power: f.power.map(|p| (p.clamp(0.0, 1.0) * 58.0).round() as u8),
+            word: f.word,
+            alarm: f.alarm,
+        }),
         bar: game.bars.0.values().next().map(|b| BarShown {
             text: b.text.clone(),
             fill: (b.fill * 100.0).clamp(0.0, 100.0) as u8,
@@ -902,9 +913,9 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
         }),
         prompt,
         line: hud.feed.first_line(),
-        dash: car.map(|((b, v, gear), _)| Dash {
+        dash: car.map(|((b, v, gear, off_road), _)| Dash {
             speed: (speed * 3.6).round() as u32,
-            gear: gear_letter(gear.map_or_else(|| guess_gear(flat(b.velocity).dot(face)), |g| g.0)),
+            gear: if off_road { ' ' } else { gear_letter(gear.map_or_else(|| guess_gear(flat(b.velocity).dot(face)), |g| g.0)) },
             shape: (v.shape * 100.0).ceil().clamp(0.0, 100.0) as u8,
         }),
     }
