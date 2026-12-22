@@ -184,8 +184,8 @@ impl Bird {
         let l = long;
         Bird {
             body: [l, l * 0.5, l * 0.5],
-            lean: 0.95,
-            legs: [l * 0.42, l * 0.11],
+            lean: 0.75,
+            legs: [l * 0.44, l * 0.11],
             foot: l * 0.26,
             neck: [l * 0.2, l * 0.42, l * 0.34],
             neck_up: 1.2,
@@ -193,7 +193,7 @@ impl Bird {
             beak: Beak::Hook,
             beak_size: [l * 0.15, l * 0.14],
             wings: [l * 4.6, l * 0.95],
-            tail: [l * 0.62, l * 0.55, 0.0],
+            tail: [l * 0.58, l * 0.55, 0.4],
             hops: false,
             plumage: Plumage { beak: 0xd6b23c, legs: 0xd6b23c, ..Plumage::plain(0x4c3626, 0x5a4330) },
             ..Bird::songbird(l)
@@ -309,6 +309,7 @@ impl Bird {
             fan: s.fan > 0.0,
             stiff: s.lean > 1.1,
             stretched: s.neck[0] > long * 0.6,
+            rise: s.tail[2],
         });
 
         let c = s.plumage;
@@ -623,6 +624,8 @@ pub(crate) struct Rig {
     stiff: bool,
     /// Has a long neck.
     stretched: bool,
+    /// How far the standing bird holds its tail over the line of its back.
+    rise: f32,
 }
 
 /// Turns a pair of wings up and back, about the axes of a trunk that leans.
@@ -655,6 +658,7 @@ pub(crate) fn pose(r: &Rig, m: &Model, b: &Beast, pose: Pose, time: f32, t: &mut
             // Level in the air; legs back under the tail.
             let tip = r.lean + if pose == Pose::Dive { 0.25 } else { 0.0 };
             t.set(BODY, nod(tip));
+            t.set(TAIL, nod(-r.rise.min(0.5)));
             for i in 0..2 {
                 t.set(UPPER + i, nod(1.4 - tip));
                 t.set(LOWER + i, nod(0.2));
@@ -691,7 +695,10 @@ pub(crate) fn pose(r: &Rig, m: &Model, b: &Beast, pose: Pose, time: f32, t: &mut
             folded(t);
             t.set(BODY, tilt(PI) * nod(r.lean));
             t.shift.y = r.deep * 0.55 - m.joints[BODY].place.y;
-            head(t, 0.3, 0.2, 0.2 - r.lean, 0.5);
+            // Long necks lie along the ground.
+            let level = FRAC_PI_2 - (at(NECK_TOP) - at(NECK)).to_angle() - r.lean + 0.1;
+            let (low, high) = if r.stretched { (level, 0.7) } else { (0.3, 0.2) };
+            head(t, low, high, 0.2 - r.lean, 0.5);
             for i in 0..2 {
                 let kick = 0.12 * (time * 2.0 + i as f32 * 2.0).sin();
                 t.set(UPPER + i, nod(-0.35 + kick));

@@ -129,7 +129,7 @@ fn pose(m: &Model, b: &Beast, pose: Pose, time: f32, t: &mut Turns) {
         Rig::Still => {}
         Rig::Four(r) => four::pose(r, m, b, pose, time, t),
         Rig::Bird(r) => bird::pose(r, m, b, pose, time, t),
-        Rig::Long(r) => long::pose(r, b, pose, time, t),
+        Rig::Long(r) => long::pose(r, m, b, pose, time, t),
         Rig::Fish(r) => fish::pose(r, b, pose, time, t),
     }
 }

@@ -14,7 +14,7 @@ use crate::{
     beast::Beast,
     four,
     luck::{Luck, lift},
-    pose::{Pose, Rig},
+    pose::{Pose, Posed, Rig},
     shape::{Model, Part},
 };
 use glam::{Affine3A, Vec2, Vec3};
@@ -40,6 +40,63 @@ pub enum View {
     Top,
     /// The far shape from the side.
     Far,
+}
+
+/// What is wrong with a model, in words: too many points, a joint on a later one, or a pose that buries it or tears it apart. The
+/// example `sheet` prints it; let a test of your crate say that it is empty for each of your animals.
+pub fn faults(m: &Model) -> Vec<String> {
+    use Pose::*;
+    let mut found = Vec::new();
+    let (near, far) = m.points();
+    if near > 2400 || far > 1200 || far >= near {
+        found.push(format!("{near} points near (at most 2400), {far} far (at most 1200, and fewer than near)"));
+    }
+    for (i, j) in m.joints.iter().enumerate().skip(1).filter(|(i, j)| j.parent >= *i) {
+        found.push(format!("joint {i} hangs on the later joint {}", j.parent));
+    }
+    if m.near.iter().chain(&m.far).any(|p| p.joint >= m.joints.len()) {
+        found.push("something hangs on a joint that is not there".into());
+        return found;
+    }
+    // What swims has its middle at 0, and nothing under it to sink into.
+    let floor = if m.build.middle == 0.0 { f32::MIN } else { -0.12 * m.build.high.max(0.15) };
+    let mut posed = Posed::default();
+    let mut place = |b: &Beast, time: f32| {
+        posed.set(m, b, time, |_| {});
+        let (mut low, mut wide) = (f32::MAX, 0f32);
+        for part in &m.near {
+            for at in posed.joint(part.joint).iter().flat_map(|j| part.verts.iter().map(|v| j.transform_point3a(v.at))) {
+                (low, wide) = (low.min(at.y), wide.max(if at.is_finite() { at.length() } else { f32::INFINITY }));
+            }
+        }
+        (low, wide)
+    };
+    let mut b = Beast::new(Vec3::ZERO, 0.0, &mut Luck(3));
+    (b.size, b.beat) = (1.0, 0.0);
+    let most = place(&b, 0.0).1 * 1.5 + 0.1;
+    let v = four::speeds(m.build.leg);
+    for (pose, speed) in [Stand, Graze, Low, Browse, Call, Sit, Lie, Sleep, Rear, Buck, Limp, Display, Coil]
+        .map(|p| (p, 0.0))
+        .into_iter()
+        .chain([(Graze, v[0]), (Stand, v[0]), (Stand, v[1]), (Stand, v[2]), (Stand, v[3])])
+    {
+        b.put(pose);
+        b.pace = speed;
+        let (low, wide) = (0..12)
+            .map(|i| {
+                b.phase = i as f32 * TAU / 12.0;
+                place(&b, i as f32 * 0.29)
+            })
+            .fold((f32::MAX, 0f32), |a, c| (a.0.min(c.0), a.1.max(c.1)));
+        // Who lies on its back presses its spines into the grass.
+        if low < if pose == Limp { floor.min(-0.045) } else { floor } {
+            found.push(format!("{pose:?} at {speed:.1} m/s: {:.2} m under the ground", -low));
+        }
+        if wide > most {
+            found.push(format!("{pose:?} at {speed:.1} m/s: a part is {wide:.2} m away from the feet"));
+        }
+    }
+    found
 }
 
 /// A sheet of pictures, six in a row.
@@ -73,7 +130,11 @@ impl Sheet {
             b
         };
         for v in [View::Side, View::Front, View::Quarter] {
-            self.add(m, &still(Pose::Stand), 0.3, v);
+            let mut b = still(Pose::Stand);
+            if matches!(m.rig, Rig::Fish(_)) {
+                b.ground = None;
+            }
+            self.add(m, &b, 0.3, v);
         }
         match &m.rig {
             Rig::Bird(_) => {
@@ -99,16 +160,46 @@ impl Sheet {
                 self.add(m, &still(if m.build.feet == crate::Feet::Paw { Pose::Sit } else { Pose::Rear }), 0.3, View::Side);
                 self.add(m, &still(Pose::Stand), 0.3, View::Far);
             }
+            Rig::Fish(_) => {
+                let wet = |pose: Pose, round: f32| {
+                    let mut b = goes(pose, m.build.length, round);
+                    b.ground = None;
+                    b
+                };
+                for (round, v) in
+                    [(0.0, View::Top), (0.35, View::Top), (0.7, View::Top), (0.2, View::Side), (0.7, View::Quarter), (0.45, View::Front)]
+                {
+                    self.add(m, &wet(Pose::Stand, round), 0.3, v);
+                }
+                self.add(m, &wet(Pose::Call, 0.0), 0.3, View::Side);
+                self.add(m, &wet(Pose::Limp, 0.0), 0.3, View::Quarter);
+                self.add(m, &wet(Pose::Stand, 0.0), 0.3, View::Far);
+            }
             _ => {
                 self.add(m, &still(Pose::Coil), 0.3, View::Quarter);
                 self.add(m, &goes(Pose::Stand, m.build.length, 0.2), 0.3, View::Top);
                 self.add(m, &goes(Pose::Stand, m.build.length, 0.7), 0.3, View::Top);
+                self.add(m, &goes(Pose::Stand, m.build.length, 0.45), 0.3, View::Quarter);
+                self.add(m, &still(Pose::Display), 0.3, View::Side);
+                self.add(m, &still(Pose::Display), 0.3, View::Front);
+                self.add(m, &still(Pose::Limp), 0.3, View::Quarter);
+                self.add(m, &goes(Pose::Swim, m.build.length, 0.2), 0.3, View::Quarter);
+                self.add(m, &goes(Pose::Stand, m.build.length, 0.2), 0.3, View::Far);
             }
         }
     }
 
     /// One picture of one animal.
     pub fn add(&mut self, m: &Model, b: &Beast, time: f32, view: View) {
+        let mut one = *b;
+        one.model = 0;
+        self.scene(std::slice::from_ref(m), &[one], time, view);
+    }
+
+    /// One picture of several animals round the first one; `beast.model` is its place in `models`.
+    pub fn scene(&mut self, models: &[Model], beasts: &[Beast], time: f32, view: View) {
+        let Some(b) = beasts.first() else { return };
+        let m = &models[usize::from(b.model)];
         let (wide, high) = CELL;
         let row = self.used / COLUMNS;
         while self.rows.len() <= row {
@@ -119,7 +210,13 @@ impl Sheet {
 
         let mut batch = Batch::new(usize::MAX);
         let in_air = matches!(b.pose, Pose::Fly | Pose::Glide | Pose::Soar | Pose::Dive) || b.ground.is_none();
-        let far = if view == View::Far { m.build.near * 1.4 } else { 1.0 };
+        let far = if view == View::Far {
+            m.build.near * 1.4
+        } else if beasts.len() > 1 {
+            self.metres * 0.7
+        } else {
+            1.0
+        };
         let eye = Eye { at: b.at + Vec3::Z * far, forward: Vec3::NEG_Z, time };
         if !in_air {
             let mut floor = Part::default();
@@ -131,7 +228,9 @@ impl Sheet {
             }
             batch.part(&floor, &Affine3A::from_translation(lift(Vec2::new(b.at.x, b.at.z), b.ground.unwrap_or(0.0))));
         }
-        batch.draw(m, b, &eye);
+        for b in beasts {
+            batch.draw(&models[usize::from(b.model)], b, &eye);
+        }
 
         let from = match view {
             View::Side | View::Far => Vec3::new(1.0, 0.12, 0.0),
@@ -143,7 +242,7 @@ impl Sheet {
         let right = (-from).cross(Vec3::Y).normalize();
         let up = from.cross(right);
         let scale = wide as f32 / self.metres;
-        let middle = b.at + Vec3::Y * if in_air { m.build.high * 0.8 } else { self.metres * high as f32 / wide as f32 * 0.4 };
+        let middle = b.at + Vec3::Y * if in_air { m.build.middle } else { self.metres * high as f32 / wide as f32 * 0.4 };
         let seen: Vec<Vec3> = batch
             .positions
             .iter()

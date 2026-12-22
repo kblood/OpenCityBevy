@@ -204,6 +204,10 @@ impl Build {
             seen: (70.0 + 75.0 * high.max(length * 0.6)).min(240.0),
         }
     }
+    /// How far it comes at a speed while [`crate::Beast::phase`] goes once round: a round of the legs, or one winding of a snake.
+    pub fn stride(&self, speed: f32) -> f32 {
+        if self.feet == Feet::None { self.length * 0.72 } else { crate::stride(self.leg, speed) }
+    }
 }
 
 /// How something goes on its feet.
@@ -223,6 +227,8 @@ pub enum Feet {
     Two,
     /// Snakes and fish.
     None,
+    /// Lizards and crocodiles: legs out to the sides, crosswise.
+    Sprawl,
 }
 
 /// An animal's shape: joints, what hangs on them near and far, and what the rules need to know of it.
