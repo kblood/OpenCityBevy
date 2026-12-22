@@ -41,6 +41,7 @@ oc-air = { path = "crates/oc-air", features = ["game"] }
 oc-animals = { path = "crates/oc-animals", features = ["game"] }
 oc-encounters = { path = "crates/oc-encounters", features = ["game"] }
 oc-army = { path = "crates/oc-army", features = ["game"] }
+oc-birds = { path = "crates/oc-birds", features = ["game"] }
 oc-tally = { path = "crates/oc-tally", features = ["game"] }
 oc-wardrobe = { path = "crates/oc-wardrobe", features = ["game"] }
 oc-water = { path = "crates/oc-water", features = ["game"] }
@@ -94,6 +95,7 @@ oc-air.workspace = true
 oc-animals.workspace = true
 oc-encounters.workspace = true
 oc-army.workspace = true
+oc-birds.workspace = true
 oc-wardrobe.workspace = true
 oc-water.workspace = true
 oc-rescue.workspace = true

@@ -16,6 +16,8 @@
 //!   seconds`: keeps looking at it, `flee metres`: sets the player down that far off or further, under a roof
 //! - `boot`: sets the player down behind their nearest car
 //! - `animal kind [metres]`: looks at the nearest animal of a kind for a second; with metres it sets the player down so far from it
+//! - `bird kind [metres]`: the same with a bird; where none is near, with metres, it goes to a place where that kind lives at
+//!   this hour first
 //! - `roam seconds [model]`: runs to and fro about the place, until the model is near, as somebody does who is hunted; with `guard` handcuffs are always shaken off
 //! - `frames seconds name`: lets the frames run free and measures them, and of slow ones tells where the time went
 //! - `choose text`: moves to that row of the open menu and takes it
@@ -826,6 +828,7 @@ struct Look<'w, 's> {
     soldiers: Query<'w, 's, &'static Body, (With<oc_army::wants::Soldier>, Without<Dead>, Without<Seated>)>,
     army: Res<'w, oc_army::wants::ArmyFront>,
     zoo: Res<'w, oc_animals::plugin::Zoo>,
+    birds: Res<'w, oc_birds::plugin::Birds>,
     folk: prowl::Folk<'w, 's>,
     tale: story::Tale<'w, 's>,
 }
@@ -1283,6 +1286,30 @@ fn act(
                     place = watch::place_near(&w.game.solids, &b, number(2, 5.0));
                     done = if place.is_some() { Some(true) } else { (t > 4.0).then_some(false) };
                 }
+            }
+        }
+        "bird" => {
+            let kind = oc_birds::kinds::Kind::named(word(1));
+            let all = look.birds.aviary.all().filter(|b| Some(b.kind) == kind && !b.hidden);
+            let far = |b: &&oc_birds::bird::Bird| b.at.distance(w.me.at);
+            let nearest = all.min_by(|a, b| far(a).total_cmp(&far(b))).map(|b| b.middle());
+            let home = || oc_birds::aviary::where_lives(look.birds.places.as_ref()?, kind?, w.clock.hour, w.me.at);
+            match nearest.filter(|at| word(2).is_empty() || at.distance(w.me.at) < 70.0) {
+                Some(at) if word(2).is_empty() => {
+                    play.look(&w, &mut hands, at);
+                    done = (t > 1.0).then_some(true);
+                }
+                Some(at) => {
+                    let body = Body { at: at.with_y(0.0), half: Vec3::splat(0.2), ..default() };
+                    place = watch::place_near(&w.game.solids, &body, number(2, 8.0));
+                    done = place.is_some().then_some(true).or((t > 4.0).then_some(false));
+                }
+                // Beside its home, and the birds come with the next look at who is near.
+                None if !word(2).is_empty() && first => {
+                    let body = home().map(|at| Body { at: at.with_y(0.0), half: Vec3::splat(0.2), ..default() });
+                    place = body.and_then(|b| watch::place_near(&w.game.solids, &b, number(2, 8.0).max(18.0)));
+                }
+                None => done = (t > 4.0).then_some(false),
             }
         }
         "flee" => {

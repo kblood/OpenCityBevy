@@ -1,0 +1,117 @@
+# Birds in trees, on wires, on the lake and over the bay, the birdwatcher with the book, the oats and the lost parrot.
+#   node scripts/smoke.mjs --play scripts/play/birds.txt --out test-results/birds
+hour 9
+weather clear
+title off
+guard
+# In the streets: small birds on what is there to sit on
+wait 4
+bird sparrow 7
+wait 1.5
+bird sparrow
+shot 01-sparrows
+state
+# They go up from somebody who runs
+hold w+shift 1.2
+bird sparrow
+shot 02-sparrows-go-up
+bird crow 9
+wait 1.5
+bird crow
+shot 03-crows
+# A shot: everything up
+give pistol 12
+fire 0.3
+wait 0.6
+bird crow
+shot 04-crows-after-a-shot
+heal
+stars 0
+# Parrots in the slim trees of the north-east
+bird parrot 14
+wait 3
+bird parrot
+shot 05-parrots
+# The lake: the birdwatcher, the book and the oats
+place -204.5 563.5 270
+wait 3
+face -206 1.2 562.5 1
+shot 06-birdwatcher
+reads 6 talk to the birdwatcher
+tap e
+reads 6 bird book
+shot 07-the-book-is-ours
+wait 6
+bird duck
+wait 1
+bird duck
+shot 08-ducks
+bird swan
+shot 09-swan
+# The bird book on the phone
+tap t
+until menu 3
+choose bird book
+wait 1
+shot 10-bird-book
+tap backspace
+wait 0.6
+tap backspace
+until nomenu 3
+# At the lake again, to ask for the parrot
+place -204.5 563.5 270
+wait 2
+reads 6 talk to the birdwatcher
+tap e
+wait 7
+shot 11-asked-for-the-parrot
+# Hummingbirds at the flowers of the birdwatcher
+bird hummingbird
+shot 12-hummingbird
+# The harbour and the beach
+place 640 61 180
+wait 4
+bird cormorant
+shot 13-cormorant
+bird osprey
+shot 14-osprey
+bird sandpiper 8
+wait 2
+bird sandpiper
+shot 15-sandpipers
+# High over open country, about noon
+hour 13
+bird vulture 30
+wait 3
+bird vulture
+shot 16-vultures
+# Rain: they sit with their feathers up
+weather rain
+wait 8
+bird sparrow 7
+wait 1.5
+bird sparrow
+shot 17-sparrows-in-the-rain
+weather clear
+# Dusk: starlings that turn together, bats at the lamps
+hour 18.6
+bird starling 60
+wait 4
+bird starling
+shot 18-starlings-at-dusk
+hour 20
+bird bat 12
+wait 3
+bird bat
+shot 19-bats
+# Night: an owl
+hour 23
+bird owl 10
+wait 2
+bird owl
+shot 20-owl
+# What all of it costs
+hour 9
+place -204.5 563.5 270
+wait 3
+frames 6 birds

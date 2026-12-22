@@ -1,0 +1,28 @@
+[package]
+name = "oc-birds"
+description = "The birds of the city, the lake, the shore and the open country, and the book they are written down in"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[features]
+# The Bevy plugin. Without it the crate is plain rules, quick to test.
+game = ["dep:bevy", "dep:oc-contract"]
+
+[dependencies]
+bevy = { workspace = true, optional = true }
+glam.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+oc-city.workspace = true
+oc-contract = { workspace = true, optional = true }
+
+[dev-dependencies]
+# For the sheet of all birds, which is drawn without a graphics card.
+png = "0.18"
+
+[lints]
+workspace = true

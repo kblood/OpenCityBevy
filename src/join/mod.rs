@@ -10,6 +10,7 @@ pub mod animals;
 pub mod arms;
 pub mod army;
 pub mod bay;
+pub mod birds;
 pub mod camera;
 pub mod chart;
 pub mod chat;
@@ -113,5 +114,6 @@ impl Plugin for JoinPlugin {
             .init_resource::<solids::Dark>();
         app.add_plugins(wardrobe::WardrobeJoin);
         app.add_plugins(tactics::TacticsJoin);
+        app.add_plugins(birds::BirdsJoin);
     }
 }
