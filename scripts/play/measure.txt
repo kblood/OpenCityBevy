@@ -1,0 +1,102 @@
+# Today's main in the places of look.txt.
+wait 2
+tap backspace 3
+guard
+weather clear
+hour 12
+place -252 -265 -20
+wait 1.2
+shot a-clear-day-shops
+place 250 256 270
+wait 1.2
+shot a-clear-day-street
+place 606 90 75
+wait 1.2
+shot a-clear-day-bay
+hour 18.2
+place -252 -265 -20
+wait 1.2
+shot a-clear-dusk-shops
+place 250 256 270
+wait 1.2
+shot a-clear-dusk-street
+place 606 90 75
+wait 1.2
+shot a-clear-dusk-bay
+hour 22.5
+place -252 -265 -20
+wait 1.2
+shot a-clear-night-shops
+place 250 256 270
+wait 1.2
+shot a-clear-night-street
+place 606 90 75
+wait 1.2
+shot a-clear-night-bay
+weather rain
+wait 15
+hour 12
+place -252 -265 -20
+wait 1.2
+shot a-rain-day-shops
+place 250 256 270
+wait 1.2
+shot a-rain-day-street
+place 606 90 75
+wait 1.2
+shot a-rain-day-bay
+hour 22.5
+place -252 -265 -20
+wait 1.2
+shot a-rain-night-shops
+place 250 256 270
+wait 1.2
+shot a-rain-night-street
+place 606 90 75
+wait 1.2
+shot a-rain-night-bay
+place -252 -265 -20
+wait 2
+turn -20 0.05
+wait 0.4
+frames 4 rain-shops-main
+turn -20 0.05
+wait 0.4
+frames 4 rain-shops-main-again
+place 250 256 270
+wait 2
+turn 270 0.05
+wait 0.4
+frames 4 rain-street-main
+turn 270 0.05
+wait 0.4
+frames 4 rain-street-main-again
+weather clear
+wait 1
+wait 30
+place -252 -265 -20
+wait 2
+turn -20 0.05
+wait 0.4
+frames 4 night-shops-main
+turn -20 0.05
+wait 0.4
+frames 4 night-shops-main-again
+hour 12
+place -252 -265 -20
+wait 2
+turn -20 0.05
+wait 0.4
+frames 4 day-shops-main
+turn -20 0.05
+wait 0.4
+frames 4 day-shops-main-again
+place 606 90 75
+wait 2
+turn 75 0.08
+wait 0.4
+frames 4 day-bay-main
+turn 75 0.08
+wait 0.4
+frames 4 day-bay-main-again
+state

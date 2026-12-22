@@ -216,15 +216,30 @@ struct Pieces {
     at: Instant,
     now: Vec<(&'static str, f32)>,
     last: Vec<(&'static str, f32)>,
+    sums: Vec<(&'static str, f32)>,
+    frames: u32,
 }
 impl Laps {
     fn new() -> Laps {
-        Laps(Arc::new(Mutex::new(Pieces { at: Instant::now(), now: Vec::new(), last: Vec::new() })))
+        Laps(Arc::new(Mutex::new(Pieces { at: Instant::now(), now: Vec::new(), last: Vec::new(), sums: Vec::new(), frames: 0 })))
     }
     fn begin(&self) {
         let mut p = self.0.lock().unwrap();
         p.last = std::mem::take(&mut p.now);
         p.at = Instant::now();
+        p.frames += 1;
+        for (what, ms) in p.last.clone() {
+            match p.sums.iter_mut().find(|s| s.0 == what) {
+                Some(s) => s.1 += ms,
+                None => p.sums.push((what, ms)),
+            }
+        }
+    }
+    /// The mean of every piece since the last question.
+    fn means(&self) -> String {
+        let mut p = self.0.lock().unwrap();
+        let frames = std::mem::take(&mut p.frames).max(1) as f32;
+        std::mem::take(&mut p.sums).iter().map(|(what, ms)| format!(" {what} {:.3}", ms / frames)).collect()
     }
     fn mark(&self, what: &'static str) {
         let mut p = self.0.lock().unwrap();
@@ -1227,6 +1242,7 @@ fn act(
         "frames" => {
             if first {
                 meter.name = Some(word(2).into());
+                _ = (laps.0.means(), laps.1.0.means());
             } else if let Some(ms) = meter.slow() {
                 tell_slow(w.clock.seconds, ms, &laps.0, &laps.1.0);
             }
@@ -1234,6 +1250,7 @@ fn act(
             hands.turn = Vec2::new(std::f32::consts::TAU / number(1, 6.0) * 0.004, 0.0);
             if !first && meter.seconds > number(1, 6.0) {
                 play.say(w.clock.seconds, meter.stop());
+                play.say(w.clock.seconds, format!("LAPS {}: game{}; drawing{}", word(2), laps.0.means(), laps.1.0.means()));
                 done = Some(true);
             }
         }
