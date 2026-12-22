@@ -36,9 +36,7 @@ impl Hands {
             if craft.touching {
                 // On the ground it drives like a car: W goes, S stops, and pulls once it is fast enough.
                 self.rolling = s.main.y > 0.1;
-                if self.rolling {
-                    (want.lift, want.nose) = (s.main.y, 0.0);
-                } else if s.main.y < -0.1 && !fast {
+                if self.rolling || s.main.y < -0.1 && !fast {
                     (want.lift, want.nose) = (s.main.y, 0.0);
                 }
                 want.nose = want.nose.max(-0.45);

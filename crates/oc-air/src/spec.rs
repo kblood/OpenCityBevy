@@ -1,7 +1,8 @@
-//! The seven aircraft: read from `assets/aircraft/<id>.json`, or from the numbers here while a file is missing.
+//! The seven aircraft: what `assets/aircraft/<id>.json` says about each, except how it looks ([`crate::shape`]).
 
 use glam::Vec3;
 use serde::Deserialize;
+use std::sync::LazyLock;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -67,57 +68,12 @@ impl Spec {
         if sound { Ok(spec) } else { Err(format!("{}: numbers missing or out of range", spec.id)) }
     }
 
-    /// The numbers known without a file. An unknown id flies like the light helicopter.
+    /// The numbers without reading a file: `facts.json` has the heads of all files in `assets/aircraft`, without the drawings.
+    /// An unknown id flies like the light helicopter.
     pub fn built_in(id: &str) -> Spec {
-        let v = Vec3::new;
-        let tricycle = |nose: f32, side: f32, back: f32| vec![v(0.0, 0.0, nose), v(side, 0.0, back), v(-side, 0.0, back)];
-        let four =
-            |side: f32, front: f32, back: f32, y: f32| vec![v(side, y, front), v(-side, y, front), v(side, y, back), v(-side, y, back)];
-        let (name, kind, size, mass, speeds, climb, gear, rotor, seats) = match id {
-            "osprey_heli" => ("Osprey", Kind::Heli, v(2.6, 3.9, 13.0), 3400.0, [36.0, 48.0, 0.0], 7.0, four(1.2, 1.9, -1.7, 0.0), 5.6, 4),
-            "plover_plane" => ("Plover", Kind::Plane, v(10.5, 2.7, 8.0), 1000.0, [30.0, 40.0, 15.0], 5.0, tricycle(1.7, 1.2, -0.5), 0.0, 4),
-            "swift_stunt" => ("Swift", Kind::Plane, v(7.6, 2.1, 6.2), 700.0, [38.0, 52.0, 17.0], 9.0, tricycle(-3.0, 1.0, 0.7), 0.0, 1),
-            "pelican_seaplane" => {
-                ("Pelican", Kind::Seaplane, v(11.5, 3.6, 8.8), 1400.0, [30.0, 39.0, 15.0], 4.5, four(1.35, 2.3, -2.1, -0.35), 0.0, 4)
-            }
-            "courier_twin" => {
-                ("Courier", Kind::Plane, v(15.0, 4.2, 12.0), 4200.0, [40.0, 52.0, 19.0], 5.5, tricycle(3.8, 1.9, -0.8), 0.0, 4)
-            }
-            "drift_ultralight" => ("Drift", Kind::Plane, v(9.6, 2.6, 5.6), 260.0, [17.0, 24.0, 9.0], 3.0, tricycle(1.3, 0.8, -0.4), 0.0, 2),
-            _ => ("Kestrel", Kind::Heli, v(2.0, 2.8, 9.4), 1100.0, [32.0, 43.0, 0.0], 6.0, four(0.95, 1.3, -1.1, 0.0), 4.2, 4),
-        };
-        let half = size / 2.0;
-        let cabin = if kind == Kind::Heli { half.x * 0.8 } else { 0.6 };
-        let seat = |i: usize| Seat {
-            at: v(if i.is_multiple_of(2) { 0.38 } else { -0.38 }, size.y * 0.38, if i < 2 { 0.6 } else { -0.4 }),
-            yaw: 0.0,
-            pose: "sit".into(),
-        };
-        let mut solids = vec![
-            Block { at: v(0.0, size.y * 0.42, half.z * 0.35), half: v(cabin, size.y * 0.28, half.z * 0.6) },
-            Block { at: v(0.0, size.y * 0.52, -half.z * 0.6), half: v(0.25, 0.3, half.z * 0.38) },
-        ];
-        if kind != Kind::Heli {
-            let wing = if id == "swift_stunt" { 0.35 } else { 0.85 };
-            solids.push(Block { at: v(0.0, size.y * wing, 0.1), half: v(half.x, 0.12, half.z * 0.18) });
-        }
-        let beside = cabin + if kind == Kind::Seaplane { 1.6 } else { 0.7 };
-        Spec {
-            id: if IDS.contains(&id) { id } else { IDS[0] }.into(),
-            name: name.into(),
-            kind,
-            size,
-            mass,
-            seats: (0..seats).map(seat).collect(),
-            board: vec![v(beside, 0.0, 0.5), v(-beside, 0.0, 0.5)],
-            solids,
-            cruise: speeds[0],
-            top_speed: speeds[1],
-            stall_speed: (kind != Kind::Heli).then_some(speeds[2]),
-            climb,
-            gear,
-            rotor_radius: (rotor > 0.0).then_some(rotor),
-        }
+        static ALL: LazyLock<Vec<Spec>> =
+            LazyLock::new(|| serde_json::from_str(include_str!("facts.json")).expect("facts.json is checked by a test"));
+        ALL.iter().find(|s| s.id == id).unwrap_or(&ALL[0]).clone()
     }
 
     pub fn is_heli(&self) -> bool {
@@ -143,12 +99,15 @@ impl Spec {
         let (w, l) = ((self.size.x * 0.21).max(0.95), (self.size.z * 0.22).max(0.95));
         Vec3::new(l * l, (w * w + l * l) * 0.8, w * w)
     }
-    /// The hull's corners, which meet walls and roofs.
+    /// The hull's corners, which meet walls and roofs. Boxes round wheels, skids and floats start higher here: the ground under
+    /// them is the legs' business.
     pub(crate) fn corners(&self) -> impl Iterator<Item = Vec3> {
-        self.solids.iter().flat_map(|b| {
+        let low = self.gear.iter().map(|g| g.y).fold(f32::MAX, f32::min) + 0.35;
+        self.solids.iter().flat_map(move |b| {
             (0..8).map(move |i| {
                 let sign = |bit: usize| if i & bit == 0 { 1.0 } else { -1.0 };
-                b.at + b.half * Vec3::new(sign(1), sign(2), sign(4))
+                let p = b.at + b.half * Vec3::new(sign(1), sign(2), sign(4));
+                Vec3::new(p.x, p.y.max(low), p.z)
             })
         })
     }
@@ -159,19 +118,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_aircraft_are_whole_with_and_without_files() {
+    fn the_aircraft_are_whole_and_the_facts_are_those_of_the_files() {
         let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/aircraft");
         for id in IDS {
             let known = Spec::built_in(id);
+            let file = Spec::read(&std::fs::read_to_string(folder.join(format!("{id}.json"))).unwrap()).unwrap();
+            assert_eq!(format!("{known:?}"), format!("{file:?}"), "copy the file's head to facts.json again");
             assert_eq!(known.id, id);
-            let file = std::fs::read_to_string(folder.join(format!("{id}.json"))).map(|j| Spec::read(&j).unwrap());
-            for s in [Some(known), file.ok()].into_iter().flatten() {
-                assert!(s.gear.len() >= 3 && !s.seats.is_empty() && !s.board.is_empty(), "{id}");
-                assert_eq!(s.is_heli(), s.rotor_radius.is_some(), "{id}");
-                // The centre of mass must stand between the wheels, or it falls over.
-                let z = s.gear.iter().map(|g| g.z);
-                assert!(z.clone().fold(f32::MAX, f32::min) < 0.0 && z.fold(f32::MIN, f32::max) > 0.0, "{id}");
-            }
+            assert_eq!(known.is_heli(), known.rotor_radius.is_some(), "{id}");
+            // The centre of mass must stand between the wheels, or it falls over.
+            let z = known.gear.iter().map(|g| g.z);
+            assert!(z.clone().fold(f32::MAX, f32::min) < 0.0 && z.fold(f32::MIN, f32::max) > 0.0, "{id}");
         }
     }
 }

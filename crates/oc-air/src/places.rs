@@ -30,7 +30,7 @@ pub struct Brick {
     pub at: Vec3,
     pub size: Vec3,
     pub yaw: f32,
-    /// Slopes up towards its front.
+    /// Slopes down towards its front, as in the city.
     pub pitch: f32,
     pub colour: u32,
     pub look: Look,
@@ -63,6 +63,11 @@ impl Brick {
     pub fn obb(&self) -> Obb {
         Obb::new(self.at, self.size, self.yaw, self.pitch, if self.pitch == 0.0 { Kind::Solid } else { Kind::Floor })
     }
+}
+
+/// An upright post, for shapes made elsewhere.
+pub(crate) fn post(foot: Vec3, height: f32, colour: u32) -> Brick {
+    Brick::on(foot.x, foot.y, foot.z, [0.2, height, 0.2], colour)
 }
 
 // ---- the airfield -------------------------------------------------------------------------------------------------------

@@ -1,18 +1,23 @@
 //! Helicopters, planes and seaplanes, and the places they fly from.
 //!
 //! Plain rules live here and need no Bevy: [`spec`] knows the seven aircraft, [`flight`] moves them, [`pilot`] flies a helicopter
-//! for others (the police use it), [`land`] knows floors and water, [`places`] the airfield, the pads and the dock.
-//! The game's side is `plugin` (feature `game`); what others have to do for it stands in `wants`.
+//! for others (the police use it), [`land`] knows floors and water, [`places`] the airfield, the pads and the dock,
+//! [`traffic`] the visitors, [`shape`] what is drawn, [`damage`] what blows do. The game's side is `plugin` (feature `game`); what
+//! others have to do for it stands in [`wants`].
 //!
 //! Frame: right-handed, y up, metres, `yaw = atan2(x, z)`, +z ahead, +x left.
 
 pub mod chute;
 pub mod controls;
+pub mod damage;
 pub mod flight;
 pub mod land;
 pub mod pilot;
 pub mod places;
+pub mod shape;
 pub mod spec;
+pub mod traffic;
+pub mod wants;
 
 use glam::{Vec2, Vec3};
 
