@@ -113,7 +113,12 @@ pub struct Flight {
     pitch: f32,
     rotor: f32,
     heli: bool,
+    /// How long somebody has been in its way.
+    held: f32,
 }
+
+/// Seconds a pilot waits for somebody in the way.
+const PATIENCE: f32 = 30.0;
 
 impl Flight {
     pub fn new(spec: &Spec, way: Vec<Point>) -> Flight {
@@ -129,6 +134,7 @@ impl Flight {
             pitch: 0.0,
             rotor: 1.0,
             heli: spec.is_heli(),
+            held: 0.0,
             way,
         }
     }
@@ -141,7 +147,40 @@ impl Flight {
         self.stayed > 5.0
     }
 
+    /// The place that has to be free before it goes on, and how far round it: ahead of a plane that taxies, and under a helicopter
+    /// that comes down. A plane that lands or takes off cannot stop.
+    pub fn needs(&self, spec: &Spec) -> Option<(Vec3, f32)> {
+        let goal = self.way.get(self.next)?;
+        if self.heli {
+            let lands = goal.stay > 20.0 && flat(goal.at).distance(flat(self.at)) < 3.0 && self.at.y > goal.at.y + 1.5;
+            return lands.then(|| (goal.at, spec.reach()));
+        }
+        let taxies = self.at.y < 0.05 && self.speed < 9.0 && self.stayed == 0.0;
+        taxies.then(|| {
+            let half = self.speed * self.speed / 14.4;
+            let to = ahead(self.yaw) * (spec.size.z / 2.0 + half + 1.5);
+            (self.at + Vec3::new(to.x, 0.0, to.y), half + 2.0)
+        })
+    }
+
+    /// Instead of [`Flight::step`] while its place is taken. After a while a helicopter leaves again.
+    pub fn hold(&mut self, dt: f32) {
+        self.held += dt;
+        self.speed = (self.speed - 3.6 * dt).max(0.0);
+        self.climb -= self.climb * (3.0 * dt).min(1.0);
+        let way = ahead(self.yaw) * self.speed * dt;
+        self.at += Vec3::new(way.x, self.climb * dt, way.y);
+        if self.heli && self.held > PATIENCE {
+            (self.next, self.held) = (self.next + 1, 0.0);
+        }
+    }
+    /// The pilot of a plane leaves it where it stands.
+    pub fn gave_up(&self) -> bool {
+        self.held > PATIENCE
+    }
+
     pub fn step(&mut self, dt: f32) {
+        self.held = 0.0;
         let Some(&goal) = self.way.get(self.next) else { return };
         let from = self.way[self.next - 1].at;
         let (here, to) = (flat(self.at), flat(goal.at));
@@ -239,6 +278,29 @@ mod tests {
     use super::*;
     use crate::places;
     use oc_city::collide::{Kind, Obb, World};
+
+    #[test]
+    fn a_helicopter_does_not_land_on_somebody_and_leaves_in_the_end() {
+        let (model, _, way) = visitor(2);
+        let spec = Spec::built_in(model);
+        let mut f = Flight::new(&spec, way);
+        let (dt, mut t) = (1.0 / 30.0, 0.0);
+        let (mut waited, mut lowest) = (0.0, f32::MAX);
+        while !f.done() {
+            t += dt;
+            assert!(t < 420.0, "it never leaves: {f:?}");
+            if let Some((at, round)) = f.needs(&spec) {
+                assert!(round > 3.0 && f.at.y > at.y + 15.0, "it waits high over the roof: {f:?}");
+                f.hold(dt);
+                waited += dt;
+            } else {
+                f.step(dt);
+            }
+            lowest = lowest.min(f.at.y);
+            assert!(!f.rests() || f.way[f.next].stay < 5.0);
+        }
+        assert!((PATIENCE..PATIENCE + 1.0).contains(&waited) && lowest > 20.0, "{waited} {lowest}");
+    }
 
     #[test]
     fn visitors_come_land_and_leave_without_touching_anything() {

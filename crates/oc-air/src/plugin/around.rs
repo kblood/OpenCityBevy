@@ -244,25 +244,47 @@ impl Visitor {
     }
 }
 
+/// Whether somebody on foot or a car is in this hull.
+fn hits(c: &Craft, spec: &Spec, body: &Body) -> bool {
+    let radius = body.half.x.max(0.35);
+    let long = Vec3::new(body.yaw.sin(), 0.0, body.yaw.cos()) * (body.half.z - radius).max(0.0);
+    let middle = body.at + Vec3::Y * body.half.y;
+    body.at.distance(c.at) < spec.reach() + body.half.z + 2.0
+        && [-1.0, 0.0, 1.0].iter().any(|k| touch(c, spec, middle + long * *k, radius).is_some())
+}
+
 pub(super) fn visit(
     (clock, hangar): (Res<Clock>, Res<Hangar>),
     mut field: ResMut<Field>,
-    mut visitors: Query<(Entity, &mut Visitor, &mut Body), Without<Player>>,
+    mut visitors: Query<(Entity, &mut Visitor, &mut Body), (Without<Player>, Without<Person>, Without<Vehicle>)>,
     me: Query<&Body, With<Player>>,
+    others: Others,
     mut commands: Commands,
 ) {
     for (entity, mut v, mut body) in &mut visitors {
         let v = &mut *v;
-        let steps = (clock.dt * 40.0).ceil().max(1.0);
-        for _ in 0..steps as usize {
-            v.flight.step(clock.dt / steps);
+        let spec = hangar.spec(v.kind);
+        let taken = |(at, round): (Vec3, f32)| {
+            let near = |b: &Body| flat(b.at).distance(flat(at)) < round + b.half.x.max(b.half.z) && (b.at.y - at.y).abs() < 3.0;
+            others.iter().any(|o| near(o.1))
+        };
+        if v.flight.needs(spec).is_some_and(taken) {
+            v.flight.hold(clock.dt);
+        } else {
+            let steps = (clock.dt * 40.0).ceil().max(1.0);
+            for _ in 0..steps as usize {
+                v.flight.step(clock.dt / steps);
+            }
         }
         let craft = v.flight.craft();
         v.moving.follow(&craft, clock.dt);
         (body.at, body.yaw, body.velocity) = (craft.at, craft.yaw(), craft.velocity);
         if v.flight.done() {
             commands.entity(entity).try_despawn();
-        } else if v.flight.rests() && me.iter().any(|b| b.at.distance(craft.at) < 25.0) {
+        } else if craft.at.y < 4.0 && craft.speed() > 2.5 && others.iter().any(|o| hits(&craft, spec, o.1)) {
+            // Too fast to stop. It is a real aircraft from now on, and `hit_others` does the rest.
+            commands.entity(entity).try_remove::<Visitor>().try_insert(v.aircraft().bundle(&hangar, v.paint, Keeper::Civilian));
+        } else if v.flight.gave_up() || v.flight.rests() && me.iter().any(|b| b.at.distance(craft.at) < 25.0) {
             // The pilot is away for a coffee, and the door is open.
             let mut a = v.aircraft();
             a.craft = Craft { rotor: craft.rotor, ..Craft::new(craft.at, craft.yaw()) };
