@@ -51,15 +51,28 @@ fn make(
     }
 }
 
+/// The player opens the door first: the car is core's at once, and they sit in it only when they have climbed in.
+const CLIMB: f64 = 1.5;
+
 fn seats(
     mut commands: Commands,
+    clock: Res<Clock>,
     mut into: MessageReader<GetIn>,
     mut out: MessageReader<GetOut>,
     mut got_in: MessageWriter<GotIn>,
     mut cars: Cars,
     player: Query<Entity, With<Player>>,
+    mut climbing: Local<Vec<(f64, GetIn)>>,
 ) {
     for m in into.read() {
+        let drives = m.seat == 0 && player.contains(m.who);
+        if drives && cars.contains(m.car) {
+            commands.entity(m.car).insert(Owner("core"));
+        }
+        climbing.push((clock.seconds + if drives { CLIMB } else { 0.0 }, m.clone()));
+    }
+    let now = clock.seconds;
+    for (_, m) in climbing.extract_if(.., |c| c.0 <= now) {
         let Ok((_, mut car, ..)) = cars.get_mut(m.car) else { continue };
         let seat = &mut car.seats[usize::from(m.seat)];
         if seat.is_some() && !m.force {
@@ -68,9 +81,6 @@ fn seats(
         *seat = Some(m.who);
         commands.entity(m.who).insert(Seated { car: m.car, seat: m.seat });
         got_in.write(GotIn { who: m.who, car: m.car, seat: m.seat, pulled_out: None });
-        if m.seat == 0 && player.contains(m.who) {
-            commands.entity(m.car).insert(Owner("core"));
-        }
     }
     for m in out.read() {
         for (_, mut car, ..) in &mut cars {
@@ -245,7 +255,7 @@ impl Game {
     fn steal(&mut self) {
         let (who, car) = (self.hero, self.extra("van"));
         self.send(GetIn { who, car, seat: 0, force: false });
-        self.wait(0.6);
+        self.wait(CLIMB as f32 + 0.6);
         assert_eq!(self.res::<Goal>().text, "Take the man down.");
         assert_eq!(self.app.world().get::<Owner>(car), Some(&Owner(MISSIONS)), "asked back from core");
     }
