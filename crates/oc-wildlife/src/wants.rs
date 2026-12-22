@@ -392,7 +392,7 @@ mod resources {
         pub change: Vec3,
     }
 
-    /// The one mesh with all animals. The game gives it its material.
+    /// The two meshes with all animals: one of what moves, one of what stands round them. The game gives them their material.
     #[derive(Component, Clone, Copy, Debug)]
     pub struct WildlifeMesh;
     /// The ranger, whom the game dresses.

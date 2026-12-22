@@ -589,6 +589,29 @@ fn a_long_lorry_is_near_by_its_end_and_whoever_does_not_count_is_not() {
 }
 
 #[test]
+fn high_grass_is_in_one_of_the_two_pictures_and_only_near_in_the_one_with_wind() {
+    let (from, station) = (FIELD + Vec3::Y * 2.0, station::Station::default());
+    // How many corners there are in the picture that stands and in the one that moves, of a tuft so far ahead.
+    let corners = |far: f32, time: f32| {
+        let mut places = Places::default();
+        let foot = FIELD + Vec3::Z * far;
+        places.tufts.put(flat(foot), foot);
+        let (mut still, mut sways) = (Batch::default(), Batch::default());
+        station.still(&places, false, from, &mut still);
+        // The camera has come nearer since the first picture was made.
+        let eye = Eye { at: from + Vec3::Z * (station::STRAYS - 0.1), forward: Vec3::Z, time };
+        station.sways(&places, from, &eye, &mut sways);
+        (still.positions, sways.positions)
+    };
+    for far in [6.5, 12.0, 17.8, 18.5, 30.0, 50.0] {
+        let ((still, sways), (_, later)) = (corners(far, 0.3), corners(far, 1.3));
+        assert!(still.is_empty() != sways.is_empty(), "{far} m: {} and {}", still.len(), sways.len());
+        assert_eq!(sways != later, far < 15.0, "{far} m");
+    }
+    assert!(corners(70.0, 0.0).0.is_empty());
+}
+
+#[test]
 fn insects_are_few_and_stay_at_home_in_the_rain() {
     let mut places = Places::default();
     (0..200).for_each(|i| places.flowers.put(Vec2::new(i as f32 % 20.0, 2.0 + (i / 20) as f32), Vec3::new(i as f32 % 20.0, 0.0, 2.0)));
