@@ -495,7 +495,7 @@ fn climb_hint(
         && walker.blocked
         && walker.ledge(Land::new(&town.solids, footing.as_deref())).is_some()
     {
-        prompt.offer(1, "Space  CLIMB");
+        prompt.offer(2, "Space  CLIMB");
     }
 }
 

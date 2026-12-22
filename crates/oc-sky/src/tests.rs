@@ -407,13 +407,15 @@ fn both_shaders_agree_with_each_other_and_with_the_rules() {
 
 #[test]
 fn the_block_has_everything_in_its_place() {
-    let mut light = Light { drift: Vec4::splat(5.0), drops: Vec4::splat(6.0), fall: Vec3::splat(7.0), ..Light::default() };
+    let mut light =
+        Light { drift: Vec4::splat(5.0), drops: Vec4::splat(6.0), fall: Vec3::splat(7.0), room: Vec4::splat(3.0), ..Light::default() };
     light.look = look(0.0, &Air::default());
     light.spots[2] = [Vec4::splat(8.0), Vec4::splat(9.0)];
     let block = light.block();
-    assert_eq!(BLOCK, 28);
+    assert_eq!(BLOCK, 29);
     assert_eq!((block[16], block[22], block[23]), (light.drift, Vec4::splat(8.0), Vec4::splat(9.0)));
     assert_eq!((block[26], block[27]), (light.drops, Vec4::new(7.0, 7.0, 7.0, 0.0)));
+    assert_eq!(block[28], light.room);
     assert_eq!((block[4].w, block[1].w, block[14].x), (light.look.fog_end, 1.0, 1.0));
     light.filter = 6;
     assert_eq!(light.block()[27].w, 6.0);

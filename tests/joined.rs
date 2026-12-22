@@ -503,6 +503,27 @@ fn count_shots(
     }
 }
 
+/// Whether a soldier on foot could fire at the player now: near, and with no wall, no smoke and nobody else in the line.
+fn a_soldier_could_fire(app: &mut App, me: Entity) -> bool {
+    use oc_army::{flat, guns};
+    let world = app.world_mut();
+    let solids = world.resource::<Town>().solids.clone();
+    let clouds: Vec<Vec3> = world.query_filtered::<&Body, With<oc_army::wants::SmokeCloud>>().iter(world).map(|b| b.at).collect();
+    let mut people =
+        world.query_filtered::<(Entity, &Body, Has<oc_army::wants::Soldier>), (With<Person>, Without<Dead>, Without<Seated>)>();
+    let all: Vec<(Entity, Vec3, bool)> = people.iter(world).map(|p| (p.0, p.1.at, p.2)).collect();
+    let Some(there) = all.iter().find(|p| p.0 == me).map(|p| p.1) else { return false };
+    all.iter().filter(|p| p.2 && p.1.distance(there) < 60.0).any(|p| {
+        let (gun, chest) = (p.1 + Vec3::Y * 1.4, there + Vec3::Y * 1.2);
+        let (way, far) = ((chest - gun).normalize_or_zero(), chest.distance(gun));
+        let others = || all.iter().filter(|o| o.0 != p.0 && o.0 != me).map(|o| flat(o.1));
+        guns::clear_of(flat(gun), flat(chest), others(), 0.9, guns::scatter(far))
+            && others().all(|o| o.distance(flat(there)) > guns::HOLD)
+            && clouds.iter().all(|c| c.distance(gun + way * (*c - gun).dot(way).clamp(0.0, far)) > 5.0)
+            && solids.sweep(gun, way, far, 0.05) >= far - 0.35
+    })
+}
+
 /// Police and then soldiers shoot at a player who never fires: the street runs, and nobody comes strolling in.
 fn bystanders(app: &mut App, me: Entity) {
     use oc_people::plugin::People;
@@ -526,6 +547,8 @@ fn bystanders(app: &mut App, me: Entity) {
     let (mut calm, mut total, mut strolled_in) = (0, 0, Vec::new());
     let (mut places, mut known) = (Vec::new(), std::collections::HashSet::new());
     let (mut police, mut army) = (0, 0);
+    // In tenths of a second, since the first soldier came near on foot: all, those with a free line of fire, and with officers about.
+    let (mut fight, mut free, mut crowded) = (0, 0, 0);
     for tenth in 0..1500 {
         if tenth % 30 == 0 {
             app.world_mut().write_message(oc_police::wants::SetStars { stars: 5 });
@@ -558,14 +581,30 @@ fn bystanders(app: &mut App, me: Entity) {
             }
         }
         (police, army) = shots.iter().fold((0, 0), |n, s| if s.2 { (n.0, n.1 + 1) } else { (n.0 + 1, n.1) });
-        let since = shots.iter().find(|s| s.2).map_or(0.0, |s| now - s.0);
-        if police >= 20 && army >= 10 && since > 8.0 {
+        let here = at(app, me);
+        let world = app.world_mut();
+        let mut uniforms = world.query_filtered::<(&Person, &Body, Has<oc_army::wants::Soldier>), (Without<Dead>, Without<Seated>)>();
+        let near = |soldier: bool, reach: f32, p: (&Person, &Body, bool)| {
+            p.0.role == Role::Officer && p.2 == soldier && p.1.at.distance(here) < reach
+        };
+        if fight > 0 || uniforms.iter(world).any(|p| near(true, 60.0, p)) {
+            fight += 1;
+            // They warn first, and the police need a moment to get out of the way.
+            crowded += (fight > 200 && uniforms.iter(world).filter(|p| near(false, 15.0, *p)).count() > 1) as u32;
+            free += a_soldier_could_fire(app, me) as u32;
+        }
+        if fight >= 600 {
             break;
         }
     }
     // Also when it passes, which `println!` would not show.
     let _ = writeln!(std::io::stderr(), "joined: {police} shots by the police, {army} by soldiers, {calm} of {total} looks were calm");
-    assert!(police >= 20 && army >= 10, "{police} shots by the police, {army} by soldiers");
+    let times = format!("{fight} tenths of a second with soldiers, {free} with a free line of fire, {crowded} with officers in the way");
+    let _ = writeln!(std::io::stderr(), "joined: {times}");
+    assert!(police >= 20 && army >= 10, "{police} shots by the police, {army} by soldiers; {times}");
+    // The army is a lasting danger: the police make way, so that soldiers have a line of fire, and they use it.
+    assert!(fight >= 600 && crowded * 4 < fight && free * 4 > fight, "{times}");
+    assert!(army * 20 > free, "{army} shots by soldiers; {times}");
     assert!(calm * 20 <= total, "{calm} of {total} stroll or chat beside the guns");
     assert!(strolled_in.is_empty(), "came into the fight: {strolled_in:?}");
     let left = about(app, 45.0);

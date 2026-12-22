@@ -37,7 +37,7 @@ const HUNTED: f32 = 10.0;
 const AGAIN: f64 = 1.5;
 /// Prompts: less than whatever else the key does here, or an animal beside the door would hide the shop, the hideout or the way
 /// past a scene; a board less than an animal.
-const RANK: u8 = 1;
+const RANK: u8 = 2;
 const BOARD_RANK: u8 = 0;
 /// How far a fist or a bat reaches, and how wide it hits.
 const ARM: f32 = 0.9;
@@ -521,12 +521,12 @@ mod tests {
 
     #[test]
     fn whatever_else_the_key_does_comes_first() {
-        // The lowest of the others is the way past a scene, with 2.
+        // The lowest of the others is the way past a scene, with 3.
         for scene_first in [true, false] {
             let mut prompt = Prompt::default();
             prompt.offer(BOARD_RANK, "a board");
             assert_eq!(prompt.text, "a board");
-            let mut both = [(RANK, "a dog"), (2, "a scene")];
+            let mut both = [(RANK, "a dog"), (3, "a scene")];
             if scene_first {
                 both.reverse();
             }
