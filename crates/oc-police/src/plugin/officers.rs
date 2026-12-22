@@ -657,7 +657,7 @@ pub fn prisoners(
         let Some(prisoner) = prisoner else {
             if held && !dead {
                 release.write(Release { entity: who, to: POLICE });
-                commands.entity(who).insert(Prisoner(owner.0));
+                commands.entity(who).try_insert(Prisoner(owner.0));
             }
             continue;
         };

@@ -325,7 +325,7 @@ fn sync(people: &mut People, around: &Around, mine: &mut Query<OnMine>, commands
             return false;
         }
         crowd.add(Mind::new(id, person.seed, person.role == Role::Criminal, at, body.at.y, link, now));
-        commands.entity(j.who).insert(Mine::default());
+        commands.entity(j.who).try_insert(Mine::default());
         // Out of a car, or handed over by somebody: they do not stay to look.
         let from = j.from.and_then(|f| around.folk.get(f).ok()).map(|(_, b, ..)| flat(b.at));
         if let Some(m) = crowd.get_mut(id) {

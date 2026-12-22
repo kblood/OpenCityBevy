@@ -38,6 +38,7 @@ mod story;
 
 use crate::{
     core::Between,
+    faults,
     game::{Game, Loader},
     smoke::{self, FRAME, Pace, PacePlugin},
     stage::Output,
@@ -1452,6 +1453,10 @@ fn finish(play: &mut Play, send: &mut Send) {
     for e in &errors {
         println!("ERROR {e}");
     }
+    let faults = faults::all();
+    for f in &faults {
+        println!("ENGINE FAULT {} times: {}", f.times, f.text);
+    }
     let dead = play.officers.values().filter(|d| **d).count();
     println!(
         "play: {} steps failed {:?}, {} errors, {} officers seen, {dead} died, {} police cars, {:.0} s",
@@ -1462,7 +1467,7 @@ fn finish(play: &mut Play, send: &mut Send) {
         play.units.len(),
         play.started.elapsed().as_secs_f32()
     );
-    let good = play.failed.is_empty() && errors.is_empty();
+    let good = play.failed.is_empty() && errors.is_empty() && faults.is_empty();
     send.exit.write(if good { AppExit::Success } else { AppExit::error() });
 }
 

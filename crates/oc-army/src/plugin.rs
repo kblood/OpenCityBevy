@@ -453,7 +453,7 @@ fn make_soldier(
         dead_since: None,
     };
     set(&mut trooper);
-    commands.entity(who).insert((trooper, health, Soldier { uniform: look }));
+    commands.entity(who).try_insert((trooper, health, Soldier { uniform: look }));
     who
 }
 
@@ -517,7 +517,7 @@ fn make_ride(
         bursts: guns::Bursts::default(),
         cannon: guns::Cannon::default(),
     };
-    commands.entity(car).insert((ride, ArmyVehicle { kind, yaw: 0.0, pitch: 0.0, armour: facts.armour }));
+    commands.entity(car).try_insert((ride, ArmyVehicle { kind, yaw: 0.0, pitch: 0.0, armour: facts.armour }));
     car
 }
 
