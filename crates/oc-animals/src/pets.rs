@@ -322,6 +322,12 @@ impl Pets {
                 feel(p, s, dt);
             }
             act(p, s, places, luck, told, dt);
+            // A cat without a worry says so now and then.
+            let calm = !p.dog() && p.call <= 0.0 && p.fear < 0.2 && matches!(p.mind, Mind::Rests(_) | Mind::Roams(_));
+            if calm && s.eye.distance(p.body.at) < 16.0 && luck.often(0.05, dt) {
+                p.call = 3.0;
+                told.sound("meow", p.body.at, 0.7, luck.between(0.92, 1.12) * p.body.voice());
+            }
             if p.wall.is_none()
                 && !matches!(p.mind, Mind::Stunned(_) | Mind::Leaps { .. })
                 && let Some(push) = bumped(&mut p.body, s.solids, s.movers)

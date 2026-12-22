@@ -673,6 +673,20 @@ fn pelicans_rest_between_moored_boats_but_not_beside_people() {
 }
 
 #[test]
+fn a_weak_machine_has_one_flock_of_a_kind() {
+    let scene = Scene::new(wild(vec![]), Vec3::ZERO);
+    let sites = [25.0, 45.0, 65.0, 85.0].map(|x| site(Class::Ground, Vec3::new(x, 0.0, 0.0)));
+    let places = Places { sites: sites.into(), ..Default::default() };
+    let flocks = |few| {
+        let mut birds = Birds::new(5);
+        birds.few = few;
+        (0..6).for_each(|_| birds.plan(&scene.senses(), &places, true));
+        birds.flocks.iter().filter(|f| f.kind == Kind::Pigeon).count()
+    };
+    assert_eq!((flocks(true), flocks(false)), (1, 3));
+}
+
+#[test]
 fn harbour_banks_and_boards_have_their_places() {
     let world = wild(vec![]);
     let city = City { tiles: vec![], parking: vec![], spawn: [0.0; 3], spawn_yaw: 0.0 };

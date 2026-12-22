@@ -177,7 +177,7 @@ pub(crate) fn still(p: Vec2) -> f32 {
 pub(crate) fn think(
     mut commands: Commands,
     (town, clock, view, pressed): (Res<Town>, Res<Clock>, Res<View>, Res<Pressed>),
-    (weather, swell, wet, wanted): (Option<Res<Weather>>, Res<Swell>, Res<InWater>, Option<Res<Wanted>>),
+    (weather, swell, wet, wanted, plenty): (Option<Res<Weather>>, Res<Swell>, Res<InWater>, Option<Res<Wanted>>, Option<Res<Plenty>>),
     mut zoo: ResMut<Zoo>,
     mut prompt: ResMut<Prompt>,
     mut near: Around,
@@ -277,6 +277,7 @@ pub(crate) fn think(
         rain: weather.map_or(0.0, |w| w.rain),
         swell: &water,
     };
+    fauna.birds.few = plenty.is_some_and(|p| p.0 == 0);
     fauna.advance(&senses, clock.dt, told);
 
     for news in told.0.drain(..) {

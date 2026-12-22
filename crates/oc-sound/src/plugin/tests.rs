@@ -4,6 +4,7 @@ use oc_city::collide::{Kind, Obb, World as Solids};
 use oc_city::export::{Bounds, City, Rect, Tile};
 
 mod levels;
+mod voices;
 
 /// A game without a window, a graphics card or a sound device: only our plugin, muted, in an empty town with one long wall.
 struct Game(App);
@@ -49,6 +50,7 @@ impl Game {
         app.add_message::<Alarm>().add_message::<Pay>().add_message::<Notice>().add_message::<Say>();
         app.add_message::<MissionStarted>().add_message::<MissionEnded>().add_message::<Setback>();
         app.add_message::<GotIn>().add_message::<GotOut>().add_message::<Crash>();
+        app.add_message::<Hurt>().add_message::<Died>().add_message::<Crime>();
         app.init_resource::<Pressed>().init_resource::<Held>().init_resource::<Menu>().init_resource::<Wanted>();
         app.insert_resource(Clock { dt: 0.02, hour: 12.0, ..default() }).init_resource::<Weather>();
         app.insert_resource(View { eye: Vec3::ZERO, forward: Vec3::NEG_Z });
@@ -452,6 +454,30 @@ fn every_service_has_its_own_siren_and_the_police_are_always_heard() {
     let heard = game.hear(5);
     assert!(["siren_hospital", "siren_fire", "beeper"].into_iter().all(|n| heard.contains(n)), "{heard:?}");
     assert_eq!(game.0.world().resource::<Studio>().stage.count("siren"), 2, "a third police car is one too many");
+}
+
+#[test]
+fn some_cars_howl_for_their_owner_and_a_roof_is_metal() {
+    let mut game = Game::new();
+    game.player();
+    let cars: Vec<_> = (0..12).map(|i| game.car("saloon", Vec3::new(-12.0 + 2.0 * i as f32, 0.0, -6.0))).collect();
+    assert!(!game.hear(3).contains("car_alarm"));
+    for car in &cars {
+        let mut v = game.0.world_mut().get_mut::<Vehicle>(*car).unwrap();
+        (v.horn, v.blinker) = (true, 2);
+    }
+    let heard = game.hear(3);
+    assert!(heard.contains("car_alarm") && heard.contains("horn_dual"), "{heard:?}");
+    // The horn beats; the alarm goes on until the beats stop.
+    cars.iter().for_each(|car| game.0.world_mut().get_mut::<Vehicle>(*car).unwrap().horn = false);
+    assert!(game.hear(25).contains("car_alarm"));
+    game.hear(40);
+    assert!(!game.hear(2).contains("car_alarm"));
+
+    let walker = game.person(Vec3::new(-12.0, 1.4, -6.0));
+    game.0.world_mut().get_mut::<Body>(walker).unwrap().velocity = Vec3::Z * 1.4;
+    let heard = game.hear(40);
+    assert!(heard.contains("step_metal") && !heard.contains("step_stone"), "{heard:?}");
 }
 
 #[test]

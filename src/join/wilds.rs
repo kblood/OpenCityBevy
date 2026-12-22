@@ -11,6 +11,7 @@ use crate::{
 use bevy::{mesh::MeshTag, prelude::*};
 use oc_contract::{Clock, Phase, Town, View};
 use oc_sky::wants::{Beacons, Beam, Beams, Light};
+use oc_sound::wants::Hum;
 use oc_wilds::{
     lamps,
     pieces::{self, Piece},
@@ -24,7 +25,7 @@ impl Plugin for WildsJoin {
         let drawn = resource_exists::<Stage>.and_then(resource_exists::<Town>);
         app.add_systems(Startup, beacons)
             .add_systems(Update, solids.in_set(Between::Answer))
-            .add_systems(Update, ((build, show).chain().run_if(drawn), turn_light).in_set(Phase::Show));
+            .add_systems(Update, ((build, show).chain().run_if(drawn), turn_light, frogs).in_set(Phase::Show));
     }
 }
 
@@ -48,6 +49,37 @@ fn turn_light(clock: Res<Clock>, mut beams: ResMut<Beams>) {
     let beam = |way| Beam { at: LIGHT, glass: lamps::GLASS, way, long: lamps::BEAM, colour: 0xfff2c4 };
     beams.0.retain(|b| b.at != LIGHT);
     beams.0.extend(lamps::beams(clock.seconds).map(beam));
+}
+
+/// Frogs in the shallow water among the reeds, at most one lot of them in each square of 80 metres.
+#[derive(Component)]
+struct Frogs;
+
+fn frog_places() -> impl Iterator<Item = Vec2> {
+    use oc_city::outland::{MARSH, lay, marsh};
+    let across = |low: f32, high: f32| (0..((high - low) / 80.0) as i32).map(move |i| low + 80.0 * i as f32);
+    let squares = across(MARSH.0.x, MARSH.1.x).flat_map(move |x| across(MARSH.0.y, MARSH.1.y).map(move |z| Vec2::new(x, z)));
+    let wet = |p: &Vec2| marsh(*p) && (-2.5..-2.05).contains(&lay(*p));
+    squares.filter_map(move |s| (0..64).map(|i| s + Vec2::new((i * 3 % 8) as f32, (i / 8) as f32) * 10.0 + 5.0).find(wet))
+}
+
+/// They call from dusk to dawn.
+fn frogs(mut commands: Commands, clock: Res<Clock>, all: Query<(Entity, Has<Hum>), With<Frogs>>, mut made: Local<bool>) {
+    if !std::mem::replace(&mut *made, true) {
+        for p in frog_places() {
+            commands.spawn((Frogs, Transform::from_xyz(p.x, oc_city::outland::SEA, p.y)));
+        }
+        return;
+    }
+    let night = !(5.0..20.5).contains(&clock.hour);
+    for (i, (e, calls)) in all.iter().enumerate() {
+        if night && !calls {
+            // No two lots of them sound quite the same.
+            commands.entity(e).try_insert(Hum { sound: "frogs", volume: 1.0, pitch: 0.92 + 0.04 * (i % 5) as f32 });
+        } else if calls && !night {
+            commands.entity(e).try_remove::<Hum>();
+        }
+    }
 }
 
 /// On a piece of the country: from where to where it is seen.
@@ -132,6 +164,13 @@ fn show(view: Res<View>, light: Res<Light>, mut steps: Query<(&Step, &mut Visibi
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frogs_sit_all_over_the_wetland() {
+        let places: Vec<Vec2> = frog_places().collect();
+        assert!((8..40).contains(&places.len()), "{places:?}");
+        assert!(places.iter().all(|p| oc_city::outland::lay(*p) < oc_city::outland::SEA));
+    }
     use crate::player::{HEIGHT, RADIUS, STEP_UP};
     use oc_city::{
         collide::World,

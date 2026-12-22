@@ -18,7 +18,7 @@ pub enum Group {
     Effects,
     Vehicles,
     City,
-    /// Police radio and whistles.
+    /// What people say, and nothing else: whoever wants to read only the captions turns this down.
     Voices,
 }
 
@@ -120,8 +120,21 @@ pub struct Lightning {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Wields(pub &'static str);
 
+/// How somebody looks, as far as it is heard in their voice. **Core writes it** on everybody whose figure is there; for others sound
+/// guesses. The first line a person says decides on their voice.
+#[cfg_attr(feature = "game", derive(Component))]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Speaks {
+    pub woman: bool,
+    pub old: bool,
+    /// 0 thin, 0.4 ordinary, 1 heavy.
+    pub build: f32,
+    /// 1 is 1.78 m.
+    pub size: f32,
+}
+
 /// Put this on an entity with a `Body`, or with only a `Transform`, and it hums until the component goes: `"rotor"` on a helicopter, `"propeller"` on an
-/// aeroplane, `"klaxon"` where an alarm goes on, `"car_alarm"` on a car that was broken into. Boats get the engine of their model
+/// aeroplane, `"klaxon"` where an alarm goes on. Boats get the engine of their model
 /// whatever they ask for, so core can copy the `Drone` of the water and air crates as it is.
 #[cfg_attr(feature = "game", derive(Component))]
 #[derive(Clone, Copy, Debug)]

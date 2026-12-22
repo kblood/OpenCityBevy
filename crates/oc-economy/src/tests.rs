@@ -313,6 +313,11 @@ fn parked_cars_follow_the_hour_and_the_district() {
     let other = (0..SLOTS.len()).filter(|i| parking::plan(&SLOTS[*i], *i, 4, 12.0).is_some() != noon.contains(i)).count();
     assert!(other > 1000, "another day, other cars");
     assert!(parking::read("1 2 three 0 0\n1 2 3 9 0\n\n5 5 5 0").is_empty());
+    // A low quality uses about half of them, the others all.
+    let [low, usual, high] = parking::LEVELS;
+    let used = |share| (0..SLOTS.len()).filter(|i| parking::used(*i, share)).count();
+    assert!((2700..3300).contains(&used(low.1)) && used(usual.1) == SLOTS.len() && used(high.1) == SLOTS.len());
+    assert!(low.0 < usual.0 && usual.0 < high.0);
 }
 
 fn world(blocks: &[Block]) -> World {

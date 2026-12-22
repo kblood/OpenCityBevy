@@ -3,13 +3,13 @@
 
 use crate::{
     batch::{Batch, Eye, Shapes},
-    bugs::{self, Air},
+    bugs::{Air, Homes},
     creature::{Creature, Kind, Luck, flat, off_line},
     jobs::Jobs,
     places::{Places, Site},
     rounds::Round,
     small::{Doing as Does, Small, Smalls},
-    station::{self, Station},
+    station::{self, Station, Tuft},
     wants::{Deed, Din, FIXED, Folk, Hero, Mover, News, Offer, Senses, Told, Who},
     wild::Wild,
 };
@@ -53,6 +53,13 @@ pub struct Life {
     /// Until somebody objects again.
     cross: f32,
     luck: Luck,
+}
+
+/// What grows and flies round a place. It is found anew only together with the picture of what stands still.
+#[derive(Default)]
+pub struct Near {
+    tufts: Vec<Tuft>,
+    homes: Homes,
 }
 
 /// So much health no animal takes from anybody.
@@ -222,18 +229,25 @@ impl Life {
     pub fn still(&self, station: &Station, from: Vec3, out: &mut Batch) {
         station.still(&self.places, self.hut, from, out);
     }
-    /// What moves. The picture of what stands still was made at `from`.
-    pub fn draw(&self, shapes: &Shapes, station: &Station, from: Vec3, air: &Air, eye: &Eye, out: &mut Batch) {
+    /// What grows and flies round there.
+    pub fn near(&self, from: Vec3) -> Near {
+        Near { tufts: station::swaying(&self.places, from), homes: Homes::near(&self.places, from) }
+    }
+    /// What moves. `near` was found where the picture of what stands still was made.
+    pub fn draw(&self, shapes: &Shapes, station: &Station, near: &Near, air: &Air, eye: &Eye, out: &mut Batch) {
         // They are drawn one step late, on their way to where they are.
         let t = self.owed / STEP;
-        self.wild.all().for_each(|b| shapes.draw(&b.body.between(t), eye, out));
-        self.wild.dead.iter().filter(|b| !b.hidden).for_each(|b| shapes.draw(&b.body.between(t), eye, out));
-        self.smalls.list.iter().for_each(|b| shapes.draw(&b.body.between(t), eye, out));
+        let dead = self.wild.dead.iter().filter(|b| !b.hidden).map(|b| &b.body);
+        let all = self.wild.all().map(|b| &b.body).chain(dead).chain(self.smalls.list.iter().map(|b| &b.body));
+        // In one step nobody goes farther than this.
+        for body in all.filter(|c| eye.may_see(c.at, 3.0)) {
+            shapes.draw(&body.between(t), eye, out);
+        }
         self.jobs.draw(t, shapes, eye, out);
-        station.sways(&self.places, from, eye, out);
+        station.sways(&near.tufts, eye, out);
         // From high up in the air there are no insects.
         if eye.at.y < 30.0 {
-            bugs::draw(&self.places, air, eye, shapes, out);
+            near.homes.draw(air, eye, shapes, out);
         }
     }
 

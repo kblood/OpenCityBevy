@@ -2,15 +2,16 @@
 
 use crate::{
     batch::{Batch, Eye, Shapes},
-    bugs::{self, Air, MOST},
+    bugs::{self, Air, Homes, MOST},
     creature::{Creature, Kind, Luck, Pose, flat, lift},
     jobs::{Chase, Job, SNAKE_PAY, WATCH_PAY, shop_at},
     life::{Life, STEP, spare, weak},
     places::{COUNTER, Line, Places, Site, Tree},
     rounds::{Album, BONUS, Round, SUBJECTS},
+    small::{Doing as Does, Small, Smalls},
     station,
     wants::{Deed, Folk, Hero, Hunted, Mover, News, Senses, Told, Who},
-    wild::{BANDS, BEASTS, Doing, Wild},
+    wild::{Doing, LEVELS, Wild},
 };
 use glam::{Vec2, Vec3};
 use oc_city::{
@@ -116,7 +117,7 @@ fn only_what_is_turned_away_from_the_eye_is_left_out() {
                 body.pitch = i as f32 * 0.1;
                 shapes.draw(&body, &eye, &mut out);
             }
-            station.sways(&places, eye.at, &eye, &mut out);
+            station.sways(&station::swaying(&places, eye.at), &eye, &mut out);
             faces(&out)
         };
         let (all, seen) = (picture(None), picture(Some(at)));
@@ -678,7 +679,7 @@ fn high_grass_is_in_one_of_the_two_pictures_and_only_near_in_the_one_with_wind()
         station.still(&places, false, from, &mut still);
         // The camera has come nearer since the first picture was made.
         let eye = Eye { at: from + Vec3::Z * (station::STRAYS - 0.1), forward: Vec3::Z, time };
-        station.sways(&places, from, &eye, &mut sways);
+        station.sways(&station::swaying(&places, from), &eye, &mut sways);
         (still.positions, sways.positions)
     };
     for far in [6.5, 12.0, 17.8, 18.5, 30.0, 50.0] {
@@ -694,12 +695,52 @@ fn insects_are_few_and_stay_at_home_in_the_rain() {
     let mut places = Places::default();
     (0..200).for_each(|i| places.flowers.put(Vec2::new(i as f32 % 20.0, 2.0 + (i / 20) as f32), Vec3::new(i as f32 % 20.0, 0.0, 2.0)));
     let (shapes, eye) = (Shapes::default(), Eye { at: Vec3::new(10.0, 1.0, -2.0), forward: Vec3::Z, time: 40.0 });
-    let many = |air: Air| bugs::draw(&places, &air, &eye, &shapes, &mut Batch::default());
+    let many = |air: Air| Homes::near(&places, eye.at).draw(&air, &eye, &shapes, &mut Batch::default());
     let fine = Air { hour: 12.0, rain: 0.0, wind: 0.0, cold: false };
     assert!((1..=MOST).contains(&many(fine)));
     assert_eq!((many(Air { rain: 0.5, ..fine }), many(Air { hour: 3.0, ..fine })), (0, 0));
     let at = |t: f32| bugs::fly(Kind::Bee, FIELD, 0, t).unwrap().at;
     assert!(at(3.0) == at(3.0) && at(3.0) != at(4.0) && at(3.0).distance(FIELD) < 6.0);
+}
+
+#[test]
+fn the_insects_are_the_same_wherever_near_by_their_homes_were_looked_up() {
+    let mut places = Places::default();
+    let mut luck = Luck(8);
+    for i in 0..90 {
+        let home = lift(luck.round(Vec2::ZERO, 0.0, 60.0), 0.0);
+        [&mut places.flowers, &mut places.tufts, &mut places.banks][i % 3].put(flat(home), home);
+    }
+    let shapes = Shapes::default();
+    for (i, hour) in [9.0, 12.0, 20.0, 23.0].into_iter().enumerate() {
+        let eye = Eye { at: Vec3::new(3.0, 1.6, -2.0), forward: Vec3::Z, time: i as f32 * 71.0 };
+        let air = Air { hour, rain: 0.0, wind: 0.0, cold: false };
+        let seen = |from: Vec3| {
+            let mut out = Batch::default();
+            let many = Homes::near(&places, from).draw(&air, &eye, &shapes, &mut out);
+            (many, out.positions)
+        };
+        let here = seen(eye.at);
+        assert!(here.0 > 0, "nobody at {hour}");
+        for beside in [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z] {
+            assert!(seen(eye.at + beside * (station::STRAYS - 0.1)) == here, "{beside} at {hour}");
+        }
+    }
+}
+
+#[test]
+fn a_small_animal_notices_somebody_within_a_tenth_of_a_second() {
+    let mut scene = Scene::new(FIELD, Vec3::Z, 12.0);
+    let (places, mut told) = (Places::default(), Told::default());
+    let mut smalls = Smalls::new(3);
+    for i in 0..4 {
+        smalls.list.push(Small::new(Kind::Squirrel, FIELD + Vec3::new(i as f32, 0.0, 2.0), Does::Idle, &mut Luck(i)));
+    }
+    (0..5).for_each(|_| smalls.step(&scene.senses(), &places, &mut told, STEP));
+    assert!(smalls.list.iter().all(|b| b.doing != Does::Flee));
+    scene.walk(FIELD + Vec3::new(1.5, 0.0, 1.0), Vec3::ZERO, false);
+    (0..3).for_each(|_| smalls.step(&scene.senses(), &places, &mut told, STEP));
+    assert!(smalls.list.iter().all(|b| b.doing == Does::Flee), "{:?}", smalls.list.iter().map(|b| b.doing).collect::<Vec<_>>());
 }
 
 #[test]
@@ -712,7 +753,7 @@ fn fireflies_and_dragonflies_can_be_put_somewhere() {
         let air = Air { hour, rain: 0.0, wind: 0.0, cold: false };
         let seen = |time: f32| {
             let eye = Eye { at: FIELD + Vec3::Y * 1.6, forward: Vec3::Z, time };
-            bugs::draw(&life.places, &air, &eye, &shapes, &mut Batch::default())
+            Homes::near(&life.places, eye.at).draw(&air, &eye, &shapes, &mut Batch::default())
         };
         assert!((0..8).any(|t| seen(t as f32) > 0), "no {}", kind.name());
     }
@@ -720,7 +761,7 @@ fn fireflies_and_dragonflies_can_be_put_somewhere() {
 
 #[test]
 fn many_homes_give_few_animals_and_the_same_seed_the_same_ones() {
-    let run = || {
+    let run = |most: (usize, usize), seconds: f32| {
         let mut places = grove();
         let kinds = [Kind::Deer, Kind::Boar, Kind::Rabbit, Kind::Pony, Kind::Fox, Kind::Armadillo];
         for i in 0..60u32 {
@@ -731,18 +772,21 @@ fn many_homes_give_few_animals_and_the_same_seed_the_same_ones() {
         }
         let mut scene = Scene::new(FIELD, Vec3::Z, 17.0);
         let mut life = Life::new(9, places, false);
+        life.wild.most = most;
         let mut told = Told::default();
-        for i in 0..(90.0 / STEP) as usize {
+        for i in 0..(seconds / STEP) as usize {
             let way = Vec3::new(2.0, 0.0, 0.5);
             scene.walk(FIELD + way * (i as f32 * STEP) - Vec3::X * 90.0, way, false);
             life.advance(&scene.senses(), STEP, &mut told);
-            assert!(life.wild.bands.len() <= BANDS && life.wild.all().count() <= BEASTS + 1 && life.smalls.list.len() <= 23);
+            assert!(life.wild.bands.len() <= most.0 && life.wild.all().count() <= most.1 + 1 && life.smalls.list.len() <= 23);
             assert!(life.bulk(scene.eye, &scene.movers).count() <= crate::wants::BACKS);
         }
         life.all().map(|c| (c.kind, c.at)).collect::<Vec<_>>()
     };
-    let (a, b) = (run(), run());
+    let (a, b) = (run(LEVELS[1], 90.0), run(LEVELS[1], 90.0));
     assert!(a.len() > 4 && a == b);
+    // A weak machine has fewer, and still some.
+    assert!(!run(LEVELS[0], 20.0).is_empty());
 }
 
 #[test]

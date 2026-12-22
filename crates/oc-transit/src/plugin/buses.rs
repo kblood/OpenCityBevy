@@ -215,18 +215,18 @@ pub(super) fn drive(
             blinker = if run.stands < 2.5 { -1 } else { 2 };
             if run.stands <= 0.0 {
                 run.leave(route);
-                out.sound("door", Some(body.at), 0.7, 0.75);
+                out.sound("bus_door", Some(body.at), 1.0, 1.0);
                 if me.is_some() {
                     let (stop, _) = route.next_stop(run.s);
                     out.notice(format!("NEXT STOP: {}", LINES[run.line].stops[stop].name.to_uppercase()));
-                    out.sound("chime", None, 0.4, 1.0);
+                    out.sound("bus_bell", None, 1.0, 1.0);
                 }
             }
         } else if vehicle.seats[0] == Some(real.driver) {
             let (stop, slow, there) = bus::at_stop(route, run.s);
             if there {
                 (run.s, run.stands, real.held, real.stuck) = (route.stops[stop], DWELL, 0.0, 0.0);
-                out.sound("door", Some(body.at), 0.7, 0.75);
+                out.sound("bus_door", Some(body.at), 1.0, 1.0);
                 if me.is_some() {
                     out.notice(format!("{} · F  GET OFF", LINES[run.line].stops[stop].name.to_uppercase()));
                 }
@@ -314,7 +314,7 @@ pub(super) fn tickets(
                 let (at, yaw) = real.rig.pose();
                 out.teleport.write(Teleport { who: real.car, at: Vec3::new(at.x, 0.0, at.y), yaw });
                 out.answer(format!("{name}{}", if run.stands > 0.0 { " · F  GET OFF" } else { "" }));
-                out.sound("chime", None, 0.4, 1.0);
+                out.sound("bus_bell", None, 1.0, 1.0);
             }
             return;
         }

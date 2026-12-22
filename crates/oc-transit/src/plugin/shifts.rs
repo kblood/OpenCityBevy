@@ -251,7 +251,7 @@ pub(super) fn begin(
         walkouts: 0,
         quit: false,
     });
-    out.sound("chime", None, 0.4, 1.0);
+    out.sound("bus_bell", None, 1.0, 1.0);
     out.answer(format!("LINE {number} · FIRST STOP {}", LINES[line].stops[next].name.to_uppercase()));
     out.notice("STOP BESIDE THE SHELTER · BE ON TIME, AND EASY ON THE BRAKES");
 }
@@ -354,7 +354,7 @@ pub(super) fn work(
         shift.walkouts += 1;
         shift.ride.leg();
         p.leaving.extend(shift.riders.drain(..).map(|r| (r.who, now, now + 600.0)));
-        out.sound("door", Some(body.at), 0.7, 0.75);
+        out.sound("bus_door", Some(body.at), 1.0, 1.0);
         if shift.walkouts >= WALKOUTS {
             return finish(p, shift, now, "YOU ARE OFF THE LINE", false, &mut out);
         }
@@ -418,7 +418,7 @@ pub(super) fn work(
             if press(&mut prompt, 24, "E  OPEN THE DOORS", tap) {
                 let late = shift::late(shift.due, now);
                 shift.open = Some(Open { since: now, late, next: now + 0.8, out: 0 });
-                out.sound("door", Some(body.at), 0.7, 0.75);
+                out.sound("bus_door", Some(body.at), 1.0, 1.0);
                 let when = if late <= shift::GRACE { "ON TIME".into() } else { format!("{late:.0} S LATE") };
                 out.answer(format!("{} · {when}", stop.name.to_uppercase()));
             }
@@ -458,7 +458,6 @@ pub(super) fn work(
         shift.riders.push(Rider { who: w.who, seat, to: (shift.next + on) % line.stops.len() });
         shift.earned += FARE;
         out.pay.write(Pay { amount: FARE, why: "Bus fare".into() });
-        out.sound("cash", None, 0.35, 1.3);
         false
     });
 
@@ -466,7 +465,7 @@ pub(super) fn work(
     if let Some(careless) = shuts
         && let Some(open) = shift.open.take()
     {
-        out.sound("door", Some(body.at), 0.7, 0.75);
+        out.sound("bus_door", Some(body.at), 1.0, 1.0);
         let (on_time, soft) = (open.late <= shift::GRACE, shift.ride.soft() && !careless);
         if careless && !shift.riders.is_empty() {
             out.say("Passenger", "The doors! Close the doors!");
@@ -476,7 +475,6 @@ pub(super) fn work(
         shift.served += 1;
         shift.clean += usize::from(on_time && soft);
         out.pay.write(Pay { amount: pay, why: format!("Line {}", line.number) });
-        out.sound("cash", None, 0.5, 1.0);
         // Whoever did not get out in time does so at the next stop.
         shift.riders.iter_mut().filter(|r| r.to == shift.next).for_each(|r| r.to = after);
         // Whoever did not get on waits for the next bus, or walks.

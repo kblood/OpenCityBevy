@@ -4,13 +4,14 @@ use crate::{
     batch::{Batch, Eye, Shapes},
     bugs::Air,
     creature::{Kind, ahead, flat, lift},
-    life::{Life, spare, weak},
+    life::{Life, Near, spare, weak},
     places::Places,
     rounds::Album,
     station::{self, Station},
     wants::{
-        Backs, Brake, Bulk, Bump, Deed, Din, Folk, Hero, Hunted, InWater, Mover, News, Ranger, Senses, Swell, Told, Who, WildlifeMesh,
+        Backs, Brake, Bulk, Bump, Din, Folk, Hero, Hunted, InWater, Mover, News, Offer, Ranger, Senses, Swell, Told, Who, WildlifeMesh,
     },
+    wild::LEVELS,
 };
 use bevy::{
     asset::RenderAssetUsages,
@@ -52,6 +53,8 @@ const ARM: f32 = 0.9;
 const BLOW: f32 = 0.95;
 /// Somebody of ours who is dead is taken away when the camera is so far off.
 const OUT_OF_SIGHT: f32 = 90.0;
+/// No animal is farther from the camera than this: loose things beyond it need not be looked through.
+const BEYOND: f32 = 260.0;
 
 // The vertex format of core's material, by the same ids.
 const NORMAL_LAYER: MeshVertexAttribute = MeshVertexAttribute::new("NormalLayer", 7_304_188_201, VertexFormat::Snorm8x4);
@@ -109,7 +112,7 @@ pub struct Wildlife {
     walls: Solids,
     age: u32,
     /// What the prompt offers now, and to whom.
-    offered: Option<(&'static str, Deed, Hero)>,
+    offered: Option<(Offer, Hero)>,
     /// When a horn or a siren was last heard.
     honked: f64,
     swings: bool,
@@ -288,7 +291,7 @@ fn think(
     mut commands: Commands,
     (town, clock, view, pressed): (Res<Town>, Res<Clock>, Res<View>, Res<Pressed>),
     (weather, swell, wet, wanted, backs): (Option<Res<Weather>>, Res<Swell>, Res<InWater>, Option<Res<Wanted>>, Res<Backs>),
-    (season, hunt): (Res<Season>, Res<Hunt>),
+    (season, hunt, plenty): (Res<Season>, Res<Hunt>, Option<Res<Plenty>>),
     mut wild: ResMut<Wildlife>,
     mut near: Around,
     mut out: Out,
@@ -299,10 +302,12 @@ fn think(
         near.shots.clear();
         return;
     };
+    let elsewhere = wild.looked.distance_squared(view.eye) > ELSEWHERE * ELSEWHERE;
     // An animal must not stumble over itself.
-    if wild.age == 0 {
+    if wild.age == 0 || elsewhere {
         wild.age = FRESH;
         wild.walls = (*town.solids).clone();
+        wild.walls.forget_beyond(flat(view.eye), BEYOND);
         backs.0.iter().for_each(|key| wild.walls.remove(*key));
     }
     wild.age -= 1;
@@ -317,7 +322,7 @@ fn think(
     let eye = flat(view.eye);
     let mission = wild.mission || wanted.is_some_and(|w| w.stars > 0);
     let player = near.player.single().ok();
-    let look = wild.looks == 0 || wild.looked.distance_squared(view.eye) > ELSEWHERE * ELSEWHERE;
+    let look = wild.looks == 0 || elsewhere;
     if look {
         (wild.looks, wild.looked) = (LOOKS, view.eye);
         movers.clear();
@@ -404,6 +409,7 @@ fn think(
             }
         }
     }
+    life.wild.most = plenty.as_deref().copied().unwrap_or_default().of(LEVELS);
     life.advance(&senses, clock.dt, told);
     wild.cold = senses.cold();
 
@@ -512,9 +518,15 @@ fn think(
         }
     }
 
-    let offer = life.offer(&senses);
-    wild.offered = offer.zip(hero).map(|((_, text, deed), hero)| (text, deed, hero));
-    if let Some((rank, text, _)) = offer {
+    // What was offered is looked at again between two looks at the others, and when the key is pressed. For a picture it takes a
+    // ray through the city.
+    let again = wild.looks == LOOKS / 2 || wild.offered.is_none() || pressed.now(Action::Interact);
+    wild.offered = match hero.filter(Hero::free) {
+        Some(hero) if again => life.offer(&senses).map(|offer| (offer, hero)),
+        Some(_) => wild.offered,
+        None => None,
+    };
+    if let Some(((rank, text, _), _)) = wild.offered {
         out.prompt.offer(rank, text);
     }
 }
@@ -525,7 +537,7 @@ fn press(pressed: Res<Pressed>, prompt: Res<Prompt>, mut wild: ResMut<Wildlife>)
         return;
     }
     let wild = &mut *wild;
-    if let (Some((text, deed, hero)), Some(life)) = (wild.offered.take(), &mut wild.life)
+    if let (Some(((_, text, deed), hero)), Some(life)) = (wild.offered.take(), &mut wild.life)
         && prompt.text == text
     {
         life.act(deed, &hero, &wild.walls, &mut wild.told);
@@ -571,6 +583,7 @@ struct Kept {
     /// Where the picture of what stands still was made and what had been put there by then, and whether there is anything in it.
     still: Option<(Vec3, u32)>,
     stands: bool,
+    near: Near,
 }
 
 /// The new picture of what moves, on its way from [`show`] to [`hand_over`].
@@ -617,27 +630,23 @@ fn show(
     };
 
     // What stands still is only made anew when the camera has come some way, or something was put there.
-    let from = match kept.still {
-        Some((from, grown)) if grown == life.grown && from.distance(view.eye) < station::STRAYS => from,
-        _ => {
-            let mut batch = Batch::default();
-            life.still(&kept.station, view.eye, &mut batch);
-            let stands = !batch.indices.is_empty();
-            if (stands || kept.stands)
-                && let Ok(on) = still_on.single()
-            {
-                _ = meshes.insert(&on.0, mesh_of(batch));
-            }
-            (kept.stands, kept.still) = (stands, Some((view.eye, life.grown)));
-            view.eye
+    if !kept.still.is_some_and(|(from, grown)| grown == life.grown && from.distance(view.eye) < station::STRAYS) {
+        let mut batch = Batch::default();
+        life.still(&kept.station, view.eye, &mut batch);
+        let stands = !batch.indices.is_empty();
+        if (stands || kept.stands)
+            && let Ok(on) = still_on.single()
+        {
+            _ = meshes.insert(&on.0, mesh_of(batch));
         }
-    };
+        (kept.stands, kept.still, kept.near) = (stands, Some((view.eye, life.grown)), life.near(view.eye));
+    }
 
     let eye = Eye { at: view.eye, forward: view.forward, time: (clock.seconds % 3600.0) as f32 };
     let sky = weather.map_or_else(Weather::default, |w| *w);
     let air = Air { hour: clock.hour, rain: sky.rain, wind: sky.wind.length() / 14.0, cold: wild.cold };
     let mut batch = Batch { seen_from: Some(view.eye), ..Batch::with_room(kept.room) };
-    life.draw(&kept.shapes, &kept.station, from, &air, &eye, &mut batch);
+    life.draw(&kept.shapes, &kept.station, &kept.near, &air, &eye, &mut batch);
     let empty = batch.indices.is_empty();
     if empty && kept.room == 0 {
         return;
