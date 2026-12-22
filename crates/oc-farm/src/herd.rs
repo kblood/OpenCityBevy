@@ -56,8 +56,7 @@ pub struct Beast {
     pub goal: Option<((usize, Vec2), Doing)>,
     /// When it thinks again, or when what it does is over.
     pub until: f32,
-    /// When it was last frightened, and from which way.
-    scared: f32,
+    /// From which way it was last frightened.
     from: Vec2,
     /// When it bites or runs again.
     pub again: f32,
@@ -112,7 +111,6 @@ pub enum News {
         pitch: f32,
     },
     Dust(Vec3),
-    Splash(Vec3),
     /// The player is hit: how hard, and which way they fly.
     Knock {
         at: Vec3,
@@ -212,7 +210,7 @@ impl Herds {
         let list = crowd().map(|(kind, coat, size, herd)| {
             let mut f = Figure { size, ..Figure::new(kind, coat, Vec3::ZERO, luck.between(-3.1, 3.1)) };
             f.seed = luck.between(0.0, 50.0);
-            Beast { herd, f, room: 0, doing: Doing::Stand, goal: None, until: 0.0, scared: -99.0, from: Vec2::X, again: 0.0 }
+            Beast { herd, f, room: 0, doing: Doing::Stand, goal: None, until: 0.0, from: Vec2::X, again: 0.0 }
         });
         let list: Vec<Beast> = list.collect();
         // Only what stands free inside the rooms counts; walls and fences lie outside of them.

@@ -3484,6 +3484,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-farm"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "oc-farm",
+ "serde_json",
+]
+
+[[package]]
 name = "oc-figures"
 version = "0.1.0"
 dependencies = [
@@ -3709,6 +3721,7 @@ dependencies = [
  "oc-contract",
  "oc-economy",
  "oc-encounters",
+ "oc-farm",
  "oc-figures",
  "oc-hideouts",
  "oc-hud",
