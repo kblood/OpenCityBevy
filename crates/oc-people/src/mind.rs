@@ -645,7 +645,7 @@ impl Mind {
     }
 
     /// Open ground off the pavement, farther from `from`, for whoever has no other way.
-    fn aside(&self, c: &Ctx, from: Vec2) -> Option<Vec2> {
+    fn open_ground(&self, c: &Ctx, from: Vec2) -> Option<Vec2> {
         let (away, here) = ((self.at - from).normalize_or(Vec2::X), self.at.distance(from));
         let turns = [0.0, 0.5, -0.5, 1.0, -1.0, 1.5, -1.5].map(|t| Vec2::from_angle(t).rotate(away));
         let spots = [9.0f32, 6.0, 3.0].into_iter().flat_map(|far| turns.map(|way| (way, far)));
@@ -736,7 +736,7 @@ impl Mind {
                     }
                     self.cornered = true;
                     self.since = now;
-                    self.spot = self.spot.or_else(|| self.aside(c, p));
+                    self.spot = self.spot.or_else(|| self.open_ground(c, p));
                     self.until = now + f64::from(self.luck.between(3.0, 6.0));
                 } else if over {
                     let from = self.call.map_or(c.scene.player.at, |call| call.at);
