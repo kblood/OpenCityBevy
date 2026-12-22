@@ -22,8 +22,9 @@
 //! - `animal kind [metres]`: looks at the nearest animal of a kind (`own`: the player's dog) for a second, out of a boat from higher
 //!   up; with metres it sets the player down so far from it, in the water beside it and as deep as it is, or with `top` as a third
 //!   word at the surface; `swim kind [near]`: to the nearest of a kind in the water
-//! - `bird kind [metres]`: the same with a bird, past the crowns of trees; where none is near, with metres, it goes to a place
-//!   where that kind lives at this hour first
+//! - `bird kind [metres]`: the same with a bird, past the crowns of trees and no steeper up than one can look; where none is near,
+//!   with metres, it goes to a place where that kind lives at this hour first; `bird kind sits [metres]`: looks at one that sits in
+//!   sight, waits for it for 24 seconds, and with metres goes to another place every six
 //! - `wildlife kind [metres]`: the same with a wild animal; `wildlife put kind [metres]`: one or a group of them so far ahead;
 //!   `wildlife soon [s]`: the next errand with an animal, once there is a place for it; `wildlife mark [metres]`: to where it goes on;
 //!   `wildlife lies [metres]`: to dead game that nobody has taken along
@@ -206,7 +207,9 @@ impl World<'_> {
         self.cars.iter().find(|c| c.id == seat.car)
     }
     fn clear(&self, to: Vec3) -> bool {
-        let from = self.me.at + Vec3::Y * 1.5;
+        self.sees(self.me.at + Vec3::Y * 1.5, to)
+    }
+    fn sees(&self, from: Vec3, to: Vec3) -> bool {
         let far = from.distance(to);
         far < 0.5 || self.game.solids.sweep(from, (to - from) / far, far, 0.1) > far - 0.4
     }
@@ -1541,33 +1544,64 @@ fn act(
         }
         "bird" => {
             let kind = oc_birds::kinds::Kind::named(word(1));
-            let all = look.birds.aviary.all().filter(|b| Some(b.kind) == kind && !b.hidden);
-            let far = |b: &&oc_birds::bird::Bird| b.at.distance(w.me.at);
-            let nearest = all.min_by(|a, b| far(a).total_cmp(&far(b))).map(|b| b.middle());
-            let home = || oc_birds::aviary::where_lives(look.birds.places.as_ref()?, kind?, w.clock.hour, w.me.at);
-            match nearest.filter(|at| word(2).is_empty() || at.distance(w.me.at) < 70.0) {
-                Some(at) if word(2).is_empty() => {
-                    play.look(&w, &mut hands, at);
-                    done = (t > 1.0).then_some(true);
+            let sits = word(2) == "sits";
+            let metres = if sits { 3 } else { 2 };
+            let trees = || town.city.tiles.iter().flat_map(|t| &t.trees);
+            let head = w.me.at + Vec3::Y * 1.6;
+            let far = |at: Vec3| at.distance(w.me.at);
+            let all: Vec<(Vec3, bool)> =
+                look.birds.aviary.all().filter(|b| Some(b.kind) == kind && !b.hidden).map(|b| (b.middle(), b.air)).collect();
+            // The nearest, but one that sits before one that flies, for it is still there afterwards.
+            let goal = all.iter().filter(|b| far(b.0) < 140.0).min_by(|a, b| a.1.cmp(&b.1).then(far(a.0).total_cmp(&far(b.0))));
+            // Where the player sees the bird itself, over the edge it sits on and past the crowns, each time from another side; else
+            // beside the place below it.
+            let beside = |at: Vec3| {
+                let near = |to: Vec3, clear: &dyn Fn(Vec2) -> bool| {
+                    let body = Body { at: to, yaw: t, half: Vec3::splat(0.2), ..default() };
+                    let far = [1.0, 0.85, 1.15, 1.6, 2.2].map(|f| watch::away_from(at.y, number(metres, 8.0) * f));
+                    far.into_iter().find_map(|far| watch::place_from(&w.game.solids, &body, 0.0, far, clear))
+                };
+                let past = |p: Vec2| {
+                    let from = Vec3::new(p.x, 1.5, p.y);
+                    w.sees(from, at) && !watch::crowned(trees(), from, at)
+                };
+                near(at, &past).or_else(|| near(at.with_y(0.0), &|_| true))
+            };
+            // Beside its home, and the birds come with the next look at who is near.
+            let home = || {
+                let at = oc_birds::aviary::where_lives(look.birds.places.as_ref()?, kind?, w.clock.hour, w.me.at)?;
+                let body = Body { at: at.with_y(0.0), half: Vec3::splat(0.2), ..default() };
+                watch::place_near(&w.game.solids, &body, number(metres, 8.0).max(18.0))
+            };
+            if sits {
+                let seen = |at: Vec3| far(at) < 45.0 && watch::looks_up(head, at) && w.clear(at) && !watch::crowned(trees(), head, at);
+                let one = all.iter().filter(|b| !b.1 && seen(b.0)).min_by(|a, b| far(a.0).total_cmp(&far(b.0)));
+                let off = one.map_or(1.0, |b| play.look(&w, &mut hands, b.0));
+                play.part = if off < 0.03 { play.part + dt } else { 0.0 };
+                if !word(metres).is_empty() && (first || one.is_none() && t % 6.0 < dt) {
+                    place = goal.map_or_else(home, |b| beside(b.0));
                 }
-                Some(at) => {
-                    // With a look at the bird itself, past the crowns; else beside the place below it.
-                    let near = |at: Vec3, clear: &dyn Fn(Vec2) -> bool| {
-                        let body = Body { at, half: Vec3::splat(0.2), ..default() };
-                        let far = [1.0, 0.85, 1.15].map(|f| number(2, 8.0) * f);
-                        far.into_iter().find_map(|far| watch::place_from(&w.game.solids, &body, 0.0, far, clear))
-                    };
-                    let trees = || town.city.tiles.iter().flat_map(|t| &t.trees);
-                    let past = |p: Vec2| !watch::crowned(trees(), Vec3::new(p.x, 1.6, p.y), at);
-                    place = near(at, &past).or_else(|| near(at.with_y(0.0), &|_| true));
-                    done = place.is_some().then_some(true).or((t > 4.0).then_some(false));
+                done = if first { None } else { (play.part > 0.4).then_some(true).or((t > 24.0).then_some(false)) };
+            } else if word(metres).is_empty() {
+                // Straight over the player nobody can look.
+                let steep = |at: Vec3| !watch::looks_up(head, at);
+                let one = all.iter().min_by(|a, b| steep(a.0).cmp(&steep(b.0)).then(far(a.0).total_cmp(&far(b.0))));
+                match one {
+                    Some(b) => {
+                        play.look(&w, &mut hands, b.0);
+                        done = (t > 1.0).then_some(true);
+                    }
+                    None => done = (t > 4.0).then_some(false),
                 }
-                // Beside its home, and the birds come with the next look at who is near.
-                None if !word(2).is_empty() && first => {
-                    let body = home().map(|at| Body { at: at.with_y(0.0), half: Vec3::splat(0.2), ..default() });
-                    place = body.and_then(|b| watch::place_near(&w.game.solids, &b, number(2, 8.0).max(18.0)));
+            } else {
+                match goal {
+                    Some(b) => {
+                        place = beside(b.0);
+                        done = place.is_some().then_some(true).or((t > 4.0).then_some(false));
+                    }
+                    None if first => place = home(),
+                    None => done = (t > 4.0).then_some(false),
                 }
-                None => done = (t > 4.0).then_some(false),
             }
         }
         // One of the wild animals: looks at the nearest of a kind, or goes near it; puts some there; and the errands with them.
@@ -1794,6 +1828,8 @@ fn act(
                         }
                     }
                     Some(r) => hands.keys.push(if r > w.menu.chosen { KeyCode::ArrowDown } else { KeyCode::ArrowUp }),
+                    // Somebody was just calling, and the phone opened on their page: back to its first one.
+                    None if t > 0.6 && w.menu.owner == "phone" && w.menu.title.contains(" - ") => hands.keys.push(KeyCode::Backspace),
                     None => {}
                 }
             }

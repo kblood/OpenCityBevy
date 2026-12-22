@@ -62,7 +62,7 @@ reads 5 tin cricket 5 of 40
 hold space 5
 
 # ---- a stunt jump: Long Weeds
-place 153 60 0
+place 207 244.6 0
 steal parked
 wait 1
 park -495 570 90

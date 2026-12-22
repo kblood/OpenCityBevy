@@ -64,10 +64,7 @@ bird bat
 bird bat
 shot 06-bat
 # Everybody else sleeps.
-bird sparrow 9
-wait 1.5
-bird sparrow
-bird sparrow
+bird sparrow sits 9
 shot 07-sparrow
 # An owl in the trees by the lake.
 hour 23
@@ -84,8 +81,7 @@ choose camera
 until nomenu 3
 wait 0.6
 wheel 4
-bird owl
-bird owl
+bird owl sits 10
 shot 08-owl
 tap t
 until menu 3
