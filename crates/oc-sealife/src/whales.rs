@@ -92,6 +92,10 @@ impl Pod {
     pub fn view(&self) -> Vec2 {
         track(self.angle + 0.03).0 - Vec2::X * 32.0
     }
+    /// The way they swim, in metres a second.
+    pub fn drift(&self) -> Vec2 {
+        if self.netted().is_some() { Vec2::ZERO } else { (track(self.angle + 0.01).0 - track(self.angle - 0.01).0) / 0.02 * TAU / ROUND }
+    }
     pub fn netted(&self) -> Option<&Beast> {
         self.beasts.iter().find(|b| b.netted)
     }
