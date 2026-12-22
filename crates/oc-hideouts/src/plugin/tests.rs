@@ -387,3 +387,27 @@ fn a_new_day_brings_a_rumour_and_somebody_who_remembers() {
     game.run(0.2);
     assert!(game.gangs().hunt.is_none());
 }
+
+#[test]
+fn up_and_down_by_lift_and_the_whole_tower_is_one_place() {
+    let (i, l) = site("sawgrass-tower");
+    let [(_, lobby, _), (_, hall, yaw)] = l.lifts[0].ends;
+    let mut game = Game::new(lobby + Vec3::X * 0.4);
+    game.wait(i);
+    game.send(SetTruce { hideout: l.id.into(), on: true });
+    game.run(0.2);
+    assert!(game.app.world().resource::<Prompt>().text.contains("LIFT TO THE 30TH FLOOR"));
+    game.hold(Action::Interact, 0.1);
+    let body = *game.app.world().get::<Body>(game.me).unwrap();
+    assert!(body.at.distance(hall) < 0.5 && (body.yaw - yaw).abs() < 0.01, "{:?}", body.at);
+    assert!(game.hideout(i).inside && game.heard().sounds.contains(&"door".into()));
+    game.hold(Action::Interact, 0.1);
+    assert!(game.app.world().get::<Body>(game.me).unwrap().at.distance(lobby) < 0.5);
+    // The front of the lobby is for everybody, but only the street ends the visit.
+    game.go(l.marks[0].1);
+    game.run(3.0);
+    assert!(!game.hideout(i).inside && !game.news().iter().any(|n| matches!(n, What::Left { .. })));
+    game.go(l.ways[0].1 - Vec3::Z * 9.0);
+    game.run(3.0);
+    assert!(game.news().iter().any(|n| matches!(n, What::Left { unseen: true, .. })), "{:?}", game.news());
+}
