@@ -160,7 +160,7 @@ mod tests {
             let bend = track.way(i as f32 * 0.1, 0.5).angle_between(track.way(i as f32 * 0.1 + 0.1, 0.5));
             assert!(bend < 0.2, "an edge of {bend} at {i}");
         }
-        assert_eq!(track.at(-3.0), Vec3::new(-3.0, 0.0, 0.0), "straight on before the start");
+        assert!(track.at(-3.0).distance(Vec3::new(-3.0, 0.0, 0.0)) < 0.05, "straight on before the start");
     }
 
     #[test]

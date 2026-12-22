@@ -72,7 +72,7 @@ fn press(app: &mut App, key_code: KeyCode, state: ButtonState) {
 fn state(app: &mut App) -> String {
     let world = app.world_mut();
     let mut bodies: Vec<String> = world
-        .query::<(Entity, &Body, Option<&Act>, Option<&Health>, Option<&Vehicle>, Option<&Seated>, &Transform)>()
+        .query_filtered::<(Entity, &Body, Option<&Act>, Option<&Health>, Option<&Vehicle>, Option<&Seated>, &Transform), Without<Cast>>()
         .iter(world)
         .map(|(e, b, act, health, car, seated, t)| format!("{e} {b:?} {act:?} {health:?} {car:?} {seated:?} {:?}", t.translation))
         .collect();
@@ -125,6 +125,8 @@ fn play(app: &mut App, id: &str, skip: Option<f32>) -> f32 {
     run(app, 0.8);
     assert_eq!(app.world().resource::<Pressed>().focus, Focus::Game, "after {id}");
     assert_eq!(app.world().resource::<Screen>().black, 0.0);
+    let world = app.world_mut();
+    assert_eq!(world.query_filtered::<(), With<Cast>>().iter(world).count(), 0, "the cast of {id} is still there");
     took
 }
 

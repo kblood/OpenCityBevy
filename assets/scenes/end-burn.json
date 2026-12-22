@@ -44,7 +44,7 @@
     },
     {
       "seconds": 8, "hour": 19.3, "weather": "clear", "short": true, "crowd": [6, 24],
-      "camera": { "from": [-296.5, 2, 331], "to": [-278, 30, 296], "look": [-306, 3, 338], "look_to": [-340, 8, 352], "lens": 50, "ease": "both" }
+      "camera": { "from": [-296.5, 2, 331], "to": [-284, 30, 296], "look": [-306, 3, 338], "look_to": [-340, 8, 352], "lens": 50, "ease": "both" }
     },
     {
       "seconds": 10, "hour": 20.6, "weather": "clear", "short": true, "fade": [0, 1.8],

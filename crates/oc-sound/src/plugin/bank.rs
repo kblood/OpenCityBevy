@@ -1,8 +1,8 @@
 //! Loads, decodes and makes the clips in the background.
 
 use crate::desk::Clip;
-use crate::synth;
 use crate::table::{SOUNDS, Takes};
+use crate::{score, synth};
 use bevy::audio::{AudioSource, Decodable, Source};
 use bevy::prelude::*;
 use bevy::tasks::AsyncComputeTaskPool;
@@ -36,11 +36,12 @@ impl Bank {
         Bank { slots: HashMap::new(), blank }
     }
 
-    /// Everything but the radio, which is loaded track by track.
+    /// Everything but the radio, which is loaded track by track, and the music of sequences.
     pub fn open(&mut self, server: &AssetServer) {
         for sound in SOUNDS {
             match sound.takes {
                 Takes::Files(..) => sound.files().iter().for_each(|f| self.load(f, server)),
+                Takes::Made(_) if sound.name.starts_with(score::KIND) => {}
                 Takes::Made(make) => self.make(sound.name, move || Clip::new(make(), 1, synth::RATE)),
             }
         }

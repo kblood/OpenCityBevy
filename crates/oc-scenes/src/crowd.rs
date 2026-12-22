@@ -78,7 +78,7 @@ fn seen(moments: &[Moment], cos: f32, p: Vec3, far: f32) -> bool {
     })
 }
 
-/// Is this one in nobody's way, all through the shot?
+/// Is this one in nobody's way, all through the shot? Posts and trees are thin, so for them it is asked more often.
 fn clear(going: &Going, moments: &[Moment], world: &World) -> bool {
     let alone = std::slice::from_ref(going);
     moments.iter().all(|m| {
@@ -89,8 +89,7 @@ fn clear(going: &Going, moments: &[Moment], world: &World) -> bool {
         !hides(m.eye, 2.0)
             && !(1..8).any(|k| hides(m.eye.lerp(m.look, k as f32 / 8.0), 0.25))
             && !m.poses.iter().any(|(other, body)| touch((&pose, going.body), (other, *body), 0.35))
-            && fits(&pose, going.body, world)
-    })
+    }) && (0..=moments.len() * 5).step_by(2).all(|k| fits(&going.pose(alone, k as f32 * 0.05, world), going.body, world))
 }
 
 /// Fills the shot. The same seed, the same people.

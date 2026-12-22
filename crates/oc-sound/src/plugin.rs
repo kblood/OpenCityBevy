@@ -1224,8 +1224,17 @@ fn car_radio(
 
 /// The music of a sequence comes in at the right place, and goes round until the sequence is over.
 fn score(mut studio: ResMut<Studio>, score: Res<Score>) {
-    let Some((name, at)) = score.0 else { return };
-    if let Some(mut spec) = table::sound(name).and_then(|s| studio.spec(s, None, 1.0, 1.0)) {
+    let Some((name, at)) = score.0 else {
+        if score.is_changed() {
+            studio.bank.forget(&[crate::score::KIND], &[]);
+        }
+        return;
+    };
+    let Some(sound) = table::sound(name) else { return };
+    if let Takes::Made(make) = sound.takes {
+        studio.bank.make(name, move || Clip::new(make(), 1, synth::RATE));
+    }
+    if let Some(mut spec) = studio.spec(sound, None, 1.0, 1.0) {
         spec.from = at % spec.clip.seconds().max(1.0);
         studio.stage.hold((CITY, SCORE), spec, 1.4);
     }

@@ -19,6 +19,8 @@ struct Piece {
     bright: f32,
 }
 
+/// These are long, so they are made when a sequence wants one, and dropped with it.
+pub const KIND: &str = "score_";
 pub const NAMES: [&str; 4] = ["score_dawn", "score_work", "score_low", "score_end"];
 
 const PIECES: [Piece; 4] = [
