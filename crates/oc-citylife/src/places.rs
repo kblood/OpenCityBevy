@@ -227,6 +227,10 @@ pub const LEDGES: [Vec2; 3] = [Vec2::new(609.6, 300.0), Vec2::new(609.6, 325.0),
 /// The club's floor: the smallest and the largest corner, and its height.
 pub const CLUB: (Vec2, Vec2) = (Vec2::new(549.0, -38.0), Vec2::new(569.0, -24.0));
 pub const CLUB_UP: f32 = 0.1;
+/// Under the club's roof, the only one there is. The queue before the door is not.
+pub fn roofed(p: Vec2) -> bool {
+    p.cmpge(CLUB.0 - 0.6).all() && p.cmple(CLUB.1 + 0.6).all()
+}
 /// The stage of the concert.
 pub const STAGE: (Vec2, Vec2) = (Vec2::new(104.0, 22.0), Vec2::new(124.0, 32.0));
 pub const STAGE_UP: f32 = 0.9;

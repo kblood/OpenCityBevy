@@ -447,6 +447,8 @@ fn fill(
     let (now, at) = (clock.seconds, body.at);
     let eye = Eye { at: view.eye, forward: view.forward };
     let mut total = guests.iter().count();
+    // One and the same passer-by is not asked twice.
+    let mut asked = false;
     let foot = places.foot;
     let mut made = 0;
     for i in 0..places.live.len() {
@@ -475,11 +477,12 @@ fn fill(
                 continue;
             } else if l.venue.town
                 && spot.wear == Wear::Own
+                && !asked
                 && let Some(who) = passer(&passers, l.venue.middle, l.venue.reach + 25.0, flat(at))
             {
                 release.write(Release { entity: who, to: OWNER });
                 commands.entity(who).try_insert(Guest::new(i, s, seed, State::Coming, now, true));
-                (total, made, came) = (total + 1, made + 1, true);
+                (total, made, came, asked) = (total + 1, made + 1, true, true);
                 continue;
             } else if unseen(gate) {
                 (gate, State::Coming)
@@ -506,9 +509,11 @@ fn fill(
             l.visits += 1;
             (total, made, came) = (total + 1, made + 1, true);
         }
+        // One after another, and no search in every frame when nobody can come.
         if !fresh {
-            // One after another, and no search in every frame when nobody can come.
             l.next = now + if came { 1.5 + 2.5 * hours::share(&[i as u64, l.visits]) as f64 } else { 0.5 };
+        } else if made == 0 {
+            l.next = now + 0.2;
         }
     }
 }

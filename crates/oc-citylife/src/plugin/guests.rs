@@ -216,6 +216,9 @@ pub(super) fn minds(
             continue;
         }
 
+        // Not those from the beach, and not whoever works.
+        let umbrella = places.wet && spot.wear == Wear::Own && !g.seed.is_multiple_of(4) && !places::roofed(at);
+
         let mut wish = Walk::default();
         let mut does = Act::Move;
         let mut goal = None;
@@ -375,7 +378,7 @@ pub(super) fn minds(
                     if next.is_none() && at.distance(gate) < 1.5 {
                         g.back = true;
                     }
-                    goal = Some((next.unwrap_or(if g.back { on } else { gate }), if places.wet { 2.6 } else { 1.4 }));
+                    goal = Some((next.unwrap_or(if g.back { on } else { gate }), if places.wet && !umbrella { 2.6 } else { 1.4 }));
                 }
             }
         }
@@ -400,7 +403,9 @@ pub(super) fn minds(
         act.set_if_neq(does);
 
         let doing = (g.state == State::There && now - g.made > 0.5).then_some(spot.does);
+        let shows = umbrella && g.state != State::Fleeing && !(g.state == State::There && spot.does.fixed());
         let passes = match doing {
+            _ if shows => Some(Pastime::Umbrella { colour: (g.seed >> 4) as u8 % 4 }),
             Some(Does::Jog { .. }) => Some(Pastime::Jog),
             Some(Does::Film) => Some(Pastime::Film { both: g.seed.is_multiple_of(2) }),
             Some(Does::Guitar) => Some(Pastime::Guitar),

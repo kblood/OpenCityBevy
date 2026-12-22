@@ -15,6 +15,8 @@ struct Told {
     paid: i64,
     news: usize,
     returned: Vec<Entity>,
+    /// Passers-by who were asked to join in.
+    joined: usize,
     witnessed: usize,
     stopped: usize,
     shells: usize,
@@ -28,6 +30,7 @@ type Movers = (&'static mut Body, &'static Walk, &'static Motion);
 
 fn small_core(
     mut commands: Commands,
+    mut told: ResMut<Told>,
     mut people: MessageReader<MakePerson>,
     mut release: MessageReader<Release>,
     mut bodies: Query<Movers>,
@@ -38,6 +41,7 @@ fn small_core(
         commands.entity(m.entity).insert((body, Person { role: m.role, seed: m.seed }, Owner(m.owner), mind));
     }
     for r in release.read() {
+        told.joined += (r.to == OWNER) as usize;
         commands.entity(r.entity).try_insert(Owner(r.to));
     }
     for (mut b, w, _) in bodies.iter_mut().filter(|b| *b.2 == Motion::Free) {
@@ -367,6 +371,38 @@ fn swimmers_leave_as_the_water_carries_them() {
         }
     }
     assert!(leaves > 0);
+}
+
+#[test]
+fn a_passer_by_is_asked_once() {
+    // From so far off that nobody may simply appear, with the whole market in view.
+    let mut g = Game::new(Vec2::new(79.0, 180.0), 5, 10.0);
+    g.app.insert_resource(View { eye: Vec3::new(79.0, 2.0, 150.0), forward: Vec3::NEG_Z });
+    let body = Body { at: Vec3::new(79.0, 0.0, 60.0), ..default() };
+    let mind = (Act::Move, Walk::default(), Motion::Free);
+    g.app.world_mut().spawn((body, Person { role: Role::Civilian, seed: 7 }, Owner(PEOPLE), mind));
+    g.run(1.0);
+    assert!(g.up("market"));
+    assert_eq!((g.told().joined, g.count()), (1, 1));
+}
+
+#[test]
+fn the_queue_before_the_club_stands_under_umbrellas() {
+    let mut g = Game::new(Vec2::new(557.0, -20.0), 1, 22.0);
+    g.app.world_mut().resource_mut::<Weather>().rain = 0.8;
+    g.run(3.0);
+    let world = g.app.world_mut();
+    let all: Vec<_> = world.query::<(&Guest, Option<&Pastime>)>().iter(world).map(|(g, p)| (g.venue, g.spot, g.seed, p.copied())).collect();
+    let live = &world.resource::<Places>().live;
+    let mut dry = 0;
+    for (v, s, seed, pastime) in all {
+        let spot = &live[v].venue.spots[s];
+        let queues = spot.wear == Wear::Own && !places::roofed(spot.at);
+        let holds = matches!(pastime, Some(Pastime::Umbrella { .. }));
+        assert_eq!(holds, queues && !seed.is_multiple_of(4), "{} spot {s}", live[v].venue.id);
+        dry += holds as usize;
+    }
+    assert!(dry > 0);
 }
 
 #[test]
