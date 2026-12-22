@@ -307,8 +307,9 @@ mod plugin {
 fn no_strip_of_grass_runs_through_the_camps_yard() {
     let roads = land::roads();
     let faces = roads.iter().flat_map(|s| &s.faces).filter(|f| f.corners.iter().all(|c| CAMP.ring(flat(*c)) < 0.6));
-    let looks: Vec<Look> = faces.map(|f| f.look).collect();
-    assert!(looks.len() > 3 && looks.iter().all(|l| *l == Look::Earth), "{looks:?}");
+    let faces: Vec<_> = faces.collect();
+    let flat_earth = |f: &&crate::shape::Face| f.look == Look::Earth && f.corners.iter().all(|c| (c.y - f.corners[0].y).abs() < 0.01);
+    assert!(!faces.is_empty() && faces.iter().all(flat_earth), "a side of the track shows in the yard");
 }
 
 #[test]

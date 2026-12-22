@@ -62,6 +62,7 @@ static MAP: LazyLock<Option<Map>> = LazyLock::new(|| {
     let garages = garages.iter().flat_map(|(_, blocks)| blocks).filter(|b| b.solid);
     bare.add(garages.map(|b| Obb::new(b.centre, b.size, b.yaw, 0.0, Solidity::Solid)));
     bare.add(oc_wilds::places::solids());
+    bare.add(oc_wildlife::station::solids(true).into_iter().chain(oc_farm::solids::solids()).chain(oc_horses::places::solids()));
     let mut with = bare.clone();
     with.add(ramps::solids());
     let lanes = oc_city::graph::read_lanes(&folder).unwrap().into_iter().map(|l| l.path).collect();
@@ -211,6 +212,9 @@ fn the_ramps_leave_the_traffic_alone_and_have_a_clear_run() {
             let road = along(line).map(|p| gap(r, p)).fold(f32::MAX, f32::min);
             assert!(road > half + 4.0, "{} is {road} m from the middle of a road", r.name);
         }
+        // The ranger waits there, and whoever talks to them or reads their board stands before the hut.
+        let (ahead, left) = r.local(flat(oc_wildlife::station::RANGER));
+        assert!(!(-r.length() - 35.0..40.0).contains(&ahead) || left.abs() > 10.0, "{} leads past the ranger, at {left}", r.name);
         // Its own place, the way to it, and where one comes down.
         let free = |along: f32, left: f32, low: f32| {
             let p = r.place(along, left);
