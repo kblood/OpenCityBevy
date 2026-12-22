@@ -5,7 +5,7 @@ use crate::{
     bindings::{Bindings, Capture, Caught, Chord, DOINGS, Doing, NONE, SIDES, Side},
     canvas::{AMBER, Area, Canvas, DARK, DIM, FAINT, Ink, LINE, PANEL, RED, WHITE, cut, width, wrap},
     city_map::{CityMap, Flat, NORTH},
-    settings::{PICTURES, Settings, WOBBLES},
+    settings::{FOVS, PICTURES, Settings, WOBBLES},
     view::{ICONS, Icon, Mark, Search, draw_arrow, draw_icon, draw_route, draw_search, sixteenth},
 };
 use glam::Vec2;
@@ -96,6 +96,7 @@ enum Set {
     Picture,
     Dither,
     Wobble,
+    Fov,
     FullScreen,
     Volume,
     Effects,
@@ -110,10 +111,11 @@ enum Set {
     TurnMap,
     Tips,
 }
-const SETS: [Set; 16] = [
+const SETS: [Set; 17] = [
     Set::Picture,
     Set::Dither,
     Set::Wobble,
+    Set::Fov,
     Set::FullScreen,
     Set::Volume,
     Set::Effects,
@@ -486,6 +488,7 @@ fn set_row(set: Set, s: &Settings) -> Row {
         Set::Picture => ("Picture", format!("{} x {}", PICTURES[s.picture] * 16 / 9, PICTURES[s.picture]), None),
         Set::Dither => ("Dithering", on(s.dither), None),
         Set::Wobble => ("Wobble", WOBBLES[s.wobble].into(), None),
+        Set::Fov => ("Field of view", s.fov.to_string(), None),
         Set::FullScreen => ("Full screen", on(s.full_screen), None),
         Set::Volume => ("Volume", String::new(), Some(s.volume as f32 / 10.0)),
         Set::Effects => ("  Effects", String::new(), Some(s.effects as f32 / 10.0)),
@@ -520,6 +523,7 @@ fn change(set: Set, s: &mut Settings, step: i32) -> bool {
         Set::Picture => pick(&mut s.picture, step, PICTURES.len()),
         Set::Dither => flip(&mut s.dither, step),
         Set::Wobble => pick(&mut s.wobble, step, WOBBLES.len()),
+        Set::Fov => slide(&mut s.fov, step * 5, FOVS.0 as i32, FOVS.1 as i32),
         Set::FullScreen => flip(&mut s.full_screen, step),
         Set::Volume => slide(&mut s.volume, step, 0, 10),
         Set::Effects => slide(&mut s.effects, step, 0, 10),

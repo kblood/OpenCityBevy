@@ -389,6 +389,13 @@ fn pages_open_change_things_and_close() {
 }
 
 #[test]
+fn the_field_of_view_stays_in_its_range() {
+    let read = |text: &str| settings::parse(text).0;
+    assert_eq!((read("{}").fov, read(r#"{"settings": {"mouse": 9}}"#).rumble), (settings::FOV, true));
+    assert_eq!((read(r#"{"settings": {"fov": 200}}"#).fov, read(r#"{"settings": {"fov": 3}}"#).fov), (85, 45));
+}
+
+#[test]
 fn the_statistics_can_be_read_from_the_pause_menu() {
     let (mut settings, mut bindings) = (Settings::default(), Bindings::default());
     let mut desk = Desk { settings: &mut settings, bindings: &mut bindings, saves: &[], no_save: "" };

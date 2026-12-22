@@ -428,6 +428,13 @@ pub fn curtain(black: Res<combat::Blackout>, mut curtain: ResMut<hud::Curtain>) 
     }
 }
 
+/// The settings say how much of the city the camera shows.
+pub fn field_of_view(settings: Res<hud::Settings>, mut game: ResMut<Game>) {
+    if settings.is_changed() || game.is_added() {
+        game.eye.wider = settings.fov as f32 - oc_hud::settings::FOV as f32;
+    }
+}
+
 /// The settings say how loud; sound wants shares of one.
 pub fn volumes(settings: Res<hud::Settings>, mut volumes: ResMut<sound::Volumes>) {
     if !settings.is_changed() {

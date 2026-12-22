@@ -248,6 +248,8 @@ pub struct Eye {
     /// The chosen views on foot and in a car: indices into [`NEAR_FAR`], and in a car one more, over the bonnet.
     pub on_foot: usize,
     pub in_car: usize,
+    /// Degrees the player wants to see more or less than usual.
+    pub wider: f32,
     /// Over the left shoulder.
     pub left: bool,
     /// Which way the car looked when the view over its bonnet was last placed.
@@ -349,6 +351,7 @@ impl Game {
                 on_foot: 1,
                 in_car: 1,
                 left: false,
+                wider: 0.0,
                 car_yaw: None,
             },
             flight: None,
@@ -479,7 +482,9 @@ impl Game {
         // Pull in at once, ease back out.
         self.eye.boom = if clear < self.eye.boom { clear } else { self.eye.boom + (clear - self.eye.boom) * ease(7.0) };
         self.eye.place = pivot - ahead * self.eye.boom;
-        self.eye.fov += (f32::to_radians(fov) - self.eye.fov) * ease(5.0);
+        // Aiming keeps its own, or the sights would be off.
+        let wider = if aiming && self.driving.is_none() { 0.0 } else { self.eye.wider };
+        self.eye.fov += (f32::to_radians(fov + wider) - self.eye.fov) * ease(5.0);
         self.eye.roll += (self.flight.map_or(0.0, |f| f.roll) - self.eye.roll) * ease(4.0);
     }
 
