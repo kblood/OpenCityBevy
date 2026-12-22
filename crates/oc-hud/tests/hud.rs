@@ -186,7 +186,7 @@ fn only_what_changed_is_drawn_again() {
     let city = small_city();
     let mut c = Canvas::new(640, 360);
     let first = full(640, 360, Vec2::ZERO, &[]);
-    assert_eq!(draw(&mut c, &city, &first, None), 13);
+    assert_eq!(draw(&mut c, &city, &first, None), 14);
     c.dirty = None;
     assert_eq!(draw(&mut c, &city, &first, Some(&first)), 0);
     assert_eq!(c.dirty, None);

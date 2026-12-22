@@ -127,7 +127,6 @@ pub fn aloft(world: &mut World, who: Entity, id: &str, at: Vec3, yaw: f32, speed
 
 #[cfg(test)]
 mod tests {
-    use super::*;
 
     #[test]
     fn the_skins_are_in_the_order_the_aircraft_expect() {
