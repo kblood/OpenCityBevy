@@ -213,12 +213,12 @@ fn crew(p: &mut Police, pilot: &mut Pilot, me: Entity, mark: &Mark, stars: u8, o
     match pilot.gunner.think(now, may, sees, clear) {
         Gun::Warn => {
             pilot.next_hail = now + HAIL;
-            out.air("Stop now, or we will open fire!");
+            out.hail("Stop now, or we will open fire!");
         }
         Gun::Fire => shoot(p, pilot, me, mark, target, far, out),
         _ if sees && !calm && now >= pilot.next_hail => {
             pilot.next_hail = now + HAIL;
-            out.air(match () {
+            out.hail(match () {
                 _ if mark.car.is_none() => "This is the police! Stay where you are and raise your hands!",
                 _ if mark.flies => "This is the police! Land your aircraft now!",
                 _ if mark.swims => "This is the police! Stop your boat!",

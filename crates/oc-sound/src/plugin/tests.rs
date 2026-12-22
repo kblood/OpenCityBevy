@@ -223,6 +223,22 @@ fn a_wall_muffles_and_the_volumes_count() {
 }
 
 #[test]
+fn news_wait_for_all_lines_of_a_mission() {
+    let mut game = Game::new();
+    let (me, car) = (game.player(), game.car("mote_hatch", Vec3::X * -2.0));
+    let stations = radio::stations();
+    let calm = |t: &f64| stations.iter().map(|s| s.on_air(*t)).all(|air| air.line.is_none() && air.left > 40.0);
+    game.0.world_mut().resource_mut::<Studio>().wall = (0..5000).map(|i| 1.798e9 + i as f64 * 10.0).find(calm);
+    game.tell(RadioNews { station: "low-tide".into(), text: "The diner got a letter today.".into() });
+    game.enter(me, car);
+    for text in ["Drive to the pier.", "Do not stop on the way."] {
+        game.tell(Say { who: "Ann".into(), text: text.into(), seconds: 6.0, kind: Spoken::Mission });
+    }
+    assert!(!game.hear(600).contains("jingle"), "the second line is shown until 12 s");
+    assert!(game.hear(150).contains("jingle"));
+}
+
+#[test]
 fn news_come_when_a_radio_is_heard() {
     const TEXT: &str = "The diner got a letter today.";
     let mut game = Game::new();

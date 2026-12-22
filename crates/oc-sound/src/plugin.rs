@@ -534,8 +534,11 @@ fn answer(
     for s in facts.say.read() {
         // The radio does not make way for itself.
         if studio.stage.count("radio") == 0 || radio_names().iter().all(|n| *n != s.who) {
-            studio.duck.press(0.5, s.seconds);
-            studio.talk = studio.talk.max(studio.now + s.seconds as f64);
+            // Lines of a mission are all shown, one after the other; others are shown at once or not at all.
+            let from = if s.kind == Spoken::Mission { studio.talk.max(studio.now) } else { studio.now };
+            studio.talk = studio.talk.max(from + s.seconds as f64);
+            let left = (studio.talk - studio.now) as f32;
+            studio.duck.press(0.5, if s.kind == Spoken::Mission { left } else { s.seconds });
         }
     }
 
@@ -1143,7 +1146,7 @@ fn car_radio(
     }
     if let Some((text, seconds)) = words {
         studio.talk = studio.talk.max(studio.now + seconds as f64);
-        says.write(Say { who: station.name.clone(), text, seconds });
+        says.write(Say { who: station.name.clone(), text, seconds, kind: Spoken::Street });
     }
     // The hiss of tuning covers the first quarter of a second.
     let come = ((studio.now - set.since) as f32 - 0.25) / 0.35;

@@ -14,6 +14,11 @@ use glam::{Vec2, Vec3, Vec4};
 pub const BITS: usize = 512;
 pub const MARKS: usize = 320;
 pub const LIGHTS: usize = 24;
+/// Smoke hides at most this part of the picture, however much of it there is.
+pub const VEIL: f32 = 0.4;
+/// The picture in squares to measure that, and half its height one metre before the eye.
+const SQUARES: (usize, usize) = (16, 9);
+const TALL: f32 = 0.57;
 
 /// The kinds of `oc_contract::Fx`, and a raindrop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,6 +71,18 @@ struct Bit {
     drag: f32,
     floor: f32,
     shape: Form,
+}
+impl Bit {
+    /// Half its width now, and how solid it is.
+    fn now(&self) -> (f32, f32) {
+        let t = self.age / self.life;
+        // Big puffs swell at once and then slowly; everything thins out at the end.
+        let half = self.size.0 + (self.size.1 - self.size.0) * (1.0 - (1.0 - t) * (1.0 - t));
+        (half, self.solid * (1.0 - smooth(0.5, 1.0, t)))
+    }
+    fn is_puff(&self) -> bool {
+        self.code == code::PUFF && self.shape == Form::Round
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Form {
@@ -238,8 +255,9 @@ impl Pool {
             Burst::Smoke => {
                 // Big smoke is black: a hurt engine starts white and small.
                 let hex = if size < 0.8 { 0xc4c3be } else { 0x37332f };
+                let solid = if size < 0.8 { 0.55 } else { 0.7 };
                 let v = drift(way) * self.roll.between(0.7, 1.1);
-                self.puff(at, v, hex, (0.22 * size.sqrt(), 1.25 * size.sqrt()), 2.4 + size, 0.7);
+                self.puff(at, v, hex, (0.22 * size.sqrt(), 1.25 * size.sqrt()), 2.4 + size, solid);
             }
             Burst::Flame => {
                 self.flame(at, drift(way), size);
@@ -387,11 +405,16 @@ impl Pool {
             let corners = [m.from - side + up, m.from + side + up, m.to + side + up, m.to - side + up];
             out.quad(corners, Vec3::Y, atlas.sprite(m.sprite), Paint::new(0x17171a, code::MARK).solid(m.solid * left));
         }
+        let (ahead, veil) = (axes[1].cross(axes[0]), self.veil(eye, axes));
         for b in &self.bits {
-            let t = b.age / b.life;
-            // Big puffs swell at once and then slowly; everything thins out at the end.
-            let half = b.size.0 + (b.size.1 - b.size.0) * (1.0 - (1.0 - t) * (1.0 - t));
-            let paint = Paint { colour: b.colour, code: b.code, extra: 0 }.solid(b.solid * (1.0 - smooth(0.5, 1.0, t)));
+            let (half, mut solid) = b.now();
+            if b.is_puff() {
+                solid *= thin((b.at - eye).dot(ahead), half) * veil;
+            }
+            let paint = Paint { colour: b.colour, code: b.code, extra: 0 }.solid(solid);
+            if paint.extra == 0 {
+                continue;
+            }
             let uv = atlas.sprite(b.sprite);
             let [right, up] = axes;
             match b.shape {
@@ -401,6 +424,41 @@ impl Pool {
                 Form::Line(end) => line(out, eye, b.at, end, half, uv, paint),
             }
         }
+    }
+
+    /// What all puffs have to be thinned by so that they hide no more than [`VEIL`] of the picture. The dither is the same for all of
+    /// them, so where two overlap only the more solid one counts.
+    fn veil(&self, eye: Vec3, [right, up]: [Vec3; 2]) -> f32 {
+        let (wide, high) = SQUARES;
+        let mut squares = [0.0f32; SQUARES.0 * SQUARES.1];
+        let ahead = up.cross(right);
+        // One square is as wide as it is high.
+        let square = 2.0 * TALL / high as f32;
+        for b in self.bits.iter().filter(|b| b.is_puff()) {
+            let ((half, solid), to) = (b.now(), b.at - eye);
+            let deep = to.dot(ahead);
+            let solid = solid * thin(deep, half);
+            if solid <= 0.0 {
+                continue;
+            }
+            // In squares from the upper left corner of the picture.
+            let x = to.dot(right) / deep / square + wide as f32 / 2.0 - 0.5;
+            let y = high as f32 / 2.0 - 0.5 - to.dot(up) / deep / square;
+            let reach = half * 0.9 / deep / square;
+            let span = |middle: f32, count: usize| {
+                ((middle - reach).ceil().max(0.0) as usize)..((middle + reach + 1.0).floor().clamp(0.0, count as f32) as usize)
+            };
+            for j in span(y, high) {
+                for i in span(x, wide) {
+                    if (i as f32 - x).powi(2) + (j as f32 - y).powi(2) <= reach * reach {
+                        let s = &mut squares[j * wide + i];
+                        *s = s.max(solid);
+                    }
+                }
+            }
+        }
+        let hidden = squares.iter().sum::<f32>() / squares.len() as f32;
+        if hidden > VEIL { VEIL / hidden } else { 1.0 }
     }
 
     /// The lights that matter most at the eye, together with the ones that burn on (sirens, fires).
@@ -423,6 +481,14 @@ impl Pool {
         }
         out
     }
+}
+
+/// How much is left of a puff `deep` metres before the eye: nothing where the camera would be inside it, and of a big one little
+/// within a few metres, so that the player and whoever is near can be seen.
+pub fn thin(deep: f32, half: f32) -> f32 {
+    let outside = smooth(1.0, 3.5, deep / half.max(0.01));
+    let big = smooth(0.3, 0.8, half);
+    outside * (1.0 - big * (1.0 - smooth(1.5, 6.0, deep)))
 }
 
 /// Smoke and flames go the way they are given, or straight up.

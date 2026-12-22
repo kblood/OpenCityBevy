@@ -269,6 +269,10 @@ fn picture(uv: vec2<f32>) -> vec4<f32> {
 fn fragment(in: Varying) -> @location(0) vec4<f32> {
     let threshold = bayer(in.clip.xy);
     var texel = picture(in.uv);
+    // Smoke is no sign: close by it must not show the squares of its picture.
+    let across = dpdx(in.uv);
+    let down = dpdy(in.uv);
+    if (in.code == PUFF) { texel = textureSampleGrad(atlas, atlas_sampler, in.uv, across, down); }
     let to_eye = view.world_position.xyz - in.world;
     let distance = length(to_eye);
     let night = look.sun_colour.w;
