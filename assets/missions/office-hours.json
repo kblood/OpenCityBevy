@@ -15,7 +15,7 @@
   "start": [58.0, 137.4],
   "people": {
     "iona": { "name": "Iona", "seed": 4101, "at": [55.0, 137.4], "yaw": 1.57, "does": "waits" },
-    "loom": { "name": "Mr Loom", "seed": 4901, "at": "shop-bank-1-door", "yaw": 1.57, "does": "waits", "from": 1 },
+    "loom": { "name": "Mr Loom", "seed": 4901, "at": "shop-bank-1-door", "yaw": 1.57, "does": "waits" },
     "pruitt": { "name": "Pruitt", "seed": 4902, "at": [225.8, 122.2], "yaw": -1.57, "does": "waits", "from": 1 }
   },
   "goals": [
