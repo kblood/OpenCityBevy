@@ -7,10 +7,10 @@ tap backspace
 guard
 hour 13
 weather clear
-# What all this costs in the middle of the city
+# What all this costs in the middle of the city: 0.05 ms at most, as everywhere but at the reef and the whales
 place 300 0 90
 wait 1
-costs 5 sealife
+costs 5 sealife 0.05
 # The harbour's fish, by the quay
 place 640 80 90
 wait 4
@@ -79,7 +79,8 @@ shot sealife-13-whale-later
 wait 6
 animal whale
 shot sealife-14-whale-again
-costs 5 sealife
+# 0.06 here and not 0.05: the great bodies are drawn close by, and only far out where little else is
+costs 5 sealife 0.06
 animal whale 13
 animal whale
 shot sealife-15-whale-under-water

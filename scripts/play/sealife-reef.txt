@@ -63,7 +63,8 @@ shot sealife-reef-13-damselfish
 animal seahorse 1.8
 animal seahorse
 shot sealife-reef-14-seahorse
-costs 5 sealife
+# 0.12 for a dive at the reef, where all its animals are near at once
+costs 5 sealife 0.12
 animal ray 3
 animal ray
 shot sealife-reef-15-ray-under-sand
