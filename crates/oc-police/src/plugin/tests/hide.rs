@@ -100,17 +100,25 @@ fn nobody_at_the_place_an_officer_goes_on_looking_and_the_stars_are_not_lost_at_
     let mut g = Game::before_the_house(1);
     let officer = g.officer(Vec3::new(0.0, 0.0, -104.0), 0.0);
     g.run(1.0);
-    g.hides(HALL, indoors());
-    g.run(0.1);
-    // Out at the back, unseen.
+    g.hides(NOOK, indoors());
+    // Until nobody sees them any more: walls are tried only now and then, and nobody else gets out at the back in one step.
+    g.run(1.0);
+    assert!(!g.in_sight() && !g.known() && g.lead().distance(NOOK) < 0.01);
     g.hides(Vec3::new(0.0, 0.0, -50.0), Concealed::default());
-    let mut inside = 0.0;
-    for _ in 0..280 {
+    let inside = |g: &Game| HOUSE.holds(flat(g.app.world().get::<Body>(officer).unwrap().at));
+    let mut steps = 0;
+    while !inside(&g) {
         g.run(0.051);
-        let at = flat(g.app.world().get::<Body>(officer).unwrap().at);
-        inside += if HOUSE.holds(at) { 0.05 } else { 0.0 };
+        steps += 1;
+        assert!(steps < 300, "nobody goes in");
     }
-    assert!(inside > 3.0 && g.stars() == 1, "{inside} s in there");
+    // From then on, for five seconds.
+    let mut stays = 0;
+    for _ in 0..100 {
+        g.run(0.051);
+        stays += i32::from(inside(&g));
+    }
+    assert!(stays > 90 && g.stars() == 1, "{stays} steps of 100 in there, {} stars", g.stars());
 }
 
 #[test]
