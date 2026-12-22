@@ -211,6 +211,8 @@ pub(crate) fn missions(
         if let Some(squad) = site.squad.as_mut().filter(|_| m.on) {
             site.hostile_until = 0.0;
             squad.calm(&mut Vec::new());
+            // Who lies there from before is no reason for a new alarm.
+            squad.guards.iter_mut().filter_map(|g| g.down.as_mut()).for_each(|d| d.found = true);
         }
     }
 }

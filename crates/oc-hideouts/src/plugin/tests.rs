@@ -442,6 +442,16 @@ fn both_places_of_the_story_take_reservations_things_and_alarms() {
             game.hold(Action::Interact, 0.1);
             assert!(game.news().contains(&What::ThingTaken { key: key.into() }), "{id}: {key}");
         }
+        // Peace after a fight: who lies there raises no new alarm, and a mission's thing is no theft.
+        game.send(SetTruce { hideout: id.into(), on: true });
+        game.run(0.1);
+        let site = &game.gangs().sites[i];
+        assert!(site.truce && site.squad.as_ref().unwrap().guards.iter().all(|g| g.down.is_some_and(|d| d.found)), "{id}");
+        game.send(PlaceThing { by: by.clone(), hideout: id.into(), key: "book".into(), name: "book".into(), spot: Spot::Heart });
+        game.go(l.heart);
+        game.run(0.1);
+        game.hold(Action::Interact, 0.1);
+        assert!(game.news().contains(&What::ThingTaken { key: "book".into() }) && game.gangs().sites[i].truce, "{id}");
         game.send(Unreserve { by });
         game.run(0.1);
         assert!(game.hideout(i).reserved_by.is_empty(), "{id}");
