@@ -200,7 +200,7 @@ impl Told {
                 }
                 if self.began.is_empty() { (t > 30.0).then_some(false) } else { Some(true) }
             }
-            "reach" | "onto" | "hop" => {
+            "reach" | "onto" | "alongside" | "hop" => {
                 let there = w.goal.text.to_lowercase().contains(&text.to_lowercase());
                 if there || self.end == Some(false) {
                     Some(there)
@@ -209,7 +209,9 @@ impl Told {
                         let ours = w.blips.0.iter().filter(|(k, _)| k.starts_with("missions/goal")).map(|(_, b)| flat(b.at));
                         let next = ours.min_by(|a, b| a.distance(w.at()).total_cmp(&b.distance(w.at())));
                         if let (Some(now), Some(next), Some(_)) = (&now, next, boat) {
-                            hands.keys.extend(pilot::sail(now, next, 10.0, false).0);
+                            // Whoever lies still out there is not run into.
+                            let (near, stop) = if word(0) == "alongside" { (15.0, true) } else { (10.0, false) };
+                            hands.keys.extend(pilot::sail(now, next, near, stop).0);
                         } else if craft.is_none() {
                             play.skip = word(0) == "hop";
                             play.follow(w, hands);

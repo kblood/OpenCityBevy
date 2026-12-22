@@ -23,7 +23,8 @@ board gannet_jetski 25
 wait 1
 shot ski
 onto 240 ride up to tess
-onto 90 take tess on board
+# Not into her jet ski: three knocks are enough to sink one.
+alongside 90 take tess on board
 shot ride
 wait 6
 sail 690 -200 8
