@@ -77,16 +77,19 @@ impl Kit {
             Side::West => (thick, high, long),
         };
         self.put(middle, foot, size(w + 2.0 * edge, h + 2.0 * edge, 0.1), board);
+        // The letters stand out by less than a dot, or they would run into each other for whoever reads them from the side.
+        let deep = (dot * 0.5).min(0.04);
+        let out = 0.05 + deep / 2.0;
         for (column, row, long) in font::runs(text) {
             let along = (column as f32 + long as f32 / 2.0) * dot - w / 2.0;
             // To the right for whoever reads it.
             let at = middle
                 + match side {
-                    Side::South => Vec2::new(along, 0.07),
-                    Side::West => Vec2::new(-0.07, along),
-                    Side::North => Vec2::new(-along, -0.07),
+                    Side::South => Vec2::new(along, out),
+                    Side::West => Vec2::new(-out, along),
+                    Side::North => Vec2::new(-along, -out),
                 };
-            self.paint(at, foot + edge + (4 - row) as f32 * dot, size(long as f32 * dot, dot, 0.05), ink);
+            self.paint(at, foot + edge + (4 - row) as f32 * dot, size(long as f32 * dot, dot, deep), ink);
         }
     }
 

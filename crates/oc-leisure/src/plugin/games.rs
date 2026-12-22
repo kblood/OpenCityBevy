@@ -22,6 +22,8 @@ const PATIENCE: f32 = 4.0;
 const HELPED: f32 = 1000.0;
 /// A boat that goes faster than this is no place to fish from.
 const DRIFTS: f32 = 3.0;
+/// How high the hips of somebody standing are, less the thighs under the hands of somebody sitting.
+const STANDING: f32 = 0.87;
 /// Seconds a ball takes from the chest to over the head.
 const LIFT: f32 = 0.12;
 /// Radians a second that A and D turn the aim.
@@ -39,6 +41,8 @@ struct Now<'a> {
     view: &'a View,
     clock: &'a Clock,
     town: &'a Town,
+    /// In a boat, see [`Hips`].
+    hips: f32,
     dt: f32,
 }
 
@@ -75,7 +79,7 @@ fn at(place: Vec3) -> Transform {
 
 pub(super) fn play(
     mut l: ResMut<Leisure>,
-    (clock, town, view, wallet, wanted): (Res<Clock>, Res<Town>, Res<View>, Res<Wallet>, Res<Wanted>),
+    (clock, town, view, wallet, wanted, hips): (Res<Clock>, Res<Town>, Res<View>, Res<Wallet>, Res<Wanted>, Res<Hips>),
     (mut pressed, mut playing): (ResMut<Pressed>, ResMut<Playing>),
     player: Query<Hero, With<Player>>,
     boats: Boats,
@@ -131,7 +135,7 @@ pub(super) fn play(
         aim: yaw_of(flat(view.forward)),
     };
     let turn = pressed.step.x + pressed.look.x / dt.max(0.001) * 0.4;
-    let mut now = Now { keys, turn, me, body, view: &view, clock: &clock, town: &town, dt };
+    let mut now = Now { keys, turn, me, body, view: &view, clock: &clock, town: &town, hips: hips.0, dt };
 
     let mut show = Playing { on: true, hint: LEAVE.into(), ..default() };
     if let Some((to, up, left)) = &mut s.face {
@@ -265,13 +269,15 @@ fn fishing(l: &mut Leisure, s: &mut Session, now: &Now, show: &mut Playing, out:
     let Game::Fish(game) = &mut s.game else { return };
     let aboard = s.boat.is_some();
     let fire = if aboard { "{car-fire}" } else { "{fire}" };
-    let aim = now.keys.aim;
     let place = now.body.at;
-    if let Some(spot) = &mut s.spot {
-        spot.1 = aim;
-    }
     let water = |p: Vec2| places::water(&now.town.solids, p);
     let news = game.step(&now.keys, place, now.clock.hour, water, now.dt, &mut l.chance);
+
+    // With the line out they face the float, wherever the player looks.
+    let toward = if game.is_out() { yaw_of(flat(game.float - place)) } else { now.keys.aim };
+    if let Some(spot) = &mut s.spot {
+        spot.1 = toward;
+    }
 
     let up = match &game.stage {
         // Swung back over the shoulder while the throw is charged.
@@ -282,18 +288,26 @@ fn fishing(l: &mut Leisure, s: &mut Session, now: &Now, show: &mut Playing, out:
         Stage::Fight(f) => 0.7 + 0.35 * f.tension.min(1.0),
         Stage::Landed(..) | Stage::Lost(..) => 0.9,
     };
-    // At the right hip, and up beside the head for the throw. Aboard they sit, and turn on their seat.
+    // At the right hip, and up beside the head for the throw. Aboard it goes by the seat, and they turn on that.
     let back = if matches!(game.stage, Stage::Ready) { game.charge.power() } else { 0.0 };
-    let from = Vec3::new(-0.09, 1.10, 0.31).lerp(Vec3::new(-0.17, 1.30, 0.31), back) - Vec3::Y * if aboard { 0.14 } else { 0.0 };
+    let mut from = Vec3::new(-0.09, 1.10, 0.31).lerp(Vec3::new(-0.17, 1.30, 0.31), back);
+    let mut yaw = now.body.yaw;
+    if aboard {
+        from.y += now.hips - STANDING;
+        let faces = s.faces.get_or_insert(yaw);
+        *faces += turn_to(*faces, toward) * (14.0 * now.dt).min(1.0);
+        yaw = *faces;
+    }
     let to = from + Vec3::new(0.0, up.sin(), up.cos()) * 2.4;
-    let yaw = if aboard { aim } else { now.body.yaw };
     show.hands = Some(grip(yaw, from, to, [-0.08, 0.14], false));
     let (hand, tip) = (before(place, yaw, from), before(place, yaw, to));
     let float = game.float_at(tip);
     l.show(Prop::Rod, stretch(hand, tip));
-    l.show(Prop::Line, stretch(tip, float));
+    let size = fish::grown(tip.distance(float));
+    let line = stretch(tip, float);
+    l.show(Prop::Line, line.with_scale(Vec3::new(size, size, line.scale.z)));
     if !matches!(game.stage, Stage::Fight(_)) {
-        l.show(Prop::Float, at(float));
+        l.show(Prop::Float, at(float).with_scale(Vec3::splat(size)));
     }
 
     match news {

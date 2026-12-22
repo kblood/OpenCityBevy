@@ -37,7 +37,7 @@ pub const PIERS: [Pier; 5] = [
     pier("the end of the mole", (643.9, 0.62, -148.0), 1.3, Waters::Harbour, (642.2, -150.0), Side::West),
     pier("the south pontoon", (650.9, -1.45, 54.5), FRAC_PI_2, Waters::Harbour, (650.6, 55.6), Side::South),
     pier("the north pontoon", (650.9, -1.45, 414.5), FRAC_PI_2, Waters::Harbour, (650.6, 415.6), Side::South),
-    pier("the lake jetty", (-190.0, 0.14, 581.7), 0.0, Waters::Lake, (-191.0, 581.0), Side::North),
+    pier("the lake jetty", (-190.0, 0.14, 581.7), 0.0, Waters::Lake, (-191.0, 582.5), Side::North),
 ];
 
 /// The arcade's middle, and its three cabinets. Whoever plays looks north.

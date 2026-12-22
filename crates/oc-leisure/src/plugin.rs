@@ -21,7 +21,7 @@ use crate::{
     places::{self, CABINETS, Fun, PIERS, PLAYS},
     range::{self, Range, STAND},
     records::{BOX, Book},
-    wants::{Blocks, Laden, Lamps, Picture, Playing, Prop},
+    wants::{Blocks, Hips, Laden, Lamps, Picture, Playing, Prop},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::*;
@@ -50,6 +50,7 @@ impl Plugin for LeisurePlugin {
             .init_resource::<Lamps>()
             .init_resource::<Playing>()
             .init_resource::<Laden>()
+            .init_resource::<Hips>()
             .init_resource::<Leisure>()
             .add_systems(Update, hold.after(Phase::Input).before(Phase::Think))
             .add_systems(
@@ -81,6 +82,8 @@ pub(crate) struct Session {
     face: Option<(f32, f32, f32)>,
     /// Where the player should stand, and the way they look.
     spot: Option<(Vec2, f32)>,
+    /// The way somebody in a boat has turned on their seat.
+    faces: Option<f32>,
     /// Seconds they have been on the way there.
     waited: f32,
     /// What the player's body does.
@@ -110,6 +113,7 @@ impl Session {
             boat,
             face: None,
             spot: None,
+            faces: None,
             waited: 0.0,
             pose: Act::Move,
             word: Word::default(),
