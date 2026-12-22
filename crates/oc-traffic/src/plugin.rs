@@ -32,6 +32,8 @@ const OUT: usize = 2;
 const LOOKS_WITHIN: f32 = 55.0;
 /// Shots this near make a driver run who is out of the car, or whose car cannot get away.
 const RUNS: f32 = 45.0;
+/// Vehicles this high are in the air.
+const OVERHEAD: f32 = 3.0;
 /// Less than this many cubic metres is pushed away by a car: bins, signs, lamps, but no barriers and no hulls.
 const LIGHT: f32 = 0.6;
 
@@ -234,6 +236,10 @@ fn see(
     for (entity, body, vehicle, person, is_player, seated, dead) in &bodies {
         let at = flat(body.at);
         if at.distance_squared(centre) > 220.0 * 220.0 || (person.is_some() && seated.is_some()) {
+            continue;
+        }
+        // The streets lie at 0: a helicopter over one is in nobody's way.
+        if vehicle.is_some() && body.at.y > OVERHEAD {
             continue;
         }
         if t.autos.iter().any(|a| a.car == entity && matches!(a.state, State::Lane(_))) {
@@ -981,7 +987,10 @@ mod tests {
         solids.put(2, box_at(4.0, 5.0, Vec3::ONE));
         solids.put(3, box_at(40.0, 0.5, Vec3::ONE));
         solids.put(4, box_at(-4.0, 0.2, Vec3::new(0.4, 0.4, 0.4)));
+        let flies = Body { at: Vec3::new(4.0, 20.0, 70.0), ..Body::default() };
+        let flies = app.world_mut().spawn((flies, Vehicle::default(), Motion::Guided)).id();
         run(&mut app, 1.0);
+        assert!(app.world().resource::<Traffic>().things.iter().all(|t| t.id != flies.to_bits()));
         let junk = &app.world().resource::<Traffic>().junk;
         assert_eq!(junk.len(), 2, "{junk:?}");
         assert!(!junk[0].light && junk[1].light);
