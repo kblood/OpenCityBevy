@@ -27,7 +27,8 @@ pub struct JoinPlugin {
 }
 impl Plugin for JoinPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((water::WaterJoin, army::ArmyJoin, bay::BayJoin, wilds::WildsJoin))
+        app.add_plugins(wilds::WildsJoin);
+        app.add_plugins((water::WaterJoin, army::ArmyJoin, bay::BayJoin))
             .insert_resource(chart::chart())
             .insert_resource(saves::Slots(self.saves.clone()))
             .init_resource::<saves::Fresh>()
