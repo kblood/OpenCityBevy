@@ -17,6 +17,8 @@ const DIVER: f32 = 1.9;
 /// Odile and the car come nearer than the first and go farther than the second.
 const NEAR: f32 = 220.0;
 const FAR: f32 = 300.0;
+/// Nobody walks, drives or flies so far between two looks: the player was set down there, after loading or in hospital.
+const LEAP: f32 = 80.0;
 /// A ramp is on the map from here on, until it has been jumped.
 const RAMP_SEEN: f32 = 500.0;
 /// As a woman of seventy-five with grey hair in a bun and a coat.
@@ -55,7 +57,8 @@ pub(crate) fn look_round(
     }
     let Some(me) = mine.at() else { return };
     now.look = 0.5;
-    let first = now.marks[3] == 0;
+    let first = now.marks[3] == 0 || now.was.distance(me) > LEAP;
+    now.was = me;
 
     let mut near: Vec<(f32, usize)> = Vec::with_capacity(crickets::COUNT);
     near.extend((0..crickets::COUNT).filter(|k| !book.has(*k)).map(|k| (CRICKETS[k].at.distance(me), k)).filter(|n| n.0 < SEEN));

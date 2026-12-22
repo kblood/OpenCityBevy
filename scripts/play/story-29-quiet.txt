@@ -44,7 +44,11 @@ taxi 10 601 6 7
 taxi -8 592 5 6
 shot out
 state
-hop 90 phone
+# The yard is off the road, behind a row of trees.
+bring 290 404 0
+taxi 286 418 2.5 4
+hold space 1
+reach 20 phone
 won 60
 wait 3
 shot paid
