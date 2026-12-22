@@ -70,6 +70,9 @@ impl Hull {
     pub fn local(&self, p: Vec2) -> Vec2 {
         Vec2::new((p - self.at).dot(self.side), (p - self.at).dot(self.ahead))
     }
+    fn over(&self, p: Vec2) -> bool {
+        self.local(p).abs().cmplt(self.half).all()
+    }
     /// The way out for a round thing at `p` that overlaps it.
     pub fn push(&self, p: Vec2, radius: f32) -> Option<Vec2> {
         let q = self.local(p);
@@ -96,6 +99,8 @@ pub struct Swimmer {
     /// The stroke, 0 to 1 and round again, and how hard it is, 0 (treading) to 1.
     pub stroke: f32,
     pub effort: f32,
+    /// How many times as long as with bare lungs a breath lasts: more than 1 with a tank.
+    pub air: f32,
     /// Went under by falling, not by choice: comes up without being asked.
     pub(crate) fell: bool,
     pub(crate) climb: Option<(WayOut, Vec3, f32)>,
@@ -112,6 +117,7 @@ impl Default for Swimmer {
             lean: 0.0,
             stroke: 0.0,
             effort: 0.0,
+            air: 1.0,
             fell: false,
             climb: None,
             lack: 0.0,
@@ -226,7 +232,12 @@ impl Swimmer {
         }
         self.lean = towards(self.lean, lean, 4.0, dt);
         // Somebody lying flat can be nearer to the ground than their feet.
-        let floor = bed + 0.05 - 0.75 * smooth(0.3, 1.2, self.lean);
+        let lies = 0.05 - 0.75 * smooth(0.3, 1.2, self.lean);
+        // What they are nearly over carries them, and lifts them the rest of the way.
+        let chest = at.y + 0.95;
+        let below = |h: &&Hull| h.high < chest + 0.3 && h.over(p);
+        let upon = hulls.iter().filter(below).map(|h| h.high).fold(f32::MIN, f32::max) + lies;
+        let floor = (bed + lies).max(upon.min(at.y + 2.0 * dt));
         if at.y < floor {
             (at.y, self.velocity.y) = (floor, self.velocity.y.max(0.0));
         }
@@ -235,7 +246,7 @@ impl Swimmer {
         let mut q = p + flat(self.velocity) * dt;
         let (low, high) = (at.y + 0.95, at.y + 1.7);
         let roof = SLABS.iter().filter(|s| s.over(p, 0.1)).map(|s| s.low.y);
-        let keels = hulls.iter().filter(|h| h.local(p).abs().cmplt(h.half).all()).map(|h| h.low);
+        let keels = hulls.iter().filter(|h| h.over(p)).map(|h| h.low);
         if let Some(roof) = roof.chain(keels).filter(|y| *y > at.y + 1.2).min_by(f32::total_cmp)
             && high > roof - 0.02
         {
@@ -248,7 +259,7 @@ impl Swimmer {
                 let into = flat(self.velocity).dot(n).min(0.0);
                 self.velocity -= Vec3::new(n.x, 0.0, n.y) * into;
             }
-            for h in hulls.iter().filter(|h| h.high > low && h.low < high) {
+            for h in hulls.iter().filter(|h| h.high > low && h.low < high && !(h.high < chest + 0.3 && h.over(p))) {
                 if let Some(push) = h.push(q, RADIUS) {
                     q += push;
                 }
@@ -258,7 +269,7 @@ impl Swimmer {
 
         // ---- air
         if self.way == Way::Under {
-            self.breath = (self.breath - dt / BREATH * if sprint { 1.6 } else { 1.0 }).max(0.0);
+            self.breath = (self.breath - dt / (BREATH * self.air) * if sprint { 1.6 } else { 1.0 }).max(0.0);
             if self.breath == 0.0 {
                 self.lack += dt;
                 if self.lack >= 0.5 {

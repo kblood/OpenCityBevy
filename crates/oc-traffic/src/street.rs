@@ -63,6 +63,8 @@ pub struct Thing {
     pub on_road: bool,
     /// So light that a car can push it away.
     pub light: bool,
+    /// A car with nobody at the wheel: it waits for no light.
+    pub empty: bool,
 }
 impl Thing {
     fn person(&self) -> bool {
@@ -1328,7 +1330,7 @@ impl Street {
                 };
                 // It may only wait for the light, like us.
                 let c = &self.cars[i];
-                let drives = matches!(t.kind, Kind::Car | Kind::PlayerCar);
+                let drives = matches!(t.kind, Kind::Car | Kind::PlayerCar) && !t.empty;
                 let queues = drives && matches!(self.lamp(c.edge), Some(Lamp::Red | Lamp::Amber | Lamp::Left));
                 self.still[&t.id] > patience && !(queues && self.still[&t.id] < 60.0)
             }
@@ -1915,7 +1917,7 @@ mod tests {
     }
     fn thing(kind: Kind, at: Vec2, forward: Vec2) -> Thing {
         let half = if matches!(kind, Kind::Walker | Kind::Player) { Vec2::splat(0.3) } else { Vec2::new(1.0, 2.1) };
-        Thing { id: 9, kind, at, forward, half, velocity: Vec2::ZERO, siren: false, on_road: true, light: false }
+        Thing { id: 9, kind, at, forward, half, velocity: Vec2::ZERO, siren: false, on_road: true, light: false, empty: false }
     }
     /// The deepest overlap of any two cars that are within reach of each other.
     fn worst(s: &Street) -> (f32, String) {
@@ -2062,6 +2064,26 @@ mod tests {
             passed |= c.edge != l || c.s > 70.0;
         }
         assert!(passed, "still at {:.1}", s.car(id).unwrap().s);
+    }
+
+    #[test]
+    fn a_car_with_nobody_at_the_wheel_does_not_wait_for_the_light() {
+        let mut s = street(3);
+        let l = lane(&s, "lane:0,1>1,1:0");
+        let id = s.add(0, l, 12.0, 0.8).unwrap();
+        s.halt(id, 100.0);
+        let (at, way) = s.graph.edges[l].path.sample(70.0);
+        let driven = thing(Kind::Car, at, way);
+        let empty = Thing { id: 10, empty: true, ..thing(Kind::Car, at + right_of(way) * 40.0, way) };
+        let mut red = 0;
+        for _ in 0..500 {
+            s.step(DT, &[driven, empty], &[]);
+            if s.still[&9] > 5.0 && s.lamp(l) == Some(Lamp::Red) {
+                red += 1;
+                assert_eq!([0, 1].map(|t| s.stands(0, What::Thing(t))), [false, true]);
+            }
+        }
+        assert!(red > 0);
     }
 
     #[test]

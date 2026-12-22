@@ -27,6 +27,8 @@ const ACTIVE: usize = 3;
 /// Shots this near to a car are meant for its driver.
 const CLOSE: f32 = 14.0;
 const ANGRY_SECONDS: f64 = 4.5;
+/// How long a car in a lane waits for a driver who does not get in.
+const ALONE: f32 = 8.0;
 const MAX_LEFT: usize = 6;
 /// So many drivers stand beside their cars at a time, and only this near to the player.
 const OUT: usize = 2;
@@ -88,6 +90,8 @@ struct Auto {
     /// Core has made the car.
     made: bool,
     asked: f64,
+    /// How long it has been in a lane without its driver in it.
+    alone: f32,
     /// When the driver may get out for a look again.
     look_at: f64,
     /// Something frightened the driver beside the car, or while the car was stuck.
@@ -188,7 +192,16 @@ fn open(mut commands: Commands, town: Res<Town>, old: Option<Res<Traffic>>, mut 
 }
 
 type OnStreet = Or<(With<Vehicle>, With<Person>)>;
-type Seen<'a> = (Entity, &'a Body, Option<&'a Vehicle>, Option<&'a Person>, Has<Player>, Option<&'a Seated>, Has<Dead>, Option<&'a Owner>);
+type Seen<'a> = (
+    Entity,
+    &'a Body,
+    Option<(&'a Vehicle, Option<&'a Motion>)>,
+    Option<&'a Person>,
+    Has<Player>,
+    Option<&'a Seated>,
+    Has<Dead>,
+    Option<&'a Owner>,
+);
 
 /// A box as the drivers see it, if it lies in or beside a lane and is neither flat enough to drive over nor up in the air.
 fn junk(key: u64, solid: &Obb, street: &Street, town: &Town) -> Option<Thing> {
@@ -218,6 +231,7 @@ fn junk(key: u64, solid: &Obb, street: &Street, town: &Town) -> Option<Thing> {
         siren: false,
         on_road: true,
         light: solid.half.element_product() * 8.0 < LIGHT,
+        empty: false,
     })
 }
 
@@ -246,7 +260,8 @@ fn see(
     if looks {
         t.troops_at = clock.seconds + 2.0;
     }
-    for (entity, body, vehicle, person, is_player, seated, dead, owner) in &bodies {
+    for (entity, body, car, person, is_player, seated, dead, owner) in &bodies {
+        let vehicle = car.map(|c| c.0);
         let at = flat(body.at);
         if at.distance_squared(centre) > 220.0 * 220.0 || (person.is_some() && seated.is_some()) {
             continue;
@@ -296,6 +311,10 @@ fn see(
             siren: vehicle.is_some_and(|v| v.siren),
             on_road: !person || body.at.y < 0.1,
             light: false,
+            // A guided one is driven even when no driver is to be seen.
+            empty: car.is_some_and(|(v, motion)| {
+                motion != Some(&Motion::Guided) && v.seats[0].is_none_or(|who| bodies.get(who).is_ok_and(|b| b.6))
+            }),
         });
         if person && !dead && body.velocity.length_squared() < 0.25 && body.at.y > 0.1 {
             let near = t.kerbs.iter().filter(|k| k.0.distance_squared(at) < 2.2 * 2.2);
@@ -422,9 +441,15 @@ fn think(
         }
 
         let mut leave = false;
+        a.alone = if matches!(a.state, State::Lane(_)) && a.driver.is_some() && !seated { a.alone + dt } else { 0.0 };
         match &mut a.state {
             State::Lane(id) => {
                 let id = *id;
+                if a.alone > 0.0 {
+                    // It waits for its driver, but not for ever: one who cannot get in walks away.
+                    street.halt(id, 2.0 * dt);
+                    leave = a.alone > ALONE && vehicle.seats[0].is_none();
+                }
                 blinker = street.car(id).map_or(0, |c| c.blinker);
                 if let Some((fright, since)) = a.fright {
                     match fright {
@@ -441,7 +466,7 @@ fn think(
                         }
                         Fright::BailOut => {
                             street.halt(id, 3.0);
-                            leave = speed.abs() < 0.5 && now - since > 0.25;
+                            leave |= speed.abs() < 0.5 && now - since > 0.25;
                         }
                         Fright::FloorIt => a.fright = None,
                     }
@@ -456,7 +481,7 @@ fn think(
                     }
                 } else if a.runs {
                     a.runs = false;
-                    leave = a.driver.is_none();
+                    leave |= a.driver.is_none();
                 } else if let Some((at, waited)) = street.puzzled(id)
                     && waited > 6.0
                     && now >= a.look_at
@@ -740,6 +765,7 @@ fn auto(car: Entity, driver: Option<Entity>, model: usize, state: State) -> Auto
         hit: (0.0, false),
         made: false,
         asked: 0.0,
+        alone: 0.0,
         look_at: 0.0,
         runs: false,
         horn_until: 0.0,
@@ -907,6 +933,10 @@ mod tests {
     use crate::test_town;
     use std::sync::Arc;
 
+    /// Nobody gets into a car.
+    #[derive(Resource)]
+    struct Locked;
+
     /// The parts of core this needs: makes what is asked for, and seats who asks.
     fn core(
         mut commands: Commands,
@@ -914,6 +944,7 @@ mod tests {
         mut people: MessageReader<MakePerson>,
         mut get_in: MessageReader<GetIn>,
         mut vehicles: Query<&mut Vehicle>,
+        locked: Option<Res<Locked>>,
     ) {
         for m in cars.read() {
             let half = MODELS[fleet::find(&m.model)].half;
@@ -926,7 +957,7 @@ mod tests {
             let person = Person { role: m.role, seed: m.seed };
             commands.entity(m.entity).insert((body, person, Act::Move, Walk::default(), Owner(m.owner)));
         }
-        for g in get_in.read() {
+        for g in get_in.read().filter(|_| locked.is_none()) {
             if let Ok(mut v) = vehicles.get_mut(g.car) {
                 v.seats[0] = Some(g.who);
                 commands.entity(g.who).insert(Seated { car: g.car, seat: 0 });
@@ -980,6 +1011,22 @@ mod tests {
         let after = ours(&mut app);
         let moved = before.iter().filter(|b| after.iter().any(|a| a.0 == b.0 && a.1.at.distance(b.1.at) > 5.0)).count();
         assert!(moved * 2 > before.len(), "{moved} of {} moved", before.len());
+    }
+
+    #[test]
+    fn a_car_waits_for_its_driver_and_one_who_cannot_get_in_walks_away() {
+        let mut app = game();
+        app.insert_resource(Locked);
+        run(&mut app, 7.5);
+        let t = app.world().resource::<Traffic>();
+        let wait: Vec<(Entity, Entity)> = t.autos.iter().filter(|a| a.alone > 6.5).map(|a| (a.car, a.driver.unwrap())).collect();
+        assert!(wait.len() > 8, "{} cars", wait.len());
+        for (car, _) in &wait {
+            assert!(app.world().get::<Body>(*car).unwrap().velocity.length() < 0.1);
+        }
+        run(&mut app, 2.0);
+        let t = app.world().resource::<Traffic>();
+        assert!(t.autos.iter().all(|a| wait.iter().all(|w| a.driver != Some(w.1))));
     }
 
     #[test]

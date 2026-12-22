@@ -1,13 +1,15 @@
 use crate::{
     berths::*,
     boat::{self, *},
+    deep::{self, *},
     mesh,
     pilot::*,
+    seabed,
     swim::{self, *},
     wants::*,
     water::*,
 };
-use glam::{Vec2, Vec3};
+use glam::{IVec2, Vec2, Vec3};
 use std::{fs, path::Path, sync::LazyLock};
 
 static FLEET: LazyLock<Vec<Model>> = LazyLock::new(|| {
@@ -497,4 +499,191 @@ fn position_world_to_clip(p: vec3<f32>) -> vec4<f32> { return vec4<f32>(p, 1.0);
     let module = naga::front::wgsl::parse_str(&text).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&text)));
     Validator::new(ValidationFlags::all(), Capabilities::all()).validate(&module).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&text)));
     assert_eq!(module.entry_points.len(), 2);
+}
+
+// ---- the sea floor ------------------------------------------------------------------------------------------------------
+
+/// Dives at `from` for a find and comes up again the same way. The breath that is left, if it was reached without harm.
+fn dive_for(find: usize, from: Vec2, air: f32) -> Option<f32> {
+    const DT: f32 = 1.0 / 30.0;
+    let (goal, level) = (FINDS[find].at(), still(from)?);
+    let mut at = Vec3::new(from.x, level - TREAD, from.y);
+    let (mut s, mut yaw, mut news) = (Swimmer { air, ..Default::default() }, 0.0, Vec::new());
+    let (mut has, mut down, mut up) = (false, false, false);
+    let solids: Vec<Hull> = WRECKS.iter().flat_map(Lies::solids).chain(pieces(flat(goal), 9.0).filter_map(|q| q.solid())).collect();
+    let hulls: Vec<Hull> = solids.into_iter().filter(|h| h.at.distance(flat(goal)) < 16.0).collect();
+    for _ in 0..(100.0 / DT) as u32 {
+        has |= Dive::default().near(at, 0) == Some(find);
+        let low = at.y < goal.y + 0.8;
+        down |= low;
+        let gap = if has { from } else { flat(goal) } - flat(at);
+        let there = gap.length() < 0.4;
+        up |= has && there;
+        let way = if down && !there { gap.normalize() } else { Vec2::ZERO };
+        let wish = Wish { way, dive: !up && !low, rise: up, ..Default::default() };
+        s.advance(&mut at, &mut yaw, &wish, &calm(), &hulls, DT, &mut news);
+        if news.iter().any(|n| matches!(n, swim::News::Drowning(_))) {
+            return None;
+        }
+        if has && s.way == Way::Surface {
+            return Some(s.breath);
+        }
+    }
+    None
+}
+
+#[test]
+fn every_find_can_be_brought_up_on_one_breath_and_the_deepest_only_with_the_tank() {
+    // Straight down if that will do, or from one of the sides. Who has to look for it needs a few seconds more.
+    let best = |k: usize, air: f32| {
+        let round = (0..16).map(|i| Vec2::from_angle(i as f32 * std::f32::consts::TAU / 16.0) * 5.5);
+        let mut tries = [Vec2::ZERO].into_iter().chain(round).filter_map(|by| dive_for(k, flat(FINDS[k].at()) + by, air));
+        tries.find(|left| *left > 0.2)
+    };
+    let mut left: Vec<f32> = Vec::new();
+    for (k, find) in FINDS.iter().enumerate().take(FINDS.len() - 1) {
+        left.push(best(k, 1.0).unwrap_or_else(|| panic!("{} at {} is out of reach", find.name, find.at())));
+    }
+    assert!(left[0] > 0.7 && left.iter().any(|b| *b < 0.45), "from easy to hard: {left:?}");
+    let last = FINDS.len() - 1;
+    assert_eq!(best(last, 1.0), None, "the safe needs no tank");
+    assert!(best(last, TANK_AIR).is_some_and(|b| b > 0.4));
+    // The tank lies where one can stand, by the player's own boat.
+    assert!(dry(flat(TANK), TANK.y + 0.1).is_some_and(|y| (y - TANK.y).abs() < 0.01));
+}
+
+#[test]
+fn what_lies_on_the_bed_is_solid_and_under_every_keel() {
+    let keel = FLEET.iter().map(|m| m.draught.max(m.waterline)).fold(0.0, f32::max);
+    let on_the_lake = 0.24;
+    let clear = |top: f32, p: Vec2| {
+        let level = still(p).unwrap();
+        level - top > if level == POND { on_the_lake + 0.4 } else { keel + 0.8 }
+    };
+    for w in &WRECKS {
+        assert!(w.solids().all(|h| clear(h.high, h.at)), "{:?} reaches a keel", w.what);
+    }
+    let cells = |low: Vec2, high: Vec2| {
+        let (low, high) = (cell_of(low), cell_of(high));
+        (low.y..=high.y).flat_map(move |j| (low.x..=high.x).map(move |i| IVec2::new(i, j)))
+    };
+    let mut seen = std::collections::HashMap::new();
+    for cell in cells(Vec2::new(QUAY, -640.0), Vec2::new(800.0, 700.0)).chain(cells(LAKE - LAKE_RADII, LAKE + LAKE_RADII)) {
+        let Some(q) = piece(cell) else { continue };
+        *seen.entry(format!("{:?}", q.kind)).or_insert(0) += 1;
+        assert!(q.solid().is_none_or(|h| clear(h.high, h.at)), "{q:?} reaches a keel");
+    }
+    assert!(seen.len() == 10 && seen.values().all(|n| *n > 10), "{seen:?}");
+
+    // Down on a container one stands on it, and from the side it stops one.
+    let hollow = &WRECKS[4];
+    let top = hollow.floor() + 2.6;
+    let (mut yaw, mut news) = (0.0, Vec::new());
+    let mut go = |local: Vec3, way: Vec3, dive: bool, seconds: f32| {
+        let (mut at, way) = (hollow.place(local), flat(hollow.place(way) - hollow.place(Vec3::ZERO)));
+        let mut s = Swimmer { way: Way::Under, air: 100.0, ..Default::default() };
+        let hulls: Vec<Hull> = hollow.solids().collect();
+        s.advance(&mut at, &mut yaw, &Wish { way, dive, ..Default::default() }, &calm(), &hulls, seconds, &mut news);
+        at
+    };
+    let on = go(Vec3::new(-4.2, 6.0, 0.0), Vec3::ZERO, true, 8.0);
+    assert!((on.y - top).abs() < 0.4, "{on} over {top}");
+    let beside = go(Vec3::new(-9.0, 0.5, 0.0), Vec3::X, false, 6.0);
+    let gap = beside.distance(hollow.place(Vec3::new(-5.4, 0.5, 0.0)).with_y(beside.y));
+    assert!((0.25..0.6).contains(&gap), "{gap} m from the wall");
+}
+
+#[test]
+fn the_wrecks_lie_clear_of_the_missions() {
+    fn places(v: &serde_json::Value, out: &mut Vec<Vec2>) {
+        match v {
+            serde_json::Value::Array(a) => match a.iter().map(|n| n.as_f64()).collect::<Option<Vec<f64>>>() {
+                Some(n) if n.len() == 2 || n.len() == 3 => out.push(Vec2::new(n[0] as f32, n[n.len() - 1] as f32)),
+                _ => a.iter().for_each(|v| places(v, out)),
+            },
+            serde_json::Value::Object(o) => o.values().for_each(|v| places(v, out)),
+            _ => {}
+        }
+    }
+    let mut all = Vec::new();
+    for file in fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/missions")).unwrap() {
+        let path = file.unwrap().path();
+        if path.extension().is_some_and(|e| e == "json") {
+            places(&serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap(), &mut all);
+        }
+    }
+    all.retain(|p| still(*p).is_some());
+    assert!(all.len() > 40, "{}", all.len());
+    for p in all {
+        for w in &WRECKS {
+            assert!(w.at.distance(p) > w.what.room() + 12.0, "{:?} at {} lies by {p}", w.what, w.at);
+        }
+        for f in &FINDS {
+            assert!(flat(f.at()).distance(p) > 14.0, "{} lies by {p}", f.name);
+        }
+    }
+}
+
+#[test]
+fn a_find_comes_back_after_its_days_and_the_save_is_small() {
+    let mut dive = Dive::default();
+    let k = 10;
+    let at = FINDS[k].at() - Vec3::Y;
+    assert_eq!(dive.near(at, 5), Some(k));
+    dive.take(k, 5);
+    dive.tank = true;
+    let text = serde_json::to_string(&dive).unwrap();
+    assert_eq!(text, r#"{"tank":true,"taken":[[10,5]]}"#);
+    let mut dive: Dive = serde_json::from_str(&text).unwrap();
+    assert!(dive.tank && dive.near(at, 5).is_none() && !dive.lies(k, 4 + FINDS[k].days) && dive.lies(k, 5 + FINDS[k].days));
+    // Those that are back are forgotten with the next.
+    dive.take(0, 40);
+    assert_eq!(serde_json::to_string(&dive).unwrap(), r#"{"tank":true,"taken":[[0,40]]}"#);
+}
+
+#[test]
+fn fish_flee_from_a_diver_and_come_back() {
+    let mut shoal = (0..100).find_map(|i| Shoal::of(IVec2::new(36 + i, 5))).unwrap();
+    let home = shoal.at;
+    let mut now = 0.0;
+    let mut wait = |shoal: &mut Shoal, seconds: f32, from: Option<Vec3>| {
+        for _ in 0..(seconds * 30.0) as u32 {
+            now += 1.0 / 30.0;
+            shoal.swim(now, 1.0 / 30.0, from);
+        }
+    };
+    let diver = home + Vec3::new(1.0, 0.0, 0.5);
+    wait(&mut shoal, 3.0, Some(diver));
+    assert!(shoal.at.distance(diver) > 3.5 && shoal.fright > 0.1, "{shoal:?}");
+    wait(&mut shoal, 30.0, None);
+    assert!(shoal.fright < 0.01 && shoal.at.distance(home) < 7.0, "{shoal:?}");
+}
+
+#[test]
+fn the_sea_floor_is_drawn() {
+    let mut all: Vec<(String, mesh::Shape)> = WRECKS.iter().map(|w| (format!("{:?}", w.what), seabed::wreck(w))).collect();
+    for (w, (name, s)) in WRECKS.iter().zip(&all) {
+        // The drawing fits its solids.
+        let (low, high) = s.bounds();
+        let top = w.solids().map(|h| h.high).fold(f32::MIN, f32::max);
+        assert!((-0.5..1.2).contains(&(high.y - top)) && low.y > w.floor() - 1.5, "{name}: {low} {high}, {top}");
+        assert!(flat(high - low).max_element() < 2.0 * w.what.room(), "{name}: {low} {high}");
+    }
+    let mut strewn = mesh::Shape::default();
+    deep::pieces(Vec2::new(720.0, 100.0), 36.0).for_each(|q| seabed::piece(&mut strewn, &q));
+    let mut moving = mesh::Shape::default();
+    let eye = Vec3::new(720.0, -5.0, 100.0);
+    for (k, f) in FINDS.iter().enumerate() {
+        seabed::thing(&mut moving, f.what, f.at(), k as f32);
+        seabed::bubbles(&mut moving, f.at(), SEA, eye, 12.0);
+        seabed::glint(&mut moving, f.at(), eye, 12.0);
+    }
+    seabed::shafts(&mut moving, eye, Vec3::new(0.4, 0.8, 0.3));
+    (0..60).filter_map(|i| Shoal::of(IVec2::new(33 + i, 5))).for_each(|s| seabed::shoal(&mut moving, &s, 12.0));
+    all.extend([("strewn".into(), strewn), ("moving".into(), moving), ("tank".into(), seabed::tank())]);
+    for (name, s) in &all {
+        let n = s.at.len();
+        assert!(n > 60 && n < 40_000 && s.normal.len() == n && s.uv.len() == n && s.colour.len() == n, "{name}: {n}");
+        assert!(s.index.iter().all(|i| (*i as usize) < n) && s.at.iter().flatten().all(|v| v.is_finite()), "{name}");
+    }
 }

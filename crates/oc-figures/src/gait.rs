@@ -97,6 +97,8 @@ pub struct Ground<'a> {
     /// Where the feet stand at rest: to the left, forward, turned to the left. For a body of size 1.
     pub stance: [Vec3; 2],
     pub stride: f32,
+    /// Runs for sport.
+    pub jog: bool,
     pub solids: &'a World,
 }
 
@@ -110,6 +112,8 @@ pub struct Gait {
     pub velocity: Vec2,
     /// 0 walking to 1 running.
     pub run: f32,
+    /// 0 to 1: at ease, with short low steps, and running at a speed others walk at.
+    pub jog: f32,
     /// Body height without the edges of steps, and hip height in the world.
     base: f32,
     /// How fast that goes up, on stairs.
@@ -142,7 +146,8 @@ impl Gait {
     /// Stand here at once.
     pub fn put(&mut self, f: &Frame, g: &Ground) {
         let floor = g.solids.ground(g.at.xz(), g.at.y + STEP_UP, 0.0).max(g.at.y - 0.4);
-        *self = Gait { last: g.at, base: g.at.y, hips: floor + g.hips * f.size, alive: true, ..Gait::default() };
+        let jog = f32::from(u8::from(g.jog));
+        *self = Gait { last: g.at, base: g.at.y, hips: floor + g.hips * f.size, jog, alive: true, ..Gait::default() };
         for i in 0..2 {
             self.feet[i].goal = self.home(f, g, i);
             self.feet[i].goal_yaw = g.yaw + g.stance[i].z;
@@ -183,7 +188,8 @@ impl Gait {
         let up = (g.at.y - self.base) * ease(if (g.at.y - self.base).abs() > 0.5 { 60.0 } else { 14.0 }, g.dt);
         self.base += up;
         self.climb += ((up / g.dt).clamp(0.0, 1.5) - self.climb) * ease(5.0, g.dt);
-        self.run += (smooth((speed - 2.3) / 1.0) * (1.0 - g.crouch) - self.run) * ease(8.0, g.dt);
+        self.jog += (f32::from(u8::from(g.jog)) - self.jog) * ease(6.0, g.dt);
+        self.run += (smooth(speed - 2.3 + 1.1 * self.jog) * (1.0 - g.crouch) - self.run) * ease(8.0, g.dt);
 
         // Core lifts a body a little before it is over the next step: that step counts as the floor, or stairs would be jumps.
         let floor = g.solids.ground(g.at.xz(), g.at.y + 0.35, 0.16);
@@ -252,14 +258,18 @@ impl Gait {
         self.phase = if ahead { 0.02 } else { 0.52 };
     }
 
-    /// The share of a stride a foot is on the ground, and the strides a second.
+    /// The share of a stride a foot is on the ground.
+    fn duty(&self) -> f32 {
+        0.62 - (0.29 - 0.07 * self.jog) * self.run
+    }
+
+    /// That, and the strides a second.
     fn rhythm(&self, f: &Frame, g: &Ground, speed: f32) -> (f32, f32) {
-        let duty = 0.62 - 0.29 * self.run;
         let ahead = self.velocity.normalize_or_zero().dot(flat(g.yaw, 0.0, 1.0).xz());
         // Backwards and sideways the steps are shorter.
         let short = 0.72 + 0.28 * ahead.max(0.0) - 0.25 * g.crouch;
         let stride = (0.55 + 0.49 * speed).min(2.75) * short * f.size * g.stride;
-        (duty, speed / stride)
+        (self.duty(), speed / stride)
     }
 
     fn go(&mut self, f: &Frame, g: &Ground, speed: f32) {
@@ -319,7 +329,8 @@ impl Gait {
                 if flown > 0.4 {
                     foot.feel(f, g.solids, ease(24.0, g.dt));
                 }
-                foot.fly(g.dt, 0.050 + 0.19 * self.run + 0.03 * g.crouch, 0.10 + 0.45 * self.run);
+                let (high, kick) = (0.19 - 0.07 * self.jog, 0.45 - 0.17 * self.jog);
+                foot.fly(g.dt, 0.050 + high * self.run + 0.03 * g.crouch, 0.10 + kick * self.run);
             }
         }
     }
@@ -382,10 +393,10 @@ impl Gait {
     fn carry(&mut self, f: &Frame, g: &Ground, speed: f32) {
         let walk = if self.going { smooth(speed / 1.2) * (1.0 - self.run) } else { 0.0 };
         let crouch = 0.27 * g.crouch;
-        let duty = 0.62 - 0.29 * self.run;
+        let duty = self.duty();
         // Runners are lowest over the foot that stands.
         let bob = if self.going { ((self.phase - duty / 2.0) * 2.0 * std::f32::consts::TAU).cos() } else { 0.0 };
-        let height = g.hips - crouch - 0.012 * walk - 0.035 * self.run - 0.028 * self.run * bob + self.dip;
+        let height = g.hips - crouch - 0.012 * walk - 0.035 * self.run - (0.028 + 0.012 * self.jog) * self.run * bob + self.dip;
         let want = self.base + height * f.size;
         let mut may = f32::INFINITY;
         for i in 0..2 {

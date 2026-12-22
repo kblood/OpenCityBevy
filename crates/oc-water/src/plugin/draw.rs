@@ -22,12 +22,17 @@ use bevy::{
     shader::ShaderRef,
 };
 
+mod floor;
+
 pub struct DrawPlugin;
 impl Plugin for DrawPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(MaterialPlugin::<WaterMaterial>::default()).init_resource::<Fleet>().add_systems(
             Update,
-            (set_stage.run_if(resource_exists::<Town>).run_if(not(resource_exists::<Stage>)), (fleet, foam, light).chain())
+            (
+                (set_stage, floor::set).chain().run_if(resource_exists::<Town>).run_if(not(resource_exists::<Stage>)),
+                (fleet, foam, light, floor::show).chain(),
+            )
                 .chain()
                 .in_set(Water::Drawn),
         );
@@ -294,7 +299,7 @@ fn fleet(
 fn foam(
     stage: Option<ResMut<Stage>>,
     (clock, view): (Res<Clock>, Res<View>),
-    fleet: Res<Fleet>,
+    (fleet, dive): (Res<Fleet>, Res<Dive>),
     rings: Res<Rings>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut empty: Local<bool>,
@@ -308,6 +313,7 @@ fn foam(
     for r in rings.0.iter().filter(|r| r.at.distance(flat(view.eye)) < 120.0) {
         mesh::ring(r, clock.seconds, &mut shape);
     }
+    floor::boil(view.eye, &clock, &dive, &mut shape);
     let nothing = shape.index.is_empty();
     if nothing {
         shape.quad([Vec3::ZERO; 4], [Vec2::ZERO; 4], (0, mesh::PLAIN));

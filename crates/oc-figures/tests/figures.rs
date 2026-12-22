@@ -8,6 +8,7 @@ use oc_figures::{
     figure::{Carries, Figure, Load, Now, Perch, Seat},
     limp::{Bumper, Limp},
     looks::{FieldDress, Kind, Looks},
+    pastime::{self, HELD, LIPS, Meal, TABLE, UMBRELLAS},
     rig::*,
     sculpt::{Batch, rgb},
     swim::{Afloat, Way},
@@ -77,6 +78,7 @@ fn everybody_is_made_of_few_triangles() {
         let gang = [None, Some(0x1f2a3c), Some(0x4f8a57)][seed as usize % 3];
         let mut all = Kind::ALL.map(|kind| Looks::new(kind, seed)).to_vec();
         all.extend([soldier(seed), Looks::new(Kind::Criminal, seed).in_colours(0xc9b78f, 0x5b4c3c, gang)]);
+        all.push(Looks::new(Kind::Civilian, seed).in_running_clothes());
         for looks in all {
             let [near, far] = Figure::new(looks, 0.0).triangles();
             assert!((250..=620).contains(&near), "{seed}, {:?}: {near} near", looks.top);
@@ -295,7 +297,7 @@ fn a_jump_lifts_the_feet_and_the_knees_take_the_landing() {
 
 // ---- acts ---------------------------------------------------------------------------------------------------------------
 
-const ALL_ACTS: [Doing; 28] = [
+const ALL_ACTS: [Doing; 35] = [
     Doing::Aim(0.0),
     Doing::Fire(0.3),
     Doing::Reload,
@@ -324,6 +326,13 @@ const ALL_ACTS: [Doing; 28] = [
     Doing::GetOut,
     Doing::Aim(-0.4),
     Doing::Move,
+    Doing::Film { both: true },
+    Doing::Umbrella(0),
+    Doing::Film { both: false },
+    Doing::Guitar,
+    Doing::Eat { table: true },
+    Doing::Umbrella(1),
+    Doing::Jog,
 ];
 
 /// Every act after every other kind of act, with all sorts of things in hand: always whole numbers, never a leap.
@@ -337,7 +346,7 @@ fn acts_flow_into_each_other() {
         for i in 0..ALL_ACTS.len() * 36 {
             // Longer and shorter than the motions themselves.
             let doing = ALL_ACTS[i / 36 * (n + 1) % ALL_ACTS.len()];
-            let seat = (doing == Doing::Sit).then(|| Seat::bench(Vec3::ZERO, 0.0, f.frame.size));
+            let seat = matches!(doing, Doing::Sit | Doing::Eat { .. }).then(|| Seat::bench(Vec3::ZERO, 0.0, f.frame.size));
             f.update(&Now { doing, wields, seat, ..now(&flat) });
             let all = f.bones.map(|b| Vec3::from(b.translation));
             assert!(all.iter().all(|p| p.is_finite() && p.length() < 2.6), "{doing:?} with {wields}: {all:?}");
@@ -522,6 +531,113 @@ fn rowers_keep_hold_and_helms_stand_upright_on_a_rolling_boat() {
             assert!(sole.distance(feet[k]) < 0.03, "{roll}: foot {k} is {} from the deck", sole.distance(feet[k]));
             assert!(palm(&f, k).distance(hands[k]) < 0.06, "{roll}: hand {k}");
         }
+    }
+}
+
+// ---- pastimes -----------------------------------------------------------------------------------------------------------
+
+#[test]
+fn an_umbrella_is_over_the_head() {
+    let flat = World::default();
+    // The old, who stoop, among them.
+    for seed in 0..30 {
+        let (mut f, mut at) = (person(seed), Vec3::ZERO);
+        let colour = rgb(UMBRELLAS[seed as usize % 4]);
+        for i in 0..150 {
+            at.z += if i < 60 { 0.0 } else { 1.4 * DT };
+            f.update(&Now { at, doing: Doing::Umbrella(seed as u8 % 4), ..now(&flat) });
+            if i % 3 != 0 {
+                continue;
+            }
+            let (head, s) = (Vec3::from(f.bones[HEAD].translation), f.frame.size);
+            for near in [true, false] {
+                let mut b = Batch::default();
+                f.draw(near, &mut b);
+                let points = b.positions.iter().zip(&b.colours).filter(|(p, c)| c[..3] == colour && p[1] > head.y);
+                let canopy: Vec<Vec3> = points.map(|(p, _)| Vec3::from(*p)).collect();
+                assert!(canopy.len() >= 12, "{seed}, frame {i}: {} points", canopy.len());
+                let off = canopy.iter().sum::<Vec3>() / canopy.len() as f32 - head;
+                assert!(off.xz().length() < 0.25 * s, "{seed}, frame {i}: beside the head, {off}");
+                let low = canopy.iter().map(|p| p.y).fold(f32::MAX, f32::min) - head.y;
+                assert!(low > 0.27 * s, "{seed}, frame {i}: only {low} over the neck");
+            }
+        }
+    }
+}
+
+#[test]
+fn both_hands_are_at_the_strings() {
+    let flat = World::default();
+    for seed in 0..12 {
+        let mut f = person(seed);
+        for i in 0..500 {
+            f.update(&Now { doing: Doing::Guitar, ..now(&flat) });
+            if i < 30 {
+                continue;
+            }
+            let to_guitar = (f.bones[CHEST] * pastime::worn(&f.looks)).inverse();
+            let [left, right] = [0, 1].map(|i| to_guitar.transform_point3(palm(&f, i)));
+            let on_the_neck = (0.29..0.64).contains(&left.x) && left.y.abs() < 0.05 && (0.0..0.08).contains(&left.z);
+            assert!(on_the_neck, "{seed}, frame {i}: the left hand is at {left}");
+            let over_the_hole = (0.0..0.22).contains(&right.x) && right.y.abs() < 0.09 && (0.05..0.13).contains(&right.z);
+            assert!(over_the_hole, "{seed}, frame {i}: the right hand is at {right}");
+        }
+    }
+}
+
+#[test]
+fn food_and_drink_reach_the_lips_and_stay_over_the_table() {
+    let flat = World::default();
+    for seed in 0..12 {
+        for table in [true, false] {
+            let mut f = person(seed);
+            let s = f.frame.size;
+            let seat = Some(Seat::bench(Vec3::ZERO, 0.0, s));
+            let mut nearest = [f32::MAX; 2];
+            for i in 0..600 {
+                f.update(&Now { doing: Doing::Eat { table }, seat, ..now(&flat) });
+                if i < 30 {
+                    continue;
+                }
+                let lips = f.bones[HEAD].transform_point3(LIPS * s);
+                let things = [0, 1].map(|i| palm(&f, i) + HELD[i] * s);
+                nearest = [0, 1].map(|i| nearest[i].min(things[i].distance(lips)));
+                let under = [0, 1].map(|i| things[i].y - [0.055, 0.036][i] * s - TABLE);
+                assert!(!table || under.iter().all(|y| *y > -0.02), "{seed}, frame {i}: {under:?} over the table");
+            }
+            assert!(nearest[0] < 0.10 && nearest[1] < 0.075, "{seed}, table {table}: {nearest:?} from the lips");
+        }
+    }
+    let m = Meal::at(2.9);
+    assert!(m.bite == 0.0 && m.sip == 0.0, "a rest between: {m:?}");
+}
+
+/// Who jogs is told from who flees by the back and the arms, and has their feet on the ground as well.
+#[test]
+fn joggers_run_at_ease() {
+    let flat = World::default();
+    for seed in 0..6 {
+        let run = |doing: Doing, speed: f32| {
+            let mut f = person(seed);
+            let mut at = Vec3::ZERO;
+            let [slid, under, _] = walk(&mut f, &flat, 4.0, |t| {
+                at.z += along(t, speed, 9.0) * DT;
+                (at, 0.0, doing)
+            });
+            assert!(slid < 0.02 && under < 0.02, "{seed}, {doing:?}: slid {slid}, {under} under the ground");
+            let (mut lean, mut least, mut most) = (0.0, f32::MAX, f32::MIN);
+            for _ in 0..90 {
+                at.z += speed * DT;
+                f.update(&Now { at, doing, ..now(&flat) });
+                lean += (f.bones[HEAD].translation.z - f.bones[HIPS].translation.z) / 90.0;
+                let hand = palm(&f, 0).z - at.z;
+                (least, most) = (least.min(hand), most.max(hand));
+            }
+            [lean, most - least]
+        };
+        let (jogs, flees) = (run(Doing::Jog, 2.8), run(Doing::Move, 3.6));
+        assert!(jogs[0] < 0.75 * flees[0], "{seed}: leans {} ahead, fleeing {}", jogs[0], flees[0]);
+        assert!(jogs[1] < 0.75 * flees[1], "{seed}: the hand swings {}, fleeing {}", jogs[1], flees[1]);
     }
 }
 

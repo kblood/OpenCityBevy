@@ -11,7 +11,9 @@ onto 60 drive birdie
 board linden_saloon 40
 wait 9
 shot birdie-aboard
-drive -300 311 12 through
+# Whoever saw the car go has called the police.
+bring -560 -320 0
+until nostars 120
 shot driving
 bring -650 2 -90
 taxi -705 -3 5 10

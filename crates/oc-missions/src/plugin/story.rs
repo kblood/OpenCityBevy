@@ -84,6 +84,10 @@ pub fn think(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
         return;
     }
 
+    // Only what the player and their friends do: in the streets the police shoot at others all day.
+    let ours = friends(&story.run, desk, hero);
+    desk.heard.shots.retain(|(by, ..)| ours.contains(by));
+    desk.heard.blasts.retain(|(by, ..)| ours.contains(by));
     story.den.hear(&mut story.run, &mut desk.troupe, &desk.heard, st);
     let mut sight = look(&story, desk, st, hero);
     sight.skip = scene::skips(&story.run, st, hero);
@@ -746,16 +750,25 @@ fn come_along(e: &mut Extra, story: &Story, st: &mut Stage, map: &Map, hero: &He
 }
 const FOLLOWS: f32 = 4.4;
 
-/// Shots near by, a gun that points at them, or a wound.
+/// The player and whoever is on their side.
+fn friends(run: &Run, desk: &Desk, hero: &Hero) -> Vec<Entity> {
+    let with = |e: &&Extra| run.mission.people.get(&e.id).is_some_and(|p| matches!(p.does, Does::Waits)) || follows(run, &e.id);
+    desk.troupe.of(Job::Story).filter(with).map(|e| e.entity).chain([hero.id]).collect()
+}
+
+/// Shots or an explosion of [`friends`] near by, a gun that points at them, or a wound.
 fn alarmed(e: &Extra, st: &Stage, hero: &Hero, heard: &Heard) -> bool {
     let Some(at) = st.at(e.entity) else { return false };
-    let shot = heard.shots.iter().any(|(by, from, to)| {
-        *by != e.entity && (from.distance(at) < 40.0 || to.distance(at) < 20.0 || crate::drive::near(at, *from, *to) < 6.0)
-    });
+    let shot = heard
+        .shots
+        .iter()
+        .any(|(_, from, to)| from.distance(at) < 40.0 || to.distance(at) < 20.0 || crate::drive::near(at, *from, *to) < 6.0);
+    // Far off it is only a bang in the city.
+    let blast = heard.blasts.iter().any(|(_, place, reach)| place.distance(at) < reach * 0.5);
     let way = Vec2::new(st.view.forward.x, st.view.forward.z).normalize_or_zero();
     let aimed =
         st.held.aiming && !st.held.weapon.is_empty() && hero.off(at) < 35.0 && way.dot((at - hero.at()).normalize_or_zero()) > 0.985;
-    shot || st.is_hurt(e.entity) || (aimed && st.clear(hero.at(), at))
+    shot || blast || st.is_hurt(e.entity) || (aimed && st.clear(hero.at(), at))
 }
 
 /// From how far a weapon is used.

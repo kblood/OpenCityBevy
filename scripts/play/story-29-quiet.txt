@@ -21,7 +21,7 @@ walk 70 584
 behind 76 569.5 60
 shot first-pass
 walk 88 582
-walk 94 592
+walk 100 594
 behind 100.5 606.5 60
 reach 5 beside the parked
 board army_truck 30
@@ -29,6 +29,7 @@ reach 10 hide the truck
 state
 taxi 58 601 5 6
 taxi 10 601 6 7
+taxi -8 592 5 6
 shot out
 state
 hop 90 phone

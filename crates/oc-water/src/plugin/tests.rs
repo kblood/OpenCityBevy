@@ -19,6 +19,7 @@ fn person(role: Role, at: Vec3) -> impl Bundle {
 struct Heard {
     pulled: usize,
     harm: f32,
+    paid: i64,
 }
 
 /// The player stands on the first pontoon beside their rowing boat.
@@ -49,6 +50,7 @@ fn app() -> (App, Entity) {
         .add_message::<Hurt>()
         .add_message::<Effect>()
         .add_message::<Notice>()
+        .add_message::<Pay>()
         .add_message::<PlaySound>()
         .add_message::<Fired>()
         .add_message::<Alarm>()
@@ -57,10 +59,14 @@ fn app() -> (App, Entity) {
         .configure_sets(Update, (Phase::Input, Phase::Think, Phase::Move, Phase::Contact, Phase::React, Phase::Show).chain())
         .add_plugins(WaterPlugin { assets: Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets") })
         .add_systems(Update, make.after(Phase::Think).before(Phase::Move))
-        .add_systems(PostUpdate, |mut i: MessageReader<GotIn>, mut h: MessageReader<Hurt>, mut heard: ResMut<Heard>| {
-            heard.pulled += i.read().filter(|g| g.pulled_out.is_some()).count();
-            heard.harm += h.read().map(|h| h.amount).sum::<f32>();
-        });
+        .add_systems(
+            PostUpdate,
+            |mut i: MessageReader<GotIn>, mut h: MessageReader<Hurt>, mut p: MessageReader<Pay>, mut heard: ResMut<Heard>| {
+                heard.paid += p.read().map(|p| p.amount).sum::<i64>();
+                heard.pulled += i.read().filter(|g| g.pulled_out.is_some()).count();
+                heard.harm += h.read().map(|h| h.amount).sum::<f32>();
+            },
+        );
     let at = Vec3::new(633.6, SEA + 0.55, PONTOONS[0] + 1.0);
     let me = app.world_mut().spawn((Player, person(Role::Player, at))).id();
     run(&mut app, 3);
@@ -266,4 +272,36 @@ fn who_walks_off_the_quay_swims_and_the_save_keeps_the_boat_where_it_lies() {
     app.world_mut().resource_mut::<Pressed>().down.push(Action::Jump);
     run(&mut app, 90);
     assert_eq!(app.world().get::<Swimmer>(me).unwrap().way, Way::Surface);
+}
+
+#[test]
+fn a_find_is_taken_with_a_key_paid_for_once_and_stays_away_after_loading() {
+    let (mut app, me) = app();
+    let find = &deep::FINDS[1];
+    // First the tank, which lies on the pontoon.
+    app.world_mut().get_mut::<Body>(me).unwrap().at = deep::TANK + Vec3::Z * 0.7;
+    run(&mut app, 1);
+    assert_eq!(app.world().resource::<Prompt>().text, "E  TAKE THE DIVING TANK");
+    press(&mut app, Action::Interact);
+    app.world_mut().get_mut::<Body>(me).unwrap().at = find.at() + Vec3::new(0.0, 0.1, 0.6);
+    app.world_mut().resource_mut::<Pressed>().down.push(Action::Crouch);
+    run(&mut app, 3);
+    assert_eq!(app.world().resource::<Prompt>().text, "E  TAKE THE DROPPED BAG");
+    assert_eq!(app.world().get::<Swimmer>(me).unwrap().air, deep::TANK_AIR);
+    press(&mut app, Action::Interact);
+    press(&mut app, Action::Interact);
+    assert_eq!(app.world().resource::<Heard>().paid, find.pays);
+    app.world_mut().write_message(Saving);
+    run(&mut app, 1);
+    *app.world_mut().resource_mut::<Dive>() = Dive::default();
+    app.world_mut().write_message(Restored);
+    run(&mut app, 2);
+    let dive = app.world().resource::<Dive>();
+    let day = app.world().resource::<Clock>().day;
+    assert!(dive.tank && !dive.lies(1, day) && dive.lies(1, day + find.days));
+    // A new game starts without.
+    app.world_mut().resource_mut::<SaveParts>().0.clear();
+    app.world_mut().write_message(Restored);
+    run(&mut app, 2);
+    assert_eq!(*app.world().resource::<Dive>(), Dive::default());
 }

@@ -240,7 +240,7 @@ impl Game {
         app.add_message::<Teleport>().add_message::<Pay>().add_message::<GiveWeapon>().add_message::<Attack>().add_message::<Notice>();
         app.add_message::<Say>().add_message::<PlaySound>().add_message::<Effect>().add_message::<Crime>().add_message::<SaveRequest>();
         app.add_message::<MissionStarted>().add_message::<MissionEnded>().add_message::<Setback>().add_message::<Restored>();
-        app.add_message::<Fired>().add_message::<Crash>().add_message::<GotIn>().add_message::<Saving>();
+        app.add_message::<Fired>().add_message::<Alarm>().add_message::<Crash>().add_message::<GotIn>().add_message::<Saving>();
         app.init_resource::<Clock>().init_resource::<Pressed>().init_resource::<Wanted>().init_resource::<Held>().init_resource::<Blips>();
         app.init_resource::<Prompt>().init_resource::<Menu>().init_resource::<SaveParts>().init_resource::<Log>();
         app.insert_resource(Wallet { cash: 500 });
@@ -657,6 +657,42 @@ fn without_a_hideout_the_stand_ins_watch() {
     game.wait(0.5);
     follow_the_clerk(&mut game);
     assert_eq!(game.res::<Log>().paid, [100], "nothing extra for being quiet");
+}
+
+/// Guest List failed because the police shot at somebody else down the street.
+#[test]
+fn only_what_the_player_and_friends_do_alarms_the_watch() {
+    for (whose, how) in [("hero", "shot"), ("ada", "shot"), ("hero", "blast")] {
+        watch_hears(whose, how);
+    }
+}
+
+fn watch_hears(whose: &str, how: &str) {
+    let mut game = Game::with(QUIET);
+    let hero = game.hero;
+    game.put(hero, -60.0, 7.0);
+    game.wait(0.1);
+    game.press(&[Action::Interact]);
+    game.wait(0.5);
+    game.press(&[Action::Interact]);
+    game.wait(0.5);
+    let officer = game.app.world_mut().spawn_empty().id();
+    let shot = |by| Fired { by, from: Vec3::new(50.0, 1.4, 7.0), to: Vec3::new(62.0, 1.0, 7.0), hit: None };
+    let blast = |by, x| Alarm { at: Vec3::new(x, 0.0, 7.0), kind: AlarmKind::Blast, by, reach: 140.0 };
+    game.send(shot(officer));
+    game.send(blast(Some(officer), 70.0));
+    game.send(blast(None, 70.0));
+    game.send(blast(Some(hero), -60.0));
+    game.wait(0.5);
+    assert!(!game.told("They know you are here."), "alarmed by others, or from far away");
+    let by = if whose == "ada" { game.extra("ada") } else { hero };
+    if how == "shot" {
+        game.send(shot(by))
+    } else {
+        game.send(blast(Some(by), 90.0))
+    }
+    game.wait(0.5);
+    assert!(game.told("They know you are here."), "deaf to the {how} of {whose}");
 }
 
 #[test]

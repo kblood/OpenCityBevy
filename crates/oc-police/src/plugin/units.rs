@@ -544,14 +544,17 @@ pub fn roll(clock: Res<Clock>, town: Res<Town>, mut units: Query<(&mut Body, &mu
         }
         let from = flat(body.at);
         let (at, yaw, speed) = drive::roll(from, body.yaw, unit.speed, unit.order, dt);
+        // It slides along the edge of the quay like any other car; straight at it, the edge is a wall.
+        let kept = town.solids.keep_wheels(at, body.half.z);
+        let edge = kept.distance(from) < 0.3 * at.distance(from);
+        let at = kept;
         let half = Vec2::new(body.half.x, body.half.z) * 0.95;
         let touch = |at: Vec2, yaw: f32| town.solids.rect_contact(at, crate::ahead(yaw), half, body.at.y + 0.35, body.at.y + 1.4);
         let deeper = |depth: f32| touch(from, body.yaw).is_none_or(|h| h.depth < depth - 1e-3);
-        if let Some(hit) = touch(at, yaw)
-            && ((at - from).dot(hit.normal) < 0.0 || deeper(hit.depth))
-        {
+        let wall = touch(at, yaw).filter(|hit| (at - from).dot(hit.normal) < 0.0 || deeper(hit.depth));
+        if let Some(push) = wall.map(|hit| hit.normal * hit.depth.min(0.1)).or(edge.then_some(Vec2::ZERO)) {
             // Into a wall, or the tail swings against a post: stand, push clear of it, and try another way.
-            let clear = from + hit.normal * hit.depth.min(0.1);
+            let clear = from + push;
             (body.at.x, body.at.z, body.velocity) = (clear.x, clear.y, Vec3::ZERO);
             unit.speed = 0.0;
             if !unit.go.backing() {

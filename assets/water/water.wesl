@@ -149,11 +149,13 @@ const SKIN: u32 = 4u;
 const GLASS: u32 = 5u;
 const BOARDS: u32 = 6u;
 const GLOW: u32 = 7u;
+const WEED: u32 = 8u;
+const SHAFT: u32 = 9u;
 
 const TAG_BRAKE: u32 = 0x2000000u;
 const TAG_LAMPS: u32 = 0x4000000u;
 
-// ---- the water's shape: the same numbers as in crates/oc-water/src/water.rs
+// ---- the water's shape: the same numbers as in crates/oc-water/src/water.rs, but for the deep hollow, which nobody sees from above
 const SEA: f32 = -2.0;
 const POND: f32 = -0.25;
 const QUAY: f32 = 612.0;
@@ -241,6 +243,10 @@ fn vertex(v: Vertex) -> Varying {
     if (code == WATER || code == FOAM) {
         world.y = level_at(world.xz) + swell(world.xz).z * near_waves(world.xz);
     }
+    if (code == WEED) {
+        let sway = look.ambient_up.w * 1.1 + world.x * 0.7 + world.z * 0.4;
+        world += vec3<f32>(sin(sway), 0.0, cos(sway * 0.8)) * 0.11 * v.uv.y;
+    }
     out.clip = position_world_to_clip(world);
     if (code == FOAM) {
         // One hundredth nearer, so that it lies on the water. Depth runs backwards.
@@ -286,12 +292,16 @@ fn ripples(p: vec2<f32>, seconds: f32) -> vec2<f32> {
     return away / d * (1.0 - age) * smoothstep(0.09, 0.0, abs(d - age * 0.45));
 }
 
-fn light_on(at: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+fn day_on(at: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     let open = 1.0 - smoothstep(0.45, 0.85, look.cloud_top.w);
     let shadow = 1.0 - 0.38 * open * look.disc.w * clouds(at.xz * 0.0042).x;
     var light = mix(look.ambient_down.rgb, look.ambient_up.rgb, n.y * 0.5 + 0.5);
     light += look.sun_colour.rgb * max(dot(n, look.sun.xyz), 0.0) * shadow * look.sun.w;
-    return light + beam(at, n) + spots(at, n);
+    return light;
+}
+
+fn light_on(at: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    return day_on(at, n) + beam(at, n) + spots(at, n);
 }
 
 const FOAM_COLOUR: vec3<f32> = vec3<f32>(0.90, 0.95, 0.94);
@@ -365,6 +375,15 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         return finish(mix(water(in, eye, distance, threshold), look.fog.rgb, fog), threshold);
     }
 
+    if (in.code == SHAFT) {
+        // Narrow and soft, and never quite still.
+        let own = in.world.x * 0.31 + in.world.z * 0.23;
+        let flicker = 0.7 + 0.3 * sin(seconds * 0.9 + own);
+        let bright = (1.0 - abs(in.uv.x * 2.0 - 1.0)) * (1.0 - in.uv.y) * flicker * smoothstep(1.5, 5.0, distance) * (1.0 - fog);
+        if (threshold > bright * 0.42) { discard; }
+        return finish(look.fog.rgb * 1.25 + vec3<f32>(0.10, 0.16, 0.14), threshold);
+    }
+
     var n = normalize(in.normal);
     // Sheets have one normal and two sides.
     if (in.code != FOAM && in.code != BED && dot(n, eye) > 0.0) { n = -n; }
@@ -404,19 +423,29 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     } else if (in.code == BOARDS) {
         let board = in.uv.x / 0.14;
         base *= 0.86 + 0.28 * hash(vec2<f32>(floor(board), floor(in.uv.y * 0.3))) - select(0.0, 0.35, fract(board) < 0.1 && distance < 40.0);
+    } else if (in.code == WEED) {
+        base *= 0.72 + 0.16 * min(in.uv.y, 2.5);
     } else {
         base *= 0.90 + 0.20 * hash(floor(in.world.xz * 8.0) + floor(in.world.y * 8.0));
         if (in.code == BED) { base *= mix(1.0, 0.70, smoothstep(-0.32, -0.05, deep + 0.10 * noise(in.world.xz * 0.4))); }
+        if (in.code == BED && deep > 0.5) {
+            // Ripples in the sand, and darker patches of it.
+            let p = in.world.xz;
+            let ripple = sin(dot(p, vec2<f32>(6.3, 2.1)) + 3.0 * noise(p * 0.45));
+            base *= 1.0 + 0.13 * ripple * smoothstep(0.5, 1.5, deep) * (1.0 - smoothstep(10.0, 26.0, distance));
+            base *= 0.84 + 0.32 * noise(p * 0.16);
+        }
         if (look.wet.x > 0.0 && n.y > 0.7) { base *= 1.0 - 0.18 * look.wet.x; }
     }
 
-    var light = light_on(in.world, n);
+    var light = day_on(in.world, n);
     if (deep > 0.0 && glow == 0.0) {
         // Under water red goes first, and the waves throw nets of light.
         let net = noise(in.world.xz * 1.3 + seconds * 0.5) + noise(in.world.zx * 1.7 - seconds * 0.6) - 1.0;
-        light *= 1.0 + 1.2 * smoothstep(0.12, 0.0, abs(net)) * exp(-deep * 0.4) * look.disc.w * max(n.y, 0.0);
-        light *= exp(-deep * vec3<f32>(0.38, 0.13, 0.12));
+        light *= 1.0 + 1.2 * smoothstep(0.12, 0.0, abs(net)) * exp(-deep * 0.14) * look.disc.w * max(n.y, 0.0);
+        light *= exp(-deep * vec3<f32>(0.15, 0.045, 0.04));
     }
+    light += beam(in.world, n) + spots(in.world, n);
     var c = base * mix(light, vec3<f32>(1.0), glow);
     if (shine > 0.0 && glow < 0.5) {
         let r = reflect(eye, n);
