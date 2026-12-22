@@ -128,7 +128,7 @@ pub fn work(
                     let cable = commands.spawn(Bar { from, to: from, thick: 0.05, of: Stuff::Cable }).id();
                     let pulled = trailer::end(&car.plan, winch.nose);
                     unit.tow = Some(Tow { car: h.car, cable, winch, end: pulled, settled: false, held: false });
-                    out.noise("shutter", body.at);
+                    out.noise("winch", body.at);
                     (h.step, h.since) = (Step::Pull, now);
                 }
             }

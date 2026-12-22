@@ -526,7 +526,7 @@ pub fn fly(
             }
         }
         if m.mark.is_some() && m.thing.comes_back() && due(0.45) {
-            out.sound(if m.thing == Thing::Gas { "smoke" } else { "tick" }, at, 0.5);
+            out.sound(if m.thing == Thing::Gas { "smoke" } else { "fuse" }, at, 0.5);
         }
         // Those who cannot see it hear the others.
         if m.thing.feared() > 0.0 && now - m.told_at > 0.7 {

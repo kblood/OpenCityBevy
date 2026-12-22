@@ -1,6 +1,8 @@
 //! Sounds made from sums instead of recordings, all seeded, so they are the same in every run. Sirens, whistles, fire and blast
 //! follow the Unity version's recipes.
 
+pub mod things;
+
 use std::f32::consts::TAU;
 
 pub const RATE: u32 = 24_000;
@@ -352,10 +354,14 @@ fn band(seed: u64, fast: f32, slow: f32) -> impl FnMut() -> f32 {
 }
 
 /// A loop without a seam: `at` gets the time and a noise that closes on itself. Its tones must run whole cycles in `seconds`.
-fn around(seconds: f32, mut noise: impl FnMut() -> f32, mut at: impl FnMut(f32, f32) -> f32) -> Vec<f32> {
+fn around(seconds: f32, noise: impl FnMut() -> f32, at: impl FnMut(f32, f32) -> f32) -> Vec<f32> {
+    around_uncut(seconds, noise, at).into_iter().map(|s| s.clamp(-1.0, 1.0)).collect()
+}
+/// The same for what [`lift`] brings down afterwards.
+fn around_uncut(seconds: f32, mut noise: impl FnMut() -> f32, mut at: impl FnMut(f32, f32) -> f32) -> Vec<f32> {
     const FADE: f32 = 0.25;
     let long = (0..((seconds + FADE) * R).round() as usize).map(|_| noise()).collect();
-    seam(long, FADE).into_iter().enumerate().map(|(i, n)| at(i as f32 / R, n).clamp(-1.0, 1.0)).collect()
+    seam(long, FADE).into_iter().enumerate().map(|(i, n)| at(i as f32 / R, n)).collect()
 }
 
 /// A tone with its overtones, each with its strength.
