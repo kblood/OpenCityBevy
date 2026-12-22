@@ -696,7 +696,7 @@ fn cars(
             (heard.on - clock.dt).max(0.0)
         };
         let pedals = pedals.copied().unwrap_or_default();
-        let wheels = !matches!(make, Make::Boat | Make::Aircraft);
+        let wheels = !matches!(make, Make::Boat | Make::Aircraft | Make::Horse);
         if !wheels && distance < 70.0 && speed.abs() > 0.5 {
             // The hull of a boat, the floats of a seaplane, or the wheels of an aircraft on the ground.
             let along = match ambience::water_level(body.at.xz()) {

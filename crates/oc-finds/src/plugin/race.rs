@@ -114,11 +114,13 @@ pub(crate) fn trials(
     mut tell: Tell,
 ) {
     let kind = |off: Option<OffRoad>| match off {
-        None => Kind::Land,
-        Some(OffRoad::Boat) => Kind::Water,
-        Some(OffRoad::Aircraft) => Kind::Air,
+        None => Some(Kind::Land),
+        Some(OffRoad::Boat) => Some(Kind::Water),
+        Some(OffRoad::Aircraft) => Some(Kind::Air),
+        // Horses have a race of their own.
+        Some(OffRoad::Horse) => None,
     };
-    let drives = mine.drives().map(|d| (d.1.at, kind(d.3)));
+    let drives = mine.drives().and_then(|d| Some((d.1.at, kind(d.3)?)));
     let busy = goal.is_some_and(|g| !g.text.is_empty());
 
     if let Some(mut run) = now.run {

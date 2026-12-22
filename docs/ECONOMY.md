@@ -9,6 +9,7 @@ in play. Everything in the second is a constant in `crates/oc-economy`, or for c
 |---|---|---|---|
 | Taxi | $26–30 for 300 m in 45 s | about $210 | No risk. The first mission shall pay more than a long ride |
 | Races | $150 and $205 after the fee | about $450 | Only when won |
+| Horse race, jumping course | $220, 100, 50 after a fee of $50; $140, 70, 30 after $20 | about $290, once a day | Again on the same day it pays a third and at most the fee: $50, 30, 15 and $20, 20, 10. *Times are reckoned, not yet played* |
 | Corner Courier | $115 and a bonus | about $400 | |
 | Fire engine | $115, each call $32 more up to the ninth | about $900 | Without a break; the start counts again after a stop |
 | Ambulance | $135, the same way | about $1,000 | |
@@ -41,6 +42,7 @@ in play. Everything in the second is a constant in `crates/oc-economy`, or for c
 | Tuning, everything of the best | $2,230 | a little more than one |
 | Boats | $900 jet ski, $1,900 airboat, $2,600 RIB, $4,200 speedboat, $7,500 sloop, $9,500 trawler, $24,000 cruiser | half to 13 |
 | Aircraft | $4,800 ultralight, $14,000 Plover, $26,000 stunt plane, $45,000 helicopter, $60,000 twin | 3 to 32 |
+| Horses | $25–40 for a day; $1,800 pony, $2,900 heavy horse, $3,400 riding horse, half back in part exchange | 1 to 2 |
 | Homes | $600 motel room, $4,500 Wren Flat, $12,000 Alder Apartments, $38,000 house in Alderbank | a third to 20 |
 
 | Business | Price | A day | Pays for itself in |

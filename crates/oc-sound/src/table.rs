@@ -2,7 +2,7 @@
 
 use crate::synth::things;
 use crate::wants::Group::{self, *};
-use crate::{animals, birds, guitar, sealife, synth, wildlife};
+use crate::{animals, birds, guitar, horses, sealife, synth, wildlife};
 
 #[derive(Clone, Copy, Debug)]
 pub enum Takes {
@@ -76,6 +76,12 @@ pub const SOUNDS: &[Sound] = &[
     once("purr", Made(animals::purr), Effects, 1, 0.5, 0.04, 1.0, 7.0),
     once("gator", Made(animals::gator), Effects, 2, 0.8, 0.05, 4.0, 45.0),
     once("blow", Made(animals::blow), Effects, 1, 0.6, 0.1, 5.0, 70.0),
+    // Horses.
+    once("hoof_soft", Made(horses::hoof_soft), Effects, 0, 0.55, 0.07, 2.5, 38.0),
+    once("hoof_hard", Made(horses::hoof_hard), Effects, 0, 0.5, 0.06, 3.0, 55.0),
+    once("neigh", Made(horses::neigh), Effects, 2, 0.6, 0.06, 5.0, 90.0),
+    once("snort", Made(horses::snort), Effects, 1, 0.5, 0.08, 2.0, 25.0),
+    once("rail", Made(horses::rail), Effects, 1, 0.7, 0.06, 3.0, 50.0),
     once("chirp", Made(birds::chirp), Effects, 0, 0.3, 0.05, 2.5, 45.0),
     once("birdsong", Made(birds::birdsong), Effects, 0, 0.32, 0.06, 3.0, 50.0),
     once("caw", Made(birds::caw), Effects, 0, 0.45, 0.05, 6.0, 95.0),

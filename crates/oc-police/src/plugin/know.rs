@@ -319,6 +319,7 @@ pub fn hear(
             p.loot = match news.seats.get(crime.by).ok().and_then(|s| news.off_road.get(s.car).ok()) {
                 Some(OffRoad::Boat) => Loot::Boat,
                 Some(OffRoad::Aircraft) => Loot::Aircraft,
+                Some(OffRoad::Horse) => Loot::Horse,
                 None => Loot::Car,
             };
         }

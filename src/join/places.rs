@@ -135,3 +135,16 @@ fn one_fishes_on_the_pontoon_and_takes_the_ferry_on_its_stage() {
     }
     assert_eq!(shared, 2);
 }
+
+#[test]
+fn nobody_builds_jumps_or_walks_on_the_grounds_of_the_stable() {
+    let (low, high) = oc_horses::places::GROUNDS;
+    let there = |p: Vec2| p.cmpge(low).all() && p.cmple(high).all();
+    for (who, p) in everybody() {
+        assert!(!there(p), "{who} at {p}");
+    }
+    for (key, blocks) in build::all(|_| 0.0) {
+        assert!(blocks.iter().all(|b| !there(flat(b.centre))), "{key}");
+    }
+    assert!(oc_finds::ramps::RAMPS.iter().all(|r| !there(r.lip)));
+}

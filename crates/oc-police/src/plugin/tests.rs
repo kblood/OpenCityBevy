@@ -247,7 +247,12 @@ fn a_call_brings_one_car_after_a_delay_and_the_officers_cuff_a_quiet_suspect() {
 
 #[test]
 fn the_dispatcher_says_what_was_stolen() {
-    for (off_road, words) in [(None, "Stolen car"), (Some(OffRoad::Boat), "Stolen boat"), (Some(OffRoad::Aircraft), "Stolen aircraft")] {
+    for (off_road, words) in [
+        (None, "Stolen car"),
+        (Some(OffRoad::Boat), "Stolen boat"),
+        (Some(OffRoad::Aircraft), "Stolen aircraft"),
+        (Some(OffRoad::Horse), "Stolen horse"),
+    ] {
         let mut g = Game::new(vec![]);
         let witness = Game::put(&mut g.app, Role::Civilian, Vec3::new(20.0, 0.0, -90.0), 0.0);
         let car = g.app.world_mut().spawn_empty().id();

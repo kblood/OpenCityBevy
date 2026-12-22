@@ -1,0 +1,57 @@
+# On a rented horse: the course over its first fences, and up the hill to the view.
+# About a minute and a half. The race has its own script, horses-race.txt.
+#   node scripts/smoke.mjs --play scripts/play/horses-games.txt --out test-results/horses-games
+title off
+tap backspace 3
+guard
+weather clear
+hour 11
+cash 1000
+place -759.6 703.5 0
+walk -759.6 705.2
+face -761.6 1.5 705.4 0.6
+reads 6 Dot
+tap e
+choose rent a horse
+choose biscuit
+tap backspace 2
+until nomenu 4
+place -400 860 90
+hold c+r 0.4
+reads 22 ride biscuit
+tap f
+until car 6
+
+# ---- the course: over the line and the first two
+bring -742 751 -90
+reads 4 jump the course
+shot horses-games-01-course
+tap e
+taxi -756 751 2 7
+hold w+space 0.4
+shot horses-games-02-over-the-first w
+taxi -776 753 3 5
+taxi -781 762 3 4
+taxi -775 767.5 2 6
+hold w+space 0.4
+shot horses-games-03-second w
+state
+hold s 3
+until slow 4
+reads 3 give up
+tap e
+
+# ---- the hill
+hold s 2
+bring -880 716 180
+taxi -884 712.5 2 4
+taxi -920 712 3 5
+shot horses-games-04-up-the-hill w
+taxi -953 712 2 3
+hold s 1.5
+face -640 30 500 1
+shot horses-games-05-the-view
+tap f
+until foot 5
+shot horses-games-06-off-again
+state

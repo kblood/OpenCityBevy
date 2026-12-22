@@ -400,6 +400,7 @@ pub struct Vehicle {
 pub enum OffRoad {
     Boat,
     Aircraft,
+    Horse,
 }
 /// In a query of vehicles: only those on wheels, for engines, tyres, skids and lamps.
 pub type OnRoad = Without<OffRoad>;

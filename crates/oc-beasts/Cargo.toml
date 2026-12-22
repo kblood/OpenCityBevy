@@ -1,0 +1,28 @@
+[package]
+name = "oc-beasts"
+description = "The kit for animals: jointed shapes, coats, gaits, herds and flocks, and one mesh for all of them"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[features]
+# The mesh for Bevy. Without it the crate is plain rules, quick to test.
+game = ["dep:bevy"]
+
+[dependencies]
+bevy = { workspace = true, optional = true }
+glam.workspace = true
+oc-city.workspace = true
+
+[dev-dependencies]
+oc-contract.workspace = true
+
+[[example]]
+name = "farm"
+required-features = ["game"]
+
+[lints]
+workspace = true
