@@ -662,6 +662,10 @@ fn fill(
         let (stood, at) = (clock.seconds - since, flat(body.at));
         let far = at.distance(near);
         if vehicle.keeper == Keeper::Player {
+            // The player stole it and may come back for it. Those in a garage are no longer ours.
+            if stood > 120.0 && far > 150.0 {
+                towed.push((a.car, vehicle.seats[0]));
+            }
             continue;
         }
         if (stood > 15.0 && (far > 90.0 || (far > 30.0 && hidden(at)))) || (spare > 0 && stood > 1.0 && far > 60.0) {
@@ -975,6 +979,29 @@ mod tests {
             let a = t.autos.iter().find(|a| a.car == car).unwrap();
             assert!(matches!(a.state, State::Left { .. }) && a.driver.is_none(), "{:?}", a.state);
         }
+    }
+
+    #[test]
+    fn a_stolen_car_waits_round_the_corner_for_its_thief() {
+        let mut app = game();
+        run(&mut app, 4.0);
+        let cars = ours(&mut app);
+        let far = |c: &(Entity, Body, Motion, Vehicle)| c.1.at.distance(Vec3::new(30.0, 0.0, 30.0));
+        let mut away = cars.iter().filter(|c| (40.0..140.0).contains(&far(c)));
+        let (stolen, plain) = (away.next().unwrap().0, away.next().unwrap().0);
+        for car in [stolen, plain] {
+            let mut vehicle = app.world_mut().get_mut::<Vehicle>(car).unwrap();
+            vehicle.seats[0] = None;
+            vehicle.keeper = if car == stolen { Keeper::Player } else { Keeper::Nobody };
+            *app.world_mut().get_mut::<Motion>(car).unwrap() = Motion::Still;
+            let mut t = app.world_mut().resource_mut::<Traffic>();
+            let a = t.autos.iter_mut().find(|a| a.car == car).unwrap();
+            let State::Lane(id) = std::mem::replace(&mut a.state, State::Left { since: 0.0 }) else { panic!() };
+            a.driver = None;
+            t.street.take(id);
+        }
+        run(&mut app, 30.0);
+        assert!(app.world().get_entity(stolen).is_ok() && app.world().get_entity(plain).is_err());
     }
 
     #[test]
