@@ -545,6 +545,18 @@ fn a_patrol_arrests_a_criminal_it_sees() {
 }
 
 #[test]
+fn an_officer_whom_medics_bring_round_is_not_cleared_away() {
+    let mut g = Game::new(vec![]);
+    let who = g.officer(Vec3::new(4.0, 0.0, -90.0), 0.0);
+    g.app.world_mut().entity_mut(who).insert(Dead { since: 0.0, by: None });
+    g.run(1.0);
+    assert!(g.app.world().get::<Cop>(who).unwrap().dead_since.is_some());
+    g.app.world_mut().entity_mut(who).remove::<Dead>();
+    g.run(0.1);
+    assert!(g.app.world().get::<Cop>(who).unwrap().dead_since.is_none());
+}
+
+#[test]
 fn when_the_driver_falls_the_other_takes_the_wheel_and_an_empty_crew_rolls_no_further() {
     let mut g = Game::new(vec![]);
     g.app.world_mut().resource_mut::<Police>().next_patrol = 0.0;
