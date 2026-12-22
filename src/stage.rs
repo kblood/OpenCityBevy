@@ -30,6 +30,7 @@ use bevy::{
     mesh::MeshTag,
     prelude::*,
     render::render_resource::TextureFormat,
+    sprite_render::{Material2dPlugin, MeshMaterial2d},
     window::{CursorGrabMode, CursorOptions, MonitorSelection, PrimaryWindow, WindowFocused, WindowMode},
 };
 use oc_air::wants::{AirMesh, Skins};
@@ -46,7 +47,6 @@ use oc_vehicles::{bike::Bike, damage::Damage, dent::dent};
 use oc_water::{plugin::Water, wants::Shine};
 use std::path::PathBuf;
 
-pub const DETAIL_DISTANCE: f32 = 125.0;
 /// Wheels turn only this near the camera, and dents show.
 const WHEELS: f32 = 70.0;
 /// From this level of the street lamps on, driven cars have their lights on.
@@ -59,11 +59,13 @@ pub struct Output {
     pub image: Option<Handle<Image>>,
 }
 
-#[derive(Resource)]
+#[derive(Resource, Default)]
 pub struct Stage {
     pub retro: Handle<Retro>,
     scene: Handle<Image>,
-    built: (UVec2, usize, usize),
+    /// The plate with outlines.
+    lines: Handle<Lines>,
+    built: (UVec2, usize, usize, bool),
     pub picture: UVec2,
     pub scale: u32,
 }
@@ -79,6 +81,9 @@ impl Stage {
 pub struct SceneCamera;
 #[derive(Component)]
 struct ScenePlate;
+/// Lies there instead while outlines are on.
+#[derive(Component)]
+struct LinePlate;
 #[derive(Component)]
 struct HudPlate;
 /// A piece of the city that is drawn while the camera is near enough.
@@ -142,8 +147,7 @@ pub(crate) fn draw_cars(app: &mut App) {
     let mut meshes = Assets::<Mesh>::default();
     let add = |(mesh, bounds): (Mesh, Aabb)| (Mesh3d(meshes.add(mesh)), MeshMaterial3d(Handle::default()), bounds, NoAutoAabb);
     let pieces = Pieces::of(&models, add);
-    let (retro, scene) = (Handle::default(), Handle::default());
-    app.insert_resource(Stage { retro, scene, built: (UVec2::ZERO, 9, 9), picture: UVec2::new(320, 180), scale: 4 })
+    app.insert_resource(Stage { picture: UVec2::new(320, 180), scale: 4, ..default() })
         .insert_resource(pieces)
         .insert_resource(meshes)
         .init_resource::<sky::Light>()
@@ -226,7 +230,7 @@ fn setup(
     hud: Res<HudPicture>,
     mut images: ResMut<Assets<Image>>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<Retro>>,
+    (mut materials, mut lines): (ResMut<Assets<Retro>>, ResMut<Assets<Lines>>),
     mut exit: MessageWriter<AppExit>,
 ) {
     let cars = fleet.models.iter().map(|m| car_file(&at.0, &m.id, "png"));
@@ -239,8 +243,12 @@ fn setup(
             return;
         }
     };
-    let retro =
-        materials.add(Retro { skins: images.add(skins(&skin_data)), baked: images.add(citymesh::bake_image(vec![0; 2 * 4 * 4], 4)) });
+    let retro = materials.add(Retro {
+        skins: images.add(skins(&skin_data)),
+        baked: images.add(citymesh::bake_image(vec![0; 2 * 4 * 4], 4)),
+        neon: images.add(citymesh::bake_image(vec![0; 4 * 4 * 4], 4)),
+    });
+    let plate_mesh = Mesh2d(meshes.add(Rectangle::new(1.0, 1.0)));
     let mut add = |(mesh, bounds): (Mesh, Aabb)| (Mesh3d(meshes.add(mesh)), MeshMaterial3d(retro.clone()), bounds, NoAutoAabb);
 
     // The land and water beyond the city.
@@ -286,9 +294,11 @@ fn setup(
     if let Some(image) = &output.image {
         plate.insert(RenderTarget::Image(image.clone().into()));
     }
-    commands.spawn((Sprite::from_image(scene.clone()), Transform::from_xyz(0.0, 0.0, 0.0), ScenePlate));
+    commands.spawn((Sprite::from_image(scene.clone()), Transform::from_xyz(0.0, 0.0, 0.0), Visibility::Inherited, ScenePlate));
+    let lines = lines.add(Lines { scene: scene.clone() });
+    commands.spawn((plate_mesh, MeshMaterial2d(lines.clone()), Transform::default(), Visibility::Hidden, LinePlate));
     commands.spawn((Sprite::from_image(hud.image.clone()), Transform::from_xyz(0.0, 0.0, 5.0), HudPlate));
-    commands.insert_resource(Stage { retro, scene, built: (UVec2::ZERO, 9, 9), picture: UVec2::new(320, 180), scale: 4 });
+    commands.insert_resource(Stage { retro, scene, lines, built: (UVec2::ZERO, 9, 9, false), picture: UVec2::new(320, 180), scale: 4 });
 }
 
 /// Puts the finished parts of the city on the graphics card, a few a frame.
@@ -304,10 +314,10 @@ fn take_city(
     if loader.done {
         return;
     }
-    if let Some(image) = arrived.baked.take() {
-        let image = images.add(image);
+    if let Some([baked, neon]) = arrived.baked.take() {
+        let (baked, neon) = (images.add(baked), images.add(neon));
         if let Some(mut m) = materials.get_mut(&stage.retro) {
-            m.baked = image;
+            (m.baked, m.neon) = (baked, neon);
         }
         loader.baked = true;
     }
@@ -354,7 +364,8 @@ fn lit(vehicle: &Vehicle, players: bool, driven: bool, dark: bool) -> bool {
 fn nearest(lamps: &Lamps, fun: &oc_leisure::wants::Lamps, eye: Vec3, dark: bool) -> [Vec4; BULBS] {
     let fun = fun.0.iter().map(|(at, reach)| at.extend(*reach));
     let all = lamps.0.iter().map(|l| l.at.extend(l.reach)).chain(fun).chain(oc_wilds::lamps::near(eye).filter(|_| dark));
-    let mut near: Vec<(f32, Vec4)> = all.map(|l| (l.truncate().distance(eye), l)).filter(|l| l.0 < 150.0).collect();
+    // One without a reach would end the shader's list.
+    let mut near: Vec<(f32, Vec4)> = all.filter(|l| l.w > 0.0).map(|l| (l.truncate().distance(eye), l)).filter(|l| l.0 < 150.0).collect();
     near.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut bulbs = [Vec4::ZERO; BULBS];
     for (to, from) in bulbs.iter_mut().zip(near) {
@@ -388,13 +399,19 @@ fn show_world(
 
     let snap = if settings.calm { 0.0 } else { [0.0, 1.0, 0.4][settings.wobble.min(2)] };
     let size = stage.picture.as_vec2();
-    picture.set_if_neq(sky::Picture { size, snap, dither: settings.dither });
+    picture.set_if_neq(sky::Picture {
+        size,
+        snap,
+        dither: settings.dither,
+        quality: settings.quality.min(2) as u8,
+        outline: settings.outline,
+    });
     let mut rows = light.block();
     rows[2].w = clock.seconds as f32;
     rows[3].w = settings.dither as u8 as f32;
-    let (from, to) = light.look.haze(eye.translation.y);
+    let (from, to) = picture.haze(&light.look, eye.translation.y);
     (rows[5].w, rows[4].w) = (from, to);
-    rows[6] = Vec4::new(size.x, size.y, snap, DETAIL_DISTANCE);
+    rows[6] = Vec4::new(size.x, size.y, snap, picture.detail());
     let dark = light.look.lamps > DARK;
     if let Some(v) = game.driving.map(|i| &game.vehicles[i])
         && cars.get(v.entity).is_ok_and(|vehicle| lit(vehicle, true, true, dark))
@@ -410,6 +427,7 @@ fn show_world(
         rows[last] = (h.beam + Vec3::Y * 2.5).extend(11.0);
         rows[last + 1] = Vec4::new(1.0, 1.0, 0.92, 0.0) * (0.25 + 1.3 * light.look.night);
     }
+    picture.mark(&mut rows);
     // The water dims its own.
     let own = shine.rows.len();
     shine.rows.copy_from_slice(&rows[..own]);
@@ -421,7 +439,7 @@ fn show_world(
     live.bulbs = nearest(&lamps.0, &lamps.1, eye.translation, dark);
     for (patch, mut visible) in &mut patches {
         // Buildings lean out of their chunk by up to half their size.
-        let reach = if patch.detail { DETAIL_DISTANCE + 46.0 } else { to + 75.0 };
+        let reach = if patch.detail { picture.detail() + 46.0 } else { to + 75.0 };
         let want = if !patch.gone && patch.centre.distance(at) < reach { Visibility::Visible } else { Visibility::Hidden };
         visible.set_if_neq(want);
     }
@@ -586,7 +604,9 @@ fn show_plates(
     mut images: ResMut<Assets<Image>>,
     window: Option<Single<&Window, With<PrimaryWindow>>>,
     mut target: Single<&mut RenderTarget, With<SceneCamera>>,
-    mut scene: Single<(&mut Sprite, &mut Transform), (With<ScenePlate>, Without<HudPlate>)>,
+    mut scene: Single<(&mut Sprite, &mut Transform, &mut Visibility), (With<ScenePlate>, Without<HudPlate>)>,
+    mut line_plate: Single<(&mut Transform, &mut Visibility), (With<LinePlate>, Without<ScenePlate>, Without<HudPlate>)>,
+    mut lines: ResMut<Assets<Lines>>,
     mut hud_plate: Single<(&mut Sprite, &mut Transform), (With<HudPlate>, Without<ScenePlate>)>,
 ) {
     if let Some(window) = window {
@@ -598,10 +618,10 @@ fn show_plates(
     }
     let size = output.size;
     let wanted = settings.picture.min(PICTURES.len() - 1);
-    if size.x < 16 || size.y < 16 || stage.built == (size, wanted, settings.text) {
+    if size.x < 16 || size.y < 16 || stage.built == (size, wanted, settings.text, settings.outline) {
         return; // minimised, or as it was
     }
-    stage.built = (size, wanted, settings.text);
+    stage.built = (size, wanted, settings.text, settings.outline);
     // Whole-number scale nearest to the wanted height; the picture then fills the window, cut at the far edges.
     let scale = ((size.y as f32 / PICTURES[wanted] as f32).round() as u32).max(1);
     let picture = UVec2::new(size.x.div_ceil(scale), size.y.div_ceil(scale));
@@ -615,6 +635,12 @@ fn show_plates(
     scene.0.image = image;
     scene.0.custom_size = Some(big);
     scene.1.translation = corner(big, 0.0);
+    if let Some(mut m) = lines.get_mut(&stage.lines) {
+        m.scene = stage.scene.clone();
+    }
+    *line_plate.0 = Transform::from_translation(corner(big, 0.0)).with_scale(big.extend(1.0));
+    let shown = |yes: bool| if yes { Visibility::Inherited } else { Visibility::Hidden };
+    (*scene.2, *line_plate.1) = (shown(!settings.outline), shown(settings.outline));
 
     // Larger text is a HUD of fewer dots, but always of enough for everything to have its place.
     let tall = TEXTS[settings.text.min(TEXTS.len() - 1)] as f32;
@@ -675,7 +701,7 @@ impl Plugin for StagePlugin {
             let mut images = app.world_mut().resource_mut::<Assets<Image>>();
             images.add(blank(self.output, TextureFormat::Rgba8UnormSrgb))
         });
-        app.add_plugins((RetroPlugin, ShapesPlugin, RoomsPlugin))
+        app.add_plugins((RetroPlugin, Material2dPlugin::<Lines>::default(), ShapesPlugin, RoomsPlugin))
             .insert_resource(AssetsAt(self.assets.clone()))
             .insert_resource(Output { size: self.output, image })
             .add_systems(Startup, setup.run_if(resource_exists::<Fleet>))
@@ -685,7 +711,14 @@ impl Plugin for StagePlugin {
                     take_city.before(Phase::Input),
                     show_loading.before(Phase::Input),
                     (mind_window, show_plates, clothe).chain().in_set(Phase::Show),
-                    (show_world.before(Water::Drawn), dress_cars, dent_cars, tuned::dress, show_cars)
+                    // The size, the quality and the outlines are the same for the plates, the city, the sky and the water: in one frame.
+                    (
+                        show_world.after(show_plates).before(Water::Drawn).before(oc_sky::plugin::Drawn),
+                        dress_cars,
+                        dent_cars,
+                        tuned::dress,
+                        show_cars,
+                    )
                         .chain()
                         .in_set(Phase::Show)
                         .after(oc_sky::plugin::Lit),
@@ -698,10 +731,11 @@ impl Plugin for StagePlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use oc_hideouts::wants::Lamp;
 
     #[test]
     fn torches_and_lamps_together_never_are_too_many_for_the_shader() {
-        let lamp = |far: f32| oc_hideouts::wants::Lamp { at: Vec3::X * far, reach: 5.0, colour: 0xffffff };
+        let lamp = |far: f32| Lamp { at: Vec3::X * far, reach: 5.0, colour: 0xffffff };
         // As the police write them: four torches first. Then a hideout with more lamps than there is room for, and one far away.
         let torches = [30.0, 10.0, 20.0, 40.0].map(lamp);
         let theirs = [5.0, 15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 200.0].map(lamp);
@@ -710,5 +744,23 @@ mod tests {
         // Alone, the rest is dark: the shader stops at the first without a reach.
         let bulbs = nearest(&Lamps(torches.to_vec()), &default(), Vec3::ZERO, false);
         assert_eq!(bulbs.map(|b| b.w), [5.0, 5.0, 5.0, 5.0, 0.0, 0.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn the_shader_gets_the_nearest_lamps_and_a_list_that_ends() {
+        let lamp = |x: f32, reach: f32| Lamp { at: Vec3::new(x, 3.0, 0.0), reach, colour: 0 };
+        let none = oc_leisure::wants::Lamps::default();
+        let of = |all: Vec<Lamp>| nearest(&Lamps(all), &none, Vec3::new(0.0, 3.0, 0.0), true).map(|v| (v.x, v.w));
+        // Torches and hideouts together may be more than there is room for.
+        let many = of((1..=12).rev().map(|i| lamp(i as f32 * 5.0, 5.0)).collect());
+        assert_eq!(many, [5.0, 10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0].map(|x| (x, 5.0)));
+        let few = of(vec![lamp(200.0, 9.0), lamp(20.0, 6.0), lamp(10.0, 0.0)]);
+        assert!(
+            few[0] == (20.0, 6.0) && few[1..].iter().all(|v| v.1 == 0.0),
+            "the far one is not lit, the one that is out ends nothing: {few:?}"
+        );
+        let fun = oc_leisure::wants::Lamps(vec![(Vec3::new(3.0, 3.0, 0.0), 0.0), (Vec3::new(5.0, 3.0, 0.0), 4.0)]);
+        let both = nearest(&Lamps(vec![lamp(20.0, 6.0)]), &fun, Vec3::new(0.0, 3.0, 0.0), true).map(|v| (v.x, v.w));
+        assert!(both[..2] == [(5.0, 4.0), (20.0, 6.0)] && both[2].1 == 0.0, "those of the places for fun are in the same list: {both:?}");
     }
 }

@@ -25,7 +25,7 @@
 //!   `wildlife lies [metres]`: to dead game that nobody has taken along
 //! - `blip key [metres]`: sets the player down so far from a mark on the map whose key has these letters, such as `hunting/job`;
 //!   `catch s text`: runs after the nearest person until the hint line has this text
-//! - `roam seconds [model]`: runs to and fro about the place, until the model is near, as somebody does who is hunted; with `guard` handcuffs are always shaken off
+//! - `roam seconds [model|says text]`: runs to and fro about the place, until the model is near or somebody says it, as somebody does who is hunted; with `guard` handcuffs are always shaken off
 //! - `frames seconds name`: lets the frames run free and measures them, and of slow ones tells where the time went
 //! - `costs seconds [crate]`: tells what this crate's systems, or those of the eight dearest, use of a frame, in ms
 //! - `choose text`: moves to that row of the open menu and takes it
@@ -59,7 +59,8 @@
 //!   to the left; `side off`), `blast [n]` (against what the player sits in), `guard [off]` (wounds close at once),
 //!   `strike role n [metres]` (the nearest die), `tip [m/s] [model]` (hits the nearest car so hard in the side), `beside back|front|left|right`
 //!   (sets the player down at that side of the nearest car), `park x z [degrees]` (sets down the car he sits in),
-//!   `ending signed|burnt` (the story is over, as after loading such a save), `size 0|1|2` (the picture's, 0 the smallest)
+//!   `ending signed|burnt` (the story is over, as after loading such a save), `size 0|1|2` (the picture's, 0 the smallest),
+//!   `quality 0|1|2` (the light's and the weather's, 0 the cheapest), `lines on|off` (outlines)
 
 mod pilot;
 mod prowl;
@@ -873,6 +874,7 @@ struct Look<'w, 's> {
     army: Res<'w, oc_army::wants::ArmyFront>,
     zoo: Res<'w, oc_animals::plugin::Zoo>,
     birds: Res<'w, oc_birds::plugin::Birds>,
+    sealife: Res<'w, oc_sealife::plugin::Sealife>,
     folk: prowl::Folk<'w, 's>,
     tale: story::Tale<'w, 's>,
     feral: ResMut<'w, oc_wildlife::plugin::Wildlife>,
@@ -1347,7 +1349,8 @@ fn act(
             let far = |c: &&oc_animals::creature::Creature| c.at.distance(w.me.at);
             let body =
                 all.min_by(|a, b| far(a).total_cmp(&far(b))).map(|c| Body { at: c.at, yaw: c.yaw, half: Vec3::splat(0.2), ..default() });
-            match body {
+            let fish = || look.sealife.nearest(word(1), w.me.at).map(|at| Body { at, half: Vec3::splat(0.2), ..default() });
+            match body.or_else(fish) {
                 None => done = (t > 4.0).then_some(false),
                 Some(b) if word(2).is_empty() => {
                     play.look(&w, &mut hands, b.at + Vec3::Y * 0.2);
@@ -1476,6 +1479,10 @@ fn act(
             let there = match word(2) {
                 "" => false,
                 "soldier" => look.soldiers.iter().any(near),
+                "says" => {
+                    let text = line.splitn(4, ' ').nth(3).unwrap_or("").to_lowercase();
+                    play.heard.iter().rev().take_while(|h| h.0 > w.clock.seconds - 0.5).any(|h| h.1.contains(&text))
+                }
                 "roadblock" => look.army.0.iter().any(|f| f.1 == oc_army::ROADBLOCK),
                 "army_heli" => ships.iter().any(|b| b.at.distance(w.me.at) < 120.0),
                 model => w.cars.iter().any(|c| c.is(model) && c.at.distance(w.me.at) < 60.0),
@@ -1616,6 +1623,17 @@ fn act(
         "size" => {
             let size = number(1, 2.0) as usize;
             commands.queue(move |world: &mut bevy::prelude::World| world.resource_mut::<oc_hud::wants::Settings>().picture = size);
+            done = Some(true);
+        }
+        // How fine the picture is made: 0, 1 or 2; and lines round things: `lines on`, `lines off`.
+        "quality" => {
+            let quality = number(1, 1.0).clamp(0.0, 2.0) as usize;
+            commands.queue(move |world: &mut bevy::prelude::World| world.resource_mut::<oc_hud::wants::Settings>().quality = quality);
+            done = Some(true);
+        }
+        "lines" => {
+            let on = word(1) != "off";
+            commands.queue(move |world: &mut bevy::prelude::World| world.resource_mut::<oc_hud::wants::Settings>().outline = on);
             done = Some(true);
         }
         "ending" => {

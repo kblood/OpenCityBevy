@@ -16,8 +16,12 @@ play/rescue-fire.txt 270
 play/animals.txt 360
 play/encounters.txt 480
 play/camera.txt 360
+play/look-rain.txt 200
 play/arms.txt 360
-play/arms-2.txt 360
+play/arms-2.txt 240
+play/arms-stunner.txt 240
+play/arms-grenades.txt 300
+play/arms-bottle.txt 200
 play/arms-3.txt 420
 play/tactics.txt 300
 play/tactics-night.txt 300
@@ -81,3 +85,5 @@ play/hunting-deer.txt 300
 play/hunting-law.txt 240
 play/hunting-boar.txt 240
 play/hunting-poacher.txt 260
+play/sealife.txt 300
+play/sealife-trip.txt 300
