@@ -1,0 +1,43 @@
+# Small wild animals, sixth part: the city by night, near, and in the rain. 1.5 minutes.
+#   node scripts/smoke.mjs --play scripts/play/wildlife-night.txt --limit 240 --out test-results/wildlife-night
+wait 2
+tap backspace 3
+title off
+weather clear
+guard
+cash 500
+hour 22.5
+place 0 0 0
+wait 5
+wildlife raccoon 4
+wait 0.6
+wildlife raccoon
+shot 51-raccoon-on-a-bin
+wildlife raccoon 2.2
+wait 0.3
+shot 52-raccoon-near
+wildlife gecko 2
+wait 0.6
+wildlife gecko
+shot 53-gecko
+wildlife rat 3
+wait 0.3
+shot 54-rat
+wildlife opossum 2.5
+wait 1.5
+wildlife opossum
+shot 55-opossum-acts
+# Fireflies, before midnight in the fields.
+hour 21
+place -60 -1100 180
+wildlife put firefly 3
+wait 3
+shot 56-fireflies
+hour 22.5
+place 0 0 0
+weather rain
+wait 12
+wildlife frog 2.5
+wait 0.4
+wildlife frog
+shot 57-frog-in-the-rain

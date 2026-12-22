@@ -8,27 +8,28 @@ mission nothing-to-keep
 wait 2
 shot start
 onto 60 orange boat
-place 645.4 54 0
+place 645.4 56 0
 board harbour_rib 20
 reach 5 barge lost the lamp
 sail 690 90 9
 sail 702 296 9 stop
-reach 5 dive for the lamp
+reach 5 dive
 shot over-it
 out
 swim 702 -7 300 1.5
 shot lamp
 swim 714 -7 312 1.5
 swim 708 -7 286 1.5
-reach 5 bring the lamp in
+reach 5 harbour's boat
 swim 703 0 296 4
 board harbour_rib 60
+reach 5 bring the lamp in
 sail 690 90 9
 sail 659 66 8 stop
 reach 5 take the lamp to halvard
 shot pontoon
 out
-place 612 124 -90
+place 609.5 125 -90
 wait 4
 shot halvard
 won 90

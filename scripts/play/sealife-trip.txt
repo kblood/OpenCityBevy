@@ -1,0 +1,40 @@
+# The trip with the whale boat: pay the skipper on the middle pontoon, step aboard, past the reef, out to the whales, and the way
+# home begins. Under three minutes; what the biologist and the reef have is in sealife.txt.
+#   node scripts/smoke.mjs --play scripts/play/sealife-trip.txt --out test-results/sealife-trip
+title off
+tap backspace
+guard
+hour 13
+weather clear
+cash 200
+place 639.9 234.5 180
+reads 8 WHALE TRIP
+state
+shot sealife-trip-01-skipper
+tap e
+reads 6 RIDE ALONG
+state
+shot sealife-trip-02-paid
+tap e
+until car 8
+shot sealife-trip-03-aboard
+wait 14
+state
+shot sealife-trip-04-off
+reads 70 we do not chase
+state
+animal whale
+shot sealife-trip-05-first-whale
+reads 40 grandmother
+animal whale
+shot sealife-trip-06-beside-the-boat
+reads 40 nose comes up
+animal whale
+shot sealife-trip-07-tail
+wait 8
+animal whale
+shot sealife-trip-08-later
+reads 40 on the way back
+state
+turn 0 0
+shot sealife-trip-09-home

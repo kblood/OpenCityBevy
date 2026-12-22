@@ -1,4 +1,5 @@
-# The rescue services, for one's own eyes: an ambulance, a fire engine and a tow truck at work, each of them stolen or tried once.
+# The medics, for one's own eyes: the hospital door, an ambulance at work by day, and one stolen from its crew at night.
+# The fire engine and the tow truck are in rescue-fire.txt.
 #   node scripts/smoke.mjs --play scripts/play/rescue.txt --out test-results/rescue
 wait 2
 tap backspace 3
@@ -16,10 +17,12 @@ shot hospital-street
 # Somebody goes down where people walk. Whoever sees it phones, and the ambulance comes.
 place 250 256 0
 wait 6
-strike civilian 1 20
+strike civilian 1 30
 wait 1
 shot somebody-lies-there
 roam 80 ambulance_van
+# This is about the medics, not about a hunt: whenever the call to the police has been heard, it is over.
+stars 0
 near ambulance_van 16
 gaze ambulance_van 2
 shot ambulance-arrives
@@ -27,68 +30,38 @@ wait 5
 near ambulance_van 13
 gaze ambulance_van 1
 shot medics-walk
+stars 0
 wait 6
 near ambulance_van 12
 gaze ambulance_van 1
 shot medics-kneel
+stars 0
 wait 9
 near ambulance_van 12
 gaze ambulance_van 1
 shot stretcher-or-up
+stars 0
 wait 8
 near ambulance_van 14
 gaze ambulance_van 1
 shot ambulance-packs
-# A car that burns out in the road: first the engine, then the tow truck.
-place 250 256 0
-steal parked
-wait 1
-blast 1
-blast 1
-wait 1
-out
-blast 1
-flee 30
-wait 1
+# Out of their sight, so that they drive home and another can be sent.
+hour 21
+place 60 17 270
+wait 20
 stars 0
-roam 90 fire_engine
-near fire_engine 20
-gaze fire_engine 2
-shot engine-arrives
-wait 5
-near fire_engine 16
-gaze fire_engine 1
-shot hose-out
-wait 4
-near fire_engine 14
-gaze fire_engine 1
-shot water
-wait 8
-near fire_engine 16
-gaze fire_engine 1
-shot fire-out
-roam 120 tow_truck
-near tow_truck 16
-gaze tow_truck 2
-shot tow-truck-arrives
-wait 8
-near tow_truck 13
-gaze tow_truck 1
-shot winch
-wait 12
-near tow_truck 14
-gaze tow_truck 1
-shot wreck-on-the-hook
-# At night, and one stolen at work.
-hour 23
+# At night, and one stolen while its crew is at work. Somebody stands by and phones.
 place 250 256 0
 wait 5
-strike civilian 1 20
+strike civilian 1 40
+set person 254 261.5 180
 roam 80 ambulance_van
+stars 0
 near ambulance_van 15
 gaze ambulance_van 2
 shot ambulance-at-night
-wait 4
+wait 6
+stars 0
 steal ambulance_van
 wait 1
 shot stolen-ambulance

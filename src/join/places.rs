@@ -101,6 +101,21 @@ fn nobody_of_the_city_life_stands_or_walks_where_others_play_and_wait() {
     }
 }
 
+/// Whoever begins to fish looks over open water as far as a throw goes, and stands on what is there.
+#[test]
+fn who_fishes_has_water_before_them() {
+    let mut world = others();
+    world.shore = Some(oc_water::wants::SHORE);
+    for pier in &PIERS {
+        let (spot, ahead) = (flat(pier.at), Vec2::new(pier.yaw.sin(), pier.yaw.cos()));
+        for far in 5..=30 {
+            assert!(games::water(&world, spot + ahead * far as f32).is_some(), "{}: no water {far} m out", pier.name);
+        }
+        let floor = oc_water::water::dry(spot, pier.at.y + 0.3).unwrap_or(f32::NAN);
+        assert!((floor - pier.at.y).abs() < 0.02, "{}: the floor is at {floor}", pier.name);
+    }
+}
+
 /// Both answer the use key a few steps from each other. Only one of them does at any place.
 #[test]
 fn one_fishes_on_the_pontoon_and_takes_the_ferry_on_its_stage() {

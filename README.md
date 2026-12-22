@@ -64,6 +64,10 @@ Animals live here too. Pigeons, gulls and strays keep away from people who run a
 
 West of the city, at the end of its own road, is The Loose Rein: a stable where Dot rents horses by the day and sells one to whoever wants one. F gets into the saddle and off again, W held goes from a walk up to a gallop, which lasts as long as the breath in the corner of the screen, S slows down and stops, A and D turn, Space jumps, H makes it rear, and E beside a horse pats it. Hold S to steady one that is frightened. A whistle (crouch and reload with empty hands) calls the horse that is yours or rented. There are a race against three riders, a course of eight fences and a trail up to a view.
 
+Look up, too. Sparrows sit on wires and in trees, crows open bins and chase off hawks, ducks and swans keep to the lake, ospreys fish in the bay, bats come at dusk, and each kind has its hours and its places. A birdwatcher at the lake, west of the jetty, has a bird book for the phone: look at a bird until you are sure of it, or take its picture. There are oats for the ducks, and a parrot that has heard too much is missing.
+
+Small and wild ones live by the clock and the weather. In the city: squirrels on trunks and garden walls, raccoons at the bins by night, rats in the alleys, geckos under lamps, frogs after rain, and iguanas, which fall out of the trees when it is cold. In the open country: deer, boar, foxes, rabbits, armadillos, ponies, and in the wetland otters and a black bear. They see and hear you, so crouch and go slowly. A boar or a bear that stands up to you means it: back away. At the end of the south avenue a ranger lends a camera and pays for each new animal in the album. Now and then somebody has lost a watch to a raccoon, or has a snake in the shop.
+
 In an aircraft (F gets in and out; in the air it jumps, and Space opens the parachute):
 
 | Keys | Gamepad | Helicopter | Plane |

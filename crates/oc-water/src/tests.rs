@@ -294,6 +294,33 @@ fn every_berth_is_free_water_and_one_steps_ashore_there() {
 }
 
 #[test]
+fn no_mission_puts_its_boat_into_the_berth_of_another() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/missions");
+    let mut boats = 0;
+    for file in fs::read_dir(folder).unwrap().map(|f| f.unwrap().path()).filter(|f| f.extension().is_some_and(|e| e == "json")) {
+        let mission: serde_json::Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        for (name, car) in mission["cars"].as_object().into_iter().flatten() {
+            let (Some(id), Some(at)) = (car["model"].as_str(), car["at"].as_array()) else { continue };
+            if !BOATS.contains(&id) {
+                continue;
+            }
+            boats += 1;
+            let (m, yaw) = (model(id), car["yaw"].as_f64().unwrap() as f32);
+            let at = Vec2::new(at[0].as_f64().unwrap() as f32, at[1].as_f64().unwrap() as f32);
+            assert!(floats_at(&calm(), at, m), "{name} of {} lies dry", file.display());
+            // At a berth of its own kind it is the boat that lies there.
+            for berth in BERTHS.iter().filter(|b| b.boat != id) {
+                let mo = model(berth.boat);
+                let (mut a, mut b) = (Boat::new(at, yaw, &calm()), Boat::new(berth.place(mo), berth.yaw, &calm()));
+                let touch = collide(&mut a, m, &mut b, mo, [&mut Vec::new(), &mut Vec::new()]);
+                assert!(!touch, "{name} of {} lies in the {}", file.display(), mo.id);
+            }
+        }
+    }
+    assert!(boats > 10);
+}
+
+#[test]
 fn the_traffic_sails_its_rounds_and_touches_nothing() {
     let mut fleet: Vec<(Boat, &Model, usize, usize)> = ROUTES
         .iter()

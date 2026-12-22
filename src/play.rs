@@ -6,9 +6,10 @@
 //! - `fast s [key+key]`: runs without the frame limit for so long, keys held, and tells the frame times, and of slow ones
 //!   where the time went, in ms
 //! - `grip key|aim|fire[+..]`: keeps these down through the steps that follow, until `grip off`; `swing right up`: one move of the
-//!   mouse, in radians, as for the weapon wheel
+//!   mouse, in radians, as for the weapon wheel; `wheel n`: so many notches of the mouse wheel, up or (`-n`) down
 //! - `police s`: tells where the patrol cars are
-//! - `walk x z`, `run x z`, `sneak x z` (crouching), `drive x z [speed] [through] [s at most]`, `steal parked|driven|model [n]`, `out`, `dive`
+//! - `walk x z [seconds]` (240 at most, or so many), `run x z [seconds]`, `sneak x z [seconds]` (crouching)
+//! - `drive x z [speed] [through] [s at most]`, `steal parked|driven|model [n]`, `out`, `dive`
 //! - `meet [s]`: up to the nearest person in the street, until E would speak to them; `hitch [s]`: asks drivers who stand for a
 //!   ride until one takes the player along
 //! - `fight role n seconds`, `fire seconds [left|right|ahead]`
@@ -17,6 +18,10 @@
 //!   seconds`: keeps looking at it, `flee metres`: sets the player down that far off or further, under a roof
 //! - `boot`: sets the player down behind their nearest car
 //! - `animal kind [metres]`: looks at the nearest animal of a kind for a second; with metres it sets the player down so far from it
+//! - `bird kind [metres]`: the same with a bird; where none is near, with metres, it goes to a place where that kind lives at
+//!   this hour first
+//! - `wildlife kind [metres]`: the same with a wild animal; `wildlife put kind [metres]`: one or a group of them so far ahead;
+//!   `wildlife soon [s]`: the next errand with an animal, once there is a place for it; `wildlife mark [metres]`: to where it goes on
 //! - `roam seconds [model]`: runs to and fro about the place, until the model is near, as somebody does who is hunted; with `guard` handcuffs are always shaken off
 //! - `frames seconds name`: lets the frames run free and measures them, and of slow ones tells where the time went
 //! - `costs seconds [crate]`: tells what this crate's systems, or those of the eight dearest, use of a frame, in ms
@@ -72,7 +77,8 @@ use bevy::{
     input::{
         ButtonState,
         keyboard::KeyboardInput,
-        mouse::{MouseButtonInput, MouseMotion},
+        mouse::{MouseButtonInput, MouseMotion, MouseScrollUnit, MouseWheel},
+        touch::TouchPhase,
     },
     prelude::*,
     render::{
@@ -592,7 +598,7 @@ impl Play {
             return;
         }
         if let Some(foe) = enemy
-            && !says(&["distance", "on you"])
+            && !says(&["distance", "on you", "hake off"])
         {
             if says(&["Catch", "Stay on"]) {
                 if w.me.seated.is_some() || says(&["Stay on"]) {
@@ -626,6 +632,11 @@ impl Play {
                     self.jump = Some((to, lane.way.x.atan2(lane.way.y) + half));
                 }
                 hands.keys.push(KeyCode::Space);
+                return;
+            }
+            // Before somebody who talks one stands still, or pushes them down the street.
+            let talks = |p: &Man| p.role == Role::Story && !p.dead && flat(p.at).distance(to) < 0.5;
+            if w.me.seated.is_none() && !says(&["Follow"]) && w.at().distance(to) < 1.4 && w.people.iter().any(talks) {
                 return;
             }
             // Whom to follow walks slowly.
@@ -858,8 +869,11 @@ struct Look<'w, 's> {
     soldiers: Query<'w, 's, &'static Body, (With<oc_army::wants::Soldier>, Without<Dead>, Without<Seated>)>,
     army: Res<'w, oc_army::wants::ArmyFront>,
     zoo: Res<'w, oc_animals::plugin::Zoo>,
+    birds: Res<'w, oc_birds::plugin::Birds>,
+    sealife: Res<'w, oc_sealife::plugin::Sealife>,
     folk: prowl::Folk<'w, 's>,
     tale: story::Tale<'w, 's>,
+    feral: ResMut<'w, oc_wildlife::plugin::Wildlife>,
 }
 
 #[derive(SystemParam)]
@@ -867,6 +881,7 @@ struct Send<'w> {
     keys: MessageWriter<'w, KeyboardInput>,
     buttons: MessageWriter<'w, MouseButtonInput>,
     mouse: MessageWriter<'w, MouseMotion>,
+    wheel: MessageWriter<'w, MouseWheel>,
     exit: MessageWriter<'w, AppExit>,
     sky: MessageWriter<'w, SkyOrder>,
     give: MessageWriter<'w, GiveWeapon>,
@@ -1088,6 +1103,15 @@ fn act(
             play.grip = word(1).split('+').filter(|k| *k != "off").map(String::from).collect();
             done = Some(true);
         }
+        "wheel" => {
+            // So many notches of the mouse wheel, up or (less than nothing) down: with the phone's camera in hand it zooms.
+            let notches = number(1, 1.0);
+            if first || (t / 0.2).floor() > ((t - dt) / 0.2).floor() {
+                let (unit, phase) = (MouseScrollUnit::Line, TouchPhase::Moved);
+                send.wheel.write(MouseWheel { unit, x: 0.0, y: notches.signum(), window: Entity::PLACEHOLDER, phase });
+            }
+            done = (t + dt >= 0.2 * notches.abs()).then_some(true);
+        }
         "swing" => {
             hands.turn = Vec2::new(-number(1, 0.0), -number(2, 0.0));
             done = Some(true);
@@ -1155,7 +1179,7 @@ fn act(
                 hands.keys.push(KeyCode::KeyC);
             }
             let there = play.walk(&w, &mut hands, to, word(0) == "run", 0.6);
-            done = if there { Some(true) } else { (t > 240.0).then_some(false) };
+            done = if there { Some(true) } else { (t > number(3, 240.0)).then_some(false) };
         }
         "drive" => {
             if (t % 5.0) < dt && t > 1.0 {
@@ -1321,7 +1345,8 @@ fn act(
             let far = |c: &&oc_animals::creature::Creature| c.at.distance(w.me.at);
             let body =
                 all.min_by(|a, b| far(a).total_cmp(&far(b))).map(|c| Body { at: c.at, yaw: c.yaw, half: Vec3::splat(0.2), ..default() });
-            match body {
+            let fish = || look.sealife.nearest(word(1), w.me.at).map(|at| Body { at, half: Vec3::splat(0.2), ..default() });
+            match body.or_else(fish) {
                 None => done = (t > 4.0).then_some(false),
                 Some(b) if word(2).is_empty() => {
                     play.look(&w, &mut hands, b.at + Vec3::Y * 0.2);
@@ -1330,6 +1355,70 @@ fn act(
                 Some(b) => {
                     place = watch::place_near(&w.game.solids, &b, number(2, 5.0));
                     done = if place.is_some() { Some(true) } else { (t > 4.0).then_some(false) };
+                }
+            }
+        }
+        "bird" => {
+            let kind = oc_birds::kinds::Kind::named(word(1));
+            let all = look.birds.aviary.all().filter(|b| Some(b.kind) == kind && !b.hidden);
+            let far = |b: &&oc_birds::bird::Bird| b.at.distance(w.me.at);
+            let nearest = all.min_by(|a, b| far(a).total_cmp(&far(b))).map(|b| b.middle());
+            let home = || oc_birds::aviary::where_lives(look.birds.places.as_ref()?, kind?, w.clock.hour, w.me.at);
+            match nearest.filter(|at| word(2).is_empty() || at.distance(w.me.at) < 70.0) {
+                Some(at) if word(2).is_empty() => {
+                    play.look(&w, &mut hands, at);
+                    done = (t > 1.0).then_some(true);
+                }
+                Some(at) => {
+                    let body = Body { at: at.with_y(0.0), half: Vec3::splat(0.2), ..default() };
+                    place = watch::place_near(&w.game.solids, &body, number(2, 8.0));
+                    done = place.is_some().then_some(true).or((t > 4.0).then_some(false));
+                }
+                // Beside its home, and the birds come with the next look at who is near.
+                None if !word(2).is_empty() && first => {
+                    let body = home().map(|at| Body { at: at.with_y(0.0), half: Vec3::splat(0.2), ..default() });
+                    place = body.and_then(|b| watch::place_near(&w.game.solids, &b, number(2, 8.0).max(18.0)));
+                }
+                None => done = (t > 4.0).then_some(false),
+            }
+        }
+        // One of the wild animals: looks at the nearest of a kind, or goes near it; puts some there; and the errands with them.
+        "wildlife" => {
+            let kind = |i: usize| oc_wildlife::creature::Kind::of(word(i));
+            let near = |at: Vec3, yaw: f32, far: f32| {
+                watch::place_near(&w.game.solids, &Body { at, yaw, half: Vec3::splat(0.2), ..default() }, far)
+            };
+            match (look.feral.life.as_mut(), word(1)) {
+                (None, _) => done = (t > 4.0).then_some(false),
+                (Some(life), "put") => {
+                    let to = w.at() + Vec2::new(w.me.yaw.sin(), w.me.yaw.cos()) * number(3, 8.0);
+                    let at = Vec3::new(to.x, w.game.solids.ground(to, w.me.at.y + 0.6, 0.0), to.y);
+                    kind(2).into_iter().for_each(|k| life.place(k, at));
+                    done = Some(kind(2).is_some());
+                }
+                (Some(life), "soon") => {
+                    if first {
+                        life.soon();
+                    }
+                    done = if life.jobs.mark().is_some() { Some(true) } else { (t > number(2, 20.0)).then_some(false) };
+                }
+                (Some(life), "mark") => {
+                    place = life.jobs.mark().and_then(|at| near(at, 0.0, number(2, 3.0)));
+                    done = Some(place.is_some());
+                }
+                (Some(life), _) => {
+                    let all = life.all().filter(|c| Some(c.kind) == kind(1));
+                    match all.min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at))) {
+                        Some(c) if word(2).is_empty() => {
+                            play.look(&w, &mut hands, c.middle());
+                            done = (t > 1.0).then_some(true);
+                        }
+                        Some(c) => {
+                            place = near(c.at, c.yaw, number(2, 5.0));
+                            done = if place.is_some() { Some(true) } else { (t > 4.0).then_some(false) };
+                        }
+                        None => done = (t > 4.0).then_some(false),
+                    }
                 }
             }
         }

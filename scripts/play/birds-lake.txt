@@ -1,0 +1,89 @@
+# The lake: the birdwatcher, the book, hummingbirds, ducks, ducklings and swans from near, geese high above, oats. 2 minutes.
+#   node scripts/smoke.mjs --play scripts/play/birds-lake.txt --limit 260 --out test-results/birds-lake
+wait 2
+tap backspace 3
+title off
+weather clear
+guard
+cash 100
+place -204.5 563.5 270
+# The geese of this hour set out now; they are overhead after half a minute.
+hour 7.4
+wait 2
+face -206 1.2 562.5 1
+shot 01-birdwatcher
+reads 6 talk to the birdwatcher
+tap e
+reads 6 bird book
+shot 02-the-book-is-ours
+state
+tap t
+until menu 3
+choose camera
+until nomenu 3
+wait 0.6
+wheel 3
+bird hummingbird
+bird hummingbird
+shot 03-hummingbird
+place -214 565 60
+wait 1
+wheel 1
+bird duck
+bird duck
+shot 04-duck
+bird duckling
+bird duckling
+shot 05-duckling
+bird swan
+bird swan
+shot 06-swan
+# Taking the picture fills the page of the book.
+tap fire
+reads 4 with a picture
+bird goose
+bird goose
+shot 07-geese
+tap fire
+wait 6
+bird goose
+bird goose
+shot 08-geese-later
+# The bird book on the phone.
+tap t
+until menu 3
+choose bird book
+wait 1
+shot 09-bird-book
+tap backspace 3
+until nomenu 3
+# Oats: they come swimming.
+place -214 565 60
+wait 1
+reads 6 throw oats
+tap e
+wait 7
+bird duck
+shot 10-ducks-at-the-oats
+tap e
+wait 5
+bird duckling
+shot 11-ducklings
+# Marten pays for the pages, and then asks for the parrot.
+place -204.5 563.5 270
+face -206 1.2 562.5 1
+reads 6 talk to the birdwatcher
+tap e
+wait 3
+shot 12-paid-for-the-pages
+state
+wait 5
+tap e
+reads 4 receipt
+shot 13-asked-for-the-parrot
+animal heron 12
+wait 1
+animal heron
+shot 14-heron
+frames 6 birds-lake
+state

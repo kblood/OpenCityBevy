@@ -11,6 +11,7 @@ pub mod arms;
 pub mod army;
 pub mod bay;
 pub mod beasts;
+pub mod birds;
 pub mod bodywork;
 pub mod camera;
 pub mod chart;
@@ -30,6 +31,7 @@ pub mod rescue;
 pub mod rooms;
 pub mod rumble;
 pub mod saves;
+pub mod sealife;
 pub mod shapes;
 pub mod solids;
 pub mod tactics;
@@ -39,6 +41,7 @@ pub mod transit;
 pub mod tuned;
 pub mod wardrobe;
 pub mod water;
+pub mod wildlife;
 pub mod wilds;
 pub mod workshop;
 
@@ -60,6 +63,7 @@ impl Plugin for JoinPlugin {
         app.add_plugins(finds::FindsJoin);
         app.add_plugins(transit::TransitJoin);
         app.add_plugins(leisure::LeisureJoin);
+        app.add_plugins(sealife::SealifeJoin);
         app.add_plugins((water::WaterJoin, army::ArmyJoin, bay::BayJoin))
             .insert_resource(chart::chart())
             .insert_resource(saves::Slots(self.saves.clone()))
@@ -134,5 +138,7 @@ impl Plugin for JoinPlugin {
         app.add_plugins(wardrobe::WardrobeJoin);
         app.add_plugins(tactics::TacticsJoin);
         app.add_plugins(horses::HorsesJoin);
+        app.add_plugins(birds::BirdsJoin);
+        app.add_plugins(wildlife::WildlifeJoin);
     }
 }

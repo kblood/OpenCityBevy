@@ -1,7 +1,7 @@
 //! The mission files themselves: each is played by a scripted player in a made-up world, and its places are looked up in the city.
 
 use crate::{
-    drive::{Pose, sail},
+    drive::{Pose, sail, sail_after},
     emergency, map,
     map::{Anchor, Map, heading},
     mission::{Ground, Mission, Place, What},
@@ -576,6 +576,34 @@ fn a_boat_is_steered_from_place_to_place() {
             assert!(time < 120.0, "still {} m from {to}", pose.at.distance(to));
         }
     }
+}
+
+/// Low Season's police launch from its place: seconds until it touches the player's boat, and how hard, if it does.
+fn launch_after(mut player: Pose) -> Option<(f32, f32)> {
+    let (mut pose, mut turning) = (Pose { at: Vec2::new(700.0, 560.0), yaw: 0.6, speed: 0.0 }, 0.0);
+    for step in 0..800 {
+        player.at += map::forward(player.yaw) * player.speed * 0.05;
+        let way = player.at - pose.at;
+        if way.length() < 7.5 {
+            let blow = (map::forward(pose.yaw) * pose.speed - map::forward(player.yaw) * player.speed).dot(way.normalize());
+            return Some((step as f32 * 0.05, blow));
+        }
+        let feet = sail_after(pose, turning, player, 0.8);
+        turning += (feet.steer * 0.7 - turning) * 0.09;
+        pose.yaw += turning * 0.05;
+        let brake = if feet.handbrake { 0.7 } else { 0.0 };
+        pose.speed += ((feet.drive * 21.0 - pose.speed) / 4.2 - pose.speed * brake) * 0.05;
+        pose.at += map::forward(pose.yaw) * pose.speed * 0.05;
+    }
+    None
+}
+
+#[test]
+fn a_launch_catches_a_boat_that_lies_still_and_does_not_sink_it_with_one_blow() {
+    let (seconds, blow) = launch_after(Pose { at: Vec2::new(641.3, 417.9), yaw: 1.57, speed: 0.0 }).expect("it comes");
+    assert!((10.0..25.0).contains(&seconds) && (2.0..6.5).contains(&blow), "{blow} m/s after {seconds} s");
+    // Who sails off is not caught at once.
+    assert_eq!(launch_after(Pose { at: Vec2::new(662.0, 436.0), yaw: 2.4, speed: 18.0 }), None);
 }
 
 /// Places that belong together: those who talk together, the stops of a round, and what is collected on one errand.
