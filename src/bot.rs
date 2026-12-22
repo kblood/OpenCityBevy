@@ -3,7 +3,6 @@
 
 use crate::{
     car::{Car, forward},
-    core::Between,
     game::Game,
 };
 use bevy::prelude::*;
@@ -343,7 +342,7 @@ pub struct BotPlugin {
 
 impl Plugin for BotPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(Bot::new(self.seed)).add_systems(Update, play.after(Phase::Input).before(Between::Begin));
+        app.insert_resource(Bot::new(self.seed)).add_systems(Update, play.after(Phase::Input).before(oc_camera::plugin::Hands));
     }
 }
 

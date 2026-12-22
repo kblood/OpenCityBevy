@@ -114,8 +114,10 @@ pub(super) fn blasts(
     town: Res<Town>,
     mut blasts: MessageReader<Blast>,
     mut of_cars: MessageReader<CarBlast>,
+    clock: Res<Clock>,
     mut cars: Cars,
     folk: Folk,
+    players: Query<(), With<Player>>,
     things: Option<ResMut<street::Things>>,
     mut out: Out,
     mut solids: MessageWriter<ChangeSolids>,
@@ -147,6 +149,8 @@ pub(super) fn blasts(
         let fires = limit.map_or(could, |n| could.min(n.into()));
         let left = limit.map_or(blast::SPARKS, |n| n - fires as u8);
         let mut lit = 0;
+        // What the player threw or fired at cars is a crime as shots at them are, one for each blast. A burning car's own is not.
+        let mut culprit = b.by.filter(|by| limit.is_none() && players.contains(*by));
         for (id, local, f, catches) in near_cars {
             let Ok((_, body, car, mut damage, mut track)) = cars.get_mut(id) else { continue };
             let facts = facts::of(&car.model);
@@ -163,12 +167,19 @@ pub(super) fn blasts(
             };
             tell(&news, body, &mut out);
             track.by = b.by.or(track.by);
+            if f >= blast::BREAKS
+                && car.keeper != Keeper::Player
+                && let Some(by) = culprit.take()
+            {
+                track.told_at = Some(clock.seconds);
+                out.crime.write(Crime { kind: CrimeKind::Damage, by, victim: car.seats[0], at: body.at });
+            }
             out.shove.write(Shove { who: id, change: blast::throw(b.at, body.at, f, Some(facts.mass)), spin: 0.0 });
         }
         for (who, body, player, seated) in &folk {
             let at = body.at + Vec3::Y;
             let mut f = blast::strength(at.distance(middle), b.size);
-            if f <= 0.0 || blast::sheltered(&town.solids, middle, at) {
+            if f <= 0.0 || blast::covered(&town.solids, middle, at) {
                 continue;
             }
             // The metal of a car takes half.

@@ -650,3 +650,5 @@ fn every_place_exists_and_can_be_reached() {
     }
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
+
+mod side;

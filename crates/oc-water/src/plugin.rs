@@ -69,8 +69,10 @@ impl Plugin for WaterPlugin {
             )
             .add_systems(
                 Update,
-                (damage, (save, restore).chain(), (dive::save, dive::restore).chain(), gauges, blip, drones, murk).in_set(Phase::React),
-            );
+                (damage, (save, restore).chain(), (dive::save, dive::restore).chain(), gauges, blip, drones).in_set(Phase::React),
+            )
+            // Not in a phase: photo mode moves the camera while the world stands still.
+            .add_systems(Update, murk.after(Phase::React).before(Phase::Show).run_if(resource_exists::<Town>));
         if app.is_plugin_added::<PbrPlugin>() {
             app.add_plugins(draw::DrawPlugin);
         }
@@ -1074,11 +1076,13 @@ fn drones(
     }
 }
 
-fn murk(sea: Res<Sea>, view: Res<View>, me: Me, mut murk: ResMut<Murk>) {
+fn murk((sea, view, clock): (Res<Sea>, Res<View>, Res<Clock>), me: Me, mut murk: ResMut<Murk>) {
     let p = flat(view.eye);
     let deep = sea.surface(p).map(|s| s.height - view.eye.y).filter(|d| *d > 0.0 && view.eye.y > bottom(p) - 1.0);
     // Held at the brow, and pointed where the player looks.
     let diver = deep.and_then(|_| me.single().ok()).filter(|m| m.3.is_some_and(|s| s.way == Way::Under));
     let lamp = diver.map(|m| (m.1.at + Vec3::Y * 1.3 + view.forward * 0.6, view.forward));
+    // The free camera of photo mode does not turn it.
+    let lamp = if clock.dt == 0.0 { murk.lamp } else { lamp };
     murk.set_if_neq(Murk { deep, lamp });
 }

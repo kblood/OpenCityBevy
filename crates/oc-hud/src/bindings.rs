@@ -180,7 +180,7 @@ const fn menu(id: &'static str, name: &'static str, keys: &'static str, too: &'s
     Doing { keys_fixed: true, pad_fixed: true, ..act(id, name, MENU, keys, too, pad) }
 }
 
-pub const DOINGS: [Doing; 64] = [
+pub const DOINGS: [Doing; 65] = [
     stick("forward", "Forward", "W", "Up"),
     stick("back", "Backward", "S", "Down"),
     stick("left", "Left", "A", "Left"),
@@ -198,6 +198,7 @@ pub const DOINGS: [Doing; 64] = [
     act("block", "Block", FOOT, "B", "", "Pad.RB"),
     act("next-weapon", "Next weapon", FOOT, "Wheel.Down", "", "Pad.Right"),
     act("last-weapon", "Last weapon", FOOT, "Wheel.Up", "", "Pad.Left"),
+    act("wheel", "Weapon wheel", PLAY, "Tab", "", ""),
     pedal("gas", "Throttle", "Pad.RT"),
     pedal("brake", "Brake, reverse", "Pad.LT"),
     act("handbrake", "Handbrake", CAR, "Space", "", "Pad.South"),
@@ -340,6 +341,8 @@ impl Bindings {
             ("back", Side::Pad) => "Stick down",
             ("left", Side::Pad) => "Stick left",
             ("right", Side::Pad) => "Stick right",
+            // Without a button of its own it opens while the one for the next weapon is held.
+            ("wheel", Side::Pad) if self.get(id, side) == NONE => return self.label("next-weapon", side),
             _ => return self.label(id, side),
         };
         fixed.into()

@@ -8,7 +8,7 @@ use crate::{
     streets::Streets,
     temper::{Fright, hash},
     trouble::{AIMED, ARMOUR, BLOCK, CLEARED, IMPACT, Trouble},
-    wants::{CallStopped, CrossingCall, DropCash, Meeting, Treat, WalkLights, Witnessed},
+    wants::{CallStopped, CrossingCall, DropCash, Masked, Meeting, Treat, WalkLights, Witnessed},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::*;
@@ -39,7 +39,7 @@ impl Plugin for PeoplePlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<Witnessed>().add_message::<CallStopped>().add_message::<CrossingCall>().add_message::<DropCash>();
         app.add_message::<Treat>().init_resource::<Meeting>();
-        app.init_resource::<WalkLights>().init_resource::<Lying>();
+        app.init_resource::<WalkLights>().init_resource::<Masked>().init_resource::<Lying>();
         let ready = resource_exists::<Pavement>;
         app.add_systems(Update, open.in_set(Phase::Think).run_if(resource_exists::<Town>.and_then(not(ready))));
         app.add_systems(Update, think.in_set(Phase::Think).run_if(resource_exists::<Town>.and_then(ready)));
@@ -134,6 +134,7 @@ struct Around<'w, 's> {
     town: Res<'w, Town>,
     pavement: Res<'w, Pavement>,
     lights: Res<'w, WalkLights>,
+    masked: Res<'w, Masked>,
     weather: Option<Res<'w, Weather>>,
     view: Option<Res<'w, View>>,
     held: Option<Res<'w, Held>>,
@@ -179,7 +180,8 @@ fn think(around: Around, mut people: ResMut<People>, mut meeting: ResMut<Meeting
     let hero_body = hero_car.and_then(|s| around.cars.get(s.car).ok()).map_or(hero_body, |c| c.1);
     let centre = flat(hero_body.at);
     let weapon = around.held.as_deref().map_or("", |h| h.weapon.as_str());
-    let gun = !matches!(weapon, "" | "knife" | "bat");
+    let hands = Hands::of(weapon);
+    let gun = hands.is_gun();
     let aims = gun && around.held.as_deref().is_some_and(|h| h.aiming);
     let player = Hero {
         id: hero.to_bits(),
@@ -188,7 +190,8 @@ fn think(around: Around, mut people: ResMut<People>, mut meeting: ResMut<Meeting
         velocity: flat(hero_body.velocity),
         on_foot,
         armed: !weapon.is_empty(),
-        long_gun: matches!(weapon, "rifle" | "shotgun"),
+        masked: around.masked.0,
+        long_gun: hands == Hands::Long,
         aim: around.view.as_deref().filter(|_| aims).map(|v| (v.eye, v.forward)),
         cash: around.wallet.as_deref().map_or(0, |w| w.cash),
         stars: around.wanted.as_deref().map_or(0, |w| w.stars),
@@ -634,6 +637,7 @@ fn hear(
     mut people: ResMut<People>,
     mut news: News,
     known: Query<(&Body, Option<&Person>, Has<Player>)>,
+    quiet: Query<&Muffled>,
     // Not a writer: this system reads the same messages.
     mut commands: Commands,
 ) {
@@ -676,7 +680,16 @@ fn hear(
     }
     for e in news.fired.read() {
         let at = place(Some(e.by), e.from);
-        people.crowd.alarm(now, solids, streets, Fright::Shot, flat(at), at.y, Some(e.by.to_bits()), 80.0);
+        people.crowd.alarm(
+            now,
+            solids,
+            streets,
+            Fright::Shot,
+            flat(at),
+            at.y,
+            Some(e.by.to_bits()),
+            Muffled::reach(quiet.get(e.by).ok(), 80.0),
+        );
         // Where it lands is no better, unless it goes into the sky.
         if e.to.y < at.y + 6.0 && flat(e.to).distance(flat(at)) > 20.0 {
             people.crowd.trouble.note(now, flat(e.to), IMPACT);
@@ -721,7 +734,7 @@ fn hear(
             y: at.y,
             grave,
             talk,
-            loud: crime.kind == CrimeKind::ShotFired,
+            loud: crime.kind == CrimeKind::ShotFired && !quiet.contains(crime.by),
         };
         // Whoever was pulled out of the car reports it once they are on their feet.
         let waits = people.joining.iter_mut().find(|j| Some(j.who) == crime.victim);

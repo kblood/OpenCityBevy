@@ -40,6 +40,11 @@ pub fn travel(
     if away.0.is_none() && (p.dead.is_some() || cuffed) {
         away.0 = Some(Trip { arrested: p.dead.is_none(), since: now, moved: false });
         p.fight.drop_everything(now);
+        if p.dead.is_none() {
+            // Cuffed with nothing in the hand; the weapons themselves are gone when the screen is dark.
+            p.fight.arms.draw(None, now);
+            p.fight.stowed = None;
+        }
         if p.seated.is_some() {
             get_out.write(GetOut { who: p.id, dive: false });
         }

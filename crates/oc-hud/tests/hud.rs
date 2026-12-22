@@ -10,11 +10,12 @@ use oc_hud::{
     canvas::{AMBER, Area, BLUE, Canvas, GREEN, LINE, Manner, PANEL, RED, WHITE, letter, width, wrap},
     city_map::{Chart, CityMap, District, Flat, Ground, NORTH, PAD_INK, Patch},
     feed::{Feed, Rank},
+    finder::FinderShown,
     gps::{Gps, Roads},
     latch::{Latches, Way},
     pages::{
-        Desk, Do, Kind, Look, MapShown, MapView, Nav, Page, Pages, Row, SECTIONS, SaveSlot, Section, Sheet, Track, draw_down, draw_loading,
-        kind_at, map_places,
+        Desk, Do, Kind, Look, MapShown, MapView, Nav, Page, Pages, Pictured, Row, SECTIONS, SaveSlot, Section, Sheet, Track, draw_down,
+        draw_loading, kind_at, map_places,
     },
     settings::{self, Settings},
     tips::{HINT, Moment, TIPS, Tips},
@@ -126,7 +127,7 @@ fn full(w: i32, h: i32, city_at: Vec2, route: &[Vec2]) -> Shown {
             count: "2 / 5".into(),
         },
         notice: NoticeShown { text: "Mission passed".into(), big: true },
-        aim: Aim { gap: Some(6), hit: true, kill: false, hurt: vec![(3, 2), (9, 3)] },
+        aim: Aim { gap: Some(6), hit: true, kill: false, hurt: vec![(3, 2), (9, 3)], scope: false },
         tip: TipShown { title: "Shops".into(), text: bindings.say(TIPS[3].text, Side::Keys), hint: bindings.say(HINT, Side::Keys) },
         bar: Some(BarShown { text: "A witness calls the police".into(), fill: 60, good: false }),
         prompt: "F  STEAL THE MOTE HATCH".into(),
@@ -136,6 +137,8 @@ fn full(w: i32, h: i32, city_at: Vec2, route: &[Vec2]) -> Shown {
         },
         dash: Some(Dash { speed: 128, gear: '3', shape: 55 }),
         flight: Some(FlightShown { height: 1234, climb: -125, heading: 45, power: Some(58), word: "ENGINE OFF", alarm: true }),
+        wheel: None,
+        veil: 0,
     }
 }
 
@@ -188,6 +191,68 @@ fn no_part_draws_outside_its_place() {
         }
         alone!(map map, vitals vitals, stars stars, money money, gun gun, goal goal, notice notice, aim aim, tip tip, bar bar, prompt prompt, line lines, dash dash, flight flight);
     }
+}
+
+#[test]
+fn the_wheel_fits_and_leaves_nothing_behind() {
+    let city = small_city();
+    let names = ["Hands", "Melee", "Handguns", "Automatics", "Shotguns", "Rifles", "Heavy", "Thrown"];
+    for (w, h) in SIZES {
+        let p = Places::of(w, h);
+        // Of all that stays on the screen on foot, it touches nothing.
+        for other in [p.map, p.vitals, p.stars, p.money, p.gun, p.goal, p.prompt, p.lines, p.dash] {
+            assert!(!p.wheel.meets(&other), "{:?} and {other:?} at {w}x{h}", p.wheel);
+        }
+        let wheel = WheelShown {
+            at: 4,
+            fields: names.map(|n| (n, true)),
+            name: LONG.into(),
+            count: "30 / 120, silenced".into(),
+            hint: "Wheel down: 2 of 3".into(),
+        };
+        let open = Shown { wheel: Some(wheel), ..Default::default() };
+        let mut c = Canvas::new(w as usize, h as usize);
+        draw(&mut c, &city, &open, None);
+        let dots = |c: &Canvas| (0..w * h).filter(|i| c.dots[*i as usize * 4 + 3] > 0).map(|i| (i % w, i / w)).collect::<Vec<_>>();
+        let drawn = dots(&c);
+        assert!(drawn.len() > 500 && drawn.iter().all(|d| p.wheel.holds(d.0, d.1)), "{w}x{h}");
+        draw(&mut c, &city, &Shown::default(), Some(&open));
+        assert!(dots(&c).is_empty(), "{w}x{h}");
+    }
+}
+
+#[test]
+fn the_sight_is_round_and_the_gas_lies_under_everything() {
+    let city = small_city();
+    for (w, h) in SIZES {
+        let ink = |c: &Canvas, x: i32, y: i32| c.dots[(y * w + x) as usize * 4 + 3];
+        let sight = Shown { aim: Aim { gap: Some(6), scope: true, ..Default::default() }, ..Default::default() };
+        let mut c = Canvas::new(w as usize, h as usize);
+        draw(&mut c, &city, &sight, None);
+        assert_eq!([ink(&c, 0, 0), ink(&c, w - 1, h - 1), ink(&c, 2, h / 2)], [255; 3], "black round it at {w}x{h}");
+        // Beside the cross one sees through, near the middle and far from it; the cross itself is open round the red dot.
+        for (x, y) in [(h / 10, h / 14), (-h / 4, h / 5), (0, 3)] {
+            assert_eq!(ink(&c, w / 2 + x, h / 2 + y), 0, "{x} {y} at {w}x{h}");
+        }
+        assert_eq!([ink(&c, w / 2, h / 2), ink(&c, w / 2 + h / 5, h / 2), ink(&c, w / 2, h / 2 - h * 2 / 5)], [255; 3]);
+        draw(&mut c, &city, &Shown::default(), Some(&sight));
+        assert!(c.dots.iter().all(|d| *d == 0), "nothing is left of it at {w}x{h}");
+    }
+    let (w, h) = (640, 360);
+    let gas = |veil: u8, cash: &str| Shown { veil, money: Money { cash: cash.into(), ..Default::default() }, ..Default::default() };
+    let mut c = Canvas::new(w, h);
+    let thick = [1, 3, 5].map(|veil| {
+        draw(&mut c, &city, &gas(veil, "$5"), None);
+        let alpha = |x: usize, y: usize| c.dots[(y * w + x) * 4 + 3];
+        assert!(alpha(0, h / 2) > alpha(w / 2, h / 2) && alpha(0, h / 2) < 235, "one still sees something");
+        alpha(w / 2, h / 2)
+    });
+    assert!(thick[0] > 0 && thick[0] < thick[1] && thick[1] < thick[2], "{thick:?}");
+    // A part that is drawn alone leaves no hole in it.
+    assert_eq!(draw(&mut c, &city, &gas(5, "$9"), Some(&gas(5, "$5"))), 1);
+    let mut whole = Canvas::new(w, h);
+    draw(&mut whole, &city, &gas(5, "$9"), None);
+    assert!(c.dots == whole.dots);
 }
 
 #[test]
@@ -297,6 +362,7 @@ fn hints_name_the_players_own_keys() {
     assert_eq!(b.rekey("E  ASK TO STOP · F  GET OUT", Side::Pad, CAR), "B  ASK TO STOP · Y  GET OUT");
     assert_eq!(b.rekey("Closed · E  LOOK", Side::Pad, FOOT), "Closed · B  LOOK");
     assert_eq!(b.say("{enter} and {save}{", Side::Pad), "Y and F5{", "no pad button: the key is named");
+    assert_eq!(b.say("Hold {wheel}", Side::Pad), "Hold Pad right", "held, the button for the next weapon opens the wheel");
 }
 
 #[test]
@@ -571,6 +637,76 @@ fn lists_fit_and_can_be_clicked_at_every_size() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn a_mirror_stands_beside_the_list_and_both_fit() {
+    for (w, h) in SIZES {
+        let high = (h - 16).min(216) as usize;
+        let picture = oc_hud::pages::Picture { wide: high * 9 / 16, high, dots: vec![200; high * 9 / 16 * high * 4] };
+        let rows = (0..20).map(|i| Row { text: format!("Piece {i}"), ..Default::default() }).collect();
+        let sheet = Sheet { title: "Mirror".into(), rows, mirror: Some(picture.into()), ..Default::default() };
+        let p = sheet.places(w, h);
+        let (all, glass) = (Area::new(0, 0, w, h), p.mirror.unwrap());
+        assert!(p.panel.inside(&all) && glass.inside(&all) && glass.x + glass.w <= p.panel.x && p.panel.w >= 200, "{w}x{h}: {p:?}");
+        let mut c = Canvas::new(w as usize, h as usize);
+        sheet.draw(&mut c);
+        let at = ((glass.y + 3) * w + glass.x + 3) as usize * 4;
+        assert_eq!(c.dots[at..at + 4], [200; 4]);
+    }
+}
+
+#[test]
+fn a_picture_in_a_menu_leaves_room_for_the_rows() {
+    let rgb: Vec<u8> = (0..320 * 180).flat_map(|i| if i % 320 < 160 { [200, 0, 0] } else { [0, 0, 200] }).collect();
+    let picture = Pictured { stamp: 1, width: 320, height: 180, rgb: rgb.into(), large: false };
+    let row = Row { text: "A row".into(), ..Default::default() };
+    let small = Sheet { title: "Pictures".into(), rows: vec![row; 14], note: "Coral Gate Blvd".into(), ..Default::default() };
+    for (w, h) in SIZES {
+        let mut widths = Vec::new();
+        for (large, rows) in [(false, 14), (true, 0)] {
+            let mut sheet = small.clone();
+            sheet.rows.truncate(rows);
+            sheet.picture = Some(Pictured { large, ..picture.clone() });
+            let p = sheet.places(w, h);
+            assert!(p.panel.inside(&Area::new(0, 0, w, h)) && p.picture.inside(&p.panel), "{w}x{h}: {p:?}");
+            assert!(p.rows.iter().chain([&p.note, &p.title]).all(|a| !a.meets(&p.picture) && a.inside(&p.panel)), "{w}x{h}: {p:?}");
+            assert!(large || p.rows.len() >= 3);
+            let mut c = Canvas::new(w as usize, h as usize);
+            sheet.draw(&mut c);
+            let dot = |x: i32| c.dots[((p.picture.y + 9) * w + x) as usize * 4..][..3].to_vec();
+            assert_eq!((dot(p.picture.x), dot(p.picture.x + p.picture.w - 1)), (vec![200, 0, 0], vec![0, 0, 200]));
+            widths.push(p.picture.w);
+        }
+        assert!(widths[1] > widths[0] * 3 / 2, "{w}x{h}: {widths:?}");
+    }
+}
+
+#[test]
+fn what_stands_round_a_camera_fits_at_every_size() {
+    let dials = [("Hour", "23:30"), ("Tilt", "45\u{b0} right"), ("Zoom", "5.5x"), ("Colours", "Black and white")];
+    let shown = FinderShown {
+        title: "Photo mode".into(),
+        rows: dials.map(|(a, b)| (a.into(), b.into())).to_vec(),
+        hint: "WASD, Q, E: move  Mouse: look  Wheel: zoom  Arrows: change  Space: picture  H: hide  R: reset  Esc: back".into(),
+        note: "Saved.".into(),
+        ..Default::default()
+    };
+    for (w, h) in SIZES {
+        let p = shown.places(w, h);
+        for a in p.rows.iter().chain([&p.note]) {
+            assert!(a.inside(&Area::new(0, p.top.h, w, h - p.top.h - p.bottom.h)), "{w}x{h}: {a:?}");
+        }
+        for (a, (name, value)) in p.rows.iter().zip(&shown.rows) {
+            assert!(width(name) + width(&format!("< {value} >")) + 12 <= a.w, "{name}");
+        }
+        assert!(p.rows.iter().all(|a| !a.meets(&p.note)));
+        let (mut c, mut bare) = (Canvas::new(w as usize, h as usize), Canvas::new(w as usize, h as usize));
+        shown.draw(&mut c);
+        assert!(c.dots.iter().any(|d| *d > 0));
+        FinderShown { bare: true, ..shown.clone() }.draw(&mut bare);
+        assert!(bare.dots.iter().all(|d| *d == 0), "nothing at all");
     }
 }
 

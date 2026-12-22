@@ -12,7 +12,7 @@ pub struct Tip<'a> {
     pub text: &'a str,
 }
 /// Short enough for three lines on the smallest picture. The first that fits the moment is shown.
-pub const TIPS: [Tip<'static>; 11] = [
+pub const TIPS: [Tip<'static>; 14] = [
     Tip { id: "wanted", title: "Wanted", text: "Stay unseen outside the map's circle until the stars go." },
     Tip { id: "controls", title: "Controls", text: "{pause} opens the menu. All keys are listed under Controls." },
     Tip { id: "cars", title: "Cars", text: "{enter} at a car gets in. In traffic it throws the driver out." },
@@ -22,6 +22,9 @@ pub const TIPS: [Tip<'static>; 11] = [
     Tip { id: "water", title: "Swimming", text: "{crouch} dives, {jump} comes up and climbs out at ladders and jetties." },
     Tip { id: "flying", title: "Flying", text: "{fly-up} and {fly-down}: lift or throttle. {fly-left}, {fly-right} turn." },
     Tip { id: "stealth", title: "Unseen", text: "The eye fills as somebody notices you. {crouch}: quieter steps." },
+    Tip { id: "throw", title: "Throwing", text: "{aim} shows where it lands. {fire} throws." },
+    Tip { id: "scope", title: "Sight", text: "Hold {run} to hold your breath for a steady aim." },
+    Tip { id: "wheel", title: "Weapon wheel", text: "Hold {wheel} and point at a weapon." },
     Tip { id: "saving", title: "Saving", text: "The game saves itself. {pause}: save it yourself." },
     Tip { id: "phone", title: "Phone", text: "{phone} takes out the phone: messages, jobs and a cab." },
 ];
@@ -56,6 +59,11 @@ pub struct Moment {
     pub saved: bool,
     /// The phone rings.
     pub rings: bool,
+    /// Several weapons are carried; something to throw is in the hand.
+    pub armed: bool,
+    pub throws: bool,
+    /// Looks through the glass on a gun.
+    pub scope: bool,
 }
 
 /// A hint another system sent.
@@ -143,6 +151,9 @@ impl Tips {
             "flying" => m.flies,
             "stealth" => m.sneaks && !m.driving && !m.swims,
             "saving" => m.saved,
+            "wheel" => m.armed && calm,
+            "scope" => m.scope,
+            "throw" => m.throws && !m.driving && !m.swims,
             // The rest waits for a calm moment.
             "phone" => calm && (m.rings || self.walked >= PHONE_AFTER),
             "weapons" => calm && self.walked >= WEAPONS_AFTER,

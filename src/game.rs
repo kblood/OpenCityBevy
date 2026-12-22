@@ -278,6 +278,8 @@ pub struct Eye {
     pub left: bool,
     /// Which way the car looked when the view over its bonnet was last placed.
     car_yaw: Option<f32>,
+    /// The picture through the glass on a gun: its width in degrees while the player looks through it.
+    pub scope: Option<f32>,
 }
 /// How far off the camera stays, as a part of the usual distance.
 const NEAR_FAR: [f32; 3] = [0.72, 1.0, 1.5];
@@ -312,6 +314,9 @@ impl Eye {
         self.idle = if look.length_squared() > 1e-8 { 0.0 } else { self.idle + dt };
     }
 }
+
+/// The eye behind a glass over the point that the camera looks past otherwise.
+const GLASS_UP: f32 = 0.08;
 
 /// What the player rides that is no car, for the camera. Whoever moves it writes [`Game::ride`] before the camera is placed.
 #[derive(Clone, Copy, Debug)]
@@ -378,6 +383,7 @@ impl Game {
                 wider: 0.0,
                 steady: false,
                 car_yaw: None,
+                scope: None,
             },
             flight: None,
             ready: false,
@@ -507,11 +513,21 @@ impl Game {
         // Pull in at once, ease back out.
         self.eye.boom = if clear < self.eye.boom { clear } else { self.eye.boom + (clear - self.eye.boom) * ease(7.0) };
         self.eye.place = pivot - ahead * self.eye.boom;
+        // Through the glass from the eye behind it. What the camera kept of the shoulder stays for when the gun comes down.
+        let glass = self.eye.scope.filter(|_| aiming && self.walks());
+        if glass.is_some() {
+            self.eye.place = anchor + Vec3::Y * GLASS_UP;
+        }
         // Aiming keeps its own, or the sights would be off.
         let wider = if aiming && self.driving.is_none() { 0.0 } else { self.eye.wider };
-        let fov = if self.eye.steady { fov.min(60.0) } else { fov };
-        self.eye.fov += (f32::to_radians(fov + wider) - self.eye.fov) * ease(5.0);
+        let fov = glass.unwrap_or(if self.eye.steady { fov.min(60.0) } else { fov } + wider);
+        self.eye.fov += (f32::to_radians(fov) - self.eye.fov) * ease(if self.eye.scope.is_some() { 12.0 } else { 5.0 });
         self.eye.roll += (self.flight.filter(|_| !self.eye.steady).map_or(0.0, |f| f.roll) - self.eye.roll) * ease(4.0);
+    }
+
+    /// On their own feet: the camera belongs to the walker.
+    fn walks(&self) -> bool {
+        self.flight.is_none() && self.driving.is_none() && self.ride.is_none()
     }
 
     pub fn eye_transform(&self) -> Transform {
@@ -686,5 +702,25 @@ mod tests {
         app.update();
         assert!(app.should_exit().is_none());
         assert!(app.world().resource::<Loader>().done && app.world().contains_resource::<Town>());
+    }
+
+    #[test]
+    fn behind_the_glass_the_camera_is_at_the_eye() {
+        let mut game = Game::new(Arc::default());
+        game.solids = Arc::new(Solids::from_boxes(Vec::new()));
+        game.walker = Walker::new(Vec3::new(3.0, 0.0, -2.0), 0.0);
+        let eye = Vec3::new(3.0, 1.6, -2.0);
+        let mut look = |scope: Option<f32>, aiming: bool| {
+            game.eye.scope = scope;
+            for _ in 0..90 {
+                game.look(1.0 / 60.0, 0.0, aiming, None);
+            }
+            (game.eye.place.distance(eye), game.eye.fov.to_degrees())
+        };
+        let (far, wide) = look(None, true);
+        assert!(far > 1.2 && wide > 45.0, "over the shoulder: {far} m, {wide} degrees");
+        let (far, narrow) = look(Some(13.0), true);
+        assert!(far < 0.05 && (12.9..13.5).contains(&narrow), "{far} m, {narrow} degrees");
+        assert!(look(None, false).0 > 2.5, "and back again");
     }
 }

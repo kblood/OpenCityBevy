@@ -50,3 +50,35 @@ pub fn sheltered(world: &World, from: Vec3, to: Vec3) -> bool {
     // The burning car's own neighbourhood does not count, such as the kerb it stands on.
     far > 1.6 && world.sweep(from, way / far, far, 0.05) < far - 0.6
 }
+
+/// The same for a person, who may stand right behind the wall, or have the blast right before it. The body itself is this thin.
+pub fn covered(world: &World, from: Vec3, chest: Vec3) -> bool {
+    let way = chest - from;
+    let far = way.length();
+    far > 0.2 && world.sweep(from, way / far, far, 0.05) < far - 0.1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oc_city::collide::{Kind, Obb};
+
+    #[test]
+    fn a_wall_covers_whoever_is_close_behind_it() {
+        // From z = 4.85 to 5.15.
+        let wall = |height: f32| {
+            let size = Vec3::new(8.0, height, 0.3);
+            World::from_boxes(vec![Obb::new(Vec3::new(0.0, height / 2.0, 5.0), size, 0.0, 0.0, Kind::Solid)])
+        };
+        let (high, low) = (wall(3.0), wall(0.4));
+        // The blast is half a metre up, the chest one metre.
+        for (blast, person) in [(0.0, 5.5), (4.4, 5.6), (4.4, 9.0), (5.6, 4.5)] {
+            let (from, chest) = (Vec3::new(0.0, 0.5, blast), Vec3::new(0.0, 1.0, person));
+            assert!(covered(&high, from, chest), "{blast} to {person}");
+            assert!(!covered(&low, from, chest), "over a kerb, {blast} to {person}");
+        }
+        // On the same side, with his back to the wall.
+        assert!(!covered(&high, Vec3::new(0.0, 0.5, 2.0), Vec3::new(0.0, 1.0, 4.5)));
+        assert!(!covered(&high, Vec3::new(0.0, 0.5, 4.5), Vec3::new(0.0, 0.5, 4.5)));
+    }
+}

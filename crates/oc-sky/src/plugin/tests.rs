@@ -2,7 +2,7 @@
 
 use super::*;
 use oc_city::{
-    collide::World as Solids,
+    collide::{Kind, Obb, World as Solids},
     export::{Bounds, City, SignalPole, Tile},
 };
 use std::{fs, sync::Arc};
@@ -167,4 +167,16 @@ fn effects_near_the_camera_and_sliding_cars_show() {
     let new = app.world().resource::<Effects>().0.marks() - marks;
     assert!((10..80).contains(&new), "{new} marks");
     assert!(blue, "the siren colours the street");
+}
+
+#[test]
+fn the_free_camera_finds_a_roof_while_time_stands_still() {
+    let mut app = app("roof");
+    let roof = Obb::new(Vec3::new(40.0, 6.0, 0.0), Vec3::new(10.0, 0.4, 10.0), 0.0, 0.0, Kind::Solid);
+    app.world_mut().resource_mut::<Town>().solids = Arc::new(Solids::from_boxes(vec![roof]));
+    for (x, under) in [(40.0, 1.0), (60.0, 0.0), (40.0, 1.0)] {
+        app.world_mut().resource_mut::<View>().eye = Vec3::new(x, 2.0, 0.0);
+        run(&mut app, 1, 0.0);
+        assert_eq!(app.world().resource::<Light>().drift.z, under, "at {x}");
+    }
 }

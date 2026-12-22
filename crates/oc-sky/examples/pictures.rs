@@ -770,6 +770,7 @@ fn main() {
             drift: Vec4::new(3.7, 1.9, 0.0, 0.0),
             drops: Vec3::new(0.2, 0.6, 0.1).extend(look.rain),
             fall: Vec3::new(shot.air.wind.x, -12.0, shot.air.wind.y),
+            filter: 0,
             look,
         };
         let axes = [cam.right, cam.up];

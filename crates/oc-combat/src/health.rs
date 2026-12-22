@@ -2,6 +2,8 @@
 
 pub const FULL: f32 = 100.0;
 pub const MOST_ARMOUR: f32 = 40.0;
+/// With the heavy plates.
+pub const PLATES: f32 = 80.0;
 /// The share of a hit that armour takes while it lasts.
 const ARMOUR_SHARE: f32 = 0.65;
 

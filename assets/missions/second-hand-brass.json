@@ -1,0 +1,63 @@
+{
+  "id": "second-hand-brass",
+  "name": "Second-Hand Brass",
+  "giver": "Halvard Quill",
+  "giver_seed": 6200,
+  "about": "The housing of the old harbour light was sold for scrap. I know who bought it. He puts umbrellas in it.",
+  "call": [
+    "Halvard: I have found the housing. The real one, from the old light on the mole.",
+    "Remy: There was a light?",
+    "Halvard: Until they built a restaurant. Now it stands at a dealer's, with umbrellas in it.",
+    "Halvard: He's at the plaza now. He won't tell me where his van is. He might show you."
+  ],
+  "pays": 440,
+  "after": ["nothing-to-keep"],
+  "side": {},
+  "start": [60.0, 75.0],
+  "people": {
+    "halvard": { "name": "Halvard", "seed": 6200, "at": [60.0, 72.0], "yaw": 0.0, "does": "waits" },
+    "dealer": { "name": "the dealer", "seed": 6235, "at": [84.0, 76.0], "yaw": 1.5708, "does": "watches",
+      "round": [[159.0, 112.0], [159.0, 95.0]] },
+    "keeper": { "name": "Halvard", "seed": 6200, "at": [605.3, 125.0], "yaw": 1.5708, "does": "waits", "from": 5 }
+  },
+  "cars": {
+    "van": { "name": "the dealer's van", "model": "tolvan_box", "paint": "#5b4a63", "at": [155.7, 84.0], "yaw": 3.1416, "locked": true, "spare": true }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["halvard"], "radius": 7.0, "text": "Talk to Halvard on the plaza.",
+      "lines": [
+        "Halvard: The long coat, over there. He sells the past by the kilo.",
+        "Remy: Did you ask him for it?",
+        "Halvard: He asked what I wanted it for. I told him. He put the price up.",
+        "Halvard: Go after him. He looks round a good deal. People with vans do."
+      ] },
+    { "goal": "shadow", "who": "dealer", "to": [[99.0, 79.0], [128.0, 87.0], [142.5, 86.0], [159.0, 95.0]], "far": 45.0,
+      "text": "Follow the dealer to his van. Keep your distance when he looks back." },
+    { "goal": "choice", "ask": "The brass housing", "text": "Decide how to get the housing.",
+      "picks": [
+        { "text": "Buy it", "tag": "bought", "note": "It costs you $120. He writes a receipt, and spells nothing right.", "pays": -120 },
+        { "text": "Lift it behind his back", "tag": "lifted", "note": "It costs you nothing, if he does not turn round." }
+      ] },
+    { "goal": "talk", "when": "bought", "with": ["dealer"], "radius": 5.0, "text": "Buy the housing from the dealer.",
+      "lines": [
+        "Remy: The brass thing with the umbrellas.",
+        "Dealer: Ah! Genuine umbrella stand. Harbour style. A hundred and twenty.",
+        "Remy: It's a lighthouse.",
+        "Dealer: Then it's a hundred and twenty, and you carry it."
+      ] },
+    { "goal": "take", "when": "lifted", "thing": "the brass housing", "at": [159.0, 80.0], "seconds": 5.0, "radius": 2.0, "watchers": ["dealer"], "secret": true,
+      "text": "Lift the housing out of the van while the dealer looks away. Hold {crouch} to stay unseen.",
+      "says": ["Halvard: I can't watch. I'll be on the quay. I'll say that I was polishing."] },
+    { "goal": "go", "to": [605.3, 122.0], "radius": 9.0, "text": "Bring the housing to Halvard on the quay." },
+    { "goal": "talk", "with": ["keeper"], "radius": 8.0, "text": "Give Halvard the housing.",
+      "lines": [
+        "Halvard: There's a name scratched into it. \"L. Quill\". That's my father.",
+        "Remy: He kept the light?",
+        "Halvard: Thirty-one years. Then they gave him a clock and turned it off.",
+        "Halvard: I was a tax clerk. He never said a word about it. He just looked at the sea.",
+        "Remy: So you ring the radio.",
+        "Halvard: Somebody has to say that it's all quiet."
+      ] }
+  ],
+  "thanks": "$n. It fits. I've stood in the kitchen with the light off, holding it. Nobody came, but nobody sank."
+}

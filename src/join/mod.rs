@@ -6,12 +6,16 @@ use bevy::prelude::*;
 use oc_contract::*;
 
 pub mod air;
+pub mod animals;
+pub mod arms;
 pub mod army;
 pub mod bay;
+pub mod camera;
 pub mod chart;
 pub mod chat;
 pub mod copter;
 pub mod den;
+pub mod encounters;
 pub mod estate;
 pub mod fight;
 pub mod rescue;
@@ -21,6 +25,7 @@ pub mod shapes;
 pub mod solids;
 pub mod talk;
 pub mod tally;
+pub mod wardrobe;
 pub mod water;
 
 /// All joins but the drawing, which is [`shapes::ShapesPlugin`]. Add it after the systems.
@@ -30,7 +35,11 @@ pub struct JoinPlugin {
 }
 impl Plugin for JoinPlugin {
     fn build(&self, app: &mut App) {
+        app.add_plugins(arms::ArmsJoin);
         app.add_plugins(rescue::RescueJoin);
+        app.add_plugins(camera::CameraJoin);
+        app.add_plugins(encounters::EncountersJoin);
+        app.add_plugins(animals::AnimalsJoin);
         app.add_plugins((water::WaterJoin, army::ArmyJoin, bay::BayJoin))
             .insert_resource(chart::chart())
             .insert_resource(saves::Slots(self.saves.clone()))
@@ -99,5 +108,6 @@ impl Plugin for JoinPlugin {
             .add_systems(Startup, air::lamps)
             .init_resource::<solids::Hidden>()
             .init_resource::<solids::Dark>();
+        app.add_plugins(wardrobe::WardrobeJoin);
     }
 }

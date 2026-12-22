@@ -159,7 +159,7 @@ pub fn work(
                 if unit.kit.is_none() && here.distance(from) < 6.0 {
                     unit.kit = Some(Kit::new(&mut commands, me + Vec3::Y));
                     out.says("Firefighter", "Water on! Keep clear of the hose!");
-                    out.noise("chain", body.at);
+                    out.noise("clang", body.at);
                 }
                 if !r.burns(h.car) {
                     next = Some(None);

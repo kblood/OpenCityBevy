@@ -413,7 +413,7 @@ fn five_stars_bring_a_roadblock_that_goes_when_it_is_over() {
     let now = g.app.world().resource::<Clock>().seconds;
     let mut police = g.app.world_mut().resource_mut::<Police>();
     let look = Some(CarLook { model: "mote_hatch".into(), paint: 1 });
-    police.level.identify(&Suspect { at, heading: Some(yaw), car: look }, now);
+    police.level.identify(&Suspect { at, heading: Some(yaw), car: look, wears: None }, now);
     g.run(1.0);
     assert_eq!(g.count::<SpikeStrip>(), 1);
     assert_eq!(g.app.world().resource::<RedLanes>().0.len(), 2);

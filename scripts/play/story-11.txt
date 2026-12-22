@@ -32,12 +32,15 @@ sail 820 170 6
 sail 900 60 6
 sail 960 -70 6
 reach 5 back to the pontoon
-sail 647 60 5 stop
+sail 648 58.5 3 stop
 reach 5 mara on the quay
 shot pontoon
 out
 wait 2
 state
+# To the edge of the pontoon, and up on it.
+walk 648 57.2
+hold space 2
 walk 633 55
 walk 621 55
 walk 610 55

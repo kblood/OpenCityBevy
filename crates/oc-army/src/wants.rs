@@ -117,6 +117,10 @@ pub struct SmokeCloud {
     pub size: f32,
 }
 
+/// Clouds of smoke (middle, radius) of others, such as the player's: soldiers do not see through them either. **Core writes it.**
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Smokes(pub Vec<(Vec3, f32)>);
+
 // ---- this crate answers -------------------------------------------------------------------------------------------------
 
 /// Something hit the helicopter. Shots in `Fired` that pass through it are counted here already; send it for blasts and for

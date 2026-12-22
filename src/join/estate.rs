@@ -39,18 +39,15 @@ pub fn story_end(
 
 #[cfg(test)]
 mod tests {
-    use oc_combat::weapons::{WEAPONS, find};
+    use oc_combat::weapons::find;
     use oc_economy::{
-        goods::{Gives, most_rounds, sold_at},
+        goods::{Gives, sold_at},
         shops::Kind,
     };
 
-    /// The shop refuses what the pockets would not take, so both must agree on how much that is.
+    /// The shop asks how much there is room for by these names.
     #[test]
-    fn the_gun_shop_knows_how_much_can_be_carried() {
-        for gun in WEAPONS.iter().filter_map(|w| Some((w.id, w.gun()?))) {
-            assert_eq!(most_rounds(gun.0), gun.1.most_spare(), "{}", gun.0);
-        }
+    fn the_gun_shop_sells_what_can_be_carried() {
         for goods in sold_at(Kind::Guns).iter().chain(sold_at(Kind::Pawn)) {
             if let Gives::Weapon(id, _) | Gives::Rounds(id, _) = goods.gives {
                 assert!(find(id).is_some(), "{id}");

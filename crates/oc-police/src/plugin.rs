@@ -59,6 +59,7 @@ impl Plugin for PolicePlugin {
             .init_resource::<PlayerHeld>()
             .init_resource::<RedLanes>()
             .init_resource::<wants::Concealed>()
+            .init_resource::<wants::Appearance>()
             .init_resource::<wants::ArmyFront>()
             .init_resource::<wants::Smokes>()
             .init_resource::<Police>()
@@ -103,6 +104,7 @@ struct Mark {
     /// Hidden from everybody, and hidden from those outside.
     dives: bool,
     indoors: bool,
+    wears: Option<wants::Clothes>,
 }
 impl Mark {
     /// A driver on the road, for roadblocks and spikes.
@@ -110,8 +112,10 @@ impl Mark {
         self.car.is_some() && !self.flies && !self.swims
     }
     fn suspect(&self) -> Suspect {
+        // Through a car's window nobody sees what somebody wears.
+        let wears = self.wears.filter(|_| self.car.is_none());
         let heading = (self.velocity.length() > 1.5).then(|| crate::yaw_of(self.velocity));
-        Suspect { at: self.at, heading, car: self.look.clone() }
+        Suspect { at: self.at, heading, car: self.look.clone(), wears }
     }
 }
 
@@ -548,6 +552,7 @@ fn observe(
     concealed: Res<wants::Concealed>,
     army: Res<wants::ArmyFront>,
     smokes: Res<wants::Smokes>,
+    appearance: Res<wants::Appearance>,
 ) {
     let p = &mut *police;
     p.fronts.clone_from(&army.0);
@@ -613,6 +618,7 @@ fn observe(
             swims: swims(&town.solids, at),
             dives: concealed.under_water,
             indoors: concealed.indoors,
+            wears: appearance.0,
         });
     }
 }

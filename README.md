@@ -35,6 +35,10 @@ On foot:
 | V | right stick click | punch, swing |
 | B | RB | block |
 | Mouse wheel | left, right | change weapon |
+| Tab, held | right, held | weapon wheel: point with the mouse or the right stick, let go to take it |
+| Right mouse, then left | LT, then RT | with something to throw in hand: show where it lands, throw it |
+| Shift, aiming through a glass | LB | hold your breath, so that the sight lies still |
+| E, at a live grenade or can | B | throw it back |
 | C and R, with bare hands | | whistle, so that a guard comes to look |
 | C and B | | throw a stone |
 
@@ -50,8 +54,11 @@ In a car or on a motorbike (A and D lean it into the turn, Space is the rear bra
 | . (period), , (comma) | right, X + left stick click | next, last radio station |
 | Right mouse, left mouse | LB, RB | aim and fire out of the car |
 | Mouse wheel | left | change weapon |
+| Tab, held | left, held | weapon wheel; only what fits out of the window is taken |
 
 In the water: C dives, Space comes up and climbs out at ladders and jetties, Shift swims faster. F boards a boat from a pontoon or out of the water, and gets off again. A boat steers like a car; under sail W and S work the sheet.
+
+Animals live here too. Pigeons, gulls and strays keep away from people who run and from noise; go slowly, or crouch, and E strokes a dog or a cat. Alligators lie on the banks of the lake and warn before they snap. Far out in the bay are dolphins, a manta and a shark, which swims rounds about a swimmer before it bites: leave the water, or hit it. Hurting an animal earns nothing; it lies stunned for a while and runs off.
 
 In an aircraft (F gets in and out; in the air it jumps, and Space opens the parachute):
 
@@ -67,7 +74,9 @@ The airfield is west of the city, at the end of the road through the fields; an 
 
 The story begins on the phone: when it rings, take it out with T and answer. It goes on the same way, and the phone also keeps messages and other jobs.
 
-Nine shops can be bought at their own counters, where the money they earn is also collected. Four homes are for sale too, each with a bed to save the game in, and a broker on the quay sells boats and aircraft. [docs/ECONOMY.md](docs/ECONOMY.md) has the prices.
+The phone also has a camera: left mouse takes a picture, the wheel zooms, R turns it round, T puts it away. Twenty-four pictures are kept beside the saved games. On Windowsill, the city's own feed, people post what has just happened, and your pictures get hearts. Whoever films a crime tells the police. Photo mode in the pause menu stops the world for a free camera with the hour, tilt, zoom and colours, and saves full-size pictures to the folder `pictures` there.
+
+Nine shops can be bought at their own counters, where the money they earn is also collected. Four homes are for sale too, each with a bed to save the game in, and a broker on the quay sells boats and aircraft. Thread & Tack sells clothes and the barber does hair, beards and tattoos; what you own hangs in every home of yours and goes with you in the boot of your car. The police look for the clothes that were described, so changing where nobody sees it helps. [docs/ECONOMY.md](docs/ECONOMY.md) has the prices.
 
 From two stars on the police have boats out on the bay, and they warn before they shoot.
 

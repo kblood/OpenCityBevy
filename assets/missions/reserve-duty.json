@@ -25,7 +25,7 @@
   },
   "cars": {
     "van": { "name": "the laundry van", "model": "tolvan_box", "paint": "#e6e3d6", "at": [-10.6, 576.0], "yaw": 0.0 },
-    "truck": { "name": "the army truck", "model": "army_truck", "paint": "#7d866a", "at": [76.7, 615.0], "yaw": 3.1416, "from": 1 }
+    "truck": { "name": "the army truck", "model": "army_truck", "paint": "#7d866a", "at": [76.7, 615.0], "yaw": 3.1416, "from": 1, "tough": 5 }
   },
   "goals": [
     { "goal": "talk", "with": ["stroud"], "radius": 6.0, "text": "Talk to Inspector Stroud. She is on holiday.",
@@ -40,7 +40,7 @@
         "Stroud: Then you'll have five stars. I've only ever seen that in a training film.",
         "Stroud: It wasn't a long film."
       ] },
-    { "goal": "deliver", "car": "van", "to": [58.0, 601.0], "radius": 6.0, "text": "Drive the laundry van through the gate and stop in the yard.",
+    { "goal": "deliver", "car": "van", "to": [60.0, 595.0], "radius": 6.0, "text": "Drive the laundry van through the gate and stop in the yard.",
       "says": ["Guard: Laundry! At last. Straight on. Mind the tank.", "Remy: Which one is the tank?", "Guard: You'll know."] },
     { "goal": "collect", "at": [[76.0, 569.5], [100.5, 606.5]], "radius": 1.8, "watchers": ["sergeant", "corporal"],
       "text": "Take a pass from each of the two coats. The sergeant and the corporal must not see it.",

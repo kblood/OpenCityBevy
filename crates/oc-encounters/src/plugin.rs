@@ -1,0 +1,550 @@
+//! Joins the rules to the game: finds a place that nobody sees, brings people and cars there, lets the [`Show`] tell them what to do,
+//! and lets them go when it is over.
+//!
+//! What it costs is bounded: at most four people and two cars in a scene, at most [`MOST`] on their way out, one scene at a time. With
+//! none it counts seconds; a place is looked for at most twice a second, three tries each.
+
+mod cast;
+mod stage;
+#[cfg(test)]
+mod tests;
+
+use crate::{
+    dice::Dice,
+    director::Director,
+    memory::{Feeling, Known, Memory},
+    place::{self, BY_CAR, ON_FOOT},
+    set::{self, CARS, PEOPLE},
+    show::{Does, Order, Pose, Press, Scene, Seat, Show, Sign, Who, Wrong},
+    tale::{ALL, Needs, Tale},
+    wants::*,
+    ways::Ways,
+};
+use bevy::{prelude::*, tasks::AsyncComputeTaskPool};
+use cast::{Actor, Fate, Wagon};
+use oc_contract::*;
+use stage::{Me, Stage};
+use std::sync::{Arc, OnceLock};
+
+/// The owner of our people and cars, and the key of our part of the save.
+pub(crate) const US: &str = "encounters";
+const MARK: &str = "encounters/now";
+/// Both keys have to say "loot": those are the boxes that core lets go again.
+const BUILT: &str = "encounters/loot/built";
+const LOOSE: &str = "encounters/loot/loose";
+/// Over the doors, under the police.
+const RANK: u8 = 26;
+/// Under everything else, for what can be done anywhere: one press must not do two things.
+const ASIDE: u8 = 1;
+/// Seconds that make a press a long one.
+const LONG: f32 = 0.5;
+/// Seconds between two searches for a place, and how many places each looks at.
+const EVERY: f64 = 0.5;
+const TRIES: usize = 3;
+/// People and cars on their way out. No new scene while there are more.
+const MOST: usize = 10;
+/// Metres a second into something, from which on a guest minds.
+const KNOCK: f32 = 4.0;
+
+/// Add it after core's own plugin, so that the contract's messages and resources are there.
+pub struct EncountersPlugin;
+impl Plugin for EncountersPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_message::<Blocks>().add_message::<Reported>().add_message::<StartTale>().add_message::<EncounterNews>();
+        app.init_resource::<Street>();
+        let town = resource_exists::<Town>;
+        app.add_systems(Update, (load, think).chain().in_set(Phase::Think).run_if(town));
+        // When everybody has offered something for the use key.
+        app.add_systems(Update, prompt.after(Phase::Think).before(Phase::Move).run_if(town));
+        app.add_systems(Update, (hurts, saves).chain().in_set(Phase::React).run_if(town));
+    }
+}
+
+/// The scene that is on.
+struct On {
+    show: Show,
+    people: Vec<Actor>,
+    cars: Vec<Wagon>,
+    knocks: u32,
+    /// Something stands or lies there.
+    bricks: bool,
+}
+
+/// The use key, for one tap or for being held down.
+#[derive(Default)]
+struct Key {
+    press: Press,
+    down: bool,
+    held: f32,
+    /// This press has done its work.
+    done: bool,
+}
+
+/// All that this crate keeps.
+#[derive(Resource)]
+pub(crate) struct Street {
+    ways: Option<Arc<Ways>>,
+    loading: Option<Arc<OnceLock<Result<Arc<Ways>, String>>>>,
+    director: Director,
+    memory: Memory,
+    dice: Dice,
+    on: Option<On>,
+    /// On their way out.
+    people: Vec<Actor>,
+    cars: Vec<Wagon>,
+    /// Where boxes of the last scene still stand.
+    left: Option<Vec2>,
+    /// How often each tale was played through.
+    times: [u32; ALL.len()],
+    look: f64,
+    /// When to see again whether the boxes can go.
+    tidy: f64,
+    asked: Option<(Tale, f64)>,
+    key: Key,
+}
+impl Default for Street {
+    fn default() -> Street {
+        Street {
+            ways: None,
+            loading: None,
+            director: Director::new(0x5ee7),
+            memory: Memory::default(),
+            dice: Dice(0xb0bb1e),
+            on: None,
+            people: Vec::new(),
+            cars: Vec::new(),
+            left: None,
+            times: [0; ALL.len()],
+            look: 0.0,
+            tidy: 0.0,
+            asked: None,
+            key: Key::default(),
+        }
+    }
+}
+fn place_of(tale: Tale) -> usize {
+    ALL.iter().position(|t| *t == tale).unwrap_or(0)
+}
+
+/// Reads the city's pavements and lanes, once for each city, beside the game.
+fn load(mut street: ResMut<Street>, town: Res<Town>) {
+    if town.is_changed() {
+        let (cell, folder) = (Arc::new(OnceLock::new()), town.folder.clone());
+        street.ways = None;
+        street.loading = Some(cell.clone());
+        let work = async move { drop(cell.set(Ways::read(&folder).map(Arc::new))) };
+        AsyncComputeTaskPool::get().spawn(work).detach();
+    }
+    let done = street.loading.as_ref().is_some_and(|c| c.get().is_some());
+    if done && let Some(cell) = street.loading.take() {
+        match cell.get() {
+            Some(Ok(ways)) => street.ways = Some(ways.clone()),
+            Some(Err(e)) => warn!("no encounters in this city: {e}"),
+            None => {}
+        }
+    }
+}
+
+fn think(
+    mut street: ResMut<Street>,
+    mut st: Stage,
+    mut asked: MessageReader<StartTale>,
+    mut started: MessageReader<MissionStarted>,
+    mut setbacks: MessageReader<Setback>,
+) {
+    let g = &mut *street;
+    let Some(ways) = g.ways.clone() else { return };
+    let Some(me) = st.me() else { return };
+    let now = st.now();
+    let dt = st.dt();
+    if dt <= 0.0 {
+        return;
+    }
+    g.memory.tick(dt);
+    let around = st.around(&me, &ways);
+    let due = g.director.tick(&around, dt);
+
+    let setback = setbacks.read().count() > 0 || me.dead;
+    let other = started.read().count() > 0 || around.mission || setback;
+    if let Some(a) = asked.read().last() {
+        match Tale::by_id(&a.id) {
+            Some(tale) => g.asked = Some((tale, now + 25.0)),
+            None => warn!("there is no encounter {}", a.id),
+        }
+    }
+    if let Some(on) = &mut g.on {
+        let hunted = around.stars > 0 && !on.show.tale.rule().bold;
+        if other || hunted || g.asked.is_some() {
+            on.show.call_off();
+        }
+        on.step(&mut st, &ways, me, &mut g.key);
+        if on.show.end.is_some() {
+            wind_up(g, &mut st, now);
+        }
+    } else {
+        st.blips.0.remove(MARK);
+        g.key.press = Press::None;
+        if g.asked.is_some_and(|a| now > a.1) {
+            g.asked = None;
+        }
+        if (due || g.asked.is_some()) && now >= g.look && g.left.is_none() && g.people.len() + g.cars.len() < MOST {
+            g.look = now + EVERY;
+            search(g, &mut st, &ways, &me, &around);
+        }
+    }
+    // After the end of the scene, which sets a pause of its own.
+    if setback {
+        g.director.rest();
+    }
+    // A clock that was set back by a loaded game.
+    (g.look, g.tidy) = (g.look.min(now + EVERY), g.tidy.min(now + EVERY));
+    see_off(g, &mut st, &ways, &me);
+}
+
+/// Looks for a scene that fits the hour and a place for it that nobody sees, and begins.
+fn search(g: &mut Street, st: &mut Stage, ways: &Ways, me: &Me, around: &crate::director::Now) {
+    let forced = g.asked.map(|a| a.0);
+    let Some(tale) = forced.or_else(|| g.director.pick(around, &g.memory)) else { return };
+    let rule = tale.rule();
+    let ring = if me.hero.drives() { BY_CAR } else { ON_FOOT };
+    let feeling = if tale == Tale::Grudge { Feeling::Grudge } else { Feeling::Thanks };
+    let mut old = matches!(tale, Tale::Thanks | Tale::Grudge).then(|| g.memory.due(feeling).copied()).flatten();
+    if forced.is_some() && old.is_none() {
+        old = Some(Known { tale: Tale::Purse, seed: g.dice.roll() >> 1, looks: g.dice.roll() >> 1, feeling, wait: 0.0 });
+    }
+    let ahead = if me.hero.speed > 1.0 { Some(crate::forward(me.hero.yaw)) } else { None };
+    for _ in 0..TRIES {
+        let Some(spot) = place::find(ways, rule.needs, set::width(tale), me.hero.at, ahead, ring, &mut g.dice) else { return };
+        // The one they came for may live in another part of the town.
+        if forced.is_none() && !rule.in_district(ways.district(spot.at)) {
+            continue;
+        }
+        let near = if rule.needs == Needs::ShopDoor { 1.0 } else { 14.0 };
+        if st.marked(spot.at, near) {
+            continue;
+        }
+        let Some(set) = set::build(tale, spot, ways, old.as_ref(), &mut g.dice) else { continue };
+        if !fits(st, &set) {
+            continue;
+        }
+        let show = Show::new(tale, spot, set, old, g.times[place_of(tale)], u64::from(g.dice.roll()), st.now());
+        g.on = Some(On::raise(show, st));
+        g.key = Key::default();
+        g.asked = None;
+        g.director.begun(tale);
+        let at = st.ground(spot.at);
+        st.news.write(EncounterNews { id: tale.id(), at, ended: None });
+        return;
+    }
+}
+
+/// All of it is free, and none of it can be seen.
+fn fits(st: &Stage, set: &set::Set) -> bool {
+    let people = set.people.iter().all(|p| st.hidden(p.at, 1.8) && (p.sits.is_some() || st.stands(p.at)));
+    people
+        && set.cars.iter().all(|c| {
+            let free = if c.lent { !st.wheels_near(c.at, 12.0) } else { st.parks(c.at, c.yaw, c.half) };
+            free && st.car_hidden(c.at, c.yaw, c.half)
+        })
+        && set.built.iter().all(|b| st.hidden(b.at, b.up + b.size[1]) && st.builds(b))
+        && set.loose.iter().all(|b| st.hidden(b.at, 1.0))
+}
+
+impl On {
+    fn raise(show: Show, st: &mut Stage) -> On {
+        let now = st.now();
+        let mut cars = Vec::with_capacity(CARS);
+        for c in &show.set.cars {
+            let entity = st.car(c.model, c.paint, c.lent, c.lent, c.at, c.yaw);
+            cars.push(Wagon::new(entity, c.half, c.lent, c.at, c.yaw, now));
+        }
+        let mut people = Vec::with_capacity(PEOPLE);
+        for p in &show.set.people {
+            let looks = p.look.map(|l| Looks { top: l.top, legs: l.legs, hat: l.hat });
+            let entity = st.person(p.seed, p.crook, looks, p.at, p.yaw);
+            people.push(Actor::new(entity, p.seed, p.weapon, p.at, p.yaw, now));
+        }
+        let bricks = !show.set.built.is_empty() || !show.set.loose.is_empty();
+        if bricks {
+            st.bricks(BUILT, &show.set.built);
+            st.bricks(LOOSE, &show.set.loose);
+        }
+        On { show, people, cars, knocks: 0, bricks }
+    }
+
+    fn step(&mut self, st: &mut Stage, ways: &Ways, me: Me, key: &mut Key) {
+        let mut hero = me.hero;
+        for c in &mut self.cars {
+            c.sense(st, &me);
+        }
+        for p in &mut self.people {
+            p.sense(st, &me, &self.cars);
+        }
+        if let Some(ride) = &mut hero.ride {
+            ride.ours = self.cars.iter().position(|c| me.car == Some(c.life.entity));
+        }
+        let up = |p: &(usize, &Actor)| p.1.life.is_there() && !p.1.seen.dead;
+        hero.aims = st.aims(self.people.iter().enumerate().filter(up).map(|(i, p)| (i, p.seen.at)));
+        (hero.press, hero.holding, hero.knocks) = (std::mem::take(&mut key.press), key.down, self.knocks);
+
+        let people: Vec<_> = self.people.iter().map(|p| p.seen).collect();
+        let cars: Vec<_> = self.cars.iter().map(|c| c.seen).collect();
+        self.show.step(&Scene { now: st.now(), dt: st.dt(), hero, people: &people, cars: &cars, ways });
+        for order in std::mem::take(&mut self.show.out) {
+            self.carry_out(order, st, &me);
+        }
+        match self.show.mark {
+            Some((at, sign)) => {
+                let (icon, far) = match sign {
+                    Sign::Someone => (BlipIcon::Mission, false),
+                    Sign::Goal => (BlipIcon::Goal, true),
+                    Sign::Foe => (BlipIcon::Enemy, true),
+                };
+                st.blips.0.insert(MARK.into(), Blip { at: Vec3::new(at.x, 0.0, at.y), icon, far });
+            }
+            None => _ = st.blips.0.remove(MARK),
+        }
+
+        let others: Vec<_> = self.people.iter().map(|p| (p.life.entity, p.seen.at)).collect();
+        for (i, p) in self.people.iter_mut().enumerate() {
+            p.does = self.show.does[i];
+            p.act(st, ways, &me, &others, &self.cars);
+        }
+        for (i, c) in self.cars.iter_mut().enumerate() {
+            if i == 0 {
+                c.take(&self.show.line, self.show.lines);
+            }
+            c.act(st, ways, self.show.drives[i]);
+        }
+    }
+
+    fn carry_out(&mut self, order: Order, st: &mut Stage, me: &Me) {
+        let entity = |who: Who| match who {
+            Who::Hero => Some((me.id, me.hero.at)),
+            Who::One(i) => self.people.get(i).map(|p| (p.life.entity, p.seen.at)),
+        };
+        match order {
+            Order::Say { who, text, seconds } => {
+                let who = self.show.name(if let Who::One(i) = who { i } else { crate::show::HERO });
+                st.say.write(Say { who: who.into(), text, seconds, kind: Spoken::Street });
+            }
+            Order::Pay { amount, why } => st.give(amount, why),
+            Order::Notice(text) => st.tell(text),
+            Order::Sound(name, at) => st.play(name, Some(at)),
+            Order::Crime { wrong, by, victim } => {
+                let kind = match wrong {
+                    Wrong::Robbery => CrimeKind::Robbery,
+                    Wrong::CarTheft => CrimeKind::CarTheft,
+                    Wrong::Burglary => CrimeKind::Burglary,
+                };
+                if let Some((by, at)) = entity(by) {
+                    let victim = victim.and_then(|v| entity(Who::One(v))).map(|v| v.0);
+                    let at = st.ground(at);
+                    st.crime.write(Crime { kind, by, victim, at });
+                }
+            }
+            Order::Loose(bricks) => {
+                self.bricks |= !bricks.is_empty();
+                st.bricks(LOOSE, &bricks);
+            }
+            Order::Report => _ = st.report.write(Reported),
+        }
+    }
+}
+
+/// It is over: remembers who wants to, and lets everybody go.
+fn wind_up(g: &mut Street, st: &mut Stage, now: f64) {
+    let Some(mut on) = g.on.take() else { return };
+    let Some(end) = on.show.end.clone() else { return };
+    let show = &on.show;
+    st.blips.0.remove(MARK);
+    g.key = Key::default();
+    g.director.ended(show.met, end.tip);
+    if show.met {
+        g.times[place_of(show.tale)] += 1;
+        if let Some(old) = show.old {
+            g.memory.forget(old.looks);
+        }
+        let wait = g.dice.between(240.0, 900.0);
+        if let Some(known) = end.from.and_then(|(who, feeling)| show.known(who, feeling, wait)) {
+            g.memory.add(known);
+        }
+    }
+    let at = st.ground(show.spot.at);
+    st.news.write(EncounterNews { id: show.tale.id(), at, ended: Some(end.how) });
+    if on.bricks {
+        g.left = Some(show.goal.filter(|_| show.set.built.is_empty()).unwrap_or(show.spot.at));
+    }
+    for (i, p) in on.people.iter_mut().enumerate() {
+        let part = &show.set.people[i];
+        p.does = show.does[i];
+        // A musician goes on playing, and a seller stays with the stall.
+        p.stays = matches!(p.does, Does::Stand { pose: Pose::Guitar, .. })
+            || part.mild && !show.set.built.is_empty() && matches!(p.does, Does::Stand { .. });
+        p.home = part.home.and_then(|(car, seat)| Some((on.cars.get(car)?.life.entity, seat)));
+        p.dismiss(now);
+    }
+    on.cars.iter_mut().for_each(|c| c.dismiss(now));
+    g.people.append(&mut on.people);
+    g.cars.append(&mut on.cars);
+}
+
+/// Everybody whose scene is over goes on with their day, until nobody looks.
+fn see_off(g: &mut Street, st: &mut Stage, ways: &Ways, me: &Me) {
+    if let Some(at) = g.left.filter(|_| st.now() >= g.tidy) {
+        g.tidy = st.now() + EVERY;
+        let round = [Vec2::ZERO, Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y];
+        if at.distance(me.hero.at) > 20.0 && round.into_iter().all(|o| st.hidden(at + o * 1.3, 2.3)) {
+            g.left = None;
+            st.bricks(BUILT, &[]);
+            st.bricks(LOOSE, &[]);
+        }
+    }
+    if g.people.is_empty() && g.cars.is_empty() {
+        return;
+    }
+    let Street { people, cars, dice, memory, .. } = g;
+    let others: Vec<_> = people.iter().map(|p| (p.life.entity, p.seen.at)).collect();
+    people.retain_mut(|p| {
+        let stays = p.leave(st, ways, me, &others, cars);
+        if p.seen.dead {
+            // The dead neither thank nor take revenge.
+            memory.forget(p.face);
+        }
+        stays
+    });
+    let mut gone = Vec::new();
+    cars.retain_mut(|c| {
+        let car = c.life.entity;
+        let waits = people.iter().any(|p| p.home.is_some_and(|h| h.0 == car) && p.seen.seat == Seat::None && !p.seen.dead && !p.seen.down);
+        match c.leave(st, ways, me, waits, dice) {
+            Fate::Here => true,
+            Fate::Lost => false,
+            Fate::Done => {
+                st.commands.entity(car).try_despawn();
+                gone.push(car);
+                false
+            }
+        }
+    });
+    if !gone.is_empty() {
+        people.retain(|p| {
+            let sits = st.bodies.get(p.life.entity).ok().and_then(|b| b.3).is_some_and(|s| gone.contains(&s.car));
+            if sits {
+                st.commands.entity(p.life.entity).try_despawn();
+            }
+            !sits
+        });
+    }
+}
+
+/// Offers what the scene offers, and finds out whether the key is tapped or held.
+fn prompt(mut street: ResMut<Street>, mut line: ResMut<Prompt>, mut pressed: ResMut<Pressed>, clock: Res<Clock>) {
+    let Street { on, key, .. } = &mut *street;
+    let show = on.as_ref().map(|o| &o.show).filter(|s| s.end.is_none() && pressed.focus == Focus::Game);
+    let text = show.and_then(|s| match (&s.tap, &s.hold) {
+        (Some(tap), Some(hold)) => Some(format!("{{interact}}  {tap} · HOLD {{interact}}  {hold}")),
+        (Some(tap), None) => Some(format!("E  {tap}")),
+        (None, Some(hold)) => Some(format!("HOLD E  {hold}")),
+        (None, None) => None,
+    });
+    let (Some(text), Some(show)) = (text, show) else {
+        *key = Key::default();
+        return;
+    };
+    line.offer(if show.aside { ASIDE } else { RANK }, text.clone());
+    // Something more urgent has the key.
+    if line.text != text {
+        *key = Key::default();
+        return;
+    }
+    let (tap, hold) = (show.tap.is_some(), show.hold.is_some());
+    if pressed.now(Action::Interact) {
+        *key = Key { down: true, ..Key::default() };
+        if !hold {
+            (key.press, key.done) = (Press::Tap, true);
+        }
+        // One press does one thing.
+        pressed.just.retain(|a| *a != Action::Interact);
+    }
+    if !key.down {
+        return;
+    }
+    if pressed.is(Action::Interact) {
+        key.held += clock.dt;
+        if hold && !key.done && key.held > LONG {
+            (key.press, key.done) = (Press::Hold, true);
+        }
+    } else {
+        if tap && !key.done {
+            key.press = Press::Tap;
+        }
+        key.down = false;
+    }
+}
+
+/// What the player did to them.
+fn hurts(
+    mut street: ResMut<Street>,
+    mut hurts: MessageReader<Hurt>,
+    mut crashes: MessageReader<Crash>,
+    me: Query<(Entity, Option<&Seated>), With<Player>>,
+) {
+    let (Ok((me, seated)), Some(on)) = (me.single(), &mut street.on) else {
+        hurts.clear();
+        crashes.clear();
+        return;
+    };
+    for h in hurts.read().filter(|h| h.by == Some(me)) {
+        // A guest who is shaken about has [`Show`]'s own rule.
+        if let Some(p) = on.people.iter_mut().find(|p| p.life.entity == h.who && p.seen.seat != Seat::Guest) {
+            p.seen.hits += 1;
+        }
+    }
+    let car = seated.map(|s| s.car);
+    let hard = crashes.read().filter(|c| car.is_some() && (Some(c.car) == car || c.other == car) && c.speed > KNOCK);
+    on.knocks += hard.count() as u32;
+}
+
+/// Only who remembers the player is saved. After loading, whoever was in the street is gone.
+fn saves(
+    mut street: ResMut<Street>,
+    mut parts: ResMut<SaveParts>,
+    mut blips: ResMut<Blips>,
+    (mut saving, mut restored): (MessageReader<Saving>, MessageReader<Restored>),
+    mut commands: Commands,
+    mut blocks: MessageWriter<Blocks>,
+    mut release: MessageWriter<Release>,
+    owners: Query<&Owner>,
+) {
+    if saving.read().count() > 0 {
+        parts.0.insert(US.into(), street.memory.save());
+    }
+    if restored.read().count() == 0 {
+        return;
+    }
+    let g = &mut *street;
+    let (mut people, mut cars) = (std::mem::take(&mut g.people), std::mem::take(&mut g.cars));
+    if let Some(on) = g.on.take() {
+        people.extend(on.people);
+        cars.extend(on.cars);
+    }
+    people.iter().for_each(|p| commands.entity(p.life.entity).try_despawn());
+    // A car that somebody else took over in the meantime is theirs to keep or to clear away.
+    for c in cars.iter().filter(|c| owners.get(c.life.entity).ok().is_none_or(|o| o.0 == US)) {
+        // Where the player sits is for core to say.
+        if c.seen.hero {
+            release.write(Release { entity: c.life.entity, to: "core" });
+        } else {
+            commands.entity(c.life.entity).try_despawn();
+        }
+    }
+    for key in [BUILT, LOOSE] {
+        blocks.write(Blocks { key, blocks: Vec::new() });
+    }
+    blips.0.remove(MARK);
+    (g.left, g.asked, g.look, g.key) = (None, None, 0.0, Key::default());
+    g.times = [0; ALL.len()];
+    g.memory = Memory::load(parts.0.get(US));
+    g.director = Director::new(u64::from(g.dice.roll()));
+}
