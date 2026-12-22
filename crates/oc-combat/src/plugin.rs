@@ -109,9 +109,8 @@ pub struct Combatant {
     shown_at: f64,
     shot_told_at: f64,
     fight_told_at: f64,
-    /// Fastest drop since the feet left the ground, and seconds under water.
+    /// Fastest drop since the feet left the ground.
     fall: f32,
-    under: f32,
     /// The car they sat in last frame: its speed and whether it is a bike.
     ride: Option<(f32, bool)>,
     /// Head height while crouched behind cover; the wall's normal and what still comes through.
@@ -190,7 +189,8 @@ struct One {
     seated: Option<&'static Seated>,
     dead: Option<&'static Dead>,
     player: Has<Player>,
-    burdened: Has<HandsFull>,
+    /// No hand free for a weapon.
+    busy: Has<HandsFull>,
 }
 type Folk<'w, 's> = Query<'w, 's, One>;
 type Cars<'w, 's> = Query<'w, 's, (Entity, &'static Body, &'static Vehicle), Without<Person>>;

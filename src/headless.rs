@@ -88,6 +88,7 @@ fn watch(
     (wanted, wallet, town, bot): (Res<Wanted>, Res<Wallet>, Option<Res<Town>>, Option<Res<Bot>>),
     people: Query<People>,
     cars: Query<(Entity, &Body, &Vehicle, &Motion, &Owner, &Built)>,
+    vehicles: Query<&Vehicle>,
     mut exit: MessageWriter<AppExit>,
 ) {
     if tally.ended {
@@ -118,7 +119,7 @@ fn watch(
                 continue;
             }
             if let Some(s) = seated {
-                if !cars.get(s.car).is_ok_and(|c| c.2.seats[s.seat as usize & 3] == Some(entity)) {
+                if !vehicles.get(s.car).is_ok_and(|v| v.seats[s.seat as usize & 3] == Some(entity)) {
                     tally.problem("seated without a seat", || format!("{entity} in {}", s.car));
                 }
                 continue;
@@ -133,7 +134,7 @@ fn watch(
             {
                 tally.problem("a person stands in a wall", || format!("{:?} of {} at {}", person.role, owner.0, body.at));
             }
-            if body.at.y < -0.5 || body.at.y > 400.0 {
+            if body.at.y < oc_water::water::bottom(p) - 0.5 || body.at.y > 400.0 {
                 tally.problem("a person is under or over the city", || format!("{:?} of {} at {}", person.role, owner.0, body.at));
             }
         }

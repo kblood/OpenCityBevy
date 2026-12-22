@@ -1,0 +1,105 @@
+# The bay and the lake, seen and used the way a player does. Played by scripts/smoke.mjs.
+hour 14
+weather clear
+# Shores
+place 604 90 60
+wait 2
+shot 01-quay-day
+place 606 -230 125
+wait 1.5
+shot 02-beach-day
+place -190 562 0
+wait 1.5
+shot 03-lake-day
+hour 23
+wait 1.5
+shot 04-lake-night
+place 604 90 60
+wait 1.5
+shot 05-quay-night
+place 606 -230 125
+wait 1.5
+shot 06-beach-night
+hour 15
+# Down the beach, a bathe and a dive
+place 650 -380 90
+hold w 4
+state
+shot 07-wading
+hold w+shift 12
+state
+shot 08-swimming
+hold w 1
+hold c+w 2
+shot 09-diving
+hold c+w 3
+state
+shot 10-deep
+hold space 5
+state
+shot 11-up-again
+# In from the quay, and out by the ladder
+place 610.4 205 90
+hold w 4
+state
+shot 12-fell-in
+# Speedboat
+place 622 55 90
+wait 1
+state
+shot 13-pontoon
+place 626.4 56 0
+wait 1
+tap f
+wait 1.5
+state
+hold w+a 3
+shot 14-leaving
+ram 760 200 9
+state
+shot 15-speedboat
+hold w+a 2.5
+shot 16-speedboat-turns
+ram 640 260 5
+turn 270 0.05
+shot 17-quay-from-the-boat
+hold s 4
+# It gets holes
+blast 1
+wait 5
+state
+shot 18-sinking
+wait 9
+state
+shot 19-sinking
+wait 14
+state
+shot 20-sunk
+# Under sail
+weather cloudy
+place 643.4 54 180
+wait 1
+tap f
+wait 1.5
+hold w+a 5
+shot 21-sloop
+hold w 12
+state
+shot 22-sloop
+# Airboat
+weather clear
+place -189.4 577 90
+wait 1
+tap f
+wait 1.5
+state
+ram -100 596 5
+shot 23-airboat
+hold w+a 1.5
+state
+shot 24-airboat-turns
+hold s 3
+tap f
+wait 2
+state
+shot 25-ashore

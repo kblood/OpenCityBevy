@@ -5,6 +5,7 @@ use crate::core::Between;
 use bevy::prelude::*;
 use oc_contract::*;
 
+pub mod army;
 pub mod copter;
 pub mod den;
 pub mod fight;
@@ -12,6 +13,7 @@ pub mod saves;
 pub mod shapes;
 pub mod solids;
 pub mod talk;
+pub mod water;
 
 /// All joins but the drawing, which is [`shapes::ShapesPlugin`]. Add it after the systems.
 pub struct JoinPlugin {
@@ -20,7 +22,8 @@ pub struct JoinPlugin {
 }
 impl Plugin for JoinPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(saves::Slots(self.saves.clone()))
+        app.add_plugins((water::WaterJoin, army::ArmyJoin))
+            .insert_resource(saves::Slots(self.saves.clone()))
             .init_resource::<saves::Fresh>()
             .init_resource::<talk::Taken>()
             .insert_resource(oc_economy::plugin::ParkCars(false))

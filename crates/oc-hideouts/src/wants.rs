@@ -263,3 +263,7 @@ pub struct LayBoat {
     pub at: Vec3,
     pub yaw: f32,
 }
+
+/// Clouds of smoke (middle, radius) nobody sees through. **Core writes it** from the army's grenades.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Smokes(pub Vec<(Vec3, f32)>);

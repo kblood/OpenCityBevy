@@ -45,7 +45,8 @@ impl Default for AimHelp {
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Wields(pub &'static str);
 
-/// On somebody who carries a box or drags a body: no gun, blow, block or cover on foot until it is gone. Written by core.
+/// On somebody who carries a box, drags a body or swims: the weapon is put away, and no gun, blow, block or cover on foot until it is
+/// gone. Written by core.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HandsFull;
 

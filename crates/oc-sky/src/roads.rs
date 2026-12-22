@@ -73,7 +73,7 @@ pub struct Roads {
     pub streets: Vec<Street>,
     /// Metres a second, by link.
     speed: HashMap<String, f32>,
-    /// From the middle of the road to its kerb, by link.
+    /// From the middle of the road to its kerb, by link. The export has each link twice: +metres on the left, -metres on the right.
     kerb: HashMap<String, f32>,
 }
 
@@ -123,7 +123,7 @@ impl Roads {
             links: graph.links,
             streets: layout.streets,
             speed: graph.lanes.into_iter().filter_map(|l| Some((l.link?, l.speed_limit))).collect(),
-            kerb: graph.sidewalks.into_iter().map(|s| (s.link, s.kerb_offset)).collect(),
+            kerb: graph.sidewalks.into_iter().map(|s| (s.link, s.kerb_offset.abs())).collect(),
         })
     }
 

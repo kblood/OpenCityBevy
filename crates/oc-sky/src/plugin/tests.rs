@@ -17,7 +17,10 @@ const GRAPH: &str = r#"{
         {"id": "c", "street": "midrise.u1", "class": "local", "from": "j:b", "to": "j:c", "length": 80, "line": [[120, 0], [120, 80]]}
     ],
     "lanes": [{"link": "w", "speedLimit": 17.9}],
-    "sidewalks": [{"link": "w", "kerbOffset": 8}, {"link": "e", "kerbOffset": 8}]
+    "sidewalks": [
+        {"link": "w", "kerbOffset": 8}, {"link": "w", "kerbOffset": -8}, {"link": "e", "kerbOffset": 8}, {"link": "e", "kerbOffset": -8},
+        {"link": "c", "kerbOffset": 4}, {"link": "c", "kerbOffset": -4}
+    ]
 }"#;
 const LAYOUT: &str = r#"{"streets": [
     {"id": "arterial.ew", "line": [[-120, 0], [120, 0]]}, {"id": "downtown.v1", "line": [[0, -80], [0, 80]]}
@@ -95,7 +98,12 @@ fn a_game_starts_at_ten_with_signs_and_follows_orders() {
     let streets = world.resource::<Streets>();
     let [_, names, traffic, billboards] = streets.signs.as_ref().unwrap().count;
     assert!(names >= 3 && traffic >= 4 && billboards >= 1, "{names} {traffic} {billboards}");
-    assert!(world.resource::<Posts>().0.len() >= 5);
+    let posts = &world.resource::<Posts>().0;
+    assert!(posts.len() >= 5);
+    // The stop signs of both streets at the second junction: to the right of the driver, behind the kerb.
+    for stop in [Vec2::new(119.5, 8.62), Vec2::new(124.62, 0.5)] {
+        assert!(posts.iter().any(|p| Vec2::new(p.centre.x, p.centre.z).distance(stop) < 0.01), "no post at {stop}");
+    }
     // One corner: a head over the road, one beside it and two walk signs, each towards those who come.
     assert_eq!((streets.layout.heads.len(), streets.layout.masts.len()), (4, 1));
 

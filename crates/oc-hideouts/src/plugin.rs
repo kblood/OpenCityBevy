@@ -38,6 +38,7 @@ impl Plugin for HideoutsPlugin {
         app.add_message::<SetAlarm>().add_message::<HideoutNews>().add_message::<Blocks>().add_message::<Sleep>();
         app.add_message::<SetTruce>().add_message::<Rumour>().add_message::<LayBoat>();
         app.init_resource::<Gangs>().init_resource::<Lamps>().init_resource::<Noticed>().insert_resource(news::list());
+        app.init_resource::<Smokes>();
         let think = (tend, listen, hands::hands, hands::buyers, street::rides, squads, street::hunt).chain();
         app.add_systems(Update, think.in_set(Phase::Think).run_if(resource_exists::<Town>));
         app.add_systems(Update, hands::burden.after(Phase::Think).before(Phase::Move));
@@ -167,6 +168,7 @@ type Me = (Entity, &'static Body, Option<&'static Seated>, Has<Dead>);
 #[derive(SystemParam)]
 pub(crate) struct Around<'w, 's> {
     town: Res<'w, Town>,
+    smokes: Res<'w, Smokes>,
     clock: Res<'w, Clock>,
     weather: Option<Res<'w, Weather>>,
     pressed: Res<'w, Pressed>,
@@ -499,6 +501,7 @@ fn squads(mut gangs: ResMut<Gangs>, a: Around, mut folk: Query<Folk, (With<Unifo
                 prey: (!dead && !site.truce).then_some(prey),
                 hostile: now < site.hostile_until || armed && l.holds(body.at, 0.0),
                 fog: a.weather.as_ref().map_or(0.0, |w| w.fog),
+                smokes: &a.smokes.0,
             };
             noises.iter().filter(|_| !site.truce).for_each(|n| squad.hear(&scene, n, &mut news));
             for t in (0..ticks).rev() {
