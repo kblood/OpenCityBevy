@@ -362,7 +362,8 @@ fn service(desk: &mut Desk, st: &mut Stage, hero: &Hero, mut run: emergency::Run
         }
         Some(emergency::Event::Ignite) => {
             if let Some((car, _)) = wreck {
-                st.ignite.write(Ignite { car });
+                // The clock runs out first, then it blows up.
+                st.ignite.write(Ignite { car, seconds: emergency::FIRE_SECONDS + 1.5 });
             }
         }
         Some(emergency::Event::Loaded) => {

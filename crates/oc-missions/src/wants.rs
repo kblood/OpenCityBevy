@@ -12,10 +12,11 @@ pub struct SetWanted {
     pub at: Vec3,
 }
 
-/// Set this car on fire. **Vehicles answer** (`Vehicle.on_fire`), and it burns as any other wreck does.
+/// Set this car on fire. **Vehicles answer** (`Vehicle.on_fire`). It blows up after `seconds` unless somebody puts it out.
 #[derive(Message, Clone, Copy, Debug, PartialEq)]
 pub struct Ignite {
     pub car: Entity,
+    pub seconds: f32,
 }
 
 /// Water on a car: its fire is out when this has come for about two seconds. **Vehicles answer.** Sent each frame that a hose is on

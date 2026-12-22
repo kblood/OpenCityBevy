@@ -242,7 +242,7 @@ pub fn fires(
 ) {
     for i in lit.read() {
         if let Ok(mut d) = cars.get_mut(i.car) {
-            d.ignite();
+            d.ignite_for(i.seconds);
             water.remove(&i.car);
         }
     }
