@@ -320,7 +320,7 @@ fn decal(which: usize, x: usize, y: usize) -> [f32; 4] {
     match which {
         cell::MANHOLE => {
             let ring = r > 12.5;
-            let knob = (x / 3 + y / 3) % 2 == 0;
+            let knob = (x / 3 + y / 3).is_multiple_of(2);
             let hole = r < 2.2;
             let by = if ring {
                 1.15
@@ -467,11 +467,13 @@ fn poster(which: i32, x: usize, y: usize) -> [f32; 4] {
     let (u, v) = (x as f32 - 15.5, y as f32 - 15.5);
     let wave = |k: f32| (u * 0.55 + k).sin() * 1.6;
     let shape = match which % 6 {
-        0 => u.hypot(v + 5.0) < 8.0 && !(y % 4 == 0 && v > -5.0),
-        1 => (x + y) / 5 % 2 == 0 && y < 22,
+        0 => u.hypot(v + 5.0) < 8.0 && !(y.is_multiple_of(4) && v > -5.0),
+        1 => ((x + y) / 5).is_multiple_of(2) && y < 22,
         2 => {
             let tower = |at: f32, half: f32, top: f32| (u - at).abs() < half && v > top;
-            (tower(-8.0, 3.0, -3.0) || tower(0.0, 2.5, -10.0) || tower(8.0, 3.5, -6.0)) && y < 25 && !(x % 3 == 0 && y % 3 == 0)
+            (tower(-8.0, 3.0, -3.0) || tower(0.0, 2.5, -10.0) || tower(8.0, 3.5, -6.0))
+                && y < 25
+                && !(x.is_multiple_of(3) && y.is_multiple_of(3))
         }
         3 => {
             let trunk = (u - v * 0.12).abs() < 1.1 && (-7.0..9.0).contains(&v);

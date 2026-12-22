@@ -392,7 +392,7 @@ impl<'a> Plan<'a> {
             for i in 0..stripes {
                 let s = |i: usize| -edge + w.long * i as f32 / stripes as f32;
                 let (s0, s1) = (s(i), s(i + 1));
-                let cloth = Paint::new(if i % 2 == 0 { colour } else { 0xe6dfcc }, Layer::Plain);
+                let cloth = Paint::new(if i.is_multiple_of(2) { colour } else { 0xe6dfcc }, Layer::Plain);
                 m.quad([w.at(s0, y0, DEEP), w.at(s1, y0, DEEP), w.at(s1, y1, 0.0), w.at(s0, y1, 0.0)], uv, cloth);
                 m.quad([w.at(s0, y0 - 0.2, DEEP), w.at(s1, y0 - 0.2, DEEP), w.at(s1, y0, DEEP), w.at(s0, y0, DEEP)], uv, cloth);
             }
