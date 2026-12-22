@@ -309,37 +309,4 @@ mod tests {
             assert!(s.at.iter().flatten().all(|v| v.is_finite()) && s.index.iter().all(|i| (*i as usize) < s.at.len()));
         }
     }
-
-    /// Only for a look at the shapes; not kept.
-    #[test]
-    fn picture() {
-        let mut all: Vec<(Vec3, [u8; 4])> = Vec::new();
-        let mut put = |s: &Shape, turn: Quat, at: Vec3, tint: Option<u32>| {
-            for i in &s.index {
-                let mut c = s.colour[*i as usize];
-                if let Some(t) = tint.filter(|_| c[0] == 255) {
-                    c = [(t >> 16) as u8, (t >> 8) as u8, t as u8, 0];
-                }
-                all.push((at + turn * Vec3::from(s.at[*i as usize]), c));
-            }
-        };
-        built().iter().for_each(|(s, _)| put(s, Quat::IDENTITY, Vec3::ZERO, None));
-        for at in places::WINDSOCKS {
-            put(&windsock(), blown(Vec2::new(4.0, 3.0), 1.0), at, None);
-        }
-        put(&canopy(), Quat::IDENTITY, Vec3::new(-700.0, 6.0, 20.0), None);
-        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/aircraft");
-        for spot in places::SPOTS {
-            let text = std::fs::read_to_string(folder.join(format!("{}.json", spot.model))).unwrap();
-            for p in read(&text).unwrap().iter().filter(|p| p.shown(0.0)) {
-                let turn = Quat::from_rotation_y(spot.yaw);
-                put(&p.shape(None), turn, spot.at + turn * p.pivot, Some(spot.paint));
-            }
-        }
-        let at: Vec<f32> = all.iter().flat_map(|p| p.0.to_array().map(|v| (v * 1000.0).round() / 1000.0)).collect();
-        let colour: Vec<[u8; 3]> = all.iter().step_by(3).map(|p| [p.1[0], p.1[1], p.1[2]]).collect();
-        let out = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-results/smoke");
-        std::fs::create_dir_all(&out).unwrap();
-        std::fs::write(out.join("air.json"), serde_json::json!({ "at": at, "colour": colour }).to_string()).unwrap();
-    }
 }

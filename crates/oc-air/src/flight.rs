@@ -598,7 +598,7 @@ mod tests {
             // The wind may carry it a little, but it keeps its height and hangs level.
             assert!((c.at.y - high.y).abs() < 1.0 && c.speed() < 1.5 && c.up().y > 0.98, "{id} hovers: {high} {c:?}");
             go(&mut c, &spec, &land, 6.0, |_| Controls { nose: 1.0, ..Default::default() });
-            assert!(c.nose().dot(c.velocity) > spec.cruise * 0.7, "{id} flies forward: {c:?}");
+            assert!(c.velocity.xz().dot(c.nose().xz().normalize()) > spec.cruise * 0.7, "{id} flies forward: {c:?}");
             go(&mut c, &spec, &land, 12.0, |_| Controls::default());
             assert!(c.speed() < 2.5, "{id} stops by itself: {c:?}");
             let hits = go(&mut c, &spec, &land, 40.0, |_| Controls { lift: -1.0, ..Default::default() });

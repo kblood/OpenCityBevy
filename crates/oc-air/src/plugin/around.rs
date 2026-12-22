@@ -39,7 +39,9 @@ pub(super) fn keep_field(
         let empty = vehicle.seats.iter().all(Option::is_none);
         // A wreck that somebody else has taken over is theirs to remove.
         let left = a.home.is_none() || vehicle.shape <= 0.0;
-        if owner.0 == OWNER && empty && (a.craft.soaked > 25.0 || left && gap(at) > UNSEEN * 1.5) {
+        // What still flies comes down first; people hear and see that from afar.
+        let lies = a.craft.touching || a.craft.speed() < 0.5;
+        if owner.0 == OWNER && empty && (a.craft.soaked > 25.0 || left && lies && gap(at) > UNSEEN * 1.5) {
             commands.entity(entity).try_despawn();
         } else {
             taken.push(at);

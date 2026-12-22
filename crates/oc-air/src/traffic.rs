@@ -82,13 +82,15 @@ fn plane(cruise: f32, slow: f32, over_city: bool) -> Vec<Point> {
 
 fn heli(roof: Vec3) -> Vec<Point> {
     let over = roof + Vec3::Y * 24.0;
+    let city = Vec2::new(100.0, -120.0);
+    let near = flat(roof) + (city - flat(roof)).normalize() * 90.0;
     // It climbs out on the side where the towers are not.
     let away = flat(roof) + (flat(roof) - DOWNTOWN).normalize() * 170.0;
     vec![
         by(-1300.0, 130.0, 700.0, 28.0),
         by(-700.0, 135.0, 300.0, 28.0),
-        by(100.0, 140.0, -120.0, 26.0),
-        by(roof.x - 60.0, 100.0, roof.z - 50.0, 16.0),
+        by(city.x, 140.0, city.y, 26.0),
+        by(near.x, 100.0, near.y, 16.0),
         Point { at: over, speed: 0.5, stay: 1.5 },
         Point { at: roof, speed: 0.0, stay: 45.0 },
         Point { at: over, speed: 0.5, stay: 0.5 },
@@ -161,8 +163,9 @@ impl Flight {
         let was = self.yaw;
         if !upright && left > 0.4 {
             let along = leg.normalize();
-            let on = flat(from) + along * (here - flat(from)).dot(along);
-            let aim = on + along * (self.speed * 2.2).clamp(4.0, 70.0) - here;
+            let done = (here - flat(from)).dot(along) + (self.speed * 2.2).clamp(4.0, 70.0);
+            // Past a place where it wants to stop it comes back.
+            let aim = flat(from) + along * if goal.stay > 0.0 { done.min(leg.length()) } else { done } - here;
             let sharp = if self.at.y - goal.at.y.min(from.y) < 0.5 && !self.heli { 0.9 } else { GRAVITY * 0.7 / self.speed.max(8.0) };
             let aim = if goal.stay > 0.0 && left < 12.0 { to - here } else { aim };
             self.yaw += turn_between(self.yaw, aim.x.atan2(aim.y)).clamp(-sharp * dt, sharp * dt);
