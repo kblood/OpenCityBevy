@@ -173,6 +173,7 @@ type PersonRow = (
     Option<&'static mut Lies>,
     Option<&'static mut Muzzle>,
     Has<Player>,
+    Option<&'static Transform>,
 );
 
 #[derive(SystemParam)]
@@ -212,7 +213,7 @@ fn show(
     let mut bumpers: Option<Vec<Bumper>> = None;
     let mut near_cars: Vec<Bumper> = Vec::new();
 
-    for (entity, body, act, mut drawn, seated, rides, wields, stance, lies, muzzle, player) in &mut people {
+    for (entity, body, act, mut drawn, seated, rides, wields, stance, lies, muzzle, player, placed) in &mut people {
         let Drawn { figure, owed, seed, target } = &mut *drawn;
         let limp = *act == Act::Limp && seated.is_none();
         let at = figure.limp.as_ref().map_or(body.at, |l| l.middle());
@@ -235,14 +236,15 @@ fn show(
         }
         if (*frame).wrapping_add(*seed).is_multiple_of(every) {
             let car = seated.and_then(|s| cars.get(s.car).ok().map(|c| (s, c)));
-            let turn = Quat::from_rotation_y(body.yaw);
+            // Core places the transform where the body is by now, a part of a step after `Body`; there the cars are drawn too.
+            let (stands, turn) = placed.map_or((body.at, Quat::from_rotation_y(body.yaw)), |t| (t.translation, t.rotation));
             let seat = match (rides, car) {
                 (Some(r), _) if seated.is_some() => {
                     Some(Seat { hips: r.seat, turn: r.turn, hands: Some(r.hands), feet: r.feet, lean: r.torso_lean })
                 }
                 // Core puts `Body.at` of a seated person at the hips.
-                (_, Some((s, (_, pedals)))) => Some(Seat::car(body.at, turn, (s.seat == 0).then(|| pedals.map_or(0.0, |p| p.steer)))),
-                _ if *act == Act::Sit => Some(Seat::bench(body.at, body.yaw, figure.frame.size)),
+                (_, Some((s, (_, pedals)))) => Some(Seat::car(stands, turn, (s.seat == 0).then(|| pedals.map_or(0.0, |p| p.steer)))),
+                _ if *act == Act::Sit => Some(Seat::bench(stands, body.yaw, figure.frame.size)),
                 _ => None,
             };
             near_cars.clear();
@@ -257,7 +259,7 @@ fn show(
             let target = blow.then(|| whom(entity, body, *target, clock.seconds, &feet)).flatten();
             let own = held.as_ref().filter(|_| player).map_or("", |h| h.weapon.as_str());
             let now = Now {
-                at: body.at,
+                at: stands,
                 yaw: body.yaw,
                 velocity: body.velocity,
                 doing: doing(*act),

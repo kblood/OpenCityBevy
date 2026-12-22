@@ -8,8 +8,10 @@ use crate::{
     core::Fleet,
     export::City,
     player::{HEIGHT, RADIUS, Walker},
+    ride,
 };
 use bevy::prelude::*;
+use oc_combat::wants::CoverView;
 use oc_contract::{Clock, Focus, Notice, Pressed, Teleport, Town};
 use oc_sky::wants::SkyOrder;
 use std::{
@@ -31,6 +33,9 @@ pub const CARS: [&str; 11] = [
     "fire_engine",
     "police_saloon",
 ];
+
+/// The motorbikes come after them in the fleet and in the texture array.
+pub const BIKES: [&str; 2] = ["basalt_roadster", "pip_commuter"];
 
 /// A car's file: the ordinary ones are in `cars`, those with a job in `vehicles`.
 pub fn car_file(assets: &Path, id: &str, kind: &str) -> PathBuf {
@@ -318,7 +323,7 @@ impl Game {
 
     /// `ahead` is the time since the last tick; the camera must not lag behind what is drawn.
     /// Places the camera behind the walker's shoulder or behind the car, never on the far side of a wall.
-    pub(crate) fn look(&mut self, dt: f32, ahead: f32, aiming: bool) {
+    pub(crate) fn look(&mut self, dt: f32, ahead: f32, aiming: bool, cover: Option<CoverView>) {
         use std::f32::consts::{PI, TAU};
         let ease = |rate: f32| 1.0 - (-rate * dt).exp();
         let (anchor, side, back, fov);
@@ -334,21 +339,32 @@ impl Game {
                 self.eye.pitch += (0.19 - self.eye.pitch) * ease(2.0);
             }
             let on = v.car.velocity * ahead;
-            anchor = v.car.position + Vec3::new(on.x, 0.0, on.y) + Vec3::Y * (m.size[1] * 0.72 + 0.55);
+            // Over the roof, or beside the rider's head.
+            let up = if m.bike.is_some() { 1.7 } else { m.size[1] * 0.72 + 0.55 };
+            anchor = v.car.position + Vec3::new(on.x, 0.0, on.y) + Vec3::Y * up;
             side = 0.0;
             back = m.size[2] * 0.62 + 3.1 + speed.abs() * 0.035;
             fov = 60.0 + speed.abs().min(40.0) * 0.28;
         } else {
             let on = self.walker.velocity * ahead;
             anchor = self.walker.position + Vec3::new(on.x, 0.0, on.y) + Vec3::Y * 1.52;
-            (side, back, fov) = if aiming { (0.62, 1.7, 48.0) } else { (0.5, 3.7, 59.0 + self.walker.stride * 3.0) };
+            (side, back, fov) = match cover {
+                // Past the edge they look out of, and a little nearer, so that the wall does not hide the street.
+                Some(c) => {
+                    let edge = if crate::car::left(self.eye.yaw).dot(c.towards) > 0.0 { -1.0 } else { 1.0 };
+                    if aiming { (0.66 * edge, 1.7, 48.0) } else { (0.7 * edge, 2.7, 56.0) }
+                }
+                None if aiming => (0.62, 1.7, 48.0),
+                None => (0.5, 3.7, 59.0 + self.walker.stride * 3.0),
+            };
         }
         let (sy, cy) = self.eye.yaw.sin_cos();
         let (sp, cp) = self.eye.pitch.sin_cos();
         let right = Vec3::new(-cy, 0.0, sy);
         let ahead = Vec3::new(sy * cp, -sp, cy * cp);
-        let room = self.solids.sweep(anchor, right, side + 0.01, 0.24);
-        self.eye.side += (room.min(side) - self.eye.side) * if room < self.eye.side { 1.0 } else { ease(8.0) };
+        let (way, most) = (if side < 0.0 { -1.0 } else { 1.0 }, f32::abs(side));
+        let room = self.solids.sweep(anchor, right * way, most + 0.01, 0.24).min(most);
+        self.eye.side += (room * way - self.eye.side) * if self.eye.side * way > room { 1.0 } else { ease(8.0) };
         let pivot = anchor + right * self.eye.side;
         let clear = self.solids.sweep(pivot, -ahead, back, 0.26);
         // Pull in at once, ease back out.
@@ -393,7 +409,9 @@ pub const HOURS: [(f32, &str); 3] = [(13.0, "DAY"), (18.1, "DUSK"), (23.0, "NIGH
 
 /// Reads the car models and starts loading the city. Everything that can be missing is reported here.
 pub fn open(assets: &Path, bare: bool) -> Result<(Fleet, Loader), String> {
-    let models = CARS.iter().map(|id| Model::read(&car_file(assets, id, "json"))).collect::<Result<Vec<_>, _>>()?;
+    let cars = CARS.iter().map(|id| Model::read(&car_file(assets, id, "json")));
+    let bikes = BIKES.iter().map(|id| ride::read(&car_file(assets, id, "json")));
+    let models = cars.chain(bikes).collect::<Result<Vec<_>, _>>()?;
     Ok((Fleet { models: Arc::new(models) }, load_in_background(city_folder(assets)?, bare)))
 }
 

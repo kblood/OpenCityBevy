@@ -5,6 +5,7 @@ use crate::core::Between;
 use bevy::prelude::*;
 use oc_contract::*;
 
+pub mod fight;
 pub mod saves;
 pub mod shapes;
 pub mod solids;
@@ -39,11 +40,14 @@ impl Plugin for JoinPlugin {
                 (
                     (solids::blocks, solids::change, solids::posts).chain().in_set(Between::Answer),
                     (talk::thefts, talk::rams).in_set(Phase::React),
+                    fight::fire_back.in_set(Phase::Think),
+                    fight::behind_cover.in_set(Phase::Move),
                     (talk::one_purse, talk::things).chain().in_set(Phase::Show).run_if(resource_exists::<Town>),
                     (talk::curtain, talk::watch).in_set(Phase::Show),
                     talk::gear.in_set(Phase::Show).run_if(resource_exists::<Town>),
                 ),
             )
-            .init_resource::<solids::Hidden>();
+            .init_resource::<solids::Hidden>()
+            .init_resource::<solids::Dark>();
     }
 }

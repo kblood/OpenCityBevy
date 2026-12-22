@@ -79,6 +79,10 @@ pub struct CoverView {
     pub low: bool,
     /// 0 hidden to 1 looking out.
     pub out: f32,
+    /// Along the wall: the way they look out, or went last.
+    pub towards: Vec2,
+    /// They look round an edge and not over the wall.
+    pub round: bool,
 }
 
 /// On a small thing on the ground that the player picks up by walking over it. Drawn by the figures system from `Transform`: a

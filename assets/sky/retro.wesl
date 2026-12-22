@@ -147,6 +147,8 @@ fn fog_at(distance: f32) -> f32 {
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var skins_sampler: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(3) var baked: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(4) var baked_sampler: sampler;
+// Four broken street lamps, two in each vector.
+@group(constants::MATERIAL_BIND_GROUP) @binding(5) var<uniform> dark: array<vec4<f32>, 2>;
 
 // Vertex codes; the same list is in src/look.rs.
 const LIT_WARM: u32 = 1u;
@@ -158,6 +160,7 @@ const CAR: u32 = 6u;
 const BLOB: u32 = 7u;
 const WATER: u32 = 8u;
 const LIT_COOL: u32 = 9u;
+const TRUNK: u32 = 10u;
 const SIGNAL: u32 = 16u;
 
 const TAG_DETAIL: u32 = 0x1000000u;
@@ -189,7 +192,12 @@ struct Varying {
 fn vertex(v: Vertex) -> Varying {
     var out: Varying;
     let world_from_local = get_world_from_local(v.instance);
-    let world = mesh_position_local_to_world(world_from_local, vec4<f32>(v.position, 1.0));
+    var world = mesh_position_local_to_world(world_from_local, vec4<f32>(v.position, 1.0));
+    if (u32(v.colour.a * 255.0 + 0.5) == TRUNK) {
+        // Far away a trunk is thinner than a pixel and would come and go: it grows to a bit more than one.
+        let pixel = distance(world.xyz, view.world_position.xyz) * 2.0 / (view.clip_from_view[1][1] * look.grid.y);
+        world = vec4<f32>(world.xyz + mesh_normal_local_to_world(v.normal.xyz, v.instance) * max(pixel * 0.55 - 0.1, 0.0), 1.0);
+    }
     out.clip = wobble(position_world_to_clip(world.xyz), world.y);
     out.world = world.xyz;
     out.normal = mesh_normal_local_to_world(v.normal.xyz, v.instance);
@@ -203,7 +211,14 @@ fn vertex(v: Vertex) -> Varying {
 
 // Red: how much sun the ground misses. Green: street lamp light.
 fn ground_light(at: vec2<f32>) -> vec2<f32> {
-    return textureSampleLevel(baked, baked_sampler, at / 1360.0 + 0.5, 0.0).rg;
+    var light = textureSampleLevel(baked, baked_sampler, at / 1360.0 + 0.5, 0.0).rg;
+    // A broken lamp's own light is taken out again, as `citymesh::bake` put it in.
+    for (var i = 0u; i < 2u; i++) {
+        let a = max(1.0 - dot(at - dark[i].xy, at - dark[i].xy) / 132.25, 0.0);
+        let b = max(1.0 - dot(at - dark[i].zw, at - dark[i].zw) / 132.25, 0.0);
+        light.y -= a * a + b * b;
+    }
+    return max(light, vec2<f32>(0.0));
 }
 
 // Rings of raindrops: how they tilt the water.
