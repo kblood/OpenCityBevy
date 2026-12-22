@@ -29,3 +29,5 @@ pub mod zoo;
 
 #[cfg(feature = "game")]
 pub mod plugin;
+#[cfg(feature = "game")]
+pub mod voices;

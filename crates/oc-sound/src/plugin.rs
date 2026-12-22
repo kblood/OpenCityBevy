@@ -1,6 +1,7 @@
 //! Joins the rules to the game through `oc-contract`: reads the facts of the frame and turns them into voices.
 
 mod bank;
+mod voices;
 
 use crate::ambience::{self, Around, Character, Districts};
 use crate::desk::{self, BLOCK, Clip, Command, Desk, OPEN};
@@ -47,8 +48,15 @@ impl Plugin for SoundPlugin {
             .init_resource::<Score>()
             .add_message::<Lightning>()
             .add_message::<RadioNews>()
+            .add_message::<Utter>()
             .insert_resource(Studio::new(quiet))
-            .add_systems(Update, (listen, answer, cars, steps, pastimes, city, car_radio, score, send).chain().in_set(Phase::Show));
+            .init_resource::<voices::Talk>()
+            .add_systems(
+                Update,
+                (listen, answer, cars, steps, pastimes, voices::overhear, voices::speak, city, car_radio, score, send)
+                    .chain()
+                    .in_set(Phase::Show),
+            );
     }
 }
 
@@ -608,6 +616,7 @@ mod part {
     /// The first of a musician's pieces.
     pub const GUITAR: u8 = 21;
     pub const MEAL: u8 = 30;
+    pub const VOICE: u8 = 31;
 }
 
 /// An engine without a driver in sight goes on this long: a car waiting at a light.

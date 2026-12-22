@@ -129,6 +129,27 @@ mod tests {
                     }
                 });
             }
+            for voice in crate::voices::voices() {
+                let clip = &clip;
+                threads.spawn(move || {
+                    for strip in &voice.strips {
+                        let c = clip(strip.file);
+                        assert_eq!((c.channels, c.rate), (1, crate::voices::rate()), "{}", strip.file);
+                        let peak = |from: usize, to: usize| {
+                            c.samples[from..to.min(c.samples.len())].iter().map(|s| s.unsigned_abs()).max().unwrap_or(0)
+                        };
+                        let mut end = 0;
+                        for l in &strip.lines {
+                            let (from, to) = (l.from, l.from + l.frames);
+                            assert!(from >= end && to <= c.samples.len(), "{}: {}", strip.file, l.text);
+                            // Loud enough, and nothing of it in the silence after it.
+                            assert!(peak(from, to) > 6000, "{}: {}", strip.file, l.text);
+                            assert!(peak(to + 200, to + 1000) < 400, "{}: {}", strip.file, l.text);
+                            end = to;
+                        }
+                    }
+                });
+            }
         });
         // An engine loop has no silence at its end that would be heard as a gap.
         assert!((clip("bikes/mc_engine_low.ogg").seconds() - 1.2).abs() < 0.005);

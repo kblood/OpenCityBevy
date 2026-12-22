@@ -660,6 +660,65 @@ pub enum Spoken {
     /// Everybody else, and the radio: forgotten when late.
     Street,
 }
+/// Somebody says something with their voice. Answered by sound, which has a few recorded lines for each [`Cue`] and picks one that
+/// the person has not just said; what cannot be heard is left out. A caption, if there is to be one, is a [`Say`] beside it in the
+/// same frame. Without this message sound looks for the speaker of a `Say` by itself, and may take the wrong one of two.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Utter {
+    pub who: Entity,
+    pub what: Cue,
+}
+/// What a voice means to say.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Cue {
+    // Calm.
+    Hello,
+    ShopHello,
+    /// To somebody who begins to talk: "Yes? What is it?"
+    Yes,
+    Rain,
+    Thanks,
+    NoIdea,
+    /// Does not want to talk.
+    Refuses,
+    Goodbye,
+    /// Goes, and not as a friend.
+    Leaves,
+    Insulted,
+    /// "What are you looking at?"
+    Stare,
+    /// "Are you following me?"
+    Followed,
+    /// "Aren't you the one they're looking for?"
+    Wanted,
+    CallsPolice,
+    // Loud.
+    Bumped,
+    /// A car has just missed them.
+    NearMiss,
+    /// Sees a weapon in somebody's hand.
+    Armed,
+    /// Has seen a crime.
+    Shocked,
+    Threat,
+    Defies,
+    /// Gives what is asked for.
+    Surrenders,
+    LeaveMe,
+    Help,
+    Panic,
+    Carjacked,
+    Pain,
+    // Orders.
+    MoveAlong,
+    Stop,
+    Hands,
+    Ground,
+    Drop,
+    Arrest,
+    LastWarning,
+    OfficerDown,
+}
 /// Answered by sound. `at` is `None` for sounds in the player's head, such as menu clicks.
 #[derive(Message, Clone, Debug)]
 pub struct PlaySound {
