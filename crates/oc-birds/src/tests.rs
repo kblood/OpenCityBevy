@@ -10,6 +10,7 @@ use crate::{
     places::{Class, POND, Perch, Places, SEA, Site, ring},
     story::{Birding, HANDFULS, Offer},
     wants::{Din, Hero, Mover, News, Senses, Told},
+    water::ON_THE_LAKE,
 };
 use glam::{Vec2, Vec3};
 use oc_city::{
@@ -313,7 +314,10 @@ fn ducklings_keep_behind_their_mother_and_oats_bring_them_all() {
     let row: Vec<Vec3> = aviary.all().take(6).map(|b| b.at).collect();
     assert_eq!(aviary.all().filter(|b| b.kind == Kind::Duckling).count(), 5);
     assert!(row.windows(2).all(|w| w[0].distance(w[1]) < 1.6), "the row is {row:?}");
-    assert!(aviary.all().all(|b| ring(flat(b.at)) < 0.9 && (b.at.y - POND).abs() < 0.01));
+    // Vultures go round over the hills behind.
+    let lake: Vec<Vec3> = aviary.all().filter(|b| b.kind != Kind::Vulture).map(|b| b.at).collect();
+    assert_eq!(lake.len(), ON_THE_LAKE);
+    assert!(lake.iter().all(|at| ring(flat(*at)) < 0.9 && (at.y - POND).abs() < 0.01), "they are at {lake:?}");
 
     assert_eq!(aviary.feeding(Vec2::new(300.0, 0.0)), None);
     let oats = aviary.feeding(flat(bank)).expect("nobody wants oats");

@@ -191,7 +191,7 @@ impl Aviary {
         let fresh = jumped(self.seen_from.replace((s.eye, s.hour)), s.eye, s.hour);
         if fresh {
             self.plan(s, places, true);
-        } else if self.tick % PLAN == 0 {
+        } else if self.tick.is_multiple_of(PLAN) {
             self.plan(s, places, false);
         }
         self.look_round(s);
@@ -214,7 +214,7 @@ impl Aviary {
 
     fn look_round(&mut self, s: &Senses) {
         for (i, g) in self.groups.iter_mut().enumerate() {
-            if (i as u32 + self.tick) % 4 != 0 || matches!(g.way, Way::Soar(_) | Way::Vee(_)) {
+            if !(i as u32 + self.tick).is_multiple_of(4) || matches!(g.way, Way::Soar(_) | Way::Vee(_)) {
                 continue;
             }
             let Some(first) = g.birds.first() else { continue };

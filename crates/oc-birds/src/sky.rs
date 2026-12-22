@@ -399,7 +399,7 @@ impl Vee {
     }
     fn place(&self, i: usize, time: f32) -> Vec3 {
         let rank = i.div_ceil(2) as f32;
-        let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+        let side = if i.is_multiple_of(2) { 1.0 } else { -1.0 };
         // One arm is longer, and nobody keeps the line quite.
         let wavers = 0.35 * (time * 0.8 + i as f32 * 1.3).sin();
         let at = flat(self.start) + self.way * (self.gone - 1.9 * rank) + left(self.way) * side * (1.75 * rank + wavers);
