@@ -6,7 +6,11 @@
 //!
 //! Every argument crosses as 32 bits on the stack, floating point as its bits, which is how a C compiler for 68k passes them.
 
-use crate::stage::{self, Stage, step};
+use crate::stage::{
+    self, Stage,
+    held::{self, What},
+    step,
+};
 use oc_amiga_render::{gl::*, overlay::TILE};
 use std::{ffi::c_void, ptr::null_mut, slice};
 
@@ -266,6 +270,8 @@ impl MiniGl {
         if gl.context == 0 {
             return Err(format!("no 3D picture of {width}x{height}: the library gives no context"));
         }
+        held::note(What::Ends, unsafe { *gl.table.add(at::DeleteContext) });
+        held::note(What::Context, gl.context);
         step("context: there; next: the settings");
         // The library's own macros note it here too.
         unsafe { *(*gl.table.add(4) as usize as *mut u32) = gl.context };
@@ -516,6 +522,7 @@ impl Drop for MiniGl {
                     call!(self, DeleteTextures, 1, slice::from_ref(name).as_ptr());
                 }
             }
+            held::forget(What::Context);
             call!(self, DeleteContext);
         }
         // Our window and screen, now that nothing draws in them.

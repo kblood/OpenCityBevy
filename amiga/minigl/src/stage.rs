@@ -96,6 +96,64 @@ pub fn step(text: &str) {
     }
 }
 
+/// What is open and AmigaOS would leave open for ever, should the program end without dropping it: a panic drops nothing.
+/// One drawing at a time.
+pub mod held {
+    use super::*;
+    use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+
+    #[derive(Clone, Copy)]
+    pub enum What {
+        /// Of MiniGL, with the function that ends it.
+        Context,
+        Ends,
+        Window,
+        Screen,
+    }
+    static OPEN: [AtomicU32; 4] = [const { AtomicU32::new(0) }; 4];
+    static NOTED: AtomicU32 = AtomicU32::new(0);
+
+    unsafe extern "C" {
+        /// In std: the function is called at the end of the program, however that comes.
+        fn amiga_own(close: unsafe extern "C" fn(usize), value: usize) -> Any;
+    }
+
+    pub fn note(what: What, value: u32) {
+        OPEN[what as usize].store(value, Relaxed);
+        if NOTED.swap(1, Relaxed) == 0 {
+            unsafe { amiga_own(close, 0) };
+        }
+    }
+    pub fn forget(what: What) -> u32 {
+        OPEN[what as usize].swap(0, Relaxed)
+    }
+
+    /// The libraries themselves stay open; they take little and the next program uses them again.
+    unsafe extern "C" fn close(_: usize) {
+        let [context, ends, window, screen] = [What::Context, What::Ends, What::Window, What::Screen].map(forget);
+        unsafe {
+            if context != 0 && ends != 0 {
+                std::mem::transmute::<usize, unsafe extern "C" fn(u32)>(ends as usize)(context);
+            }
+            if window == 0 && screen == 0 {
+                return;
+            }
+            let intuition = open_library(c"intuition.library".as_ptr().cast(), 39, exec());
+            if intuition.is_null() {
+                return;
+            }
+            if window != 0 {
+                close_window(window as usize as Any, intuition);
+            }
+            if screen != 0 {
+                close_screen(screen as usize as Any, intuition);
+            }
+            close_library(intuition, exec());
+        }
+    }
+}
+use held::What;
+
 /// An open library, closed when this goes.
 struct Library(Any);
 impl Library {
@@ -152,9 +210,11 @@ impl Drop for Stage {
     fn drop(&mut self) {
         unsafe {
             if !self.window.is_null() {
+                held::forget(What::Window);
                 close_window(self.window, self.intuition.0);
             }
             if !self.screen.is_null() {
+                held::forget(What::Screen);
                 close_screen(self.screen, self.intuition.0);
             }
         }
@@ -258,6 +318,7 @@ impl Stage {
                 if stage.screen.is_null() { "does not open" } else { "open" }
             ));
             if !stage.screen.is_null() {
+                held::note(What::Screen, stage.screen as u32);
                 break;
             }
         }
@@ -300,7 +361,11 @@ impl Stage {
         ];
         self.window = unsafe { open_window(null_mut(), tags.as_ptr().cast(), self.intuition.0) };
         step(if self.window.is_null() { "window: does not open" } else { "window: open" });
-        if self.window.is_null() { Err("no window opens".into()) } else { Ok(self) }
+        if self.window.is_null() {
+            return Err("no window opens".into());
+        }
+        held::note(What::Window, self.window as u32);
+        Ok(self)
     }
 
     /// Everything since the last call, if the window was opened with `input`.
