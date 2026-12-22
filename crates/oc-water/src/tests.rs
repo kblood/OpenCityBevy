@@ -536,7 +536,8 @@ fn dive_for(find: usize, from: Vec2, air: f32) -> Option<f32> {
 fn every_find_can_be_brought_up_on_one_breath_and_the_deepest_only_with_the_tank() {
     // Straight down if that will do, or from one of the sides. Who has to look for it needs a few seconds more.
     let best = |k: usize, air: f32| {
-        let round = (0..16).map(|i| Vec2::from_angle(i as f32 * std::f32::consts::TAU / 16.0) * 5.5);
+        // The nearer ones come down between the containers, in front of the open doors.
+        let round = [5.5, 4.4].into_iter().flat_map(|far| (0..16).map(move |i| Vec2::from_angle(i as f32 * std::f32::consts::TAU / 16.0) * far));
         let mut tries = [Vec2::ZERO].into_iter().chain(round).filter_map(|by| dive_for(k, flat(FINDS[k].at()) + by, air));
         tries.find(|left| *left > 0.2)
     };
