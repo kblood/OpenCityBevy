@@ -185,6 +185,7 @@ pub(super) fn burn(
     mut ticks: Local<u32>,
     mut cars: Query<(Entity, &Body, &mut Vehicle, &mut Damage, &mut Handling, &mut Track, &Owner)>,
     players: Query<(), With<Player>>,
+    mut explosions: MessageWriter<Blast>,
     mut out: Out,
 ) {
     let dt = clock.dt;
@@ -237,7 +238,7 @@ pub(super) fn burn(
         }
         let exploded = news.contains(&News::Exploded);
         if exploded {
-            out.blast.write(Blast { at: body.at + Vec3::Y * 0.6, by: track.by, size: 1.0 });
+            explosions.write(Blast { at: body.at + Vec3::Y * 0.6, by: track.by, size: 1.0 });
             // It hops on the spot, and whoever is inside is thrown out.
             out.shove.write(Shove { who: id, change: Vec3::Y * 3.2, spin: 0.0 });
             for who in car.seats.iter().flatten() {

@@ -172,7 +172,9 @@ mod tests {
         }
         assert!(edges.iter().all(|((a, b), n)| edges.get(&(*b, *a)) == Some(n)), "a crack");
         let front = after.iter().filter(|v| v[2] > 1.0).map(|v| (v[0], v[2])).collect::<Vec<_>>();
-        let deepest = front.iter().filter(|(x, _)| (0.3..0.9).contains(x)).map(|(_, z)| 2.0 - z).fold(0.0, f32::max);
+        // Off the edges of the box, so that no point of the roof or the sides counts.
+        let nose = after.iter().filter(|v| v[2] > 1.0 && (0.3..0.9).contains(&v[0]) && (0.2..1.2).contains(&v[1]));
+        let deepest = nose.map(|v| 2.0 - v[2]).fold(0.0, f32::max);
         assert!((0.25..0.75).contains(&deepest), "{deepest}");
         let far = front.iter().filter(|(x, _)| *x < -0.9).map(|(_, z)| *z).fold(0.0, f32::max);
         assert!((far - 2.0).abs() < 1e-3, "the other corner is whole");

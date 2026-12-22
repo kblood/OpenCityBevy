@@ -92,7 +92,6 @@ struct Out<'w> {
     get_out: MessageWriter<'w, GetOut>,
     release: MessageWriter<'w, Release>,
     shove: MessageWriter<'w, Shove>,
-    blast: MessageWriter<'w, Blast>,
 }
 impl Out<'_> {
     fn sound(&mut self, name: &str, at: Vec3, volume: f32, pitch: f32) {

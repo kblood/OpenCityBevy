@@ -125,7 +125,11 @@ fn a_shot_car_burns_its_driver_leaves_and_the_blast_reaches_others() {
     let next = car(&mut app, "core", Vec3::new(3.0, 0.0, 20.0), Vec3::ZERO, None);
     let watcher = person(&mut app, Role::Civilian, Vec3::new(-4.0, 0.0, 20.0));
     app.update();
-    let hit = HitCar { car: burning, by: Some(player), amount: 700.0, at: Vec3::new(0.0, 0.7, 18.03), way: Vec3::Z };
+    // The first shot opens the tank, the second lights the fuel.
+    let hit = HitCar { car: burning, by: Some(player), amount: 40.0, at: Vec3::new(0.0, 0.7, 18.03), way: Vec3::Z };
+    app.world_mut().write_message(hit);
+    app.update();
+    assert!(!app.world().get::<Vehicle>(burning).unwrap().on_fire);
     app.world_mut().write_message(hit);
     run(&mut app, 1.0);
     assert!(app.world().get::<Vehicle>(burning).unwrap().on_fire);
