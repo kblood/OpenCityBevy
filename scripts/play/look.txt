@@ -102,7 +102,7 @@ place 606 90 75
 wait 1.2
 shot a-overcast-night-bay
 weather fog
-fast 4
+wait 4
 hour 12
 place -252 -265 -20
 wait 1.2
@@ -134,7 +134,7 @@ place 606 90 75
 wait 1.2
 shot a-fog-night-bay
 weather rain
-fast 15
+wait 15
 hour 12
 place -252 -265 -20
 wait 1.2
@@ -166,7 +166,7 @@ place 606 90 75
 wait 1.2
 shot a-rain-night-bay
 weather storm
-fast 8
+wait 8
 hour 12
 place -252 -265 -20
 wait 1.2
@@ -200,7 +200,7 @@ shot a-storm-night-bay
 
 # ---- B: low, middle, high and outlines, by day, at night and in rain; and what they cost
 weather rain
-fast 12
+wait 12
 hour 22.5
 place -252 -265 -20
 wait 2
@@ -263,7 +263,7 @@ hold w 0.1
 shot b-wet-3 w
 hold w 0.1
 shot b-wet-4 w
-fast 30
+wait 30
 place -252 -265 -20
 wait 2
 quality 0
@@ -440,7 +440,7 @@ quality 1
 
 # ---- F: photo mode, one colour after the other on the wet street at night, and one with outlines; then a photo with outlines
 weather rain
-fast 12
+wait 12
 hour 22
 place 250 256 270
 wait 1.5
