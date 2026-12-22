@@ -7,7 +7,7 @@
 //! - `walk x z`, `run x z`, `drive x z [speed] [through]`, `steal parked|driven|model [n]`, `out`, `dive`
 //! - `fight role n seconds`, `fire seconds [left|right|ahead]`
 //! - `near model metres [parked]`: sets the player down with a look at the nearest of these vehicles (`army_heli` and `roadblock` too), `gaze model
-//!   seconds`: keeps looking at it, `flee metres`: sets the player down that far off, where nobody sees the place
+//!   seconds`: keeps looking at it, `flee metres`: sets the player down that far off or further, under a roof
 //! - `roam seconds`: runs to and fro about the place, as somebody does who is hunted; with `guard` handcuffs are always shaken off
 //! - `frames seconds name`: lets the frames run free and measures them
 //! - `choose text`: moves to that row of the open menu and takes it
@@ -1029,14 +1029,18 @@ fn act(
         }
         "flee" => {
             let old = Body { at: w.me.at, half: Vec3::splat(0.9), ..default() };
-            let ways = (0..32).map(|i| (i as f32 * 0.7, number(1, 150.0) + (i / 9) as f32 * 12.0));
+            let ways = (0..1200).map(|i| (i as f32 * 0.7, number(1, 150.0) + (i / 9) as f32 * 1.5));
             let mut spots = ways.map(|(yaw, far)| (w.at() + Vec2::new(yaw.sin(), yaw.cos()) * far, yaw));
             place = spots.find(|(at, yaw)| {
                 let view = View { eye: Vec3::new(at.x, 2.0, at.y), forward: -Vec3::new(yaw.sin(), 0.0, yaw.cos()) };
                 !watch::in_depot(Vec3::new(at.x, 0.0, at.y))
                     && w.game.solids.slide(*at, 0.4, 0.4, 1.9).0.distance(*at) < 0.05
                     && !watch::sees(&w.game.solids, &view, &old)
+                    && watch::hidden(&w.game.solids, *at)
             });
+            if let Some((at, _)) = place {
+                play.say(w.clock.seconds, format!("hides at {at:.0}"));
+            }
             done = Some(place.is_some());
         }
         "roam" => {
@@ -1253,7 +1257,7 @@ fn listen(
     mut play: ResMut<Play>,
     clock: Res<Clock>,
     player: Query<Entity, With<Player>>,
-    people: Query<&Person>,
+    people: Query<(&Person, Option<&oc_army::wants::Soldier>, Option<&oc_army::wants::Gunship>)>,
     (mut notices, mut says, mut crimes, mut deaths): (MessageReader<Notice>, MessageReader<Say>, MessageReader<Crime>, MessageReader<Died>),
     (mut started, mut ended, mut setbacks, mut pays): (
         MessageReader<MissionStarted>,
@@ -1272,7 +1276,11 @@ fn listen(
 ) {
     let now = clock.seconds;
     let Ok(me) = player.single() else { return };
-    let role = |e: Entity| people.get(e).map_or("?".into(), |p| format!("{:?}", p.role));
+    let role = |e: Entity| match people.get(e) {
+        Ok((_, Some(_), _)) => "Soldier".to_string(),
+        Ok((p, ..)) => format!("{:?}", p.role),
+        Err(_) => "?".into(),
+    };
     let mine = seated.single().ok().map(|s| s.car);
     for n in notices.read() {
         play.say(now, format!("NOTICE '{}'{}", n.text, if n.big { " big" } else { "" }));

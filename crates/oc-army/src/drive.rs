@@ -47,6 +47,8 @@ pub struct Follower {
     waiting: f32,
     backing: f32,
     passes: u32,
+    /// Metres driven since it went round something.
+    driven: f32,
 }
 
 /// The speed from which a car still stops within `room`.
@@ -114,9 +116,11 @@ impl Follower {
             }
         } else if speed.abs() > 2.0 {
             self.waiting = 0.0;
-            if speed > 7.0 {
-                self.passes = 0;
-            }
+        }
+        // It gets on, if slowly.
+        self.driven += speed.max(0.0) * dt;
+        if self.driven > PASS_LENGTH {
+            (self.passes, self.driven) = (0, 0.0);
         }
         if self.side != 0.0 {
             self.beside -= speed.max(0.0) * dt;
@@ -132,6 +136,7 @@ impl Follower {
         (self.waiting, self.backing) = (0.0, BACK_OFF);
         self.side = if self.passes % 4 < 2 { PASS } else { -PASS };
         self.beside = PASS_LENGTH;
+        self.driven = 0.0;
         self.passes += 1;
     }
     pub fn fresh(&mut self) {

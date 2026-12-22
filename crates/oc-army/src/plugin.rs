@@ -246,6 +246,10 @@ impl Army {
         let player = self.mark.map(|m| m.who);
         self.folk.iter().filter(move |f| f.who != me && Some(f.who) != player && !f.dead && f.car.is_none()).map(|f| flat(f.at))
     }
+    /// Whether `me` may fire from `a` at `b`: nobody else in the line, and nobody who has hold of the target.
+    fn free_line(&self, me: Entity, a: Vec2, b: Vec2, wide: f32) -> bool {
+        guns::clear_of(a, b, self.others(me), wide) && self.others(me).all(|o| o.distance(b) > guns::HOLD)
+    }
     /// What a round can hit, but for the vehicle that fires it.
     fn targets(&self, me: Entity) -> Vec<guns::Mark<Entity>> {
         let people = self.folk.iter().filter(|f| !f.dead && f.car.is_none());

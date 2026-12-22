@@ -21,6 +21,10 @@ pub const SHELL: f32 = 0.9;
 /// Nobody else may be this near to where the shell lands, and the player not nearer than this to the vehicle.
 pub const SHELL_CLEAR: f32 = 10.0;
 pub const SHELL_NEAR: f32 = 16.0;
+/// It is not fired when something stands in the way: it may end this far from the target.
+pub const SHELL_OFF: f32 = 4.0;
+/// Whoever is this near to the target has hold of it, or is about to.
+pub const HOLD: f32 = 2.4;
 
 /// A turret's own angles: yaw from the vehicle's nose to the left, pitch up.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -96,7 +100,11 @@ pub struct Cannon {
 impl Cannon {
     pub fn step(&mut self, now: f64, target: Option<Vec3>, laid: bool, safe: bool) -> Option<Shell> {
         let Some(target) = target else {
-            (self.laying, self.trail) = (None, vec![]);
+            if self.laying.take().is_some() {
+                // No new shout at every glimpse.
+                self.ready = now + 4.0;
+            }
+            self.trail.clear();
             return None;
         };
         self.trail.push((now, target));
