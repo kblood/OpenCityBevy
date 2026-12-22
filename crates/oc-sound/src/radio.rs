@@ -1,7 +1,9 @@
 //! The car radio. Every station runs by the wall clock whether anyone listens or not: tune away and back, or quit the game and
 //! return, and its programme has gone on. After each track somebody says a line.
 
+use crate::wants::RadioNews;
 use serde::Deserialize;
+use std::collections::VecDeque;
 
 /// Seconds for the station's notes and a spoken line after each track.
 pub const TALK: f64 = 11.0;
@@ -95,6 +97,107 @@ impl Station {
     }
 }
 
+/// News that wait, and the one that is read now: the music fades down, a jingle, the words, and the music comes back.
+#[derive(Debug, Default)]
+pub struct News {
+    waiting: VecDeque<RadioNews>,
+    flash: Option<Flash>,
+    /// Seconds of music before the next.
+    rest: f32,
+}
+#[derive(Debug)]
+struct Flash {
+    news: RadioNews,
+    at: f32,
+    jingled: bool,
+    said: bool,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub enum Cue {
+    Jingle,
+    /// The words and for how many seconds they stand on the screen.
+    Words(String, f32),
+}
+/// Seconds into the news.
+const FADED: f32 = 0.7;
+const WORDS: f32 = FADED + 1.7;
+/// How long the music takes to come back, and how much of it stays under the news.
+const RETURN: f32 = 1.5;
+const UNDER: f32 = 0.08;
+/// Older ones are forgotten.
+const KEPT: usize = 4;
+
+fn reading(text: &str) -> f32 {
+    (2.0 + text.chars().count() as f32 * 0.055).clamp(4.0, 10.0)
+}
+
+impl News {
+    pub fn add(&mut self, news: RadioNews) {
+        self.waiting.push_back(news);
+        if self.waiting.len() > KEPT {
+            self.waiting.pop_front();
+        }
+    }
+
+    /// The player just tuned in: some music first.
+    pub fn tuned(&mut self) {
+        self.cut();
+        self.rest = self.rest.max(3.0);
+    }
+
+    /// The radio is no longer heard. News whose words had not come are kept for the next time.
+    pub fn cut(&mut self) {
+        if let Some(flash) = self.flash.take().filter(|f| !f.said) {
+            self.waiting.push_front(flash.news);
+        }
+    }
+
+    pub fn on(&self) -> bool {
+        self.flash.is_some()
+    }
+
+    /// A frame in which the player hears `station`. `music` is how long its track goes on, 0 in a spoken break; `quiet` that
+    /// nobody else's words are on the screen.
+    pub fn step(&mut self, station: &str, music: f32, quiet: bool, dt: f32) -> Option<Cue> {
+        let Some(flash) = &mut self.flash else {
+            self.rest = (self.rest - dt).max(0.0);
+            if self.rest == 0.0 && quiet && music > 20.0 && !self.waiting.is_empty() {
+                let own = self.waiting.iter().position(|n| n.station == station).unwrap_or(0);
+                self.flash = self.waiting.remove(own).map(|news| Flash { news, at: 0.0, jingled: false, said: false });
+            }
+            return None;
+        };
+        flash.at += dt;
+        if !flash.jingled && flash.at >= FADED {
+            flash.jingled = true;
+            return Some(Cue::Jingle);
+        }
+        let seconds = reading(&flash.news.text);
+        if !flash.said {
+            flash.at = flash.at.min(WORDS);
+            if music <= 0.0 {
+                // Somebody talked for so long that the track is over.
+                self.cut();
+            } else if flash.at >= WORDS && quiet {
+                flash.said = true;
+                return Some(Cue::Words(flash.news.text.clone(), seconds));
+            }
+        } else if flash.at > WORDS + seconds + RETURN {
+            self.flash = None;
+            self.rest = 60.0;
+        }
+        None
+    }
+
+    /// How loud the music is meanwhile.
+    pub fn level(&self) -> f32 {
+        let Some(flash) = &self.flash else { return 1.0 };
+        let down = 1.0 - flash.at / FADED;
+        let back = if flash.said { (flash.at - WORDS - reading(&flash.news.text)) / RETURN } else { 0.0 };
+        down.max(back).clamp(UNDER, 1.0)
+    }
+}
+
 /// One word for the weather, said on the air.
 pub fn sky(rain: f32, fog: f32, cloud: f32) -> &'static str {
     if rain > 0.5 {
@@ -161,6 +264,38 @@ mod tests {
                 assert!(seconds > 3.0 && seconds < TALK, "{seconds} s: {words}");
             }
         }
+    }
+
+    #[test]
+    fn news_wait_for_a_listener_and_for_silence() {
+        let mut news = News::default();
+        for i in 0..6 {
+            news.add(RadioNews { station: if i == 4 { "rustline" } else { "low-tide" }.into(), text: format!("news {i}") });
+        }
+        assert_eq!(news.waiting.len(), KEPT);
+        // Until the next cue, at most `seconds`; tells when it came.
+        let until = |news: &mut News, music: f32, quiet: bool, seconds: f32| {
+            (0..(seconds * 20.0) as usize).find_map(|i| news.step("rustline", music, quiet, 0.05).map(|c| (c, i as f32 * 0.05)))
+        };
+        news.tuned();
+        assert_eq!(until(&mut news, 0.0, true, 30.0), None);
+        let (cue, at) = until(&mut news, 90.0, true, 10.0).unwrap();
+        assert!(cue == Cue::Jingle && at > 0.5 && news.level() == UNDER, "{at}");
+        // Turned off in the jingle: kept, and first in the row again.
+        news.cut();
+        assert!(!news.on() && news.level() == 1.0 && news.waiting.len() == KEPT);
+        news.tuned();
+        assert_eq!(until(&mut news, 90.0, true, 10.0).unwrap().0, Cue::Jingle);
+        assert_eq!(until(&mut news, 90.0, false, 10.0), None);
+        // This station's own come first.
+        let Some((Cue::Words(text, seconds), _)) = until(&mut news, 90.0, true, 5.0) else { panic!() };
+        assert_eq!((text.as_str(), seconds), ("news 4", 4.0));
+        assert_eq!(until(&mut news, 90.0, true, 3.5), None);
+        assert_eq!(news.level(), UNDER);
+        // The music is back, and the next one waits a while.
+        assert_eq!(until(&mut news, 90.0, true, 50.0), None);
+        assert!(!news.on() && news.level() == 1.0);
+        assert!(until(&mut news, 90.0, true, 30.0).is_some());
     }
 
     #[test]

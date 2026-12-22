@@ -150,7 +150,8 @@ pub fn player(
     (f.trigger, f.blind) = (None, None);
     f.sit(p.seated.is_some(), now);
     let fit = p.dead.is_none() && !away.is_away() && !f.down(now);
-    if !fit || p.seated.is_some() != ride.is_some() || matches!(*p.act, Act::GetIn | Act::GetOut | Act::Cuffed) {
+    let laden = p.burdened && ride.is_none();
+    if !fit || laden || p.seated.is_some() != ride.is_some() || matches!(*p.act, Act::GetIn | Act::GetOut | Act::Cuffed) {
         f.drop_everything(now);
         in_cover.set_if_neq(InCover(None));
         return;

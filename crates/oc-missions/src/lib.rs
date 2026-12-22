@@ -2,7 +2,7 @@
 //!
 //! Everything but `plugin` and `wants` is plain rules: [`mission`] reads the mission files, [`run`] plays one of them against a
 //! [`run::Sight`] of the world, [`map`] knows the places and the ways between them, [`drive`] turns a way into pedals, [`phone`]
-//! holds the phone's pages, and [`taxi`], [`race`], [`emergency`] and [`fire`] are the side work.
+//! holds the phone's pages, [`stealth`] says who notices the player, and [`taxi`], [`race`], [`emergency`] and [`fire`] are the side work.
 
 pub mod drive;
 pub mod emergency;
@@ -14,6 +14,7 @@ pub mod phone;
 pub mod plugin;
 pub mod race;
 pub mod run;
+pub mod stealth;
 pub mod taxi;
 #[cfg(test)]
 mod tests;

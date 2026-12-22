@@ -45,6 +45,19 @@ pub const IDS: [&str; 16] = [
     "phone", "notes",
 ];
 
+/// A box for both arms, its middle at the origin, with a strip of tape over it.
+pub fn parcel(size: Vec3, colour: u32) -> Shape {
+    let (mut s, on, half, tape) = (Sculpt::default(), Skin::on(HIPS), size / 2.0, shade(colour, 1.3));
+    s.cube(Vec3::ZERO, size, on, colour);
+    let (wide, off) = (0.12 * size.x, 0.003);
+    s.plate(Vec3::Y * (half.y + off), Vec3::X * wide, Vec3::NEG_Z * half.z, on, tape);
+    for side in [1.0f32, -1.0] {
+        let at = Vec3::new(0.0, 0.7 * half.y, side * (half.z + off));
+        s.plate(at, Vec3::X * side * wide, Vec3::Y * 0.3 * half.y, on, tape);
+    }
+    s.finish()
+}
+
 struct Smith(Sculpt);
 impl Smith {
     /// A box from `z0` to `z1` along the barrel.

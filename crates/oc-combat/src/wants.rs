@@ -45,6 +45,10 @@ impl Default for AimHelp {
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Wields(pub &'static str);
 
+/// On somebody who carries a box or drags a body: no gun, blow, block or cover on foot until it is gone. Written by core.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HandsFull;
+
 /// How dark the screen is while the player is taken to the hospital or the station, 0 to 1, with a word on it. Drawn by the HUD.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Blackout {

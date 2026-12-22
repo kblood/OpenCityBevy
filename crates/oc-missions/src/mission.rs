@@ -3,7 +3,10 @@
 use crate::map::Map;
 use glam::Vec2;
 use serde::Deserialize;
-use std::{collections::BTreeMap, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -31,6 +34,15 @@ pub struct Mission {
     /// What the giver writes afterwards.
     #[serde(default)]
     pub thanks: String,
+    /// The talk on the phone when their call is answered; without it they say `about`.
+    #[serde(default)]
+    pub call: Vec<String>,
+    /// Paid on top when nobody noticed the player.
+    #[serde(default)]
+    pub quiet: i64,
+    /// What a radio station says about it afterwards, by the station's id.
+    #[serde(default)]
+    pub news: BTreeMap<String, String>,
 }
 
 /// An anchor's name, or a point.
@@ -62,6 +74,12 @@ pub struct Actor {
     /// Comes when this goal starts.
     #[serde(default)]
     pub from: usize,
+    /// Where they walk to and fro while they watch.
+    #[serde(default)]
+    pub round: Vec<Place>,
+    /// Stays away when a hideout with guards of its own is used.
+    #[serde(default)]
+    pub stand_in: bool,
 }
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -78,6 +96,8 @@ pub enum Does {
     Hunts,
     /// Runs or drives for a place of a `chase` goal.
     Flees,
+    /// Guards a place on a round and fights once the player is noticed.
+    Watches,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -126,6 +146,39 @@ pub struct Goal {
     /// Those stars when the goal is tried again; the first time they are left from the goal before.
     #[serde(default)]
     pub stars_again: u8,
+    /// Who can notice the player now. Then the tag `seen` is set and they fight.
+    #[serde(default)]
+    pub watchers: Vec<String>,
+    /// To be noticed is the end of it.
+    #[serde(default)]
+    pub secret: bool,
+    /// Only with this tag, or without it: `"loud"`, `"!seen"`, `"bank-plan/loud"` for a choice in another mission.
+    #[serde(default)]
+    pub when: Option<String>,
+    /// Weapons and rounds the player gets when it starts.
+    #[serde(default)]
+    pub gives: Vec<(String, u32)>,
+}
+impl Goal {
+    pub fn fits(&self, tags: &BTreeSet<String>) -> bool {
+        self.when.as_deref().is_none_or(|w| match w.strip_prefix('!') {
+            Some(not) => !tags.contains(not),
+            None => tags.contains(w),
+        })
+    }
+}
+
+/// One way to go on. The tag is kept with the finished mission, so that others can come `after` `mission/tag`.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Pick {
+    pub text: String,
+    pub tag: String,
+    #[serde(default)]
+    pub note: String,
+    /// Added to the payment, or taken from it.
+    #[serde(default)]
+    pub pays: i64,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -194,6 +247,45 @@ pub enum What {
         seconds: f32,
         against: Vec<String>,
     },
+    /// A scene: lines one after the other, while the player is near the first of `with`, or near a place. With neither it is a
+    /// call, and goes on anywhere.
+    Talk {
+        #[serde(default)]
+        with: Vec<String>,
+        #[serde(default)]
+        to: Option<Place>,
+        #[serde(default = "six")]
+        radius: f32,
+        lines: Vec<String>,
+    },
+    /// Go after somebody who walks from place to place and looks back at each, without being noticed.
+    Shadow {
+        who: String,
+        to: Vec<Place>,
+        #[serde(default = "far")]
+        far: f32,
+    },
+    /// Stay at a place for so long, to take something or to work on something. In a hideout that answers it is a thing there.
+    Take {
+        thing: String,
+        at: Place,
+        seconds: f32,
+        #[serde(default = "two")]
+        radius: f32,
+        /// A hideout's id; empty for the nearest that is free.
+        #[serde(default)]
+        hideout: Option<String>,
+    },
+    Choice {
+        ask: String,
+        picks: Vec<Pick>,
+    },
+}
+fn six() -> f32 {
+    6.0
+}
+fn far() -> f32 {
+    45.0
 }
 fn nine() -> f32 {
     9.0
@@ -236,8 +328,16 @@ impl Mission {
             all.insert(name, mission);
         }
         for m in all.values() {
-            if let Some(lost) = m.after.iter().find(|id| !all.contains_key(*id) || **id == m.id) {
+            let known = |id: &str| match id.split_once('/') {
+                Some((other, tag)) => all.get(other).is_some_and(|o| o.picks().any(|p| p.tag == tag)),
+                None => all.contains_key(id),
+            };
+            if let Some(lost) = m.after.iter().find(|id| !known(id) || id.split('/').next() == Some(m.id.as_str())) {
                 return Err(format!("{}: comes after unknown mission {lost}", m.id));
+            }
+            let tags = m.goals.iter().filter_map(|g| g.when.as_deref()).map(|w| w.trim_start_matches('!'));
+            if let Some(lost) = tags.filter(|t| t.contains('/')).find(|t| !known(t)) {
+                return Err(format!("{}: nobody can have chosen {lost}", m.id));
             }
         }
         Ok(all)
@@ -250,6 +350,11 @@ impl Mission {
     /// The payment, with `done` finished runs before this one.
     pub fn pay(&self, done: u32) -> i64 {
         self.pays + if self.again { done.min(AGAIN_MOST) as i64 * AGAIN_BONUS } else { 0 }
+    }
+
+    /// Every choice in it.
+    pub fn picks(&self) -> impl Iterator<Item = &Pick> {
+        self.goals.iter().flat_map(|g| if let What::Choice { picks, .. } = &g.what { picks.as_slice() } else { &[] })
     }
 
     /// Whether the giver has it to offer.
@@ -285,16 +390,26 @@ impl Mission {
             if goal.text.is_empty() || goal.limit.is_some_and(|l| l < 5.0) {
                 return Err(wrong("needs a text and at least 5 seconds".into()));
             }
-            if let Some(line) = goal.says.iter().find(|l| !l.contains(": ")) {
+            let lines: &[String] = if let What::Talk { lines, .. } = &goal.what { lines } else { &[] };
+            if let Some(line) = goal.says.iter().chain(lines).find(|l| !l.contains(": ")) {
                 return Err(wrong(format!("nobody says \"{line}\"")));
             }
             let people: Vec<&String> = match &goal.what {
                 What::Follow { who, .. } | What::Chase { who, .. } | What::Escape { from: who, .. } => vec![who],
                 What::Eliminate { who } => who.iter().collect(),
                 What::Protect { who, against, .. } => against.iter().chain([who]).collect(),
+                What::Talk { with, .. } => with.iter().collect(),
+                What::Shadow { who, .. } => vec![who],
                 _ => Vec::new(),
             };
-            for id in people.into_iter().chain(&goal.needs) {
+            if let Some(tag) = goal.when.as_deref().map(|w| w.trim_start_matches('!')) {
+                let chosen =
+                    self.goals[..n].iter().any(|g| matches!(&g.what, What::Choice { picks, .. } if picks.iter().any(|p| p.tag == tag)));
+                if tag != "seen" && !tag.contains('/') && !chosen {
+                    return Err(wrong(format!("nobody can have chosen {tag} yet")));
+                }
+            }
+            for id in people.into_iter().chain(&goal.needs).chain(&goal.watchers) {
                 person(id).map_err(wrong)?;
                 if self.people[id].from > n {
                     return Err(wrong(format!("{id} is not there yet")));
@@ -317,9 +432,15 @@ impl Mission {
                 }
                 What::Collect { at, .. } if at.is_empty() => return Err(wrong("nothing to collect".into())),
                 What::Eliminate { who } if who.is_empty() => return Err(wrong("nobody to eliminate".into())),
-                What::Chase { to, .. } if to.is_empty() => return Err(wrong("nowhere to run".into())),
+                What::Chase { to, .. } | What::Shadow { to, .. } if to.is_empty() => return Err(wrong("nowhere to run".into())),
+                What::Talk { lines, .. } if lines.is_empty() => return Err(wrong("nobody says anything".into())),
+                What::Take { seconds, .. } if *seconds <= 0.0 => return Err(wrong("needs seconds".into())),
+                What::Choice { picks, .. } if picks.len() < 2 => return Err(wrong("nothing to choose".into())),
                 _ => {}
             }
+        }
+        if self.goals.last().is_some_and(|g| matches!(g.what, What::Choice { .. })) {
+            return Err("a choice needs something after it".into());
         }
         Ok(())
     }
@@ -328,6 +449,7 @@ impl Mission {
     pub fn places(&self) -> Vec<(String, &Place, bool)> {
         let mut all = vec![("the start".to_string(), &self.start, false)];
         all.extend(self.people.iter().filter_map(|(id, p)| Some((id.clone(), p.at.as_ref()?, false))));
+        all.extend(self.people.iter().flat_map(|(id, p)| p.round.iter().map(move |r| (format!("{id}'s round"), r, false))));
         all.extend(self.cars.iter().filter_map(|(id, c)| Some((id.clone(), c.at.as_ref()?, true))));
         for (n, goal) in self.goals.iter().enumerate() {
             let name = format!("goal {}", n + 1);
@@ -340,6 +462,8 @@ impl Mission {
                     let drives = self.people[who].drives.is_some();
                     all.extend(to.iter().map(|p| (name.clone(), p, drives)));
                 }
+                What::Talk { to: Some(to), .. } | What::Take { at: to, .. } => all.push((name, to, false)),
+                What::Shadow { to, .. } => all.extend(to.iter().map(|p| (name.clone(), p, false))),
                 What::Collect { at, .. } => all.extend(at.iter().map(|p| (name.clone(), p, false))),
                 _ => {}
             }
