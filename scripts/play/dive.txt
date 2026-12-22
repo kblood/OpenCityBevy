@@ -3,12 +3,12 @@
 hour 13
 weather clear
 # From the quay one sees where something lies; then the tank on the pontoon.
-place 648 238.5 180
+place 609 138.7 90
 wait 1.5
-turn 180 0.5
+turn 90 0.6
 shot 01-bubbles-from-above
-place 649.6 55.6 150
-turn 150 0.45
+place 649 54.2 180
+turn 180 0.45
 wait 1
 shot 02-tank
 tap e
@@ -25,7 +25,7 @@ shot 05-harbour-south
 place 613.8 134 45
 hold c 2
 shot 06-car
-place 648.6 238 200
+place 648.4 236.4 200
 hold c 1.5
 shot 07-dropped-bag
 tap e
@@ -60,9 +60,10 @@ hold w 3
 shot 16-fish
 # Ten metres down in the hollow, where one needs the tank
 place 1137 441 205
-hold c 2
+hold c 12
 shot 17-hollow
-swim 1131.6 -26 430.5 1
+swim 1133.1 -26.5 434.1 1
+swim 1130.9 -26.5 429 1
 hold c 1
 shot 18-safe
 state
@@ -84,7 +85,7 @@ shot 23-coaster-night
 place 738 -404 0
 hold c 2
 shot 24-plane-night
-place 648 238.5 180
+place 609 138.7 90
 wait 1.5
-turn 180 0.5
+turn 90 0.6
 shot 25-bubbles-night

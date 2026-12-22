@@ -509,16 +509,17 @@ fn dive_for(find: usize, from: Vec2, air: f32) -> Option<f32> {
     let (goal, level) = (FINDS[find].at(), still(from)?);
     let mut at = Vec3::new(from.x, level - TREAD, from.y);
     let (mut s, mut yaw, mut news) = (Swimmer { air, ..Default::default() }, 0.0, Vec::new());
-    let (mut has, mut up) = (false, false);
+    let (mut has, mut down, mut up) = (false, false, false);
     let solids: Vec<Hull> = WRECKS.iter().flat_map(Lies::solids).chain(pieces(flat(goal), 9.0).filter_map(|q| q.solid())).collect();
     let hulls: Vec<Hull> = solids.into_iter().filter(|h| h.at.distance(flat(goal)) < 16.0).collect();
     for _ in 0..(100.0 / DT) as u32 {
         has |= Dive::default().near(at, 0) == Some(find);
         let low = at.y < goal.y + 0.8;
+        down |= low;
         let gap = if has { from } else { flat(goal) } - flat(at);
         let there = gap.length() < 0.4;
         up |= has && there;
-        let way = if low && !there { gap.normalize() } else { Vec2::ZERO };
+        let way = if down && !there { gap.normalize() } else { Vec2::ZERO };
         let wish = Wish { way, dive: !up && !low, rise: up, ..Default::default() };
         s.advance(&mut at, &mut yaw, &wish, &calm(), &hulls, DT, &mut news);
         if news.iter().any(|n| matches!(n, swim::News::Drowning(_))) {

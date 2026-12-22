@@ -323,18 +323,18 @@ mod game {
             let Some(deep) = self.deep else { return };
             let day = 1.0 - 0.85 * rows[1].w;
             let light = day * (-deep * 0.075).exp();
-            let colour = Vec3::new(0.10, 0.34, 0.36) * light + Vec3::new(0.01, 0.03, 0.04);
+            let colour = Vec3::new(0.12, 0.40, 0.42) * light + Vec3::new(0.01, 0.03, 0.04);
             // Colour and end, colour and start.
             rows[4] = colour.extend(CLEAR - 8.0 * (1.0 - light));
             rows[5] = colour.extend(2.0);
             rows[0].w *= (-deep * 0.10).exp() * 0.85;
             for row in &mut rows[1..4] {
                 let w = row.w;
-                *row = (row.truncate() * Vec3::new(0.55, 0.92, 0.95) * (0.65 + 0.35 * light)).extend(w);
+                *row = (row.truncate() * Vec3::new(0.68, 1.1, 1.12) * (0.65 + 0.35 * light)).extend(w);
             }
             if let Some((at, way)) = self.lamp {
                 let dark = ((0.55 - light) / 0.35).clamp(0.0, 1.0);
-                rows[7] = at.extend(0.4 * dark);
+                rows[7] = at.extend(0.5 * dark);
                 rows[8] = way.extend(0.0);
             }
         }
