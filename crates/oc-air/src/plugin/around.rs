@@ -31,8 +31,12 @@ pub(super) fn keep_field(
     let gap = |p: Vec3| flat(p).distance(flat(me));
 
     let mut taken: Vec<Vec3> = Vec::new();
+    let mut lent: Vec<usize> = Vec::new();
     for (entity, mut a, vehicle, owner) in &mut crafts {
         let at = a.craft.at;
+        if vehicle.keeper == Keeper::Story {
+            lent.push(a.kind);
+        }
         if a.home.is_some_and(|k| SPOTS[k].at.distance(at) > 12.0) {
             a.home = None;
         }
@@ -51,7 +55,8 @@ pub(super) fn keep_field(
         let there = field.spots[k].is_some_and(|e| crafts.get(e).is_ok_and(|a| a.1.home == Some(k)));
         let kind = IDS.iter().position(|id| *id == spot.model).unwrap_or(0);
         let room = hangar.spec(kind).reach() + 4.0;
-        if there || !first && gap(spot.at) < UNSEEN || taken.iter().any(|p| p.distance(spot.at) < room) {
+        // What a mission has borrowed comes back to its place, and needs the room there.
+        if there || lent.contains(&kind) || !first && gap(spot.at) < UNSEEN || taken.iter().any(|p| p.distance(spot.at) < room) {
             continue;
         }
         let keeper = match spot.access {

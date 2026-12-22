@@ -449,9 +449,6 @@ fn a_boat_is_steered_from_place_to_place() {
     }
 }
 
-/// Hideouts that missions already name and another lane still builds.
-const NOT_YET: [&str; 2] = ["sunray-motel", "sawgrass-tower"];
-
 /// Needs the exported city, which is not in the repository: `OC_CITY`, or `assets/imported/city-export`.
 #[test]
 fn every_place_exists_and_can_be_reached() {
@@ -465,17 +462,21 @@ fn every_place_exists_and_can_be_reached() {
     let solids = oc_city::collide::World::from_city(&city);
     let hideouts: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(assets().join("../hideouts/hideouts.json")).unwrap()).unwrap();
-    let hideouts: BTreeSet<&str> = hideouts.as_array().unwrap().iter().map(|h| h["id"].as_str().unwrap()).chain(NOT_YET).collect();
+    // Each by its id, and its marks as `id/mark`.
+    let mut known = BTreeSet::new();
+    for h in hideouts.as_array().unwrap() {
+        let id = h["id"].as_str().unwrap();
+        known.insert(id.to_string());
+        known.extend(h["marks"].as_array().into_iter().flatten().map(|m| format!("{id}/{}", m[0].as_str().unwrap())));
+    }
     let mut wrong = Vec::new();
     let mut check = |what: String, found: Result<(), String>| wrong.extend(found.err().map(|why| format!("{what}: {why}")));
 
     for (id, m) in missions() {
         let start = m.start.at(&map).unwrap_or_default();
-        let den = m
-            .places()
-            .into_iter()
-            .find_map(|(_, p, _)| if let Place::Named(n) = p { n.strip_prefix("hideout/")?.split('/').next() } else { None });
-        for id in den.into_iter().chain(m.hideout.as_deref()).filter(|id| !hideouts.contains(id)) {
+        let places = m.places();
+        let dens = places.iter().filter_map(|(_, p, _)| if let Place::Named(n) = p { n.strip_prefix("hideout/") } else { None });
+        for id in dens.chain(m.hideout.as_deref()).filter(|id| !known.contains(*id)) {
             check(id.to_string(), Err("no such hideout".into()));
         }
         for (what, place, on) in m.places() {

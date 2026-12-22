@@ -20,6 +20,7 @@ use std::path::Path;
 use {
     oc_figures::wants as figures,
     oc_hideouts::wants as hideouts,
+    oc_missions::wants as missions,
     oc_police::wants as police,
     oc_sound::wants::{Hum, Wields},
 };
@@ -36,8 +37,11 @@ const SOOT: u32 = 0x2e_2c2a;
 pub struct ArmyJoin;
 impl Plugin for ArmyJoin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (stars, spotted, fronts, blasts, shots, shoves, smokes, uniforms, inside, hums).in_set(Between::Begin))
-            .add_systems(Update, ((mount, turn).chain(), fly).in_set(Phase::Show).run_if(resource_exists::<Kit>));
+        app.add_systems(
+            Update,
+            (stars, spotted, fronts, blasts, shots, shoves, smokes, uniforms, inside, hums, depot).in_set(Between::Begin),
+        )
+        .add_systems(Update, ((mount, turn).chain(), fly).in_set(Phase::Show).run_if(resource_exists::<Kit>));
     }
 }
 
@@ -45,6 +49,17 @@ impl Plugin for ArmyJoin {
 
 fn stars(mut asked: MessageReader<army::SetStars>, mut set: MessageWriter<police::SetStars>) {
     set.write_batch(asked.read().map(|s| police::SetStars { stars: s.stars }));
+}
+
+/// A mission may want the depot quiet, and hears of its alarm.
+fn depot(
+    told: Res<missions::DepotRules>,
+    mut rules: ResMut<army::DepotRules>,
+    mut news: MessageReader<army::DepotEvent>,
+    mut alarm: MessageWriter<missions::DepotAlarm>,
+) {
+    rules.set_if_neq(army::DepotRules { quiet: told.quiet });
+    alarm.write_batch(news.read().filter(|n| **n == army::DepotEvent::Alarm).map(|_| missions::DepotAlarm));
 }
 
 /// What a soldier sees, the police know.

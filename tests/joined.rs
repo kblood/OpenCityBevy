@@ -200,6 +200,11 @@ fn flight(app: &mut App, me: Entity) {
     run(app, 0.5);
     let made = app.world().entity(entity);
     assert!(made.contains::<oc_air::plugin::Aircraft>() && !made.contains::<Motion>() && at(app, entity).distance(field) < 3.0);
+    // It lands on the roof of Sawgrass Tower too.
+    let roof = Vec3::new(496.13, 107.36, 68.95);
+    app.world_mut().write_message(Teleport { who: entity, at: roof, yaw: 0.0 });
+    run(app, 1.0);
+    assert!(at(app, entity).distance(roof) < 0.6, "not on the tower but at {}", at(app, entity));
     app.world_mut().despawn(entity);
 
     let solids = &app.world().resource::<Game>().solids;

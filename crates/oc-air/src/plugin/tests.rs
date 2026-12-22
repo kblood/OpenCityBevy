@@ -268,7 +268,8 @@ fn a_mission_gets_its_aircraft_and_its_passenger() {
     run(&mut app, 0.2);
     app.world_mut().get_mut::<Body>(me).unwrap().at = Vec3::ZERO;
     run(&mut app, 3.0);
-    assert!(app.world().get_entity(pelican).is_ok());
+    let world = app.world_mut();
+    assert_eq!(world.query::<(Entity, &Aircraft)>().iter(world).filter(|a| a.1.kind == 4).map(|a| a.0).collect::<Vec<_>>(), [pelican]);
 
     // A new one for its owner, where a wreck lies.
     let at = Vec3::new(-300.0, 0.0, 0.0);
