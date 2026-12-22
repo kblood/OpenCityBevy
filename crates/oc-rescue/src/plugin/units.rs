@@ -272,10 +272,11 @@ fn across(unit: &Unit, c: &super::CarSeen, far: f32) -> bool {
 /// Whether what it stands behind is a queue it has to wait in, whether that needs our room to turn, and on which side there is room
 /// to get past.
 fn stands_behind(r: &Rescue, solids: &Solids, me: Entity, body: &Body, unit: &Unit) -> (bool, bool, f32) {
-    let Some((first, far)) = in_lane(r, me, body, unit, (0.0, body.half.z + 12.0)) else {
+    // One across the road it still minds after it has backed off from it.
+    let first = in_lane(r, me, body, unit, (0.0, body.half.z + 18.0)).map(|(c, far)| (c, far, across(unit, c, far)));
+    let Some((first, far, turns)) = first.filter(|(_, far, turns)| *turns || *far < body.half.z + 12.0) else {
         return (crossed(r, me, body, unit), false, 0.0);
     };
-    let turns = across(unit, first, far);
     // One across the road takes up the room beside it, too.
     let past = if turns { me } else { first.who };
     let open = [-1.0, 1.0].into_iter().find(|s| open_beside(r, solids, me, body, unit, past, s * 2.7, far + 12.0));
