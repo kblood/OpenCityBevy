@@ -445,7 +445,9 @@ mod tests {
     #[test]
     fn the_hole_in_the_country_is_exactly_the_wetland() {
         let area = |r: [f32; 4]| (r[2] - r[0]) * (r[3] - r[1]);
-        for r in [[0.0, -800.0, 200.0, -600.0], [0.0, -1200.0, 661.0, -900.0], [100.0, -900.0, 300.0, -800.0], [-200.0, -900.0, 0.0, 0.0]] {
+        for r in
+            [[0.0_f32, -800.0, 200.0, -600.0], [0.0, -1200.0, 661.0, -900.0], [100.0, -900.0, 300.0, -800.0], [-200.0, -900.0, 0.0, 0.0]]
+        {
             let [a, b, c, d] = HOLE;
             let cut = (r[2].min(c) - r[0].max(a)).max(0.0) * (r[3].min(d) - r[1].max(b)).max(0.0);
             let left: f32 = without_marsh(r).map(area).sum();
