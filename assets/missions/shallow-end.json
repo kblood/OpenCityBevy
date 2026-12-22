@@ -31,7 +31,7 @@
         "Lem: Nobody looks for radios in a lake! That was the clever part.",
         "Remy: And the people over there?",
         "Lem: They're fencing it off. \"The Future Marina\". It's knee-deep!",
-        "Lem: There's an airboat at the jetty. It's loud, but it floats on nearly nothing. Like me."
+        "Lem: The airboat at the jetty is loud, but it floats on nearly nothing. Like me."
       ] },
     { "goal": "enter", "car": "reed", "text": "Get into the airboat at the jetty." },
     { "goal": "collect", "car": "reed", "at": [[-245.0, 600.0], [-262.0, 593.0], [-240.0, 612.0]], "radius": 7.0,

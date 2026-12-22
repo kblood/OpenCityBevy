@@ -99,7 +99,9 @@ impl World {
         self.s.chosen = matches!(goal.what, What::Choice { .. }).then_some(self.way.0);
         self.s.height = goal.level.map_or(0.0, |[low, high]| (low + high) / 2.0);
         self.s.looking = matches!(goal.what, What::Look { .. });
-        self.s.alarm = self.way.1 && !goal.secret && !goal.watchers.is_empty();
+        // The guards of a hideout raise the alarm too.
+        let guarded = self.run.mission.hideout.is_some() && !self.run.mission.truce && !matches!(goal.what, What::Shadow { .. });
+        self.s.alarm = self.way.1 && !goal.secret && (guarded || !goal.watchers.is_empty());
         match &goal.what {
             What::Lead { who, .. } => {
                 who.iter().for_each(|id| self.s.people.get_mut(id).unwrap().at = spot);
