@@ -568,15 +568,19 @@ pub(crate) fn move_all(
         copy.grip = grip * handling.map_or(1.0, |h| h.grip);
         copy.worn = handling.map_or(Worn::default(), |h| Worn { power: h.power, top: h.top, pull: -h.pull, drag: h.drag });
         let mut motion = *motion;
+        let mut ridden = bike.map(|b| b.clone());
         if let Some((change, spin)) = shoved.get(&entity) {
             copy.shove(*change, *spin);
+            if let Some(bike) = &mut ridden {
+                bike.lift(change.y.max(0.0));
+            }
             motion = Motion::Free;
         }
         sim.autos.push(Auto {
             entity,
             model: built.model,
             car: copy,
-            bike: bike.map(|b| b.clone()),
+            bike: ridden,
             pedals: car::Pedals { drive: if runs { pedals.drive } else { 0.0 }, steer: -pedals.steer, handbrake: pedals.handbrake },
             motion,
             driven: alive || vehicle.seats[0].is_none() && owner.0 != CORE,

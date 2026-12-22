@@ -128,6 +128,7 @@ pub const SOUNDS: &[Sound] = &[
     lasting("swim", Made(synth::swim), Effects, 1, 0.3, 2.0, 25.0),
     lasting("underwater", Made(synth::underwater), Effects, 3, 0.4, 0.0, 0.0),
     lasting("breath_tank", Made(synth::breath_tank), Effects, 3, 0.35, 0.0, 0.0),
+    once("tin_cricket", Made(synth::tin_cricket), Effects, 2, 0.4, 0.03, 3.0, 40.0),
     once("treasure", Made(synth::treasure), Effects, 4, 0.6, 0.0, 0.0, 0.0),
     once("blast", Made(synth::blast), Effects, 4, 1.0, 0.03, 15.0, 450.0).carries(90.0, 1000.0),
     lasting("fire", Made(synth::fire), Effects, 1, 0.55, 3.0, 45.0),

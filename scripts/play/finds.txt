@@ -1,0 +1,136 @@
+# Reasons to explore: Odile and her crickets on land, on a deck, up the stairs, on a roof and in the harbour, a stunt jump, a time trial
+# on land, the rings on the water and in the air, and the statistics.
+#   node scripts/smoke.mjs --play scripts/play/finds.txt --out test-results/finds
+wait 2
+tap backspace 3
+guard
+hour 14
+weather clear
+
+# ---- Odile on the quay, first her story, then a hint
+place 605.5 190 90
+wait 2
+shot 01-odile-and-her-cart
+walk 607.4 190
+reads 5 talk to odile
+tap e
+reads 5 you heard one
+shot 02-story
+wait 26
+tap e
+reads 6 metres
+shot 03-hint
+
+# ---- crickets on land
+place -561.5 44 180
+turn 180 0.2
+wait 2
+shot 04-glint-in-a-yard
+walk -561.5 40.6
+reads 5 take the tin cricket
+shot 05-cricket
+tap e
+reads 5 tin cricket 1 of 40
+shot 06-first
+put 88 9.1 111 0
+walk 88 112.4
+reads 5 take the tin cricket
+tap e
+reads 5 tin cricket 2 of 40
+put 53.5 13.4 361 0
+walk 53.5 363.4
+reads 5 take the tin cricket
+shot 07-on-the-deck
+tap e
+reads 5 tin cricket 3 of 40
+put 203.5 107.4 315.5 0
+walk 203.5 318.2
+reads 5 take the tin cricket
+shot 08-on-a-tower
+tap e
+reads 5 tin cricket 4 of 40
+
+# ---- one on the harbour's bed
+place 632 232 0
+wait 1
+swim 632 -6.2 235 0.8
+hold c 1
+reads 4 take the tin cricket
+shot 09-in-the-harbour
+tap e
+reads 5 tin cricket 5 of 40
+hold space 5
+
+# ---- a stunt jump: Long Weeds
+place 153 60 0
+steal parked
+wait 1
+park -495 570 90
+wait 1
+shot 10-ramp-ahead
+hold w 3
+reads 1 ramp: long weeds
+hold w 1.2
+shot 11-in-the-air
+hold w 0.6
+shot 12-in-the-air
+hold w 0.8
+reads 6 clean jump
+shot 13-paid
+hold space 2
+state
+
+# ---- the ramps at night, one of them on a car park
+park -640 -522 90
+hour 23
+wait 2
+shot 14-ramp-at-night
+hour 14
+
+# ---- a time trial on land: the start, one gate, and off the course
+park -640 -426 0
+wait 1
+shot 15-trial-ring
+reads 5 time trial: weeds and mud
+tap e
+reads 5 gates
+drive -700 -560 14 through
+shot 16-trial-under-way
+out
+wait 2
+reads 14 time trial over
+shot 17-given-up
+
+# ---- the rings on the water and in the air
+place 626.4 55 0
+wait 1
+board skerry_speedboat 30
+park 672 76 0
+wait 1
+reads 5 time trial: harbour slalom
+shot 18-harbour-slalom
+sail 672 86 6
+air kestrel_heli 660 26 -40 -90 5
+wait 1
+shot 19-roof-line
+air off
+place 605.5 190 90
+wait 1
+
+# ---- the map, and the statistics in the pause menu
+tap m
+wait 1
+shot 20-map
+tap m
+wait 0.5
+tap escape
+wait 0.5
+tap down 4
+tap enter
+wait 0.5
+shot 21-statistics
+tap down 8
+shot 22-statistics-below
+tap escape 2
+wait 0.5
+state

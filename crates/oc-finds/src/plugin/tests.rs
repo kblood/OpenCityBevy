@@ -1,0 +1,292 @@
+//! The plugin in a small app without a renderer: an empty land with the ramps, and a stand-in for core that makes people and cars.
+
+use super::*;
+use crate::{
+    crickets::{self, CRICKETS, ODILE, ODILE_AT},
+    jumps::SLOW,
+    ramps::{self, RAMPS},
+    trials::COURSES,
+};
+use oc_city::{collide::World as Solids, export::City};
+use std::{path::PathBuf, sync::Arc};
+
+type Asked<'w, 's> = (MessageReader<'w, 's, MakePerson>, MessageReader<'w, 's, MakeCar>);
+fn make((mut people, mut cars): Asked, mut commands: Commands) {
+    for m in people.read() {
+        commands.entity(m.entity).insert((Body { at: m.at, yaw: m.yaw, ..default() }, Act::Move, Walk::default()));
+    }
+    for m in cars.read() {
+        commands.entity(m.entity).insert(car(&m.model, m.at, m.yaw));
+    }
+}
+fn car(model: &str, at: Vec3, yaw: f32) -> impl Bundle + use<> {
+    let half = Vec3::new(1.0, 0.75, 2.0);
+    (Body { at, yaw, half, ..default() }, Vehicle { model: model.into(), shape: 1.0, ..default() })
+}
+
+#[derive(Resource, Default)]
+struct Heard {
+    notes: Vec<String>,
+    says: Vec<Say>,
+    pays: Vec<i64>,
+    sounds: Vec<String>,
+    launches: Vec<f32>,
+    released: Vec<Entity>,
+}
+type Ears<'w, 's> = (
+    MessageReader<'w, 's, Notice>,
+    MessageReader<'w, 's, Say>,
+    MessageReader<'w, 's, Pay>,
+    MessageReader<'w, 's, PlaySound>,
+    MessageReader<'w, 's, Launch>,
+    MessageReader<'w, 's, Release>,
+);
+fn hear((mut n, mut s, mut p, mut o, mut l, mut r): Ears, mut heard: ResMut<Heard>) {
+    heard.notes.extend(n.read().map(|n| n.text.clone()));
+    heard.says.extend(s.read().cloned());
+    heard.pays.extend(p.read().map(|p| p.amount));
+    heard.sounds.extend(o.read().map(|o| o.name.clone()));
+    heard.launches.extend(l.read().map(|l| l.up));
+    heard.released.extend(r.read().map(|r| r.entity));
+}
+
+fn app(at: Vec3) -> (App, Entity) {
+    let mut app = App::new();
+    let city = City { tiles: Vec::new(), parking: Vec::new(), spawn: [0.0; 3], spawn_yaw: 0.0 };
+    let solids = Solids::from_boxes(ramps::solids().collect());
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<Clock>()
+        .init_resource::<Pressed>()
+        .init_resource::<Prompt>()
+        .init_resource::<Blips>()
+        .init_resource::<SaveParts>()
+        .init_resource::<Heard>()
+        .insert_resource(Town { city: Arc::new(city), solids: Arc::new(solids), folder: PathBuf::new() })
+        .add_message::<MakePerson>()
+        .add_message::<MakeCar>()
+        .add_message::<Release>()
+        .add_message::<GotIn>()
+        .add_message::<Pay>()
+        .add_message::<Notice>()
+        .add_message::<Say>()
+        .add_message::<PlaySound>()
+        .add_message::<Crash>()
+        .add_message::<Crime>()
+        .add_message::<Setback>()
+        .add_message::<Saving>()
+        .add_message::<Restored>()
+        .configure_sets(Update, (Phase::Input, Phase::Think, Phase::Move, Phase::Contact, Phase::React, Phase::Show).chain())
+        .add_plugins(FindsPlugin)
+        .add_systems(Update, make.after(Phase::Think).before(Phase::Move))
+        .add_systems(PostUpdate, hear);
+    let me = app.world_mut().spawn((Player, Body { at, ..default() })).id();
+    run(&mut app, 0.1);
+    (app, me)
+}
+
+const DT: f32 = 1.0 / 30.0;
+fn run(app: &mut App, seconds: f32) {
+    for _ in 0..(seconds / DT).ceil() as usize {
+        let mut clock = app.world_mut().resource_mut::<Clock>();
+        clock.dt = DT;
+        clock.seconds += f64::from(DT);
+        *app.world_mut().resource_mut::<Prompt>() = Prompt::default();
+        app.update();
+        app.world_mut().resource_mut::<Pressed>().just.clear();
+    }
+}
+fn tap(app: &mut App) {
+    app.world_mut().resource_mut::<Pressed>().just.push(Action::Interact);
+    run(app, 0.01);
+}
+fn put(app: &mut App, e: Entity, at: Vec3) {
+    app.world_mut().get_mut::<Body>(e).unwrap().at = at;
+}
+fn get<R: Resource>(app: &App) -> &R {
+    app.world().resource::<R>()
+}
+fn prompt(app: &App) -> &str {
+    &get::<Prompt>(app).text
+}
+fn noted(app: &App, what: &str) -> usize {
+    get::<Heard>(app).notes.iter().filter(|n| n.contains(what)).count()
+}
+/// The player at the wheel of a new car.
+fn seat(app: &mut App, me: Entity, at: Vec3, yaw: f32) -> Entity {
+    let car = app.world_mut().spawn(car("mote_hatch", at, yaw)).id();
+    app.world_mut().get_mut::<Vehicle>(car).unwrap().seats[0] = Some(me);
+    app.world_mut().entity_mut(me).insert(Seated { car, seat: 0 });
+    put(app, me, at);
+    car
+}
+
+#[test]
+fn a_cricket_is_heard_seen_and_taken_and_the_tenth_pays() {
+    let (mut app, me) = app(CRICKETS[0].at + Vec3::new(1.0, 0.0, 0.5));
+    assert_eq!(get::<Scene>(&app).crickets, [0]);
+    assert!(prompt(&app).contains("TAKE THE TIN CRICKET"), "{}", prompt(&app));
+    assert_eq!(get::<Heard>(&app).sounds, ["tin_cricket"]);
+    tap(&mut app);
+    assert!(get::<Book>(&app).has(0) && noted(&app, "TIN CRICKET 1 OF 40") == 1);
+    assert_eq!(get::<Heard>(&app).says[0].text, CRICKETS[0].line);
+    run(&mut app, 1.0);
+    assert!(prompt(&app).is_empty() && get::<Scene>(&app).crickets.is_empty() && get::<Heard>(&app).pays.is_empty());
+    let marks = |app: &App| get::<Blips>(app).0.keys().filter(|k| k.starts_with("finds.cricket")).count();
+    assert_eq!(marks(&app), 0);
+
+    // The tenth, under water: the hand reaches from the chest.
+    app.world_mut().resource_mut::<Book>().found = 0x1ff;
+    app.world_mut().resource_mut::<Facts>().swims = true;
+    put(&mut app, me, CRICKETS[24].at - Vec3::Y * 0.2);
+    run(&mut app, 0.6);
+    tap(&mut app);
+    assert_eq!(get::<Heard>(&app).pays, [1_500]);
+    run(&mut app, 0.6);
+    let near = marks(&app);
+    assert!((1..30).contains(&near), "{near}");
+}
+
+#[test]
+fn odile_tells_her_story_gives_hints_and_a_car_in_the_end() {
+    let (mut app, me) = app(ODILE_AT.0 - Vec3::X * 1.5);
+    run(&mut app, 0.1);
+    assert!(prompt(&app).contains("TALK TO ODILE"), "{}", prompt(&app));
+    assert!(get::<Blips>(&app).0.contains_key("finds.odile0"));
+    tap(&mut app);
+    run(&mut app, 0.1);
+    let odile = get::<Now>(&app).odile.unwrap();
+    assert_eq!(app.world().get::<Act>(odile), Some(&Act::Talk));
+    assert!(get::<Book>(&app).met && prompt(&app).is_empty());
+    assert!(get::<Heard>(&app).says.len() == 5 && get::<Heard>(&app).says.iter().all(|s| s.who == ODILE));
+    run(&mut app, 35.0);
+    assert_eq!(app.world().get::<Act>(odile), Some(&Act::Move));
+    tap(&mut app);
+    assert!(get::<Heard>(&app).says.len() == 7 && get::<Heard>(&app).says[6].text.contains(" metres "));
+
+    // With all forty the car is there when one comes back, not under one's nose.
+    app.world_mut().resource_mut::<Book>().found = (1 << crickets::COUNT) - 1;
+    run(&mut app, 1.0);
+    assert!(get::<Now>(&app).car.is_none());
+    put(&mut app, me, ODILE_AT.0 - Vec3::X * 100.0);
+    run(&mut app, 1.0);
+    let car = get::<Now>(&app).car.expect("her car");
+    assert_eq!(app.world().get::<Vehicle>(car).unwrap().model, crickets::CAR);
+    app.world_mut().write_message(GotIn { who: me, car, seat: 0, pulled_out: None });
+    run(&mut app, 1.0);
+    assert!(get::<Book>(&app).car && get::<Heard>(&app).released == [car] && get::<Now>(&app).car.is_none());
+    assert!(app.world().get_entity(car).is_ok(), "it is the player's now");
+}
+
+#[test]
+fn a_jump_is_thrown_shown_slowly_and_paid() {
+    let (k, speed) = (2, 20.0);
+    let r = &RAMPS[k];
+    let start = r.place(-r.length() - 30.0, 0.0);
+    let (mut app, me) = app(Vec3::new(start.x, 0.0, start.y));
+    let car = seat(&mut app, me, Vec3::new(start.x, 0.0, start.y), r.yaw());
+    run(&mut app, 0.1);
+    assert!(prompt(&app).starts_with("RAMP: ALDER HOP · $250"), "{}", prompt(&app));
+    let (mut along, mut y, mut up, mut slow) = (-r.length() - 30.0, 0.0f32, None, 0);
+    for _ in 0..(5.0 / DT) as u32 {
+        along += speed * DT;
+        let ground = if (-r.length()..0.0).contains(&along) { r.level(along) } else { 0.0 };
+        if let Some(up) = &mut up {
+            *up -= 13.7 * DT;
+            y = (y + *up * DT).max(ground);
+        } else {
+            y = ground;
+        }
+        let (p, v) = (r.place(along, 0.0), r.ahead() * speed);
+        let mut body = app.world_mut().get_mut::<Body>(car).unwrap();
+        (body.at, body.velocity) = (Vec3::new(p.x, y, p.y), Vec3::new(v.x, 0.0, v.y));
+        put(&mut app, me, Vec3::new(p.x, y, p.y));
+        run(&mut app, DT / 2.0);
+        up = up.or(get::<Heard>(&app).launches.first().copied());
+        if get::<Pace>(&app).0 == SLOW {
+            assert!(get::<Beside>(&app).0.is_some_and(|b| b.0 == car));
+            slow += 1;
+        }
+    }
+    assert_eq!(get::<Heard>(&app).launches.len(), 1);
+    assert!((10..25).contains(&slow), "{slow} frames of slow motion");
+    assert!(*get::<Pace>(&app) == Pace(1.0) && *get::<Beside>(&app) == Beside(None));
+    assert_eq!(get::<Heard>(&app).pays, [r.pays]);
+    assert!(noted(&app, "CLEAN JUMP · ALDER HOP") == 1 && noted(&app, "STUNT JUMP 1 OF 15") == 1);
+}
+
+#[test]
+fn a_trial_is_started_driven_paid_and_given_up() {
+    let c = &COURSES[0];
+    let (mut app, me) = app(c.start());
+    let car = seat(&mut app, me, c.start(), 0.0);
+    run(&mut app, 0.1);
+    assert!(prompt(&app).starts_with("E  TIME TRIAL: THE GRID LINE · BRONZE"), "{}", prompt(&app));
+    tap(&mut app);
+    run(&mut app, 0.1);
+    assert!(prompt(&app).starts_with("GATE 1 OF 13 · 0:00 · GOLD"), "{}", prompt(&app));
+    assert_eq!(get::<Scene>(&app).gates.len(), 2);
+    let mark = |app: &App| get::<Blips>(app).0.get("finds.gate").map(|b| (b.at, b.icon));
+    assert_eq!(mark(&app), Some((c.gate(1), BlipIcon::Goal)));
+    for i in 1..c.gates.len() {
+        put(&mut app, car, c.gate(i));
+        run(&mut app, 0.01);
+    }
+    assert_eq!(get::<Heard>(&app).pays, [1_100]);
+    assert!(noted(&app, "GOLD · THE GRID LINE") == 1 && get::<Now>(&app).run.is_none() && mark(&app).is_none());
+
+    put(&mut app, car, c.start());
+    run(&mut app, 0.1);
+    tap(&mut app);
+    assert!(get::<Now>(&app).run.is_some());
+    app.world_mut().entity_mut(me).remove::<Seated>();
+    run(&mut app, 0.1);
+    assert!(noted(&app, "TIME TRIAL OVER") == 1 && get::<Scene>(&app).gates.is_empty() && mark(&app).is_none());
+}
+
+#[test]
+fn what_one_does_is_counted_saved_and_shown() {
+    let from = Vec3::new(30.0, 0.0, 30.0);
+    let (mut app, me) = app(from);
+    app.world_mut().write_message(Saving);
+    run(&mut app, 0.01);
+    assert!(get::<SaveParts>(&app).0.is_empty(), "nothing done, nothing written");
+
+    for i in 1..=100 {
+        put(&mut app, me, from + Vec3::X * 0.1 * i as f32);
+        run(&mut app, 0.01);
+    }
+    // A bed or a lift is no walk.
+    put(&mut app, me, from);
+    run(&mut app, 0.01);
+    let crime = |by| Crime { kind: CrimeKind::CarTheft, by, victim: None, at: from };
+    let other = app.world_mut().spawn_empty().id();
+    for by in [me, me, other] {
+        app.world_mut().write_message(crime(by));
+        run(&mut app, 0.5);
+    }
+    run(&mut app, 11.0);
+    app.world_mut().write_message(crime(me));
+    for (amount, arrested) in [(500, true), (-200, false)] {
+        app.world_mut().write_message(Pay { amount, why: String::new() });
+        app.world_mut().write_message(Setback { arrested });
+    }
+    app.world_mut().write_message(Saving);
+    run(&mut app, 0.1);
+    let t = get::<Book>(&app).tally;
+    assert!((t.foot - 10.0).abs() < 0.05, "{} m", t.foot);
+    assert_eq!((t.crimes, t.arrests, t.hospital, t.earned), (2, 1, 1, 500));
+
+    app.world_mut().resource_mut::<Pressed>().focus = Focus::Paused;
+    run(&mut app, 0.1);
+    let row = |app: &App, what: &str| get::<Page>(app).0.iter().find(|r| r.0 == what).map(|r| r.1.clone());
+    assert_eq!(row(&app, "On foot").as_deref(), Some("10 m"));
+
+    *app.world_mut().resource_mut::<Book>() = Book::default();
+    app.world_mut().write_message(Restored);
+    run(&mut app, 0.1);
+    assert_eq!((get::<Book>(&app).tally.crimes, get::<Book>(&app).tally.foot), (2, 10.0));
+    app.world_mut().resource_mut::<SaveParts>().0.clear();
+    app.world_mut().write_message(Restored);
+    run(&mut app, 0.1);
+    assert_eq!(*get::<Book>(&app), Book::default());
+}

@@ -18,6 +18,8 @@ pub enum Page {
     Settings,
     Controls,
     Map,
+    /// What the player has done so far: `Pages::records`.
+    Stats,
 }
 
 /// A saved game as the lists show it.
@@ -82,6 +84,9 @@ enum Item {
     Settings,
     Controls,
     ToTitle,
+    Stats,
+    /// One line of the statistics page.
+    Record(usize),
     Set(Set),
     Bind(usize),
     Defaults,
@@ -172,12 +177,21 @@ pub struct Pages {
     column: usize,
     pub capture: Option<Capture>,
     pub map: MapView,
+    /// The statistics page: what, and how much.
+    pub records: Vec<(String, String)>,
     /// One line about what just happened, until the next press.
     note: String,
 }
 impl Default for Pages {
     fn default() -> Pages {
-        Pages { stack: Vec::new(), column: 0, capture: None, map: MapView { centre: Vec2::ZERO, scale: 0.5 }, note: String::new() }
+        Pages {
+            stack: Vec::new(),
+            column: 0,
+            capture: None,
+            map: MapView { centre: Vec2::ZERO, scale: 0.5 },
+            records: Vec::new(),
+            note: String::new(),
+        }
     }
 }
 
@@ -198,13 +212,24 @@ impl Pages {
     fn items(&self, page: Page, desk: &Desk) -> Vec<Item> {
         match page {
             Page::Title => vec![Item::Continue, Item::NewGame, Item::Load, Item::Settings, Item::Controls, Item::Quit],
-            Page::Pause => vec![Item::Resume, Item::Map, Item::Save, Item::Load, Item::Settings, Item::Controls, Item::ToTitle, Item::Quit],
+            Page::Pause => vec![
+                Item::Resume,
+                Item::Map,
+                Item::Save,
+                Item::Load,
+                Item::Stats,
+                Item::Settings,
+                Item::Controls,
+                Item::ToTitle,
+                Item::Quit,
+            ],
             Page::Load => (0..desk.saves.len()).map(Item::Slot).chain([Item::Back]).collect(),
             Page::Settings => SETS.iter().map(|s| Item::Set(*s)).chain([Item::Defaults, Item::Back]).collect(),
             Page::Controls => {
                 (0..DOINGS.len()).filter(|i| on_page(&DOINGS[*i])).map(Item::Bind).chain([Item::Defaults, Item::Back]).collect()
             }
             Page::Map => Vec::new(),
+            Page::Stats => [Item::Back].into_iter().chain((0..self.records.len()).map(Item::Record)).collect(),
         }
     }
 
@@ -229,6 +254,11 @@ impl Pages {
             Item::Map => plain("Map"),
             Item::Save => Row { greyed: !desk.no_save.is_empty(), ..plain("Save game") },
             Item::Settings => plain("Settings"),
+            Item::Stats => plain("Statistics"),
+            Item::Record(i) => {
+                let (text, right) = self.records[i].clone();
+                Row { text, right, ..Default::default() }
+            }
             Item::Controls => plain("Controls"),
             Item::ToTitle => plain("Main menu"),
             Item::Defaults if page == Page::Settings => plain("All back to normal"),
@@ -290,10 +320,12 @@ impl Pages {
             Page::Settings => "Settings",
             Page::Controls => "Controls",
             Page::Map => "Map",
+            Page::Stats => "Statistics",
         };
         let hint = match page {
             Page::Controls => "Enter: change  Del: clear  Esc: back",
             Page::Settings => "Left, right: change  Esc: back",
+            Page::Stats => "Esc: back",
             _ => "",
         };
         Some(Sheet {
@@ -400,11 +432,13 @@ impl Pages {
                         }
                         Some(Do::Changed)
                     }
-                    Item::Load | Item::Settings | Item::Controls | Item::Map => {
+                    Item::Record(_) => None,
+                    Item::Load | Item::Settings | Item::Controls | Item::Map | Item::Stats => {
                         self.show(match item {
                             Item::Load => Page::Load,
                             Item::Settings => Page::Settings,
                             Item::Controls => Page::Controls,
+                            Item::Stats => Page::Stats,
                             _ => Page::Map,
                         });
                         None
@@ -903,12 +937,12 @@ impl MapShown {
         draw_arrow(c, side.x + 8, y, 0);
         c.text(side.x + 16, y - 3, "You", 1, WHITE);
         for (icon, name) in ICONS {
-            y += 13;
+            y += 12;
             if self.marks.iter().any(|m| m.icon == icon) || icon == Icon::Marker || icon == Icon::Pad && !city.pads.is_empty() {
                 draw_icon(c, side.x + 8, y, icon);
                 c.text(side.x + 16, y - 3, &cut(name, side.w - 18), 1, WHITE);
             } else {
-                y -= 13;
+                y -= 12;
             }
         }
     }

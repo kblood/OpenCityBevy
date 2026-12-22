@@ -51,6 +51,7 @@ impl Plugin for HudPlugin {
             .init_resource::<Loading>()
             .init_resource::<AtTitle>()
             .init_resource::<SaveBook>()
+            .init_resource::<Records>()
             .init_resource::<Suspicion>()
             .init_resource::<Bars>()
             .init_resource::<Curtain>()
@@ -63,7 +64,10 @@ impl Plugin for HudPlugin {
             .add_message::<NewGame>()
             .add_message::<LoadSlot>()
             .add_systems(Update, input.in_set(Phase::Input))
-            .add_systems(Update, (load_city.run_if(resource_exists::<Town>), listen, remember, show).chain().in_set(Phase::Show));
+            .add_systems(
+                Update,
+                (load_city.run_if(resource_exists::<Town>), listen, remember, take_records, show).chain().in_set(Phase::Show),
+            );
     }
 }
 
@@ -137,6 +141,13 @@ fn flat(v: Vec3) -> Vec2 {
 }
 
 // ---- input --------------------------------------------------------------------------------------------------------------
+
+/// The statistics page shows what was counted last.
+fn take_records(records: Res<Records>, mut hud: ResMut<Hud>) {
+    if records.is_changed() {
+        hud.pages.records.clone_from(&records.0);
+    }
+}
 
 /// Radians for one pixel of the mouse and one second of the stick at normal speed.
 const MOUSE: f32 = 0.0025;
@@ -762,6 +773,8 @@ fn marks(hud: &Hud, blips: Option<&Blips>) -> Vec<Mark> {
         BlipIcon::Enemy => Icon::Enemy,
         BlipIcon::Car => Icon::Car,
         BlipIcon::Air => Icon::Air,
+        BlipIcon::Find => Icon::Find,
+        BlipIcon::Sport => Icon::Sport,
     };
     let own = hud.gps.marker.map(|at| Mark { at, icon: Icon::Marker, far: true });
     let mut marks: Vec<Mark> =

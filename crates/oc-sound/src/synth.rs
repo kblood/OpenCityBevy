@@ -325,6 +325,14 @@ pub fn won() -> Vec<f32> {
 pub fn lost() -> Vec<f32> {
     notes(1.6, 3.0, &[(0.0, 440.0), (0.25, 349.0), (0.5, 262.0), (0.5, 131.0)])
 }
+/// A clockwork cricket of tin: two quick trills and the spring's last tick.
+pub fn tin_cricket() -> Vec<f32> {
+    notes(
+        0.62,
+        34.0,
+        &[(0.0, 3136.0), (0.045, 3322.0), (0.09, 3136.0), (0.135, 3322.0), (0.3, 3136.0), (0.345, 3322.0), (0.39, 3136.0), (0.47, 1568.0)],
+    )
+}
 /// A weapon with nothing in it.
 pub fn dry_fire() -> Vec<f32> {
     notes(0.06, 90.0, &[(0.0, 2100.0), (0.02, 900.0)])

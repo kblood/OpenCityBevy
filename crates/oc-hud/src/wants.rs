@@ -48,6 +48,10 @@ pub struct SaveBook {
 #[derive(Message, Clone, Debug)]
 pub struct LoadSlot(pub String);
 
+/// The lines of the statistics page, what and how much. Written by whoever counts (**finds**); empty until then.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Records(pub Vec<(String, String)>);
+
 /// Where the settings and key bindings are kept; `None` keeps them nowhere. **Core** may insert it before adding the plugin, for
 /// smokes. The default is the player's own configuration folder.
 #[derive(Resource, Clone, Debug)]
