@@ -187,7 +187,8 @@ fn out_of_a_plane_with_the_parachute() {
     assert!(app.world().get::<Jump>(me).is_none() && *app.world().get::<Motion>(me).unwrap() == Motion::Free);
     assert!(body(&app, me).at.y < 0.1 && heard(&app).harm == 0.0, "{:?} {}", body(&app, me), heard(&app).harm);
     // The plane came down somewhere, hard.
-    assert!(heard(&app).crash > 8.0 && app.world().get::<Aircraft>(car).is_none_or(|a| a.craft.at.y < 5.0));
+    let left = app.world().get::<Aircraft>(car).map_or(0.0, |a| a.craft.at.y);
+    assert!(heard(&app).crash > 8.0 && left < 5.0, "{} {left}", heard(&app).crash);
 }
 
 #[test]

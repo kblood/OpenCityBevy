@@ -285,13 +285,14 @@ impl Craft {
         let over = self.velocity;
         let (dip, roll) = self.attitude();
         let mut lean = Vec2::new(s.nose * LEAN.x, -s.bank * LEAN.y);
+        let rolling = (along / 14.0).clamp(0.0, 1.0);
         if s.nose.abs() < 0.05 {
             lean.x -= (over.dot(nose) * 0.045).clamp(-0.17, 0.17);
         }
         if s.bank.abs() < 0.05 {
-            lean.y += (over.dot(left) * 0.05).clamp(-0.2, 0.2);
+            // At speed the tail keeps it straight; leaning against the wind would only turn it round.
+            lean.y += (over.dot(left) * 0.05).clamp(-0.2, 0.2) * (1.0 - rolling);
         }
-        let rolling = (along / 14.0).clamp(0.0, 1.0);
         let turn = -GRAVITY * roll.clamp(-1.0, 1.0).tan() / along.max(8.0) * rolling + aside / along.abs().max(12.0) * 1.5 * rolling;
         let want = Vec3::new(
             ((lean.x - dip) * 3.4).clamp(-1.3, 1.3),

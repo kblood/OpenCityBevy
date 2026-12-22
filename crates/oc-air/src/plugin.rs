@@ -462,7 +462,7 @@ fn fly(
                 a.hands.steer(*sticks, &a.craft, spec, STEP)
             } else if pilot.is_none() && !a.craft.touching {
                 // Nobody at the sticks: it leans over and goes down.
-                Controls { lift: -1.0, bank: 0.3, ..default() }
+                Controls { lift: -1.0, nose: 0.4, bank: 0.5, ..default() }
             } else {
                 Controls::default()
             };

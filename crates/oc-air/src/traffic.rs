@@ -152,6 +152,9 @@ impl Flight {
         let top = if upright { 0.0 } else { goal.speed.max(self.way[self.next - 1].speed) };
         let most = (goal.speed * goal.speed + 2.0 * hard * 0.7 * left).sqrt();
         let want = if upright { 0.0 } else { top.max(3.0).min(most).max(if goal.stay > 0.0 { (left * 0.8).min(1.2) } else { 0.0 }) };
+        // Close to where it stops it turns first, or it would circle the place for ever.
+        let astray = turn_between(self.yaw, (to - here).x.atan2((to - here).y));
+        let want = if goal.stay > 0.0 && left < 12.0 && left > 0.4 { want * astray.cos().max(0.15) } else { want };
         self.speed += (want - self.speed).clamp(-hard * dt, hard * 0.8 * dt);
 
         // Course: towards a place on the leg's line some way ahead, never turning tighter than it could.

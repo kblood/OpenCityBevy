@@ -130,7 +130,7 @@ fn airfield(out: &mut Vec<Brick>) {
         Brick::flat(-722.0, -14.5, [30.0, 20.0], -0.01, 0x55585a, Look::Asphalt),
         Brick::flat(x, 0.0, [r.x * 2.0, r.y * 2.0], 0.0, 0x45484a, Look::Asphalt),
         Brick::flat(TAXI_X, 0.0, [9.0, 360.0], 0.0, 0x505355, Look::Asphalt),
-        Brick::flat(-829.0, 0.0, [68.0, 170.0], 0.0, APRON, Look::Concrete),
+        Brick::flat(-827.5, 0.0, [71.0, 170.0], 0.0, APRON, Look::Concrete),
     ]);
     for z in [-175.5, 0.0, 175.5] {
         out.push(Brick::flat(-881.2, z, [17.6, 9.0], 0.0, 0x505355, Look::Asphalt));
@@ -144,9 +144,10 @@ fn airfield(out: &mut Vec<Brick>) {
             out.push(Brick::flat(x - 7.5 + i as f32 * 3.0, end * 188.0, [1.4, 16.0], 0.03, WHITE, Look::Plain));
         }
         out.push(Brick::flat(x + end * 9.6, 0.0, [0.25, 400.0], 0.03, WHITE, Look::Plain));
-        // The lights at the ends are red, along the sides warm.
+        // The lights at the ends are red and level with the ground, along the sides warm.
         for i in 0..5 {
-            out.push(Brick::on(x - 8.0 + i as f32 * 4.0, 0.0, end * 201.0, [0.25, 0.22, 0.25], 0xff5a3c).code(LAMP));
+            let lamp = Brick::on(x - 8.0 + i as f32 * 4.0, 0.0, end * 201.0, [0.4, 0.04, 0.4], 0xff5a3c).code(LAMP);
+            out.push(Brick { solid: false, ..lamp });
         }
         for i in 0..11 {
             let z = i as f32 * 40.0 - 200.0;
@@ -248,7 +249,8 @@ pub struct Pad {
 pub const PADS: [Pad; 7] = [
     Pad { name: "BAY HELIPAD", at: Vec3::new(585.0, 0.0, -60.0), whose: Whose::Public },
     Pad { name: "HOSPITAL HELIPAD", at: Vec3::new(62.0, 9.06, 109.0), whose: Whose::Hospital },
-    Pad { name: "POLICE HELIPAD", at: Vec3::new(227.0, 9.06, 110.0), whose: Whose::Police },
+    // On the station, beside the pad of the helicopter that chases people.
+    Pad { name: "POLICE HELIPAD", at: Vec3::new(244.0, 11.46, 155.2), whose: Whose::Police },
     Pad { name: "ROOFTOP PAD", at: Vec3::new(414.0, 13.36, 213.0), whose: Whose::Public },
     Pad { name: "ROOFTOP PAD", at: Vec3::new(114.0, 13.36, 420.0), whose: Whose::Public },
     Pad { name: "ROOFTOP PAD", at: Vec3::new(-450.0, 11.46, -327.0), whose: Whose::Public },
@@ -296,10 +298,10 @@ pub const STAIRS: [Stairs; 2] = [
         whose: Whose::Hospital,
     },
     Stairs {
-        foot: Vec3::new(245.0, 0.0, 107.0),
-        foot_yaw: FRAC_PI_2,
-        head: Vec3::new(220.5, 9.06, 105.5),
-        head_yaw: 1.0,
+        foot: Vec3::new(236.0, 0.0, 140.5),
+        foot_yaw: PI,
+        head: Vec3::new(207.0, 11.46, 155.2),
+        head_yaw: FRAC_PI_2,
         whose: Whose::Police,
     },
 ];
@@ -396,7 +398,7 @@ pub const SPOTS: [Spot; 8] = [
     spot("swift_stunt", [-782.0, 0.0, 58.0], -FRAC_PI_2, Access::Locked, 0xd9a02c),
     spot("pelican_seaplane", [632.0, SEA, DOCK_Z + 3.6], FRAC_PI_2, Access::Watched, 0xe0ddd0),
     spot("osprey_heli", [62.0, 9.06, 109.0], PI, Access::Locked, 0xd8d6cc),
-    Spot { police: true, ..spot("osprey_heli", [227.0, 9.06, 110.0], 0.0, Access::Locked, 0x24303c) },
+    Spot { police: true, ..spot("osprey_heli", [244.0, 11.46, 155.2], PI, Access::Locked, 0x24303c) },
 ];
 
 // ---- for the world ------------------------------------------------------------------------------------------------------
@@ -479,7 +481,7 @@ mod tests {
         }
         // The fence stops whoever goes round, and the runway is free from end to end.
         assert!(world.sweep(Vec3::new(-735.0, 1.0, 60.0), Vec3::NEG_X, 20.0, 0.3) < 6.0);
-        let free = world.sweep(Vec3::new(RUNWAY_X, 6.6, -230.0), Vec3::Z, 460.0, 6.0);
+        let free = world.sweep(Vec3::new(RUNWAY_X, 6.3, -230.0), Vec3::Z, 460.0, 6.0);
         assert!(free >= 460.0, "{free}");
     }
 
