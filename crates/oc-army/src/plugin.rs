@@ -254,8 +254,8 @@ impl Army {
         self.folk.iter().filter(move |f| f.who != me && Some(f.who) != player && !f.dead && f.car.is_none()).map(|f| flat(f.at))
     }
     /// Whether `me` may fire from `a` at `b`: nobody else in the line, and nobody who has hold of the target.
-    fn free_line(&self, me: Entity, a: Vec2, b: Vec2, wide: f32) -> bool {
-        guns::clear_of(a, b, self.others(me), wide) && self.others(me).all(|o| o.distance(b) > guns::HOLD)
+    fn free_line(&self, me: Entity, a: Vec2, b: Vec2, wide: f32, cone: f32) -> bool {
+        guns::clear_of(a, b, self.others(me), wide, cone) && self.others(me).all(|o| o.distance(b) > guns::HOLD)
     }
     /// What a round can hit, but for the vehicle that fires it.
     fn targets(&self, me: Entity) -> Vec<guns::Mark<Entity>> {
@@ -288,6 +288,10 @@ struct Ride {
     /// The crew is, or should be, out on foot; when that last changed.
     out: bool,
     since: f64,
+    /// How far the player was when the crew got out.
+    left_at: f32,
+    /// Since when it does not steer after a hard knock.
+    knocked: Option<f64>,
     /// It stands in a roadblock.
     stands: bool,
     goal: Vec2,
@@ -492,6 +496,8 @@ fn make_ride(
         goal: at,
         planned_at: 0.0,
         noise_at: 0.0,
+        left_at: 0.0,
+        knocked: None,
         push_until: 0.0,
         pushed_at: 0.0,
         sees: false,

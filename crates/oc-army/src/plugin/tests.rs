@@ -17,7 +17,7 @@ fn stand_in(
     mut news: ParamSet<(MessageReader<MakePerson>, MessageReader<MakeCar>, MessageReader<GetIn>, MessageReader<GetOut>)>,
     (mut release, mut shoves): (MessageReader<Release>, MessageReader<Shove>),
     mut cars: Query<(&mut Body, &mut Vehicle, &Pedals, &Motion), Without<Person>>,
-    mut people: Query<(Entity, &mut Body, &Walk, Option<&Seated>, Has<Dead>), With<Person>>,
+    mut people: Query<(Entity, &mut Body, &Walk, Option<&Seated>, Has<Dead>, &Person)>,
 ) {
     clock.dt = 0.05;
     clock.seconds += 0.05;
@@ -59,7 +59,7 @@ fn stand_in(
         }
     }
     for m in news.p3().read().copied().collect::<Vec<_>>() {
-        let Ok((_, mut body, _, Some(seated), _)) = people.get_mut(m.who) else { continue };
+        let Ok((_, mut body, _, Some(seated), ..)) = people.get_mut(m.who) else { continue };
         let Ok((car, mut vehicle, ..)) = cars.get_mut(seated.car) else { continue };
         vehicle.seats[seated.seat as usize] = None;
         let side = if seated.seat.is_multiple_of(2) { -1.9 } else { 1.9 };
@@ -71,8 +71,10 @@ fn stand_in(
         // The tyres stop it again at once.
         cars.get_mut(m.car).unwrap().0.at += m.change * 0.1;
     }
+    let player = people.iter().find(|p| p.5.role == Role::Player).map_or(Vec3::ZERO, |p| p.1.at);
     for (mut body, _, pedals, motion) in &mut cars {
-        if *motion == Motion::Free {
+        // As in core, one far away stays as it is.
+        if *motion == Motion::Free && body.at.distance(player) < 150.0 {
             let speed = flat(body.velocity).dot(crate::ahead(body.yaw)) + pedals.drive * 6.0 * dt;
             body.yaw += pedals.steer * speed * dt / 6.0;
             let v = crate::ahead(body.yaw) * if pedals.handbrake { 0.0 } else { speed };
@@ -81,7 +83,7 @@ fn stand_in(
             body.at += step;
         }
     }
-    for (_, mut body, walk, seated, dead) in &mut people {
+    for (_, mut body, walk, seated, dead, _) in &mut people {
         if seated.is_some() || dead {
             continue;
         }
@@ -226,6 +228,22 @@ fn a_truck_pushes_its_way_through_a_jam_and_never_drives_through_metal() {
     }
     let moved = left.iter().filter(|(e, was)| place(&g, *e).at.distance(*was) > 0.5).count();
     assert!(here < 50.0 && (1..left.len()).contains(&moved), "came to {here} m, pushed {moved}");
+}
+
+#[test]
+fn a_truck_knocked_far_away_drives_on() {
+    let mut g = Game::new(STREET, 5);
+    g.wanted(5, true);
+    while g.all::<Ride>().is_empty() {
+        g.run(0.25);
+    }
+    let truck = g.all::<Ride>()[0];
+    let was = g.app.world().get::<Body>(truck).unwrap().at;
+    assert!(was.distance(STREET) > 150.0);
+    g.app.world_mut().get_mut::<Body>(truck).unwrap().velocity = Vec3::X * 0.7;
+    g.app.world_mut().entity_mut(truck).insert(Motion::Free);
+    g.run(14.0);
+    assert!(g.app.world().get::<Body>(truck).unwrap().at.distance(was) > 10.0);
 }
 
 #[test]
