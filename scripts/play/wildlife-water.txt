@@ -8,7 +8,7 @@ guard
 cash 500
 hour 9
 # The camera from the ranger at the end of the south avenue.
-place -23 -628.6 180
+place -23 -629.2 180
 wait 2
 reads 6 borrow
 tap e
