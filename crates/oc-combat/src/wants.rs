@@ -52,6 +52,23 @@ pub struct Blackout {
     pub text: &'static str,
 }
 
+/// On everybody in a car whose gun is out of the window. Written here, and taken away again. `Act` is then `Aim`, `Fire` or `Reload`
+/// instead of `Sit`.
+/// - **Core**: while the player has it, do not swing the camera back behind the car.
+/// - **Figures**: lean out and hold the arm along `way`; without it the hands stay on the wheel.
+/// - **HUD**: `Held::aiming` shows the crosshair as on foot. Its bindings have aim and fire for the car already; `Reload`,
+///   `NextWeapon` and `LastWeapon` should count in a car too. Until then an empty gun is loaded by itself.
+///
+/// People in cars shoot when somebody sends the contract's `Attack` for them, as on foot. **Police, people and missions** decide that
+/// with `driveby::answer`, or core does it for them, as crates do not know each other.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct CarAim {
+    /// The gun, in the world.
+    pub from: Vec3,
+    /// Where it points, length 1.
+    pub way: Vec3,
+}
+
 /// The player is behind cover. Written here, `None` otherwise; core may bring the camera closer and to the side they look out of.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct InCover(pub Option<CoverView>);

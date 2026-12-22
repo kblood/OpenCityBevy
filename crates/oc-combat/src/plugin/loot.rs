@@ -160,7 +160,7 @@ pub fn save(
     let (Some(mut parts), Some(mut p)) = (parts, folk.iter_mut().find(|p| p.player)) else { return };
     if write {
         let weapons = p.fight.arms.all().iter().map(|c| (c.weapon.id.to_string(), c.rounds.loaded + c.rounds.spare)).collect();
-        let held = p.fight.arms.held().map(|c| c.weapon.id.to_string());
+        let held = p.fight.arms.held().map(|c| c.weapon.id).or(p.fight.stowed).map(String::from);
         // Nobody is saved dead.
         let health = if p.dead.is_some() { p.health.full } else { p.health.now };
         if let Ok(part) = serde_json::to_value(Saved { health, armour: p.health.armour, weapons, held }) {
