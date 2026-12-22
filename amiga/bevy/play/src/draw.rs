@@ -146,7 +146,7 @@ impl Picture {
         }
         city.movers.clear();
         city.movers.reserve(1024);
-        let tale = Tale::new(&settings, own, scenes.first());
+        let tale = Tale::new(&settings, own, scenes.first(), carded);
         #[cfg(target_os = "amigaos")]
         let stage =
             if carded { None } else { oc_minigl::stage::Stage::screen(w, h, 16, true).inspect_err(|e| oc_minigl::stage::step(e)).ok() };
@@ -234,6 +234,8 @@ pub fn draw(
     paint(&mut notes, &mut p.overlay);
     let painted = begin.elapsed();
     counted.close(Part::Paint);
+    #[cfg_attr(not(target_os = "amigaos"), allow(unused_mut))]
+    let (mut tiles, mut card_times) = ([0; 2], [0.0; 3]);
     match &mut p.canvas {
         Canvas::Indexed(soft) => {
             let look = &p.city.looks[night as usize];
@@ -249,6 +251,8 @@ pub fn draw(
             card.gl.keep = p.settings.out.is_some() && clock.seconds >= p.next;
             card.draw(&mut p.city, &sight, &p.front, &p.sines, &mut p.overlay);
             work.triangles = card.gl.sent[1];
+            tiles[1] = card.gl.fresh;
+            card_times = card.gl.spent.map(|d| d.as_secs_f32() * 1000.0);
             p.tale.library(card.gl.sent);
         }
     }
@@ -263,9 +267,8 @@ pub fn draw(
         p.stepping = false;
     } else if p.began.is_some() {
         let times = [rules, gathered, drawn - gathered - fill, fill, painted, laid].map(|d| d.as_secs_f32() * 1000.0);
-        let mut tiles = [0; 2];
         p.overlay.tiles(|_, _, _, new| tiles = [tiles[0] + 1, tiles[1] + new.is_some() as u32]);
-        p.tale.frame(Frame { times, work, movers: p.city.movers.len() as u32, tiles, covered: p.overlay.covered() });
+        p.tale.frame(Frame { times, work, movers: p.city.movers.len() as u32, tiles, covered: p.overlay.covered(), card_times });
     }
     let began = *p.began.get_or_insert_with(Instant::now);
     if clock.seconds >= p.next {

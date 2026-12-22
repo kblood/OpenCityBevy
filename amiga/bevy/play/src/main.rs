@@ -6,6 +6,9 @@
 //! 320x240 by the processor. `--low` is what it does without `--full`; Escape ends it. `--play` is for you instead of the bot.
 //! `--fps` is how many pictures make a second of the game: 30, on an Amiga 10.
 //!
+//! `--walks data/walks.bin` finds out where people can walk in the hideouts, writes that down and ends. Needed again when the
+//! city or a hideout changes; without the file the game finds it out while playing, which stops an Amiga for many seconds.
+//!
 //! It says how far it has come; with `--log`, and always on an Amiga, also in `steps.txt`.
 //!
 //! `--low` is the setting for slow machines, `--deep` draws 16 bits a pixel, `--steps` counts the instructions of those
@@ -20,13 +23,16 @@ mod lively;
 mod paint;
 mod progress;
 mod tell;
+mod walks;
 
 use bevy::prelude::*;
+use oc_air::plugin::Settles;
 use oc_economy::plugin::MostParked;
 use oc_hud::{plugin::HudNotes, wants::HudPicture};
 use oc_people::plugin::MostPeople;
 use oc_traffic::plugin::MostDriving;
-use opencity_bevy::{bot, faults, game, headless, start};
+use oc_water::plugin::Asleep;
+use opencity_bevy::{bot, core::Moves, faults, game, headless, start};
 use std::{path::PathBuf, process::ExitCode};
 
 fn main() -> ExitCode {
@@ -98,11 +104,26 @@ fn main() -> ExitCode {
     app.add_systems(First, card::hands);
     if low {
         app.insert_resource(MostDriving(10)).insert_resource(MostParked(30)).insert_resource(MostPeople(32.0));
+        // Everybody but the player moves in longer steps. Boats at their lines lie still until the player is close, and
+        // aircraft that stand sleep at once.
+        app.world_mut().resource_mut::<Moves>().sim.coarse = true;
+        app.insert_resource(Asleep { moored: 40.0, coarse: 40.0 }).insert_resource(Settles(0.15));
     }
     // This renderer has its own people, and nothing is to be heard.
     app.insert_resource(oc_figures::wants::Unseen).insert_resource(oc_sound::wants::Unheard);
-    // The game then notes down what to paint instead of keeping a picture of its own.
-    app.init_resource::<HudNotes>();
+    // The game then notes down what to paint instead of keeping a picture of its own. On low the map and the texts change
+    // only every quarter of a second, as each change is painted and sent to the 3D card.
+    let mut notes = HudNotes::default();
+    notes.pause = if low { 0.25 } else { 0.0 };
+    app.insert_resource(notes);
+    if let Some(to) = value("--walks") {
+        app.insert_resource(walks::Wanted(to.into())).add_systems(Last, walks::write);
+    } else {
+        match walks::read() {
+            Ok(known) => drop(app.insert_resource(known)),
+            Err(e) => progress.say(&format!("the ways in the hideouts will be found out in the game: {e}")),
+        }
+    }
     app.world_mut().resource_mut::<HudPicture>().size = UVec2::from(picture.size().map(|n| n as u32));
     app.insert_resource(lively::Lively::new(low));
     app.add_systems(PostUpdate, (lively::boxes, lively::effects));

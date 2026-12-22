@@ -2387,6 +2387,7 @@ name = "oc-amiga-play"
 version = "0.1.0"
 dependencies = [
  "bevy 0.1.0",
+ "oc-air",
  "oc-amiga-render",
  "oc-army",
  "oc-city",
@@ -2399,6 +2400,7 @@ dependencies = [
  "oc-people",
  "oc-sound",
  "oc-traffic",
+ "oc-water",
  "opencity-bevy",
  "png",
 ]

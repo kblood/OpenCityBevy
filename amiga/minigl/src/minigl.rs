@@ -12,7 +12,12 @@ use crate::stage::{
     step,
 };
 use oc_amiga_render::{gl::*, overlay::TILE};
-use std::{ffi::c_void, ptr::null_mut, slice};
+use std::{
+    ffi::c_void,
+    ptr::null_mut,
+    slice,
+    time::{Duration, Instant},
+};
 
 unsafe extern "C" {
     #[link_name = "asm:jsr -552(%a6)|d0|a1,d0,a6|d0,d1,a0,a1,fp0,fp1"]
@@ -165,10 +170,16 @@ pub struct MiniGl {
     /// The corners of the tiles.
     corners: Vec<Vertex>,
     rgba: Vec<u8>,
+    /// Of a tile, red in the lowest byte in memory.
+    dots: Vec<u32>,
     /// Of the quads in a list, for the library.
     corners_of: Vec<u32>,
     /// Calls and triangles since the picture began.
     pub sent: [u32; 2],
+    /// Pieces of texts and map sent anew since the picture began, and the time for that, for laying all over and for the change
+    /// of pictures.
+    pub fresh: u32,
+    pub spent: [Duration; 3],
     /// Whether to keep the next picture, and the last one kept.
     pub keep: bool,
     pub kept: Vec<[u8; 3]>,
@@ -216,8 +227,11 @@ impl MiniGl {
             laid: Vec::new(),
             corners: Vec::new(),
             rgba: Vec::new(),
+            dots: Vec::new(),
             corners_of: Vec::with_capacity(PIECE as usize),
             sent: [0; 2],
+            fresh: 0,
+            spent: [Duration::ZERO; 3],
             keep: false,
             kept: Vec::new(),
         };
@@ -433,6 +447,7 @@ impl Gl for MiniGl {
 
     fn begin(&mut self, projection: &Matrix, view: &Matrix, fog: &Fog) {
         self.sent = [0; 2];
+        (self.fresh, self.spent) = (0, [Duration::ZERO; 3]);
         let c = fog.colour.map(|c| (c as f32 / 255.0).to_bits());
         let one = 1f32.to_bits();
         let colour = [c[0], c[1], c[2], one];
@@ -488,17 +503,27 @@ impl Gl for MiniGl {
     }
 
     fn tile(&mut self, id: u16, pixels: &[u16]) {
+        let begun = Instant::now();
         let fresh = self.bind(true, id);
-        self.rgba.clear();
-        self.rgba.extend(pixels.iter().flat_map(|p| [p >> 12, p >> 8 & 15, p >> 4 & 15, p & 15]).map(|c| c as u8 * 17));
+        // Whole words, and neighbours are mostly alike: a map that turns comes through here again and again.
+        self.dots.clear();
+        let mut last = (0, 0u32);
+        self.dots.extend(pixels.iter().map(|&p| {
+            if p != last.0 {
+                last = (p, u32::from_ne_bytes([p >> 12, p >> 8 & 15, p >> 4 & 15, p & 15].map(|c| c as u8 * 17)));
+            }
+            last.1
+        }));
         if fresh {
             for (what, how) in [(0x2802, CLAMP), (0x2803, CLAMP), (0x2800, NEAREST), (0x2801, NEAREST)] {
                 call!(self, TexParameteri, TEXTURE_2D, what, how);
             }
-            self.image(0, TILE as u32);
+            call!(self, TexImage2D, TEXTURE_2D, 0, RGBA, TILE, TILE, 0, RGBA, BYTES, self.dots.as_ptr());
         } else {
-            call!(self, TexSubImage2D, TEXTURE_2D, 0, 0, 0, TILE, TILE, RGBA, BYTES, self.rgba.as_ptr());
+            call!(self, TexSubImage2D, TEXTURE_2D, 0, 0, 0, TILE, TILE, RGBA, BYTES, self.dots.as_ptr());
         }
+        self.fresh += 1;
+        self.spent[0] += begun.elapsed();
     }
 
     fn flat(&mut self, id: u16, x: i32, y: i32) {
@@ -506,11 +531,15 @@ impl Gl for MiniGl {
     }
 
     fn end(&mut self) {
+        let begun = Instant::now();
         self.lay();
+        self.spent[1] = begun.elapsed();
         if std::mem::take(&mut self.keep) {
             self.kept = self.read();
         }
+        let begun = Instant::now();
         call!(self, SwitchDisplay);
+        self.spent[2] = begun.elapsed();
     }
 }
 

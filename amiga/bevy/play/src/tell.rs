@@ -99,11 +99,15 @@ pub struct Frame {
     pub tiles: [u32; 2],
     /// Its dots, and the see-through ones among them.
     pub covered: (u32, u32),
+    /// With a 3D card, what the last of `times` holds beside the world: tiles sent, all tiles laid over it, pictures changed.
+    pub card_times: [f32; 3],
 }
 
 pub struct Tale {
     title: String,
     own: usize,
+    /// A 3D card draws.
+    carded: bool,
     library: String,
     frames: Vec<Frame>,
     gl: Vec<[u32; 2]>,
@@ -114,17 +118,18 @@ const MB: f32 = 1048576.0;
 
 impl Tale {
     /// `own` is what the renderer holds, in bytes.
-    pub fn new(s: &Settings, own: usize, scene: Option<&Scene>) -> Tale {
+    pub fn new(s: &Settings, own: usize, scene: Option<&Scene>, carded: bool) -> Tale {
         Tale {
             title: format!(
                 "{}x{}, {} bits, {} setting{}",
                 s.size.0,
                 s.size.1,
-                if s.deep { 16 } else { 8 },
+                if s.deep || carded { 16 } else { 8 },
                 if s.low { "low" } else { "full" },
                 if s.free { ", no cap" } else { "" }
             ),
             own,
+            carded,
             library: scene.map_or(String::new(), |s| {
                 let (textures, vertices) = (s.texture_bytes as f32 / MB, s.vertices as f32 * 24.0 / MB);
                 format!("{} skins, {textures:.2} MB of textures, {vertices:.2} MB of vertices", s.skins)
@@ -180,6 +185,11 @@ impl Drop for Tale {
         };
         for (i, name) in ["rules", "gather", "transform", "raster", "paint texts and map", "lay them over"].into_iter().enumerate() {
             row(name, 3, &|f| f.times[i]);
+        }
+        if self.carded {
+            for (i, name) in ["of it: tiles sent to the card", "of it: tiles laid", "of it: change of pictures"].into_iter().enumerate() {
+                row(name, 3, &|f| f.card_times[i]);
+            }
         }
         row("whole frame", 3, &|f| f.times.iter().sum());
         println!("\n| a frame | average | middle | 95 of 100 | most |\n|---|---|---|---|---|");

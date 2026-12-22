@@ -16,12 +16,14 @@ oc-city = { path = "../same/oc-city" }
 oc-contract = { path = "../same/oc-contract" }
 oc-economy = { path = "../same/oc-economy" }
 oc-hideouts = { path = "../same/oc-hideouts" }
+oc-air = { path = "../same/oc-air" }
 oc-army = { path = "../same/oc-army" }
 oc-hud = { path = "../same/oc-hud" }
 oc-figures = { path = "../same/oc-figures" }
 oc-people = { path = "../same/oc-people" }
 oc-sound = { path = "../same/oc-sound" }
 oc-traffic = { path = "../same/oc-traffic" }
+oc-water = { path = "../same/oc-water" }
 oc-amiga-render = { path = "../../render" }
 png = "0.18"
 

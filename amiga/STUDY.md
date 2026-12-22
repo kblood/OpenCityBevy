@@ -1,7 +1,7 @@
 # Can our Bevy game be compiled for the Amiga?
 
-*2026-12-22. **Measured** means on a Windows PC (Ryzen 7 5700G) unless a machine is named. On real old machines only the
-renderer and small test programs have run so far, never the game: **picture rates of the game on an Amiga are estimates**.
+*2026-12-22. **Measured** means on a Windows PC (Ryzen 7 5700G) unless a machine is named. On BigMig the
+whole game has run too; its picture rates there are measured, those on other Amigas are estimates.
 Figures of other projects are their authors' own claims.*
 
 ## The answer: partly
@@ -18,10 +18,11 @@ Figures of other projects are their authors' own claims.*
   therefore the standard there, at 640x480, and software the fallback.
 - **The software renderer runs there too:** 23 pictures a second on low, 15.7 on full, with the first version. All this is drawing alone, without
   the game's rules.
-- **The goal of 10 pictures a second with the rules is near but not proven:** 7 to 10 by our estimate on low as the game is now, 9 to 12 with the
-  nearest-lane search fixed. Drawing takes a sixth of the 100 ms; the rules get the rest, and their speed there is the one large unknown. Single frames are far slower.
-- **The whole game is linked for BigMig:** one program of 30.5 MB, through rust-amiga (LLVM's code turned into C, then GCC). All of Bevy it needs, our 17 crates
-  and the main program compile for the 68k with no line changed. **Unproven: whether it runs there.**
+- **The whole game plays on BigMig**, drawn by its 3D card at 640x480: one program of 30.5 MB, through rust-amiga (LLVM's code turned into C, then GCC). All of
+  Bevy it needs, our 17 crates and the main program compile for the 68k with no line changed for it. The bot walks to a car, gets in and drives; the headless check says
+  `pass: true` and no problems; 85 MB of memory at most. Pictures: [on foot](shots/bigmig/02.png), [driving](shots/bigmig/06.png).
+- **It is at 5 to 5.6 pictures a second there, the goal is 10:** 194 ms a picture (middle), of it 129 the rules, 60 the drawing with the texts laid over. It loads for 63 s,
+  and has stood still for 20 to 40 s where a hideout comes near. What is done about each is [below](#the-game-on-bigmig-measured).
 
 So it need not be a separate game. It is the same rules, with a second, much simpler way to draw.
 
@@ -41,7 +42,7 @@ picture. PiStorm should run the same program, but is neither aimed at nor measur
 | Run without drawing, 60 game seconds, seed 2 | `pass: true`, 0 problems, 69 to 73 MB of memory |
 | Run with Bevy's scene built but not drawn (`--play`) | 0 failed steps, 0 errors; gives the counts of today's scene below |
 | Run **drawn by our renderer** ([`bevy/play`](bevy/play/src/main.rs)), full and low setting, 60 s each | `pass: true`, 0 problems, 1,799 pictures each. Of the last two runs, with texts and new pieces, low passed again; full was stopped by the program's own clock after 40 of its 60 seconds, because the PC was overloaded, with no other problem |
-| The whole game for the 68k (32 bits, big-endian), with rust-amiga's std | compiles and links: 31,993,508 bytes, 28.4 million of them code; the last step takes 50 minutes or more on a busy PC. An earlier build of 9.5 MB held no game: the compiler knew that `std::process::id` always failed there and left out all that follows it. One crate had to be replaced: [`async-io`](bevy/no-async-io/Cargo.toml), which Bevy names but does not use without threads. **Not run yet** |
+| The whole game for the 68k (32 bits, big-endian), with rust-amiga's std | compiles and links: 31,993,508 bytes, 28.4 million of them code; the last step takes 50 minutes or more on a busy PC. **Runs on BigMig.** An earlier build of 9.5 MB held no game: the compiler knew that `std::process::id` always failed there and left out all that follows it. One crate had to be replaced: [`async-io`](bevy/no-async-io/Cargo.toml), which Bevy names but does not use without threads |
 
 Check everything: `cargo check --workspace --exclude bevy-core-check`, then `cargo check -p bevy-core-check` by itself (together,
 cargo would switch std on for it). Repeat the run: `cargo run --release -p opencity-bevy --features measure --bin opencity-without-renderer -- --headless --bot
@@ -348,7 +349,7 @@ PC, **not yet timed on BigMig**: 3,095 triangles on average on full instead of 4
 
 **640x480 for nearly nothing is confirmed** in a freshly started session, 20 pictures of each view: 32.5 ms on full and 15.9 on low, the program before that also
 32.5. One run in between had taken over twice as long. It came after a first try of the game that had ended in an error and left its screen open; without
-that the slowdown is gone. That the open screen itself was the cause is likely, not proven. The program now closes it however it ends (`c11311ba`, not yet run there).
+that the slowdown is gone. That the open screen itself was the cause is likely, not proven. The program now closes it however it ends (`c11311ba`).
 
 What each kind of call costs there, best of three:
 
@@ -366,7 +367,7 @@ What each kind of call costs there, best of three:
 So **fewer quads help, fewer calls hardly do**: our first guess of 40 µs a call was wrong. On low the library accounts for some 8 of the 16 ms by these
 figures; the rest is our own choosing and sorting (estimate, to be timed apart in the game).
 
-One frame on low, rules and picture, on BigMig. The rules are **an estimate**, reckoned from the renderer's speed there; they may do better or worse:
+One frame on low, rules and picture, on BigMig, **as reckoned before the game ran there**. The rules came out as reckoned (129 ms), the drawing did not (60 instead of 16):
 
 | Part | PC instructions | ms with MiniGL, 640x480 | ms in software, 320x240 |
 |---|---|---|---|
@@ -380,6 +381,42 @@ five systems above perhaps a third of what is left. That reaches it with a littl
 at that rate, so they already run only 10 times a second without a change in the game.
 
 The full setting has 2.3 times the instructions: 2 to 3 a second.
+
+### The game on BigMig, measured
+
+Three runs of 10 game seconds and one of 20 on low, one step of a tenth of a second a picture. All ended by themselves with `pass: true`. Middle values, ms a picture:
+
+| Part | 3D card, 640x480 | software, 320x240 |
+|---|---|---|
+| Rules | 129 | 123 |
+| Turning and sorting; in software also filling | 6 | 80 |
+| Painting texts and map | 6 | 1 |
+| 3D scene, texts and map onto the picture | 60 | 7 |
+| **Whole picture** | **194** | **216** |
+| Memory at most | 85 MB | 58 MB |
+
+The same card draws the city alone on low in 15 ms, so some 40 of the 60 ms must be the texts and the map, which were sent anew in every picture; the next build times them apart.
+
+System by system over 200 pictures. The time keeping itself adds to these figures:
+
+| System | ms a picture | What is done about it (written, **not yet run there**) |
+|---|---|---|
+| `oc_hideouts::tend` | twice, 20 and 39 s | the walking maps come from the file `data/walks.bin`, made on the PC with `--walks` |
+| drawing | 91 | texts and map change four times a second on low, and their pieces are turned to the card's form word by word |
+| `core::move_all` | 39 | on low everybody but the player moves in longer steps, and touching is looked for in every second tick |
+| `oc_air::fly` | 500 in the first ten, then nearly nothing | on low standing aircraft sleep at once |
+| `oc_water::move_boats` | 18 | on low, beyond 40 m moored boats lie still, not beyond 150, and the others move in steps twice as long |
+| `oc_people::think` | 17, single ones 90 to 160 | the lamps of crossings are only read within 250 m of the player |
+| `oc_hud::show` | 8 | four times a second on low |
+| `oc_traffic::think` | 7 | nothing yet |
+| `oc_missions::think` | 7 | nothing yet |
+
+On the PC these cuts take the rules on low from 5.0 to 7.2 million instructions a picture to 3.3 to 4.5 million (four counted frames; the longer steps of far boats
+were only in one, of 3.3). 60 game seconds pass, 527 m driven, a hideout met on the way without a stop. If BigMig follows, its rules take 75 to 95 ms: an estimate.
+
+**A fault of the compiler to know about:** GCC 15.1 for the 68k sometimes loses the lower half of a 64-bit product in large functions, without a word. Our renderer is
+full of such products. The test program's checksums were those of the PC all the same; the game's first build was not checked for it. Builds from now on use the
+toolchain that avoids it (rust-amiga `5ba3376`).
 
 **CM4 and other PiStorms are not measured.** From the CoreMark charts we take 300 million real instructions a second for a CM4 at 1.5 GHz, 215 for a
 Pi 3A+ and 200 for a Zero 2 W. That gives 33 ms for the low rules on a CM4. The same way of reckoning, from bare speeds, was more than twice
@@ -485,10 +522,10 @@ handing over, before the hidden was left out:
 |---|---|---|---|
 | 1 | **Toolchain runs the test ladder below, up to `bevy_ecs` with one system** | same output as on the PC | **The first step that can fail.** Wrong code for 64-bit math, atomics or closures; program too big for the linker or GCC |
 | 2 | **Done on BigMig:** floats run in its FPU at 225 to 263 million a second. Trap: it does not round 32-bit floats held in registers, so results differ in the last digits from the PC. A CM4 is not measured | - | - |
-| 3 | **A std is there** (rust-amiga: files, clock, print, threads) | `core-check`, then the game with `--headless`, says `pass: true` | the size of the program; stack |
-| 4 | Time of one rules frame on the real machine | known, not guessed | the estimates above are wrong |
+| 3 | **Done:** a std is there (rust-amiga: files, clock, print, threads), and the game says `pass: true` on BigMig | - | - |
+| 4 | **Done:** time of one rules frame on the real machine, 129 ms on low | - | - |
 | 5 | In the game crates, good for every version: nearest lane by cells is **in**, not counted again. The low setting is **done**: 7 M a frame | 5 M instructions a frame, counted with the tool here | fewer people may feel empty |
-| 6 | The drawing plugin is **done** for software, with texts, map, signs, gates, piers, hideouts and effects. MiniGL draws right pictures on BigMig, and the game has it as its standard there; the game itself has not run there | `minigl` shows the same as its [`plain` picture](shots/3d/expected-320.png) | MiniGL differs between machines |
+| 6 | The drawing plugin is **done** for software, with texts, map, signs, gates, piers, hideouts and effects. MiniGL draws right pictures on BigMig, and the game runs with it there | `minigl` shows the same as its [`plain` picture](shots/3d/expected-320.png) | MiniGL differs between machines |
 | 7 | **Done on the PC:** the whole city as one big-endian file of 2.5 MB, no streaming needed; coarse cars and people | 2.8 MB textures, about 117 MB RAM | sounds come on top |
 | 8 | Sound through AHI, keys and mouse, saves | playable | - |
 | 9 | Later: ogles3 for Pi 4 and CM4 | - | - |
@@ -559,15 +596,20 @@ does what it did before:
 | `HudNotes` | `crates/oc-hud/src/plugin.rs`, `canvas.rs`, `city_map.rs` | not there: the game paints its picture | there: the canvas only notes what to draw, on both settings |
 | `Unseen` | `crates/oc-figures/src/plugin.rs`, `wants.rs` | not there: every person's skin is bent | there: it is not |
 | `Unheard` | `crates/oc-sound/src/plugin.rs`, `wants.rs` | not there: cars' sounds are worked out | there: they are not |
+| `HudNotes::pause` | `crates/oc-hud/src/plugin.rs` | 0: the screen's texts change in every frame | 0.25 s |
+| `Walks` | `crates/oc-hideouts/src/plugin.rs`, `nav.rs` | not there: walking maps are worked out when a hideout comes near | there on both settings: they are read |
+| `Sim::coarse` | `src/sim.rs` | false | true |
+| `Asleep` | `crates/oc-water/src/plugin.rs`, `boat.rs` | moored boats lie still beyond 150 m, no longer steps | both beyond 40 m |
+| `Settles` | `crates/oc-air/src/plugin.rs` | 1 s | 0.15 s |
+
+One change holds for the desktop game too: `crates/oc-people` reads the lamps of crossings only within 250 m of the player. Nobody of the crowd walks that far away.
 
 ## Not proven
 
-- The game running on a 68k, on 32 bits or big-endian, and any frame rate of it on an Amiga: its first start on BigMig ended while loading, because the
-  toolchain had no process number (`std::process::id`); that is mended, the new build has not run. In software only the first version of the renderer has run there; its faster
-  loops, texts, map, signs and effects have not. MiniGL has drawn signs and texts there, but no effects.
-- MiniGL in the running game. The code is there, but only the test program has drawn with it on BigMig, and only standing views; texts as tiles were part of them.
+- 10 pictures a second on BigMig. It is at 5 to 5.6; the cuts in [the table](#the-game-on-bigmig-measured) have not run there.
+- Whether a person at the machine can play it: keys and mouse are connected, but only the bot has played there. Effects of the MiniGL picture have not been seen there.
 - The renderer's 16-bit order of bytes on a real graphics card. BigMig's 16-bit modes have the bytes swapped; 8 and 32 bits are proven there.
-- Memory with sounds loaded, and the memory of a 68k build.
+- Memory with sounds loaded.
 - The three limits and the screen's notes in the normal game. They compile here; the main workspace was not built or tested on this PC.
 - That two runs with the same seed are equal: the bot took other streets in some of them. The counted frames are single samples.
 - The renderer has unit tests only for its number format, and they were not run here (`cargo test` was not allowed).
