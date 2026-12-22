@@ -37,6 +37,10 @@ wildlife put butterfly 4
 wildlife put butterfly 5
 wait 2.5
 shot 04-butterflies
+# Once more, where no lamp post stands before it.
+wildlife put squirrel 4
+wildlife squirrel
+shot 04b-squirrel-in-the-open
 # The ranger and the board.
 place -23 -629.2 180
 wait 2

@@ -32,10 +32,11 @@ struct Used {
     longest: AtomicU64,
 }
 impl Used {
-    fn add(&self, since: Instant, system: u16) {
+    fn add(&self, since: Instant, system: u16) -> u64 {
         let nanos = since.elapsed().as_nanos() as u64;
         self.nanos.fetch_add(nanos, Relaxed);
         self.longest.fetch_max(nanos << 16 | system as u64, Relaxed);
+        nanos
     }
 }
 
@@ -43,6 +44,8 @@ struct Row {
     name: String,
     used: Arc<Used>,
     systems: u16,
+    /// Nanoseconds of each of its systems in this frame, and in all that count.
+    each: Vec<(Arc<AtomicU64>, u64)>,
     /// Milliseconds, one per frame.
     frames: Vec<f32>,
     /// The worst frame: milliseconds, game second, the longest single run in it and whose.
@@ -52,6 +55,8 @@ struct Row {
 /// One of the slowest frames: milliseconds, game second, and what each row used.
 type Slow = (f32, f64, Vec<f32>);
 const SLOWEST: usize = 5;
+/// So many systems of a crate are told one by one.
+const DEAREST: usize = 6;
 
 #[derive(Resource, Default)]
 pub struct Timetable {
@@ -82,7 +87,14 @@ pub fn claim(app: &mut App, name: &str) {
             return;
         }
         let place = rows.iter().position(|r| r.name == name).unwrap_or_else(|| {
-            rows.push(Row { name: name.into(), used: default(), systems: 0, frames: Vec::new(), worst: (0.0, 0.0, 0.0, 0) });
+            rows.push(Row {
+                name: name.into(),
+                used: default(),
+                systems: 0,
+                each: Vec::new(),
+                frames: Vec::new(),
+                worst: (0.0, 0.0, 0.0, 0),
+            });
             rows.len() - 1
         });
         let row = &mut rows[place];
@@ -91,7 +103,9 @@ pub fn claim(app: &mut App, name: &str) {
             // Something has to lie there while the system is put into its wrapper.
             let inner = std::mem::replace(slot, SystemWithAccess::new(Box::new(ApplyDeferred)));
             row.systems += 1;
-            *slot = SystemWithAccess::new(Box::new(Timed { inner, used: row.used.clone(), number: row.systems }));
+            let own = Arc::<AtomicU64>::default();
+            row.each.push((own.clone(), 0));
+            *slot = SystemWithAccess::new(Box::new(Timed { inner, used: row.used.clone(), own, number: row.systems }));
         }
     });
 }
@@ -124,7 +138,12 @@ impl Timetable {
         for row in &mut self.rows {
             let ms = row.used.nanos.swap(0, Relaxed) as f32 / 1e6;
             let longest = row.used.longest.swap(0, Relaxed);
-            if !counts || whole.is_none() {
+            let counts = counts && whole.is_some();
+            for (now, all) in &mut row.each {
+                let nanos = now.swap(0, Relaxed);
+                *all += if counts { nanos } else { 0 };
+            }
+            if !counts {
                 continue;
             }
             row.frames.push(ms);
@@ -155,8 +174,14 @@ impl Timetable {
             .into_iter()
             .map(|r| {
                 let (ms, seconds, longest, number) = r.worst;
+                // The average of its dearest systems, by the same numbers as `ofSystem`: they count in the order they were added in.
+                let frames = r.frames.len().max(1) as f32;
+                let each = r.each.iter_mut().map(|(_, all)| std::mem::take(all) as f32 / 1e6 / frames);
+                let mut each: Vec<(usize, f32)> = each.enumerate().map(|(i, ms)| (i + 1, ms)).collect();
+                each.sort_by(|a, b| b.1.total_cmp(&a.1));
+                let each: Vec<Value> = each.iter().take(DEAREST).map(|(number, ms)| json!([number, round(*ms)])).collect();
                 json!({
-                    "crate": r.name, "systems": r.systems, "ms": spread(std::mem::take(&mut r.frames)),
+                    "crate": r.name, "systems": r.systems, "ms": spread(std::mem::take(&mut r.frames)), "each": each,
                     "worst": { "ms": round(ms), "seconds": round(seconds as f32), "longestRun": round(longest), "ofSystem": number },
                 })
             })
@@ -177,7 +202,13 @@ impl Timetable {
 struct Timed {
     inner: SystemWithAccess,
     used: Arc<Used>,
+    own: Arc<AtomicU64>,
     number: u16,
+}
+impl Timed {
+    fn add(&self, since: Instant) {
+        self.own.fetch_add(self.used.add(since, self.number), Relaxed);
+    }
 }
 
 impl System for Timed {
@@ -197,14 +228,14 @@ impl System for Timed {
         let since = Instant::now();
         // SAFETY: the caller promises for this system what the same system inside asks for: its access and its flags are ours.
         let done = unsafe { self.inner.run_unsafe(input, world) };
-        self.used.add(since, self.number);
+        self.add(since);
         done
     }
     fn apply_deferred(&mut self, world: &mut World) {
         if self.inner.has_deferred() {
             let since = Instant::now();
             self.inner.apply_deferred(world);
-            self.used.add(since, self.number);
+            self.add(since);
         }
     }
     fn queue_deferred(&mut self, world: DeferredWorld) {
@@ -277,6 +308,11 @@ mod tests {
         assert!(rows.iter().any(|r| r["crate"] == "quick" && r["systems"] == 3), "{report:#}");
         assert!(!rows.iter().any(|r| r["crate"] == "empty"), "{report:#}");
         assert!(rows[0]["ms"]["average"].as_f64().unwrap() >= 3.9 && rows[0]["worst"]["ofSystem"] == 1, "{report:#}");
+        // Each system by itself: the only one of a crate has used all of it.
+        let (slow, quick) = (&rows[0], rows.iter().find(|r| r["crate"] == "quick").unwrap());
+        assert!(slow["each"][0][0] == 1 && quick["each"].as_array().unwrap().len() == 3, "{report:#}");
+        let off = slow["each"][0][1].as_f64().unwrap() - slow["ms"]["average"].as_f64().unwrap();
+        assert!(off.abs() < 0.005, "{report:#}");
         let slowest = report["slowestFrames"].as_array().unwrap();
         assert!(slowest.len() == 2 && slowest[0]["most"][0][0] == "slow", "{report:#}");
     }

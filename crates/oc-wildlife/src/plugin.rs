@@ -63,7 +63,7 @@ pub struct WildlifePlugin;
 impl Plugin for WildlifePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Swell>().init_resource::<InWater>().init_resource::<Bulk>().init_resource::<Backs>();
-        app.init_resource::<Season>().init_resource::<Hunt>();
+        app.init_resource::<Season>().init_resource::<Hunt>().init_resource::<Drawn>();
         app.add_message::<Quarry>().add_message::<DeadGame>().add_message::<Trod>();
         app.init_resource::<Wildlife>().add_message::<Brake>().add_message::<Bump>().add_systems(Startup, make_mesh);
         let there = resource_exists::<Town>;
@@ -71,7 +71,7 @@ impl Plugin for WildlifePlugin {
         app.add_systems(Update, (look_up.run_if(there), turns, saves).chain().before(Phase::Think));
         app.add_systems(Update, (settle, think).chain().in_set(Phase::Think).run_if(there));
         app.add_systems(Update, press.in_set(Phase::React).run_if(there));
-        app.add_systems(Update, (carcasses, show).chain().in_set(Phase::Show).run_if(there));
+        app.add_systems(Update, (carcasses, firm, show, hand_over).chain().in_set(Phase::Show).run_if(there));
     }
 }
 
@@ -571,24 +571,22 @@ struct Kept {
     /// Where the picture of what stands still was made and what had been put there by then, and whether there is anything in it.
     still: Option<(Vec3, u32)>,
     stands: bool,
-    /// What is solid now.
-    solid: Vec<(u32, oc_city::collide::Obb)>,
 }
 
-fn show(
-    (view, clock, weather, wild, filming): (Res<View>, Res<Clock>, Option<Res<Weather>>, Res<Wildlife>, Option<Res<Filming>>),
+/// The new picture of what moves, on its way from [`show`] to [`hand_over`].
+#[derive(Resource, Default)]
+struct Drawn(Option<Batch>);
+
+/// What of them is solid now.
+fn firm(
+    (view, wild, filming): (Res<View>, Res<Wildlife>, Option<Res<Filming>>),
     mut bulk: ResMut<Bulk>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    drawn_on: Query<&Mesh3d, (With<WildlifeMesh>, Without<Still>)>,
-    still_on: Query<&Mesh3d, With<Still>>,
-    mut kept: Local<Kept>,
+    mut solid: Local<Vec<(u32, oc_city::collide::Obb)>>,
 ) {
-    let kept = &mut *kept;
     let Some(life) = &wild.life else {
         if !bulk.0.is_empty() {
             bulk.0.clear();
         }
-        kept.still = None;
         return;
     };
     // Few and seldom: the list of solids is only touched when something has moved, and never by the eye of a sequence: whoever
@@ -597,12 +595,26 @@ fn show(
         a.0 != b.0 || a.1.centre.distance_squared(b.1.centre) > 0.0025 || a.1.axes.z_axis.dot(b.1.axes.z_axis) < 0.999
     };
     if !filming.is_some_and(|f| f.on) {
-        kept.solid.clear();
-        kept.solid.extend(life.bulk(view.eye, &wild.movers));
-        if kept.solid.len() != bulk.0.len() || kept.solid.iter().zip(&bulk.0).any(|(b, a)| moved(a, b)) {
-            bulk.0.clone_from(&kept.solid);
+        solid.clear();
+        solid.extend(life.bulk(view.eye, &wild.movers));
+        if solid.len() != bulk.0.len() || solid.iter().zip(&bulk.0).any(|(b, a)| moved(a, b)) {
+            bulk.0.clone_from(&solid);
         }
     }
+}
+
+fn show(
+    (view, clock, weather, wild): (Res<View>, Res<Clock>, Option<Res<Weather>>, Res<Wildlife>),
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut drawn: ResMut<Drawn>,
+    still_on: Query<&Mesh3d, With<Still>>,
+    mut kept: Local<Kept>,
+) {
+    let kept = &mut *kept;
+    let Some(life) = &wild.life else {
+        kept.still = None;
+        return;
+    };
 
     // What stands still is only made anew when the camera has come some way, or something was put there.
     let from = match kept.still {
@@ -632,7 +644,12 @@ fn show(
     }
     // A little more than now, so that the next frame need not grow it.
     kept.room = if empty { 0 } else { batch.positions.len() * 9 / 8 + 64 };
-    if let Ok(on) = drawn_on.single() {
+    drawn.0 = Some(batch);
+}
+
+/// The renderer gets the new picture. A system by itself, so that the timetable tells it from the drawing.
+fn hand_over(mut drawn: ResMut<Drawn>, mut meshes: ResMut<Assets<Mesh>>, on: Query<&Mesh3d, (With<WildlifeMesh>, Without<Still>)>) {
+    if let (Some(batch), Ok(on)) = (drawn.0.take(), on.single()) {
         _ = meshes.insert(&on.0, mesh_of(batch));
     }
 }
