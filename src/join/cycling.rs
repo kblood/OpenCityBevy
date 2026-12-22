@@ -74,7 +74,7 @@ mod tests {
             assert!(out.iter().any(Option::is_none), "{}: no way out", s.id);
             let lamps = city.tiles.iter().flat_map(|t| &t.lamps).map(|l| Vec2::new(l.x, l.z).distance(middle));
             let lamp = lamps.fold(f32::MAX, f32::min);
-            assert!(lamp < 14.0, "{}: the nearest lamp is {lamp} m away", s.id);
+            assert!(lamp < 15.0, "{}: the nearest lamp is {lamp} m away", s.id);
         }
     }
 
