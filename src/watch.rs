@@ -1,7 +1,7 @@
 //! Eyes for the written script ([`crate::play`]): it tells of everything the army sends - where it sets out and whether the
 //! player could see that, when it arrives, where it stands still - finds places to look at something, and measures frame times.
 
-use crate::{collide::World as Solids, smoke};
+use crate::{collide::World as Solids, export::Tree, look::chance, smoke};
 use bevy::{prelude::*, time::TimeUpdateStrategy};
 use oc_army::wants::{ArmyVehicle, DepotEvent, Gunship, HuntEvent, SetStars, Soldier, Spotted};
 use oc_contract::*;
@@ -62,6 +62,31 @@ pub fn place_from(solids: &Solids, body: &Body, ground: f32, far: f32, clear: im
             && solids.sweep(start, d.normalize(), d.length(), 0.1) > d.length() - 0.5
     };
     places.find(|(at, way)| clear(*at) && free(*at, *way)).map(|(at, way)| (at, (-way.x).atan2(-way.z)))
+}
+
+/// Whether the crown of a tree is between two places. Leaves are no solids.
+pub fn crowned<'a>(mut trees: impl Iterator<Item = &'a Tree>, from: Vec3, to: Vec3) -> bool {
+    let near = |middle: Vec3, wide: f32| {
+        let along = (middle - from).dot(to - from) / (to - from).length_squared().max(1e-6);
+        (from + (to - from) * along.clamp(0.0, 1.0)).distance_squared(middle) < wide * wide
+    };
+    trees.any(|t| {
+        let height = 4.5 * t.scale;
+        let r = |k: i32| chance((t.x * 8.0) as i32, (t.z * 8.0) as i32, k);
+        // Three clumps, as `add_tree` draws them.
+        (0..3).any(|k| {
+            let (turn, off) = (t.yaw + k as f32 * 2.2, if k == 0 || t.species == 1 { 0.0 } else { 0.15 });
+            let high = 0.66 + 0.07 * (k as f32 - 1.0) * r(k + 5);
+            let wide = if t.species == 1 {
+                0.12
+            } else if k == 0 {
+                0.19
+            } else {
+                0.13 + 0.02 * r(k)
+            };
+            near(Vec3::new(t.x, 0.1, t.z) + Vec3::new(turn.sin() * off, high, turn.cos() * off) * height, wide * height)
+        })
+    })
 }
 
 /// A place to hide: a low roof above, also a bit to each side, and walls on so many of eight sides.
@@ -292,6 +317,15 @@ mod tests {
         assert!((at.length() - 4.0).abs() < 0.01 && Vec2::new(yaw.sin(), yaw.cos()).dot(-at) > 3.9);
         let (other, _) = place_from(&solids, &body, 0.0, 4.0, |p| p.distance(at) > 2.0).unwrap();
         assert!(other.distance(at) > 2.0);
+    }
+    #[test]
+    fn a_bird_on_a_crown_is_seen_from_some_sides_and_not_from_others() {
+        let tree = Tree { x: 0.0, z: 0.0, scale: 2.0, yaw: 0.7, species: 0, crown: 0 };
+        for bird in oc_birds::places::crown(&tree) {
+            let eyes = (0..16).map(|i| Vec3::new((i as f32 * 0.393).sin() * 12.0, 1.6, (i as f32 * 0.393).cos() * 12.0));
+            let hidden = eyes.filter(|eye| crowned([tree].iter(), *eye, bird)).count();
+            assert!((3..14).contains(&hidden), "{bird} is hidden from {hidden} of 16 sides");
+        }
     }
     #[test]
     fn a_wall_hides_a_lorry_and_the_watcher_stands_where_it_sees_it() {
