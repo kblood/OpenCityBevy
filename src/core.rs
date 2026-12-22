@@ -59,6 +59,7 @@ macro_rules! contract_messages {
             Hurt,
             Notice,
             Say,
+            Utter,
             PlaySound,
             Effect,
             SaveRequest,

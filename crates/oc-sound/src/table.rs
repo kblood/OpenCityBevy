@@ -278,8 +278,8 @@ pub const SOUNDS: &[Sound] = &[
     once("step_wet", Made(synth::wet_step), Effects, 0, 0.35, 0.12, 1.5, 18.0),
     once("step_wood", Made(synth::wood_step), Effects, 0, 0.5, 0.1, 1.5, 24.0),
     // Police.
-    once("scanner", Made(synth::scanner), Voices, 2, 0.35, 0.03, 0.0, 0.0),
-    once("police_whistle", Made(synth::pea_whistle), Voices, 2, 0.6, 0.04, 4.0, 70.0),
+    once("scanner", Made(synth::scanner), Effects, 2, 0.39, 0.03, 0.0, 0.0),
+    once("police_whistle", Made(synth::pea_whistle), Effects, 2, 0.67, 0.04, 4.0, 70.0),
     // Menus and messages.
     once("click", Made(synth::click), Effects, 4, 0.4, 0.0, 0.0, 0.0),
     once("accept", Made(synth::accept), Effects, 4, 0.5, 0.0, 0.0, 0.0),
@@ -622,6 +622,9 @@ mod tests {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/sound");
         let mut wanted: HashSet<String> = SOUNDS.iter().flat_map(|s| s.files()).collect();
         wanted.extend(crate::radio::stations().iter().flat_map(|s| s.tracks.iter().map(|t| format!("radio/{}", t.file))));
+        let voices: serde_json::Value = serde_json::from_str(include_str!("../../../assets/sound/voices/lines.json")).unwrap();
+        let strips = voices["voices"].as_array().unwrap().iter().flat_map(|v| v["strips"].as_array().unwrap());
+        wanted.extend(strips.map(|s| s["file"].as_str().unwrap().to_string()));
         let (mut found, mut bytes, mut folders) = (HashSet::new(), 0, vec![root.clone()]);
         while let Some(folder) = folders.pop() {
             for entry in fs::read_dir(folder).unwrap().map(Result::unwrap) {
