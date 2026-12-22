@@ -5,7 +5,7 @@ use crate::{core::Between, look::Retro, stage::Stage};
 use bevy::prelude::*;
 use oc_animals::wants::{AnimalMesh, Bulk, InWater, Lanes, Leg, Swell};
 use oc_city::collide::Obb;
-use oc_contract::{Phase, Player, Town};
+use oc_contract::{Body, Phase, Player, Town};
 use oc_people::{plugin::Pavement, streets::Streets};
 use oc_vehicles::wants::ChangeSolids;
 use oc_water::{swim::Swimmer, water::Sea};
@@ -34,12 +34,14 @@ fn lanes(pavement: Res<Pavement>, mut lanes: ResMut<Lanes>) {
     lanes.0 = legs(&pavement.0);
 }
 
-fn water(sea: Option<Res<Sea>>, mut swell: ResMut<Swell>, mut wet: ResMut<InWater>, me: Query<Has<Swimmer>, With<Player>>) {
+fn water(sea: Option<Res<Sea>>, mut swell: ResMut<Swell>, mut wet: ResMut<InWater>, me: Query<(&Body, Has<Swimmer>), With<Player>>) {
     if let Some(sea) = sea {
         let sea = *sea;
         swell.0 = Some(Arc::new(move |p| sea.surface(p).map_or(-100.0, |s| s.height)));
     }
-    wet.set_if_neq(InWater(me.single().unwrap_or(false)));
+    // The big shark leaves the reef to the reef's own.
+    let prey = me.single().is_ok_and(|(b, swims)| swims && !oc_sealife::places::on_reef(Vec2::new(b.at.x, b.at.z)));
+    wet.set_if_neq(InWater(prey));
 }
 
 /// What of them is solid, among the city's solids.

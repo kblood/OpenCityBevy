@@ -826,6 +826,7 @@ struct Look<'w, 's> {
     soldiers: Query<'w, 's, &'static Body, (With<oc_army::wants::Soldier>, Without<Dead>, Without<Seated>)>,
     army: Res<'w, oc_army::wants::ArmyFront>,
     zoo: Res<'w, oc_animals::plugin::Zoo>,
+    sealife: Res<'w, oc_sealife::plugin::Sealife>,
     folk: prowl::Folk<'w, 's>,
     tale: story::Tale<'w, 's>,
 }
@@ -1273,7 +1274,8 @@ fn act(
             let far = |c: &&oc_animals::creature::Creature| c.at.distance(w.me.at);
             let body =
                 all.min_by(|a, b| far(a).total_cmp(&far(b))).map(|c| Body { at: c.at, yaw: c.yaw, half: Vec3::splat(0.2), ..default() });
-            match body {
+            let fish = || look.sealife.nearest(word(1), w.me.at).map(|at| Body { at, half: Vec3::splat(0.2), ..default() });
+            match body.or_else(fish) {
                 None => done = (t > 4.0).then_some(false),
                 Some(b) if word(2).is_empty() => {
                     play.look(&w, &mut hands, b.at + Vec3::Y * 0.2);

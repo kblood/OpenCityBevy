@@ -56,6 +56,7 @@ fn flat(v: Vec3) -> Vec2 {
 pub fn shore(world: &mut World) {
     world.shore = Some(SHORE);
     world.add(solids());
+    world.add(super::sealife::solids());
 }
 
 // ---- where people can go ------------------------------------------------------------------------------------------------
