@@ -163,7 +163,8 @@ fn every_goal_can_be_lost_and_tried_again() {
             let mut losses: Vec<Loss> =
                 vec![(HOSPITAL.into(), 1.0, Box::new(|w| w.s.down = true)), (ARRESTED.into(), 1.0, Box::new(|w| w.s.arrested = true))];
             if let Some(limit) = goal.limit {
-                losses.push((TIME.into(), limit + 1.0, Box::new(|w| w.s.at = Vec2::new(-900.0, -900.0))));
+                // Dawdling near by: too far off would be another loss.
+                losses.push((TIME.into(), limit + 1.0, Box::new(|w| w.s.at -= Vec2::splat(20.0))));
             }
             if let What::Go { car: Some(car), .. } | What::Deliver { car: Some(car), .. } | What::Enter { car } = &goal.what {
                 let id = car.clone();
