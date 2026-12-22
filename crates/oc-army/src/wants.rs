@@ -58,6 +58,14 @@ pub struct ShotCar {
     pub way: Vec3,
 }
 
+/// An army vehicle pushes a standing car out of its way: add this to its velocity. **The vehicles crate has the same message**, which
+/// core answers; it wakes a parked or guided car.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Shove {
+    pub car: Entity,
+    pub change: Vec3,
+}
+
 /// Lanes behind a roadblock. **Traffic reads it** like the police's `RedLanes`: core joins both sets.
 #[derive(Resource, Clone, Debug, Default)]
 pub struct ClosedLanes(pub HashSet<String>);

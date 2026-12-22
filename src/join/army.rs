@@ -36,7 +36,7 @@ const SOOT: u32 = 0x2e_2c2a;
 pub struct ArmyJoin;
 impl Plugin for ArmyJoin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (stars, spotted, fronts, blasts, shots, smokes, uniforms, inside, hums).in_set(Between::Begin))
+        app.add_systems(Update, (stars, spotted, fronts, blasts, shots, shoves, smokes, uniforms, inside, hums).in_set(Between::Begin))
             .add_systems(Update, ((mount, turn).chain(), fly).in_set(Phase::Show).run_if(resource_exists::<Kit>));
     }
 }
@@ -78,6 +78,11 @@ fn blasts(
 
 fn shots(mut shot: MessageReader<army::ShotCar>, mut hit: MessageWriter<vehicles::HitCar>) {
     hit.write_batch(shot.read().map(|s| vehicles::HitCar { car: s.car, by: s.by, amount: s.amount, at: s.at, way: s.way }));
+}
+
+/// What their vehicles push out of their way.
+fn shoves(mut asked: MessageReader<army::Shove>, mut out: MessageWriter<vehicles::Shove>) {
+    out.write_batch(asked.read().map(|s| vehicles::Shove { who: s.car, change: s.change, spin: 0.0 }));
 }
 
 /// Neither the police nor the gangs see through their smoke.

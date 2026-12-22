@@ -9,10 +9,10 @@ use crate::{
     hunt::{self, PLAN, Task},
     right,
     roads::Path,
-    wants::HuntEvent,
+    wants::{HuntEvent, Shove},
 };
 use bevy::prelude::*;
-use oc_city::collide::World as Solids;
+use oc_city::collide::{Contact, World as Solids, rects};
 use oc_contract::{
     Alarm, AlarmKind, Body, Clock, Dead, Keeper, Motion, Notice, Owner, Pedals, Release, Role, Seated, Town, Vehicle, View, Wanted,
 };
@@ -25,7 +25,18 @@ const START: (f32, f32) = (160.0, 280.0);
 const DISMOUNT: f32 = 46.0;
 const REMOUNT: f32 = 95.0;
 /// In a jam it does so already within `ENDED`, after so many seconds.
-const JAMMED: f32 = 9.0;
+const JAMMED: f32 = 20.0;
+/// After so long in a jam it pushes the cars before it aside, for a while, at a walk. Slower than the knock from which core makes a
+/// crash of it.
+const PATIENCE: f32 = 6.0;
+const PUSHES: f64 = 6.0;
+const PUSH_PACE: f32 = 1.9;
+const PUSH: f32 = 2.6;
+const PUSH_AGAIN: f64 = 0.2;
+/// Where not even that helps; far from the player no car moves.
+const GIVES_UP: f32 = 45.0;
+/// It never drives deeper than this into another car.
+const DENT: f32 = 0.25;
 const ENDED: f32 = 130.0;
 const REPLAN: f64 = 1.4;
 /// Going round a queue it turns back into its lane when that is free so far ahead.
@@ -81,7 +92,7 @@ pub fn command(
             continue;
         }
         let home = ride.doing == Doing::Home;
-        let stuck = ride.go.hopeless() && !ride.out;
+        let stuck = (ride.go.hopeless() || ride.go.jammed > GIVES_UP) && !ride.out;
         if (home || stuck) && unseen(at, if stuck { 70.0 } else { 110.0 }) {
             commands.entity(car).try_despawn();
             // Its people inside go too; those outside are looked after below.
@@ -214,14 +225,22 @@ fn way(p: &Army, at: Vec2, yaw: f32, to: Vec2) -> Option<Path> {
     Some(Path::new(first.into_iter().chain(rest.points().iter().copied())))
 }
 
-/// How far the way ahead is free, along the path the vehicle is about to take or `side` metres to the right of it.
-fn room(p: &Army, solids: &Solids, me: Entity, body: &Body, ride: &Ride, side: f32) -> f32 {
+/// How deep a vehicle that stands `far` metres ahead of its place is in another one.
+fn deep(at: Vec2, yaw: f32, half: Vec2, far: f32, other: (Vec2, f32, Vec2)) -> Option<Contact> {
+    let (f, g) = (ahead(yaw), ahead(other.1));
+    let side = |f: Vec2| Vec2::new(f.y, -f.x);
+    rects((at + f * far, side(f), f, half), (other.0, side(g), g, other.2))
+}
+
+/// How far the way ahead is free, along the path the vehicle is about to take or `side` metres to the right of it. What it can push
+/// aside does not count.
+fn room(p: &Army, solids: &Solids, me: Entity, body: &Body, ride: &Ride, side: f32, pushes: impl Fn(Entity) -> bool) -> f32 {
     let (at, half) = (flat(body.at), body.half.z);
     let nose = ahead(body.yaw);
     let reach = (9.0 + ride.speed.abs() * 2.4).min(45.0);
     let around = reach + 9.0;
     let wide = body.half.x;
-    let cars: Vec<_> = p.cars.iter().filter(|c| c.who != me && c.plan.at.distance(at) < around).collect();
+    let cars: Vec<_> = p.cars.iter().filter(|c| c.who != me && c.plan.at.distance(at) < around && !pushes(c.who)).collect();
     let folk: Vec<_> = p.folk.iter().filter(|f| f.car.is_none() && !f.dead && flat(f.at).distance(at) < around).collect();
     let mut d = half + 0.6;
     while d < reach + half {
@@ -253,7 +272,7 @@ pub fn plan(
     clock: Res<Clock>,
     town: Res<Town>,
     army: Res<Army>,
-    mut alarm: MessageWriter<Alarm>,
+    (mut alarm, mut shove): (MessageWriter<Alarm>, MessageWriter<Shove>),
     mut rides: Query<(Entity, &Body, &mut Ride, &mut Vehicle, &mut Motion, &mut Pedals), Without<Parked>>,
 ) {
     let p = &*army;
@@ -262,6 +281,8 @@ pub fn plan(
     let spot = flat(p.spot);
     let flees = mark.car.is_some() && p.going.length() > 6.0;
     let trail = p.unseen(now);
+    // Nobody pushes the player, nor a vehicle of their own that is on its way or stands in a roadblock.
+    let firm: Vec<Entity> = rides.iter().filter(|r| !r.2.out || r.2.stands).map(|r| r.0).chain(mark.car).collect();
     for (car, body, mut ride, mut vehicle, mut motion, mut pedals) in &mut rides {
         let ride = &mut *ride;
         let at = flat(body.at);
@@ -326,11 +347,36 @@ pub fn plan(
         }
         let beside = ride.go.path.end().map_or(0.0, |q| q.distance(goal));
         let short = if fights { (stand_off(ride.kind) - beside).max(1.0) } else { 1.0 };
-        let free = room(p, &town.solids, car, body, ride, ride.go.side);
-        if ride.go.side != 0.0 && room(p, &town.solids, car, body, ride, 0.0) < QUEUE {
+        if ride.go.jammed > PATIENCE {
+            ride.push_until = now + PUSHES;
+        }
+        let pushes = now < ride.push_until;
+        let light = |c: Entity| pushes && !firm.contains(&c);
+        let free = room(p, &town.solids, car, body, ride, ride.go.side, light);
+        if ride.go.side != 0.0 && room(p, &town.solids, car, body, ride, 0.0, light) < QUEUE {
             ride.go.stay_out();
         }
-        let pace = if halt { 0.0 } else { ride.kind.facts().pace * if fights { 1.0 } else { 0.8 } };
+        let mut pace = if halt { 0.0 } else { ride.kind.facts().pace * if fights { 1.0 } else { 0.8 } };
+        if pushes && !halt && !ride.go.backing() {
+            let half = Vec2::new(body.half.x, body.half.z);
+            for c in p.cars.iter().filter(|c| c.who != car && light(c.who) && c.plan.at.distance(at) < 14.0) {
+                let other = (c.plan.at, c.plan.yaw, c.plan.half);
+                if deep(at, body.yaw, half, 3.5, other).is_none() {
+                    continue;
+                }
+                pace = pace.min(PUSH_PACE);
+                if deep(at, body.yaw, half, 0.7, other).is_some() && now - ride.pushed_at > PUSH_AGAIN {
+                    // On, and to the side on which more of it stands.
+                    let beside = (c.plan.at - at).dot(right(body.yaw));
+                    let way = (ahead(body.yaw) + right(body.yaw) * if beside < 0.0 { -0.8 } else { 0.8 }).normalize();
+                    let change = way * (PUSH - c.velocity.dot(way)).max(0.0);
+                    shove.write(Shove { car: c.who, change: Vec3::new(change.x, 0.0, change.y) });
+                }
+            }
+            if now - ride.pushed_at > PUSH_AGAIN {
+                ride.pushed_at = now;
+            }
+        }
         ride.order = if halt { Order::default() } else { ride.go.steer(at, body.yaw, ride.speed, pace, short, free, dt) };
         if ride.go.backing() && behind(p, &town.solids, car, body) {
             ride.order.speed = 0.0;
@@ -352,7 +398,12 @@ fn home(p: &Army, at: Vec2, player: Vec2) -> Vec2 {
 }
 
 /// Moves the vehicles along their path.
-pub fn roll(clock: Res<Clock>, town: Res<Town>, mut rides: Query<(&mut Body, &mut Ride, &Motion)>) {
+pub fn roll(
+    clock: Res<Clock>,
+    town: Res<Town>,
+    mut rides: Query<(&mut Body, &mut Ride, &Motion)>,
+    others: Query<&Body, (With<Vehicle>, Without<Ride>)>,
+) {
     let dt = clock.dt;
     for (mut body, mut ride, motion) in &mut rides {
         if *motion != Motion::Guided || dt <= 0.0 {
@@ -367,14 +418,31 @@ pub fn roll(clock: Res<Clock>, town: Res<Town>, mut rides: Query<(&mut Body, &mu
         let from = flat(body.at);
         let (at, yaw, speed) = drive::roll(from, body.yaw, ride.speed, ride.order, ride.go.drive.accel, dt);
         let half = Vec2::new(body.half.x, body.half.z) * 0.95;
-        if let Some(hit) = town.solids.rect_contact(at, ahead(yaw), half, body.at.y + 0.4, body.at.y + 1.4)
-            && (at - from).dot(hit.normal) < 0.0
+        let wall = |at: Vec2, yaw: f32| town.solids.rect_contact(at, ahead(yaw), half, body.at.y + 0.4, body.at.y + 1.4);
+        let turns = body.yaw;
+        // Also a corner that swings into something while it turns.
+        if let Some(hit) = wall(at, yaw)
+            && ((at - from).dot(hit.normal) < 0.0 || hit.depth > wall(from, turns).map_or(0.0, |w| w.depth) + 1e-3)
         {
             // Into a wall: stand, push clear of it, and try another way.
             let clear = from + hit.normal * hit.depth.min(0.1);
             (body.at.x, body.at.z, body.velocity) = (clear.x, clear.y, Vec3::ZERO);
             ride.speed = 0.0;
             if !ride.go.backing() {
+                ride.go.pass();
+            }
+            continue;
+        }
+        let into = |at: Vec2, yaw: f32| {
+            let near = others.iter().filter(|o| flat(o.at).distance(from) < 12.0);
+            let depths = near.filter_map(|o| Some(deep(at, yaw, half, 0.0, (flat(o.at), o.yaw, Vec2::new(o.half.x, o.half.z)))?.depth));
+            depths.fold(0.0, f32::max)
+        };
+        let dent = into(at, yaw);
+        if dent > DENT && dent > into(from, turns) + 1e-3 {
+            // Metal is as solid as a wall.
+            (body.velocity, ride.speed) = (Vec3::ZERO, 0.0);
+            if !ride.go.backing() && clock.seconds >= ride.push_until {
                 ride.go.pass();
             }
             continue;
