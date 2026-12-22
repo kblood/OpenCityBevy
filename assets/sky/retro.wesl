@@ -410,7 +410,9 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     if (in.code == CONE) {
         let across = in.uv.x / cone_width(in.uv.y);
         let air = 0.17 + 0.16 * look.wet.z + 0.20 * (1.0 - smoothstep(110.0, 420.0, look.fog.w));
-        let bright = (1.0 - across * across) * (1.0 - in.uv.y * 0.85) * air * lamps_at(in.world.xz) * night;
+        // Close by it would be a wall of dots before everything.
+        let near = smoothstep(6.0, 20.0, distance);
+        let bright = (1.0 - across * across) * (1.0 - in.uv.y * 0.85) * air * lamps_at(in.world.xz) * night * near;
         if (threshold > bright * (1.0 - smoothstep(55.0, 110.0, distance))) { discard; }
         return finish(mix(LAMP_LIGHT * 0.78, haze(eye), fog_at(distance)), threshold);
     }

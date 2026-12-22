@@ -205,6 +205,8 @@ const MIRROR: u32 = 11u;
 
 const RAIN_BOX: vec3<f32> = vec3<f32>(38.0, 26.0, 38.0);
 const BIRD_BOX: f32 = 500.0;
+// No street mirrors a lamp or a sign from farther off than this. Between it and the eye may be a lawn or a beach.
+const STREAK_END: f32 = 45.0;
 const TURN: f32 = 6.2831853;
 
 struct Vertex {
@@ -258,21 +260,26 @@ fn bird_at(flock: vec3<f32>, own: vec3<f32>, corner: vec2<f32>, beat: f32) -> ve
 }
 
 // The streak a lamp or a sign leaves on wet ground or on the water. `foot` is the place below it on the mirror; `size` half its
-// width and its height over the mirror, and their signs say which corner this is.
-fn mirror_at(foot: vec3<f32>, faces: vec3<f32>, size: vec2<f32>) -> vec3<f32> {
+// width and its height over the mirror, and their signs say which corner this is. w: half the streak's width here.
+fn mirror_at(foot: vec3<f32>, faces: vec3<f32>, size: vec2<f32>) -> vec4<f32> {
     let eye = view.world_position.xyz;
     let to = eye.xz - foot.xz;
     let far = max(length(to), 0.1);
     let way = to / far;
     let high = abs(size.y);
-    // Under the ground, behind the sign or nothing to mirror in: gone.
-    if (eye.y < foot.y + 0.3 || (faces.y < 0.5 && dot(faces.xz, way) < 0.05) || (faces.y < 0.5 && look.wet.x < 0.1)) {
-        return eye - vec3<f32>(0.0, 500.0, 0.0);
+    let water = faces.y > 0.5;
+    // Under the ground, behind the sign, too far or nothing to mirror in: gone.
+    if (eye.y < foot.y + 0.3 || (!water && (dot(faces.xz, way) < 0.05 || look.wet.x < 0.1 || far > STREAK_END))) {
+        return vec4<f32>(eye - vec3<f32>(0.0, 500.0, 0.0), 1.0);
     }
     let middle = far * high / (high + eye.y - foot.y);
-    let half = min(0.5 + far * 0.15, middle * 0.8);
-    let p = foot.xz + way * (middle + sign(size.y) * half) + vec2<f32>(-way.y, way.x) * size.x;
-    return vec3<f32>(p.x, foot.y + 0.03, p.y);
+    let half = min(min(0.5 + far * 0.15, middle * 0.8), (far - middle) * 0.9);
+    let on = middle + sign(size.y) * half;
+    // On a street a mirrored sign gets narrower towards the eye, so neighbours lie side by side. Waves spread a lamp anyhow.
+    let wide = abs(size.x) * select(1.0 - on / far, 1.0, water) + select(0.05, 0.0, water);
+    let p = foot.xz + way * on + vec2<f32>(-way.y, way.x) * sign(size.x) * wide;
+    // Each at its own height, or the first of two in one place would be another one in every picture.
+    return vec4<f32>(p.x, foot.y + 0.03 + 0.02 * hash(foot.xz + high), p.y, wide);
 }
 
 @vertex
@@ -293,14 +300,20 @@ fn vertex(v: Vertex) -> Varying {
         out.normal = vec3<f32>(0.0, 1.0, 0.0);
         steady = true;
     } else if (out.code == MIRROR) {
-        world = mirror_at(v.position, v.normal.xyz, v.uv);
-        out.uv = sign(v.uv);
+        let streak = mirror_at(v.position, v.normal.xyz, v.uv);
+        world = streak.xyz;
+        // How far across and how wide, both straight along the streak; the pixel divides them.
+        out.uv = sign(v.uv) * vec2<f32>(streak.w, 1.0);
+        out.normal = vec3<f32>(streak.w, v.normal.y, 0.0);
         steady = true;
     } else if (out.code == DOME || out.code == MARK || out.code == PUFF) {
         steady = true;
     }
     out.world = world;
     out.lamps = lamps_at(v.position.xz);
+    if (out.code == MIRROR && v.normal.y < 0.5) {
+        out.lamps *= 1.0 - smoothstep(STREAK_END * 0.45, STREAK_END, distance(view.world_position.xz, v.position.xz));
+    }
     let clip = position_world_to_clip(world);
     out.clip = wobble(clip, select(world.y, 0.0, steady));
     return out;
@@ -368,11 +381,13 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     let far_haze = haze(-to_eye / max(distance, 0.001));
     if (in.code == MIRROR) {
         let water = in.normal.y > 0.5;
-        // Waves cut it into pieces.
-        let broken = 0.55 + 0.45 * sin(in.world.x * 7.0 + in.world.z * 9.0 + look.ambient_up.w * select(0.0, 2.6, water));
-        let bright = (1.0 - in.uv.x * in.uv.x) * (1.0 - in.uv.y * in.uv.y) * broken * in.lamps * (0.3 + 0.7 * night);
-        if (threshold > bright * select(look.wet.x * 0.62, 0.75, water) * (1.0 - fog)) { discard; }
-        return finish(in.colour, threshold);
+        let side = in.uv.x / max(in.normal.x, 0.001);
+        // Waves cut it into pieces, and so does rough ground, where the pieces stay in their places.
+        var broken = 0.3 + 0.7 * smoothstep(0.25, 0.75, noise(in.world.xz * 4.6));
+        if (water) { broken = 0.55 + 0.45 * sin(in.world.x * 7.0 + in.world.z * 9.0 + look.ambient_up.w * 2.6); }
+        let bright = (1.0 - side * side) * (1.0 - in.uv.y * in.uv.y) * broken * in.lamps * (0.3 + 0.7 * night);
+        if (threshold > bright * select(look.wet.x * 0.5, 0.75, water) * (1.0 - fog)) { discard; }
+        return finish(in.colour * select(0.75, 1.0, water), threshold);
     }
     if (in.code == RAIN) {
         if (threshold > 0.52) { discard; }

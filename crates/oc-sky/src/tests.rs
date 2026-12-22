@@ -416,6 +416,29 @@ fn what_wheels_and_wind_throw_is_little() {
 }
 
 #[test]
+fn spray_of_a_wave_falls_back() {
+    let atlas = art::Faces::default().pack();
+    let mut pool = Pool::default();
+    pool.burst(Burst::Spray, Vec3::ZERO, Vec3::Y * 3.0, 1.5);
+    let mut high = |steps: u32| {
+        (0..steps).for_each(|_| pool.step(0.05, Vec2::ZERO));
+        let mut out = Shape::default();
+        pool.draw(Vec3::Z * 20.0, [Vec3::X, Vec3::Y], &atlas, &mut out);
+        // The three clouds, not the drops.
+        let clouds: Vec<f32> = out
+            .at
+            .chunks(4)
+            .filter(|q| Vec3::from(q[0]).distance(Vec3::from(q[2])) > 0.4)
+            .map(|q| q.iter().map(|p| p[1]).sum::<f32>() / 4.0)
+            .collect();
+        assert_eq!(clouds.len(), 3);
+        clouds.iter().sum::<f32>() / 3.0
+    };
+    let (middle, late) = (high(8), high(7));
+    assert!(late < middle - 0.1, "{middle} then {late}");
+}
+
+#[test]
 fn wet_streets_mirror_lamps_from_the_right_side() {
     let mut out = Shape::default();
     out.streak(Vec3::ZERO, Vec3::Z, 0.2, 0.0, [255; 3]);
@@ -441,6 +464,39 @@ fn wet_streets_mirror_lamps_from_the_right_side() {
     assert_eq!(count(&car), 2, "the driver does not see his own");
     (car.on, car.brake) = (false, false);
     assert_eq!(count(&car), 0);
+}
+
+#[test]
+fn mirrored_signs_of_a_row_lie_side_by_side() {
+    // As `mirror_at` lays them: where a streak begins and ends on the way from the foot to the eye, and half its width there.
+    let ends = |far: f32, high: f32, half: f32, eye: f32| {
+        let middle = far * high / (high + eye);
+        let long = (0.5 + far * 0.15).min(middle * 0.8).min((far - middle) * 0.9);
+        [middle - long, middle + long].map(|on| (on / far, half * (1.0 - on / far) + 0.05))
+    };
+    for line in [
+        "let middle = far * high / (high + eye.y - foot.y);",
+        "let half = min(min(0.5 + far * 0.15, middle * 0.8), (far - middle) * 0.9);",
+        "let wide = abs(size.x) * select(1.0 - on / far, 1.0, water) + select(0.05, 0.0, water);",
+        "let side = in.uv.x / max(in.normal.x, 0.001);",
+        "far > STREAK_END",
+    ] {
+        assert!(SKY.contains(line), "{line}");
+    }
+    // Two shops 6.6 m apart with signs of 5.8 m, from the lot in front of them: the middles come nearer towards the eye just as fast.
+    for far in [4.0, 9.0, 18.0, 40.0] {
+        for eye in [1.2, 2.4, 6.0] {
+            for (share, wide) in ends(far, 4.3, 2.9, eye) {
+                assert!((0.0..1.0).contains(&share), "{far} {eye}: not behind the eye");
+                assert!(2.0 * wide <= 6.6 * (1.0 - share) + 0.1, "{far} {eye}: {wide} at {share}");
+            }
+        }
+    }
+    // Dry pieces between them have no common pattern, and what stands close to the eye is no wall of dots.
+    let streaks = SKY.split_once("if (in.code == MIRROR) {").unwrap().1.split_once("if (in.code == RAIN)").unwrap().0;
+    assert!(streaks.contains("noise(in.world.xz") && streaks.find("if (water)").unwrap() < streaks.find("sin(").unwrap());
+    let cone = RETRO.split_once("if (in.code == CONE) {").unwrap().1.split_once("if (in.code == HALO)").unwrap().0;
+    assert!(cone.contains("let near = smoothstep(6.0, 20.0, distance);") && cone.contains("* night * near;"));
 }
 
 #[test]

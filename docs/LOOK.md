@@ -52,7 +52,23 @@ Bounds of the work each frame on the CPU: `wheels` runs seven times a second for
 
 Outlines and dithering are settings of their own. A script sets them with `quality 0|1|2` and `lines on|off`.
 
+Streaks on wet ground end 45 m from the eye and get narrower towards it, so the signs of a row lie side by side; streaks on water go on.
+The cone of a street lamp fades nearer than 20 m and is gone at 6 m.
+
 Low pays for the one thing it has more than before, the light of signs on the ground, by looking up only grass twice.
+
+### Measured
+
+RX 7900 XTX, picture 640 x 360, the mean of five places (rain and night at the shops and in the street, day at the bay), in ms:
+
+| | Low | Middle | High | Middle with outlines | main before this round |
+|---|---|---|---|---|---|
+| Whole frame | 3.99 | 4.18 | 3.92 | 3.87 | 4.73 |
+| The card's part | 0.98 | 1.02 | 1.06 | 1.03 | 1.06 |
+
+The steps lie closer together than two runs of the same step do, so on this card their cost cannot be told apart: the processor sets the
+pace. main had other content and another load on the machine; the numbers say that this round is not slower, not that it is faster. What
+the steps save on a small card is still to be measured there.
 
 ## The order in which the picture is made
 

@@ -321,7 +321,10 @@ impl Pool {
                 for _ in 0..3 {
                     let v = way + self.any() * 1.2;
                     let at = at + self.any() * 0.6;
-                    self.puff(at, v, 0xdfe8ec, (0.3 * size, 0.9 * size), 1.1, 0.7);
+                    // Water comes down again. As a puff of smoke it would hang over the sea.
+                    let (sprite, life) = (self.one(PUFFS), 1.1 * self.roll.between(0.85, 1.2));
+                    let size = (0.3 * size, 0.9 * size);
+                    self.add(Bit { velocity: v, life, size, solid: 0.7, drag: 1.6, fall: 7.0, ..lit(at, sprite, 0xdfe8ec) });
                 }
                 for _ in 0..5 {
                     let v = way * self.roll.between(0.8, 1.4) + self.any() * 1.6;
