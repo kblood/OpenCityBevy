@@ -2,12 +2,13 @@
 //!
 //! A point is `Vec2(x, z)`, a heading `atan2(x, z)`.
 
+use crate::drive::near;
 use glam::{Vec2, Vec3};
-use oc_city::{collide::World, export::CURB};
+use oc_city::collide::World;
 use serde::Deserialize;
 use std::{
     cmp::Reverse,
-    collections::{BTreeMap, BinaryHeap, HashMap},
+    collections::{BTreeMap, BinaryHeap, HashMap, HashSet, VecDeque},
     path::Path,
 };
 
@@ -397,31 +398,47 @@ impl Map {
         if stand.distance(p) > 0.6 {
             return Err(format!("something solid stands there ({:.1} m off)", stand.distance(p)));
         }
-        let mut ways: Vec<Vec2> = self.pavement(p).map(|w| w.0).into_iter().collect();
-        ways.extend(self.nearest_lane(p, None).map(|s| s.at));
-        ways.sort_by(|a, b| a.distance(p).total_cmp(&b.distance(p)));
-        for way in &ways {
-            let to = stand - *way;
-            let off = to.length();
-            if off < 0.5 {
-                return Ok(());
-            }
-            let eye = Vec3::new(way.x, CURB + 1.0, way.y);
-            let free = solids.sweep(eye, Vec3::new(to.x, 0.0, to.y) / off, off, 0.25);
-            if off < 60.0 && free > off - 0.6 {
-                return Ok(());
-            }
-        }
-        Err("no free way from a pavement or a road".into())
+        if self.way_out(solids, stand, 0.35) { Ok(()) } else { Err("no free way from a pavement or a road".into()) }
     }
 
-    /// Whether a car can come here: a lane passes, and nothing solid stands in it.
-    pub fn by_car(&self, solids: &World, p: Vec2) -> Result<(), String> {
-        let spot = self.nearest_lane(p, None).ok_or("no roads")?;
-        if spot.off > 9.0 {
-            return Err(format!("{:.0} m from the nearest lane", spot.off));
+    /// Whether something round of this radius can get from here to a pavement or a lane, round whatever stands in between. A car
+    /// needs a lane.
+    fn way_out(&self, solids: &World, from: Vec2, radius: f32) -> bool {
+        const STEP: f32 = 0.5;
+        const FAR: f32 = 60.0;
+        let foot = radius < 1.0;
+        let pavements = self.steps.iter().enumerate().flat_map(|(a, s)| s.iter().map(move |(b, _)| (self.walks[a], self.walks[*b])));
+        let lanes = self.lanes.iter().flat_map(|l| l.line.windows(2).map(|p| (p[0], p[1])));
+        let ends: Vec<_> = pavements.filter(|_| foot).chain(lanes).filter(|(a, b)| near(from, *a, *b) < FAR).collect();
+        let mut seen = HashSet::from([(0, 0)]);
+        let mut next = VecDeque::from([((0, 0), solids.ground(from, 1.0, 0.0))]);
+        while let Some(((x, z), floor)) = next.pop_front() {
+            let p = from + Vec2::new(x as f32, z as f32) * STEP;
+            if ends.iter().any(|(a, b)| near(p, *a, *b) < 1.0) {
+                return true;
+            }
+            for (x, z) in [(x + 1, z), (x - 1, z), (x, z + 1), (x, z - 1)] {
+                let to = from + Vec2::new(x as f32, z as f32) * STEP;
+                if to.distance(from) > FAR || !seen.insert((x, z)) {
+                    continue;
+                }
+                let ground = solids.ground(to, floor + 0.4, 0.0);
+                if ground > -0.5 && solids.slide(to, radius, ground + 0.35, ground + 1.8).0.distance(to) < 0.02 {
+                    next.push_back(((x, z), ground));
+                }
+            }
         }
-        fits(solids, spot.at, crate::map::heading(spot.way))
+        false
+    }
+
+    /// Whether a car can come here: a lane passes, over a junction too, or there is a free way out to one, as from a forecourt.
+    pub fn by_car(&self, solids: &World, p: Vec2) -> Result<(), String> {
+        let off = |l: &Lane| l.line.windows(2).map(|s| near(p, s[0], s[1])).fold(f32::INFINITY, f32::min);
+        if self.lanes.iter().any(|l| off(l) < 9.0) {
+            let spot = self.nearest_lane(p, None).ok_or("no roads")?;
+            return fits(solids, spot.at, heading(spot.way));
+        }
+        if self.way_out(solids, p, 1.2) { Ok(()) } else { Err("no way out to a road".into()) }
     }
 
     /// A free place for a car near `p`: `p` itself, or the nearest one along `way` that `taken` leaves free.

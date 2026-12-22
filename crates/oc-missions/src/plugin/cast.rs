@@ -44,7 +44,6 @@ pub struct Extra {
     weapon: Option<String>,
     /// Where they are to sit.
     pub seat: Option<(Entity, u8)>,
-    pub home: Vec2,
     pub yaw: f32,
     pub alarmed: bool,
     pub fleeing: bool,
@@ -89,7 +88,7 @@ impl Troupe {
         let entity = st.commands.spawn_empty().id();
         let at = st.ground(new.at);
         st.make_person.write(MakePerson { entity, owner: MISSIONS, role: new.role, seed: new.seed, at, yaw: new.yaw });
-        let mut extra = Extra::new(entity, job, new.id, false, new.at, new.yaw, st.now());
+        let mut extra = Extra::new(entity, job, new.id, false, new.yaw, st.now());
         extra.weapon = new.weapon.map(Into::into);
         self.list.push(extra);
         entity
@@ -108,7 +107,7 @@ impl Troupe {
             yaw: new.yaw,
             motion: new.motion,
         });
-        self.list.push(Extra::new(entity, job, new.id, true, new.at, new.yaw, st.now()));
+        self.list.push(Extra::new(entity, job, new.id, true, new.yaw, st.now()));
         entity
     }
 
@@ -221,11 +220,9 @@ impl Troupe {
                 e.drive_away(st);
             } else if let Some(seat) = seated {
                 // Passengers of the player get out; a driver of ours leaves with the car.
-                if !ours.contains(&seat.car) || seat.seat != 0 {
-                    if now - e.asked > 1.0 {
-                        e.asked = now;
-                        st.get_out.write(GetOut { who: e.entity, dive: false });
-                    }
+                if (!ours.contains(&seat.car) || seat.seat != 0) && now - e.asked > 1.0 {
+                    e.asked = now;
+                    st.get_out.write(GetOut { who: e.entity, dive: false });
                 }
             } else if !dead && let Ok((mut walk, mut act)) = st.limbs.get_mut(e.entity) {
                 let way = (at - hero.at()).normalize_or(forward(e.yaw));
@@ -251,7 +248,7 @@ fn calm(act: &mut Act, to: Act) {
 }
 
 impl Extra {
-    fn new(entity: Entity, job: Job, id: &str, car: bool, home: Vec2, yaw: f32, now: f64) -> Extra {
+    fn new(entity: Entity, job: Job, id: &str, car: bool, yaw: f32, now: f64) -> Extra {
         Extra {
             entity,
             job,
@@ -264,7 +261,6 @@ impl Extra {
             asked: -10.0,
             weapon: None,
             seat: None,
-            home,
             yaw,
             alarmed: false,
             fleeing: false,

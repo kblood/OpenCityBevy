@@ -48,7 +48,8 @@ impl World {
     fn new(mission: &Mission) -> World {
         let map = made_up(mission);
         let run = Run::new(Arc::new(mission.clone()), &map).expect("all places");
-        let at = mission.start.at(&map).unwrap();
+        // Not in the ring itself: a first goal at the giver's feet would be over at once.
+        let at = mission.start.at(&map).unwrap() + Vec2::Y * 30.0;
         World { map, run, s: Sight { dt: 0.25, at, ..Sight::default() }, goals: Vec::new() }
     }
 
