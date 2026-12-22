@@ -200,7 +200,8 @@ pub fn rams(
     mut last: Local<(f32, HashMap<Entity, f64>)>,
 ) {
     let (speed, told) = &mut *last;
-    let mine = game.at_wheel.and_then(|car| Some((car, cars.get(car).ok()?.0)));
+    let drives = |v: &Vehicle| v.seats[0] == Some(game.me);
+    let mine = game.at_wheel.and_then(|car| cars.get(car).ok().filter(|c| drives(c.1.0)).map(|c| (car, c.0)));
     for c in crashes.read() {
         let (Some((car, body)), Some(other)) = (mine, c.other) else { continue };
         let victim = if c.car == car { other } else { c.car };
@@ -429,6 +430,13 @@ pub fn gear(mut commands: Commands, game: Res<Game>, cars: Query<(&Car, Option<&
 pub fn curtain(black: Res<combat::Blackout>, mut curtain: ResMut<hud::Curtain>) {
     if black.is_changed() {
         *curtain = hud::Curtain { dark: black.dark, arrested: black.text.eq_ignore_ascii_case("busted") };
+    }
+}
+
+/// The settings say how much of the city the camera shows.
+pub fn field_of_view(settings: Res<hud::Settings>, mut game: ResMut<Game>) {
+    if settings.is_changed() || game.is_added() {
+        game.eye.wider = settings.fov as f32 - oc_hud::settings::FOV as f32;
     }
 }
 

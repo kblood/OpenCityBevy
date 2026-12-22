@@ -3395,6 +3395,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-chat"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-contract",
+]
+
+[[package]]
 name = "oc-city"
 version = "0.1.0"
 dependencies = [
@@ -3536,6 +3545,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-tally"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "oc-city",
+ "oc-contract",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "oc-traffic"
 version = "0.1.0"
 dependencies = [
@@ -3611,6 +3631,7 @@ dependencies = [
  "naga",
  "oc-air",
  "oc-army",
+ "oc-chat",
  "oc-city",
  "oc-combat",
  "oc-contract",
@@ -3623,6 +3644,7 @@ dependencies = [
  "oc-police",
  "oc-sky",
  "oc-sound",
+ "oc-tally",
  "oc-traffic",
  "oc-vehicles",
  "oc-water",

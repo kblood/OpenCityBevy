@@ -8,7 +8,7 @@ use crate::{
     streets::Streets,
     temper::{Fright, hash},
     trouble::{AIMED, ARMOUR, BLOCK, CLEARED, IMPACT, Trouble},
-    wants::{CallStopped, CrossingCall, DropCash, WalkLights, Witnessed},
+    wants::{CallStopped, CrossingCall, DropCash, Meeting, Treat, WalkLights, Witnessed},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::*;
@@ -38,12 +38,14 @@ pub struct PeoplePlugin;
 impl Plugin for PeoplePlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<Witnessed>().add_message::<CallStopped>().add_message::<CrossingCall>().add_message::<DropCash>();
+        app.add_message::<Treat>().init_resource::<Meeting>();
         app.init_resource::<WalkLights>().init_resource::<Lying>();
         let ready = resource_exists::<Pavement>;
         app.add_systems(Update, open.in_set(Phase::Think).run_if(resource_exists::<Town>.and_then(not(ready))));
         app.add_systems(Update, think.in_set(Phase::Think).run_if(resource_exists::<Town>.and_then(ready)));
         app.add_systems(Update, sit.in_set(Phase::Move));
-        app.add_systems(Update, (hear.run_if(resource_exists::<Town>.and_then(ready)), pick_up).chain().in_set(Phase::React));
+        let ready = resource_exists::<Town>.and_then(ready);
+        app.add_systems(Update, ((treat, hear).chain().run_if(ready), pick_up).chain().in_set(Phase::React));
     }
 }
 
@@ -164,7 +166,7 @@ struct Out<'w, 's> {
 
 type OnMine = (&'static Body, &'static Owner, &'static mut Walk, &'static mut Act, Option<&'static Dead>, &'static mut Mine);
 
-fn think(around: Around, mut people: ResMut<People>, mut mine: Query<OnMine>, mut out: Out) {
+fn think(around: Around, mut people: ResMut<People>, mut meeting: ResMut<Meeting>, mut mine: Query<OnMine>, mut out: Out) {
     let began = Instant::now();
     let (now, streets, solids) = (around.clock.seconds, &around.pavement.0, &*around.town.solids);
     let Ok((hero, hero_body, hero_car, hero_dead)) = around.player.single() else { return };
@@ -263,6 +265,8 @@ fn think(around: Around, mut people: ResMut<People>, mut mine: Query<OnMine>, mu
         watch(&mut people.crowd.trouble, &around, centre, player.stars);
     }
     people.crowd.step(&scene, streets);
+    let looks = Vec2::new(hero_body.yaw.sin(), hero_body.yaw.cos());
+    meeting.set_if_neq(Meeting(people.crowd.nearby(&player, looks, streets)));
     let eye = around
         .view
         .as_deref()
@@ -599,6 +603,20 @@ struct News<'w, 's> {
     fired: MessageReader<'w, 's, Fired>,
     crash: MessageReader<'w, 's, Crash>,
     crime: MessageReader<'w, 's, Crime>,
+}
+
+/// What the player's words did to them.
+fn treat(
+    clock: Res<Clock>,
+    pavement: Res<Pavement>,
+    mut people: ResMut<People>,
+    mut asked: MessageReader<Treat>,
+    player: Query<(Entity, &Body), With<Player>>,
+) {
+    let Ok((hero, body)) = player.single() else { return };
+    for t in asked.read() {
+        people.crowd.treat(clock.seconds, &pavement.0, (hero.to_bits(), flat(body.at)), t.who.to_bits(), t.how);
+    }
 }
 
 fn hear(

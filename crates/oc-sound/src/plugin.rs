@@ -1080,9 +1080,10 @@ fn car_radio(
     let count = set.stations.len();
     let first = (Chance(car.to_bits()).roll() as usize) % count;
     let dial = set.dials.entry(car).or_insert(Some(first));
-    let turned = pressed.focus == Focus::Game && pressed.now(Action::RadioNext);
+    let (next, last) = (pressed.now(Action::RadioNext), pressed.now(Action::RadioLast));
+    let turned = pressed.focus == Focus::Game && (next || last);
     if turned {
-        *dial = radio::turn(*dial, count);
+        *dial = if next { radio::turn(*dial, count) } else { radio::turn_back(*dial, count) };
         studio.play("static", None, 1.0, 1.0);
     }
     let dial = *dial;

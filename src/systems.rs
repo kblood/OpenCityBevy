@@ -31,6 +31,8 @@ impl Plugin for SystemsPlugin {
             oc_traffic::plugin::TrafficPlugin,
             oc_vehicles::plugin::VehiclesPlugin,
             oc_people::plugin::PeoplePlugin,
+            oc_chat::plugin::ChatPlugin,
+            oc_tally::plugin::TallyPlugin,
             oc_police::plugin::PolicePlugin,
             oc_combat::plugin::CombatPlugin,
             oc_economy::plugin::EconomyPlugin { saves: self.saves.clone() },

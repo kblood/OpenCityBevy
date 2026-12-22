@@ -8,6 +8,9 @@ use std::{fs, io, path::Path};
 pub const PICTURES: [u32; 3] = [180, 270, 360];
 /// The most frames a second; 0 follows the screen.
 pub const LIMITS: [u32; 3] = [0, 60, 30];
+/// The usual field of view, and the least and the most.
+pub const FOV: u8 = 60;
+pub const FOVS: (u8, u8) = (45, 85);
 pub const WOBBLES: [&str; 3] = ["Off", "Subtle", "Strong"];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -27,9 +30,13 @@ pub struct Settings {
     pub effects: u8,
     pub radio: u8,
     pub voices: u8,
+    /// Field of view on foot, degrees from top to bottom; a car adds to it with its speed.
+    pub fov: u8,
     /// Mouse and stick speed, 1 to 20; 10 is normal.
     pub mouse: u8,
     pub invert: bool,
+    /// The pad shakes in crashes, when hurt and when shooting.
+    pub rumble: bool,
     pub subtitles: bool,
     /// Less shaking, flashing and wobble.
     pub calm: bool,
@@ -51,8 +58,10 @@ impl Default for Settings {
             effects: 10,
             radio: 7,
             voices: 10,
+            fov: FOV,
             mouse: 10,
             invert: false,
+            rumble: true,
             subtitles: true,
             calm: false,
             round_map: true,
@@ -77,6 +86,7 @@ impl Settings {
             *v = (*v).min(10);
         }
         self.mouse = self.mouse.clamp(1, 20);
+        self.fov = self.fov.clamp(FOVS.0, FOVS.1);
         self
     }
 }

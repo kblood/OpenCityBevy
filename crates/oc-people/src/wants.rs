@@ -1,6 +1,10 @@
 //! Messages between the crowd and other systems that the contract does not have yet.
 
 use crate::lights::Lamp;
+pub use crate::{
+    meet::{How, Met, Nearby},
+    temper::Sort,
+};
 use bevy::prelude::*;
 use oc_contract::Crime;
 use std::collections::BTreeMap;
@@ -42,4 +46,15 @@ pub struct CrossingCall {
 pub struct DropCash {
     pub at: Vec3,
     pub amount: i64,
+}
+
+/// Who is beside the player: to talk to, to overhear, to walk behind. Written by the crowd each frame in `Phase::Think`.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Meeting(pub Nearby);
+
+/// The player has talked with one of the crowd, or followed them. Whoever leads the talk writes it, **this crate answers it**.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Treat {
+    pub who: Entity,
+    pub how: How,
 }

@@ -13,7 +13,7 @@ use crate::{
     street::{Event, Kind, Street, Thing},
     temper::{AfterCrash, Fright, Rest, Wear, after_crash, at_gun},
     trouble::{BLAST, BLOCK, IMPACT, SHOT, SOLDIERS, Size},
-    wants::{CallWalk, ClosedStreet, PEOPLE, Signals, TRAFFIC},
+    wants::{CallWalk, ClosedStreet, PEOPLE, Signals, TRAFFIC, WaitThere},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use glam::Vec2;
@@ -55,10 +55,11 @@ impl Plugin for TrafficPlugin {
         app.init_resource::<Signals>()
             .init_resource::<ClosedStreet>()
             .add_message::<CallWalk>()
+            .add_message::<WaitThere>()
             .add_systems(Update, open.in_set(Phase::Think).run_if(resource_exists::<Town>).before(see))
             .add_systems(Update, (see, think, fill).chain().in_set(Phase::Think).run_if(resource_exists::<Traffic>))
             .add_systems(Update, place.in_set(Phase::Move).run_if(resource_exists::<Traffic>))
-            .add_systems(Update, (hear, crash).chain().in_set(Phase::React).run_if(resource_exists::<Traffic>));
+            .add_systems(Update, (hear, waits, crash).chain().in_set(Phase::React).run_if(resource_exists::<Traffic>));
     }
 }
 
@@ -929,6 +930,16 @@ fn hear(
     t.taking += began.elapsed();
 }
 
+/// A driver who was asked to wait does so.
+fn waits(mut traffic: ResMut<Traffic>, mut asked: MessageReader<WaitThere>) {
+    let t = &mut *traffic;
+    for w in asked.read() {
+        if let Some(State::Lane(id)) = t.autos.iter().find(|a| a.car == w.car && a.fright.is_none()).map(|a| a.state) {
+            t.street.halt(id, w.seconds);
+        }
+    }
+}
+
 /// Hits: how much they wear a car, and a light touch that only stops it for a moment.
 fn crash(mut traffic: ResMut<Traffic>, clock: Res<Clock>, cars: Query<(&Motion, &Vehicle)>, mut crashes: MessageReader<Crash>) {
     let t = &mut *traffic;
@@ -1028,6 +1039,26 @@ mod tests {
         let mut q = app.world_mut().query::<(Entity, &Body, &Motion, &Vehicle, &Owner)>();
         let all = q.iter(app.world()).filter(|c| c.4.0 == TRAFFIC);
         all.map(|c| (c.0, *c.1, *c.2, c.3.clone())).collect()
+    }
+
+    #[test]
+    fn a_driver_waits_when_asked_and_then_drives_on() {
+        let mut app = game();
+        run(&mut app, 8.0);
+        let fast = |c: &(Entity, Body, Motion, Vehicle)| c.1.velocity.length() > 5.0;
+        let far = |c: &(Entity, Body, Motion, Vehicle)| flat(c.1.at).distance(Vec2::splat(30.0));
+        let near = ours(&mut app).into_iter().filter(fast).min_by(|a, b| far(a).total_cmp(&far(b)));
+        let car = near.expect("one that drives").0;
+        app.world_mut().write_message(WaitThere { car, seconds: 8.0 });
+        run(&mut app, 6.0);
+        let speed = |app: &App| app.world().get::<Body>(car).unwrap().velocity.length();
+        assert!(speed(&app) < 0.3, "{}", speed(&app));
+        let mut top = 0.0f32;
+        for _ in 0..40 {
+            run(&mut app, 0.5);
+            top = top.max(speed(&app));
+        }
+        assert!(top > 2.0, "{top}");
     }
 
     #[test]
