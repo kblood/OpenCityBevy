@@ -209,6 +209,26 @@ pub fn give_way() -> Canvas {
     })
 }
 
+/// What one sees from behind: bare metal of the same outline, with a folded rim and the two rails that hold it to its post.
+pub fn back(front: &Canvas) -> Canvas {
+    let (w, h) = (front.w, front.h);
+    let there = |x: usize, y: usize| x < w && y < h && front.px[y * w + x][3] > 127;
+    let mut c = Canvas::new(w, h, CLEAR);
+    for (x, y) in (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).filter(|(x, y)| there(*x, *y)) {
+        let inner = x > 0 && y > 0 && there(x - 1, y) && there(x + 1, y) && there(x, y - 1) && there(x, y + 1);
+        // Each rail is two texels high, with its shadow below.
+        let rail = [h * 3 / 10, h * 7 / 10].into_iter().find_map(|top| y.checked_sub(top).filter(|k| *k < 3));
+        let metal = match rail {
+            _ if !inner => 0x747b7e,
+            Some(2) => 0x858c8f,
+            Some(_) => 0xc3c9cb,
+            None => 0xa7adb0,
+        };
+        c.set(x, y, solid(metal));
+    }
+    c
+}
+
 pub fn speed_limit(mph: u32) -> Canvas {
     let mut c = Canvas::new(35, 43, solid(0xe8e6dd));
     c.frame(1, solid(0x26282b));
@@ -607,6 +627,11 @@ impl Faces {
             self.all.push(draw());
             self.all.len() - 1
         })
+    }
+    /// The back of a face that is there already.
+    pub fn back(&mut self, i: usize) -> usize {
+        let back = back(&self.all[i]);
+        self.add(format!("back of {i}"), || back)
     }
     pub fn len(&self) -> usize {
         self.all.len()
