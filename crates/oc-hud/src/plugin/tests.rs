@@ -149,6 +149,29 @@ fn facts_show_and_only_changes_touch_the_picture() {
 }
 
 #[test]
+fn held_keys_go_on_while_the_game_stands_still() {
+    let mut app = app();
+    press(&mut app, KeyCode::KeyP);
+    change(&mut app, |k| k.release(KeyCode::KeyP));
+    // As the core does in every pause.
+    app.world_mut().resource_mut::<Time<Virtual>>().pause();
+    let hold = |app: &mut App, key| {
+        press(app, key);
+        (0..13).for_each(|_| app.update());
+        change(app, |k| k.release(key));
+    };
+    hold(&mut app, KeyCode::ArrowDown);
+    let Screen::Sheet(sheet) = screen(&app) else { panic!("no pause menu") };
+    assert!(sheet.chosen > 2, "row {}", sheet.chosen);
+
+    app.world_mut().resource_mut::<Hud>().pages.show(Page::Map);
+    let middle = |app: &App| app.world().resource::<Hud>().pages.map.centre;
+    let before = middle(&app);
+    hold(&mut app, KeyCode::ArrowRight);
+    assert!(middle(&app).distance(before) > 10.0, "{before} to {}", middle(&app));
+}
+
+#[test]
 fn others_may_set_the_marker() {
     let mut app = app();
     let at = Vec2::new(300.0, -80.0);
@@ -194,27 +217,4 @@ fn photo_mode_takes_the_keys_until_it_is_left() {
     assert_eq!(photo(&app), PhotoMode::default());
     let Screen::Sheet(sheet) = screen(&app) else { panic!("no pause menu") };
     assert_eq!((sheet.title.as_str(), sheet.rows[sheet.chosen].text.as_str()), ("Paused", "Photo mode"));
-}
-
-#[test]
-fn held_keys_go_on_while_the_game_stands_still() {
-    let mut app = app();
-    press(&mut app, KeyCode::KeyP);
-    change(&mut app, |k| k.release(KeyCode::KeyP));
-    // As the core does in every pause.
-    app.world_mut().resource_mut::<Time<Virtual>>().pause();
-    let hold = |app: &mut App, key| {
-        press(app, key);
-        (0..13).for_each(|_| app.update());
-        change(app, |k| k.release(key));
-    };
-    hold(&mut app, KeyCode::ArrowDown);
-    let Screen::Sheet(sheet) = screen(&app) else { panic!("no pause menu") };
-    assert!(sheet.chosen > 2, "row {}", sheet.chosen);
-
-    app.world_mut().resource_mut::<Hud>().pages.show(Page::Map);
-    let middle = |app: &App| app.world().resource::<Hud>().pages.map.centre;
-    let before = middle(&app);
-    hold(&mut app, KeyCode::ArrowRight);
-    assert!(middle(&app).distance(before) > 10.0, "{before} to {}", middle(&app));
 }
