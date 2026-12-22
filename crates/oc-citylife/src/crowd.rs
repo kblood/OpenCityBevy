@@ -7,16 +7,19 @@ use oc_city::collide::World;
 pub const CAP: usize = 30;
 /// And so many at one of them.
 pub const AT_ONE: usize = 20;
+/// Both for the low, the middle and the high quality. The first spots of a place are of those it cannot do without.
+pub const LEVELS: [(usize, usize); 3] = [(18, 12), (CAP, AT_ONE), (40, 26)];
 /// A place fills when the player is so near to its edge, and is given up beyond the second distance.
 pub const NEAR: f32 = 145.0;
 pub const FAR: f32 = 190.0;
 
-/// Shares [`CAP`] out: each ask is a place, the player's distance and how many it could take. The nearest comes first.
-pub fn shares(asks: &mut [(usize, f32, usize)]) -> impl Iterator<Item = (usize, usize)> {
+/// Shares `cap` people out, `at_one` place that many at most: each ask is a place, the player's distance and how many it could take.
+/// The nearest comes first.
+pub fn shares(asks: &mut [(usize, f32, usize)], (cap, at_one): (usize, usize)) -> impl Iterator<Item = (usize, usize)> {
     asks.sort_by(|a, b| a.1.total_cmp(&b.1));
-    let mut left = CAP;
+    let mut left = cap;
     asks.iter().map(move |(place, _, wants)| {
-        let gets = (*wants).min(AT_ONE).min(left);
+        let gets = (*wants).min(at_one).min(left);
         left -= gets;
         (*place, gets)
     })

@@ -40,7 +40,7 @@ const WOOD: u32 = 0x7a5130;
 const GROWN: f32 = 1.15;
 
 /// Every id [`prop`] knows a shape of its own for.
-pub const IDS: [&str; 32] = [
+pub const IDS: [&str; 35] = [
     "kestrel",
     "pipit",
     "morrow",
@@ -73,9 +73,15 @@ pub const IDS: [&str; 32] = [
     "pistol-quiet",
     "smg-quiet",
     "marksman-quiet",
+    "pistol-lamp",
+    "shotgun-sight-lamp",
+    "rifle-quiet-sight-lamp",
 ];
 /// Behind the id of a gun that wears a silencer.
 pub const QUIET: &str = "-quiet";
+/// Behind that, for a gun with a sight on top and one with a lamp under the barrel: `rifle-quiet-sight-lamp`.
+pub const SIGHT: &str = "-sight";
+pub const LAMP: &str = "-lamp";
 
 /// A box for both arms, its middle at the origin, with a strip of tape over it.
 pub fn parcel(size: Vec3, colour: u32) -> Shape {
@@ -115,16 +121,69 @@ fn quiet(gun: Prop) -> Prop {
     let mut tube = Smith(Sculpt::default());
     let tip = gun.tip / GROWN;
     tube.0.cube(tip + Vec3::Z * (LONG / 2.0 - 0.010), Vec3::new(0.036, 0.036, LONG + 0.020), Skin::on(HIPS), 0x17181c);
-    let tube = tube.done(gun.hold, Vec3::ZERO, 0.0, tip + Vec3::Z * LONG);
+    Prop { tip: (tip + Vec3::Z * LONG) * GROWN, ..put_on(gun, tube) }
+}
+
+/// The gun with something more on it; how it is held stays.
+fn put_on(gun: Prop, more: Smith) -> Prop {
+    let more = more.done(gun.hold, Vec3::ZERO, 0.0, Vec3::ZERO).shape;
     let mut shape = gun.shape;
     let first = shape.verts.len() as u16;
-    shape.verts.extend(tube.shape.verts);
-    shape.faces.extend(tube.shape.faces.iter().map(|f| f.map(|i| i + first)));
-    Prop { shape, tip: tube.tip, ..gun }
+    shape.verts.extend(more.verts);
+    shape.faces.extend(more.faces.iter().map(|f| f.map(|i| i + first)));
+    Prop { shape, ..gun }
+}
+
+/// The same gun with a small window on top that has a red dot in it.
+fn sighted(id: &str, gun: Prop) -> Prop {
+    let v = Vec3::new;
+    // The top of the gun where it stands.
+    let top = if id.starts_with("smg") {
+        0.086
+    } else if id.starts_with("shotgun") {
+        0.081
+    } else {
+        0.122
+    };
+    let mut s = Smith(Sculpt::default());
+    s.bar(0.000, 0.070, top + 0.005, 0.026, 0.012, DARK);
+    s.bar(0.020, 0.050, top + 0.029, 0.040, 0.038, 0x17181c);
+    let y = top + 0.030;
+    s.0.plate(v(0.0, y, 0.0505), v(0.015, 0.0, 0.0), v(0.0, 0.014, 0.0), Skin::on(HIPS), 0x7fb0d0);
+    s.0.plate(v(0.0, y, 0.0195), v(-0.015, 0.0, 0.0), v(0.0, 0.014, 0.0), Skin::on(HIPS), 0x5a7f90);
+    s.0.plate(v(0.0, y, 0.0180), v(-0.004, 0.0, 0.0), v(0.0, 0.004, 0.0), Skin::on(HIPS), 0xff4a30);
+    put_on(gun, s)
+}
+
+/// The same gun with a lamp under its barrel.
+fn lamped(id: &str, gun: Prop) -> Prop {
+    let v = Vec3::new;
+    // From where to where, and how high its middle is.
+    let (from, to, y) = if id.starts_with("smg") {
+        (0.195, 0.262, 0.034)
+    } else if id.starts_with("shotgun") {
+        (0.450, 0.550, 0.038)
+    } else if id.starts_with("rifle") {
+        (0.335, 0.425, 0.014)
+    } else {
+        (0.082, 0.145, 0.018)
+    };
+    let mut s = Smith(Sculpt::default());
+    s.bar(from, to, y, 0.026, 0.026, DARK);
+    s.bar(to - 0.022, to + 0.006, y, 0.034, 0.032, 0x17181c);
+    s.0.plate(v(0.0, y, to + 0.0065), v(0.013, 0.0, 0.0), v(0.0, 0.012, 0.0), Skin::on(HIPS), 0xfff2c8);
+    put_on(gun, s)
 }
 
 /// The shape for a weapon id. Ids nobody drew get the nearest kind, going by the name; empty is bare hands.
 pub fn prop(id: &str) -> Option<Prop> {
+    // From the outside in: the lamp is the last word.
+    if let Some(bare) = id.strip_suffix(LAMP) {
+        return prop(bare).map(|gun| lamped(bare, gun));
+    }
+    if let Some(bare) = id.strip_suffix(SIGHT) {
+        return prop(bare).map(|gun| sighted(bare, gun));
+    }
     if let Some(bare) = id.strip_suffix(QUIET) {
         return prop(bare).map(quiet);
     }
@@ -348,4 +407,27 @@ pub fn prop(id: &str) -> Option<Prop> {
         _ if id.contains("sword") || id.contains("club") || id.contains("axe") => return prop("pipe"),
         _ => return prop("pistol"),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parts_on_a_gun_show_and_leave_the_grip_and_the_barrel_where_they_are() {
+        for (bare, full) in [
+            ("pistol", "pistol-lamp"),
+            ("smg", "smg-sight-lamp"),
+            ("shotgun", "shotgun-sight-lamp"),
+            ("rifle", "rifle-sight-lamp"),
+            ("rifle-quiet", "rifle-quiet-sight-lamp"),
+        ] {
+            let (a, b) = (prop(bare).unwrap(), prop(full).unwrap());
+            assert_eq!((a.hold, a.support, a.stock, a.tip), (b.hold, b.support, b.stock, b.tip), "{full}");
+            assert!(b.shape.verts.len() > a.shape.verts.len(), "{full}");
+            // Nothing stands out before the muzzle.
+            assert!(b.shape.verts.iter().all(|v| v.at.z < b.tip.z + 0.02), "{full}");
+        }
+        assert!(prop("rifle-quiet").unwrap().tip.z > prop("rifle").unwrap().tip.z);
+    }
 }

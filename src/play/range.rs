@@ -147,6 +147,11 @@ impl Range {
                 shelf.launch.write(Launch { thing, at, velocity, by: w.me.id, own: None, harm: 0.0, fuse, mark: None });
                 Some(true)
             }
+            // Whether that weapon is in the hand, or nothing at all: `holds none`.
+            "holds" => {
+                let held = if w.held.weapon.is_empty() { "none" } else { w.held.weapon.as_str() };
+                if held == word(1) { Some(true) } else { (t > 2.0).then_some(false) }
+            }
             "arm" => {
                 if first {
                     self.pressed_at = 0.0;

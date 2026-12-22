@@ -576,6 +576,22 @@ fn torches_come_out_at_night_and_light_whoever_is_in_the_beam() {
 }
 
 #[test]
+fn a_burning_lamp_on_a_gun_shows_the_player_to_an_officer_far_off_at_night() {
+    let mut g = Game::new(vec![]);
+    g.app.world_mut().resource_mut::<Clock>().hour = 23.0;
+    // Farther than they see by night, nearer than by day.
+    let post = Vec3::new(0.0, 0.0, -49.0);
+    let officer = g.officer(post, PI);
+    g.app.world_mut().get_mut::<Cop>(officer).unwrap().post = Some(flat(post));
+    let sees = |g: &Game| g.app.world().get::<Cop>(officer).unwrap().eye.sees;
+    g.run(0.3);
+    assert!(!sees(&g));
+    g.app.world_mut().entity_mut(g.me).insert(oc_contract::Shines);
+    g.run(0.4);
+    assert!(sees(&g));
+}
+
+#[test]
 fn other_clothes_put_on_unseen_are_not_what_the_police_look_for() {
     let mut g = Game::hunt(1);
     g.officer(Vec3::new(0.0, 0.0, -70.0), PI);

@@ -2,7 +2,7 @@
 //! birdwatcher stands at the lake, and the bird book opens on the phone.
 
 use crate::{
-    aviary::{Aviary, STEP},
+    aviary::{Aviary, LEVELS, STEP},
     batch::{Batch, Eye, Shapes},
     book::{PAGES, page_of, page_of_kind},
     frame::{flat, yaw_of},
@@ -325,7 +325,7 @@ fn still(p: Vec2) -> f32 {
 
 fn think(
     (town, clock, view, pressed): (Res<Town>, Res<Clock>, Res<View>, Res<Pressed>),
-    (weather, swell, wet): (Option<Res<Weather>>, Res<Swell>, Res<InWater>),
+    (weather, swell, wet, plenty): (Option<Res<Weather>>, Res<Swell>, Res<InWater>, Option<Res<Plenty>>),
     mut birds: ResMut<Birds>,
     mut prompt: ResMut<Prompt>,
     (mut blips, mut phone, mut in_view): (ResMut<Blips>, ResMut<OnPhone>, ResMut<InView>),
@@ -416,6 +416,7 @@ fn think(
     }
 
     // The birds, in steps of the same length.
+    aviary.flocks = plenty.as_deref().copied().unwrap_or_default().of(LEVELS);
     b.owed = (b.owed + clock.dt).min(STEP * STEPS as f32);
     while b.owed >= STEP {
         b.owed -= STEP;

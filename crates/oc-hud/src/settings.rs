@@ -25,7 +25,7 @@ pub const VIEWS: (usize, usize) = (4, 5);
 /// How much is shown of the sequences that tell the story.
 pub const FILMS: [&str; 3] = ["Full", "Short", "Off"];
 pub const WOBBLES: [&str; 3] = ["Off", "Subtle", "Strong"];
-/// What the light, the wet streets and the weather may cost. docs/LOOK.md says what each step has.
+/// What the light, the wet streets and the weather may cost, and how full the city is. docs/LOOK.md says what each step has.
 pub const QUALITIES: [&str; 3] = ["Low", "Middle", "High"];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -34,8 +34,10 @@ pub const QUALITIES: [&str; 3] = ["Low", "Middle", "High"];
 pub struct Settings {
     /// Index into [`PICTURES`].
     pub picture: usize,
-    /// Index into [`QUALITIES`].
+    /// Index into [`QUALITIES`]: what the player chose, or with `auto` what the game has come to.
     pub quality: usize,
+    /// The game itself looks for the quality that runs smoothly.
+    pub auto: bool,
     pub dither: bool,
     /// Dark lines round things.
     pub outline: bool,
@@ -97,6 +99,7 @@ impl Default for Settings {
         Settings {
             picture: 2,
             quality: 1,
+            auto: true,
             dither: true,
             outline: false,
             wobble: 1,
@@ -190,7 +193,11 @@ pub fn parse(text: &str) -> (Settings, Bindings, Vec<String>) {
         Err(e) => return (Settings::default(), Bindings::default(), vec![e.to_string()]),
     };
     let (bindings, mut problems) = Bindings::from_json(&value["controls"]);
-    let settings = one_by_one(&value["settings"], &mut problems);
+    let mut settings = one_by_one(&value["settings"], &mut problems);
+    // From before the quality could look after itself: it may have been chosen by hand.
+    if value["settings"].get("quality").is_some() && value["settings"].get("auto").is_none() {
+        settings.auto = false;
+    }
     (settings.tidy(), bindings, problems)
 }
 

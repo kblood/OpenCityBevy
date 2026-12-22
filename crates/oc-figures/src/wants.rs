@@ -18,7 +18,7 @@ pub enum FigureMesh {
 }
 
 /// The weapon id a person has in hand, empty for bare hands. **Weapons** write it on everybody (combat has the same component).
-/// A gun with a silencer has `-quiet` behind its id. Without it the player's hand is read from `Held`, and others who aim or swing get a pistol or a baton.
+/// A gun with a silencer has `-quiet` behind its id, one with a sight `-sight` and one with a lamp `-lamp`, in this order. Without it the player's hand is read from `Held`, and others who aim or swing get a pistol or a baton.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Wields(pub &'static str);
 

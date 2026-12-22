@@ -102,6 +102,12 @@ impl Fauna {
         self.lake.hear(at, din);
     }
 
+    /// The player whistles: dogs know what that is, and pigeons right beside it go up as at a horn.
+    pub fn whistled(&mut self, at: Vec3, told: &mut Told) {
+        self.pets.whistled(at, &self.places, told);
+        self.birds.hear(at, Din::Horn, &self.places, told);
+    }
+
     /// A shot from one place to where it ended.
     pub fn shot(&mut self, from: Vec3, to: Vec3, told: &mut Told) -> bool {
         let hits = [

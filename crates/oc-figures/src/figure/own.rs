@@ -131,10 +131,12 @@ impl Figure {
         }
 
         let two = prop.hold == Hold::Long;
+        // The eye looks just over whatever is highest on the gun.
+        let top = prop.shape.verts.iter().fold(0.0, |top, v| v.at.y.max(top)) / s + 0.012;
         let (ready, aimed) = if two {
-            (Vec3::new(-0.13, -0.19, 0.30), Vec3::new(-0.045, -0.115, 0.29))
+            (Vec3::new(-0.13, -0.19, 0.30), Vec3::new(-0.045, -top, 0.29))
         } else {
-            (Vec3::new(-0.12, -0.17, 0.41), Vec3::new(-0.035, -0.075, 0.37))
+            (Vec3::new(-0.12, -0.17, 0.41), Vec3::new(-0.035, -top, 0.37))
         };
         let loads = n.doing == Doing::Reload;
         let mut grip = if loads { Vec3::new(-0.09, -0.15, 0.37) } else { ready.lerp(aimed, self.sights) } + sway;

@@ -8,6 +8,7 @@ use crate::{
 };
 use glam::{Vec2, Vec3};
 use oc_city::collide::World;
+use std::f32::consts::{FRAC_PI_2, PI};
 
 /// Horses sleep on their feet between these hours.
 pub const NIGHT: [f32; 2] = [21.5, 6.0];
@@ -119,6 +120,9 @@ pub struct Mind {
     /// How long it has got no nearer, and how near it was.
     pub stuck: f32,
     near: f32,
+    /// Whether it has looked for a place beside whoever called it, and that place from their feet: none without room on either side.
+    chosen: bool,
+    beside: Option<Vec2>,
 }
 
 /// What it knows of the world just now.
@@ -127,7 +131,32 @@ pub struct Sees {
     pub hour: f32,
     /// Where the player is.
     pub me: Option<Vec3>,
+    /// The side of the player that the camera does not look over, and the way from them to the camera.
+    pub aside: Vec2,
+    pub back: Vec2,
     pub dt: f32,
+}
+
+/// A called horse leaves so much room between its side and the player: enough to turn on the spot, and near enough to get on.
+const ARM: f32 = 1.2;
+/// From here on it knows on which side it will stop, and beyond the other it thinks again.
+const CHOOSES: [f32; 2] = [14.0, 20.0];
+/// Where it stops without room beside them: an arm's length off, or behind the camera when it comes from there.
+const STANDS: [f32; 2] = [2.2, 8.0];
+
+/// The place beside the player where a horse has room, from their feet: on the wished side, or else on the other one. Behind
+/// them it would stand before the camera.
+fn beside(h: &Horse, world: &World, me: Vec3, aside: Vec2) -> Option<Vec2> {
+    // Its long side lies along the way they look.
+    let along = left(aside);
+    let half = h.half();
+    [aside, -aside].into_iter().map(|side| side * (half.x + ARM)).find(|to| {
+        let p = flat(me) + *to;
+        let level = (world.ground(p, me.y + 0.6, 0.0) - me.y).abs() < 0.6 && world.keep_wheels(p, 0.4).distance_squared(p) < 0.04;
+        let way = to.normalize_or_zero();
+        let free = || world.rect_contact(p, along, half + 0.1, me.y + 0.6, me.y + 2.2).is_none();
+        level && free() && world.sweep(me + Vec3::Y * 1.0, lift(way, 0.0), to.length(), 0.05) >= to.length()
+    })
 }
 
 fn ease(now: &mut f32, to: f32, by: f32) {
@@ -151,11 +180,14 @@ impl Mind {
             look: 0.0,
             stuck: 0.0,
             near: f32::MAX,
+            chosen: false,
+            beside: None,
         }
     }
 
     pub fn set(&mut self, task: Task) {
         (self.task, self.stuck, self.near, self.whim, self.wait) = (task, 0.0, f32::MAX, 0, 1.0);
+        (self.chosen, self.beside) = (false, None);
     }
     /// Sends it along these corners.
     pub fn send(&mut self, way: Vec<Vec2>, yaw: f32, home: bool) {
@@ -181,30 +213,77 @@ impl Mind {
         ease(&mut self.head.calls, if h.fright > 0.3 { 1.0 } else { 0.0 }, dt * if h.fright > 0.3 { 4.0 } else { 0.8 });
     }
 
+    /// To the side of whoever whistled.
+    fn comes(&mut self, h: &Horse, world: &World, see: &Sees) -> Reins {
+        const HOLD: Reins = Reins { drive: -0.2, steer: 0.0, jump: false, rear: false };
+        let (at, dt) = (flat(h.at), see.dt);
+        let Some(feet) = see.me else { return Reins::default() };
+        let me = flat(feet);
+        let off = at - me;
+        let far = off.length();
+        if far > CHOOSES[1] {
+            (self.chosen, self.beside) = (false, None);
+        } else if far < CHOOSES[0] && !self.chosen {
+            let aside = see.aside.normalize_or(left(-off).normalize_or(Vec2::X));
+            // One that stands well already stays there.
+            let (f, lies) = (ahead(h.yaw), off.dot(aside));
+            let wide = h.half().x * left(f).dot(aside).abs() + h.half().y * f.dot(aside).abs();
+            if h.gap(me) < ARM + 0.1 && lies.abs() - wide > if lies > 0.0 { 0.5 } else { 1.0 } {
+                self.set(Task::Waits);
+                return HOLD;
+            }
+            self.beside = beside(h, world, feet, aside);
+            (self.chosen, self.near, self.stuck) = (true, f32::MAX, 0.0);
+        }
+        // Without room beside them it stops where it comes from. So it does close to them when something is in its way.
+        let stands = STANDS[usize::from(off.dot(see.back) > 0.5 * far)];
+        if far < stands + 0.8 && self.beside.is_none() || far < 3.5 && self.stuck > 2.5 {
+            self.set(Task::Waits);
+            return HOLD;
+        }
+        let to = me + self.beside.unwrap_or(off.normalize_or_zero() * stands);
+        let left_over = at.distance(to);
+        self.progress(left_over, dt);
+        if let Some(side) = self.beside.filter(|_| left_over < 0.45) {
+            // It looks where they look, or the other way when that is nearer.
+            let yaw = yaw_of(left(side));
+            let turned = turn(h.yaw, yaw);
+            let turned = if turned.abs() > FRAC_PI_2 { turn(h.yaw, yaw + PI) } else { turned };
+            if h.speed.abs() > 0.3 {
+                return HOLD;
+            }
+            if turned.abs() < 0.3 {
+                self.set(Task::Waits);
+                return HOLD;
+            }
+            return face(h, h.yaw + turned);
+        }
+        // Not through them, but round them on the side where it will stand.
+        let way = (to - at).normalize_or_zero();
+        let passes = (me - at).dot(way);
+        let close = (me - at - way * passes).length() < h.half().x + 0.8;
+        let to = if self.beside.is_some() && close && (0.0..left_over).contains(&passes) {
+            let round = left(off).normalize_or_zero();
+            me + round * if round.dot(to - me) < 0.0 { -2.4 } else { 2.4 }
+        } else {
+            to
+        };
+        let gait = match left_over {
+            f if f > 24.0 => Gait::Gallop,
+            f if f > 11.0 => Gait::Canter,
+            f if f > 5.0 => Gait::Trot,
+            _ => Gait::Walk,
+        };
+        toward(h, to, gait, true, Some((&mut self.feeler, world, dt)))
+    }
+
     /// Reins for the next moment. Nobody is in the saddle.
     pub fn think(&mut self, h: &Horse, world: &World, see: &Sees) -> Reins {
         let (at, dt) = (flat(h.at), see.dt);
         let sleepy = night(see.hour);
         self.nod(h, matches!(self.task, Task::Comes | Task::Leads(..)), sleepy, dt);
         match self.task {
-            Task::Comes => {
-                let Some(me) = see.me else { return Reins::default() };
-                let far = at.distance(flat(me));
-                if far < 3.0 {
-                    self.set(Task::Waits);
-                    return Reins { drive: -0.2, ..Reins::default() };
-                }
-                self.progress(far, dt);
-                let gait = match far {
-                    f if f > 24.0 => Gait::Gallop,
-                    f if f > 11.0 => Gait::Canter,
-                    f if f > 6.0 => Gait::Trot,
-                    _ => Gait::Walk,
-                };
-                // It stops an arm's length before them.
-                let to = flat(me) + (at - flat(me)).normalize_or_zero() * 2.2;
-                toward(h, to, gait, true, Some((&mut self.feeler, world, dt)))
-            }
+            Task::Comes => self.comes(h, world, see),
             Task::Leads(yaw, home) => {
                 let Some(&to) = self.way.get(self.next) else {
                     if turn(h.yaw, yaw).abs() < 0.08 {

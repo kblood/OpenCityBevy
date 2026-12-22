@@ -1,0 +1,98 @@
+# The number keys: a weapon by its kind, the next of the same kind, the one before, and none of it while a page is open. Then the
+# red dot sight and the gun lamp from Latch & Lead, and the lamp by night.
+#   node scripts/smoke.mjs --play scripts/play/arms-keys.txt --out test-results/arms-keys
+wait 2
+tap backspace 3
+hour 14
+weather clear
+guard
+cash 2000
+# The open square before the gun shop: few people about.
+place 126 84 -90
+give pistol 30
+give revolver 12
+give smg 60
+give rifle 60
+give bat 1
+wait 1
+tap 1
+holds none
+tap 3
+holds pistol
+tap 3
+holds revolver
+tap 3
+holds pistol
+tap 6
+holds rifle
+tap 9
+holds pistol
+tap 9
+holds rifle
+tap 2
+holds bat
+# Nothing to throw is carried: a word about it, and the bat stays.
+tap 8
+reads 3 none of those
+holds bat
+tap 4
+holds smg
+# The numbers beside the fields; a number moves the wheel too.
+grip tab
+wait 0.5
+shot keys-wheel
+grip tab+3
+wait 0.2
+grip tab
+wait 0.4
+shot keys-wheel-handguns
+grip off
+wait 0.5
+holds pistol
+tap 6
+holds rifle
+# In the shop the numbers do nothing, and both parts go on the rifle in hand.
+place 102.97 102.9 0
+wait 1.5
+tap e
+until menu 5
+wait 0.5
+tap 3
+holds rifle
+reads 5 Red dot sight
+choose Red dot sight
+wait 0.5
+choose Gun lamp
+wait 0.5
+shot keys-shelf
+tap escape 2
+until nomenu 5
+holds rifle
+# By day: what is on the gun.
+place 126 84 -90
+wait 1.5
+shot lamp-day
+# By night: on, off, on again, and aimed.
+hour 23
+wait 2
+shot lamp-on
+tap l
+wait 0.8
+shot lamp-off
+tap l
+wait 0.8
+grip aim
+wait 1
+shot lamp-aimed
+grip off
+wait 0.5
+# Another gun has none.
+tap 3
+wait 0.8
+shot lamp-pistol
+# At the front of the shop, where the light falls on the wall.
+tap 6
+place 107 96.5 0
+wait 1.5
+shot lamp-wall
+state

@@ -69,7 +69,7 @@ pub struct FarmPlugin;
 impl Plugin for FarmPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Yard>().init_resource::<Bulk>().init_resource::<FarmGoal>().add_message::<RadioLine>();
-        app.add_systems(Startup, make_mesh);
+        app.add_message::<Whistled>().add_systems(Startup, make_mesh);
         let there = resource_exists::<Town>;
         // A mission may end and a game be loaded in the menu, while nobody thinks.
         app.add_systems(Update, (missions, saves).chain().before(Phase::Think));
@@ -313,6 +313,7 @@ struct Around<'w, 's> {
     people: Query<'w, 's, (&'static Body, &'static mut Walk, &'static Owner, &'static Act), (With<Person>, Without<Dead>, Without<Player>)>,
     cars: Query<'w, 's, (Entity, &'static Body, &'static Vehicle)>,
     alarms: MessageReader<'w, 's, Alarm>,
+    whistles: MessageReader<'w, 's, Whistled>,
     shots: MessageReader<'w, 's, Fired>,
     crashes: MessageReader<'w, 's, Crash>,
 }
@@ -367,6 +368,7 @@ fn think(
     if far > AWAKE && yard.farm.work.task.is_none() {
         // Nobody here sees or hears anything.
         near.alarms.clear();
+        near.whistles.clear();
         near.shots.clear();
         near.crashes.clear();
         (yard.offered, yard.known, yard.farm.herds.awake) = (None, None, false);
@@ -405,9 +407,15 @@ fn think(
             }
             AlarmKind::Gunshot => farm.herds.alarm(flat(a.at), 60.0),
             AlarmKind::Crash => farm.herds.alarm(flat(a.at), 26.0),
-            AlarmKind::Horn | AlarmKind::Siren => farm.herds.alarm(flat(a.at), 13.0),
+            AlarmKind::Horn | AlarmKind::Siren => {
+                farm.herds.alarm(flat(a.at), 13.0);
+                farm.herds.heed(flat(a.at), a.reach.min(45.0), &mut news);
+            }
             _ => {}
         }
+    }
+    for w in near.whistles.read().filter(|w| Farm::gap(flat(w.at)) < 60.0) {
+        farm.herds.heed(flat(w.at), w.reach.min(30.0), &mut news);
     }
     for f in near.shots.read().filter(|f| Farm::gap(flat(f.to)) < 5.0) {
         farm.herds.shot(f.from, f.to, Some(f.by) == entity, &mut news);

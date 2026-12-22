@@ -169,7 +169,7 @@ fn it_does_not_go_over_an_edge() {
 #[test]
 fn every_horse_finds_its_way_out_of_its_box_and_home() {
     let world = grounds();
-    let sees = Sees { hour: 12.0, me: None, dt: STEP };
+    let sees = Sees { hour: 12.0, me: None, aside: Vec2::ZERO, back: Vec2::ZERO, dt: STEP };
     for (i, r) in RESIDENTS.iter().enumerate() {
         let (at, yaw) = stall(i);
         let (mut h, mut mind, mut news) = (Horse::new(r.build, at, yaw), Mind::new(i as u64, Task::Waits), Vec::new());
@@ -424,7 +424,7 @@ fn a_called_horse_begins_behind_the_player() {
         let (at, yaw) = hiding(&world, Vec3::ZERO, Vec2::Y, seed).unwrap();
         assert!(at.z < -30.0 && crate::ahead(yaw).dot(-flat(at)) > 0.0, "{at}");
         let (mut h, mut mind, mut news) = (Horse::new(Build::Riding, at, yaw), Mind::new(seed, Task::Comes), Vec::new());
-        let sees = Sees { hour: 12.0, me: Some(Vec3::ZERO), dt: STEP };
+        let sees = Sees { hour: 12.0, me: Some(Vec3::ZERO), aside: Vec2::X, back: Vec2::NEG_Y, dt: STEP };
         for _ in 0..steps(20.0) {
             let reins = mind.think(&h, &world, &sees);
             h.step(&reins, &world, false, &mut news);
@@ -432,6 +432,44 @@ fn a_called_horse_begins_behind_the_player() {
         // It stops beside them and does not run them over.
         assert!(mind.task == Task::Waits && (1.2..3.5).contains(&h.at.length()), "{}", h.at);
     }
+}
+
+#[test]
+fn a_called_horse_stops_beside_the_player_and_not_before_the_camera() {
+    // The player looks along z, and the camera over their right shoulder: x is to their left.
+    let come = |world: &World, from: f32, far: f32| {
+        let at = crate::ahead(from) * far;
+        let (mut h, mut mind, mut news) =
+            (Horse::new(Build::Riding, lift(at, 0.0), crate::yaw_of(-at)), Mind::new(3, Task::Comes), Vec::new());
+        let sees = Sees { hour: 12.0, me: Some(Vec3::ZERO), aside: Vec2::X, back: Vec2::NEG_Y, dt: STEP };
+        let mut least = f32::MAX;
+        for _ in 0..steps(20.0) {
+            let reins = mind.think(&h, world, &sees);
+            h.step(&reins, world, false, &mut news);
+            least = least.min(h.gap(Vec2::ZERO));
+        }
+        assert_eq!(mind.task, Task::Waits);
+        (h, least)
+    };
+    // How near its body comes to the line from the player back to the camera, half a metre to the right of them.
+    let off_line = |h: &Horse| (0..=20).map(|i| h.gap(Vec2::new(-0.5, -0.2 * i as f32))).fold(f32::MAX, f32::min);
+    let open = World::default();
+    for i in 0..24 {
+        for far in [60.0, 9.0] {
+            let (h, least) = come(&open, i as f32 * 15f32.to_radians(), far);
+            assert!(h.at.x > 0.9 && h.gap(Vec2::ZERO) < 1.45 && off_line(&h) > 0.8, "{i} {far}: {} {}", h.at, h.yaw);
+            // It goes round them.
+            assert!(least > 0.3, "{i} {far}: {least}");
+        }
+    }
+    // A wall on that side: it takes the other. Walls on both: it stops where it came from, but not before the camera.
+    let wall = |x: f32| Obb::new(Vec3::new(x, 1.5, 0.0), Vec3::new(0.3, 3.0, 8.0), 0.0, 0.0, Kind::Solid);
+    let (h, _) = come(&World::from_boxes(vec![wall(1.6)]), std::f32::consts::PI, 60.0);
+    assert!(h.at.x < -0.9 && h.gap(Vec2::ZERO) < 1.45, "{}", h.at);
+    let (h, _) = come(&World::from_boxes(vec![wall(1.6), wall(-1.6)]), std::f32::consts::PI, 60.0);
+    assert!(h.at.x.abs() < 0.9 && (6.5..9.0).contains(&-h.at.z), "{}", h.at);
+    let (h, _) = come(&World::from_boxes(vec![wall(1.6), wall(-1.6)]), 0.0, 60.0);
+    assert!(h.at.x.abs() < 0.9 && (1.2..3.5).contains(&h.at.z), "{}", h.at);
 }
 
 #[test]

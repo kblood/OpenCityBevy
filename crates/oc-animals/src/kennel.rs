@@ -233,6 +233,7 @@ struct Trouble<'w, 's> {
     shots: MessageReader<'w, 's, Fired>,
     hurts: MessageReader<'w, 's, Hurt>,
     alarms: MessageReader<'w, 's, Alarm>,
+    whistles: MessageReader<'w, 's, Whistled>,
     wanted: Option<Res<'w, Wanted>>,
     player: Query<'w, 's, (Entity, &'static Body), With<Player>>,
     people: Query<'w, 's, (&'static Body, &'static Person), Without<Dead>>,
@@ -280,7 +281,20 @@ impl Trouble<'_, '_> {
                 herd.scare(flat(f.from), 40.0);
             }
         }
-        for a in self.alarms.read().filter(|a| a.kind == AlarmKind::Blast) {
+        for w in self.whistles.read().filter(|w| w.by == me) {
+            if let Some(dog) = own {
+                dog.whistled(w.at, w.reach, words);
+            }
+        }
+        for a in self.alarms.read() {
+            if a.kind == AlarmKind::Horn
+                && let Some(dog) = own
+            {
+                dog.honked(a.at, words);
+            }
+            if a.kind != AlarmKind::Blast {
+                continue;
+            }
             if let Some(dog) = own {
                 dog.blast(a.at, words);
             }
@@ -304,6 +318,7 @@ impl Trouble<'_, '_> {
         self.shots.clear();
         self.hurts.clear();
         self.alarms.clear();
+        self.whistles.clear();
     }
 }
 

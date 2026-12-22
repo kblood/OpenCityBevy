@@ -500,6 +500,48 @@ fn everybody_else_knows_what_the_weapons_are() {
 }
 
 #[test]
+fn number_keys_draw_but_not_in_a_menu_and_say_what_is_missing() {
+    let mut s = Street::new(vec![]);
+    let player = s.player;
+    s.send(GiveWeapon { who: player, weapon: "rifle".into(), rounds: 30 });
+    s.run(0.1);
+    // One press, however long it is held.
+    s.hold(&[Action::Weapon(3)]);
+    s.run(0.3);
+    assert_eq!(s.held().weapon, "pistol");
+    s.hold(&[Action::Weapon(2)]);
+    s.run(0.1);
+    assert_eq!(s.held().weapon, "bat");
+    for focus in [Focus::Menu, Focus::Play, Focus::Paused] {
+        s.hold(&[Action::Weapon(6)]);
+        s.app.world_mut().resource_mut::<Pressed>().focus = focus;
+        s.run(0.1);
+        assert_eq!(s.held().weapon, "bat", "{focus:?}");
+    }
+    s.hold(&[Action::Weapon(5)]);
+    let said = s.watch(0.1, |n: &Notice| n.text.clone());
+    assert_eq!((said, s.held().weapon.as_str()), (vec!["You carry none of those".into()], "bat"));
+    // While the wheel is open a number points; letting go takes it.
+    s.hold(&[Action::Wheel]);
+    s.run(0.1);
+    s.hold(&[Action::Wheel, Action::Weapon(6)]);
+    s.run(0.1);
+    assert_eq!((s.app.world().resource::<WheelNow>().0.unwrap().at, s.held().weapon.as_str()), (5, "bat"));
+    s.hold(&[]);
+    s.run(0.1);
+    assert_eq!(s.held().weapon, "rifle");
+    // In a car only what fits out of the window.
+    s.car(Vec3::ZERO, 0.0, &[(player, 0)]);
+    s.run(0.1);
+    s.hold(&[Action::Weapon(3)]);
+    s.run(0.1);
+    assert_eq!(s.held().weapon, "pistol");
+    s.hold(&[Action::Weapon(6)]);
+    let said = s.watch(0.1, |n: &Notice| n.text.clone());
+    assert_eq!((said, s.held().weapon.as_str()), (vec!["Not out of the window".into()], "pistol"));
+}
+
+#[test]
 fn the_wheel_brings_a_grenade_that_goes_off_while_others_run() {
     let mut s = Street::new(vec![]);
     s.send(GiveWeapon { who: s.player, weapon: "grenade".into(), rounds: 2 });
@@ -560,6 +602,47 @@ fn a_silencer_is_fitted_once_and_heard() {
     s.hold(&[Action::Aim, Action::Fire]);
     let heard = s.watch(0.3, |a: &Alarm| (a.kind, a.reach));
     assert!(heard.contains(&(AlarmKind::Gunshot, reach)) && reach < 25.0, "{heard:?}");
+}
+
+#[test]
+fn the_lamp_on_a_gun_burns_until_it_is_switched_off_and_is_saved() {
+    let mut s = Street::new(vec![]);
+    let me = s.player;
+    let shines = |s: &Street| s.app.world().get::<Shines>(me).is_some();
+    let shows = |s: &Street| s.app.world().get::<Fitted>(me).unwrap().0;
+    s.arm("rifle", 0);
+    s.send(GiveWeapon { who: me, weapon: "sight".into(), rounds: 0 });
+    s.run(0.1);
+    assert_eq!((shines(&s), shows(&s)), (false, "rifle-sight"));
+    s.send(GiveWeapon { who: me, weapon: "lamp".into(), rounds: 0 });
+    let told = s.watch(0.1, |h: &Hint| h.id.clone());
+    assert_eq!((shines(&s), shows(&s), told), (true, "rifle-sight-lamp", vec!["gun-lamp".into()]));
+    // The next ones go on other guns, or on none.
+    let fits = *s.app.world().resource::<Fits>();
+    assert!(fits.sight.is_none() && fits.lamp.is_some_and(|name| name != s.held().name));
+    // The key, however long it is held; and another gun has no lamp.
+    s.hold(&[Action::Headlights]);
+    s.run(0.3);
+    assert!(!shines(&s) && shows(&s) == "rifle-sight-lamp");
+    s.hold(&[Action::Headlights]);
+    s.run(0.1);
+    assert!(shines(&s));
+    s.hold(&[Action::Weapon(3)]);
+    s.run(0.1);
+    assert!(!shines(&s) && s.held().weapon == "pistol");
+    s.hold(&[Action::Headlights]);
+    s.run(0.1);
+    s.hold(&[Action::Weapon(6)]);
+    s.run(0.1);
+    assert!(shines(&s), "the key did nothing without a lamp in hand");
+    s.send(Saving);
+    s.run(0.04);
+    s.app.world_mut().get_mut::<Combatant>(me).unwrap().arms.clear();
+    s.run(0.04);
+    assert!(!shines(&s));
+    s.send(Restored);
+    s.run(0.1);
+    assert_eq!((shines(&s), shows(&s)), (true, "rifle-sight-lamp"));
 }
 
 #[test]

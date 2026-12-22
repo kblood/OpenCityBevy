@@ -83,7 +83,7 @@
 //!   `films on|off` (sequences, off until then), `film id` (plays one), `new-game` (as from the title page), `until film s` and
 //!   `until nofilm s` (one has begun, or is over),
 //!   `ending signed|burnt` (the story is over, as after loading such a save), `size 0|1|2` (the picture's, 0 the smallest),
-//!   `quality 0|1|2` (the light's and the weather's, 0 the cheapest), `lines on|off` (outlines)
+//!   `quality 0|1|2` (the light's, the weather's and how full the city is, 0 the cheapest), `lines on|off` (outlines)
 
 mod pilot;
 mod prowl;
@@ -871,6 +871,15 @@ fn key(name: &str) -> Option<KeyCode> {
         (KeyW, "w"),
         (KeyX, "x"),
         (KeyZ, "z"),
+        (Digit1, "1"),
+        (Digit2, "2"),
+        (Digit3, "3"),
+        (Digit4, "4"),
+        (Digit5, "5"),
+        (Digit6, "6"),
+        (Digit7, "7"),
+        (Digit8, "8"),
+        (Digit9, "9"),
         (Comma, "comma"),
         (Period, "period"),
         (Escape, "escape"),
@@ -1465,7 +1474,8 @@ fn act(
                 None => done = (t > 3.0).then_some(false),
                 Some(b) if word(0) == "near" => {
                     let far = number(2, 15.0);
-                    // At one that was tipped no other car may stand in the picture, from the camera behind the player on.
+                    // At one that was tipped, and at one that was sent to help, no other car may stand in the picture, from the camera
+                    // behind the player on. At the latter, among parked cars, one at least not where the camera is.
                     let open = |p: Vec2| {
                         let way = (flat(b.at) - p).normalize_or_zero();
                         let mut line = (0..60).map(|i| i as f32 - 4.5).take_while(|d| *d < far - b.half.z).map(|d| p + way * d);
@@ -1473,7 +1483,13 @@ fn act(
                         !line.any(|p| others.clone().any(|c| c.covers(p, 0.4)))
                     };
                     let ground = if b.at.y > 6.0 { 0.0 } else { b.at.y };
-                    let free = (word(1) == "tipped").then(|| watch::place_from(&w.game.solids, &b, ground, far, open)).flatten();
+                    let behind = |p: Vec2| {
+                        let way = (flat(b.at) - p).normalize_or_zero();
+                        !(0..6).any(|i| w.cars.iter().any(|c| c.covers(p - way * i as f32 * 0.9, 0.5)))
+                    };
+                    let sent = word(1).starts_with("rescue:");
+                    let free = (sent || word(1) == "tipped").then(|| watch::place_from(&w.game.solids, &b, ground, far, open)).flatten();
+                    let free = free.or_else(|| sent.then(|| watch::place_from(&w.game.solids, &b, ground, far, behind)).flatten());
                     place = free.or_else(|| watch::place_near(&w.game.solids, &b, far));
                     done = if place.is_some() { Some(true) } else { (t > 3.0).then_some(false) };
                 }
@@ -1959,7 +1975,10 @@ fn act(
         // How fine the picture is made: 0, 1 or 2; and lines round things: `lines on`, `lines off`.
         "quality" => {
             let quality = number(1, 1.0).clamp(0.0, 2.0) as usize;
-            commands.queue(move |world: &mut bevy::prelude::World| world.resource_mut::<oc_hud::wants::Settings>().quality = quality);
+            commands.queue(move |world: &mut bevy::prelude::World| {
+                let mut settings = world.resource_mut::<oc_hud::wants::Settings>();
+                (settings.quality, settings.auto) = (quality, false);
+            });
             done = Some(true);
         }
         "lines" => {
@@ -2140,7 +2159,7 @@ fn act(
                 }
             }
         }
-        "set" | "sweep" | "lay" | "arm" | "stun" | "upto" | "regard" | "how" | "fell" | "helped" => {
+        "set" | "sweep" | "lay" | "arm" | "holds" | "stun" | "upto" | "regard" | "how" | "fell" | "helped" => {
             let mut range = std::mem::take(&mut play.range);
             done = range.go(play, &w, (&mut send, &mut shelf, &mut commands, &mut hands), &words, first, &mut place);
             play.range = range;

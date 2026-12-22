@@ -2,8 +2,8 @@
 //! Saturdays, a concert on Fridays, a funfair with a wheel to ride, fireworks, and the people who work while others sleep.
 //!
 //! [`places`] is the list of all of it, [`hours`] says when it is open, [`shapes`] what stands there, [`poses`] what the people do
-//! with their hands. The `plugin` (feature `game`) brings the people, at most [`crowd::CAP`] in the whole city, and only where the
-//! player is near. Nothing here needs Bevy but the plugin and its `wants`.
+//! with their hands. The `plugin` (feature `game`) brings the people, at most [`crowd::CAP`] in the whole city with the usual quality,
+//! and only where the player is near. Nothing here needs Bevy but the plugin and its `wants`.
 
 pub mod crowd;
 pub mod fireworks;

@@ -70,6 +70,14 @@ pub fn ground(city: &City, at: Vec3) -> Ground {
     found
 }
 
+/// Whether feet stand on the bonnet or the roof of a car that stands or drives here. Nobody tells sound how long a car is, so this is
+/// the size of an ordinary one.
+pub fn on_car(at: Vec3, car: Vec3, yaw: f32) -> bool {
+    let (sin, cos) = yaw.sin_cos();
+    let way = at - car;
+    (0.5..2.3).contains(&way.y) && (way.x * sin + way.z * cos).abs() < 2.4 && (way.x * cos - way.z * sin).abs() < 1.0
+}
+
 /// How strongly the player hears a step of their own: a walk is lifted a little, a run is loud enough.
 pub fn own(strength: f32) -> f32 {
     0.35 + 0.53 * strength
