@@ -296,6 +296,11 @@ impl Run {
         self.now().watchers.iter().chain(who)
     }
 
+    /// Whether the player is still to follow this one. Until then they wait where they are: their round begins behind it.
+    pub fn is_awaited(&self, id: &str) -> bool {
+        self.ahead().any(|g| matches!(&g.what, What::Shadow { who, .. } if who == id))
+    }
+
     /// Whether this person or car still has a part to play from the present goal on.
     pub fn needs_person(&self, id: &str) -> bool {
         if self.hideout && self.mission.people.get(id).is_some_and(|p| p.stand_in) {
@@ -714,23 +719,25 @@ impl Run {
     /// Too far from somebody for too long.
     fn distance(&mut self, goal: &Goal, s: &Sight) -> Option<String> {
         let at = |id: &str| s.people.get(id).filter(|p| !p.dead);
-        let name = |id: &String| capital(&self.mission.people[id].name);
+        // "the guard" within a sentence, "The guard" at its start.
+        let plain = |id: &String| self.mission.people[id].name.as_str();
+        let name = |id: &String| capital(plain(id));
         let (far, seconds, lost, hint) = match &goal.what {
             What::Follow { who, radius, .. } => {
                 let far = at(who)?.at.distance(s.at) > LOSE_LEAST.max(radius * 3.0);
-                (far, LOSE_SECONDS, format!("You lost {}.", name(who)), format!("Too far from {}", name(who)))
+                (far, LOSE_SECONDS, format!("You lost {}.", plain(who)), format!("Too far from {}", plain(who)))
             }
             What::Shadow { who, far, .. } => {
                 let far = at(who)?.at.distance(s.at) > *far;
-                (far, LOSE_SECONDS, format!("You lost {}.", name(who)), format!("Too far from {}", name(who)))
+                (far, LOSE_SECONDS, format!("You lost {}.", plain(who)), format!("Too far from {}", plain(who)))
             }
             What::Protect { who, .. } => {
                 let far = at(who)?.at.distance(s.at) > LOSE_LEAST;
-                (far, LOSE_SECONDS, format!("You left {} alone.", name(who)), format!("Too far from {}", name(who)))
+                (far, LOSE_SECONDS, format!("You left {} alone.", plain(who)), format!("Too far from {}", plain(who)))
             }
             What::Lead { who, .. } => {
                 let away = who.iter().find(|id| at(id).is_some_and(|p| p.at.distance(s.at) > LOSE_LEAST));
-                let name = away.map_or(String::new(), name);
+                let name = away.map_or("", plain);
                 (away.is_some(), LOSE_SECONDS, format!("You left {name} behind."), format!("Too far from {name}"))
             }
             What::Collect { rival: Some(rival), .. } => {

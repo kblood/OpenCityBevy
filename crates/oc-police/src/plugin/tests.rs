@@ -618,6 +618,7 @@ fn a_patrol_boat_comes_at_two_stars_and_takes_a_quiet_swimmer_aboard() {
     }
     assert_eq!((g.cuffed, g.count::<boats::Launch>()), (1, 1));
     g.run(1.0);
+    assert_eq!(g.app.world().resource::<wants::Watch>().free, None, "nothing left to break free from");
     let world = g.app.world_mut();
     let boat = world.query_filtered::<Entity, With<boats::Launch>>().single(world).unwrap();
     assert_eq!(world.get::<Seated>(g.me).map(|s| (s.car, s.seat)), Some((boat, 1)), "lifted aboard");

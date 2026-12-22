@@ -52,7 +52,10 @@ pub fn block_road(
         b.trucks.iter().all(|(at, yaw)| vacant(p, solids, view, *at, *yaw, Kind::Truck))
             && p.cars.iter().all(|c| b.barriers.iter().all(|q| !c.plan.holds(q.0, 1.6)))
     };
-    let Some(plan) = block::plan(&p.roads, flat(p.spot), heading, usable) else { return false };
+    let Some(mut plan) = block::plan(&p.roads, flat(p.spot), heading, usable) else { return false };
+    // A tree or a lamp on the median closes its place by itself.
+    let half = Vec2::new(block::BARRIER.x, block::BARRIER.z) / 2.0;
+    plan.barriers.retain(|(at, yaw)| solids.rect_contact(*at, ahead(*yaw), half, 0.35, 1.5).is_none());
     p.next_team += 1;
     let team = p.next_team;
     p.teams.insert(team, Team { squad: crate::squad::Squad::new(1), jobs: vec![] });
@@ -187,7 +190,7 @@ pub fn depot(
     let siren = Vec3::new(p.depot.middle().x, 6.0, p.depot.middle().y);
     for news in p.watch.step(&p.depot, &notice) {
         match news {
-            News::Call => out.say("Guard", "Coastal Reserve ground. Turn round and walk away."),
+            News::Call => out.warn("Guard", "Coastal Reserve ground. Turn round and walk away."),
             News::Entered => {
                 out.more.depot.write(DepotEvent::Entered);
             }
@@ -299,7 +302,7 @@ pub fn gunners(
             };
             match ride.cannon.step(now, ride.sees.then_some(mark.at), off < 0.12, safe) {
                 Some(Shell::Announce) => {
-                    out.say("Loudspeaker", "Main gun! Everybody down!");
+                    out.warn("Loudspeaker", "Main gun! Everybody down!");
                     out.noise("reload_in", from);
                 }
                 Some(Shell::Fire(to)) => {
@@ -409,11 +412,11 @@ pub fn helicopter(
         let from = h.at + Vec3::Y * 0.6 + level(ahead(h.yaw) * 3.0);
         match cue {
             Some(Cue::Warn) => {
-                out.say("Loudspeaker", "This is the Coastal Reserve. Drop your weapon and lie down, or we open fire!");
+                out.warn("Loudspeaker", "This is the Coastal Reserve. Drop your weapon and lie down, or we open fire!");
                 super::soldiers::clear_street(p, &mut out, goal, now);
             }
             Some(Cue::Attack) => {
-                out.say("Loudspeaker", "Attack run! Clear the street!");
+                out.warn("Loudspeaker", "Attack run! Clear the street!");
                 super::soldiers::clear_street(p, &mut out, goal, now);
             }
             Some(Cue::Round(to)) => {
@@ -517,11 +520,13 @@ pub fn smoke(
         }
     }
     if now >= *puff && !p.smokes.is_empty() {
-        *puff = now + 0.3;
+        *puff = now + 0.12;
         for i in 0..p.smokes.len() {
             let (at, _, size) = p.smokes[i];
-            let off = ahead(p.dice.between(-3.1, 3.1)) * p.dice.between(0.0, size * 0.7);
-            out.effect(Fx::Smoke, at + Vec3::new(off.x, p.dice.between(0.3, 1.8), off.y), Vec3::Y, (size * 0.6).max(0.4));
+            let off = ahead(p.dice.between(-3.1, 3.1)) * p.dice.between(0.0, size * 0.8);
+            // Many small puffs: those are pale, and one from 0.8 on is black like burning oil.
+            let from = at + Vec3::new(off.x, p.dice.between(0.3, 1.8), off.y);
+            out.effect(Fx::Smoke, from, Vec3::Y * 0.6, (size * 0.6).clamp(0.4, 0.78));
         }
     }
 }

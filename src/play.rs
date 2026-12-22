@@ -26,6 +26,7 @@
 //!   car down shortly before each goal
 //! - `board model [s]`: up to that car, boat or aircraft and in; `sail x z [near] [stop]`; `swim x y z [near]`, `y` under -4 dives
 //! - `taxi x z [near] [speed]` (cars too, where no road goes), `fly x y z [near]` (takes off by itself), `land x z degrees`: a plane or a helicopter with the keys
+//! - `tail metres text`: that far behind the one of the present goal, until the goal says the text
 //! - `behind x z [s]`: waits until no one of the mission looks that way, and runs there
 //! - `bring x z [degrees]`: sets down what the player drives; `die`: the player dies
 //! - helps that a player does not have: `place x z [degrees]`, `hour h`, `weather w`, `give weapon n`, `cash n`, `heal`, `stars n`,
@@ -805,7 +806,7 @@ struct Look<'w, 's> {
             Has<Player>,
         ),
     >,
-    cars: Query<'w, 's, (Entity, &'static Body, &'static Vehicle, &'static Motion, &'static Owner), Without<Person>>,
+    cars: Query<'w, 's, (Entity, &'static Body, &'static Vehicle, Option<&'static Motion>, &'static Owner), Without<Person>>,
     ships: Query<'w, 's, &'static Body, (With<oc_army::wants::Gunship>, Without<Person>)>,
     soldiers: Query<'w, 's, &'static Body, (With<oc_army::wants::Soldier>, Without<Dead>, Without<Seated>)>,
     army: Res<'w, oc_army::wants::ArmyFront>,
@@ -893,7 +894,8 @@ fn act(
             half: b.half,
             velocity: b.velocity,
             vehicle: v.clone(),
-            motion: *m,
+            // Aircraft have none.
+            motion: m.copied().unwrap_or_default(),
             ours: o.0 == crate::core::CORE || v.keeper == Keeper::Player,
         })
         .collect();

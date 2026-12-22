@@ -40,9 +40,9 @@ shot 7-army-heli
 roam 10
 gaze army_heli 1
 shot 8-attack
-# On the pontoon.
-place 640 55 270
-roam 15
+# On the pontoon, at its free end past the sailing boat. Who runs about there falls in beside a boat, and sees only its hull.
+place 650 55 270
+wait 15
 gaze harbour_patrol 1
 shot 9-pontoon
 state

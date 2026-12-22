@@ -342,6 +342,29 @@ fn goods_are_heavy_go_into_the_car_and_to_the_buyer() {
 }
 
 #[test]
+fn the_car_with_help_gets_round_every_corner_of_its_way() {
+    let world = crate::tests::world();
+    for l in LAYOUTS.iter().filter(|l| !l.drive.is_empty()) {
+        for (start, yaw, leg) in street::starts(&l.drive) {
+            // A car with a slow foot and a wide turn: 5.5 m.
+            let (mut at, mut yaw, mut leg, mut speed) = (start, yaw, leg, 0.0f32);
+            let mut seconds = 0.0;
+            while leg < l.drive.len() - 1 || at.distance(l.drive[l.drive.len() - 1]) >= 3.0 {
+                let (turn, may) = street::keep_to(&l.drive, &mut leg, at, yaw);
+                speed += (may - speed).clamp(-5.0 * DT, 3.0 * DT);
+                yaw += (turn * 1.6).clamp(-1.0, 1.0) * speed / 5.5 * DT;
+                let way = Vec2::new(yaw.sin(), yaw.cos());
+                at += way * speed * DT;
+                let hit = world.rect_contact(at, way, Vec2::new(0.95, 2.35), 0.6, 2.0);
+                assert!(hit.is_none(), "{} from {start}: hits something at {at}, {yaw:.2}, {speed:.1} m/s", l.id);
+                seconds += DT;
+                assert!(seconds < 40.0, "{} from {start}: still at {at}, leg {leg}", l.id);
+            }
+        }
+    }
+}
+
+#[test]
 fn help_sets_out_elsewhere_when_a_car_stands_where_it_begins() {
     for l in LAYOUTS.iter().filter(|l| !l.drive.is_empty()) {
         let all = street::starts(&l.drive);
