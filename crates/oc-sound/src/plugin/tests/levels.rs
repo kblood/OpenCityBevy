@@ -355,6 +355,82 @@ fn boats_army_and_helicopters_fit_in_beside_the_cars() {
 }
 
 #[test]
+fn a_guitar_is_heard_from_across_the_street_and_no_further() {
+    let (day, evening) = (city(12.0), city(22.0));
+    let guitar = |far: f32, change: fn(&mut Volumes)| {
+        let (mut booth, _) = Booth::new(12.0, change);
+        let musician = booth.game.person(HERE + Vec3::Z * far);
+        booth.game.0.world_mut().entity_mut(musician).insert(Pastime::Guitar);
+        booth.run(10.0, |_, _| {})
+    };
+    let [near, across, far] = [3.0, 25.0, 33.0].map(|far| guitar(far, alone));
+    let clear = [&near, &across, &far].map(|wave| (over(wave, &day), over(wave, &evening)));
+    assert!((14.0..32.0).contains(&clear[0].0) && (1.0..12.0).contains(&clear[1].0) && clear[2].0 < 0.0, "over day and evening: {clear:?}");
+    // It is a guitar in the street, not a concert: no louder than a car that passes.
+    let loudest = level(&near).into_iter().fold(f32::MIN, f32::max);
+    assert!((-34.0..-18.0).contains(&loudest), "{loudest} dB at 3 m");
+}
+
+#[test]
+fn rooms_and_water_keep_the_street_out() {
+    let middle = |wave: &Wave| {
+        let mut levels = level(wave);
+        levels.sort_by(f32::total_cmp);
+        levels[levels.len() / 2]
+    };
+    // A car passes for ever, four metres outside the wall; what is heard when the player is in a room, or is not.
+    let street = |kind: Option<&str>, change: fn(&mut Volumes)| {
+        let (mut booth, _) = Booth::new(12.0, change);
+        let car = booth.game.car("linden_saloon", HERE - Vec3::X * 8.0);
+        booth.game.0.world_mut().get_mut::<Vehicle>(car).unwrap().keeper = Keeper::Civilian;
+        booth.game.0.world_mut().get_mut::<Body>(car).unwrap().velocity = Vec3::Z * 14.0;
+        if let Some(kind) = kind {
+            let half = Vec3::new(4.0, 3.4, 4.0);
+            booth.game.0.insert_resource(Inside { kind: Room::of(kind), low: HERE - half.with_y(-0.1), high: HERE + half });
+        }
+        booth.run(7.0, |_, _| {});
+        booth.run(4.0, |_, _| {})
+    };
+    let outside = middle(&street(None, |_| {}));
+    for kind in ["Diner", "Bank", "Barber", "Garage", "Pawn"] {
+        let inside = middle(&street(Some(kind), |_| {}));
+        assert!((4.0..16.0).contains(&(outside - inside)), "{outside} dB outside, {inside} in the {kind}");
+        // With the traffic gone one hears the room itself, softly.
+        let tone = street(Some(kind), |v| v.vehicles = 0.0);
+        let (quiet, clear) = (middle(&tone), over(&tone, &[-60.0; 13]));
+        assert!((-52.0..-34.0).contains(&quiet) && clear > 6.0, "{kind}: {quiet} dB, {clear} over silence");
+    }
+
+    let dive = |tank: bool| {
+        let (mut booth, me) = Booth::new(12.0, |_| {});
+        booth.game.0.world_mut().get_mut::<Body>(me).unwrap().at = Vec3::new(700.0, -7.0, 0.0);
+        booth.game.0.insert_resource(Tank(tank));
+        booth.run(7.0, |_, _| {});
+        booth.run(4.8, |_, _| {})
+    };
+    let (still, tank) = (dive(false), dive(true));
+    let clear = over(&tank, &background(&still));
+    assert!((8.0..28.0).contains(&clear), "breath {clear} dB over the deep");
+    let loudest = level(&tank).into_iter().fold(f32::MIN, f32::max);
+    assert!((-38.0..-20.0).contains(&loudest), "breath {loudest} dB");
+
+    // The same speedboat fifteen metres away, heard with the head over the water and under it.
+    let boat = |feet: f32, change: fn(&mut Volumes)| {
+        let (mut booth, me) = Booth::new(12.0, change);
+        let boat = booth.game.car("skerry_speedboat", Vec3::new(715.0, -2.0, 0.0));
+        let world = booth.game.0.world_mut();
+        world.entity_mut(boat).insert(Hum { sound: "outboard", volume: 0.8, pitch: 1.0 });
+        world.get_mut::<Body>(me).unwrap().at = Vec3::new(700.0, feet, 0.0);
+        booth.run(7.0, |_, _| {});
+        middle(&booth.run(4.0, |_, _| {}))
+    };
+    // What comes from outside, without the swimmer's own water; then everything.
+    let kept_out = boat(-3.46, |v| v.effects = 0.0) - boat(-7.0, |v| v.effects = 0.0);
+    let quieter = boat(-3.46, |_| {}) - boat(-7.0, |_| {});
+    assert!((10.0..40.0).contains(&kept_out) && quieter > 3.0, "the water keeps out {kept_out} dB; {quieter} dB quieter in all");
+}
+
+#[test]
 fn a_cannon_flashes_before_it_is_heard() {
     let (mut booth, _) = Booth::new(12.0, alone);
     booth.game.tell(PlaySound { name: "cannon".into(), at: Some(HERE + Vec3::Z * 200.0), volume: 1.0, pitch: 1.0 });
