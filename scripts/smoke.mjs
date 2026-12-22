@@ -10,6 +10,7 @@
 // The farm stops a step after 15 minutes. With OPENCITY_SMOKE_PARTS=<n> in a farm job of n steps that each run this file, every
 // step plays what fits and the next one goes on from there; only the last one's exit code tells how all of it went.
 // OPENCITY_SMOKE_SKIP=<name>,<name> leaves out scripts that another job has played, and "route" the route.
+// OPENCITY_SMOKE_ONLY=<name>,<name> plays only these, and the route only when it is among them.
 // With --play <script> it plays that script instead (src/play.rs), and play.log beside the pictures holds what happened.
 // Without --exe it takes the release build from cargo's target folder. Exit 0 only when every check passed.
 import { execFileSync, spawn } from 'node:child_process';
@@ -79,7 +80,9 @@ function free() {
   return { memory, card };
 }
 
-if (past.route === null && parts > 1 && process.env.OPENCITY_SMOKE_SKIP?.split(',').includes('route')) past.route = 0;
+const [skip, only] = ['SKIP', 'ONLY'].map(which => (process.env[`OPENCITY_SMOKE_${which}`] ?? '').split(',').filter(Boolean));
+const wanted = name => !skip.includes(name) && (!only.length || only.includes(name));
+if (past.route === null && parts > 1 && !wanted('route')) past.route = 0;
 let child;
 const watch = setInterval(() => child && taken(child, started), 2000);
 if (past.route !== null) await further();
@@ -125,8 +128,7 @@ async function further() {
   const speed = ['water-speed.play', 'play/army-speed.txt', '../tests/play/flight-speed.txt'].map(file => ({ file, seconds: 240, name: basename(file, extname(file)) }));
   const fits = ({ seconds }) => !farm || stepAge() + seconds + 45 < FARM_SECONDS;
   // The longest first, or the others would wait for them at the end.
-  const skip = (process.env.OPENCITY_SMOKE_SKIP ?? '').split(',');
-  for (const list of [listed, speed]) list.splice(0, list.length, ...list.filter(s => !skip.includes(s.name)));
+  for (const list of [listed, speed]) list.splice(0, list.length, ...list.filter(s => wanted(s.name)));
   const waiting = listed.filter(s => !past.scripts[s.name]).sort((a, b) => b.seconds - a.seconds);
   const most = Number(process.env.OPENCITY_SMOKE_SIDE) || 8;
   /** What runs now, the youngest last: { one, game, from, back }. */
