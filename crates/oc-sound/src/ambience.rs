@@ -63,7 +63,8 @@ impl Districts {
 pub fn water_near(p: Vec2) -> f32 {
     let lake = (((p - LAKE.0) / LAKE.1).length() - 1.0).max(0.0) * LAKE.1.y;
     let (bay, lake) = (1.0 - (QUAY - p.x).max(0.0) / 90.0, 0.6 * (1.0 - lake / 40.0));
-    bay.max(lake).clamp(0.0, 1.0)
+    let wetland = if oc_city::outland::marsh(p) { 0.5 } else { 0.0 };
+    bay.max(lake).max(wetland).clamp(0.0, 1.0)
 }
 
 /// The quay's face; the bay lies east of it.
@@ -72,7 +73,7 @@ pub const POND: f32 = -0.25;
 
 /// The height of the still water at a point of the bay or the park lake, as in the water crate.
 pub fn water_level(p: Vec2) -> Option<f32> {
-    let bay = p.x > SHORE && (p.x > 659.0 || (-659.0..612.0).contains(&p.y));
+    let bay = p.x > SHORE && (p.x > 659.0 || (-659.0..612.0).contains(&p.y)) || oc_city::outland::marsh(p);
     let lake = ((p - LAKE.0) / LAKE.1).length() < 1.0;
     if bay { Some(-2.0) } else { lake.then_some(POND) }
 }

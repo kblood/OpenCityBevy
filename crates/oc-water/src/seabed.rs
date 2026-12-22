@@ -450,6 +450,9 @@ pub fn shafts(s: &mut Shape, eye: Vec3, sun: Vec3) {
             let p = (cell.as_vec2() + Vec2::new(any(cell, 71), any(cell, 72))) * GRID;
             let Some(level) = still(p) else { continue };
             let long = (level - bottom(p)).min(3.5 + 6.0 * any(cell, 73));
+            if long < 0.3 {
+                continue;
+            }
             let top = Vec3::new(p.x, level - 0.15, p.y);
             let foot = top + lean * long;
             let side = (top - eye).cross(Vec3::Y).normalize_or(Vec3::X) * (0.25 + 0.5 * any(cell, 74));

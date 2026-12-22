@@ -10,10 +10,15 @@ use crate::{
     berths::BOATS,
     boat::{Boat, Model, Solid},
     deep::WRECKS,
-    water::{EDGE, LAKE, LAKE_RADII, MOLE, NORTH, QUAY, SEA, SLABS, SOUTH, Sea, Slab, bottom, bounds, flat, is_basin, push_out},
+    water::{
+        EDGE, LAKE, LAKE_RADII, MOLE, NORTH, QUAY, SEA, SLABS, SOUTH, Sea, Slab, Stuff, bottom, bounds, flat, is_basin, push_out, slabs,
+    },
 };
 use glam::{Quat, Vec2, Vec3};
-use oc_city::collide::{Kind, Obb, Shore};
+use oc_city::{
+    collide::{Kind, Obb, Shore},
+    outland,
+};
 use std::{f32::consts::FRAC_PI_2, sync::Arc};
 
 /// Whether a `Vehicle::model` is a boat. **Everybody who treats every `Vehicle` as a car** (damage, tyre sounds, skids, car
@@ -107,7 +112,7 @@ impl Footing {
     /// lies deeper than the street, and jetties and boats stand in it.
     pub fn ground(&self, street: f32, p: Vec2, reach: f32, margin: f32) -> f32 {
         let floor = if is_basin(p) && street == 0.0 { bottom(p) } else { street };
-        let slabs = SLABS.iter().filter(|s| s.over(p, margin)).map(|s| s.top(p.x)).filter(|y| *y <= reach);
+        let slabs = slabs(p).filter(|s| s.over(p, margin)).map(|s| s.top(p.x)).filter(|y| *y <= reach);
         let decks = self.decks.iter().filter_map(|d| d.top(p, reach, margin));
         slabs.chain(decks).fold(floor, f32::max)
     }
@@ -172,6 +177,9 @@ impl Footing {
 
 /// Replaces `stay_in_world` for cars and bikes: all the land, the headlands too, and the beach as far as the water's edge.
 pub fn keep_car(p: Vec2, radius: f32) -> Vec2 {
+    if let Some(p) = outland::wheels(p, radius) {
+        return p;
+    }
     let mut p = bounds(p, radius);
     let east = p.x - (QUAY - radius);
     if east > 0.0 {
@@ -213,12 +221,13 @@ pub fn solids() -> Vec<Obb> {
         Obb::new(top - up * THICK / 2.0, Vec3::new(size.z, THICK, size.x / pitch.cos()), FRAC_PI_2, pitch, Kind::Floor)
     };
     // The faces of the quay and the two headlands, a metre thick; their tops stay under the pavement.
-    const FACES: [[f32; 4]; 5] = [
+    const FACES: [[f32; 4]; 6] = [
         [QUAY - 1.0, MOLE, QUAY, NORTH + 1.0],
         [QUAY, NORTH, EDGE, NORTH + 1.0],
         [EDGE - 1.0, NORTH, EDGE, 1050.0],
         [QUAY, SOUTH - 1.0, EDGE, SOUTH],
-        [EDGE - 1.0, -1050.0, EDGE, SOUTH],
+        [EDGE - 1.0, -1050.0, EDGE, outland::MOUTH.0],
+        [EDGE - 1.0, outland::MOUTH.1, EDGE, SOUTH],
     ];
     let face = |[x0, z0, x1, z1]: [f32; 4]| {
         let (low, high) = (Vec3::new(x0, SEA - 6.0, z0), Vec3::new(x1, -0.05, z1));
@@ -230,7 +239,8 @@ pub fn solids() -> Vec<Obb> {
             Obb::new(Vec3::new(h.at.x, middle, h.at.y), size, w.yaw, 0.0, Kind::Solid)
         })
     });
-    SLABS.iter().map(slab).chain(FACES.map(face)).chain(wrecks).collect()
+    let piers = outland::PIERS.map(|b| Slab { low: b.low, high: b.high, drop: b.drop, stuff: Stuff::Wood });
+    SLABS.iter().chain(&piers).map(slab).chain(FACES.map(face)).chain(wrecks).collect()
 }
 
 #[cfg(feature = "game")]

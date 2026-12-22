@@ -30,6 +30,7 @@ pub mod tally;
 pub mod wardrobe;
 pub mod water;
 pub mod wildlife;
+pub mod wilds;
 
 /// All joins but the drawing, which is [`shapes::ShapesPlugin`]. Add it after the systems.
 pub struct JoinPlugin {
@@ -38,6 +39,7 @@ pub struct JoinPlugin {
 }
 impl Plugin for JoinPlugin {
     fn build(&self, app: &mut App) {
+        app.add_plugins(wilds::WildsJoin);
         app.add_plugins(arms::ArmsJoin);
         app.add_plugins(rescue::RescueJoin);
         app.add_plugins(camera::CameraJoin);
