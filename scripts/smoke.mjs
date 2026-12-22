@@ -141,6 +141,8 @@ async function further() {
       const last = running.findLast(r => !r.back);
       console.log(`smoke: ${last.one.name} makes room (${Math.round(memory)} MB left) and is played again later`);
       [last.back, returned] = [true, returned + 1];
+      // The graphics driver takes some for each game too, which the games' own numbers do not show.
+      game = past.peak = game * 1.25;
       last.game.kill('SIGKILL');
     } else if (running.length < most) {
       const next = waiting.findIndex(fits);
