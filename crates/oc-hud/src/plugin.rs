@@ -645,7 +645,7 @@ struct Around<'w, 's> {
     book: Res<'w, SaveBook>,
     pad: Res<'w, OnPad>,
     player: Query<'w, 's, PlayerParts, With<Player>>,
-    cars: Query<'w, 's, (&'static Body, &'static Vehicle, Option<&'static Gear>)>,
+    cars: Query<'w, 's, (&'static Body, &'static Vehicle, Option<&'static Gear>, Has<OffRoad>)>,
 }
 
 fn show(
@@ -902,9 +902,9 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
         }),
         prompt,
         line: hud.feed.first_line(),
-        dash: car.map(|((b, v, gear), _)| Dash {
+        dash: car.map(|((b, v, gear, off_road), _)| Dash {
             speed: (speed * 3.6).round() as u32,
-            gear: gear_letter(gear.map_or_else(|| guess_gear(flat(b.velocity).dot(face)), |g| g.0)),
+            gear: if off_road { ' ' } else { gear_letter(gear.map_or_else(|| guess_gear(flat(b.velocity).dot(face)), |g| g.0)) },
             shape: (v.shape * 100.0).ceil().clamp(0.0, 100.0) as u8,
         }),
     }

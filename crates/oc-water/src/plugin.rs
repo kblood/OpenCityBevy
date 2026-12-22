@@ -159,6 +159,7 @@ impl Craft {
             Owner(OWNER),
             Pedals::default(),
             Motion::Guided,
+            OffRoad::Boat,
             self,
         )
     }

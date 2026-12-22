@@ -16,9 +16,9 @@ const FAR: f32 = 40.0;
 /// Smoke and flames are only made this near.
 const EFFECTS: f32 = 130.0;
 
-/// New vehicles get their damage; a `shape` below 1 is a used car.
-pub(super) fn fit(mut commands: Commands, mut cars: Query<(Entity, &mut Vehicle), Without<Damage>>) {
-    for (id, mut car) in &mut cars {
+/// New vehicles get their damage; a `shape` below 1 is a used car. Boats leak instead of burning, and see to it themselves.
+pub(super) fn fit(mut commands: Commands, mut cars: Query<(Entity, &mut Vehicle, Option<&OffRoad>), Without<Damage>>) {
+    for (id, mut car, _) in cars.iter_mut().filter(|c| c.2 != Some(&OffRoad::Boat)) {
         if car.shape <= 0.0 {
             car.shape = 1.0;
         }

@@ -282,7 +282,7 @@ fn listen(
     view: Res<View>,
     sources: Option<Res<Assets<AudioSource>>>,
     player: Query<(Entity, &Body, Option<&Seated>), With<Player>>,
-    cars: Query<(&Body, &Vehicle)>,
+    cars: Query<(&Body, &Vehicle), OnRoad>,
 ) {
     let studio = &mut *studio;
     studio.dt = time.delta_secs().min(0.1);
@@ -481,7 +481,7 @@ fn cars(
     mut got_in: MessageReader<GotIn>,
     mut got_out: MessageReader<GotOut>,
     mut crashes: MessageReader<Crash>,
-    vehicles: Query<(Entity, &Body, &Vehicle, Option<&Pedals>)>,
+    vehicles: Query<(Entity, &Body, &Vehicle, Option<&Pedals>), OnRoad>,
     hums: Query<(Entity, &Body, &Hum)>,
     mut known: Local<HashMap<Entity, Heard>>,
 ) {
