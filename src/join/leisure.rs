@@ -227,12 +227,7 @@ fn shape(prop: Prop) -> (Mesh, Aabb) {
             bar(&mut out, 0.02, 0.6, 1.0, plain(0xc89a58));
             out.block(Vec3::new(0.0, -0.05, 0.1), Vec3::new(0.06, 0.07, 0.03), plain(0xa8acb0));
         }
-        // Thicker towards the float, which is further from the eye.
-        Prop::Line => {
-            for (i, thick) in [0.006, 0.01, 0.014, 0.018].into_iter().enumerate() {
-                bar(&mut out, thick, 0.25 * i as f32, 0.25 * (i + 1) as f32, plain(0xe8ecec));
-            }
-        }
+        Prop::Line => bar(&mut out, 1.0, 0.0, 1.0, plain(0xe8ecec)),
         Prop::Club => {
             bar(&mut out, 0.03, 0.0, 0.25, plain(0x1c1c20));
             bar(&mut out, 0.016, 0.25, 1.0, plain(0xb8bcc0));
