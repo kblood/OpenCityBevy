@@ -265,6 +265,7 @@ impl Sim {
                 a.car.impact = a.car.impact.max(before);
                 a.car.settle(model, solids, h);
             }
+            let mut shoved = vec![];
             for n in 0..self.pairs.len() {
                 let (i, j) = self.pairs[n];
                 let (a, b) = two(&mut self.autos, i, j);
@@ -274,6 +275,10 @@ impl Sim {
                 let met = if gentle { a.car.stop_at(ma, &b.car, mb) } else { Car::collide_cars((&mut a.car, ma), (&mut b.car, mb)) };
                 let Some((speed, place)) = met else { continue };
                 (a.moved, b.moved) = (true, b.moved || !gentle);
+                shoved.push(i);
+                if !gentle {
+                    shoved.push(j);
+                }
                 let at = Vec3::new(place.x, a.car.position.y + 0.6, place.y);
                 Sim::note(&mut self.hits, a.entity, Some(b.entity), speed, at);
                 if !gentle && b.motion != Motion::Free {
@@ -281,6 +286,15 @@ impl Sim {
                     if !self.active.contains(&j) {
                         self.active.push(j);
                     }
+                }
+            }
+            // Nobody is pushed into a wall, not even until the next step: the pushed car may be asleep by then.
+            for i in shoved {
+                let a = &mut self.autos[i];
+                if a.bike.is_none() {
+                    let before = a.car.impact;
+                    a.car.collide(&models[a.model], solids);
+                    a.car.impact = a.car.impact.max(before);
                 }
             }
         }
@@ -610,6 +624,23 @@ mod tests {
             assert_eq!(sim.autos[1].motion != Motion::Guided, freed, "at {speed}");
             assert_eq!(sim.hits.iter().any(|h| h.other == Some(id(2))), freed);
             assert!(sim.autos[0].car.closing(&m[0], &sim.autos[1].car, &m[0]).is_none_or(|c| c.0 < 1.0));
+        }
+    }
+
+    #[test]
+    fn a_car_is_not_pushed_into_a_wall() {
+        let wall = Obb::new(Vec3::new(0.0, 1.0, 3.0), Vec3::new(8.0, 2.0, 0.5), 0.0, 0.0, Kind::Solid);
+        let (m, world) = (models(), World::from_boxes(vec![wall]));
+        let mut sim = Sim::default();
+        sim.autos.push(auto(1, 0.3, -9.0, 13.0, Motion::Free));
+        sim.autos.push(auto(2, 0.0, 0.0, 0.0, Motion::Still));
+        for _ in 0..180 {
+            sim.autos[0].pedals.drive = 0.6;
+            sim.step(&m, &world, Vec2::ZERO, DT);
+            let car = &sim.autos[1].car;
+            let ahead = Vec2::new(car.yaw.sin(), car.yaw.cos());
+            let met = world.rect_contact(flat(car.position), ahead, m[0].half() - 0.05, 0.5, 1.2);
+            assert!(met.is_none(), "{met:?}");
         }
     }
 
