@@ -1,0 +1,67 @@
+# Money: what comes in, what it goes to
+
+A day of the game is 48 minutes. The numbers of the first table are estimates from the rules and the length of a trip, not measured
+in play. Everything in the second is a constant in `crates/oc-economy`; the test `prices_fit_what_he_earns` keeps the shape.
+
+## What ten minutes bring
+
+| Way | One time | In ten minutes | Notes |
+|---|---|---|---|
+| Taxi | $26–30 for 300 m in 45 s | about $210 | No risk. The first mission shall pay more than a long ride |
+| Races | $150 and $205 after the fee | about $450 | Only when won |
+| Corner Courier | $115 and a bonus | about $400 | |
+| Fire engine | $115, each call $32 more up to the ninth | about $900 | Without a break; the start counts again after a stop |
+| Ambulance | $135, the same way | about $1,000 | |
+| Story | $60–1,300 in Act 1, up to $5,200 later | about $1,900 | 32 missions, about $38,400 in all; signing brings $41,200 more |
+| Hideout | $2,790–6,330, 40 % more unseen | $3,000–4,000 while one is full | Full again after three days: all seven give $30,600 in 144 minutes |
+| Tills | $55–240, food $90–320, guns $220–600, bank $180–700 | at most $1,350, with the police about $500 | *Was about $2,600 without an end* |
+| Stolen cars | half of 60 % of the price: $70–345, army up to $1,800 | about $250 | *Was without limit; now 100, 75, 50, 25 % and then nothing until tomorrow* |
+| All nine shops of one's own | $300–3,800 a day each | about $2,900 | They cost $73,800; one has to go and collect |
+| Rent, after signing | $4,120 a day | about $860 | $10 from each of 412 addresses |
+
+## What it goes to
+
+| Thing | Price | Ten-minute pieces of story |
+|---|---|---|
+| Food, first aid | $1–25 | |
+| Weapons, vest | $25–420, $60 | up to a quarter |
+| Clothes, repair, respray, tow lot | $40, $90, $120, $150 | |
+| Hospital, bail | $75, $150 | |
+| Cars | $240–1,150 | up to a half |
+| Boats | $900 jet ski, $1,900 airboat, $2,600 RIB, $4,200 speedboat, $7,500 sloop, $9,500 trawler, $24,000 cruiser | half to 13 |
+| Aircraft | $4,800 ultralight, $14,000 Plover, $26,000 stunt plane, $45,000 helicopter, $60,000 twin | 3 to 32 |
+| Homes | $600 motel room, $4,500 Wren Flat, $12,000 Alder Apartments, $38,000 house in Alderbank | a third to 20 |
+
+| Business | Price | A day | Pays for itself in |
+|---|---|---|---|
+| Barber | $900 | $300 | 3.0 days |
+| Kettle Corner Shop | $1,500 | $460 | 3.3 |
+| Slice Cellar | $2,400 | $680 | 3.5 |
+| Cask & Crown Liquor | $3,500 | $900 | 3.9 |
+| Volt & Wire | $5,000 | $1,200 | 4.2 |
+| Thread & Tack | $7,500 | $1,600 | 4.7 |
+| Gullet Burger | $11,000 | $2,100 | 5.2 |
+| Latch & Lead | $17,000 | $2,900 | 5.9 |
+| Brindle Fuel | $25,000 | $3,800 | 6.6 |
+
+## Rules
+
+* A business is bought and its money is collected at its own counter. A till holds three days, then nothing is added.
+* On about every eighth day somebody robs one of them, only while the player is more than 120 m away and in no mission. Being there
+  within 150 seconds saves the money; otherwise half to all of it is gone.
+* A home has a bed (full health, then the save slots) and, but for the tower, a garage that opens only for its owner. Sleeping does
+  not move the clock, or it would be a way to earn.
+* A robbed keeper recovers in a minute; the till needs 25 minutes to fill again (guns 40, bank 50), evenly.
+* A stolen car that has been in a garage still has no papers.
+* The broker at the quay sells boats, which lie at a free berth at once, and aircraft, which stand at the airfield. A wreck, or one
+  left far away, stands on its place again.
+* **After the fire** (`StoryEnd::Burnt`): food at the diner is free, the bank is closed for lunch for ever, and shops bring a quarter
+  more because nobody pays rent.
+* **After signing** (`StoryEnd::Signed`): rent waits in the lobby of Sawgrass Tower, which is a home with a lift to the roof and a
+  helicopter. Its guards take the player for a guest. Nobody robs the player's shops, keepers are polite, and at the diner nobody
+  looks up.
+
+## In the save
+
+The part `estate`: homes, businesses with the money that waits there, rent, aircraft, and how many stolen cars were sold today; less
+than 500 bytes with everything owned. Boats are in the water's part, cars in the list of cars.

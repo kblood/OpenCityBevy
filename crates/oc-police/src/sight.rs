@@ -11,12 +11,15 @@ pub enum Eye {
     Car,
     Foot,
     Air,
+    /// Two on the open deck of a boat, with field glasses and a lamp: they look all round.
+    Deck,
 }
 
 const DAY: f32 = 60.0;
 const NIGHT: f32 = 35.0;
 /// From above, by day and at night.
 const AIR: (f32, f32) = (140.0, 70.0);
+const DECK: (f32, f32) = (120.0, 65.0);
 /// Within this they notice all round.
 const AWARE: f32 = 8.0;
 /// Seconds of clear view to be sure, close by and at the edge of the range.
@@ -33,14 +36,18 @@ const ALERT: f64 = 2.5;
 impl Eye {
     /// `dark` from 0 (day) to 1 (night), `fog` and `rain` from 0 to 1. Rain only bothers those above.
     pub fn range(self, dark: f32, fog: f32, rain: f32) -> f32 {
-        let ((day, night), rain) = if self == Eye::Air { (AIR, rain.clamp(0.0, 1.0)) } else { ((DAY, NIGHT), 0.0) };
+        let ((day, night), rain) = match self {
+            Eye::Air => (AIR, rain.clamp(0.0, 1.0)),
+            Eye::Deck => (DECK, 0.0),
+            _ => ((DAY, NIGHT), 0.0),
+        };
         (day + (night - day) * dark.clamp(0.0, 1.0)) * (1.0 - 0.5 * fog.clamp(0.0, 1.0)) * (1.0 - 0.3 * rain)
     }
     fn half_angle(self) -> f32 {
         match self {
             Eye::Car => 65f32.to_radians(),
             Eye::Foot => 60f32.to_radians(),
-            Eye::Air => std::f32::consts::PI,
+            Eye::Air | Eye::Deck => std::f32::consts::PI,
         }
     }
     /// Whether a point is where this eye looks. Walls are the caller's business.

@@ -66,7 +66,7 @@ pub enum State {
     Robbed,
     /// Shotgun in hand.
     Fights,
-    /// It is over; the till is empty for a while.
+    /// It is over, and the keeper is not himself for a while.
     Shaken,
 }
 
@@ -83,6 +83,8 @@ pub struct Stickup {
     called: bool,
     shot: f32,
     rest: f32,
+    /// How much of the till is still missing from last time: 1 all of it.
+    missing: f32,
 }
 
 impl Stickup {
@@ -99,21 +101,31 @@ impl Stickup {
         self.call.is_some() || !self.called && self.state != State::Calm
     }
     /// Time passes with nobody in the shop.
-    pub fn wait(&mut self, dt: f32) {
+    pub fn wait(&mut self, dt: f32, till: Till) {
         self.rest -= dt;
+        self.fill_up(dt, till);
         if self.state == State::Shaken && self.rest <= 0.0 {
-            *self = Stickup::default();
+            *self = self.again();
         }
+    }
+    /// The next robbery here: somebody calm, and the till as it is.
+    pub fn again(&self) -> Stickup {
+        Stickup { missing: self.missing, ..Stickup::default() }
+    }
+    fn fill_up(&mut self, dt: f32, till: Till) {
+        self.missing = (self.missing - dt / till.refill).max(0.0);
     }
 
     /// `seed` belongs to this keeper and this robbery; it is read when a robbery starts.
     pub fn tick(&mut self, sees: Sees, till: Till, seed: u32) -> Vec<Event> {
         let mut out = Vec::new();
-        let bounty = |seed: u32, share: f32| (between(seed, 0, 2, till.payout.0, till.payout.1) * share).round() as i64;
+        self.fill_up(sees.dt, till);
+        let there = 1.0 - self.missing;
+        let bounty = |seed: u32, share: f32| ((between(seed, 0, 2, till.payout.0, till.payout.1) * share * there).round() as i64).max(1);
         if self.state == State::Shaken || self.paid {
             self.rest -= sees.dt;
             if self.rest <= 0.0 && self.call.is_none() && sees.alive {
-                *self = Stickup::default();
+                *self = self.again();
                 return out;
             }
         }
@@ -125,8 +137,8 @@ impl Stickup {
                     self.seed = seed;
                     out.push(Event::Started);
                 }
-                self.empty(till);
                 out.push(Event::Paid(bounty(self.seed, 1.0)));
+                self.empty(till, 1.0);
             }
             return out;
         }
@@ -143,7 +155,7 @@ impl Stickup {
             State::Calm => {
                 self.aimed = if sees.aimed { self.aimed + sees.dt } else { 0.0 };
                 if self.aimed >= HOLD {
-                    *self = Stickup { state: State::Robbed, seed, ..Stickup::default() };
+                    *self = Stickup { state: State::Robbed, seed, ..self.again() };
                     if temper(seed) == Temper::Sly {
                         self.call = Some(between(seed, 0, 3, 1.2, 3.4));
                     }
@@ -153,7 +165,7 @@ impl Stickup {
             State::Robbed => {
                 self.since += sees.dt;
                 if gone {
-                    self.empty(till);
+                    self.empty(till, 0.0);
                 } else if temper(self.seed) == Temper::Bold && self.since >= between(self.seed, 0, 4, 1.6, 3.2) {
                     (self.state, self.shot) = (State::Fights, 0.5);
                     out.push(Event::Draws);
@@ -161,12 +173,13 @@ impl Stickup {
                     self.bag += sees.dt;
                     let full = self.bag >= till.fill;
                     if (full || sees.grab && self.bag > 0.5) && sees.distance < HAND {
-                        out.push(Event::Paid(bounty(self.seed, self.progress(till))));
-                        self.empty(till);
+                        let share = self.progress(till);
+                        out.push(Event::Paid(bounty(self.seed, share)));
+                        self.empty(till, share);
                     }
                 }
             }
-            State::Fights if gone => self.empty(till),
+            State::Fights if gone => self.empty(till, 0.0),
             State::Fights => {
                 self.shot -= sees.dt;
                 if self.shot <= 0.0 && sees.distance < GUN_REACH {
@@ -183,7 +196,9 @@ impl Stickup {
         out
     }
 
-    fn empty(&mut self, till: Till) {
+    /// It is over, with this share of what was there gone.
+    fn empty(&mut self, till: Till, share: f32) {
+        self.missing += (1.0 - self.missing) * share;
         self.state = State::Shaken;
         self.paid = true;
         self.rest = till.cooldown * between(self.seed, 0, 6, 0.9, 1.15);

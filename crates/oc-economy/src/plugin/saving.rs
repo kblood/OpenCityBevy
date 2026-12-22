@@ -18,7 +18,7 @@ pub struct Disk {
     pub played: f64,
     /// Finished missions.
     pub missions: BTreeSet<String>,
-    on_mission: bool,
+    pub(super) on_mission: bool,
     /// Wanted as soon as it is allowed.
     auto: bool,
     /// Slot, and whether to load it.
@@ -36,6 +36,11 @@ impl Disk {
     }
     pub(super) fn autosave(&mut self) {
         self.auto = true;
+    }
+    /// The slots to choose from, with the reason why it cannot be now.
+    pub(super) fn rows(&self, load: bool, stars: u8) -> Vec<Row> {
+        let no = if load { None } else { save_refusal(self.gathering.is_some(), stars, self.on_mission) };
+        (u8::from(!load)..SLOTS).map(|slot| slot_row(slot, load, &self.store, no)).collect()
     }
     pub(super) fn choose(&mut self, slot: u8, load: bool) {
         self.choice = (slot < SLOTS).then_some((slot, load));
@@ -70,9 +75,7 @@ pub(super) fn requests(
     }
     for r in asked.read() {
         if pressed.focus == Focus::Paused {
-            let busy = disk.gathering.is_some();
-            let no = if r.load { None } else { save_refusal(busy, wanted.stars, disk.on_mission) };
-            let rows = (u8::from(!r.load)..SLOTS).map(|slot| slot_row(slot, r.load, &disk.store, no)).collect();
+            let rows = disk.rows(r.load, wanted.stars);
             let name = if r.load { "Load game" } else { "Save game" };
             desk.show(Counter::Slots { load: r.load }, Dialog::new(name, rows), &mut menu, &mut pressed);
         } else if !r.load {

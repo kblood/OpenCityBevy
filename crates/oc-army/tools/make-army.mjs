@@ -291,7 +291,7 @@ function depot() {
   // Quarters, a store, and a vehicle shed that is open to the north.
   const house = (x, z, w, d, h, colour) => { put([x, h / 2, z], [w, h, d], colour); put([x, h + 0.12, z], [w + 0.6, 0.24, d + 0.6], ROOF); for (let i = -1; i <= 1; i++) put([x + i * w * 0.3, h * 0.56, z + d / 2 + 0.02], [w * 0.16, 0.9, 0.06], 0x2c3a40, false); put([x + w * 0.44 - 0.5, 1.05, z + d / 2 + 0.03], [1.0, 2.1, 0.06], POST, false); };
   house(56, 552, 22, 8, 3.6, 0x7a7c6c); house(84, 552, 18, 8, 3.6, 0x72755f);
-  put([112, 2.6, 622], [0.3, 5.2, 20], WALL); put([96, 2.6, 634], [32, 5.2, 0.3], WALL); put([80, 2.6, 629], [0.3, 5.2, 10], WALL); put([96, 5.35, 623.5], [33, 0.3, 21.6], ROOF); for (const x of [80, 90.7, 101.3]) put([x, 2.6, 613.2], [0.35, 5.2, 0.35], POST);
+  put([112, 2.6, 623], [0.3, 5.2, 22], WALL); put([96, 2.6, 634], [32, 5.2, 0.3], WALL); put([80, 2.6, 629], [0.3, 5.2, 10], WALL); put([96, 5.35, 623.5], [33, 0.3, 21.6], ROOF); for (const x of [80, 90.7, 101.3]) put([x, 2.6, 613.2], [0.35, 5.2, 0.35], POST);
   // The watch tower: legs, cabin, roof and a ladder.
   for (const [x, z] of [[118.6, 549.6], [121.4, 549.6], [118.6, 552.4], [121.4, 552.4]]) put([x, 2.6, z], [0.28, 5.2, 0.28], POST);
   put([120, 5.3, 551], [3.8, 0.25, 3.8], ROOF); for (const [dx, dz, w, d] of [[0, 1.8, 3.8, 0.15], [0, -1.8, 3.8, 0.15], [1.8, 0, 0.15, 3.8], [-1.8, 0, 0.15, 3.8]]) put([120 + dx, 5.95, 551 + dz], [w, 1.1, d], WALL);

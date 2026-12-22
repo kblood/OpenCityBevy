@@ -226,6 +226,8 @@ fn start(p: &Army, solids: &Solids, view: (Vec3, Vec3), here: Vec2, kind: Kind) 
 
 /// The way for a vehicle, out of the depot first if it is in there.
 fn way(p: &Army, solids: &Solids, at: Vec2, yaw: f32, to: Vec2) -> Option<Path> {
+    // To somebody out on the water it goes as far as the shore.
+    let to = solids.keep_wheels(to, 4.0);
     if !p.has_depot || p.depot.off(at) > 1.0 {
         let off = |q: Vec2| p.roads.nearest(q, None, true).map_or(0.0, |s| s.off);
         let (here, there) = (off(at) > OFF_ROAD / 2.0, off(to) > OFF_ROAD);
