@@ -82,7 +82,10 @@ fn in_hand(lens: Res<camera::Lens>) -> bool {
 }
 
 fn look_through(lens: Res<camera::Lens>, mut lent: ResMut<Lent>, mut game: ResMut<Game>, mut view: ResMut<View>, mut clock: ResMut<Clock>) {
-    let Some(at) = lens.0 else { return };
+    let Some(mut at) = lens.0 else { return };
+    if at.hour.is_none() {
+        at.eye = game.held_out(at.eye);
+    }
     lent.0 = Some((game.eye.clone(), *view, at.hour.map(|_| clock.hour)));
     let eye = &mut game.eye;
     (eye.place, eye.yaw, eye.pitch, eye.roll, eye.fov, eye.behind) = (at.eye, at.yaw, at.pitch, at.tilt, at.fov, false);

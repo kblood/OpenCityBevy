@@ -2,6 +2,7 @@
 //! core's copy of the few facts the screen, the smoke route and the bot ask for.
 
 use crate::{
+    boom::{self, Stand, Stands},
     car::{Car, Model},
     citymesh::{self, Chunk},
     collide::World as Solids,
@@ -303,6 +304,8 @@ pub struct Eye {
 }
 /// How far off the camera stays, as a part of the usual distance.
 const NEAR_FAR: [f32; 3] = [0.72, 1.0, 1.5];
+/// The camera on foot minds the cars that it will come to in this many seconds.
+const SOON: f32 = 0.25;
 const VIEWS: [&str; 4] = ["CLOSE VIEW", "NORMAL VIEW", "WIDE VIEW", "VIEW OVER THE BONNET"];
 
 impl Eye {
@@ -376,6 +379,8 @@ pub struct Game {
     pub(crate) sitting: f32,
     /// A jump to another place that core has yet to make.
     pub(crate) sent: Option<(Vec3, f32)>,
+    /// The vehicles the camera has to mind in this frame. It is kept for its room.
+    near: Vec<Stand>,
     /// Hits of the player's car.
     pub hits: usize,
 }
@@ -417,6 +422,7 @@ impl Game {
             reach: None,
             sitting: 0.0,
             sent: None,
+            near: Vec::new(),
             hits: 0,
         }
     }
@@ -529,12 +535,41 @@ impl Game {
         let right = Vec3::new(-cy, 0.0, sy);
         let ahead = Vec3::new(sy * cp, -sp, cy * cp);
         let (way, most) = (if side < 0.0 { -1.0 } else { 1.0 }, f32::abs(side));
-        let room = self.solids.sweep(anchor, right * way, most + 0.01, 0.24).min(most);
-        self.eye.side += (room * way - self.eye.side) * if self.eye.side * way > room { 1.0 } else { ease(8.0) };
+        let on_foot = self.walks() && self.turntable.is_none();
+        if on_foot {
+            self.mind(anchor, back + most);
+        } else {
+            self.near.clear();
+        }
+        let cars = Stands { all: &self.near, models: &self.models };
+        // Where the player will be in a moment: the camera makes way for a car before it comes to it, and need not jump.
+        let soon = if on_foot { Vec3::new(self.walker.velocity.x, 0.0, self.walker.velocity.y) * SOON } else { Vec3::ZERO };
+        // A little more than the camera's own size: a sweep does not see the wall that it starts in.
+        let wall = self.solids.sweep(anchor, right * way, most + 0.01, 0.27).min(most);
+        // Over a low car the shoulder may only be when the camera looks down from above it. The other end of the arm needs its
+        // room too, or the camera would come in whenever a van stands behind.
+        let low = Vec3::new(0.27, (0.16 - self.eye.pitch).clamp(0.02, 0.26), 0.27);
+        let beside = |from: Vec3| {
+            let end = |part: f32| cars.sweep(from - ahead * back * part, right * way, most, Vec3::new(0.27, boom::EYE.y, 0.27));
+            cars.sweep(from, right * way, most, low).min(end(0.5)).min(end(1.0))
+        };
+        let room = beside(anchor).min(wall);
+        self.eye.side += (beside(anchor + soon).min(room) * way - self.eye.side) * ease(8.0);
+        if self.eye.side * way > room {
+            self.eye.side = room * way;
+        } else if self.eye.side * way < 0.0 {
+            // On its way over from the other shoulder.
+            let other = self.eye.side.abs();
+            let room = self.solids.sweep(anchor, -right * way, other, 0.27).min(cars.sweep(anchor, -right * way, other, low));
+            self.eye.side = -room * way;
+        }
         let pivot = anchor + right * self.eye.side;
-        let clear = self.solids.sweep(pivot, -ahead, back, 0.26);
-        // Pull in at once, ease back out.
-        self.eye.boom = if clear < self.eye.boom { clear } else { self.eye.boom + (clear - self.eye.boom) * ease(7.0) };
+        let wall = self.solids.sweep(pivot, -ahead, back, 0.26);
+        let clear = cars.arm(pivot, -ahead, wall);
+        let to = cars.arm(pivot + soon, -ahead, wall).min(clear);
+        // Pull in at once, before a car a little sooner and softer, and ease back out.
+        self.eye.boom += (to - self.eye.boom) * ease(if to < self.eye.boom { 14.0 } else { 7.0 });
+        self.eye.boom = self.eye.boom.min(clear);
         self.eye.place = pivot - ahead * self.eye.boom;
         // Through the glass from the eye behind it. What the camera kept of the shoulder stays for when the gun comes down.
         let glass = self.eye.scope.filter(|_| aiming && self.walks());
@@ -546,6 +581,29 @@ impl Game {
         let fov = glass.unwrap_or(if self.eye.steady { fov.min(60.0) } else { fov } + wider);
         self.eye.fov += (f32::to_radians(fov) - self.eye.fov) * ease(if self.eye.scope.is_some() { 12.0 } else { 5.0 });
         self.eye.roll += (self.flight.filter(|_| !self.eye.steady).map_or(0.0, |f| f.roll) - self.eye.roll) * ease(4.0);
+    }
+
+    /// Finds the vehicles that stand within reach.
+    fn mind(&mut self, place: Vec3, reach: f32) {
+        self.near.clear();
+        for v in &self.vehicles {
+            let model = &self.models[v.model];
+            if v.car.velocity.length_squared() < boom::PASSING * boom::PASSING && Stand::near(&v.car, model, place, reach + 1.0) {
+                self.near.push(Stand::new(v.model, &v.car, model));
+            }
+        }
+    }
+
+    /// Where a phone held out to `eye` really is when a car is in the way.
+    pub fn held_out(&mut self, eye: Vec3) -> Vec3 {
+        let head = self.walker.position + Vec3::Y * 1.62;
+        let far = head.distance(eye);
+        if far < 0.01 {
+            return eye;
+        }
+        self.mind(head, far);
+        let way = (eye - head) / far;
+        head + way * Stands { all: &self.near, models: &self.models }.sweep(head, way, far, Vec3::splat(0.12))
     }
 
     /// On their own feet: the camera belongs to the walker.

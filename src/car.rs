@@ -5,6 +5,7 @@
 //! Height, pitch and roll come from the ground under the four wheels plus a body lean that is only for show.
 
 use crate::{
+    boom,
     collide::{Contact, Plan, World, rects},
     ride::BikeParts,
 };
@@ -94,6 +95,14 @@ pub struct Model {
     /// Where people stand who climb on it.
     #[serde(skip)]
     pub roof: Profile,
+    /// What the camera of somebody on foot keeps out of.
+    #[serde(skip)]
+    pub parts: Vec<boom::Part>,
+}
+
+/// The corners of a mesh, three by three.
+pub fn triangles(vertices: &[[f32; 8]]) -> Vec<[Vec3; 3]> {
+    vertices.chunks_exact(3).map(|t| std::array::from_fn(|i| Vec3::new(t[i][0], t[i][1], t[i][2]))).collect()
 }
 
 impl Model {
@@ -107,6 +116,7 @@ impl Model {
         let wheel = model.wheels.iter().map(|w| w[0].abs()).fold(0.0, f32::max);
         model.roof = Profile::of(&model.vertices, model.z, model.size[0]);
         model.hull = Hull::of(points, Vec3::from(model.size), wheel, model.tuning.centre[1]);
+        model.parts = boom::parts(&triangles(&model.vertices));
         Ok(model)
     }
 
