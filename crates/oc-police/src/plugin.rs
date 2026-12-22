@@ -28,7 +28,7 @@ use oc_city::collide::{QUAY, World as Solids};
 use oc_contract::{
     Act, Alarm, Attack, Body, Clock, Crime, Dead, Dice, Effect, Fired, Fx, GetIn, GetOut, GiveWeapon, Held, Hurt, Keeper, MakeCar,
     MakePerson, Motion, Notice, OffRoad, Person, Phase, PlaySound, Player, Pressed, Role, Say, Seated, Setback, Spoken, Teleport, Town,
-    Vehicle, Wanted,
+    Vehicle, Walk, Wanted,
 };
 
 /// The name in `Owner`.
@@ -648,4 +648,37 @@ impl Air<'_> {
         let (fog, rain) = self.weather.as_ref().map_or((0.0, 0.0), |w| (w.fog, w.rain));
         eye.range(dark, fog, rain)
     }
+}
+
+/// Evidence only: who the officers on foot near `spot` are and what holds them there.
+pub fn report(world: &mut World, spot: Vec3, reach: f32) -> Vec<String> {
+    let now = world.resource::<Clock>().seconds;
+    let mut all = world.query_filtered::<(Entity, &Person, &Body, Option<&Cop>, &Act, &Walk), (Without<Dead>, Without<Seated>)>();
+    let near: Vec<_> = all.iter(world).filter(|p| p.1.role == Role::Officer && p.2.at.distance(spot) < reach).collect();
+    let p = world.resource::<Police>();
+    let mut lines = vec![format!("fronts {:.0?} busted {:?} stars {}", p.fronts, p.busted.is_some(), p.level.stars())];
+    for (e, _, body, cop, act, walk) in near {
+        let Some(cop) = cop else {
+            lines.push(format!("{e} no cop at {:.0} {act:?}", body.at));
+            continue;
+        };
+        let unit = world.get::<Unit>(cop.unit);
+        let car = world.get::<Body>(cop.unit).map(|b| (b.at.distance(body.at), b.at.distance(spot)));
+        let seats = world.get::<Vehicle>(cop.unit).map(|v| v.seats.map(|s| s.map(|s| p.alive(s))));
+        let unit = unit.map(|u| {
+            let crew = u.crew.iter().filter(|c| p.alive(**c)).count();
+            format!("{:?} out {} for {:.1} s tipped {} crew {crew}", u.duty, u.out, now - u.since, u.tipped)
+        });
+        lines.push(format!(
+            "{} at {:.0} off {:.0}: {unit:?} seat {} car off {car:.0?} seats {seats:?} post {} down {} {act:?} {:.1} m/s",
+            cop.number,
+            body.at,
+            body.at.distance(spot),
+            cop.seat,
+            cop.post.is_some(),
+            now < cop.down_until,
+            walk.speed
+        ));
+    }
+    lines
 }

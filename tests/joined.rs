@@ -132,7 +132,26 @@ fn a_life_in_the_joined_city() {
     let mut twin = Command::new(std::env::current_exe().unwrap());
     twin.args(["--exact", "a_life_in_the_joined_city"]).env(TWIN, &file);
     let twin = std::thread::spawn(move || twin.output());
+    let others: Vec<_> = [7, 19, 31, 47, 61]
+        .map(|wait: usize| {
+            let mut other = Command::new(std::env::current_exe().unwrap());
+            other.args(["--exact", "a_life_in_the_joined_city", "--nocapture"]);
+            other.env(TWIN, std::env::temp_dir().join(format!("opencity-other-{wait}"))).env("OPENCITY_WAIT", wait.to_string());
+            (wait, std::thread::spawn(move || other.output()))
+        })
+        .into_iter()
+        .collect();
     let (lived, seen) = live(&assets);
+    for (wait, other) in others {
+        let other = other.join().unwrap().unwrap();
+        for text in [&other.stderr, &other.stdout] {
+            for line in
+                String::from_utf8_lossy(text).lines().filter(|l| l.contains("joined") || l.contains("panicked") || l.contains("in the"))
+            {
+                let _ = writeln!(std::io::stderr(), "WAIT {wait}: {line}");
+            }
+        }
+    }
     let twin = twin.join().unwrap().expect("no second process");
     let theirs = std::fs::read_to_string(&file).unwrap_or_default();
     let _ = std::fs::remove_file(&file);
@@ -213,6 +232,8 @@ fn life(app: &mut App) {
     supply(app);
     guards(app, me);
     reserved(app);
+    let wait = std::env::var("OPENCITY_WAIT").map_or(0, |w| w.parse().unwrap());
+    (0..wait).for_each(|_| step(app));
     bystanders(app, me);
 }
 
@@ -685,6 +706,8 @@ fn bystanders(app: &mut App, me: Entity) {
     let (mut police, mut army) = (0, 0);
     // In tenths of a second, since the first soldier came near on foot: all, those with a free line of fire, and with officers about.
     let (mut fight, mut free, mut crowded) = (0, 0, 0);
+    let (mut forgotten, mut walked, mut deeper, mut most, mut bare) = (0, 0, 0, 0, 0);
+    let mut depth = std::collections::HashMap::new();
     for tenth in 0..1500 {
         if tenth % 30 == 0 {
             app.world_mut().write_message(oc_police::wants::SetStars { stars: 5 });
@@ -712,6 +735,41 @@ fn bystanders(app: &mut App, me: Entity) {
             }
         }
         known.extend(everybody);
+        let next = &people.crowd.trouble.places;
+        for p in places.iter().filter(|p: &&oc_people::trouble::Place| p.until > now) {
+            if !next.iter().any(|q| q.until >= p.until - 1e-6 && q.at.distance(p.at) < 15.0) {
+                forgotten += 1;
+                if forgotten <= 6 {
+                    let (left, far) = (p.until - now, p.at.distance(Vec2::new(street.x, street.z)));
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "joined: tenth {tenth} forgets {p:.1?} {left:.1} s early, {far:.0} m off, {} now",
+                        next.len()
+                    );
+                }
+            }
+        }
+        most = most.max(next.len());
+        for m in people.crowd.minds.iter().filter(|m| m.doing.at_ease()) {
+            let old = places.iter().filter(|p: &&oc_people::trouble::Place| p.until > now + 1.0);
+            let deep = old.map(|p| p.radius - p.at.distance(m.at)).fold(0.0, f32::max);
+            let was = depth.insert(m.id, deep).unwrap_or(deep);
+            if deep > 0.0 && was == 0.0 {
+                walked += 1;
+                if walked <= 6 {
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "joined: tenth {tenth} {} at ease, now {deep:.1} m inside at {:.0} {:?}",
+                        m.id,
+                        m.at,
+                        m.doing
+                    );
+                }
+            }
+            if deep > 4.0 {
+                deeper += 1;
+            }
+        }
         places = people.crowd.trouble.places.clone();
         if tenth % 5 == 0 {
             let lately: Vec<Vec2> = shots.iter().rev().take_while(|s| now - s.0 < 4.0).filter(|s| now - s.0 > 1.0).map(|s| s.1).collect();
@@ -732,11 +790,25 @@ fn bystanders(app: &mut App, me: Entity) {
             // They warn first, and the police need a moment to get out of the way.
             crowded += (fight > 200 && uniforms.iter(world).filter(|p| near(false, 15.0, *p)).count() > 1) as u32;
             free += a_soldier_could_fire(app, me) as u32;
+            let world = app.world_mut();
+            bare += world.resource::<oc_police::wants::ArmyFront>().0.is_empty() as u32;
+            if fight > 200 && fight % 15 == 0 {
+                let told = oc_police::plugin::report(world, here, 15.0);
+                if told.len() > 2 {
+                    for t in told {
+                        let _ = writeln!(std::io::stderr(), "joined: {fight}: {t}");
+                    }
+                }
+            }
         }
         if fight >= 600 {
             break;
         }
     }
+    let _ = writeln!(
+        std::io::stderr(),
+        "joined: {forgotten} places forgotten, at most {most} at once; {walked} walked in at ease, {deeper} looks at ease deeper than 4 m; {bare} without a front"
+    );
     // Also when it passes, which `println!` would not show.
     let _ = writeln!(std::io::stderr(), "joined: {police} shots by the police, {army} by soldiers, {calm} of {total} looks were calm");
     let times = format!("{fight} tenths of a second with soldiers, {free} with a free line of fire, {crowded} with officers in the way");
