@@ -35,6 +35,8 @@ On foot:
 | Mouse wheel | left, right | change weapon |
 | Tab, held | right, held | weapon wheel: point with the mouse or the right stick, let go to take it |
 | Right mouse, then left | LT, then RT | with something to throw in hand: show where it lands, throw it |
+| Shift, aiming through a glass | LB | hold your breath, so that the sight lies still |
+| E, at a live grenade or can | B | throw it back |
 | C and R, with bare hands | | whistle, so that a guard comes to look |
 | C and B | | throw a stone |
 

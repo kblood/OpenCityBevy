@@ -6,12 +6,14 @@ pub mod cover;
 pub mod downed;
 pub mod driveby;
 pub mod fire;
+pub mod foes;
 pub mod health;
 pub mod melee;
 pub mod parts;
 pub mod pickups;
 #[cfg(feature = "game")]
 pub mod plugin;
+pub mod sight;
 pub mod throw;
 pub mod trace;
 #[cfg(feature = "game")]

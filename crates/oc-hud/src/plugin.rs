@@ -60,6 +60,7 @@ impl Plugin for HudPlugin {
             .init_resource::<Swims>()
             .init_resource::<Wheel>()
             .init_resource::<Scope>()
+            .init_resource::<Veil>()
             .init_resource::<Chart>()
             .init_resource::<Hud>()
             .add_message::<NewGame>()
@@ -152,6 +153,7 @@ struct Hands<'w, 's> {
     scroll: Res<'w, AccumulatedMouseScroll>,
     pads: Query<'w, 's, &'static Gamepad>,
     window: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
+    wheel: Res<'w, Wheel>,
 }
 
 #[derive(SystemParam)]
@@ -372,7 +374,8 @@ fn input(
     let turn = hud.devices.turn;
     let speed = settings.mouse as f32 / 10.0;
     let look = (hands.motion.delta * Vec2::new(MOUSE, -MOUSE) + turn * turn.length() * STICK * dt) * speed;
-    pressed.look = if settings.invert { look * Vec2::new(1.0, -1.0) } else { look };
+    // Pointing at the wheel is not looking.
+    pressed.look = if settings.invert && hands.wheel.0.is_none() { look * Vec2::new(1.0, -1.0) } else { look };
 
     if did.now("hide-tip") {
         hud.tips.hide();
@@ -659,6 +662,7 @@ struct Around<'w, 's> {
     swims: Res<'w, Swims>,
     wheel: Res<'w, Wheel>,
     scope: Res<'w, Scope>,
+    veil: Res<'w, Veil>,
     player: Query<'w, 's, PlayerParts, With<Player>>,
     cars: Query<'w, 's, (&'static Body, &'static Vehicle, Option<&'static Gear>, Has<OffRoad>)>,
 }
@@ -907,9 +911,13 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
         swims: game.swims.0,
         armed: hud.guns.len() >= 3,
         throws,
+        scope: game.scope.0,
     };
     if game.wheel.0.is_some() {
         hud.tips.done("wheel");
+    }
+    if game.bars.0.get("breath").is_some_and(|b| b.good) {
+        hud.tips.done("scope");
     }
     let tip = if settings.tips { hud.tips.step(dt, &moment) } else { None };
 
@@ -948,6 +956,7 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
             shape: (v.shape * 100.0).ceil().clamp(0.0, 100.0) as u8,
         }),
         wheel: None,
+        veil: (game.veil.0.clamp(0.0, 1.0) * 5.0).round() as u8,
     };
     // What lies under the wheel waits.
     match &game.wheel.0 {

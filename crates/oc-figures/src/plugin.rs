@@ -231,7 +231,7 @@ struct Kept {
 fn show(
     mut commands: Commands,
     scene: Scene,
-    mut people: Query<PersonRow, Without<crate::wants::Inside>>,
+    mut people: Query<PersonRow, (Without<crate::wants::Inside>, Without<crate::wants::Unseen>)>,
     cars: Query<(&Body, Option<&Pedals>), Without<Drawn>>,
     loose: Query<(&Loose, &Transform, Has<Airborne>)>,
     mut meshes: ResMut<Assets<Mesh>>,

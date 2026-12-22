@@ -2,6 +2,7 @@
 
 mod aboard;
 mod blows;
+mod foes;
 mod hurts;
 mod loot;
 mod orders;
@@ -16,7 +17,10 @@ use crate::{
     health::Balance,
     melee::{Fighter, Turns},
     trace::{Car, Pose, Someone},
-    wants::{AimHelp, Aimed, Blackout, Blast, Cuffed, Fits, HandsFull, InCover, Scope, ShotCar, TurnView, Unarmed, WheelNow, Wields},
+    wants::{
+        AimHelp, Aimed, Blackout, Blast, Breathing, Choked, Cuffed, Fits, HandsFull, InCover, Incoming, Scope, ShotCar, TurnView, Unarmed,
+        WheelNow, Wields,
+    },
     weapons::{Arms, Recoil, find},
 };
 use bevy::{
@@ -34,8 +38,13 @@ impl Plugin for CombatPlugin {
             .add_message::<TurnView>()
             .add_message::<Blast>()
             .add_message::<throw::Launch>()
+            .add_message::<Say>()
             .init_resource::<Aimed>()
             .init_resource::<Scope>()
+            .init_resource::<Breathing>()
+            .init_resource::<Choked>()
+            .init_resource::<Incoming>()
+            .init_resource::<foes::Foes>()
             .init_resource::<WheelNow>()
             .init_resource::<Fits>()
             .init_resource::<wheel::Hand>()
@@ -52,17 +61,31 @@ impl Plugin for CombatPlugin {
         let running = |keys: Res<Pressed>| keys.focus != Focus::Paused;
         app.add_systems(
             Update,
-            (orders::equip, orders::others, orders::player, throw::player, orders::steer, throw::flee, aboard::show)
+            (
+                orders::equip,
+                orders::others,
+                foes::plan,
+                orders::player,
+                throw::player,
+                foes::choke,
+                orders::steer,
+                throw::flee,
+                throw::offer,
+                aboard::show,
+            )
                 .chain()
                 .after(Phase::Think)
                 .before(Phase::Move)
                 .run_if(resource_exists::<Town>)
                 .run_if(running),
         );
-        app.add_systems(Update, wheel::turn.after(Phase::Input).before(Phase::Think).run_if(resource_exists::<Town>));
         app.add_systems(
             Update,
-            (shots::shoot, blows::strike, throw::launch, throw::fly, throw::burn, throw::smoke)
+            (wheel::turn, throw::grab).chain().after(Phase::Input).before(Phase::Think).run_if(resource_exists::<Town>),
+        );
+        app.add_systems(
+            Update,
+            (shots::shoot, blows::strike, throw::launch, throw::shot_at, throw::fly, throw::burn, throw::smoke, throw::gas, foes::mark)
                 .chain()
                 .in_set(Phase::Contact)
                 .run_if(resource_exists::<Town>),

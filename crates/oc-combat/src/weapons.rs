@@ -510,6 +510,13 @@ impl Arms {
         }
     }
 
+    /// Gives this one away; what was in the hand is not in it any more.
+    pub fn lose(&mut self, id: &str) {
+        self.carried.retain(|c| c.weapon.id != id);
+        self.held = self.held.filter(|h| *h != id);
+        self.last = self.last.filter(|l| *l != id);
+    }
+
     pub fn clear(&mut self) {
         *self = Arms::default();
     }

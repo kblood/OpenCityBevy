@@ -6,7 +6,7 @@ use crate::{
     fire::{self, Fires},
     throw::{self as rules, Flight, Thing},
     trace::{CHEST, Scene, Struck, flat, forward},
-    wants::{Burns, Flies, SmokeCloud},
+    wants::{Burns, Flies, GasCloud, SmokeCloud},
 };
 use oc_contract::{Action, Owner};
 use std::f32::consts::TAU;
@@ -39,6 +39,10 @@ pub struct Launch {
     pub own: Option<Entity>,
     /// What it does to whomever it meets in flight.
     pub harm: f32,
+    /// Seconds until it goes off, if not its own.
+    pub fuse: Option<f64>,
+    /// Where it is meant to end: somebody else threw it at the player, who is shown that place.
+    pub mark: Option<Vec3>,
 }
 
 #[derive(Component)]
@@ -49,6 +53,13 @@ pub struct Missile {
     own: Option<Entity>,
     harm: f32,
     born: f64,
+    /// It does its work then.
+    due: Option<f64>,
+    mark: Option<Vec3>,
+    /// In the player's hand until then, to be thrown again.
+    carried: Option<f64>,
+    /// Shot at by this one.
+    shot: Option<Entity>,
     /// It is gone then.
     until: f64,
     told_at: f64,
@@ -67,6 +78,124 @@ pub struct Burning {
 #[derive(Component)]
 pub struct Cloud {
     born: f64,
+}
+
+impl Missile {
+    /// Where the player should not be, if this is meant for them.
+    pub fn threat(&self) -> Option<Vec3> {
+        let mark = self.mark?;
+        Some(if self.flight.rests { self.flight.at } else { mark })
+    }
+    /// Lies or rolls near these feet, still live.
+    fn in_reach(&self, feet: Vec3) -> bool {
+        let off = self.flight.at - feet;
+        self.thing.comes_back()
+            && self.carried.is_none()
+            && self.flight.velocity.length_squared() < SLOW * SLOW
+            && flat(off).length_squared() < REACH * REACH
+            && (-0.6..1.9).contains(&off.y)
+    }
+}
+
+/// The hand gets hold of what is no farther away and no faster than this.
+const REACH: f32 = 1.9;
+const SLOW: f32 = 7.0;
+/// From the ground into the air again, and what is left on the fuse then at least.
+const SCOOP: f64 = 0.3;
+const GRACE: f64 = 0.9;
+/// A shot this near sets it off: from the barrel, and from the eye.
+const NEAR_MISS: f32 = 0.3;
+
+type Thrower<'w, 's> = Query<
+    'w,
+    's,
+    (Entity, &'static Body, &'static mut Combatant, &'static Act, Option<&'static Seated>, Has<Dead>, Has<HandsFull>),
+    With<Player>,
+>;
+
+/// Takes up a live grenade or can at the player's feet. Before anybody else hears of the key, or it would open a door as well.
+pub fn grab(
+    clock: Res<Clock>,
+    away: Res<trip::Away>,
+    mut keys: ResMut<Pressed>,
+    mut flying: Query<&mut Missile>,
+    mut me: Thrower,
+    mut out: Out,
+) {
+    if flying.is_empty() || !keys.now(Action::Interact) || keys.focus != Focus::Game {
+        return;
+    }
+    let now = clock.seconds;
+    let Ok((id, body, mut f, act, seated, dead, busy)) = me.single_mut() else { return };
+    if !hand_free(&f, act, now) || seated.is_some() || dead || busy || away.is_away() {
+        return;
+    }
+    let gap = |m: &Missile| m.flight.at.distance_squared(body.at);
+    let near = flying.iter_mut().filter(|m| m.in_reach(body.at)).min_by(|a, b| gap(a).total_cmp(&gap(b)));
+    let Some(mut m) = near else { return };
+    keys.just.retain(|a| *a != Action::Interact);
+    keys.down.retain(|a| *a != Action::Interact);
+    (m.by, m.own, m.mark, m.carried) = (id, None, None, Some(now + SCOOP));
+    m.due = m.due.map(|t| t.max(now + SCOOP + GRACE));
+    (f.threw, f.cover) = (now, None);
+    out.sound("whoosh", body.at, 0.5);
+}
+
+fn hand_free(f: &Combatant, act: &Act, now: f64) -> bool {
+    !f.down(now) && !f.staggered(now) && !matches!(act, Act::GetIn | Act::GetOut | Act::Cuffed | Act::Limp)
+}
+
+/// Says that it can be done. After the rules have cleared the prompt, and over all others: there is no time to lose.
+pub fn offer(
+    clock: Res<Clock>,
+    prompt: Option<ResMut<Prompt>>,
+    flying: Query<&Missile>,
+    me: Query<(&Body, &Combatant, &Act, Option<&Seated>, Has<Dead>, Has<HandsFull>), With<Player>>,
+) {
+    if flying.is_empty() {
+        return;
+    }
+    let (Some(mut prompt), Ok((body, f, act, seated, dead, busy))) = (prompt, me.single()) else { return };
+    if hand_free(f, act, clock.seconds) && seated.is_none() && !dead && !busy && flying.iter().any(|m| m.in_reach(body.at)) {
+        prompt.offer(95, "E  THROW IT BACK");
+    }
+}
+
+/// The player's shots at what flies or lies there live. A thing the size of a fist is hit by whoever aims at it, not only by whoever
+/// has a ruler: the crosshair counts as well as the barrel, which is beside it.
+pub fn shot_at(
+    clock: Res<Clock>,
+    view: Res<View>,
+    mut fired: MessageReader<Fired>,
+    mut flying: Query<&mut Missile>,
+    me: Query<(), With<Player>>,
+) {
+    if flying.is_empty() {
+        fired.clear();
+        return;
+    }
+    for shot in fired.read().filter(|f| me.contains(f.by)) {
+        let along = |at: Vec3, from: Vec3, dir: Vec3, far: f32| {
+            let t = (at - from).dot(dir);
+            (t > 0.0 && t < far).then(|| at.distance(from + dir * t))
+        };
+        let way = shot.to - shot.from;
+        let far = way.length().max(0.01);
+        let ahead = view.forward.normalize_or(Vec3::Z);
+        let seen = (shot.to - view.eye).dot(ahead) + 0.5;
+        for mut m in flying.iter_mut().filter(|m| m.thing.bursts() && m.carried.is_none()) {
+            // Not the player's own, just out of the hand or the barrel.
+            if m.by == shot.by && clock.seconds - m.born < 0.35 {
+                continue;
+            }
+            let at = m.flight.at;
+            let barrel = along(at, shot.from, way / far, far + 0.3);
+            let eye = along(at, view.eye, ahead, seen);
+            if barrel.is_some_and(|d| d < NEAR_MISS) || eye.is_some_and(|d| d < NEAR_MISS) {
+                m.shot = Some(shot.by);
+            }
+        }
+    }
 }
 
 /// The arm goes back, the arc shows, and the thing flies.
@@ -113,13 +242,10 @@ pub fn player(
 
     // Out of the hand, but never through the wall somebody stands against.
     let ways = thrown.thing.ways();
-    let chest = p.body.at + Vec3::Y * CHEST;
-    let reach = Vec3::new(level.x * 0.4, 0.22, level.y * 0.4);
-    let far = reach.length();
-    let from = chest + reach / far * (town.solids.sweep(chest, reach / far, far, ways.radius) - 0.02).max(0.0);
+    let from = hand(&town.solids, p.body.at, level, ways.radius);
     let velocity = rules::toss(ahead, ways.speed) + p.body.velocity.with_y(0.0) * 0.6;
     if f.wind.is_some_and(|t| now >= t) {
-        out.launch.write(Launch { thing: thrown.thing, at: from, velocity, by: p.id, own: None, harm: 0.0 });
+        out.launch.write(Launch { thing: thrown.thing, at: from, velocity, by: p.id, own: None, harm: 0.0, fuse: None, mark: None });
         if thrown.thing.feared() > 0.0 {
             // Whoever sees it knows what that is.
             out.crime.write(Crime { kind: CrimeKind::WeaponShown, by: p.id, victim: None, at: p.body.at });
@@ -131,6 +257,14 @@ pub fn player(
     }
     let arc = (aiming && f.raised > 0.3).then(|| rules::arc(&town.solids, from, velocity, &ways));
     aimed.set_if_neq(Aimed(arc));
+}
+
+/// Where a thing leaves the hand of somebody who stands at `feet` and throws towards `level`: never on the other side of a wall.
+pub fn hand(solids: &oc_city::collide::World, feet: Vec3, level: Vec2, radius: f32) -> Vec3 {
+    let chest = feet + Vec3::Y * CHEST;
+    let reach = Vec3::new(level.x * 0.4, 0.22, level.y * 0.4);
+    let far = reach.length();
+    chest + reach / far * (solids.sweep(chest, reach / far, far, radius) - 0.02).max(0.0)
 }
 
 /// The floor near a fire, where another flame may stand.
@@ -162,6 +296,10 @@ pub fn launch(mut commands: Commands, clock: Res<Clock>, mut launches: MessageRe
             own: l.own,
             harm: l.harm,
             born: now,
+            due: l.thing.ways().fuse.map(|t| now + l.fuse.unwrap_or(t)),
+            mark: l.mark,
+            carried: None,
+            shot: None,
             until: now + if l.thing == Thing::Flare { SHINES.0 } else { FORGOTTEN },
             told_at: now,
             turn: 0.0,
@@ -202,6 +340,24 @@ pub fn fly(
     for (e, mut m, mut place, mut flies) in &mut flying {
         let m = &mut *m;
         let ways = m.thing.ways();
+        if let Some(until) = m.carried {
+            let holder = folk.get(m.by).ok().filter(|p| p.dead.is_none() && !p.fight.down(now));
+            let ahead = view.forward.normalize_or(Vec3::Z);
+            let level = flat(ahead).normalize_or(Vec2::Y);
+            m.flight = match holder {
+                Some(p) if now >= until => {
+                    m.carried = None;
+                    let along = p.body.velocity.with_y(0.0) * 0.6;
+                    Flight::new(hand(&town.solids, p.body.at, level, ways.radius), rules::toss(ahead, ways.speed) + along)
+                }
+                Some(p) => Flight { at: hand(&town.solids, p.body.at, level, ways.radius), velocity: Vec3::ZERO, rests: true },
+                // Hit meanwhile: it falls out of the hand.
+                None => {
+                    m.carried = None;
+                    Flight::new(m.flight.at, Vec3::NEG_Y * 0.1)
+                }
+            };
+        }
         let (was, speed) = (m.flight.at, m.flight.velocity.length());
         // Where it goes off, if it does so in this frame.
         let mut off: Option<Vec3> = None;
@@ -257,8 +413,12 @@ pub fn fly(
             continue;
         }
         let near = at.distance_squared(view.eye) < SEEN * SEEN;
-        if ways.fuse.is_some_and(|t| now >= m.born + t) && m.thing != Thing::Flare {
+        if m.due.is_some_and(|t| now >= t) && m.thing != Thing::Flare {
             off = Some(at);
+        }
+        if let Some(by) = m.shot.take() {
+            (m.by, off) = (by, Some(at));
+            out.effect(Fx::Spark, at, Vec3::Y, 0.8);
         }
         let ground = |at: Vec3| at.with_y(town.solids.ground(flat(at), at.y + 0.2, 0.0));
         if let Some(at) = off {
@@ -283,6 +443,12 @@ pub fn fly(
                     out.sound("smoke", at, 0.8);
                     let foot = ground(at);
                     commands.spawn((Cloud { born: now }, SmokeCloud { size: 1.0 }, Body { at: foot, ..default() }, Owner("combat")));
+                    true
+                }
+                Thing::Gas => {
+                    out.sound("smoke", at, 1.0);
+                    let foot = ground(at);
+                    commands.spawn((Cloud { born: now }, GasCloud { size: 1.0 }, Body { at: foot, ..default() }, Owner("combat")));
                     true
                 }
                 // It goes on burning where it fell.
@@ -310,6 +476,9 @@ pub fn fly(
         if near {
             let up = Vec3::Y * 0.8;
             match m.thing {
+                // What others throw leaves a line in the air, and hisses on the ground: nobody is to say they did not see it.
+                Thing::Gas if due(0.07) => out.effect(Fx::Smoke, at, Vec3::Y * 0.2, 0.28),
+                Thing::Grenade if m.mark.is_some() && due(0.08) => out.effect(Fx::Smoke, at, Vec3::ZERO, 0.2),
                 Thing::Bottle if due(0.06) => out.effect(Fx::Flame, at, up, 0.22),
                 Thing::Shell if due(0.04) => out.effect(Fx::Smoke, at, Vec3::ZERO, 0.4),
                 Thing::Ball if due(0.03) => out.effect(Fx::Flame, at, up, 0.45),
@@ -323,6 +492,9 @@ pub fn fly(
                 }
                 _ => {}
             }
+        }
+        if m.mark.is_some() && m.thing.comes_back() && due(0.45) {
+            out.sound(if m.thing == Thing::Gas { "smoke" } else { "tick" }, at, 0.5);
         }
         // Those who cannot see it hear the others.
         if m.thing.feared() > 0.0 && now - m.told_at > 0.7 {
@@ -415,6 +587,31 @@ fn width(age: f32) -> Option<f32> {
     (age < LASTS).then(|| ((1.0 + (FULL - 1.0) * grown.max(0.0)) * 4.0).round() / 4.0)
 }
 
+/// The gas is as wide as smoke, but thin: one sees through it, and what is seen of it are wisps.
+pub fn gas(
+    mut commands: Commands,
+    clock: Res<Clock>,
+    view: Res<View>,
+    mut clouds: Query<(Entity, &Body, &Cloud, &mut GasCloud)>,
+    mut luck: ResMut<Luck>,
+    mut out: Out,
+) {
+    let now = clock.seconds;
+    for (e, body, cloud, mut shown) in &mut clouds {
+        let Some(size) = width((now - cloud.born) as f32).filter(|_| now >= cloud.born) else {
+            commands.entity(e).try_despawn();
+            continue;
+        };
+        shown.set_if_neq(GasCloud { size });
+        let due = (now / 0.11).floor() > ((now - f64::from(clock.dt)) / 0.11).floor();
+        if due && body.at.distance_squared(view.eye) < SEEN * SEEN {
+            let way = Vec2::from_angle(luck.0.unit() * TAU) * (luck.0.unit().sqrt() * size * 0.9);
+            let from = body.at + Vec3::new(way.x, 0.2 + luck.0.unit() * 1.4, way.y);
+            out.effect(Fx::Smoke, from, Vec3::Y * 0.25, 0.5);
+        }
+    }
+}
+
 pub fn smoke(
     mut commands: Commands,
     clock: Res<Clock>,
@@ -460,17 +657,25 @@ fn way_out(solids: &oc_city::collide::World, at: Vec3, from: Vec3, seed: u32) ->
     best.1
 }
 
-/// People near a live grenade or a fire drop what they do and run, whoever they are and whoever tells them how to walk. The last
+/// People near a live grenade, a fire or stinging gas drop what they do and run, whoever they are and whoever tells them how to walk. The last
 /// word on their steps, after the fight has had its own.
-pub fn flee(clock: Res<Clock>, town: Res<Town>, flying: Query<&Missile>, burning: Res<Burning>, mut folk: Folk) {
+pub fn flee(
+    clock: Res<Clock>,
+    town: Res<Town>,
+    flying: Query<&Missile>,
+    burning: Res<Burning>,
+    gas: Query<(&Body, &Cloud, &GasCloud), Without<Person>>,
+    mut folk: Folk,
+) {
     let now = clock.seconds;
-    if flying.is_empty() && burning.fires.is_empty() {
+    if flying.is_empty() && burning.fires.is_empty() && gas.is_empty() {
         return;
     }
-    // Where, how near is too near, and since when it is there to be seen.
-    let thrown = flying.iter().filter(|m| m.thing.feared() > 0.0).map(|m| (m.flight.at, m.thing.feared(), m.born));
+    // Where, how near is too near, and since when it is there to be seen. Who hears the shout knows where it goes.
+    let thrown = flying.iter().filter(|m| m.thing.feared() > 0.0).map(|m| (m.threat().unwrap_or(m.flight.at), m.thing.feared(), m.born));
     let burns = burning.fires.all().iter().map(|f| (f.at, 2.4, 0.0));
-    let dangers: Vec<(Vec3, f32, f64)> = thrown.chain(burns).collect();
+    let stings = gas.iter().map(|(b, cloud, g)| (b.at, g.size + 0.6, cloud.born));
+    let dangers: Vec<(Vec3, f32, f64)> = thrown.chain(burns).chain(stings).collect();
     for mut p in folk.iter_mut().filter(|p| !p.player && p.dead.is_none() && p.seated.is_none()) {
         let at = p.body.at;
         let slow = 0.3 + f64::from(p.person.seed % 7) * 0.08;

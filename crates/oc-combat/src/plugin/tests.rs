@@ -1,7 +1,7 @@
 //! A small made-up street, no window and no city files.
 
 use super::*;
-use crate::wants::CarAim;
+use crate::{throw::Thing, wants::CarAim};
 use oc_city::{
     collide::{Kind, Obb, World as Solids},
     export::City,
@@ -524,4 +524,195 @@ fn a_silencer_is_fitted_once_and_heard() {
     s.hold(&[Action::Aim, Action::Fire]);
     let heard = s.watch(0.3, |a: &Alarm| (a.kind, a.reach));
     assert!(heard.contains(&(AlarmKind::Gunshot, reach)) && reach < 25.0, "{heard:?}");
+}
+
+// ---- what others throw --------------------------------------------------------------------------------------------------
+
+impl Street {
+    fn wanted(&mut self, stars: u8) {
+        self.app.insert_resource(Wanted { stars, seen: true, ..default() });
+    }
+
+    /// Somebody of one side, without a weapon.
+    fn member(&mut self, owner: &'static str, z: f32) -> Entity {
+        let who = self.person(Role::Civilian, z, std::f32::consts::PI);
+        self.app.world_mut().entity_mut(who).insert(Owner(owner));
+        who
+    }
+
+    /// `who` attacks all the time while the player goes at `speed`: when somebody shouted, and when the first thing flew.
+    fn siege(&mut self, who: Entity, seconds: f64, speed: f32) -> (Vec<f64>, Option<f64>) {
+        let mut cursor = self.app.world().resource::<Messages<Say>>().get_cursor_current();
+        let mut flying = self.app.world_mut().query::<&throw::Missile>();
+        let (mut said, mut flew) = (vec![], None);
+        for i in 0..(seconds * 50.0) as u32 {
+            let mut me = self.app.world_mut().get_mut::<Body>(self.player).unwrap();
+            me.at.x += speed * 0.02;
+            let target = me.at;
+            self.send(Attack { who, target, skill: 0.0 });
+            self.run(0.02);
+            let now = f64::from(i) * 0.02;
+            let lines = cursor.read(self.app.world().resource::<Messages<Say>>());
+            said.extend(lines.filter(|l| l.kind == Spoken::Warning).map(|_| now));
+            if flew.is_none() && flying.iter(self.app.world()).next().is_some() {
+                flew = Some(now);
+            }
+        }
+        (said, flew)
+    }
+
+    /// Something of somebody else's comes down beside the player.
+    fn drop(&mut self, thing: Thing, by: Entity, z: f32) {
+        let (at, velocity) = (Vec3::new(0.0, 0.8, z), Vec3::NEG_Y * 0.5);
+        self.send(throw::Launch { thing, at, velocity, by, own: None, harm: 0.0, fuse: None, mark: Some(Vec3::ZERO) });
+    }
+}
+
+#[test]
+fn they_warn_before_they_throw_and_only_at_who_stays() {
+    // The police only over a wall, for who can be seen can be shouted at.
+    let wall = || Obb::new(Vec3::new(0.0, 1.0, 1.8), Vec3::new(12.0, 2.0, 0.3), 0.0, 0.0, Kind::Solid);
+    for (owner, stars, z, walls, after) in
+        [("police", 3, 13.8, vec![wall()], 10.0), ("army", 5, 20.0, vec![], 9.0), ("hideouts", 0, 12.0, vec![], 8.0)]
+    {
+        let street = |bystander: bool| {
+            let mut s = Street::new(walls.clone());
+            s.wanted(stars);
+            let who = s.member(owner, z);
+            if bystander {
+                s.person(Role::Civilian, -4.0, 0.0);
+            }
+            (s, who)
+        };
+        let (mut s, who) = street(false);
+        let (said, flew) = s.siege(who, after + 4.0, 0.0);
+        assert_eq!(said.len(), 1, "{owner} {said:?}");
+        assert!(said[0] > after - 0.3, "{owner} {said:?}");
+        let ahead = flew.expect(owner) - said[0];
+        assert!((1.2..1.6).contains(&ahead), "{owner}: {ahead} s");
+
+        let (mut s, who) = street(false);
+        assert_eq!(s.siege(who, after + 4.0, 2.5), (vec![], None), "{owner}: who walks on is left alone");
+        let (mut s, who) = street(true);
+        assert_eq!(s.siege(who, after + 4.0, 0.0), (vec![], None), "{owner}: somebody stands beside the player");
+    }
+}
+
+#[test]
+fn the_police_have_no_gas_for_two_stars_nor_for_who_is_in_the_open() {
+    let wall = Obb::new(Vec3::new(0.0, 1.0, 1.8), Vec3::new(12.0, 2.0, 0.3), 0.0, 0.0, Kind::Solid);
+    for (stars, walls) in [(2, vec![wall]), (3, vec![])] {
+        let mut s = Street::new(walls);
+        s.wanted(stars);
+        let who = s.member("police", 13.8);
+        assert_eq!(s.siege(who, 13.0, 0.0), (vec![], None), "{stars} stars");
+    }
+}
+
+#[test]
+fn gas_drives_everybody_out_and_passes() {
+    let mut s = Street::new(vec![]);
+    let passer = s.person(Role::Civilian, 4.0, 0.0);
+    let thrower = s.member("police", -30.0);
+    s.drop(Thing::Gas, thrower, 1.5);
+    s.run(6.0);
+    let level = |s: &Street| s.app.world().resource::<Choked>().0;
+    let health = s.health(s.player);
+    assert!(level(&s) == 1.0 && (85.0..98.0).contains(&health), "{} {health}", level(&s));
+    assert!(s.app.world().get::<Body>(passer).unwrap().at.z > 6.5, "the passer-by ran");
+    assert_eq!(s.health(passer), 100.0);
+    s.app.world_mut().get_mut::<Body>(s.player).unwrap().at.z = -15.0;
+    s.run(4.0);
+    assert_eq!(level(&s), 0.0);
+    assert!(s.health(s.player) > health - 7.0);
+}
+
+#[test]
+fn a_grenade_is_thrown_back() {
+    let mut s = Street::new(vec![]);
+    s.app.init_resource::<Prompt>();
+    let foe = s.member("army", -30.0);
+    s.drop(Thing::Grenade, foe, 1.2);
+    s.run(1.0);
+    assert_eq!(s.app.world().resource::<Prompt>().text, "E  THROW IT BACK");
+    assert!(s.app.world().resource::<Incoming>().0[0].is_some());
+    s.hold(&[Action::Interact]);
+    s.run(0.02);
+    assert!(s.app.world().resource::<Pressed>().down.is_empty(), "no door opens by the same key");
+    s.hold(&[]);
+    s.run(0.04);
+    assert!(s.app.world().resource::<Incoming>().0[0].is_none(), "it is no danger to the player any more");
+    let me = s.player;
+    let blasts = s.watch(4.0, |b: &Blast| (b.by, b.at.z));
+    assert!(matches!(blasts[..], [(Some(by), z)] if by == me && z > 8.0), "{blasts:?}");
+}
+
+#[test]
+fn a_shot_sets_off_a_grenade_in_the_air() {
+    let mut s = Street::new(vec![]);
+    let foe = s.member("army", -30.0);
+    s.hold(&[Action::Aim]);
+    s.run(0.8);
+    s.send(throw::Launch {
+        thing: Thing::Grenade,
+        at: Vec3::new(0.0, 1.8, 9.0),
+        velocity: Vec3::Y * 0.2,
+        by: foe,
+        own: None,
+        harm: 0.0,
+        fuse: None,
+        mark: None,
+    });
+    s.hold(&[Action::Aim, Action::Fire]);
+    let me = s.player;
+    let blasts = s.watch(0.4, |b: &Blast| (b.by, b.at.y));
+    assert!(matches!(blasts[..], [(Some(by), y)] if by == me && y > 1.0), "{blasts:?}");
+}
+
+#[test]
+fn who_runs_from_an_arrest_is_warned_and_stunned() {
+    for stops in [false, true] {
+        let mut s = Street::new(vec![]);
+        s.wanted(1);
+        let officer = s.person(Role::Officer, 6.0, std::f32::consts::PI);
+        s.app.world_mut().entity_mut(officer).insert(Owner("police"));
+        let run = |s: &mut Street, speed: f32| s.app.world_mut().get_mut::<Body>(s.player).unwrap().velocity = Vec3::X * speed;
+        run(&mut s, 4.0);
+        let warned = s.watch(1.6, |l: &Say| l.kind);
+        assert_eq!(warned, [Spoken::Warning]);
+        assert_eq!(s.act(s.player), Act::Move, "not yet");
+        if stops {
+            run(&mut s, 0.0);
+        }
+        let shots = s.watch(1.4, |f: &Fired| f.by);
+        let held = s.app.world().get::<Combatant>(officer).unwrap().arms.held().map(|c| c.weapon.id);
+        assert_ne!(held, Some("taser"), "it is put away again");
+        if stops {
+            assert!(shots.is_empty() && s.act(s.player) == Act::Move);
+        } else {
+            assert!(shots.contains(&officer) && s.act(s.player) == Act::Limp, "{shots:?} {:?}", s.act(s.player));
+        }
+        assert_eq!(s.health(s.player), 100.0);
+    }
+}
+
+#[test]
+fn the_glass_sways_until_the_breath_is_held() {
+    let mut s = Street::new(vec![]);
+    s.arm("marksman", 5);
+    s.hold(&[Action::Aim]);
+    s.run(1.5);
+    let through = |s: &Street| (s.app.world().resource::<Scope>().0.is_some(), s.app.world().resource::<Breathing>().0);
+    let (seen, breath) = through(&s);
+    assert!(seen && breath.is_some_and(|b| !b.held && b.left == 1.0), "{breath:?}");
+    let way = |s: &mut Street| s.watch(1.0, |t: &TurnView| Vec2::new(t.yaw, t.pitch).length()).iter().sum::<f32>();
+    let free = way(&mut s);
+    s.hold(&[Action::Aim, Action::Run]);
+    s.run(1.0);
+    let still = way(&mut s);
+    assert!(free > 0.0005 && still < free * 0.5, "{free} and {still}");
+    assert!(through(&s).1.is_some_and(|b| b.held && b.left < 0.7));
+    s.hold(&[]);
+    s.run(0.1);
+    assert_eq!(through(&s), (false, None));
 }
