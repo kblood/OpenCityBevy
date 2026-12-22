@@ -551,6 +551,10 @@ impl Wild {
     pub fn all(&self) -> impl Iterator<Item = &Beast> {
         self.bands.iter().flat_map(|b| &b.all).chain(&self.panther)
     }
+    /// Dead game that nobody has taken along yet.
+    pub fn fallen(&self) -> impl Iterator<Item = &Creature> {
+        self.dead.iter().filter(|b| !b.hauled).map(|b| &b.body)
+    }
     fn all_mut(&mut self) -> impl Iterator<Item = &mut Beast> {
         self.bands.iter_mut().flat_map(|b| &mut b.all).chain(&mut self.panther)
     }

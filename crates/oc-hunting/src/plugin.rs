@@ -216,9 +216,7 @@ impl Around<'_, '_> {
         let near = |at: Vec3| hero.is_some_and(|h| h.at.distance_squared(at) < CARS_NEAR * CARS_NEAR);
         let cars = self.cars.iter().filter(|c| near(c.1.at)).map(|(id, body, car)| {
             let hold = hold(&car.model, body.half);
-            // Its place is the middle of its box; the bed is counted from the ground.
-            let at = body.at - Vec3::Y * body.half.y;
-            Car { id: id.to_bits(), at, yaw: body.yaw, velocity: body.velocity, half: body.half, hold }
+            Car { id: id.to_bits(), at: body.at, yaw: body.yaw, velocity: body.velocity, half: body.half, hold }
         });
         let mut there = [None; 2];
         for one in folk {

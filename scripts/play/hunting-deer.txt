@@ -1,0 +1,125 @@
+# Hunting, second part: a whole hunt. The high seat, the smell, the call, tracks, one shot, dragging, the boot, the sale. 2.5 minutes.
+#   node scripts/smoke.mjs --play scripts/play/hunting-deer.txt --limit 240 --out test-results/hunting-deer
+wait 2
+tap backspace 3
+title off
+weather clear
+guard
+cash 1500
+hour 18.6
+place 48.8 -759.9 180
+wait 2
+reads 6 marten
+tap e
+wait 0.6
+choose hunting licence
+wait 0.3
+choose borrow the crossbow
+wait 0.3
+choose deer and boar call
+wait 0.3
+choose a bag of maize
+tap backspace
+wait 0.5
+# Up into the high seat behind the lodge; the deer live before it.
+place 24.6 -840.4 200
+wait 1
+reads 3 climb up
+shot 11-high-seat
+tap e
+wait 1
+reads 3 climb down
+# The hunting weapon into the hand, through the wheel.
+grip tab
+swing -0.05 -0.25
+wait 0.2
+swing -0.25 -0.25
+wait 0.3
+grip off
+wait 1.2
+shot 12-from-the-seat
+state
+tap b
+wait 6
+shot 13-after-the-call
+tap e
+wait 1
+# Maize, from a crouch.
+hold c+b 0.6
+reads 3 maize
+shot 14-maize
+# Tracks: where a deer has just walked.
+wildlife deer 9
+wait 0.5
+shot 15-tracks
+hold w 1.2
+reads 4 read the tracks
+tap e
+reads 3 deer
+shot 16-tracks-read
+# A car of one's own, with its tail to the deer.
+place 250 260 90
+steal mote_hatch
+park -54 -1104 0
+wait 1
+out
+wait 0.5
+place -60 -1101 180
+wait 1
+# The hunting weapon into the hand, through the wheel.
+grip tab
+swing -0.05 -0.25
+wait 0.2
+swing -0.25 -0.25
+wait 0.3
+grip off
+wait 1.2
+wildlife put deer 13
+wait 1.2
+grip aim
+wildlife deer
+shot 17-aim
+tap fire
+grip off
+reads 3 kilos
+shot 18-deer-lies
+wait 3
+grip aim
+wildlife deer
+tap fire
+grip off
+wait 1
+state
+# To the car with it.
+wildlife lies 1.2
+reads 3 drag
+grip e
+wait 0.3
+walk -54 -1107.4
+shot 19-dragged-to-the-boot
+state
+grip off
+reads 3 loaded
+shot 20-loaded
+board mote_hatch 20
+bring 42 -748 90
+wait 1.5
+out
+wait 0.5
+shot 21-unloading
+place 48.8 -759.9 180
+wait 2
+reads 6 marten
+tap e
+wait 0.6
+reads 3 sell
+shot 22-sell
+choose sell
+reads 4 first hunt
+shot 23-paid
+wait 1
+state
+tap backspace
+place 50 -757 180
+wait 1
+shot 24-first-trophy

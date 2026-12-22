@@ -1,0 +1,100 @@
+# Hunting, fifth part: the poacher by night. Three rabbits earn the trust, then a chase. 3 minutes.
+#   node scripts/smoke.mjs --play scripts/play/hunting-poacher.txt --limit 240 --out test-results/hunting-poacher
+wait 2
+tap backspace 3
+title off
+weather clear
+guard
+cash 1500
+hour 17.5
+place 48.8 -759.9 180
+wait 2
+reads 6 marten
+tap e
+wait 0.6
+choose hunting licence
+wait 0.3
+choose borrow the crossbow
+wait 0.3
+choose five bolts
+tap backspace
+wait 0.5
+place -60 -1100 180
+wait 1
+# The hunting weapon into the hand, through the wheel.
+grip tab
+swing -0.05 -0.25
+wait 0.2
+swing -0.25 -0.25
+wait 0.3
+grip off
+wait 1.2
+place -60 -1100 180
+wait 0.6
+wildlife put rabbit 7
+wait 1.2
+grip aim
+wildlife rabbit
+tap fire
+grip off
+wait 1
+wildlife lies 1.1
+reads 2 take the rabbit
+tap e
+wait 1.6
+place -60 -1100 180
+wait 0.6
+wildlife put rabbit 7
+wait 1.2
+grip aim
+wildlife rabbit
+tap fire
+grip off
+wait 1
+wildlife lies 1.1
+reads 2 take the rabbit
+tap e
+wait 1.6
+place -60 -1100 180
+wait 0.6
+wildlife put rabbit 7
+wait 1.2
+grip aim
+wildlife rabbit
+tap fire
+grip off
+wait 1
+wildlife lies 1.1
+reads 2 take the rabbit
+tap e
+wait 1.6
+place 48.8 -759.9 180
+wait 2
+reads 6 marten
+tap e
+wait 0.6
+choose sell
+reads 4 first hunt
+choose work: catch
+reads 3 after nine
+shot 51-the-poachers-job
+tap backspace
+wait 0.5
+hour 21.8
+# The poacher comes while nobody looks.
+blip hunting/job 30
+turn 180
+wait 2
+blip hunting/job 26
+wait 1
+shot 52-poacher-by-the-hide
+hold c+w 9
+shot 53-creeping
+catch 25 stop the poacher
+shot 54-by-the-collar
+tap e
+reads 3 birdwatcher
+reads 3 ranger
+wait 1
+shot 55-hands-up
+state

@@ -17,7 +17,10 @@
 //! - `boot`: sets the player down behind their nearest car
 //! - `animal kind [metres]`: looks at the nearest animal of a kind for a second; with metres it sets the player down so far from it
 //! - `wildlife kind [metres]`: the same with a wild animal; `wildlife put kind [metres]`: one or a group of them so far ahead;
-//!   `wildlife soon [s]`: the next errand with an animal, once there is a place for it; `wildlife mark [metres]`: to where it goes on
+//!   `wildlife soon [s]`: the next errand with an animal, once there is a place for it; `wildlife mark [metres]`: to where it goes on;
+//!   `wildlife lies [metres]`: to dead game that nobody has taken along
+//! - `blip key [metres]`: sets the player down so far from a mark on the map whose key has these letters, such as `hunting/job`;
+//!   `catch s text`: runs after the nearest person until the hint line has this text
 //! - `roam seconds [model]`: runs to and fro about the place, until the model is near, as somebody does who is hunted; with `guard` handcuffs are always shaken off
 //! - `frames seconds name`: lets the frames run free and measures them, and of slow ones tells where the time went
 //! - `choose text`: moves to that row of the open menu and takes it
@@ -1308,6 +1311,12 @@ fn act(
                     }
                     done = if life.jobs.mark().is_some() { Some(true) } else { (t > number(2, 20.0)).then_some(false) };
                 }
+                (Some(life), "lies") => {
+                    let far = |c: &&oc_wildlife::creature::Creature| c.at.distance(w.me.at);
+                    let c = life.wild.fallen().min_by(|a, b| far(a).total_cmp(&far(b)));
+                    place = c.and_then(|c| near(c.at, c.yaw, number(2, 1.2)));
+                    done = if place.is_some() { Some(true) } else { (t > 4.0).then_some(false) };
+                }
                 (Some(life), "mark") => {
                     place = life.jobs.mark().and_then(|at| near(at, 0.0, number(2, 3.0)));
                     done = Some(place.is_some());
@@ -1327,6 +1336,23 @@ fn act(
                     }
                 }
             }
+        }
+        "blip" => {
+            let mark = w.blips.0.iter().find(|(key, _)| key.contains(word(1)));
+            let there = |at: Vec3| watch::place_near(&w.game.solids, &Body { at, half: Vec3::splat(0.2), ..default() }, number(2, 5.0));
+            place = mark.and_then(|(_, b)| there(b.at));
+            done = if place.is_some() { Some(true) } else { (t > 4.0).then_some(false) };
+        }
+        "catch" => {
+            let text = line.splitn(3, ' ').nth(2).unwrap_or("").to_lowercase();
+            let free = w.people.iter().filter(|p| !p.dead && p.seated.is_none());
+            let near = free.min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)));
+            if w.prompt.text.to_lowercase().contains(&text) {
+                done = Some(true);
+            } else if let Some(p) = near {
+                play.walk(&w, &mut hands, flat(p.at), true, 0.8);
+            }
+            done = done.or((t > number(1, 20.0)).then_some(false));
         }
         "flee" => {
             let old = Body { at: w.me.at, half: Vec3::splat(0.9), ..default() };
