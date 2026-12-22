@@ -55,6 +55,7 @@ pub struct Fish {
 }
 
 impl Fish {
+    #[allow(clippy::self_named_constructors)]
     pub fn fish(length: f32) -> Fish {
         let l = length;
         Fish {

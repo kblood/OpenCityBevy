@@ -335,10 +335,13 @@ impl FourLegs {
         m.rig = crate::pose::Rig::Four(Rig {
             feet: s.feet,
             ground: legs.map(|l| l[3].z),
-            under: lowest,
+            under: lowest - s.wool,
             muzzle: Vec2::new(nose.y, nose.z),
             wide: s.chest[0].max(s.waist[0]) * 0.5 + s.wool,
+            cheek: s.head[1] * 0.5,
             foot: s.legs[2] * 0.5,
+            elbow: s.legs[0] * 0.5,
+            hangs: s.ears == Ears::Hang,
             trunk: s.trunk > 0.0,
             hose: [s.trunk * 0.265, s.muzzle[1] * 0.5],
             wags: s.feet == Feet::Paw && s.tail != Tail::Tuft,
@@ -886,13 +889,17 @@ pub(crate) struct Rig {
     feet: Feet,
     /// Where each foot stands, along z.
     ground: [f32; 4],
-    /// The lowest place of the trunk.
+    /// The lowest place of the trunk, wool and all.
     under: f32,
     /// The end of the nose: y and z.
     muzzle: Vec2,
-    /// Half the width of the trunk, half the thickness of a foot.
+    /// Half the width of the trunk and of the head, half the thickness of a foot and of the leg under the elbow.
     wide: f32,
+    cheek: f32,
     foot: f32,
+    elbow: f32,
+    /// The ears hang.
+    hangs: bool,
     trunk: bool,
     /// The length of a piece of the trunk, and how thick it is where it begins.
     hose: [f32; 2],
@@ -1061,7 +1068,17 @@ pub(crate) fn pose(r: &Rig, m: &Model, b: &Beast, pose: Pose, time: f32, t: &mut
             for (i, l) in legs.iter_mut().enumerate() {
                 let h = hip(i, shift, 0.0, 0.0);
                 *l = match (i < 2, paws) {
-                    (true, true) => Leg::Wrist(Vec2::new(r.foot, h.y + 0.4 * leg), -1.5),
+                    (true, true) => {
+                        // The elbow on the ground behind the shoulder, and from there the arm lies forward.
+                        let (upper, arm) = (at(UPPER + i).distance(at(LOWER + i)), at(LOWER + i).distance(at(FOOT + i)));
+                        let (drop, rise) = (h.x - r.elbow, r.elbow - r.foot);
+                        let ahead = if upper > drop.abs() && arm > rise.abs() {
+                            (arm * arm - rise * rise).sqrt() - (upper * upper - drop * drop).sqrt()
+                        } else {
+                            0.4 * leg
+                        };
+                        Leg::Wrist(Vec2::new(r.foot, h.y + ahead), -1.5)
+                    }
                     (true, false) => Leg::Wrist(Vec2::new(r.foot, h.y + 0.34 * leg), 1.5),
                     (false, _) => Leg::Wrist(Vec2::new(r.foot, h.y - 0.12 * leg), -1.5),
                 };
@@ -1069,7 +1086,8 @@ pub(crate) fn pose(r: &Rig, m: &Model, b: &Beast, pose: Pose, time: f32, t: &mut
             let droop = if r.wags { -0.5 } else { 0.0 };
             tail = (droop, droop * 0.6);
             if pose == Pose::Sleep {
-                neck = Neck::To(r.foot * 1.3, 0.12);
+                // Tusks and great ears need room under the head.
+                neck = Neck::To(r.foot * 1.3 + if r.trunk { 0.2 * leg } else { 0.0 }, 0.12);
                 look = 0.35;
             } else {
                 neck = Neck::Turned(-0.05 + 0.015 * breath, 0.0, 0.0);
@@ -1108,8 +1126,10 @@ pub(crate) fn pose(r: &Rig, m: &Model, b: &Beast, pose: Pose, time: f32, t: &mut
             shift.x = r.wide - body.x;
             legs = [[-0.35, 0.3, 0.25], [-0.1, 0.15, 0.3], [0.25, -0.1, 0.2], [0.05, 0.05, 0.1]].map(Leg::Loose);
             neck = Neck::Turned(0.12, 0.1, 0.1);
-            // The head lies on the ground too.
-            look = -0.5;
+            // The head lies on the ground too, and not in it.
+            let (root, top, poll) = (at(NECK), at(NECK_TOP), at(HEAD));
+            let falls = 0.35 * root.distance(top) + 0.7 * top.distance(poll) + poll.distance(r.muzzle);
+            look = -((r.wide - r.cheek) / falls).clamp(0.0, 0.5);
             tail = (-0.2, -0.1);
         }
         _ => {
@@ -1230,7 +1250,9 @@ pub(crate) fn pose(r: &Rig, m: &Model, b: &Beast, pose: Pose, time: f32, t: &mut
         // Now and then one twitches.
         let flick = ((time * 0.7 + i as f32 * 2.1).sin() * 9.0 - 8.0).max(0.0) * (time * 31.0).sin();
         let back = if matches!(pose, Pose::Rear | Pose::Buck) { -0.7 } else { 0.0 };
-        t.set(EARS + i, nod(back) * sway(0.35 * flick));
+        // Hanging ears lie beside a head that lies on the ground.
+        let aside = if r.hangs && pose == Pose::Sleep { [1.1, -1.1][i] } else { 0.0 };
+        t.set(EARS + i, tilt(aside) * nod(back) * sway(0.35 * flick));
     }
     if r.trunk {
         let slow = |k: usize| 0.1 * (time * 1.1 - k as f32 * 0.8).sin();
