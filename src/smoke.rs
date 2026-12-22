@@ -147,7 +147,7 @@ enum Do {
         at: Vec3,
         yaw: f32,
     },
-    /// The same, behind and beside a car.
+    /// A camera position behind and beside a car.
     Beside(usize),
     Tap(KeyCode),
     /// One of the [`HOURS`], in clear weather.
