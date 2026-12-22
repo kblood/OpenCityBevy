@@ -1,10 +1,10 @@
 //! Where everything is in the city: the leisure park on the empty square south of the hospital road, the air-gun range behind the
 //! High Street, and the fishing spots on the mole, the pontoons and the lake's jetty.
 
-use crate::{fish::Waters, golf, hoops, range};
+use crate::{build::Side, fish::Waters, golf, hoops, range};
 use glam::{Vec2, Vec3};
 use oc_city::collide::World;
-use std::f32::consts::{FRAC_PI_2, PI};
+use std::f32::consts::FRAC_PI_2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fun {
@@ -24,18 +24,20 @@ pub struct Pier {
     pub at: Vec3,
     pub yaw: f32,
     pub waters: Waters,
-    /// Where the sign with the rods stands.
+    /// Where the sign with the rods stands, and which way it is read from: from where people come, or beside whoever fishes.
     pub sign: Vec2,
+    pub side: Side,
 }
-const fn pier(name: &'static str, at: (f32, f32, f32), yaw: f32, waters: Waters, sign: (f32, f32)) -> Pier {
-    Pier { name, at: Vec3::new(at.0, at.1, at.2), yaw, waters, sign: Vec2::new(sign.0, sign.1) }
+const fn pier(name: &'static str, at: (f32, f32, f32), yaw: f32, waters: Waters, sign: (f32, f32), side: Side) -> Pier {
+    Pier { name, at: Vec3::new(at.0, at.1, at.2), yaw, waters, sign: Vec2::new(sign.0, sign.1), side }
 }
+/// On the mole one looks north over the harbour, or out to sea past its lamp: on the other side is the beach.
 pub const PIERS: [Pier; 5] = [
-    pier("the mole", (624.0, 0.62, -152.2), PI, Waters::Harbour, (626.6, -152.5)),
-    pier("the end of the mole", (637.0, 0.62, -152.2), PI, Waters::Harbour, (639.6, -152.5)),
-    pier("the south pontoon", (650.9, -1.45, 54.5), FRAC_PI_2, Waters::Harbour, (650.6, 55.6)),
-    pier("the north pontoon", (650.9, -1.45, 414.5), FRAC_PI_2, Waters::Harbour, (650.6, 415.6)),
-    pier("the lake jetty", (-190.0, 0.14, 581.7), 0.0, Waters::Lake, (-191.0, 581.0)),
+    pier("the mole", (619.0, 0.62, -147.8), 0.0, Waters::Harbour, (621.4, -147.5), Side::North),
+    pier("the end of the mole", (643.9, 0.62, -148.0), 1.3, Waters::Harbour, (642.2, -150.0), Side::West),
+    pier("the south pontoon", (650.9, -1.45, 54.5), FRAC_PI_2, Waters::Harbour, (650.6, 55.6), Side::South),
+    pier("the north pontoon", (650.9, -1.45, 414.5), FRAC_PI_2, Waters::Harbour, (650.6, 415.6), Side::South),
+    pier("the lake jetty", (-190.0, 0.14, 581.7), 0.0, Waters::Lake, (-191.0, 581.0), Side::North),
 ];
 
 /// The arcade's middle, and its three cabinets. Whoever plays looks north.

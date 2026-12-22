@@ -32,7 +32,9 @@ play/workshop.txt 420
 play/new-cars.txt 420
 play/transit-bus.txt 270
 play/transit-rides.txt 270
-play/leisure.txt 360
+play/leisure.txt 200
+play/leisure-fishing.txt 200
+play/leisure-boat.txt 200
 play/wilds-road.txt 300
 play/wilds-islands.txt 300
 play/wilds-night.txt 260
