@@ -32,6 +32,8 @@ const DARES: f32 = 40.0;
 const SHY: f32 = 25.0;
 /// Pushes light things out of the way at this pace.
 const PUSH_PACE: f32 = 2.0;
+/// An emergency car that stands or creeps is made way for as long as this; then it has arrived.
+const SIREN_STANDS: f32 = 20.0;
 /// Cars are kept this far from the player, and spawned within the ring.
 pub const FAR: f32 = 160.0;
 const RING: (f32, f32) = (28.0, 130.0);
@@ -647,6 +649,18 @@ impl Street {
                 }
             }
         }
+        // For a siren the light changes as soon as it may, so that the queue before it moves off.
+        for t in self.sirens.iter().map(|&t| &self.things[t]).filter(|t| t.on_road && self.still[&t.id] < SIREN_STANDS) {
+            if let Some((lane, s, _)) = self.graph.nearest(t.at, Some(t.forward), 4.5) {
+                let e = &self.graph.edges[lane];
+                let j = &self.graph.junctions[e.junction];
+                if j.rule == Rule::Signal && e.length() - s < 60.0 {
+                    let (a, want) = (e.approach.index(), &mut demand[j.cluster]);
+                    *want = Demand { walkers: want.walkers, ..Demand::default() };
+                    (want.ahead[a], want.ahead_near[a], want.left[a], want.left_near[a]) = (true, true, true, true);
+                }
+            }
+        }
         demand
     }
 
@@ -820,14 +834,17 @@ impl Street {
 
     /// Somebody who drives themselves will be on these ways in the next seconds, or an emergency car comes.
     fn stranger_comes(&self, c: &Car, ways: &[usize]) -> bool {
-        self.things.iter().filter(|t| !t.person() && t.on_road && t.velocity.length() > 2.0).any(|t| {
+        // A siren in a queue or before the junction wants to go on, too: nobody drives across in front of it.
+        let waits = |t: &Thing| t.siren && !t.empty && self.still[&t.id] < SIREN_STANDS;
+        self.things.iter().filter(|t| !t.person() && t.on_road && (t.velocity.length() > 2.0 || waits(t))).any(|t| {
             let to = t.at - c.at;
+            let way = if t.velocity.length() > 2.0 { t.velocity.normalize() } else { t.forward };
             // In our own lane, before or behind us: we follow each other.
-            let along = t.velocity.dot(c.forward) > 0.7 * t.velocity.length();
+            let along = way.dot(c.forward) > 0.7;
             if along && to.dot(right_of(c.forward)).abs() < 2.5 {
                 return false;
             }
-            if t.siren && to.length() < 45.0 && t.velocity.dot(to) < 0.0 {
+            if t.siren && to.length() < 45.0 && way.dot(to) < 0.0 {
                 return true;
             }
             (0..=5).any(|k| {
@@ -2156,6 +2173,48 @@ mod tests {
             stood |= s.car(id).is_some_and(|c| c.speed < STANDING);
         }
         assert!(stood && s.car(id).unwrap().speed > 3.0);
+    }
+
+    #[test]
+    fn nobody_drives_across_before_a_siren_that_stands_at_the_junction() {
+        let mut s = street(5);
+        let (l, across) = (lane(&s, "lane:0,1>1,1:0"), lane(&s, "lane:1,0>1,1:0"));
+        let place = |s: &Street, lane: usize, before: f32| s.graph.edges[lane].path.sample(s.graph.edges[lane].length() - before);
+        s.add(0, across, s.graph.edges[across].length() - 20.0, 0.3).unwrap();
+        let comes = |s: &mut Street, lane: usize, before: f32, siren: bool| {
+            let (at, way) = place(s, lane, before);
+            s.step(DT, &[Thing { siren, ..thing(Kind::Car, at, way) }], &[]);
+            s.stranger_comes(&s.cars[0], &[])
+        };
+        assert!(comes(&mut s, l, 8.0, true) && !comes(&mut s, l, 8.0, false));
+        // The queue before it drives on.
+        assert!(!comes(&mut s, across, 32.0, true));
+        // One that stands there for long has arrived.
+        s.still.insert(9, SIREN_STANDS);
+        assert!(!comes(&mut s, l, 8.0, true));
+    }
+
+    #[test]
+    fn the_light_changes_soon_for_a_siren() {
+        // Seconds until somebody who waits at the red light has green, while others keep coming on the main road.
+        let red = |siren: bool| {
+            let mut s = street(3);
+            let place = |id: &str, before: f32| {
+                let path = &s.graph.edges[lane(&s, id)].path;
+                path.sample(s.graph.edges[lane(&s, id)].length() - before)
+            };
+            let ((at, way), (there, main)) = (place("lane:0,1>1,1:0", 10.0), place("lane:1,0>1,1:0", 25.0));
+            let waits = Thing { siren, ..thing(Kind::Car, at, way) };
+            let comes = Thing { id: 10, velocity: main * 8.0, ..thing(Kind::Car, there, main) };
+            let l = lane(&s, "lane:0,1>1,1:0");
+            let steps = (0..900).take_while(|_| {
+                s.step(DT, &[waits, comes], &[]);
+                s.lamp(l) != Some(Lamp::Green)
+            });
+            steps.count() as f32 * DT
+        };
+        let (others, siren) = (red(false), red(true));
+        assert!(siren > 2.0 && siren < 15.0 && others > siren + 6.0, "{siren} s, others {others} s");
     }
 
     /// A concrete barrier across the lane, or across the whole road.
