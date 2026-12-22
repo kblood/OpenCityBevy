@@ -110,7 +110,8 @@ impl Told {
                     self.end = None;
                     tale.start.write(StartAt { id: word(1).into(), tags: words.iter().skip(2).map(|t| t.to_string()).collect() });
                 }
-                if w.prompt.text.starts_with("E  START") && t % 1.0 < 0.12 {
+                // Not at once: another mission's start may have been right here.
+                if w.prompt.text.starts_with("E  START") && t > 0.5 && t % 1.0 < 0.12 {
                     hands.keys.push(KeyCode::KeyE);
                 }
                 if self.began == word(1) { Some(true) } else { (t > 20.0).then_some(false) }
