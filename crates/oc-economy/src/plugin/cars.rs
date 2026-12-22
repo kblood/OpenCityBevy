@@ -15,6 +15,8 @@ const VANISHES: f32 = 190.0;
 const LOT_NEAR: f32 = 150.0;
 const LOT_FAR: f32 = 220.0;
 const RESTOCK: f32 = 80.0;
+/// So many lost ones are remembered.
+const WRECKS: usize = 3;
 /// Who has a car from the moment the player opens its door.
 const CORE: &str = "core";
 
@@ -295,10 +297,13 @@ pub(super) fn fleet(
 ) {
     let Ok((hero, me)) = player.single() else { return };
     let me = flat(me.at);
-    let Garaged { fleet, out: bodies } = &mut *garaged;
+    let Garaged { fleet, out: bodies, brought, wrecks } = &mut *garaged;
     for e in got_in.read() {
         if let Ok(Mine(id)) = all.get(e.car) {
             left_wanted.remove(id);
+            if e.who == hero {
+                brought.remove(id);
+            }
         }
     }
     for e in got_out.read().filter(|e| e.who == hero && wanted.stars > 0) {
@@ -339,7 +344,13 @@ pub(super) fn fleet(
             car.place = Place::Street { at: body.at, yaw: body.yaw };
         }
         if v.shape <= 0.0 {
-            out.note(format!("Your {} is wrecked", dealer::name_of(&v.model)), false);
+            let name = dealer::name_of(&v.model);
+            out.note(format!("Your {name} is wrecked"), false);
+            if wrecks.len() == WRECKS {
+                wrecks.remove(0);
+            }
+            wrecks.push(name);
+            brought.remove(&id);
             fleet.remove(id);
             bodies.remove(&id);
             commands.entity(entity).remove::<Mine>().try_insert(Loose);
@@ -354,7 +365,8 @@ pub(super) fn fleet(
         if at.distance(me) > VANISHES && empty && owner.is_some_and(|o| o.0 == OWNER) {
             let roads = town.city.tiles.iter().flat_map(|t| &t.roads).map(|r| (Vec2::new(r.x0, r.z0), Vec2::new(r.x1, r.z1)));
             let kerbs = town.city.parking.iter().map(|p| (Vec2::from(p.from), Vec2::from(p.to)));
-            let towed = left_wanted.remove(&id) || garage::left_in_lane(at, roads, kerbs);
+            let left = left_wanted.remove(&id);
+            let towed = !brought.contains(&id) && (left || garage::left_in_lane(at, roads, kerbs));
             if !still_kept && towed {
                 car.place = Place::Towed;
                 out.note(format!("Your {} was towed", dealer::name_of(&car.model)), false);
@@ -382,6 +394,44 @@ pub(super) fn fleet(
     // Marks of cars that are gone for good.
     let prefix = format!("{OWNER}/car/");
     blips.0.retain(|k, _| k.strip_prefix(&prefix).is_none_or(|n| n.parse().is_ok_and(|n| fleet.get(n).is_some())));
+}
+
+/// Somebody brings him one of his cars, or it is set down for him. Its body is made there, or moved if it has one.
+pub(super) fn fetch(
+    mut commands: Commands,
+    mut garaged: ResMut<Garaged>,
+    mut asked: MessageReader<wants::FetchCar>,
+    mut cars: Query<(Entity, &Mine, &Vehicle, &mut Motion)>,
+    (mut make, mut release, mut teleport): (MessageWriter<MakeCar>, MessageWriter<Release>, MessageWriter<Teleport>),
+    mut fetched: MessageWriter<wants::CarFetched>,
+) {
+    for &wants::FetchCar { id, at, yaw, to } in asked.read() {
+        let Garaged { fleet, out: bodies, brought, .. } = &mut *garaged;
+        // In the world, but not ready, or not alone: then it stays where it is.
+        let body = cars.iter_mut().find(|c| c.1.0 == id && c.2.shape > 0.0 && c.2.seats.iter().all(Option::is_none));
+        let car = fleet.get_mut(id).filter(|c| c.place != Place::Towed && (body.is_some() || !bodies.contains(&id)));
+        let Some(car) = car else {
+            fetched.write(wants::CarFetched { id, body: None });
+            continue;
+        };
+        // Whoever drives it needs it awake.
+        let how = if to.is_some() { Motion::Free } else { Motion::Still };
+        let entity = if let Some((entity, _, _, mut motion)) = body {
+            teleport.write(Teleport { who: entity, at, yaw });
+            *motion = how;
+            release.write(Release { entity, to: to.unwrap_or(OWNER) });
+            entity
+        } else {
+            let entity = commands.spawn((Mine(id), Fresh)).id();
+            let (model, paint, owner) = (car.model.clone(), car.paint, to.unwrap_or(OWNER));
+            make.write(MakeCar { entity, owner, model, paint, keeper: Keeper::Player, at, yaw, motion: how });
+            entity
+        };
+        car.place = Place::Street { at, yaw };
+        bodies.insert(id);
+        brought.insert(id);
+        fetched.write(wants::CarFetched { id, body: Some(entity) });
+    }
 }
 
 /// The cars on the dealer's stands, and old cars of ours that nobody needs.

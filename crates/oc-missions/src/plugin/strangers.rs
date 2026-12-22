@@ -42,7 +42,7 @@ pub struct Street {
 }
 
 pub fn think(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
-    if desk.story.is_some() || desk.work.is_some() {
+    if desk.story.is_some() || desk.work.is_some() || desk.replay.is_some() {
         step_aside(desk, st);
         return;
     }

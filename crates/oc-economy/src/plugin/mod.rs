@@ -49,6 +49,9 @@ impl Plugin for EconomyPlugin {
             .add_message::<wants::SetClock>()
             .add_message::<wants::Witnessed>()
             .add_message::<wants::SaveSlot>()
+            .add_message::<wants::LayAside>()
+            .add_message::<wants::FetchCar>()
+            .add_message::<wants::CarFetched>()
             .add_message::<wants::Dress>()
             .init_resource::<wants::Masked>()
             .insert_resource(Wallet { cash: money::STARTING_CASH })
@@ -81,6 +84,7 @@ impl Plugin for EconomyPlugin {
                     (counter::trade, cars::deal, estate::deals).chain(),
                     counter::show,
                     cars::fleet,
+                    cars::fetch,
                     estate::aircraft,
                     cars::lot,
                     cars::shutters,
@@ -105,8 +109,16 @@ impl Plugin for EconomyPlugin {
 pub struct Garaged {
     pub fleet: Fleet,
     out: std::collections::HashSet<u32>,
+    /// Somebody else left these at the kerb for him: they are not towed for that. Until he drives them.
+    brought: std::collections::HashSet<u32>,
+    /// The names of the last ones that were wrecked, and are his no more.
+    wrecks: Vec<String>,
 }
 impl Garaged {
+    /// The names of the last cars he has lost for good, the newest last.
+    pub fn wrecks(&self) -> &[String] {
+        &self.wrecks
+    }
     /// Somebody gave him this car: from now on it is his like one he bought. The answer goes onto the car, and the car to [`OWNER`].
     pub fn give(&mut self, v: &Vehicle, at: Vec3, yaw: f32) -> Mine {
         let id = self.fleet.add(&v.model, v.paint, v.shape, Place::Street { at, yaw });

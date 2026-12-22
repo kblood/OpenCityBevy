@@ -651,6 +651,7 @@ fn hear(
     mut news: News,
     known: Query<(&Body, Option<&Person>, Has<Player>)>,
     quiet: Query<&Muffled>,
+    (riders, vehicles): (Query<&Seated>, Query<&Vehicle>),
     // Not a writer: this system reads the same messages.
     mut commands: Commands,
 ) {
@@ -759,6 +760,8 @@ fn hear(
             grave,
             talk,
             loud: crime.kind == CrimeKind::ShotFired && !quiet.contains(crime.by),
+            trifle: crime.kind == CrimeKind::CarTheft
+                && riders.get(crime.by).ok().and_then(|s| vehicles.get(s.car).ok()).is_some_and(Vehicle::pedalled),
         };
         // Whoever was pulled out of the car reports it once they are on their feet.
         let waits = people.joining.iter_mut().find(|j| Some(j.who) == crime.victim);

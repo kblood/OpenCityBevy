@@ -21,10 +21,12 @@ pub enum Job {
     Cab,
     Fire,
     Street,
+    /// One of the player's own cars, and whoever brings it.
+    Valet,
 }
 
 /// Where cars go that somebody else sits in when their job is over: core keeps what is used and removes what nobody sees.
-const CORE: &str = "core";
+pub const CORE: &str = "core";
 /// A body that has not appeared after this long never will.
 const PATIENCE: f64 = 8.0;
 /// Longer than anybody needs to get in, also past a driver who fights.
@@ -41,7 +43,7 @@ pub struct Extra {
     pub boat: bool,
     /// A boat or an aircraft that was here before us and stays afterwards, and whose it was.
     borrowed: Option<Keeper>,
-    /// Somebody of the city who takes part, and who looks after them otherwise. They go back there.
+    /// Somebody of the city who takes part, or one of the player's own cars, and who looks after them otherwise. They go back there.
     lent: Option<&'static str>,
     since: f64,
     /// It has a body.
@@ -156,6 +158,23 @@ impl Troupe {
         self.list.push(extra);
     }
 
+    /// A car that is not ours to keep, and that is ours by now.
+    pub fn adopt_car(&mut self, job: Job, id: &str, (entity, owner): (Entity, &'static str), yaw: f32, now: f64) {
+        let mut extra = Extra::new(entity, job, id, true, yaw, now);
+        (extra.lent, extra.there) = (Some(owner), true);
+        self.list.push(extra);
+    }
+    /// It goes back to whoever it is lent by, unless somebody else has it already.
+    pub fn let_go(&mut self, job: Job, id: &str, st: &mut Stage) {
+        self.list.retain(|e| {
+            let it = e.job == job && e.id == id && e.lent.is_some();
+            if it {
+                e.go_back(st);
+            }
+            !it
+        });
+    }
+
     pub fn get(&self, job: Job, id: &str) -> Option<&Extra> {
         self.list.iter().find(|e| e.job == job && e.id == id && e.leaving.is_none())
     }
@@ -179,7 +198,7 @@ impl Troupe {
         }
     }
 
-    /// Takes them away this instant, all of them or one job. A car the player still sits in becomes core's.
+    /// Takes them away this instant, all of them or one job. A car the player still sits in becomes core's, and one of their own stays.
     pub fn clear(&mut self, job: Option<Job>, st: &mut Stage) {
         let me = st.player.single().ok();
         self.list.retain(|e| {
@@ -188,6 +207,8 @@ impl Troupe {
             }
             if let Some(whose) = e.borrowed {
                 give_back(e.entity, whose, st);
+            } else if e.car && e.lent.is_some() {
+                e.go_back(st);
             } else if e.car && me.is_some() && st.vehicles.get(e.entity).is_ok_and(|v| v.seats.contains(&me)) {
                 st.release.write(Release { entity: e.entity, to: CORE });
             } else {
@@ -373,6 +394,14 @@ impl Extra {
             drive_to: Vec2::INFINITY,
             limit: 11.2,
             hunt: Hunt::default(),
+        }
+    }
+
+    fn go_back(&self, st: &mut Stage) {
+        if let Some(to) = self.lent
+            && st.bodies.get(self.entity).is_ok_and(|b| b.5.is_some_and(|o| o.0 == MISSIONS))
+        {
+            st.release.write(Release { entity: self.entity, to });
         }
     }
 

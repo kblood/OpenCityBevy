@@ -35,7 +35,7 @@ pub(super) fn dispatch(
     for (n, coach) in p.fleet.iter_mut().enumerate() {
         let route = &p.routes[coach.run.line];
         let Some(real) = &mut coach.real else {
-            if now < coach.away {
+            if now < coach.away || coach.off {
                 continue;
             }
             let far = |s: f32| Rig::new(route, s).pose().0.distance(flat(me.at));
@@ -165,7 +165,8 @@ pub(super) fn dispatch(
         let far = at.distance(flat(me.at));
         let unseen = !in_picture(view.eye, view.forward, at, 400.0) || far > GOES + 130.0;
         let blocked = real.stuck > 25.0 && far > 25.0;
-        if !aboard && unseen && age > 4.0 && (far > GOES || blocked) {
+        let replaced = coach.off && far > 60.0;
+        if !aboard && unseen && age > 4.0 && (far > GOES || blocked || replaced) {
             for who in [real.car, real.driver].into_iter().chain(real.riders.iter().map(|r| r.who)) {
                 commands.entity(who).try_despawn();
             }
@@ -381,7 +382,7 @@ pub(super) fn tickets(
     let mut due: Vec<(f32, Place)> = place
         .shared()
         .filter_map(|q| {
-            let of_line = fleet.iter().filter(|c| c.run.line == q.line && now >= c.away);
+            let of_line = fleet.iter().filter(|c| c.run.line == q.line && now >= c.away && !c.off);
             of_line.map(|c| (c.run.eta(&routes[q.line], q.stop), q)).min_by(|a, b| a.0.total_cmp(&b.0))
         })
         .collect();
@@ -395,7 +396,7 @@ pub(super) fn tickets(
     let route = &routes[first.line];
     let spare = fleet
         .iter_mut()
-        .filter(|c| soon > 25.0 && c.run.line == first.line && c.real.is_none() && now >= c.away)
+        .filter(|c| soon > 25.0 && c.run.line == first.line && c.real.is_none() && now >= c.away && !c.off)
         .min_by(|a, b| a.run.eta(route, first.stop).total_cmp(&b.run.eta(route, first.stop)));
     let text = if spare.is_some() { format!("{board} · E  WAIT") } else { board };
     if press(&mut prompt, 6, text, tap)

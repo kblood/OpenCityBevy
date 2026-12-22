@@ -504,6 +504,7 @@ fn climb_hint(
 
 /// A horn is heard this far, as those of the traffic are, and taps nearer together than this are one.
 const HONK_REACH: f32 = 35.0;
+const BELL_REACH: f32 = 14.0;
 const HONK_PAUSE: f64 = 0.3;
 
 /// The player's keys become a wish to walk or the pedals of the car.
@@ -513,7 +514,7 @@ fn player_wishes(
     clock: Res<Clock>,
     mut game: ResMut<Game>,
     mut player: Query<(&mut Walk, &Act, Option<&Seated>, Has<Dead>), With<Player>>,
-    mut cars: Query<(&mut Pedals, &mut Vehicle, &Body, Option<&OffRoad>)>,
+    mut cars: Query<(&mut Pedals, &mut Vehicle, Option<&mut Bike>, &Body, Option<&OffRoad>)>,
     police: Option<Res<oc_police::wants::PlayerHeld>>,
     mut kicks: MessageReader<TurnView>,
     (mut notice, mut alarm): (MessageWriter<Notice>, MessageWriter<Alarm>),
@@ -545,11 +546,17 @@ fn player_wishes(
     let step = if able { pressed.step.clamp_length_max(1.0) } else { Vec2::ZERO };
     *walk = Walk::default();
     if let Some(seated) = seated {
-        if let Ok((mut pedals, mut vehicle, body, off_road)) = cars.get_mut(seated.car)
+        if let Ok((mut pedals, mut vehicle, bike, body, off_road)) = cars.get_mut(seated.car)
             && seated.seat == 0
         {
             let whole = if able { pressed.step.clamp(Vec2::NEG_ONE, Vec2::ONE) } else { Vec2::ZERO };
             *pedals = Pedals { drive: whole.y, steer: -whole.x, handbrake: able && pressed.is(Action::Handbrake) };
+            // On a bicycle one brakes with S, sprints with the key for running and hops with the one of the handbrake.
+            if let Some(mut bike) = bike.filter(|_| vehicle.pedalled()) {
+                pedals.handbrake = false;
+                bike.sprint = able && pressed.is(Action::Run);
+                bike.hop |= able && pressed.now(Action::Handbrake);
+            }
             let horn = able && pressed.is(Action::Horn);
             if vehicle.horn != horn {
                 vehicle.horn = horn;
@@ -558,7 +565,8 @@ fn player_wishes(
             let loud = horn && pressed.now(Action::Horn) && !matches!(off_road, Some(OffRoad::Horse | OffRoad::Aircraft));
             if loud && !(0.0..HONK_PAUSE).contains(&(clock.seconds - *honked)) {
                 *honked = clock.seconds;
-                alarm.write(Alarm { at: body.at + Vec3::Y, kind: AlarmKind::Horn, by: Some(seated.car), reach: HONK_REACH });
+                let reach = if vehicle.pedalled() { BELL_REACH } else { HONK_REACH };
+                alarm.write(Alarm { at: body.at + Vec3::Y, kind: AlarmKind::Horn, by: Some(seated.car), reach });
             }
             if able && pressed.now(Action::Headlights) {
                 vehicle.lights = !vehicle.lights;
@@ -1071,7 +1079,7 @@ mod tests {
     use crate::{
         collide::{Kind, Obb},
         export::City,
-        game::{BIKES, CARS},
+        game::{BICYCLES, BIKES, CARS},
     };
     use bevy::time::TimeUpdateStrategy;
     use std::path::{Path, PathBuf};
@@ -1088,6 +1096,7 @@ mod tests {
         let read = |id: &str| Model::read(&Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("assets/cars/{id}.json"))).unwrap();
         let bike = |id| ride::read(&Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("assets/vehicles/{id}.json"))).unwrap();
         let models = vec![read(CARS[0]), read(CARS[3]), read(CARS[5]), bike(BIKES[0]), bike(BIKES[1])];
+        let models = models.into_iter().chain(BICYCLES.map(bike)).collect::<Vec<_>>();
         let models = Arc::new(models);
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, CorePlugin))
@@ -1214,6 +1223,90 @@ mod tests {
                     get::<Body>(&app, entity)
                 );
             }
+        }
+    }
+
+    /// A bicycle to the right of the player, who gets on.
+    fn on_a_bicycle(boxes: Vec<Obb>, model: &str) -> (App, Entity, Entity) {
+        let mut app = plain(boxes);
+        let me = me(&app);
+        let entity = app.world_mut().spawn_empty().id();
+        let (at, motion, model) = (Vec3::new(1.2, 0.0, 0.0), Motion::Still, model.to_string());
+        send(&mut app, MakeCar { entity, owner: CORE, model, paint: 0xffffff, keeper: Keeper::Nobody, at, yaw: 0.0, motion });
+        run(&mut app, 0.2);
+        assert!(app.world().resource::<Prompt>().text.contains("GET ON"));
+        keys(&mut app, &[Action::EnterCar], Vec2::ZERO);
+        run(&mut app, 4.0);
+        assert_eq!(get::<Seated>(&app, me).car, entity);
+        (app, me, entity)
+    }
+
+    #[test]
+    fn a_player_pedals_sprints_hops_brakes_and_leaves_the_bicycle_standing() {
+        for model in BICYCLES {
+            let (mut app, me, entity) = on_a_bicycle(vec![], model);
+            let speed = |app: &App| get::<Body>(app, entity).velocity.length();
+            keys(&mut app, &[], Vec2::Y);
+            run(&mut app, 10.0);
+            let easy = speed(&app);
+            assert!((4.5..11.0).contains(&easy) && get::<Bike>(&app, entity).breath > 0.99, "{model}: {easy}");
+            keys(&mut app, &[Action::Run], Vec2::Y);
+            run(&mut app, 6.0);
+            assert!(speed(&app) > easy + 1.0 && get::<Bike>(&app, entity).breath < 0.9, "{model}: {} after {easy}", speed(&app));
+            keys(&mut app, &[Action::Handbrake], Vec2::Y);
+            run(&mut app, 0.2);
+            let up = get::<Body>(&app, entity).at.y;
+            assert!(up > 0.1, "{model}: hops {up} m");
+            // The key of the handbrake is no brake here.
+            assert!(speed(&app) > easy, "{model}: {}", speed(&app));
+            for _ in 0..80 {
+                if speed(&app) > 0.4 {
+                    keys(&mut app, &[], Vec2::NEG_Y);
+                    run(&mut app, 0.1);
+                }
+            }
+            keys(&mut app, &[], Vec2::ZERO);
+            run(&mut app, 1.0);
+            assert!(speed(&app) < 0.2 && app.world().get::<Seated>(me).is_some(), "{model}: {}", speed(&app));
+            keys(&mut app, &[Action::EnterCar], Vec2::ZERO);
+            run(&mut app, 3.0);
+            assert!(app.world().get::<Seated>(me).is_none(), "{model}: got off");
+            assert!(get::<Bike>(&app, entity).fall.is_none() && speed(&app) < 0.05, "{model}: on its stand");
+        }
+    }
+
+    #[test]
+    fn a_wall_throws_a_cyclist_off_and_the_bicycle_lies_there() {
+        let wall = Obb::new(Vec3::new(0.0, 2.0, 60.0), Vec3::new(40.0, 4.0, 1.0), 0.0, 0.0, Kind::Solid);
+        let (mut app, me, entity) = on_a_bicycle(vec![wall], BICYCLES[0]);
+        keys(&mut app, &[], Vec2::Y);
+        for _ in 0..200 {
+            if get::<Bike>(&app, entity).fall.is_none() {
+                run(&mut app, 0.1);
+            }
+        }
+        assert!(get::<Bike>(&app, entity).fall.is_some(), "{:?}", get::<Body>(&app, entity));
+        // `oc-vehicles` says so as soon as a bike falls.
+        send(&mut app, GetOut { who: me, dive: true });
+        run(&mut app, 0.1);
+        assert!(app.world().get::<Seated>(me).is_none());
+        assert_eq!((get::<Act>(&app, me), heard(&app, "GotOut")), (Act::Limp, 1));
+        keys(&mut app, &[], Vec2::ZERO);
+        run(&mut app, 7.0);
+        assert_eq!(get::<Act>(&app, me), Act::Move, "up again");
+        assert!(get::<Bike>(&app, entity).fall.is_some(), "it stays as it fell");
+    }
+
+    #[test]
+    fn a_green_bicycle_at_a_stand_is_for_everybody_and_another_is_somebodys() {
+        for (keeper, says) in [(Keeper::Nobody, "GET ON"), (Keeper::Civilian, "STEAL")] {
+            let mut app = plain(vec![]);
+            let entity = app.world_mut().spawn_empty().id();
+            let (at, model) = (Vec3::new(1.2, 0.0, 0.0), BICYCLES[0].to_string());
+            send(&mut app, MakeCar { entity, owner: "cycling", model, paint: 0, keeper, at, yaw: 0.0, motion: Motion::Still });
+            run(&mut app, 0.2);
+            let text = &app.world().resource::<Prompt>().text;
+            assert!(text.contains(says), "{keeper:?}: {text}");
         }
     }
 

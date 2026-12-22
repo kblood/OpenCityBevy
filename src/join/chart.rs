@@ -62,6 +62,7 @@ pub fn chart() -> Chart {
         ("Bus 10", v(0.0, 480.0)),
         ("Bus 20", v(430.0, 507.0)),
         ("Bus 30", v(-597.0, 160.0)),
+        ("Bus depot", oc_transit::depot::YARD),
         ("Hangline", v(-300.0, 0.0)),
         ("Ferry", v(LANDINGS[1].berth.x, 230.0)),
         ("Funfair", v(576.0, -125.0)),

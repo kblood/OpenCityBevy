@@ -49,6 +49,7 @@ fn subject(model: &str) -> Result<Subject, &'static str> {
     let f = facts::of(model);
     let kind = match f.used_for {
         Use::Police | Use::Ambulance | Use::Fire | Use::Army => return Err("The mechanics do not touch the city's vehicles"),
+        _ if model.starts_with("tallow_") => return Err("There is nothing to tune on a bicycle"),
         Use::Bike => Kind::Bike,
         _ if f.size.y > TALL => Kind::Lorry,
         _ => Kind::Car,
@@ -289,7 +290,8 @@ mod tests {
     fn every_model_is_taken_or_refused_for_a_reason() {
         for m in facts::MODELS.iter() {
             let service = matches!(m.used_for, Use::Police | Use::Ambulance | Use::Fire | Use::Army);
-            assert_eq!(subject(m.id).is_err(), service, "{}", m.id);
+            let refused = service || m.id.starts_with("tallow_");
+            assert_eq!(subject(m.id).is_err(), refused, "{}", m.id);
         }
         assert_eq!(subject("sirel_sport").map(|s| s.winged), Ok(true), "it has a wing already");
         assert!(facts::MODELS.iter().filter_map(|m| subject(m.id).ok()).any(|s| s.livery), "the taxi keeps its colour");

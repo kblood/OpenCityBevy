@@ -1,7 +1,7 @@
 //! The mission that is on: its people and cars, what they do for each goal, and every way it can end.
 
 use super::{
-    Desk, Heard, MISSIONS,
+    Desk, Heard, MISSIONS, again,
     cast::{Extra, Job, NewCar, NewPerson},
     den::Den,
     scene,
@@ -123,7 +123,9 @@ pub fn think(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
             st.tell(format!("Mission failed - {why}"), true);
             st.play("mission_failed");
             st.ended.write(MissionEnded { id: mission.id.clone(), won: false });
-            desk.phone.inbox.add(&mission.giver, phone::sorry(&why));
+            if desk.replay.is_none() {
+                desk.phone.inbox.add(&mission.giver, phone::sorry(&why));
+            }
             desk.troupe.dismiss(Job::Story, st.now());
             desk.story = Some(story);
         }
@@ -133,7 +135,7 @@ pub fn think(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
 
 /// Where missions can be started, on the map and on the ground.
 fn rings(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
-    if desk.work.is_some() || hero.dead {
+    if desk.work.is_some() || desk.replay.is_some() || hero.dead {
         return;
     }
     let mut start = None;
@@ -169,7 +171,8 @@ fn rings(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
 pub fn asked(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
     let Some((ask, since)) = desk.asked.take() else { return };
     let mission = desk.missions.get(&ask.id).filter(|m| m.asked_by.is_some() && desk.offers(&m.id)).cloned();
-    let Some(mission) = mission.filter(|_| desk.story.is_none() && desk.work.is_none() && !hero.dead && st.wanted.stars == 0) else {
+    let free = desk.story.is_none() && desk.work.is_none() && desk.replay.is_none();
+    let Some(mission) = mission.filter(|_| free && !hero.dead && st.wanted.stars == 0) else {
         return give_up(ask.who, st);
     };
     let ours = ask.who.filter(|(e, _)| st.bodies.get(*e).is_ok_and(|b| b.5.is_some_and(|o| o.0 == MISSIONS)));
@@ -214,6 +217,9 @@ pub fn begin(desk: &mut Desk, st: &mut Stage, mission: Mission) {
 
 fn won(story: &mut Story, desk: &mut Desk, st: &mut Stage) {
     story.close(st);
+    if desk.replay.is_some() {
+        return again::won(story, desk, st);
+    }
     let m = &story.run.mission;
     let times = desk.done.entry(m.id.clone()).or_default();
     let pay = m.pay(*times) + story.run.bonus();
@@ -235,8 +241,7 @@ fn won(story: &mut Story, desk: &mut Desk, st: &mut Stage) {
     desk.phone.inbox.add(&m.giver, phone::thanks(m, pay));
     leave(desk, st);
     st.ended.write(MissionEnded { id: m.id.clone(), won: true });
-    let end = picked.iter().map(|p| format!("end/{}", p.tag)).find(|e| m.films.contains_key(e));
-    st.film(m, end.as_deref().unwrap_or("end"));
+    st.film(m, &end(&story.run));
     if let Some(next) = m.next.as_ref().and_then(|id| desk.missions.get(id)).cloned()
         && !desk.shut.contains(&next.id)
         && next.open(&desk.done)
@@ -245,8 +250,17 @@ fn won(story: &mut Story, desk: &mut Desk, st: &mut Stage) {
     }
 }
 
+/// The moment of the sequence that ends it, by what was chosen.
+pub fn end(run: &Run) -> String {
+    let mut picked = run.mission.picks().filter(|p| run.tags.contains(&p.tag)).map(|p| format!("end/{}", p.tag));
+    picked.find(|e| run.mission.films.contains_key(e)).unwrap_or_else(|| "end".into())
+}
+
 /// The player gives it up. Pays nothing.
 pub fn abandon(desk: &mut Desk, st: &mut Stage) {
+    if desk.replay.is_some() {
+        return again::leave(desk, st);
+    }
     let Some(mut story) = desk.story.take() else { return };
     let playing = story.close(st);
     let m = &story.run.mission;
@@ -259,7 +273,7 @@ pub fn abandon(desk: &mut Desk, st: &mut Stage) {
 }
 
 /// The one way out of a mission, whatever the end was: nobody and nothing of it stays.
-fn leave(desk: &mut Desk, st: &mut Stage) {
+pub fn leave(desk: &mut Desk, st: &mut Stage) {
     desk.troupe.dismiss(Job::Story, st.now());
 }
 

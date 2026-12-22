@@ -23,6 +23,8 @@ use std::time::{Duration, Instant};
 
 /// Traffic cars round the player, for the low, the middle and the high quality.
 const CARS: [usize; 3] = [16, 26, 34];
+/// So many of them are people on bicycles.
+const CYCLISTS: [usize; 3] = [2, 4, 5];
 const ACTIVE: usize = 3;
 /// Shots this near to a car are meant for its driver.
 const CLOSE: f32 = 14.0;
@@ -459,7 +461,9 @@ fn think(
             // A tap, or a long one.
             a.horn_until = now + if t.dice.unit() < 0.6 { 0.35 } else { 0.9 };
             let at = t.street.car(id).map_or(Vec2::ZERO, |c| c.at);
-            out.alarm.write(Alarm { at: Vec3::new(at.x, a.y + 1.0, at.y), kind: AlarmKind::Horn, by: Some(a.car), reach: 35.0 });
+            // A bell is not heard as far as a horn.
+            let reach = if fleet::cycle(a.model) { 12.0 } else { 35.0 };
+            out.alarm.write(Alarm { at: Vec3::new(at.x, a.y + 1.0, at.y), kind: AlarmKind::Horn, by: Some(a.car), reach });
         }
     }
 
@@ -614,6 +618,8 @@ fn think(
                         *act = Act::Talk;
                         let lines = if looks {
                             ["What is this now?", "Who leaves that in the road?", "I am late already!", "Somebody clear the street!"]
+                        } else if fleet::cycle(a.model) {
+                            ["Are you blind?", "Look at my wheel!", "I have a bell, you know!", "You pay for that!"]
                         } else {
                             ["Are you blind?", "Look at my car!", "Who taught you to drive?", "You pay for that!"]
                         };
@@ -800,7 +806,9 @@ fn fill(
         }
         remove(t, &mut commands, car);
     }
-    let limit = plenty.as_deref().copied().unwrap_or_default().of(CARS);
+    let plenty = plenty.as_deref().copied().unwrap_or_default();
+    let limit = plenty.of(CARS);
+    t.street.cycles = plenty.of(CYCLISTS);
     let away = t.autos.iter().filter(|a| !matches!(a.state, State::Lane(_) | State::Left { .. })).count();
     // The quality was lowered: a few at a time go, and never one that the player sees, sits in or has had.
     let spare = (t.street.cars.len() + away).saturating_sub(limit).min(2);
@@ -1222,6 +1230,16 @@ mod tests {
         let after = ours(&mut app);
         let moved = before.iter().filter(|b| after.iter().any(|a| a.0 == b.0 && a.1.at.distance(b.1.at) > 5.0)).count();
         assert!(moved * 2 > before.len(), "{moved} of {} moved", before.len());
+    }
+
+    #[test]
+    fn some_of_them_are_people_on_bicycles_within_the_same_number() {
+        let mut app = game();
+        run(&mut app, 8.0);
+        let all = ours(&mut app);
+        let cycles = all.iter().filter(|c| c.3.pedalled()).count();
+        assert!((1..=CYCLISTS[1]).contains(&cycles) && all.len() <= CARS[1], "{cycles} of {}", all.len());
+        assert!(all.iter().filter(|c| c.3.pedalled()).all(|c| c.3.seats[0].is_some() && c.1.velocity.length() < 8.0));
     }
 
     #[test]
