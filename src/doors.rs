@@ -273,7 +273,7 @@ pub(crate) fn step_entering(
     mut hurt: MessageWriter<Hurt>,
 ) {
     for (who, mut e, player, is_dead) in &mut entering {
-        let mut stop = |commands: &mut Commands, people: &mut Query<Doorway>| {
+        let stop = |commands: &mut Commands, people: &mut Query<Doorway>| {
             commands.entity(who).try_remove::<Entering>();
             if let Ok((_, mut walk, mut act, ..)) = people.get_mut(who) {
                 *walk = Walk::default();
@@ -488,7 +488,7 @@ pub(crate) fn answer_get_out(
             let velocity = car.velocity * 0.85 + left(car.yaw) * side * dive_push(speed);
             walker.position.y += 0.35;
             walker.throw(velocity, 1.1);
-            *knocked = Knocked { down: dive_lie(speed), limp: true, leaving: Some(sits.car), safe: 1.5, ..default() };
+            *knocked = Knocked { down: dive_lie(speed), limp: true, shown: true, leaving: Some(sits.car), safe: 1.5, ..default() };
             *act = Act::Limp;
             let push = Vec3::new(velocity.x, 1.1, velocity.y);
             hurt.write(Hurt { who: g.who, by: None, amount: dive_hurt(speed), how: Harm::Fall, at: feet, push });

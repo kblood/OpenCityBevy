@@ -912,7 +912,6 @@ mod tests {
         let me = me(&app);
         let car = car(&mut app, "traffic", Vec3::new(-2.6, 0.0, 0.0), 0.0, Motion::Guided);
         let driver = someone(&mut app, Vec3::new(-2.6, 0.0, 0.0), 5);
-        run(&mut app, 0.1);
         send(&mut app, GetIn { who: driver, car, seat: 0, force: false });
         run(&mut app, 0.1);
         assert_eq!(get::<Seated>(&app, driver).car, car);

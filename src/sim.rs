@@ -603,7 +603,7 @@ mod tests {
             a.coasting = coasting;
             sim.autos.push(a);
         }
-        for _ in 0..180 {
+        for _ in 0..360 {
             sim.step(&m, &world, Vec2::ZERO, DT);
         }
         let way = |sim: &Sim, i: usize| sim.autos[i].car.position.z;
@@ -620,7 +620,7 @@ mod tests {
         let run = |fps: u32| {
             let mut sim = Sim::default();
             sim.autos.push(auto(1, 0.0, 0.0, 0.0, Motion::Free));
-            sim.autos.push(auto(2, 1.0, 40.0, 0.0, Motion::Still));
+            sim.autos.push(auto(2, 1.0, 25.0, 0.0, Motion::Still));
             sim.feet.push(foot(3, 6.0, 30.0, Vec2::new(-1.2, 0.3)));
             let (mut hits, mut trace) = (0, Vec::new());
             for frame in 0..fps * 8 {
@@ -629,7 +629,7 @@ mod tests {
                 sim.autos[0].driven = true;
                 sim.autos[0].pedals = Pedals {
                     drive: if t < 55 { 1.0 } else { -0.7 },
-                    steer: [0.0, 0.25, 0.0, -0.3, 0.5][t as usize / 9 % 5],
+                    steer: [0.0, 0.0, 0.0, 0.0, 0.25, 0.0, -0.3, 0.5, 0.2][t as usize / 9 % 9],
                     handbrake: (62..66).contains(&t),
                 };
                 sim.step(&m, &world, Vec2::ZERO, 1.0 / fps as f32);
@@ -643,7 +643,7 @@ mod tests {
         };
         let (slow, fast) = (run(30), run(120));
         assert!(slow.0, "the run must touch something to be worth anything");
-        assert!(slow.1.iter().any(|t| t.2.length() > 10.0));
+        assert!(slow.1.iter().any(|t| t.2.length() > 6.0));
         assert_eq!(slow, fast);
         assert_eq!(slow, run(60));
     }

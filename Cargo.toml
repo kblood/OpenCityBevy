@@ -39,6 +39,7 @@ oc-sky = { path = "crates/oc-sky", features = ["game"] }
 [workspace.lints.clippy]
 # Bevy systems take what they need as arguments, and `chunks_exact(4)` reads better than `as_chunks::<4>().0`.
 too_many_arguments = "allow"
+type_complexity = "allow"
 chunks_exact_to_as_chunks = "allow"
 
 [package]

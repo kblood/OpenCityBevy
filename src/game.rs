@@ -108,11 +108,15 @@ pub fn load_in_background(folder: PathBuf, bare: bool) -> Loader {
         };
         std::thread::scope(|s| {
             let (whole, city, send) = (&city, &*city, &send);
-            s.spawn(move || send.send(Loaded::City { city: whole.clone(), solids: Box::new(Solids::from_city(city)), places }));
+            s.spawn(move || {
+                let _ = send.send(Loaded::City { city: whole.clone(), solids: Box::new(Solids::from_city(city)), places });
+            });
             if bare {
                 return;
             }
-            s.spawn(move || send.send(Loaded::Baked(citymesh::bake_image(citymesh::bake(city, BAKE_SIZE), BAKE_SIZE))));
+            s.spawn(move || {
+                let _ = send.send(Loaded::Baked(citymesh::bake_image(citymesh::bake(city, BAKE_SIZE), BAKE_SIZE)));
+            });
             for part in city.tiles.chunks(city.tiles.len().div_ceil(6).max(1)) {
                 s.spawn(move || {
                     for tile in part {
