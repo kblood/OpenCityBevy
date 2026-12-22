@@ -119,7 +119,7 @@ pub(crate) struct Pieces {
 }
 
 impl Pieces {
-    fn of(models: &[Model], mut add: impl FnMut((Mesh, Aabb)) -> Drawn) -> Pieces {
+    fn of(models: &[crate::car::Model], mut add: impl FnMut((Mesh, Aabb)) -> Drawn) -> Pieces {
         Pieces {
             bodies: models.iter().enumerate().map(|(i, m)| add(car_mesh(&m.vertices, i))).collect(),
             wheels: (models.iter().enumerate())
@@ -141,7 +141,7 @@ pub(crate) fn draw_cars(app: &mut App) {
     let add = |(mesh, bounds): (Mesh, Aabb)| (Mesh3d(meshes.add(mesh)), MeshMaterial3d(Handle::default()), bounds, NoAutoAabb);
     let pieces = Pieces::of(&models, add);
     let (retro, scene) = (Handle::default(), Handle::default());
-    app.insert_resource(Stage { retro, scene, built: (UVec2::ZERO, 9), picture: UVec2::new(320, 180), scale: 4 })
+    app.insert_resource(Stage { retro, scene, built: (UVec2::ZERO, 9, 9), picture: UVec2::new(320, 180), scale: 4 })
         .insert_resource(pieces)
         .insert_resource(meshes)
         .init_resource::<sky::Light>()

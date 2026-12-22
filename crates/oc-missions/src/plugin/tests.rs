@@ -741,8 +741,8 @@ fn a_runner_changes_cars_and_must_not_be_hurt() {
     assert!(game.res::<Unarmed>().0);
     // Somebody has parked right in front of the hatchback, as in the row at the kerb where Tess leaves hers.
     let entity = game.app.world_mut().spawn_empty().id();
-    let (owner, model, at) = (Owner(oc_contract::CORE), "linden_saloon".into(), Vec3::new(4.0, 0.0, 23.5));
-    game.send(MakeCar { entity, owner, model, paint: 0, keeper: Keeper::Nobody, at, yaw: 3.14, motion: Motion::Still });
+    let (owner, model, at) = ("core", "linden_saloon".into(), Vec3::new(4.0, 0.0, 23.5));
+    game.send(MakeCar { entity, owner, model, paint: 0, keeper: Keeper::Nobody, at, yaw: std::f32::consts::PI, motion: Motion::Still });
 
     game.put(hero, 7.0, 45.0);
     assert!(game.until(20.0, |g| g.res::<Goal>().text == "Drive."), "Cy is at {}", game.at(cy));
@@ -775,8 +775,17 @@ fn whoever_the_player_hurts_ends_the_chase() {
             assert!(game.until(20.0, |g| g.res::<Goal>().text == "Drive."));
             game.wait(2.0);
             let car = game.app.world_mut().spawn_empty().id();
-            let (owner, model, at) = (Owner(oc_contract::CORE), "linden_saloon".into(), Vec3::new(7.0, 0.0, 45.0));
-            game.send(MakeCar { entity: car, owner, model, paint: 0, keeper: Keeper::Nobody, at, yaw: 3.14, motion: Motion::Still });
+            let (owner, model, at) = ("core", "linden_saloon".into(), Vec3::new(7.0, 0.0, 45.0));
+            game.send(MakeCar {
+                entity: car,
+                owner,
+                model,
+                paint: 0,
+                keeper: Keeper::Nobody,
+                at,
+                yaw: std::f32::consts::PI,
+                motion: Motion::Still,
+            });
             game.wait(0.1);
             game.send(GetIn { who: hero, car, seat: 0, force: true });
             game.wait(CLIMB as f32 + 0.3);

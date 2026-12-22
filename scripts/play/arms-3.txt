@@ -71,7 +71,7 @@ wait 0.6
 regard 0.5
 shot window-slumped
 how
-beside 1.0
+upto 1.0
 wait 0.4
 regard 0.6
 shot window-close
@@ -87,7 +87,7 @@ arm taser
 stun driver 70
 shot traffic-hit
 wait 0.6
-beside 1.4
+upto 1.4
 wait 0.4
 regard 0.8
 shot traffic-slumped

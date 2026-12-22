@@ -113,13 +113,13 @@ fn looks(app: &mut App, car: Entity, lost: bool) -> Looks {
     for (e, mesh, tag, shown, of) in all.iter(world) {
         let of = of.parent();
         // The shadow is the only piece without a colour in its tag.
-        let his = (of == car || of == body) && !wheels.contains(&e) && tag.0 != 0;
+        let his = (of == car || of == body) && !wheels.contains(&e) && tag.value != 0;
         if *shown != Visibility::Hidden && (his || lost && torn.contains(&of)) {
-            seen.push((mesh.0.clone(), tag.0));
+            seen.push((mesh.0.clone(), tag.value));
         }
     }
     if lost {
-        seen.extend(off.iter(world).map(|o| (o.1.0.clone(), o.2.0)));
+        seen.extend(off.iter(world).map(|o| (o.1.0.clone(), o.2.value)));
     }
     let meshes = world.resource::<Assets<Mesh>>();
     let mut looks = Looks { first: 0.0, second: 0.0, fittings: 0 };
@@ -133,7 +133,7 @@ fn looks(app: &mut App, car: Entity, lost: bool) -> Looks {
             let area = (b - a).cross(c - a).length() / 2.0;
             let [red, green, blue, code] = colours[t[0]];
             if code == CAR || code == COAT {
-                assert_eq!((tag & 0xff_ffff, tag & 3 * TAG_SHADE), (PAINT, 2 * TAG_SHADE), "his paint and his dark glass");
+                assert_eq!((tag & 0xff_ffff, tag & (3 * TAG_SHADE)), (PAINT, 2 * TAG_SHADE), "his paint and his dark glass");
             }
             match code {
                 CAR => looks.first += area,

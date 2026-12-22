@@ -160,7 +160,7 @@ impl Range {
                 }
                 (t > number(2).unwrap_or(20.0)).then_some(false)
             }
-            "beside" | "regard" => {
+            "upto" | "regard" => {
                 let Some(m) = self.last.and_then(|who| w.people.iter().find(|m| m.id == who)) else { return Some(false) };
                 if word(0) == "regard" {
                     play.look(w, hands, Range::chest(w, m));
