@@ -83,6 +83,9 @@ pub struct HudNotes {
     pub orders: Vec<Order>,
     /// The maps `Order::Plan` means, painted with `city_map::COLOURS`.
     pub levels: Arc<Vec<Level>>,
+    /// Seconds that what is shown in play stands still between two changes. 0 changes it in every frame.
+    pub pause: f32,
+    waited: f32,
 }
 
 /// What the picture shows at the moment.
@@ -678,9 +681,18 @@ fn show(
     picture: Res<HudPicture>,
     mut images: ResMut<Assets<Image>>,
     mut hud: ResMut<Hud>,
-    notes: Option<ResMut<HudNotes>>,
+    mut notes: Option<ResMut<HudNotes>>,
 ) {
     let hud = &mut *hud;
+    let mut dt = time.delta_secs().min(0.1);
+    if let Some(n) = &mut notes {
+        n.waited += dt;
+        let playing = matches!(hud.screen, Some(Screen::Play(_))) && hud.pages.open().is_none() && game.menu.owner.is_empty();
+        if playing && n.waited < n.pause {
+            return;
+        }
+        dt = std::mem::take(&mut n.waited);
+    }
     let size = picture.size.max(UVec2::new(320, 180));
     if (hud.canvas.width, hud.canvas.height) != (size.x as usize, size.y as usize) {
         let new = if notes.is_some() { Canvas::noting } else { Canvas::new };
@@ -692,7 +704,6 @@ fn show(
             let _ = images.insert(picture.image.id(), blank(size));
         }
     }
-    let dt = time.delta_secs().min(0.1);
     let now = time.elapsed_secs_f64();
     let side = if game.pad.0 { Side::Pad } else { Side::Keys };
 
