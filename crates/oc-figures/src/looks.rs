@@ -1,4 +1,6 @@
-//! Who a person is to the eye: size, age, hair and clothes, all from the role and a seed.
+//! Who a person is to the eye: size, age, hair and clothes, all from the role and a seed. Soldiers and gangs bring their own colours.
+
+use crate::sculpt::{rgb, shade};
 
 /// The roles of the contract, as far as clothes know them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,6 +38,8 @@ pub enum HatShape {
     /// Stiff, with a band and a peak.
     Peaked,
     Helmet,
+    /// Round and low over the ears, with a cloth cover and a band.
+    Field,
     Sun,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,6 +67,8 @@ pub enum Top {
     Uniform,
     /// A work jacket with bright bands.
     Turnout,
+    /// A closed padded vest with pouches over a field shirt, and high boots.
+    Field,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,6 +81,8 @@ pub enum Legs {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Extra {
     Backpack,
+    /// Large, with a roll on top.
+    Pack,
     Apron,
     Satchel,
 }
@@ -93,6 +101,8 @@ pub struct Looks {
     pub cut: Cut,
     pub beard: bool,
     pub glasses: Option<u32>,
+    /// Over the eyes, instead of glasses.
+    pub goggles: Option<u32>,
     pub hat: Option<Hat>,
     pub top: Top,
     pub cloth: u32,
@@ -107,6 +117,23 @@ pub struct Looks {
     pub extra: Option<(Extra, u32)>,
     /// Steps a little longer or shorter than others.
     pub gait: f32,
+}
+
+/// What a soldier wears, on whoever has it. All colours are `0xrrggbb`; there is no insignia, only a dash and a dot in `trim`.
+/// **Core** copies it from the army's `Soldier::uniform`, field by field: the names are the same.
+#[cfg_attr(feature = "game", derive(bevy::prelude::Component))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FieldDress {
+    pub helmet: u32,
+    pub helmet_band: u32,
+    pub vest: u32,
+    pub shirt: u32,
+    pub trousers: u32,
+    pub trim: u32,
+    pub boots: u32,
+    pub soles: u32,
+    pub pack: Option<u32>,
+    pub goggles: Option<u32>,
 }
 
 /// SplitMix64, so that a seed always gives the same person.
@@ -200,6 +227,53 @@ impl Looks {
     }
 }
 
+impl Looks {
+    /// The same person as a soldier.
+    pub fn in_field_dress(self, d: &FieldDress) -> Looks {
+        Looks {
+            stoop: 0.0,
+            build: self.build.min(0.7),
+            hat: Some(Hat { shape: HatShape::Field, colour: d.helmet, band: d.helmet_band }),
+            goggles: d.goggles,
+            top: Top::Field,
+            cloth: d.vest,
+            under: d.shirt,
+            trim: d.trim,
+            legs: Legs::Trousers,
+            leg_cloth: d.trousers,
+            shoe: d.boots,
+            sole: d.soles,
+            extra: d.pack.map(|colour| (Extra::Pack, colour)),
+            ..self
+        }
+    }
+
+    /// The same person in the colours of a gang, all of a gang alike: bare heads go with a jacket and tie, a bright hat is the cap
+    /// to a work shirt, a dark one the beanie to a hood.
+    pub fn in_colours(self, top: u32, legs: u32, hat: Option<u32>) -> Looks {
+        let bright = |c: u32| rgb(c).iter().map(|v| u32::from(*v)).sum::<u32>() > 3 * 90;
+        let (cut, under, shape) = match hat {
+            None => (Top::Suit, 0xf0ead8, HatShape::Cap),
+            Some(c) if bright(c) => (Top::Shirt, top, HatShape::Cap),
+            Some(_) => (Top::Hoodie, top, HatShape::Beanie),
+        };
+        Looks {
+            stoop: 0.0,
+            hat: hat.map(|colour| Hat { shape, colour, band: shade(colour, 0.8) }),
+            top: cut,
+            cloth: top,
+            under,
+            trim: if hat.is_none() { legs } else { top },
+            legs: Legs::Trousers,
+            leg_cloth: legs,
+            shoe: shade(legs, 0.6),
+            sole: 0x1c1c20,
+            extra: None,
+            ..self
+        }
+    }
+}
+
 /// At work nobody is old, and hair is tied or cut and not dyed.
 fn working(l: &mut Looks, d: &mut Dice) {
     l.stoop = 0.0;
@@ -249,6 +323,7 @@ fn anybody(d: &mut Dice) -> Looks {
         cut,
         beard: !woman && !DYES.contains(&hair) && d.odds(0.25),
         glasses: d.odds(if age > 50.0 { 0.35 } else { 0.12 }).then_some(0x1c1c20),
+        goggles: None,
         hat: None,
         top,
         cloth: d.of(&CLOTHS),
@@ -307,6 +382,7 @@ fn player(seed: u32, d: &mut Dice) -> Looks {
         cut: Cut::Short,
         beard: false,
         glasses: None,
+        goggles: None,
         hat: None,
         top: Top::Jacket,
         cloth: 0xd98a2b,
