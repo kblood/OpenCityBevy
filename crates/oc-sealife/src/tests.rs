@@ -268,6 +268,8 @@ fn the_beach_has_the_same_crabs_when_one_comes_back() {
     let first = who(&beach);
     assert!(!first.is_empty() && first.len() <= 14);
     assert!(first.iter().all(|(_, p)| on_beach(flat(*p)) && (-2.7..-1.2).contains(&p.y)));
+    // The crabs leave room for those at the water's edge.
+    assert!([Crab, Starfish].iter().all(|k| first.iter().any(|(kind, _)| kind == k)), "{first:?}");
     Scene::at(Vec3::new(300.0, 1.0, -400.0)).with(|s| beach.settle(s));
     assert!(beach.all.is_empty());
     scene.with(|s| beach.settle(s));
