@@ -857,6 +857,7 @@ struct Send<'w> {
     give: MessageWriter<'w, GiveWeapon>,
     pay: MessageWriter<'w, Pay>,
     stars: MessageWriter<'w, oc_police::wants::SetStars>,
+    clear: MessageWriter<'w, oc_police::wants::ClearStars>,
     hurt: MessageWriter<'w, Hurt>,
     alarm: MessageWriter<'w, Alarm>,
     shove: MessageWriter<'w, oc_vehicles::wants::Shove>,
@@ -1557,7 +1558,11 @@ fn act(
             done = Some(true);
         }
         "stars" => {
-            send.stars.write(oc_police::wants::SetStars { stars: number(1, 1.0) as u8 });
+            // `SetStars` only ever adds to them.
+            match number(1, 1.0) as u8 {
+                0 => _ = send.clear.write(oc_police::wants::ClearStars),
+                stars => _ = send.stars.write(oc_police::wants::SetStars { stars }),
+            }
             done = Some(true);
         }
         "strike" => {
