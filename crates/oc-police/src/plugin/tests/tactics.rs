@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::{
-    chase::Side,
+    chase::{self, Side},
     deals,
     perch::Step,
     plugin::tactics::{cars::box_in, torchlit},
@@ -680,6 +680,52 @@ fn a_car_beside_the_quay_never_boxes_in_through_the_water() {
         };
         assert_eq!(g.app.world_mut().run_system_once(ask).unwrap(), may);
     }
+}
+
+#[test]
+fn a_patrol_car_that_meets_a_driver_turns_round_and_stays_behind_them() {
+    let mut g = Game::hunt(3);
+    let suspect = g.drives(Vec3::new(-85.0, 0.0, -98.0), PI / 2.0);
+    let car = g.car_of_the_hunt(Vec2::new(-25.0, -102.0), -PI / 2.0);
+    g.run(0.1);
+    g.app.world_mut().get_mut::<Body>(suspect).unwrap().velocity = Vec3::X * 11.0;
+    g.app.world_mut().get_mut::<Unit>(car).unwrap().speed = 17.0;
+    // Somebody tells them, and from then on it is their own eyes.
+    g.send(Spotted);
+    let from_behind = |g: &Game| {
+        let at = |who| g.app.world().get::<Body>(who).unwrap().at.x;
+        at(suspect) - at(car)
+    };
+    let (mut met, mut follows) = (false, 0);
+    // Before the end of that road.
+    for _ in 0..150 {
+        g.run(0.1);
+        let behind = from_behind(&g);
+        met |= behind > 0.0;
+        follows += i32::from(met && (4.0..chase::NEAR).contains(&behind) && g.side(car) == Some(Side::Behind));
+    }
+    assert!(met && follows > 10, "{follows} times, at last {} m behind", from_behind(&g));
+}
+
+#[test]
+fn whoever_drove_out_of_sight_is_looked_for_further_along_the_road_and_not_on_foot() {
+    let mut g = Game::hunt(3);
+    let (from, east) = (Vec2::new(-60.0, -98.0), PI / 2.0);
+    let suspect = g.drives(Vec3::new(from.x, 0.0, from.y), east);
+    let car = g.car_of_the_hunt(Vec2::new(98.0, 40.0), 0.0);
+    g.run(0.1);
+    g.chase(&[(suspect, from, east, 11.0), (car, Vec2::new(98.0, 40.0), 0.0, 0.0)]);
+    // They drive on until the word of others is old, and are gone.
+    g.run(1.5);
+    let mut body = g.app.world_mut().get_mut::<Body>(suspect).unwrap();
+    (body.at, body.velocity) = (Vec3::new(0.0, 0.0, 400.0), Vec3::ZERO);
+    g.run(3.0);
+    let lead = g.police().level.last_known().unwrap().x;
+    let unit = g.app.world().get::<Unit>(car).unwrap();
+    assert!((8.0..70.0).contains(&(unit.goal.x - lead)) && !unit.out, "to {} after {lead}", unit.goal);
+    // Nobody knows for ever where that must have brought them.
+    g.run(14.0);
+    assert!(g.police().tactics.pack.trail().is_none());
 }
 
 #[test]

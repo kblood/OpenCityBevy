@@ -208,6 +208,26 @@ pub fn posts(roads: &Roads, lead: Vec2, heading: f32) -> Vec<Vec2> {
     arms.iter().enumerate().map(place).collect()
 }
 
+/// Where somebody who drove along `heading` at `at` is after `far` more metres, if they stay on that road: over a junction the
+/// straightest way. Nothing when that was not on a road.
+pub fn onward(roads: &Roads, at: Vec2, heading: f32, mut far: f32) -> Option<Vec2> {
+    let on = roads.nearest(at, Some(heading), true).filter(|s| s.off < 14.0)?;
+    let (mut edge, mut from) = (on.edge, on.s);
+    loop {
+        let path = &roads.edges[edge].path;
+        let left = path.length() - from;
+        let (end, yaw) = path.sample(path.length());
+        let turn = |e: usize| {
+            let way = &roads.edges[e].path;
+            wrap(way.sample(way.length()).1 - yaw).abs()
+        };
+        let next = roads.next(edge).iter().copied().min_by(|a, b| turn(*a).total_cmp(&turn(*b)));
+        // A way without a length would never end.
+        let Some(next) = next.filter(|_| far > left) else { return Some(if far > left { end } else { path.sample(from + far).0 }) };
+        (far, edge, from) = (far - left.max(0.5), next, 0.0);
+    }
+}
+
 /// The post of a unit. Every third one always follows, so that somebody keeps the suspect in sight.
 pub fn post(number: u32, posts: &[Vec2]) -> Option<Vec2> {
     if number % 3 == 1 || posts.is_empty() {
@@ -309,6 +329,16 @@ mod tests {
         assert_eq!(n.step(4.0, 3, 12.0, false, true), Push::Go);
         assert_eq!(n.step(4.5, 3, 12.0, true, true), Push::No, "then it hangs back");
         assert_eq!(n.step(8.3, 3, 12.0, true, true), Push::Go);
+    }
+
+    #[test]
+    fn whoever_was_seen_driving_off_is_looked_for_further_along_that_road() {
+        let roads = Roads::parse(&block()).unwrap();
+        let on = |far| onward(&roads, Vec2::new(0.0, -98.0), FRAC_PI_2, far).unwrap();
+        assert!(on(50.0).distance(Vec2::new(50.0, -98.0)) < 0.5, "{}", on(50.0));
+        let round = on(150.0);
+        assert!((round.x - 98.0).abs() < 0.5 && (-75.0..-20.0).contains(&round.y), "round the corner: {round}");
+        assert!(onward(&roads, Vec2::ZERO, 0.0, 50.0).is_none(), "nobody can tell off the road");
     }
 
     #[test]

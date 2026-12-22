@@ -9,6 +9,8 @@
 //!   mouse, in radians, as for the weapon wheel; `wheel n`: so many notches of the mouse wheel, up or (`-n`) down
 //! - `police s`: tells where the patrol cars are
 //! - `walk x z [seconds]` (240 at most, or so many), `run x z [seconds]`, `sneak x z [seconds]` (crouching)
+//! - `chased s x z speed metres [text]`: drives there until a patrol car has stayed this near for three seconds and, with a text,
+//!   somebody has said it; tells where the patrol cars are, and fails when none stays near
 //! - `drive x z [speed] [through] [s at most]`, `steal parked|driven|model [n]`, `out`, `dive`
 //! - `meet [s]`: up to the nearest person in the street, until E would speak to them; `hitch [s]`: asks drivers who stand for a
 //!   ride until one takes the player along
@@ -1265,6 +1267,32 @@ fn act(
             // Somebody who is boxed in gets no further: with a time of its own the step is over then.
             let over = there || t > number(5, f32::MAX);
             done = if over { Some(true) } else { (t > 300.0 || w.me.seated.is_none()).then_some(false) };
+        }
+        "chased" => {
+            let mut patrols: Vec<(f32, f32, f32)> = vec![];
+            if let Some(own) = w.car() {
+                let nose = Vec2::new(own.yaw.sin(), own.yaw.cos());
+                let manned = w.cars.iter().filter(|c| c.vehicle.keeper == Keeper::Police && c.vehicle.seats[0].is_some());
+                patrols.extend(manned.map(|c| (c.at.distance(own.at), (flat(c.at) - flat(own.at)).dot(nose), c.velocity.length())));
+                patrols.sort_by(|a, b| a.0.total_cmp(&b.0));
+            }
+            if t % 3.0 < dt {
+                let tell = |(far, ahead, speed): &(f32, f32, f32)| {
+                    format!("{far:.0} m off, {:.0} m {}, {speed:.0} m/s", ahead.abs(), if *ahead < 0.0 { "behind" } else { "ahead" })
+                };
+                let list: Vec<String> = patrols.iter().take(5).map(tell).collect();
+                play.say(w.clock.seconds, format!("at {:.0}, patrol cars {list:?}", w.at()));
+            }
+            let near = patrols.first().is_some_and(|p| p.0 < number(5, 20.0));
+            play.part = if near { play.part + dt } else { 0.0 };
+            let text = line.splitn(7, ' ').nth(6).unwrap_or("").to_lowercase();
+            let said = play.heard.iter().rev().take_while(|h| h.0 > w.clock.seconds - 30.0).any(|h| h.1.contains(&text));
+            let there = play.drive(&w, &mut hands, Vec2::new(number(2, 0.0), number(3, 0.0)), number(4, 11.0), false);
+            done = if play.part > 3.0 && (said || text.is_empty()) {
+                Some(true)
+            } else {
+                (there || t > number(1, 30.0) || w.me.seated.is_none()).then_some(false)
+            };
         }
         "ram" => {
             // Straight at a place without looking.

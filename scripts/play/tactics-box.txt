@@ -18,7 +18,7 @@ shot tactics-box-1-orders
 state
 reads 40 come down! stunner
 shot tactics-box-2-aims
-wait 1.2
+wait 2.8
 shot tactics-box-3-falls
 reads 15 hands behind your back
 shot tactics-box-4-arrest

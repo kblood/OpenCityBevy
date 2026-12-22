@@ -1,7 +1,8 @@
-# Police cars box in a fleeing driver at two stars, and nudge the car at three, on the long straight road in the west and back.
+# Police cars box in a fleeing driver at two stars, and nudge the car at three, on the long straight road in the west.
 #   node scripts/smoke.mjs --play scripts/play/tactics-chase.txt --out test-results/tactics-chase
-# Look at: patrol cars before, beside and behind the player's car, never through a wall or over somebody on foot. The log has "Stop
-# the car, or we push you off the road!" at least three seconds before the first nudge. The odd pictures look back.
+# Each `chased` fails when no patrol car stays near, and the log has where they are. Look at: 1 and 2 a patrol car behind the player's
+# car, or two; 3 back, after "Stop the car, or we push you off the road!", which is at least three seconds before the first nudge; 4 and
+# 5 cars before, beside and behind, never through a wall or over somebody on foot.
 title off
 wait 2
 tap backspace 3
@@ -14,21 +15,20 @@ wait 1
 park -560 -295.9 90
 wait 1
 stars 3
-drive -400 -295.9 9 through 30
+chased 48 240 -301.7 9 28
+shot tactics-chase-1-ahead
 grip x
 wait 0.5
-shot tactics-chase-1-back
+shot tactics-chase-2-back
 grip off
-drive -310 -295.9 11 through 15
-shot tactics-chase-2-ahead
-drive -210 -295.9 11 through 15
+chased 25 240 -301.7 11 28 push you off the road
 grip x
 wait 0.5
 shot tactics-chase-3-back
 grip off
-drive -110 -295.9 11 through 15
+drive 240 -301.7 11 through 4
 shot tactics-chase-4-ahead
-drive -30 -295.9 11 through 15
+drive 240 -301.7 11 through 3
 grip x
 wait 0.5
 shot tactics-chase-5-back

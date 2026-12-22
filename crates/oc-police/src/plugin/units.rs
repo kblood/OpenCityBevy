@@ -247,6 +247,11 @@ fn errand(p: &mut Police, unit: &mut Unit, at: Vec2, now: f64) -> Option<Errand>
             if let Some(post) = p.tactics.pack.post(unit, at, lead, true).filter(|_| !report) {
                 return Some(Errand { at: post, known: false, drives: false, speed: 0.0, walk: false, pace: PACE[2] });
             }
+            // Whoever drove off is followed on that road, not looked for on foot where they were.
+            if let Some(there) = p.tactics.pack.trail() {
+                unit.search = Some((there, now));
+                return Some(Errand { at: there, known: false, drives: true, speed: PACE[3], walk: false, pace: PACE[2] });
+            }
             if report || unit.search.is_none() {
                 return Some(Errand { at: lead, known: false, drives: false, speed: 0.0, walk: true, pace: PACE[1] });
             }
