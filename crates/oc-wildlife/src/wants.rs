@@ -1,6 +1,6 @@
 //! What the animals notice, and what comes of it. The game fills [`Senses`] and answers [`News`].
 
-use crate::creature::{ahead, flat};
+use crate::creature::{Kind, ahead, flat};
 use glam::{Vec2, Vec3};
 use oc_city::collide::World;
 use std::f32::consts::TAU;
@@ -118,6 +118,39 @@ impl Din {
     }
 }
 
+/// What the hunt has to do with the animals. As it is by default nobody hunts, and nothing is different.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Hunted {
+    /// Whoever is hit badly enough dies of a shot only if its kind is in here.
+    pub open: Vec<Kind>,
+    /// The way the player's smell goes, as long as it is far.
+    pub scent: Vec2,
+    /// How much of the player there is to see.
+    pub shown: f32,
+    /// What brings a kind nearer: where, and how far it works.
+    pub lures: Vec<(Kind, Vec2, f32)>,
+    /// Single animals with a number of their own: kind, number, size and place.
+    pub special: Vec<(Kind, u32, f32, Vec2)>,
+}
+impl Default for Hunted {
+    fn default() -> Hunted {
+        Hunted { open: Vec::new(), scent: Vec2::ZERO, shown: 1.0, lures: Vec::new(), special: Vec::new() }
+    }
+}
+impl Hunted {
+    /// How strongly somebody at `at` smells to a nose, 0 to 1: the same cone as in the game's contract.
+    pub fn smells(&self, at: Vec2, nose: Vec2) -> f32 {
+        let (far, to) = (self.scent.length(), nose - at);
+        let long = to.length();
+        if far < 1.0 || long >= far || to.dot(self.scent) < 0.86 * long * far { 0.0 } else { 1.0 - long / far }
+    }
+    /// The nearest lure for one of a kind.
+    pub fn lure(&self, kind: Kind, here: Vec2) -> Option<Vec2> {
+        let near = self.lures.iter().filter(|l| l.0 == kind && l.1.distance(here) < l.2);
+        near.map(|l| l.1).min_by(|a, b| a.distance_squared(here).total_cmp(&b.distance_squared(here)))
+    }
+}
+
 /// What the animals know of the world in one step.
 pub struct Senses<'a> {
     /// The city without the animals' own backs.
@@ -136,6 +169,7 @@ pub struct Senses<'a> {
     pub wet: f32,
     /// The height of the water at a place.
     pub swell: &'a dyn Fn(Vec2) -> f32,
+    pub hunt: &'a Hunted,
 }
 /// Whether an hour lies between two others, over midnight too.
 pub fn between(hour: f32, from: f32, to: f32) -> bool {
@@ -281,6 +315,22 @@ pub enum News {
         yaw: f32,
     },
     Go(Who),
+    /// The player has hit an animal, or one has died of it: its number and its length.
+    Shot {
+        kind: Kind,
+        id: u32,
+        size: f32,
+        at: Vec3,
+        dead: bool,
+    },
+    /// An animal set its feet there, so many seconds ago; `hurt` when it was hit.
+    Trod {
+        kind: Kind,
+        at: Vec3,
+        yaw: f32,
+        hurt: bool,
+        age: f32,
+    },
 }
 
 /// Collects the news of a step.

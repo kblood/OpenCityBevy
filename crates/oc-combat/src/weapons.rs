@@ -91,7 +91,7 @@ impl Weapon {
 }
 
 /// In the order the player steps through them, after bare hands.
-pub static WEAPONS: [Weapon; 19] = [
+pub static WEAPONS: [Weapon; 20] = [
     Weapon {
         id: "knife",
         name: "Shear Field Knife",
@@ -225,6 +225,7 @@ pub static WEAPONS: [Weapon; 19] = [
         pace: 0.96,
     },
     MARKSMAN,
+    CROSSBOW,
     FLARE_GUN,
     LAUNCHER,
     GRENADE,
@@ -441,6 +442,15 @@ impl Arms {
         self.carried.push(Carried { weapon, rounds, parts: Parts::default() });
         self.carried.sort_by_key(|c| place(c.weapon.id));
         true
+    }
+
+    /// Gives one weapon away with its rounds. False when it was not there.
+    pub fn part_with(&mut self, id: &str) -> bool {
+        let before = self.carried.len();
+        self.carried.retain(|c| c.weapon.id != id);
+        self.held = self.held.filter(|h| *h != id);
+        self.last = self.last.filter(|l| *l != id);
+        self.carried.len() < before
     }
 
     /// The gun a new part goes on: the one in hand if it takes it, else the first that does.

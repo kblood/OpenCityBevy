@@ -3,12 +3,14 @@
 use crate::{
     batch::{Batch, Eye, Shapes},
     bugs::Air,
-    creature::{ahead, flat, lift},
+    creature::{Kind, ahead, flat, lift},
     life::{Life, spare, weak},
     places::Places,
     rounds::Album,
     station::{self, Station},
-    wants::{Backs, Brake, Bulk, Bump, Deed, Din, Folk, Hero, InWater, Mover, News, Ranger, Senses, Swell, Told, Who, WildlifeMesh},
+    wants::{
+        Backs, Brake, Bulk, Bump, Deed, Din, Folk, Hero, Hunted, InWater, Mover, News, Ranger, Senses, Swell, Told, Who, WildlifeMesh,
+    },
 };
 use bevy::{
     asset::RenderAssetUsages,
@@ -57,13 +59,15 @@ pub struct WildlifePlugin;
 impl Plugin for WildlifePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Swell>().init_resource::<InWater>().init_resource::<Bulk>().init_resource::<Backs>();
+        app.init_resource::<Season>().init_resource::<Hunt>();
+        app.add_message::<Quarry>().add_message::<Haul>().add_message::<Trod>();
         app.init_resource::<Wildlife>().add_message::<Brake>().add_message::<Bump>().add_systems(Startup, make_mesh);
         let there = resource_exists::<Town>;
         // The title and the pause stop `Think`; saves and missions come then, too.
         app.add_systems(Update, (look_up.run_if(there), turns, saves).chain().before(Phase::Think));
         app.add_systems(Update, (settle, think).chain().in_set(Phase::Think).run_if(there));
         app.add_systems(Update, press.in_set(Phase::React).run_if(there));
-        app.add_systems(Update, show.in_set(Phase::Show).run_if(there));
+        app.add_systems(Update, (carcasses, show).chain().in_set(Phase::Show).run_if(there));
     }
 }
 
@@ -103,6 +107,7 @@ pub struct Wildlife {
     mission: bool,
     /// Too cold for insects.
     cold: bool,
+    hunt: Hunted,
 }
 
 /// Begins anew in another city.
@@ -116,7 +121,7 @@ fn look_up(town: Res<Town>, mut wild: ResMut<Wildlife>) {
     // Whoever waited for something in the old city need not any more.
     told.0.clear();
     told.0.extend(old.folk.iter().map(|o| News::Go(o.who)));
-    *wild = Wildlife { new: Some(0), album, folk: old.folk, left: old.left, told, mission: old.mission, ..default() };
+    *wild = Wildlife { new: Some(0), album, folk: old.folk, left: old.left, told, mission: old.mission, hunt: old.hunt, ..default() };
 }
 
 /// Finds the places once for each city, beside the game, as soon as everything in it stands: the others put up their rooms, houses
@@ -215,6 +220,35 @@ struct Out<'w> {
     bumps: MessageWriter<'w, Bump>,
     blips: ResMut<'w, Blips>,
     prompt: ResMut<'w, Prompt>,
+    quarry: MessageWriter<'w, Quarry>,
+    trod: MessageWriter<'w, Trod>,
+}
+
+/// The contract's words about the hunt in ours.
+fn hunted(season: &Season, hunt: &Hunt) -> Hunted {
+    let flat = |p: Vec3| Vec2::new(p.x, p.z);
+    let lures = hunt.lures.iter().flat_map(|l| l.kinds.iter().filter_map(move |k| Some((Kind::of(k)?, flat(l.at), l.reach))));
+    Hunted {
+        open: season.0.iter().filter_map(|k| Kind::of(k)).collect(),
+        scent: hunt.scent,
+        shown: hunt.shown,
+        lures: lures.collect(),
+        special: hunt.special.iter().filter_map(|s| Some((Kind::of(s.kind)?, s.id, s.scale, flat(s.at)))).collect(),
+    }
+}
+
+/// Dead game goes where the hunt has it, after everybody and every car has moved.
+fn carcasses(mut wild: ResMut<Wildlife>, mut hauls: MessageReader<Haul>, mut quarry: MessageReader<Quarry>) {
+    if hauls.is_empty() && quarry.is_empty() {
+        return;
+    }
+    let Some(life) = &mut wild.life else { return };
+    for h in hauls.read().filter(|h| Kind::of(h.kind).is_some()) {
+        life.wild.haul(h.id, h.at, h.yaw, h.hidden);
+    }
+    for q in quarry.read().filter(|q| q.state == Bag::Taken && Kind::of(q.kind).is_some()) {
+        life.wild.take(q.id);
+    }
 }
 
 fn din(kind: AlarmKind) -> Option<Din> {
@@ -243,6 +277,7 @@ fn think(
     mut commands: Commands,
     (town, clock, view, pressed): (Res<Town>, Res<Clock>, Res<View>, Res<Pressed>),
     (weather, swell, wet, wanted, backs): (Option<Res<Weather>>, Res<Swell>, Res<InWater>, Option<Res<Wanted>>, Res<Backs>),
+    (season, hunt): (Res<Season>, Res<Hunt>),
     mut wild: ResMut<Wildlife>,
     mut near: Around,
     mut out: Out,
@@ -260,6 +295,10 @@ fn think(
         backs.0.iter().for_each(|key| wild.walls.remove(*key));
     }
     wild.age -= 1;
+
+    if season.is_changed() || hunt.is_changed() {
+        wild.hunt = hunted(&season, &hunt);
+    }
 
     // Who is near.
     let movers = &mut wild.movers;
@@ -310,6 +349,7 @@ fn think(
         fog: air.fog,
         wet: air.wet,
         swell: &water,
+        hunt: &wild.hunt,
     };
 
     // What is loud, and what is done to them.
@@ -374,6 +414,11 @@ fn think(
                     out.bumps.write(Bump { car, change });
                 }
             }
+            News::Shot { kind, id, size, at, dead } => {
+                let state = if dead { Bag::Dead } else { Bag::Hit };
+                out.quarry.write(Quarry { kind: kind.name(), id, size, at, by: me, state });
+            }
+            News::Trod { kind, at, yaw, hurt, age } => _ = out.trod.write(Trod { kind: kind.name(), at, yaw, hurt, age }),
             News::Pay { amount, why } => _ = out.pays.write(Pay { amount, why: why.into() }),
             News::Come { who, seed, at, yaw } => {
                 let entity = if who == Who::Ranger { commands.spawn(Ranger).id() } else { commands.spawn_empty().id() };

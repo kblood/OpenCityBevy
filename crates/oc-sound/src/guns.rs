@@ -82,6 +82,17 @@ pub const STUNNER: Gun = Gun {
     gain_jitter: 0.1,
     dull: 1800.0,
 };
+/// A string let go: a knock and a thrum, and nothing burns.
+pub const STRING: Gun = Gun {
+    crack: "crossbow",
+    body: "crossbow",
+    mechanism: "slide",
+    loudness: 9.0,
+    gains: [0.75, 0.2, 0.15, 0.03],
+    pitch_jitter: 0.05,
+    gain_jitter: 0.08,
+    dull: 1500.0,
+};
 /// A flare on its way: more hiss than bang.
 pub const BEACON: Gun = Gun {
     crack: "crack_shotgun",
@@ -105,6 +116,7 @@ pub fn in_hand(weapon: &str, quiet: bool) -> &'static Gun {
         "taser" => &STUNNER,
         "flaregun" => &BEACON,
         "launcher" => &LAUNCHER,
+        "crossbow" => &STRING,
         "marksman" if !quiet => &MARKSMAN,
         "sawnoff" => &SHOTGUN,
         "revolver" => &REVOLVER,

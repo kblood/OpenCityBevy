@@ -23,6 +23,21 @@ const FAR_SEEN: f32 = 118.0;
 const COARSE: f32 = 95.0;
 /// Who fled stays away so long.
 const AWAY: f32 = 100.0;
+/// Where one is hit, as a share of how wide it is: nearer to the middle than this it falls at once.
+const CLEAN: f32 = 0.55;
+/// So long one that was hit badly still runs, and how much slower.
+const WOUNDED: (f32, f32) = (8.0, 15.0);
+const LAME: f32 = 0.62;
+/// One that is hit comes at whoever is nearer than this.
+const TURNS: f32 = 22.0;
+/// So many dead ones lie there at most. Homes that lost one are empty for so long.
+const DEAD: usize = 8;
+const SHY_OF: f32 = 420.0;
+/// A step into soft ground every so many metres, and only that near to the camera.
+const STRIDE: f32 = 2.4;
+const PRINTS: f32 = 75.0;
+/// Numbers under this belong to the hunt's own animals.
+const FIRST: u32 = 1000;
 /// How long one lies after a blow, and how long an animal may stand on a road.
 const STUNNED: f32 = 9.0;
 const ON_ROAD: f32 = 6.0;
@@ -62,6 +77,25 @@ fn nature(kind: Kind) -> Nature {
         _ => n(0.4, 1.0, 6.0, 0.5, 2.0),
     }
 }
+/// How long one of an ordinary size is, in metres.
+fn long(kind: Kind) -> f32 {
+    match kind {
+        Kind::Deer => 1.4,
+        Kind::Boar => 1.55,
+        Kind::Rabbit => 0.35,
+        Kind::Bear => 1.9,
+        Kind::Panther => 1.7,
+        Kind::Pony => 1.9,
+        _ => 0.7,
+    }
+}
+/// Whose feet can be read on the ground.
+fn leaves(kind: Kind) -> bool {
+    matches!(kind, Kind::Deer | Kind::Boar | Kind::Rabbit | Kind::Bear)
+}
+/// So many old prints lead to a home.
+const OLD: usize = 14;
+
 /// These go for somebody rather than away.
 fn brave(kind: Kind) -> bool {
     matches!(kind, Kind::Boar | Kind::Bear)
@@ -106,6 +140,8 @@ pub enum Doing {
     /// Turns away with dignity.
     Leave,
     Stunned,
+    /// Of a shot, with a licence for it. It lies there until somebody takes it.
+    Dead,
     Curled,
     /// A fox jumps at something in the grass.
     Pounce,
@@ -131,6 +167,15 @@ pub struct Beast {
     /// The way it runs.
     way: Vec2,
     luck: Luck,
+    /// The same for as long as it lives; 0 until it has one.
+    pub id: u32,
+    /// Seconds until it falls: it was hit, but not well.
+    pub hurt: Option<f32>,
+    /// Where its last print is.
+    trod: Vec2,
+    /// Dead, and moved about by somebody; and shut away in a car.
+    hauled: bool,
+    pub hidden: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -146,6 +191,12 @@ pub struct Band {
 #[derive(Clone, Debug)]
 pub struct Wild {
     pub bands: Vec<Band>,
+    /// Game that was shot, until somebody has taken it.
+    pub dead: Vec<Beast>,
+    /// The number of the next animal.
+    next: u32,
+    /// Old tracks of those who just came.
+    tracks: Vec<News>,
     /// At most one, and seldom.
     pub panther: Option<Beast>,
     /// Seconds until there may be another one.
@@ -168,6 +219,7 @@ fn notice(b: &Creature, m: &Mover, s: &Senses, places: &Places) -> f32 {
     let to = flat(m.at) - b.here();
     let d = to.length();
     let heard = (1.0 - d / (m.loud() * n.ears)).max(0.0) * 1.6;
+    let smelt = if m.player && !m.is_vehicle() { s.hunt.smells(flat(m.at), b.here()) } else { 0.0 };
     let mut eyes = n.eyes * (1.0 - 0.55 * s.fog) * (1.0 - 0.25 * s.rain);
     if s.night() {
         eyes *= 0.4;
@@ -177,6 +229,9 @@ fn notice(b: &Creature, m: &Mover, s: &Senses, places: &Places) -> f32 {
     }
     if m.speed() < 0.3 {
         eyes *= 0.55;
+    }
+    if m.player {
+        eyes *= s.hunt.shown;
     }
     // Behind it is hardly seen.
     if ahead(b.yaw + b.look).dot(to) < -0.35 * d {
@@ -190,7 +245,7 @@ fn notice(b: &Creature, m: &Mover, s: &Senses, places: &Places) -> f32 {
             seen = 0.0;
         }
     }
-    heard + seen
+    heard + seen + smelt
 }
 
 impl Beast {
@@ -206,6 +261,11 @@ impl Beast {
             trust: 0.0,
             way: ahead(yaw),
             luck: own,
+            id: 0,
+            hurt: None,
+            trod: flat(at),
+            hauled: false,
+            hidden: false,
         }
     }
     fn start(&mut self, doing: Doing, seconds: f32) {
@@ -227,7 +287,27 @@ impl Beast {
         told.add(News::Dust { at: self.body.at, size: 0.7 });
     }
     pub fn down(&self) -> bool {
-        self.doing == Doing::Stunned
+        matches!(self.doing, Doing::Stunned | Doing::Dead)
+    }
+    fn shot(&self, dead: bool) -> News {
+        let (kind, size) = (self.body.kind, long(self.body.kind) * self.body.size);
+        News::Shot { kind, id: self.id, size, at: self.body.at, dead }
+    }
+    /// It falls and lies still.
+    fn die(&mut self, push: Vec3, told: &mut Told) {
+        self.fall(push, told);
+        (self.doing, self.hurt) = (Doing::Dead, None);
+        told.add(self.shot(true));
+    }
+    /// Its feet leave something to follow, if it is worth following.
+    fn tread_on(&mut self, s: &Senses, told: &mut Told) {
+        let here = self.body.here();
+        if self.trod.distance(here) < STRIDE || !leaves(self.body.kind) || s.far(self.body.at) > PRINTS {
+            return;
+        }
+        let (at, yaw) = (self.body.at, yaw_of(here - self.trod));
+        self.trod = here;
+        told.add(News::Trod { kind: self.body.kind, at, yaw, hurt: self.hurt.is_some(), age: 0.0 });
     }
 
     /// Looks and listens for a while of `dt`.
@@ -293,7 +373,8 @@ impl Beast {
                 if self.body.kind == Kind::Rabbit {
                     way = Vec2::from_angle(0.75 * (self.left * 5.0).sin()).rotate(way);
                 }
-                if self.body.tread(s.solids, way, n.run, dt) || self.luck.often(1.2, dt) {
+                let run = if self.hurt.is_some() { n.run * LAME } else { n.run };
+                if self.body.tread(s.solids, way, run, dt) || self.luck.often(1.2, dt) {
                     self.way = way_out(s.solids, self.body.at, self.seen);
                 }
                 if over {
@@ -314,6 +395,11 @@ impl Beast {
                 self.body.slump(s.solids, dt);
                 if over {
                     self.flee(self.seen, s);
+                }
+            }
+            Doing::Dead => {
+                if !self.hauled {
+                    self.body.slump(s.solids, dt);
                 }
             }
             Doing::Curled => {
@@ -340,6 +426,23 @@ impl Beast {
             }
             Doing::Bluff | Doing::Charge | Doing::ToRoad | Doing::OnRoad | Doing::Dive => {}
         }
+    }
+
+    /// One that was hit badly runs on for a while, and then no more. True when it falls.
+    fn fade(&mut self, s: &Senses, told: &mut Told, dt: f32) -> bool {
+        let Some(left) = self.hurt else { return false };
+        if self.down() {
+            return false;
+        }
+        if left <= dt {
+            self.die(Vec3::ZERO, told);
+            return true;
+        }
+        self.hurt = Some(left - dt);
+        if matches!(self.doing, Doing::Idle | Doing::Go(_) | Doing::Alert | Doing::Leave) {
+            self.flee(self.seen, s);
+        }
+        false
     }
 
     /// What it does next when nobody is about.
@@ -432,6 +535,9 @@ impl Wild {
     pub fn new(seed: u64) -> Wild {
         Wild {
             bands: Vec::new(),
+            dead: Vec::new(),
+            next: FIRST,
+            tracks: Vec::new(),
             panther: None,
             shy: 40.0,
             asked: None,
@@ -473,8 +579,25 @@ impl Wild {
             }
             !gone
         });
+        // What somebody has taken along stays, wherever they go with it.
+        self.dead.retain(|b| b.hauled || s.far(b.body.at) < GONE);
+        if self.dead.len() > DEAD
+            && let Some(old) = self.dead.iter().position(|b| !b.hauled)
+        {
+            self.dead.remove(old);
+        }
         if let Some(site) = self.asked.take() {
             self.bands.push(Band::new(site, s, &mut self.luck));
+        }
+        for (kind, id, size, at) in &s.hunt.special {
+            let there = lift(*at, 0.0);
+            let known = self.all().chain(&self.dead).any(|b| b.id == *id);
+            if !known && s.far(there) < NEAR && (fresh && s.far(there) > 20.0 || s.hidden(there, UNSEEN, FAR_SEEN)) {
+                let site = Site { id: *id, kind: *kind, at: *at, range: 8.0, road: None };
+                let mut b = Beast::new(*kind, lift(*at, s.solids.ground(*at, 0.8, 0.0)), &mut self.luck);
+                (b.id, b.body.size, b.body.coat) = (*id, *size, 0);
+                self.bands.push(Band { site, all: vec![b], peace: 0.0, road: 0.0 });
+            }
         }
         let many: usize = self.bands.iter().map(|b| b.all.len()).sum();
         if self.bands.len() < BANDS && many + 6 <= BEASTS {
@@ -491,11 +614,60 @@ impl Wild {
             if let Some((_, site)) = nearest {
                 let band = Band::new(site, s, &mut self.luck);
                 if !band.all.is_empty() {
+                    self.came(&band, s);
                     self.bands.push(band);
                 }
             }
         }
         self.plan_panther(s, places, dt);
+        for b in self.bands.iter_mut().flat_map(|b| &mut b.all).chain(&mut self.panther).filter(|b| b.id == 0) {
+            b.id = self.next;
+            self.next += 1;
+        }
+    }
+
+    /// The way a group came some time ago is still to be seen: a line of prints from somewhere to its home.
+    fn came(&mut self, band: &Band, s: &Senses) {
+        let kind = band.site.kind;
+        if !leaves(kind) || !s.solids.walks(band.site.at, 0.3) {
+            return;
+        }
+        let mut turn = self.luck.between(-PI, PI);
+        let mut p = band.site.at;
+        let mut age = self.luck.between(40.0, 120.0);
+        for _ in 0..OLD {
+            let next = p + ahead(turn) * STRIDE * 1.3;
+            let y = s.solids.ground(next, 0.8, 0.0);
+            if !s.solids.walks(next, 0.3) || y < -1.7 {
+                break;
+            }
+            self.tracks.push(News::Trod { kind, at: lift(next, y), yaw: yaw_of(p - next), hurt: false, age });
+            (p, turn, age) = (next, turn + self.luck.between(-0.35, 0.35), age + 9.0);
+        }
+    }
+
+    /// The dead leave their group, and the others leave the place alone for a while.
+    fn gather(&mut self) {
+        for band in &mut self.bands {
+            for k in (0..band.all.len()).rev() {
+                if band.all[k].doing == Doing::Dead {
+                    self.dead.push(band.all.remove(k));
+                    self.empty.push((band.site.id, SHY_OF));
+                }
+            }
+        }
+    }
+    /// Somebody drags it, carries it or drives it away; it is there now.
+    pub fn haul(&mut self, id: u32, at: Vec3, yaw: f32, hidden: bool) {
+        if let Some(b) = self.dead.iter_mut().find(|b| b.id == id) {
+            (b.body.at, b.body.yaw, b.body.velocity, b.body.ground) = (at, yaw, Vec3::ZERO, None);
+            (b.hauled, b.hidden) = (true, hidden);
+            b.body.pose = Pose::Limp;
+            b.body.keep();
+        }
+    }
+    pub fn take(&mut self, id: u32) {
+        self.dead.retain(|b| b.id != id);
     }
 
     /// In the dusk and at night, far off and only for a while.
@@ -539,6 +711,8 @@ impl Wild {
             w.1 > 0.0
         });
         let tick = self.tick as usize;
+        told.0.append(&mut self.tracks);
+        let mut fell = false;
         for (i, band) in self.bands.iter_mut().enumerate() {
             band.peace -= dt;
             band.road -= dt;
@@ -556,7 +730,9 @@ impl Wild {
                 }
                 let mother = band.all[0].body.here();
                 let b = &mut band.all[k];
+                let lure = s.hunt.lure(b.body.kind, b.body.here()).filter(|_| b.wary < UP && b.hurt.is_none());
                 let home = match b.body.kind {
+                    _ if lure.is_some() => (lure.unwrap_or_default(), 7.0),
                     // The young stay with the first of them.
                     Kind::Piglet => (mother, 3.0),
                     _ => (band.site.at, band.site.range),
@@ -566,8 +742,13 @@ impl Wild {
                 if b.body.kind == Kind::Otter {
                     swim(b, k, band.site.at, band.site.range, s, told, dt);
                 } else {
-                    b.act(s, home, rests(b.body.kind, s), dt);
+                    if lure.is_some() && b.doing == Doing::Idle {
+                        b.left = b.left.min(2.0);
+                    }
+                    b.act(s, home, rests(b.body.kind, s) && lure.is_none(), dt);
                 }
+                fell |= b.fade(s, told, dt);
+                b.tread_on(s, told);
                 if scared {
                     fright = Some(b.seen);
                 }
@@ -575,6 +756,13 @@ impl Wild {
             if let Some(from) = fright {
                 band.alarm(from, s);
             }
+        }
+        if fell {
+            self.gather();
+        }
+        for b in &mut self.dead {
+            b.body.keep();
+            b.act(s, (Vec2::ZERO, 0.0), false, dt);
         }
         if let Some(cat) = &mut self.panther {
             cat.body.keep();
@@ -661,6 +849,47 @@ impl Wild {
         }
         hit
     }
+    /// The player's shot stops at the first it hits. Game in season dies of it, at once or after a while. All others get away with a
+    /// fright; a bear is not even frightened. Says where, and whether it was legal.
+    pub fn hunted(&mut self, from: Vec3, to: Vec3, s: &Senses, told: &mut Told) -> Option<(Vec3, bool)> {
+        // The nearest ones are solid, and the shot ends at their skin.
+        let to = to + (to - from).normalize_or_zero() * 0.6;
+        let off = |b: &Beast| off_line(b.body.middle(), from, to) / (b.body.kind.girth().0 * b.body.size);
+        let near = |b: &Beast| b.body.at.distance_squared(from);
+        let b = self.all_mut().filter(|b| !b.down() && off(b) < 1.0).min_by(|a, b| near(a).total_cmp(&near(b)))?;
+        let (clean, away, push) = (off(b) < CLEAN, near(b).sqrt(), (to - from).normalize_or_zero() * 2.0);
+        let (id, at, open) = (b.id, b.body.at, s.hunt.open.contains(&b.body.kind));
+        // Whoever only defends themselves has not hunted it.
+        if open || !matches!(b.doing, Doing::Charge | Doing::Bluff) {
+            told.add(b.shot(false));
+        }
+        b.seen = flat(from);
+        let turns = brave(b.body.kind) && away < TURNS && s.hero.is_some_and(|h| h.on_foot && !h.busy && !h.weak);
+        if open && (clean || b.hurt.is_some()) {
+            b.die(push, told);
+        } else if open || b.body.kind == Kind::Bear {
+            if open {
+                b.hurt = Some(b.luck.between(WOUNDED.0, WOUNDED.1));
+            }
+            b.wary = 1.6;
+            told.sound(if b.body.kind == Kind::Bear { "huff" } else { "wild_snort" }, b.body.middle(), 0.9, 0.9);
+            if turns {
+                b.start(Doing::Charge, 4.0);
+            } else {
+                b.flee(flat(from), s);
+            }
+        } else {
+            b.fall(push, told);
+        }
+        // The others look up, even if they have heard nothing.
+        if let Some(band) = self.bands.iter_mut().find(|band| band.all.iter().any(|b| b.id == id)) {
+            for o in band.all.iter_mut().filter(|o| o.id != id && !o.down()) {
+                (o.wary, o.seen) = (o.wary.max(0.9), flat(from));
+            }
+        }
+        self.gather();
+        Some((at, open))
+    }
     pub fn blow(&mut self, at: Vec3, reach: f32, told: &mut Told) -> Option<Vec3> {
         let near = |b: &Beast| b.body.middle().distance(at) - b.body.kind.girth().0 * 0.5;
         let b = self.all_mut().filter(|b| !b.down() && near(b) < reach).min_by(|a, b| near(a).total_cmp(&near(b)))?;
@@ -699,7 +928,7 @@ impl Wild {
     /// What is solid: the big ones at hand, but nobody who runs at somebody, and nothing where somebody or something is already.
     pub fn bulk(&self, eye: Vec3, movers: &[Mover]) -> impl Iterator<Item = Obb> {
         let big = self.all().filter(move |b| {
-            let runs = matches!(b.doing, Doing::Charge | Doing::Stunned | Doing::Flee);
+            let runs = matches!(b.doing, Doing::Charge | Doing::Stunned | Doing::Dead | Doing::Flee);
             !runs && b.body.at.distance_squared(eye) < 34.0 * 34.0
         });
         let boxes = big.filter_map(move |b| {
