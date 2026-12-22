@@ -94,6 +94,8 @@ struct Game {
     app: App,
     me: Entity,
     attacks: usize,
+    /// Shots of the gunner in the helicopter.
+    rounds: usize,
     cuffed: usize,
     arrested: usize,
 }
@@ -106,6 +108,7 @@ impl Game {
         app.add_message::<Attack>().add_message::<Say>().add_message::<PlaySound>().add_message::<Notice>().add_message::<Alarm>();
         app.add_message::<Teleport>().add_message::<Setback>().add_message::<Restored>().add_message::<Crime>().add_message::<Fired>();
         app.add_message::<Died>().add_message::<Crash>().add_message::<GotIn>().add_message::<GotOut>().add_message::<Release>();
+        app.add_message::<Effect>().add_message::<Hurt>();
         app.insert_resource(Clock { hour: 12.0, ..Clock::default() }).init_resource::<Weather>().init_resource::<Pressed>();
         app.init_resource::<Held>().init_resource::<Prompt>().init_resource::<Blips>();
         app.insert_resource(View { eye: Vec3::new(0.0, 2.0, -97.0), forward: Vec3::Z });
@@ -118,7 +121,7 @@ impl Game {
         police.next_patrol = f64::INFINITY;
         let me = Game::put(&mut app, Role::Player, Vec3::new(0.0, 0.0, -94.0), 0.0);
         app.world_mut().entity_mut(me).insert(Player);
-        Game { app, me, attacks: 0, cuffed: 0, arrested: 0 }
+        Game { app, me, attacks: 0, rounds: 0, cuffed: 0, arrested: 0 }
     }
     fn put(app: &mut App, role: Role, at: Vec3, yaw: f32) -> Entity {
         let body = Body { at, yaw, velocity: Vec3::ZERO, half: Vec3::new(0.3, 0.9, 0.3) };
@@ -159,12 +162,33 @@ impl Game {
             self.app.update();
             let world = self.app.world_mut();
             self.attacks += world.resource_mut::<Messages<Attack>>().drain().count();
+            let shots: Vec<Fired> = world.resource_mut::<Messages<Fired>>().drain().collect();
+            self.rounds += shots.iter().filter(|s| world.get::<Helicopter>(s.by).is_some()).count();
             self.cuffed += world.resource_mut::<Messages<Cuffed>>().drain().count();
             self.arrested += world.resource_mut::<Messages<Arrested>>().drain().count();
         }
     }
     fn stars(&self) -> u8 {
         self.app.world().resource::<Wanted>().stars
+    }
+    fn police(&mut self) -> Mut<'_, Police> {
+        self.app.world_mut().resource_mut::<Police>()
+    }
+    /// The helicopters, and whether each is a wreck.
+    fn helis(&mut self) -> Vec<(Entity, Vec3, bool)> {
+        let world = self.app.world_mut();
+        world.query::<(Entity, &Body, &Helicopter)>().iter(world).map(|(e, b, h)| (e, b.at, h.wreck)).collect()
+    }
+    fn place(&mut self, who: Entity, at: Vec3) {
+        self.app.world_mut().get_mut::<Body>(who).unwrap().at = at;
+    }
+    fn make_car(&mut self, at: Vec3, yaw: f32, paint: u32) -> Entity {
+        let entity = self.app.world_mut().spawn_empty().id();
+        let (keeper, motion) = (Keeper::Player, Motion::Free);
+        self.send(MakeCar { entity, owner: "x", model: "mote_hatch".into(), paint, keeper, at, yaw, motion });
+        // It is there before anybody gets in.
+        self.run(0.1);
+        entity
     }
     fn count<T: Component>(&mut self) -> usize {
         self.app.world_mut().query::<&T>().iter(self.app.world()).count()
@@ -229,6 +253,27 @@ fn an_armed_suspect_is_shot_at_until_the_hands_go_up() {
 }
 
 #[test]
+fn nobody_offers_or_shouts_anything_right_after_the_hospital() {
+    let mut g = Game::new(vec![]);
+    g.officer(Vec3::new(0.0, 0.0, -82.0), std::f32::consts::PI);
+    g.send(SetStars { stars: 2 });
+    g.run(1.0);
+    let offered = |g: &mut Game| std::mem::take(&mut *g.app.world_mut().resource_mut::<Prompt>()).text.contains("GIVE UP");
+    assert!(offered(&mut g));
+    g.app.world_mut().entity_mut(g.me).insert(Dead { since: 0.0, by: None });
+    g.run(1.0);
+    offered(&mut g);
+    // Up again; the news of the hospital comes a frame later.
+    g.app.world_mut().entity_mut(g.me).remove::<Dead>();
+    g.app.world_mut().resource_mut::<Messages<Say>>().clear();
+    g.run(0.05);
+    g.send(Setback { arrested: false });
+    g.run(5.0);
+    assert!(!offered(&mut g));
+    assert_eq!((g.stars(), g.app.world().resource::<Messages<Say>>().len()), (0, 0));
+}
+
+#[test]
 fn killing_officers_for_ever_does_not_bring_officers_for_ever() {
     let mut g = Game::new(vec![]);
     g.send(SetStars { stars: 5 });
@@ -257,24 +302,11 @@ fn killing_officers_for_ever_does_not_bring_officers_for_ever() {
 }
 
 #[test]
-fn five_stars_bring_a_roadblock_and_a_helicopter_and_all_go_when_it_is_over() {
+fn five_stars_bring_a_roadblock_that_goes_when_it_is_over() {
     let mut g = Game::new(vec![]);
-    let car = g.app.world_mut().spawn_empty().id();
     let (at, yaw) = (Vec3::new(-85.0, 0.0, -98.0), std::f32::consts::FRAC_PI_2);
-    g.send(MakeCar {
-        entity: car,
-        owner: "x",
-        model: "mote_hatch".into(),
-        paint: 1,
-        keeper: Keeper::Player,
-        at,
-        yaw,
-        motion: Motion::Free,
-    });
-    g.send(GetIn { who: g.me, car, seat: 0, force: false });
     g.app.world_mut().insert_resource(View { eye: at, forward: Vec3::NEG_X });
-    g.run(0.1);
-    // Still sitting in the car: the first message may have come before the car.
+    let car = g.make_car(at, yaw, 1);
     g.send(GetIn { who: g.me, car, seat: 0, force: true });
     g.send(SetStars { stars: 5 });
     g.run(0.2);
@@ -283,7 +315,7 @@ fn five_stars_bring_a_roadblock_and_a_helicopter_and_all_go_when_it_is_over() {
     let look = Some(CarLook { model: "mote_hatch".into(), paint: 1 });
     police.level.identify(&Suspect { at, heading: Some(yaw), car: look }, now);
     g.run(1.0);
-    assert_eq!((g.count::<SpikeStrip>(), g.count::<Helicopter>()), (1, 1));
+    assert_eq!(g.count::<SpikeStrip>(), 1);
     assert_eq!(g.app.world().resource::<RedLanes>().0.len(), 2);
     // Over the spikes.
     let strip = g.app.world().resource::<Police>().block.as_ref().unwrap().plan.strip.at;
@@ -299,6 +331,98 @@ fn five_stars_bring_a_roadblock_and_a_helicopter_and_all_go_when_it_is_over() {
     assert_eq!((g.stars(), g.count::<SpikeStrip>(), g.count::<Helicopter>()), (0, 0, 0));
     assert_eq!((g.count::<Unit>(), g.count::<Cop>()), (0, 0));
     assert!(g.app.world().resource::<RedLanes>().0.is_empty());
+}
+
+/// A hunt without cars: whatever the police see, they see from above.
+fn hunted_from_above(walls: Vec<Obb>) -> Game {
+    let mut g = Game::new(walls);
+    g.police().next_try = f64::INFINITY;
+    g
+}
+
+#[test]
+fn a_helicopter_comes_at_three_stars_and_loses_whoever_changes_cars_under_a_roof() {
+    let roof = Obb::new(Vec3::new(0.0, 6.0, -50.0), Vec3::new(40.0, 0.5, 40.0), 0.0, 0.0, Kind::Solid);
+    let (street, under) = (Vec3::new(0.0, 0.0, -94.0), Vec3::new(0.0, 0.0, -50.0));
+    let mut g = hunted_from_above(vec![roof]);
+    let (red, blue) = (g.make_car(street, 0.0, 1), g.make_car(under, 0.0, 2));
+    g.send(GetIn { who: g.me, car: red, seat: 0, force: true });
+    g.send(SetStars { stars: 2 });
+    g.run(20.0);
+    assert_eq!(g.helis().len(), 0, "not at two stars");
+    g.send(SetStars { stars: 3 });
+    g.run(10.0);
+    assert_eq!(g.helis().len(), 0, "it takes time");
+    let mut seconds = 0.0;
+    while g.helis().is_empty() {
+        g.run(0.1);
+        seconds += 0.1;
+        assert!(seconds < 5.0);
+    }
+    assert!(g.helis()[0].1.distance(street) > 250.0, "never out of nothing over the player");
+    g.run(25.0);
+    assert!(g.police().from_above && g.police().level.identified(), "nobody else is there to see them");
+    g.place(red, under);
+    g.run(6.0);
+    assert!(!g.police().level.identified() && !g.app.world().resource::<Wanted>().seen, "not through the roof");
+    g.send(GetIn { who: g.me, car: blue, seat: 0, force: true });
+    g.run(0.1);
+    g.place(blue, street);
+    g.run(6.0);
+    assert!(!g.police().from_above && g.stars() == 3, "nobody looks for a blue one");
+    g.place(red, street);
+    g.send(GetIn { who: g.me, car: red, seat: 0, force: true });
+    g.run(10.0);
+    assert!(g.police().from_above, "but for the red one they do");
+    g.app.world_mut().insert_resource(crate::wants::Concealed { under_water: true, indoors: false });
+    g.run(1.0);
+    assert!(!g.police().from_above, "nor under water");
+    g.send(ClearStars);
+    g.app.world_mut().insert_resource(View { eye: street, forward: Vec3::NEG_Z });
+    g.run(60.0);
+    assert_eq!(g.helis().len(), 0, "home again");
+}
+
+#[test]
+fn the_gunner_waits_for_four_stars_and_a_lost_helicopter_is_replaced_only_once() {
+    let mut g = hunted_from_above(vec![]);
+    g.send(SetStars { stars: 3 });
+    g.run(50.0);
+    assert!(g.police().from_above);
+    assert_eq!(g.rounds, 0, "at three stars it only watches");
+    g.send(SetStars { stars: 4 });
+    g.run(4.0);
+    assert_eq!(g.rounds, 0, "a warning first");
+    g.run(12.0);
+    assert!((5..60).contains(&g.rounds), "{} rounds", g.rounds);
+    g.police().surrender = true;
+    g.run(0.1);
+    g.rounds = 0;
+    g.run(8.0);
+    assert_eq!(g.rounds, 0, "hands up");
+    g.police().surrender = false;
+    let here = Vec3::new(0.0, 0.0, -94.0);
+    let mut made = std::collections::HashSet::new();
+    for _ in 0..130 {
+        let helis = g.helis();
+        made.extend(helis.iter().map(|h| h.0));
+        assert!(helis.iter().filter(|h| !h.2).count() <= 1, "one at a time, also at five stars");
+        for (_, at, wreck) in helis {
+            assert!(!wreck || at.distance(here) > 8.0, "it fell on the player");
+            if !wreck {
+                let from = here + Vec3::Y * 1.4;
+                let by = g.me;
+                g.send(Fired { by, from, to: at + (at - from) * 0.5, hit: None });
+            }
+        }
+        g.run(2.0);
+        let now = g.app.world().resource::<Clock>().seconds;
+        let mut police = g.police();
+        police.level.at_least(5, here, now);
+        let suspect = police.mark.as_ref().unwrap().suspect();
+        police.level.identify(&suspect, now);
+    }
+    assert_eq!(made.len(), crate::heli::PER_HUNT as usize);
 }
 
 #[test]

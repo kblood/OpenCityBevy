@@ -334,7 +334,7 @@ fn walkers_find_jetties_beach_and_decks_and_cars_stay_dry() {
     let deck = f.ground(0.0, flat(on), on.y + 0.35, 0.0);
     assert!((deck - (SEA + 0.5)).abs() < 0.05, "{deck}");
     assert!((f.carries(Vec3::new(on.x, deck, on.z)).x - 2.0).abs() < 0.01);
-    let side = flat(b.place(Vec3::new(1.75, 0.5, -1.2)));
+    let side = flat(b.place(Vec3::new(1.75, 0.5, -2.4)));
     assert!(f.keep(side, 0.3, deck).distance(side) > 0.1, "the bulwark is solid");
 
     // A lifeless body floats, and neither the quay nor the boat lets it through.

@@ -1,7 +1,10 @@
 //! What core draws for the other systems, with its one material: the things in the street that can break, the garages, loose parts,
-//! the police helicopter and spike strips, and the rings of the missions.
+//! spike strips, and the rings of the missions.
 
-use super::solids::Hidden;
+use super::{
+    copter,
+    solids::{Asked, Hidden},
+};
 use crate::{
     citymesh,
     look::*,
@@ -15,12 +18,9 @@ use bevy::{
     mesh::MeshTag,
     prelude::*,
 };
-use oc_contract::{Body, Clock, Phase, Town};
+use oc_contract::{Body, Phase, Town};
 use oc_missions::wants::Rings;
-use oc_police::{
-    shapes,
-    wants::{Helicopter, SpikeStrip},
-};
+use oc_police::{shapes, wants::SpikeStrip};
 use oc_vehicles::wants::Debris;
 use std::collections::HashMap;
 
@@ -28,7 +28,7 @@ use std::collections::HashMap;
 #[derive(Component)]
 struct Thing(IVec2);
 
-fn dress(stage: &Stage, meshes: &mut Assets<Mesh>, (mesh, bounds): (Mesh, Aabb)) -> Drawn {
+pub fn dress(stage: &Stage, meshes: &mut Assets<Mesh>, (mesh, bounds): (Mesh, Aabb)) -> Drawn {
     (Mesh3d(meshes.add(mesh)), MeshMaterial3d(stage.retro.clone()), bounds, NoAutoAabb)
 }
 
@@ -87,30 +87,30 @@ fn break_things(hidden: Res<Hidden>, mut things: Query<(&Thing, &mut Patch)>) {
     }
 }
 
-/// The garages, their shutters, and what else the economy builds.
+/// The garages and their shutters, the hideouts, and what else is built of boxes.
 fn blocks(
     mut commands: Commands,
     stage: Res<Stage>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut asked: MessageReader<oc_economy::wants::Blocks>,
+    mut asked: Asked,
     mut built: Local<HashMap<String, Entity>>,
 ) {
-    for b in asked.read() {
-        if b.blocks.is_empty() {
-            if let Some(e) = built.remove(&b.key) {
+    for (key, blocks) in asked.read() {
+        if blocks.is_empty() {
+            if let Some(e) = built.remove(&key) {
                 commands.entity(e).try_despawn();
             }
             continue;
         }
         let mut out = Builder::default();
         let mut middle = Vec3::ZERO;
-        for block in &b.blocks {
+        for block in &blocks {
             let layer = if block.size.max_element() > 2.0 { Layer::Concrete } else { Layer::Plain };
             let paint = Paint::new(block.colour, layer);
             out.cuboid(block.centre, block.size / 2.0, Mat3::from_rotation_y(block.yaw), 0x3f, paint, paint);
-            middle += block.centre / b.blocks.len() as f32;
+            middle += block.centre / blocks.len() as f32;
         }
-        let entity = *built.entry(b.key.clone()).or_insert_with(|| commands.spawn((Transform::IDENTITY, Visibility::Hidden)).id());
+        let entity = *built.entry(key).or_insert_with(|| commands.spawn((Transform::IDENTITY, Visibility::Hidden)).id());
         let patch = Patch { centre: Vec2::new(middle.x, middle.z), detail: false, gone: false };
         commands.entity(entity).insert((dress(&stage, &mut meshes, out.finish()), MeshTag::new(0), patch));
     }
@@ -144,41 +144,17 @@ fn boxes(blocks: &[shapes::Block]) -> (Mesh, Aabb) {
     out.finish()
 }
 
-/// The turning parts of a helicopter: the big rotor, or the small one at the tail.
-#[derive(Component)]
-struct Rotor {
-    tail: bool,
-}
-
-/// Police things that only have a `Body`.
+/// Police things that lie in the road.
 fn police(
     mut commands: Commands,
     stage: Res<Stage>,
-    clock: Res<Clock>,
     mut meshes: ResMut<Assets<Mesh>>,
-    new: Query<(Entity, &Body, Option<&SpikeStrip>), Or<(Added<Helicopter>, Added<SpikeStrip>)>>,
-    mut moving: Query<(&Body, &mut Transform), (With<Helicopter>, Without<Rotor>)>,
-    mut rotors: Query<(&Rotor, &mut Transform), Without<Helicopter>>,
+    new: Query<(Entity, &Body, &SpikeStrip), Added<SpikeStrip>>,
 ) {
-    let place = |b: &Body| Transform::from_translation(b.at).with_rotation(Quat::from_rotation_y(b.yaw));
-    let tag = || MeshTag::new(TAG_TINT | 0xff_ffff);
     for (e, body, strip) in &new {
-        let hull = dress(&stage, &mut meshes, boxes(strip.map_or(&shapes::HELICOPTER[..], |s| &s.shape)));
-        commands.entity(e).try_insert((hull, tag(), place(body), Visibility::Visible));
-        if strip.is_some() {
-            continue;
-        }
-        for (tail, at, blocks) in [(false, shapes::ROTOR_AT, &shapes::ROTOR[..]), (true, shapes::TAIL_AT, &shapes::TAIL[..])] {
-            let drawn = dress(&stage, &mut meshes, boxes(blocks));
-            commands.spawn((drawn, tag(), Transform::from_translation(at), Visibility::Inherited, Rotor { tail }, ChildOf(e)));
-        }
-    }
-    for (body, mut at) in &mut moving {
-        at.set_if_neq(place(body));
-    }
-    let turn = Helicopter::rotor(clock.seconds);
-    for (rotor, mut at) in &mut rotors {
-        at.rotation = if rotor.tail { Quat::from_rotation_x(turn) } else { Quat::from_rotation_y(turn) };
+        let place = Transform::from_translation(body.at).with_rotation(Quat::from_rotation_y(body.yaw));
+        let drawn = dress(&stage, &mut meshes, boxes(&strip.shape));
+        commands.entity(e).try_insert((drawn, MeshTag::new(TAG_TINT | 0xff_ffff), place, Visibility::Visible));
     }
 }
 
@@ -246,6 +222,7 @@ impl Plugin for ShapesPlugin {
                 blocks,
                 debris,
                 police,
+                (copter::pad, copter::draw),
                 rings.run_if(resource_exists::<Rings>),
             )
                 .in_set(Phase::Show)

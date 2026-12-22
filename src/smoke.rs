@@ -142,7 +142,12 @@ enum Do {
         yaw: f32,
         pitch: f32,
     },
-    /// The same, behind and beside a car.
+    /// Hangs a police helicopter without a crew here, only for its picture.
+    Copter {
+        at: Vec3,
+        yaw: f32,
+    },
+    /// A camera position behind and beside a car.
     Beside(usize),
     Tap(KeyCode),
     /// One of the [`HOURS`], in clear weather.
@@ -230,6 +235,29 @@ fn route() -> Vec<Do> {
         Beside(5),
         Wait(0.5),
         Shot("25-car-5-360"),
+        Beside(6),
+        Wait(0.5),
+        Shot("27-bike-360"),
+        GetIn(6),
+        Wait(0.6),
+        Shot("28-on-the-bike-360"),
+        Drive { through: vec![v(262.0, 254.2), v(290.0, 254.2)], speed: 13.0 },
+        Shot("29-riding-360"),
+        Drive { through: vec![v(312.0, 254.2)], speed: 13.0 },
+        Brake(7.0),
+        GetOut,
+        Wait(0.4),
+        Shot("30-off-the-bike-360"),
+        Copter { at: Vec3::new(251.0, 6.5, 258.0), yaw: 0.9 },
+        stand(238.0, 260.6, 95.0, -0.12),
+        Wait(0.5),
+        Shot("31-helicopter-360"),
+        stand(228.0, 118.0, 0.0, -0.1),
+        Wait(1.0),
+        Shot("32-police-station-360"),
+        stand(157.0, 62.5, 90.0, -0.03),
+        Wait(3.0),
+        Shot("33-hideout-360"),
         stand(238.0, 260.6, 90.0, 0.02),
         Weather("rain"),
         Wait(2.0),
@@ -246,6 +274,10 @@ fn route() -> Vec<Do> {
         Shot("18-night-downtown-180"),
         Picture(1),
         Shot("19-night-downtown-270"),
+        Picture(2),
+        stand(157.0, 62.5, 90.0, -0.03),
+        Wait(3.0),
+        Shot("34-hideout-night-360"),
         Picture(0),
         GetIn(0),
         Drive { through: vec![v(262.0, 254.2), v(285.0, 254.2)], speed: 12.0 },
@@ -323,7 +355,7 @@ struct Hands {
     turn: f32,
 }
 
-fn logical(key: KeyCode) -> Key {
+pub(crate) fn logical(key: KeyCode) -> Key {
     match key {
         KeyCode::Space => Key::Space,
         KeyCode::Escape => Key::Escape,
@@ -395,7 +427,7 @@ fn hands(
         return;
     }
     if smoke.cars.is_empty() {
-        smoke.cars = game.vehicles.iter().take(6).map(|v| v.entity).collect();
+        smoke.cars = game.vehicles.iter().take(8).map(|v| v.entity).collect();
     }
     // The first frames after loading compile pipelines and upload meshes.
     smoke.settled += 1;
@@ -611,6 +643,13 @@ fn hands(
             game.eye.pitch = *pitch;
             done = true;
         }
+        Do::Copter { at, yaw } => {
+            if first {
+                let body = oc_contract::Body { at: *at, yaw: *yaw, ..default() };
+                commands.spawn((body, oc_police::wants::Helicopter { roll: 0.12, turns: true, ..default() }));
+            }
+            done = t > 0.3;
+        }
         Do::Beside(i) => {
             done = true;
             let Some(v) = game.vehicles.iter().find(|v| smoke.cars.get(*i) == Some(&v.entity)) else {
@@ -709,7 +748,7 @@ fn hands(
 }
 
 /// Writes a captured picture and returns how many different colours it has.
-fn save(image: &Image, path: &Path) -> Result<usize, String> {
+pub(crate) fn save(image: &Image, path: &Path) -> Result<usize, String> {
     let data = image.data.as_ref().ok_or("the picture is empty")?;
     let size = image.size();
     let file = std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;

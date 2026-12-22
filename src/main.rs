@@ -1,7 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 //! OpenCityBevy. Without arguments it opens a window; `--smoke [--out <dir>] [--size <w>x<h>] [--limit <seconds>]` plays a fixed
 //! route with no window at all. `--headless --seconds <n> [--seed <n>] [--bot] [--fps <n>] [--threads <n>] [--limit <seconds>]
-//! [--out <file>]` plays without drawing and prints a JSON summary. `--bot` lets the wandering bot play, also in a window.
+//! [--out <file>]` plays without drawing and prints a JSON summary. `--play <script> [--draw] [--out <dir>]` plays a written script.
+//! `--bot` lets the wandering bot play, also in a window.
 
 use bevy::{
     app::ScheduleRunnerPlugin,
@@ -9,7 +10,7 @@ use bevy::{
     window::{ExitCondition, PresentMode, WindowResolution},
     winit::WinitPlugin,
 };
-use opencity_bevy::{bot, game, headless, smoke, stage, start, window_check};
+use opencity_bevy::{bot, game, headless, play, smoke, stage, start, window_check};
 use std::{path::PathBuf, process::ExitCode, time::Duration};
 
 fn main() -> ExitCode {
@@ -17,7 +18,9 @@ fn main() -> ExitCode {
     let value = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1));
     let flag = |name: &str| args.iter().any(|a| a == name);
     let number = |name: &str, otherwise: f32| value(name).and_then(|s| s.parse().ok()).unwrap_or(otherwise);
-    let (bare, offscreen) = (flag("--headless"), flag("--smoke"));
+    let script = value("--play").map(PathBuf::from);
+    let (bare, offscreen) =
+        (flag("--headless") || script.is_some() && !flag("--draw"), flag("--smoke") || script.is_some() && flag("--draw"));
     let out = |name: &str| value("--out").map_or_else(|| PathBuf::from(name), PathBuf::from);
     let mut hidden = None;
     if flag("--window-check") {
@@ -77,7 +80,10 @@ fn main() -> ExitCode {
             app.add_plugins(smoke::PacePlugin);
         }
     }
-    if bare {
+    if let Some(script) = script {
+        let (dir, limit) = (out("test-results/play"), number("--limit", 600.0));
+        app.add_plugins(play::PlayPlugin { script, dir, limit, haste: number("--haste", 1.0) });
+    } else if bare {
         let seconds = number("--seconds", 60.0);
         app.add_plugins(headless::HeadlessPlugin {
             seconds,
@@ -86,8 +92,7 @@ fn main() -> ExitCode {
             limit: number("--limit", 60.0 + seconds * 2.0),
             out: value("--out").map(PathBuf::from),
         });
-    }
-    if offscreen {
+    } else if offscreen {
         let dir = out("test-results/smoke");
         let limit = value("--limit").and_then(|s| s.parse().ok()).unwrap_or(300.0);
         app.add_plugins(smoke::SmokePlugin { dir, limit });

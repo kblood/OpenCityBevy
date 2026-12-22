@@ -4,10 +4,10 @@ use crate::{
     acts::Doing,
     figure::{Figure, Now, Seat},
     limp::Bumper,
-    looks::{Kind, Looks},
+    looks::{Hat, HatShape, Kind, Looks},
     props::{Prop, prop},
     sculpt::Batch,
-    wants::{FigureMesh, Lies, Loose, Muzzle, Rides, Stance, Wields},
+    wants::{Afloat, CarAim, Colours, FigureMesh, Lies, Loose, Muzzle, Rides, Stance, Wields},
 };
 use bevy::{
     asset::RenderAssetUsages,
@@ -119,12 +119,16 @@ fn mesh_of(mut b: Batch) -> Mesh {
 }
 
 /// A body for everybody new, and new clothes when the seed changes.
-fn dress(mut commands: Commands, mut people: Query<(Entity, Ref<Person>, Option<&mut Drawn>)>) {
-    for (entity, person, drawn) in &mut people {
-        if !person.is_changed() && drawn.is_some() {
+fn dress(mut commands: Commands, mut people: Query<(Entity, Ref<Person>, Option<Ref<Colours>>, Option<&mut Drawn>)>) {
+    for (entity, person, colours, drawn) in &mut people {
+        if !person.is_changed() && !colours.as_ref().is_some_and(|c| c.is_changed()) && drawn.is_some() {
             continue;
         }
-        let looks = Looks::new(kind(person.role), person.seed);
+        let mut looks = Looks::new(kind(person.role), person.seed);
+        if let Some(c) = colours {
+            (looks.cloth, looks.leg_cloth) = (c.top, c.legs);
+            looks.hat = c.hat.map(|colour| Hat { shape: HatShape::Cap, colour, band: colour });
+        }
         match drawn {
             Some(mut drawn) if drawn.figure.looks != looks => drawn.figure.dress(looks),
             Some(_) => {}
@@ -167,12 +171,13 @@ type PersonRow = (
     &'static Act,
     &'static mut Drawn,
     Option<&'static Seated>,
-    Option<&'static Rides>,
+    (Option<&'static Rides>, Option<&'static CarAim>, Option<&'static Afloat>),
     Option<&'static Wields>,
     Option<&'static Stance>,
     Option<&'static mut Lies>,
     Option<&'static mut Muzzle>,
     Has<Player>,
+    Option<&'static Transform>,
 );
 
 #[derive(SystemParam)]
@@ -212,7 +217,7 @@ fn show(
     let mut bumpers: Option<Vec<Bumper>> = None;
     let mut near_cars: Vec<Bumper> = Vec::new();
 
-    for (entity, body, act, mut drawn, seated, rides, wields, stance, lies, muzzle, player) in &mut people {
+    for (entity, body, act, mut drawn, seated, (rides, aim, afloat), wields, stance, lies, muzzle, player, placed) in &mut people {
         let Drawn { figure, owed, seed, target } = &mut *drawn;
         let limp = *act == Act::Limp && seated.is_none();
         let at = figure.limp.as_ref().map_or(body.at, |l| l.middle());
@@ -235,14 +240,15 @@ fn show(
         }
         if (*frame).wrapping_add(*seed).is_multiple_of(every) {
             let car = seated.and_then(|s| cars.get(s.car).ok().map(|c| (s, c)));
-            let turn = Quat::from_rotation_y(body.yaw);
+            // Core places the transform where the body is by now, a part of a step after `Body`; there the cars are drawn too.
+            let (stands, turn) = placed.map_or((body.at, Quat::from_rotation_y(body.yaw)), |t| (t.translation, t.rotation));
             let seat = match (rides, car) {
                 (Some(r), _) if seated.is_some() => {
-                    Some(Seat { hips: r.seat, turn: r.turn, hands: Some(r.hands), feet: r.feet, lean: r.torso_lean })
+                    Some(Seat { perch: r.pose, hips: r.seat, turn: r.turn, hands: Some(r.hands), feet: r.feet, lean: r.torso_lean })
                 }
                 // Core puts `Body.at` of a seated person at the hips.
-                (_, Some((s, (_, pedals)))) => Some(Seat::car(body.at, turn, (s.seat == 0).then(|| pedals.map_or(0.0, |p| p.steer)))),
-                _ if *act == Act::Sit => Some(Seat::bench(body.at, body.yaw, figure.frame.size)),
+                (_, Some((s, (_, pedals)))) => Some(Seat::car(stands, turn, (s.seat == 0).then(|| pedals.map_or(0.0, |p| p.steer)))),
+                _ if *act == Act::Sit => Some(Seat::bench(stands, body.yaw, figure.frame.size)),
                 _ => None,
             };
             near_cars.clear();
@@ -257,7 +263,7 @@ fn show(
             let target = blow.then(|| whom(entity, body, *target, clock.seconds, &feet)).flatten();
             let own = held.as_ref().filter(|_| player).map_or("", |h| h.weapon.as_str());
             let now = Now {
-                at: body.at,
+                at: stands,
                 yaw: body.yaw,
                 velocity: body.velocity,
                 doing: doing(*act),
@@ -265,6 +271,8 @@ fn show(
                 crouch: stance.map_or(player && pressed.as_ref().is_some_and(|p| p.is(Action::Crouch)), |s| s.crouch),
                 lean: stance.map_or(0.0, |s| s.lean),
                 seat,
+                gun: aim.filter(|_| seated.is_some()).map(|a| (a.from + stands - body.at, a.way)),
+                water: afloat.filter(|_| seated.is_none()).copied(),
                 target,
                 dt: std::mem::take(owed),
                 solids: &town.solids,

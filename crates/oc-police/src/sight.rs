@@ -1,7 +1,9 @@
 //! The police's eyes and ears: a cone ahead, a range that shrinks at night, and a moment to be sure.
 
 use crate::{wrap, yaw_of};
-use glam::Vec2;
+use glam::{IVec2, Vec2, Vec3};
+use oc_city::export::Tree;
+use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Eye {
@@ -13,12 +15,14 @@ pub enum Eye {
 
 const DAY: f32 = 60.0;
 const NIGHT: f32 = 35.0;
-const AIR: f32 = 140.0;
+/// From above, by day and at night.
+const AIR: (f32, f32) = (140.0, 70.0);
 /// Within this they notice all round.
 const AWARE: f32 = 8.0;
 /// Seconds of clear view to be sure, close by and at the edge of the range.
 const BUILD: (f32, f32) = (0.5, 1.5);
-const FADE: f32 = 0.7;
+/// The crew of a helicopter keeps in mind for longer where somebody went under a roof.
+const FADE: (f32, f32) = (0.7, 0.25);
 /// A recognition holds while the sighting is above this.
 const KEEP: f32 = 0.3;
 /// A long look from close by is enough even when nothing fits.
@@ -27,10 +31,10 @@ const CLOSE_LOOK: (f32, f32) = (2.2, 9.0);
 const ALERT: f64 = 2.5;
 
 impl Eye {
-    /// `dark` from 0 (day) to 1 (night), `fog` from 0 to 1.
-    pub fn range(self, dark: f32, fog: f32) -> f32 {
-        let clear = if self == Eye::Air { AIR } else { DAY + (NIGHT - DAY) * dark.clamp(0.0, 1.0) };
-        clear * (1.0 - 0.5 * fog.clamp(0.0, 1.0))
+    /// `dark` from 0 (day) to 1 (night), `fog` and `rain` from 0 to 1. Rain only bothers those above.
+    pub fn range(self, dark: f32, fog: f32, rain: f32) -> f32 {
+        let ((day, night), rain) = if self == Eye::Air { (AIR, rain.clamp(0.0, 1.0)) } else { ((DAY, NIGHT), 0.0) };
+        (day + (night - day) * dark.clamp(0.0, 1.0)) * (1.0 - 0.5 * fog.clamp(0.0, 1.0)) * (1.0 - 0.3 * rain)
     }
     fn half_angle(self) -> f32 {
         match self {
@@ -97,7 +101,8 @@ impl Sighting {
                 self.knows = true;
             }
         } else {
-            self.sure = (self.sure - FADE * dt).max(0.0);
+            let fade = if self.eye == Eye::Air { FADE.1 } else { FADE.0 };
+            self.sure = (self.sure - fade * dt).max(0.0);
             self.close = (self.close - 2.0 * dt).max(0.0);
         }
         self.knows &= self.sure >= KEEP;
@@ -117,6 +122,46 @@ pub fn glance(yaw: f32, now: f64, id: u32) -> f32 {
     wrap(yaw + ((now * 0.9) as f32 + id as f32).sin() * 0.9)
 }
 
+/// The crowns of the city's trees. They hide people from above; from the street one looks in under them.
+#[derive(Clone, Debug, Default)]
+pub struct Crowns(HashMap<IVec2, Vec<(Vec3, Vec3)>>);
+const CELL: f32 = 16.0;
+/// No tree is higher.
+const CROWN_TOP: f32 = 14.0;
+impl Crowns {
+    pub fn new<'a>(trees: impl IntoIterator<Item = &'a Tree>) -> Crowns {
+        let mut cells: HashMap<IVec2, Vec<(Vec3, Vec3)>> = HashMap::new();
+        for t in trees {
+            // The sizes the trees are drawn with: a round crown, or a slim cone.
+            let high = 4.5 * t.scale;
+            let (middle, wide, half) = if t.species == 1 { (0.55, 0.13, 0.36) } else { (0.66, 0.31, 0.32) };
+            let crown = (Vec3::new(t.x, middle * high, t.z), Vec3::new(wide, half, wide) * high);
+            cells.entry((Vec2::new(t.x, t.z) / CELL).floor().as_ivec2()).or_default().push(crown);
+        }
+        Crowns(cells)
+    }
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+    /// Whether no crown is between somebody up at `eye` and somebody at `p`.
+    pub fn clear(&self, eye: Vec3, p: Vec3) -> bool {
+        // Only the last bit of the way is among the trees.
+        let share = if eye.y > CROWN_TOP { ((CROWN_TOP - p.y) / (eye.y - p.y).max(0.1)).clamp(0.0, 1.0) } else { 1.0 };
+        let top = p + (eye - p) * share;
+        let (a, b) = (Vec2::new(p.x, p.z), Vec2::new(top.x, top.z));
+        let from = ((a.min(b) - 4.0) / CELL).floor().as_ivec2();
+        let to = ((a.max(b) + 4.0) / CELL).floor().as_ivec2();
+        (from.x..=to.x).flat_map(|x| (from.y..=to.y).map(move |y| IVec2::new(x, y))).filter_map(|c| self.0.get(&c)).flatten().all(
+            |(middle, half)| {
+                // As if the crown were a ball of radius 1.
+                let (q, way) = ((p - middle) / half, (top - p) / half);
+                let t = (-q.dot(way) / way.length_squared().max(1e-6)).clamp(0.0, 1.0);
+                (q + way * t).length() > 0.9
+            },
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -124,12 +169,12 @@ mod tests {
     #[test]
     fn eyes_have_a_cone_a_range_and_need_a_moment() {
         let (me, yaw) = (Vec2::ZERO, 0.0);
-        let range = Eye::Foot.range(0.0, 0.0);
+        let range = Eye::Foot.range(0.0, 0.0, 0.0);
         assert!(Eye::Foot.field(me, yaw, Vec2::new(0.0, 50.0), range, false));
         assert!(!Eye::Foot.field(me, yaw, Vec2::new(0.0, -50.0), range, false), "not behind the back");
         assert!(Eye::Foot.field(me, yaw, Vec2::new(0.0, -50.0), range, true), "turned round by a noise");
         assert!(Eye::Foot.field(me, yaw, Vec2::new(0.0, -5.0), range, false), "close by");
-        assert!(!Eye::Foot.field(me, yaw, Vec2::new(0.0, 50.0), Eye::Foot.range(dark(0.0), 0.0), false), "too far at night");
+        assert!(!Eye::Foot.field(me, yaw, Vec2::new(0.0, 50.0), Eye::Foot.range(dark(0.0), 0.0, 0.0), false), "too far at night");
         assert_eq!((dark(12.0), dark(23.5)), (0.0, 1.0));
 
         let mut s = Sighting::new(Eye::Foot);
@@ -148,5 +193,25 @@ mod tests {
         assert!(!s.knows);
         s.step(0.1, 30.0, range, true, Hint { shooting: true, ..Hint::default() });
         assert!(s.knows);
+    }
+
+    #[test]
+    fn from_above_night_rain_fog_and_crowns_hide_people() {
+        let far = |dark, fog, rain| Eye::Air.range(dark, fog, rain);
+        assert!(far(0.0, 0.0, 0.0) > 130.0 && far(1.0, 0.0, 0.0) < 80.0);
+        assert!(far(1.0, 0.8, 0.8) < 46.0, "not even straight down");
+        assert_eq!(Eye::Foot.range(0.0, 0.0, 1.0), Eye::Foot.range(0.0, 0.0, 0.0));
+        let tree = |species| Tree { x: 10.0, z: -3.0, scale: 1.6, yaw: 0.0, species, crown: 0 };
+        let (eye, under) = (Vec3::new(24.0, 46.0, 0.0), Vec3::new(10.3, 1.2, -3.0));
+        let round = Crowns::new(&[tree(0)]);
+        assert!(!round.clear(eye, under) && round.clear(eye, under + Vec3::X * 5.0));
+        assert!(Crowns::new(&[tree(1)]).clear(eye, under + Vec3::X * 2.0), "a slim one hides less");
+        // Three seconds out of view, not less, and the crew has lost them.
+        let mut s = Sighting::new(Eye::Air);
+        s.witness();
+        (0..20).for_each(|_| s.step(0.1, 50.0, 140.0, false, Hint::default()));
+        assert!(s.knows);
+        (0..15).for_each(|_| s.step(0.1, 50.0, 140.0, false, Hint::default()));
+        assert!(!s.knows);
     }
 }

@@ -13,19 +13,18 @@ pub const REINFORCE: f64 = 10.0;
 const RING: (f32, f32) = (40.0, 190.0);
 const BEST: f32 = 96.0;
 
-/// Cars at work at the same time.
+/// Cars at work at the same time. At five stars the army comes as well, so the police send no more than at four.
 pub fn units(stars: u8) -> u32 {
     [0, 1, 2, 4, 5, 5][stars.min(5) as usize]
 }
 /// Cars that may come later for lost ones, in the whole incident.
 pub fn reserves(stars: u8) -> u32 {
-    [0, 1, 2, 3, 4, 5][stars.min(5) as usize]
+    [0, 1, 2, 3, 4, 4][stars.min(5) as usize]
 }
 pub fn crew(stars: u8) -> u8 {
     match stars {
         0..=3 => 2,
-        4 => 3,
-        _ => 4,
+        _ => 3,
     }
 }
 
@@ -65,6 +64,15 @@ impl Dispatcher {
     pub fn cars_sent(&self) -> u32 {
         self.sent
     }
+}
+
+/// How far from the army's fight the police stand.
+const CORDON: f32 = 14.0;
+
+/// Where soldiers fight the police stay out: the place to wait instead of `to`, on the side where `at` is. `fronts` are circles.
+pub fn hold_back(fronts: &[(Vec2, f32)], at: Vec2, to: Vec2) -> Option<Vec2> {
+    let (middle, radius) = fronts.iter().find(|(c, r)| c.distance(to) < *r)?;
+    Some(*middle + (at - *middle).normalize_or(Vec2::Y) * (radius + CORDON))
 }
 
 /// Whether the camera could see something appear at `p`.
@@ -142,5 +150,14 @@ mod tests {
             .unwrap();
             assert!(p.distance(flat(eye)) >= 40.0 && hidden(p, 0.0));
         }
+    }
+
+    #[test]
+    fn the_police_wait_outside_where_soldiers_fight() {
+        let fronts = [(Vec2::new(100.0, 0.0), 40.0)];
+        let wait = hold_back(&fronts, Vec2::new(-50.0, 0.0), Vec2::new(110.0, 5.0)).unwrap();
+        assert!((wait - Vec2::new(46.0, 0.0)).length() < 0.1, "{wait}");
+        assert_eq!(hold_back(&fronts, Vec2::ZERO, Vec2::new(30.0, 0.0)), None);
+        assert_eq!((units(5), crew(5), reserves(5)), (units(4), crew(4), reserves(4)), "the army comes instead of more police");
     }
 }

@@ -26,6 +26,10 @@ pub const CAR: u8 = 6;
 pub const BLOB: u8 = 7;
 pub const WATER: u8 = 8;
 pub const LIT_COOL: u8 = 9;
+/// Like a car, but only every other pixel is there: panes of aircraft.
+pub const PANE: u8 = 10;
+/// Its normals point away from the middle, and the shader keeps it a pixel wide far away.
+pub const TRUNK: u8 = 11;
 /// 16 + phase (0..8) * 6 + axis * 3 + lamp (0 red, 1 amber, 2 green).
 pub const SIGNAL: u8 = 16;
 
@@ -85,7 +89,14 @@ pub struct Retro {
     #[texture(3)]
     #[sampler(4)]
     pub baked: Handle<Image>,
+    /// Four broken street lamps, two in each vector.
+    #[uniform(5)]
+    pub dark: [Vec4; 2],
+    /// The nearest lamps that are not part of the baked light: where the bulb is, and how far it reaches. 0 ends the list.
+    #[uniform(6)]
+    pub bulbs: [Vec4; BULBS],
 }
+pub const BULBS: usize = 8;
 
 const NORMAL_LAYER: MeshVertexAttribute = MeshVertexAttribute::new("NormalLayer", 7_304_188_201, VertexFormat::Snorm8x4);
 const COLOUR_CODE: MeshVertexAttribute = MeshVertexAttribute::new("ColourCode", 7_304_188_202, VertexFormat::Unorm8x4);
@@ -477,6 +488,20 @@ impl Builder {
                     [Vec2::new(u0, 0.0), Vec2::new(u1, 0.0), Vec2::new((u0 + u1) / 2.0, -v)],
                     paint,
                 );
+            }
+        }
+    }
+
+    /// A round upright trunk, open at both ends, that the shader keeps a pixel wide.
+    pub fn trunk(&mut self, foot: Vec3, r0: f32, r1: f32, height: f32, sides: usize, paint: Paint) {
+        let paint = paint.code(TRUNK);
+        for i in 0..=sides {
+            let a = i as f32 / sides as f32 * std::f32::consts::TAU;
+            let (n, u) = (Vec3::new(a.sin(), 0.0, a.cos()), i as f32 * 0.09);
+            let low = self.vertex(foot + n * r0, n, Vec2::new(u, 0.0), paint);
+            self.vertex(foot + n * r1 + Vec3::Y * height, n, Vec2::new(u, -height / TILE), paint);
+            if i < sides {
+                self.indices.extend([low, low + 2, low + 3, low, low + 3, low + 1]);
             }
         }
     }
