@@ -362,7 +362,9 @@ impl Play {
         }
         if self.line.is_empty() || self.line_to.distance(to) > 3.0 {
             self.line_to = to;
-            self.line = self.map.as_ref().filter(|_| p.distance(to) > 25.0).and_then(|m| m.walk(p, to)).unwrap_or_else(|| vec![to]);
+            // Out in the open country the nearest pavement may be farther off than the goal itself.
+            let by_pavement = |m: &&Map| p.distance(to) > 25.0 && m.pavement(p).is_some_and(|near| near.0.distance(p) < p.distance(to));
+            self.line = self.map.as_ref().filter(by_pavement).and_then(|m| m.walk(p, to)).unwrap_or_else(|| vec![to]);
         }
         while self.line.len() > 1 && p.distance(self.line[0]) < 1.6 {
             self.line.remove(0);
