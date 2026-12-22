@@ -199,6 +199,52 @@ fn five_stars_bring_trucks_late_and_the_soldiers_warn_before_they_shoot() {
 }
 
 #[test]
+fn soldiers_step_aside_for_a_clear_shot_past_somebody_who_cowers_in_the_street() {
+    let mut g = Game::new(STREET, 5);
+    g.wanted(5, true);
+    // One is left of each of two trucks, so nobody goes round. They stand side by side in the open.
+    let mut left: Vec<(Entity, u32)> = vec![];
+    while g.attacks == 0 || left.len() < 2 {
+        g.run(0.25);
+        let world = g.app.world_mut();
+        left.clear();
+        for (who, t) in world.query_filtered::<(Entity, &Trooper), Without<Seated>>().iter(world) {
+            if left.len() < 2 && t.post.is_none() && left.iter().all(|l| l.1 != t.team) {
+                left.push((who, t.team));
+            }
+        }
+        assert!(g.app.world().resource::<Clock>().seconds < 120.0, "{left:?}");
+    }
+    for who in g.all::<Trooper>().into_iter().filter(|w| left.iter().all(|l| l.0 != *w)) {
+        g.kill(who);
+    }
+    let now = g.app.world().resource::<Clock>().seconds;
+    for ((who, _), x) in left.iter().zip([0.0, 3.0]) {
+        let mut e = g.app.world_mut().entity_mut(*who);
+        e.get_mut::<Body>().unwrap().at = STREET + Vec3::new(x, 0.0, -30.0);
+        let mut t = e.get_mut::<Trooper>().unwrap();
+        (t.cover, t.cover_at) = (None, now);
+    }
+    let cowers = STREET + Vec3::new(1.0, 0.0, -18.0);
+    let body = Body { at: cowers, yaw: 0.0, velocity: Vec3::ZERO, half: Vec3::new(0.3, 0.9, 0.3) };
+    g.app.world_mut().spawn((body, Person { role: Role::Civilian, seed: 2 }, Walk::default(), Act::Cower, Owner("people")));
+    g.app.update();
+    g.take::<Attack>();
+    let place = |g: &Game, e: Entity| flat(g.app.world().get::<Body>(e).unwrap().at);
+    let mut fired = HashSet::new();
+    for _ in 0..10 * 20 {
+        g.app.update();
+        for a in g.take::<Attack>().iter().filter(|a| left.iter().any(|l| l.0 == a.who)) {
+            let (from, to) = (place(&g, a.who), flat(STREET));
+            assert!(guns::clear_of(from, to, [flat(cowers)].into_iter(), 0.5, guns::scatter(from.distance(to))), "from {from}");
+            fired.insert(a.who);
+        }
+    }
+    let [a, b] = [0, 1].map(|i| place(&g, left[i].0));
+    assert!(fired.len() == 2 && a.distance(b) > 1.4, "{} fired, at {a} and {b}", fired.len());
+}
+
+#[test]
 fn a_truck_pushes_its_way_through_a_jam_and_never_drives_through_metal() {
     let mut g = Game::new(STREET, 5);
     g.wanted(5, true);
@@ -298,6 +344,14 @@ fn a_long_fight_never_brings_more_than_the_total_and_leaves_nothing_behind() {
     assert_eq!((g.all::<Ride>().len(), g.all::<Trooper>().len(), g.all::<Gunship>().len()), (0, 0, 0));
     assert!(g.blocks["army/shutter/block"] == 0 && g.app.world().resource::<ClosedLanes>().0.is_empty());
     assert!(g.app.world().resource::<wants::ArmyFront>().0.is_empty());
+}
+
+#[test]
+fn nobody_blocks_a_road_against_a_swimmer() {
+    let mut g = Game::new(STREET.with_y(crate::SEA - 0.9), 5);
+    g.wanted(5, true);
+    g.run(110.0);
+    assert!(!g.all::<Ride>().is_empty() && g.blocks.get("army/shutter/block").is_none_or(|n| *n == 0));
 }
 
 #[test]

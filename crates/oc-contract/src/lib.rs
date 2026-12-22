@@ -305,6 +305,23 @@ pub enum Act {
     Limp,
 }
 
+/// What somebody passes the time with, on a person beside their [`Act`]. Anyone adds it, and takes it away again. It shows while
+/// the act is `Move`, `Talk` or `CallPhone`, a `Meal` while it is `Sit`; any other act hides it with all its things. The figures
+/// system draws it.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pastime {
+    /// Films what is ahead of the body with a raised phone, in both hands or in one.
+    Film { both: bool },
+    /// Under an open umbrella, standing or walking. The colour is 0 to 3.
+    Umbrella { colour: u8 },
+    /// Stands and plays the guitar.
+    Guitar,
+    /// Eats and drinks: at a table, whose top is 0.74 m high and begins 0.30 m ahead of the body, or out of the hand.
+    Meal { table: bool },
+    /// Runs for sport, best at 2.4 to 3.2 m/s. Whoever has it from the start wears running clothes.
+    Jog,
+}
+
 #[derive(Component, Clone, Copy, Debug)]
 pub struct Health {
     pub now: f32,
@@ -479,6 +496,17 @@ pub struct Say {
     pub who: String,
     pub text: String,
     pub seconds: f32,
+    pub kind: Spoken,
+}
+/// What becomes of a spoken line that has to wait for others.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Spoken {
+    /// Part of a mission or a job: always shown, in the order it was sent.
+    Mission,
+    /// The player has to act on it at once, such as "Stop or we open fire": shown before `Street`, forgotten when late.
+    Warning,
+    /// Everybody else, and the radio: forgotten when late.
+    Street,
 }
 /// Answered by sound. `at` is `None` for sounds in the player's head, such as menu clicks.
 #[derive(Message, Clone, Debug)]

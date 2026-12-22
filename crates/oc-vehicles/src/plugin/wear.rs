@@ -23,7 +23,7 @@ pub(super) fn fit(mut commands: Commands, mut cars: Query<(Entity, &mut Vehicle,
             car.shape = 1.0;
         }
         let damage = Damage::used(facts::of(&car.model), car.shape);
-        commands.entity(id).insert((damage, Handling::default(), Track { shape: car.shape, ..default() }));
+        commands.entity(id).try_insert((damage, Handling::default(), Track { shape: car.shape, ..default() }));
     }
 }
 
@@ -111,6 +111,7 @@ type Folk<'w, 's> = Query<'w, 's, (Entity, &'static Body, Has<Player>, Option<&'
 pub(super) fn blasts(
     town: Res<Town>,
     mut blasts: MessageReader<Blast>,
+    mut of_cars: MessageReader<CarBlast>,
     mut cars: Cars,
     folk: Folk,
     things: Option<ResMut<street::Things>>,
@@ -118,12 +119,14 @@ pub(super) fn blasts(
     mut solids: MessageWriter<ChangeSolids>,
 ) {
     let mut things = things;
-    for b in blasts.read() {
+    let of_cars: Vec<CarBlast> = of_cars.read().copied().collect();
+    for (b, id) in blasts.read_with_id() {
         let middle = b.at + Vec3::Y * 0.5;
         out.effect(Fx::Blast, b.at, Vec3::Y, b.size);
         out.sound("explosion", b.at, 1.0, 1.0 / b.size.clamp(0.5, 1.5).sqrt());
         out.alarm.write(Alarm { at: b.at, kind: AlarmKind::Blast, by: b.by, reach: 140.0 });
-        for (id, body, car, mut damage, mut track) in &mut cars {
+        let mut near_cars = Vec::new();
+        for (id, body, car, damage, _) in &cars {
             let facts = facts::of(&car.model);
             // From the skin of the car, not its middle.
             let local = inside(body, b.at);
@@ -133,7 +136,29 @@ pub(super) fn blasts(
             if f <= 0.0 || damage.stage == Stage::Wreck || blast::sheltered(&town.solids, middle, body.at + Vec3::Y) {
                 continue;
             }
-            let news = damage.blast(facts, local, f);
+            near_cars.push((id, local, f, damage.catches(facts, f)));
+        }
+        // The nearest burn first. A car's blast lights only as many as its chain has left; any other lights all it can.
+        near_cars.sort_by(|a, b| b.2.total_cmp(&a.2));
+        let limit = of_cars.iter().find(|c| c.blast == id).map(|c| c.sparks);
+        let could = near_cars.iter().filter(|c| c.3).count();
+        let fires = limit.map_or(could, |n| could.min(n.into()));
+        let left = limit.map_or(blast::SPARKS, |n| n - fires as u8);
+        let mut lit = 0;
+        for (id, local, f, catches) in near_cars {
+            let Ok((_, body, car, mut damage, mut track)) = cars.get_mut(id) else { continue };
+            let facts = facts::of(&car.model);
+            let sparks = (catches && lit < fires).then(|| blast::share(left, fires, lit));
+            lit += usize::from(sparks.is_some());
+            let news = if limit.is_some() {
+                damage.blast_of_car(facts, local, f, sparks)
+            } else {
+                let news = damage.blast(facts, local, f);
+                if news.contains(&News::Fire) {
+                    damage.sparks = sparks.unwrap_or(0);
+                }
+                news
+            };
             tell(&news, body, &mut out);
             track.by = b.by.or(track.by);
             out.shove.write(Shove { who: id, change: blast::throw(b.at, body.at, f, Some(facts.mass)), spin: 0.0 });
@@ -186,6 +211,7 @@ pub(super) fn burn(
     mut cars: Query<(Entity, &Body, &mut Vehicle, &mut Damage, &mut Handling, &mut Track, &Owner)>,
     players: Query<(), With<Player>>,
     mut explosions: MessageWriter<Blast>,
+    mut of_cars: MessageWriter<CarBlast>,
     mut out: Out,
 ) {
     let dt = clock.dt;
@@ -238,7 +264,8 @@ pub(super) fn burn(
         }
         let exploded = news.contains(&News::Exploded);
         if exploded {
-            explosions.write(Blast { at: body.at + Vec3::Y * 0.6, by: track.by, size: 1.0 });
+            let blast = explosions.write(Blast { at: body.at + Vec3::Y * 0.6, by: track.by, size: 1.0 });
+            of_cars.write(CarBlast { blast, sparks: damage.sparks });
             // It hops on the spot, and whoever is inside is thrown out.
             out.shove.write(Shove { who: id, change: Vec3::Y * 3.2, spin: 0.0 });
             for who in car.seats.iter().flatten() {

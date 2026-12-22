@@ -63,6 +63,23 @@ pub struct RadioNews {
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Unarmed(pub bool);
 
+/// Straight to the start of a mission, however late in the story it is: every mission before it counts as finished, with the choices in
+/// `tags` (`dead-air/tess`), nothing after it does, and the player stands at its start. For play scripts, and for whoever wants to look
+/// at one mission. It throws away how far the player was, so **core** offers it nowhere in the finished game.
+#[derive(Message, Clone, Debug, Default, PartialEq)]
+pub struct StartAt {
+    pub id: String,
+    pub tags: Vec<String>,
+}
+
+/// Which goal of which mission is on, counted from 0. Written by this crate each frame, for play scripts; empty without a mission.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Step {
+    pub mission: String,
+    pub goal: usize,
+    pub of: usize,
+}
+
 /// How the story ended, once it has: read from the finished missions, so it is there again after loading. Written by this crate.
 /// **The economy and core** may answer. `Burnt`: nobody owes rent, food at the diner is free, the bank stays shut. `Signed`: rent comes
 /// in every day, and the tower and its helicopter are the player's.

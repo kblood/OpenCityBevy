@@ -8,8 +8,8 @@ use oc_city::export::{Bounds, BoxRow, City, Rect, Tile};
 use oc_hud::{
     bindings::{Bindings, CAR, Capture, Caught, Chord, Controls, DOINGS, Did, FOOT, MENU, SIDES, Side},
     canvas::{Area, BLUE, Canvas, letter, width, wrap},
-    city_map::{Chart, CityMap, District, Flat, Ground, NORTH, Patch},
-    feed::Feed,
+    city_map::{Chart, CityMap, District, Flat, Ground, NORTH, PAD_INK, Patch},
+    feed::{Feed, Rank},
     gps::{Gps, Roads},
     pages::{Desk, Do, Look, MapShown, MapView, Nav, Page, Pages, Row, SaveSlot, Sheet, draw_down, draw_loading, map_places},
     settings::{self, Settings},
@@ -20,9 +20,9 @@ use std::{path::Path, time::Instant};
 
 const SIZES: [(i32, i32); 3] = [(320, 180), (480, 270), (640, 360)];
 
-/// Six blocks by six, 80 m each, with houses and four kinds of streets.
-fn small_city() -> CityMap {
-    let mut tile = Tile {
+/// 480 m of open ground.
+fn bare() -> Tile {
+    Tile {
         key: "0,0".into(),
         bounds: Bounds { min_x: -240.0, min_z: -240.0, max_x: 240.0, max_z: 240.0 },
         roads: Vec::new(),
@@ -35,7 +35,12 @@ fn small_city() -> CityMap {
         props: Vec::new(),
         lamps: Vec::new(),
         signal_poles: Vec::new(),
-    };
+    }
+}
+
+/// Six blocks by six, 80 m each, with houses and four kinds of streets.
+fn small_city() -> CityMap {
+    let mut tile = bare();
     for i in -3..3i32 {
         let at = i as f32 * 80.0;
         let half = [7.0, 4.0, 5.0][i.unsigned_abs() as usize % 3];
@@ -434,15 +439,15 @@ fn the_map_goes_on_past_the_city() {
     let v = Vec2::new;
     let chart = Chart {
         patches: vec![
-            Patch::new(Ground::Water, v(100.0, -900.0), v(900.0, 900.0)),
-            Patch::new(Ground::Country, v(-900.0, -900.0), v(100.0, 900.0)),
-            Patch::new(Ground::Paved, v(-300.0, -20.0), v(-200.0, 20.0)),
+            Patch::new(Ground::Water, v(300.0, -900.0), v(900.0, 900.0)),
+            Patch::new(Ground::Country, v(-900.0, -900.0), v(300.0, 900.0)),
+            Patch::new(Ground::Paved, v(-400.0, -20.0), v(-300.0, 20.0)),
             Patch::oval(Ground::Water, v(0.0, 60.0), v(40.0, 20.0)),
-            Patch::new(Ground::Pad, v(110.0, 0.0), v(120.0, 10.0)),
+            Patch::new(Ground::Pad, v(310.0, 0.0), v(320.0, 10.0)),
         ],
         ..Default::default()
     };
-    let map = CityMap::of(&City { tiles: Vec::new(), parking: Vec::new(), spawn: [0.0; 3], spawn_yaw: 0.0 }, &chart);
+    let map = CityMap::of(&City { tiles: vec![bare()], parking: Vec::new(), spawn: [0.0; 3], spawn_yaw: 0.0 }, &chart);
     // Near and from far away.
     for scale in [1.0, 0.0625] {
         let ink = |x: f32, z: f32| {
@@ -454,9 +459,10 @@ fn the_map_goes_on_past_the_city() {
         let (sea, land) = (ink(5000.0, 3000.0), ink(-5000.0, -3000.0));
         assert_ne!(sea, land);
         assert_eq!((ink(700.0, 0.0), ink(-600.0, 0.0)), (sea.clone(), land.clone()), "at {scale}");
-        for own in [ink(-250.0, 0.0), ink(115.0, 5.0)] {
+        for own in [ink(-350.0, 0.0), ink(315.0, 5.0)] {
             assert!(own != sea && own != land, "at {scale}");
         }
+        assert_eq!(ink(-150.0, -150.0), land, "open ground in the city's tiles looks like the country, at {scale}");
         if scale == 1.0 {
             assert_eq!((ink(0.0, 60.0), ink(37.0, 76.0)), (sea, land), "the lake is round and lies on the land");
         }
@@ -464,6 +470,44 @@ fn the_map_goes_on_past_the_city() {
     let mut view = MapView { centre: v(9999.0, 0.0), scale: 1.0 };
     view.settle(&map, 480, 270);
     assert_eq!(view.centre.x, 900.0, "one can look out over the sea");
+}
+
+#[test]
+fn names_on_the_big_map_keep_clear() {
+    let v = Vec2::new;
+    let mut city = small_city();
+    city.pads = vec![v(-60.0, 20.0)];
+    city.names = vec![("Depot", v(0.0, 0.0)), ("Harbour", v(4.0, 6.0)), ("Far away", v(5000.0, 0.0))];
+    for (w, h) in SIZES {
+        let map = MapShown {
+            view: MapView { centre: Vec2::ZERO, scale: 0.5 },
+            player: Vec2::ZERO,
+            face: NORTH,
+            marks: [-24.0, 0.0, 24.0].map(|x| Mark { at: v(x, 30.0), icon: Icon::Shop, far: false }).to_vec(),
+            route: Vec::new(),
+            route_ink: BLUE,
+            search: None,
+            status: String::new(),
+            hint: String::new(),
+        };
+        let names = map.names(&city, w, h);
+        assert_eq!(names.iter().map(|n| n.0).collect::<Vec<_>>(), ["Depot", "Harbour", "Downtown"], "{w}x{h}");
+        let (x, y) = MapView::middle(w, h);
+        let icons = [(0, 0), (-12, 15), (0, 15), (12, 15), (-30, 10)].map(|(dx, dy)| Area::new(x + dx - 3, y + dy - 3, 7, 7));
+        for (i, (name, place)) in names.iter().enumerate() {
+            assert!(!icons.iter().chain(names[..i].iter().map(|n| &n.1)).any(|o| place.meets(o)), "{w}x{h}: {name} at {place:?}");
+            assert!((place.x + place.w / 2 - x).abs() < 60 && (place.y - y).abs() < 50, "{w}x{h}: {name} is far off at {place:?}");
+        }
+        // The list beside the map tells of helipads if there are any.
+        let listed = |map: &MapShown, city: &CityMap| {
+            let mut c = Canvas::new(w as usize, h as usize);
+            map.draw(&mut c, city);
+            let side = map_places(w, h).1;
+            let dot = |i: usize| (i as i32 % w, i as i32 / w);
+            c.dots.chunks_exact(4).enumerate().filter(|(i, d)| **d == PAD_INK && side.holds(dot(*i).0, dot(*i).1)).count()
+        };
+        assert!(listed(&map, &city) > 20 && listed(&map, &small_city()) == 0, "{w}x{h}");
+    }
 }
 
 // ---- what waits its turn ------------------------------------------------------------------------------------------------
@@ -482,15 +526,15 @@ fn notices_and_lines_take_turns() {
         }
     }
     assert_eq!(order, ["one", "passed", "two", ""]);
-    f.say("Ann", "Hello there", 1.0);
-    f.say("", "Go", 0.0);
+    f.say("Ann", "Hello there", 1.0, Rank::Street);
+    f.say("", "Go", 0.0, Rank::Street);
     assert_eq!(f.first_line().who, "Ann");
     f.step(1.1);
     assert_eq!(f.first_line().text, "Go");
     f.step(9.0);
     let long =
         "Take the van to the yard behind the market before the shift changes. Leave the keys on the wheel, and do not talk to anybody.";
-    f.say("Ann", long, 6.0);
+    f.say("Ann", long, 6.0, Rank::Mission);
     let (mut said, mut time) = (Vec::new(), 0.0);
     while !f.first_line().text.is_empty() {
         let line = f.first_line();
@@ -509,6 +553,110 @@ fn notices_and_lines_take_turns() {
     f.cash(1250);
     assert_eq!(f.money(), Money { cash: "$1,250".into(), change: "+$1,150".into(), gain: true });
     assert_eq!((dollars(-1234567), clock(64.2)), ("-$1,234,567".into(), "1:05".into()));
+}
+
+/// Steps until nothing is said any more: what was shown, and when it came.
+fn told(f: &mut Feed) -> Vec<(String, f32)> {
+    let (mut said, mut time) = (Vec::<(String, f32)>::new(), 0.0);
+    while !f.first_line().text.is_empty() {
+        let text = f.first_line().text;
+        if said.last().is_none_or(|l| l.0 != text) {
+            said.push((text, time));
+        }
+        f.step(0.05);
+        time += 0.05;
+        assert!(time < 120.0, "{said:?}");
+    }
+    said
+}
+fn texts(said: &[(String, f32)]) -> Vec<&str> {
+    said.iter().map(|l| l.0.as_str()).collect()
+}
+
+#[test]
+fn late_lines_of_the_street_are_dropped() {
+    let mut f = Feed::default();
+    for text in ["one", "two", "three", "four"] {
+        f.say("Radio", text, 1.9, Rank::Street);
+    }
+    let said = told(&mut f);
+    assert_eq!(texts(&said), ["one", "two", "three"], "the fourth would come after more than 5 s");
+    assert!(said[2].1 <= 4.0, "{said:?}");
+    // A menu hides them, and the time goes on.
+    f.say("Radio", "shown", 2.5, Rank::Street);
+    f.say("Ann", "Meet me at the pier.", 2.0, Rank::Mission);
+    f.say("Radio", "waits", 2.5, Rank::Street);
+    (0..90).for_each(|_| f.hidden(0.05));
+    assert_eq!(told(&mut f), [("Meet me at the pier.".to_string(), 0.0)]);
+}
+
+#[test]
+fn a_warning_does_not_wait_for_the_street() {
+    let mut f = Feed::default();
+    f.say("City Radio", "Army trucks have left the depot.", 5.0, Rank::Street);
+    f.say("Driver", "Look at my car!", 2.5, Rank::Street);
+    f.say("Officer", "Police! Stop!", 2.0, Rank::Warning);
+    f.say("Soldier", "Halt! Drop it or we open fire!", 2.5, Rank::Warning);
+    // The last order of the same man takes the place of the one before.
+    f.say("Officer", "Drop the weapon!", 2.0, Rank::Warning);
+    let said = told(&mut f);
+    assert_eq!(texts(&said), ["Army trucks have left the depot.", "Drop the weapon!", "Halt! Drop it or we open fire!"]);
+    assert!((said[1].1 - 1.0).abs() < 0.11 && said[2].1 < 3.2, "{said:?}");
+}
+
+#[test]
+fn mission_lines_are_all_shown_in_order_and_whole() {
+    let long = "Take the van to the yard behind the market before the shift changes. Leave the keys on the wheel, and talk to nobody.";
+    let mut f = Feed::default();
+    let mission: Vec<String> = (0..9).map(|i| format!("Mission line {i}")).collect();
+    f.say("Ann", long, 6.0, Rank::Mission);
+    for (i, line) in mission.iter().enumerate() {
+        f.say("Officer", "Police! Stop!", 2.0, Rank::Warning);
+        f.say("Driver", &format!("Street line {i}"), 2.5, Rank::Street);
+        f.say("Ann", line, 3.0, Rank::Mission);
+    }
+    let mut shown = Vec::<String>::new();
+    for i in 0..1000 {
+        // The street goes on talking all the while.
+        if i % 30 == 0 {
+            f.say("Officer", "Drop the weapon!", 2.0, Rank::Warning);
+        }
+        let line = f.first_line();
+        if line.who == "Ann" && shown.last() != Some(&line.text) {
+            shown.push(line.text);
+        }
+        f.step(0.05);
+        assert!(shown.len() == 11 || line.who == "Ann", "{} comes between {shown:?}", line.who);
+    }
+    assert_eq!(shown[..2].join(" "), long);
+    assert_eq!(shown[2..], mission);
+}
+
+#[test]
+fn a_full_queue_drops_the_oldest_of_the_street() {
+    let mut f = Feed::default();
+    f.say("Radio", "shown", 0.5, Rank::Street);
+    f.say("Ann", "mission", 0.5, Rank::Mission);
+    f.say("Officer", "Stop!", 0.5, Rank::Warning);
+    for i in 0..9 {
+        f.say("Driver", &format!("street {i}"), 0.5, Rank::Street);
+        f.step(0.01);
+    }
+    assert_eq!(texts(&told(&mut f)), ["shown", "mission", "Stop!", "street 6", "street 7", "street 8"]);
+}
+
+#[test]
+fn a_late_line_of_the_radio_ends_with_its_voice() {
+    let mut f = Feed::default();
+    f.say("Driver", "You pay for that!", 3.0, Rank::Street);
+    f.say("Low Tide", "Good evening, city.", 9.0, Rank::Street);
+    let (mut time, mut last) = (0.0, String::new());
+    while !f.first_line().text.is_empty() {
+        last = f.first_line().text;
+        f.step(0.05);
+        time += 0.05;
+    }
+    assert!(last == "Good evening, city." && (time - 9.0f32).abs() < 0.2, "{time}");
 }
 
 #[test]

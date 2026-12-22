@@ -18,6 +18,15 @@ pub enum Offence {
     Resisting,
 }
 
+/// What a thief took.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Loot {
+    #[default]
+    Car,
+    Boat,
+    Aircraft,
+}
+
 /// The heat at which each of the five stars comes on.
 pub const STARS_AT: [f32; 5] = [20.0, 52.0, 94.0, 146.0, 205.0];
 pub const MAX_HEAT: f32 = 230.0;
@@ -46,10 +55,14 @@ impl Offence {
     pub fn armed(self) -> bool {
         matches!(self, Offence::Murder | Offence::OfficerHurt | Offence::OfficerKilled | Offence::ShotFired | Offence::Robbery)
     }
-    /// The dispatcher's words, as the search grows to `stars`.
-    pub fn radio(self, stars: u8) -> &'static str {
+    /// The dispatcher's words, as the search grows to `stars`. `loot` is what the suspect stole last.
+    pub fn radio(self, stars: u8, loot: Loot) -> &'static str {
         match self {
-            Offence::Resisting => "Suspect resisting arrest and running, units pursue.",
+            Offence::CarTheft if loot == Loot::Boat => "Stolen boat reported, units respond.",
+            Offence::CarTheft if loot == Loot::Aircraft => "Stolen aircraft reported, units respond.",
+            Offence::CarJacking if loot == Loot::Boat => "Boat taken by force, units respond.",
+            Offence::CarJacking if loot == Loot::Aircraft => "Aircraft taken by force, units respond.",
+            Offence::Resisting => "Suspect resisting arrest, units pursue.",
             Offence::ShotFired if stars >= 3 => "Shots fired, all units respond.",
             Offence::ShotFired => "Shots fired in the area, approach with caution.",
             Offence::Murder => "Person down, all units respond.",

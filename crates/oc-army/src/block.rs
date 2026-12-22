@@ -1,6 +1,12 @@
 //! Two trucks across a main road, with staggered barriers before them and soldiers behind.
 
-use crate::{ahead, facts::Kind, right, roads::Roads, wrap, yaw_of};
+use crate::{
+    ahead,
+    facts::Kind,
+    right,
+    roads::{Path, Roads},
+    wrap, yaw_of,
+};
 use glam::{Vec2, Vec3};
 use std::f32::consts::PI;
 
@@ -14,6 +20,8 @@ const ANGLE: f32 = 76.0 * PI / 180.0;
 /// The widest road two trucks close.
 const WIDEST: f32 = 15.5;
 const ROW: f32 = 5.0;
+/// Lanes farther apart than the first have a median between them; beyond the second it is another road.
+const MEDIAN: (f32, f32) = (6.5, 16.0);
 const BARRIERS_BEFORE: f32 = 13.0;
 pub const BARRIER: Vec3 = Vec3::new(2.2, 0.95, 0.6);
 /// It is given up when the player is this far past it, or after this long.
@@ -66,25 +74,26 @@ fn site(roads: &Roads, lane: usize, s: f32) -> Option<Block> {
     // Every lane beside this one: how far across it runs.
     let mut across: Vec<(f32, usize)> = vec![];
     for (i, e) in roads.edges.iter().enumerate().filter(|(_, e)| e.lane) {
-        if e.path.points()[0].distance(at) > e.path.length() + 16.0 {
+        if e.path.points()[0].distance(at) > e.path.length() + 32.0 {
             continue;
         }
         let (t, off) = e.path.nearest(at);
         let (p, y) = e.path.sample(t);
-        if off <= 16.0 && (y - yaw).cos().abs() > 0.94 && (p - at).dot(f).abs() < 1.5 {
+        if off <= 32.0 && (y - yaw).cos().abs() > 0.94 && (p - at).dot(f).abs() < 1.5 {
             across.push(((p - at).dot(r), i));
         }
     }
     across.sort_by(|a, b| a.0.total_cmp(&b.0));
-    // A wide gap is a median: they close the side that leads away.
-    while let Some(gap) = across.windows(2).position(|w| w[1].0 - w[0].0 > 6.5) {
-        if across.iter().position(|a| a.1 == lane)? <= gap {
-            across.truncate(gap + 1);
-        } else {
-            across.drain(..=gap);
-        }
-    }
-    let (low, high) = (across.first()?.0 - HALF_LANE, across.last()?.0 + HALF_LANE);
+    // The trucks close the side that leads away, and concrete the one over the median that leads back.
+    let sides: Vec<&[(f32, usize)]> = across.chunk_by(|a, b| b.0 - a.0 <= MEDIAN.0).collect();
+    let own = sides.iter().position(|s| s.iter().any(|a| a.1 == lane))?;
+    let (across, first, last) = (sides[own], sides[own][0].0, sides[own][sides[own].len() - 1].0);
+    let back = own.checked_sub(1).into_iter().chain([own + 1]).filter_map(|i| sides.get(i)).find(|s| {
+        let near = (s[0].0 - last).max(first - s[s.len() - 1].0) < MEDIAN.1;
+        let yaw_there = |path: &Path| path.sample(path.nearest(at).0).1;
+        near && s.iter().all(|l| ahead(yaw_there(&roads.edges[l.1].path)).dot(f) < 0.0)
+    });
+    let (low, high) = (first - HALF_LANE, last + HALF_LANE);
     let width = high - low;
     if width > WIDEST {
         return None;
@@ -96,13 +105,24 @@ fn site(roads: &Roads, lane: usize, s: f32) -> Option<Block> {
     let trucks = [(place(quarter(0.0), 0.0), wrap(yaw + ANGLE)), (place(quarter(1.0), row), wrap(yaw - ANGLE))];
     let posts = [0.1, 0.4, 0.6, 0.9].map(|t| place(low + width * t, row + 3.6));
     // Two staggered rows: a small car can wind through, slowly.
-    let count = (width / 3.6) as usize;
-    let barriers = (0..=count).map(|i| {
-        let beside = low + 0.6 + (width - 1.2) * i as f32 / count.max(1) as f32;
-        (place(beside, -BARRIERS_BEFORE + (i % 2) as f32 * 4.5), yaw)
+    let rows = |low: f32, high: f32, apart: f32| {
+        let count = ((high - low) / apart) as usize;
+        (0..=count).map(move |i| {
+            let beside = low + 0.6 + (high - low - 1.2) * i as f32 / count.max(1) as f32;
+            (at + r * beside + f * (-BARRIERS_BEFORE + (i % 2) as f32 * 4.5), yaw)
+        })
+    };
+    // No truck stands behind these, so nothing gets straight through them.
+    let over = back.map(|b| (b[0].0 - HALF_LANE, b[b.len() - 1].0 + HALF_LANE));
+    // Nor over the grass between the two: a row of its own, from the last concrete here to the first over there.
+    let median = over.into_iter().flat_map(|(near, far)| {
+        let (from, to) = if near > high { (high - 0.6, near + 0.6) } else { (far - 0.6, low + 0.6) };
+        let parts = ((to - from) / 3.2).ceil();
+        (1..parts as usize).map(move |i| (place(from + (to - from) * i as f32 / parts, 2.25 - BARRIERS_BEFORE), yaw))
     });
-    let lanes = across.iter().map(|l| roads.edges[l.1].id.clone()).collect();
-    Some(Block { at, yaw, trucks, posts, barriers: barriers.collect(), lanes })
+    let barriers = rows(low, high, 3.6).chain(over.into_iter().flat_map(|(low, high)| rows(low, high, 2.4))).chain(median).collect();
+    let lanes = across.iter().chain(back.into_iter().copied().flatten()).map(|l| roads.edges[l.1].id.clone()).collect();
+    Some(Block { at, yaw, trucks, posts, barriers, lanes })
 }
 
 /// Which way a post looks.
@@ -132,5 +152,30 @@ mod tests {
         }
         assert!(b.posts.iter().all(|p| b.trucks.iter().all(|t| !Plan { at: t.0, yaw: t.1, half }.holds(*p, 0.35))));
         assert!(plan(&roads, at, None, |_| false).is_none());
+    }
+
+    #[test]
+    fn on_a_boulevard_the_side_beyond_the_median_is_shut_too() {
+        let row = |id: usize, z: f32, a: f32, b: f32| {
+            format!(
+                r#"{{"id":"b{id}","kind":"lane","from":"b{id}s","to":"b{id}e","path":[{{"x":{a},"z":{z}}},{{"x":{b},"z":{z}}}],"class":"arterial"}}"#
+            )
+        };
+        // Two lanes out and two back with a median of 7 m, and another road 35 m off.
+        let rows = [
+            row(0, 5.0, 0.0, 400.0),
+            row(1, 8.5, 0.0, 400.0),
+            row(2, -5.5, 400.0, 0.0),
+            row(3, -9.0, 400.0, 0.0),
+            row(4, -44.0, 400.0, 0.0),
+        ];
+        let roads = Roads::parse(&format!(r#"{{"lanes":[{}]}}"#, rows.join(","))).unwrap();
+        let b = plan(&roads, Vec2::new(20.0, 7.0), Some(PI / 2.0), |_| true).unwrap();
+        assert_eq!(b.lanes.len(), 4, "{b:?}");
+        assert!(b.trucks.iter().all(|t| t.0.y > 3.0), "{b:?}");
+        // No car of 1.8 m goes straight through over there, nor over the median.
+        for z in [2.4, 1.2, 0.0, -1.2, -2.4, -3.6, -4.7, -5.8, -7.2, -8.7, -9.8] {
+            assert!(b.barriers.iter().any(|q| (q.0.y - z).abs() < BARRIER.x / 2.0 + 0.9), "a gap at {z}: {b:?}");
+        }
     }
 }

@@ -5,7 +5,7 @@ use crate::{
     canvas::{BLUE, Canvas, DIM, RED},
     city_map::{CityMap, NORTH},
     devices::Devices,
-    feed::{Feed, Repeat},
+    feed::{Feed, Rank, Repeat},
     gps::{Gps, Roads},
     pages::{Desk, Do, Look, MapShown, MapView, Nav, Page, Pages, Row, Sheet, draw_down, draw_loading},
     settings::{self, Settings},
@@ -571,7 +571,12 @@ fn listen(
         hud.feed.notice(&n.text, n.big);
     }
     for l in lines.read().filter(|_| settings.subtitles) {
-        hud.feed.say(&l.who, &l.text, l.seconds);
+        let rank = match l.kind {
+            Spoken::Mission => Rank::Mission,
+            Spoken::Warning => Rank::Warning,
+            Spoken::Street => Rank::Street,
+        };
+        hud.feed.say(&l.who, &l.text, l.seconds, rank);
     }
     if hud.radio != *on_air {
         hud.radio = on_air.clone();
@@ -707,6 +712,10 @@ fn show(
         hud.feed.step(dt);
         Screen::Play(Box::new(play_shown(hud, &game, &*desk.settings, desk.bindings, side, dt, now)))
     };
+    // A shop, the phone or the black after a death: the city goes on behind it.
+    if matches!(next, Screen::Sheet(_) | Screen::Down { .. }) && hud.pages.open().is_none() {
+        hud.feed.hidden(dt);
+    }
     if hud.screen.as_ref() == Some(&next) {
         return;
     }

@@ -1,0 +1,69 @@
+# Everybody's seat in the nine boats, from both sides close by. Played by scripts/smoke.mjs.
+hour 14
+weather clear
+place 604 140 90
+wait 1
+boat skerry_speedboat 638 140 60
+side 90 2.2
+wait 1
+shot seats-1-speedboat-left
+side 270 2.2
+wait 0.2
+shot seats-1-speedboat-right
+boat harbour_rib 638 140 60
+side 90 2.6
+wait 1
+shot seats-2-rib-left
+side 270 2.6
+wait 0.2
+shot seats-2-rib-right
+boat harbour_patrol 638 140 60
+side 90 2.6
+wait 1
+shot seats-3-patrol-left
+side 270 2.6
+wait 0.2
+shot seats-3-patrol-right
+boat gannet_jetski 638 140 60
+side 90 2.2
+wait 1
+shot seats-4-jetski-left
+side 270 2.2
+wait 0.2
+shot seats-4-jetski-right
+boat cormorant_trawler 638 140 60
+side 90 2.6
+wait 1
+shot seats-5-trawler-left
+side 270 2.6
+wait 0.2
+shot seats-5-trawler-right
+boat heron_cruiser 638 140 60
+side 90 2.6
+wait 1
+shot seats-6-cruiser-left
+side 270 2.6
+wait 0.2
+shot seats-6-cruiser-right
+boat otter_rowboat 638 140 60
+side 90 2.2
+wait 1
+shot seats-7-rowboat-left
+side 270 2.2
+wait 0.2
+shot seats-7-rowboat-right
+boat reed_airboat 638 140 60
+side 90 2.6
+wait 1
+shot seats-8-airboat-left
+side 270 2.6
+wait 0.2
+shot seats-8-airboat-right
+boat tern_sloop 638 140 60
+side 90 2.6
+wait 1
+shot seats-9-sloop-left
+side 270 2.6
+wait 0.2
+shot seats-9-sloop-right
+side off

@@ -4,10 +4,14 @@ use crate::{
     lights::{Car, Lamp, may_cross},
     streets::{RADIUS, Streets, depth, in_solid, right, yaw_of},
     temper::{Reaction, Sort, hash},
+    trouble::Trouble,
 };
 use glam::{Vec2, Vec3};
 use oc_city::collide::World;
 use std::collections::{HashMap, VecDeque};
+
+mod life;
+pub use life::WET;
 
 /// Any person or car, ours or not. The plugin uses the entity's bits.
 pub type Id = u64;
@@ -140,6 +144,10 @@ pub enum Pose {
     Move,
     Talk,
     Phone,
+    /// The phone held up at something.
+    Film,
+    /// Plays the guitar.
+    Play,
     Sit,
     Cower,
     HandsUp,
@@ -175,7 +183,21 @@ pub enum Doing {
         bench: u16,
         seat: u8,
     },
+    /// Under the roof of a bus stop: for the bus, or until the rain stops.
+    Shelter {
+        shelter: u16,
+        place: u8,
+    },
+    /// At a stage: place 0 plays, the others listen.
+    Band {
+        stage: u16,
+        place: u8,
+    },
+    /// Has something to say to somebody's face.
+    Speak(Id),
     Look(Vec2),
+    /// Films what happened there.
+    Film(Vec2),
     BackOff(Vec2),
     Cower,
     /// Held up by somebody.
@@ -194,7 +216,7 @@ impl Doing {
     /// Which frights still get through: only stronger ones than what they are doing about already.
     pub fn rank(self) -> i32 {
         match self {
-            Doing::Look(_) => Reaction::Look as i32,
+            Doing::Look(_) | Doing::Film(_) => Reaction::Look as i32,
             Doing::BackOff(_) => Reaction::BackOff as i32,
             Doing::Cower => Reaction::Cower as i32,
             Doing::Flee(_) => Reaction::Flee as i32,
@@ -203,6 +225,11 @@ impl Doing {
             Doing::Fight(_) | Doing::Down => i32::MAX,
             _ => 0,
         }
+    }
+    /// About their own business, as on any day.
+    pub fn at_ease(self) -> bool {
+        use Doing::*;
+        matches!(self, Walk | Wait | Idle | Phone | Talk(_) | Sit { .. } | Shelter { .. } | Band { .. })
     }
     pub fn busy(self) -> bool {
         self.rank() >= Reaction::BackOff as i32
@@ -257,6 +284,10 @@ pub enum Deed {
         from: Id,
         amount: i64,
     },
+    /// Somebody the player helped gives him this.
+    Rewards {
+        amount: i64,
+    },
     Says {
         who: Id,
         line: Speech,
@@ -286,6 +317,20 @@ pub enum Speech {
     FightsBack,
     /// A caller the player stops.
     PutsPhoneAway,
+    /// Somebody in the hands of a mugger, and when the player has helped.
+    Help,
+    Saved,
+    /// A mugger the player disturbs: he fights, or he runs.
+    StayOut,
+    NotWorthIt,
+    /// The player ran into them. Which of the lines it is comes from the seed.
+    Hey(u32),
+    ComeHere,
+    KeepRunning,
+    /// Beside an accident.
+    Films(u32),
+    /// After some music.
+    Likes(u32),
 }
 
 /// Orders from one mind to another, carried out after everybody has thought.
@@ -319,6 +364,16 @@ pub struct Mind {
     side: f32,
     pub pace: f32,
     pub hurry_until: f64,
+    /// Out for a run.
+    pub jogs: bool,
+    /// The stage they play at.
+    pub plays: Option<u16>,
+    /// Under an open umbrella, unless they sit or run.
+    pub umbrella: bool,
+    /// Has brought something to eat to the bench.
+    pub eats: bool,
+    /// How often the player ran into them lately, and when last.
+    pub(crate) pushed: (u32, f64),
     pub doing: Doing,
     pub since: f64,
     pub until: f64,
@@ -346,7 +401,11 @@ pub struct Mind {
     pub robbed: bool,
     /// Has done the one thing that starts what they are doing: pressed the button, sat down.
     told: bool,
+    /// Cowers because there is no way out.
+    cornered: bool,
+    /// When they look for a bench or a bus stop again, and in the rain for a roof.
     bench_at: f64,
+    roof_at: f64,
     strike_at: f64,
     pub born: f64,
 }
@@ -356,13 +415,26 @@ pub struct Ctx<'a> {
     pub scene: &'a Scene<'a>,
     pub streets: &'a Streets,
     pub near: &'a Near,
+    pub trouble: &'a Trouble,
     pub deeds: &'a mut Vec<Deed>,
     pub nudges: &'a mut Vec<Nudge>,
     /// Taken seats, as bench and place.
     pub seats: &'a mut Vec<(u16, u8)>,
+    /// Taken places under a roof, as shelter and place.
+    pub stands: &'a mut Vec<(u16, u8)>,
+    /// Taken places at a stage; whoever has number 0 plays.
+    pub band: &'a mut Vec<(u16, u8)>,
 }
 
 const RUN: f32 = 3.35;
+/// This near to a player whom others shoot at, people are in the line of fire of all of them.
+const HEART: f32 = 18.0;
+/// There they lie frozen only this long.
+const FROZEN: f64 = 2.5;
+/// This near to that player they stop everybody from shooting, wherever the shot comes from, and lie there no longer than this.
+const BESIDE: f32 = 8.0;
+const SHOCK: f64 = 0.8;
+static CALM: Trouble = Trouble { places: Vec::new() };
 
 impl Mind {
     pub fn new(id: Id, seed: u32, criminal: bool, at: Vec2, y: f32, link: u32, now: f64) -> Mind {
@@ -382,6 +454,11 @@ impl Mind {
             side: luck.between(-0.35, 0.95),
             pace: luck.between(1.05, 1.5),
             hurry_until: 0.0,
+            jogs: false,
+            plays: None,
+            umbrella: false,
+            eats: false,
+            pushed: (0, f64::NEG_INFINITY),
             doing: Doing::Walk,
             since: now,
             until: 0.0,
@@ -401,7 +478,9 @@ impl Mind {
             hot_until: 0.0,
             robbed: false,
             told: false,
+            cornered: false,
             bench_at: now + f64::from(luck.between(2.0, 20.0)),
+            roof_at: now + f64::from(luck.between(0.0, 3.0)),
             strike_at: 0.0,
             born: now,
             luck,
@@ -432,6 +511,7 @@ impl Mind {
         self.orders = Orders::default();
         self.next = now;
         self.told = false;
+        self.cornered = false;
         (self.anchor, self.anchor_at) = (self.at, now);
     }
 
@@ -459,6 +539,8 @@ impl Mind {
             return;
         }
         self.start(Doing::Flee(from), now, seconds);
+        // The way on is found at the end of this line, see `plan`.
+        self.route.clear();
         let link = streets.link(self.link);
         // Turn round when the line leads towards the danger. Far out on a crossing, go on to the nearer kerb.
         let toward = (link.b - self.at).dot(self.at - from) < 0.0;
@@ -466,7 +548,6 @@ impl Mind {
         if toward && !halfway {
             self.link ^= 1;
         }
-        self.route = streets.escape(streets.link(self.link).to, from).into();
         self.stuck = 0;
     }
 
@@ -491,19 +572,98 @@ impl Mind {
                 }
                 self.until = now + f64::from(seconds);
             }
+            // Nowhere to run: they stay down.
+            Reaction::Flee if self.cornered => self.until = now + f64::from(self.luck.between(3.0, 6.0)),
             Reaction::Cower | Reaction::Flee => self.flee(from, streets, now),
         }
     }
 
     /// Walks on, away from `from`, in some haste.
-    fn walk_away(&mut self, from: Vec2, streets: &Streets, now: f64) {
+    fn walk_away(&mut self, from: Vec2, c: &Ctx) {
+        let (streets, now) = (c.streets, c.scene.now);
         self.start(Doing::Walk, now, 0.0);
         let link = streets.link(self.link);
         if (link.b - self.at).dot(self.at - from) < 0.0 && link.crossing.is_none() {
             self.link ^= 1;
         }
-        self.route = streets.escape(streets.link(self.link).to, from).into();
+        self.route = streets.escape(streets.link(self.link).to, from, c.trouble).into();
         self.hurry_until = now + 10.0;
+    }
+
+    /// Runs out of a dangerous place, and turns round before one that lies ahead.
+    fn keep_clear(&mut self, c: &Ctx) {
+        let now = c.scene.now;
+        let stands_about = matches!(self.doing, Doing::Look(_) | Doing::Film(_) | Doing::Speak(_) | Doing::BackOff(_));
+        if !self.doing.at_ease() && !stands_about {
+            return;
+        }
+        if let Some(p) = c.trouble.around(self.at, 0.0) {
+            return self.flee(self.heart(c).unwrap_or(p.at), c.streets, now);
+        }
+        if self.doing != Doing::Walk || self.on_crossing(c.streets) {
+            return;
+        }
+        let link = c.streets.link(self.link);
+        if let Some(p) = c.trouble.bars(self.at, link.b) {
+            if c.trouble.bars(self.at, link.a).is_some() {
+                return self.look_on(p.at, now);
+            }
+            self.link ^= 1;
+            self.route.clear();
+            self.hurry_until = now + 8.0;
+        }
+    }
+
+    /// Stops where it is safe and looks that way.
+    fn look_on(&mut self, at: Vec2, now: f64) {
+        let seconds = self.luck.between(4.0, 9.0);
+        self.start(Doing::Look(at), now, seconds);
+    }
+
+    /// Where the player is, when others fight them there and this one is in the middle of it.
+    fn heart(&self, c: &Ctx) -> Option<Vec2> {
+        let p = c.scene.player.at;
+        (self.at.distance_squared(p) < HEART * HEART && c.trouble.around(p, 0.0).is_some()).then_some(p)
+    }
+
+    /// What to run from. In the middle of a fight that is only the middle: whoever weighs up every gun around it stays there, in
+    /// everybody's line of fire.
+    fn danger<'a>(&self, c: &Ctx<'a>, from: Vec2) -> (Vec2, &'a Trouble) {
+        self.heart(c).map_or((from, c.trouble), |p| (p, &CALM))
+    }
+
+    /// Whether there is anywhere to run from here, away from `from`.
+    fn way_out(&self, c: &Ctx, from: Vec2) -> bool {
+        let (from, trouble) = self.danger(c, from);
+        let link = c.streets.link(self.link);
+        // The same end of the line that `flee` runs to.
+        let (end, node) = if (link.b - self.at).dot(self.at - from) < 0.0 { (link.a, link.from) } else { (link.b, link.to) };
+        // Off the pavement both ends may lie behind the danger.
+        let onward = end.distance(from) > self.at.distance(from) - 0.5;
+        let ways = || !c.streets.escape(node, from, trouble).is_empty() || self.way_over(c, node, from).is_some();
+        onward && (self.at.distance(end) > 4.0 || ways())
+    }
+
+    /// Open ground off the pavement, farther from `from`, for whoever has no other way.
+    fn open_ground(&self, c: &Ctx, from: Vec2) -> Option<Vec2> {
+        let (away, here) = ((self.at - from).normalize_or(Vec2::X), self.at.distance(from));
+        let turns = [0.0, 0.5, -0.5, 1.0, -1.0, 1.5, -1.5].map(|t| Vec2::from_angle(t).rotate(away));
+        let spots = [9.0f32, 6.0, 3.0].into_iter().flat_map(|far| turns.map(|way| (way, far)));
+        let open = |&(way, far): &(Vec2, f32)| {
+            let steps = (far / 0.5) as i32;
+            (self.at + way * far).distance(from) > here + 1.5
+                && (1..=steps).all(|i| self.may_stand(c, self.at + way * (i as f32 * 0.5), 0.0, false))
+        };
+        spots.into_iter().find(open).map(|(way, far)| self.at + way * far)
+    }
+
+    /// A crossing from `node` that leads away from all danger, when it can be crossed now.
+    fn way_over(&self, c: &Ctx, node: u32, from: Vec2) -> Option<u32> {
+        let (from, trouble) = self.danger(c, from);
+        let gap = |l: &u32| trouble.gap(c.streets.link(*l).b, from);
+        let here = trouble.gap(c.streets.nodes[node as usize], from);
+        let ways = c.streets.out[node as usize].iter().copied().filter(|&l| c.streets.link(l).crossing.is_some());
+        ways.filter(|l| gap(l) > here + 3.0 && self.may_go(c, *l, 0.0)).max_by(|a, b| gap(a).total_cmp(&gap(b)))
     }
 
     // ---- thinking -------------------------------------------------------------------------------------------------------------
@@ -526,6 +686,8 @@ impl Mind {
             return;
         }
         self.phone_police(c);
+        self.keep_clear(c);
+        self.open_umbrella(c.scene.rain);
         let over = now >= self.until;
         match self.doing {
             Doing::Down => {}
@@ -543,6 +705,10 @@ impl Mind {
             }
             Doing::Talk(with) => self.talk(c, with, over),
             Doing::Sit { bench, seat } => self.sit(c, bench, seat, over),
+            Doing::Shelter { shelter, place } => self.shelter(c, shelter, place, over),
+            Doing::Band { stage, place } => self.band(c, stage, place, over),
+            Doing::Speak(to) => self.speak(c, to, over),
+            Doing::Film(at) => self.onlook(c, at, over),
             Doing::Look(at) => {
                 if over {
                     self.start(Doing::Walk, now, 0.0);
@@ -553,17 +719,32 @@ impl Mind {
             }
             Doing::BackOff(from) => {
                 if over {
-                    return self.walk_away(from, c.streets, now);
+                    return self.walk_away(from, c);
                 }
                 self.orders.velocity = self.steer(c, (self.at - from).normalize_or(Vec2::X) * 1.1);
                 self.orders.face = Some(yaw_of(from - self.at));
             }
             Doing::Cower => {
-                if over {
+                let heart = self.heart(c);
+                // In the middle of it nobody lies still for long, however many shots there are.
+                let frozen = |p: Vec2| if self.at.distance(p) < BESIDE { SHOCK } else { FROZEN };
+                let up = over || heart.is_some_and(|p| now - self.since > frozen(p));
+                if up && let Some(p) = heart.or(c.trouble.around(self.at, 0.0).map(|p| p.at)) {
+                    // It goes on: up to run, or not at all.
+                    if self.way_out(c, p) {
+                        return self.flee(p, c.streets, now);
+                    }
+                    self.cornered = true;
+                    self.since = now;
+                    self.spot = self.spot.or_else(|| self.open_ground(c, p));
+                    self.until = now + f64::from(self.luck.between(3.0, 6.0));
+                } else if over {
                     let from = self.call.map_or(c.scene.player.at, |call| call.at);
-                    return self.walk_away(from, c.streets, now);
+                    return self.walk_away(from, c);
                 }
-                self.orders.pose = Pose::Cower;
+                if self.go_to_spot(c, RUN) {
+                    self.orders.pose = Pose::Cower;
+                }
             }
             Doing::HandsUp(by) => {
                 let Some(by) = c.near.find(by).filter(|b| !over && !b.down) else {
@@ -575,12 +756,13 @@ impl Mind {
             }
             Doing::Flee(from) => {
                 let gone = self.at.distance(from);
-                if over && gone > 18.0 && !self.on_crossing(c.streets) {
+                // Not before they are out of it, however long that takes.
+                if over && gone > 18.0 && !self.on_crossing(c.streets) && c.trouble.around(self.at, 6.0).is_none() {
                     self.start(Doing::Walk, now, 0.0);
                     self.hurry_until = now + 10.0;
                     return self.stroll(c, 1.0);
                 }
-                if over && !self.on_crossing(c.streets) {
+                if over && gone <= 18.0 && !self.on_crossing(c.streets) {
                     let seconds = self.luck.between(3.0, 6.0);
                     return self.start(Doing::Cower, now, seconds);
                 }
@@ -596,7 +778,7 @@ impl Mind {
                 if over {
                     self.call = None;
                     let from = self.orders.face.map_or(Vec2::ZERO, |f| Vec2::new(f.sin(), f.cos())) + self.at;
-                    self.walk_away(from, c.streets, now);
+                    self.walk_away(from, c);
                 }
             }
             Doing::Stalk(whom) => self.stalk(c, whom, over),
@@ -784,7 +966,7 @@ impl Mind {
                 break;
             }
             let next = match self.route.front() {
-                Some(&l) if c.streets.link(l).from == link.to => l,
+                Some(&l) if c.streets.link(l).from == link.to && (fleeing || !barred(c, l)) => l,
                 _ => match self.plan(c, fleeing) {
                     Some(l) => l,
                     None => return,
@@ -803,8 +985,8 @@ impl Mind {
         }
         let link = *c.streets.link(self.link);
         let (along, _) = link.place(self.at);
-        let mut speed = self.pace * haste * (1.0 + 0.18 * c.scene.rain);
-        if now < self.hurry_until && !fleeing {
+        let mut speed = self.pace * haste * if fleeing { 1.0 } else { self.haste(c.scene.rain) };
+        if now < self.hurry_until && !fleeing && !self.jogs {
             speed *= 1.35;
         }
         let ahead = (along + 1.6).clamp(0.3f32.min(link.length), link.length);
@@ -833,7 +1015,7 @@ impl Mind {
         let wish = (link.point(ahead, side) - self.at).normalize_or(link.way) * speed;
         self.orders.velocity = self.steer(c, wish);
         if !fleeing {
-            self.maybe_sit(c);
+            self.maybe_rest(c);
         }
     }
 
@@ -878,20 +1060,26 @@ impl Mind {
         if let Doing::Flee(from) = self.doing
             && fleeing
         {
-            self.route = c.streets.escape(link.to, from).into();
+            let (away, trouble) = self.danger(c, from);
+            self.route = c.streets.escape(link.to, away, trouble).into();
+            if self.route.is_empty() {
+                self.route.extend(self.way_over(c, link.to, from));
+            }
             if self.route.is_empty() {
                 // As far as the pavements go: out of sight or on the ground.
                 let seconds = self.luck.between(4.0, 7.0);
-                if self.at.distance(from) > 35.0 {
+                if self.at.distance(from) > 35.0 && c.trouble.around(self.at, 0.0).is_none() {
                     self.start(Doing::Look(from), now, seconds)
                 } else {
-                    self.start(Doing::Cower, now, seconds)
+                    self.start(Doing::Cower, now, seconds);
+                    self.cornered = true;
                 }
             }
             return self.route.front().copied();
         }
         let roll = self.luck.unit();
-        if link.crossing.is_none() && self.stuck == 0 && now > self.hurry_until && c.scene.rain < 0.4 && roll < 0.4 {
+        let calm = now > self.hurry_until && !self.jogs && c.scene.rain < 0.4 && c.trouble.around(self.at, 20.0).is_none();
+        if link.crossing.is_none() && self.stuck == 0 && calm && roll < 0.4 {
             let (doing, seconds) = if roll < 0.18 { (Doing::Phone, (5.0, 14.0)) } else { (Doing::Idle, (2.0, 7.0)) };
             let seconds = self.luck.between(seconds.0, seconds.1);
             self.start(doing, now, seconds);
@@ -900,8 +1088,12 @@ impl Mind {
             self.hurry_until = self.until + 6.0;
             return None;
         }
-        self.route = c.streets.trip(link.to, link.from, c.scene.player.at, 95.0, self.luck.unit()).into();
+        self.route = c.streets.trip(link.to, link.from, c.scene.player.at, 95.0, self.luck.unit(), c.trouble).into();
         if self.route.is_empty() {
+            if let Some(p) = c.trouble.bars(link.b, link.a) {
+                self.look_on(p.at, now);
+                return None;
+            }
             // A dead end: back the same way.
             self.route.push_back(self.link ^ 1);
         }
@@ -941,6 +1133,10 @@ impl Mind {
         let Some(&next) = self.route.front().filter(|&&l| c.streets.link(l).crossing.is_some()) else {
             return self.start(Doing::Walk, now, 0.0);
         };
+        if barred(c, next) {
+            self.route.clear();
+            return self.start(Doing::Walk, now, 0.0);
+        }
         let waited = (now - self.since) as f32;
         if self.may_go(c, next, waited) {
             self.step_onto(next);
@@ -950,7 +1146,7 @@ impl Mind {
         let link = *c.streets.link(next);
         if waited > 75.0 {
             // Fed up: some other way.
-            self.route = c.streets.escape(link.from, link.b).into();
+            self.route = c.streets.escape(link.from, link.b, c.trouble).into();
             self.start(Doing::Walk, now, 0.0);
             return;
         }
@@ -973,58 +1169,7 @@ impl Mind {
         }
     }
 
-    // ---- small life -----------------------------------------------------------------------------------------------------------
-
-    fn talk(&mut self, c: &Ctx, with: Id, over: bool) {
-        let now = c.scene.now;
-        let other = c.near.find(with).filter(|o| o.talks_to == Some(self.id) && !over && o.at.distance(self.at) < 5.0);
-        let Some(other) = other else { return self.start(Doing::Walk, now, 0.0) };
-        let to = other.at - self.at;
-        if to.length() > 1.3 {
-            self.orders.velocity = self.steer(c, to.normalize_or_zero() * 0.8);
-        }
-        self.orders.face = Some(yaw_of(to));
-        // They take turns of about two seconds.
-        let turn = ((now - self.since) / 2.3) as i64 % 2 == 0;
-        self.orders.pose = if turn == (self.id < with) { Pose::Talk } else { Pose::Move };
-    }
-
-    fn maybe_sit(&mut self, c: &mut Ctx) {
-        let now = c.scene.now;
-        if self.criminal || now < self.bench_at || now < self.hurry_until {
-            return;
-        }
-        self.bench_at = now + 4.0;
-        if c.scene.rain > 0.15 || self.on_crossing(c.streets) || self.luck.unit() > 0.2 {
-            return;
-        }
-        let Some(i) = c.streets.benches.iter().position(|b| b.at.distance_squared(self.at) < 16.0) else { return };
-        let bench = i as u16;
-        let Some(seat) = (0..2u8).find(|&s| !c.seats.contains(&(bench, s))) else { return };
-        c.seats.push((bench, seat));
-        let seconds = self.luck.between(25.0, 80.0);
-        self.start(Doing::Sit { bench, seat }, now, seconds);
-    }
-
-    fn sit(&mut self, c: &mut Ctx, bench: u16, seat: u8, over: bool) {
-        let b = c.streets.benches[bench as usize];
-        let along = right(b.front) * if seat == 0 { 0.45 } else { -0.45 };
-        let up = b.at + b.front * 0.68 + along;
-        let late = !self.told && c.scene.now - self.since > 9.0;
-        if over || late {
-            self.bench_at = c.scene.now + 60.0;
-            return self.start(Doing::Walk, c.scene.now, 0.0);
-        }
-        if !self.told && self.at.distance(up) > 0.35 {
-            self.orders.velocity = self.steer(c, (up - self.at).normalize_or_zero() * self.pace.min(1.2));
-            return;
-        }
-        self.told = true;
-        self.orders.pose = Pose::Sit;
-        let yaw = yaw_of(b.front);
-        self.orders.face = Some(yaw);
-        self.orders.seat = Some(Seat { at: b.at + b.front * 0.08 + along, yaw, up });
-    }
+    // ---- fists ----------------------------------------------------------------------------------------------------------------
 
     fn fight(&mut self, c: &mut Ctx, whom: Id, over: bool) {
         let now = c.scene.now;
@@ -1032,12 +1177,15 @@ impl Mind {
         let to = foe.at - self.at;
         let distance = to.length();
         if foe.down || over || distance > 11.0 {
+            if !foe.down && !over {
+                self.shout_after(c, whom);
+            }
             // Won, or enough of it. A criminal gets away either way.
-            return if over || self.criminal { self.flee(foe.at, c.streets, now) } else { self.walk_away(foe.at, c.streets, now) };
+            return if over || self.criminal { self.flee(foe.at, c.streets, now) } else { self.walk_away(foe.at, c) };
         }
         self.orders.face = Some(yaw_of(to));
         if distance > 1.25 {
-            self.orders.velocity = self.steer(c, to / distance * 2.8);
+            self.orders.velocity = self.steer(c, to / distance * RUN);
         }
         if distance < 1.7 && now >= self.strike_at {
             self.strike_at = now + f64::from(self.luck.between(0.8, 1.4));
@@ -1094,7 +1242,7 @@ impl Mind {
             return;
         }
         self.ready_at = now + f64::from(self.luck.between(4.0, 9.0));
-        if police(45.0) {
+        if police(45.0) || c.trouble.around(self.at, 30.0).is_some() {
             return;
         }
         let player = &c.scene.player;
@@ -1139,6 +1287,7 @@ impl Mind {
                 c.deeds.push(Deed::Says { who: self.id, line: Speech::Demand });
             } else {
                 c.nudges.push(Nudge::HandsUp { who: whom, by: self.id });
+                c.deeds.push(Deed::Says { who: whom, line: Speech::Help });
             }
             self.hot_until = now + 90.0;
             return;
@@ -1158,7 +1307,10 @@ impl Mind {
         self.orders.pose = Pose::Threaten;
         if victim.kind != Kind::Player {
             // The victim's own temper decides after a moment (see `Crowd::step`).
-            if held > 2.4 {
+            // With the player near it takes a little longer: time to step in.
+            let p = &c.scene.player;
+            let enough = if p.on_foot && p.at.distance(self.at) < 40.0 { 7.0 } else { 2.4 };
+            if held > enough {
                 c.nudges.push(Nudge::LetGo { who: whom, by: self.id });
                 self.flee(victim.at, c.streets, now);
             }
@@ -1187,6 +1339,11 @@ impl Mind {
             self.flee(player.at, c.streets, now);
         }
     }
+}
+
+fn barred(c: &Ctx, link: u32) -> bool {
+    let link = c.streets.link(link);
+    c.trouble.bars(link.a, link.b).is_some()
 }
 
 /// Whether somebody standing at `a` sees somebody at `b`: from eye height to the chest, past everything solid.

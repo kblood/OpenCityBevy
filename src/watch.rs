@@ -105,6 +105,10 @@ fn meter(
     }
 }
 impl Meter {
+    /// How long the frame before this one took, in ms, if that is much too long.
+    pub fn slow(&self) -> Option<f32> {
+        self.times.get(5..)?.last().copied().filter(|ms| *ms > 16.0)
+    }
     /// Ends the measuring, and what came out.
     pub fn stop(&mut self) -> String {
         let name = self.name.take().unwrap_or_default();

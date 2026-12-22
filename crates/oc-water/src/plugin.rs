@@ -352,11 +352,14 @@ fn prompts(
     yard: Res<Yard>,
     mut prompt: ResMut<Prompt>,
     me: Me,
+    acts: Query<&Act>,
     boats: Query<(Entity, &Craft, &Vehicle)>,
     mut get_in: MessageWriter<GetIn>,
 ) {
     let Ok((who, body, seated, swimmer)) = me.single() else { return };
-    if pressed.focus != Focus::Game {
+    // Whoever is being arrested boards nothing: the same keys break them free.
+    let held = acts.get(who).is_ok_and(|a| matches!(a, Act::HandsUp | Act::Cuffed));
+    if held || pressed.focus != Focus::Game {
         return;
     }
     let own = seated.and_then(|s| boats.get(s.car).ok());
@@ -392,7 +395,7 @@ fn prompts(
         prompt.offer(RANK, format!("{key}  {verb} {name}"));
         if pressed.now(action) {
             get_in.write(GetIn { who, car, seat: 0, force: true });
-        } else if let Some(seat) = free.filter(|_| skipper && own.is_none()) {
+        } else if let Some(seat) = free.filter(|_| skipper && own.is_none() && vehicle.keeper != Keeper::Police) {
             prompt.offer(RANK + 1, format!("F  TAKE OVER THE {name} · E  RIDE ALONG"));
             if pressed.now(Action::Interact) {
                 get_in.write(GetIn { who, car, seat: seat as u8, force: false });
@@ -484,11 +487,13 @@ fn answer_get_in(
 ) {
     for g in asked.read() {
         let Ok((craft, vehicle, _)) = boats.get(g.car) else { continue };
-        let Ok((body, _, _, seated, _, false)) = people.get(g.who) else { continue };
+        let Ok((body, act, _, seated, _, false)) = people.get(g.who) else { continue };
         let (m, seat) = (&yard.0[craft.kind].model, g.seat as usize);
         // A crew that was made together with its boat takes its places at once.
         let crew = || owners.get(g.car).is_ok_and(|o| o.0 != "core" && owners.get(g.who).is_ok_and(|w| w == o));
-        let own = craft.course.is_some_and(|c| c.2 == g.who) || vehicle.keeper == Keeper::Police && crew();
+        // The police lift whoever they have cuffed over the side.
+        let lifted = *act == Act::Cuffed;
+        let own = craft.course.is_some_and(|c| c.2 == g.who) || vehicle.keeper == Keeper::Police && (lifted || crew());
         let near = craft.boat.gap(m, body.at + Vec3::Y * 0.6) < REACH + 1.2 && craft.boat.velocity.length() < boat::BOARDS + 2.0;
         let there = vehicle.seats.get(seat).copied().flatten();
         if !near && !own && swimmers.contains(g.who) && body.at.distance(craft.boat.at) < 40.0 {
@@ -709,13 +714,13 @@ fn move_boats(
 /// People in boats sit where the boat is.
 fn seat_riders(
     yard: Res<Yard>,
-    boats: Query<(&Craft, &Body), Without<Person>>,
+    boats: Query<(&Craft, &Body, &Vehicle), Without<Person>>,
     mut people: Query<(Entity, &Seated, &mut Body, &mut Act, Option<&mut Rider>, Has<Dead>), With<Person>>,
     left: Query<Entity, (With<Rider>, Without<Seated>)>,
     mut commands: Commands,
 ) {
     for (who, seated, mut body, mut act, rider, dead) in &mut people {
-        let Ok((craft, now)) = boats.get(seated.car) else { continue };
+        let Ok((craft, now, vehicle)) = boats.get(seated.car) else { continue };
         let m = &yard.0[craft.kind].model;
         let boat = Boat { at: now.at, yaw: now.yaw, ..craft.boat };
         let seat = &m.seats[(seated.seat as usize).min(m.seats.len() - 1)];
@@ -724,7 +729,7 @@ fn seat_riders(
         if !dead && *act == Act::Move {
             *act = Act::Sit;
         }
-        let new = boat.rider(m, seated.seat as usize);
+        let new = boat.rider(m, seated.seat as usize, vehicle.seats[0].is_some());
         match rider {
             Some(mut r) => *r = new,
             None => drop(commands.entity(who).try_insert(new)),

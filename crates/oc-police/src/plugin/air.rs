@@ -200,7 +200,8 @@ fn crew(p: &mut Police, pilot: &mut Pilot, me: Entity, mark: &Mark, stars: u8, o
         out.air(format!("Suspect in sight, {}{}.", manner(mark), heading.unwrap_or_default()));
         pilot.next_hail = pilot.next_hail.max(now + 3.0);
     } else if pilot.had && !pilot.eye.knows {
-        out.air("Lost sight of the suspect. Searching the streets.");
+        let place = if super::boats::at_sea(mark.at) { "bay" } else { "streets" };
+        out.air(format!("Lost sight of the suspect. Searching the {place}."));
         pilot.next_report = now + 1.0;
     }
     pilot.had = pilot.eye.knows;
@@ -212,12 +213,12 @@ fn crew(p: &mut Police, pilot: &mut Pilot, me: Entity, mark: &Mark, stars: u8, o
     match pilot.gunner.think(now, may, sees, clear) {
         Gun::Warn => {
             pilot.next_hail = now + HAIL;
-            out.air("Stop now, or we will open fire!");
+            out.hail("Stop now, or we will open fire!");
         }
         Gun::Fire => shoot(p, pilot, me, mark, target, far, out),
         _ if sees && !calm && now >= pilot.next_hail => {
             pilot.next_hail = now + HAIL;
-            out.air(match () {
+            out.hail(match () {
                 _ if mark.car.is_none() => "This is the police! Stay where you are and raise your hands!",
                 _ if mark.flies => "This is the police! Land your aircraft now!",
                 _ if mark.swims => "This is the police! Stop your boat!",
