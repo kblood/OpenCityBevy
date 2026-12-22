@@ -83,7 +83,7 @@ pub struct Craft {
     /// The last sticks, for the drawn rudders.
     pub sticks: Controls,
     /// Until the blades can be hurt again.
-    spare: f32,
+    pub(crate) spare: f32,
 }
 
 fn clamp1(v: f32) -> f32 {

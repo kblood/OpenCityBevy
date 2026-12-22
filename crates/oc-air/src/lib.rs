@@ -6,9 +6,12 @@
 //!
 //! Frame: right-handed, y up, metres, `yaw = atan2(x, z)`, +z ahead, +x left.
 
+pub mod chute;
+pub mod controls;
 pub mod flight;
 pub mod land;
 pub mod pilot;
+pub mod places;
 pub mod spec;
 
 use glam::{Vec2, Vec3};
