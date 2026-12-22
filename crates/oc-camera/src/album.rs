@@ -98,13 +98,7 @@ impl Album {
     fn write(&self, number: u32, snap: &Snap, note: &Note) -> Result<(), String> {
         let Some(path) = self.path(number) else { return Ok(()) };
         let line = serde_json::to_string(note).map_err(|e| e.to_string())?;
-        let bytes = snap.png(&line)?;
-        // Never half a file under the real name.
-        let half = path.with_extension("part");
-        fs::create_dir_all(path.parent().unwrap_or(Path::new(".")))
-            .and_then(|()| fs::write(&half, bytes))
-            .and_then(|()| fs::rename(&half, &path))
-            .map_err(|e| e.to_string())
+        put(&path, &snap.png(&line)?)
     }
 
     /// Keeps one more and lets the oldest go. The picture is in the album even when the disk refuses it; then the second is why.
@@ -157,6 +151,18 @@ impl Album {
     }
 }
 
+/// Writes a file whole or not at all: a full disk leaves neither half a picture under the real name nor the half beside it.
+pub fn put(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let half = path.with_extension("part");
+    fs::create_dir_all(path.parent().unwrap_or(Path::new(".")))
+        .and_then(|()| fs::write(&half, bytes))
+        .and_then(|()| fs::rename(&half, path))
+        .map_err(|e| {
+            let _ = fs::remove_file(&half);
+            e.to_string()
+        })
+}
+
 fn number_of(file: &str) -> Option<u32> {
     file.strip_prefix("photo-")?.strip_suffix(".png")?.parse().ok()
 }
@@ -207,6 +213,18 @@ mod tests {
         assert_eq!(again.get(5).unwrap().note, Note { hearts: Some(77), ..note(4) });
         assert_eq!(again.picture(5).as_deref(), Some(&Snap::new(8, 4)));
         assert_eq!(again.add(Snap::new(8, 4), note(1)).0, MOST as u32 + 4, "numbers are not used twice");
+    }
+
+    #[test]
+    fn what_cannot_be_written_leaves_nothing_behind() {
+        let folder = Folder::new("half");
+        // A folder with something in it stands where the picture should go.
+        let path = folder.0.join("photo-0001.png");
+        fs::create_dir_all(path.join("in the way")).unwrap();
+        assert!(put(&path, b"a picture").is_err());
+        assert_eq!(folder.files(), 1, "no half");
+        put(&folder.0.join("photo-0002.png"), b"a picture").unwrap();
+        assert_eq!(folder.files(), 2);
     }
 
     #[test]

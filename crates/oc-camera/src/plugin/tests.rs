@@ -134,6 +134,22 @@ fn a_picture_is_taken_kept_looked_at_and_posted() {
 }
 
 #[test]
+fn the_player_is_told_when_the_disk_refuses_a_picture() {
+    let (mut app, _) = app();
+    // A file stands where the folder should be.
+    app.world_mut().resource_mut::<Desk>().album = Album::open(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml").as_ref());
+    choose(&mut app, "camera");
+    press(&mut app, &[]);
+    press(&mut app, &[Action::Fire]);
+    let id = app.world().resource::<Log>().takes[0];
+    app.world_mut().write_message(Taken { id, snap: Arc::new(Snap::new(640, 360)) });
+    app.update();
+    let frame = app.world().resource::<Finder>().0.clone().unwrap();
+    assert!(frame.note.contains("Not on the disk"), "{}", frame.note);
+    assert_eq!(app.world().resource::<Desk>().album.len(), 1, "it can be looked at until the end");
+}
+
+#[test]
 fn bystanders_film_a_robbery_and_stop_when_the_player_comes() {
     let (mut app, me) = app();
     let crowd: Vec<Entity> = (0..12).map(|n| someone(&mut app, Vec3::new(n as f32 - 6.0, 0.0, 20.0), n)).collect();
