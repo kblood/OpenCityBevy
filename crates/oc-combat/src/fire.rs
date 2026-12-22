@@ -95,9 +95,9 @@ impl<K: Copy> Fires<K> {
         }
     }
 
-    /// The flame somebody with these feet stands in; `wide` is how far they reach out themselves.
-    pub fn under(&self, feet: Vec3, wide: f32) -> Option<&Flame<K>> {
-        self.0.iter().find(|f| (-1.2..1.3).contains(&(f.at.y - feet.y)) && (f.at.x - feet.x).hypot(f.at.z - feet.z) < RADIUS + wide)
+    /// The flames somebody with these feet stands in; `wide` is how far they reach out themselves.
+    pub fn under(&self, feet: Vec3, wide: f32) -> impl Iterator<Item = &Flame<K>> {
+        self.0.iter().filter(move |f| (-1.2..1.3).contains(&(f.at.y - feet.y)) && (f.at.x - feet.x).hypot(f.at.z - feet.z) < RADIUS + wide)
     }
 }
 
@@ -143,7 +143,7 @@ mod tests {
         assert_eq!(fires.all().len(), MOST);
         assert!(fires.all().iter().all(|f| f.until < 5.0));
         let f = fires.all()[0].at;
-        assert!(fires.under(f + Vec3::X * 0.5, 0.0).is_some() && fires.under(f + Vec3::Y * 3.0, 0.0).is_none());
+        assert!(fires.under(f + Vec3::X * 0.5, 0.0).next().is_some() && fires.under(f + Vec3::Y * 3.0, 0.0).next().is_none());
         fires.step(5.0, 1.0, &open, &mut chance);
         assert!(fires.is_empty());
     }

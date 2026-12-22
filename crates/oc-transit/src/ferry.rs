@@ -1,0 +1,186 @@
+//! The bay ferry: a small cabin boat between two of the harbour's pontoons and the southern headland. Near the player it is a real
+//! boat with a skipper; far away only its place in the round counts.
+
+use crate::tram::Slab;
+use glam::{Vec2, Vec3};
+
+pub const MODEL: &str = "heron_cruiser";
+pub const PAINT: u32 = 0x1f_6f9a;
+pub const FARE: i64 = 4;
+pub const STANDS: f32 = 22.0;
+/// Share of full throttle, and the speed that makes.
+pub const PACE: f32 = 0.6;
+const SPEED: f32 = 8.5;
+/// The first metres and the last are slow.
+const SLOW: f32 = 9.0;
+/// The deck of a landing, a little over half a metre above still water.
+pub const DECK: f32 = -1.45;
+
+pub struct Landing {
+    pub name: &'static str,
+    /// The middle of the stage where one waits.
+    pub stage: Vec2,
+    /// Where the boat lies.
+    pub berth: Vec2,
+}
+/// From north to south.
+pub static LANDINGS: [Landing; 3] = [
+    Landing { name: "Market Pier", stage: Vec2::new(653.2, 55.0), berth: Vec2::new(657.2, 55.0) },
+    Landing { name: "Harbor Pier", stage: Vec2::new(653.2, 415.0), berth: Vec2::new(657.2, 415.0) },
+    Landing { name: "South Point", stage: Vec2::new(660.4, 634.0), berth: Vec2::new(664.0, 634.0) },
+];
+/// The order of a round.
+const ROUND: [usize; 4] = [0, 1, 2, 1];
+
+impl Landing {
+    pub fn near(p: Vec2) -> (usize, f32) {
+        LANDINGS.iter().map(|l| l.stage.distance(p)).enumerate().min_by(|a, b| a.1.total_cmp(&b.1)).unwrap_or((0, f32::INFINITY))
+    }
+    pub fn deck(&self) -> Vec3 {
+        Vec3::new(self.stage.x, DECK, self.stage.y)
+    }
+    /// On its stage, or farther out. On the pontoon before it people fish: there the use key is not the ferry's.
+    pub fn on_stage(&self, p: Vec2) -> bool {
+        p.x >= self.stage.x - 1.3
+    }
+}
+
+/// How far the ferry is on its round.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Trip {
+    leg: usize,
+    /// Seconds it still lies at the landing where the leg begins.
+    pub stands: f32,
+    /// Seconds under way.
+    pub gone: f32,
+}
+impl Trip {
+    /// The landing it lies at or came from, and the one it goes to.
+    pub fn from(&self) -> usize {
+        ROUND[self.leg % 4]
+    }
+    pub fn to(&self) -> usize {
+        ROUND[(self.leg + 1) % 4]
+    }
+    pub fn lies(&self) -> bool {
+        self.stands > 0.0
+    }
+    fn seconds(leg: usize) -> f32 {
+        LANDINGS[ROUND[leg % 4]].berth.distance(LANDINGS[ROUND[(leg + 1) % 4]].berth) / SPEED + SLOW
+    }
+    /// Where it is by the timetable.
+    pub fn place(&self) -> Vec2 {
+        if self.lies() {
+            return LANDINGS[self.from()].berth;
+        }
+        let t = (self.gone / Self::seconds(self.leg)).clamp(0.0, 1.0);
+        LANDINGS[self.from()].berth.lerp(LANDINGS[self.to()].berth, t * t * (3.0 - 2.0 * t))
+    }
+    /// It makes fast at the landing it was bound for.
+    pub fn arrive(&mut self) {
+        *self = Trip { leg: (self.leg + 1) % 4, stands: STANDS, gone: 0.0 };
+    }
+    /// Time passes. `real` boats arrive when they are there; the others when it is time.
+    pub fn pass(&mut self, dt: f32, real: bool) {
+        if self.lies() {
+            self.stands -= dt;
+            return;
+        }
+        self.gone += dt;
+        if !real && self.gone >= Self::seconds(self.leg) {
+            self.arrive();
+        }
+    }
+    /// Much too long under way: something holds it.
+    pub fn late(&self) -> bool {
+        self.gone > 2.0 * Self::seconds(self.leg) + 30.0
+    }
+    /// Seconds until it lies at a landing.
+    pub fn eta(&self, landing: usize) -> f32 {
+        if self.lies() && self.from() == landing {
+            return 0.0;
+        }
+        let mut t = self.stands.max(0.0) - self.gone;
+        for n in 0..4 {
+            t += Self::seconds(self.leg + n);
+            if ROUND[(self.leg + n + 1) % 4] == landing {
+                break;
+            }
+            t += STANDS;
+        }
+        t.max(1.0)
+    }
+}
+
+/// The stages, with a post for the board and a lamp.
+pub fn blocks() -> Vec<(String, Vec<Slab>)> {
+    let wood = 0x9a_7b55;
+    LANDINGS
+        .iter()
+        .enumerate()
+        .map(|(i, l)| {
+            let mut out = vec![];
+            let mut put = |x: f32, y: f32, z: f32, size: [f32; 3], colour: u32, solid: bool, lit: bool| {
+                out.push(Slab { at: Vec3::new(l.stage.x + x, y, l.stage.y + z), size: size.into(), colour, solid, lit })
+            };
+            put(0.0, DECK - 0.3, 0.0, [2.6, 0.6, 7.0], wood, true, false);
+            put(1.22, DECK + 0.02, 0.0, [0.12, 0.05, 7.0], 0xe8_c14a, false, false);
+            for z in [-3.2, 3.2] {
+                put(1.1, DECK - 1.4, z, [0.24, 4.4, 0.24], 0x4a_4238, true, false);
+            }
+            // The board stands at the landward end, out of the way.
+            for z in [-3.3, -1.7] {
+                put(-1.1, DECK + 1.3, z, [0.1, 2.6, 0.1], 0x3a_3f44, true, false);
+            }
+            put(-1.1, DECK + 2.1, -2.5, [0.08, 0.9, 1.7], 0x1f_4a66, true, false);
+            put(-1.1, DECK + 2.66, -2.5, [0.3, 0.06, 1.7], 0xff_ffff, false, true);
+            if l.stage.x > 659.0 {
+                // From the headland down to the stage, along the wall.
+                for k in 0..5 {
+                    let top = DECK + 0.29 * (k + 1) as f32;
+                    put(-0.9, top - 0.75, 1.6 + 0.42 * k as f32, [1.0, 1.5, 0.44], 0x8f_8c86, true, false);
+                }
+            }
+            (format!("transit/landing/{i}"), out)
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_timetable_is_kept() {
+        let mut t = Trip { leg: 0, stands: STANDS, gone: 0.0 };
+        for want in [2, 0, 1] {
+            let (eta, mut took) = (t.eta(want), 0.0);
+            while !(t.lies() && t.from() == want) && took < 600.0 {
+                let before = t.place();
+                t.pass(0.1, false);
+                assert!(before.distance(t.place()) < 1.6, "it does not jump");
+                took += 0.1;
+            }
+            assert!((took - eta).abs() < 1.5, "landing {want}: said {eta}, took {took}");
+        }
+        assert_eq!(t.eta(1), 0.0);
+    }
+
+    #[test]
+    fn a_real_boat_arrives_when_it_is_there() {
+        let mut t = Trip { leg: 1, stands: 0.0, gone: 0.0 };
+        assert_eq!((t.from(), t.to()), (1, 2));
+        (0..3000).for_each(|_| t.pass(0.1, true));
+        assert!(!t.lies() && t.late());
+        t.arrive();
+        assert_eq!((t.from(), t.to(), t.lies(), t.late()), (2, 1, true, false));
+    }
+
+    #[test]
+    fn boats_come_alongside_the_stage() {
+        for l in &LANDINGS {
+            let gap = l.berth.x - 1.7 - (l.stage.x + 1.3);
+            assert!((0.2..1.2).contains(&gap) && l.berth.y == l.stage.y, "{} {gap}", l.name);
+        }
+    }
+}

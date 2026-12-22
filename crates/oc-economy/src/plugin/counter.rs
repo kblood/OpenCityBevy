@@ -87,6 +87,9 @@ pub(super) fn open(
     if !rules::serves(shop) && shelf.end.0.shuts(shop.kind).is_none() {
         return;
     }
+    if shop.kind.is_stall() && !shelf.stalls.0.contains(&shop.id) {
+        return;
+    }
     if let Some(why) = closed(i, &clock, &shelf) {
         prompt.offer(RANK, format!("{} · {why}", shop.name));
         return;
@@ -128,6 +131,7 @@ pub(super) struct Shelf<'w> {
     held: Res<'w, Held>,
     holdings: Res<'w, Holdings>,
     end: Res<'w, wants::StoryEnd>,
+    stalls: Res<'w, wants::Stalls>,
     parts: Res<'w, wants::GunParts>,
     masked: Res<'w, wants::Masked>,
 }
@@ -135,7 +139,7 @@ impl Shelf<'_> {
     fn rows(&self, i: usize, health: &Health, cars: &[Vec2]) -> Vec<crate::dialog::Row> {
         let (shop, estate, end) = (&SHOPS[i], &self.holdings.0, self.end.0);
         match shop.kind {
-            Kind::Dealer => dealer::stock(&self.staff.sold, self.wanted.stars > 0),
+            Kind::Dealer => dealer::list(&self.staff.sold, cars, self.wanted.stars > 0),
             Kind::TowLot => garage::tow_rows(&self.garaged.fleet, spot_free(cars), |g| estate.opens(g), dealer::name_of),
             Kind::Broker => craft::rows(estate, craft::free_berth(cars).is_some()),
             kind => {

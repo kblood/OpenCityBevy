@@ -7,6 +7,7 @@ pub mod city_map;
 pub mod feed;
 pub mod finder;
 pub mod gps;
+pub mod latch;
 pub mod pages;
 pub mod settings;
 pub mod tips;

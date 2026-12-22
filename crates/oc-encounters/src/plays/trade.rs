@@ -36,7 +36,7 @@ pub fn parcel(w: &mut Show, s: &Scene) {
             let takes = w.tap(s, "PICK UP THE PARCEL");
             let opens = w.hold(s, "OPEN IT");
             if takes || opens {
-                w.sound("accept", lies);
+                w.sound("rustle", lies);
                 w.loose(Vec::new());
                 w.to(s, Beat::Carry);
             }
@@ -83,7 +83,7 @@ pub fn wallet(w: &mut Show, s: &Scene) {
         }
         if s.hero.on_foot() && off < 1.9 && w.tap(s, "PICK UP THE WALLET") {
             w.met = true;
-            w.sound("accept", lies);
+            w.sound("rustle", lies);
             w.loose(Vec::new());
             let name = w.name(0);
             w.notice(format!("${INSIDE} and a card: {name}. Somebody up the street is turning out their pockets."));

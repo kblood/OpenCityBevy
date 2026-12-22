@@ -16,8 +16,8 @@
   "start": [-722.0, -14.5],
   "people": {
     "crane": { "name": "Crane", "seed": 6204, "at": [-725.0, -14.5], "yaw": 1.5708, "does": "waits" },
-    "clerk": { "name": "the pay clerk", "seed": 6271, "at": [-802.0, 14.0], "yaw": 1.5708, "does": "watches",
-      "round": [[-806.0, 14.0], [-802.0, 14.0]] }
+    "clerk": { "name": "the pay clerk", "seed": 6271, "at": [-764.0, 3.0], "yaw": 1.5708, "does": "watches",
+      "round": [[-768.0, 3.0], [-764.0, 3.0]] }
   },
   "cars": {
     "wages": { "name": "the wages car", "model": "halden_suv", "paint": "#3f6b4a", "at": [-842.0, 12.0], "yaw": 1.5708, "locked": true, "spare": true }
@@ -30,8 +30,8 @@
         "Crane: The pilot, a clerk, and now two people with a scarf.",
         "Crane: The clerk has a round. Walk behind him, and see where the bags lie."
       ] },
-    { "goal": "shadow", "who": "clerk", "to": [[-812.0, 6.0], [-824.0, -16.0], [-846.0, -16.0], [-846.0, 6.0]], "far": 48.0,
-      "text": "Follow the pay clerk across the apron. Keep your distance when he looks back." },
+    { "goal": "shadow", "who": "clerk", "to": [[-790.0, 2.0], [-812.0, 6.0], [-824.0, -16.0], [-846.0, -16.0], [-846.0, 6.0]], "far": 48.0,
+      "text": "Follow the pay clerk to the apron. Keep your distance when he looks back." },
     { "goal": "look", "at": [-842.0, 12.0], "height": 1.0, "far": 45.0, "seconds": 3.0, "text": "Take a good look at the wages car.",
       "says": [
         "Crane: What does it look like?",

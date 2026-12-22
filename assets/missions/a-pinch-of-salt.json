@@ -17,7 +17,7 @@
   "people": {
     "wendeline": { "name": "Wendeline", "seed": 6179, "at": [-826.0, 34.0], "yaw": 3.1416, "does": "waits" },
     "runner": { "name": "the bookmaker's runner", "seed": 6132, "at": [-822.0, -20.0], "yaw": 3.1416, "does": "watches",
-      "round": [[-822.0, -32.0], [-822.0, -20.0]], "from": 5 }
+      "round": [[-822.0, -32.0], [-822.0, -20.0]], "from": 4 }
   },
   "cars": {
     "plover": { "name": "the yellow Plover", "model": "plover_plane", "paint": "#e8b84a", "at": [-835.0, 40.0], "yaw": -1.5708 }

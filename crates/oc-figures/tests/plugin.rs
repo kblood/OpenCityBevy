@@ -10,7 +10,7 @@ use oc_contract::*;
 use oc_figures::{
     looks::{HatShape, Legs, Top},
     plugin::{Drawn, FiguresPlugin},
-    wants::{Afloat, CarAim, Carries, Colours, Dragged, FieldDress, FigureMesh, Lies, Loose, Muzzle, Perch, Rides, Wields},
+    wants::{Afloat, CarAim, Carries, Colours, Diver, Dragged, FieldDress, FigureMesh, Lies, Loose, Muzzle, Perch, Rides, Wields},
 };
 use std::{path::PathBuf, sync::Arc};
 
@@ -247,4 +247,29 @@ fn boxes_are_carried_and_the_limp_dragged() {
     app.world_mut().entity_mut(body).remove::<Dragged>();
     run(&mut app, 300);
     assert!(app.world().get::<Lies>(body).unwrap().asleep);
+}
+
+#[test]
+fn a_diver_wears_the_tank_everywhere_but_in_cars() {
+    let mut app = game();
+    let who = person(&mut app, Role::Player, Vec3::ZERO, Act::Move);
+    app.world_mut().entity_mut(who).insert(Player);
+    run(&mut app, 3);
+    let bare = triangles(&mut app, FigureMesh::Player);
+    // A shadow on the ground comes and goes with less.
+    let worn = |app: &mut App| {
+        run(app, 3);
+        (bare + 100..bare + 400).contains(&triangles(app, FigureMesh::Player))
+    };
+    assert!(!worn(&mut app));
+    app.world_mut().entity_mut(who).insert(Diver);
+    assert!(worn(&mut app));
+    let car = app.world_mut().spawn(Body { half: Vec3::new(0.95, 0.7, 2.2), ..default() }).id();
+    app.world_mut().entity_mut(who).insert(Seated { car, seat: 0 });
+    assert!(!worn(&mut app), "no room in a car");
+    app.world_mut().entity_mut(who).remove::<Seated>();
+    *app.world_mut().get_mut::<Act>(who).unwrap() = Act::Limp;
+    assert!(worn(&mut app), "it stays on whoever falls");
+    app.world_mut().entity_mut(who).remove::<Diver>();
+    assert!(!worn(&mut app));
 }

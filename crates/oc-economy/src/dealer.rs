@@ -17,6 +17,10 @@ pub const AFTER_SALE: Vec2 = Vec2::new(224.4, 271.5);
 /// The booth's middle; its window looks east.
 pub const BOOTH: Vec2 = Vec2::new(199.2, 268.5);
 const STAND_Z: f32 = 286.4;
+/// Where a vehicle from the catalogue is put down, in white lines, nose to the street.
+pub const DELIVERY: Bay = Bay::new(214.0, 272.0, 1.7, 3.4, std::f32::consts::PI);
+/// What must be empty for that: room for the longest van behind another, or for one that stands across.
+const YARD: Bay = Bay::new(214.0, 272.0, 4.0, 6.2, std::f32::consts::PI);
 
 /// Model, name, list price and paint of the car on each stand, cheapest first.
 pub const STANDS: [(&str, &str, i64, u32); 6] = [
@@ -27,11 +31,30 @@ pub const STANDS: [(&str, &str, i64, u32); 6] = [
     ("skarv_gt", "Skarv GT", 980, 0x6b6f74),
     ("tolvan_box", "Tolvan Box", 1150, 0x3e5a5e),
 ];
-/// Model, name and list price of the bikes. He buys them but has none to sell.
-pub const BIKES: [(&str, &str, i64); 2] = [("basalt_roadster", "Basalt 650", 820), ("pip_commuter", "Pip 125", 310)];
+/// Model, name and list price of the bikes: from his catalogue, too.
+pub const BIKES: [(&str, &str, i64); 4] = [
+    ("basalt_roadster", "Basalt 650", 820),
+    ("pip_commuter", "Pip 125", 310),
+    ("wisp_scooter", "Wisp 110", 180),
+    ("drover_chopper", "Grelmoor 1100", 940),
+];
+/// Cars he buys, but does not keep on a stand: they are ordered from the catalogue on his lot.
+pub const CATALOGUE: [(&str, &str, i64); 8] = [
+    ("bobbin_city", "Bobbin", 190),
+    ("harrow_pickup", "Harrow Pickup", 610),
+    ("marlow_cabrio", "Marlow Tideway", 690),
+    ("carter_van", "Carter Parcel Van", 760),
+    ("tarn_offroad", "Tarn Fellrunner", 790),
+    ("brannock_muscle", "Brannock 400", 840),
+    ("merrow_sedan", "Merrow Grand", 880),
+    ("sirel_sport", "Sirel S2", 1090),
+];
 /// Vehicles of the army: he takes them, but never has one to sell.
 const ARMY: [(&str, &str, i64); 3] =
     [("army_truck", "Bastion Hauler", 1900), ("army_scout", "Bastion Outrider", 2600), ("army_tracked", "Bastion Crawler", 6000)];
+/// The paint that a vehicle from the catalogue comes in.
+const PAINTS: [u32; 5] = [0x7a2f2b, 0x2f4c6b, 0xb9ad93, 0x46584a, 0x2b2e33];
+
 /// Middle and yaw of a stand.
 pub fn stand(i: usize) -> (Vec2, f32) {
     (Vec2::new(204.0 + 6.0 * i as f32, STAND_Z), std::f32::consts::PI)
@@ -42,14 +65,14 @@ pub fn name_of(model: &str) -> String {
     if let Some(s) = STANDS.iter().find(|s| s.0 == model) {
         return s.1.into();
     }
-    if let Some(b) = BIKES.iter().chain(&ARMY).find(|b| b.0 == model) {
+    if let Some(b) = BIKES.iter().chain(&CATALOGUE).chain(&ARMY).find(|b| b.0 == model) {
         return b.1.into();
     }
     let words = model.split(['_', '-']).filter(|w| !w.is_empty());
     words.map(|w| w[..1].to_uppercase() + &w[1..]).collect::<Vec<_>>().join(" ")
 }
 pub fn list_price(model: &str) -> i64 {
-    let other = BIKES.iter().chain(&ARMY).find(|b| b.0 == model).map(|b| b.2);
+    let other = BIKES.iter().chain(&CATALOGUE).chain(&ARMY).find(|b| b.0 == model).map(|b| b.2);
     other.or(STANDS.iter().find(|s| s.0 == model).map(|s| s.2)).unwrap_or(UNKNOWN)
 }
 
@@ -99,4 +122,30 @@ pub fn stock(sold: &[bool; 6], wanted: bool) -> Vec<Row> {
         Row::new(s.0, format!("Used {}", s.1), s.2).note(format!("On the lot · stand {}", i + 1)).refused(refusal)
     };
     STANDS.iter().enumerate().map(row).collect()
+}
+
+/// What he orders in: cars and bikes that stand on no stand of his. `free` says that nothing stands on [`DELIVERY`].
+pub fn catalogue(free: bool, wanted: bool) -> Vec<Row> {
+    let why = if wanted { Some("Not while the police want you") } else { (!free).then_some("Drive the last one off the yard first") };
+    let row = |&(model, name, price): &(&str, &str, i64)| {
+        Row::new(format!("{ORDER}{model}"), format!("Order {name}"), price).note("From the catalogue · stands in the yard").refused(why)
+    };
+    CATALOGUE.iter().chain(&BIKES).map(row).collect()
+}
+const ORDER: &str = "order/";
+/// The model that a row of the catalogue sells, and its paint.
+pub fn ordered(row: &str) -> Option<(&str, u32)> {
+    let model = row.strip_prefix(ORDER)?;
+    let i = CATALOGUE.iter().chain(&BIKES).position(|c| c.0 == model)?;
+    Some((model, PAINTS[i % PAINTS.len()]))
+}
+/// Whether a vehicle can be put down in the yard, with these standing about.
+pub fn yard_free(cars: &[Vec2]) -> bool {
+    !cars.iter().any(|p| YARD.holds(*p))
+}
+/// All that he sells, the cars on the stands first.
+pub fn list(sold: &[bool; 6], cars: &[Vec2], wanted: bool) -> Vec<Row> {
+    let mut rows = stock(sold, wanted);
+    rows.extend(catalogue(yard_free(cars), wanted));
+    rows
 }
