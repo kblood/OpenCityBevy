@@ -749,7 +749,9 @@ mod tests {
                     let rows = match e.binding {
                         0 => oc_sky::wants::BLOCK,
                         5 => 2,
-                        _ => BULBS,
+                        6 => BULBS,
+                        7 => 3 * ROOMS,
+                        _ => 0,
                     };
                     asked.contains("var<uniform>") && min_binding_size.map(|s| s.get()) == Some(rows as u64 * 16)
                 }
