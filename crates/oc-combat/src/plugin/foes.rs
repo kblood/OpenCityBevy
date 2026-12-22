@@ -320,7 +320,7 @@ pub fn plan(
     f.arms.draw(Some("taser"), now);
     f.raised = 0.0;
     let text = if up { "Come down! Stunner!" } else { "Stop running! Stunner!" };
-    say.write(Say { who: "Officer".into(), text: text.into(), seconds: 1.8, kind: Spoken::Warning });
+    say.write(Say { who: "Officer".into(), text: text.into(), seconds: rules::STUN_WARNING as f32, kind: Spoken::Force });
     out.sound("weapon_draw", who.at, 0.8);
     foes.stun_at = now + rules::STUN_AGAIN;
     let doing = Doing::Stun { fired: false, still: 0.0, up };

@@ -146,11 +146,12 @@ fn a_menu_that_wants_an_answer_offers_no_way_back() {
 fn spoken_lines_keep_their_kind() {
     let mut app = app();
     let say = |app: &mut App, who: &str, kind| {
-        app.world_mut().write_message(Say { who: who.into(), text: "Well, then.".into(), seconds: 2.0, kind });
+        app.world_mut().write_message(Say { who: who.into(), text: "Well, then.".into(), seconds: 1.5, kind });
         app.update();
     };
     say(&mut app, "Driver", Spoken::Street);
     say(&mut app, "Officer", Spoken::Warning);
+    say(&mut app, "Guard", Spoken::Force);
     say(&mut app, "Ann", Spoken::Mission);
     let mut order = Vec::new();
     for _ in 0..120 {
@@ -160,7 +161,7 @@ fn spoken_lines_keep_their_kind() {
             order.push(shown.line.who.clone());
         }
     }
-    assert_eq!(order, ["Driver", "Ann", "Officer"]);
+    assert_eq!(order, ["Driver", "Ann", "Guard", "Officer"]);
 }
 
 #[test]

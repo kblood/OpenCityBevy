@@ -105,7 +105,7 @@ pub fn pack(clock: Res<Clock>, mut police: ResMut<Police>, mut out: Out, units: 
     let push = pack.nudge.step(now, stars, speed, in_place, safe);
     pack.push = push == Push::Go;
     if push == Push::Warn {
-        out.order("Stop the car, or we push you off the road!");
+        out.threat("Stop the car, or we push you off the road!");
     }
 }
 

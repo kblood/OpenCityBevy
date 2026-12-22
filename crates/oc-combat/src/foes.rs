@@ -160,8 +160,8 @@ pub const RUNS_FOR: f64 = 1.0;
 pub const RUNS: f32 = 3.0;
 /// The shout comes no farther away than the first, the shot no farther than the second.
 pub const STUN_RANGE: (f32, f32) = (7.0, 8.8);
-/// From the shout to the shot; standing still this long ends it.
-pub const STUN_WARNING: f64 = 1.1;
+/// From the shout to the shot, long enough to read it and to give in; standing still this long ends it.
+pub const STUN_WARNING: f64 = 2.4;
 pub const GIVES_IN: f64 = 0.3;
 pub const STUN_AGAIN: f64 = 11.0;
 /// The player lies this long: enough for the officer to walk up, not enough for a nap.

@@ -917,6 +917,7 @@ fn listen(
     for l in lines.read().filter(|_| settings.subtitles) {
         let rank = match l.kind {
             Spoken::Mission => Rank::Mission,
+            Spoken::Force => Rank::Force,
             Spoken::Warning => Rank::Warning,
             Spoken::Street => Rank::Street,
         };

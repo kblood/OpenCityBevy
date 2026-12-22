@@ -1022,6 +1022,35 @@ fn a_warning_does_not_wait_for_the_street() {
 }
 
 #[test]
+fn the_last_word_before_force_can_be_read_and_no_everyday_order_takes_its_place() {
+    let mut f = Feed::default();
+    f.say("Officer", "Get down from there!", 2.0, Rank::Warning);
+    f.step(0.9);
+    f.say("Officer", "Come down! Stunner!", 2.4, Rank::Force);
+    f.say("Officer", "Get on the ground!", 2.0, Rank::Warning);
+    let said = told(&mut f);
+    assert_eq!(texts(&said), ["Get down from there!", "Come down! Stunner!"]);
+    assert!(said[1].1 < 0.11, "at once: {said:?}");
+    // Up for its whole time, whatever is shouted meanwhile, and before what others want.
+    f.say("Radio", "Clear skies today.", 5.0, Rank::Street);
+    f.say("Soldier", "Halt!", 2.0, Rank::Warning);
+    f.say("Officer", "Get on the ground!", 2.0, Rank::Warning);
+    f.say("Officer", "Stop running! Stunner!", 2.4, Rank::Force);
+    let (mut up, mut time) = (vec![], 0.0f32);
+    while time < 6.0 {
+        if time > 1.0 {
+            f.say("Officer", "Get on the ground!", 2.0, Rank::Warning);
+        }
+        if f.first_line().text == "Stop running! Stunner!" {
+            up.push(time);
+        }
+        f.step(0.05);
+        time += 0.05;
+    }
+    assert!(up[0] < 0.5 && up[up.len() - 1] - up[0] > 1.9, "{} to {}", up[0], up[up.len() - 1]);
+}
+
+#[test]
 fn mission_lines_are_all_shown_in_order_and_whole() {
     let long = "Take the van to the yard behind the market before the shift changes. Leave the keys on the wheel, and talk to nobody.";
     let mut f = Feed::default();
