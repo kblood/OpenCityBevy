@@ -762,8 +762,11 @@ pub(super) mod tests {
         pub(crate) fn quarrel_now(&mut self) {
             self.next = Some(0.0);
         }
-        pub(crate) fn job(&mut self) -> &mut Option<turf::Job> {
-            &mut self.job
+        pub(crate) fn take_job(&mut self, job: turf::Job) {
+            self.job = Some(job);
+        }
+        pub(crate) fn given(&self) -> Option<turf::Job> {
+            self.job
         }
         pub(crate) fn covered(&self) -> Option<(usize, usize)> {
             self.covered
