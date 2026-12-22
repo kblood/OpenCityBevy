@@ -8,7 +8,7 @@ use crate::{
     goods::{self, Buyer, Gives},
     money,
     parking::{self, District, Kind as SlotKind, SLOTS},
-    places::{Visit, flat},
+    places::{Visit, district, flat},
     respray,
     robbery::{Event, Sees, State, Stickup, Temper, temper},
     save::{Bad, Hero, SCHEMA, SaveFile, Store, VERSION, save_refusal},
@@ -608,4 +608,17 @@ fn nobody_pays_for_what_the_pockets_have_no_room_for() {
         assert!(sold("shotgun") && sold("grenade"), "he carries none yet");
     }
     assert!(why(&b, Kind::Pawn, "bat").is_some() && why(&b, Kind::Pawn, "knife").is_none());
+}
+
+#[test]
+fn a_save_from_outside_the_city_says_where_it_was_made() {
+    use oc_city::outland::{ISLES, LANDING};
+    assert_eq!(district(LANDING.at), "Heron Flats");
+    // Ashore, and at anchor off the beach.
+    for (i, name) in ISLES.iter().zip(["Gannet Light", "Merrow Key", "Rust Bank"]) {
+        assert_eq!([0.0, 0.9, 1.2].map(|ring| district(i.at_ring(i.at, ring))), [name; 3]);
+    }
+    assert_eq!(district(Vec2::new(900.0, 0.0)), "The bay");
+    let city = [(100.0, 100.0), (100.0, 600.0), (-100.0, 100.0), (-100.0, -100.0), (100.0, -100.0)];
+    assert_eq!(city.map(|(x, z)| district(Vec2::new(x, z))), ["Downtown", "Lakeside", "Midrise", "Corridor", "Suburbs"]);
 }

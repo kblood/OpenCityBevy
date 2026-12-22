@@ -1,0 +1,22 @@
+[
+  { "id": "camp_bunk", "kind": "sleep", "at": [147.6, 0.0, -948.6], "yaw": 3.14, "name": "Bunk at Camp Kingfisher",
+    "note": "The middle cabin, whose door is gone. By car down the dirt track, by airboat up the creek." },
+  { "id": "hummock_bunk", "kind": "sleep", "at": [433.6, -0.9, -840.8], "yaw": 3.14, "name": "Bunk on the hummock",
+    "note": "The cabin past the big bend of the northern channel. Boats only." },
+  { "id": "hummock", "kind": "hideout", "at": [434.6, -0.9, -840.2], "yaw": 1.57, "name": "The hummock",
+    "note": "A cabin with a table and a lamp, water on all sides, no road. A channel runs 25 m east of it." },
+  { "id": "camp_well", "kind": "hidden", "at": [166.0, 0.0, -930.5], "yaw": 3.14, "name": "The well",
+    "note": "East end of the camp." },
+  { "id": "bird_hide", "kind": "hidden", "at": [326.6, -1.2, -736.6], "yaw": 2.4, "name": "The bird hide",
+    "note": "The far corner of the hide at the end of the boardwalk." },
+  { "id": "heron_island", "kind": "hidden", "at": [520.0, -1.5, -965.0], "yaw": 0.0, "name": "Heron island",
+    "note": "Among the mangroves south of the channel from the sea." },
+  { "id": "stiltwater_back", "kind": "hidden", "at": [285.0, -0.9, -802.5], "yaw": 3.14, "name": "Behind the first house",
+    "note": "The narrow boards behind the grey house in Stiltwater." },
+  { "id": "gannet_gallery", "kind": "hidden", "at": [1096.6, 22.85, -646.6], "yaw": 2.36, "name": "The gallery of Gannet Light",
+    "note": "Up the lighthouse, on the side away from the city." },
+  { "id": "merrow_hedge", "kind": "hidden", "at": [1097.0, 1.6, 779.0], "yaw": 1.57, "name": "Behind the wing",
+    "note": "Between the house on Merrow Key and its eastern hedge." },
+  { "id": "rust_hold", "kind": "hidden", "at": [838.8, 1.0, -792.6], "yaw": 4.04, "name": "The hold of the wreck",
+    "note": "The after part of the freighter on Rust Bank, under the cabin." }
+]

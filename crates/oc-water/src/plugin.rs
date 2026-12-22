@@ -345,6 +345,8 @@ fn traffic(
         }
         near.clear();
         near.extend(others.iter().filter(|o| o.0 != entity).map(|o| o.1));
+        // Round the islands too.
+        near.extend(oc_city::outland::shores(flat(craft.boat.at), 80.0).map(|p| (p, Vec2::ZERO, 4.0)));
         let model = &yard.0[craft.kind].model;
         let helm = if let Some(sail) = sail {
             pilot(sail, &craft.boat, model, &near)
