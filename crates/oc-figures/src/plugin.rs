@@ -7,7 +7,7 @@ use crate::{
     looks::{Kind, Looks},
     props::{Prop, prop},
     sculpt::Batch,
-    wants::{Afloat, CarAim, Carries, Colours, Dragged, FieldDress, FigureMesh, Lies, Loose, Muzzle, Rides, Stance, Wields},
+    wants::{Afloat, CarAim, Carries, Colours, Diver, Dragged, FieldDress, FigureMesh, Lies, Loose, Muzzle, Rides, Stance, Wields},
 };
 use bevy::{
     asset::RenderAssetUsages,
@@ -193,6 +193,7 @@ struct Scene<'w, 's> {
     pressed: Option<Res<'w, Pressed>>,
     boxes: Query<'w, 's, (Entity, &'static Carries)>,
     dragged: Query<'w, 's, (Entity, &'static Dragged)>,
+    divers: Query<'w, 's, (), With<Diver>>,
 }
 
 /// What [`show`] keeps from frame to frame.
@@ -215,7 +216,7 @@ fn show(
     drawn_on: Query<(&FigureMesh, &Mesh3d)>,
     mut kept: Local<Kept>,
 ) {
-    let Scene { town, clock, view, held, pressed, boxes, dragged } = scene;
+    let Scene { town, clock, view, held, pressed, boxes, dragged, divers } = scene;
     let Kept { frame, things, room } = &mut *kept;
     *frame = frame.wrapping_add(1);
     let mut batches = room.map(Batch::with_room);
@@ -303,6 +304,8 @@ fn show(
                 cars: &near_cars,
             };
             figure.update(&now);
+            // No seat of a car has room for a tank.
+            figure.dives(divers.contains(entity) && (seated.is_none() || rides.is_some()));
 
             let lying = figure.limp.as_ref().map(|l| Lies { at: l.middle(), asleep: l.asleep });
             match (lies, lying) {

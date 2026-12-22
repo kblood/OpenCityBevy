@@ -228,6 +228,8 @@ pub struct Figure {
     grip: [f32; 2],
     tool: Option<(String, Prop)>,
     parcel: Option<(Carries, Shape)>,
+    /// A diver's tank and mask, over water and under it.
+    gear: Option<[Shape; 2]>,
     /// Which way somebody looks who does not look where `Now::yaw` says: they pull a body, or have just let go of one.
     faces: Option<f32>,
     /// How far their hands are on the way down to the body, 0 to 1, and up with it, 1 to 2. It begins once they look at it.
@@ -308,6 +310,7 @@ impl Figure {
             grip: [0.35; 2],
             tool: None,
             parcel: None,
+            gear: None,
             faces: None,
             takes: 0.0,
             shown: false,
@@ -319,6 +322,14 @@ impl Figure {
     /// New clothes on the same body in the same pose.
     pub fn dress(&mut self, looks: Looks) {
         (self.near, self.far, self.frame, self.looks) = (body::near(&looks), body::far(&looks), body::frame(&looks), looks);
+        self.gear = self.gear.take().map(|_| body::gear(&self.looks));
+    }
+
+    /// Puts the diving gear on, or takes it off.
+    pub fn dives(&mut self, on: bool) {
+        if on != self.gear.is_some() {
+            self.gear = on.then(|| body::gear(&self.looks));
+        }
     }
 
     pub fn triangles(&self) -> [usize; 2] {
@@ -1173,6 +1184,9 @@ impl Figure {
             }
         }
         out.skinned(shape, &skin);
+        if near && let Some(gear) = &self.gear {
+            out.skinned(&gear[usize::from(self.swim.under())], &skin);
+        }
         if near && let Some((_, prop)) = &self.tool {
             out.stiff(&prop.shape, &self.tool_place());
         }

@@ -315,6 +315,8 @@ mod game {
         pub deep: Option<f32>,
         /// The player's lamp under water: where it is, and the way it points. It shines when it is dark there.
         pub lamp: Option<(Vec3, Vec3)>,
+        /// From 0 to 1 as the player's last air goes: it gets darker round them.
+        pub want: f32,
     }
     /// As far as one sees at noon just under the surface.
     pub const CLEAR: f32 = 34.0;
@@ -322,15 +324,16 @@ mod game {
         pub fn dim(&self, rows: &mut [Vec4; LOOK]) {
             let Some(deep) = self.deep else { return };
             let day = 1.0 - 0.85 * rows[1].w;
-            let light = day * (-deep * 0.075).exp();
+            let faint = 1.0 - 0.45 * self.want;
+            let light = day * (-deep * 0.075).exp() * faint;
             let colour = Vec3::new(0.12, 0.40, 0.42) * light + Vec3::new(0.01, 0.03, 0.04);
             // Colour and end, colour and start.
-            rows[4] = colour.extend(CLEAR - 8.0 * (1.0 - light));
+            rows[4] = colour.extend((CLEAR - 8.0 * (1.0 - light)) * (1.0 - 0.35 * self.want));
             rows[5] = colour.extend(2.0);
-            rows[0].w *= (-deep * 0.10).exp() * 0.85;
+            rows[0].w *= (-deep * 0.10).exp() * 0.85 * faint;
             for row in &mut rows[1..4] {
                 let w = row.w;
-                *row = (row.truncate() * Vec3::new(0.68, 1.1, 1.12) * (0.65 + 0.35 * light)).extend(w);
+                *row = (row.truncate() * Vec3::new(0.68, 1.1, 1.12) * (0.65 + 0.35 * light) * faint).extend(w);
             }
             if let Some((at, way)) = self.lamp {
                 let dark = ((0.55 - light) / 0.35).clamp(0.0, 1.0);

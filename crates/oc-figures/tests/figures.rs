@@ -604,6 +604,28 @@ fn swimmers_keep_their_heads_out_and_divers_lead_with_them() {
     }
 }
 
+/// Straight down and then nothing: the water slows a diver the way the water crate does it.
+#[test]
+fn a_diver_who_stops_levels_out_within_a_second() {
+    let mut s = Swims::new(Vec3::Y * (TREADING - 3.0));
+    let lean = |s: &Swims| (s.joint(HEAD) - s.joint(HIPS)).angle_between(Vec3::Y);
+    s.swim(Way::Under, Vec3::Y * -1.25, 1.5);
+    let down = lean(&s);
+    assert!((2.0..2.75).contains(&down), "on the way down, but not upside down: {down}");
+    let mut speed = -1.25;
+    for _ in 0..(1.0 / DT) as usize {
+        speed += (0.12 - speed) * (1.0 - (-3.0 * DT).exp());
+        s.step(&World::default(), Some(Way::Under), Vec3::Y * speed);
+    }
+    let mut least = f32::MAX;
+    for _ in 0..(3.0 / DT) as usize {
+        s.step(&World::default(), Some(Way::Under), Vec3::Y * 0.12);
+        assert!((0.4..1.35).contains(&lean(&s)), "hovers at {}", lean(&s));
+        least = least.min((s.joint(LEG[0] + 2).y - s.joint(HEAD).y).abs());
+    }
+    assert!(s.leap < 0.22 && least > 0.5, "leaps {}, feet {least} from the head's height", s.leap);
+}
+
 /// Off the quay, about in the water, down, up again, up the ladder and away on foot.
 #[test]
 fn in_and_out_of_the_water_without_leaps() {

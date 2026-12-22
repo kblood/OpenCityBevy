@@ -118,6 +118,10 @@ impl Lies {
     pub fn place(&self, local: Vec3) -> Vec3 {
         Vec3::new(self.at.x, self.floor(), self.at.y) + Quat::from_rotation_y(self.yaw) * local
     }
+    /// The other way round.
+    pub fn local(&self, p: Vec3) -> Vec3 {
+        Quat::from_rotation_y(-self.yaw) * (p - Vec3::new(self.at.x, self.floor(), self.at.y))
+    }
     pub fn solids(&self) -> impl Iterator<Item = Hull> {
         let (lies, floor) = (*self, self.floor());
         lies.what.boxes().iter().map(move |(low, high)| {
