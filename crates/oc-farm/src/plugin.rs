@@ -215,7 +215,7 @@ fn keep(
         yard.aired = clock.day + 1;
         radio.write(RadioLine(NEWS[clock.day as usize % NEWS.len()]));
     }
-    let least = if yard.last.is_none_or(|l| l.distance(me) > LEAP) { 4.0 } else { UNSEEN };
+    let least = if yard.last.is_none_or(|l| l.distance(me) > LEAP) { 1.0 } else { UNSEEN };
     yard.last = Some(me);
     // Far away there is nothing to do but to clear up.
     if gap > GOES {
