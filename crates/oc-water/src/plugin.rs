@@ -27,6 +27,9 @@ mod tests;
 pub const OWNER: &str = "water";
 /// Cars use 20.
 const RANK: u8 = 22;
+/// The longest hints. They fit the smallest picture, which the name of the boat beside them would not.
+pub const RIDE_HINT: &str = "F  TAKE OVER · E  RIDE ALONG";
+pub const SHEET_HINT: &str = "F  GET OFF · UP AND DOWN: SHEET";
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Water {
@@ -393,7 +396,7 @@ fn prompts(
             return;
         }
         let sail = yard.0[craft.kind].model.drive == Drive::Sail && seated.is_some_and(|s| s.seat == 0);
-        prompt.offer(4, if sail { "F  GET OFF · UP AND DOWN: THE SHEET" } else { "F  GET OFF" });
+        prompt.offer(4, if sail { SHEET_HINT } else { "F  GET OFF" });
     }
     let gap = |c: &Craft| c.boat.gap(&yard.0[c.kind].model, body.at + Vec3::Y * if swimmer.is_some() { 1.3 } else { 0.0 });
     let near = boats
@@ -419,7 +422,7 @@ fn prompts(
         if pressed.now(action) {
             get_in.write(GetIn { who, car, seat: 0, force: true });
         } else if let Some(seat) = free.filter(|_| skipper && own.is_none() && vehicle.keeper != Keeper::Police) {
-            prompt.offer(RANK + 1, format!("F  TAKE OVER THE {name} · E  RIDE ALONG"));
+            prompt.offer(RANK + 1, RIDE_HINT);
             if pressed.now(Action::Interact) {
                 get_in.write(GetIn { who, car, seat: seat as u8, force: false });
             }

@@ -365,6 +365,14 @@ mod tests {
     }
 
     #[test]
+    fn the_hints_at_a_boat_fit_the_smallest_picture() {
+        let room = oc_hud::view::Places::of(320, 180).prompt.w - 8;
+        for hint in [oc_water::plugin::RIDE_HINT, oc_water::plugin::SHEET_HINT] {
+            assert!(oc_hud::canvas::width(hint) <= room, "{hint}: {} of {room}", oc_hud::canvas::width(hint));
+        }
+    }
+
+    #[test]
     fn one_walks_off_the_quay_over_the_gangway_and_down_the_beach() {
         let (w, sea) = (world(), Footing::default());
         let land = Land::new(&w, Some(&sea));
