@@ -458,17 +458,36 @@ pub fn slogan(i: usize) -> [&'static str; 3] {
     [a, b, line]
 }
 
+/// Four flat bands from one colour to the other, not a smooth fade.
+fn bands(w: usize, h: usize, high: u32, low: u32) -> Canvas {
+    let (a, b) = (rgb(high), rgb(low));
+    let mut c = Canvas::new(w, h, CLEAR);
+    for y in 0..h {
+        let t = (y * 4 / h) as f32 / 3.0;
+        let mixed = [0, 1, 2].map(|k| (a[k] as f32 + (b[k] as f32 - a[k] as f32) * t) as u8);
+        c.rect(0, y, w, 1, [mixed[0], mixed[1], mixed[2], 150]);
+    }
+    c
+}
+
+/// The same brands upright, for the panel at the end of a bus shelter: 78 x 117 texels for 1.18 x 1.77 metres.
+pub fn poster(i: usize) -> Canvas {
+    let Brand(first, second, line, high, low, ink, picture) = BRANDS[i % BILLBOARDS];
+    let mut c = bands(78, 117, high, low);
+    c.picture(7, 7 + (11 - picture.len().min(11)) * 2, 4, picture);
+    c.centred(56, 2, first, solid(ink));
+    c.centred(73, 2, second, solid(ink));
+    for (k, line) in lines(line, Vec2::ONE).0.iter().enumerate() {
+        c.centred(93 + k * 10, 1, line, solid(ink));
+    }
+    c.frame(0, solid(0x3a3d40));
+    c
+}
+
 /// 128 x 56 texels, meant for 10 x 4.4 metres. The letters glow with the lamps, the rest is lit from below.
 pub fn billboard(i: usize) -> Canvas {
     let Brand(first, second, line, high, low, ink, picture) = BRANDS[i % BILLBOARDS];
-    let (a, b) = (rgb(high), rgb(low));
-    let mut c = Canvas::new(128, 56, CLEAR);
-    for y in 0..56 {
-        // Four flat bands, not a smooth fade.
-        let t = (y / 14) as f32 / 3.0;
-        let mixed = [0, 1, 2].map(|k| (a[k] as f32 + (b[k] as f32 - a[k] as f32) * t) as u8);
-        c.rect(0, y, 128, 1, [mixed[0], mixed[1], mixed[2], 150]);
-    }
+    let mut c = bands(128, 56, high, low);
     c.picture(4, 5 + (11 - picture.len().min(11)) * 3 / 2, 3, picture);
     c.text(56, 6, 2, first, solid(ink));
     c.text(56, 23, 2, second, solid(ink));
@@ -725,6 +744,10 @@ mod tests {
         for i in 0..BILLBOARDS {
             faces.add(format!("board {i}"), || billboard(i));
             assert!(slogan(i).iter().all(|t| writable(t) && width(t) <= 126), "{:?}", slogan(i));
+            faces.add(format!("poster {i}"), || poster(i));
+            let [first, second, line] = slogan(i);
+            let wide = lines(line, Vec2::ONE).0.into_iter().map(width).chain([width(first) * 2, width(second) * 2]).max();
+            assert!(wide <= Some(74), "{first} {second} does not fit on a poster");
         }
         let long = "BREAKWATER RESIDENCES";
         assert_eq!(lines(long, Vec2::new(3.0, 1.0)).0, ["BREAKWATER", "RESIDENCES"]);

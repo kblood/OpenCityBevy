@@ -175,6 +175,7 @@ pub fn build(city: &City, world: &World, roads: &Roads, boards: &[Board], signal
     b.junctions();
     b.speed_limits();
     b.billboards();
+    b.posters(city);
     let Builder { faces, flats, mut patches, solids, count, .. } = b;
     let atlas = faces.pack();
     for f in flats {
@@ -411,6 +412,25 @@ impl Builder<'_> {
         }
     }
 
+    /// The panel at the end of each bus shelter is a bare dark box in the export: a lit poster on either side of it.
+    fn posters(&mut self, city: &City) {
+        let mut done: Vec<Vec3> = Vec::new();
+        for b in city.tiles.iter().flat_map(|t| &t.boxes).filter(|b| is_panel(b)) {
+            let middle = Vec3::from(b.centre);
+            // One stop is in the export twice.
+            if done.iter().any(|d| d.distance(middle) < 0.5) {
+                continue;
+            }
+            for (yaw, which) in [(b.yaw, done.len() * 3), (b.yaw + PI, done.len() * 3 + 5)] {
+                let which = which % art::BILLBOARDS;
+                let face = self.faces.add(format!("poster {which}"), || art::poster(which));
+                let at = middle + facing(yaw) * (b.size[2] / 2.0 + 0.012);
+                self.flat(at, yaw, POSTER, face, Paint::new(WHITE, code::SIGN).extra(0));
+            }
+            done.push(middle);
+        }
+    }
+
     /// A flat, empty roof of middle height beside a street, close to its edge.
     fn roof(&self, on: Vec2, way: Vec2, out: Vec2) -> Option<(Vec2, f32)> {
         (12..26).step_by(2).find_map(|far| {
@@ -422,6 +442,12 @@ impl Builder<'_> {
                 .then_some((p, y))
         })
     }
+}
+
+const POSTER: Vec2 = Vec2::new(1.18, 1.77);
+/// The advertising panel of a bus shelter.
+pub fn is_panel(b: &BoxRow) -> bool {
+    b.colour == 0x2c3136 && Vec3::from(b.size).distance(Vec3::new(1.32, 1.92, 0.14)) < 0.02
 }
 
 /// How far a point is from a street's middle line.

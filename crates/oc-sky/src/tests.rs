@@ -430,6 +430,38 @@ fn no_sign_hangs_in_the_way_of_the_camera() {
 }
 
 #[test]
+fn every_bus_shelter_has_a_poster_on_both_sides_of_its_panel() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export");
+    if !folder.join("graph.json").exists() {
+        eprintln!("SKIPPED: no {}", folder.display());
+        return;
+    }
+    let (city, roads) = (City::read(&folder).unwrap(), Roads::read(&folder).unwrap());
+    let signs = signs::build(&city, &World::from_city(&city), &roads, &[], &signals::layout(&city, &roads));
+    let quads = signs.patches.0.values().flat_map(|s| s.at.chunks(4).zip(s.uv.chunks(4)).zip(s.colour.chunks(4)));
+    let quads: Vec<_> = quads.filter(|(_, c)| c[0][3] == code::SIGN).map(|((at, uv), _)| (at, uv[0])).collect();
+    let panels: Vec<_> = city.tiles.iter().flat_map(|t| &t.boxes).filter(|b| signs::is_panel(b)).collect();
+    assert!(panels.len() > 15, "{}", panels.len());
+    for b in panels {
+        // Where each poster on it is in the panel's own frame: sideways, up, and before or behind it.
+        let (ahead, middle) = (facing(b.yaw), Vec3::from(b.centre));
+        let local = |p: &[f32; 3]| {
+            let d = Vec3::from(*p) - middle;
+            Vec3::new(d.dot(Vec3::new(ahead.z, 0.0, -ahead.x)), d.y, d.dot(ahead))
+        };
+        let on: Vec<_> = quads.iter().filter(|(at, _)| at.iter().all(|p| local(p).length() < 1.3)).collect();
+        assert_eq!(on.len(), 2, "at {middle}");
+        assert!(on[0].1 != on[1].1, "the same picture on both sides at {middle}");
+        assert!(local(&on[0].0[0]).z * local(&on[1].0[0]).z < 0.0, "both on one side at {middle}");
+        let size = Vec3::from(b.size) / 2.0;
+        assert!(on.iter().flat_map(|(at, _)| at.iter()).all(|p| {
+            let p = local(p).abs();
+            p.x < size.x && p.y < size.y && (0.005..0.03).contains(&(p.z - size.z))
+        }));
+    }
+}
+
+#[test]
 fn the_back_of_a_sign_shows_how_it_is_held() {
     for front in [art::stop(), art::give_way(), art::speed_limit(25)] {
         let back = art::back(&front);
