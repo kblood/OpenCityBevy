@@ -122,11 +122,11 @@ pub struct Home {
 }
 pub const TOWER: &str = "sawgrass-tower";
 pub const HOMES: [Home; 5] = [
-    Home { id: "room-6", name: "Room 6, Ledger Motor Inn", price: 600, door: Vec2::new(-107.4, -184.0) },
-    Home { id: "wren-flat", name: "Wren Flat", price: 4_500, door: Vec2::new(234.42, 13.85) },
+    Home { id: "room-6", name: "Room 6, Ledger Motor Inn", price: 600, door: Vec2::new(-107.4, -186.0) },
+    Home { id: "wren-flat", name: "Wren Flat", price: 4_500, door: Vec2::new(225.82, 14.3) },
     Home { id: "alder", name: "Alder Apartments", price: 12_000, door: Vec2::new(344.7, 155.2) },
     Home { id: "alderbank", name: "Alderbank House", price: 38_000, door: Vec2::new(252.6, -288.9) },
-    Home { id: TOWER, name: "Sawgrass Tower", price: 0, door: Vec2::new(486.5, 27.0) },
+    Home { id: TOWER, name: "Sawgrass Tower", price: 0, door: Vec2::new(492.03, 27.6) },
 ];
 /// Where the lift of the tower lets him out on the roof, and where he looks: at the helicopter.
 pub const ROOF: (Vec3, f32) = (Vec3::new(486.13, 107.36, 71.15), PI / 2.0);
@@ -192,6 +192,14 @@ impl Estate {
         gone
     }
 
+    /// What the hint at the counter of this shop adds to its name: that it is for sale, or that money waits there.
+    pub fn hint(&self, shop: &str) -> String {
+        match (business(shop), self.tills.get(shop)) {
+            (Some(b), None) => format!(" · business for sale, {}", dollars(b.price)),
+            (Some(_), Some(&waiting)) if waiting > 0 => format!(" · {} waiting", dollars(waiting)),
+            _ => String::new(),
+        }
+    }
     /// The list of a counter with what the business itself has to offer: its money, or the whole of it.
     pub fn with_business(&self, shop: &str, end: End, mut rows: Vec<Row>) -> Vec<Row> {
         let Some(b) = business(shop) else { return rows };
@@ -199,7 +207,7 @@ impl Estate {
         match self.tills.get(shop) {
             Some(&waiting) => {
                 let empty = (waiting == 0).then_some("Nothing yet · come back tomorrow");
-                let row = Row { payout: true, ..Row::new("takings", "Collect the takings", waiting) };
+                let row = Row { payout: true, easy: true, ..Row::new("takings", "Collect the takings", waiting) };
                 rows.insert(0, row.note(format!("Yours · {daily} a day, for {KEPT_DAYS} days at most")).refused(empty));
             }
             None => rows.push(Row::new("business", "Buy the business", b.price).note(format!("Brings {daily} a day · collect it here"))),
@@ -212,12 +220,12 @@ impl Estate {
             let cars = if bays == 1 { "one car".into() } else { format!("{bays} cars") };
             return vec![Row::new("buy", "Buy it", home.price).note(format!("A bed, a save and a garage for {cars}"))];
         }
-        let mut rows = vec![Row::new("rest", "Rest and save", 0).note("Full health, then choose a slot")];
+        let mut rows = vec![Row::new("rest", "Rest and save", 0).note("Full health, then choose a slot").easy()];
         if home.id == TOWER {
             let empty = (self.rent == 0).then_some("Nothing yet · come back tomorrow");
-            let rent = Row { payout: true, ..Row::new("rent", "Collect the rent", self.rent) };
+            let rent = Row { payout: true, easy: true, ..Row::new("rent", "Collect the rent", self.rent) };
             rows.insert(0, rent.note(format!("412 addresses · {} a day", dollars(RENT))).refused(empty));
-            rows.push(Row::new("up", "Lift to the roof", 0).note("Your helicopter stands there"));
+            rows.push(Row::new("up", "Lift to the roof", 0).note("Your helicopter stands there").easy());
         }
         rows
     }

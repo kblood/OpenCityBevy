@@ -24,6 +24,11 @@ const ROUND_SIGHT: f32 = 32.0;
 const PLANS: u32 = 2;
 const COVERS: u32 = 2;
 const COVER_REACH: f32 = 15.0;
+/// Somebody in the line of fire for this long: they step aside. Then so long until they look again, and so long they stay there,
+/// whatever their team does. This far apart, at least.
+const BLOCKED: f64 = 0.6;
+const ASIDE: (f64, f64) = (1.5, 8.0);
+const APART: f32 = 1.6;
 /// Beyond the first distance they come nearer, up to the second.
 const COME: (f32, f32) = (60.0, 42.0);
 /// Soldiers of a roadblock stay behind it until the player is this near.
@@ -347,6 +352,7 @@ fn fight(
     let enemy = Vec3::new(spot.x, if t.sees { mark.at.y } else { p.spot.y }, spot.y);
     let team = p.teams.get(&t.team);
     let job = team.and_then(|q| q.jobs.iter().find(|j| j.0 == t.number as u64)).map_or(Job::Suppress, |j| j.1);
+    let job = if now < t.holds { Job::Suppress } else { job };
     let may_fire = team.is_some_and(|q| q.squad.may_fire(now)) || now < t.hot;
     let face = yaw_of(spot - at);
     if far > COME.0 && job == Job::Suppress {
@@ -368,9 +374,8 @@ fn fight(
         taken.retain(|o| o.0 != t.number);
         taken.extend(t.cover.map(|c| (t.number, c.hide)));
     }
-    // As wide as a rifle scatters at that distance.
-    let clear = p.free_line(me, at, spot, 0.6, ((1.0 + 0.16 * far).to_radians() * 1.3).min(0.1));
-    let sense = Sense {
+    let clear = p.free_line(me, at, spot, 0.6, guns::scatter(far));
+    let mut sense = Sense {
         now,
         distance: far,
         sees: t.sees,
@@ -383,6 +388,31 @@ fn fight(
         hurt: now - t.hurt_at < 0.1,
         free_gun: p.aimed.len() < squad::AIMED || p.aimed.iter().any(|a| a.0 == me),
     };
+    let stands = if job == Job::Suppress { sense.placed } else { far < squad::CLOSE };
+    let blocked = stands && t.sees && may_fire && !clear && !mark.gave_up && far <= squad::FAR;
+    t.blocked = t.blocked.or(Some(now)).filter(|_| blocked);
+    if t.blocked.is_some_and(|b| now - b > BLOCKED) && now - t.aside_at > ASIDE.0 && f.covers > 0 {
+        f.covers -= 1;
+        t.aside_at = now;
+        let number = t.number;
+        let others = || taken.iter().filter(move |o| o.0 != number).map(|o| o.1);
+        let good = |q: Vec2| {
+            others().all(|o| o.distance(q) > APART)
+                && p.free_line(me, q, spot, 0.9, guns::scatter(q.distance(spot)))
+                // Nor into the line of another soldier.
+                && others().all(|o| guns::clear_of(o, spot, [q].into_iter(), 0.6, guns::scatter(o.distance(spot))))
+                && crate::nav::stands(f.solids, body.at.y, q, &f.cars)
+                && cover::sees(f.solids, &f.cars, body.at, q, enemy)
+        };
+        if let Some(q) = guns::aside(at, spot, squad::KEEP + 2.0, t.number.is_multiple_of(2), good) {
+            (t.cover, t.cover_for, t.cover_at) = (Some(cover::Spot { hide: q, peek: q }), spot, now);
+            (t.blocked, t.holds) = (None, now + ASIDE.1);
+            t.brain.ready(now);
+            (sense.job, sense.placed) = (Job::Suppress, false);
+            taken.retain(|o| o.0 != t.number);
+            taken.push((t.number, q));
+        }
+    }
     let (step, fire) = t.brain.step(&sense);
     let mut there = true;
     let calm = if fire == Fire::No { squad::RUN } else { squad::CAREFUL };

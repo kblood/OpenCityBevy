@@ -12,6 +12,7 @@ use crate::{
     signals::Pole,
     street::{Event, Kind, Street, Thing},
     temper::{AfterCrash, Fright, Rest, Wear, after_crash, at_gun},
+    trouble::{BLAST, BLOCK, IMPACT, SHOT, SOLDIERS, Size},
     wants::{CallWalk, ClosedStreet, PEOPLE, Signals, TRAFFIC},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
@@ -32,6 +33,11 @@ const OUT: usize = 2;
 const LOOKS_WITHIN: f32 = 55.0;
 /// Shots this near make a driver run who is out of the car, or whose car cannot get away.
 const RUNS: f32 = 45.0;
+/// From so many stars on, police and army close streets.
+const HUNTED: u8 = 3;
+/// What the army owns, and how loud its soldiers send people away.
+const ARMY: &str = "army";
+const SHOUTED: f32 = 40.0;
 /// Vehicles this high are in the air.
 const OVERHEAD: f32 = 3.0;
 /// Less than this many cubic metres is pushed away by a car: bins, signs, lamps, but no barriers and no hulls.
@@ -104,6 +110,7 @@ pub struct Traffic {
     junk: Vec<Thing>,
     boxes: Vec<(u64, Vec3)>,
     junk_at: f64,
+    troops_at: f64,
     walkers: Vec<(usize, usize)>,
     player: Option<Vec3>,
     on_foot: bool,
@@ -136,6 +143,7 @@ impl Traffic {
             junk: vec![],
             boxes: vec![],
             junk_at: 0.0,
+            troops_at: 0.0,
             walkers: vec![],
             player: None,
             on_foot: true,
@@ -180,7 +188,7 @@ fn open(mut commands: Commands, town: Res<Town>, old: Option<Res<Traffic>>, mut 
 }
 
 type OnStreet = Or<(With<Vehicle>, With<Person>)>;
-type Seen<'a> = (Entity, &'a Body, Option<&'a Vehicle>, Option<&'a Person>, Has<Player>, Option<&'a Seated>, Has<Dead>);
+type Seen<'a> = (Entity, &'a Body, Option<&'a Vehicle>, Option<&'a Person>, Has<Player>, Option<&'a Seated>, Has<Dead>, Option<&'a Owner>);
 
 /// A box as the drivers see it, if it lies in or beside a lane and is neither flat enough to drive over nor up in the air.
 fn junk(key: u64, solid: &Obb, street: &Street, town: &Town) -> Option<Thing> {
@@ -220,7 +228,7 @@ fn see(
     view: Option<Res<View>>,
     mut calls: MessageReader<CallWalk>,
     shut: Res<ClosedStreet>,
-    (clock, town): (Res<Clock>, Res<Town>),
+    (clock, town, wanted): (Res<Clock>, Res<Town>, Option<Res<Wanted>>),
 ) {
     let began = Instant::now();
     let t = &mut *traffic;
@@ -233,7 +241,12 @@ fn see(
     t.player = player.map(|p| p.1.at).or(view.map(|v| v.eye));
     let ride = player.and_then(|p| p.5).map(|s| s.car);
     let centre = t.player.map(flat).unwrap_or_default();
-    for (entity, body, vehicle, person, is_player, seated, dead) in &bodies {
+    // Soldiers and roadblocks are looked for now and then, and only where they are not known yet.
+    let looks = clock.seconds >= t.troops_at && wanted.is_some_and(|w| w.stars >= HUNTED);
+    if looks {
+        t.troops_at = clock.seconds + 2.0;
+    }
+    for (entity, body, vehicle, person, is_player, seated, dead, owner) in &bodies {
         let at = flat(body.at);
         if at.distance_squared(centre) > 220.0 * 220.0 || (person.is_some() && seated.is_some()) {
             continue;
@@ -253,6 +266,19 @@ fn see(
             None => Kind::Walker,
         };
         let person = vehicle.is_none();
+        let army = kind != Kind::PlayerCar && owner.is_some_and(|o| o.0 == ARMY);
+        if looks && !dead && !t.street.knows(at) && (army || vehicle.is_some_and(|v| v.keeper == Keeper::Police)) {
+            if army {
+                if t.street.graph.nearest(at, None, 4.0).is_some() {
+                    t.street.danger(at, SOLDIERS);
+                }
+            } else if body.velocity.length_squared() < 0.25
+                && let Some((lane, s, _)) = t.street.graph.nearest(at, None, 3.0)
+                && t.street.graph.edges[lane].path.sample(s).1.dot(ahead(body.yaw)).abs() < 0.8
+            {
+                t.street.danger(at, BLOCK);
+            }
+        }
         if dead && person && body.at.y > 0.1 {
             continue;
         }
@@ -746,7 +772,7 @@ fn hear(
     clock: Res<Clock>,
     vehicles: Query<(&Vehicle, &Body)>,
     seated: Query<&Seated>,
-    mut alarms: MessageReader<Alarm>,
+    (mut alarms, mut fired): (MessageReader<Alarm>, MessageReader<Fired>),
     mut got_in: MessageReader<GotIn>,
     mut releases: ParamSet<(MessageReader<Release>, MessageWriter<Release>)>,
 ) {
@@ -788,7 +814,29 @@ fn hear(
             release.write(Release { entity: driver, to: PEOPLE });
         }
     }
-    for alarm in alarms.read() {
+    let centre = t.player.map(flat).unwrap_or_default();
+    let mut danger = |at: Vec3, size: Size| {
+        if flat(at).distance_squared(centre) < 300.0 * 300.0 {
+            t.street.danger(flat(at), size);
+        }
+    };
+    for shot in fired.read() {
+        // Where it lands is no better, unless it goes into the sky.
+        if shot.to.y < 6.0 && flat(shot.to).distance_squared(flat(shot.from)) > 20.0 * 20.0 {
+            danger(shot.to, IMPACT);
+        }
+    }
+    let heard: Vec<Alarm> = alarms.read().copied().collect();
+    for alarm in &heard {
+        match alarm.kind {
+            // One in the air shoots somewhere else.
+            AlarmKind::Gunshot if alarm.at.y < 30.0 => danger(alarm.at, (SHOT.0.min(alarm.reach), SHOT.1, SHOT.2)),
+            AlarmKind::Blast => danger(alarm.at, BLAST),
+            AlarmKind::WeaponDrawn if alarm.reach >= SHOUTED => danger(alarm.at, SOLDIERS),
+            _ => {}
+        }
+    }
+    for alarm in heard {
         let near = match alarm.kind {
             AlarmKind::Gunshot | AlarmKind::Blast => CLOSE,
             AlarmKind::WeaponDrawn => 7.0,
@@ -892,7 +940,7 @@ mod tests {
         app.configure_sets(Update, (Phase::Input, Phase::Think, Phase::Move, Phase::Contact, Phase::React, Phase::Show).chain());
         app.add_message::<MakeCar>().add_message::<MakePerson>().add_message::<GetIn>().add_message::<GetOut>();
         app.add_message::<Release>().add_message::<Alarm>().add_message::<Say>().add_message::<GotIn>();
-        app.add_message::<Crash>();
+        app.add_message::<Crash>().add_message::<Fired>();
         let city = oc_city::export::City { tiles: vec![], parking: vec![], spawn: [0.0; 3], spawn_yaw: 0.0 };
         app.insert_resource(Town {
             city: Arc::new(city),
@@ -1022,6 +1070,30 @@ mod tests {
         assert_eq!(junk.len(), 2, "{junk:?}");
         assert!(!junk[0].light && junk[1].light);
         assert!((junk[0].half - Vec2::new(0.3, 1.1)).length() < 1e-3 && junk[0].forward.x.abs() > 0.99, "{:?}", junk[0]);
+    }
+
+    #[test]
+    fn shots_soldiers_and_roadblocks_close_a_street_for_a_while() {
+        let mut app = game();
+        app.insert_resource(Wanted { stars: 4, ..Wanted::default() });
+        let police = |x: f32, yaw: f32| {
+            let body = Body { at: Vec3::new(x, 0.0, 75.0), yaw, half: Vec3::new(1.0, 0.7, 2.3), ..Body::default() };
+            (body, Vehicle { keeper: Keeper::Police, ..Vehicle::default() }, Motion::Still)
+        };
+        let across = app.world_mut().spawn(police(4.0, 1.4)).id();
+        app.world_mut().spawn(police(-148.0, 0.0));
+        let by = app.world_mut().spawn_empty().id();
+        app.world_mut().write_message(Alarm { at: Vec3::new(75.0, 1.0, 150.0), kind: AlarmKind::Gunshot, by: None, reach: 80.0 });
+        app.world_mut().write_message(Fired { by, from: Vec3::new(75.0, 1.0, 150.0), to: Vec3::new(75.0, 1.0, -150.0), hit: None });
+        run(&mut app, 0.5);
+        let known = |app: &App, x: f32, z: f32| app.world().resource::<Traffic>().street.trouble().around(Vec2::new(x, z), -15.0).is_some();
+        let all = |app: &App| [(4.0, 75.0), (75.0, 150.0), (75.0, -150.0), (-148.0, 75.0)].map(|p| known(app, p.0, p.1));
+        assert_eq!(all(&app), [true, true, true, false]);
+        app.world_mut().entity_mut(across).despawn();
+        run(&mut app, 22.0);
+        assert_eq!(all(&app), [true, true, true, false]);
+        run(&mut app, 8.0);
+        assert_eq!(all(&app), [false; 4]);
     }
 
     #[test]

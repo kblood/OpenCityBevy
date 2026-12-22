@@ -5,6 +5,7 @@ use crate::{
     mind::{Deed, Doing, Id, Luck, Mind, Scene},
     streets::{Streets, in_solid, yaw_of},
     temper::{is_night, out_walking},
+    trouble::Trouble,
 };
 use glam::{Vec2, Vec3};
 use oc_city::collide::World;
@@ -17,6 +18,11 @@ const GONE: f32 = 110.0;
 /// After a jump across the city there is no time to walk in from afar.
 const FILL: f32 = 12.0;
 const BODIES: usize = 8;
+/// Nobody appears this near to trouble, and with some this near to the player only half as many people are about.
+const SHY: f32 = 15.0;
+const UNEASY: f32 = 25.0;
+/// Seconds until an empty street is full again.
+const RETURN: f32 = 60.0;
 
 /// The camera.
 #[derive(Clone, Copy, Debug, Default)]
@@ -78,10 +84,13 @@ pub struct Population {
     /// Pavements within the ring, and where the player was when they were listed.
     around: Vec<u32>,
     listed: Option<Vec2>,
+    /// The share of the usual people that are about: it falls at once with trouble, and rises slowly when that is over.
+    share: f32,
+    shared: f64,
 }
 impl Population {
     pub fn new(seed: u64) -> Population {
-        Population { luck: Luck(seed), next: 0.0, fill: 0.0, last: None, around: Vec::new(), listed: None }
+        Population { luck: Luck(seed), next: 0.0, fill: 0.0, last: None, around: Vec::new(), listed: None, share: 1.0, shared: 0.0 }
     }
 
     /// Takes the far ones out (as [`Deed::Leaves`]) and names newcomers. The host makes them and adds their minds.
@@ -96,7 +105,11 @@ impl Population {
         }
         let filling = s.now < self.fill;
         self.next = s.now + if filling { 0.05 } else { 0.5 };
-        let want = wanted(streets, centre, s.hour, s.rain);
+        self.list(streets, centre);
+        let target = self.open(streets, centre, &crowd.trouble);
+        let risen = self.share + (s.now - self.shared) as f32 / RETURN;
+        (self.share, self.shared) = (if filling { target } else { target.min(risen) }, s.now);
+        let want = (wanted(streets, centre, s.hour, s.rain) as f32 * self.share).round() as usize;
         self.leave(crowd, s, eye, want);
 
         let alive = |criminal: bool| crowd.minds.iter().filter(|m| m.criminal == criminal && !m.dead()).count();
@@ -122,11 +135,12 @@ impl Population {
             let m = crowd.get(id).filter(|m| i < old || s.now - since > 90.0 || m.at.distance(s.player.at) > GONE);
             gone.extend(m.filter(|m| hidden(m)).map(|m| m.id));
         }
-        let mut surplus = crowd.minds.iter().filter(|m| !m.dead() && !m.criminal).count().saturating_sub(want + want / 10);
+        // Two at a time: nobody should turn round and find the street empty.
+        let mut surplus = crowd.minds.iter().filter(|m| !m.dead() && !m.criminal).count().saturating_sub(want + want / 10).min(2);
         for m in crowd.minds.iter().filter(|m| !m.dead()) {
             let distance = m.at.distance(s.player.at);
             let pinned = matches!(m.doing, Doing::Call | Doing::HandsUp(_) | Doing::Rob(_) | Doing::Fight(_) | Doing::Down);
-            let too_many = surplus > 0 && !m.criminal && distance > 25.0;
+            let too_many = surplus > 0 && !m.criminal && distance > 40.0;
             let go = if pinned { distance > GONE * 1.6 } else { distance > GONE || m.stuck >= 8 || too_many };
             if go && (distance > GONE * 1.3 || hidden(m)) {
                 gone.push(m.id);
@@ -139,17 +153,36 @@ impl Population {
         }
     }
 
+    /// The pavements round `centre`.
+    fn list(&mut self, streets: &Streets, centre: Vec2) {
+        if self.listed.is_some_and(|p| p.distance(centre) <= 12.0) {
+            return;
+        }
+        self.listed = Some(centre);
+        let reaches = |l: &crate::streets::Link| {
+            let near = l.point(l.place(centre).0.clamp(0.0, l.length), 0.0);
+            l.crossing.is_none() && l.length > 1.0 && near.distance(centre) < RING.1
+        };
+        let near = streets.links.iter().enumerate().step_by(2).filter(|(_, l)| reaches(l));
+        self.around = near.map(|(i, _)| i as u32).collect();
+    }
+
+    /// The share of those pavements that is out of trouble, and half of it with trouble near.
+    fn open(&self, streets: &Streets, centre: Vec2, trouble: &Trouble) -> f32 {
+        if trouble.places.is_empty() {
+            return 1.0;
+        }
+        let (mut all, mut open) = (0.0, 0.0);
+        for l in self.around.iter().map(|&i| streets.link(i)) {
+            all += l.length;
+            open += if trouble.around(l.point(l.length * 0.5, 0.0), 0.0).is_none() { l.length } else { 0.0 };
+        }
+        let uneasy = trouble.around(centre, UNEASY).is_some();
+        open / f32::max(all, 1.0) * if uneasy { 0.5 } else { 1.0 }
+    }
+
     fn place(&mut self, crowd: &Crowd, s: &Scene, streets: &Streets, eye: &Eye, filling: bool, births: &[Birth]) -> Option<Birth> {
         let centre = s.player.at;
-        if self.listed.is_none_or(|p| p.distance(centre) > 12.0) {
-            self.listed = Some(centre);
-            let reaches = |l: &crate::streets::Link| {
-                let near = l.point(l.place(centre).0.clamp(0.0, l.length), 0.0);
-                l.crossing.is_none() && l.length > 1.0 && near.distance(centre) < RING.1
-            };
-            let near = streets.links.iter().enumerate().step_by(2).filter(|(_, l)| reaches(l));
-            self.around = near.map(|(i, _)| i as u32).collect();
-        }
         if self.around.is_empty() {
             return None;
         }
@@ -169,6 +202,7 @@ impl Population {
             let crowded = |p: Vec2| p.distance_squared(at) < 2.4 * 2.4;
             if distance > RING.1
                 || distance < if filling { FILL } else { RING.0 }
+                || crowd.trouble.around(at, SHY).is_some()
                 || streets.on_road(at, 0.3)
                 || in_solid(s.solids, at, y)
                 || crowd.minds.iter().any(|m| crowded(m.at))

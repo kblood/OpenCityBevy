@@ -1,5 +1,6 @@
 //! Where people walk: pavement lines, crossings, carriageways, benches and districts, read from the city export.
 
+use crate::trouble::Trouble;
 use glam::Vec2;
 use oc_city::{collide::World, export::City};
 use serde::Deserialize;
@@ -331,7 +332,8 @@ impl Streets {
     }
 
     /// Up to four links to a random place at least two links away, inside `reach` of `centre` when there is one.
-    pub fn trip(&self, start: u32, came_from: u32, centre: Vec2, reach: f32, roll: f32) -> Vec<u32> {
+    /// Never into `trouble`, so there may be none.
+    pub fn trip(&self, start: u32, came_from: u32, centre: Vec2, reach: f32, roll: f32, trouble: &Trouble) -> Vec<u32> {
         let mut steps = vec![(start, usize::MAX, 0u32, 0u8, true)];
         let mut seen = vec![start];
         if self.out[start as usize].iter().any(|&l| self.link(l).to != came_from) {
@@ -342,8 +344,8 @@ impl Streets {
             let (node, _, _, depth, inside) = steps[i];
             if depth < 4 {
                 for &l in &self.out[node as usize] {
-                    let to = self.link(l).to;
-                    if !seen.contains(&to) {
+                    let Link { to, a, b, .. } = *self.link(l);
+                    if !seen.contains(&to) && trouble.bars(a, b).is_none() {
                         seen.push(to);
                         steps.push((to, i, l, depth + 1, inside && self.nodes[to as usize].distance(centre) < reach));
                     }
@@ -359,11 +361,11 @@ impl Streets {
         trace(&steps, end.unwrap_or(0), |s| (s.1, s.2))
     }
 
-    /// The way along pavements, never over a crossing, that best trades distance from `danger` for its length.
-    pub fn escape(&self, start: u32, danger: Vec2) -> Vec<u32> {
+    /// The way along pavements, never over a crossing, that best trades distance from `danger` and all `trouble` for its length.
+    pub fn escape(&self, start: u32, danger: Vec2, trouble: &Trouble) -> Vec<u32> {
         let mut steps = vec![(start, usize::MAX, 0u32, 0u8, 0.0f32)];
         let mut seen = vec![start];
-        let (mut best, mut score) = (0, self.nodes[start as usize].distance(danger));
+        let (mut best, mut score) = (0, trouble.gap(self.nodes[start as usize], danger));
         let mut i = 0;
         while i < steps.len() {
             let (node, _, _, depth, cost) = steps[i];
@@ -376,7 +378,7 @@ impl Streets {
                     seen.push(link.to);
                     let cost = cost + link.length;
                     steps.push((link.to, i, l, depth + 1, cost));
-                    let worth = link.b.distance(danger) - cost * 0.45;
+                    let worth = trouble.gap(link.b, danger) - cost * 0.45;
                     if worth > score {
                         (best, score) = (steps.len() - 1, worth);
                     }

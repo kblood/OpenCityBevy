@@ -1,6 +1,6 @@
 {
 "schema": "opencity-bevy.signs.v1",
-"note": "The lettering of the city, from OpenCity (MIT) src/game/city/real-city.js, seed 1704: the export has the boards but not their texts.",
+"note": "The lettering of the city, from OpenCity (MIT) src/game/city/real-city.js, seed 1704: the export has the boards but not their texts. The last 13 are on the booths and lock-ups of oc-economy.",
 "fields": ["text","x","y","z","width","height","yaw","colour","back","neon","lit","open","close"],
 "signs": [
 ["WREN PLAZA ROW",78.97,10.51,100.521,8.6,0.92,3.142,"f3ead6","2a4566",0,1,0,24],
@@ -477,6 +477,19 @@
 ["PLUS 3.49",-107.044,7.81,-17.185,3.6,0.65,0,"ffd27a","1d2a36",0,1,0,24],
 ["DIESEL 3.89",-107.044,7.06,-17.185,3.6,0.65,0,"ffd27a","1d2a36",0,1,0,24],
 ["OPEN 24 HRS",-107.044,6.16,-17.185,3.6,0.5,0,"1d2a36","efe6cf",0,1,0,24],
-["ICE",-109.844,0.86,-41.635,1.2,0.45,0,"f6efdc","2d6fa6",0,1,0,24]
+["ICE",-109.844,0.86,-41.635,1.2,0.45,0,"f6efdc","2d6fa6",0,1,0,24],
+["WREN FLAT MOTORS",200.88,2.94,268.5,2.4,0.36,1.571,"1d2a36","ed8f29",0,1,0,24],
+["USED CARS",200.83,0.75,268.5,1.9,0.36,1.571,"f3ead6","2a4566",0,1,0,24],
+["FAIR WINDS",586.08,2.94,62,2.2,0.36,1.571,"1d2a36","ed8f29",0,1,0,24],
+["BOATS · PLANES",586.03,0.75,62,2.2,0.36,1.571,"f3ead6","2a4566",0,1,0,24],
+["TOW LOT",258.5,2.94,144.72,1.6,0.36,3.142,"1d2a36","ed8f29",0,1,0,24],
+["TOWED CARS $150",258.5,0.75,144.77,2.2,0.32,3.142,"f3ead6","2a4566",0,1,0,24],
+["SEAGRAPE LOCK-UPS",266.2,2.88,262.37,4.2,0.42,3.142,"1d2a36","ed8f29",0,1,0,24],
+["SEAGRAPE END",247.2,2.88,262.37,3,0.42,3.142,"1d2a36","ed8f29",0,1,0,24],
+["CINDER ROW GARAGE",279,2.88,243.23,3.6,0.42,0,"1d2a36","ed8f29",0,1,0,24],
+["MOTEL GARAGE",-121,2.88,-166.97,3,0.42,0,"1d2a36","ed8f29",0,1,0,24],
+["ALDER GARAGE",378,2.88,145.97,3,0.42,3.142,"1d2a36","ed8f29",0,1,0,24],
+["ALDERBANK GARAGE",262.03,2.88,-254,3.4,0.42,1.571,"1d2a36","ed8f29",0,1,0,24],
+["6",-108.635,1.8,-184.97,0.3,0.36,1.571,"1d2a36","efe6cf",0,1,0,24]
 ]
 }

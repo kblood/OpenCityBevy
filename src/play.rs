@@ -13,6 +13,8 @@
 //! - `roam seconds [model]`: runs to and fro about the place, until the model is near, as somebody does who is hunted; with `guard` handcuffs are always shaken off
 //! - `frames seconds name`: lets the frames run free and measures them, and of slow ones tells where the time went
 //! - `choose text`: moves to that row of the open menu and takes it
+//! - `reads seconds text`: waits for these words in the open menu, the hint line or a message of the last eight seconds
+//! - `creep x z`: rolls straight to a place as into a garage, and stops there
 //! - `follow seconds [skip]`: does what the map asks until the mission or the job is over; with `skip` the car is set down
 //!   shortly before each goal
 //! - `until what seconds`: `dead alive stars:N nostars menu nomenu goal nogoal setback foot car` ends the run's step early
@@ -24,13 +26,15 @@
 //!   car down shortly before each goal
 //! - `board model [s]`: up to that car, boat or aircraft and in; `sail x z [near] [stop]`; `swim x y z [near]`, `y` under -4 dives
 //! - `taxi x z [near] [speed]` (cars too, where no road goes), `fly x y z [near]` (takes off by itself), `land x z degrees`: a plane or a helicopter with the keys
+//! - `tail metres text`: that far behind the one of the present goal, until the goal says the text
 //! - `behind x z [s]`: waits until no one of the mission looks that way, and runs there
 //! - `bring x z [degrees]`: sets down what the player drives; `die`: the player dies
 //! - helps that a player does not have: `place x z [degrees]`, `hour h`, `weather w`, `give weapon n`, `cash n`, `heal`, `stars n`,
 //!   `air model x y z degrees speed` (flying one), `air off` (back on foot, then `place`), `boat model x z [degrees]` (with
 //!   somebody in every seat; the one before is gone), `side degrees [metres]` (looks at its people from so far round from the bow
 //!   to the left; `side off`), `blast [n]` (against what the player sits in), `guard [off]` (wounds close at once),
-//!   `strike role n [metres]` (the nearest die)
+//!   `strike role n [metres]` (the nearest die), `park x z [degrees]` (sets down the car he sits in),
+//!   `ending signed|burnt` (the story is over, as after loading such a save), `size 0|1|2` (the picture's, 0 the smallest)
 
 mod pilot;
 mod prowl;
@@ -192,6 +196,8 @@ struct Play {
     shakes: bool,
     done: bool,
     failed: Vec<String>,
+    /// The messages so far, with their times.
+    heard: Vec<(f64, String)>,
     /// The end of the last frame, and how long each took, while they run free.
     fast: Option<(Instant, Vec<f32>)>,
     /// The boat the script made, and then its people.
@@ -800,7 +806,7 @@ struct Look<'w, 's> {
             Has<Player>,
         ),
     >,
-    cars: Query<'w, 's, (Entity, &'static Body, &'static Vehicle, &'static Motion, &'static Owner), Without<Person>>,
+    cars: Query<'w, 's, (Entity, &'static Body, &'static Vehicle, Option<&'static Motion>, &'static Owner), Without<Person>>,
     ships: Query<'w, 's, &'static Body, (With<oc_army::wants::Gunship>, Without<Person>)>,
     soldiers: Query<'w, 's, &'static Body, (With<oc_army::wants::Soldier>, Without<Dead>, Without<Seated>)>,
     army: Res<'w, oc_army::wants::ArmyFront>,
@@ -888,7 +894,8 @@ fn act(
             half: b.half,
             velocity: b.velocity,
             vehicle: v.clone(),
-            motion: *m,
+            // Aircraft have none.
+            motion: m.copied().unwrap_or_default(),
             ours: o.0 == crate::core::CORE || v.keeper == Keeper::Player,
         })
         .collect();
@@ -1291,6 +1298,62 @@ fn act(
                 play.status(&w, look.wallet.cash);
             }
         }
+        "reads" => {
+            let text = line.splitn(3, ' ').nth(2).unwrap_or("").to_lowercase();
+            let on = |s: &str| s.to_lowercase().contains(&text);
+            let menu = !w.menu.owner.is_empty()
+                && (on(&w.menu.title) || on(&w.menu.note) || w.menu.rows.iter().any(|r| on(&format!("{} {}", r.text, r.right))));
+            let heard = play.heard.iter().rev().take_while(|h| h.0 > w.clock.seconds - 8.0).any(|h| h.1.contains(&text));
+            done = if menu || heard || on(&w.prompt.text) { Some(true) } else { (t > number(1, 5.0)).then_some(false) };
+            if done == Some(false) {
+                play.status(&w, look.wallet.cash);
+            }
+        }
+        "creep" => {
+            let own = w.car();
+            if let Some(c) = own {
+                let (ahead, d) = (Vec2::new(c.yaw.sin(), c.yaw.cos()), to - flat(c.at));
+                let (speed, far) = (flat(c.velocity).dot(ahead), d.dot(ahead));
+                let off = turn(c.yaw, d.x.atan2(d.y));
+                if far > 1.5 && off.abs() > 0.03 {
+                    hands.keys.push(if off > 0.0 { KeyCode::KeyA } else { KeyCode::KeyD });
+                }
+                if far < 0.3 + speed * speed / 10.0 {
+                    hands.keys.push(KeyCode::Space);
+                } else if speed < 2.5 {
+                    hands.keys.push(KeyCode::KeyW);
+                }
+                done = (far < 0.8 && speed.abs() < 0.2).then_some(true);
+            }
+            // A garage takes the car as soon as it stands.
+            if own.is_none() || t > 15.0 {
+                done = Some(own.is_none() && !first);
+            }
+        }
+        "park" => {
+            if let Some(seat) = seated {
+                send.teleport.write(Teleport { who: seat.car, at: Vec3::new(to.x, 0.2, to.y), yaw: number(3, 0.0).to_radians() });
+            }
+            done = Some(seated.is_some());
+        }
+        "size" => {
+            let size = number(1, 2.0) as usize;
+            commands.queue(move |world: &mut bevy::prelude::World| world.resource_mut::<oc_hud::wants::Settings>().picture = size);
+            done = Some(true);
+        }
+        "ending" => {
+            // Every system writes down what it knows, and reads it again with the end of the story in it.
+            if first {
+                commands.queue(|world: &mut bevy::prelude::World| _ = world.write_message(Saving));
+            } else if t > 0.4 {
+                let over = serde_json::json!({ format!("fine-print/{}", if word(1) == "burnt" { "burn" } else { "sign" }): 1 });
+                commands.queue(move |world: &mut bevy::prelude::World| {
+                    world.resource_mut::<SaveParts>().0.insert(oc_missions::plugin::MISSIONS.into(), over);
+                    world.write_message(Restored);
+                });
+                done = Some(true);
+            }
+        }
         "place" => {
             place = Some((to, number(3, 0.0).to_radians()));
             done = Some(true);
@@ -1517,6 +1580,7 @@ fn listen(
     };
     let mine = seated.single().ok().map(|s| s.car);
     for n in notices.read() {
+        play.heard.push((now, n.text.to_lowercase()));
         play.say(now, format!("NOTICE '{}'{}", n.text, if n.big { " big" } else { "" }));
     }
     for s in says.read() {
@@ -1625,6 +1689,7 @@ impl Plugin for PlayPlugin {
                 shakes: false,
                 done: false,
                 failed: Vec::new(),
+                heard: Vec::new(),
                 fast: None,
                 made: Vec::new(),
                 side: None,

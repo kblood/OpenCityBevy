@@ -10,6 +10,7 @@ use crate::{
     follow::{Change, MAX_BRAKE, SOFT_BRAKE, slow_for},
     graph::{Class, Graph, Rule, Turn, right_of},
     signals::{Demand, Lights, Pole},
+    trouble::{Place, Size, Trouble},
     turn::Round,
     wants::Lamp,
 };
@@ -25,6 +26,10 @@ const TURN_OUT: f32 = 9.0;
 const PASS_PACE: f32 = 5.0;
 /// Room before the bumper to turn round in the road.
 const TURN_ROUND: f32 = 4.0;
+/// So long a car waits outside a dangerous place that it cannot turn away from, before it dares to go in.
+const DARES: f32 = 40.0;
+/// Nobody appears this near to a dangerous place.
+const SHY: f32 = 25.0;
 /// Pushes light things out of the way at this pace.
 const PUSH_PACE: f32 = 2.0;
 /// Cars are kept this far from the player, and spawned within the ring.
@@ -152,6 +157,9 @@ pub struct Car {
     shy: bool,
     /// Seconds it has stood for sirens.
     yielded: f32,
+    /// It does not go further than this in this lane, because of a dangerous place.
+    stops: Option<(usize, f32)>,
+    dares_until: f64,
     go: bool,
     held: Vec<Held>,
     gate: Option<usize>,
@@ -228,6 +236,8 @@ enum Closed {
     No,
     /// Something stands on it.
     Way,
+    /// It leads to a dangerous place.
+    Danger,
     Street,
 }
 
@@ -247,6 +257,11 @@ pub struct Street {
     closed_at: f64,
     /// Lanes with something in them that nobody gets past, and what it is.
     blocked: Vec<(usize, u64)>,
+    trouble: Trouble,
+    /// Lanes that lead into a dangerous place. Empty when there is none.
+    barred: Vec<bool>,
+    /// The middle and half the length of every lane.
+    middles: Vec<(Vec2, f32)>,
     honk_at: f64,
     /// Closed to all, from one end to the other.
     pub shut: Option<(Vec2, Vec2)>,
@@ -259,6 +274,7 @@ impl Street {
     pub fn new(graph: Graph, poles: &[Pole], seed: u64) -> Street {
         let lights = Lights::new(&graph, poles);
         let closed = vec![Closed::No; graph.edges.len()];
+        let middles = graph.edges.iter().map(|e| (e.path.sample(e.length() / 2.0).0, e.length() / 2.0)).collect();
         Street {
             graph,
             lights,
@@ -271,6 +287,9 @@ impl Street {
             closed,
             closed_at: 0.0,
             blocked: vec![],
+            trouble: Trouble::default(),
+            barred: vec![],
+            middles,
             honk_at: 0.0,
             shut: None,
             now: 0.0,
@@ -281,6 +300,17 @@ impl Street {
 
     pub fn flees(&self, id: u32) -> bool {
         self.car(id).is_some_and(|c| self.now < c.flee_until)
+    }
+    /// Something dangerous is or happens there: cars keep away for a while.
+    pub fn danger(&mut self, at: Vec2, size: Size) {
+        self.trouble.note(self.now, at, size);
+    }
+    pub fn trouble(&self) -> &Trouble {
+        &self.trouble
+    }
+    /// Is a danger there known already, so that it need not be told again now?
+    pub fn knows(&self, at: Vec2) -> bool {
+        self.trouble.knows(self.now, at, 24.0)
     }
     /// What this car waits behind and since when, if its driver has time to get out for a look and room to drive on later.
     pub fn puzzled(&self, id: u32) -> Option<(Vec2, f32)> {
@@ -411,6 +441,7 @@ impl Street {
             w *= match self.closed[n] {
                 Closed::No => 1.0,
                 Closed::Way => 1e-6,
+                Closed::Danger => 1e-7,
                 Closed::Street => 1e-8,
             };
             w
@@ -714,6 +745,8 @@ impl Street {
         let shut = |w: &usize| match self.closed[*w] {
             Closed::No => false,
             Closed::Way => c.held_up < c.nerve,
+            // One who is in the middle of it leaves by any way.
+            Closed::Danger => c.held_up < if self.trouble.around(c.at, 0.0).is_some() { 4.0 } else { DARES },
             Closed::Street => true,
         };
         if ways.iter().any(shut) {
@@ -811,25 +844,80 @@ impl Street {
     /// Does every way from this lane lead into a street nobody gets through?
     fn no_way_on(&self, lane: usize) -> bool {
         let next = &self.graph.edges[lane].next;
-        !next.is_empty() && next.iter().all(|&n| self.closed[n] == Closed::Street)
+        !next.is_empty() && next.iter().all(|&n| matches!(self.closed[n], Closed::Street | Closed::Danger))
+    }
+
+    /// Finds the lanes that lead into dangerous places. Those that only lead out of one stay open.
+    fn bar_lanes(&mut self) {
+        self.trouble.step(self.now);
+        self.barred.clear();
+        if self.trouble.places.is_empty() {
+            return;
+        }
+        for (e, (middle, half)) in self.graph.edges.iter().zip(&self.middles) {
+            let near = |p: &&Place| !e.way && p.at.distance_squared(*middle) < (p.radius + half).powi(2);
+            let leads = |p: &Place| {
+                let start = e.path.sample(0.0).0.distance(p.at);
+                (1..=(e.length() / 5.0) as usize)
+                    .map(|n| e.path.sample(n as f32 * 5.0).0.distance(p.at))
+                    .any(|d| d < p.radius.min(start - 3.0))
+            };
+            self.barred.push(self.trouble.places.iter().filter(near).any(leads));
+        }
+        // Who is in the middle of it does not calm down there.
+        for c in &mut self.cars {
+            if self.now + 1.0 >= c.flee_until
+                && let Some(p) = self.trouble.around(c.at, 0.0).filter(|p| p.hot)
+            {
+                (c.flee_until, c.danger) = (self.now + 3.0, p.at);
+            }
+        }
+    }
+    /// Where a car should stop in its lane, because the lane leads into a dangerous place further on.
+    fn stops_at(&self, c: &Car) -> Option<(usize, f32)> {
+        let e = &self.graph.edges[c.edge];
+        if self.trouble.places.is_empty() || e.way || self.now < c.dares_until || self.trouble.around(c.at, 0.0).is_some() {
+            return None;
+        }
+        let bumper = c.s + c.half.y;
+        let steps = ((e.length() - bumper) / 4.0).max(0.0) as usize;
+        let first = (0..=steps).map(|n| bumper + 4.0 * n as f32).find(|s| self.trouble.around(e.path.sample(*s).0, 0.0).is_some())?;
+        let stop = first - c.half.y - 3.0;
+        // Not with its tail in the junction, and not when it is too late to brake.
+        let kept = c.stops.is_some_and(|s| s.0 == c.edge);
+        (stop > 2.0 * c.half.y + 1.0 && (kept || stop - c.s > c.speed * c.speed / 9.0)).then_some((c.edge, stop.max(c.s)))
     }
 
     /// Ways that something stands on, or that lead into a street nobody gets through, are closed; cars choose others.
     fn close_ways(&mut self) {
         let still = &self.still;
         self.blocked.retain(|(_, thing)| still.get(thing).is_some_and(|s| *s > 2.0));
+        self.bar_lanes();
+        let some = self.shut.is_some() || !self.blocked.is_empty() || !self.barred.is_empty();
         for w in 0..self.closed.len() {
             let ends = |n: &usize| self.is_shut(*n) || self.blocked.iter().any(|b| b.0 == *n);
             let e = &self.graph.edges[w];
-            let shut = e.way && (self.shut.is_some() || !self.blocked.is_empty()) && e.next.iter().any(ends);
-            self.closed[w] = if shut { Closed::Street } else { Closed::No };
+            self.closed[w] = if !some || !e.way {
+                Closed::No
+            } else if e.next.iter().any(ends) {
+                Closed::Street
+            } else if e.next.iter().any(|n| self.barred.get(*n) == Some(&true)) {
+                Closed::Danger
+            } else {
+                Closed::No
+            };
         }
-        if self.shut.is_some() || !self.blocked.is_empty() {
+        if some {
             // Nor into a street that only leads there.
             let ends: Vec<usize> = (0..self.closed.len()).filter(|&e| !self.graph.edges[e].way && self.no_way_on(e)).collect();
             for w in 0..self.closed.len() {
-                if self.graph.edges[w].way && self.graph.edges[w].next.iter().any(|n| ends.contains(n)) {
-                    self.closed[w] = Closed::Street;
+                if !self.graph.edges[w].way || self.closed[w] == Closed::Street {
+                    continue;
+                }
+                if let Some(&end) = self.graph.edges[w].next.iter().find(|n| ends.contains(n)) {
+                    // With a danger there somebody who has waited for long may go.
+                    let danger = self.graph.edges[end].next.iter().any(|&n| self.closed[n] == Closed::Danger);
+                    self.closed[w] = if danger { Closed::Danger } else { Closed::Street };
                 }
             }
         }
@@ -876,6 +964,18 @@ impl Street {
         }
         if self.cars[i].back > 0.0 {
             return;
+        }
+        self.cars[i].stops = self.stops_at(&self.cars[i]);
+        if let Some((_, stop)) = self.cars[i].stops
+            && self.cars[i].speed < STANDING
+            && stop - self.cars[i].s < 40.0
+        {
+            if self.turn_round(i) {
+                return;
+            }
+            if self.cars[i].held_up > DARES {
+                (self.cars[i].dares_until, self.cars[i].stops) = (now + 25.0, None);
+            }
         }
         if self.cars[i].shy {
             // The danger is ahead: it brakes, and turns as soon as it stands.
@@ -991,7 +1091,7 @@ impl Street {
         let c = &mut self.cars[i];
         (c.turn, c.edge, c.s, c.lean) = (Some(turn), to, s, 0.0);
         (c.go, c.gate, c.waited, c.held_up, c.still, c.stuck, c.shy) = (false, None, 0.0, 0.0, 0.0, false, false);
-        c.faces = None;
+        (c.faces, c.stops) = (None, None);
         c.held.clear();
         c.ahead.clear();
         self.plan(i);
@@ -1238,7 +1338,8 @@ impl Street {
     /// Turns out past something that stands in the lane for good.
     fn pass(&mut self, i: usize) -> Passing {
         let c = &self.cars[i];
-        if c.speed > 4.0 {
+        // Nobody turns out just to stand before a dangerous place.
+        if c.speed > 4.0 || c.stops.is_some_and(|s| s.1 - c.s < 40.0) {
             return Passing::Free;
         }
         let route = self.route(i, 120.0);
@@ -1428,6 +1529,11 @@ impl Street {
                 break;
             }
         }
+        if let Some((_, stop)) = c.stops.filter(|s| s.0 == c.edge) {
+            let d = stop - c.s;
+            let brake = SOFT_BRAKE.max(c.speed * c.speed / (2.0 * d.max(0.05)));
+            accel = accel.min(slow_for(c.speed, d - c.speed * dt, 0.0, brake, dt));
+        }
         let mut worst: Option<Ahead> = None;
         for a in self.in_way(i, &route, look) {
             let mut gap = a.gap;
@@ -1460,6 +1566,7 @@ impl Street {
         let lamp = self.lamp(self.cars[i].edge);
         // At the end of a street that leads nowhere no light helps.
         let closed = matches!(lamp, Some(l) if !self.open(self.cars[i].edge, self.next_turn(&self.cars[i])) || l == Lamp::Amber)
+            && self.cars[i].stops.is_none()
             && !self.no_way_on(self.cars[i].edge);
         let by_player = ahead.filter(|a| a.gap < 6.0).and_then(|a| match a.what {
             What::Thing(t) => Some(self.things[t].kind).filter(|k| matches!(k, Kind::Player | Kind::PlayerCar)),
@@ -1621,6 +1728,7 @@ impl Street {
                     && !self.is_shut(e)
                     && !self.blocked.iter().any(|b| b.0 == e)
                     && !self.no_way_on(e)
+                    && self.barred.get(e) != Some(&true)
                     && edge.path.project(near).1.abs() < RING.1
             })
             .collect();
@@ -1628,6 +1736,8 @@ impl Street {
         if lanes.is_empty() {
             return new;
         }
+        // The cars that are missing where it is dangerous do not crowd the other streets.
+        let want = (want as f32 * self.open_share(near)).ceil() as usize;
         for _ in 0..40 {
             if self.cars.len() >= want || new.len() >= most {
                 break;
@@ -1641,7 +1751,7 @@ impl Street {
             let s = self.dice.between(half + 1.0, last.max(half + 1.0));
             let at = e.path.sample(s).0;
             let far = at.distance(near);
-            if last > half + 1.0 && far > RING.0 && far < RING.1 && hidden(at) {
+            if last > half + 1.0 && far > RING.0 && far < RING.1 && self.trouble.around(at, SHY).is_none() && hidden(at) {
                 let share = self.dice.between(0.28, 0.53);
                 if let Some(id) = self.add(model, lane, s, share) {
                     new.push(id);
@@ -1649,6 +1759,26 @@ impl Street {
             }
         }
         new
+    }
+
+    /// How much of the lanes round `near` is out of danger, 0 to 1.
+    fn open_share(&self, near: Vec2) -> f32 {
+        if self.trouble.places.is_empty() {
+            return 1.0;
+        }
+        let (mut all, mut open) = (0, 0);
+        for (n, (e, (middle, half))) in self.graph.edges.iter().zip(&self.middles).enumerate() {
+            if !e.lane || e.way || middle.distance(near) > RING.1 + half {
+                continue;
+            }
+            for p in (0..=(e.length() / 25.0) as usize).map(|n| e.path.sample(12.5 + 25.0 * n as f32).0) {
+                if p.distance(near) < RING.1 {
+                    all += 1;
+                    open += usize::from(self.barred.get(n) != Some(&true) && self.trouble.around(p, SHY).is_none());
+                }
+            }
+        }
+        if all == 0 { 1.0 } else { open as f32 / all as f32 }
     }
 
     /// Puts a car in a lane at a share of the limit, if there is room.
@@ -1724,6 +1854,8 @@ impl Street {
             stuck: false,
             push_until: 0.0,
             shy: false,
+            stops: None,
+            dares_until: 0.0,
             yielded: 0.0,
             go: false,
             held: vec![],
@@ -1764,7 +1896,7 @@ fn ask_from(speed: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_town;
+    use crate::{test_town, trouble::SHOT};
 
     const DT: f32 = 0.1;
 
@@ -2024,6 +2156,52 @@ mod tests {
             assert!(long.is_none(), "car {} on {} at {}", long.unwrap().id, s.graph.edges[long.unwrap().edge].id, long.unwrap().s);
         }
         assert!(taken < 8, "{taken} taken away");
+    }
+
+    #[test]
+    fn cars_keep_out_of_a_gunfight_and_do_not_queue_round_it() {
+        // In the middle of a street, and near the junction in the middle of the town.
+        for (seed, fight) in [(9, Vec2::new(-150.0, 75.0)), (10, Vec2::new(60.0, 0.0))] {
+            let mut s = street(seed);
+            let run = |s: &mut Street| {
+                s.populate(Vec2::ZERO, 24, 3, &|_| true);
+                s.step(DT, &[], &[]);
+            };
+            (0..400).for_each(|_| run(&mut s));
+            let inside = |c: &Car| c.at.distance(fight) < SHOT.0;
+            // Who is there or nearly there when it begins may not be able to stop.
+            let close = |c: &Car| c.at.distance(fight) < SHOT.0 + 70.0;
+            let mut were: Vec<u32> = s.cars.iter().filter(|c| close(c)).map(|c| c.id).collect();
+            let (mut went_in, mut waited, mut appeared) = (0, 0.0f32, s.next_id);
+            for step in 0..700 {
+                // Shots for 40 seconds.
+                if step < 400 && step % 20 == 0 {
+                    s.danger(fight, SHOT);
+                }
+                run(&mut s);
+                for c in s.cars.iter().filter(|c| inside(c)) {
+                    assert!(c.id < appeared, "one appeared in it");
+                    if !were.contains(&c.id) {
+                        were.push(c.id);
+                        went_in += 1;
+                    }
+                }
+                appeared = s.next_id;
+                waited = s.cars.iter().map(|c| c.held_up).fold(waited, f32::max);
+                assert!(worst(&s).0 < 0.1, "{}", worst(&s).1);
+                if step == 650 {
+                    assert!(!s.trouble.places.is_empty());
+                }
+            }
+            assert!(went_in == 0 && waited < 45.0, "at {fight} {went_in} went in, one waited {waited} s");
+            assert!(s.trouble.places.is_empty() && s.barred.is_empty());
+            let mut back = false;
+            for _ in 0..900 {
+                run(&mut s);
+                back |= s.cars.iter().any(inside);
+            }
+            assert!(back, "nobody drives there any more");
+        }
     }
 
     #[test]
