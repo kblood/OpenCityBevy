@@ -318,7 +318,7 @@ pub enum Pastime {
     Guitar,
     /// Eats and drinks: at a table, whose top is 0.74 m high and begins 0.30 m ahead of the body, or out of the hand.
     Meal { table: bool },
-    /// Runs for sport, best at 2.4 to 3.2 m/s. Whoever has it from the start wears running clothes.
+    /// Runs for sport, best at 2.4 to 3.2 m/s, only while the act is `Move`. Whoever has it from the start wears running clothes.
     Jog,
 }
 

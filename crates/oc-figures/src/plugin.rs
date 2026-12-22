@@ -17,10 +17,12 @@ use bevy::{
     prelude::*,
 };
 use glam::Affine3A;
-use oc_contract::{Act, Action, Attack, Body, Clock, Fired, Held, Hurt, Pedals, Person, Phase, Player, Pressed, Role, Seated, Town, View};
+use oc_contract::{
+    Act, Action, Attack, Body, Clock, Fired, Held, Hurt, Pastime, Pedals, Person, Phase, Player, Pressed, Role, Seated, Town, View,
+};
 use std::collections::HashMap;
 
-/// The far shape begins here; from here on a pose is also new only every third frame, and from [`DIM`] on every sixth.
+/// The far shape begins here, without anything in the hands but an umbrella; from here on a pose is also new only every third frame, and from [`DIM`] on every sixth.
 const FAR: f32 = 40.0;
 const DIM: f32 = 80.0;
 const GONE: f32 = 220.0;
@@ -54,6 +56,8 @@ pub struct Drawn {
     seed: u32,
     /// Whom the last blow was meant for, and when.
     target: Option<(Vec3, f64)>,
+    /// Came in running clothes, and keeps them on.
+    runs: bool,
 }
 
 impl Drawn {
@@ -74,7 +78,16 @@ fn kind(role: Role) -> Kind {
     }
 }
 
-fn doing(act: Act) -> Doing {
+/// The pastime where the act has room for it, or else the act.
+fn doing(act: Act, pastime: Option<Pastime>) -> Doing {
+    match (act, pastime) {
+        (Act::Sit, Some(Pastime::Meal { table })) => return Doing::Eat { table },
+        (Act::Move, Some(Pastime::Jog)) => return Doing::Jog,
+        (Act::Move | Act::Talk | Act::CallPhone, Some(Pastime::Film { both })) => return Doing::Film { both },
+        (Act::Move | Act::Talk | Act::CallPhone, Some(Pastime::Umbrella { colour })) => return Doing::Umbrella(colour),
+        (Act::Move | Act::Talk | Act::CallPhone, Some(Pastime::Guitar)) => return Doing::Guitar,
+        _ => {}
+    }
     match act {
         Act::Move => Doing::Move,
         Act::Aim(up) => Doing::Aim(up),
@@ -118,19 +131,28 @@ fn mesh_of(mut b: Batch) -> Mesh {
         .with_inserted_indices(Indices::U32(b.indices))
 }
 
-type Dressed = (Entity, Ref<'static, Person>, Option<Ref<'static, Colours>>, Option<Ref<'static, FieldDress>>, Option<&'static mut Drawn>);
+type Dressed = (
+    Entity,
+    Ref<'static, Person>,
+    Option<Ref<'static, Colours>>,
+    Option<Ref<'static, FieldDress>>,
+    Option<&'static Pastime>,
+    Option<&'static mut Drawn>,
+);
 
 /// A body for everybody new, and new clothes when the seed or the colours change.
 fn dress(mut commands: Commands, mut people: Query<Dressed>) {
-    for (entity, person, colours, field, drawn) in &mut people {
+    for (entity, person, colours, field, pastime, drawn) in &mut people {
         let other = colours.as_ref().is_some_and(|c| c.is_changed()) || field.as_ref().is_some_and(|f| f.is_changed());
         if !person.is_changed() && !other && drawn.is_some() {
             continue;
         }
+        let runs = drawn.as_ref().map_or(pastime == Some(&Pastime::Jog), |d| d.runs);
         let looks = Looks::new(kind(person.role), person.seed);
         let looks = match (field, colours) {
             (Some(f), _) => looks.in_field_dress(&f),
             (_, Some(c)) => looks.in_colours(c.top, c.legs, c.hat),
+            _ if runs => looks.in_running_clothes(),
             _ => looks,
         };
         match drawn {
@@ -138,7 +160,7 @@ fn dress(mut commands: Commands, mut people: Query<Dressed>) {
             Some(_) => {}
             None => {
                 let figure = Box::new(Figure::new(looks, (person.seed % 1000) as f32 * 0.31));
-                commands.entity(entity).try_insert(Drawn { figure, owed: 0.0, seed: entity.index_u32(), target: None });
+                commands.entity(entity).try_insert(Drawn { figure, owed: 0.0, seed: entity.index_u32(), target: None, runs });
             }
         }
     }
@@ -182,6 +204,7 @@ type PersonRow = (
     Option<&'static mut Muzzle>,
     Has<Player>,
     Option<&'static Transform>,
+    Option<&'static Pastime>,
 );
 
 #[derive(SystemParam)]
@@ -228,7 +251,7 @@ fn show(
             && let Some(limp) = &them.3.figure.limp
             && by.4.is_none()
             && by.5.2.is_none()
-            && bears(doing(*by.2))
+            && bears(doing(*by.2, None))
         {
             let at = by.11.map_or(by.1.at, |t| t.translation);
             pulled.extend(by.3.figure.grips(at).map(|hands| (who, hands)));
@@ -239,8 +262,8 @@ fn show(
     let mut bumpers: Option<Vec<Bumper>> = None;
     let mut near_cars: Vec<Bumper> = Vec::new();
 
-    for (entity, body, act, mut drawn, seated, (rides, aim, afloat), wields, stance, lies, muzzle, player, placed) in &mut people {
-        let Drawn { figure, owed, seed, target } = &mut *drawn;
+    for (entity, body, act, mut drawn, seated, (rides, aim, afloat), wields, stance, lies, muzzle, player, placed, pastime) in &mut people {
+        let Drawn { figure, owed, seed, target, .. } = &mut *drawn;
         let limp = *act == Act::Limp && seated.is_none();
         let at = figure.limp.as_ref().map_or(body.at, |l| l.middle());
         let to = at + Vec3::Y - view.eye;
@@ -288,7 +311,7 @@ fn show(
                 at: stands,
                 yaw: body.yaw,
                 velocity: body.velocity,
-                doing: doing(*act),
+                doing: doing(*act, pastime.filter(|_| seated.is_none()).copied()),
                 wields: wields.map_or(own, |w| w.0),
                 crouch: stance.map_or(player && pressed.as_ref().is_some_and(|p| p.is(Action::Crouch)), |s| s.crouch),
                 lean: stance.map_or(0.0, |s| s.lean),
