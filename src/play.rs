@@ -56,7 +56,8 @@
 //!   to the left; `side off`), `blast [n]` (against what the player sits in), `guard [off]` (wounds close at once),
 //!   `strike role n [metres]` (the nearest die), `tip [m/s] [model]` (hits the nearest car so hard in the side), `beside back|front|left|right`
 //!   (sets the player down at that side of the nearest car), `park x z [degrees]` (sets down the car he sits in),
-//!   `ending signed|burnt` (the story is over, as after loading such a save), `size 0|1|2` (the picture's, 0 the smallest)
+//!   `ending signed|burnt` (the story is over, as after loading such a save), `size 0|1|2` (the picture's, 0 the smallest),
+//!   `quality 0|1|2` (the light's and the weather's, 0 the cheapest), `lines on|off` (outlines)
 
 mod pilot;
 mod prowl;
@@ -1592,6 +1593,17 @@ fn act(
         "size" => {
             let size = number(1, 2.0) as usize;
             commands.queue(move |world: &mut bevy::prelude::World| world.resource_mut::<oc_hud::wants::Settings>().picture = size);
+            done = Some(true);
+        }
+        // How fine the picture is made: 0, 1 or 2; and lines round things: `lines on`, `lines off`.
+        "quality" => {
+            let quality = number(1, 1.0).clamp(0.0, 2.0) as usize;
+            commands.queue(move |world: &mut bevy::prelude::World| world.resource_mut::<oc_hud::wants::Settings>().quality = quality);
+            done = Some(true);
+        }
+        "lines" => {
+            let on = word(1) != "off";
+            commands.queue(move |world: &mut bevy::prelude::World| world.resource_mut::<oc_hud::wants::Settings>().outline = on);
             done = Some(true);
         }
         "ending" => {

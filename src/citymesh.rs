@@ -27,6 +27,9 @@ const GROUND: u32 = 0x6f705f;
 const GRASS: u32 = 0x6f8a52;
 const STEEL: u32 = 0x4a5054;
 
+/// The far and the near mesh of each chunk of a tile.
+pub type Parts = HashMap<(i32, i32), [Builder; 2]>;
+
 pub struct Chunk {
     pub centre: Vec2,
     pub mesh: Mesh,
@@ -41,12 +44,12 @@ fn dark(hex: u32, by: f32) -> [u8; 3] {
 }
 
 /// Glass colours the export uses for panes and glass fronts.
-fn is_pane(colour: u32) -> bool {
+pub(crate) fn is_pane(colour: u32) -> bool {
     matches!(colour, 0x41575f | 0x4a6f7c | 0x3f6275 | 0x3d5568 | 0x26343b)
 }
 
 /// The paint of a box's sides and top.
-fn box_paint(b: &BoxRow, tile: &Tile) -> (Paint, Paint) {
+pub(crate) fn box_paint(b: &BoxRow, tile: &Tile) -> (Paint, Paint) {
     let c = b.centre.map(|v| (v * 4.0).round() as i32);
     let r = chance(c[0], c[1], c[2]);
     let facade = tile.facades.get(b.facade.max(0) as usize).filter(|_| b.facade >= 0);
@@ -117,6 +120,9 @@ fn add_tree(big: &mut Builder, t: &Tree) {
     let bark = Paint::new(0x5c4a3a, Layer::Bark);
     let leaf = |k: f32| Paint { colour: dark(t.crown, 1.15 * k), ..Paint::new(0, Layer::Leaf) };
     let trunk = 0.09 + 0.05 * t.scale;
+    if is_palm(t) {
+        return add_palm(big, t, foot, height, bark);
+    }
     big.trunk(foot, trunk * 1.25, trunk * 0.8, height * 0.45, 5, bark);
     if t.species == 1 {
         // A slim, stepped crown.
@@ -140,6 +146,39 @@ fn add_tree(big: &mut Builder, t: &Tree) {
     }
 }
 
+/// Palms grow along the water, and here and there in the town.
+pub fn is_palm(t: &Tree) -> bool {
+    t.x > 470.0 || chance((t.x * 8.0) as i32, (t.z * 8.0) as i32, 77) < 0.07
+}
+
+/// A slim trunk where any other tree has its own, and a head of long leaves that hang over.
+fn add_palm(big: &mut Builder, t: &Tree, foot: Vec3, height: f32, bark: Paint) {
+    const LEAVES: usize = 9;
+    let r = |k: usize| chance((t.x * 8.0) as i32, (t.z * 8.0) as i32, 20 + k as i32);
+    let top = foot + Vec3::Y * height * (0.82 + 0.12 * r(0));
+    big.trunk(foot, 0.10 + 0.045 * t.scale, 0.07 + 0.03 * t.scale, top.y - foot.y, 5, Paint { colour: rgb(0x86745c), ..bark });
+    big.cone(top - Vec3::Y * 0.35, 0.10 + 0.05 * t.scale, 0.05, 0.6, 5, t.yaw, Paint { colour: rgb(0x7a8a44), ..bark }, false);
+    for k in 0..LEAVES {
+        let turn = t.yaw + (k as f32 + 0.5 * r(k + 1)) / LEAVES as f32 * std::f32::consts::TAU;
+        let way = Vec3::new(turn.sin(), 0.0, turn.cos());
+        let side = Vec3::Y.cross(way);
+        let (long, high) = (height * (0.30 + 0.07 * r(k + 12)), 0.10 + 0.30 * r(k + 24));
+        let paint = Paint { colour: dark(0x6f8f45, 0.8 + 0.35 * r(k + 36)), ..Paint::new(0, Layer::Leaf) };
+        // It rises, bends over and hangs; widest a third of the way out.
+        let at = |s: f32| top + way * long * s + Vec3::Y * long * (high * s * 2.2 - 1.15 * s * s);
+        let wide = |s: f32| long * [0.05, 0.11, 0.09, 0.015][(s * 3.0).round() as usize];
+        for part in 0..3 {
+            let (s, u) = (part as f32 / 3.0, (part + 1) as f32 / 3.0);
+            let (a, b, wa, wb) = (at(s), at(u), side * wide(s), side * wide(u));
+            let corners = [a - wa, b - wb, b + wb, a + wa];
+            let uvs = [Vec2::new(0.0, s), Vec2::new(0.0, u), Vec2::new(0.12, u), Vec2::new(0.12, s)];
+            big.quad(corners, uvs, paint);
+            let [c0, c1, c2, c3] = corners;
+            big.quad([c3, c2, c1, c0], uvs, Paint { colour: paint.colour.map(|v| (v as f32 * 0.8) as u8), ..paint });
+        }
+    }
+}
+
 /// A street lamp with its foot at the origin; the arm reaches `arm` metres along +z, to a bulb at height `bulb`.
 pub fn lamp(arm: f32, bulb: f32) -> (Mesh, Aabb) {
     let mut b = Builder::default();
@@ -151,7 +190,14 @@ pub fn lamp(arm: f32, bulb: f32) -> (Mesh, Aabb) {
     b.cuboid(head, Vec3::new(0.13, 0.06, 0.32), Mat3::IDENTITY, 0x3f, steel, steel);
     let shine = Paint::new(0xfff0c8, Layer::Plain).code(LAMP);
     b.cuboid(head - Vec3::Y * 0.085, Vec3::new(0.11, 0.04, 0.27), Mat3::IDENTITY, 0x3f, shine, shine);
-    b.finish()
+    // Its light in the air: lines and points that the vertex shader spreads towards the eye, and hides by day.
+    let (low, high) = (head.with_y(0.05), head - Vec3::Y * 0.13);
+    let uvs = |x: f32, v0: f32, v1: f32| [Vec2::new(-x, v1), Vec2::new(x, v1), Vec2::new(x, v0), Vec2::new(-x, v0)];
+    b.quad([low, low, high, high], uvs(1.0, 0.0, 1.0), shine.code(CONE));
+    b.quad([high; 4], uvs(1.0, 1.0, -1.0), shine.code(HALO));
+    let (mesh, mut bounds) = b.finish();
+    bounds.half_extents += bevy::math::Vec3A::new(2.5, 0.5, 2.5);
+    (mesh, bounds)
 }
 
 /// A hydrant, bin or bench with its foot at the origin. `None` for what is not drawn as a thing of its own.
@@ -223,7 +269,7 @@ fn open_ground(b: &mut Builder, rect: [f32; 4], y: f32, paint: Paint) {
 
 /// The meshes of one export tile.
 pub fn tile_chunks(tile: &Tile) -> Vec<Chunk> {
-    let mut parts: HashMap<(i32, i32), [Builder; 2]> = HashMap::new();
+    let mut parts = Parts::new();
     let key = |x: f32, z: f32| ((x / CHUNK).floor() as i32, (z / CHUNK).floor() as i32);
 
     let ground = Paint::new(GROUND, Layer::Ground);
@@ -272,6 +318,7 @@ pub fn tile_chunks(tile: &Tile) -> Vec<Chunk> {
     for t in tile.trees.iter().filter(|t| !is_thin(t)) {
         add_tree(&mut parts.entry(key(t.x, t.z)).or_default()[0], t);
     }
+    crate::dress::dress(tile, Some(&mut parts));
     let mut out = Vec::new();
     for ((i, j), pair) in parts {
         for (detail, part) in pair.into_iter().enumerate() {
@@ -492,7 +539,8 @@ pub fn bake(city: &City, size: usize) -> Vec<u8> {
 
 pub fn bake_image(data: Vec<u8>, size: usize) -> Image {
     let extent = Extent3d { width: size as u32, height: size as u32, depth_or_array_layers: 1 };
-    let mut image = Image::new(extent, TextureDimension::D2, data, TextureFormat::Rg8Unorm, RenderAssetUsages::RENDER_WORLD);
+    let format = if data.len() == size * size * 4 { TextureFormat::Rgba8Unorm } else { TextureFormat::Rg8Unorm };
+    let mut image = Image::new(extent, TextureDimension::D2, data, format, RenderAssetUsages::RENDER_WORLD);
     image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
         address_mode_u: ImageAddressMode::ClampToEdge,
         address_mode_v: ImageAddressMode::ClampToEdge,
@@ -506,6 +554,26 @@ pub fn bake_image(data: Vec<u8>, size: usize) -> Image {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn palms_stand_by_the_sea_and_lamps_have_room_for_their_light() {
+        let palm = Tree { x: 600.0, z: 20.0, scale: 2.4, yaw: 1.0, species: 0, crown: 0x4f7a3a };
+        assert!(is_palm(&palm));
+        let mut b = Builder::default();
+        add_tree(&mut b, &palm);
+        assert!((100..160).contains(&b.triangles()), "{}", b.triangles());
+        let (_, bounds) = b.finish();
+        let (low, high) = (bounds.min(), bounds.max());
+        assert!(low.y > 0.0 && (9.0..13.0).contains(&high.y) && (high.x - low.x) < 9.0, "{low} {high}");
+        let (_, bounds) = lamp(2.5, 6.4);
+        assert!(bounds.max().x > 2.4 && bounds.max().z > 5.0 && bounds.min().y < 0.1);
+    }
+
+    #[test]
+    fn a_bake_has_two_or_four_channels() {
+        let format = |bytes: usize| bake_image(vec![0; bytes], 4).texture_descriptor.format;
+        assert_eq!((format(32), format(64)), (TextureFormat::Rg8Unorm, TextureFormat::Rgba8Unorm));
+    }
 
     #[test]
     fn hulls_and_fills_cover_the_right_texels() {

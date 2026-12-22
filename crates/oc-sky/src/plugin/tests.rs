@@ -170,6 +170,34 @@ fn effects_near_the_camera_and_sliding_cars_show() {
 }
 
 #[test]
+fn a_shot_leaves_its_mark_on_the_wall_it_hit() {
+    let wall = Obb::new(Vec3::new(0.0, 2.0, 0.0), Vec3::new(10.0, 4.0, 0.4), 0.0, 0.0, Kind::Solid);
+    let solids = Solids::from_boxes(vec![wall]);
+    let gun = Vec3::new(1.0, 1.5, 5.0);
+    let (at, normal) = wall_hit(&solids, gun, Vec3::new(1.5, 1.4, 0.2)).unwrap();
+    assert!(at.distance(Vec3::new(1.5, 1.4, 0.2)) < 0.02 && normal.distance(Vec3::Z) < 0.05, "{at} {normal}");
+    let (at, normal) = wall_hit(&solids, gun, Vec3::new(1.0, 0.0, 2.0)).unwrap();
+    assert!(at.y.abs() < 0.02 && normal.distance(Vec3::Y) < 0.05, "{at} {normal}");
+    // It ended in the air or at a car; or never flew.
+    assert!(wall_hit(&solids, gun, Vec3::new(1.0, 1.5, 2.0)).is_none());
+    assert!(wall_hit(&solids, gun, gun).is_none());
+}
+
+#[test]
+fn wheels_throw_dust_off_the_paving_only() {
+    use oc_city::export::{Flat, Rect};
+    let mut town = town("paved");
+    fs::remove_dir_all(&town.folder).unwrap();
+    let tile = &mut Arc::get_mut(&mut town.city).unwrap().tiles[0];
+    tile.roads = vec![Rect { x0: -40.0, z0: -8.0, x1: 40.0, z1: 8.0, kind: 0 }];
+    tile.slabs = vec![Rect { x0: -40.0, z0: 8.0, x1: 40.0, z1: 40.0, kind: 0 }];
+    tile.flats = vec![Flat { x: 0.0, y: 0.17, z: 24.0, width: 16.0, depth: 16.0, colour: 0, kind: 1 }];
+    let paved = Paved::plan(&town.city);
+    assert_eq!([(0.0, 0.0), (-30.0, 30.0), (0.0, 24.0), (0.0, -30.0)].map(|(x, z)| paved.at(Vec2::new(x, z))), [true, true, false, false]);
+    assert!(!paved.at(Vec2::splat(9000.0)) && Paved::default().at(Vec2::ZERO), "without a city there is no dust");
+}
+
+#[test]
 fn the_free_camera_finds_a_roof_while_time_stands_still() {
     let mut app = app("roof");
     let roof = Obb::new(Vec3::new(40.0, 6.0, 0.0), Vec3::new(10.0, 0.4, 10.0), 0.0, 0.0, Kind::Solid);

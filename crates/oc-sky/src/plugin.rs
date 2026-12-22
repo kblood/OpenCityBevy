@@ -31,7 +31,7 @@ use bevy::{
     shader::ShaderRef,
 };
 use oc_contract::{
-    Body, Clock, Crash, Effect, Fx, OnRoad, Pedals, Phase, Player, Restored, SaveParts, Saving, Town, Vehicle, View, Weather,
+    Body, Clock, Crash, Effect, Fired, Fx, OnRoad, Pedals, Phase, Player, Restored, SaveParts, Saving, Town, Vehicle, View, Weather,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -39,6 +39,9 @@ use std::collections::HashMap;
 /// [`Light`] is ready after this set, in `Phase::Show`.
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Lit;
+/// Here the sky is drawn, in `Phase::Show`: what core writes into [`Picture`] before it counts in the same frame.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Drawn;
 
 pub struct SkyPlugin;
 impl Plugin for SkyPlugin {
@@ -58,13 +61,14 @@ impl Plugin for SkyPlugin {
             .init_resource::<Streets>()
             .add_message::<SkyOrder>()
             .add_message::<Lightning>()
+            .add_message::<Fired>()
             .add_message::<Firework>()
             .configure_sets(Update, Lit.in_set(Phase::Show))
             .add_systems(
                 Update,
                 (
                     go_on.in_set(Phase::Think),
-                    (save, restore, effects, skids, show_smoke).chain().in_set(Phase::React),
+                    (save, restore, effects, holes, skids, wheels, wind, show_smoke).chain().in_set(Phase::React),
                     (open_town.run_if(resource_added::<Town>), street_name).chain().in_set(Phase::Show),
                     show_light.in_set(Lit),
                 ),
@@ -73,7 +77,7 @@ impl Plugin for SkyPlugin {
         if app.is_plugin_added::<PbrPlugin>() {
             app.add_plugins(MaterialPlugin::<SkyMaterial>::default()).add_systems(
                 Update,
-                (set_stage.run_if(resource_added::<Town>), draw).chain().after(street_name).after(Lit).in_set(Phase::Show),
+                (set_stage.run_if(resource_added::<Town>), draw.in_set(Drawn)).chain().after(street_name).after(Lit).in_set(Phase::Show),
             );
         }
     }
@@ -284,6 +288,149 @@ fn skids(
     }
 }
 
+/// Bullet marks a frame, at most, and how far off one still sees them.
+const HOLES: usize = 4;
+const HOLES_SEEN: f32 = 60.0;
+
+/// Shots that end in a wall or in the ground leave a mark there that fades.
+fn holes(view: Res<View>, town: Option<Res<Town>>, mut shots: MessageReader<Fired>, mut pool: ResMut<Effects>) {
+    let Some(town) = town else {
+        shots.clear();
+        return;
+    };
+    let near = |s: &&Fired| s.hit.is_none() && s.to.distance_squared(view.eye) < HOLES_SEEN * HOLES_SEEN;
+    for shot in shots.read().filter(near).take(HOLES) {
+        if let Some((at, normal)) = wall_hit(&town.solids, shot.from, shot.to) {
+            pool.0.hole(at, normal);
+        }
+    }
+}
+
+/// Where the city stopped a shot, and which way that wall looks. Nothing if a car or the air did.
+fn wall_hit(solids: &oc_city::collide::World, from: Vec3, to: Vec3) -> Option<(Vec3, Vec3)> {
+    let long = from.distance(to);
+    let way = (to - from).normalize_or_zero();
+    if way == Vec3::ZERO {
+        return None;
+    }
+    let cast = |from: Vec3| from + way * solids.sweep(from, way, long + 0.6, 0.0);
+    let at = cast(from);
+    if at.y < -0.5 || (from.distance(at) - long).abs() > 0.4 {
+        return None;
+    }
+    // Two more rays beside it give the plane it hit. At an edge they miss it, and the mark just faces the shooter.
+    let (a, b) = way.any_orthonormal_pair();
+    let normal = (cast(from + a * 0.03) - at).cross(cast(from + b * 0.03) - at).normalize_or_zero();
+    let slant = normal.dot(way);
+    let normal = if slant.abs() < 0.12 { -way } else { -normal * slant.signum() };
+    Some((at, normal))
+}
+
+/// Cars whose wheels and tailpipes throw something, the nearest first, and how often each does.
+const WHEELS: usize = 6;
+const WHEELS_SEEN: f32 = 50.0;
+const PUFF_EVERY: f32 = 0.14;
+
+/// Exhaust while they stand or start, smoke from tyres that spin, spray on wet roads and dust off the paving.
+fn wheels(
+    clock: Res<Clock>,
+    weather: Res<Weather>,
+    view: Res<View>,
+    picture: Res<Picture>,
+    streets: Res<Streets>,
+    cars: Query<(&Body, &Pedals, &Vehicle), OnRoad>,
+    mut pool: ResMut<Effects>,
+    mut wait: Local<f32>,
+    mut near: Local<Vec<(f32, Body, Pedals)>>,
+) {
+    *wait -= clock.dt;
+    if *wait > 0.0 || clock.dt <= 0.0 {
+        return;
+    }
+    *wait = PUFF_EVERY;
+    near.clear();
+    near.extend(cars.iter().filter_map(|(body, pedals, car)| {
+        let far = body.at.distance_squared(view.eye);
+        let runs = car.lights || car.seats[0].is_some() || pedals.drive != 0.0 || body.velocity.length_squared() > 0.3;
+        (runs && far < WHEELS_SEEN * WHEELS_SEEN).then_some((far, *body, *pedals))
+    }));
+    near.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+    for (_, body, pedals) in near.iter().take(if picture.quality == 0 { 2 } else { WHEELS }) {
+        let ahead = crate::mesh::facing(body.yaw);
+        let right = Vec3::new(-ahead.z, 0.0, ahead.x);
+        let speed = body.velocity.dot(ahead);
+        if body.velocity.y.abs() > 1.5 {
+            continue;
+        }
+        let rear = body.at - ahead * body.half.z * 0.62;
+        let both = [rear - right * body.half.x * 0.8, rear + right * body.half.x * 0.8];
+        if speed.abs() < 6.0 {
+            let pipe = body.at - ahead * (body.half.z + 0.05) + right * body.half.x * 0.5 + Vec3::Y * 0.28;
+            let hard = 0.8 + 0.6 * pedals.drive.abs();
+            pool.0.burst(Burst::Exhaust, pipe, body.velocity * 0.5 - ahead * 0.7 * hard + Vec3::Y * 0.25, hard);
+        }
+        if pedals.drive > 0.95 && (0.2..4.5).contains(&speed) && body.half.y < 1.0 && weather.wet < 0.4 {
+            pool.0.burst(Burst::Smoke, both[0].midpoint(both[1]) + Vec3::Y * 0.15, Vec3::Y * 0.5 - ahead * 0.6, 0.25);
+        }
+        if speed.abs() > 6.0 {
+            let paved = streets.paved.at(Vec2::new(rear.x, rear.z));
+            let back = body.velocity * 0.25 + Vec3::Y * 1.1;
+            for at in both {
+                let at = at + Vec3::Y * 0.1;
+                if !paved && weather.wet < 0.5 {
+                    pool.0.burst(Burst::Dirt, at, back, (speed.abs() / 14.0).clamp(0.6, 1.5));
+                } else if paved && weather.wet > 0.45 && speed.abs() > 8.0 {
+                    pool.0.burst(Burst::Spray, at, back, (speed.abs() / 40.0).min(0.6) * weather.wet);
+                }
+            }
+        }
+    }
+}
+
+/// The wind takes leaves off the crowns near by and breaks waves at the quay.
+fn wind(
+    clock: Res<Clock>,
+    weather: Res<Weather>,
+    view: Res<View>,
+    picture: Res<Picture>,
+    town: Option<Res<Town>>,
+    mut pool: ResMut<Effects>,
+    mut crowns: Local<Vec<Vec3>>,
+    mut turn: Local<(usize, f32, u32)>,
+) {
+    /// Trees looked at each time.
+    const LOOKS: usize = 96;
+    let Some(town) = town else { return };
+    if town.is_added() {
+        let of = |t: &oc_city::export::Tree| Vec3::new(t.x, 4.2 * t.scale, t.z);
+        *crowns = town.city.tiles.iter().flat_map(|t| &t.trees).map(of).collect();
+    }
+    let blows = weather.wind.length();
+    turn.1 -= clock.dt;
+    if blows < 5.0 || turn.1 > 0.0 || clock.dt <= 0.0 || picture.quality == 0 {
+        return;
+    }
+    turn.1 = 0.1;
+    let flies = Vec3::new(weather.wind.x, 0.0, weather.wind.y);
+    for _ in 0..LOOKS.min(crowns.len()) {
+        turn.0 = (turn.0 + 1) % crowns.len();
+        let at = crowns[turn.0];
+        if at.distance_squared(view.eye) < 38.0 * 38.0 {
+            pool.0.burst(Burst::Leaf, at, flies * 0.3, 1.0);
+        }
+    }
+    // The quay runs along x = 611 from the beach to the north end.
+    if blows > 8.0 && (560.0..700.0).contains(&view.eye.x) && view.eye.y < 40.0 {
+        turn.2 = turn.2.wrapping_add(1);
+        let mut roll = crate::Roll(turn.2 as u64);
+        let z = view.eye.z + view.forward.z * 20.0 + roll.both() * 45.0;
+        if roll.unit() < 0.35 && (-140.0..605.0).contains(&z) {
+            let up = Vec3::Y * (3.0 + 0.25 * blows * roll.unit());
+            pool.0.burst(Burst::Spray, Vec3::new(612.3, -1.0, z), up - Vec3::X * 0.8, 1.0 + blows * 0.05);
+        }
+    }
+}
+
 /// The smoke of a car on the workshop's lift, to be looked at.
 fn show_smoke(clock: Res<Clock>, cars: Query<(&Body, &TyreSmoke)>, mut pool: ResMut<Effects>, mut wait: Local<f32>) {
     let Some((body, smoke)) = cars.iter().find(|c| c.1.shown) else { return };
@@ -307,6 +454,49 @@ struct Streets {
     roads: Roads,
     layout: Layout,
     signs: Option<signs::Signs>,
+    paved: Paved,
+}
+
+/// Where wheels throw up no dust, in squares of 4 m.
+#[derive(Default)]
+struct Paved(Vec<bool>);
+impl Paved {
+    const SQUARE: f32 = 4.0;
+    const SIDE: usize = 360;
+
+    fn plan(city: &oc_city::export::City) -> Paved {
+        let mut out = Paved(vec![false; Paved::SIDE * Paved::SIDE]);
+        for t in &city.tiles {
+            t.roads.iter().chain(&t.slabs).for_each(|r| out.fill([r.x0, r.z0, r.x1, r.z1], true));
+        }
+        // Lawns and verges lie on the blocks.
+        for f in city.tiles.iter().flat_map(|t| &t.flats).filter(|f| f.kind != 0) {
+            let (w, d) = (f.width / 2.0, f.depth / 2.0);
+            out.fill([f.x - w, f.z - d, f.x + w, f.z + d], f.kind == 2);
+        }
+        out
+    }
+    fn index(v: f32) -> f32 {
+        v / Paved::SQUARE + Paved::SIDE as f32 / 2.0
+    }
+    fn fill(&mut self, [x0, z0, x1, z1]: [f32; 4], yes: bool) {
+        // The squares whose middle lies inside.
+        let span = |a: f32, b: f32| {
+            let edge = |v: f32| (Paved::index(v) + 0.5).floor().clamp(0.0, Paved::SIDE as f32) as usize;
+            edge(a)..edge(b)
+        };
+        for z in span(z0, z1) {
+            for x in span(x0, x1) {
+                self.0[z * Paved::SIDE + x] = yes;
+            }
+        }
+    }
+    /// Without a city everything is paved.
+    fn at(&self, p: Vec2) -> bool {
+        let (x, z) = (Paved::index(p.x), Paved::index(p.y));
+        let inside = x >= 0.0 && z >= 0.0 && x < Paved::SIDE as f32 && z < Paved::SIDE as f32;
+        if inside { self.0.get(z as usize * Paved::SIDE + x as usize).copied().unwrap_or(true) } else { self.0.is_empty() }
+    }
 }
 
 fn open_town(town: Res<Town>, mut streets: ResMut<Streets>, mut posts: ResMut<Posts>) {
@@ -314,7 +504,7 @@ fn open_town(town: Res<Town>, mut streets: ResMut<Streets>, mut posts: ResMut<Po
         warn!("no street names, traffic signs or signals: {e}");
         Roads::default()
     });
-    let mut boards = signs::read(include_str!("../../../assets/sky/signs.json")).unwrap_or_else(|e| {
+    let mut boards = signs::city().unwrap_or_else(|e| {
         error!("{e}");
         Vec::new()
     });
@@ -328,7 +518,7 @@ fn open_town(town: Res<Town>, mut streets: ResMut<Streets>, mut posts: ResMut<Po
     let [boards, names, traffic, billboards] = signs.count;
     info!("signs: {boards} boards, {names} street names, {traffic} traffic signs, {billboards} billboards");
     posts.0 = signs.solids.clone();
-    *streets = Streets { roads, layout, signs: Some(signs) };
+    *streets = Streets { roads, layout, signs: Some(signs), paved: Paved::plan(&town.city) };
 }
 
 fn street_name(view: Res<View>, time: Res<Time>, streets: Res<Streets>, mut here: ResMut<Here>, mut wait: Local<f32>) {
@@ -581,13 +771,18 @@ fn draw(
     for (_, car) in &near {
         car.draw(seconds, dark, eye, axes, &signs.atlas, &mut shape);
     }
-    streets.layout.light(&streets.layout.lamps(&signals, seconds), seconds, look.night, eye, axes, &signs.atlas, &mut shape);
+    let lamps = streets.layout.lamps(&signals, seconds);
+    streets.layout.light(&lamps, seconds, look.night, eye, axes, &signs.atlas, &mut shape);
+    if look.wet > 0.1 && look.lamps > 0.05 && picture.quality > 0 {
+        near.iter().filter(|(d, _)| *d < 80.0 * 80.0).for_each(|(_, car)| car.mirrors(seconds, eye, &mut shape));
+        streets.layout.mirrors(&lamps, seconds, eye, &mut shape);
+    }
     pool.0.draw(eye, axes, &signs.atlas, &mut shape);
     let beacon = far::beacon(seconds) * dark;
     if beacon > 0.05 {
         fx::halo(&mut shape, eye, far::BEACON, 11.0, [255, 246, 214], beacon, axes, &signs.atlas);
     }
-    let haze = look.haze(eye.y);
+    let haze = picture.haze(look, eye.y);
     for &(at, colour) in beacons.0.iter().filter(|_| dark > 0.05) {
         let far = eye.distance(at);
         if far < haze.1 {
@@ -628,6 +823,7 @@ fn draw(
             rows[7] = (car.at + ahead * car.half.z + Vec3::Y * 0.7).extend(dark);
             rows[8] = (ahead - Vec3::Y * 0.1).normalize().extend(0.0);
         }
+        picture.mark(rows);
         veil.over(rows);
     }
 
@@ -644,7 +840,7 @@ fn draw(
             Part::Moving => anything,
         }));
     }
-    let reach = look.fog_end.min(430.0) + 115.0;
+    let reach = haze.1.min(look.fog_end).min(430.0) + 115.0;
     for (patch, mut visible) in &mut patches {
         visible.set_if_neq(shown(patch.0.distance(Vec2::new(eye.x, eye.z)) < reach));
     }

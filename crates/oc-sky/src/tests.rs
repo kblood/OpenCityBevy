@@ -8,7 +8,7 @@ use crate::{
     roads::{Arm, Link, Roads, street_name},
     signals::{self, Shows},
     signs,
-    wants::{BLOCK, Beam, Junction, Lamp, Light, SPOTS, Walk},
+    wants::{BLOCK, Beam, Junction, Lamp, Light, Picture, SPOTS, Walk},
     weather::{Kind, Skies},
 };
 use glam::{Vec2, Vec3, Vec4};
@@ -18,6 +18,7 @@ use std::path::Path;
 const SIGNS: &str = include_str!("../../../assets/sky/signs.json");
 const RETRO: &str = include_str!("../../../assets/sky/retro.wesl");
 const SKY: &str = include_str!("../../../assets/sky/sky.wesl");
+const WATER: &str = include_str!("../../../assets/water/water.wesl");
 
 fn close(a: Vec3, b: [f32; 3], by: f32) -> bool {
     (a - Vec3::from(b)).abs().max_element() < by
@@ -389,6 +390,156 @@ fn every_sign_can_be_written() {
     assert!(streets.iter().all(|s| art::writable(s)));
 }
 
+#[test]
+fn almost_half_of_the_low_signs_that_never_go_out_are_neon() {
+    let (city, again) = (signs::city().unwrap(), signs::city().unwrap());
+    assert_eq!(city.len(), signs::read(SIGNS).unwrap().len());
+    let low: Vec<_> = city.iter().filter(|b| b.group == 0 && signs::is_low(b)).collect();
+    let neon = low.iter().filter(|b| b.neon).count();
+    assert!((90..=170).contains(&neon), "{neon} of {}", low.len());
+    assert!(city.iter().zip(&again).all(|(a, b)| (a.neon, a.ink, a.at) == (b.neon, b.ink, b.at)), "the same ones each time");
+}
+
+#[test]
+fn a_bullet_mark_lies_on_its_wall_and_fades() {
+    let atlas = art::Faces::default().pack();
+    let at = Vec3::new(4.0, 1.5, 9.0);
+    for normal in [Vec3::X, Vec3::NEG_Z, Vec3::Y] {
+        let mut pool = Pool::default();
+        pool.hole(at, normal);
+        let draw = |pool: &Pool| {
+            let mut out = Shape::default();
+            pool.draw(at + normal * 5.0, [Vec3::X, Vec3::Y], &atlas, &mut out);
+            out
+        };
+        let new = draw(&pool);
+        assert_eq!(new.quads(), 1);
+        for p in &new.at {
+            let off = Vec3::from(*p) - at;
+            assert!((off.dot(normal) - 0.025).abs() < 1e-3 && off.length() < 0.13, "{off} on {normal}");
+        }
+        (0..61).for_each(|_| pool.step(1.0, Vec2::ZERO));
+        assert_eq!(draw(&pool).quads(), 0);
+    }
+}
+
+#[test]
+fn what_wheels_and_wind_throw_is_little() {
+    let bits = |kind: Burst, size: f32| {
+        let mut pool = Pool::default();
+        pool.burst(kind, Vec3::Y, Vec3::Y, size);
+        (pool.bits(), pool.lights())
+    };
+    // Six cars throw at most three of these seven times a second each.
+    assert_eq!([Burst::Exhaust, Burst::Dirt, Burst::Leaf].map(|k| bits(k, 1.4)), [(1, 0); 3]);
+    assert_eq!((bits(Burst::Spray, 0.6), bits(Burst::Spray, 1.5)), ((1, 0), (8, 0)));
+}
+
+#[test]
+fn spray_of_a_wave_falls_back() {
+    let atlas = art::Faces::default().pack();
+    let mut pool = Pool::default();
+    pool.burst(Burst::Spray, Vec3::ZERO, Vec3::Y * 3.0, 1.5);
+    let mut high = |steps: u32| {
+        (0..steps).for_each(|_| pool.step(0.05, Vec2::ZERO));
+        let mut out = Shape::default();
+        pool.draw(Vec3::Z * 20.0, [Vec3::X, Vec3::Y], &atlas, &mut out);
+        // The three clouds, not the drops.
+        let clouds: Vec<f32> = out
+            .at
+            .chunks(4)
+            .filter(|q| Vec3::from(q[0]).distance(Vec3::from(q[2])) > 0.4)
+            .map(|q| q.iter().map(|p| p[1]).sum::<f32>() / 4.0)
+            .collect();
+        assert_eq!(clouds.len(), 3);
+        clouds.iter().sum::<f32>() / 3.0
+    };
+    let (middle, late) = (high(8), high(7));
+    assert!(late < middle - 0.1, "{middle} then {late}");
+}
+
+#[test]
+fn wet_streets_mirror_lamps_from_the_right_side() {
+    let mut out = Shape::default();
+    out.streak(Vec3::ZERO, Vec3::Z, 0.2, 0.0, [255; 3]);
+    assert_eq!(out.quads(), 0, "nothing high, nothing to mirror");
+    let mut car = CarLamps {
+        at: Vec3::new(5.0, 0.0, 0.0),
+        yaw: 0.0,
+        half: Vec3::new(0.9, 0.7, 2.2),
+        on: true,
+        brake: false,
+        blinker: 0,
+        siren: false,
+        beam: false,
+        own: 1,
+    };
+    let count = |car: &CarLamps| {
+        let mut out = Shape::default();
+        car.mirrors(0.0, Vec3::new(0.0, 1.7, 20.0), &mut out);
+        out.quads()
+    };
+    assert_eq!(count(&car), 4, "two in front, two behind");
+    car.beam = true;
+    assert_eq!(count(&car), 2, "the driver does not see his own");
+    (car.on, car.brake) = (false, false);
+    assert_eq!(count(&car), 0);
+}
+
+#[test]
+fn mirrored_signs_of_a_row_lie_side_by_side() {
+    // As `mirror_at` lays them: where a streak begins and ends on the way from the foot to the eye, and half its width there.
+    let ends = |far: f32, high: f32, half: f32, eye: f32| {
+        let middle = far * high / (high + eye);
+        let long = (0.5 + far * 0.15).min(middle * 0.8).min((far - middle) * 0.9);
+        [middle - long, middle + long].map(|on| (on / far, half * (1.0 - on / far) + 0.05))
+    };
+    for line in [
+        "let middle = far * high / (high + eye.y - foot.y);",
+        "let half = min(min(0.5 + far * 0.15, middle * 0.8), (far - middle) * 0.9);",
+        "let wide = abs(size.x) * select(1.0 - on / far, 1.0, water) + select(0.05, 0.0, water);",
+        "let side = in.uv.x / max(in.normal.x, 0.001);",
+        "far > STREAK_END",
+    ] {
+        assert!(SKY.contains(line), "{line}");
+    }
+    // Two shops 6.6 m apart with signs of 5.8 m, from the lot in front of them: the middles come nearer towards the eye just as fast.
+    for far in [4.0, 9.0, 18.0, 40.0] {
+        for eye in [1.2, 2.4, 6.0] {
+            for (share, wide) in ends(far, 4.3, 2.9, eye) {
+                assert!((0.0..1.0).contains(&share), "{far} {eye}: not behind the eye");
+                assert!(2.0 * wide <= 6.6 * (1.0 - share) + 0.1, "{far} {eye}: {wide} at {share}");
+            }
+        }
+    }
+    // Dry pieces between them have no common pattern, and what stands close to the eye is no wall of dots.
+    let streaks = SKY.split_once("if (in.code == MIRROR) {").unwrap().1.split_once("if (in.code == RAIN)").unwrap().0;
+    assert!(streaks.contains("noise(in.world.xz") && streaks.find("if (water)").unwrap() < streaks.find("sin(").unwrap());
+    let cone = RETRO.split_once("if (in.code == CONE) {").unwrap().1.split_once("if (in.code == HALO)").unwrap().0;
+    assert!(cone.contains("let near = smoothstep(6.0, 20.0, distance);") && cone.contains("* night * near;"));
+}
+
+#[test]
+fn the_three_qualities_differ() {
+    let (day, of) = (look(12.0, &Air::default()), |quality: u8| Picture { quality, ..Picture::default() });
+    let ends = [0, 1, 2].map(|q| of(q).haze(&day, 1.7).1);
+    assert!(ends[0] < 0.75 * ends[1] && ends[1] == ends[2], "{ends:?}");
+    let detail = [0, 1, 2, 9].map(|q| of(q).detail());
+    assert!(detail[0] < detail[1] && detail[1] < detail[2] && detail[2] == detail[3]);
+    let mut rows = Light::default().block();
+    Picture { quality: 2, outline: true, ..Picture::default() }.mark(&mut rows);
+    assert_eq!((rows[8].w, rows[15].w), (2.0, 1.0));
+    // What costs most is asked for in the shaders themselves.
+    assert!(RETRO.contains("look.beam_dir.w > 0.5") && RETRO.contains("look.wet.w > 0.5") && SKY.contains("look.beam_dir.w > 1.5"));
+    // The cheapest one has no light in the air, no cloud shadows on land or water and no uneven walls, and only grass is looked up
+    // twice: that pays for the light of the signs, which it has too.
+    assert!(RETRO.contains("if (!stands || look.lamps.x <= 0.0 || look.beam_dir.w < 0.5) {"));
+    assert!(RETRO.contains("look.disc.w > 0.0 && rich > 0.5") && WATER.contains("look.disc.w > 0.0 && look.beam_dir.w > 0.5"));
+    let wall = RETRO.split_once("in.layer >= 5u && in.layer <= 7u").unwrap().1;
+    assert!(wall.find("rich > 0.5").unwrap() < wall.find("noise(").unwrap());
+    assert_eq!((RETRO.matches("textureSample(").count(), RETRO.matches("textureSampleGrad(").count()), (1, 1));
+}
+
 // ---- shaders ------------------------------------------------------------------------------------------------------------
 
 #[test]
@@ -398,6 +549,13 @@ fn both_shaders_agree_with_each_other_and_with_the_rules() {
         &text[from..text.find("// ---- ... to here").unwrap()]
     };
     assert!(shared(RETRO) == shared(SKY), "the shared lines differ");
+    // The water has its own rows after these, and does without the rooms, which come last, and the street lamps.
+    let rows = shared(SKY).split_once("struct Look {").unwrap().1.split_once("    room: vec4<f32>,").unwrap().0;
+    assert!(WATER.contains(rows), "the water reads other rows");
+    for function in shared(SKY).split("\nfn ").skip(1).filter(|f| !f.starts_with("lamps_at")) {
+        let whole = &function[..function.find("\n}").unwrap()];
+        assert!(WATER.contains(whole), "the water has another {}", whole.lines().next().unwrap());
+    }
     let body = shared(SKY);
     let body = &body[body.find("struct Look {").unwrap()..];
     let body = &body[..body.find("};").unwrap()];
@@ -417,6 +575,7 @@ fn both_shaders_agree_with_each_other_and_with_the_rules() {
         ("MARK", code::MARK),
         ("NIGHT", code::NIGHT),
         ("BIRD", code::BIRD),
+        ("MIRROR", code::MIRROR),
     ] {
         assert!(SKY.contains(&format!("const {name}: u32 = {number}u;")), "{name}");
     }

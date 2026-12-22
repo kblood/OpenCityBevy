@@ -35,9 +35,17 @@ pub enum Burst {
     Blast,
     /// One raindrop on the ground.
     Drip,
+    /// From a tailpipe.
+    Exhaust,
+    /// Earth and sand behind a wheel.
+    Dirt,
+    /// Water in the air: small behind wheels on a wet road, from 1 on a wave that breaks at the quay.
+    Spray,
+    /// One leaf in the wind.
+    Leaf,
 }
 impl Burst {
-    pub const ALL: [Burst; 11] = [
+    pub const ALL: [Burst; 15] = [
         Burst::Muzzle,
         Burst::Tracer,
         Burst::Dust,
@@ -49,6 +57,10 @@ impl Burst {
         Burst::Skid,
         Burst::Blast,
         Burst::Drip,
+        Burst::Exhaust,
+        Burst::Dirt,
+        Burst::Spray,
+        Burst::Leaf,
     ];
 }
 
@@ -96,11 +108,13 @@ enum Form {
     Flat,
 }
 
-/// A mark on the ground.
+/// A mark on the ground or on a wall.
 #[derive(Clone, Copy, Debug)]
 struct Mark {
     from: Vec3,
     to: Vec3,
+    /// Away from what it is on.
+    normal: Vec3,
     half: f32,
     age: f32,
     life: f32,
@@ -127,6 +141,7 @@ impl Spot {
 const PUFFS: [Sprite; 3] = [Sprite::PuffA, Sprite::PuffB, Sprite::PuffC];
 const FLAMES: [Sprite; 3] = [Sprite::FlameA, Sprite::FlameB, Sprite::FlameC];
 const GRAVITY: f32 = 11.8;
+const LEAVES: [u32; 4] = [0x7f9a4a, 0x93803f, 0x5f7d3c, 0xa8793a];
 
 #[derive(Clone, Debug)]
 pub struct Pool {
@@ -310,6 +325,37 @@ impl Pool {
                 self.skid(at - half, at + half, 0.11 * size, 0.7);
             }
             Burst::Blast => self.blast(at, size),
+            Burst::Exhaust => {
+                self.puff(at, way, 0x9a9ca2, (0.05 * size, 0.26 * size), 0.9, 0.34);
+            }
+            Burst::Dirt => {
+                let v = way + self.any() * 0.5;
+                self.puff(at, v, 0xa48f6c, (0.16 * size, 0.75 * size), 1.2, 0.5);
+            }
+            Burst::Spray if size < 1.0 => {
+                let v = way + self.any() * 0.4;
+                self.puff(at, v, 0xb7c1c8, (0.12 + 0.2 * size, 0.5 + size), 0.55, 0.38);
+            }
+            Burst::Spray => {
+                for _ in 0..3 {
+                    let v = way + self.any() * 1.2;
+                    let at = at + self.any() * 0.6;
+                    // Water comes down again. As a puff of smoke it would hang over the sea.
+                    let (sprite, life) = (self.one(PUFFS), 1.1 * self.roll.between(0.85, 1.2));
+                    let size = (0.3 * size, 0.9 * size);
+                    self.add(Bit { velocity: v, life, size, solid: 0.7, drag: 1.6, fall: 7.0, ..lit(at, sprite, 0xdfe8ec) });
+                }
+                for _ in 0..5 {
+                    let v = way * self.roll.between(0.8, 1.4) + self.any() * 1.6;
+                    self.add(Bit { velocity: v, life: 1.3, size: (0.05, 0.07), fall: GRAVITY, ..lit(at, Sprite::PuffB, 0xe6eef2) });
+                }
+            }
+            Burst::Leaf => {
+                let hex = LEAVES[((self.roll.unit() * LEAVES.len() as f32) as usize).min(LEAVES.len() - 1)];
+                let half = self.roll.between(0.045, 0.085);
+                let (velocity, life) = (way + self.any() * 0.8, self.roll.between(2.2, 3.6));
+                self.add(Bit { velocity, life, size: (half, half), drag: 1.5, fall: 1.1, floor: 0.2, ..lit(at, Sprite::Shard, hex) });
+            }
         }
     }
 
@@ -373,7 +419,16 @@ impl Pool {
             self.puff(at + off + Vec3::Y * 0.9, v, 0x2b2927, (0.9 * size, 2.3 * size), 4.6, 0.9);
         }
         let half = Vec3::Z * 1.7 * size;
-        self.mark(Mark { from: at - half, to: at + half, half: 1.7 * size, age: 0.0, life: 90.0, sprite: Sprite::Scorch, solid: 0.9 });
+        self.mark(Mark {
+            from: at - half,
+            to: at + half,
+            normal: Vec3::Y,
+            half: 1.7 * size,
+            age: 0.0,
+            life: 90.0,
+            sprite: Sprite::Scorch,
+            solid: 0.9,
+        });
         self.light(at + Vec3::Y * 1.5, 26.0 * size.min(1.5), Vec3::new(1.0, 0.62, 0.3) * 1.6, 0.6);
     }
 
@@ -392,7 +447,14 @@ impl Pool {
 
     /// Rubber from one place to the next.
     pub fn skid(&mut self, from: Vec3, to: Vec3, half: f32, solid: f32) {
-        self.mark(Mark { from, to, half, age: 0.0, life: 40.0, sprite: Sprite::Skid, solid });
+        self.mark(Mark { from, to, normal: Vec3::Y, half, age: 0.0, life: 40.0, sprite: Sprite::Skid, solid });
+    }
+
+    /// What a bullet leaves in a wall or in the ground.
+    pub fn hole(&mut self, at: Vec3, normal: Vec3) {
+        let half = self.roll.between(0.055, 0.085);
+        let along = normal.any_orthonormal_vector() * half;
+        self.mark(Mark { from: at - along, to: at + along, normal, half, age: 0.0, life: 60.0, sprite: Sprite::Scorch, solid: 1.0 });
     }
 
     pub fn step(&mut self, dt: f32, wind: Vec2) {
@@ -424,10 +486,10 @@ impl Pool {
             if left <= 0.01 || (m.from - eye).length_squared() > 90.0 * 90.0 || along.length_squared() < 1e-6 {
                 continue;
             }
-            let side = along.cross(Vec3::Y).normalize_or(Vec3::X) * m.half;
-            let up = Vec3::Y * 0.025;
+            let side = along.cross(m.normal).normalize_or(Vec3::X) * m.half;
+            let up = m.normal * 0.025;
             let corners = [m.from - side + up, m.from + side + up, m.to + side + up, m.to - side + up];
-            out.quad(corners, Vec3::Y, atlas.sprite(m.sprite), Paint::new(0x17171a, code::MARK).solid(m.solid * left));
+            out.quad(corners, m.normal, atlas.sprite(m.sprite), Paint::new(0x17171a, code::MARK).solid(m.solid * left));
         }
         let (ahead, veil) = (axes[1].cross(axes[0]), self.veil(eye, axes));
         for b in &self.bits {
@@ -609,8 +671,8 @@ pub fn beam(out: &mut Shape, eye: Vec3, beam: &Beam, solid: f32, axes: [Vec3; 2]
 
 /// The light a car's lamps throw on the road ahead of it.
 pub fn road_light(out: &mut Shape, nose: Vec3, way: Vec3, solid: f32, atlas: &Atlas) {
-    let side = way.cross(Vec3::Y) * 2.4;
-    let (a, b) = (nose + way * 0.6 + Vec3::Y * 0.03, nose + way * 13.0 + Vec3::Y * 0.03);
+    let side = way.cross(Vec3::Y) * 3.0;
+    let (a, b) = (nose + way * 0.6 + Vec3::Y * 0.03, nose + way * 15.0 + Vec3::Y * 0.03);
     let paint = Paint::new(0xfff0c8, code::GLOW).solid(solid);
     out.quad([a - side * 0.6, a + side * 0.6, b + side, b - side], Vec3::Y, atlas.sprite(Sprite::Halo), paint);
 }
@@ -672,6 +734,29 @@ impl CarLamps {
         lit.then(|| Spot::now(self.at + Vec3::Y * (self.half.y * 2.0 + 0.4), 15.0, Vec3::new(0.16, 0.34, 1.0) * 0.9 * bright))
     }
 
+    /// What the wet street shows of its lamps.
+    pub fn mirrors(&self, seconds: f64, eye: Vec3, out: &mut Shape) {
+        let ahead = self.way();
+        let right = Vec3::new(-ahead.z, 0.0, ahead.x);
+        let high = (self.half.y * 0.9).min(0.8);
+        let place = |z: f32, x: f32| self.at + ahead * self.half.z * z + right * self.half.x * x;
+        let mut lamp = |z: f32, x: f32, up: f32, half: f32, hex: u32| out.streak(place(z, x), ahead * z.signum(), half, up, rgb(hex));
+        let sides: &[f32] = if self.half.x < 0.55 { &[0.0] } else { &[-0.72, 0.72] };
+        for &x in sides {
+            // Whoever sits behind the wheel does not see his own.
+            if self.on && !self.beam {
+                lamp(1.0, x, high, 0.20, 0xfff1d0);
+            }
+            if self.on || self.brake {
+                lamp(-1.0, x, high + 0.1, 0.15, if self.brake { 0xff3a20 } else { 0xa8281c });
+            }
+        }
+        if self.siren && siren(seconds, self.own).iter().any(|on| *on > 0.0) {
+            let faces = (eye - self.at).with_y(0.0).normalize_or(ahead);
+            out.streak(self.at, faces, 0.6, self.half.y * 2.0, rgb(0x3f7dff));
+        }
+    }
+
     pub fn draw(&self, seconds: f64, dark: f32, eye: Vec3, axes: [Vec3; 2], atlas: &Atlas, out: &mut Shape) {
         let ahead = self.way();
         let right = Vec3::new(-ahead.z, 0.0, ahead.x);
@@ -713,7 +798,7 @@ impl CarLamps {
             }
         }
         if self.on && !self.beam && far < 80.0 {
-            road_light(out, place(1.0, 0.0, 0.0), ahead, 0.34 * dark, atlas);
+            road_light(out, place(1.0, 0.0, 0.0), ahead, 0.42 * dark, atlas);
         }
     }
 }
