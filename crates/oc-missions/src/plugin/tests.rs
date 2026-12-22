@@ -864,4 +864,25 @@ fn a_script_goes_straight_to_a_late_mission() {
     assert_eq!((game.res::<Step>().goal, game.res::<Goal>().text.as_str()), (0, "Up."));
 }
 
+#[test]
+fn a_choice_can_cost_more_than_the_mission_pays() {
+    let mut game = Game::with(
+        r##"{ "id": "job", "name": "The Advance", "giver": "Ada Bell", "giver_seed": 1, "about": "Hire.", "pays": 40, "start": [-60, 7],
+        "goals": [ { "goal": "go", "to": [60, 7], "radius": 3, "text": "Go." },
+                   { "goal": "choice", "ask": "Who?", "text": "Choose.",
+                     "picks": [ { "text": "Bo", "tag": "bo", "pays": -300 }, { "text": "Cy", "tag": "cy" } ] },
+                   { "goal": "go", "to": [60, 40], "radius": 3, "text": "Go home." } ] }"##,
+    );
+    let hero = game.hero;
+    game.start_guest();
+    game.put(hero, 60.0, 7.0);
+    game.wait(0.5);
+    game.press(&[Action::Accept]);
+    game.put(hero, 60.0, 40.0);
+    game.wait(0.5);
+    let log = game.res::<Log>();
+    assert_eq!((log.ended.as_slice(), log.paid.as_slice()), (&[true][..], &[-260][..]), "{:?}", log.told);
+    assert!(game.told("Mission passed - The Advance - you paid $260"));
+}
+
 mod strangers;

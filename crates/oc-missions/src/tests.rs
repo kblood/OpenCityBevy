@@ -322,6 +322,23 @@ fn whoever_is_needed_later_is_missed_at_once() {
 }
 
 #[test]
+fn whoever_was_left_far_behind_is_there_to_be_led_after_a_retry() {
+    let mut world = after_two_walks(r#"{"goal":"lead","who":["bo"],"to":[400,0],"text":"Bring Bo."}"#);
+    world.play_to(1);
+    world.s.people.get_mut("bo").unwrap().at = Vec2::new(-300.0, 0.0);
+    world.play_to(2);
+    assert_eq!(world.failed(10.0).as_deref(), Some("You left Bo behind."));
+    let check = world.run.check.clone();
+    assert!(check.people["bo"].distance(check.at) < 5.0, "{} and {}", check.people["bo"], check.at);
+    world.s.people.get_mut("bo").unwrap().at = check.people["bo"];
+    world.s.at = check.at;
+    world.run.retry(&world.s.clone());
+    assert_eq!(world.failed(10.0), None, "lost again without a step");
+    world.play_to(usize::MAX);
+    assert_eq!(world.run.state, State::Won);
+}
+
+#[test]
 fn whoever_fell_before_their_goal_stays_down_after_a_retry() {
     let mut world = after_two_walks(r#"{"goal":"eliminate","who":["bo"],"text":"Take Bo down."}"#);
     world.s.people.get_mut("bo").unwrap().dead = true;

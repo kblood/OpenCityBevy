@@ -181,7 +181,7 @@ fn won(story: &mut Story, desk: &mut Desk, st: &mut Stage) {
     story.close(st);
     let m = &story.run.mission;
     let times = desk.done.entry(m.id.clone()).or_default();
-    let pay = (m.pay(*times) + story.run.bonus()).max(0);
+    let pay = m.pay(*times) + story.run.bonus();
     *times += 1;
     let picked: Vec<_> = m.picks().filter(|p| story.run.tags.contains(&p.tag)).collect();
     for pick in &picked {
@@ -194,7 +194,8 @@ fn won(story: &mut Story, desk: &mut Desk, st: &mut Stage) {
         st.news.write(RadioNews { station: station.clone(), text: text.clone() });
     }
     st.give(pay, m.name.clone());
-    st.tell(format!("Mission passed - {} - ${pay}", m.name), true);
+    let sum = if pay < 0 { format!("you paid ${}", -pay) } else { format!("${pay}") };
+    st.tell(format!("Mission passed - {} - {sum}", m.name), true);
     st.play("mission_passed");
     desk.phone.inbox.add(&m.giver, phone::thanks(m, pay));
     leave(desk, st);
