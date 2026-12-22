@@ -19,6 +19,8 @@ const LOST: f32 = 45.0;
 const BORED: f32 = 120.0;
 /// It barks at people from no nearer than this, and never bites.
 const RESPECT: f32 = 3.6;
+/// A horn this near is worth an answer.
+const HONKED: f32 = 18.0;
 /// So near a car it hops in.
 const HOP: f32 = 4.5;
 const HOP_TAKES: f32 = 0.35;
@@ -201,6 +203,29 @@ impl OwnDog {
         (self.mind, self.joy, self.stuck) = (Mind::Follows, 4.0, 0.0);
         self.bark(0.6, 1.1, out);
         out.push(Word::Reply(format!("{} COMES WITH YOU", self.name)));
+    }
+
+    /// The player whistles for it, from there.
+    pub fn whistled(&mut self, at: Vec3, reach: f32, out: &mut Vec<Word>) {
+        if self.body.at.distance(at) > reach {
+            return;
+        }
+        match self.mind {
+            Mind::Waits | Mind::Home { .. } => self.come(out),
+            Mind::Follows => {
+                // On its way already, or at their heels: it says so, and stops looking for a way round.
+                (self.joy, self.stuck, self.detour) = (self.joy.max(2.5), 0.0, None);
+                self.bark(0.5, 1.2, out);
+            }
+            // The ball comes first, and so does whoever is after the player.
+            _ => {}
+        }
+    }
+    /// A horn beside it: now and then it answers, out of the window too.
+    pub fn honked(&mut self, at: Vec3, out: &mut Vec<Word>) {
+        if !self.stunned() && self.body.at.distance(at) < HONKED && self.luck.unit() < 0.6 {
+            self.bark(0.65, 1.0, out);
+        }
     }
 
     /// Sends it to the nearest home, or to the shelter. Returns the name of the place.

@@ -54,7 +54,7 @@ pub struct AnimalsPlugin;
 impl Plugin for AnimalsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Lanes>().init_resource::<Swell>().init_resource::<InWater>().init_resource::<Bulk>().init_resource::<Zoo>();
-        app.add_systems(Startup, make_mesh).add_message::<Quarry>();
+        app.add_systems(Startup, make_mesh).add_message::<Quarry>().add_message::<Whistled>();
         let there = resource_exists::<Town>;
         // The title and the pause stop `Think`, and the places are looked for meanwhile.
         app.add_systems(Update, (look_up.run_if(there), missions).before(Phase::Think));
@@ -135,6 +135,7 @@ pub(crate) struct Around<'w, 's> {
     people: Query<'w, 's, PersonRow, With<Person>>,
     cars: Query<'w, 's, (&'static Body, &'static Vehicle)>,
     alarms: MessageReader<'w, 's, Alarm>,
+    whistles: MessageReader<'w, 's, Whistled>,
     shots: MessageReader<'w, 's, Fired>,
     health: Query<'w, 's, &'static Health>,
     walks: Query<'w, 's, &'static mut Walk>,
@@ -187,6 +188,7 @@ pub(crate) fn think(
     zoo.hero = None;
     let (Some(fauna), told) = (&mut zoo.fauna, &mut zoo.told) else {
         near.alarms.clear();
+        near.whistles.clear();
         near.shots.clear();
         return;
     };
@@ -242,6 +244,9 @@ pub(crate) fn think(
             zoo.honked = clock.seconds;
         }
         fauna.hear(a.at, kind, told);
+    }
+    for w in near.whistles.read().filter(|w| w.at.distance(view.eye) < HEARD) {
+        fauna.whistled(w.at, told);
     }
     for f in near.shots.read().filter(|f| f.from.distance(view.eye) < HEARD) {
         fauna.shot(f.from, f.to, told);
