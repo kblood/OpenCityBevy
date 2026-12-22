@@ -328,6 +328,8 @@ mod game {
             // Colour and end, colour and start.
             rows[4] = colour.extend(CLEAR - 8.0 * (1.0 - light));
             rows[5] = colour.extend(2.0);
+            // The warm and cool haze of a low sun is above the water.
+            rows[11].w = 0.0;
             rows[0].w *= (-deep * 0.10).exp() * 0.85;
             for row in &mut rows[1..4] {
                 let w = row.w;
@@ -336,7 +338,8 @@ mod game {
             if let Some((at, way)) = self.lamp {
                 let dark = ((0.55 - light) / 0.35).clamp(0.0, 1.0);
                 rows[7] = at.extend(0.5 * dark);
-                rows[8] = way.extend(0.0);
+                // The last number is not the lamp's: it says how much the picture may cost.
+                rows[8] = way.extend(rows[8].w);
             }
         }
     }
