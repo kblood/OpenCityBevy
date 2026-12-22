@@ -15,7 +15,7 @@ roam 20
 shot tactics-night-1-torches
 roam 20
 shot tactics-night-2-search
-near police_saloon 14
+near police_saloon 9
 gaze police_saloon 1.5
 shot tactics-night-3-car
 state

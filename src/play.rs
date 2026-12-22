@@ -12,7 +12,8 @@
 //! - `meet [s]`: up to the nearest person in the street, until E would speak to them; `hitch [s]`: asks drivers who stand for a
 //!   ride until one takes the player along
 //! - `fight role n seconds`, `fire seconds [left|right|ahead]`
-//! - `near model metres [parked]`: sets the player down with a look at the nearest of these vehicles (`army_heli`, `roadblock` and `soldier` too), `gaze model
+//! - `near model metres [parked]`: sets the player down with a look at the nearest of these vehicles (`army_heli`, `roadblock` and `soldier` too,
+//!   and `police:model` only if it is theirs), `gaze model
 //!   seconds`: keeps looking at it, `flee metres`: sets the player down that far off or further, under a roof
 //! - `boot`: sets the player down behind their nearest car
 //! - `animal kind [metres]`: looks at the nearest animal of a kind for a second; with metres it sets the player down so far from it
@@ -122,6 +123,15 @@ struct Wagon {
     motion: Motion,
     /// Nobody minds when the player takes it.
     ours: bool,
+}
+impl Wagon {
+    /// `police:linden_saloon` is one of the police, and not anybody's of that model.
+    fn is(&self, name: &str) -> bool {
+        match name.strip_prefix("police:") {
+            Some(model) => self.vehicle.keeper == Keeper::Police && self.vehicle.model == model,
+            None => self.vehicle.model == name,
+        }
+    }
 }
 
 /// What the player at the keys can see and know.
@@ -1272,7 +1282,7 @@ fn act(
         "near" | "gaze" => {
             let far = |b: &Body| b.at.distance(w.me.at);
             let parked = word(3) == "parked";
-            let of = |c: &&Wagon| c.vehicle.model == word(1) && watch::in_depot(c.at) == parked;
+            let of = |c: &&Wagon| c.is(word(1)) && watch::in_depot(c.at) == parked;
             let body = |c: &Wagon| Body { at: c.at, yaw: c.yaw, velocity: c.velocity, half: c.half };
             let all = w.cars.iter().filter(of).map(body).chain(ships.iter().copied().filter(|_| word(1) == "army_heli"));
             let block = look.army.0.iter().find(|f| f.1 == oc_army::ROADBLOCK && word(1) == "roadblock");
@@ -1340,7 +1350,7 @@ fn act(
                 "soldier" => look.soldiers.iter().any(near),
                 "roadblock" => look.army.0.iter().any(|f| f.1 == oc_army::ROADBLOCK),
                 "army_heli" => ships.iter().any(|b| b.at.distance(w.me.at) < 120.0),
-                model => w.cars.iter().any(|c| c.vehicle.model == model && c.at.distance(w.me.at) < 60.0),
+                model => w.cars.iter().any(|c| c.is(model) && c.at.distance(w.me.at) < 60.0),
             };
             if there || t > number(1, 10.0) {
                 done = Some(there || word(2).is_empty());

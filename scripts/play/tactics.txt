@@ -12,12 +12,12 @@ place 250 256 0
 wait 2
 stars 2
 roam 75 police_saloon
-near police_saloon 14
+near police_saloon 9
 gaze police_saloon 1.5
 shot tactics-1-first-car
 place 250 256 0
-roam 75 linden_saloon
-near linden_saloon 14
-gaze linden_saloon 1.5
+roam 75 police:linden_saloon
+near police:linden_saloon 9
+gaze police:linden_saloon 1.5
 shot tactics-2-plain-car
 state
