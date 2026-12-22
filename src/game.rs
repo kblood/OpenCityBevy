@@ -21,7 +21,7 @@ use std::{
 };
 
 /// The cars, in the order of their skins in the texture array. The first six stand round the start.
-pub const CARS: [&str; 11] = [
+pub const CARS: [&str; 19] = [
     "mote_hatch",
     "vireo_coupe",
     "halden_suv",
@@ -33,10 +33,18 @@ pub const CARS: [&str; 11] = [
     "dray_box",
     "fire_engine",
     "police_saloon",
+    "bobbin_city",
+    "harrow_pickup",
+    "marlow_cabrio",
+    "brannock_muscle",
+    "merrow_sedan",
+    "tarn_offroad",
+    "carter_van",
+    "sirel_sport",
 ];
 
 /// The motorbikes come after them in the fleet and in the texture array.
-pub const BIKES: [&str; 2] = ["basalt_roadster", "pip_commuter"];
+pub const BIKES: [&str; 4] = ["basalt_roadster", "pip_commuter", "wisp_scooter", "drover_chopper"];
 
 /// The army's vehicles are the last in the fleet.
 pub const ARMY: [&str; 3] = ["army_truck", "army_scout", "army_tracked"];
