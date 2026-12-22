@@ -187,7 +187,7 @@ fn think(around: Around, mut people: ResMut<People>, mut mine: Query<OnMine>, mu
         velocity: flat(hero_body.velocity),
         on_foot,
         armed: !weapon.is_empty(),
-        masked: a.masked.0,
+        masked: around.masked.0,
         long_gun: matches!(weapon, "rifle" | "shotgun"),
         aim: around.view.as_deref().filter(|_| aims).map(|v| (v.eye, v.forward)),
         cash: around.wallet.as_deref().map_or(0, |w| w.cash),
