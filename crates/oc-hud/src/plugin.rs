@@ -2,8 +2,8 @@
 
 use crate::{
     bindings::{AIR, Bindings, CAR, Chord, Did, FOOT, MENU, Side},
-    canvas::{AMBER, Area, BLUE, Canvas, DIM, FAINT, LINE, Manner, RED, WHITE},
-    city_map::{CityMap, NORTH},
+    canvas::{AMBER, Area, BLUE, Canvas, DIM, FAINT, LINE, Manner, Order, RED, WHITE},
+    city_map::{CityMap, Level, NORTH},
     devices::Devices,
     feed::{Feed, Rank, Repeat},
     film::{CardShown, FilmShown, RING},
@@ -28,7 +28,7 @@ use bevy::{
     window::PrimaryWindow,
 };
 use oc_contract::*;
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, sync::Arc};
 
 /// Add it after Bevy's own plugins (it makes an image) and after core has registered the contract's messages.
 pub struct HudPlugin;
@@ -99,6 +99,15 @@ fn blank(size: UVec2) -> Image {
     let mut image = Image::new(extent, TextureDimension::D2, dots, TextureFormat::Rgba8UnormSrgb, usage);
     image.sampler = bevy::image::ImageSampler::nearest();
     image
+}
+
+/// For a renderer that paints the head-up display itself: insert this before the first frame. The display then keeps no picture
+/// of its own, and leaves here what to paint, only where something changed. Whoever paints it empties `orders`.
+#[derive(Resource, Default)]
+pub struct HudNotes {
+    pub orders: Vec<Order>,
+    /// The maps `Order::Plan` means, painted with `city_map::COLOURS`.
+    pub levels: Arc<Vec<Level>>,
 }
 
 /// What the picture shows at the moment.
@@ -872,12 +881,15 @@ fn menu_sheet(menu: &Menu, wallet: Option<&Wallet>, picture: &MenuPicture, mirro
 
 // ---- facts --------------------------------------------------------------------------------------------------------------
 
-fn load_city(town: Res<Town>, chart: Res<Chart>, mut hud: ResMut<Hud>) {
+fn load_city(town: Res<Town>, chart: Res<Chart>, mut hud: ResMut<Hud>, notes: Option<ResMut<HudNotes>>) {
     if !town.is_changed() && !chart.is_changed() {
         return;
     }
     hud.city = CityMap::of(&town.city, &chart);
     hud.city.read_districts(&town.folder);
+    if let Some(mut notes) = notes {
+        notes.levels = hud.city.levels.clone();
+    }
     hud.roads = Roads::read(&town.folder).unwrap_or_else(|e| {
         warn!("no route lines: {e}");
         Roads::default()
@@ -1062,14 +1074,17 @@ fn show(
     mut images: ResMut<Assets<Image>>,
     mut hud: ResMut<Hud>,
     mut marker: ResMut<Marker>,
+    notes: Option<ResMut<HudNotes>>,
 ) {
     let hud = &mut *hud;
     marker.set_if_neq(Marker(hud.gps.marker));
     let size = picture.size.max(UVec2::new(320, 180));
     if (hud.canvas.width, hud.canvas.height) != (size.x as usize, size.y as usize) {
-        hud.canvas = Canvas::new(size.x as usize, size.y as usize);
+        let new = if notes.is_some() { Canvas::noting } else { Canvas::new };
+        hud.canvas = new(size.x as usize, size.y as usize);
         hud.screen = None;
         // A new one, as the graphics card would go on showing the old size under the same handle.
+        let size = if notes.is_some() { UVec2::ONE } else { size };
         if images.get(&picture.image).is_none_or(|i| i.size() != size) {
             picture.image = images.add(blank(size));
         }
@@ -1151,6 +1166,10 @@ fn show(
         }
     }
     hud.screen = Some(next);
+    if let (Some(mut notes), Some(orders)) = (notes, &mut c.orders) {
+        notes.orders.append(orders);
+        return;
+    }
     if let Some((from, to)) = c.dirty.take()
         && let Some(mut image) = images.get_mut(&picture.image)
         && let Some(data) = &mut image.data
@@ -1212,9 +1231,8 @@ fn draw_cabinet(c: &mut Canvas, d: &Drawing, [title, text, hint]: &[String; 3]) 
     for y in seen.y..seen.y + seen.h {
         for x in seen.x..seen.x + seen.w {
             let from = (((y - area.y) / scale * wide + (x - area.x) / scale) * 4) as usize;
-            let to = (y as usize * c.width + x as usize) * 4;
-            if let Some(ink) = d.dots.get(from..from + 4) {
-                c.dots[to..to + 4].copy_from_slice(ink);
+            if let Some(&[r, g, b, cover]) = d.dots.get(from..from + 4) {
+                c.put(x as usize, y as usize, [r, g, b, cover]);
             }
         }
     }
