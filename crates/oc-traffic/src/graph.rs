@@ -475,7 +475,7 @@ impl Graph {
             let lanes = &self.junctions[j].incoming;
             let best = lanes.iter().map(|&l| self.edges[l].class).max().unwrap_or_default();
             let straight = |l: usize| self.edges[l].next.iter().any(|&n| self.edges[n].turn == Turn::Straight);
-            let through = lanes.iter().any(|&l| straight(l));
+            let through = lanes.iter().any(|&l| self.edges[l].class == best && straight(l));
             let yields: Vec<usize> = lanes.iter().copied().filter(|&l| self.edges[l].class < best || (through && !straight(l))).collect();
             for l in yields {
                 self.edges[l].yields = true;
@@ -529,7 +529,7 @@ mod tests {
         let north_kerb = find("1,0>1,1:1", "1,1>1,2:1");
         let south = find("1,2>1,1:0", "1,1>1,0:0");
         let east = find("0,1>1,1:0", "1,1>2,1:0");
-        let left = find("1,2>1,1:0", "1,1>2,1:0");
+        let left = find("1,2>1,1:0", "1,1>0,1:0");
         assert!(!meets(north, north_kerb) && !meets(north, south));
         assert!(meets(north, east) && meets(east, north));
         assert!(meets(left, north) && meets(left, east) && !meets(left, south));

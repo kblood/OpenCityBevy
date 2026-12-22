@@ -378,23 +378,23 @@ mod tests {
             let j = &lights.shown.junctions[at];
             let on = |a: usize| j.lamps[a] != Lamp::Red;
             assert!(!((on(0) || on(1)) && (on(2) || on(3))), "{:?}", j.lamps);
-            for a in 0..4 {
-                seen[a] += usize::from(j.lamps[a] == Lamp::Green && was[a] != Lamp::Green);
-                arrows[a] += usize::from(j.lamps[a] == Lamp::Left && was[a] != Lamp::Left);
-                assert!(!(j.lamps[a] == Lamp::Red && matches!(was[a], Lamp::Green | Lamp::Left)), "no amber");
-                if j.lamps[a] == Lamp::Left {
+            for (a, (&lamp, before)) in j.lamps.iter().zip(was).enumerate() {
+                seen[a] += usize::from(lamp == Lamp::Green && before != Lamp::Green);
+                arrows[a] += usize::from(lamp == Lamp::Left && before != Lamp::Left);
+                assert!(!(lamp == Lamp::Red && matches!(before, Lamp::Green | Lamp::Left)), "no amber");
+                if lamp == Lamp::Left {
                     assert_eq!((0..4).filter(|&b| on(b)).count(), 1, "an arrow is for one approach");
                 }
             }
-            for axis in 0..2 {
-                walked[axis] += usize::from(j.walk[axis] == WalkLamp::Walk);
-                assert!(j.walk[axis] == WalkLamp::DontWalk || j.lamps[axis * 2] == Lamp::Green, "walk against red");
+            for (axis, &walk) in j.walk.iter().enumerate() {
+                walked[axis] += usize::from(walk == WalkLamp::Walk);
+                assert!(walk == WalkLamp::DontWalk || j.lamps[axis * 2] == Lamp::Green, "walk against red");
             }
             was = j.lamps;
         }
         assert!(seen.iter().all(|&n| n >= 3), "{seen:?}");
-        // Across the two lanes of the main road a left needs an arrow; across the side street a gap will do.
-        assert!(arrows[2] == 0 && arrows[3] == 0 && arrows[0] >= 3 && arrows[1] >= 3, "{arrows:?}");
+        // On the main road a left turn crosses two fast lanes and needs an arrow; on the side street a gap will do.
+        assert!(arrows[0] == 0 && arrows[1] == 0 && arrows[2] >= 3 && arrows[3] >= 3, "{arrows:?}");
         assert!(walked[0] > 100 && walked[1] > 100, "{walked:?}");
     }
 

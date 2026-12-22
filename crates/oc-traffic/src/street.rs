@@ -1427,17 +1427,18 @@ mod tests {
         let mut s = street(2);
         let l = lane(&s, "lane:0,1>0,2:0");
         let id = s.add(0, l, 20.0, 0.8).unwrap();
-        let (at, way) = s.graph.edges[l].path.sample(60.0);
+        let (at, way) = s.graph.edges[l].path.sample(48.0);
         // On the line itself, so that there is no way round.
         let player = thing(Kind::Player, at, way);
         let mut honks = 0;
-        for _ in 0..70 {
+        // Not so long that it takes the player for somebody who stands there for good, and drives round.
+        for _ in 0..88 {
             s.step(DT, &[player], &[]);
             honks += s.events.iter().filter(|e| matches!(e, Event::Honk(_))).count();
             assert!(overlap(plan(s.car(id).unwrap()), (at, way, player.half)) <= 0.0);
         }
         let c = s.car(id).unwrap();
-        assert!(c.speed < 0.5 && c.s > 48.0 && honks > 0, "speed {} at {}, {honks} honks", c.speed, c.s);
+        assert!(c.speed < 0.5 && c.s > 38.0 && honks > 0, "speed {} at {}, {honks} honks", c.speed, c.s);
         for _ in 0..60 {
             s.step(DT, &[], &[]);
         }

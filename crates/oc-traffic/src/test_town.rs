@@ -18,10 +18,30 @@ fn arterial(x: i32, dz: i32) -> bool {
     x == 1 && dz != 0
 }
 
+struct Lane {
+    id: String,
+    /// The place of the junction it starts from.
+    from: (i32, i32),
+    way: (i32, i32),
+    start: Vec2,
+    end: Vec2,
+    index: usize,
+}
+impl Lane {
+    fn to(&self) -> (i32, i32) {
+        (self.from.0 + self.way.0, self.from.1 + self.way.1)
+    }
+    fn kerb_index(&self) -> usize {
+        usize::from(arterial(self.from.0, self.way.1))
+    }
+    fn direction(&self) -> Vec2 {
+        Vec2::new(self.way.0 as f32, self.way.1 as f32)
+    }
+}
+
 pub fn raw() -> Raw {
     let mut raw = Raw::default();
-    // (lane, from its junction, direction, start, end, index)
-    let mut lanes: Vec<(String, (i32, i32), (i32, i32), Vec2, Vec2, usize)> = vec![];
+    let mut lanes: Vec<Lane> = vec![];
     let ways = [(1, 0), (-1, 0), (0, 1), (0, -1)];
     let inside = |x: i32, z: i32| (0..3).contains(&x) && (0..3).contains(&z);
     for x in 0..3 {
@@ -51,7 +71,7 @@ pub fn raw() -> Raw {
                         id: id.clone(),
                         ..RawLane::default()
                     });
-                    lanes.push((id, (x, z), (dx, dz), a, b, index));
+                    lanes.push(Lane { id, from: (x, z), way: (dx, dz), start: a, end: b, index });
                 }
             }
         }
@@ -63,35 +83,32 @@ pub fn raw() -> Raw {
                 (0, 1) => "stop",
                 _ => "yield",
             };
-            let ends = |l: &&(String, (i32, i32), (i32, i32), Vec2, Vec2, usize)| (l.1.0 + l.2.0, l.1.1 + l.2.1) == (x, z);
+            let ends = |l: &&Lane| l.to() == (x, z);
             let middle = at(x, z);
             raw.intersections.push(RawJunction {
                 id: format!("j:{x},{z}"),
                 x: middle.x,
                 z: middle.y,
-                incoming: lanes.iter().filter(ends).map(|l| l.0.clone()).collect(),
+                incoming: lanes.iter().filter(ends).map(|l| l.id.clone()).collect(),
                 mode: mode.into(),
             });
             for i in lanes.iter().filter(ends) {
-                for o in lanes.iter().filter(|o| o.1 == (x, z)) {
-                    let (d, e) = (Vec2::new(i.2.0 as f32, i.2.1 as f32), Vec2::new(o.2.0 as f32, o.2.1 as f32));
-                    let most = |l: &(String, (i32, i32), (i32, i32), Vec2, Vec2, usize)| {
-                        if arterial(l.1.0, l.2.1) { 1 } else { 0 }
-                    };
+                for o in lanes.iter().filter(|o| o.from == (x, z)) {
+                    let (d, e) = (i.direction(), o.direction());
                     let turn = match (d.dot(e) as i32, right_of(d).dot(e) as i32) {
                         (1, _) => "straight",
-                        (0, 1) if i.5 == most(i) && o.5 == most(o) => "right",
-                        (0, -1) if i.5 == 0 && o.5 == 0 => "left",
+                        (0, 1) if i.index == i.kerb_index() && o.index == o.kerb_index() => "right",
+                        (0, -1) if i.index == 0 && o.index == 0 => "left",
                         _ => continue,
                     };
-                    let control = if d.x != 0.0 { [o.3.x, i.4.y] } else { [i.4.x, o.3.y] };
+                    let control = if d.x != 0.0 { [o.start.x, i.end.y] } else { [i.end.x, o.start.y] };
                     raw.lanes.push(RawLane {
-                        id: format!("turn:{}:{}", i.0, o.0),
+                        id: format!("turn:{}:{}", i.id, o.id),
                         kind: "connector".into(),
-                        from: format!("{}:end", i.0),
-                        to: format!("{}:start", o.0),
+                        from: format!("{}:end", i.id),
+                        to: format!("{}:start", o.id),
                         turn: turn.into(),
-                        lane_shift: i32::from(turn == "straight" && i.5 != o.5),
+                        lane_shift: i32::from(turn == "straight" && i.index != o.index),
                         speed_limit: if turn == "straight" { 11.2 } else { 5.0 },
                         control: Some(control),
                         ..RawLane::default()

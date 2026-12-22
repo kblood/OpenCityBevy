@@ -148,15 +148,11 @@ fn open(mut commands: Commands, town: Res<Town>, old: Option<Res<Traffic>>, mut 
     commands.insert_resource(traffic);
 }
 
+type OnStreet = Or<(With<Vehicle>, With<Person>)>;
 type Seen<'a> = (Entity, &'a Body, Option<&'a Vehicle>, Option<&'a Person>, Has<Player>, Option<&'a Seated>);
 
 /// Everything on the street that is not driven by us in its lane.
-fn see(
-    mut traffic: ResMut<Traffic>,
-    bodies: Query<Seen, Or<(With<Vehicle>, With<Person>)>>,
-    view: Option<Res<View>>,
-    mut calls: MessageReader<CallWalk>,
-) {
+fn see(mut traffic: ResMut<Traffic>, bodies: Query<Seen, OnStreet>, view: Option<Res<View>>, mut calls: MessageReader<CallWalk>) {
     let t = &mut *traffic;
     t.things.clear();
     t.walkers.clear();
@@ -328,9 +324,7 @@ fn think(
                 if rest.step(dt, body.velocity.length()) {
                     let after = after_crash(dice.unit(), a.hit.0, a.hit.1);
                     a.hit = (0.0, false);
-                    if a.wear.wreck() || vehicle.shape < 0.25 || vehicle.on_fire || !seated {
-                        leave = true;
-                    } else if after == AfterCrash::RunAway {
+                    if a.wear.wreck() || vehicle.shape < 0.25 || vehicle.on_fire || !seated || after == AfterCrash::RunAway {
                         leave = true;
                     } else if after == AfterCrash::Angry && *on_foot && to_player < 30.0 {
                         if let Some(d) = a.driver {
@@ -582,13 +576,14 @@ fn hear(
     vehicles: Query<&Vehicle>,
     seated: Query<&Seated>,
     mut alarms: MessageReader<Alarm>,
-    mut releases: MessageReader<Release>,
     mut got_in: MessageReader<GotIn>,
-    mut release: MessageWriter<Release>,
+    mut releases: ParamSet<(MessageReader<Release>, MessageWriter<Release>)>,
 ) {
     let t = &mut *traffic;
     let now = clock.seconds;
-    for r in releases.read() {
+    let heard: Vec<Release> = releases.p0().read().copied().collect();
+    let mut release = releases.p1();
+    for r in heard {
         if r.to == TRAFFIC {
             // A car handed to us: its driver takes it to a lane.
             if let Ok(v) = vehicles.get(r.entity)
@@ -761,13 +756,14 @@ mod tests {
         run(&mut app, 4.0);
         let cars = ours(&mut app);
         let (hit, stolen) = (cars[0].0, cars[1].0);
-        let count = app.world().resource::<Traffic>().driving();
         *app.world_mut().get_mut::<Motion>(hit).unwrap() = Motion::Free;
         app.world_mut().get_mut::<Body>(hit).unwrap().velocity = Vec3::ZERO;
         app.world_mut().write_message(Crash { car: hit, other: None, speed: 25.0, at: cars[0].1.at });
         app.world_mut().write_message(Release { entity: stolen, to: "somebody" });
         run(&mut app, 0.1);
-        assert!(app.world().resource::<Traffic>().driving() <= count - 2);
+        let t = app.world().resource::<Traffic>();
+        assert!(t.autos.iter().any(|a| a.car == hit && matches!(a.state, State::Loose(_))));
+        assert!(!t.autos.iter().any(|a| a.car == stolen));
         run(&mut app, 1.0);
         // A wreck: the driver has left it to stand there.
         let t = app.world().resource::<Traffic>();
