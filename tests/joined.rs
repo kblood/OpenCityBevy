@@ -8,6 +8,7 @@ use bevy::{
 use oc_contract::*;
 use opencity_bevy::{game::Game, start};
 use std::{
+    io::Write,
     path::Path,
     time::{Duration, Instant},
 };
@@ -470,6 +471,8 @@ fn bystanders(app: &mut App, me: Entity) {
             break;
         }
     }
+    // Also when it passes, which `println!` would not show.
+    let _ = writeln!(std::io::stderr(), "joined: {police} shots by the police, {army} by soldiers, {calm} of {total} looks were calm");
     assert!(police >= 20 && army >= 10, "{police} shots by the police, {army} by soldiers");
     assert!(calm * 20 <= total, "{calm} of {total} stroll or chat beside the guns");
     assert!(strolled_in.is_empty(), "came into the fight: {strolled_in:?}");
