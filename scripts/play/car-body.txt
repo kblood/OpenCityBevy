@@ -93,14 +93,16 @@ wait 4
 near driven 12
 wait 0.3
 tip 10 driven
-wait 5
+until lies 3
+wait 4
 near tipped 9
 gaze tipped 0.7
 shot 17-traffic-over
-wait 10
+wait 8
 gaze tipped 0.7
 shot 18-helpers
-wait 14
+until stands 30
+wait 5
 gaze tipped 0.7
 state
 shot 19-after
@@ -132,12 +134,17 @@ shot 23-at-night
 state
 
 # ---- the next day there is something in a boot at that place again; taken once, it is not there after going away and coming back
+# From far away both times, so that a car is parked there again; then to that car itself, not to whichever is nearest from the yard.
 stars 0
 hour 13
+place 400 -300 0
+wait 4
 place 88.97 93 0
 wait 3
+place 90 121 0
+wait 0.3
 beside back
-wait 0.6
+reads 3 OPEN THE BOOT
 tap e
 wait 0.8
 state
@@ -148,8 +155,10 @@ place 400 -300 0
 wait 4
 place 88.97 93 0
 wait 3
+place 90 121 0
+wait 0.3
 beside back
-wait 0.6
+reads 3 OPEN THE BOOT
 tap e
 wait 0.8
 state
