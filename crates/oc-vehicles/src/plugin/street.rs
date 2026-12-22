@@ -6,7 +6,7 @@ use crate::{
     smash::{Change, Hit, Kind, Mover, Street},
     wants::Debris,
 };
-use oc_city::collide::Plan;
+use oc_city::collide::{self, Plan};
 use std::collections::HashMap;
 
 /// Vehicles further from the player than this meet the street's solids only.
@@ -100,11 +100,17 @@ pub(super) fn smash(
         let push = pedals.map_or(0.0, |p| p.drive).clamp(-1.0, 1.0);
         let pushing = if push.abs() > 0.3 && car.seats[0].is_some() { crate::forward(body.yaw) * push.signum() } else { Vec2::ZERO };
         let still = velocity.length_squared() < 0.04 && pushing == Vec2::ZERO;
-        if still || *motion != Motion::Free || body.at.distance(hero.at) > NEAR {
+        // Traffic on its lane passes what stands beside it, but a part that lies in its way it pushes on.
+        let guided = *motion == Motion::Guided && !things.street.broken.is_empty();
+        if still || !(guided || *motion == Motion::Free) || body.at.distance(hero.at) > NEAR {
             continue;
         }
         let facts = facts::of(&car.model);
         let mover = Mover::vehicle(facts, body.at, body.yaw, velocity, pushing);
+        if guided {
+            things.street.bump(&mover, clock.dt, &mut changes);
+            continue;
+        }
         let hits = things.street.hits(&mover, clock.dt);
         let mut lost = 0.0;
         for hit in &hits {
@@ -174,6 +180,7 @@ pub(super) fn live(
     town: Res<Town>,
     view: Option<Res<View>>,
     player: Query<&Body, With<Player>>,
+    cars: Query<(&Body, &Vehicle)>,
     mut things: ResMut<Things>,
     mut places: Query<&mut Transform, With<Debris>>,
     mut solids: MessageWriter<ChangeSolids>,
@@ -185,7 +192,13 @@ pub(super) fn live(
     let (Some(view), Ok(player)) = (view, player.single()) else { return };
     let things = &mut *things;
     let mut changes = Vec::new();
-    things.street.step(&town.solids, clock.dt, player.at, |at| seen(&view, at), &mut changes);
+    let taken = |plan: Plan| {
+        cars.iter().any(|(body, car)| {
+            let near = flat(body.at).distance_squared(plan.0) < 15.0 * 15.0;
+            near && collide::rects(facts::of(&car.model).plan(body.at, body.yaw), plan).is_some()
+        })
+    };
+    things.street.step(&town.solids, clock.dt, player.at, |at| seen(&view, at), taken, &mut changes);
     for change in changes {
         things.tell(change, &mut solids);
     }

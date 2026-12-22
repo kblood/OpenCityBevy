@@ -123,7 +123,9 @@ pub fn step(car: &mut Car, bike: &mut Bike, spec: &BikeSpec, pedals: Pedals, rid
             } else {
                 car.worn.power
             };
-            Ride::from_pedals(pedals.drive * push, -pedals.steer, pedals.handbrake, speed)
+            let ride = Ride::from_pedals(pedals.drive * push, -pedals.steer, pedals.handbrake, speed);
+            // At a walking pace without the pedals the feet stop it.
+            if pedals.drive == 0.0 && speed.abs() < 0.6 { Ride { brakes: [0.3, 0.6], ..ride } } else { ride }
         } else {
             // Whoever got off holds it by the brakes until it stands.
             Ride { brakes: [0.5, 1.0], ..Ride::default() }
