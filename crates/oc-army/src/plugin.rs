@@ -540,11 +540,21 @@ fn door(kind: Kind, plan: &Plan, seat: u8) -> Vec2 {
 
 /// Whether a vehicle fits there, free of walls and others, where the player cannot see it appear.
 fn vacant(p: &Army, solids: &Solids, view: (Vec3, Vec3), at: Vec2, yaw: f32, kind: Kind) -> bool {
-    let size = kind.facts().size;
-    !crate::in_picture(view.0, view.1, at, 300.0)
-        && p.cars.iter().all(|c| c.plan.at.distance(at) > 9.0)
-        && p.folk.iter().all(|f| f.car.is_some() || flat(f.at).distance(at) > 4.0)
-        && solids.rect_contact(at, crate::ahead(yaw), Vec2::new(size.x, size.z) / 2.0 + 0.1, 0.35, 1.5).is_none()
+    hindrance(p, solids, view, at, yaw, kind).is_none()
+}
+
+/// What keeps a vehicle from appearing there.
+fn hindrance(p: &Army, solids: &Solids, view: (Vec3, Vec3), at: Vec2, yaw: f32, kind: Kind) -> Option<&'static str> {
+    let half = Vec2::new(kind.facts().size.x, kind.facts().size.z) / 2.0 + 0.1;
+    if crate::in_picture(view.0, view.1, at, 300.0) {
+        Some("in the picture")
+    } else if p.cars.iter().any(|c| c.plan.at.distance(at) <= 9.0) {
+        Some("cars")
+    } else if p.folk.iter().any(|f| f.car.is_none() && flat(f.at).distance(at) <= 4.0) {
+        Some("people")
+    } else {
+        solids.rect_contact(at, crate::ahead(yaw), half, 0.35, 1.5).map(|_| "walls or trees")
+    }
 }
 
 /// Reads the graph once, and takes a picture of everybody for this frame's systems.

@@ -1,8 +1,8 @@
 //! The roadblock, the depot, the guns on vehicles, the helicopter, smoke, and the marks on the map.
 
 use super::{
-    ARMY, Army, Boom, Doing, GUARDS, Out, Parked, Ride, Standing, Team, Trooper, make_ride, make_soldier, piece, soldiers::round_ends,
-    vacant,
+    ARMY, Army, Boom, Doing, GUARDS, Out, Parked, Ride, Standing, Team, Trooper, hindrance, make_ride, make_soldier, piece,
+    soldiers::round_ends,
 };
 use crate::{
     ahead, block,
@@ -37,7 +37,7 @@ fn level(p: Vec2) -> Vec3 {
 
 // ---- roadblock ----------------------------------------------------------------------------------------------------------
 
-/// Puts a roadblock on a main road. False when there is no place for it now.
+/// Puts a roadblock on a road away from the player, or says why there is no place for it now.
 pub fn block_road(
     commands: &mut Commands,
     out: &mut Out,
@@ -46,13 +46,17 @@ pub fn block_road(
     view: (Vec3, Vec3),
     trucks: &[(Kind, u8)],
     now: f64,
-) -> bool {
+) -> Result<(), String> {
     let heading = (p.going.length() > 3.0).then(|| crate::yaw_of(p.going));
+    let why = std::cell::RefCell::new(std::collections::BTreeMap::<&str, u32>::new());
     let usable = |b: &block::Block| {
-        b.trucks.iter().all(|(at, yaw)| vacant(p, solids, view, *at, *yaw, Kind::Truck))
-            && p.cars.iter().all(|c| b.barriers.iter().all(|q| !c.plan.holds(q.0, 1.6)))
+        let truck = b.trucks.iter().find_map(|(at, yaw)| hindrance(p, solids, view, *at, *yaw, Kind::Truck));
+        let car = || p.cars.iter().any(|c| b.barriers.iter().any(|q| c.plan.holds(q.0, 1.6))).then_some("cars");
+        let not = truck.or_else(car);
+        not.inspect(|w| *why.borrow_mut().entry(*w).or_default() += 1).is_none()
     };
-    let Some(mut plan) = block::plan(&p.roads, flat(p.spot), heading, usable) else { return false };
+    let plan = block::plan(&p.roads, flat(p.spot), heading, usable);
+    let mut plan = plan.map_err(|all| format!("{all} places near {:.0}, not free: {:?}", flat(p.spot), why.borrow()))?;
     // A tree or a lamp on the median closes its place by itself.
     let half = Vec2::new(block::BARRIER.x, block::BARRIER.z) / 2.0;
     plan.barriers.retain(|(at, yaw)| solids.rect_contact(*at, ahead(*yaw), half, 0.35, 1.5).is_none());
@@ -71,7 +75,7 @@ pub fn block_road(
     };
     out.blocks("shutter/block", plan.barriers.iter().map(concrete));
     p.block = Some(Standing { plan, since: now });
-    true
+    Ok(())
 }
 
 /// Closes its lanes, and takes it away when it is of no more use.

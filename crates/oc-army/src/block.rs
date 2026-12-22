@@ -1,4 +1,4 @@
-//! Two trucks across a main road, with staggered barriers before them and soldiers behind.
+//! Two trucks across a road, a main one where there is one, with staggered barriers before them and soldiers behind.
 
 use crate::{
     ahead,
@@ -13,6 +13,8 @@ use std::f32::consts::PI;
 const NEAR: f32 = 120.0;
 const FAR: f32 = 280.0;
 const BEST: f32 = 170.0;
+/// So much worse is any other street: it comes after every main road the same way. Downtown has no main road in reach.
+const SIDE_STREET: f32 = 130.0;
 /// Clear road wanted before a lane's end.
 const END_ROOM: f32 = 12.0;
 const HALF_LANE: f32 = 1.75;
@@ -48,10 +50,10 @@ impl Block {
     }
 }
 
-/// The best place on a main road away from `at`, rather ahead of somebody who drives along `heading`.
-pub fn plan(roads: &Roads, at: Vec2, heading: Option<f32>, usable: impl Fn(&Block) -> bool) -> Option<Block> {
+/// The best place on a road away from `at`, rather ahead of somebody who drives along `heading`. Else how many it looked at.
+pub fn plan(roads: &Roads, at: Vec2, heading: Option<f32>, usable: impl Fn(&Block) -> bool) -> Result<Block, usize> {
     let mut places: Vec<(f32, usize, f32)> = vec![];
-    for (i, e) in roads.edges.iter().enumerate().filter(|(_, e)| e.lane && e.main) {
+    for (i, e) in roads.edges.iter().enumerate().filter(|(_, e)| e.lane) {
         let mut s = END_ROOM + BARRIERS_BEFORE;
         while s < e.path.length() - END_ROOM {
             let (p, yaw) = e.path.sample(s);
@@ -59,13 +61,15 @@ pub fn plan(roads: &Roads, at: Vec2, heading: Option<f32>, usable: impl Fn(&Bloc
             // The lane has to lead away from the player.
             if (NEAR..FAR).contains(&far) && to.dot(ahead(yaw)) > far * 0.6 {
                 let ahead_of = heading.map_or(0.0, |h| 1.0 - to.dot(ahead(h)) / far);
-                places.push((ahead_of * 120.0 + (far - BEST).abs(), i, s));
+                let street = if e.main { 0.0 } else { SIDE_STREET };
+                places.push((ahead_of * 120.0 + (far - BEST).abs() + street, i, s));
             }
             s += 12.0;
         }
     }
     places.sort_by(|a, b| a.0.total_cmp(&b.0));
-    places.into_iter().take(60).filter_map(|(_, edge, s)| site(roads, edge, s)).find(|b| usable(b))
+    let all = places.len();
+    places.into_iter().filter_map(|(_, edge, s)| site(roads, edge, s)).find(|b| usable(b)).ok_or(all)
 }
 
 fn site(roads: &Roads, lane: usize, s: f32) -> Option<Block> {
@@ -151,7 +155,54 @@ mod tests {
             assert!(shut, "a gap at {y}");
         }
         assert!(b.posts.iter().all(|p| b.trucks.iter().all(|t| !Plan { at: t.0, yaw: t.1, half }.holds(*p, 0.35))));
-        assert!(plan(&roads, at, None, |_| false).is_none());
+        assert!(plan(&roads, at, None, |_| false).is_err_and(|looked_at| looked_at > 10));
+    }
+
+    #[test]
+    fn a_main_road_comes_first_and_without_one_any_street_will_do() {
+        let at = Vec2::new(-95.0, -98.0);
+        // Only the road at the other end of the block is a main one.
+        let main = r#""class":"arterial""#;
+        let rows = |keep: &[&str]| -> String {
+            let text = block();
+            let rows = text.split_inclusive("},{\"id\"");
+            rows.map(|r| if keep.iter().any(|k| r.contains(k)) { r.into() } else { r.replace(main, r#""class":"downtown""#) }).collect()
+        };
+        let mixed = Roads::parse(&rows(&["l23s", "l32s"])).unwrap();
+        assert_eq!(mixed.edges.iter().filter(|e| e.main).count(), 2);
+        let b = plan(&mixed, at, None, |_| true).unwrap();
+        assert!(b.lanes.contains(&"l32".to_string()), "{b:?}");
+        let none = Roads::parse(&rows(&[])).unwrap();
+        assert!(none.edges.iter().all(|e| !e.main));
+        assert_eq!(plan(&none, at, None, |_| true).unwrap().lanes.len(), 2);
+    }
+
+    /// The real city, where it has been fetched: wherever somebody is in its streets, and whichever way they look.
+    #[test]
+    fn there_is_a_place_for_it_from_every_street_of_the_real_city() {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export");
+        if !folder.exists() {
+            return;
+        }
+        let land = oc_city::collide::World::from_city(&oc_city::export::City::read(&folder).unwrap());
+        let roads = Roads::parse(&std::fs::read_to_string(folder.join("graph.json")).unwrap()).unwrap();
+        let half = Vec2::new(Kind::Truck.facts().size.x, Kind::Truck.facts().size.z) / 2.0 + 0.1;
+        let streets = roads.edges.iter().filter(|e| e.lane).step_by(6).map(|e| e.path.sample(e.path.length() / 2.0).0);
+        // Where the picture check starts, and where nothing was ever found.
+        let from: Vec<Vec2> = [Vec2::new(250.0, 256.0), Vec2::new(234.0, 258.0)].into_iter().chain(streets).collect();
+        let mut without = vec![];
+        for at in &from {
+            for look in [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z] {
+                let free = |b: &Block| {
+                    let clear = |t: &(Vec2, f32)| land.rect_contact(t.0, ahead(t.1), half, 0.35, 1.5).is_none();
+                    b.trucks.iter().all(|t| !crate::in_picture(Vec3::new(at.x, 2.0, at.y), look, t.0, 300.0) && clear(t))
+                };
+                if let Err(looked_at) = plan(&roads, *at, None, free) {
+                    without.push((*at, look, looked_at));
+                }
+            }
+        }
+        assert!(from.len() > 50 && without.is_empty(), "{} of {}: {without:?}", without.len(), from.len() * 4);
     }
 
     #[test]
