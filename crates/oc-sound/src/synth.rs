@@ -901,16 +901,16 @@ pub fn band_plays() -> Vec<f32> {
     const TUNE: [(f32, f32); 7] = [(0.0, 659.26), (1.0, 587.33), (1.5, 523.25), (3.0, 587.33), (4.0, 523.25), (5.5, 440.0), (6.0, 523.25)];
     let wave = around(LONG, band(161, 0.9, 0.3), |t, n| {
         let mut sum = 0.0;
-        for bar in 0..4 {
+        for (bar, (root, chord)) in ROOTS.iter().zip(&CHORDS).enumerate() {
             let start = bar as f32 * 2.0 * BEAT;
             let (local, soft) = since(t, start, LONG);
-            sum += drum(local) * 0.7 + buzz(ROOTS[bar], local, &[0.5, 0.35, 0.2]) * (-local * 3.2).exp() * soft * 0.5;
+            sum += drum(local) * 0.7 + buzz(*root, local, &[0.5, 0.35, 0.2]) * (-local * 3.2).exp() * soft * 0.5;
             let (snare, _) = since(t, start + BEAT, LONG);
             sum += (n * 0.45 + sine(190.0, snare) * 0.2) * (-snare * 18.0).exp() * (snare * 900.0).min(1.0);
             for (half, hard) in STRUMS {
                 let (local, soft) = since(t, start + half * BEAT * 0.5, LONG);
-                let chord: f32 = CHORDS[bar].iter().map(|hz| buzz(*hz, local, &[0.4, 0.3, 0.18, 0.1])).sum();
-                sum += chord * (-local * 6.5).exp() * soft * hard * 0.16;
+                let strings: f32 = chord.iter().map(|hz| buzz(*hz, local, &[0.4, 0.3, 0.18, 0.1])).sum();
+                sum += strings * (-local * 6.5).exp() * soft * hard * 0.16;
             }
         }
         for (beat, hz) in TUNE {
