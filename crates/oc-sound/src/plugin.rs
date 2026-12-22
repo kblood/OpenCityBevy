@@ -587,6 +587,9 @@ fn radio_names() -> &'static [String] {
 /// What sound remembers of a vehicle.
 #[derive(Default)]
 struct Heard {
+    /// Its model and what that is: some twenty words are looked for in the name, too much for every car in every frame.
+    model: String,
+    make: Make,
     engine: Engine,
     /// Seconds the engine stays on without a sign of a driver.
     on: f32,
@@ -597,6 +600,14 @@ struct Heard {
     speed: f32,
     crash: Option<(f64, f32)>,
     blink: f32,
+}
+impl Heard {
+    fn make(&mut self, model: &str) -> Make {
+        if self.model != model {
+            (self.model, self.make) = (model.into(), Make::of(model));
+        }
+        self.make
+    }
 }
 
 /// The parts of a vehicle that sound; engine loops take 0 to 6.
@@ -702,7 +713,7 @@ fn cars(
     for (distance, (car, body, vehicle, pedals)) in near {
         let own = ride == Some(car);
         let heard = known.entry(car).or_default();
-        let (make, at) = (Make::of(&vehicle.model), place(car, body.at));
+        let (make, at) = (heard.make(&vehicle.model), place(car, body.at));
         let holder = car.to_bits();
         let speed = body.velocity.dot(Vec3::new(body.yaw.sin(), 0.0, body.yaw.cos()));
         let pitch = if own { 1.0 } else { mix::passing(&studio.ear, body.at, body.velocity) };
