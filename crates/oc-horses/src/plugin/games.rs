@@ -91,11 +91,11 @@ pub(super) fn games(
         Event::Race(race) => {
             let mut all = [flat(at); FIELD];
             let mut ready = horse.is_some();
-            for i in 1..FIELD {
+            for (i, spot) in all.iter_mut().enumerate().skip(1) {
                 let m = stable.slots[RIDERS + i - 1].and_then(|e| mounts.get_mut(e).ok());
                 let Some((_, mut m, ..)) = m else {
                     // Until it is there it stands where it began.
-                    all[i] = race.rest(i);
+                    *spot = race.rest(i);
                     ready = false;
                     continue;
                 };
@@ -108,7 +108,7 @@ pub(super) fn games(
                     m.horse = Horse { breath: 1.0, ..Horse::new(m.looks.build, lift(to, 0.0), yaw) };
                 }
                 ready &= there;
-                all[i] = flat(m.horse.at);
+                *spot = flat(m.horse.at);
             }
             race.step(all, ready, dt, &mut told);
         }

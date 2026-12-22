@@ -380,7 +380,7 @@ fn keep(
     }
 
     // ---- those that are there
-    for slot in 0..HORSES {
+    for (slot, resident) in RESIDENTS.iter().enumerate() {
         let Some(e) = stable.slots[slot] else { continue };
         let Ok((_, mut m, vehicle, _, _, owner)) = mounts.get_mut(e) else {
             stable.slots[slot] = None;
@@ -420,7 +420,7 @@ fn keep(
             continue;
         }
         // In and out by the clock and the weather, one after the other.
-        let grazes = RESIDENTS[slot].grazes && outside;
+        let grazes = resident.grazes && outside;
         match m.mind.task {
             Task::Home(..) if grazes && stable.door <= 0.0 => {
                 m.mind.send(way_out(slot, false)[1..].to_vec(), 0.0, false);

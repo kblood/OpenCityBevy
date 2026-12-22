@@ -285,7 +285,10 @@ fn the_trail_goes_round_and_up_the_hill() {
     let world = grounds();
     let (mut trail, stops, mut told, mut news) = (Trail::default(), stops(), Vec::new(), Vec::new());
     let mut h = Horse::new(Build::Heavy, lift(TRAIL[0], 0.0), 1.0);
-    let mut guide = Guide::new(stops.iter().map(|p| flat(*p)).collect(), Gait::Walk, false);
+    // As the path is drawn: round to the turning, up to the bench, down again and home.
+    let down = CLIMB.iter().rev().skip(1);
+    let way = TRAIL[1..=CLIMB_AT].iter().chain(&CLIMB).chain(down).chain(&TRAIL[CLIMB_AT + 1..]).copied();
+    let mut guide = Guide::new(way.chain([flat(TRAILHEAD)]).collect(), Gait::Walk, false);
     for _ in 0..steps(900.0) {
         let reins = guide.reins(&h, &world, 12.0, STEP);
         h.step(&reins, &world, true, &mut news);

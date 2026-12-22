@@ -359,7 +359,7 @@ fn ways() -> Picture {
     println!("trail: {t:.0} s of {:.0} m, stood {worst:.1} s, {bad} mishaps, {:?} to reckon", trail_length(), began.elapsed());
     // Up the hill and down again.
     for build in Build::ALL {
-        let mut guide = Guide::new(vec![CLIMB[0], CLIMB[1], CLIMB[2], CLIMB[1], CLIMB[0]], Gait::Trot, false);
+        let mut guide = Guide::new(CLIMB.iter().chain(CLIMB.iter().rev().skip(1)).copied().collect(), Gait::Trot, false);
         let mut h = Horse::new(build, lift(TRAIL[CLIMB_AT], 0.0), 0.0);
         let (mut t, mut top) = (0.0, 0.0f32);
         while !guide.done() && t < 200.0 {
@@ -383,7 +383,7 @@ fn ways() -> Picture {
     let mut told = Vec::new();
     let (mut t, mut mishaps) = (0.0, [0; FIELD]);
     while t < 300.0 && !told.iter().any(|t| matches!(t, oc_horses::course::Told::Raced(..) | oc_horses::course::Told::Stopped(_))) {
-        for i in 0..FIELD {
+        for (i, count) in mishaps.iter_mut().enumerate() {
             let own = field[i];
             let others = field.iter().enumerate().filter(|(k, _)| *k != i).map(|(_, h)| h.at).collect::<Vec<_>>();
             let reins = if i == 0 {
@@ -394,7 +394,7 @@ fn ways() -> Picture {
                 race.reins(i, &own, oc_horses::mind::room(&own, others.into_iter()))
             };
             field[i].step(&reins, &world, true, &mut news);
-            mishaps[i] += news.drain(..).filter(|n| !matches!(n, News::Beat | News::Spent)).count();
+            *count += news.drain(..).filter(|n| !matches!(n, News::Beat | News::Spent)).count();
         }
         let ready = (1..FIELD).all(|i| flat(field[i].at).distance(grid(i).0) < 0.9 && field[i].speed.abs() < 0.3);
         race.step(field.map(|h| flat(h.at)), ready, STEP, &mut told);

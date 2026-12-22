@@ -267,7 +267,8 @@ pub const TRAIL: [Vec2; 21] = [
 ];
 /// The turning from the trail up to the lookout: after the corner of this number.
 pub const CLIMB_AT: usize = 3;
-pub const CLIMB: [Vec2; 3] = [Vec2::new(-873.0, 726.0), Vec2::new(-880.0, 713.0), Vec2::new(-955.0, 712.0)];
+/// Its last corner lies before the ramp, so that one comes to the logs straight and not across.
+pub const CLIMB: [Vec2; 4] = [Vec2::new(-873.0, 726.0), Vec2::new(-880.0, 712.5), Vec2::new(-891.0, 712.0), Vec2::new(-955.0, 712.0)];
 
 /// How long the trail is.
 pub fn trail_length() -> f32 {
@@ -729,6 +730,7 @@ fn free(p: Vec2) -> bool {
         && legs().all(|(a, b)| near(a, b) > 4.2)
         && near(TRAIL[CLIMB_AT], CLIMB[0]) > 5.0
         && near(CLIMB[0], CLIMB[1]) > 5.0
+        && near(CLIMB[1], CLIMB[2]) > 5.0
         && near(TRAIL[0], on_track(LAP - 40.0, 8.0).0) > 5.0
 }
 
@@ -778,6 +780,7 @@ pub fn bricks() -> Vec<Brick> {
     }
     out.push(strip(TRAIL[CLIMB_AT], CLIMB[0], 3.4, -0.028, EARTH));
     out.push(strip(CLIMB[0], CLIMB[1], 3.4, -0.022, EARTH));
+    out.push(strip(CLIMB[1], CLIMB[2], 3.4, -0.034, EARTH));
     out.push(strip(TRAIL[0], on_track(LAP - 40.0, 4.0).0, 4.0, -0.028, EARTH));
     trees(&mut out);
     out
