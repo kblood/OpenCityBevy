@@ -170,7 +170,12 @@ pub(super) fn office(
         }
         Deed::Bring(slot) => {
             let there = bring(stable, slot, &mut mounts, &mut commands);
-            show(stable, Page::Main, cash, Some(if there { "At the rail in a minute." } else { "You are sitting on that one. Or somebody is." }));
+            show(
+                stable,
+                Page::Main,
+                cash,
+                Some(if there { "At the rail in a minute." } else { "You are sitting on that one. Or somebody is." }),
+            );
         }
     }
 }
@@ -251,7 +256,9 @@ pub(super) fn hands(
             let cash = wallet.map_or(0, |w| w.cash);
             let rain = weather.map_or(0.0, |w| w.rain);
             let (text, cost) = match &event {
-                Event::Race(_) if m.slot.is_some_and(|s| s >= RIDERS) => (format!("{} IS IN THIS RACE ALREADY, WITH SOMEBODY ELSE", m.name), None),
+                Event::Race(_) if m.slot.is_some_and(|s| s >= RIDERS) => {
+                    (format!("{} IS IN THIS RACE ALREADY, WITH SOMEBODY ELSE", m.name), None)
+                }
                 Event::Race(_) if !racing(clock.hour, rain) => ("RACES ARE RIDDEN BY DAY, AND DRY".to_string(), None),
                 Event::Race(_) => (format!("E  RACE · 3 RIVALS, 2 LAPS, ${RACE_ENTRY}"), Some(RACE_ENTRY)),
                 Event::Course(_) => (format!("E  JUMP THE COURSE · 8 FENCES, ${COURSE_ENTRY}"), Some(COURSE_ENTRY)),

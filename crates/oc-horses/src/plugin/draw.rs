@@ -1,5 +1,5 @@
 //! The drawing: the grounds once, and every frame one mesh with all horses, rails and marks. In the layout of core's one material,
-//! which the game puts on everything with [`HorseMesh`].
+//! which the game puts on everything with [`BeastMesh`].
 
 use super::*;
 use crate::{
@@ -14,6 +14,7 @@ use bevy::{
     },
     mesh::{Indices, MeshTag, MeshVertexAttribute, PrimitiveTopology, VertexAttributeValues, VertexFormat},
 };
+use oc_beasts::mesh::BeastMesh;
 
 // The same ids as in the game's materials.
 const NORMAL_LAYER: MeshVertexAttribute = MeshVertexAttribute::new("NormalLayer", 7_304_188_201, VertexFormat::Snorm8x4);
@@ -54,7 +55,7 @@ fn mesh_of(mut b: Batch) -> Mesh {
 
 fn make_mesh(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
     let mesh = Mesh3d(meshes.add(mesh_of(Batch::default())));
-    commands.spawn((Herd, HorseMesh, mesh, MeshTag::new(TAG), NoFrustumCulling, Transform::IDENTITY, Visibility::Visible));
+    commands.spawn((Herd, BeastMesh, mesh, MeshTag::new(TAG), NoFrustumCulling, Transform::IDENTITY, Visibility::Visible));
 }
 
 fn build_places(mut done: Local<bool>, mut meshes: ResMut<Assets<Mesh>>, mut commands: Commands) {
@@ -63,7 +64,7 @@ fn build_places(mut done: Local<bool>, mut meshes: ResMut<Assets<Mesh>>, mut com
     }
     for (piece, low, high) in built() {
         let mesh = (Mesh3d(meshes.add(mesh_of(piece))), Aabb::from_min_max(low, high), NoAutoAabb);
-        commands.spawn((mesh, HorseMesh, MeshTag::new(0), Fixed((low + high) / 2.0), Transform::IDENTITY, Visibility::Visible));
+        commands.spawn((mesh, BeastMesh, MeshTag::new(0), Fixed((low + high) / 2.0), Transform::IDENTITY, Visibility::Visible));
     }
 }
 
@@ -94,7 +95,9 @@ fn show(
         let h = Horse { at: body.at, yaw: body.yaw, ..m.horse };
         let hands = vehicle.seats[0].and_then(|who| riders.get(who).ok()).map(|r| r.hands);
         // Out in the paddock they wear nothing.
-        let tack = vehicle.seats[0].is_some() || matches!(m.mind.task, Task::Waits | Task::Comes) || m.mind.task == Task::Leads(rail(true).1, false);
+        let tack = vehicle.seats[0].is_some()
+            || matches!(m.mind.task, Task::Waits | Task::Comes)
+            || m.mind.task == Task::Leads(rail(true).1, false);
         drawer.0.draw(&h, &m.mind.head, m.looks, tack, hands, &eye, &mut batch);
     }
     if arena {

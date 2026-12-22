@@ -51,16 +51,32 @@ impl Picture {
             let z = d.dot(ahead);
             Vec3::new(middle.x + d.dot(right) / z * zoom, middle.y - d.dot(up) / z * zoom, z)
         };
-        let seen: Vec<Vec3> = b.positions.iter().map(see).collect();
+        const NEAR: f32 = 0.1;
+        let deep = |p: Vec3| (p - eye.from).dot(ahead);
         for face in b.indices.chunks_exact(3) {
             let i = [face[0], face[1], face[2]].map(|i| i as usize);
-            self.triangle(b, i, i.map(|i| seen[i]), eye);
+            let p = i.map(|i| Vec3::from(b.positions[i]));
+            // What reaches behind the eye is cut off before it.
+            let mut kept: Vec<Vec3> = Vec::new();
+            for k in 0..3 {
+                let (a, c) = (p[k], p[(k + 1) % 3]);
+                let (da, dc) = (deep(a) - NEAR, deep(c) - NEAR);
+                if da >= 0.0 {
+                    kept.push(a);
+                }
+                if (da < 0.0) != (dc < 0.0) {
+                    kept.push(a.lerp(c, da / (da - dc)));
+                }
+            }
+            for k in 2..kept.len() {
+                self.triangle(b, i, [kept[0], kept[k - 1], kept[k]].map(|p| see(&p.to_array())), eye);
+            }
         }
     }
 
     fn triangle(&mut self, b: &Batch, i: [usize; 3], p: [Vec3; 3], eye: &Look) {
         let area = (p[1].x - p[0].x) * (p[2].y - p[0].y) - (p[1].y - p[0].y) * (p[2].x - p[0].x);
-        if area >= 0.0 || p.iter().any(|p| p.z < 0.05) {
+        if area >= 0.0 || p.iter().any(|p| p.z < 0.01) {
             return;
         }
         let span = |v: [f32; 3], end: usize| {
@@ -186,16 +202,22 @@ fn gaits() -> Picture {
     let mut all: Vec<(Horse, Head, bool)> = Vec::new();
     // Four moments of each gait, a quarter of a stride apart.
     for gait in [Gait::Walk, Gait::Trot, Gait::Canter, Gait::Gallop] {
-        let h = go(gait, 11.0);
-        all.extend((0..4).map(|k| (Horse { phase: k as f32 / 4.0 + 0.05, ..h }, Head::default(), true)));
+        let mut h = go(gait, 11.0);
+        for k in 0..4 {
+            h.phase = k as f32 / 4.0 + 0.05;
+            all.push((h, Head::default(), true));
+        }
     }
     let still = Horse::new(Build::Riding, Vec3::ZERO, 0.0);
+    let (mut rears, mut lies) = (still, still);
+    rears.doing = Doing::Rears(REARS * 0.5);
+    (lies.doing, lies.lies) = (Doing::Down(3.0), 1.0);
     let mut jump = go(Gait::Canter, 6.0);
-    (jump.aloft, jump.up, jump.at.y, jump.pitch) = (true, 2.0, 0.9, 0.2);
+    (jump.aloft, jump.up, jump.at.y, jump.pitch) = (true, 2.0, 0.6, 0.2);
     all.push((jump, Head::default(), true));
-    all.push((Horse { doing: Doing::Rears(REARS * 0.5), ..still }, Head { calls: 1.0, ..Head::default() }, true));
+    all.push((rears, Head { calls: 1.0, ..Head::default() }, true));
     all.push((still, Head { grazes: 1.0, ..Head::default() }, false));
-    all.push((Horse { doing: Doing::Down(3.0), lies: 1.0, ..still }, Head::default(), false));
+    all.push((lies, Head::default(), false));
     for (i, (horse, head, rider)) in all.iter().enumerate() {
         let eye = Look {
             corner: (i % 4 * w, i / 4 * h),
@@ -264,7 +286,7 @@ fn ways() -> Picture {
     let mut world = World::default();
     world.add(solids());
     let mut news = Vec::new();
-    let mut line = |a: Vec3, z: Vec3, colour: u32, b: &mut Batch| {
+    let line = |a: Vec3, z: Vec3, colour: u32, b: &mut Batch| {
         if a.distance(z) > 0.01 {
             b.stick(a + Vec3::Y * 14.0, z + Vec3::Y * 14.0, 0.4, [colour; 3]);
         }
@@ -310,12 +332,17 @@ fn ways() -> Picture {
             h.step(&reins, &world, false, &mut news);
             t += STEP;
         }
-        println!("rail {k}: {t:.1} s, {:.2} m off, bumps {}", h.at.distance(post), news.drain(..).count());
+        println!(
+            "rail {k}: {t:.1} s, {:.2} m off, bumps {}",
+            h.at.distance(post),
+            news.drain(..).filter(|n| !matches!(n, News::Beat)).count()
+        );
     }
     // Once round the trail.
     let (at, yaw, _) = on_trail(0.0);
     let mut h = Horse::new(Build::Riding, lift(at, 0.0), yaw);
-    let mut guide = Guide { next: 1, ..Guide::new(TRAIL.to_vec(), Gait::Trot, true) };
+    let mut guide = Guide::new(TRAIL.to_vec(), Gait::Trot, true);
+    guide.next = 1;
     let (began, mut last, mut t, mut slow, mut worst) = (Instant::now(), h.at, 0.0, 0.0, 0.0f32);
     while guide.next != 0 && t < 600.0 {
         let reins = guide.reins(&h, &world, 12.0, STEP);
@@ -331,20 +358,22 @@ fn ways() -> Picture {
     let bad = news.drain(..).filter(|n| !matches!(n, News::Beat)).count();
     println!("trail: {t:.0} s of {:.0} m, stood {worst:.1} s, {bad} mishaps, {:?} to reckon", trail_length(), began.elapsed());
     // Up the hill and down again.
-    let mut guide = Guide::new(vec![CLIMB[0], CLIMB[1], CLIMB[2], CLIMB[1], CLIMB[0]], Gait::Trot, false);
-    let mut h = Horse::new(Build::Heavy, lift(TRAIL[CLIMB_AT], 0.0), 0.0);
-    let (mut t, mut top) = (0.0, 0.0f32);
-    while !guide.done() && t < 200.0 {
-        let reins = guide.reins(&h, &world, 12.0, STEP);
-        h.step(&reins, &world, true, &mut news);
-        t += STEP;
-        top = top.max(h.at.y);
+    for build in Build::ALL {
+        let mut guide = Guide::new(vec![CLIMB[0], CLIMB[1], CLIMB[2], CLIMB[1], CLIMB[0]], Gait::Trot, false);
+        let mut h = Horse::new(build, lift(TRAIL[CLIMB_AT], 0.0), 0.0);
+        let (mut t, mut top) = (0.0, 0.0f32);
+        while !guide.done() && t < 200.0 {
+            let reins = guide.reins(&h, &world, 12.0, STEP);
+            h.step(&reins, &world, true, &mut news);
+            t += STEP;
+            top = top.max(h.at.y);
+        }
+        println!(
+            "hill {build:?}: {t:.0} s, up to {top:.1} m, ends at {}: {:?}",
+            h.at,
+            news.drain(..).filter(|n| !matches!(n, News::Beat)).collect::<Vec<_>>()
+        );
     }
-    println!(
-        "hill: {t:.0} s, up to {top:.1} m, ends at {}: {:?}",
-        h.at,
-        news.drain(..).filter(|n| !matches!(n, News::Beat)).collect::<Vec<_>>()
-    );
     // A race that somebody rides along the middle, with all they have.
     let mut race = Race::new();
     let mut field = [0, 1, 2, 3].map(|i| {
@@ -392,6 +421,27 @@ fn ways() -> Picture {
     out
 }
 
+/// How many points the shapes have, and how far they reach below and above the ground.
+fn counts() {
+    let mut shapes = Shapes::default();
+    for build in Build::ALL {
+        let looks = Looks { build, coat: Coat::Bay, cloth: 1 };
+        let mut h = Horse::new(build, Vec3::ZERO, 0.0);
+        for (doing, speed, lies) in
+            [(Doing::Goes, 0.0, 0.0), (Doing::Goes, 12.0, 0.0), (Doing::Rears(REARS / 2.0), 0.0, 0.0), (Doing::Down(3.0), 0.0, 1.0)]
+        {
+            (h.doing, h.speed, h.lies) = (doing, speed, lies);
+            let mut b = Batch::default();
+            let eye = Eye { at: Vec3::new(6.0, 2.0, 0.0), forward: Vec3::NEG_X, time: 3.0 };
+            shapes.draw(&h, &Head { grazes: 0.7, ..Head::default() }, looks, true, None, &eye, &mut b);
+            let ends = b.positions.iter().fold((9.0f32, 0.0f32), |(l, h), p| (l.min(p[1]), h.max(p[1])));
+            println!("{build:?} {doing:?}: {} points, y {ends:.2?}", b.positions.len());
+        }
+    }
+    let pieces = built();
+    println!("places: {} pieces, {} points", pieces.len(), pieces.iter().map(|p| p.0.positions.len()).sum::<usize>());
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().collect();
     let [_, what, path] = &args[..] else { return Err("which picture, and where to?".into()) };
@@ -399,7 +449,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         "coats" => coats(),
         "gaits" => gaits(),
         "places" => places(),
-        "ways" => ways(),
+        "ways" => {
+            counts();
+            ways()
+        }
         _ => return Err("no such picture".into()),
     };
     picture.save(path)

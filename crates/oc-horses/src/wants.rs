@@ -27,10 +27,6 @@ mod resources {
     use super::*;
     use bevy::prelude::*;
 
-    /// On the meshes of this crate. The game gives them its material.
-    #[derive(Component, Clone, Copy, Debug)]
-    pub struct HorseMesh;
-
     /// What is solid now and may be gone soon, by number: the rails of the course, and from 100 on horses that stand. The game puts
     /// it among the city's solids.
     #[derive(Resource, Clone, Default)]

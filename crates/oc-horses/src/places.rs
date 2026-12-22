@@ -267,7 +267,7 @@ pub const TRAIL: [Vec2; 21] = [
 ];
 /// The turning from the trail up to the lookout: after the corner of this number.
 pub const CLIMB_AT: usize = 3;
-pub const CLIMB: [Vec2; 3] = [Vec2::new(-884.0, 726.0), Vec2::new(-890.0, 712.0), Vec2::new(-955.0, 712.0)];
+pub const CLIMB: [Vec2; 3] = [Vec2::new(-873.0, 726.0), Vec2::new(-880.0, 713.0), Vec2::new(-955.0, 712.0)];
 
 /// How long the trail is.
 pub fn trail_length() -> f32 {
@@ -305,7 +305,14 @@ fn slope(edge: Vec3, down: f32, run: f32, wide: f32, thick: f32) -> Brick {
     let way = ahead(down);
     let normal = lift(way * pitch.sin(), pitch.cos());
     let middle = edge + lift(way * run / 2.0, -RISE / 2.0) - normal * thick / 2.0;
-    Brick { at: middle, size: Vec3::new(wide, thick, long), yaw: down, pitch, look: Look::Grass, ..Brick::on(0.0, 0.0, 0.0, [0.0; 3], GREEN) }
+    Brick {
+        at: middle,
+        size: Vec3::new(wide, thick, long),
+        yaw: down,
+        pitch,
+        look: Look::Grass,
+        ..Brick::on(0.0, 0.0, 0.0, [0.0; 3], GREEN)
+    }
 }
 
 fn hill(out: &mut Vec<Brick>) {

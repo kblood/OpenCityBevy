@@ -10,11 +10,12 @@ publish = false
 
 [features]
 # The Bevy plugin. Without it the crate is plain rules, quick to test.
-game = ["dep:bevy", "dep:oc-contract"]
+game = ["dep:bevy", "dep:oc-beasts", "dep:oc-contract"]
 
 [dependencies]
 bevy = { workspace = true, optional = true }
 glam.workspace = true
+oc-beasts = { workspace = true, optional = true }
 oc-city.workspace = true
 oc-contract = { workspace = true, optional = true }
 serde.workspace = true

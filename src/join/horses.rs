@@ -1,12 +1,11 @@
-//! Joins the horses: the grounds in the city's solids and lamps, riders for the figures and the walker, falls, the bar of breath,
-//! the camera behind a horse, and the city's material.
+//! Joins the horses: the grounds in the city's solids and lamps, riders for the figures and the walker, falls, the bar of breath
+//! and the camera behind a horse.
 
 use super::{solids, water};
 use crate::{
     collide::Obb,
     core::{self, Between},
     game::{Game, Ride},
-    look::Retro,
     player::Walker,
     sim::Knocked,
     stage::Stage,
@@ -18,7 +17,7 @@ use oc_hideouts::wants::{Lamp, Lamps, Noticed};
 use oc_horses::{
     places,
     plugin::{Horses, Mount},
-    wants::{Bulk, Gauge, HorseMesh, Jolt, Quiet, Rider, Thrown},
+    wants::{Bulk, Gauge, Jolt, Quiet, Rider, Thrown},
 };
 use oc_hud::wants::{Bar, Bars};
 use oc_sky::wants::Beacons;
@@ -43,7 +42,7 @@ impl Plugin for HorsesJoin {
                     .run_if(there),
             )
             .add_systems(Update, bars.after(Phase::React).before(Phase::Show))
-            .add_systems(Update, (clothe, lights).in_set(Phase::Show).run_if(resource_exists::<Stage>));
+            .add_systems(Update, lights.in_set(Phase::Show).run_if(resource_exists::<Stage>));
     }
 }
 
@@ -157,12 +156,6 @@ fn bars(gauge: Res<Gauge>, mut bars: ResMut<Bars>) {
         Some((text, fill, good)) => _ = bars.0.insert(KEY, Bar { text: text.clone(), fill: *fill, good: *good }),
         None if bars.0.contains_key(KEY) => _ = bars.0.remove(KEY),
         None => {}
-    }
-}
-
-fn clothe(mut commands: Commands, stage: Res<Stage>, naked: Query<Entity, (With<HorseMesh>, Without<MeshMaterial3d<Retro>>)>) {
-    for e in &naked {
-        commands.entity(e).try_insert(MeshMaterial3d(stage.retro.clone()));
     }
 }
 

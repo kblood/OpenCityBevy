@@ -131,8 +131,7 @@ const HIDE: u32 = 0x5a3320;
 const DARK: u32 = 0x14100f;
 
 impl Coat {
-    pub const ALL: [Coat; 8] =
-        [Coat::Bay, Coat::Chestnut, Coat::Black, Coat::Grey, Coat::Palomino, Coat::Piebald, Coat::Dun, Coat::Roan];
+    pub const ALL: [Coat; 8] = [Coat::Bay, Coat::Chestnut, Coat::Black, Coat::Grey, Coat::Palomino, Coat::Piebald, Coat::Dun, Coat::Roan];
 
     pub fn name(self) -> &'static str {
         match self {

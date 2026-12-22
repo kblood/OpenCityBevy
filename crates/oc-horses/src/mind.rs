@@ -29,8 +29,15 @@ impl Feeler {
             self.wait = 0.12;
             let look = (4.0 + 0.9 * h.speed).min(far + 0.5);
             let free = |by: f32| {
-                let way = lift(ahead(wish + by), 0.0);
-                world.sweep(h.at + Vec3::Y * 1.0, way, look, h.half().x + 0.2) / look
+                let way = ahead(wish + by);
+                let far = world.sweep(h.at + Vec3::Y * 1.0, lift(way, 0.0), look, h.half().x + 0.2);
+                // What it can walk up is not in the way.
+                let floor = |by: f32| world.ground(flat(h.at) + way * (far + by), h.at.y + 2.5, 0.0);
+                let climbs = || {
+                    let rise = [floor(-0.2), floor(0.7), floor(1.6)];
+                    rise.windows(2).all(|r| (0.02..0.45).contains(&(r[1] - r[0])))
+                };
+                if far >= look || climbs() { 1.0 } else { far / look }
             };
             // What it took before is as good as a little more room.
             let kept = |by: f32| if by == self.aside { 0.12 } else { 0.0 };

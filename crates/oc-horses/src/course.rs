@@ -4,9 +4,7 @@
 use crate::{
     ahead, flat,
     mind::toward,
-    places::{
-        ARENA, CLIMB, CLIMB_AT, COURSE_START, FENCE_HALF, FENCES, LAP, LOOKOUT, TRACK_HALF, TRAIL, TRAILHEAD, on_track, track_at,
-    },
+    places::{ARENA, CLIMB, CLIMB_AT, COURSE_START, FENCE_HALF, FENCES, LAP, LOOKOUT, TRACK_HALF, TRAIL, TRAILHEAD, on_track, track_at},
     ride::{Gait, Horse, Reins},
 };
 use glam::{Vec2, Vec3};
@@ -311,7 +309,7 @@ pub fn stops() -> Vec<Vec3> {
     let low = |p: &Vec2| Vec3::new(p.x, 0.0, p.y);
     let mut all: Vec<Vec3> = TRAIL[1..=CLIMB_AT].iter().map(low).collect();
     all.extend([low(&CLIMB[1]), LOOKOUT, low(&CLIMB[1])]);
-    all.extend(TRAIL[CLIMB_AT + 1..].iter().step_by(2).map(low));
+    all.extend(TRAIL[CLIMB_AT + 1..].iter().map(low));
     all.push(TRAILHEAD);
     all
 }

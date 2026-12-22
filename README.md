@@ -60,6 +60,8 @@ In the water: C dives, Space comes up and climbs out at ladders and jetties, Shi
 
 Animals live here too. Pigeons, gulls and strays keep away from people who run and from noise; go slowly, or crouch, and E strokes a dog or a cat. Alligators lie on the banks of the lake and warn before they snap. Far out in the bay are dolphins, a manta and a shark, which swims rounds about a swimmer before it bites: leave the water, or hit it. Hurting an animal earns nothing; it lies stunned for a while and runs off.
 
+West of the city, at the end of its own road, is The Loose Rein: a stable where Dot rents horses by the day and sells one to whoever wants one. F gets into the saddle and off again, W held goes from a walk up to a gallop, which lasts as long as the breath in the corner of the screen, S slows down and stops, A and D turn, Space jumps, H makes it rear, and E beside a horse pats it. Hold S to steady one that is frightened. A whistle (crouch and reload with empty hands) calls the horse that is yours or rented. There are a race against three riders, a course of eight fences and a trail up to a view.
+
 In an aircraft (F gets in and out; in the air it jumps, and Space opens the parachute):
 
 | Keys | Gamepad | Helicopter | Plane |

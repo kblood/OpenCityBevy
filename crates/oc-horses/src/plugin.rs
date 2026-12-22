@@ -340,7 +340,8 @@ type Mounts<'w, 's> = Query<
     (Entity, &'static mut Mount, &'static mut Vehicle, &'static mut Pedals, &'static mut Body, &'static Owner),
     Without<Person>,
 >;
-type Me<'w, 's> = Query<'w, 's, (Entity, &'static Body, Option<&'static Seated>, &'static Act), (With<Player>, Without<Dead>, Without<Mount>)>;
+type Me<'w, 's> =
+    Query<'w, 's, (Entity, &'static Body, Option<&'static Seated>, &'static Act), (With<Player>, Without<Dead>, Without<Mount>)>;
 
 /// Who is to be there. It looks twice a second.
 fn keep(
@@ -560,11 +561,8 @@ fn crew(
         return;
     }
     let to = flat(KEEPER.0) - flat(body.at);
-    *walk = if to.length() > 0.5 {
-        Walk { way: to.normalize(), speed: 1.4, ..default() }
-    } else {
-        Walk { face: Some(KEEPER.1), ..default() }
-    };
+    *walk =
+        if to.length() > 0.5 { Walk { way: to.normalize(), speed: 1.4, ..default() } } else { Walk { face: Some(KEEPER.1), ..default() } };
     let new = match *act {
         Act::Move | Act::Talk | Act::Cower if stable.cower > 0.0 => Act::Cower,
         Act::Move | Act::Talk | Act::Cower if stable.page.is_some() => Act::Talk,
@@ -740,7 +738,11 @@ fn frights(
         let mut luck = Luck(clock.seconds.to_bits());
         if near && stable.keeper.is_some() {
             stable.objected = clock.seconds;
-            let lines = ["That is a horse. What did it ever do to you?", "He is only stunned. I am not.", "You hurt my horses, I send you the vet. For you."];
+            let lines = [
+                "That is a horse. What did it ever do to you?",
+                "He is only stunned. I am not.",
+                "You hurt my horses, I send you the vet. For you.",
+            ];
             out.say(office::KEEPER_NAME, lines[(luck.unit() * 3.0) as usize % 3]);
         }
     }

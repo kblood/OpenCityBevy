@@ -508,7 +508,9 @@ pub(super) fn bulk(
     let me = player.iter().next().map(|b| b.at);
     for (e, mut m, vehicle) in &mut mounts {
         let h = &m.horse;
-        let calm = h.doing == Doing::Goes && h.speed == 0.0 && !h.aloft && h.push == Vec2::ZERO && h.bolt <= 0.0 && h.lies == 0.0;
+        let still = h.speed == 0.0 && !h.aloft && h.push == Vec2::ZERO && h.lies == 0.0;
+        // One that is afraid has to be able to run.
+        let calm = still && h.doing == Doing::Goes && h.bolt <= 0.0 && h.fright <= 0.0;
         let stands = calm && vehicle.seats[0].is_none() && m.reins == Reins::default() && h.spin.abs() < 0.01;
         let near = me.is_some_and(|p| p.distance_squared(h.at) < 40.0 * 40.0);
         // Nobody is walled in.
