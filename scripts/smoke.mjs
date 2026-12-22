@@ -4,8 +4,9 @@
 //   node scripts/smoke.mjs [--exe <OpenCityBevy.exe>] [--out <dir>] [--size 1920x1080] [--limit <seconds>] [--play <script>]
 //
 // Then it plays every script of scripts/play/list.txt, up to eight at once: pictures in <dir>/<name>, what happened in <name>.log,
-// one line each at the end and in <dir>/scripts.json. One that fails stops none of the others. Last and alone come the scripts that
-// measure the frame time: over the bay, among an army at five stars and high over the city.
+// one line each at the end and in <dir>/scripts.json. One that fails stops none of the others. As many run as the memory
+// allows, and the youngest makes room when other programs need it. Last and alone come the scripts that measure the frame time: over
+// the bay, among an army at five stars and high over the city.
 // The farm stops a step after 15 minutes. With OPENCITY_SMOKE_PARTS=<n> in a farm job of n steps that each run this file, every
 // step plays what fits and the next one goes on from there; only the last one's exit code tells how all of it went.
 // With --play <script> it plays that script instead (src/play.rs), and play.log beside the pictures holds what happened.
@@ -87,15 +88,20 @@ child.on('close', code => {
   further();
 });
 
-/** Whether one more game fits beside those that run: each takes about 0.7 GB of memory and 1 GB of the graphics card's. */
-function room() {
+// The farm stops the whole job when the PC has less than 3000 MB of memory left. Other programs on it take some too.
+const GUARD = 3000;
+const GAME = 800;
+/** Free megabytes of memory, and of the largest graphics card (Infinity where nobody can say). */
+function free() {
+  let memory = freemem() / 2 ** 20;
+  let card = Infinity;
   try {
-    if (Number(/MemAvailable:\s+(\d+)/.exec(readFileSync('/proc/meminfo', 'utf8'))[1]) < 2.5 * 2 ** 20) return false;
-    const cards = readdirSync('/sys/class/drm').map(card => join('/sys/class/drm', card, 'device')).filter(card => existsSync(join(card, 'mem_info_vram_total')));
-    const bytes = (card, what) => Number(readFileSync(join(card, `mem_info_vram_${what}`), 'utf8'));
-    const free = cards.map(card => bytes(card, 'total') - bytes(card, 'used'));
-    return !free.length || Math.max(...free) > 4 * 2 ** 30;
-  } catch { return freemem() > 2.5 * 2 ** 30; }
+    memory = Number(/MemAvailable:\s+(\d+)/.exec(readFileSync(process.env.OPENCITY_SMOKE_MEMINFO ?? '/proc/meminfo', 'utf8'))[1]) / 1024;
+    const cards = readdirSync('/sys/class/drm').map(name => join('/sys/class/drm', name, 'device')).filter(name => existsSync(join(name, 'mem_info_vram_total')));
+    const bytes = (name, what) => Number(readFileSync(join(name, `mem_info_vram_${what}`), 'utf8'));
+    if (cards.length) card = Math.max(...cards.map(name => bytes(name, 'total') - bytes(name, 'used'))) / 2 ** 20;
+  } catch { /* not Linux, or no such card */ }
+  return { memory, card };
 }
 
 async function further() {
@@ -106,19 +112,39 @@ async function further() {
   // The longest first, or the others would wait for them at the end.
   const waiting = listed.filter(s => !past.scripts[s.name]).sort((a, b) => b.seconds - a.seconds);
   const most = Number(process.env.OPENCITY_SMOKE_SIDE) || 8;
-  const running = new Set();
-  while (waiting.length || running.size) {
-    const next = running.size < most && (running.size === 0 || room()) ? waiting.findIndex(fits) : -1;
-    if (next >= 0) {
-      const [one] = waiting.splice(next, 1);
-      const game = play(one).then(() => running.delete(game));
-      running.add(game);
-    } else if (!running.size) break;
-    // A game takes its memory in the first seconds, so the next one waits for a look at what is left.
-    await Promise.race([...running, new Promise(done => setTimeout(done, 5000))]);
+  /** What runs now, the youngest last: { one, game, from, back }. */
+  const running = [];
+  let [side, returned] = [0, 0];
+  while (waiting.length || running.length) {
+    const { memory, card } = free();
+    // A game takes its memory in the first seconds: those that just began still need room, like the next one.
+    const young = running.filter(r => Date.now() - r.from < 25_000).length;
+    const room = memory > GUARD + 1000 + GAME * (young + 1) && card > 4000;
+    if (memory < GUARD + 500 && running.filter(r => !r.back).length > 1) {
+      const last = running.findLast(r => !r.back);
+      console.log(`smoke: ${last.one.name} makes room (${Math.round(memory)} MB left) and is played again later`);
+      [last.back, returned] = [true, returned + 1];
+      last.game.kill('SIGKILL');
+    } else if (running.length < most) {
+      const next = waiting.findIndex(fits);
+      if (next < 0 && !running.length) break;
+      // With nothing else to wait for one game begins with less, but on the farm never so near the limit that all of it ends.
+      if (next >= 0 && (room || !running.length && (!farm || memory > GUARD + GAME))) {
+        const [one] = waiting.splice(next, 1);
+        const mine = { one, from: Date.now(), back: false };
+        mine.end = play(one, mine).then(() => {
+          running.splice(running.indexOf(mine), 1);
+          if (mine.back) waiting.push(one);
+        });
+        running.push(mine);
+        side = Math.max(side, running.length);
+      }
+    }
+    await Promise.race([...running.map(r => r.end), new Promise(done => setTimeout(done, 3000))]);
   }
+  console.log(`smoke: up to ${side} scripts at once, ${returned} made room`);
   // Alone, and only when no other script is left.
-  if (!waiting.length) for (const one of speed) if (!past.scripts[one.name] && fits(one)) await play(one);
+  if (!waiting.length) for (const one of speed) if (!past.scripts[one.name] && fits(one)) await play(one, {});
   if (!lastPart) {
     console.log(`smoke: part ${past.part} of ${parts}: ${Object.keys(past.scripts).length} scripts played, ${waiting.length} go on in the next step`);
     process.exit(0);
@@ -136,7 +162,7 @@ async function further() {
   process.exit(past.route || (faults.length || bad ? 1 : 0));
 }
 
-function play({ file, seconds: limit, name }) {
+function play({ file, seconds: limit, name }, mine) {
   const [dir, log] = [join(out, name), join(out, `${name}.log`)];
   mkdirSync(dir, { recursive: true });
   const told = openSync(log, 'w');
@@ -145,10 +171,12 @@ function play({ file, seconds: limit, name }) {
     cwd: root, env, windowsHide: true, stdio: ['ignore', told, told],
   });
   const timer = stop(game, limit + 40);
+  mine.game = game;
   return new Promise(done => {
     const end = code => {
-      if (past.scripts[name]) return;
       clearTimeout(timer);
+      if (mine.back) return done();
+      if (past.scripts[name]) return;
       const text = readFileSync(log, 'utf8');
       for (const line of text.split('\n')) if (/^ERROR|^ENGINE FAULT|FAILED|FRAMES|SLOW|COSTS of a frame|^play:|panicked/.test(line)) console.log(`smoke: ${name} ${line.trim()}`);
       for (const [, fault] of text.matchAll(/^ENGINE FAULT (.*)$/gm)) faults.push(`${name}: ${fault.trim()}`);
