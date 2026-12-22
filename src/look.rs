@@ -281,6 +281,44 @@ impl Material2d for Lines {
     }
 }
 
+/// The lines of `assets/sky/lines.wesl` in a picture taken of the scene itself: the phone's camera and photo mode keep that one, and
+/// the shader draws on the window only. Without outlines alpha is 255 everywhere, and nothing changes.
+pub fn draw_lines(dots: &mut [u8], width: usize) {
+    const NOTHING: u8 = 255;
+    let ids: Vec<u8> = dots.chunks_exact(4).map(|d| d[3]).collect();
+    if width == 0 || !ids.len().is_multiple_of(width) || ids.iter().all(|id| *id == NOTHING) {
+        return;
+    }
+    let (last, height) = (width - 1, ids.len() / width);
+    let deep = |id: u8| if id == 0 { 31 } else { i32::from(id & 31) };
+    for (i, dot) in dots.chunks_exact_mut(4).enumerate() {
+        let (x, y, own) = (i % width, i / width, ids[i]);
+        if own == NOTHING || own == 0 {
+            continue;
+        }
+        let id = |x: usize, y: usize| ids[y * width + x];
+        let around = [id((x + 1).min(last), y), id(x, (y + 1).min(height - 1)), id(x.saturating_sub(1), y), id(x, y.saturating_sub(1))];
+        let here = deep(own);
+        let mut line = 0.0f32;
+        for (k, other) in around.into_iter().enumerate().filter(|(_, other)| *other != NOTHING) {
+            let step = deep(other) - here;
+            if step >= 2 {
+                line = 1.0;
+            } else if k < 2 && step.abs() < 2 && other >> 5 != own >> 5 {
+                line = line.max(0.6);
+            }
+        }
+        if line > 0.0 {
+            let far = ((here as f32 - 17.0) / 6.0).clamp(0.0, 1.0);
+            let left = 1.0 - 0.78 * line * (1.0 - far * far * (3.0 - 2.0 * far));
+            for c in &mut dot[..3] {
+                let light = Srgba::gamma_function(f32::from(*c) / 255.0) * left;
+                *c = (Srgba::gamma_function_inverse(light) * 255.0).round() as u8;
+            }
+        }
+    }
+}
+
 /// The way to the sun of the baked shadows, the same at every hour.
 pub fn sun_direction() -> Vec3 {
     Vec3::new(0.52, 0.80, 0.42).normalize()
@@ -992,6 +1030,32 @@ mod tests {
         // Paper has none, and no colour runs over.
         let inks = (0..16 * 32 * 32).map(|i| poster(i as i32 / 1024, i % 32, i / 32 % 32));
         assert!(inks.into_iter().all(|c| c[3] == 1.0 && c.iter().take(3).all(|v| (0.0..=1.0).contains(v))));
+    }
+
+    /// A wall before the sky, a corner between two walls, and everything as the shader has it.
+    #[test]
+    fn a_photo_has_the_lines_of_the_window() {
+        const SKY: u8 = 0;
+        const WALL: u8 = 2 * 32 + 8;
+        const SIDE: u8 = 4 * 32 + 8;
+        const FAR_WALL: u8 = 2 * 32 + 24;
+        let taken = |ids: &[u8]| {
+            let mut dots: Vec<u8> = ids.iter().flat_map(|id| [200, 200, 200, *id]).collect();
+            draw_lines(&mut dots, ids.len());
+            assert!(dots.chunks_exact(4).zip(ids).all(|(d, id)| d[3] == *id && d[0] == d[1] && d[1] == d[2]));
+            dots.chunks_exact(4).map(|d| d[0]).collect::<Vec<_>>()
+        };
+        assert_eq!(taken(&[255, 255, 255, 255]), [200; 4], "without outlines it stays as it is");
+        let edge = taken(&[SKY, WALL, WALL, WALL]);
+        assert!(edge[0] == 200 && (95..105).contains(&edge[1]) && edge[2..] == [200, 200], "{edge:?}");
+        let corner = taken(&[WALL, WALL, SIDE, SIDE]);
+        assert!(corner[0] == 200 && (140..165).contains(&corner[1]) && corner[2..] == [200, 200], "{corner:?}");
+        assert_eq!(taken(&[FAR_WALL, SKY, 255, WALL]), [200; 4], "no line far away, and none because of a lamp");
+
+        let shader = include_str!("../assets/sky/lines.wesl");
+        for same in ["0.78 * line * (1.0 - smoothstep(17.0, 23.0, f32(here)))", "step >= 2", "max(line, 0.6)", "NOTHING: i32 = 255"] {
+            assert!(shader.contains(same), "{same}");
+        }
     }
 
     #[test]
