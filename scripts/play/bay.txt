@@ -45,3 +45,13 @@ roam 15
 gaze harbour_patrol 1
 shot 9-pontoon
 state
+# Back on land: the roadblock shuts both sides of a boulevard.
+place 250 256 0
+roam 120 roadblock
+near roadblock 24
+gaze roadblock 1.5
+shot 10-roadblock
+near roadblock 34
+gaze roadblock 1
+shot 11-roadblock-wide
+state
