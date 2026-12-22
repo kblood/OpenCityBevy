@@ -2425,6 +2425,8 @@ mod tests {
         let mut s = street(15);
         let l = lane(&s, "lane:0,1>0,2:0");
         for (from, wanted) in [(30.0, true), (75.0, false)] {
+            // Nobody is left of the time before.
+            s.step(DT, &[], &[]);
             s.cars.clear();
             let car = s.add(0, l, from - 18.0, 0.5).unwrap();
             s.cars[0].pace = 1.0;
