@@ -372,7 +372,10 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     var glow = 0.0;
     var shine = 0.0;
     let level = level_at(in.world.xz);
-    let deep = level - in.world.y;
+    var deep = level - in.world.y;
+    // Inside a boat it is dry, also where the deck lies lower than the sea around it: at speed the stern sinks in. A boat full of
+    // water has no dry deck.
+    if (deep > 0.0 && (in.code == SKIN || in.code == GLASS) && n.y > -0.1 && inside_boat(in.world.xz)) { deep = 0.0; }
 
     if (in.code == FOAM) {
         if (inside_boat(in.world.xz)) { discard; }

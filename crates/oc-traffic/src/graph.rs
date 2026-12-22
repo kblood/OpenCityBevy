@@ -205,6 +205,8 @@ pub struct Edge {
     pub right: Option<usize>,
     /// How far to the left the nearest lane against us runs, if there is no median between.
     pub oncoming: Option<f32>,
+    /// That lane, however far off, and how far.
+    pub against: Option<(usize, f32)>,
     /// It only leads to a place to turn round.
     pub dead_end: bool,
     /// Gives way at a junction without lights.
@@ -215,6 +217,17 @@ pub struct Edge {
 impl Edge {
     pub fn length(&self) -> f32 {
         self.path.length()
+    }
+    /// Metres of road from the middle of this lane to the kerb on the left and on the right, as the city's streets are built.
+    pub fn kerbs(&self) -> (f32, f32) {
+        match self.class {
+            // The median is on the left, and beside the kerb runs a strip for bicycles.
+            Class::Arterial => (if self.left.is_some() { 4.9 } else { 1.6 }, if self.right.is_some() { 6.4 } else { 3.1 }),
+            // With room for parked cars on both sides; the collector has a turning lane in the middle too.
+            Class::Downtown => (7.4, 4.0),
+            Class::Collector => (10.4, 4.0),
+            Class::Local => (4.5, 1.5),
+        }
     }
 }
 
@@ -316,6 +329,7 @@ impl Graph {
                 left: None,
                 right: None,
                 oncoming: None,
+                against: None,
                 dead_end: false,
                 yields: false,
                 zones: vec![],
@@ -356,6 +370,7 @@ impl Graph {
                 prev: vec![from],
                 left: None,
                 right: None,
+                against: None,
                 ..entry
             });
         }
@@ -399,7 +414,7 @@ impl Graph {
                     continue;
                 }
                 let (at, way) = self.edges[i].path.sample(self.edges[i].length() / 2.0);
-                let (mut left, mut right, mut against) = (None::<(f32, usize)>, None::<(f32, usize)>, None::<f32>);
+                let (mut left, mut right, mut against) = (None::<(f32, usize)>, None::<(f32, usize)>, None::<(usize, f32)>);
                 for &j in lanes.iter().filter(|&&j| j != i) {
                     let (s, _) = self.edges[j].path.project(at);
                     let (there, other) = self.edges[j].path.sample(s);
@@ -409,14 +424,15 @@ impl Graph {
                         if side.abs() < 5.0 && slot.is_none_or(|(d, _)| side.abs() < d) {
                             *slot = Some((side.abs(), j));
                         }
-                    } else if other.dot(way) < -0.9 && side < 0.0 && against.is_none_or(|d| -side < d) {
-                        against = Some(-side);
+                    } else if other.dot(way) < -0.9 && side < 0.0 && against.is_none_or(|(_, d)| -side < d) {
+                        against = Some((j, -side));
                     }
                 }
                 let edge = &mut self.edges[i];
                 edge.left = left.map(|l| l.1);
                 edge.right = right.map(|r| r.1);
-                edge.oncoming = against.filter(|&d| d < 5.0);
+                edge.oncoming = against.map(|a| a.1).filter(|&d| d < 5.0);
+                edge.against = against;
             }
         }
     }

@@ -342,6 +342,25 @@ fn goods_are_heavy_go_into_the_car_and_to_the_buyer() {
 }
 
 #[test]
+fn help_sets_out_elsewhere_when_a_car_stands_where_it_begins() {
+    for l in LAYOUTS.iter().filter(|l| !l.drive.is_empty()) {
+        let all = street::starts(&l.drive);
+        assert!(all.len() >= 3 && all.last().unwrap().0 == l.drive[0], "{}: {all:?}", l.id);
+        assert!(all.iter().all(|s| s.0.distance(*l.drive.last().unwrap()) > 25.0), "{}: {all:?}", l.id);
+    }
+    let (i, l) = site("lock-ups");
+    let mut game = Game::new(l.at + Vec3::new(60.0, 0.0, 60.0));
+    game.app.world_mut().resource_mut::<View>().forward = Vec3::Z;
+    game.app.world_mut().resource_mut::<View>().eye = l.at + Vec3::new(60.0, 2.0, 60.0);
+    game.wait(i);
+    let start = street::starts(&l.drive)[0].0;
+    game.app.world_mut().spawn((Body { at: Vec3::new(start.x, 0.0, start.y), ..Body::default() }, Vehicle::default()));
+    game.send(SetAlarm { hideout: l.id.into(), on: true });
+    game.run(27.0);
+    assert_eq!((game.heard().cars.len(), game.heard().people), (1, 7));
+}
+
+#[test]
 fn an_alarm_brings_one_car_with_three_people_and_no_more() {
     let (i, l) = site("lock-ups");
     // Out of the way of the car, in no guard's sight.
@@ -403,6 +422,12 @@ fn up_and_down_by_lift_and_the_whole_tower_is_one_place() {
     assert!(game.hideout(i).inside && game.heard().sounds.contains(&"door".into()));
     game.hold(Action::Interact, 0.1);
     assert!(game.app.world().get::<Body>(game.me).unwrap().at.distance(lobby) < 0.5);
+    // Who comes to help steps out up there, and the horn in the lobby is heard down here.
+    let who = game.gangs().sites[i].souls[0].entity;
+    game.app.world_mut().resource_mut::<Gangs>().sites[i].squad.as_mut().unwrap().guards[0].steps_out = Some((hall, yaw));
+    game.run(0.1);
+    assert!(game.app.world().get::<Body>(who).unwrap().at.distance(hall) < 1.0);
+    assert!(l.horns.iter().any(|h| h.distance(lobby) < 6.0) && l.horns.iter().any(|h| h.distance(hall) < 12.0));
     // The front of the lobby is for everybody, but only the street ends the visit.
     game.go(l.marks[0].1);
     game.run(3.0);
@@ -429,10 +454,10 @@ fn both_places_of_the_story_take_reservations_things_and_alarms() {
         }
         game.send(SetAlarm { hideout: id.into(), on: true });
         game.run(0.2);
-        assert!(game.hideout(i).mood >= Mood::Searching && game.gangs().sites[i].klaxon.is_some(), "{id}");
+        assert!(game.hideout(i).mood >= Mood::Searching && game.gangs().sites[i].klaxons.len() == l.horns.len(), "{id}");
         game.send(SetAlarm { hideout: id.into(), on: false });
         game.run(0.2);
-        assert!(game.hideout(i).mood == Mood::Calm && game.gangs().sites[i].klaxon.is_none(), "{id}");
+        assert!(game.hideout(i).mood == Mood::Calm && game.gangs().sites[i].klaxons.is_empty(), "{id}");
         game.all_asleep(i);
         for (key, at) in [("ledger", l.heart), ("pen", there)] {
             let thing = game.gangs().sites[i].things.iter().find(|t| t.key == key).unwrap().at;

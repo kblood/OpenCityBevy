@@ -70,6 +70,8 @@ pub struct Plan {
     pub drawn: bool,
     pub aim: bool,
     pub fire: bool,
+    /// Would shoot, but there is no clear way to the suspect.
+    pub blocked: bool,
     /// Better from behind a car.
     pub cover: bool,
     pub grab: bool,
@@ -173,7 +175,7 @@ impl Brain {
         }
         if shoot && plan.aim && !s.clear_shot {
             // Come round whatever is in the way.
-            (plan.close_to, plan.cover) = (Some(0.0), false);
+            (plan.blocked, plan.cover) = (true, false);
         }
         let steady = watched >= REACTION + TELEGRAPH && s.now >= self.next_shot && !self.reloading(s.now);
         if shoot && plan.aim && s.clear_shot && steady {
@@ -193,6 +195,11 @@ impl Brain {
         let spread = (1.0 + 0.16 * distance + 2.0 * speed.min(4.0)) * (1.0 - 0.07 * self.shots as f32).max(0.8);
         (1.0 - spread / 14.0).clamp(0.1, 0.8)
     }
+}
+
+/// How far a shot of this skill goes off in one metre, as combat scatters it.
+pub fn scatter(distance: f32, speed: f32, skill: f32) -> f32 {
+    ((1.0 + 0.16 * distance + 2.0 * speed.min(4.0)).to_radians() * (1.5 - skill)).tan()
 }
 
 /// Cuffing takes this long. The suspect breaks free by filling a bar that drains.

@@ -108,6 +108,7 @@ fn a_life_in_the_joined_city() {
     supply(&mut app);
     guards(&mut app, me);
     reserved(&mut app);
+    bystanders(&mut app, me);
 }
 
 /// One yacht and no car for a mission; the swimmer's hints; the boat of a found key.
@@ -158,6 +159,12 @@ fn reserved(app: &mut App) {
     assert!(marks > 0 && known.len() == places.0.len() + marks);
     let cell = places.find("sunray-motel").unwrap().marks.iter().find(|m| m.0 == "cell").unwrap().1;
     assert!(known.contains(&("sunray-motel/cell".into(), cell)), "{known:?}");
+    // Hideouts build and paint the landing place on the tower, aircraft know it and light it: it must be the same one.
+    let there = places.find("sawgrass-tower").unwrap().marks.iter().find(|m| m.0 == "helipad").unwrap().1;
+    let pad = oc_air::places::PADS.iter().find(|p| p.name == "SAWGRASS TOWER").unwrap();
+    assert!(there.distance(pad.at) < 0.05, "{there} is not {}", pad.at);
+    let roof = app.world().resource::<Town>().solids.ground(Vec2::new(there.x, there.z), 400.0, 0.5);
+    assert!((roof - there.y).abs() < 0.05, "the roof is at {roof}");
     let (by, hideout) = ("a-mission".to_string(), "depot".to_string());
     app.world_mut().write_message(Reserve { by: by.clone(), hideout: hideout.clone(), fresh: false });
     run(app, 0.3);
@@ -325,10 +332,12 @@ fn drivers(app: &mut App, me: Entity) {
     assert!(hands > 0 && ran > 0, "{hands} held up their hands, {ran} ran");
 
     // The player's own car is what knocks them, so somebody is to blame.
-    let world = app.world_mut();
-    let mine = world.query::<(Entity, &Vehicle)>().iter(world).find(|c| c.1.keeper != Keeper::Civilian && c.1.seats[0].is_none());
-    let mine = mine.map(|c| c.0).expect("no car of our own");
-    app.world_mut().get_mut::<Vehicle>(mine).unwrap().keeper = Keeper::Player;
+    // It is made here, out of everybody's way: one that was left in the street may be towed away before the next knock.
+    let above = at(app, me) + Vec3::Y * 40.0;
+    let mine = app.world_mut().spawn_empty().id();
+    let (model, keeper, motion) = ("vireo_coupe".into(), Keeper::Player, Motion::Still);
+    app.world_mut().write_message(MakeCar { entity: mine, owner: "test", model, paint: 0xffffff, keeper, at: above, yaw: 0.0, motion });
+    run(app, 0.2);
     let (mut complained, mut back) = (0, 0);
     for _ in 0..10 {
         if complained > 0 && back > 0 {
@@ -353,6 +362,7 @@ fn drivers(app: &mut App, me: Entity) {
         }
         complained += out as u32;
     }
+    assert_eq!(app.world().get::<Vehicle>(mine).map(|v| v.keeper), Some(Keeper::Player), "our own car is gone");
     assert!(complained > 0 && back > 0, "{complained} complained, {back} drove on");
 }
 
@@ -383,4 +393,91 @@ fn supply(app: &mut App) {
     }
     assert!(quiet > 50, "they still come after {fallen}");
     assert!((4..=16).contains(&fallen), "{fallen} officers");
+}
+
+/// Shots of others than the player: when, from where, and whether a soldier fired.
+#[derive(Resource, Default)]
+struct Shots(Vec<(f64, Vec2, bool)>);
+fn count_shots(
+    mut shots: ResMut<Shots>,
+    clock: Res<Clock>,
+    mut fired: MessageReader<Fired>,
+    people: Query<(&Person, Has<oc_army::wants::Soldier>), Without<Player>>,
+) {
+    for f in fired.read() {
+        if let Ok((person, soldier)) = people.get(f.by)
+            && person.role == Role::Officer
+        {
+            shots.0.push((clock.seconds, Vec2::new(f.from.x, f.from.z), soldier));
+        }
+    }
+}
+
+/// Police and then soldiers shoot at a player who never fires: the street runs, and nobody comes strolling in.
+fn bystanders(app: &mut App, me: Entity) {
+    use oc_people::plugin::People;
+    app.init_resource::<Shots>().add_systems(Last, count_shots);
+    app.world_mut().write_message(oc_hud::wants::NewGame);
+    run(app, 1.0);
+    let street = Vec3::new(250.0, 0.2, 256.0);
+    app.world_mut().write_message(Teleport { who: me, at: street, yaw: 0.0 });
+    // Armed, so they shoot rather than reach for the handcuffs.
+    app.world_mut().write_message(GiveWeapon { who: me, weapon: "pistol".into(), rounds: 30 });
+    run(app, 4.0);
+    let about = |app: &App, reach: f32| {
+        let (here, crowd) = (at(app, me), &app.world().resource::<People>().crowd);
+        crowd.minds.iter().filter(|m| m.at.distance(Vec2::new(here.x, here.z)) < reach).count()
+    };
+    let before = about(app, 45.0);
+    assert!(before >= 4, "only {before} people in the street");
+    app.world_mut().resource_mut::<Shots>().0.clear();
+
+    let full = app.world().get::<Health>(me).unwrap().full;
+    let (mut calm, mut total, mut strolled_in) = (0, 0, Vec::new());
+    let (mut places, mut known) = (Vec::new(), std::collections::HashSet::new());
+    let (mut police, mut army) = (0, 0);
+    for tenth in 0..1500 {
+        if tenth % 30 == 0 {
+            app.world_mut().write_message(oc_police::wants::SetStars { stars: 5 });
+        }
+        if at(app, me).distance(street) > 15.0 {
+            app.world_mut().write_message(Teleport { who: me, at: street, yaw: 0.0 });
+        }
+        // Nothing kills this player.
+        let mut health = app.world_mut().get_mut::<Health>(me).unwrap();
+        (health.now, health.full) = (1e6, 1e6);
+        run(app, 0.1);
+
+        let world = app.world_mut();
+        let now = world.resource::<Clock>().seconds;
+        let everybody: Vec<u64> = world.query_filtered::<Entity, With<Person>>().iter(world).map(|e| e.to_bits()).collect();
+        let (shots, people) = (&world.resource::<Shots>().0, world.resource::<People>());
+        // Whoever is new in the city, not a driver who jumped out, came from outside the places known a moment ago.
+        let new = people.crowd.minds.iter().filter(|m| tenth > 0 && !known.contains(&m.id));
+        strolled_in.extend(new.filter(|m| places.iter().any(|p: &oc_people::trouble::Place| p.at.distance(m.at) < p.radius)).map(|m| m.at));
+        known.extend(everybody);
+        places = people.crowd.trouble.places.clone();
+        if tenth % 5 == 0 {
+            let lately: Vec<Vec2> = shots.iter().rev().take_while(|s| now - s.0 < 4.0).filter(|s| now - s.0 > 1.0).map(|s| s.1).collect();
+            for m in people.crowd.minds.iter().filter(|m| lately.iter().any(|s| s.distance(m.at) < 30.0)) {
+                total += 1;
+                calm += m.doing.at_ease() as u32;
+            }
+        }
+        (police, army) = shots.iter().fold((0, 0), |n, s| if s.2 { (n.0, n.1 + 1) } else { (n.0 + 1, n.1) });
+        let since = shots.iter().find(|s| s.2).map_or(0.0, |s| now - s.0);
+        if police >= 20 && army >= 10 && since > 8.0 {
+            break;
+        }
+    }
+    assert!(police >= 20 && army >= 10, "{police} shots by the police, {army} by soldiers");
+    assert!(calm * 20 <= total, "{calm} of {total} stroll or chat beside the guns");
+    assert!(strolled_in.is_empty(), "came into the fight: {strolled_in:?}");
+    let left = about(app, 45.0);
+    assert!(left * 2 <= before, "{before} people before, {left} in the fight");
+
+    let mut health = app.world_mut().get_mut::<Health>(me).unwrap();
+    (health.now, health.full) = (full, full);
+    app.world_mut().write_message(oc_police::wants::ClearStars);
+    run(app, 0.1);
 }

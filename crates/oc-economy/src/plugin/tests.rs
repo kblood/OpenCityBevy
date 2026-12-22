@@ -2,7 +2,8 @@
 
 use super::*;
 use crate::{
-    dealer,
+    craft, dealer,
+    estate::{BUSINESSES, End, HOMES, ROOF, TOWER},
     garage::{GARAGES, Place, TOW_SPOT},
     save::SaveFile,
     tests::Folder,
@@ -170,6 +171,20 @@ impl Game {
     }
     fn place(&self) -> &Place {
         &self.res::<Garaged>().fleet.cars[0].place
+    }
+    fn clock(&mut self, day: u32, hour: f32) {
+        let mut c = self.res_mut::<Clock>();
+        (c.day, c.hour) = (day, hour);
+        self.run(0.1);
+    }
+    fn end(&mut self, end: End) {
+        self.res_mut::<wants::StoryEnd>().0 = end;
+    }
+    /// Boats and aircraft of this model: where they are and who keeps them.
+    fn craft(&mut self, model: &str) -> Vec<(Entity, Vec3, Keeper)> {
+        let all = |q: Query<(Entity, &Body, &Vehicle)>| q.iter().map(|(e, b, v)| (e, v.model.clone(), b.at, v.keeper)).collect::<Vec<_>>();
+        let all = self.app.world_mut().run_system_once(all).unwrap();
+        all.into_iter().filter(|c| c.1 == model).map(|c| (c.0, c.2, c.3)).collect()
     }
     fn heard(&self, text: &str) -> bool {
         self.res::<Heard>().notices.iter().any(|n| n.contains(text))
@@ -392,4 +407,137 @@ fn cars_stand_at_the_kerb_and_complain_when_broken_into() {
     g.walk_to(Vec2::new(5000.0, 0.0));
     g.run(1.0);
     assert!(list(&mut g).is_empty());
+}
+
+#[test]
+fn a_shop_of_his_own_pays_every_day_and_is_robbed_when_he_is_away() {
+    use Action::*;
+    let mut g = Game::new("shop", counter_of("barber"));
+    assert_eq!(g.res::<Prompt>().text, "E  Barber · business for sale, $900");
+    g.res_mut::<Wallet>().cash = 1000;
+    g.press(&[Interact, Accept, Accept]);
+    assert!(g.heard("YOURS · Barber"));
+    assert_eq!((g.cash(), g.res::<Menu>().rows[0].greyed), (100, true), "nothing to collect yet");
+    g.clock(3, 12.0);
+    assert!(g.heard("Your takings are waiting · $300"));
+    g.press(&[Accept, Accept, Accept, Accept]);
+    assert_eq!(g.cash(), 400, "once");
+    g.press(&[Back, Back]);
+
+    // Twice somebody comes while he is far away. The first time he goes there, the second time he does not.
+    let shop = &BUSINESSES[0];
+    let days: Vec<(u32, f32)> = (10..200).filter_map(|day| Some((day, shop.raid_hour(day)?))).collect();
+    let till = |g: &Game| g.res::<Holdings>().0.tills["barber"];
+    for (n, (day, hour)) in [days[0], *days.iter().find(|d| d.0 > days[0].0 + 1).unwrap()].into_iter().enumerate() {
+        g.walk_to(Vec2::new(-200.0, 0.0));
+        g.clock(day - 1, 0.0);
+        g.res_mut::<Holdings>().0.tills.insert("barber".into(), 1000);
+        g.clock(day, hour - 0.1);
+        assert!(!g.res::<Blips>().0.contains_key("economy/raid"));
+        g.clock(day, hour + 0.1);
+        assert!(g.heard("Barber is being robbed") && g.res::<Blips>().0.contains_key("economy/raid"));
+        if n == 0 {
+            g.walk_to(counter_of("barber"));
+            assert!(g.heard("They ran") && till(&g) == 1000);
+        } else {
+            g.res_mut::<Clock>().dt = 5.0;
+            g.run(2.0);
+            assert!(g.heard("Barber was robbed") && till(&g) <= 500, "{}", till(&g));
+        }
+        assert!(!g.res::<Blips>().0.contains_key("economy/raid"));
+    }
+}
+
+#[test]
+fn a_home_is_a_bed_a_save_and_a_garage() {
+    use Action::*;
+    let (home, garage) = (&HOMES[1], crate::garage::find("wren-flat").unwrap());
+    let mut g = Game::new("home", home.door);
+    assert!(g.res::<Prompt>().text.contains("Wren Flat · for sale, $4,500"), "{:?}", g.res::<Prompt>());
+    g.press(&[Interact, Accept, Accept]);
+    assert!(g.res::<Holdings>().0.homes.is_empty(), "too dear");
+    g.res_mut::<Wallet>().cash = 5000;
+    g.press(&[Accept, Accept]);
+    g.run(0.3);
+    assert!(g.cash() == 500 && g.heard("YOURS · Wren Flat"));
+    g.press(&[Accept]);
+    assert_eq!((g.app.world().get::<Health>(g.me).unwrap().now, g.res::<Menu>().title.as_str()), (100.0, "Save game"));
+    g.press(&[Accept, Accept]);
+    g.run(0.3);
+    assert!(g.heard("Game saved · Slot 1") && g.res::<Pressed>().focus == Focus::Game);
+    // His garage takes a stolen car, which has no papers for that. Somebody else's stays shut.
+    let car = g.stranger("skarv_gt", Vec2::ZERO);
+    g.drive(car, garage.point(0.0, 3.0));
+    g.run(0.5);
+    assert!(g.heard("Stored · Wren Flat Garage") && g.res::<Garaged>().fleet.cars[0].stolen);
+    let other = g.stranger("mote_hatch", Vec2::ZERO);
+    g.drive(other, crate::garage::find("alder").unwrap().point(0.0, 3.0));
+    assert_eq!(g.res::<Garaged>().fleet.cars.len(), 1);
+    // A new game has nothing, the save has the flat.
+    g.res_mut::<SaveParts>().0.clear();
+    g.app.world_mut().write_message(Restored);
+    g.run(0.2);
+    assert!(g.res::<Holdings>().0.homes.is_empty());
+    g.app.world_mut().write_message(wants::SaveSlot { slot: 1, load: true });
+    g.run(0.3);
+    assert!(g.res::<Holdings>().0.homes.contains("wren-flat"));
+}
+
+#[test]
+fn life_goes_on_after_both_endings() {
+    use Action::*;
+    let mut g = Game::new("end", counter_of("diner-1"));
+    g.end(End::Burnt);
+    g.run(0.1);
+    g.press(&[Interact, Accept, Accept]);
+    assert_eq!((g.cash(), g.app.world().get::<Health>(g.me).unwrap().now), (350, 74.0), "on the house");
+    g.press(&[Back, Back]);
+    g.walk_to(counter_of("bank-1"));
+    assert!(g.res::<Prompt>().text.contains("Closed for lunch"), "{:?}", g.res::<Prompt>());
+    let door = HOMES.iter().find(|h| h.id == TOWER).unwrap().door;
+    g.walk_to(door);
+    assert_eq!(g.res::<Prompt>().text, "", "the tower is not his");
+
+    g.end(End::Signed);
+    g.clock(3, 12.0);
+    g.press(&[Interact, Accept]);
+    assert_eq!(g.cash(), 350 + crate::estate::RENT);
+    g.run(2.5);
+    let [(_, at, Keeper::Player)] = g.craft("kestrel_heli")[..] else { panic!("his helicopter") };
+    g.press(&[Down, Down, Accept]);
+    g.run(0.3);
+    let here = g.app.world().get::<Body>(g.me).unwrap().at;
+    assert!(here.distance(ROOF.0) < 0.1 && here.distance(at) < 12.0, "{here}");
+    assert!(g.res::<Prompt>().text.contains("LIFT"));
+    g.press(&[Interact, Accept]);
+    g.run(0.3);
+    assert!(flat(g.app.world().get::<Body>(g.me).unwrap().at).distance(door) < 0.1);
+    // Food costs money again, and nobody says a word.
+    g.walk_to(counter_of("diner-1"));
+    g.press(&[Interact]);
+    assert_eq!(g.res::<Menu>().rows[0].right, "$10");
+}
+
+#[test]
+fn the_broker_brings_boats_and_aircraft() {
+    use Action::*;
+    let mut g = Game::new("broker", counter_of("broker"));
+    g.res_mut::<Wallet>().cash = 10_000;
+    g.press(&[Interact, Accept, Accept]);
+    g.run(0.2);
+    let [(_, at, Keeper::Player)] = g.craft("gannet_jetski")[..] else { panic!("one boat") };
+    assert!(g.cash() == 9_100 && flat(at).distance(craft::BERTHS[0].place(0.61)) < 0.1);
+    g.press(&[Down; 7]);
+    g.press(&[Accept, Accept, Accept]);
+    assert_eq!(g.cash(), 4_300, "one is enough");
+    g.run(2.5);
+    let model = "drift_ultralight";
+    let stand = craft::stands(&g.res::<Holdings>().0, End::Open)[0];
+    let [(plane, at, Keeper::Player)] = g.craft(model)[..] else { panic!("one aircraft") };
+    assert_eq!(at, stand.at);
+    // Left somewhere far away it is back on its place.
+    g.app.world_mut().get_mut::<Body>(plane).unwrap().at = Vec3::new(0.0, 0.0, 300.0);
+    g.run(2.5);
+    let [(other, at, _)] = g.craft(model)[..] else { panic!("still one") };
+    assert!(other != plane && at == stand.at);
 }

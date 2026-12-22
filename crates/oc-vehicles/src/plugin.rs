@@ -9,7 +9,10 @@ use crate::{
     facts,
     wants::{AddBreakable, Blast, ChangeSolids, HitCar, Hurry, Shove, TrafficMinds},
 };
-use bevy::{ecs::system::SystemParam, prelude::*};
+use bevy::{
+    ecs::{message::MessageId, system::SystemParam},
+    prelude::*,
+};
 use oc_contract::*;
 
 /// Our name in [`Owner`] and [`Release`]: wrecks, broken-down cars and those their driver left. They go once nobody looks.
@@ -26,6 +29,7 @@ impl Plugin for VehiclesPlugin {
             .add_message::<Shove>()
             .add_message::<HitCar>()
             .add_message::<Blast>()
+            .add_message::<CarBlast>()
             .add_message::<Hurry>();
         app.add_systems(
             Update,
@@ -57,6 +61,13 @@ impl Plugin for VehiclesPlugin {
                 .run_if(resource_exists::<Town>),
         );
     }
+}
+
+/// Goes with the [`Blast`] of a car that burnt out: how many others it may still set alight.
+#[derive(Message, Clone, Copy)]
+struct CarBlast {
+    blast: MessageId<Blast>,
+    sparks: u8,
 }
 
 /// What the plugin remembers about one vehicle.

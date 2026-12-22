@@ -113,7 +113,7 @@ fn blocks(
         }
         let entity = *built.entry(key).or_insert_with(|| commands.spawn((Transform::IDENTITY, Visibility::Hidden)).id());
         let patch = Patch { centre: Vec2::new(middle.x, middle.z), detail: false, gone: false };
-        commands.entity(entity).insert((dress(&stage, &mut meshes, out.finish()), MeshTag::new(0), patch));
+        commands.entity(entity).try_insert((dress(&stage, &mut meshes, out.finish()), MeshTag::new(0), patch));
     }
 }
 

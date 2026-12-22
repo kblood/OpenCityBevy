@@ -6,6 +6,7 @@ use crate::{
     contract_messages,
     core::{Built, CORE, Fleet, Moves},
     doors::Entering,
+    faults,
     game::{Game, Loader},
     player::{HEIGHT, RADIUS},
     sim::Knocked,
@@ -13,9 +14,11 @@ use crate::{
 };
 use bevy::{prelude::*, time::TimeUpdateStrategy};
 use oc_contract::*;
+use oc_traffic::plugin::Traffic;
+use oc_vehicles::wants::{Blast, HitCar};
 use serde_json::{Value, json};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     path::PathBuf,
     time::{Duration, Instant},
 };
@@ -40,6 +43,30 @@ struct Tally {
     stars: u8,
     next_look: f64,
     ended: bool,
+    /// Milliseconds of traffic, one per frame.
+    traffic: Vec<f32>,
+    /// What has hit each vehicle so far.
+    hurts: HashMap<Entity, Hurts>,
+    /// Vehicles that burnt out, and by what.
+    wrecks: Vec<Value>,
+}
+
+/// What a vehicle has been through, to tell why it is a wreck.
+#[derive(Default)]
+struct Hurts {
+    /// Whose it was when it was first hit.
+    owner: &'static str,
+    shots: u32,
+    blasts: u32,
+    crashes: u32,
+    /// The hardest crash: how hard, into whom, and when.
+    worst: (f32, &'static str, f64),
+    told: bool,
+}
+impl Hurts {
+    fn of(owner: &'static str) -> Hurts {
+        Hurts { owner, ..default() }
+    }
 }
 
 impl Tally {
@@ -53,6 +80,38 @@ fn count<M: Message>(mut news: MessageReader<M>, mut tally: ResMut<Tally>) {
     if n > 0 {
         let name = std::any::type_name::<M>();
         *tally.messages.entry(name.rsplit("::").next().unwrap_or(name)).or_default() += n;
+    }
+}
+
+/// Keeps a record of what hurts the vehicles.
+fn count_hurts(
+    mut tally: ResMut<Tally>,
+    clock: Res<Clock>,
+    mut crashes: MessageReader<Crash>,
+    mut shots: MessageReader<HitCar>,
+    mut blasts: MessageReader<Blast>,
+    cars: Query<(Entity, &Body, &Owner), With<Vehicle>>,
+) {
+    let owner = |e: Entity| cars.get(e).map_or("something gone", |c| c.2.0);
+    let hurts = &mut tally.hurts;
+    for c in crashes.read() {
+        for (me, other) in [(Some(c.car), c.other), (c.other, Some(c.car))] {
+            let Some(me) = me else { continue };
+            let h = hurts.entry(me).or_insert_with(|| Hurts::of(owner(me)));
+            h.crashes += 1;
+            if c.speed > h.worst.0 {
+                h.worst = (c.speed, other.map_or("a wall", owner), clock.seconds);
+            }
+        }
+    }
+    for h in shots.read() {
+        hurts.entry(h.car).or_insert_with(|| Hurts::of(owner(h.car))).shots += 1;
+    }
+    for b in blasts.read() {
+        // Not the car that blew up itself.
+        for (car, _, owner) in cars.iter().filter(|c| (1.5..12.0).contains(&c.1.at.distance(b.at))) {
+            hurts.entry(car).or_insert_with(|| Hurts::of(owner.0)).blasts += 1;
+        }
     }
 }
 
@@ -85,7 +144,7 @@ fn watch(
     loader: Option<Res<Loader>>,
     game: Option<Res<Game>>,
     fleet: Option<Res<Fleet>>,
-    (wanted, wallet, town, bot): (Res<Wanted>, Res<Wallet>, Option<Res<Town>>, Option<Res<Bot>>),
+    (wanted, wallet, town, bot, traffic): (Res<Wanted>, Res<Wallet>, Option<Res<Town>>, Option<Res<Bot>>, Option<Res<Traffic>>),
     people: Query<People>,
     cars: Query<(Entity, &Body, &Vehicle, &Motion, &Owner, &Built)>,
     vehicles: Query<&Vehicle>,
@@ -106,6 +165,7 @@ fn watch(
     tally.played.get_or_insert_with(Instant::now);
     tally.frames += 1;
     tally.core.push(moves.took.as_secs_f32() * 1000.0);
+    tally.traffic.push(traffic.map_or(0.0, |t| t.took.as_secs_f32() * 1000.0));
     tally.stars = tally.stars.max(wanted.stars);
     if clock.seconds >= tally.next_look {
         tally.next_look = clock.seconds + 0.5;
@@ -153,6 +213,17 @@ fn watch(
                     tally.problem("a seat holds nobody", || format!("{entity} seat {seat}"));
                 }
             }
+            if vehicle.shape <= 0.0 {
+                let tally = &mut *tally;
+                let h = tally.hurts.entry(entity).or_insert_with(|| Hurts::of(owner.0));
+                if !std::mem::replace(&mut h.told, true) {
+                    tally.wrecks.push(json!({
+                        "car": vehicle.model, "of": h.owner, "seconds": clock.seconds.round(), "at": [body.at.x.round(), body.at.z.round()],
+                        "shots": h.shots, "blastsNear": h.blasts, "crashes": h.crashes,
+                        "worstCrash": { "speed": round(h.worst.0), "into": h.worst.1, "seconds": h.worst.2.round() },
+                    }));
+                }
+            }
             let model = &fleet.models[built.model];
             let half = model.half() - 0.25;
             let ahead = Vec2::new(body.yaw.sin(), body.yaw.cos());
@@ -192,11 +263,15 @@ fn watch(
 fn finish(tally: &mut Tally, clock: &Clock, end: Value, exit: &mut MessageWriter<AppExit>) {
     tally.ended = true;
     let errors = smoke::errors();
-    let mut core = std::mem::take(&mut tally.core);
-    core.sort_by(f32::total_cmp);
-    let at = |q: f32| core.get((core.len().saturating_sub(1) as f32 * q) as usize).copied().map(round);
+    let spread = |mut took: Vec<f32>| {
+        took.sort_by(f32::total_cmp);
+        let at = |q: f32| took.get((took.len().saturating_sub(1) as f32 * q) as usize).copied().map(round);
+        json!({ "average": round(took.iter().sum::<f32>() / took.len().max(1) as f32), "p95": at(0.95), "max": at(1.0) })
+    };
+    let (core, traffic) = (spread(std::mem::take(&mut tally.core)), spread(std::mem::take(&mut tally.traffic)));
     let real = tally.played.map_or(0.0, |p| p.elapsed().as_secs_f32());
-    let pass = errors.is_empty() && tally.problems.is_empty();
+    let faults = faults::report();
+    let pass = errors.is_empty() && faults.is_empty() && tally.problems.is_empty();
     let problems: Vec<Value> =
         tally.problems.iter().map(|(what, (times, example))| json!({ "what": what, "times": times, "example": example })).collect();
     let report = json!({
@@ -208,14 +283,17 @@ fn finish(tally: &mut Tally, clock: &Clock, end: Value, exit: &mut MessageWriter
         "realSeconds": round(real),
         "frames": tally.frames,
         "timesRealTime": round(clock.seconds as f32 / real.max(1e-3)),
-        "coreMs": { "average": round(core.iter().sum::<f32>() / core.len().max(1) as f32), "p95": at(0.95), "max": at(1.0) },
+        "coreMs": core,
+        "trafficMs": traffic,
         "messages": tally.messages,
         "crimes": tally.crimes,
         "mostStars": tally.stars,
         "most": tally.peak,
+        "wrecks": tally.wrecks,
         "end": end,
         "problems": problems,
         "errors": errors,
+        "engineFaults": faults,
     });
     if let Some(path) = &tally.out
         && let Err(e) = std::fs::write(path, format!("{report:#}\n"))
@@ -262,11 +340,14 @@ impl Plugin for HeadlessPlugin {
                 stars: 0,
                 next_look: 0.0,
                 ended: false,
+                traffic: Vec::new(),
+                hurts: HashMap::new(),
+                wrecks: Vec::new(),
             });
         macro_rules! counters {
             ($($m:ident),*) => {{ $(app.add_systems(PostUpdate, count::<$m>);)* }};
         }
         contract_messages!(counters);
-        app.add_systems(PostUpdate, count_crimes).add_systems(Last, watch);
+        app.add_systems(PostUpdate, (count_crimes, count_hurts)).add_systems(Last, watch);
     }
 }

@@ -71,8 +71,13 @@ const CORDON: f32 = 14.0;
 
 /// Where soldiers fight the police stay out: the place to wait instead of `to`, on the side where `at` is. `fronts` are circles.
 pub fn hold_back(fronts: &[(Vec2, f32)], at: Vec2, to: Vec2) -> Option<Vec2> {
+    hold_further(fronts, at, to, 0.0)
+}
+
+/// The same, `more` metres further out.
+pub fn hold_further(fronts: &[(Vec2, f32)], at: Vec2, to: Vec2, more: f32) -> Option<Vec2> {
     let (middle, radius) = fronts.iter().find(|(c, r)| c.distance(to) < *r)?;
-    Some(*middle + (at - *middle).normalize_or(Vec2::Y) * (radius + CORDON))
+    Some(*middle + (at - *middle).normalize_or(Vec2::Y) * (radius + CORDON + more))
 }
 
 /// Whether the camera could see something appear at `p`.

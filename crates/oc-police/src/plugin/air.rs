@@ -200,7 +200,8 @@ fn crew(p: &mut Police, pilot: &mut Pilot, me: Entity, mark: &Mark, stars: u8, o
         out.air(format!("Suspect in sight, {}{}.", manner(mark), heading.unwrap_or_default()));
         pilot.next_hail = pilot.next_hail.max(now + 3.0);
     } else if pilot.had && !pilot.eye.knows {
-        out.air("Lost sight of the suspect. Searching the streets.");
+        let place = if super::boats::at_sea(mark.at) { "bay" } else { "streets" };
+        out.air(format!("Lost sight of the suspect. Searching the {place}."));
         pilot.next_report = now + 1.0;
     }
     pilot.had = pilot.eye.knows;

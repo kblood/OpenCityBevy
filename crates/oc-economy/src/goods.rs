@@ -101,7 +101,7 @@ pub fn sold_at(kind: Kind) -> &'static [Goods] {
         Kind::Guns => GUNS,
         Kind::Pawn => PAWN,
         Kind::Clothes => CLOTHES,
-        Kind::Barber | Kind::Bank | Kind::Electronics | Kind::Dealer | Kind::TowLot => &[],
+        Kind::Barber | Kind::Bank | Kind::Electronics | Kind::Dealer | Kind::TowLot | Kind::Broker => &[],
     }
 }
 
@@ -126,12 +126,17 @@ pub fn refusal(gives: Gives, buyer: &Buyer) -> Option<&'static str> {
     }
 }
 
-pub fn rows(kind: Kind, buyer: &Buyer) -> Vec<Row> {
+/// `free` when it is on the house.
+pub fn rows(kind: Kind, buyer: &Buyer, free: bool) -> Vec<Row> {
     let note = |gives| match gives {
         Gives::Health(h) => format!("+{h} health"),
         Gives::Vest => "Full armour".into(),
         Gives::Weapon(_, n) if n > 0 => format!("With {n} rounds"),
         _ => String::new(),
     };
-    sold_at(kind).iter().map(|g| Row::new(g.id, g.name, g.price).note(note(g.gives)).refused(refusal(g.gives, buyer))).collect()
+    let row = |g: &Goods| {
+        let (price, house) = if free { (0, "On the house · ") } else { (g.price, "") };
+        Row::new(g.id, g.name, price).note(format!("{house}{}", note(g.gives))).refused(refusal(g.gives, buyer))
+    };
+    sold_at(kind).iter().map(row).collect()
 }

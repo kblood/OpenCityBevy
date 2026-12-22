@@ -307,3 +307,80 @@ fn a_police_boat_has_its_engine_its_siren_and_its_officers_pistols() {
         assert!(!heard.contains(name), "{name} in {heard:?}");
     }
 }
+
+#[test]
+fn a_musician_plays_their_pieces_and_stops_when_they_stop() {
+    let mut game = Game::new();
+    game.player();
+    // Ten times faster than life.
+    game.0.world_mut().resource_mut::<Clock>().dt = 0.2;
+    let musician = game.person(Vec3::Z * 6.0);
+    game.0.world_mut().entity_mut(musician).insert(Pastime::Guitar);
+    let piece = |heard: &HashSet<&str>| heard.iter().filter(|n| n.starts_with("guitar")).count();
+    assert_eq!(piece(&game.hear(100)), 1);
+    // Hands up: the guitar is gone at once.
+    game.0.world_mut().entity_mut(musician).insert(Act::HandsUp);
+    game.hear(1);
+    assert_eq!(piece(&game.hear(5)), 0);
+    game.0.world_mut().entity_mut(musician).insert(Act::Move);
+    // A whole piece without anybody who listens, only a passer-by who looks the other way.
+    game.person(Vec3::Z * 8.0);
+    let heard = game.hear(180);
+    assert!(piece(&heard) == 1 && !heard.contains("clapping") && !heard.contains("coins"), "{heard:?}");
+    // Two listeners, who look towards -z.
+    for x in [-0.5, 0.5] {
+        let listener = game.person(Vec3::new(x, 0.0, 9.0));
+        game.0.world_mut().get_mut::<Body>(listener).unwrap().yaw = std::f32::consts::PI;
+    }
+    let (mut heard, mut claps) = (HashSet::new(), 0);
+    for _ in 0..250 {
+        heard.extend(game.hear(1));
+        claps = claps.max(game.0.world().resource::<Studio>().stage.count("clapping"));
+    }
+    assert!(claps == 2 && heard.contains("coins") && piece(&heard) == 2, "{claps} {heard:?}");
+    game.0.world_mut().entity_mut(musician).remove::<Pastime>();
+    game.hear(1);
+    assert_eq!(piece(&game.hear(50)), 0);
+}
+
+#[test]
+fn rooms_tanks_finds_and_umbrellas_are_heard() {
+    let mut game = Game::new();
+    let me = game.player();
+    let tones = |heard: &HashSet<&'static str>| heard.iter().copied().filter(|n| n.starts_with("room_")).collect::<Vec<_>>();
+    assert_eq!(tones(&game.hear(50)), Vec::<&str>::new());
+    let room = |kind: &str, z: f32| Inside { kind: Room::of(kind), low: Vec3::new(-4.0, 0.1, z - 4.0), high: Vec3::new(4.0, 3.5, z + 4.0) };
+    // The nearest room is not always the one the player is in.
+    game.0.insert_resource(room("Diner", 20.0));
+    assert_eq!(tones(&game.hear(50)), Vec::<&str>::new());
+    for (kind, tone) in
+        [("Diner", "room_diner"), ("Bank", "room_bank"), ("Barber", "room_barber"), ("Garage", "room_garage"), ("Pawn", "room_shop")]
+    {
+        game.0.insert_resource(room(kind, 0.0));
+        game.hear(30);
+        assert_eq!(tones(&game.hear(50)), [tone]);
+    }
+    assert!((0.7..0.9).contains(&game.0.world().resource::<Studio>().ear.shelter));
+    game.0.insert_resource(Inside::default());
+    game.hear(150);
+    assert_eq!(tones(&game.hear(5)), Vec::<&str>::new());
+
+    // Rain on the umbrella of somebody who stands beside.
+    let other = game.person(Vec3::X * 2.0);
+    game.0.world_mut().entity_mut(other).insert(Pastime::Umbrella { colour: 1 });
+    assert!(!game.hear(20).contains("patter"));
+    game.0.world_mut().resource_mut::<Weather>().rain = 0.8;
+    assert!(game.hear(20).contains("patter"));
+
+    // Under water with held breath, then with the tank.
+    let pay = || Pay { amount: 240, why: "a watch".into() };
+    game.tell(pay());
+    assert!(game.hear(2).contains("cash"));
+    game.0.world_mut().get_mut::<Body>(me).unwrap().at = Vec3::new(700.0, -6.0, 0.0);
+    game.hear(80);
+    assert!(!game.hear(20).contains("breath_tank"));
+    game.0.insert_resource(Tank(true));
+    game.tell(pay());
+    let heard = game.hear(20);
+    assert!(heard.contains("breath_tank") && heard.contains("treasure") && !heard.contains("cash"), "{heard:?}");
+}

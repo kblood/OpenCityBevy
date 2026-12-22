@@ -29,6 +29,8 @@ const CALL: (f64, f64) = (5.0, 7.0);
 pub const ASLEEP: f64 = 240.0;
 /// They follow this far out of the fence.
 const LEASH: f32 = 14.0;
+/// So long the lift takes from floor to floor.
+const LIFT: f64 = 5.0;
 /// Ways worked out at most in one go.
 const PATHS: u32 = 2;
 
@@ -89,6 +91,16 @@ pub enum Mind {
     },
 }
 
+/// Whether somebody at `other` could catch what is shot from one place at another; further off it spreads.
+fn in_line(from: Vec3, to: Vec3, other: Vec3) -> bool {
+    let (way, d) = (flat(to - from), flat(other - from));
+    let far = way.length();
+    let along = d.dot(way / far.max(0.01));
+    let beside = d.perp_dot(way / far.max(0.01)).abs();
+    let height = from.y + (to.y - from.y) * along / far.max(0.01);
+    along > 0.3 && along < far - 0.3 && beside < 0.5 + 0.03 * along && (other.y - height).abs() < 1.6
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Down {
     pub dead: bool,
@@ -123,6 +135,10 @@ pub struct Guard {
     stuck: f32,
     dodge: f32,
     was: Vec3,
+    /// At the door of a lift since then.
+    lift: Option<f64>,
+    /// The lift is up: he steps out there, looking that way. The caller sets him there and takes this away.
+    pub steps_out: Option<(Vec3, f32)>,
 }
 impl Guard {
     pub fn new(post: Option<usize>, gun: bool, boss: bool, at: Vec3, yaw: f32) -> Guard {
@@ -146,6 +162,8 @@ impl Guard {
             stuck: 0.0,
             dodge: 0.0,
             was: at,
+            lift: None,
+            steps_out: None,
         }
     }
     pub fn up(&self) -> bool {
@@ -210,6 +228,8 @@ pub struct Squad {
     said_at: f64,
     dice: Dice,
     paths: u32,
+    /// Who thinks first this time.
+    first: usize,
 }
 
 impl Squad {
@@ -228,6 +248,7 @@ impl Squad {
             said_at: f64::NEG_INFINITY,
             dice: Dice(seed),
             paths: 0,
+            first: 0,
         }
     }
 
@@ -328,6 +349,7 @@ impl Squad {
             let found = g.down.is_some_and(|d| d.found);
             g.down = Some(Down { dead, until: now + ASLEEP, found });
             (g.order, g.notice, g.sees) = (Order::default(), 0.0, false);
+            (g.lift, g.steps_out) = (None, None);
             g.set(Mind::Routine);
         }
     }
@@ -392,8 +414,11 @@ impl Squad {
         self.look(s, news);
         self.find_bodies(s, news);
         self.agree(s, news);
-        for i in 0..self.guards.len() {
-            if self.guards[i].up() {
+        // In turns, so that nobody waits for a way for ever because others always ask before him.
+        self.first += 1;
+        for k in 0..self.guards.len() {
+            let i = (self.first + k) % self.guards.len();
+            if self.guards[i].up() && self.guards[i].steps_out.is_none() {
                 self.act(i, s, news);
             }
         }
@@ -583,21 +608,55 @@ impl Squad {
 
     // ---- one ---------------------------------------------------------------------------------------------------------------
 
-    /// Walk there. True when there, or as near as one gets.
+    /// Get there. True when there, or as near as one gets. Those from outside take the lift, the others mind their own floor.
     fn go(&mut self, i: usize, s: &Scene, to: Vec3, speed: f32) -> bool {
+        let g = &self.guards[i];
+        let ride = if g.post.is_none() { s.nav.lift(s.layout, g.at, to) } else { None };
+        let Some((door, out, yaw)) = ride else {
+            self.guards[i].lift = None;
+            return self.walk(i, s, to, speed);
+        };
+        // Three do not fit in front of the door, so near is there.
+        if flat(door - g.at).length() > 1.5 && !self.walk(i, s, door, speed) {
+            return false;
+        }
+        let g = &mut self.guards[i];
+        let since = *g.lift.get_or_insert(s.now);
+        g.order = Order { face: Some(yaw_to(g.at, door)), ..Order::default() };
+        if s.now - since > LIFT {
+            // Side by side.
+            let side = (i % 3) as f32 - 1.0;
+            g.steps_out = Some((out + Vec3::new(yaw.cos(), 0.0, -yaw.sin()) * side * 0.8, yaw));
+            (g.lift, g.goal) = (None, None);
+        }
+        false
+    }
+
+    /// Walk there. True when there, or as near as one gets.
+    fn walk(&mut self, i: usize, s: &Scene, to: Vec3, speed: f32) -> bool {
         let g = &mut self.guards[i];
         let gap = to - g.at;
         if flat(gap).length() < 0.4 && gap.y.abs() < 1.0 {
             (g.goal, g.stuck) = (None, 0.0);
             return true;
         }
-        if g.goal.is_none_or(|old| old.distance(to) > 1.2) {
-            if self.paths == 0 {
-                return false;
-            }
+        let anew = g.goal.is_none_or(|old| old.distance(to) > 1.2);
+        if anew && s.nav.apart(g.at, to) {
+            // As near as he gets. That costs no search, and leaves the ways to those who have one.
+            return true;
+        }
+        // Until it is his turn he keeps to the old way.
+        let waits = anew && self.paths == 0;
+        if waits && g.goal.is_none() {
+            return false;
+        }
+        if anew && !waits {
             self.paths -= 1;
-            let path = match s.nav.path(s.world, g.at, to, false) {
+            let knee = Vec3::Y * 0.5;
+            let path = match s.nav.path(s.world, g.at, to, false).or_else(|| s.nav.outside(s.world, g.at, to)) {
                 Some(path) => path,
+                // He is in the street himself.
+                None if s.nav.nearest(g.at, 2.0).is_none() && clear(s.world, g.at + knee, to + knee) => vec![g.at, to],
                 // From the street, where the grid does not go: straight to the first way in.
                 None if s.layout.away(g.at) > 4.0 => vec![g.at, s.layout.ways[0].1, s.layout.guards[0].stops[0].at],
                 None => return true,
@@ -610,7 +669,7 @@ impl Squad {
                 Some(p) => break *p,
                 None => {
                     g.goal = None;
-                    return true;
+                    return !waits;
                 }
             }
         };
@@ -626,7 +685,7 @@ impl Squad {
             g.dodge -= s.dt;
             way = (way * 0.3 + way.perp()).normalize_or_zero();
         }
-        g.order = Order { way, speed, face: None, pose: Pose::Move, attack: None };
+        g.order = Order { way, speed, ..Order::default() };
         false
     }
 
@@ -671,7 +730,9 @@ impl Squad {
             Mind::Fight => self.fight(i, s),
             Mind::Search { spot, there } => {
                 let Some(goal) = spot else {
-                    let spot = self.somewhere(at, s);
+                    // Help from outside goes up to where the prey was.
+                    let other = self.last_known.filter(|p| self.guards[i].post.is_none() && s.nav.lift(s.layout, at, *p).is_some());
+                    let spot = other.or_else(|| self.somewhere(at, s));
                     self.guards[i].mind = Mind::Search { spot: Some(spot.unwrap_or(at)), there: None };
                     return;
                 };
@@ -806,6 +867,14 @@ impl Squad {
         let may_follow = s.layout.holds(prey.at, LEASH);
         if gun {
             let (mut way, mut speed) = (Vec2::ZERO, 0.0);
+            let friend = self.guards.iter().enumerate().find(|(j, o)| *j != i && o.up() && in_line(at, prey.at, o.at)).map(|f| f.1.at);
+            if let Some(friend) = friend {
+                // One of his own is before the barrel: he steps out from behind him first.
+                let across = flat(prey.at - at).normalize_or_zero().perp();
+                let side = if flat(friend - at).dot(across) > 0.0 { -1.0 } else { 1.0 };
+                self.guards[i].order = Order { way: across * side, speed: 1.6, face, pose: Pose::Aim, attack: None };
+                return;
+            }
             if far > 13.0 && may_follow {
                 self.go(i, s, prey.at, HURRY);
                 (way, speed) = (self.guards[i].order.way, self.guards[i].order.speed);

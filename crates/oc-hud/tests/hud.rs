@@ -8,7 +8,7 @@ use oc_city::export::{Bounds, BoxRow, City, Rect, Tile};
 use oc_hud::{
     bindings::{Bindings, CAR, Capture, Caught, Chord, Controls, DOINGS, Did, FOOT, MENU, SIDES, Side},
     canvas::{Area, BLUE, Canvas, letter, width, wrap},
-    city_map::{CityMap, District, NORTH},
+    city_map::{Chart, CityMap, District, Flat, Ground, NORTH, PAD_INK, Patch},
     feed::Feed,
     gps::{Gps, Roads},
     pages::{Desk, Do, Look, MapShown, MapView, Nav, Page, Pages, Row, SaveSlot, Sheet, draw_down, draw_loading, map_places},
@@ -20,9 +20,9 @@ use std::{path::Path, time::Instant};
 
 const SIZES: [(i32, i32); 3] = [(320, 180), (480, 270), (640, 360)];
 
-/// Six blocks by six, 80 m each, with houses and four kinds of streets.
-fn small_city() -> CityMap {
-    let mut tile = Tile {
+/// 480 m of open ground.
+fn bare() -> Tile {
+    Tile {
         key: "0,0".into(),
         bounds: Bounds { min_x: -240.0, min_z: -240.0, max_x: 240.0, max_z: 240.0 },
         roads: Vec::new(),
@@ -35,7 +35,12 @@ fn small_city() -> CityMap {
         props: Vec::new(),
         lamps: Vec::new(),
         signal_poles: Vec::new(),
-    };
+    }
+}
+
+/// Six blocks by six, 80 m each, with houses and four kinds of streets.
+fn small_city() -> CityMap {
+    let mut tile = bare();
     for i in -3..3i32 {
         let at = i as f32 * 80.0;
         let half = [7.0, 4.0, 5.0][i.unsigned_abs() as usize % 3];
@@ -51,7 +56,7 @@ fn small_city() -> CityMap {
             }
         }
     }
-    let mut map = CityMap::of(&City { tiles: vec![tile], parking: Vec::new(), spawn: [0.0; 3], spawn_yaw: 0.0 });
+    let mut map = CityMap::of(&City { tiles: vec![tile], parking: Vec::new(), spawn: [0.0; 3], spawn_yaw: 0.0 }, &Chart::default());
     map.districts =
         vec![District { id: "downtown".into(), polygon: vec![[-240.0, -240.0], [240.0, -240.0], [240.0, 240.0], [-240.0, 240.0]] }];
     map
@@ -429,6 +434,82 @@ fn the_big_map_zooms_at_the_mouse_and_keeps_a_marker() {
     assert!((map.scale - map_places(w, h).0.h as f32 / 480.0).abs() < 1e-4, "the whole city fits");
 }
 
+#[test]
+fn the_map_goes_on_past_the_city() {
+    let v = Vec2::new;
+    let chart = Chart {
+        patches: vec![
+            Patch::new(Ground::Water, v(300.0, -900.0), v(900.0, 900.0)),
+            Patch::new(Ground::Country, v(-900.0, -900.0), v(300.0, 900.0)),
+            Patch::new(Ground::Paved, v(-400.0, -20.0), v(-300.0, 20.0)),
+            Patch::oval(Ground::Water, v(0.0, 60.0), v(40.0, 20.0)),
+            Patch::new(Ground::Pad, v(310.0, 0.0), v(320.0, 10.0)),
+        ],
+        ..Default::default()
+    };
+    let map = CityMap::of(&City { tiles: vec![bare()], parking: Vec::new(), spawn: [0.0; 3], spawn_yaw: 0.0 }, &chart);
+    // Near and from far away.
+    for scale in [1.0, 0.0625] {
+        let ink = |x: f32, z: f32| {
+            let mut c = Canvas::new(3, 3);
+            let view = Flat { centre: v(x, z), mid: (1.5, 1.5), scale, up: NORTH };
+            map.draw(&mut c, Area::new(0, 0, 3, 3), &view, |_, _| true);
+            c.dots[16..20].to_vec()
+        };
+        let (sea, land) = (ink(5000.0, 3000.0), ink(-5000.0, -3000.0));
+        assert_ne!(sea, land);
+        assert_eq!((ink(700.0, 0.0), ink(-600.0, 0.0)), (sea.clone(), land.clone()), "at {scale}");
+        for own in [ink(-350.0, 0.0), ink(315.0, 5.0)] {
+            assert!(own != sea && own != land, "at {scale}");
+        }
+        assert_eq!(ink(-150.0, -150.0), land, "open ground in the city's tiles looks like the country, at {scale}");
+        if scale == 1.0 {
+            assert_eq!((ink(0.0, 60.0), ink(37.0, 76.0)), (sea, land), "the lake is round and lies on the land");
+        }
+    }
+    let mut view = MapView { centre: v(9999.0, 0.0), scale: 1.0 };
+    view.settle(&map, 480, 270);
+    assert_eq!(view.centre.x, 900.0, "one can look out over the sea");
+}
+
+#[test]
+fn names_on_the_big_map_keep_clear() {
+    let v = Vec2::new;
+    let mut city = small_city();
+    city.pads = vec![v(-60.0, 20.0)];
+    city.names = vec![("Depot", v(0.0, 0.0)), ("Harbour", v(4.0, 6.0)), ("Far away", v(5000.0, 0.0))];
+    for (w, h) in SIZES {
+        let map = MapShown {
+            view: MapView { centre: Vec2::ZERO, scale: 0.5 },
+            player: Vec2::ZERO,
+            face: NORTH,
+            marks: [-24.0, 0.0, 24.0].map(|x| Mark { at: v(x, 30.0), icon: Icon::Shop, far: false }).to_vec(),
+            route: Vec::new(),
+            route_ink: BLUE,
+            search: None,
+            status: String::new(),
+            hint: String::new(),
+        };
+        let names = map.names(&city, w, h);
+        assert_eq!(names.iter().map(|n| n.0).collect::<Vec<_>>(), ["Depot", "Harbour", "Downtown"], "{w}x{h}");
+        let (x, y) = MapView::middle(w, h);
+        let icons = [(0, 0), (-12, 15), (0, 15), (12, 15), (-30, 10)].map(|(dx, dy)| Area::new(x + dx - 3, y + dy - 3, 7, 7));
+        for (i, (name, place)) in names.iter().enumerate() {
+            assert!(!icons.iter().chain(names[..i].iter().map(|n| &n.1)).any(|o| place.meets(o)), "{w}x{h}: {name} at {place:?}");
+            assert!((place.x + place.w / 2 - x).abs() < 60 && (place.y - y).abs() < 50, "{w}x{h}: {name} is far off at {place:?}");
+        }
+        // The list beside the map tells of helipads if there are any.
+        let listed = |map: &MapShown, city: &CityMap| {
+            let mut c = Canvas::new(w as usize, h as usize);
+            map.draw(&mut c, city);
+            let side = map_places(w, h).1;
+            let dot = |i: usize| (i as i32 % w, i as i32 / w);
+            c.dots.chunks_exact(4).enumerate().filter(|(i, d)| **d == PAD_INK && side.holds(dot(*i).0, dot(*i).1)).count()
+        };
+        assert!(listed(&map, &city) > 20 && listed(&map, &small_city()) == 0, "{w}x{h}");
+    }
+}
+
 // ---- what waits its turn ------------------------------------------------------------------------------------------------
 
 #[test]
@@ -554,7 +635,7 @@ fn every_screen_is_drawn_quickly_enough() {
     let (city, roads, at, goal) = if export.join("layout.json").exists() {
         let data = City::read(&export).unwrap();
         let t = Instant::now();
-        let mut map = CityMap::of(&data);
+        let mut map = CityMap::of(&data, &Chart::default());
         map.read_districts(&export);
         note("map of the real city".into(), t, 1);
         let t = Instant::now();

@@ -427,6 +427,44 @@ fn blast_at(away: Vec3) -> Set {
     })
 }
 
+/// The musician plays a whole piece four metres away; two people listen.
+fn concert(piece: u64) -> Set {
+    set(move |game| {
+        let (me, musician) = (game.put(PAVEMENT), game.person(PAVEMENT + Vec3::new(-3.0, 0.0, 2.6)));
+        game.look(Vec3::NEG_X);
+        game.0.world_mut().entity_mut(musician).insert((Pastime::Guitar, Person { role: Role::Civilian, seed: piece }));
+        for z in [0.6, -0.4] {
+            let listener = game.person(PAVEMENT + Vec3::new(-2.0, 0.0, z));
+            let way = Vec3::new(-1.0, 0.0, 2.6 - z);
+            game.0.world_mut().get_mut::<Body>(listener).unwrap().yaw = way.x.atan2(way.z);
+        }
+        let _ = me;
+        Box::new(|_, _| {})
+    })
+}
+
+/// In from the street, where a car goes by every four seconds, and out again.
+fn shop(kind: &'static str, rain: f32) -> Set {
+    let around = air("downtown", PAVEMENT, 14.0, sky(rain, 3.0), false);
+    set(move |game| {
+        let mut play = around(game);
+        let me = game.0.world_mut().query_filtered::<Entity, With<Player>>().single(game.0.world()).unwrap();
+        game.0.insert_resource(Inside { kind: Room::of(kind), low: Vec3::new(10.2, 0.1, -5.0), high: Vec3::new(19.8, 3.6, 5.0) });
+        let cars = [0, 1].map(|_| game.car("linden_saloon", Vec3::ZERO));
+        cars.iter().for_each(|car| game.vehicle(*car).keeper = Keeper::Civilian);
+        Box::new(move |game, now| {
+            play(game, now);
+            let x = 7.0 + 7.0 * ((now.t - 3.0) / 2.5).clamp(0.0, 1.0) - 7.0 * ((now.t - 14.0) / 2.5).clamp(0.0, 1.0);
+            let walks = (3.0..5.5).contains(&now.t) || (14.0..16.5).contains(&now.t);
+            game.body(me, Vec3::new(x, 0.18, 0.0), if walks { Vec3::X * 2.8 } else { Vec3::ZERO });
+            for (i, car) in cars.iter().enumerate() {
+                let z = ((now.t + 8.0 + 4.0 * i as f32) * 14.0).rem_euclid(112.0) - 56.0;
+                game.body(*car, Vec3::new(2.0, 0.0, z), Vec3::Z * 14.0);
+            }
+        })
+    })
+}
+
 fn takes() -> Vec<Take> {
     let mut all = vec![];
     let mut add = |group, id, title, note, before, seconds, set| all.push(Take { id, group, title, note, before, seconds, set });
@@ -1204,6 +1242,58 @@ fn takes() -> Vec<Take> {
                     game.pedals(car, 0.45, false);
                     game.body(car, Vec3::new(2.0, 0.0, 150.0 - 22.0 * now.t), Vec3::NEG_Z * 22.0);
                 }
+            })
+        })
+    });
+    let g = "Nyt: gademusik, butikker og dyk";
+    add(g, "guitar-1", "Gademusikant: rolig morgen", "Hele stykket, fire meter fra dig, og to der lytter", 0.0, 40.0, concert(0));
+    add(g, "guitar-2", "Gademusikant: langsom vals", "Hele stykket, fire meter fra dig, og to der lytter", 0.0, 36.0, concert(1));
+    add(g, "guitar-3", "Gademusikant: aftenlys", "Hele stykket, fire meter fra dig, og to der lytter", 0.0, 38.0, concert(2));
+    add(g, "guitar-forbi", "Du går forbi en gademusikant", "Fra 40 meter væk, forbi, og videre, i byens støj", 8.0, 30.0, {
+        let around = air("downtown", PAVEMENT, 14.0, sky(0.0, 3.0), false);
+        set(move |game| {
+            let mut play = around(game);
+            let me = game.0.world_mut().query_filtered::<Entity, With<Player>>().single(game.0.world()).unwrap();
+            let musician = game.person(PAVEMENT + Vec3::X * 1.5);
+            game.0.world_mut().entity_mut(musician).insert(Pastime::Guitar);
+            Box::new(move |game, now| {
+                play(game, now);
+                game.body(me, PAVEMENT + Vec3::Z * (40.0 - 2.6 * now.t), Vec3::NEG_Z * 2.6);
+            })
+        })
+    });
+    for (id, title, kind) in [
+        ("rum-diner", "Ind på en diner og ud igen", "Diner"),
+        ("rum-bank", "Ind i banken og ud igen", "Bank"),
+        ("rum-frisoer", "Ind til frisøren og ud igen", "Barber"),
+        ("rum-garage", "Ind i garagen og ud igen", "Garage"),
+        ("rum-butik", "Ind i en butik og ud igen", "Market"),
+    ] {
+        add(g, id, title, "Der kører biler forbi udenfor hele tiden", 8.0, 19.0, shop(kind, 0.0));
+    }
+    add(g, "rum-regn", "Ind i en butik i kraftig regn", "", 8.0, 19.0, shop("Market", 1.0));
+    add(g, "dyk-flaske", "Du dykker med flaske og finder noget", "Ned, vejrtrækning og bobler, et fund, op igen", 1.0, 20.0, {
+        set(|game| {
+            let me = game.put(BAY);
+            game.0.insert_resource(Tank(true));
+            Box::new(move |game, now| {
+                let y = if (1.0..18.0).contains(&now.t) { -4.0 } else { -1.46 };
+                game.body(me, BAY + Vec3::new(0.0, y, now.t), Vec3::Z);
+                if now.at(12.0) {
+                    game.tell(Pay { amount: 240, why: "a find".into() });
+                }
+            })
+        })
+    });
+    add(g, "paraply", "En med paraply går forbi i regnen", "Kraftig regn, halvanden meter fra dig", 8.0, 8.0, {
+        let around = air("downtown", PAVEMENT, 15.0, sky(1.0, 3.0), false);
+        set(move |game| {
+            let mut play = around(game);
+            let other = game.person(PAVEMENT);
+            game.0.world_mut().entity_mut(other).insert(Pastime::Umbrella { colour: 0 });
+            Box::new(move |game, now| {
+                play(game, now);
+                game.body(other, PAVEMENT + Vec3::new(-1.5, 0.0, 1.4 * (4.0 - now.t)), Vec3::NEG_Z * 1.4);
             })
         })
     });

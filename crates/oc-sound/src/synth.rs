@@ -704,3 +704,153 @@ pub fn talk(text: &str, station: u32) -> Vec<f32> {
     }
     wave
 }
+
+// ---- rooms, street life and divers --------------------------------------------------------------------------------------
+
+/// Makes the loudest moment `peak`.
+fn lift(mut wave: Vec<f32>, peak: f32) -> Vec<f32> {
+    let now = wave.iter().fold(1e-6f32, |p, x| p.max(x.abs()));
+    wave.iter_mut().for_each(|x| *x *= peak / now);
+    wave
+}
+
+/// A room's tone lasts this long before it comes again.
+const ROOM: f32 = 12.0;
+
+/// A grill that sizzles now and then, a refrigerator, a few cups.
+pub fn room_diner() -> Vec<f32> {
+    let mut fat = band(141, 0.7, 0.25);
+    let cups = [(1.3, 2350.0), (1.42, 2790.0), (4.9, 3120.0), (8.2, 2510.0), (8.31, 2940.0), (10.4, 2230.0)];
+    let wave = around(ROOM, band(140, 0.08, 0.006), move |t, n| {
+        let cooler = buzz(60.0, t, &[0.2, 0.5, 0.15, 0.25]) * 0.05 * (0.9 + 0.1 * sine(0.25, t));
+        let grill = fat() * 0.1 * envelope(t - 3.0, 6.5, 1.0, 4.0).powi(2);
+        let cup: f32 = cups.iter().map(|(at, hz)| ring(*hz, t - at, 20.0) + 0.4 * ring(hz * 1.51, t - at, 35.0)).sum();
+        n * 0.5 + cooler + grill + cup * 0.05
+    });
+    lift(wave, 0.5)
+}
+
+/// Air from a vent, and a clock on the wall.
+pub fn room_bank() -> Vec<f32> {
+    let wave = around(ROOM, band(142, 0.1, 0.008), |t, n| {
+        let local = t.fract();
+        let tick = ring(if (t as i32) % 2 == 0 { 1900.0 } else { 1640.0 }, local, 170.0) + 0.6 * ring(620.0, local, 120.0);
+        n * 0.7 + tick * (local * 900.0).min(1.0) * 0.12
+    });
+    lift(wave, 0.5)
+}
+
+/// Clippers for a while, then a pair of scissors.
+pub fn room_barber() -> Vec<f32> {
+    let mut blades = band(144, 0.85, 0.4);
+    let snips = [7.6, 7.95, 8.32, 8.6, 9.4, 9.72, 10.1];
+    let wave = around(ROOM, band(143, 0.09, 0.008), move |t, n| {
+        let hand = envelope(t - 1.0, 4.8, 0.15, 0.2) * (0.75 + 0.25 * sine(0.75, t));
+        let clippers = buzz(120.0, t, &[0.5, 0.45, 0.4, 0.3, 0.25, 0.2, 0.12]) * hand * 0.07;
+        let edge = blades();
+        let snip: f32 =
+            snips.iter().filter(|at| t >= **at).map(|at| (-(t - at) * 70.0).exp() + 0.7 * (-(t - at - 0.07).abs() * 90.0).exp()).sum();
+        n * 0.6 + clippers + edge * snip * 0.22
+    });
+    lift(wave, 0.5)
+}
+
+/// A tube of light that hums, a tap that drips, iron that ticks as it cools.
+pub fn room_garage() -> Vec<f32> {
+    let wave = around(ROOM, band(145, 0.04, 0.004), |t, n| {
+        let tube = buzz(120.0, t, &[0.3, 0.5, 0.2, 0.35, 0.1, 0.22, 0.05, 0.12]) * 0.06;
+        let drops = bubbles(t, &[(2.1, 1150.0), (6.4, 1080.0), (10.7, 1210.0)]) * 0.12;
+        let iron = ring(1480.0, t - 4.3, 45.0) + 0.7 * ring(1390.0, t - 8.9, 45.0) + 0.5 * ring(2610.0, t - 8.9, 70.0);
+        n * 0.7 + tube + drops + iron * 0.06
+    });
+    lift(wave, 0.5)
+}
+
+/// Coolers along the wall.
+pub fn room_shop() -> Vec<f32> {
+    let wave = around(ROOM, band(146, 0.12, 0.01), |t, n| {
+        // Two compressors that are never quite together.
+        let coolers = buzz(60.0, t, &[0.2, 0.6, 0.2, 0.35, 0.1, 0.15]) + 0.6 * buzz(59.5, t, &[0.1, 0.5, 0.1, 0.3]);
+        n * 0.5 + coolers * 0.07
+    });
+    lift(wave, 0.5)
+}
+
+/// One person claps a few times, not in time with anybody.
+pub fn clapping() -> Vec<f32> {
+    let mut palms = band(147, 0.42, 0.14);
+    let claps = [0.0, 0.27, 0.52, 0.8, 1.05, 1.36, 1.7];
+    make(2.0, |t| {
+        let palm = palms();
+        let one = |(i, at): (usize, &f32)| {
+            let local = t - at;
+            let loud = 1.0 - 0.09 * i as f32;
+            // The hollow of the hands under the smack.
+            if local < 0.0 {
+                0.0
+            } else {
+                loud * (palm * 1.6 * (-local * 75.0).exp() + ring(920.0, local, 110.0) * 0.18) * (local * 1500.0).min(1.0)
+            }
+        };
+        claps.iter().enumerate().map(one).sum::<f32>() * envelope(t, 2.0, 0.001, 0.1)
+    })
+}
+
+/// Three coins into the lining of a guitar case.
+pub fn coins() -> Vec<f32> {
+    let mut felt = band(148, 0.1, 0.01);
+    let coins = [(0.0, 4150.0, 1.0), (0.09, 4720.0, 0.7), (0.24, 3880.0, 0.8), (0.29, 4720.0, 0.4)];
+    make(0.7, |t| {
+        let soft = felt();
+        let one = |&(at, hz, loud): &(f32, f32, f32)| {
+            let local: f32 = t - at;
+            let metal = ring(hz, local, 26.0) + 0.7 * ring(hz * 1.43, local, 34.0) + 0.4 * ring(hz * 2.09, local, 48.0);
+            if local < 0.0 { 0.0 } else { loud * (metal * 0.2 + soft * 1.2 * (-local * 60.0).exp()) * (local * 2000.0).min(1.0) }
+        };
+        coins.iter().map(one).sum::<f32>() * envelope(t, 0.7, 0.001, 0.1)
+    })
+}
+
+/// Rain on the taut cloth of an umbrella.
+pub fn patter() -> Vec<f32> {
+    let mut dice = Chance(149);
+    let (mut drop, mut cloth, mut slow) = (0.0f32, 0.0, 0.0);
+    let drops = move || {
+        if dice.unit() < 55.0 / R {
+            drop = 0.3 + 0.7 * dice.unit();
+        }
+        drop *= 0.992;
+        cloth += (dice.noise() * (drop + 0.03) - cloth) * 0.2;
+        slow += (cloth - slow) * 0.05;
+        cloth - slow
+    };
+    lift(around(4.0, drops, |_, n| n), 0.6)
+}
+
+/// Breath through a diver's valve: in with a hiss, a rest, out as a stream of bubbles past the ears.
+pub fn breath_tank() -> Vec<f32> {
+    let (mut valve, mut dice) = (band(151, 0.5, 0.16), Chance(150));
+    // About fifteen bubbles a second, larger ones first.
+    let list: Vec<(f32, f32)> =
+        (0..28).map(|i| (2.15 + 0.066 * i as f32 + 0.04 * dice.unit(), 170.0 + 5.0 * i as f32 + 190.0 * dice.unit())).collect();
+    let wave = around(4.8, band(152, 0.14, 0.02), move |t, n| {
+        let (draw, out) = (envelope(t - 0.12, 1.45, 0.25, 0.3), envelope(t - 2.1, 1.95, 0.12, 0.9));
+        let flutter = 0.55 + 0.45 * sine(17.5, t) * sine(5.0, t);
+        valve() * draw * (0.9 + 0.1 * sine(30.0, t))
+            + ring(480.0, t - 1.6, 90.0) * 0.12
+            + n * 1.1 * out * flutter
+            + bubbles(t, &list) * 0.22
+    });
+    lift(wave, 0.7)
+}
+
+/// Something small lifted off the sea floor: a dull clink, two soft notes, the bubbles after it.
+pub fn treasure() -> Vec<f32> {
+    let mut sand = band(153, 0.12, 0.02);
+    make(1.1, |t| {
+        let notes = ring(587.0, t - 0.05, 7.0) + 0.8 * ring(880.0, t - 0.19, 6.0) + 0.25 * ring(1760.0, t - 0.19, 12.0);
+        let clink = ring(1310.0, t, 40.0) * (t * 800.0).min(1.0) * 0.12;
+        let up = bubbles(t, &[(0.3, 330.0), (0.38, 420.0), (0.49, 380.0), (0.63, 510.0)]) * 0.14;
+        (notes * 0.26 + clink + up + sand() * 0.8 * (-t * 14.0).exp()) * envelope(t, 1.1, 0.004, 0.2)
+    })
+}
