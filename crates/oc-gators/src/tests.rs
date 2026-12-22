@@ -412,6 +412,7 @@ fn only_a_plain_alligator_in_the_season_dies() {
         let hit = shoot(den, true).1;
         // Even if somebody opened a season for crocodiles.
         assert!(!hit.dead && hit.defence == (den == 10), "den {den}");
+        assert_eq!(hit.name == "alligator", den == 10, "the hunt takes den {den} for {}", hit.name);
     }
     let (mut s, hit) = shoot(5, true);
     assert!(hit.dead && !hit.defence);
@@ -427,6 +428,22 @@ fn only_a_plain_alligator_in_the_season_dies() {
     s.day += 3;
     s.run(2.0);
     assert!(s.pack.get(hit.id).is_some());
+}
+
+#[test]
+fn a_wounded_one_may_be_finished_after_the_season_until_it_has_healed() {
+    // In the body, where a long one needs three.
+    let shoot = |s: &mut Scene, open: bool| {
+        let at = s.den(5).beast.at;
+        s.pack.shot(at + Vec3::Y * 9.0, at, |_| open, s.day, &mut Told::default()).expect("missed").dead
+    };
+    let mut s = Scene::with(5, false);
+    assert!(!shoot(&mut s, true) && !shoot(&mut s, false) && shoot(&mut s, false));
+    let mut s = Scene::with(5, false);
+    assert!(!shoot(&mut s, true));
+    s.pack.get_mut(FIRST + 5).unwrap().heals = 0.05;
+    s.run(0.2);
+    assert!(s.den(5).wounds == 0 && (0..4).all(|_| !shoot(&mut s, false)), "it dies out of season");
 }
 
 #[test]

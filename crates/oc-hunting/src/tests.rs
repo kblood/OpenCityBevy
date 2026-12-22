@@ -137,7 +137,7 @@ fn the_law_knows_game_limits_and_what_is_protected() {
     assert_eq!(law.judge("deer", false, 1.5, 5.0), Verdict::Known, "one fine for one mistake");
     law.dawn(2);
     assert_eq!(law.left(0), GAME[0].limit);
-    for (i, kind) in ["panther", "otter", "bear", "pony", "crocodile", "pet", "fox"].into_iter().enumerate() {
+    for (i, kind) in ["panther", "otter", "bear", "pony", "crocodile", "mother alligator", "fox"].into_iter().enumerate() {
         let mut law = Law { until: 9.0, ..Law::default() };
         assert_eq!(law.judge(kind, false, 2.0, 100.0 * i as f64), Verdict::Protected { licensed: true }, "{kind}");
         assert!(law.licensed(2.1), "nobody has reported the {kind} yet");

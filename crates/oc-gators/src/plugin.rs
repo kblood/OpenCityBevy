@@ -257,7 +257,7 @@ fn think(
         if let Some(hit) = g.pack.shot(f.from, f.to, |kind| season.is_open(kind), world.clock.day, &mut g.told)
             && !hit.defence
         {
-            let q = Quarry { kind: hit.kind.name(), id: hit.id, size: hit.length, at: hit.at, by: Some(f.by), state: Bag::Hit };
+            let q = Quarry { kind: hit.name, id: hit.id, size: hit.length, at: hit.at, by: Some(f.by), state: Bag::Hit };
             quarry.write(q);
             if hit.dead {
                 if let Some(g) = g.pack.get_mut(hit.id).filter(|_| near.me.single().is_ok_and(|m| m.0 == f.by)) {
