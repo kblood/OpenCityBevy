@@ -208,6 +208,7 @@ pub(crate) fn seize(car: &mut (Mut<Built>, Mut<Vehicle>, Mut<Pedals>, Mut<Motion
 /// Answers [`GetIn`].
 pub(crate) fn answer_get_in(
     mut asked: MessageReader<GetIn>,
+    crafts: Query<(), With<OffRoad>>,
     mut commands: Commands,
     fleet: Res<Fleet>,
     centre: Res<Centre>,
@@ -218,7 +219,12 @@ pub(crate) fn answer_get_in(
     mut told: MessageWriter<GotIn>,
 ) {
     let mut busy: Vec<Entity> = Vec::new();
-    for g in asked.read() {
+    let asked: Vec<GetIn> = asked.read().copied().collect();
+    for g in &asked {
+        // One key for the car and for the boat or the aircraft beside it: those take people aboard at once, and are the ones offered.
+        if asked.iter().any(|o| o.who == g.who && crafts.contains(o.car)) {
+            continue;
+        }
         let Ok((body, knocked, whose, player)) = people.get(g.who) else { continue };
         let Ok((_, car, built, mut vehicle, pedals, motion, owner)) = cars.get_mut(g.car) else { continue };
         if g.seat >= 4 || vehicle.shape <= 0.0 || knocked.limp || busy.contains(&g.who) || vehicle.seats.contains(&Some(g.who)) {
@@ -253,8 +259,9 @@ pub(crate) fn answer_get_in(
         let unseen = g.seat == 0 && inside.is_none() && guided && *whose != *owner;
         let seed = inside.and_then(|e| seeds.get(e).ok()).map_or(g.car.index_u32() ^ vehicle.paint, |p| p.seed);
         let driver = unseen || inside.is_some_and(|e| !dead.contains(e));
-        // Beside the driver one only rides along.
-        if player && g.seat == 0 || g.force {
+        // Beside the driver one only rides along. And nobody takes a car away from themselves: an officer who gets back in
+        // drives on for the police.
+        if player && g.seat == 0 || g.force && *whose != *owner {
             seize(&mut (built, vehicle, pedals, motion, owner));
         }
         busy.push(g.who);
@@ -278,7 +285,7 @@ pub(crate) fn step_entering(
     (town, footing): (Res<Town>, Option<Res<Footing>>),
     fleet: Res<Fleet>,
     clock: Res<Clock>,
-    pressed: Res<Pressed>,
+    (pressed, police): (Res<Pressed>, Option<Res<oc_police::wants::PlayerHeld>>),
     mut entering: Query<(Entity, &mut Entering, Has<Player>, Has<Dead>)>,
     mut people: Query<Doorway>,
     dead: Query<(), With<Dead>>,
@@ -311,7 +318,8 @@ pub(crate) fn step_entering(
         let Ok((mut body, mut walk, mut act, _, mut knocked, _)) = people.get_mut(who) else { continue };
         e.t += clock.dt;
         let seat = e.seat as usize;
-        if is_dead || knocked.limp || vehicle.shape <= 0.0 || car.velocity.length() > HOLD + 1.0 || e.t > 5.0 {
+        let caught = player && police.as_ref().is_some_and(|p| p.by.is_some() || p.hands_up);
+        if is_dead || caught || knocked.limp || vehicle.shape <= 0.0 || car.velocity.length() > HOLD + 1.0 || e.t > 5.0 {
             stop(&mut commands, &mut people);
             continue;
         }
@@ -408,6 +416,7 @@ pub(crate) fn step_entering(
                 if seat == 0 {
                     *pedals = Pedals::default();
                     built.coasting = false;
+                    vehicle.horn = false;
                 }
                 commands.entity(who).try_insert(Seated { car: e.car, seat: e.seat }).try_remove::<Entering>();
                 got_in.write(GotIn { who, car: e.car, seat: e.seat, pulled_out: e.pulled });
@@ -436,21 +445,29 @@ pub(crate) fn hand_over(
 
 /// Somebody who gave up on the way in must not keep the seat.
 pub(crate) fn free_seats(
-    mut cars: Query<&mut Vehicle>,
-    known: Query<(Has<Seated>, Has<Entering>), With<Person>>,
+    mut cars: Query<(Entity, &mut Vehicle, Option<&mut Pedals>)>,
+    known: Query<(Option<&Seated>, Has<Entering>), With<Person>>,
     seated: Query<(Entity, &Seated)>,
     mut commands: Commands,
 ) {
-    for mut vehicle in &mut cars {
+    for (car, mut vehicle, mut pedals) in &mut cars {
         for seat in 0..4 {
-            if vehicle.seats[seat].is_some_and(|who| known.get(who).is_ok_and(|(sits, enters)| !sits && !enters) || known.get(who).is_err())
-            {
+            // Two of them may have taken somebody aboard at the same moment; they sit in one.
+            let here = |who| known.get(who).is_ok_and(|(sits, enters)| enters || sits.is_some_and(|s| s.car == car));
+            if vehicle.seats[seat].is_some_and(|who| !here(who)) {
                 vehicle.seats[seat] = None;
+                if seat == 0 {
+                    // Sent elsewhere or gone, with a foot on the gas perhaps: the car does not drive on without them.
+                    vehicle.horn = false;
+                    if let Some(pedals) = &mut pedals {
+                        **pedals = Pedals { handbrake: true, ..default() };
+                    }
+                }
             }
         }
     }
     for (who, sits) in &seated {
-        if !cars.get(sits.car).is_ok_and(|v| v.seats[sits.seat as usize & 3] == Some(who)) {
+        if !cars.get(sits.car).is_ok_and(|v| v.1.seats[sits.seat as usize & 3] == Some(who)) {
             commands.entity(who).try_remove::<Seated>().try_insert(Act::Move);
         }
     }
@@ -503,13 +520,14 @@ pub(crate) fn answer_get_out(
         };
         let Some((feet, side)) = spot else {
             if player {
-                notice.write(Notice { text: "NO ROOM TO GET OUT".into(), big: false });
+                notice.write(Notice { text: "NO ROOM TO GET OUT".into(), big: false, answer: false });
             }
             return *waited < 6.0 && !player;
         };
         vehicle.seats[sits.seat as usize & 3] = None;
         if sits.seat == 0 {
             *pedals = Pedals::default();
+            vehicle.horn = false;
             built.coasting = dive;
             motion.set_if_neq(Motion::Free);
         }

@@ -1,0 +1,80 @@
+{
+  "id": "opening-day",
+  "name": "Opening Day",
+  "giver": "Tove Brannock",
+  "giver_seed": 6514,
+  "about": "I open today. There's a queue. There's also a letter from the Courtesy. They'd like to be the first in it.",
+  "call": [
+    "Tove: There's a queue! In front of my door! I counted it, and then I hid!",
+    "Remy: That's what a queue is for.",
+    "Tove: The Courtesy has written too. \"We look forward to opening day.\" With a flame on it.",
+    "Remy: A flame?",
+    "Tove: It might be a tulip. Come anyway."
+  ],
+  "pays": 760,
+  "after": ["three-tiers"],
+  "side": {},
+  "start": [-216.0, 219.0],
+  "people": {
+    "tove": { "name": "Tove", "seed": 6514, "at": [-216.0, 222.0], "yaw": 3.1416, "does": "waits" },
+    "queue": { "name": "the first in the queue", "seed": 6108, "at": [-221.0, 222.0], "yaw": 1.5708, "does": "waits" },
+    "first": { "name": "the man with the petrol", "seed": 6192, "at": [-196.0, 232.0], "yaw": -1.5708, "does": "attacks", "weapon": "bat", "from": 1 },
+    "second": { "name": "the man with the matches", "seed": 6116, "at": [-196.0, 202.0], "yaw": 0.0, "does": "attacks", "weapon": "bat", "from": 1 },
+    "third": { "name": "the man with the tulips", "seed": 6139, "at": [-226.0, 202.0], "yaw": 0.0, "does": "attacks", "weapon": "bat", "from": 1 },
+    "agent": { "name": "the lady from the Courtesy", "seed": 6220, "at": [-213.0, 222.0], "yaw": -1.5708, "does": "waits", "from": 2 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["tove"], "radius": 7.0, "text": "Talk to Tove in front of her shop.",
+      "lines": [
+        "Tove: Four hundred rolls. I got up at three. My hands know it all by themselves.",
+        "Remy: And your head?",
+        "Tove: My head's still standing in the street in March, looking at the smoke.",
+        "Remy: Who are those three?",
+        "Tove: They aren't here for the rolls."
+      ] },
+    { "goal": "protect", "who": "tove", "seconds": 40.0, "against": ["first", "second", "third"], "gives": [["bat", 1]],
+      "text": "Keep the Courtesy away from Tove and her door.",
+      "says": [
+        "Man with the petrol: Opening day! We'd like to warm it up a bit!",
+        "Tove: Not twice! Do you hear me? Not twice!"
+      ] },
+    { "goal": "talk", "with": ["agent"], "radius": 7.0, "text": "Talk to the lady from the Courtesy.",
+      "lines": [
+        "Lady: Good morning. I must apologise for my colleagues. They're from the old school.",
+        "Tove: Which one? I'll bake it a cake.",
+        "Lady: We'd rather buy. The shop, the name, the jar. You would bake, and never worry again.",
+        "Remy: And if she doesn't?",
+        "Lady: Then she would have to worry. It's nothing personal. It's only a table of figures.",
+        "Tove: It's a lot of money, Remy. I'm so tired. What would you do?"
+      ] },
+    { "goal": "choice", "ask": "Tove's shop", "text": "Decide what you tell Tove.",
+      "picks": [
+        { "text": "\"Put your name over the door\"", "tag": "name", "note": "Her shop, her debts, up at three. And you carry rolls.",
+          "news": { "sol-y-asfalto": "Brannock's is open! Fresh from five! If you smell smoke, it is only the crust!" } },
+        { "text": "\"Take the money and sleep\"", "tag": "sold", "note": "A quiet life. The Courtesy never forgets a favour, and pays you for this one.", "pays": 600,
+          "news": { "sol-y-asfalto": "The Courtesy Association opens a bakery in Midrise. The bread is excellent. Nobody knows who makes it." } }
+      ] },
+    { "goal": "collect", "when": "name", "at": ["midrise-street", [-387.0, 308.0], [-315.0, 410.0]], "radius": 3.0,
+      "text": "Carry the first rolls to the three oldest customers.",
+      "says": ["Tove: Three doors! They came every day for twenty years! Tell them that it's yellow again!"] },
+    { "goal": "talk", "when": "name", "text": "Call Tove.",
+      "lines": [
+        "Remy: Delivered. The last one didn't say anything. She just held the bag.",
+        "Tove: Mrs Ade. She was next door when it burned. She's never said a word to me since.",
+        "Remy: Maybe she felt bad about it.",
+        "Tove: Did she eat it?",
+        "Remy: On the step. Both rolls.",
+        "Tove: Then she'll be here tomorrow. At five. I'd better set the alarm."
+      ] },
+    { "goal": "talk", "when": "sold", "with": ["tove"], "radius": 7.0, "text": "Talk to Tove.",
+      "lines": [
+        "Tove: I've signed. It's a nice pen. I may keep it.",
+        "Remy: You'll sleep tonight.",
+        "Tove: Until eight, I thought. I've never seen eight in the morning from a bed.",
+        "Remy: And the jar?",
+        "Tove: It's on the list. Item four. I took one spoon out of it first.",
+        "Tove: You feed something, Remy, and then you have to get up. It doesn't ask whose it is."
+      ] }
+  ],
+  "thanks": "$n. The envelope smells of butter. Everything does."
+}

@@ -124,6 +124,8 @@ pub enum Fright {
     Fight,
     /// A weapon in somebody's hand.
     Weapon,
+    /// Somebody with a hidden face.
+    Mask,
     /// A car knocked somebody down.
     RunOver,
     Shot,
@@ -132,7 +134,7 @@ pub enum Fright {
 impl Fright {
     /// Seen, not heard: it needs a clear line of sight.
     pub fn needs_sight(self) -> bool {
-        matches!(self, Fright::Body | Fright::Fight | Fright::Weapon | Fright::RunOver)
+        matches!(self, Fright::Body | Fright::Fight | Fright::Weapon | Fright::Mask | Fright::RunOver)
     }
 }
 
@@ -194,6 +196,12 @@ pub fn react(who: Sort, nerve: f32, fright: Fright, distance: f32, roll: f32) ->
             Sort::Student => Look,
             Sort::Regular if nerve > 0.7 && !near(4.0) => Look,
             _ => BackOff,
+        },
+        Fright::Mask => match who {
+            Sort::Shopper if near(7.0) => BackOff,
+            Sort::Commuter if near(4.0) && nerve < 0.6 => BackOff,
+            _ if near(9.0) => Look,
+            _ => Ignore,
         },
         // About one in four goes down where they stand, more when it is close and they are fearful.
         Fright::Shot | Fright::Blast => {

@@ -1,7 +1,7 @@
 //! Every sound the game can make, by name.
 
 use crate::wants::Group::{self, *};
-use crate::{guitar, synth};
+use crate::{animals, guitar, synth};
 
 #[derive(Clone, Copy, Debug)]
 pub enum Takes {
@@ -63,6 +63,16 @@ pub const SOUNDS: &[Sound] = &[
     once("coins", Made(synth::coins), Effects, 1, 0.35, 0.05, 1.5, 15.0),
     lasting("patter", Made(synth::patter), Effects, 0, 0.35, 1.0, 9.0),
     once("thunder", Files("thunder/thunder_#.ogg", 5), City, 4, 1.0, 0.04, 100.0, 9000.0),
+    // Animals.
+    once("flutter", Made(animals::flutter), Effects, 1, 0.45, 0.12, 3.0, 40.0),
+    once("gull", Made(animals::gull), Effects, 1, 0.4, 0.1, 8.0, 90.0),
+    once("coo", Made(animals::coo), Effects, 0, 0.35, 0.08, 1.5, 14.0),
+    once("bark", Made(animals::bark), Effects, 1, 0.6, 0.08, 3.0, 55.0),
+    once("yelp", Made(animals::yelp), Effects, 1, 0.5, 0.06, 3.0, 40.0),
+    once("hiss", Made(animals::hiss), Effects, 1, 0.45, 0.06, 1.5, 14.0),
+    once("purr", Made(animals::purr), Effects, 1, 0.5, 0.04, 1.0, 7.0),
+    once("gator", Made(animals::gator), Effects, 2, 0.8, 0.05, 4.0, 45.0),
+    once("blow", Made(animals::blow), Effects, 1, 0.6, 0.1, 5.0, 70.0),
     // Engines.
     lasting("idle_a", file("cars/idle_a.ogg"), Vehicles, 1, 1.0, 4.0, 60.0),
     lasting("idle_b", file("cars/idle_b.ogg"), Vehicles, 1, 1.0, 4.0, 60.0),
@@ -126,7 +136,7 @@ pub const SOUNDS: &[Sound] = &[
     once("dive", Made(synth::dive), Effects, 2, 0.7, 0.05, 2.0, 20.0),
     once("gasp", Made(synth::gasp), Effects, 2, 0.6, 0.05, 2.0, 25.0),
     lasting("swim", Made(synth::swim), Effects, 1, 0.3, 2.0, 25.0),
-    lasting("underwater", Made(synth::underwater), Effects, 3, 0.4, 0.0, 0.0),
+    lasting("underwater", Made(synth::underwater), Effects, 3, 0.28, 0.0, 0.0),
     lasting("breath_tank", Made(synth::breath_tank), Effects, 3, 0.35, 0.0, 0.0),
     once("tin_cricket", Made(synth::tin_cricket), Effects, 2, 0.4, 0.03, 3.0, 40.0),
     once("treasure", Made(synth::treasure), Effects, 4, 0.6, 0.0, 0.0, 0.0),

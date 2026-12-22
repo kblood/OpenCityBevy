@@ -28,6 +28,11 @@ pub struct Douse {
     pub out: bool,
 }
 
+/// Somebody else sends fire engines to the burning cars of the city: this crate then sends none of its own. The player's fire runs are
+/// not touched by it. **Core** sets it.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct FireServiceElsewhere(pub bool);
+
 /// The street of the race that is on, from behind the grid to past the last gate; `None` without a race. **Traffic stays out of it.**
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct RaceStreet(pub Option<(Vec2, Vec2)>);
@@ -183,3 +188,29 @@ pub struct SetTruce {
 /// **Core** fills it from the heart and the `marks` of the list that hideouts keep.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct Hideouts(pub Vec<(String, Vec3)>);
+
+/// Rows that other systems put on the phone's first page. **Core writes them**, from whoever has an app.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct PhoneApps(pub Vec<PhoneApp>);
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PhoneApp {
+    pub id: String,
+    pub name: String,
+    /// On the right of the row, such as `3 new`.
+    pub right: String,
+    pub note: String,
+    /// Why it cannot be opened now.
+    pub why: Option<String>,
+}
+
+/// The player chose one of the [`PhoneApps`]; the phone has just closed its menu. **Whoever has the app answers.**
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct AppOpened {
+    pub id: String,
+}
+
+/// An app is closed: the phone shows its first page again, with that app's row chosen. **This crate answers.**
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct BackToPhone {
+    pub id: String,
+}

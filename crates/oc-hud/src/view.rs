@@ -26,6 +26,8 @@ pub struct Places {
     pub lines: Area,
     pub dash: Area,
     pub flight: Area,
+    /// Lies over the aim, the tip, the notice and the bar: none of them is shown while the wheel is.
+    pub wheel: Area,
 }
 
 impl Places {
@@ -49,6 +51,9 @@ impl Places {
         let aim = Area::new(w / 2 - reach, h / 2 - reach, 2 * reach, 2 * reach);
         let notice = Area::new(m, 47, w - 2 * m, 21);
         let tip = Area::new(m, notice.y + notice.h + 1, (aim.x - 2 * m).min(200), 44);
+        let (top, wide) = (notice.y, (w / 2 - side - 2 * m).min(w / 2 - 70).min(220));
+        let deep = (prompt.y - 1 - top).min(240);
+        let wheel = Area::new(w / 2 - wide, top, 2 * wide, deep);
         Places {
             map,
             vitals,
@@ -64,9 +69,11 @@ impl Places {
             lines,
             dash,
             flight: Area::new(dash.x, dash.y - 50, dash.w, 48),
+            wheel,
         }
     }
 
+    /// Those that may be shown together.
     pub fn all(&self) -> [(&'static str, Area); 14] {
         [
             ("map", self.map),
@@ -430,6 +437,21 @@ pub struct Aim {
     pub kill: bool,
     /// Where pain came from: one of sixteen directions round the middle, 0 is ahead; and strength 1 to 3.
     pub hurt: Vec<(u8, u8)>,
+    /// Through the glass on the gun, with its own cross.
+    pub scope: bool,
+}
+
+/// The weapon wheel.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WheelShown {
+    /// The field pointed at.
+    pub at: usize,
+    /// What lies in each field, and whether there is anything to take.
+    pub fields: [(&'static str, bool); 8],
+    /// The weapon pointed at, its rounds, and how to get at the next one in the same field.
+    pub name: String,
+    pub count: String,
+    pub hint: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -448,6 +470,9 @@ pub struct Shown {
     pub line: LineShown,
     pub dash: Option<Dash>,
     pub flight: Option<FlightShown>,
+    pub wheel: Option<WheelShown>,
+    /// Gas in the eyes, 0 to 5. It lies under everything.
+    pub veil: u8,
 }
 
 const STAR: [&str; 9] =
@@ -557,7 +582,7 @@ fn draw_goal(c: &mut Canvas, a: Area, g: &GoalShown) {
     }
 }
 
-fn draw_notice(c: &mut Canvas, a: Area, n: &NoticeShown) {
+pub(crate) fn draw_notice(c: &mut Canvas, a: Area, n: &NoticeShown) {
     if n.text.is_empty() {
         return;
     }
@@ -578,7 +603,9 @@ fn draw_notice(c: &mut Canvas, a: Area, n: &NoticeShown) {
 
 fn draw_aim(c: &mut Canvas, a: Area, s: &Aim) {
     let (x, y) = (a.x + a.w / 2, a.y + a.h / 2);
-    if let Some(gap) = s.gap {
+    if s.scope {
+        c.rect(Area::new(x, y, 1, 1), RED);
+    } else if let Some(gap) = s.gap {
         let gap = gap.clamp(2, a.w / 2 - 12);
         for (grow, ink) in [(1, DARK), (0, WHITE)] {
             let mut bar = |x: i32, y: i32, w: i32, h: i32| c.rect(Area::new(x - grow, y - grow, w + 2 * grow, h + 2 * grow), ink);
@@ -613,6 +640,69 @@ fn draw_aim(c: &mut Canvas, a: Area, s: &Aim) {
                 }
             }
         }
+    }
+}
+
+/// How wide the round sight is, in heights of the picture from its middle.
+const SIGHT: f32 = 0.45;
+
+/// What lies under all parts, in one of their places: the round sight picture of the glass, black round it, with a cross that is
+/// thick outside and open in the middle; and the gas in the eyes, thinner where the player looks.
+fn draw_under(c: &mut Canvas, a: Area, s: &Shown) {
+    if !s.aim.scope && s.veil == 0 {
+        return;
+    }
+    let (w, h) = (c.width as i32, c.height as i32);
+    let (tall, veil) = (h as f32, s.veil.min(5) as f32);
+    for j in a.y..a.y + a.h {
+        for i in a.x..a.x + a.w {
+            let (x, y) = (i - w / 2, j - h / 2);
+            let far = (x as f32 + 0.5).hypot(y as f32 + 0.5) / tall;
+            if s.aim.scope {
+                let (along, across) = if x.abs() > y.abs() { (x.abs(), y.abs()) } else { (y.abs(), x.abs()) };
+                let post = along * 4 > h && across <= h / 180;
+                if far > SIGHT || post || (across == 0 && along > 4) {
+                    c.dot(i, j, DARK);
+                    continue;
+                }
+                // The rim of the tube is out of focus.
+                let rim = (far - SIGHT + 0.05) / 0.05;
+                if rim > 0.0 {
+                    c.dot(i, j, [10, 11, 18, (rim * 200.0) as u8]);
+                }
+            }
+            if veil > 0.0 {
+                let drift = (x as f32 / tall * 9.0).sin() + (y as f32 / tall * 11.0 + x as f32 / tall * 5.0).sin();
+                let thick = veil * (17.0 + 34.0 * far.min(0.7) + 3.0 * drift);
+                c.dot(i, j, [206, 204, 188, thick as u8]);
+            }
+        }
+    }
+}
+
+/// Eight plates round the middle; the one pointed at is lit, and what lies in it is told in the middle.
+fn draw_wheel(c: &mut Canvas, a: Area, s: &WheelShown) {
+    const HIGH: i32 = 11;
+    let (x, y) = (a.x + a.w / 2, a.y + a.h / 2);
+    let plate = (a.w * 3 / 10).min(92);
+    let (rx, ry) = ((a.w - plate) / 2, (a.h - HIGH) / 2);
+    for (i, (name, there)) in s.fields.iter().enumerate() {
+        let (sin, cos) = (i as f32 * std::f32::consts::TAU / s.fields.len() as f32).sin_cos();
+        let mid = (x + (rx as f32 * sin) as i32, y - (ry as f32 * cos) as i32);
+        let p = Area::new(mid.0 - plate / 2, mid.1 - HIGH / 2, plate, HIGH);
+        c.rect(p, PANEL);
+        c.frame(p, if i == s.at { AMBER } else { DARK });
+        let text = cut(name, plate - 6);
+        let ink = match (i == s.at, there) {
+            (true, true) => AMBER,
+            (_, true) => WHITE,
+            _ => FAINT,
+        };
+        c.text(mid.0 - width(&text) / 2, p.y + 2, &text, 1, ink);
+    }
+    let room = a.w - 2 * plate - 6;
+    for (i, (text, ink)) in [(&s.name, WHITE), (&s.count, AMBER), (&s.hint, DIM)].into_iter().enumerate() {
+        c.edged_mid(x, y - 14 + i as i32 * LINE, &cut(text, room), 1, ink);
     }
 }
 
@@ -661,7 +751,7 @@ fn draw_prompt(c: &mut Canvas, a: Area, text: &str) {
     c.text(x + 4, a.y + 4, &text, 1, WHITE);
 }
 
-fn draw_line(c: &mut Canvas, a: Area, l: &LineShown) {
+pub(crate) fn draw_line(c: &mut Canvas, a: Area, l: &LineShown) {
     if l.text.is_empty() {
         return;
     }
@@ -725,8 +815,12 @@ fn draw_flight(c: &mut Canvas, a: Area, f: &FlightShown) {
 /// Redraws the parts that differ from `last`; with no `last` it wipes the picture and draws all of them. Returns how many.
 pub fn draw(c: &mut Canvas, city: &CityMap, now: &Shown, last: Option<&Shown>) -> usize {
     let p = Places::of(c.width as i32, c.height as i32);
+    // The wheel lies over others, and the glass and the gas under all: all is drawn again when one of them comes and goes.
+    let under = |s: &Shown| (s.wheel.is_some(), s.aim.scope, s.veil);
+    let last = last.filter(|l| under(l) == under(now));
     if last.is_none() {
         c.wipe(c.whole());
+        draw_under(c, c.whole(), now);
     }
     let mut drawn = 0;
     macro_rules! part {
@@ -735,6 +829,7 @@ pub fn draw(c: &mut Canvas, city: &CityMap, now: &Shown, last: Option<&Shown>) -
                 // What a part draws outside its own place would stay there when the part goes.
                 c.within = Some($area);
                 c.wipe($area);
+                draw_under(c, $area, now);
                 drawn += 1;
                 let $value = &now.$field;
                 $draw;
@@ -766,6 +861,11 @@ pub fn draw(c: &mut Canvas, city: &CityMap, now: &Shown, last: Option<&Shown>) -
     part!(flight, p.flight, |v| if let Some(v) = v {
         draw_flight(c, p.flight, v)
     });
+    if now.wheel.is_some() {
+        part!(wheel, p.wheel, |v| if let Some(v) = v {
+            draw_wheel(c, p.wheel, v)
+        });
+    }
     drawn
 }
 

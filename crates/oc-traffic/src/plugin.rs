@@ -30,6 +30,10 @@ const ANGRY_SECONDS: f64 = 4.5;
 /// How long a car in a lane waits for a driver who does not get in.
 const ALONE: f32 = 8.0;
 const MAX_LEFT: usize = 6;
+/// Hands stay up this long at most, however near the player stays.
+const HANDS_UP: f64 = 25.0;
+/// Core takes the wheel away for a thief. If the driver still sits there after so long, nothing came of it.
+const ROBBED: f32 = 7.0;
 /// So many drivers stand beside their cars at a time, and only this near to the player.
 const OUT: usize = 2;
 const LOOKS_WITHIN: f32 = 55.0;
@@ -93,6 +97,8 @@ struct Auto {
     asked: f64,
     /// How long it has been in a lane without its driver in it.
     alone: f32,
+    /// How long somebody else has had the car with the driver still in it.
+    robbed: f32,
     /// When the driver may get out for a look again.
     look_at: f64,
     /// Something frightened the driver beside the car, or while the car was stuck.
@@ -216,7 +222,8 @@ fn junk(key: u64, solid: &Obb, street: &Street, town: &Town) -> Option<Thing> {
     let forward = axes[long].normalize_or(Vec2::Y);
     let reach = |way: Vec2| (0..3).map(|i| axes[i].dot(way).abs() * solid.half[i]).sum::<f32>();
     let half = Vec2::new(reach(Vec2::new(-forward.y, forward.x)), reach(forward));
-    if !street.graph.edges.iter().any(|e| e.path.project(at).1.abs() < half.y + 3.0) {
+    let wide = half.y + 3.0;
+    if !street.graph.edges.iter().any(|e| !e.path.beyond(at, wide) && e.path.project(at).1.abs() < wide) {
         return None;
     }
     let beside = [1.0, -1.0].map(|s| town.solids.ground(at + forward * s * (half.y + 0.4), solid.bottom() + 0.4, 0.0));
@@ -349,7 +356,7 @@ struct Out<'w> {
     say: MessageWriter<'w, Say>,
 }
 
-type CarParts<'a> = (&'a Body, &'a mut Vehicle, &'a mut Motion, Option<&'a mut Pedals>);
+type CarParts<'a> = (&'a Body, &'a mut Vehicle, &'a mut Motion, Option<&'a mut Pedals>, Option<&'a Owner>);
 type PersonParts<'a> = (&'a Body, Option<&'a mut Act>, Option<&'a mut Walk>, Has<Seated>, Has<Dead>);
 
 /// Steps the traffic and the minds of its drivers.
@@ -371,7 +378,7 @@ fn think(
     let mut gone = vec![];
     for a in &mut t.autos {
         match cars.get(a.car) {
-            Ok((body, _, motion, _)) => {
+            Ok((body, _, motion, ..)) => {
                 a.made = true;
                 if let State::Lane(id) = a.state
                     && *motion != Motion::Guided
@@ -390,7 +397,10 @@ fn think(
         }
     }
     for car in gone {
-        forget(t, car);
+        // Its driver would stand where it was for ever.
+        if let Some(d) = forget(t, car).and_then(|a| a.driver) {
+            out.release.write(Release { entity: d, to: PEOPLE });
+        }
     }
     t.street.step(dt, &t.things, &t.walkers);
     for (shown, new) in signals.bypass_change_detection().junctions.iter_mut().zip(&t.street.lights.shown.junctions) {
@@ -403,7 +413,7 @@ fn think(
                 // Across the road and no way on: with the pedals there is one.
                 t.street.take(id);
                 a.state = State::Back(Pilot::default());
-                if let Ok((_, _, mut motion, _)) = cars.get_mut(a.car) {
+                if let Ok((_, _, mut motion, ..)) = cars.get_mut(a.car) {
                     *motion = Motion::Free;
                 }
                 continue;
@@ -422,7 +432,7 @@ fn think(
     let mut frights = t.autos.iter().filter(|a| a.fright.is_some()).count();
     let Traffic { street, autos, dice, things, on_foot, .. } = t;
     for a in autos.iter_mut() {
-        let Ok((body, mut vehicle, mut motion, mut pedals)) = cars.get_mut(a.car) else { continue };
+        let Ok((body, mut vehicle, mut motion, mut pedals, owner)) = cars.get_mut(a.car) else { continue };
         let to_player = player.map_or(f32::MAX, |p| p.distance(body.at));
         let speed = flat(body.velocity).dot(ahead(body.yaw));
         let seated = a.driver.is_some_and(|d| people.get(d).is_ok_and(|p| p.3));
@@ -455,11 +465,12 @@ fn think(
                 if let Some((fright, since)) = a.fright {
                     match fright {
                         Fright::HandsUp => {
+                            let long = if to_player > 9.0 { 10.0 } else { HANDS_UP };
                             street.halt(id, 3.0);
                             act(&mut people, a.driver, Act::HandsUp);
                             if *on_foot && to_player < 2.4 && speed.abs() < 0.5 {
                                 a.fright = Some((Fright::BailOut, now));
-                            } else if now - since > 10.0 && to_player > 9.0 {
+                            } else if now - since > long {
                                 act(&mut people, a.driver, Act::Sit);
                                 a.fright = None;
                                 street.flee(id, player.map_or(Vec2::ZERO, flat), 12.0, 6.0);
@@ -510,8 +521,18 @@ fn think(
                     *motion = Motion::Free;
                 }
             }
+            // Somebody is at the door: the driver does not drive off with them.
+            State::Loose(rest) if seated && a.robbed < ROBBED && owner.is_some_and(|o| o.0 != TRAFFIC) => {
+                blinker = 2;
+                a.robbed += dt;
+                *rest = Rest::default();
+            }
             State::Loose(rest) => {
                 blinker = 2;
+                if a.robbed >= ROBBED && seated {
+                    out.release.write(Release { entity: a.car, to: TRAFFIC });
+                }
+                a.robbed = 0.0;
                 if rest.step(dt, body.velocity.length()) {
                     let after = after_crash(dice.unit(), a.hit.0, a.hit.1);
                     a.hit = (0.0, false);
@@ -613,6 +634,10 @@ fn think(
                     // Somebody drives it now; the pedals are theirs.
                     *since = now;
                     continue;
+                }
+                if vehicle.keeper == Keeper::Player {
+                    // The player's own by now: after a jump out it rolls on, and core stops it.
+                    pedals = None;
                 }
             }
         }
@@ -767,6 +792,7 @@ fn auto(car: Entity, driver: Option<Entity>, model: usize, state: State) -> Auto
         made: false,
         asked: 0.0,
         alone: 0.0,
+        robbed: 0.0,
         look_at: 0.0,
         runs: false,
         horn_until: 0.0,
@@ -954,6 +980,7 @@ mod tests {
         mut cars: MessageReader<MakeCar>,
         mut people: MessageReader<MakePerson>,
         mut get_in: MessageReader<GetIn>,
+        mut released: MessageReader<Release>,
         mut vehicles: Query<&mut Vehicle>,
         locked: Option<Res<Locked>>,
     ) {
@@ -967,6 +994,9 @@ mod tests {
             let body = Body { at: m.at, yaw: m.yaw, half: Vec3::new(0.3, 0.9, 0.3), ..Body::default() };
             let person = Person { role: m.role, seed: m.seed };
             commands.entity(m.entity).insert((body, person, Act::Move, Walk::default(), Owner(m.owner)));
+        }
+        for r in released.read() {
+            commands.entity(r.entity).try_insert(Owner(r.to));
         }
         for g in get_in.read().filter(|_| locked.is_none()) {
             if let Ok(mut v) = vehicles.get_mut(g.car) {
@@ -1085,6 +1115,49 @@ mod tests {
     }
 
     #[test]
+    fn a_robbed_driver_waits_and_drives_on_when_the_thief_gives_up() {
+        let mut app = game();
+        run(&mut app, 4.0);
+        let cars = ours(&mut app);
+        let (car, driver) = (cars[0].0, cars[0].3.seats[0].unwrap());
+        // Core stops the car for the thief, who never gets in.
+        app.world_mut().entity_mut(car).insert((Motion::Free, Owner("core")));
+        app.world_mut().get_mut::<Body>(car).unwrap().velocity = Vec3::ZERO;
+        run(&mut app, 6.0);
+        let state = |app: &App| app.world().resource::<Traffic>().autos.iter().find(|a| a.car == car).unwrap().state;
+        assert!(matches!(state(&app), State::Loose(_)), "{:?}", state(&app));
+        assert!(app.world().get::<Pedals>(car).unwrap().handbrake && app.world().get::<Seated>(driver).is_some());
+        run(&mut app, 2.0);
+        assert!(!matches!(state(&app), State::Loose(_)));
+        assert_eq!(app.world().get::<Owner>(car).unwrap().0, TRAFFIC);
+    }
+
+    #[test]
+    fn hands_come_down_again_and_a_driver_without_a_car_joins_the_crowd() {
+        let mut app = game();
+        run(&mut app, 4.0);
+        let cars = ours(&mut app);
+        let (held, lost) = (&cars[0], &cars[1]);
+        app.world_mut().despawn(lost.0);
+        let now = app.world().resource::<Clock>().seconds;
+        let find = |app: &App| app.world().resource::<Traffic>().autos.iter().find(|a| a.car == held.0).unwrap().fright;
+        let mut t = app.world_mut().resource_mut::<Traffic>();
+        t.autos.iter_mut().find(|a| a.car == held.0).unwrap().fright = Some((Fright::HandsUp, now));
+        run(&mut app, 0.2);
+        assert_eq!(app.world().get::<Owner>(lost.3.seats[0].unwrap()).unwrap().0, PEOPLE);
+        // The car rolls on for a while: the player comes near when it stands.
+        run(&mut app, 5.0);
+        let car = *app.world().get::<Body>(held.0).unwrap();
+        assert!(car.velocity.length() < 0.1, "{}", car.velocity);
+        let mut player = app.world_mut().query_filtered::<&mut Body, With<Player>>();
+        player.single_mut(app.world_mut()).unwrap().at = car.at + Vec3::new(4.0, 0.16, 4.0);
+        run(&mut app, 15.0);
+        assert!(find(&app).is_some());
+        run(&mut app, 7.0);
+        assert!(find(&app).is_none());
+    }
+
+    #[test]
     fn a_dead_driver_drives_no_further_and_one_who_got_out_runs_from_shots() {
         let mut app = game();
         run(&mut app, 4.0);
@@ -1125,7 +1198,11 @@ mod tests {
             let State::Lane(id) = std::mem::replace(&mut a.state, State::Left { since: 0.0 }) else { panic!() };
             a.driver = None;
             t.street.take(id);
+            app.world_mut().get_mut::<Pedals>(car).unwrap().handbrake = false;
         }
+        run(&mut app, 0.1);
+        // Whoever jumps out of a car they took lets it roll; one that was only left is held.
+        assert_eq!([stolen, plain].map(|car| app.world().get::<Pedals>(car).unwrap().handbrake), [false, true]);
         run(&mut app, 30.0);
         assert!(app.world().get_entity(stolen).is_ok() && app.world().get_entity(plain).is_err());
     }

@@ -1,0 +1,84 @@
+{
+  "id": "the-night-boat",
+  "name": "The Night Boat",
+  "giver": "Halvard Quill",
+  "giver_seed": 6200,
+  "about": "There's a trawler out there with no radio and a skipper who has stopped asking. She can see us. She only needs a road.",
+  "call": [
+    "Halvard: It's the one who answered. The Prudence. Her radio is dead and her chart is wet.",
+    "Remy: Call the harbour office.",
+    "Halvard: They open at nine. She'll be on the rocks at half past eight.",
+    "Halvard: I'll keep the light. You take the boat. Hurry, but don't run on the pontoon."
+  ],
+  "pays": 880,
+  "after": ["a-light-and-somebody"],
+  "side": {},
+  "start": [605.3, 122.0],
+  "people": {
+    "halvard": { "name": "Halvard", "seed": 6200, "at": [605.3, 125.0], "yaw": 1.5708, "does": "waits" },
+    "skipper": { "name": "the skipper", "seed": 6152, "drives": "prudence", "does": "flees", "from": 2 }
+  },
+  "cars": {
+    "rib": { "name": "the harbour's boat", "model": "harbour_rib", "paint": "#d9772e", "at": [645.4, 57.4], "yaw": 1.5708 },
+    "prudence": { "name": "the Prudence", "model": "cormorant_trawler", "paint": "#7a3b2e", "at": [930.0, 120.0], "yaw": -1.5708, "from": 2 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["halvard"], "radius": 7.0, "text": "Talk to Halvard on the quay.",
+      "lines": [
+        "Halvard: She sees one light. One light tells you where you are. It doesn't tell you the way.",
+        "Remy: What does?",
+        "Halvard: Three. I've put jam jars in the boat, with candles. And corks.",
+        "Remy: Jam jars.",
+        "Halvard: My father used pickles. Lay them in a line, then stay by her side until she's in."
+      ] },
+    { "goal": "enter", "car": "rib", "text": "Take the orange boat at the pontoon." },
+    { "goal": "collect", "car": "rib", "at": [[720.0, 80.0], [790.0, 60.0], [870.0, 90.0]], "radius": 9.0,
+      "text": "Lay the three lamps on the water, out towards the trawler.",
+      "says": ["Halvard: I can see your first jar! I can see it! Go on!"] },
+    { "goal": "chase", "stay": true, "who": "skipper", "to": [[870.0, 90.0], [790.0, 60.0], [720.0, 80.0], [690.0, 80.0]], "radius": 45.0,
+      "text": "Stay beside the Prudence until she is in.",
+      "says": [
+        "Skipper: Is that you with the light?",
+        "Remy: That's the keeper. I only drive.",
+        "Skipper: There's a keeper? Since when is there a keeper?",
+        "Skipper: Four of us on board, tell him. The youngest has been singing. Tell him to hurry."
+      ] },
+    { "goal": "deliver", "car": "rib", "to": [659.0, 66.0], "radius": 10.0, "text": "Bring the boat back to the pontoon.",
+      "says": ["Skipper: We're in! Tell your keeper that he's a hundred metres high!"] },
+    { "goal": "talk", "with": ["halvard"], "radius": 7.0, "text": "Go to Halvard on the quay.",
+      "lines": [
+        "Halvard: How many?",
+        "Remy: Four. They think that you're a hundred metres high.",
+        "Halvard: I'm on a biscuit van.",
+        "Remy: The harbour office will want to know who it was.",
+        "Halvard: Will they? They might give me a form. Or a cap. I had not thought of a cap.",
+        "Halvard: Or they turn it off. Offices do. You decide. My hands are still shaking."
+      ] },
+    { "goal": "choice", "ask": "The harbour office", "text": "Decide who learns of the light.",
+      "picks": [
+        { "text": "Tell them his name", "tag": "office", "note": "A reward, a post, and a cap. And rules.", "pays": 220,
+          "news": { "quiet-hours": "Port Wren has a lighthouse keeper again. He called to say that he may not call any more. Rules." } },
+        { "text": "Tell them nothing", "tag": "secret", "note": "No reward. Nobody signs for the light, and nobody can turn it off.",
+          "news": { "quiet-hours": "The lighthouse keeper called. There is no lighthouse, he says. Look out of the window, he says." } }
+      ] },
+    { "goal": "talk", "when": "office", "with": ["halvard"], "radius": 9.0, "text": "Tell Halvard.",
+      "lines": [
+        "Remy: They want you to start on Monday. It's a post. It has a number.",
+        "Halvard: My father's post?",
+        "Remy: They still had it in the drawer. Nobody had crossed it out.",
+        "Halvard: Then I'll need to be there at six. Is this collar all right?",
+        "Remy: It's Thursday.",
+        "Halvard: I know. I'd like to be early."
+      ] },
+    { "goal": "talk", "when": "secret", "with": ["halvard"], "radius": 9.0, "text": "Tell Halvard.",
+      "lines": [
+        "Remy: I told them that I saw nothing.",
+        "Halvard: And the light?",
+        "Remy: Which light?",
+        "Halvard: Good. A thing with a number gets counted, and then somebody saves it.",
+        "Remy: Nobody will ever know that it was you.",
+        "Halvard: Four people do. That's four more than yesterday."
+      ] }
+  ],
+  "thanks": "$n, from the crew of the Prudence. It smells of fish. I've written it into the log: all in, all quiet."
+}

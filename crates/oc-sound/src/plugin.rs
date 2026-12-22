@@ -368,6 +368,7 @@ fn listen(
     }
     *tone = ambience::approach(*tone, here as u8 as f32, studio.dt, 0.5);
     let (kind, tone) = studio.room;
+    studio.ear.house = tone;
     if tone > 0.01 {
         let name = match kind {
             Room::Diner => "room_diner",
@@ -439,7 +440,7 @@ fn answer(
     held: Res<Held>,
     menu: Res<Menu>,
     wanted: Res<Wanted>,
-    armed: Query<(Option<&Wields>, Option<&Seated>)>,
+    armed: Query<(Option<&Wields>, Option<&Seated>, Has<Muffled>)>,
     vehicles: Query<(&Body, &Vehicle)>,
 ) {
     let studio = &mut *studio;
@@ -452,11 +453,11 @@ fn answer(
         let pellet = before.shots.insert(shot.by, now).is_some_and(|t| now - t < 0.03);
         let own = studio.player == Some(shot.by);
         if !pellet {
-            let (hand, seat) = armed.get(shot.by).unwrap_or_default();
+            let (hand, seat, quiet) = armed.get(shot.by).unwrap_or_default();
             // Whoever shoots from an army vehicle stands at its gun; the player has their own in hand.
             let mounted = seat.and_then(|s| vehicles.get(s.car).ok()).map(|(_, v)| v.model.as_str()).filter(|m| m.starts_with("army_"));
             let weapon = if own { held.weapon.as_str() } else { mounted.or(hand.map(|w| w.0)).unwrap_or_default() };
-            studio.shoot(guns::gun(weapon), shot.from, own, town);
+            studio.shoot(guns::in_hand(weapon, quiet), shot.from, own, town);
         }
         let (name, gain) = match shot.hit {
             Some(e) if !vehicles.contains(e) => ("body", 0.6),
@@ -982,8 +983,7 @@ fn city(
     let (studio, air) = (&mut *studio, &mut *air);
     let Some(town) = town else { return };
     let (shelter, under) = (studio.ear.shelter, studio.ear.under);
-    // On a car's roof the rain drums; the one of a house is far above, and under water it is only a hiss.
-    let roof = if studio.ear.room.is_some() { 0.45 } else { 1.0 };
+    let kept = mix::walls(studio.ear.house) * (1.0 - 0.6 * under);
     let districts = &*air.districts.get_or_insert_with(|| {
         let file = town.folder.join("layout.json");
         let read = std::fs::read(&file).map_err(|e| e.to_string()).and_then(|t| Districts::read(&t).map_err(|e| e.to_string()));
@@ -998,7 +998,6 @@ fn city(
         let place = Character::of(districts.at(here));
         let (wind, water) = (weather.wind.length(), ambience::water_near(here));
         air.goal = ambience::layers(place, &Around { hour: clock.hour, rain: weather.rain, wind, water, shelter });
-        air.goal[3] *= roof;
         air.look = 0.5;
     } else {
         air.look = look;
@@ -1006,7 +1005,7 @@ fn city(
     for (i, name) in ambience::LAYERS.into_iter().enumerate() {
         air.levels[i] = ambience::approach(air.levels[i], air.goal[i], studio.dt, 1.5);
         if air.levels[i] > 0.004 {
-            let gain = air.levels[i] * (1.0 - 0.6 * under);
+            let gain = air.levels[i] * kept;
             studio.hold_through((CITY, i as u8), name, None, gain, 1.0, 0.5, ambience::cutoff(name, shelter) * (1.0 - 0.6 * under));
         }
     }
@@ -1092,7 +1091,7 @@ fn car_radio(
         set.news.tuned();
         let text = dial.map(|i| format!("{} {}", set.stations[i].frequency, set.stations[i].name));
         if let Some(text) = text.or_else(|| turned.then(|| "Radio off".into())) {
-            notices.write(Notice { text, big: false });
+            notices.write(Notice { text, big: false, answer: false });
         }
     }
     let Some(index) = dial else {

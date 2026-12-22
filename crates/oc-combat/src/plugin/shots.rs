@@ -5,7 +5,9 @@ use super::{
     *,
 };
 use crate::{
-    aim, driveby,
+    aim,
+    arsenal::{self, Load},
+    driveby,
     health::Part,
     trace::{CHEST, Hit, Scene, Struck, forward},
     weapons::{Trigger, scatter},
@@ -128,6 +130,7 @@ pub fn shoot(
             c.rounds.add(gun, gun.magazine);
         }
         let empty_before = c.rounds.loaded == 0;
+        let load = arsenal::load(c.weapon.id);
         match c.rounds.trigger(gun, now, fresh) {
             Trigger::Waiting => {
                 // An automatic held on an empty magazine changes it by itself.
@@ -151,7 +154,9 @@ pub fn shoot(
             f.recoil.spread(gun, if raised > 0.9 { 1.0 } else { 0.0 }) * if blind.is_some() { BLIND_SPREAD } else { 1.0 }
         } else {
             let distance = aim_at.map_or(10.0, |a| a.distance(start));
-            spread(distance, foe_speed, shots % 8, skill).max(gun.aimed)
+            // The two darts of a stunner fly apart only a little, or it would be no warning but a lottery.
+            let sure = if load == Load::Stun { 0.35 } else { 1.0 };
+            (spread(distance, foe_speed, shots % 8, skill) * sure).max(gun.aimed)
         };
         let wide = ride.map_or(wide, |r| driveby::spread(wide, r.velocity.length(), f.shake.now, r.seat.seat == 0));
         let (kick, kick_side) = f.recoil.shot(gun, luck.0.unit());
@@ -159,7 +164,7 @@ pub fn shoot(
             let more = if blind.is_some() { 1.5 } else { 1.0 };
             out.turn.write(TurnView { yaw: kick_side * more, pitch: kick * more });
         }
-        let tell = answers_to_the_law(role) && now - f.shot_told_at > 1.0;
+        let tell = answers_to_the_law(role) && load != Load::Stun && now - f.shot_told_at > 1.0;
         if tell {
             f.shot_told_at = now;
         }
@@ -169,7 +174,22 @@ pub fn shoot(
         let mut people_hit: Vec<(Entity, Harmed)> = vec![];
         let mut cars_hit: Vec<(Entity, f32, Vec3)> = vec![];
         let mut first: Option<Hit<Entity>> = None;
-        for pellet in 0..gun.pellets {
+        let flying = if let Load::Flies(thing) = load { Some(thing) } else { None };
+        if let Some(thing) = flying {
+            let velocity = scatter(way, wide, luck.0.unit(), luck.0.unit()) * thing.ways().speed;
+            out.launch.write(super::throw::Launch {
+                thing,
+                at: start,
+                velocity,
+                by: id,
+                own: ride.map(|r| r.car),
+                harm: gun.damage,
+                fuse: None,
+                mark: None,
+            });
+        }
+        let pellets = if flying.is_some() { 0 } else { gun.pellets };
+        for pellet in 0..pellets {
             let flies = scatter(way, wide, luck.0.unit(), luck.0.unit());
             let hit = scene.shoot(&own, start, flies, gun.range);
             let amount = gun.damage_at(hit.distance);
@@ -198,7 +218,7 @@ pub fn shoot(
             }
             first.get_or_insert(hit);
         }
-        for (car, amount, at) in cars_hit {
+        for (car, amount, at) in cars_hit.into_iter().filter(|c| c.1 > 0.0) {
             out.car.write(ShotCar { car, by: Some(id), amount, at, way });
         }
         for (who, harm) in &people_hit {
@@ -209,8 +229,17 @@ pub fn shoot(
                 amount *= PLAYER_SHARE * if victim.seated.is_some() { IN_CAR } else { 1.0 };
             }
             out.hurt.write(Hurt { who: *who, by: Some(id), amount, how: Harm::Shot, at: harm.at, push: harm.push });
+            if load == Load::Stun
+                && let Ok(mut victim) = folk.get_mut(*who)
+            {
+                out.effect(Fx::Spark, harm.at, -way, 0.3);
+                let seconds = if victim.player { crate::foes::PLAYER_LIES } else { arsenal::STUNS };
+                victim.fight.sleep_until(now + seconds);
+                victim.fight.drop_everything(now + seconds);
+            }
         }
-        let to = first.map_or(start + way * gun.range, |h| h.at);
+        // What flies has not hit anything yet: nobody is to look at the end of its range.
+        let to = first.map_or(if flying.is_some() { muzzle + way } else { start + way * gun.range }, |h| h.at);
         out.fired.write(Fired { by: id, from: muzzle, to, hit: people_hit.first().map(|(who, _)| *who) });
         out.effect(Fx::Muzzle, muzzle, way, if gun.pellets > 1 { 1.4 } else { 1.0 });
         out.alarm.write(Alarm { at, kind: AlarmKind::Gunshot, by: Some(id), reach: gun.loud });

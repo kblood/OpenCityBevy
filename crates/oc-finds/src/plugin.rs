@@ -115,7 +115,7 @@ pub(crate) struct Tell<'w> {
 }
 impl Tell<'_> {
     fn note(&mut self, text: impl Into<String>, big: bool) {
-        self.notice.write(Notice { text: text.into(), big });
+        self.notice.write(Notice { text: text.into(), big, answer: false });
     }
     fn line(&mut self, who: &str, text: impl Into<String>) {
         let text = text.into();

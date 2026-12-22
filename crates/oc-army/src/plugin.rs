@@ -53,6 +53,7 @@ impl Plugin for ArmyPlugin {
         app.init_resource::<Army>()
             .init_resource::<ClosedLanes>()
             .init_resource::<DepotRules>()
+            .init_resource::<wants::Smokes>()
             .init_resource::<wants::ArmyFront>()
             .add_message::<wants::SetStars>()
             .add_message::<wants::Spotted>()
@@ -160,6 +161,8 @@ struct Army {
     block: Option<Standing>,
     /// Smoke: where, since when, how wide now.
     smokes: Vec<(Vec3, f64, f32)>,
+    /// Smoke of others: middle, radius.
+    haze: Vec<(Vec3, f32)>,
     /// Who takes aimed shots now, and when last.
     aimed: Vec<(Entity, f64)>,
     /// Damage to the helicopter since it last looked.
@@ -204,6 +207,7 @@ impl Default for Army {
             column: (0, None),
             block: None,
             smokes: vec![],
+            haze: vec![],
             aimed: vec![],
             heli_hurt: 0.0,
             boom: Boom::Shut,
@@ -242,11 +246,12 @@ impl Army {
     fn sight(&self, solids: &Solids, a: Vec3, b: Vec3) -> bool {
         let way = b - a;
         let far = way.length();
-        let clear = |c: &(Vec3, f64, f32)| {
-            let t = ((c.0 - a).dot(way) / way.length_squared().max(1e-3)).clamp(0.0, 1.0);
-            c.0.distance(a + way * t) > c.2 * 0.8
+        let clear = |at: Vec3, size: f32| {
+            let t = ((at - a).dot(way) / way.length_squared().max(1e-3)).clamp(0.0, 1.0);
+            at.distance(a + way * t) > size * 0.8
         };
-        self.smokes.iter().all(clear) && (far < 0.4 || solids.sweep(a, way / far, far, 0.05) >= far - 0.35)
+        let open = self.smokes.iter().all(|s| clear(s.0, s.2)) && self.haze.iter().all(|s| clear(s.0, s.1));
+        open && (far < 0.4 || solids.sweep(a, way / far, far, 0.05) >= far - 0.35)
     }
     /// Everybody on foot who is neither `me` nor the player.
     fn others(&self, me: Entity) -> impl Iterator<Item = Vec2> + '_ {

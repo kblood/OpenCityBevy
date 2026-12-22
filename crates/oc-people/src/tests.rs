@@ -237,6 +237,27 @@ fn ten_minutes_in_the_street() {
     assert!(sat > 0 && talked > 0, "nobody used the bench, or nobody talked");
 }
 
+/// A driver who left the car in the middle of the road, on the far side of it.
+#[test]
+fn somebody_in_the_road_walks_round_the_car_beside_them() {
+    for x in [34.2, 35.6] {
+        let mut s = Sim::new();
+        let car = Car { id: 77, at: Vec2::new(35.0, 3.0), way: Vec2::X, velocity: Vec2::ZERO, half: Vec2::new(1.0, 2.1) };
+        s.cars.push(car);
+        let id = s.add(Vec2::new(x, 1.6), |_| true, false);
+        for _ in 0..240 {
+            s.step(1.0 / 30.0);
+            // Core keeps people outside the metal.
+            let m = s.crowd.get_mut(id).unwrap();
+            let out = m.at - m.at.clamp(car.at - Vec2::new(2.1, 1.0), car.at + Vec2::new(2.1, 1.0));
+            if out.length() < RADIUS {
+                m.at += out.normalize_or(Vec2::NEG_Y) * (RADIUS - out.length());
+            }
+        }
+        assert!(!s.streets.on_road(s.at(id), 0.0), "from {x}: still at {}", s.at(id));
+    }
+}
+
 #[test]
 fn two_people_pass_each_other() {
     let mut s = Sim::new();
@@ -310,6 +331,8 @@ fn tempers_differ() {
     assert_eq!(r(Sort::Commuter, Weapon, 8.0), BackOff);
     assert_eq!(r(Sort::Student, Weapon, 12.0), Look);
     assert_eq!(react(Sort::Regular, 0.9, Weapon, 8.0, 0.5), Look);
+    // A mask makes them wary; nobody runs.
+    assert_eq!([r(Sort::Shopper, Mask, 5.0), r(Sort::Regular, Mask, 5.0), r(Sort::Shopper, Mask, 9.5)], [BackOff, Look, Ignore]);
     for who in [Sort::Commuter, Sort::Student, Sort::Regular, Sort::Shopper] {
         assert_eq!(r(who, Shot, 20.0), Flee);
         assert_eq!(react(who, 0.5, Shot, 5.0, 0.01), Cower);

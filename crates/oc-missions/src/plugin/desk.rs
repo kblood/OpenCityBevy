@@ -5,7 +5,10 @@ use super::{
     stage::{Hero, Stage},
     story, town, work,
 };
-use crate::phone::{Facts, Key, Order, Phone};
+use crate::{
+    phone::{App, Facts, Key, Order, Phone},
+    wants::AppOpened,
+};
 use bevy::prelude::*;
 use oc_contract::*;
 
@@ -43,12 +46,16 @@ pub fn think(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
     }
 
     if !desk.phone.open {
-        if st.pressed(Action::Phone) && st.menu.owner.is_empty() && !hero.dead && !st.held.aiming {
+        let back = st.back.read().last().map(|b| b.id.clone());
+        if (back.is_some() || st.pressed(Action::Phone)) && st.menu.owner.is_empty() && !hero.dead && !st.held.aiming {
             desk.stops = town::stops(desk, hero);
             let mut phone = std::mem::take(&mut desk.phone);
             let facts = facts(desk, st, hero, true);
             for (who, text) in phone.take_out(&facts) {
                 st.speak(&who, &text);
+            }
+            if let Some(app) = facts.apps.iter().find(|a| Some(&a.id) == back.as_ref()) {
+                phone.point(&app.name);
             }
             st.pressed.focus = Focus::Menu;
             // The press that opened it chooses nothing.
@@ -124,6 +131,14 @@ fn facts<'a>(desk: &'a Desk, st: &Stage, hero: &Hero, all: bool) -> Facts<'a> {
         facts.races = desk.jobs.races.iter().map(|r| (r.name.clone(), r.fee, r.prize)).collect();
         facts.services = desk.jobs.depots.iter().map(|d| (d.service, d.name.clone())).collect();
         facts.cab = desk.stops.clone();
+        let app = |a: &crate::wants::PhoneApp| App {
+            id: a.id.clone(),
+            name: a.name.clone(),
+            right: a.right.clone(),
+            note: a.note.clone(),
+            why: a.why.clone(),
+        };
+        facts.apps = st.apps.0.iter().map(app).collect();
     }
     facts
 }
@@ -143,6 +158,7 @@ fn carry_out(desk: &mut Desk, st: &mut Stage, hero: &Hero, order: Order) {
         Order::Abandon => story::abandon(desk, st),
         Order::Cab(n) => town::call(desk, st, hero, n),
         Order::SendCabAway => town::send_away(desk, st),
+        Order::App(id) => _ = st.opened.write(AppOpened { id }),
         Order::Save => {
             st.save.write(SaveRequest { load: false });
         }

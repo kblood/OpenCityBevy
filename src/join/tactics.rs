@@ -1,0 +1,218 @@
+//! What the police need for their tactics and what shows of them: clothes of the special crews, the dog, torches at night, and
+//! what the police may know of hiding places and of the player's clothes.
+
+use super::shapes::dress;
+use crate::{
+    core::Between,
+    look::*,
+    stage::{Drawn, Stage},
+};
+use bevy::{mesh::MeshTag, prelude::*};
+use oc_contract::{Body, Clock, Person, Phase, Town, View};
+use {oc_combat::wants as combat, oc_figures::wants as figures, oc_hideouts::wants as hideouts, oc_police::wants as police};
+
+pub struct TacticsJoin;
+impl Plugin for TacticsJoin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Update, (team, plain, kneels, rooms, lenient, air).in_set(Between::Begin))
+            .add_systems(Update, (dog, torches).in_set(Phase::Show).run_if(resource_exists::<Stage>.and_then(resource_exists::<Town>)));
+    }
+}
+
+/// Dark blue-grey, without any sign on it.
+const TEAM: figures::FieldDress = figures::FieldDress {
+    helmet: 0x262b33,
+    helmet_band: 0x15181d,
+    vest: 0x1e2229,
+    shirt: 0x39414d,
+    trousers: 0x2f3640,
+    trim: 0x4b5461,
+    boots: 0x17181b,
+    soles: 0x0f1012,
+    pack: None,
+    goggles: Some(0x5b6570),
+};
+/// Tops and trousers of officers in plain clothes.
+const PLAIN: [(u32, u32); 4] = [(0x6b5a48, 0x35383f), (0x4f5b52, 0x2f3340), (0x5a6270, 0x4a4038), (0x7a7468, 0x2c2f36)];
+
+type Undressed = (With<Person>, With<police::Tactical>, Without<figures::FieldDress>);
+fn team(mut commands: Commands, new: Query<Entity, Undressed>) {
+    for e in &new {
+        commands.entity(e).try_insert(TEAM);
+    }
+}
+
+type Uniformed = (With<police::PlainClothes>, Without<figures::Colours>);
+fn plain(mut commands: Commands, new: Query<(Entity, &Person), Uniformed>) {
+    for (e, person) in &new {
+        let (top, legs) = PLAIN[person.seed as usize % PLAIN.len()];
+        commands.entity(e).try_insert(figures::Colours { top, legs, hat: None });
+    }
+}
+
+fn kneels(mut commands: Commands, new: Query<Entity, Added<police::Kneels>>, mut up: RemovedComponents<police::Kneels>) {
+    for e in up.read() {
+        if let Ok(mut e) = commands.get_entity(e) {
+            e.try_remove::<figures::Stance>();
+        }
+    }
+    for e in &new {
+        commands.entity(e).try_insert(figures::Stance { crouch: true, lean: 0.0 });
+    }
+}
+
+/// Hideouts are where somebody hides. They never move, so once is enough.
+fn rooms(places: Res<hideouts::Hideouts>, mut rooms: ResMut<police::Rooms>) {
+    if rooms.0.len() == places.0.len() {
+        return;
+    }
+    let room = |h: &hideouts::Hideout| {
+        // Nobody searches from the roof or out of the water.
+        let doors = h.ways_in.iter().filter(|w| w.0 != "roof" && w.0 != "water").map(|w| w.1).collect();
+        police::Room { at: h.at, radius: h.radius, doors }
+    };
+    rooms.0 = places.0.iter().map(room).collect();
+}
+
+fn lenient(from: Res<police::Lenient>, mut to: ResMut<combat::Lenient>) {
+    to.set_if_neq(combat::Lenient(from.0));
+}
+
+/// Never the team's smoke and stinging gas at once.
+fn air(
+    smoke: Res<police::TeamSmoke>,
+    gas: Res<combat::GasOut>,
+    mut no_gas: ResMut<combat::TeamSmoke>,
+    mut no_smoke: ResMut<police::GasOut>,
+) {
+    no_gas.set_if_neq(combat::TeamSmoke(smoke.0));
+    no_smoke.set_if_neq(police::GasOut(gas.0));
+}
+
+// ---- the dog ------------------------------------------------------------------------------------------------------------
+
+/// How far its legs are in their swing.
+#[derive(Component, Default)]
+struct Gait(f32);
+/// A leg: where it hangs, and its share of the swing.
+#[derive(Component, Clone, Copy)]
+struct Leg {
+    hip: Vec3,
+    share: f32,
+}
+const LEGS: [Leg; 4] = [
+    Leg { hip: Vec3::new(0.085, 0.44, 0.24), share: 0.0 },
+    Leg { hip: Vec3::new(-0.085, 0.44, 0.24), share: std::f32::consts::PI },
+    Leg { hip: Vec3::new(0.085, 0.44, -0.24), share: std::f32::consts::PI },
+    Leg { hip: Vec3::new(-0.085, 0.44, -0.24), share: 0.0 },
+];
+
+/// A brown and black shepherd in a plain harness.
+fn trunk() -> Builder {
+    let [coat, back, harness] = [0x9a6b3c, 0x2b2420, 0x33404d].map(|c| Paint::new(c, Layer::Plain));
+    let mut b = Builder::default();
+    b.block(Vec3::new(0.0, 0.5, -0.02), Vec3::new(0.21, 0.2, 0.62), coat);
+    b.block(Vec3::new(0.0, 0.61, -0.06), Vec3::new(0.19, 0.05, 0.56), back);
+    b.block(Vec3::new(0.0, 0.52, 0.2), Vec3::new(0.25, 0.27, 0.2), harness);
+    b.block(Vec3::new(0.0, 0.68, 0.34), Vec3::new(0.14, 0.22, 0.16), coat);
+    b.block(Vec3::new(0.0, 0.82, 0.44), Vec3::new(0.17, 0.16, 0.2), coat);
+    b.block(Vec3::new(0.0, 0.78, 0.6), Vec3::new(0.09, 0.09, 0.15), back);
+    for side in [-0.06, 0.06] {
+        b.block(Vec3::new(side, 0.94, 0.39), Vec3::new(0.05, 0.11, 0.04), back);
+    }
+    b.block(Vec3::new(0.0, 0.5, -0.45), Vec3::new(0.06, 0.06, 0.28), back);
+    b
+}
+
+fn dog(
+    mut commands: Commands,
+    clock: Res<Clock>,
+    stage: Res<Stage>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut drawn: Local<Option<(Drawn, Drawn)>>,
+    new: Query<Entity, (With<police::Dog>, Without<Gait>)>,
+    mut dogs: Query<(&Body, &police::Dog, &Children, &mut Gait, &mut Transform)>,
+    mut legs: Query<(&Leg, &mut Transform), Without<Gait>>,
+) {
+    let tag = MeshTag::new(TAG_TINT | 0xff_ffff);
+    for e in &new {
+        let (body, leg) = drawn.get_or_insert_with(|| {
+            let mut leg = Builder::default();
+            leg.block(Vec3::new(0.0, -0.21, 0.0), Vec3::new(0.07, 0.42, 0.08), Paint::new(0x86592f, Layer::Plain));
+            (dress(&stage, &mut meshes, trunk().finish()), dress(&stage, &mut meshes, leg.finish()))
+        });
+        commands.entity(e).try_insert((Gait::default(), Transform::IDENTITY, Visibility::Visible)).with_children(|c| {
+            c.spawn((body.clone(), tag.clone(), Transform::IDENTITY, Visibility::Inherited));
+            for part in LEGS {
+                c.spawn((leg.clone(), tag.clone(), Transform::from_translation(part.hip), Visibility::Inherited, part));
+            }
+        });
+    }
+    for (body, dog, children, mut gait, mut at) in &mut dogs {
+        // Holding on, it leans back and pulls.
+        let pitch = if dog.holds { 0.12 + 0.05 * (clock.seconds as f32 * 17.0).sin() } else { 0.0 };
+        let turn = Quat::from_rotation_y(body.yaw) * Quat::from_rotation_x(-pitch);
+        at.set_if_neq(Transform::from_translation(body.at).with_rotation(turn));
+        gait.0 = (gait.0 + dog.speed * clock.dt * 5.5) % std::f32::consts::TAU;
+        let wide = (dog.speed * 0.2).min(0.75);
+        for child in children.iter() {
+            let Ok((leg, mut own)) = legs.get_mut(child) else { continue };
+            let swing = Quat::from_rotation_x((gait.0 + leg.share).sin() * wide);
+            own.set_if_neq(Transform::from_translation(leg.hip).with_rotation(swing));
+        }
+    }
+}
+
+// ---- torches ------------------------------------------------------------------------------------------------------------
+
+/// Only the nearest shine: the shader has room for eight lamps in all, and those of the hideouts need some.
+const TORCHES: usize = 4;
+/// Their colour, which also tells them from the lamps of the hideouts.
+const BEAM: u32 = 0xfff2d8;
+const SEEN: f32 = 90.0;
+
+/// A torch lights the ground some steps ahead of whoever holds it.
+fn torches(
+    mut commands: Commands,
+    view: Res<View>,
+    stage: Res<Stage>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut lamps: ResMut<hideouts::Lamps>,
+    mut pool: Local<Vec<Entity>>,
+    held: Query<&Body, With<police::Torch>>,
+    mut shown: Query<(&mut Transform, &mut Visibility), Without<Body>>,
+) {
+    let mut near: Vec<(f32, &Body)> = held.iter().map(|b| (b.at.distance(view.eye), b)).filter(|b| b.0 < SEEN).collect();
+    if near.is_empty() && !lamps.0.iter().any(|l| l.colour == BEAM) {
+        return;
+    }
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    near.truncate(TORCHES);
+    lamps.0.retain(|l| l.colour != BEAM);
+    let way = |b: &Body| Vec3::new(b.yaw.sin(), 0.0, b.yaw.cos());
+    lamps.0.extend(near.iter().map(|(_, b)| hideouts::Lamp { at: b.at + way(b) * 4.5 + Vec3::Y * 1.6, reach: 5.0, colour: BEAM }));
+    if pool.is_empty() {
+        let mut b = Builder::default();
+        b.block(Vec3::ZERO, Vec3::new(0.05, 0.05, 0.22), Paint::new(0x1b1d20, Layer::Plain));
+        b.block(Vec3::new(0.0, 0.0, 0.13), Vec3::new(0.08, 0.08, 0.05), Paint::new(BEAM, Layer::Plain).code(LAMP));
+        let torch = dress(&stage, &mut meshes, b.finish());
+        for _ in 0..TORCHES {
+            let parts = (torch.clone(), MeshTag::new(TAG_TINT | TAG_LAMPS | 0xff_ffff), Transform::IDENTITY, Visibility::Hidden);
+            pool.push(commands.spawn(parts).id());
+        }
+        return;
+    }
+    for (i, e) in pool.iter().enumerate() {
+        let Ok((mut at, mut visible)) = shown.get_mut(*e) else { continue };
+        let Some((_, b)) = near.get(i) else {
+            visible.set_if_neq(Visibility::Hidden);
+            continue;
+        };
+        // In the left hand; the right one is for the weapon.
+        let ahead = way(b);
+        let left = Vec3::new(ahead.z, 0.0, -ahead.x);
+        let place = b.at + ahead * 0.38 + left * 0.27 + Vec3::Y * 1.12;
+        at.set_if_neq(Transform::from_translation(place).with_rotation(Quat::from_rotation_y(b.yaw)));
+        visible.set_if_neq(Visibility::Visible);
+    }
+}

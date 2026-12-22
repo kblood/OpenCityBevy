@@ -11,7 +11,7 @@ pub const CHOICE: &str = "choice";
 /// The player has heard enough. A talk that has to be overheard cannot be hurried.
 pub fn skips(run: &Run, st: &mut Stage, hero: &Hero) -> bool {
     let open = matches!(run.now().what, What::Talk { .. }) && !run.now().secret && run.in_scene(hero.at());
-    open && st.offer(2, "Skip")
+    open && st.offer(3, "Skip")
 }
 
 /// Shows the choice, and returns the number of the row that was taken.
