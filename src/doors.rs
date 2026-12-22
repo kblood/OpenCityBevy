@@ -208,6 +208,7 @@ fn seize(car: &mut (Mut<Built>, Mut<Vehicle>, Mut<Pedals>, Mut<Motion>, Mut<Owne
 /// Answers [`GetIn`].
 pub(crate) fn answer_get_in(
     mut asked: MessageReader<GetIn>,
+    crafts: Query<(), With<OffRoad>>,
     mut commands: Commands,
     fleet: Res<Fleet>,
     centre: Res<Centre>,
@@ -218,7 +219,12 @@ pub(crate) fn answer_get_in(
     mut told: MessageWriter<GotIn>,
 ) {
     let mut busy: Vec<Entity> = Vec::new();
-    for g in asked.read() {
+    let asked: Vec<GetIn> = asked.read().copied().collect();
+    for g in &asked {
+        // One key for the car and for the boat or the aircraft beside it: those take people aboard at once, and are the ones offered.
+        if asked.iter().any(|o| o.who == g.who && crafts.contains(o.car)) {
+            continue;
+        }
         let Ok((body, knocked, whose, player)) = people.get(g.who) else { continue };
         let Ok((_, car, built, mut vehicle, pedals, motion, owner)) = cars.get_mut(g.car) else { continue };
         if g.seat >= 4 || vehicle.shape <= 0.0 || knocked.limp || busy.contains(&g.who) || vehicle.seats.contains(&Some(g.who)) {

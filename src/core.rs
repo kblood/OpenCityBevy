@@ -1057,6 +1057,23 @@ mod tests {
     }
 
     #[test]
+    fn one_key_does_not_take_a_car_and_the_boat_beside_it() {
+        let mut app = plain(vec![]);
+        let me = me(&app);
+        let car = car(&mut app, CORE, Vec3::new(-2.6, 0.0, 0.0), 0.0, Motion::Still);
+        let boat = app.world_mut().spawn(OffRoad::Boat).id();
+        run(&mut app, 0.1);
+        for car in [car, boat] {
+            send(&mut app, GetIn { who: me, car, seat: 0, force: true });
+        }
+        run(&mut app, 0.1);
+        assert!(app.world().get::<Entering>(me).is_none());
+        send(&mut app, GetIn { who: me, car, seat: 0, force: true });
+        run(&mut app, 0.1);
+        assert!(app.world().get::<Entering>(me).is_some());
+    }
+
+    #[test]
     fn getting_out_ends_and_leaves_the_hands_free() {
         let mut app = plain(vec![]);
         let me = me(&app);
