@@ -54,7 +54,7 @@ tap fire
 wheel -2
 bird goose
 shot 08-geese-the-whole-flock
-# The bird book on the phone.
+# The bird book on the phone. Where somebody is calling just now, `choose` goes back to the phone's first page.
 tap t
 until menu 3
 tap backspace 2
