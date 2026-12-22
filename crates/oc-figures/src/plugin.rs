@@ -267,7 +267,7 @@ fn show(
                 crouch: stance.map_or(player && pressed.as_ref().is_some_and(|p| p.is(Action::Crouch)), |s| s.crouch),
                 lean: stance.map_or(0.0, |s| s.lean),
                 seat,
-                gun: aim.filter(|_| seated.is_some()).map(|a| (a.from, a.way)),
+                gun: aim.filter(|_| seated.is_some()).map(|a| (a.from + stands - body.at, a.way)),
                 water: afloat.filter(|_| seated.is_none()).copied(),
                 target,
                 dt: std::mem::take(owed),
