@@ -184,11 +184,11 @@ fn parked(crowd: &Crowd, s: &Scene, streets: &Streets, all: &[Prize]) -> Option<
 fn beside(s: &Scene, streets: &Streets, car: &Car, from: Vec2, y: f32) -> Option<Vec2> {
     let side = right(car.way);
     let toward = if (from - car.at).dot(side) < 0.0 { -1.0 } else { 1.0 };
-    let spots = [0.5, 1.0, 1.6].into_iter().flat_map(|out| [toward, -toward].map(|way| car.at + side * way * (car.half.x + out)));
+    let mut spots = [0.5, 1.0, 1.6].into_iter().flat_map(|out| [toward, -toward].map(|way| car.at + side * way * (car.half.x + out)));
     let clear = |p: &Vec2| {
         !streets.on_road(*p, 0.16) && !in_solid(s.solids, *p, y) && s.cars.iter().all(|c| c.at.distance(*p) > 8.0 || c.gap(*p) > 0.35)
     };
-    spots.into_iter().find(clear)
+    spots.find(clear)
 }
 
 /// Somebody who comes round the corner to one of the parked cars, where nobody sees them come.

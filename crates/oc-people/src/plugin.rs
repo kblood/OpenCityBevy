@@ -1133,7 +1133,7 @@ mod tests {
         app.insert_resource(Plenty(0));
         let mut parked = vec![];
         for x in [20.0, 30.0, 40.0, 100.0, 110.0, 120.0] {
-            let body = Body { at: Vec3::new(x, 0.0, 4.9), yaw: 1.5708, half: Vec3::new(0.9, 0.7, 2.2), ..default() };
+            let body = Body { at: Vec3::new(x, 0.0, 4.9), yaw: std::f32::consts::FRAC_PI_2, half: Vec3::new(0.9, 0.7, 2.2), ..default() };
             let car = Vehicle { model: "mote_hatch".into(), keeper: Keeper::Civilian, shape: 1.0, ..default() };
             parked.push(app.world_mut().spawn((body, car, Motion::Still, Owner(PARKED))).id());
         }
@@ -1154,15 +1154,16 @@ mod tests {
         assert_eq!(app.world().get::<Person>(asked.who).unwrap().role, Role::Criminal);
 
         app.world_mut().write_message(GotIn { who: asked.who, car: asked.car, seat: 0, pulled_out: None });
+        let mut crime = app.world().resource::<Messages<Crime>>().get_cursor_current();
+        let mut say = app.world().resource::<Messages<Say>>().get_cursor_current();
         let (mut crimes, mut shouts) = (vec![], 0);
         for _ in 0..6 {
             app.update();
-            let all = app.world().resource::<Messages<Crime>>().iter_current_update_messages();
-            crimes.extend(all.filter(|c| c.by == asked.who).map(|c| c.kind));
-            shouts += app.world().resource::<Messages<Say>>().iter_current_update_messages().filter(|s| s.who == "Car owner").count();
+            crimes.extend(crime.read(app.world().resource()).filter(|c| c.by == asked.who).map(|c| c.kind));
+            shouts += say.read(app.world().resource()).filter(|s| s.who == "Car owner").count();
         }
         assert_eq!(crimes, [CrimeKind::CarTheft]);
-        let near = app.world().get::<Body>(asked.who).unwrap().at.distance(Vec3::new(70.0, 0.0, 8.5)) < 30.0;
+        let near = app.world().get::<Body>(asked.who).unwrap().at.distance(Vec3::new(70.0, 0.0, 8.5)) < CRY;
         assert_eq!(shouts, usize::from(near));
         for e in [asked.who, asked.car] {
             assert_eq!(app.world().get::<Owner>(e).unwrap().0, TRAFFIC);
