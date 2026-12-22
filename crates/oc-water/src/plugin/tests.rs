@@ -143,6 +143,15 @@ fn a_skipper_gives_a_ride_and_is_thrown_out_and_swims_ashore() {
     // By the harbour wall, a short way from a ladder and clear of the pontoons: beside one the skipper only steps onto it.
     app.world_mut().write_message(Teleport { who: car, at: Vec3::new(622.0, SEA, 200.0), yaw: 0.0 });
     app.world_mut().get_mut::<Body>(me).unwrap().at = Vec3::new(619.5, SEA, 200.0);
+    // A public boat takes nobody along whom the police are after.
+    app.world_mut().entity_mut(car).insert(Lawful);
+    app.insert_resource(Wanted { stars: 1, ..default() });
+    run(&mut app, 1);
+    assert!(app.world().resource::<Prompt>().text.starts_with("F  TAKE OVER THE"));
+    press(&mut app, Action::Interact);
+    run(&mut app, 1);
+    assert!(app.world().get::<Seated>(me).is_none() && !app.world().resource::<Prompt>().text.contains("RIDE ALONG"));
+    app.insert_resource(Wanted::default());
     // First the ordinary way: a ride along, and the skipper stays at the helm.
     run(&mut app, 1);
     press(&mut app, Action::Interact);

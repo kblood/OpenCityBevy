@@ -178,6 +178,10 @@ impl PartialEq for Drawing {
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct OnPad(pub bool);
 
+/// The mark the player has set on the map. Written here; **core** passes it on to the phone, whose taxi goes there.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Marker(pub Option<Vec2>);
+
 /// A picture over the rows of the open menu, such as a photo on the phone. Shown only while the menu is `owner`'s. **Core** passes it
 /// on from the camera.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]

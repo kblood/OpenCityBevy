@@ -77,6 +77,8 @@ The phone also has a camera: left mouse takes a picture, the wheel zooms, R turn
 
 Nine shops can be bought at their own counters, where the money they earn is also collected. Four homes are for sale too, each with a bed to save the game in, and a broker on the quay sells boats and aircraft. Thread & Tack sells clothes and the barber does hair, beards and tattoos; what you own hangs in every home of yours and goes with you in the boot of your car. The police look for the clothes that were described, so changing where nobody sees it helps. [docs/ECONOMY.md](docs/ECONOMY.md) has the prices.
 
+Three bus lines, the Hangline (a tram that hangs over Coral Gate Boulevard) and a small ferry on the bay take passengers. Boards at the stops say what comes and when, E gets on or waits, and E again skips to the next stop. The map shows the lines. The phone calls a taxi, which also drives to your own mark on the map.
+
 From two stars on the police have boats out on the bay, and they warn before they shoot.
 
 They know only what somebody saw or told them. Out of sight, other clothes or another car break the description that goes over the radio. In a chase some cars box you in while others wait at the crossings ahead; from three stars one nudges you, after a warning. On foot they search alleys, bins, parked cars and the ways into hideouts, with torches at night, and ask people who saw you. A dog follows where you walked: a car or water breaks the trail, E shakes it off, R gives up. One car comes in plain paint, and at four stars a tactical team uses smoke. Whoever gives up with E, also out of a standing car, keeps their weapons and pays half the bail. At one star a tired officer who is alone may take money (R).

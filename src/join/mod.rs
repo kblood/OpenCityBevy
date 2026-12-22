@@ -29,6 +29,7 @@ pub mod solids;
 pub mod tactics;
 pub mod talk;
 pub mod tally;
+pub mod transit;
 pub mod wardrobe;
 pub mod water;
 
@@ -45,6 +46,7 @@ impl Plugin for JoinPlugin {
         app.add_plugins(encounters::EncountersJoin);
         app.add_plugins(animals::AnimalsJoin);
         app.add_plugins(leisure::LeisureJoin);
+        app.add_plugins(transit::TransitJoin);
         app.add_plugins((water::WaterJoin, army::ArmyJoin, bay::BayJoin))
             .insert_resource(chart::chart())
             .insert_resource(saves::Slots(self.saves.clone()))

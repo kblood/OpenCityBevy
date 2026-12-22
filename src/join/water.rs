@@ -271,7 +271,7 @@ fn bars(gauges: Res<Gauges>, mut bars: ResMut<Bars>, mut swims: ResMut<Swims>) {
 // ---- the camera ---------------------------------------------------------------------------------------------------------
 
 /// The boat the player is in, for the camera. Whoever has the player ride on something else comes after it.
-pub(super) fn ride(mut game: ResMut<Game>, player: Query<&Seated, With<Player>>, boats: Query<(&Craft, &Body)>, yard: Res<Yard>) {
+pub(crate) fn ride(mut game: ResMut<Game>, player: Query<&Seated, With<Player>>, boats: Query<(&Craft, &Body)>, yard: Res<Yard>) {
     let own = player.single().ok().and_then(|s| boats.get(s.car).ok());
     game.ride = own.map(|(craft, body)| {
         let half = yard.0[craft.kind].model.half();

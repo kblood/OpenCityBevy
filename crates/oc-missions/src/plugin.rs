@@ -58,7 +58,8 @@ impl Plugin for MissionsPlugin {
             .add_message::<HideoutNews>()
             .init_resource::<Hideouts>()
             .init_resource::<Noticed>()
-            .init_resource::<Unarmed>();
+            .init_resource::<Unarmed>()
+            .init_resource::<MapMark>();
         app.add_message::<DepotAlarm>().init_resource::<DepotRules>().init_resource::<StoryEnd>();
         app.add_message::<StartAt>().init_resource::<Step>();
         app.add_message::<AppOpened>().add_message::<BackToPhone>().init_resource::<PhoneApps>();
@@ -119,6 +120,8 @@ pub struct Desk {
     cab: Option<town::Cab>,
     /// Where a cab goes from here and for how much, worked out when the phone comes out.
     stops: Vec<(String, i64)>,
+    /// The player's mark on the map: a cab goes there too.
+    mark: Option<Vec2>,
     fire: crate::fire::Response,
     troupe: Troupe,
     street: strangers::Street,
@@ -219,6 +222,7 @@ fn think(mut desk: ResMut<Desk>, mut stage: Stage, elsewhere: Option<Res<crate::
         start_at(desk, &mut stage, &hero, &to);
     }
 
+    desk.mark = stage.map_mark.0;
     desk::think(desk, &mut stage, &hero);
     story::think(desk, &mut stage, &hero);
     strangers::think(desk, &mut stage, &hero);

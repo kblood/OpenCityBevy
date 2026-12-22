@@ -42,6 +42,7 @@ pub const BIKES: [&str; 2] = ["basalt_roadster", "pip_commuter"];
 
 /// The army's vehicles are the last in the fleet.
 pub const ARMY: [&str; 3] = ["army_truck", "army_scout", "army_tracked"];
+pub const TRANSIT: [&str; 1] = ["city_bus"];
 
 /// A car's file: the ordinary ones are in `cars`, those with a job in `vehicles`, the army's in `army`.
 pub fn car_file(assets: &Path, id: &str, kind: &str) -> PathBuf {
@@ -577,7 +578,8 @@ pub fn open(assets: &Path, bare: bool) -> Result<(Fleet, Loader), String> {
     let cars = CARS.iter().map(|id| Model::read(&car_file(assets, id, "json")));
     let bikes = BIKES.iter().map(|id| ride::read(&car_file(assets, id, "json")));
     let army = ARMY.iter().map(|id| Model::read(&car_file(assets, id, "json")));
-    let models = cars.chain(bikes).chain(army).collect::<Result<Vec<_>, _>>()?;
+    let transit = TRANSIT.iter().map(|id| Model::read(&car_file(assets, id, "json")));
+    let models = cars.chain(bikes).chain(army).chain(transit).collect::<Result<Vec<_>, _>>()?;
     Ok((Fleet { models: Arc::new(models) }, load_in_background(city_folder(assets)?, bare)))
 }
 

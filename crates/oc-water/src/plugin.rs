@@ -369,6 +369,7 @@ fn prompts(
     me: Me,
     acts: Query<&Act>,
     boats: Query<(Entity, &Craft, &Vehicle)>,
+    (wanted, lawful): (Option<Res<Wanted>>, Query<(), With<Lawful>>),
     mut get_in: MessageWriter<GetIn>,
 ) {
     let Ok((who, body, seated, swimmer)) = me.single() else { return };
@@ -399,7 +400,8 @@ fn prompts(
         let m = &yard.0[craft.kind].model;
         let name = m.name.to_uppercase();
         let skipper = vehicle.seats[0].is_some();
-        let free = (1..m.seats.len()).find(|s| vehicle.seats[*s].is_none());
+        let refused = lawful.contains(car) && wanted.is_some_and(|w| w.stars > 0);
+        let free = (1..m.seats.len()).find(|s| vehicle.seats[*s].is_none() && !refused);
         // From boat to boat one steps with E, since F means off.
         let (key, action) = if own.is_some() { ("E", Action::Interact) } else { ("F", Action::EnterCar) };
         let verb = match vehicle.keeper {
