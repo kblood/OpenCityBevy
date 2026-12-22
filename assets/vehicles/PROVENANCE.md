@@ -22,7 +22,9 @@ No outside mesh, texture or photo is used. Licence: MIT, like the code.
 | `city_bus` | Low-floor city bus in cream and body paint, from `node crates/oc-transit/tools/make-transit.mjs`. No real operator. |
 | `tow_truck` | Truck with a deck and a crane; the cab takes the body paint. |
 | `burdock_tractor` | The farm's tractor with a harrow behind; the bonnet and the mudguards take the paint. |
+| `tallow_city`, `tallow_sprint` | A town bicycle with a basket and a light racer, from `crates/oc-vehicles/tools/bicycles.mjs`, sized from the same file as the motorbikes. |
 | `basalt_roadster`, `pip_commuter`, `wisp_scooter`, `drover_chopper` | The motorbikes, sized from `crates/oc-vehicles/src/bikes.rs`. |
 
 Names, makes and liveries are invented. Cars have the format `opencity-bevy.car.v1` of `assets/cars`; bikes have
-`opencity-bevy.bike.v1` (`body`, `front` turned about `steer`, and two `wheels` about their own axle).
+`opencity-bevy.bike.v1` (`body`, `front` turned about `steer`, and two `wheels` about their own axle; a bicycle also
+has `cranks`: the cranks about their axle, the left and the right pedal about theirs, and the stand about its hinge).

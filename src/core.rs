@@ -507,7 +507,7 @@ fn player_wishes(
     clock: Res<Clock>,
     mut game: ResMut<Game>,
     mut player: Query<(&mut Walk, &Act, Option<&Seated>, Has<Dead>), With<Player>>,
-    mut cars: Query<(&mut Pedals, &mut Vehicle)>,
+    mut cars: Query<(&mut Pedals, &mut Vehicle, Option<&mut Bike>)>,
     police: Option<Res<oc_police::wants::PlayerHeld>>,
     mut kicks: MessageReader<TurnView>,
     mut notice: MessageWriter<Notice>,
@@ -534,11 +534,17 @@ fn player_wishes(
     let step = if able { pressed.step.clamp_length_max(1.0) } else { Vec2::ZERO };
     *walk = Walk::default();
     if let Some(seated) = seated {
-        if let Ok((mut pedals, mut vehicle)) = cars.get_mut(seated.car)
+        if let Ok((mut pedals, mut vehicle, bike)) = cars.get_mut(seated.car)
             && seated.seat == 0
         {
             let whole = if able { pressed.step.clamp(Vec2::NEG_ONE, Vec2::ONE) } else { Vec2::ZERO };
             *pedals = Pedals { drive: whole.y, steer: -whole.x, handbrake: able && pressed.is(Action::Handbrake) };
+            // On a bicycle one brakes with S, sprints with the key for running and hops with the one of the handbrake.
+            if let Some(mut bike) = bike.filter(|_| vehicle.pedalled()) {
+                pedals.handbrake = false;
+                bike.sprint = able && pressed.is(Action::Run);
+                bike.hop |= able && pressed.now(Action::Handbrake);
+            }
             let horn = able && pressed.is(Action::Horn);
             if vehicle.horn != horn {
                 vehicle.horn = horn;

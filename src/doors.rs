@@ -395,7 +395,7 @@ pub(crate) fn answer_get_in(
         let unseen = !player && body.at.distance(centre.0) > 70.0;
         let blocks = if unseen { Vec::new() } else { blocks_near(&cars, &fleet, body.at) };
         let Ok((_, car, built, mut vehicle, pedals, motion, owner)) = cars.get_mut(g.car) else { continue };
-        if g.seat >= 4
+        if g.seat >= if vehicle.pedalled() { 1 } else { 4 }
             || vehicle.shape <= 0.0
             || car.tip.on()
             || knocked.limp

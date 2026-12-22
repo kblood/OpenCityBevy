@@ -461,6 +461,10 @@ impl Vehicle {
     pub fn for_hire(&self) -> bool {
         self.model == "city_taxi" && self.shape > 0.0 && self.seats[0].is_some() && self.seats[1..].iter().all(Option::is_none)
     }
+    /// A bicycle: no engine, no fuel, no plate.
+    pub fn pedalled(&self) -> bool {
+        self.model.starts_with("tallow_")
+    }
 }
 /// On a [`Vehicle`] that is neither a car nor a bike. Its own system moves it, and answers who gets in and out.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
