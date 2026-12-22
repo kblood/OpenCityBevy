@@ -530,7 +530,7 @@ fn think(
                         };
                         if !looks || to_player < 25.0 {
                             let text = lines[dice.below(lines.len())].into();
-                            out.say.write(Say { who: "Driver".into(), text, seconds: 2.5 });
+                            out.say.write(Say { who: "Driver".into(), text, seconds: 2.5, kind: Spoken::Street });
                         }
                     }
                 }
