@@ -1,5 +1,5 @@
 use super::*;
-use bevy::{asset::AssetPlugin, time::TimeUpdateStrategy};
+use bevy::{asset::AssetPlugin, input::gamepad::GamepadInput, time::TimeUpdateStrategy};
 use std::{sync::Arc, time::Duration};
 
 /// A small app with the contract's items, a made-up city and a player at its middle, without window, drawing or sound.
@@ -75,6 +75,30 @@ fn keys_fill_pressed_and_the_pause_menu_takes_them() {
     assert_eq!((p.focus, p.just.len()), (Focus::Game, 0), "resumed, and Enter does nothing else");
     app.update();
     assert!(matches!(screen(&app), Screen::Play(_)));
+}
+
+#[test]
+fn a_stick_that_leans_when_the_menu_opens_moves_nothing() {
+    let mut app = app();
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    let push = |app: &mut App, y: f32| {
+        app.world_mut().get_mut::<Gamepad>(pad).unwrap().analog_mut().set(GamepadInput::Axis(GamepadAxis::LeftStickY), y);
+        app.update();
+    };
+    let chosen = |app: &App| {
+        let Screen::Sheet(sheet) = screen(app) else { panic!("no pause menu") };
+        sheet.chosen
+    };
+    push(&mut app, -1.0);
+    assert_eq!(app.world().resource::<Pressed>().step, Vec2::NEG_Y, "walking");
+    press(&mut app, KeyCode::KeyP);
+    for _ in 0..20 {
+        app.update();
+    }
+    assert_eq!(chosen(&app), 0, "still walking, as far as the thumb knows");
+    push(&mut app, 0.0);
+    push(&mut app, -1.0);
+    assert_eq!(chosen(&app), 1, "let go and pushed again it is a key");
 }
 
 #[test]

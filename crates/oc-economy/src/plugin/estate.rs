@@ -320,7 +320,8 @@ pub(super) fn aircraft(
         let stand = stands.iter().find(|s| s.key == flown.0);
         let lost = |s: &craft::Stand| v.shape <= 0.0 || s.at.distance(body.at) > 15.0;
         let done = stand.is_none_or(|s| lost(s) && body.at.distance(me.at) > LEFT);
-        if done && v.seats.iter().all(Option::is_none) {
+        // One that a mission has borrowed is where the mission wants it.
+        if done && v.keeper != Keeper::Story && v.seats.iter().all(Option::is_none) {
             commands.entity(entity).despawn();
         } else {
             out.push(flown.0);
