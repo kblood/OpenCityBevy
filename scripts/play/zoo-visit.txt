@@ -20,7 +20,8 @@ face -291 1.2 -720 1
 hold w 3
 shot 36-inside
 walk -312 -729.3 25
-reads 4 feeding: penguins
+# What a board says gives way to every other line. Somebody may be calling just now, and rings for 14 seconds: that is waited out.
+reads 20 feeding: penguins
 state
 
 # ---- somebody climbed in to the rhinos: words first, then a push
