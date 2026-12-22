@@ -411,6 +411,10 @@ fn leave(site: &mut Site, i: usize, ledger: &mut Ledger, day: u32, told: &mut Ve
                 r.empty.push(p);
             }
         }
+        if !r.empty.is_empty() && r.back_on.is_none() {
+            // Nothing is missing but the people, so others come tomorrow.
+            r.back_on = Some(day + 1);
+        }
     }
     told.push((i, What::Left { unseen: !v.seen && !v.alarm, cleared: v.cleared, looted: v.safe || v.worth > 0, alive }));
     bonus

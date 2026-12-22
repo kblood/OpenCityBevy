@@ -168,9 +168,10 @@ pub fn depot(
     p.watch.rules(rules.quiet, rules.guests);
     let mut took = None;
     for (car, _, vehicle, bay, owner) in &parked {
-        if vehicle.seats[0] == Some(mark.who) && owner.0 == ARMY {
+        // Core takes a vehicle over as soon as the player opens its door, so whose it is says nothing yet.
+        if vehicle.seats[0] == Some(mark.who) {
             took = Some((car, bay));
-        } else if owner.0 != ARMY {
+        } else if owner.0 != ARMY && vehicle.seats[0].is_some() {
             commands.entity(car).remove::<Parked>();
         }
     }
@@ -206,6 +207,7 @@ pub fn depot(
             News::Stolen(_) => {
                 let Some((car, bay)) = took else { continue };
                 p.taken[bay.bay] = now;
+                commands.entity(car).remove::<Parked>();
                 out.more.depot.write(DepotEvent::Stolen { car, model: bay.model });
                 out.release.write(Release { entity: car, to: "core" });
             }
