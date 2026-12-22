@@ -2,7 +2,10 @@
 
 use crate::core::Between;
 use bevy::prelude::*;
-use oc_camera::wants::{Lens, Take, Wildlife};
+use oc_camera::{
+    pose::ahead as looks,
+    wants::{Lens, Take, Wildlife},
+};
 use oc_contract::{Body, Phase, Player};
 use oc_gators::{
     mind::REACH,
@@ -50,8 +53,10 @@ fn pictures(
     mut takes: MessageReader<Take>,
     mut snapped: MessageWriter<Snapped>,
 ) {
-    if takes.read().count() > 0 && lens.0.is_some_and(|at| at.hour.is_none()) {
-        snapped.write(Snapped);
+    if takes.read().count() > 0
+        && let Some(at) = lens.0.filter(|at| at.hour.is_none())
+    {
+        snapped.write(Snapped { eye: at.eye, forward: looks(at.yaw, at.pitch), fov: at.fov });
     }
     let ours = |name: &str| name.contains("alligator") || name.contains("crocodile") || name.contains("Landlord");
     if gators.pack.all.is_empty() && !wild.0.iter().any(|w| ours(&w.0)) {

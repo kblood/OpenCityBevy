@@ -3,13 +3,16 @@
 
 use crate::{
     mind::{Does, Gator},
-    pack::{Pack, STRAYS},
+    pack::{Models, Pack, STRAYS},
     places::{Kind, MAUD, Part, SITES, dry_spot, lets_go, put_down},
-    wants::{Hero, News, Senses, Told},
+    wants::{Hero, News, Senses, Snapped, Told},
 };
 use glam::{Vec2, Vec3};
 use oc_beasts::luck::{ahead, flat, lift};
-use oc_city::outland::{LANDING, marsh};
+use oc_city::{
+    collide::World,
+    outland::{LANDING, marsh},
+};
 use serde::{Deserialize, Serialize};
 use std::f32::consts::FRAC_PI_2;
 
@@ -340,15 +343,12 @@ impl Tasks {
         self.said += 1;
     }
 
-    /// The player has taken a picture from here.
-    pub fn snapped(&mut self, eye: Vec3, forward: Vec3, pack: &Pack, told: &mut Told) {
+    /// The player has taken a picture. Through a wall it is one of the wall.
+    pub fn snapped(&mut self, shot: &Snapped, solids: &World, pack: &Pack, models: &Models, told: &mut Told) {
         if self.done.giant {
             return;
         }
-        let fits = |g: &Gator| {
-            let to = g.beast.at + Vec3::Y * 0.2 - eye;
-            g.part == Part::Landlord && g.is_out() && to.length() < PICTURE && to.normalize_or_zero().dot(forward) > 0.88
-        };
+        let fits = |g: &Gator| g.part == Part::Landlord && g.is_out() && shot.shows(solids, &g.beast.solid(&models.of(g).0.build), PICTURE);
         if pack.all.iter().any(fits) {
             self.done.giant = true;
             told.add(News::Pay { amount: PHOTO_PAY, why: "picture of the Landlord" });

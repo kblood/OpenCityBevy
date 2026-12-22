@@ -8,8 +8,8 @@ weather clear
 guard
 hour 15
 cash 500
-# The Landlord on his hummock, from 18 metres; his picture is worth money to the trapper.
-put 434 -0.9 -838 270
+# The Landlord on his bank, from twelve metres: outside the cabin, with nothing in between, for a picture through its wall is none.
+put 427 -0.9 -831 243
 wait 2.5
 animal giant
 shot gators-01-landlord
@@ -22,10 +22,12 @@ animal giant
 tap fire
 reads 5 that's him
 shot gators-02-his-picture
-tap backspace
+# The phone goes away with the key it came with.
+tap t
 wait 0.5
 # Nearer: he opens his mouth, and says so.
-animal giant 6.5
+put 421.5 -0.9 -833.7 243
+wait 0.5
 animal giant
 reads 5 landlord has seen you
 shot gators-03-landlord-warns
@@ -73,12 +75,18 @@ state
 hold s+shift 3
 guard
 heal
-# A crocodile in the mangroves: it sees the boat long before anybody sees it.
-boat reed_airboat 520 -928 180
-wait 2
+# A crocodile in the mangroves, from the trapper's boat: at rest it does not mind her, under way it is gone.
+put 277.6 -0.9 -833 90
+wait 1
+board reed_airboat 20
+sail 270 -850 8
+sail 330 -880 9
+sail 400 -905 9
+sail 480 -900 9
+sail 521 -936 4 stop
 animal crocodile
 shot gators-10-crocodile
-sail 520 -943 4
+sail 520 -954 4
 animal crocodile
 shot gators-11-crocodile-gone
 state
