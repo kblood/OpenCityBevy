@@ -397,6 +397,7 @@ fn both_shaders_agree_with_each_other_and_with_the_rules() {
         ("MARK", code::MARK),
         ("NIGHT", code::NIGHT),
         ("BIRD", code::BIRD),
+        ("MIRROR", code::MIRROR),
     ] {
         assert!(SKY.contains(&format!("const {name}: u32 = {number}u;")), "{name}");
     }

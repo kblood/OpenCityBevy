@@ -13,6 +13,7 @@ use bevy::{
         TextureUsages, VertexFormat,
     },
     shader::ShaderRef,
+    sprite_render::Material2d,
 };
 
 // ---- vertex codes (assets/sky/retro.wesl has the same list) --------------------------------------------------------
@@ -24,6 +25,8 @@ pub const LAMP: u8 = 4;
 pub const SKY: u8 = 5;
 pub const CAR: u8 = 6;
 pub const BLOB: u8 = 7;
+/// The light in the air under a street lamp: a line down from the bulb that the shader makes a cone turned to the eye.
+pub const CONE: u8 = 8;
 pub const LIT_COOL: u8 = 9;
 /// Like a car, but only every other pixel is there: panes of aircraft.
 pub const PANE: u8 = 10;
@@ -31,6 +34,12 @@ pub const PANE: u8 = 10;
 pub const TRUNK: u8 = 11;
 /// The round that turning blades go through, see [`oc_air::shape::Swept`].
 pub const DISC: u8 = oc_air::shape::DISC;
+/// The shine round a lamp's bulb: a point that the shader makes a sprite.
+pub const HALO: u8 = 13;
+/// The skin's alpha says how solid it is; the dither thins it.
+pub const DECAL: u8 = 14;
+/// Like TRUNK, for lines that hang.
+pub const CABLE: u8 = 15;
 /// 16 + phase (0..8) * 6 + axis * 3 + lamp (0 red, 1 amber, 2 green).
 pub const SIGNAL: u8 = 16;
 
@@ -61,6 +70,12 @@ pub enum Layer {
     Bark,
     Curtain,
     Ground,
+    /// 4 x 4 pictures with holes: lids, stains, cracks, grilles. See [`cell`].
+    Decal,
+    /// 4 x 4 posters.
+    Poster,
+    /// One big painting for a blank wall.
+    Mural,
     Cars,
 }
 /// One texture tile covers this many metres.
@@ -96,6 +111,9 @@ pub struct Retro {
     /// The nearest lamps that are not part of the baked light: where the bulb is, and how far it reaches. 0 ends the list.
     #[uniform(6)]
     pub bulbs: [Vec4; BULBS],
+    /// What signs and shop windows throw on the ground.
+    #[texture(7)]
+    pub neon: Handle<Image>,
 }
 pub const BULBS: usize = 8;
 
@@ -128,6 +146,18 @@ impl Material for Retro {
             COLOUR_CODE.at_shader_location(3),
         ])?];
         Ok(())
+    }
+}
+
+/// The small picture with dark lines drawn round what is in it, laid on the window in place of the plain sprite.
+#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
+pub struct Lines {
+    #[texture(0)]
+    pub scene: Handle<Image>,
+}
+impl Material2d for Lines {
+    fn fragment_shader() -> ShaderRef {
+        "sky/lines.wesl".into()
     }
 }
 
@@ -232,8 +262,275 @@ fn texel(layer: Layer, x: usize, y: usize) -> [f32; 4] {
             let v = 0.48 + (cloud(x, y, 9, 16) - 0.5) * 0.18 + speck * 0.16;
             [v * 1.02, v, v * 0.95, 1.0]
         }
+        Layer::Decal => decal(x / 32 + y / 32 * 4, x % 32, y % 32),
+        Layer::Poster => poster(xi / 32 + yi / 32 * 4, x % 32, y % 32),
+        Layer::Mural => mural(x, y),
         Layer::Cars => grey(0.5),
     }
+}
+
+/// The places of the pictures in [`Layer::Decal`].
+pub mod cell {
+    pub const MANHOLE: usize = 0;
+    pub const DRAIN: usize = 1;
+    pub const TAR: usize = 2;
+    pub const OIL: usize = 3;
+    pub const CRACK: usize = 4;
+    pub const LEAVES: usize = 5;
+    pub const LITTER: usize = 6;
+    /// Dirt that runs down a wall.
+    pub const STREAK: usize = 7;
+    pub const SCRAWL: usize = 8;
+    pub const TAG: usize = 9;
+    pub const RUST: usize = 10;
+    /// Black lines of a mended road.
+    pub const SEAMS: usize = 11;
+    pub const GRILLE: usize = 12;
+    pub const FAN: usize = 13;
+    pub const HATCH: usize = 14;
+    pub const DOOR: usize = 15;
+}
+
+/// The corners of a cell of a layer of 4 x 4 pictures, for [`Builder::quad`]. Half a texel stays free at the edges.
+pub fn cell_uvs(cell: usize) -> [Vec2; 4] {
+    let edge = 0.5 / N as f32;
+    let (u, v) = ((cell % 4) as f32 / 4.0, (cell / 4) as f32 / 4.0);
+    let (u0, u1, v0, v1) = (u + edge, u + 0.25 - edge, v + edge, v + 0.25 - edge);
+    [Vec2::new(u0, v1), Vec2::new(u1, v1), Vec2::new(u1, v0), Vec2::new(u0, v0)]
+}
+
+/// A colour as a skin keeps it: 0.5 is full.
+fn ink(hex: u32, solid: f32) -> [f32; 4] {
+    let [r, g, b] = rgb(hex).map(|v| v as f32 / 510.0);
+    [r, g, b, solid]
+}
+fn shaded(hex: u32, by: f32, solid: f32) -> [f32; 4] {
+    let [r, g, b, a] = ink(hex, solid);
+    [r * by, g * by, b * by, a]
+}
+
+/// A texel of one of the small pictures of 32 x 32. What is not there still has the picture's colour, for the mips.
+fn decal(which: usize, x: usize, y: usize) -> [f32; 4] {
+    let (xi, yi) = (x as i32, y as i32);
+    let (u, v) = (x as f32 - 15.5, y as f32 - 15.5);
+    let r = u.hypot(v);
+    let speck = chance(xi, yi, 200 + which as i32);
+    // Uneven round edges, the same all round the picture.
+    let ragged = |much: f32| much * (cloud(x * 4, y * 4, 8, 40 + which as i32) - 0.5);
+    match which {
+        cell::MANHOLE => {
+            let ring = r > 12.5;
+            let knob = (x / 3 + y / 3) % 2 == 0;
+            let hole = r < 2.2;
+            let by = if ring {
+                1.15
+            } else if hole {
+                0.4
+            } else if knob {
+                1.0
+            } else {
+                0.72
+            };
+            shaded(0x4c4a47, by, (r < 15.0) as u8 as f32)
+        }
+        cell::DRAIN => {
+            let frame = !(3..29).contains(&x) || !(8..24).contains(&y);
+            let inside = (1..31).contains(&x) && (6..26).contains(&y);
+            shaded(
+                0x4b4d50,
+                if frame {
+                    1.1
+                } else if x % 4 < 2 {
+                    0.9
+                } else {
+                    0.18
+                },
+                inside as u8 as f32,
+            )
+        }
+        cell::TAR => {
+            let edge = u.abs().max(v.abs()) + ragged(5.0);
+            shaded(0x2c2e31, 0.9 + 0.25 * speck, if edge < 12.5 { 0.92 } else { 0.0 })
+        }
+        cell::OIL => shaded(0x1b1b1e, 0.9 + 0.2 * speck, (0.95 - (r + ragged(12.0)) / 15.0).clamp(0.0, 0.62)),
+        cell::CRACK => {
+            let line = |k: i32, at: f32| {
+                let bend = (cloud(y * 4, 0, 8, k) - 0.5) * 16.0 + (cloud(y * 4, 0, 32, k + 1) - 0.5) * 4.0;
+                (u - at - bend).abs() < 0.75
+            };
+            let side = line(63, 5.0) && y > 14;
+            ink(0x1f2022, if line(61, -2.0) || side { 0.85 } else { 0.0 })
+        }
+        cell::LEAVES => {
+            let (i, j) = (xi / 2, yi / 2);
+            let hex = [0x8a7a3c, 0x6f7f3f, 0x9a6a34][(chance(i, j, 71) * 2.99) as usize];
+            ink(hex, if chance(i, j, 70) > 0.62 + r * 0.021 { 1.0 } else { 0.0 })
+        }
+        cell::LITTER => {
+            let (i, j) = (xi / 3, yi / 3);
+            let hex = [0xd8d4c6, 0xc8b98c, 0xb8574a, 0x8fa9b8][(chance(i, j, 73) * 3.99) as usize];
+            ink(hex, if chance(i, j, 72) > 0.93 && r < 14.0 { 1.0 } else { 0.0 })
+        }
+        cell::STREAK => {
+            let run = cloud(x * 4, 0, 16, 74);
+            let down = 1.0 - y as f32 / (12.0 + 24.0 * run);
+            let side = 1.0 - (u.abs() / 15.0).powi(2);
+            ink(0x37322b, (down * side * (0.35 + 0.6 * run)).clamp(0.0, 0.6))
+        }
+        cell::SCRAWL | cell::TAG => {
+            // Loops of a spray can, no letters.
+            let first = which == cell::SCRAWL;
+            let near = (0..64).any(|k| {
+                let t = k as f32 / 64.0 * std::f32::consts::TAU;
+                let (a, b) = if first { (3.0, 1.0) } else { (2.0, 5.0) };
+                let p = Vec2::new((t - 3.14) * 3.4 + (t * a).sin() * 3.0, (t * a + 0.8).cos() * 6.0 + (t * b).sin() * 3.0);
+                p.distance(Vec2::new(u, v)) < if first { 1.7 } else { 1.2 }
+            });
+            ink(0xffffff, near as u8 as f32)
+        }
+        cell::RUST => shaded(0x7a4a2c, 0.8 + 0.4 * speck, (0.8 - (r + ragged(14.0)) / 14.0).clamp(0.0, 0.5)),
+        cell::SEAMS => {
+            let across = (v + (cloud(x * 4, 0, 8, 76) - 0.5) * 5.0).abs() < 1.0;
+            let along = (u - 6.0 + (cloud(y * 4, 0, 8, 77) - 0.5) * 5.0).abs() < 1.0;
+            ink(0x232427, if across || along && y > 15 { 0.95 } else { 0.0 })
+        }
+        cell::GRILLE => {
+            let frame = !(2..30).contains(&x) || !(2..30).contains(&y);
+            shaded(
+                0x8f9498,
+                if frame {
+                    1.0
+                } else if y % 4 < 2 {
+                    0.8
+                } else {
+                    0.3
+                },
+                1.0,
+            )
+        }
+        cell::FAN => {
+            let blade = ((v.atan2(u) * 5.0 / std::f32::consts::TAU + 5.0).fract() < 0.55) && r < 11.0;
+            let by = if r > 12.0 {
+                1.0
+            } else if r < 2.5 {
+                0.8
+            } else if blade {
+                0.55
+            } else {
+                0.22
+            };
+            shaded(0xb9bcb8, by * if (r - 12.0).abs() < 0.8 { 0.6 } else { 1.0 }, 1.0)
+        }
+        cell::HATCH => {
+            let edge = u.abs().max(v.abs());
+            let handle = (20..24).contains(&x) && (13..19).contains(&y);
+            shaded(
+                0x7e8285,
+                if edge > 14.0 {
+                    0.6
+                } else if handle {
+                    0.4
+                } else {
+                    0.9 + 0.12 * speck
+                },
+                1.0,
+            )
+        }
+        _ => {
+            // A steel service door: frame, two panels, a handle and a small window with wire.
+            let frame = !(2..30).contains(&x) || y < 2;
+            let window = (11..21).contains(&x) && (5..11).contains(&y);
+            let handle = (25..27).contains(&x) && (15..19).contains(&y);
+            let seam = y == 13 || y == 29;
+            let by = if frame {
+                0.55
+            } else if window {
+                0.35
+            } else if handle {
+                1.5
+            } else if seam {
+                0.7
+            } else {
+                1.0
+            };
+            shaded(0x6d7a78, by * (0.96 + 0.08 * speck), 1.0)
+        }
+    }
+}
+
+const PAPER: [u32; 5] = [0xe9dfc6, 0x1f2b46, 0xd9a441, 0xc6402f, 0x2f7f7a];
+const STRONG: [u32; 5] = [0xd2452f, 0xf1c04b, 0x23304d, 0xf3e6cd, 0xf07a9a];
+
+/// Posters without a word on them: discs, stripes, towers, palms and waves in two inks.
+fn poster(which: i32, x: usize, y: usize) -> [f32; 4] {
+    let (paper, strong) = (PAPER[(which % 5) as usize], STRONG[((which * 2 + which / 5) % 5) as usize]);
+    let (u, v) = (x as f32 - 15.5, y as f32 - 15.5);
+    let wave = |k: f32| (u * 0.55 + k).sin() * 1.6;
+    let shape = match which % 6 {
+        0 => u.hypot(v + 5.0) < 8.0 && !(y % 4 == 0 && v > -5.0),
+        1 => (x + y) / 5 % 2 == 0 && y < 22,
+        2 => {
+            let tower = |at: f32, half: f32, top: f32| (u - at).abs() < half && v > top;
+            (tower(-8.0, 3.0, -3.0) || tower(0.0, 2.5, -10.0) || tower(8.0, 3.5, -6.0)) && y < 25 && !(x % 3 == 0 && y % 3 == 0)
+        }
+        3 => {
+            let trunk = (u - v * 0.12).abs() < 1.1 && (-7.0..9.0).contains(&v);
+            let crown = (v + 7.0 - (u.abs() * 0.9 - 4.0).max(0.0)).abs() < 1.7 && u.abs() < 11.0;
+            trunk || crown
+        }
+        4 => (v - 2.0 - wave(0.0)).rem_euclid(6.0) < 2.6 && v > -2.0 || u.hypot(v + 9.0) < 4.0,
+        _ => u.abs() + v.abs() < 11.0 && u.abs() + v.abs() > 5.0,
+    };
+    let edge = x < 1 || y < 1 || x > 30 || y > 30;
+    // Lines too small to read, and paper that was torn and rained on.
+    let small = (26..29).contains(&y) && (4..27).contains(&x) && y != 27;
+    let torn = chance(x as i32 / 5, y as i32 / 4, 300 + which) > 0.965;
+    let hex = if torn {
+        0x9a968c
+    } else if edge {
+        0xd8d2c2
+    } else if shape || small {
+        strong
+    } else {
+        paper
+    };
+    shaded(hex, 0.84 + 0.12 * cloud(x * 4, y * 4, 8, 80 + which), 1.0)
+}
+
+/// A low sun in stripes over the bay, palms before it.
+fn mural(x: usize, y: usize) -> [f32; 4] {
+    let (u, v) = (x as f32, y as f32);
+    let sun = Vec2::new(u - 74.0, v - 58.0).length();
+    let palm = |foot: f32, top: f32, lean: f32| {
+        let t = (v - top) / (112.0 - top);
+        let trunk = (0.0..1.0).contains(&t) && (u - foot - lean * (1.0 - t) * (1.0 - t)).abs() < 1.6 + t;
+        let (du, dv) = (u - foot - lean, v - top);
+        let frond = (0..7).any(|k| {
+            let a = k as f32 * 0.52 - 0.1;
+            let (cx, cy) = (a.cos(), -a.sin() * 0.7);
+            let along = du * cx + dv * cy;
+            (0.0..22.0).contains(&along) && (du * -cy + dv * cx * cx.signum() - along * along * 0.022).abs() < 1.8 - along * 0.05
+        });
+        trunk || frond
+    };
+    let hill = v > 84.0 - 10.0 * (u * 0.045 + 1.0).sin() - 4.0 * (u * 0.13).sin();
+    let water = v > 92.0;
+    let hex = if palm(20.0, 34.0, 8.0) || palm(108.0, 50.0, -6.0) {
+        0x1d2b3f
+    } else if v > 112.0 {
+        0x24455a
+    } else if water {
+        if ((v * 0.9 + (u * 0.21).sin() * 1.5) as i32) % 5 == 0 { 0xf0a657 } else { 0x2f7d86 }
+    } else if sun < 30.0 && !(v > 56.0 && (v as i32) % 6 < 2) {
+        0xf7cf5e
+    } else if hill {
+        0x5c3f6b
+    } else {
+        [0x36456f, 0x7a4f80, 0xc85f73, 0xee8a5c][((v / 23.0) as usize).min(3)]
+    };
+    // Old paint: chalky, with worn spots.
+    let worn = cloud(x, y, 9, 90) > 0.86;
+    shaded(hex, if worn { 1.15 } else { 0.9 } * (0.93 + 0.14 * chance(x as i32, y as i32, 91)), 1.0)
 }
 
 const DRAWN: [Layer; Layer::Cars as usize] = [
@@ -252,6 +549,9 @@ const DRAWN: [Layer; Layer::Cars as usize] = [
     Layer::Bark,
     Layer::Curtain,
     Layer::Ground,
+    Layer::Decal,
+    Layer::Poster,
+    Layer::Mural,
 ];
 
 /// Half-size copy. Codes in alpha survive because a mip texel is one of its four sources there, and their mean in colour.
@@ -503,6 +803,29 @@ impl Builder {
             self.vertex(foot + n * r1 + Vec3::Y * height, n, Vec2::new(u, -height / TILE), paint);
             if i < sides {
                 self.indices.extend([low, low + 2, low + 3, low, low + 3, low + 1]);
+            }
+        }
+    }
+
+    /// A line between two points that hangs through by `sag` metres in the middle. The shader keeps it a pixel wide.
+    pub fn cable(&mut self, from: Vec3, to: Vec3, sag: f32, paint: Paint) {
+        const PARTS: u32 = 6;
+        const THICK: f32 = 0.014;
+        let paint = paint.code(CABLE);
+        let side = (to - from).cross(Vec3::Y).normalize_or(Vec3::X);
+        let round = [Vec3::Y, side * 0.87 - Vec3::Y * 0.5, side * -0.87 - Vec3::Y * 0.5];
+        for part in 0..=PARTS {
+            let t = part as f32 / PARTS as f32;
+            let at = from.lerp(to, t) - Vec3::Y * sag * 4.0 * t * (1.0 - t);
+            let first = self.positions.len() as u32;
+            for n in round {
+                self.vertex(at + n * THICK, n, Vec2::new(t, 0.0), paint);
+            }
+            if part < PARTS {
+                for k in 0..3 {
+                    let (a, b) = (first + k, first + (k + 1) % 3);
+                    self.indices.extend([a, b, b + 3, a, b + 3, a + 3]);
+                }
             }
         }
     }

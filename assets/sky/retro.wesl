@@ -1,5 +1,5 @@
 // The game's main shader. All light is worked out in display (gamma) space, as the consoles this look remembers did, then cut to
-// five bits a channel with an ordered 4 x 4 dither. This is assets/shaders/retro.wesl with the whole day, weather and wet streets.
+// five bits a channel with an ordered 4 x 4 dither. docs/LOOK.md says what each part costs.
 import bevy_pbr::render::mesh_functions::{get_world_from_local, mesh_position_local_to_world, mesh_normal_local_to_world, get_tag};
 import bevy_pbr::render::mesh_view_bindings::view;
 import bevy_pbr::render::view_transformations::position_world_to_clip;
@@ -15,19 +15,19 @@ struct Look {
     zenith: vec4<f32>,       // colour, w: start of the fog
     grid: vec4<f32>,         // the picture's size in pixels, vertex snap (0 off), detail distance
     beam: vec4<f32>,         // the driven car's head lamps: position, on
-    beam_dir: vec4<f32>,
+    beam_dir: vec4<f32>,     // where they shine, w: how much the picture may cost, 0 low, 1 middle, 2 high
     disc: vec4<f32>,         // direction to the drawn sun, how clearly it shows
     moon: vec4<f32>,         // the same for the moon
     glow: vec4<f32>,         // the sky round a low sun, how much
     cloud_top: vec4<f32>,    // w: how much of the sky they cover
     cloud_low: vec4<f32>,    // w: how dark the baked shadows are
     lamps: vec4<f32>,        // street lamps, share of lit windows, stars, lightning
-    wet: vec4<f32>,          // wet, puddles, rain
+    wet: vec4<f32>,          // wet, puddles, rain, w: outlines on
     drift: vec4<f32>,        // the clouds' way so far, z: the camera is under a roof
     shops: vec4<f32>,        // how open each opening-hours group is
     spots: array<vec4<f32>, 8>, // four lights: position and reach, colour
     drops: vec4<f32>,        // how far the rain has come in its box, w: how much of it falls
-    fall: vec4<f32>,         // the rain's velocity
+    fall: vec4<f32>,         // the rain's velocity; x and z are the wind
 };
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> look: Look;
 
@@ -85,18 +85,35 @@ fn clouds(p: vec2<f32>) -> vec2<f32> {
     return vec2<f32>(smoothstep(edge, edge + 0.2, n), smoothstep(edge + 0.04, edge + 0.42, n));
 }
 
+// The haze over the ground. A low sun makes it warm on its own side and cool on the other.
+fn haze(dir: vec3<f32>) -> vec3<f32> {
+    if (look.glow.w <= 0.0) { return look.fog.rgb; }
+    let side = dot(normalize(dir.xz + 0.0001), normalize(look.disc.xz)) * 0.5 + 0.5;
+    let cool = dot(look.fog.rgb, vec3<f32>(0.30, 0.55, 0.15)) * vec3<f32>(0.80, 0.86, 1.18);
+    let warm = look.fog.rgb * vec3<f32>(1.07, 1.0, 0.90);
+    return mix(look.fog.rgb, mix(cool, warm, smoothstep(0.05, 0.80, side)), min(look.glow.w * 1.5, 1.0));
+}
+
 fn sky(dir: vec3<f32>) -> vec3<f32> {
     let up = clamp(dir.y, 0.0, 1.0);
     let cover = look.cloud_top.w;
     let to_sun = dot(dir, look.disc.xyz);
-    var c = mix(look.fog.rgb, look.zenith.rgb, pow(up, 0.62));
+    var c = mix(haze(dir), look.zenith.rgb, pow(up, 0.62));
     if (look.glow.w > 0.0) {
+        // Three bands round a low sun: gold on the horizon, orange, and rose over it.
         let side = dot(normalize(dir.xz + 0.0001), normalize(look.disc.xz)) * 0.5 + 0.5;
-        c = mix(c, look.glow.rgb, look.glow.w * side * side * side * pow(1.0 - up, 5.0));
+        let low = 1.0 - up;
+        c = mix(c, look.glow.rgb, look.glow.w * side * side * side * pow(low, 5.0));
+        c = mix(c, vec3<f32>(0.80, 0.42, 0.50), look.glow.w * 0.6 * side * smoothstep(0.02, 0.16, up) * (1.0 - smoothstep(0.16, 0.46, up)));
+        c += vec3<f32>(0.26, 0.14, 0.02) * look.glow.w * pow(side, 10.0) * pow(low, 9.0);
     }
     if (look.lamps.z > 0.0 && dir.y > 0.05) {
-        let star = hash(floor(dir.xz / (dir.y + 0.4) * 90.0));
-        c += vec3<f32>(0.8, 0.85, 1.0) * step(0.994, star) * look.lamps.z * smoothstep(0.1, 0.4, dir.y);
+        // Round points in cells that keep their shape everywhere on the dome.
+        let at = dir.xz / (1.0 + dir.y) * 150.0;
+        let star = hash(floor(at));
+        let point = 1.0 - smoothstep(0.10, 0.36, length(fract(at) - 0.5));
+        let twinkle = 0.7 + 0.3 * sin(look.ambient_up.w * 2.3 + star * 900.0);
+        c += vec3<f32>(0.8, 0.85, 1.0) * step(0.982, star) * point * twinkle * look.lamps.z * smoothstep(0.1, 0.4, dir.y);
     }
     let to_moon = dot(dir, look.moon.xyz);
     let marks = 0.78 + 0.22 * noise(dir.xy * 55.0);
@@ -133,9 +150,11 @@ fn beam(at: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     if (look.beam.w <= 0.0) { return vec3<f32>(0.0); }
     let d = at - look.beam.xyz;
     let l = max(length(d), 0.01);
-    let cone = smoothstep(0.84, 0.975, dot(d / l, look.beam_dir.xyz));
-    let part = cone * look.beam.w * (0.35 + 0.65 * max(dot(n, -d / l), 0.0)) * clamp(1.0 - l / 48.0, 0.0, 1.0) * 2.4;
-    return vec3<f32>(1.0, 0.95, 0.8) * part;
+    // A broad low light with a hot middle, so that the pool on the road has an edge.
+    let aim = dot(d / l, look.beam_dir.xyz);
+    let cone = 0.42 * smoothstep(0.80, 0.90, aim) + 0.85 * smoothstep(0.955, 0.992, aim);
+    let far = pow(clamp(1.0 - l / 55.0, 0.0, 1.0), 1.4);
+    return vec3<f32>(1.0, 0.93, 0.74) * cone * look.beam.w * (0.38 + 0.62 * max(dot(n, -d / l), 0.0)) * far * 2.6;
 }
 
 fn fog_at(distance: f32) -> f32 {
@@ -151,6 +170,8 @@ fn fog_at(distance: f32) -> f32 {
 @group(constants::MATERIAL_BIND_GROUP) @binding(5) var<uniform> dark: array<vec4<f32>, 2>;
 // Lamps that are not in the baked light: where the bulb is, and its reach on the ground. The first without one ends the list.
 @group(constants::MATERIAL_BIND_GROUP) @binding(6) var<uniform> bulbs: array<vec4<f32>, 8>;
+// The light of signs and shop windows on the ground, the same square as `baked`. Alpha: how much of it burns all night.
+@group(constants::MATERIAL_BIND_GROUP) @binding(7) var neon: texture_2d<f32>;
 
 // Vertex codes; the same list is in src/look.rs.
 const LIT_WARM: u32 = 1u;
@@ -158,14 +179,19 @@ const DARK_GLASS: u32 = 2u;
 const CURTAIN: u32 = 3u;
 // A layer of the skins.
 const GRASS: u32 = 4u;
+const LEAF: u32 = 11u;
 const LAMP: u32 = 4u;
 const SKY: u32 = 5u;
 const CAR: u32 = 6u;
 const BLOB: u32 = 7u;
+const CONE: u32 = 8u;
 const LIT_COOL: u32 = 9u;
 const PANE: u32 = 10u;
 const TRUNK: u32 = 11u;
 const DISC: u32 = 12u;
+const HALO: u32 = 13u;
+const DECAL: u32 = 14u;
+const CABLE: u32 = 15u;
 const SIGNAL: u32 = 16u;
 
 const TAG_DETAIL: u32 = 0x1000000u;
@@ -193,23 +219,56 @@ struct Varying {
     @location(6) @interpolate(flat) tag: u32,
 };
 
+// Half the width of the light under a street lamp, from the bulb (0) to the ground (1).
+fn cone_width(down: f32) -> f32 {
+    return mix(0.16, 2.5, down);
+}
+
 @vertex
 fn vertex(v: Vertex) -> Varying {
     var out: Varying;
     let world_from_local = get_world_from_local(v.instance);
     var world = mesh_position_local_to_world(world_from_local, vec4<f32>(v.position, 1.0));
-    if (u32(v.colour.a * 255.0 + 0.5) == TRUNK) {
+    let code = u32(v.colour.a * 255.0 + 0.5);
+    let layer = u32(v.normal.w * 127.0 + 0.5);
+    let to_eye = view.world_position.xyz - world.xyz;
+    out.uv = v.uv;
+    if (code == TRUNK || code == CABLE) {
         // Far away a trunk is thinner than a pixel and would come and go: it grows to a bit more than one.
-        let pixel = distance(world.xyz, view.world_position.xyz) * 2.0 / (view.clip_from_view[1][1] * look.grid.y);
-        world = vec4<f32>(world.xyz + mesh_normal_local_to_world(v.normal.xyz, v.instance) * max(pixel * 0.55 - 0.1, 0.0), 1.0);
+        let pixel = length(to_eye) * 2.0 / (view.clip_from_view[1][1] * look.grid.y);
+        let more = pixel * 0.55 - select(0.1, 0.014, code == CABLE);
+        world = vec4<f32>(world.xyz + mesh_normal_local_to_world(v.normal.xyz, v.instance) * max(more, 0.0), 1.0);
+    } else if (code == CONE || code == HALO) {
+        // The light in the air under a lamp and round its bulb. Both turn to the eye, and are gone by day and when the lamp lies.
+        let stands = mesh_normal_local_to_world(v.normal.xyz, v.instance).y > 0.95;
+        if (!stands || look.lamps.x <= 0.0 || (code == CONE && look.beam_dir.w < 0.5)) {
+            world = vec4<f32>(view.world_position.xyz - vec3<f32>(0.0, 500.0, 0.0), 1.0);
+        } else if (code == CONE) {
+            let right = normalize(vec3<f32>(to_eye.z, 0.0, -to_eye.x) + vec3<f32>(0.0001, 0.0, 0.0));
+            out.uv.x = v.uv.x * cone_width(v.uv.y);
+            world = vec4<f32>(world.xyz + right * out.uv.x, 1.0);
+        } else {
+            let far = max(length(to_eye), 0.01);
+            let back = to_eye / far;
+            let right = normalize(vec3<f32>(back.z, 0.0, -back.x) + vec3<f32>(0.0001, 0.0, 0.0));
+            let half = 0.5 + 0.006 * far;
+            world = vec4<f32>(world.xyz + (right * v.uv.x + cross(back, right) * v.uv.y) * half + back * 0.25, 1.0);
+        }
+    } else if (layer == LEAF && look.beam_dir.w > 0.5) {
+        // Crowns lean before the wind and their leaves shake.
+        let wind = look.fall.xz;
+        let seconds = look.ambient_up.w;
+        let high = clamp(world.y - 1.5, 0.0, 12.0);
+        let lean = (0.55 + 0.45 * sin(seconds * 1.7 + world.x * 0.09 + world.z * 0.13)) * high * 0.0035;
+        let shake = sin(seconds * 5.3 + world.x * 1.9 + world.z * 2.3 + world.y * 1.4) * min(high, 3.0) * 0.004 * min(length(wind), 14.0);
+        world = vec4<f32>(world.x + wind.x * lean + shake, world.y, world.z + wind.y * lean - shake, 1.0);
     }
     out.clip = wobble(position_world_to_clip(world.xyz), world.y);
     out.world = world.xyz;
     out.normal = mesh_normal_local_to_world(v.normal.xyz, v.instance);
-    out.uv = v.uv;
     out.colour = v.colour.rgb;
-    out.code = u32(v.colour.a * 255.0 + 0.5);
-    out.layer = u32(v.normal.w * 127.0 + 0.5);
+    out.code = code;
+    out.layer = layer;
     out.tag = get_tag(v.instance);
     return out;
 }
@@ -250,22 +309,55 @@ fn ripples(p: vec2<f32>, seconds: f32) -> vec2<f32> {
     return away / d * (1.0 - age) * smoothstep(0.09, 0.0, abs(d - age * 0.45));
 }
 
-// What a wet street or the sea shows: the sky, a dark row of houses under it, and the street lamps as long streaks. Far away
-// (`soft` 1) only the mean of it, as the waves are smaller than a pixel there.
+// What signs and shop windows throw on the ground, and on whatever stands low over it.
+fn neon_light(at: vec2<f32>) -> vec3<f32> {
+    let c = textureSampleLevel(neon, baked_sampler, at / 1360.0 + 0.5, 0.0);
+    return c.rgb * mix(max(look.shops.y, look.shops.w), 1.0, c.a);
+}
+
+// What a wet street shows: the sky, a dark row of houses under it, and the street lamps, signs and shop windows as long streaks.
+// Nothing is traced: the baked light of the ground a few steps farther on stands for what hangs over it. Far away (`soft` 1) only
+// the mean of it, as the waves are smaller than a pixel there.
 fn mirror(at: vec3<f32>, eye: vec3<f32>, n: vec3<f32>, soft: f32) -> vec3<f32> {
     var r = reflect(eye, n);
     r = normalize(vec3<f32>(r.x, max(r.y, 0.015), r.z));
-    var c = mix(look.ambient_down.rgb * 0.5, sky(r), mix(smoothstep(0.02, 0.18, r.y), 0.62, soft));
+    let rich = look.beam_dir.w;
+    var above = mix(look.fog.rgb, look.zenith.rgb, r.y);
+    if (rich > 0.5) { above = sky(r); }
+    var c = mix(look.ambient_down.rgb * 0.5, above, mix(smoothstep(0.02, 0.18, r.y), 0.62, soft));
     if (look.lamps.x > 0.0) {
         let ahead = r.xz / max(r.y, 0.09);
+        let steps = select(select(1u, 3u, rich > 0.5), 5u, rich > 1.5);
         var shine = 0.0;
-        for (var i = 0u; i < 3u; i++) {
-            let g = ground_light(at.xz + ahead * (1.4 + 1.9 * f32(i))).y;
+        var signs = vec3<f32>(0.0);
+        for (var i = 0u; i < steps; i++) {
+            let on = at.xz + ahead * (1.4 + (5.2 / f32(steps)) * f32(i));
+            let g = ground_light(on).y;
             shine += g * g * g;
+            if (rich > 0.5) { signs += neon_light(on); }
         }
-        c += LAMP_LIGHT * shine * 0.62 * lamps_at(at.xz) * (0.45 + 0.55 * look.sun_colour.w);
+        let share = 3.0 / f32(steps);
+        let dark = lamps_at(at.xz) * (0.45 + 0.55 * look.sun_colour.w);
+        c += (LAMP_LIGHT * shine * 0.62 + signs * 0.75) * share * dark;
     }
     return c;
+}
+
+// What the line drawer (assets/sky/lines.wesl) wants to know of a pixel: which way its face looks and how far it is, in 8 bits.
+fn edge_id(n: vec3<f32>, distance: f32, thing: bool, leaf: bool) -> f32 {
+    var kind = 1u;
+    if (thing) {
+        kind = 7u;
+    } else if (leaf) {
+        kind = 6u;
+    } else if (n.y > 0.7) {
+        kind = 0u;
+    } else if (abs(n.x) > 0.7) {
+        kind = select(3u, 2u, n.x > 0.0);
+    } else if (abs(n.z) > 0.7) {
+        kind = select(5u, 4u, n.z > 0.0);
+    }
+    return f32(kind * 32u + u32(clamp(log2(max(distance, 1.0)) * 3.7, 1.0, 30.0))) / 255.0;
 }
 
 @fragment
@@ -288,10 +380,24 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         if (threshold > (1.0 - smoothstep(0.35, 1.0, d)) * 0.62) { discard; }
         return finish(vec3<f32>(0.07, 0.075, 0.10) * (1.0 - 0.5 * night), threshold);
     }
+    if (in.code == CONE) {
+        let across = in.uv.x / cone_width(in.uv.y);
+        let air = 0.17 + 0.16 * look.wet.z + 0.20 * (1.0 - smoothstep(110.0, 420.0, look.fog.w));
+        let bright = (1.0 - across * across) * (1.0 - in.uv.y * 0.85) * air * lamps_at(in.world.xz) * night;
+        if (threshold > bright * (1.0 - smoothstep(55.0, 110.0, distance))) { discard; }
+        return finish(mix(LAMP_LIGHT * 0.78, haze(eye), fog_at(distance)), threshold);
+    }
+    if (in.code == HALO) {
+        let bright = pow(max(1.0 - length(in.uv), 0.0), 1.5) * lamps_at(in.world.xz) * (0.25 + 0.65 * night);
+        if (threshold > bright * (1.0 - 0.8 * fog_at(distance))) { discard; }
+        return finish(vec3<f32>(1.0, 0.82, 0.50), threshold);
+    }
+    if (in.code == DECAL && threshold > texel.a) { discard; }
     if ((in.tag & TAG_DETAIL) != 0u && threshold < smoothstep(look.grid.w * 0.8, look.grid.w, distance)) { discard; }
     if ((in.tag & TAG_SEE_THROUGH) != 0u && threshold > distance * 1.1 - 0.35) { discard; }
 
     let lamps = lamps_at(in.world.xz);
+    let rich = look.beam_dir.w;
     var n = normalize(in.normal);
     var base = in.colour * texel.rgb * 2.0;
     var glow = 0.0;
@@ -325,14 +431,24 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     }
 
     if (in.code == CURTAIN) {
-        // A glass front: 2 x 2 rooms in each texture tile, each with its own lamp switch.
+        // A glass front: 2 x 2 rooms in each texture tile, each with its own lamp switch. In homes one room after another goes dark
+        // when `look.lamps.y` falls; offices light whole floors while the shops are open, and then only a cleaner's lamp.
         let room = floor(in.uv * 2.0);
-        let r = hash(room + floor(in.world.xz * 0.02));
+        let house = floor(in.world.xz * 0.02);
+        let r = hash(room + house);
+        let office = step(0.55, hash(house + 31.0));
+        let floor_on = hash(vec2<f32>(room.y + 5.0, house.x + house.y * 7.0)) < 0.75 * look.shops.x;
+        let share = mix(look.lamps.y, select(0.05, 0.72, floor_on), office);
         shine = 0.4 * texel.a;
         let on = clamp((look.lamps.x - 0.75 * hash(room.yx + 3.7)) / 0.25, 0.0, 1.0);
-        if (on > 0.0 && texel.a > 0.5 && r < look.lamps.y) {
+        if (on > 0.0 && texel.a > 0.5 && r < share) {
             glow = on * mix(0.55, 1.0, night);
-            base = mix(vec3<f32>(0.98, 0.84, 0.52), vec3<f32>(0.72, 0.86, 0.92), step(0.27, r)) * (0.62 + r * 0.8);
+            let cool = max(step(0.27, r), office);
+            base = mix(vec3<f32>(0.98, 0.84, 0.52), vec3<f32>(0.72, 0.86, 0.92), cool) * (0.62 + min(r, 0.48) * 0.8);
+            // Somebody watches a film.
+            if (office < 0.5 && r < 0.05 && night > 0.5) {
+                base = vec3<f32>(0.40, 0.55, 0.98) * (0.45 + 0.55 * noise(vec2<f32>(seconds * 2.6, r * 900.0)));
+            }
         }
     } else if (in.code == LIT_WARM || in.code == LIT_COOL) {
         // A front at street level. Late at night most go dark.
@@ -357,6 +473,20 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         base *= select(0.22, 1.0, lamp == now);
     }
 
+    // ---- wear: walls are dark at the foot and streaked by the rain, wide pavements and streets are uneven
+    if (in.layer >= 5u && in.layer <= 7u && abs(n.y) < 0.3) {
+        let along = dot(in.world.xz, abs(n.zx));
+        base *= mix(0.72, 1.0, smoothstep(0.0, 1.8, in.world.y + 0.5 * noise(vec2<f32>(along * 0.9, 3.0))));
+        if (rich > 0.5) { base *= 0.90 + 0.17 * noise(vec2<f32>(along * 1.1, in.world.y * 0.10 + 7.0)); }
+    } else if (in.layer >= 1u && in.layer <= 2u && n.y > 0.7 && rich > 0.5) {
+        base *= 0.87 + 0.25 * noise(in.world.xz * 0.085);
+        if (in.layer == 2u) {
+            // Bands of darker stone every eight metres.
+            let band = abs(fract(in.world.xz / 8.0) - 0.5);
+            base *= 1.0 - 0.13 * step(0.47, max(band.x, band.y)) * (1.0 - smoothstep(60.0, 130.0, distance));
+        }
+    }
+
     // ---- what is wet mirrors `reflects` of what stands over it
     let flat_ground = in.world.y < 2.4 && n.y > 0.7;
     var tilt = vec2<f32>(0.0);
@@ -364,8 +494,8 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     var soft = 0.0;
     let steep = pow(1.0 - clamp(-eye.y, 0.0, 1.0), 3.0);
     if (look.wet.x > 0.0 && n.y > 0.7 && (in.tag & TAG_TINT) == 0u && in.code != CAR) {
-        let street = in.layer >= 1u && in.layer <= 3u;
-        base *= 1.0 - look.wet.x * select(0.14, 0.30, street);
+        let street = (in.layer >= 1u && in.layer <= 3u) || in.code == DECAL;
+        base *= 1.0 - look.wet.x * select(0.14, 0.40, street);
         if (street && flat_ground) {
             let hollow = noise(in.world.xz * 0.21) * 0.68 + noise(in.world.xz * 0.83) * 0.32;
             let edge = mix(1.02, 0.50, look.wet.y) + select(0.0, 0.08, in.layer != 1u);
@@ -374,7 +504,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
             let rough = vec2<f32>(noise(in.world.xz * 3.3), noise(in.world.zx * 3.7 + 9.0)) - 0.5;
             tilt = rough * mix(0.16, 0.015, puddle) / (1.0 + distance * 0.06);
             if (look.wet.z > 0.0 && distance < 26.0) { tilt += ripples(in.world.xz * 1.7, seconds) * look.wet.z * mix(0.05, 0.22, puddle); }
-            reflects = look.wet.x * mix(0.05 + 0.42 * steep, 0.16 + 0.70 * steep, puddle) * (1.0 - smoothstep(120.0, 240.0, distance));
+            reflects = look.wet.x * mix(0.10 + 0.52 * steep, 0.24 + 0.70 * steep, puddle) * (1.0 - smoothstep(120.0, 240.0, distance));
         }
     }
 
@@ -384,13 +514,15 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     if (in.world.y < 2.4 && (n.y > 0.7 || (in.tag & TAG_TINT) != 0u)) { shadow = 1.0 - look.cloud_low.w * smoothstep(0.30, 0.46, ground.x); }
     // Clouds draw their own shadows over the city while there is sun between them.
     let open = 1.0 - smoothstep(0.45, 0.85, look.cloud_top.w);
-    if (open > 0.0 && look.disc.w > 0.0) { shadow *= 1.0 - 0.38 * open * look.disc.w * clouds(in.world.xz * 0.0042).x; }
+    if (open > 0.0 && look.disc.w > 0.0 && rich > 0.5) { shadow *= 1.0 - 0.38 * open * look.disc.w * clouds(in.world.xz * 0.0042).x; }
     let facing = max(dot(n, look.sun.xyz), 0.0);
     var light = mix(look.ambient_down.rgb, look.ambient_up.rgb, n.y * 0.5 + 0.5);
     light += look.sun_colour.rgb * facing * shadow * look.sun.w;
     if (lamps > 0.0) {
-        let pool = ground.y * clamp(1.15 - in.world.y / 6.5, 0.0, 1.0) * (0.62 + 0.38 * max(n.y, 0.0));
-        light += LAMP_LIGHT * pool * 0.95 * lamps * (0.35 + 0.65 * night);
+        // Bright right under the lamp and soon less: a pool, not a carpet.
+        let low = clamp(1.15 - in.world.y / 6.5, 0.0, 1.0) * (0.62 + 0.38 * max(n.y, 0.0));
+        let pool = ground.y * (0.45 + 0.95 * ground.y) * low;
+        light += (LAMP_LIGHT * pool * 1.15 + neon_light(in.world.xz) * low * 1.05) * lamps * (0.35 + 0.65 * night);
     }
     light += beam(in.world, n) + spots(in.world, n) + LAMP_LIGHT * bulb_light(in.world, n) * 0.85 * (0.35 + 0.65 * night);
     var c = base * mix(light, vec3<f32>(1.0), glow);
@@ -406,7 +538,13 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         c += look.sun_colour.rgb * pow(max(dot(r, look.sun.xyz), 0.0), 48.0) * shine * shadow * (1.0 - night);
     }
 
-    // ---- fog, lamps shine through it a little further
-    let fog = fog_at(distance);
-    return finish(mix(c, look.fog.rgb, mix(fog, fog * fog, glow)), threshold);
+    // ---- fog, thinner higher up; lamps shine through it a little further
+    var fog = fog_at(distance);
+    fog *= 1.0 - 0.28 * smoothstep(8.0, 60.0, in.world.y) * (1.0 - fog);
+    let out = finish(mix(c, haze(eye), mix(fog, fog * fog, glow)), threshold);
+    if (look.wet.w > 0.5) {
+        let thing = (in.tag & TAG_TINT) != 0u || in.code == CAR || in.code == PANE;
+        return vec4<f32>(out.rgb, edge_id(n, distance, thing, in.layer == LEAF));
+    }
+    return out;
 }

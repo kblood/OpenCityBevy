@@ -28,6 +28,7 @@ use bevy::{
     mesh::MeshTag,
     prelude::*,
     render::render_resource::TextureFormat,
+    sprite_render::{Material2dPlugin, MeshMaterial2d},
     window::{CursorGrabMode, CursorOptions, MonitorSelection, PrimaryWindow, WindowFocused, WindowMode},
 };
 use oc_air::wants::{AirMesh, Skins};
@@ -44,7 +45,6 @@ use oc_vehicles::{bike::Bike, damage::Damage, dent::dent};
 use oc_water::{plugin::Water, wants::Shine};
 use std::path::PathBuf;
 
-pub const DETAIL_DISTANCE: f32 = 125.0;
 /// Wheels turn only this near the camera, and dents show.
 const WHEELS: f32 = 70.0;
 /// From this level of the street lamps on, driven cars have their lights on.
@@ -61,7 +61,9 @@ pub struct Output {
 pub struct Stage {
     pub retro: Handle<Retro>,
     scene: Handle<Image>,
-    built: (UVec2, usize),
+    /// The plate with outlines.
+    lines: Handle<Lines>,
+    built: (UVec2, usize, bool),
     pub picture: UVec2,
     pub scale: u32,
 }
@@ -70,6 +72,9 @@ pub struct Stage {
 pub struct SceneCamera;
 #[derive(Component)]
 struct ScenePlate;
+/// Lies there instead while outlines are on.
+#[derive(Component)]
+struct LinePlate;
 #[derive(Component)]
 struct HudPlate;
 /// A piece of the city that is drawn while the camera is near enough.
@@ -182,7 +187,7 @@ fn setup(
     hud: Res<HudPicture>,
     mut images: ResMut<Assets<Image>>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<Retro>>,
+    (mut materials, mut lines): (ResMut<Assets<Retro>>, ResMut<Assets<Lines>>),
     mut exit: MessageWriter<AppExit>,
 ) {
     let cars = fleet.models.iter().map(|m| car_file(&at.0, &m.id, "png"));
@@ -201,7 +206,9 @@ fn setup(
         baked: images.add(citymesh::bake_image(vec![0; 2 * 4 * 4], 4)),
         dark: [Vec4::splat(1e5); 2],
         bulbs: [Vec4::ZERO; BULBS],
+        neon: images.add(citymesh::bake_image(vec![0; 4 * 4 * 4], 4)),
     });
+    let plate_mesh = Mesh2d(meshes.add(Rectangle::new(1.0, 1.0)));
     let mut add = |(mesh, bounds): (Mesh, Aabb)| (Mesh3d(meshes.add(mesh)), MeshMaterial3d(retro.clone()), bounds, NoAutoAabb);
 
     // The land and water beyond the city.
@@ -256,9 +263,11 @@ fn setup(
     if let Some(image) = &output.image {
         plate.insert(RenderTarget::Image(image.clone().into()));
     }
-    commands.spawn((Sprite::from_image(scene.clone()), Transform::from_xyz(0.0, 0.0, 0.0), ScenePlate));
+    commands.spawn((Sprite::from_image(scene.clone()), Transform::from_xyz(0.0, 0.0, 0.0), Visibility::Inherited, ScenePlate));
+    let lines = lines.add(Lines { scene: scene.clone() });
+    commands.spawn((plate_mesh, MeshMaterial2d(lines.clone()), Transform::default(), Visibility::Hidden, LinePlate));
     commands.spawn((Sprite::from_image(hud.image.clone()), Transform::from_xyz(0.0, 0.0, 5.0), HudPlate));
-    commands.insert_resource(Stage { retro, scene, built: (UVec2::ZERO, 9), picture: UVec2::new(320, 180), scale: 4 });
+    commands.insert_resource(Stage { retro, scene, lines, built: (UVec2::ZERO, 9, false), picture: UVec2::new(320, 180), scale: 4 });
 }
 
 /// Puts the finished parts of the city on the graphics card, a few a frame.
@@ -274,10 +283,10 @@ fn take_city(
     if loader.done {
         return;
     }
-    if let Some(image) = arrived.baked.take() {
-        let image = images.add(image);
+    if let Some([baked, neon]) = arrived.baked.take() {
+        let (baked, neon) = (images.add(baked), images.add(neon));
         if let Some(mut m) = materials.get_mut(&stage.retro) {
-            m.baked = image;
+            (m.baked, m.neon) = (baked, neon);
         }
         loader.baked = true;
     }
@@ -356,13 +365,19 @@ fn show_world(
 
     let snap = if settings.calm { 0.0 } else { [0.0, 1.0, 0.4][settings.wobble.min(2)] };
     let size = stage.picture.as_vec2();
-    picture.set_if_neq(sky::Picture { size, snap, dither: settings.dither });
+    picture.set_if_neq(sky::Picture {
+        size,
+        snap,
+        dither: settings.dither,
+        quality: settings.quality.min(2) as u8,
+        outline: settings.outline,
+    });
     let mut rows = light.block();
     rows[2].w = clock.seconds as f32;
     rows[3].w = settings.dither as u8 as f32;
-    let (from, to) = light.look.haze(eye.translation.y);
+    let (from, to) = picture.haze(&light.look, eye.translation.y);
     (rows[5].w, rows[4].w) = (from, to);
-    rows[6] = Vec4::new(size.x, size.y, snap, DETAIL_DISTANCE);
+    rows[6] = Vec4::new(size.x, size.y, snap, picture.detail());
     let dark = light.look.lamps > DARK;
     if let Some(v) = game.driving.map(|i| &game.vehicles[i])
         && cars.get(v.entity).is_ok_and(|vehicle| lit(vehicle, true, true, dark))
@@ -378,6 +393,7 @@ fn show_world(
         rows[last] = (h.beam + Vec3::Y * 2.5).extend(11.0);
         rows[last + 1] = Vec4::new(1.0, 1.0, 0.92, 0.0) * (0.25 + 1.3 * light.look.night);
     }
+    picture.mark(&mut rows);
     // The water dims its own.
     shine.rows = rows;
     veil.over(&mut rows);
@@ -389,7 +405,7 @@ fn show_world(
     }
     for (patch, mut visible) in &mut patches {
         // Buildings lean out of their chunk by up to half their size.
-        let reach = if patch.detail { DETAIL_DISTANCE + 46.0 } else { to + 75.0 };
+        let reach = if patch.detail { picture.detail() + 46.0 } else { to + 75.0 };
         let want = if !patch.gone && patch.centre.distance(at) < reach { Visibility::Visible } else { Visibility::Hidden };
         visible.set_if_neq(want);
     }
@@ -534,7 +550,9 @@ fn show_plates(
     mut images: ResMut<Assets<Image>>,
     window: Option<Single<&Window, With<PrimaryWindow>>>,
     mut target: Single<&mut RenderTarget, With<SceneCamera>>,
-    mut scene: Single<(&mut Sprite, &mut Transform), (With<ScenePlate>, Without<HudPlate>)>,
+    mut scene: Single<(&mut Sprite, &mut Transform, &mut Visibility), (With<ScenePlate>, Without<HudPlate>)>,
+    mut line_plate: Single<(&mut Transform, &mut Visibility), (With<LinePlate>, Without<ScenePlate>, Without<HudPlate>)>,
+    mut lines: ResMut<Assets<Lines>>,
     mut hud_plate: Single<(&mut Sprite, &mut Transform), (With<HudPlate>, Without<ScenePlate>)>,
 ) {
     if let Some(window) = window {
@@ -542,10 +560,10 @@ fn show_plates(
     }
     let size = output.size;
     let wanted = settings.picture.min(PICTURES.len() - 1);
-    if size.x < 16 || size.y < 16 || stage.built == (size, wanted) {
+    if size.x < 16 || size.y < 16 || stage.built == (size, wanted, settings.outline) {
         return; // minimised, or as it was
     }
-    stage.built = (size, wanted);
+    stage.built = (size, wanted, settings.outline);
     // Whole-number scale nearest to the wanted height; the picture then fills the window, cut at the far edges.
     let scale = ((size.y as f32 / PICTURES[wanted] as f32).round() as u32).max(1);
     let picture = UVec2::new(size.x.div_ceil(scale), size.y.div_ceil(scale));
@@ -559,6 +577,12 @@ fn show_plates(
     scene.0.image = image;
     scene.0.custom_size = Some(big);
     scene.1.translation = corner(big, 0.0);
+    if let Some(mut m) = lines.get_mut(&stage.lines) {
+        m.scene = stage.scene.clone();
+    }
+    *line_plate.0 = Transform::from_translation(corner(big, 0.0)).with_scale(big.extend(1.0));
+    let shown = |yes: bool| if yes { Visibility::Inherited } else { Visibility::Hidden };
+    (*scene.2, *line_plate.1) = (shown(!settings.outline), shown(settings.outline));
 
     let dot = ((size.y as f32 / 360.0).round() as u32).max(1);
     // The HUD never draws smaller than this; on a tiny window its far edges are cut.
@@ -616,7 +640,7 @@ impl Plugin for StagePlugin {
             let mut images = app.world_mut().resource_mut::<Assets<Image>>();
             images.add(blank(self.output, TextureFormat::Rgba8UnormSrgb))
         });
-        app.add_plugins((MaterialPlugin::<Retro>::default(), ShapesPlugin))
+        app.add_plugins((MaterialPlugin::<Retro>::default(), Material2dPlugin::<Lines>::default(), ShapesPlugin))
             .insert_resource(AssetsAt(self.assets.clone()))
             .insert_resource(Output { size: self.output, image })
             .add_systems(Startup, setup.run_if(resource_exists::<Fleet>))

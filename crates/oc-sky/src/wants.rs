@@ -84,10 +84,30 @@ pub struct Picture {
     /// Vertex wobble, as in `Look::grid.z`.
     pub snap: f32,
     pub dither: bool,
+    /// What the picture may cost: 0 low, 1 middle, 2 high.
+    pub quality: u8,
+    /// Every shader leaves in alpha what the line drawer (`assets/sky/lines.wesl`) needs.
+    pub outline: bool,
+}
+impl Picture {
+    /// Where the fog begins and ends for an eye at this height. Low quality has it nearer, and with it less of the city.
+    pub fn haze(&self, look: &Look, height: f32) -> (f32, f32) {
+        let (from, to) = look.haze(height);
+        if self.quality == 0 { (from * 0.7, to * 0.7) } else { (from, to) }
+    }
+    /// How far small things are drawn.
+    pub fn detail(&self) -> f32 {
+        [80.0, 125.0, 160.0][self.quality.min(2) as usize]
+    }
+    /// Quality and outlines, in the two places of the block that are free.
+    pub fn mark(&self, rows: &mut [Vec4; BLOCK]) {
+        rows[8].w = self.quality.min(2) as f32;
+        rows[15].w = self.outline as u8 as f32;
+    }
 }
 impl Default for Picture {
     fn default() -> Picture {
-        Picture { size: Vec2::new(320.0, 180.0), snap: 1.0, dither: true }
+        Picture { size: Vec2::new(320.0, 180.0), snap: 1.0, dither: true, quality: 1, outline: false }
     }
 }
 

@@ -1341,6 +1341,17 @@ fn act(
             commands.queue(move |world: &mut bevy::prelude::World| world.resource_mut::<oc_hud::wants::Settings>().picture = size);
             done = Some(true);
         }
+        // How fine the picture is made: 0, 1 or 2; and lines round things: `lines on`, `lines off`.
+        "quality" => {
+            let quality = number(1, 1.0).clamp(0.0, 2.0) as usize;
+            commands.queue(move |world: &mut bevy::prelude::World| world.resource_mut::<oc_hud::wants::Settings>().quality = quality);
+            done = Some(true);
+        }
+        "lines" => {
+            let on = word(1) != "off";
+            commands.queue(move |world: &mut bevy::prelude::World| world.resource_mut::<oc_hud::wants::Settings>().outline = on);
+            done = Some(true);
+        }
         "ending" => {
             // Every system writes down what it knows, and reads it again with the end of the story in it.
             if first {

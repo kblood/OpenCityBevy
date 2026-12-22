@@ -25,6 +25,8 @@ pub mod code {
     pub const NIGHT: u8 = 9;
     /// A bird; the vertex shader flies it.
     pub const BIRD: u8 = 10;
+    /// The streak of a lamp or a sign on wet ground or on the sea; the vertex shader lays it between its foot and the eye.
+    pub const MIRROR: u8 = 11;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -110,6 +112,14 @@ impl Shape {
             self.corner(p, [n.x as i8, n.y as i8, n.z as i8], uv, paint);
         }
         self.index.extend([i, i + 1, i + 2, i, i + 2, i + 3]);
+    }
+
+    /// What wet ground at `foot` mirrors of something bright `high` metres over it that is `half` wide to each side and is seen from
+    /// where it `faces`. On water, `faces` is up.
+    pub fn streak(&mut self, foot: Vec3, faces: Vec3, half: f32, high: f32, colour: [u8; 3]) {
+        if high > 0.05 {
+            self.quad([foot; 4], faces, [-half, -high, half, high], Paint { colour, code: code::MIRROR, extra: 127 });
+        }
     }
 
     /// An upright board: its middle, the way it faces (yaw) and its size.
