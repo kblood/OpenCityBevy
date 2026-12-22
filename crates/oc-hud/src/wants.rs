@@ -4,6 +4,9 @@
 use bevy::prelude::*;
 use std::{collections::BTreeMap, path::PathBuf};
 
+/// What lies round the city, for both maps. **Core** puts it together from the water, the aircraft and the army. The map is drawn anew
+/// when it changes.
+pub use crate::city_map::{Chart, Ground, Patch};
 pub use crate::{pages::SaveSlot, settings::Settings};
 
 /// The HUD's picture. The handle stays the same for the whole run. **Core** sets `size` and `dot` whenever its low-resolution

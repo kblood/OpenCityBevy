@@ -10,6 +10,7 @@ use crate::{
     stage::{CarParts, Drawn},
 };
 use bevy::{camera::primitives::Aabb, mesh::MeshTag, prelude::*};
+use oc_air::shape::{BLURRED, haze};
 use oc_army::{
     facts::Kind,
     wants::{self as army, ArmyVehicle, Gunship, SmokeCloud, Soldier},
@@ -276,9 +277,12 @@ fn fly(
         let tag = MeshTag::new(TAG_TINT | if ship.wreck { SOOT } else { oc_army::facts::PAINT });
         for child in children.iter() {
             let Ok((part, mut own, mut visible, mut old)) = parts.get_mut(child) else { continue };
-            old.set_if_neq(tag.clone());
-            let fast = ship.rotor > 0.6;
-            let hides = part.turns == if fast { Turns::Blades } else { Turns::Blur };
+            old.set_if_neq(if part.turns == Turns::Blur { MeshTag::new(TAG_TINT | haze(ship.rotor)) } else { tag.clone() });
+            let hides = match part.turns {
+                Turns::Blades => ship.rotor > BLURRED.1,
+                Turns::Blur => ship.rotor <= BLURRED.0,
+                _ => false,
+            };
             visible.set_if_neq(if hides { Visibility::Hidden } else { Visibility::Inherited });
             let turn = match part.turns {
                 Turns::Never => continue,
