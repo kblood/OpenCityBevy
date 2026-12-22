@@ -57,6 +57,10 @@ fn stand_in(
                 commands.entity(old).remove::<Seated>();
             }
             commands.entity(m.who).insert(Seated { car: m.car, seat: m.seat });
+            if m.force {
+                // As core does.
+                commands.entity(m.car).insert(Owner("core"));
+            }
         }
     }
     for m in news.p3().read().copied().collect::<Vec<_>>() {
@@ -295,6 +299,38 @@ fn an_officer_behind_somebody_never_fires_past_them_but_steps_aside_first() {
         assert!(g.shooters.contains(&behind), "silent for ever behind {before}");
         assert!(g.closest > 0.6, "{} m past {before}", g.closest);
     }
+}
+
+#[test]
+fn officers_make_way_for_the_army_and_come_back_for_somebody_who_gives_up() {
+    let mut g = Game::new(vec![]);
+    *g.app.world_mut().resource_mut::<Held>() = Held { weapon: "pistol".into(), aiming: true, ..Held::default() };
+    g.send(SetStars { stars: 3 });
+    let on_foot = |g: &mut Game| {
+        let world = g.app.world_mut();
+        let all = world.query_filtered::<&Body, (With<Cop>, Without<Seated>)>().iter(world).map(|b| flat(b.at));
+        all.collect::<Vec<Vec2>>()
+    };
+    let mut seconds = 0;
+    while on_foot(&mut g).len() < 3 {
+        g.run(1.0);
+        seconds += 1;
+        assert!(seconds < 60, "nobody got out");
+    }
+    g.police().next_try = f64::INFINITY;
+    // One of them has lost the car.
+    g.officer(Vec3::new(3.0, 0.0, -86.0), 0.0);
+    let (here, units) = (flat(Vec3::new(0.0, 0.0, -94.0)), g.count::<Unit>());
+    g.app.world_mut().resource_mut::<wants::ArmyFront>().0 = vec![(here + Vec2::X * 10.0, 25.0)];
+    g.run(25.0);
+    let near = on_foot(&mut g);
+    assert!(!near.is_empty() && near.iter().all(|q| q.distance(here + Vec2::X * 10.0) > 25.0), "in the line of fire: {near:?}");
+    assert_eq!(g.count::<Unit>(), units, "a crew lost its car by getting into it");
+    g.send(Spotted);
+    g.app.world_mut().resource_mut::<Held>().aiming = false;
+    g.police().surrender = true;
+    g.run(60.0);
+    assert_eq!(g.cuffed, 1, "nobody came for them");
 }
 
 #[test]
