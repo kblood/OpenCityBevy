@@ -308,8 +308,8 @@ fn officers_make_way_for_the_army_and_come_back_for_somebody_who_gives_up() {
     g.send(SetStars { stars: 3 });
     let on_foot = |g: &mut Game| {
         let world = g.app.world_mut();
-        let all = world.query_filtered::<&Body, (With<Cop>, Without<Seated>)>().iter(world).map(|b| flat(b.at));
-        all.collect::<Vec<Vec2>>()
+        let mut all = world.query_filtered::<&Body, (With<Cop>, Without<Seated>)>();
+        all.iter(world).map(|b| flat(b.at)).collect::<Vec<Vec2>>()
     };
     let mut seconds = 0;
     while on_foot(&mut g).len() < 3 {
