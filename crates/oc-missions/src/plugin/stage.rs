@@ -4,10 +4,12 @@ use super::{MISSIONS, flat};
 use crate::{
     drive::Pose,
     map::forward,
+    mission::Place,
     run::{line_seconds, parts},
     sea,
     wants::{
-        Douse, Hideouts, Ignite, Noticed, PlaceThing, RadioNews, Reserve, Ring, Rings, SetAlarm, SetTruce, SetWanted, Unarmed, Unreserve,
+        DepotRules, Douse, Hideouts, Ignite, Noticed, PlaceThing, RadioNews, Reserve, Ring, Rings, SetAlarm, SetTruce, SetWanted, StoryEnd,
+        Unarmed, Unreserve,
     },
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
@@ -34,6 +36,8 @@ pub struct Stage<'w, 's> {
     pub saves: Res<'w, SaveParts>,
     pub noticed: ResMut<'w, Noticed>,
     pub unarmed: ResMut<'w, Unarmed>,
+    pub depot: ResMut<'w, DepotRules>,
+    pub end: ResMut<'w, StoryEnd>,
     pub hideouts: Res<'w, Hideouts>,
 
     pub bodies: Query<'w, 's, Bodies>,
@@ -144,6 +148,13 @@ impl Stage<'_, '_> {
     pub fn ground(&self, p: Vec2) -> Vec3 {
         let street = self.town.solids.ground(p, 1.2, 0.0);
         Vec3::new(p.x, if street > 0.0 { street } else { sea::still(p).unwrap_or(0.0) }, p.y)
+    }
+
+    /// How high the floor of a named place in a hideout is.
+    pub fn floor(&self, place: &Place) -> Option<f32> {
+        let Place::Named(name) = place else { return None };
+        let id = name.strip_prefix("hideout/")?;
+        self.hideouts.0.iter().find(|(h, _)| h == id).map(|(_, at)| at.y)
     }
 
     /// The nearest boat or aircraft of this model that nobody else is in.

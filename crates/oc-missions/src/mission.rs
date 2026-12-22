@@ -52,6 +52,20 @@ pub struct Mission {
     /// The player's weapons stay where they are while it is on.
     #[serde(default)]
     pub unarmed: bool,
+    /// The army's depot takes the player for a guest until somebody notices them.
+    #[serde(default)]
+    pub depot: bool,
+    /// The mission that goes on where this one ends, without a ring and whoever is after the player.
+    #[serde(default)]
+    pub next: Option<String>,
+}
+
+/// What the guards of the hideout are told when a goal starts. It holds until another goal says something else.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Guards {
+    Truce,
+    Alarm,
 }
 
 /// An anchor's name, or a point. `hideout/<id>` is the heart of a hideout and `hideout/<id>/<mark>` a place in it, once the
@@ -183,22 +197,37 @@ pub struct Goal {
     /// To be noticed is the end of it.
     #[serde(default)]
     pub secret: bool,
-    /// Only with this tag, or without it: `"loud"`, `"!seen"`, `"bank-plan/loud"` for a choice in another mission.
+    /// Only with this tag, or without it: `"loud"`, `"!seen"`, `"bank-plan/loud"` for a choice in another mission, and `"a & !b"`.
     #[serde(default)]
     pub when: Option<String>,
     /// Weapons and rounds the player gets when it starts.
     #[serde(default)]
     pub gives: Vec<(String, u32)>,
-    /// The player has to be this high as well, from and to: under water, or in the air.
+    /// The player has to be this high as well, from and to: under water, in the air, or on an upper floor.
     #[serde(default)]
     pub level: Option<[f32; 2]>,
+    #[serde(default)]
+    pub guards: Option<Guards>,
+    /// Somebody who may do so sends the police home when it starts.
+    #[serde(default)]
+    pub called_off: bool,
+    /// Something burns at its place while the player is there.
+    #[serde(default)]
+    pub fire: bool,
 }
 impl Goal {
+    /// What has to be true for it: `"loud"`, `"!seen"`.
+    pub fn conditions(&self) -> impl Iterator<Item = &str> {
+        self.when.iter().flat_map(|w| w.split('&')).map(str::trim)
+    }
     pub fn fits(&self, tags: &BTreeSet<String>) -> bool {
-        self.when.as_deref().is_none_or(|w| match w.strip_prefix('!') {
-            Some(not) => !tags.contains(not),
-            None => tags.contains(w),
-        })
+        self.conditions().all(|c| holds(c, tags))
+    }
+}
+pub fn holds(condition: &str, tags: &BTreeSet<String>) -> bool {
+    match condition.strip_prefix('!') {
+        Some(not) => !tags.contains(not),
+        None => tags.contains(condition),
     }
 }
 
@@ -213,6 +242,9 @@ pub struct Pick {
     /// Added to the payment, or taken from it.
     #[serde(default)]
     pub pays: i64,
+    /// What the radio says after this choice, as `news` of the mission.
+    #[serde(default)]
+    pub news: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -401,9 +433,12 @@ impl Mission {
             {
                 return Err(format!("{}: comes after unknown mission {lost}", m.id));
             }
-            let tags = m.goals.iter().filter_map(|g| g.when.as_deref()).map(|w| w.trim_start_matches('!'));
+            let tags = m.goals.iter().flat_map(|g| g.conditions()).map(|w| w.trim_start_matches('!'));
             if let Some(lost) = tags.filter(|t| t.contains('/')).find(|t| !known(t)) {
                 return Err(format!("{}: nobody can have chosen {lost}", m.id));
+            }
+            if m.next.as_ref().is_some_and(|n| all.get(n).is_none_or(|n| n.after != [m.id.clone()])) {
+                return Err(format!("{}: what goes on after it does not come after it", m.id));
             }
         }
         Ok(all)
@@ -476,7 +511,7 @@ impl Mission {
                 What::Collect { rival: Some(rival), .. } => vec![rival],
                 _ => Vec::new(),
             };
-            if let Some(tag) = goal.when.as_deref().map(|w| w.trim_start_matches('!')) {
+            for tag in goal.conditions().map(|w| w.trim_start_matches('!')) {
                 let chosen =
                     self.goals[..n].iter().any(|g| matches!(&g.what, What::Choice { picks, .. } if picks.iter().any(|p| p.tag == tag)));
                 if tag != SEEN && !tag.contains('/') && !chosen {

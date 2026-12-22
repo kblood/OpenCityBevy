@@ -121,6 +121,12 @@ pub struct Gait {
     pub air: f32,
     flying: bool,
     pub fall: f32,
+    /// Seconds in the air.
+    aloft: f32,
+    /// 0 to 1: a long fall, flat on the wind with arms and legs out.
+    pub dive: f32,
+    /// 0 to 1: slowly down under a parachute, holding its lines.
+    pub hang: f32,
     /// Knees give after a landing.
     dip: f32,
     dip_speed: f32,
@@ -187,11 +193,17 @@ impl Gait {
         self.air += (f32::from(u8::from(self.flying)) - self.air) * ease(if self.flying { 12.0 } else { 16.0 }, g.dt);
         if self.flying {
             self.fall = -climb;
+            self.aloft += g.dt;
+            let (dives, hangs) = (self.fall > 11.0, self.aloft > 1.2 && self.fall < 9.0);
+            self.dive += (f32::from(u8::from(dives)) - self.dive) * ease(3.0, g.dt);
+            self.hang += (f32::from(u8::from(hangs)) - self.hang) * ease(4.0, g.dt);
             self.tuck(f, g, floor);
         } else {
             if was {
                 self.touch_down(g);
             }
+            self.aloft = 0.0;
+            (self.dive, self.hang) = (self.dive * (1.0 - ease(16.0, g.dt)), self.hang * (1.0 - ease(16.0, g.dt)));
             self.going = if self.going { speed > STOP } else { speed > START };
             if self.going { self.go(f, g, speed) } else { self.stand(f, g) }
         }
@@ -203,18 +215,23 @@ impl Gait {
     fn tuck(&mut self, f: &Frame, g: &Ground, floor: f32) {
         let up = smooth((g.at.y - floor) / 0.5);
         let ahead = (self.velocity.length() / 5.0).min(1.0);
+        // In a short jump the feet stay behind the body; in a long fall that would pull the knees up to the face.
+        let far = smooth((self.aloft - 0.4) / 0.4);
         for (i, side) in SIDE.into_iter().enumerate() {
             // One knee up in front, the other leg trails.
             let first = f32::from(u8::from((self.feet[0].at - self.feet[1].at).dot(flat(g.yaw, 0.0, 1.0)) > 0.0)) * 2.0 - 1.0;
             let lead = side * first * (0.35 + 0.65 * ahead);
             let to = g.at + flat(g.yaw, side * 0.10, 0.20 * lead - 0.02) * f.size + Vec3::Y * (0.14 + 0.13 * lead) * up * f.size;
+            let to = to.lerp(g.at + (flat(g.yaw, side * 0.24, -0.66) + Vec3::Y * 0.80) * f.size, self.dive);
+            let to = to.lerp(g.at + flat(g.yaw, side * (0.08 + 0.02 * side), 0.05) * f.size, self.hang);
             let foot = &mut self.feet[i];
-            foot.at = foot.at + Vec3::Y * foot.lift + Vec3::new(self.velocity.x, 0.0, self.velocity.y) * g.dt;
+            foot.at = foot.at + Vec3::Y * foot.lift + Vec3::new(self.velocity.x, -self.fall * far, self.velocity.y) * g.dt;
             foot.at = foot.at.lerp(to, ease(13.0, g.dt));
             foot.at.y = foot.at.y.max(floor);
             (foot.lift, foot.down) = (0.0, false);
             foot.yaw += wrap(g.yaw + side * 0.08 - foot.yaw) * ease(10.0, g.dt);
-            foot.pitch += (0.45 - 0.35 * lead - foot.pitch) * ease(10.0, g.dt);
+            let pitch = 0.45 - 0.35 * lead * (1.0 - self.dive.max(self.hang)) + 0.75 * self.dive;
+            foot.pitch += (pitch - foot.pitch) * ease(10.0, g.dt);
             foot.rise *= 1.0 - ease(10.0, g.dt);
         }
     }

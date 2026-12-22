@@ -52,10 +52,12 @@ pub fn ask(
     mut unreserve: MessageReader<missions::Unreserve>,
     mut place: MessageReader<missions::PlaceThing>,
     mut alarm: MessageReader<missions::SetAlarm>,
+    mut truce: MessageReader<missions::SetTruce>,
     mut to_reserve: MessageWriter<hideouts::Reserve>,
     mut to_unreserve: MessageWriter<hideouts::Unreserve>,
     mut to_place: MessageWriter<hideouts::PlaceThing>,
     mut to_alarm: MessageWriter<hideouts::SetAlarm>,
+    mut to_truce: MessageWriter<hideouts::SetTruce>,
 ) {
     to_unreserve.write_batch(unreserve.read().map(|m| hideouts::Unreserve { by: m.by.clone() }));
     to_reserve.write_batch(reserve.read().map(|m| hideouts::Reserve { by: m.by.clone(), hideout: m.hideout.clone(), fresh: m.fresh }));
@@ -67,6 +69,12 @@ pub fn ask(
         spot: hideouts::Spot::Heart,
     }));
     to_alarm.write_batch(alarm.read().map(|m| hideouts::SetAlarm { hideout: m.hideout.clone(), on: m.on }));
+    to_truce.write_batch(truce.read().map(|m| hideouts::SetTruce { hideout: m.hideout.clone(), on: m.on }));
+}
+
+/// The story may take the player's weapons for a while.
+pub fn unarmed(told: Res<missions::Unarmed>, mut fight: ResMut<oc_combat::wants::Unarmed>) {
+    fight.set_if_neq(oc_combat::wants::Unarmed(told.0));
 }
 
 pub fn answer(
@@ -91,8 +99,11 @@ pub fn answer(
         to_news.write(missions::HideoutNews { hideout: m.hideout.clone(), what });
     }
     // Their moods change all the time, the places never do.
-    let moved = known.0.len() != places.0.len() || known.0.iter().zip(&places.0).any(|(k, p)| k.0 != p.id || k.1 != p.heart);
-    if moved {
-        known.0 = places.0.iter().map(|p| (p.id.to_string(), p.heart)).collect();
+    let hearts = places.0.iter().map(|p| p.heart);
+    let marks = places.0.iter().flat_map(|p| p.marks.iter().map(|m| m.1));
+    if !known.0.iter().map(|k| k.1).eq(hearts.chain(marks)) {
+        let hearts = places.0.iter().map(|p| (p.id.to_string(), p.heart));
+        let marks = places.0.iter().flat_map(|p| p.marks.iter().map(|m| (format!("{}/{}", p.id, m.0), m.1)));
+        known.0 = hearts.chain(marks).collect();
     }
 }

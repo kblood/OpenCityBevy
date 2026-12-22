@@ -90,7 +90,7 @@ The player. The player chooses clothes and hair, and no line ever says "he" or "
 
 ## 5. The factions and their hideouts
 
-Each faction owns places that can be **attacked, robbed or sneaked through**, in missions and at any other time. After a hideout is hit, its guards are more careful for a few days. The hideouts lane has built seven of the eight, on free ground that was checked. The missions ask the game where a hideout is, so the numbers here only help the reader. Not built yet: Sawgrass Tower (Act 4).
+Each faction owns places that can be **attacked, robbed or sneaked through**, in missions and at any other time. After a hideout is hit, its guards are more careful for a few days. All eight are built, on free ground that was checked. The missions ask the game where a hideout is, so the numbers here only help the reader.
 
 ### The Courtesy
 Full name: the Corridor Merchants' Courtesy Association. They sell protection and follow up with a survey. Beige jackets, name badges, baseball bats with a small ribbon. They never swear.
@@ -116,10 +116,10 @@ Mara's smugglers. Quiet people in work jackets who are always on time. They hate
 |---|---|---|---|
 | **The show home** | Alderbank (69, -432) | A model of the city without your street | 13 Open House |
 | **The Stewards' depot** | Edge of Ledger Heights (195, 65) | Vans, uniforms, a locked room | 25 Stewardship |
-| **Sawgrass Tower** | Ledger Heights (490, 38), *not built yet* | The Ledger | 30 to 32 |
+| **Sawgrass Tower** | Ledger Heights (490, 57). Ways in: the public lobby and its lift, the service door and its lift, the helipad on the roof | The vault on the 30th floor with the Ledger; on the roof Fairweather's office, the *last door* without a door, and a flower pot | 31 The Ledger, 32 Fine Print |
 
 ### The law
-**The Wren Police** are not villains. They come when somebody saw something. **The Coastal Reserve** is the army. It comes at five stars, and it has a depot with a fence, trucks and very bored guards (place: army lane). In Act 4 Fairweather has borrowed it "to protect the signing". Its depot is raided in mission 29.
+**The Wren Police** are not villains. They come when somebody saw something. **The Coastal Reserve** is the army. It comes at five stars, and it has a depot with a fence, trucks and very bored guards at the south end of the avenue (80, 592). The barrier opens for the army's own vehicles, and once a week for the laundry. In Act 4 Fairweather has borrowed the army "to protect the signing". Its depot is raided in mission 29.
 
 ## 6. What the player learns, one thing at a time
 
@@ -146,8 +146,10 @@ Mara's smugglers. Quiet people in work jackets who are always on time. They hate
 | Losing a police boat | 23 Low Season | `harbour_rib`, `harbour_patrol` |
 | Leaving a room unseen | 24 Interview Room | What was seen counts in the next mission |
 | Seaplane, sailing a yacht | 26, 27 | `pelican_seaplane`, `heron_cruiser` |
-| Flying a helicopter | 30, 31 | `kestrel_heli` |
-| **Five stars and the army** | 29 Reserve Duty | Rifle, army truck |
+| **Five stars and the army** | 29 Reserve Duty, when somebody notices you | Rifle, army truck |
+| Flying a helicopter | 30, 31 (the roof) | `kestrel_heli`, landing on a roof |
+| A lift, a uniform, a building with 30 floors | 31 (the lobby) | Guards who take you for one of theirs |
+| **Down from the roof with five stars** | 32 Fine Print, if you burn it | Everything at once |
 
 Before a mission needs a boat or an aircraft, the player may already have found one: they lie at the quay and stand at the airstrip from the start. The mission teaches it properly.
 
@@ -263,29 +265,33 @@ Mara's bookkeeper ran with a ledger. His car stands at the pumps, his guard at t
 ### Act 4: Foreclosure
 *One book, one roof, one signature.*
 
-**29. Reserve Duty.** Stroud, near the army depot. The Coastal Reserve guards the signing. Get two passes and a truck out of its depot, unseen or by force.
-**Turn:** if the alarm goes, this is the first **five stars**, and nobody has ever talked their way out of a tank. *Weapon: rifle. Vehicle: army truck.*
+**29. Reserve Duty.** Stroud, on the pavement opposite the army's depot. She is on holiday, and has a hat to prove it. The Coastal Reserve guards the signing, and it needs clean socks. Drive the laundry van through the gate, take a pass out of two coats behind the backs of a sergeant and a corporal, get into the truck that has been down for repair for years, and hide it in the yard behind Pax's street.
+**Turn:** if somebody notices you, this is the first **five stars**: out through the barrier, "it's painted wood", and away from a tank by going where it does not fit. If nobody does, you simply drive out, and earn a little more. *Weapon: rifle. Vehicle: army truck.*
 
-**30. Completion Day.** The diner. Everybody sits round the table one last time.
-**Choice, the third heist:** *the lobby* (in uniform, with the passes, floor by floor) or *the roof* (by helicopter, from the top down). Two short preparations: fetch the helicopter or the uniforms, and place the getaway.
+**30. Completion Day.** Odo, the diner. The tables stand in one long row, and nobody would sit down first. A crate of ice at the door, without a name: "For the pie. I owe you nothing." Tess has bought her own pen, or she has sharpened the drill, as you decided in 28.
+**Choice, the third heist:** *the lobby* (fetch the washed uniforms; quiet until you hold the book) or *the roof* (fetch Birdie's helicopter from the airstrip and set it down at the bay; short, and loud from the start). Then park Iona's grey car at the service door, without a scratch, before the Stewards' next round.
 
-**31. The Ledger. Heist three.** Sawgrass Tower at the hour of signing. Stewards inside, the Reserve outside, the vault on the 30th floor. Everyone you helped helps you: the Courtesy blocks the street with apologies, Pax sends the lifts to the wrong floors, Stroud is suddenly very busy elsewhere.
-**Turn:** Fairweather does not run. He offers you the pen.
+**31. The Ledger. Heist three.** Neri stands west of Sawgrass Tower with a newspaper upside down, and does not whisper any more. *Lobby:* the army truck to the front door, past the desk ("I've filled it in." "Nobody has ever said that before."), the lift to the 30th floor. *Roof:* land on the helipad among Stewards who have a form for you, and go down. Then the vault, the alarm, **three stars** and the stairs up to the last door. It has no door, only a visitors' book with a wire. If Tess came, she signs it, and it is perfect: "That was the last one. I'd like to keep the pen." If not, you drill it off the wall while she keeps you company on the phone. The Courtesy holds the police up with an apology that has a second page, and Pax sends every lift to the cellar.
+**Turn:** Fairweather does not run. He sends everybody home and offers you the pen.
 
-**32. Fine Print.** The roof. Read the last page of the Ledger: *whoever holds this book and signs is the registrar of Port Wren.*
+**32. Fine Print.** It goes on at once. The office on the roof, the last page of the Ledger: *whoever holds this book, and signs here, is the registrar of Port Wren.*
 **The choice: burn it, or sign it.**
 
 ## 8. The two endings
 
-**Burn it.** The book burns in a flower pot on the roof. No loan, no deed and no debt can be proved any more. Get down through five stars while 412 households simply stay where they are. The bank closes "for lunch". Stroud arrests Fairweather for parking. Remy gets nothing except the diner, which nobody can prove is Remy's, or not.
-*Last scene:* a normal morning at the counter. Tess pays for her coffee and writes her own name on the receipt, slowly, to get it right. If you left her behind, there is a letter instead.
-*Afterwards:* the diner is open, food is free, no more rent anywhere, and all three hideout factions are small and poor. You keep what is in your pocket.
+One choice, two endings, and one small echo in each of what you told Tess in mission 28. The mission itself pays two dollars.
 
-**Sign it.** Remy signs. The army salutes; it guards whoever owns the building. All 412 addresses are now Remy's, and the first thing everybody says is "congratulations". Iona sends one last invoice: *for services, final.* Odo calls you "sir or madam". Pruitt fills in the survey: ten out of ten.
-*Last scene:* a tidy office in the tower. A young collector stands before the desk with a list, and the last name on it is their own mother's. "I only drive," they say. The picture stays on Remy's pen.
+**Burn it.** The book burns in a flower pot on the roof. "Nobody burns what they could own." No loan, no deed and no debt can be proved any more. Fairweather shouts for the Stewards, who need it in writing, and for the army, which only hears the shouting: down from the roof with **five stars**, into the grey car, and away. The bank closes for lunch. Stroud has him arrested for parking across two bays. 412 households do nothing at all: they stay where they are. "It looks wonderful."
+*Last scene:* morning at the counter. Tess pays two dollars for a coffee, asks for a receipt with a line on it, and writes her own name, slowly. "I've never done this one slowly. It's harder than the others." If you sent her home in 28, Odo has a letter instead, with two dollars in it: "I've signed this with my own name. It took three tries." Those two dollars are what the ending pays.
+*Afterwards:* the diner is open, food is free, no more rent anywhere. You keep what is in your pocket.
+
+**Sign it.** Remy sits down at the desk and signs: 412 addresses, a hundred dollars from each, **$41,200**. Everybody rings to say congratulations. Pruitt gives the new owner ten out of ten and asks if ten is enough. Odo says "sir or madam", and has put the rent in the usual envelope. Iona sends a last invoice with the sum crossed out: "That's goodbye." Neri: "One exit, Remy. I counted twice." Tess looks at the signature: "You closed your a. You never close your a." If you sent her home, only her answering machine hears of it. On the 30th floor the captain salutes; the army guards whoever owns the building.
+*Last scene:* a young collector stands in the lobby with the list for Monday. The last name on it is their own mother's. "Then what do you want me to do?" "Nothing. I only drive."
 *Afterwards:* rent comes in every day, the tower and its helicopter are yours, doors are held open. Nobody at the diner looks up when you come in.
 
 Neither ending is called the good one. The first costs you everything you earned; the second costs you everyone you earned it with.
+
+What comes *afterwards* is not built. The missions tell the rest of the game which ending it was (`StoryEnd`), so that the economy and the diner can answer.
 
 ## 9. Scenes in full
 
@@ -338,10 +344,34 @@ Neither ending is called the good one. The first costs you everything you earned
 > **Stroud:** It's a napkin.
 
 **The pen (32)**
+> **Remy:** "Whoever holds this book, and signs here, is the registrar of Port Wren."
+> **Remy:** That's all? No name, no seal?
+> **Fairweather:** It's a very old town. They trusted each other. It was cheaper.
 > **Fairweather:** Burn it, and tomorrow someone writes a new one. Someone always does.
 > **Fairweather:** Sign it, and it's you. You would be kinder. I was going to be kinder.
 > **Remy:** I only drive.
 > **Fairweather:** No. You stopped saying that some time ago. I noticed.
+
+**The receipt (32, burn)**
+> **Tess:** One coffee, please. I'd like to pay for it.
+> **Remy:** It's free. Nobody can prove that I own it.
+> **Tess:** Two dollars. And I want a receipt. With a line on it, where you sign.
+> **Remy:** Tess.
+> **Tess:** Shh. T. E. Double s. I've never done this one slowly. It's harder than the others.
+> **Remy:** You close your o.
+> **Tess:** Do I? I didn't know that. Nobody ever looked.
+> **Odo:** Is this the bill? Whose is it?
+> **Tess:** Mine. It's mine.
+
+**The list for Monday (32, sign)**
+> **Collector:** Good evening. I'm from recovery. I have the list for Monday. You need to sign it.
+> **Remy:** You're young.
+> **Collector:** I started this week. It pays on time.
+> **Collector:** There's a mistake, I think. The last name on it. That's my mother's.
+> **Remy:** Is it spelled correctly?
+> **Collector:** Yes.
+> **Remy:** Then what do you want me to do?
+> **Collector:** Nothing. I only drive.
 
 **On the phone**
 > **Iona:** Your invoice. Item one: the coupe. Item two: my patience, half an hour.
@@ -378,9 +408,11 @@ The five stations speak between two songs. After a mission each gets one or two 
 | 25 | Chrome Hours | "The Civic Stewards miss a cabinet. There is a form for that. It was in the cabinet." |
 | 27 | Sol y Asfalto | "Fireworks over the bay! They say the skipper got the longest applause of the night!" |
 | 28 | all | Pax reads the fine print. No music for three minutes. |
-| 29 | Quiet Hours | "There are tanks on the ring road. They signal before they turn." |
-| Burn | Low Tide | "Nobody knows who owns this station today. So, good morning. It's yours." |
-| Sign | all | "Marrow and Friends. A fairer port for everyone who can stay." |
+| 29 | Rustline | "The Reserve is looking for a truck. It is green. If it's parked on your lawn, look twice." |
+| 30 | Low Tide | "Fairweather and Daughters invite you to look up at six o'clock. Thank you for not coming." |
+| 31 | Quiet Hours | "It is six o'clock, and there is no speech. Look up, if you like. Somebody is reading." |
+| Burn | all, one each | Rustline: "Whose house is it? Whoever's in it. That's the whole report." |
+| Sign | all, one each | Quiet Hours: "If a car waits outside your door tonight, it is only somebody who drives." |
 
 **Walkers** talk about the last big event in one line. **The election posters** of Fairweather hang from the start, and are painted over one by one after mission 28. **Police radio** calls Remy "the driver" until mission 20, and by name afterwards.
 
@@ -403,7 +435,7 @@ Short, optional, found on the street by a small mark. Two or three meetings each
 
 ## 12. How the story uses the game
 
-- **Quiet or loud.** Missions 7, 13, 15, 25 and 29 and all three heists can be done unseen or by force. Quiet pays a little more. Loud is never a failure: the alarm only changes what happens next.
+- **Quiet or loud.** Missions 7, 13, 15, 25 and 29 and the heists can be done unseen or by force. Quiet pays a little more. Loud is never a failure: the alarm only changes what happens next.
 - **Heists** work in three steps: look, choose, prepare. The choice is kept, and the heist mission plays differently.
 - **Failing** goes back to the last goal, never to the start.
 - **The debt** of $21,400 is shown at the diner. It is about what a careful player earns in the first two acts.
@@ -418,9 +450,10 @@ Short, optional, found on the street by a small mark. Two or three meetings each
 | Things on the sea bed, air, climbing on board | water | 12, 27 |
 | An airstrip, a helipad on the tower or near it, a mooring for the seaplane, a flown mission vehicle, dropping things | air | 14, 26, 27, 30, 31 |
 | The helicopter from three stars on, losing it under a roof | police-2 | 10, 23 |
-| The hideouts of section 5, with "unseen", "alarm", "taken" and "cleared" told to the mission | hideouts | 7, 13, 15, 19, 23, 25, 28 (built) |
-| Next: Sawgrass Tower | hideouts | 30 to 32 |
+| The hideouts of section 5, with "unseen", "alarm" and "taken" told to the mission, and guards who keep a truce when asked | hideouts | 7, 13, 15, 19, 23, 25, 28, 31, 32 (built) |
 | Empty hands: nothing is drawn and no blow starts while the story says so | weapons, melee | 22, 24 |
-| The depot, passes, a truck, the army at five stars | army | 29, 31 |
+| The depot, a truck, the army at five stars | army | 29, 32 (built) |
+| A guest in the depot: the barrier up and nobody alarmed until the player is noticed (`DepotRules.guests`) | army | 29, the quiet way (built) |
+| Which ending it was (`StoryEnd`): rent, free food, the bank, the tower | economy, core | after 32 |
 | New lines on the radio after a mission | sound | all |
 | The four looks of the diner, posters | core | 1, 21, 23, 32 |

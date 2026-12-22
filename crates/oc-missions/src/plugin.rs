@@ -20,6 +20,7 @@ use crate::{
     mission::{Mission, Place},
     phone::Phone,
     race::Course,
+    run::SEEN,
     taxi::Fare,
     wants::*,
 };
@@ -57,6 +58,7 @@ impl Plugin for MissionsPlugin {
             .init_resource::<Hideouts>()
             .init_resource::<Noticed>()
             .init_resource::<Unarmed>();
+        app.add_message::<DepotAlarm>().init_resource::<DepotRules>().init_resource::<StoryEnd>();
         let waiting = |town: Option<Res<Town>>, desk: Option<Res<Desk>>| town.is_some() && desk.is_none();
         let ready = |town: Option<Res<Town>>, desk: Option<Res<Desk>>| town.is_some() && desk.is_some();
         app.add_systems(Update, open.in_set(Phase::Think).run_if(waiting));
@@ -136,6 +138,8 @@ struct Heard {
     entered: Vec<(Entity, Entity, u8)>,
     reserved: Vec<Reserved>,
     hideouts: Vec<HideoutNews>,
+    /// The army's depot raised the alarm.
+    depot: bool,
 }
 
 fn flat(v: Vec3) -> Vec2 {
@@ -209,6 +213,13 @@ fn think(mut desk: ResMut<Desk>, mut stage: Stage) {
     story::think(desk, &mut stage, &hero);
     let unarmed = Unarmed(desk.story.as_ref().is_some_and(|s| s.playing() && s.run.mission.unarmed));
     stage.unarmed.set_if_neq(unarmed);
+    let guest = desk.story.as_ref().is_some_and(|s| s.playing() && s.run.mission.depot && !s.run.tags.contains(SEEN));
+    stage.depot.set_if_neq(DepotRules { quiet: guest, guests: guest });
+    stage.end.set_if_neq(match () {
+        () if desk.done.contains_key("fine-print/burn") => StoryEnd::Burnt,
+        () if desk.done.contains_key("fine-print/sign") => StoryEnd::Signed,
+        () => StoryEnd::Open,
+    });
     work::think(desk, &mut stage, &hero);
     town::cab(desk, &mut stage, &hero);
     town::fire(desk, &mut stage, &hero);
@@ -221,6 +232,7 @@ fn think(mut desk: ResMut<Desk>, mut stage: Stage) {
     heard.entered.clear();
     heard.reserved.clear();
     heard.hideouts.clear();
+    heard.depot = false;
 }
 
 /// A save was loaded: nothing of the old game stays, and only finished missions come back.
@@ -250,6 +262,7 @@ fn hear(
     mut entered: MessageReader<GotIn>,
     mut reserved: MessageReader<Reserved>,
     mut hideouts: MessageReader<HideoutNews>,
+    mut depot: MessageReader<DepotAlarm>,
 ) {
     let heard = &mut desk.heard;
     if let Some(s) = setbacks.read().last() {
@@ -261,6 +274,7 @@ fn hear(
     heard.entered.extend(entered.read().map(|g| (g.who, g.car, g.seat)));
     heard.reserved.extend(reserved.read().cloned());
     heard.hideouts.extend(hideouts.read().cloned());
+    heard.depot |= depot.read().count() > 0;
 }
 
 fn save(desk: Res<Desk>, mut saving: MessageReader<Saving>, mut parts: ResMut<SaveParts>) {

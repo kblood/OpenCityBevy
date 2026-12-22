@@ -1,0 +1,111 @@
+{
+  "id": "completion-day",
+  "name": "Completion Day",
+  "giver": "Odo Brandt",
+  "giver_seed": 4701,
+  "about": "Everybody is at the diner. We have one book to take and one pie to share. I've brought my own fork.",
+  "call": [
+    "Odo: Remy. We've put the tables together. All of them. It makes one long one.",
+    "Remy: Who is there?",
+    "Odo: Everybody. Nobody would sit down first, so we're standing.",
+    "Odo: He signs at six. Would you come and tell us to sit?"
+  ],
+  "pays": 900,
+  "after": ["reserve-duty"],
+  "start": "shop-diner-1-door",
+  "people": {
+    "odo": { "name": "Odo", "seed": 4701, "at": [104.0, 146.0], "yaw": 3.1416, "does": "waits" },
+    "lem": { "name": "Lem", "seed": 4702, "at": [97.0, 145.0], "yaw": -1.5708, "does": "waits" },
+    "pruitt": { "name": "Gale Pruitt", "seed": 4902, "at": [95.0, 145.0], "yaw": 1.5708, "does": "waits" },
+    "tess": { "name": "Tess", "seed": 4501, "at": [100.5, 151.0], "yaw": 3.1416, "does": "waits" },
+    "pax": { "name": "Pax", "seed": 4401, "at": [93.0, 150.0], "yaw": 1.5708, "does": "waits" },
+    "birdie": { "name": "Birdie", "seed": 4403, "at": [95.0, 150.5], "yaw": -1.5708, "does": "waits" },
+    "iona": { "name": "Iona", "seed": 4101, "at": [109.0, 150.0], "yaw": -1.5708, "does": "waits" },
+    "neri": { "name": "Neri", "seed": 4201, "at": [109.5, 144.0], "yaw": 3.1416, "does": "waits" }
+  },
+  "cars": {
+    "kestrel": { "name": "the red helicopter", "model": "kestrel_heli", "paint": "#c8402f", "at": [-820.0, 0.0], "yaw": -1.5708, "from": 7 },
+    "linden": { "name": "the grey Linden", "model": "linden_saloon", "paint": "#9a9c98", "at": [536.0, -10.6], "yaw": -1.5708, "from": 6 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["odo", "lem"], "radius": 6.0, "text": "Go into the diner and tell them to sit down.",
+      "lines": [
+        "Remy: Sit down.",
+        "Odo: Thank you. My knees have been waiting for somebody with authority.",
+        "Lem: Somebody left a crate of ice at the door. No name on it. Only a paper.",
+        "Remy: What does it say?",
+        "Lem: \"For the pie. I owe you nothing.\"",
+        "Odo: We've set a place for Mara. Nobody sits on it. It's only there."
+      ] },
+    { "goal": "talk", "with": ["iona", "neri"], "radius": 6.0, "text": "Look at the plan with Iona and Neri.",
+      "lines": [
+        "Neri: Sawgrass Tower. One book, on the 30th floor. He signs at six, on the roof.",
+        "Neri: Whoever holds the Ledger and signs it owns what is in it. That's four hundred doors.",
+        "Iona: Two ways. The lobby, in uniform, with a truck and a pass and good manners.",
+        "Iona: Or the roof, by helicopter, with none of those.",
+        "Neri: The Stewards hold the house. The Reserve holds the street. Nobody holds the lifts.",
+        "Remy: And the way out?",
+        "Iona: A grey car at the service door. People forget it while they look. I sold it twice."
+      ] },
+    { "goal": "talk", "with": ["pax", "birdie"], "radius": 6.0, "text": "Hear what Pax and Birdie can do.",
+      "lines": [
+        "Pax: I've delivered to that tower! I know the lifts! There's a panel! I can press things!",
+        "Birdie: I'll talk you onto the roof. I can't come. There's a road under the whole way.",
+        "Pruitt: My people will block the street. Politely. We've printed an apology with a map."
+      ] },
+    { "goal": "talk", "when": "dead-air/tess", "with": ["tess"], "radius": 5.0, "text": "Talk to Tess.",
+      "lines": [
+        "Tess: I bought a pen. A good one. I've never owned the one I used.",
+        "Remy: You don't have to do it.",
+        "Tess: I know. That's what's so nice about it.",
+        "Tess: I'm taking the stairs, by the way. Thirty floors. I need the time."
+      ] },
+    { "goal": "talk", "when": "dead-air/alone", "with": ["tess"], "radius": 5.0, "text": "Talk to Tess.",
+      "lines": [
+        "Tess: I kicked the oven. Left side. It's been on since five.",
+        "Remy: It smells good.",
+        "Tess: It's burning. But it's on. There's a drill in the box by the door. I sharpened it.",
+        "Tess: Is that how you say it, with drills?"
+      ] },
+    { "goal": "choice", "ask": "Which way into the tower?", "text": "Everybody looks at you.",
+      "picks": [
+        { "text": "Through the lobby", "tag": "lobby", "note": "In uniform, with passes and the army truck. Quiet until you hold the book." },
+        { "text": "Onto the roof", "tag": "roof", "note": "By helicopter, from the top down. Short, and loud from the start." }
+      ] },
+    { "goal": "take", "when": "lobby", "thing": "the uniforms", "at": [540.0, -13.7], "seconds": 5.0, "radius": 2.6,
+      "text": "Fetch the uniforms. The laundry leaves them on the pavement by the harbour road.",
+      "says": [
+        "Odo: The lobby. Good. I've always liked a building with a lobby.",
+        "Iona: Your forty shirts are washed. Two won't go back. Harbour road, before the bay."
+      ] },
+    { "goal": "enter", "when": "roof", "car": "kestrel", "text": "Go to the airstrip. Birdie's red helicopter stands on the apron.",
+      "says": ["Birdie: The roof! Oh, well done! The red one, at the strip! Up is easy. It's all the rest."] },
+    { "goal": "deliver", "when": "roof", "car": "kestrel", "to": [585.0, -60.0], "radius": 9.0, "level": [-1.0, 4.0], "shape": ["kestrel", 0.5],
+      "text": "Fly the helicopter over the city and set it down on the pad at the bay.",
+      "says": [
+        "Birdie: It wants to turn. Don't let it. It wants to sink. Let it, but slowly.",
+        "Birdie: Fly round the tower once. Look at the roof. There's a flower pot. Miss it.",
+        "Remy: How do you land on a roof?",
+        "Birdie: The same as on the ground. Only stop sooner."
+      ] },
+    { "goal": "enter", "car": "linden", "text": "Iona's grey car stands by the harbour road.",
+      "says": ["Iona: The grey car is on the harbour road. You'll walk past it once. Everybody does."] },
+    { "goal": "deliver", "car": "linden", "to": [480.1, 93.0], "radius": 6.0, "limit": 100.0, "shape": ["linden", 0.8],
+      "text": "Park the car at the back of the tower, by the service door, before the Stewards' round. No scratches.",
+      "says": ["Neri: The Stewards come round in a minute and a half. A scratched car gets a letter."] },
+    { "goal": "talk", "text": "Call the diner.",
+      "lines": [
+        "Remy: It's parked.",
+        "Neri: Where? I'm looking at the service door from the bus stop. I can't see a... oh.",
+        "Iona: I told you.",
+        "Remy: Is there any pie left?",
+        "Odo: We kept you the middle. Nobody wanted to be the one who took it.",
+        "Neri: Five exits, Remy. For once I'd like to use the front one."
+      ] }
+  ],
+  "thanks": "$n. We passed a hat round. It's Pax's hat. Please bring the hat.",
+  "news": {
+    "low-tide": "Fairweather and Daughters invite you to look up at six o'clock. Thank you for not coming.",
+    "sol-y-asfalto": "Soldiers at the tower, flags at the tower, and at the diner every light is on!"
+  }
+}

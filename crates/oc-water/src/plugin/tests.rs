@@ -134,9 +134,9 @@ fn a_skipper_is_thrown_out_and_swims_ashore() {
     run(&mut app, 30 * 3);
     let (car, _, vehicle) = boats(&mut app).into_iter().find(|b| b.2.model == "cormorant_trawler" && b.1.course.is_some()).unwrap();
     let skipper = vehicle.seats[0].expect("a skipper");
-    // Beside the harbour, so that the way is short.
-    app.world_mut().write_message(Teleport { who: car, at: Vec3::new(622.0, SEA, 230.0), yaw: 0.0 });
-    app.world_mut().get_mut::<Body>(me).unwrap().at = Vec3::new(619.5, SEA, 230.0);
+    // By the harbour wall, a short way from a ladder and clear of the pontoons: beside one the skipper only steps onto it.
+    app.world_mut().write_message(Teleport { who: car, at: Vec3::new(622.0, SEA, 200.0), yaw: 0.0 });
+    app.world_mut().get_mut::<Body>(me).unwrap().at = Vec3::new(619.5, SEA, 200.0);
     app.world_mut().write_message(GetIn { who: me, car, seat: 0, force: true });
     run(&mut app, 5);
     assert_eq!(app.world().get::<Seated>(me).map(|s| s.car), Some(car));

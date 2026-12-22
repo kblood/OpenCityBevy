@@ -387,3 +387,73 @@ fn a_new_day_brings_a_rumour_and_somebody_who_remembers() {
     game.run(0.2);
     assert!(game.gangs().hunt.is_none());
 }
+
+#[test]
+fn up_and_down_by_lift_and_the_whole_tower_is_one_place() {
+    let (i, l) = site("sawgrass-tower");
+    let [(_, lobby, _), (_, hall, yaw)] = l.lifts[0].ends;
+    let mut game = Game::new(lobby + Vec3::X * 0.4);
+    game.wait(i);
+    game.send(SetTruce { hideout: l.id.into(), on: true });
+    game.run(0.2);
+    assert!(game.app.world().resource::<Prompt>().text.contains("LIFT TO THE 30TH FLOOR"));
+    game.hold(Action::Interact, 0.1);
+    let body = *game.app.world().get::<Body>(game.me).unwrap();
+    assert!(body.at.distance(hall) < 0.5 && (body.yaw - yaw).abs() < 0.01, "{:?}", body.at);
+    assert!(game.hideout(i).inside && game.heard().sounds.contains(&"door".into()));
+    game.hold(Action::Interact, 0.1);
+    assert!(game.app.world().get::<Body>(game.me).unwrap().at.distance(lobby) < 0.5);
+    // The front of the lobby is for everybody, but only the street ends the visit.
+    game.go(l.marks[0].1);
+    game.run(3.0);
+    assert!(!game.hideout(i).inside && !game.news().iter().any(|n| matches!(n, What::Left { .. })));
+    game.go(l.ways[0].1 - Vec3::Z * 9.0);
+    game.run(3.0);
+    assert!(game.news().iter().any(|n| matches!(n, What::Left { unseen: true, .. })), "{:?}", game.news());
+}
+
+#[test]
+fn both_places_of_the_story_take_reservations_things_and_alarms() {
+    for (id, room) in [("sunray-motel", "transmitter"), ("sawgrass-tower", "office")] {
+        let (i, l) = site(id);
+        let mut game = Game::new(l.ways[0].1 - Vec3::Z * 12.0);
+        game.wait(i);
+        let by = String::from("m1");
+        game.send(Reserve { by: by.clone(), hideout: id.into(), fresh: true });
+        game.run(0.1);
+        assert_eq!(game.hideout(i).reserved_by, "m1", "{id}");
+        game.wait(i);
+        let there = l.marks.iter().find(|m| m.0 == room).unwrap().1;
+        for (key, spot) in [("ledger", Spot::Heart), ("pen", Spot::At(there))] {
+            game.send(PlaceThing { by: by.clone(), hideout: id.into(), key: key.into(), name: key.into(), spot });
+        }
+        game.send(SetAlarm { hideout: id.into(), on: true });
+        game.run(0.2);
+        assert!(game.hideout(i).mood >= Mood::Searching && game.gangs().sites[i].klaxon.is_some(), "{id}");
+        game.send(SetAlarm { hideout: id.into(), on: false });
+        game.run(0.2);
+        assert!(game.hideout(i).mood == Mood::Calm && game.gangs().sites[i].klaxon.is_none(), "{id}");
+        game.all_asleep(i);
+        for (key, at) in [("ledger", l.heart), ("pen", there)] {
+            let thing = game.gangs().sites[i].things.iter().find(|t| t.key == key).unwrap().at;
+            assert!(thing.distance(at) < 1.0, "{id}: {key} at {}", thing - l.at);
+            game.go(thing);
+            game.run(0.1);
+            game.hold(Action::Interact, 0.1);
+            assert!(game.news().contains(&What::ThingTaken { key: key.into() }), "{id}: {key}");
+        }
+        // Peace after a fight: who lies there raises no new alarm, and a mission's thing is no theft.
+        game.send(SetTruce { hideout: id.into(), on: true });
+        game.run(0.1);
+        let site = &game.gangs().sites[i];
+        assert!(site.truce && site.squad.as_ref().unwrap().guards.iter().all(|g| g.down.is_some_and(|d| d.found)), "{id}");
+        game.send(PlaceThing { by: by.clone(), hideout: id.into(), key: "book".into(), name: "book".into(), spot: Spot::Heart });
+        game.go(l.heart);
+        game.run(0.1);
+        game.hold(Action::Interact, 0.1);
+        assert!(game.news().contains(&What::ThingTaken { key: "book".into() }) && game.gangs().sites[i].truce, "{id}");
+        game.send(Unreserve { by });
+        game.run(0.1);
+        assert!(game.hideout(i).reserved_by.is_empty(), "{id}");
+    }
+}

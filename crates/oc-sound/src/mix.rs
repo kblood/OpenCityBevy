@@ -24,12 +24,31 @@ impl Default for Ear {
     }
 }
 
-/// Where a sound is: at full strength up to `near`, gone at `reach`.
+/// Where a sound is: at full strength up to `near`, gone at `reach`. What is loud enough goes on beyond that, fainter and
+/// fainter: half as strong each time the distance doubles from `carry` on, until nothing is left at `end`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Place {
     pub at: Vec3,
     pub near: f32,
     pub reach: f32,
+    pub carry: f32,
+    pub end: f32,
+}
+impl Place {
+    pub fn new(at: Vec3, near: f32, reach: f32) -> Place {
+        Place { at, near, reach, carry: 0.0, end: reach }
+    }
+
+    /// The share of the sound that is left at a distance.
+    pub fn share(&self, distance: f32) -> f32 {
+        let far = if self.carry > 0.0 { self.carry / (distance + self.carry) * edge(distance, self.end) } else { 0.0 };
+        falloff(distance, self.near, self.reach).max(far)
+    }
+}
+
+/// 1, and over the last third of the way to `end` down to 0.
+pub fn edge(distance: f32, end: f32) -> f32 {
+    ((end - distance) / (end * 0.3)).clamp(0.0, 1.0)
 }
 
 pub fn falloff(distance: f32, near: f32, reach: f32) -> f32 {
@@ -46,6 +65,11 @@ pub fn balance(to: Vec3, right: Vec3) -> (f32, f32) {
     let side = to.dot(right) / (distance + 1.5) * 0.85;
     let angle = (side + 1.0) * FRAC_PI_4;
     (angle.cos() * std::f32::consts::SQRT_2, angle.sin() * std::f32::consts::SQRT_2)
+}
+
+/// How much a wall counts: all of it near by, less from afar, where the sound also comes over the roofs and round the corners.
+fn shadow(distance: f32) -> f32 {
+    1.0 - 0.5 * ((distance - 40.0) / 260.0).clamp(0.0, 1.0)
 }
 
 /// What the air leaves of the high notes.
@@ -71,8 +95,9 @@ pub fn hear(ear: &Ear, place: Option<Place>, gain: f32, pitch: f32, cutoff: f32,
     let to = place.at - ear.at;
     let distance = to.length();
     let (left, right) = balance(to, ear.right);
+    let wall = wall * shadow(distance);
     // A wall keeps 40 % of the sound and what is under 900 Hz; a closed car keeps 60 % and what is under 2600 Hz.
-    let gain = gain * falloff(distance, place.near, place.reach) * (1.0 - 0.6 * wall) * (1.0 - 0.4 * ear.shelter);
+    let gain = gain * place.share(distance) * (1.0 - 0.6 * wall) * (1.0 - 0.4 * ear.shelter);
     let close = |open: f32, shut: f32, by: f32| open.min(OPEN * (shut / OPEN).powf(by));
     let cutoff = close(close(cutoff.min(air(distance)), 900.0, wall), 2600.0, ear.shelter);
     Tone { left: gain * left, right: gain * right, pitch, cutoff }
@@ -113,7 +138,7 @@ mod tests {
     #[test]
     fn distance_direction_walls_and_cars_shape_a_sound() {
         let ear = Ear::default();
-        let at = |x: f32, z: f32| Some(Place { at: Vec3::new(x, 0.0, z), near: 5.0, reach: 100.0 });
+        let at = |x: f32, z: f32| Some(Place::new(Vec3::new(x, 0.0, z), 5.0, 100.0));
         let tone = |place, wall| hear(&ear, place, 1.0, 1.0, OPEN, wall);
         let ahead = tone(at(0.0, -3.0), 0.0);
         assert!((ahead.left - 1.0).abs() < 1e-4 && (ahead.right - 1.0).abs() < 1e-4);
@@ -126,6 +151,21 @@ mod tests {
         let in_car = hear(&Ear { shelter: 1.0, ..ear }, at(30.0, 0.0), 1.0, 1.0, OPEN, 0.0);
         assert!(in_car.right < right.right && in_car.cutoff < 2700.0);
         assert_eq!(hear(&ear, None, 0.5, 1.2, OPEN, 1.0), Tone { left: 0.5, right: 0.5, pitch: 1.2, cutoff: OPEN });
+    }
+
+    #[test]
+    fn what_is_loud_goes_on_beyond_its_reach() {
+        let siren = Place { carry: 30.0, end: 480.0, ..Place::new(Vec3::ZERO, 6.0, 160.0) };
+        assert_eq!(siren.share(20.0), falloff(20.0, 6.0, 160.0));
+        assert!((siren.share(200.0) - 0.13).abs() < 0.01 && (siren.share(300.0) - 0.09).abs() < 0.01 && siren.share(480.0) == 0.0);
+        let steps: Vec<f32> = (0..500).map(|d| siren.share(d as f32)).collect();
+        assert!(steps.windows(2).all(|w| w[1] <= w[0] && w[0] - w[1] < 0.02));
+        // Behind a house near by, and behind many far away.
+        let lost = |distance: f32| {
+            let place = Some(Place::new(Vec3::Z * distance, 1e5, 2e5));
+            hear(&Ear::default(), place, 1.0, 1.0, OPEN, 1.0).left / hear(&Ear::default(), place, 1.0, 1.0, OPEN, 0.0).left
+        };
+        assert!((lost(30.0) - 0.4).abs() < 1e-3 && (lost(300.0) - 0.7).abs() < 1e-3);
     }
 
     #[test]

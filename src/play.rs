@@ -17,9 +17,10 @@
 //!   shortly before each goal
 //! - `until what seconds`: `dead alive stars:N nostars menu nomenu goal nogoal setback foot car` ends the run's step early
 //! - helps that a player does not have: `place x z [degrees]`, `hour h`, `weather w`, `give weapon n`, `cash n`, `heal`, `stars n`,
-//!   `boat model x z [degrees]` (with somebody in every seat; the one before is gone), `side degrees [metres]` (looks at its people
-//!   from so far round from the bow to the left; `side off`), `blast [n]` (against what the player sits in),
-//!   `guard [off]` (wounds close at once), `strike role n [metres]` (the nearest die)
+//!   `air model x y z degrees speed` (flying one), `air off` (back on foot, then `place`), `boat model x z [degrees]` (with
+//!   somebody in every seat; the one before is gone), `side degrees [metres]` (looks at its people from so far round from the bow
+//!   to the left; `side off`), `blast [n]` (against what the player sits in), `guard [off]` (wounds close at once),
+//!   `strike role n [metres]` (the nearest die)
 
 use crate::{
     core::Between,
@@ -659,11 +660,12 @@ impl Play {
         self.say(
             w.clock.seconds,
             format!(
-                "STATE day {} {:.1} h at {:.0} {:.0} {car}, act {:?}, health {:.0}, ${cash}, stars {} cooling {:.2}, holds '{}' {}/{}, officers {} ({} dead here; {} seen, {} of them died; {} police cars seen), people {}, cars {}, goal '{}', menu '{}' '{}', prompt '{}'",
+                "STATE day {} {:.1} h at {:.0} {:.0}, {:.1} up, {car}, act {:?}, health {:.0}, ${cash}, stars {} cooling {:.2}, holds '{}' {}/{}, officers {} ({} dead here; {} seen, {} of them died; {} police cars seen), people {}, cars {}, goal '{}', menu '{}' '{}', prompt '{}'",
                 w.clock.day,
                 w.clock.hour,
                 w.me.at.x,
                 w.me.at.z,
+                w.me.at.y,
                 w.me.act,
                 w.me.health,
                 w.wanted.stars,
@@ -1139,13 +1141,13 @@ fn act(
             let goal = play.home + Vec2::new(turn.sin(), turn.cos()) * 16.0;
             play.walk(&w, &mut hands, goal, true, 1.0);
             // Until what the script waits for is there.
-            // The tracked vehicle stays about 48 m off.
+            // The tracked vehicle stays about 48 m off, the helicopter circles 97 m away.
             let near = |b: &Body| b.at.distance(w.me.at) < 60.0;
             let there = match word(2) {
                 "" => false,
                 "soldier" => look.soldiers.iter().any(near),
                 "roadblock" => look.army.0.iter().any(|f| f.1 == oc_army::ROADBLOCK),
-                "army_heli" => ships.iter().any(near),
+                "army_heli" => ships.iter().any(|b| b.at.distance(w.me.at) < 120.0),
                 model => w.cars.iter().any(|c| c.vehicle.model == model && c.at.distance(w.me.at) < 60.0),
             };
             if there || t > number(1, 10.0) {
@@ -1226,6 +1228,12 @@ fn act(
         }
         "place" => {
             place = Some((to, number(3, 0.0).to_radians()));
+            done = Some(true);
+        }
+        "air" => {
+            let (id, at) = (word(1).to_owned(), Vec3::new(number(2, 0.0), number(3, 100.0), number(4, 0.0)));
+            let (yaw, speed) = (number(5, 0.0).to_radians(), number(6, 0.0));
+            commands.queue(move |world: &mut bevy::prelude::World| _ = crate::join::air::aloft(world, me_id, &id, at, yaw, speed));
             done = Some(true);
         }
         "boat" => {

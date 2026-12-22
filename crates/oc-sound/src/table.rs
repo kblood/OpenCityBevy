@@ -25,14 +25,17 @@ pub struct Sound {
     /// the world and goes on during a pause.
     pub near: f32,
     pub reach: f32,
+    /// See [`Place`](crate::mix::Place): what is very loud is still faintly heard until `end`; for the others that is `reach`.
+    pub carry: f32,
+    pub end: f32,
     pub looped: bool,
 }
 
 const fn once(name: &'static str, takes: Takes, group: Group, rank: u8, gain: f32, jitter: f32, near: f32, reach: f32) -> Sound {
-    Sound { name, takes, group, rank, gain, jitter, near, reach, looped: false }
+    Sound { name, takes, group, rank, gain, jitter, near, reach, carry: 0.0, end: reach, looped: false }
 }
 const fn lasting(name: &'static str, takes: Takes, group: Group, rank: u8, gain: f32, near: f32, reach: f32) -> Sound {
-    Sound { name, takes, group, rank, gain, jitter: 0.0, near, reach, looped: true }
+    Sound { name, takes, group, rank, gain, jitter: 0.0, near, reach, carry: 0.0, end: reach, looped: true }
 }
 const fn file(path: &'static str) -> Takes {
     Takes::Files(path, 1)
@@ -73,7 +76,7 @@ pub const SOUNDS: &[Sound] = &[
     lasting("horn_dual", file("horns/horn_dual.ogg"), Vehicles, 2, 0.75, 5.0, 90.0),
     lasting("horn_deep", file("horns/horn_deep.ogg"), Vehicles, 2, 0.75, 5.0, 100.0),
     once("honk", Made(synth::honk), Vehicles, 2, 0.7, 0.03, 5.0, 90.0),
-    lasting("siren", Made(synth::siren), Vehicles, 3, 0.8, 6.0, 160.0),
+    lasting("siren", Made(synth::siren), Vehicles, 3, 0.8, 6.0, 160.0).carries(30.0, 480.0),
     lasting("car_alarm", Made(synth::car_alarm), Vehicles, 2, 0.6, 5.0, 80.0),
     lasting("rotor", Made(synth::rotor), Vehicles, 3, 1.0, 20.0, 320.0),
     lasting("rotor_far", Made(synth::rotor_far), Vehicles, 3, 0.4, 60.0, 900.0),
@@ -112,9 +115,9 @@ pub const SOUNDS: &[Sound] = &[
     once("gasp", Made(synth::gasp), Effects, 2, 0.6, 0.05, 2.0, 25.0),
     lasting("swim", Made(synth::swim), Effects, 1, 0.3, 2.0, 25.0),
     lasting("underwater", Made(synth::underwater), Effects, 3, 0.4, 0.0, 0.0),
-    once("blast", Made(synth::blast), Effects, 4, 1.0, 0.03, 15.0, 450.0),
+    once("blast", Made(synth::blast), Effects, 4, 1.0, 0.03, 15.0, 450.0).carries(90.0, 1000.0),
     lasting("fire", Made(synth::fire), Effects, 1, 0.55, 3.0, 45.0),
-    once("cannon", Made(synth::cannon), Effects, 4, 1.0, 0.03, 15.0, 450.0),
+    once("cannon", Made(synth::cannon), Effects, 4, 1.0, 0.03, 15.0, 450.0).carries(90.0, 1000.0),
     once("smoke", Made(synth::smoke), Effects, 2, 0.6, 0.04, 3.0, 45.0),
     // Guarded places.
     once("alarm", Made(synth::alarm), Effects, 3, 0.7, 0.0, 12.0, 260.0),
@@ -225,6 +228,10 @@ pub fn find(name: &str) -> Option<&'static Sound> {
 }
 
 impl Sound {
+    const fn carries(self, carry: f32, end: f32) -> Sound {
+        Sound { carry, end, ..self }
+    }
+
     /// The files, relative to `assets/sound/`.
     pub fn files(&self) -> Vec<String> {
         match self.takes {
@@ -307,6 +314,47 @@ mod tests {
             assert_eq!(find(asked).map(|s| s.name), Some(found), "{asked}");
         }
         assert!(find("zzz").is_none());
+    }
+
+    /// Reads the other crates and the game itself: a name that finds nothing is silence, and nobody notices.
+    #[test]
+    fn whatever_the_game_asks_for_has_a_sound() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let (mut once, mut lasting, mut folders) = (HashSet::new(), HashSet::new(), vec![root.join("src"), root.join("crates")]);
+        while let Some(folder) = folders.pop() {
+            for path in fs::read_dir(folder).unwrap().map(|e| e.unwrap().path()) {
+                let name = path.file_name().unwrap().to_string_lossy().into_owned();
+                if name.contains("test") || name == "oc-sound" || name == "target" {
+                    continue;
+                }
+                if path.is_dir() {
+                    folders.push(path);
+                } else if name.ends_with(".rs") {
+                    let text = fs::read_to_string(&path).unwrap();
+                    let asked = |before: &str, names: &mut HashSet<String>| {
+                        names.extend(text.split(before).skip(1).filter_map(|rest| rest.split('"').next()).map(String::from));
+                    };
+                    for before in ["PlaySound { name: \"", ".noise(\"", ".sound(\""] {
+                        asked(before, &mut once);
+                    }
+                    asked("Hum { sound: \"", &mut lasting);
+                    // The engines of the boats.
+                    if text.contains("Drone { sound, volume, pitch }") {
+                        ["Outboard", "Jet", "Airprop", "Inboard", "Sail", "Oars"]
+                            .iter()
+                            .for_each(|drive| asked(&format!("Drive::{drive} => (\""), &mut lasting));
+                    }
+                }
+            }
+        }
+        let silent: Vec<_> = once.iter().filter(|n| find(n).is_none_or(|s| s.looped)).collect();
+        assert!(silent.is_empty(), "nothing is heard for {silent:?}");
+        let silent: Vec<_> = lasting.iter().filter(|n| sound(n).is_none_or(|s| !s.looped)).collect();
+        assert!(silent.is_empty(), "nothing hums for {silent:?}");
+        assert!(
+            once.contains("cannon") && once.contains("plunge") && lasting.contains("rotor") && lasting.len() >= 8,
+            "{once:?} {lasting:?}"
+        );
     }
 
     #[test]
