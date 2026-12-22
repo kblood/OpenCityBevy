@@ -76,7 +76,8 @@ grip aim
 wildlife pony
 tap fire
 grip off
-reads 25 licence is gone
+# Not the warning, which names the licence too: the word that somebody did report it.
+reads 25 you were reported
 shot 34-reported
 stars 0
 state
