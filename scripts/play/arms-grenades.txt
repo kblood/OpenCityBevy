@@ -1,0 +1,38 @@
+# The soldiers' grenades: five stars, always in one spot, on open ground: a parked car that the police shoot alight beside one is
+# deadly, also with `guard`. The shout, the red ring, the grenade; the first one goes back, at the next one a gun is held.
+#   node scripts/smoke.mjs --play scripts/play/arms-grenades.txt --out test-results/arms-grenades
+wait 2
+tap backspace 3
+hour 14
+weather clear
+guard
+give rifle 60
+place 258 278 180
+wait 1
+stars 5
+reads 100 grenade
+shot grenade-shout
+wait 1.6
+shot grenade-flies
+wait 1.4
+shot grenade-lies
+reads 5 throw it back
+shot grenade-prompt
+tap e
+wait 0.5
+shot grenade-back
+wait 3
+state
+# What is read may be eight seconds old: not the first shout again.
+wait 7
+heal
+reads 35 grenade
+grip aim
+wait 1.7
+shot grenade-in-the-air
+grip aim+fire
+wait 0.4
+grip off
+wait 1
+state
+stars 0

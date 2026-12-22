@@ -1,0 +1,19 @@
+# The gate of the depot on the quay: a shot wakes the gang, and staying there brings a fire bottle.
+#   node scripts/smoke.mjs --play scripts/play/arms-bottle.txt --out test-results/arms-bottle
+wait 2
+tap backspace 3
+hour 14
+weather clear
+guard
+give pistol 24
+place 157 62.5 90
+wait 1
+fire 1 ahead
+reads 60 fire bottle
+shot bottle-shout
+wait 1.4
+shot bottle-flies
+wait 1.2
+shot bottle-burns
+state
+stars 0

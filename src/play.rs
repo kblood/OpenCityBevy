@@ -22,7 +22,7 @@
 //!   this hour first
 //! - `wildlife kind [metres]`: the same with a wild animal; `wildlife put kind [metres]`: one or a group of them so far ahead;
 //!   `wildlife soon [s]`: the next errand with an animal, once there is a place for it; `wildlife mark [metres]`: to where it goes on
-//! - `roam seconds [model]`: runs to and fro about the place, until the model is near, as somebody does who is hunted; with `guard` handcuffs are always shaken off
+//! - `roam seconds [model|says text]`: runs to and fro about the place, until the model is near or somebody says it, as somebody does who is hunted; with `guard` handcuffs are always shaken off
 //! - `frames seconds name`: lets the frames run free and measures them, and of slow ones tells where the time went
 //! - `costs seconds [crate]`: tells what this crate's systems, or those of the eight dearest, use of a frame, in ms
 //! - `choose text`: moves to that row of the open menu and takes it
@@ -1453,6 +1453,10 @@ fn act(
             let there = match word(2) {
                 "" => false,
                 "soldier" => look.soldiers.iter().any(near),
+                "says" => {
+                    let text = line.splitn(4, ' ').nth(3).unwrap_or("").to_lowercase();
+                    play.heard.iter().rev().take_while(|h| h.0 > w.clock.seconds - 0.5).any(|h| h.1.contains(&text))
+                }
                 "roadblock" => look.army.0.iter().any(|f| f.1 == oc_army::ROADBLOCK),
                 "army_heli" => ships.iter().any(|b| b.at.distance(w.me.at) < 120.0),
                 model => w.cars.iter().any(|c| c.is(model) && c.at.distance(w.me.at) < 60.0),
