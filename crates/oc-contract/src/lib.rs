@@ -489,6 +489,9 @@ pub enum Harm {
 pub struct Notice {
     pub text: String,
     pub big: bool,
+    /// The answer to what the player just did, such as saving or buying: shown at once, in place of the one on the screen.
+    /// Others wait for their turn.
+    pub answer: bool,
 }
 /// A spoken line, shown as a subtitle.
 #[derive(Message, Clone, Debug)]
@@ -537,7 +540,7 @@ pub enum Fx {
     Skid,
     Blast,
 }
-/// Save now, or load. Answered by saves with [`Saving`] or [`Restored`].
+/// The player wants to save now, or to load. Saves after a mission come by themselves. Answered by saves with [`Saving`] or [`Restored`].
 #[derive(Message, Clone, Copy, Debug)]
 pub struct SaveRequest {
     pub load: bool,

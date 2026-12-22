@@ -947,7 +947,7 @@ fn car_radio(
         set.news.tuned();
         let text = dial.map(|i| format!("{} {}", set.stations[i].frequency, set.stations[i].name));
         if let Some(text) = text.or_else(|| turned.then(|| "Radio off".into())) {
-            notices.write(Notice { text, big: false });
+            notices.write(Notice { text, big: false, answer: false });
         }
     }
     let Some(index) = dial else {

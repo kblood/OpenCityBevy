@@ -63,7 +63,7 @@ impl Plugin for HudPlugin {
             .add_message::<NewGame>()
             .add_message::<LoadSlot>()
             .add_systems(Update, input.in_set(Phase::Input))
-            .add_systems(Update, (load_city.run_if(resource_exists::<Town>), listen, remember, show).chain().in_set(Phase::Show));
+            .add_systems(Update, (load_city.run_if(resource_exists::<Town>), remember, listen, show).chain().in_set(Phase::Show));
     }
 }
 
@@ -568,7 +568,7 @@ fn listen(
         p.left > 0.0
     });
     for n in notices.read() {
-        hud.feed.notice(&n.text, n.big);
+        if n.answer { hud.feed.answer(&n.text, n.big) } else { hud.feed.notice(&n.text, n.big) }
     }
     for l in lines.read().filter(|_| settings.subtitles) {
         let rank = match l.kind {
@@ -618,7 +618,8 @@ fn listen(
     }
 }
 
-/// The tips the player has seen are all the HUD keeps in a saved game. In `Show`, because saving also happens while paused.
+/// The tips the player has seen are all the HUD keeps in a saved game. In `Show`, because saving also happens while
+/// paused, and before `listen`, or "Loaded" would be wiped with the rest.
 fn remember(mut saving: MessageReader<Saving>, mut restored: MessageReader<Restored>, mut parts: ResMut<SaveParts>, mut hud: ResMut<Hud>) {
     if saving.read().count() > 0 {
         parts.0.insert("hud".into(), hud.tips.to_json());

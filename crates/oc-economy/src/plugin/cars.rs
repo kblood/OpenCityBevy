@@ -118,7 +118,7 @@ pub(super) fn bays(
         let in_the_way = |bay: u8| cars.iter().any(|(e, b, ..)| e != car && flat(b.at).distance(g.stored(bay).0) < 2.5);
         let no = garaged.fleet.refusal(g, &arriving).or(bay.is_some_and(in_the_way).then_some("Another car is in the way"));
         let (None, Some(bay)) = (no, bay) else {
-            out.note(format!("{} · {}", g.name, no.unwrap_or("This garage is full")), false);
+            out.answer(format!("{} · {}", g.name, no.unwrap_or("This garage is full")), false);
             continue;
         };
         let place = Place::Garage { id: g.id.into(), bay };
@@ -138,7 +138,7 @@ pub(super) fn bays(
         ferry.send(Vec3::new(p.x, body.at.y, p.y), yaw);
         shutters.doors[i].hold_shut();
         disk.autosave();
-        out.note(format!("Stored · {}", g.name), true);
+        out.answer(format!("Stored · {}", g.name), true);
         out.play("garage-door", body.at);
     }
 }
@@ -181,7 +181,7 @@ pub(super) fn deal(
                         (Some(_), _) => format!("RESPRAYED · {}", respray::NAME),
                         (None, _) => format!("REPAIRED · {}", respray::NAME),
                     };
-                    out.note(text, true);
+                    out.answer(text, true);
                     out.play(if paint.is_some() { "spray" } else { "wrench" }, body.at);
                     desk.shut(&mut menu, &mut pressed);
                 }
@@ -203,7 +203,7 @@ pub(super) fn deal(
                     }
                     doom(&mut commands, &mut release, car);
                     ferry.send(grounded(&town, dealer::AFTER_SALE), FRAC_PI_2);
-                    out.note(format!("SOLD · {} · +{}", dealer::name_of(&v.model), money::dollars(row.price)), true);
+                    out.answer(format!("SOLD · {} · +{}", dealer::name_of(&v.model), money::dollars(row.price)), true);
                     out.play("till", body.at);
                     desk.shut(&mut menu, &mut pressed);
                 }

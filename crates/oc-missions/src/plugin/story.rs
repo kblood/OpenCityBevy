@@ -194,7 +194,6 @@ fn won(story: &mut Story, desk: &mut Desk, st: &mut Stage) {
     desk.phone.inbox.add(&m.giver, phone::thanks(m, pay));
     leave(desk, st);
     st.ended.write(MissionEnded { id: m.id.clone(), won: true });
-    st.save.write(SaveRequest { load: false });
     if let Some(next) = m.next.as_ref().and_then(|id| desk.missions.get(id)).cloned()
         && !desk.shut.contains(&next.id)
         && next.open(&desk.done)

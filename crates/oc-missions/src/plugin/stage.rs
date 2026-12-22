@@ -227,7 +227,11 @@ impl Stage<'_, '_> {
     }
 
     pub fn tell(&mut self, text: impl Into<String>, big: bool) {
-        self.notice.write(Notice { text: text.into(), big });
+        self.notice.write(Notice { text: text.into(), big, answer: false });
+    }
+    /// What came of something the player just did.
+    pub fn answer(&mut self, text: impl Into<String>, big: bool) {
+        self.notice.write(Notice { text: text.into(), big, answer: true });
     }
     pub fn speak(&mut self, who: &str, text: &str) {
         // As one line, so that nothing comes between its parts. The HUD splits it again.

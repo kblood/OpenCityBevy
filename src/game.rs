@@ -445,7 +445,7 @@ fn switches(
     if keys.just_pressed(KeyCode::KeyN) {
         let next = HOURS.iter().find(|h| h.0 > clock.hour + 0.1).unwrap_or(&HOURS[0]);
         sky.write(SkyOrder { hour: Some(next.0), weather: None, seconds: 0.0 });
-        notice.write(Notice { text: next.1.into(), big: false });
+        notice.write(Notice { text: next.1.into(), big: false, answer: false });
     }
     if keys.just_pressed(KeyCode::KeyU) {
         let p = game.focus();
@@ -455,7 +455,7 @@ fn switches(
                 at: Vec3::new(at.x, 0.0, at.y),
                 yaw,
             });
-            notice.write(Notice { text: "BACK ON THE STREET".into(), big: false });
+            notice.write(Notice { text: "BACK ON THE STREET".into(), big: false, answer: false });
         }
     }
 }

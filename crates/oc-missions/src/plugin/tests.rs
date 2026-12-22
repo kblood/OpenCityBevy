@@ -135,8 +135,9 @@ fn listen(
         wallet.cash += pay.amount;
         log.paid.push(pay.amount);
     }
-    log.ended.extend(ended.read().map(|e| e.won));
-    for _ in requests.read() {
+    // Saved after a won mission and when the player asks.
+    let won = ended.read().inspect(|e| log.ended.push(e.won)).filter(|e| e.won).count();
+    for _ in 0..won + requests.read().count() {
         log.saves += 1;
         saving.write(Saving);
     }

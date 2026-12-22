@@ -24,6 +24,8 @@ struct Heard {
     calls: usize,
     cleared: usize,
     notices: Vec<String>,
+    /// Those of them that answer the player.
+    answers: Vec<String>,
     weapons: Vec<GiveWeapon>,
     clock: Option<(u32, f32)>,
 }
@@ -79,7 +81,12 @@ fn listen(
     heard.crimes.extend(crimes.read().copied());
     heard.calls += calls.read().count();
     heard.cleared += cleared.read().count();
-    heard.notices.extend(notices.read().map(|n| n.text.clone()));
+    for n in notices.read() {
+        heard.notices.push(n.text.clone());
+        if n.answer {
+            heard.answers.push(n.text.clone());
+        }
+    }
     heard.weapons.extend(weapons.read().cloned());
     heard.clock = clock.read().last().map(|c| (c.day, c.hour)).or(heard.clock);
     // Another system's part of the save.
@@ -278,9 +285,16 @@ fn a_bought_car_is_kept_saved_and_loaded() {
     assert!(g.app.world().get::<Seated>(g.me).is_none() && here.distance(garage.outside().0) < 0.1);
     let [(kept, same)] = g.mine()[..] else { panic!("still one car") };
     assert_eq!((same, flat(g.app.world().get::<Body>(kept).unwrap().at)), (id, garage.stored(0).0));
-
+    assert_eq!(g.res::<Heard>().answers, ["Stored · Cinder Row Garage"], "not that it was saved by itself");
+    // The key for a quick save always has an answer.
+    g.app.world_mut().write_message(SaveRequest { load: false });
+    g.run(0.3);
+    assert_eq!(g.res::<Heard>().answers[1..], ["Game saved"]);
     g.app.world_mut().write_message(MissionStarted { id: "m1".into() });
     g.run(0.1);
+    g.app.world_mut().write_message(SaveRequest { load: false });
+    g.run(0.1);
+    assert_eq!(g.res::<Heard>().answers[2..], ["Can't save during a mission"]);
     g.app.world_mut().write_message(wants::SaveSlot { slot: 2, load: false });
     g.run(0.2);
     assert!(g.heard("Can't save during a mission"));

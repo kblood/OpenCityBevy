@@ -199,7 +199,7 @@ pub fn depot(
                 out.more.stars.write(SetStars { stars });
                 out.more.depot.write(DepotEvent::Alarm);
                 out.say("Guard", "Intruder in the depot! Alarm!");
-                out.notice.write(Notice { text: "MILITARY AREA".into(), big: false });
+                out.notice.write(Notice { text: "MILITARY AREA".into(), big: false, answer: false });
                 out.alarm.write(Alarm { at: siren, kind: AlarmKind::Siren, by: None, reach: 150.0 });
                 out.noise("scanner", siren);
             }
