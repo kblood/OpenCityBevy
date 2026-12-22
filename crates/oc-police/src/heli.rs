@@ -433,7 +433,8 @@ mod tests {
             for i in 0..30 * 40 {
                 at.z += speed * DT;
                 h.step(DT, 3, Some(Task::Follow { at, velocity: Vec2::new(0.0, speed) }), PAD, |_| 0.0);
-                assert!(i < 30 * 15 || h.lights(at) && h.at.distance(at) < 80.0, "{speed}: {h:?} {at}");
+                // It starts 110 m behind and is only 8 m/s faster than the plane. Once there, it stays.
+                assert!(i < 30 * 25 || h.lights(at) && h.at.distance(at) < 80.0, "{speed}: {h:?} {at}");
             }
             assert!(h.at.y > height + 10.0);
         }
