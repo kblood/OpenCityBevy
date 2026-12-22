@@ -868,7 +868,8 @@ impl Plugin for CorePlugin {
             .init_resource::<SaveParts>()
             .init_resource::<Centre>()
             .init_resource::<Moves>()
-            .init_resource::<Lot>();
+            .init_resource::<Lot>()
+            .init_resource::<passenger::Key>();
         app.configure_sets(
             Update,
             (
@@ -891,7 +892,10 @@ impl Plugin for CorePlugin {
         app.add_systems(
             Update,
             (
-                (open_town.run_if(resource_added::<Town>), begin).chain().in_set(Between::Begin).run_if(resource_exists::<Game>),
+                (open_town.run_if(resource_added::<Town>), begin, passenger::takes_the_key)
+                    .chain()
+                    .in_set(Between::Begin)
+                    .run_if(resource_exists::<Game>),
                 (player_wishes, blinkers::blinkers, climb_hint, doors::player_at_door, passenger::rides_along).chain().in_set(Phase::Think),
                 (
                     answer_make,
@@ -908,6 +912,7 @@ impl Plugin for CorePlugin {
                     .in_set(Between::Answer),
                 (move_all, carry_seated, follow_player, place_transforms).chain().in_set(Between::Drive),
                 tell.in_set(Phase::Contact),
+                passenger::sees_the_hint.in_set(Phase::Show),
             ),
         );
     }
@@ -1127,15 +1132,16 @@ mod tests {
     #[test]
     fn a_look_behind_turns_the_picture_and_not_the_walker() {
         let mut app = plain(vec![]);
+        // A new player looks along -z.
         let me = me(&app);
         run(&mut app, 0.2);
         keys(&mut app, &[Action::LookBehind], Vec2::Y);
         run(&mut app, 1.0);
-        assert!(app.world().resource::<View>().forward.z < -0.8, "{:?}", app.world().resource::<View>());
-        assert!(get::<Body>(&app, me).at.z > 0.8, "walks on");
+        assert!(app.world().resource::<View>().forward.z > 0.8, "{:?}", app.world().resource::<View>());
+        assert!(get::<Body>(&app, me).at.z < -0.8, "walks on");
         keys(&mut app, &[], Vec2::ZERO);
         run(&mut app, 0.1);
-        assert!(app.world().resource::<View>().forward.z > 0.8);
+        assert!(app.world().resource::<View>().forward.z < -0.8);
     }
 
     #[test]
@@ -1210,6 +1216,53 @@ mod tests {
         run(&mut app, 3.0);
         assert!(app.world().get::<Seated>(me).is_none());
         assert!(!app.world().resource::<Prompt>().text.contains("RIDE ALONG"), "asked once is enough");
+    }
+
+    #[test]
+    fn the_key_does_what_the_player_reads() {
+        /// Another hint for the same key, as a call that can be stopped has, and how often its owner heard the key.
+        #[derive(Resource)]
+        struct Other(bool, usize);
+        fn other(mut other: ResMut<Other>, pressed: Res<Pressed>, mut prompt: ResMut<Prompt>) {
+            if other.0 {
+                prompt.offer(60, "E  STOP CALL");
+            }
+            other.1 += pressed.now(Action::Interact) as usize;
+        }
+        let seed = (0..99).find(|s| passenger::agrees(*s, 0)).unwrap();
+        for shown in [true, false] {
+            let mut app = plain(vec![]);
+            app.insert_resource(Other(shown, 0)).add_systems(Update, other.in_set(Phase::Think));
+            let me = me(&app);
+            let car = car(&mut app, "traffic", Vec3::new(1.6, 0.0, 0.0), 0.0, Motion::Guided);
+            let driver = someone(&mut app, Vec3::new(1.6, 0.0, 0.0), seed);
+            send(&mut app, GetIn { who: driver, car, seat: 0, force: false });
+            run(&mut app, 0.1);
+            keys(&mut app, &[Action::Interact], Vec2::ZERO);
+            run(&mut app, 0.1);
+            keys(&mut app, &[], Vec2::ZERO);
+            run(&mut app, 4.0);
+            assert_eq!(app.world().get::<Seated>(me).is_none(), shown, "the other hint was shown: {shown}");
+            assert_eq!(app.world().resource::<Other>().1, shown as usize);
+        }
+    }
+
+    #[test]
+    fn only_a_driver_of_the_traffic_is_asked_to_stop() {
+        for (owner, asked) in [("missions", false), ("traffic", true)] {
+            let mut app = plain(vec![]);
+            let me = me(&app);
+            let cab = car(&mut app, owner, Vec3::new(1.6, 0.0, 0.0), 0.0, Motion::Free);
+            let driver = someone(&mut app, Vec3::new(1.6, 0.0, 0.0), 5);
+            send(&mut app, GetIn { who: driver, car: cab, seat: 0, force: false });
+            send(&mut app, GetIn { who: me, car: cab, seat: 1, force: false });
+            run(&mut app, 4.0);
+            assert_eq!(get::<Seated>(&app, me).car, cab);
+            assert_eq!(app.world().resource::<Prompt>().text.contains("ASK TO STOP"), asked, "{owner}");
+            keys(&mut app, &[Action::Interact], Vec2::ZERO);
+            run(&mut app, 1.0);
+            assert_eq!(app.world().get::<Seated>(me).is_none(), asked, "{owner}");
+        }
     }
 
     /// Every way a theft can end once the driver nobody had seen is out on the street.
