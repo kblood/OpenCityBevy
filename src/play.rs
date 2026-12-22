@@ -64,7 +64,8 @@
 //!   theirs when it falls back
 //! - `behind x z [s]`: waits until no one of the mission looks that way, and runs there
 //! - `set person x z degrees`, `set car|driver x z degrees model`: somebody who stands there, a car, or a car with somebody at the
-//!   wheel, to be shot at; `sweep` takes them away again, `how` tells how they are; `lay thing x y z [fuse]`: a grenade, a smoke can
+//!   wheel, to be shot at; `sweep` takes them away again, `how` tells how they are; `fell`: the last of them dies and is the city's;
+//!   `helped up|out s`: waits until medics have them on their feet or away, or out of the car; `lay thing x y z [fuse]`: a grenade, a smoke can
 //!   or another thrown thing lies there lit; `arm weapon`: through the weapons with the mouse until it is in the hand; `stun set|driver s`:
 //!   aims at the nearest of them, or of the drivers whose car stands, until one is down; `upto [metres]`, `regard s`: to them, looks at them
 //! - `bring x z [degrees]`: sets down what the player drives; `die`: the player dies
@@ -2115,7 +2116,7 @@ fn act(
                 }
             }
         }
-        "set" | "sweep" | "lay" | "arm" | "stun" | "upto" | "regard" | "how" => {
+        "set" | "sweep" | "lay" | "arm" | "stun" | "upto" | "regard" | "how" | "fell" | "helped" => {
             let mut range = std::mem::take(&mut play.range);
             done = range.go(play, &w, (&mut send, &mut shelf, &mut commands, &mut hands), &words, first, &mut place);
             play.range = range;

@@ -1,6 +1,6 @@
 //! Our vehicles: who is sent, where they drive and stop, and when they are gone again.
 
-use super::{Duty, Hand, Job, Out, RESCUE, Rescue, Unit, Work, drop_work, make_unit, unhook};
+use super::{Duty, Hand, Job, Out, RESCUE, Rescue, Unit, Work, drop_work, haul, make_unit, unhook};
 use crate::{
     Plan,
     calls::Need,
@@ -21,6 +21,8 @@ const REPLAN: f64 = 1.5;
 /// They begin to work on foot when they stand this near, or this near if they cannot get on.
 const ARRIVE: f32 = 26.0;
 const AT_BEST: f32 = 72.0;
+/// The truck has to stand this near to what it takes along.
+const TOWS: f32 = haul::REACH - 0.5;
 /// After so many seconds in a queue they get out and run, if it is not too far.
 const QUEUES: f32 = 12.0;
 /// Stuck again and again they look for the way anew, and give up only after so many seconds under way.
@@ -133,6 +135,11 @@ pub fn dispatch(
         }
         !goes
     });
+    // Nor does a car stand in the road for ever because no truck can take it.
+    let left: Vec<u64> = r.calls.stay_behind(now).filter(|i| unseen(flat(i.1), SOON)).map(|i| i.0).collect();
+    for c in r.cars.iter().filter(|c| c.empty && left.contains(&c.who.to_bits()) && !units.contains(c.who)) {
+        commands.entity(c.who).try_despawn();
+    }
 
     if r.roads.edges.is_empty() || r.out >= MOST {
         return;
@@ -295,14 +302,18 @@ fn stop_at(
     let standing = standing.map(|c| park::Stands { car: c.plan, stays: c.keeper != Keeper::Civilian || c.owner == RESCUE });
     let promised = places.iter().filter(|q| q.0 != me).map(|q| park::Stands { car: q.1, stays: true });
     let standing: Vec<park::Stands> = standing.chain(promised).collect();
+    // A crew walks the rest of the way, a cable does not.
+    let hooks = unit.job.filter(|_| unit.kind.need == Need::Tow && !unit.waits).map(|j| flat(j.at));
     let usable = |car: &Plan| {
         r.danger.at(car.at).is_none()
+            && hooks.is_none_or(|q| car.at.distance(q) < TOWS - 1.0)
             // Not on somebody who lies there.
             && r.folk.iter().all(|f| !f.dead || !car.holds(flat(f.at), 0.6))
             && solids.rect_contact(car.at, crate::ahead(car.yaw), half * 0.97, body.at.y + 0.35, body.at.y + 1.4).is_none()
     };
     let lanes = r.roads.around(end, FURTHER_OUT + 20.0);
-    park::find(path, (first.max(last - FURTHER_OUT), last), half, &lanes, &r.strips, &standing, usable)
+    let out = if hooks.is_some() { TOWS } else { FURTHER_OUT };
+    park::find(path, (first.max(last - out), last), half, &lanes, &r.strips, &standing, usable)
 }
 
 /// What each vehicle does next, and how it drives there.
@@ -364,19 +375,24 @@ pub fn plan(
                     && !unit.waits
                 {
                     let far = at.distance(kerb(job.at));
+                    // The truck has to stand beside what it takes along.
+                    let (near, on_foot) = if need == Need::Tow { (TOWS, TOWS) } else { (ARRIVE, AT_BEST) };
                     // At its place at the kerb; or as near as it gets.
                     let ended = unit.go.path.length() > 0.0 && unit.go.left() < unit.kind.short + 4.0;
                     let there = match unit.park {
-                        Some(_) => unit.parked() && far < AT_BEST,
-                        None => ended && far < ARRIVE,
+                        Some(_) => unit.parked() && far < on_foot,
+                        None => ended && far < near,
                     };
-                    // The truck has to stand beside what it takes along.
-                    let on_foot = if need == Need::Tow { ARRIVE } else { AT_BEST };
+                    let short_of_it = need == Need::Tow && unit.go.path.end().is_some_and(|q| q.distance(flat(job.at)) > TOWS - 0.5);
                     let stays = unit.go.hopeless() || unit.go.queued > QUEUES;
-                    let stuck = unit.go.tried() && far < ARRIVE || stays && far < on_foot;
+                    let stuck = unit.go.tried() && far < near || stays && far < on_foot;
                     if unit.speed.abs() < 0.8 && (there || stuck) && aboard {
                         unit.go.fresh();
                         unit.set(Duty::Work, now);
+                    } else if short_of_it && ended && unit.speed.abs() < 0.8 {
+                        info!("{now:.1} no street leads near enough to the car at {:.0} for the tow truck", flat(job.at));
+                        r.calls.give_up_for_good(job.who.to_bits(), need);
+                        leave(r, unit, now);
                     } else if unit.go.hopeless() && unit.watch.driven > GIVES_UP {
                         leave(r, unit, now);
                     } else if unit.go.hopeless() {
