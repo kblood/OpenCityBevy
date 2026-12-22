@@ -523,7 +523,6 @@ impl Swims {
 
 #[test]
 fn swimmers_keep_their_heads_out_and_divers_lead_with_them() {
-    let hips = HIP_HEIGHT * person(9).frame.size;
     let mut s = Swims::new(Vec3::Y * TREADING);
     for _ in 0..12 {
         s.swim(Way::Surface, Vec3::ZERO, 0.25);
@@ -542,8 +541,8 @@ fn swimmers_keep_their_heads_out_and_divers_lead_with_them() {
     }
     for velocity in [Vec3::new(0.0, -1.25, 0.6), Vec3::new(0.0, 0.0, 1.3), Vec3::new(0.0, 1.35, 0.5)] {
         s.swim(Way::Under, velocity, 0.9);
-        let body = s.at + Vec3::Y * hips;
-        assert!(s.joint(HIPS).distance(body) < 0.12, "{velocity}: hips {} from the body", s.joint(HIPS).distance(body));
+        let off = s.joint(CHEST).distance(s.at + Vec3::Y * 1.2 * s.figure.frame.size);
+        assert!(off < 0.10, "{velocity}: the chest is {off} from where the body has it");
         let ahead = s.joint(HEAD) - s.joint(HIPS);
         assert!(ahead.angle_between(velocity) < 0.45, "{velocity}: the head is {ahead} from the hips");
     }

@@ -22,8 +22,8 @@ pub enum Way {
     Climb { land: Vec3 },
 }
 
-/// Somebody in deep water. **Core** fills it from water's `Swimmer` and `Sea::surface`, best from the moment they fall towards the
-/// water, until they stand again. `Body.at` is where the feet of somebody upright would be. How fast they swim is read from its
+/// Somebody in deep water. **Core** fills it from water's `Swimmer` (`way`, `stroke`, the `land` of its `WayOut`) and
+/// `Sea::surface`, best from the moment they fall towards the water, until they stand again. `Body.at` is where the feet of somebody upright would be. How fast they swim is read from its
 /// way: up to 0.4 m/s they tread water, from 1.3 m/s on they begin to sprint. Whoever is limp over water needs it as well, for
 /// `surface`: they float, and without it they would lie on the ground the city has there.
 #[cfg_attr(feature = "game", derive(bevy::prelude::Component))]
@@ -230,6 +230,11 @@ fn between(share: f32, a: impl FnOnce() -> Pose, b: impl FnOnce() -> Pose) -> Po
 /// How far the hips are under the surface: treading, and in the crawl.
 const TREADS: f32 = 0.55;
 const LIES: f32 = 0.17;
+/// Below, the body turns about the chest, this far over `Body.at`: the water crate keeps the ground away from that.
+const PIVOT: f32 = 1.2;
+/// The most the body turns over, in radians a second, and the strokes a second the arms make to catch up.
+const TURNS: f32 = 4.5;
+const CATCHES_UP: f32 = 2.0;
 
 /// One swimmer, from frame to frame.
 #[derive(Clone, Copy, Debug, Default)]
@@ -247,7 +252,7 @@ pub struct Swim {
     falls: f32,
     /// Falling, and has not come to a stop in the water yet.
     falling: bool,
-    /// The stroke of the last frame, and whether it is one with a breath.
+    /// The stroke as it is drawn, and whether it is one with a breath.
     stroke: f32,
     breathes: bool,
 }
@@ -306,23 +311,28 @@ impl Swim {
         } else {
             0.5
         };
-        self.tilt += (tilt - self.tilt) * go(if air { 9.0 } else { 6.0 });
+        let most = |rate: f32| if fresh { f32::INFINITY } else { rate * dt };
+        self.tilt += ((tilt - self.tilt) * go(if air { 9.0 } else { 6.0 })).clamp(-most(TURNS), most(TURNS));
 
         // Whoever falls in or dives is where the body is; all others float.
         let floats = deep - (TREADS + (LIES - TREADS) * self.flat) * f.size + 0.018 * (water.stroke * TAU).sin();
         self.off += (if under || self.falling || deep > 1.1 { 0.0 } else { floats } - self.off) * go(7.0);
 
-        let stroke = if air { 0.0 } else { water.stroke };
-        self.breathes ^= stroke < self.stroke - 0.5;
-        self.stroke = stroke;
+        // In the air the arms wait; then they catch up the shorter way round.
+        let behind = (if air { 0.0 } else { water.stroke } - self.stroke + 0.5).rem_euclid(1.0) - 0.5;
+        let stroke = self.stroke + behind.clamp(-most(CATCHES_UP), most(CATCHES_UP));
+        self.breathes ^= stroke >= 1.0;
+        self.stroke = stroke.rem_euclid(1.0);
+        let stroke = self.stroke;
         let zero = |limbs: Limbs| limbs.pose(f, Vec3::ZERO, Quat::IDENTITY);
         let (strokes, roll) = crawl(stroke, smooth((speed - 1.3) / 0.7), self.breathes);
         let roll = roll * (1.0 - self.below) * self.flat;
         let still = || between(self.falls, || zero(tread(stroke, self.below)), || zero(leap(stroke)));
         let goes = || between(self.below, || zero(strokes), || zero(glide(stroke)));
         let mut pose = between(self.flat, still, goes);
-        pose.hips = Vec3::Y * (HIP_HEIGHT * f.size + self.off);
-        pose.turn[HIPS] = Quat::from_rotation_x(self.tilt) * Quat::from_rotation_y(roll);
+        let tilt = Quat::from_rotation_x(self.tilt);
+        pose.hips = Vec3::Y * (HIP_HEIGHT * f.size + self.off) + (Vec3::Y - tilt * Vec3::Y) * (PIVOT - HIP_HEIGHT) * f.size * self.below;
+        pose.turn[HIPS] = tilt * Quat::from_rotation_y(roll);
         for bone in [SPINE, CHEST] {
             pose.turn[bone] *= turned(0.5 * hurt[0], 0.0, 0.5 * hurt[1]);
         }
