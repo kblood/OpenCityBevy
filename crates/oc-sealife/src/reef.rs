@@ -2,8 +2,8 @@
 
 use crate::{
     body::{Build, Face},
-    geo::{Luck, ahead, flat, lift},
-    places::{REEF, SEA},
+    geo::{Luck, ahead, flat, lift, yaw_of},
+    places::{REEF, SEA, level},
 };
 use glam::{Quat, Vec2, Vec3};
 use oc_city::collide::{Kind, Obb};
@@ -33,13 +33,14 @@ pub struct Rock {
     pub at: Vec2,
     pub half: Vec2,
     pub yaw: f32,
+    /// The way of the yaw: every fish asks for it all the time.
+    way: Vec2,
     pub foot: f32,
     pub top: f32,
 }
 impl Rock {
     fn side(&self) -> (Vec2, Vec2) {
-        let z = ahead(self.yaw);
-        (Vec2::new(z.y, -z.x), z)
+        (Vec2::new(self.way.y, -self.way.x), self.way)
     }
     /// A place on the rock, from the middle in half sizes.
     pub fn on(&self, x: f32, z: f32) -> Vec2 {
@@ -90,7 +91,7 @@ pub fn rocks(bed: &dyn Fn(Vec2) -> f32) -> Vec<Rock> {
     let rock = |(at, [x, high, z], yaw): ([f32; 2], [f32; 3], f32)| {
         let at = REEF + Vec2::from(at);
         let foot = bed(at);
-        Rock { at, half: Vec2::new(x, z), yaw, foot, top: (foot + high).min(HIGHEST - 1.35) }
+        Rock { at, half: Vec2::new(x, z), yaw, way: ahead(yaw), foot, top: (foot + high).min(HIGHEST - 1.35) }
     };
     ROCKS.map(rock).into()
 }
@@ -102,6 +103,27 @@ impl Reef {
             return None;
         }
         self.rocks.iter().filter(|r| r.holds(p, 0.5)).map(|r| r.top).reduce(f32::max)
+    }
+
+    /// Where the eyes have to be to see something in the water from `gap` metres away, or a little more: about as high as it is, in
+    /// free water, with no rock between, and on the side of `from` if that can be. For scripts.
+    pub fn view(&self, at: Vec3, from: Vec2, gap: f32, bed: &dyn Fn(Vec2) -> f32) -> Option<Vec3> {
+        let here = flat(at);
+        let ground = |p: Vec2| self.top(p).unwrap_or(f32::MIN).max(bed(p));
+        // Whoever lies on the ground is better seen from above.
+        let over = if at.y < ground(here) + 0.6 { 0.3 * gap } else { 0.0 };
+        let side = yaw_of(from - here);
+        let ways = (0..5).flat_map(|more| (0..16).map(move |i| (more as f32, i)));
+        ways.map(|(more, i)| {
+            let turn = (i as f32 / 2.0).ceil() * if i % 2 == 0 { 1.0 } else { -1.0 };
+            here + ahead(side + turn * TAU / 16.0) * (gap + more)
+        })
+        .find_map(|p| {
+            let (low, high) = (bed(p) + 1.0, level(p) - 1.2);
+            let eye = lift(p, (at.y + over).max(low).min(high));
+            let clear = || (0..5).all(|k| !inside(&self.rocks, eye.lerp(at, k as f32 * 0.15), 0.15));
+            (low < high && self.top(p).is_none() && clear()).then_some(eye)
+        })
     }
 
     pub fn new(bed: &dyn Fn(Vec2) -> f32) -> Reef {

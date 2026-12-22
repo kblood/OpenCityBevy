@@ -14,6 +14,27 @@ pub struct Face {
     pub limb: u8,
 }
 
+/// How much of a body is worth drawing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Detail {
+    Near,
+    /// The outline, and what is above or below.
+    Plain,
+    /// A fish of a few pixels.
+    Speck,
+}
+impl Detail {
+    pub fn of(kind: Kind, size: f32, far: f32) -> Detail {
+        if far < kind.facts().near {
+            Detail::Near
+        } else if far < size * 32.0 {
+            Detail::Plain
+        } else {
+            Detail::Speck
+        }
+    }
+}
+
 /// How a body is held now.
 #[derive(Clone, Copy, Debug)]
 pub struct Pose {
@@ -216,7 +237,21 @@ struct Look {
     blunt: f32,
 }
 
-fn fish(b: &mut Build, l: &Look, near: bool) {
+/// Two blades across each other and a tail: that much is left of a fish in five pixels.
+fn speck(b: &mut Build, l: &Look) {
+    let (w, h, spread) = (l.wide, l.high, l.tail.0);
+    b.fin([[0.0, 0.0, 0.5], [0.0, h, 0.08], [0.0, 0.0, -0.38], [0.0, -h, 0.08]], l.paint[1]);
+    let level = [[0.0, 0.0, 0.5], [w, 0.0, 0.08], [0.0, 0.0, -0.38], [-w, 0.0, 0.08]].map(v);
+    b.away(level, Vec3::NEG_Y, l.paint[0]);
+    b.away(level, Vec3::Y, l.paint[2]);
+    b.fin([[0.0, 0.0, -0.38], [0.0, spread, -0.5], [0.0, -spread, -0.5], [0.0, -spread, -0.5]], l.paint[3]);
+}
+
+fn fish(b: &mut Build, l: &Look, detail: Detail) {
+    if detail == Detail::Speck {
+        return speck(b, l);
+    }
+    let near = detail == Detail::Near;
     let (w, h) = (l.wide, l.high);
     let paint = |n: usize, part: usize| match l.stripe {
         Some(c) if n % 2 == 1 && part < 2 => c,
@@ -266,12 +301,13 @@ fn fish(b: &mut Build, l: &Look, near: bool) {
 }
 
 /// The shape of a kind, near or far away.
-pub fn shape(kind: Kind, near: bool) -> Vec<Face> {
+pub fn shape(kind: Kind, detail: Detail) -> Vec<Face> {
     use Kind::*;
+    let near = detail == Detail::Near;
     let b = &mut Build::default();
     let swim = |wide, high, tail, dorsal, paint, stripe, blunt| {
         let mut b = Build::default();
-        fish(&mut b, &Look { wide, high, tail, dorsal, paint, stripe, blunt }, near);
+        fish(&mut b, &Look { wide, high, tail, dorsal, paint, stripe, blunt }, detail);
         b
     };
     *b = match kind {
@@ -726,16 +762,44 @@ fn whale(b: &mut Build, near: bool) {
     }
 }
 
-/// Every shape, made once: near and far, in the order of the kinds.
-pub struct Shapes(Vec<[Vec<Face>; 2]>);
+/// A shape as it is drawn: every point only once, for bending them is what costs.
+pub struct Shape {
+    pub points: Vec<(Vec3, u8)>,
+    pub sides: Vec<Side>,
+}
+#[derive(Clone, Copy, Debug)]
+pub struct Side {
+    /// Numbers of points.
+    pub at: [u16; 4],
+    pub normal: Vec3,
+    pub colour: [u8; 4],
+}
+impl Shape {
+    pub fn new(faces: &[Face]) -> Shape {
+        let mut points: Vec<(Vec3, u8)> = Vec::new();
+        let mut number = |p: (Vec3, u8)| {
+            let old = points.iter().position(|q| *q == p);
+            old.unwrap_or_else(|| {
+                points.push(p);
+                points.len() - 1
+            }) as u16
+        };
+        let sides = faces.iter().map(|f| Side { at: f.at.map(|p| number((p, f.limb))), normal: f.normal, colour: f.colour }).collect();
+        Shape { points, sides }
+    }
+}
+
+/// Every shape, made once, in the order of the kinds.
+pub struct Shapes(Vec<[Shape; 3]>);
 impl Default for Shapes {
     fn default() -> Shapes {
-        Shapes(Kind::all().map(|k| [shape(k, true), shape(k, false)]).collect())
+        Shapes(Kind::all().map(|k| [Detail::Near, Detail::Plain, Detail::Speck].map(|d| Shape::new(&shape(k, d)))).collect())
     }
 }
 impl Shapes {
-    pub fn of(&self, kind: Kind, near: bool) -> &[Face] {
-        &self.0[kind as usize][usize::from(!near)]
+    /// The one for a body of that length so far away.
+    pub fn of(&self, kind: Kind, size: f32, far: f32) -> &Shape {
+        &self.0[kind as usize][Detail::of(kind, size, far) as usize]
     }
 }
 

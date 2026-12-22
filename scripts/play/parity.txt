@@ -7,8 +7,8 @@ guard
 weather clear
 hour 13
 
-# ---- a word with somebody
-place 88.97 93 0
+# ---- a word with somebody, away from the square where Pell stands
+place 200 245 -90
 wait 4
 meet 90
 shot 01-talk-hint

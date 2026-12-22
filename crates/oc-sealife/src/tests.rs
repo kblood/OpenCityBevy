@@ -1,7 +1,7 @@
 use crate::{
     batch::{Batch, Eye, MOST},
     beach::Beach,
-    body::{Pose, Shapes, bend},
+    body::{Detail, Pose, Shape, Shapes, bend, shape},
     geo::{Luck, flat, lift, within, wrap},
     kinds::{Kind, Kind::*, Waters},
     life::{Bulk, Life},
@@ -94,12 +94,15 @@ fn run(one: &mut Loner, scene: &Scene, seconds: f32) -> Told {
 // ---- shapes -------------------------------------------------------------------------------------------------------------
 
 #[test]
-fn every_kind_has_a_shape_near_and_a_plainer_one_far_away() {
-    let shapes = Shapes::default();
+fn every_kind_has_a_shape_near_and_plainer_ones_far_away() {
     for kind in Kind::all() {
-        let (near, far) = (shapes.of(kind, true), shapes.of(kind, false));
-        assert!(!far.is_empty() && far.len() <= near.len(), "{kind:?}: {} and {}", near.len(), far.len());
+        let [near, far, speck] = [Detail::Near, Detail::Plain, Detail::Speck].map(|d| shape(kind, d));
+        assert!(!speck.is_empty() && speck.len() <= far.len() && far.len() <= near.len(), "{kind:?}: {} and {}", near.len(), far.len());
         assert!(near.len() <= 240 && far.len() <= 130, "{kind:?}: {} and {}", near.len(), far.len());
+        // Each point is bent once, and the faces are still the same.
+        let drawn = Shape::new(&near);
+        assert!(drawn.points.len() <= near.len() * 3, "{kind:?}: {} points", drawn.points.len());
+        assert!(near.iter().zip(&drawn.sides).all(|(f, side)| f.at == side.at.map(|i| drawn.points[usize::from(i)].0)));
         for f in near {
             assert!(f.normal.is_normalized(), "{kind:?}");
             assert!(f.at.iter().all(|p| p.length() < 1.0), "{kind:?} reaches out to {:?}", f.at);
@@ -109,12 +112,12 @@ fn every_kind_has_a_shape_near_and_a_plainer_one_far_away() {
 
 #[test]
 fn a_stroke_bends_a_body_but_does_not_tear_it() {
-    let shapes = Shapes::default();
     for kind in Kind::all() {
+        let near = shape(kind, Detail::Near);
         for step in 0..12 {
             for spread in [0.0, 1.0] {
                 let pose = Pose { phase: step as f32 * 0.55, spread, ..Pose::default() };
-                for f in shapes.of(kind, true) {
+                for f in &near {
                     let to = f.at.map(|p| bend(kind, p, f.limb, &pose));
                     assert!(to.iter().all(|p| p.is_finite() && p.length() < 1.3), "{kind:?} at {step}");
                     // No side of a face becomes much longer than it was.
@@ -332,7 +335,10 @@ fn the_whole_reef_lives_within_its_bounds_and_is_gone_from_afar() {
     assert!((60..=80).contains(&fish) && (30..=35).contains(&life.reef.len()), "{fish} and {}", life.reef.len());
     // Whatever is on the list can be found.
     for kind in list() {
-        assert!(life.nearest(kind, lift(REEF, -6.0)).is_some(), "no {kind:?}");
+        let at = life.nearest(kind, lift(REEF, -6.0)).unwrap_or_else(|| panic!("no {kind:?}"));
+        // And seen from somewhere in free water.
+        let eye = scene.reef.view(at, REEF, 2.5, &bed).unwrap_or_else(|| panic!("{kind:?} is hidden at {at}"));
+        assert!(!inside(&scene.reef.rocks, eye, 0.5) && (2.0..8.0).contains(&eye.distance(at)), "{kind:?} at {at} from {eye}");
     }
     let mut batch = Batch::default();
     scene.with(|s| life.draw(&Shapes::default(), s, &mut batch));
@@ -355,6 +361,10 @@ fn whoever_bites_there_swims_there() {
         let k = roam.pick(Waters::Harbour, 12.0, false).unwrap();
         assert!(!matches!(k, Tuna | Perch | Roach), "{k:?}");
     }
+    // With herring about, the next ones are others.
+    roam.schools.push(School::new(Herring, 3, Vec3::ZERO, Vec2::ZERO, 9.0, Luck(1)));
+    let herring = (0..200).filter(|_| roam.pick(Waters::Harbour, 12.0, false) == Some(Herring)).count();
+    assert!((5..60).contains(&herring), "{herring}");
     let night = (0..200).filter(|_| roam.pick(Waters::Harbour, 23.0, true) == Some(Eel)).count();
     let noon = (0..200).filter(|_| roam.pick(Waters::Harbour, 12.0, true) == Some(Eel)).count();
     assert!(night > noon * 2, "{night} eels at night, {noon} at noon");
