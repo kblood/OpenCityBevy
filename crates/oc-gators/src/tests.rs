@@ -16,7 +16,7 @@ use oc_beasts::{
     picture::faults,
 };
 use oc_city::{
-    collide::{LAKE, Shore, World},
+    collide::{self, LAKE, Obb, Shore, World},
     outland::{self, LANDING, SEA, marsh},
 };
 
@@ -540,10 +540,15 @@ fn one_picture_of_the_landlord_is_paid_for() {
     let mut s = Scene::with(10, false);
     let mut told = Told::default();
     let eye = s.den(10).beast.at + Vec3::new(-15.0, 1.6, 0.0);
-    s.tasks.snapped(eye, Vec3::NEG_X, &s.pack, &mut told);
-    assert!(told.0.is_empty());
-    s.tasks.snapped(eye, Vec3::X, &s.pack, &mut told);
-    s.tasks.snapped(eye, Vec3::X, &s.pack, &mut told);
+    s.tasks.snapped(&s.world, eye, Vec3::NEG_X, &s.pack, &mut told);
+    assert!(told.0.is_empty(), "with the back to him");
+    // From inside the cabin, say.
+    let mut shut = wild();
+    shut.add([Obb::new(eye + Vec3::X * 4.0, Vec3::new(0.2, 6.0, 8.0), 0.0, 0.0, collide::Kind::Solid)]);
+    s.tasks.snapped(&shut, eye, Vec3::X, &s.pack, &mut told);
+    assert!(told.0.is_empty(), "through a wall");
+    s.tasks.snapped(&s.world, eye, Vec3::X, &s.pack, &mut told);
+    s.tasks.snapped(&s.world, eye, Vec3::X, &s.pack, &mut told);
     assert_eq!((paid(&told.0), s.tasks.done.giant), (150, true));
     let saved = serde_json::to_string(&s.tasks.done).unwrap();
     assert_eq!(serde_json::from_str::<Done>(&saved).unwrap(), s.tasks.done);

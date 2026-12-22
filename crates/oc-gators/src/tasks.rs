@@ -9,7 +9,10 @@ use crate::{
 };
 use glam::{Vec2, Vec3};
 use oc_beasts::luck::{ahead, flat, lift};
-use oc_city::outland::{LANDING, marsh};
+use oc_city::{
+    collide::World,
+    outland::{LANDING, marsh},
+};
 use serde::{Deserialize, Serialize};
 use std::f32::consts::FRAC_PI_2;
 
@@ -340,14 +343,17 @@ impl Tasks {
         self.said += 1;
     }
 
-    /// The player has taken a picture from here.
-    pub fn snapped(&mut self, eye: Vec3, forward: Vec3, pack: &Pack, told: &mut Told) {
+    /// The player has taken a picture from here. A wall with him behind it is no picture of him.
+    pub fn snapped(&mut self, solids: &World, eye: Vec3, forward: Vec3, pack: &Pack, told: &mut Told) {
         if self.done.giant {
             return;
         }
         let fits = |g: &Gator| {
-            let to = g.beast.at + Vec3::Y * 0.2 - eye;
-            g.part == Part::Landlord && g.is_out() && to.length() < PICTURE && to.normalize_or_zero().dot(forward) > 0.88
+            let to = g.beast.at + Vec3::Y * 0.4 - eye;
+            let (far, way) = (to.length(), to.normalize_or_zero());
+            let ahead = g.part == Part::Landlord && g.is_out() && far < PICTURE && way.dot(forward) > 0.88;
+            // As far as the near end of him.
+            ahead && solids.sweep(eye, way, far, 0.05) > far - g.length * 0.4
         };
         if pack.all.iter().any(fits) {
             self.done.giant = true;

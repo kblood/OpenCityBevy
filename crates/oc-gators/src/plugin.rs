@@ -339,7 +339,7 @@ fn answer(
         None => {}
     }
     if snaps.read().count() > 0 {
-        g.tasks.snapped(world.view.eye, world.view.forward, &g.pack, &mut g.told);
+        g.tasks.snapped(&world.town.solids, world.view.eye, world.view.forward, &g.pack, &mut g.told);
     }
 
     for news in g.told.0.drain(..) {
