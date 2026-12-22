@@ -1,8 +1,44 @@
 //! Missions and hideouts: what a mission asks of a hideout, and what happened there. Each side has its own copy of the messages.
 
 use bevy::prelude::*;
+use oc_combat::wants::HandsFull;
+use oc_contract::Player;
+use oc_figures::wants as figures;
 use oc_hideouts::wants as hideouts;
 use oc_missions::wants as missions;
+
+/// Whoever carries goods has a box in both arms, whoever drags somebody has them by the hands, and neither can fight.
+pub fn burdens(
+    mut commands: Commands,
+    player: Query<Entity, With<Player>>,
+    loads: Query<(Entity, &hideouts::Carries), Changed<hideouts::Carries>>,
+    bodies: Query<Entity, Added<hideouts::Dragged>>,
+    mut put_down: RemovedComponents<hideouts::Carries>,
+    mut let_go: RemovedComponents<hideouts::Dragged>,
+) {
+    for e in put_down.read() {
+        if let Ok(mut e) = commands.get_entity(e) {
+            e.try_remove::<(figures::Carries, HandsFull)>();
+        }
+    }
+    for e in let_go.read() {
+        if let Ok(mut e) = commands.get_entity(e) {
+            e.try_remove::<figures::Dragged>();
+        }
+    }
+    for (e, load) in &loads {
+        let mut e = commands.entity(e);
+        e.try_insert(HandsFull);
+        if load.what != "somebody" {
+            e.try_insert(figures::Carries::default());
+        }
+    }
+    for body in &bodies {
+        if let Ok(by) = player.single() {
+            commands.entity(body).try_insert(figures::Dragged { by });
+        }
+    }
+}
 
 /// The klaxon of an alarm. It stops when the hideout takes its entity away.
 pub fn klaxon(mut commands: Commands, hums: Query<(Entity, &hideouts::Hum), Added<hideouts::Hum>>) {

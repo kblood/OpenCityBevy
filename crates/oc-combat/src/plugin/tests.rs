@@ -153,6 +153,24 @@ fn a_blow_hits_once_and_a_car_hits_once() {
 }
 
 #[test]
+fn nobody_strikes_or_shoots_with_their_hands_full() {
+    let mut s = Street::new(vec![]);
+    let (me, foe) = (s.player, s.person(Role::Civilian, 1.1, std::f32::consts::PI));
+    s.app.world_mut().entity_mut(me).insert(HandsFull);
+    s.hold(&[Action::Melee]);
+    s.run(0.6);
+    s.hold(&[Action::Aim, Action::Fire]);
+    s.run(1.0);
+    assert!(s.health(foe) == 100.0 && s.act(me) == Act::Move, "{:?}", s.act(me));
+    s.app.world_mut().entity_mut(me).remove::<HandsFull>();
+    s.hold(&[]);
+    s.run(0.1);
+    s.hold(&[Action::Melee]);
+    s.run(0.6);
+    assert_eq!(s.health(foe), 89.0);
+}
+
+#[test]
 fn death_costs_a_little_and_arrest_costs_the_weapons() {
     let mut s = Street::new(vec![]);
     s.send(Hurt { who: s.player, by: None, amount: 500.0, how: Harm::Fall, at: Vec3::ZERO, push: Vec3::ZERO });
