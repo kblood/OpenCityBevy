@@ -477,9 +477,18 @@ fn trouble_is_a_short_list() {
     for i in 0..100 {
         t.note(2.0 + f64::from(i), Vec2::Y * 60.0 * i as f32, SHOT);
     }
-    assert!(t.places.len() <= 16 && t.around(Vec2::Y * 60.0 * 99.0, 0.0).is_some());
+    assert!(t.places.len() <= crate::trouble::MOST);
+    let open: Vec<_> = (0..100).filter(|&i| t.around(Vec2::Y * 60.0 * i as f32, 0.0).is_none()).collect();
+    assert!(open.is_empty(), "forgotten while they last: {open:?}");
     t.step(500.0);
     assert!(t.places.is_empty());
+    // A small one that is over sooner goes with the big one round it; one that lasts longer stays.
+    t.note(500.0, Vec2::X * 20.0, AIMED);
+    t.note(500.0, Vec2::ZERO, SHOT);
+    assert_eq!(t.places.len(), 1);
+    t.note(520.0, Vec2::X * 20.0, IMPACT);
+    t.note(521.0, Vec2::X * -20.0, AIMED);
+    assert_eq!(t.places.len(), 2, "{:?}", t.places);
 }
 
 #[test]

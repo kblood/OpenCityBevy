@@ -15,8 +15,6 @@ use opencity_bevy::{
     start,
 };
 use std::{
-    collections::hash_map::DefaultHasher,
-    hash::{Hash, Hasher},
     io::Write,
     panic::{AssertUnwindSafe, catch_unwind, resume_unwind},
     path::Path,
@@ -41,11 +39,11 @@ fn step(app: &mut App) {
     // There is one worker, which takes everything in turn: when this is done, so is all that was asked before.
     block_on(AsyncComputeTaskPool::get().spawn(async {}));
     let world = app.world_mut();
-    let second = world.resource::<Trace>().0.len() * 30;
+    let frame = world.resource::<Frames>().0;
     world.resource_mut::<Frames>().0 += 1;
-    if world.resource::<Frames>().0 >= second {
-        let line = picture(world);
-        world.resource_mut::<Trace>().0.push(line);
+    if frame.is_multiple_of(30) || (5400..5640).contains(&frame) {
+        let all = picture(world, frame);
+        world.resource_mut::<Trace>().0.push(all);
     }
 }
 fn run(app: &mut App, seconds: f32) {
@@ -59,24 +57,28 @@ struct Frames(usize);
 /// What the city looked like, once a second.
 #[derive(Resource, Default)]
 struct Trace(Vec<String>);
-/// Everybody and every car to the last bit, by kind, so that two lives can be compared.
-fn picture(world: &mut World) -> String {
+/// Everybody and every car to the last digit, a line each, so that two lives can be compared.
+fn picture(world: &mut World, frame: usize) -> String {
+    type One<'a> = (Entity, &'a Body, Option<&'a Person>, Option<&'a Vehicle>, Option<&'a Owner>, Option<&'a Act>, Option<&'a Health>);
+    let mut kinds = [0; 3];
     let mut all: Vec<_> = world
-        .query::<(Entity, &Body, Has<Person>, Has<Vehicle>, Option<&Act>, Option<&Health>)>()
+        .query::<One>()
         .iter(world)
-        .map(|(e, b, person, car, act, health)| {
-            let v = [b.at.x, b.at.y, b.at.z, b.yaw, b.velocity.x, b.velocity.z, health.map_or(0.0, |h| h.now)].map(f32::to_bits);
-            (if person { 0 } else { 1 + !car as usize }, e.to_bits(), v, act.map(|a| format!("{a:?}")))
+        .map(|(e, b, person, car, owner, act, health)| {
+            let kind = if person.is_some() { 0 } else { 1 + car.is_none() as usize };
+            kinds[kind] += 1;
+            let what = person.map_or_else(|| car.map_or(String::new(), |c| c.model.clone()), |p| format!("{:?} {}", p.role, p.seed));
+            let (owner, health) = (owner.map_or("", |o| o.0), health.map_or(0.0, |h| h.now));
+            format!("{e} {owner} {what} at {:?} yaw {:?} way {:?} {act:?} health {health:?}", b.at.to_array(), b.yaw, b.velocity.to_array())
         })
         .collect();
     all.sort();
-    let mut kinds = [(); 3].map(|()| (0, DefaultHasher::new()));
-    for one in &all {
-        kinds[one.0].0 += 1;
-        one.hash(&mut kinds[one.0].1);
-    }
-    let [people, cars, rest] = kinds.map(|(n, hash)| format!("{n} {:016x}", hash.finish()));
-    format!("people {people}, cars {cars}, others {rest}")
+    format!("frame {frame}, {} people, {} cars, {} others\n{}", kinds[0], kinds[1], kinds[2], all.join("\n"))
+}
+/// The first lines of `a` that are not in `b`.
+fn only(a: &str, b: &str) -> String {
+    let there: std::collections::HashSet<&str> = b.lines().collect();
+    a.lines().filter(|l| !there.contains(l)).take(8).collect::<Vec<_>>().join("\n  ")
 }
 
 /// The city, with nothing in it that depends on how fast this computer is or how busy: all systems run in one fixed order on one
@@ -113,6 +115,8 @@ fn cash(app: &App) -> i64 {
 
 /// Set for the second life: where it leaves what it saw.
 const TWIN: &str = "OPENCITY_TWIN";
+/// Between two seconds in that file.
+const NEXT: &str = "\n\n";
 
 /// One life through all systems, lived twice at the same time: here, and in a process of its own with other addresses and other
 /// timing. Both must see the same city in every second, or a failure of this test would come and go.
@@ -125,7 +129,7 @@ fn a_life_in_the_joined_city() {
     }
     if let Some(file) = std::env::var_os(TWIN) {
         let (lived, seen) = live(&assets);
-        std::fs::write(file, seen.join("\n")).unwrap();
+        std::fs::write(file, seen.join(NEXT)).unwrap();
         return lived.unwrap_or_else(|why| resume_unwind(why));
     }
     let file = std::env::temp_dir().join(format!("opencity-twin-{}", std::process::id()));
@@ -155,15 +159,16 @@ fn a_life_in_the_joined_city() {
     let twin = twin.join().unwrap().expect("no second process");
     let theirs = std::fs::read_to_string(&file).unwrap_or_default();
     let _ = std::fs::remove_file(&file);
-    let theirs: Vec<&str> = theirs.lines().collect();
+    let theirs: Vec<&str> = theirs.split(NEXT).collect();
     let differs = (0..seen.len().max(theirs.len())).find(|&i| seen.get(i).map(String::as_str) != theirs.get(i).copied());
-    let last = seen.last().map_or("", String::as_str);
+    let last = seen.last().and_then(|s| s.lines().next()).unwrap_or_default();
     let _ = writeln!(std::io::stderr(), "joined: {} seconds, at the end {last}; the first that differs: {differs:?}", seen.len());
     if let Err(why) = lived {
         resume_unwind(why);
     }
     if let Some(i) = differs {
-        panic!("second {i} is {:?} here and {:?} in the other process", seen.get(i), theirs.get(i));
+        let (ours, theirs) = (seen.get(i).map_or("", String::as_str), theirs.get(i).copied().unwrap_or_default());
+        panic!("second {i} differs. Only here:\n  {}\nonly in the other process:\n  {}", only(ours, theirs), only(theirs, ours));
     }
     assert!(twin.status.success(), "the other process: {}", String::from_utf8_lossy(&twin.stdout));
 }
@@ -682,6 +687,15 @@ fn a_soldier_could_fire(app: &mut App, me: Entity) -> bool {
 }
 
 /// Police and then soldiers shoot at a player who never fires: the street runs, and nobody comes strolling in.
+///
+/// What it proves, for this one course of the city:
+/// - nobody new of the crowd appears inside a place of trouble that still lasts, as the crowd knew it a tenth of a second before.
+///   Drivers who jump out of their cars do not count, nor does a place that ended in that very tenth;
+/// - beside fresh shots at most one look in twenty finds somebody at ease, and the street is half empty at the end;
+/// - from twenty seconds after the soldiers came, more than one officer on foot within 15 m of the player is the exception (under a
+///   quarter of the minute), and for a quarter of it at least a soldier has a free line of fire and uses it.
+///
+/// That no place is forgotten while it lasts, and where officers go, is proven in the tests of `oc-people` and `oc-police`.
 fn bystanders(app: &mut App, me: Entity) {
     use oc_people::plugin::People;
     app.init_resource::<Shots>().add_systems(Last, count_shots);
