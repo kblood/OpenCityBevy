@@ -57,6 +57,12 @@ pub struct RadioNews {
     pub text: String,
 }
 
+/// The player's hands are empty now, because the story says so: their weapons lie in a box at the police station, or they would not
+/// draw one on this person. Written by this crate each frame. **Weapons and melee** treat it as they treat a swimmer: nothing is
+/// drawn and no blow starts, and what the player carries is there again afterwards.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Unarmed(pub bool);
+
 // ---- boats and aircraft --------------------------------------------------------------------------------------------------
 //
 // Nothing new to pass on: missions use the contract. What they expect of **water** and **air** for a boat or an aircraft in a file:

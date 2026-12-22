@@ -55,6 +55,7 @@ pub struct Seen {
     /// Nothing solid between them and the player. Only filled in for whoever could notice the player.
     pub clear: bool,
     pub dead: bool,
+    pub hurt: bool,
     pub fleeing: bool,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -147,7 +148,7 @@ pub struct Run {
 
 /// The most letters of a line that the smallest picture shows.
 pub const LINE: usize = 84;
-/// The tag of a mission in which the player was noticed.
+/// The tag of a mission in which the player was noticed. It is kept as a choice is, as `mission/seen`.
 pub const SEEN: &str = "seen";
 
 /// How long a spoken line takes to read.
@@ -314,8 +315,10 @@ impl Run {
         })
     }
     pub fn needs_car(&self, id: &str) -> bool {
-        let driver = self.mission.people.iter().any(|(who, p)| p.drives.as_deref() == Some(id) && self.needs_person(who));
+        let driver = self.mission.people.iter().any(|(who, p)| p.wheels(self.goal).any(|c| c == id) && self.needs_person(who));
+        let spare = self.mission.cars.get(id).is_some_and(|c| c.spare) && self.goal < self.mission.goals.len();
         driver
+            || spare
             || self.ahead().any(|g| match &g.what {
                 What::Go { car, .. } | What::Deliver { car, .. } | What::Collect { car, .. } => car.as_deref() == Some(id),
                 What::Enter { car } => car == id,
@@ -340,6 +343,7 @@ impl Run {
                 spots.iter().copied().map(Mark::Place).collect()
             }
             What::Follow { who, .. } => person(who).map(Mark::Friend).into_iter().collect(),
+            What::Chase { who, stay: true, .. } => person(who).map(Mark::Friend).into_iter().collect(),
             What::Chase { who, .. } => person(who).map(Mark::Enemy).into_iter().collect(),
             What::Eliminate { who } => who.iter().filter_map(person).map(Mark::Enemy).collect(),
             What::Escape { from, .. } => spots.iter().copied().map(Mark::Place).chain(person(from).map(Mark::Enemy)).collect(),
@@ -561,6 +565,10 @@ impl Run {
                 self.held >= *seconds
             }
             What::Follow { who, radius, .. } => at(who).is_some_and(|p| p.distance(spot) <= FOLLOW_RADIUS && p.distance(s.at) <= *radius),
+            What::Chase { who, radius, stay: true, .. } => {
+                let runner = at(who);
+                self.at_the_end(who, runner) && runner.is_some_and(|p| p.distance(s.at) <= *radius)
+            }
             What::Chase { who, radius, hold, .. } => {
                 self.held = if at(who).is_some_and(|p| p.distance(s.at) <= *radius) { self.held + s.dt } else { 0.0 };
                 down(who) || (self.held > 0.0 && self.held >= *hold)
@@ -644,6 +652,12 @@ impl Run {
         let needed: Vec<&String> = match &goal.what {
             What::Follow { who, .. } | What::Protect { who, .. } | What::Shadow { who, .. } => goal.needs.iter().chain([who]).collect(),
             What::Talk { with, .. } | What::Lead { who: with, .. } => goal.needs.iter().chain(with).collect(),
+            What::Chase { who, stay: true, .. } => {
+                if s.people.get(who).is_some_and(|p| p.hurt && !p.dead) {
+                    return Some(format!("You hurt {}.", capital(&mission.people[who].name)));
+                }
+                goal.needs.iter().chain([who]).collect()
+            }
             _ => goal.needs.iter().collect(),
         };
         for id in needed {
@@ -675,6 +689,12 @@ impl Run {
         self.distance(goal, s)
     }
 
+    /// Whoever runs or drives away has come to the last place.
+    fn at_the_end(&self, who: &str, runner: Option<Vec2>) -> bool {
+        let near = if self.mission.people[who].wheel(self.goal).is_some() { 14.0 } else { 2.0 };
+        self.spots().last().zip(runner).is_some_and(|(end, p)| end.distance(p) < near)
+    }
+
     /// Too far from somebody for too long.
     fn distance(&mut self, goal: &Goal, s: &Sight) -> Option<String> {
         let at = |id: &str| s.people.get(id).filter(|p| !p.dead);
@@ -702,13 +722,20 @@ impl Run {
                 let first = (0..self.spots().len()).any(|n| !self.is_taken(n) && self.spots()[n].distance(there) < RIVAL_REACH);
                 return first.then(|| format!("{} was faster.", name(rival)));
             }
-            What::Chase { who, .. } => {
+            What::Chase { who, radius, stay, .. } => {
                 let runner = at(who)?.at;
-                let drives = self.mission.people[who].drives.is_some();
-                if self.spots().last().is_some_and(|p| p.distance(runner) < if drives { 9.0 } else { 3.0 }) && self.held == 0.0 {
+                let drives = self.mission.people[who].wheel(self.goal).is_some();
+                if !stay && self.spots().last().is_some_and(|p| p.distance(runner) < if drives { 9.0 } else { 3.0 }) && self.held == 0.0 {
                     return Some(got_away(&self.mission.people[who].name));
                 }
-                let far = runner.distance(s.at) > if drives { 150.0 } else { 70.0 };
+                let most = if *stay && self.at_the_end(who, Some(runner)) {
+                    *radius
+                } else if drives {
+                    150.0
+                } else {
+                    70.0
+                };
+                let far = runner.distance(s.at) > most;
                 (far, LOSE_SECONDS, got_away(&self.mission.people[who].name), format!("{} is getting away", name(who)))
             }
             What::Eliminate { who } => {

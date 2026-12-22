@@ -6,7 +6,9 @@ use crate::{
     map::forward,
     run::{line_seconds, parts},
     sea,
-    wants::{Douse, Hideouts, Ignite, Noticed, PlaceThing, RadioNews, Reserve, Ring, Rings, SetAlarm, SetTruce, SetWanted, Unreserve},
+    wants::{
+        Douse, Hideouts, Ignite, Noticed, PlaceThing, RadioNews, Reserve, Ring, Rings, SetAlarm, SetTruce, SetWanted, Unarmed, Unreserve,
+    },
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::*;
@@ -31,6 +33,7 @@ pub struct Stage<'w, 's> {
     pub rings: ResMut<'w, Rings>,
     pub saves: Res<'w, SaveParts>,
     pub noticed: ResMut<'w, Noticed>,
+    pub unarmed: ResMut<'w, Unarmed>,
     pub hideouts: Res<'w, Hideouts>,
 
     pub bodies: Query<'w, 's, Bodies>,
@@ -125,6 +128,9 @@ impl Stage<'_, '_> {
     }
     pub fn is_dead(&self, e: Entity) -> bool {
         self.bodies.get(e).is_ok_and(|b| b.4)
+    }
+    pub fn is_hurt(&self, e: Entity) -> bool {
+        self.bodies.get(e).is_ok_and(|b| b.6.is_some_and(|h| h.now < h.full))
     }
     pub fn seat(&self, e: Entity) -> Option<Seated> {
         self.bodies.get(e).ok()?.3.copied()

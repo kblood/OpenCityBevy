@@ -71,12 +71,14 @@ pub fn floats(p: Vec2) -> bool {
 }
 
 /// Where boats lie, at the pontoons, off the beach and at the lake's jetty. One gets into a boat there.
-const BERTHS: [Vec2; 11] = [
+const BERTHS: [Vec2; 12] = [
     Vec2::new(628.6, 51.0),
     Vec2::new(643.4, 51.0),
     Vec2::new(626.4, 57.7),
     Vec2::new(633.6, 57.6),
     Vec2::new(639.4, 57.4),
+    // Free, with room for one more jet ski.
+    Vec2::new(645.4, 57.4),
     Vec2::new(627.6, 412.0),
     Vec2::new(627.4, 418.0),
     Vec2::new(637.6, 417.7),

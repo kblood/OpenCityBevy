@@ -121,7 +121,11 @@ impl World {
                 self.s.people.get_mut(who).unwrap().at = spot;
                 self.s.at = spot + Vec2::X * 3.0;
             }
-            What::Chase { who, .. } => self.s.at = self.s.people[who].at,
+            What::Chase { who, stay, .. } => {
+                let runner = self.s.people.get_mut(who).unwrap();
+                runner.at = if *stay { *self.run.spots().last().unwrap() } else { runner.at };
+                self.s.at = runner.at;
+            }
             What::Eliminate { who } | What::Protect { against: who, .. } => {
                 who.iter().for_each(|id| self.s.people.get_mut(id).unwrap().dead = true);
             }
@@ -216,7 +220,9 @@ fn every_goal_can_be_lost_and_tried_again() {
             }
             let mut friends = goal.needs.clone();
             match &goal.what {
-                What::Follow { who, .. } | What::Protect { who, .. } | What::Shadow { who, .. } => friends.push(who.clone()),
+                What::Follow { who, .. } | What::Protect { who, .. } | What::Shadow { who, .. } | What::Chase { who, stay: true, .. } => {
+                    friends.push(who.clone())
+                }
                 What::Talk { with, .. } | What::Lead { who: with, .. } => friends.extend(with.iter().cloned()),
                 _ => {}
             }
@@ -250,6 +256,10 @@ fn every_goal_can_be_lost_and_tried_again() {
             if let What::Chase { who, .. } = &goal.what {
                 let why = format!("{} got away.", capital(&mission.people[who].name));
                 losses.push((why, 10.0, Box::new(|w| w.s.at = Vec2::new(-900.0, -900.0))));
+            }
+            if let What::Chase { who, stay: true, .. } = &goal.what {
+                let (why, who) = (format!("You hurt {}.", capital(&mission.people[who].name)), who.clone());
+                losses.push((why, 1.0, Box::new(move |w| w.s.people.get_mut(&who).unwrap().hurt = true)));
             }
 
             for (why, seconds, lose) in losses {
@@ -348,7 +358,7 @@ fn lines_fit_the_picture() {
 #[test]
 fn the_files_say_nothing_unknown_and_all_can_be_reached() {
     let known = "goal text says limit shape needs stars stars_again to radius car who hold seconds from hint at against \
-        with lines far thing hideout ask picks watchers secret when gives level rival height";
+        with lines far thing hideout ask picks watchers secret when gives level rival height stay";
     let known: BTreeSet<&str> = known.split(' ').collect();
     for id in missions().keys() {
         let file: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(assets().join(format!("{id}.json"))).unwrap()).unwrap();
@@ -387,10 +397,13 @@ fn boats_have_room_and_a_rival_can_be_beaten() {
         let point = |p: &Place| if let Place::Point(p) = p { Vec2::from(*p) } else { panic!("{id}: a boat needs a point") };
         let boats = |car: &Option<String>| car.as_ref().is_some_and(|c| sea::is_boat(&m.cars[c].model));
         let mut last: Option<Vec2> = None;
-        for g in &m.goals {
+        for (n, g) in m.goals.iter().enumerate() {
+            let runs = |who: &String| boats(&m.people[who].wheel(n).cloned());
             let spots: Vec<Vec2> = match &g.what {
                 What::Collect { at, car, .. } if boats(car) => at.iter().map(point).collect(),
                 What::Deliver { to, car, .. } | What::Go { to, car, .. } if boats(car) => vec![point(to)],
+                What::Chase { to, who, .. } if runs(who) => to.iter().map(point).collect(),
+                What::Escape { to, from, .. } if runs(from) => vec![point(to)],
                 _ => Vec::new(),
             };
             let course: Vec<Vec2> = last.into_iter().chain(spots.iter().copied()).collect();
@@ -466,8 +479,8 @@ fn every_place_exists_and_can_be_reached() {
                 continue;
             };
             let there = match on {
+                Ground::Foot | Ground::Car | Ground::Air if sea::on_airfield(p) => Ok(()),
                 Ground::Car => map.by_car(&solids, p),
-                Ground::Foot | Ground::Air if sea::on_airfield(p) => Ok(()),
                 Ground::Foot => map.on_foot(&solids, p),
                 Ground::Boat if sea::floats(p) || (m.cars.contains_key(&what) && sea::at_berth(p)) => Ok(()),
                 Ground::Swim if sea::still(p).is_some_and(|y| y - sea::bottom(p) > 2.0) => Ok(()),

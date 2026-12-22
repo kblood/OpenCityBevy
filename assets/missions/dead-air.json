@@ -1,0 +1,138 @@
+{
+  "id": "dead-air",
+  "name": "Dead Air",
+  "giver": "Gale Pruitt",
+  "giver_seed": 4902,
+  "about": "The Courtesy has been dissolved by letter. I would like to respond on the radio. Would you hold the door?",
+  "call": [
+    "Pruitt: Good evening! Gale Pruitt, the Courtesy. How would you rate your life today?",
+    "Remy: What do you want?",
+    "Pruitt: We've been tidied, Remy. Dissolved, by letter. They didn't even enclose a survey.",
+    "Pruitt: There's a transmitter behind my motel. I'd like to leave a review."
+  ],
+  "pays": 2200,
+  "after": ["the-regatta"],
+  "start": [-326.0, -163.5],
+  "hideout": "sunray-motel",
+  "truce": true,
+  "people": {
+    "pruitt": { "name": "Gale Pruitt", "seed": 4902, "at": [-329.0, -163.5], "yaw": 1.5708, "does": "waits" },
+    "pax": { "name": "Pax", "seed": 4401, "at": "hideout/sunray-motel/transmitter", "yaw": 0.0, "does": "waits" },
+    "first": { "name": "the Steward at the gate", "seed": 5001, "at": [-333.0, -229.0], "yaw": -1.5708, "does": "attacks", "weapon": "pistol", "from": 3 },
+    "second": { "name": "the Steward from the front door", "seed": 5002, "at": "hideout/sunray-motel/front door", "yaw": 3.1416, "does": "attacks", "weapon": "bat", "from": 3 },
+    "third": { "name": "the second Steward at the gate", "seed": 5003, "at": [-333.0, -229.0], "yaw": -1.5708, "does": "attacks", "weapon": "pistol", "from": 4 },
+    "fourth": { "name": "the Steward from the back door", "seed": 5004, "at": "hideout/sunray-motel/back door", "yaw": 3.1416, "does": "attacks", "weapon": "pistol", "from": 4 },
+    "fifth": { "name": "the last Steward at the gate", "seed": 5005, "at": [-333.0, -229.0], "yaw": -1.5708, "does": "attacks", "weapon": "shotgun", "from": 5 },
+    "sixth": { "name": "the Steward from the office", "seed": 5006, "at": "hideout/sunray-motel/front door", "yaw": 3.1416, "does": "attacks", "weapon": "pistol", "from": 5 },
+    "seventh": { "name": "the Steward with the megaphone", "seed": 5007, "at": [-330.0, -232.0], "yaw": -1.5708, "does": "attacks", "weapon": "bat", "from": 5 },
+    "ada": { "name": "Ada Abel", "seed": 5501, "at": [98.0, 138.4], "yaw": 3.1416, "does": "waits", "from": 6 },
+    "otto": { "name": "Otto Zabel", "seed": 5502, "at": [101.5, 139.4], "yaw": 3.1416, "does": "waits", "from": 6 },
+    "plums": { "name": "the neighbour with the lamp", "seed": 5503, "at": [94.5, 139.4], "yaw": 3.1416, "does": "waits", "from": 6 },
+    "child": { "name": "the baker", "seed": 5504, "at": [96.0, 137.0], "yaw": 2.6, "does": "waits", "from": 6 },
+    "nurse": { "name": "the night nurse", "seed": 5505, "at": [104.5, 138.2], "yaw": 3.1416, "does": "waits", "from": 6 },
+    "driver": { "name": "the bus driver", "seed": 5506, "at": [106.5, 139.6], "yaw": -2.6, "does": "waits", "from": 6 },
+    "tess": { "name": "Tess", "seed": 4501, "at": [115.5, 139.6], "yaw": -1.5708, "does": "waits", "from": 6 }
+  },
+  "cars": {
+    "linden": { "name": "Pruitt's Linden", "model": "linden_saloon", "paint": "#cdbb98", "at": [-338.0, -160.2], "yaw": -1.5708, "spare": true }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["pruitt"], "radius": 6.0, "text": "Talk to Gale Pruitt.",
+      "lines": [
+        "Pruitt: Welcome! I've told my people to smile at you. It costs them something.",
+        "Remy: You broke windows for Fairweather.",
+        "Pruitt: Yes. And when the bakery burned, who came? I held the hose. In this jacket.",
+        "Pruitt: I thought we were partners. We're in the contract, page nineteen. Under \"pests\".",
+        "Remy: What do you want to send?",
+        "Pruitt: All of it. The small print. Somebody ought to read it aloud, once.",
+        "Pruitt: Your courier has volunteered. I've never seen anyone so afraid of a microphone."
+      ] },
+    { "goal": "go", "to": "hideout/sunray-motel/transmitter", "radius": 4.0, "needs": ["pax"], "text": "Go to the transmitter in the yard of the motel." },
+    { "goal": "talk", "with": ["pax"], "radius": 6.0, "text": "Talk to Pax.",
+      "lines": [
+        "Pax: It's sixty pages! I only carry paper! I've never been inside it!",
+        "Remy: Read it as it stands. Don't stop.",
+        "Pax: What if I say a word wrong?",
+        "Remy: Then they'll know that it isn't him.",
+        "Pax: Is it on? Which light is on? Is that the... Hello?"
+      ] },
+    { "goal": "protect", "who": "pax", "seconds": 60.0, "against": ["first", "second"], "gives": [["shotgun", 24]],
+      "text": "Hold the transmitter while Pax reads. The first minute.",
+      "says": [
+        "Pax: \"Contract between Fairweather and Daughters and the city.\" That's you! Hello!",
+        "Pax: \"Clause one: the land. Clause two: the houses which are, hereinafter, in the way.\"",
+        "Pax: \"Clause nine: whoever has not objected in writing has moved out.\"",
+        "Pruitt: Visitors, Remy! With sashes! They didn't ring!"
+      ] },
+    { "goal": "protect", "who": "pax", "seconds": 60.0, "against": ["third", "fourth"], "text": "Hold the transmitter. The second minute.",
+      "says": [
+        "Pax: \"Clause thirty-one: the diner is a fountain.\" It doesn't explain. It just says it.",
+        "Pax: \"Schedule B: names.\" There are four hundred and twelve. I'm reading them all.",
+        "Pax: \"Abel, Ada. Fourteen, Lake Street.\" I know her! She tips in plums!"
+      ] },
+    { "goal": "protect", "who": "pax", "seconds": 60.0, "against": ["fifth", "sixth", "seventh"], "text": "Hold the transmitter. The last minute.",
+      "says": [
+        "Pax: \"Marrow, Remy. High Street.\" Hello, Remy.",
+        "Pax: \"Reed, Pax. Room over the laundry.\" Oh. That's my room.",
+        "Pax: \"Zabel, Otto.\" And then it says: end of schedule. It doesn't say of what."
+      ] },
+    { "goal": "go", "to": "shop-diner-1-door", "radius": 14.0, "text": "Drive to the High Street. Something is happening there.",
+      "says": [
+        "Pax: Remy? The phone rings. Everybody's phone rings. They're going outside!",
+        "Pruitt: Take my car. And don't tell them anything from me. They've had enough letters."
+      ] },
+    { "goal": "talk", "with": ["ada", "otto"], "radius": 9.0, "needs": ["plums", "child", "nurse", "driver"], "text": "Talk to the people in front of the diner.",
+      "lines": [
+        "Ada: They read my name on the radio. I came out to see if I still live here.",
+        "Otto: I came because I was last. I'm always last. I wanted to hear how it ends.",
+        "Remy: How many of you are there?",
+        "Ada: Four hundred and twelve. We've counted twice. And nobody knew anybody.",
+        "Otto: We do now."
+      ] },
+    { "goal": "talk", "with": ["tess"], "radius": 5.0, "needs": ["ada", "otto", "plums", "child", "nurse", "driver"],
+      "text": "Somebody is standing at the back, alone.",
+      "lines": [
+        "Tess: I'm not here.",
+        "Remy: I can see you.",
+        "Tess: I listened to all of it. It takes much longer to read them than to write them.",
+        "Tess: The last door in the tower doesn't want a key. It wants a signature. His.",
+        "Tess: I can do his. He closes his a.",
+        "Tess: You don't have to say anything. I only wanted you to know there's a way."
+      ] },
+    { "goal": "choice", "ask": "Does Tess come along?", "text": "Decide about Tess.",
+      "picks": [
+        { "text": "Come along", "tag": "tess", "note": "She opens the last door with her own hand." },
+        { "text": "Go home, Tess", "tag": "alone", "note": "You will need a drill, and more time. She will be at the diner." }
+      ] },
+    { "goal": "talk", "when": "tess", "with": ["tess"], "radius": 9.0, "text": "Tell her.",
+      "lines": [
+        "Remy: Bring a pen.",
+        "Tess: Only one?",
+        "Remy: One name. Once.",
+        "Tess: I'll practise. No. I won't practise."
+      ] },
+    { "goal": "talk", "when": "alone", "with": ["tess"], "radius": 9.0, "text": "Tell her.",
+      "lines": [
+        "Remy: Go home, Tess.",
+        "Tess: Which one?",
+        "Remy: The oven needs a kick. Left side.",
+        "Tess: Left side. I remember."
+      ] },
+    { "goal": "talk", "text": "Listen to the radio.",
+      "lines": [
+        "Fairweather: Good people of Port Wren! There has been a reading error.",
+        "Fairweather: For your comfort, the signing will be protected by the Coastal Reserve.",
+        "Stroud: Did you hear that? He has borrowed an army. I can't get a new chair.",
+        "Remy: What do we do now?",
+        "Stroud: Now you need a uniform."
+      ] }
+  ],
+  "thanks": "$n, and a ten out of ten. I've never given one before. I had to look for the box.",
+  "news": {
+    "low-tide": "No music for three minutes. Somebody is reading, and we think you should listen.",
+    "rustline": "\"Pests, see page nineteen.\" We have had it printed on shirts.",
+    "chrome-hours": "Four hundred and twelve people on the High Street tonight. Drive slowly. Wave.",
+    "quiet-hours": "They read the names tonight. If yours was one of them, you are not alone out there.",
+    "sol-y-asfalto": "The whole High Street is out, with lamps! Nobody is selling anything!"
+  }
+}

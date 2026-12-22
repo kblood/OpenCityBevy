@@ -55,7 +55,8 @@ impl Plugin for MissionsPlugin {
             .add_message::<SetTruce>()
             .add_message::<HideoutNews>()
             .init_resource::<Hideouts>()
-            .init_resource::<Noticed>();
+            .init_resource::<Noticed>()
+            .init_resource::<Unarmed>();
         let waiting = |town: Option<Res<Town>>, desk: Option<Res<Desk>>| town.is_some() && desk.is_none();
         let ready = |town: Option<Res<Town>>, desk: Option<Res<Desk>>| town.is_some() && desk.is_some();
         app.add_systems(Update, open.in_set(Phase::Think).run_if(waiting));
@@ -206,6 +207,8 @@ fn think(mut desk: ResMut<Desk>, mut stage: Stage) {
 
     desk::think(desk, &mut stage, &hero);
     story::think(desk, &mut stage, &hero);
+    let unarmed = Unarmed(desk.story.as_ref().is_some_and(|s| s.playing() && s.run.mission.unarmed));
+    stage.unarmed.set_if_neq(unarmed);
     work::think(desk, &mut stage, &hero);
     town::cab(desk, &mut stage, &hero);
     town::fire(desk, &mut stage, &hero);

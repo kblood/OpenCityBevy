@@ -335,6 +335,15 @@ impl Extra {
         }
     }
 
+    /// Out of whatever they sit in, after a moment.
+    pub fn climb_out(&mut self, st: &mut Stage) {
+        self.pause += st.dt();
+        if self.pause > 0.6 {
+            self.pause = 0.0;
+            st.get_out.write(GetOut { who: self.entity, dive: false });
+        }
+    }
+
     // ---- on foot ----
 
     pub fn stand(&mut self, st: &mut Stage, face: f32, act: Act) {
