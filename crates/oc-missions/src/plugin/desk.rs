@@ -47,7 +47,7 @@ pub fn think(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
             desk.stops = town::stops(desk, hero);
             let mut phone = std::mem::take(&mut desk.phone);
             let facts = facts(desk, st, hero, true);
-            if let Some((who, text)) = phone.take_out(&facts) {
+            for (who, text) in phone.take_out(&facts) {
                 st.speak(&who, &text);
             }
             st.pressed.focus = Focus::Menu;
@@ -132,7 +132,7 @@ fn carry_out(desk: &mut Desk, st: &mut Stage, hero: &Hero, order: Order) {
         Order::Take(id) => {
             if let Some(m) = desk.missions.get(&id) {
                 let to = m.start.at(&desk.map).unwrap_or_default();
-                st.speak(m.first_name(), &format!("Come and find me in {}. The way is on your map.", desk.map.district(to)));
+                st.speak(m.first_name(), &format!("It starts in {}. The way is on your map.", desk.map.district(to)));
                 desk.sent = None;
                 desk.tracked = Some(id);
             }

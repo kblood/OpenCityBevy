@@ -4,15 +4,32 @@
   "giver": "Iona Vale",
   "giver_seed": 4101,
   "about": "A man owes me for two jobs and paid with a photo of his coupe. I would rather have the coupe.",
+  "call": [
+    "Iona: My name is Iona Vale. Odo says you drive and don't talk.",
+    "Remy: Yes.",
+    "Iona: Good. You're hired. I'm outside Alder Apartments, in the grey coat.",
+    "Iona: Don't run. It creases the plan."
+  ],
   "pays": 680,
+  "after": ["light-fingers"],
   "start": [310.248, 149.791],
   "people": {
+    "iona": { "name": "Iona", "seed": 4101, "at": [310.6, 147.0], "yaw": 0.0, "does": "waits" },
     "guard": { "name": "the guard", "seed": 4102, "at": [456.9, 24.5], "yaw": -1.57, "does": "guards" }
   },
   "cars": {
     "vireo": { "name": "the coupe", "model": "vireo_coupe", "paint": "#2f63b5", "at": [452.983, 20.0], "yaw": 3.1416, "locked": true }
   },
   "goals": [
+    { "goal": "talk", "with": ["iona"], "radius": 8.0, "text": "Talk to Iona.",
+      "lines": [
+        "Iona: A client paid me with a photograph of his car.",
+        "Remy: Is it a good photograph?",
+        "Iona: Excellent. I've decided to collect the rest of it.",
+        "Iona: Item one: the coupe. Item two: my patience, half an hour.",
+        "Remy: You charge for patience?",
+        "Iona: It's my most expensive product."
+      ] },
     { "goal": "go", "to": [455.483, 20.0], "text": "Reach the street where the Vireo is parked.",
       "says": ["Iona: The blue coupe belongs to a man who invoices twice."] },
     { "goal": "eliminate", "who": ["guard"], "text": "Take down the guard watching the Vireo." },
@@ -21,6 +38,17 @@
       "text": "Take the coupe through the west intersection." },
     { "goal": "deliver", "to": [0.0, 505.7], "car": "vireo", "shape": ["vireo", 0.65],
       "text": "Stop the coupe at Iona's collection point.",
-      "says": ["Iona: Every new dent comes out of the invoice."] }
-  ]
+      "says": ["Iona: Every new dent comes out of the invoice."] },
+    { "goal": "talk", "text": "Look in the glove box.",
+      "lines": [
+        "Remy: Iona, there's a diary in the glove box. It says B. Loom.",
+        "Iona: Of course it does. He banks where he works. Is that a problem?",
+        "Remy: He gave my family's diner a letter.",
+        "Iona: Then read me tomorrow.",
+        "Remy: \"Twelve o'clock, the usual, tell nobody.\"",
+        "Iona: People who write that down deserve us."
+      ] }
+  ],
+  "thanks": "Paid in full: $n. I have deducted nothing. Don't get used to it.",
+  "news": { "chrome-hours": "Missing: one blue Vireo. The owner parks across two bays, so nobody saw." }
 }
