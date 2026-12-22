@@ -1,5 +1,5 @@
 //! The city as a picture from above, one dot a metre with smaller copies, for the small map and the full-screen map.
-//! x to the right is east, down is +z (south).
+//! x to the right is east, down is +z (south). What lies round the city comes as a [`Chart`].
 
 use crate::canvas::{Area, Canvas, Ink};
 use glam::Vec2;
@@ -9,26 +9,116 @@ use std::{fs, path::Path};
 
 /// What a dot shows. In the smaller copies the highest wins, so roads never break up.
 const OUTSIDE: u8 = 0;
-const LAND: u8 = 1;
-const BLOCK: u8 = 2;
-const HOUSE: u8 = 3;
+const WATER: u8 = 1;
+const COUNTRY: u8 = 2;
+const SAND: u8 = 3;
+const LAND: u8 = 4;
+const YARD: u8 = 5;
+const BLOCK: u8 = 6;
+const PAVED: u8 = 7;
+const HOUSE: u8 = 8;
 /// The first of four road kinds, small to large.
-const ROAD: u8 = 4;
+const ROAD: u8 = 9;
+const LINE: u8 = 13;
+const PAD: u8 = 14;
 
-const COLOURS: [Ink; 8] = [
+const COLOURS: [Ink; 15] = [
     [16, 22, 32, 255],
+    [24, 58, 92, 255],
+    [36, 52, 42, 255],
+    [122, 112, 82, 255],
     [32, 42, 48, 255],
+    [50, 68, 52, 255],
     [44, 57, 64, 255],
+    [66, 72, 74, 255],
     [72, 82, 98, 255],
     [104, 122, 130, 255],
     [116, 134, 142, 255],
     [126, 146, 154, 255],
     [150, 170, 178, 255],
+    [214, 220, 214, 255],
+    [128, 206, 178, 255],
 ];
 /// Road classes of the export: arterial, downtown, collector, local, alley.
 const CLASSES: [u8; 5] = [ROAD + 3, ROAD + 2, ROAD + 1, ROAD + 1, ROAD];
 
 const LEVELS: usize = 5;
+/// Metres round what is drawn. It is one dot in the smallest copy; the outermost dots go on for ever.
+const MARGIN: usize = 1 << (LEVELS - 1);
+
+/// What can lie round the city, or in it where its export knows nothing of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ground {
+    /// Open land. It lies under the city, everything else on top of it. Rectangles of this and of `Water` do not make the map larger.
+    Country,
+    Water,
+    Sand,
+    /// Kept grass, such as an airfield's.
+    Yard,
+    Paved,
+    House,
+    Road,
+    Runway,
+    /// Paint on a runway.
+    Line,
+    /// Where helicopters land.
+    Pad,
+}
+impl Ground {
+    fn kind(self) -> u8 {
+        match self {
+            Ground::Country => COUNTRY,
+            Ground::Water => WATER,
+            Ground::Sand => SAND,
+            Ground::Yard => YARD,
+            Ground::Paved => PAVED,
+            Ground::House => HOUSE,
+            Ground::Road => ROAD + 1,
+            Ground::Runway => ROAD + 2,
+            Ground::Line => LINE,
+            Ground::Pad => PAD,
+        }
+    }
+}
+
+/// A level rectangle, or the oval in it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Patch {
+    pub ground: Ground,
+    pub low: Vec2,
+    pub high: Vec2,
+    pub oval: bool,
+}
+impl Patch {
+    pub fn new(ground: Ground, a: Vec2, b: Vec2) -> Patch {
+        Patch { ground, low: a.min(b), high: a.max(b), oval: false }
+    }
+    pub fn oval(ground: Ground, middle: Vec2, radii: Vec2) -> Patch {
+        Patch { oval: true, ..Patch::new(ground, middle - radii, middle + radii) }
+    }
+    fn endless(&self) -> bool {
+        !self.oval && matches!(self.ground, Ground::Country | Ground::Water)
+    }
+}
+
+/// Something thin, such as a wall or paint. It is drawn at least one dot wide at every scale; as a patch it would come and go.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stroke {
+    pub ground: Ground,
+    pub from: Vec2,
+    pub to: Vec2,
+    pub width: f32,
+}
+
+/// What the maps show beside the city: later patches lie on earlier ones, strokes on all of them, and places have names on the big
+/// map.
+#[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
+pub struct Chart {
+    pub patches: Vec<Patch>,
+    pub strokes: Vec<Stroke>,
+    pub names: Vec<(&'static str, Vec2)>,
+}
 
 #[derive(Clone, Debug)]
 struct Level {
@@ -71,26 +161,46 @@ impl District {
 
 #[derive(Clone, Debug, Default)]
 pub struct CityMap {
-    /// The world point of the first dot, and the size in metres.
+    /// The corner and the size of what is drawn in detail, in metres.
     pub from: Vec2,
     pub size: Vec2,
+    /// How far one can look on the big map: least and greatest corner.
+    pub reach: (Vec2, Vec2),
     levels: Vec<Level>,
+    strokes: Vec<Stroke>,
     pub districts: Vec<District>,
+    pub names: Vec<(&'static str, Vec2)>,
 }
 
 struct Brush<'a> {
     level: &'a mut Level,
     from: Vec2,
 }
+/// The dot nearest to an edge.
+fn side(v: f32, max: usize) -> usize {
+    (v.round().max(0.0) as usize).min(max)
+}
 impl Brush<'_> {
+    /// Adds to the city: the highest kind stays.
     fn rect(&mut self, x0: f32, z0: f32, x1: f32, z1: f32, kind: u8) {
-        let side = |v: f32, max: usize| (v.round().max(0.0) as usize).min(max);
         let (w, h) = (self.level.width, self.level.height);
         let (left, right) = (side(x0 - self.from.x, w), side(x1 - self.from.x, w));
         for y in side(z0 - self.from.y, h)..side(z1 - self.from.y, h) {
             for d in &mut self.level.dots[y * w + left..y * w + right.max(left)] {
                 *d = (*d).max(kind);
             }
+        }
+    }
+
+    /// Covers what is there.
+    fn patch(&mut self, p: &Patch) {
+        let (w, h) = (self.level.width, self.level.height);
+        let (middle, half) = ((p.low + p.high) / 2.0 - self.from, (p.high - p.low) / 2.0);
+        for y in side(middle.y - half.y, h)..side(middle.y + half.y, h) {
+            let off = if p.oval { ((y as f32 + 0.5 - middle.y) / half.y).powi(2) } else { 0.0 };
+            let wide = half.x * (1.0 - off).max(0.0).sqrt();
+            let (left, right) = (side(middle.x - wide, w), side(middle.x + wide, w));
+            self.level.dots[y * w + left..y * w + right.max(left)].fill(p.ground.kind());
         }
     }
 }
@@ -109,20 +219,27 @@ impl CityMap {
         }
     }
 
-    pub fn of(city: &City) -> CityMap {
+    pub fn of(city: &City, chart: &Chart) -> CityMap {
         let mut from = Vec2::splat(f32::MAX);
         let mut to = Vec2::splat(f32::MIN);
         for t in &city.tiles {
             from = from.min(Vec2::new(t.bounds.min_x, t.bounds.min_z));
             to = to.max(Vec2::new(t.bounds.max_x, t.bounds.max_z));
         }
-        if city.tiles.is_empty() {
+        for p in chart.patches.iter().filter(|p| !p.endless()) {
+            (from, to) = (from.min(p.low), to.max(p.high));
+        }
+        if from.x > to.x {
             (from, to) = (Vec2::ZERO, Vec2::ONE);
         }
+        let reach = chart.patches.iter().fold((from, to), |(low, high), p| (low.min(p.low), high.max(p.high)));
         let size = to - from;
-        let (width, height) = (size.x.ceil().max(1.0) as usize, size.y.ceil().max(1.0) as usize);
+        let across = |v: f32| (v.ceil().max(1.0) as usize).next_multiple_of(MARGIN) + 2 * MARGIN;
+        let (width, height) = (across(size.x), across(size.y));
         let mut first = Level { width, height, dots: vec![OUTSIDE; width * height] };
-        let mut brush = Brush { level: &mut first, from };
+        let mut brush = Brush { level: &mut first, from: from - MARGIN as f32 };
+        let (under, over): (Vec<&Patch>, Vec<&Patch>) = chart.patches.iter().partition(|p| p.ground == Ground::Country);
+        under.into_iter().for_each(|p| brush.patch(p));
         for t in &city.tiles {
             brush.rect(t.bounds.min_x, t.bounds.min_z, t.bounds.max_x, t.bounds.max_z, LAND);
             for s in t.slabs.iter().filter(|s| s.kind != oc_city::export::SLAB_MEDIAN) {
@@ -143,6 +260,7 @@ impl CityMap {
                 brush.rect(r.x0, r.z0, r.x1, r.z1, CLASSES[(r.kind as usize).min(4)]);
             }
         }
+        over.into_iter().for_each(|p| brush.patch(p));
         let mut levels = vec![first];
         for _ in 1..LEVELS {
             let up = &levels[levels.len() - 1];
@@ -156,7 +274,7 @@ impl CityMap {
             }
             levels.push(Level { width: w, height: h, dots });
         }
-        CityMap { from, size, levels, districts: Vec::new() }
+        CityMap { from, size, reach, levels, strokes: chart.strokes.clone(), districts: Vec::new(), names: chart.names.clone() }
     }
 
     pub fn district(&self, at: Vec2) -> Option<&District> {
@@ -174,18 +292,30 @@ impl CityMap {
         let level = &self.levels[n];
         let step = 1.0 / (1 << n) as f32;
         let across = view.right() / view.scale * step;
+        let first = self.from - MARGIN as f32;
+        let last = (level.width as i32 - 1, level.height as i32 - 1);
         let area = c.touch(area);
         for y in area.y..area.y + area.h {
-            let mut p = (view.world((area.x as f32 + 0.5, y as f32 + 0.5)) - self.from) * step;
+            let mut p = (view.world((area.x as f32 + 0.5, y as f32 + 0.5)) - first) * step;
             let row = (y as usize * c.width + area.x as usize) * 4;
             for (x, dot) in (area.x..).zip(c.dots[row..row + area.w as usize * 4].chunks_exact_mut(4)) {
                 if keep(x, y) {
-                    // West or north of the map the index turns into a huge number and falls outside.
-                    let (i, j) = (p.x.floor() as i32 as usize, p.y.floor() as i32 as usize);
-                    let kind = if i < level.width && j < level.height { level.dots[j * level.width + i] } else { OUTSIDE };
-                    dot.copy_from_slice(&COLOURS[kind as usize]);
+                    // Past the edge the outermost dots go on: open land, and the sea.
+                    let (i, j) = ((p.x.floor() as i32).clamp(0, last.0) as usize, (p.y.floor() as i32).clamp(0, last.1) as usize);
+                    dot.copy_from_slice(&COLOURS[level.dots[j * level.width + i] as usize]);
                 }
                 p += across;
+            }
+        }
+        for s in &self.strokes {
+            // Dots are counted by their corner, not by their middle.
+            let [a, b] = [s.from, s.to].map(|p| Vec2::from(view.dot(p)) - 0.5);
+            let thick = (s.width * view.scale).round().max(1.0);
+            let (low, high) = (a.min(b) - thick, a.max(b) + thick);
+            let (x, y) = (area.x as f32, area.y as f32);
+            if high.x > x && high.y > y && low.x < x + area.w as f32 && low.y < y + area.h as f32 {
+                let ink = COLOURS[s.ground.kind() as usize];
+                c.line(a.into(), b.into(), thick as i32, ink, |x, y| area.holds(x, y) && keep(x, y));
             }
         }
     }

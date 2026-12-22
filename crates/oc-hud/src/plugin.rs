@@ -58,6 +58,7 @@ impl Plugin for HudPlugin {
             .init_resource::<Flight>()
             .init_resource::<OnPad>()
             .init_resource::<Swims>()
+            .init_resource::<Chart>()
             .init_resource::<Hud>()
             .add_message::<NewGame>()
             .add_message::<LoadSlot>()
@@ -528,11 +529,11 @@ fn menu_sheet(menu: &Menu, wallet: Option<&Wallet>) -> Sheet {
 
 // ---- facts --------------------------------------------------------------------------------------------------------------
 
-fn load_city(town: Res<Town>, mut hud: ResMut<Hud>) {
-    if !town.is_changed() {
+fn load_city(town: Res<Town>, chart: Res<Chart>, mut hud: ResMut<Hud>) {
+    if !town.is_changed() && !chart.is_changed() {
         return;
     }
-    hud.city = CityMap::of(&town.city);
+    hud.city = CityMap::of(&town.city, &chart);
     hud.city.read_districts(&town.folder);
     hud.roads = Roads::read(&town.folder).unwrap_or_else(|e| {
         warn!("no route lines: {e}");

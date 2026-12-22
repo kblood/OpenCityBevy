@@ -40,7 +40,7 @@ fn seed(shop: usize, count: u32) -> u32 {
 pub(super) fn staff(
     mut commands: Commands,
     mut staff: ResMut<Staff>,
-    (clock, town): (Res<Clock>, Res<Town>),
+    (clock, town, end): (Res<Clock>, Res<Town>, Res<wants::StoryEnd>),
     player: Query<&Body, With<Player>>,
     owners: Query<(&Owner, Has<Dead>)>,
     mut make: MessageWriter<MakePerson>,
@@ -48,7 +48,7 @@ pub(super) fn staff(
     let Ok(me) = player.single() else { return };
     for (i, (shop, post)) in SHOPS.iter().zip(&mut staff.posts).enumerate() {
         let d = shop.counter.distance(flat(me.at));
-        let open = shop.open(clock.hour);
+        let open = shop.open(clock.hour) && end.0.shuts(shop.kind).is_none();
         if let Some(keeper) = post.keeper {
             match owners.get(keeper) {
                 // Just asked for, core has not made them yet; or gone without us.
@@ -73,12 +73,12 @@ pub(super) fn staff(
             }
             continue;
         }
-        post.stickup.wait(clock.dt);
+        post.stickup.wait(clock.dt, shop.kind.till());
         if let Some(since) = post.dead_since {
             if clock.seconds - since < MOURNING || d < COMES {
                 continue;
             }
-            *post = Post { count: post.count + 1, ..default() };
+            *post = Post { count: post.count + 1, stickup: post.stickup.again(), ..default() };
         }
         if open && d < COMES {
             let entity = commands.spawn_empty().id();
@@ -91,7 +91,7 @@ pub(super) fn staff(
 
 pub(super) fn stickups(
     mut staff: ResMut<Staff>,
-    (clock, town, view, held): (Res<Clock>, Res<Town>, Res<View>, Res<Held>),
+    (clock, town, view, held, end): (Res<Clock>, Res<Town>, Res<View>, Res<Held>, Res<wants::StoryEnd>),
     (pressed, mut prompt, mut wallet): (Res<Pressed>, ResMut<Prompt>, ResMut<Wallet>),
     player: Query<Hero, With<Player>>,
     mut keepers: Query<(&Body, &mut Act, &mut Walk, Has<Dead>), Without<Player>>,
@@ -170,7 +170,7 @@ pub(super) fn stickups(
         let to_player = crate::places::facing(flat(keeper_body.at), flat(body.at));
         let rise = ((eyes.y - 0.3 - chest.y) / eyes.distance(chest).max(0.5)).asin();
         let scared = post.scared_until > clock.seconds;
-        let near = distance < 5.0;
+        let near = distance < 5.0 && !end.0.snubs(shop.kind);
         let pose = match post.stickup.state {
             State::Robbed => Act::HandsUp,
             State::Fights => Act::Aim(rise),

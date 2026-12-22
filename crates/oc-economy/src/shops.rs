@@ -21,6 +21,8 @@ pub enum Kind {
     Electronics,
     Dealer,
     TowLot,
+    /// Boats and aircraft.
+    Broker,
 }
 
 /// What a robber finds.
@@ -29,8 +31,10 @@ pub struct Till {
     /// Seconds until the bag is full.
     pub fill: f32,
     pub payout: (f32, f32),
-    /// Seconds until there is money again.
+    /// Seconds until the keeper has got over it.
     pub cooldown: f32,
+    /// Seconds until the till is as full again as it was; it fills evenly.
+    pub refill: f32,
 }
 
 impl Kind {
@@ -48,16 +52,17 @@ impl Kind {
             Kind::Pawn | Kind::Barber | Kind::Dealer => (9.0, 19.0),
             Kind::Clothes | Kind::Electronics => (10.0, 20.0),
             Kind::Bank => (9.0, 17.0),
+            Kind::Broker => (8.0, 20.0),
         }
     }
     pub fn till(self) -> Till {
-        let (fill, payout, cooldown) = match self {
-            Kind::Bank => (8.0, (180.0, 700.0), 140.0),
-            Kind::Guns => (5.0, (220.0, 600.0), 180.0),
-            Kind::Burgers | Kind::Diner | Kind::Pizza => (5.0, (90.0, 320.0), 65.0),
-            _ => (5.0, (55.0, 240.0), 65.0),
+        let (fill, payout, cooldown, refill) = match self {
+            Kind::Bank => (8.0, (180.0, 700.0), 140.0, 3000.0),
+            Kind::Guns => (5.0, (220.0, 600.0), 180.0, 2400.0),
+            Kind::Burgers | Kind::Diner | Kind::Pizza => (5.0, (90.0, 320.0), 65.0, 1500.0),
+            _ => (5.0, (55.0, 240.0), 65.0, 1500.0),
         };
-        Till { fill, payout, cooldown }
+        Till { fill, payout, cooldown, refill }
     }
 }
 
@@ -100,9 +105,9 @@ const fn shop(id: &'static str, name: &'static str, kind: Kind, counter: [f32; 2
 /// How near the counter one must stand.
 pub const REACH: f32 = 1.8;
 
-/// Counters from the city export's anchors (seed 1704). The dealer's booth and the tow hut are ours: see `buildings`.
+/// Counters from the city export's anchors (seed 1704). The dealer's and the broker's booths and the tow hut are ours: see `buildings`.
 #[rustfmt::skip]
-pub const SHOPS: [Shop; 17] = [
+pub const SHOPS: [Shop; 18] = [
     shop("market", "Wren Corner Market", Kind::Market, [72.97, 103.341], [72.97, 105.1]),
     shop("armory", "Latch & Lead", Kind::Guns, [102.97, 104.221], [102.97, 106.1]),
     shop("outfitter", "Thread & Tack", Kind::Clothes, [60.92, 104.341], [62.2, 105.6]),
@@ -120,4 +125,5 @@ pub const SHOPS: [Shop; 17] = [
     shop("pharmacy-1", "Lantern Pharmacy", Kind::Pharmacy, [-214.511, -543.505], [-214.511, -540.4]),
     shop("dealer", "Wren Flat Motors", Kind::Dealer, [201.7, 268.5], [199.0, 268.5]),
     shop("tow-lot", "City Tow Lot", Kind::TowLot, [258.5, 143.8], [258.5, 146.2]),
+    shop("broker", "Fair Winds Brokerage", Kind::Broker, [586.9, 62.0], [584.2, 62.0]),
 ];

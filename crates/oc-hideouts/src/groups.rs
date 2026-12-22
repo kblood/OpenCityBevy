@@ -5,6 +5,8 @@
 pub struct Group {
     pub id: &'static str,
     pub name: &'static str,
+    /// Whether the name stands for many: the Stewards are, the Tide is.
+    pub many: bool,
     pub top: u32,
     pub legs: u32,
     pub hat: Option<u32>,
@@ -40,6 +42,7 @@ pub static GROUPS: [Group; 3] = [
     Group {
         id: "courtesy",
         name: "The Courtesy",
+        many: false,
         top: 0xc9b78f,
         legs: 0x5b4c3c,
         hat: None,
@@ -63,6 +66,7 @@ pub static GROUPS: [Group; 3] = [
     Group {
         id: "tide",
         name: "The Tide",
+        many: false,
         top: 0x2c3e5a,
         legs: 0x30343a,
         hat: Some(0x1f2a3c),
@@ -86,6 +90,7 @@ pub static GROUPS: [Group; 3] = [
     Group {
         id: "stewards",
         name: "The Civic Stewards",
+        many: true,
         top: 0xe8e8e2,
         legs: 0x2f4a38,
         hat: Some(0x4f8a57),
@@ -111,6 +116,11 @@ pub static GROUPS: [Group; 3] = [
 impl Group {
     pub fn index(&self) -> usize {
         GROUPS.iter().position(|g| g.id == self.id).unwrap_or(0)
+    }
+
+    /// What the player reads on finding a place of theirs.
+    pub fn found_at(&self, place: &str) -> String {
+        format!("{place}: {} {} here", self.name, if self.many { "are" } else { "is" }).to_uppercase()
     }
 }
 /// One of a list, by any number.

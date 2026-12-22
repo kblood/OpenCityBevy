@@ -1,0 +1,73 @@
+# Turning rotors, and both maps outside the city. OpenCityBevy --play tests/play/rotor-map.txt --draw --out <folder>
+title off
+guard
+hour 14
+weather clear
+
+# ---- the helicopter at the bay: standing, starting, turning
+air kestrel_heli 560 30 -60 90 0
+wait 2
+turn 90 0.15
+wait 1
+shot 01-in-flight
+turn 90 -0.35
+wait 1
+shot 02-against-the-sky
+air off
+place 577 -52 135
+turn 135 0.10
+wait 1
+walk 584.5 -58.3
+tap f
+wait 0.8
+shot 03-rotor-starting
+wait 0.7
+shot 04-rotor-faster
+wait 0.7
+shot 05-rotor-nearly
+wait 4
+shot 05-rotor-full
+state
+out
+air off
+
+# ---- the maps
+air osprey_heli -850 45 60 180 0
+wait 2
+turn 180 0.25
+wait 1
+shot 06-map-airfield
+tap m
+wait 1
+shot 07-big-map-airfield
+tap m
+air kestrel_heli 640 40 60 90 0
+wait 2
+shot 08-map-bay
+tap m
+wait 1
+shot 09-big-map-bay
+tap m
+air plover_plane -780 60 0 270 32
+wait 1.5
+shot 10-plane-over-the-field
+air off
+place 60 601 90
+wait 2
+shot 11-map-depot
+tap m
+wait 1
+shot 12-big-map-depot
+tap m
+
+# ---- the police and the army
+place -790 10 90
+stars 5
+wait 5
+roam 150 army_heli
+gaze army_heli 3
+shot 13-army-heli
+near army_heli 30
+gaze army_heli 2
+shot 14-army-heli-near
+state

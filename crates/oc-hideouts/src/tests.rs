@@ -600,3 +600,9 @@ fn a_group_that_was_robbed_and_saw_who_did_it_sends_somebody() {
     let after: usize = (0..4).map(|k| hunts(Visit { dead: k, ..seen })).sum();
     assert!((1..=8).contains(&after), "{after}");
 }
+
+#[test]
+fn every_group_is_or_are_here() {
+    let read = GROUPS.each_ref().map(|g| g.found_at("Net Shed"));
+    assert_eq!(read, ["NET SHED: THE COURTESY IS HERE", "NET SHED: THE TIDE IS HERE", "NET SHED: THE CIVIC STEWARDS ARE HERE"]);
+}
