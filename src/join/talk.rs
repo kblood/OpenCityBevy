@@ -222,6 +222,11 @@ pub fn shots(mut shot: MessageReader<combat::ShotCar>, mut hit: MessageWriter<ve
     }
 }
 
+/// No traffic comes through a race.
+pub fn race_street(race: Res<missions::RaceStreet>, mut closed: ResMut<traffic::ClosedStreet>) {
+    closed.set_if_neq(traffic::ClosedStreet(race.0));
+}
+
 pub fn spikes(mut spiked: MessageReader<police::Spiked>, mut cars: Query<&mut Damage>) {
     for s in spiked.read() {
         if let Ok(mut d) = cars.get_mut(s.car) {
@@ -243,7 +248,7 @@ pub fn fires(
 ) {
     for i in lit.read() {
         if let Ok(mut d) = cars.get_mut(i.car) {
-            d.ignite();
+            d.ignite_for(i.seconds);
             water.remove(&i.car);
         }
     }

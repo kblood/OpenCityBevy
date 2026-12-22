@@ -65,6 +65,8 @@ pub struct Damage {
     /// Seconds of leaking fuel, and of fire.
     leak: Option<f32>,
     fire: f32,
+    /// The fire lasts this long before the blast.
+    fuse: f32,
     /// For [`dent::dent`], together with the car's mesh.
     pub dents: Vec<Dent>,
     /// Broken: front, rear, left and right.
@@ -85,6 +87,7 @@ impl Default for Damage {
             stage: Stage::Clean,
             leak: None,
             fire: 0.0,
+            fuse: FUSE,
             dents: Vec::new(),
             glass: [false; 4],
             lamps: [false; 4],
@@ -214,6 +217,14 @@ impl Damage {
             self.engine = self.engine.max(FIRE_AT);
             self.stage = Stage::Fire;
         }
+    }
+
+    /// A fire that takes its time, `seconds` until the blast. One that burns already goes on as it was.
+    pub fn ignite_for(&mut self, seconds: f32) {
+        if self.stage < Stage::Fire {
+            self.fuse = seconds.max(FUSE);
+        }
+        self.ignite();
     }
 
     /// Ran into something, or was run into: `way` points into the body, `speed` is the change of its own speed.
@@ -371,8 +382,8 @@ impl Damage {
                 news.push(News::Fire);
             }
             self.fire += dt;
-            self.health = (self.health - BURNS * dt).max(0.0);
-            if self.fire >= FUSE {
+            self.health = (self.health - BURNS * FUSE / self.fuse * dt).max(0.0);
+            if self.fire >= self.fuse {
                 self.wreck(facts);
                 news.push(News::Exploded);
             }
@@ -416,7 +427,7 @@ impl Damage {
     pub fn soot(&self) -> f32 {
         match self.stage {
             Stage::Wreck => 1.0,
-            Stage::Fire => 0.3 * (self.fire / FUSE).min(1.0),
+            Stage::Fire => 0.3 * (self.fire / self.fuse).min(1.0),
             _ => 0.0,
         }
     }
@@ -523,6 +534,24 @@ mod tests {
         assert!(d.glass[0] && d.dead() && d.handling(car, 28).power == 0.0);
         d.repair();
         assert!(d.shape() == 1.0 && d.dents.is_empty() && d.handling(car, 3) == Handling::default());
+    }
+
+    #[test]
+    fn a_slow_fire_leaves_time_to_put_it_out() {
+        let car = facts::of("mote_hatch");
+        let burn = |mut d: Damage| {
+            let mut t = 0.0;
+            while !d.step(car, 0.0, 0.1).contains(&News::Exploded) {
+                assert!(d.shape() > 0.0 && d.on_fire());
+                t += 0.1;
+            }
+            t
+        };
+        let (mut quick, mut slow) = (Damage::default(), Damage::default());
+        quick.ignite();
+        slow.ignite_for(28.0);
+        let (quick, slow) = (burn(quick), burn(slow));
+        assert!((quick - FUSE).abs() < 0.3 && (slow - 28.0).abs() < 0.3, "{quick} {slow}");
     }
 
     #[test]

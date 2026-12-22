@@ -23,6 +23,8 @@ pub const HOLD: f32 = 25.0 / 3.6;
 /// How near the driver's door must be, and how much further when the car may still roll.
 const REACH: f32 = 2.45;
 const ROLLING: f32 = 1.0;
+/// Farther from the door than this nobody gets in, also when they touch the car, such as at the back of a truck.
+const AT_HAND: f32 = REACH + ROLLING + 1.5;
 const CHASE_REACH: f32 = 6.0;
 const CHASE_LOST: f32 = 12.0;
 const CHASE_SECONDS: f32 = 6.0;
@@ -229,12 +231,13 @@ pub(crate) fn answer_get_in(
         let far = |side: f32| p.distance(door(car, model, g.seat, side));
         // The driver's seat can be reached from the pavement side too, over the other seat.
         let side = if far(-own) + 0.8 < far(own) { -own } else { own };
-        let reach = if player { REACH + ROLLING + 1.5 } else { 9.0 };
+        let reach = if player { AT_HAND } else { 9.0 };
         if speed > TAP || far(side) > reach || (body.at.y - car.position.y).abs() > 1.6 {
             continue;
         }
-        let guided = *motion == Motion::Guided || owner.0 != CORE;
-        let unseen = g.seat == 0 && inside.is_none() && guided && matches!(vehicle.keeper, Keeper::Civilian | Keeper::Police);
+        // Only a car that its owner moves can have a driver without a body. A parked one is empty, and so is a police car whose
+        // crew got out.
+        let unseen = g.seat == 0 && inside.is_none() && *motion == Motion::Guided && vehicle.keeper == Keeper::Civilian;
         let seed = inside.and_then(|e| seeds.get(e).ok()).map_or(g.car.index_u32() ^ vehicle.paint, |p| p.seed);
         let driver = unseen || inside.is_some_and(|e| !dead.contains(e));
         if player || g.force {
@@ -361,9 +364,8 @@ pub(crate) fn step_entering(
                     e.pulled = Some(out);
                 } else if e.unseen {
                     let out = commands.spawn_empty().id();
-                    let role = if vehicle.keeper == Keeper::Police { Role::Officer } else { Role::Civilian };
-                    let owner = if role == Role::Officer { "police" } else { "people" };
-                    make.write(MakePerson { entity: out, owner, role, seed: e.car.index_u32() ^ vehicle.paint, at: feet, yaw });
+                    let seed = e.car.index_u32() ^ vehicle.paint;
+                    make.write(MakePerson { entity: out, owner: "people", role: Role::Civilian, seed, at: feet, yaw });
                     e.pulled = Some(out);
                 }
                 e.unseen = false;
@@ -615,7 +617,7 @@ pub(crate) fn player_at_door(
             let d = to.length();
             let touching = gap(car, model, feet) < 1.5 && speed <= TAP;
             let score = d + 0.35 * (1.0 - to.normalize_or_zero().dot(ahead));
-            if d > reach && !touching || best.is_some_and(|b| b.0 <= score) {
+            if d > if touching { AT_HAND } else { reach } || best.is_some_and(|b| b.0 <= score) {
                 continue;
             }
             let start = body.at + Vec3::Y * 1.0;

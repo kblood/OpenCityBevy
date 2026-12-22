@@ -135,6 +135,12 @@ pub struct CallWalk {
     pub along: Axis,
 }
 
+/// A street that is closed to traffic now, from one end to the other, such as for a race. Whoever closes it writes it, and `None`
+/// when it is over. Cars that are in it drive out; no others turn into it.
+#[cfg(feature = "game")]
+#[derive(bevy::prelude::Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct ClosedStreet(pub Option<(Vec2, Vec2)>);
+
 /// Owner names in `Release`. A driver who runs from the car goes to **people** (`oc-people` should use this name and take
 /// the person over, fleeing); a car released to `TRAFFIC` drives on in the lanes.
 pub const TRAFFIC: &str = "traffic";
