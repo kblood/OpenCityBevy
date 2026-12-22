@@ -1,0 +1,36 @@
+# Wanted out on the bay: the police boat at two stars and what it does with a swimmer, then everything at five.
+#   node scripts/smoke.mjs --play scripts/play/bay.txt --out test-results/bay
+wait 2
+tap backspace 3
+hour 14
+weather clear
+place 800 60 270
+wait 3
+state
+shot 1-out-there
+stars 2
+roam 60 harbour_patrol
+gaze harbour_patrol 1
+shot 2-boat-comes
+wait 5
+gaze harbour_patrol 1
+shot 3-beside
+# Lifted aboard before it gets dark.
+until car 20
+wait 0.4
+shot 4-taken
+until foot 15
+wait 8
+state
+guard
+place 250 256 0
+wait 2
+stars 5
+roam 120 roadblock
+near roadblock 24
+gaze roadblock 1.5
+shot 5-roadblock
+near roadblock 34
+gaze roadblock 1.5
+shot 6-roadblock-wide
+state
