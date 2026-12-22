@@ -35,26 +35,34 @@ shot horses-race-02-off-they-go w
 state
 
 # ---- two laps
-taxi -948 782 8 11
+# Straight from point to point, so four to a bend, or the horse ends at the inner rail. From 10 on nobody is waited for.
+taxi -958 781 6 10
 shot horses-race-03-first-bend w
-taxi -982 816 8 10
-taxi -948 850 8 11
-taxi -896 850 8 13
+taxi -979 798 6 10
+taxi -983 826 6 10
+taxi -966 847 6 10
+taxi -940 852 6 10
 shot horses-race-04-back-straight w
-taxi -844 850 8 13
-taxi -810 816 8 10
-taxi -844 782 8 11
-taxi -896 782 8 13
+taxi -846 852 6 10
+taxi -834 851 6 10
+taxi -813 834 6 10
+taxi -809 806 6 10
+taxi -826 785 6 10
+taxi -852 780 6 10
 shot horses-race-05-second-lap w
 state
-taxi -948 782 8 11
-taxi -982 816 8 10
-taxi -948 850 8 11
-taxi -896 850 8 13
-taxi -844 850 8 13
-taxi -810 816 8 10
-taxi -844 782 8 11
-taxi -906 782 5 13
+taxi -958 781 6 10
+taxi -979 798 6 10
+taxi -983 826 6 10
+taxi -966 847 6 10
+taxi -940 852 6 10
+taxi -846 852 6 10
+taxi -834 851 6 10
+taxi -813 834 6 10
+taxi -809 806 6 10
+taxi -826 785 6 10
+taxi -852 780 6 10
+taxi -906 780 5 10
 # Only who has crossed the line twice reads this.
 reads 6 for 2 laps
 shot horses-race-06-finish
