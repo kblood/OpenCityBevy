@@ -180,6 +180,16 @@ const JOB: &str = r##"{ "id": "job", "name": "The Job", "giver": "Ada Bell", "gi
                { "goal": "eliminate", "who": ["man"], "needs": ["friend"], "text": "Take the man down." },
                { "goal": "deliver", "to": [1.7, -60], "car": "van", "text": "Bring the van." } ] }"##;
 
+/// Somebody who comes along, something to look at, and a boat that lies elsewhere already.
+const TOUR: &str = r##"{ "id": "job", "name": "The Tour", "giver": "Ada Bell", "giver_seed": 1, "about": "See the sea.", "pays": 100,
+    "start": [-60, 7],
+    "people": { "bo": { "name": "Bo", "seed": 3, "at": [-60, 9], "does": "waits" } },
+    "cars": { "boat": { "name": "the boat", "model": "skerry_speedboat", "paint": "#ffffff", "at": [700, 0], "yaw": 1.57 } },
+    "goals": [ { "goal": "lead", "who": ["bo"], "to": [-60, 40], "radius": 3, "text": "Come along." },
+               { "goal": "look", "at": [-60, 60], "height": 2, "seconds": 1, "text": "Look." },
+               { "goal": "enter", "car": "boat", "text": "Aboard." },
+               { "goal": "collect", "car": "boat", "at": [[720, 0], [740, 0]], "radius": 5, "text": "Fish." } ] }"##;
+
 struct Game {
     app: App,
     hero: Entity,
@@ -505,6 +515,44 @@ fn a_quiet_job_in_a_hideout() {
     let log = game.res::<Log>();
     assert_eq!((log.paid.as_slice(), log.freed, log.news.len()), (&[127][..], 1, 1));
     assert_eq!(game.res::<SaveParts>().0[MISSIONS], serde_json::json!({ "job": 1, "job/mine": 1 }));
+}
+
+#[test]
+fn a_tour_with_company_a_view_and_a_borrowed_boat() {
+    let mut game = Game::with(TOUR);
+    let hero = game.hero;
+    let body = Body { at: Vec3::new(626.0, 0.0, 57.0), half: Vec3::new(1.0, 0.7, 3.0), ..default() };
+    let lies = Vehicle { model: "skerry_speedboat".into(), shape: 1.0, ..default() };
+    let boat = game.app.world_mut().spawn((body, lies, Pedals::default(), Owner("water"))).id();
+    game.put(hero, -60.0, 7.0);
+    game.wait(0.1);
+    game.press(&[Action::Interact]);
+    game.wait(0.3);
+    assert_eq!((game.extra("boat"), game.at(boat).x), (boat, 700.0), "the one that is there is brought");
+    let keeper = |g: &Game| g.app.world().get::<Vehicle>(boat).unwrap().keeper;
+    assert_eq!(keeper(&game), Keeper::Story);
+
+    game.put(hero, -60.0, 40.0);
+    game.wait(1.0);
+    assert_eq!(game.res::<Goal>().text, "Come along.", "Bo is still on the way");
+    assert!(game.until(20.0, |g| g.res::<Goal>().text == "Look."), "Bo stands at {}", game.at(game.extra("bo")));
+    game.wait(2.0);
+    assert_eq!(game.res::<Goal>().text, "Look.", "nobody looks there");
+    let eye = Vec3::new(-60.0, 2.0, 40.0);
+    game.app.insert_resource(View { eye, forward: Vec3::Z });
+    assert!(game.until(3.0, |g| g.res::<Goal>().text == "Aboard."));
+
+    game.send(GetIn { who: hero, car: boat, seat: 0, force: false });
+    game.wait(CLIMB as f32 + 0.6);
+    assert_eq!(game.res::<Goal>().text, "Fish.");
+    game.put(boat, 720.0, 0.0);
+    game.wait(0.3);
+    game.put(boat, 740.0, 0.0);
+    game.wait(0.5);
+    assert_eq!(game.res::<Log>().ended, [true], "{:?}", game.res::<Log>().told);
+    game.wait(3.0);
+    assert_eq!(keeper(&game), Keeper::Nobody, "given back");
+    assert!(game.app.world().get::<Vehicle>(boat).is_some());
 }
 
 #[test]

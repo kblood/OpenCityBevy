@@ -16,7 +16,7 @@
   "start": [240.0, 372.0],
   "people": {
     "iona": { "name": "Iona", "seed": 4101, "at": [243.0, 372.0], "yaw": -1.5708, "does": "waits" },
-    "cleaner": { "name": "the cleaner", "seed": 5110, "at": [186.0, 368.6], "yaw": 1.5708, "does": "waits", "from": 1 },
+    "cleaner": { "name": "the cleaner", "seed": 5110, "at": [186.0, 368.6], "yaw": 1.5708, "does": "watches", "from": 1 },
     "guard": { "name": "the guard", "seed": 5101, "at": [84.0, 137.4], "yaw": 1.5708, "does": "waits", "from": 4 }
   },
   "cars": {

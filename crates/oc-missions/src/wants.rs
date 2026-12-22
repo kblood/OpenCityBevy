@@ -57,6 +57,18 @@ pub struct RadioNews {
     pub text: String,
 }
 
+// ---- boats and aircraft --------------------------------------------------------------------------------------------------
+//
+// Nothing new to pass on: missions use the contract. What they expect of **water** and **air** for a boat or an aircraft in a file:
+//
+// * One of that model that lies or stands free somewhere is borrowed: its `Vehicle::keeper` becomes `Keeper::Story` and is set back
+//   afterwards. `Teleport` brings it to the mission's place. While the keeper is `Story` it must neither be taken away because the
+//   player is far off, nor be sent on a round, nor count as stolen when the player takes it.
+// * Only if there is none, `MakeCar` with a boat's or an aircraft's model is sent. Whoever owns the model answers; **core** must not
+//   make a car of it.
+// * A boat that somebody of the mission steers has `Pedals` written by this crate, as a car has.
+// * `GetIn` for seats 1 to 3 while the player is at the helm: somebody comes along.
+
 // ---- hideouts: mirrors of what `oc-hideouts` has in its `wants.rs`, as much of it as missions use -----------------------------
 //
 // **Core passes them on**, both ways. While [`Hideouts`] is empty nobody answers, and a mission brings its own guards.
