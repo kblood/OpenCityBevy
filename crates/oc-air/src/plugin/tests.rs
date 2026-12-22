@@ -22,7 +22,6 @@ struct Heard {
     crash: f32,
     crimes: Vec<CrimeKind>,
     solids: i32,
-    pulled: Vec<AirSolid>,
 }
 
 type Ears<'w, 's> = (
@@ -39,7 +38,6 @@ fn hear((mut i, mut h, mut c, mut k, mut s): Ears, mut heard: ResMut<Heard>) {
     heard.crimes.extend(k.read().map(|c| c.kind));
     for solid in s.read() {
         heard.solids += if solid.solid.is_some() { 1 } else { -1 };
-        heard.pulled.push(*solid);
     }
 }
 
@@ -47,7 +45,11 @@ fn hear((mut i, mut h, mut c, mut k, mut s): Ears, mut heard: ResMut<Heard>) {
 fn app(at: Vec3) -> (App, Entity) {
     let mut app = App::new();
     let city = City { tiles: Vec::new(), parking: Vec::new(), spawn: [0.0; 3], spawn_yaw: 0.0 };
-    let town = Town { city: Arc::new(city), solids: Arc::new(Solids::from_boxes(places::solids().collect())), folder: PathBuf::new() };
+    let mut boxes: Vec<Obb> = places::solids().collect();
+    // The houses under the pads on the roofs.
+    let roofs = places::PADS.iter().filter(|p| p.at.y > 1.0);
+    boxes.extend(roofs.map(|p| Obb::new(p.at - Vec3::Y * p.at.y / 2.0, Vec3::new(24.0, p.at.y, 24.0), 0.0, 0.0, Solidity::Solid)));
+    let town = Town { city: Arc::new(city), solids: Arc::new(Solids::from_boxes(boxes)), folder: PathBuf::new() };
     app.add_plugins(MinimalPlugins)
         .init_resource::<Clock>()
         .init_resource::<Weather>()
@@ -146,7 +148,7 @@ fn the_player_takes_the_bay_helicopter_up_and_down_again() {
     hold(&mut app, &[], Vec2::Y, 4.0);
     hold(&mut app, &[], Vec2::ZERO, 6.0);
     hold(&mut app, &[Action::Run], Vec2::ZERO, 25.0);
-    assert!(gauge(&app).height < 0.3 && heard(&app).harm == 0.0 && heard(&app).crash == 0.0, "{:?}", gauge(&app));
+    assert!(gauge(&app).height < 0.3 && heard(&app).harm == 0.0 && heard(&app).crash == 0.0, "{} {:?}", heard(&app).crash, gauge(&app));
     app.world_mut().write_message(GetOut { who: me, dive: false });
     run(&mut app, 3.0);
     assert!(app.world().get::<Seated>(me).is_none() && app.world().get::<Rider>(me).is_none());
@@ -212,7 +214,7 @@ fn the_sea_takes_a_helicopter_but_not_the_seaplane() {
 
 #[test]
 fn a_visitor_that_rests_can_be_taken() {
-    let (mut app, me) = app(Vec3::new(-815.0, 0.0, 0.0));
+    let (mut app, me) = app(Vec3::new(-800.0, 0.0, 0.0));
     let hangar = app.world().resource::<Hangar>().clone();
     let (model, paint, way) = crate::traffic::visitor(0);
     let kind = IDS.iter().position(|i| *i == model).unwrap();

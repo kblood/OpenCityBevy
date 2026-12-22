@@ -49,6 +49,8 @@ const STALL_ANGLE: f32 = 0.26;
 const NO_LIFT: f32 = -0.06;
 /// The rotor's greatest pull at full turns, in weights.
 const ROTOR_PULL: f32 = 1.55;
+/// How hard the wind pushes the side of a helicopter, 1/s.
+const SIDE_WIND: f32 = 0.12;
 /// How far the legs give under the weight, metres.
 const GIVE: f32 = 0.06;
 
@@ -109,9 +111,11 @@ impl Spec {
         let r = v / self.top_speed;
         GRAVITY * LEAN.x.tan() * (0.35 * r + 0.65 * r * r)
     }
-    /// How far the stick must be forward to keep a speed.
-    pub fn trim(&self, v: f32) -> f32 {
-        (self.heli_drag(v.abs()) / GRAVITY).atan() * v.signum() / LEAN.x
+    /// The sticks, forward and to the left, that keep a helicopter moving through the air like this. `air` is along its nose and to
+    /// its left.
+    pub fn hold(&self, air: Vec2) -> Vec2 {
+        let drag = air * (self.heli_drag(air.length()) / air.length().max(0.01)) + Vec2::Y * air.y * SIDE_WIND;
+        Vec2::new((drag.x / GRAVITY).atan() / LEAN.x, (drag.y / GRAVITY).atan() / LEAN.y)
     }
     /// The push of a plane's propeller at rest, m/s²: enough for its climb.
     pub fn thrust(&self) -> f32 {
@@ -207,8 +211,10 @@ impl Craft {
         let air = self.velocity - wind;
         let (mut push, want, grip) =
             if spec.is_heli() { self.rotor_forces(spec, air, height, dt) } else { self.wing_forces(spec, air, height, dt) };
-        push += land.push_back(self.at) - Vec3::Y * GRAVITY;
+        push += land.push_back(self.at, self.speed()) - Vec3::Y * GRAVITY;
         self.velocity += push * dt;
+        let round = Quat::from_rotation_y(land.turn_back(self.at, self.velocity.xz()) * dt);
+        (self.velocity, self.turn) = (round * self.velocity, round * self.turn);
         self.spin += (want - self.spin) * (Vec3::splat(6.0) * grip * dt).min(Vec3::ONE);
 
         let mut hits = Vec::new();
@@ -275,14 +281,15 @@ impl Craft {
         self.lever += (need.clamp(0.0, most) - self.lever) * (7.0 * dt).min(1.0);
         self.lever = self.lever.min(most);
 
-        // Sticks: with nobody at them the machine leans against its own drift until it hangs still.
+        // Sticks: with nobody at them the machine leans against its drift over the ground until it hangs still.
+        let over = self.velocity;
         let (dip, roll) = self.attitude();
         let mut lean = Vec2::new(s.nose * LEAN.x, -s.bank * LEAN.y);
         if s.nose.abs() < 0.05 {
-            lean.x -= (along * 0.045).clamp(-0.17, 0.17);
+            lean.x -= (over.dot(nose) * 0.045).clamp(-0.17, 0.17);
         }
         if s.bank.abs() < 0.05 {
-            lean.y += (aside * 0.05).clamp(-0.2, 0.2);
+            lean.y += (over.dot(left) * 0.05).clamp(-0.2, 0.2);
         }
         let rolling = (along / 14.0).clamp(0.0, 1.0);
         let turn = -GRAVITY * roll.clamp(-1.0, 1.0).tan() / along.max(8.0) * rolling + aside / along.abs().max(12.0) * 1.5 * rolling;
@@ -296,7 +303,7 @@ impl Craft {
         let v = air.length();
         let drag = if v > 0.01 { -air / v * spec.heli_drag(v) } else { Vec3::ZERO };
         // The side of the hull stands in the wind.
-        let push = up * self.lever * GRAVITY + drag - left * aside * 0.12;
+        let push = up * self.lever * GRAVITY + drag - left * aside * SIDE_WIND;
         (push, want, grip)
     }
 
@@ -613,7 +620,8 @@ mod tests {
                 continue;
             }
             let on_sea = spec.kind == Kind::Seaplane;
-            let from = if on_sea { Vec3::new(700.0, crate::land::SEA, -300.0) } else { Vec3::ZERO };
+            // Room for a fast one to fly on for a while.
+            let from = Vec3::new(if on_sea { 700.0 } else { 0.0 }, if on_sea { crate::land::SEA } else { 0.0 }, -1250.0);
             for wind in [CALM, Vec2::new(5.0, 0.0)] {
                 let land = Land { solids: &world, wind };
                 let mut c = started(from);

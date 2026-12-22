@@ -73,11 +73,22 @@ impl Land<'_> {
         (0..=steps).map(|i| self.top(from.lerp(to, i as f32 / steps as f32), margin)).fold(f32::MIN, f32::max)
     }
 
-    /// The push that keeps aircraft over the map, m/s².
-    pub fn push_back(&self, at: Vec3) -> Vec3 {
+    /// How fast the wind at the edge of the map turns an aircraft round, radians a second.
+    pub fn turn_back(&self, at: Vec3, going: Vec2) -> f32 {
+        let p = Vec2::new(at.x, at.z);
+        let over = ((p - p.clamp(SOFT.0, SOFT.1)).abs().max_element() / RIM).min(1.0);
+        if over <= 0.0 || going.length() < 8.0 {
+            return 0.0;
+        }
+        crate::turn_between(going.x.atan2(going.y), (-p.x).atan2(-p.y)).clamp(-1.0, 1.0) * 0.5 * over
+    }
+
+    /// The push that keeps aircraft over the map, m/s². What is fast is turned instead, or a plane would lose its lift.
+    pub fn push_back(&self, at: Vec3, speed: f32) -> Vec3 {
+        let slow = (1.0 - speed / 20.0).clamp(0.0, 1.0);
         let over = |v: f32, low: f32, high: f32| {
             let out = (v - v.clamp(low, high)) / RIM;
-            -out.clamp(-1.5, 1.5) * 9.0
+            -out.clamp(-1.5, 1.5) * 9.0 * slow
         };
         let (low, high) = SOFT;
         Vec3::new(over(at.x, low.x, high.x), -((at.y - CEILING) / 40.0).clamp(0.0, 3.0) * 4.0, over(at.z, low.y, high.y))

@@ -101,8 +101,11 @@ pub fn fly(craft: &Craft, spec: &Spec, order: &Order, land: &Land) -> Controls {
     let (nose, left) = (crate::ahead(yaw), Vec2::new(yaw.cos(), -yaw.sin()));
     let miss = way - going;
     // The lean that keeps the wished speed, and some more while it is not reached.
-    let nose_down = spec.trim(way.dot(nose)) + miss.dot(nose) * 0.09 + (curve.dot(nose) / GRAVITY).atan() / LEAN.x;
-    let bank = spec.trim(way.dot(left)) * 0.85 + miss.dot(left) * 0.075 + (curve.dot(left) / GRAVITY).atan() / LEAN.y;
+    let breeze = land.wind * (craft.height(land) / 12.0).clamp(0.0, 1.0);
+    let still_air = way - breeze;
+    let keep = spec.hold(Vec2::new(still_air.dot(nose), still_air.dot(left)));
+    let nose_down = keep.x + miss.dot(nose) * 0.09 + (curve.dot(nose) / GRAVITY).atan() / LEAN.x;
+    let bank = keep.y + miss.dot(left) * 0.075 + (curve.dot(left) / GRAVITY).atan() / LEAN.y;
     let look = face.or((way.length() > 4.0).then(|| way.x.atan2(way.y)));
     let turn = look.map_or(0.0, |f| turn_between(yaw, f) * 1.4 - craft.spin.y * 0.25);
     let climb = (height - craft.at.y) * 0.6;

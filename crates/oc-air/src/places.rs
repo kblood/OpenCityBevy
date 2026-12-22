@@ -479,7 +479,7 @@ mod tests {
         }
         // The fence stops whoever goes round, and the runway is free from end to end.
         assert!(world.sweep(Vec3::new(-735.0, 1.0, 60.0), Vec3::NEG_X, 20.0, 0.3) < 6.0);
-        let free = world.sweep(Vec3::new(RUNWAY_X, 1.0, -230.0), Vec3::Z, 460.0, 6.0);
+        let free = world.sweep(Vec3::new(RUNWAY_X, 6.6, -230.0), Vec3::Z, 460.0, 6.0);
         assert!(free >= 460.0, "{free}");
     }
 

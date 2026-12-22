@@ -92,7 +92,7 @@ mod game {
         pub stall: bool,
         pub flaps: f32,
         pub engine: Engine,
-        /// 0 north (+z), clockwise, degrees.
+        /// 0 north (-z), 90 east (+x), degrees.
         pub heading: f32,
         /// Radians: nose under the horizon, right side down.
         pub dip: f32,

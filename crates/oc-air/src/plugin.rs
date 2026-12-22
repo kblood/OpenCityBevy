@@ -559,7 +559,7 @@ fn instruments(
 ) {
     let land = land_of(&town, &weather);
     let (mut look, mut gauge) = (None, None);
-    let compass = |yaw: f32| (-yaw.to_degrees()).rem_euclid(360.0);
+    let compass = |yaw: f32| (180.0 - yaw.to_degrees()).rem_euclid(360.0);
     match me.single() {
         Ok((_, body, None, Some(jump))) => {
             let yaw = jump.chute.map_or(body.yaw, |c| c.yaw);

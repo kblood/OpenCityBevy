@@ -8,7 +8,7 @@ use crate::{
     spec::Spec,
     turn_between,
 };
-use glam::{Quat, Vec3};
+use glam::{Quat, Vec2, Vec3};
 
 /// A point of a way, and the speed there.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -28,6 +28,7 @@ const fn wait(x: f32, y: f32, z: f32, stay: f32) -> Point {
 
 /// The highest roof is at 110 m.
 const OVER_CITY: f32 = 150.0;
+const DOWNTOWN: Vec2 = Vec2::new(476.0, 51.0);
 
 /// Who may come: model, paint, way. `place` picks the visitor's parking place or roof.
 pub fn visitor(pick: u32) -> (&'static str, u32, Vec<Point>) {
@@ -36,10 +37,10 @@ pub fn visitor(pick: u32) -> (&'static str, u32, Vec<Point>) {
     let paint = [0xe0ddd0, 0x8fa3b0, 0xd9a02c, 0x3d6fb0][(pick / 3) as usize % 4];
     match pick % 3 {
         0 | 1 => {
-            let model = if pick % 3 == 0 { "plover_plane" } else { "courier_twin" };
+            let model = if pick.is_multiple_of(3) { "plover_plane" } else { "courier_twin" };
             let spec = Spec::built_in(model);
             // The big one comes in faster, so it lands longer.
-            (model, paint, plane(spec.cruise, spec.stall() * 1.25, place % 2 == 0))
+            (model, paint, plane(spec.cruise, spec.stall() * 1.25, place.is_multiple_of(2)))
         }
         _ => ("kestrel_heli", paint, heli(roofs[place % roofs.len()])),
     }
@@ -81,6 +82,8 @@ fn plane(cruise: f32, slow: f32, over_city: bool) -> Vec<Point> {
 
 fn heli(roof: Vec3) -> Vec<Point> {
     let over = roof + Vec3::Y * 24.0;
+    // It climbs out on the side where the towers are not.
+    let away = flat(roof) + (flat(roof) - DOWNTOWN).normalize() * 170.0;
     vec![
         by(-1300.0, 130.0, 700.0, 28.0),
         by(-700.0, 135.0, 300.0, 28.0),
@@ -89,7 +92,7 @@ fn heli(roof: Vec3) -> Vec<Point> {
         Point { at: over, speed: 0.5, stay: 1.5 },
         Point { at: roof, speed: 0.0, stay: 45.0 },
         Point { at: over, speed: 0.5, stay: 0.5 },
-        by(roof.x + 60.0, 135.0, roof.z - 160.0, 20.0),
+        by(away.x, 135.0, away.y, 20.0),
         by(250.0, OVER_CITY, -1350.0, 30.0),
     ]
 }
@@ -229,7 +232,6 @@ impl Flight {
 mod tests {
     use super::*;
     use crate::places;
-    use glam::Vec2;
     use oc_city::collide::{Kind, Obb, World};
 
     #[test]
