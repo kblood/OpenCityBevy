@@ -142,6 +142,11 @@ enum Do {
         yaw: f32,
         pitch: f32,
     },
+    /// Hangs a police helicopter without a crew here, only for its picture.
+    Copter {
+        at: Vec3,
+        yaw: f32,
+    },
     /// The same, behind and beside a car.
     Beside(usize),
     Tap(KeyCode),
@@ -243,6 +248,13 @@ fn route() -> Vec<Do> {
         GetOut,
         Wait(0.4),
         Shot("30-off-the-bike-360"),
+        Copter { at: Vec3::new(251.0, 6.5, 258.0), yaw: 0.9 },
+        stand(238.0, 260.6, 95.0, -0.12),
+        Wait(0.5),
+        Shot("31-helicopter-360"),
+        stand(228.0, 118.0, 0.0, -0.1),
+        Wait(1.0),
+        Shot("32-police-station-360"),
         stand(238.0, 260.6, 90.0, 0.02),
         Weather("rain"),
         Wait(2.0),
@@ -623,6 +635,13 @@ fn hands(
             game.place(*at, *yaw);
             game.eye.pitch = *pitch;
             done = true;
+        }
+        Do::Copter { at, yaw } => {
+            if first {
+                let body = oc_contract::Body { at: *at, yaw: *yaw, ..default() };
+                commands.spawn((body, oc_police::wants::Helicopter { roll: 0.12, turns: true, ..default() }));
+            }
+            done = t > 0.3;
         }
         Do::Beside(i) => {
             done = true;
