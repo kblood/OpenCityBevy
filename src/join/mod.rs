@@ -40,7 +40,8 @@ impl Plugin for JoinPlugin {
                     (solids::blocks, solids::change, solids::posts).chain().in_set(Between::Answer),
                     (talk::thefts, talk::rams).in_set(Phase::React),
                     (talk::one_purse, talk::things).chain().in_set(Phase::Show).run_if(resource_exists::<Town>),
-                    talk::curtain.in_set(Phase::Show),
+                    (talk::curtain, talk::watch).in_set(Phase::Show),
+                    talk::gear.in_set(Phase::Show).run_if(resource_exists::<Town>),
                 ),
             )
             .init_resource::<solids::Hidden>();

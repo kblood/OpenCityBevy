@@ -5,7 +5,7 @@ use bevy::prelude::*;
 use oc_contract::*;
 use oc_economy::{
     money::STARTING_CASH,
-    plugin::{Garaged, Mine},
+    plugin::{Disk, Garaged, Mine},
     save::{SLOTS, Store, save_refusal, title},
     wants as economy,
 };
@@ -30,7 +30,13 @@ pub fn new_game(
     game: Res<Game>,
     mut hero: Query<Hero, With<Player>>,
     mine: Query<(Entity, &Vehicle), With<Mine>>,
-    (mut garaged, mut wallet, mut parts, mut clock): (ResMut<Garaged>, ResMut<Wallet>, ResMut<SaveParts>, ResMut<Clock>),
+    (mut garaged, mut disk, mut wallet, mut parts, mut clock): (
+        ResMut<Garaged>,
+        ResMut<Disk>,
+        ResMut<Wallet>,
+        ResMut<SaveParts>,
+        ResMut<Clock>,
+    ),
     mut running: Local<Option<String>>,
     (mut started, mut ended): (MessageReader<MissionStarted>, ParamSet<(MessageReader<MissionEnded>, MessageWriter<MissionEnded>)>),
     (mut restored, mut clear, mut teleport, mut sky): (
@@ -60,6 +66,7 @@ pub fn new_game(
         }
     }
     *garaged = Garaged::default();
+    disk.reset();
     wallet.cash = STARTING_CASH;
     (health.now, health.armour, person.seed) = (health.full, 0.0, 1);
     // Combat empties the hands only when it finds its part.
