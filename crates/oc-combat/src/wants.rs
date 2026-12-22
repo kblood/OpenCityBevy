@@ -93,3 +93,8 @@ pub struct Pickup {
     /// When it goes away. `None` stays.
     pub until: Option<f64>,
 }
+
+/// On somebody who needs both hands, such as a swimmer: they put their weapon away, and neither shoot nor strike. **Whoever moves
+/// them** writes it.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct HandsFull;

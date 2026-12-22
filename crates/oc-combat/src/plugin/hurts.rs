@@ -5,7 +5,6 @@ use crate::{
     health::{self, Reaction},
     trace::flat,
 };
-use oc_city::collide::{LAKE, QUAY};
 
 const GRAVITY: f32 = 15.0;
 /// The same car hurts the same person again only after this long.
@@ -13,12 +12,7 @@ const SAME_CAR: f64 = 1.0;
 /// Somebody who was hit first may hit back this long without it being assault.
 const DEFENCE: f64 = 30.0;
 
-fn in_water(at: Vec3) -> bool {
-    let lake = (flat(at) - LAKE.0) / LAKE.1;
-    at.y < 0.5 && (at.x > QUAY + 0.2 || lake.length_squared() < 1.0)
-}
-
-/// Cars that hit people, crashes, jumps out of a moving car, long drops and deep water.
+/// Cars that hit people, crashes, jumps out of a moving car and long drops. The water does its own harm.
 pub fn accidents(
     clock: Res<Clock>,
     mut struck: MessageReader<Struck>,
@@ -29,7 +23,7 @@ pub fn accidents(
     cars: Cars,
     mut out: Out,
 ) {
-    let (now, dt) = (clock.seconds, clock.dt);
+    let now = clock.seconds;
     for hit in struck.read() {
         let Ok(mut p) = folk.get_mut(hit.who) else { continue };
         if p.dead.is_some() || p.seated.is_some() {
@@ -80,7 +74,7 @@ pub fn accidents(
     }
     for m in moved.read() {
         if let Ok(mut p) = folk.get_mut(m.who) {
-            (p.fight.fall, p.fight.under) = (0.0, 0.0);
+            p.fight.fall = 0.0;
         }
     }
     for mut p in &mut folk {
@@ -106,20 +100,6 @@ pub fn accidents(
             f.fall = drop;
         } else {
             f.fall = f.fall.max(drop);
-        }
-        let wet = car.map_or(at, |(_, b, _)| b.at);
-        if in_water(wet) {
-            if f.under == 0.0 {
-                out.effect(Fx::Splash, wet.with_y(0.0), Vec3::Y, 1.0);
-                out.sound("splash", wet, 0.9);
-            }
-            f.under += dt;
-            let amount = health::drown(f.under, dt);
-            if amount > 0.0 {
-                out.hurt.write(Hurt { who: p.id, by: None, amount, how: Harm::Fall, at, push: Vec3::ZERO });
-            }
-        } else {
-            f.under = 0.0;
         }
     }
 }

@@ -4,6 +4,7 @@
 //! park. The quay walls, the mole and most ladders are in the city export already; what is new stands in [`SLABS`].
 
 use glam::{Vec2, Vec3, Vec4};
+use oc_city::collide::stay_on_land;
 use std::f32::consts::TAU;
 
 /// Still water in the bay and in the lake. Streets are at 0.
@@ -20,8 +21,6 @@ pub const MOLE: f32 = -150.0;
 const MOLE_HALF: f32 = 3.0;
 const MOLE_END: f32 = 645.0;
 const MOLE_TOP: f32 = 0.62;
-/// People and cars stay within this square on land, as before.
-pub const LAND: f32 = 657.0;
 /// Boats and swimmers turn round here.
 pub const FAR: Vec2 = Vec2::new(1250.0, 1000.0);
 
@@ -95,13 +94,14 @@ pub fn dry(p: Vec2, reach: f32) -> Option<f32> {
     slabs.chain([bottom(p)]).filter(|y| *y <= reach).max_by(f32::total_cmp)
 }
 
-/// Keeps a round body inside the map: the land's square, the headlands, and a good way out to sea.
+/// Keeps a round body inside the map: the land as the city ends it, the headlands, and a good way out to sea.
 pub fn bounds(p: Vec2, radius: f32) -> Vec2 {
     if p.x > EDGE {
-        Vec2::new(p.x.min(FAR.x), p.y.clamp(-FAR.y, FAR.y))
-    } else {
-        p.clamp(Vec2::splat(radius - LAND), Vec2::new(EDGE, LAND - radius))
+        return Vec2::new(p.x.min(FAR.x), p.y.clamp(-FAR.y, FAR.y));
     }
+    // One can step off a headland, but not farther along it than the sea goes.
+    let kept = stay_on_land(p, radius);
+    Vec2::new(if p.x > QUAY && p.y.abs() < FAR.y { p.x } else { kept.x }, kept.y)
 }
 
 /// How much of the open sea's waves reach a place: little in the harbour and on the lake, less where it is shallow.

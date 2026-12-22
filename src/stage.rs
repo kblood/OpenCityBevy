@@ -39,6 +39,7 @@ use oc_hud::{
 use oc_police::wants::Helicopter;
 use oc_sky::{look::ROWS, wants as sky};
 use oc_vehicles::{bike::Bike, damage::Damage, dent::dent};
+use oc_water::{plugin::Water, wants::Shine};
 use std::path::PathBuf;
 
 pub const DETAIL_DISTANCE: f32 = 125.0;
@@ -321,7 +322,7 @@ fn show_world(
     clock: Res<Clock>,
     fleet: Res<Fleet>,
     stage: Res<Stage>,
-    light: Res<sky::Light>,
+    (light, veil, mut shine): (Res<sky::Light>, Res<sky::Veil>, ResMut<Shine>),
     broken: Res<Dark>,
     lamps: Res<Lamps>,
     settings: Res<Settings>,
@@ -360,6 +361,9 @@ fn show_world(
         rows[last] = (h.beam + Vec3::Y * 2.5).extend(11.0);
         rows[last + 1] = Vec4::new(1.0, 1.0, 0.92, 0.0) * (0.25 + 1.3 * light.look.night);
     }
+    // The water dims its own.
+    shine.rows = rows;
+    veil.over(&mut rows);
     let at = Vec2::new(eye.translation.x, eye.translation.z);
     if let Some(mut m) = materials.get_mut(&stage.retro) {
         m.look.rows = rows;
@@ -605,7 +609,10 @@ impl Plugin for StagePlugin {
                     take_city.before(Phase::Input),
                     show_loading.before(Phase::Input),
                     (mind_window, show_plates, clothe).chain().in_set(Phase::Show),
-                    (show_world, dress_cars, dent_cars, show_cars).chain().in_set(Phase::Show).after(oc_sky::plugin::Lit),
+                    (show_world.before(Water::Drawn), dress_cars, dent_cars, show_cars)
+                        .chain()
+                        .in_set(Phase::Show)
+                        .after(oc_sky::plugin::Lit),
                 )
                     .run_if(resource_exists::<Stage>),
             );

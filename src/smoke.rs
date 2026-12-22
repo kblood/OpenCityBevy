@@ -891,7 +891,7 @@ pub(crate) fn save(image: &Image, path: &Path) -> Result<usize, String> {
     Ok(colours.len())
 }
 
-fn statistics(times: &[f32]) -> Value {
+pub(crate) fn statistics(times: &[f32]) -> Value {
     if times.is_empty() {
         return Value::Null;
     }
@@ -958,7 +958,7 @@ fn finish(
 }
 
 /// Waits until the GPU has finished the frame, so a frame's time holds all of its work.
-fn wait_for_gpu(device: Res<RenderDevice>) {
+pub(crate) fn wait_for_gpu(device: Res<RenderDevice>) {
     let _ = device.poll(bevy::render::render_resource::PollType::wait_indefinitely());
 }
 

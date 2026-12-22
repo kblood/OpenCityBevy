@@ -3,9 +3,10 @@
 //
 //   node scripts/smoke.mjs [--exe <OpenCityBevy.exe>] [--out <dir>] [--size 1920x1080] [--limit <seconds>]
 //
+// Then it plays scripts/water.play: a bathe, a dive and four boats, with pictures in <dir>/water and what happened in water.log.
 // Without --exe it takes the release build from cargo's target folder. Exit 0 only when every check passed.
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { cpus } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -31,7 +32,8 @@ const before = ticks();
 const child = spawn(exe, ['--smoke', '--out', out, '--limit', String(limit), '--size', option('--size', '1920x1080')], {
   cwd: own ? dirname(exe) : root, env, windowsHide: true, stdio: ['ignore', 'inherit', 'inherit'],
 });
-const timer = setTimeout(() => { console.error('smoke: over the hard time limit, stopping the game'); child.kill(); }, (limit + 40) * 1000);
+const stop = (game, seconds) => setTimeout(() => { console.error('smoke: over the hard time limit, stopping the game'); game.kill(); }, seconds * 1000);
+const timer = stop(child, limit + 40);
 child.on('error', e => { console.error(`smoke: ${e.message}`); process.exit(2); });
 child.on('exit', code => {
   clearTimeout(timer);
@@ -42,5 +44,23 @@ child.on('exit', code => {
   writeFileSync(report, `${JSON.stringify(r, null, 1)}\n`);
   for (const c of r.checks) console.log(`${c.ok ? 'ok  ' : 'FAIL'} ${c.name}: ${c.detail}`);
   console.log(`smoke: ${r.pass ? 'PASS' : 'FAIL'} on ${r.gpu?.name} in ${r.seconds.toFixed(0)} s, PC ${r.pcBusyPercent} % busy, exit ${code}`);
-  process.exit(r.pass && code === 0 ? 0 : code || 1);
+  bathe(r.pass && code === 0 ? 0 : code || 1);
 });
+
+function bathe(before) {
+  const [script, dir, log] = [join(root, 'scripts', 'water.play'), join(out, 'water'), join(out, 'water.log')];
+  if (own || !existsSync(script)) process.exit(before);
+  mkdirSync(dir, { recursive: true });
+  const file = openSync(log, 'w');
+  const game = spawn(exe, ['--play', script, '--draw', '--out', dir, '--limit', '240', '--size', option('--size', '1920x1080')], {
+    cwd: root, env, windowsHide: true, stdio: ['ignore', file, file],
+  });
+  const timer = stop(game, 280);
+  game.on('error', e => { console.error(`smoke: ${e.message}`); process.exit(2); });
+  game.on('exit', code => {
+    clearTimeout(timer);
+    for (const line of readFileSync(log, 'utf8').split('\n')) if (/^ERROR|FAILED|FRAMES|^play:|panicked/.test(line)) console.log(`smoke: water ${line.trim()}`);
+    console.log(`smoke: water ${code === 0 ? 'PASS' : 'FAIL'}, exit ${code}`);
+    process.exit(before || (code ?? 1));
+  });
+}

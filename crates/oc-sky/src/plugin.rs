@@ -45,6 +45,7 @@ impl Plugin for SkyPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Light>()
             .init_resource::<Picture>()
+            .init_resource::<Veil>()
             .init_resource::<Signals>()
             .init_resource::<Posts>()
             .init_resource::<Here>()
@@ -504,7 +505,7 @@ fn set_stage(
 
 #[allow(clippy::type_complexity)]
 fn draw(
-    (clock, view, light, picture): (Res<Clock>, Res<View>, Res<Light>, Res<Picture>),
+    (clock, view, light, picture, veil): (Res<Clock>, Res<View>, Res<Light>, Res<Picture>, Res<Veil>),
     (sky, streets, signals, pool): (Res<Sky>, Res<Streets>, Res<Signals>, Res<Effects>),
     stage: Option<ResMut<Stage>>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -572,6 +573,7 @@ fn draw(
             rows[7] = (car.at + ahead * car.half.z + Vec3::Y * 0.7).extend(dark);
             rows[8] = (ahead - Vec3::Y * 0.1).normalize().extend(0.0);
         }
+        veil.over(rows);
     }
 
     // ---- what is seen at all

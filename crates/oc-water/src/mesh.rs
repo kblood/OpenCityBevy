@@ -198,7 +198,7 @@ pub fn land() -> Shape {
 
     // The headlands' tops; their walls are in the city.
     let up = |x: f32, z: f32| Vec3::new(x, -0.01, z);
-    for (a, b) in [(NORTH, 1040.0), (-1040.0, SOUTH)] {
+    for (a, b) in [(NORTH, 1800.0), (-1800.0, SOUTH)] {
         let c = [up(QUAY, a), up(QUAY, b), up(EDGE, b), up(EDGE, a)];
         s.quad(c, c.map(|p| Vec2::new(p.x, p.z)), (0x8d8f87, PLAIN));
     }

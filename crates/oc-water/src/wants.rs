@@ -9,10 +9,11 @@
 use crate::{
     berths::BOATS,
     boat::{Boat, Model, Solid},
-    water::{EDGE, LAKE, LAKE_RADII, MOLE, QUAY, SLABS, SOUTH, Sea, bottom, bounds, flat, is_basin, push_out},
+    water::{EDGE, LAKE, LAKE_RADII, MOLE, NORTH, QUAY, SEA, SLABS, SOUTH, Sea, Slab, bottom, bounds, flat, is_basin, push_out},
 };
 use glam::{Quat, Vec2, Vec3};
-use std::sync::Arc;
+use oc_city::collide::{Kind, Obb, Shore};
+use std::{f32::consts::FRAC_PI_2, sync::Arc};
 
 /// Whether a `Vehicle::model` is a boat. **Everybody who treats every `Vehicle` as a car** (damage, tyre sounds, skids, car
 /// lamps, garages, parking, traffic, chases) leaves these alone.
@@ -148,24 +149,61 @@ impl Footing {
     }
 }
 
-/// Replaces `stay_in_world` for cars and bikes: as before, but they may drive on the beach as far as the water's edge.
+/// Replaces `stay_in_world` for cars and bikes: all the land, the headlands too, and the beach as far as the water's edge.
 pub fn keep_car(p: Vec2, radius: f32) -> Vec2 {
     let mut p = bounds(p, radius);
-    if p.x > QUAY - radius {
+    let east = p.x - (QUAY - radius);
+    if east > 0.0 {
         let (a, b) = (SOUTH + radius, MOLE - 3.0 - radius);
-        if (a..b).contains(&p.y) {
-            p.x = p.x.min(QUAY + 37.0);
-        } else if p.x > QUAY + radius && p.x < EDGE && (a - 4.0..b + 4.0).contains(&p.y) {
-            // On the beach already: along the mole.
-            p = Vec2::new(p.x.min(QUAY + 37.0), p.y.clamp(a, b));
+        let sand = Vec2::new(p.x.min(QUAY + 37.0), p.y.clamp(a, b));
+        // How far it is over the edge of the nearer headland.
+        let over = if p.y > 0.0 { NORTH + radius - p.y } else { p.y - SOUTH + radius };
+        let upon = Vec2::new(p.x.min(EDGE - 1.0 - radius), if p.y > 0.0 { p.y.max(NORTH + radius) } else { p.y.min(SOUTH - radius) });
+        p = if over <= 0.0 || over < radius && over < east {
+            upon
+        } else if (a..b).contains(&p.y) || east > 2.0 * radius && (a - 4.0..b + 4.0).contains(&p.y) {
+            // On the beach already: along the mole and the headland's wall.
+            sand
         } else {
-            p.x = QUAY - radius;
-        }
+            Vec2::new(QUAY - radius, p.y)
+        };
     }
     // The lake stays closed for wheels.
     let rim = LAKE_RADII + radius;
     let out = (p - LAKE) / rim;
     if out.length() < 1.0 { LAKE + out.normalize_or(Vec2::NEG_Y) * rim } else { p }
+}
+
+/// For `oc_city::collide::World::shore`.
+pub const SHORE: Shore = Shore { bed: bottom, wheels: keep_car };
+
+/// What stands in the water and holds the land, for the city's solids: shots, cameras and falling people meet it there.
+pub fn solids() -> Vec<Obb> {
+    let slab = |s: &Slab| {
+        let (size, middle) = (s.high - s.low, (s.low + s.high) / 2.0);
+        if s.drop == 0.0 {
+            return Obb::new(middle, size, 0.0, 0.0, Kind::Solid);
+        }
+        // A gangway: a thin floor that goes down towards +x.
+        const THICK: f32 = 0.15;
+        let pitch = (s.drop / size.x).atan();
+        let up = Vec3::new(pitch.sin(), pitch.cos(), 0.0);
+        let top = Vec3::new(middle.x, s.high.y - s.drop / 2.0, middle.z);
+        Obb::new(top - up * THICK / 2.0, Vec3::new(size.z, THICK, size.x / pitch.cos()), FRAC_PI_2, pitch, Kind::Floor)
+    };
+    // The faces of the quay and the two headlands, a metre thick; their tops stay under the pavement.
+    const FACES: [[f32; 4]; 5] = [
+        [QUAY - 1.0, MOLE, QUAY, NORTH + 1.0],
+        [QUAY, NORTH, EDGE, NORTH + 1.0],
+        [EDGE - 1.0, NORTH, EDGE, 1050.0],
+        [QUAY, SOUTH - 1.0, EDGE, SOUTH],
+        [EDGE - 1.0, -1050.0, EDGE, SOUTH],
+    ];
+    let face = |[x0, z0, x1, z1]: [f32; 4]| {
+        let (low, high) = (Vec3::new(x0, SEA - 6.0, z0), Vec3::new(x1, -0.05, z1));
+        Obb::new((low + high) / 2.0, high - low, 0.0, 0.0, Kind::Solid)
+    };
+    SLABS.iter().map(slab).chain(FACES.map(face)).collect()
 }
 
 #[cfg(feature = "game")]
@@ -242,7 +280,7 @@ mod game {
         }
     }
 
-    /// The camera is under water. **Written here** in `Phase::Show`; **core** calls [`Murk::dim`] on its look before it gives it to
+    /// The camera is under water. **Written here** in `Phase::React`; **core** calls [`Murk::dim`] on its look before it gives it to
     /// its materials, so that quay walls and boats fade in the same green, and lays `sound` over the sounds if it likes.
     #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
     pub struct Murk {

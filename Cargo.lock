@@ -3556,7 +3556,6 @@ dependencies = [
  "naga",
  "oc-city",
  "oc-contract",
- "oc-water",
  "serde",
  "serde_json",
 ]
@@ -3612,6 +3611,7 @@ dependencies = [
  "oc-sound",
  "oc-traffic",
  "oc-vehicles",
+ "oc-water",
  "png",
  "serde",
  "serde_json",

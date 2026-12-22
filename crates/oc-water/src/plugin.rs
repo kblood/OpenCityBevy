@@ -61,8 +61,7 @@ impl Plugin for WaterPlugin {
                     .in_set(Water::Moves)
                     .run_if(resource_exists::<Town>),
             )
-            .add_systems(Update, (damage, (save, restore).chain(), gauges, blip, drones).in_set(Phase::React))
-            .add_systems(Update, murk.in_set(Phase::Show).before(Water::Drawn));
+            .add_systems(Update, (damage, (save, restore).chain(), gauges, blip, drones, murk).in_set(Phase::React));
         if app.is_plugin_added::<PbrPlugin>() {
             app.add_plugins(draw::DrawPlugin);
         }
