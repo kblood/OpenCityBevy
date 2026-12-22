@@ -151,7 +151,7 @@ impl Crowd {
         self.last = s.now;
     }
 
-    /// Two who stand about near each other start to talk.
+    /// Somebody who stands about starts to talk with whoever is or comes near.
     fn chat(&mut self, s: &Scene, streets: &Streets) {
         if s.now < self.chat_at {
             return;
@@ -160,16 +160,14 @@ impl Crowd {
         if self.minds.iter().filter(|m| matches!(m.doing, Doing::Talk(_))).count() >= 6 {
             return;
         }
-        let free = |m: &Mind| !m.criminal && m.call.is_none() && s.now > m.since + 0.8 && m.at.distance(s.player.at) < 26.0;
+        let free = |m: &Mind| !m.criminal && m.call.is_none() && s.now > m.since + 0.8 && m.at.distance(s.player.at) < 45.0;
         let pair = self.minds.iter().filter(|m| m.doing == Doing::Idle && free(m)).find_map(|a| {
-            let b = self.near.round(a.at).filter(|o| o.id != a.id && o.at.distance(a.at) < 2.8).find_map(|o| {
+            let b = self.near.round(a.at).filter(|o| o.id != a.id && o.at.distance(a.at) < 3.5).find_map(|o| {
                 self.get(o.id).filter(|b| matches!(b.doing, Doing::Idle | Doing::Walk) && free(b) && !b.on_crossing(streets))
             })?;
             Some((a.id, b.id))
         });
-        if let Some((a, b)) = pair
-            && self.luck.unit() < 0.5
-        {
+        if let Some((a, b)) = pair {
             let seconds = self.luck.between(9.0, 20.0);
             for (who, with) in [(a, b), (b, a)] {
                 if let Some(m) = self.get_mut(who) {

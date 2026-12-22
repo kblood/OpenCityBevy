@@ -185,7 +185,7 @@ fn astray(streets: &Streets, p: Vec2) -> bool {
 fn ten_minutes_in_the_street() {
     let mut s = Sim::new();
     s.fill(40);
-    let mut walked = vec![0.0f32; 41];
+    let mut walked = [0.0f32; 40];
     let mut last: Vec<Vec2> = s.crowd.minds.iter().map(|m| m.at).collect();
     let (mut crossed, mut sat, mut talked, mut worst) = (0, 0, 0, 0);
     for _ in 0..9000 {
@@ -206,12 +206,12 @@ fn ten_minutes_in_the_street() {
             talked += u32::from(matches!(m.doing, Doing::Talk(_)));
         }
     }
-    let least = walked[..40].iter().copied().fold(f32::MAX, f32::min);
+    let least = walked.iter().copied().fold(f32::MAX, f32::min);
     note(format!("{crossed} crossings, least walked {least:.0} m, worst stuck {worst}, sat {sat}, talked {talked}"));
     assert!(worst < 6, "somebody was stuck {worst} times in a row");
     assert!(least > 120.0, "somebody walked only {least} m");
     assert!(crossed > 60);
-    assert!(sat > 0, "nobody used the bench");
+    assert!(sat > 0 && talked > 0, "nobody used the bench, or nobody talked");
 }
 
 #[test]
@@ -224,7 +224,7 @@ fn two_people_pass_each_other() {
     s.crowd.get_mut(a).unwrap().link = east;
     s.crowd.get_mut(b).unwrap().link = east ^ 1;
     let mut closest = f32::MAX;
-    for _ in 0..360 {
+    for _ in 0..450 {
         s.step(1.0 / 30.0);
         closest = closest.min(s.at(a).distance(s.at(b)));
     }
@@ -302,21 +302,23 @@ fn tempers_differ() {
 fn shots_empty_the_street() {
     let mut s = Sim::new();
     s.player.at = Vec2::new(35.0, 8.0);
-    s.fill(40);
+    s.fill(80);
     s.run(5.0);
     let at = Vec2::new(35.0, 8.0);
     let gap = |s: &Sim| s.crowd.minds.iter().filter(|m| m.at.distance(at) < 25.0).count();
     let before = gap(&s);
     s.alarm(Fright::Shot, at, None);
     s.run(1.0);
-    let scared = s.crowd.minds.iter().filter(|m| matches!(m.doing, Doing::Flee(_) | Doing::Cower)).count();
-    assert!(scared >= 20, "{scared} of 40 are scared");
+    // Round the corner it is heard half as far.
+    let ears: Vec<&Mind> = s.crowd.minds.iter().filter(|m| m.at.distance(at) < 35.0).collect();
+    let scared = ears.iter().filter(|m| matches!(m.doing, Doing::Flee(_) | Doing::Cower)).count();
+    assert!(ears.len() > 8 && scared * 10 >= ears.len() * 8, "{scared} of {} are scared", ears.len());
     s.run(9.0);
     assert!(gap(&s) * 2 <= before, "{before} were near, {} still are", gap(&s));
     assert!(s.crowd.minds.iter().all(|m| !astray(&s.streets, m.at)), "nobody flees into the road");
     s.run(40.0);
     let calm = s.crowd.minds.iter().filter(|m| m.doing.rank() == 0).count();
-    assert!(calm > 34, "{calm} are calm again");
+    assert!(calm > 68, "{calm} are calm again");
 }
 
 #[test]

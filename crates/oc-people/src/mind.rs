@@ -977,7 +977,7 @@ impl Mind {
 
     fn talk(&mut self, c: &Ctx, with: Id, over: bool) {
         let now = c.scene.now;
-        let other = c.near.find(with).filter(|o| o.talks_to == Some(self.id) && !over && o.at.distance(self.at) < 4.0);
+        let other = c.near.find(with).filter(|o| o.talks_to == Some(self.id) && !over && o.at.distance(self.at) < 5.0);
         let Some(other) = other else { return self.start(Doing::Walk, now, 0.0) };
         let to = other.at - self.at;
         if to.length() > 1.3 {

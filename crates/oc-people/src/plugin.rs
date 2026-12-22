@@ -482,7 +482,8 @@ fn hear(
     mut people: ResMut<People>,
     mut news: News,
     known: Query<(&Body, Option<&Person>, Has<Player>)>,
-    mut hand_over: MessageWriter<Release>,
+    // Not a writer: this system reads the same messages.
+    mut commands: Commands,
 ) {
     let (now, streets, solids) = (clock.seconds, &pavement.0, &*town.solids);
     let people = &mut *people;
@@ -491,7 +492,7 @@ fn hear(
     for e in news.got_in.read() {
         if let Some(who) = e.pulled_out {
             // The driver of a car that somebody took belongs to the street from now on.
-            hand_over.write(Release { entity: who, to: PEOPLE });
+            commands.write_message(Release { entity: who, to: PEOPLE });
             people.joining.push(Joining { who, since: now, from: Some(e.who), crime: None });
         }
     }
