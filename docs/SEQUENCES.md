@@ -104,6 +104,6 @@ sequence's own, on lanes and pavements near the picture; they keep clear of the 
 
 **Rules the tests keep.** A line has at most 84 letters and a shot's lines fit into it; a sequence has at most 10 of them. The
 camera is never inside anything solid, a tree or somebody. Everybody watched can be seen most of the time. Every name exists. A
-short one lasts 10 to 25 seconds, the intro 60 to 90. A cast has at most 16, a crowd at most 20 cars and 28 people.
+short one lasts 10 to 25 seconds, the intro 60 to 90. A cast has at most 24, a crowd at most 20 cars and 28 people.
 
 ## The list

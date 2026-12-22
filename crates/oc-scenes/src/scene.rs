@@ -12,7 +12,7 @@ use std::{
 pub const LINE: usize = 84;
 /// The most lines in one sequence.
 pub const LINES: usize = 10;
-pub const CAST: usize = 16;
+pub const CAST: usize = 24;
 pub const CROWD: [usize; 2] = [20, 28];
 
 #[derive(Clone, Debug, Deserialize)]
