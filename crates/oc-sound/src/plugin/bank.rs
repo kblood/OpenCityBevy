@@ -101,7 +101,7 @@ fn busy(work: impl FnOnce() -> Clip + Send + 'static) -> Slot {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::radio;
+    use crate::{hosts, radio};
     use std::path::Path;
 
     #[test]
@@ -126,6 +126,21 @@ mod tests {
                         let seconds = clip(&format!("radio/{}", t.file)).seconds() as f64;
                         // The programme counts on the lengths in stations.json.
                         assert!((seconds - t.seconds).abs() < 0.2, "{}: {seconds} s, not {}", t.file, t.seconds);
+                    }
+                });
+            }
+            for station in radio::stations() {
+                let clip = &clip;
+                threads.spawn(move || {
+                    // The break is as long as its music.
+                    let bed = clip(&format!("radio/{}", station.bed));
+                    assert!((bed.seconds() as f64 - station.pause).abs() < 0.2, "{}: {} s", station.bed, bed.seconds());
+                    let host = hosts::host(&station.id).unwrap();
+                    let strip = clip(&format!("radio/{}", host.file));
+                    assert_eq!((strip.channels, strip.rate), (1, hosts::rate()), "{}", host.file);
+                    for l in &host.lines {
+                        let peak = strip.samples[l.from..l.from + l.frames].iter().map(|s| s.unsigned_abs()).max().unwrap_or(0);
+                        assert!(peak > 6000, "{}: {}", host.file, l.text);
                     }
                 });
             }

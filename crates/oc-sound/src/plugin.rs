@@ -1,6 +1,7 @@
 //! Joins the rules to the game through `oc-contract`: reads the facts of the frame and turns them into voices.
 
 mod bank;
+mod radio;
 mod voices;
 
 use crate::ambience::{self, Around, Character, Districts};
@@ -9,7 +10,6 @@ use crate::drive::{self, Engine, Make};
 use crate::guitar;
 use crate::guns::{self, Gun};
 use crate::mix::{self, Duck, Ear, Place};
-use crate::radio::{self, News, Station};
 use crate::stage::{Scene, Spec, Stage};
 use crate::steps::{self, Foot, Ground, Walker};
 use crate::synth::{self, Chance};
@@ -23,7 +23,7 @@ use oc_contract::*;
 use std::{
     collections::{HashMap, HashSet},
     sync::{Arc, Mutex},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
 
 /// Add it after `DefaultPlugins`, from which core must take out Bevy's `AudioPlugin`: that one opens the sound device as soon
@@ -51,9 +51,10 @@ impl Plugin for SoundPlugin {
             .add_message::<Utter>()
             .insert_resource(Studio::new(quiet))
             .init_resource::<voices::Talk>()
+            .init_resource::<radio::Gossips>()
             .add_systems(
                 Update,
-                (listen, answer, cars, steps, pastimes, voices::overhear, voices::speak, city, car_radio, score, send)
+                (listen, answer, cars, steps, pastimes, voices::overhear, voices::speak, city, radio::hear, radio::play, score, send)
                     .chain()
                     .in_set(Phase::Show),
             );
@@ -581,7 +582,7 @@ fn answer(
 
 fn radio_names() -> &'static [String] {
     static NAMES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
-    NAMES.get_or_init(|| radio::stations().into_iter().map(|s| s.name).collect())
+    NAMES.get_or_init(|| crate::radio::stations().into_iter().map(|s| s.name).collect())
 }
 
 /// What sound remembers of a vehicle.
@@ -1110,139 +1111,6 @@ fn city(
             spec.cutoff = t.cutoff * (1.0 - 0.5 * shelter);
             studio.stage.play(spec, t.delay);
         }
-    }
-}
-
-#[derive(Default)]
-struct Receiver {
-    stations: Vec<Station>,
-    /// Each car keeps its station.
-    dials: HashMap<Entity, Option<usize>>,
-    car: Option<Entity>,
-    /// When the present station was tuned in.
-    since: f64,
-    /// The spoken break that is prepared, and its words.
-    words: (String, String),
-    /// The break whose words are on the screen.
-    said: String,
-    news: News,
-}
-
-fn car_radio(
-    mut studio: ResMut<Studio>,
-    clock: Res<Clock>,
-    weather: Res<Weather>,
-    pressed: Res<Pressed>,
-    server: Option<Res<AssetServer>>,
-    mut shown: ResMut<RadioNow>,
-    mut notices: MessageWriter<Notice>,
-    mut says: MessageWriter<Say>,
-    mut told: MessageReader<RadioNews>,
-    mut set: Local<Receiver>,
-) {
-    let (studio, set) = (&mut *studio, &mut *set);
-    told.read().for_each(|n| set.news.add(n.clone()));
-    if set.stations.is_empty() {
-        set.stations = radio::stations();
-    }
-    let car = studio.ride.filter(|_| studio.radio).map(|(car, _)| car);
-    let entered = car.is_some() && car != set.car;
-    set.car = car;
-    let Some(car) = car else {
-        set.news.cut();
-        shown.set_if_neq(RadioNow::default());
-        studio.bank.forget(&["radio/", "talk/"], &[]);
-        return;
-    };
-    if set.dials.len() > 64 {
-        set.dials.retain(|e, _| *e == car);
-    }
-    let count = set.stations.len();
-    let first = (Chance(car.to_bits()).roll() as usize) % count;
-    let dial = set.dials.entry(car).or_insert(Some(first));
-    let (next, last) = (pressed.now(Action::RadioNext), pressed.now(Action::RadioLast));
-    let turned = pressed.focus == Focus::Game && (next || last);
-    if turned {
-        *dial = if next { radio::turn(*dial, count) } else { radio::turn_back(*dial, count) };
-        studio.play("static", None, 1.0, 1.0);
-    }
-    let dial = *dial;
-    if turned || entered {
-        set.since = studio.now;
-        set.news.tuned();
-        let text = dial.map(|i| format!("{} {}", set.stations[i].frequency, set.stations[i].name));
-        if let Some(text) = text.or_else(|| turned.then(|| "Radio off".into())) {
-            notices.write(Notice { text, big: false, answer: turned });
-        }
-    }
-    let Some(index) = dial else {
-        set.news.cut();
-        shown.set_if_neq(RadioNow::default());
-        studio.bank.forget(&["radio/", "talk/"], &[]);
-        return;
-    };
-
-    let station = &set.stations[index];
-    let wall = studio.wall.unwrap_or_else(|| SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs_f64());
-    let now = station.on_air(wall);
-    let next = station.on_air(wall + now.left + 0.05);
-    let key = |air: &radio::OnAir| match air.line {
-        None => format!("radio/{}", station.tracks[air.track].file),
-        Some(_) => format!("talk/{}/{}", station.id, air.part),
-    };
-    let keys = [key(&now), key(&next)];
-    // A track takes a moment to decode, so the next part is made ready in time.
-    for (air, key) in [&now, &next].into_iter().zip(&keys).take(if now.left < 12.0 { 2 } else { 1 }) {
-        if air.line.is_none() {
-            if let Some(server) = &server {
-                studio.bank.load(key, server);
-            }
-        } else if set.words.0 != *key {
-            let words = station.words(air, clock.hour, radio::sky(weather.rain, weather.fog, weather.cloud));
-            set.words = (key.clone(), words.clone());
-            let voice = radio::hash(&station.id);
-            studio.bank.make(key, move || Clip::new(synth::talk(&words, voice), 1, synth::RATE));
-        }
-    }
-    studio.bank.forget(&["radio/", "talk/"], &[&keys[0], &keys[1]]);
-
-    let music = if now.line.is_none() { now.left as f32 } else { 0.0 };
-    let quiet = studio.now > studio.talk + 1.0;
-    let mut words = set.news.step(&station.id, music, quiet, if studio.paused { 0.0 } else { studio.dt });
-    if words.is_some() {
-        studio.play("jingle", None, 1.0, 1.0);
-    }
-    let title = if set.news.on() {
-        "News".into()
-    } else if now.line.is_none() {
-        station.tracks[now.track].title.clone()
-    } else {
-        String::new()
-    };
-    shown.set_if_neq(RadioNow { station: station.name.clone(), frequency: station.frequency.clone(), title, colour: station.colour() });
-    // The words come after the station's four notes, and stay until they can have been read.
-    if now.line.is_some() && set.words.0 == keys[0] && set.said != keys[0] && (1.2..4.0).contains(&now.at) && !studio.paused {
-        set.said.clone_from(&keys[0]);
-        words = Some((set.words.1.clone(), radio::reading(&set.words.1).max(now.left as f32)));
-    }
-    if let Some((text, seconds)) = words {
-        studio.talk = studio.talk.max(studio.now + seconds as f64);
-        says.write(Say { who: station.name.clone(), text, seconds, kind: Spoken::Street });
-    }
-    // The hiss of tuning covers the first quarter of a second.
-    let come = ((studio.now - set.since) as f32 - 0.25) / 0.35;
-    if come > 0.0
-        && let Some(clip) = studio.bank.clip(&keys[0])
-    {
-        let spec = Spec {
-            rank: 4,
-            gain: station.gain * 0.8 * come.min(1.0) * set.news.level() * if studio.paused { 0.3 } else { 1.0 },
-            cutoff: if studio.paused { 900.0 } else { OPEN },
-            from: now.at as f32,
-            always: true,
-            ..Spec::new("radio", clip, Group::Music)
-        };
-        studio.stage.hold((RADIO + index as u64, now.part as u8), spec, 0.5);
     }
 }
 

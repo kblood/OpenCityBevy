@@ -14,6 +14,7 @@ pub mod gators;
 pub mod guitar;
 pub mod guns;
 pub mod horses;
+pub mod hosts;
 pub mod mix;
 pub mod radio;
 pub mod score;

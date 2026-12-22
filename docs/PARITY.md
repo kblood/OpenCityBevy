@@ -27,7 +27,7 @@ web paths with `public/` or `docs/` start at its root.
 | First person | only through a gun's sight: `combat/weapon-view.js` | no | partly: a scope, and a view over the bonnet (`VIEWS` in `src/game.rs`) |
 | Quality levels | yes, four: `auto-quality.js` | yes, four: `Runtime/Tiers/QualityTiers.cs` | partly, three: they change the picture (`crates/oc-sky/src/wants.rs`), not how many people and cars there are |
 | Quality chosen by frame time | yes: `auto-quality.js` | no | no |
-| Spoken voices | yes: `social/index.js`, `public/audio/voices/` | no | no: lines are text; the radio has a wordless murmur, `crates/oc-sound/src/synth.rs` |
+| Spoken voices | yes: `social/index.js`, `public/audio/voices/` | no | yes, in the street and on the radio: `crates/oc-sound/src/voices.rs`, `crates/oc-sound/src/hosts.rs`; missions and news are text |
 | Pick a weapon with a number key | yes: `combat/index.js` | yes: `Runtime/Weapons/PlayerWeapons.cs` | yes: `crates/oc-hud/src/bindings.rs`, `play/arms-keys.txt` |
 | Homes, garages, own cars | yes: `buildings/index.js` | partly, garages: `Session/GarageHost.cs` | yes: `crates/oc-economy`, `play/estate.txt` |
 | Rooms to walk into | yes: `buildings/index.js` | no | yes: `crates/oc-interiors/src/rooms.rs`, `play/interiors.txt` |
@@ -49,7 +49,7 @@ In the order in which a player would notice them. Small, medium and large compar
 | 4 | *Done:* **Car thieves in the city**: somebody takes a car, a witness calls, police chase that car, and the player may help, watch or profit | `oc-people`, `oc-traffic`, `oc-police` | large |
 | 5 | **Groups that hold their streets**: the three groups of the hideouts stand on their corners, know a player who robbed them, and lose or win back ground | `oc-hideouts`, `oc-people` | large |
 | 6 | **Number keys for weapons**, 1 to 9, and in the key settings | `oc-combat`, `oc-hud` (`bindings.rs`) | small |
-| 7 | **Radio with more to hear**: each of the five stations has two songs and six lines of text; more songs, and hosts who speak (after 3) | `oc-sound`, `assets/sound/radio` | medium |
+| 7 | **Radio with more to hear**: done; four songs a station, and hosts who speak of the songs, the hour, the weather and the player's deeds | `oc-sound`, `assets/sound/radio` | medium |
 | 8 | **A bicycle** to ride, and cyclists in the streets. The sound for it is already there (`Make::Bicycle` in `oc-sound`) | `src/car.rs`, `oc-vehicles`, `oc-figures`, `oc-traffic` | medium |
 | 9 | **Play a finished mission again** from a list by act, without changing the story or paying twice | `oc-missions` (`phone.rs`) | small |
 | 10 | **Have the own car brought** by phone for a fee; now the player walks to it or fetches it from the tow lot | `oc-economy` (`garage.rs`), `oc-missions` (`phone.rs`) | small |
