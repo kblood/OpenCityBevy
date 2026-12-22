@@ -27,7 +27,7 @@ hold c 2
 shot 06-car
 place 648.6 238 200
 hold c 2
-swim 648.2 -6 236 0.6
+swim 648.1 -6 235.6 0.5
 shot 07-dropped-bag
 tap e
 wait 0.6
@@ -66,7 +66,7 @@ shot 17-hollow
 # Down between the containers, then in at the open doors
 swim 1132.6 -26 433.1 0.5
 hold c 4
-swim 1131.6 -30 430.8 0.6
+swim 1131.2 -30 429.9 0.5
 hold c 1
 state
 shot 18-safe
