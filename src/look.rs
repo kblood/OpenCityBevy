@@ -90,11 +90,14 @@ pub enum Layer {
     Goods,
     Bottles,
     Gear,
+    /// Steel under a car: seams, dirt and rust, 32 texels a metre.
+    Underside,
     Cars,
 }
 /// One texture tile covers this many metres.
 pub const TILE: f32 = 8.0;
 const N: usize = 128;
+const _: () = assert!(N == oc_bodywork::underside::TEXELS);
 
 // ---- material -----------------------------------------------------------------------------------------------------------
 
@@ -438,6 +441,10 @@ fn texel(layer: Layer, x: usize, y: usize) -> [f32; 4] {
                 _ => own(0x3a352f, 0.9),
             }
         }
+        Layer::Underside => {
+            let [r, g, b] = oc_bodywork::underside::texel(x, y);
+            [r, g, b, 1.0]
+        }
         Layer::Cars => grey(0.5),
     }
 }
@@ -465,6 +472,7 @@ const DRAWN: [Layer; Layer::Cars as usize] = [
     Layer::Goods,
     Layer::Bottles,
     Layer::Gear,
+    Layer::Underside,
 ];
 
 /// Half-size copy. Codes in alpha survive because a mip texel is one of its four sources there, and their mean in colour.
