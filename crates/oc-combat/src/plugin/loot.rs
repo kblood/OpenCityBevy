@@ -233,9 +233,8 @@ pub fn show_hands(
             *held = Held { weapon: id.into(), name, loaded, spare, aiming };
         }
         let wants = |part: Part| f.arms.wants(part).map(|w| w.name);
-        let mut full = [None; 4];
-        let laden = f.arms.all().iter().filter(|c| c.weapon.thrown().is_some_and(|t| c.rounds.loaded >= t.most));
-        full.iter_mut().zip(laden).for_each(|(to, c)| *to = Some(c.weapon.id));
-        fits.set_if_neq(Fits { silencer: wants(Part::Silencer), magazine: wants(Part::Magazine), full });
+        let mut room = [None; 24];
+        room.iter_mut().zip(f.arms.all()).for_each(|(to, c)| *to = Some((c.weapon.id, c.room())));
+        fits.set_if_neq(Fits { silencer: wants(Part::Silencer), magazine: wants(Part::Magazine), room });
     }
 }

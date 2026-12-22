@@ -144,8 +144,8 @@ pub struct Fits {
     /// The gun that the next one would go on.
     pub silencer: Option<&'static str>,
     pub magazine: Option<&'static str>,
-    /// What is thrown and carried as often as there is room for, by id.
-    pub full: [Option<&'static str>; 4],
+    /// Every weapon he carries, by id, and how many more of it or rounds for it he can carry.
+    pub room: [Option<(&'static str, u32)>; 24],
 }
 
 /// What matters about the customer.
@@ -161,14 +161,17 @@ pub struct Buyer {
 }
 
 pub fn refusal(gives: Gives, buyer: &Buyer) -> Option<&'static str> {
+    // The combat crate throws away what is more than there is room for: nobody pays for that.
+    let lost = |id, n: u32| buyer.fits.room.iter().flatten().any(|(it, room)| *it == id && *room < n.max(1));
     match gives {
         Gives::Health(_) if buyer.health >= buyer.full - 0.5 => Some("Health is full"),
         Gives::Vest if buyer.armour >= FULL_VEST - 0.5 => Some("Armour is full"),
         Gives::Plates if buyer.armour >= FULL_PLATES - 0.5 => Some("Armour is full"),
         Gives::Silencer if buyer.fits.silencer.is_none() => Some("You carry no gun that takes one"),
         Gives::Magazine if buyer.fits.magazine.is_none() => Some("You carry no gun that takes one"),
-        Gives::Thrown(id, _) if buyer.fits.full.contains(&Some(id)) => Some("You cannot carry more"),
         Gives::Rounds(gun, _) if buyer.holds != gun => Some("Hold the gun it is for"),
+        Gives::Weapon(id, 0) if lost(id, 0) => Some("You have one"),
+        Gives::Thrown(id, n) | Gives::Weapon(id, n) | Gives::Rounds(id, n) if lost(id, n) => Some("You cannot carry that many"),
         Gives::Look(seed) if buyer.look == seed => Some("You are wearing it"),
         _ => None,
     }

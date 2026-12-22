@@ -164,7 +164,8 @@ pub struct FieldView {
     pub of: usize,
 }
 
-/// What there is still room for. `full`: what is thrown and carried up to its most.
+/// What there is still room for. `room`: every weapon that is carried, and how many more of it (thrown things) or for it (rounds)
+/// can be. A club has room for none.
 ///
 /// The gun that the next silencer and the next larger magazine would go on: the one in hand if it takes one, else another that is
 /// carried. `None`: nobody should sell one. Written here for the **shops**.
@@ -172,5 +173,5 @@ pub struct FieldView {
 pub struct Fits {
     pub silencer: Option<&'static str>,
     pub magazine: Option<&'static str>,
-    pub full: [Option<&'static str>; 4],
+    pub room: [Option<(&'static str, u32)>; 24],
 }

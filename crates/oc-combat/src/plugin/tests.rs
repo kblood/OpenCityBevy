@@ -565,3 +565,18 @@ fn nobody_is_busted_with_a_gun_in_the_hand() {
     assert_eq!((s.held().weapon.as_str(), s.held().aiming, shots), ("", false, 0));
     assert_eq!(s.app.world().get::<Wields>(s.player).unwrap().0, "");
 }
+
+#[test]
+fn the_shops_are_told_what_there_is_room_for() {
+    let mut s = Street::new(vec![]);
+    s.arm("bat", 0);
+    s.arm("grenade", 2);
+    s.arm("launcher", 2);
+    let room = |s: &Street, id: &str| s.app.world().resource::<Fits>().room.iter().flatten().find(|r| r.0 == id).map(|r| r.1);
+    assert_eq!((room(&s, "bat"), room(&s, "grenade"), room(&s, "launcher"), room(&s, "rifle")), (Some(0), Some(4), Some(4), None));
+    // What is said to fit is what is taken, to the last one.
+    s.arm("launcher", 4);
+    s.arm("grenade", 4);
+    assert_eq!((s.held().loaded, room(&s, "grenade"), room(&s, "launcher")), (6, Some(0), Some(0)));
+    assert!(crate::weapons::WEAPONS.len() <= Fits::default().room.len(), "a place for each weapon there is");
+}

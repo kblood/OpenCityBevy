@@ -386,6 +386,12 @@ impl Carried {
     pub fn gun(&self) -> Option<&'static Gun> {
         parts::fitted(self.weapon, self.parts)
     }
+
+    /// How many more of a thrown weapon, or rounds for a gun, [`Arms::give`] would take.
+    pub fn room(&self) -> u32 {
+        let thrown = self.weapon.thrown().map_or(0, |t| t.most.saturating_sub(self.rounds.loaded));
+        self.gun().map_or(thrown, |g| g.most_spare().saturating_sub(self.rounds.spare))
+    }
 }
 
 /// Everything somebody carries, and what is in the hand.

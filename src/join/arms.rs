@@ -46,10 +46,10 @@ fn burning(mut commands: Commands, fires: Query<Entity, Added<combat::Burns>>) {
     }
 }
 
-/// The gun shop sells a part only for a gun that takes it, and nothing thrown to somebody whose pockets are full of it.
+/// The gun shop sells a part only for a gun that takes it, and nothing that there is no room for.
 fn parts(fits: Res<combat::Fits>, mut shop: ResMut<economy::GunParts>) {
     if fits.is_changed() {
-        shop.0 = goods::Fits { silencer: fits.silencer, magazine: fits.magazine, full: fits.full };
+        shop.0 = goods::Fits { silencer: fits.silencer, magazine: fits.magazine, room: fits.room };
     }
 }
 

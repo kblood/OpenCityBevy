@@ -94,7 +94,8 @@ fn the_gun_shop_sells_parts_for_what_is_carried() {
     let had = ids(&b);
     assert!(had.contains(&"plates".into()) && had.contains(&"marksman-rounds".into()) && had.contains(&"grenade".into()));
     assert!(!had.contains(&"vest".into()) && !had.contains(&"silencer".into()) && !had.contains(&"magazine".into()));
-    b.fits = goods::Fits { silencer: Some("Heron Longsight"), magazine: None, full: [Some("grenade"), None, None, None] };
+    b.fits = goods::Fits { silencer: Some("Heron Longsight"), magazine: None, ..goods::Fits::default() };
+    b.fits.room[0] = Some(("grenade", 0));
     let has = ids(&b);
     assert!(has.contains(&"silencer".into()) && !has.contains(&"grenade".into()) && has.contains(&"smoke".into()));
     // Only the rounds of the gun in hand are on the shelf; with bare hands all of them, each with its reason.
@@ -581,4 +582,18 @@ fn a_broken_file_is_refused_and_never_a_crash() {
     assert_eq!(save_refusal(true, 1, true), Some("Can't save now"));
     assert_eq!(save_refusal(false, 1, true), Some("Can't save while wanted"));
     assert_eq!((save_refusal(false, 0, true), save_refusal(false, 0, false)), (Some("Can't save during a mission"), None));
+}
+
+#[test]
+fn nobody_pays_for_what_the_pockets_have_no_room_for() {
+    let mut b = Buyer { health: 100.0, full: 100.0, holds: "launcher".into(), ..Buyer::default() };
+    let why = |b: &Buyer, kind, id: &str| goods::rows(kind, b, false).into_iter().find(|r| r.id == id).unwrap().refusal;
+    // The launcher comes with two shells, the flares are two in a packet.
+    for (room, weapon, shell, flares) in [(2, true, true, true), (1, false, true, false), (0, false, false, false)] {
+        b.fits.room[..3].copy_from_slice(&[Some(("bat", 0)), Some(("launcher", room)), Some(("flare", room))]);
+        let sold = |id| why(&b, Kind::Guns, id).is_none();
+        assert_eq!((sold("launcher"), sold("launcher-rounds"), sold("flare")), (weapon, shell, flares), "room for {room}");
+        assert!(sold("shotgun") && sold("grenade"), "he carries none yet");
+    }
+    assert!(why(&b, Kind::Pawn, "bat").is_some() && why(&b, Kind::Pawn, "knife").is_none());
 }
