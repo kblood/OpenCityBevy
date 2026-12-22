@@ -61,3 +61,16 @@ play/side-flight-plan.txt 300
 play/side-second-chair.txt 300
 play/side-look.txt 300
 play/story-23.txt 480
+play/birds-lake.txt 260
+play/birds-bay.txt 260
+play/birds-street.txt 260
+play/birds-night.txt 260
+play/birds-parrot.txt 260
+play/wildlife-city-day.txt 240
+play/wildlife-country.txt 240
+play/wildlife-fields.txt 240
+play/wildlife-water.txt 240
+play/wildlife-dusk.txt 260
+play/wildlife-night.txt 240
+play/wildlife-watch.txt 280
+play/wildlife-snake.txt 240
