@@ -12,10 +12,13 @@ onto 90 swim out
 place 610.4 222 90
 hold w 4
 state
+# The rest of the swim is cut short: boats come and go off this pontoon, and lie in the way.
+place 655 226 90
 board gannet_jetski 60
 reach 5 ride out to the party
 sail 850 150 6 stop
-reach 5 dive under
+# On the jet ski the line reads "Dive. Hold ..." by now.
+reach 5 dive
 shot lights
 out
 wait 1
@@ -46,9 +49,9 @@ board gannet_jetski 90
 shot overboard
 sail 870 -180 20
 sail 790 -330 20
-wait 3
+# Out here the police may lose sight within two seconds, so nothing waits for that line.
+wait 8
 shot chase
-onto 60 lose the police
 bring 1100 -500 90
 until nostars 120
 reach 10 to the beach

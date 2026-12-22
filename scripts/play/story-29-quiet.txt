@@ -40,8 +40,8 @@ reach 10 hide the truck
 state
 taxi 62 607 5 6
 taxi 46 602 6 6
-taxi 10 601 6 7
-taxi -8 592 5 6
+# Not over the pavement: people walk by there without end, and the script waits for each of them.
+taxi 24 601 4 7
 shot out
 state
 # The yard is off the road, behind a row of trees.
