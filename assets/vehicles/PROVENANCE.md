@@ -11,6 +11,7 @@ No outside mesh, texture or photo is used. Licence: MIT, like the code.
 | `fire_engine` | Fire engine with lockers and a ladder. |
 | `dray_box` | Small box truck; the cab takes the body paint. |
 | `tow_truck` | Truck with a deck and a crane; the cab takes the body paint. |
+| `burdock_tractor` | The farm's tractor with a harrow behind; the bonnet and the mudguards take the paint. |
 | `basalt_roadster`, `pip_commuter` | The two motorbikes, sized from `crates/oc-vehicles/src/bikes.rs`. |
 
 Names, makes and liveries are invented. Cars have the format `opencity-bevy.car.v1` of `assets/cars`; bikes have

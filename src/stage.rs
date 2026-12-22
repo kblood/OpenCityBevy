@@ -511,10 +511,10 @@ fn show_cars(
             let Ok((mut at, _, mut shown)) = pieces.get_mut(*wheel) else { continue };
             let turned = shown.set_if_neq(if near { Visibility::Inherited } else { Visibility::Hidden });
             if near && (moved || turned) {
-                let [x, _, z] = model.wheels[k];
+                let [x, hub, z] = model.wheels[k];
                 let front = k < 2;
                 // Off the ground the wheels hang from the body.
-                let y = (car.wheel_height[k] - car.position.y).max(-0.12) + model.wheel_radius;
+                let y = (car.wheel_height[k] - car.position.y).max(-0.12) + hub;
                 let turn =
                     Quat::from_rotation_y(if front { car.steer } else { 0.0 }) * Quat::from_rotation_x(car.wheel_turn[!front as usize]);
                 *at = Transform::from_xyz(x, y, z - middle).with_rotation(turn);
