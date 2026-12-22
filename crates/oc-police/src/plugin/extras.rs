@@ -131,14 +131,8 @@ pub fn helicopter(
     }
 }
 
-/// Police cars, the helicopter and callers on the map while the player is wanted or somebody phones.
-pub fn blips(
-    clock: Res<Clock>,
-    police: Res<Police>,
-    blips: Option<ResMut<Blips>>,
-    units: Query<(Entity, &Body, &Unit)>,
-    helis: Query<&Body, With<Pilot>>,
-) {
+/// Police cars and the helicopter on the map while the player is wanted.
+pub fn blips(police: Res<Police>, blips: Option<ResMut<Blips>>, units: Query<(Entity, &Body, &Unit)>, helis: Query<&Body, With<Pilot>>) {
     let Some(mut blips) = blips else { return };
     blips.0.retain(|key, _| !key.starts_with("police:"));
     let Some(mark) = &police.mark else { return };
@@ -152,14 +146,6 @@ pub fn blips(
         }
         if let Some(body) = helis.iter().next() {
             put("air".into(), body.at.with_y(0.0), BlipIcon::Police, false);
-        }
-    }
-    // A caller blinks: there is still time to stop them.
-    if (clock.seconds * 3.0) as i64 % 2 == 0 {
-        for call in police.level.calls().iter().filter(|c| !c.official) {
-            if let Some(f) = police.folk.iter().find(|f| f.who.to_bits() == call.who && !f.dead) {
-                put(format!("call:{}", call.who), f.at, BlipIcon::Enemy, false);
-            }
         }
     }
 }

@@ -6,21 +6,15 @@ use crate::{
     flat,
     sight::{Eye, Hint, Sighting, hears},
     wanted::OFFICER_CALL,
-    wants::{CallerScared, ClearStars, Report, ReportStopped, SetStars},
+    wants::{ClearStars, Report, ReportStopped, SetStars},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_city::collide::World as Solids;
-use oc_contract::{
-    Action, Alarm, AlarmKind, Body, Clock, Crime, CrimeKind, Dead, Fired, Focus, Pressed, Prompt, Restored, Role, Seated, Setback, Town,
-    View, Wanted,
-};
+use oc_contract::{Alarm, AlarmKind, Body, Clock, Crime, CrimeKind, Dead, Fired, Restored, Role, Seated, Setback, Town, Wanted};
 
 /// Criminals chased at the same time, and how long one stays hunted unseen.
 const CASES: usize = 2;
 const CASE_LOST: f64 = 25.0;
-/// Interact stops a call within this distance; a gun aimed past the caller this near does from further away.
-const STOP_REACH: f32 = 4.0;
-const GUN_REACH: (f32, f32) = (15.0, 0.85);
 
 pub fn offence(kind: CrimeKind) -> Offence {
     match kind {
@@ -39,42 +33,13 @@ pub fn offence(kind: CrimeKind) -> Offence {
     }
 }
 
-/// The player can stop somebody who is calling: go there and take the phone, or point a gun at them.
-pub fn callers(
-    pressed: Option<Res<Pressed>>,
-    view: Option<Res<View>>,
-    prompt: Option<ResMut<Prompt>>,
-    mut police: ResMut<Police>,
-    mut out: Out,
-) {
+/// A caller who is dead or gone says no more. The crowd itself lets the player stop a call, and sends `CallStopped`.
+pub fn callers(mut police: ResMut<Police>) {
     let p = &mut *police;
-    let calls: Vec<u64> = p.level.calls().iter().filter(|c| !c.official).map(|c| c.who).collect();
-    let Some(mark) = p.mark.clone() else { return };
-    let playing = pressed.as_ref().is_some_and(|k| k.focus == Focus::Game);
-    let mut near = false;
-    for bits in calls {
-        let caller = p.folk.iter().find(|f| f.who.to_bits() == bits).copied();
-        let Some(caller) = caller.filter(|c| !c.dead) else {
-            p.level.stop(bits);
-            continue;
-        };
-        let far = caller.at.distance(mark.at);
-        let beside = mark.car.is_none() && far < STOP_REACH;
-        near |= beside;
-        let threatened = mark.aiming
-            && far < GUN_REACH.0
-            && view.as_ref().is_some_and(|v| {
-                let to = caller.at + Vec3::Y * 1.2 - v.eye;
-                let along = to.dot(v.forward);
-                along > 0.0 && (to - v.forward * along).length() < GUN_REACH.1
-            });
-        if threatened || (beside && playing && pressed.as_ref().is_some_and(|k| k.now(Action::Interact))) {
-            p.level.stop(bits);
-            out.scared.write(CallerScared { who: caller.who });
-        }
-    }
-    if near && let Some(mut prompt) = prompt {
-        prompt.offer(7, "E  STOP THE CALL");
+    let cut: Vec<u64> =
+        p.level.calls().iter().map(|c| c.who).filter(|who| !p.folk.iter().any(|f| f.who.to_bits() == *who && !f.dead)).collect();
+    for who in cut {
+        p.level.stop(who);
     }
 }
 
