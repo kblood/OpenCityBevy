@@ -2231,6 +2231,7 @@ fn look_aside(play: Res<Play>, riders: Query<&Rider>, boats: Query<&Body>, mut g
     let out = Vec3::new(yaw.sin(), 0.2, yaw.cos()).normalize();
     let middle = middle + Vec3::Y * 0.25;
     game.eye.place = middle + out * (near + 1.1 * wide);
+    game.eye.own = None;
     (game.eye.yaw, game.eye.pitch) = ((-out.x).atan2(-out.z), out.y.asin());
     *view = View { eye: game.eye.place, forward: -out };
 }

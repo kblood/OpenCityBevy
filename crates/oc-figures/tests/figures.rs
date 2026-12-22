@@ -32,6 +32,7 @@ fn now(solids: &World) -> Now<'_> {
         load: None,
         pulled: None,
         target: None,
+        own: None,
         dt: DT,
         solids,
         cars: &[],

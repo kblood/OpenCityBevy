@@ -2,12 +2,12 @@
 //! once a frame, and tells who hit whom. Nothing here draws.
 
 use crate::{
-    blinkers,
+    blinkers, cab,
     car::{self, Car, Model, Worn, forward, left},
     collide::{World as Solids, rects},
     doors::{self, Entering},
-    game::Game,
-    join::water::Land,
+    game::{Game, Head, OWN_IN_CAR, SeatEye},
+    join::{tuned, water::Land},
     passenger,
     player::{HEIGHT, RADIUS, RUN, STEP_UP, WALK, Walker},
     ride,
@@ -16,7 +16,7 @@ use crate::{
 use bevy::prelude::*;
 use oc_combat::wants::{CarAim, InCover, TurnView};
 use oc_contract::*;
-use oc_figures::wants::Rides;
+use oc_figures::wants::{Afloat, Dragged, Inside, OwnEyes, Posed, Rides, Stance};
 use oc_missions::sea;
 use oc_traffic::wants::WaitThere;
 use oc_vehicles::{bike::Bike, damage::Handling, wants::Shove};
@@ -521,14 +521,18 @@ fn player_wishes(
     game.eye.turn(look, seated.is_some(), flies, clock.dt);
     for k in kicks.read() {
         game.eye.yaw += k.yaw;
-        game.eye.pitch = (game.eye.pitch - k.pitch).clamp(-game.eye.most_up(), 0.95);
+        game.eye.pitch = (game.eye.pitch - k.pitch).clamp(-game.eye.most_up(), game.eye.most_down());
     }
     let aboard = flies || game.ride.is_some();
     game.eye.behind = free && !flies && !held.aiming && pressed.is(Action::LookBehind);
-    if free && !aboard && pressed.now(Action::Camera) {
-        let bike = game.driving.is_some_and(|i| game.models[game.vehicles[i].model].bike.is_some());
-        let text = game.eye.next_view(seated.is_some(), bike, held.aiming).into();
-        notice.write(Notice { text, big: false, answer: true });
+    if free && (seated.is_some() || !aboard) && pressed.now(Action::Camera) {
+        let bonnet = game.driving.is_some_and(|i| game.models[game.vehicles[i].model].bike.is_none());
+        let mut text = game.eye.next_view(seated.is_some(), bonnet, held.aiming);
+        if seated.is_some() && game.head.kept && game.eye.in_car == OWN_IN_CAR {
+            // There is nothing to see from in there.
+            text = game.eye.next_view(true, bonnet, false);
+        }
+        notice.write(Notice { text: text.into(), big: false, answer: true });
     }
     let able = free && !dead && !caught && !matches!(act, Act::Cuffed | Act::HandsUp | Act::Limp);
     let step = if able { pressed.step.clamp_length_max(1.0) } else { Vec2::ZERO };
@@ -550,7 +554,9 @@ fn player_wishes(
         return;
     }
     let yaw = game.eye.yaw;
-    let speed = if held.aiming {
+    // From their own eyes the player looks where the picture does, and nobody runs backwards.
+    let own = game.eye.own.is_some();
+    let speed = if held.aiming || own && step.y < -0.1 && !pressed.is(Action::Crouch) {
         WALK
     } else if pressed.is(Action::Crouch) {
         1.2
@@ -561,7 +567,7 @@ fn player_wishes(
     };
     walk.way = forward(yaw) * step.y - left(yaw) * step.x;
     walk.speed = speed;
-    walk.face = held.aiming.then_some(yaw);
+    walk.face = (held.aiming || own).then_some(yaw);
     walk.jump = able && pressed.now(Action::Jump);
 }
 
@@ -808,6 +814,33 @@ pub(crate) fn carry_seated(
     }
 }
 
+type Eyed =
+    (Entity, &'static Act, Option<&'static Rides>, Option<&'static Stance>, Option<&'static Afloat>, (Has<Dead>, Has<Posed>, Has<Inside>));
+
+/// Falling faster than this, after 2.6 m or so, the player is watched and does not look for themselves.
+const WATCHED_FALL: f32 = 8.5;
+
+/// Where the eye of somebody in a car is by now, as [`place_transforms`] and the drawing of the car have it.
+fn eye_in_car(car: &Car, model: &Model, seat: u8, ahead: f32, drop: f32) -> Option<SeatEye> {
+    let eye = cab::eye(model, seat)?;
+    let low = tuned::settle(car.tip.offset(&model.hull), car.tip.angle, drop).1;
+    let level = Quat::from_rotation_y(car.yaw + car.yaw_rate * ahead);
+    let tilt = Quat::from_rotation_y(-car.yaw) * car.rotation();
+    let on = car.velocity * ahead;
+    let middle = (model.z[0] + model.z[1]) / 2.0;
+    let at = car.middle(model) + Vec3::new(on.x, 0.0, on.y) + level * (low.extend(-middle) + tilt * eye);
+    let wheel = (seat == 0).then(|| (cab::wheel(model), cab::turned(car, model)));
+    Some(SeatEye { at, turn: level * tilt, leans: 1.0, wheel })
+}
+
+/// The figures draw the player for the camera that this frame ended up with, which may be lent to a film or a phone.
+fn lend_eyes(game: Res<Game>, eyes: Option<ResMut<OwnEyes>>) {
+    let now = game.own_eyes();
+    if let Some(mut eyes) = eyes.filter(|e| e.now != now) {
+        eyes.now = now;
+    }
+}
+
 /// Copies what the screen and the tests need to know about the player and the cars into [`Game`], and places the camera.
 pub(crate) fn follow_player(
     clock: Res<Clock>,
@@ -817,9 +850,11 @@ pub(crate) fn follow_player(
     mut game: ResMut<Game>,
     mut centre: ResMut<Centre>,
     mut view: ResMut<View>,
-    player: Query<(&Body, &Walker, Option<&Seated>, Has<CarAim>), With<Player>>,
+    player: Query<(&Body, &Walker, Option<&Seated>, Has<CarAim>, Eyed), With<Player>>,
     cars: Query<(Entity, &Car, &Built, &Vehicle), Without<Person>>,
     fresh: Query<Entity, Added<Car>>,
+    (pressed, eyes, dragged): (Res<Pressed>, Option<Res<OwnEyes>>, Query<&Dragged>),
+    drawn: Query<(&Motion, tuned::Shown), With<Car>>,
 ) {
     let game = &mut *game;
     if !Arc::ptr_eq(&game.solids, &town.solids) {
@@ -838,7 +873,7 @@ pub(crate) fn follow_player(
             game.vehicles.push(crate::game::Vehicle { entity, car: car.clone(), model: built.model, paint: vehicle.paint });
         }
     }
-    let Ok((body, walker, seated, shoots)) = player.single() else { return };
+    let Ok((body, walker, seated, shoots, eyed)) = player.single() else { return };
     game.walker.clone_from(walker);
     let at_wheel = seated.map(|s| s.car);
     if at_wheel != game.at_wheel {
@@ -854,10 +889,33 @@ pub(crate) fn follow_player(
     if shoots {
         game.eye.idle = 0.0;
     }
-    game.look(clock.dt, moves.sim.ahead(), held.aiming, cover.and_then(|c| c.0));
-    let (sy, cy) = game.eye.facing().sin_cos();
-    let (sp, cp) = game.eye.behind_pitch().sin_cos();
-    *view = View { eye: game.eye.place, forward: Vec3::new(sy * cp, -sp, cy * cp) };
+    let (me, act, rides, stance, afloat, (dead, posed, inside)) = eyed;
+    let ahead = moves.sim.ahead();
+    let busy = match seated {
+        Some(_) => inside || matches!(act, Act::Cuffed | Act::HandsUp | Act::Limp | Act::GetIn | Act::GetOut),
+        None => {
+            let free = matches!(act, Act::Move | Act::Aim(_) | Act::Fire(_) | Act::Reload | Act::Punch(_) | Act::Swing(_))
+                || matches!(act, Act::Block | Act::Flinch | Act::Talk | Act::CallPhone);
+            !free || posed || afloat.is_some() || walker.climbs() || dragged.iter().any(|d| d.by == me)
+        }
+    };
+    let falls = seated.is_none() && !walker.grounded && (game.head.falls || walker.fall < -WATCHED_FALL);
+    let seat = seated.and_then(|s| {
+        let car = cars.get(s.car).ok().map(|c| (c.1, &game.models[c.2.model])).filter(|c| c.1.bike.is_none());
+        if let Some((car, model)) = car {
+            let (motion, fitted) = drawn.get(s.car).ok()?;
+            let ahead = if *motion == Motion::Guided { 0.0 } else { ahead };
+            return eye_in_car(car, model, s.seat, ahead, tuned::glass_and_drop(fitted).1);
+        }
+        let rides = rides?;
+        // Until the figures have told where the eye is, about where it is.
+        let up = eyes.as_ref().map(|e| e.eye).filter(|e| *e != Vec3::ZERO).unwrap_or(Vec3::new(0.0, 0.73, 0.05));
+        Some(SeatEye { at: rides.seat + rides.turn * up, turn: rides.turn, leans: 0.5, wheel: None })
+    });
+    let crouch = stance.map_or_else(|| f32::from(u8::from(pressed.is(Action::Crouch))), |s| f32::from(u8::from(s.crouch)));
+    game.head = Head { kept: dead || busy || falls, falls, crouch, seat };
+    game.look(clock.dt, ahead, held.aiming, cover.and_then(|c| c.0));
+    *view = View { eye: game.eye.place, forward: game.forward() };
 }
 
 /// Tells about the contacts of this frame.
@@ -988,6 +1046,7 @@ impl Plugin for CorePlugin {
                 (move_all, carry_seated, follow_player, place_transforms).chain().in_set(Between::Drive),
                 tell.in_set(Phase::Contact),
                 passenger::sees_the_hint.in_set(Phase::Show),
+                lend_eyes.after(Phase::React).before(Phase::Show).run_if(resource_exists::<Game>),
             ),
         );
     }

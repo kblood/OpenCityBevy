@@ -1,6 +1,7 @@
 pub mod blinkers;
 pub mod boom;
 pub mod bot;
+pub mod cab;
 pub mod car;
 pub mod citymesh;
 pub mod core;

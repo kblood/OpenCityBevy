@@ -121,6 +121,11 @@ impl Walker {
         (free && (0..6).all(clear)).then_some(Vec3::new(at.x, top, at.y))
     }
 
+    /// On the way up a wall, or over its edge.
+    pub fn climbs(&self) -> bool {
+        self.climb.is_some()
+    }
+
     /// Nothing to do: standing still on the ground.
     pub fn idle(&self) -> bool {
         self.grounded && self.velocity == Vec2::ZERO && self.fall == 0.0 && self.stride < 1e-3 && self.air < 1e-3

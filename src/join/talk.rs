@@ -468,6 +468,19 @@ pub fn field_of_view(settings: Res<hud::Settings>, mut game: ResMut<Game>, mut f
     }
 }
 
+/// The places of the camera that the player chose last, on foot and on wheels, are there again next time.
+pub fn chosen_views(mut settings: ResMut<hud::Settings>, mut game: ResMut<Game>) {
+    let (said, shown) = ((settings.foot_view, settings.car_view), (game.eye.on_foot, game.eye.in_car));
+    if said == shown {
+        return;
+    }
+    if settings.is_changed() || game.is_added() {
+        (game.eye.on_foot, game.eye.in_car) = said;
+    } else {
+        (settings.foot_view, settings.car_view) = shown;
+    }
+}
+
 /// The settings say how loud; sound wants shares of one.
 pub fn volumes(settings: Res<hud::Settings>, mut volumes: ResMut<sound::Volumes>) {
     if !settings.is_changed() {

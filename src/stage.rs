@@ -2,6 +2,7 @@
 //! HUD come from their own systems and meet here. Nothing here changes the rules.
 
 use crate::{
+    cab,
     car::Car,
     citymesh,
     core::{Built, Fleet},
@@ -583,7 +584,9 @@ pub(crate) fn show_cars(
             continue;
         }
         if let Ok((mut at, mut tag, _)) = pieces.get_mut(parts.body) {
-            tag.set_if_neq(MeshTag::new(TAG_TINT | paint & 0xff_ffff | lamps | brake | shade));
+            // Whoever looks out of it sees through its glass.
+            let open = if players && game.eye.own.is_some() { TAG_SEE_THROUGH } else { 0 };
+            tag.set_if_neq(MeshTag::new(TAG_TINT | paint & 0xff_ffff | lamps | brake | shade | open));
             let place = low.extend(-middle);
             if moved || at.translation != place {
                 // The parent stands level; the body leans on it.
@@ -740,6 +743,7 @@ impl Plugin for StagePlugin {
                         dent_cars,
                         tuned::dress,
                         show_cars,
+                        cab::show,
                     )
                         .chain()
                         .in_set(Phase::Show)

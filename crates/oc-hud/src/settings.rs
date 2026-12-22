@@ -19,6 +19,9 @@ pub const LIMITS: [u32; 3] = [0, 60, 30];
 /// The usual field of view, and the least and the most.
 pub const FOV: u8 = 60;
 pub const FOVS: (u8, u8) = (45, 85);
+/// So many places the camera has on foot, and in or on a vehicle; the last of each is the player's own eyes. The camera key goes
+/// through them, and no page has them.
+pub const VIEWS: (usize, usize) = (4, 5);
 /// How much is shown of the sequences that tell the story.
 pub const FILMS: [&str; 3] = ["Full", "Short", "Off"];
 pub const WOBBLES: [&str; 3] = ["Off", "Subtle", "Strong"];
@@ -84,6 +87,9 @@ pub struct Settings {
     pub tips: bool,
     /// Kinds of marks the maps leave out, by their name in `view::ICONS`.
     pub hidden: Vec<String>,
+    /// The places of the camera that were chosen last, of so many as [`VIEWS`] has.
+    pub foot_view: usize,
+    pub car_view: usize,
 }
 
 impl Default for Settings {
@@ -122,6 +128,8 @@ impl Default for Settings {
             turn_map: true,
             tips: true,
             hidden: Vec::new(),
+            foot_view: 1,
+            car_view: 1,
         }
     }
 }
@@ -160,6 +168,8 @@ impl Settings {
         self.colours = self.colours.min(COLOURS.len() - 1);
         self.hidden = view::ICONS.iter().filter(|(i, name)| !i.stays() && self.hides(name)).map(|i| i.1.to_owned()).collect();
         self.fov = self.fov.clamp(FOVS.0, FOVS.1);
+        self.foot_view = self.foot_view.min(VIEWS.0 - 1);
+        self.car_view = self.car_view.min(VIEWS.1 - 1);
         self
     }
 }
