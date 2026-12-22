@@ -105,6 +105,10 @@ fn meter(
     }
 }
 impl Meter {
+    /// What the last frame took, once the slow pace is over.
+    pub fn newest(&self) -> Option<f32> {
+        self.times.get(5..)?.last().copied()
+    }
     /// Ends the measuring, and what came out.
     pub fn stop(&mut self) -> String {
         let name = self.name.take().unwrap_or_default();

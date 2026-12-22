@@ -219,6 +219,12 @@ impl Laps {
 /// The same of the drawing side.
 #[derive(Resource)]
 struct Drawing(Laps);
+/// Where the time of a frame went that everybody sees.
+fn tell_slow(now: f64, ms: f32, (game, drawing): &(Res<Laps>, Res<Drawing>)) {
+    if ms > 16.0 {
+        println!("{now:7.1}  SLOW {ms:.1} ms: game{}; drawing{}", game.slower(), drawing.0.slower());
+    }
+}
 fn begin_laps(laps: Res<Laps>) {
     laps.begin();
 }
@@ -984,8 +990,8 @@ fn act(
                 let ms = now.duration_since(*last).as_secs_f32() * 1000.0;
                 all.push(ms);
                 *last = now;
-                if ms > 16.0 && all.len() > 10 {
-                    println!("{:7.1}  SLOW {ms:.1} ms: game{}; drawing{}", w.clock.seconds, laps.0.slower(), laps.1.0.slower());
+                if all.len() > 10 {
+                    tell_slow(w.clock.seconds, ms, &laps);
                 }
             }
             if all.iter().sum::<f32>() > number(1, 5.0) * 1000.0 {
@@ -1157,6 +1163,9 @@ fn act(
         "frames" => {
             if first {
                 meter.name = Some(word(2).into());
+            }
+            if let Some(ms) = meter.newest() {
+                tell_slow(w.clock.seconds, ms, &laps);
             }
             // Slowly round once.
             hands.turn = Vec2::new(std::f32::consts::TAU / number(1, 6.0) * 0.004, 0.0);
