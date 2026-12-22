@@ -10,11 +10,47 @@ use crate::{
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_city::collide::{World as Solids, clouded};
-use oc_contract::{Alarm, AlarmKind, Body, Clock, Crime, CrimeKind, Dead, Fired, OffRoad, Restored, Role, Seated, Setback, Town, Wanted};
+use oc_contract::{
+    Alarm, AlarmKind, Body, Clock, Crime, CrimeKind, Dead, Fired, OffRoad, Restored, Role, Say, Seated, Setback, Spoken, Town, Wanted,
+};
 
 /// Criminals chased at the same time, and how long one stays hunted unseen.
 const CASES: usize = 2;
 const CASE_LOST: f64 = 25.0;
+
+/// An officer this near takes the player's horn for meant.
+const HONKED: f32 = 25.0;
+/// Horns that follow each other this closely count together, so many of them are too many, and then it is quiet for a while.
+const HONKS_WITHIN: f64 = 6.0;
+const TOO_MANY: u32 = 3;
+const SAID_FOR: f64 = 9.0;
+
+/// How much the horn has got on an officer's nerves. It never gets worse than a word.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Honks {
+    count: u32,
+    last: f64,
+    said: u32,
+    quiet_until: f64,
+}
+impl Honks {
+    /// One more. Gives what the officer says to it, if anything.
+    pub fn blow(&mut self, now: f64) -> Option<&'static str> {
+        self.count = if self.count > 0 && now - self.last < HONKS_WITHIN { self.count + 1 } else { 1 };
+        self.last = now;
+        if self.count < TOO_MANY || now < self.quiet_until {
+            return None;
+        }
+        let lines = [
+            "Yes. That is a horn. Now leave it alone!",
+            "I can hear you. So can the whole street!",
+            "Once more, and I take that horn home with me!",
+        ];
+        let line = lines[self.said as usize % lines.len()];
+        (self.count, self.quiet_until, self.said) = (0, now + SAID_FOR, self.said + 1);
+        Some(line)
+    }
+}
 
 pub fn offence(kind: CrimeKind) -> Offence {
     match kind {
@@ -298,6 +334,7 @@ pub struct News<'w, 's> {
     restored: MessageReader<'w, 's, Restored>,
     seats: Query<'w, 's, &'static Seated>,
     off_road: Query<'w, 's, &'static OffRoad>,
+    say: MessageWriter<'w, Say>,
 }
 
 /// How far the police hear something.
@@ -392,7 +429,7 @@ pub fn hear(
             continue;
         }
         let from_player = alarm.by == Some(mark.who) || alarm.by.is_some() && alarm.by == mark.car;
-        let mut heard = false;
+        let (mut heard, mut annoyed) = (false, false);
         for (_, body, mut cop, dead, _) in &mut cops {
             let distance = body.at.distance(alarm.at);
             if dead || distance > far || !hears(far, distance, line(&town.solids, body.at + Vec3::Y * 1.6, alarm.at + Vec3::Y)) {
@@ -403,6 +440,17 @@ pub fn hear(
                 unit.eye.hear(now);
             }
             heard = true;
+            annoyed |= alarm.kind == AlarmKind::Horn && distance < HONKED && now >= cop.down_until;
+        }
+        // On an ordinary day: in a hunt they have other things to say. It is a nuisance, not a crime.
+        let ordinary = p.level.stars() == 0 && p.busted.is_none() && now >= p.quiet_until;
+        if annoyed
+            && ordinary
+            && from_player
+            && alarm.by == mark.car
+            && let Some(line) = p.honks.blow(now)
+        {
+            news.say.write(Say { who: "Officer".into(), text: line.into(), seconds: 2.5, kind: Spoken::Street });
         }
         if heard && from_player {
             p.level.heard(alarm.at, now);

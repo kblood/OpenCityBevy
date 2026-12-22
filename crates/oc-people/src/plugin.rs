@@ -16,6 +16,8 @@ use std::time::{Duration, Instant};
 
 /// Our name in [`Owner`] and [`Release`]. Whoever is released to it walks on as one of the crowd, in a hurry to get away.
 pub const PEOPLE: &str = "people";
+/// Nobody farther off than this looks round at a whistle.
+const WHISTLE: f32 = 14.0;
 /// Nobody farther off than this matters to the crowd.
 const NEAR: f32 = 140.0;
 /// How long a body may take to appear.
@@ -38,7 +40,7 @@ pub struct PeoplePlugin;
 impl Plugin for PeoplePlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<Witnessed>().add_message::<CallStopped>().add_message::<CrossingCall>().add_message::<DropCash>();
-        app.add_message::<StrollOn>();
+        app.add_message::<StrollOn>().add_message::<Whistled>();
         app.add_message::<Treat>().init_resource::<Meeting>();
         app.init_resource::<WalkLights>().init_resource::<Masked>().init_resource::<Lying>();
         let ready = resource_exists::<Pavement>;
@@ -580,6 +582,10 @@ fn carry_out(deed: Deed, people: &mut People, around: &Around, mine: &Query<OnMi
                     let lines = ["Hey! Watch it!", "Eyes open, pal!", "Excuse you!", "In a hurry, are we?", "I'm walking here!"];
                     ("Passer-by", lines[n as usize % lines.len()])
                 }
+                Speech::Honked(n) => {
+                    let lines = ["All right, all right!", "I've got legs, not wheels!", "Where's the fire?", "I'm going, I'm going!"];
+                    ("Passer-by", lines[n as usize % lines.len()])
+                }
                 Speech::ComeHere => ("Passer-by", "That's it. Come here!"),
                 Speech::KeepRunning => ("Passer-by", "Yeah, you keep running!"),
                 Speech::Likes(n) => {
@@ -620,6 +626,7 @@ struct News<'w, 's> {
     fired: MessageReader<'w, 's, Fired>,
     crash: MessageReader<'w, 's, Crash>,
     crime: MessageReader<'w, 's, Crime>,
+    whistled: MessageReader<'w, 's, Whistled>,
 }
 
 /// What the player's words did to them.
@@ -721,6 +728,16 @@ fn hear(
             people.crowd.trouble.note(now, flat(at), CLEARED);
         }
         people.crowd.alarm(now, solids, streets, fright, flat(at), at.y, e.by.map(Entity::to_bits), e.reach);
+        // Somebody sits at that horn: it is a car, and it wants to go on.
+        if e.kind == AlarmKind::Horn
+            && let Some((body, None, _)) = e.by.and_then(|by| known.get(by).ok())
+        {
+            people.crowd.honked(now, streets, flat(body.at), Vec2::new(body.yaw.sin(), body.yaw.cos()));
+        }
+    }
+    for e in news.whistled.read() {
+        // Some look round.
+        people.crowd.alarm(now, solids, streets, Fright::Horn, flat(e.at), e.at.y, Some(e.by.to_bits()), e.reach.min(WHISTLE));
     }
     for crime in news.crime.read() {
         // The police break no law here, and one crime is one story: not each shot of a burst.

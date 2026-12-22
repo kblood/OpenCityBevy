@@ -30,6 +30,8 @@ const TURN_ROUND: f32 = 4.0;
 const DARES: f32 = 40.0;
 /// Nobody appears this near to a dangerous place.
 const SHY: f32 = 25.0;
+/// So far before somebody a driver takes their horn for meant.
+const HONK_AHEAD: f32 = 22.0;
 /// Pushes light things out of the way at this pace.
 const PUSH_PACE: f32 = 2.0;
 /// An emergency car that stands or creeps is made way for as long as this; then it has arrived.
@@ -335,6 +337,22 @@ impl Street {
     pub fn take(&mut self, id: u32) -> Option<Car> {
         let i = self.cars.iter().position(|c| c.id == id)?;
         Some(self.cars.remove(i))
+    }
+    /// The nearest car right before somebody at the wheel who looks along `way`, if it goes the same way.
+    pub fn before(&self, at: Vec2, way: Vec2) -> Option<u32> {
+        let ahead = |c: &Car| (c.at - at).dot(way);
+        let near = |c: &&Car| (1.0..HONK_AHEAD).contains(&ahead(c)) && (c.at - at).perp_dot(way).abs() < 2.5;
+        let same = |c: &&Car| c.forward.dot(way) > 0.5 && self.now >= c.halt_until;
+        self.cars.iter().filter(near).filter(same).min_by(|a, b| ahead(a).total_cmp(&ahead(b))).map(|c| c.id)
+    }
+    /// Its driver was honked at and gets on with it: past what holds the car up sooner than otherwise, and a little faster.
+    pub fn go_on(&mut self, id: u32) {
+        if let Some(c) = self.car_mut(id) {
+            if c.held_up > 1.5 {
+                c.nerve = c.nerve.min(c.held_up.max(4.0));
+            }
+            c.pace = c.pace.max((c.pace * 1.12).min(1.15));
+        }
     }
     /// Brakes to a stop and stands for so long. 0 lets it go.
     pub fn halt(&mut self, id: u32, seconds: f32) {
@@ -2049,6 +2067,25 @@ mod tests {
             assert!(depth < 0.1, "at {time:.1} s cars overlap by {who}");
         }
         driven
+    }
+
+    #[test]
+    fn a_horn_is_meant_for_the_next_car_that_goes_the_same_way() {
+        let mut s = street(4);
+        for _ in 0..20 {
+            s.populate(Vec2::ZERO, 24, 24, &|_| true);
+        }
+        let c = s.cars[0].clone();
+        let id = s.before(c.at - c.forward * 8.0, c.forward).expect("somebody is right ahead");
+        let far = (s.car(id).unwrap().at - c.at).dot(c.forward);
+        assert!(far <= 0.01, "a nearer one than {far}");
+        assert_ne!(s.before(c.at + c.forward * 8.0, -c.forward), Some(c.id), "it comes towards them");
+        assert_ne!(s.before(c.at + c.forward * 8.0, c.forward), Some(c.id), "it is behind them");
+        let old = s.cars[0].pace;
+        (s.cars[0].held_up, s.cars[0].nerve) = (9.0, 12.0);
+        (0..9).for_each(|_| s.go_on(c.id));
+        let now = &s.cars[0];
+        assert!(now.nerve == 9.0 && now.pace >= old && now.pace <= old.max(1.15), "{} {}", now.nerve, now.pace);
     }
 
     #[test]

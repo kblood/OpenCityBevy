@@ -125,6 +125,45 @@ fn it_follows_round_a_wall_and_sits() {
 }
 
 #[test]
+fn a_whistle_fetches_it_from_where_it_waits() {
+    let mut scene = Scene::new(Vec::new());
+    let mut d = dog(Vec3::new(2.0, 0.0, 20.0));
+    let mut words = Vec::new();
+    d.wait_here(&mut words);
+    scene.run(&mut d, 3.0, Vec3::ZERO);
+    assert!(d.mind == Mind::Waits && scene.far(&d) > 18.0);
+    d.whistled(Vec3::Z * 90.0, 60.0, &mut words);
+    assert_eq!(d.mind, Mind::Waits, "too far away to hear it");
+    words.clear();
+    d.whistled(Vec3::ZERO, 60.0, &mut words);
+    assert!(d.mind == Mind::Follows && heard(&words, "bark"));
+    scene.run(&mut d, 8.0, Vec3::ZERO);
+    assert!(scene.far(&d) < 3.5, "it is {} m away", scene.far(&d));
+    // Stunned, it hears nothing.
+    d.stun(Vec3::ZERO, &mut words);
+    words.clear();
+    d.whistled(Vec3::ZERO, 60.0, &mut words);
+    (0..9).for_each(|_| d.honked(d.body.at, &mut words));
+    assert!(d.stunned() && words.is_empty());
+}
+
+#[test]
+fn it_answers_a_horn_beside_it_now_and_then() {
+    let mut scene = Scene::new(Vec::new());
+    let mut d = dog(Vec3::new(1.5, 0.0, 0.0));
+    let mut answers = 0;
+    for _ in 0..12 {
+        let mut words = Vec::new();
+        d.honked(Vec3::Z * 40.0, &mut words);
+        assert!(words.is_empty(), "that one is far away");
+        d.honked(Vec3::Z * 4.0, &mut words);
+        answers += usize::from(heard(&words, "bark"));
+        scene.run(&mut d, 1.0, Vec3::ZERO);
+    }
+    assert!((1..12).contains(&answers), "{answers}");
+}
+
+#[test]
 fn whoever_leaves_it_behind_finds_it_at_their_heels() {
     let mut scene = Scene::new(Vec::new());
     let mut d = dog(Vec3::new(3.0, 0.0, -300.0));

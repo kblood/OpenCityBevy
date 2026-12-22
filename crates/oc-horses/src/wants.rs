@@ -49,10 +49,6 @@ mod resources {
     /// The bar of whoever rides: a text, the horse's breath, and whether that is well.
     #[derive(Resource, Clone, Debug, Default, PartialEq)]
     pub struct Gauge(pub Option<(String, f32, bool)>);
-
-    /// The game sets it where a whistle means something else, such as near guards: no horse comes to it there.
-    #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
-    pub struct Quiet(pub bool);
 }
 #[cfg(feature = "game")]
 pub use resources::*;

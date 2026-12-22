@@ -49,6 +49,7 @@ pub mod tuned;
 pub mod voices;
 pub mod wardrobe;
 pub mod water;
+pub mod whistle;
 pub mod wildlife;
 pub mod wilds;
 pub mod workshop;
@@ -151,6 +152,7 @@ impl Plugin for JoinPlugin {
         app.add_plugins(wardrobe::WardrobeJoin);
         app.add_plugins(tactics::TacticsJoin);
         app.add_plugins(horses::HorsesJoin);
+        app.add_plugins(whistle::WhistleJoin);
         app.add_plugins(farm::FarmJoin);
         app.add_plugins(scenes::ScenesJoin);
         app.add_plugins(birds::BirdsJoin);

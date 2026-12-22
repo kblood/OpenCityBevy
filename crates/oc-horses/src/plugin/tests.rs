@@ -322,7 +322,8 @@ fn a_rented_horse_comes_to_the_whistle_and_the_day_ends() {
     let (mut app, hero) = game(here);
     app.world_mut().resource_mut::<Stable>().book.rent = Some(Rent { slot: 0, until: 24.0 });
     app.update();
-    press(&mut app, &[Action::Crouch, Action::Reload]);
+    app.world_mut().write_message(Whistled { by: hero, at: here, reach: 60.0 });
+    run(&mut app, 0.1);
     let e = of(&app, 0);
     assert_eq!(mount(&app, e).mind.task, Task::Comes);
     run(&mut app, 25.0);
