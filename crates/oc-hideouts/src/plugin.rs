@@ -263,7 +263,7 @@ impl Out<'_, '_> {
 }
 
 fn gun(weapon: &str) -> bool {
-    Hands::of(weapon).is_gun()
+    oc_contract::Hands::of(weapon).is_gun()
 }
 
 impl Site {
