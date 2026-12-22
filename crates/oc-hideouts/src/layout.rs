@@ -26,7 +26,7 @@ pub struct Layout {
     pub fuse: Vec3,
     /// Just outside each way in.
     pub ways: Vec<(&'static str, Vec3)>,
-    /// Where one stands beside the safe or the boss.
+    /// The middle of the best guarded room, near the safe and the boss.
     pub heart: Vec3,
     pub safe: Vec3,
     pub safe_yaw: f32,

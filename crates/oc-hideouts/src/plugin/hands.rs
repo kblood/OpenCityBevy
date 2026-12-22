@@ -35,6 +35,8 @@ pub(crate) fn burden(gangs: Res<Gangs>, mut me: Query<&mut Walk, With<Player>>) 
 /// What is in reach, the nearest first.
 fn target(g: &mut Gangs, at: Vec3) -> Option<Target> {
     let mut best: Option<(f32, Target)> = None;
+    // Somebody who lies before the safe does not hide it.
+    let mut body: Option<(f32, Target)> = None;
     let mut offer = |p: Vec3, reach: f32, what: Target| {
         let far = flat(p - at).length();
         if far < reach && (p.y - at.y).abs() < 1.4 && best.is_none_or(|b| far < b.0) {
@@ -60,8 +62,9 @@ fn target(g: &mut Gangs, at: Vec3) -> Option<Target> {
             offer(l.fuse, 1.0, Target::Fuse(i));
         }
         for (k, d) in site.squad.iter().flat_map(|s| s.guards.iter().enumerate()) {
-            if d.down.is_some() && !busy {
-                offer(d.at, 1.2, Target::Body(i, k));
+            let far = flat(d.at - at).length();
+            if d.down.is_some() && !busy && far < 1.2 && (d.at.y - at.y).abs() < 1.4 && body.is_none_or(|b| far < b.0) {
+                body = Some((far, Target::Body(i, k)));
             }
         }
     }
@@ -70,7 +73,7 @@ fn target(g: &mut Gangs, at: Vec3) -> Option<Target> {
             offer(*p, 1.4, Target::Loose(k));
         }
     }
-    best.map(|b| b.1)
+    best.or(body).map(|b| b.1)
 }
 
 type Mine<'w, 's> = Query<'w, 's, (&'static Body, &'static mut Vehicle), Without<Player>>;
@@ -255,7 +258,7 @@ fn drop_body(g: &mut Gangs, me: Entity, out: &mut Out) {
 
 /// The body follows on a short lead, never through a wall.
 fn pull(g: &mut Gangs, who: Entity, me: &Body, world: &Solids, out: &mut Out) {
-    let found = g.sites.iter().find_map(|s| Some(s.squad.as_ref()?.guards.get(s.who(who)?)?));
+    let found = g.sites.iter().find_map(|s| s.squad.as_ref()?.guards.get(s.who(who)?));
     let Some(d) = found.filter(|d| d.down.is_some()).map(|d| d.at) else {
         g.dragged = None;
         return;

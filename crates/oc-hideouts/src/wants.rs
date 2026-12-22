@@ -49,7 +49,7 @@ pub struct PlaceThing {
 /// Where in a hideout.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Spot {
-    /// Beside the safe or the boss, the best guarded place.
+    /// In the best guarded room, near the safe and the boss.
     #[default]
     Heart,
     /// The other prepared places, counted from the way in to the heart; a number too high takes the last one.

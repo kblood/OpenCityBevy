@@ -213,7 +213,8 @@ fn a_silent_robbery_from_the_first_step_to_the_reward_and_the_save() {
     let mut game = Game::new(l.at + Vec3::Z * 60.0);
     game.wait(i);
     game.all_asleep(i);
-    game.go(l.heart);
+    let turn = l.safe_yaw;
+    game.go(l.safe + Vec3::new(turn.sin(), 0.0, turn.cos()) * 1.1);
     game.run(0.2);
     assert!(game.hideout(i).inside && game.hideout(i).guards == 0);
     // They stay on the ground, whatever combat does with them.
@@ -318,9 +319,9 @@ fn an_alarm_brings_one_car_with_three_people_and_no_more() {
 
 #[test]
 fn a_new_day_brings_a_rumour_and_somebody_who_remembers() {
-    let mut game = Game::new(Vec3::new(400.0, 0.0, -700.0));
+    let mut game = Game::new(Vec3::new(400.0, 0.0, -600.0));
     game.app.world_mut().resource_mut::<View>().forward = Vec3::Z;
-    game.app.world_mut().resource_mut::<View>().eye = Vec3::new(400.0, 1.6, -700.0);
+    game.app.world_mut().resource_mut::<View>().eye = Vec3::new(400.0, 1.6, -600.0);
     game.app.world_mut().resource_mut::<Gangs>().mornings = vec![Morning::Rumour(2), Morning::Hunt(1)];
     game.app.world_mut().resource_mut::<Goal>().text = "BUSY".into();
     game.run(0.5);
@@ -331,7 +332,7 @@ fn a_new_day_brings_a_rumour_and_somebody_who_remembers() {
     assert_eq!(game.heard().people, 2);
     game.run(25.0);
     assert!(game.heard().attacks > 0, "they found the player");
-    game.go(Vec3::new(-400.0, 0.0, -700.0));
+    game.go(Vec3::new(-400.0, 0.0, -600.0));
     game.run(0.2);
     assert!(game.gangs().hunt.is_none());
 }

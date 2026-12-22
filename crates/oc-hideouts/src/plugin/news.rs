@@ -279,11 +279,10 @@ pub(crate) fn tell(
             (h.mood, h.guards, h.of, h.known, h.inside, h.back_on) = (mood, guards, of, r.known, inside, r.back_on);
             h.reserved_by.clone_from(&site.reserved_by);
         }
-        if r.known {
-            let key = format!("hideouts/{}", l.id);
-            if !blips.0.contains_key(&key) {
-                blips.0.insert(key, Blip { at: l.at, icon: BlipIcon::Enemy, far: false });
-            }
+        let key = format!("hideouts/{}", l.id);
+        let new = r.known && !blips.0.contains_key(&key);
+        if new {
+            blips.0.insert(key, Blip { at: l.at, icon: BlipIcon::Enemy, far: false });
         }
         if let Some(squad) = &site.squad
             && me.is_some_and(|p| l.away(p) < 14.0 && (p.y - l.at.y).abs() < 9.0)
