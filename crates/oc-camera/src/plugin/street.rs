@@ -4,7 +4,7 @@ use super::{Desk, Filmer, For, flat, hand::thing_of};
 use crate::{
     lines::{FEED, Temper, Topic, WITNESS},
     luck::Luck,
-    people::{FILMERS, NEXT, SCARED, films, takes, temper},
+    people::{FILMERS, NEXT, REACH, SCARED, films, takes, temper},
     scene::{Judged, Shot, Thing, judge},
     wants::*,
 };
@@ -226,8 +226,12 @@ pub fn listen(
             .filter(|(away, _, seed, _)| films(*seed, acts, *away))
             .collect();
         standing.sort_by(|a, b| a.0.total_cmp(&b.0));
-        // A look costs little, but there may be a whole market square.
-        let seeing = standing.iter().take(8).filter(|(.., feet)| clear(&town, *feet + Vec3::Y * 1.6, head));
+        // A look costs little, but there may be a whole market square. They see who did it, and what was done.
+        let deed = crime.at + Vec3::Y;
+        let seeing = standing.iter().take(8).filter(|(.., feet)| {
+            let eyes = *feet + Vec3::Y * 1.6;
+            eyes.distance(deed) < REACH.1 && clear(&town, eyes, head) && clear(&town, eyes, deed)
+        });
         let room = FILMERS.saturating_sub(desk.filmers.len());
         for (n, (_, who, seed, _)) in seeing.take(room).enumerate() {
             let (seconds, calls) = takes(*seed);
@@ -291,7 +295,14 @@ pub fn look_round(
     }
 
     // Those who film.
-    desk.turned.retain(|t| t.until > now && t.until < now + 10.0);
+    desk.turned.retain(|t| {
+        let stays = t.until > now && t.until < now + 10.0;
+        if !stays && folk.people.get(t.who).is_ok_and(|p| matches!(p.3, Act::Block | Act::Talk)) {
+            // The crowd does this by itself, but not everybody in the street belongs to it.
+            commands.entity(t.who).try_insert(Act::Move);
+        }
+        stays
+    });
     let mut i = 0;
     while i < desk.filmers.len() {
         let Filmer { who, until } = desk.filmers[i];
@@ -305,7 +316,9 @@ pub fn look_round(
         }
         desk.filmers.swap_remove(i);
         stop_filming(&mut commands, who);
-        if !steady {
+        // Whoever rings the police instead tells them just the same.
+        let rings = person.is_some_and(|p| *p.3 == Act::CallPhone && !p.5 && !p.6);
+        if !steady && !rings {
             stopped.write(StoppedFilming { who });
         }
     }
