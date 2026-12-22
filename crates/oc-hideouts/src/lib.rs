@@ -12,6 +12,7 @@ pub mod nav;
 pub mod plugin;
 pub mod sense;
 pub mod stash;
+pub mod turf;
 #[cfg(feature = "game")]
 pub mod wants;
 
