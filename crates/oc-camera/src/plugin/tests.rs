@@ -216,3 +216,20 @@ fn photo_mode_moves_the_lens_and_gives_it_back() {
     app.update();
     assert!(app.world().resource::<Lens>().0.is_none() && app.world().resource::<Finder>().0.is_none());
 }
+
+#[test]
+fn a_picture_that_never_comes_does_not_end_photo_mode() {
+    let (mut app, _) = app();
+    app.world_mut().resource_mut::<Pressed>().focus = Focus::Paused;
+    let shoot = |app: &mut App| {
+        app.insert_resource(Levers { on: true, shoot: true, ..default() });
+        app.update();
+        app.insert_resource(Levers { on: true, ..default() });
+        app.world().resource::<Log>().takes.len()
+    };
+    assert_eq!((shoot(&mut app), shoot(&mut app)), (1, 1), "one after the other");
+    (0..35).for_each(|_| app.update());
+    let note = app.world().resource::<Finder>().0.clone().unwrap().note;
+    assert!(note.contains("lost"), "{note}");
+    assert_eq!(shoot(&mut app), 2);
+}

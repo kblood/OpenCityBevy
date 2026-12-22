@@ -98,6 +98,8 @@ struct Photo {
     bare: bool,
     /// How long the key of a dial has been held.
     held: f32,
+    /// How long the last picture has been on its way from the screen.
+    asked: f32,
     note: String,
 }
 

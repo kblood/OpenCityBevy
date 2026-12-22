@@ -22,6 +22,8 @@ pub const FEED: &str = "feed";
 const PAUSE: f64 = 0.6;
 /// Width by height of the player's pictures.
 const WIDE: f32 = SIZE.0 as f32 / SIZE.1 as f32;
+/// So many seconds after the shot a picture from photo mode is given up: it was lost, as when the window changed its size.
+const LOST: f32 = 3.0;
 /// The least height of a picture from photo mode, in dots.
 const TALL: u32 = 1080;
 
@@ -333,8 +335,18 @@ fn photo_mode(
         free: Free::new(view.eye, view.forward, turned.fov.to_degrees(), clock.hour),
         bare: false,
         held: 0.0,
+        asked: 0.0,
         note: String::new(),
     });
+    if desk.taking.iter().any(|t| matches!(t.1, For::File)) {
+        photo.asked += dt;
+        if photo.asked > LOST {
+            desk.taking.retain(|t| !matches!(t.1, For::File));
+            photo.note = "That picture was lost. Take it again.".into();
+        }
+    } else {
+        photo.asked = 0.0;
+    }
     let solids = &town.solids;
     photo.free.step(
         &levers.moves,
