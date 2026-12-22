@@ -286,7 +286,7 @@ fn a_trial_is_started_driven_paid_and_given_up() {
     tap(&mut app);
     run(&mut app, 0.1);
     assert!(prompt(&app).starts_with("GATE 1 OF 13 · 0:00 · GOLD"), "{}", prompt(&app));
-    assert_eq!(get::<Scene>(&app).gates.len(), 2);
+    assert!(get::<Scene>(&app).gates.len() == 2 && get::<Scene>(&app).trial);
     let mark = |app: &App| get::<Blips>(app).0.get("finds.gate").map(|b| (b.at, b.icon));
     assert_eq!(mark(&app), Some((c.gate(1), BlipIcon::Goal)));
     for i in 1..c.gates.len() {
@@ -295,6 +295,7 @@ fn a_trial_is_started_driven_paid_and_given_up() {
     }
     assert_eq!(get::<Heard>(&app).pays, [1_100]);
     assert!(noted(&app, "GOLD · THE GRID LINE") == 1 && get::<Now>(&app).run.is_none() && mark(&app).is_none());
+    assert!(!get::<Scene>(&app).trial);
 
     put(&mut app, car, c.start());
     run(&mut app, 0.1);

@@ -9,6 +9,7 @@ use {
     oc_economy::wants as economy,
     oc_figures::wants as figures,
     oc_hideouts::wants as hideouts,
+    oc_horses::course::Event,
     oc_hud::wants as hud,
     oc_missions::wants as missions,
     oc_people::{lights, wants as people},
@@ -20,6 +21,7 @@ use {
         damage::{Damage, Stage},
         wants as vehicles,
     },
+    oc_water::swim::{Swimmer, Way},
 };
 
 // ---- the lights ---------------------------------------------------------------------------------------------------------
@@ -232,6 +234,21 @@ pub fn shots(mut shot: MessageReader<combat::ShotCar>, mut hit: MessageWriter<ve
 /// No traffic comes through a race.
 pub fn race_street(race: Res<missions::RaceStreet>, mut closed: ResMut<traffic::ClosedStreet>) {
     closed.set_if_neq(traffic::ClosedStreet(race.0));
+}
+
+/// Nobody rings somebody who dives or races.
+pub fn occupied(
+    me: Query<&Swimmer, With<Player>>,
+    trials: Res<oc_finds::wants::Scene>,
+    stable: Res<oc_horses::plugin::Stable>,
+    zoo: Res<oc_zoo::plugin::Grounds>,
+    mut now: ResMut<missions::Occupied>,
+) {
+    // The trail knows no hurry.
+    let rides = matches!(stable.event, Event::Race(_) | Event::Course(_));
+    // Away from the zoo nobody looks for its animals.
+    let keeps = zoo.awake && zoo.zoo.as_ref().is_some_and(|z| z.tasks.round.is_some() || z.tasks.loose.is_some());
+    now.set_if_neq(missions::Occupied { dives: me.iter().any(|s| s.way == Way::Under), works: trials.trial || rides || keeps });
 }
 
 pub fn spikes(mut spiked: MessageReader<police::Spiked>, mut cars: Query<&mut Damage>) {
@@ -468,6 +485,25 @@ pub fn volumes(settings: Res<hud::Settings>, mut volumes: ResMut<sound::Volumes>
 mod tests {
     use super::*;
     use bevy::ecs::system::RunSystemOnce;
+
+    #[test]
+    fn nobody_rings_a_diver_or_a_racer() {
+        let mut app = App::new();
+        app.init_resource::<missions::Occupied>().init_resource::<oc_finds::wants::Scene>();
+        app.init_resource::<oc_horses::plugin::Stable>().init_resource::<oc_zoo::plugin::Grounds>();
+        let me = app.world_mut().spawn((Player, Swimmer::default())).id();
+        let mut now = |way, trial| {
+            app.world_mut().get_mut::<Swimmer>(me).unwrap().way = way;
+            app.world_mut().resource_mut::<oc_finds::wants::Scene>().trial = trial;
+            app.world_mut().run_system_once(occupied).unwrap();
+            let now = app.world().resource::<missions::Occupied>();
+            (now.dives, now.works)
+        };
+        assert_eq!(
+            [now(Way::Surface, false), now(Way::Under, false), now(Way::Surface, true)],
+            [(false, false), (true, false), (false, true)]
+        );
+    }
 
     #[test]
     fn one_theft_at_a_time_and_no_stolen_boat_is_owned() {

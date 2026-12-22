@@ -62,12 +62,12 @@ impl Plugin for MissionsPlugin {
             .init_resource::<MapMark>();
         app.add_message::<DepotAlarm>().init_resource::<DepotRules>().init_resource::<StoryEnd>();
         app.add_message::<StartAt>().add_message::<Begin>().init_resource::<Step>().add_message::<Film>();
-        app.add_message::<AppOpened>().add_message::<BackToPhone>().init_resource::<PhoneApps>();
+        app.add_message::<AppOpened>().add_message::<BackToPhone>().init_resource::<PhoneApps>().init_resource::<Occupied>();
         let waiting = |town: Option<Res<Town>>, desk: Option<Res<Desk>>| town.is_some() && desk.is_none();
         let ready = |town: Option<Res<Town>>, desk: Option<Res<Desk>>| town.is_some() && desk.is_some();
         app.add_systems(Update, open.in_set(Phase::Think).run_if(waiting));
         app.add_systems(Update, (think, race_street).chain().in_set(Phase::Think).run_if(ready));
-        app.add_systems(Update, (hear, save).in_set(Phase::React).run_if(ready));
+        app.add_systems(Update, (hear, desk::hint, save).in_set(Phase::React).run_if(ready));
     }
 }
 
@@ -131,6 +131,12 @@ pub struct Desk {
     /// The player's health a moment ago; a hit puts the phone away.
     health: f32,
     since_ring: f32,
+    /// A call comes in, and the player is free to see it.
+    rings: bool,
+    /// When a hint other than that of a call was last on the screen.
+    hinted_at: f64,
+    /// Somebody else's work has shown its goal.
+    other_goal: bool,
 }
 
 /// What happened since the last thought.
@@ -225,6 +231,8 @@ fn think(mut desk: ResMut<Desk>, mut stage: Stage, elsewhere: Option<Res<crate::
     let desk = &mut *desk;
     stage.rings.0.clear();
     stage.blips.0.retain(|key, _| !key.starts_with(MISSIONS));
+    // Here it still is what the last frame showed. Our own work keeps callers away by itself.
+    desk.other_goal = !stage.goal.text.is_empty();
     *stage.goal = Goal::default();
     stage.noticed.0 = 0.0;
     if std::mem::take(&mut desk.heard.restored) {
