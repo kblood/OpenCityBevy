@@ -12,8 +12,8 @@ pub use crate::{
     settings::Settings,
 };
 
-/// The HUD's picture. The handle stays the same for the whole run. **Core** sets `size` and `dot` whenever its low-resolution
-/// picture changes, and lays the image over the window from the top left, `dot` window pixels a dot, without smoothing.
+/// The HUD's picture. The HUD puts a new handle here whenever `size` has changed. **Core** sets `size` and `dot` whenever its
+/// low-resolution picture changes, and lays the image over the window from the top left, `dot` window pixels a dot, without smoothing.
 #[derive(Resource, Clone, Debug)]
 pub struct HudPicture {
     pub image: Handle<Image>,

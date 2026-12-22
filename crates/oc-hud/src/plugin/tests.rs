@@ -56,6 +56,21 @@ fn screen(app: &App) -> &Screen {
 }
 
 #[test]
+fn another_size_of_the_hud_is_another_picture() {
+    let mut app = app();
+    let first = app.world().resource::<HudPicture>().image.clone();
+    app.update();
+    assert_eq!(app.world().resource::<HudPicture>().image, first, "the same size keeps its picture");
+    app.world_mut().resource_mut::<HudPicture>().size = UVec2::new(480, 270);
+    app.update();
+    let now = app.world().resource::<HudPicture>().image.clone();
+    assert_ne!(now, first);
+    let picture = app.world().resource::<Assets<Image>>().get(&now).unwrap();
+    assert_eq!(picture.size(), UVec2::new(480, 270));
+    assert!(picture.data.as_ref().unwrap().iter().any(|dot| *dot != 0), "it is drawn at once");
+}
+
+#[test]
 fn keys_fill_pressed_and_the_pause_menu_takes_them() {
     let mut app = app();
     press(&mut app, KeyCode::KeyW);

@@ -592,6 +592,10 @@ fn show_plates(
     if let Some(window) = window {
         output.size = window.physical_size();
     }
+    // Another size of it is another picture.
+    if hud_plate.0.image != hud.image {
+        hud_plate.0.image = hud.image.clone();
+    }
     let size = output.size;
     let wanted = settings.picture.min(PICTURES.len() - 1);
     if size.x < 16 || size.y < 16 || stage.built == (size, wanted, settings.text) {
