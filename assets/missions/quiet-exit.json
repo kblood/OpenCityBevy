@@ -3,29 +3,55 @@
   "name": "Quiet Exit",
   "giver": "Mara Silt",
   "giver_seed": 4301,
-  "about": "My bookkeeper checked into the Sawgrass motel and took the ledger along. His car stands outside. I want the car, not him.",
+  "about": "My bookkeeper checked into the Sawgrass motel and took the ledger along. His car stands at the pumps. I want the car, not him.",
+  "call": [
+    "Mara: My bookkeeper has gone on holiday with my ledger.",
+    "Remy: How far did he get?",
+    "Mara: The Sawgrass motel. He was never ambitious.",
+    "Mara: Go to Brindle Fuel. His car is there, and so is the book."
+  ],
   "pays": 1300,
   "after": ["night-manifest"],
   "start": "shop-gas-1-door",
   "people": {
     "lookout": { "name": "the lookout", "seed": 4802, "at": "motel-sawgrass", "yaw": 0.0, "does": "fights", "weapon": "pistol" },
-    "tail": { "name": "the tail", "seed": 4803, "drives": "saloon", "does": "hunts", "from": 2 }
+    "tail": { "name": "the tail", "seed": 4803, "drives": "saloon", "does": "hunts", "from": 3 },
+    "mara": { "name": "Mara", "seed": 4301, "at": [224.5, 122.2], "yaw": 0.0, "does": "waits", "from": 5 }
   },
   "cars": {
     "linden": { "name": "the Linden", "model": "linden_saloon", "paint": "#7a2f35", "at": "gas-1-pump-1", "yaw": 3.1416, "locked": true },
-    "saloon": { "name": "the tail's car", "model": "vireo_coupe", "paint": "#20242b", "from": 2 }
+    "saloon": { "name": "the tail's car", "model": "vireo_coupe", "paint": "#20242b", "from": 3 }
   },
   "goals": [
+    { "goal": "talk", "text": "Listen to Mara.",
+      "lines": [
+        "Mara: The red Linden at the pumps. The ledger is under the seat.",
+        "Remy: And the bookkeeper?",
+        "Mara: He may keep his holiday. I only want the numbers back.",
+        "Mara: But he left a man at the motel, and that man can see the car."
+      ] },
     { "goal": "eliminate", "who": ["lookout"], "text": "Deal with the lookout at the Sawgrass motel.",
-      "says": ["Mara: One man at the motel door. He is paid to notice you, so do not be polite."] },
+      "says": ["Mara: He is paid to notice you, so do not be polite."] },
     { "goal": "enter", "car": "linden", "text": "Take the Linden at the gas pumps." },
     { "goal": "escape", "from": "tail", "to": "drive-corridor", "radius": 60.0, "limit": 200.0, "stars": 1, "stars_again": 1,
       "text": "Shake off the tail and reach the Corridor.",
       "says": ["Mara: He had a friend with him. Of course he did."] },
-    { "goal": "lose_wanted", "stars_again": 1, "text": "Lose the police." },
-    { "goal": "deliver", "to": "respray", "car": "linden", "limit": 240.0, "shape": ["linden", 0.4],
+    { "goal": "lose_wanted", "stars": 3, "stars_again": 3, "text": "Lose the police. Get out of their sight, best under a roof.",
+      "says": ["Remy: Mara, the whole police is here. For a book?", "Mara: It's a very good book. Find a roof, and wait."] },
+    { "goal": "deliver", "to": "respray", "car": "linden", "limit": 300.0, "shape": ["linden", 0.4],
       "text": "Stop the Linden at the paint shop.",
-      "says": ["Mara: New colour, new papers, no ledger. Bring it to the paint shop."] }
+      "says": ["Mara: New colour, new papers. Bring it to the paint shop. I'm already there."] },
+    { "goal": "talk", "with": ["mara"], "radius": 14.0, "text": "Read Mara the ledger.",
+      "lines": [
+        "Mara: Page ninety. Read me the name.",
+        "Remy: Marrow. Twenty-one thousand four hundred. \"Sold.\"",
+        "Mara: This morning. I got a third off, because they thought you were worthless.",
+        "Remy: Why would you buy my debt?",
+        "Mara: You don't owe the bank any more. You owe me. I'm much nicer.",
+        "Remy: And if I pay you back?",
+        "Mara: Then we'll both be surprised. Can you swim?"
+      ] }
   ],
-  "thanks": "The ledger balances again. $n, and I never called you."
+  "thanks": "The ledger balances again. $n, and I never called you.",
+  "news": { "chrome-hours": "That was not a star over the Corridor. It had a searchlight. Drive well." }
 }

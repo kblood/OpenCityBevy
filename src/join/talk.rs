@@ -373,6 +373,11 @@ pub fn radio(now: Res<sound::RadioNow>, mut shown: ResMut<hud::OnAir>) {
     }
 }
 
+/// What a radio station tells of a mission.
+pub fn news(mut told: MessageReader<missions::RadioNews>, mut tell: MessageWriter<sound::RadioNews>) {
+    tell.write_batch(told.read().map(|n| sound::RadioNews { station: n.station.clone(), text: n.text.clone() }));
+}
+
 /// A stick is not a mouse: with a pad the aim is drawn to people.
 pub fn pad(pad: Res<hud::OnPad>, mut help: ResMut<combat::AimHelp>) {
     if pad.is_changed() {
@@ -380,18 +385,23 @@ pub fn pad(pad: Res<hud::OnPad>, mut help: ResMut<combat::AimHelp>) {
     }
 }
 
-/// The eye, the ring on the map and the bars over the prompt. The eye is the guards' while no police are after the player.
+/// The eye, the ring on the map and the bars over the prompt. The eye is that of the guards and of the people in a mission while no
+/// police are after the player.
 pub fn watch(
     watch: Res<police::Watch>,
     guards: Res<hideouts::Noticed>,
+    mission: Res<missions::Noticed>,
     wanted: Res<Wanted>,
     mut eye: ResMut<hud::Suspicion>,
     mut bars: ResMut<hud::Bars>,
 ) {
-    if !watch.is_changed() && !guards.is_changed() && !wanted.is_changed() {
+    if !watch.is_changed() && !guards.is_changed() && !mission.is_changed() && !wanted.is_changed() {
         return;
     }
-    let notice = if wanted.stars == 0 && guards.near { guards.notice.max(watch.sure) } else { watch.sure };
+    let mut notice = watch.sure;
+    if wanted.stars == 0 {
+        notice = notice.max(mission.0).max(if guards.near { guards.notice } else { 0.0 });
+    }
     *eye = hud::Suspicion { notice, radius: watch.radius };
     let mut put = |key, text: &str, fill: Option<f32>, good| match fill {
         Some(fill) => drop(bars.0.insert(key, hud::Bar { text: text.into(), fill, good })),

@@ -53,6 +53,8 @@ pub struct Extra {
     pub fleeing: bool,
     /// Which place of a list they are going to.
     pub leg: usize,
+    /// How long they have stood at it.
+    pub pause: f32,
     path: Vec<Vec2>,
     path_to: Vec2,
     stood: f32,
@@ -279,6 +281,7 @@ impl Extra {
             alarmed: false,
             fleeing: false,
             leg: 0,
+            pause: 0.0,
             path: Vec::new(),
             path_to: Vec2::INFINITY,
             stood: 0.0,

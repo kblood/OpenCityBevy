@@ -36,7 +36,7 @@ On foot:
 | C and R, with bare hands | | whistle, so that a guard comes to look |
 | C and B | | throw a stone |
 
-In a car:
+In a car or on a motorbike (A and D lean it into the turn, Space is the rear brake):
 
 | Keys | Gamepad | Action |
 | --- | --- | --- |

@@ -270,8 +270,11 @@ impl Gait {
             // Set off with the foot in the air, or else with the one behind.
             let behind = usize::from((self.feet[0].at - self.feet[1].at).xz().dot(way) > 0.0);
             let first = self.feet.iter().position(|x| !x.down).unwrap_or(behind);
-            let flown = if self.feet[first].down { 0.0 } else { self.feet[first].u };
-            self.phase = (duty + flown * (1.0 - duty) - 0.5 * first as f32).rem_euclid(1.0);
+            // Its flight begins anew from where it is, or it would leap to its new goal.
+            let foot = &mut self.feet[first];
+            foot.at.y += foot.lift;
+            foot.lift_off();
+            self.phase = (duty - 0.5 * first as f32).rem_euclid(1.0);
         }
         self.phase = (self.phase + rate * g.dt).fract();
         for (i, side) in SIDE.into_iter().enumerate() {
