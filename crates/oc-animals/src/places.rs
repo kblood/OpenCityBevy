@@ -61,7 +61,14 @@ pub struct Places {
     pub walls: Vec<Wall>,
     /// Quiet corners in alleys.
     pub alleys: Vec<Vec3>,
+    /// The streets without the alleys: the lowest and the highest corner of each.
+    pub roads: Vec<(Vec2, Vec2)>,
 }
+
+/// So far from a street somebody small is out of the traffic.
+const KERB: f32 = 0.8;
+/// Who goes there goes this much farther, because they stop a little before.
+const PAST: f32 = 0.4;
 
 /// A place on the lake's bank: its angle seen from the middle (0 is north to south, along +z), and its share of the radii.
 pub fn lake(angle: f32, ring: f32) -> Vec2 {
@@ -130,12 +137,44 @@ fn ground_site(solids: &World, p: Vec2) -> Option<Site> {
 }
 
 impl Places {
+    /// Whether something that lies here is in the way of the traffic.
+    pub fn on_road(&self, p: Vec2) -> bool {
+        self.beside_road(p, KERB)
+    }
+    /// Whether it is no place to go to and stay.
+    pub fn no_goal(&self, p: Vec2) -> bool {
+        self.beside_road(p, KERB + PAST)
+    }
+    fn beside_road(&self, p: Vec2, room: f32) -> bool {
+        self.roads.iter().any(|(low, high)| p.cmpgt(*low - room).all() && p.cmplt(*high + room).all())
+    }
+    /// The nearest place beside the street; one that is not on a street stays as it is.
+    pub fn kerb(&self, mut p: Vec2) -> Vec2 {
+        // Twice, because the way off one street may end on the one that crosses it.
+        for (low, high) in self.roads.iter().chain(&self.roads) {
+            let (low, high) = (*low - KERB - PAST - 0.1, *high + KERB + PAST + 0.1);
+            if p.cmpgt(low).all() && p.cmplt(high).all() {
+                let (down, up) = (p - low, high - p);
+                let least = down.min(up).min_element();
+                p = match least {
+                    d if d == down.x => Vec2::new(low.x, p.y),
+                    d if d == up.x => Vec2::new(high.x, p.y),
+                    d if d == down.y => Vec2::new(p.x, low.y),
+                    _ => Vec2::new(p.x, high.y),
+                };
+            }
+        }
+        p
+    }
+
     pub fn find(city: &City, solids: &World) -> Places {
         let mut out = Places::default();
         let mut ground = Best::new(44.0);
         let mut roofs = Best::new(40.0);
         let mut walls = Best::new(26.0);
         for t in &city.tiles {
+            let streets = t.roads.iter().filter(|r| r.kind != ALLEY);
+            out.roads.extend(streets.map(|r| (Vec2::new(r.x0, r.z0), Vec2::new(r.x1, r.z1))));
             let dry = |p: Vec2| {
                 let grow = 3.6;
                 !t.roads.iter().any(|r| p.x > r.x0 - grow && p.x < r.x1 + grow && p.y > r.z0 - grow && p.y < r.z1 + grow)

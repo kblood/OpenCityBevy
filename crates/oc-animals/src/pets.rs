@@ -286,7 +286,7 @@ impl Pets {
         }
         p.fear = 0.0;
         if p.friend > 0.0 {
-            (p.friend, p.mind) = (0.0, Mind::Rests(20.0));
+            (p.friend, p.mind, p.home) = (0.0, Mind::Rests(20.0), p.body.at);
             p.body.pose = Pose::Sit;
             told.add(News::Tell("THE DOG STAYS HERE"));
         } else if p.dog() {
@@ -388,11 +388,11 @@ fn act(p: &mut Pet, s: &Senses, places: &Places, luck: &mut Luck, told: &mut Tol
     let here = flat(p.body.at);
     match p.mind {
         Mind::Rests(left) => {
-            if left < dt && s.night() && p.friend <= 0.0 && p.dog() {
+            if left < dt && s.night() && p.friend <= 0.0 && p.dog() && !places.on_road(here) {
                 p.mind = Mind::Rests(20.0);
                 p.body.pose = Pose::Lie;
             } else if left < dt {
-                p.mind = next(p, s, luck);
+                p.mind = next(p, s, places, luck);
             } else {
                 p.mind = Mind::Rests(left - dt);
             }
@@ -417,8 +417,12 @@ fn act(p: &mut Pet, s: &Senses, places: &Places, luck: &mut Luck, told: &mut Tol
                 p.body.tread(s.solids, way, speed, dt)
             };
             if blocked || way.length() < 0.3 {
-                p.mind = Mind::Rests(luck.between(4.0, 14.0));
-                p.body.pose = rest_pose(luck);
+                // Not in the middle of the street.
+                (p.mind, p.body.pose) = if places.on_road(here) {
+                    (Mind::Rests(0.5), Pose::Stand)
+                } else {
+                    (Mind::Rests(luck.between(4.0, 14.0)), rest_pose(luck))
+                };
             }
         }
         Mind::Bolts { from, mut way, left, look } => {
@@ -459,7 +463,7 @@ fn act(p: &mut Pet, s: &Senses, places: &Places, luck: &mut Luck, told: &mut Tol
             p.mind = Mind::Bolts { from, way, left, look };
             if left < 0.0 && here.distance(from) > 11.0 || left < -8.0 {
                 (p.fear, p.home) = (ALERT, p.body.at);
-                p.mind = Mind::Rests(if p.friend > 0.0 { 0.0 } else { luck.between(5.0, 12.0) });
+                p.mind = Mind::Rests(if p.friend > 0.0 || places.on_road(here) { 0.0 } else { luck.between(5.0, 12.0) });
             }
         }
         Mind::Warns { at, left } => {
@@ -562,18 +566,21 @@ fn rest_pose(luck: &mut Luck) -> Pose {
     [Pose::Sit, Pose::Lie, Pose::Stand, Pose::Low][luck.below(4)]
 }
 
-/// What it does when it has rested.
-fn next(p: &mut Pet, s: &Senses, luck: &mut Luck) -> Mind {
+/// What it does when it has rested. It may cross a street, but it has nothing to look for on it.
+fn next(p: &mut Pet, s: &Senses, places: &Places, luck: &mut Luck) -> Mind {
     if p.friend > 0.0 {
         return Mind::Follows;
     }
-    let home = flat(p.home);
-    for _ in 0..4 {
+    let home = places.kerb(flat(p.home));
+    for _ in 0..6 {
         let far = if p.wall.is_some() { 3.0 } else { 9.0 };
         let to = home + ahead(luck.between(-3.1, 3.1)) * luck.between(1.0, far);
-        if p.wall.is_some() || free(s.solids, to, p.body.at.y, 0.3) && s.solids.walks(to, 0.4) {
+        if p.wall.is_some() || !places.no_goal(to) && free(s.solids, to, p.body.at.y, 0.3) && s.solids.walks(to, 0.4) {
             return Mind::Roams(to);
         }
+    }
+    if p.wall.is_none() && places.on_road(flat(p.body.at)) {
+        return Mind::Roams(home);
     }
     p.body.pose = rest_pose(luck);
     Mind::Rests(luck.between(4.0, 10.0))

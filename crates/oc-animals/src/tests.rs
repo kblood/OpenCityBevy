@@ -303,6 +303,23 @@ fn a_stray_runs_from_who_runs_at_it() {
 }
 
 #[test]
+fn a_stray_leaves_the_street_even_at_night() {
+    let mut scene = Scene::new(World::default(), Vec3::Y * 2.0);
+    scene.hour = 23.0;
+    // Two streets that cross.
+    let roads = vec![(Vec2::new(-6.0, -80.0), Vec2::new(6.0, 80.0)), (Vec2::new(-80.0, -7.0), Vec2::new(80.0, 7.0))];
+    let places = Places { roads, ..Default::default() };
+    let kerb = places.kerb(Vec2::new(1.0, 0.5));
+    assert!(!places.on_road(kerb) && kerb.length() < 12.0, "{kerb}");
+    assert_eq!(places.kerb(Vec2::splat(20.0)), Vec2::splat(20.0));
+
+    let (mut pets, mut told) = (alone(Kind::Dog, Vec3::new(1.0, 0.0, 0.5)), Told::default());
+    (0..steps(75.0)).for_each(|_| pets.step(&scene.senses(), &places, &mut told, STEP));
+    let at = flat(pets.list[0].body.at);
+    assert!(!places.on_road(at) && matches!(pets.list[0].mind, Mind::Rests(_)), "it is at {at}");
+}
+
+#[test]
 fn a_cat_leaps_on_a_wall_from_a_shot() {
     let wall = Obb::new(Vec3::new(0.0, 1.0, 3.0), Vec3::new(8.0, 2.0, 0.3), 0.0, 0.0, Solid::Solid);
     let scene = Scene::new(World::from_boxes(vec![wall]), Vec3::Y * 2.0);
@@ -454,7 +471,7 @@ fn stroll(seed: u64) -> (Vec<Vec3>, usize) {
     let mut sites: Vec<Site> = grid(30.0).map(|at| site(Class::Ground, at)).collect();
     sites.extend(grid(34.0).map(|at| site(Class::Roof, at + Vec3::Y * 9.0)));
     let walls = grid(23.0).map(|at| Wall { a: at + Vec3::Y * 1.8, b: at + Vec3::new(4.0, 1.8, 0.0) }).collect();
-    let places = Places { sites, walls, alleys: grid(27.0).collect() };
+    let places = Places { sites, walls, alleys: grid(27.0).collect(), ..Default::default() };
     let mut fauna = Fauna::new(seed, places, block(), Vec::new());
     let mut scene = Scene::new(World::default(), Vec3::new(-60.0, 2.0, -60.0));
     let (mut told, mut people, mut news) = (Told::default(), Vec::new(), 0);
