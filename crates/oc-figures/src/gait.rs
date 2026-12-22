@@ -142,6 +142,12 @@ fn flat(yaw: f32, left: f32, ahead: f32) -> Vec3 {
     Vec3::new(c * left + s * ahead, 0.0, -s * left + c * ahead)
 }
 
+/// The ground for a foot beside the body. Over an edge it stays level with the body and does not look for the ground far below.
+fn beside(g: &Ground, at: Vec3) -> Vec3 {
+    let floor = g.solids.ground(at.xz(), g.at.y + STEP_UP, 0.0);
+    at.with_y(if floor < g.at.y - STEP_UP { g.at.y } else { floor })
+}
+
 impl Gait {
     /// Stand here at once.
     pub fn put(&mut self, f: &Frame, g: &Ground) {
@@ -168,11 +174,7 @@ impl Gait {
     }
 
     fn home(&self, f: &Frame, g: &Ground, i: usize) -> Vec3 {
-        let mut at = g.at + flat(g.yaw, g.stance[i].x, g.stance[i].y) * f.size;
-        // On an edge a foot stays level with the other one, and does not look for the ground far below.
-        let floor = g.solids.ground(at.xz(), g.at.y + STEP_UP, 0.0);
-        at.y = if floor < g.at.y - STEP_UP { g.at.y } else { floor };
-        at
+        beside(g, g.at + flat(g.yaw, g.stance[i].x, g.stance[i].y) * f.size)
     }
 
     pub fn step(&mut self, f: &Frame, g: &Ground) {
@@ -251,7 +253,7 @@ impl Gait {
             let foot = &mut self.feet[i];
             foot.lift_off();
             foot.pitch = foot.pitch.min(0.2);
-            foot.goal = foot.at.with_y(g.solids.ground(foot.at.xz(), g.at.y + STEP_UP, 0.0));
+            foot.goal = beside(g, foot.at);
             foot.goal_yaw = foot.yaw;
             foot.left = 0.05;
         }
@@ -355,7 +357,21 @@ impl Gait {
         // On the edge of a step the foot goes a little on or back, to where all of it has a place.
         let near = (0..=12).map(|k| on((k + 1) as f32 * 0.5 * if k % 2 == 0 { -0.03 } else { 0.03 }));
         let first = on(0.0);
-        if whole(first) { first } else { near.into_iter().find(|p| whole(*p)).unwrap_or(first) }
+        let goal = if whole(first) { first } else { near.into_iter().find(|p| whole(*p)).unwrap_or(first) };
+        if goal.y > g.at.y - STEP_UP {
+            return goal;
+        }
+        // Stairs lead down there step by step. An edge does not, and the foot stays level with it.
+        let mut floor = high(g.at);
+        let parts = (goal - g.at).xz().length() / 0.25;
+        for k in 1..=parts.ceil() as usize {
+            let next = high(g.at.lerp(goal, (k as f32 / parts).min(1.0)));
+            if next < floor - STEP_UP {
+                return goal.with_y(floor);
+            }
+            floor = next;
+        }
+        goal
     }
 
     fn stand(&mut self, f: &Frame, g: &Ground) {
