@@ -3,7 +3,7 @@
 use super::*;
 use crate::layout::What as Kind;
 use bevy::ecs::message::Messages;
-use oc_city::export::City;
+use oc_city::{collide::Obb, export::City};
 use std::time::{Duration, Instant};
 
 const DT: f32 = 0.05;
@@ -343,7 +343,13 @@ fn goods_are_heavy_go_into_the_car_and_to_the_buyer() {
 
 #[test]
 fn the_car_with_help_gets_round_every_corner_of_its_way() {
-    let world = crate::tests::world();
+    // With a car on every parking place: the economy fills some of them.
+    let mut world = crate::tests::world();
+    world.add(include_str!("../../../../assets/economy/parking.txt").lines().filter_map(|line| {
+        let n: Vec<f32> = line.split_whitespace().map_while(|n| n.parse().ok()).collect();
+        let at = Vec3::new(n.first()? / 100.0, 0.75, n.get(1)? / 100.0);
+        Some(Obb::new(at, Vec3::new(1.9, 1.5, 4.7), n.get(2)? / 1000.0, 0.0, oc_city::collide::Kind::Solid))
+    }));
     for l in LAYOUTS.iter().filter(|l| !l.drive.is_empty()) {
         for (start, yaw, leg) in street::starts(&l.drive) {
             // A car with a slow foot and a wide turn: 5.5 m.
