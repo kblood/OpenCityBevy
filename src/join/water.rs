@@ -332,8 +332,10 @@ mod tests {
         };
         let (off, _) = walk(200.0, 3.0);
         assert!(off.x > QUAY + 0.5 && off.y < -1.0, "fell in: {off}");
-        let (deck, stands) = walk(PONTOONS[0], 10.0);
-        assert!(stands && deck.x > QUAY + 10.0 && (deck.y - (SEA + 0.55)).abs() < 0.02, "{deck}");
+        for z in PONTOONS {
+            let (deck, stands) = walk(z, 10.0);
+            assert!(stands && deck.x > QUAY + 10.0 && (deck.y - (SEA + 0.55)).abs() < 0.02, "{deck}");
+        }
         let (sand, stands) = walk(MOLE - 60.0, 12.0);
         assert!(stands && sand.x > QUAY + 15.0 && (sand.y + 0.05 * (sand.x - QUAY)).abs() < 0.05, "{sand}");
         // Without the water's plugin the old limit holds.

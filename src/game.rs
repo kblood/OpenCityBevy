@@ -38,9 +38,16 @@ pub const CARS: [&str; 11] = [
 /// The motorbikes come after them in the fleet and in the texture array.
 pub const BIKES: [&str; 2] = ["basalt_roadster", "pip_commuter"];
 
-/// A car's file: the ordinary ones are in `cars`, those with a job in `vehicles`.
+/// The army's vehicles are the last in the fleet.
+pub const ARMY: [&str; 3] = ["army_truck", "army_scout", "army_tracked"];
+
+/// A car's file: the ordinary ones are in `cars`, those with a job in `vehicles`, the army's in `army`.
 pub fn car_file(assets: &Path, id: &str, kind: &str) -> PathBuf {
-    ["cars", "vehicles"].map(|folder| assets.join(format!("{folder}/{id}.{kind}"))).into_iter().find(|p| p.exists()).unwrap_or_default()
+    ["cars", "vehicles", "army"]
+        .map(|folder| assets.join(format!("{folder}/{id}.{kind}")))
+        .into_iter()
+        .find(|p| p.exists())
+        .unwrap_or_default()
 }
 const BAKE_SIZE: usize = 4096;
 
@@ -234,13 +241,19 @@ pub struct Eye {
     pub(crate) idle: f32,
     pub place: Vec3,
     pub fov: f32,
+    /// How far the picture leans to the right, radians.
+    pub roll: f32,
 }
 
 impl Eye {
     /// `look` in radians: x right, y up.
-    pub fn turn(&mut self, look: Vec2, in_car: bool, dt: f32) {
+    pub fn turn(&mut self, look: Vec2, in_car: bool, flies: bool, dt: f32) {
         self.yaw -= look.x;
-        let range = if in_car { (-0.05, 0.9) } else { (-0.6, 0.95) };
+        let range = match () {
+            _ if flies => (-0.7, 1.35),
+            _ if in_car => (-0.05, 0.9),
+            _ => (-0.6, 0.95),
+        };
         self.pitch = (self.pitch - look.y).clamp(range.0, range.1);
         self.idle = if look.length_squared() > 1e-8 { 0.0 } else { self.idle + dt };
     }
@@ -271,6 +284,8 @@ pub struct Game {
     /// The player.
     pub me: Entity,
     pub at_wheel: Option<Entity>,
+    /// Where the camera belongs while the player flies.
+    pub flight: Option<oc_air::wants::Look>,
     pub ride: Option<Ride>,
     /// The car the player left last; it is not cleaned away.
     pub last_car: Option<Entity>,
@@ -293,7 +308,8 @@ impl Game {
             walker: Walker::new(Vec3::ZERO, 0.0),
             vehicles: Vec::new(),
             driving: None,
-            eye: Eye { yaw: 0.0, pitch: 0.17, boom: 4.6, side: 0.0, idle: 9.0, place: Vec3::Y, fov: 59f32.to_radians() },
+            eye: Eye { yaw: 0.0, pitch: 0.17, boom: 4.6, side: 0.0, idle: 9.0, place: Vec3::Y, fov: 59f32.to_radians(), roll: 0.0 },
+            flight: None,
             ready: false,
             me: Entity::PLACEHOLDER,
             at_wheel: None,
@@ -343,7 +359,13 @@ impl Game {
         use std::f32::consts::{PI, TAU};
         let ease = |rate: f32| 1.0 - (-rate * dt).exp();
         let (anchor, side, back, fov);
-        if let Some(i) = self.driving {
+        if let Some(f) = self.flight {
+            if self.eye.idle > 1.1 {
+                self.eye.yaw += ((f.yaw - self.eye.yaw + PI).rem_euclid(TAU) - PI) * ease(3.0);
+                self.eye.pitch += (f.pitch - self.eye.pitch) * ease(2.5);
+            }
+            (anchor, side, back, fov) = (f.anchor, 0.0, f.back, f.fov);
+        } else if let Some(i) = self.driving {
             let v = &self.vehicles[i];
             let m = &self.models[v.model];
             let speed = v.car.speed();
@@ -398,10 +420,11 @@ impl Game {
         self.eye.boom = if clear < self.eye.boom { clear } else { self.eye.boom + (clear - self.eye.boom) * ease(7.0) };
         self.eye.place = pivot - ahead * self.eye.boom;
         self.eye.fov += (f32::to_radians(fov) - self.eye.fov) * ease(5.0);
+        self.eye.roll += (self.flight.map_or(0.0, |f| f.roll) - self.eye.roll) * ease(4.0);
     }
 
     pub fn eye_transform(&self) -> Transform {
-        let turn = Quat::from_euler(EulerRot::YXZ, self.eye.yaw + std::f32::consts::PI, -self.eye.pitch, 0.0);
+        let turn = Quat::from_euler(EulerRot::YXZ, self.eye.yaw + std::f32::consts::PI, -self.eye.pitch, -self.eye.roll);
         Transform::from_translation(self.eye.place).with_rotation(turn)
     }
 }
@@ -442,7 +465,8 @@ pub const HOURS: [(f32, &str); 3] = [(13.0, "DAY"), (18.1, "DUSK"), (23.0, "NIGH
 pub fn open(assets: &Path, bare: bool) -> Result<(Fleet, Loader), String> {
     let cars = CARS.iter().map(|id| Model::read(&car_file(assets, id, "json")));
     let bikes = BIKES.iter().map(|id| ride::read(&car_file(assets, id, "json")));
-    let models = cars.chain(bikes).collect::<Result<Vec<_>, _>>()?;
+    let army = ARMY.iter().map(|id| Model::read(&car_file(assets, id, "json")));
+    let models = cars.chain(bikes).chain(army).collect::<Result<Vec<_>, _>>()?;
     Ok((Fleet { models: Arc::new(models) }, load_in_background(city_folder(assets)?, bare)))
 }
 

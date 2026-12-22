@@ -1,0 +1,290 @@
+//! Eyes for the written script ([`crate::play`]): it tells of everything the army sends - where it sets out and whether the
+//! player could see that, when it arrives, where it stands still - finds places to look at something, and measures frame times.
+
+use crate::{collide::World as Solids, smoke};
+use bevy::{prelude::*, time::TimeUpdateStrategy};
+use oc_army::wants::{ArmyVehicle, DepotEvent, Gunship, HuntEvent, SetStars, Soldier, Spotted};
+use oc_contract::*;
+use std::{collections::HashMap, time::Instant};
+
+/// It has arrived, this near.
+const HERE: f32 = 45.0;
+/// It counts when it stays so long.
+const STAYS: f64 = 4.0;
+/// Further off nothing can be made out.
+const FAR: f32 = 260.0;
+/// The width of the picture as the tangent of half its angle, with a bit to spare.
+const SIDE: f32 = 1.2;
+
+/// Those that stand or are posted there belong to no hunt.
+pub fn in_depot(at: Vec3) -> bool {
+    (30.0..130.0).contains(&at.x) && (540.0..645.0).contains(&at.z)
+}
+
+/// Could the player see any of it?
+pub fn sees(solids: &Solids, view: &View, body: &Body) -> bool {
+    let ahead = view.forward.with_y(0.0).normalize_or_zero();
+    let side = Vec3::new(ahead.z, 0.0, -ahead.x);
+    let turn = Quat::from_rotation_y(body.yaw);
+    let corner = |x: f32, y: f32, z: f32| body.at + turn * (body.half * Vec3::new(x, 0.0, z)) + Vec3::Y * y;
+    let (tall, low) = (body.half.y * 1.8, body.half.y);
+    [corner(0.0, tall, 0.0), corner(1.0, low, 1.0), corner(-1.0, low, 1.0), corner(1.0, low, -1.0), corner(-1.0, low, -1.0)]
+        .into_iter()
+        .any(|p| {
+            let d = p - view.eye;
+            let (deep, far) = (d.dot(ahead), d.length());
+            deep > 0.0 && far < FAR && d.dot(side).abs() < deep * SIDE && solids.sweep(view.eye, d / far, far, 0.02) > far - 0.1
+        })
+}
+
+/// A place on the ground `far` metres from something, with a clear look at it and room for the camera behind; and the yaw there.
+/// It is looked for from the front quarter on.
+pub fn place_near(solids: &Solids, body: &Body, far: f32) -> Option<(Vec2, f32)> {
+    let to = Vec2::new(body.at.x, body.at.z);
+    let ground = if body.at.y > 6.0 { 0.0 } else { body.at.y };
+    let mut places = [0.6f32, -0.6, 0.2, 1.1, -1.1, 1.6, -1.6, 2.2, -2.2, 2.8, -2.8].into_iter().map(|turn| {
+        let yaw = body.yaw + turn;
+        let way = Vec3::new(yaw.sin(), 0.0, yaw.cos());
+        (to + Vec2::new(way.x, way.z) * far, way)
+    });
+    let free = |at: Vec2, way: Vec3| {
+        let (feet, _) = solids.slide(at, 0.4, 0.4, 1.9);
+        let start = Vec3::new(at.x, ground + 1.6, at.y);
+        let target = body.at + Vec3::Y * body.half.y * 1.6;
+        let d = target - start;
+        feet.distance(at) < 0.05
+            && (solids.ground(at, ground + 1.0, 0.1) - ground).abs() < 0.3
+            && solids.sweep(start, way, 4.5, 0.3) > 4.4
+            && solids.sweep(start - Vec3::Y * 0.8, way, 4.5, 0.6) > 4.4
+            && solids.sweep(start, d.normalize(), d.length(), 0.1) > d.length() - 0.5
+    };
+    places.find(|(at, way)| free(*at, *way)).map(|(at, way)| (at, (-way.x).atan2(-way.z)))
+}
+
+/// A place to hide: a low roof above, also a bit to each side, and walls on so many of eight sides.
+pub fn hidden(solids: &Solids, at: Vec2, walls: usize) -> bool {
+    let eye = Vec3::new(at.x, 1.2, at.y);
+    let round = |i: i32| Vec3::new((i as f32 * 0.785).sin(), 0.0, (i as f32 * 0.785).cos());
+    let roof = |p: Vec3| solids.sweep(p, Vec3::Y, 9.0, 0.02) < 8.9;
+    (solids.ground(at, 1.0, 0.1)).abs() < 0.3
+        && roof(eye)
+        && (0..8).all(|i| roof(eye + round(i) * 1.5))
+        && (0..8).filter(|i| solids.sweep(eye, round(*i), 14.0, 0.02) < 13.9).count() >= walls
+}
+
+/// Set a name and the frames run free while their times are written down under it.
+#[derive(Resource, Default)]
+pub struct Meter {
+    pub name: Option<String>,
+    /// Real seconds measured so far.
+    pub seconds: f32,
+    last: Option<Instant>,
+    times: Vec<f32>,
+}
+
+fn meter(
+    mut meter: ResMut<Meter>,
+    mut pace: ResMut<smoke::Pace>,
+    mut clock: ResMut<TimeUpdateStrategy>,
+    mut usual: Local<Option<TimeUpdateStrategy>>,
+) {
+    let now = Instant::now();
+    if meter.name.is_some() {
+        if usual.is_none() {
+            *usual = Some(std::mem::replace(&mut *clock, TimeUpdateStrategy::Automatic));
+            pace.frame = None;
+            (meter.seconds, meter.last) = (0.0, None);
+        }
+        if let Some(last) = meter.last.replace(now) {
+            let ms = (now - last).as_secs_f32() * 1000.0;
+            meter.seconds += ms / 1000.0;
+            meter.times.push(ms);
+        }
+    } else if let Some(before) = usual.take() {
+        (pace.frame, *clock) = (Some(smoke::FRAME), before);
+    }
+}
+impl Meter {
+    /// Ends the measuring, and what came out.
+    pub fn stop(&mut self) -> String {
+        let name = self.name.take().unwrap_or_default();
+        let mut all = std::mem::take(&mut self.times);
+        // The first frames still belong to the slow pace.
+        all.drain(..all.len().min(5));
+        all.sort_by(f32::total_cmp);
+        let at = |part: f32| all.get(((all.len() as f32 * part) as usize).min(all.len().saturating_sub(1))).copied().unwrap_or(0.0);
+        let mean = all.iter().sum::<f32>() / all.len().max(1) as f32;
+        let slow = all.iter().filter(|ms| **ms > 16.7).count();
+        let (half, most, worst) = (at(0.5), at(0.95), at(1.0));
+        format!(
+            "FRAMES {name}: {} frames, mean {mean:.2} ms, median {half:.2}, p95 {most:.2}, p99 {:.2}, worst {worst:.2}; {slow} over 16.7 ms",
+            all.len(),
+            at(0.99)
+        )
+    }
+}
+
+/// What is known of one of theirs.
+struct Known {
+    name: String,
+    since: f64,
+    last: Vec3,
+    /// Since when it is near, and whether that was told: a script that jumps to it and away again is no arrival.
+    near: Option<f64>,
+    here: bool,
+    still: f64,
+    told: bool,
+    sight: bool,
+    /// It was in a wall at the last look.
+    walled: bool,
+}
+
+type Rolling<'w, 's> = Query<'w, 's, (Entity, &'static Body, &'static Vehicle), With<ArmyVehicle>>;
+
+fn watch(
+    (clock, view, wanted): (Res<Clock>, Res<View>, Res<Wanted>),
+    game: Option<Res<crate::game::Game>>,
+    player: Query<&Body, With<Player>>,
+    (cars, traffic): (Rolling, Query<(Entity, &Body, &Vehicle)>),
+    ships: Query<(Entity, &Body, &Gunship)>,
+    soldiers: Query<(&Body, Has<Dead>, Has<Seated>), With<Soldier>>,
+    (mut hunts, mut depots, mut stars, mut spotted): (
+        MessageReader<HuntEvent>,
+        MessageReader<DepotEvent>,
+        MessageReader<SetStars>,
+        MessageReader<Spotted>,
+    ),
+    (mut known, mut began, mut tick, mut told): (Local<HashMap<Entity, Known>>, Local<f64>, Local<f64>, Local<f64>),
+) {
+    let (Some(game), Ok(me)) = (game, player.single()) else { return };
+    let now = clock.seconds;
+    let say = |text: String| println!("{now:7.1}  ARMY {text}");
+    for e in hunts.read() {
+        if *e == HuntEvent::Began {
+            *began = now;
+        }
+        say(format!("hunt {e:?}, {} stars", wanted.stars));
+    }
+    for s in spotted.read() {
+        if now - *told > 4.0 {
+            *told = now;
+            say(format!("sees the player at {:.0} from {:.0}, {:.0} m", s.at, s.from, s.from.distance(s.at)));
+        }
+    }
+    for e in depots.read() {
+        say(format!("depot {e:?}"));
+    }
+    for s in stars.read() {
+        say(format!("asks for {} stars", s.stars));
+    }
+    let all = cars
+        .iter()
+        .map(|(e, b, v)| (e, *b, v.model.clone(), v.seats.iter().flatten().count()))
+        .filter(|(_, b, ..)| !in_depot(b.at))
+        .chain(ships.iter().map(|(e, b, g)| (e, *b, if g.wreck { "army_heli wreck" } else { "army_heli" }.to_string(), 1)))
+        .collect::<Vec<_>>();
+    let tell = now - *tick > 5.0;
+    if tell {
+        *tick = now;
+    }
+    for (e, body, name, crew) in &all {
+        let far = body.at.distance(me.at);
+        let sight = sees(&game.solids, &view, body);
+        let k = known.entry(*e).or_insert_with(|| {
+            say(format!(
+                "{name} sets out {:.0} s into the hunt at {:.0}, {far:.0} m off{}",
+                now - *began,
+                body.at,
+                if sight { ", IN SIGHT" } else { "" }
+            ));
+            Known { name: name.clone(), since: now, last: body.at, near: None, here: false, still: now, told: false, sight, walled: false }
+        });
+        k.near = if far < HERE { k.near.or(Some(now)) } else { None };
+        if let Some(came) = k.near.filter(|t| !k.here && now - t > STAYS) {
+            k.here = true;
+            say(format!("{name} was here {:.0} s into the hunt, {:.0} s after it set out", came - *began, came - k.since));
+        }
+        let moves = body.velocity.length() > 0.5;
+        if moves {
+            if k.told {
+                say(format!("{name} goes on after {:.0} s", now - k.still));
+            }
+            (k.still, k.told) = (now, false);
+        } else if now - k.still > 6.0 && !k.told {
+            k.told = true;
+            let near = traffic.iter().filter(|c| c.0 != *e && c.1.at.distance(body.at) < 11.0).map(|(_, b, v)| {
+                let to = Quat::from_rotation_y(-body.yaw) * (b.at - body.at);
+                format!("{} {:.0} m ahead {:.0} m left", v.model, to.z, to.x)
+            });
+            say(format!("{name} STANDS at {:.0}, {far:.0} m off, {crew} aboard; {}", body.at, near.collect::<Vec<_>>().join(", ")));
+        }
+        (k.last, k.sight) = (body.at, sight);
+        // The same measure as the headless run has for every car.
+        let (at, ahead) = (Vec2::new(body.at.x, body.at.z), Vec2::new(body.yaw.sin(), body.yaw.cos()));
+        let half = Vec2::new(body.half.x, body.half.z) - 0.25;
+        let wall = if ships.contains(*e) { None } else { game.solids.rect_contact(at, ahead, half, body.at.y + 0.5, body.at.y + 1.2) };
+        if let Some(c) = wall.filter(|_| !k.walled) {
+            say(format!("{name} IN A WALL at {:.1}, {:.2} m deep at {:.1}", body.at, c.depth, c.point));
+        }
+        k.walled = wall.is_some();
+        if tell {
+            say(format!(
+                "{name} at {:.0}, {far:.0} m, {:.1} m/s, {crew} aboard{}",
+                body.at,
+                body.velocity.length(),
+                if sight { ", seen" } else { "" }
+            ));
+        }
+    }
+    known.retain(|e, k| {
+        let there = all.iter().any(|a| a.0 == *e);
+        if !there {
+            say(format!(
+                "{} is gone at {:.0}, {:.0} m off{}",
+                k.name,
+                k.last,
+                k.last.distance(me.at),
+                if k.sight { ", IN SIGHT" } else { "" }
+            ));
+        }
+        there
+    });
+    if tell && !all.is_empty() {
+        let foot = soldiers.iter().filter(|s| !s.1 && !s.2 && !in_depot(s.0.at));
+        let near = foot.clone().map(|s| s.0.at.distance(me.at)).fold(999.0, f32::min);
+        let dead = soldiers.iter().filter(|s| s.1).count();
+        say(format!(
+            "soldiers on foot {}, nearest {near:.0} m, {dead} dead; stars {} cooling {:.2}",
+            foot.count(),
+            wanted.stars,
+            wanted.cooling
+        ));
+    }
+}
+
+pub struct WatchPlugin;
+impl Plugin for WatchPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Meter>().add_systems(Last, (meter, watch));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::collide::{Kind, Obb};
+
+    #[test]
+    fn a_wall_hides_a_lorry_and_the_watcher_stands_where_it_sees_it() {
+        let lorry = Body { at: Vec3::new(0.0, 0.0, 60.0), half: Vec3::new(1.25, 1.5, 3.6), ..default() };
+        let view = View { eye: Vec3::Y * 2.0, forward: Vec3::Z };
+        let mut solids = Solids::default();
+        assert!(sees(&solids, &view, &lorry));
+        assert!(!sees(&solids, &View { forward: -Vec3::Z, ..view }, &lorry));
+        solids.put(1, Obb::new(Vec3::new(0.0, 5.0, 45.0), Vec3::new(40.0, 10.0, 1.0), 0.0, 0.0, Kind::Solid));
+        assert!(!sees(&solids, &view, &lorry));
+        let (at, yaw) = place_near(&solids, &lorry, 14.0).unwrap();
+        let near = View { eye: Vec3::new(at.x, 2.0, at.y), forward: Vec3::new(yaw.sin(), 0.0, yaw.cos()) };
+        assert!(sees(&solids, &near, &lorry) && (at.distance(Vec2::new(0.0, 60.0)) - 14.0).abs() < 0.01);
+    }
+}

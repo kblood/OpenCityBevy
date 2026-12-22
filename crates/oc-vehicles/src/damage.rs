@@ -238,7 +238,7 @@ impl Damage {
             self.version += 1;
         }
         let side = side_of(way);
-        self.wear(side, crash_cost(speed));
+        self.wear(side, crash_cost(speed) * facts.armour);
         self.shatter(facts, side, at, &mut news);
         news
     }
@@ -278,7 +278,10 @@ impl Damage {
         if self.stage == Stage::Wreck {
             return news;
         }
-        if let Some(wheel) = Tyres::met(facts, at, way) {
+        // Tyres of armoured vehicles run on when they are shot.
+        if facts.armour > 0.5
+            && let Some(wheel) = Tyres::met(facts, at, way)
+        {
             let tyre = &mut self.tyres.0[wheel];
             let whole = tyre.damage < 0.25;
             tyre.hit(tyres::SHOT * (amount / 25.0).max(0.9), false);
@@ -307,7 +310,7 @@ impl Damage {
             }
             return news;
         }
-        let tank = at.distance(facts.tank) < half.x + 0.25 && at.y < facts.belt * 0.8;
+        let tank = facts.armour > 0.5 && at.distance(facts.tank) < half.x + 0.25 && at.y < facts.belt * 0.8;
         if tank && self.stage < Stage::Fire {
             // The first hit opens the tank, one into the leaking fuel lights it.
             if self.leak.is_some() {
@@ -328,7 +331,7 @@ impl Damage {
         dent::add(&mut self.dents, Dent::small(at, way, 0.012));
         self.version += 1;
         let before = self.stage;
-        self.wear(side, amount * SHOT_SCALE);
+        self.wear(side, amount * SHOT_SCALE * facts.armour);
         if self.stage == Stage::Fire && before < Stage::Fire {
             news.push(News::Fire);
         }
@@ -338,6 +341,7 @@ impl Damage {
     /// An explosion of this strength at the car, 0 to 1.
     pub fn blast(&mut self, facts: &Facts, from: Vec3, strength: f32) -> Vec<News> {
         let mut news = Vec::new();
+        let strength = strength * facts.armour;
         if self.stage == Stage::Wreck || strength <= 0.0 {
             return news;
         }
@@ -608,6 +612,21 @@ mod tests {
         assert!(hit(2.5).on_fire() && !hit(7.0).on_fire() && hit(7.0).health < 1.0 && hit(12.0) == Damage::default());
         let up = blast::throw(Vec3::ZERO, Vec3::X * 3.0, 1.0, Some(1135.0));
         assert!(up.x > 3.0 && up.y * up.y / (2.0 * G) < 2.0, "{up}");
+    }
+
+    #[test]
+    fn armour_takes_its_share() {
+        let after = |id: &str| {
+            let (facts, mut d) = (facts::of(id), Damage::default());
+            for _ in 0..60 {
+                d.shot(facts, Vec3::new(facts.half().x, 1.0, 0.0), Vec3::NEG_X, 25.0);
+            }
+            d.blast(facts, Vec3::new(3.0, 0.5, 0.0), 1.0);
+            d
+        };
+        assert!(after("mote_hatch").on_fire() && after("army_truck").on_fire());
+        let (scout, tracked) = (after("army_scout"), after("army_tracked"));
+        assert!(!scout.on_fire() && !tracked.on_fire() && scout.health < tracked.health && tracked.health > 0.8, "{scout:?} {tracked:?}");
     }
 
     #[test]

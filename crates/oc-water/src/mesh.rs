@@ -151,11 +151,11 @@ pub const CELL: f32 = 1.5;
 /// The sea moves with the camera in steps of this many metres, so that its corners do not swim.
 pub const SNAP: f32 = 24.0;
 
-/// The sea round the camera: fine cells near, wide ones out to the fog.
+/// The sea round the camera: fine cells near, wide ones out to where the haze ends for somebody high up.
 pub fn sea() -> Shape {
     let mut half: Vec<f32> = lines(0.0, 72.0, CELL).collect();
     half.extend(lines(72.0, 144.0, 6.0).skip(1));
-    half.extend([168.0, 216.0, 312.0, 504.0, 888.0, 1656.0]);
+    half.extend([168.0, 216.0, 312.0, 504.0, 888.0, 1656.0, 3800.0]);
     let all: Vec<f32> = half.iter().skip(1).rev().map(|v| -v).chain(half.iter().copied()).collect();
     let mut s = Shape::default();
     s.sheet(&all, &all, |_| 0.0, |_| true, (0x1f5a66, WATER));
@@ -184,7 +184,7 @@ pub fn land() -> Shape {
     let mut s = Shape::default();
     // The beach and the bed under it, close to the shore finer.
     let xs: Vec<f32> = [QUAY - 0.6].into_iter().chain(lines(QUAY, 672.0, 4.0)).chain([688.0, 720.0, 780.0, 900.0, 1300.0]).collect();
-    let zs: Vec<f32> = lines(-1040.0, SOUTH, 40.0).chain(lines(SOUTH, MOLE, 10.0).skip(1)).collect();
+    let zs: Vec<f32> = [-3700.0, -1800.0].into_iter().chain(lines(-1040.0, SOUTH, 40.0)).chain(lines(SOUTH, MOLE, 10.0).skip(1)).collect();
     let sea = |p: Vec2| p.x > EDGE || p.y > SOUTH;
     s.sheet(&xs, &zs, |p| if p.x < QUAY { HEM } else { bottom(p) }, sea, (SAND, BED));
     // The harbour's bed is mud and drops straight from the wall.
@@ -193,19 +193,17 @@ pub fn land() -> Shape {
         .into_iter()
         .chain(lines(MOLE + 10.0, MOLE + 40.0, 10.0))
         .chain(lines(-90.0, NORTH, 26.0))
-        .chain([700.0, 850.0, 1040.0])
+        .chain([700.0, 850.0, 1040.0, 1800.0, 3700.0])
         .collect();
     s.sheet(&xs, &zs, bottom, |p| p.x > EDGE || p.y < NORTH, (MUD, BED));
     let rings: Vec<f32> = lines(0.0, 0.2, 0.2).chain(lines(0.3, 1.0, 0.05)).chain([1.012]).collect();
     s.round(&rings, |p| if lake_ring(p) > 1.005 { HEM } else { bottom(p) }, (0x6d6a4c, BED));
     lakeside(&mut s);
 
-    // The headlands' tops; their walls are in the city.
+    // The corner north of the harbour, as far as the city goes; the open land beyond is the game's.
     let up = |x: f32, z: f32| Vec3::new(x, -0.01, z);
-    for (a, b) in [(NORTH, 1800.0), (-1800.0, SOUTH)] {
-        let c = [up(QUAY, a), up(QUAY, b), up(EDGE, b), up(EDGE, a)];
-        s.quad(c, c.map(|p| Vec2::new(p.x, p.z)), (0x8d8f87, PLAIN));
-    }
+    let c = [up(QUAY, NORTH), up(QUAY, 657.0), up(EDGE, 657.0), up(EDGE, NORTH)];
+    s.quad(c, c.map(flat), (0x8d8f87, PLAIN));
 
     for slab in &SLABS {
         let paint = match slab.stuff {

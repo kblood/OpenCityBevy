@@ -105,7 +105,7 @@ impl Footing {
     /// Replaces the bare answer of `World::ground(p, reach, margin)`, which is passed in as `street`: over the basin the ground
     /// lies deeper than the street, and jetties and boats stand in it.
     pub fn ground(&self, street: f32, p: Vec2, reach: f32, margin: f32) -> f32 {
-        let floor = if is_basin(p) && street <= 0.0 { bottom(p) } else { street };
+        let floor = if is_basin(p) && street == 0.0 { bottom(p) } else { street };
         let slabs = SLABS.iter().filter(|s| s.over(p, margin)).map(|s| s.top(p.x)).filter(|y| *y <= reach);
         let decks = self.decks.iter().filter_map(|d| d.top(p, reach, margin));
         slabs.chain(decks).fold(floor, f32::max)

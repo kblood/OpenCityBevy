@@ -2,7 +2,7 @@
 //! All of it runs on background threads while the window is already up.
 
 use crate::{
-    collide::QUAY,
+    collide::{EDGE, QUAY},
     export::{BoxRow, CURB, City, HIDDEN, SLAB_MEDIAN, Tile, Tree},
     look::*,
 };
@@ -286,14 +286,39 @@ pub fn tile_chunks(tile: &Tile) -> Vec<Chunk> {
     out
 }
 
-/// The open land round the city. The bay, the lake and their shores are the water crate's.
+/// The land is drawn this far out: from high over the edge of the world the haze must reach farther than this shows.
+const FAR_LAND: f32 = 3700.0;
+
+/// A stretch in pieces of 200 m at most.
+fn strips(from: f32, to: f32) -> impl Iterator<Item = (f32, f32)> {
+    let n = ((to - from) / 200.0).ceil();
+    (0..n as u32).map(move |i| (from + (to - from) * i as f32 / n, from + (to - from) * (i + 1) as f32 / n))
+}
+
+/// The colour of the land: round the town and the airfield all one meadow, farther out fields.
+fn field(at: Vec2) -> u32 {
+    let near = at.abs().max_element() < 760.0 || at.y.abs() < 420.0 && (-1250.0..0.0).contains(&at.x);
+    let [i, j] = (at / 200.0).floor().as_ivec2().to_array();
+    let pick = (i.wrapping_mul(73_856_093) ^ j.wrapping_mul(19_349_663)).unsigned_abs() >> 4;
+    if near { 0x7c8a5c } else { [0x7c8a5c, 0x72834f, 0x8d8f5e, 0x9a9262, 0x68794a, 0x7c8a5c, 0x857f56][pick as usize % 7] }
+}
+
+/// The open land round the city, with a headland on both sides of the bay. The sea, the lake and their shores are the water crate's.
 pub fn surroundings() -> (Mesh, Aabb) {
     let mut b = Builder::default();
-    let land = Paint::new(0x7c8a5c, Layer::Grass);
-    for z in (-1800..1800).step_by(200).map(|z| z as f32) {
-        for x in (-1800..600).step_by(200).map(|x| x as f32) {
-            let far = if x == 400.0 { QUAY + 1.0 } else { x + 200.0 };
-            open_ground(&mut b, [x, z, far, z + 200.0], -0.12, land);
+    let stone = Paint::new(0x8d877a, Layer::Concrete);
+    let (bay, cape) = (QUAY + 1.0, EDGE + 2.0);
+    for (from, to, coast) in [(-FAR_LAND, -cape, cape), (-cape, EDGE, bay), (EDGE, FAR_LAND, cape)] {
+        for (z, z1) in strips(from, to) {
+            for (x, x1) in strips(-FAR_LAND, coast) {
+                let paint = Paint::new(field(Vec2::new(x + x1, z + z1) / 2.0), Layer::Grass);
+                open_ground(&mut b, [x, z, x1, z1], -0.12, paint);
+            }
+            if coast == cape {
+                // The city's own sea wall ends with the city.
+                let (at, half) = (Vec3::new(cape - 0.3, -0.8, (z + z1) / 2.0), Vec3::new(0.3, 1.4, (z1 - z) / 2.0));
+                b.cuboid(at, half, Mat3::IDENTITY, 0x37, stone, stone);
+            }
         }
     }
     b.finish()

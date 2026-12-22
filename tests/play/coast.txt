@@ -1,0 +1,63 @@
+# Where the land, the sea and the aircraft meet. OpenCityBevy --play tests/play/coast.txt --draw --out <folder>
+title off
+guard
+hour 14
+weather clear
+
+# ---- the seaplane's dock
+place 604 235 90
+turn 90 0.10
+wait 3
+shot 01-dock
+walk 632 235
+wait 1
+state
+shot 02-on-the-dock
+turn 270 0.05
+wait 1
+shot 03-dock-to-the-quay
+
+# ---- the coast from the air
+air kestrel_heli 820 90 840 225 0
+wait 3
+shot 04-headland-plus-z
+air kestrel_heli 820 90 -840 315 0
+wait 3
+shot 05-headland-minus-z
+air kestrel_heli 780 60 -350 270 0
+wait 3
+shot 06-beach
+air kestrel_heli 640 160 500 0 0
+wait 3
+shot 07-along-the-coast
+air kestrel_heli 640 160 -500 180 0
+wait 3
+shot 08-along-the-coast-back
+air kestrel_heli 500 250 0 90 0
+wait 3
+shot 09-out-to-sea
+air kestrel_heli -190 60 480 0 0
+wait 3
+shot 10-lake
+air kestrel_heli 760 4 300 270 0
+turn 270 -0.25
+shot 11-low-over-the-water
+fast 5
+air kestrel_heli 60 60 300 180 0
+wait 3
+fast 6
+shot 12-downtown-60
+air off
+
+# ---- the army comes to the airfield
+place -790 10 90
+stars 5
+wait 5
+roam 150 army_heli
+gaze army_heli 3
+shot 13-army-at-the-airfield
+near army_heli 30
+gaze army_heli 2
+shot 14-army-heli
+state
+fast 5

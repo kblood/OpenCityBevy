@@ -1,0 +1,250 @@
+//! The guns on vehicles and in the helicopter: turrets that need time to turn, bursts with rests, and a cannon that announces itself.
+
+use crate::{Plan, facts::Gun, flat, from_frame, wrap, yaw_of};
+use glam::{Vec2, Vec3};
+use oc_city::collide::World;
+
+/// What one round does to the player on foot. Everybody else takes [`ROUND`].
+pub const ROUND_PLAYER: f32 = 5.0;
+pub const ROUND: f32 = 34.0;
+pub const RANGE: f32 = 110.0;
+/// Rounds in a burst, the time between them, and the rest after it.
+const BURST: u32 = 8;
+const GAP: f64 = 0.11;
+const REST: f64 = 2.4;
+/// The cannon: seconds it holds its aim after the shout, and seconds to load.
+pub const LAY: f64 = 2.4;
+pub const LOAD: f64 = 10.0;
+/// It fires at where the target was this long ago.
+pub const LATE: f64 = 0.7;
+pub const SHELL: f32 = 0.9;
+/// Nobody else may be this near to where the shell lands, and the player not nearer than this to the vehicle.
+pub const SHELL_CLEAR: f32 = 10.0;
+pub const SHELL_NEAR: f32 = 16.0;
+/// It is not fired when something stands in the way: it may end this far from the target.
+pub const SHELL_OFF: f32 = 4.0;
+/// Whoever is this near to the target has hold of it, or is about to.
+pub const HOLD: f32 = 2.4;
+
+/// A turret's own angles: yaw from the vehicle's nose to the left, pitch up.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Aim {
+    pub yaw: f32,
+    pub pitch: f32,
+}
+impl Aim {
+    /// Turns towards a point in the world. Says how far it is still off, in radians.
+    pub fn turn(&mut self, gun: &Gun, at: Vec3, yaw: f32, to: Vec3, dt: f32) -> f32 {
+        // From the axis, at the height of the gun: the barrel lies on that line.
+        let from = from_frame(at, yaw, Vec3::new(gun.turret.x, gun.gun.y, gun.turret.z));
+        let way = to - from;
+        let want = Aim { yaw: wrap(yaw_of(flat(way)) - yaw), pitch: way.y.atan2(flat(way).length()).clamp(-0.6, 0.7) };
+        let step = gun.turn * dt;
+        self.yaw = wrap(self.yaw + wrap(want.yaw - self.yaw).clamp(-step, step));
+        self.pitch += (want.pitch - self.pitch).clamp(-step, step);
+        wrap(want.yaw - self.yaw).abs().max((want.pitch - self.pitch).abs())
+    }
+    /// The end of the barrel in the world, and the way it points.
+    pub fn muzzle(&self, gun: &Gun, at: Vec3, yaw: f32) -> (Vec3, Vec3) {
+        // The turret turns about its pivot; the gun nods about its own.
+        let around = |p: Vec3| gun.turret + turn_left(p - gun.turret, self.yaw);
+        let long = gun.muzzle - gun.gun;
+        let nod =
+            Vec3::new(0.0, long.y * self.pitch.cos() + long.z * self.pitch.sin(), long.z * self.pitch.cos() - long.y * self.pitch.sin());
+        let place = from_frame(at, yaw, around(gun.gun + nod));
+        let flat = crate::ahead(yaw + self.yaw) * self.pitch.cos();
+        (place, Vec3::new(flat.x, self.pitch.sin(), flat.y))
+    }
+}
+/// In a vehicle's frame, where +x is left: from the nose to the left.
+fn turn_left(p: Vec3, angle: f32) -> Vec3 {
+    let (s, c) = angle.sin_cos();
+    Vec3::new(p.x * c + p.z * s, p.y, p.z * c - p.x * s)
+}
+
+/// The rhythm of a machine gun.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Bursts {
+    left: u32,
+    next: f64,
+}
+impl Bursts {
+    /// Whether a round leaves now. A burst that has begun goes on while `on` holds.
+    pub fn step(&mut self, now: f64, on: bool) -> bool {
+        if !on || now < self.next {
+            return false;
+        }
+        if self.left == 0 {
+            self.left = BURST;
+        }
+        self.left -= 1;
+        self.next = now + if self.left == 0 { REST } else { GAP };
+        true
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Shell {
+    /// Shout it now.
+    Announce,
+    /// At the place aimed at.
+    Fire(Vec3),
+}
+/// The cannon. It needs a target that is seen; whoever keeps moving is never where the shell lands.
+#[derive(Clone, Debug, Default)]
+pub struct Cannon {
+    laying: Option<f64>,
+    ready: f64,
+    trail: Vec<(f64, Vec3)>,
+}
+impl Cannon {
+    pub fn step(&mut self, now: f64, target: Option<Vec3>, laid: bool, safe: bool) -> Option<Shell> {
+        let Some(target) = target else {
+            if self.laying.take().is_some() {
+                // No new shout at every glimpse.
+                self.ready = now + 4.0;
+            }
+            self.trail.clear();
+            return None;
+        };
+        self.trail.push((now, target));
+        self.trail.retain(|t| now - t.0 <= LATE + 0.2);
+        if now < self.ready || !laid {
+            return None;
+        }
+        let Some(since) = self.laying else {
+            self.laying = safe.then_some(now);
+            return safe.then_some(Shell::Announce);
+        };
+        if now - since < LAY {
+            return None;
+        }
+        self.laying = None;
+        if !safe {
+            // Somebody ran into it.
+            self.ready = now + 2.0;
+            return None;
+        }
+        self.ready = now + LOAD;
+        self.trail.first().map(|t| Shell::Fire(t.1))
+    }
+}
+
+/// Somebody or something a round can hit.
+#[derive(Clone, Copy, Debug)]
+pub struct Mark<T> {
+    pub who: T,
+    /// Feet, or a vehicle's middle at the road.
+    pub at: Vec3,
+    pub height: f32,
+    /// A vehicle's outline; nothing for a person.
+    pub plan: Option<Plan>,
+}
+
+/// Where a round ends, and what it hits. `way` has length 1.
+pub fn trace<T: Copy>(world: &World, marks: &[Mark<T>], from: Vec3, way: Vec3, range: f32) -> (Vec3, Option<T>) {
+    let mut far = world.sweep(from, way, range, 0.02);
+    if way.y < -1e-3 {
+        far = far.min((from.y / -way.y).max(0.0));
+    }
+    let mut hit = None;
+    let level = flat(way);
+    for m in marks {
+        let along = match m.plan {
+            None => {
+                let d = (flat(m.at) - flat(from)).dot(level) / level.length_squared().max(1e-4);
+                let near = (flat(from) + level * d).distance(flat(m.at)) < 0.34;
+                near.then_some(d)
+            }
+            Some(p) => enters(&p, flat(from), level),
+        };
+        if let Some(d) = along
+            && d > 0.0
+            && d < far
+            && (m.at.y..m.at.y + m.height).contains(&(from.y + way.y * d))
+        {
+            (far, hit) = (d, Some(m.who));
+        }
+    }
+    (from + way * far, hit)
+}
+/// How far along `way` a line comes into an outline.
+fn enters(p: &Plan, from: Vec2, way: Vec2) -> Option<f32> {
+    let (o, d) = (p.local(from), p.local(from + way) - p.local(from));
+    let (mut near, mut far) = (0.0f32, f32::INFINITY);
+    for (o, d, h) in [(o.x, d.x, p.half.x), (o.y, d.y, p.half.y)] {
+        if d.abs() < 1e-6 {
+            if o.abs() >= h {
+                return None;
+            }
+            continue;
+        }
+        let (a, b) = ((-h - o) / d, (h - o) / d);
+        (near, far) = (near.max(a.min(b)), far.min(a.max(b)));
+    }
+    (near < far).then_some(near)
+}
+
+/// Whether all of these stay well off the line of fire from `a` to `b`, also behind the target.
+pub fn clear_of(a: Vec2, b: Vec2, others: impl Iterator<Item = Vec2>, wide: f32) -> bool {
+    let way = b - a;
+    let far = way.length();
+    let dir = way / far.max(0.01);
+    others.map(|p| p - a).all(|d| {
+        let along = d.dot(dir);
+        along < 0.2 || along > far + 8.0 || (d - dir * along).length() > wide + along * 0.02
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::facts::Kind;
+
+    #[test]
+    fn a_turret_turns_no_faster_than_it_can_and_then_hits_the_mark_and_nobody_before_it() {
+        let gun = Kind::Tracked.facts().turret.unwrap();
+        let (at, yaw, to) = (Vec3::new(5.0, 0.0, 3.0), 0.7, Vec3::new(-30.0, 1.1, 10.0));
+        let (mut aim, mut seconds) = (Aim::default(), 0.0);
+        while aim.turn(&gun, at, yaw, to, 0.05) > 1e-4 {
+            seconds += 0.05;
+            assert!(seconds < 7.0);
+        }
+        assert!(seconds > 2.5, "{seconds}");
+        let (from, way) = aim.muzzle(&gun, at, yaw);
+        let world = World::from_boxes(vec![]);
+        let person = |x: f32| Mark { who: x as i32, at: Vec3::new(-30.0 + x, 0.0, 10.0 - 7.0 * x / 35.0), height: 1.8, plan: None };
+        let (_, hit) = trace(&world, &[person(0.0), person(9.0)], from, way, RANGE);
+        assert_eq!(hit, Some(9), "the nearer one stands in the way");
+        assert_eq!(trace(&world, &[person(0.0)], from, way, RANGE).1, Some(0));
+        assert!(!clear_of(flat(at), flat(to), [flat(person(9.0).at)].into_iter(), 1.0));
+        let car = Plan { at: Vec2::new(-20.0, 8.0), yaw: 0.0, half: Vec2::new(1.0, 2.2) };
+        let car = Mark { who: 7, at: Vec3::new(-20.0, 0.0, 8.0), height: 1.6, plan: Some(car) };
+        assert_eq!(trace(&world, &[person(0.0), car], from, way, RANGE).1, Some(7));
+    }
+
+    #[test]
+    fn the_cannon_announces_waits_and_misses_whoever_keeps_running() {
+        let mut c = Cannon::default();
+        let run = |t: f64| Vec3::new(5.0 * t as f32, 0.0, 30.0);
+        let (mut said, mut shots) = (None, vec![]);
+        for i in 0..1000 {
+            let t = i as f64 * 0.05;
+            match c.step(t, Some(run(t)), true, true) {
+                Some(Shell::Announce) => said = Some(t),
+                Some(Shell::Fire(p)) => {
+                    assert!(t - said.take().unwrap() >= LAY && p.distance(run(t)) > 3.0);
+                    shots.push(t);
+                }
+                None => {}
+            }
+        }
+        assert!((3..=5).contains(&shots.len()), "{shots:?}");
+        // Never with bystanders there.
+        let mut c = Cannon::default();
+        assert!((0..1000).all(|i| c.step(i as f64 * 0.05, Some(Vec3::ZERO), true, false).is_none()));
+        let mut b = Bursts::default();
+        let rounds = (0..600).filter(|i| b.step(*i as f64 / 60.0, true)).count();
+        assert!((18..=32).contains(&rounds), "{rounds} rounds in ten seconds");
+    }
+}

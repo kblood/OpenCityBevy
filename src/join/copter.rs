@@ -29,12 +29,33 @@ const HULL: [([f32; 3], [f32; 3]); 4] = [
     ([0.0, 2.35, -7.15], [0.14, 1.12, 0.8]),
 ];
 
+/// A part of an aircraft, or of anything else that has turning parts.
 #[derive(Deserialize)]
-struct Part {
-    name: String,
-    pivot: [f32; 3],
-    axis: [f32; 3],
+pub(super) struct Part {
+    pub name: String,
+    pub pivot: [f32; 3],
+    pub axis: [f32; 3],
     vertices: Vec<[f32; 8]>,
+}
+impl Part {
+    /// All parts in a file.
+    pub fn read(path: &Path) -> Result<Vec<Part>, String> {
+        let text = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let file: File = serde_json::from_slice(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(file.parts)
+    }
+    /// Its mesh about its pivot, with a skin of the texture array.
+    pub fn mesh(&self, skin: usize) -> (Mesh, bevy::camera::primitives::Aabb) {
+        let mut b = Builder::default();
+        let code = if matches!(self.name.as_str(), "glass" | "rotor_blur") { PANE } else { CAR };
+        let paint = Paint { colour: [255; 3], code, layer: Layer::Cars as u8 + skin as u8 };
+        let pivot = Vec3::from(self.pivot);
+        for t in self.vertices.chunks_exact(3) {
+            let at = [0, 1, 2].map(|i| Vec3::new(t[i][0], t[i][1], t[i][2]) - pivot);
+            b.triangle(at, [0, 1, 2].map(|i| Vec2::new(t[i][6], t[i][7])), paint);
+        }
+        b.finish()
+    }
 }
 #[derive(Deserialize)]
 struct File {
@@ -59,24 +80,14 @@ pub fn read(
     mut add: impl FnMut((Mesh, bevy::camera::primitives::Aabb)) -> Drawn,
 ) -> Result<Copter, String> {
     let path = assets.join(format!("aircraft/{HELICOPTER_MODEL}.json"));
-    let text = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let file: File = serde_json::from_slice(&text).map_err(|e| format!("{}: {e}", path.display()))?;
     let skin = AIRCRAFT.iter().position(|a| *a == HELICOPTER_MODEL).unwrap_or(0) + first_skin;
-    let parts = file.parts.iter().map(|p| {
-        let mut b = Builder::default();
-        let code = if p.name == "glass" { PANE } else { CAR };
-        let paint = Paint { colour: [255; 3], code, layer: Layer::Cars as u8 + skin as u8 };
-        let pivot = Vec3::from(p.pivot);
-        for t in p.vertices.chunks_exact(3) {
-            let at = [0, 1, 2].map(|i| Vec3::new(t[i][0], t[i][1], t[i][2]) - pivot);
-            b.triangle(at, [0, 1, 2].map(|i| Vec2::new(t[i][6], t[i][7])), paint);
-        }
+    let parts = Part::read(&path)?.into_iter().map(|p| {
         let turns = match p.name.as_str() {
             "rotor_blur" => Some(true),
             "main_rotor" | "tail_rotor" => Some(false),
             _ => None,
         };
-        (add(b.finish()), Turning { pivot, axis: Vec3::from(p.axis), turns })
+        (add(p.mesh(skin)), Turning { pivot: Vec3::from(p.pivot), axis: Vec3::from(p.axis), turns })
     });
     Ok(Copter(parts.collect()))
 }

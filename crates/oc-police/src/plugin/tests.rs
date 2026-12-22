@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
     roads::tests::block,
-    wants::{Arrested, ClearStars, Cuffed, Helicopter, Report, ReportStopped, SetStars, SpikeStrip},
+    wants::{Arrested, ClearStars, Cuffed, Helicopter, Report, ReportStopped, SetStars, SpikeStrip, Spotted},
 };
 use oc_city::{
     collide::{Kind, Obb},
@@ -423,6 +423,23 @@ fn the_gunner_waits_for_four_stars_and_a_lost_helicopter_is_replaced_only_once()
         police.level.identify(&suspect, now);
     }
     assert_eq!(made.len(), crate::heli::PER_HUNT as usize);
+}
+
+#[test]
+fn what_soldiers_see_the_police_know_and_only_then() {
+    let mut g = Game::new(vec![]);
+    g.police().next_try = f64::INFINITY;
+    g.send(Spotted);
+    g.run(0.5);
+    assert!(g.stars() == 0 && !g.app.world().resource::<Wanted>().seen, "nobody is wanted");
+    g.send(SetStars { stars: 1 });
+    for _ in 0..60 {
+        g.send(Spotted);
+        g.run(1.0);
+    }
+    assert!(g.stars() == 1 && g.police().level.identified() && g.app.world().resource::<Wanted>().seen);
+    g.run(3.0);
+    assert!(!g.police().level.identified() && !g.app.world().resource::<Wanted>().seen);
 }
 
 #[test]

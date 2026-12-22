@@ -23,7 +23,8 @@ use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_city::collide::World as Solids;
 use oc_contract::{
     Act, Alarm, Attack, Body, Clock, Crime, Dead, Dice, Effect, Fired, Fx, GetIn, GetOut, GiveWeapon, Held, Hurt, Keeper, MakeCar,
-    MakePerson, Motion, Notice, Person, Phase, PlaySound, Player, Pressed, Role, Say, Seated, Setback, Teleport, Town, Vehicle, Wanted,
+    MakePerson, Motion, Notice, OffRoad, Person, Phase, PlaySound, Player, Pressed, Role, Say, Seated, Setback, Teleport, Town, Vehicle,
+    Wanted,
 };
 
 /// The name in `Owner`.
@@ -55,12 +56,14 @@ impl Plugin for PolicePlugin {
             .init_resource::<RedLanes>()
             .init_resource::<wants::Concealed>()
             .init_resource::<wants::ArmyFront>()
+            .init_resource::<wants::Smokes>()
             .init_resource::<Police>()
             .init_resource::<wants::Watch>()
             .add_message::<wants::Report>()
             .add_message::<wants::ReportStopped>()
             .add_message::<wants::ClearStars>()
             .add_message::<wants::SetStars>()
+            .add_message::<wants::Spotted>()
             .add_message::<wants::Cuffed>()
             .add_message::<wants::Arrested>()
             .add_message::<wants::Spiked>()
@@ -190,8 +193,11 @@ struct Police {
     /// The crew up there sees the suspect right now.
     from_above: bool,
     crowns: Crowns,
+    /// Until then the word of others counts that they see the suspect.
+    told_until: f64,
     /// Where soldiers fight.
     fronts: Vec<(Vec2, f32)>,
+    smokes: Vec<(Vec3, f32)>,
     spiked: Vec<Entity>,
     next_patrol: f64,
     next_try: f64,
@@ -228,7 +234,9 @@ impl Default for Police {
             heli_at: None,
             from_above: false,
             crowns: Crowns::default(),
+            told_until: 0.0,
             fronts: vec![],
+            smokes: vec![],
             spiked: vec![],
             next_patrol: 0.0,
             next_try: 0.0,
@@ -460,12 +468,15 @@ fn observe(
     mut police: ResMut<Police>,
     people: Query<(Entity, &Body, &Person, Has<Dead>, Option<&Seated>, Option<&Act>, Has<Player>)>,
     cars: Query<(Entity, &Body, &Vehicle)>,
+    off_road: Query<(), With<OffRoad>>,
     crafts: Query<&Body, (Without<Person>, Without<Vehicle>)>,
     concealed: Res<wants::Concealed>,
     army: Res<wants::ArmyFront>,
+    smokes: Res<wants::Smokes>,
 ) {
     let p = &mut *police;
     p.fronts.clone_from(&army.0);
+    p.smokes.clone_from(&smokes.0);
     if p.crowns.is_empty() {
         p.crowns = Crowns::new(town.city.tiles.iter().flat_map(|t| &t.trees));
     }
@@ -478,7 +489,9 @@ fn observe(
         }
     }
     p.cars.clear();
-    p.cars.extend(cars.iter().map(|(who, body, car)| CarSeen {
+    // What flies over the street is not in anybody's way.
+    let there = cars.iter().filter(|(who, body, _)| body.at.y < 3.0 || !off_road.contains(*who));
+    p.cars.extend(there.map(|(who, body, car)| CarSeen {
         who,
         plan: Plan { at: flat(body.at), yaw: body.yaw, half: Vec2::new(body.half.x, body.half.z) },
         velocity: flat(body.velocity),

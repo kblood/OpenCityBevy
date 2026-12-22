@@ -450,7 +450,8 @@ fn player_wishes(
     let free = pressed.focus == Focus::Game;
     let look = if free { pressed.look } else { Vec2::ZERO };
     // The view turns first, so the walker follows it in the same frame.
-    game.eye.turn(look, seated.is_some(), clock.dt);
+    let flies = game.flight.is_some();
+    game.eye.turn(look, seated.is_some(), flies, clock.dt);
     for k in kicks.read() {
         game.eye.yaw += k.yaw;
         game.eye.pitch = (game.eye.pitch - k.pitch).clamp(-0.6, 0.95);
