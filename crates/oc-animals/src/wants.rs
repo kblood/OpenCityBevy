@@ -94,9 +94,9 @@ impl Senses<'_> {
     pub fn night(&self) -> bool {
         !(5.5..20.5).contains(&self.hour)
     }
-    /// How far away the camera is, on the ground.
+    /// How far away the camera is, on the ground. From high up in the air everything small is far away.
     pub fn far(&self, at: Vec3) -> f32 {
-        flat(at).distance(flat(self.eye))
+        flat(at).distance(flat(self.eye)) + (self.eye.y - at.y - 60.0).max(0.0)
     }
     /// Whether something small can come or go there without being seen to: beside or behind the camera, and not at hand.
     pub fn hidden(&self, at: Vec3, near: f32) -> bool {

@@ -137,6 +137,55 @@ fn a_shot_sends_birds_up_from_a_roof_and_a_horn_does_not() {
 }
 
 #[test]
+fn pigeons_stay_for_strollers_and_for_the_traffic() {
+    let mut scene = Scene::new(World::default(), Vec3::new(0.0, 2.0, -24.0));
+    let places = Places { sites: vec![site(Class::Ground, Vec3::ZERO)], ..Default::default() };
+    let mut told = Told::default();
+
+    // Through the middle of them, at a walk.
+    let mut birds = pigeons(&scene, &places);
+    let mut stroller = person(Vec3::Z * -7.0, Vec3::Z * 1.3);
+    for _ in 0..steps(11.0) {
+        stroller.at += stroller.velocity * STEP;
+        scene.movers = vec![stroller];
+        birds.step(&scene.senses(), &places, &mut told, STEP);
+        assert!(birds.flocks[0].settled(), "they go up for somebody at {}", stroller.at);
+    }
+    // The player means more to them.
+    scene.movers = vec![Mover { player: true, ..person(birds.flocks[0].birds[0].body.at + Vec3::X, Vec3::ZERO) }];
+    birds.step(&scene.senses(), &places, &mut told, STEP);
+    assert!(!birds.flocks[0].settled());
+
+    // One car after another along the kerb, and horns in the street beside it.
+    scene.movers.clear();
+    let mut birds = pigeons(&scene, &places);
+    let half = Vec3::new(0.9, 0.7, 2.2);
+    for i in 0..steps(9.0) {
+        let z = (i % steps(3.0)) as f32 * STEP * 14.0 - 21.0;
+        // They walk at most 1.4 m from their places, which end at 1.5 m.
+        scene.movers = vec![Mover { at: Vec3::new(5.2, 0.0, z), velocity: Vec3::Z * 14.0, half, ..Default::default() }];
+        if i % 45 == 0 {
+            birds.hear(Vec3::X * 12.0, Din::Horn, &places, &mut told);
+            birds.hear(Vec3::X * 9.0, Din::Siren, &places, &mut told);
+        }
+        birds.step(&scene.senses(), &places, &mut told, STEP);
+        assert!(birds.flocks[0].settled(), "they go up for a car that goes past");
+    }
+}
+
+#[test]
+fn from_high_up_nothing_small_is_kept() {
+    let places = Places { sites: vec![site(Class::Ground, Vec3::ZERO)], alleys: vec![Vec3::X * 20.0], ..Default::default() };
+    let mut scene = Scene::new(World::default(), Vec3::new(0.0, 2.0, -24.0));
+    let (mut fauna, mut told) = (Fauna::new(3, places, block(), Vec::new()), Told::default());
+    fauna.advance(&scene.senses(), STEP, &mut told);
+    assert!(fauna.all().count() > 8);
+    scene.eye.y = 260.0;
+    (0..steps(2.0)).for_each(|_| fauna.advance(&scene.senses(), STEP, &mut told));
+    assert_eq!(fauna.all().count(), 0);
+}
+
+#[test]
 fn a_bird_that_is_hit_is_only_stunned() {
     let scene = Scene::new(World::default(), Vec3::new(0.0, 2.0, -24.0));
     let places = Places { sites: vec![site(Class::Ground, Vec3::ZERO)], ..Default::default() };

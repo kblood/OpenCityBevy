@@ -3,8 +3,8 @@
 
 use crate::{
     creature::{Creature, Kind, Luck, Pose, ahead, flat, left, lift, off_line, toward, turn, yaw_of},
-    places::{Class, Places, Site},
-    wants::{Din, News, Senses, Told},
+    places::{Class, Places, Site, ring},
+    wants::{Din, Mover, News, Senses, Told},
 };
 use glam::{Vec2, Vec3};
 use oc_city::collide::QUAY;
@@ -191,8 +191,9 @@ impl Birds {
                 _ => h.flocks,
             };
             if self.flocks.iter().filter(|f| f.kind == kind).count() < wanted
-                && let Some(site) =
-                    self.site_for(kind, s, places, s.eye, (if fresh { 11.0 } else { 26.0 }, 125.0), |at| fresh || s.hidden(at, 45.0))
+                && let Some(site) = self.site_for(kind, s, places, s.eye, (if fresh { 11.0 } else { 26.0 }, 125.0), |at| {
+                    s.far(at) < GONE && (fresh || s.hidden(at, 45.0))
+                })
             {
                 self.settle(kind, site, &places.sites[site]);
             }
@@ -279,9 +280,15 @@ impl Birds {
     pub fn hear(&mut self, at: Vec3, din: Din, places: &Places, told: &mut Told) {
         for f in 0..self.flocks.len() {
             let middle = self.flocks[f].middle();
-            // Gulls start at a shot from farther away; a horn means nothing on a roof.
-            let reach = din.reach() * if self.flocks[f].kind == Kind::Pigeon { 1.0 } else { 1.25 };
-            let high = middle.y - at.y > 5.0 && matches!(din, Din::Horn | Din::Siren);
+            // Gulls start at a shot from farther away; a horn means nothing on a roof, and little to pigeons, who live beside it.
+            let street = matches!(din, Din::Horn | Din::Siren);
+            let reach = din.reach()
+                * match self.flocks[f].kind {
+                    Kind::Pigeon if street => 0.4,
+                    Kind::Pigeon => 1.0,
+                    _ => 1.25,
+                };
+            let high = middle.y - at.y > 5.0 && street;
             if middle.distance(at) < reach && !high {
                 self.startle(f, flat(at), places, told);
             }
@@ -328,7 +335,7 @@ impl Birds {
         let site = &places.sites[self.flocks[f].site];
         // On the ground: who comes too near?
         if !matches!(self.flocks[f].flight, Flight::Up { .. }) {
-            let near = |m: &&crate::wants::Mover| (m.at.y - site.at.y).abs() < 2.5 && m.gap(flat(site.at)) < 24.0;
+            let near = |m: &&Mover| (m.at.y - site.at.y).abs() < 2.5 && m.gap(flat(site.at)) < 24.0;
             let danger = s.movers.iter().filter(near).find(|m| {
                 let speed = m.speed();
                 self.flocks[f].birds.iter().filter(|b| matches!(b.mode, Mode::Down | Mode::Lands)).any(|b| {
@@ -336,7 +343,10 @@ impl Birds {
                     let nears = m.nears(p).max(0.0);
                     let far = if m.is_vehicle() {
                         // A parked car is a thing like others, and one that goes past is no danger.
-                        if speed < 0.8 || m.misses(p) > 2.4 { 0.3 } else { 1.5 + 0.7 * nears }
+                        if speed < 0.8 || m.misses(p) > 1.0 { 0.3 } else { 1.5 + 0.7 * nears }
+                    } else if kind == Kind::Pigeon && strolls(m) {
+                        // They step out of the way of these.
+                        0.35
                     } else {
                         (h.shy.0 + h.shy.1 * (nears - 1.0).max(0.0)) * if m.low { 0.6 } else { 1.0 }
                     };
@@ -537,12 +547,18 @@ impl Birds {
         let walks = site.class == Class::Ground || kind == Kind::Heron;
         let spot = flat(site.spots[b.spot]);
         b.next -= dt;
+        let mut hurry = 1.0;
         // Out of the way of somebody who only strolls by.
         if walks && kind == Kind::Pigeon {
             let p = flat(b.body.at);
             if let Some(m) = s.movers.iter().find(|m| !m.is_vehicle() && m.gap(p) < 1.9) {
-                b.goal = Some(p + (p - flat(m.at)).normalize_or(Vec2::X) * 0.9);
+                let away = (p - flat(m.at)).normalize_or(Vec2::X);
+                let side = left(flat(m.velocity).normalize_or_zero());
+                // Not along the way they walk: there they come after it.
+                let out = if m.speed() > 0.3 && m.nears(p) > 0.0 { side * away.dot(side).signum() } else { away };
+                b.goal = Some(p + out * 0.9);
                 b.next = 0.8;
+                hurry = 1.5;
             }
         }
         if b.next < 0.0 {
@@ -565,7 +581,7 @@ impl Birds {
         }
         if b.goal.is_some() {
             b.body.pose = Pose::Stand;
-            if b.body.tread(s.solids, way, if kind == Kind::Heron { 0.35 } else { 0.75 }, dt) {
+            if b.body.tread(s.solids, way, if kind == Kind::Heron { 0.35 } else { 0.75 * hurry }, dt) {
                 b.goal = None;
             }
         } else {
@@ -596,8 +612,9 @@ impl Birds {
         if b.body.velocity.y > 0.0 && b.dodge > 0.0 && s.solids.ceiling(p, from.y + 0.1) < to.y + 0.5 {
             to.y = from.y;
         }
-        let floor = if over_water(s, p) { (s.swell)(p) + 0.4 } else { s.solids.ground(p, from.y + 0.4, 0.0) };
-        b.body.ground = (!over_water(s, p)).then_some(floor);
+        let wet = over_water(s, p);
+        let floor = if wet { (s.swell)(p) + 0.4 } else { s.solids.ground(p, from.y + 0.4, 0.0) };
+        b.body.ground = (!wet).then_some(floor);
         b.body.at = lift(p, to.y.max(floor + 0.02));
         // The way it flies, and leans into the turn.
         let flown = flat(b.body.velocity);
@@ -615,8 +632,14 @@ impl Birds {
     }
 }
 
+/// Somebody of the town who walks by and minds their own business; a flock knows them.
+fn strolls(m: &Mover) -> bool {
+    !m.player && m.speed() < 2.0
+}
+
 fn over_water(s: &Senses, p: Vec2) -> bool {
-    s.solids.ground(p, 0.0, 0.0) < (s.swell)(p) - 0.05
+    // Most birds are over the town, where it need not be looked up.
+    (p.x > QUAY - 2.0 || ring(p) < 1.1) && s.solids.ground(p, 0.0, 0.0) < (s.swell)(p) - 0.05
 }
 fn over_deep(s: &Senses, p: Vec2) -> bool {
     p.x > QUAY + 6.0 && s.solids.ground(p, 0.7, 0.0) < (s.swell)(p) - 2.0

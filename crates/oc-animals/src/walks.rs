@@ -121,7 +121,7 @@ impl Walks {
         let near = if fresh { 14.0 } else { 30.0 };
         let (mut found, mut count) = (None, 0);
         for (i, leg) in self.legs.iter().enumerate() {
-            let at = lift((leg.a + leg.b) / 2.0, s.eye.y);
+            let at = lift((leg.a + leg.b) / 2.0, 0.0);
             let far = s.far(at);
             let alone = self.list.iter().all(|w| flat(w.dog.at).distance(flat(at)) > 25.0);
             if far < near || far > 58.0 || leg.a.distance(leg.b) < 14.0 || !alone || !(fresh || s.hidden(at, near)) {
