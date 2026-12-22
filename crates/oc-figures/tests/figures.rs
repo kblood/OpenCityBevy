@@ -1,6 +1,6 @@
 //! Shapes, steps, poses, blows and falls, without Bevy.
 
-use glam::{Affine3A, Quat, Vec3, Vec3Swizzles};
+use glam::{Affine3A, Quat, Vec2, Vec3, Vec3Swizzles};
 use oc_city::collide::{Kind as Solid, Obb, World};
 use oc_figures::{
     acts::Doing,
@@ -126,7 +126,7 @@ fn walk(f: &mut Figure, solids: &World, seconds: f32, mut way: impl FnMut(f32) -
             }
             // The end of the sole that stands on the ground, now and a frame ago.
             let least = old.map_or(0.0, |old| {
-                let stands = |p: Vec3| p.y < solids.ground(p.xz(), p.y + 0.1, 0.0) + 0.004;
+                let stands = |p: Vec3| (-0.02..0.004).contains(&(p.y - solids.ground(p.xz(), p.y + 0.1, 0.0)));
                 let on = |k: usize| stands(old[i][k]) && stands(feet[i][k]);
                 (0..2).filter(|&k| on(k)).map(|k| old[i][k].distance(feet[i][k])).fold(f32::INFINITY, f32::min)
             });
@@ -182,17 +182,16 @@ fn feet_that_are_down_do_not_slide() {
 fn stairs_are_climbed_on_the_steps() {
     for up in [true, false] {
         let solids = stairs(up);
-        let mut z = -0.5;
+        let (mut z, mut y) = (-0.5, solids.ground(Vec2::new(0.0, -0.5), 9.0, 0.0));
         let mut f = person(6);
         let [slid, under, _] = walk(&mut f, &solids, 5.5, |t| {
             z += along(t, 1.4, 6.0) * DT;
-            let at = Vec3::new(0.0, 0.0, z);
-            // Core puts the body on the step under it.
-            (at.with_y(solids.ground(at.xz(), if up { 0.17 * (z / 0.3 + 1.0).max(0.0) } else { 9.0 }, 0.1)), 0.0, Doing::Move)
+            // As core lifts a body onto a step.
+            y += (solids.ground(Vec2::new(0.0, z), y + 0.45, 0.14) - y) * (1.0 - (-22.0 * DT).exp());
+            (Vec3::new(0.0, y, z), 0.0, Doing::Move)
         });
         assert!(z > 5.0);
-        assert!(slid < 0.02, "up {up}: slid {slid}");
-        assert!(under < 0.05, "up {up}: {under} in a step");
+        assert!(slid < 0.02 && under < 0.05, "up {up}: slid {slid}, {under} in a step");
     }
 }
 
@@ -215,7 +214,8 @@ fn a_jump_lifts_the_feet_and_the_knees_take_the_landing() {
         if y > 0.45 {
             assert!(feet.iter().all(|h| *h > 0.15), "{i}: feet at {feet:?}, body at {y}");
         }
-        if i > 90 {
+        // Down again after 43 frames.
+        if i > 82 {
             lowest = lowest.min(f.bones[HIPS].translation.y);
         }
         assert!(feet.iter().all(|h| *h > -0.03), "{i}: {feet:?}");
@@ -261,6 +261,7 @@ const ALL_ACTS: [Doing; 28] = [
 #[test]
 fn acts_flow_into_each_other() {
     let flat = World::default();
+    let mut leaps = Vec::new();
     for (n, wields) in ["", "kestrel", "harrier", "bat", "crowbar"].into_iter().enumerate() {
         let mut f = person(n as u32 + 10);
         let mut old: Option<[Vec3; BONES]> = None;
@@ -273,11 +274,14 @@ fn acts_flow_into_each_other() {
             assert!(all.iter().all(|p| p.is_finite() && p.length() < 2.6), "{doing:?} with {wields}: {all:?}");
             if let Some(old) = old {
                 let leap = all.iter().zip(old).map(|(a, b)| a.distance(b)).fold(0.0, f32::max);
-                assert!(leap < 0.26, "{doing:?} with {wields}, frame {i}: {leap}");
+                if leap > 0.26 {
+                    leaps.push(format!("{doing:?} with {wields:?}, frame {} of it: {leap}", i % 36));
+                }
             }
             old = Some(all);
         }
     }
+    assert!(leaps.is_empty(), "{leaps:#?}");
 }
 
 #[test]

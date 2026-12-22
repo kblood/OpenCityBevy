@@ -193,7 +193,9 @@ impl Actor {
     fn play(&mut self, seconds: f32, solids: &World) {
         for _ in 0..(seconds / DT).round() as usize {
             self.at += self.velocity * DT;
-            self.at.y = solids.ground(self.at.xz(), self.at.y + 0.45, 0.1);
+            // As core does it.
+            let ground = solids.ground(self.at.xz(), self.at.y + 0.45, 0.14);
+            self.at.y += (ground - self.at.y) * (1.0 - (-22.0 * DT).exp());
             self.step(solids);
         }
     }
@@ -337,6 +339,37 @@ fn walk() -> Picture {
                 floor(&mut b, &world, a.at, a.at.y + 0.9);
             }
             g.put(column, row, &b, a.at + Vec3::Y * 0.88, 4.2, 1.35 + a.yaw);
+        }
+    }
+    g.picture
+}
+
+/// Up and down a flight of stairs, and the kick and the crouch that are cut short by a walk.
+fn stairs() -> Picture {
+    let mut g = Grid::new(10, 3, (170, 220));
+    let mut boxes = Vec::new();
+    for (x, down) in [(50.0, false), (60.0, true)] {
+        for i in 0..40 {
+            let high = 0.16 * if down { 40 - i } else { i + 1 } as f32;
+            boxes.push(Obb::new(Vec3::new(x, high * 0.5, 1.0 + 0.30 * i as f32), Vec3::new(3.0, high, 0.30), 0.0, 0.0, Solid::Floor));
+        }
+    }
+    let world = World::from_boxes(boxes);
+    for row in 0..3 {
+        let mut a = Actor::new(Kind::Player, row as u32);
+        a.at = [Vec3::X * 50.0, Vec3::new(60.0, 6.4, 1.0), Vec3::ZERO][row];
+        a.velocity = Vec3::Z * if row < 2 { 1.4 } else { 0.0 };
+        a.play(1.6, &world);
+        if row == 2 {
+            a.doing = Doing::Punch(3);
+            a.play(0.32, &world);
+            a.doing = Doing::Block;
+        }
+        for column in 0..10 {
+            a.play(if row < 2 { 0.1 } else { 0.034 }, &world);
+            let mut b = a.batch();
+            floor(&mut b, &world, a.at, a.at.y + 0.9);
+            g.put(column, row, &b, a.at + Vec3::Y * 0.8, 4.2, 1.45);
         }
     }
     g.picture
@@ -641,6 +674,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             Some(Vec3::new(0.1, 0.0, 1.0)),
         ),
         "walk" => walk(),
+        "stairs" => stairs(),
         "falls" => falls(false),
         "rise" => falls(true),
         "props" => props(),

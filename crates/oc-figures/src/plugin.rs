@@ -12,6 +12,7 @@ use crate::{
 use bevy::{
     asset::RenderAssetUsages,
     camera::visibility::NoFrustumCulling,
+    ecs::system::SystemParam,
     mesh::{Indices, MeshTag, MeshVertexAttribute, PrimitiveTopology, VertexAttributeValues, VertexFormat},
     prelude::*,
 };
@@ -174,17 +175,37 @@ type PersonRow = (
     Has<Player>,
 );
 
+#[derive(SystemParam)]
+struct Scene<'w> {
+    town: Res<'w, Town>,
+    clock: Res<'w, Clock>,
+    view: Res<'w, View>,
+    held: Option<Res<'w, Held>>,
+    pressed: Option<Res<'w, Pressed>>,
+}
+
+/// What [`show`] keeps from frame to frame.
+#[derive(Default)]
+struct Kept {
+    frame: u32,
+    things: HashMap<String, Option<Prop>>,
+    /// Vertices of the crowd and of the player.
+    room: [usize; 2],
+}
+
 /// Poses everybody and writes the meshes.
 fn show(
     mut commands: Commands,
-    (town, clock, view, held, pressed): (Res<Town>, Res<Clock>, Res<View>, Option<Res<Held>>, Option<Res<Pressed>>),
+    scene: Scene,
     mut people: Query<PersonRow>,
     cars: Query<(&Body, Option<&Pedals>), Without<Drawn>>,
     loose: Query<(&Loose, &Transform)>,
     mut meshes: ResMut<Assets<Mesh>>,
     drawn_on: Query<(&FigureMesh, &Mesh3d)>,
-    (mut frame, mut things, mut room): (Local<u32>, Local<HashMap<String, Option<Prop>>>, Local<[usize; 2]>),
+    mut kept: Local<Kept>,
 ) {
+    let Scene { town, clock, view, held, pressed } = scene;
+    let Kept { frame, things, room } = &mut *kept;
     *frame = frame.wrapping_add(1);
     let mut batches = room.map(Batch::with_room);
     let feet: Vec<(Entity, Vec3)> = people.iter().filter(|p| p.4.is_none()).map(|p| (p.0, p.1.at)).collect();

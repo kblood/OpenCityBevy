@@ -14,7 +14,7 @@ use crate::{
 };
 use glam::{Affine3A, Mat3, Quat, Vec2, Vec3, Vec3Swizzles};
 use oc_city::collide::World;
-use std::f32::consts::{FRAC_PI_2, TAU};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 /// Where somebody sits, in the world.
 #[derive(Clone, Copy, Debug)]
@@ -101,6 +101,16 @@ struct Fade {
     seconds: f32,
 }
 
+/// Feet that a motion left away from where they stand, such as in a kick that was cut short, on their way back.
+#[derive(Clone, Copy)]
+struct Stray {
+    /// In the world, from where the ankles belong; the turn is the foot's own.
+    by: [Vec3; 2],
+    turn: [Quat; 2],
+    t: f32,
+}
+const STRAY_SECONDS: f32 = 0.24;
+
 pub struct Figure {
     pub looks: Looks,
     pub frame: Frame,
@@ -114,6 +124,7 @@ pub struct Figure {
     clip: &'static str,
     t: f32,
     fade: Option<Fade>,
+    stray: Option<Stray>,
     pub limp: Option<Limp>,
     /// Getting up: the clip, and how far the lying body was from where the person is.
     rising: Option<&'static str>,
@@ -184,6 +195,7 @@ impl Figure {
             clip: "stand",
             t: 0.0,
             fade: None,
+            stray: None,
             limp: None,
             rising: None,
             shift: Vec3::ZERO,
@@ -260,19 +272,26 @@ impl Figure {
         let sat = n.seat.is_some();
         let far = !self.shown || self.root.translation.distance(root.translation) > 2.5;
         let changed = clip.name != self.clip || !n.doing.same(self.doing) || sat != self.seated;
+        if far || sat {
+            self.stray = None;
+        }
+        let mut stray = None;
         if changed || far {
             if !far && self.clip.starts_with("recover") {
                 self.keep_feet(n.solids);
             }
             let from = self.pose.moved(&self.root, &root);
             let legs = sat != self.seated || self.fade.is_some_and(|f| f.legs);
-            let seconds = if clip.hit.is_some() {
+            let seconds = if clip.hit.is_some() || n.doing == Doing::Flinch {
                 0.09
             } else if legs {
                 0.32
             } else {
                 0.20
             };
+            if !(legs || far) {
+                stray = Some(self.off_the_gait(LEG.map(|leg| self.bones[leg + 2])));
+            }
             // Getting up has set its own.
             if self.rising.is_none() || self.fade.is_none() {
                 self.fade = (!far).then_some(Fade { from, legs, t: 0.0, seconds });
@@ -314,7 +333,17 @@ impl Figure {
             pose = fade.from.mix(&pose, smooth(fade.t / fade.seconds));
         }
         if n.seat.is_none() {
-            self.legs(&mut pose, clip, &key, warp);
+            let mut feet = self.ankles(clip, &key, warp);
+            if let Some(were) = stray {
+                let are = self.off_the_gait(feet.map(|(at, turn, _)| root * Affine3A::from_rotation_translation(turn, at)));
+                self.stray = Some(Stray {
+                    by: [0, 1].map(|i| were[i].0 - are[i].0),
+                    turn: [0, 1].map(|i| (are[i].1.inverse() * were[i].1).normalize()),
+                    t: 0.0,
+                });
+            }
+            self.bring_back(&mut feet, n.dt);
+            self.legs(&mut pose, feet);
             if let Some(fade) = self.fade.filter(|f| f.legs) {
                 for i in LEG[0]..BONES {
                     pose.turn[i] = fade.from.turn[i].slerp(pose.turn[i], smooth(fade.t / fade.seconds));
@@ -372,7 +401,7 @@ impl Figure {
             self.floor = n.solids.ground(middle.xz(), middle.y + 0.1, 0.05);
         }
         self.blow = None;
-        self.fade = None;
+        (self.fade, self.stray) = (None, None);
         self.grip = [0.2; 2];
         self.shown = true;
         self.doing = Doing::Limp;
@@ -688,13 +717,12 @@ impl Figure {
         })
     }
 
-    /// Hips low enough for both feet, then the legs down to them.
-    fn legs(&self, pose: &mut Pose, clip: &Clip, key: &Key, warp: Vec3) {
+    /// Both ankles in the person's frame, the turn of the feet, and whether they stand.
+    fn ankles(&self, clip: &Clip, key: &Key, warp: Vec3) -> [(Vec3, Quat, bool); 2] {
         let (f, g) = (&self.frame, &self.gait);
         let inverse = self.root.inverse();
         let around = Quat::from_mat3a(&inverse.matrix3);
         let calm = 1.0 - smooth(g.velocity.length() / 0.6);
-        let hips = pose.turn[HIPS];
         let mut feet = [0, 1].map(|i| {
             let (at, turn) = g.feet[i].ankle(f);
             // What the keys do with a foot on top of standing: up, tilted, and away from where it stands.
@@ -711,6 +739,40 @@ impl Figure {
         if clip.hit.is_some() && matches!(self.striker(clip), Striker::Foot) {
             feet[1].0 += warp * calm;
         }
+        feet
+    }
+
+    /// How far feet are from where the gait has them, and how they are turned on it.
+    fn off_the_gait(&self, feet: [Affine3A; 2]) -> [(Vec3, Quat); 2] {
+        [0, 1].map(|i| {
+            let (at, turn) = self.gait.feet[i].ankle(&self.frame);
+            (Vec3::from(feet[i].translation) - at, turn.inverse() * Quat::from_mat3a(&feet[i].matrix3))
+        })
+    }
+
+    /// Strayed feet take a small step back to where they belong.
+    fn bring_back(&mut self, feet: &mut [(Vec3, Quat, bool); 2], dt: f32) {
+        let Some(stray) = &mut self.stray else { return };
+        stray.t += dt;
+        let share = 1.0 - smooth(stray.t / STRAY_SECONDS);
+        let around = Quat::from_mat3a(&self.root.matrix3).inverse();
+        for (i, (at, turn, stands)) in feet.iter_mut().enumerate() {
+            let far = stray.by[i].length();
+            if far > 0.02 {
+                *at += around * stray.by[i] * share + Vec3::Y * (0.25 * far).min(0.05) * (PI * share).sin();
+                *stands = false;
+            }
+            *turn *= Quat::IDENTITY.slerp(stray.turn[i], share);
+        }
+        if stray.t >= STRAY_SECONDS {
+            self.stray = None;
+        }
+    }
+
+    /// Hips low enough for both feet, then the legs down to them.
+    fn legs(&self, pose: &mut Pose, feet: [(Vec3, Quat, bool); 2]) {
+        let f = &self.frame;
+        let hips = pose.turn[HIPS];
         let long = (f.thigh + f.shin) * 0.9985;
         for (i, (ankle, _, stands)) in feet.iter().enumerate() {
             let joint = pose.hips + hips * f.joint[LEG[i]];
@@ -790,9 +852,9 @@ impl Figure {
         let shape = if near { &self.near } else { &self.far };
         let mut skin: [Affine3A; BONES] = std::array::from_fn(|i| self.bones[i] * Affine3A::from_translation(-self.frame.rest[i]));
         if near {
-            for i in 0..2 {
+            for (arm, g) in ARM.into_iter().zip(self.grip) {
                 // A fist is a hand made shorter and thicker.
-                let (hand, g) = (ARM[i] + 2, self.grip[i]);
+                let hand = arm + 2;
                 let squeeze = Affine3A::from_scale(Vec3::new(1.0 + 0.30 * g, 1.0 - 0.38 * g, 1.0 + 0.10 * g));
                 skin[hand] = self.bones[hand] * squeeze * Affine3A::from_translation(-self.frame.rest[hand]);
             }
