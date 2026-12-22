@@ -149,8 +149,8 @@ const WORDS: &[(&[&str], &str)] = &[
     (&["passed", "won", "success", "complete"], "won"),
     (&["cash", "money", "coin", "buy", "sell", "purchase", "register", "till", "pay", "pickup"], "cash"),
     (&["mission", "notice", "checkpoint", "goal", "objective", "message", "stars", "repair"], "chime"),
-    (&["cancel", "close"], "back"),
-    (&["confirm", "select", "choose", "open", "save"], "accept"),
+    (&["cancel", "close", "back"], "back"),
+    (&["accept", "confirm", "select", "choose", "open", "save"], "accept"),
     (&["menu", "move", "hover", "tick", "blinker", "turn"], "click"),
     (&["radio"], "static"),
     (&["explo", "boom"], "blast"),
@@ -170,14 +170,17 @@ pub fn sound(name: &str) -> Option<&'static Sound> {
     SOUNDS.iter().find(|s| s.name == name)
 }
 
-/// The sound of a `PlaySound`: by its name in the table, else by the words in it.
+/// The sound of a `PlaySound`: by its name in the table, else by the words in it. A lasting sound comes last, as it cannot be
+/// played once: "water" is a splash, not the lake.
 pub fn find(name: &str) -> Option<&'static Sound> {
-    sound(name).or_else(|| {
-        let name = name.to_ascii_lowercase();
-        let parts: Vec<&str> = name.split(|c: char| !c.is_alphabetic()).collect();
-        let fits = |words: &[&str]| words.iter().any(|w| parts.iter().any(|p| p.starts_with(w)));
-        WORDS.iter().find(|(words, _)| fits(words)).and_then(|(_, to)| sound(to))
-    })
+    let once = |name: &str| sound(name).filter(|s| !s.looped);
+    let lower = name.to_ascii_lowercase();
+    let parts: Vec<&str> = lower.split(|c: char| !c.is_alphabetic()).collect();
+    let fits = |words: &[&str]| words.iter().any(|w| parts.iter().any(|p| p.starts_with(w)));
+    once(name)
+        .or_else(|| WORDS.iter().find(|(words, _)| fits(words)).and_then(|(_, to)| once(to)))
+        .or_else(|| parts.iter().find_map(|p| once(p)))
+        .or_else(|| sound(name))
 }
 
 impl Sound {
@@ -239,6 +242,11 @@ mod tests {
             ("notice", "chime"),
             ("tick", "click"),
             ("menu.choose", "accept"),
+            ("menu_accept", "accept"),
+            ("menu.back", "back"),
+            ("cuffs", "door"),
+            ("big_thunder", "thunder"),
+            ("siren", "siren"),
             ("menu.move", "click"),
             ("Glass_Break", "glass_small"),
             ("explosion", "blast"),

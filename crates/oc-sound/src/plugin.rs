@@ -51,7 +51,12 @@ impl Plugin for SoundPlugin {
 fn quiet(world: &World) -> bool {
     world.contains_resource::<Muted>()
         || std::env::var_os("OPENCITY_MUTE").is_some_and(|v| !v.is_empty() && v != "0")
-        || std::env::args().any(|a| a == "--smoke" || a == "--window-check")
+        || std::env::args().any(|a| plays_by_itself(&a))
+}
+
+/// The arguments of runs without a person at the keys.
+fn plays_by_itself(argument: &str) -> bool {
+    ["--smoke", "--window-check", "--headless", "--bot"].contains(&argument)
 }
 
 // ---- the way to the sound device ----------------------------------------------------------------------------------------

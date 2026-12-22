@@ -89,6 +89,7 @@ fn muted_opens_no_device_and_answers_all_the_same() {
     game.hear(2);
     assert!(!game.0.is_plugin_added::<AudioPlugin>());
     assert!(!game.0.world().contains_resource::<Output>());
+    assert!(["--smoke", "--window-check", "--headless", "--bot"].into_iter().all(plays_by_itself) && !plays_by_itself("--seed"));
     game.tell(PlaySound { name: "menu_accept".into(), at: None, volume: 1.0, pitch: 1.0 });
     game.tell(PlaySound { name: "glass break".into(), at: Some(Vec3::X * 5.0), volume: 1.0, pitch: 1.0 });
     game.tell(PlaySound { name: "glass_large".into(), at: Some(Vec3::X * -500.0), volume: 1.0, pitch: 1.0 });
