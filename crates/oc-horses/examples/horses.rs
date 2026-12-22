@@ -1,7 +1,7 @@
 //! Draws the horses and their stable to a PNG on the CPU, in the light of the game's midday, and rides the ways without a window.
 //!
-//! `cargo run -p oc-horses --example horses -- <picture> <out.png>`, where `<picture>` is `coats`, `gaits`, `places`, or `ways`, which
-//! draws where horses went by themselves and says how long it took.
+//! `cargo run -p oc-horses --example horses -- <picture> <out.png>`, where `<picture>` is `coats`, `gaits`, `places`, `sheet`, which has
+//! a little of all three, or `ways`, which draws where horses went by themselves and says how long it took.
 
 use glam::{Vec2, Vec3};
 use oc_city::collide::World;
@@ -161,6 +161,80 @@ fn one(h: &Horse, head: &Head, looks: Looks, rider: bool, shapes: &mut Shapes, e
     b
 }
 
+/// The horses, the builds beside each other, riders of all three, what a horse does, and the stable.
+fn sheet() -> Picture {
+    let (w, h) = (320, 220);
+    let mut out = Picture::new(w * 4, h * 6 + 360 * 2);
+    let mut shapes = Shapes::default();
+    let (beside, before) = (Vec3::new(4.6, 1.7, 1.8), Vec3::new(1.4, 1.9, 4.6));
+    let tile = |i: usize, from: Vec3, angle: f32| Look {
+        corner: (i % 4 * w, i / 4 * h),
+        size: (w, h),
+        from,
+        to: Vec3::new(0.0, 1.15, 0.1),
+        angle,
+    };
+    let mut show = |eye: Look, all: &[(Horse, Head, Looks, bool)]| {
+        let mut b = Batch::default();
+        floor(&mut b, Vec3::ZERO, 9.0, 0x7f9a55);
+        out.draw(&b, &eye);
+        for (horse, head, looks, rider) in all {
+            out.draw(&one(horse, head, *looks, *rider, &mut shapes, &eye), &eye);
+        }
+    };
+    let still = |build: Build| Horse::new(build, Vec3::ZERO, 0.0);
+    let but = |mut h: Horse, change: &dyn Fn(&mut Horse)| {
+        change(&mut h);
+        h
+    };
+    let bay = |build: Build| Looks { build, coat: Coat::Bay, cloth: 0x2f5a7a };
+    let calm = Head::default();
+    // Everybody who lives there, and the three builds at one distance.
+    for (i, r) in RESIDENTS.iter().enumerate() {
+        let looks = Looks { build: r.build, coat: r.coat, cloth: r.cloth };
+        show(tile(i, if i % 4 == 3 { before } else { beside }, 0.62), &[(still(r.build), calm, looks, false)]);
+    }
+    let row: Vec<_> = Build::ALL
+        .into_iter()
+        .enumerate()
+        .map(|(i, build)| (but(still(build), &|h| h.at.z = (i as f32 - 1.0) * 3.0), calm, bay(build), false))
+        .collect();
+    show(Look { size: (w * 2, h), ..tile(10, Vec3::new(9.0, 1.9, 0.0), 0.36) }, &row);
+    // Riders: the paces, the jump, on two legs, and the other two builds.
+    let ride = |build: Build, gait: Gait| after(build, Reins { drive: drive_for(gait), ..Reins::default() }, 11.0);
+    let mut all: Vec<_> = [Gait::Walk, Gait::Trot, Gait::Canter, Gait::Gallop]
+        .map(|gait| (but(ride(Build::Riding, gait), &|h| h.phase = 0.3), calm, bay(Build::Riding), true))
+        .to_vec();
+    let mut jump = ride(Build::Riding, Gait::Canter);
+    (jump.aloft, jump.up, jump.at.y, jump.pitch) = (true, 2.0, 0.6, 0.2);
+    let rears = but(still(Build::Riding), &|h| h.doing = Doing::Rears(REARS * 0.5));
+    all.extend([
+        (jump, calm, bay(Build::Riding), true),
+        (rears, Head { calls: 1.0, ..calm }, bay(Build::Riding), true),
+        (ride(Build::Heavy, Gait::Trot), calm, bay(Build::Heavy), true),
+        (ride(Build::Pony, Gait::Trot), calm, bay(Build::Pony), true),
+        (still(Build::Riding), Head { grazes: 1.0, ..calm }, bay(Build::Riding), false),
+        (still(Build::Riding), Head { sleeps: 1.0, ..calm }, bay(Build::Riding), false),
+        (but(still(Build::Riding), &|h| (h.doing, h.lies) = (Doing::Down(3.0), 1.0)), calm, bay(Build::Riding), false),
+        (ride(Build::Riding, Gait::Walk), calm, bay(Build::Riding), true),
+    ]);
+    for (i, one) in all.into_iter().enumerate() {
+        let mut eye = tile(i + 12, if i == 11 { before } else { Vec3::new(5.2, 1.8, 0.8) }, 0.62);
+        if matches!(i, 4 | 5) {
+            // Over a fence and on two legs a horse needs more room above.
+            (eye.to.y, eye.angle) = (1.5, 0.78);
+        }
+        show(eye, &[one]);
+    }
+    let all = grounds();
+    for (i, k) in [1, 3, 4, 5].into_iter().enumerate() {
+        let (from, to, angle) = VIEWS[k];
+        let eye = Look { corner: (i % 2 * w * 2, h * 6 + i / 2 * 360), size: (w * 2, 360), from, to, angle };
+        view(&all, &eye, &mut shapes, &mut out);
+    }
+    out
+}
+
 /// Rides for so long on open ground and gives the horse as it is then.
 fn after(build: Build, reins: Reins, seconds: f32) -> Horse {
     let (world, mut news) = (World::default(), Vec::new());
@@ -249,33 +323,34 @@ fn grounds() -> Batch {
     b
 }
 
+const VIEWS: [(Vec3, Vec3, f32); 8] = [
+    (Vec3::new(-700.0, 120.0, 900.0), Vec3::new(-850.0, 0.0, 770.0), 1.0),
+    (Vec3::new(-690.0, 6.0, 690.0), Vec3::new(-764.0, 2.0, 701.0), 1.0),
+    (Vec3::new(-716.0, 3.0, 706.0), Vec3::new(-764.0, 2.0, 700.0), 1.0),
+    (Vec3::new(-766.0, 2.4, 700.0), Vec3::new(-790.0, 1.3, 700.0), 1.2),
+    (Vec3::new(-705.0, 5.0, 742.0), Vec3::new(-760.0, 0.5, 770.0), 1.0),
+    (Vec3::new(-880.0, 3.4, 775.0), Vec3::new(-915.0, 1.5, 781.0), 1.1),
+    (Vec3::new(-880.0, 4.0, 700.0), Vec3::new(-930.0, 5.0, 712.0), 1.0),
+    (Vec3::new(-958.5, 10.6, 712.0), Vec3::new(-700.0, 6.0, 690.0), 1.1),
+];
+
+/// The grounds and all horses where they are by day.
+fn view(ground: &Batch, eye: &Look, shapes: &mut Shapes, out: &mut Picture) {
+    out.draw(ground, eye);
+    for (k, r) in RESIDENTS.iter().enumerate() {
+        let (at, yaw) = if r.grazes { pasture(k) } else { stall(k) };
+        let looks = Looks { build: r.build, coat: r.coat, cloth: r.cloth };
+        let head = Head { grazes: r.grazes as u32 as f32, ..Head::default() };
+        out.draw(&one(&Horse::new(r.build, at, yaw), &head, looks, false, shapes, eye), eye);
+    }
+}
+
 fn places() -> Picture {
     let (w, h) = (640, 360);
     let mut out = Picture::new(w * 2, h * 4);
-    let b = grounds();
-    let mut shapes = Shapes::default();
-    let v = Vec3::new;
-    for (i, (from, to, angle)) in [
-        (v(-700.0, 120.0, 900.0), v(-850.0, 0.0, 770.0), 1.0),
-        (v(-690.0, 6.0, 690.0), v(-764.0, 2.0, 701.0), 1.0),
-        (v(-716.0, 3.0, 706.0), v(-764.0, 2.0, 700.0), 1.0),
-        (v(-766.0, 2.4, 700.0), v(-790.0, 1.3, 700.0), 1.2),
-        (v(-705.0, 5.0, 742.0), v(-760.0, 0.5, 770.0), 1.0),
-        (v(-880.0, 3.4, 775.0), v(-915.0, 1.5, 781.0), 1.1),
-        (v(-880.0, 4.0, 700.0), v(-930.0, 5.0, 712.0), 1.0),
-        (v(-958.5, 10.6, 712.0), v(-700.0, 6.0, 690.0), 1.1),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let eye = Look { corner: (i % 2 * w, i / 2 * h), size: (w, h), from, to, angle };
-        out.draw(&b, &eye);
-        for (k, r) in RESIDENTS.iter().enumerate() {
-            let (at, yaw) = if r.grazes { pasture(k) } else { stall(k) };
-            let looks = Looks { build: r.build, coat: r.coat, cloth: r.cloth };
-            let head = Head { grazes: r.grazes as u32 as f32, ..Head::default() };
-            out.draw(&one(&Horse::new(r.build, at, yaw), &head, looks, false, &mut shapes, &eye), &eye);
-        }
+    let (all, mut shapes) = (grounds(), Shapes::default());
+    for (i, (from, to, angle)) in VIEWS.into_iter().enumerate() {
+        view(&all, &Look { corner: (i % 2 * w, i / 2 * h), size: (w, h), from, to, angle }, &mut shapes, &mut out);
     }
     out
 }
@@ -449,6 +524,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         "coats" => coats(),
         "gaits" => gaits(),
         "places" => places(),
+        "sheet" => sheet(),
         "ways" => {
             counts();
             ways()

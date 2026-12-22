@@ -239,7 +239,10 @@ impl Model {
                 // Legs grow in thickness, trunk and neck with the body.
                 let leg = matches!(joint, 4..=15);
                 let head = *joint == 2;
-                let thick = |h: &[f32; 2]| match (leg, head) {
+                // Where a leg goes into the trunk it is as wide and as long as the trunk there, or it would stick out of it.
+                let hip = |p: &[f32; 3]| matches!(joint, 4..=7) && p[1] > 1.1;
+                let thick = |p: &[f32; 3], h: &[f32; 2]| match (leg, head) {
+                    (true, _) if hip(p) => Vec2::new(h[0] * to.wide, h[1] * to.long),
                     (true, _) => Vec2::from(*h) * to.bone,
                     (_, true) => Vec2::from(*h) * to.reach,
                     _ => Vec2::new(h[0] * to.wide, h[1] * to.deep),
@@ -260,7 +263,7 @@ impl Model {
                         Vec3::new(q.x * side, q.y, q.z) - Vec3::from(bones[joint].1)
                     };
                     let colours = paint.map(|i| inks[usize::from(i)]);
-                    parts[found].bar(place(a), thick(half_a), place(b), thick(half_b), colours);
+                    parts[found].bar(place(a), thick(a, half_a), place(b), thick(b, half_b), colours);
                 }
             }
             parts

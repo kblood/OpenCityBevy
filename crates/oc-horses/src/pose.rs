@@ -115,15 +115,18 @@ pub fn joints(h: &Horse, head: &Head, model: &Model, time: f32) -> Joints {
     if let Doing::Rears(t) = h.doing {
         let k = smooth(((REARS - t) / 0.4).min(t / 0.45));
         tip += 0.85 * k;
-        pivot = to.place(Vec3::new(0.0, 0.0, -0.66));
+        // About the hips, which stay over the hind feet; a finger higher, since the thighs come upright.
+        pivot = Vec3::from(model.bones[6].1).with_x(0.0);
+        bob += 0.02 * to.leg * k;
         // It paws the air; the hind legs stay upright under it.
         let paw = 0.35 * (time * 9.0).sin() * k;
         rest(&mut legs[0], [-0.75 + paw, 1.35 - paw, 0.5], k);
         rest(&mut legs[1], [-0.75 - paw, 1.35 + paw, 0.5], k);
         rest(&mut legs[2], [0.72, 0.1, 0.0], k);
         rest(&mut legs[3], [0.62, 0.2, 0.0], k);
-        neck -= 0.15 * k;
-        nose += 0.5 * k;
+        // The neck goes forward, or it would hit whoever sits behind it.
+        neck += 0.5 * k;
+        nose += 0.1 * k;
     }
     if h.lies > 0.0 {
         rest(&mut legs[0], [-0.35, 0.5, 0.2], h.lies);
@@ -146,10 +149,11 @@ pub fn joints(h: &Horse, head: &Head, model: &Model, time: f32) -> Joints {
     }
 
     let side = smooth(h.lies);
-    let turn = Quat::from_euler(EulerRot::YXZ, h.yaw, -(h.pitch + tip), -h.lean + side * FRAC_PI_2);
+    let tipped = |tip: f32| Quat::from_euler(EulerRot::YXZ, h.yaw, -(h.pitch + tip), -h.lean + side * FRAC_PI_2);
+    let turn = tipped(tip);
     let shift = Vec3::new(0.95 * side, 0.26 * to.wide * side, 0.0);
     let upright = Quat::from_rotation_y(h.yaw);
-    let at = h.at + Vec3::Y * bob + upright * (shift + pivot) - turn * pivot;
+    let at = h.at + Vec3::Y * bob + upright * shift + tipped(0.0) * pivot - turn * pivot;
     let root = Affine3A::from_rotation_translation(turn, at);
     let mut all = [root; JOINTS];
     for (i, (parent, place)) in model.bones.iter().enumerate() {
