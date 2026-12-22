@@ -763,6 +763,8 @@ fn key(name: &str) -> Option<KeyCode> {
         (Space, "space"),
         (ShiftLeft, "shift"),
         (Backspace, "backspace"),
+        (Tab, "tab"),
+        (Delete, "delete"),
         (ArrowUp, "up"),
         (ArrowDown, "down"),
         (ArrowLeft, "left"),

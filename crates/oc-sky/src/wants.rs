@@ -46,6 +46,17 @@ pub struct Light {
 #[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
 pub struct Beacons(pub Vec<(Vec3, u32)>);
 
+/// How strongly lightning lights the whole picture, 0 to 1; sirens throw their light on the street from a half upwards. The lamps
+/// themselves always flash. **Written by core** from the player's settings.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
+pub struct Flashes(pub f32);
+impl Default for Flashes {
+    fn default() -> Self {
+        Flashes(1.0)
+    }
+}
+
 /// How many vectors [`Light::block`] gives.
 pub const BLOCK: usize = ROWS + 2 * SPOTS + 2;
 impl Light {

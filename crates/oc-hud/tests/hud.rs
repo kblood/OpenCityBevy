@@ -6,12 +6,16 @@
 use glam::Vec2;
 use oc_city::export::{Bounds, BoxRow, City, Rect, Tile};
 use oc_hud::{
-    bindings::{Bindings, CAR, Capture, Caught, Chord, Controls, DOINGS, Did, FOOT, MENU, SIDES, Side},
-    canvas::{Area, BLUE, Canvas, LINE, letter, width, wrap},
+    bindings::{AIR, Bindings, Brand, CAR, Capture, Caught, Chord, Controls, DOINGS, Did, FOOT, MENU, SIDES, Side},
+    canvas::{AMBER, Area, BLUE, Canvas, GREEN, LINE, Manner, PANEL, RED, WHITE, letter, width, wrap},
     city_map::{Chart, CityMap, District, Flat, Ground, NORTH, PAD_INK, Patch},
     feed::{Feed, Rank},
     gps::{Gps, Roads},
-    pages::{Desk, Do, Look, MapShown, MapView, Nav, Page, Pages, Row, SaveSlot, Sheet, draw_down, draw_loading, map_places},
+    latch::{Latches, Way},
+    pages::{
+        Desk, Do, Kind, Look, MapShown, MapView, Nav, Page, Pages, Row, SECTIONS, SaveSlot, Section, Sheet, Track, draw_down, draw_loading,
+        kind_at, map_places,
+    },
     settings::{self, Settings},
     tips::{HINT, Moment, TIPS, Tips},
     view::*,
@@ -293,6 +297,61 @@ fn hints_name_the_players_own_keys() {
 }
 
 #[test]
+fn hints_name_the_buttons_of_the_pad_in_use() {
+    let mut b = Bindings::default();
+    assert_eq!(b.say("{move} walks, {look} looks", Side::Keys), "WASD walks, Mouse looks");
+    b.brand = Brand::of(Some(0x054c));
+    assert_eq!(b.rekey("F  GET IN · E  TALK", Side::Pad, FOOT), "Triangle  GET IN · Circle  TALK");
+    assert_eq!(b.say("{move} walks, {accept} chooses", Side::Pad), "Left stick walks, Cross chooses");
+    assert_eq!((Brand::of(None), Brand::of(Some(0x057e))), (Brand::Xbox, Brand::Nintendo));
+}
+
+#[test]
+fn an_aircraft_has_keys_of_its_own() {
+    let mut b = Bindings::default();
+    let mut did = Did::default();
+    b.read(AIR, [&held(&["Space", "E"], &["E"], &[]), &held(&["Pad.West"], &["Pad.West"], &[])], &mut did);
+    assert!(did.is("fly-up") && did.now("fly-right") && did.is("air-aim"), "{did:?}");
+    assert!(!did.is("jump") && !did.is("interact") && !did.is("handbrake"));
+    // X with the left thumb is something else.
+    b.read(CAR, [&Controls::default(), &held(&["Pad.West", "Pad.Left"], &["Pad.Left"], &[])], &mut did);
+    assert_eq!(did.just, ["signal-left"]);
+}
+
+#[test]
+fn one_press_runs_aims_and_crouches_until_the_next() {
+    let mut l = Latches::default();
+    let foot = Way { place: FOOT, moves: true, lets_go: false };
+    let mut step = |ids: &[&'static str], way: Way, wants: [bool; 3]| {
+        let mut did = Did { down: ids.to_vec(), just: ids.to_vec() };
+        l.step(&mut did, way, wants);
+        did
+    };
+    assert!(step(&["run"], foot, [true; 3]).is("run"));
+    assert!(step(&[], foot, [true; 3]).is("run"), "let go, and still running");
+    assert!(!step(&[], Way { moves: false, ..foot }, [true; 3]).is("run"), "standing still ends it");
+    assert!(!step(&[], foot, [true; 3]).is("run"));
+    assert!(step(&["crouch"], foot, [true; 3]).now("crouch"));
+    assert!(step(&[], foot, [true; 3]).is("crouch"));
+    assert!(!step(&["jump"], foot, [true; 3]).is("crouch"), "up to jump");
+    step(&["aim"], foot, [true; 3]);
+    assert!(step(&[], foot, [true; 3]).is("aim"));
+    assert!(!step(&["aim"], foot, [true; 3]).is("aim"), "the second press ends it");
+    let car = Way { place: CAR, ..foot };
+    assert!(step(&["car-aim"], car, [true; 3]).is("car-aim"));
+    assert!(!step(&[], foot, [true; 3]).is("aim"), "getting out ends it");
+    assert!(step(&["run"], foot, [false; 3]).is("run") && !step(&[], foot, [false; 3]).is("run"), "held as usual");
+}
+
+#[test]
+fn comfort_settings_are_kept_and_put_right() {
+    let (s, _, problems) = settings::parse(r#"{"settings":{"text":9,"dead":0,"colours":7,"hidden":["Shop","Goal","Dragons"]}}"#);
+    assert_eq!((s.text, s.dead, s.colours, problems.len()), (2, 1, 2, 0), "{problems:?}");
+    assert_eq!(s.hidden, ["Shop"], "a goal cannot be hidden");
+    assert!(s.hides("Shop") && !s.hides("Bus stop"));
+}
+
+#[test]
 fn a_bad_settings_file_costs_nothing_else() {
     let text = r#"{"settings":{"picture":99,"volume":200,"mouse":0,"invert":true},
         "controls":{"keys":{"horn":"G","enter":"Pad.A","nothing":"X","jump":7},"pad":{"horn":"Pad.LB+Pad.South"}}}"#;
@@ -365,6 +424,11 @@ fn saves() -> Vec<SaveSlot> {
         .to_vec()
 }
 
+/// The hints as the help page has them.
+fn hints() -> Vec<(String, String)> {
+    TIPS.iter().map(|t| (t.title.to_owned(), Bindings::default().say(t.text, Side::Keys))).collect()
+}
+
 #[test]
 fn pages_open_change_things_and_close() {
     let (mut settings, mut bindings, saves) = (Settings::default(), Bindings::default(), saves());
@@ -388,7 +452,7 @@ fn pages_open_change_things_and_close() {
 
     pages.close_all();
     pages.show(Page::Pause);
-    pages.show(Page::Settings);
+    pages.show(Page::Section(Section::Picture));
     assert_eq!(press!(Nav::Less, &saves), Some(Do::Changed));
     assert_eq!(settings.picture, 1);
     press!(Nav::Accept, &saves);
@@ -405,6 +469,55 @@ fn pages_open_change_things_and_close() {
     let mut desk = Desk { settings: &mut settings, bindings: &mut bindings, saves: &saves, no_save: "" };
     assert_eq!(pages.caught(Caught::Chord(Chord::parse("I").unwrap()), &mut desk), Some(Do::Changed));
     assert_eq!((bindings.label("forward", Side::Keys), pages.capture.is_none()), ("I".into(), true));
+}
+
+#[test]
+fn the_controls_page_tells_of_clashes_on_both_sides() {
+    let (mut settings, mut bindings) = (Settings::default(), Bindings::default());
+    bindings.set("horn", Side::Keys, Chord::parse("L").unwrap());
+    let mut desk = Desk { settings: &mut settings, bindings: &mut bindings, saves: &[], no_save: "" };
+    let mut pages = Pages::default();
+    pages.side = Side::Pad;
+    pages.show(Page::Controls);
+    let sheet = pages.sheet(&desk).unwrap();
+    assert_eq!(sheet.column, Some(1), "a pad player starts at the pad's buttons");
+    assert!(sheet.hint.starts_with("A: change"), "{}", sheet.hint);
+    let at = sheet.rows.iter().position(|r| r.text == "Horn").unwrap();
+    assert_eq!((sheet.rows[at].right.as_str(), sheet.rows[at].third.as_str(), sheet.rows[at].warn), ("! L", "L3", true));
+    pages.point(at, Some(1));
+    assert_eq!(pages.sheet(&desk).unwrap().note, "On the keys also: Headlights.");
+    pages.point(at, Some(0));
+    assert_eq!(pages.sheet(&desk).unwrap().note, "Also used for: Headlights.");
+    pages.point(0, None);
+    pages.press(Nav::PageDown, &mut desk);
+    assert_eq!(pages.sheet(&desk).unwrap().chosen, 8);
+    pages.press(Nav::PageUp, &mut desk);
+    assert_eq!(pages.sheet(&desk).unwrap().chosen, 0);
+}
+
+#[test]
+fn the_pause_page_says_what_became_of_saving() {
+    let (mut settings, mut bindings) = (Settings { tips: false, ..Default::default() }, Bindings::default());
+    let mut desk = Desk { settings: &mut settings, bindings: &mut bindings, saves: &[], no_save: "" };
+    let mut pages = Pages::default();
+    pages.help = hints();
+    pages.show(Page::Pause);
+    assert!(!pages.tell("Bought"), "nobody asked to save");
+    let row = |pages: &Pages, desk: &Desk, text: &str| pages.sheet(desk).unwrap().rows.iter().position(|r| r.text == text).unwrap();
+    pages.point(row(&pages, &desk, "Save game"), None);
+    assert_eq!(pages.press(Nav::Accept, &mut desk), Some(Do::Save));
+    assert_eq!(pages.sheet(&desk).unwrap().note, "Saving...");
+    assert!(pages.tell("Save failed"));
+    assert_eq!(pages.sheet(&desk).unwrap().note, "Save failed");
+    assert!(!pages.tell("Save failed"), "told once");
+    // The hints are read again and brought back from the same menu.
+    pages.point(row(&pages, &desk, "Help"), None);
+    pages.press(Nav::Accept, &mut desk);
+    pages.point(row(&pages, &desk, "Swimming"), None);
+    assert!(pages.sheet(&desk).unwrap().note.starts_with("C dives"));
+    pages.point(row(&pages, &desk, "Show all hints again"), None);
+    assert_eq!(pages.press(Nav::Accept, &mut desk), Some(Do::Relearn));
+    assert!(desk.settings.tips);
 }
 
 #[test]
@@ -438,8 +551,9 @@ fn lists_fit_and_can_be_clicked_at_every_size() {
     let saves = saves();
     let desk = Desk { settings: &mut settings, bindings: &mut bindings, saves: &saves, no_save: "" };
     for (w, h) in SIZES {
-        for page in [Page::Title, Page::Pause, Page::Settings, Page::Controls] {
+        for page in [Page::Title, Page::Pause, Page::Settings, Page::Controls, Page::Help].into_iter().chain(SECTIONS.map(Page::Section)) {
             let mut pages = Pages::default();
+            pages.help = hints();
             pages.show(page);
             let count = pages.sheet(&desk).unwrap().rows.len();
             for row in 0..count {
@@ -476,6 +590,63 @@ fn the_big_map_zooms_at_the_mouse_and_keeps_a_marker() {
     map.settle(&city, w, h);
     assert_eq!(map.centre.x, 240.0);
     assert!((map.scale - map_places(w, h).0.h as f32 / 480.0).abs() < 1e-4, "the whole city fits");
+}
+
+#[test]
+fn marks_give_way_and_can_be_pointed_at() {
+    let marks = vec![
+        (10, 10, Icon::Shop, false, 1.0),
+        (12, 11, Icon::Goal, false, 9.0),
+        (11, 10, Icon::Mission, false, 5.0),
+        (40, 40, Icon::Bus, true, 1.0),
+        (60, 40, Icon::Shop, true, 2.0),
+    ];
+    assert_eq!(thin(marks, 5, 14, 1), [(60, 40, Icon::Shop), (12, 11, Icon::Goal)], "the goal is drawn last");
+    let crowd = (0..40).map(|i| (i * 9, 0, Icon::Bus, false, i as f32)).collect();
+    assert_eq!(thin(crowd, 5, 14, 5).len(), 14);
+
+    let (w, h) = (480, 270);
+    let map = MapView { centre: Vec2::ZERO, scale: 1.0 };
+    let (x, y) = MapView::middle(w, h);
+    let marks = [10.0, 13.0].map(|x| Mark { at: Vec2::new(x, 0.0), icon: Icon::Shop, far: false });
+    assert_eq!(map.mark_at(&marks, (x + 12, y), w, h), Some(&marks[1]));
+    assert_eq!(map.mark_at(&marks, (x - 20, y), w, h), None);
+    let lines = [Track { name: "Line 2".into(), ink: BLUE, path: vec![Vec2::new(-90.0, 30.0), Vec2::new(90.0, 30.0)] }];
+    assert_eq!(map.line_at(&lines, (x + 40, y + 31), w, h).map(|l| l.name.as_str()), Some("Line 2"));
+    assert!(map.line_at(&lines, (x + 40, y + 40), w, h).is_none());
+    let side = map_places(w, h).1;
+    let rows = [6, 19, 32, 45].map(|down| kind_at(2, (side.x + 20, side.y + down), w, h));
+    assert_eq!(rows, [None, Some(0), Some(1), None], "the first row is the player");
+}
+
+#[test]
+fn contrast_and_colours_change_what_is_drawn() {
+    let ink = |manner: Manner, ink| {
+        let mut c = Canvas::new(1, 1);
+        c.manner = manner;
+        c.dot(0, 0, ink);
+        [c.dots[0], c.dots[1], c.dots[2], c.dots[3]]
+    };
+    let strong = Manner { contrast: true, ..Default::default() };
+    assert_eq!((ink(strong, PANEL), ink(strong, WHITE), ink(Manner::default(), PANEL)), ([0, 0, 0, 255], WHITE, PANEL));
+    // Good and bad stay apart in lightness, whatever becomes of the colour.
+    let light = |i: [u8; 4]| 0.3 * i[0] as f32 + 0.59 * i[1] as f32 + 0.11 * i[2] as f32;
+    for colours in [1, 2] {
+        let [red, green, amber, blue] = [RED, GREEN, AMBER, BLUE].map(|i| light(ink(Manner { colours, ..Default::default() }, i)));
+        assert!(green - red > 40.0 && amber - blue > 40.0 && amber - red > 40.0, "{colours}: {red} {green} {amber} {blue}");
+    }
+    // Spoken lines without a panel, with half of one and with a solid one.
+    let city = small_city();
+    let shown = Shown { line: LineShown { who: "Ann".into(), text: "Over here!".into() }, ..Default::default() };
+    let solid = |back: usize| {
+        let mut c = Canvas::new(320, 180);
+        c.manner.back = back;
+        draw(&mut c, &city, &shown, None);
+        let cover = |least: u8| c.dots.chunks_exact(4).filter(|d| d[3] >= least).count();
+        (cover(1), cover(255))
+    };
+    let (none, half, full) = (solid(0), solid(1), solid(2));
+    assert!(none.0 < half.0 && half.0 == full.0 && half.1 < full.1 && full.0 == full.1, "{none:?} {half:?} {full:?}");
 }
 
 #[test]
@@ -528,11 +699,8 @@ fn names_on_the_big_map_keep_clear() {
             player: Vec2::ZERO,
             face: NORTH,
             marks: [-24.0, 0.0, 24.0].map(|x| Mark { at: v(x, 30.0), icon: Icon::Shop, far: false }).to_vec(),
-            route: Vec::new(),
-            route_ink: BLUE,
-            search: None,
-            status: String::new(),
-            hint: String::new(),
+            kinds: vec![Kind { icon: Icon::Shop, shown: true }, Kind { icon: Icon::Pad, shown: true }],
+            ..Default::default()
         };
         let names = map.names(&city, w, h);
         assert_eq!(names.iter().map(|n| n.0).collect::<Vec<_>>(), ["Depot", "Harbour", "Downtown"], "{w}x{h}");
@@ -542,15 +710,16 @@ fn names_on_the_big_map_keep_clear() {
             assert!(!icons.iter().chain(names[..i].iter().map(|n| &n.1)).any(|o| place.meets(o)), "{w}x{h}: {name} at {place:?}");
             assert!((place.x + place.w / 2 - x).abs() < 60 && (place.y - y).abs() < 50, "{w}x{h}: {name} is far off at {place:?}");
         }
-        // The list beside the map tells of helipads if there are any.
-        let listed = |map: &MapShown, city: &CityMap| {
+        // The list beside the map has what it is given, and a hidden kind has no picture there.
+        let listed = |map: &MapShown| {
             let mut c = Canvas::new(w as usize, h as usize);
-            map.draw(&mut c, city);
+            map.draw(&mut c, &city);
             let side = map_places(w, h).1;
             let dot = |i: usize| (i as i32 % w, i as i32 / w);
             c.dots.chunks_exact(4).enumerate().filter(|(i, d)| **d == PAD_INK && side.holds(dot(*i).0, dot(*i).1)).count()
         };
-        assert!(listed(&map, &city) > 20 && listed(&map, &small_city()) == 0, "{w}x{h}");
+        let hidden = MapShown { kinds: vec![Kind { icon: Icon::Pad, shown: false }], ..map.clone() };
+        assert!(listed(&map) > 20 && listed(&hidden) == 0, "{w}x{h}");
     }
 }
 
@@ -746,6 +915,25 @@ fn tips_come_once_when_they_help_and_fit() {
     }
 }
 
+#[test]
+fn hints_of_other_systems_come_once_and_can_be_read_again() {
+    let fair = |t: &mut Tips, show| t.send("fair", "The fair", "Rides are free today.", show);
+    let calm = Moment::default();
+    let mut tips = Tips::default();
+    fair(&mut tips, true);
+    fair(&mut tips, true);
+    assert_eq!(tips.step(3.5, &calm).map(|t| t.title), Some("The fair"));
+    let mut later = Tips::from_json(&tips.to_json());
+    fair(&mut later, true);
+    assert_eq!(later.step(3.5, &calm).map(|t| t.id), Some("controls"), "not the fair again");
+    assert_eq!(later.learnt().map(|t| t.id).collect::<Vec<_>>(), ["controls", "fair"]);
+    later.again();
+    assert_eq!(later.learnt().count(), 0);
+    // Turned off they are only written down.
+    fair(&mut later, false);
+    assert_eq!(later.learnt().map(|t| t.text).collect::<Vec<_>>(), ["Rides are free today."]);
+}
+
 // ---- pictures -----------------------------------------------------------------------------------------------------------
 
 /// A PNG with stored, not packed, data: no outside crate needed for it.
@@ -880,10 +1068,15 @@ fn every_screen_is_drawn_quickly_enough() {
             (Page::Title, 0, "title"),
             (Page::Load, 1, "load"),
             (Page::Pause, 0, "pause"),
-            (Page::Settings, 4, "settings"),
+            (Page::Settings, 3, "settings"),
+            (Page::Section(Section::Picture), 0, "settings-picture"),
+            (Page::Section(Section::Hands), 2, "settings-hands"),
+            (Page::Section(Section::Comfort), 5, "settings-comfort"),
             (Page::Controls, 20, "controls"),
+            (Page::Help, 3, "help"),
         ] {
             let mut pages = Pages::default();
+            pages.help = hints();
             pages.show(page);
             pages.point(row, Some(0));
             let desk = Desk { settings: &mut settings, bindings: &mut bindings, saves: &saves, no_save: "" };
@@ -920,17 +1113,32 @@ fn every_screen_is_drawn_quickly_enough() {
                 player: route.path[0],
                 face: Vec2::new(1.0, 0.3),
                 marks: marks.collect(),
+                lines: vec![Track {
+                    name: "Line 1".into(),
+                    ink: [255, 224, 96, 255],
+                    path: vec![Vec2::new(-400.0, -300.0), route.path[0]],
+                }],
+                kinds: ICONS.map(|(icon, _)| Kind { icon, shown: icon != Icon::Shop }).to_vec(),
+                focus: Some(4),
                 route: line.clone(),
                 route_ink: ROUTE_MARKER,
                 search: Some(Search { at: route.path[0] + 50.0, radius: 80.0, ink: BLUE }),
                 status: "Downtown  -  Marker, 640 m".into(),
-                hint: Bindings::default().say("Click: marker  Wheel: zoom  Drag: move  {map}: back", Side::Keys),
+                hint: Bindings::default().say("Click: mark  Wheel: zoom  {legend}: list  {map}: back", Side::Keys),
             };
             let t = Instant::now();
             map.draw(&mut c, &city);
             note(format!("{w}x{h}: {name}"), t, 1);
             save(&c, name);
         }
+        // The same for a player who asked for strong contrast, other colours and solid subtitles.
+        c.manner = Manner { contrast: true, colours: 1, back: 2 };
+        draw(&mut c, &city, &full(w, h, route.path[0], &line), None);
+        save(&c, "play-contrast");
+        c.manner = Manner { contrast: false, colours: 2, back: 0 };
+        draw(&mut c, &city, &full(w, h, route.path[0], &line), None);
+        save(&c, "play-blue-yellow");
+        c.manner = Manner::default();
         draw_loading(&mut c, 0.6);
         save(&c, "loading");
         draw_down(&mut c, false, 8);

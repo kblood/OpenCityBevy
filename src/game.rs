@@ -250,6 +250,8 @@ pub struct Eye {
     pub in_car: usize,
     /// Degrees the player wants to see more or less than usual.
     pub wider: f32,
+    /// For a player who does not bear it well: speed does not widen the view, and it does not lean with an aircraft.
+    pub steady: bool,
     /// Over the left shoulder.
     pub left: bool,
     /// Which way the car looked when the view over its bonnet was last placed.
@@ -352,6 +354,7 @@ impl Game {
                 in_car: 1,
                 left: false,
                 wider: 0.0,
+                steady: false,
                 car_yaw: None,
             },
             flight: None,
@@ -484,8 +487,9 @@ impl Game {
         self.eye.place = pivot - ahead * self.eye.boom;
         // Aiming keeps its own, or the sights would be off.
         let wider = if aiming && self.driving.is_none() { 0.0 } else { self.eye.wider };
+        let fov = if self.eye.steady { fov.min(60.0) } else { fov };
         self.eye.fov += (f32::to_radians(fov + wider) - self.eye.fov) * ease(5.0);
-        self.eye.roll += (self.flight.map_or(0.0, |f| f.roll) - self.eye.roll) * ease(4.0);
+        self.eye.roll += (self.flight.filter(|_| !self.eye.steady).map_or(0.0, |f| f.roll) - self.eye.roll) * ease(4.0);
     }
 
     pub fn eye_transform(&self) -> Transform {

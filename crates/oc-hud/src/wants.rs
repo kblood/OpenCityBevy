@@ -104,6 +104,20 @@ pub struct OnAir {
     pub title: String,
 }
 
+/// Lines over the big map, such as those of the buses, by a key of their own. Whoever runs them writes them; they are shown and
+/// hidden together with the bus stops. The first [`MOST_LINES`] are drawn.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct MapLines(pub BTreeMap<String, MapLine>);
+#[derive(Clone, Debug, Default)]
+pub struct MapLine {
+    /// `Line 2`, shown when the player points at it.
+    pub name: String,
+    pub ink: [u8; 3],
+    /// Metres, x and z.
+    pub path: Vec<Vec2>,
+}
+pub const MOST_LINES: usize = 12;
+
 /// The player swims. **Core** writes it; other tips fit then.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Swims(pub bool);
