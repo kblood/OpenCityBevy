@@ -1291,10 +1291,10 @@ fn act(
             }
         }
         "meet" => {
-            // Up to whoever is nearest, until E would speak to them.
+            // Up to whoever is nearest, until E would speak to them: a passer-by, nobody with a name.
             let free = w.people.iter().filter(|p| p.role == Role::Civilian && !p.dead && p.seated.is_none());
             let near = free.min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)));
-            if w.prompt.text.contains("TALK") {
+            if w.prompt.text.contains("TALK") && !w.prompt.text.contains("TALK TO") {
                 done = Some(true);
             } else if let Some(p) = near {
                 if p.at.distance(w.me.at) > 1.6 {
