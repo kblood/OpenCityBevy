@@ -876,6 +876,7 @@ impl Plugin for CorePlugin {
                     doors::answer_get_out,
                     doors::answer_get_in,
                     doors::step_entering,
+                    doors::hand_over,
                     keep_house,
                 )
                     .chain()
@@ -918,7 +919,7 @@ mod tests {
             .insert_resource(Fleet { models })
             .insert_resource(Town { city: Arc::new(City::default()), solids: Arc::new(Solids::from_boxes(boxes)), folder: PathBuf::new() })
             .init_resource::<Heard>()
-            .add_systems(Last, (hear::<GotIn>, hear::<GotOut>, hear::<Struck>, hear::<Hurt>, hear::<Crash>).chain());
+            .add_systems(Last, (hear::<GotIn>, hear::<GotOut>, hear::<Struck>, hear::<Hurt>, hear::<Crash>, hear::<Release>).chain());
         app.update();
         app
     }
@@ -1069,6 +1070,56 @@ mod tests {
         assert_eq!((get::<Owner>(&app, car).0, get::<Motion>(&app, car) == Motion::Guided), (CORE, false));
         assert!(app.world().get::<Seated>(driver).is_none());
         assert!(get::<Body>(&app, driver).at.distance(get::<Body>(&app, car).at) > 1.0);
+    }
+
+    /// Every way a theft can end once the driver nobody had seen is out on the street.
+    #[test]
+    fn a_driver_made_for_a_theft_goes_to_the_crowd_when_it_breaks_off() {
+        for end in ["moved away", "dead", "gone", "car gone", "wreck", "in"] {
+            let mut app = plain(vec![]);
+            let car = car(&mut app, "traffic", Vec3::new(10.0, 0.0, 10.0), 0.0, Motion::Guided);
+            let thief = someone(&mut app, Vec3::new(12.2, 0.0, 10.0), 5);
+            run(&mut app, 0.1);
+            send(&mut app, GetIn { who: thief, car, seat: 0, force: true });
+            let made = |app: &mut App| app.world_mut().query_filtered::<Entity, With<doors::Invented>>().iter(app.world()).next();
+            let driver = (0..300).find_map(|_| {
+                app.update();
+                made(&mut app)
+            });
+            let driver = driver.unwrap_or_else(|| panic!("{end}: nobody came out"));
+            assert_eq!(heard(&app, "Release"), 0, "{end}: too early");
+            match end {
+                "moved away" => send(&mut app, Teleport { who: thief, at: Vec3::new(30.0, 0.0, 0.0), yaw: 0.0 }),
+                "dead" => _ = app.world_mut().entity_mut(thief).insert(Dead { since: 0.0, by: None }),
+                "gone" => _ = app.world_mut().despawn(thief),
+                "car gone" => _ = app.world_mut().despawn(car),
+                "wreck" => app.world_mut().get_mut::<Vehicle>(car).unwrap().shape = 0.0,
+                _ => {}
+            }
+            run(&mut app, 3.0);
+            let told =
+                app.world().resource::<Heard>().0.iter().filter(|h| **h == format!("{:?}", Release { entity: driver, to: "people" }));
+            let (told, sits) = (told.count(), end == "in");
+            assert_eq!((told, heard(&app, "Release"), heard(&app, "GotIn")), (!sits as usize, !sits as usize, sits as usize), "{end}");
+            assert_eq!((made(&mut app), get::<Owner>(&app, driver).0), (None, "people"), "{end}");
+        }
+    }
+
+    #[test]
+    fn a_driver_who_gets_back_into_their_own_car_pulls_nobody_out() {
+        let mut app = plain(vec![]);
+        let car = car(&mut app, "traffic", Vec3::new(10.0, 0.0, 10.0), 0.0, Motion::Guided);
+        let driver = app.world_mut().spawn_empty().id();
+        let at = Vec3::new(12.2, 0.0, 10.0);
+        send(&mut app, MakePerson { entity: driver, owner: "traffic", role: Role::Civilian, seed: 5, at, yaw: 0.0 });
+        run(&mut app, 0.1);
+        let people = |app: &mut App| app.world_mut().query::<&Walker>().iter(app.world()).count();
+        let before = people(&mut app);
+        send(&mut app, GetIn { who: driver, car, seat: 0, force: false });
+        run(&mut app, 5.0);
+        assert_eq!((get::<Vehicle>(&app, car).seats[0], people(&mut app)), (Some(driver), before));
+        assert_eq!((get::<Owner>(&app, car).0, get::<Motion>(&app, car)), ("traffic", Motion::Guided));
+        assert!(app.world().resource::<Heard>().0.iter().any(|h| h.starts_with("GotIn") && h.contains("pulled_out: None")));
     }
 
     #[test]

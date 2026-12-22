@@ -372,9 +372,11 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
             base = mix(vec3<f32>(0.98, 0.84, 0.52), vec3<f32>(0.72, 0.86, 0.92), step(0.27, r)) * (0.62 + r * 0.8);
         }
     } else if (indoors && (in.code == LIT_WARM || in.code == LIT_COOL || in.code == DARK_GLASS)) {
-        // The same pane from inside: the street as a blur, light above and dark below.
-        base = mix(look.ambient_down.rgb * 0.8, mix(look.fog.rgb, look.zenith.rgb, 0.3), smoothstep(-0.16, 0.10, eye.y));
-        glow = 1.0;
+        // The same pane from inside: the street as a blur, light above and dark below. Glass with the room behind it is a show case.
+        if (room_of(in.world - n * 0.5) > 8u) {
+            base = mix(look.ambient_down.rgb * 0.8, mix(look.fog.rgb, look.zenith.rgb, 0.3), smoothstep(-0.16, 0.10, eye.y));
+            glow = 1.0;
+        }
     } else if (indoors && in.code == LAMP) {
         base = min(rooms[room + 2u].rgb * 1.1 + 0.08, vec3<f32>(1.0));
         glow = 1.0;
@@ -445,7 +447,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
 
     if (reflects > 0.0) {
         c = mix(c, mirror(in.world, eye, normalize(vec3<f32>(tilt.x, 1.0, tilt.y)), soft), reflects);
-    } else if (shine > 0.0 && glow < 0.5) {
+    } else if (shine > 0.0 && glow < 0.5 && !indoors) {
         let r = reflect(eye, n);
         let fresnel = 0.25 + 0.75 * pow(1.0 - max(dot(-eye, n), 0.0), 3.0);
         // A made-up skyline: dark below, then the sky.

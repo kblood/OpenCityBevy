@@ -3,6 +3,7 @@
 use crate::*;
 use glam::Vec2;
 use oc_city::{collide::World, export::City};
+use oc_hideouts::layout::LAYOUTS;
 use std::{collections::VecDeque, f32::consts::FRAC_PI_6, path::Path, sync::OnceLock};
 
 const RADIUS: f32 = 0.34;
@@ -21,6 +22,9 @@ fn town() -> Option<&'static (World, Vec<Room>)> {
         let mut world = World::from_city(&City::read(&folder).unwrap());
         let rooms = rooms();
         world.add(solids(&rooms));
+        // The groups build in the same rooms.
+        let blocks = LAYOUTS.iter().flat_map(|l| &l.blocks).filter(|b| b.solid);
+        world.add(blocks.map(|b| Obb::new(b.centre, b.size, b.yaw, 0.0, Stops::Solid)));
         Some((world, rooms))
     })
     .as_ref()
@@ -158,6 +162,9 @@ fn the_way_is_free_in_every_room() {
                 faults.push(format!("{}: no room for the keeper at {}", room.name, shop.keeper));
             }
         }
+        let marks = LAYOUTS.iter().flat_map(|l| &l.marks).filter(|(_, p)| (p.y - room.floor).abs() < 0.5);
+        let marks = marks.map(|(name, p)| (name.to_string(), Vec2::new(p.x, p.z), 0.35));
+        goals.extend(marks.filter(|(_, p, _)| room.holds(*p)));
         goals.extend(missions.iter().filter(|p| room.holds(**p)).map(|p| ("a mission".to_string(), *p, 0.35)));
         asked += goals.len();
         for (what, at, near) in goals {
@@ -216,5 +223,27 @@ fn furniture_stays_in_its_room() {
         }
         assert!(oc_sky::art::writable(&room.name.to_uppercase().replace('_', " ")), "{}", room.name);
     }
+    assert!(faults.is_empty(), "{} pieces:\n{}", faults.len(), faults.join("\n"));
+}
+
+/// The groups of the hideouts bring their own furniture; none of ours stands in it.
+#[test]
+fn furniture_keeps_clear_of_the_hideouts() {
+    const TOUCH: f32 = 0.02;
+    let (mut faults, mut near) = (Vec::new(), 0);
+    for room in rooms() {
+        let blocks = LAYOUTS.iter().flat_map(|l| &l.blocks);
+        let here = blocks.filter(|b| room.holds(Vec2::new(b.centre.x, b.centre.z)) && b.centre.y < room.ceiling);
+        for block in here {
+            near += 1;
+            for p in fittings::fittings(&room) {
+                if ((p.centre - block.centre).abs() + TOUCH).cmplt((p.size + block.size) / 2.0).all() {
+                    let at = room.from(Vec2::new(p.centre.x, p.centre.z));
+                    faults.push(format!("{}: {:?} at {at} in a block of {} at {}", room.name, p.skin, block.size, block.centre));
+                }
+            }
+        }
+    }
+    assert!(near > 10, "the hideout in the tower was not found");
     assert!(faults.is_empty(), "{} pieces:\n{}", faults.len(), faults.join("\n"));
 }

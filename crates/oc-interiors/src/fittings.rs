@@ -172,7 +172,7 @@ pub fn fittings(room: &Room) -> Vec<Piece> {
                     RIGHT | LEFT | TOP | FRONT,
                 );
             }
-            k.sign(at(0.0, back, Out), 2.75, "ANY COLOUR BUT YOURS", 0.04, 0x2f2f30, 0xe8a23c);
+            k.sign(at(0.0, back, Out), 2.75, "ANY COLOUR BUT YOURS", 0.055, 0x2f2f30, 0xe8a23c);
         }
         Kind::Barber => {
             k.counter([-5.75, 5.75], 0.88, [5.09, 5.29]);
@@ -189,7 +189,10 @@ pub fn fittings(room: &Room) -> Vec<Piece> {
             k.till(at(0.0, 5.12, In), 0.92);
             k.pole(at(-w, 1.6, Right), 1.5);
             k.pole(at(w, 1.6, Left), 1.5);
-            k.bench(at(3.2, 0.3, In), 2.2, 0x7a2a2a);
+            // The left one is the seat of the city, which has no legs.
+            for x in [-3.2, 3.2] {
+                k.bench(at(x, 0.2, In), 2.46, 0x7a2a2a);
+            }
             k.plant(at(5.4, 1.1, Out));
             k.sign(at(0.0, back, Out), 2.7, "HATS OFF", 0.05, 0x9c3b34, CREAM);
             for (i, x) in [-1.5, 1.4].into_iter().enumerate() {
@@ -249,6 +252,8 @@ pub fn fittings(room: &Room) -> Vec<Piece> {
         Kind::Fuel => {
             k.counter([6.3, 9.7], 1.0, [1.78, 2.58]);
             k.till(at(7.2, 2.2, In), 1.04);
+            // The city's shelf begins at the height of a knee.
+            k.part(at(8.54, 3.59, Out), [-1.34, 1.34], [0.0, 0.56], [-0.2, 0.2], k.style.dado, RIGHT | LEFT | FRONT | BACK);
             k.stock([7.2, 9.88], [0.55, 2.35], [3.39, 3.79], Skin::Goods, FRONT);
             for x in [-6.65, -3.85, -1.05] {
                 k.stock([x, x + 0.9], [0.0, 1.6], [3.19, 10.79], Skin::Goods, LEFT | RIGHT);
@@ -306,7 +311,7 @@ pub fn fittings(room: &Room) -> Vec<Piece> {
             }
             k.bench(at(w, 3.0, Left), 2.4, 0x477d99);
             k.bench(at(-w, 3.0, Right), 2.4, 0x477d99);
-            k.sign(at(0.0, back, Out), 2.8, "SOCKS LEAVE IN PAIRS ONLY", 0.032, 0x477d99, CREAM);
+            k.sign(at(0.0, back, Out), 2.8, "SOCKS LEAVE IN PAIRS ONLY", 0.043, 0x477d99, CREAM);
             k.poster(at(-w, 5.6, Right), 1.9, 0x9fd0e0, 0xf0f0e8);
         }
         Kind::Motel => {
@@ -338,19 +343,19 @@ pub fn fittings(room: &Room) -> Vec<Piece> {
         }
         Kind::Tower => {
             k.counter([-2.5, 2.5], 1.1, [8.45, 9.55]);
+            // In one of the towers a group has its planters before the sofas, a barrier across the hall at 6.8, and a lift of its own.
             for x in [-7.0, 8.0] {
-                k.sofa(at(x, 3.5, Out), 1.2, 0x4c6b78, false);
-                k.table(at(x, 2.2, Out), 0.6, 0.35, 0x3a2b20);
-                k.rug(at(x, 2.8, Out), 1.9, 1.5, 0x6a3f3f, 0xb79a5c);
+                k.sofa(at(x, 3.5, In), 1.2, 0x4c6b78, false);
+                k.rug(at(x, 4.9, Out), 1.9, 0.8, 0x6a3f3f, 0xb79a5c);
             }
-            for x in [-9.2, -7.0, -4.8, 4.8, 7.0, 9.2] {
+            for x in [-9.2, -7.0, -4.8, 7.0] {
                 k.lift(at(x, back, Out));
             }
-            for (x, d) in [(-11.2, 1.0), (11.2, 1.0), (-11.2, 7.0), (11.2, 7.0), (-3.4, 9.0), (3.4, 9.0)] {
+            for (x, d) in [(-11.2, 1.0), (11.2, 1.0), (-11.2, 5.9), (11.2, 5.9), (-3.4, 9.0), (3.4, 9.0)] {
                 k.plant(at(x, d, Out));
             }
             let name = room.name.to_uppercase();
-            k.text(at(0.0, back, Out), 3.6, &name, 0.075, (0xd9b95e, Skin::Plain));
+            k.text(at(0.0, back, Out), 3.6, &name, 0.075, (0xe9c765, Skin::Glow));
             k.poster(at(-w, 4.0, Right), 2.0, 0x8fb0c0, 0xd9b95e);
             k.poster(at(w, 4.0, Left), 2.0, 0xc9a27a, 0x3f5f86);
         }
@@ -410,10 +415,12 @@ fn guitar(k: &mut Kit, r: f32, colour: u32) {
     k.part(s, [r - 0.03, r + 0.03], [2.85, 3.4], [0.0, 0.05], (0x3b2a1e, Skin::Plain), RIGHT | LEFT | TOP | FRONT);
 }
 
-/// A sign on two rods from the ceiling, to be read from the door.
+/// A sign on two rods from the ceiling, to be read from both sides.
 fn hanging(k: &mut Kit, x: f32, d: f32, text: &str) {
     let (s, top) = (at(x, d, Out), k.room.height());
-    k.sign(s, 2.8, text, 0.05, k.style.trim, CREAM);
+    for looks in [Out, In] {
+        k.sign(at(x, d, looks), 2.8, text, 0.05, k.style.trim, CREAM);
+    }
     for r in [-0.5, 0.47] {
         k.part(s, [r, r + 0.03], [3.05, top], [0.0, 0.03], (0x6b6d70, Skin::Plain), RIGHT | LEFT | FRONT | BACK);
     }

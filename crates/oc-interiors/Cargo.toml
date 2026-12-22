@@ -16,6 +16,7 @@ oc-sky = { path = "../oc-sky" }
 
 [dev-dependencies]
 oc-economy = { path = "../oc-economy" }
+oc-hideouts = { path = "../oc-hideouts" }
 serde_json.workspace = true
 
 [lints]
