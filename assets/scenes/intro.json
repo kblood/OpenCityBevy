@@ -117,7 +117,7 @@
     {
       "seconds": 6.5, "short": true, "crowd": [14, 14],
       "camera": { "from": [204, 36, 293], "to": [221, 20, 284], "look": [400, 44, 60], "lens": 52, "ease": "in" },
-      "card": { "text": "OPENCITY", "title": true, "at": 0.8, "seconds": 5.2 }
+      "card": { "text": "", "title": true, "at": 0.8, "seconds": 5.2 }
     },
     {
       "seconds": 4.5, "short": true,
