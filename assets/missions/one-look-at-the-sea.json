@@ -10,7 +10,7 @@
   "start": [36.0, 21.5],
   "people": {
     "ingrith": { "name": "Ingrith", "seed": 7701, "at": [36.0, 24.0], "yaw": 3.1416, "does": "waits" },
-    "bram": { "name": "Bram", "seed": 7426, "at": [22.0, 28.0], "yaw": 0.0, "does": "waits", "from": 1 },
+    "bram": { "name": "Bram", "seed": 7426, "at": [22.0, 28.0], "yaw": 0.0, "does": "watches", "from": 1 },
     "casimir": { "name": "Casimir", "seed": 7762, "at": [46.0, 26.0], "yaw": 3.1416, "does": "waits", "from": 1 },
     "marguerite": { "name": "Marguerite", "seed": 7819, "at": [606.0, 250.0], "yaw": -1.5708, "does": "waits", "from": 5 }
   },

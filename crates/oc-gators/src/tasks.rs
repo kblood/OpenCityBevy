@@ -3,9 +3,9 @@
 
 use crate::{
     mind::{Does, Gator},
-    pack::{Pack, STRAYS},
+    pack::{Models, Pack, STRAYS},
     places::{Kind, MAUD, Part, SITES, dry_spot, lets_go, put_down},
-    wants::{Hero, News, Senses, Told},
+    wants::{Hero, News, Senses, Snapped, Told},
 };
 use glam::{Vec2, Vec3};
 use oc_beasts::luck::{ahead, flat, lift};
@@ -343,18 +343,12 @@ impl Tasks {
         self.said += 1;
     }
 
-    /// The player has taken a picture from here. A wall with him behind it is no picture of him.
-    pub fn snapped(&mut self, solids: &World, eye: Vec3, forward: Vec3, pack: &Pack, told: &mut Told) {
+    /// The player has taken a picture. Through a wall it is one of the wall.
+    pub fn snapped(&mut self, shot: &Snapped, solids: &World, pack: &Pack, models: &Models, told: &mut Told) {
         if self.done.giant {
             return;
         }
-        let fits = |g: &Gator| {
-            let to = g.beast.at + Vec3::Y * 0.4 - eye;
-            let (far, way) = (to.length(), to.normalize_or_zero());
-            let ahead = g.part == Part::Landlord && g.is_out() && far < PICTURE && way.dot(forward) > 0.88;
-            // As far as the near end of him.
-            ahead && solids.sweep(eye, way, far, 0.05) > far - g.length * 0.4
-        };
+        let fits = |g: &Gator| g.part == Part::Landlord && g.is_out() && shot.shows(solids, &g.beast.solid(&models.of(g).0.build), PICTURE);
         if pack.all.iter().any(fits) {
             self.done.giant = true;
             told.add(News::Pay { amount: PHOTO_PAY, why: "picture of the Landlord" });

@@ -1,7 +1,7 @@
 //! What the rules must be told each step, what comes of them, and what the game's join gives this crate.
 
 use glam::{Vec2, Vec3};
-use oc_city::collide::World;
+use oc_city::collide::{Obb, World};
 
 /// The player.
 #[derive(Clone, Copy, Debug)]
@@ -76,6 +76,30 @@ impl Senses<'_> {
     }
 }
 
+/// The player has taken a picture: from where, which way, and how wide from top to bottom, in radians. **Written by core.**
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(feature = "game", derive(bevy::prelude::Message))]
+pub struct Snapped {
+    pub eye: Vec3,
+    pub forward: Vec3,
+    pub fov: f32,
+}
+impl Snapped {
+    /// Whether a body is in the picture: its middle inside the frame, not too far away, and nothing solid before it.
+    pub fn shows(&self, solids: &World, body: &Obb, most: f32) -> bool {
+        let to = body.centre - self.eye;
+        let far = to.length().max(0.01);
+        let way = to / far;
+        if far > most || way.dot(self.forward) < (self.fov * 0.5).cos() {
+            return false;
+        }
+        // The body itself is one of the solids: the ray may stop where it comes into it.
+        let along = (body.axes.transpose() * way).abs().max(Vec3::splat(1e-4));
+        let own = (body.half / along).min_element();
+        solids.sweep(self.eye, way, far, 0.0) > far - own - 0.3
+    }
+}
+
 /// What has happened, for the game to show.
 #[derive(Clone, Debug, PartialEq)]
 pub enum News {
@@ -141,10 +165,6 @@ mod game {
     /// One of them has the player's leg: **core keeps the body** near this place until it is `None` again. Written by this crate.
     #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
     pub struct Gripped(pub Option<Vec3>);
-
-    /// The player has taken a picture. **Written by core.**
-    #[derive(Message, Clone, Copy, Debug)]
-    pub struct Snapped;
 }
 #[cfg(feature = "game")]
 pub use game::*;

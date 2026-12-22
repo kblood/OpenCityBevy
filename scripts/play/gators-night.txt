@@ -33,6 +33,7 @@ wait 3
 animal giant
 shot gators-33-landlord-at-night
 sail 385 -900 9
+sail 325 -925 9
 sail 330 -962 9
 animal alligator
 shot gators-34-on-the-way

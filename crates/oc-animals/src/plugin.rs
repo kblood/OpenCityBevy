@@ -553,6 +553,36 @@ mod tests {
     }
 
     #[test]
+    fn the_own_dog_listens_beside_a_parked_car_but_not_before_the_police() {
+        let mut app = game();
+        let offers = |app: &mut App, text: &'static str| {
+            app.add_systems(Update, (move |mut prompt: ResMut<Prompt>| prompt.offer(20, text)).in_set(Phase::Think));
+        };
+        let own = |app: &mut App| {
+            let dog = crate::own::OwnDog::new(0, "PIP", Vec3::Z * 1.4, 0.0);
+            app.world_mut().resource_mut::<kennel::Kennel>().own = Some(dog);
+        };
+        let press = |app: &mut App| {
+            app.world_mut().resource_mut::<Pressed>().just.push(Action::Interact);
+            app.update();
+            app.world_mut().resource_mut::<Pressed>().just.clear();
+        };
+        offers(&mut app, "F  STEAL THE HALDEN SUV");
+        own(&mut app);
+        app.update();
+        assert_eq!(app.world().resource::<Prompt>().line(), "E  PIP: PET, PLAY, WAIT · F  STEAL");
+        press(&mut app);
+        assert!(!app.world().resource::<Menu>().owner.is_empty(), "the key opens the dog's menu");
+
+        let mut app = game();
+        offers(&mut app, "E  GIVE UP");
+        own(&mut app);
+        press(&mut app);
+        assert_eq!(app.world().resource::<Prompt>().text, "E  GIVE UP");
+        assert!(app.world().resource::<Menu>().owner.is_empty());
+    }
+
+    #[test]
     fn somebody_walks_a_dog_and_a_stray_is_stroked_with_the_key() {
         let mut app = game();
         (0..40).for_each(|_| app.update());

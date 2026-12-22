@@ -442,9 +442,11 @@ fn a_thief_has_the_time_to_pull_the_driver_out() {
 
 #[test]
 fn a_press_is_for_what_is_shown() {
-    let mut prompt = Prompt { text: "E  STOP CALL".into(), rank: 60 };
+    let mut prompt = Prompt::default();
+    prompt.offer(60, "E  STOP CALL");
     assert!(!press(&mut prompt, 21, "E  RIDE", true) && prompt.rank == 60);
-    let mut prompt = Prompt { text: "E  SHOP".into(), rank: 5 };
+    let mut prompt = Prompt::default();
+    prompt.offer(5, "E  SHOP");
     assert!(!press(&mut prompt, 21, "E  RIDE", false) && press(&mut prompt, 21, "E  RIDE", true));
 }
 

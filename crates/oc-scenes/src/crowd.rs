@@ -62,6 +62,9 @@ const PEOPLE_SEEN: f32 = 75.0;
 /// Cars of one lane start this far apart, and stand like this at its end.
 const APART: f32 = 15.0;
 const QUEUE: f32 = 7.0;
+/// Nobody brushes the lens; and nobody on foot comes nearer than this, if half of the crowd finds room elsewhere.
+const LENS: f32 = 2.0;
+const NEAR: f32 = 6.5;
 /// How many places are tried for each.
 const TRIES: usize = 8;
 
@@ -78,15 +81,16 @@ fn seen(moments: &[Moment], cos: f32, p: Vec3, far: f32) -> bool {
     })
 }
 
-/// Is this one in nobody's way, all through the shot? Posts and trees are thin, so for them it is asked more often.
-fn clear(going: &Going, moments: &[Moment], world: &World) -> bool {
+/// Is this one in nobody's way, all through the shot, and never nearer to the camera than `near`? Posts and trees are thin, so for
+/// them it is asked more often.
+fn clear(going: &Going, near: f32, moments: &[Moment], world: &World) -> bool {
     let alone = std::slice::from_ref(going);
     moments.iter().all(|m| {
         let pose = going.pose(alone, m.t, world);
         let tall = if going.body == Body::Person { 2.0 } else { 1.9 };
         let hides = |p: Vec3, air: f32| p.y < pose.at.y + tall && apart(p.xz(), &pose, going.body) < air;
-        // Nobody brushes the lens or steps between it and what it looks at.
-        !hides(m.eye, 2.0)
+        // Nor does anybody step between the camera and what it looks at.
+        !hides(m.eye, near)
             && !(1..8).any(|k| hides(m.eye.lerp(m.look, k as f32 / 8.0), 0.25))
             && !m.poses.iter().any(|(other, body)| touch((&pose, going.body), (other, *body), 0.35))
     }) && (0..=moments.len() * 5).step_by(2).all(|k| fits(&going.pose(alone, k as f32 * 0.05, world), going.body, world))
@@ -113,8 +117,8 @@ pub fn fill(cut: &mut Cut, number: usize, seed: u64, streets: &Streets, world: &
     let lens = cut.shot.camera.lens.unwrap_or(45.0).max(cut.shot.camera.lens_to.unwrap_or(0.0)).to_radians();
     let cos = ((lens / 2.0).tan() * 1.78).atan().min(1.35).cos() - 0.03;
     let mut dice = Dice(seed ^ ((number as u64) << 32));
-    let mut add = |going: Going, moments: &mut Vec<Moment>| {
-        if !clear(&going, moments, world) {
+    let mut add = |going: Going, near: f32, moments: &mut Vec<Moment>| {
+        if !clear(&going, near, moments, world) {
             return false;
         }
         for m in moments {
@@ -160,7 +164,7 @@ pub fn fill(cut: &mut Cut, number: usize, seed: u64, streets: &Streets, world: &
         let steps = ((end - s) / 4.0).ceil().max(1.0);
         let way: Vec<Vec3> = (0..=steps as usize).map(|k| track.at(s + (end - s) * k as f32 / steps)).collect();
         let pace = Pace { speed: cruise(*limit), starts: false, stops: true };
-        if add(Going::passer(car(n), Body::Car, Track::straight(&way), pace, 0.0), &mut moments) {
+        if add(Going::passer(car(n), Body::Car, Track::straight(&way), pace, 0.0), LENS, &mut moments) {
             n += 1;
             rank += 1.0;
         }
@@ -171,10 +175,16 @@ pub fn fill(cut: &mut Cut, number: usize, seed: u64, streets: &Streets, world: &
         let steps = (track.length() / 4.0) as usize;
         places.extend((0..steps).map(|k| (i, k as f32 * 4.0)).filter(|(_, s)| seen(&moments, cos, track.at(*s), PEOPLE_SEEN)));
     }
+    let half = (cars + people).div_ceil(2).saturating_sub(n).clamp(people.div_ceil(2), people);
     n = 0;
-    for _ in 0..people * TRIES {
-        if places.is_empty() || n == people {
-            break;
+    let all = places.clone();
+    for k in 0..people * TRIES * 2 {
+        if k == people * TRIES {
+            places.clone_from(&all);
+        }
+        let (near, enough) = if k < people * TRIES { (NEAR, people) } else { (LENS, half) };
+        if places.is_empty() || n >= enough {
+            continue;
         }
         let (walk, s) = places.swap_remove(dice.roll() as usize % places.len());
         let (track, wide) = &streets.walks[walk];
@@ -197,7 +207,7 @@ pub fn fill(cut: &mut Cut, number: usize, seed: u64, streets: &Streets, world: &
             let way: Vec<Vec3> = (0..=4).map(|k| side(s + far * (k as f32 / 4.0 - 0.5))).collect();
             Going::passer(person(n), Body::Person, Track::straight(&way), Pace { speed, starts: false, stops: true }, 0.0)
         };
-        n += usize::from(add(going, &mut moments));
+        n += usize::from(add(going, near, &mut moments));
     }
 }
 
@@ -233,6 +243,23 @@ mod tests {
         let all = whos.len();
         whos.dedup();
         assert!(whos.iter().enumerate().all(|(i, w)| !whos[..i].contains(w)) && whos.len() == all, "everybody is there once");
+    }
+
+    #[test]
+    fn nobody_on_foot_comes_close_to_the_camera() {
+        let (mut film, world, streets) = (film(), World::default(), streets());
+        film.cuts[0].shot.crowd = [0, 6];
+        fill(&mut film.cuts[0], 0, 7, &streets, &world);
+        assert!(film.cuts[0].going.len() > 4, "they are there");
+        let (cut, mut poses) = (&film.cuts[0], vec![]);
+        for t in 0..=6 {
+            cut.poses(t as f32, &world, &mut poses);
+            let eye = cut.camera(t as f32, &world).0;
+            for (pose, going) in poses.iter().zip(&cut.going).filter(|(_, g)| matches!(g.who, Who::Extra(_)) && g.body == Body::Person) {
+                let away = pose.at.xz().distance(eye.xz());
+                assert!(away > NEAR, "{:?} is {away} m from the camera at {t} s", going.who);
+            }
+        }
     }
 
     #[test]

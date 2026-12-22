@@ -218,7 +218,7 @@ fn time(clock: &Clock) -> f32 {
 fn think(
     mut commands: Commands,
     (clock, view, pressed, wallet): (Res<Clock>, Res<View>, Res<Pressed>, Res<Wallet>),
-    (weather, wanted): (Option<Res<Weather>>, Option<Res<Wanted>>),
+    (weather, wanted, town): (Option<Res<Weather>>, Option<Res<Wanted>>, Option<Res<Town>>),
     mut grounds: ResMut<Grounds>,
     (mut prompt, mut blips, mut sights): (ResMut<Prompt>, ResMut<Blips>, ResMut<Sights>),
     mut near: Around,
@@ -327,8 +327,12 @@ fn think(
         zoo.blow(&h, &s, news);
     }
     g.swings = swings;
-    if near.snaps.read().count() > 0 {
-        zoo.snapped(view.eye, view.forward, &s, news);
+    let walls: &Solids = match &town {
+        Some(town) => &town.solids,
+        None => s.solids,
+    };
+    for shot in near.snaps.read() {
+        zoo.snapped(shot, walls, &s, news);
     }
     if near.orders.read().count() > 0 {
         zoo.lets_out(clock.day, news);

@@ -1368,8 +1368,8 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
         None => FOOT,
     };
     // A game within the game has all the keys: no prompt of others counts meanwhile.
-    let hint = game.prompt.as_deref().filter(|_| game.card.title.is_empty()).map_or("", |p| &p.text);
-    let prompt = bindings.rekey(hint, side, place);
+    let hint = game.prompt.as_deref().filter(|_| game.card.title.is_empty()).map_or_else(String::new, |p| p.line());
+    let prompt = bindings.rekey(&hint, side, place);
     let notice = hud.feed.first_notice();
     let small = hint.to_lowercase();
     let says = |words: &[&str]| words.iter().any(|w| small.contains(w));

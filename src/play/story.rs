@@ -347,10 +347,11 @@ impl Told {
             return if seat.car == car.id { Some(true) } else { (play.t > most).then_some(false) };
         }
         let far = flat(car.at).distance(w.at());
-        let offers = w.prompt.text.starts_with("F ") && !w.prompt.text.contains("GET OFF");
+        let line = if w.prompt.beside.is_empty() { &w.prompt.text } else { &w.prompt.beside };
+        let offers = line.starts_with("F ") && !line.contains("GET OFF");
         // Not into the one next to it: the prompt for a boat names the nearest.
         let plain = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
-        let named = plain(&w.prompt.text);
+        let named = plain(line);
         let other = w.cars.iter().any(|c| c.vehicle.model != model && named.contains(&plain(&c.vehicle.model)));
         if w.game.reach.map_or(offers && !other && far < car.half.z + 3.0, |c| c == car.id) {
             if play.t % 0.8 < 0.15 {

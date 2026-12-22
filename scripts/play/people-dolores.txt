@@ -4,35 +4,38 @@ tap backspace 3
 weather clear
 hour 9
 guard
-place -100 -195 -90
+place -100 -186.5 -90
 wait 3
 shot dolores-found
 mission the-ghost-of-number-four
 wait 2
 shot dolores-scene
 tap e
-reach 6 picture of the tray
-place -113.5 -183 0
-face -113.5 0.4 -179 5
+reach 8 picture of the tray
+place -105.2 -188.2 -144
+face -108.2 0.56 -192.4 5
 shot dolores-tray
 reach 6 follow the crumbs
-place -118 -191 -140
+place -102.3 -175 0
+wait 1.5
+shot dolores-crumbs
+place -118.3 -180 180
 wait 0.5
-walk -120.5 -194
+walk -120.6 -193
 reach 8 white gloves
 wait 1
 shot dolores-gloves
 tail 20 picture of his trolley
-place -112 -177 -30
-face -118 0.8 -167.6 5
+place -127.5 -223 -172
+face -130 0.96 -241 5
 shot dolores-trolley
 reach 6 talk to the old gentleman
-place -118 -173.5 -30
+place -128 -231 -160
 wait 1.5
 shot dolores-thaddeus
 tap e
 reach 6 tell dolores
-place -104.5 -195 -90
+place -104.5 -186.5 -90
 wait 1.5
 tap e
 won 20
@@ -42,8 +45,8 @@ state
 # Number four, once it is his. Another mission is only begun so that this choice counts as made.
 mission lesson-one check-out/thaddeus
 wait 1
-place -117.5 -185.5 0
+place -104 -189 -140
 wait 3
-face -118 1.1 -179 1
+face -107.6 1.1 -192.2 1
 shot dolores-number-four
 state

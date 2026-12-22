@@ -26,6 +26,10 @@ pub const CAMP_BINS: [Vec3; 2] = [Vec3::new(138.4, 0.0, -919.4), Vec3::new(140.0
 const SEEN: f32 = 230.0;
 const GRASS: f32 = 48.0;
 const FLOWERS: f32 = 24.0;
+/// The picture of what stands still is good until the camera is so far from where it was made.
+pub const STRAYS: f32 = 6.0;
+/// Grass nearer than this to where it was made is not in it: the wind goes through it. Farther off one does not see that.
+const SWAYS: f32 = 18.0;
 
 const LOG: u32 = 0x7a5a3a;
 const DARK: u32 = 0x4e3a28;
@@ -168,9 +172,11 @@ pub fn reads(hero: &Hero) -> bool {
 }
 
 impl Station {
-    pub fn draw(&self, places: &Places, hut: bool, eye: &Eye, out: &mut Batch) {
+    /// Everything that stands still on all sides of a place, as far as it is seen from there and from [`STRAYS`] beside it.
+    pub fn still(&self, places: &Places, hut: bool, from: Vec3, out: &mut Batch) {
+        let near = |at: Vec3, most: f32| at.distance(from) < most + STRAYS;
         let mut put = |part: &Part, at: Vec3, most: f32| {
-            if eye.sees(at, most).is_some() {
+            if near(at, most) {
                 out.part(part, &Affine3A::from_translation(at));
             }
         };
@@ -181,23 +187,36 @@ impl Station {
         if places.marsh {
             CAMP_BINS.iter().for_each(|at| put(&self.bin, *at, SEEN * 0.5));
         }
-        let here = flat(eye.at);
-        for (at, foot) in places.tufts.around(here, GRASS) {
-            if eye.sees(foot, GRASS).is_some() {
-                let mut luck = luck_of(at, 2);
-                let turn = Quat::from_rotation_y(luck.between(0.0, 6.2));
-                let size = Vec3::new(1.0, luck.between(0.85, 1.25), 1.0);
-                // The wind goes through it.
-                let sway = Quat::from_rotation_z(0.05 * (eye.time * 1.4 + at.x * 0.3).sin());
-                out.part(&self.tuft, &Affine3A::from_scale_rotation_translation(size, sway * turn, foot));
+        let here = flat(from);
+        for (at, foot) in places.tufts.around(here, GRASS + STRAYS) {
+            if near(foot, GRASS) && foot.distance(from) >= SWAYS {
+                self.grass(at, foot, 0.0, out);
             }
         }
-        for (_, home) in places.flowers.around(here, FLOWERS) {
-            if eye.sees(home, FLOWERS).is_some() {
+        for (_, home) in places.flowers.around(here, FLOWERS + STRAYS) {
+            if near(home, FLOWERS) {
                 for (at, high, kind) in flowers(home) {
                     out.part(&self.stalks[kind], &Affine3A::from_scale_rotation_translation(Vec3::splat(high), Quat::IDENTITY, at));
                 }
             }
         }
+    }
+
+    /// The grass that is not in the still picture made at `from`.
+    pub fn sways(&self, places: &Places, from: Vec3, eye: &Eye, out: &mut Batch) {
+        for (at, foot) in places.tufts.around(flat(from), SWAYS) {
+            if foot.distance(from) < SWAYS && eye.sees(foot, SWAYS + STRAYS).is_some() {
+                // Less and less the farther it is: it stands still before it changes into the other picture.
+                let wind = ((SWAYS - STRAYS - foot.distance(eye.at)) / 4.0).clamp(0.0, 1.0);
+                self.grass(at, foot, 0.05 * wind * (eye.time * 1.4 + at.x * 0.3).sin(), out);
+            }
+        }
+    }
+
+    fn grass(&self, at: Vec2, foot: Vec3, lean: f32, out: &mut Batch) {
+        let mut luck = luck_of(at, 2);
+        let turn = Quat::from_rotation_y(luck.between(0.0, 6.2));
+        let size = Vec3::new(1.0, luck.between(0.85, 1.25), 1.0);
+        out.part(&self.tuft, &Affine3A::from_scale_rotation_translation(size, Quat::from_rotation_z(lean) * turn, foot));
     }
 }

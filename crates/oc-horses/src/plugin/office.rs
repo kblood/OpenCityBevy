@@ -371,7 +371,7 @@ pub(super) fn hands(
         let text = if rider { format!("F  {verb} {name}") } else { format!("F  {verb} {name} · E  PAT") };
         prompt.offer(RANK, text.as_str());
         // The key is somebody else's when they said so.
-        let theirs = stable.shown.contains("F  ") && !stable.shown.contains(name);
+        let theirs = [&stable.shown, &stable.beside].iter().any(|l| l.contains("F  ") && !l.contains(name));
         if pressed.now(Action::EnterCar) && !theirs {
             get_in.write(GetIn { who, car, seat: 0, force: true });
         } else if stable.shown == text && pressed.now(Action::Interact) && !rider {

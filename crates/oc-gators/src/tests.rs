@@ -7,7 +7,7 @@ use crate::{
     pack::{Models, Pack},
     places::{DENS, FIRST, Home, Kind, MAUD, Part, SITES, bed as ground, boards, lets_go, nest, put_down},
     tasks::{Deed, Done, EYES, Job, Leg, Tasks},
-    wants::{Hero, Mover, News, Senses, Told},
+    wants::{Hero, Mover, News, Senses, Snapped, Told},
 };
 use glam::{Vec2, Vec3};
 use oc_beasts::{
@@ -16,7 +16,7 @@ use oc_beasts::{
     picture::faults,
 };
 use oc_city::{
-    collide::{self, LAKE, Obb, Shore, World},
+    collide::{Kind as Solid, LAKE, Obb, Shore, World},
     outland::{self, LANDING, SEA, marsh},
 };
 
@@ -540,15 +540,29 @@ fn one_picture_of_the_landlord_is_paid_for() {
     let mut s = Scene::with(10, false);
     let mut told = Told::default();
     let eye = s.den(10).beast.at + Vec3::new(-15.0, 1.6, 0.0);
-    s.tasks.snapped(&s.world, eye, Vec3::NEG_X, &s.pack, &mut told);
-    assert!(told.0.is_empty(), "with the back to him");
-    // From inside the cabin, say.
-    let mut shut = wild();
-    shut.add([Obb::new(eye + Vec3::X * 4.0, Vec3::new(0.2, 6.0, 8.0), 0.0, 0.0, collide::Kind::Solid)]);
-    s.tasks.snapped(&shut, eye, Vec3::X, &s.pack, &mut told);
-    assert!(told.0.is_empty(), "through a wall");
-    s.tasks.snapped(&s.world, eye, Vec3::X, &s.pack, &mut told);
-    s.tasks.snapped(&s.world, eye, Vec3::X, &s.pack, &mut told);
+    // Its own body is a solid of the game, too.
+    let bodies: Vec<_> = s.pack.solids(&s.models, eye).collect();
+    bodies.into_iter().for_each(|(key, body)| s.world.put(u64::from(key), body));
+    let picture = |forward: Vec3, fov: f32| Snapped { eye, forward, fov: fov.to_radians() };
+    let good = picture(Vec3::X, 64.0);
+    let beside = |degrees: f32| lift(ahead(yaw_of(Vec2::X) + degrees.to_radians()), 0.0);
+    for (none, why) in [
+        (picture(Vec3::NEG_X, 64.0), "behind the back"),
+        (picture(beside(40.0), 64.0), "beside the frame"),
+        (picture(beside(20.0), 20.0), "beside the frame of a longer lens"),
+    ] {
+        s.tasks.snapped(&none, &s.world, &s.pack, &s.models, &mut told);
+        assert!(told.0.is_empty() && !s.tasks.done.giant, "{why}");
+    }
+    // From inside a cabin there is only its wall, near the camera or near the animal.
+    for off in [1.5, 11.0] {
+        s.world.put(1, Obb::new(eye + Vec3::X * off, Vec3::new(0.2, 5.0, 8.0), 0.0, 0.0, Solid::Solid));
+        s.tasks.snapped(&good, &s.world, &s.pack, &s.models, &mut told);
+        assert!(told.0.is_empty() && !s.tasks.done.giant, "through a wall at {off}");
+        s.world.remove(1);
+    }
+    s.tasks.snapped(&good, &s.world, &s.pack, &s.models, &mut told);
+    s.tasks.snapped(&good, &s.world, &s.pack, &s.models, &mut told);
     assert_eq!((paid(&told.0), s.tasks.done.giant), (150, true));
     let saved = serde_json::to_string(&s.tasks.done).unwrap();
     assert_eq!(serde_json::from_str::<Done>(&saved).unwrap(), s.tasks.done);

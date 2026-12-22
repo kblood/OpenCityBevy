@@ -10,7 +10,7 @@
   "start": [62.5, 95.0],
   "people": {
     "pell": { "name": "Pell", "seed": 7312, "at": [60.0, 95.0], "yaw": 1.5708, "does": "waits" },
-    "bloom": { "name": "Mr Bloom", "seed": 7417, "at": [130.0, 71.0], "yaw": 0.0, "does": "waits", "from": 1 },
+    "bloom": { "name": "Mr Bloom", "seed": 7417, "at": [130.0, 71.0], "yaw": 0.0, "does": "watches", "from": 1 },
     "otto": { "name": "Otto", "seed": 7473, "at": [190.0, 95.0], "yaw": 3.1416, "does": "waits", "from": 2 },
     "bloom_b": { "name": "Mr Bloom", "seed": 7417, "at": [105.0, 146.0], "yaw": 3.1416, "does": "waits", "from": 4 },
     "pell_b": { "name": "Pell", "seed": 7312, "at": [102.5, 147.0], "yaw": 1.5708, "does": "waits", "from": 4 }
