@@ -49,6 +49,7 @@ impl Plugin for PolicePlugin {
             units::dispatch,
             units::plan,
             officers::act,
+            officers::probe_all,
             officers::cuff,
             officers::prisoners,
             extras::roadblock,

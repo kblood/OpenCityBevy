@@ -695,3 +695,60 @@ pub fn pose(police: Res<Police>, mut shown: Local<bool>, mut player: Query<&mut 
     }
     *shown = want.is_some();
 }
+
+/// TEMPORARY.
+#[allow(clippy::type_complexity)]
+pub fn probe_all(
+    clock: Res<Clock>,
+    police: Res<Police>,
+    mut next: Local<f64>,
+    units: Query<(Entity, &Body, &Unit)>,
+    cops: Query<(Entity, &Body, &Cop, &Walk, &Act, Option<&Seated>), Without<Dead>>,
+) {
+    use std::io::Write;
+    let (p, now) = (&*police, clock.seconds);
+    let Some(mark) = p.mark.as_ref().filter(|_| now >= *next && !p.fronts.is_empty()) else { return };
+    *next = now + 3.0;
+    let here = flat(mark.at);
+    let mut e = std::io::stderr();
+    let fronts: Vec<String> = p.fronts.iter().map(|(c, r)| format!("{:.0} r {r:.0}", *c - here)).collect();
+    let _ = writeln!(e, "PROBE {now:.1} FRONTS at {here:.0} {fronts:?} covers {}", p.fronts.iter().any(|(c, r)| c.distance(here) < *r));
+    for (_, b, u) in &units {
+        let _ = writeln!(
+            e,
+            "PROBE {now:.1} U{} {:?} at {:.0} far {:.0} out {} since {:.0} speed {:.1} hopeless {} parked {} left {:.0} goal {:.0} crew {}",
+            u.number,
+            u.duty,
+            flat(b.at) - here,
+            flat(b.at).distance(here),
+            u.out,
+            now - u.since,
+            u.speed,
+            u.go.hopeless(),
+            u.parked(),
+            u.go.left(),
+            u.goal - here,
+            u.crew.len()
+        );
+    }
+    for (_, b, c, w, act, seated) in &cops {
+        let unit = units.get(c.unit).ok();
+        let _ = writeln!(
+            e,
+            "PROBE {now:.1} C{} of {:?} {:?} out {:?} at {:.0} far {:.0} in {} walk {:.1}x{:.1} act {act:?} car {:?} post {} aside {} sees {}",
+            c.number,
+            unit.map(|u| u.2.number),
+            unit.map(|u| u.2.duty),
+            unit.map(|u| u.2.out),
+            flat(b.at) - here,
+            flat(b.at).distance(here),
+            seated.is_some(),
+            w.way,
+            w.speed,
+            unit.map(|u| (flat(u.1.at).distance(flat(b.at))).round()),
+            c.post.is_some(),
+            c.aside.is_some(),
+            c.eye.sees
+        );
+    }
+}
