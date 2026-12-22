@@ -76,6 +76,20 @@ fn grip(yaw: f32, from: Vec3, to: Vec3, fists: [f32; 2], bent: bool) -> Grip {
 fn at(place: Vec3) -> Transform {
     Transform::from_translation(place)
 }
+/// The fishing line in pieces, each a little less than a dot of the picture at its own distance from the eye. In one piece it would be
+/// a beam right before the camera, or nothing far out.
+fn thread(l: &mut Leisure, from: Vec3, to: Vec3, eye: Vec3) {
+    let pieces = (from.distance(to) / 2.0).ceil().clamp(1.0, 14.0);
+    let joint = |i: f32| from.lerp(to, i / pieces);
+    for i in 0..pieces as usize {
+        let (a, b) = (joint(i as f32), joint(i as f32 + 1.0));
+        let way = b - a;
+        let near = a + way * ((eye - a).dot(way) / way.length_squared().max(1e-6)).clamp(0.0, 1.0);
+        let thick = (near.distance(eye) * 0.003).clamp(0.001, 0.12);
+        let piece = stretch(a, b);
+        l.show(Prop::Line, piece.with_scale(Vec3::new(thick, thick, piece.scale.z)));
+    }
+}
 
 pub(super) fn play(
     mut l: ResMut<Leisure>,
@@ -298,16 +312,16 @@ fn fishing(l: &mut Leisure, s: &mut Session, now: &Now, show: &mut Playing, out:
         *faces += turn_to(*faces, toward) * (14.0 * now.dt).min(1.0);
         yaw = *faces;
     }
-    let to = from + Vec3::new(0.0, up.sin(), up.cos()) * 2.4;
+    // Aboard the camera is straight behind them: the rod points past the float on the right, or it would hide it.
+    let past = if aboard && game.is_out() { 0.28 } else { 0.0 };
+    let to = from + Quat::from_rotation_y(-past) * Vec3::new(0.0, up.sin(), up.cos()) * 2.4;
     show.hands = Some(grip(yaw, from, to, [-0.08, 0.14], false));
     let (hand, tip) = (before(place, yaw, from), before(place, yaw, to));
     let float = game.float_at(tip);
     l.show(Prop::Rod, stretch(hand, tip));
-    let size = fish::grown(tip.distance(float));
-    let line = stretch(tip, float);
-    l.show(Prop::Line, line.with_scale(Vec3::new(size, size, line.scale.z)));
+    thread(l, tip, float, now.view.eye);
     if !matches!(game.stage, Stage::Fight(_)) {
-        l.show(Prop::Float, at(float).with_scale(Vec3::splat(size)));
+        l.show(Prop::Float, at(float).with_scale(Vec3::splat(fish::grown(tip.distance(float)))));
     }
 
     match news {
