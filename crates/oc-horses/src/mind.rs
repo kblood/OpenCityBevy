@@ -267,6 +267,7 @@ pub fn hiding(world: &World, me: Vec3, forward: Vec2, seed: u64) -> Option<(Vec3
 }
 
 /// Follows corners with somebody in the saddle: trail riders, and whoever patrols on horseback one day.
+#[cfg_attr(feature = "game", derive(bevy::prelude::Component))]
 #[derive(Clone, Debug, Default)]
 pub struct Guide {
     pub way: Vec<Vec2>,

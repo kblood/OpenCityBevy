@@ -139,10 +139,10 @@ pub struct Horse {
     pub away: f32,
     pub doing: Doing,
     /// A jump is asked for, for so long.
-    wants_up: f32,
+    pub(crate) wants_up: f32,
     /// How long it is held at a stand, and since when it balked or shied.
-    held: f32,
-    calm: f32,
+    pub(crate) held: f32,
+    pub(crate) calm: f32,
 }
 
 fn toward(from: f32, to: f32, by: f32) -> f32 {

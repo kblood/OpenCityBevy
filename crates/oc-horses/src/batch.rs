@@ -5,7 +5,7 @@ use crate::{
     breed::{Build, Coat},
     flat, left, lift,
     model::{Model, Part},
-    places::Brick,
+    places::{Brick, FENCE_HALF, FENCES},
     pose::{Head, bit, joints},
     ride::Horse,
 };
@@ -181,6 +181,39 @@ impl Shapes {
             let half = h.half() * Vec2::new(1.25, 1.0) * (1.0 + h.lies * 0.5);
             let ground = if h.aloft { h.at.y - (h.at.y * 0.9).clamp(0.0, 1.2) } else { h.at.y };
             out.blob(Vec3::new(h.at.x, ground + 0.03, h.at.z), ahead(h.yaw), half);
+        }
+    }
+}
+
+/// All that stands on the grounds, in pieces so that what is out of the picture is left out, each with its least and greatest corner.
+pub fn built() -> Vec<(Batch, Vec3, Vec3)> {
+    const PIECE: f32 = 130.0;
+    let mut pieces: std::collections::BTreeMap<(i32, i32), Batch> = std::collections::BTreeMap::new();
+    for b in crate::places::bricks().iter().filter(|b| b.seen) {
+        let key = ((b.at.x / PIECE).floor() as i32, (b.at.z / PIECE).floor() as i32);
+        pieces.entry(key).or_default().brick(b);
+    }
+    let bounds = |b: Batch| {
+        let all = || b.positions.iter().map(|p| Vec3::from_array(*p));
+        let (low, high) = (all().fold(Vec3::MAX, Vec3::min), all().fold(Vec3::MIN, Vec3::max));
+        (b, low, high)
+    };
+    pieces.into_values().map(bounds).collect()
+}
+
+/// The two poles of a fence: on their cups, or on the ground.
+pub fn poles(i: usize, stands: bool, out: &mut Batch) {
+    const PAINT: [u32; 4] = [0xc2453a, 0x3a68a8, 0xd9a52f, 0x3f8a55];
+    let f = &FENCES[i];
+    let (way, side) = (ahead(f.yaw), left(ahead(f.yaw)));
+    let at = if stands { [(0.0, f.high - 0.07), (0.0, f.high * 0.5)] } else { [(0.75, 0.07), (0.35, 0.07)] };
+    for (k, (on, y)) in at.into_iter().enumerate() {
+        // On the ground they lie a little askew.
+        let askew = if stands { 0.0 } else { 0.25 - 0.4 * k as f32 };
+        let point = |t: f32| lift(f.at + side * (t * FENCE_HALF) + way * (on + askew * t), y);
+        for s in 0..6 {
+            let colour = if s % 2 == 0 { PAINT[i % 4] } else { 0xe8e4d8 };
+            out.stick(point(-1.0 + s as f32 / 3.0), point(-1.0 + (s + 1) as f32 / 3.0), 0.06, [colour; 3]);
         }
     }
 }
