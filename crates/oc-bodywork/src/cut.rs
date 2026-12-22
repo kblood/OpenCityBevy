@@ -2,8 +2,8 @@
 //!
 //! The meshes are closed shells without a single moving part. A [`Plan`] says, from the numbers of a model and the height of its
 //! roof line, where its panels are: each is what lies inside a few planes. [`cut`] then splits every triangle at those planes, so a
-//! dented mesh is cut in the same places as a new one, and the skin stays where it was. Behind each opening comes a dark lining, or
-//! one would look through the car; the inside of each panel is dark too.
+//! dented mesh is cut in the same places as a new one, and the skin stays where it was. Behind each opening comes a lining, or one
+//! would look through the car. Each panel has an inner side; that of a door shows its window with the frame, as the outside does.
 
 use crate::{BONNET, BOOT, BOOT_RIGHT, SLOTS};
 use glam::{Quat, Vec3};
@@ -58,6 +58,8 @@ pub struct Panel {
     pub middle: Vec3,
     /// Mirrors go with a front door: the side, from the handle to a bit ahead of the hinge, and the height they begin at.
     mirror: Option<(f32, [f32; 2], f32)>,
+    /// The lower edge of a door's window.
+    sill: Option<f32>,
 }
 
 impl Panel {
@@ -78,16 +80,32 @@ pub struct Plan {
 #[derive(Clone, Debug, Default)]
 pub struct Cut {
     pub body: Vec<Triangle>,
-    /// Dark: behind the openings.
-    pub lining: Vec<[Vec3; 3]>,
+    /// Behind the openings.
+    pub lining: Vec<Lined>,
     pub panels: [Option<Part>; SLOTS],
 }
 #[derive(Clone, Debug, Default)]
 pub struct Part {
     pub outside: Vec<Triangle>,
-    /// Dark: the inner side and the edge.
-    pub inside: Vec<[Vec3; 3]>,
+    /// The inner side and the edge.
+    pub inside: Vec<Lined>,
+    /// The window of a door with its frame, seen from inside. It wears the skin of the car.
+    pub window: Vec<Triangle>,
 }
+
+/// What an inner side is made of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stuff {
+    /// Under bonnets and in boots.
+    Bare,
+    /// The card on a door.
+    Card,
+    /// What one sees through an open door: seats, and over them the dim windows of the other side.
+    Seats,
+    Dim,
+}
+/// A triangle without a skin.
+pub type Lined = ([Vec3; 3], Stuff);
 
 fn place(v: &Vertex) -> Vec3 {
     Vec3::new(v[0], v[1], v[2])
@@ -170,6 +188,7 @@ impl Plan {
                 open: -1.15 * side,
                 middle: Vec3::new(door.hinge.x, shell.belt * 0.7, (hinge + handle) / 2.0),
                 mirror: (door.seat < 2).then_some((side, [handle, hinge + 0.35], shell.belt - 0.3)),
+                sill: Some(shell.belt),
             });
         }
         let first = shell.doors.iter().map(|d| d.hinge.z).fold(f32::MIN, f32::max);
@@ -206,6 +225,7 @@ impl Plan {
                 open: -1.5,
                 middle: Vec3::new(0.0, (bed + gate) / 2.0, back),
                 mirror: None,
+                sill: None,
             });
         } else if deck - back >= 0.42 && high(back + 0.1) <= 1.35 {
             // A lid on a flat rear end, hinged at the window.
@@ -222,6 +242,7 @@ impl Plan {
                 open: 1.15,
                 middle: Vec3::new(0.0, low, (near + deck) / 2.0),
                 mirror: None,
+                sill: None,
             });
         } else if roof < TALL {
             // A tailgate with the window in it, hinged at the roof.
@@ -241,6 +262,7 @@ impl Plan {
                 open: 1.25,
                 middle: Vec3::new(0.0, (low + up) / 2.0, (back + edge) / 2.0),
                 mirror: None,
+                sill: None,
             });
         } else {
             // Two doors, right across the back. A bare deck has none.
@@ -262,6 +284,7 @@ impl Plan {
                     open: 2.0 * side,
                     middle: Vec3::new(side * 0.2 * wide, (low + up) / 2.0, face),
                     mirror: None,
+                    sill: None,
                 });
             }
         }
@@ -303,6 +326,7 @@ fn bonnet(shell: &Shell, door: f32, high: impl Fn(f32) -> f32) -> Option<Panel> 
         open: -0.95,
         middle: Vec3::new(0.0, (up + low) / 2.0, (base + nose) / 2.0),
         mirror: None,
+        sill: None,
     })
 }
 
@@ -353,24 +377,46 @@ fn rim(triangles: &[Triangle]) -> Vec<(Vec3, Vec3)> {
     all.into_iter().map(|(_, a, b)| (a, b)).collect()
 }
 
+/// Splits triangles at a height: what is above it, and the rest. Without one there is nothing above.
+fn parted(panel: &[Triangle], sill: Option<f32>) -> (Vec<Triangle>, Vec<Triangle>) {
+    let Some(sill) = sill else { return (Vec::new(), panel.to_vec()) };
+    let (mut above, mut below) = (Vec::new(), Vec::new());
+    for t in panel {
+        let (up, low) = split(t, Vec3::Y, sill);
+        fan(&up, &mut above);
+        fan(&low, &mut below);
+    }
+    (above, below)
+}
+
 /// What lies behind an opening, seen from outside.
-fn lining(panel: &[Triangle], inward: Vec3, out: &mut Vec<[Vec3; 3]>) {
-    out.extend(panel.iter().map(|t| [0, 1, 2].map(|i| place(&t[i]) + inward)));
+fn lining(panel: &[Triangle], inward: Vec3, sill: Option<f32>, out: &mut Vec<Lined>) {
+    let wall = |t: &Triangle| [0, 1, 2].map(|i| place(&t[i]) + inward);
+    let low = if sill.is_some() { Stuff::Seats } else { Stuff::Bare };
+    let (above, below) = parted(panel, sill);
+    out.extend(above.iter().map(|t| (wall(t), Stuff::Dim)));
+    out.extend(below.iter().map(|t| (wall(t), low)));
     for (a, b) in rim(panel) {
-        out.push([a, b, b + inward]);
-        out.push([a, b + inward, a + inward]);
+        out.push(([a, b, b + inward], low));
+        out.push(([a, b + inward, a + inward], low));
     }
 }
 
-/// The inner side of a panel and its edge.
-fn back(panel: &[Triangle], inward: Vec3) -> Vec<[Vec3; 3]> {
+/// The inner side of a panel with its edge, and the window in it.
+fn back(panel: &[Triangle], inward: Vec3, sill: Option<f32>) -> (Vec<Lined>, Vec<Triangle>) {
     let deep = inward.normalize_or_zero() * THICK;
-    let mut out: Vec<_> = panel.iter().map(|t| [2, 1, 0].map(|i| place(&t[i]) + deep)).collect();
+    let stuff = if sill.is_some() { Stuff::Card } else { Stuff::Bare };
+    let (above, below) = parted(panel, sill);
+    let mut inside: Vec<Lined> = below.iter().map(|t| ([2, 1, 0].map(|i| place(&t[i]) + deep), stuff)).collect();
     for (a, b) in rim(panel) {
-        out.push([b, a, a + deep]);
-        out.push([b, a + deep, b + deep]);
+        inside.push(([b, a, a + deep], stuff));
+        inside.push(([b, a + deep, b + deep], stuff));
     }
-    out
+    let turned = |v: &Vertex| {
+        let p = place(v) + deep;
+        [p.x, p.y, p.z, -v[3], -v[4], -v[5], v[6], v[7]]
+    };
+    (inside, above.iter().map(|t| [2, 1, 0].map(|i| turned(&t[i]))).collect())
 }
 
 /// Cuts the panels of `slots` out of a mesh, which may be dented.
@@ -380,10 +426,12 @@ pub fn cut(vertices: &[Vertex], plan: &Plan, slots: [bool; SLOTS]) -> Cut {
         let Some(panel) = panel.as_ref().filter(|_| slots[slot]) else { continue };
         let outward = -panel.inward.normalize_or_zero();
         let mut part: Vec<Triangle> = Vec::new();
+        // They are round about whole and need no inner side.
+        let mut mirrors: Vec<Triangle> = Vec::new();
         let mut rest: Vec<Triangle> = Vec::with_capacity(done.body.len() + 32);
         for t in &done.body {
             if panel.mirror.is_some_and(|m| is_mirror(t, m, plan.width)) {
-                part.push(*t);
+                mirrors.push(*t);
                 continue;
             }
             let [a, b, c] = [0, 1, 2].map(|i| place(&t[i]));
@@ -411,9 +459,10 @@ pub fn cut(vertices: &[Vertex], plan: &Plan, slots: [bool; SLOTS]) -> Cut {
             }
         }
         done.body = rest;
-        lining(&part, panel.inward, &mut done.lining);
-        let inside = back(&part, panel.inward);
-        done.panels[slot] = Some(Part { outside: part, inside });
+        lining(&part, panel.inward, panel.sill, &mut done.lining);
+        let (inside, window) = back(&part, panel.inward, panel.sill);
+        part.append(&mut mirrors);
+        done.panels[slot] = Some(Part { outside: part, inside, window });
     }
     done
 }
@@ -553,6 +602,39 @@ pub(crate) mod tests {
         let door = &all.panels[0].as_ref().unwrap().outside;
         let z = |f: fn(f32, f32) -> f32, start: f32| door.iter().flatten().map(|v| v[2]).fold(start, f);
         assert!((z(f32::max, -9.0) - 0.83).abs() < 1e-3 && (z(f32::min, 9.0) + 0.28).abs() < 1e-3);
-        assert!(all.lining.iter().flatten().all(|p| p.is_finite() && p.x.abs() < 0.91));
+        assert!(all.lining.iter().flat_map(|l| l.0).all(|p| p.is_finite() && p.x.abs() < 0.91));
+    }
+
+    #[test]
+    fn a_door_shows_its_window_from_inside_and_the_card_below_it() {
+        let (mesh, doors) = saloon();
+        let plan = Plan::of(&shell(&mesh, &doors));
+        let all = cut(&mesh, &plan, [true; SLOTS]);
+        for slot in [0, 1] {
+            let (part, side) = (all.panels[slot].as_ref().unwrap(), 1.0 - 2.0 * slot as f32);
+            // Belt at 0.95 m; the door ends 13 cm under the roof, at 1.27 m.
+            assert!(part.window.iter().flatten().all(|v| (0.949..1.28).contains(&v[1])), "slot {slot}");
+            assert!((0.2..0.4).contains(&area(&part.window)), "slot {slot}: {} m²", area(&part.window));
+            for t in &part.window {
+                let [a, b, c] = [0, 1, 2].map(|i| place(&t[i]));
+                assert!((b - a).cross(c - a).x * side <= 0.0 && t[0][3] * side < -0.9, "it looks into the car");
+                // The skin stays where it was: `saloon` lays it by place.
+                assert!(t.iter().all(|v| (v[0].abs() - 0.85).abs() < 1e-4 && (v[6] - v[2] * 0.1).abs() < 1e-4));
+            }
+            // Nothing is there twice and nothing is missing.
+            let flat = |stuff: Stuff, faces: &[Lined]| -> f32 {
+                let flank = faces.iter().filter(|(t, s)| *s == stuff && t.iter().all(|p| p.x == t[0].x && p.x * side > 0.0));
+                flank.map(|(t, _)| (t[1] - t[0]).cross(t[2] - t[0]).length() / 2.0).sum()
+            };
+            let (window, whole) = (area(&part.window), area(&part.outside));
+            assert!((flat(Stuff::Card, &part.inside) + window - whole).abs() < 1e-2, "slot {slot}");
+            assert!((flat(Stuff::Dim, &all.lining) - window).abs() < 1e-2, "slot {slot}");
+            assert!((flat(Stuff::Seats, &all.lining) + window - whole).abs() < 1e-2, "slot {slot}");
+            assert!(part.inside.iter().all(|l| l.1 == Stuff::Card));
+        }
+        for slot in [BONNET, BOOT] {
+            let part = all.panels[slot].as_ref().unwrap();
+            assert!(part.window.is_empty() && part.inside.iter().all(|l| l.1 == Stuff::Bare), "slot {slot}");
+        }
     }
 }
