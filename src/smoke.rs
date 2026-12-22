@@ -23,6 +23,7 @@ use bevy::{
 use oc_hud::settings::Settings;
 use oc_sky::wants::SkyOrder;
 use oc_traffic::wants::{Approach, Lamp, Signals};
+use oc_vehicles::bike::Bike;
 use serde_json::{Value, json};
 use std::{
     collections::VecDeque,
@@ -507,7 +508,7 @@ fn hands(
     mut sky: MessageWriter<SkyOrder>,
     mut settings: ResMut<Settings>,
     signals: Res<Signals>,
-    seats: Query<(&oc_contract::Vehicle, &oc_contract::Motion)>,
+    seats: Query<(&oc_contract::Vehicle, &oc_contract::Motion, Option<&Bike>)>,
 ) {
     let smoke = &mut *smoke;
     if smoke.finished {
@@ -595,7 +596,7 @@ fn hands(
     let steer = |out: &mut Hands, to: Vec2| {
         let Some(i) = game.driving else { return };
         let v = &game.vehicles[i];
-        let way = wheel(&v.car, v.bike.as_ref().map(|b| b.lean), to);
+        let way = wheel(&v.car, seats.get(v.entity).ok().and_then(|(.., bike)| bike).map(|b| b.lean), to);
         if way != 0.0 {
             out.keys.push(if way > 0.0 { KeyCode::KeyD } else { KeyCode::KeyA });
         }
@@ -688,7 +689,7 @@ fn hands(
                 yaw: v.car.yaw,
                 half: game.models[v.model].half(),
                 velocity: v.car.velocity,
-                manned: seats.get(v.entity).is_ok_and(|(v, motion)| v.seats[0].is_some() || *motion == oc_contract::Motion::Guided),
+                manned: seats.get(v.entity).is_ok_and(|(v, motion, _)| v.seats[0].is_some() || *motion == oc_contract::Motion::Guided),
             };
             if first {
                 (smoke.round, smoke.waited) = (Round::default(), 0.0);
@@ -1082,7 +1083,7 @@ mod tests {
         let world = crate::collide::World::default();
         let parked = |x: f32, z: f32| Car::new(Vec3::new(x, 0.0, z), std::f32::consts::FRAC_PI_2);
         let mut me = parked(250.0, 256.9);
-        let mut bike = oc_vehicles::bike::Bike::new(me.position, me.yaw);
+        let mut bike = Bike::new(me.position, me.yaw);
         let row = [(253.0, 257.4, &model), (257.5, 256.9, &car), (264.0, 256.9, &car), (271.0, 256.9, &car), (290.0, 256.9, &car)];
         let row = row.map(|(x, z, m)| (parked(x, z), m));
         let stand = |n: u32, c: &Car, m: &Model| Stand {
