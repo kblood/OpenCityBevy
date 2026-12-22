@@ -1,0 +1,50 @@
+# The Hangline: its beams and stations from the street, up the stairs, a ride and the skip, the line at night, and a death on the way.
+#   node scripts/smoke.mjs --play scripts/play/transit-tram.txt --out test-results/transit-tram
+wait 2
+tap backspace 3
+hour 15
+weather clear
+cash 200
+# From the pavement: the beams over the street, and a car on them when one comes.
+place -60 13 90
+face -20 7 0 2
+shot 1-beams-over-the-street
+place 48 13 270
+face 30 7 0 2
+shot 2-station-from-the-street
+place 15.9 0 90
+wait 1
+shot 3-stairs
+hold w 6
+reads 5 Hangline
+state
+shot 4-platform
+tap e
+reads 60 Ride the Hangline
+shot 5-car-stands
+tap e
+wait 16
+shot 6-riding
+tap e
+reads 5 get off
+tap e
+wait 1
+state
+shot 7-next-station
+hour 22
+wait 1
+shot 8-line-at-night
+face 235 6 -30 1
+shot 9-station-and-street-at-night
+# Dies on the next ride, and wakes up in the hospital and not in the car.
+tap e
+reads 60 Ride the Hangline
+tap e
+wait 14
+die
+until dead 5
+until alive 40
+wait 2
+state
+shot 10-hospital
+wait 1
