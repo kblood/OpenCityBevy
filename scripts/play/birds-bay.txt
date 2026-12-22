@@ -7,7 +7,7 @@ weather clear
 guard
 hour 11
 cash 100
-place 640 61 180
+place 640 55 180
 wait 3
 state
 bird cormorant 14

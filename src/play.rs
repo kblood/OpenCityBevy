@@ -1275,7 +1275,8 @@ fn act(
         }
         "boot" => {
             let far = |c: &Wagon| c.at.distance(w.me.at);
-            let own = w.cars.iter().filter(|c| c.vehicle.keeper == Keeper::Player).min_by(|a, b| far(a).total_cmp(&far(b)));
+            // Not a boat or anything else of the player's at the other end of the city.
+            let own = w.cars.iter().filter(|c| c.ours && far(c) < 60.0).min_by(|a, b| far(a).total_cmp(&far(b)));
             place = own.map(|c| (flat(c.at) - Vec2::new(c.yaw.sin(), c.yaw.cos()) * (c.half.z + 0.5), c.yaw));
             done = Some(place.is_some());
         }
@@ -1566,7 +1567,9 @@ fn act(
             let menu = !w.menu.owner.is_empty()
                 && (on(&w.menu.title) || on(&w.menu.note) || w.menu.rows.iter().any(|r| on(&format!("{} {}", r.text, r.right))));
             let heard = play.heard.iter().rev().take_while(|h| h.0 > w.clock.seconds - 8.0).any(|h| h.1.contains(&text));
-            done = if menu || heard || on(&w.prompt.text) { Some(true) } else { (t > number(1, 5.0)).then_some(false) };
+            // The game writes `{interact}` where the picture shows the player's key.
+            let prompt = w.prompt.text.replace("{interact}", "E");
+            done = if menu || heard || on(&prompt) { Some(true) } else { (t > number(1, 5.0)).then_some(false) };
             if done == Some(false) {
                 play.status(&w, look.wallet.cash);
             }
@@ -2052,7 +2055,7 @@ mod tests {
     #[test]
     fn no_system_of_the_runner_asks_for_the_same_thing_twice() {
         // Bevy stops the game at its start when one does, and nothing else in the tests starts the runner.
-        let mut world = World::new();
+        let mut world = bevy::ecs::world::World::new();
         IntoSystem::into_system(act).initialize(&mut world);
         IntoSystem::into_system(listen).initialize(&mut world);
         IntoSystem::into_system(look_aside).initialize(&mut world);
