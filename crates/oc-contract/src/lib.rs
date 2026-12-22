@@ -272,7 +272,10 @@ impl Prompt {
         self.best[kind] = Some((rank, text));
         let both = self.top < 2 && self.best[0].is_some() && self.best[1].is_some();
         let shown = if both { 0 } else { self.top };
-        if let Some((rank, text)) = &self.best[shown] {
+        // What somebody has added behind the line since stays there.
+        if let Some((rank, text)) = &self.best[shown]
+            && (self.rank != *rank || !self.text.starts_with(text.as_str()))
+        {
             self.rank = *rank;
             self.text.clone_from(text);
         }
@@ -991,6 +994,12 @@ mod tests {
         // Whoever needs both keys stands alone.
         let along = "F  STEAL · E  RIDE ALONG";
         assert_eq!(shown(&[car, (21, along), talk]), is(21, along, along));
+        // The wardrobe adds its key to the line of the boot, before or after the car's own door offers.
+        let mut p = Prompt::default();
+        p.offer(22, "E  OPEN THE BOOT");
+        p.text.push_str(" · R  CLOTHES");
+        p.offer(20, "F  GET IN THE HALDEN SUV");
+        assert_eq!(p.line(), "E  OPEN THE BOOT · R  CLOTHES · F  GET IN");
     }
 
     #[test]
