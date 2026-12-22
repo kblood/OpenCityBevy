@@ -38,7 +38,8 @@ impl Area {
     }
 }
 
-/// Up to nine rows of five dots; each row is one digit in base 32. Rows seven and eight hang below the line.
+/// Up to nine rows of five dots; each row is one digit in base 32. Rows seven and eight hang below the line, or
+/// stand above it for the capitals in `raised`.
 pub fn letter(c: char) -> &'static str {
     match c {
         ' ' | '\u{a0}' => "",
@@ -96,17 +97,18 @@ pub fn letter(c: char) -> &'static str {
         'z' => "00V248V",
         'Æ' => "FKKVKKN",
         'Ø' => "1EJLPEG",
-        'Å' => "4A4EHVH",
+        'Å' => "4AEHHVHHH",
         'æ' => "00Q5FKF",
         'ø' => "00FJLPU",
         'å' => "4A4FHHF",
-        'Á' => "24EHVHH",
-        'É' => "24VGUGV",
-        'Í' => "24E444E",
-        'Ó' | 'ó' => "24EHHHE",
-        'Ú' => "24HHHHE",
-        'Ü' => "A0HHHHE",
-        'Ñ' => "DIHPLJH",
+        'Á' => "24EHHVHHH",
+        'É' => "24VGGUGGV",
+        'Í' => "24E44444E",
+        'Ó' => "24EHHHHHE",
+        'ó' => "24EHHHE",
+        'Ú' => "24HHHHHHE",
+        'Ü' => "A0HHHHHHE",
+        'Ñ' => "DIHPPLJJH",
         'á' => "24E1FHF",
         'é' => "24EHVGE",
         'í' => "24C444E",
@@ -162,6 +164,11 @@ pub fn letter(c: char) -> &'static str {
         // Something we have no letter for: an empty box, easy to spot.
         _ => "VHHHHHV",
     }
+}
+
+/// Capitals whose mark stands two dots above the line, so that they are as tall as the others.
+fn raised(c: char) -> i32 {
+    if "ÅÁÉÍÓÚÜÑ".contains(c) { 2 } else { 0 }
 }
 
 /// The rows' bits, the first used column and the width. Figures all have the same width, so counters do not shiver.
@@ -236,11 +243,13 @@ pub struct Canvas {
     pub dots: Vec<u8>,
     /// Rows changed since the owner last looked, from and up to.
     pub dirty: Option<(usize, usize)>,
+    /// Nothing is drawn outside this area.
+    pub within: Option<Area>,
 }
 
 impl Canvas {
     pub fn new(width: usize, height: usize) -> Canvas {
-        Canvas { width, height, dots: vec![0; width * height * 4], dirty: Some((0, height)) }
+        Canvas { width, height, dots: vec![0; width * height * 4], dirty: Some((0, height)), within: None }
     }
 
     pub fn whole(&self) -> Area {
@@ -249,8 +258,9 @@ impl Canvas {
 
     /// The part of `a` on the picture, as column and row ranges; its rows are marked as changed.
     fn clip(&mut self, a: Area) -> Option<(usize, usize, usize, usize)> {
-        let (x0, y0) = (a.x.clamp(0, self.width as i32), a.y.clamp(0, self.height as i32));
-        let (x1, y1) = ((a.x + a.w).min(self.width as i32), (a.y + a.h).min(self.height as i32));
+        let room = self.within.unwrap_or(self.whole());
+        let (x0, y0) = (a.x.max(room.x).max(0), a.y.max(room.y).max(0));
+        let (x1, y1) = ((a.x + a.w).min(room.x + room.w).min(self.width as i32), (a.y + a.h).min(room.y + room.h).min(self.height as i32));
         if x0 >= x1 || y0 >= y1 {
             return None;
         }
@@ -315,9 +325,10 @@ impl Canvas {
         let mut pen = x;
         for c in text.chars() {
             let (rows, left, wide) = shape(c);
+            let top = y - raised(c) * scale;
             for (row, bits) in rows.iter().enumerate().filter(|(_, b)| **b != 0) {
                 for column in (0..5u32).filter(|k| bits >> (4 - k) & 1 == 1) {
-                    let at = (pen + (column as i32 - left as i32) * scale, y + row as i32 * scale);
+                    let at = (pen + (column as i32 - left as i32) * scale, top + row as i32 * scale);
                     self.rect(Area::new(at.0 - grow, at.1 - grow, scale + 2 * grow, scale + 2 * grow), ink);
                 }
             }

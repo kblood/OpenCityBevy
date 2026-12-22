@@ -42,7 +42,7 @@ impl Places {
         // As wide as fits evenly round the middle of the picture.
         let half = (w / 2 - x0).min(x1 - w / 2);
         let lines = Area::new(w / 2 - half, h - m - (tall * LINE + 3), 2 * half, tall * LINE + 3);
-        let prompt = Area::new(lines.x, lines.y - 15, lines.w, 13);
+        let prompt = Area::new(lines.x, lines.y - 16, lines.w, 14);
         let bar = Area::new(lines.x, prompt.y - 14, lines.w, 12);
         let reach = h * 22 / 180;
         let aim = Area::new(w / 2 - reach, h / 2 - reach, 2 * reach, 2 * reach);
@@ -627,7 +627,7 @@ fn draw_prompt(c: &mut Canvas, a: Area, text: &str) {
     let w = width(&text) + 8;
     let x = a.x + (a.w - w) / 2;
     c.rect(Area::new(x, a.y, w, a.h), PANEL);
-    c.text(x + 4, a.y + 3, &text, 1, WHITE);
+    c.text(x + 4, a.y + 4, &text, 1, WHITE);
 }
 
 fn draw_line(c: &mut Canvas, a: Area, l: &LineShown) {
@@ -679,10 +679,13 @@ pub fn draw(c: &mut Canvas, city: &CityMap, now: &Shown, last: Option<&Shown>) -
     macro_rules! part {
         ($field:ident, $area:expr, |$value:ident| $draw:expr) => {
             if last.is_none_or(|l| l.$field != now.$field) {
+                // What a part draws outside its own place would stay there when the part goes.
+                c.within = Some($area);
                 c.wipe($area);
                 drawn += 1;
                 let $value = &now.$field;
                 $draw;
+                c.within = None;
             }
         };
     }

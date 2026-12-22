@@ -6,7 +6,7 @@ use crate::{
     flat,
     sight::{Eye, Hint, Sighting, hears},
     wanted::OFFICER_CALL,
-    wants::{ClearStars, Report, ReportStopped, SetStars},
+    wants::{self, ClearStars, Report, ReportStopped, SetStars},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_city::collide::World as Solids;
