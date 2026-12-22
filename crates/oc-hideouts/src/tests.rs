@@ -510,7 +510,7 @@ fn guards_come_out_into_the_street_after_somebody() {
 
 #[test]
 fn people_from_a_car_that_got_stuck_find_the_way_on_foot() {
-    // On every leg of every way, and with their car between them and where they want to go.
+    // On every leg of every way.
     for l in LAYOUTS.iter().filter(|l| !l.drive.is_empty()) {
         for w in l.drive.windows(2) {
             let mut play = Play::new(l.id, 0);
