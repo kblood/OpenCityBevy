@@ -119,3 +119,55 @@ hour 23
 wait 1
 shot 23-at-night
 state
+
+# ---- the boot of the same parked car again, after going away and coming back: nothing in it
+hour 13
+place 400 -300 0
+wait 4
+place 88.97 93 0
+wait 3
+beside back
+wait 0.6
+tap e
+wait 0.8
+state
+shot 24-boot-again-empty
+
+# ---- a police car on its side, and nobody wanted: its crew stays with it, sets it upright and drives on
+near police_saloon 14
+wait 1
+tip 9
+wait 8
+state
+shot 25-police-car-over
+wait 25
+state
+shot 26-police-car-up-again
+
+# ---- the same with stars: the crew comes on foot, nobody pushes, another car comes
+near police_saloon 14
+wait 1
+tip 9
+wait 5
+stars 2
+wait 6
+state
+shot 27-police-on-foot
+stars 0
+wait 3
+
+# ---- off the roof of a car that is hit: it hurts a little, and no floor stays in the air
+place 88.97 93 0
+wait 3
+beside front
+wait 0.5
+hold w 0.4
+tap space
+wait 0.9
+hold w 0.9
+tip 9
+wait 3
+state
+shot 28-off-the-roof
+hold w 2
+state

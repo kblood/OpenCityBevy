@@ -143,6 +143,8 @@ pub struct Sim {
     pub strikes: Vec<Strike>,
     /// Falls that hurt: who, and the speed.
     pub falls: Vec<(Entity, f32)>,
+    /// Who was thrown off the top of a car, and how fast that was.
+    pub thrown: Vec<(Entity, f32)>,
     /// Time of past frames that did not fill a tick.
     owed: f32,
     tick: u32,
@@ -175,7 +177,7 @@ impl Top {
 }
 /// Cars whose tops are looked at, and how far from the player.
 const TOPS: usize = 6;
-const TOPS_NEAR: f32 = 6.0;
+const TOPS_NEAR: f32 = 7.0;
 /// Whoever stands on a car that is faster than this falls off, m/s.
 const HOLDS_ON: f32 = 7.0;
 
@@ -195,6 +197,7 @@ impl Sim {
         self.hits.clear();
         self.strikes.clear();
         self.falls.clear();
+        self.thrown.clear();
     }
 
     /// Seconds between the last tick and this frame, for drawing moving things where they are by now.
@@ -528,7 +531,10 @@ impl Sim {
                 let top = model.roof.at(local.y);
                 if above > top - STEP_UP {
                     if distance == 0.0 && above < top + 0.1 && f.walker.grounded && f.motion != Motion::Guided {
-                        f.rides_on(&a.car, solids);
+                        let speed = a.car.velocity_at(p).length();
+                        if f.rides_on(&a.car, solids) {
+                            self.thrown.push((f.entity, speed));
+                        }
                     }
                     continue;
                 }
@@ -591,17 +597,20 @@ impl Sim {
 }
 
 impl Foot {
-    /// On top of a car: it takes the person along, until it is too fast.
-    fn rides_on(&mut self, car: &Car, solids: &World) {
+    /// On top of a car: it takes the person along, until it is too fast. True when it threw them off.
+    fn rides_on(&mut self, car: &Car, solids: &World) -> bool {
         self.knocked.on_car = true;
         let metal = car.velocity_at(flat(self.walker.position));
         if metal.length_squared() > HOLDS_ON * HOLDS_ON {
             self.walker.throw(metal * 0.5, 2.0);
             self.knocked = Knocked { down: self.knocked.down.max(1.2), limp: true, safe: 0.8, since: 0.0, on_car: false, ..self.knocked };
             self.moved = true;
-        } else if metal != Vec2::ZERO {
+            return true;
+        }
+        if metal != Vec2::ZERO {
             self.place(flat(self.walker.position) + metal * TICK, solids);
         }
+        false
     }
 
     /// Moves the body sideways, but never into the city.
@@ -781,9 +790,35 @@ mod tests {
         sim.autos[0].car.velocity = Vec2::Y * 14.0;
         run(&mut sim, 2);
         assert!(sim.feet[0].knocked.limp && !sim.feet[0].knocked.on_car);
+        assert!(sim.thrown.len() == 1 && sim.thrown[0].1 > 10.0, "it hurts once: {:?}", sim.thrown);
         sim.autos[0].car.velocity = Vec2::Y * 14.0;
         run(&mut sim, 150);
         assert!(sim.feet[0].walker.grounded && sim.feet[0].walker.position.y == 0.0, "{}", sim.feet[0].walker.position);
+    }
+
+    #[test]
+    fn nobody_climbs_by_a_windscreen_through_a_ceiling() {
+        let m = models();
+        // Over the cabin only; there is room to stand on the bonnet, but not on the roof.
+        let under = m[0].size[1] + HEIGHT - 0.3;
+        let awning = Obb::new(Vec3::new(0.0, under + 0.1, -0.5), Vec3::new(6.0, 0.2, 3.6), 0.0, 0.0, Kind::Solid);
+        for (world, up) in [(World::default(), true), (World::from_boxes(vec![awning]), false)] {
+            let mut sim = Sim::default();
+            sim.autos.push(auto(1, 0.0, 0.0, 0.0, Motion::Still));
+            sim.feet.push(foot(2, 0.0, m[0].z[1] - 0.4, Vec2::NEG_Y * 1.9));
+            sim.feet[0].player = true;
+            sim.feet[0].walker.position.y = m[0].roof.at(m[0].size[2] / 2.0 - 0.4);
+            let mut top = 0.0f32;
+            for _ in 0..180 {
+                let focus = flat(sim.feet[0].walker.position);
+                sim.step(&m, &world, focus, DT);
+                let at = sim.feet[0].walker.position;
+                top = top.max(at.y);
+                let beneath = at.z < 1.3 && at.z > -2.3 && !up;
+                assert!(!beneath || at.y + HEIGHT < under + 0.02, "the head is in it: {at}");
+            }
+            assert_eq!(top > m[0].size[1] * 0.85, up, "{top}");
+        }
     }
 
     /// The owner's rule: automatic runs draw 30 frames a second, and nothing in the game may notice.

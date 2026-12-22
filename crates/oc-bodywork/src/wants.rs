@@ -5,8 +5,8 @@ use crate::{SLOTS, cut::Plan, swing::Swings, tip::Lie};
 use bevy::prelude::*;
 use std::{collections::HashMap, sync::Arc};
 
-/// What E does behind a car and beside one that lies. It runs in `Phase::Think` before everybody who also listens to that key
-/// and gives way to a higher prompt.
+/// What E does behind a car and beside one that lies. It runs before `Phase::Think`, where others listen to that key, and takes
+/// the press away from them. It gives way to a higher prompt.
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct AtCar;
 
@@ -52,6 +52,10 @@ pub struct Boxes {
     pub carried: Option<(String, i64)>,
     pub stowed: Vec<(Entity, String, i64)>,
 }
+
+/// Places where E does something else, and how far round them: nobody opens a boot there. Core writes them once.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct KeptClear(pub Vec<(Vec2, f32)>);
 
 // ---- answered here ------------------------------------------------------------------------------------------------------
 

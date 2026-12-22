@@ -26,6 +26,7 @@ use oc_bodywork::{
 use oc_contract::*;
 use oc_economy::plugin::{Garaged, Mine};
 use oc_hideouts::wants as hideouts;
+use oc_police::wants::Overturned;
 use oc_vehicles::{damage::Damage, facts};
 use std::{borrow::Cow, sync::Arc};
 
@@ -44,17 +45,29 @@ const LIES: f64 = 40.0;
 const LOST: f32 = 90.0;
 /// A spoiler or a plate goes with a panel that is as near to its foot as this.
 const HOLDS: f32 = 0.06;
+/// More dents alone cut a body anew only so many seconds after the last time, and so many whole cars are kept cut.
+const RECUT: f64 = 0.25;
+const KNOWN: usize = 64;
 
 pub struct BodyworkJoin;
 impl Plugin for BodyworkJoin {
     fn build(&self, app: &mut App) {
-        app.configure_sets(Update, AtCar.before(hideouts::Hands));
+        app.init_resource::<Laid>().insert_resource(kept_clear());
+        app.configure_sets(Update, AtCar.after(Between::Begin).before(hideouts::Hands).run_if(core::playing));
         app.add_systems(Update, (shapes.run_if(resource_added::<Fleet>), mirror, boxes).in_set(Between::Begin));
         app.add_systems(Update, (doors, answer, haul).in_set(Between::Answer));
         app.add_systems(Update, (lift.before(core::move_all), lay.after(core::carry_seated)).in_set(Between::Drive));
         let draw = (draw, swing, fly).chain().after(stage::show_cars).in_set(Phase::Show);
         app.add_systems(Update, draw.run_if(resource_exists::<Stage>).run_if(resource_exists::<Town>));
     }
+}
+
+/// At shop counters, front doors and the buyers of goods E is not for a boot that happens to be there.
+fn kept_clear() -> KeptClear {
+    let shops = oc_economy::shops::SHOPS.iter().map(|s| (s.counter, oc_economy::shops::REACH));
+    let homes = oc_economy::estate::HOMES.iter().map(|h| (h.door, oc_economy::shops::REACH));
+    let buyers = oc_hideouts::stash::BUYERS.iter().map(|b| (Vec2::new(b.1.x, b.1.z), 3.5));
+    KeptClear(shops.chain(homes).chain(buyers).collect())
 }
 
 /// Where the bodies of all models open.
@@ -112,7 +125,7 @@ fn mirror(
     for (entity, car, built, known) in &cars {
         if !car.tip.over() {
             if known.is_some() {
-                commands.entity(entity).try_remove::<Lying>();
+                commands.entity(entity).try_remove::<(Lying, Overturned)>();
             }
             continue;
         }
@@ -124,6 +137,9 @@ fn mirror(
             side: -car.tip.angle.signum(),
             half: car.plan(model).3,
         };
+        if lying.still && known.is_none_or(|k| !k.still) {
+            commands.entity(entity).try_insert(Overturned);
+        }
         if known != Some(&lying) {
             commands.entity(entity).try_insert(lying);
         }
@@ -199,18 +215,29 @@ fn answer(
     }
 }
 
+/// The floor of [`lay`] is there.
+#[derive(Resource, Default)]
+struct Laid(bool);
+
 /// The top of a car under the player as a floor among the solids, only while figures are drawn: their feet look for it there.
-fn lay(town: Option<ResMut<Town>>, game: Option<ResMut<Game>>, player: Query<(&Body, &Knocked), (With<Player>, Without<Seated>)>) {
+fn lay(
+    town: Option<ResMut<Town>>,
+    game: Option<ResMut<Game>>,
+    mut laid: ResMut<Laid>,
+    player: Query<(&Body, &Knocked), (With<Player>, Without<Seated>)>,
+) {
     if let (Some(mut town), Some(mut game), Ok((body, knocked))) = (town, game, player.single())
         && knocked.on_car
     {
         let floor = Obb::new(body.at - Vec3::Y * 0.05, Vec3::new(1.0, 0.1, 1.0), body.yaw, 0.0, Kind::Floor);
         solids::edit(&mut town, &mut game, |world| world.put(solids::key("car", 0), floor));
+        laid.0 = true;
     }
 }
-fn lift(town: Option<ResMut<Town>>, game: Option<ResMut<Game>>, player: Query<&Knocked, With<Player>>) {
+/// Away with it before anybody moves, also when the player was thrown off, got in, or was taken elsewhere since.
+fn lift(town: Option<ResMut<Town>>, game: Option<ResMut<Game>>, mut laid: ResMut<Laid>) {
     if let (Some(mut town), Some(mut game)) = (town, game)
-        && player.single().is_ok_and(|k| k.on_car)
+        && std::mem::take(&mut laid.0)
     {
         solids::edit(&mut town, &mut game, |world| world.remove(solids::key("car", 0)));
     }
@@ -225,6 +252,7 @@ struct Shown {
     torn: [bool; SLOTS],
     /// The looks it was cut in.
     outfit: Outfit,
+    cut_at: f64,
     boxes: usize,
     /// Panels that hang on the car with what is bolted to them, what stays on its body, and the boxes.
     flaps: Vec<Entity>,
@@ -319,7 +347,8 @@ fn draw(
             continue;
         }
         let outfit = Outfit::of(vehicle, damage, seen);
-        if cuts == 0 || shown.open == open && shown.torn == torn && shown.outfit == outfit && shown.boxes == load {
+        let same = shown.open == open && shown.torn == torn && shown.boxes == load;
+        if cuts == 0 || same && (shown.outfit == outfit || clock.seconds < shown.cut_at + RECUT) {
             continue;
         }
         let Some(shape) = shapes.0.get(&vehicle.model) else { continue };
@@ -333,6 +362,9 @@ fn draw(
             let whole = sheet(&c.body, &c.lining);
             (whole, c.panels.each_ref().map(|p| p.as_ref().map(|p| sheet(&p.outside, &p.inside))))
         };
+        if known.len() >= KNOWN {
+            known.clear();
+        }
         // What is bolted on, and the panel that carries it.
         let mut fitted: Vec<(usize, Drawn)> = Vec::new();
         let (whole, flaps) = if outfit.plain() && matches!(skin, Cow::Borrowed(_)) {
@@ -404,7 +436,7 @@ fn draw(
                 shown.flaps.push(commands.spawn((carton.clone(), plain.clone(), *at, Visibility::Inherited, flap, ChildOf(car))).id());
             }
         }
-        (shown.open, shown.torn, shown.outfit, shown.boxes) = (open, torn, outfit, load);
+        (shown.open, shown.torn, shown.outfit, shown.boxes, shown.cut_at) = (open, torn, outfit, load, clock.seconds);
     }
 }
 

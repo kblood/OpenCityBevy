@@ -221,6 +221,42 @@ fn a_dented_car_is_cut_in_its_colours_and_painted_anew_while_it_is_open() {
     looks(&mut app, car, false).same(&plain);
 }
 
+/// Many hits in a row cut the body a few times only, but the last one shows, and new paint does not wait long either.
+#[test]
+fn an_open_car_shows_its_last_dent_and_new_paint_soon() {
+    let (mut app, car) = tuned_car();
+    app.world_mut().write_message(OpenPanel { car, slot: BOOT, seconds: 5.0 });
+    run(&mut app, 0.5);
+    let facts = facts::of(COUPE);
+    let body = app.world().get::<CarParts>(car).unwrap().body;
+    let mesh = |app: &App| app.world().get::<Mesh3d>(body).unwrap().0.clone();
+    let shows = |app: &App| {
+        let (world, car) = (app.world(), app.world().entity(car));
+        let outfit = Outfit::of(car.get().unwrap(), car.get(), (car.get(), None));
+        assert!(car.contains::<CutOpen>() && world.get_entity(body).is_ok());
+        car.get::<Shown>().unwrap().outfit == outfit
+    };
+    assert!(shows(&app));
+    let (mut cuts, mut before) = (0, mesh(&app));
+    for i in 0..30 {
+        let mut damage = app.world_mut().get_mut::<Damage>(car).unwrap();
+        damage.crash(facts, Vec3::new(0.7 - 0.045 * i as f32, 0.6, facts.z[1]), Vec3::NEG_Z, 3.0);
+        app.update();
+        cuts += (mesh(&app) != before) as usize;
+        before = mesh(&app);
+    }
+    assert!((1..=3).contains(&cuts), "{cuts} times in half a second");
+    run(&mut app, RECUT as f32 + 0.05);
+    assert!(shows(&app), "the last dent");
+    let mut tune = everything();
+    for second in [3, 5] {
+        tune.second = second;
+        app.world_mut().entity_mut(car).insert(Tuned(tune.clone()));
+        run(&mut app, RECUT as f32 + 0.05);
+        assert!(shows(&app), "the last colour");
+    }
+}
+
 #[test]
 fn a_tuned_car_that_rolls_over_stays_low_between_its_wheels() {
     let (mut app, car) = tuned_car();

@@ -11,6 +11,7 @@ pub(super) const PEOPLE: &str = "people";
 const POLICE: &str = "police";
 /// Wrecks and cars that nobody comes back to.
 const VEHICLES: &str = "vehicles";
+const MISSIONS: &str = "missions";
 /// Passers-by who help at the same time, in the whole city.
 const HELPERS: usize = 6;
 /// Officers this near push their own car.
@@ -74,7 +75,7 @@ pub(super) struct Helps(Entity);
 /// The player at a car that lies: E held pushes. Those inside are told how to get out.
 pub(super) fn push(
     clock: Res<Clock>,
-    pressed: Res<Pressed>,
+    mut pressed: ResMut<Pressed>,
     (shapes, boxes): (Res<Shapes>, Res<Boxes>),
     mut busy: ResMut<Busy>,
     mut prompt: ResMut<Prompt>,
@@ -82,6 +83,7 @@ pub(super) fn push(
     mut cars: Query<(Entity, &Body, &Vehicle, &Lying, Option<&mut Rescue>), Without<Player>>,
 ) {
     let pushed = busy.push.take();
+    busy.offered = false;
     let Ok((body, mut act, seated, dead)) = player.single_mut() else { return };
     if seated.is_some_and(|s| cars.contains(s.car)) {
         prompt.offer(RANK + 1, "F  CLIMB OUT");
@@ -110,7 +112,7 @@ pub(super) fn push(
         let mass = shapes.0.get(&vehicle.model).map_or(1500.0, |s| s.kilograms);
         let helpers = rescue.as_ref().map_or(0, |r| r.there());
         let can = rescue::rate(1 + helpers, mass).is_some();
-        let held = pressed.is(Action::Interact) && (pushed.is_some() || pressed.now(Action::Interact));
+        let held = pressed.is(Action::Interact) && (pushed.is_some() || pressed.now(Action::Interact) && busy.hinted);
         let text = match (held, can) {
             (false, true) => "HOLD E  PUSH IT UPRIGHT",
             (false, false) => "HOLD E  PUSH. IT TAKES MORE THAN ONE",
@@ -118,7 +120,9 @@ pub(super) fn push(
             (true, false) => "TOO HEAVY ALONE. OTHERS ARE COMING TO HELP",
         };
         prompt.offer(RANK, text);
+        busy.offered = true;
         if held && prompt.text == text {
+            Busy::uses(&mut pressed);
             if let Some(mut r) = rescue {
                 r.called = Some(clock.seconds);
             }
@@ -140,7 +144,7 @@ pub(super) fn stand(busy: Res<Busy>, mut player: Query<&mut Walk, With<Player>>)
     }
 }
 
-type CarRow = (Entity, &'static Body, &'static Vehicle, &'static Owner, Option<&'static Lying>, Option<&'static mut Rescue>);
+type CarRow = (Entity, &'static Body, &'static Vehicle, &'static Owner, Option<&'static Lying>, Option<&'static mut Rescue>, Has<Owned>);
 type Folk = (
     Entity,
     &'static Body,
@@ -193,7 +197,7 @@ pub(super) fn crew(
         return;
     }
     let mut busy_people = helpers.iter().count();
-    for (car, body, vehicle, owner, lying, rescue) in &mut cars {
+    for (car, body, vehicle, owner, lying, rescue, owned) in &mut cars {
         let Some(mut rescue) = rescue else {
             let ours = owner.0 == TRAFFIC;
             let driver = vehicle.seats[0].filter(|_| ours);
@@ -258,7 +262,9 @@ pub(super) fn crew(
             let to = body.at - v.eye;
             to.dot(v.forward) > 0.35 * to.length()
         });
-        if !vehicle.seats.contains(&Some(me)) && rescue::forgotten(now - r.since, far, seen) {
+        // The player and the missions find theirs as they left it.
+        let kept = owned || matches!(vehicle.keeper, Keeper::Player | Keeper::Story) || owner.0 == MISSIONS;
+        if !kept && !vehicle.seats.contains(&Some(me)) && rescue::forgotten(now - r.since, far, seen) {
             out.upright.write(Upright(car));
             continue;
         }
@@ -405,7 +411,7 @@ fn leave(
         return true;
     }
     let sound = vehicle.shape > 0.0 && !vehicle.on_fire;
-    let Some(driver) = r.driver.filter(|_| sound && now < up + 20.0) else {
+    let Some(driver) = r.driver.filter(|d| sound && (now < up + 20.0 || vehicle.seats[0] == Some(*d))) else {
         out.release.write(Release { entity: car, to: VEHICLES });
         return true;
     };
@@ -437,17 +443,17 @@ fn leave(
 
 /// Back into the crowd, unless somebody else has this person by now, or they drive on.
 fn dismiss(commands: &mut Commands, folk: &mut Query<Folk, Without<Player>>, who: Entity, out: &mut Out) {
+    let person = folk.get_mut(who).ok().filter(|p| p.3.0 == OWNER && !p.7);
+    if person.as_ref().is_some_and(|p| p.6.is_some()) {
+        // Somebody took the car with its driver in it. They are sent on when they are out.
+        return;
+    }
     commands.entity(who).try_remove::<Helps>();
-    if let Ok((_, _, _, owner, mut walk, mut act, seated, dead, _)) = folk.get_mut(who)
-        && owner.0 == OWNER
-        && !dead
-    {
+    if let Some((_, _, _, _, mut walk, mut act, ..)) = person {
         if *act == Act::Block {
             *act = Act::Move;
         }
         *walk = Walk::default();
-        if seated.is_none() {
-            out.release.write(Release { entity: who, to: PEOPLE });
-        }
+        out.release.write(Release { entity: who, to: PEOPLE });
     }
 }

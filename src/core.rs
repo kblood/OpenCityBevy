@@ -615,7 +615,8 @@ pub(crate) fn move_all(
     let grip = 1.0 - 0.3 * weather.wet.clamp(0.0, 1.0);
     for (entity, body, motion, pedals, vehicle, built, mut car, owner, handling, mut bike, tuned) in &mut cars {
         let model = &fleet.models[built.model];
-        if *motion == Motion::Guided && !car.tip.over() {
+        // One that still rocks is nobody's to guide: it would stand upright at once.
+        if *motion == Motion::Guided && !car.tip.on() {
             car.follow(model, body.at, body.yaw, flat(body.velocity), clock.dt);
             if let (Some(bike), Some(parts)) = (&mut bike, &model.bike) {
                 ride::follow(&mut car, bike, parts.spec, clock.dt);
@@ -649,8 +650,7 @@ pub(crate) fn move_all(
             drop: tuned.map_or(0.0, |t| t.0.drop()),
             ..worn
         };
-        // Nobody guides a car that lies on its side.
-        let mut motion = if copy.tip.over() && *motion == Motion::Guided { Motion::Free } else { *motion };
+        let mut motion = if copy.tip.on() && *motion == Motion::Guided { Motion::Free } else { *motion };
         if let Some((change, spin)) = shoved.get(&entity) {
             copy.shove(*change, *spin);
             copy.tilt(model, flat(*change));
@@ -859,8 +859,15 @@ fn tell(
     walkers: Query<&Body>,
     mut crash: MessageWriter<Crash>,
     mut struck: MessageWriter<Struck>,
+    mut hurt: MessageWriter<Hurt>,
 ) {
     let sim = &moves.sim;
+    for (who, speed) in &sim.thrown {
+        // Off the roof of a car is like out of its door.
+        if let (Some((amount, _)), Ok(body)) = (oc_combat::health::bail_out(*speed), walkers.get(*who)) {
+            hurt.write(Hurt { who: *who, by: None, amount, how: Harm::Fall, at: body.at, push: Vec3::ZERO });
+        }
+    }
     let speed = |e: Entity| walkers.get(e).map_or(0.0, |b| b.velocity.length_squared());
     for h in &sim.hits {
         // The faster one is the one that crashed.

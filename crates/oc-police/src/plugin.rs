@@ -326,6 +326,8 @@ struct Unit {
     speed: f32,
     /// The crew is, or should be, out on foot.
     out: bool,
+    /// Lost only because it lies on its side or roof: with the same crew it works again when it stands.
+    tipped: bool,
     /// When `out` last changed.
     since: f64,
     goal: Vec2,
@@ -511,6 +513,7 @@ fn make_unit(
         order: drive::Order::default(),
         speed: 0.0,
         out: duty == Duty::Block,
+        tipped: false,
         since: now,
         goal: at,
         planned_at: 0.0,

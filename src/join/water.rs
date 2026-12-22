@@ -94,6 +94,11 @@ impl<'a> Land<'a> {
         self.cars.iter().filter_map(|c| c.ground(p, reach)).fold(best, f32::max)
     }
 
+    /// Whether the ground at this height is the top of a car.
+    pub fn is_car(&self, p: Vec2, ground: f32) -> bool {
+        self.cars.iter().any(|c| c.ground(p, ground) == Some(ground))
+    }
+
     /// Keeps a person with their feet at this height on the map, and out of quay walls and boats.
     pub fn keep(&self, p: Vec2, feet: f32) -> Vec2 {
         self.water.map_or_else(|| stay_in_world(p, RADIUS), |w| w.keep(p, RADIUS, feet))

@@ -64,9 +64,9 @@ pub fn hold(slot: usize, sides: &[f32; 5], seed: u64) -> Hold {
 }
 
 impl Swing {
-    /// It does not lie in its frame.
+    /// It does not lie in its frame. One with a broken lock always counts: it flaps, and would else be cut out again and again.
     pub fn shows(&self) -> bool {
-        self.angle > 0.015 || self.hold == Hold::Torn
+        self.angle > 0.015 || self.hold != Hold::Shut
     }
 
     /// Whether anything about it differs from a new car's.
