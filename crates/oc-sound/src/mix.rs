@@ -17,10 +17,18 @@ pub struct Ear {
     pub velocity: Vec3,
     /// 0 in the street, 1 in a closed car.
     pub shelter: f32,
+    /// 1 with the head under water.
+    pub under: f32,
+    /// The room round the listener, its least and greatest corner: what is in it is not kept out by it.
+    pub room: Option<(Vec3, Vec3)>,
+}
+/// Whether a point is within two corners.
+pub fn within(at: Vec3, (low, high): (Vec3, Vec3)) -> bool {
+    at.cmpgt(low).all() && at.cmplt(high).all()
 }
 impl Default for Ear {
     fn default() -> Self {
-        Ear { at: Vec3::ZERO, right: Vec3::X, velocity: Vec3::ZERO, shelter: 0.0 }
+        Ear { at: Vec3::ZERO, right: Vec3::X, velocity: Vec3::ZERO, shelter: 0.0, under: 0.0, room: None }
     }
 }
 
@@ -96,10 +104,12 @@ pub fn hear(ear: &Ear, place: Option<Place>, gain: f32, pitch: f32, cutoff: f32,
     let distance = to.length();
     let (left, right) = balance(to, ear.right);
     let wall = wall * shadow(distance);
-    // A wall keeps 40 % of the sound and what is under 900 Hz; a closed car keeps 60 % and what is under 2600 Hz.
-    let gain = gain * place.share(distance) * (1.0 - 0.6 * wall) * (1.0 - 0.4 * ear.shelter);
+    let shelter = if ear.room.is_some_and(|room| within(place.at, room)) { 0.0 } else { ear.shelter };
+    // A wall keeps 40 % of the sound and what is under 900 Hz; a closed car keeps 60 % and what is under 2600 Hz. The water
+    // over one's head takes most of the rest.
+    let gain = gain * place.share(distance) * (1.0 - 0.6 * wall) * (1.0 - 0.4 * shelter) * (1.0 - 0.5 * ear.under);
     let close = |open: f32, shut: f32, by: f32| open.min(OPEN * (shut / OPEN).powf(by));
-    let cutoff = close(close(cutoff.min(air(distance)), 900.0, wall), 2600.0, ear.shelter);
+    let cutoff = close(close(close(cutoff.min(air(distance)), 900.0, wall), 2600.0, shelter), 3500.0, ear.under);
     Tone { left: gain * left, right: gain * right, pitch, cutoff }
 }
 
@@ -150,6 +160,12 @@ mod tests {
         assert!((behind_wall.right / right.right - 0.4).abs() < 1e-3 && (behind_wall.cutoff - 900.0).abs() < 1.0);
         let in_car = hear(&Ear { shelter: 1.0, ..ear }, at(30.0, 0.0), 1.0, 1.0, OPEN, 0.0);
         assert!(in_car.right < right.right && in_car.cutoff < 2700.0);
+        let dived = hear(&Ear { shelter: 1.0, under: 1.0, ..ear }, at(30.0, 0.0), 1.0, 1.0, OPEN, 0.0);
+        assert!(dived.right < 0.6 * in_car.right && dived.cutoff < 600.0, "{dived:?}");
+        // A room keeps the street out, but not what is in the room.
+        let shop = Ear { shelter: 0.85, room: Some((Vec3::splat(-10.0), Vec3::splat(10.0))), ..ear };
+        assert_eq!(hear(&shop, at(6.0, 0.0), 1.0, 1.0, OPEN, 0.0), tone(at(6.0, 0.0), 0.0));
+        assert!(hear(&shop, at(30.0, 0.0), 1.0, 1.0, OPEN, 0.0).right < 0.7 * right.right);
         assert_eq!(hear(&ear, None, 0.5, 1.2, OPEN, 1.0), Tone { left: 0.5, right: 0.5, pitch: 1.2, cutoff: OPEN });
     }
 

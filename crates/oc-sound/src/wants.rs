@@ -2,6 +2,7 @@
 
 #[cfg(feature = "game")]
 use bevy::prelude::*;
+use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
 /// Core inserts this before adding the plugin when nothing may be heard (smokes, window checks); `OPENCITY_MUTE=1` does the
@@ -125,3 +126,47 @@ pub struct Hum {
     pub volume: f32,
     pub pitch: f32,
 }
+
+/// How a room sounds when nobody does anything in it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Room {
+    /// A grill, a refrigerator, cups.
+    Diner,
+    /// Air from a vent and a clock: banks and entrance halls.
+    Bank,
+    /// Clippers and scissors.
+    Barber,
+    /// A tube of light that hums, a tap that drips.
+    Garage,
+    /// The coolers of a shop.
+    #[default]
+    Shop,
+}
+impl Room {
+    /// By the name of a kind of room in the interiors crate, as `format!("{:?}", room.kind)` gives it; what is not known is a shop.
+    pub fn of(kind: &str) -> Room {
+        match kind.to_ascii_lowercase().as_str() {
+            "diner" | "burgers" | "pizza" => Room::Diner,
+            "bank" | "police" | "motel" | "flats" | "tower" => Room::Bank,
+            "barber" => Room::Barber,
+            "garage" | "store" | "respray" => Room::Garage,
+            _ => Room::Shop,
+        }
+    }
+}
+
+/// The room nearest to the player. **Core writes it** from the interiors crate; sound works out by itself whether the player is
+/// in it. Until then there are no rooms.
+#[cfg_attr(feature = "game", derive(Resource))]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Inside {
+    pub kind: Room,
+    /// The inner faces of its walls, the floor and the ceiling: least and greatest corner in the world.
+    pub low: Vec3,
+    pub high: Vec3,
+}
+
+/// Whether the player has the diving tank, and so breathes under water. **Core copies it** from the water crate's `Dive`.
+#[cfg_attr(feature = "game", derive(Resource))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Tank(pub bool);

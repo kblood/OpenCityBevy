@@ -1,7 +1,7 @@
 # Where the sounds come from
 
 Nothing here is taken from another game. Sounds that are not listed are made by `crates/oc-sound/src/synth.rs` when the game starts and
-have the licence of the code.
+have the licence of the code. So are the three pieces of the street musicians, which are our own: `crates/oc-sound/src/guitar.rs`.
 
 | Files | Source | Licence |
 | --- | --- | --- |
