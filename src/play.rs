@@ -43,7 +43,8 @@
 //!   or another thrown thing lies there lit; `arm weapon`: through the weapons with the mouse until it is in the hand; `stun set|driver s`:
 //!   aims at the nearest of them, or of the drivers whose car stands, until one is down; `upto [metres]`, `regard s`: to them, looks at them
 //! - `bring x z [degrees]`: sets down what the player drives; `die`: the player dies
-//! - helps that a player does not have: `place x z [degrees]`, `hour h`, `weather w`, `give weapon n`, `cash n`, `heal`, `stars n`,
+//! - helps that a player does not have: `place x z [degrees]`, `hour h`, `weather w`, `give weapon n`, `cash n`, `heal`, `stars n`
+//!   (at least so many; 0 ends the hunt),
 //!   `air model x y z degrees speed` (flying one), `air off` (back on foot, then `place`), `boat model x z [degrees]` (with
 //!   somebody in every seat; the one before is gone), `side degrees [metres]` (looks at its people from so far round from the bow
 //!   to the left; `side off`), `blast [n]` (against what the player sits in), `guard [off]` (wounds close at once),
@@ -857,6 +858,7 @@ struct Send<'w> {
     give: MessageWriter<'w, GiveWeapon>,
     pay: MessageWriter<'w, Pay>,
     stars: MessageWriter<'w, oc_police::wants::SetStars>,
+    calm: MessageWriter<'w, oc_police::wants::ClearStars>,
     hurt: MessageWriter<'w, Hurt>,
     alarm: MessageWriter<'w, Alarm>,
     shove: MessageWriter<'w, oc_vehicles::wants::Shove>,
@@ -1557,7 +1559,13 @@ fn act(
             done = Some(true);
         }
         "stars" => {
-            send.stars.write(oc_police::wants::SetStars { stars: number(1, 1.0) as u8 });
+            // `SetStars` only ever adds some.
+            let stars = number(1, 1.0) as u8;
+            if stars == 0 {
+                send.calm.write(oc_police::wants::ClearStars);
+            } else {
+                send.stars.write(oc_police::wants::SetStars { stars });
+            }
             done = Some(true);
         }
         "strike" => {
