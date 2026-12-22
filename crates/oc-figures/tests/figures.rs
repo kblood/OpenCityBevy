@@ -492,6 +492,16 @@ fn drivers_and_riders_hold_on() {
     }
 }
 
+#[test]
+fn hands_go_round_with_the_wheel() {
+    // To the left the rim comes down where the left hand is, and goes up at the right one.
+    let height = |steer: f32| Seat::car(Vec3::ZERO, Quat::IDENTITY, Some(steer)).hands.unwrap().map(|h| h.y);
+    let ([left, right], [low, high]) = (height(0.0), height(0.7));
+    assert!((left - right).abs() < 1e-5 && low < left - 0.05 && high > right + 0.05, "{left} to {low}, {right} to {high}");
+    let [high, low] = height(-0.7);
+    assert!(low < right - 0.05 && high > left + 0.05, "{left} to {high}, {right} to {low}");
+}
+
 /// The player with this in the hand, as they see themselves: they look to 0.7 and `up`, with this much room before the eye.
 fn own_view(wields: &'static str, up: f32, room: f32, aims: bool) -> (Figure, Own, Batch) {
     let flat = World::default();

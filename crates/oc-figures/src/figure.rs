@@ -56,7 +56,7 @@ impl Seat {
         let to = |v: Vec3| hips + turn * v;
         let hands = steer.map(|steer| {
             SIDE.map(|side| {
-                let a = side * 1.15 - steer * 1.2;
+                let a = side * 1.15 + steer * 1.2;
                 let up = Quat::from_rotation_x(-0.5) * Vec3::Y;
                 to(Vec3::new(0.0, 0.29, 0.40) + (Vec3::X * a.sin() + up * a.cos()) * 0.17)
             })

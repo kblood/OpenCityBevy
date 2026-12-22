@@ -12,6 +12,7 @@ use crate::{
 };
 use bevy::prelude::*;
 use oc_contract::*;
+use oc_vehicles::facts;
 use oc_water::wants::Footing;
 
 // ---- rules --------------------------------------------------------------------------------------------------------------
@@ -85,10 +86,14 @@ pub fn seat_place(model: &Model, seat: u8) -> Vec3 {
     if let Some([x, y, z]) = model.seats.get(seat as usize) {
         return Vec3::new(*x, *y, z - middle);
     }
-    let tall = model.size[1] > 2.4;
-    let front = model.wheels[0][2] - middle + if tall { 0.35 } else { -1.05 };
     let back = if seat >= 2 { 0.85 } else { 0.0 };
-    Vec3::new(side_of(seat) * model.size[0] * 0.19, if tall { 0.85 } else { 0.24 }, front - back)
+    // Some cabs stand over the front axle and some behind it: the facts know.
+    if let Some(facts) = facts::find(&model.id).filter(|_| model.size[1] > 2.4) {
+        let own = facts.seats.get(seat as usize).copied();
+        return own.unwrap_or(facts.seats[seat as usize % 2] - Vec3::Z * back) - Vec3::Z * middle;
+    }
+    let front = model.wheels[0][2] - middle - 1.05;
+    Vec3::new(side_of(seat) * model.size[0] * 0.19, 0.24, front - back)
 }
 
 /// Where to stand at a seat's door, in the ground plane.

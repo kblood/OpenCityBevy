@@ -303,6 +303,19 @@ mod tests {
         assert_eq!(seen, CARS.len() + ARMY.len() + TRANSIT.len() - 1);
     }
 
+    /// Seen from outside they sit where they look out of, behind the windscreen; in high cabs hips and all.
+    #[test]
+    fn the_driver_of_every_car_sits_behind_its_windscreen() {
+        for model in all() {
+            let middle = Vec3::Z * (model.z[0] + model.z[1]) / 2.0;
+            for seat in 0..2 {
+                let (hips, sits) = (hips(&model, seat).unwrap(), crate::doors::seat_place(&model, seat) + middle);
+                assert!((sits.z - hips.z).abs() < 0.6 && sits.x * hips.x >= 0.0, "{} seat {seat}: {sits} for {hips}", model.id);
+                assert!(model.size[1] < 2.4 || sits.distance(hips) < 0.01, "{} seat {seat}: {sits} for {hips}", model.id);
+            }
+        }
+    }
+
     #[test]
     fn the_inside_is_the_skin_and_a_little_furniture() {
         for (i, model) in all().enumerate() {
