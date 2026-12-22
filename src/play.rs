@@ -24,7 +24,8 @@
 //!   word at the surface; `swim kind [near]`: to the nearest of a kind in the water
 //! - `bird kind [metres]`: the same with a bird, past the crowns of trees and no steeper up than one can look; where none is near,
 //!   with metres, it goes to a place where that kind lives at this hour first; `bird kind sits [metres]`: looks at one that sits in
-//!   sight, waits for it for 24 seconds, and with metres goes to another place every six
+//!   sight, waits for it for 45 seconds (cars and people scare them up again and again), and with metres goes to another place
+//!   every six
 //! - `wildlife kind [metres]`: the same with a wild animal; `wildlife put kind [metres]`: one or a group of them so far ahead;
 //!   `wildlife soon [s]`: the next errand with an animal, once there is a place for it; `wildlife mark [metres]`: to where it goes on;
 //!   `wildlife lies [metres]`: to dead game that nobody has taken along
@@ -1547,7 +1548,7 @@ fn act(
             let sits = word(2) == "sits";
             let metres = if sits { 3 } else { 2 };
             let trees = || town.city.tiles.iter().flat_map(|t| &t.trees);
-            let head = w.me.at + Vec3::Y * 1.6;
+            let (head, most) = (w.me.at + Vec3::Y * 1.6, w.game.eye.most_up());
             let far = |at: Vec3| at.distance(w.me.at);
             let all: Vec<(Vec3, bool)> =
                 look.birds.aviary.all().filter(|b| Some(b.kind) == kind && !b.hidden).map(|b| (b.middle(), b.air)).collect();
@@ -1558,7 +1559,7 @@ fn act(
             let beside = |at: Vec3| {
                 let near = |to: Vec3, clear: &dyn Fn(Vec2) -> bool| {
                     let body = Body { at: to, yaw: t, half: Vec3::splat(0.2), ..default() };
-                    let far = [1.0, 0.85, 1.15, 1.6, 2.2].map(|f| watch::away_from(at.y, number(metres, 8.0) * f));
+                    let far = [1.0, 0.85, 1.15, 1.6, 2.2].map(|f| watch::away_from(most, at.y, number(metres, 8.0) * f));
                     far.into_iter().find_map(|far| watch::place_from(&w.game.solids, &body, 0.0, far, clear))
                 };
                 let past = |p: Vec2| {
@@ -1574,17 +1575,18 @@ fn act(
                 watch::place_near(&w.game.solids, &body, number(metres, 8.0).max(18.0))
             };
             if sits {
-                let seen = |at: Vec3| far(at) < 45.0 && watch::looks_up(head, at) && w.clear(at) && !watch::crowned(trees(), head, at);
+                let seen =
+                    |at: Vec3| far(at) < 45.0 && watch::looks_up(most, head, at) && w.clear(at) && !watch::crowned(trees(), head, at);
                 let one = all.iter().filter(|b| !b.1 && seen(b.0)).min_by(|a, b| far(a.0).total_cmp(&far(b.0)));
                 let off = one.map_or(1.0, |b| play.look(&w, &mut hands, b.0));
                 play.part = if off < 0.03 { play.part + dt } else { 0.0 };
                 if !word(metres).is_empty() && (first || one.is_none() && t % 6.0 < dt) {
                     place = goal.map_or_else(home, |b| beside(b.0));
                 }
-                done = if first { None } else { (play.part > 0.4).then_some(true).or((t > 24.0).then_some(false)) };
+                done = if first { None } else { (play.part > 0.4).then_some(true).or((t > 45.0).then_some(false)) };
             } else if word(metres).is_empty() {
-                // Straight over the player nobody can look.
-                let steep = |at: Vec3| !watch::looks_up(head, at);
+                // Straight over the player nobody can look, not even with the phone.
+                let steep = |at: Vec3| !watch::looks_up(most, head, at);
                 let one = all.iter().min_by(|a, b| steep(a.0).cmp(&steep(b.0)).then(far(a.0).total_cmp(&far(b.0))));
                 match one {
                     Some(b) => {

@@ -64,16 +64,17 @@ pub fn place_from(solids: &Solids, body: &Body, ground: f32, far: f32, clear: im
     places.find(|(at, way)| clear(*at) && free(*at, *way)).map(|(at, way)| (at, (-way.x).atan2(-way.z)))
 }
 
-/// How steeply a player on foot can look up, a little less than the camera's own limit: metres up for each metre away.
-const STEEP: f32 = 0.6;
-
-/// Whether the player can look up at something from here.
-pub fn looks_up(head: Vec3, at: Vec3) -> bool {
-    at.y - head.y < STEEP * Vec2::new(at.x - head.x, at.z - head.z).length()
+/// Metres up for each metre away, for one who can look up by `most` radians: a little less than that.
+fn steep(most: f32) -> f32 {
+    most.tan() * 0.87
+}
+/// Whether somebody who can look up by `most` radians can look at something from here.
+pub fn looks_up(most: f32, head: Vec3, at: Vec3) -> bool {
+    at.y - head.y < steep(most) * Vec2::new(at.x - head.x, at.z - head.z).length()
 }
 /// So far away from something that is so high, and farther where one could not look up at it.
-pub fn away_from(high: f32, far: f32) -> f32 {
-    far.max((high - 1.6) / STEEP + 0.5)
+pub fn away_from(most: f32, high: f32, far: f32) -> f32 {
+    far.max((high - 1.6) / steep(most) + 0.5)
 }
 
 /// Whether the crown of a tree is between two places. Leaves are no solids.
@@ -342,14 +343,18 @@ mod tests {
     #[test]
     fn what_is_high_up_is_looked_at_from_farther_away() {
         let mut eye = crate::game::Game::new(Default::default()).eye;
-        eye.turn(Vec2::Y * 9.0, false, false, 0.1);
-        let most = (-eye.pitch).tan();
-        for (high, far) in [(0.5, 8.0), (4.0, 8.0), (8.5, 8.5), (12.0, 10.0), (100.0, 10.0)] {
-            let off = away_from(high, far);
-            let at = Vec3::new(0.0, high, off);
-            assert!(off >= far && looks_up(Vec3::Y * 1.6, at) && (high - 1.6) / off < most, "{high} m up from {off} m");
+        for phone in [false, true] {
+            eye.hold_phone(phone);
+            eye.turn(Vec2::Y * 9.0, false, false, 0.1);
+            let (most, head) = (eye.most_up(), Vec3::Y * 1.6);
+            for (high, far) in [(0.5, 8.0), (4.0, 8.0), (8.5, 8.5), (12.0, 10.0), (100.0, 10.0)] {
+                let off = away_from(most, high, far);
+                let at = Vec3::new(0.0, high, off);
+                assert!(off >= far && looks_up(most, head, at) && (high - 1.6) / off < (-eye.pitch).tan(), "{high} m up from {off} m");
+            }
+            // Only the phone looks up at what sits so high and so near.
+            assert_eq!(looks_up(most, head, Vec3::new(0.0, 8.5, 8.5)), phone);
         }
-        assert!(!looks_up(Vec3::Y * 1.6, Vec3::new(0.0, 8.5, 8.5)));
     }
     #[test]
     fn a_wall_hides_a_lorry_and_the_watcher_stands_where_it_sees_it() {

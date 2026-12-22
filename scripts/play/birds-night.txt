@@ -64,7 +64,7 @@ bird bat
 bird bat
 shot 06-bat
 # Everybody else sleeps.
-bird sparrow sits 9
+bird sparrow sits 7
 shot 07-sparrow
 # An owl in the trees by the lake.
 hour 23

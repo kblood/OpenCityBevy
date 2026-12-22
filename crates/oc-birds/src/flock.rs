@@ -63,7 +63,7 @@ pub struct Flock {
     spin: f32,
     /// How much longer they chase the hawk.
     pub mob: f32,
-    /// How long they have been here undisturbed.
+    /// How long they have been here undisturbed since they last went round.
     calm: f32,
     /// The bin is open.
     pub opened: bool,
@@ -151,7 +151,8 @@ impl Flock {
         }
         self.mob = if now.hawk.is_some() { self.mob - dt } else { 0.0 };
         self.air -= dt;
-        self.calm += dt;
+        // Not while they go round, or a hawk would go up again as soon as it sits.
+        self.calm = if self.air > 0.0 { 0.0 } else { self.calm + dt };
         // A hawk goes up now and then without any reason, and an owl changes its branch.
         let restless = match kind {
             Kind::Hawk => 35.0,
