@@ -223,6 +223,7 @@ pub fn tick(clock: Res<Clock>, mut police: ResMut<Police>, mut wanted: ResMut<Wa
     let suspect = p.mark.as_ref().map(Mark::suspect).unwrap_or_default();
     if p.busted.is_none() {
         let before = p.level.stars();
+        out.learned.write_batch(p.level.landing(now).map(|began| wants::Learned { began }));
         let learned = p.level.tick(now, clock.dt, &suspect);
         let stars = p.level.stars();
         if stars > 0

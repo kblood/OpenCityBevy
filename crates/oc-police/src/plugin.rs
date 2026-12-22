@@ -72,6 +72,7 @@ impl Plugin for PolicePlugin {
             .add_message::<wants::Spotted>()
             .add_message::<wants::Cuffed>()
             .add_message::<wants::Arrested>()
+            .add_message::<wants::Learned>()
             .add_message::<wants::Spiked>()
             .add_message::<wants::HitCar>()
             .add_systems(
@@ -434,6 +435,7 @@ struct Out<'w> {
     setback: MessageWriter<'w, Setback>,
     cuffed: MessageWriter<'w, wants::Cuffed>,
     arrested: MessageWriter<'w, wants::Arrested>,
+    learned: MessageWriter<'w, wants::Learned>,
     spiked: MessageWriter<'w, wants::Spiked>,
     hit_car: MessageWriter<'w, wants::HitCar>,
     hurt: MessageWriter<'w, Hurt>,

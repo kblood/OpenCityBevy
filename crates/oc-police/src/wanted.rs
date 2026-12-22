@@ -202,6 +202,12 @@ impl Level {
         }
     }
 
+    /// When those acts began of which the police learn in the step to `now`. Ask before [`Level::tick`].
+    pub fn landing(&self, now: f64) -> impl Iterator<Item = f64> + '_ {
+        let landed = self.calls.iter().filter(move |c| c.lands <= now);
+        landed.filter_map(move |c| self.acts.iter().find(|a| a.id == c.act)).map(|a| a.began)
+    }
+
     /// The caller was scared off, hurt or lost. Whether there was a call to stop.
     pub fn stop(&mut self, who: u64) -> bool {
         let before = self.calls.len();
