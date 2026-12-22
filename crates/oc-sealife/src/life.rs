@@ -4,7 +4,7 @@
 //! the beach, 9 flying fish.
 
 use crate::{
-    batch::{Batch, Eye},
+    batch::Batch,
     beach::Beach,
     body::{Pose, Shapes},
     geo::{Luck, ahead, flat, lift, smooth},
@@ -260,17 +260,21 @@ impl Life {
     }
 
     /// The best thing in the middle of the picture, up to a distance for small ones; whales are seen from farther.
-    pub fn sight(&self, eye: &Eye, most: f32, wanted: &dyn Fn(Kind) -> bool) -> Option<Sighted> {
+    pub fn sight(&self, s: &Senses, most: f32, wanted: &dyn Fn(Kind) -> bool) -> Option<Sighted> {
+        let eye = &s.eye;
         let seen = self.all().filter(|(k, _)| wanted(*k)).filter_map(|(kind, pose)| {
             let to = pose.at - eye.at;
             let far = to.length();
             let reach = if kind == Whale { 70.0 } else { most.min(4.0 + pose.size * 9.0) };
             let straight = to.dot(eye.forward) / far.max(0.01);
-            // A big one may be off the middle.
-            let wide = 0.9 - (pose.size / far.max(1.0)).min(0.3);
+            // A big one may be off the middle, but not outside the frame.
+            let wide = 0.9 - (pose.size / far.max(1.0)).min(0.06);
             (far < reach && straight > wide).then_some((Sighted { kind, at: pose.at, far }, straight - far / reach * 0.08))
         });
-        seen.max_by(|a, b| a.1.total_cmp(&b.1)).map(|s| s.0)
+        let mut seen: Vec<(Sighted, f32)> = seen.collect();
+        seen.sort_by(|a, b| b.1.total_cmp(&a.1));
+        // Not through a rock. A few rays at most, for this is asked in every frame.
+        seen.into_iter().map(|s| s.0).take(4).find(|one| (s.open)(eye.at, one.at))
     }
     /// The nearest one of a kind, for scripts.
     pub fn nearest(&self, kind: Kind, to: Vec3) -> Option<Vec3> {

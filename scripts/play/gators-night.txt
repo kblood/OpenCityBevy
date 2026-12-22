@@ -23,12 +23,12 @@ shot gators-31-her-boat
 sail 270 -850 8
 sail 330 -880 9
 sail 385 -900 9
-reads 4 eyes in the lamp
 animal alligator
 shot gators-32-eyes
 animal giant
 shot gators-33-landlord-at-night
 sail 330 -962 9
+reads 4 eyes in the lamp
 animal alligator
 shot gators-34-more-eyes
 sail 250 -955 9

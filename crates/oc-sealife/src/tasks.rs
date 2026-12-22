@@ -227,7 +227,7 @@ impl Tasks {
         // Crabs and starfish are on the beach, too.
         let there = if h.swims { s.under() } else { h.on_foot && on_beach(flat(h.at)) };
         if self.done.asked && there && self.winds <= 0.0 {
-            let seen = life.sight(&s.eye, LENS, &|k| k.facts().reef && self.done.seen & k.bit() == 0)?;
+            let seen = life.sight(s, LENS, &|k| k.facts().reef && self.done.seen & k.bit() == 0)?;
             return Some((21, format!("E  PHOTOGRAPH THE {}", seen.kind.title().to_uppercase()), Deed::Photo(seen)));
         }
         None
