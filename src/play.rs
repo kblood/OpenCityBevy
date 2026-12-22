@@ -20,8 +20,8 @@
 //! - `animal kind [metres]`: looks at the nearest animal of a kind (`own`: the player's dog) for a second, out of a boat from higher
 //!   up; with metres it sets the player down so far from it, in the water beside it and as deep as it is, or with `top` as a third
 //!   word at the surface; `swim kind [near]`: to the nearest of a kind in the water
-//! - `bird kind [metres]`: the same with a bird; where none is near, with metres, it goes to a place where that kind lives at
-//!   this hour first
+//! - `bird kind [metres]`: the same with a bird, past the crowns of trees; where none is near, with metres, it goes to a place
+//!   where that kind lives at this hour first
 //! - `wildlife kind [metres]`: the same with a wild animal; `wildlife put kind [metres]`: one or a group of them so far ahead;
 //!   `wildlife soon [s]`: the next errand with an animal, once there is a place for it; `wildlife mark [metres]`: to where it goes on;
 //!   `wildlife lies [metres]`: to dead game that nobody has taken along
@@ -1503,8 +1503,15 @@ fn act(
                     done = (t > 1.0).then_some(true);
                 }
                 Some(at) => {
-                    let body = Body { at: at.with_y(0.0), half: Vec3::splat(0.2), ..default() };
-                    place = watch::place_near(&w.game.solids, &body, number(2, 8.0));
+                    // With a look at the bird itself, past the crowns; else beside the place below it.
+                    let near = |at: Vec3, clear: &dyn Fn(Vec2) -> bool| {
+                        let body = Body { at, half: Vec3::splat(0.2), ..default() };
+                        let far = [1.0, 0.85, 1.15].map(|f| number(2, 8.0) * f);
+                        far.into_iter().find_map(|far| watch::place_from(&w.game.solids, &body, 0.0, far, clear))
+                    };
+                    let trees = || town.city.tiles.iter().flat_map(|t| &t.trees);
+                    let past = |p: Vec2| !watch::crowned(trees(), Vec3::new(p.x, 1.6, p.y), at);
+                    place = near(at, &past).or_else(|| near(at.with_y(0.0), &|_| true));
                     done = place.is_some().then_some(true).or((t > 4.0).then_some(false));
                 }
                 // Beside its home, and the birds come with the next look at who is near.

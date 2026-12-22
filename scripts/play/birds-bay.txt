@@ -25,6 +25,8 @@ wheel 4
 bird cormorant
 bird cormorant
 shot 01-cormorant
+# Those in the air need room in the picture.
+wheel -2
 bird osprey
 bird osprey
 shot 02-osprey
@@ -34,6 +36,7 @@ shot 04-gull
 # On the sand, twelve steps from where the waves run out.
 place 641 -424 90
 wait 3
+wheel 2
 bird sandpiper
 bird sandpiper
 shot 05-sandpiper
@@ -78,7 +81,7 @@ until menu 3
 choose camera
 until nomenu 3
 wait 0.6
-wheel 4
+wheel 2
 bird vulture
 bird vulture
 shot 10-vulture
