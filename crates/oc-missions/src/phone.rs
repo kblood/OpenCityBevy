@@ -791,6 +791,92 @@ mod tests {
     }
 
     #[test]
+    fn a_finished_mission_is_chosen_by_its_act_and_asked_first() {
+        let all = missions();
+        let mut facts = Facts { missions: Some(&all), ..Facts::default() };
+        let mut phone = Phone::default();
+        phone.take_out(&facts);
+        let rows = |phone: &mut Phone, facts: &Facts| phone.screen(facts).rows.into_iter().map(|r| r.0).collect::<Vec<_>>();
+        assert!(!rows(&mut phone, &facts).contains(&"Play again".to_string()), "nothing is finished");
+        facts.done.insert("a".into(), 1);
+        assert_eq!(rows(&mut phone, &facts), ["Contacts", "Jobs", "Messages", "Call a taxi", "Play again", "Quick save"]);
+        [Key::Up, Key::Up, Key::Accept].iter().for_each(|k| _ = phone.key(*k, &facts));
+        assert_eq!(phone.screen(&facts).rows, [(replay::SIDE.into(), "1".into(), false)]);
+        phone.key(Key::Accept, &facts);
+        let screen = phone.screen(&facts);
+        assert_eq!((screen.title.as_str(), screen.rows), (replay::SIDE, vec![("The a".into(), "Ada".into(), false)]));
+        // Not now.
+        facts.tied = Some("Get out first.".into());
+        assert_eq!((phone.key(Key::Accept, &facts), phone.screen(&facts).note.as_str()), (None, "Get out first."));
+        facts.wanted = true;
+        assert_eq!((phone.key(Key::Accept, &facts), phone.screen(&facts).note.as_str()), (None, WANTED));
+        (facts.tied, facts.wanted) = (None, false);
+        // Asked, taken back, and asked again.
+        assert_eq!(phone.key(Key::Accept, &facts), None);
+        assert!(phone.screen(&facts).note.starts_with("Play The a again? It pays nothing"));
+        assert_eq!((phone.key(Key::Back, &facts), phone.key(Key::Accept, &facts)), (None, None));
+        assert_eq!(phone.key(Key::Accept, &facts), Some(Order::PlayAgain("a".into())));
+    }
+
+    #[test]
+    fn a_mission_that_is_played_again_can_be_left_at_any_time() {
+        let all = missions();
+        let mut facts = Facts { missions: Some(&all), replay: Some("The a".into()), ..Facts::default() };
+        facts.done.insert("a".into(), 1);
+        let mut phone = Phone::default();
+        assert!((0..100).all(|_| !phone.ring(&facts, 1.0)), "nobody rings");
+        // Before it begins, and after it is passed.
+        phone.take_out(&facts);
+        let screen = phone.screen(&facts);
+        assert_eq!(screen.rows[0], ("Go back now".into(), "The a".into(), false));
+        assert_eq!(screen.rows.last(), Some(&("Quick save".into(), String::new(), true)));
+        assert_eq!(phone.key(Key::Accept, &facts), Some(Order::Abandon));
+        // In the middle of it.
+        facts.running = Some(Running::Playing("The a".into()));
+        phone.take_out(&facts);
+        assert_eq!(phone.key(Key::Accept, &facts), None);
+        let screen = phone.screen(&facts);
+        assert_eq!((screen.rows[0].0.as_str(), screen.note.starts_with("Leave The a?")), ("Leave the mission", true));
+        assert_eq!(phone.key(Key::Accept, &facts), Some(Order::Abandon));
+        // After it was lost.
+        facts.running = Some(Running::Failed("The a".into(), "It went wrong.".into()));
+        phone.take_out(&facts);
+        phone.key(Key::Down, &facts);
+        assert_eq!(phone.key(Key::Accept, &facts), Some(Order::Abandon));
+    }
+
+    #[test]
+    fn a_contact_brings_a_car_or_says_why_not() {
+        let all = missions();
+        let mut facts = Facts { missions: Some(&all), cash: 100, ..Facts::default() };
+        let mut phone = Phone::default();
+        phone.take_out(&facts);
+        phone.key(Key::Accept, &facts);
+        assert_eq!(phone.screen(&facts).rows.len(), 1, "who has no car needs nobody to bring it");
+        let ride =
+            |id, name: &str, right: &str, why: Option<&str>| Ride { id, name: name.into(), right: right.into(), why: why.map(Into::into) };
+        facts.cars = vec![ride(3, "Mote Hatch", "Downtown", None), ride(0, "Skarv GT", "Wrecked", Some("It is a wreck."))];
+        assert_eq!(phone.screen(&facts).rows[1], (VALET.into(), "Brings your car".into(), false));
+        [Key::Down, Key::Accept].iter().for_each(|k| _ = phone.key(*k, &facts));
+        let screen = phone.screen(&facts);
+        assert_eq!(screen.title, "Ivo Dunnet - bring me");
+        assert_eq!(screen.rows, [("Mote Hatch".into(), "Downtown".into(), false), ("Skarv GT".into(), "Wrecked".into(), true)]);
+        assert_eq!(phone.key(Key::Accept, &facts), Some(Order::Bring(3)));
+
+        let mut refused = |facts: &Facts, why: &str| {
+            assert_eq!((phone.key(Key::Accept, facts), phone.screen(facts).note.as_str()), (None, why));
+        };
+        facts.cash = VALET_FEE - 1;
+        refused(&facts, "That is $60, and you do not have it.");
+        facts.no_cars = Some("No road goes there.".into());
+        refused(&facts, "No road goes there.");
+        facts.wanted = true;
+        refused(&facts, WANTED);
+        phone.key(Key::Down, &facts);
+        assert_eq!((phone.key(Key::Accept, &facts), phone.screen(&facts).note.as_str()), (None, "It is a wreck."));
+    }
+
+    #[test]
     fn the_inbox_keeps_twelve_and_no_repeats() {
         let mut inbox = Inbox::default();
         inbox.add("A", "x");
