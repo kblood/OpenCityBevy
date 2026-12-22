@@ -732,6 +732,15 @@ fn takes() -> Vec<Take> {
         8.0,
         sail_by("harbour_patrol", 50.0, 8.0, inboard(0.9)),
     );
+    add(g, "patruljebaad-sirene", "Politiets patruljebåd med sirene", "50 km/t, 15 meter ude", 1.0, 9.0, {
+        let sail = sail_by("harbour_patrol", 50.0, 9.0, ("diesel", 0.96, 1.26));
+        set(move |game| {
+            let mut play = sail(game);
+            let mut boats = game.0.world_mut().query::<&mut Vehicle>();
+            boats.iter_mut(game.0.world_mut()).for_each(|mut boat| (boat.siren, boat.keeper) = (true, Keeper::Police));
+            Box::new(move |game, now| play(game, now))
+        })
+    });
     add(g, "sejlbaad-forbi", "Sejlbåd sejler forbi", "14 km/t", 1.0, 8.0, sail_by("tern_sloop", 14.0, 8.0, ("water", 0.8, 1.2)));
     add(g, "speedbaad-du", "Du sejler speedbåden", "Start, fuld gas og slip", 0.5, 10.0, helm("skerry_speedboat", 17.0, outboard));
     add(g, "vandscooter-du", "Du sejler vandscooteren", "Start, fuld gas og slip", 0.5, 10.0, helm("gannet_jetski", 18.0, jet));
