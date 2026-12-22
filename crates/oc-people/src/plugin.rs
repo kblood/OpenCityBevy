@@ -912,8 +912,12 @@ mod tests {
         assert_eq!(app.world().get::<Owner>(driver).unwrap().0, PEOPLE);
         assert!(app.world().resource::<People>().crowd.has(driver.to_bits()));
         (0..400).for_each(|_| app.update());
+        // A mugger of the street may be at work meanwhile: that is another crime, with callers of its own.
         let calls = &app.world().resource::<Calls>().0;
-        assert!(!calls.is_empty() && calls.len() <= 2, "{} calls", calls.len());
-        assert!(calls.iter().all(|c| c.crime.kind == CrimeKind::CarJacking && c.calls_in_seconds > 3.0));
+        let all: Vec<_> = calls.iter().map(|c| (c.crime.kind, c.crime.by, c.who)).collect();
+        let about: Vec<&Witnessed> = calls.iter().filter(|c| c.crime.kind == CrimeKind::CarJacking).collect();
+        assert!((1..=2).contains(&about.len()), "the player is {hero}, the driver {driver}; kind, culprit, caller: {all:?}");
+        assert!(about.iter().all(|c| c.crime.by == hero && c.calls_in_seconds > 3.0), "{about:?}");
+        assert!(about.len() < 2 || about[0].who != about[1].who, "one caller, two calls: {all:?}");
     }
 }
