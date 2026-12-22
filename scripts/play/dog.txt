@@ -3,10 +3,16 @@
 title off
 tap backspace
 guard
-hour 11
 weather clear
 cash 200
 stars 0
+# The door at night, before there is a dog (then it says something else) and before anybody is after the player
+hour 23
+place -150.5 -432.4 0
+wait 3
+shot 16-night
+reads 4 OPENS AT 8
+hour 11
 # The shelter from the street, and the four in the yard
 place -150 -446 20
 wait 2
@@ -92,10 +98,4 @@ stars 0
 wait 13
 animal own
 shot 15-up-again
-# The yard at night
-hour 23
-place -150.5 -434 0
-wait 3
-shot 16-night
-reads 4 OPENS AT 8
 state
