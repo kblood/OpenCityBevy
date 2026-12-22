@@ -1,0 +1,236 @@
+//! What others take from here, and what they have to do so that the water opens. The first part is plain functions that replace
+//! core's old ones; the second (with the `game` feature) is components and resources, each with a line on who writes and reads it.
+//!
+//! Two components come from the rules. [`Swimmer`] is on everybody who swims. Figures or core pose the body by it: feet at
+//! `Body.at`, the body turned forward by `lean` about the chest 1.2 m up, arms and legs by `stroke` (0 to 1 is one stroke) and
+//! `effort` (how wide). Combat holds weapons back and starts no blow while it is there, and no longer drowns anybody: that harm
+//! comes from here as `Hurt`. [`Rider`] is on everybody seated in a boat, new each frame; core copies it to the figures' `Rides`.
+
+use crate::{
+    berths::BOATS,
+    boat::{Boat, Model, Solid},
+    water::{EDGE, LAKE, LAKE_RADII, MOLE, QUAY, SLABS, SOUTH, Sea, bottom, bounds, flat, is_basin, push_out},
+};
+use glam::{Quat, Vec2, Vec3};
+use std::sync::Arc;
+
+/// Whether a `Vehicle::model` is a boat. **Everybody who treats every `Vehicle` as a car** (damage, tyre sounds, skids, car
+/// lamps, garages, parking, traffic, chases) leaves these alone.
+pub fn is_boat(model: &str) -> bool {
+    BOATS.contains(&model)
+}
+
+/// How far a walker steps up, and how tall they are: the same as in core.
+const STEP_UP: f32 = 0.35;
+const HEIGHT: f32 = 1.76;
+
+/// A boat one can stand on. Its solids are the floor, the sides, the seats and the roof.
+#[derive(Clone, Debug)]
+pub struct Deck {
+    pub at: Vec3,
+    pub turned: Quat,
+    pub yaw: f32,
+    pub velocity: Vec3,
+    pub turn: f32,
+    /// Farthest corner from the middle.
+    pub reach: f32,
+    pub solids: Arc<[Solid]>,
+}
+impl Deck {
+    pub fn of(boat: &Boat, m: &Model, solids: Arc<[Solid]>) -> Deck {
+        let reach = m.half().x.hypot(m.half().z);
+        Deck { at: boat.at, turned: boat.turned(), yaw: boat.yaw, velocity: boat.velocity, turn: boat.turn, reach, solids }
+    }
+
+    /// To the side and ahead of the boat's middle.
+    fn local(&self, p: Vec2) -> Vec2 {
+        let (sin, cos) = self.yaw.sin_cos();
+        let d = p - flat(self.at);
+        Vec2::new(d.x * cos - d.y * sin, d.x * sin + d.y * cos)
+    }
+
+    /// The height of a solid's top or underside over a place.
+    fn level(&self, q: Vec2, y: f32) -> f32 {
+        self.at.y + (self.turned * Vec3::new(q.x, y, q.y)).y
+    }
+
+    fn top(&self, p: Vec2, reach: f32, margin: f32) -> Option<f32> {
+        if p.distance_squared(flat(self.at)) > (self.reach + margin).powi(2) {
+            return None;
+        }
+        let q = self.local(p);
+        let over = |s: &&Solid| (q.x - s.at.x).abs() < s.half.x + margin && (q.y - s.at.z).abs() < s.half.z + margin;
+        self.solids.iter().filter(over).map(|s| self.level(q, s.at.y + s.half.y)).filter(|y| *y <= reach).max_by(f32::total_cmp)
+    }
+
+    fn push(&self, mut p: Vec2, radius: f32, low: f32, high: f32) -> Vec2 {
+        if p.distance_squared(flat(self.at)) > (self.reach + radius).powi(2) {
+            return p;
+        }
+        let (sin, cos) = self.yaw.sin_cos();
+        for s in self.solids.iter() {
+            let q = self.local(p);
+            if self.level(q, s.at.y + s.half.y) <= low || self.level(q, s.at.y - s.half.y) >= high {
+                continue;
+            }
+            let d = q - Vec2::new(s.at.x, s.at.z);
+            let over = Vec2::new(s.half.x, s.half.z) + radius - d.abs();
+            if over.x > 0.0 && over.y > 0.0 {
+                let by = if over.x < over.y { Vec2::new(over.x.copysign(d.x), 0.0) } else { Vec2::new(0.0, over.y.copysign(d.y)) };
+                p += Vec2::new(by.x * cos + by.y * sin, by.y * cos - by.x * sin);
+            }
+        }
+        p
+    }
+}
+
+/// The ground and the walls of the shore, the jetties and the boats. **Written here** every frame in `Phase::Move`; **core**
+/// asks it wherever it moves somebody or something on the ground.
+#[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
+#[derive(Clone, Debug, Default)]
+pub struct Footing {
+    pub sea: Sea,
+    pub decks: Vec<Deck>,
+}
+impl Footing {
+    /// Replaces the bare answer of `World::ground(p, reach, margin)`, which is passed in as `street`: over the basin the ground
+    /// lies deeper than the street, and jetties and boats stand in it.
+    pub fn ground(&self, street: f32, p: Vec2, reach: f32, margin: f32) -> f32 {
+        let floor = if is_basin(p) && street <= 0.0 { bottom(p) } else { street };
+        let slabs = SLABS.iter().filter(|s| s.over(p, margin)).map(|s| s.top(p.x)).filter(|y| *y <= reach);
+        let decks = self.decks.iter().filter_map(|d| d.top(p, reach, margin));
+        slabs.chain(decks).fold(floor, f32::max)
+    }
+
+    /// Replaces `stay_in_world` for people: the map's edge, and the walls that are not in the city's solids. `feet` is their
+    /// height; who stands on the quay walks over its wall and falls in.
+    pub fn keep(&self, p: Vec2, radius: f32, feet: f32) -> Vec2 {
+        let (low, high) = (feet + STEP_UP, feet + HEIGHT);
+        let (p, _) = push_out(bounds(p, radius), radius, low, high);
+        self.decks.iter().fold(p, |p, d| d.push(p, radius, low, high))
+    }
+
+    /// The boat's movement under somebody who stands on its deck: add it to theirs.
+    pub fn carries(&self, feet: Vec3) -> Vec2 {
+        let on = |d: &&Deck| d.top(flat(feet), feet.y + 0.12, 0.0).is_some_and(|y| feet.y - y < 0.12);
+        self.decks.iter().find(on).map_or(Vec2::ZERO, |d| {
+            let r = flat(feet) - flat(d.at);
+            flat(d.velocity) + Vec2::new(r.y, -r.x) * d.turn
+        })
+    }
+
+    /// Water over the feet, in metres. `swim::wading` of it is a factor for the speed on foot; beyond `swim::SWIMS` they swim.
+    pub fn wet(&self, feet: Vec3) -> f32 {
+        self.sea.surface(flat(feet)).map_or(0.0, |s| (s.height - feet.y).max(0.0))
+    }
+}
+
+/// Replaces `stay_in_world` for cars and bikes: as before, but they may drive on the beach as far as the water's edge.
+pub fn keep_car(p: Vec2, radius: f32) -> Vec2 {
+    let mut p = bounds(p, radius);
+    if p.x > QUAY - radius {
+        let (a, b) = (SOUTH + radius, MOLE - 3.0 - radius);
+        if (a..b).contains(&p.y) {
+            p.x = p.x.min(QUAY + 37.0);
+        } else if p.x > QUAY + radius && p.x < EDGE && (a - 4.0..b + 4.0).contains(&p.y) {
+            // On the beach already: along the mole.
+            p = Vec2::new(p.x.min(QUAY + 37.0), p.y.clamp(a, b));
+        } else {
+            p.x = QUAY - radius;
+        }
+    }
+    // The lake stays closed for wheels.
+    let rim = LAKE_RADII + radius;
+    let out = (p - LAKE) / rim;
+    if out.length() < 1.0 { LAKE + out.normalize_or(Vec2::NEG_Y) * rim } else { p }
+}
+
+#[cfg(feature = "game")]
+pub use game::*;
+
+#[cfg(feature = "game")]
+mod game {
+    pub use crate::{boat::Rider, swim::Swimmer};
+    use bevy::prelude::*;
+
+    /// For the HUD: bars beside health while something is `Some`. **Written here** in `Phase::React`, read by the **HUD**.
+    #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+    pub struct Gauges {
+        /// 0 to 1, while under water or getting the breath back.
+        pub breath: Option<f32>,
+        /// 0 to 1, while swimming.
+        pub strength: Option<f32>,
+        pub boat: Option<BoatGauge>,
+    }
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    pub struct BoatGauge {
+        /// Metres a second, backwards below 0.
+        pub speed: f32,
+        /// 1 whole, 0 wrecked.
+        pub shape: f32,
+        /// Water inside, 0 to 1.
+        pub flood: f32,
+        /// How far the sheet is taken in, for sailing boats.
+        pub sheet: Option<f32>,
+    }
+
+    /// Loops for the **sound** crate: the same fields as its `Hum`, on boats with somebody at the helm. **Written here**; **core**
+    /// copies it to `Hum` and removes that when this goes.
+    #[derive(Component, Clone, Copy, Debug, PartialEq)]
+    pub struct Drone {
+        pub sound: &'static str,
+        pub volume: f32,
+        pub pitch: f32,
+    }
+
+    /// The light of the day for this crate's material: the rows of `struct Look` as **core** gives them to its own material
+    /// (`look.rows` of the retro shader) but before
+    /// [`Murk::dim`], written in `Phase::Show` before
+    /// `plugin::Water::Drawn`. Until then it is noon.
+    #[derive(Resource, Clone, Copy, Debug)]
+    pub struct Shine {
+        pub rows: [Vec4; LOOK],
+    }
+    pub const LOOK: usize = 28;
+    impl Default for Shine {
+        fn default() -> Shine {
+            let mut rows = [Vec4::ZERO; LOOK];
+            let sun = Vec3::new(0.52, 0.80, 0.42).normalize();
+            rows[0] = sun.extend(1.0);
+            rows[1] = Vec4::new(0.62, 0.56, 0.44, 0.0);
+            rows[2] = Vec4::new(0.56, 0.62, 0.70, 0.0);
+            rows[3] = Vec4::new(0.36, 0.34, 0.32, 1.0);
+            rows[4] = Vec4::new(0.72, 0.80, 0.86, 900.0);
+            rows[5] = Vec4::new(0.32, 0.52, 0.78, 250.0);
+            rows[6] = Vec4::new(640.0, 360.0, 0.0, 200.0);
+            rows[9] = sun.extend(1.0);
+            rows[12] = Vec4::new(0.95, 0.95, 0.96, 0.35);
+            rows[13] = Vec4::new(0.62, 0.66, 0.72, 0.4);
+            Shine { rows }
+        }
+    }
+
+    /// The camera is under water. **Written here** in `Phase::Show`; **core** calls [`Murk::dim`] on its look before it gives it to
+    /// its materials, so that quay walls and boats fade in the same green, and lays `sound` over the sounds if it likes.
+    #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+    pub struct Murk {
+        /// Metres under the surface; `None` in the air.
+        pub deep: Option<f32>,
+    }
+    impl Murk {
+        pub fn dim(&self, rows: &mut [Vec4; LOOK]) {
+            let Some(deep) = self.deep else { return };
+            let day = 1.0 - 0.85 * rows[1].w;
+            let light = day * (-deep * 0.16).exp();
+            let colour = Vec3::new(0.10, 0.34, 0.36) * light + Vec3::new(0.01, 0.03, 0.04);
+            // Colour and end, colour and start.
+            rows[4] = colour.extend(24.0);
+            rows[5] = colour.extend(1.0);
+            rows[0].w *= (-deep * 0.25).exp() * 0.8;
+            for row in &mut rows[1..4] {
+                let w = row.w;
+                *row = (row.truncate() * Vec3::new(0.45, 0.85, 0.9) * (0.35 + 0.65 * light)).extend(w);
+            }
+        }
+    }
+}

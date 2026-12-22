@@ -133,7 +133,10 @@ impl Model {
         if [m.mass, m.top_speed, m.accel_time, m.turn_rate, m.size.x, m.size.y, m.size.z].iter().any(|v| !v.is_finite() || *v <= 0.0) {
             return bad("mass, speeds, times and sizes must be above 0");
         }
-        if m.parts.iter().any(|p| p.vertices.is_empty() || !p.vertices.len().is_multiple_of(3) || p.vertices.iter().flatten().any(|v| !v.is_finite())) {
+        if m.parts
+            .iter()
+            .any(|p| p.vertices.is_empty() || !p.vertices.len().is_multiple_of(3) || p.vertices.iter().flatten().any(|v| !v.is_finite()))
+        {
             return bad("a part is not made of whole triangles");
         }
         m.floats = Floats::of(&m);
@@ -212,9 +215,15 @@ pub struct Helm {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum News {
     /// Ran into something with this speed.
-    Hit { speed: f32, at: Vec3 },
+    Hit {
+        speed: f32,
+        at: Vec3,
+    },
     /// Came down hard on the water.
-    Slap { at: Vec3, size: f32 },
+    Slap {
+        at: Vec3,
+        size: f32,
+    },
     Leaks,
     Sunk,
 }
@@ -791,5 +800,4 @@ impl Boat {
         };
         Quat::from_rotation_y(side * sweep) * Quat::from_rotation_z(side * lift)
     }
-}
 }
