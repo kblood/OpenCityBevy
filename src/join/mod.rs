@@ -21,22 +21,22 @@ pub mod encounters;
 pub mod estate;
 pub mod fight;
 pub mod finds;
+pub mod leisure;
 pub mod rescue;
 pub mod rooms;
 pub mod rumble;
-pub mod leisure;
 pub mod saves;
 pub mod shapes;
 pub mod solids;
 pub mod tactics;
 pub mod talk;
 pub mod tally;
-pub mod tuned;
 pub mod transit;
+pub mod tuned;
 pub mod wardrobe;
 pub mod water;
-pub mod workshop;
 pub mod wilds;
+pub mod workshop;
 
 /// All joins but the drawing, which is [`shapes::ShapesPlugin`]. Add it after the systems.
 pub struct JoinPlugin {
