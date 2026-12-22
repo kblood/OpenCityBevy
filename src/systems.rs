@@ -39,6 +39,7 @@ impl Plugin for SystemsPlugin {
             oc_missions::plugin::MissionsPlugin,
             (oc_hideouts::plugin::HideoutsPlugin, oc_army::plugin::ArmyPlugin),
             oc_rescue::plugin::RescuePlugin,
+            oc_animals::plugin::AnimalsPlugin,
             oc_wardrobe::plugin::WardrobePlugin,
             oc_water::plugin::WaterPlugin { assets: self.assets.clone() },
             oc_figures::plugin::FiguresPlugin,

@@ -15,6 +15,7 @@
 //! - `near model metres [parked]`: sets the player down with a look at the nearest of these vehicles (`army_heli`, `roadblock` and `soldier` too), `gaze model
 //!   seconds`: keeps looking at it, `flee metres`: sets the player down that far off or further, under a roof
 //! - `boot`: sets the player down behind their nearest car
+//! - `animal kind [metres]`: looks at the nearest animal of a kind for a second; with metres it sets the player down so far from it
 //! - `roam seconds [model]`: runs to and fro about the place, until the model is near, as somebody does who is hunted; with `guard` handcuffs are always shaken off
 //! - `frames seconds name`: lets the frames run free and measures them, and of slow ones tells where the time went
 //! - `choose text`: moves to that row of the open menu and takes it
@@ -821,6 +822,7 @@ struct Look<'w, 's> {
     ships: Query<'w, 's, &'static Body, (With<oc_army::wants::Gunship>, Without<Person>)>,
     soldiers: Query<'w, 's, &'static Body, (With<oc_army::wants::Soldier>, Without<Dead>, Without<Seated>)>,
     army: Res<'w, oc_army::wants::ArmyFront>,
+    zoo: Res<'w, oc_animals::plugin::Zoo>,
     folk: prowl::Folk<'w, 's>,
     tale: story::Tale<'w, 's>,
 }
@@ -1259,6 +1261,23 @@ fn act(
                 Some(b) => {
                     play.look(&w, &mut hands, b.at + Vec3::Y * b.half.y);
                     done = (t > number(2, 1.0)).then_some(true);
+                }
+            }
+        }
+        "animal" => {
+            let all = look.zoo.fauna.iter().flat_map(|f| f.all()).filter(|c| c.kind.name() == word(1));
+            let far = |c: &&oc_animals::creature::Creature| c.at.distance(w.me.at);
+            let body =
+                all.min_by(|a, b| far(a).total_cmp(&far(b))).map(|c| Body { at: c.at, yaw: c.yaw, half: Vec3::splat(0.2), ..default() });
+            match body {
+                None => done = (t > 4.0).then_some(false),
+                Some(b) if word(2).is_empty() => {
+                    play.look(&w, &mut hands, b.at + Vec3::Y * 0.2);
+                    done = (t > 1.0).then_some(true);
+                }
+                Some(b) => {
+                    place = watch::place_near(&w.game.solids, &b, number(2, 5.0));
+                    done = if place.is_some() { Some(true) } else { (t > 4.0).then_some(false) };
                 }
             }
         }
