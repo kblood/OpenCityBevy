@@ -1,6 +1,6 @@
 //! Draws the lodge, the hides, the hunter's weapons and the tracks to a picture without a graphics card.
 //!
-//! `cargo run -p oc-hunting --example sheet -- out.png`
+//! `cargo run -p oc-hunting --example hunting-sheet -- out.png`
 
 use glam::{Affine3A, Quat, Vec2, Vec3};
 use oc_figures::{props::prop, sculpt};

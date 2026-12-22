@@ -54,12 +54,7 @@ fn arms(me: Query<&Combatant, With<Player>>, mut arms: ResMut<Arms>) {
 type Load = (Entity, Has<HandsFull>, Has<Burden>, Has<Carries>);
 
 /// Whoever drags game can neither shoot nor draw; whoever has their arms full already cannot take hold of any.
-fn load(
-    mut commands: Commands,
-    me: Query<Load, With<Player>>,
-    mut let_go: RemovedComponents<Burden>,
-    mut full: ResMut<ArmsFull>,
-) {
+fn load(mut commands: Commands, me: Query<Load, With<Player>>, mut let_go: RemovedComponents<Burden>, mut full: ResMut<ArmsFull>) {
     let Ok((entity, hands, burden, carries)) = me.single() else { return };
     let was_ours = let_go.read().any(|e| e == entity);
     if burden && !hands {

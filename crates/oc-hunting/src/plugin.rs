@@ -2,7 +2,7 @@
 
 use crate::{
     bag::hold,
-    hunt::{Deed, Hunting, Kept, Kit, LOANS, Records},
+    hunt::{Deed, Hunting, Kept, Kit, Records},
     kinds::GAME,
     law::Law,
     lodge::{self, Places},
