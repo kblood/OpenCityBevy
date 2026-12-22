@@ -7,7 +7,8 @@ weather clear
 guard
 cash 500
 hour 12
-place 78 50 180
+# From here the clothes shop on Wren Plaza is the nearest: its floor has room for the camera beside the snake.
+place 34 64 180
 wait 4
 state
 wildlife soon 40
