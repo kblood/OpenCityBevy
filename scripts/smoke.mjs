@@ -4,7 +4,8 @@
 //   node scripts/smoke.mjs [--exe <OpenCityBevy.exe>] [--out <dir>] [--size 1920x1080] [--limit <seconds>] [--play <script>]
 //
 // Then it plays scripts/water.play (a bathe, a dive and four boats), scripts/water-seats.play (who sits where in each boat),
-// scripts/play/tower.txt (Sawgrass Tower and its roof) and scripts/play/bay.txt (the police boats) side by side, and measures the
+// scripts/play/tower.txt (Sawgrass Tower, its roof and the big map), scripts/play/bay.txt (the police boats) and
+// scripts/play/plane.txt (up from the airfield and out with the parachute) side by side, and measures the
 // frame time over the bay (scripts/water-speed.play), among an army at five stars (scripts/play/army-speed.txt) and high over the
 // city (tests/play/flight-speed.txt), one after another: pictures in <dir>/<name>, what happened in <name>.log.
 // With --play <script> it plays that script instead (src/play.rs), and play.log beside the pictures holds what happened.
@@ -66,7 +67,7 @@ child.on('close', code => {
 // The scripts that only look at things run side by side; those that measure the frame time run one at a time, after them.
 async function further(result) {
   if (own || script) process.exit(result);
-  const looked = await Promise.all(['water.play', 'water-seats.play', 'play/tower.txt', 'play/bay.txt'].map(file => play(file, 420)));
+  const looked = await Promise.all(['water.play', 'water-seats.play', 'play/tower.txt', 'play/bay.txt', 'play/plane.txt'].map(file => play(file, 420)));
   for (const file of ['water-speed.play', 'play/army-speed.txt', '../tests/play/flight-speed.txt']) looked.push(await play(file, 240));
   process.exit(result || looked.find(code => code !== 0) || 0);
 }

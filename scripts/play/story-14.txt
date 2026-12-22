@@ -1,0 +1,62 @@
+# Mission 14, Ground School: Birdie by car, then a plane from its place on the apron round the city and down again, with the keys.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+mission ground-school
+wait 2
+shot start
+onto 60 drive birdie
+board linden_saloon 40
+wait 9
+shot birdie-aboard
+drive -300 311 12 through
+shot driving
+bring -650 2 -90
+taxi -705 -3 5 10
+taxi -719 -12 5 5
+hold space 2
+reach 10 walk with birdie
+out
+walk -745 0
+walk -790 0
+walk -822 24
+reach 25 lesson
+wait 6
+shot lesson
+reach 60 into the yellow plane
+board plover_plane 40
+wait 9
+state
+shot aboard
+taxi -868 40
+taxi -884 46
+taxi -896 34
+taxi -900 10
+shot runway
+fly -900 60 -420 60
+shot airborne
+fly -420 120 0 90
+reach 5 round sawgrass tower
+fly 490 140 -150 70
+shot tower
+fly 670 140 38 70
+fly 490 140 230 70
+reach 5 leaflets
+fly 72 140 90 60
+shot plaza
+fly -304 130 314 60
+fly -275 120 -308 60
+reach 5 land on the runway
+fly -700 80 -620 60
+fly -900 48 -600 60
+shot approach
+land -900 -120 0
+reach 5 get your breath
+shot landed
+state
+won 80
+wait 3
+shot paid
+state

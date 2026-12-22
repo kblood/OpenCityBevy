@@ -30,8 +30,11 @@
         "Mara: He may keep his holiday. I only want the numbers back.",
         "Mara: But he left a man at the motel, and that man can see the car."
       ] },
-    { "goal": "eliminate", "who": ["lookout"], "text": "Deal with the lookout at the Sawgrass motel.",
-      "says": ["Mara: He is paid to notice you, so do not be polite."] },
+    { "goal": "eliminate", "who": ["lookout"], "gives": [["pistol", 36]], "text": "Deal with the lookout at the Sawgrass motel.",
+      "says": [
+        "Mara: He is paid to notice you, so do not be polite.",
+        "Mara: Look behind the ice machine. It's a loan, and I count the bullets."
+      ] },
     { "goal": "enter", "car": "linden", "text": "Take the Linden at the gas pumps." },
     { "goal": "escape", "from": "tail", "to": "drive-corridor", "radius": 60.0, "limit": 200.0, "stars": 1, "stars_again": 1,
       "text": "Shake off the tail and reach the Corridor.",
