@@ -9,6 +9,8 @@ pub const CAR: u8 = 2;
 pub const MENU: u8 = 4;
 const PLAY: u8 = FOOT | CAR;
 const ALL: u8 = PLAY | MENU;
+/// Between the parts of a hint.
+const PARTS: &str = " · ";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
@@ -128,7 +130,7 @@ const fn menu(id: &'static str, name: &'static str, keys: &'static str, too: &'s
     Doing { keys_fixed: true, pad_fixed: true, ..act(id, name, MENU, keys, too, pad) }
 }
 
-pub const DOINGS: [Doing; 46] = [
+pub const DOINGS: [Doing; 53] = [
     stick("forward", "Forward", "W", "Up"),
     stick("back", "Backward", "S", "Down"),
     stick("left", "Left", "A", "Left"),
@@ -151,11 +153,18 @@ pub const DOINGS: [Doing; 46] = [
     act("handbrake", "Handbrake", CAR, "Space", "", "Pad.South"),
     act("horn", "Horn", CAR, "H", "", "Pad.L3"),
     act("lights", "Headlights", CAR, "L", "", "Pad.Down"),
+    act("signal-left", "Indicate left", CAR, "Q", "", ""),
+    act("signal-right", "Indicate right", CAR, "C", "", ""),
+    act("hazards", "Hazard lights", CAR, "V", "", ""),
     act("radio", "Next station", CAR, "Period", "", "Pad.Right"),
+    act("last-radio", "Last station", CAR, "Comma", "", ""),
     act("car-aim", "Aim from car", CAR, "Mouse.Right", "", "Pad.LB"),
     act("car-fire", "Fire from car", CAR, "Mouse.Left", "", "Pad.RB"),
     act("car-weapon", "Next weapon in car", CAR, "Wheel.Down", "", "Pad.Left"),
     act("car-last-weapon", "Last weapon in car", CAR, "Wheel.Up", "", ""),
+    act("look-behind", "Look behind", FOOT, "X", "", ""),
+    act("car-look-behind", "Look behind in car", CAR, "X", "", "Pad.R3"),
+    act("camera", "Camera, shoulder", PLAY, "Z", "", ""),
     act("phone", "Phone", PLAY, "T", "", "Pad.Up"),
     act("map", "Map", ALL, "M", "", "Pad.Select"),
     Doing { pad_fixed: true, ..act("pause", "Pause", ALL, "P", "Escape", "Pad.Start") },
@@ -275,10 +284,13 @@ impl Bindings {
     }
 
     /// Other systems write their hints with the first keys, such as `F  GET IN` or `HOLD F  JACK THE CAR`. This puts the
-    /// player's own key there.
+    /// player's own key there, in each part of a hint such as `E  RIDE ALONG · F  STEAL`.
     pub fn rekey(&self, text: &str, side: Side, place: u8) -> String {
         if text.contains('{') {
             return self.say(text, side);
+        }
+        if text.contains(PARTS) {
+            return text.split(PARTS).map(|part| self.rekey(part, side, place)).collect::<Vec<_>>().join(PARTS);
         }
         let (hold, rest) = ["HOLD ", "Hold "].iter().find_map(|h| Some((*h, text.strip_prefix(h)?))).unwrap_or(("", text));
         let own = rest.split_once("  ").and_then(|(key, tail)| {

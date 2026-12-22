@@ -26,6 +26,7 @@ oc-city = { path = "crates/oc-city" }
 oc-contract = { path = "crates/oc-contract" }
 oc-traffic = { path = "crates/oc-traffic", features = ["game"] }
 oc-people = { path = "crates/oc-people", features = ["game"] }
+oc-chat = { path = "crates/oc-chat", features = ["game"] }
 oc-police = { path = "crates/oc-police", features = ["game"] }
 oc-combat = { path = "crates/oc-combat", features = ["game"] }
 oc-vehicles = { path = "crates/oc-vehicles", features = ["game"] }
@@ -38,6 +39,7 @@ oc-sky = { path = "crates/oc-sky", features = ["game"] }
 oc-hideouts = { path = "crates/oc-hideouts", features = ["game"] }
 oc-air = { path = "crates/oc-air", features = ["game"] }
 oc-army = { path = "crates/oc-army", features = ["game"] }
+oc-tally = { path = "crates/oc-tally", features = ["game"] }
 oc-water = { path = "crates/oc-water", features = ["game"] }
 oc-finds = { path = "crates/oc-finds", features = ["game"] }
 
@@ -71,6 +73,8 @@ oc-city.workspace = true
 oc-contract.workspace = true
 oc-traffic.workspace = true
 oc-people.workspace = true
+oc-chat.workspace = true
+oc-tally.workspace = true
 oc-police.workspace = true
 oc-combat.workspace = true
 oc-vehicles.workspace = true

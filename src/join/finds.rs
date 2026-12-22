@@ -1,5 +1,5 @@
 //! Reasons to explore: the ramps and Odile's cart among the city's solids, the leap off a ramp, slow motion and the camera beside it,
-//! the lines of the statistics page, and the drawing of all of it.
+//! and the drawing of all of it.
 
 use super::{shapes::dress, solids::edit};
 use crate::{
@@ -19,9 +19,8 @@ use oc_finds::{
     book::Missions,
     crickets::{CART_AT, CRICKETS},
     ramps::{self, Part, RAMPS},
-    wants::{Beside, CRICKETS as MOST, Facts, GATES, Launch, Pace, Page, Scene},
+    wants::{Beside, CRICKETS as MOST, Facts, GATES, Launch, Pace, Scene},
 };
-use oc_hud::wants::Records;
 use oc_missions::plugin::Desk;
 use oc_sky::wants::Beacons;
 use oc_vehicles::wants::Shove;
@@ -39,7 +38,6 @@ impl Plugin for FindsJoin {
                     (swims, missions).in_set(Between::Begin),
                     (solids.after(super::air::solids), launches, pace).in_set(Between::Answer),
                     beside.after(super::air::camera).in_set(Phase::Move),
-                    records.in_set(Phase::Show),
                 ),
             )
             .add_systems(Update, (timber, crickets, gates).in_set(Phase::Show).run_if(drawn));
@@ -75,12 +73,6 @@ fn missions(desk: Option<Res<Desk>>, pressed: Res<Pressed>, mut facts: ResMut<Fa
     let now = count(desk.missions.iter().map(|(id, m)| (id.as_str(), m.after.as_slice())), |id| desk.done.contains_key(id));
     if facts.missions != now {
         facts.missions = now;
-    }
-}
-
-fn records(page: Res<Page>, mut records: ResMut<Records>) {
-    if page.is_changed() {
-        records.0.clone_from(&page.0);
     }
 }
 
