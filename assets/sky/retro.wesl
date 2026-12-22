@@ -261,6 +261,14 @@ struct Varying {
     @location(6) @interpolate(flat) tag: u32,
 };
 
+// Light in the air cannot be blended, so some pixels are drawn and some are not. Few bright ones look like a grid; so there are more of
+// them, each as much darker: `melted(b)` of the pixels in a colour `melted(b)` of the way from what lies behind to the lamp add up to
+// `b`. The last few that would stand alone are left out.
+fn melted(bright: f32) -> f32 {
+    let cover = sqrt(max(bright, 0.0));
+    return cover * smoothstep(0.06, 0.20, cover);
+}
+
 // Half the width of the light under a street lamp, from the bulb (0) to the ground (1).
 fn cone_width(down: f32) -> f32 {
     return mix(0.16, 2.5, down);
@@ -523,14 +531,18 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         let air = 0.17 + 0.16 * look.wet.z + 0.20 * (1.0 - smoothstep(110.0, 420.0, look.fog.w));
         // Close by it would be a wall of dots before everything.
         let near = smoothstep(6.0, 20.0, distance);
-        let bright = (1.0 - across * across) * (1.0 - in.uv.y * 0.85) * air * lamps_at(in.world.xz) * night * near;
-        if (threshold > bright * (1.0 - smoothstep(55.0, 110.0, distance))) { discard; }
-        return finish(mix(LAMP_LIGHT * 0.78, haze(eye), fog_at(distance)), threshold);
+        let down = pow(clamp(1.0 - in.uv.y, 0.0, 1.0), 1.5);
+        let bright = max(1.0 - across * across, 0.0) * down * air * 1.5 * lamps_at(in.world.xz) * night * near;
+        let cover = melted(bright * (1.0 - smoothstep(55.0, 110.0, distance)));
+        if (threshold > cover) { discard; }
+        let behind = haze(eye) + LAMP_LIGHT * (0.04 + 0.10 * in.uv.y);
+        return finish(mix(mix(behind, LAMP_LIGHT * 0.85, cover), haze(eye), fog_at(distance)), threshold);
     }
     if (in.code == HALO) {
         let bright = pow(max(1.0 - length(in.uv), 0.0), 1.5) * lamps_at(in.world.xz) * (0.25 + 0.65 * night);
-        if (threshold > bright * (1.0 - 0.8 * fog_at(distance))) { discard; }
-        return finish(vec3<f32>(1.0, 0.82, 0.50), threshold);
+        let cover = melted(bright * (1.0 - 0.8 * fog_at(distance)));
+        if (threshold > cover) { discard; }
+        return finish(mix(haze(eye) + LAMP_LIGHT * 0.06, vec3<f32>(1.0, 0.82, 0.50), cover), threshold);
     }
     if (in.code == DECAL && threshold > texel.a) { discard; }
     if ((in.tag & TAG_DETAIL) != 0u && threshold < smoothstep(look.grid.w * 0.8, look.grid.w, distance)) { discard; }

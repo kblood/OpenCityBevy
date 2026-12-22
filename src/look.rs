@@ -1197,6 +1197,28 @@ mod tests {
         }
     }
 
+    /// Dots that are drawn as often as they are bright give the same light as few bright ones, without the grid.
+    #[test]
+    fn light_in_the_air_is_as_bright_as_it_was() {
+        let sky = include_str!("../assets/sky/sky.wesl");
+        for same in ["cover * smoothstep(0.06, 0.20, cover)", "sqrt(max(bright"] {
+            assert!(RETRO.contains(same), "{same}");
+        }
+        assert!(sky.contains("cover *= smoothstep(0.06, 0.20, cover);") && sky.contains("var cover = sqrt(max(bright"));
+        let melted = |bright: f32| {
+            let cover = bright.sqrt();
+            let t = ((cover - 0.06) / 0.14).clamp(0.0, 1.0);
+            cover * t * t * (3.0 - 2.0 * t)
+        };
+        for bright in [0.05, 0.1, 0.17, 0.25, 0.5, 0.8, 1.0] {
+            // What the sixteen pixels of the dither add up to, from black to a lamp of 1.
+            let cover = melted(bright);
+            let sum = (0..16).filter(|t| (*t as f32 + 0.5) / 16.0 <= cover).count() as f32 / 16.0 * cover;
+            assert!((sum - bright).abs() < 0.04, "{bright}: {sum}");
+        }
+        assert!(melted(0.0) == 0.0 && melted(0.003) < 1.0 / 32.0, "no pixel stands alone at the rim");
+    }
+
     #[test]
     fn a_cable_hangs_through() {
         let mut b = Builder::default();

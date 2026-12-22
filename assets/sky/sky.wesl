@@ -390,8 +390,13 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         var broken = 0.3 + 0.7 * smoothstep(0.25, 0.75, noise(in.world.xz * 4.6));
         if (water) { broken = 0.55 + 0.45 * sin(in.world.x * 7.0 + in.world.z * 9.0 + look.ambient_up.w * 2.6); }
         let bright = (1.0 - side * side) * (1.0 - in.uv.y * in.uv.y) * broken * in.lamps * (0.3 + 0.7 * night);
-        if (threshold > bright * select(look.wet.x * 0.5, 0.75, water) * (1.0 - fog)) { discard; }
-        return finish(in.colour * select(0.75, 1.0, water), threshold);
+        // More pixels, each as much darker, or it would be a grid of bright dots: see `melted` in retro.wesl. Behind it lies what is
+        // wet and unlit, or the water with the sky in it.
+        var cover = sqrt(max(bright * select(look.wet.x * 0.5, 0.75, water) * (1.0 - fog), 0.0));
+        cover *= smoothstep(0.06, 0.20, cover);
+        if (threshold > cover) { discard; }
+        let behind = select(look.ambient_up.rgb * 0.16, far_haze * 0.7, water);
+        return finish(mix(behind, in.colour * select(0.75, 1.0, water), cover), threshold);
     }
     if (in.code == RAIN) {
         if (threshold > 0.52) { discard; }
