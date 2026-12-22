@@ -2,9 +2,10 @@ use crate::{
     crowd::{Crowd, Seen},
     lights::{Car, Lamp, may_cross, own_cycle},
     mind::*,
-    population::{Eye, FULL, LEVELS, Piles, Population, wanted},
+    population::{Birth, Eye, FULL, LEVELS, Piles, Population, wanted},
     streets::*,
     temper::*,
+    thief::{Prize, Thefts},
     trouble::{AIMED, BLOCK, IMPACT, MOST, SHOT, Trouble},
 };
 use glam::{Vec2, Vec3};
@@ -1171,4 +1172,143 @@ fn the_player_can_talk_overhear_and_be_noticed() {
     assert_eq!(s.crowd.nearby(&behind, Vec2::X, &s.streets).ahead.map(|m| m.id), Some(ids[2]));
     let stands = Player { velocity: Vec2::ZERO, ..behind };
     assert_eq!(s.crowd.nearby(&stands, Vec2::X, &s.streets).ahead, None);
+}
+
+// ---- car thieves --------------------------------------------------------------------------------------------------------------
+
+const TAKEN: Id = 700;
+
+/// The player is in a car down the street, a thief on the pavement, and a car beside it.
+fn thief_and_car(z: f32) -> (Sim, Thefts, Id) {
+    let mut s = Sim::new();
+    s.player.at = Vec2::new(70.0, -8.5);
+    let id = s.add(Vec2::new(30.0, -8.5), |_| true, true);
+    s.cars.push(Car { id: TAKEN, at: Vec2::new(34.0, z), way: Vec2::X, velocity: Vec2::ZERO, half: Vec2::new(0.9, 2.2) });
+    let mut t = Thefts::new(5);
+    t.soon();
+    (s, t, id)
+}
+fn thieving(s: &mut Sim, t: &mut Thefts, quiet: bool, driven: bool, seconds: f32) -> Vec<Birth> {
+    let mut births = vec![];
+    for _ in 0..(seconds * 30.0) as i32 {
+        s.step(1.0 / 30.0);
+        let scene = Scene {
+            now: s.now,
+            hour: s.hour,
+            rain: s.rain,
+            solids: &s.solids,
+            cars: &s.cars,
+            others: &[],
+            player: s.player,
+            lamps: &s.lamps,
+        };
+        let prizes = || -> Vec<Prize> { s.cars.iter().map(|&car| Prize { car, driven }).collect() };
+        births.extend(t.step(&mut s.crowd, &scene, &s.streets, &Eye::default(), quiet, &prizes));
+    }
+    births
+}
+
+#[test]
+fn a_thief_looks_round_before_taking_a_parked_car() {
+    let (mut s, mut t, id) = thief_and_car(-4.9);
+    thieving(&mut s, &mut t, true, false, 0.5);
+    assert_eq!((s.doing(id), t.thief()), (Doing::Breaks(TAKEN), Some(id)));
+    let mut stood = 0.0;
+    for _ in 0..200 {
+        thieving(&mut s, &mut t, true, false, 0.1);
+        if s.doing(id) != Doing::Breaks(TAKEN) {
+            break;
+        }
+        stood += if s.crowd.get(id).unwrap().at_lock() { 0.1 } else { 0.0 };
+    }
+    assert_eq!(s.doing(id), Doing::GetsIn(TAKEN), "at {}", s.at(id));
+    assert!((3.0..5.0).contains(&stood) && s.cars[0].gap(s.at(id)) < 1.2, "{stood} s, at {}", s.at(id));
+    thieving(&mut s, &mut t, true, false, 0.1);
+    assert!(s.deeds.contains(&Deed::TakesCar { who: id, car: TAKEN }));
+    // Nobody lets them in: they run, and it is quiet for a while.
+    thieving(&mut s, &mut t, true, false, 9.5);
+    assert!(matches!(s.doing(id), Doing::Flee(_)) && t.thief().is_none(), "{:?}", s.doing(id));
+}
+
+#[test]
+fn no_car_is_stolen_while_the_player_has_other_things_to_do_or_there_is_trouble() {
+    let (mut s, mut t, id) = thief_and_car(-4.9);
+    thieving(&mut s, &mut t, false, false, 3.0);
+    assert_eq!(t.thief(), None);
+    t.soon();
+    thieving(&mut s, &mut t, true, false, 0.2);
+    assert_eq!(t.thief(), Some(id));
+    thieving(&mut s, &mut t, false, false, 0.2);
+    assert!(t.thief().is_none() && !matches!(s.doing(id), Doing::Breaks(_)));
+
+    let (mut s, mut t, _) = thief_and_car(-4.9);
+    s.crowd.trouble.note(s.now, Vec2::new(40.0, -8.5), SHOT);
+    thieving(&mut s, &mut t, true, false, 3.0);
+    assert_eq!(t.thief(), None);
+}
+
+#[test]
+fn a_driver_in_a_queue_is_told_to_get_out() {
+    let (mut s, mut t, id) = thief_and_car(-3.0);
+    t.jacks = true;
+    s.cars[0].at.x = 31.0;
+    thieving(&mut s, &mut t, true, true, 0.3);
+    assert_eq!(s.doing(id), Doing::GetsIn(TAKEN));
+    assert!(s.deeds.contains(&Deed::TakesCar { who: id, car: TAKEN }));
+    assert!(s.deeds.contains(&Deed::Says { who: id, line: Speech::OutOfTheCar }));
+}
+
+#[test]
+fn a_player_who_steps_in_saves_the_car_and_its_owner_is_grateful() {
+    let (mut s, mut t, id) = thief_and_car(-4.9);
+    for _ in 0..150 {
+        thieving(&mut s, &mut t, true, false, 0.1);
+        if s.crowd.get(id).unwrap().at_lock() {
+            break;
+        }
+    }
+    s.player = Player { at: s.at(id) - Vec2::X * 2.0, on_foot: true, ..s.player };
+    thieving(&mut s, &mut t, true, false, 0.1);
+    assert_eq!(s.crowd.mugger_near(s.player.at, 4.0), Some(id));
+    s.crowd.step_in(s.now, &s.streets, &s.player, id);
+    let paid = s.crowd.deeds.iter().filter(|d| matches!(d, Deed::Rewards { amount } if *amount > 0)).count();
+    assert!(paid == 1 && matches!(s.doing(id), Doing::Flee(_) | Doing::Fight(HERO)), "{paid}, {:?}", s.doing(id));
+    assert_eq!(s.crowd.mugger_near(s.player.at, 4.0), None);
+}
+
+#[test]
+fn a_thief_comes_round_the_corner_when_none_is_in_the_street() {
+    let (mut s, mut t, id) = thief_and_car(-4.9);
+    s.crowd.remove(id);
+    s.player.at.x = 75.0;
+    let births = thieving(&mut s, &mut t, true, false, 20.0);
+    assert_eq!(births.len(), 1, "{births:?}");
+    let b = births[0];
+    assert!(
+        b.criminal && !s.streets.on_road(b.at, 0.0) && b.at.distance(s.cars[0].at) < 22.0 && b.at.distance(s.player.at) >= 30.0,
+        "{b:?}"
+    );
+}
+
+#[test]
+fn cars_are_stolen_seldom() {
+    let mut s = Sim::new();
+    let mut t = Thefts::new(9);
+    let mut times: Vec<f64> = vec![];
+    for second in 0..3600 {
+        let now = f64::from(second);
+        let scene = Scene { now, hour: 12.0, rain: 0.0, solids: &s.solids, cars: &[], others: &[], player: s.player, lamps: &[] };
+        let asked = std::cell::Cell::new(false);
+        let prizes = || -> Vec<Prize> {
+            asked.set(true);
+            vec![]
+        };
+        t.step(&mut s.crowd, &scene, &s.streets, &Eye::default(), true, &prizes);
+        if asked.get() {
+            times.push(now);
+            t.done(now);
+        }
+    }
+    assert!(times[0] >= 120.0 && (5..=13).contains(&times.len()), "{times:?}");
+    assert!(times.windows(2).all(|w| w[1] - w[0] >= 299.0), "{times:?}");
 }

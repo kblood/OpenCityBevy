@@ -79,6 +79,8 @@ const RUNS: f32 = 2.4;
 const BUMP: f32 = 0.95;
 /// Whoever is helped must see the player to thank him.
 const THANKS: f32 = 15.0;
+/// What a car's owner gives for that.
+const KEPT_WATCH: i64 = 25;
 /// This many people film one accident.
 const FILMERS: usize = 6;
 /// More phones than this about one culprit are no use to anybody.
@@ -280,9 +282,9 @@ impl Crowd {
         }
     }
 
-    /// The mugger within reach of the player who has a passer-by in his hands.
+    /// The mugger within reach of the player who has a passer-by in his hands, or the thief at the lock of a car.
     pub fn mugger_near(&self, p: Vec2, reach: f32) -> Option<Id> {
-        let robs = |m: &&Mind| matches!(m.doing, Doing::Rob(v) if v != self.hero.0) && m.at.distance(p) < reach;
+        let robs = |m: &&Mind| (matches!(m.doing, Doing::Rob(v) if v != self.hero.0) || m.at_lock()) && m.at.distance(p) < reach;
         self.minds.iter().filter(robs).min_by(|a, b| a.at.distance(p).total_cmp(&b.at.distance(p))).map(|m| m.id)
     }
 
@@ -293,20 +295,29 @@ impl Crowd {
 
     /// The player steps in: the mugger turns on him or runs.
     pub fn step_in(&mut self, now: f64, streets: &Streets, p: &Player, mugger: Id) {
+        let at_lock = self.get(mugger).is_some_and(Mind::at_lock);
         self.saved(now, streets, mugger);
         let Some(m) = self.get_mut(mugger) else { return };
         let line = if m.nerve > 0.6 && !p.armed {
             m.start(Doing::Fight(p.id), now, 10.0);
-            Speech::StayOut
+            if at_lock { Speech::WalkOn } else { Speech::StayOut }
         } else {
             m.flee(p.at, streets, now);
-            Speech::NotWorthIt
+            if at_lock { Speech::WrongCar } else { Speech::NotWorthIt }
         };
         self.deeds.push(Deed::Says { who: mugger, line });
     }
 
     /// The player has taken a mugger off somebody, who is grateful for it. Whoever calls this decides what the mugger does.
     fn saved(&mut self, now: f64, streets: &Streets, mugger: Id) {
+        let (_, at) = self.hero;
+        if let Some(m) = self.get_mut(mugger).filter(|m| m.at_lock() && m.at.distance(at) < THANKS) {
+            // The owner has seen it from a window.
+            m.flee(at, streets, now);
+            self.deeds.push(Deed::Says { who: mugger, line: Speech::KeptWatch });
+            self.deeds.push(Deed::Rewards { amount: KEPT_WATCH });
+            return;
+        }
         let Some(Doing::Rob(victim)) = self.get(mugger).map(|m| m.doing) else { return };
         let (hero, at) = self.hero;
         let Some(m) = self.get_mut(victim).filter(|m| m.doing == Doing::HandsUp(mugger) && m.at.distance(at) < THANKS) else { return };
@@ -412,7 +423,7 @@ impl Crowd {
 
     /// Dead. What they had on them falls to the ground when the player did it.
     pub fn died(&mut self, now: f64, streets: &Streets, id: Id, by_player: bool) {
-        if by_player {
+        if by_player && !self.get(id).is_some_and(Mind::at_lock) {
             self.saved(now, streets, id);
         }
         self.knock_down(now, id, 0.0);
