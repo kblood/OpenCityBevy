@@ -5,7 +5,7 @@ use crate::{
     population::{Eye, FULL, Piles, Population, wanted},
     streets::*,
     temper::*,
-    trouble::{BLOCK, SHOT, Trouble},
+    trouble::{AIMED, BLOCK, IMPACT, MOST, SHOT, Trouble},
 };
 use glam::{Vec2, Vec3};
 use oc_city::collide::{Kind as Solid, Obb, World};
@@ -477,7 +477,7 @@ fn trouble_is_a_short_list() {
     for i in 0..100 {
         t.note(2.0 + f64::from(i), Vec2::Y * 60.0 * i as f32, SHOT);
     }
-    assert!(t.places.len() <= crate::trouble::MOST);
+    assert!(t.places.len() <= MOST);
     let open: Vec<_> = (0..100).filter(|&i| t.around(Vec2::Y * 60.0 * i as f32, 0.0).is_none()).collect();
     assert!(open.is_empty(), "forgotten while they last: {open:?}");
     t.step(500.0);
