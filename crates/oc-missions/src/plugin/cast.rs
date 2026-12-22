@@ -310,7 +310,7 @@ fn calm(act: &mut Act, to: Act) {
 }
 
 /// How often somebody looks whether they can go straight there by now.
-const LOOK_SECONDS: f64 = 1.5;
+const LOOK_SECONDS: f64 = 1e9;
 /// On an airfield or a big yard the nearest pavement is farther off than this, and nobody goes there first.
 const OPEN: f32 = 12.0;
 
