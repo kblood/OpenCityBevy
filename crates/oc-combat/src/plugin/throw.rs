@@ -83,10 +83,10 @@ pub struct Cloud {
 }
 
 impl Missile {
-    /// Where the player should not be, if this is meant for them.
     pub fn is_gas(&self) -> bool {
         self.thing == Thing::Gas
     }
+    /// Where the player should not be, if this is meant for them.
     pub fn threat(&self) -> Option<Vec3> {
         let mark = self.mark?;
         Some(if self.flight.rests { self.flight.at } else { mark })
@@ -147,7 +147,7 @@ pub fn grab(
 }
 
 fn hand_free(f: &Combatant, act: &Act, now: f64) -> bool {
-    !f.down(now) && !f.staggered(now) && !matches!(act, Act::GetIn | Act::GetOut | Act::Cuffed | Act::Limp)
+    !f.down(now) && !f.staggered(now) && !matches!(act, Act::GetIn | Act::GetOut | Act::Cuffed | Act::HandsUp | Act::Limp)
 }
 
 /// Says that it can be done. After the rules have cleared the prompt, and over all others: there is no time to lose.
@@ -276,6 +276,12 @@ pub fn hand(solids: &oc_city::collide::World, feet: Vec3, level: Vec2, radius: f
     chest + reach / far * (solids.sweep(chest, reach / far, far, radius) - 0.02).max(0.0)
 }
 
+/// Nothing that stands there is between two places.
+pub fn open(solids: &oc_city::collide::World, from: Vec3, to: Vec3) -> bool {
+    let (way, far) = (to - from, from.distance(to));
+    far < 0.01 || solids.sweep(from, way / far, far, 0.0) >= far - 0.01
+}
+
 /// The floor near a fire, where another flame may stand.
 fn floor(solids: &oc_city::collide::World, from: Vec3, to: Vec2) -> Option<Vec3> {
     let y = solids.ground(to, from.y + 0.5, 0.0);
@@ -368,7 +374,8 @@ pub fn fly(
             let level = flat(ahead).normalize_or(Vec2::Y);
             m.flight = match holder {
                 Some(p) if now >= until => {
-                    m.carried = None;
+                    // Out of the hand anew: the next shot past it is not to set it off right here.
+                    (m.carried, m.born) = (None, now);
                     let along = p.body.velocity.with_y(0.0) * 0.6;
                     Flight::new(hand(&town.solids, p.body.at, level, ways.radius), rules::toss(ahead, ways.speed) + along)
                 }
@@ -586,15 +593,17 @@ pub fn burn(
         return;
     }
     b.hurt_at = now;
+    // A flame licks round a low thing, but not through a wall.
+    let licks = |flame: Vec3, at: Vec3| open(&town.solids, flame + Vec3::Y * 0.9, at + Vec3::Y * 0.9);
     for p in folk.iter().filter(|p| p.dead.is_none() && p.seated.is_none()) {
-        if let Some(f) = b.fires.under(p.body.at, 0.0) {
+        if let Some(f) = b.fires.under(p.body.at, 0.0).find(|f| licks(f.at, p.body.at)) {
             let amount = if p.player { fire::HURTS_PLAYER } else { fire::HURTS };
             out.hurt.write(Hurt { who: p.id, by: f.by, amount, how: Harm::Fire, at: p.body.at + Vec3::Y * 0.6, push: Vec3::ZERO });
         }
     }
     for (car, body, _) in &cars {
         if body.velocity.length_squared() < 9.0
-            && let Some(f) = b.fires.under(body.at, body.half.x)
+            && let Some(f) = b.fires.under(body.at, body.half.x).find(|f| licks(f.at, body.at))
         {
             out.car.write(ShotCar { car, by: f.by, amount: fire::HURTS_CAR, at: f.at + Vec3::Y * 0.3, way: Vec3::Y });
         }

@@ -944,3 +944,119 @@ fn who_is_stunned_in_a_car_hangs_in_the_seat_until_it_wears_off() {
     s.run(0.2);
     assert_eq!(s.act(driver), Act::Sit);
 }
+
+// ---- what a reading of it found -----------------------------------------------------------------------------------------
+
+impl Street {
+    /// Somebody of a gang who has just shouted and holds the bottle.
+    fn shouted(&mut self) -> Entity {
+        let who = self.member("hideouts", 12.0);
+        let (said, flew) = self.siege(who, 8.8, 0.0);
+        assert_eq!((said.len(), flew), (1, None));
+        assert_eq!(self.app.world().get::<Combatant>(who).unwrap().arms.all().len(), 1);
+        who
+    }
+    fn warnings(&mut self, seconds: f32) -> usize {
+        self.watch(seconds, |l: &Say| l.kind).into_iter().filter(|k| *k == Spoken::Warning).count()
+    }
+}
+
+#[test]
+fn gas_and_fire_do_not_go_through_a_wall() {
+    // A wall as high as a room, a low one, none.
+    for (high, holds) in [(3.0, true), (0.7, false), (0.0, false)] {
+        let wall = |z: f32| Obb::new(Vec3::new(0.0, high / 2.0, z), Vec3::new(12.0, high, 0.2), 0.0, 0.0, Kind::Solid);
+        let walls = |z: f32| if high > 0.0 { vec![wall(z)] } else { vec![] };
+        let mut s = Street::new(walls(1.5));
+        let foe = s.member("police", -30.0);
+        s.drop(Thing::Gas, foe, 3.0);
+        s.run(5.0);
+        assert_eq!(s.app.world().resource::<Choked>().0 == 0.0, holds, "gas, a wall of {high} m");
+        assert_eq!(s.health(s.player) == 100.0, holds, "gas, a wall of {high} m");
+
+        let mut s = Street::new(walls(0.45));
+        let foe = s.member("hideouts", -30.0);
+        s.drop(Thing::Bottle, foe, 0.8);
+        s.run(2.0);
+        assert_eq!(s.health(s.player) == 100.0, holds, "fire, a wall of {high} m");
+    }
+}
+
+#[test]
+fn a_throw_is_called_off_when_the_player_is_gone_or_another_game_comes() {
+    for loads in [true, false] {
+        let mut s = Street::new(vec![]);
+        let who = s.shouted();
+        if loads {
+            s.send(Restored);
+        } else {
+            s.send(Hurt { who: s.player, by: None, amount: 500.0, how: Harm::Fall, at: Vec3::ZERO, push: Vec3::ZERO });
+        }
+        assert!(s.watch(3.0, |l: &throw::Launch| l.thing).is_empty(), "loads: {loads}");
+        assert!(s.app.world().get::<Combatant>(who).unwrap().arms.all().is_empty(), "the bottle is not left in the hand");
+        assert_eq!(*s.app.world().resource::<Incoming>(), Incoming::default());
+    }
+}
+
+#[test]
+fn nobody_throws_at_the_place_where_the_player_died() {
+    let mut s = Street::new(vec![]);
+    let who = s.member("hideouts", 12.0);
+    assert_eq!(s.siege(who, 6.0, 0.0), (vec![], None));
+    s.send(Hurt { who: s.player, by: None, amount: 500.0, how: Harm::Fall, at: Vec3::ZERO, push: Vec3::ZERO });
+    assert_eq!(s.warnings(12.0), 0);
+    assert!(s.app.world().get::<Dead>(s.player).is_none(), "back for long");
+}
+
+#[test]
+fn who_is_pushed_away_or_falls_does_not_throw_from_the_old_place() {
+    for dies in [true, false] {
+        let mut s = Street::new(vec![]);
+        let who = s.shouted();
+        if dies {
+            s.send(Hurt { who, by: None, amount: 500.0, how: Harm::Fall, at: Vec3::ZERO, push: Vec3::ZERO });
+        } else {
+            s.app.world_mut().get_mut::<Body>(who).unwrap().at.x += 3.0;
+        }
+        assert!(s.watch(2.0, |l: &throw::Launch| l.thing).is_empty(), "dies: {dies}");
+        // Medics may bring them round.
+        assert!(s.app.world().get::<Combatant>(who).unwrap().arms.all().is_empty(), "dies: {dies}");
+    }
+}
+
+#[test]
+fn a_shot_does_not_set_off_what_was_just_thrown_back() {
+    let mut s = Street::new(vec![]);
+    let foe = s.member("army", -30.0);
+    s.drop(Thing::Grenade, foe, 1.2);
+    s.run(1.0);
+    s.hold(&[Action::Interact]);
+    s.run(0.02);
+    s.hold(&[]);
+    s.run(0.36);
+    let shoot = |s: &mut Street| {
+        let mut flying = s.app.world_mut().query_filtered::<&Transform, With<wants::Flies>>();
+        let at = flying.single(s.app.world()).unwrap().translation;
+        s.send(Fired { by: s.player, from: at - Vec3::Z, to: at + Vec3::Z * 4.0, hit: None });
+        s.watch(0.04, |b: &Blast| b.by)
+    };
+    assert!(shoot(&mut s).is_empty(), "it has just left the hand");
+    s.run(0.36);
+    assert_eq!(shoot(&mut s), [Some(s.player)], "farther away it is a target like any other");
+}
+
+#[test]
+fn hands_that_are_up_pick_up_nothing() {
+    for up in [true, false] {
+        let mut s = Street::new(vec![]);
+        let foe = s.member("army", -30.0);
+        s.drop(Thing::Grenade, foe, 1.2);
+        s.run(1.0);
+        if up {
+            *s.app.world_mut().get_mut::<Act>(s.player).unwrap() = Act::HandsUp;
+        }
+        s.hold(&[Action::Interact]);
+        s.run(0.02);
+        assert_eq!(s.app.world().resource::<Pressed>().down.contains(&Action::Interact), up, "the key is left for others");
+    }
+}
