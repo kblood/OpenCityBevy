@@ -1,6 +1,7 @@
 //! The mission files themselves: each is played by a scripted player in a made-up world, and its places are looked up in the city.
 
 use crate::{
+    drive::{Pose, sail},
     emergency, map,
     map::{Anchor, Map, heading},
     mission::{Ground, Mission, Place, What},
@@ -376,6 +377,57 @@ fn the_files_say_nothing_unknown_and_all_can_be_reached() {
     );
 }
 
+/// A rival who comes for the same crates leaves enough time for a middling driver, and has a free course.
+#[test]
+fn boats_have_room_and_a_rival_can_be_beaten() {
+    const RIVAL: f32 = 25.0 * 0.8;
+    const PLAYER: f32 = 14.0;
+    let mut rivals = 0;
+    for (id, m) in missions() {
+        let point = |p: &Place| if let Place::Point(p) = p { Vec2::from(*p) } else { panic!("{id}: a boat needs a point") };
+        let boats = |car: &Option<String>| car.as_ref().is_some_and(|c| sea::is_boat(&m.cars[c].model));
+        let mut last: Option<Vec2> = None;
+        for g in &m.goals {
+            let spots: Vec<Vec2> = match &g.what {
+                What::Collect { at, car, .. } if boats(car) => at.iter().map(point).collect(),
+                What::Deliver { to, car, .. } | What::Go { to, car, .. } if boats(car) => vec![point(to)],
+                _ => Vec::new(),
+            };
+            let course: Vec<Vec2> = last.into_iter().chain(spots.iter().copied()).collect();
+            for leg in course.windows(2) {
+                let clear = (0..=40).all(|n| sea::floats(leg[0].lerp(leg[1], n as f32 / 40.0)));
+                assert!(clear, "{id}: no water from {} to {}", leg[0], leg[1]);
+            }
+            if let What::Collect { rival: Some(rival), .. } = &g.what {
+                rivals += 1;
+                let from = point(m.cars[m.people[rival].drives.as_ref().unwrap()].at.as_ref().unwrap());
+                let theirs = from.distance(*spots.last().unwrap()) / RIVAL;
+                assert!(map::length(&course) / PLAYER < theirs, "{id}: {theirs} s is too short");
+                assert!((0..=40).all(|n| sea::floats(from.lerp(*spots.last().unwrap(), n as f32 / 40.0))), "{id}: the rival runs aground");
+            }
+            last = spots.last().copied().or(last);
+        }
+    }
+    assert_eq!(rivals, 1);
+}
+
+/// Steered as the plugin does it, a boat with a slow helm reaches one place after the other.
+#[test]
+fn a_boat_is_steered_from_place_to_place() {
+    let (mut pose, mut turning, mut time) = (Pose { at: Vec2::new(1180.0, 640.0), yaw: 1.0, speed: 0.0 }, 0.0, 0.0);
+    for to in [Vec2::new(960.0, -70.0), Vec2::new(900.0, 60.0), Vec2::new(820.0, 170.0)] {
+        while pose.at.distance(to) > 6.0 {
+            let feet = sail(pose, turning, to, 0.7);
+            turning += (feet.steer * 0.8 - turning) * 0.05;
+            pose.yaw += turning * 0.05;
+            pose.speed += (feet.drive * 25.0 - pose.speed) * 0.03;
+            pose.at += map::forward(pose.yaw) * pose.speed * 0.05;
+            time += 0.05;
+            assert!(time < 120.0, "still {} m from {to}", pose.at.distance(to));
+        }
+    }
+}
+
 /// Hideouts that missions already name and another lane still builds.
 const NOT_YET: [&str; 1] = ["sunray-motel"];
 
@@ -417,7 +469,7 @@ fn every_place_exists_and_can_be_reached() {
                 Ground::Car => map.by_car(&solids, p),
                 Ground::Foot | Ground::Air if sea::on_airfield(p) => Ok(()),
                 Ground::Foot => map.on_foot(&solids, p),
-                Ground::Boat if sea::floats(p) => Ok(()),
+                Ground::Boat if sea::floats(p) || (m.cars.contains_key(&what) && sea::at_berth(p)) => Ok(()),
                 Ground::Swim if sea::still(p).is_some_and(|y| y - sea::bottom(p) > 2.0) => Ok(()),
                 Ground::Boat | Ground::Swim => Err("not enough water".into()),
                 // Nothing in the city stands in the way at this height: checked with the goal's level below.

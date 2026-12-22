@@ -1,0 +1,69 @@
+{
+  "id": "shallow-end",
+  "name": "Shallow End",
+  "giver": "Lem Tully",
+  "giver_seed": 4702,
+  "about": "I've hidden eleven radios in a lake, and I've forgotten where. It's a small lake! It's a big number of reeds.",
+  "call": [
+    "Lem: Hello, it's Lem! From the back room! I need a small favour.",
+    "Remy: How small?",
+    "Lem: Eleven radios. They're in the lake. Not in the water. In the reeds. I think.",
+    "Lem: Hurry a bit. There are people here with sashes, and they're hammering."
+  ],
+  "pays": 1050,
+  "after": ["customer-survey", "breathing-room"],
+  "start": [-187.0, 536.0],
+  "people": {
+    "lem": { "name": "Lem", "seed": 4702, "at": [-184.0, 536.0], "yaw": -1.5708, "does": "waits" },
+    "east": { "name": "the Steward with the hammer", "seed": 5004, "at": [-100.0, 568.0], "yaw": 0.0, "does": "watches", "weapon": "pistol",
+      "round": [[-112.0, 565.0], [-92.0, 572.0]], "from": 3 },
+    "west": { "name": "the Steward with the plan", "seed": 5005, "at": [-280.0, 566.0], "yaw": 0.0, "does": "watches", "weapon": "pistol",
+      "round": [[-268.0, 564.0], [-292.0, 568.0]], "from": 3 }
+  },
+  "cars": {
+    "reed": { "name": "the airboat", "model": "reed_airboat", "paint": "#5f7a3a", "at": [-187.6, 577.2], "yaw": 0.0 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["lem"], "radius": 8.0, "text": "Talk to Lem by the lake.",
+      "lines": [
+        "Lem: It was dark, and I was in a hurry, and all reeds look like reeds.",
+        "Remy: Why a lake?",
+        "Lem: Nobody looks for radios in a lake! That was the clever part.",
+        "Remy: And the people over there?",
+        "Lem: They're fencing it off. \"The Future Marina\". It's knee-deep!",
+        "Lem: There's an airboat at the jetty. It's loud, but it floats on nearly nothing. Like me."
+      ] },
+    { "goal": "enter", "car": "reed", "text": "Get into the airboat at the jetty." },
+    { "goal": "collect", "car": "reed", "at": [[-245.0, 600.0], [-262.0, 593.0], [-240.0, 612.0]], "radius": 7.0,
+      "text": "Search the reeds in the west with the airboat.",
+      "says": [
+        "Lem: It was in the west. I remember the sun in my eyes. Or was it a torch?",
+        "Remy: A boot. A road sign. Another boot.",
+        "Lem: Are they a pair?"
+      ] },
+    { "goal": "collect", "car": "reed", "at": [[-215.0, 592.0], [-160.0, 590.0], [-130.0, 592.0], [-122.0, 610.0]], "radius": 5.0,
+      "watchers": ["east", "west"], "text": "Run over the Stewards' marker poles on the way east.",
+      "says": [
+        "Lem: East! It was east! Mind the poles. Or don't. They're only for rich boats.",
+        "Remy: They're shouting something about a form."
+      ] },
+    { "goal": "collect", "car": "reed", "at": [[-104.0, 600.0]], "radius": 6.0, "text": "Look into the last reeds in the east.",
+      "says": ["Lem: I see it! No, that's a duck. Beside the duck! Under the green sheet!"] },
+    { "goal": "deliver", "car": "reed", "to": [-187.0, 588.0], "radius": 9.0, "text": "Bring the radios to the jetty." },
+    { "goal": "lose_wanted", "when": "seen", "needs": ["lem"], "text": "Make sure that nobody follows you." },
+    { "goal": "go", "to": [-187.0, 536.0], "radius": 7.0, "needs": ["lem"], "text": "Go to Lem." },
+    { "goal": "talk", "with": ["lem"], "radius": 9.0, "text": "Look at the haul with Lem.",
+      "lines": [
+        "Lem: Eleven! And nine of them only a little wet!",
+        "Remy: What did you put them in?",
+        "Lem: A drawer. It lay on the shore after that flood. It makes a good boat.",
+        "Remy: It's from the land registry. There's a page stuck to the bottom.",
+        "Remy: \"All land and every debt in Port Wren is entered in the Harbour Ledger.\"",
+        "Remy: \"What the Ledger says is so. What it does not say, was never so.\"",
+        "Lem: Is that worth anything?",
+        "Remy: Only the whole city.",
+        "Lem: I used it as a boat."
+      ] }
+  ],
+  "thanks": "I've sold two of them already, to the same person! $n for you. I told Odo that it was all your idea."
+}

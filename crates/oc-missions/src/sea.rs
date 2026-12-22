@@ -70,6 +70,24 @@ pub fn floats(p: Vec2) -> bool {
     still(p).is_some_and(|y| y - bottom(p) > 0.7) && !pier && p.x < FAR.x - 30.0 && p.y.abs() < FAR.y - 30.0
 }
 
+/// Where boats lie, at the pontoons, off the beach and at the lake's jetty. One gets into a boat there.
+const BERTHS: [Vec2; 11] = [
+    Vec2::new(628.6, 51.0),
+    Vec2::new(643.4, 51.0),
+    Vec2::new(626.4, 57.7),
+    Vec2::new(633.6, 57.6),
+    Vec2::new(639.4, 57.4),
+    Vec2::new(627.6, 412.0),
+    Vec2::new(627.4, 418.0),
+    Vec2::new(637.6, 417.7),
+    Vec2::new(662.0, -300.0),
+    Vec2::new(-187.6, 577.2),
+    Vec2::new(-192.0, 577.2),
+];
+pub fn at_berth(p: Vec2) -> bool {
+    BERTHS.iter().any(|b| b.distance(p) < 1.5)
+}
+
 /// The paved ground of the airfield west of the city: runway, taxiways, apron, and the road and car park before the gate.
 pub fn on_airfield(p: Vec2) -> bool {
     let within = |x0: f32, x1: f32, z0: f32, z1: f32| (x0..x1).contains(&p.x) && (z0..z1).contains(&p.y);

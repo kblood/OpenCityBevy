@@ -17,7 +17,7 @@ mod work;
 use crate::{
     emergency::Depot,
     map::{Anchor, Map},
-    mission::Mission,
+    mission::{Mission, Place},
     phone::Phone,
     race::Course,
     taxi::Fare,

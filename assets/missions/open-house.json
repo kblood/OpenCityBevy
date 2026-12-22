@@ -1,0 +1,55 @@
+{
+  "id": "open-house",
+  "name": "Open House",
+  "giver": "Iona Vale",
+  "giver_seed": 4101,
+  "about": "Fairweather has built a house to show to people. Nobody has ever slept in it. I want a picture of what stands in the living room.",
+  "call": [
+    "Iona: Do you like architecture?",
+    "Remy: I like doors that open.",
+    "Iona: Fairweather has a show home in Alderbank. The sofa is real. The books are not.",
+    "Iona: Come when it's closed. Wear quiet shoes."
+  ],
+  "pays": 980,
+  "quiet": 250,
+  "after": ["quiet-exit"],
+  "start": [112.0, -406.8],
+  "people": {
+    "iona": { "name": "Iona", "seed": 4101, "at": [115.0, -406.8], "yaw": -1.57, "does": "waits" },
+    "porch": { "name": "the Steward on the porch", "seed": 5001, "at": [66.0, -409.0], "yaw": 0.0, "does": "watches", "weapon": "pistol",
+      "round": [[58.0, -409.5], [76.0, -409.5]], "from": 1, "stand_in": true },
+    "garden": { "name": "the Steward in the garden", "seed": 5002, "at": [61.5, -432.0], "yaw": 3.1416, "does": "watches", "weapon": "bat",
+      "round": [[61.5, -444.0], [61.5, -418.0]], "from": 1, "stand_in": true },
+    "back": { "name": "the Steward at the back", "seed": 5003, "at": [70.0, -442.0], "yaw": -1.57, "does": "watches", "weapon": "pistol",
+      "from": 1, "stand_in": true }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["iona"], "radius": 8.0, "text": "Talk to Iona.",
+      "lines": [
+        "Iona: Down there, behind the hedge. Four bedrooms, twelve cushions on every chair.",
+        "Remy: What are we stealing?",
+        "Iona: Nothing. In the living room stands a model of the city, as he wants it to be.",
+        "Iona: I want a picture of it. People hide their plans, and then build a small one.",
+        "Remy: And the people in the green sashes?",
+        "Iona: Civic Stewards. They will offer you a form. Don't wait for the third."
+      ] },
+    { "goal": "take", "thing": "a picture of the model", "at": [64.4, -422.4], "seconds": 5.0, "radius": 2.0, "hideout": "show-home",
+      "watchers": ["porch", "garden", "back"], "text": "Photograph the model in the show home. Hold {crouch} to stay unseen.",
+      "says": ["Iona: The garden side is the quiet side. Fairweather never looks at gardens."] },
+    { "goal": "go", "to": [112.0, -406.8], "radius": 7.0, "needs": ["iona"], "text": "Bring the picture to Iona." },
+    { "goal": "lose_wanted", "when": "seen", "text": "Make sure that nobody follows you." },
+    { "goal": "talk", "with": ["iona"], "radius": 10.0, "text": "Look at the picture with Iona.",
+      "lines": [
+        "Iona: Good light. You have missed your calling.",
+        "Remy: That's the quay. With trees. And the bank, only bigger.",
+        "Iona: Trees are how you know that it's a lie. Now find your own street.",
+        "Remy: It should be here. This is a park. With a fountain.",
+        "Iona: Where exactly is the fountain?",
+        "Remy: On our counter. He turned the diner into a fountain.",
+        "Iona: And Midrise has a new name. Fairweather Gardens. There's a flag in it, with a date.",
+        "Remy: That's this month.",
+        "Iona: Then we visit the bank sooner than I planned. Try to sleep. I never do."
+      ] }
+  ],
+  "thanks": "$n for the photograph. I keep it next to Mr Loom. They suit each other."
+}

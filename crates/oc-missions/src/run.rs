@@ -456,7 +456,10 @@ impl Run {
     /// Nobody drives a long way twice.
     fn roll(&mut self, s: &Sight) {
         let goal = self.now();
-        let (What::Go { car: Some(car), .. } | What::Deliver { car: Some(car), .. }) = &goal.what else { return };
+        let car = match (&goal.what, &s.driving) {
+            (What::Go { car: Some(car), .. } | What::Deliver { car: Some(car), .. }, _) | (What::Lead { .. }, Some(car)) => car,
+            _ => return,
+        };
         let calm = goal.limit.is_none() && goal.stars == 0 && s.stars == 0 && !s.flying;
         let sound = s.cars.get(car).is_some_and(|c| c.shape > 0.5);
         if calm && sound && s.driving.as_ref() == Some(car) && self.check.goal == self.goal && s.at.distance(self.check.at) > ROLLS {
