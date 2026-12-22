@@ -10,6 +10,8 @@ pub(crate) struct Wheel {
     speed: f32,
     ride: Option<Riding>,
 }
+/// Half as wide, and as tall, as the player on foot.
+const PLAYER: (f32, f32) = (0.34, 1.76);
 /// The player in a cabin.
 struct Riding {
     cabin: usize,
@@ -112,7 +114,17 @@ pub(super) fn turn(
         }
     }
 
-    let Some(ride) = &mut wheel.ride else { return };
+    let Some(ride) = &mut wheel.ride else {
+        // The cabins go on and take whoever stands under the wheel with them, or push them out.
+        if let Ok((_, mut body, motion, _, false, false)) = player.single_mut()
+            && *motion == Motion::Free
+            && flat(body.at).distance_squared(wheel::FOOT) < 13.0 * 13.0
+            && let Some(at) = wheel::aside(body.at - foot, PLAYER.0, PLAYER.1, angle)
+        {
+            body.at = foot + at;
+        }
+        return;
+    };
     let Ok((me, mut body, mut motion, act, seated, dead)) = player.single_mut() else { return };
     ride.turned += step;
     // Shot, arrested, or somewhere else by some other way: then the ride is over.

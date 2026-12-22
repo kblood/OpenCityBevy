@@ -444,7 +444,7 @@ fn fair(s: &mut Site) {
     s.block(vec3(0.0, hub, 0.0), vec3(0.5, 0.5, 3.6), RED);
     let deep = wheel::GATE.y - wheel::FOOT.y;
     s.solid(vec3(0.0, wheel::PLATFORM / 2.0 - 0.1, deep + 0.05), vec3(4.4, wheel::PLATFORM + 0.2, 1.7), WOOD);
-    s.block(vec3(-1.9, 1.1, deep + 0.6), vec3(0.5, 1.7, 0.4), RED);
+    s.solid(vec3(-1.9, 1.1, deep + 0.6), vec3(0.5, 1.7, 0.4), RED);
     s.block(vec3(-1.9, 1.6, deep + 0.81), vec3(0.36, 0.3, 0.03), WHITE).glows(Glow::Lamp);
     // A fence round it, open at the platform.
     let corner = |x: f32, z: f32| wheel::FOOT + Vec2::new(x, z);
