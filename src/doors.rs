@@ -35,6 +35,15 @@ const NOTICE: f32 = 4.5;
 const RESIST_SECONDS: f32 = 1.6;
 const PULL_SECONDS: f32 = 0.4;
 const CLIMB_SECONDS: f32 = 0.5;
+/// Nobody passes between two cars, or a car and a wall, closer to the metal than this; a little less than a person's half width.
+const SHY: f32 = 0.27;
+/// The farthest walk round the cars to a door that is free: from the tail of a truck round its other end.
+const ROUND: f32 = 16.0;
+/// The other door is worth this many metres more.
+const ACROSS: f32 = 0.8;
+const NO_ROOM_IN: &str = "NO ROOM TO GET IN";
+/// The key again within this time, and one climbs out over an end of the car.
+const INSISTS: f32 = 4.0;
 
 /// How long the diver lies still before getting up.
 pub fn dive_lie(speed: f32) -> f32 {
@@ -101,6 +110,41 @@ impl Block {
         let d = p - centre;
         (Vec2::new(d.dot(side), d.dot(forward)).abs() - half).max(Vec2::ZERO).length()
     }
+    /// How near a straight way passes, 0 if it goes through.
+    fn near(&self, a: Vec2, b: Vec2) -> f32 {
+        let (centre, side, forward, half) = self.plan;
+        let [a, b] = [a, b].map(|p| Vec2::new((p - centre).dot(side), (p - centre).dot(forward)));
+        let way = b - a;
+        let (mut enter, mut leave) = (0.0f32, 1.0f32);
+        for (from, along, half) in [(a.x, way.x, half.x), (a.y, way.y, half.y)] {
+            if along.abs() > 1e-6 {
+                let (s, t) = ((-half - from) / along, (half - from) / along);
+                (enter, leave) = (enter.max(s.min(t)), leave.min(s.max(t)));
+            } else if from.abs() > half {
+                leave = -1.0;
+            }
+        }
+        if enter <= leave {
+            return 0.0;
+        }
+        let out = |p: Vec2| (p.abs() - half).max(Vec2::ZERO).length();
+        let past = |corner: Vec2| {
+            let t = ((corner - a).dot(way) / way.length_squared().max(1e-9)).clamp(0.0, 1.0);
+            corner.distance(a + way * t)
+        };
+        let corners = [half, -half, Vec2::new(half.x, -half.y), Vec2::new(-half.x, half.y)];
+        corners.into_iter().map(past).fold(out(a).min(out(b)), f32::min)
+    }
+    /// Where one turns when walking round it.
+    fn corners(&self) -> [Vec2; 4] {
+        let (centre, side, forward, half) = self.plan;
+        let out = half + RADIUS + 0.08;
+        [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)].map(|(x, z)| centre + side * out.x * x + forward * out.y * z)
+    }
+    /// At the height of somebody with their feet here.
+    fn meets(&self, feet: f32) -> bool {
+        (self.y - feet).abs() < 1.6
+    }
 }
 
 /// Whether a person can stand here, reached from `from` without passing a wall. Returns the feet.
@@ -110,7 +154,7 @@ fn standing(land: Land, blocks: &[Block], from: Vec3, p: Vec2) -> Option<Vec3> {
     if (y - from.y).abs() > 0.8 || land.keep(p, y) != p || land.slide(p, RADIUS, y + 0.36, y + HEIGHT).1.is_some() {
         return None;
     }
-    if blocks.iter().any(|b| (b.y - y).abs() < 1.6 && b.gap(p) < RADIUS) {
+    if blocks.iter().any(|b| b.meets(y) && b.gap(p) < RADIUS) {
         return None;
     }
     // Nor through a thin wall between the seat and the spot.
@@ -120,13 +164,113 @@ fn standing(land: Land, blocks: &[Block], from: Vec3, p: Vec2) -> Option<Vec3> {
     (length < 0.1 || land.sweep(start, way / length, length, 0.1) >= length - 0.05).then_some(feet)
 }
 
+/// Where one can stand at a seat's door on this side, a step beside it if a post or a bumper is right before it: how far along the
+/// car, and the feet. The same place serves for getting in and for getting out.
+fn at_door(land: Land, blocks: &[Block], car: &Car, model: &Model, seat: u8, side: f32) -> Option<(f32, Vec3)> {
+    let (centre, _, f, _) = car.plan(model);
+    let from = centre + f * seat_place(model, seat).z;
+    let (from, place) = (Vec3::new(from.x, car.position.y, from.y), door(car, model, seat, side));
+    [0.0, -0.4, 0.4].into_iter().find_map(|along| standing(land, blocks, from, place + f * along).map(|feet| (along, feet)))
+}
+
+/// Whether one walks straight from `a` to `b`, past the cars, and past the walls if there is a land.
+fn walkable(land: Option<Land>, blocks: &[Block], feet: f32, a: Vec2, b: Vec2) -> bool {
+    // Whoever stands closer to a car than that may leave it, but not come nearer.
+    if blocks.iter().any(|c| c.meets(feet) && c.near(a, b) < SHY.min(c.gap(a) - 0.01)) {
+        return false;
+    }
+    let Some(land) = land else { return true };
+    let (way, length) = (b - a, a.distance(b));
+    let start = Vec3::new(a.x, feet + 0.65, a.y);
+    length < 0.05 || land.sweep(start, Vec3::new(way.x, 0.0, way.y) / length, length, 0.2) >= length - 0.05
+}
+
+/// The way on foot to a door.
+#[derive(Clone, Copy, Debug)]
+struct WayIn {
+    side: f32,
+    along: f32,
+    /// The corner to turn at first; none if the way is straight.
+    via: Option<Vec2>,
+    length: f32,
+}
+
+/// The way to the door on the side `like`, or to the other one if that is nearer or the only one that is free; round the cars that
+/// stand there, never through them. None if nobody gets in here. The player's way is clear of walls too; others slide along a post.
+fn way_in(land: Land, blocks: &[Block], feet: Vec3, car: &Car, model: &Model, seat: u8, like: f32, player: bool) -> Option<WayIn> {
+    let clear = way_past(land, Some(land), blocks, feet, car, model, seat, like);
+    clear.or_else(|| if player { None } else { way_past(land, None, blocks, feet, car, model, seat, like) })
+}
+
+fn way_past(land: Land, walls: Option<Land>, blocks: &[Block], feet: Vec3, car: &Car, model: &Model, seat: u8, like: f32) -> Option<WayIn> {
+    let (here, y) = (flat(feet), feet.y);
+    // Each door's place, and what it costs more.
+    let mut doors: Vec<(Vec2, WayIn, f32)> = Vec::with_capacity(2);
+    for (side, more) in [(like, 0.0), (-like, ACROSS)] {
+        if let Some((along, at)) = at_door(land, blocks, car, model, seat, side) {
+            let at = flat(at);
+            doors.push((at, WayIn { side, along, via: None, length: at.distance(here) }, more));
+        }
+    }
+    let straight = doors.iter().filter(|d| walkable(walls, blocks, y, here, d.0));
+    if let Some(d) = straight.min_by(|a, b| (a.1.length + a.2).total_cmp(&(b.1.length + b.2))) {
+        return Some(d.1);
+    }
+    if doors.is_empty() {
+        return None;
+    }
+
+    // From corner to corner of the nearest cars, the shortest way first.
+    let middle = car.plan(model).0;
+    let mut around: Vec<&Block> = blocks.iter().filter(|b| b.meets(y)).collect();
+    around.sort_by(|a, b| a.plan.0.distance_squared(middle).total_cmp(&b.plan.0.distance_squared(middle)));
+    around.truncate(8);
+    let open = |p: &Vec2| land.keep(*p, y) == *p && around.iter().all(|b| b.gap(*p) >= SHY);
+    let mut points = vec![here];
+    points.extend(around.iter().flat_map(|b| b.corners()).filter(open));
+    let first = points.len();
+    points.extend(doors.iter().map(|d| d.0));
+    let mut far = vec![f32::INFINITY; points.len()];
+    let mut from = vec![0; points.len()];
+    let mut done = vec![false; points.len()];
+    far[0] = 0.0;
+    loop {
+        let next = (0..points.len()).filter(|i| !done[*i] && far[*i] < ROUND).min_by(|a, b| far[*a].total_cmp(&far[*b]))?;
+        if next >= first {
+            let (_, way, more) = doors[next - first];
+            let mut turn = next;
+            while from[turn] != 0 {
+                turn = from[turn];
+            }
+            return Some(WayIn { via: Some(points[turn]), length: far[next] - more, ..way });
+        }
+        done[next] = true;
+        for i in 1..points.len() {
+            let more = if i >= first { doors[i - first].2 } else { 0.0 };
+            let there = far[next] + points[next].distance(points[i]) + more;
+            if !done[i] && there < far[i].min(ROUND) && walkable(walls, blocks, y, points[next], points[i]) {
+                (far[i], from[i]) = (there, next);
+            }
+        }
+    }
+}
+
 /// Where somebody leaving a seat ends up: the own door, the other one, round the ends, then the nearest free place round the car.
+/// Never on the far side of another car.
 pub fn way_out<'a>(land: impl Into<Land<'a>>, blocks: &[Block], car: &Car, model: &Model, seat: u8) -> Option<Vec3> {
     let land = land.into();
     let (centre, l, f, half) = car.plan(model);
     let from = Vec3::new(centre.x, car.position.y, centre.y);
     let side = side_of(seat);
-    let near = [door(car, model, seat, side), door(car, model, seat, -side), centre - f * (half.y + 0.7), centre + f * (half.y + 0.7)];
+    if let Some((_, feet)) = [side, -side].into_iter().find_map(|s| at_door(land, blocks, car, model, seat, s)) {
+        return Some(feet);
+    }
+    let through = |p: Vec2| {
+        let d = p - centre;
+        let hull = centre + l * d.dot(l).clamp(-half.x, half.x) + f * d.dot(f).clamp(-half.y, half.y);
+        !walkable(None, blocks, car.position.y, hull, p)
+    };
+    let near = [centre - f * (half.y + 0.7), centre + f * (half.y + 0.7)];
     let ring = (1..=6).flat_map(|r| {
         let grow = r as f32 * 0.5;
         (0..16).map(move |i| {
@@ -134,7 +278,7 @@ pub fn way_out<'a>(land: impl Into<Land<'a>>, blocks: &[Block], car: &Car, model
             centre + l * a.x * (half.x + grow + 0.4) + f * a.y * (half.y + grow + 0.4)
         })
     });
-    near.into_iter().chain(ring).find_map(|p| standing(land, blocks, from, p))
+    near.into_iter().chain(ring).filter(|p| !through(*p)).find_map(|p| standing(land, blocks, from, p))
 }
 
 // ---- in the game --------------------------------------------------------------------------------------------------------
@@ -170,10 +314,25 @@ pub struct Entering {
     pulled: Option<Entity>,
     /// How long the player has been steering away from the door.
     away: f32,
+    /// Where to stand at the door, metres along the car.
+    along: f32,
+    /// The corner to walk to first.
+    via: Option<Vec2>,
+    /// The shortest that was left of the way, seconds until the next look at it, and how often there was none.
+    left: f32,
+    look: f32,
+    lost: u8,
 }
 impl Entering {
     pub fn walks(&self) -> bool {
         self.stage == Stage::Walk
+    }
+    fn take(&mut self, way: WayIn) {
+        (self.side, self.along, self.via, self.look, self.lost) = (way.side, way.along, way.via, 0.3, 0);
+        // The time to give up counts from the last piece of way done.
+        if way.length < self.left - 0.5 {
+            (self.left, self.t) = (way.length, 0.0);
+        }
     }
 }
 
@@ -210,6 +369,7 @@ pub(crate) fn answer_get_in(
     mut asked: MessageReader<GetIn>,
     crafts: Query<(), With<OffRoad>>,
     mut commands: Commands,
+    (town, footing): (Res<Town>, Option<Res<Footing>>),
     fleet: Res<Fleet>,
     centre: Res<Centre>,
     people: Query<(&Body, &Knocked, &Owner, Has<Player>), (With<Person>, Without<Dead>, Without<Seated>, Without<Entering>)>,
@@ -217,7 +377,9 @@ pub(crate) fn answer_get_in(
     seeds: Query<&Person>,
     mut cars: Cars,
     mut told: MessageWriter<GotIn>,
+    mut notice: MessageWriter<Notice>,
 ) {
+    let land = Land::new(&town.solids, footing.as_deref());
     let mut busy: Vec<Entity> = Vec::new();
     let asked: Vec<GetIn> = asked.read().copied().collect();
     for g in &asked {
@@ -226,6 +388,8 @@ pub(crate) fn answer_get_in(
             continue;
         }
         let Ok((body, knocked, whose, player)) = people.get(g.who) else { continue };
+        let unseen = !player && body.at.distance(centre.0) > 70.0;
+        let blocks = if unseen { Vec::new() } else { blocks_near(&cars, &fleet, body.at) };
         let Ok((_, car, built, mut vehicle, pedals, motion, owner)) = cars.get_mut(g.car) else { continue };
         if g.seat >= 4 || vehicle.shape <= 0.0 || knocked.limp || busy.contains(&g.who) || vehicle.seats.contains(&Some(g.who)) {
             continue;
@@ -237,7 +401,7 @@ pub(crate) fn answer_get_in(
         let model = &fleet.models[built.model];
         let p = flat(body.at);
         let speed = car.velocity.length();
-        if !player && inside.is_none() && (gap(car, model, p) < 0.05 || body.at.distance(centre.0) > 70.0) {
+        if !player && inside.is_none() && (gap(car, model, p) < 0.05 || unseen) {
             // Out of sight, or put into the car by whoever made them: no need to act it out.
             vehicle.seats[g.seat as usize] = Some(g.who);
             busy.push(g.who);
@@ -247,18 +411,24 @@ pub(crate) fn answer_get_in(
         }
         let own = side_of(g.seat);
         let far = |side: f32| p.distance(door(car, model, g.seat, side));
-        // The driver's seat can be reached from the pavement side too, over the other seat.
-        let side = if far(-own) + 0.8 < far(own) { -own } else { own };
         let reach = if player { AT_HAND } else { 9.0 };
-        if speed > TAP || far(side) > reach || (body.at.y - car.position.y).abs() > 1.6 {
+        if speed > TAP || far(own).min(far(-own)) > reach || (body.at.y - car.position.y).abs() > 1.6 {
             continue;
         }
+        // The driver's seat can be reached from the pavement side too, over the other seat.
+        let Some(way) = way_in(land, &blocks, body.at, car, model, g.seat, own, player) else {
+            if player {
+                notice.write(Notice { text: NO_ROOM_IN.into(), big: false, answer: true });
+            }
+            continue;
+        };
+        let side = way.side;
         // Only a car that its owner moves can have a driver without a body. A parked one is empty, and so is a police car whose
         // crew got out, and so is one whose own driver comes back to it.
         let guided = *motion == Motion::Guided && vehicle.keeper == Keeper::Civilian;
-        let unseen = g.seat == 0 && inside.is_none() && guided && *whose != *owner;
+        let hidden = g.seat == 0 && inside.is_none() && guided && *whose != *owner;
         let seed = inside.and_then(|e| seeds.get(e).ok()).map_or(g.car.index_u32() ^ vehicle.paint, |p| p.seed);
-        let driver = unseen || inside.is_some_and(|e| !dead.contains(e));
+        let driver = hidden || inside.is_some_and(|e| !dead.contains(e));
         // Beside the driver one only rides along. And nobody takes a car away from themselves: an officer who gets back in
         // drives on for the police.
         if player && g.seat == 0 || g.force && *whose != *owner {
@@ -272,9 +442,14 @@ pub(crate) fn answer_get_in(
             t: 0.0,
             side,
             resist: driver && side == own && temper(seed, speed, false) == Temper::Resist,
-            unseen,
+            unseen: hidden,
             pulled: None,
             away: 0.0,
+            along: way.along,
+            via: way.via,
+            left: way.length,
+            look: 0.3,
+            lost: 0,
         });
     }
 }
@@ -294,6 +469,7 @@ pub(crate) fn step_entering(
     mut got_out: MessageWriter<GotOut>,
     mut make: MessageWriter<MakePerson>,
     mut hurt: MessageWriter<Hurt>,
+    mut notice: MessageWriter<Notice>,
 ) {
     let land = Land::new(&town.solids, footing.as_deref());
     for (who, mut e, player, is_dead) in &mut entering {
@@ -319,12 +495,18 @@ pub(crate) fn step_entering(
         e.t += clock.dt;
         let seat = e.seat as usize;
         let caught = player && police.as_ref().is_some_and(|p| p.by.is_some() || p.hands_up);
+        if e.lost > 2 || e.walks() && e.t > 5.0 {
+            // Somebody parked there meanwhile, or stands in the way for good.
+            if player {
+                notice.write(Notice { text: NO_ROOM_IN.into(), big: false, answer: true });
+            }
+            stop(&mut commands, &mut people);
+            continue;
+        }
         if is_dead || caught || knocked.limp || vehicle.shape <= 0.0 || car.velocity.length() > HOLD + 1.0 || e.t > 5.0 {
             stop(&mut commands, &mut people);
             continue;
         }
-        let place = door(car, model, e.seat, e.side);
-        let to = place - flat(body.at);
         let (_, _, _, half) = car.plan(model);
         let inwards = -left(car.yaw) * e.side;
         *walk = Walk { way: Vec2::ZERO, speed: 0.0, face: Some(inwards.x.atan2(inwards.y)), jump: false };
@@ -334,18 +516,28 @@ pub(crate) fn step_entering(
         }
         match e.stage {
             Stage::Walk => {
+                let here = flat(body.at);
+                e.look -= clock.dt;
+                if e.look <= 0.0 || e.lost == 0 && e.via.is_some_and(|v| v.distance(here) < 0.2) {
+                    match way_in(land, &blocks, body.at, car, model, e.seat, e.side, player) {
+                        Some(way) => e.take(way),
+                        None => (e.lost, e.look) = (e.lost + 1, 0.3),
+                    }
+                    e.resist &= e.side == side_of(e.seat);
+                }
+                let to = e.via.unwrap_or(door(car, model, e.seat, e.side) + forward(car.yaw) * e.along) - here;
                 let d = to.length();
                 if player {
                     e.away = if pressed.focus == Focus::Game && pressed.step.length() > 0.5 { e.away + clock.dt } else { 0.0 };
                 }
                 if e.away > 0.7 {
                     stop(&mut commands, &mut people);
-                } else if d < 0.3 || e.t > 1.3 && d < half.x + 0.6 {
+                } else if e.via.is_none() && e.lost == 0 && (d < 0.3 || e.t > 1.3 && d < half.x + 0.6) {
                     let full = e.unseen || vehicle.seats[seat].is_some_and(|x| x != who);
                     (e.stage, e.t) = (if full { Stage::Pull } else { Stage::Climb }, 0.0);
                 } else {
-                    let speed = (if d > 1.6 { 4.2 } else { 2.4_f32 }).min(d * 6.0).max(0.8) + car.velocity.length();
-                    *walk = Walk { way: to / d, speed, face: None, jump: false };
+                    let speed = if e.via.is_some() { 3.8 } else { (if d > 1.6 { 4.2 } else { 2.4_f32 }).min(d * 6.0).max(0.8) };
+                    *walk = Walk { way: to.normalize_or_zero(), speed: speed + car.velocity.length(), face: None, jump: false };
                 }
             }
             Stage::Pull => {
@@ -364,11 +556,15 @@ pub(crate) fn step_entering(
                 if e.t < PULL_SECONDS {
                     continue;
                 }
-                // Out on the driver's own side, a step behind the door, where the thief is not standing.
+                // Out on the driver's own side if there is room, a step behind the door, where the thief is not standing.
                 let own = side_of(e.seat);
                 let from = Vec3::new(car.position.x, car.position.y, car.position.z);
-                let beside = door(car, model, e.seat, own) - forward(car.yaw) * 0.95 + left(car.yaw) * own * 0.35;
-                let feet = standing(land, &blocks, from, beside).or_else(|| way_out(land, &blocks, car, model, e.seat)).unwrap_or(body.at);
+                let beside = [own, -own].into_iter().find_map(|s| {
+                    let p = door(car, model, e.seat, s) - forward(car.yaw) * 0.95 + left(car.yaw) * s * 0.35;
+                    standing(land, &blocks, from, p).map(|feet| (feet, s))
+                });
+                let (feet, own) =
+                    beside.or_else(|| way_out(land, &blocks, car, model, e.seat).map(|feet| (feet, own))).unwrap_or((body.at, own));
                 let yaw = car.yaw + own * std::f32::consts::FRAC_PI_2;
                 if let Some(out) = vehicle.seats[seat].take() {
                     let limp = dead.contains(out);
@@ -520,7 +716,7 @@ pub(crate) fn answer_get_out(
         };
         let Some((feet, side)) = spot else {
             if player {
-                notice.write(Notice { text: "NO ROOM TO GET OUT".into(), big: false, answer: false });
+                notice.write(Notice { text: "NO ROOM TO GET OUT".into(), big: false, answer: true });
             }
             return *waited < 6.0 && !player;
         };
@@ -560,13 +756,18 @@ pub(crate) struct Chase {
     noticed: bool,
     /// Seconds before the next one may start.
     rest: f32,
+    /// The nearest car, the one the prompt names, whether one gets in, and the seconds until the next look.
+    choice: Option<(Entity, Entity, bool)>,
+    look: f32,
+    /// Seconds in which the key means: out, though no door opens.
+    insists: f32,
 }
 
 /// The player's own hand on the door: the prompt, the key, and the run after a rolling car.
 pub(crate) fn player_at_door(
     pressed: Res<Pressed>,
     clock: Res<Clock>,
-    town: Res<Town>,
+    (town, footing): (Res<Town>, Option<Res<Footing>>),
     fleet: Res<Fleet>,
     mut game: ResMut<Game>,
     mut prompt: ResMut<Prompt>,
@@ -578,10 +779,13 @@ pub(crate) fn player_at_door(
     mut get_in: MessageWriter<GetIn>,
     mut get_out: MessageWriter<GetOut>,
     mut alarm: MessageWriter<Alarm>,
+    mut notice: MessageWriter<Notice>,
 ) {
+    let land = Land::new(&town.solids, footing.as_deref());
     game.reach = None;
     game.sitting += clock.dt;
     chase.rest = (chase.rest - clock.dt).max(0.0);
+    (chase.look, chase.insists) = (chase.look - clock.dt, (chase.insists - clock.dt).max(0.0));
     let Ok((me, body, walker, knocked, mut walk, seated, entering, dead)) = player.single_mut() else { return };
     let caught = police.is_some_and(|p| p.by.is_some());
     let tap = pressed.now(Action::EnterCar) && pressed.focus == Focus::Game && !caught;
@@ -589,6 +793,22 @@ pub(crate) fn player_at_door(
         chase.car = None;
         if tap && !dead && game.sitting > 0.4 {
             let speed = cars.get(seated.car).map_or(0.0, |c| c.1.velocity.length());
+            // By a door, as one gets in. Over an end only if they insist: they may not get in again. A burning car has no rules.
+            let shut = cars.get(seated.car).is_ok_and(|(_, car, built, vehicle, ..)| {
+                let model = &fleet.models[built.model];
+                if speed > DIVE || model.bike.is_some() || vehicle.shape <= 0.0 || vehicle.on_fire {
+                    return false;
+                }
+                let blocks = blocks_near(&cars, &fleet, car.position);
+                let no_door = [1.0, -1.0].iter().all(|s| at_door(land, &blocks, car, model, seated.seat, *s).is_none());
+                no_door && way_out(land, &blocks, car, model, seated.seat).is_some()
+            });
+            if shut && chase.insists == 0.0 {
+                chase.insists = INSISTS;
+                notice.write(Notice { text: "NO ROOM AT THE DOORS · F AGAIN: CLIMB OUT".into(), big: false, answer: true });
+                return;
+            }
+            chase.insists = 0.0;
             get_out.write(GetOut { who: me, dive: speed > DIVE });
         }
         return;
@@ -646,8 +866,13 @@ pub(crate) fn player_at_door(
         return;
     }
 
-    // The nearest door, one in front before one behind.
-    let mut best: Option<(f32, Entity, f32)> = None;
+    // The cars at hand by their nearer door, one in front before one behind.
+    let start = body.at + Vec3::Y * 1.0;
+    let sees = |to: Vec2| {
+        let d = to.length();
+        d < 0.1 || town.solids.sweep(start, Vec3::new(to.x, 0.0, to.y) / d, d, 0.1) > d - 0.1
+    };
+    let mut at_hand: Vec<(f32, Entity, f32)> = Vec::new();
     for (entity, car, built, vehicle, ..) in &cars {
         let speed = car.velocity.length();
         let up = (car.position.y - body.at.y).abs();
@@ -662,25 +887,51 @@ pub(crate) fn player_at_door(
         } else {
             REACH
         };
+        let touching = gap(car, model, feet) < 1.5 && speed <= TAP;
+        let (centre, l, f, half) = car.plan(model);
+        let d = feet - centre;
+        let metal = centre + l * d.dot(l).clamp(-half.x, half.x) + f * d.dot(f).clamp(-half.y, half.y);
+        let mut best = f32::INFINITY;
         for side in [1.0, -1.0] {
             let to = door(car, model, 0, side) - feet;
             let d = to.length();
-            let touching = gap(car, model, feet) < 1.5 && speed <= TAP;
             let score = d + 0.35 * (1.0 - to.normalize_or_zero().dot(ahead));
-            if d > if touching { AT_HAND } else { reach } || best.is_some_and(|b| b.0 <= score) {
-                continue;
-            }
-            let start = body.at + Vec3::Y * 1.0;
-            let way = Vec3::new(to.x, 0.0, to.y);
-            if d < 0.1 || town.solids.sweep(start, way / d, d, 0.1) > d - 0.1 {
-                best = Some((score, entity, speed));
+            // No wall before the door, or the car itself is on this side of it.
+            if d <= if touching { AT_HAND } else { reach } && score < best && (sees(to) || speed <= TAP && sees(metal - feet)) {
+                best = score;
             }
         }
+        if best.is_finite() {
+            at_hand.push((best, entity, speed));
+        }
     }
-    let Some((_, target, speed)) = best else { return };
-    let Ok((_, _, built, vehicle, _, motion, owner)) = cars.get(target) else { return };
+    at_hand.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let Some(&(_, first, _)) = at_hand.first() else { return };
+    // The nearest one that can be entered; a look now and then is enough, but the key gets a fresh one.
+    let known = chase.choice.filter(|c| !tap && chase.look > 0.0 && c.0 == first && at_hand.iter().any(|h| h.1 == c.1));
+    let (_, target, room) = known.unwrap_or_else(|| {
+        let blocks = blocks_near(&cars, &fleet, body.at);
+        let opens = |e: Entity| {
+            let way = |c: &Car, m: &Model| way_in(land, &blocks, body.at, c, m, 0, side_of(0), true);
+            cars.get(e).is_ok_and(|c| way(c.1, &fleet.models[c.2.model]).is_some())
+        };
+        let found = at_hand.iter().take(3).find(|h| h.2 > TAP || opens(h.1)).map(|h| h.1);
+        (first, found.unwrap_or(first), found.is_some())
+    });
+    if known.is_none() {
+        (chase.choice, chase.look) = (Some((first, target, room)), 0.25);
+    }
+    let Ok((_, car, built, vehicle, _, motion, owner)) = cars.get(target) else { return };
+    let speed = car.velocity.length();
     let model = &fleet.models[built.model];
     let name = model.name.to_uppercase();
+    if !room {
+        prompt.offer(5, format!("NO ROOM TO GET {} THE {name}", if model.bike.is_some() { "ON" } else { "INTO" }));
+        if tap {
+            notice.write(Notice { text: NO_ROOM_IN.into(), big: false, answer: true });
+        }
+        return;
+    }
     game.reach = Some(target);
     if speed > TAP {
         prompt.offer(20, format!("HOLD F  JACK THE {name}"));
@@ -734,6 +985,89 @@ mod tests {
     }
     fn turned(z: f32) -> Obb {
         Obb::new(Vec3::new(0.0, 2.0, z), Vec3::new(30.0, 4.0, 0.3), 0.0, 0.0, Kind::Solid)
+    }
+
+    /// Cars beside a truck that looks along +z in the middle: how far from it, on which side.
+    fn beside_a_truck(slots: &[(f32, f32)]) -> (Car, Model, Vec<Block>) {
+        let read = |id: &str| Model::read(&Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("assets/cars/{id}.json"))).unwrap();
+        let (truck, small) = (read("tolvan_box"), read("mote_hatch"));
+        let put = |x: f32, z: f32, m: &Model| {
+            let mut car = Car::new(Vec3::ZERO, 0.0);
+            car.set_middle(m, Vec3::new(x, 0.0, z), 0.0);
+            let block = Block { entity: Entity::PLACEHOLDER, y: 0.0, plan: car.plan(m) };
+            (car, block)
+        };
+        let (car, own) = put(0.0, 0.0, &truck);
+        let parked = |&(slot, side): &(f32, f32)| put(side * (truck.half().x + slot + small.half().x), seat_place(&truck, 0).z, &small).1;
+        let blocks = std::iter::once(own).chain(slots.iter().map(parked)).collect();
+        (car, truck, blocks)
+    }
+
+    #[test]
+    fn a_way_passes_a_car_beside_it_and_not_through_it() {
+        let b = Block { entity: Entity::PLACEHOLDER, y: 0.0, plan: (Vec2::new(5.0, 0.0), Vec2::X, Vec2::Y, Vec2::new(1.0, 2.0)) };
+        let near = |a: [f32; 2], c: [f32; 2]| b.near(a.into(), c.into());
+        assert_eq!((near([0.0, 0.0], [9.0, 0.0]), near([5.0, 0.0], [5.0, 9.0])), (0.0, 0.0));
+        assert!((near([3.5, -9.0], [3.5, 9.0]) - 0.5).abs() < 1e-4);
+        assert!((near([0.0, 0.0], [3.0, 0.0]) - 1.0).abs() < 1e-4, "it ends before the car");
+        // Slantwise past the corner at (4, 2).
+        assert!((near([3.0, 2.0], [4.0, 3.0]) - 0.5f32.sqrt()).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_blocked_door_sends_one_round_to_the_other() {
+        let (world, feet) = (World::default(), Vec3::new(1.137 + 0.5, 0.0, 0.2));
+        let way = |slots: &[(f32, f32)]| {
+            let (car, m, blocks) = beside_a_truck(slots);
+            way_in((&world).into(), &blocks, feet, &car, &m, 0, 1.0, true)
+        };
+        let free = way(&[]).unwrap();
+        assert!(free.side == 1.0 && free.via.is_none(), "{free:?}");
+        let wide = way(&[(1.0, 1.0)]).unwrap();
+        assert!(wide.side == 1.0 && wide.via.is_none(), "room enough between them: {wide:?}");
+        assert!(way(&[(0.25, 1.0), (0.25, -1.0)]).is_none(), "both doors are blocked");
+        let round = way(&[(0.25, 1.0)]).unwrap();
+        assert!(round.side == -1.0 && round.via.is_some() && (8.0..ROUND).contains(&round.length), "{round:?}");
+
+        // All the way there, and never through the metal.
+        let (car, m, blocks) = beside_a_truck(&[(0.25, 1.0)]);
+        let (mut p, mut walked) = (feet, 0.0);
+        while walked < 20.0 {
+            let way = way_in((&world).into(), &blocks, p, &car, &m, 0, -1.0, true).expect("the way goes on");
+            let to = way.via.unwrap_or(door(&car, &m, 0, way.side) + Vec2::Y * way.along) - flat(p);
+            if way.via.is_none() && to.length() < 0.1 {
+                break;
+            }
+            let step = to.clamp_length_max(0.1);
+            (p, walked) = (p + Vec3::new(step.x, 0.0, step.y), walked + 0.1);
+            assert!(blocks.iter().all(|b| b.gap(flat(p)) > SHY - 0.02), "through a car at {p}");
+        }
+        assert!(p.x < -1.137 && walked < ROUND, "{p} after {walked} m");
+    }
+
+    #[test]
+    fn a_wall_at_the_one_side_and_a_car_at_the_other_leave_no_door() {
+        // The truck's own half width, and then a wall.
+        let world = World::from_boxes(vec![wall(-1.6)]);
+        let (car, m, blocks) = beside_a_truck(&[(0.25, 1.0)]);
+        assert!(way_in((&world).into(), &blocks, Vec3::new(0.0, 0.0, -5.0), &car, &m, 0, 1.0, true).is_none());
+        assert!([1.0, -1.0].iter().all(|s| at_door((&world).into(), &blocks, &car, &m, 0, *s).is_none()), "nor does one get out there");
+        let end = way_out(&world, &blocks, &car, &m, 0).unwrap();
+        assert!(end.z.abs() > 4.0, "over an end, if need be: {end}");
+    }
+
+    #[test]
+    fn nobody_gets_out_through_the_car_beside() {
+        let (m, car) = (model(), Car::new(Vec3::ZERO, 0.0));
+        let block = |x: f32| {
+            let beside = Car::new(Vec3::new(x, 0.0, 0.0), 0.0);
+            Block { entity: Entity::PLACEHOLDER, y: 0.0, plan: beside.plan(&m) }
+        };
+        let off = m.half().x * 2.0 + 0.3;
+        // Walls before and behind, so near that nobody squeezes past.
+        let world = World::from_boxes(vec![turned(2.6), turned(-2.6)]);
+        assert!(way_out(&world, &[block(0.0), block(off), block(-off)], &car, &m, 0).is_none());
+        assert!(way_out(&world, &[block(0.0), block(off)], &car, &m, 0).unwrap().x < -1.0);
     }
 
     #[test]
