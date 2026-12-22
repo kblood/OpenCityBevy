@@ -8,4 +8,6 @@ publish = false
 
 [dependencies]
 oc-city = { path = "../bevy/same/oc-city" }
+oc-water = { path = "../bevy/same/oc-water", default-features = false }
+glam = { workspace = true, features = ["std", "i32"] }
 oc-amiga-render = { path = "../render" }

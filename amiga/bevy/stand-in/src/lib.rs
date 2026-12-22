@@ -11,7 +11,7 @@ pub mod audio;
 #[cfg(feature = "scene")]
 pub mod core_pipeline;
 #[cfg(feature = "measure")]
-mod measure;
+pub mod measure;
 #[cfg(feature = "scene")]
 pub mod pbr;
 #[cfg(feature = "scene")]
@@ -21,7 +21,7 @@ pub mod shader;
 #[cfg(feature = "scene")]
 pub mod sprite;
 #[cfg(all(feature = "measure", windows, target_arch = "x86_64"))]
-mod steps;
+pub mod steps;
 #[cfg(feature = "scene")]
 pub mod winit;
 

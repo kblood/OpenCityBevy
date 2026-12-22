@@ -1,4 +1,5 @@
 //! Draws five views to PNG and counts the work: `cargo run --release --example shots -- data/downtown.oca shots`.
+//! With `count` at the end it also counts every instruction, which takes some minutes.
 //! Only this program knows a PC; the library it uses has neither std nor floating point.
 
 #[cfg(all(windows, target_arch = "x86_64"))]
@@ -197,7 +198,11 @@ fn weigh(_: impl FnMut()) -> (f64, usize) {
 
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().collect();
-    let [_, file, folder] = &args[..] else { return Err("shots <district.oca> <folder>".into()) };
+    let (file, folder, count) = match &args[..] {
+        [_, file, folder] => (file, folder, false),
+        [_, file, folder, count] if count == "count" => (file, folder, true),
+        _ => return Err("shots <district.oca> <folder> [count]".into()),
+    };
     fs::create_dir_all(folder)?;
     let city = City::read(&fs::read(file)?).map_err(|e| format!("{e:?}"))?;
     let (r, sines) = (Reciprocals::default(), Sines::default());
@@ -244,7 +249,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             if w.textured + w.flat + w.sky != (width * height) as u32 {
                 println!("  !! {} pixels written", w.textured + w.flat + w.sky);
             }
-            let whole = weigh(|| {
+            let weigh = |frame: &mut dyn FnMut()| if count { weigh(frame) } else { (0.0, 0) };
+            let whole = weigh(&mut || {
                 front.look(&city, &view, &mut Work::default());
                 soft.draw(&city, &view, &front, &r, &sines);
             });
@@ -263,7 +269,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             gl.calls = 0;
             scene.draw(&city, &view, &front, &sines, &mut gl);
             let mut nothing = Scene::new(&city, shot.night, &mut Nothing);
-            let ours = weigh(|| {
+            let ours = weigh(&mut || {
                 front.look(&city, &view, &mut Work::default());
                 nothing.draw(&city, &view, &front, &sines, &mut Nothing);
             });
@@ -299,6 +305,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!(
         "\n| view | size | software: million PC instructions | in KB of code | our side of the 3D library: million | in KB |\n|---|---|---|---|---|---|"
     );
-    third.iter().for_each(|l| println!("{l}"));
+    if count {
+        third.iter().for_each(|l| println!("{l}"));
+    }
     Ok(())
 }

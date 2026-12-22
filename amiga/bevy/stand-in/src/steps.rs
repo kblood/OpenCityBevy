@@ -37,6 +37,8 @@ unsafe impl Sync for Spans {}
 static ALL: Spans = Spans(UnsafeCell::new([0; SPANS]));
 static FLOAT: Spans = Spans(UnsafeCell::new([0; SPANS]));
 static COUNT: [AtomicU64; KINDS.len()] = [const { AtomicU64::new(0) }; KINDS.len()];
+/// All of them, and the float ones, for whoever wants to know how far it is.
+static SO_FAR: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 static ON: AtomicBool = AtomicBool::new(false);
 static BASE: AtomicUsize = AtomicUsize::new(0);
 static END: AtomicUsize = AtomicUsize::new(0);
@@ -167,6 +169,10 @@ extern "system" fn step(p: *mut Pointers) -> i32 {
                 14
             };
             COUNT[kind].fetch_add(1, Relaxed);
+            SO_FAR[0].fetch_add(1, Relaxed);
+            if FLOATS.contains(&kind) {
+                SO_FAR[1].fetch_add(1, Relaxed);
+            }
             *(p.context.add(0x44) as *mut u32) |= 0x100;
         }
         -1
@@ -183,10 +189,16 @@ pub fn begin() {
         HANDLER.store(AddVectoredExceptionHandler(1, step), Relaxed);
         (*ALL.0.get()).fill(0);
         (*FLOAT.0.get()).fill(0);
-        COUNT.iter().for_each(|c| c.store(0, Relaxed));
+        COUNT.iter().chain(&SO_FAR).for_each(|c| c.store(0, Relaxed));
         ON.store(true, Ordering::SeqCst);
         std::arch::asm!("pushfq", "or qword ptr [rsp], 0x100", "popfq", "nop");
     }
+}
+
+/// Instructions since [`begin`], and the float ones among them.
+#[allow(dead_code)]
+pub fn so_far() -> [u64; 2] {
+    [SO_FAR[0].load(Relaxed), SO_FAR[1].load(Relaxed)]
 }
 
 /// Millions of instructions since [`begin`], and the KB of code they were in.

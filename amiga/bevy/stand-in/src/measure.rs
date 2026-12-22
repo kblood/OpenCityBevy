@@ -31,6 +31,11 @@ unsafe impl GlobalAlloc for Counted {
 #[global_allocator]
 static MEMORY: Counted = Counted;
 
+/// Bytes the program holds, and the most it ever held.
+pub fn held() -> (usize, usize) {
+    (HELD.load(Relaxed), MOST.load(Relaxed))
+}
+
 #[derive(Resource)]
 struct Measure {
     frame: Instant,

@@ -1,4 +1,4 @@
-//! Makes the district file for an old machine out of the city export: `convert <export folder> <out.oca>`.
+//! Makes the city file for an old machine out of the city export: `convert <export folder> <out.oca> [downtown]`.
 //!
 //! The export's walls are thousands of small boxes, one for every window reveal. Here a building is its roofs, each
 //! let down to the ground as one upright box, with a texture that says how the wall looked.
@@ -8,11 +8,18 @@ use oc_city::{
     export::{BoxRow, City, Tile},
     graph,
 };
+use oc_water::water::{bottom, still};
 use std::{collections::HashMap, error::Error, path::Path};
 
-/// The part of the city that is taken, in metres: the towers downtown and the streets around the place the game begins.
-const AREA: [f32; 4] = [-48.0, -48.0, 528.0, 528.0];
-const TILES: std::ops::Range<i32> = 0..3;
+/// The part of the city that is taken, in metres.
+struct Part {
+    area: R4,
+    tiles: std::ops::Range<i32>,
+}
+/// All of it. The tree's bounds reach 1016 m to all sides.
+const WHOLE: Part = Part { area: [-1013.0, -1013.0, 1013.0, 1013.0], tiles: -9..9 };
+/// The towers and the streets around the place the game begins.
+const DOWNTOWN: Part = Part { area: [-48.0, -48.0, 528.0, 528.0], tiles: 0..3 };
 
 type Rgb = [f32; 3];
 type R4 = [f32; 4];
@@ -235,7 +242,8 @@ fn shade(m: &Material, night: bool, light: usize, haze: usize, texel: usize) -> 
         pane = scale(pane, 0.55 + 0.45 * sun);
     }
     let c = mix(wall, pane, glass);
-    let far = 1.0 - (-(haze as f32 * 64.0) / if night { 330.0 } else { 520.0 }).exp();
+    // The last step hides what stops being drawn there, whatever a step's depth is.
+    let far = [0.0, 0.05, 0.12, 0.21, 0.33, 0.47, 0.64, 0.84][haze];
     mix(c, if night { NIGHT_HAZE } else { DAY_HAZE }, far)
 }
 
@@ -404,13 +412,13 @@ fn buildings(tiles: &[&Tile], materials: &mut Materials) -> Vec<Thing> {
 }
 
 /// Trees, lamps and signals that touch nothing placed before them.
-fn street(tiles: &[&Tile], things: &mut Vec<Thing>, materials: &mut Materials) {
+fn street(area: &R4, tiles: &[&Tile], things: &mut Vec<Thing>, materials: &mut Materials) {
     let bark = materials.get([92.0, 72.0, 54.0], false);
     let steel = materials.get([74.0, 80.0, 84.0], false);
     let sides = WEST | EAST | NORTH | SOUTH;
     let square = |x: f32, z: f32, half: f32| [x - half, z - half, x + half, z + half].map(|v| (v * 16.0).round() / 16.0);
     let mut try_add = |t: Thing| {
-        let inside = t.rect[0] > AREA[0] && t.rect[1] > AREA[1] && t.rect[2] < AREA[2] && t.rect[3] < AREA[3];
+        let inside = t.rect[0] > area[0] && t.rect[1] > area[1] && t.rect[2] < area[2] && t.rect[3] < area[3];
         if inside && !things.iter().any(|o| overlap(&o.rect, &t.rect)) {
             things.push(t);
         }
@@ -564,10 +572,39 @@ struct Layer {
     rects: Vec<(R4, u8)>,
 }
 
+/// The bay, its beach and the lake, in strips of eight metres; the game's own rule says where they are.
+fn water(area: &R4, materials: &mut Materials) -> Vec<(R4, u8)> {
+    const STEP: f32 = 8.0;
+    let [sea, sand] = [[58.0, 104.0, 128.0], [206.0, 190.0, 150.0]].map(|c| materials.get(c, false));
+    let mut out: Vec<(R4, u8)> = Vec::new();
+    let cells = |a: f32, b: f32| ((b - a) / STEP) as i32;
+    for j in 0..cells(area[1], area[3]) {
+        let z = area[1] + j as f32 * STEP;
+        let mut row: Vec<(R4, u8)> = Vec::new();
+        for i in 0..cells(area[0], area[2]) {
+            let x = area[0] + i as f32 * STEP;
+            let p = glam::Vec2::new(x + STEP / 2.0, z + STEP / 2.0);
+            let Some(level) = still(p) else { continue };
+            let kind = if bottom(p) < level { sea } else { sand };
+            match row.last_mut() {
+                Some(l) if l.1 == kind && l.0[2] == x => l.0[2] = x + STEP,
+                _ => row.push(([x, z, x + STEP, z + STEP], kind)),
+            }
+        }
+        for r in row {
+            match out.iter_mut().find(|o| o.1 == r.1 && o.0[3] == z && o.0[0] == r.0[0] && o.0[2] == r.0[2]) {
+                Some(above) => above.0[3] = z + STEP,
+                None => out.push(r),
+            }
+        }
+    }
+    out
+}
+
 /// The ground from the top layer down, in cells so that far paint is skipped.
-fn ground(tiles: &[&Tile], materials: &mut Materials) -> Vec<Layer> {
-    let clip = |r: R4| [r[0].max(AREA[0]), r[1].max(AREA[1]), r[2].min(AREA[2]), r[3].min(AREA[3])];
-    let mut layers: Vec<Vec<(R4, u8)>> = vec![Vec::new(); 5];
+fn ground(area: &R4, tiles: &[&Tile], materials: &mut Materials) -> Vec<Layer> {
+    let clip = |r: R4, to: &R4| [r[0].max(to[0]), r[1].max(to[1]), r[2].min(to[2]), r[3].min(to[3])];
+    let mut layers: Vec<Vec<(R4, u8)>> = vec![Vec::new(); 6];
     for f in tiles.iter().flat_map(|t| &t.flats) {
         let r = [f.x - f.width / 2.0, f.z - f.depth / 2.0, f.x + f.width / 2.0, f.z + f.depth / 2.0];
         layers[f.kind.min(2) as usize].push((r, materials.get(hex(f.colour), false)));
@@ -577,23 +614,27 @@ fn ground(tiles: &[&Tile], materials: &mut Materials) -> Vec<Layer> {
         layers[3].push(([s.x0, s.z0, s.x1, s.z1], slab[s.kind.min(2) as usize]));
     }
     // Smaller slabs lie on larger ones.
-    let area = |r: &R4| (r[2] - r[0]) * (r[3] - r[1]);
-    layers[3].sort_by(|a, b| area(&a.0).total_cmp(&area(&b.0)));
+    let size = |r: &R4| (r[2] - r[0]) * (r[3] - r[1]);
+    layers[3].sort_by(|a, b| size(&a.0).total_cmp(&size(&b.0)));
     let road = [66.0, 70.0, 74.0, 78.0, 84.0].map(|c| materials.get([c, c + 1.0, c + 4.0], false));
     for r in tiles.iter().flat_map(|t| &t.roads) {
         layers[4].push(([r.x0, r.z0, r.x1, r.z1], road[r.kind.min(4) as usize]));
     }
+    layers[5] = water(area, materials);
     let mut out = Vec::new();
     for (i, layer) in layers.into_iter().enumerate() {
-        let (cell, far) = [(72.0, 120), (72.0, 420), (72.0, 420), (2000.0, 700), (2000.0, 700)][i];
+        let (cell, far) = [(72.0, 120), (72.0, 420), (72.0, 420), (192.0, 1200), (192.0, 1200), (384.0, 1200)][i];
         let mut cells: std::collections::BTreeMap<(i32, i32), Vec<(R4, u8)>> = Default::default();
         for (r, m) in layer {
-            let r = clip(r);
-            if r[2] - r[0] > 0.05 && r[3] - r[1] > 0.05 {
-                cells
-                    .entry((((r[0] + r[2]) / 2.0 / cell).floor() as i32, ((r[1] + r[3]) / 2.0 / cell).floor() as i32))
-                    .or_default()
-                    .push((r, m));
+            let r = clip(r, area);
+            let at = |v: f32| (v / cell).floor() as i32;
+            // Cut at the cells' edges, so that what lies on each other stays together and in its order.
+            for (x, z) in (at(r[0])..=at(r[2])).flat_map(|x| (at(r[1])..=at(r[3])).map(move |z| (x, z))) {
+                let [x0, z0] = [x, z].map(|k| k as f32 * cell);
+                let r = clip(r, &[x0, z0, x0 + cell, z0 + cell]);
+                if r[2] - r[0] > 0.05 && r[3] - r[1] > 0.05 {
+                    cells.entry((x, z)).or_default().push((r, m));
+                }
             }
         }
         out.extend(cells.into_values().map(|rects| Layer { far, rects }));
@@ -603,12 +644,16 @@ fn ground(tiles: &[&Tile], materials: &mut Materials) -> Vec<Layer> {
 
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().collect();
-    let [_, folder, file] = &args[..] else { return Err("convert <export folder> <out.oca>".into()) };
+    let (folder, file, Part { area, tiles }) = match &args[..] {
+        [_, folder, file] => (folder, file, WHOLE),
+        [_, folder, file, part] if part == "downtown" => (folder, file, DOWNTOWN),
+        _ => return Err("convert <export folder> <out.oca> [downtown]".into()),
+    };
     let city = City::read(Path::new(folder))?;
     let tiles: Vec<&Tile> = city
         .tiles
         .iter()
-        .filter(|t| t.key.split_once('_').is_some_and(|(x, z)| [x, z].iter().all(|k| k.parse().is_ok_and(|k| TILES.contains(&k)))))
+        .filter(|t| t.key.split_once('_').is_some_and(|(x, z)| [x, z].iter().all(|k| k.parse().is_ok_and(|k| tiles.contains(&k)))))
         .collect();
     println!(
         "{} tiles, {} boxes, begins at {:?} looking {}",
@@ -644,14 +689,14 @@ fn main() -> Result<(), Box<dyn Error>> {
     for t in things.iter().filter(|t| t.blocks[0].y1 > 30.0) {
         println!("  tall: {:?} {:.0} m", t.rect.map(|v| v as i32), t.blocks[0].y1);
     }
-    street(&tiles, &mut things, &mut materials);
+    street(&area, &tiles, &mut things, &mut materials);
     println!("{houses} pieces of buildings, {} trees and posts", things.len() - houses);
-    let layers = ground(&tiles, &mut materials);
+    let layers = ground(&area, &tiles, &mut materials);
     let base = materials.get([112.0, 116.0, 106.0], false);
 
     let mut movers: Vec<(f32, f32, f32, u8, u8)> = Vec::new();
     let mut dice = Dice(20_261_222);
-    let inside = |x: f32, z: f32, by: f32| x > AREA[0] + by && z > AREA[1] + by && x < AREA[2] - by && z < AREA[3] - by;
+    let inside = |x: f32, z: f32, by: f32| x > area[0] + by && z > area[1] + by && x < area[2] - by && z < area[3] - by;
     let free = |movers: &[(f32, f32, f32, u8, u8)], things: &[Thing], x: f32, z: f32, room: f32| {
         inside(x, z, 6.0)
             && !movers.iter().any(|m| (m.0 - x).hypot(m.1 - z) < room)
@@ -702,7 +747,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!("{driving} cars driving, {parked} parked, {} people", movers.len() - driving - parked);
 
     let mut tree = Tree::default();
-    tree.part(things, AREA, 1);
+    tree.part(things, area, 1);
     let solids: usize = tree.things.iter().map(|t| t.blocks.len()).sum();
     println!(
         "tree: {} nodes, {} leaves, {} things after cutting, {} deep; {solids} boxes, {} materials",

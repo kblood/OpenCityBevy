@@ -2405,8 +2405,25 @@ dependencies = [
 name = "oc-amiga-convert"
 version = "0.1.0"
 dependencies = [
+ "glam",
  "oc-amiga-render",
  "oc-city",
+ "oc-water",
+]
+
+[[package]]
+name = "oc-amiga-play"
+version = "0.1.0"
+dependencies = [
+ "bevy 0.1.0",
+ "oc-amiga-render",
+ "oc-contract",
+ "oc-economy",
+ "oc-figures",
+ "oc-people",
+ "oc-traffic",
+ "opencity-bevy",
+ "png",
 ]
 
 [[package]]
