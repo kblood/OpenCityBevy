@@ -22,6 +22,8 @@ pub mod estate;
 pub mod fight;
 pub mod finds;
 pub mod leisure;
+#[cfg(test)]
+mod places;
 pub mod rescue;
 pub mod rooms;
 pub mod rumble;

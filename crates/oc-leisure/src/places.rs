@@ -75,6 +75,9 @@ pub const KEEPERS: [Keeper; 3] = [
     },
 ];
 
+/// East of this the pontoons end at the ferry's stages, where the use key is for the ferry.
+const STAGES: f32 = 651.85;
+
 /// Whether a place on foot belongs to one of the games: which, and how far one is from it.
 pub fn near(at: Vec3) -> Option<(Fun, f32)> {
     let p = Vec2::new(at.x, at.z);
@@ -92,7 +95,7 @@ pub fn near(at: Vec3) -> Option<(Fun, f32)> {
     offer(Fun::Range, RANGE_DESK, 2.2);
     offer(Fun::Golf, GOLF_DESK, 2.0);
     offer(Fun::Stall, STALL, 1.8);
-    for (i, pier) in PIERS.iter().enumerate().filter(|q| (q.1.at.y - at.y).abs() < 1.2) {
+    for (i, pier) in PIERS.iter().enumerate().filter(|q| (q.1.at.y - at.y).abs() < 1.2 && at.x < STAGES) {
         offer(Fun::Pier(i), Vec2::new(pier.at.x, pier.at.z), 1.7);
     }
     best
