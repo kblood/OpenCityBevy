@@ -25,8 +25,9 @@ shot 05-harbour-south
 place 613.8 134 45
 hold c 2
 shot 06-car
-place 648.4 236.4 200
-hold c 1.5
+place 648.6 238 200
+hold c 2
+swim 648.2 -6 236 0.6
 shot 07-dropped-bag
 tap e
 wait 0.6
@@ -62,11 +63,17 @@ shot 16-fish
 place 1137 441 205
 hold c 12
 shot 17-hollow
-swim 1133.1 -26.5 434.1 1
-swim 1130.9 -26.5 429 1
+# Down between the containers, then in at the open doors
+swim 1132.6 -26 433.1 0.5
+hold c 4
+swim 1131.6 -30 430.8 0.6
 hold c 1
-shot 18-safe
 state
+shot 18-safe
+tap e
+wait 0.6
+state
+shot 18-safe-taken
 place -150 601 0
 hold c 2
 shot 19-lake
