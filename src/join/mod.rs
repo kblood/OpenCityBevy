@@ -38,6 +38,7 @@ pub mod transit;
 pub mod tuned;
 pub mod wardrobe;
 pub mod water;
+pub mod wildlife;
 pub mod wilds;
 pub mod workshop;
 
@@ -132,5 +133,6 @@ impl Plugin for JoinPlugin {
         app.add_plugins(wardrobe::WardrobeJoin);
         app.add_plugins(tactics::TacticsJoin);
         app.add_plugins(birds::BirdsJoin);
+        app.add_plugins(wildlife::WildlifeJoin);
     }
 }

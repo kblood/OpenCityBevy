@@ -20,6 +20,8 @@
 //! - `animal kind [metres]`: looks at the nearest animal of a kind for a second; with metres it sets the player down so far from it
 //! - `bird kind [metres]`: the same with a bird; where none is near, with metres, it goes to a place where that kind lives at
 //!   this hour first
+//! - `wildlife kind [metres]`: the same with a wild animal; `wildlife put kind [metres]`: one or a group of them so far ahead;
+//!   `wildlife soon [s]`: the next errand with an animal, once there is a place for it; `wildlife mark [metres]`: to where it goes on
 //! - `roam seconds [model]`: runs to and fro about the place, until the model is near, as somebody does who is hunted; with `guard` handcuffs are always shaken off
 //! - `frames seconds name`: lets the frames run free and measures them, and of slow ones tells where the time went
 //! - `costs seconds [crate]`: tells what this crate's systems, or those of the eight dearest, use of a frame, in ms
@@ -865,6 +867,7 @@ struct Look<'w, 's> {
     birds: Res<'w, oc_birds::plugin::Birds>,
     folk: prowl::Folk<'w, 's>,
     tale: story::Tale<'w, 's>,
+    feral: ResMut<'w, oc_wildlife::plugin::Wildlife>,
 }
 
 #[derive(SystemParam)]
@@ -1370,6 +1373,46 @@ fn act(
                     place = body.and_then(|b| watch::place_near(&w.game.solids, &b, number(2, 8.0).max(18.0)));
                 }
                 None => done = (t > 4.0).then_some(false),
+            }
+        }
+        // One of the wild animals: looks at the nearest of a kind, or goes near it; puts some there; and the errands with them.
+        "wildlife" => {
+            let kind = |i: usize| oc_wildlife::creature::Kind::of(word(i));
+            let near = |at: Vec3, yaw: f32, far: f32| {
+                watch::place_near(&w.game.solids, &Body { at, yaw, half: Vec3::splat(0.2), ..default() }, far)
+            };
+            match (look.feral.life.as_mut(), word(1)) {
+                (None, _) => done = (t > 4.0).then_some(false),
+                (Some(life), "put") => {
+                    let to = w.at() + Vec2::new(w.me.yaw.sin(), w.me.yaw.cos()) * number(3, 8.0);
+                    let at = Vec3::new(to.x, w.game.solids.ground(to, w.me.at.y + 0.6, 0.0), to.y);
+                    kind(2).into_iter().for_each(|k| life.place(k, at));
+                    done = Some(kind(2).is_some());
+                }
+                (Some(life), "soon") => {
+                    if first {
+                        life.soon();
+                    }
+                    done = if life.jobs.mark().is_some() { Some(true) } else { (t > number(2, 20.0)).then_some(false) };
+                }
+                (Some(life), "mark") => {
+                    place = life.jobs.mark().and_then(|at| near(at, 0.0, number(2, 3.0)));
+                    done = Some(place.is_some());
+                }
+                (Some(life), _) => {
+                    let all = life.all().filter(|c| Some(c.kind) == kind(1));
+                    match all.min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at))) {
+                        Some(c) if word(2).is_empty() => {
+                            play.look(&w, &mut hands, c.middle());
+                            done = (t > 1.0).then_some(true);
+                        }
+                        Some(c) => {
+                            place = near(c.at, c.yaw, number(2, 5.0));
+                            done = if place.is_some() { Some(true) } else { (t > 4.0).then_some(false) };
+                        }
+                        None => done = (t > 4.0).then_some(false),
+                    }
+                }
             }
         }
         "flee" => {

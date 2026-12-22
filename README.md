@@ -64,6 +64,8 @@ Animals live here too. Pigeons, gulls and strays keep away from people who run a
 
 Look up, too. Sparrows sit on wires and in trees, crows open bins and chase off hawks, ducks and swans keep to the lake, ospreys fish in the bay, bats come at dusk, and each kind has its hours and its places. A birdwatcher at the lake, west of the jetty, has a bird book for the phone: look at a bird until you are sure of it, or take its picture. There are oats for the ducks, and a parrot that has heard too much is missing.
 
+Small and wild ones live by the clock and the weather. In the city: squirrels on trunks and garden walls, raccoons at the bins by night, rats in the alleys, geckos under lamps, frogs after rain, and iguanas, which fall out of the trees when it is cold. In the open country: deer, boar, foxes, rabbits, armadillos, ponies, and in the wetland otters and a black bear. They see and hear you, so crouch and go slowly. A boar or a bear that stands up to you means it: back away. At the end of the south avenue a ranger lends a camera and pays for each new animal in the album. Now and then somebody has lost a watch to a raccoon, or has a snake in the shop.
+
 In an aircraft (F gets in and out; in the air it jumps, and Space opens the parachute):
 
 | Keys | Gamepad | Helicopter | Plane |

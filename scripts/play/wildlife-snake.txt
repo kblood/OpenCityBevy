@@ -1,0 +1,38 @@
+# Small wild animals, last part: the snake in the shop, from the door to the pay. 1.5 minutes.
+#   node scripts/smoke.mjs --play scripts/play/wildlife-snake.txt --limit 240 --out test-results/wildlife-snake
+wait 2
+tap backspace 3
+title off
+weather clear
+guard
+cash 500
+hour 12
+# From here the clothes shop on Wren Plaza is the nearest: its floor has room for the camera beside the snake.
+place 34 64 180
+wait 4
+state
+wildlife soon 40
+wildlife mark 7
+wait 1
+reads 6 snake in my shop
+shot 71-shopkeeper-outside
+wildlife snake 1.4
+wait 1
+shot 72-snake-in-the-shop
+reads 5 pick up the snake
+tap e
+wait 1
+shot 73-snake-in-hand
+wildlife mark 2
+wait 1
+reads 5 let the snake go
+tap e
+wait 1
+shot 74-snake-goes
+wildlife mark 1.8
+wait 1
+reads 5 it is gone
+tap e
+wait 1.5
+shot 75-paid
+state
