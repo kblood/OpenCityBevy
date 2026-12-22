@@ -213,7 +213,9 @@ fn voice_of(model: &str) -> ((&'static str, f32), f32) {
         "halden_suv" | "linden_saloon" => (a, 0.9),
         "vireo_coupe" => (b, 1.0),
         "skarv_gt" => (b, 1.1),
-        "tolvan_box" => (a, 0.8),
+        "tolvan_box" | "army_scout" => (a, 0.8),
+        "army_truck" => (a, 0.72),
+        "army_tracked" => (a, 0.62),
         _ => (a, 1.0),
     }
 }

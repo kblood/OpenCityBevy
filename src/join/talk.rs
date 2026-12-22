@@ -70,22 +70,23 @@ pub fn crossing_calls(mut asked: MessageReader<people::CrossingCall>, mut call: 
 /// The lanes behind a roadblock: no car turns into them while it stands. The traffic has no closed lanes of its own, so the ways
 /// that lead there are taken out of its map, and put back afterwards.
 pub fn red_lanes(
-    red: Res<police::RedLanes>,
+    (red, army): (Res<police::RedLanes>, Res<oc_army::wants::ClosedLanes>),
     roads: Option<ResMut<oc_traffic::plugin::Traffic>>,
     mut was: Local<HashMap<usize, Vec<usize>>>,
 ) {
     let Some(mut roads) = roads else { return };
-    if !red.is_changed() || (red.0.is_empty() && was.is_empty()) {
+    let none = red.0.is_empty() && army.0.is_empty();
+    if !(red.is_changed() || army.is_changed()) || (none && was.is_empty()) {
         return;
     }
     let edges = &mut roads.street.graph.edges;
     for (edge, next) in was.drain() {
         edges[edge].next = next;
     }
-    if red.0.is_empty() {
+    if none {
         return;
     }
-    let closed: Vec<bool> = edges.iter().map(|e| red.0.contains(&e.id)).collect();
+    let closed: Vec<bool> = edges.iter().map(|e| red.0.contains(&e.id) || army.0.contains(&e.id)).collect();
     for i in 0..edges.len() {
         // A way through a junction has one end, so the choice is made in the lane before it.
         let leads = |n: &usize| closed[*n] || (!edges[*n].lane && edges[*n].next.iter().all(|m| closed[*m]));

@@ -1,0 +1,12 @@
+# The frame time over the bay, without the frame limit. Played by scripts/smoke.mjs.
+hour 14
+weather clear
+place 604 90 90
+wait 1
+fast 4
+place 626.4 56 0
+wait 1
+tap f
+wait 1.5
+hold w+a 3
+fast 8 w

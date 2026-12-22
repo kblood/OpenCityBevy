@@ -24,7 +24,6 @@ pub const LAMP: u8 = 4;
 pub const SKY: u8 = 5;
 pub const CAR: u8 = 6;
 pub const BLOB: u8 = 7;
-pub const WATER: u8 = 8;
 pub const LIT_COOL: u8 = 9;
 /// Like a car, but only every other pixel is there: panes of aircraft.
 pub const PANE: u8 = 10;

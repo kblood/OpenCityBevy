@@ -9,7 +9,7 @@
 use crate::bikes::BikeSpec;
 use crate::{G, forward, left, smooth};
 use glam::{EulerRot, Quat, Vec2, Vec3};
-use oc_city::collide::{Plan, World, stay_in_world};
+use oc_city::collide::{Plan, World};
 use std::f32::consts::TAU;
 
 const GRIP: f32 = 1.22;
@@ -529,7 +529,7 @@ impl Bike {
             self.hit(into, c.normal);
         }
         let p = Vec2::new(self.at.x, self.at.z);
-        let kept = stay_in_world(p, spec.size[2] / 2.0);
+        let kept = world.keep_wheels(p, spec.size[2] / 2.0);
         if kept != p {
             let out = (kept - p).normalize_or_zero();
             self.velocity -= out * self.velocity.dot(out).min(0.0);

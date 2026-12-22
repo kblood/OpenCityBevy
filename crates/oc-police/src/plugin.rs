@@ -55,12 +55,14 @@ impl Plugin for PolicePlugin {
             .init_resource::<RedLanes>()
             .init_resource::<wants::Concealed>()
             .init_resource::<wants::ArmyFront>()
+            .init_resource::<wants::Smokes>()
             .init_resource::<Police>()
             .init_resource::<wants::Watch>()
             .add_message::<wants::Report>()
             .add_message::<wants::ReportStopped>()
             .add_message::<wants::ClearStars>()
             .add_message::<wants::SetStars>()
+            .add_message::<wants::Spotted>()
             .add_message::<wants::Cuffed>()
             .add_message::<wants::Arrested>()
             .add_message::<wants::Spiked>()
@@ -190,8 +192,11 @@ struct Police {
     /// The crew up there sees the suspect right now.
     from_above: bool,
     crowns: Crowns,
+    /// Until then the word of others counts that they see the suspect.
+    told_until: f64,
     /// Where soldiers fight.
     fronts: Vec<(Vec2, f32)>,
+    smokes: Vec<(Vec3, f32)>,
     spiked: Vec<Entity>,
     next_patrol: f64,
     next_try: f64,
@@ -228,7 +233,9 @@ impl Default for Police {
             heli_at: None,
             from_above: false,
             crowns: Crowns::default(),
+            told_until: 0.0,
             fronts: vec![],
+            smokes: vec![],
             spiked: vec![],
             next_patrol: 0.0,
             next_try: 0.0,
@@ -463,9 +470,11 @@ fn observe(
     crafts: Query<&Body, (Without<Person>, Without<Vehicle>)>,
     concealed: Res<wants::Concealed>,
     army: Res<wants::ArmyFront>,
+    smokes: Res<wants::Smokes>,
 ) {
     let p = &mut *police;
     p.fronts.clone_from(&army.0);
+    p.smokes.clone_from(&smokes.0);
     if p.crowns.is_empty() {
         p.crowns = Crowns::new(town.city.tiles.iter().flat_map(|t| &t.trees));
     }

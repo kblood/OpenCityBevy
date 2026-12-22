@@ -27,6 +27,9 @@ pub const STANDS: [(&str, &str, i64, u32); 6] = [
 ];
 /// Model, name and list price of the bikes. He buys them but has none to sell.
 pub const BIKES: [(&str, &str, i64); 2] = [("basalt_roadster", "Basalt 650", 820), ("pip_commuter", "Pip 125", 310)];
+/// Vehicles of the army: he takes them, but never has one to sell.
+const ARMY: [(&str, &str, i64); 3] =
+    [("army_truck", "Bastion Hauler", 1900), ("army_scout", "Bastion Outrider", 2600), ("army_tracked", "Bastion Crawler", 6000)];
 /// Middle and yaw of a stand.
 pub fn stand(i: usize) -> (Vec2, f32) {
     (Vec2::new(204.0 + 6.0 * i as f32, STAND_Z), std::f32::consts::PI)
@@ -37,15 +40,15 @@ pub fn name_of(model: &str) -> String {
     if let Some(s) = STANDS.iter().find(|s| s.0 == model) {
         return s.1.into();
     }
-    if let Some(b) = BIKES.iter().find(|b| b.0 == model) {
+    if let Some(b) = BIKES.iter().chain(&ARMY).find(|b| b.0 == model) {
         return b.1.into();
     }
     let words = model.split(['_', '-']).filter(|w| !w.is_empty());
     words.map(|w| w[..1].to_uppercase() + &w[1..]).collect::<Vec<_>>().join(" ")
 }
 pub fn list_price(model: &str) -> i64 {
-    let bike = BIKES.iter().find(|b| b.0 == model).map(|b| b.2);
-    bike.or(STANDS.iter().find(|s| s.0 == model).map(|s| s.2)).unwrap_or(UNKNOWN)
+    let other = BIKES.iter().chain(&ARMY).find(|b| b.0 == model).map(|b| b.2);
+    other.or(STANDS.iter().find(|s| s.0 == model).map(|s| s.2)).unwrap_or(UNKNOWN)
 }
 
 #[derive(Clone, Debug)]
