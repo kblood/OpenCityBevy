@@ -3,7 +3,7 @@
 use naga::valid::{Capabilities, ValidationFlags, Validator};
 
 const BEVY: &str = "
-struct View { world_position: vec3<f32> };
+struct View { clip_from_view: mat4x4<f32>, world_position: vec3<f32> };
 @group(0) @binding(0) var<uniform> view: View;
 fn get_world_from_local(i: u32) -> mat4x4<f32> { return mat4x4<f32>(); }
 fn mesh_position_local_to_world(m: mat4x4<f32>, p: vec4<f32>) -> vec4<f32> { return m * p; }

@@ -160,6 +160,7 @@ const CAR: u32 = 6u;
 const BLOB: u32 = 7u;
 const WATER: u32 = 8u;
 const LIT_COOL: u32 = 9u;
+const TRUNK: u32 = 10u;
 const SIGNAL: u32 = 16u;
 
 const TAG_DETAIL: u32 = 0x1000000u;
@@ -191,7 +192,12 @@ struct Varying {
 fn vertex(v: Vertex) -> Varying {
     var out: Varying;
     let world_from_local = get_world_from_local(v.instance);
-    let world = mesh_position_local_to_world(world_from_local, vec4<f32>(v.position, 1.0));
+    var world = mesh_position_local_to_world(world_from_local, vec4<f32>(v.position, 1.0));
+    if (u32(v.colour.a * 255.0 + 0.5) == TRUNK) {
+        // Far away a trunk is thinner than a pixel and would come and go: it grows to a bit more than one.
+        let pixel = distance(world.xyz, view.world_position.xyz) * 2.0 / (view.clip_from_view[1][1] * look.grid.y);
+        world = vec4<f32>(world.xyz + mesh_normal_local_to_world(v.normal.xyz, v.instance) * max(pixel * 0.55 - 0.1, 0.0), 1.0);
+    }
     out.clip = wobble(position_world_to_clip(world.xyz), world.y);
     out.world = world.xyz;
     out.normal = mesh_normal_local_to_world(v.normal.xyz, v.instance);
