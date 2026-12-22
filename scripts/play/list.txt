@@ -53,3 +53,7 @@ play/side-flight-plan.txt 300
 play/side-second-chair.txt 300
 play/side-look.txt 300
 play/story-23.txt 480
+play/people-juno.txt 300
+play/people-barnaby.txt 300
+play/people-pell.txt 300
+play/people-leopoldine.txt 300
