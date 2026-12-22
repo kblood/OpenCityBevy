@@ -513,6 +513,25 @@ fn a_cab_comes_drives_and_is_paid() {
 }
 
 #[test]
+fn a_cab_sent_away_on_the_road_is_paid_for_half() {
+    let mut game = Game::new();
+    let hero = game.hero;
+    game.put(hero, -60.0, -7.0);
+    game.press(&[Action::Phone, Action::Down, Action::Down, Action::Down, Action::Accept, Action::Accept]);
+    assert!(game.until(90.0, |g| g.told("Your cab is here")));
+    let cab = game.at(game.extra("cab"));
+    game.put(hero, cab.x, cab.y - 2.0);
+    game.wait(0.1);
+    let price: i64 = game.res::<Prompt>().text.rsplit('$').next().unwrap().parse().unwrap();
+    game.press(&[Action::Interact]);
+    game.wait(3.0);
+    assert!(game.app.world().get::<Seated>(hero).is_some() && game.res::<Log>().paid.is_empty());
+    game.press(&[Action::Phone, Action::Down, Action::Down, Action::Down, Action::Accept]);
+    game.wait(0.2);
+    assert_eq!(game.res::<Log>().paid, [-(price / 2)]);
+}
+
+#[test]
 fn a_burning_car_brings_a_fire_truck() {
     let mut game = Game::new();
     let hero = game.hero;
