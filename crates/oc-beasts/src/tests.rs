@@ -21,6 +21,9 @@ fn kinds() -> Vec<Model> {
         Fish::fish(0.4).model(),
         Fish::dolphin(2.3).model(),
         Fish::ray(3.0).model(),
+        FourLegs { trunk: 1.9, tusks: 0.9, tail_size: [1.3, 0.09], ..FourLegs::heavy(2.9) }.model(),
+        Bird::waterfowl(0.34).model(),
+        Bird::fowl(0.3).model(),
     ]
 }
 fn cows(seed: u64, n: usize) -> (Vec<Model>, Herd) {

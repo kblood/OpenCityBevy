@@ -9,7 +9,7 @@ use crate::{
     shape::{Build, Feet, Model, Part, Ring, fine, ring, shade},
 };
 use glam::{Vec2, Vec3};
-use std::f32::consts::{FRAC_PI_2, TAU};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 /// The joints of what [`FourLegs::model`] makes, to hang something of your own on. Legs: front left, front right, hind left, hind right.
 pub mod joint {
@@ -340,6 +340,7 @@ impl FourLegs {
             wide: s.chest[0].max(s.waist[0]) * 0.5 + s.wool,
             foot: s.legs[2] * 0.5,
             trunk: s.trunk > 0.0,
+            hose: [s.trunk * 0.265, s.muzzle[1] * 0.5],
             wags: s.feet == Feet::Paw && s.tail != Tail::Tuft,
         });
 
@@ -893,7 +894,21 @@ pub(crate) struct Rig {
     wide: f32,
     foot: f32,
     trunk: bool,
+    /// The length of a piece of the trunk, and how thick it is where it begins.
+    hose: [f32; 2],
     wags: bool,
+}
+
+/// The angle of something that hangs from this height and is so long, turned up as far as the ground asks for: `way` is -1 for
+/// what gives way backward, 1 for forward. Angles are those of the plane of a leg, so that straight down is half a turn.
+fn over_ground(angle: f32, from: f32, long: f32, way: f32) -> f32 {
+    if long <= 0.0 || from + long * angle.cos() >= 0.0 {
+        return angle;
+    }
+    let level = (-from / long).clamp(-1.0, 1.0).acos();
+    // The nearest such angle on that side.
+    let to = if way < 0.0 { -level } else { level };
+    angle + turn(angle, to)
 }
 
 /// One gait: when in the round each foot comes down, how much of the round it stays, how the body goes with it.
@@ -1197,8 +1212,20 @@ pub(crate) fn pose(r: &Rig, m: &Model, b: &Beast, pose: Pose, time: f32, t: &mut
     let much = b.tail.max(if pose == Pose::Limp { 0.0 } else { 0.05 }) * f32::from(u8::from(pose != Pose::Limp));
     let (fast, wide) = if r.wags { (3.0 + 7.0 * b.tail, 0.75) } else { (2.1, 0.6) };
     let wag = much * wide * (time * fast).sin();
-    t.set(TAIL, sway(wag) * nod(tail.0 - tip * 0.6));
-    t.set(TAIL_END, sway(wag * 1.2) * nod(tail.1));
+    let (mut hangs, mut ends) = (tail.0 - tip * 0.6, tail.1);
+    if side == 0.0 && pose != Pose::Swim {
+        // A long one lies on the ground behind who lies down.
+        let piece = at(TAIL_END) - at(TAIL);
+        let (rest, long, hips) = (piece.to_angle(), piece.length(), tip + rump);
+        let thick = r.foot * 0.5;
+        let loin = body + shift + spun(at(RUMP) - body, tip);
+        let from = loin.x + spun(at(TAIL) - at(RUMP), hips).x - thick;
+        let first = over_ground(rest + hips + hangs, from, long, -1.0);
+        let second = over_ground(first + ends, from + long * first.cos(), long * 1.1, -1.0);
+        (hangs, ends) = (first - rest - hips, second - first);
+    }
+    t.set(TAIL, sway(wag) * nod(hangs));
+    t.set(TAIL_END, sway(wag * 1.2) * nod(ends));
     for i in 0..2 {
         // Now and then one twitches.
         let flick = ((time * 0.7 + i as f32 * 2.1).sin() * 9.0 - 8.0).max(0.0) * (time * 31.0).sin();
@@ -1215,8 +1242,17 @@ pub(crate) fn pose(r: &Rig, m: &Model, b: &Beast, pose: Pose, time: f32, t: &mut
             Pose::Limp => [0.0, 0.1, 0.2, 0.2],
             _ => [0.05, -0.04, -0.12, -0.3],
         };
+        let nose = body + shift + spun(root - body, tip) + spun(top - root, n) + spun(poll - top, n_top);
+        let mut from = nose.x + spun(at(TRUNK) - poll, face).x;
+        // From straight down; what does not find room lies forward on the ground.
+        let (mut sum, mut last) = (0.0, face);
         for (k, a) in each.into_iter().enumerate() {
-            t.set(TRUNK + k, nod(a - if k == 0 { face } else { 0.0 } + slow(k)));
+            sum += a + slow(k);
+            let thick = r.hose[1] * (1.0 - 0.155 * k as f32);
+            let is = if side == 0.0 { over_ground(PI + sum, from - thick, r.hose[0], 1.0) - PI } else { sum };
+            t.set(TRUNK + k, nod(is - last));
+            from -= r.hose[0] * is.cos();
+            last = is;
         }
     }
 
