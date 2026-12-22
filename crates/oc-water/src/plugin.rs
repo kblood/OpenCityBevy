@@ -55,7 +55,7 @@ impl Plugin for WaterPlugin {
                 Update,
                 (
                     (answer_get_in, answer_get_out, answer_teleport, tidy_seats).chain(),
-                    (move_boats, fall_in, swim, drift, seat_riders, set_footing).chain(),
+                    (move_boats, set_footing, fall_in, swim, drift, seat_riders, afloat).chain(),
                 )
                     .chain()
                     .in_set(Water::Moves)
@@ -801,16 +801,33 @@ fn players_wish(pressed: &Pressed, view: &View, walk: Option<&Walk>) -> Wish {
 }
 
 /// The dead lie on the water and move with it.
-fn drift((sea, clock): (Res<Sea>, Res<Clock>), mut people: Query<(&mut Body, &mut Motion), (With<Dead>, With<Person>, Without<Seated>)>) {
+fn drift(
+    (footing, clock): (Res<Footing>, Res<Clock>),
+    mut people: Query<(&mut Body, &mut Motion), (With<Dead>, With<Person>, Without<Seated>)>,
+) {
     for (mut body, mut motion) in &mut people {
+        if let Some((at, velocity)) = footing.float(body.at, clock.dt) {
+            motion.set_if_neq(Motion::Guided);
+            (body.at, body.velocity) = (at, velocity);
+        }
+    }
+}
+
+/// Tells who has water under or round them.
+fn afloat(
+    (footing, town): (Res<Footing>, Res<Town>),
+    mut people: Query<(Entity, &Body, Has<Seated>, Option<&mut Floats>), With<Person>>,
+    mut commands: Commands,
+) {
+    for (who, body, seated, floats) in &mut people {
         let p = flat(body.at);
-        let Some(s) = sea.surface(p).filter(|s| s.height - bottom(p) > 0.5 && body.at.y < s.height + 0.1) else { continue };
-        motion.set_if_neq(Motion::Guided);
-        let k = 1.0 - (-2.0 * clock.dt).exp();
-        body.at.y += (s.height - 0.22 - body.at.y) * k;
-        let slide = Vec3::new(-s.slope.x, 0.0, -s.slope.y) * 0.6;
-        body.velocity = slide;
-        body.at += slide * clock.dt;
+        let surface = if seated || !is_basin(p) { None } else { footing.afloat(town.solids.ground(p, body.at.y + 0.35, 0.0), body.at) };
+        match (surface, floats) {
+            (Some(surface), Some(mut f)) => drop(f.set_if_neq(Floats { surface })),
+            (Some(surface), None) => drop(commands.entity(who).try_insert(Floats { surface })),
+            (None, Some(_)) => drop(commands.entity(who).try_remove::<Floats>()),
+            (None, None) => {}
+        }
     }
 }
 

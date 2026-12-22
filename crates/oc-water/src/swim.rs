@@ -295,8 +295,9 @@ impl Swimmer {
         }
     }
 
-    pub fn climbs(&self) -> bool {
-        self.climb.is_some()
+    /// The edge or ladder they climb during [`Way::Climb`]; `land` is where the feet will stand.
+    pub fn climbs(&self) -> Option<WayOut> {
+        self.climb.map(|c| c.0)
     }
 }
 

@@ -119,6 +119,29 @@ impl Footing {
         })
     }
 
+    /// The height of the water, waves and all, for a person at `at` who is in it or will be when they come down: nothing to stand
+    /// on is between. `street` is as for [`Footing::ground`].
+    pub fn afloat(&self, street: f32, at: Vec3) -> Option<f32> {
+        let p = flat(at);
+        let surface = self.sea.surface(p)?.height;
+        let floor = self.ground(street, p, at.y + STEP_UP, 0.0);
+        (floor < surface - 0.5 && at.y < surface + 12.0).then_some(surface)
+    }
+
+    /// Where a lifeless body that lies on the water is `dt` later, and how it moves. Quays, jetties and boats stop it, and it
+    /// strands where the water gets shallow. `None` out of the water.
+    pub fn float(&self, at: Vec3, dt: f32) -> Option<(Vec3, Vec3)> {
+        const LIES: f32 = 0.22;
+        const GIRTH: f32 = 0.45;
+        let p = flat(at);
+        let s = self.sea.surface(p).filter(|s| s.height - bottom(p) > 0.5 && at.y < s.height + 0.6)?;
+        let to = self.keep(p - s.slope * 0.6 * dt, GIRTH, at.y);
+        let to = if self.sea.surface(to).is_some_and(|s| s.height - bottom(to) > 0.5) { to } else { p };
+        let y = at.y + (s.height - LIES - at.y) * (1.0 - (-4.0 * dt).exp());
+        let way = if dt > 0.0 { (to - p) / dt } else { Vec2::ZERO };
+        Some((Vec3::new(to.x, y, to.y), Vec3::new(way.x, 0.0, way.y).clamp_length_max(2.0)))
+    }
+
     /// Water over the feet, in metres. `swim::wading` of it is a factor for the speed on foot; beyond `swim::SWIMS` they swim.
     pub fn wet(&self, feet: Vec3) -> f32 {
         self.sea.surface(flat(feet)).map_or(0.0, |s| (s.height - feet.y).max(0.0))
@@ -152,6 +175,15 @@ pub use game::*;
 mod game {
     pub use crate::{boat::Rider, swim::Swimmer};
     use bevy::prelude::*;
+
+    /// On everybody in deep water or falling into it, swimming, limp or dead, until they are out or seated. **Written here** in
+    /// `Phase::Move`; **core** copies it to the figures' `Afloat`, with `way` and `stroke` of [`Swimmer`] and the `land` of
+    /// `Swimmer::climbs`. The dead have no `Swimmer`; their `Body` is moved here too, along [`super::Footing::float`].
+    #[derive(Component, Clone, Copy, Debug, PartialEq)]
+    pub struct Floats {
+        /// Height of the water there, waves and all.
+        pub surface: f32,
+    }
 
     /// For the HUD: bars beside health while something is `Some`. **Written here** in `Phase::React`, read by the **HUD**.
     #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]

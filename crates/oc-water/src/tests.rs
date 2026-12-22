@@ -81,7 +81,8 @@ fn whoever_falls_in_anywhere_swims_to_dry_land() {
         while !news.contains(&swim::News::Out) {
             t += 0.05;
             assert!(t < 180.0, "still in the water after {t} s: from {x} {z} to {at}");
-            s.advance(&mut at, &mut yaw, &escape(at), &gale(t), &[], 0.05, &mut news);
+            let wish = escape(at);
+            s.advance(&mut at, &mut yaw, &wish, &gale(t), &[], 0.05, &mut news);
         }
         let floor = dry(flat(at), at.y + 0.3).unwrap();
         assert!((at.y - floor).abs() < 0.35, "{at} stands on {floor}");
@@ -335,6 +336,20 @@ fn walkers_find_jetties_beach_and_decks_and_cars_stay_dry() {
     assert!((f.carries(Vec3::new(on.x, deck, on.z)).x - 2.0).abs() < 0.01);
     let side = flat(b.place(Vec3::new(1.75, 0.5, -1.2)));
     assert!(f.keep(side, 0.3, deck).distance(side) > 0.1, "the bulwark is solid");
+
+    // A lifeless body floats, and neither the quay nor the boat lets it through.
+    let quay = Vec3::new(612.6, -4.0, 200.0);
+    for start in [quay, b.place(Vec3::new(2.4, -1.0, 0.0)), Vec3::new(LAKE.x, -1.0, LAKE.y)] {
+        let mut at = start;
+        for i in 0..3600 {
+            f.sea = gale(i as f64 / 60.0);
+            at = f.float(at, 1.0 / 60.0).unwrap().0;
+        }
+        let surface = f.afloat(0.0, at).unwrap();
+        assert!((at.y - surface).abs() < 0.6 && flat(at).distance(flat(start)) < 30.0, "{start} drifts to {at}");
+        assert!(start != quay || at.x >= QUAY + 0.44, "{at}");
+    }
+    assert!(f.afloat(0.0, on).is_none() && f.afloat(0.0, Vec3::new(500.0, 0.0, 0.0)).is_none());
 
     assert_eq!(keep_car(Vec2::new(630.0, -300.0), 1.0), Vec2::new(630.0, -300.0));
     assert!(keep_car(Vec2::new(670.0, -300.0), 1.0).x < 650.0 && keep_car(Vec2::new(612.5, 100.0), 1.0).x < 611.1);
