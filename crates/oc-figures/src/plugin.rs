@@ -7,7 +7,7 @@ use crate::{
     looks::{Kind, Looks},
     props::{Prop, prop},
     sculpt::Batch,
-    wants::{FigureMesh, Lies, Loose, Muzzle, Rides, Stance, Wields},
+    wants::{Afloat, CarAim, FigureMesh, Lies, Loose, Muzzle, Rides, Stance, Wields},
 };
 use bevy::{
     asset::RenderAssetUsages,
@@ -167,7 +167,7 @@ type PersonRow = (
     &'static Act,
     &'static mut Drawn,
     Option<&'static Seated>,
-    Option<&'static Rides>,
+    (Option<&'static Rides>, Option<&'static CarAim>, Option<&'static Afloat>),
     Option<&'static Wields>,
     Option<&'static Stance>,
     Option<&'static mut Lies>,
@@ -212,7 +212,7 @@ fn show(
     let mut bumpers: Option<Vec<Bumper>> = None;
     let mut near_cars: Vec<Bumper> = Vec::new();
 
-    for (entity, body, act, mut drawn, seated, rides, wields, stance, lies, muzzle, player) in &mut people {
+    for (entity, body, act, mut drawn, seated, (rides, aim, afloat), wields, stance, lies, muzzle, player) in &mut people {
         let Drawn { figure, owed, seed, target } = &mut *drawn;
         let limp = *act == Act::Limp && seated.is_none();
         let at = figure.limp.as_ref().map_or(body.at, |l| l.middle());
@@ -238,7 +238,7 @@ fn show(
             let turn = Quat::from_rotation_y(body.yaw);
             let seat = match (rides, car) {
                 (Some(r), _) if seated.is_some() => {
-                    Some(Seat { hips: r.seat, turn: r.turn, hands: Some(r.hands), feet: r.feet, lean: r.torso_lean })
+                    Some(Seat { perch: r.pose, hips: r.seat, turn: r.turn, hands: Some(r.hands), feet: r.feet, lean: r.torso_lean })
                 }
                 // Core puts `Body.at` of a seated person at the hips.
                 (_, Some((s, (_, pedals)))) => Some(Seat::car(body.at, turn, (s.seat == 0).then(|| pedals.map_or(0.0, |p| p.steer)))),
@@ -265,6 +265,8 @@ fn show(
                 crouch: stance.map_or(player && pressed.as_ref().is_some_and(|p| p.is(Action::Crouch)), |s| s.crouch),
                 lean: stance.map_or(0.0, |s| s.lean),
                 seat,
+                gun: aim.filter(|_| seated.is_some()).map(|a| (a.from, a.way)),
+                water: afloat.filter(|_| seated.is_none()).copied(),
                 target,
                 dt: std::mem::take(owed),
                 solids: &town.solids,
