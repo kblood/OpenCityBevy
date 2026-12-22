@@ -195,6 +195,8 @@ pub fn dogs(
             h.handler = next.unwrap_or(h.handler);
         }
         let handler = cops.get(h.handler).ok().map(|c| c.1.at);
+        // Whoever has the suspect in sight runs to them, and the dog comes along instead of waiting for its leash.
+        let runs = cops.get(h.handler).is_ok_and(|c| c.2.eye.sees);
         let working = units.get(h.unit).is_ok_and(|u| u.out && u.duty == Duty::Respond) && !force::embattled(&p.fronts, here);
         if !(hunted && working && handler.is_some()) {
             if h.mood != Mood::Home {
@@ -250,8 +252,8 @@ pub fn dogs(
                 out.shout("The dog has lost the trail.");
             }
             Mood::Track(at) => {
-                if here.distance(master) < dog::LEASH {
-                    goal = Some((at, dog::TRACKS));
+                if runs || here.distance(master) < dog::LEASH {
+                    goal = Some((at, if runs { dog::SPRINTS * 0.7 } else { dog::TRACKS }));
                 }
                 if here.distance(at) < 0.8 {
                     if now - h.told_at > TELLS {

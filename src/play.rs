@@ -7,7 +7,7 @@
 //!   where the time went, in ms
 //! - `grip key|aim|fire[+..]`: keeps these down through the steps that follow, until `grip off`; `swing right up`: one move of the
 //!   mouse, in radians, as for the weapon wheel; `wheel n`: so many notches of the mouse wheel, up or (`-n`) down
-//! - `police s`: tells where the patrol cars are
+//! - `police s`: tells where the patrol cars are; `hound s metres`: waits until a police dog is this near
 //! - `walk x z [seconds]` (240 at most, or so many), `run x z [seconds]`, `sneak x z [seconds]` (crouching)
 //! - `chased s x z speed metres [text]`: drives there until a patrol car has stayed this near for three seconds and, with a text,
 //!   somebody has said it; tells where the patrol cars are, and fails when none stays near
@@ -911,6 +911,7 @@ struct Look<'w, 's> {
     cars: Query<'w, 's, Machine, Without<Person>>,
     ships: Query<'w, 's, &'static Body, (With<oc_army::wants::Gunship>, Without<Person>)>,
     soldiers: Query<'w, 's, &'static Body, (With<oc_army::wants::Soldier>, Without<Dead>, Without<Seated>)>,
+    hounds: Query<'w, 's, &'static Body, With<oc_police::wants::Dog>>,
     army: Res<'w, oc_army::wants::ArmyFront>,
     zoo: Res<'w, oc_animals::plugin::Zoo>,
     kennel: Res<'w, oc_animals::kennel::Kennel>,
@@ -1267,6 +1268,14 @@ fn act(
             // Somebody who is boxed in gets no further: with a time of its own the step is over then.
             let over = there || t > number(5, f32::MAX);
             done = if over { Some(true) } else { (t > 300.0 || w.me.seated.is_none()).then_some(false) };
+        }
+        "hound" => {
+            let far = look.hounds.iter().map(|b| b.at.distance(w.me.at)).min_by(f32::total_cmp);
+            if t % 2.0 < dt {
+                play.say(w.clock.seconds, far.map_or("no police dog".into(), |d| format!("police dog {d:.0} m off")));
+            }
+            let near = far.is_some_and(|d| d < number(2, 5.0));
+            done = if near { Some(true) } else { (t > number(1, 10.0)).then_some(false) };
         }
         "chased" => {
             let mut patrols: Vec<(f32, f32, f32)> = vec![];

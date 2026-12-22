@@ -316,6 +316,31 @@ fn the_dog_never_bites_through_a_wall() {
 }
 
 #[test]
+fn a_dog_comes_along_when_its_handler_sees_them_first() {
+    let mut g = followed_by_a_dog();
+    // On a post where nobody gets at them, so that the officers do not end it.
+    let post = Obb::new(Vec3::new(41.0, 1.6, -94.0), Vec3::new(0.6, 3.2, 0.6), 0.0, 0.0, Kind::Solid);
+    g.app.world_mut().resource_mut::<Town>().solids = Arc::new(Solids::from_boxes(vec![post]));
+    let up = Vec3::new(41.0, 3.2, -94.0);
+    g.place(g.me, up);
+    // The crew ran ahead and stands before it, farther from the dog than its leash is long.
+    let world = g.app.world_mut();
+    let crew: Vec<Entity> = world.query_filtered::<Entity, With<Cop>>().iter(world).collect();
+    world.query::<&mut Cop>().iter_mut(world).for_each(|mut c| c.down_until = 0.0);
+    for (i, who) in crew.iter().enumerate() {
+        g.place(*who, Vec3::new(36.0, 0.0, -93.0 - i as f32 * 2.0));
+    }
+    g.heard(up);
+    let mut said = String::new();
+    for _ in 0..50 {
+        if !said.contains("let the dog go") {
+            said += &g.listen(0.5).0;
+        }
+    }
+    assert!(said.contains("let the dog go") && !said.contains("lost the trail"), "{said}");
+}
+
+#[test]
 fn a_dog_that_cannot_go_on_gives_up_and_so_does_its_crew() {
     let mut g = followed_by_a_dog();
     // Part of the way lies behind walls now, as if they had climbed over.
