@@ -549,6 +549,7 @@ fn lamps_of(id: Entity, body: &Body, car: &Vehicle, pedals: Option<&Pedals>, pla
         brake: pedals.is_some_and(|p| p.drive < 0.0 && ahead > 0.5 || p.handbrake),
         blinker: car.blinker,
         siren: car.siren,
+        sign: car.for_hire(),
         beam: player.is_some() && car.seats[0] == player,
         own: id.index_u32(),
     }
@@ -762,7 +763,7 @@ fn draw(
     let mut near: Vec<(f32, CarLamps)> = cars
         .iter()
         .map(|(id, body, car, pedals)| (body.at.distance_squared(eye), lamps_of(id, body, car, pedals, player)))
-        .filter(|(d, c)| *d < 140.0 * 140.0 && (c.on || c.brake || c.siren || c.blinker != 0))
+        .filter(|(d, c)| *d < 140.0 * 140.0 && (c.on || c.brake || c.siren || c.sign || c.blinker != 0))
         .collect();
     near.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
     near.truncate(CARS);

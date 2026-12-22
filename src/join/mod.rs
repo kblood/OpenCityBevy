@@ -35,6 +35,7 @@ pub mod solids;
 pub mod tactics;
 pub mod talk;
 pub mod tally;
+pub mod taxi;
 pub mod transit;
 pub mod tuned;
 pub mod wardrobe;
@@ -136,5 +137,6 @@ impl Plugin for JoinPlugin {
         app.add_plugins(tactics::TacticsJoin);
         app.add_plugins(birds::BirdsJoin);
         app.add_plugins(wildlife::WildlifeJoin);
+        app.add_plugins(taxi::TaxiJoin);
     }
 }

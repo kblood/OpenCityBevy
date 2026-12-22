@@ -740,6 +740,8 @@ pub struct CarLamps {
     /// -1 left, 1 right, 2 both.
     pub blinker: i8,
     pub siren: bool,
+    /// A free taxi's sign on the roof.
+    pub sign: bool,
     /// The driven car's beam is in the shaders, so it needs no light on the road.
     pub beam: bool,
     pub own: u32,
@@ -818,6 +820,10 @@ impl CarLamps {
                     halo(out, eye, at, 0.55 + 0.5 * dark + far * 0.006, rgb(0x3f7dff), 0.9, axes, atlas);
                 }
             }
+        }
+        if self.sign && dark > 0.05 {
+            let at = place(0.0, 0.0, self.half.y * 2.0 - 0.07);
+            halo(out, eye, at, 0.42 + far * 0.004, rgb(0xffd488), 0.7 * dark, axes, atlas);
         }
         if self.on && !self.beam && far < 80.0 {
             road_light(out, place(1.0, 0.0, 0.0), ahead, 0.42 * dark, atlas);

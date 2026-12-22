@@ -1,6 +1,7 @@
 //! Which cars drive where, and how each model is driven.
 
 use crate::follow::Driving;
+use glam::Vec2;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Model {
@@ -17,7 +18,7 @@ pub struct Model {
 
 const NORMAL: Driving = Driving { headway: 1.05, gap: 1.8, accel: 2.2, brake: 3.2 };
 
-pub const MODELS: [Model; 16] = [
+pub const MODELS: [Model; 17] = [
     Model { id: "mote_hatch", half: (1.0, 2.03), wheelbase: 2.55, politeness: 0.28, pace: 1.0, driving: NORMAL, share: [46.0, 38.0, 52.0] },
     Model {
         id: "vireo_coupe",
@@ -147,20 +148,41 @@ pub const MODELS: [Model; 16] = [
         driving: Driving { headway: 1.1, gap: 2.0, accel: 2.4, brake: 3.2 },
         share: [2.0, 1.0, 2.0],
     },
+    Model {
+        id: TAXI,
+        half: (0.95, 2.43),
+        wheelbase: 2.84,
+        politeness: 0.24,
+        pace: 1.04,
+        driving: Driving { headway: 1.0, gap: 1.8, accel: 2.2, brake: 3.2 },
+        share: [6.0, 24.0, 1.5],
+    },
 ];
+pub const TAXI: &str = "city_taxi";
+/// Where people wait for a taxi: the city's end of the road to the airfield, and the two motels.
+pub const RANKS: [Vec2; 3] = [Vec2::new(-624.0, 0.0), Vec2::new(-360.8, -187.2), Vec2::new(-88.8, -187.2)];
+/// In streets this near to one of them, half as many taxis again drive as downtown.
+pub const RANK_REACH: f32 = 100.0;
+const RANK_SHARE: f32 = 36.0;
 /// Car colours, 0xRRGGBB.
 pub const PAINTS: [u32; 10] = [0xc8402f, 0x3d6fb0, 0xe0ddd0, 0x3a3f46, 0xd9a02c, 0x4c7a58, 0x8fa3b0, 0x7a2f4a, 0x2f8f8a, 0xb8b2a4];
 
-/// A model for a car in this part of the city; `roll` from 0 to 1.
-pub fn pick(district: &str, roll: f32) -> usize {
+/// The colour of a car; `n` is one of [`PAINTS`]. Taxis are all alike.
+pub fn paint(model: usize, n: usize) -> u32 {
+    if MODELS[model].id == TAXI { 0xe8b228 } else { PAINTS[n] }
+}
+
+/// A model for a car in this part of the city, `rank` where people wait for taxis; `roll` from 0 to 1.
+pub fn pick(district: &str, rank: bool, roll: f32) -> usize {
     let column = match district {
         "downtown" => 1,
         "suburb" | "suburbs" => 2,
         _ => 0,
     };
-    let mut left = roll * MODELS.iter().map(|m| m.share[column]).sum::<f32>();
+    let share = |m: &Model| if rank && m.id == TAXI { RANK_SHARE } else { m.share[column] };
+    let mut left = roll * MODELS.iter().map(share).sum::<f32>();
     for (i, m) in MODELS.iter().enumerate() {
-        left -= m.share[column];
+        left -= share(m);
         if left < 0.0 {
             return i;
         }
@@ -171,4 +193,30 @@ pub fn pick(district: &str, roll: f32) -> usize {
 /// The model with this id; an unknown one drives like the first.
 pub fn find(id: &str) -> usize {
     MODELS.iter().position(|m| m.id == id).unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn taxis_are_common_downtown_and_at_the_ranks_and_rare_in_the_suburbs() {
+        // Of a thousand cars.
+        let taxis = |district: &str, rank: bool| (0..1000).filter(|i| MODELS[pick(district, rank, *i as f32 / 1000.0)].id == TAXI).count();
+        let (town, suburb, road) = (taxis("downtown", false), taxis("suburb", false), taxis("arterial", false));
+        assert!((100..180).contains(&town) && (5..20).contains(&suburb) && (25..60).contains(&road), "{town} {suburb} {road}");
+        assert!(taxis("corridor", true) > town && taxis("suburb", true) > town);
+        let taxi = find(TAXI);
+        assert!(MODELS[taxi].id == TAXI && paint(taxi, 0) == paint(taxi, 5) && paint(0, 0) == PAINTS[0]);
+    }
+
+    #[test]
+    fn the_taxi_is_as_big_as_its_model() {
+        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/vehicles/city_taxi.json");
+        let car: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+        let of = |v: &serde_json::Value| v.as_f64().unwrap() as f32;
+        let m = &MODELS[find(TAXI)];
+        let sizes = [(m.half.0 * 2.0, &car["size"][0]), (m.half.1 * 2.0, &car["size"][2]), (m.wheelbase, &car["tuning"]["wheelbaseM"])];
+        assert!(sizes.iter().all(|(ours, its)| (ours - of(its)).abs() < 0.01), "{sizes:?}");
+    }
 }
