@@ -105,6 +105,40 @@ pub fn medkit() -> Vec<f32> {
     lift(wave, 0.6)
 }
 
+/// Something small is taken up: cloth, and a tap when it goes into the bag.
+pub fn pickup() -> Vec<f32> {
+    const TAP: [(f32, f32); 1] = [(0.17, 1.0)];
+    let (mut cloth, mut air) = (band(212, 0.4, 0.1), band(213, 0.3, 0.05));
+    let wave = make(0.34, |t| {
+        let bag = struck(t, &TAP, |s| ring(265.0, s, 55.0) + 0.5 * ring(540.0, s, 80.0));
+        let tap = air() * struck(t, &TAP, |s| (-s * 90.0).exp());
+        (cloth() * 0.7 * envelope(t, 0.2, 0.05, 0.1) + bag + tap) * envelope(t, 0.34, 0.001, 0.05)
+    });
+    lift(wave, 0.7)
+}
+
+/// Handcuffs: the teeth run through, and it locks.
+pub fn cuffs() -> Vec<f32> {
+    const TEETH: [(f32, f32); 10] = [
+        (0.0, 0.4),
+        (0.045, 0.45),
+        (0.085, 0.5),
+        (0.12, 0.5),
+        (0.152, 0.55),
+        (0.182, 0.55),
+        (0.21, 0.6),
+        (0.236, 0.6),
+        (0.26, 0.65),
+        (0.4, 1.0),
+    ];
+    let mut air = band(214, 0.7, 0.2);
+    let wave = make(0.62, |t| {
+        let tooth = |s: f32| ring(2650.0, s, 130.0) + 0.6 * ring(4100.0, s, 190.0) + 0.4 * ring(1240.0, s, 90.0);
+        (struck(t, &TEETH, tooth) + air() * 0.6 * struck(t, &TEETH, |s| (-s * 260.0).exp())) * envelope(t, 0.62, 0.0006, 0.08)
+    });
+    lift(wave, 0.8)
+}
+
 /// An ambulance: a high and a low note in turn, 0.6 seconds each.
 pub fn siren_hospital() -> Vec<f32> {
     let wave = make(1.2, |t| {

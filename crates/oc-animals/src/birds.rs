@@ -287,6 +287,9 @@ impl Birds {
         }
         if flock.settled() && flock.kind != Kind::Heron {
             told.sound("flutter", places.sites[flock.site].at, 0.9, if flock.kind == Kind::Pigeon { 1.0 } else { 0.7 });
+        } else if flock.settled() {
+            // A heron complains about it.
+            told.sound("caw", places.sites[flock.site].at, 0.5, 0.6);
         }
         flock.flight = rise(flock.kind, h, places.sites[flock.site].at, Some(from), luck);
     }

@@ -136,7 +136,7 @@ pub(super) fn ball(
     if touch != *touched {
         *touched = touch;
         if view.eye.distance(at.translation) < 40.0 {
-            play.write(PlaySound { name: "drip".into(), at: Some(at.translation), volume: 0.8, pitch: 0.55 });
+            play.write(PlaySound { name: "volley".into(), at: Some(at.translation), volume: 1.0, pitch: 1.0 });
         }
     }
 }
@@ -213,7 +213,7 @@ pub(super) fn sparks(
         show.flying.push((shell(clock.day, show.count, foot), now));
         (show.count, show.next) = (show.count + 1, now + EVERY as f64);
         if far < 160.0 {
-            play.write(PlaySound { name: "whoosh".into(), at: Some(foot), volume: 0.7, pitch: 0.8 });
+            play.write(PlaySound { name: "rocket".into(), at: Some(foot), volume: 1.0, pitch: 1.0 });
         }
     }
     if show.flying.is_empty() {
@@ -227,7 +227,7 @@ pub(super) fn sparks(
         let t = (now - since) as f32;
         if t >= CLIMB {
             shells.write(Shell { at: s.to, colour: s.colour, size: s.size });
-            play.write(PlaySound { name: "blast".into(), at: Some(s.to), volume: 0.35 * s.size.min(1.5), pitch: 1.5 });
+            play.write(PlaySound { name: "firework".into(), at: Some(s.to), volume: (0.7 * s.size).min(1.0), pitch: 1.15 - 0.15 * s.size });
             return false;
         }
         if sparks {

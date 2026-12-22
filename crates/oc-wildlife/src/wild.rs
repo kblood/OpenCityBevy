@@ -921,7 +921,7 @@ impl Wild {
         b.body.pose = Pose::Alert;
         b.body.watch(hero.here());
         b.start(Doing::Idle, 5.0);
-        told.sound("wild_snort", b.body.middle(), 0.45, 1.25);
+        told.sound("snort", b.body.middle(), 0.6, 1.15);
         told.reply("It leans on your hand, and looks for sugar in your pocket.");
     }
 
