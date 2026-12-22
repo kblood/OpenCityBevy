@@ -46,6 +46,7 @@ impl Plugin for SkyPlugin {
         app.init_resource::<Light>()
             .init_resource::<Picture>()
             .init_resource::<Beacons>()
+            .init_resource::<Flashes>()
             .init_resource::<Veil>()
             .init_resource::<Signals>()
             .init_resource::<Posts>()
@@ -334,7 +335,7 @@ fn show_light(
     view: Res<View>,
     time: Res<Time>,
     town: Option<Res<Town>>,
-    pool: Res<Effects>,
+    (pool, flashes): (Res<Effects>, Res<Flashes>),
     room: Res<Indoors>,
     cars: Cars,
 ) {
@@ -344,10 +345,12 @@ fn show_light(
         sky.look_up = 0.2;
         sky.roof = town.solids.ceiling(Vec2::new(view.eye.x, view.eye.z), view.eye.y) < 60.0;
     }
-    let look = look::look(clock.hour, &sky.skies.air());
+    let mut air = sky.skies.air();
+    air.flash *= flashes.0.clamp(0.0, 1.0);
+    let look = look::look(clock.hour, &air);
     let sirens: Vec<Spot> = cars
         .iter()
-        .filter(|c| c.2.siren && c.1.at.distance(view.eye) < 120.0)
+        .filter(|c| flashes.0 >= 0.5 && c.2.siren && c.1.at.distance(view.eye) < 120.0)
         .filter_map(|(id, body, car, pedals)| lamps_of(id, body, car, pedals, None).flash(clock.seconds, look.night))
         .collect();
     *light = Light {

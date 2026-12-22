@@ -162,7 +162,7 @@ fn rings(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
 pub fn begin(desk: &mut Desk, st: &mut Stage, mission: Mission) {
     let chosen = desk.done.keys().filter(|k| k.contains('/')).cloned();
     let Some(run) = Run::new(Arc::new(mission), &desk.map, chosen) else {
-        st.tell("Nobody is here.", false);
+        st.answer("Nobody is here.", false);
         return;
     };
     desk.tracked = None;
@@ -216,7 +216,7 @@ pub fn abandon(desk: &mut Desk, st: &mut Stage) {
         st.ended.write(MissionEnded { id: m.id.clone(), won: false });
     }
     desk.phone.inbox.add(&m.giver, phone::WALKED_AWAY);
-    st.tell(format!("{} abandoned", m.name), false);
+    st.answer(format!("{} abandoned", m.name), false);
     leave(desk, st);
 }
 

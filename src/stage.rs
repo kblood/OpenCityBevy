@@ -36,7 +36,7 @@ use oc_contract::{Clock, Focus, Keeper, Phase, Pressed, Vehicle, View};
 use oc_figures::wants::FigureMesh;
 use oc_hideouts::wants::Lamps;
 use oc_hud::{
-    settings::PICTURES,
+    settings::{PICTURES, TEXTS},
     wants::{HudPicture, Loading, Settings},
 };
 use oc_police::wants::Helicopter;
@@ -62,7 +62,7 @@ pub struct Output {
 pub struct Stage {
     pub retro: Handle<Retro>,
     scene: Handle<Image>,
-    built: (UVec2, usize),
+    built: (UVec2, usize, usize),
     pub picture: UVec2,
     pub scale: u32,
 }
@@ -261,7 +261,7 @@ fn setup(
     }
     commands.spawn((Sprite::from_image(scene.clone()), Transform::from_xyz(0.0, 0.0, 0.0), ScenePlate));
     commands.spawn((Sprite::from_image(hud.image.clone()), Transform::from_xyz(0.0, 0.0, 5.0), HudPlate));
-    commands.insert_resource(Stage { retro, scene, built: (UVec2::ZERO, 9), picture: UVec2::new(320, 180), scale: 4 });
+    commands.insert_resource(Stage { retro, scene, built: (UVec2::ZERO, 9, 9), picture: UVec2::new(320, 180), scale: 4 });
 }
 
 /// Puts the finished parts of the city on the graphics card, a few a frame.
@@ -545,10 +545,10 @@ fn show_plates(
     }
     let size = output.size;
     let wanted = settings.picture.min(PICTURES.len() - 1);
-    if size.x < 16 || size.y < 16 || stage.built == (size, wanted) {
+    if size.x < 16 || size.y < 16 || stage.built == (size, wanted, settings.text) {
         return; // minimised, or as it was
     }
-    stage.built = (size, wanted);
+    stage.built = (size, wanted, settings.text);
     // Whole-number scale nearest to the wanted height; the picture then fills the window, cut at the far edges.
     let scale = ((size.y as f32 / PICTURES[wanted] as f32).round() as u32).max(1);
     let picture = UVec2::new(size.x.div_ceil(scale), size.y.div_ceil(scale));
@@ -563,7 +563,9 @@ fn show_plates(
     scene.0.custom_size = Some(big);
     scene.1.translation = corner(big, 0.0);
 
-    let dot = ((size.y as f32 / 360.0).round() as u32).max(1);
+    // Larger text is a HUD of fewer dots, but always of enough for everything to have its place.
+    let tall = TEXTS[settings.text.min(TEXTS.len() - 1)] as f32;
+    let dot = ((size.y as f32 / tall).round() as u32).min(size.x / 320).min(size.y / 180).max(1);
     // The HUD never draws smaller than this; on a tiny window its far edges are cut.
     let dots = UVec2::new(size.x.div_ceil(dot), size.y.div_ceil(dot)).max(UVec2::new(320, 180));
     (hud.size, hud.dot) = (dots, dot as f32);

@@ -12,8 +12,8 @@ The main desktop game is [OpenCityUnity](https://github.com/kblood/OpenCityUnity
 | Mouse | right stick | look around |
 | F | Y | get in or out of a car, or pull its driver out; at speed it dives out |
 | E | B | use, talk to people in the street, ride along with a driver who stands still, give up to the police; press it fast to break free of the cuffs |
-| X | right stick click, in a car | look behind while held |
-| Z | | camera close, normal, wide, and in a car over the bonnet; while aiming the other shoulder |
+| X | right stick click; on foot X + down | look behind while held |
+| Z | X + up | camera close, normal, wide, and in a car over the bonnet; while aiming the other shoulder |
 | T | up | phone |
 | M | Back | map |
 | P or Esc | Start | pause, settings, quit |
@@ -50,11 +50,11 @@ In a car or on a motorbike (A and D lean it into the turn, Space is the rear bra
 | Space | A | handbrake |
 | H | left stick click | horn |
 | L | down | headlights |
-| Q, C, V | | indicate left, right, hazard lights; an indicator goes out after the turn |
-| . (period), , (comma) | right | next, last radio station |
+| Q, C, V | X + left, right, down | indicate left, right, hazard lights; an indicator goes out after the turn |
+| . (period), , (comma) | right, X + left stick click | next, last radio station |
 | Right mouse, left mouse | LB, RB | aim and fire out of the car |
 | Mouse wheel | left | change weapon |
-| Tab, held | right, held | weapon wheel; only what fits out of the window is taken |
+| Tab, held | left, held | weapon wheel; only what fits out of the window is taken |
 
 In the water: C dives, Space comes up and climbs out at ladders and jetties, Shift swims faster. F boards a boat from a pontoon or out of the water, and gets off again. A boat steers like a car; under sail W and S work the sheet.
 
@@ -68,6 +68,7 @@ In an aircraft (F gets in and out; in the air it jumps, and Space opens the para
 | A, D | left stick | lean left, right | bank left, right |
 | Q, E | LB, RB | turn left, right | rudder |
 | Space, Shift | RT, LT | up, down | more, less throttle |
+| Right mouse, left mouse | X, A | aim, fire | aim, fire |
 
 The airfield is west of the city, at the end of the road through the fields; an ultralight that anybody may take stands in a field on the way. There is a helicopter for everybody on the pad at the bay, a seaplane at its dock on the quay, and more on the roofs of the hospital and the police station, with stairs from the street. The map shows the airfield, the field, the pad at the bay and the dock.
 
@@ -85,7 +86,20 @@ Sawgrass Tower stands downtown. Its lobby is open to everybody. Lifts go to the 
 
 There is more to find than the story. Odile Tansy, with her cart on the quay, has hidden forty tin crickets: in yards, on roofs, on the sea floor, and where only a helicopter can land. Listen for the chirp and look for the glint. Fifteen ramps stand around the city and pay for a clean landing, and seven time trials on land, on the water and in the air have medals. The map shows where they start, and Statistics in the pause menu counts it all.
 
-The pause menu lists the keys under Controls, where most can be changed.
+X + a button means: hold X and press the other one.
+
+On the map:
+
+| Keys | Gamepad | Action |
+| --- | --- | --- |
+| WASD or arrows, or drag | left stick | move |
+| Mouse wheel, E and Q | RT, LT | closer, further away |
+| Click, Enter | A | set a mark of your own, with a line along the roads |
+| Delete | X | take the mark away |
+| Comma, period | LB, RB | jump from mark to mark |
+| Tab | Y | the list of marks, where each kind can be hidden |
+
+The pause menu lists all keys and buttons under Settings, Mouse and gamepad, Controls, where most can be changed and clashes are shown. The settings also have text size, subtitles, contrast, colours for colour-blind players, a calmer camera, less flashing, and run, aim and crouch at one press. Help in the pause menu keeps the hints of the first hours for reading again.
 
 ## Build and run
 

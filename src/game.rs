@@ -272,6 +272,8 @@ pub struct Eye {
     pub in_car: usize,
     /// Degrees the player wants to see more or less than usual.
     pub wider: f32,
+    /// For a player who does not bear it well: speed does not widen the view, and it does not lean with an aircraft.
+    pub steady: bool,
     /// Over the left shoulder.
     pub left: bool,
     /// Which way the car looked when the view over its bonnet was last placed.
@@ -379,6 +381,7 @@ impl Game {
                 in_car: 1,
                 left: false,
                 wider: 0.0,
+                steady: false,
                 car_yaw: None,
                 scope: None,
             },
@@ -517,9 +520,9 @@ impl Game {
         }
         // Aiming keeps its own, or the sights would be off.
         let wider = if aiming && self.driving.is_none() { 0.0 } else { self.eye.wider };
-        let fov = glass.unwrap_or(fov + wider);
+        let fov = glass.unwrap_or(if self.eye.steady { fov.min(60.0) } else { fov } + wider);
         self.eye.fov += (f32::to_radians(fov) - self.eye.fov) * ease(if self.eye.scope.is_some() { 12.0 } else { 5.0 });
-        self.eye.roll += (self.flight.map_or(0.0, |f| f.roll) - self.eye.roll) * ease(4.0);
+        self.eye.roll += (self.flight.filter(|_| !self.eye.steady).map_or(0.0, |f| f.roll) - self.eye.roll) * ease(4.0);
     }
 
     /// On their own feet: the camera belongs to the walker.
@@ -551,7 +554,7 @@ fn switches(
     if keys.just_pressed(KeyCode::KeyN) {
         let next = HOURS.iter().find(|h| h.0 > clock.hour + 0.1).unwrap_or(&HOURS[0]);
         sky.write(SkyOrder { hour: Some(next.0), weather: None, seconds: 0.0 });
-        notice.write(Notice { text: next.1.into(), big: false, answer: false });
+        notice.write(Notice { text: next.1.into(), big: false, answer: true });
     }
     // It is no way out of an arrest or of the hospital.
     let kept = police.is_some_and(|p| p.by.is_some() || p.hands_up)
@@ -566,7 +569,7 @@ fn switches(
                 at: Vec3::new(at.x, 0.0, at.y),
                 yaw,
             });
-            notice.write(Notice { text: "BACK ON THE STREET".into(), big: false, answer: false });
+            notice.write(Notice { text: "BACK ON THE STREET".into(), big: false, answer: true });
         }
     }
 }

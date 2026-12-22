@@ -106,14 +106,24 @@ pub enum Icon {
     Enemy,
     Car,
     Air,
+    /// A market, a concert, a fair.
+    Event,
+    /// A stop on a bus line.
+    Bus,
+    /// Something hidden that the player found or was told of.
     Find,
+    /// A place the player owns or sleeps in.
+    Home,
+    /// A job that pays by the hour.
+    Work,
+    /// A ramp to jump, or a race against the clock.
     Sport,
     /// Where helicopters land. Only the big map has it; the ground there has the same colour.
     Pad,
     /// The player's own marker.
     Marker,
 }
-pub const ICONS: [(Icon, &str); 12] = [
+pub const ICONS: [(Icon, &str); 16] = [
     (Icon::Mission, "Mission"),
     (Icon::Goal, "Goal"),
     (Icon::Shop, "Shop"),
@@ -122,11 +132,57 @@ pub const ICONS: [(Icon, &str); 12] = [
     (Icon::Enemy, "Enemy"),
     (Icon::Car, "Your car"),
     (Icon::Air, "Aircraft"),
-    (Icon::Find, "Tin crickets"),
+    (Icon::Event, "Event"),
+    (Icon::Bus, "Bus stop"),
+    (Icon::Find, "Find"),
+    (Icon::Home, "Home"),
+    (Icon::Work, "Work"),
     (Icon::Sport, "Jump or race"),
     (Icon::Pad, "Helipad"),
     (Icon::Marker, "Marker"),
 ];
+impl Icon {
+    pub fn name(self) -> &'static str {
+        ICONS.iter().find(|i| i.0 == self).map_or("", |i| i.1)
+    }
+    /// The map always shows it: where the player has to go and what they marked.
+    pub fn stays(self) -> bool {
+        matches!(self, Icon::Goal | Icon::Marker)
+    }
+    /// Which marks give way where there is no room for all: the higher ones.
+    fn rank(self) -> u8 {
+        match self {
+            Icon::Goal | Icon::Marker => 0,
+            Icon::Mission => 1,
+            Icon::Police | Icon::Enemy => 2,
+            Icon::Car | Icon::Find => 3,
+            Icon::Event | Icon::Home => 4,
+            Icon::Shop | Icon::Garage | Icon::Work => 5,
+            Icon::Air | Icon::Sport => 6,
+            Icon::Bus => 7,
+            Icon::Pad => 8,
+        }
+    }
+}
+
+/// Of marks in dots those that fit: none on another, and no more than `most` and, of those pinned to the rim, `pinned`. The last
+/// one is the most important, to be drawn over the rest. `off` is how far a mark is from the player.
+pub fn thin(mut marks: Vec<(i32, i32, Icon, bool, f32)>, gap: i32, most: usize, pinned: usize) -> Vec<(i32, i32, Icon)> {
+    marks.sort_by(|a, b| a.2.rank().cmp(&b.2.rank()).then(a.4.total_cmp(&b.4)));
+    let mut kept: Vec<(i32, i32, Icon)> = Vec::new();
+    let mut at_rim = 0;
+    for (x, y, icon, rim, _) in marks {
+        let full = kept.len() >= most || rim && at_rim >= pinned;
+        if !icon.stays() && (full || kept.iter().any(|k| (k.0 - x).abs() < gap && (k.1 - y).abs() < gap)) {
+            continue;
+        }
+        at_rim += rim as usize;
+        kept.push((x, y, icon));
+    }
+    kept.reverse();
+    kept
+}
+
 pub const ROUTE_GOAL: Ink = [250, 224, 138, 255];
 pub const ROUTE_MARKER: Ink = [200, 107, 255, 255];
 
@@ -141,11 +197,23 @@ pub fn draw_icon(c: &mut Canvas, x: i32, y: i32, icon: Icon) {
         Icon::Enemy => ([".......", "..ooo..", ".o###o.", ".o###o.", ".o###o.", "..ooo..", "......."], [252, 80, 80, 255]),
         Icon::Car => ([".ooooo.", ".o###o.", "o#ooo#o", "o#####o", "o#o#o#o", "o#####o", "ooo.ooo"], [79, 209, 255, 255]),
         Icon::Air => (["..ooo..", "ooo#ooo", "o#####o", "ooo#ooo", ".oo#oo.", ".o###o.", ".ooooo."], [214, 226, 240, 255]),
-        Icon::Find => (["ooo.ooo", "o#ooo#o", "oo#o#oo", ".o###o.", ".o###o.", "oo###oo", "ooooooo"], [232, 200, 96, 255]),
+        Icon::Event => (["...o...", ".o.o.o.", "..o#o..", "oo###oo", "..o#o..", ".o.o.o.", "...o..."], [255, 168, 72, 255]),
+        Icon::Bus => (["ooooooo", "o#####o", "o#ooo#o", "o#####o", "o#####o", "oo#o#oo", ".ooooo."], [255, 224, 96, 255]),
+        Icon::Find => ([".ooooo.", "oo###oo", "o##o##o", "ooo##oo", ".oo#oo.", ".ooooo.", ".oo#oo."], [72, 214, 178, 255]),
+        Icon::Home => (["ooooooo", "o#o#o#o", "o#####o", "o#ooo#o", "o#o#o#o", "o#####o", "ooooooo"], [240, 238, 226, 255]),
+        Icon::Work => ([".ooooo.", ".o###o.", "oo#o#oo", "o#####o", "ooo#ooo", "o#####o", "ooooooo"], [178, 150, 255, 255]),
         Icon::Sport => (["ooooo..", "o###ooo", "o#####o", "o###ooo", "o#ooo..", "o#o....", "ooo...."], [95, 200, 232, 255]),
         Icon::Pad => (["#######", "#o###o#", "#o###o#", "#ooooo#", "#o###o#", "#o###o#", "#######"], PAD_INK),
         Icon::Marker => (["...o...", "..o#o..", ".o###o.", "o##o##o", ".o###o.", "..o#o..", "...o..."], ROUTE_MARKER),
     };
+    if c.manner.contrast {
+        // A white edge all round.
+        for (j, row) in rows.iter().enumerate() {
+            for (i, _) in row.bytes().enumerate().filter(|(_, b)| *b != b'.') {
+                c.rect(Area::new(x - 4 + i as i32, y - 4 + j as i32, 3, 3), WHITE);
+            }
+        }
+    }
     c.stamp(x - 3, y - 3, &rows, ink);
 }
 
@@ -218,6 +286,10 @@ pub fn map_radius(speed: f32, at: Vec2, search: Option<Search>) -> f32 {
     search.map_or(near, |s| near.max((s.radius * 1.2).max(s.at.distance(at) + s.radius * 0.35).min(240.0)))
 }
 
+/// The most marks on the small map, and of them the most at its rim.
+const SMALL_MARKS: usize = 14;
+const SMALL_PINNED: usize = 5;
+
 impl SmallMap {
     pub fn new(place: Area, i: SmallMapInput) -> SmallMap {
         let half = place.w as f32 / 2.0;
@@ -240,14 +312,12 @@ impl SmallMap {
             let k = if far > rim { rim / far } else { 1.0 };
             (far > rim, (mid.0 + x * k, mid.1 + y * k))
         };
-        let marks = i
-            .marks
-            .iter()
-            .filter_map(|m| {
-                let (out, p) = pin(view.dot(m.at));
-                (!out || m.far).then(|| (round(p).0, round(p).1, m.icon))
-            })
-            .collect();
+        // What is near, and of what is far away the few that matter most.
+        let marks = i.marks.iter().filter_map(|m| {
+            let (out, p) = pin(view.dot(m.at));
+            (!out || m.far).then(|| (round(p).0, round(p).1, m.icon, out, m.at.distance_squared(i.at)))
+        });
+        let marks = thin(marks.collect(), 5, SMALL_MARKS, SMALL_PINNED);
         let mut route = Vec::new();
         let mut was_near = true;
         for p in i.route {
@@ -327,7 +397,8 @@ pub fn draw_search(c: &mut Canvas, (x, y): (f32, f32), r: f32, ink: Ink, a: Area
 }
 
 pub fn draw_route(c: &mut Canvas, route: &[(i32, i32)], ink: Ink, keep: impl Fn(i32, i32) -> bool + Copy) {
-    for (ink, thick) in [(DARK, 4), (ink, 2)] {
+    let more = c.manner.contrast as i32;
+    for (ink, thick) in [(DARK, 4 + more), (ink, 2 + more)] {
         for w in route.windows(2) {
             let f = |p: (i32, i32)| (p.0 as f32, p.1 as f32);
             c.line(f(w[0]), f(w[1]), thick, ink, keep);
@@ -712,7 +783,7 @@ fn draw_tip(c: &mut Canvas, a: Area, t: &TipShown) {
     }
     let body = wrap(&t.text, a.w - 7);
     // On the smallest picture the hint goes into the heading's line, or is left out.
-    let own_line = 13 + (body.len() as i32 + 1) * LINE <= a.h;
+    let own_line = !t.hint.is_empty() && 13 + (body.len() as i32 + 1) * LINE <= a.h;
     let shown = ((a.h - 13) / LINE).min(body.len() as i32);
     let h = 13 + (shown + own_line as i32) * LINE;
     c.rect(Area::new(a.x, a.y, a.w, h), PANEL);
@@ -765,10 +836,19 @@ pub(crate) fn draw_line(c: &mut Canvas, a: Area, l: &LineShown) {
     let w = lines.iter().map(|l| width(l)).max().unwrap_or(0) + 8;
     let h = lines.len() as i32 * LINE + 3;
     let (x, y) = (a.x + (a.w - w) / 2, a.y + a.h - h);
-    c.rect(Area::new(x, y, w, h), PANEL);
+    match c.manner.back {
+        0 => {}
+        1 => c.rect(Area::new(x, y, w, h), PANEL),
+        _ => c.rect(Area::new(x, y, w, h), [PANEL[0], PANEL[1], PANEL[2], 255]),
+    }
     for (i, line) in lines.iter().enumerate() {
         let (at, y) = (a.x + (a.w - width(line)) / 2, y + 2 + i as i32 * LINE);
-        c.text(at, y, line, 1, WHITE);
+        // With nothing behind them the letters need their own dark edge.
+        if c.manner.back == 0 {
+            c.edged(at, y, line, 1, WHITE);
+        } else {
+            c.text(at, y, line, 1, WHITE);
+        }
         let name = who.trim_end();
         if i == 0 && !name.is_empty() && line.starts_with(name) {
             c.text(at, y, name, 1, AMBER);

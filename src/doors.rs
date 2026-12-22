@@ -520,7 +520,7 @@ pub(crate) fn answer_get_out(
         };
         let Some((feet, side)) = spot else {
             if player {
-                notice.write(Notice { text: "NO ROOM TO GET OUT".into(), big: false, answer: false });
+                notice.write(Notice { text: "NO ROOM TO GET OUT".into(), big: false, answer: true });
             }
             return *waited < 6.0 && !player;
         };
