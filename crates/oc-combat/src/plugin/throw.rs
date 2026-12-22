@@ -9,7 +9,7 @@ use crate::{
     wants::{Burns, Flies, GasCloud, SmokeCloud},
 };
 use oc_contract::{Action, Owner};
-use std::f32::consts::TAU;
+use std::{collections::VecDeque, f32::consts::TAU};
 
 /// From the press to letting go.
 const WIND: f64 = 0.22;
@@ -21,6 +21,8 @@ const MOST: usize = 14;
 const SHINES: (f64, f64) = (26.0, 9.0);
 /// Nothing lies about longer than this.
 const FORGOTTEN: f64 = 40.0;
+/// The burning ball lights the ground no farther below than this: about a head, or the roof of a car.
+const LICKS: f32 = 2.0;
 /// The harbour is this high; below it all goes out.
 const WATER: f32 = -2.0;
 /// Farther from the eye than this, effects are not even asked for.
@@ -227,8 +229,12 @@ pub fn player(
     let ahead = view.forward.normalize_or(forward(p.body.yaw));
     let level = flat(ahead).normalize_or(Vec2::Y);
     let aiming = keys.is(Action::Aim);
+    if f.winds != Some(thrown.thing) {
+        // Something else is in the hand by now: that wants a press of its own.
+        f.wind = None;
+    }
     if keys.now(Action::Fire) && f.wind.is_none() && now >= f.arms.ready_at && f.fighter.swing().is_none() {
-        f.wind = Some(now + WIND);
+        (f.wind, f.winds) = (Some(now + WIND), Some(thrown.thing));
         f.cover = None;
         out.sound("whoosh", p.body.at, 0.5);
     }
@@ -279,15 +285,19 @@ fn floor(solids: &oc_city::collide::World, from: Vec3, to: Vec2) -> Option<Vec3>
 
 /// Lets go what leaves the hands and the barrels in this frame. On its own, as [`Out`] writes the messages that are read here.
 pub fn launch(mut commands: Commands, clock: Res<Clock>, mut launches: MessageReader<Launch>, flying: Query<(Entity, &Missile)>) {
+    if launches.is_empty() {
+        return;
+    }
     let now = clock.seconds;
-    let mut there = flying.iter().count();
+    // The oldest first. Several may leave in one frame, and each takes the place of another one.
+    let mut there: Vec<(f64, Entity)> = flying.iter().map(|(e, m)| (m.born, e)).collect();
+    there.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut there = VecDeque::from(there);
     for l in launches.read() {
-        if there >= MOST {
-            if let Some((old, ..)) = flying.iter().min_by(|a, b| a.1.born.total_cmp(&b.1.born)) {
-                commands.entity(old).try_despawn();
-            }
-        } else {
-            there += 1;
+        if there.len() >= MOST
+            && let Some((_, old)) = there.pop_front()
+        {
+            commands.entity(old).try_despawn();
         }
         let missile = Missile {
             thing: l.thing,
@@ -304,8 +314,23 @@ pub fn launch(mut commands: Commands, clock: Res<Clock>, mut launches: MessageRe
             told_at: now,
             turn: 0.0,
         };
-        commands.spawn((missile, Flies(l.thing), Transform::from_translation(l.at), Owner("combat")));
+        let new = commands.spawn((missile, Flies(l.thing), Transform::from_translation(l.at), Owner("combat"))).id();
+        there.push_back((now, new));
     }
+}
+
+/// Another game was loaded: what flew, smoked and burned belongs to the old one.
+pub fn forget(
+    mut commands: Commands,
+    mut restored: MessageReader<Restored>,
+    old: Query<Entity, Or<(With<Missile>, With<Cloud>)>>,
+    mut burning: ResMut<Burning>,
+) {
+    if restored.read().count() == 0 {
+        return;
+    }
+    old.iter().for_each(|e| commands.entity(e).try_despawn());
+    burning.fires.clear();
 }
 
 /// Moves everything that flies, and does what it is for.
@@ -315,7 +340,6 @@ pub fn fly(
     town: Res<Town>,
     view: Res<View>,
     weather: Option<Res<Weather>>,
-    mut restored: MessageReader<Restored>,
     mut flying: Query<(Entity, &mut Missile, &mut Transform, &mut Flies)>,
     folk: Folk,
     cars: Cars,
@@ -325,11 +349,6 @@ pub fn fly(
     mut out: Out,
 ) {
     let (now, dt) = (clock.seconds, clock.dt);
-    if restored.read().count() > 0 {
-        flying.iter().for_each(|(e, ..)| commands.entity(e).try_despawn());
-        burning.fires.clear();
-        return;
-    }
     if flying.is_empty() || dt <= 0.0 {
         return;
     }
@@ -454,7 +473,8 @@ pub fn fly(
                 // It goes on burning where it fell.
                 Thing::Ball => {
                     let foot = ground(at);
-                    if foot.y > WATER + 0.1 {
+                    // High on a wall it only falls down: the street below does not burn for that.
+                    if foot.y > WATER + 0.1 && at.y - foot.y < LICKS {
                         let dice = &mut luck.0;
                         burning.fires.light(foot, Some(m.by), 0, now, rain, &mut || dice.unit());
                     }

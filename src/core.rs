@@ -600,6 +600,7 @@ pub(crate) fn move_all(
     mut cars: Query<CarRow, Without<Person>>,
     mut people: Query<PersonRow, (With<Person>, Without<Seated>)>,
     dead: Query<(), With<Dead>>,
+    sitting: Query<&Act, With<Seated>>,
     mut shoves: MessageReader<Shove>,
 ) {
     let began = Instant::now();
@@ -634,6 +635,9 @@ pub(crate) fn move_all(
         {
             bike.pick_up();
         }
+        // Nobody works the pedals while a stunned driver hangs in the seat; a handbrake that is on stays on.
+        let limp = vehicle.seats[0].is_some_and(|e| !dead.contains(e) && sitting.get(e).is_ok_and(|a| *a == Act::Limp));
+        let pedals = if limp { Pedals { handbrake: pedals.handbrake, ..default() } } else { *pedals };
         let runs = vehicle.shape > 0.0;
         let mut copy = car.clone();
         copy.grip = grip * handling.map_or(1.0, |h| h.grip);
@@ -1413,6 +1417,27 @@ mod tests {
             run(&mut app, 1.0);
             assert_eq!(app.world().get::<Seated>(me).is_none(), asked, "{owner}");
         }
+    }
+
+    #[test]
+    fn a_stunned_driver_lets_go_of_the_pedals() {
+        let mut app = plain(vec![]);
+        let cab = car(&mut app, "police", Vec3::new(30.0, 0.0, 0.0), 0.0, Motion::Free);
+        let driver = someone(&mut app, Vec3::new(31.6, 0.0, 0.0), 5);
+        send(&mut app, GetIn { who: driver, car: cab, seat: 0, force: false });
+        run(&mut app, 4.0);
+        assert_eq!(get::<Seated>(&app, driver).car, cab);
+        app.world_mut().get_mut::<Pedals>(cab).unwrap().drive = 1.0;
+        let after = |app: &mut App, act: Act, seconds: f32| {
+            *app.world_mut().get_mut::<Act>(driver).unwrap() = act;
+            run(app, seconds);
+            assert_eq!(get::<Act>(app, driver), act);
+            get::<Body>(app, cab).velocity.length()
+        };
+        let drives = after(&mut app, Act::Sit, 3.0);
+        let rolls = after(&mut app, Act::Limp, 2.0);
+        let again = after(&mut app, Act::Sit, 2.0);
+        assert!(drives > 5.0 && rolls < drives && again > rolls + 1.0, "{drives} {rolls} {again}");
     }
 
     /// Every way a theft can end once the driver nobody had seen is out on the street.

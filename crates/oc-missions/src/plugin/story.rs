@@ -792,8 +792,7 @@ fn alarmed(e: &Extra, st: &Stage, hero: &Hero, heard: &Heard) -> bool {
     // Far off it is only a bang in the city.
     let blast = heard.blasts.iter().any(|(_, place, reach)| place.distance(at) < reach * 0.5);
     let way = Vec2::new(st.view.forward.x, st.view.forward.z).normalize_or_zero();
-    let aimed =
-        st.held.aiming && !st.held.weapon.is_empty() && hero.off(at) < 35.0 && way.dot((at - hero.at()).normalize_or_zero()) > 0.985;
+    let aimed = st.held.threatens() && hero.off(at) < 35.0 && way.dot((at - hero.at()).normalize_or_zero()) > 0.985;
     shot || blast || st.is_hurt(e.entity) || (aimed && st.clear(hero.at(), at))
 }
 

@@ -1,7 +1,10 @@
 //! A small made-up street, no window and no city files.
 
 use super::*;
-use crate::{throw::Thing, wants::CarAim};
+use crate::{
+    throw::Thing,
+    wants::{self, CarAim},
+};
 use oc_city::{
     collide::{Kind, Obb, World as Solids},
     export::City,
@@ -786,4 +789,135 @@ fn the_glass_sways_until_the_breath_is_held() {
     s.hold(&[]);
     s.run(0.1);
     assert_eq!(through(&s), (false, None));
+}
+
+impl Street {
+    fn all<T: Component>(&mut self) -> usize {
+        self.app.world_mut().query::<&T>().iter(self.app.world()).count()
+    }
+}
+
+#[test]
+fn a_change_of_hands_calls_the_throw_off() {
+    for changes in [true, false] {
+        let mut s = Street::new(vec![]);
+        s.arm("smoke", 2);
+        s.arm("grenade", 2);
+        s.run(1.0);
+        s.hold(&[Action::Fire]);
+        s.run(0.1);
+        if changes {
+            s.app.world_mut().get_mut::<Combatant>(s.player).unwrap().arms.draw(Some("smoke"), 0.0);
+        }
+        let flew = s.watch(0.6, |l: &throw::Launch| l.thing);
+        let left = |s: &Street, id: &str| {
+            let me = s.app.world().get::<Combatant>(s.player).unwrap();
+            me.arms.all().iter().find(|c| c.weapon.id == id).map(|c| c.rounds.loaded + c.rounds.spare)
+        };
+        if !changes {
+            assert_eq!((flew, left(&s, "grenade")), (vec![Thing::Grenade], Some(1)));
+            continue;
+        }
+        assert_eq!((flew, left(&s, "grenade"), left(&s, "smoke")), (vec![], Some(2), Some(2)));
+        // The next press throws what is in the hand now.
+        s.hold(&[Action::Fire]);
+        assert_eq!(s.watch(0.6, |l: &throw::Launch| l.thing), [Thing::Smoke]);
+        assert_eq!((left(&s, "grenade"), left(&s, "smoke")), (Some(2), Some(1)));
+    }
+}
+
+#[test]
+fn the_smoke_of_the_old_game_is_gone_in_the_loaded_one() {
+    let mut s = Street::new(vec![]);
+    let foe = s.member("police", -30.0);
+    s.drop(Thing::Smoke, foe, 14.0);
+    s.drop(Thing::Gas, foe, 20.0);
+    s.run(3.0);
+    s.drop(Thing::Bottle, foe, 26.0);
+    s.drop(Thing::Grenade, foe, 32.0);
+    s.run(0.8);
+    let there =
+        |s: &mut Street| (s.all::<wants::SmokeCloud>(), s.all::<wants::GasCloud>(), s.all::<wants::Burns>(), s.all::<wants::Flies>());
+    assert_eq!(there(&mut s), (1, 1, 1, 1));
+    s.send(Restored);
+    s.run(0.04);
+    assert_eq!(there(&mut s), (0, 0, 0, 0));
+    assert!(s.watch(3.0, |b: &Blast| b.at).is_empty(), "nor does its grenade go off");
+}
+
+#[test]
+fn a_flare_high_on_a_wall_does_not_light_the_street_below() {
+    let wall = Obb::new(Vec3::new(0.0, 10.0, 10.0), Vec3::new(12.0, 20.0, 0.3), 0.0, 0.0, Kind::Solid);
+    for (height, burns) in [(9.0, false), (0.8, true)] {
+        let mut s = Street::new(vec![wall]);
+        // At the foot of the wall, where the fire would be.
+        s.app.world_mut().get_mut::<Body>(s.player).unwrap().at.z = 9.4;
+        s.send(throw::Launch {
+            thing: Thing::Ball,
+            at: Vec3::new(0.0, height, 4.0),
+            velocity: Vec3::Z * 46.0,
+            by: s.player,
+            own: None,
+            harm: 0.0,
+            fuse: None,
+            mark: None,
+        });
+        let hurts = s.watch(2.0, |h: &Hurt| h.how);
+        assert_eq!(hurts.contains(&Harm::Fire), burns, "{height} m up: {hurts:?}");
+        assert_eq!(s.all::<wants::Flies>(), 1, "it still lies there and shines");
+    }
+}
+
+#[test]
+fn each_new_missile_takes_the_place_of_another_old_one() {
+    let mut s = Street::new(vec![]);
+    let by = s.player;
+    let launch = |thing| throw::Launch {
+        thing,
+        at: Vec3::new(0.0, 60.0, 0.0),
+        velocity: Vec3::ZERO,
+        by,
+        own: None,
+        harm: 0.0,
+        fuse: Some(30.0),
+        mark: None,
+    };
+    for i in 0..14 {
+        s.send(launch(if i < 3 { Thing::Smoke } else { Thing::Grenade }));
+        s.run(0.02);
+    }
+    let there = |s: &mut Street| {
+        let mut all = s.app.world_mut().query::<&wants::Flies>();
+        [Thing::Smoke, Thing::Grenade, Thing::Flare].map(|t| all.iter(s.app.world()).filter(|f| f.0 == t).count())
+    };
+    assert_eq!(there(&mut s), [3, 11, 0]);
+    for _ in 0..3 {
+        s.send(launch(Thing::Flare));
+    }
+    s.run(0.02);
+    assert_eq!(there(&mut s), [0, 11, 3], "the three oldest went");
+    // More than may be there at all.
+    for _ in 0..20 {
+        s.send(launch(Thing::Smoke));
+    }
+    s.run(0.02);
+    assert_eq!(there(&mut s), [14, 0, 0]);
+}
+
+#[test]
+fn who_is_stunned_in_a_car_hangs_in_the_seat_until_it_wears_off() {
+    let mut s = Street::new(vec![]);
+    let (driver, other) = (s.person(Role::Civilian, 6.0, 0.0), s.person(Role::Civilian, 6.0, 0.0));
+    s.car(Vec3::Z * 6.0, 0.0, &[(driver, 0), (other, 1)]);
+    s.run(0.1);
+    // Even one who has just put the hands up.
+    *s.app.world_mut().get_mut::<Act>(driver).unwrap() = Act::HandsUp;
+    let until = s.app.world().resource::<Clock>().seconds + 1.0;
+    s.app.world_mut().get_mut::<Combatant>(driver).unwrap().sleep_until(until);
+    s.run(0.1);
+    assert_eq!((s.act(driver), s.act(other)), (Act::Limp, Act::Sit));
+    s.run(0.8);
+    assert_eq!(s.act(driver), Act::Limp);
+    s.run(0.2);
+    assert_eq!(s.act(driver), Act::Sit);
 }

@@ -58,10 +58,59 @@ pub fn covered(world: &World, from: Vec3, chest: Vec3) -> bool {
     far > 0.2 && world.sweep(from, way / far, far, 0.05) < far - 0.1
 }
 
+/// So far to either side a blast looks for a way past what stands right between.
+const BESIDE: f32 = 0.36;
+
+/// The share of it that gets through, by `stopped` ([`sheltered`] or [`covered`]). A lamp post or a tree is thinner than who hides
+/// behind it and keeps off a third; the end of a wall two thirds; a wall all.
+pub fn passes(world: &World, from: Vec3, to: Vec3, stopped: fn(&World, Vec3, Vec3) -> bool) -> f32 {
+    if !stopped(world, from, to) {
+        return 1.0;
+    }
+    let way = to - from;
+    let Some(side) = Vec3::new(way.z, 0.0, -way.x).try_normalize() else { return 0.0 };
+    let past = |side: Vec3| {
+        // Neither end may step through a wall beside it.
+        let free = |at: Vec3| world.sweep(at, side, BESIDE, 0.05) > BESIDE - 0.01;
+        free(from) && free(to) && !stopped(world, from + side * BESIDE, to + side * BESIDE)
+    };
+    [side, -side].into_iter().filter(|s| past(*s)).count() as f32 / 3.0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use oc_city::collide::{Kind, Obb};
+
+    #[test]
+    fn a_post_or_a_trunk_shelters_partly_and_a_wall_fully() {
+        let thing = |x: f32, z: f32, size: Vec3, yaw: f32| {
+            World::from_boxes(vec![Obb::new(Vec3::new(x, size.y / 2.0, z), size, yaw, 0.0, Kind::Solid)])
+        };
+        let (from, chest) = (Vec3::new(0.0, 0.5, 0.0), Vec3::new(0.0, 1.0, 6.0));
+        let near = |a: f32, b: f32| (a - b).abs() < 1e-5;
+        assert_eq!(passes(&World::from_boxes(vec![]), from, chest, covered), 1.0);
+        for z in [0.5, 1.5, 3.0, 4.5, 5.5] {
+            for yaw in [0.0, 0.4, 0.785] {
+                for (wide, high) in [(0.2, 5.2), (0.34, 3.0)] {
+                    let post = thing(0.0, z, Vec3::new(wide, high, wide), yaw);
+                    let got = passes(&post, from, chest, covered);
+                    assert!(near(got, 2.0 / 3.0), "{wide} wide at {z}, turned {yaw}: {got}");
+                }
+            }
+            let wall = thing(0.0, z, Vec3::new(4.0, 3.0, 0.3), 0.0);
+            assert_eq!(passes(&wall, from, chest, covered), 0.0, "a wall at {z}");
+            // It ends 10 cm beside the line.
+            let end = thing(1.9, z, Vec3::new(4.0, 3.0, 0.3), 0.0);
+            assert!(near(passes(&end, from, chest, covered), 1.0 / 3.0), "the end of a wall at {z}");
+        }
+        // The same for a car; and both with a wall close beside them, through which nothing may step.
+        assert!(near(passes(&thing(0.0, 3.0, Vec3::new(0.2, 5.2, 0.2), 0.0), from, chest, sheltered), 2.0 / 3.0));
+        let lane = |x: f32| Obb::new(Vec3::new(x, 1.5, 3.0), Vec3::new(0.1, 3.0, 8.0), 0.0, 0.0, Kind::Solid);
+        let post = Obb::new(Vec3::new(0.0, 1.5, 3.0), Vec3::new(0.34, 3.0, 0.34), 0.0, 0.0, Kind::Solid);
+        assert!(near(passes(&World::from_boxes(vec![post, lane(0.2)]), from, chest, covered), 1.0 / 3.0));
+        assert_eq!(passes(&World::from_boxes(vec![post, lane(0.2), lane(-0.2)]), from, chest, covered), 0.0);
+    }
 
     #[test]
     fn a_wall_covers_whoever_is_close_behind_it() {
