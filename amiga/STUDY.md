@@ -11,14 +11,15 @@ Figures of other projects are their authors' own claims.*
   bot, on one thread, and the game's own headless check says `pass: true` with no problems.
 - **Yes for the drawing, on the PC so far.** Bevy's renderer needs shaders and a modern graphics card. Our own renderer now takes its
   place in the running game: the game's own chase camera, traffic, people and the player, in the whole city, on one thread.
-- **The low setting is real and measured:** 9.4 to 9.9 million PC instructions for a whole frame, rules and picture, against 22.7 to
-  23.4 million on the full setting; about 630 triangles; 1.5 MB of textures; about 113 MB of memory without sounds.
-- **3D runs on BigMig:** the MiSTer bench drew the city through MiniGL on a screen our program opens, all checksums the same as on the PC:
-  **48.7 ms a picture at 320x240 and 49.7 at 640x480**, against 115 ms in software. MiniGL is therefore the standard there, software the fallback.
+- **The low setting is real and measured:** in most counted frames 5.9 to 9.9 million PC instructions, rules and picture, against 22.7 to 24.9
+  million on the full setting; about 690 triangles in software; 2.8 MB of textures; about 117 MB of memory without sounds.
+- **3D runs on BigMig, and fast enough:** the MiSTer bench drew the city through MiniGL on a screen our program opens.
+  **At 640x480: 15.9 ms a picture on low, 32.6 on full** (mean of eight views). 320x240 saves only 1 ms. Software takes 54 and 115 ms at 320x240. MiniGL is
+  therefore the standard there, at 640x480, and software the fallback.
 - **The software renderer runs there too:** 23 pictures a second on low, 15.7 on full, with the first version. All this is drawing alone, without
   the game's rules.
-- **The goal of 10 pictures a second with the rules is not reached yet:** about 6 by our estimate on low as the game is now, 7 to 8 with the
-  nearest-lane search fixed. For 10 the rules must shrink to less than half; the list of what to do is below. The rules, not the drawing, are the larger part.
+- **The goal of 10 pictures a second with the rules is near but not proven:** 7 to 10 by our estimate on low as the game is now, 9 to 12 with the
+  nearest-lane search fixed. Drawing takes a sixth of the 100 ms; the rules get the rest, and their speed there is the one large unknown. Single frames are far slower.
 - **Unproven: the whole game through that compiler.** It is far larger than anything built with it so far.
 
 So it need not be a separate game. It is the same rules, with a second, much simpler way to draw.
@@ -38,7 +39,7 @@ picture. PiStorm should run the same program, but is neither aimed at nor measur
 | The same plus our [`bevy/stand-in`](bevy/stand-in/src/lib.rs), a crate **named `bevy`** that adds those names | 17 of 17, and the main program |
 | Run without drawing, 60 game seconds, seed 2 | `pass: true`, 0 problems, 69 to 73 MB of memory |
 | Run with Bevy's scene built but not drawn (`--play`) | 0 failed steps, 0 errors; gives the counts of today's scene below |
-| Run **drawn by our renderer** ([`bevy/play`](bevy/play/src/main.rs)), full and low setting, 60 s each | `pass: true`, 0 problems, 1,799 pictures each |
+| Run **drawn by our renderer** ([`bevy/play`](bevy/play/src/main.rs)), full and low setting, 60 s each | `pass: true`, 0 problems, 1,799 pictures each. Of the last two runs, with texts and new pieces, low passed again; full was stopped by the program's own clock after 40 of its 60 seconds, because the PC was overloaded, with no other problem |
 | 32-bit, big-endian or 68k | **not tried**: no such target is installed here |
 
 Check everything: `cargo check --workspace --exclude bevy-core-check`, then `cargo check -p bevy-core-check` by itself (together,
@@ -155,16 +156,27 @@ many frames, or the converter can bake these maps.
 Since then both leave out what is hidden behind houses. For a 3D library that happens house by house and car by car, with one number for each of 256
 directions ([`horizon.rs`](render/src/horizon.rs)); only sides that face the eye are sent, all of one texture in one call.
 
+**Counted again** with texts, gates, signs and effects in, 1,798 frames on low: 693 triangles drawn in software on average (645 in the middle, 1,365 at most);
+the renderer with the whole city holds 3.85 MB. The rules took 5.3 ms in the middle and the whole frame 6.6, on a PC busier than before.
+
+| Thousand instructions (float operations) | Rules | Gather | Transform | Raster | Paint | Lay over |
+|---|---|---|---|---|---|---|
+| Low, frame 600 | **18,222 (5,023)** | 28 | 1,154 | 1,958 | 445 | 429 |
+| Low, frame 1200 | 5,032 (551) | 27 | 386 | 373 | 0 | 61 |
+
+So the rules are very uneven: one frame of low cost as much as one of full, nine tenths of it in 23 KB of code. Which system that was is not known;
+the search for the nearest lane is the likely one. On BigMig such a frame would take some 300 ms (estimate).
+
 **Not in the pictures yet:** water that moves, and lines of light such as tracer shots. People are three blocks with two poses.
 
 ### Texts and map
 
 - The game's canvas notes what it would paint (`HudNotes`), and the core's `Overlay` paints it in tiles of 64x64 pixels with 4 bits each of red, green, blue and
   cover. Both back ends use the same tiles: software lays them over the picture dot by dot, a 3D library gets each as a texture.
-- **Only what changed is painted again.** Of 8 tiles in use on average (11 at most) 1.7 were sent anew in a picture.
-- **Measured** on low, 1,199 frames, PC: painting 0.028 ms on average (0.016 in the middle), laying over 0.158 ms (0.055). About 9,200 dots a picture are
+- **Only what changed is painted again.** Of 9 tiles in use on average (15 at most) 1.7 were sent anew in a picture.
+- **Measured** on low, PC: painting 0.028 ms on average (0.016 in the middle), laying over 0.158 ms (0.055). About 9,000 dots a picture are
   text or map, 3,000 of them see-through.
-- Memory: 8 KB a tile, so about 90 KB at most, against 900 KB for one picture of 640x360.
+- Memory: 8 KB a tile, so about 120 KB at most, against 900 KB for one picture of 640x360.
 
 ### Gates, piers, signs, hideouts, rooms, effects
 
@@ -190,12 +202,12 @@ BigMig: 264 MB fast RAM, 24 MB texture memory, textures up to 256x256, 16-bit co
 
 | | Today's PC scene | Low setting | BigMig | Verdict |
 |---|---|---|---|---|
-| Textures | 38.8 MB; 32 MB of it one 4096x4096 picture of baked ground light | **1.46 MB**: 35 of at most 128x128, no light picture | 24 MB, 256x256 | fits |
-| Triangles sent per frame | 292,000 to 403,000 in 409 to 515 objects | **3,252, at most 4,224**, in 185 calls | a few thousand | fits |
+| Textures | 38.8 MB; 32 MB of it one 4096x4096 picture of baked ground light | **2.79 MB**: 67 of at most 128x128, no light picture | 24 MB, 256x256 | fits |
+| Triangles sent per frame | 292,000 to 403,000 in 409 to 515 objects | **about 1,900** in 83 calls, mean of eight views | about 5,000 in 30 ms, measured | fits |
 | The city | 3.6 million triangles, 191 MB | file 2.5 MB, 3.9 MB in memory for software, 11.9 MB of corners for a 3D library | - | fits |
-| Memory the game asked for | 451 MB | **67.4 MB, at most 67.8** | - | - |
+| Memory the game asked for | 451 MB | **70.4 MB, at most 71.7** | - | - |
 | The program itself | - | 39 MB, of it 29 MB code | - | - |
-| **Memory in total, without sounds** | - | **about 113 MB**, 3D library's copies included | 264 MB | fits |
+| **Memory in total, without sounds** | - | **about 117 MB**, 3D library's copies included | 264 MB | fits |
 | Sound files | about 20 MB packed, 15 MB of it radio | not loaded in these runs | - | stream the radio |
 
 - The full setting asks for 78 MB, at most 79. Nearly all of either is the rules' own data and not the picture.
@@ -245,7 +257,7 @@ new lane search. The last column is our judgement, not tried.
 |---|---|---|---|---|
 | 1 | Bevy's own `Update` schedule | 0.60 | some hundred small systems are asked every frame whether they have work | merge the small ones of a crate; run what changes slowly (weather, shops, menus) every 4th to 10th frame. Many small edits, no visible change |
 | 2 | `oc_traffic::plugin::think` | 0.46 | each step plans every car; `grants` compares every car with every other | cars beyond some 60 m plan every third step and glide on between; cars kept sorted by lane, so only neighbours are compared. The largest gain, but it touches how traffic behaves |
-| 3 | `oc_figures::plugin::show` | 0.31 | bends the full skin of each person every frame; **this renderer never shows it** | a switch like `MostPeople` that leaves the skin out. Small and safe: the first to do |
+| 3 | `oc_figures::plugin::show` | 0.31 | bends the full skin of each person every frame; **this renderer never shows it** | **done:** the switch `Unseen` leaves the skin out |
 | 4 | `opencity_bevy::core::move_all` | 0.17 | copies every car into the collision world and back each frame | only cars that drive freely or are near the player; those on rails are only looked at |
 | 5 | `oc_missions::plugin::think` | 0.16 | builds all map marks, rings and texts anew each frame, with text keys | five times a second, or when something changed. Small and safe |
 
@@ -301,32 +313,52 @@ code, scattered memory) is not known in detail; it only shows that short loops s
 | ms at 320x240 | 58.5 | 31.4 | 50.5 | 61.3 | 19.8 | 48.9 | 58.2 | 61.2 | **48.7** |
 | ms at 640x480 | 59.5 | 32.7 | 51.3 | 62.4 | 20.5 | 49.2 | 59.8 | 62.3 | **49.7** |
 
-Four times the pixels cost 2 of 100 more. **Triangles and calls are what costs, not pixels.** Laid through these figures, a triangle comes to about 2 µs
-and a call to about 40 µs, so half the time went into some 700 calls (estimate; `oc-minigl costs` measures each kind of call by itself and has not run
-yet). Handing the whole city over took 2.3 s by day and 1.4 s by night, and 8.6 MB of memory.
+Four times the pixels cost 2 of 100 more. **Triangles are what costs, not pixels.** Handing the whole city over took 2.3 s by day and 1.4 s by night, and
+8.6 MB of memory.
 
-**Since then much less is sent.** Counted in the same eight views; the card has not drawn them this way yet:
+**Then much less was sent, and it was measured again** (same views, 800 MHz, 20 pictures of each):
 
-| Mean of the 8 views | First way | Now, full | Now, low |
+| View | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | Mean |
+|---|---|---|---|---|---|---|---|---|---|
+| Full: triangles | 5,098 | 2,896 | 2,546 | 8,410 | 2,600 | 3,224 | 5,098 | 8,410 | 4,790 |
+| calls | 165 | 115 | 87 | 259 | 113 | 123 | 165 | 259 | 161 |
+| ms at 320x240 | 35.9 | 18.7 | 20.4 | 50.7 | 16.2 | 24.3 | 35.5 | 50.7 | **31.6** |
+| ms at 640x480 | 36.5 | 19.5 | 21.5 | 52.9 | 17.0 | 25.0 | 36.4 | 51.8 | **32.6** |
+| Low: triangles | 1,774 | 1,366 | 1,422 | 2,510 | 1,598 | 1,850 | 1,774 | 2,510 | 1,850 |
+| calls | 87 | 71 | 67 | 111 | 79 | 79 | 87 | 111 | 87 |
+| **ms at 640x480** | 15.5 | 11.6 | 15.0 | 20.3 | 11.6 | 16.9 | 15.3 | 20.6 | **15.9** |
+
+[The card's pictures](shots/3d/bigmig-lists-320.png): the upper half is the card, the lower half our software renderer, both made on BigMig. Views 3 and 7 leave out
+trees some 300 m away, as the software renderer does.
+
+What each kind of call costs there, best of three:
+
+| Call | Time |
+|---|---|
+| 1 / 16 / 256 quads in a row | 14 / 138 / 2,161 µs: **about 8.4 µs a quad, some 6 µs a call** |
+| 256 quads that face away / lie behind the eye | 1,030 / 967 µs: what is not seen still costs half |
+| 256 quads picked by a list of numbers | 2,510 µs, 16 of 100 more; in order or not, 16 or 32 bits is the same |
+| 256 quads picked, one draw command for each | 3,495 µs |
+| Another texture | 3 µs |
+| Matrix pushed, multiplied, popped / simply loaded | 11.5 / 3.6 µs |
+| Copying the corners of 256 quads ourselves | 342 µs, no better than the list |
+| Ways of locking the card | at most 5 of 100 apart |
+
+So **fewer quads help, fewer calls hardly do**: our first guess of 40 µs a call was wrong. On low the library accounts for some 8 of the 16 ms by these
+figures; the rest is our own choosing and sorting (estimate, to be timed apart in the game).
+
+One frame on low, rules and picture, on BigMig. The rules are **an estimate**, reckoned from the renderer's speed there; they may do better or worse:
+
+| Part | PC instructions | ms with MiniGL, 640x480 | ms in software, 320x240 |
 |---|---|---|---|
-| Triangles | 12,231 | **4,790** | **1,860** |
-| Calls that draw or change something | 553 | **159** | **83** |
+| Rules | 5.0 to 7.2 M, single frames far more | 85 to 130 | 85 to 130 |
+| Drawing | 0.8 to 3.1 M | **16, measured** without the texts of the game | 35 to 55 |
+| To the card | | in the line above | 0.5 |
+| **Whole frame** | | **about 100 to 145: 7 to 10 pictures a second** | about 120 to 185: 5 to 8 |
 
-By the same two figures that would be about 16 ms on full and 7 on low (estimate). The PC's pictures differ from the old ones in at most 11 of 76,800
-dots, but from above also in far trees, which the software renderer leaves out as well.
-
-One frame on low, rules and picture at 320x240, on BigMig. **An estimate**; the rules may do better or worse than the renderer it is taken from:
-
-| Part | PC instructions | ms |
-|---|---|---|
-| Rules | 6.7 to 7.2 M | 115 to 130 |
-| Drawing | 2.1 to 3.1 M | 35 to 55 |
-| To the card, 8 bit | | 0.5 |
-| **Whole frame** | **9.4 to 9.9 M** | **about 160 to 180: 6 pictures a second** |
-
-**What 10 pictures a second takes:** 100 ms, so about 5.5 to 6 million PC instructions, 3 of them for the rules. The nearest-lane search gives back up to 2.1 million.
-The five systems below give perhaps a third of what is left. Together that just reaches it, with nothing to spare. Less drawing helps too: at 320x200
-filling costs a sixth less.
+**What 10 pictures a second takes:** 100 ms, so some 80 for the rules, about 4.5 million PC instructions. The nearest-lane search gives back up to 2.1 million, the
+five systems above perhaps a third of what is left. That reaches it with a little to spare. The game's rules take one step of a tenth of a second for each picture
+at that rate, so they already run only 10 times a second without a change in the game.
 
 The full setting has 2.3 times the instructions: 2 to 3 a second.
 
@@ -356,33 +388,31 @@ Beside the running game above, five hard views of a district made from our own c
 | From above | [picture](shots/4-roofs-320.png) | [picture](shots/4-roofs-640.png) |
 | Night | [picture](shots/5-night-320.png) | [picture](shots/5-night-640.png) |
 
-**Measured** per frame, counted again after the renderer learned the low setting and 16-bit colour:
+**Measured** per frame. The software columns were counted again with signs, gates and boxes in; the columns of the 3D library show the first way of
+handing over, before the hidden was left out:
 
 | View | Software, 320x240 | Software, 640x480 | 3D library: our side | Calls, corners sent | Fill, in screens |
 |---|---|---|---|---|---|
-| Street | 5.5 M instructions | 10.6 M | 0.34 M | 648, 18,324 | 1.97 |
-| Crossing | 2.9 M | 6.7 M | 0.23 M | 453, 14,016 | 1.46 |
-| Towers | 5.0 M | 11.5 M | 0.29 M | 568, 18,632 | 2.04 |
-| From above | 8.6 M | 14.8 M | 0.42 M | 762, 21,280 | 1.38 |
-| Night | 4.9 M | 11.1 M | 0.31 M | 550, 16,744 | 1.89 |
+| Street | 7.7 M instructions | 13.2 M | 0.34 M | 648, 18,324 | 1.97 |
+| Crossing | 2.9 M | 6.2 M | 0.23 M | 453, 14,016 | 1.46 |
+| Towers | 5.7 M | 11.2 M | 0.29 M | 568, 18,632 | 2.04 |
+| From above | 10.3 M | 16.5 M | 0.42 M | 762, 21,280 | 1.38 |
+| Night | 5.6 M | 11.1 M | 0.31 M | 550, 16,744 | 1.89 |
 
 ### Frame estimates
 
 | Pictures a second | Full | Low | Low, nearest lane fixed |
 |---|---|---|---|
-| **BigMig, software 320x240** | 2 to 3 | **6** | 7 to 8 |
-| BigMig, MiniGL 320x240 | 3 | 6 to 8 | 8 to 10 |
+| **BigMig, MiniGL 640x480** | 3 | **7 to 10** | 9 to 12 |
+| BigMig, software 320x240 | 2 to 3 | 5 to 8 | 7 to 9 |
 | CM4, MiniGL 640x480 | 10 | 26 | 34 |
 | CM4, software 320x240 | 9 | 23 | 29 |
 | Pi 3 / Zero 2, software 320x240 | 6 | 16 | 20 |
 
-- BigMig's lines come from the table above. "Nearest lane fixed" takes away the whole cost of that search, 2.1 of 9.6 million instructions; the new
+- BigMig's lines come from the tables above: drawing measured, rules estimated. "Nearest lane fixed" takes away the whole cost of that search; the new
   search will cost something.
-- With MiniGL the software drawing of 2.1 to 3.1 million instructions falls away; calls, corners and fill come instead: 6 to 19 ms at 320x240,
-  and our side of the calls: **measured** on BigMig at 2.9 to 14.3 ms a view on full.
-  So 3D gains little speed at this size; it gains colours, and 640x480. Those costs are our guesses: 100 to 200 ARM cycles a corner, 300 to 600 a triangle, 2 to 5 microseconds a call, 25 to 55 million pixels a second.
-  Nobody has measured 3D on BigMig with our programs yet.
-- 640x480 through MiniGL adds 6 to 19 ms there; in software it is not worth trying.
+- The CM4's and the Pi's lines are older guesses from bare speeds and may be too good.
+- 640x480 costs 1 ms more than 320x240 through MiniGL; in software it is not worth trying.
 - Any of these can be wrong by a factor of two. Sound is not in them.
 
 ### How the renderer meets the weak spots of BigMig
@@ -439,15 +469,15 @@ Beside the running game above, five hard views of a district made from our own c
 | 3 | A std (or a small replacement: files, clock, print) | `core-check`, then the game with `--headless`, says `pass: true` | the size of the program; stack |
 | 4 | Time of one rules frame on the real machine | known, not guessed | the estimates above are wrong |
 | 5 | In the game crates, good for every version: nearest lane by grid (another lane has it). The low setting is **done**: 7 M a frame | 5 M instructions a frame, counted with the tool here | fewer people may feel empty |
-| 6 | The drawing plugin is **done** for software, with texts, map, signs, gates, piers, hideouts and effects. MiniGL is written and runs on BigMig up to the first picture, see "Not proven"; the MiSTer bench tries the next version | `minigl` shows the same as its [`plain` picture](shots/3d/expected-320.png) | MiniGL differs between machines |
-| 7 | **Done on the PC:** the whole city as one big-endian file of 2.5 MB, no streaming needed; coarse cars and people | 1.5 MB textures, about 113 MB RAM | sounds come on top |
+| 6 | The drawing plugin is **done** for software, with texts, map, signs, gates, piers, hideouts and effects. MiniGL draws right pictures on BigMig, and the game has it as its standard there; the game itself has not run there | `minigl` shows the same as its [`plain` picture](shots/3d/expected-320.png) | MiniGL differs between machines |
+| 7 | **Done on the PC:** the whole city as one big-endian file of 2.5 MB, no streaming needed; coarse cars and people | 2.8 MB textures, about 117 MB RAM | sounds come on top |
 | 8 | Sound through AHI, keys and mouse, saves | playable | - |
 | 9 | Later: ogles3 for Pi 4 and CM4 | - | - |
 
 The rest of step 6 can go on now on the PC, without any toolchain. If step 1 or 2 fails, the renderer in
 [`render`](render/src) still works for a small separate program. It uses no floats and only `core` and `alloc`.
 
-**What to do next for BigMig, in this order:** the new lane search; the skins nobody sees and the mission marks (numbers 3 and 5 of the five
+**What to do next for BigMig, in this order:** the new lane search; the mission marks (number 5 of the five
 systems); traffic by distance; the walking maps of the hideouts baked. Then measure the game there. If there is room above 10 pictures
 a second, give it back in this order: end of the view from 320 to 480 m, small things at 6 instead of 4 eighths of their distance, more people. Each
 is one or two numbers of the setting `Detail` or of the limits, and none needs new art.
@@ -499,7 +529,7 @@ were not copied from. Their published figures and ideas are only cited.
 
 ## Changed in the game's own crates
 
-Two separate commits: `135fa89` for the limits, and one for the notes of the screen's texts. Without these resources being changed, the game
+Three separate commits: `135fa89` for the limits, `b9b59aa` for the notes of the screen's texts, `1dba8d6` for what nobody sees or hears. Without these resources being changed, the game
 does what it did before:
 
 | Resource | Where | Default | Low |
@@ -508,12 +538,14 @@ does what it did before:
 | `MostParked` | `crates/oc-economy/src/plugin/mod.rs`, `parked.rs` | 160 | 30 |
 | `MostPeople` | `crates/oc-people/src/plugin.rs`, `population.rs` | 110 | 32 |
 | `HudNotes` | `crates/oc-hud/src/plugin.rs`, `canvas.rs`, `city_map.rs` | not there: the game paints its picture | there: the canvas only notes what to draw, on both settings |
+| `Unseen` | `crates/oc-figures/src/plugin.rs`, `wants.rs` | not there: every person's skin is bent | there: it is not |
+| `Unheard` | `crates/oc-sound/src/plugin.rs`, `wants.rs` | not there: cars' sounds are worked out | there: they are not |
 
 ## Not proven
 
 - The game on a 68k, on 32 bits or big-endian, and any frame rate of it on an Amiga. In software only the first version of the renderer has run there; its faster
   loops, texts, map, signs and effects have not. MiniGL has drawn signs and texts there, but no effects.
-- MiniGL in the running game. Only the test program has drawn with it on BigMig, and only standing views; texts as tiles were part of them.
+- MiniGL in the running game. The code is there, but only the test program has drawn with it on BigMig, and only standing views; texts as tiles were part of them.
 - The renderer's 16-bit order of bytes on a real graphics card. BigMig's 16-bit modes have the bytes swapped; 8 and 32 bits are proven there.
 - Memory with sounds loaded, and the memory of a 68k build.
 - The three limits and the screen's notes in the normal game. They compile here; the main workspace was not built or tested on this PC.

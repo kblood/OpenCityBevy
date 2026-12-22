@@ -27,7 +27,8 @@ values exactly, but should come close.
 
 ## What to try first
 
-`oc-minigl` alone draws on BigMig at 320x240 and 640x480: eight right pictures, 48.7 and 49.7 ms each with the first way of handing over. For the speed:
+`oc-minigl` alone draws on BigMig at 320x240 and 640x480: eight right pictures, 31.6 and 32.6 ms each, 15.9 with
+`low 640x480` (48.7 and 49.7 with the first way of handing over). What its calls cost there stands in [STUDY.md](../STUDY.md). For the speed:
 
     oc-minigl card times=20
     oc-minigl card times=20 640x480
