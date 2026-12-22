@@ -257,9 +257,11 @@ function make(car) {
   const out = { schema: `opencity-bevy.${car.kind ? 'aircraft' : 'car'}.v1`, id: car.id, name: car.name, source: MADE, paint: PAINT, size: car.size, z: car.z, belly: car.belly, muzzle: car.muzzle, seats: car.seats };
   if (car.kind) for (const k of ['kind', 'mass', 'cruise', 'topSpeed', 'stallSpeed', 'climb', 'takeOff', 'wingArea', 'rotorRadius', 'board', 'gear', 'door', 'solids']) out[k] = car[k];
   else Object.assign(out, { price: car.price, wheelRadius: car.radius, wheels: car.axles.flatMap(z => [[-car.track / 2, car.radius, z], [car.track / 2, car.radius, z]]), engineGain: 1, tuning: car.tuning });
-  out.parts = parts.map(p => ({ name: p.name, pivot: p.pivot, axis: p.axis, vertices: p.mesh.triangles.flat() }));
+  // As in all aircraft files, a part's vertices are where they are on the whole vehicle, not about the pivot.
+  const inPlace = p => p.mesh.triangles.map(t => t.map(v => [round(v[0] + p.pivot[0]), round(v[1] + p.pivot[1]), round(v[2] + p.pivot[2]), ...v.slice(3)]));
+  out.parts = parts.map(p => ({ name: p.name, pivot: p.pivot, axis: p.axis, vertices: inPlace(p).flat() }));
   if (!car.kind) out.vertices = body.triangles.flat();
-  const placed = parts.filter(p => p.name !== 'rotor_blur').flatMap(p => p.mesh.triangles.map(t => t.map(v => [v[0] + p.pivot[0], v[1] + p.pivot[1], v[2] + p.pivot[2], ...v.slice(3)])));
+  const placed = parts.filter(p => p.name !== 'rotor_blur').flatMap(inPlace);
   return { car, out, skin, count: body.triangles.length + parts.reduce((n, p) => n + p.mesh.triangles.length, 0), triangles: [...body.triangles, ...placed] };
 }
 

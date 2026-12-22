@@ -31,6 +31,10 @@ pub struct Colours {
     pub hat: Option<u32>,
 }
 
+/// On whoever sits where nobody can see them, as in closed armour: they are not drawn. **Core** writes it.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Inside;
+
 /// How somebody stands besides their `Act`. **Core** writes `crouch` for walkers, **combat** writes `lean` behind cover. Without
 /// it the player crouches while `Action::Crouch` is down.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]

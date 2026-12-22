@@ -50,7 +50,7 @@ pub fn look(
     let now = clock.seconds;
     let Some(mark) = p.mark.filter(|m| !m.dead) else { return };
     let far = SIGHT * (1.0 - 0.45 * dark(&clock));
-    let mut any = false;
+    let mut any = now - p.ship_saw < 0.5;
     for (me, body, mut t, dead, seated) in &mut troops {
         if dead || seated.is_some() {
             t.sees = false;

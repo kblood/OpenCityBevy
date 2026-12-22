@@ -9,6 +9,8 @@ use std::{collections::HashMap, time::Instant};
 
 /// It has arrived, this near.
 const HERE: f32 = 45.0;
+/// It counts when it stays so long.
+const STAYS: f64 = 4.0;
 /// Further off nothing can be made out.
 const FAR: f32 = 260.0;
 /// The width of the picture as the tangent of half its angle, with a bit to spare.
@@ -53,6 +55,7 @@ pub fn place_near(solids: &Solids, body: &Body, far: f32) -> Option<(Vec2, f32)>
         feet.distance(at) < 0.05
             && (solids.ground(at, ground + 1.0, 0.1) - ground).abs() < 0.3
             && solids.sweep(start, way, 4.5, 0.3) > 4.4
+            && solids.sweep(start - Vec3::Y * 0.8, way, 4.5, 0.6) > 4.4
             && solids.sweep(start, d.normalize(), d.length(), 0.1) > d.length() - 0.5
     };
     places.find(|(at, way)| free(*at, *way)).map(|(at, way)| (at, (-way.x).atan2(-way.z)))
@@ -115,6 +118,8 @@ struct Known {
     name: String,
     since: f64,
     last: Vec3,
+    /// Since when it is near, and whether that was told: a script that jumps to it and away again is no arrival.
+    near: Option<f64>,
     here: bool,
     still: f64,
     told: bool,
@@ -168,11 +173,12 @@ fn watch(
                 body.at,
                 if sight { ", IN SIGHT" } else { "" }
             ));
-            Known { name: name.clone(), since: now, last: body.at, here: false, still: now, told: false, sight }
+            Known { name: name.clone(), since: now, last: body.at, near: None, here: false, still: now, told: false, sight }
         });
-        if !k.here && far < HERE {
+        k.near = if far < HERE { k.near.or(Some(now)) } else { None };
+        if let Some(came) = k.near.filter(|t| !k.here && now - t > STAYS) {
             k.here = true;
-            say(format!("{name} is here {:.0} s into the hunt, {:.0} s after it set out", now - *began, now - k.since));
+            say(format!("{name} was here {:.0} s into the hunt, {:.0} s after it set out", came - *began, came - k.since));
         }
         let moves = body.velocity.length() > 0.5;
         if moves {

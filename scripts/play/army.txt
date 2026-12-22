@@ -26,59 +26,61 @@ shot depot-scout
 near army_tracked 10 parked
 wait 1
 shot depot-tracked
-# Into the city, and five stars.
+# Into the city, and five stars. In between one always stays in one place, so that all arrive by themselves.
 place 250 256 0
 wait 1
 heal
 stars 5
-roam 38
+roam 34
 near army_truck 18
 gaze army_truck 1.5
 shot truck-driving
-roam 12
-near army_truck 13
-gaze army_truck 1.5
-shot truck-here
-roam 6
-near army_truck 9
+place 250 256 0
+roam 30
+near army_truck 10
 gaze army_truck 1.5
 shot soldiers
 place 250 256 0
-roam 22
-near roadblock 18
+roam 14
+near roadblock 24
 gaze roadblock 1.5
 shot roadblock
+place 250 256 0
+roam 40
 near army_heli 40
 gaze army_heli 2
 shot heli
-roam 6
 near army_heli 25
 gaze army_heli 2
 shot heli-2
 place 250 256 0
-roam 22
-near army_scout 16
+roam 25
+near army_scout 14
 gaze army_scout 1.5
 shot scout-driving
-roam 10
-near army_scout 10
+roam 6
+near army_scout 9
 gaze army_scout 1
 shot scout
 state
 place 250 256 0
-roam 120
-near army_tracked 20
+roam 102
+near army_tracked 18
 gaze army_tracked 1.5
 shot tracked-driving
-roam 25
+place 250 256 0
+roam 40
 near army_tracked 12
 gaze army_tracked 1
 shot tracked
-roam 15
+near army_tracked 22
+gaze army_tracked 3
+shot tracked-aims
 state
 # Out of everybody's sight until they give up.
 flee 170
-wait 75
+wait 45
 state
 until nostars 60
 state
+wait 6

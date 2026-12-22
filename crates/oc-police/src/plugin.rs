@@ -62,6 +62,7 @@ impl Plugin for PolicePlugin {
             .add_message::<wants::ReportStopped>()
             .add_message::<wants::ClearStars>()
             .add_message::<wants::SetStars>()
+            .add_message::<wants::Spotted>()
             .add_message::<wants::Cuffed>()
             .add_message::<wants::Arrested>()
             .add_message::<wants::Spiked>()
@@ -191,6 +192,8 @@ struct Police {
     /// The crew up there sees the suspect right now.
     from_above: bool,
     crowns: Crowns,
+    /// Until then the word of others counts that they see the suspect.
+    told_until: f64,
     /// Where soldiers fight.
     fronts: Vec<(Vec2, f32)>,
     smokes: Vec<(Vec3, f32)>,
@@ -230,6 +233,7 @@ impl Default for Police {
             heli_at: None,
             from_above: false,
             crowns: Crowns::default(),
+            told_until: 0.0,
             fronts: vec![],
             smokes: vec![],
             spiked: vec![],

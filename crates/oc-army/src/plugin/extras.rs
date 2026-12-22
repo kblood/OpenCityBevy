@@ -384,7 +384,7 @@ pub fn helicopter(
         };
         let lonely = guns::clear_of(line - way * 18.0, line + way * 6.0, p.others(me), 3.0);
         let open = lonely && !mark.gave_up && !mark.dead;
-        let seen = p.unseen(now) < 2.0 || heli_sees(p, &town.solids, h.at, &mark, now);
+        let seen = heli_sees(p, &town.solids, h.at, &mark, now) || p.unseen(now) < 2.0;
         let mut dice = p.dice;
         let cue = h.step(now, dt, &town.solids, goal, seen, open, || dice.unit());
         p.dice = dice;
@@ -448,6 +448,7 @@ pub fn helicopter(
 fn heli_sees(p: &mut Army, solids: &Solids, at: Vec3, mark: &super::Mark, now: f64) -> bool {
     let sees = p.hunt.on() && !mark.dead && at.distance(mark.at) < 130.0 && p.sight(solids, at + Vec3::Y * 0.8, mark.chest());
     if sees {
+        p.ship_saw = now;
         p.sighted(mark, now);
     }
     sees

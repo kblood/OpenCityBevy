@@ -65,6 +65,11 @@ fn people_in_sight_are_drawn_and_the_player_apart() {
     let far = triangles(&mut app, FigureMesh::Crowd);
     assert!((30..=100).contains(&far), "the far shape: {far}");
 
+    app.world_mut().get_mut::<Body>(near).unwrap().at.z = 4.0;
+    app.world_mut().entity_mut(near).insert(oc_figures::wants::Inside);
+    run(&mut app, 2);
+    assert_eq!(triangles(&mut app, FigureMesh::Crowd), 1, "inside armour");
+
     app.world_mut().despawn(near);
     app.world_mut().spawn((Loose("pistol".into()), Transform::from_xyz(2.0, 0.0, 3.0)));
     run(&mut app, 1);

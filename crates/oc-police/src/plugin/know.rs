@@ -78,6 +78,9 @@ fn gaze(
     eye.step(dt, far, g.range, field && *clear, hint);
 }
 
+/// So long somebody who told us still sees them; a bit more than the pause between two messages.
+const TOLD: f64 = 1.3;
+
 /// Officers look for the player.
 pub fn look(
     air: Air,
@@ -87,9 +90,13 @@ pub fn look(
     mut units: Query<(&Body, &mut Unit)>,
     mut cops: Query<(&Body, &mut Cop, Has<Dead>, Option<&Seated>)>,
     mut helis: Query<(&Body, &mut super::air::Pilot)>,
+    mut told: MessageReader<wants::Spotted>,
 ) {
     let p = &mut *police;
     let (now, dt) = (air.clock.seconds, air.clock.dt);
+    if told.read().count() > 0 {
+        p.told_until = now + TOLD;
+    }
     let Some(mark) = p.mark.clone().filter(|m| !m.dead) else {
         (wanted.seen, p.from_above) = (false, false);
         return;
@@ -98,7 +105,8 @@ pub fn look(
     let looks_right = p.level.fits(&suspect);
     let fits = p.level.stars() > 0 && p.level.in_area(mark.at) && looks_right;
     let mut hint = Hint { fits, shooting: now - p.shot_at < 0.6, lit: false };
-    let (mut seen, mut knows) = (false, false);
+    let told = now < p.told_until && p.level.stars() > 0;
+    let (mut seen, mut knows) = (told, told);
     p.from_above = false;
     for (body, mut pilot) in &mut helis {
         let pilot = &mut *pilot;

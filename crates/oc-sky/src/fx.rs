@@ -455,10 +455,19 @@ fn lit(at: Vec3, sprite: Sprite, hex: u32) -> Bit {
 fn line(out: &mut Shape, eye: Vec3, a: Vec3, b: Vec3, half: f32, uv: [f32; 4], paint: Paint) {
     let side = |p: Vec3| {
         let to = p - eye;
-        (b - a).cross(to).normalize_or_zero() * half.max(to.length() * 0.0018)
+        // At least a pixel wide far away, and no wall when it passes right by the eye.
+        let far = to.length();
+        (b - a).cross(to).normalize_or_zero() * half.min(far * 0.008).max(far * 0.0018)
     };
-    let (s, t) = (side(a), side(b));
-    out.quad([a - s, a + s, b + t, b - t], Vec3::Y, uv, paint);
+    // It is thin where it passes the eye, however far the end behind it is.
+    let part = (eye - a).dot(b - a) / (b - a).length_squared().max(1e-6);
+    let middle = a.lerp(b, part.clamp(0.0, 1.0));
+    for (a, b) in [(a, middle), (middle, b)] {
+        if a.distance_squared(b) > 1e-6 {
+            let (s, t) = (side(a), side(b));
+            out.quad([a - s, a + s, b + t, b - t], Vec3::Y, uv, paint);
+        }
+    }
 }
 
 /// A soft shine at a lamp, drawn a little towards the eye so that the lamp does not cover it.

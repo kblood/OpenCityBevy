@@ -1033,7 +1033,9 @@ fn act(
             let mut spots = ways.map(|(yaw, far)| (w.at() + Vec2::new(yaw.sin(), yaw.cos()) * far, yaw));
             place = spots.find(|(at, yaw)| {
                 let view = View { eye: Vec3::new(at.x, 2.0, at.y), forward: -Vec3::new(yaw.sin(), 0.0, yaw.cos()) };
-                w.game.solids.slide(*at, 0.4, 0.4, 1.9).0.distance(*at) < 0.05 && !watch::sees(&w.game.solids, &view, &old)
+                !watch::in_depot(Vec3::new(at.x, 0.0, at.y))
+                    && w.game.solids.slide(*at, 0.4, 0.4, 1.9).0.distance(*at) < 0.05
+                    && !watch::sees(&w.game.solids, &view, &old)
             });
             done = Some(place.is_some());
         }
