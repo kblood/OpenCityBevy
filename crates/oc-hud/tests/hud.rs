@@ -300,6 +300,8 @@ fn a_bad_settings_file_costs_nothing_else() {
     assert_eq!((s.picture, s.volume, s.mouse, s.invert, s.subtitles), (2, 10, 1, true, true));
     assert_eq!((b.label("horn", Side::Keys), b.label("horn", Side::Pad)), ("G".into(), "LB+A".into()));
     assert_eq!((b.label("enter", Side::Keys), problems.len()), ("F".into(), 3), "{problems:?}");
+    let (s, ..) = settings::parse(r#"{"settings":{"quality":9,"outline":true}}"#);
+    assert_eq!((s.quality, s.outline, s.picture), (2, true, 2));
     let (s, _, problems) = settings::parse("{ broken");
     assert_eq!((s, problems.len()), (Settings::default(), 1));
 }

@@ -34,7 +34,8 @@
 //!   somebody in every seat; the one before is gone), `side degrees [metres]` (looks at its people from so far round from the bow
 //!   to the left; `side off`), `blast [n]` (against what the player sits in), `guard [off]` (wounds close at once),
 //!   `strike role n [metres]` (the nearest die), `park x z [degrees]` (sets down the car he sits in),
-//!   `ending signed|burnt` (the story is over, as after loading such a save), `size 0|1|2` (the picture's, 0 the smallest)
+//!   `ending signed|burnt` (the story is over, as after loading such a save), `size 0|1|2` (the picture's, 0 the smallest),
+//!   `quality 0|1|2` (the light's and the weather's, 0 the cheapest), `lines on|off` (outlines)
 
 mod pilot;
 mod prowl;

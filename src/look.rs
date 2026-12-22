@@ -383,7 +383,7 @@ fn decal(which: usize, x: usize, y: usize) -> [f32; 4] {
             let near = (0..64).any(|k| {
                 let t = k as f32 / 64.0 * std::f32::consts::TAU;
                 let (a, b) = if first { (3.0, 1.0) } else { (2.0, 5.0) };
-                let p = Vec2::new((t - 3.14) * 3.4 + (t * a).sin() * 3.0, (t * a + 0.8).cos() * 6.0 + (t * b).sin() * 3.0);
+                let p = Vec2::new((t - std::f32::consts::PI) * 3.4 + (t * a).sin() * 3.0, (t * a + 0.8).cos() * 6.0 + (t * b).sin() * 3.0);
                 p.distance(Vec2::new(u, v)) < if first { 1.7 } else { 1.2 }
             });
             ink(0xffffff, near as u8 as f32)
@@ -840,5 +840,44 @@ impl Builder {
             .with_inserted_attribute(COLOUR_CODE, VertexAttributeValues::Unorm8x4(self.colours))
             .with_inserted_indices(Indices::U32(self.indices));
         (mesh, bounds)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const RETRO: &str = include_str!("../assets/sky/retro.wesl");
+
+    #[test]
+    fn the_shader_knows_the_new_codes() {
+        for (name, code) in [("CONE", CONE), ("HALO", HALO), ("DECAL", DECAL), ("CABLE", CABLE), ("LAMP", LAMP), ("LIT_COOL", LIT_COOL)] {
+            assert!(RETRO.contains(&format!("const {name}: u32 = {code}u;")), "{name}");
+        }
+        assert!(RETRO.contains(&format!("const LEAF: u32 = {}u;", Layer::Leaf as u8)));
+        assert!(DRAWN.iter().enumerate().all(|(i, l)| *l as usize == i), "the drawn layers are in the order of their numbers");
+    }
+
+    #[test]
+    fn every_small_picture_shows_something() {
+        let solid = |which: usize| (0..32 * 32).filter(|i| decal(which, i % 32, i / 32)[3] > 0.05).count();
+        for which in 0..16 {
+            assert!(solid(which) > 8, "picture {which} is empty");
+            let [low, _, high, _] = cell_uvs(which);
+            assert!(low.x < high.x && low.y > high.y && low.min(high).min_element() > 0.0 && low.max(high).max_element() < 1.0);
+        }
+        assert!([cell::MANHOLE, cell::LEAVES, cell::OIL].iter().all(|w| solid(*w) < 32 * 32), "these have holes");
+        // Paper has none, and no colour runs over.
+        let inks = (0..16 * 32 * 32).map(|i| poster(i as i32 / 1024, i % 32, i / 32 % 32));
+        assert!(inks.into_iter().all(|c| c[3] == 1.0 && c.iter().take(3).all(|v| (0.0..=1.0).contains(v))));
+    }
+
+    #[test]
+    fn a_cable_hangs_through() {
+        let mut b = Builder::default();
+        b.cable(Vec3::new(0.0, 6.0, 0.0), Vec3::new(10.0, 6.0, 0.0), 0.4, Paint::new(0, Layer::Plain));
+        assert_eq!(b.triangles(), 36);
+        let (_, bounds) = b.finish();
+        assert!((bounds.min().y - 5.6).abs() < 0.03 && (bounds.max().y - 6.0).abs() < 0.03, "{bounds:?}");
     }
 }

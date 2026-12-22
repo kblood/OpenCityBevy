@@ -229,9 +229,9 @@ impl<'a> Plan<'a> {
         let street = w.foot.y < 0.6;
 
         // ---- one big painting
-        let wide = (w.long * 0.6).min(13.0);
-        let tall = (w.high - 1.5).min(wide * 0.62);
-        if street && w.long > 13.0 && w.high > 5.0 && w.roll(0) < 0.24 {
+        let tall = (w.high - 1.3).min(6.5);
+        let wide = (tall * 2.0).min(w.long * 0.6);
+        if street && w.long > 11.0 && w.high > 3.8 && w.roll(0) < 0.34 {
             let spot = [-wide / 2.0, wide / 2.0, 0.9, 0.9 + tall];
             if take(spot) {
                 let tint = [0xffffff, 0xf4e6ff, 0xe4fff4, 0xfff0d8][(w.roll(1) * 3.99) as usize];

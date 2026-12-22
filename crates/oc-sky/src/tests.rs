@@ -8,7 +8,7 @@ use crate::{
     roads::{Arm, Link, Roads, street_name},
     signals::{self, Shows},
     signs,
-    wants::{BLOCK, Junction, Lamp, Light, SPOTS, Walk},
+    wants::{BLOCK, Junction, Lamp, Light, Picture, SPOTS, Walk},
     weather::{Kind, Skies},
 };
 use glam::{Vec2, Vec3, Vec4};
@@ -367,6 +367,93 @@ fn every_sign_can_be_written() {
     let streets = ["arterial.ew#3", "downtown.v2", "suburb.u5.0", "nowhere"].map(street_name);
     assert_eq!(streets, ["CORAL GATE BLVD", "IBIS AVE", "MANGROVE LN", "SERVICE RD"]);
     assert!(streets.iter().all(|s| art::writable(s)));
+}
+
+#[test]
+fn almost_half_of_the_low_signs_that_never_go_out_are_neon() {
+    let (city, again) = (signs::city().unwrap(), signs::city().unwrap());
+    assert_eq!(city.len(), signs::read(SIGNS).unwrap().len());
+    let low: Vec<_> = city.iter().filter(|b| b.group == 0 && signs::is_low(b)).collect();
+    let neon = low.iter().filter(|b| b.neon).count();
+    assert!((90..=170).contains(&neon), "{neon} of {}", low.len());
+    assert!(city.iter().zip(&again).all(|(a, b)| (a.neon, a.ink, a.at) == (b.neon, b.ink, b.at)), "the same ones each time");
+}
+
+#[test]
+fn a_bullet_mark_lies_on_its_wall_and_fades() {
+    let atlas = art::Faces::default().pack();
+    let at = Vec3::new(4.0, 1.5, 9.0);
+    for normal in [Vec3::X, Vec3::NEG_Z, Vec3::Y] {
+        let mut pool = Pool::default();
+        pool.hole(at, normal);
+        let draw = |pool: &Pool| {
+            let mut out = Shape::default();
+            pool.draw(at + normal * 5.0, [Vec3::X, Vec3::Y], &atlas, &mut out);
+            out
+        };
+        let new = draw(&pool);
+        assert_eq!(new.quads(), 1);
+        for p in &new.at {
+            let off = Vec3::from(*p) - at;
+            assert!((off.dot(normal) - 0.025).abs() < 1e-3 && off.length() < 0.13, "{off} on {normal}");
+        }
+        (0..61).for_each(|_| pool.step(1.0, Vec2::ZERO));
+        assert_eq!(draw(&pool).quads(), 0);
+    }
+}
+
+#[test]
+fn what_wheels_and_wind_throw_is_little() {
+    let bits = |kind: Burst, size: f32| {
+        let mut pool = Pool::default();
+        pool.burst(kind, Vec3::Y, Vec3::Y, size);
+        (pool.bits(), pool.lights())
+    };
+    // Six cars throw at most three of these seven times a second each.
+    assert_eq!([Burst::Exhaust, Burst::Dirt, Burst::Leaf].map(|k| bits(k, 1.4)), [(1, 0); 3]);
+    assert_eq!((bits(Burst::Spray, 0.6), bits(Burst::Spray, 1.5)), ((1, 0), (8, 0)));
+}
+
+#[test]
+fn wet_streets_mirror_lamps_from_the_right_side() {
+    let mut out = Shape::default();
+    out.streak(Vec3::ZERO, Vec3::Z, 0.2, 0.0, [255; 3]);
+    assert_eq!(out.quads(), 0, "nothing high, nothing to mirror");
+    let mut car = CarLamps {
+        at: Vec3::new(5.0, 0.0, 0.0),
+        yaw: 0.0,
+        half: Vec3::new(0.9, 0.7, 2.2),
+        on: true,
+        brake: false,
+        blinker: 0,
+        siren: false,
+        beam: false,
+        own: 1,
+    };
+    let count = |car: &CarLamps| {
+        let mut out = Shape::default();
+        car.mirrors(0.0, Vec3::new(0.0, 1.7, 20.0), &mut out);
+        out.quads()
+    };
+    assert_eq!(count(&car), 4, "two in front, two behind");
+    car.beam = true;
+    assert_eq!(count(&car), 2, "the driver does not see his own");
+    (car.on, car.brake) = (false, false);
+    assert_eq!(count(&car), 0);
+}
+
+#[test]
+fn the_three_qualities_differ() {
+    let (day, of) = (look(12.0, &Air::default()), |quality: u8| Picture { quality, ..Picture::default() });
+    let ends = [0, 1, 2].map(|q| of(q).haze(&day, 1.7).1);
+    assert!(ends[0] < 0.75 * ends[1] && ends[1] == ends[2], "{ends:?}");
+    let detail = [0, 1, 2, 9].map(|q| of(q).detail());
+    assert!(detail[0] < detail[1] && detail[1] < detail[2] && detail[2] == detail[3]);
+    let mut rows = Light::default().block();
+    Picture { quality: 2, outline: true, ..Picture::default() }.mark(&mut rows);
+    assert_eq!((rows[8].w, rows[15].w), (2.0, 1.0));
+    // What costs most is asked for in the shaders themselves.
+    assert!(RETRO.contains("look.beam_dir.w > 0.5") && RETRO.contains("look.wet.w > 0.5") && SKY.contains("look.beam_dir.w > 1.5"));
 }
 
 // ---- shaders ------------------------------------------------------------------------------------------------------------

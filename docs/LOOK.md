@@ -1,0 +1,53 @@
+# The look
+
+One small picture (180, 270 or 360 lines), 5 bits a colour, a 4 x 4 dither, corners that snap a little. All of that stays. This page
+says what was weak in it, what was added, and what each addition costs.
+
+## The ten weakest points before this round
+
+1. Night was one flat navy; the street lamps gave no pools and their bulbs no shine.
+2. No coloured light at night: twelve neon signs in the whole city, all on tower tops, and nothing glowed onto the street.
+3. Huge blank walls right beside the player.
+4. The ground was the same everywhere: empty squares, pavements and car parks without a lid, a drain or a stain.
+5. Rain only turned everything grey; no street looked wet or mirrored anything.
+6. Dusk was one pink wash without warm against cool.
+7. The day sky was flat, far towers were pale slabs, and there was hardly any haze over the sea.
+8. Water had scraps of foam strewn evenly, none at the quay, the piles or along hulls; at night it was black.
+9. Trees were the same still lumps; there was not one palm, and no wind.
+10. Roofs seen from the air were empty beige plates.
+
+## What there is now, and what it costs
+
+No render pass was added. "Draws" are draw calls more than before.
+
+| Addition | Where | Passes | Draws | Memory |
+|---|---|---|---|---|
+| Neon signs, tubes and pools of light from signs and shop windows | `signs::city`, `dress::bake_signs`, binding 7 of `Retro` | 0 | 0 | 4 MB texture (1024 x 1024 RGBA) |
+| Cone and halo of a street lamp | `citymesh::lamp`, `CONE` and `HALO` in retro.wesl | 0 | 0 | 8 vertices in the one lamp mesh |
+| Wet streets that mirror signs, lamps, cars and signals | `mirror()` in retro.wesl (1, 3 or 5 samples), streaks in sky.wesl | 0 | 0 | none; at most a few hundred quads in the frame's shapes |
+| Sky bands, round stars, sea haze, rays of a low sun (High) | `sky()`, `haze()` in the shared shader block | 0 | 0 | none |
+| Foam at walls and hulls, streaks of light on water | water.wesl | 0 | 0 | none |
+| Posters, paintings, pipes, fans, cables, awnings, roof machines, lids, stains, leaves | `src/dress.rs`, in the meshes of the chunks | 0 | 0 | three texture layers, 262 KB with mips; small things at most 420 faces (34 KB) a chunk |
+| Palms by the water and here and there | `citymesh::add_palm` | 0 | 0 | about 130 triangles each, in place of a tree |
+| Bullet marks | `Pool::hole`, shares the 320 marks | 0 | 0 | none; at most 4 a frame |
+| Exhaust, dust, spray, leaves | `wheels`, `wind`, share the 512 bits | 0 | 0 | a list of the crowns, 26 KB, and a map of the paving, 130 KB |
+| Outlines (setting) | assets/sky/lines.wesl on the plate that lays the picture on the window | 0 | 0 | none: it stands in for the plain plate; five texel reads a window pixel |
+
+Bounds of the work each frame on the CPU: `wheels` runs seven times a second for the six nearest cars (two in Low); `wind` looks at
+96 trees ten times a second and only in wind; `holes` casts at most 12 rays a frame, and only when somebody shoots.
+
+## The three quality steps
+
+| | Low | Middle | High |
+|---|---|---|---|
+| Fog and with it the city drawn | 70 % as far | normal | normal |
+| Small things seen to | 80 m | 125 m | 160 m |
+| Samples of a wet street's mirror | 1 | 3 | 5 |
+| Streaks of car lamps and signals | none | yes | yes |
+| Leaves and crowns in the wind, finer waves | no | yes | yes |
+| Rays of a low sun | no | no | yes |
+| Cars that throw dust and spray | 2 | 6 | 6 |
+
+Outlines and dithering are settings of their own. A script sets them with `quality 0|1|2` and `lines on|off`.
+
+`scripts/play/look-2.txt` visits fifteen places at chosen hours, and measures the frames of each step in the wet street.

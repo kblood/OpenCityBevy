@@ -553,6 +553,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn palms_stand_by_the_sea_and_lamps_have_room_for_their_light() {
+        let palm = Tree { x: 600.0, z: 20.0, scale: 2.4, yaw: 1.0, species: 0, crown: 0x4f7a3a };
+        assert!(is_palm(&palm));
+        let mut b = Builder::default();
+        add_tree(&mut b, &palm);
+        assert!((100..160).contains(&b.triangles()), "{}", b.triangles());
+        let (_, bounds) = b.finish();
+        let (low, high) = (bounds.min(), bounds.max());
+        assert!(low.y > 0.0 && (9.0..13.0).contains(&high.y) && (high.x - low.x) < 9.0, "{low} {high}");
+        let (_, bounds) = lamp(2.5, 6.4);
+        assert!(bounds.max().x > 2.4 && bounds.max().z > 5.0 && bounds.min().y < 0.1);
+    }
+
+    #[test]
+    fn a_bake_has_two_or_four_channels() {
+        let format = |bytes: usize| bake_image(vec![0; bytes], 4).texture_descriptor.format;
+        assert_eq!((format(32), format(64)), (TextureFormat::Rg8Unorm, TextureFormat::Rgba8Unorm));
+    }
+
+    #[test]
     fn hulls_and_fills_cover_the_right_texels() {
         let mut points = [Vec2::new(1.0, 1.0), Vec2::new(5.0, 1.0), Vec2::new(5.0, 4.0), Vec2::new(1.0, 4.0), Vec2::new(3.0, 2.0)];
         let h = hull(&mut points);
