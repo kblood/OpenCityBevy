@@ -5,7 +5,7 @@ use crate::{
     bindings::{Bindings, Capture, Caught, Chord, DOINGS, Doing, NONE, SIDES, Side},
     canvas::{AMBER, Area, Canvas, DARK, DIM, FAINT, Ink, LINE, PANEL, RED, WHITE, cut, width, wrap},
     city_map::{CityMap, Flat, NORTH},
-    settings::{PICTURES, Settings, WOBBLES},
+    settings::{LIMITS, PICTURES, Settings, WOBBLES},
     view::{ICONS, Icon, Mark, Search, draw_arrow, draw_icon, draw_route, draw_search, sixteenth},
 };
 use glam::Vec2;
@@ -93,6 +93,7 @@ enum Set {
     Dither,
     Wobble,
     FullScreen,
+    Limit,
     Volume,
     Effects,
     Radio,
@@ -105,11 +106,12 @@ enum Set {
     TurnMap,
     Tips,
 }
-const SETS: [Set; 15] = [
+const SETS: [Set; 16] = [
     Set::Picture,
     Set::Dither,
     Set::Wobble,
     Set::FullScreen,
+    Set::Limit,
     Set::Volume,
     Set::Effects,
     Set::Radio,
@@ -269,6 +271,7 @@ impl Pages {
             Some(Item::Continue) if !desk.saves.iter().any(|s| s.good) => "No saved game yet.".into(),
             Some(Item::Save) => desk.no_save.into(),
             Some(Item::Set(Set::Wobble)) => "How much corners snap to the picture's dots.".into(),
+            Some(Item::Set(Set::Limit)) => "Fewer frames a second keep the PC cool. Off follows the screen.".into(),
             Some(Item::Set(Set::Calm)) => "Less shaking, blinking and wobble.".into(),
             Some(Item::Bind(i)) => {
                 let side = SIDES[self.column];
@@ -456,6 +459,7 @@ fn set_row(set: Set, s: &Settings) -> Row {
         Set::Dither => ("Dithering", on(s.dither), None),
         Set::Wobble => ("Wobble", WOBBLES[s.wobble].into(), None),
         Set::FullScreen => ("Full screen", on(s.full_screen), None),
+        Set::Limit => ("Frame limit", if LIMITS[s.limit] == 0 { "Off".into() } else { LIMITS[s.limit].to_string() }, None),
         Set::Volume => ("Volume", String::new(), Some(s.volume as f32 / 10.0)),
         Set::Effects => ("  Effects", String::new(), Some(s.effects as f32 / 10.0)),
         Set::Radio => ("  Radio", String::new(), Some(s.radio as f32 / 10.0)),
@@ -489,6 +493,7 @@ fn change(set: Set, s: &mut Settings, step: i32) -> bool {
         Set::Dither => flip(&mut s.dither, step),
         Set::Wobble => pick(&mut s.wobble, step, WOBBLES.len()),
         Set::FullScreen => flip(&mut s.full_screen, step),
+        Set::Limit => pick(&mut s.limit, step, LIMITS.len()),
         Set::Volume => slide(&mut s.volume, step, 0, 10),
         Set::Effects => slide(&mut s.effects, step, 0, 10),
         Set::Radio => slide(&mut s.radio, step, 0, 10),

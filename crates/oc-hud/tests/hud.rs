@@ -294,10 +294,10 @@ fn hints_name_the_players_own_keys() {
 
 #[test]
 fn a_bad_settings_file_costs_nothing_else() {
-    let text = r#"{"settings":{"picture":99,"volume":200,"mouse":0,"invert":true},
+    let text = r#"{"settings":{"picture":99,"volume":200,"mouse":0,"limit":7,"invert":true},
         "controls":{"keys":{"horn":"G","enter":"Pad.A","nothing":"X","jump":7},"pad":{"horn":"Pad.LB+Pad.South"}}}"#;
     let (s, b, problems) = settings::parse(text);
-    assert_eq!((s.picture, s.volume, s.mouse, s.invert, s.subtitles), (2, 10, 1, true, true));
+    assert_eq!((s.picture, s.volume, s.mouse, s.limit, s.invert, s.subtitles), (2, 10, 1, 2, true, true));
     assert_eq!((b.label("horn", Side::Keys), b.label("horn", Side::Pad)), ("G".into(), "LB+A".into()));
     assert_eq!((b.label("enter", Side::Keys), problems.len()), ("F".into(), 3), "{problems:?}");
     let (s, _, problems) = settings::parse("{ broken");

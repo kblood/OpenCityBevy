@@ -10,7 +10,7 @@ use bevy::{
     window::{ExitCondition, PresentMode, WindowResolution},
     winit::WinitPlugin,
 };
-use opencity_bevy::{bot, faults, game, headless, play, smoke, stage, start, window_check};
+use opencity_bevy::{bot, faults, game, headless, limit, play, smoke, stage, start, window_check};
 use std::{path::PathBuf, process::ExitCode, time::Duration};
 
 fn main() -> ExitCode {
@@ -72,6 +72,9 @@ fn main() -> ExitCode {
         }));
     }
     start::add_game(&mut app, &assets, bare, automatic);
+    if !automatic {
+        app.add_plugins(limit::LimitPlugin);
+    }
     if !bare {
         app.add_plugins(stage::StagePlugin { assets, output: size, offscreen });
     }
