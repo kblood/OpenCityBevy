@@ -650,6 +650,8 @@ fn without_a_hideout_the_stand_ins_watch() {
     game.put(hero, 60.0, 9.0);
     game.wait(1.5);
     assert_eq!(game.res::<Menu>().owner, scene::CHOICE, "loud is no failure");
+    game.wait(3.0);
+    assert!(game.at(game.extra("clerk")).distance(Vec2::new(7.0, 60.0)) < 0.5, "the clerk knows what only the guard saw");
     game.press(&[Action::Accept]);
     game.wait(0.5);
     follow_the_clerk(&mut game);
