@@ -52,6 +52,8 @@ pub(super) fn staff(
         let open = shop.open(clock.hour) && end.0.shuts(shop.kind).is_none() && (!stall || stalls.0.contains(&shop.id));
         // Nobody appears at a stall in front of the player: one sees it from far away.
         let (near, comes, leaves) = if stall { (18.0, 130.0, 160.0) } else { (0.0, COMES, LEAVES) };
+        // Nor vanishes there when it closes.
+        let shuts = if stall { 60.0 } else { 25.0 };
         if let Some(keeper) = post.keeper {
             match owners.get(keeper) {
                 // Just asked for, core has not made them yet; or gone without us.
@@ -66,7 +68,7 @@ pub(super) fn staff(
                     }
                     let ours = owner.0 == OWNER;
                     let busy = post.stickup.unfinished() && !dead;
-                    if d > leaves && !busy || d > TOO_FAR || (!open && d > 25.0 && !busy && !dead) {
+                    if d > leaves && !busy || d > TOO_FAR || (!open && d > shuts && !busy && !dead) {
                         if ours {
                             commands.entity(keeper).despawn();
                         }
