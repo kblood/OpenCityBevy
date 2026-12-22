@@ -15,7 +15,7 @@ pub use saving::Disk;
 use crate::{
     buildings,
     dialog::{Answer, Dialog},
-    garage::{Fleet, GARAGES},
+    garage::{Fleet, GARAGES, Place},
     money,
     places::{Bay, flat},
     respray,
@@ -99,6 +99,14 @@ impl Plugin for EconomyPlugin {
 pub struct Garaged {
     pub fleet: Fleet,
     out: std::collections::HashSet<u32>,
+}
+impl Garaged {
+    /// Somebody gave him this car: from now on it is his like one he bought. The answer goes onto the car, and the car to [`OWNER`].
+    pub fn give(&mut self, v: &Vehicle, at: Vec3, yaw: f32) -> Mine {
+        let id = self.fleet.add(&v.model, v.paint, v.shape, Place::Street { at, yaw });
+        self.out.insert(id);
+        Mine(id)
+    }
 }
 
 /// This car is number N of the player's own.
