@@ -226,6 +226,21 @@ fn a_car_breaks_down_only_where_there_is_room_to_push_it() {
 }
 
 #[test]
+fn it_says_why_there_was_no_place_for_what_was_asked_for() {
+    let mut game = Game::new();
+    traffic(&mut game, 3.0, 2.6);
+    game.send(StartTale { id: "quarrel".into() });
+    game.run(20.0);
+    let street = game.street();
+    assert!(street.on.is_none() && street.asked.is_some());
+    // The whole kerb is full, whether it can be seen or not.
+    assert!(street.why.taken > 30 && (street.why.seen, street.why.marked) == (0, 0), "{}", street.why);
+    assert!(street.why.to_string().contains(&format!("{} taken", street.why.taken)));
+    game.run(6.0);
+    assert!(game.street().asked.is_none() && game.heard().news.is_empty());
+}
+
+#[test]
 fn a_tap_gives_and_a_long_press_takes() {
     let mut game = Game::new();
     game.begin("busker");
