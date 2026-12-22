@@ -1,0 +1,46 @@
+//! Joins the systems to each other. A system knows only the contract; what one offers beyond it, and another needs, is copied
+//! here. Nothing here decides anything about the game.
+
+use crate::core::Between;
+use bevy::prelude::*;
+use oc_contract::*;
+
+pub mod saves;
+pub mod screen;
+pub mod shapes;
+pub mod solids;
+pub mod talk;
+
+/// All joins but the drawing, which is [`shapes::ShapesPlugin`] and [`screen::ScreenPlugin`]. Add it after the systems.
+pub struct JoinPlugin {
+    /// Where the games are saved: the same folder the economy has.
+    pub saves: oc_economy::save::Store,
+}
+impl Plugin for JoinPlugin {
+    fn build(&self, app: &mut App) {
+        app.insert_resource(saves::Slots(self.saves.clone()))
+            .init_resource::<saves::Fresh>()
+            .add_systems(
+                Update,
+                (
+                    (talk::walk_lights, talk::sky_lights, talk::red_lanes).run_if(resource_exists::<Town>),
+                    (talk::crossing_calls, talk::shots, talk::reports, talk::stars, talk::cuffs, talk::spikes, talk::fires),
+                    (talk::thunder, talk::wields, talk::rotors, talk::radio, talk::pad),
+                    talk::keepers.run_if(resource_exists::<Town>),
+                    (saves::new_game, saves::load_slot, saves::set_clock).chain().run_if(resource_exists::<Town>),
+                    saves::book,
+                )
+                    .in_set(Between::Begin),
+            )
+            .add_systems(
+                Update,
+                (
+                    (solids::blocks, solids::change, solids::posts).chain().in_set(Between::Answer),
+                    (talk::thefts, talk::rams).in_set(Phase::React),
+                    (talk::one_purse, talk::things).chain().in_set(Phase::Show).run_if(resource_exists::<Town>),
+                    talk::curtain.in_set(Phase::Show),
+                ),
+            )
+            .init_resource::<solids::Hidden>();
+    }
+}

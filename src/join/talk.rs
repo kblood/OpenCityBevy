@@ -1,0 +1,364 @@
+//! What one system tells another through us, a frame later at most.
+
+use crate::game::Game;
+use bevy::prelude::*;
+use oc_contract::*;
+use std::collections::HashMap;
+use {
+    oc_combat::{pickups::Loot, wants as combat},
+    oc_economy::wants as economy,
+    oc_figures::wants as figures,
+    oc_hud::wants as hud,
+    oc_missions::wants as missions,
+    oc_people::{lights, wants as people},
+    oc_police::wants as police,
+    oc_sky::wants as sky,
+    oc_sound::wants as sound,
+    oc_traffic::wants as traffic,
+    oc_vehicles::{
+        damage::{Damage, Stage},
+        wants as vehicles,
+    },
+};
+
+// ---- the lights ---------------------------------------------------------------------------------------------------------
+
+/// People cross by the lights the cars obey.
+pub fn walk_lights(signals: Res<traffic::Signals>, mut walk: ResMut<people::WalkLights>) {
+    for j in &signals.junctions {
+        let lamps = j.walk.map(|w| match w {
+            traffic::WalkLamp::DontWalk => lights::Lamp::Stop,
+            traffic::WalkLamp::Walk => lights::Lamp::Walk,
+            traffic::WalkLamp::Clear => lights::Lamp::Clear,
+        });
+        if walk.0.get(&j.id) != Some(&lamps) {
+            walk.0.insert(j.id.clone(), lamps);
+        }
+    }
+}
+
+/// The drawn lamps are those of the traffic.
+pub fn sky_lights(signals: Res<traffic::Signals>, mut drawn: ResMut<sky::Signals>) {
+    for j in &signals.junctions {
+        let [east, west, south, north] = j.lamps.map(|l| match l {
+            traffic::Lamp::Red => sky::Lamp::Red,
+            traffic::Lamp::Amber => sky::Lamp::Amber,
+            traffic::Lamp::Green => sky::Lamp::Green,
+            traffic::Lamp::Left => sky::Lamp::Left,
+        });
+        let walk = j.walk.map(|w| match w {
+            traffic::WalkLamp::DontWalk => sky::Walk::Stop,
+            traffic::WalkLamp::Walk => sky::Walk::Go,
+            traffic::WalkLamp::Clear => sky::Walk::Clear,
+        });
+        let now = sky::Junction { cars: [west, east, north, south], walk };
+        if drawn.junctions.get(&j.id) != Some(&now) {
+            drawn.junctions.insert(j.id.clone(), now);
+            drawn.live = true;
+        }
+    }
+}
+
+pub fn crossing_calls(mut asked: MessageReader<people::CrossingCall>, mut call: MessageWriter<traffic::CallWalk>) {
+    for c in asked.read() {
+        let along = if c.axis == 0 { traffic::Axis::X } else { traffic::Axis::Z };
+        call.write(traffic::CallWalk { junction: c.junction.clone(), along });
+    }
+}
+
+/// The lanes behind a roadblock: no car turns into them while it stands. The traffic has no closed lanes of its own, so the ways
+/// that lead there are taken out of its map, and put back afterwards.
+pub fn red_lanes(red: Res<police::RedLanes>, roads: Option<ResMut<oc_traffic::plugin::Traffic>>, mut was: Local<HashMap<usize, Vec<usize>>>) {
+    let Some(mut roads) = roads else { return };
+    if !red.is_changed() || (red.0.is_empty() && was.is_empty()) {
+        return;
+    }
+    let edges = &mut roads.street.graph.edges;
+    for (edge, next) in was.drain() {
+        edges[edge].next = next;
+    }
+    if red.0.is_empty() {
+        return;
+    }
+    let closed: Vec<bool> = edges.iter().map(|e| red.0.contains(&e.id)).collect();
+    for i in 0..edges.len() {
+        // A way through a junction has one end, so the choice is made in the lane before it.
+        let leads = |n: &usize| closed[*n] || (!edges[*n].lane && edges[*n].next.iter().all(|m| closed[*m]));
+        let open: Vec<usize> = edges[i].next.iter().copied().filter(|n| !leads(n)).collect();
+        if !open.is_empty() && open.len() < edges[i].next.len() {
+            was.insert(i, std::mem::replace(&mut edges[i].next, open));
+        }
+    }
+}
+
+// ---- crimes and the police ----------------------------------------------------------------------------------------------
+
+pub fn reports(
+    mut seen: MessageReader<people::Witnessed>,
+    mut robbed: MessageReader<economy::Witnessed>,
+    mut stopped: MessageReader<people::CallStopped>,
+    mut report: MessageWriter<police::Report>,
+    mut stop: MessageWriter<police::ReportStopped>,
+) {
+    for w in seen.read() {
+        report.write(police::Report { who: w.who, crime: w.crime, calls_in_seconds: w.calls_in_seconds });
+    }
+    for w in robbed.read() {
+        report.write(police::Report { who: w.who, crime: w.crime, calls_in_seconds: w.calls_in_seconds });
+    }
+    for s in stopped.read() {
+        stop.write(police::ReportStopped { who: s.who });
+    }
+}
+
+pub fn stars(
+    mut sprayed: MessageReader<economy::ClearWanted>,
+    mut told: MessageReader<missions::SetWanted>,
+    mut clear: MessageWriter<police::ClearStars>,
+    mut set: MessageWriter<police::SetStars>,
+) {
+    if sprayed.read().count() > 0 {
+        clear.write(police::ClearStars);
+    }
+    for w in told.read() {
+        if w.stars == 0 {
+            clear.write(police::ClearStars);
+        } else {
+            set.write(police::SetStars { stars: w.stars });
+        }
+    }
+}
+
+/// Combat takes the arrested player to the station; the police only do so when nobody else does.
+pub fn cuffs(mut cuffed: MessageReader<police::Cuffed>, mut tell: MessageWriter<combat::Cuffed>) {
+    for c in cuffed.read() {
+        tell.write(combat::Cuffed { who: c.who });
+    }
+}
+
+type OthersCar = (&'static Vehicle, Has<oc_economy::plugin::Mine>);
+fn belongs_to_others(vehicle: &Vehicle, mine: bool) -> bool {
+    !mine && matches!(vehicle.keeper, Keeper::Civilian | Keeper::Police)
+}
+
+/// The player sits behind the wheel of a car that is not theirs. Who sees it is up to the crowd.
+pub fn thefts(
+    mut got_in: MessageReader<GotIn>,
+    player: Query<&Body, With<Player>>,
+    cars: Query<OthersCar>,
+    mut crime: MessageWriter<Crime>,
+    mut taken: ResMut<Taken>,
+) {
+    for g in got_in.read().filter(|g| g.seat == 0) {
+        let (Ok(body), Ok((vehicle, mine))) = (player.get(g.who), cars.get(g.car)) else { continue };
+        if belongs_to_others(vehicle, mine) {
+            let kind = if g.pulled_out.is_some() { CrimeKind::CarJacking } else { CrimeKind::CarTheft };
+            crime.write(Crime { kind, by: g.who, victim: g.pulled_out, at: body.at });
+            taken.0.push((g.who, g.car, 3));
+        }
+    }
+}
+
+/// Stolen cars that become the player's: who, which, and in how many frames. The others first hear whose it was.
+#[derive(Resource, Default)]
+pub struct Taken(pub Vec<(Entity, Entity, u8)>);
+
+pub fn keepers(mut taken: ResMut<Taken>, mut cars: Query<&mut Vehicle>) {
+    taken.0.retain_mut(|(who, car, wait)| {
+        *wait -= 1;
+        if *wait == 0
+            && let Ok(mut v) = cars.get_mut(*car)
+            && v.seats[0] == Some(*who)
+        {
+            v.keeper = Keeper::Player;
+        }
+        *wait > 0
+    });
+}
+
+/// From this speed on, m/s, a bump is a crime.
+const RAM: f32 = 5.0;
+
+/// The player drives into somebody's car. Whoever came faster is to blame.
+pub fn rams(
+    clock: Res<Clock>,
+    mut crashes: MessageReader<Crash>,
+    game: Res<Game>,
+    cars: Query<(&Body, OthersCar)>,
+    mut crime: MessageWriter<Crime>,
+    mut last: Local<(f32, HashMap<Entity, f64>)>,
+) {
+    let (speed, told) = &mut *last;
+    let mine = game.at_wheel.and_then(|car| Some((car, cars.get(car).ok()?.0)));
+    for c in crashes.read() {
+        let (Some((car, body)), Some(other)) = (mine, c.other) else { continue };
+        let victim = if c.car == car { other } else { c.car };
+        if (c.car != car && other != car) || c.speed < RAM {
+            continue;
+        }
+        let Ok((theirs, (vehicle, owned))) = cars.get(victim) else { continue };
+        // `Crash::car` is the faster one; standing still at the lights is never the player's fault.
+        let guilty = c.car == car || *speed > theirs.velocity.length();
+        if !guilty || *speed < 2.0 || !belongs_to_others(vehicle, owned) || told.get(&victim).is_some_and(|t| clock.seconds < t + 6.0) {
+            continue;
+        }
+        told.retain(|_, t| clock.seconds < *t + 6.0);
+        told.insert(victim, clock.seconds);
+        crime.write(Crime { kind: CrimeKind::Damage, by: game.me, victim: vehicle.seats[0], at: body.at });
+    }
+    *speed = mine.map_or(0.0, |(_, b)| b.velocity.length());
+}
+
+// ---- cars ---------------------------------------------------------------------------------------------------------------
+
+pub fn shots(mut shot: MessageReader<combat::ShotCar>, mut hit: MessageWriter<vehicles::HitCar>) {
+    for s in shot.read() {
+        hit.write(vehicles::HitCar { car: s.car, by: s.by, amount: s.amount, at: s.at, way: s.way });
+    }
+}
+
+pub fn spikes(mut spiked: MessageReader<police::Spiked>, mut cars: Query<&mut Damage>) {
+    for s in spiked.read() {
+        if let Ok(mut d) = cars.get_mut(s.car) {
+            d.tyres.0.iter_mut().for_each(|t| t.hit(1.0, true));
+            d.version += 1;
+        }
+    }
+}
+
+/// Seconds of water that put a fire out.
+const WATER: f32 = 2.0;
+
+/// Fires the missions light, and the water they pour on them.
+pub fn fires(
+    mut lit: MessageReader<missions::Ignite>,
+    mut poured: MessageReader<missions::Douse>,
+    mut cars: Query<&mut Damage>,
+    mut water: Local<HashMap<Entity, f32>>,
+) {
+    for i in lit.read() {
+        if let Ok(mut d) = cars.get_mut(i.car) {
+            d.ignite();
+            water.remove(&i.car);
+        }
+    }
+    for w in poured.read() {
+        let so_far = water.entry(w.car).or_default();
+        *so_far += w.seconds;
+        if (*so_far >= WATER || w.out)
+            && let Ok(mut d) = cars.get_mut(w.car)
+        {
+            water.remove(&w.car);
+            if d.on_fire() {
+                put_out(&mut d);
+            }
+        }
+    }
+}
+
+/// The fire is out; everything it did stays. `Damage` keeps the fire's clock to itself, so all else is carried over a repair.
+fn put_out(d: &mut Damage) {
+    let was = d.clone();
+    d.repair();
+    (d.sides, d.dents, d.glass, d.lamps, d.tyres) = (was.sides, was.dents, was.glass, was.lamps, was.tyres);
+    (d.health, d.engine, d.stage) = (was.health.max(0.05), was.engine.min(0.6), Stage::Dark);
+}
+
+// ---- small things on the ground -----------------------------------------------------------------------------------------
+
+/// How near a purse and a roll of notes are to be one person's, and within what time.
+const SAME: (f32, f64) = (3.0, 1.5);
+
+/// The dead leave their money once: when the crowd has thrown it down already, combat's purse beside it goes.
+pub fn one_purse(
+    mut commands: Commands,
+    clock: Res<Clock>,
+    mut drops: MessageReader<people::DropCash>,
+    purses: Query<(Entity, &combat::Pickup, &Transform)>,
+    mut recent: Local<Vec<(Vec3, f64)>>,
+) {
+    recent.retain(|(_, t)| clock.seconds < t + SAME.1);
+    recent.extend(drops.read().map(|d| (d.at, clock.seconds)));
+    if recent.is_empty() {
+        return;
+    }
+    for (e, p, place) in &purses {
+        let young = p.until.is_some_and(|t| t > clock.seconds + oc_combat::pickups::SECONDS - SAME.1);
+        if young && matches!(p.loot, Loot::Cash(_)) && recent.iter().any(|(at, _)| at.distance(place.translation) < SAME.0) {
+            commands.entity(e).try_despawn();
+        }
+    }
+}
+
+/// The figures draw what lies about.
+pub fn things(
+    mut commands: Commands,
+    pickups: Query<(Entity, &combat::Pickup), Added<combat::Pickup>>,
+    notes: Query<Entity, Added<MeshMaterial3d<StandardMaterial>>>,
+) {
+    for (e, p) in &pickups {
+        let name = match &p.loot {
+            Loot::Cash(_) => "notes",
+            Loot::Rounds(_) => "rounds",
+            Loot::Armour => "vest",
+            Loot::Weapon(id, _) => id,
+        };
+        commands.entity(e).try_insert(figures::Loose(name.into()));
+    }
+    // The crowd's own roll of notes wears a material that this picture does not have.
+    for e in &notes {
+        commands.entity(e).try_remove::<(Mesh3d, MeshMaterial3d<StandardMaterial>)>().try_insert(figures::Loose("notes".into()));
+    }
+}
+
+pub fn wields(mut commands: Commands, armed: Query<(Entity, &combat::Wields), Changed<combat::Wields>>) {
+    for (e, w) in &armed {
+        commands.entity(e).try_insert((figures::Wields(w.0), sound::Wields(w.0)));
+    }
+}
+
+// ---- sound and words ----------------------------------------------------------------------------------------------------
+
+pub fn rotors(mut commands: Commands, new: Query<Entity, Added<police::Helicopter>>) {
+    for e in &new {
+        commands.entity(e).try_insert(sound::Hum { sound: "rotor", volume: 1.0, pitch: 1.0 });
+    }
+}
+
+pub fn thunder(mut flash: MessageReader<sky::Lightning>, mut tell: MessageWriter<sound::Lightning>) {
+    for l in flash.read() {
+        tell.write(sound::Lightning { distance: l.distance, strength: l.strength });
+    }
+}
+
+pub fn radio(now: Res<sound::RadioNow>, mut shown: ResMut<hud::OnAir>) {
+    if now.is_changed() {
+        shown.set_if_neq(hud::OnAir { station: now.station.clone(), title: now.title.clone() });
+    }
+}
+
+/// A stick is not a mouse: with a pad the aim is drawn to people.
+pub fn pad(pad: Res<hud::OnPad>, mut help: ResMut<combat::AimHelp>) {
+    if pad.is_changed() {
+        help.0.pull = if pad.0 { 0.6 } else { 0.0 };
+    }
+}
+
+pub fn curtain(black: Res<combat::Blackout>, mut curtain: ResMut<hud::Curtain>) {
+    if black.is_changed() {
+        *curtain = hud::Curtain { dark: black.dark, arrested: black.text.eq_ignore_ascii_case("busted") };
+    }
+}
+
+/// The settings say how loud; sound wants shares of one.
+pub fn volumes(settings: Res<hud::Settings>, mut volumes: ResMut<sound::Volumes>) {
+    if !settings.is_changed() {
+        return;
+    }
+    let part = |p: u8| (p as f32 / 10.0).powi(2);
+    volumes.master = part(settings.volume);
+    volumes.music = part(settings.radio);
+    volumes.voices = part(settings.voices);
+    let effects = part(settings.effects);
+    (volumes.effects, volumes.vehicles, volumes.city) = (0.9 * effects, 0.8 * effects, 0.7 * effects);
+}
