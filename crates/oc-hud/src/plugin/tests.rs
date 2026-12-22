@@ -195,6 +195,10 @@ fn facts_show_and_only_changes_touch_the_picture() {
 #[test]
 fn held_keys_go_on_while_the_game_stands_still() {
     let mut app = app();
+    // The made-up city is empty, and the map does not leave the land.
+    use crate::city_map::{Chart, Ground, Patch};
+    let land = Patch::new(Ground::Country, Vec2::splat(-1000.0), Vec2::splat(1000.0));
+    app.insert_resource(Chart { patches: vec![land], ..Default::default() });
     press(&mut app, KeyCode::KeyP);
     change(&mut app, |k| k.release(KeyCode::KeyP));
     // As the core does in every pause.
