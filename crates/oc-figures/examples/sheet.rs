@@ -544,7 +544,7 @@ fn uniforms() -> Picture {
             for _ in 0..steps {
                 let pull = limp.figure.limp.as_ref().filter(|_| column < 17).map(|l| (l.middle(), l.hands()));
                 by.load = pull.map(|(middle, hands)| Load::Body { middle, hands });
-                limp.pulled = pull.map(|_| by.figure.grips(by.at));
+                limp.pulled = pull.and_then(|_| by.figure.grips(by.at));
                 by.velocity = Quat::from_rotation_y(yaw) * Vec3::Z * speed;
                 by.play(DT, &world);
                 limp.play(DT, &world);
@@ -557,7 +557,7 @@ fn uniforms() -> Picture {
         }
     }
     // What the game shows of soldiers and police at 40 m: 320 x 180 for an angle of 1.03, here a strip of it, enlarged.
-    let mut far = Picture::new(300, 23, Vec3::new(0.60, 0.68, 0.76));
+    let mut far = Picture::new(150, 14, Vec3::new(0.60, 0.68, 0.76));
     let mut b = Batch::default();
     for i in 0..16 {
         let seed = 30 + i as u32;
@@ -567,14 +567,14 @@ fn uniforms() -> Picture {
             2 => soldier(&GUARD, seed),
             _ => Actor::new(Kind::Officer, seed),
         };
-        a.at = Vec3::new(i as f32 * 1.7 - 12.8, 0.0, 41.0);
+        a.at = Vec3::new(i as f32 * 2.1 - 15.8, 0.0, 41.0);
         a.yaw = if i / 4 % 2 == 0 { PI + 0.4 } else { 0.3 };
         a.play(0.3, &world);
         a.figure.draw(false, &mut b);
     }
-    let angle = 2.0 * ((0.5f32 * 1.03).tan() * 23.0 / 180.0).atan();
-    far.draw(&b, &Eye { corner: (0, 0), size: (300, 23), from: Vec3::new(0.0, 1.5, 0.0), to: Vec3::new(0.0, 0.95, 41.0), angle });
-    let far = far.grown(5);
+    let angle = 2.0 * ((0.5f32 * 1.03).tan() * 14.0 / 180.0).atan();
+    far.draw(&b, &Eye { corner: (0, 0), size: (150, 14), from: Vec3::new(0.0, 1.5, 0.0), to: Vec3::new(0.0, 0.95, 41.0), angle });
+    let far = far.grown(10);
     let mut out = Picture::new(g.picture.wide, g.picture.high + far.high, PAPER);
     out.pixels[..g.picture.pixels.len()].copy_from_slice(&g.picture.pixels);
     out.pixels[g.picture.pixels.len()..].copy_from_slice(&far.pixels);

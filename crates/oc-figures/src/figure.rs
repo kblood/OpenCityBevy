@@ -230,6 +230,8 @@ pub struct Figure {
     parcel: Option<(Carries, Shape)>,
     /// Which way somebody looks who does not look where `Now::yaw` says: they pull a body, or have just let go of one.
     faces: Option<f32>,
+    /// How far their hands are on the way to the body, 0 to 1: they reach for it once they look at it.
+    takes: f32,
     shown: bool,
     life: f32,
     floor: f32,
@@ -240,6 +242,7 @@ const PUNCHES: [&str; 7] = ["jab", "cross", "hook", "kick", "whip", "takedown", 
 const RISE_SECONDS: f32 = 0.95;
 /// How fast somebody turns round to a body they pull, and back again, in radians a second.
 const TURNS_ROUND: f32 = 6.0;
+const REACH_SECONDS: f32 = 0.3;
 
 /// A turn whose z is `ahead` and whose y is as near to `up` as it can be.
 fn pointing(ahead: Vec3, up: Vec3) -> Quat {
@@ -306,6 +309,7 @@ impl Figure {
             tool: None,
             parcel: None,
             faces: None,
+            takes: 0.0,
             shown: false,
             life,
             floor: 0.0,
@@ -444,7 +448,7 @@ impl Figure {
         }
         if place != Place::Ground {
             self.gait.forget();
-            self.faces = None;
+            (self.faces, self.takes) = (None, 0.0);
         } else {
             let mut feet = self.ankles(clip, &key, warp);
             if let Some(were) = stray {
@@ -493,7 +497,7 @@ impl Figure {
             self.bones = Pose::rest(&self.frame).place(&self.frame, &root);
         }
         let surface = n.water.map(|w| w.surface);
-        self.faces = None;
+        (self.faces, self.takes) = (None, 0.0);
         let limp = self.limp.get_or_insert_with(|| {
             let own = Vec3::new(self.gait.velocity.x, 0.0, self.gait.velocity.y);
             let velocity = if n.velocity.length_squared() > own.length_squared() || self.place != Place::Ground { n.velocity } else { own };
@@ -556,13 +560,19 @@ impl Figure {
             _ => None,
         };
         let left = wrap(to.unwrap_or(n.yaw) - from);
+        let reaches = to.is_some() && (self.takes > 0.0 || left.abs() < 0.5);
+        self.takes = if reaches { (self.takes + n.dt / REACH_SECONDS).min(1.0) } else { 0.0 };
         let by = left.clamp(-TURNS_ROUND * n.dt, TURNS_ROUND * n.dt);
         self.faces = (to.is_some() || by != left).then_some(from + by);
         self.faces.unwrap_or(n.yaw)
     }
 
-    /// Where the hands of somebody who stands at `at` hold a body they pull, left and right, in the world.
-    pub fn grips(&self, at: Vec3) -> [Vec3; 2] {
+    /// Where the hands of somebody who stands at `at` hold a body they pull, left and right, in the world, once they have it.
+    pub fn grips(&self, at: Vec3) -> Option<[Vec3; 2]> {
+        (self.takes >= 1.0).then(|| self.before(at))
+    }
+
+    fn before(&self, at: Vec3) -> [Vec3; 2] {
         let turn = Quat::from_rotation_y(self.faces.unwrap_or(self.last_yaw));
         SIDE.map(|x| at + turn * Vec3::new(0.14 * x, 0.74 - 0.20 * self.crouch, 0.43) * self.frame.size)
     }
@@ -790,17 +800,22 @@ impl Figure {
                 }
                 // Down to the hands of the body, and up with them.
                 Load::Body { hands, .. } => {
-                    let (inverse, grips) = (self.root.inverse(), self.grips(n.at));
+                    let (inverse, before, grip) = (self.root.inverse(), self.before(n.at), smooth(self.takes));
                     [0, 1].map(|i| {
-                        let far = hands[i].distance(grips[i]);
-                        inverse.transform_point3(grips[i].lerp(hands[i], smooth((far - 0.05) / 0.20)))
+                        let far = hands[i].distance(before[i]);
+                        inverse.transform_point3(before[i].lerp(hands[i], grip * smooth((far - 0.05) / 0.20)))
                     })
                 }
             };
-            let elbow = if matches!(load, Load::Box(_)) { Vec3::new(1.0, -0.2, -0.3) } else { Vec3::new(0.6, -0.4, -1.0) };
             [0, 1].map(|i| {
-                let wrist = palms[i] - (palms[i] - shoulder(i)).normalize_or(Vec3::Z) * f.palm;
-                self.arm(i, shoulder(i), wrist, elbow * Vec3::new(SIDE[i], 1.0, 1.0), 0.0)
+                // The hand lies along the side of a box, and in one line with the arm that pulls.
+                let (elbow, way) = match load {
+                    Load::Box(_) => (Vec3::new(1.0, -0.2, -0.3), Vec3::new(0.0, -0.3, 1.0)),
+                    Load::Body { .. } => (Vec3::new(0.6, -0.4, -1.0), palms[i] - shoulder(i)),
+                };
+                let way = way.normalize_or(Vec3::Z);
+                let arm = self.arm(i, shoulder(i), palms[i] - way * f.palm, elbow * Vec3::new(SIDE[i], 1.0, 1.0), 0.0);
+                Arm { hand: Quat::from_rotation_arc(arm.lower * Vec3::NEG_Y, way) * arm.lower, ..arm }
             })
         } else {
             let mut goal = [0, 1].map(|i| ride(key.v(acts::HAND[i])) + if fists { warp * 0.65 } else { Vec3::ZERO });

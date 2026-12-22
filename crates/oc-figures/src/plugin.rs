@@ -230,7 +230,7 @@ fn show(
             && by.5.2.is_none()
             && bears(doing(*by.2))
         {
-            pulled.push((who, by.3.figure.grips(by.11.map_or(by.1.at, |t| t.translation))));
+            pulled.extend(by.3.figure.grips(by.11.map_or(by.1.at, |t| t.translation)).map(|hands| (who, hands)));
             loads.push((d.by, Load::Body { middle: limp.middle(), hands: limp.hands() }));
         }
     }

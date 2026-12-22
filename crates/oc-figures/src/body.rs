@@ -620,11 +620,11 @@ impl Tailor<'_> {
             Top::Tee if l.trim != l.cloth => self.strip(false, 0.0, 0.078, &[1.20, 1.29, 1.33], 0.003, l.trim),
             Top::Field => {
                 let on = torso_skin(1.05);
-                for x in [0.092f32, 0.0, -0.092] {
+                for (x, ends) in [(0.092f32, LEFT | RIGHT), (0.0, 0), (-0.092, LEFT | RIGHT)] {
                     let (_, z, ahead) = self.torso(1.06);
                     let at = Vec3::new(x, 1.005, ahead + z * front(TORSO_BOXY) + 0.010);
                     let size = Vec2::new(0.078, 0.042);
-                    self.s.block(at, size, size, 0.115, 0.0, Quat::IDENTITY, on, ALL & !(BACK | UNDER), shade(l.cloth, 0.78));
+                    self.s.block(at, size, size, 0.115, 0.0, Quat::IDENTITY, on, FRONT | TOP | ends, shade(l.cloth, 0.78));
                 }
                 // No insignia: a level dash and a dot.
                 self.strip(false, 0.070, 0.030, &[1.333, 1.349], 0.004, l.trim);
@@ -659,8 +659,19 @@ impl Tailor<'_> {
             }
             Some((Extra::Pack, colour)) => {
                 let at = Vec3::new(0.0, 1.02, ahead - deep - 0.065);
-                self.s.block(at, Vec2::new(0.310, 0.170), Vec2::new(0.280, 0.140), 0.350, 0.010, Quat::IDENTITY, shoulder, ALL, colour);
-                self.s.cube(at + Vec3::new(0.0, 0.405, 0.005), Vec3::new(0.380, 0.110, 0.115), shoulder, l.under);
+                self.s.block(
+                    at,
+                    Vec2::new(0.310, 0.170),
+                    Vec2::new(0.280, 0.140),
+                    0.350,
+                    0.010,
+                    Quat::IDENTITY,
+                    shoulder,
+                    ALL & !FRONT,
+                    colour,
+                );
+                let (at, roll) = (at + Vec3::new(0.0, 0.350, 0.005), Vec2::new(0.380, 0.115));
+                self.s.block(at, roll, roll, 0.110, 0.0, Quat::IDENTITY, shoulder, ALL & !UNDER, l.under);
                 for side in [1.0f32, -1.0] {
                     self.strip(false, side * 0.128, 0.015, &[1.14, 1.29, 1.42], 0.005, shade(colour, 0.7));
                 }

@@ -56,7 +56,7 @@ fn slope() -> World {
 // ---- shapes -------------------------------------------------------------------------------------------------------------
 
 fn soldier(seed: u32) -> Looks {
-    let green = seed % 2 == 0;
+    let green = seed.is_multiple_of(2);
     Looks::new(Kind::Officer, seed).in_field_dress(&FieldDress {
         helmet: if green { 0x6b7350 } else { 0xb5a678 },
         helmet_band: 0x3a3f2c,
@@ -67,7 +67,7 @@ fn soldier(seed: u32) -> Looks {
         boots: 0x4a3b2a,
         soles: 0x1f1b16,
         pack: green.then_some(0x4c5338),
-        goggles: (seed % 3 == 0).then_some(0x2c3a3e),
+        goggles: seed.is_multiple_of(3).then_some(0x2c3a3e),
     })
 }
 
@@ -894,7 +894,7 @@ fn a_body_trails_by_its_arms() {
             at += velocity * DT;
             let limp = body.limp.as_ref().unwrap();
             let load = (t < 7.0).then(|| Load::Body { middle: limp.middle(), hands: limp.hands() });
-            let pulled = load.map(|_| by.grips(at));
+            let pulled = load.and_then(|_| by.grips(at));
             by.update(&Now { at, yaw, velocity, load, ..now(&flat) });
             body.update(&Now { doing: Doing::Limp, pulled, ..now(&flat) });
 
@@ -902,8 +902,9 @@ fn a_body_trails_by_its_arms() {
             assert!(limp.clearance(&flat) > -0.05, "{seed}, {t:.2} s: {} under the ground", limp.clearance(&flat));
             let joints: Vec<Vec3> = by.bones.iter().chain(&body.bones).map(|b| Vec3::from(b.translation)).collect();
             if let Some(old) = old {
-                let leap = joints.iter().zip(old).map(|(a, b)| a.distance(b)).fold(0.0, f32::max);
-                assert!(leap < 0.15, "{seed}, {t:.2} s: a leap of {leap}");
+                for (k, (a, b)) in joints.iter().zip(old).enumerate() {
+                    assert!(a.distance(b) < 0.12, "{seed}, {t:.2} s: joint {k} leaps {}", a.distance(b));
+                }
             }
             old = Some(joints);
             if (2.0..7.0).contains(&t) {
