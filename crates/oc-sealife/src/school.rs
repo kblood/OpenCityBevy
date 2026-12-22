@@ -13,10 +13,14 @@ use std::f32::consts::{PI, TAU};
 
 /// Whoever is over there takes longer steps, of so many seconds.
 pub const SELDOM: f32 = 0.099;
-/// So far from the camera that a longer step of somebody with this pace is not seen: hardly more than a point of the picture.
-pub fn over_there(at: Vec3, eye: Vec3, pace: f32) -> bool {
+/// Nothing but a whale darkens the surface from farther down than this.
+pub const SHADED: f32 = 4.6;
+/// So far from the camera that a longer step of somebody with this pace is not seen: hardly more than a point of the picture. Or so
+/// far under it, for one who looks from above, that not even a shadow shows. `tall` is how far a school reaches up from its middle.
+pub fn over_there(s: &Senses, at: Vec3, tall: f32, pace: f32) -> bool {
     let far = (8.0 + 16.0 * pace).min(22.0);
-    at.distance_squared(eye) > far * far
+    let top = level(flat(at));
+    at.distance_squared(s.eye.at) > far * far || s.eye.at.y > top + 0.6 && at.y + tall < top - SHADED
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -51,6 +55,8 @@ pub struct School {
     pub height: f32,
     /// 0 to 1.
     pub fear: f32,
+    /// How far the highest place is over the middle.
+    tall: f32,
     /// Counts the steps, and the time that a school far away still has to catch up with.
     steps: usize,
     owed: f32,
@@ -78,7 +84,8 @@ impl School {
                 span: (f32::MAX, f32::MIN),
             }
         });
-        let fish = fish.collect();
+        let fish: Vec<Fish> = fish.collect();
+        let tall = fish.iter().map(|f| f.slot.y).fold(0.0, f32::max) + 0.5;
         School {
             kind,
             fish,
@@ -91,6 +98,7 @@ impl School {
             round,
             height: 0.5,
             fear: 0.0,
+            tall,
             steps: 0,
             owed: 0.0,
             luck,
@@ -105,7 +113,8 @@ impl School {
     pub fn step(&mut self, s: &Senses, threats: &[Threat], dt: f32) {
         let pace = self.kind.facts().pace;
         self.owed += dt;
-        if self.owed < SELDOM && self.steps > 0 && self.fear < 0.2 && s.loud.is_empty() && over_there(self.middle, s.eye.at, pace) {
+        let calm = self.steps > 0 && self.fear < 0.2 && s.loud.is_empty();
+        if self.owed < SELDOM && calm && over_there(s, self.middle, self.tall, pace) {
             return;
         }
         let dt = std::mem::take(&mut self.owed);

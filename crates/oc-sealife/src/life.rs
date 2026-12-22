@@ -13,7 +13,7 @@ use crate::{
     places::{MANATEES, MANATEES_ROUND, REEF, REEF_ROUND, SEA, by_the_water, level},
     reef::Reef,
     roam::Roam,
-    school::{Fish, School},
+    school::{Fish, SHADED, School},
     senses::{Senses, THREATS, Threat, Told, threats},
     whales::{Beast, Pod},
 };
@@ -67,6 +67,13 @@ impl One<'_> {
             One::Fish(_, f) => f.size,
             One::Loner(l) => l.size,
             One::Whale(b) => b.size,
+        }
+    }
+    fn yaw(&self) -> f32 {
+        match self {
+            One::Fish(_, f) => f.yaw,
+            One::Loner(l) => l.yaw,
+            One::Whale(b) => b.yaw,
         }
     }
     fn pose(&self) -> Pose {
@@ -395,17 +402,17 @@ impl Life {
             let p = flat(at);
             // From above one sees what is out of the water, or hardly under it, or in the shallows.
             let top = level(p);
-            let shown = under || kind == Whale || at.y > top - 0.5 || (s.bed)(p) > top - 1.6;
+            // Whoever is deeper than that is not in the shallows: no need to ask for the bed.
+            let shown = under || kind == Whale || at.y > top - 0.5 || at.y > top - 1.8 && (s.bed)(p) > top - 1.6;
             let shadow = if under { None } else { shade(kind, size, top - at.y, far) };
             if !shown && shadow.is_none() {
                 continue;
             }
-            let pose = one.pose();
             if shown {
-                out.body(kind, shapes.of(kind, size, far), &pose);
+                out.body(kind, shapes.of(kind, size, far), &one.pose());
             }
             if let Some(half) = shadow {
-                out.blob(lift(p, (s.swell)(p) + 0.05), flat(pose.turn * Vec3::Z).normalize_or(Vec2::Y), half);
+                out.blob(lift(p, (s.swell)(p) + 0.05), ahead(one.yaw()), half);
             }
         }
         for f in &self.roam.flyers {
@@ -482,7 +489,7 @@ impl Life {
 
 /// Whoever is a little way under the surface darkens it: half sizes of the shadow, for a body of that length so far down.
 fn shade(kind: Kind, size: f32, down: f32, far: f32) -> Option<Vec2> {
-    let most = if kind == Whale { 12.0 } else { 4.6 };
+    let most = if kind == Whale { 12.0 } else { SHADED };
     let small = size < 0.22 || matches!(kind, Crab | Lobster | Starfish | Seahorse | Moray | Octopus | Flounder | Eel);
     if small || !(0.25..most).contains(&down) || far > (size * 90.0).min(260.0) {
         return None;
