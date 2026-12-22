@@ -167,7 +167,7 @@ pub(crate) fn rides_along(
     }
     let to = Vec2::new(body.at.x - car.position.x, body.at.z - car.position.z);
     let Some(seat) = seat_from(to.dot(left(car.yaw)), facts::of(&model.id).seats.len()) else { return };
-    if vehicle.seats[seat as usize].is_some() || !prompt.text.starts_with("F  STEAL") {
+    if vehicle.seats[seat as usize].is_some() || ![&prompt.text, &prompt.beside].iter().any(|t| t.starts_with("F  STEAL")) {
         return;
     }
     prompt.offer(21, ALONG);
