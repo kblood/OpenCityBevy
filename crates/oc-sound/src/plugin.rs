@@ -912,7 +912,9 @@ fn send(
         return;
     }
     let (ear, duck) = (studio.ear, studio.duck);
-    let level = |group: Group| if muted.is_some() { 0.0 } else { volumes.of(group) * duck.of(group) };
+    // Without a device the voices are still chosen as if they were heard.
+    let silent = output.is_some() && muted.is_some();
+    let level = |group: Group| if silent { 0.0 } else { volumes.of(group) * duck.of(group) };
     let hidden = |at: Vec3| {
         let way = at.with_y(at.y.max(1.0)) - ear.at;
         let distance = way.length();

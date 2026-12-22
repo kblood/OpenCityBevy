@@ -115,9 +115,16 @@ fn a_ride_has_its_sounds_from_the_door_to_the_radio() {
     game.0.world_mut().get_mut::<Body>(car).unwrap().velocity = Vec3::new(9.0, 0.0, 30.0);
     game.0.world_mut().get_mut::<Pedals>(car).unwrap().drive = 1.0;
     game.0.world_mut().get_mut::<Vehicle>(car).unwrap().horn = true;
-    game.0.world_mut().resource_mut::<Pressed>().just.push(Action::RadioNext);
-    game.hear(1);
-    game.0.world_mut().resource_mut::<Pressed>().just.clear();
+    let turn = |game: &mut Game| {
+        game.0.world_mut().resource_mut::<Pressed>().just.push(Action::RadioNext);
+        game.hear(1);
+        game.0.world_mut().resource_mut::<Pressed>().just.clear();
+    };
+    turn(&mut game);
+    if station(&game).is_empty() {
+        // The last station on the dial: "off" comes after it.
+        turn(&mut game);
+    }
     let heard = game.hear(40);
     for name in ["on_mid", "tyre_roll", "skid", "horn_high", "wind"] {
         assert!(heard.contains(name), "{name} is missing in {heard:?}");

@@ -163,7 +163,7 @@ pub fn wind() -> Vec<f32> {
         let gust = 0.6 + 0.25 * (TAU * t / 5.0).sin() + 0.15 * (TAU * t / 2.0 + 1.0).sin();
         a += (dice.noise() - a) * (0.03 + 0.05 * gust);
         b += (a - b) * 0.12;
-        b * 6.0 * gust
+        b * 2.6 * gust
     });
     seam(wave, 1.0)
 }

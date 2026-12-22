@@ -45,7 +45,7 @@ pub const SOUNDS: &[Sound] = &[
     lasting("birds", file("ambience/birds_day.ogg"), City, 3, 0.6, 0.0, 0.0),
     lasting("insects", file("ambience/insects_night.ogg"), City, 3, 0.45, 0.0, 0.0),
     lasting("rain", file("ambience/rain_loop.ogg"), City, 3, 0.8, 0.0, 0.0),
-    lasting("wind", Made(synth::wind), City, 3, 0.5, 0.0, 0.0),
+    lasting("wind", Made(synth::wind), City, 3, 1.0, 0.0, 0.0),
     lasting("water", Made(synth::water), City, 3, 0.55, 0.0, 0.0),
     once("thunder", Files("thunder/thunder_#.ogg", 5), City, 4, 1.0, 0.04, 100.0, 9000.0),
     // Engines.

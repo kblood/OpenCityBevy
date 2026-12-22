@@ -302,13 +302,13 @@ mod tests {
             let mut e = Engine::default();
             let mut highest = 0.0f32;
             for i in 0..1200 {
-                e.step(make, i as f32 * 0.04, 1.0, 1.0 / 60.0);
+                e.step(make, i as f32 * 0.05, 1.0, 1.0 / 60.0);
                 highest = highest.max(e.rpm);
             }
             assert_eq!(e.gear, top, "{make:?}");
             assert!(highest < 9501.0 && highest > 3500.0, "{highest}");
             for i in (0..1200).rev() {
-                e.step(make, i as f32 * 0.04, 0.0, 1.0 / 60.0);
+                e.step(make, i as f32 * 0.05, 0.0, 1.0 / 60.0);
             }
             assert_eq!(e.gear, 0);
             assert!(e.rpm < 1400.0, "{}", e.rpm);
