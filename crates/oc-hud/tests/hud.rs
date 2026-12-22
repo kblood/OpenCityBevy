@@ -10,8 +10,9 @@ use oc_hud::{
     canvas::{Area, BLUE, Canvas, letter, width, wrap},
     city_map::{Chart, CityMap, District, Flat, Ground, NORTH, PAD_INK, Patch},
     feed::{Feed, Rank},
+    finder::FinderShown,
     gps::{Gps, Roads},
-    pages::{Desk, Do, Look, MapShown, MapView, Nav, Page, Pages, Row, SaveSlot, Sheet, draw_down, draw_loading, map_places},
+    pages::{Desk, Do, Look, MapShown, MapView, Nav, Page, Pages, Pictured, Row, SaveSlot, Sheet, draw_down, draw_loading, map_places},
     settings::{self, Settings},
     tips::{HINT, Moment, TIPS, Tips},
     view::*,
@@ -435,6 +436,59 @@ fn lists_fit_and_can_be_clicked_at_every_size() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn a_picture_in_a_menu_leaves_room_for_the_rows() {
+    let rgb: Vec<u8> = (0..320 * 180).flat_map(|i| if i % 320 < 160 { [200, 0, 0] } else { [0, 0, 200] }).collect();
+    let picture = Pictured { stamp: 1, width: 320, height: 180, rgb: rgb.into(), large: false };
+    let row = Row { text: "A row".into(), ..Default::default() };
+    let small = Sheet { title: "Pictures".into(), rows: vec![row; 14], note: "Coral Gate Blvd".into(), ..Default::default() };
+    for (w, h) in SIZES {
+        let mut widths = Vec::new();
+        for (large, rows) in [(false, 14), (true, 0)] {
+            let mut sheet = small.clone();
+            sheet.rows.truncate(rows);
+            sheet.picture = Some(Pictured { large, ..picture.clone() });
+            let p = sheet.places(w, h);
+            assert!(p.panel.inside(&Area::new(0, 0, w, h)) && p.picture.inside(&p.panel), "{w}x{h}: {p:?}");
+            assert!(p.rows.iter().chain([&p.note, &p.title]).all(|a| !a.meets(&p.picture) && a.inside(&p.panel)), "{w}x{h}: {p:?}");
+            assert!(large || p.rows.len() >= 3);
+            let mut c = Canvas::new(w as usize, h as usize);
+            sheet.draw(&mut c);
+            let dot = |x: i32| c.dots[((p.picture.y + 9) * w + x) as usize * 4..][..3].to_vec();
+            assert_eq!((dot(p.picture.x), dot(p.picture.x + p.picture.w - 1)), (vec![200, 0, 0], vec![0, 0, 200]));
+            widths.push(p.picture.w);
+        }
+        assert!(widths[1] > widths[0] * 3 / 2, "{w}x{h}: {widths:?}");
+    }
+}
+
+#[test]
+fn what_stands_round_a_camera_fits_at_every_size() {
+    let dials = [("Hour", "23:30"), ("Tilt", "45\u{b0} right"), ("Zoom", "5.5x"), ("Colours", "Black and white")];
+    let shown = FinderShown {
+        title: "Photo mode".into(),
+        rows: dials.map(|(a, b)| (a.into(), b.into())).to_vec(),
+        hint: "WASD, Q, E: move  Mouse: look  Wheel: zoom  Arrows: change  Space: picture  H: hide  R: reset  Esc: back".into(),
+        note: "Saved.".into(),
+        ..Default::default()
+    };
+    for (w, h) in SIZES {
+        let p = shown.places(w, h);
+        for a in p.rows.iter().chain([&p.note]) {
+            assert!(a.inside(&Area::new(0, p.top.h, w, h - p.top.h - p.bottom.h)), "{w}x{h}: {a:?}");
+        }
+        for (a, (name, value)) in p.rows.iter().zip(&shown.rows) {
+            assert!(width(name) + width(&format!("< {value} >")) + 12 <= a.w, "{name}");
+        }
+        assert!(p.rows.iter().all(|a| !a.meets(&p.note)));
+        let (mut c, mut bare) = (Canvas::new(w as usize, h as usize), Canvas::new(w as usize, h as usize));
+        shown.draw(&mut c);
+        assert!(c.dots.iter().any(|d| *d > 0));
+        FinderShown { bare: true, ..shown.clone() }.draw(&mut bare);
+        assert!(bare.dots.iter().all(|d| *d == 0), "nothing at all");
     }
 }
 
