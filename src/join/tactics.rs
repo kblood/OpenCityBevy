@@ -178,12 +178,14 @@ fn torches(
     stage: Res<Stage>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut lamps: ResMut<hideouts::Lamps>,
-    mut pool: Local<Vec<Entity>>,
+    (mut pool, mut shine): (Local<Vec<Entity>>, Local<bool>),
     held: Query<&Body, With<police::Torch>>,
     mut shown: Query<(&mut Transform, &mut Visibility), Without<Body>>,
 ) {
     let mut near: Vec<(f32, &Body)> = held.iter().map(|b| (b.at.distance(view.eye), b)).filter(|b| b.0 < SEEN).collect();
-    if near.is_empty() && !lamps.0.iter().any(|l| l.colour == BEAM) {
+    // The hideouts may have made the list anew just now, so it alone does not tell whether torches still hang in the air.
+    let before = std::mem::replace(&mut *shine, !near.is_empty());
+    if near.is_empty() && !before && !lamps.0.iter().any(|l| l.colour == BEAM) {
         return;
     }
     near.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -214,5 +216,37 @@ fn torches(
         let place = b.at + ahead * 0.38 + left * 0.27 + Vec3::Y * 1.12;
         at.set_if_neq(Transform::from_translation(place).with_rotation(Quat::from_rotation_y(b.yaw)));
         visible.set_if_neq(Visibility::Visible);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How many torches hang in the air, and how many of the lamps are theirs.
+    fn seen(app: &mut App) -> (usize, usize) {
+        app.update();
+        let hang = app.world_mut().query::<(&MeshTag, &Visibility)>().iter(app.world()).filter(|(_, v)| **v == Visibility::Visible).count();
+        (hang, app.world().resource::<hideouts::Lamps>().0.iter().filter(|l| l.colour == BEAM).count())
+    }
+
+    #[test]
+    fn torches_shine_with_their_officers_and_go_out_with_them() {
+        let mut app = App::new();
+        app.init_resource::<View>().init_resource::<Stage>().init_resource::<Assets<Mesh>>().init_resource::<hideouts::Lamps>();
+        app.add_systems(Update, torches);
+        assert_eq!(seen(&mut app), (0, 0));
+        let officers: Vec<Entity> =
+            (0..6).map(|i| app.world_mut().spawn((Body { at: Vec3::X * 10.0 * i as f32, ..default() }, police::Torch)).id()).collect();
+        seen(&mut app);
+        assert_eq!(seen(&mut app), (TORCHES, TORCHES), "the lamps of the hideouts keep the other half of the shader's eight");
+        // They leave in the same frame in which a hideout makes its lamps anew.
+        let bulb = hideouts::Lamp { at: Vec3::ZERO, reach: 6.0, colour: 0xffe2a8 };
+        for e in officers {
+            app.world_mut().despawn(e);
+        }
+        app.world_mut().resource_mut::<hideouts::Lamps>().0 = vec![bulb];
+        assert_eq!(seen(&mut app), (0, 0));
+        assert_eq!(app.world().resource::<hideouts::Lamps>().0, [bulb]);
     }
 }

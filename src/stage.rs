@@ -57,7 +57,7 @@ pub struct Output {
     pub image: Option<Handle<Image>>,
 }
 
-#[derive(Resource)]
+#[derive(Resource, Default)]
 pub struct Stage {
     pub retro: Handle<Retro>,
     scene: Handle<Image>,
@@ -335,7 +335,9 @@ fn lit(vehicle: &Vehicle, players: bool, driven: bool, dark: bool) -> bool {
 
 /// The lamps of the hideouts that the shader lights: the nearest ones not too far away.
 fn nearest(lamps: &Lamps, eye: Vec3) -> [Vec4; BULBS] {
-    let mut near: Vec<(f32, Vec4)> = lamps.0.iter().map(|l| (l.at.distance(eye), l.at.extend(l.reach))).filter(|l| l.0 < 150.0).collect();
+    // One without a reach would end the shader's list.
+    let burning = lamps.0.iter().filter(|l| l.reach > 0.0);
+    let mut near: Vec<(f32, Vec4)> = burning.map(|l| (l.at.distance(eye), l.at.extend(l.reach))).filter(|l| l.0 < 150.0).collect();
     near.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut bulbs = [Vec4::ZERO; BULBS];
     for (to, from) in bulbs.iter_mut().zip(near) {
@@ -651,12 +653,33 @@ impl Plugin for StagePlugin {
                     take_city.before(Phase::Input),
                     show_loading.before(Phase::Input),
                     (mind_window, show_plates, clothe).chain().in_set(Phase::Show),
-                    (show_world.before(Water::Drawn), dress_cars, dent_cars, show_cars)
+                    // The size, the quality and the outlines are the same for the plates, the city, the sky and the water: in one frame.
+                    (show_world.after(show_plates).before(Water::Drawn).before(oc_sky::plugin::Drawn), dress_cars, dent_cars, show_cars)
                         .chain()
                         .in_set(Phase::Show)
                         .after(oc_sky::plugin::Lit),
                 )
                     .run_if(resource_exists::<Stage>),
             );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oc_hideouts::wants::Lamp;
+
+    #[test]
+    fn the_shader_gets_the_nearest_lamps_and_a_list_that_ends() {
+        let lamp = |x: f32, reach: f32| Lamp { at: Vec3::new(x, 3.0, 0.0), reach, colour: 0 };
+        let of = |all: Vec<Lamp>| nearest(&Lamps(all), Vec3::new(0.0, 3.0, 0.0)).map(|v| (v.x, v.w));
+        // Torches and hideouts together may be more than there is room for.
+        let many = of((1..=12).rev().map(|i| lamp(i as f32 * 5.0, 5.0)).collect());
+        assert_eq!(many, [5.0, 10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0].map(|x| (x, 5.0)));
+        let few = of(vec![lamp(200.0, 9.0), lamp(20.0, 6.0), lamp(10.0, 0.0)]);
+        assert!(
+            few[0] == (20.0, 6.0) && few[1..].iter().all(|v| v.1 == 0.0),
+            "the far one is not lit, the one that is out ends nothing: {few:?}"
+        );
     }
 }

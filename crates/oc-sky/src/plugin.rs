@@ -39,6 +39,9 @@ use std::collections::HashMap;
 /// [`Light`] is ready after this set, in `Phase::Show`.
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Lit;
+/// Here the sky is drawn, in `Phase::Show`: what core writes into [`Picture`] before it counts in the same frame.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Drawn;
 
 pub struct SkyPlugin;
 impl Plugin for SkyPlugin {
@@ -70,7 +73,7 @@ impl Plugin for SkyPlugin {
         if app.is_plugin_added::<PbrPlugin>() {
             app.add_plugins(MaterialPlugin::<SkyMaterial>::default()).add_systems(
                 Update,
-                (set_stage.run_if(resource_added::<Town>), draw).chain().after(street_name).after(Lit).in_set(Phase::Show),
+                (set_stage.run_if(resource_added::<Town>), draw.in_set(Drawn)).chain().after(street_name).after(Lit).in_set(Phase::Show),
             );
         }
     }
