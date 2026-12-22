@@ -1,0 +1,155 @@
+# The land outside the city: by car to the wetland, by airboat through it, by boat and helicopter to the islands, by day and by night.
+#   node scripts/smoke.mjs --play scripts/play/wilds.txt --out test-results/wilds
+wait 2
+tap backspace 3
+hour 15
+weather clear
+guard
+cash 500
+# From the end of the south avenue along the new road, in a car from the kerb.
+place 0 -560 180
+steal parked
+park 2 -596 180
+wait 1
+shot 01-avenue-ends
+state
+taxi 2 -640 6 14
+shot 02-first-sign
+taxi 0 -672 6 14
+taxi 14 -706 6 12
+taxi 44 -730 6 12
+shot 03-reeds
+taxi 90 -742 6 14
+taxi 150 -748 6 14
+shot 04-track-and-road
+taxi 203 -767 5 10
+taxi 204 -806 5 8
+state
+shot 05-village-yard
+out
+# The village: bait shop, bar, and the landing stage with the airboat.
+walk 216 -815.6
+walk 225 -815.6
+turn 0
+shot 06-deck
+walk 243.5 -815.2
+walk 243.5 -807.4
+reads 3 hire the airboat
+shot 07-bait-shop
+tap e
+reads 3 fan
+walk 243.5 -815
+walk 265.5 -815
+walk 265.5 -805.8
+reads 3 stew
+shot 08-bar
+tap e
+walk 265.5 -815
+walk 277.6 -816
+walk 277.6 -833
+reads 3 tam
+tap e
+shot 09-old-tam
+state
+# The boardwalk to the bird hide.
+place 212 -755.4 90
+wait 1
+shot 10-boardwalk
+walk 226 -755.8
+walk 263.2 -755.8
+walk 263.2 -733.2
+walk 324 -733.2
+shot 11-bird-hide
+state
+# The camp at the end of the track.
+place 121 -893 160
+wait 1
+shot 12-gate
+put 150 0 -930 180
+wait 1
+shot 13-camp
+walk 150 -948.4
+shot 14-bunk
+# By airboat from the village out to sea, over reeds as well.
+put 241.5 -1.4 -829 90
+wait 2
+board reed_airboat 20
+wait 1
+sail 270 -850 8
+sail 330 -880 9
+shot 15-channel
+sail 400 -905 9
+sail 480 -900 9
+sail 470 -850 9
+shot 16-hummock
+sail 480 -900 9
+sail 560 -930 9
+sail 640 -935 9
+shot 17-mouth
+sail 712 -935 9
+state
+shot 18-the-sea
+# The islands: the lighthouse and its stairs.
+put 1024 -1.4 -640 90
+wait 2
+shot 19-lighthouse
+walk 1047 -640
+walk 1094 -639.4
+reads 3 up to the light
+tap e
+wait 1
+turn 180
+shot 20-gallery
+state
+put 948 -1.4 759.5 90
+wait 2
+shot 21-rich-mans-dock
+walk 985 759.5
+walk 1010 760
+walk 1051.5 768.4
+reads 3 ferrow
+shot 22-house
+put 852 -0.8 -778 235
+wait 2
+shot 23-wreck
+walk 847 -786
+walk 842 -790
+shot 24-hold
+# From the air: all of the wetland, then the lighthouse from far.
+air kestrel_heli 180 70 -680 150 15
+wait 2
+shot 25-from-the-air
+air off
+# The large map.
+place 205 -800 0
+wait 1
+tap m
+wait 1
+shot 26-map
+tap m
+# The same at night.
+hour 23
+wait 2
+place 0 -640 180
+wait 1
+shot 27-road-at-night
+put 224 -0.4 -815.6 90
+wait 2
+shot 28-village-at-night
+put 1030 -1.4 -640 90
+wait 2
+shot 29-light-off
+wait 2
+shot 30-light-on
+put 948 -1.4 759.5 90
+wait 2
+shot 31-house-at-night
+# What it costs to draw, in the reeds and in the village.
+hour 14
+put 205 0 -800 60
+wait 3
+frames 10 village
+put 434 -0.9 -838 90
+wait 3
+frames 10 hummock
+state

@@ -1,7 +1,10 @@
 //! What is under an aircraft: roofs, streets, the beach, water, and the wind above it all.
 
 use glam::{Vec2, Vec3};
-use oc_city::collide::{LAKE, QUAY, World};
+use oc_city::{
+    collide::{LAKE, QUAY, World},
+    outland,
+};
 
 /// Still water in the bay and in the lake.
 pub const SEA: f32 = -2.0;
@@ -26,7 +29,11 @@ pub struct Floor {
 
 /// The height of still water at a place, if it is water.
 pub fn water(p: Vec2) -> Option<f32> {
-    if p.x > HEADLAND || p.x > QUAY + 1.0 && (-HEADLAND..612.0).contains(&p.y) {
+    if outland::marsh(p) {
+        (outland::lay(p) < SEA).then_some(SEA)
+    } else if outland::isle(p) > SEA {
+        None
+    } else if p.x > HEADLAND || p.x > QUAY + 1.0 && (-HEADLAND..612.0).contains(&p.y) {
         Some(SEA)
     } else if ((p - LAKE.0) / LAKE.1).length_squared() < 1.0 {
         Some(POND)

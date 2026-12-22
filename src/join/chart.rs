@@ -5,8 +5,10 @@ use bevy::math::{Vec2, Vec3};
 use oc_air::places::{self, Look};
 use oc_army::depot::Depot;
 use oc_city::collide::LAND;
+use oc_city::outland::{self, ISLES, KNOLLS, MARSH, PIERS, ROAD, ROAD_HALF, TRACK, TRACK_HALF};
 use oc_hud::wants::{Chart, Ground, Patch, Stroke};
 use oc_water::water::{self, EDGE, LAKE, LAKE_RADII, MOLE, NORTH, QUAY, SEA, SLABS, SOUTH};
+use oc_wilds::shape::{self, Brick};
 
 /// Aircraft turn round before they are this far out over the sea.
 const SEA_END: f32 = 1700.0;
@@ -38,6 +40,7 @@ pub fn chart() -> Chart {
     coast(&mut out);
     airfield(&mut out);
     depot(&mut out);
+    wilds(&mut out);
     for pad in &places::PADS {
         plan(&mut out, Ground::Pad, pad.at, Vec3::splat(places::PAD * 2.0));
     }
@@ -47,8 +50,42 @@ pub fn chart() -> Chart {
         ("Depot", Depot::built_in().middle()),
         ("Harbour", v(EDGE + 60.0, 320.0)),
         ("Beach", v(EDGE, -400.0)),
+        ("Heron Flats", v(470.0, -790.0)),
     ];
+    out.names.extend(oc_wilds::places::PLACES.iter().filter(|p| !p.name.is_empty()).map(|p| (p.name, p.middle)));
     out
+}
+
+/// The wetland with its channels, the road out there, the islands, and what stands on them.
+fn wilds(out: &mut Chart) {
+    // The country's edge is dry.
+    let rim = Vec2::splat(9.0);
+    out.patches.push(Patch::new(Ground::Yard, MARSH.0 + rim, MARSH.1 - rim));
+    let line = |out: &mut Chart, ground, line: &[Vec2], width| {
+        out.strokes.extend(line.windows(2).map(|w| Stroke { ground, from: w[0], to: w[1], width }));
+    };
+    for (channel, half) in &outland::CHANNELS {
+        line(out, Ground::Water, channel, half * 1.6);
+    }
+    let (at, radii) = outland::LAGOON;
+    out.patches.push(Patch::oval(Ground::Water, at, radii));
+    out.patches.extend(KNOLLS.iter().map(|k| Patch::oval(Ground::Sand, k.at, k.radii * (1.0 + k.flat) / 2.0)));
+    line(out, Ground::Road, &ROAD, ROAD_HALF * 2.0);
+    line(out, Ground::Sand, &TRACK, TRACK_HALF * 2.0);
+    for i in &ISLES {
+        out.patches.push(Patch::oval(Ground::Sand, i.at, i.radii));
+        out.patches.push(Patch::oval(Ground::Yard, i.at, i.radii * oc_wilds::land::brow(i)));
+    }
+    for b in &PIERS {
+        lay(out, Ground::Paved, water::flat(b.low), water::flat(b.high));
+    }
+    // Houses by their roofs, which lie along the axes.
+    let bricks = oc_wilds::places::PLACES.iter().flat_map(|p| &p.shape.bricks);
+    let roof = |b: &&Brick| b.solid && matches!(b.look, shape::Look::Tiles | shape::Look::Concrete) && b.size.x.min(b.size.z) > 3.0;
+    for b in bricks.filter(roof) {
+        let size = if b.yaw.sin().abs() > 0.5 { Vec3::new(b.size.z, b.size.y, b.size.x) } else { b.size };
+        plan(out, Ground::House, b.at, size);
+    }
 }
 
 fn coast(out: &mut Chart) {
@@ -149,9 +186,12 @@ mod tests {
         if land == sea {
             wrong.push("land looks like sea".into());
         }
-        for (what, x, z, like) in
-            [("open sea", 1000.0, -800.0, &sea), ("lake", LAKE.x + 40.0, LAKE.y - 20.0, &sea), ("headland", 630.0, 640.0, &land)]
-        {
+        for (what, x, z, like) in [
+            ("open sea", 1000.0, -800.0, &sea),
+            ("lake", LAKE.x + 40.0, LAKE.y - 20.0, &sea),
+            ("headland", 630.0, 640.0, &land),
+            ("a channel", 560.0, -930.0, &sea),
+        ] {
             let own = ink(x, z);
             if own != *like {
                 wrong.push(format!("{what} is {own:?}, not {like:?}"));
@@ -165,6 +205,12 @@ mod tests {
             ("pontoon", 630.0, water::PONTOONS[1]),
             ("a roof pad", places::PADS[3].at.x, places::PADS[3].at.z),
             ("the tower's pad", 496.0, 69.0),
+            ("the road to the wetland", 150.0, -748.0),
+            ("the reeds", 500.0, -960.0),
+            ("the bar", 265.5, -805.0),
+            ("the lighthouse", 1094.0, -644.0),
+            ("the rich man's dock", 970.0, 759.5),
+            ("the bare island", 830.0, -780.0),
         ] {
             let own = ink(x, z);
             if own == land || own == sea {

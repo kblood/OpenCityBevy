@@ -18,6 +18,7 @@ pub mod shapes;
 pub mod solids;
 pub mod talk;
 pub mod water;
+pub mod wilds;
 
 /// All joins but the drawing, which is [`shapes::ShapesPlugin`]. Add it after the systems.
 pub struct JoinPlugin {
@@ -26,7 +27,7 @@ pub struct JoinPlugin {
 }
 impl Plugin for JoinPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((water::WaterJoin, army::ArmyJoin, bay::BayJoin))
+        app.add_plugins((water::WaterJoin, army::ArmyJoin, bay::BayJoin, wilds::WildsJoin))
             .insert_resource(chart::chart())
             .insert_resource(saves::Slots(self.saves.clone()))
             .init_resource::<saves::Fresh>()

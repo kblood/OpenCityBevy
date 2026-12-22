@@ -168,20 +168,46 @@ fn lake_ring(p: vec2<f32>) -> f32 {
     return length((p - vec2<f32>(-190.0, 600.0)) / vec2<f32>(126.0, 31.0));
 }
 
+// The wetland south of the city: crates/oc-city/src/outland.rs. Its ground is drawn by itself; here it is evenly deep and calm.
+fn marsh(p: vec2<f32>) -> bool {
+    return p.x >= 84.0 && p.x <= EDGE && p.y >= -1000.0 && p.y <= -700.0;
+}
+
+// The channel through the headland into the wetland.
+fn mouth(z: f32) -> f32 {
+    return -3.6 + 0.45 * max(abs(z + 935.0) - 5.6, 0.0);
+}
+
+// How high an island's ground is `inland` metres from its shore, over the water.
+fn beach(inland: f32, slope: f32, top: f32) -> f32 {
+    return select(0.25 * inland, min(slope * inland, top - SEA), inland > 0.0);
+}
+
+// The three islands of outland.rs.
+fn isles(p: vec2<f32>) -> f32 {
+    if (p.x < 700.0) { return -99.0; }
+    let light = beach((1.0 - length((p - vec2<f32>(1090.0, -640.0)) / vec2<f32>(46.0, 40.0))) * 40.0, 0.3, 2.6);
+    let manor = beach((1.0 - length((p - vec2<f32>(1060.0, 760.0)) / vec2<f32>(80.0, 62.0))) * 62.0, 0.17, 1.6);
+    let bare = beach((1.0 - length((p - vec2<f32>(830.0, -800.0)) / vec2<f32>(44.0, 34.0))) * 34.0, 0.17, 0.9);
+    return SEA + max(light, max(manor, bare));
+}
+
 fn in_bay(p: vec2<f32>) -> bool {
-    return p.x > QUAY && (p.x > EDGE || (p.y >= SOUTH && p.y < NORTH));
+    return (p.x > QUAY && (p.x > EDGE || (p.y >= SOUTH && p.y < NORTH))) || marsh(p);
 }
 
 fn level_at(p: vec2<f32>) -> f32 {
-    return select(POND, SEA, p.x > 300.0);
+    return select(POND, SEA, p.x > 300.0 || p.y < -600.0);
 }
 
 fn bottom(p: vec2<f32>) -> f32 {
+    if (marsh(p)) { return SEA - 0.9; }
     if (in_bay(p)) {
         let sand = min(-0.05 * (p.x - QUAY), -2.6 - 0.2 * (p.x - 664.0));
         let shelf = -6.5 - 0.0185 * max(p.x - EDGE, 0.0);
         if (p.x <= EDGE) { return select(-6.5, max(sand, -6.5), p.y < MOLE); }
-        return shelf + (max(sand, shelf) - shelf) * (1.0 - smoothstep(MOLE, MOLE + 30.0, p.y));
+        let ground = max(shelf + (max(sand, shelf) - shelf) * (1.0 - smoothstep(MOLE, MOLE + 30.0, p.y)), isles(p));
+        return select(ground, min(ground, mouth(p.y)), p.x < 720.0 && abs(p.y + 935.0) < 35.0);
     }
     let ring = lake_ring(p);
     if (ring < 1.0) { return -3.75 * smoothstep(0.0, 0.8, 1.0 - ring); }
@@ -193,6 +219,10 @@ fn exposure(p: vec2<f32>) -> f32 {
     if (!bay && lake_ring(p) >= 1.0) { return 0.0; }
     let deep = smoothstep(0.0, 2.2, level_at(p) - bottom(p));
     if (!bay) { return 0.13 * deep; }
+    if (marsh(p)) {
+        let sea = smoothstep(0.0, 2.2, SEA - mouth(p.y));
+        return 0.06 + max(sea - 0.06, 0.0) * smoothstep(625.0, EDGE, p.x);
+    }
     let along = smoothstep(MOLE - 6.0, MOLE + 14.0, p.y) * (1.0 - smoothstep(NORTH, NORTH + 40.0, p.y));
     let inside = along * (1.0 - smoothstep(620.0, EDGE + 40.0, p.x));
     return (1.0 - 0.76 * inside) * deep;

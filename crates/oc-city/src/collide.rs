@@ -1,6 +1,9 @@
 //! Collision against the static city: turned boxes in a uniform grid, plus the flat raised pavements.
 
-use crate::export::{CURB, City, SOLID};
+use crate::{
+    export::{CURB, City, SOLID},
+    outland,
+};
 use glam::{Mat3, Quat, Vec2, Vec3};
 
 pub const CELL: f32 = 8.0;
@@ -319,17 +322,23 @@ impl World {
         self.shore.map_or(stay_in_world as fn(Vec2, f32) -> Vec2, |s| s.wheels)(p, radius)
     }
 
-    /// Whether somebody on foot gets there: dry land, and the beach down into knee-deep water.
+    /// Whether somebody on foot gets there: dry land, the shallow wetland, and the beach down into knee-deep water; no island.
     pub fn walks(&self, p: Vec2, radius: f32) -> bool {
         const KNEE_DEEP: f32 = -2.5;
+        if outland::marsh(p) {
+            return self.shore.is_none_or(|s| (s.bed)(p) > KNEE_DEEP - 0.1);
+        }
         stay_in_world(p, radius).distance_squared(p) < 1e-4
-            || p.x > QUAY && self.shore.is_some_and(|s| (KNEE_DEEP..-1e-3).contains(&(s.bed)(p)))
+            || p.x > QUAY && outland::isle(p) < KNEE_DEEP && self.shore.is_some_and(|s| (KNEE_DEEP..-1e-3).contains(&(s.bed)(p)))
     }
 
     /// Where on foot one gets nearest to somebody in the water: straight to the shore from them.
     pub fn ashore(&self, p: Vec2) -> Vec2 {
         if self.walks(p, 0.5) {
             return p;
+        }
+        if outland::marsh(p) {
+            return outland::shallow(p).unwrap_or(p);
         }
         // No beach reaches out farther than this.
         let out = p.x.min(QUAY + 52.0);
