@@ -4,7 +4,7 @@
 use crate::{
     body::Pose,
     geo::{Luck, ahead, facing, flat, lift, yaw_of},
-    kinds::{BITES, Kind, Waters},
+    kinds::{BITES, Bites, Kind, Waters},
     loner::Loner,
     places::{on_reef, waters},
     school::School,
@@ -57,17 +57,18 @@ impl Roam {
         Roam { schools, singles, flyers, boils, look: 0.0, burst: 3.0, boil: 25.0, luck }
     }
 
-    /// Which kind comes next there: the common ones often, in their hours. `alone` asks for one that lives alone.
+    /// Which kind comes next there: the common ones often, in their hours, and seldom one that is here already, or the harbour would
+    /// be without herring on some days. `alone` asks for one that lives alone.
     pub fn pick(&mut self, water: Waters, hour: f32, alone: bool) -> Option<Kind> {
-        let all = || BITES.iter().filter(|b| (b.school == 1) == alone);
-        let sum: f32 = all().map(|b| b.weight(water, hour)).sum();
-        let mut at = self.luck.unit() * sum;
-        all()
-            .find(|b| {
-                at -= b.weight(water, hour);
-                at < 0.0
-            })
-            .map(|b| b.kind)
+        let here = |kind: Kind| self.schools.iter().any(|k| k.kind == kind) || self.singles.iter().any(|l| l.kind == kind);
+        let weight = |b: &Bites| b.weight(water, hour) * if here(b.kind) { 0.15 } else { 1.0 };
+        let all: Vec<_> = BITES.iter().filter(|b| (b.school == 1) == alone).map(|b| (b.kind, weight(b))).collect();
+        let mut at = self.luck.unit() * all.iter().map(|k| k.1).sum::<f32>();
+        let next = all.into_iter().find(|(_, weight)| {
+            at -= weight;
+            at < 0.0
+        });
+        next.map(|k| k.0)
     }
 
     /// Fills the water round the camera, one at a time.
