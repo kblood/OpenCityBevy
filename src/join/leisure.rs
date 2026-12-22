@@ -21,7 +21,7 @@ use oc_hideouts::wants::Carries;
 use oc_hud::wants::{Bar, Bars, Drawing, GameCard};
 use oc_leisure::{
     golf, hoops, range,
-    wants::{Grip, Laden, Playing, Prop},
+    wants::{Grip, Hips, Laden, Playing, Prop},
 };
 use oc_water::wants::Swimmer;
 use std::{
@@ -86,8 +86,10 @@ fn hands(mut commands: Commands, playing: Res<Playing>, player: Query<Me, With<P
 }
 
 /// Who fishes out of a boat lets go of wheel, oars or sheet, and turns on the seat to where the line goes.
-fn aboard(playing: Res<Playing>, mut rider: Query<(&Body, &mut figures::Rides), (With<Player>, With<Seated>)>) {
-    if let (Some(grip), Ok((body, mut rides))) = (playing.hands, rider.single_mut()) {
+fn aboard(playing: Res<Playing>, mut hips: ResMut<Hips>, mut rider: Query<(&Body, &mut figures::Rides), (With<Player>, With<Seated>)>) {
+    let Ok((body, mut rides)) = rider.single_mut() else { return };
+    hips.set_if_neq(Hips(rides.seat.y - body.at.y));
+    if let Some(grip) = playing.hands {
         *rides = turned(&rides, body.at, &grip);
     }
 }
@@ -221,11 +223,16 @@ fn shape(prop: Prop) -> (Mesh, Aabb) {
         }
         Prop::Rod => {
             bar(&mut out, 0.036, -0.1, 0.16, plain(0x2a2420));
-            bar(&mut out, 0.022, 0.16, 0.6, plain(0x9a6a38));
-            bar(&mut out, 0.013, 0.6, 1.0, plain(0xc89a58));
+            bar(&mut out, 0.026, 0.16, 0.6, plain(0x9a6a38));
+            bar(&mut out, 0.02, 0.6, 1.0, plain(0xc89a58));
             out.block(Vec3::new(0.0, -0.05, 0.1), Vec3::new(0.06, 0.07, 0.03), plain(0xa8acb0));
         }
-        Prop::Line => bar(&mut out, 0.006, 0.0, 1.0, plain(0xe8ecec)),
+        // Thicker towards the float, which is further from the eye.
+        Prop::Line => {
+            for (i, thick) in [0.006, 0.01, 0.014, 0.018].into_iter().enumerate() {
+                bar(&mut out, thick, 0.25 * i as f32, 0.25 * (i + 1) as f32, plain(0xe8ecec));
+            }
+        }
         Prop::Club => {
             bar(&mut out, 0.03, 0.0, 0.25, plain(0x1c1c20));
             bar(&mut out, 0.016, 0.25, 1.0, plain(0xb8bcc0));
