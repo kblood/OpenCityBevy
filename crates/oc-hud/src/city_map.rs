@@ -12,22 +12,20 @@ const OUTSIDE: u8 = 0;
 const WATER: u8 = 1;
 const COUNTRY: u8 = 2;
 const SAND: u8 = 3;
-const LAND: u8 = 4;
-const YARD: u8 = 5;
-const BLOCK: u8 = 6;
-const PAVED: u8 = 7;
-const HOUSE: u8 = 8;
+const YARD: u8 = 4;
+const BLOCK: u8 = 5;
+const PAVED: u8 = 6;
+const HOUSE: u8 = 7;
 /// The first of four road kinds, small to large.
-const ROAD: u8 = 9;
-const LINE: u8 = 13;
-const PAD: u8 = 14;
+const ROAD: u8 = 8;
+const LINE: u8 = 12;
+const PAD: u8 = 13;
 
-const COLOURS: [Ink; 15] = [
+const COLOURS: [Ink; 14] = [
     [16, 22, 32, 255],
     [24, 58, 92, 255],
     [36, 52, 42, 255],
     [122, 112, 82, 255],
-    [32, 42, 48, 255],
     [50, 68, 52, 255],
     [44, 57, 64, 255],
     [66, 72, 74, 255],
@@ -37,8 +35,9 @@ const COLOURS: [Ink; 15] = [
     [126, 146, 154, 255],
     [150, 170, 178, 255],
     [214, 220, 214, 255],
-    [128, 206, 178, 255],
+    PAD_INK,
 ];
+pub const PAD_INK: Ink = [128, 206, 178, 255];
 /// Road classes of the export: arterial, downtown, collector, local, alley.
 const CLASSES: [u8; 5] = [ROAD + 3, ROAD + 2, ROAD + 1, ROAD + 1, ROAD];
 
@@ -168,6 +167,8 @@ pub struct CityMap {
     pub reach: (Vec2, Vec2),
     levels: Vec<Level>,
     strokes: Vec<Stroke>,
+    /// Where helicopters land.
+    pub pads: Vec<Vec2>,
     pub districts: Vec<District>,
     pub names: Vec<(&'static str, Vec2)>,
 }
@@ -241,7 +242,7 @@ impl CityMap {
         let (under, over): (Vec<&Patch>, Vec<&Patch>) = chart.patches.iter().partition(|p| p.ground == Ground::Country);
         under.into_iter().for_each(|p| brush.patch(p));
         for t in &city.tiles {
-            brush.rect(t.bounds.min_x, t.bounds.min_z, t.bounds.max_x, t.bounds.max_z, LAND);
+            brush.rect(t.bounds.min_x, t.bounds.min_z, t.bounds.max_x, t.bounds.max_z, COUNTRY);
             for s in t.slabs.iter().filter(|s| s.kind != oc_city::export::SLAB_MEDIAN) {
                 brush.rect(s.x0, s.z0, s.x1, s.z1, BLOCK);
             }
@@ -274,7 +275,8 @@ impl CityMap {
             }
             levels.push(Level { width: w, height: h, dots });
         }
-        CityMap { from, size, reach, levels, strokes: chart.strokes.clone(), districts: Vec::new(), names: chart.names.clone() }
+        let pads = chart.patches.iter().filter(|p| p.ground == Ground::Pad).map(|p| (p.low + p.high) / 2.0).collect();
+        CityMap { from, size, reach, levels, strokes: chart.strokes.clone(), pads, districts: Vec::new(), names: chart.names.clone() }
     }
 
     pub fn district(&self, at: Vec2) -> Option<&District> {

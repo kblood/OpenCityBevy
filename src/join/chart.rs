@@ -5,7 +5,6 @@ use bevy::math::{Vec2, Vec3};
 use oc_air::places::{self, Look};
 use oc_army::depot::Depot;
 use oc_city::collide::LAND;
-use oc_hideouts::layout::LAYOUTS;
 use oc_hud::wants::{Chart, Ground, Patch, Stroke};
 use oc_water::water::{self, EDGE, LAKE, LAKE_RADII, MOLE, NORTH, QUAY, SEA, SLABS, SOUTH};
 
@@ -39,9 +38,8 @@ pub fn chart() -> Chart {
     coast(&mut out);
     airfield(&mut out);
     depot(&mut out);
-    let roof = LAYOUTS.iter().flat_map(|l| &l.marks).filter(|m| m.0 == "helipad").map(|m| m.1);
-    for at in places::PADS.iter().map(|p| p.at).chain(roof) {
-        plan(&mut out, Ground::Pad, at, Vec3::splat(places::PAD * 2.0));
+    for pad in &places::PADS {
+        plan(&mut out, Ground::Pad, pad.at, Vec3::splat(places::PAD * 2.0));
     }
     let v = Vec2::new;
     out.names = vec![
