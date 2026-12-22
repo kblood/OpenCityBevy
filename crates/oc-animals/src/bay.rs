@@ -103,7 +103,7 @@ fn swim(c: &mut Creature, way: Vec2, speed: f32, high: f32, quick: f32, solids: 
 /// Stunned: hangs near the surface.
 fn drift(c: &mut Creature, level: f32, dt: f32) {
     c.pose = Pose::Limp;
-    c.velocity = c.velocity * (1.0 - 1.5 * dt).max(0.0);
+    c.velocity *= (1.0 - 1.5 * dt).max(0.0);
     c.at += c.velocity * dt;
     c.at.y = toward(c.at.y, level - 0.35, 0.8 * dt);
     c.pitch = toward(c.pitch, 0.0, dt);
