@@ -119,6 +119,15 @@ fn another_systems_menu_gets_menu_keys_and_is_drawn() {
 }
 
 #[test]
+fn a_menu_that_wants_an_answer_offers_no_way_back() {
+    let hint = |owner: &str| {
+        let menu = Menu { owner: owner.into(), ..Default::default() };
+        their_sheet(&menu, None, &MenuPicture::default(), &Mirror::default(), &Bindings::default(), Side::Pad).hint
+    };
+    assert_eq!((hint("shop").as_str(), hint(Menu::MUST_CHOOSE).as_str()), ("A: choose  B: back", "A: choose"));
+}
+
+#[test]
 fn spoken_lines_keep_their_kind() {
     let mut app = app();
     let say = |app: &mut App, who: &str, kind| {

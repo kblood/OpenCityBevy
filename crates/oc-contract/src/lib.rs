@@ -234,6 +234,10 @@ pub struct Menu {
     pub chosen: usize,
     pub note: String,
 }
+impl Menu {
+    /// The owner of a menu that cannot be left without choosing.
+    pub const MUST_CHOOSE: &str = "choice";
+}
 #[derive(Clone, Debug, Default)]
 pub struct MenuRow {
     pub text: String,

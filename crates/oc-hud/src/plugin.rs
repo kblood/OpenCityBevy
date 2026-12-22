@@ -763,7 +763,8 @@ fn kinds(blips: Option<&Blips>, lines: &MapLines, city: &CityMap, settings: &Set
 fn their_sheet(menu: &Menu, wallet: Option<&Wallet>, picture: &MenuPicture, mirror: &Mirror, bindings: &Bindings, side: Side) -> Sheet {
     let mut sheet = menu_sheet(menu, wallet, picture, mirror);
     if side == Side::Pad {
-        sheet.hint = bindings.say("{accept}: choose  {cancel}: back", side);
+        let leave = if menu.owner == Menu::MUST_CHOOSE { "" } else { "  {cancel}: back" };
+        sheet.hint = bindings.say(&format!("{{accept}}: choose{leave}"), side);
     }
     sheet
 }
