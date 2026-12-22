@@ -134,8 +134,10 @@ fn sky(dir: vec3<f32>) -> vec3<f32> {
         c += vec3<f32>(0.8, 0.85, 1.0) * step(0.982, star) * point * twinkle * look.lamps.z * smoothstep(0.1, 0.4, dir.y);
     }
     let to_moon = dot(dir, look.moon.xyz);
-    let marks = 0.78 + 0.22 * noise(dir.xy * 55.0);
-    c = mix(c, vec3<f32>(0.88, 0.90, 0.94) * marks, smoothstep(0.99925, 0.9995, to_moon) * look.moon.w);
+    if (to_moon > 0.99925) {
+        let marks = 0.78 + 0.22 * noise(dir.xy * 55.0);
+        c = mix(c, vec3<f32>(0.88, 0.90, 0.94) * marks, smoothstep(0.99925, 0.9995, to_moon) * look.moon.w);
+    }
     c += vec3<f32>(0.30, 0.36, 0.50) * pow(max(to_moon, 0.0), 60.0) * 0.35 * look.moon.w * look.sun_colour.w;
     let disc = mix(vec3<f32>(1.0, 0.96, 0.80), vec3<f32>(1.0, 0.72, 0.42), min(look.glow.w * 1.6, 1.0));
     c = mix(c, disc, smoothstep(0.9988, 0.9992, to_sun) * look.disc.w);
@@ -334,8 +336,10 @@ fn ripples(p: vec2<f32>, seconds: f32) -> vec2<f32> {
 }
 
 fn day_on(at: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    // As on land: the clouds' shadows are not in the cheapest picture.
     let open = 1.0 - smoothstep(0.45, 0.85, look.cloud_top.w);
-    let shadow = 1.0 - 0.38 * open * look.disc.w * clouds(at.xz * 0.0042).x;
+    var shadow = 1.0;
+    if (open > 0.0 && look.disc.w > 0.0 && look.beam_dir.w > 0.5) { shadow -= 0.38 * open * look.disc.w * clouds(at.xz * 0.0042).x; }
     var light = mix(look.ambient_down.rgb, look.ambient_up.rgb, n.y * 0.5 + 0.5);
     light += look.sun_colour.rgb * max(dot(n, look.sun.xyz), 0.0) * shadow * look.sun.w;
     return light;
@@ -420,10 +424,11 @@ fn water(in: Varying, eye: vec3<f32>, distance: f32, threshold: f32) -> vec3<f32
     // Where a wall or a hull stands in the water it washes up and down.
     let wash = max(1.0 - smoothstep(0.0, 1.5 + 0.5 * wind, wall_at(p)), hull_foam(p)) * (0.62 + 0.38 * sin(seconds * 1.4 + p.y * 0.55 + p.x * 0.4));
     let foamy = max(max(edge, crest), wash);
-    let white = max(
-        smoothstep(0.62, 0.82, speckle + 0.5 * foamy) * smoothstep(0.05, 0.35, foamy),
+    var white = smoothstep(0.62, 0.82, speckle + 0.5 * foamy) * smoothstep(0.05, 0.35, foamy);
+    if (distance < 60.0) {
         // Long thin lines of foam down the wind, so that one sees the water move; more of them when it blows.
-        (0.22 + 0.35 * wind) * smoothstep(0.80, 0.92, streaks(p, seconds)) * (1.0 - smoothstep(12.0, 60.0, distance)));
+        white = max(white, (0.22 + 0.35 * wind) * smoothstep(0.80, 0.92, streaks(p, seconds)) * (1.0 - smoothstep(12.0, 60.0, distance)));
+    }
     if (threshold < clear * (1.0 - white)) { discard; }
 
     var r = reflect(eye, n);

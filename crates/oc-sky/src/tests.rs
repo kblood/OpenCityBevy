@@ -18,6 +18,7 @@ use std::path::Path;
 const SIGNS: &str = include_str!("../../../assets/sky/signs.json");
 const RETRO: &str = include_str!("../../../assets/sky/retro.wesl");
 const SKY: &str = include_str!("../../../assets/sky/sky.wesl");
+const WATER: &str = include_str!("../../../assets/water/water.wesl");
 
 fn close(a: Vec3, b: [f32; 3], by: f32) -> bool {
     (a - Vec3::from(b)).abs().max_element() < by
@@ -454,6 +455,13 @@ fn the_three_qualities_differ() {
     assert_eq!((rows[8].w, rows[15].w), (2.0, 1.0));
     // What costs most is asked for in the shaders themselves.
     assert!(RETRO.contains("look.beam_dir.w > 0.5") && RETRO.contains("look.wet.w > 0.5") && SKY.contains("look.beam_dir.w > 1.5"));
+    // The cheapest one has no light in the air, no cloud shadows on land or water and no uneven walls, and only grass is looked up
+    // twice: that pays for the light of the signs, which it has too.
+    assert!(RETRO.contains("if (!stands || look.lamps.x <= 0.0 || look.beam_dir.w < 0.5) {"));
+    assert!(RETRO.contains("look.disc.w > 0.0 && rich > 0.5") && WATER.contains("look.disc.w > 0.0 && look.beam_dir.w > 0.5"));
+    let wall = RETRO.split_once("in.layer >= 5u && in.layer <= 7u").unwrap().1;
+    assert!(wall.find("rich > 0.5").unwrap() < wall.find("noise(").unwrap());
+    assert_eq!((RETRO.matches("textureSample(").count(), RETRO.matches("textureSampleGrad(").count()), (1, 1));
 }
 
 // ---- shaders ------------------------------------------------------------------------------------------------------------
@@ -465,6 +473,13 @@ fn both_shaders_agree_with_each_other_and_with_the_rules() {
         &text[from..text.find("// ---- ... to here").unwrap()]
     };
     assert!(shared(RETRO) == shared(SKY), "the shared lines differ");
+    // The water has its own rows after these, and does without the street lamps.
+    let rows = shared(SKY).split_once("struct Look {").unwrap().1.split_once("};").unwrap().0;
+    assert!(WATER.contains(rows), "the water reads other rows");
+    for function in shared(SKY).split("\nfn ").skip(1).filter(|f| !f.starts_with("lamps_at")) {
+        let whole = &function[..function.find("\n}").unwrap()];
+        assert!(WATER.contains(whole), "the water has another {}", whole.lines().next().unwrap());
+    }
     let body = shared(SKY);
     let body = &body[body.find("struct Look {").unwrap()..];
     let body = &body[..body.find("};").unwrap()];

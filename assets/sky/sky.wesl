@@ -138,8 +138,10 @@ fn sky(dir: vec3<f32>) -> vec3<f32> {
         c += vec3<f32>(0.8, 0.85, 1.0) * step(0.982, star) * point * twinkle * look.lamps.z * smoothstep(0.1, 0.4, dir.y);
     }
     let to_moon = dot(dir, look.moon.xyz);
-    let marks = 0.78 + 0.22 * noise(dir.xy * 55.0);
-    c = mix(c, vec3<f32>(0.88, 0.90, 0.94) * marks, smoothstep(0.99925, 0.9995, to_moon) * look.moon.w);
+    if (to_moon > 0.99925) {
+        let marks = 0.78 + 0.22 * noise(dir.xy * 55.0);
+        c = mix(c, vec3<f32>(0.88, 0.90, 0.94) * marks, smoothstep(0.99925, 0.9995, to_moon) * look.moon.w);
+    }
     c += vec3<f32>(0.30, 0.36, 0.50) * pow(max(to_moon, 0.0), 60.0) * 0.35 * look.moon.w * look.sun_colour.w;
     let disc = mix(vec3<f32>(1.0, 0.96, 0.80), vec3<f32>(1.0, 0.72, 0.42), min(look.glow.w * 1.6, 1.0));
     c = mix(c, disc, smoothstep(0.9988, 0.9992, to_sun) * look.disc.w);

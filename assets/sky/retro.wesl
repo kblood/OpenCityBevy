@@ -138,8 +138,10 @@ fn sky(dir: vec3<f32>) -> vec3<f32> {
         c += vec3<f32>(0.8, 0.85, 1.0) * step(0.982, star) * point * twinkle * look.lamps.z * smoothstep(0.1, 0.4, dir.y);
     }
     let to_moon = dot(dir, look.moon.xyz);
-    let marks = 0.78 + 0.22 * noise(dir.xy * 55.0);
-    c = mix(c, vec3<f32>(0.88, 0.90, 0.94) * marks, smoothstep(0.99925, 0.9995, to_moon) * look.moon.w);
+    if (to_moon > 0.99925) {
+        let marks = 0.78 + 0.22 * noise(dir.xy * 55.0);
+        c = mix(c, vec3<f32>(0.88, 0.90, 0.94) * marks, smoothstep(0.99925, 0.9995, to_moon) * look.moon.w);
+    }
     c += vec3<f32>(0.30, 0.36, 0.50) * pow(max(to_moon, 0.0), 60.0) * 0.35 * look.moon.w * look.sun_colour.w;
     let disc = mix(vec3<f32>(1.0, 0.96, 0.80), vec3<f32>(1.0, 0.72, 0.42), min(look.glow.w * 1.6, 1.0));
     c = mix(c, disc, smoothstep(0.9988, 0.9992, to_sun) * look.disc.w);
@@ -263,7 +265,7 @@ fn vertex(v: Vertex) -> Varying {
     } else if (code == CONE || code == HALO) {
         // The light in the air under a lamp and round its bulb. Both turn to the eye, and are gone by day and when the lamp lies.
         let stands = mesh_normal_local_to_world(v.normal.xyz, v.instance).y > 0.95;
-        if (!stands || look.lamps.x <= 0.0 || (code == CONE && look.beam_dir.w < 0.5)) {
+        if (!stands || look.lamps.x <= 0.0 || look.beam_dir.w < 0.5) {
             world = vec4<f32>(view.world_position.xyz - vec3<f32>(0.0, 500.0, 0.0), 1.0);
         } else if (code == CONE) {
             let right = normalize(vec3<f32>(to_eye.z, 0.0, -to_eye.x) + vec3<f32>(0.0001, 0.0, 0.0));
@@ -392,8 +394,11 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     let seconds = look.ambient_up.w;
     var texel = textureSample(skins, skins_sampler, in.uv, in.layer);
     // From the air the same few metres of grass over and over would look like a quilt.
-    let wide = textureSample(skins, skins_sampler, in.uv * 0.13, in.layer);
-    if (in.layer == GRASS) { texel = mix(texel, wide, smoothstep(30.0, 170.0, distance)); }
+    let across = dpdx(in.uv) * 0.13;
+    let down = dpdy(in.uv) * 0.13;
+    if (in.layer == GRASS) {
+        texel = mix(texel, textureSampleGrad(skins, skins_sampler, in.uv * 0.13, in.layer, across, down), smoothstep(30.0, 170.0, distance));
+    }
 
     if (in.code == SKY) { return finish(sky(eye), threshold); }
     if (in.code == BLOB) {
@@ -498,8 +503,12 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     // ---- wear: walls are dark at the foot and streaked by the rain, wide pavements and streets are uneven
     if (in.layer >= 5u && in.layer <= 7u && abs(n.y) < 0.3) {
         let along = dot(in.world.xz, abs(n.zx));
-        base *= mix(0.72, 1.0, smoothstep(0.0, 1.8, in.world.y + 0.5 * noise(vec2<f32>(along * 0.9, 3.0))));
-        if (rich > 0.5) { base *= 0.90 + 0.17 * noise(vec2<f32>(along * 1.1, in.world.y * 0.10 + 7.0)); }
+        var uneven = 0.5;
+        if (rich > 0.5) {
+            uneven = noise(vec2<f32>(along * 0.9, 3.0));
+            base *= 0.90 + 0.17 * noise(vec2<f32>(along * 1.1, in.world.y * 0.10 + 7.0));
+        }
+        base *= mix(0.72, 1.0, smoothstep(0.0, 1.8, in.world.y + 0.5 * uneven));
     } else if (in.layer >= 1u && in.layer <= 2u && n.y > 0.7 && rich > 0.5) {
         base *= 0.87 + 0.25 * noise(in.world.xz * 0.085);
         if (in.layer == 2u) {
