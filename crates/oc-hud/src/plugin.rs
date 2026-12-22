@@ -184,7 +184,6 @@ impl Orders<'_> {
 }
 
 fn input(
-    time: Res<Time>,
     hands: Hands,
     mut orders: Orders,
     picture: Res<HudPicture>,
@@ -199,7 +198,8 @@ fn input(
     mut hud: ResMut<Hud>,
 ) {
     let hud = &mut *hud;
-    let dt = time.delta_secs().min(0.1);
+    // The game's own time stands still in a pause, and held keys must not.
+    let dt = orders.real.delta_secs().min(0.1);
     if let Some(side) = hud.devices.read(&hands.keys, &hands.buttons, hands.motion.delta, hands.scroll.delta.y, hands.pads.iter()) {
         pad.set_if_neq(OnPad(side == Side::Pad));
     }
@@ -215,8 +215,7 @@ fn input(
         hud.pages.show(Page::Title);
     }
     if orders.photo.on && ready && !orders.title.0 {
-        // The game stands still, and so does its time.
-        let photo = aim_photo(hud, &hands, &settings, orders.real.delta_secs().min(0.1));
+        let photo = aim_photo(hud, &hands, &settings, dt);
         pressed.focus = Focus::Paused;
         if !photo.on {
             hud.pages.after_photo();
