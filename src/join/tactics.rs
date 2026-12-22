@@ -191,13 +191,13 @@ fn torches(
     stage: Res<Stage>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut lamps: ResMut<hideouts::Lamps>,
-    (mut pool, mut shine): (Local<Vec<Entity>>, Local<bool>),
+    (mut pool, mut shone): (Local<Vec<Entity>>, Local<bool>),
     held: Query<&Body, With<police::Torch>>,
     mut shown: Query<(&mut Transform, &mut Visibility), Without<Body>>,
 ) {
     let mut near: Vec<(f32, &Body)> = held.iter().map(|b| (b.at.distance(view.eye), b)).filter(|b| b.0 < SEEN).collect();
     // The hideouts may have made the list anew just now, so it alone does not tell whether torches still hang in the air.
-    let before = std::mem::replace(&mut *shine, !near.is_empty());
+    let before = std::mem::replace(&mut *shone, !near.is_empty());
     if near.is_empty() && !before && !lamps.0.iter().any(|l| l.colour == BEAM) {
         return;
     }
