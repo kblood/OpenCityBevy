@@ -7,9 +7,10 @@ use crate::{
     stage::{Drawn, Stage},
 };
 use bevy::{mesh::MeshTag, prelude::*};
-use oc_contract::{Phase, Town};
+use oc_contract::{Body, Phase, Player, Town};
 use oc_interiors::{Piece, Room, Skin};
 use oc_sky::wants::Indoors;
+use oc_sound::wants as sound;
 
 /// From the street a room is only seen through its open door.
 const NEAR: f32 = 25.0;
@@ -107,10 +108,35 @@ fn show(
     *shown = near;
 }
 
+/// The room nearest to somebody's feet, for the ears: how it sounds and how far it reaches.
+fn around(rooms: &[Room], feet: Vec3) -> Option<sound::Inside> {
+    let place = |r: &Room| sound::Inside {
+        kind: sound::Room::of(&format!("{:?}", r.kind)),
+        low: Vec3::new(r.low.x, r.floor, r.low.y),
+        high: Vec3::new(r.high.x, r.ceiling, r.high.y),
+    };
+    let head = feet + Vec3::Y;
+    let far = |r: &&Room| {
+        let (low, high) = (Vec3::new(r.low.x, r.floor, r.low.y), Vec3::new(r.high.x, r.ceiling, r.high.y));
+        head.distance_squared(head.clamp(low, high))
+    };
+    rooms.iter().min_by(|a, b| far(a).total_cmp(&far(b))).map(place)
+}
+
+/// Tells the sound which room the player may be in. Works without a picture too.
+fn heard(rooms: Res<Rooms>, player: Query<&Body, With<Player>>, mut inside: ResMut<sound::Inside>) {
+    let Ok(body) = player.single() else { return };
+    if let Some(now) = around(&rooms.0, body.at) {
+        inside.set_if_neq(now);
+    }
+}
+
 /// Draws the rooms.
 pub struct RoomsPlugin;
 impl Plugin for RoomsPlugin {
     fn build(&self, app: &mut App) {
+        app.init_resource::<sound::Inside>();
+        app.add_systems(Update, heard.in_set(Phase::React).run_if(resource_exists::<Rooms>));
         app.add_systems(Update, show.in_set(Phase::Show).run_if(resource_exists::<Stage>.and_then(resource_exists::<Game>)));
     }
 }
@@ -119,6 +145,23 @@ impl Plugin for RoomsPlugin {
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn the_ears_know_the_room_they_are_in() {
+        let rooms = Rooms::default().0;
+        let at = |p: Vec3| {
+            let now = around(&rooms, p).unwrap();
+            let head = p + Vec3::Y * 1.6;
+            (now.kind, head.cmpge(now.low).all() && head.cmple(now.high).all())
+        };
+        let bank = rooms.iter().find(|r| r.name == "bank-1").unwrap();
+        assert_eq!(at(Vec3::new(89.97, bank.floor, 148.0)), (sound::Room::Bank, true));
+        assert!(!at(Vec3::new(89.97, bank.floor, 136.0)).1, "out in the street");
+        for room in &rooms {
+            let middle = (room.low + room.high) / 2.0;
+            assert!(at(Vec3::new(middle.x, room.floor, middle.y)).1, "{}", room.name);
+        }
+    }
 
     /// What a room may cost, and that only the nearest are drawn.
     #[test]
