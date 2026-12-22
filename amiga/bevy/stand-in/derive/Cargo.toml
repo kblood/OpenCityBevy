@@ -1,0 +1,8 @@
+[package]
+name = "bevy-stand-in-derive"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lib]
+proc-macro = true

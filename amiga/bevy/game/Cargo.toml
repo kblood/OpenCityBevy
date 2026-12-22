@@ -1,0 +1,37 @@
+# The game itself, its own source unchanged, against the Bevy of this workspace.
+[package]
+name = "opencity-bevy"
+version.workspace = true
+edition.workspace = true
+publish = false
+autobins = false
+
+[lib]
+name = "opencity_bevy"
+path = "../../../src/lib.rs"
+test = false
+doctest = false
+
+[dependencies]
+bevy = { path = "../stand-in", features = ["scene"] }
+serde = { workspace = true, features = ["std"] }
+serde_json = { workspace = true, features = ["std"] }
+sha2 = "0.10"
+png = "0.18"
+oc-air = { path = "../same/oc-air" }
+oc-army = { path = "../same/oc-army" }
+oc-city = { path = "../same/oc-city" }
+oc-combat = { path = "../same/oc-combat" }
+oc-contract = { path = "../same/oc-contract" }
+oc-economy = { path = "../same/oc-economy" }
+oc-figures = { path = "../same/oc-figures" }
+oc-hideouts = { path = "../same/oc-hideouts" }
+oc-hud = { path = "../same/oc-hud" }
+oc-missions = { path = "../same/oc-missions" }
+oc-people = { path = "../same/oc-people" }
+oc-police = { path = "../same/oc-police" }
+oc-sky = { path = "../same/oc-sky" }
+oc-sound = { path = "../same/oc-sound" }
+oc-traffic = { path = "../same/oc-traffic" }
+oc-vehicles = { path = "../same/oc-vehicles" }
+oc-water = { path = "../same/oc-water" }
