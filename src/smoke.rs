@@ -355,7 +355,7 @@ struct Hands {
     turn: f32,
 }
 
-fn logical(key: KeyCode) -> Key {
+pub(crate) fn logical(key: KeyCode) -> Key {
     match key {
         KeyCode::Space => Key::Space,
         KeyCode::Escape => Key::Escape,
@@ -748,7 +748,7 @@ fn hands(
 }
 
 /// Writes a captured picture and returns how many different colours it has.
-fn save(image: &Image, path: &Path) -> Result<usize, String> {
+pub(crate) fn save(image: &Image, path: &Path) -> Result<usize, String> {
     let data = image.data.as_ref().ok_or("the picture is empty")?;
     let size = image.size();
     let file = std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;

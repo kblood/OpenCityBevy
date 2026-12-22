@@ -28,7 +28,16 @@ impl Plugin for JoinPlugin {
                 Update,
                 (
                     (talk::walk_lights, talk::sky_lights, talk::red_lanes).run_if(resource_exists::<Town>),
-                    (talk::crossing_calls, talk::shots, talk::reports, talk::stars, talk::cuffs, talk::spikes, talk::fires),
+                    (
+                        talk::crossing_calls,
+                        talk::shots,
+                        talk::reports,
+                        talk::stars,
+                        talk::cuffs,
+                        talk::spikes,
+                        talk::fires,
+                        talk::race_street,
+                    ),
                     (
                         talk::thunder,
                         talk::wields,

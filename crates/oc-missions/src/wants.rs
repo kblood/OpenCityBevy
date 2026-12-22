@@ -12,10 +12,11 @@ pub struct SetWanted {
     pub at: Vec3,
 }
 
-/// Set this car on fire. **Vehicles answer** (`Vehicle.on_fire`), and it burns as any other wreck does.
+/// Set this car on fire. **Vehicles answer** (`Vehicle.on_fire`). It blows up after `seconds` unless somebody puts it out.
 #[derive(Message, Clone, Copy, Debug, PartialEq)]
 pub struct Ignite {
     pub car: Entity,
+    pub seconds: f32,
 }
 
 /// Water on a car: its fire is out when this has come for about two seconds. **Vehicles answer.** Sent each frame that a hose is on
@@ -26,6 +27,10 @@ pub struct Douse {
     pub seconds: f32,
     pub out: bool,
 }
+
+/// The street of the race that is on, from behind the grid to past the last gate; `None` without a race. **Traffic stays out of it.**
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct RaceStreet(pub Option<(Vec2, Vec2)>);
 
 /// Rings on the ground to draw this frame: where missions start, goals, race gates and stops for a fare. Written by this crate;
 /// **core draws them** (a flat ring or a pillar of light in the retro style). They are not solid.
