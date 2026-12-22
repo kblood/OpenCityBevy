@@ -12,8 +12,8 @@ The main desktop game is [OpenCityUnity](https://github.com/kblood/OpenCityUnity
 | Mouse | right stick | look around |
 | F | Y | get in or out of a car, or pull its driver out; at speed it dives out |
 | E | B | use, talk to people in the street, ride along with a driver who stands still, give up to the police; press it fast to break free of the cuffs |
-| X | right stick click, in a car | look behind while held |
-| Z | | camera close, normal, wide, and in a car over the bonnet; while aiming the other shoulder |
+| X | right stick click; on foot X + down | look behind while held |
+| Z | X + up | camera close, normal, wide, and in a car over the bonnet; while aiming the other shoulder |
 | T | up | phone |
 | M | Back | map |
 | P or Esc | Start | pause, settings, quit |
@@ -26,7 +26,7 @@ On foot:
 | Keys | Gamepad | Action |
 | --- | --- | --- |
 | Shift | LB | run |
-| Space | A | jump; at a wall or fence up to 1.9 m high: climb over it |
+| Space | A | jump; at a wall, a fence or a car up to 1.9 m high: climb over or onto it |
 | C | left stick click | crouch |
 | Q | down | take cover |
 | Right mouse | LT | aim |
@@ -42,6 +42,8 @@ On foot:
 | C and R, with bare hands | | whistle, so that a guard comes to look |
 | C and B | | throw a stone |
 
+E opens the boot of a standing car from behind; what is in it can be taken, and a box from a hideout put in. Held beside a car that lies on its side or roof, it pushes the car upright; people nearby lend a hand.
+
 In a car or on a motorbike (A and D lean it into the turn, Space is the rear brake):
 
 | Keys | Gamepad | Action |
@@ -50,15 +52,19 @@ In a car or on a motorbike (A and D lean it into the turn, Space is the rear bra
 | Space | A | handbrake |
 | H | left stick click | horn |
 | L | down | headlights |
-| Q, C, V | | indicate left, right, hazard lights; an indicator goes out after the turn |
-| . (period), , (comma) | right | next, last radio station |
+| Q, C, V | X + left, right, down | indicate left, right, hazard lights; an indicator goes out after the turn |
+| . (period), , (comma) | right, X + left stick click | next, last radio station |
 | Right mouse, left mouse | LB, RB | aim and fire out of the car |
 | Mouse wheel | left | change weapon |
-| Tab, held | right, held | weapon wheel; only what fits out of the window is taken |
+| Tab, held | left, held | weapon wheel; only what fits out of the window is taken |
 
 In the water: C dives, Space comes up and climbs out at ladders and jetties, Shift swims faster. F boards a boat from a pontoon or out of the water, and gets off again. A boat steers like a car; under sail W and S work the sheet.
 
 Animals live here too. Pigeons, gulls and strays keep away from people who run and from noise; go slowly, or crouch, and E strokes a dog or a cat. Alligators lie on the banks of the lake and warn before they snap. Far out in the bay are dolphins, a manta and a shark, which swims rounds about a swimmer before it bites: leave the water, or hit it. Hurting an animal earns nothing; it lies stunned for a while and runs off.
+
+Look up, too. Sparrows sit on wires and in trees, crows open bins and chase off hawks, ducks and swans keep to the lake, ospreys fish in the bay, bats come at dusk, and each kind has its hours and its places. A birdwatcher at the lake, west of the jetty, has a bird book for the phone: look at a bird until you are sure of it, or take its picture. There are oats for the ducks, and a parrot that has heard too much is missing.
+
+Small and wild ones live by the clock and the weather. In the city: squirrels on trunks and garden walls, raccoons at the bins by night, rats in the alleys, geckos under lamps, frogs after rain, and iguanas, which fall out of the trees when it is cold. In the open country: deer, boar, foxes, rabbits, armadillos, ponies, and in the wetland otters and a black bear. They see and hear you, so crouch and go slowly. A boar or a bear that stands up to you means it: back away. At the end of the south avenue a ranger lends a camera and pays for each new animal in the album. Now and then somebody has lost a watch to a raccoon, or has a snake in the shop.
 
 In an aircraft (F gets in and out; in the air it jumps, and Space opens the parachute):
 
@@ -68,6 +74,8 @@ In an aircraft (F gets in and out; in the air it jumps, and Space opens the para
 | A, D | left stick | lean left, right | bank left, right |
 | Q, E | LB, RB | turn left, right | rudder |
 | Space, Shift | RT, LT | up, down | more, less throttle |
+| Right mouse, left mouse | X, A | aim, fire | aim, fire |
+| R | B | use, skip a talk | use, skip a talk |
 
 The airfield is west of the city, at the end of the road through the fields; an ultralight that anybody may take stands in a field on the way. There is a helicopter for everybody on the pad at the bay, a seaplane at its dock on the quay, and more on the roofs of the hospital and the police station, with stairs from the street. The map shows the airfield, the field, the pad at the bay and the dock.
 
@@ -77,13 +85,33 @@ The phone also has a camera: left mouse takes a picture, the wheel zooms, R turn
 
 Nine shops can be bought at their own counters, where the money they earn is also collected. Four homes are for sale too, each with a bed to save the game in, and a broker on the quay sells boats and aircraft. Thread & Tack sells clothes and the barber does hair, beards and tattoos; what you own hangs in every home of yours and goes with you in the boot of your car. The police look for the clothes that were described, so changing where nobody sees it helps. [docs/ECONOMY.md](docs/ECONOMY.md) has the prices.
 
+Three bus lines, the Hangline (a tram that hangs over Coral Gate Boulevard) and a small ferry on the bay take passengers. Boards at the stops say what comes and when, E gets on or waits, and E again skips to the next stop. The map shows the lines. The phone calls a taxi, which also drives to your own mark on the map.
+
 From two stars on the police have boats out on the bay, and they warn before they shoot.
 
 They know only what somebody saw or told them. Out of sight, other clothes or another car break the description that goes over the radio. In a chase some cars box you in while others wait at the crossings ahead; from three stars one nudges you, after a warning. On foot they search alleys, bins, parked cars and the ways into hideouts, with torches at night, and ask people who saw you. A dog follows where you walked: a car or water breaks the trail, E shakes it off, R gives up. One car comes in plain paint, and at four stars a tactical team uses smoke. Whoever gives up with E, also out of a standing car, keeps their weapons and pays half the bail. At one star a tired officer who is alone may take money (R).
 
+The south avenue goes on out of the city to the Heron Flats, a wetland with channels for airboats, a village on stilts, a boardwalk and a shut-down camp. Three small islands lie in the bay: one with a lighthouse, one with a rich man's house, one with a wreck. Only boats and aircraft get there.
+
 Sawgrass Tower stands downtown. Its lobby is open to everybody. Lifts go to the 30th floor, where nobody is welcome, and there is room for a helicopter on the roof.
 
-The pause menu lists the keys under Controls, where most can be changed.
+There is more to find than the story. Odile Tansy, with her cart on the quay, has hidden forty tin crickets: in yards, on roofs, on the sea floor, and where only a helicopter can land. Listen for the chirp and look for the glint. Fifteen ramps stand around the city and pay for a clean landing, and seven time trials on land, on the water and in the air have medals. The map shows where they start, and Statistics in the pause menu counts it all.
+
+X + a button means: hold X and press the other one.
+
+On the map:
+
+| Keys | Gamepad | Action |
+| --- | --- | --- |
+| WASD or arrows, or drag | left stick | move |
+| Mouse wheel, E and Q | RT, LT | closer, further away |
+| Click, Enter | A | set a mark of your own, with a line along the roads |
+| Delete | X | take the mark away |
+| Comma, period | LB, RB | jump from mark to mark |
+| Tab | Y | the list of marks, where each kind can be hidden |
+
+The pause menu lists all keys and buttons under Settings, Mouse and gamepad, Controls, where most can be changed and clashes are shown. The settings also have text size, subtitles, contrast, colours for colour-blind players, a calmer camera, less flashing, and run, aim and crouch at one press. Help in the pause menu keeps the hints of the first hours for reading again.
+For fun there is a park on the open ground south of the hospital, with six holes of mini golf, a basketball court and an arcade with a small game of our own. Behind the High Street is an air-gun range. You can fish from the mole, the pontoons and the lake's jetty; the fish buyer on the quay pays for the catch and sells a rod with which you can fish from a boat (`R`). All of them are on the map. `E` begins and ends each, the left mouse button or `Space` does the rest, and your best results are kept.
 
 ## Build and run
 

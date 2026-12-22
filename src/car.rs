@@ -12,6 +12,10 @@ use bevy::{
     math::{EulerRot, Quat, Vec2, Vec3},
     prelude::Component,
 };
+use oc_bodywork::{
+    roof::Profile,
+    tip::{Hull, SCRAPES, Tip},
+};
 use serde::Deserialize;
 use std::path::Path;
 
@@ -21,6 +25,9 @@ const GRIP: f32 = 1.28;
 /// Kerbs and doorsteps lower than this pass under the car.
 const CLEARANCE: f32 = 0.32;
 pub const STEP: f32 = 1.0 / 120.0;
+/// How much of a blow from another car, and of a slide that ends at a kerb, goes into tipping the car over.
+const TIPS: f32 = 0.85;
+const TRIPS: f32 = 0.7;
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -81,15 +88,25 @@ pub struct Model {
     /// It has two wheels.
     #[serde(skip)]
     pub bike: Option<BikeParts>,
+    /// The cross-section it rolls over on.
+    #[serde(skip)]
+    pub hull: Hull,
+    /// Where people stand who climb on it.
+    #[serde(skip)]
+    pub roof: Profile,
 }
 
 impl Model {
     pub fn read(path: &Path) -> Result<Model, String> {
         let text = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let model: Model = serde_json::from_slice(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+        let mut model: Model = serde_json::from_slice(&text).map_err(|e| format!("{}: {e}", path.display()))?;
         if model.schema != "opencity-bevy.car.v1" || !model.vertices.len().is_multiple_of(3) {
             return Err(format!("{}: not a car of this version", path.display()));
         }
+        let points = model.vertices.iter().map(|v| Vec3::new(v[0], v[1], v[2]));
+        let wheel = model.wheels.iter().map(|w| w[0].abs()).fold(0.0, f32::max);
+        model.roof = Profile::of(&model.vertices, model.z, model.size[0]);
+        model.hull = Hull::of(points, Vec3::from(model.size), wheel, model.tuning.centre[1]);
         Ok(model)
     }
 
@@ -153,6 +170,8 @@ pub struct Car {
     pub grip: f32,
     /// What wear and damage do to the driving.
     pub worn: Worn,
+    /// How far it is off its wheels.
+    pub tip: Tip,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -164,10 +183,16 @@ pub struct Worn {
     pub pull: f32,
     /// Newtons against the way it rolls.
     pub drag: f32,
+    /// What the workshop fitted: times the braking, the tyres' answer to the steering, and the lean.
+    pub bite: f32,
+    pub stiff: f32,
+    pub lean: f32,
+    /// How much lower its body sits, metres.
+    pub drop: f32,
 }
 impl Default for Worn {
     fn default() -> Worn {
-        Worn { power: 1.0, top: f32::MAX, pull: 0.0, drag: 0.0 }
+        Worn { power: 1.0, top: f32::MAX, pull: 0.0, drag: 0.0, bite: 1.0, stiff: 1.0, lean: 1.0, drop: 0.0 }
     }
 }
 
@@ -202,6 +227,7 @@ impl Car {
             touched: Vec2::ZERO,
             grip: 1.0,
             worn: Worn::default(),
+            tip: Tip::default(),
         }
     }
 
@@ -242,6 +268,7 @@ impl Car {
         }
         self.wheel_height = [at.y; 4];
         (self.pitch, self.roll, self.fall, self.lean, self.impact, self.slip) = (0.0, 0.0, 0.0, Vec2::ZERO, 0.0, 0.0);
+        self.tip = Tip::default();
     }
 
     /// A blow from outside: metres a second on top of what it has, and turning.
@@ -251,18 +278,27 @@ impl Car {
         self.yaw_rate += spin;
     }
 
+    /// The part of a blow, in metres a second, that may tip the car over.
+    pub fn tilt(&mut self, model: &Model, change: Vec2) {
+        self.tip.knock(&model.hull, change.dot(left(self.yaw)).clamp(-11.0, 11.0));
+    }
+
     pub fn speed(&self) -> f32 {
         self.velocity.dot(forward(self.yaw))
     }
 
     /// The body's rotation, terrain and lean together.
     pub fn rotation(&self) -> Quat {
-        Quat::from_euler(EulerRot::YXZ, self.yaw, self.pitch + self.lean.x, self.roll + self.lean.y)
+        Quat::from_euler(EulerRot::YXZ, self.yaw, self.pitch + self.lean.x, self.roll + self.lean.y + self.tip.angle)
     }
 
     pub fn plan(&self, model: &Model) -> Plan {
         let f = forward(self.yaw);
-        (Vec2::new(self.position.x, self.position.z) + f * Car::ahead(model), left(self.yaw), f, model.half())
+        let mut half = model.half();
+        if self.tip.on() {
+            half.x = self.tip.half(&model.hull);
+        }
+        (Vec2::new(self.position.x, self.position.z) + f * Car::ahead(model), left(self.yaw), f, half)
     }
 
     fn inertia(&self, model: &Model) -> f32 {
@@ -271,11 +307,28 @@ impl Car {
 
     /// A car nobody drives, standing still on level ground, needs no work.
     pub fn resting(&self) -> bool {
-        self.velocity.length_squared() < 1e-4 && self.yaw_rate.abs() < 1e-3 && self.fall == 0.0 && self.lean.length_squared() < 1e-6
+        self.velocity.length_squared() < 1e-4
+            && self.yaw_rate.abs() < 1e-3
+            && self.fall == 0.0
+            && self.lean.length_squared() < 1e-6
+            && !self.tip.moves()
+    }
+
+    /// On its side or roof it only scrapes along until it stops.
+    fn scrape(&mut self, dt: f32) {
+        self.velocity = self.velocity.move_towards(Vec2::ZERO, SCRAPES * G * dt);
+        self.yaw_rate -= self.yaw_rate.clamp(-2.0 * dt, 2.0 * dt);
+        self.yaw += self.yaw_rate * dt;
+        self.position.x += self.velocity.x * dt;
+        self.position.z += self.velocity.y * dt;
+        (self.lean, self.slip, self.rpm, self.braking) = (Vec2::ZERO, 0.0, 0.0, false);
     }
 
     /// One fixed step of driving, before collisions.
     pub fn drive(&mut self, model: &Model, pedals: Pedals, dt: f32) {
+        if self.tip.over() {
+            return self.scrape(dt);
+        }
         let t = &model.tuning;
         let (f, l) = (forward(self.yaw), left(self.yaw));
         let (vx, vy) = (self.velocity.dot(f), self.velocity.dot(l));
@@ -323,19 +376,21 @@ impl Car {
                 * self.worn.power;
         }
 
-        // Loads on the axles, with the last step's acceleration already in `lean.x`.
+        // Loads on the axles, with the last step's acceleration already in `lean.x`; stiff springs show less of it, no more.
         let (a, b) = (t.wheelbase / 2.0 - t.centre[2], t.wheelbase / 2.0 + t.centre[2]);
         let weight = t.mass * G;
-        let shift = (-self.lean.x * 9.0).clamp(-0.6, 0.6) * t.mass * G * t.centre[1] / t.wheelbase;
+        let shift = (-self.lean.x / self.worn.lean * 9.0).clamp(-0.6, 0.6) * t.mass * G * t.centre[1] / t.wheelbase;
         let mu = t.grip * GRIP * self.grip;
         let (front_limit, rear_limit) =
             (mu * (weight * b / t.wheelbase - shift).max(0.0), mu * (weight * a / t.wheelbase + shift).max(0.0));
 
         // Forces along the car.
         let roll_sign = vx.clamp(-1.0, 1.0);
-        let brakes = 4.0 * t.brake * GRIP * self.grip * brake;
-        let mut front_x = (engine * (1.0 - t.rear_drive) - brakes * 0.62 * roll_sign).clamp(-front_limit, front_limit);
-        let mut rear_x = (engine * t.rear_drive - brakes * 0.38 * roll_sign).clamp(-rear_limit, rear_limit);
+        let bite = if brake > 0.0 { self.worn.bite } else { 1.0 };
+        let brakes = 4.0 * t.brake * GRIP * self.grip * brake * bite;
+        let (front_most, rear_most) = (front_limit * bite, rear_limit * bite);
+        let mut front_x = (engine * (1.0 - t.rear_drive) - brakes * 0.62 * roll_sign).clamp(-front_most, front_most);
+        let mut rear_x = (engine * t.rear_drive - brakes * 0.38 * roll_sign).clamp(-rear_most, rear_most);
         let mut rear_side = 1.0;
         if pedals.handbrake {
             rear_x = -(2.0 * t.handbrake).min(rear_limit * 0.75) * roll_sign;
@@ -346,7 +401,7 @@ impl Car {
         let speed = vx.abs().max(2.0);
         let side = |slip: f32, limit: f32, along: f32| {
             let room = (limit * limit - along * along).max(limit * limit * 0.09).sqrt();
-            let stiff = 2.0 * t.cornering * 1.35;
+            let stiff = 2.0 * t.cornering * 1.35 * self.worn.stiff;
             -room * (stiff * slip / room).tanh()
         };
         let front_slip = ((vy + a * self.yaw_rate) / speed).atan() - self.steer * vx.signum();
@@ -384,7 +439,7 @@ impl Car {
         }
 
         // Lean for show: nose down under braking, out of the turn.
-        let want = Vec2::new((-ax * 0.0052).clamp(-0.05, 0.05), (self.yaw_rate * vx * 0.0058).clamp(-0.07, 0.07));
+        let want = Vec2::new((-ax * 0.0052).clamp(-0.05, 0.05), (self.yaw_rate * vx * 0.0058).clamp(-0.07, 0.07)) * self.worn.lean;
         self.lean += (want - self.lean) * (1.0 - (-8.0 * dt).exp());
         if self.resting_lean(want) {
             self.lean = Vec2::ZERO;
@@ -411,9 +466,24 @@ impl Car {
     pub fn settle(&mut self, model: &Model, world: &World, dt: f32) {
         let (f, l) = (forward(self.yaw), left(self.yaw));
         let mut heights = [0.0f32; 4];
-        for (height, wheel) in heights.iter_mut().zip(&model.wheels) {
+        for ((height, wheel), was) in heights.iter_mut().zip(&model.wheels).zip(self.wheel_height) {
             let p = Vec2::new(self.position.x, self.position.z) + f * wheel[2] + l * wheel[0];
-            *height = world.ground(p, self.position.y + CLEARANCE + 0.25, 0.0);
+            // On a steep ramp the front wheels are already higher than the car.
+            *height = world.ground(p, self.position.y.max(was) + CLEARANCE + 0.25, 0.0);
+        }
+        let slides = self.velocity.dot(l);
+        if !self.tip.on() && slides.abs() > 6.0 {
+            // Sideways into a kerb: the wheels stop there and the rest goes on.
+            // The model files have the right wheels first.
+            let lead = if slides > 0.0 { [1, 3] } else { [0, 2] };
+            if lead.iter().any(|i| heights[*i] - self.wheel_height[*i] > 0.09) {
+                self.tilt(model, -l * slides * TRIPS);
+            }
+        }
+        if self.tip.moves() {
+            let moved = self.tip.step(&model.hull, slides, dt);
+            self.position.x += l.x * moved;
+            self.position.z += l.y * moved;
         }
         for (shown, height) in self.wheel_height.iter_mut().zip(heights) {
             // A wheel climbs a kerb within a few centimetres of travel, not at once.
@@ -490,6 +560,8 @@ impl Car {
         self.yaw_rate = self.yaw_rate.clamp(-3.5, 3.5);
         if let Some((car, m)) = other {
             car.push(m, other_arm, -impulse);
+            self.tilt(model, impulse / model.tuning.mass * TIPS);
+            car.tilt(m, -impulse / m.tuning.mass * TIPS);
             car.yaw_rate = car.yaw_rate.clamp(-3.5, 3.5);
             car.impact = car.impact.max(-into);
         }
@@ -590,6 +662,20 @@ mod tests {
     }
 
     #[test]
+    fn stiff_springs_cost_no_grip() {
+        let (m, world) = (model("skarv_gt"), World::default());
+        let way = |lean| {
+            let mut car = Car::new(Vec3::ZERO, 0.0);
+            car.worn.lean = lean;
+            run(&mut car, &m, &world, Pedals { drive: 1.0, ..Default::default() }, 3.0);
+            (car.position.z, car.lean.x.abs())
+        };
+        let (soft, stiff) = (way(1.0), way(0.45));
+        assert!((soft.0 - stiff.0).abs() < 0.05, "{soft:?} {stiff:?}");
+        assert!(stiff.1 < soft.1 * 0.6, "{soft:?} {stiff:?}");
+    }
+
+    #[test]
     fn right_is_right_and_the_turn_is_stable() {
         for id in IDS {
             let (m, world) = (model(id), World::default());
@@ -649,6 +735,41 @@ mod tests {
         let mut car = Car::new(Vec3::ZERO, 0.0);
         run(&mut car, &m, &world, Pedals { drive: 0.6, ..Default::default() }, 4.0);
         assert!(car.position.z > 16.0 && (car.position.y - 0.16).abs() < 0.02, "{}", car.position);
+    }
+
+    #[test]
+    fn a_hard_hit_in_the_side_lays_a_car_over_and_it_can_be_pushed_up_again() {
+        for id in IDS {
+            let (m, truck, world) = (model(id), model("tolvan_box"), World::default());
+            let hit = |speed: f32| {
+                // From the car's right, so it goes over on its left side.
+                let (mut a, mut b) = (Car::new(Vec3::new(-7.0, 0.0, 0.0), std::f32::consts::FRAC_PI_2), Car::new(Vec3::ZERO, 0.0));
+                a.velocity = Vec2::new(speed, 0.0);
+                let mut most = 0.0f32;
+                for _ in 0..1800 {
+                    for (car, m) in [(&mut a, &truck), (&mut b, &m)] {
+                        car.drive(m, Pedals { handbrake: true, ..Default::default() }, STEP);
+                        car.settle(m, &world, STEP);
+                    }
+                    Car::collide_cars((&mut a, &truck), (&mut b, &m));
+                    most = most.max(b.tip.angle.abs());
+                }
+                (b, most)
+            };
+            let (car, most) = hit(4.0);
+            assert!(!car.tip.on() && most < 0.4, "{id}: a bump, {most}");
+            let (mut car, most) = hit(15.0);
+            assert!(most > 1.2 && car.resting() && car.position.x > 1.0, "{id}: {most} {car:?}");
+            let at = car.position;
+            let mut seconds = 0.0;
+            while car.tip.on() && seconds < 25.0 {
+                car.tip.heave = (0.18, 0.1);
+                car.drive(&m, Pedals { drive: 1.0, ..Default::default() }, STEP);
+                car.settle(&m, &world, STEP);
+                seconds += STEP;
+            }
+            assert!(!car.tip.on() && car.position.distance(at) < 8.0, "{id}: {seconds} s {car:?}");
+        }
     }
 
     #[test]

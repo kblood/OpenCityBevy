@@ -9,7 +9,7 @@ use crate::{
     wants::{Burns, Flies, GasCloud, SmokeCloud},
 };
 use oc_contract::{Action, Owner};
-use std::f32::consts::TAU;
+use std::{collections::VecDeque, f32::consts::TAU};
 
 /// From the press to letting go.
 const WIND: f64 = 0.22;
@@ -21,6 +21,8 @@ const MOST: usize = 14;
 const SHINES: (f64, f64) = (26.0, 9.0);
 /// Nothing lies about longer than this.
 const FORGOTTEN: f64 = 40.0;
+/// The burning ball lights the ground no farther below than this: about a head, or the roof of a car.
+const LICKS: f32 = 2.0;
 /// The harbour is this high; below it all goes out.
 const WATER: f32 = -2.0;
 /// Farther from the eye than this, effects are not even asked for.
@@ -81,10 +83,10 @@ pub struct Cloud {
 }
 
 impl Missile {
-    /// Where the player should not be, if this is meant for them.
     pub fn is_gas(&self) -> bool {
         self.thing == Thing::Gas
     }
+    /// Where the player should not be, if this is meant for them.
     pub fn threat(&self) -> Option<Vec3> {
         let mark = self.mark?;
         Some(if self.flight.rests { self.flight.at } else { mark })
@@ -145,7 +147,7 @@ pub fn grab(
 }
 
 fn hand_free(f: &Combatant, act: &Act, now: f64) -> bool {
-    !f.down(now) && !f.staggered(now) && !matches!(act, Act::GetIn | Act::GetOut | Act::Cuffed | Act::Limp)
+    !f.down(now) && !f.staggered(now) && !matches!(act, Act::GetIn | Act::GetOut | Act::Cuffed | Act::HandsUp | Act::Limp)
 }
 
 /// Says that it can be done. After the rules have cleared the prompt, and over all others: there is no time to lose.
@@ -230,8 +232,12 @@ pub fn player(
     let ahead = view.forward.normalize_or(forward(p.body.yaw));
     let level = flat(ahead).normalize_or(Vec2::Y);
     let aiming = keys.is(Action::Aim);
+    if f.winds != Some(thrown.thing) {
+        // Something else is in the hand by now: that wants a press of its own.
+        f.wind = None;
+    }
     if keys.now(Action::Fire) && f.wind.is_none() && now >= f.arms.ready_at && f.fighter.swing().is_none() {
-        f.wind = Some(now + WIND);
+        (f.wind, f.winds) = (Some(now + WIND), Some(thrown.thing));
         f.cover = None;
         out.sound("whoosh", p.body.at, 0.5);
     }
@@ -270,6 +276,12 @@ pub fn hand(solids: &oc_city::collide::World, feet: Vec3, level: Vec2, radius: f
     chest + reach / far * (solids.sweep(chest, reach / far, far, radius) - 0.02).max(0.0)
 }
 
+/// Nothing that stands there is between two places.
+pub fn open(solids: &oc_city::collide::World, from: Vec3, to: Vec3) -> bool {
+    let (way, far) = (to - from, from.distance(to));
+    far < 0.01 || solids.sweep(from, way / far, far, 0.0) >= far - 0.01
+}
+
 /// The floor near a fire, where another flame may stand.
 fn floor(solids: &oc_city::collide::World, from: Vec3, to: Vec2) -> Option<Vec3> {
     let y = solids.ground(to, from.y + 0.5, 0.0);
@@ -282,15 +294,19 @@ fn floor(solids: &oc_city::collide::World, from: Vec3, to: Vec2) -> Option<Vec3>
 
 /// Lets go what leaves the hands and the barrels in this frame. On its own, as [`Out`] writes the messages that are read here.
 pub fn launch(mut commands: Commands, clock: Res<Clock>, mut launches: MessageReader<Launch>, flying: Query<(Entity, &Missile)>) {
+    if launches.is_empty() {
+        return;
+    }
     let now = clock.seconds;
-    let mut there = flying.iter().count();
+    // The oldest first. Several may leave in one frame, and each takes the place of another one.
+    let mut there: Vec<(f64, Entity)> = flying.iter().map(|(e, m)| (m.born, e)).collect();
+    there.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut there = VecDeque::from(there);
     for l in launches.read() {
-        if there >= MOST {
-            if let Some((old, ..)) = flying.iter().min_by(|a, b| a.1.born.total_cmp(&b.1.born)) {
-                commands.entity(old).try_despawn();
-            }
-        } else {
-            there += 1;
+        if there.len() >= MOST
+            && let Some((_, old)) = there.pop_front()
+        {
+            commands.entity(old).try_despawn();
         }
         let missile = Missile {
             thing: l.thing,
@@ -307,8 +323,25 @@ pub fn launch(mut commands: Commands, clock: Res<Clock>, mut launches: MessageRe
             told_at: now,
             turn: 0.0,
         };
-        commands.spawn((missile, Flies(l.thing), Transform::from_translation(l.at), Owner("combat")));
+        let new = commands.spawn((missile, Flies(l.thing), Transform::from_translation(l.at), Owner("combat"))).id();
+        there.push_back((now, new));
     }
+}
+
+/// Another game was loaded: what flew, smoked and burned belongs to the old one.
+pub fn forget(
+    mut commands: Commands,
+    mut restored: MessageReader<Restored>,
+    old: Query<Entity, Or<(With<Missile>, With<Cloud>)>>,
+    mut burning: ResMut<Burning>,
+    mut foes: ResMut<foes::Foes>,
+) {
+    if restored.read().count() == 0 {
+        return;
+    }
+    foes.start_anew();
+    old.iter().for_each(|e| commands.entity(e).try_despawn());
+    burning.fires.clear();
 }
 
 /// Moves everything that flies, and does what it is for.
@@ -318,7 +351,6 @@ pub fn fly(
     town: Res<Town>,
     view: Res<View>,
     weather: Option<Res<Weather>>,
-    mut restored: MessageReader<Restored>,
     mut flying: Query<(Entity, &mut Missile, &mut Transform, &mut Flies)>,
     folk: Folk,
     cars: Cars,
@@ -328,11 +360,6 @@ pub fn fly(
     mut out: Out,
 ) {
     let (now, dt) = (clock.seconds, clock.dt);
-    if restored.read().count() > 0 {
-        flying.iter().for_each(|(e, ..)| commands.entity(e).try_despawn());
-        burning.fires.clear();
-        return;
-    }
     if flying.is_empty() || dt <= 0.0 {
         return;
     }
@@ -349,7 +376,8 @@ pub fn fly(
             let level = flat(ahead).normalize_or(Vec2::Y);
             m.flight = match holder {
                 Some(p) if now >= until => {
-                    m.carried = None;
+                    // Out of the hand anew: the next shot past it is not to set it off right here.
+                    (m.carried, m.born) = (None, now);
                     let along = p.body.velocity.with_y(0.0) * 0.6;
                     Flight::new(hand(&town.solids, p.body.at, level, ways.radius), rules::toss(ahead, ways.speed) + along)
                 }
@@ -457,7 +485,8 @@ pub fn fly(
                 // It goes on burning where it fell.
                 Thing::Ball => {
                     let foot = ground(at);
-                    if foot.y > WATER + 0.1 {
+                    // High on a wall it only falls down: the street below does not burn for that.
+                    if foot.y > WATER + 0.1 && at.y - foot.y < LICKS {
                         let dice = &mut luck.0;
                         burning.fires.light(foot, Some(m.by), 0, now, rain, &mut || dice.unit());
                     }
@@ -497,7 +526,7 @@ pub fn fly(
             }
         }
         if m.mark.is_some() && m.thing.comes_back() && due(0.45) {
-            out.sound(if m.thing == Thing::Gas { "smoke" } else { "tick" }, at, 0.5);
+            out.sound(if m.thing == Thing::Gas { "smoke" } else { "fuse" }, at, 0.5);
         }
         // Those who cannot see it hear the others.
         if m.thing.feared() > 0.0 && now - m.told_at > 0.7 {
@@ -566,15 +595,17 @@ pub fn burn(
         return;
     }
     b.hurt_at = now;
+    // A flame licks round a low thing, but not through a wall.
+    let licks = |flame: Vec3, at: Vec3| open(&town.solids, flame + Vec3::Y * 0.9, at + Vec3::Y * 0.9);
     for p in folk.iter().filter(|p| p.dead.is_none() && p.seated.is_none()) {
-        if let Some(f) = b.fires.under(p.body.at, 0.0) {
+        if let Some(f) = b.fires.under(p.body.at, 0.0).find(|f| licks(f.at, p.body.at)) {
             let amount = if p.player { fire::HURTS_PLAYER } else { fire::HURTS };
             out.hurt.write(Hurt { who: p.id, by: f.by, amount, how: Harm::Fire, at: p.body.at + Vec3::Y * 0.6, push: Vec3::ZERO });
         }
     }
     for (car, body, _) in &cars {
         if body.velocity.length_squared() < 9.0
-            && let Some(f) = b.fires.under(body.at, body.half.x)
+            && let Some(f) = b.fires.under(body.at, body.half.x).find(|f| licks(f.at, body.at))
         {
             out.car.write(ShotCar { car, by: f.by, amount: fire::HURTS_CAR, at: f.at + Vec3::Y * 0.3, way: Vec3::Y });
         }

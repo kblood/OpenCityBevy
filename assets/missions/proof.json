@@ -27,10 +27,10 @@
       "lines": [
         "Tove: Tove Brannock. That was my bakery. The black thing. It was yellow.",
         "Remy: I heard about the fire.",
-        "Tove: Everybody heard. One old policeman held a hose. The rest took pictures.",
+        "Tove: Everybody heard. One man in a beige jacket held a hose. The rest took pictures.",
         "Tove: They're clearing it out for the Courtesy. My jar's in that van. My mother's dough.",
         "Remy: How old is it?",
-        "Tove: Older than me. It rises better, too. If it gets warm, it goes. Two minutes, at most."
+        "Tove: Nearly my age. It rises better, too. If it gets warm, it goes. Two minutes, at most."
       ] },
     { "goal": "enter", "car": "van", "watchers": ["mover"], "text": "Take the clearing van while the mover looks away." },
     { "goal": "deliver", "car": "van", "to": [-222.0, 215.6], "radius": 8.0, "limit": 100.0, "shape": ["van", 0.6],

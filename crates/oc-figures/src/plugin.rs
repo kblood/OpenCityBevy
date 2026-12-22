@@ -8,7 +8,8 @@ use crate::{
     props::{Prop, prop},
     sculpt::Batch,
     wants::{
-        Afloat, Airborne, CarAim, Carries, Colours, Dragged, FieldDress, FigureMesh, Lies, Loose, Muzzle, Rides, Stance, Wears, Wields,
+        Afloat, Airborne, CarAim, Carries, Colours, Dragged, FieldDress, FigureMesh, Holds, Lies, Loose, Muzzle, Posed, Rides, Stance,
+        Wears, Wields,
     },
 };
 use bevy::{
@@ -203,7 +204,7 @@ type PersonRow = (
     &'static Act,
     &'static mut Drawn,
     Option<&'static Seated>,
-    (Option<&'static Rides>, Option<&'static CarAim>, Option<&'static Afloat>),
+    (Option<&'static Rides>, Option<&'static CarAim>, Option<&'static Afloat>, Option<&'static Posed>),
     Option<&'static Wields>,
     Option<&'static Stance>,
     Option<&'static mut Lies>,
@@ -221,7 +222,9 @@ struct Scene<'w, 's> {
     held: Option<Res<'w, Held>>,
     pressed: Option<Res<'w, Pressed>>,
     boxes: Query<'w, 's, (Entity, &'static Carries)>,
+    things: Query<'w, 's, (Entity, &'static Holds)>,
     dragged: Query<'w, 's, (Entity, &'static Dragged)>,
+    divers: Query<'w, 's, (), With<crate::wants::Diver>>,
 }
 
 /// What [`show`] keeps from frame to frame.
@@ -244,7 +247,7 @@ fn show(
     drawn_on: Query<(&FigureMesh, &Mesh3d)>,
     mut kept: Local<Kept>,
 ) {
-    let Scene { town, clock, view, held, pressed, boxes, dragged } = scene;
+    let Scene { town, clock, view, held, pressed, boxes, things: held_on, dragged, divers } = scene;
     let Kept { frame, things, room } = &mut *kept;
     *frame = frame.wrapping_add(1);
     let mut batches = room.map(Batch::with_room);
@@ -265,10 +268,13 @@ fn show(
         }
     }
     loads.extend(boxes.iter().map(|(e, c)| (e, Load::Box(*c))));
+    loads.extend(held_on.iter().map(|(e, h)| (e, Load::Thing(*h))));
     let mut bumpers: Option<Vec<Bumper>> = None;
     let mut near_cars: Vec<Bumper> = Vec::new();
 
-    for (entity, body, act, mut drawn, seated, (rides, aim, afloat), wields, stance, lies, muzzle, player, placed, pastime) in &mut people {
+    for (entity, body, act, mut drawn, seated, (rides, aim, afloat, posed), wields, stance, lies, muzzle, player, placed, pastime) in
+        &mut people
+    {
         let Drawn { figure, owed, seed, target, .. } = &mut *drawn;
         let limp = *act == Act::Limp && seated.is_none();
         let at = figure.limp.as_ref().map_or(body.at, |l| l.middle());
@@ -293,12 +299,18 @@ fn show(
             let car = seated.and_then(|s| cars.get(s.car).ok().map(|c| (s, c)));
             // Core places the transform where the body is by now, a part of a step after `Body`; there the cars are drawn too.
             let (stands, turn) = placed.map_or((body.at, Quat::from_rotation_y(body.yaw)), |t| (t.translation, t.rotation));
+            let posed = posed.filter(|_| seated.is_none() && afloat.is_none() && matches!(*act, Act::Move | Act::Sit | Act::Talk));
             let seat = match (rides, car) {
                 (Some(r), _) if seated.is_some() => {
                     Some(Seat { perch: r.pose, hips: r.seat, turn: r.turn, hands: Some(r.hands), feet: r.feet, lean: r.torso_lean })
                 }
                 // Core puts `Body.at` of a seated person at the hips.
                 (_, Some((s, (_, pedals)))) => Some(Seat::car(stands, turn, (s.seat == 0).then(|| pedals.map_or(0.0, |p| p.steer)))),
+                _ if let Some(p) = posed => {
+                    let to = |v: Vec3| stands + turn * v;
+                    let (hands, feet) = (p.hands.map(|h| h.map(to)), p.feet.map(to));
+                    Some(Seat { perch: p.perch, hips: to(p.hips), turn: turn * p.turn, hands, feet, lean: p.lean })
+                }
                 _ if *act == Act::Sit => Some(Seat::bench(stands, body.yaw, figure.frame.size)),
                 _ => None,
             };
@@ -320,7 +332,7 @@ fn show(
                 at: stands,
                 yaw: body.yaw,
                 velocity: body.velocity,
-                doing: doing(*act, pastime.filter(|_| seated.is_none()).copied()),
+                doing: doing(if posed.is_some() { Act::Sit } else { *act }, pastime.filter(|_| seated.is_none()).copied()),
                 wields: wields.map_or(own, |w| w.0),
                 crouch: stance.map_or(player && pressed.as_ref().is_some_and(|p| p.is(Action::Crouch)), |s| s.crouch),
                 lean: stance.map_or(0.0, |s| s.lean),
@@ -335,6 +347,8 @@ fn show(
                 cars: &near_cars,
             };
             figure.update(&now);
+            // No seat of a car has room for a tank.
+            figure.dives(divers.contains(entity) && (seated.is_none() || rides.is_some()));
 
             let lying = figure.limp.as_ref().map(|l| Lies { at: l.middle(), asleep: l.asleep });
             match (lies, lying) {

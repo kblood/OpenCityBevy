@@ -1,0 +1,51 @@
+# Police cars on their side, with nobody wanted and with stars, and the fall off a car's roof. The rest of it is in car-body.txt.
+#   node scripts/smoke.mjs --play scripts/play/car-body-police.txt --out test-results/car-body-police
+title off
+tap backspace
+guard
+weather clear
+hour 13
+place 88.97 93 0
+wait 3
+
+# ---- a police car on its side, and nobody wanted: its crew stays with it, sets it upright and drives on
+near police_saloon 14
+wait 0.3
+tip 9 police_saloon
+wait 8
+gaze police_saloon 0.7
+state
+shot 25-police-car-over
+wait 25
+gaze police_saloon 0.7
+state
+shot 26-police-car-up-again
+
+# ---- the same with stars: the crew comes on foot, nobody pushes, another car comes
+near police_saloon 14
+wait 0.3
+tip 9 police_saloon
+wait 5
+stars 2
+wait 5
+gaze police_saloon 0.7
+state
+shot 27-police-on-foot
+stars 0
+wait 3
+
+# ---- off the roof of a car that is hit: it hurts a little, and no floor stays in the air
+place 88.97 93 0
+wait 3
+beside front
+wait 0.5
+hold w 0.4
+tap space
+wait 0.9
+hold w 0.9
+tip 9
+wait 3
+state
+shot 28-off-the-roof
+hold w 2
+state

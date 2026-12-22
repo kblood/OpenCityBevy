@@ -1,0 +1,243 @@
+# The workshop as the player meets it: a car from the dealer's catalogue, tuned at Slant with every kind of part, driven, kept in a
+# garage, worked on again on its drive; then a scooter.
+# The other new vehicles are driven in new-cars.txt.
+#   node scripts/smoke.mjs --play scripts/play/workshop.txt --out test-results/workshop
+title off
+tap backspace
+guard
+weather clear
+hour 12
+
+# ---- a car from the catalogue
+place 212 268.5 -90
+wait 1.5
+walk 202.3 268.5
+cash 9000
+tap e
+wait 0.3
+shot 01-catalogue
+choose order brannock
+reads 2 for $840?
+tap enter
+reads 3 stands in the yard
+tap backspace
+wait 1
+turn 90 0.1
+shot 02-in-the-yard
+steal brannock_muscle
+
+# ---- Slant Motor Works
+park 220.72 122.6 90
+wait 1.5
+reads 5 Tuning
+choose tuning
+reads 3 Engine
+wait 1.5
+shot 03-the-page
+
+choose engine
+choose full build
+reads 2 for $480?
+tap enter
+reads 3 Fitted
+tap backspace
+choose brakes
+choose race brakes
+tap enter
+reads 3 Fitted
+tap backspace
+choose tyres
+choose slicks
+tap enter
+reads 3 Fitted
+tap backspace
+choose suspension
+choose race
+wait 1
+shot 04-low
+tap enter
+reads 3 Fitted
+tap backspace
+choose paint
+choose lagoon
+tap enter
+wait 1
+shot 05-lagoon
+tap backspace
+choose second colour
+choose chalk
+tap enter
+wait 1
+shot 06-chalk-top
+tap backspace
+choose pattern
+choose stripes
+wait 1
+shot 07-stripes
+tap enter
+tap backspace
+choose wheels
+tap down
+wait 0.8
+shot 08-wheels-1
+tap down
+wait 0.5
+shot 08-wheels-2
+tap down
+wait 0.5
+shot 08-wheels-3
+tap down
+wait 0.5
+shot 08-wheels-4
+tap down
+wait 0.5
+shot 08-wheels-5
+tap down
+wait 0.5
+shot 08-wheels-6
+choose gold mesh
+tap enter
+reads 3 Fitted
+tap backspace
+choose spoiler
+choose big wing
+wait 1
+shot 09-big-wing
+tap enter
+reads 3 Fitted
+tap backspace
+choose windows
+choose limousine
+wait 1
+shot 10-dark-glass
+tap enter
+tap backspace
+choose number plates
+tap left
+wait 1.5
+shot 11-plate
+choose make
+tap enter
+reads 3 Fitted
+tap backspace
+choose tyre smoke
+choose violet
+wait 1.5
+shot 12-violet-smoke
+tap enter
+tap backspace
+choose horn
+choose freighter
+wait 1
+tap enter
+reads 3 Fitted
+tap backspace
+# Once round the car.
+tap left 3
+wait 1.5
+shot 13-from-the-side
+tap left 3
+wait 1.5
+shot 14-from-the-front
+choose drive on
+wait 0.5
+state
+shot 15-driving-off
+
+# ---- it drives, and smokes in its colour
+park 150.6 160 0
+wait 1
+hold w 5
+state
+shot 16-at-speed
+hold s 2
+hold space+w+a 1.5
+shot 17-sliding
+state
+
+# ---- kept in a garage, with all that is on it, and worked on again on the drive
+park 279 252 180
+wait 2
+creep 279 244
+wait 1
+creep 279 239.6
+reads 5 Stored
+reads 5 drive of your garage
+wait 4
+turn 180 0.1
+shot 18-in-its-garage
+walk 279 243.6
+board brannock_muscle 20
+wait 1
+reads 5 Roll out onto the drive
+creep 279 247
+state
+reads 8 E  WORKSHOP
+tap e
+reads 3 Engine
+wait 1.5
+shot 19-on-the-drive
+choose windows
+choose clear
+reads 3 Fitted
+tap backspace
+hour 22
+wait 1
+shot 20-at-night
+choose drive on
+out
+wait 1
+
+# ---- the boot of the tuned car by night and by day, then on its side: colours, wing, wheels and height stay
+beside back
+wait 0.6
+tap e
+wait 0.8
+shot 20b-boot-at-night
+hour 12
+wait 0.4
+shot 20c-boot-by-day
+state
+tap e
+wait 1
+shot 20d-shut-again
+beside left
+wait 0.5
+tip 9
+wait 4
+shot 20e-on-its-side
+hold e 16
+wait 1
+shot 20f-upright
+state
+
+# ---- a scooter: less fits on it
+hour 12
+place 212 268.5 -90
+wait 1.5
+walk 202.3 268.5
+tap e
+wait 0.3
+choose order wisp
+tap enter
+reads 3 stands in the yard
+tap backspace
+wait 1
+board wisp_scooter 20
+park 220.72 122.6 90
+wait 1.5
+choose tuning
+reads 3 Engine
+choose second colour
+choose marigold
+tap enter
+reads 3 Fitted
+tap backspace
+choose number plates
+choose make
+tap enter
+wait 1.5
+shot 21-scooter
+tap backspace
+choose drive on
+state

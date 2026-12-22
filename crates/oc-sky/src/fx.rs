@@ -6,7 +6,7 @@ use crate::{
     art::{Atlas, Sprite},
     look::smooth,
     mesh::{Paint, Shape, code, rgb},
-    wants::SPOTS,
+    wants::{Beam, SPOTS},
 };
 use glam::{Vec2, Vec3, Vec4};
 
@@ -191,6 +191,25 @@ impl Pool {
         of[((self.roll.unit() * N as f32) as usize).min(N - 1)]
     }
 
+    /// A firework shell: a ball of sparks that hangs and sinks. A small one is the spark that climbs.
+    pub fn firework(&mut self, at: Vec3, colour: u32, size: f32) {
+        if size < 0.3 {
+            let half = self.roll.between(0.16, 0.3);
+            self.add(Bit { life: 0.35, size: (half, half * 0.3), fall: 4.0, ..shine(at, Sprite::Block, 0xffe0a0) });
+            return;
+        }
+        let size = size.min(2.0);
+        self.add(Bit { life: 0.18, size: (2.0 * size, 6.0 * size), solid: 0.7, ..shine(at, Sprite::Halo, 0xfff4dc) });
+        for i in 0..64 {
+            // The last ones are white and stay in the middle.
+            let (speed, hex) = if i < 52 { (self.roll.between(17.0, 21.0), colour) } else { (self.roll.between(4.0, 9.0), 0xffffff) };
+            let way = self.any().normalize_or(Vec3::Y);
+            let (life, half) = (self.roll.between(1.3, 2.3), self.roll.between(0.26, 0.42) * size);
+            let v = way * speed * size;
+            self.add(Bit { velocity: v, life, size: (half, half * 0.4), fall: 3.2, drag: 1.3, ..shine(at, Sprite::Block, hex) });
+        }
+    }
+
     /// Something happens at `at`. `way` is where it goes or, off a surface, its normal; for a tracer it reaches to the end. `size` is 1
     /// for the usual.
     pub fn burst(&mut self, kind: Burst, at: Vec3, way: Vec3, size: f32) {
@@ -294,6 +313,11 @@ impl Pool {
         }
     }
 
+    /// One puff of tyre smoke in a colour of its own.
+    pub fn coloured(&mut self, at: Vec3, way: Vec3, hex: u32) {
+        let v = drift(way) * self.roll.between(0.7, 1.1);
+        self.puff(at, v, hex, (0.16, 0.95), 2.2, 0.72);
+    }
     fn puff(&mut self, at: Vec3, velocity: Vec3, hex: u32, size: (f32, f32), life: f32, solid: f32) {
         let sprite = self.one(PUFFS);
         let life = life * self.roll.between(0.85, 1.2);
@@ -541,11 +565,46 @@ fn line(out: &mut Shape, eye: Vec3, a: Vec3, b: Vec3, half: f32, uv: [f32; 4], p
     }
 }
 
+/// A beam is drawn in so many pieces.
+const BEAM: usize = 8;
+
 /// A soft shine at a lamp, drawn a little towards the eye so that the lamp does not cover it.
 pub fn halo(out: &mut Shape, eye: Vec3, at: Vec3, half: f32, colour: [u8; 3], solid: f32, axes: [Vec3; 2], atlas: &Atlas) {
     let near = at + (eye - at).normalize_or_zero() * 0.2;
     let paint = Paint { colour, code: code::GLOW, extra: 0 }.solid(solid);
     out.sprite(near, axes[0] * half, axes[1] * half, atlas.sprite(Sprite::Halo), paint);
+}
+
+/// How strongly a beam shines into an eye: 0 beside it, 1 where it points nearly there; also from below, at the foot of a pier.
+pub fn dazzles(beam: &Beam, eye: Vec3) -> f32 {
+    let to = (eye - beam.at).normalize_or_zero();
+    ((to.dot(beam.way) - 0.90) / 0.07).clamp(0.0, 1.0)
+}
+
+/// A beam in the air, softer towards its sides and its end, and the flash of its lamp when it points at the eye.
+pub fn beam(out: &mut Shape, eye: Vec3, beam: &Beam, solid: f32, axes: [Vec3; 2], atlas: &Atlas) {
+    let [_, r, g, b] = beam.colour.to_be_bytes();
+    let flash = dazzles(beam, eye) * solid;
+    if flash > 0.05 {
+        // Before the glass, which would hide it.
+        let before = beam.at + (eye - beam.at).normalize_or_zero() * beam.glass;
+        halo(out, eye, before, 1.2 + eye.distance(beam.at) * 0.012, [r, g, b], flash, axes, atlas);
+    }
+    let paint = Paint { colour: [r, g, b], code: code::GLOW, extra: 0 };
+    // The upper half of the soft shine, drawn out: full at the lamp, nothing at the end.
+    let [u0, v0, u1, v1] = atlas.sprite(Sprite::Halo);
+    let edge = |i: usize| {
+        let share = i as f32 / BEAM as f32;
+        let middle = beam.at + beam.way * (beam.glass + beam.long * share);
+        let side = beam.way.cross(middle - eye).normalize_or_zero() * (0.7 + 0.05 * beam.long * share);
+        (middle, side, (v0 + v1) / 2.0 + (v0 - v1) / 2.0 * share)
+    };
+    for i in 0..BEAM {
+        let ((a, s, va), (b, t, vb)) = (edge(i), edge(i + 1));
+        // No wall of light where it goes past close by the eye.
+        let near = ((a.distance(eye).min(b.distance(eye)) - 3.0) / 14.0).clamp(0.0, 1.0);
+        out.quad([a - s, a + s, b + t, b - t], Vec3::Y, [u0, vb, u1, va], paint.solid(solid * 0.6 * near));
+    }
 }
 
 /// The light a car's lamps throw on the road ahead of it.

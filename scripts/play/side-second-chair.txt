@@ -1,0 +1,45 @@
+# Second Chair: Gus and his corners, and Dot, who stays until she has called the police off again and wants $400 for it.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+cash 1000
+mission second-chair
+wait 1
+face -303 1.5 410 1
+shot second-chair-gus
+tap e
+reach 25 drive gus
+board mote_hatch 30
+wait 4
+shot second-chair-hatchback
+hop 60 talk to the lady
+out
+walk -200 220
+face -196 1.5 222 1
+shot second-chair-dot
+tap e
+reach 25 dot has reported you
+wait 2
+shot second-chair-reported
+reach 20 listen to dot
+face -196 1.5 222 1
+shot second-chair-dot-stays
+until menu 25
+shot second-chair-choice
+choose dot marlin
+reach 10 call crane
+won 25
+reads 5 you paid $140
+shot second-chair-paid
+state
+# Once more, and the whole way by road: are the 90 seconds enough?
+mission second-chair
+wait 1
+tap e
+reach 25 drive gus
+board mote_hatch 30
+onto 75 talk to the lady
+shot second-chair-by-road
+state

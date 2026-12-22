@@ -1,0 +1,54 @@
+# The land outside the city, third part: from the air, on the large map, at night, and what it costs to draw. 2 minutes.
+#   node scripts/smoke.mjs --play scripts/play/wilds-night.txt --limit 200 --out test-results/wilds-night
+wait 2
+tap backspace 3
+title off
+weather clear
+guard
+hour 15
+# All of the wetland from the air.
+air kestrel_heli 180 70 -680 150 15
+wait 2
+shot 25-from-the-air
+air off
+# The large map.
+place 205 -800 0
+wait 1
+tap m
+wait 1
+shot 26-map
+tap m
+# At night.
+hour 23
+wait 2
+place 0 -640 180
+wait 1
+shot 27-road-at-night
+put 224 -0.4 -815.6 90
+wait 2
+shot 28-village-at-night
+put 1030 -1.4 -640 90
+wait 2
+# Its two beams go round once in 8 s, so it flashes every 4 s: the five show them from all sides, and once into the eye.
+face 1094 21 -644 1
+shot 29-light-1
+wait 0.75
+shot 29-light-2
+wait 0.75
+shot 29-light-3
+wait 0.75
+shot 29-light-4
+wait 0.75
+shot 29-light-5
+put 948 -1.4 759.5 90
+wait 2
+shot 31-house-at-night
+# What it costs to draw, in the village and in the reeds.
+hour 14
+put 205 0 -800 60
+wait 3
+frames 10 village
+put 434 -0.9 -838 90
+wait 3
+frames 10 hummock
+state

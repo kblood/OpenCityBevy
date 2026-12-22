@@ -1,0 +1,41 @@
+# The funfair: a ride on the wheel, what the cabins do to somebody under it, and the lights at night.
+#   node scripts/smoke.mjs --play scripts/play/citylife-wheel.txt --out test-results/citylife-wheel
+title off
+tap backspace
+guard
+weather clear
+cash 100
+
+# ---- the wheel
+hour 16
+place 560 -104 150
+wait 4
+shot 21-funfair
+place 582 -121 180
+wait 3
+walk 582 -126.2
+reads 40 E  RIDE THE WHEEL
+shot 22-at-the-wheel
+tap e
+wait 3
+shot 23-on-board
+wait 34
+shot 24-at-the-top
+turn 270 0.1
+wait 0.5
+shot 25-over-the-city
+tap e
+reads 5 Off at the bottom
+wait 45
+shot 26-off-again
+state
+# Under the wheel: the cabins push whoever stands there.
+turn 180 0
+hold w 1.2
+wait 9
+shot 26-under-the-wheel
+state
+hour 21.5
+place 560 -100 160
+wait 4
+shot 27-funfair-at-night

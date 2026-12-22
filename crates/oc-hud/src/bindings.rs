@@ -7,13 +7,14 @@ use std::collections::BTreeMap;
 pub const FOOT: u8 = 1;
 pub const CAR: u8 = 2;
 pub const MENU: u8 = 4;
-const PLAY: u8 = FOOT | CAR;
+/// At the controls of an aircraft.
+pub const AIR: u8 = 8;
+const PLAY: u8 = FOOT | CAR | AIR;
 const ALL: u8 = PLAY | MENU;
-/// Between the parts of a hint.
-const PARTS: &str = " · ";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Side {
+    #[default]
     Keys,
     Pad,
 }
@@ -40,8 +41,49 @@ const CONTROLS: &[(&str, &str)] = &[
     ("Pad.Left", "Pad left"), ("Pad.Right", "Pad right"), ("Pad.Start", "Start"), ("Pad.Select", "Back"),
 ];
 
+/// Whose pad it is. The names of the buttons come from it; the places of the buttons are the same on all.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Brand {
+    #[default]
+    Xbox,
+    PlayStation,
+    Nintendo,
+}
+impl Brand {
+    /// By the maker's number that a pad tells over USB and Bluetooth.
+    pub fn of(vendor: Option<u16>) -> Brand {
+        match vendor {
+            Some(0x054c) => Brand::PlayStation,
+            Some(0x057e) => Brand::Nintendo,
+            _ => Brand::Xbox,
+        }
+    }
+    /// The button's own name where it differs from [`CONTROLS`].
+    fn name(self, control: &str) -> Option<&'static str> {
+        let k = match self {
+            Brand::Xbox => return None,
+            Brand::PlayStation => 0,
+            Brand::Nintendo => 1,
+        };
+        BRANDS.iter().find(|b| b.0 == control).map(|b| [b.1, b.2][k])
+    }
+}
+/// PlayStation, then Nintendo.
+const BRANDS: [(&str, &str, &str); 10] = [
+    ("Pad.South", "Cross", "B"),
+    ("Pad.East", "Circle", "A"),
+    ("Pad.West", "Square", "Y"),
+    ("Pad.North", "Triangle", "X"),
+    ("Pad.LB", "L1", "L"),
+    ("Pad.RB", "R1", "R"),
+    ("Pad.LT", "L2", "ZL"),
+    ("Pad.RT", "R2", "ZR"),
+    ("Pad.Start", "Options", "+"),
+    ("Pad.Select", "Share", "-"),
+];
+
 /// Controls that may be held while another is pressed.
-const MODIFIERS: [&str; 6] = ["Shift", "Ctrl", "Alt", "Pad.LB", "Pad.RB", "Pad.LT"];
+const MODIFIERS: [&str; 7] = ["Shift", "Ctrl", "Alt", "Pad.LB", "Pad.RB", "Pad.LT", "Pad.West"];
 
 fn known(name: &str) -> Option<&'static (&'static str, &'static str)> {
     CONTROLS.iter().find(|c| c.0 == name)
@@ -81,7 +123,11 @@ impl Chord {
     }
 
     pub fn label(&self) -> String {
-        let shown = |name: &str| known(name).map_or("", |c| c.1);
+        self.label_on(Brand::Xbox)
+    }
+
+    pub fn label_on(&self, brand: Brand) -> String {
+        let shown = |name: &str| brand.name(name).or(known(name).map(|c| c.1)).unwrap_or("");
         if self.with.is_empty() { shown(self.control).into() } else { format!("{}+{}", shown(self.with), shown(self.control)) }
     }
 }
@@ -120,6 +166,10 @@ impl Doing {
 const fn act(id: &'static str, name: &'static str, place: u8, keys: &'static str, too: &'static str, pad: &'static str) -> Doing {
     Doing { id, name, place, keys: one(keys), keys_too: one(too), pad: one(pad), keys_fixed: false, pad_fixed: false }
 }
+/// Held X and a press of the left thumb: for what a player does now and then.
+const fn with_x(doing: Doing, control: &'static str) -> Doing {
+    Doing { pad: Chord { control, with: "Pad.West" }, ..doing }
+}
 const fn stick(id: &'static str, name: &'static str, keys: &'static str, too: &'static str) -> Doing {
     Doing { pad_fixed: true, ..act(id, name, PLAY, keys, too, "") }
 }
@@ -130,7 +180,7 @@ const fn menu(id: &'static str, name: &'static str, keys: &'static str, too: &'s
     Doing { keys_fixed: true, pad_fixed: true, ..act(id, name, MENU, keys, too, pad) }
 }
 
-pub const DOINGS: [Doing; 54] = [
+pub const DOINGS: [Doing; 66] = [
     stick("forward", "Forward", "W", "Up"),
     stick("back", "Backward", "S", "Down"),
     stick("left", "Left", "A", "Left"),
@@ -140,10 +190,10 @@ pub const DOINGS: [Doing; 54] = [
     act("crouch", "Crouch", FOOT, "C", "", "Pad.L3"),
     act("cover", "Take cover", FOOT, "Q", "", "Pad.Down"),
     act("enter", "Get in or out", PLAY, "F", "", "Pad.North"),
-    act("interact", "Use, talk", PLAY, "E", "", "Pad.East"),
+    act("interact", "Use, talk", FOOT | CAR, "E", "", "Pad.East"),
     act("aim", "Aim", FOOT, "Mouse.Right", "", "Pad.LT"),
     act("fire", "Fire, hit", FOOT, "Mouse.Left", "", "Pad.RT"),
-    act("reload", "Reload", PLAY, "R", "", "Pad.West"),
+    act("reload", "Reload", FOOT | CAR, "R", "", "Pad.West"),
     act("melee", "Punch, swing", FOOT, "V", "", "Pad.R3"),
     act("block", "Block", FOOT, "B", "", "Pad.RB"),
     act("next-weapon", "Next weapon", FOOT, "Wheel.Down", "", "Pad.Right"),
@@ -154,18 +204,26 @@ pub const DOINGS: [Doing; 54] = [
     act("handbrake", "Handbrake", CAR, "Space", "", "Pad.South"),
     act("horn", "Horn", CAR, "H", "", "Pad.L3"),
     act("lights", "Headlights", CAR, "L", "", "Pad.Down"),
-    act("signal-left", "Indicate left", CAR, "Q", "", ""),
-    act("signal-right", "Indicate right", CAR, "C", "", ""),
-    act("hazards", "Hazard lights", CAR, "V", "", ""),
-    act("radio", "Next station", CAR, "Period", "", "Pad.Right"),
-    act("last-radio", "Last station", CAR, "Comma", "", ""),
+    with_x(act("signal-left", "Indicate left", CAR, "Q", "", ""), "Pad.Left"),
+    with_x(act("signal-right", "Indicate right", CAR, "C", "", ""), "Pad.Right"),
+    with_x(act("hazards", "Hazard lights", CAR, "V", "", ""), "Pad.Down"),
+    act("radio", "Next station", CAR | AIR, "Period", "", "Pad.Right"),
+    with_x(act("last-radio", "Last station", CAR | AIR, "Comma", "", ""), "Pad.L3"),
     act("car-aim", "Aim from car", CAR, "Mouse.Right", "", "Pad.LB"),
     act("car-fire", "Fire from car", CAR, "Mouse.Left", "", "Pad.RB"),
-    act("car-weapon", "Next weapon in car", CAR, "Wheel.Down", "", "Pad.Left"),
-    act("car-last-weapon", "Last weapon in car", CAR, "Wheel.Up", "", ""),
-    act("look-behind", "Look behind", FOOT, "X", "", ""),
-    act("car-look-behind", "Look behind in car", CAR, "X", "", "Pad.R3"),
-    act("camera", "Camera, shoulder", PLAY, "Z", "", ""),
+    act("car-weapon", "Next weapon in car", CAR | AIR, "Wheel.Down", "", "Pad.Left"),
+    act("car-last-weapon", "Last weapon in car", CAR | AIR, "Wheel.Up", "", ""),
+    with_x(act("look-behind", "Look behind", FOOT, "X", "", ""), "Pad.Down"),
+    act("car-look-behind", "Look behind in car", CAR | AIR, "X", "", "Pad.R3"),
+    with_x(act("camera", "Camera, shoulder", PLAY, "Z", "", ""), "Pad.Up"),
+    act("fly-up", "Fly: up, throttle", AIR, "Space", "", "Pad.RT"),
+    act("fly-down", "Fly: down, brake", AIR, "Shift", "", "Pad.LT"),
+    act("fly-left", "Fly: turn left", AIR, "Q", "", "Pad.LB"),
+    act("fly-right", "Fly: turn right", AIR, "E", "", "Pad.RB"),
+    act("air-aim", "Aim in the air", AIR, "Mouse.Right", "", "Pad.West"),
+    act("air-fire", "Fire in the air", AIR, "Mouse.Left", "", "Pad.South"),
+    // E turns the craft there.
+    act("air-interact", "Use in the air", AIR, "R", "", "Pad.East"),
     act("phone", "Phone", PLAY, "T", "", "Pad.Up"),
     act("map", "Map", ALL, "M", "", "Pad.Select"),
     Doing { pad_fixed: true, ..act("pause", "Pause", ALL, "P", "Escape", "Pad.Start") },
@@ -185,6 +243,11 @@ pub const DOINGS: [Doing; 54] = [
     menu("wheel-down", "Zoom out", "Wheel.Down", "", ""),
     menu("click", "Click", "Mouse.Left", "", ""),
     menu("clear", "Clear", "Delete", "", "Pad.West"),
+    menu("legend", "List of marks", "Tab", "", "Pad.North"),
+    menu("page-up", "A page up", "PageUp", "", "Pad.LB"),
+    menu("page-down", "A page down", "PageDown", "", "Pad.RB"),
+    menu("mark-before", "Nearer mark", "Comma", "", "Pad.LB"),
+    menu("mark-after", "Further mark", "Period", "", "Pad.RB"),
 ];
 
 pub fn doing(id: &str) -> Option<&'static Doing> {
@@ -229,7 +292,15 @@ pub struct Bindings {
     own: [BTreeMap<&'static str, Chord>; 2],
     /// Modifiers that took part in a chord since they went down; letting go of one does nothing more.
     used: Vec<&'static str>,
+    /// Whose pad was used last. Not kept.
+    pub brand: Brand,
 }
+
+/// Words other systems write for a key they mean.
+const WORDS: [(&str, &str); 3] = [("CROUCH: ", "crouch"), ("RUN: ", "run"), ("JUMP: ", "jump")];
+/// What stands before a key in a hint.
+const BEFORE: [&str; 4] = ["HOLD ", "Hold ", "PRESS ", "Press "];
+const WIDE: &str = "     ";
 
 impl Bindings {
     pub fn get(&self, id: &str, side: Side) -> Chord {
@@ -257,10 +328,31 @@ impl Bindings {
 
     /// The name of the keys for a hint, such as `F` or `Shift+F`.
     pub fn label(&self, id: &str, side: Side) -> String {
-        self.get(id, side).label()
+        self.get(id, side).label_on(self.brand)
     }
 
-    /// Puts key names into a text: `{enter}` becomes `F`, or `Y` for a player with a pad.
+    /// Any name for what `id` is on, for a text: the four keys to move with, or the stick.
+    fn called(&self, id: &str, side: Side) -> String {
+        let four = || ["forward", "left", "back", "right"].map(|id| self.label(id, Side::Keys));
+        let fixed = match (id, side) {
+            ("move", Side::Keys) if four().iter().all(|k| k.chars().count() == 1) => return four().concat(),
+            ("move", Side::Keys) => return four().join(", "),
+            ("look", Side::Keys) => "Mouse",
+            ("move", Side::Pad) => "Left stick",
+            ("look", Side::Pad) => "Right stick",
+            ("forward", Side::Pad) => "Stick up",
+            ("back", Side::Pad) => "Stick down",
+            ("left", Side::Pad) => "Stick left",
+            ("right", Side::Pad) => "Stick right",
+            // Without a button of its own it opens while the one for the next weapon is held.
+            ("wheel", Side::Pad) if self.get(id, side) == NONE => return self.label("next-weapon", side),
+            _ => return self.label(id, side),
+        };
+        fixed.into()
+    }
+
+    /// Puts key names into a text: `{enter}` becomes `F`, or `Y` for a player with a pad. `{move}` and `{look}` name what one walks
+    /// and looks with.
     pub fn say(&self, text: &str, side: Side) -> String {
         let mut out = String::new();
         let mut rest = text;
@@ -268,9 +360,9 @@ impl Bindings {
             out += before;
             match after.split_once('}') {
                 Some((id, tail)) => {
-                    let mut label = self.label(id, side);
+                    let mut label = self.called(id, side);
                     if label.is_empty() {
-                        label = self.label(id, if side == Side::Keys { Side::Pad } else { Side::Keys });
+                        label = self.called(id, if side == Side::Keys { Side::Pad } else { Side::Keys });
                     }
                     out += &label;
                     rest = tail;
@@ -284,21 +376,42 @@ impl Bindings {
         out + rest
     }
 
-    /// Other systems write their hints with the first keys, such as `F  GET IN` or `HOLD F  JACK THE CAR`. This puts the
-    /// player's own key there, in each part of a hint such as `E  RIDE ALONG · F  STEAL`.
+    /// Other systems write their hints with the first keys, such as `F  GET IN`, `HOLD F  JACK THE CAR` or `F  TAKE OVER · E  RIDE
+    /// ALONG`. This puts the player's own keys there.
     pub fn rekey(&self, text: &str, side: Side, place: u8) -> String {
         if text.contains('{') {
-            return self.say(text, side);
+            return if place == AIR { self.say(&text.replace("{interact}", "{air-interact}"), side) } else { self.say(text, side) };
         }
-        if text.contains(PARTS) {
-            return text.split(PARTS).map(|part| self.rekey(part, side, place)).collect::<Vec<_>>().join(PARTS);
+        // Some write a second key behind a wide gap: `PRESS E FAST TO BREAK FREE  30 %     R  GIVE UP`.
+        let parts = |half: &str| half.split(" · ").map(|part| self.rekey_part(part, side, place)).collect::<Vec<_>>().join(" · ");
+        text.split(WIDE).map(parts).collect::<Vec<_>>().join(WIDE)
+    }
+
+    fn rekey_part(&self, text: &str, side: Side, place: u8) -> String {
+        let name = |id: &str| self.say(&format!("{{{id}}}"), side);
+        if let Some((tail, id)) = WORDS.iter().find_map(|(word, id)| Some((text.strip_prefix(word)?, id))) {
+            return format!("{}  {tail}", name(id).to_uppercase());
         }
-        let (hold, rest) = ["HOLD ", "Hold "].iter().find_map(|h| Some((*h, text.strip_prefix(h)?))).unwrap_or(("", text));
-        let own = rest.split_once("  ").and_then(|(key, tail)| {
-            let d = DOINGS.iter().find(|d| d.place & place & PLAY != 0 && !key.is_empty() && d.keys.label() == key)?;
-            Some(format!("{hold}{}  {tail}", self.say(&format!("{{{}}}", d.id), side)))
-        });
-        own.unwrap_or_else(|| text.into())
+        let (before, rest) = BEFORE.iter().find_map(|h| Some((*h, text.strip_prefix(h)?))).unwrap_or(("", text));
+        let own = |gap: &str, moves: bool| {
+            let (key, tail) = rest.split_once(gap).filter(|(key, _)| !key.is_empty())?;
+            let here = |d: &&Doing| d.place & place & PLAY != 0 && (moves || !d.pad_fixed);
+            // Whoever writes E means using something, also where another key does that.
+            let uses = doing("air-interact").filter(|_| place == AIR && key == "E");
+            let d = uses.or_else(|| DOINGS.iter().filter(here).find(|d| d.keys.label().eq_ignore_ascii_case(key)))?;
+            // `SPACE  CLIMB OUT` is written in capitals throughout.
+            let shouts = key.len() > 1 && !key.contains(char::is_lowercase);
+            let new = if shouts { name(d.id).to_uppercase() } else { name(d.id) };
+            Some(format!("{before}{new}{gap}{tail}"))
+        };
+        // `PRESS E FAST` has no gap after the key.
+        own("  ", true).or_else(|| if before.is_empty() { None } else { own(" ", false) }).unwrap_or_else(|| text.into())
+    }
+
+    /// Whether something outside the menus is on this key, alone or together with another.
+    pub fn takes(&self, control: &str) -> bool {
+        let on = |c: Chord| c.control == control || c.with == control;
+        DOINGS.iter().filter(|d| d.place & PLAY != 0).any(|d| on(self.get(d.id, Side::Keys)) || on(d.keys_too))
     }
 
     /// Other actions on the same control in a place both work. Two that are both fixed are meant that way.

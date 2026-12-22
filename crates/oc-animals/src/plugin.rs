@@ -470,6 +470,8 @@ mod tests {
         app.add_message::<MakePerson>().add_message::<Release>().add_message::<PlaySound>().add_message::<Effect>();
         app.add_message::<Notice>().add_message::<Say>().add_message::<Hurt>().add_message::<Alarm>().add_message::<Fired>();
         app.add_message::<MissionStarted>().add_message::<MissionEnded>();
+        app.add_message::<Pay>().add_message::<Attack>().add_message::<Saving>().add_message::<Restored>();
+        app.init_resource::<Blips>().init_resource::<Menu>().init_resource::<Wallet>().init_resource::<SaveParts>();
         app.init_resource::<Clock>().init_resource::<Prompt>().init_resource::<Pressed>().init_resource::<Assets<Mesh>>();
         app.world_mut().resource_mut::<Clock>().hour = 12.0;
         app.insert_resource(View { eye: Vec3::Y * 2.0, forward: Vec3::Z });

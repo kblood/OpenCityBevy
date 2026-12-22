@@ -1,0 +1,56 @@
+# The land outside the city, second part: the three islands, then by airboat from the village out to sea. By day, 3 minutes.
+#   node scripts/smoke.mjs --play scripts/play/wilds-islands.txt --limit 260 --out test-results/wilds-islands
+wait 2
+tap backspace 3
+title off
+weather clear
+guard
+hour 15
+cash 500
+# The islands: the lighthouse and its stairs.
+put 1024 -1.4 -640 90
+wait 2
+shot 19-lighthouse
+run 1047 -640
+run 1094 -639.4
+reads 3 up to the light
+tap e
+wait 1
+turn 180
+shot 20-gallery
+state
+put 948 -1.4 759.5 90
+wait 2
+shot 21-rich-mans-dock
+run 985 759.5
+run 1010 760
+run 1051.5 768.4
+reads 3 ferrow
+shot 22-house
+put 852 -0.8 -778 235
+wait 2
+shot 23-wreck
+# Round the bow, which lies turned across the way in.
+walk 844.2 -782.4
+walk 847 -786
+walk 842 -790
+shot 24-hold
+# By airboat, over reeds as well.
+put 241.5 -1.4 -829 90
+wait 3
+board reed_airboat 20
+wait 1
+sail 270 -850 8
+sail 330 -880 9
+shot 15-channel
+sail 400 -905 9
+sail 480 -900 9
+sail 470 -850 9
+shot 16-hummock
+sail 480 -900 9
+sail 560 -930 9
+sail 640 -935 9
+shot 17-mouth
+sail 712 -935 9
+state
+shot 18-the-sea

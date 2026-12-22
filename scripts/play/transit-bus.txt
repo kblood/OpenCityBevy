@@ -1,0 +1,53 @@
+# The buses: a ride on line 10 by day, one on line 20 at night, and a stolen bus. The Hangline and the ferry are in transit-rides.txt.
+#   node scripts/smoke.mjs --play scripts/play/transit-bus.txt --out test-results/transit-bus
+wait 2
+tap backspace 3
+hour 11
+weather clear
+cash 200
+# The stop at Coral Gate on the southbound side: shelter, board, and what the prompt says of the next buses.
+place -13.8 -44 0
+wait 1
+shot 1-stop
+walk -13.8 -32
+reads 6 10 Lake Road
+# E only calls a bus where the prompt offers to wait. From 130 m away it takes most of a minute, with a red light on the way.
+tap e
+reads 55 Ride line 10
+face -9 1.8 -36 1
+shot 2-bus-at-the-stop
+state
+tap e
+reads 6 next Ledger High
+wait 5
+shot 3-on-the-bus
+tap e
+reads 8 get off
+shot 4-skipped-to-the-stop
+tap f
+until foot 10
+state
+# Line 20 at night, from Harbor Street to Quayside, for the lamps in the bus, on its boards and at the stop.
+hour 22
+place 295.4 478.2 0
+wait 1
+reads 6 20 Quayside
+tap e
+reads 55 Ride line 20
+face 301.5 2 473 1
+shot 5-bus-at-night
+tap e
+reads 6 next Quayside
+tap e
+reads 8 get off
+tap f
+until foot 10
+state
+# Takes it while it stands there. It is long, slow and heavy.
+steal city_bus
+wait 1
+shot 6-at-the-wheel
+hold w 6
+state
+shot 7-driving-the-bus
+wait 1

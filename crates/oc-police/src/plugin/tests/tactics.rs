@@ -2,9 +2,10 @@
 
 use super::*;
 use crate::{
+    chase::Side,
     deals,
-    plugin::tactics::torchlit,
-    wants::{Appearance, Clothes, Dog, Kneels, Lenient, PlainClothes, Tactical, Torch},
+    plugin::tactics::{cars::box_in, torchlit},
+    wants::{Appearance, ArmyFront, Clothes, Dog, Kneels, Lenient, PlainClothes, Room, Rooms, Tactical, TeamSmoke, Torch},
 };
 use bevy::ecs::system::RunSystemOnce;
 use oc_contract::{Action, Pay, Wallet};
@@ -45,6 +46,54 @@ impl Game {
     }
     fn holder(&self) -> Option<Entity> {
         self.app.world().resource::<PlayerHeld>().by
+    }
+    fn dog(&mut self) -> Entity {
+        let world = self.app.world_mut();
+        world.query_filtered::<Entity, With<Dog>>().single(world).unwrap()
+    }
+    /// Four thin walls, each this far from the middle.
+    fn fence(&mut self, at: Vec2, half: f32) {
+        let wall = |off: Vec2, size: Vec3| Obb::new(Vec3::new(at.x + off.x, 1.5, at.y + off.y), size, 0.0, 0.0, Kind::Solid);
+        let (long, high, thin) = (half * 2.0 + 0.1, 3.0, 0.1);
+        let sides = [Vec2::X, -Vec2::X].map(|s| wall(s * half, Vec3::new(thin, high, long)));
+        let ends = [Vec2::Y, -Vec2::Y].map(|s| wall(s * half, Vec3::new(long, high, thin)));
+        self.app.world_mut().resource_mut::<Town>().solids = Arc::new(Solids::from_boxes([sides, ends].concat()));
+    }
+    /// The hunt goes on around there.
+    fn heard(&mut self, at: Vec3) {
+        let now = self.now();
+        self.police().level.heard(at, now);
+    }
+    fn soldiers_fight(&mut self, at: Vec2, radius: f32) {
+        self.app.world_mut().resource_mut::<ArmyFront>().0 = vec![(at, radius)];
+    }
+    /// The player drives a new car.
+    fn drives(&mut self, at: Vec3, yaw: f32) -> Entity {
+        let car = self.make_car(at, yaw, 1);
+        self.send(GetIn { who: self.me, car, seat: 0, force: true });
+        self.run(0.1);
+        car
+    }
+    /// Cars (which, where, its yaw and its speed along that) do the same again and again, in plain sight, until the others know
+    /// their sides. The cars of the police stand where they are.
+    fn chase(&mut self, cars: &[(Entity, Vec2, f32, f32)]) {
+        for i in 0..30 {
+            if i % 10 == 0 {
+                self.send(Spotted);
+            }
+            for &(car, at, yaw, speed) in cars {
+                let way = crate::ahead(yaw) * speed;
+                let mut body = self.app.world_mut().get_mut::<Body>(car).unwrap();
+                (body.at, body.yaw, body.velocity) = (Vec3::new(at.x, 0.0, at.y), yaw, Vec3::new(way.x, 0.0, way.y));
+                if let Some(mut unit) = self.app.world_mut().get_mut::<Unit>(car) {
+                    unit.speed = 0.0;
+                }
+            }
+            self.run(0.051);
+        }
+    }
+    fn side(&mut self, car: Entity) -> Option<Side> {
+        self.police().tactics.pack.side(car)
     }
     fn offered(&mut self) -> String {
         std::mem::take(&mut *self.app.world_mut().resource_mut::<Prompt>()).text
@@ -107,6 +156,210 @@ fn a_dog_follows_the_trail_warns_and_holds_without_hurting_much() {
     assert_eq!((g.holder(), g.count::<Dog>()), (None, 1));
 }
 
+/// The same, until it has them by the sleeve. Also the dog.
+fn caught_by_a_dog() -> (Game, Entity) {
+    let mut g = followed_by_a_dog();
+    let dog = g.dog();
+    for _ in 0..600 {
+        if g.holder().is_none() {
+            g.run(0.051);
+        }
+    }
+    assert_eq!(g.holder(), Some(dog));
+    (g, dog)
+}
+
+impl Game {
+    /// What was said and what hurt before that is forgotten.
+    fn press(&mut self, action: Action) {
+        self.app.world_mut().resource_mut::<Pressed>().just = vec![action];
+        self.listen(0.051);
+        self.app.world_mut().resource_mut::<Pressed>().just.clear();
+    }
+}
+
+#[test]
+fn whoever_gives_up_to_the_dog_is_guarded_until_an_officer_comes() {
+    let (mut g, _) = caught_by_a_dog();
+    assert!(g.offered().contains("R  GIVE UP"));
+    g.press(Action::Reload);
+    let (_, hurt) = g.listen(5.0);
+    assert_eq!((g.holder(), hurt, g.cuffed), (None, 0.0, 0));
+    assert!(g.app.world().resource::<PlayerHeld>().hands_up);
+    // A step or two does no harm.
+    g.place(g.me, Vec3::new(41.5, 0.0, -94.0));
+    g.run(2.0);
+    assert_eq!(g.holder(), None);
+    let world = g.app.world_mut();
+    world.query::<&mut Cop>().iter_mut(world).for_each(|mut c| c.down_until = 0.0);
+    for _ in 0..40 {
+        if g.cuffed == 0 {
+            g.run(0.5);
+        }
+    }
+    assert_eq!(g.cuffed, 1);
+}
+
+#[test]
+fn whoever_does_not_mean_it_has_the_dog_on_them_at_once_and_is_not_believed_again() {
+    for trick in ["runs", "draws", "drives"] {
+        let (mut g, dog) = caught_by_a_dog();
+        let car = g.make_car(Vec3::new(43.0, 0.0, -94.0), PI, 1);
+        g.press(Action::Reload);
+        g.run(1.0);
+        assert_eq!(g.holder(), None, "{trick}");
+        match trick {
+            "runs" => g.place(g.me, Vec3::new(40.0, 0.0, -98.0)),
+            "draws" => g.app.world_mut().resource_mut::<Held>().weapon = "pistol".into(),
+            _ => {
+                g.send(GetIn { who: g.me, car, seat: 0, force: true });
+                g.run(1.0);
+                assert_eq!(g.holder(), None, "not through the door");
+                g.send(GetOut { who: g.me, dive: false });
+            }
+        }
+        let mut said = String::new();
+        for _ in 0..40 {
+            if g.holder().is_none() {
+                said += &g.listen(0.051).0;
+            }
+        }
+        assert_eq!(g.holder(), Some(dog), "{trick}: {said}");
+        assert!(!said.contains("let the dog go"), "{trick}: {said}");
+        g.offered();
+        g.run(0.051);
+        let offered = g.offered();
+        assert!(offered.contains("SHAKE OFF THE DOG") && !offered.contains("GIVE UP"), "{trick}: {offered}");
+        g.press(Action::Reload);
+        g.run(0.2);
+        assert_eq!(g.holder(), Some(dog), "{trick}");
+        // It is over with the stars.
+        g.send(ClearStars);
+        g.run(0.2);
+        assert_eq!(g.holder(), None);
+    }
+}
+
+#[test]
+fn where_no_officer_comes_the_dog_guards_for_a_while_and_then_they_leave() {
+    let (mut g, _) = caught_by_a_dog();
+    g.press(Action::Reload);
+    let (said, hurt) = g.listen(18.0);
+    assert!(!said.contains("Nobody comes") && hurt == 0.0, "{said}");
+    assert!(g.listen(4.0).0.contains("Nobody comes"));
+    let world = g.app.world_mut();
+    let car = world.query_filtered::<Entity, With<Unit>>().single(world).unwrap();
+    let back = |g: &mut Game| (g.run(0.5), g.app.world().get::<Unit>(car).is_none_or(|u| !u.out)).1;
+    assert!((0..60).any(|_| back(&mut g)), "they stand round there for ever");
+    assert_eq!(g.holder(), None);
+}
+
+#[test]
+fn nobody_of_the_team_leads_the_dog() {
+    let mut g = Game::hunt(4);
+    g.police().helis = crate::heli::PER_HUNT;
+    let crew = |g: &mut Game, x: f32| {
+        let car = g.car_of_the_hunt(Vec2::new(x, -74.0), 0.0);
+        g.run(0.1);
+        g.gets_out(car);
+        g.dazed();
+    };
+    crew(&mut g, 0.0);
+    for i in 1..=40 {
+        g.place(g.me, Vec3::new(i as f32, 0.0, -94.0));
+        g.run(0.2);
+    }
+    assert_eq!((g.count::<Tactical>(), g.count::<Dog>()), (3, 0));
+    crew(&mut g, 8.0);
+    g.run(5.0);
+    assert_eq!((g.count::<Tactical>(), g.count::<Dog>()), (3, 1));
+}
+
+#[test]
+fn the_dog_never_bites_through_a_wall() {
+    let mut g = followed_by_a_dog();
+    let (dog, mut warned) = (g.dog(), false);
+    for _ in 0..600 {
+        warned = warned || g.listen(0.051).0.contains("let the dog go");
+        if warned {
+            break;
+        }
+    }
+    assert!(warned);
+    // A shed with thin walls round the player, and the dog outside, right behind the boards.
+    g.fence(Vec2::new(40.0, -94.0), 1.5);
+    for _ in 0..200 {
+        g.place(g.me, Vec3::new(40.0, 0.0, -92.9));
+        g.place(dog, Vec3::new(40.0, 0.0, -92.12));
+        g.run(0.051);
+        assert_eq!(g.holder(), None);
+    }
+}
+
+#[test]
+fn a_dog_that_cannot_go_on_gives_up_and_so_does_its_crew() {
+    let mut g = followed_by_a_dog();
+    // Part of the way lies behind walls now, as if they had climbed over.
+    g.fence(Vec2::new(20.0, -94.0), 3.0);
+    let mut said = String::new();
+    for _ in 0..80 {
+        if !said.contains("lost the trail") {
+            g.heard(Vec3::new(17.0, 0.0, -94.0));
+            said += &g.listen(0.5).0;
+        }
+    }
+    assert!(said.contains("lost the trail") && g.holder().is_none(), "{said}");
+    let world = g.app.world_mut();
+    let car = world.query_filtered::<Entity, With<Unit>>().single(world).unwrap();
+    let back = |g: &mut Game| (g.run(0.5), g.app.world().get::<Unit>(car).is_none_or(|u| !u.out)).1;
+    assert!((0..60).any(|_| back(&mut g)), "they look for the same trail for ever");
+}
+
+#[test]
+fn a_dog_that_cannot_get_into_its_car_is_not_left_in_the_street() {
+    let mut g = followed_by_a_dog();
+    g.run(4.0);
+    g.send(ClearStars);
+    g.fence(Vec2::new(0.0, -74.0), 6.0);
+    // The player is far away and looks elsewhere.
+    g.place(g.me, Vec3::new(200.0, 0.0, -94.0));
+    g.app.insert_resource(View { eye: Vec3::new(200.0, 2.0, -94.0), forward: Vec3::X });
+    g.run(1.0);
+    assert_eq!(g.count::<Dog>(), 1, "it tries to get in first");
+    g.run(20.0);
+    assert_eq!(g.count::<Dog>(), 0);
+}
+
+#[test]
+fn a_dog_lets_go_of_somebody_who_was_taken_elsewhere() {
+    let (mut g, dog) = caught_by_a_dog();
+    let far = Vec3::new(40.0, 0.0, 60.0);
+    g.place(g.me, far);
+    g.run(0.2);
+    assert_eq!(g.holder(), None);
+    let at = g.app.world().get::<Body>(dog).unwrap().at;
+    assert!(at.distance(far) > 100.0, "it came along to {at}");
+}
+
+#[test]
+fn a_dog_that_was_shaken_off_is_let_go_again_only_after_a_warning() {
+    let (mut g, _) = caught_by_a_dog();
+    let mut said = String::new();
+    // It lets go by itself, rests, and comes again.
+    while g.holder().is_some() {
+        g.run(0.051);
+    }
+    for _ in 0..60 {
+        if g.holder().is_none() {
+            let now = g.now();
+            let world = g.app.world_mut();
+            world.query::<&mut Unit>().iter_mut(world).for_each(|mut u| u.since = now);
+            said += &g.listen(0.5).0;
+        }
+    }
+    assert!(g.holder().is_some() && said.contains("let the dog go"), "{said}");
+}
+
 #[test]
 fn a_car_takes_the_trail_from_the_dog() {
     let mut g = followed_by_a_dog();
@@ -119,8 +372,8 @@ fn a_car_takes_the_trail_from_the_dog() {
     assert_eq!(g.holder(), None);
 }
 
-#[test]
-fn a_passer_by_who_saw_more_than_the_police_points_the_way() {
+/// The player went round the corner before an officer looked up, and somebody saw where to.
+fn passer_by() -> (Game, Entity) {
     let mut g = Game::hunt(1);
     let officer = g.officer(Vec3::new(10.0, 0.0, -80.0), PI);
     g.app.world_mut().get_mut::<Cop>(officer).unwrap().down_until = 3.0;
@@ -129,6 +382,12 @@ fn a_passer_by_who_saw_more_than_the_police_points_the_way() {
     g.run(2.5);
     // Round the corner and away, before the officer looks up.
     g.place(g.me, Vec3::new(0.0, 0.0, 400.0));
+    (g, witness)
+}
+
+#[test]
+fn a_passer_by_who_saw_more_than_the_police_points_the_way() {
+    let (mut g, witness) = passer_by();
     let mut said = String::new();
     for _ in 0..30 {
         if !said.contains("that way") {
@@ -141,6 +400,30 @@ fn a_passer_by_who_saw_more_than_the_police_points_the_way() {
     let lead = g.police().level.last_known().unwrap();
     assert!(lead.distance(Vec3::new(20.0, 0.0, -94.0)) < 1.0, "{lead}");
     assert_eq!(g.app.world().get::<Owner>(witness).unwrap().0, "people", "and may go on");
+}
+
+#[test]
+fn a_witness_nobody_gets_to_is_left_out_and_the_next_one_is_asked() {
+    let mut g = Game::hunt(1);
+    let officer = g.officer(Vec3::new(10.0, 0.0, -80.0), PI);
+    g.app.world_mut().get_mut::<Cop>(officer).unwrap().down_until = 3.0;
+    let [near, far] = [16.0, 30.0].map(|x| Game::put(&mut g.app, Role::Civilian, Vec3::new(x, 0.0, -90.0), 0.0));
+    g.place(g.me, Vec3::new(20.0, 0.0, -94.0));
+    g.run(2.5);
+    g.place(g.me, Vec3::new(0.0, 0.0, 400.0));
+    let mut asked = vec![];
+    for i in 0..70 {
+        // The hunt goes on somewhere else, and for the first while the officer gets no nearer to anybody.
+        g.heard(Vec3::new(10.0, 0.0, -60.0));
+        if i < 38 {
+            g.place(officer, Vec3::new(10.0, 0.0, -80.0));
+        }
+        g.run(0.5);
+        let owner = |who| g.app.world().get::<Owner>(who).unwrap().0;
+        asked.extend([near, far].into_iter().filter(|w| owner(*w) == POLICE));
+    }
+    asked.dedup();
+    assert_eq!((g.stars(), asked), (1, vec![far]));
 }
 
 #[test]
@@ -223,6 +506,13 @@ fn giving_up_counts_unless_the_police_were_attacked() {
         }
         g.run(0.1);
         assert_eq!((g.cuffed, g.app.world().resource::<Lenient>().0), (1, mild), "{hands_up} {hostile}");
+        // The bail is paid only some seconds later. It stays what it was if the stars go out before.
+        g.send(ClearStars);
+        g.run(1.0);
+        assert_eq!((g.stars(), g.app.world().resource::<Lenient>().0), (0, mild), "{hands_up} {hostile}");
+        g.send(Setback { arrested: true });
+        g.run(0.2);
+        assert!(!g.app.world().resource::<Lenient>().0, "{hands_up} {hostile}");
     }
 }
 
@@ -264,4 +554,127 @@ fn other_clothes_put_on_unseen_are_not_what_the_police_look_for() {
     wears(&mut g, 0x2f4f9a);
     g.run(0.1);
     assert!(!known(&mut g));
+}
+
+#[test]
+fn soldiers_have_the_place_to_themselves_and_the_dog_goes_home() {
+    let mut g = followed_by_a_dog();
+    g.soldiers_fight(Vec2::new(40.0, -94.0), 20.0);
+    // Nobody looks where the car stands.
+    g.app.insert_resource(View { eye: Vec3::new(40.0, 2.0, -97.0), forward: Vec3::X });
+    let mut left = false;
+    for _ in 0..60 {
+        g.heard(Vec3::new(40.0, 0.0, -94.0));
+        g.run(0.5);
+        assert_eq!(g.holder(), None);
+        left = left || g.count::<Dog>() == 0;
+    }
+    assert!(left && g.stars() == 2 && g.count::<Dog>() == 0, "{} stars", g.stars());
+}
+
+#[test]
+fn nobody_kneels_down_or_asks_around_where_soldiers_fight() {
+    let mut g = Game::new(vec![]);
+    let wounded = g.officer(Vec3::new(0.0, 0.0, -80.0), 0.0);
+    g.officer(Vec3::new(8.0, 0.0, -80.0), 0.0);
+    g.app.world_mut().entity_mut(wounded).insert(Health { now: 20.0, full: 100.0, armour: 0.0 });
+    g.soldiers_fight(Vec2::new(0.0, -80.0), 60.0);
+    for _ in 0..24 {
+        g.run(0.5);
+        assert_eq!(g.count::<Kneels>(), 0);
+    }
+    let (mut g, _) = passer_by();
+    g.soldiers_fight(Vec2::new(20.0, -90.0), 60.0);
+    let (said, _) = g.listen(15.0);
+    assert!(!said.contains("that way"), "{said}");
+}
+
+#[test]
+fn a_witness_whom_a_mission_took_meanwhile_stays_with_it() {
+    let (mut g, witness) = passer_by();
+    let owner = |g: &Game| g.app.world().get::<Owner>(witness).unwrap().0;
+    for _ in 0..300 {
+        if owner(&g) != POLICE {
+            g.run(0.051);
+        }
+    }
+    assert_eq!(owner(&g), POLICE);
+    g.app.world_mut().entity_mut(witness).insert(Owner("missions"));
+    g.run(12.0);
+    assert_eq!(owner(&g), "missions");
+}
+
+#[test]
+fn the_team_has_two_clouds_of_smoke_and_uses_none_among_soldiers() {
+    for soldiers in [false, true] {
+        let mut g = Game::hunt(4);
+        // They look for the suspect in there, who long since dives in the lake.
+        g.place(g.me, Vec3::new(-190.0, 0.0, 600.0));
+        g.app.world_mut().resource_mut::<wants::Concealed>().under_water = true;
+        let middle = Vec3::new(0.0, 0.0, -94.0);
+        let place = Room { at: middle, radius: 10.0, doors: vec![Vec3::new(0.0, 0.0, -84.0)] };
+        let car = g.car_of_the_hunt(Vec2::new(0.0, -70.0), 0.0);
+        g.run(0.1);
+        assert_eq!(g.count::<Tactical>(), 3, "the car and both officers");
+        g.gets_out(car);
+        g.run(1.0);
+        if soldiers {
+            g.soldiers_fight(Vec2::new(0.0, -94.0), 30.0);
+        }
+        let (mut said, mut thick) = (String::new(), 0);
+        for _ in 0..3 {
+            g.app.world_mut().resource_mut::<Rooms>().0.clear();
+            let world = g.app.world_mut();
+            for (i, mut body) in world.query_filtered::<&mut Body, With<Cop>>().iter_mut(world).enumerate() {
+                body.at = Vec3::new(i as f32 * 2.0 - 1.0, 0.0, -76.0);
+            }
+            g.run(0.2);
+            g.app.world_mut().resource_mut::<Rooms>().0.push(place.clone());
+            for _ in 0..36 {
+                g.heard(middle);
+                let now = g.now();
+                let mut unit = g.app.world_mut().get_mut::<Unit>(car).unwrap();
+                (unit.out, unit.since) = (true, now);
+                said += &g.listen(0.5).0;
+                thick = thick.max(g.app.world().resource::<TeamSmoke>().0.len());
+            }
+        }
+        let times = |text| said.matches(text).count();
+        let right = if soldiers { (0, 0, 0) } else { (3, 2, 1) };
+        assert_eq!((times("Go, go, go!"), times("Smoke in!"), thick), right, "{said}");
+    }
+}
+
+#[test]
+fn a_car_beside_the_quay_never_boxes_in_through_the_water() {
+    for (off, yaw, may) in [(1.0, PI / 4.0, false), (7.0, -PI / 4.0, true)] {
+        let mut g = Game::hunt(2);
+        let (lane, quay) = (oc_city::collide::QUAY - 4.0, oc_city::collide::QUAY);
+        let suspect = g.drives(Vec3::new(lane, 0.0, 0.0), 0.0);
+        let car = g.car_of_the_hunt(Vec2::new(quay - off, -12.0), yaw);
+        g.run(0.1);
+        g.chase(&[(suspect, Vec2::new(lane, 0.0), 0.0, 10.0), (car, Vec2::new(quay - off, -12.0), yaw, 0.0)]);
+        assert_eq!(g.side(car), Some(Side::Behind));
+        let ask = move |police: Res<Police>, town: Res<Town>, units: Query<(&Body, &Unit)>| {
+            let (body, unit) = units.get(car).unwrap();
+            box_in(&police, &town.solids, car, body, unit).is_some()
+        };
+        assert_eq!(g.app.world_mut().run_system_once(ask).unwrap(), may);
+    }
+}
+
+#[test]
+fn whoever_goes_backwards_is_followed_from_the_other_side_and_soldiers_are_left_to_it() {
+    let mut g = Game::hunt(2);
+    let suspect = g.drives(Vec3::ZERO, 0.0);
+    let cars = [Vec2::new(0.0, 12.0), Vec2::new(0.0, -12.0)].map(|at| (g.car_of_the_hunt(at, 0.0), at, 0.0, 0.0));
+    g.run(0.1);
+    let sides = |g: &mut Game| cars.map(|c| g.side(c.0));
+    g.chase(&[(suspect, Vec2::ZERO, 0.0, 8.0), cars[0], cars[1]]);
+    assert_eq!(sides(&mut g), [Some(Side::Left), Some(Side::Behind)]);
+    g.chase(&[(suspect, Vec2::ZERO, 0.0, -8.0), cars[0], cars[1]]);
+    assert_eq!(sides(&mut g), [Some(Side::Behind), Some(Side::Left)]);
+    g.soldiers_fight(Vec2::ZERO, 10.0);
+    g.chase(&[(suspect, Vec2::ZERO, 0.0, 8.0), cars[0], cars[1]]);
+    assert_eq!(sides(&mut g), [None, None]);
 }

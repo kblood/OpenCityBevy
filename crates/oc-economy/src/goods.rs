@@ -74,6 +74,23 @@ const DINER: &[Goods] = &[
     food("salad", "Salad", 7, 16.0),
 ];
 const PIZZA: &[Goods] = &[food("pizza_slice", "Pizza slice", 4, 14.0), food("pizza_pie", "Whole pizza", 14, 45.0)];
+const KIOSK: &[Goods] = &[
+    food("lemonade", "Lemonade", 3, 6.0),
+    food("water_bottle", "Bottle of water", 2, 5.0),
+    food("ice_cream", "Ice cream", 4, 10.0),
+    food("crisps", "Crisps", 2, 3.0),
+];
+const GRILL: &[Goods] = &[
+    food("skewer", "Grilled skewer", 6, 18.0),
+    food("fish_roll", "Fish roll", 7, 20.0),
+    food("corn_cob", "Corn cob", 3, 9.0),
+    food("lemonade", "Lemonade", 3, 6.0),
+];
+const BAKERY: &[Goods] = &[food("bread_loaf", "Bread", 3, 12.0), food("pastry", "Warm pastry", 3, 8.0), food("coffee", "Coffee", 2, 5.0)];
+const GREENS: &[Goods] =
+    &[food("apple", "Apple", 1, 6.0), food("berries", "Punnet of berries", 4, 11.0), food("bread_loaf", "Bread", 3, 12.0)];
+const BAR: &[Goods] =
+    &[food("ginger_beer", "Ginger beer", 4, 7.0), food("fruit_punch", "Fruit punch", 6, 10.0), food("nuts", "Bowl of nuts", 3, 6.0)];
 const GUNS: &[Goods] = &[
     goods("pistol", "Kestrel Service", 95, Gives::Weapon("pistol", 45)),
     goods("shotgun", "Brant Pump", 260, Gives::Weapon("shotgun", 18)),
@@ -132,6 +149,11 @@ pub fn sold_at(kind: Kind) -> &'static [Goods] {
         Kind::Pizza => PIZZA,
         Kind::Guns => GUNS,
         Kind::Pawn => PAWN,
+        Kind::Kiosk => KIOSK,
+        Kind::Grill => GRILL,
+        Kind::Bakery => BAKERY,
+        Kind::Greens => GREENS,
+        Kind::Bar => BAR,
         Kind::Clothes | Kind::Barber | Kind::Bank | Kind::Electronics | Kind::Dealer | Kind::TowLot | Kind::Broker => &[],
     }
 }

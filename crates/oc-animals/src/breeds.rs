@@ -302,7 +302,12 @@ fn clipped(mut poodle: Breed) -> Breed {
         let half = |by: f32| [r * by, r * by];
         let up = |by: f32| at + Vec3::Y * r * by;
         let rings = [ring(up(-0.95), half(0.45)), ring(up(-0.4), half(1.0)), ring(up(0.4), half(1.0)), ring(up(0.95), half(0.45))];
-        m.both(joint, |part| part.loft(&rings, 6, [0xe9ddcc, 0xddcfbb, 0xc6b69f]));
+        let hair = [0xe9ddcc, 0xddcfbb, 0xc6b69f];
+        m.near(joint, |part| part.loft(&rings, 6, hair));
+        // Those of the feet are too small to be seen from far away.
+        if joint < FOOT || joint >= FOOT + 4 {
+            m.far(joint, |part| part.loft(&rings, 6, hair));
+        }
     };
     ball(HEAD, Vec3::new(0.0, 0.07, 0.03), 0.07);
     ball(TAIL_END, Vec3::new(0.0, 0.1, -0.02), 0.05);
@@ -363,7 +368,7 @@ fn corgi() -> FourLegs {
 fn dane() -> FourLegs {
     let coat = Coat {
         mark: 0x232127,
-        pattern: Pattern::Patches { share: 0.34, size: 0.2 },
+        pattern: Pattern::Patches { share: 0.34, size: 0.27 },
         seed: 8,
         ears: 0x232127,
         muzzle: 0xcfcac2,
@@ -487,7 +492,7 @@ fn make_cats() -> Vec<Breed> {
         tail_up: 0.55,
         coat: Coat {
             mark: 0x3c2f24,
-            pattern: Pattern::Stripes { every: 0.09, share: 0.42 },
+            pattern: Pattern::Stripes { every: 0.105, share: 0.42 },
             mane: 0xd2c4aa,
             muzzle: 0xd2c4aa,
             tail: 0x4e3d2d,
@@ -548,7 +553,7 @@ fn make_cats() -> Vec<Breed> {
     let tabby = FourLegs {
         coat: Coat {
             mark: 0x36322f,
-            pattern: Pattern::Stripes { every: 0.06, share: 0.42 },
+            pattern: Pattern::Stripes { every: 0.07, share: 0.42 },
             eye: 0xa9bf3c,
             tail: 0x5b5650,
             muzzle: 0xcfc8bc,
