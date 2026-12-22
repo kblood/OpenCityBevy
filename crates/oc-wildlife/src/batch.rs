@@ -12,6 +12,8 @@ const BLOB: u8 = 7;
 /// The picture is about 90 degrees wide; what is nearer than this is always drawn.
 const SIGHT: f32 = 0.5;
 const BESIDE: f32 = 5.0;
+/// A face counts as turned away from the eye only when the eye is this far behind it.
+const BEHIND: f32 = 0.1;
 
 #[derive(Clone, Debug, Default)]
 pub struct Batch {
@@ -20,10 +22,12 @@ pub struct Batch {
     pub uvs: Vec<[f32; 2]>,
     pub colours: Vec<[u8; 4]>,
     pub indices: Vec<u32>,
+    /// The only place this is looked at from: what is turned away from there is left out, which is half of it.
+    pub seen_from: Option<Vec3>,
 }
 
+/// From a normal of length 127.
 fn packed(n: Vec3A) -> [i8; 4] {
-    let n = n * 127.0;
     [n.x as i8, n.y as i8, n.z as i8, 0]
 }
 
@@ -35,20 +39,37 @@ impl Batch {
             uvs: Vec::with_capacity(verts),
             colours: Vec::with_capacity(verts),
             indices: Vec::with_capacity(verts * 3 / 2),
+            seen_from: None,
         }
     }
 
     pub fn part(&mut self, part: &Part, place: &Affine3A) {
-        let first = self.positions.len() as u32;
-        self.positions.extend(part.verts.iter().map(|v| place.transform_point3a(v.at).to_array()));
-        // Four points have one normal.
-        for face in part.verts.chunks_exact(4) {
-            self.normals.extend([packed((place.matrix3 * face[0].normal).normalize_or_zero()); 4]);
+        let (first, turn) = (self.positions.len() as u32, place.matrix3);
+        // Most parts are only turned and as big one way as the other, so that one number brings all their normals to their length;
+        // grass and a swollen throat are not.
+        let (a, b, c) = (turn.x_axis, turn.y_axis, turn.z_axis);
+        let x = a.length_squared();
+        let uneven = [x - b.length_squared(), x - c.length_squared(), a.dot(b), a.dot(c), b.dot(c)];
+        let even = uneven.iter().all(|u| u.abs() < 1e-3 * x);
+        let long = 127.0 / x.sqrt();
+        // The eye as the part sees it.
+        let eye = self.seen_from.map(|eye| {
+            let eye = Vec3A::from(eye);
+            if even { turn.transpose() * (eye - place.translation) / x } else { place.inverse().transform_point3a(eye) }
+        });
+        for face in &part.faces {
+            let normal = Vec3A::from(face.normal);
+            if eye.is_some_and(|eye| (eye - Vec3A::from(face.corners[0])).dot(normal) < -BEHIND) {
+                continue;
+            }
+            self.positions.extend(face.corners.map(|p| place.transform_point3(p).to_array()));
+            let normal = turn * normal;
+            self.normals.extend([packed(if even { normal * long } else { normal.normalize_or_zero() * 127.0 }); 4]);
+            self.colours.extend([face.colour; 4]);
         }
-        self.uvs.resize(self.positions.len(), [0.0; 2]);
-        self.colours.extend(part.verts.iter().map(|v| v.colour));
-        let faces = part.verts.len() as u32 / 4;
-        self.indices.extend((0..faces).flat_map(|f| [0, 1, 2, 0, 2, 3].map(|i| first + f * 4 + i)));
+        let end = self.positions.len();
+        self.uvs.resize(end, [0.0; 2]);
+        self.indices.extend((first / 4..end as u32 / 4).flat_map(|f| [0, 1, 2, 0, 2, 3].map(|i| f * 4 + i)));
     }
 
     /// A shadow on the ground: half sizes across `way` and along it.
@@ -78,6 +99,12 @@ impl Eye {
         let to = at - self.at;
         let far = to.length();
         (far < BESIDE || far < most && to.dot(self.forward) > SIGHT * far).then_some(far)
+    }
+    /// Whether anything can be in sight that is within `room` of a place.
+    pub fn may_see(&self, at: Vec3, room: f32) -> bool {
+        let to = at - self.at;
+        let far = to.length();
+        far < BESIDE + room || to.dot(self.forward) + room > SIGHT * (far - room)
     }
 }
 
