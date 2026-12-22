@@ -20,6 +20,11 @@ pub struct Layout {
     /// The middle, on its floor.
     pub at: Vec3,
     pub half: Vec2,
+    /// The heights of its floors: its own, and those of the upper ones that belong to it.
+    pub floors: Vec<f32>,
+    /// Where anybody may be, such as the front of a lobby.
+    pub open: Vec<(Vec3, Vec3)>,
+    pub lifts: Vec<Lift>,
     pub blocks: Vec<Block>,
     pub bulbs: Vec<Bulb>,
     /// Where one stands to switch off all lamps.
@@ -39,6 +44,13 @@ pub struct Layout {
     pub guards: Vec<Post>,
     /// The way of the car with reinforcements; empty where no car can go.
     pub drive: Vec<Vec2>,
+}
+
+/// Two doors; who goes in at one comes out at the other. Only the player uses them.
+#[derive(Clone, Copy, Debug)]
+pub struct Lift {
+    /// What is there, where one stands, and the way one looks when coming out.
+    pub ends: [(&'static str, Vec3, f32); 2],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -105,10 +117,24 @@ impl Layout {
     pub fn radius(&self) -> f32 {
         self.half.length()
     }
-    /// Within the fence, or `margin` metres outside it. A place on a roof does not reach down to the street.
+    /// Within the fence, or `margin` metres outside it. A place on a roof does not reach down to the street. Where anybody may be
+    /// is neither inside nor right before the fence.
     pub fn holds(&self, p: Vec3, margin: f32) -> bool {
         let d = p - self.at;
-        d.x.abs() <= self.half.x + margin && d.z.abs() <= self.half.y + margin && d.y > -1.2 && d.y < 9.0
+        let within = d.x.abs() <= self.half.x + margin && d.z.abs() <= self.half.y + margin && self.reaches(p.y, 1.2);
+        within && !(margin <= 1.0 && self.open.iter().any(|(low, high)| p.cmpge(*low).all() && p.cmple(*high).all()))
+    }
+    /// Whether a height belongs to the place, or is at most so far below it.
+    pub fn reaches(&self, y: f32, below: f32) -> bool {
+        y > self.at.y - below && y < self.top() + 9.0
+    }
+    /// Its highest floor.
+    pub fn top(&self) -> f32 {
+        self.floors.iter().fold(self.at.y, |a, b| a.max(*b))
+    }
+    /// The floor nearest to a height.
+    pub fn floor(&self, y: f32) -> f32 {
+        self.floors.iter().copied().min_by(|a, b| (a - y).abs().total_cmp(&(b - y).abs())).unwrap_or(self.at.y)
     }
     /// How far on the ground from the fence, 0 inside.
     pub fn away(&self, p: Vec3) -> f32 {
@@ -175,6 +201,14 @@ struct Raw<'a> {
     group: &'a str,
     at: P3,
     half: [f32; 2],
+    /// Upper floors.
+    #[serde(default)]
+    floors: Vec<f32>,
+    /// Corner to corner: x, z, x, z, and how high.
+    #[serde(default)]
+    open: Vec<[f32; 5]>,
+    #[serde(default, borrow)]
+    lifts: Vec<RawLift<'a>>,
     #[serde(borrow)]
     walls: Vec<Wall<'a>>,
     boxes: Vec<(f32, f32, f32, f32, f32, f32, &'a str)>,
@@ -200,6 +234,8 @@ struct Raw<'a> {
     guards: Vec<RawPost<'a>>,
     drive: Vec<[f32; 2]>,
 }
+/// What is there, x, y, z and the way out in degrees, for both ends.
+type RawLift<'a> = (&'a str, f32, f32, f32, f32, &'a str, f32, f32, f32, f32);
 /// From corner to corner along one axis, 0.2 m thick.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -434,6 +470,13 @@ fn build(r: Raw<'static>) -> Result<Layout, String> {
         group,
         at,
         half: r.half.into(),
+        floors: [0.0].iter().chain(&r.floors).map(|y| at.y + y).collect(),
+        open: r.open.iter().map(|&[x0, z0, x1, z1, high]| (place([x0, -1.0, z0]), place([x1, high, z1]))).collect(),
+        lifts: r
+            .lifts
+            .iter()
+            .map(|l| Lift { ends: [(l.0, place([l.1, l.2, l.3]), l.4.to_radians()), (l.5, place([l.6, l.7, l.8]), l.9.to_radians())] })
+            .collect(),
         blocks: b.blocks,
         bulbs: r.lamps.iter().map(|l| Bulb { at: place([l.0, l.1, l.2]), reach: l.3 }).collect(),
         fuse: place([fx, fy, fz]),

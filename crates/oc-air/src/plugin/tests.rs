@@ -1,0 +1,236 @@
+//! The plugin in a small app without a renderer: an empty land with the airfield, and a stand-in for core that makes people.
+
+use super::*;
+use crate::{land::SEA, places::DOCK_Z};
+use oc_city::{collide::World as Solids, export::City};
+use std::path::Path;
+
+fn make(mut asked: MessageReader<MakePerson>, mut commands: Commands) {
+    for m in asked.read() {
+        commands.entity(m.entity).insert(person(m.role, m.at));
+    }
+}
+fn person(role: Role, at: Vec3) -> impl Bundle {
+    let half = Vec3::new(0.34, 0.88, 0.34);
+    (Person { role, seed: 1 }, Body { at, half, ..default() }, Motion::Free, Walk::default(), Act::Move)
+}
+
+#[derive(Resource, Default)]
+struct Heard {
+    got_in: usize,
+    harm: f32,
+    crash: f32,
+    crimes: Vec<CrimeKind>,
+    solids: i32,
+}
+
+type Ears<'w, 's> = (
+    MessageReader<'w, 's, GotIn>,
+    MessageReader<'w, 's, Hurt>,
+    MessageReader<'w, 's, Crash>,
+    MessageReader<'w, 's, Crime>,
+    MessageReader<'w, 's, AirSolid>,
+);
+fn hear((mut i, mut h, mut c, mut k, mut s): Ears, mut heard: ResMut<Heard>) {
+    heard.got_in += i.read().count();
+    heard.harm += h.read().map(|h| h.amount).sum::<f32>();
+    heard.crash = c.read().map(|c| c.speed).fold(heard.crash, f32::max);
+    heard.crimes.extend(k.read().map(|c| c.kind));
+    for solid in s.read() {
+        heard.solids += if solid.solid.is_some() { 1 } else { -1 };
+    }
+}
+
+/// The player stands somewhere in a land where only the airfield is built.
+fn app(at: Vec3) -> (App, Entity) {
+    let mut app = App::new();
+    let city = City { tiles: Vec::new(), parking: Vec::new(), spawn: [0.0; 3], spawn_yaw: 0.0 };
+    let mut boxes: Vec<Obb> = places::solids().collect();
+    // The houses under the pads on the roofs.
+    let roofs = places::PADS.iter().filter(|p| p.at.y > 1.0);
+    boxes.extend(roofs.map(|p| Obb::new(p.at - Vec3::Y * p.at.y / 2.0, Vec3::new(24.0, p.at.y, 24.0), 0.0, 0.0, Solidity::Solid)));
+    let town = Town { city: Arc::new(city), solids: Arc::new(Solids::from_boxes(boxes)), folder: PathBuf::new() };
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<Clock>()
+        .init_resource::<Weather>()
+        .init_resource::<Pressed>()
+        .init_resource::<Prompt>()
+        .init_resource::<Blips>()
+        .init_resource::<Heard>()
+        .insert_resource(town)
+        .add_message::<MakePerson>()
+        .add_message::<GetIn>()
+        .add_message::<GetOut>()
+        .add_message::<GotIn>()
+        .add_message::<GotOut>()
+        .add_message::<Teleport>()
+        .add_message::<Crash>()
+        .add_message::<Struck>()
+        .add_message::<Hurt>()
+        .add_message::<Effect>()
+        .add_message::<Notice>()
+        .add_message::<PlaySound>()
+        .add_message::<Alarm>()
+        .add_message::<Crime>()
+        .configure_sets(Update, (Phase::Input, Phase::Think, Phase::Move, Phase::Contact, Phase::React, Phase::Show).chain())
+        .add_plugins(AirPlugin { assets: Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets") })
+        .add_systems(Update, make.after(Phase::Think).before(Phase::Move))
+        .add_systems(PostUpdate, hear);
+    let me = app.world_mut().spawn((Player, person(Role::Player, at))).id();
+    run(&mut app, 0.2);
+    (app, me)
+}
+
+fn run(app: &mut App, seconds: f32) {
+    for _ in 0..(seconds * 30.0).ceil() as usize {
+        let mut clock = app.world_mut().resource_mut::<Clock>();
+        clock.dt = 1.0 / 30.0;
+        clock.seconds += 1.0 / 30.0;
+        *app.world_mut().resource_mut::<Prompt>() = Prompt::default();
+        app.update();
+        app.world_mut().resource_mut::<Pressed>().just.clear();
+    }
+}
+fn tap(app: &mut App, action: Action) {
+    app.world_mut().resource_mut::<Pressed>().just.push(action);
+    run(app, 0.01);
+}
+/// Holds keys and the stick for some seconds.
+fn hold(app: &mut App, keys: &[Action], step: Vec2, seconds: f32) {
+    let mut pressed = app.world_mut().resource_mut::<Pressed>();
+    (pressed.down, pressed.step) = (keys.to_vec(), step);
+    run(app, seconds);
+    let mut pressed = app.world_mut().resource_mut::<Pressed>();
+    (pressed.down, pressed.step) = (Vec::new(), Vec2::ZERO);
+}
+fn body(app: &App, e: Entity) -> Body {
+    *app.world().get::<Body>(e).unwrap()
+}
+fn heard(app: &App) -> &Heard {
+    app.world().resource::<Heard>()
+}
+fn prompt(app: &App) -> &str {
+    &app.world().resource::<Prompt>().text
+}
+fn gauge(app: &App) -> Gauge {
+    app.world().resource::<FlightNow>().0.clone().expect("instruments")
+}
+/// Puts the player into the seat of a new aircraft in the air.
+fn aloft(app: &mut App, me: Entity, id: &str, at: Vec3, speed: f32) -> Entity {
+    let hangar = app.world().resource::<Hangar>().clone();
+    let kind = IDS.iter().position(|i| *i == id).unwrap();
+    let craft = Craft::flying(hangar.spec(kind), at, 0.0, speed);
+    let car = app.world_mut().spawn(Aircraft::new(kind, craft).bundle(&hangar, 0, Keeper::Nobody)).id();
+    app.world_mut().get_mut::<Vehicle>(car).unwrap().seats[0] = Some(me);
+    app.world_mut().entity_mut(me).insert(Seated { car, seat: 0 });
+    run(app, 0.1);
+    car
+}
+
+#[test]
+fn the_player_takes_the_bay_helicopter_up_and_down_again() {
+    let pad = SPOTS[1].at;
+    let (mut app, me) = app(pad + Vec3::new(0.0, 0.0, 1.5));
+    run(&mut app, 2.0);
+    let standing = heard(&app).solids;
+    assert!(standing > 0, "parked aircraft are solid");
+    assert!(prompt(&app).starts_with("F  FLY THE KESTREL"), "{}", prompt(&app));
+    tap(&mut app, Action::EnterCar);
+    run(&mut app, 0.1);
+    let car = app.world().get::<Seated>(me).expect("aboard").car;
+    assert!(app.world().get::<Rider>(me).is_some() && heard(&app).solids < standing);
+
+    hold(&mut app, &[Action::Jump], Vec2::ZERO, 9.0);
+    assert!(gauge(&app).height > 12.0 && gauge(&app).engine == Engine::Runs, "{:?}", gauge(&app));
+    assert!(app.world().resource::<CameraWish>().0.is_some() && app.world().get::<Drone>(car).is_some());
+    assert!(body(&app, me).at.distance(body(&app, car).at) < 3.0);
+    // Away over the street, and down.
+    hold(&mut app, &[], Vec2::Y, 4.0);
+    hold(&mut app, &[], Vec2::ZERO, 6.0);
+    hold(&mut app, &[Action::Run], Vec2::ZERO, 25.0);
+    assert!(gauge(&app).height < 0.3 && heard(&app).harm == 0.0 && heard(&app).crash == 0.0, "{} {:?}", heard(&app).crash, gauge(&app));
+    app.world_mut().write_message(GetOut { who: me, dive: false });
+    run(&mut app, 3.0);
+    assert!(app.world().get::<Seated>(me).is_none() && app.world().get::<Rider>(me).is_none());
+    let (out, stands) = (body(&app, me).at, body(&app, car).at);
+    assert!(out.y.abs() < 0.1 && (1.0..3.5).contains(&out.distance(stands)), "{out} beside {stands}");
+    assert_eq!(heard(&app).solids, standing, "it is solid again where it stands now");
+}
+
+#[test]
+fn a_lock_takes_time_and_is_a_crime() {
+    // Beside the twin on the apron: its door is 2.4 m ahead of the middle, on its right.
+    let spot = SPOTS[3];
+    let (mut app, me) = app(spot.at + Vec3::new(-2.4, 0.0, 1.7));
+    assert!(prompt(&app).starts_with("HOLD F"), "{}", prompt(&app));
+    hold(&mut app, &[Action::EnterCar], Vec2::ZERO, 1.5);
+    assert!(app.world().get::<Seated>(me).is_none() && heard(&app).crimes.is_empty());
+    run(&mut app, 0.1);
+    hold(&mut app, &[Action::EnterCar], Vec2::ZERO, 3.0);
+    assert!(app.world().get::<Seated>(me).is_some());
+    assert_eq!((heard(&app).crimes.as_slice(), heard(&app).got_in), ([CrimeKind::Burglary].as_slice(), 1));
+}
+
+#[test]
+fn out_of_a_plane_with_the_parachute() {
+    let (mut app, me) = app(Vec3::new(-300.0, 0.0, 0.0));
+    let car = aloft(&mut app, me, "plover_plane", Vec3::new(-300.0, 220.0, 0.0), 45.0);
+    app.world_mut().write_message(GetOut { who: me, dive: false });
+    run(&mut app, 2.0);
+    assert!(app.world().get::<Jump>(me).is_some_and(|j| j.velocity.y < -8.0));
+    assert_eq!(*app.world().get::<Motion>(me).unwrap(), Motion::Guided);
+    assert_eq!(prompt(&app), "SPACE  OPEN THE PARACHUTE");
+    tap(&mut app, Action::Jump);
+    hold(&mut app, &[], Vec2::NEG_X, 10.0);
+    assert!(app.world().get::<Jump>(me).unwrap().velocity.y > -7.0 && gauge(&app).kind.is_none());
+    run(&mut app, 45.0);
+    assert!(app.world().get::<Jump>(me).is_none() && *app.world().get::<Motion>(me).unwrap() == Motion::Free);
+    assert!(body(&app, me).at.y < 0.1 && heard(&app).harm == 0.0, "{:?} {}", body(&app, me), heard(&app).harm);
+    // The plane came down somewhere, hard.
+    let left = app.world().get::<Aircraft>(car).map_or(0.0, |a| a.craft.at.y);
+    assert!(heard(&app).crash > 8.0 && left < 5.0, "{} {left}", heard(&app).crash);
+}
+
+#[test]
+fn a_fall_without_the_parachute_hurts() {
+    let (mut app, me) = app(Vec3::new(-300.0, 0.0, 0.0));
+    aloft(&mut app, me, "drift_ultralight", Vec3::new(-300.0, 60.0, 0.0), 16.0);
+    app.world_mut().write_message(GetOut { who: me, dive: false });
+    run(&mut app, 8.0);
+    assert!(app.world().get::<Jump>(me).is_none() && heard(&app).harm > 200.0, "{}", heard(&app).harm);
+}
+
+#[test]
+fn the_sea_takes_a_helicopter_but_not_the_seaplane() {
+    let (mut app, me) = app(Vec3::new(632.0, SEA + 0.55, DOCK_Z + 1.2));
+    assert!(prompt(&app).contains("PELICAN"), "{}", prompt(&app));
+    let pelican = app.world_mut().query::<(Entity, &Aircraft)>().iter(app.world()).find(|a| a.1.kind == 4).unwrap().0;
+    let car = aloft(&mut app, me, "kestrel_heli", Vec3::new(800.0, 3.0, 100.0), 0.0);
+    hold(&mut app, &[Action::Run], Vec2::ZERO, 14.0);
+    assert!(app.world().get::<Seated>(me).is_none(), "{:?}", app.world().get::<Aircraft>(car));
+    run(&mut app, 25.0);
+    assert!(app.world().get_entity(car).is_err(), "what sank is cleared away");
+    assert!(app.world().get::<Aircraft>(pelican).unwrap().craft.at.y > SEA - 0.5);
+}
+
+#[test]
+fn a_visitor_that_rests_can_be_taken() {
+    let (mut app, me) = app(Vec3::new(-800.0, 0.0, 0.0));
+    let hangar = app.world().resource::<Hangar>().clone();
+    let (model, paint, way) = crate::traffic::visitor(0);
+    let kind = IDS.iter().position(|i| *i == model).unwrap();
+    let mut flight = crate::traffic::Flight::new(hangar.spec(kind), way);
+    let mut t = 0.0;
+    while !flight.rests() {
+        flight.step(1.0 / 40.0);
+        t += 1.0 / 40.0;
+        assert!(t < 400.0, "it never lands: {:?}", flight.at);
+    }
+    let visitor = app.world_mut().spawn((Visitor { kind, paint, flight, moving: Moving::default() }, Body::default())).id();
+    run(&mut app, 4.0);
+    assert!(app.world().get::<Visitor>(visitor).is_some(), "it is left alone while nobody is near");
+    app.world_mut().get_mut::<Body>(me).unwrap().at.x = -832.0;
+    run(&mut app, 4.0);
+    let a = app.world().get::<Aircraft>(visitor).expect("a real aircraft now");
+    assert!(a.asleep && app.world().get::<Vehicle>(visitor).is_some_and(|v| v.keeper == Keeper::Civilian));
+}

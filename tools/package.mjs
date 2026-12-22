@@ -72,7 +72,17 @@ Keep the assets folder beside the program.
   H / L / .        horn / headlights / next radio station
 
   On a motorbike   W gas, S brake and back, A and D lean into the turn, Space rear brake
+  Swimming         C dives, Space comes up and climbs out, Shift swims faster
+  Boats            F aboard and off, steer like a car; under sail W and S work the sheet
+  Helicopter       Space up, Shift down, W S A D lean, Q and E turn
+  Plane            W speeds up, then S lifts off; in the air W and S nose down and up, A and D bank, Q and E rudder,
+                   Space and Shift throttle
+  Parachute        F jumps out in the air, Space opens it
   Drive-by         in a car or on a motorbike: right mouse aims, left mouse fires, mouse wheel changes the weapon
+
+  The airfield is west of the city, past the fields. A helicopter for everybody stands on the pad at the bay.
+  Sawgrass Tower stands downtown: a public lobby, lifts to the 30th floor where nobody is welcome, room for a helicopter
+  on the roof.
 
   N                go on to noon, dusk or night
   U                back to the street when stuck

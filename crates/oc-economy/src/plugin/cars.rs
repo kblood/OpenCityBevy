@@ -59,7 +59,7 @@ pub(super) fn bays(
     (mut ferry, mut disk): (ResMut<Ferry>, ResMut<saving::Disk>),
     (clock, wanted, staff): (Res<Clock>, Res<Wanted>, Res<keepers::Staff>),
     player: Query<Hero, With<Player>>,
-    cars: Query<(Entity, &Body, &Vehicle, Option<&Mine>), Without<Doomed>>,
+    cars: Query<(Entity, &Body, &Vehicle, Option<&Mine>), (Without<Doomed>, OnRoad)>,
     mut release: MessageWriter<Release>,
     mut out: Out,
 ) {
