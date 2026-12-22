@@ -288,6 +288,8 @@ struct Ride {
     /// The crew is, or should be, out on foot; when that last changed.
     out: bool,
     since: f64,
+    /// Since when it is at the end of its way.
+    ended_at: Option<f64>,
     /// How far the player was when the crew got out.
     left_at: f32,
     /// Since when it does not steer after a hard knock.
@@ -496,6 +498,7 @@ fn make_ride(
         goal: at,
         planned_at: 0.0,
         noise_at: 0.0,
+        ended_at: None,
         left_at: 0.0,
         knocked: None,
         push_until: 0.0,

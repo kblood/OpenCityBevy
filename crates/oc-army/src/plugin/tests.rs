@@ -247,6 +247,22 @@ fn a_truck_knocked_far_away_drives_on() {
 }
 
 #[test]
+fn whoever_stands_far_from_every_road_is_reached_across_the_open_land() {
+    let mut g = Game::new(Vec3::new(-330.0, 0.0, 0.0), 5);
+    g.wanted(5, true);
+    let place = |g: &Game, e: Entity| g.app.world().get::<Body>(e).unwrap().at.distance(Vec3::new(-330.0, 0.0, 0.0));
+    let mut near = f32::INFINITY;
+    for _ in 0..120 {
+        g.run(1.0);
+        near = g.all::<Ride>().into_iter().map(|r| place(&g, r)).fold(near, f32::min);
+        if g.attacks > 0 {
+            break;
+        }
+    }
+    assert!(near < 60.0 && g.attacks > 0, "{near} m, {} shots", g.attacks);
+}
+
+#[test]
 fn a_long_fight_never_brings_more_than_the_total_and_leaves_nothing_behind() {
     let mut g = Game::new(STREET, 5);
     g.wanted(5, true);
