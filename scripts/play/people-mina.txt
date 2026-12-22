@@ -27,13 +27,13 @@ reach 12 back to the airfield
 place -839 34 0
 wait 3
 shot mina-rattle
-reach 16 taxi the plane
+reach 16 yellow plover
 board plover_plane 40
 taxi -868 120 6
 reach 6 bring her back
 shot mina-taxi
 taxi -846 24 6
-hold space 3
+hold shift 4
 reach 8 get out and talk
 out
 place -803.5 14 -90
