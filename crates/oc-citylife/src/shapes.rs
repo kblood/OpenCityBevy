@@ -56,6 +56,14 @@ impl Set {
     pub fn middle(&self) -> Vec3 {
         self.parts.iter().map(|p| p.at).sum::<Vec3>() / self.parts.len().max(1) as f32
     }
+    /// Whether something solid of it would stand round whoever is there, or so near to them.
+    pub fn in_the_way(&self, feet: Vec3, near: f32) -> bool {
+        self.parts.iter().filter(|p| p.solid).any(|p| {
+            let off = Quat::from_rotation_y(-p.yaw) * (feet - p.at);
+            let half = p.size / 2.0 + near;
+            off.x.abs() < half.x && off.z.abs() < half.z && off.y.abs() < half.y + 1.8
+        })
+    }
     /// From there to its farthest part, on the map.
     pub fn reach(&self) -> f32 {
         let middle = self.middle();

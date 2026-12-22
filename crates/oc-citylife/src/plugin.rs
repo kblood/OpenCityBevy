@@ -192,6 +192,7 @@ fn tend(
     mut signs: Signs,
     me: Me,
     guests: Query<&Guest>,
+    cars: Query<&Body, With<Vehicle>>,
 ) {
     let now = clock.seconds;
     if now - places.looked < 0.5 && now >= places.looked {
@@ -244,7 +245,11 @@ fn tend(
                 let misses = || eye.misses(&town.solids, middle);
                 // Whoever stands in the midst of it all the time must look away once.
                 let away = far > 45.0 || l.sudden && now < l.fresh || (far > 2.0 || now - l.waits > 30.0) && misses();
-                if (away || first || jumped) && (want || l.here == 0 || l.far > FAR) {
+                // Nor does it close round the player or a car.
+                let parts = &signs.built.sets[set];
+                let shuts = || parts.in_the_way(body.at, 0.5) || cars.iter().any(|c| parts.in_the_way(c.at, 2.6));
+                let holds = |here: usize, far: f32| if want { shuts() } else { here > 0 && far <= FAR };
+                if (away || first || jumped) && !holds(l.here, l.far) {
                     signs.built.up[set] = want;
                 }
             }

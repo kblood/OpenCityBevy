@@ -111,6 +111,21 @@ impl Game {
     fn at(&self, who: Entity) -> Vec3 {
         self.app.world().get::<Body>(who).unwrap().at
     }
+    fn walk_to(&mut self, at: Vec2) {
+        self.app.world_mut().get_mut::<Body>(self.me).unwrap().at = Vec3::new(at.x, 0.0, at.y);
+    }
+    /// Whether that stands there now.
+    fn up(&self, key: &str) -> bool {
+        let built = self.app.world().resource::<Built>();
+        built.up[built.sets.iter().position(|s| s.key == key).unwrap()]
+    }
+    /// What the people do now, of which place they are, and what they are up to.
+    fn all(&mut self) -> Vec<(&'static str, Does, State)> {
+        let world = self.app.world_mut();
+        let all: Vec<_> = world.query::<&Guest>().iter(world).map(|g| (g.venue, g.spot, g.state)).collect();
+        let live = &world.resource::<Places>().live;
+        all.into_iter().map(|(v, s, state)| (live[v].venue.id, live[v].venue.spots[s].does, state)).collect()
+    }
     fn alarm(&mut self, at: Vec2) {
         let at = Vec3::new(at.x, 1.0, at.y);
         self.app.world_mut().write_message(Alarm { at, kind: AlarmKind::Gunshot, by: None, reach: 120.0 });
@@ -229,6 +244,22 @@ fn passers_by_stop_at_the_market_and_walk_on_afterwards() {
     assert_eq!(g.app.world().get::<Owner>(who), Some(&Owner(PEOPLE)));
     assert!(g.told().returned.contains(&who) && g.app.world().get::<Guest>(who).is_none());
     assert!(!g.app.world().resource::<Blips>().0.contains_key("citylife/market"));
+}
+
+#[test]
+fn the_market_is_not_set_up_round_the_player_or_a_car() {
+    // Where a counter will stand, on Saturday morning.
+    let mut g = Game::new(Vec2::new(64.0, 45.0), 5, 10.0);
+    g.run(1.0);
+    assert!(!g.up("market"));
+    let body = Body { at: Vec3::new(88.0, 0.0, 45.0), ..default() };
+    let car = g.app.world_mut().spawn((body, Vehicle::default())).id();
+    g.walk_to(Vec2::new(79.0, -60.0));
+    g.run(1.0);
+    assert!(!g.up("market"));
+    g.app.world_mut().despawn(car);
+    g.run(1.0);
+    assert!(g.up("market"));
 }
 
 #[test]
