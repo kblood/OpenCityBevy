@@ -1,0 +1,58 @@
+# What the game costs in five usual moments, every system of every crate: street.json, beach.json, night.json, drive.json and
+# chase.json beside the pictures, as docs/COSTS.md has them. It measures, so it is played alone and only when it is asked for:
+#   OPENCITY_SMOKE_ONLY=costs node scripts/smoke.mjs --out test-results/costs
+title off
+wait 2
+tap backspace 3
+guard
+weather clear
+quality 2
+
+# ---- a busy street downtown at noon, on foot
+hour 12
+place 126 84 -90
+wait 8
+costs begin
+roam 20
+costs end street
+shot costs-1-street
+
+# ---- the beach at noon
+place 612 -222 90
+wait 8
+costs begin
+roam 20
+costs end beach
+shot costs-2-beach
+
+# ---- the club street at night
+hour 22.5
+place 546 -14 160
+wait 8
+costs begin
+roam 20
+costs end night
+shot costs-3-night
+
+# ---- fast by car along the main road, from the west into the city
+hour 14
+place 153 60 0
+wait 2
+steal parked
+park -560 -295.9 90
+wait 4
+costs begin
+drive 240 -301.7 30 through 20
+costs end drive
+shot costs-4-drive
+
+# ---- the same road with three stars
+park -560 -295.9 90
+wait 2
+stars 3
+drive 240 -301.7 11 through 10
+costs begin
+drive 240 -301.7 11 through 20
+costs end chase
+shot costs-5-chase
+state
