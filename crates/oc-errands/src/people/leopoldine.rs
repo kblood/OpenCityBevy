@@ -59,17 +59,17 @@ pub static LEOPOLDINE: Person = Person {
         },
     ],
     minds: &[("keys/wheel", 2), ("keys/keys", 0)],
-    favour: Favour::Lend("skarv_gt", RED, [241.0, -298.3], 1.5708),
+    favour: Favour::Lend("skarv_gt", RED, [241.0, -298.3], EAST),
     favour_lines: [
         "Can I take the red one out?",
         "She's at the kerb, just down the street. Say \"come on, old girl\", or she won't start. That's not a joke.",
     ],
     gone: "Leopoldine Marsh is dead. The whole street drove at thirty for a day. She'd have hated it.",
     day: [
-        spot(263.5, -297.5, 3.1416, Stand, "on her street in Alderbank, listening to the traffic"),
-        spot(241.5, -270.0, 3.1416, Eats, "in the garden behind her house in Alderbank"),
-        spot(280.0, -240.0, 0.0, Stand, "round the corner from her house in Alderbank"),
-        spot(246.5, -297.5, 3.1416, Stand, "at her gate in Alderbank"),
+        spot(263.5, -297.5, NORTH, Stand, "on her street in Alderbank, listening to the traffic"),
+        spot(241.5, -270.0, NORTH, Eats, "in the garden behind her house in Alderbank"),
+        spot(280.0, -240.0, SOUTH, Stand, "round the corner from her house in Alderbank"),
+        spot(246.5, -297.5, NORTH, Stand, "at her gate in Alderbank"),
     ],
     moved: None,
 };
@@ -77,7 +77,7 @@ pub static LEOPOLDINE: Person = Person {
 const fn cone(x: f32, z: f32) -> [Brick; 2] {
     [brick(x, z, 0.0, [0.42, 0.06, 0.42], DARK), brick(x, z, 0.06, [0.22, 0.55, 0.22], CONE)]
 }
-static CONES: [[Brick; 2]; 3] = [cone(276.0, -296.5), cone(278.5, -296.5), cone(281.0, -296.5)];
+static CONES: [[Brick; 2]; 3] = [cone(290.5, -297.0), cone(293.0, -297.0), cone(295.5, -297.0)];
 
 pub static SCENES: &[Scene] = &[
     Scene {
@@ -96,7 +96,7 @@ pub static SCENES: &[Scene] = &[
             7435,
             (0x7c8590, 0x33405a),
             [287.0, -296.5],
-            3.1416,
+            NORTH,
             Call,
             &[
                 "Marsh and Daughter, good morning. No, the tea is not optional.",
@@ -104,9 +104,9 @@ pub static SCENES: &[Scene] = &[
             ],
         )],
     },
-    Scene { id: "cone-1", when: After("keys/wheel"), at: [276.0, -296.5], bricks: &CONES[0], folk: &[] },
-    Scene { id: "cone-2", when: After("keys/wheel"), at: [278.5, -296.5], bricks: &CONES[1], folk: &[] },
-    Scene { id: "cone-3", when: After("keys/wheel"), at: [281.0, -296.5], bricks: &CONES[2], folk: &[] },
+    Scene { id: "cone-1", when: After("keys/wheel"), at: [290.5, -297.0], bricks: &CONES[0], folk: &[] },
+    Scene { id: "cone-2", when: After("keys/wheel"), at: [293.0, -297.0], bricks: &CONES[1], folk: &[] },
+    Scene { id: "cone-3", when: After("keys/wheel"), at: [295.5, -297.0], bricks: &CONES[2], folk: &[] },
     // A yellow hatchback that will not go anywhere, with flowers where the engine was.
     Scene {
         id: "flower-bed",

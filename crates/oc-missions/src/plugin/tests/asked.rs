@@ -77,5 +77,6 @@ fn a_script_begins_it_without_anybody_who_asks() {
     let mut game = Game::with(ASKED);
     game.send(StartAt { id: "job".into(), tags: Vec::new() });
     game.wait(1.5);
-    assert_eq!((game.res::<Step>().mission.as_str(), game.ours()), ("job", 1));
+    assert_eq!(game.ours(), 1);
+    assert_eq!(game.res::<Step>().mission, "job");
 }

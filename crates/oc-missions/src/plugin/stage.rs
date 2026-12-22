@@ -152,7 +152,10 @@ impl Stage<'_, '_> {
     /// The street, or the water where it is lower.
     pub fn ground(&self, p: Vec2) -> Vec3 {
         let street = self.town.solids.ground(p, 1.2, 0.0);
-        Vec3::new(p.x, if street > 0.0 { street } else { sea::still(p).unwrap_or(0.0) }, p.y)
+        let water = sea::still(p).unwrap_or(if street < 0.0 { sea::SEA } else { 0.0 });
+        // Beaches, boards and docks lie lower than the street and higher than the water; 0 may also be a town that knows of no sea.
+        let dry = street > 0.0 || street < 0.0 && street > water;
+        Vec3::new(p.x, if dry { street } else { water }, p.y)
     }
 
     /// How high the floor of a named place in a hideout is.

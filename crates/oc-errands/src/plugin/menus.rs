@@ -178,8 +178,8 @@ fn does(
             over = true;
         }
         Favour::Ride(places) => {
-            let Some((name, [x, z], yaw)) = place.and_then(|n| places.get(n)) else { return Ok(false) };
-            tell.teleport.write(Teleport { who: me, at: Vec3::new(*x, 0.2, *z), yaw: *yaw });
+            let Some((name, at, yaw)) = place.and_then(|n| places.get(n)) else { return Ok(false) };
+            tell.teleport.write(Teleport { who: me, at: Vec3::from_array(*at), yaw: *yaw });
             tell.favour.write(Favoured::Hours(0.4));
             tell.notice(*name);
             over = true;

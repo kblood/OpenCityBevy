@@ -3,15 +3,19 @@
 mod barnaby;
 mod juno;
 mod leopoldine;
+mod mina;
 mod pell;
 
 use crate::scenes::Scene;
-use std::collections::BTreeSet;
+use std::{
+    collections::BTreeSet,
+    f32::consts::{FRAC_PI_2, PI},
+};
 
-pub static PEOPLE: [&Person; 4] = [&juno::JUNO, &barnaby::BARNABY, &pell::PELL, &leopoldine::LEOPOLDINE];
+pub static PEOPLE: [&Person; 5] = [&juno::JUNO, &barnaby::BARNABY, &pell::PELL, &leopoldine::LEOPOLDINE, &mina::MINA];
 
 /// What the city looks like because of them, in the same order.
-pub static SCENES: [&[Scene]; 4] = [juno::SCENES, barnaby::SCENES, pell::SCENES, leopoldine::SCENES];
+pub static SCENES: [&[Scene]; 5] = [juno::SCENES, barnaby::SCENES, pell::SCENES, leopoldine::SCENES, mina::SCENES];
 
 pub struct Person {
     /// Goes into the save.
@@ -84,6 +88,12 @@ pub enum Does {
     Umbrella,
 }
 
+/// Where somebody looks.
+const SOUTH: f32 = 0.0;
+const EAST: f32 = FRAC_PI_2;
+const NORTH: f32 = PI;
+const WEST: f32 = -FRAC_PI_2;
+
 const fn spot(x: f32, z: f32, yaw: f32, does: Does, words: &'static str) -> Spot {
     Spot { at: [x, z], yaw, does, words }
 }
@@ -107,8 +117,8 @@ pub enum Favour {
     Patch,
     /// A bed until the next morning.
     Bed,
-    /// Taken to one of these places.
-    Ride(&'static [(&'static str, [f32; 2], f32)]),
+    /// Taken to one of these places: across, up and along, and where one looks there.
+    Ride(&'static [(&'static str, [f32; 3], f32)]),
 }
 impl Favour {
     /// They do it when they are rung, too.

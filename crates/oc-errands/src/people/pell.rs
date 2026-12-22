@@ -61,10 +61,10 @@ pub static PELL: Person = Person {
     favour_lines: ["Could I have passed away?", "\"Suddenly, and much regretted.\" It's on the wire. Nobody chases the dead for long."],
     gone: "Pell had written her own. It says: \"See above.\"",
     day: [
-        spot(60.0, 95.0, 1.5708, Stand, "on the pavement west of the Wren Corner Market"),
-        spot(96.0, 105.5, 0.0, Eats, "near the Wren Corner Market"),
-        spot(140.0, 150.0, 1.5708, Call, "behind the crossing on Ledger High Street"),
-        spot(45.0, 75.0, 0.0, Stand, "under a lamp, south of the hospital"),
+        spot(60.0, 95.0, EAST, Stand, "on the pavement west of the Wren Corner Market"),
+        spot(96.0, 105.5, SOUTH, Eats, "near the Wren Corner Market"),
+        spot(140.0, 150.0, EAST, Call, "behind the crossing on Ledger High Street"),
+        spot(45.0, 75.0, SOUTH, Stand, "under a lamp, south of the hospital"),
     ],
     moved: None,
 };
@@ -88,7 +88,7 @@ pub static SCENES: &[Scene] = &[
             7321,
             (0x8a6f4c, 0x4b4a46),
             [105.0, 146.0],
-            3.1416,
+            NORTH,
             Eats,
             &[
                 "Letter forty-one. She wants her E flat back. I remember that E flat.",
@@ -115,7 +115,7 @@ pub static SCENES: &[Scene] = &[
             7321,
             (0x1c1c20, 0x1c1c20),
             [105.0, 146.0],
-            3.1416,
+            NORTH,
             Stand,
             &[
                 "I never knew him. But what a man! It says so on the plate.",

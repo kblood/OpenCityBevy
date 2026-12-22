@@ -31,7 +31,7 @@ pub static JUNO: Person = Person {
     ],
     knows: &[
         ("barnaby", "Barnaby Skoll, on the quay. He took a ferry out for forty years. Now he looks at the place where it was."),
-        ("sunniva", "Somebody new mends the lamp on Gannet Light. She waves with a spanner. You'll need a boat."),
+        ("sunniva", "Sunniva Drake mends the lamp on Gannet Light. When I swim out far she waves with a spanner. You'll need a boat."),
         ("ingrith", "Ingrith Vale has the nights at the hospital. She's had more of my pupils than I'd like."),
     ],
     quests: &[
@@ -65,18 +65,18 @@ pub static JUNO: Person = Person {
     ],
     gone: "Juno? They put her whistle on the lifeguard's hook. Nobody has dared to blow it.",
     day: [
-        spot(594.0, -210.5, 1.5708, Stand, "on the promenade above the beach"),
-        spot(594.0, -257.5, 1.5708, Eats, "on the promenade, at the south end of the beach"),
-        spot(594.0, -173.5, 1.5708, Stand, "on the promenade by the mole"),
-        spot(520.0, -260.0, -1.5708, Call, "in front of her house, at the east end of Alderbank"),
+        spot(594.0, -210.5, EAST, Stand, "on the promenade above the beach"),
+        spot(594.0, -257.5, EAST, Eats, "on the promenade, at the south end of the beach"),
+        spot(594.0, -173.5, EAST, Stand, "on the promenade by the mole"),
+        spot(520.0, -260.0, WEST, Call, "in front of her house, at the east end of Alderbank"),
     ],
     moved: Some((
         "whose-bay/hire",
         [
-            spot(560.0, -240.0, 0.0, Stand, "on the lawn behind the beach"),
-            spot(560.0, -240.0, 0.0, Eats, "on the lawn behind the beach"),
-            spot(560.0, -240.0, 0.0, Stand, "on the lawn behind the beach"),
-            spot(520.0, -260.0, -1.5708, Call, "in front of her house, at the east end of Alderbank"),
+            spot(560.0, -240.0, SOUTH, Stand, "on the lawn behind the beach"),
+            spot(560.0, -240.0, SOUTH, Eats, "on the lawn behind the beach"),
+            spot(560.0, -240.0, SOUTH, Stand, "on the lawn behind the beach"),
+            spot(520.0, -260.0, WEST, Call, "in front of her house, at the east end of Alderbank"),
         ],
     )),
 };
@@ -168,7 +168,7 @@ pub static SCENES: &[Scene] = &[
                 7120,
                 (0x5e7694, 0xe6e1d3),
                 [594.0, -236.0],
-                1.5708,
+                EAST,
                 Stand,
                 &[
                     "Good day! I'm on lesson nine. It has water in it!",
@@ -180,7 +180,7 @@ pub static SCENES: &[Scene] = &[
                 7148,
                 (0xc8202c, 0x35496b),
                 [594.0, -325.5],
-                1.5708,
+                EAST,
                 Call,
                 &["Tuesdays only, behind the line. My mother has found out. She came for a ride."],
             ),
@@ -205,7 +205,7 @@ pub static SCENES: &[Scene] = &[
                 7148,
                 (0xc8202c, 0x35496b),
                 [597.0, -311.0],
-                -1.5708,
+                WEST,
                 Stand,
                 &[
                     "Jet skis! Loud, wet and by the hour! Swimmers are over there, on the grass!",
@@ -217,7 +217,7 @@ pub static SCENES: &[Scene] = &[
                 7120,
                 (0x5e7694, 0xe6e1d3),
                 [563.0, -240.0],
-                -1.5708,
+                WEST,
                 Stand,
                 &["I can do the whole breaststroke now. My knees are green."],
             ),

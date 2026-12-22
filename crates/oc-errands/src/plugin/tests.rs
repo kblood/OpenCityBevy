@@ -35,7 +35,13 @@ fn small_core(
     for m in people.read() {
         heard.made.push((m.entity, m.seed));
         let body = Body { at: m.at, yaw: m.yaw, half: Vec3::new(0.3, 0.9, 0.3), ..default() };
-        commands.entity(m.entity).insert((body, Person { role: m.role, seed: m.seed }, Owner(m.owner), Act::Move, Walk::default()));
+        commands.entity(m.entity).insert((
+            body,
+            oc_contract::Person { role: m.role, seed: m.seed },
+            Owner(m.owner),
+            Act::Move,
+            Walk::default(),
+        ));
     }
     for m in cars.read() {
         heard.cars.push(m.entity);
@@ -109,7 +115,10 @@ impl Game {
         app.add_systems(Update, (|mut p: ResMut<Pressed>| p.just.clear()).after(Show));
         let body = Body { at: Vec3::new(0.0, 0.0, 2000.0), half: Vec3::new(0.3, 0.9, 0.3), ..default() };
         let health = Health { now: 40.0, full: 100.0, armour: 0.0 };
-        let me = app.world_mut().spawn((Player, body, Person { role: Role::Player, seed: 1 }, Act::Move, Walk::default(), health)).id();
+        let me = app
+            .world_mut()
+            .spawn((Player, body, oc_contract::Person { role: Role::Player, seed: 1 }, Act::Move, Walk::default(), health))
+            .id();
         let mut game = Game { app, me };
         game.offers(&[], None);
         game.run(0.6);
@@ -124,7 +133,7 @@ impl Game {
     fn res<R: Resource>(&self) -> &R {
         self.app.world().resource()
     }
-    fn set<R: Resource>(&mut self) -> Mut<'_, R> {
+    fn set<R: Resource<Mutability = bevy::ecs::component::Mutable>>(&mut self) -> Mut<'_, R> {
         self.app.world_mut().resource_mut()
     }
     fn press(&mut self, actions: &[Action]) {

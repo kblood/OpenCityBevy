@@ -68,10 +68,10 @@ pub static BARNABY: Person = Person {
     ],
     gone: "They rang the bell for Barnaby. Twice. Once for \"we're off\".",
     day: [
-        spot(605.0, 75.0, 1.5708, Stand, "on the quay, by the north pontoon"),
-        spot(605.0, 30.0, 1.5708, Eats, "at the north end of the quay"),
-        spot(606.5, 150.0, 1.5708, Stand, "on the quay, by the benches"),
-        spot(560.0, 120.0, 0.0, Stand, "in front of his window, behind the quay"),
+        spot(605.0, 75.0, EAST, Stand, "on the quay, by the north pontoon"),
+        spot(605.0, 30.0, EAST, Eats, "at the north end of the quay"),
+        spot(606.5, 150.0, EAST, Stand, "on the quay, by the benches"),
+        spot(560.0, 120.0, SOUTH, Stand, "in front of his window, behind the quay"),
     ],
     moved: None,
 };
@@ -85,9 +85,9 @@ const fn bench(z: f32) -> [Brick; 4] {
         brick(609.0, z + 0.75, 0.0, [0.42, 0.38, 0.08], DARK),
     ]
 }
-static NORTH: [Brick; 4] = bench(268.0);
-static MIDDLE: [Brick; 4] = bench(284.0);
-static SOUTH: [Brick; 4] = bench(300.0);
+static FIRST: [Brick; 4] = bench(268.0);
+static SECOND: [Brick; 4] = bench(284.0);
+static THIRD: [Brick; 4] = bench(300.0);
 
 pub static SCENES: &[Scene] = &[
     // The end of the rope on the pontoon, with a bow in it.
@@ -120,13 +120,13 @@ pub static SCENES: &[Scene] = &[
         id: "bench-north",
         when: After("what-the-nephew-owes/work"),
         at: [609.0, 268.0],
-        bricks: &NORTH,
+        bricks: &FIRST,
         folk: &[extra(
             "Rollo",
             7239,
             (FERRY, 0x4b4a46),
             [605.0, 271.0],
-            1.5708,
+            EAST,
             Stand,
             &[
                 "Mind the paint! It has been wet since Tuesday. It likes being wet.",
@@ -135,8 +135,8 @@ pub static SCENES: &[Scene] = &[
             ],
         )],
     },
-    Scene { id: "bench-middle", when: After("what-the-nephew-owes/work"), at: [609.0, 284.0], bricks: &MIDDLE, folk: &[] },
-    Scene { id: "bench-south", when: After("what-the-nephew-owes/work"), at: [609.0, 300.0], bricks: &SOUTH, folk: &[] },
+    Scene { id: "bench-middle", when: After("what-the-nephew-owes/work"), at: [609.0, 284.0], bricks: &SECOND, folk: &[] },
+    Scene { id: "bench-south", when: After("what-the-nephew-owes/work"), at: [609.0, 300.0], bricks: &THIRD, folk: &[] },
     // A notice of the harbour office, and boards piled up where nobody will build a bench.
     Scene {
         id: "notice",
