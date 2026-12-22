@@ -31,6 +31,7 @@ pub mod hunting;
 pub mod leisure;
 #[cfg(test)]
 mod places;
+pub mod replay;
 pub mod rescue;
 pub mod rooms;
 pub mod rumble;
@@ -155,5 +156,6 @@ impl Plugin for JoinPlugin {
         app.add_plugins(hunting::HuntingJoin);
         app.add_plugins(zoo::ZooJoin);
         app.add_plugins(taxi::TaxiJoin);
+        app.add_plugins(replay::ReplayJoin);
     }
 }

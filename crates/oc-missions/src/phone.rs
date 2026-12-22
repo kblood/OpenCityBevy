@@ -1,7 +1,7 @@
 //! The phone: contacts who ring, messages, jobs, a cab, and saving. It knows pages and answers; it changes nothing in the world
 //! itself but hands out an [`Order`].
 
-use crate::{emergency::Service, mission::Mission, run::HOSPITAL};
+use crate::{emergency::Service, mission::Mission, replay, run::HOSPITAL};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -48,6 +48,12 @@ pub enum Page {
     Work,
     Messages,
     Cab,
+    /// The finished missions, by act.
+    Again,
+    /// Those of one act, by its name.
+    Act(String),
+    /// The player's own cars, for somebody to bring one.
+    Cars,
 }
 
 /// What the player chose. The plugin does it.
@@ -71,6 +77,10 @@ pub enum Order {
     Save,
     /// Another system's app, by its id.
     App(String),
+    /// This finished mission once more.
+    PlayAgain(String),
+    /// Bring the player's own car with this number.
+    Bring(u32),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -148,6 +158,24 @@ pub struct Facts<'a> {
     pub engaged: bool,
     /// Another hint stood on the screen just now.
     pub hinted: bool,
+    /// The name of the mission that is played again, also before it begins and after it has ended.
+    pub replay: Option<String>,
+    /// Why the player cannot leave just now to play one again.
+    pub tied: Option<String>,
+    /// The player's own cars, and why nobody can bring any of them now.
+    pub cars: Vec<Ride>,
+    pub no_cars: Option<String>,
+}
+
+/// One of the player's own cars.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Ride {
+    pub id: u32,
+    pub name: String,
+    /// Where it stands, in words.
+    pub right: String,
+    /// Why this one cannot be brought.
+    pub why: Option<String>,
 }
 
 /// A row on the first page that opens another system's app.
@@ -160,6 +188,10 @@ pub struct App {
     pub why: Option<String>,
 }
 
+/// Who brings the player's own cars, and for how much.
+pub const VALET: &str = "Ivo Dunnet";
+pub const VALET_FEE: i64 = 60;
+
 const WANTED: &str = "Not with the police after you. Lose them first.";
 
 impl Facts<'_> {
@@ -168,8 +200,8 @@ impl Facts<'_> {
         if self.wanted {
             return Some(WANTED.into());
         }
-        match (&self.running, &self.work) {
-            (Some(Running::Playing(name) | Running::Failed(name, _)), _) | (None, Some(name)) => {
+        match (&self.running, &self.work, &self.replay) {
+            (Some(Running::Playing(name) | Running::Failed(name, _)), ..) | (None, Some(name), _) | (None, None, Some(name)) => {
                 Some(format!("Finish or abandon {name} first."))
             }
             _ => None,
@@ -191,6 +223,14 @@ impl Facts<'_> {
         // The story before the side stories, and those before what can be done again and again.
         open.sort_by_key(|m| (m.again, m.side.is_some()));
         open
+    }
+
+    /// The finished missions that have all their places, by act.
+    fn finished(&self) -> Vec<(&'static str, Vec<&Mission>)> {
+        let mut acts = self.missions.map(|all| replay::finished(all, &self.done)).unwrap_or_default();
+        acts.iter_mut().for_each(|(_, list)| list.retain(|m| !self.shut.contains(&m.id)));
+        acts.retain(|(_, list)| !list.is_empty());
+        acts
     }
 
     fn rows(&self, page: &Page, inbox: &Inbox) -> Vec<Row> {
@@ -215,6 +255,10 @@ impl Facts<'_> {
                     if !rows.iter().any(|r| r.text == m.giver) {
                         rows.push(Row::new(m.giver.clone(), Act::Nothing).why(Some("We are even. I'll ring when there is work.".into())));
                     }
+                }
+                if !self.cars.is_empty() {
+                    let note = format!("Has your spare keys. Leaves a car of yours at the kerb near you, for ${VALET_FEE}.");
+                    rows.push(Row::new(VALET, Act::Open(Page::Cars)).right("Brings your car").note(note));
                 }
                 rows
             }
@@ -259,6 +303,38 @@ impl Facts<'_> {
                 };
                 self.cab.iter().enumerate().map(row).collect()
             }
+            Page::Again => {
+                let row = |(act, list): (&'static str, Vec<&Mission>)| {
+                    Row::new(act, Act::Open(Page::Act(act.into()))).right(list.len().to_string()).note("Play one of them again.")
+                };
+                self.finished().into_iter().map(row).collect()
+            }
+            Page::Act(name) => {
+                let why = self.busy().or(self.tied.clone());
+                let row = |m: &Mission| Row {
+                    id: m.id.clone(),
+                    ..Row::new(m.name.clone(), Act::Do(Order::PlayAgain(m.id.clone())))
+                        .right(m.first_name())
+                        .note(m.about.clone())
+                        .why(why.clone())
+                        .ask(format!("Play {} again? It pays nothing, and afterwards you are back here with what you have now.", m.name))
+                };
+                self.finished().into_iter().filter(|(act, _)| act == name).flat_map(|(_, list)| list).map(row).collect()
+            }
+            Page::Cars => {
+                let poor = (self.cash < VALET_FEE).then(|| format!("That is ${VALET_FEE}, and you do not have it."));
+                let row = |c: &Ride| {
+                    let any = if self.wanted { Some(WANTED.into()) } else { self.no_cars.clone().or(poor.clone()) };
+                    Row {
+                        id: format!("{} {}", c.id, c.name),
+                        ..Row::new(c.name.clone(), Act::Do(Order::Bring(c.id)))
+                            .right(c.right.clone())
+                            .note(format!("At the kerb near you, for ${VALET_FEE}."))
+                            .why(c.why.clone().or(any))
+                    }
+                };
+                self.cars.iter().map(row).collect()
+            }
         }
     }
 
@@ -266,14 +342,17 @@ impl Facts<'_> {
         let mut rows = Vec::new();
         match &self.running {
             Some(Running::Playing(name)) => {
-                let ask = format!("Abandon {name}? It pays nothing.");
-                rows.push(Row::new("Abandon mission", Act::Do(Order::Abandon)).right(name.clone()).ask(ask));
+                let (text, ask) = match self.replay {
+                    Some(_) => ("Leave the mission", format!("Leave {name}? You go back to where you were.")),
+                    None => ("Abandon mission", format!("Abandon {name}? It pays nothing.")),
+                };
+                rows.push(Row::new(text, Act::Do(Order::Abandon)).right(name.clone()).ask(ask));
             }
             Some(Running::Failed(name, why)) => {
                 rows.push(Row::new("Try again", Act::Do(Order::Retry)).right(name.clone()).note(why.clone()));
                 rows.push(Row::new("Let it go", Act::Do(Order::Abandon)));
             }
-            None => {}
+            None => rows.extend(self.replay.iter().map(|name| Row::new("Go back now", Act::Do(Order::Abandon)).right(name.clone()))),
         }
         if let Some(name) = &self.work {
             rows.push(Row::new("End the work", Act::Do(Order::StopWork)).right(name.clone()));
@@ -287,13 +366,17 @@ impl Facts<'_> {
         } else {
             Row::new("Call a taxi", Act::Open(Page::Cab))
         });
+        let finished: usize = self.finished().iter().map(|(_, list)| list.len()).sum();
+        if finished > 0 {
+            rows.push(Row::new("Play again", Act::Open(Page::Again)).right(finished.to_string()).note("Missions you have finished."));
+        }
         rows.extend(self.apps.iter().map(|a| {
             let row = Row::new(a.name.clone(), Act::Do(Order::App(a.id.clone())));
             row.right(a.right.clone()).note(a.note.clone()).why(a.why.clone())
         }));
         let why = if self.wanted {
             Some("Not while the police are after you.")
-        } else if self.running.is_some() || self.work.is_some() {
+        } else if self.running.is_some() || self.work.is_some() || self.replay.is_some() {
             Some("Not in the middle of a job.")
         } else {
             None
@@ -521,6 +604,9 @@ impl Phone {
             Page::Work => "Jobs".into(),
             Page::Messages => "Messages".into(),
             Page::Cab => "Call a taxi to".into(),
+            Page::Again => "Play again".into(),
+            Page::Act(name) => name.clone(),
+            Page::Cars => format!("{VALET} - bring me"),
         };
         let note = match (&self.question, self.refused.is_empty(), rows.get(chosen)) {
             (Some((ask, _)), ..) => format!("{ask} Accept or back."),
