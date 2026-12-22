@@ -252,7 +252,8 @@ What this says:
 1. **Bevy is not the problem.** Its ECS takes 1 to 2 of 100 instructions. In a separate test one idle system costs about
    50 ns, one entity in a query 1.4 to 1.8 ns, and a frame without changes asks for no memory.
 2. **One search is over four tenths of the full rules and nearly a third of the low ones.** `Graph::nearest` in
-   `crates/oc-traffic/src/graph.rs` walks along every lane of the city on every call. A grid, or a box test per lane, would remove most of it, on the PC as well.
+   `crates/oc-traffic/src/graph.rs` walked along every lane of the city on every call. **Now in this branch:** the traffic lane's search by cells, taken over
+   from main (`39f643a8`, `1830caba`). It compiles here; the counts above were made before it, and what it saves is not counted yet.
 3. **Floats: at most 1.6 to 1.8 million single operations a frame on low**, 5 to 6 million on full. With FPU instructions that is fine. By our
    estimate, calls to small FPU helpers add some 10 to 15 million instructions on low, and software floats about 70 million: a quarter of a
    second a frame on a CM4, half a second to over one on BigMig. **So the route must give FPU code.** No LLVM does today. Turning LLVM's
@@ -341,6 +342,14 @@ Four times the pixels cost 2 of 100 more. **Triangles are what costs, not pixels
 [The card's pictures](shots/3d/bigmig-lists-320.png): the upper half is the card, the lower half our software renderer, both made on BigMig. Views 3 and 7 leave out
 trees some 300 m away, as the software renderer does.
 
+**Since then a third less is sent** (`93482b97`): faces that look away and things too small to see stay out before the library hears of them. Counted on the
+PC, **not yet timed on BigMig**: 3,095 triangles on average on full instead of 4,791, 1,140 on low instead of 1,855. Against the pictures from before, at most
+0.11 of 100 pixels differ clearly.
+
+One later run took 75.7 ms at 640x480 on full, over twice the 32.6 above, while 320x240 stayed at 31.8. The cause is not known. That run came after a first try of
+the game that had ended in an error and left its screen open, which the program now closes itself (`c11311ba`). **Until both versions have run one after
+the other on a freshly started machine, 640x480 for nearly nothing is not certain.**
+
 What each kind of call costs there, best of three:
 
 | Call | Time |
@@ -366,7 +375,7 @@ One frame on low, rules and picture, on BigMig. The rules are **an estimate**, r
 | To the card | | in the line above | 0.5 |
 | **Whole frame** | | **about 100 to 145: 7 to 10 pictures a second** | about 120 to 185: 5 to 8 |
 
-**What 10 pictures a second takes:** 100 ms, so some 80 for the rules, about 4.5 million PC instructions. The nearest-lane search gives back up to 2.1 million, the
+**What 10 pictures a second takes:** 100 ms, so some 80 for the rules, about 4.5 million PC instructions. The new nearest-lane search gives back up to 2.1 million, the
 five systems above perhaps a third of what is left. That reaches it with a little to spare. The game's rules take one step of a tenth of a second for each picture
 at that rate, so they already run only 10 times a second without a change in the game.
 
@@ -422,7 +431,7 @@ handing over, before the hidden was left out:
 - BigMig's lines come from the tables above: drawing measured, rules estimated. "Nearest lane fixed" takes away the whole cost of that search; the new
   search will cost something.
 - The CM4's and the Pi's lines are older guesses from bare speeds and may be too good.
-- 640x480 costs 1 ms more than 320x240 through MiniGL; in software it is not worth trying.
+- 640x480 cost 1 ms more than 320x240 through MiniGL in two runs and twice as much in a third, see above; in software it is not worth trying.
 - Any of these can be wrong by a factor of two. Sound is not in them.
 
 ### How the renderer meets the weak spots of BigMig
@@ -478,7 +487,7 @@ handing over, before the hidden was left out:
 | 2 | **Done on BigMig:** floats run in its FPU at 225 to 263 million a second. Trap: it does not round 32-bit floats held in registers, so results differ in the last digits from the PC. A CM4 is not measured | - | - |
 | 3 | **A std is there** (rust-amiga: files, clock, print, threads) | `core-check`, then the game with `--headless`, says `pass: true` | the size of the program; stack |
 | 4 | Time of one rules frame on the real machine | known, not guessed | the estimates above are wrong |
-| 5 | In the game crates, good for every version: nearest lane by grid (another lane has it). The low setting is **done**: 7 M a frame | 5 M instructions a frame, counted with the tool here | fewer people may feel empty |
+| 5 | In the game crates, good for every version: nearest lane by cells is **in**, not counted again. The low setting is **done**: 7 M a frame | 5 M instructions a frame, counted with the tool here | fewer people may feel empty |
 | 6 | The drawing plugin is **done** for software, with texts, map, signs, gates, piers, hideouts and effects. MiniGL draws right pictures on BigMig, and the game has it as its standard there; the game itself has not run there | `minigl` shows the same as its [`plain` picture](shots/3d/expected-320.png) | MiniGL differs between machines |
 | 7 | **Done on the PC:** the whole city as one big-endian file of 2.5 MB, no streaming needed; coarse cars and people | 2.8 MB textures, about 117 MB RAM | sounds come on top |
 | 8 | Sound through AHI, keys and mouse, saves | playable | - |
@@ -487,8 +496,8 @@ handing over, before the hidden was left out:
 The rest of step 6 can go on now on the PC, without any toolchain. If step 1 or 2 fails, the renderer in
 [`render`](render/src) still works for a small separate program. It uses no floats and only `core` and `alloc`.
 
-**What to do next for BigMig, in this order:** the new lane search; the mission marks (number 5 of the five
-systems); traffic by distance; the walking maps of the hideouts baked. Then measure the game there. If there is room above 10 pictures
+**What to do next for BigMig, in this order:** measure the running game there, system by system (`--spans`); then the mission marks (number 5 of the five
+systems); traffic by distance; the walking maps of the hideouts baked. The measurement may change that order. If there is room above 10 pictures
 a second, give it back in this order: end of the view from 320 to 480 m, small things at 6 instead of 4 eighths of their distance, more people. Each
 is one or two numbers of the setting `Detail` or of the limits, and none needs new art.
 
@@ -539,7 +548,7 @@ were not copied from. Their published figures and ideas are only cited.
 
 ## Changed in the game's own crates
 
-Three separate commits: `135fa89` for the limits, `b9b59aa` for the notes of the screen's texts, `1dba8d6` for what nobody sees or hears. Without these resources being changed, the game
+Two commits from main, the lane search `39f643a8` and `1830caba`, unchanged. And three of our own: `135fa89` for the limits, `b9b59aa` for the notes of the screen's texts, `1dba8d6` for what nobody sees or hears. Without these resources being changed, the game
 does what it did before:
 
 | Resource | Where | Default | Low |
@@ -553,7 +562,8 @@ does what it did before:
 
 ## Not proven
 
-- The game running on a 68k, on 32 bits or big-endian, and any frame rate of it on an Amiga: it is built, not run. In software only the first version of the renderer has run there; its faster
+- The game running on a 68k, on 32 bits or big-endian, and any frame rate of it on an Amiga: its first start on BigMig ended while loading, because the
+  toolchain had no process number (`std::process::id`); that is mended, the new build has not run. In software only the first version of the renderer has run there; its faster
   loops, texts, map, signs and effects have not. MiniGL has drawn signs and texts there, but no effects.
 - MiniGL in the running game. The code is there, but only the test program has drawn with it on BigMig, and only standing views; texts as tiles were part of them.
 - The renderer's 16-bit order of bytes on a real graphics card. BigMig's 16-bit modes have the bytes swapped; 8 and 32 bits are proven there.
