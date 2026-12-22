@@ -1162,6 +1162,8 @@ pub struct MapShown {
     /// The row of the list that is picked, while the player is in it.
     pub focus: Option<usize>,
     pub search: Option<Search>,
+    /// Ground that belongs to somebody.
+    pub grounds: Vec<Search>,
     /// `Marker, 640 m`.
     pub status: String,
     pub hint: String,
@@ -1317,6 +1319,9 @@ impl MapShown {
         let flat = self.view.flat(a);
         let inside = |x: i32, y: i32| a.holds(x, y);
         city.draw(c, a, &flat, |_, _| true);
+        for s in &self.grounds {
+            draw_search(c, flat.dot(s.at), s.radius * flat.scale, s.ink, a, |_, _| true);
+        }
         if let Some(s) = self.search {
             let (x, y) = flat.dot(s.at);
             draw_search(c, (x, y), s.radius * flat.scale, s.ink, a, |_, _| true);

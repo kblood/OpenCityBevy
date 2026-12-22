@@ -1,6 +1,7 @@
 //! Joins the rules to the game. People and cars exist only near the player; what lasts is in the [`Ledger`].
 
 mod boxes;
+mod corners;
 mod hands;
 mod news;
 mod street;
@@ -9,12 +10,13 @@ mod tests;
 
 use crate::{
     dice::Dice,
-    groups::Group,
+    groups::{GROUPS, Group},
     layout::{LAYOUTS, Layout},
     mind::{Guard, News, Pose, Scene, Squad},
     nav::Nav,
     sense::{self, Noise, NoiseKind, Prey, clear, daylight, flat},
     stash::{self, Ledger, Morning},
+    turf::Deed,
     wants::*,
 };
 use bevy::{ecs::system::SystemParam, prelude::*, tasks::AsyncComputeTaskPool};
@@ -41,10 +43,11 @@ impl Plugin for HideoutsPlugin {
         app.add_message::<Haul>().init_resource::<Boxes>();
         app.init_resource::<Gangs>().init_resource::<Lamps>().init_resource::<Noticed>().insert_resource(news::list());
         app.init_resource::<Smokes>().init_resource::<Disguise>();
-        let think = (tend, listen, hands::hands, hands::buyers, street::rides, squads, street::hunt).chain();
+        app.add_message::<Hint>().add_message::<TakeWeapon>().init_resource::<Grounds>().init_resource::<Work>();
+        let think = (tend, listen, hands::hands, hands::buyers, street::rides, squads, street::hunt, corners::corners).chain();
         app.add_systems(Update, think.in_set(Hands).in_set(Phase::Think).run_if(resource_exists::<Town>));
         app.add_systems(Update, hands::burden.after(Phase::Think).before(Phase::Move));
-        let react = (news::falls, news::cars, news::missions, news::saves, news::tell).chain();
+        let react = (news::falls, corners::blows, news::cars, news::missions, news::saves, news::tell).chain();
         app.add_systems(Update, react.in_set(Phase::React).run_if(resource_exists::<Town>));
         app.add_systems(Update, boxes::haul.in_set(Phase::React).after(news::saves).run_if(resource_exists::<Town>));
     }
@@ -140,6 +143,7 @@ pub(crate) struct Gangs {
     told: Vec<(usize, What)>,
     mornings: Vec<Morning>,
     hunt: Option<street::Hunt>,
+    turf: corners::Turf,
     dice: Dice,
     tick: f32,
 }
@@ -161,6 +165,7 @@ impl Default for Gangs {
             told: Vec::new(),
             mornings: Vec::new(),
             hunt: None,
+            turf: corners::Turf::default(),
             dice: Dice(0x1de0),
             tick: 0.0,
         }
@@ -182,6 +187,7 @@ pub(crate) struct Around<'w, 's> {
     view: Res<'w, View>,
     goal: Option<Res<'w, Goal>>,
     wanted: Option<Res<'w, Wanted>>,
+    plenty: Option<Res<'w, Plenty>>,
     me: Query<'w, 's, Me, With<Player>>,
 }
 impl Around<'_, '_> {
@@ -193,6 +199,10 @@ impl Around<'_, '_> {
     }
     fn free(&self) -> bool {
         self.pressed.focus == Focus::Game && self.clock.dt > 0.0
+    }
+    /// How many people the city may have.
+    fn plenty(&self) -> Plenty {
+        self.plenty.as_deref().copied().unwrap_or_default()
     }
     /// The player looks elsewhere, or something is in between.
     fn hidden(&self, at: Vec3) -> bool {
@@ -221,6 +231,8 @@ pub(crate) struct Out<'w, 's> {
     blocks: MessageWriter<'w, Blocks>,
     rumour: MessageWriter<'w, Rumour>,
     boat: MessageWriter<'w, LayBoat>,
+    hint: MessageWriter<'w, Hint>,
+    back: MessageWriter<'w, TakeWeapon>,
 }
 impl Out<'_, '_> {
     fn person(&mut self, group: &Group, weapon: &'static str, seed: u32, at: Vec3, yaw: f32, now: f64) -> Soul {
@@ -241,6 +253,24 @@ impl Out<'_, '_> {
     /// What came of something the player just did.
     fn answer(&mut self, text: impl Into<String>) {
         self.notice.write(Notice { text: text.into(), big: false, answer: true });
+    }
+    /// One of a group says something, if there is anything to say.
+    fn speak(&mut self, group: usize, text: Option<&str>, kind: Spoken) {
+        if let Some(text) = text {
+            self.say.write(Say { who: GROUPS[group].name.into(), text: text.into(), seconds: 2.8, kind });
+        }
+    }
+    /// How to get along with those at the corners. The HUD shows it once.
+    fn lesson(&mut self) {
+        let text = "Weapons away at a group's corner. {interact}: ask for work.".into();
+        self.hint.write(Hint { id: "street-groups".into(), title: "Street groups".into(), text });
+    }
+    /// One of ours walks on as anybody does, without a weapon.
+    fn part(&mut self, soul: &Soul) {
+        if soul.armed {
+            self.back.write(TakeWeapon { who: soul.entity, weapon: soul.weapon });
+        }
+        self.release.write(Release { entity: soul.entity, to: corners::PEOPLE });
     }
     fn sound(&mut self, name: &str, at: Vec3, volume: f32) {
         self.sound.write(PlaySound { name: name.into(), at: Some(at), volume, pitch: 1.0 });
@@ -350,12 +380,15 @@ fn tend(mut gangs: ResMut<Gangs>, a: Around, mut out: Out) {
             out.blocks.write(Blocks { key: format!("hideouts/{}", l.id), blocks: l.blocks.clone() });
             (g.sites[i].nav, g.sites[i].stale) = (None, true);
         }
+        corners::walls(&mut out);
+        g.turf.stale = u16::MAX;
         if g.ledger == Ledger::default() {
             g.ledger.day = a.clock.day;
         }
     }
     let Ok((_, body, _, dead)) = a.me.single() else { return };
     if a.clock.day != g.ledger.day {
+        let days = a.clock.day.saturating_sub(g.ledger.day).min(10);
         let sites = &g.sites;
         let kept = |id: &str| Layout::find(id).is_none_or(|i| sites[i].squad.is_some() || !sites[i].reserved_by.is_empty());
         let news = g.ledger.mornings(&LAYOUTS, a.clock.day, kept, &mut g.dice);
@@ -366,6 +399,13 @@ fn tend(mut gangs: ResMut<Gangs>, a: Around, mut out: Out) {
             }
         }
         g.sites.iter_mut().for_each(|s| s.stale = true);
+        g.turf.morning();
+        for _ in 0..days {
+            let mut dice = g.turf.dice;
+            let change = g.ledger.streets.morning(|i| g.turf.kept(i), &mut dice);
+            g.turf.dice = dice;
+            g.turf.changed.extend(change);
+        }
     }
     for (i, l) in LAYOUTS.iter().enumerate() {
         let site = &mut g.sites[i];
@@ -424,6 +464,10 @@ fn leave(site: &mut Site, i: usize, ledger: &mut Ledger, day: u32, told: &mut Ve
     let Some(visit) = site.visit.take() else { return 0 };
     let (l, v) = (&LAYOUTS[i], visit.known);
     let bonus = ledger.leave(l, &v, day);
+    let deed = if v.safe || v.worth > 0 { Some(Deed::Robbed(v.seen || v.alarm)) } else { (v.dead > 0).then_some(Deed::Killed) };
+    if let Some(deed) = deed {
+        ledger.streets.did(l.group.index(), deed);
+    }
     let r = ledger.of(l.id);
     if let Some(squad) = &site.squad {
         // The dead stay away until it fills up again; who only slept is missed after a robbery.

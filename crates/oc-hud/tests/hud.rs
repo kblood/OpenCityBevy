@@ -114,6 +114,7 @@ fn full(w: i32, h: i32, city_at: Vec2, route: &[Vec2]) -> Shown {
                 route: &mut route.iter().copied(),
                 route_ink: ROUTE_GOAL,
                 search: Some(search),
+                grounds: &[],
             },
         )),
         vitals: Some(Vitals { health: 64, armour: 45, flash: false }),
@@ -1292,6 +1293,7 @@ fn every_screen_is_drawn_quickly_enough() {
                         route: &mut line.iter().copied(),
                         route_ink: ROUTE_MARKER,
                         search: Some(Search { at: route.path[0], radius: 50.0, ink: BLUE }),
+                        grounds: &[],
                     },
                 )),
                 dash: Some(Dash { speed: i as u32, gear: '2', shape: 80 }),
@@ -1362,6 +1364,7 @@ fn every_screen_is_drawn_quickly_enough() {
                 route: line.clone(),
                 route_ink: ROUTE_MARKER,
                 search: Some(Search { at: route.path[0] + 50.0, radius: 80.0, ink: BLUE }),
+                grounds: Vec::new(),
                 status: "Downtown  -  Marker, 640 m".into(),
                 hint: Bindings::default().say("Click: mark  Wheel: zoom  {legend}: list  {map}: back", Side::Keys),
             };

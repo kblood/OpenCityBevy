@@ -69,6 +69,7 @@ impl Plugin for HudPlugin {
             .init_resource::<GameCard>()
             .init_resource::<Chart>()
             .init_resource::<MapLines>()
+            .init_resource::<MapGrounds>()
             .init_resource::<Mirror>()
             .init_resource::<MenuPicture>()
             .init_resource::<Finder>()
@@ -1012,6 +1013,7 @@ struct Around<'w, 's> {
     pad: Res<'w, OnPad>,
     swims: Res<'w, Swims>,
     lines: Res<'w, MapLines>,
+    grounds: Res<'w, MapGrounds>,
     wheel: Res<'w, Wheel>,
     scope: Res<'w, Scope>,
     picture: Res<'w, MenuPicture>,
@@ -1241,6 +1243,14 @@ fn search(game: &Around, steady: bool, now: f64) -> Option<Search> {
     Some(Search { at: flat(wanted.last_known?), radius, ink })
 }
 
+fn grounds(all: &MapGrounds) -> Vec<Search> {
+    all.0.iter().map(|g| Search { at: g.at, radius: g.radius, ink: [g.ink[0], g.ink[1], g.ink[2], 255] }).collect()
+}
+/// Whose ground a place is.
+fn ground_at(all: &MapGrounds, at: Vec2) -> &str {
+    all.0.iter().find(|g| g.at.distance(at) < g.radius).map_or("", |g| &g.name)
+}
+
 fn route_ink(gps: &Gps) -> crate::canvas::Ink {
     if gps.to_marker() { ROUTE_MARKER } else { ROUTE_GOAL }
 }
@@ -1265,7 +1275,7 @@ fn map_shown(hud: &Hud, game: &Around, settings: &Settings, bindings: &Bindings,
     let map = &hud.pages.map;
     let thing = match map.mark_at(&marks, dot, w, h) {
         Some(m) => m.icon.name(),
-        None => map.line_at(&lines, dot, w, h).map_or("", |l| &l.name),
+        None => map.line_at(&lines, dot, w, h).map_or_else(|| ground_at(&game.grounds, map.world(dot, w, h)), |l| l.name.as_str()),
     };
     let status = [thing, place, &to].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("  -  ");
     MapShown {
@@ -1276,6 +1286,7 @@ fn map_shown(hud: &Hud, game: &Around, settings: &Settings, bindings: &Bindings,
         route: hud.gps.route.iter().flat_map(|r| r.ahead()).collect(),
         route_ink: route_ink(&hud.gps),
         search: search(game, true, 0.0),
+        grounds: grounds(&game.grounds),
         lines,
         kinds: kinds(game.blips.as_deref(), &game.lines, &hud.city, settings),
         focus: hud.pages.legend,
@@ -1309,6 +1320,7 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
             route: &mut hud.gps.route.iter().flat_map(|r| r.ahead()),
             route_ink: route_ink(&hud.gps),
             search,
+            grounds: &grounds(&game.grounds),
         },
     );
     let part = |v: f32, full: f32| (v / full.max(1.0) * 100.0).ceil().clamp(0.0, 100.0) as u8;

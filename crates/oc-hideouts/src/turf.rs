@@ -419,6 +419,8 @@ pub struct Look {
     pub seen: bool,
     pub armed: bool,
     pub regard: Regard,
+    /// Has a spray can at their wall.
+    pub paints: bool,
     /// On a mission, or the police are after them: a bad time for a quarrel.
     pub busy: bool,
     pub down: bool,
@@ -426,6 +428,7 @@ pub struct Look {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Why {
     Weapon,
+    Paint,
     Grudge,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -477,6 +480,7 @@ impl Mood {
     pub fn think(&mut self, look: &Look) -> Option<Word> {
         let now = look.now;
         let cause = match look.regard {
+            _ if look.paints => Some(Why::Paint),
             Regard::Friend => None,
             Regard::Unwelcome | Regard::Enemy => Some(Why::Grudge),
             Regard::Stranger => look.armed.then_some(Why::Weapon),
@@ -518,6 +522,111 @@ impl Mood {
     }
 }
 
+// ---- what they say -------------------------------------------------------------------------------------------------------
+
+/// What those at a corner say. The rest is in the group's own [`Lines`](crate::groups::Lines).
+#[derive(Debug)]
+pub struct Talk {
+    /// To each other, and to a friend.
+    pub idle: &'static [&'static str],
+    pub friend: &'static [&'static str],
+    pub weapon: &'static [&'static str],
+    pub paint: &'static [&'static str],
+    pub grudge: &'static [&'static str],
+    pub again: &'static [&'static str],
+    pub fight: &'static [&'static str],
+    pub content: &'static [&'static str],
+    pub call: &'static [&'static str],
+    /// To another group that comes to their corner, or whose corner they come to.
+    pub rival: &'static [&'static str],
+    /// `{}` is the corner the work leads to.
+    pub carries: &'static str,
+    pub paints: &'static str,
+    pub nothing: &'static str,
+}
+/// In the order of [`GROUPS`].
+pub static TALK: [Talk; 3] = [
+    Talk {
+        idle: &["Smile. Somebody may be looking.", "I wrote them a thank-you note. They cried.", "We are two compliments behind today."],
+        friend: &["A pleasure, as always!", "Our favourite customer!"],
+        weapon: &["Would you kindly put that away?", "We do not discuss things with that in the room."],
+        paint: &["Excuse me. That wall is taken."],
+        grudge: &["You are no longer a valued customer. Please go.", "We have your name on a list. The short one."],
+        again: &["We are asking nicely. This is nicely.", "The nice part is nearly over."],
+        fight: &["Colleagues, the customer is wrong!", "We regret what happens next!"],
+        content: &["Thank you for your understanding.", "Do come again. Not today."],
+        call: &["Two colleagues to the corner, if it is no trouble!"],
+        rival: &["This corner is fully booked.", "With all respect, and there is little: leave."],
+        carries: "Would you take this parcel to {}? Do not shake it. Thank you ever so much.",
+        paints: "There is an ugly picture at {}. Kindly put ours over it.",
+        nothing: "Nothing today, thank you for asking.",
+    },
+    Talk {
+        idle: &["Wind turns at nine.", "Seen the boat? Neither have I.", "Too many gulls. One of them is counting us."],
+        friend: &["You again. Good.", "All quiet. Stay if you like."],
+        weapon: &["Put it away.", "Not here. Not that."],
+        paint: &["Hands off the wall."],
+        grudge: &["You took from the harbour. Walk.", "Wrong street."],
+        again: &["I said it once.", "Last wave."],
+        fight: &["Over the side.", "High water!"],
+        content: &["Good. Keep walking.", "Fine."],
+        call: &["Two more. Corner. Now."],
+        rival: &["This side is ours.", "Ebb, or flood. You choose."],
+        carries: "This goes to {}. You carried nothing.",
+        paints: "Wrong picture at {}. Fix it.",
+        nothing: "Nothing. Go home.",
+    },
+    Talk {
+        idle: &[
+            "Is this queue moving? Is this a queue?",
+            "I stamped it twice, to be safe.",
+            "Loitering is allowed with a permit. We have the permit.",
+        ],
+        friend: &["Your papers are in order, as ever!", "A model citizen. I shall note it."],
+        weapon: &["That item needs form nine. Put it away.", "Weapons are handled on Thursdays only!"],
+        paint: &["That wall has a permit! You have not!"],
+        grudge: &["Your access to this pavement was withdrawn.", "There is an open case about you. Leave, please."],
+        again: &["This is the second reminder.", "Final notice!"],
+        fight: &["The deadline has passed!", "Enforcement! Enforcement!"],
+        content: &["Compliance noted. Thank you.", "The case is closed for today."],
+        call: &["Two additional stewards to this corner, urgently, signed, me!"],
+        rival: &["This corner is registered. To us.", "You were sent a letter about this!"],
+        carries: "Deliver this file to {}. Do not read it. It is very dull.",
+        paints: "The sign at {} is out of date. Replace it with ours.",
+        nothing: "No open positions. Ask again later.",
+    },
+];
+
+/// The name of a group with the word that fits it: the Tide is, the Stewards are.
+pub fn verb(group: usize, one: &str, many: &str) -> String {
+    let g = &GROUPS[group];
+    format!("{} {}", g.name, if g.many { many } else { one })
+}
+/// What the player reads when a group thinks otherwise of them than before.
+pub fn regarded(group: usize, now: Regard, better: bool) -> String {
+    let text = match now {
+        Regard::Friend => verb(group, "takes you for a friend", "take you for a friend"),
+        Regard::Stranger if better => verb(group, "lets you be again", "let you be again"),
+        Regard::Stranger => verb(group, "is no friend of yours any more", "are no friends of yours any more"),
+        Regard::Unwelcome if better => verb(group, "still wants you off its streets", "still want you off their streets"),
+        Regard::Unwelcome => verb(group, "wants you off its streets", "want you off their streets"),
+        Regard::Enemy => verb(group, "fights you on sight", "fight you on sight"),
+    };
+    text.to_uppercase()
+}
+/// What the player reads when a corner has another holder.
+pub fn changed(change: &Change) -> String {
+    let name = CORNERS[change.corner].name;
+    let text = match change.to {
+        Some(g) => verb(g, &format!("holds {name} now"), &format!("hold {name} now")),
+        None => format!("{name} is nobody's now"),
+    };
+    text.to_uppercase()
+}
+/// The colour of each group on the map, and of ground that nobody holds.
+pub const INKS: [u32; 3] = [0xe0b04a, 0x3fa6c8, 0x62b862];
+pub const QUIET: u32 = 0x9c9c9c;
+
 // ---- work ---------------------------------------------------------------------------------------------------------------
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -536,6 +645,20 @@ pub struct Job {
     pub to: usize,
     pub until: f64,
     pub pays: i64,
+}
+impl Job {
+    /// For the goal on the screen.
+    pub fn text(&self) -> String {
+        let name = CORNERS[self.to].name;
+        match self.task {
+            Task::Carry => format!("Bring the parcel to {name}"),
+            Task::Paint => format!("Paint over the picture at {name}"),
+        }
+    }
+    /// Where one stands to do it, before the wall.
+    pub fn at(&self) -> Vec3 {
+        CORNERS[self.to].place(0.0, 0.8)
+    }
 }
 
 impl Streets {

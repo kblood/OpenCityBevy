@@ -275,6 +275,35 @@ pub struct Disguise(pub Option<(&'static str, f32)>);
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct Smokes(pub Vec<(Vec3, f32)>);
 
+// ---- the streets ------------------------------------------------------------------------------------------------------
+
+/// The ground round each corner of the streets that the groups hold, for the map. Always the same corners in the same order. Written
+/// by this crate when one changes hands. **Core** passes it on to the HUD.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Grounds(pub Vec<Ground>);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ground {
+    pub name: &'static str,
+    /// The name of the group that holds it, or `nobody`.
+    pub group: &'static str,
+    pub at: Vec3,
+    pub radius: f32,
+    /// `0xrrggbb`
+    pub colour: u32,
+}
+
+/// The work that the player does for a group. **Core** shows it as the goal while no mission has one, word for word: this crate knows
+/// its own goal by its text. Without it the work is only a mark on the map.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Work(pub Option<Aim>);
+#[derive(Clone, Debug, PartialEq)]
+pub struct Aim {
+    pub text: String,
+    /// Seconds.
+    pub left: f32,
+    pub at: Vec3,
+}
+
 // ---- boxes in cars -----------------------------------------------------------------------------------------------------
 
 /// A box of goods changes its place. Anyone writes it, **this crate answers** in `Phase::React`: it keeps all boxes that a buyer

@@ -262,6 +262,7 @@ pub struct SmallMap {
     route: Vec<(i32, i32)>,
     route_ink: Ink,
     search: Option<(i32, i32, i32, Ink)>,
+    grounds: Vec<(i32, i32, i32, Ink)>,
     north: (i32, i32),
 }
 
@@ -278,6 +279,8 @@ pub struct SmallMapInput<'a> {
     pub route: &'a mut dyn Iterator<Item = Vec2>,
     pub route_ink: Ink,
     pub search: Option<Search>,
+    /// Ground that belongs to somebody.
+    pub grounds: &'a [Search],
 }
 
 /// Metres shown at walking pace, and with speed added: 52 to 94 as in the Unity game, or more to show a search.
@@ -330,6 +333,10 @@ impl SmallMap {
             route.push(round(near));
         }
         let north = pin(view.dot(view.centre + NORTH * radius * 4.0)).1;
+        let ring = |s: Search| {
+            let p = round(view.dot(s.at));
+            (p.0, p.1, (s.radius * scale) as i32, s.ink)
+        };
         SmallMap {
             round: i.round,
             view,
@@ -337,10 +344,8 @@ impl SmallMap {
             marks,
             route,
             route_ink: i.route_ink,
-            search: i.search.map(|s| {
-                let p = round(view.dot(s.at));
-                (p.0, p.1, (s.radius * scale) as i32, s.ink)
-            }),
+            search: i.search.map(ring),
+            grounds: i.grounds.iter().filter(|s| s.at.distance(i.at) < s.radius + radius * 1.5).map(|s| ring(*s)).collect(),
             north: round(north),
         }
     }
@@ -352,6 +357,9 @@ impl SmallMap {
         let from_middle = move |x: i32, y: i32| (x as f32 + 0.5 - cx).powi(2) + (y as f32 + 0.5 - cy).powi(2);
         let keep = move |x: i32, y: i32| a.holds(x, y) && (!round || from_middle(x, y) < (half - 0.6).powi(2));
         city.draw(c, a, &self.view, keep);
+        for (x, y, r, ink) in &self.grounds {
+            draw_search(c, (*x as f32, *y as f32), *r as f32, *ink, a, keep);
+        }
         if let Some((x, y, r, ink)) = self.search {
             draw_search(c, (x as f32, y as f32), r as f32, ink, a, keep);
         }
