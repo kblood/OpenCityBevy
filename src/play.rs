@@ -6,8 +6,9 @@
 //! - `police s`: tells where the patrol cars are
 //! - `walk x z`, `run x z`, `drive x z [speed] [through]`, `steal parked|driven|model [n]`, `out`, `dive`
 //! - `fight role n seconds`, `fire seconds [left|right|ahead]`
-//! - `near model metres [parked]`: sets the player down with a look at the nearest of these vehicles (`army_heli` too), `gaze model
+//! - `near model metres [parked]`: sets the player down with a look at the nearest of these vehicles (`army_heli` and `roadblock` too), `gaze model
 //!   seconds`: keeps looking at it, `flee metres`: sets the player down that far off, where nobody sees the place
+//! - `roam seconds`: runs to and fro about the place, as somebody does who is hunted; with `guard` handcuffs are always shaken off
 //! - `frames seconds name`: lets the frames run free and measures them
 //! - `choose text`: moves to that row of the open menu and takes it
 //! - `follow seconds [skip]`: does what the map asks until the mission or the job is over; with `skip` the car is set down
@@ -163,6 +164,9 @@ struct Play {
     goal: String,
     text: String,
     health: f32,
+    /// Where `roam` began, and whether E is down this frame.
+    home: Vec2,
+    shakes: bool,
     done: bool,
     failed: Vec<String>,
 }
@@ -178,6 +182,12 @@ fn turn(from: f32, to: f32) -> f32 {
 impl Play {
     fn say(&self, clock: f64, text: impl AsRef<str>) {
         println!("{clock:7.1}  {}", text.as_ref());
+    }
+
+    /// Every other frame.
+    fn shake(&mut self) -> bool {
+        self.shakes = !self.shakes;
+        self.shakes
     }
 
     /// Turns the view towards a place; how far off it still is.
@@ -713,6 +723,7 @@ struct Look<'w, 's> {
     >,
     cars: Query<'w, 's, (Entity, &'static Body, &'static Vehicle, &'static Motion, &'static Owner), Without<Person>>,
     ships: Query<'w, 's, &'static Body, (With<oc_army::wants::Gunship>, Without<Person>)>,
+    army: Res<'w, oc_army::wants::ArmyFront>,
 }
 
 #[derive(SystemParam)]
@@ -1001,6 +1012,9 @@ fn act(
             let of = |c: &&Wagon| c.vehicle.model == word(1) && watch::in_depot(c.at) == parked;
             let body = |c: &Wagon| Body { at: c.at, yaw: c.yaw, velocity: c.velocity, half: c.half };
             let all = w.cars.iter().filter(of).map(body).chain(ships.iter().copied().filter(|_| word(1) == "army_heli"));
+            let block = look.army.0.iter().find(|f| f.1 == oc_army::ROADBLOCK && word(1) == "roadblock");
+            let block = block.map(|f| Body { at: Vec3::new(f.0.x, 0.0, f.0.y), half: Vec3::new(3.0, 1.3, 3.0), ..default() });
+            let all = all.chain(block);
             match all.min_by(|a, b| far(a).total_cmp(&far(b))) {
                 None => done = Some(false),
                 Some(b) if word(0) == "near" => {
@@ -1022,6 +1036,15 @@ fn act(
                 w.game.solids.slide(*at, 0.4, 0.4, 1.9).0.distance(*at) < 0.05 && !watch::sees(&w.game.solids, &view, &old)
             });
             done = Some(place.is_some());
+        }
+        "roam" => {
+            if first {
+                play.home = w.at();
+            }
+            let turn = (t / 5.0).floor() * 2.4;
+            let goal = play.home + Vec2::new(turn.sin(), turn.cos()) * 16.0;
+            play.walk(&w, &mut hands, goal, true, 1.0);
+            done = (t > number(1, 10.0)).then_some(true);
         }
         "frames" => {
             if first {
@@ -1166,6 +1189,9 @@ fn act(
             println!("play: no command '{other}'");
             done = Some(false);
         }
+    }
+    if play.guard && w.prompt.text.contains("BREAK FREE") && play.shake() {
+        hands.keys.push(KeyCode::KeyE);
     }
     drop(w);
     if let (Some((to, yaw)), Some(seat)) = (play.jump.take(), seated) {
@@ -1350,6 +1376,8 @@ impl Plugin for PlayPlugin {
                 goal: String::new(),
                 text: String::new(),
                 health: 100.0,
+                home: Vec2::ZERO,
+                shakes: false,
                 done: false,
                 failed: Vec::new(),
             })

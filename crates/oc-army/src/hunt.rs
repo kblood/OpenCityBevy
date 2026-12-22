@@ -109,6 +109,8 @@ pub struct Hunt {
     leaving: f32,
     ended: f64,
     dropped: bool,
+    /// It was called off; nobody turns round, although the stars may take a moment to go.
+    off: bool,
     /// Ever sent in this hunt. They only grow.
     pub vehicles: u32,
     pub soldiers: u32,
@@ -151,7 +153,7 @@ impl Hunt {
                     return Some(Order::End);
                 }
                 // Whoever has not left yet turns round. Nobody new comes for it: the plan goes on where it was.
-                (five && unseen < 0.5 && self.leaving < HOME / 2.0).then(|| {
+                (five && !self.off && unseen < 0.5 && self.leaving < HOME / 2.0).then(|| {
                     self.stage = Stage::On;
                     Order::Return
                 })
@@ -179,7 +181,7 @@ impl Hunt {
     /// The player died, was arrested or a save was loaded.
     pub fn stop(&mut self, now: f64) {
         if self.active() {
-            (self.stage, self.leaving, self.ended) = (Stage::Home, 0.0, now);
+            (self.stage, self.leaving, self.ended, self.off) = (Stage::Home, 0.0, now, true);
         }
         self.at_five = 0.0;
     }
@@ -232,6 +234,13 @@ mod tests {
         // They leave even if somebody cannot get away, and five stars that never drop bring no second hunt.
         assert_eq!(ends.len(), 1);
         assert!(ends[0] < 60.0 + LOST as f64 + HOME as f64 + 2.0);
+        // An arrest is known before the stars go.
+        let mut h = Hunt::default();
+        for i in 0..100 {
+            h.step(i as f64, 1.0, 5, 0.0, 1);
+        }
+        h.stop(100.0);
+        assert!((101..110).all(|i| h.step(i as f64, 1.0, 5, 0.0, 1).is_none()) && !h.on());
         // A new crime after a quiet while does.
         let (n, _, ends) = play(|t| if t % 400.0 < 60.0 { 5 } else { 0 }, |_| 0.0, |_, _| 0, 1100.0);
         assert_eq!((n, ends.len()), (3 * 4, 3));

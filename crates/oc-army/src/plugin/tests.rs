@@ -52,6 +52,10 @@ fn stand_in(
                 commands.entity(old).remove::<Seated>();
             }
             commands.entity(m.who).insert(Seated { car: m.car, seat: m.seat });
+            if m.force {
+                // As core does.
+                commands.entity(m.car).insert(Owner("core"));
+            }
         }
     }
     for m in news.p3().read().copied().collect::<Vec<_>>() {
@@ -235,6 +239,7 @@ fn unhurt_soldiers_get_back_in_and_drive_home_when_the_stars_drop() {
     g.wanted(4, false);
     g.run(110.0);
     assert_eq!((g.all::<Ride>().len(), g.all::<Trooper>().len()), (0, 0), "{:?}", g.hunt);
+    assert_eq!(g.all::<Vehicle>().len(), 0, "none is left standing in the street");
     assert_eq!(*g.hunt.last().unwrap(), HuntEvent::Over);
 }
 

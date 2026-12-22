@@ -5,7 +5,7 @@ use crate::{
     car::Car,
     citymesh,
     core::{Built, Fleet},
-    game::{Arrived, Game, Loader, car_file},
+    game::{ARMY, Arrived, Game, Loader, car_file},
     join::{
         army,
         copter::{self, AIRCRAFT},
@@ -121,12 +121,14 @@ fn car_mesh(vertices: &[[f32; 8]], skin: usize) -> (Mesh, Aabb) {
     b.finish()
 }
 
-fn wheel_mesh(radius: f32, outward: f32) -> (Mesh, Aabb) {
+fn wheel_mesh(radius: f32, outward: f32, army: bool) -> (Mesh, Aabb) {
     let mut b = Builder::default();
     // Lorries have broad tyres.
     let half = (radius * 0.5 - 0.1).max(0.105);
     let tyre = Paint::new(0x232428, Layer::Plain);
-    let (rim, dark) = (Paint::new(0xb4b8bc, Layer::Plain), Paint::new(0x4a4d52, Layer::Plain));
+    // The army has painted steel, others have spokes.
+    let (rim, dark) = if army { (0x5c6344, 0x525a3d) } else { (0xb4b8bc, 0x4a4d52) };
+    let (rim, dark) = (Paint::new(rim, Layer::Plain), Paint::new(dark, Layer::Plain));
     let sides = 10;
     let at = |r: f32, i: usize, x: f32| {
         let a = i as f32 / sides as f32 * std::f32::consts::TAU;
@@ -223,7 +225,7 @@ fn setup(
         wheels: (models.iter().enumerate())
             .map(|(i, m)| match &m.bike {
                 Some(b) => [&b.front, &b.wheels[0], &b.wheels[1]].map(|v| add(car_mesh(v, i))).into(),
-                None => [-1.0, 1.0].map(|side| add(wheel_mesh(m.wheel_radius, side))).into(),
+                None => [-1.0, 1.0].map(|side| add(wheel_mesh(m.wheel_radius, side, ARMY.contains(&m.id.as_str())))).into(),
             })
             .collect(),
         blob: add(blob_mesh()),
