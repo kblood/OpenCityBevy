@@ -57,6 +57,55 @@ pub struct RadioNews {
     pub text: String,
 }
 
+/// The player's hands are empty now, because the story says so: their weapons lie in a box at the police station, or they would not
+/// draw one on this person. Written by this crate each frame. **Weapons and melee** treat it as they treat a swimmer: nothing is
+/// drawn and no blow starts, and what the player carries is there again afterwards.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Unarmed(pub bool);
+
+/// How the story ended, once it has: read from the finished missions, so it is there again after loading. Written by this crate.
+/// **The economy and core** may answer. `Burnt`: nobody owes rent, food at the diner is free, the bank stays shut. `Signed`: rent comes
+/// in every day, and the tower and its helicopter are the player's.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub enum StoryEnd {
+    #[default]
+    Open,
+    Burnt,
+    Signed,
+}
+
+// ---- the army's depot: mirrors of what `oc-army` has in its `wants.rs` ------------------------------------------------------------
+//
+// **Core passes them on.** Without an answer the depot is simply empty ground with the mission's own two guards.
+
+/// Written by this crate each frame. `quiet` is the army's own. `guests` is new, and **the army answers** it: while it is on, the
+/// barrier at the gate stays up and the guards take the player for somebody who belongs there, until a shot falls or somebody is
+/// hurt. When both go off again while the player is still inside, the alarm goes at once, as always. Without `guests` only the loud way
+/// is left: through the barrier.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DepotRules {
+    pub quiet: bool,
+    pub guests: bool,
+}
+/// The army's `DepotEvent::Alarm`.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DepotAlarm;
+
+// ---- boats and aircraft --------------------------------------------------------------------------------------------------
+//
+// Nothing new to pass on: missions use the contract. What they expect of **water** and **air** for a boat or an aircraft in a file:
+//
+// * One of that model that lies or stands free somewhere is borrowed: its `Vehicle::keeper` becomes `Keeper::Story` and is set back
+//   afterwards. `Teleport` brings it to the mission's place. While the keeper is `Story` it must neither be taken away because the
+//   player is far off, nor be sent on a round, nor count as stolen when the player takes it.
+// * Only if there is none, `MakeCar` with a boat's or an aircraft's model is sent. Whoever owns the model answers; **core** must not
+//   make a car of it.
+// * A boat that somebody of the mission steers has `Pedals` written by this crate, as a car has.
+// * `GetIn` for seats 1 to 3 while the player is at the helm: somebody comes along.
+// * `GetIn` for seats 0 to 3 of a boat at anchor out in the bay, which nobody of us can walk to: guests on a yacht, and somebody who
+//   jumps from a pontoon onto a jet ski. The player climbs aboard from the water, at whichever side.
+// * A boat of a mission may lie at anchor for minutes. It does not drift further than a few metres.
+
 // ---- hideouts: mirrors of what `oc-hideouts` has in its `wants.rs`, as much of it as missions use -----------------------------
 //
 // **Core passes them on**, both ways. While [`Hideouts`] is empty nobody answers, and a mission brings its own guards.
@@ -106,6 +155,14 @@ pub enum Happened {
         key: String,
     },
 }
-/// Every hideout's id and where its heart is.
+/// The guards take the player for a guest until there is an alarm, the player hurts one of them or takes what is theirs, or the hideout
+/// is given back. They do not help the player either.
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct SetTruce {
+    pub hideout: String,
+    pub on: bool,
+}
+/// Every hideout's id and where its heart is, and its marks as `id/mark`: `("sunray-motel/cell", ..)`.
+/// **Core** fills it from the heart and the `marks` of the list that hideouts keep.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct Hideouts(pub Vec<(String, Vec3)>);

@@ -72,7 +72,7 @@ pub fn call(desk: &mut Desk, st: &mut Stage, hero: &Hero, n: usize) {
     let new = NewCar { id: "cab", model: &firm.model, paint: colour(&firm.paint), keeper: Keeper::Civilian, at, yaw, motion: Motion::Free };
     let cab = desk.troupe.car(Job::Cab, new, st);
     let seed = 6000 + (st.now() as u32) % 97;
-    desk.troupe.person(Job::Cab, NewPerson { id: "cabbie", role: Role::Story, seed, at, yaw, weapon: None }, st);
+    desk.troupe.person(Job::Cab, NewPerson { id: "cabbie", role: Role::Story, seed, at, height: None, yaw, weapon: None }, st);
     desk.troupe.list.last_mut().expect("just made").seat = Some((cab, 0));
     st.tell(format!("{}: a cab is on its way", firm.name), false);
     desk.cab = Some(Cab { to, name, price, meet, stage: Stand::Coming { since: st.now() } });
@@ -227,7 +227,7 @@ pub fn fire(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
             let new = NewCar { id: "truck", model: &model, paint, keeper: Keeper::Civilian, at, yaw, motion: Motion::Free };
             let truck = desk.troupe.car(Job::Fire, new, st);
             for (n, id) in ["driver", "mate"].into_iter().enumerate() {
-                let new = NewPerson { id, role: Role::Firefighter, seed: 7000 + n as u32, at, yaw, weapon: None };
+                let new = NewPerson { id, role: Role::Firefighter, seed: 7000 + n as u32, at, height: None, yaw, weapon: None };
                 desk.troupe.person(Job::Fire, new, st);
                 desk.troupe.list.last_mut().expect("just made").seat = Some((truck, n as u8));
             }

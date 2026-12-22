@@ -1,0 +1,57 @@
+{
+  "id": "cleaning-rota",
+  "name": "Cleaning Rota",
+  "giver": "Iona Vale",
+  "giver_seed": 4101,
+  "about": "Halfmoon Cleaning has two vans and a key to every carpet in Ledger Heights. We need one van, one pair of overalls and one guard's habits.",
+  "call": [
+    "Iona: I found the cleaners. Halfmoon, of Second Avenue. Very thorough.",
+    "Remy: Are we going to hurt them?",
+    "Iona: We're going to borrow a van while they have soup.",
+    "Iona: Be there soon. It's a small soup."
+  ],
+  "pays": 780,
+  "quiet": 150,
+  "after": ["office-supplies/quiet"],
+  "start": [240.0, 372.0],
+  "people": {
+    "iona": { "name": "Iona", "seed": 4101, "at": [243.0, 372.0], "yaw": -1.5708, "does": "waits" },
+    "cleaner": { "name": "the cleaner", "seed": 5110, "at": [186.0, 368.6], "yaw": 1.5708, "does": "watches", "from": 1 },
+    "guard": { "name": "the guard", "seed": 5101, "at": [84.0, 137.4], "yaw": 1.5708, "does": "waits", "from": 4 }
+  },
+  "cars": {
+    "van": { "name": "the cleaners' van", "model": "dray_box", "paint": "#d9e4e8", "at": [180.0, 374.6], "yaw": -1.5708, "locked": true }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["iona"], "radius": 8.0, "text": "Talk to Iona.",
+      "lines": [
+        "Iona: The pale van down the street. The overalls hang on its mirror to dry.",
+        "Remy: And the person beside it?",
+        "Iona: Is thinking about soup. Come from behind, and let them think.",
+        "Iona: The pass is in the pocket. Mr Loom signed it. Handwriting is his great weakness."
+      ] },
+    { "goal": "take", "thing": "the overalls", "at": [176.0, 372.0], "seconds": 4.0, "radius": 1.8, "watchers": ["cleaner"], "secret": true,
+      "text": "Take the overalls from the van. Stay behind the cleaner's back.",
+      "says": ["Iona: Slowly. Nobody ever ran with a mop."] },
+    { "goal": "enter", "car": "van", "text": "Take the cleaners' van." },
+    { "goal": "deliver", "to": [58.0, 131.5], "radius": 9.0, "car": "van", "shape": ["van", 0.6], "text": "Park the van in the High Street, near the bank.",
+      "says": [
+        "Iona: Drive like somebody who is paid by the hour.",
+        "Remy: How do you know so much about cleaners?",
+        "Iona: They know everything, and nobody asks them. We have that in common."
+      ] },
+    { "goal": "shadow", "who": "guard", "to": [[130.0, 137.4], [144.6, 160.0], [144.6, 188.0], [120.0, 170.0], [64.0, 166.0]], "far": 48.0,
+      "text": "Follow the bank's guard on his evening round. Keep your distance when he looks back.",
+      "says": ["Iona: There he goes, on the hour. Learn his round. Every stop of it."] },
+    { "goal": "talk", "text": "Call Iona.",
+      "lines": [
+        "Remy: Once round the block, and then the yard. He stops at the corner every time.",
+        "Iona: Why there?",
+        "Remy: He sings. He thinks that nobody hears it.",
+        "Iona: How long is the song?",
+        "Remy: Four verses.",
+        "Iona: Then we have four verses. Hum it to me. I need it for the plan."
+      ] }
+  ],
+  "thanks": "$n. The van is under a sheet, and I know the song by heart now. It is not good."
+}

@@ -15,13 +15,13 @@ use oc_figures::{
     swim,
     wants::{Afloat, Perch, Rides},
 };
-use oc_hideouts::wants::Carries;
-use oc_hud::wants::{Bar, Bars};
+use oc_hideouts::wants::{Carries, LayBoat};
+use oc_hud::wants::{Bar, Bars, Swims};
 use oc_sky::wants::Veil;
 use oc_sound::wants::Hum;
 use oc_water::{
     boat::Pose,
-    plugin::{Craft, Water, Yard},
+    plugin::{Craft, OWNER, Water, Yard},
     swim::{Way, wading},
     wants::{Drone, Floats, Footing, Gauges, Murk, Rider, SHORE, Swimmer, solids},
     water::is_basin,
@@ -35,6 +35,7 @@ impl Plugin for WaterJoin {
             Update,
             (
                 (figures, hums, hands).after(Water::Moves).in_set(Phase::Move),
+                key_boat.in_set(Phase::Think),
                 carried.before(core::move_all).in_set(Between::Drive),
                 (settle, deck, ride).chain().after(core::carry_seated).before(core::follow_player).in_set(Between::Drive),
                 dry_eye.after(core::follow_player).before(core::place_transforms).in_set(Between::Drive),
@@ -225,12 +226,29 @@ fn hums(
     }
 }
 
+/// The boat that a found key fits.
+fn key_boat(mut asked: MessageReader<LayBoat>, mut make: MessageWriter<MakeCar>, mut commands: Commands) {
+    for b in asked.read() {
+        make.write(MakeCar {
+            entity: commands.spawn_empty().id(),
+            owner: OWNER,
+            model: b.model.into(),
+            paint: 0xe0ddd0,
+            keeper: Keeper::Player,
+            at: b.at,
+            yaw: b.yaw,
+            motion: Motion::Guided,
+        });
+    }
+}
+
 /// The bar that matters most: air, the water in the boat, strength, the sheet.
-fn bars(gauges: Res<Gauges>, mut bars: ResMut<Bars>) {
+fn bars(gauges: Res<Gauges>, mut bars: ResMut<Bars>, mut swims: ResMut<Swims>) {
     const KEY: &str = "water";
     if !gauges.is_changed() {
         return;
     }
+    swims.set_if_neq(Swims(gauges.strength.is_some()));
     let bar = |text: &str, fill: f32, good: bool| Some(Bar { text: text.into(), fill, good });
     let boat = gauges.boat.as_ref();
     let new = (gauges.breath.and_then(|b| bar("AIR", b, b > 0.35)))
@@ -314,8 +332,10 @@ mod tests {
         };
         let (off, _) = walk(200.0, 3.0);
         assert!(off.x > QUAY + 0.5 && off.y < -1.0, "fell in: {off}");
-        let (deck, stands) = walk(PONTOONS[0], 10.0);
-        assert!(stands && deck.x > QUAY + 10.0 && (deck.y - (SEA + 0.55)).abs() < 0.02, "{deck}");
+        for z in PONTOONS {
+            let (deck, stands) = walk(z, 10.0);
+            assert!(stands && deck.x > QUAY + 10.0 && (deck.y - (SEA + 0.55)).abs() < 0.02, "{deck}");
+        }
         let (sand, stands) = walk(MOLE - 60.0, 12.0);
         assert!(stands && sand.x > QUAY + 15.0 && (sand.y + 0.05 * (sand.x - QUAY)).abs() < 0.05, "{sand}");
         // Without the water's plugin the old limit holds.

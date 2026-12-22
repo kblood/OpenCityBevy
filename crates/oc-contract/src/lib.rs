@@ -174,6 +174,8 @@ pub enum BlipIcon {
     Police,
     Enemy,
     Car,
+    /// Something that flies stands there.
+    Air,
 }
 
 /// The one-line hint ("F  GET IN"). Rebuilt each frame: cleared by core before `Think`; the highest rank is shown.

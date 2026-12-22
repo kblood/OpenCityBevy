@@ -200,13 +200,16 @@ impl Swimmer {
         let mut lean = 1.32 * smooth(0.15, 0.6, effort);
         self.fell &= under && !wish.dive;
         if under {
-            let own = if wish.dive { -1.25 } else { 0.0 } + if wish.rise || self.fell { 1.35 } else { 0.0 };
+            // Clothes full of air bring up whoever fell in, faster than a diver swims.
+            let (lift, catches) = if self.fell { (2.0, 4.5) } else { (1.35, 3.0) };
+            let own = if wish.dive { -1.25 } else { 0.0 } + if wish.rise || self.fell { lift } else { 0.0 };
             // Lungs lift a little; the look steers while swimming ahead.
             let rises = if own != 0.0 { own } else { 0.12 + wish.tilt * speed * effort };
-            self.velocity.y = towards(self.velocity.y, rises, 3.0, dt);
+            self.velocity.y = towards(self.velocity.y, rises, catches, dt);
             lean += (-self.velocity.y * 0.45).clamp(-0.6, 0.9) * if own < 0.0 || effort > 0.1 { 1.0 } else { 0.0 };
             at.y += self.velocity.y * dt;
-            if at.y > top.height - TREAD && !wish.dive {
+            // Whoever falls goes down first, however deep they were when it was noticed.
+            if at.y > top.height - TREAD && !wish.dive && !(self.fell && self.velocity.y < 0.0) {
                 self.way = Way::Surface;
                 news.push(News::Surfaced(self.breath < 0.45));
             }
@@ -302,6 +305,19 @@ impl Swimmer {
     /// The edge or ladder they climb during [`Way::Climb`]; `land` is where the feet will stand.
     pub fn climbs(&self) -> Option<WayOut> {
         self.climb.map(|c| c.0)
+    }
+}
+
+/// What somebody does who is led by a mission: goes its way, and out where that leads past an edge. Without a way they go ashore if
+/// that is near, and wait in the water if not.
+pub fn led(at: Vec3, way: Vec2, hurry: bool) -> Wish {
+    let p = flat(at);
+    if way != Vec2::ZERO {
+        Wish { way, sprint: hurry, rise: true, climb: hold(p).is_some(), ..Default::default() }
+    } else if way_out(p).is_some_and(|out| out.water.distance(p) < 25.0) {
+        escape(at)
+    } else {
+        Wish { rise: true, ..Default::default() }
     }
 }
 

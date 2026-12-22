@@ -1,0 +1,91 @@
+{
+  "id": "guest-list",
+  "name": "Guest List",
+  "giver": "Iona Vale",
+  "giver_seed": 4101,
+  "about": "Fairweather gives a party on a yacht. We aren't invited. I'd like to read exactly how much we aren't invited.",
+  "call": [
+    "Iona: You're out, then. Good. I've deducted four days.",
+    "Remy: Mara sold us.",
+    "Iona: Yes. Item one: a betrayal, large. I'm not angry, Remy. I'm thorough.",
+    "Iona: Put on good shoes. We're going to a party, and first we read who is invited."
+  ],
+  "pays": 950,
+  "after": ["stewardship"],
+  "start": [494.0, 13.7],
+  "people": {
+    "iona": { "name": "Iona", "seed": 4101, "at": [491.0, 13.7], "yaw": 1.5708, "does": "waits" },
+    "planner": { "name": "the party planner", "seed": 5301, "at": [522.0, 13.7], "yaw": 1.5708, "does": "watches",
+      "round": [[605.3, 58.0], [605.3, 47.0]] },
+    "birdie": { "name": "Birdie", "seed": 4403, "rides": "pelican", "does": "waits", "from": 8 }
+  },
+  "cars": {
+    "ski": { "name": "the yellow jet ski", "model": "gannet_jetski", "paint": "#e0a02c", "at": [639.4, 57.4], "yaw": 1.5708, "from": 6 },
+    "pelican": { "name": "the Pelican", "model": "pelican_seaplane", "paint": "#e0ddd0", "at": [632.0, 238.6], "yaw": 1.5708, "from": 8 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["iona"], "radius": 6.0, "text": "Talk to Iona below the tower.",
+      "lines": [
+        "Iona: He signs for the city on Friday. Before that he celebrates it.",
+        "Remy: He hasn't got it yet.",
+        "Iona: That's the kind of man he is. He claps before the music.",
+        "Iona: The key to the tower vault hangs in his jacket. So does a list with prices on it.",
+        "Remy: Stroud wants the list.",
+        "Iona: And I want the key. There goes his planner, with the folder. Don't be noticed."
+      ] },
+    { "goal": "shadow", "who": "planner", "to": [[546.0, 13.7], [588.0, 13.7], [605.3, 32.0], [605.3, 47.0]], "far": 45.0,
+      "text": "Follow the party planner to the quay without being noticed.",
+      "says": [
+        "Planner: Forty-one guests and one swan. A real swan. It has a contract.",
+        "Planner: No, white balloons. The other white. The expensive white."
+      ] },
+    { "goal": "look", "at": [610.6, 38.0], "height": 0.9, "far": 5.0, "seconds": 5.0, "watchers": ["planner"], "secret": true,
+      "text": "Read the folder on the quay wall while the planner is on the phone.",
+      "says": ["Planner: What do you mean, the swan has questions?"] },
+    { "goal": "talk", "text": "Call Iona.",
+      "lines": [
+        "Remy: Four judges. Two ministers. Loom. Mara Silt, at the top table.",
+        "Iona: Naturally. Go on.",
+        "Remy: One swan. Four speeches, all his. Skipper: to be confirmed.",
+        "Iona: Read that again.",
+        "Remy: They have no skipper.",
+        "Iona: They have now. What is it that you always say?",
+        "Remy: I only drive.",
+        "Iona: Good. Write your own name there. Nobody looks at the one who drives."
+      ] },
+    { "goal": "look", "at": [628.6, 51.0], "height": 0.5, "far": 45.0, "seconds": 3.0, "text": "Take a good look at the white yacht at the pontoon.",
+      "says": [
+        "Remy: Forty-one guests, on that?",
+        "Iona: Most of them are only invited so that they can be told it's full."
+      ] },
+    { "goal": "choice", "ask": "How do you come aboard, and get off again?", "text": "Decide how you come aboard.",
+      "picks": [
+        { "text": "From below", "tag": "below", "note": "Out on a jet ski, and under the lights with one breath." },
+        { "text": "From above", "tag": "above", "pays": -150, "note": "Birdie's seaplane lands beside the party. Her fuel is on your invoice." }
+      ] },
+    { "goal": "enter", "when": "below", "car": "ski", "text": "Take the yellow jet ski at the pontoon.",
+      "says": ["Iona: Then we need a jet ski where nobody looks for one. The pilot's dock is good."] },
+    { "goal": "deliver", "when": "below", "car": "ski", "to": [660.0, 226.0], "radius": 10.0, "text": "Hide it at the seaplane dock, along the quay.",
+      "says": ["Iona: Go wide round the buoys, as the yacht will. Learn the way while it's quiet."] },
+    { "goal": "enter", "when": "above", "car": "pelican", "text": "Go to the seaplane dock and get into the Pelican.",
+      "says": ["Birdie: Remy! I sit in a boat with wings! It's the safest thing in the world, twice!"] },
+    { "goal": "go", "when": "above", "car": "pelican", "to": [960.0, 40.0], "radius": 110.0, "level": [30.0, 260.0], "needs": ["birdie"],
+      "text": "Take off from the bay and fly out over the buoys.",
+      "says": [
+        "Birdie: Straight out, full power, and wait until she gets bored of the water!",
+        "Birdie: And if a wave comes, take it personally!"
+      ] },
+    { "goal": "deliver", "when": "above", "car": "pelican", "to": [800.0, 200.0], "radius": 90.0, "level": [-4.0, 2.0], "needs": ["birdie"],
+      "text": "Land on the bay and let her come to a stop.",
+      "says": ["Birdie: Now down again, nose up a little! Water is soft for those who ask first!"] },
+    { "goal": "talk", "text": "Call Iona.",
+      "lines": [
+        "Remy: It's done. What does a skipper wear?",
+        "Iona: Something that looks like patience. Skippers are always waiting for somebody.",
+        "Remy: And if Mara knows me?",
+        "Iona: Then she would have to say from where."
+      ] }
+  ],
+  "thanks": "$n, after shoes. The party is tomorrow. Don't eat the swan.",
+  "news": { "sol-y-asfalto": "Fairweather gives a party on the bay! Everybody is welcome to look at it from the beach!" }
+}

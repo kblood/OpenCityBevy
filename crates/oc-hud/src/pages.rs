@@ -774,12 +774,12 @@ impl MapView {
         Flat { centre: self.centre, mid: (a.x as f32 + a.w as f32 / 2.0, a.y as f32 + a.h as f32 / 2.0), scale: self.scale, up: NORTH }
     }
 
-    /// Never past the city's edge, never smaller than the whole city or larger than four dots a metre.
+    /// Never past the edge of the world, never smaller than the whole city or larger than four dots a metre.
     pub fn settle(&mut self, city: &CityMap, w: i32, h: i32) {
         let a = map_places(w, h).0;
         let whole = (a.w as f32 / city.size.x.max(1.0)).min(a.h as f32 / city.size.y.max(1.0));
         self.scale = self.scale.clamp(whole.min(4.0), 4.0);
-        self.centre = self.centre.clamp(city.from, city.from + city.size);
+        self.centre = self.centre.clamp(city.reach.0, city.reach.1);
     }
 
     /// Dots to the right and down.
@@ -837,16 +837,17 @@ impl MapShown {
         let route: Vec<(i32, i32)> = self.route.iter().map(|p| flat.dot(*p)).map(|p| (p.0.round() as i32, p.1.round() as i32)).collect();
         draw_route(c, &route, self.route_ink, inside);
         let mut names: Vec<Area> = Vec::new();
-        for d in &city.districts {
-            let p = flat.dot(d.middle());
-            let half = width(d.name()) / 2 + 2;
+        let places = city.names.iter().copied().chain(city.districts.iter().map(|d| (d.name(), d.middle())));
+        for (name, at) in places {
+            let p = flat.dot(at);
+            let half = width(name) / 2 + 2;
             let mut place = Area::new(p.0 as i32 - half, p.1 as i32 - 2, 2 * half, LINE + 2);
             // Zoomed out, a name moves down below the one it would lie on.
             while let Some(other) = names.iter().find(|n| place.meets(n)) {
                 place.y = other.y + other.h;
             }
             if place.inside(&a) {
-                c.edged_mid(place.x + half, place.y + 2, d.name(), 1, DIM);
+                c.edged_mid(place.x + half, place.y + 2, name, 1, DIM);
                 names.push(place);
             }
         }

@@ -156,6 +156,8 @@ fn fog_at(distance: f32) -> f32 {
 const LIT_WARM: u32 = 1u;
 const DARK_GLASS: u32 = 2u;
 const CURTAIN: u32 = 3u;
+// A layer of the skins.
+const GRASS: u32 = 4u;
 const LAMP: u32 = 4u;
 const SKY: u32 = 5u;
 const CAR: u32 = 6u;
@@ -163,6 +165,7 @@ const BLOB: u32 = 7u;
 const LIT_COOL: u32 = 9u;
 const PANE: u32 = 10u;
 const TRUNK: u32 = 11u;
+const DISC: u32 = 12u;
 const SIGNAL: u32 = 16u;
 
 const TAG_DETAIL: u32 = 0x1000000u;
@@ -273,7 +276,10 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     let eye = -to_eye / max(distance, 0.001);
     let night = look.sun_colour.w;
     let seconds = look.ambient_up.w;
-    let texel = textureSample(skins, skins_sampler, in.uv, in.layer);
+    var texel = textureSample(skins, skins_sampler, in.uv, in.layer);
+    // From the air the same few metres of grass over and over would look like a quilt.
+    let wide = textureSample(skins, skins_sampler, in.uv * 0.13, in.layer);
+    if (in.layer == GRASS) { texel = mix(texel, wide, smoothstep(30.0, 170.0, distance)); }
 
     if (in.code == SKY) { return finish(sky(eye), threshold); }
     if (in.code == BLOB) {
@@ -292,7 +298,15 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     var shine = 0.0;
 
     if (in.code == PANE && threshold > 0.5) { discard; }
-    if (in.code == CAR || in.code == PANE) {
+    if (in.code == DISC) {
+        // Turning blades: mostly air, a little more of it to the outside, and two faint arms that go round. Texture coordinates run
+        // from -1 to 1 across, the colour says where on the skin the tip of a blade is, the tag how fast it turns.
+        let r = length(in.uv);
+        let arms = in.uv.x * in.uv.y / max(r * r, 0.01);
+        if (r > 1.0 || threshold > f32(in.tag & 255u) / 255.0 * (0.30 - 0.13 * r + 0.16 * arms)) { discard; }
+        let tip = textureSampleLevel(skins, skins_sampler, in.colour.rg, in.layer, 0.0).rgb;
+        base = mix(vec3<f32>(0.24, 0.25, 0.27), tip, 0.6 * step(0.955, r));
+    } else if (in.code == CAR || in.code == PANE) {
         base = texel.rgb;
         let a = u32(texel.a * 255.0 + 0.5);
         if (a > 100u && a < 160u) {
