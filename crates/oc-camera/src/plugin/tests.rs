@@ -233,3 +233,21 @@ fn a_picture_that_never_comes_does_not_end_photo_mode() {
     assert!(note.contains("lost"), "{note}");
     assert_eq!(shoot(&mut app), 2);
 }
+
+#[test]
+fn a_loaded_game_knows_nothing_of_the_one_before() {
+    let (mut app, me) = app();
+    choose(&mut app, "camera");
+    app.update();
+    assert!(app.world().resource::<PhoneUp>().0);
+    let world = app.world_mut();
+    world.write_message(Setback { arrested: true });
+    world.write_message(Seen { topic: Topic::Animal, at: Vec3::ZERO, what: "a grey heron".into() });
+    world.write_message(Bolt);
+    world.write_message(Restored);
+    (0..300).for_each(|_| app.update());
+    let topics: Vec<_> = app.world().resource::<Desk>().feed.posts.iter().filter_map(|p| p.topic).filter(|t| *t != Topic::Idle).collect();
+    assert_eq!(topics, []);
+    assert!(!app.world().resource::<PhoneUp>().0 && app.world().resource::<Lens>().0.is_none());
+    assert_eq!(app.world().get::<Pastime>(me), None);
+}

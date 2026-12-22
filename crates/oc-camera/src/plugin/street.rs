@@ -159,13 +159,19 @@ pub fn listen(
         let desk = &mut *desk;
         desk.feed.clear();
         desk.filmers.drain(..).for_each(|f| stop_filming(&mut commands, f.who));
+        desk.turned.clear();
         desk.cheers.clear();
         desk.taking.retain(|t| !matches!(t.1, For::Stranger(_)));
-        (desk.sky, desk.filmed, desk.last_shot) = Default::default();
+        (desk.sky, desk.gaze, desk.filmed, desk.last_shot) = Default::default();
+        // The phone goes down with the next frame's keys.
+        desk.up = None;
         news.crashes.clear();
         news.fired.clear();
         news.alarms.clear();
         news.crimes.clear();
+        news.setbacks.clear();
+        news.seen.clear();
+        news.bolts.clear();
         return;
     }
     let Ok((me, body)) = player.single() else { return };
