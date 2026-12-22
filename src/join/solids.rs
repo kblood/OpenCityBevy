@@ -5,7 +5,7 @@ use crate::{
     core::CORE,
     game::Game,
 };
-use bevy::prelude::*;
+use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::Town;
 use oc_vehicles::wants::ChangeSolids;
 use std::{
@@ -92,32 +92,67 @@ pub fn key(name: &str, i: usize) -> u64 {
     h.finish() | 1 << 63
 }
 
-/// The economy's walls and shutters. They are drawn in `shapes`.
-pub fn blocks(
-    town: Option<ResMut<Town>>,
-    game: Option<ResMut<Game>>,
-    mut asked: MessageReader<oc_economy::wants::Blocks>,
-    mut standing: Local<HashMap<String, usize>>,
-) {
+/// A box somebody builds, solid or not.
+#[derive(Clone, Copy)]
+pub struct Block {
+    pub centre: Vec3,
+    pub size: Vec3,
+    pub yaw: f32,
+    /// 0xRRGGBB.
+    pub colour: u32,
+    pub solid: bool,
+}
+
+/// What the economy and the hideouts want built.
+#[derive(SystemParam)]
+pub struct Asked<'w, 's> {
+    economy: MessageReader<'w, 's, oc_economy::wants::Blocks>,
+    hideouts: MessageReader<'w, 's, oc_hideouts::wants::Blocks>,
+}
+impl Asked<'_, '_> {
+    /// Each key with its boxes, in the order they were asked for.
+    pub fn read(&mut self) -> Vec<(String, Vec<Block>)> {
+        let mut all = Vec::new();
+        for b in self.economy.read() {
+            let one =
+                |b: &oc_economy::buildings::Block| Block { centre: b.centre, size: b.size, yaw: b.yaw, colour: b.colour, solid: b.solid };
+            all.push((b.key.clone(), b.blocks.iter().map(one).collect()));
+        }
+        for b in self.hideouts.read() {
+            let one =
+                |b: &oc_hideouts::build::Block| Block { centre: b.centre, size: b.size, yaw: b.yaw, colour: b.colour, solid: b.solid };
+            all.push((b.key.clone(), b.blocks.iter().map(one).collect()));
+        }
+        all
+    }
+}
+
+/// Whether a key's boxes change during the game. The rest comes once and joins the city, where it costs nothing to look past.
+fn changes(key: &str) -> bool {
+    ["/shutter/", "/safe", "/loot"].iter().any(|part| key.contains(part))
+}
+
+/// The walls and shutters of the garages and the hideouts. They are drawn in `shapes`.
+pub fn blocks(town: Option<ResMut<Town>>, game: Option<ResMut<Game>>, mut asked: Asked, mut standing: Local<HashMap<String, usize>>) {
     let (Some(mut town), Some(mut game)) = (town, game) else { return };
+    let asked = asked.read();
     if asked.is_empty() {
         return;
     }
     edit(&mut town, &mut game, |world| {
         let mut walls = Vec::new();
-        for b in asked.read() {
-            let solid = b.blocks.iter().filter(|b| b.solid);
+        for (name, blocks) in asked {
+            let solid = blocks.iter().filter(|b| b.solid);
             let boxes: Vec<Obb> = solid.map(|b| Obb::new(b.centre, b.size, b.yaw, 0.0, Kind::Solid)).collect();
-            // Only shutters ever change; the rest comes once and joins the city, where it costs nothing to look past.
-            if !b.key.contains("/shutter/") {
+            if !changes(&name) {
                 walls.extend(boxes);
                 continue;
             }
-            for i in 0..standing.insert(b.key.clone(), boxes.len()).unwrap_or(0) {
-                world.remove(key(&b.key, i));
+            for i in 0..standing.insert(name.clone(), boxes.len()).unwrap_or(0) {
+                world.remove(key(&name, i));
             }
             for (i, solid) in boxes.into_iter().enumerate() {
-                world.put(key(&b.key, i), solid);
+                world.put(key(&name, i), solid);
             }
         }
         if !walls.is_empty() {

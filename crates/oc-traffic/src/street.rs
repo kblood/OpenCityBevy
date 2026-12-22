@@ -196,6 +196,8 @@ pub struct Street {
     /// Ways something stands on.
     closed: Vec<bool>,
     closed_at: f64,
+    /// Closed to all, from one end to the other.
+    pub shut: Option<(Vec2, Vec2)>,
     now: f64,
     dice: Dice,
     next_id: u32,
@@ -214,6 +216,7 @@ impl Street {
             still: HashMap::new(),
             closed,
             closed_at: 0.0,
+            shut: None,
             now: 0.0,
             dice: Dice(seed),
             next_id: 1,
@@ -709,9 +712,20 @@ impl Street {
         })
     }
 
-    /// Ways that something stands on are closed; cars choose others.
+    /// Whether this lane lies in the closed street, whichever way it goes.
+    fn is_shut(&self, edge: usize) -> bool {
+        let e = &self.graph.edges[edge];
+        let Some((a, b)) = self.shut.filter(|_| !e.way) else { return false };
+        let middle = e.path.sample(e.length() * 0.5).0;
+        let along = ((middle - a).dot(b - a) / (b - a).length_squared().max(1e-6)).clamp(0.0, 1.0);
+        middle.distance(a + (b - a) * along) < 12.0
+    }
+
+    /// Ways that something stands on, or that lead into a closed street, are closed; cars choose others.
     fn close_ways(&mut self) {
-        self.closed.fill(false);
+        for w in 0..self.closed.len() {
+            self.closed[w] = self.shut.is_some() && self.graph.edges[w].way && self.graph.edges[w].next.iter().any(|&n| self.is_shut(n));
+        }
         for t in self.things.iter().filter(|t| !t.person() && self.still[&t.id] > 3.0) {
             for ways in &self.graph.clusters {
                 for &w in ways {
@@ -1198,7 +1212,7 @@ impl Street {
         let lanes: Vec<usize> = (0..self.graph.edges.len())
             .filter(|&e| {
                 let edge = &self.graph.edges[e];
-                edge.lane && !edge.way && !edge.dead_end && edge.path.project(near).1.abs() < RING.1
+                edge.lane && !edge.way && !edge.dead_end && !self.is_shut(e) && edge.path.project(near).1.abs() < RING.1
             })
             .collect();
         let mut new = vec![];
@@ -1428,6 +1442,34 @@ mod tests {
             let mean = driven.values().sum::<f32>() / driven.len() as f32;
             assert!(driven.len() > 20 && mean > 500.0, "round {x}, {z}: {} cars drove {mean:.0} m each", driven.len());
         }
+    }
+
+    #[test]
+    fn a_closed_street_empties_and_fills_again() {
+        let mut s = street(4);
+        let l = lane(&s, "lane:0,1>0,2:0");
+        let ends = |s: &Street| (s.graph.edges[l].path.sample(0.0).0, s.graph.edges[l].path.sample(1e6).0);
+        let (a, b) = ends(&s);
+        let inside = |s: &Street| s.cars.iter().filter(|c| near(c.at, a, b) < 9.0).count();
+        let most = |s: &mut Street, seconds: f32| {
+            let mut most = 0;
+            for _ in 0..(seconds / DT) as usize {
+                s.populate(Vec2::ZERO, 24, 3, &|_| true);
+                s.step(DT, &[], &[]);
+                most = most.max(inside(s));
+            }
+            most
+        };
+        assert!(most(&mut s, 120.0) > 0);
+        s.shut = Some((a, b));
+        most(&mut s, 60.0);
+        assert_eq!(most(&mut s, 120.0), 0);
+        s.shut = None;
+        assert!(most(&mut s, 120.0) > 0);
+    }
+    fn near(p: Vec2, a: Vec2, b: Vec2) -> f32 {
+        let along = ((p - a).dot(b - a) / (b - a).length_squared()).clamp(0.0, 1.0);
+        p.distance(a + (b - a) * along)
     }
 
     #[test]

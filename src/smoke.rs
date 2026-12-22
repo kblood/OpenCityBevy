@@ -255,6 +255,9 @@ fn route() -> Vec<Do> {
         stand(228.0, 118.0, 0.0, -0.1),
         Wait(1.0),
         Shot("32-police-station-360"),
+        stand(157.0, 62.5, 90.0, -0.03),
+        Wait(3.0),
+        Shot("33-hideout-360"),
         stand(238.0, 260.6, 90.0, 0.02),
         Weather("rain"),
         Wait(2.0),
@@ -271,6 +274,10 @@ fn route() -> Vec<Do> {
         Shot("18-night-downtown-180"),
         Picture(1),
         Shot("19-night-downtown-270"),
+        Picture(2),
+        stand(157.0, 62.5, 90.0, -0.03),
+        Wait(3.0),
+        Shot("34-hideout-night-360"),
         Picture(0),
         GetIn(0),
         Drive { through: vec![v(262.0, 254.2), v(285.0, 254.2)], speed: 12.0 },
@@ -348,7 +355,7 @@ struct Hands {
     turn: f32,
 }
 
-fn logical(key: KeyCode) -> Key {
+pub(crate) fn logical(key: KeyCode) -> Key {
     match key {
         KeyCode::Space => Key::Space,
         KeyCode::Escape => Key::Escape,
@@ -741,7 +748,7 @@ fn hands(
 }
 
 /// Writes a captured picture and returns how many different colours it has.
-fn save(image: &Image, path: &Path) -> Result<usize, String> {
+pub(crate) fn save(image: &Image, path: &Path) -> Result<usize, String> {
     let data = image.data.as_ref().ok_or("the picture is empty")?;
     let size = image.size();
     let file = std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;

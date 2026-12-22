@@ -21,6 +21,16 @@ pub enum FigureMesh {
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Wields(pub &'static str);
 
+/// Colours somebody wears instead of their own: the people of a gang. **Anyone** adds it.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Colours {
+    /// `0xrrggbb`
+    pub top: u32,
+    pub legs: u32,
+    /// A cap in this colour; `None` for a bare head.
+    pub hat: Option<u32>,
+}
+
 /// How somebody stands besides their `Act`. **Core** writes `crouch` for walkers, **combat** writes `lean` behind cover. Without
 /// it the player crouches while `Action::Crouch` is down.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]

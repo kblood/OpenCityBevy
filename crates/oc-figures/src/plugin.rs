@@ -4,10 +4,10 @@ use crate::{
     acts::Doing,
     figure::{Figure, Now, Seat},
     limp::Bumper,
-    looks::{Kind, Looks},
+    looks::{Hat, HatShape, Kind, Looks},
     props::{Prop, prop},
     sculpt::Batch,
-    wants::{Afloat, CarAim, FigureMesh, Lies, Loose, Muzzle, Rides, Stance, Wields},
+    wants::{Afloat, CarAim, Colours, FigureMesh, Lies, Loose, Muzzle, Rides, Stance, Wields},
 };
 use bevy::{
     asset::RenderAssetUsages,
@@ -119,12 +119,16 @@ fn mesh_of(mut b: Batch) -> Mesh {
 }
 
 /// A body for everybody new, and new clothes when the seed changes.
-fn dress(mut commands: Commands, mut people: Query<(Entity, Ref<Person>, Option<&mut Drawn>)>) {
-    for (entity, person, drawn) in &mut people {
-        if !person.is_changed() && drawn.is_some() {
+fn dress(mut commands: Commands, mut people: Query<(Entity, Ref<Person>, Option<Ref<Colours>>, Option<&mut Drawn>)>) {
+    for (entity, person, colours, drawn) in &mut people {
+        if !person.is_changed() && !colours.as_ref().is_some_and(|c| c.is_changed()) && drawn.is_some() {
             continue;
         }
-        let looks = Looks::new(kind(person.role), person.seed);
+        let mut looks = Looks::new(kind(person.role), person.seed);
+        if let Some(c) = colours {
+            (looks.cloth, looks.leg_cloth) = (c.top, c.legs);
+            looks.hat = c.hat.map(|colour| Hat { shape: HatShape::Cap, colour, band: colour });
+        }
         match drawn {
             Some(mut drawn) if drawn.figure.looks != looks => drawn.figure.dress(looks),
             Some(_) => {}

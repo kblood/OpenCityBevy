@@ -92,7 +92,11 @@ pub struct Retro {
     /// Four broken street lamps, two in each vector.
     #[uniform(5)]
     pub dark: [Vec4; 2],
+    /// The nearest lamps that are not part of the baked light: where the bulb is, and how far it reaches. 0 ends the list.
+    #[uniform(6)]
+    pub bulbs: [Vec4; BULBS],
 }
+pub const BULBS: usize = 8;
 
 const NORMAL_LAYER: MeshVertexAttribute = MeshVertexAttribute::new("NormalLayer", 7_304_188_201, VertexFormat::Snorm8x4);
 const COLOUR_CODE: MeshVertexAttribute = MeshVertexAttribute::new("ColourCode", 7_304_188_202, VertexFormat::Unorm8x4);

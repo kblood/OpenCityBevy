@@ -133,6 +133,10 @@ struct Order {
 }
 
 impl Combatant {
+    /// Stays on the ground at least until then.
+    pub fn sleep_until(&mut self, until: f64) {
+        self.down_until = self.down_until.max(until);
+    }
     fn down(&self, now: f64) -> bool {
         now < self.down_until
     }

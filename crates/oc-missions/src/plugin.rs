@@ -35,7 +35,12 @@ pub struct MissionsPlugin;
 
 impl Plugin for MissionsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<SetWanted>().add_message::<Ignite>().add_message::<Douse>().init_resource::<Rings>().init_resource::<Goal>();
+        app.add_message::<SetWanted>()
+            .add_message::<Ignite>()
+            .add_message::<Douse>()
+            .init_resource::<Rings>()
+            .init_resource::<Goal>()
+            .init_resource::<RaceStreet>();
         app.add_message::<RadioNews>().add_message::<Reserve>().add_message::<Reserved>().add_message::<Unreserve>();
         app.add_message::<PlaceThing>()
             .add_message::<SetAlarm>()
@@ -45,9 +50,17 @@ impl Plugin for MissionsPlugin {
         let waiting = |town: Option<Res<Town>>, desk: Option<Res<Desk>>| town.is_some() && desk.is_none();
         let ready = |town: Option<Res<Town>>, desk: Option<Res<Desk>>| town.is_some() && desk.is_some();
         app.add_systems(Update, open.in_set(Phase::Think).run_if(waiting));
-        app.add_systems(Update, think.in_set(Phase::Think).run_if(ready));
+        app.add_systems(Update, (think, race_street).chain().in_set(Phase::Think).run_if(ready));
         app.add_systems(Update, (hear, save).in_set(Phase::React).run_if(ready));
     }
+}
+
+fn race_street(desk: Res<Desk>, mut street: ResMut<RaceStreet>) {
+    let now = match &desk.work {
+        Some(work::Work::Race { race, .. }) => Some(race.street()),
+        _ => None,
+    };
+    street.set_if_neq(RaceStreet(now));
 }
 
 /// Side work: `assets/missions/work/jobs.json`.
