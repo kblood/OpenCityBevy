@@ -3,6 +3,7 @@
 //! The rules know nothing of Bevy: [`graph`] reads the lanes, [`signals`] runs the lights, [`street`] drives the cars,
 //! [`trouble`] is what they keep away from, [`temper`] and [`pilot`] say what happens after a hit. `plugin` joins them to the game.
 
+mod cells;
 pub mod dice;
 pub mod fleet;
 pub mod follow;
