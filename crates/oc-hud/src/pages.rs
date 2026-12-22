@@ -506,6 +506,8 @@ fn change(set: Set, s: &mut Settings, step: i32) -> bool {
 // ---- drawing a sheet ----------------------------------------------------------------------------------------------------
 
 const ROW: i32 = 11;
+/// The most lines of a note under the rows. A contact's longest description of a job takes four.
+const NOTE: usize = 4;
 /// How long a slider is.
 const SLIDER: i32 = 62;
 
@@ -533,7 +535,7 @@ impl Sheet {
         }
         .min(w - 8);
         let head = if title_look { 0 } else { 25 };
-        let note = if self.note.is_empty() { 0 } else { wrap(&self.note, wide - 12).len().min(3) as i32 * LINE + 3 };
+        let note = if self.note.is_empty() { 0 } else { wrap(&self.note, wide - 12).len().min(NOTE) as i32 * LINE + 3 };
         let hint = if self.hint.is_empty() { 0 } else { LINE + 2 };
         let top = if title_look { h * 45 / 100 } else { 4 };
         let room = ((h - 4 - top - head - note - hint - 6) / ROW).max(1);
@@ -610,7 +612,7 @@ impl Sheet {
                 c.text(bottom.x + bottom.w - 5, bottom.y + 2, "↓", 1, DIM);
             }
         }
-        for (i, line) in wrap(&self.note, p.note.w).iter().take(3).enumerate() {
+        for (i, line) in wrap(&self.note, p.note.w).iter().take(NOTE).enumerate() {
             c.text(p.note.x, p.note.y + i as i32 * LINE, line, 1, WHITE);
         }
         c.text(p.hint.x, p.hint.y, &cut(&self.hint, p.hint.w), 1, FAINT);
