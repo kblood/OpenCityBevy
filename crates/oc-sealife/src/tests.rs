@@ -541,6 +541,8 @@ fn the_whale_boat_goes_out_waits_and_comes_home() {
     // So does who loses the skipper on the pontoon. Out there nobody steers without one, and nobody leaves a swimmer at once.
     tasks.trip.leg = Leg::Boarding(75.0);
     assert!(tasks.sail(&Aboard { fit: false, ..boat }, &life, dt, &mut told).is_none() && paid(&told) == FARE);
+    // Booked anew, for the skipper counts how long somebody has been gone.
+    scene.with(|s| tasks.act(Deed::Book, s, FARE, &mut told));
     tasks.trip.leg = Leg::Watch(0.0);
     let waits = tasks.sail(&boat, &life, dt, &mut told).unwrap();
     assert!(waits.pace == 0.0 && tasks.trip.leg == Leg::Watch(0.0));

@@ -702,7 +702,7 @@ fn whale(b: &mut Build, near: bool) {
         (2, 0..=3) => 0xd4d8d6,
         (2, _) => 0x5a666e,
         (1, 0..=1) => 0x3e4a54,
-        _ if n % 2 == 0 => 0x2c363e,
+        _ if n.is_multiple_of(2) => 0x2c363e,
         _ => 0x323d46,
     };
     b.skin(rings, 6, &paint);
