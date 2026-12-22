@@ -4,7 +4,6 @@
 
 use crate::{
     car::{Car, Model, forward, left},
-    collide::World,
     core::{Built, CORE, Centre, Fleet},
     game::Game,
     join::water::Land,

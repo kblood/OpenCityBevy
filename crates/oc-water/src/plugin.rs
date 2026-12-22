@@ -263,7 +263,8 @@ fn crew(
             // Core has not made them yet.
             Ok((false, ..)) => {}
             Ok((true, false, false)) if vehicle.seats[0] == Some(who) => {}
-            Ok((true, false, false)) if vehicle.seats[0].is_none() && craft.boat.tied.is_some() => {
+            // They may have begun to swim before anybody took them aboard.
+            Ok((true, false, _)) if vehicle.seats[0].is_none() && craft.boat.tied.is_some() => {
                 get_in.write(GetIn { who, car, seat: 0, force: false });
             }
             Err(_) if vehicle.seats[0].is_none() && craft.boat.tied.is_some() => commands.entity(car).try_despawn(),
