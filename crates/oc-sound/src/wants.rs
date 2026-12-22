@@ -87,8 +87,8 @@ pub struct RadioNow {
 }
 
 /// Something for the radio to say between its songs, for example after a mission. Missions have a message of the same shape;
-/// **core copies it here**. The last few are kept until the player hears a radio: the station fades down, a jingle, `text` as a
-/// subtitle, and the music comes back.
+/// **core copies it here**. The last few are kept until the player hears a radio: the station's music steps back, a jingle, and `text` stands
+/// as a subtitle until the music comes back.
 #[cfg_attr(feature = "game", derive(Message))]
 #[derive(Clone, Debug, PartialEq)]
 pub struct RadioNews {
