@@ -182,6 +182,10 @@ fn on_the_ground(b: &Bird, m: &Model, t: &mut Turns, time: f32) {
         }
         _ => {}
     }
+    // However the body bows, the feet stay under it.
+    for leg in [LEG, LEG + 1] {
+        t.turn[leg] = nod(t.tip) * t.turn[leg];
+    }
 }
 
 /// The joints of a bird as it is drawn. `time` runs on in seconds, for what moves without going anywhere.

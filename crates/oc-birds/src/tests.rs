@@ -418,18 +418,18 @@ fn a_page_is_filled_by_a_long_look_or_a_picture_and_paid_once() {
     let gaze = Gaze { eye: Vec3::Y * 2.0, forward: Vec3::Z };
     let there = [(duck, Vec3::new(0.0, 1.5, 20.0)), (owl, Vec3::new(30.0, 2.0, 5.0))];
     let mut book = Book::default();
-    let mut look = |book: &mut Book, world: &World, times: usize| {
+    let look = |book: &mut Book, world: &World, times: usize| {
         (0..times).filter_map(|_| book.watch(&gaze, world, there.into_iter(), 0.2)).collect::<Vec<_>>()
     };
     let wall = wild(vec![Obb::new(Vec3::new(0.0, 2.0, 10.0), Vec3::new(4.0, 4.0, 0.3), 0.0, 0.0, Solid::Solid)]);
-    assert_eq!(look(&mut book, &wall, 20), []);
-    assert_eq!(look(&mut book, &lake(), 4), []);
+    assert!(look(&mut book, &wall, 20).is_empty());
+    assert!(look(&mut book, &lake(), 4).is_empty());
     assert_eq!(look(&mut book, &lake(), 20), [duck]);
     // The owl is too far to the side for this picture, and too far away for the eye alone.
     assert_eq!(book.picture(&gaze, 1.0, &lake(), there.into_iter()), [duck]);
     let zoomed = Gaze { eye: gaze.eye, forward: Vec3::new(1.0, 0.0, 0.0) };
     let far = [(owl, Vec3::new(120.0, 2.0, 0.0))];
-    assert_eq!(book.picture(&zoomed, 1.0, &lake(), far.into_iter()), []);
+    assert!(book.picture(&zoomed, 1.0, &lake(), far.into_iter()).is_empty());
     assert_eq!(book.picture(&zoomed, 0.2, &lake(), far.into_iter()), [owl]);
     // Two pages and two pictures.
     assert_eq!((book.settle(), book.settle()), (60, 0));

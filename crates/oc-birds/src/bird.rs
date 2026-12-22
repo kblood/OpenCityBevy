@@ -44,7 +44,7 @@ impl Pose {
 
 /// What was, so that the picture runs smoothly between two steps.
 #[derive(Clone, Copy, Debug, Default)]
-struct Was {
+pub struct Was {
     at: Vec3,
     yaw: f32,
     pitch: f32,
@@ -88,8 +88,8 @@ pub struct Bird {
     /// Where it walks or swims to.
     pub goal: Option<Vec3>,
     /// So high it has to fly to clear what is on its way.
-    via: f32,
-    was: Was,
+    pub via: f32,
+    pub was: Was,
 }
 
 impl Bird {
