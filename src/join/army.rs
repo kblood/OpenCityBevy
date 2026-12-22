@@ -20,6 +20,7 @@ use std::path::Path;
 use {
     oc_figures::wants as figures,
     oc_hideouts::wants as hideouts,
+    oc_missions::wants as missions,
     oc_police::wants as police,
     oc_sound::wants::{Hum, Wields},
 };
@@ -36,8 +37,11 @@ const SOOT: u32 = 0x2e_2c2a;
 pub struct ArmyJoin;
 impl Plugin for ArmyJoin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (stars, spotted, fronts, blasts, shots, shoves, smokes, uniforms, inside, hums).in_set(Between::Begin))
-            .add_systems(Update, ((mount, turn).chain(), fly).in_set(Phase::Show).run_if(resource_exists::<Kit>));
+        app.add_systems(
+            Update,
+            (stars, spotted, fronts, blasts, shots, shoves, smokes, uniforms, inside, hums, depot).in_set(Between::Begin),
+        )
+        .add_systems(Update, ((mount, turn).chain(), fly).in_set(Phase::Show).run_if(resource_exists::<Kit>));
     }
 }
 
@@ -45,6 +49,17 @@ impl Plugin for ArmyJoin {
 
 fn stars(mut asked: MessageReader<army::SetStars>, mut set: MessageWriter<police::SetStars>) {
     set.write_batch(asked.read().map(|s| police::SetStars { stars: s.stars }));
+}
+
+/// A mission may want the depot quiet or the player a guest there, and hears of its alarm.
+fn depot(
+    told: Res<missions::DepotRules>,
+    mut rules: ResMut<army::DepotRules>,
+    mut news: MessageReader<army::DepotEvent>,
+    mut alarm: MessageWriter<missions::DepotAlarm>,
+) {
+    rules.set_if_neq(army::DepotRules { quiet: told.quiet, guests: told.guests });
+    alarm.write_batch(news.read().filter(|n| **n == army::DepotEvent::Alarm).map(|_| missions::DepotAlarm));
 }
 
 /// What a soldier sees, the police know.
@@ -128,13 +143,15 @@ fn inside(
     }
 }
 
-/// The helicopter hums while its rotor turns, and its gun is a heavy one.
-fn hums(mut commands: Commands, ships: Query<(Entity, &Gunship, Has<Hum>), Changed<Gunship>>) {
-    for (e, ship, hums) in &ships {
-        if ship.rotor > 0.05 && !hums {
-            commands.entity(e).try_insert((Hum { sound: "rotor", volume: 1.0, pitch: 0.9 }, Wields("heavy")));
-        } else if ship.rotor <= 0.05 && hums {
-            commands.entity(e).try_remove::<Hum>();
+/// The helicopter hums as fast and as loud as its rotor turns, and its gun is a heavy one.
+fn hums(mut commands: Commands, mut ships: Query<(Entity, &Gunship, Option<&mut Hum>), Changed<Gunship>>) {
+    for (e, ship, hum) in &mut ships {
+        let (volume, pitch) = (ship.rotor, 0.35 + 0.55 * ship.rotor);
+        match hum {
+            Some(_) if ship.rotor <= 0.05 => _ = commands.entity(e).try_remove::<Hum>(),
+            Some(mut hum) => (hum.volume, hum.pitch) = (volume, pitch),
+            None if ship.rotor > 0.05 => _ = commands.entity(e).try_insert((Hum { sound: "rotor", volume, pitch }, Wields("heavy"))),
+            None => {}
         }
     }
 }

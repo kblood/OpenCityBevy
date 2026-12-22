@@ -34,19 +34,23 @@ pub fn own(id: Entity, car: Option<Entity>, people: &[Someone<Entity>]) -> Vec<E
 }
 
 impl Combatant {
-    /// In and out of a car, once a frame: only a one-handed gun stays in the hand, the rest waits under the seat.
-    pub(super) fn sit(&mut self, seated: bool, now: f64) {
+    /// In and out of a car, once a frame: only a one-handed gun stays in the hand, and none when both hands are full. What does not
+    /// fit waits, and comes back by itself.
+    pub(super) fn sit(&mut self, seated: bool, laden: bool, now: f64) {
         if self.sits != seated {
             self.sits = seated;
             self.drop_everything(now);
             self.shake = Shake::default();
-            if let Some(id) = self.stowed.take().filter(|_| !seated && self.arms.held().is_none()) {
+        }
+        let fits = |w: &Weapon| !laden && (!seated || w.one_handed());
+        if let Some(held) = self.arms.held().map(|c| c.weapon).filter(|w| !fits(w)) {
+            self.stowed = Some(held.id);
+            self.arms.draw(None, now);
+        } else if let Some(id) = self.stowed.filter(|id| self.arms.all().iter().all(|c| c.weapon.id != *id || fits(c.weapon))) {
+            self.stowed = None;
+            if self.arms.held().is_none() {
                 self.arms.draw(Some(id), now);
             }
-        }
-        if seated && let Some(big) = self.arms.held().map(|c| c.weapon).filter(|w| !w.one_handed()) {
-            self.stowed = Some(big.id);
-            self.arms.draw(None, now);
         }
     }
 }

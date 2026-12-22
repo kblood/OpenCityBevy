@@ -27,9 +27,9 @@ pub const FAR: Vec2 = Vec2::new(1250.0, 1000.0);
 const HARBOUR_BED: f32 = SEA - 4.5;
 const BEACH_SLOPE: f32 = 0.05;
 /// Past knee-deep water the sand drops away faster.
-const DROP_DEPTH: f32 = 0.6;
-const DROP_SLOPE: f32 = 0.2;
-const DROP_X: f32 = QUAY + (DROP_DEPTH - SEA) / BEACH_SLOPE;
+pub(crate) const DROP_DEPTH: f32 = 0.6;
+pub(crate) const DROP_SLOPE: f32 = 0.2;
+pub(crate) const DROP_X: f32 = QUAY + (DROP_DEPTH - SEA) / BEACH_SLOPE;
 
 pub const LAKE: Vec2 = Vec2::new(-190.0, 600.0);
 pub const LAKE_RADII: Vec2 = Vec2::new(126.0, 31.0);
@@ -222,10 +222,10 @@ const fn slab(low: [f32; 3], high: [f32; 3], drop: f32, stuff: Stuff) -> Slab {
 }
 
 /// The two pontoons in the harbour: where along the quay they lie. The deck floats a little over half a metre up.
-pub const PONTOONS: [f32; 2] = [55.0, 415.0];
+pub const PONTOONS: [f32; 3] = [55.0, 415.0, 235.0];
 pub const PONTOON_HALF: f32 = 1.4;
 const DECK: f32 = SEA + 0.55;
-const PONTOON: [f32; 2] = [620.0, 652.0];
+pub(crate) const PONTOON: [f32; 2] = [620.0, 652.0];
 /// The lake's jetty reaches out from the north bank, on the side of the city.
 pub const JETTY: [f32; 2] = [567.0, 583.0];
 pub const JETTY_HALF: f32 = 1.2;
@@ -243,13 +243,16 @@ const fn pile(x: f32, z: f32, foot: f32, top: f32) -> Slab {
 
 const A: f32 = PONTOONS[0];
 const B: f32 = PONTOONS[1];
+const C: f32 = PONTOONS[2];
 const PILE: f32 = PONTOON_HALF + 0.16;
 /// Everything this crate adds to the shore. All of it is solid, and its tops can be walked on.
-pub const SLABS: [Slab; 20] = [
+pub const SLABS: [Slab; 25] = [
     gangway(A),
     pontoon(A),
     gangway(B),
     pontoon(B),
+    gangway(C),
+    pontoon(C),
     slab([LAKE.x - JETTY_HALF, JETTY_TOP - 0.2, JETTY[0]], [LAKE.x + JETTY_HALF, JETTY_TOP, JETTY[1]], 0.0, Stuff::Wood),
     // The export's mole has a thin coping over its solid, and is a high step up from the street.
     slab([QUAY, 0.4, MOLE - MOLE_HALF], [MOLE_END, MOLE_TOP, MOLE + MOLE_HALF], 0.0, Stuff::Stone),
@@ -264,6 +267,10 @@ pub const SLABS: [Slab; 20] = [
     pile(651.0, B - PILE, HARBOUR_BED, 0.1),
     pile(621.0, B + PILE, HARBOUR_BED, 0.1),
     pile(651.0, B + PILE, HARBOUR_BED, 0.1),
+    // The seaplane's side stays free.
+    pile(621.0, C - PILE, HARBOUR_BED, 0.1),
+    pile(636.0, C - PILE, HARBOUR_BED, 0.1),
+    pile(651.0, C - PILE, HARBOUR_BED, 0.1),
     pile(LAKE.x - 1.35, 582.6, POND - LAKE_DEPTH, 0.75),
     pile(LAKE.x + 1.35, 582.6, POND - LAKE_DEPTH, 0.75),
     pile(LAKE.x + 1.35, 572.0, POND - LAKE_DEPTH, 0.75),

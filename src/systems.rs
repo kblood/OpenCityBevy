@@ -7,9 +7,10 @@ use oc_economy::save::Store;
 use std::path::PathBuf;
 
 pub struct SystemsPlugin {
+    /// The game's `assets` folder.
+    pub assets: PathBuf,
     /// Where the games are saved; `None` is the player's own folder.
     pub saves: Option<Store>,
-    pub assets: PathBuf,
 }
 
 impl Plugin for SystemsPlugin {
@@ -26,6 +27,7 @@ impl Plugin for SystemsPlugin {
             (oc_hideouts::plugin::HideoutsPlugin, oc_army::plugin::ArmyPlugin),
             oc_water::plugin::WaterPlugin { assets: self.assets.clone() },
             oc_figures::plugin::FiguresPlugin,
+            oc_air::plugin::AirPlugin { assets: self.assets.clone() },
             oc_sound::plugin::SoundPlugin,
             oc_hud::plugin::HudPlugin,
             JoinPlugin { saves: self.saves.clone().unwrap_or_else(Store::usual) },

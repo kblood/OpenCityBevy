@@ -11,7 +11,7 @@ const MOLE: f32 = -150.0;
 /// Boats turn round here.
 const FAR: Vec2 = Vec2::new(1250.0, 1000.0);
 const LAKE: (Vec2, Vec2) = (Vec2::new(-190.0, 600.0), Vec2::new(126.0, 31.0));
-const PONTOONS: [f32; 2] = [55.0, 415.0];
+const PONTOONS: [f32; 3] = [55.0, 415.0, 235.0];
 
 const BOATS: [&str; 9] = [
     "skerry_speedboat",

@@ -453,7 +453,7 @@ Short, optional, found on the street by a small mark. Two or three meetings each
 | The hideouts of section 5, with "unseen", "alarm" and "taken" told to the mission, and guards who keep a truce when asked | hideouts | 7, 13, 15, 19, 23, 25, 28, 31, 32 (built) |
 | Empty hands: nothing is drawn and no blow starts while the story says so | weapons, melee | 22, 24 |
 | The depot, a truck, the army at five stars | army | 29, 32 (built) |
-| A guest in the depot: the barrier up and nobody alarmed until the player is noticed (`DepotRules.guests`) | army | 29, the quiet way |
+| A guest in the depot: the barrier up and nobody alarmed until the player is noticed (`DepotRules.guests`) | army | 29, the quiet way (built) |
 | Which ending it was (`StoryEnd`): rent, free food, the bank, the tower | economy, core | after 32 (built) |
 | New lines on the radio after a mission | sound | all |
 | The four looks of the diner, posters | core | 1, 21, 23, 32 |

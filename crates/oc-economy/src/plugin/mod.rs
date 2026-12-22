@@ -189,7 +189,7 @@ impl Desk {
             Answer::Nothing => return,
             Answer::Moved => "menu-move",
             Answer::Confirm => "menu-choose",
-            Answer::Refused => "menu-no",
+            Answer::Refused => "menu-denied",
             Answer::Buy(_) => "menu-yes",
             Answer::Closed => "menu-back",
         };

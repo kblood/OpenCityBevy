@@ -1,12 +1,13 @@
 //! The car radio. Every station runs by the wall clock whether anyone listens or not: tune away and back, or quit the game and
 //! return, and its programme has gone on. After each track somebody says a line.
 
+use crate::synth;
 use crate::wants::RadioNews;
 use serde::Deserialize;
 use std::collections::VecDeque;
 
-/// Seconds for the station's notes and a spoken line after each track.
-pub const TALK: f64 = 11.0;
+/// A breath between the last word of a break and the next track, in seconds.
+const BREATH: f64 = 0.15;
 
 #[derive(Debug, Deserialize)]
 pub struct Station {
@@ -20,6 +21,9 @@ pub struct Station {
     /// Spoken lines, one a break in turn. `{title}` is the last track, `{next}` the coming one, `{time}` the game's clock and
     /// `{sky}` its weather.
     pub lines: Vec<String>,
+    /// How long the break after each track is, until tracks and lines meet in the same way again: as long as its words take.
+    #[serde(skip)]
+    breaks: Vec<f64>,
 }
 #[derive(Debug, Deserialize)]
 pub struct Track {
@@ -49,7 +53,17 @@ pub fn stations() -> Vec<Station> {
         stations: Vec<Station>,
     }
     let text = include_str!("../../../assets/sound/radio/stations.json");
-    serde_json::from_str::<File>(text).expect("our own stations.json is valid").stations
+    let mut stations = serde_json::from_str::<File>(text).expect("our own stations.json is valid").stations;
+    for s in &mut stations {
+        let (tracks, lines) = (s.tracks.len(), s.lines.len().max(1));
+        let count = (1..=lines).map(|n| n * tracks).find(|n| n % lines == 0).expect("the last one always fits");
+        // The hour and the weather change the words a little; the longest ones decide.
+        let words =
+            |n: usize, sky: &str| s.words(&OnAir { part: 0, track: n % tracks, line: Some(n % lines), at: 0.0, left: 0.0 }, 23.99, sky);
+        let seconds = |n: usize| SKIES.iter().map(|sky| synth::talk_seconds(&words(n, sky))).fold(0.0, f64::max) + BREATH;
+        s.breaks = (0..count).map(seconds).collect();
+    }
+    stations
 }
 
 /// FNV-1a.
@@ -64,23 +78,25 @@ impl Station {
 
     /// The programme at `clock` seconds of wall time.
     pub fn on_air(&self, clock: f64) -> OnAir {
-        let cycle: f64 = self.tracks.iter().map(|t| t.seconds + TALK).sum();
+        let count = self.tracks.len();
+        let programme = || self.breaks.iter().enumerate().map(move |(n, pause)| (n, n % count, *pause));
+        let cycle: f64 = programme().map(|(_, track, pause)| self.tracks[track].seconds + pause).sum();
         // Stations do not start their first tracks together.
         let t = clock + hash(&self.id) as f64 / 4_294_967_296.0 * cycle;
         let round = (t / cycle).floor();
         let mut at = t - round * cycle;
-        let mut part = round as u64 * self.tracks.len() as u64 * 2;
-        for (track, piece) in self.tracks.iter().enumerate() {
-            if at < piece.seconds {
-                return OnAir { part, track, line: None, at, left: piece.seconds - at };
+        let first = round as u64 * self.breaks.len() as u64 * 2;
+        for (n, track, pause) in programme() {
+            let (part, seconds) = (first + n as u64 * 2, self.tracks[track].seconds);
+            if at < seconds {
+                return OnAir { part, track, line: None, at, left: seconds - at };
             }
-            at -= piece.seconds;
-            if at < TALK || track + 1 == self.tracks.len() {
-                let line = (part / 2 % self.lines.len().max(1) as u64) as usize;
-                return OnAir { part: part + 1, track, line: Some(line), at, left: TALK - at };
+            at -= seconds;
+            if at < pause || n + 1 == self.breaks.len() {
+                let line = Some(n % self.lines.len().max(1));
+                return OnAir { part: part + 1, track, line, at, left: (pause - at).max(1e-3) };
             }
-            at -= TALK;
-            part += 2;
+            at -= pause;
         }
         unreachable!("a station has tracks")
     }
@@ -97,7 +113,7 @@ impl Station {
     }
 }
 
-/// News that wait, and the one that is read now: the music fades down, a jingle, the words, and the music comes back.
+/// News that wait, and the one that is read now: while its words are on the screen the music steps back, with a jingle first.
 #[derive(Debug, Default)]
 pub struct News {
     waiting: VecDeque<RadioNews>,
@@ -107,27 +123,19 @@ pub struct News {
 }
 #[derive(Debug)]
 struct Flash {
-    news: RadioNews,
     at: f32,
-    jingled: bool,
-    said: bool,
+    /// How long the words stand on the screen.
+    seconds: f32,
 }
-#[derive(Clone, Debug, PartialEq)]
-pub enum Cue {
-    Jingle,
-    /// The words and for how many seconds they stand on the screen.
-    Words(String, f32),
-}
-/// Seconds into the news.
-const FADED: f32 = 0.7;
-const WORDS: f32 = FADED + 1.7;
-/// How long the music takes to come back, and how much of it stays under the news.
-const RETURN: f32 = 1.5;
-const UNDER: f32 = 0.08;
+/// How long the music takes to step back and to return, and how much of it stays under the news.
+const FADE: f32 = 0.3;
+const RETURN: f32 = 1.0;
+const UNDER: f32 = 0.35;
 /// Older ones are forgotten.
 const KEPT: usize = 4;
 
-fn reading(text: &str) -> f32 {
+/// Seconds it takes to read a text on the screen.
+pub fn reading(text: &str) -> f32 {
     (2.0 + text.chars().count() as f32 * 0.055).clamp(4.0, 10.0)
 }
 
@@ -145,11 +153,9 @@ impl News {
         self.rest = self.rest.max(3.0);
     }
 
-    /// The radio is no longer heard. News whose words had not come are kept for the next time.
+    /// The radio is no longer heard.
     pub fn cut(&mut self) {
-        if let Some(flash) = self.flash.take().filter(|f| !f.said) {
-            self.waiting.push_front(flash.news);
-        }
+        self.flash = None;
     }
 
     pub fn on(&self) -> bool {
@@ -157,60 +163,53 @@ impl News {
     }
 
     /// A frame in which the player hears `station`. `music` is how long its track goes on, 0 in a spoken break; `quiet` that
-    /// nobody else's words are on the screen.
-    pub fn step(&mut self, station: &str, music: f32, quiet: bool, dt: f32) -> Option<Cue> {
-        let Some(flash) = &mut self.flash else {
-            self.rest = (self.rest - dt).max(0.0);
-            if self.rest == 0.0 && quiet && music > 20.0 && !self.waiting.is_empty() {
-                let own = self.waiting.iter().position(|n| n.station == station).unwrap_or(0);
-                self.flash = self.waiting.remove(own).map(|news| Flash { news, at: 0.0, jingled: false, said: false });
+    /// nobody else's words are on the screen. Returns the words that come now and for how many seconds they are shown.
+    pub fn step(&mut self, station: &str, music: f32, quiet: bool, dt: f32) -> Option<(String, f32)> {
+        if let Some(flash) = &mut self.flash {
+            flash.at += dt;
+            if flash.at > flash.seconds + RETURN {
+                self.flash = None;
+                self.rest = 60.0;
             }
             return None;
-        };
-        flash.at += dt;
-        if !flash.jingled && flash.at >= FADED {
-            flash.jingled = true;
-            return Some(Cue::Jingle);
         }
-        let seconds = reading(&flash.news.text);
-        if !flash.said {
-            flash.at = flash.at.min(WORDS);
-            if music <= 0.0 {
-                // Somebody talked for so long that the track is over.
-                self.cut();
-            } else if flash.at >= WORDS && quiet {
-                flash.said = true;
-                return Some(Cue::Words(flash.news.text.clone(), seconds));
-            }
-        } else if flash.at > WORDS + seconds + RETURN {
-            self.flash = None;
-            self.rest = 60.0;
+        self.rest = (self.rest - dt).max(0.0);
+        // The track must last until the music is back.
+        if self.rest > 0.0 || !quiet || music < 20.0 || self.waiting.is_empty() {
+            return None;
         }
-        None
+        let own = self.waiting.iter().position(|n| n.station == station).unwrap_or(0);
+        let text = self.waiting.remove(own)?.text;
+        let seconds = reading(&text);
+        self.flash = Some(Flash { at: 0.0, seconds });
+        Some((text, seconds))
     }
 
     /// How loud the music is meanwhile.
     pub fn level(&self) -> f32 {
         let Some(flash) = &self.flash else { return 1.0 };
-        let down = 1.0 - flash.at / FADED;
-        let back = if flash.said { (flash.at - WORDS - reading(&flash.news.text)) / RETURN } else { 0.0 };
+        let (down, back) = (1.0 - flash.at / FADE, (flash.at - flash.seconds) / RETURN);
         down.max(back).clamp(UNDER, 1.0)
     }
 }
 
+/// The weather as it is said on the air.
+const SKIES: [&str; 5] = ["Heavy rain", "Light rain", "Fog", "Clouds", "Clear skies"];
+
 /// One word for the weather, said on the air.
 pub fn sky(rain: f32, fog: f32, cloud: f32) -> &'static str {
-    if rain > 0.5 {
-        "Heavy rain"
+    let which = if rain > 0.5 {
+        0
     } else if rain > 0.05 {
-        "Light rain"
+        1
     } else if fog > 0.4 {
-        "Fog"
+        2
     } else if cloud > 0.6 {
-        "Clouds"
+        3
     } else {
-        "Clear skies"
-    }
+        4
+    };
+    SKIES[which]
 }
 
 /// The dial is a ring: each station, then off.
@@ -225,7 +224,6 @@ pub fn turn(dial: Option<usize>, stations: usize) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::synth;
 
     #[test]
     fn a_station_goes_on_by_the_clock_while_nobody_listens() {
@@ -253,49 +251,55 @@ mod tests {
     }
 
     #[test]
-    fn every_line_fits_its_break() {
+    fn a_break_ends_with_its_words() {
         for s in stations() {
             assert_ne!(s.colour(), 0xffffff);
-            for (line, track) in (0..s.lines.len()).flat_map(|l| (0..s.tracks.len()).map(move |t| (l, t))) {
-                let air = OnAir { part: 1, track, line: Some(line), at: 0.0, left: TALK };
-                let words = s.words(&air, 23.99, sky(1.0, 0.0, 1.0));
-                assert!(!words.contains('{'), "{words}");
-                let seconds = synth::talk(&words, hash(&s.id)).len() as f64 / synth::RATE as f64;
-                assert!(seconds > 3.0 && seconds < TALK, "{seconds} s: {words}");
+            assert!(s.breaks.len() % s.lines.len() == 0 && s.breaks.len() % s.tracks.len() == 0);
+            for (n, pause) in s.breaks.iter().enumerate() {
+                let air = OnAir { part: 1, track: n % s.tracks.len(), line: Some(n % s.lines.len()), at: 0.0, left: *pause };
+                for (hour, sky) in SKIES.iter().flat_map(|sky| [(0.5, sky), (23.99, sky)]) {
+                    let words = s.words(&air, hour, sky);
+                    assert!(!words.contains('{'), "{words}");
+                    // It was up to eight seconds when every break took eleven.
+                    let silence = pause - synth::talk_seconds(&words);
+                    assert!((0.1..0.7).contains(&silence) && *pause > 3.0, "{silence} s of {pause}: {words}");
+                }
             }
+            let words = "Fog, and it is 9:05! Next up?";
+            assert!((synth::talk_seconds(words) - synth::talk(words, 1).len() as f64 / synth::RATE as f64).abs() < 1e-9);
         }
     }
 
     #[test]
-    fn news_wait_for_a_listener_and_for_silence() {
+    fn news_wait_for_a_listener_and_the_music_steps_back_only_for_the_words() {
         let mut news = News::default();
         for i in 0..6 {
             news.add(RadioNews { station: if i == 4 { "rustline" } else { "low-tide" }.into(), text: format!("news {i}") });
         }
         assert_eq!(news.waiting.len(), KEPT);
-        // Until the next cue, at most `seconds`; tells when it came.
+        // Until the next words, at most `seconds`; tells when they came.
         let until = |news: &mut News, music: f32, quiet: bool, seconds: f32| {
-            (0..(seconds * 20.0) as usize).find_map(|i| news.step("rustline", music, quiet, 0.05).map(|c| (c, i as f32 * 0.05)))
+            (0..(seconds * 20.0) as usize).find_map(|i| news.step("rustline", music, quiet, 0.05).map(|w| (w, i as f32 * 0.05)))
         };
         news.tuned();
         assert_eq!(until(&mut news, 0.0, true, 30.0), None);
-        let (cue, at) = until(&mut news, 90.0, true, 10.0).unwrap();
-        assert!(cue == Cue::Jingle && at > 0.5 && news.level() == UNDER, "{at}");
-        // Turned off in the jingle: kept, and first in the row again.
-        news.cut();
-        assert!(!news.on() && news.level() == 1.0 && news.waiting.len() == KEPT);
-        news.tuned();
-        assert_eq!(until(&mut news, 90.0, true, 10.0).unwrap().0, Cue::Jingle);
         assert_eq!(until(&mut news, 90.0, false, 10.0), None);
+        assert_eq!(news.level(), 1.0);
         // This station's own come first.
-        let Some((Cue::Words(text, seconds), _)) = until(&mut news, 90.0, true, 5.0) else { panic!() };
-        assert_eq!((text.as_str(), seconds), ("news 4", 4.0));
+        let ((text, seconds), _) = until(&mut news, 90.0, true, 5.0).unwrap();
+        assert_eq!((text.as_str(), seconds, news.level()), ("news 4", 4.0, 1.0));
+        assert_eq!(until(&mut news, 90.0, true, 0.4), None);
+        assert_eq!(news.level(), UNDER);
         assert_eq!(until(&mut news, 90.0, true, 3.5), None);
         assert_eq!(news.level(), UNDER);
-        // The music is back, and the next one waits a while.
-        assert_eq!(until(&mut news, 90.0, true, 50.0), None);
+        // The words are gone and the music is back; the next one waits a while.
+        assert_eq!(until(&mut news, 90.0, true, 1.2), None);
         assert!(!news.on() && news.level() == 1.0);
+        assert_eq!(until(&mut news, 90.0, true, 50.0), None);
         assert!(until(&mut news, 90.0, true, 30.0).is_some());
+        // Turned off in the middle.
+        news.cut();
+        assert!(!news.on() && news.level() == 1.0);
     }
 
     #[test]
