@@ -524,8 +524,8 @@ fn an_airboat_crosses_the_wetland_and_a_swimmer_wades_out_of_its_channels() {
     let mut b = Boat::new(Vec2::new(520.0, -870.0), 0.0, &calm());
     run(&mut b, m, full(0.0), 8.0, |_| calm());
     assert!(b.at.z > -830.0 && b.aground < 0.5, "it lies at {}", b.at);
-    // A big boat stays in the channels.
-    assert!(!floats_at(&calm(), Vec2::new(520.0, -840.0), model("cormorant_trawler")));
+    // A big boat stays in the channels; between them there is a foot of water.
+    assert!(!floats_at(&calm(), Vec2::new(600.0, -870.0), model("cormorant_trawler")));
     assert!(floats_at(&calm(), Vec2::new(600.0, -932.5), model("skerry_speedboat")));
     let mut at = Vec3::new(330.0, SEA - TREAD, -880.0);
     let (mut s, mut yaw, mut news, mut t) = (Swimmer::default(), 0.0, Vec::new(), 0.0f64);
