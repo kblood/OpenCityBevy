@@ -279,6 +279,15 @@ fn whoever_attacks_stays_for_the_goal_they_come_with() {
     }
 }
 
+/// No boat outruns the helicopter, and its lamp finds one at night: Low Season asks to hold out, and then the police are sent home.
+#[test]
+fn the_helicopter_over_the_bay_is_sent_home() {
+    let m = missions().remove("low-season").expect("the mission");
+    let n = m.goals.iter().position(|g| matches!(g.what, What::Survive { .. })).expect("the flight from the helicopter");
+    assert_eq!((m.goals[n].stars_again, m.goals[n + 1].called_off), (3, true));
+    assert!(m.goals.iter().all(|g| !matches!(g.what, What::LoseWanted { .. })));
+}
+
 /// Every goal of every mission, lost in every way it can be, and won after a retry from that same goal.
 #[test]
 fn every_goal_can_be_lost_and_tried_again() {
