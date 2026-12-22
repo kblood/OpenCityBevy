@@ -25,7 +25,7 @@ A gamepad works too: sticks to move and look, triggers to drive.
 
 ## Build and run
 
-You need [Rust](https://rustup.rs) (the version in `rust-toolchain.toml` is picked by itself), the MSVC build tools on Windows, and Node 20 or newer and Git for the assets.
+You need [Rust](https://rustup.rs) (the version in `rust-toolchain.toml` is picked by itself), the MSVC build tools on Windows (on Linux a C compiler, `pkg-config` and `libudev-dev`), and Node 20 or newer and Git for the assets.
 
 ```
 node tools/fetch-assets.mjs     # fetches the city and the cars, checks every file
@@ -67,7 +67,7 @@ node tools/build-release.mjs
 node tools/package.mjs --out <folder>
 ```
 
-This makes a folder that runs by double-click, with no Rust and no Visual C++ package installed. Test it with `node scripts/smoke.mjs --exe <folder>/OpenCityBevy.exe`. A plain `cargo build` leaves folder names of your PC in the exe; `build-release.mjs` does not, and `package.mjs` refuses an exe that has them.
+This makes a folder that runs by double-click, with no Rust and no Visual C++ package installed. On Linux it makes the Linux version, started with `./OpenCityBevy`. Test it with `node scripts/smoke.mjs --exe <folder>/OpenCityBevy.exe`. A plain `cargo build` leaves folder names of your PC in the program; `build-release.mjs` does not, and `package.mjs` refuses a program that has them.
 
 ## Code
 

@@ -15,24 +15,27 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const at = process.argv.indexOf('--out');
 if (at < 0 || !process.argv[at + 1]) { console.error('package: --out <dir> is needed'); process.exit(2); }
 const out = resolve(process.argv[at + 1]);
-const exe = join(process.env.CARGO_TARGET_DIR ?? join(ROOT, 'target'), 'release', 'OpenCityBevy.exe');
+// The program and the crates of the system this runs on: Windows, or Linux on x86_64.
+const linux = process.platform === 'linux';
+const program = linux ? 'OpenCityBevy' : 'OpenCityBevy.exe';
+const exe = join(process.env.CARGO_TARGET_DIR ?? join(ROOT, 'target'), 'release', program);
 if (!existsSync(exe)) { console.error('package: build first (node tools/build-release.mjs)'); process.exit(2); }
-const program = readFileSync(exe);
-if ([homedir(), homedir().replaceAll('\\', '/')].some(name => program.includes(name))) {
+const bytes = readFileSync(exe);
+if ([homedir(), homedir().replaceAll('\\', '/')].some(name => bytes.includes(name))) {
   console.error('package: the program holds folder names of this PC; build it with node tools/build-release.mjs');
   process.exit(2);
 }
 execFileSync(process.execPath, [join(ROOT, 'tools/fetch-assets.mjs'), '--check', '--only', 'city'], { stdio: 'inherit' });
 
 mkdirSync(join(out, 'assets'), { recursive: true });
-copyFileSync(exe, join(out, 'OpenCityBevy.exe'));
+copyFileSync(exe, join(out, program));
 for (const [from, to] of [['assets/shaders', 'assets/shaders'], ['assets/cars', 'assets/cars'], ['assets/imported/city-export', 'assets/city']]) {
   cpSync(join(ROOT, from), join(out, to), { recursive: true });
 }
 for (const f of ['LICENSE-MIT', 'LICENSE-APACHE', 'PROVENANCE.md']) copyFileSync(join(ROOT, f), join(out, f));
 
 // The licences of the crates inside the program.
-const meta = JSON.parse(execFileSync('cargo', ['metadata', '--format-version', '1', '--locked', '--filter-platform', 'x86_64-pc-windows-msvc'],
+const meta = JSON.parse(execFileSync('cargo', ['metadata', '--format-version', '1', '--locked', '--filter-platform', linux ? 'x86_64-unknown-linux-gnu' : 'x86_64-pc-windows-msvc'],
   { cwd: ROOT, maxBuffer: 1 << 28, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
 const used = new Set(meta.resolve.nodes.map(n => n.id));
 const texts = new Map();
@@ -46,12 +49,12 @@ for (const p of meta.packages.filter(p => used.has(p.id) && p.source).sort((a, b
     texts.get(text).push(p.name);
   }
 }
-writeFileSync(join(out, 'THIRD-PARTY.txt'), `The Rust crates in OpenCityBevy.exe\n\n${list}\n${[...texts].map(([t, names]) => `${'='.repeat(80)}\n${names.join(', ')}\n${'='.repeat(80)}\n${t}\n`).join('\n')}`);
+writeFileSync(join(out, 'THIRD-PARTY.txt'), `The Rust crates in ${program}\n\n${list}\n${[...texts].map(([t, names]) => `${'='.repeat(80)}\n${names.join(', ')}\n${'='.repeat(80)}\n${t}\n`).join('\n')}`);
 
 const commit = execFileSync('git', ['rev-parse', '--short=10', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).trim();
 writeFileSync(join(out, 'README.txt'), `OpenCityBevy, prototype (${commit})
 
-Start: double-click OpenCityBevy.exe. Loading the city takes a few seconds.
+Start: ${linux ? 'run ./OpenCityBevy in this folder (chmod +x OpenCityBevy if it may not run). It needs a Vulkan driver.' : 'double-click OpenCityBevy.exe.'} Loading the city takes a few seconds.
 Keep the assets folder beside the program.
 
   WASD or arrows   walk, or drive
@@ -69,5 +72,5 @@ Keep the assets folder beside the program.
 
 A gamepad works too: sticks to move and look, triggers to drive.
 Licences: LICENSE-MIT, LICENSE-APACHE, PROVENANCE.md, THIRD-PARTY.txt.
-`.replace(/\n/g, '\r\n'));
+`.replace(/\n/g, linux ? '\n' : '\r\n'));
 console.log(`package: ${out}`);
