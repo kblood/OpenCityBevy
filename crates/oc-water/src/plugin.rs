@@ -722,13 +722,13 @@ fn move_boats(
 /// People in boats sit where the boat is.
 fn seat_riders(
     yard: Res<Yard>,
-    boats: Query<(&Craft, &Body), Without<Person>>,
+    boats: Query<(&Craft, &Body, &Vehicle), Without<Person>>,
     mut people: Query<(Entity, &Seated, &mut Body, &mut Act, Option<&mut Rider>, Has<Dead>), With<Person>>,
     left: Query<Entity, (With<Rider>, Without<Seated>)>,
     mut commands: Commands,
 ) {
     for (who, seated, mut body, mut act, rider, dead) in &mut people {
-        let Ok((craft, now)) = boats.get(seated.car) else { continue };
+        let Ok((craft, now, vehicle)) = boats.get(seated.car) else { continue };
         let m = &yard.0[craft.kind].model;
         let boat = Boat { at: now.at, yaw: now.yaw, ..craft.boat };
         let seat = &m.seats[(seated.seat as usize).min(m.seats.len() - 1)];
@@ -737,7 +737,7 @@ fn seat_riders(
         if !dead && *act == Act::Move {
             *act = Act::Sit;
         }
-        let new = boat.rider(m, seated.seat as usize);
+        let new = boat.rider(m, seated.seat as usize, vehicle.seats[0].is_some());
         match rider {
             Some(mut r) => *r = new,
             None => drop(commands.entity(who).try_insert(new)),

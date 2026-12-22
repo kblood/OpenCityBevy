@@ -347,6 +347,14 @@ fn a_long_fight_never_brings_more_than_the_total_and_leaves_nothing_behind() {
 }
 
 #[test]
+fn nobody_blocks_a_road_against_a_swimmer() {
+    let mut g = Game::new(STREET.with_y(crate::SEA - 0.9), 5);
+    g.wanted(5, true);
+    g.run(110.0);
+    assert!(!g.all::<Ride>().is_empty() && g.blocks.get("army/shutter/block").is_none_or(|n| *n == 0));
+}
+
+#[test]
 fn unhurt_soldiers_get_back_in_and_drive_home_when_the_stars_drop() {
     let mut g = Game::new(STREET, 5);
     g.wanted(5, true);

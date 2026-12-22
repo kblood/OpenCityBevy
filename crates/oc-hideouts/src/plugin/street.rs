@@ -43,6 +43,36 @@ pub(super) fn starts(drive: &[Vec2]) -> Vec<(Vec2, f32, usize)> {
     all
 }
 
+/// So far ahead on its way the car looks, and so far to see a bend coming.
+const LOOKS: (f32, f32) = (4.0, 10.0);
+
+/// How the car keeps to its way: the turn to where it should look, and how fast it may go. Moves `leg` on.
+pub(super) fn keep_to(drive: &[Vec2], leg: &mut usize, at: Vec2, yaw: f32) -> (f32, f32) {
+    let last = drive.len() - 1;
+    // How far along the leg it is, and how long that is.
+    let along = |leg: usize| {
+        let (a, b) = (drive[leg - 1], drive[leg]);
+        let long = a.distance(b);
+        ((at - a).dot((b - a) / long).max(0.0), long)
+    };
+    while *leg < last && along(*leg).0 > along(*leg).1 - 0.3 {
+        *leg += 1;
+    }
+    let point = |far: f32| {
+        let (mut k, mut far) = (*leg, along(*leg).0 + far);
+        while k < last && far > drive[k - 1].distance(drive[k]) {
+            far -= drive[k - 1].distance(drive[k]);
+            k += 1;
+        }
+        let (a, b) = (drive[k - 1], drive[k]);
+        a + (b - a) * (far / a.distance(b)).min(1.0)
+    };
+    let turn = |to: Vec2| if to.distance(at) < 0.5 { 0.0 } else { wrap((to - at).x.atan2((to - at).y) - yaw) };
+    let (near, far) = (turn(point(LOOKS.0)), turn(point(LOOKS.1)));
+    let room = if *leg == last { (at.distance(drive[last]) - 2.0).clamp(0.0, 12.0) } else { 12.0 };
+    (near, room.min(12.0 / (1.0 + near.abs().max(far.abs()) * 4.0)))
+}
+
 type Cars<'w, 's> = Query<'w, 's, (&'static Body, &'static Vehicle, Option<&'static mut Pedals>), Without<Uniform>>;
 
 pub(crate) fn rides(mut gangs: ResMut<Gangs>, a: Around, mut cars: Cars, folk: Query<(&Body, Has<Seated>, Has<Dead>)>, mut out: Out) {
@@ -101,10 +131,7 @@ pub(crate) fn rides(mut gangs: ResMut<Gangs>, a: Around, mut cars: Cars, folk: Q
             _ => (Vec2::ZERO, 0.0, 0.0),
         };
         let last = l.drive.len() - 1;
-        while ride.leg < last && at.distance(l.drive[ride.leg]) < 7.0 {
-            ride.leg += 1;
-        }
-        let to = l.drive[ride.leg] - at;
+        let (turn, may) = keep_to(&l.drive, &mut ride.leg, at, yaw);
         // Something stands in the way.
         let ahead = Vec2::new(yaw.sin(), yaw.cos());
         let blocks = |p: Vec3| {
@@ -115,15 +142,13 @@ pub(crate) fn rides(mut gangs: ResMut<Gangs>, a: Around, mut cars: Cars, folk: Q
         let others = cars.iter().any(|c| blocks(c.0.at) && flat(c.0.at).distance(at) > 0.5);
         let blocked = others || a.me.single().is_ok_and(|m| blocks(m.1.at));
         ride.held_up = if since > 5.0 && speed < 0.7 { ride.held_up + a.clock.dt } else { 0.0 };
-        let there = ride.leg == last && to.length() < 3.0 && since > 1.0;
+        let there = ride.leg == last && at.distance(l.drive[last]) < 3.0 && since > 1.0;
         let enough = if at.distance(l.drive[last]) < 30.0 { HELD_UP.1 } else { HELD_UP.0 };
         if gone || there || ride.held_up > enough || since > PATIENCE {
             ride.out = true;
         }
         if let Ok((_, _, Some(mut pedals))) = cars.get_mut(car) {
-            let turn = wrap(to.x.atan2(to.y) - yaw);
-            let room = if ride.leg == last { to.length() - 2.0 } else { to.length() * 0.9 + 3.0 };
-            let want = if blocked || !seats(ride.first) { 0.0 } else { room.clamp(0.0, 12.0) / (1.0 + turn.abs()) };
+            let want = if blocked || !seats(ride.first) { 0.0 } else { may };
             *pedals = if ride.out {
                 Pedals { drive: 0.0, steer: 0.0, handbrake: true }
             } else {

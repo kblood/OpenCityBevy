@@ -7,10 +7,12 @@ use crate::{
     population::{Eye, Piles, Population},
     streets::Streets,
     temper::{Fright, hash},
+    trouble::{AIMED, ARMOUR, BLOCK, CLEARED, IMPACT, Trouble},
     wants::{CallStopped, CrossingCall, DropCash, WalkLights, Witnessed},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::*;
+use std::time::{Duration, Instant};
 
 /// Our name in [`Owner`] and [`Release`]. Whoever is released to it walks on as one of the crowd, in a hurry to get away.
 pub const PEOPLE: &str = "people";
@@ -18,6 +20,18 @@ pub const PEOPLE: &str = "people";
 const NEAR: f32 = 140.0;
 /// How long a body may take to appear.
 const PATIENCE: f64 = 5.0;
+/// Models that empty a street by being there, whoever drives them.
+const ARMOURED: [&str; 2] = ["army_scout", "army_tracked"];
+const TRUCK: &str = "army_truck";
+/// From this many stars on, police and army vehicles that stand on a road close it to people.
+const HUNTED: u8 = 3;
+/// A warning that carries this far is meant for everybody in the street.
+const SHOUTED: f32 = 40.0;
+/// How near the player steps in at a mugging.
+const STEP_IN: f32 = 4.0;
+/// How far a line is heard, and a cry for help.
+const HEARD: f32 = 20.0;
+const CRY: f32 = 35.0;
 
 pub struct PeoplePlugin;
 
@@ -47,6 +61,11 @@ pub struct People {
     crimes: Vec<Known>,
     count: u32,
     lamps: Vec<Option<[Lamp; 2]>>,
+    /// When to look round for trouble again, and where the player was the last time.
+    watch: (f64, Vec2),
+    /// How long the last frame of the crowd took, and this one until now.
+    pub took: Duration,
+    taking: Duration,
 }
 struct Joining {
     who: Entity,
@@ -70,6 +89,7 @@ pub struct Mine {
     /// Where they are to sit, and where they do.
     seat: Option<Seat>,
     sits: Option<Seat>,
+    pastime: Option<Pastime>,
 }
 
 #[derive(Resource, Default)]
@@ -95,10 +115,13 @@ fn open(town: Res<Town>, mut commands: Commands) {
         crimes: Vec::new(),
         count: 0,
         lamps: Vec::new(),
+        watch: (0.0, Vec2::ZERO),
+        took: Duration::ZERO,
+        taking: Duration::ZERO,
     });
 }
 
-type OnOther = (Entity, &'static Body, &'static Person, Has<Dead>, Has<Seated>);
+type OnOther = (Entity, &'static Body, &'static Person, Has<Dead>, Has<Seated>, Option<&'static Act>);
 type OnPlayer = (Entity, &'static Body, Option<&'static Seated>, Has<Dead>);
 type AfootPlayer = (With<Player>, Without<Seated>, Without<Dead>);
 
@@ -117,7 +140,7 @@ struct Around<'w, 's> {
     pressed: Option<Res<'w, Pressed>>,
     folk: Query<'w, 's, OnOther, Without<Mine>>,
     owners: Query<'w, 's, &'static Owner>,
-    cars: Query<'w, 's, (Entity, &'static Body, Has<OffRoad>), With<Vehicle>>,
+    cars: Query<'w, 's, (Entity, &'static Body, Has<OffRoad>, &'static Vehicle)>,
     player: Query<'w, 's, OnPlayer, With<Player>>,
 }
 
@@ -142,9 +165,11 @@ struct Out<'w, 's> {
 type OnMine = (&'static Body, &'static Owner, &'static mut Walk, &'static mut Act, Option<&'static Dead>, &'static mut Mine);
 
 fn think(around: Around, mut people: ResMut<People>, mut mine: Query<OnMine>, mut out: Out) {
+    let began = Instant::now();
     let (now, streets, solids) = (around.clock.seconds, &around.pavement.0, &*around.town.solids);
     let Ok((hero, hero_body, hero_car, hero_dead)) = around.player.single() else { return };
     let people = &mut *people;
+    people.took = std::mem::take(&mut people.taking);
     sync(people, &around, &mut mine, &mut out.commands, hero);
 
     // The world as they see it.
@@ -169,8 +194,8 @@ fn think(around: Around, mut people: ResMut<People>, mut mine: Query<OnMine>, mu
     let others: Vec<Someone> = around
         .folk
         .iter()
-        .filter(|(who, body, _, _, seated)| !seated && (*who != hero || on_foot) && flat(body.at).distance(centre) < NEAR)
-        .map(|(who, body, person, dead, _)| {
+        .filter(|(who, body, _, _, seated, _)| !seated && (*who != hero || on_foot) && flat(body.at).distance(centre) < NEAR)
+        .map(|(who, body, person, dead, ..)| {
             let kind = match person.role {
                 _ if who == hero => Kind::Player,
                 Role::Officer => Kind::Officer,
@@ -183,8 +208,8 @@ fn think(around: Around, mut people: ResMut<People>, mut mine: Query<OnMine>, mu
         .cars
         .iter()
         // What flies over them frightens nobody.
-        .filter(|(_, body, off_road)| flat(body.at).distance(centre) < NEAR && (!off_road || body.at.y < 3.0))
-        .map(|(car, body, _)| Car {
+        .filter(|(_, body, off_road, _)| flat(body.at).distance(centre) < NEAR && (!off_road || body.at.y < 3.0))
+        .map(|(car, body, ..)| Car {
             id: car.to_bits(),
             at: flat(body.at),
             way: Vec2::new(body.yaw.sin(), body.yaw.cos()),
@@ -220,22 +245,51 @@ fn think(around: Around, mut people: ResMut<People>, mut mine: Query<OnMine>, mu
             people.crowd.hush(&scene, streets, id);
         }
     }
+    // Or up to a mugger at work.
+    if let Some(id) = people.crowd.mugger_near(centre, STEP_IN).filter(|_| on_foot && caller.is_none())
+        && let Some(keys) = around.pressed.as_deref().filter(|p| p.focus == Focus::Game)
+    {
+        if let Some(prompt) = &mut out.prompt {
+            prompt.offer(60, "E  STEP IN");
+        }
+        if keys.now(Action::Interact) {
+            people.crowd.step_in(now, streets, &scene.player, id);
+        }
+    }
 
+    // Once a second is enough, and at once after a jump, before anybody is put there.
+    if now >= people.watch.0 || people.watch.1.distance(centre) > 30.0 {
+        people.watch = (now + 1.0, centre);
+        watch(&mut people.crowd.trouble, &around, centre, player.stars);
+    }
     people.crowd.step(&scene, streets);
     let eye = around
         .view
         .as_deref()
         .map_or(Eye { at: hero_body.at + Vec3::Y * 2.0, forward: Vec3::ZERO }, |v| Eye { at: v.eye, forward: v.forward });
     for b in people.population.step(&mut people.crowd, &scene, streets, &eye) {
-        let who = out.commands.spawn(Mine::default()).id();
+        // Runners wear their clothes from the start.
+        let pastime = b.jogs.then_some(Pastime::Jog);
+        let mut new = out.commands.spawn(Mine { pastime, ..default() });
+        if let Some(p) = pastime {
+            new.insert(p);
+        }
+        let who = new.id();
         let role = if b.criminal { Role::Criminal } else { Role::Civilian };
         out.make.write(MakePerson { entity: who, owner: PEOPLE, role, seed: b.seed, at: Vec3::new(b.at.x, b.y, b.at.y), yaw: b.yaw });
-        people.crowd.add(Mind::new(who.to_bits(), b.seed, b.criminal, b.at, b.y, b.link, now));
+        let mut mind = Mind::new(who.to_bits(), b.seed, b.criminal, b.at, b.y, b.link, now);
+        (mind.jogs, mind.plays) = (b.jogs, b.plays);
+        people.crowd.add(mind);
     }
 
     for m in &people.crowd.minds {
         if let Ok((.., mut walk, mut act, dead, mut mine)) = mine.get_mut(entity(m.id)) {
             wear(m, dead.is_some(), now, &mut walk, &mut act, &mut mine);
+            let pastime = pastime(m).filter(|_| dead.is_none());
+            if pastime != std::mem::replace(&mut mine.pastime, pastime) {
+                let mut who = out.commands.entity(entity(m.id));
+                _ = if let Some(p) = pastime { who.try_insert(p) } else { who.try_remove::<Pastime>() };
+            }
         }
     }
     let deeds = std::mem::take(&mut people.crowd.deeds);
@@ -251,6 +305,32 @@ fn think(around: Around, mut people: ResMut<People>, mut mine: Query<OnMine>, mu
         blips.0.retain(|k, _| !k.starts_with("caller "));
         for m in people.crowd.minds.iter().filter(|m| m.doing == Doing::Call) {
             blips.0.insert(format!("caller {}", m.id), Blip { at: Vec3::new(m.at.x, m.y, m.at.y), icon: BlipIcon::Enemy, far: false });
+        }
+    }
+    people.taking += began.elapsed();
+}
+
+/// What makes a street dangerous before the first shot: armour, a roadblock, a gun held on somebody.
+fn watch(trouble: &mut Trouble, around: &Around, centre: Vec2, stars: u8) {
+    let now = around.clock.seconds;
+    for (_, body, off_road, car) in &around.cars {
+        let at = flat(body.at);
+        // On a road only: not in a yard or a car park.
+        if off_road || at.distance(centre) > NEAR || !around.pavement.0.on_road(at, 0.0) {
+            continue;
+        }
+        let (model, hunted) = (car.model.as_str(), stars >= HUNTED);
+        if ARMOURED.contains(&model) && car.shape > 0.0 && (hunted || car.seats.iter().any(Option::is_some)) {
+            trouble.note(now, at, ARMOUR);
+        } else if hunted && (car.keeper == Keeper::Police || model == TRUCK) && body.velocity.length() < 0.5 {
+            trouble.note(now, at, BLOCK);
+        }
+    }
+    for (_, body, person, dead, seated, act) in &around.folk {
+        // Whom the player holds up stays; and people of a mission may only pose.
+        let threat = !dead && !seated && !matches!(person.role, Role::Player | Role::Story);
+        if threat && matches!(act, Some(Act::Aim(_) | Act::Fire(_))) && flat(body.at).distance(centre) < NEAR {
+            trouble.note(now, flat(body.at), AIMED);
         }
     }
 }
@@ -302,7 +382,7 @@ fn sync(people: &mut People, around: &Around, mine: &mut Query<OnMine>, commands
         if remove {
             commands.entity(entity(id)).try_despawn();
         } else {
-            commands.entity(entity(id)).try_remove::<Mine>();
+            commands.entity(entity(id)).try_remove::<(Mine, Pastime)>();
         }
     }
 
@@ -312,7 +392,7 @@ fn sync(people: &mut People, around: &Around, mine: &mut Query<OnMine>, commands
         if crowd.has(id) || j.who == hero || now - j.since > PATIENCE {
             return false;
         }
-        let Ok((_, body, person, dead, seated)) = around.folk.get(j.who) else { return true };
+        let Ok((_, body, person, dead, seated, _)) = around.folk.get(j.who) else { return true };
         if !matches!(person.role, Role::Civilian | Role::Criminal) || dead {
             return false;
         }
@@ -343,6 +423,18 @@ fn sync(people: &mut People, around: &Around, mine: &mut Query<OnMine>, commands
     });
 }
 
+/// What the figure shows besides the act.
+fn pastime(m: &Mind) -> Option<Pastime> {
+    match m.doing {
+        _ if m.orders.pose == Pose::Film => Some(Pastime::Film { both: m.seed.is_multiple_of(2) }),
+        _ if m.orders.pose == Pose::Play => Some(Pastime::Guitar),
+        _ if m.under_umbrella() => Some(Pastime::Umbrella { colour: (m.seed >> 4) as u8 % 4 }),
+        Doing::Sit { .. } if m.eats => Some(Pastime::Meal { table: false }),
+        Doing::Walk | Doing::Wait if m.jogs => Some(Pastime::Jog),
+        _ => None,
+    }
+}
+
 /// Orders to the body. Other systems show things on it too (a flinch, a punch): theirs stands for a while.
 fn wear(m: &Mind, dead: bool, now: f64, walk: &mut Walk, act: &mut Act, mine: &mut Mine) {
     let o = &m.orders;
@@ -356,9 +448,9 @@ fn wear(m: &Mind, dead: bool, now: f64, walk: &mut Walk, act: &mut Act, mine: &m
     let speed = o.velocity.length();
     *walk = Walk { way: o.velocity.normalize_or_zero(), speed, face: o.face, jump: false };
     let want = match o.pose {
-        Pose::Move => Act::Move,
+        Pose::Move | Pose::Play => Act::Move,
         Pose::Talk => Act::Talk,
-        Pose::Phone => Act::CallPhone,
+        Pose::Phone | Pose::Film => Act::CallPhone,
         Pose::Sit => Act::Sit,
         Pose::Cower => Act::Cower,
         Pose::HandsUp => Act::HandsUp,
@@ -435,8 +527,12 @@ fn carry_out(deed: Deed, people: &mut People, around: &Around, mine: &Query<OnMi
         Deed::Takes { amount, .. } => {
             out.pay.write(Pay { amount: -amount, why: "Mugged".into() });
         }
+        Deed::Rewards { amount } => {
+            out.pay.write(Pay { amount, why: "Reward".into() });
+        }
         Deed::Says { who, line } => {
-            if feet(who).is_none_or(|f| f.distance(hero) > 20.0) {
+            let reach = if line == Speech::Help { CRY } else { HEARD };
+            if feet(who).is_none_or(|f| f.distance(hero) > reach) {
                 return;
             }
             let (name, text) = match line {
@@ -446,6 +542,24 @@ fn carry_out(deed: Deed, people: &mut People, around: &Around, mine: &Query<OnMi
                 Speech::TakeIt => ("Passer-by", "Take it! Just don't hurt me!"),
                 Speech::FightsBack => ("Passer-by", "You picked the wrong one!"),
                 Speech::PutsPhoneAway => ("Passer-by", "Okay, okay! I'm hanging up!"),
+                Speech::Help => ("Passer-by", "Help! Somebody! He's robbing me!"),
+                Speech::Saved => ("Passer-by", "You saved my skin. Here, take this."),
+                Speech::StayOut => ("Mugger", "You should have kept walking."),
+                Speech::NotWorthIt => ("Mugger", "Forget this. I'm gone."),
+                Speech::Hey(n) => {
+                    let lines = ["Hey! Watch it!", "Eyes open, pal!", "Excuse you!", "In a hurry, are we?", "I'm walking here!"];
+                    ("Passer-by", lines[n as usize % lines.len()])
+                }
+                Speech::ComeHere => ("Passer-by", "That's it. Come here!"),
+                Speech::KeepRunning => ("Passer-by", "Yeah, you keep running!"),
+                Speech::Likes(n) => {
+                    let lines = ["Nice tune.", "Now that's music.", "Beats the radio."];
+                    ("Passer-by", lines[n as usize % lines.len()])
+                }
+                Speech::Films(n) => {
+                    let lines = ["Are you getting this?", "This is going online.", "Did you see that?"];
+                    ("Passer-by", lines[n as usize % lines.len()])
+                }
             };
             out.say.write(Say { who: name.into(), text: text.into(), seconds: 2.5 });
         }
@@ -486,6 +600,7 @@ fn hear(
     // Not a writer: this system reads the same messages.
     mut commands: Commands,
 ) {
+    let began = Instant::now();
     let (now, streets, solids) = (clock.seconds, &pavement.0, &*town.solids);
     let people = &mut *people;
     let place = |who: Option<Entity>, at: Vec3| who.and_then(|w| known.get(w).ok()).map_or(at, |k| Vec3::new(at.x, k.0.at.y, at.z));
@@ -525,6 +640,10 @@ fn hear(
     for e in news.fired.read() {
         let at = place(Some(e.by), e.from);
         people.crowd.alarm(now, solids, streets, Fright::Shot, flat(at), at.y, Some(e.by.to_bits()), 80.0);
+        // Where it lands is no better, unless it goes into the sky.
+        if e.to.y < at.y + 6.0 && flat(e.to).distance(flat(at)) > 20.0 {
+            people.crowd.trouble.note(now, flat(e.to), IMPACT);
+        }
     }
     for e in news.crash.read().filter(|e| e.speed > 4.0) {
         people.crowd.alarm(now, solids, streets, Fright::Crash, flat(e.at), 0.0, None, (15.0 + e.speed).min(45.0));
@@ -541,6 +660,9 @@ fn hear(
             AlarmKind::Horn => Fright::Horn,
         };
         let at = place(e.by, e.at);
+        if e.kind == AlarmKind::WeaponDrawn && e.reach >= SHOUTED {
+            people.crowd.trouble.note(now, flat(at), CLEARED);
+        }
         people.crowd.alarm(now, solids, streets, fright, flat(at), at.y, e.by.map(Entity::to_bits), e.reach);
     }
     for crime in news.crime.read() {
@@ -568,7 +690,8 @@ fn hear(
         let waits = people.joining.iter_mut().find(|j| Some(j.who) == crime.victim);
         if let Some(j) = waits {
             j.crime = Some(seen);
-        } else {
+        } else if !(crime.kind == CrimeKind::Assault && people.crowd.caught(now, seen.victim)) {
+            // Nobody reports whoever goes for a mugger.
             people.crowd.crime(now, solids, &seen);
         }
         let shock = match crime.kind {
@@ -580,6 +703,7 @@ fn hear(
             people.crowd.alarm(now, solids, streets, fright, flat(at), at.y, Some(crime.by.to_bits()), 16.0);
         }
     }
+    people.taking += began.elapsed();
 }
 
 /// How grave a crime is, and how long it takes to explain on the phone.
@@ -711,10 +835,60 @@ mod tests {
         assert_eq!(app.world().get::<Walk>(victim).unwrap().speed, 0.0);
 
         // Another system takes somebody: the crowd forgets them and leaves the entity alone.
-        app.world_mut().write_message(Release { entity: people[1], to: "police" });
+        let far = |app: &App, e: Entity| app.world().get::<Body>(e).unwrap().at.distance(Vec3::new(70.0, 0.0, 8.5));
+        let left = ours(&mut app).into_iter().filter(|e| *e != victim);
+        let taken = left.min_by(|a, b| far(&app, *a).total_cmp(&far(&app, *b))).unwrap();
+        app.world_mut().write_message(Release { entity: taken, to: "police" });
         (0..3).for_each(|_| app.update());
-        assert!(!app.world().resource::<People>().crowd.has(people[1].to_bits()));
-        assert!(app.world().get::<Body>(people[1]).is_some() && app.world().get::<Mine>(people[1]).is_none());
+        assert!(!app.world().resource::<People>().crowd.has(taken.to_bits()));
+        assert!(app.world().get::<Body>(taken).is_some() && app.world().get::<Mine>(taken).is_none());
+    }
+
+    /// Whoever shoots, aims or drives it: the player does nothing at all here.
+    #[test]
+    fn guns_and_armour_of_others_empty_the_street() {
+        let calm = |app: &App, at: Vec2, reach: f32| {
+            let minds = &app.world().resource::<People>().crowd.minds;
+            minds.iter().filter(|m| m.at.distance(at) < reach && m.doing.at_ease()).count()
+        };
+        let officer = |app: &mut App, at: Vec3, act: Act| {
+            let person = Person { role: Role::Officer, seed: 3 };
+            app.world_mut().spawn((Body { at, ..default() }, person, Owner("police"), act)).id()
+        };
+        let wait = |app: &mut App, seconds: f32| (0..(seconds * 30.0) as i32).for_each(|_| app.update());
+
+        // An officer or a soldier shoots: near them, and where it lands.
+        let (mut app, _) = game();
+        wait(&mut app, 3.0);
+        let at = Vec3::new(100.0, 0.0, 8.5);
+        assert!(calm(&app, flat(at), 30.0) > 2);
+        let by = officer(&mut app, at, Act::Move);
+        app.world_mut().write_message(Fired { by, from: at + Vec3::Y * 1.4, to: Vec3::new(35.0, 0.5, 8.5), hit: None });
+        wait(&mut app, 0.7);
+        assert_eq!((calm(&app, flat(at), 45.0), calm(&app, Vec2::new(35.0, 8.5), 22.0)), (0, 0));
+
+        // One who only aims, and one who does not.
+        for (act, empty) in [(Act::Aim(0.0), true), (Act::Move, false)] {
+            let (mut app, _) = game();
+            officer(&mut app, at, act);
+            wait(&mut app, 4.0);
+            assert_eq!(calm(&app, flat(at), if empty { 18.0 } else { 30.0 }) == 0, empty);
+        }
+
+        // Armour in the road; in a yard it frightens nobody. A police car that stands in the road does from three stars on.
+        let (road, yard) = (Vec3::new(35.0, 0.0, 0.0), Vec3::new(35.0, 0.0, 14.0));
+        for (model, at, stars, empty) in
+            [("army_tracked", road, 0, true), ("army_tracked", yard, 0, false), ("patrol", road, 3, true), ("patrol", road, 1, false)]
+        {
+            let (mut app, _) = game();
+            app.insert_resource(Wanted { stars, ..default() });
+            let driver = app.world_mut().spawn_empty().id();
+            let car =
+                Vehicle { model: model.into(), keeper: Keeper::Police, shape: 1.0, seats: [Some(driver), None, None, None], ..default() };
+            app.world_mut().spawn((car, Body { at, half: Vec3::new(1.0, 0.8, 2.4), ..default() }));
+            wait(&mut app, 4.0);
+            assert_eq!(calm(&app, flat(at), if empty { 22.0 } else { 35.0 }) == 0, empty, "{model} at {at}, {stars} stars");
+        }
     }
 
     #[derive(Resource, Default)]
@@ -738,8 +912,12 @@ mod tests {
         assert_eq!(app.world().get::<Owner>(driver).unwrap().0, PEOPLE);
         assert!(app.world().resource::<People>().crowd.has(driver.to_bits()));
         (0..400).for_each(|_| app.update());
+        // A mugger of the street may be at work meanwhile: that is another crime, with callers of its own.
         let calls = &app.world().resource::<Calls>().0;
-        assert!(!calls.is_empty() && calls.len() <= 2, "{} calls", calls.len());
-        assert!(calls.iter().all(|c| c.crime.kind == CrimeKind::CarJacking && c.calls_in_seconds > 3.0));
+        let all: Vec<_> = calls.iter().map(|c| (c.crime.kind, c.crime.by, c.who)).collect();
+        let about: Vec<&Witnessed> = calls.iter().filter(|c| c.crime.kind == CrimeKind::CarJacking).collect();
+        assert!((1..=2).contains(&about.len()), "the player is {hero}, the driver {driver}; kind, culprit, caller: {all:?}");
+        assert!(about.iter().all(|c| c.crime.by == hero && c.calls_in_seconds > 3.0), "{about:?}");
+        assert!(about.len() < 2 || about[0].who != about[1].who, "one caller, two calls: {all:?}");
     }
 }

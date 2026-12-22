@@ -52,6 +52,68 @@ impl Sort {
     }
 }
 
+/// How likely somebody of this sort is to be out there at that hour, against the likeliest.
+pub fn seen(who: Sort, district: &str, hour: f32) -> f32 {
+    let hour = hour.rem_euclid(24.0);
+    let (rush, night) = ((7.0..9.5).contains(&hour) || (16.0..18.5).contains(&hour), is_night(hour));
+    match who {
+        Sort::Commuter if rush => 1.0,
+        Sort::Commuter if night => 0.3,
+        Sort::Commuter => {
+            if district == "downtown" {
+                0.8
+            } else {
+                0.55
+            }
+        }
+        Sort::Student if night => 1.0,
+        Sort::Student => {
+            if district == "midrise" {
+                0.9
+            } else {
+                0.65
+            }
+        }
+        Sort::Regular if district == "corridor" || night => 1.0,
+        Sort::Regular => 0.6,
+        Sort::Shopper if night => 0.12,
+        Sort::Shopper if !(9.5..19.5).contains(&hour) || district == "corridor" => 0.4,
+        Sort::Shopper => 1.0,
+    }
+}
+
+/// The share of people who are out for a run.
+pub fn jogging(district: &str, hour: f32, rain: f32) -> f32 {
+    let hour = hour.rem_euclid(24.0);
+    if rain > 0.3 || !(6.0..21.0).contains(&hour) {
+        return 0.0;
+    }
+    let share = match district {
+        "suburb" | "suburbs" | "park" => 0.14,
+        "midrise" => 0.09,
+        "downtown" => 0.04,
+        _ => 0.02,
+    };
+    if (6.0..10.0).contains(&hour) || hour > 16.0 { share } else { share * 0.5 }
+}
+
+/// What somebody does whom the player runs into, for the `times`th time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shoved {
+    Shouts,
+    StepsBack,
+    ComesAfter,
+}
+pub fn shoved(who: Sort, nerve: f32, times: u32) -> Shoved {
+    match who {
+        Sort::Shopper => Shoved::StepsBack,
+        Sort::Commuter if times > 1 => Shoved::StepsBack,
+        Sort::Regular if times > 1 && nerve > 0.25 => Shoved::ComesAfter,
+        Sort::Student if times > 2 && nerve > 0.6 => Shoved::ComesAfter,
+        _ => Shoved::Shouts,
+    }
+}
+
 /// Something that frightens or interests people.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fright {
@@ -189,6 +251,14 @@ pub fn out_walking(hour: f32, rain: f32) -> f32 {
     let late = smooth(evening, 21.0, 25.0) * (1.0 - smooth(evening, 28.0, 30.5));
     day * (1.0 - 0.45 * late) * (1.0 - 0.34 * (rain * 0.8).clamp(0.0, 1.0))
 }
+/// When musicians play in the street, and when people eat outside.
+pub fn playtime(hour: f32) -> bool {
+    (10.0..22.0).contains(&hour)
+}
+pub fn mealtime(hour: f32) -> bool {
+    (11.5..14.0).contains(&hour) || (17.5..20.0).contains(&hour)
+}
+
 pub fn is_night(hour: f32) -> bool {
     !(6.5..20.5).contains(&hour)
 }

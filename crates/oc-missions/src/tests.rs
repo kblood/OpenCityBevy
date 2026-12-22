@@ -235,7 +235,7 @@ fn every_goal_can_be_lost_and_tried_again() {
                 _ => {}
             }
             if let What::Lead { who, .. } = &goal.what {
-                let why = format!("You left {} behind.", capital(&mission.people[&who[0]].name));
+                let why = format!("You left {} behind.", mission.people[&who[0]].name);
                 losses.push((why, 10.0, Box::new(|w| w.s.at = Vec2::new(-900.0, -900.0))));
             }
             if let What::Collect { rival: Some(rival), .. } = &goal.what {
@@ -244,7 +244,7 @@ fn every_goal_can_be_lost_and_tried_again() {
                 losses.push((why, 1.0, Box::new(move |w| w.s.people.get_mut(&rival).unwrap().at = *w.run.spots().last().unwrap())));
             }
             if let What::Shadow { who, .. } = &goal.what {
-                let why = format!("You lost {}.", capital(&mission.people[who].name));
+                let why = format!("You lost {}.", mission.people[who].name);
                 losses.push((why, 10.0, Box::new(|w| w.s.at = Vec2::new(-900.0, -900.0))));
             }
             let looks = if let What::Shadow { who, .. } = &goal.what { Some(who) } else { goal.watchers.first().filter(|_| goal.secret) };
@@ -362,7 +362,6 @@ fn lines_fit_the_picture() {
     }
 }
 
-/// A mistyped key of a goal would be ignored silently; and nobody's work may wait for itself.
 /// Whoever was arrested comes with bare hands: a mission that asks for a fight with an armed man brings the weapon.
 #[test]
 fn nobody_must_fight_a_gun_with_bare_hands() {
@@ -376,6 +375,7 @@ fn nobody_must_fight_a_gun_with_bare_hands() {
     }
 }
 
+/// A mistyped key of a goal would be ignored silently; and nobody's work may wait for itself.
 #[test]
 fn the_files_say_nothing_unknown_and_all_can_be_reached() {
     let known = "goal text says limit shape needs stars stars_again to radius car who hold seconds from hint at against \

@@ -423,16 +423,27 @@ fn hands_hold_what_steers_and_the_deck_keeps_the_water_out() {
         for (helm, oars) in [(0.0, 0.0), (1.0, 0.25), (-1.0, 0.6)] {
             (b.helm, b.oars, b.throttle) = (helm, oars, 1.0);
             for seat in 0..m.seats.len() {
-                let r = b.rider(m, seat);
+                let r = b.rider(m, seat, true);
                 let shoulder = r.hip + Vec3::Y * 0.5;
                 for h in r.hands {
                     assert!(h.distance(shoulder) < 0.95, "{} seat {seat}: a hand {} m away", m.id, h.distance(shoulder));
                 }
                 // An arm is about 0.6 m long, and the shoulders are 0.2 m to the side and lean with the back.
-                if seat == 0 && helm == 0.0 && m.drive.has_engine() {
+                let astride = r.pose == Pose::Astride;
+                if (seat == 0 || astride) && helm == 0.0 && m.drive.has_engine() {
                     for (h, x) in r.hands.iter().zip([0.2, -0.2]) {
                         let far = h.distance(r.hip + r.turn * Vec3::new(x, 0.5 * r.lean.cos(), 0.5 * r.lean.sin()));
-                        assert!(far < 0.64, "{}: the driver's hand {far} m away", m.id);
+                        assert!(far < 0.64, "{} seat {seat}: a hand {far} m away", m.id);
+                    }
+                }
+                // Behind the helm they hold the seat in front, or whoever sits there.
+                if seat > 0 && astride {
+                    let driver = b.rider(m, 0, true);
+                    for h in r.hands {
+                        let seat_back = m.parts[0].vertices.iter().any(|v| b.place(Vec3::new(v[0], v[1], v[2])).distance(h) < 0.08);
+                        let waist = driver.turn.inverse() * (h - driver.hip);
+                        let round = (0.1..0.3).contains(&waist.y) && waist.x.abs() < 0.22 && waist.z.abs() < 0.12;
+                        assert!(seat_back || round, "{} seat {seat}: a hand in the air at {waist}", m.id);
                     }
                 }
             }

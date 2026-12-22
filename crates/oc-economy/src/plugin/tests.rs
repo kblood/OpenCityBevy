@@ -413,6 +413,7 @@ fn cars_stand_at_the_kerb_and_complain_when_broken_into() {
 fn a_shop_of_his_own_pays_every_day_and_is_robbed_when_he_is_away() {
     use Action::*;
     let mut g = Game::new("shop", counter_of("barber"));
+    assert_eq!(g.res::<Prompt>().text, "E  Barber · business for sale, $900");
     g.res_mut::<Wallet>().cash = 1000;
     g.press(&[Interact, Accept, Accept]);
     assert!(g.heard("YOURS · Barber"));
@@ -459,7 +460,7 @@ fn a_home_is_a_bed_a_save_and_a_garage() {
     g.press(&[Accept, Accept]);
     g.run(0.3);
     assert!(g.cash() == 500 && g.heard("YOURS · Wren Flat"));
-    g.press(&[Accept, Accept]);
+    g.press(&[Accept]);
     assert_eq!((g.app.world().get::<Health>(g.me).unwrap().now, g.res::<Menu>().title.as_str()), (100.0, "Save game"));
     g.press(&[Accept, Accept]);
     g.run(0.3);
@@ -499,16 +500,16 @@ fn life_goes_on_after_both_endings() {
 
     g.end(End::Signed);
     g.clock(3, 12.0);
-    g.press(&[Interact, Accept, Accept]);
+    g.press(&[Interact, Accept]);
     assert_eq!(g.cash(), 350 + crate::estate::RENT);
     g.run(2.5);
     let [(_, at, Keeper::Player)] = g.craft("kestrel_heli")[..] else { panic!("his helicopter") };
-    g.press(&[Down, Down, Accept, Accept]);
+    g.press(&[Down, Down, Accept]);
     g.run(0.3);
     let here = g.app.world().get::<Body>(g.me).unwrap().at;
     assert!(here.distance(ROOF.0) < 0.1 && here.distance(at) < 12.0, "{here}");
     assert!(g.res::<Prompt>().text.contains("LIFT"));
-    g.press(&[Interact, Accept, Accept]);
+    g.press(&[Interact, Accept]);
     g.run(0.3);
     assert!(flat(g.app.world().get::<Body>(g.me).unwrap().at).distance(door) < 0.1);
     // Food costs money again, and nobody says a word.
