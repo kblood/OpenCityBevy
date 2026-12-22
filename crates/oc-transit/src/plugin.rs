@@ -203,7 +203,6 @@ struct Out<'w> {
     say: MessageWriter<'w, Say>,
     sound: MessageWriter<'w, PlaySound>,
     notice: MessageWriter<'w, Notice>,
-    got_in: MessageWriter<'w, GotIn>,
     crime: MessageWriter<'w, Crime>,
     alarm: MessageWriter<'w, Alarm>,
 }

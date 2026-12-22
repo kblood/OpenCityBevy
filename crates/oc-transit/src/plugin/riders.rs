@@ -14,7 +14,7 @@ pub(super) fn queue(
     (clock, view): (Res<Clock>, Eye),
     mut office: ResMut<Office>,
     mut commands: Commands,
-    mut out: Out,
+    (mut out, mut got_in): (Out, MessageWriter<GotIn>),
     mut folk: Query<(&Body, &mut Walk, &mut Act, Has<Dead>), With<Person>>,
     mut cars: Query<(&Body, &mut Vehicle), Without<Person>>,
 ) {
@@ -116,7 +116,7 @@ pub(super) fn queue(
         *walk = Walk::default();
         act.set_if_neq(Act::Sit);
         commands.entity(w.who).insert(Seated { car: real.car, seat });
-        out.got_in.write(GotIn { who: w.who, car: real.car, seat, pulled_out: None });
+        got_in.write(GotIn { who: w.who, car: real.car, seat, pulled_out: None });
         let stops = LINES[run.line].stops.len();
         let at = run.halted(&p.routes[run.line]).unwrap_or(0);
         real.riders.push(Rider { who: w.who, seat, to: (at + 2) % stops });

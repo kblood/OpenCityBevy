@@ -247,7 +247,7 @@ pub(super) fn tickets(
     mut commands: Commands,
     mut cars: Query<(&Body, &mut Vehicle, &Motion), Without<Person>>,
     mut acts: Query<&mut Act>,
-    mut out: Out,
+    (mut out, mut got_in): (Out, MessageWriter<GotIn>),
 ) {
     let Some(me) = office.me.filter(|m| m.free) else { return };
     if office.routes.is_empty() || office.hangs.is_some() {
@@ -328,7 +328,7 @@ pub(super) fn tickets(
         if tap && real.robbed == 0.0 && wanted.stars == 0 && wallet.cash >= FARE && vehicle.seats[1].is_none() {
             vehicle.seats[1] = Some(me.who);
             commands.entity(me.who).insert((Seated { car: real.car, seat: 1 }, Act::Sit));
-            out.got_in.write(GotIn { who: me.who, car: real.car, seat: 1, pulled_out: None });
+            got_in.write(GotIn { who: me.who, car: real.car, seat: 1, pulled_out: None });
             out.fare(FARE, "Bus fare");
             run.stands = run.stands.min(3.0);
         }
