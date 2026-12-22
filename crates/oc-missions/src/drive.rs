@@ -12,7 +12,7 @@ pub struct Feet {
 }
 
 /// How a car stands on the road.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Pose {
     pub at: Vec2,
     pub yaw: f32,

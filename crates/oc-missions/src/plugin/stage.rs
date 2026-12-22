@@ -1,7 +1,11 @@
 //! What this crate sees of the game and can do to it.
 
 use super::{MISSIONS, flat};
-use crate::{drive::Pose, map::forward, wants::*};
+use crate::{
+    drive::Pose,
+    map::forward,
+    wants::{Douse, Ignite, Ring, Rings, SetWanted},
+};
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::*;
 

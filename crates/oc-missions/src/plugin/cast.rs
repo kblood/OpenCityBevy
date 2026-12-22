@@ -5,7 +5,7 @@ use super::{
     stage::{Hero, Stage},
 };
 use crate::{
-    drive::{Driver, Feet, HUNT_GONE, HUNT_PACE, HUNT_REPLAN, Hunt, Pose, kerb},
+    drive::{Driver, Feet, HUNT_GONE, HUNT_PACE, HUNT_REPLAN, Hunt, kerb},
     map::{Map, forward, heading, left},
 };
 use bevy::prelude::*;
