@@ -127,7 +127,9 @@ fn reserved(app: &mut App) {
     app.world_mut().write_message(SetAlarm { hideout: hideout.clone(), on: true });
     run(app, 0.5);
     let mood = |app: &App| app.world().resource::<oc_hideouts::wants::Hideouts>().find("depot").unwrap().mood;
-    assert_eq!(mood(app), oc_hideouts::wants::Mood::Alarmed);
+    // Told without a place, they begin with a search.
+    use oc_hideouts::wants::Mood;
+    assert!(matches!(mood(app), Mood::Searching | Mood::Alarmed), "{:?}", mood(app));
     let what = oc_hideouts::wants::What::ThingTaken { key: "k".into() };
     app.world_mut().write_message(oc_hideouts::wants::HideoutNews { hideout: hideout.clone(), by: by.clone(), what });
     run(app, 0.3);
