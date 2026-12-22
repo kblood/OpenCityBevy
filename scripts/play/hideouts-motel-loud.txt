@@ -14,7 +14,7 @@ fire 1.5
 expect alarmed 10
 shot motel-alarm
 # They come out after somebody who stands in the street, and the car comes.
-place -329 -226 -90
+place -330 -236 -45
 wait 7
 shot motel-street
 expect ride 60

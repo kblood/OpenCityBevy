@@ -66,7 +66,7 @@ child.on('close', code => {
 // The scripts that only look at things run side by side; those that measure the frame time run one at a time, after them.
 async function further(result) {
   if (own) process.exit(result);
-  const looked = await Promise.all(['play/hideouts-motel-quiet.txt', 'play/hideouts-motel-loud.txt', 'play/hideouts-tower-loud.txt'].map(file => play(file, 300)));
+  const looked = await Promise.all(['play/hideouts-motel-quiet.txt', 'play/hideouts-motel-loud.txt', 'play/hideouts-tower-loud.txt', 'play/hideouts-tower-roof.txt'].map(file => play(file, 300)));
   for (const file of ['play/hideouts-roof-speed.txt']) looked.push(await play(file, 240));
   process.exit(result || looked.find(code => code !== 0) || 0);
 }

@@ -964,7 +964,7 @@ fn act(
             done = match there {
                 Some(true) => Some(true),
                 None if t > 4.0 => Some(false),
-                _ => (t > 70.0).then_some(false),
+                _ => (t > 110.0).then_some(false),
             };
         }
         "face" => {

@@ -12,9 +12,9 @@ place -375.2 -207.9 180
 wait 3
 prowl sunray-motel/back_door
 shot motel-back-door
+prowl sunray-motel/transmitter
+shot motel-transmitter
 prowl sunray-motel/office
 face -378 0.8 -216.05 1
 shot motel-office
-prowl sunray-motel/transmitter
-shot motel-transmitter
 state

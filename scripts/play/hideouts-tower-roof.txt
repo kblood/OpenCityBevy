@@ -1,0 +1,19 @@
+# The tower by night, from the lift hall up to the roof, past everybody.
+wait 2
+tap backspace 3
+weather clear
+hour 22.5
+guard
+put 487.6 99.6 44 0
+wait 3
+shot tower-hall
+prowl sawgrass-tower/roof_stairs
+shot tower-roof-stairs
+prowl sawgrass-tower/last_door
+shot tower-last-door
+prowl sawgrass-tower/helipad
+face 300 60 100 1.5
+shot tower-roof-west
+face 496 40 -200 1.5
+shot tower-roof-south
+state
