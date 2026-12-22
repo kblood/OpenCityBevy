@@ -229,7 +229,7 @@ fn shooting(y: f32) -> Vec<Block> {
     }
     k.put(s + Vec2::new(0.0, 1.1), 3.0, (9.8, 0.14, 5.0), GREEN);
     k.paint(s + Vec2::new(0.0, 1.0), 2.9, (2.4, 0.08, 0.2), 0xfff0c0);
-    k.sign("AIR GUN RANGE", s + Vec2::new(0.0, 3.65), 3.14, 0.13, Side::South, DARK, AMBER);
+    k.sign("AIR GUN RANGE", s + Vec2::new(0.0, 3.65), 3.2, 0.13, Side::South, DARK, AMBER);
     // Earth behind the boards, walls at the sides, and a rail under the boards.
     k.put(Vec2::new(s.x, range::BACK - 1.0), 0.0, (24.0, 4.5, 2.0), 0x6e5a3e);
     k.put(Vec2::new(s.x, range::BACK + 0.6), 0.0, (24.0, 1.2, 1.2), 0x7a6646);

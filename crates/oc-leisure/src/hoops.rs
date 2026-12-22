@@ -102,11 +102,11 @@ impl Hoops {
         let spot = self.spot();
         let straight = yaw_of(flat(RIM) - spot);
         // A near miss of the hands is mostly forgiven; a bad one is not.
-        let forgive = |off: f32, touch: f32| if off.abs() < touch { off * 0.2 } else { off };
-        let yaw = straight + forgive(turn_to(straight, yaw), TOUCH_YAW);
+        let forgive = |off: f32, touch: f32, left: f32| if off.abs() < touch { off * left } else { off };
+        let yaw = straight + forgive(turn_to(straight, yaw), TOUCH_YAW, 0.2);
         let from = hands(spot, yaw);
         let right = needed(from);
-        let speed = right + forgive(speed_of(power) - right, TOUCH);
+        let speed = right + forgive(speed_of(power) - right, TOUCH, 0.05);
         let way = ahead(yaw) * SLOPE.1;
         let velocity = Vec3::new(way.x, SLOPE.0, way.y) * speed;
         self.shot = Some(Shot { at: from, velocity, time: 0.0, made: false, clean: true, bounces: 0 });
@@ -214,7 +214,7 @@ mod tests {
             }
             let yaw = yaw_of(flat(RIM) - game.spot());
             let want = power_of(needed(hands(game.spot(), yaw)) + off);
-            let main = !game.charge.on() || game.charge.power() < want;
+            let main = game.shot.is_none() && (!game.charge.on() || game.charge.power() < want);
             let keys = Keys { main, main_now: main && !before, aim: yaw + turn, ..Default::default() };
             before = main;
             game.step(&keys, true, DT, &mut news);
@@ -229,6 +229,8 @@ mod tests {
         assert_eq!(game.points, 2 * (2 + 2 + 2) + 2 * (3 + 3), "{news:?}");
         assert_eq!(news.iter().filter(|n| matches!(n, News::Spot(_))).count(), SPOTS.len() - 1);
         assert_eq!(news.last(), Some(&News::Over(game.points)));
+        // At the early and the late edge of the green as well.
+        assert_eq!((round(-0.27, 0.04).0.points, round(0.19, -0.04).0.points), (game.points, game.points));
     }
 
     #[test]
