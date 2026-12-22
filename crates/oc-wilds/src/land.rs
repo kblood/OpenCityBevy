@@ -76,12 +76,13 @@ pub fn marsh_ground(out: &mut Shape, (low, high): (Vec2, Vec2), n: usize) {
         }
     }
     // Pieces of different steps meet without gaps, and the bed ends at the headland's face.
-    let mouth = if high.x > MARSH.1.x - 1.0 { 4.0 } else { 1.2 };
+    // There it hangs a little behind the face of the wall, or the two would flicker.
+    let (mouth, back) = if high.x > MARSH.1.x - 1.0 { (4.0, Vec3::X * 0.05) } else { (1.2, Vec3::ZERO) };
     for k in 0..n {
         let m = n - k;
         out.skirt(corner(0, k), corner(0, k + 1), 1.2, MUD, Look::Earth);
         out.skirt(corner(m, 0), corner(m - 1, 0), 1.2, MUD, Look::Earth);
-        out.skirt(corner(n, m), corner(n, m - 1), mouth, MUD, Look::Earth);
+        out.skirt(corner(n, m) - back, corner(n, m - 1) - back, mouth, MUD, Look::Earth);
         out.skirt(corner(k, n), corner(k + 1, n), 1.2, MUD, Look::Earth);
     }
 }

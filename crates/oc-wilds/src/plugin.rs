@@ -15,6 +15,10 @@ const COMES: f32 = 230.0;
 const GOES: f32 = 330.0;
 /// Nobody sees anything appear farther away than this.
 const UNSEEN: f32 = 60.0;
+/// Nobody moves so far from one look to the next: a game was loaded, or the player was set down somewhere else.
+const LEAP: f32 = 120.0;
+/// A boat this near to a berth lies in it.
+const BERTH: f32 = 8.0;
 /// Shops use 5, aircraft and boats over 20.
 const RANK: u8 = 8;
 
@@ -29,6 +33,8 @@ impl Plugin for WildsPlugin {
 pub struct Wilds {
     wait: f32,
     open: bool,
+    /// Where the player was at the last look.
+    last: Option<Vec2>,
     pub people: [Option<Entity>; LOCALS.len()],
     pub boats: [Option<Entity>; BOATS.len()],
     /// Which line each says next.
@@ -58,7 +64,9 @@ fn keep(
             blips.0.insert(key.into(), Blip { at: LOCALS[i].at, icon: BlipIcon::Shop, far: false });
         }
     }
-    let comes = |gap: f32| (UNSEEN..COMES).contains(&gap);
+    // Who has just arrived finds everybody at their place.
+    let fresh = wilds.last.replace(me).is_none_or(|l| l.distance(me) > LEAP);
+    let comes = |gap: f32| gap < COMES && (fresh || gap >= UNSEEN);
     for (i, l) in LOCALS.iter().enumerate() {
         let gap = flat(l.at).distance(me);
         match wilds.people[i].filter(|e| commands.get_entity(*e).is_ok()) {
@@ -78,7 +86,8 @@ fn keep(
     for (i, (model, at, yaw, paint)) in BOATS.into_iter().enumerate() {
         let gap = flat(at).distance(me);
         match wilds.boats[i].filter(|e| commands.get_entity(*e).is_ok()) {
-            None if comes(gap) => {
+            // One that was hired and saved lies there already, and belongs to the water.
+            None if comes(gap) && boats.iter().all(|(b, ..)| flat(b.at).distance(flat(at)) > BERTH) => {
                 let entity = commands.spawn_empty().id();
                 let (model, keeper, motion) = (model.into(), Keeper::Civilian, Motion::Free);
                 boat.write(MakeCar { entity, owner: OWNER, model, paint, keeper, at, yaw, motion });
@@ -163,8 +172,10 @@ fn prompts(
             }
             Trade::Boat(price) => {
                 let (_, berth, ..) = BOATS[0];
+                let yours = boats.iter().any(|(b, v)| v.keeper == Keeper::Player && b.at.distance(berth) < BERTH);
                 match wilds.boats[0].and_then(|e| boats.get_mut(e).ok()) {
                     Some((_, v)) if v.keeper == Keeper::Player => text = "She's yours already. Try the loud end.",
+                    None if yours => text = "She's yours already. Try the loud end.",
                     Some((b, mut v)) if b.at.distance(berth) < 20.0 => {
                         v.keeper = Keeper::Player;
                         tell.pay.write(Pay { amount: -price, why: "airboat".into() });

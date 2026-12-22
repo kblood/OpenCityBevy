@@ -45,6 +45,18 @@ fn all_ground_and_every_road_looks_up() {
 }
 
 #[test]
+fn the_ground_does_not_flicker_in_the_headlands_wall() {
+    let face = oc_city::outland::MARSH.1.x;
+    for (j, n) in [(0, 12), (0, 40), (1, 12), (2, 40)] {
+        let mut s = Shape::default();
+        land::marsh_ground(&mut s, land::piece(land::CUT.0 - 1, j), n);
+        let hangs = s.faces[2 * n * n..].iter().filter(|f| f.corners.iter().all(|c| c.x > face - 1.0));
+        let gaps: Vec<f32> = hangs.flat_map(|f| f.corners.map(|c| face - c.x)).collect();
+        assert!(gaps.len() == 4 * n && gaps.iter().all(|g| (0.02..0.2).contains(g)), "{gaps:?}");
+    }
+}
+
+#[test]
 fn trees_and_reeds_keep_off_roads_boards_and_channels() {
     assert!((100..220).contains(&MANGROVES.len()), "{} trees", MANGROVES.len());
     for t in MANGROVES.iter() {
@@ -210,15 +222,52 @@ mod plugin {
         game.stay(ON_THE_WAY);
         game.stay(ON_THE_WAY);
         assert_eq!((game.heard().people, game.heard().boats), (3, 1));
-        let there = |game: &Game| {
-            let w = game.app.world().resource::<Wilds>();
-            (w.people.iter().flatten().count(), w.boats.iter().flatten().count())
-        };
         assert_eq!(there(&game), (3, 1));
         assert_eq!(game.app.world().resource::<Blips>().0.len(), 2);
         game.stay(Vec3::ZERO);
         assert_eq!(there(&game), (0, 0));
         assert_eq!(game.app.world_mut().query::<&Person>().iter(game.app.world()).count(), 0);
+    }
+
+    /// How many people and boats are out here.
+    fn there(game: &Game) -> (usize, usize) {
+        let w = game.app.world().resource::<Wilds>();
+        (w.people.iter().flatten().count(), w.boats.iter().flatten().count())
+    }
+    /// On the long stage, beside the airboat.
+    const ON_THE_STAGE: Vec3 = Vec3::new(241.5, -1.4, -826.0);
+
+    #[test]
+    fn a_game_loaded_in_the_village_finds_it_lived_in() {
+        let mut game = Game::new(ON_THE_STAGE, 0);
+        game.stay(ON_THE_STAGE);
+        assert_eq!(there(&game), (3, 1));
+        // The same when the player comes from the city in one leap.
+        let mut game = Game::new(Vec3::ZERO, 0);
+        game.stay(Vec3::ZERO);
+        game.stay(ON_THE_STAGE);
+        assert_eq!(there(&game), (3, 1));
+        // But nobody appears before the eyes of somebody who is there.
+        let odile = game.app.world().resource::<Wilds>().people[0].unwrap();
+        game.app.world_mut().despawn(odile);
+        game.stay(ON_THE_STAGE);
+        assert_eq!(there(&game), (2, 1));
+    }
+
+    #[test]
+    fn a_hired_boat_that_was_saved_has_the_berth_for_itself() {
+        let mut game = Game::new(ON_THE_STAGE, 100);
+        let body = Body { at: BOATS[0].1 + Vec3::new(1.0, 0.1, 2.0), ..default() };
+        let own = game.app.world_mut().spawn((body, Vehicle { keeper: Keeper::Player, ..default() }, Owner("water"))).id();
+        game.stay(ON_THE_STAGE);
+        assert_eq!((there(&game), game.heard().boats), ((3, 0), 0));
+        // Nobody pays twice for it.
+        assert_eq!(game.press(LOCALS[0].at + Vec3::new(0.0, 0.0, -2.2)), "E  HIRE THE AIRBOAT, $60");
+        assert!(game.heard().paid == 0 && game.heard().said == 1);
+        // Once it is gone, and the player too for a while, there is a new one.
+        game.app.world_mut().despawn(own);
+        game.stay(ON_THE_WAY);
+        assert_eq!(there(&game), (3, 1));
     }
 
     #[test]
