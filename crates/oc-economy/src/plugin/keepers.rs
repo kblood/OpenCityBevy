@@ -32,6 +32,31 @@ impl Default for Staff {
     }
 }
 
+/// Whether the player came all at once: by a cab, a loaded game or a sleep. For a moment then people may simply be there.
+#[derive(Default)]
+pub(super) struct Arrival {
+    at: Vec2,
+    hour: f32,
+    until: f64,
+}
+impl Arrival {
+    fn sudden(&mut self, at: Vec2, clock: &Clock) -> bool {
+        let slept = (0.3..23.9).contains(&(clock.hour - self.hour).rem_euclid(24.0));
+        if slept || self.at.distance(at) > 20.0 {
+            // The stalls are looked over only twice a second.
+            self.until = clock.seconds + 2.0;
+        }
+        (self.at, self.hour) = (at, clock.hour);
+        clock.seconds < self.until
+    }
+}
+
+/// Whether that is well behind the camera.
+fn unseen(view: &View, at: Vec2) -> bool {
+    let to = at - flat(view.eye);
+    to.length() > 4.0 && to.normalize().dot(flat(view.forward).normalize_or_zero()) < 0.4
+}
+
 fn seed(shop: usize, count: u32) -> u32 {
     (shop as u32 + 1).wrapping_mul(7_919).wrapping_add(count.wrapping_mul(104_729))
 }
@@ -40,12 +65,14 @@ fn seed(shop: usize, count: u32) -> u32 {
 pub(super) fn staff(
     mut commands: Commands,
     mut staff: ResMut<Staff>,
-    (clock, town, end, stalls): (Res<Clock>, Res<Town>, Res<wants::StoryEnd>, Res<wants::Stalls>),
+    (clock, town, view, end, stalls): (Res<Clock>, Res<Town>, Res<View>, Res<wants::StoryEnd>, Res<wants::Stalls>),
     player: Query<&Body, With<Player>>,
     owners: Query<(&Owner, Has<Dead>)>,
     mut make: MessageWriter<MakePerson>,
+    mut arrival: Local<Arrival>,
 ) {
     let Ok(me) = player.single() else { return };
+    let sudden = arrival.sudden(flat(me.at), &clock);
     for (i, (shop, post)) in SHOPS.iter().zip(&mut staff.posts).enumerate() {
         let d = shop.counter.distance(flat(me.at));
         let stall = shop.kind.is_stall();
@@ -85,7 +112,7 @@ pub(super) fn staff(
             }
             *post = Post { count: post.count + 1, stickup: post.stickup.again(), ..default() };
         }
-        if open && d < comes && d >= near {
+        if open && d < comes && (d >= near || sudden || d > 3.0 && unseen(&view, shop.keeper)) {
             let entity = commands.spawn_empty().id();
             let (at, yaw) = (grounded(&town, shop.keeper), shop.keeper_yaw());
             make.write(MakePerson { entity, owner: OWNER, role: Role::Shopkeeper, seed: seed(i, post.count), at, yaw });

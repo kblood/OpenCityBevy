@@ -13,9 +13,12 @@ shot the-mover
 board tolvan_box 40
 reach 10 cold cellar in midrise
 shot driving
-onto 100 give tove the jar
+# Set down before the cellar: at the crossing people stand in front of the van for as long as it waits for them.
+hop 90 give tove the jar
 state
 shot cellar
+out
+place -218.5 222 90
 won 90
 wait 3
 shot paid

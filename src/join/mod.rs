@@ -10,6 +10,7 @@ pub mod animals;
 pub mod arms;
 pub mod army;
 pub mod bay;
+pub mod birds;
 pub mod bodywork;
 pub mod camera;
 pub mod chart;
@@ -132,6 +133,7 @@ impl Plugin for JoinPlugin {
         app.add_plugins(citylife::CitylifeJoin);
         app.add_plugins(wardrobe::WardrobeJoin);
         app.add_plugins(tactics::TacticsJoin);
+        app.add_plugins(birds::BirdsJoin);
         app.add_plugins(wildlife::WildlifeJoin);
         app.add_plugins(hunting::HuntingJoin);
     }

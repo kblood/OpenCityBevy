@@ -335,8 +335,11 @@ impl Told {
         }
         let far = flat(car.at).distance(w.at());
         let offers = w.prompt.text.starts_with("F ") && !w.prompt.text.contains("GET OFF");
-        // Not into the one next to it.
-        if w.game.reach.map_or(offers && far < car.half.z + 3.0, |c| c == car.id) {
+        // Not into the one next to it: the prompt for a boat names the nearest.
+        let plain = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
+        let named = plain(&w.prompt.text);
+        let other = w.cars.iter().any(|c| c.vehicle.model != model && named.contains(&plain(&c.vehicle.model)));
+        if w.game.reach.map_or(offers && !other && far < car.half.z + 3.0, |c| c == car.id) {
             if play.t % 0.8 < 0.15 {
                 hands.keys.push(KeyCode::KeyF);
             }

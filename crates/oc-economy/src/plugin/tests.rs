@@ -642,6 +642,35 @@ fn who_sells_at_a_stall_does_not_vanish_in_plain_sight() {
 }
 
 #[test]
+fn at_a_stall_somebody_sells_however_the_player_got_there() {
+    let counter = counter_of("stall-beach");
+    let near = counter + Vec2::new(8.0, 0.0);
+    let sells = |g: &Game| {
+        let i = SHOPS.iter().position(|s| s.id == "stall-beach").unwrap();
+        g.res::<keepers::Staff>().posts[i].keeper.is_some()
+    };
+    // A cab lets the player out eight metres before it.
+    let mut g = Game::new("stall-cab", counter + Vec2::new(300.0, 0.0));
+    g.res_mut::<wants::Stalls>().0 = vec!["stall-beach"];
+    g.run(3.0);
+    assert!(!sells(&g));
+    g.walk_to(near);
+    assert!(sells(&g));
+
+    // It opens while the player waits there: nobody appears before their eyes, but as soon as they look away.
+    let mut g = Game::new("stall-opens", near);
+    let eye = Vec3::new(near.x + 4.0, 2.0, near.y);
+    *g.res_mut::<View>() = View { eye, forward: Vec3::NEG_X };
+    g.run(3.0);
+    g.res_mut::<wants::Stalls>().0 = vec!["stall-beach"];
+    g.run(1.0);
+    assert!(!sells(&g));
+    g.res_mut::<View>().forward = Vec3::X;
+    g.run(0.2);
+    assert!(sells(&g));
+}
+
+#[test]
 fn the_broker_brings_boats_and_aircraft() {
     use Action::*;
     let mut g = Game::new("broker", counter_of("broker"));
