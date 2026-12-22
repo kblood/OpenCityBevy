@@ -25,8 +25,8 @@ push 30
 shot 14-pushed
 over 20
 
-# ---- the bump
-place 200 245 -90
+# ---- the bump, in a street where parked cars leave room for two in a row
+place 296 362 0
 wait 1
 encounter quarrel
 meet-event 60 11 run
