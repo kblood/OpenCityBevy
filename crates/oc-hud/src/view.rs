@@ -3,7 +3,7 @@
 
 use crate::{
     canvas::{AMBER, Area, BLUE, Canvas, DARK, DIM, FAINT, GREEN, Ink, LINE, PANEL, RED, WHITE, cut, width, wrap},
-    city_map::{CityMap, Flat, NORTH},
+    city_map::{CityMap, Flat, NORTH, PAD_INK},
 };
 use glam::Vec2;
 
@@ -99,10 +99,12 @@ pub enum Icon {
     Enemy,
     Car,
     Air,
+    /// Where helicopters land. Only the big map has it; the ground there has the same colour.
+    Pad,
     /// The player's own marker.
     Marker,
 }
-pub const ICONS: [(Icon, &str); 9] = [
+pub const ICONS: [(Icon, &str); 10] = [
     (Icon::Mission, "Mission"),
     (Icon::Goal, "Goal"),
     (Icon::Shop, "Shop"),
@@ -111,6 +113,7 @@ pub const ICONS: [(Icon, &str); 9] = [
     (Icon::Enemy, "Enemy"),
     (Icon::Car, "Your car"),
     (Icon::Air, "Aircraft"),
+    (Icon::Pad, "Helipad"),
     (Icon::Marker, "Marker"),
 ];
 pub const ROUTE_GOAL: Ink = [250, 224, 138, 255];
@@ -127,6 +130,7 @@ pub fn draw_icon(c: &mut Canvas, x: i32, y: i32, icon: Icon) {
         Icon::Enemy => ([".......", "..ooo..", ".o###o.", ".o###o.", ".o###o.", "..ooo..", "......."], [252, 80, 80, 255]),
         Icon::Car => ([".ooooo.", ".o###o.", "o#ooo#o", "o#####o", "o#o#o#o", "o#####o", "ooo.ooo"], [79, 209, 255, 255]),
         Icon::Air => (["..ooo..", "ooo#ooo", "o#####o", "ooo#ooo", ".oo#oo.", ".o###o.", ".ooooo."], [214, 226, 240, 255]),
+        Icon::Pad => (["#######", "#o###o#", "#o###o#", "#ooooo#", "#o###o#", "#o###o#", "#######"], PAD_INK),
         Icon::Marker => (["...o...", "..o#o..", ".o###o.", "o##o##o", ".o###o.", "..o#o..", "...o..."], ROUTE_MARKER),
     };
     c.stamp(x - 3, y - 3, &rows, ink);
