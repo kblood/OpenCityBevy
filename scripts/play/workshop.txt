@@ -170,7 +170,7 @@ walk 279 243.6
 board brannock_muscle 20
 wait 1
 reads 5 Roll out onto the drive
-creep 279 248.5
+creep 279 247
 state
 reads 8 E  WORKSHOP
 tap e

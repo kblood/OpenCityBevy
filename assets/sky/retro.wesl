@@ -375,6 +375,12 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
             base = texel.rgb * vec3<f32>(f32((in.tag >> 16u) & 255u), f32((in.tag >> 8u) & 255u), f32(in.tag & 255u)) / 255.0;
             if (in.code == COAT) { base = texel.rgb * in.colour; }
             shine = 0.16;
+        } else if (a > 190u && a < 210u) {
+            // Stripes from the works: a second colour goes over them as over the paint (232 of 255 in the skins).
+            if (in.code == COAT) {
+                base = in.colour * 0.91;
+                shine = 0.16;
+            }
         } else if (a > 50u && a < 80u) {
             glow = select(0.0, 1.0, (in.tag & TAG_LAMPS) != 0u);
         } else if (a > 20u && a < 45u) {
