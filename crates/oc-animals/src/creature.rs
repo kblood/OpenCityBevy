@@ -1,6 +1,8 @@
 //! What every animal has: a place, a way it faces and something it does; and how one gets about on foot.
 
+use crate::breeds::{self, Breed};
 use glam::{Vec2, Vec3};
+use oc_beasts::Beast;
 use oc_city::collide::World;
 use std::f32::consts::{PI, TAU};
 
@@ -54,7 +56,8 @@ impl Kind {
     pub fn swims(self) -> bool {
         matches!(self, Kind::Dolphin | Kind::Manta | Kind::Shark)
     }
-    /// How far from its place a shot still hits, and how high over the place the middle of the body is.
+    /// How far from its place a shot still hits, and how high over the place the middle of the body is. Dogs and cats have the
+    /// measures of their breed: ask [`Creature::girth`].
     pub fn girth(self) -> (f32, f32) {
         match self {
             Kind::Pigeon => (0.22, 0.12),
@@ -172,7 +175,7 @@ struct Was {
 #[derive(Clone, Copy, Debug)]
 pub struct Creature {
     pub kind: Kind,
-    /// Which of the four coats it wears.
+    /// Which of the coats it wears; of dogs and cats the number of the breed.
     pub coat: u8,
     pub size: f32,
     /// The feet; of what swims under water the middle.
@@ -187,9 +190,13 @@ pub struct Creature {
     pub phase: f32,
     /// The head turned to the left, in radians.
     pub look: f32,
+    /// How much a tail wags: 1 is joy.
+    pub tail: f32,
     /// The ground under it, where its shadow falls.
     pub ground: Option<f32>,
     was: Was,
+    /// How dogs and cats look: their poses run softly from one to the other.
+    show: Beast,
 }
 
 impl Creature {
@@ -199,7 +206,7 @@ impl Creature {
         let was = Was { at, yaw, pitch: 0.0, roll: 0.0, phase };
         Creature {
             kind,
-            coat: (luck.roll() % 4) as u8,
+            coat: (luck.roll() as usize % breeds::coats(kind)) as u8,
             size,
             at,
             yaw,
@@ -209,14 +216,41 @@ impl Creature {
             pose: Pose::Stand,
             phase,
             look: 0.0,
+            tail: if kind == Kind::Dog { 0.35 } else { 0.15 },
             ground: None,
             was,
+            show: Beast::new(at, yaw, &mut oc_beasts::Luck(u64::from(phase.to_bits()))),
         }
     }
 
     /// Before each step.
     pub fn keep(&mut self) {
         self.was = Was { at: self.at, yaw: self.yaw, pitch: self.pitch, roll: self.roll, phase: self.phase };
+        if self.breed().is_some() {
+            self.show.velocity = self.velocity;
+            self.show.take(breeds::pose(self));
+            self.show.keep(oc_beasts::STEP);
+        }
+    }
+
+    /// The breed of a dog or a cat.
+    pub fn breed(&self) -> Option<&'static Breed> {
+        breeds::of(self.kind, self.coat)
+    }
+    /// A dog or a cat as the kit for animals draws it.
+    pub fn beast(&self) -> Beast {
+        let mut b = self.show;
+        (b.at, b.yaw, b.pitch, b.roll, b.velocity) = (self.at, self.yaw, self.pitch, self.roll, self.velocity);
+        (b.phase, b.look, b.size, b.tail, b.ground) = (self.phase, self.look, self.size, self.tail, self.ground);
+        b
+    }
+    /// How far from its middle a shot still hits, and how high the middle is.
+    pub fn girth(&self) -> (f32, f32) {
+        self.breed().map_or_else(|| self.kind.girth(), |b| (b.model.build.hit, b.model.build.middle))
+    }
+    /// How high it barks.
+    pub fn voice(&self) -> f32 {
+        if self.kind == Kind::Dog { self.breed().map_or(1.0, |b| b.voice) } else { 1.0 }
     }
 
     /// As it is seen a share of a step after the last but one.
@@ -233,7 +267,7 @@ impl Creature {
     }
 
     pub fn middle(&self) -> Vec3 {
-        self.at + Vec3::Y * self.kind.girth().1 * self.size
+        self.at + Vec3::Y * self.girth().1 * self.size
     }
 
     /// Turns to a yaw, at most so many radians.
@@ -251,12 +285,11 @@ impl Creature {
     /// Goes that way on foot, round what is solid, and stays out of the water. Returns whether something is in the way.
     pub fn tread(&mut self, solids: &World, way: Vec2, speed: f32, dt: f32) -> bool {
         // Its width, how far it comes with one round of its legs (farther when it runs), and how fast it turns.
-        let (radius, stride, quick) = match self.kind {
-            Kind::Dog => (0.26, 0.55 + 0.22 * speed, 9.0),
-            Kind::Cat => (0.14, 0.28 + 0.16 * speed, 12.0),
-            Kind::Alligator => (0.45, 0.86, 1.1),
-            Kind::Turtle => (0.16, 0.24, 1.4),
-            Kind::Heron => (0.16, 0.86, 4.0),
+        let (radius, stride, quick) = match (self.breed(), self.kind) {
+            (Some(b), _) => (b.model.build.radius, b.model.build.stride(speed / self.size), b.model.build.quick * 1.5),
+            (_, Kind::Alligator) => (0.45, 0.86, 1.1),
+            (_, Kind::Turtle) => (0.16, 0.24, 1.4),
+            (_, Kind::Heron) => (0.16, 0.86, 4.0),
             _ => (0.1, 0.22, 9.0),
         };
         let mut goes = 0.0;

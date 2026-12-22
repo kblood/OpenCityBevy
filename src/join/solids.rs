@@ -103,7 +103,7 @@ pub struct Block {
     pub solid: bool,
 }
 
-/// What the economy, the hideouts, the army, the public transport and the places for fun want built.
+/// What the economy, the hideouts, the army, the public transport, the places for fun and the animal shelter want built.
 #[derive(SystemParam)]
 pub struct Asked<'w, 's> {
     economy: MessageReader<'w, 's, oc_economy::wants::Blocks>,
@@ -111,6 +111,7 @@ pub struct Asked<'w, 's> {
     army: MessageReader<'w, 's, oc_army::wants::Blocks>,
     transit: MessageReader<'w, 's, oc_transit::wants::Blocks>,
     encounters: MessageReader<'w, 's, oc_encounters::wants::Blocks>,
+    animals: MessageReader<'w, 's, oc_animals::wants::Blocks>,
     leisure: MessageReader<'w, 's, oc_leisure::wants::Blocks>,
 }
 impl Asked<'_, '_> {
@@ -139,6 +140,10 @@ impl Asked<'_, '_> {
             let one =
                 |b: &oc_encounters::wants::Block| Block { centre: b.centre, size: b.size, yaw: b.yaw, colour: b.colour, solid: b.solid };
             all.push((b.key.into(), b.blocks.iter().map(one).collect()));
+        }
+        for b in self.animals.read() {
+            let one = |b: &oc_animals::wants::Block| Block { centre: b.centre, size: b.size, yaw: b.yaw, colour: b.colour, solid: b.solid };
+            all.push((b.key.clone(), b.blocks.iter().map(one).collect()));
         }
         for b in self.leisure.read() {
             let one = |b: &oc_leisure::build::Block| Block { centre: b.centre, size: b.size, yaw: b.yaw, colour: b.colour, solid: b.solid };

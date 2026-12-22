@@ -3388,8 +3388,10 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "glam",
+ "oc-beasts",
  "oc-city",
  "oc-contract",
+ "serde_json",
 ]
 
 [[package]]

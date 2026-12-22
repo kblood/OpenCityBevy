@@ -335,10 +335,14 @@ impl FourLegs {
         m.rig = crate::pose::Rig::Four(Rig {
             feet: s.feet,
             ground: legs.map(|l| l[3].z),
-            under: lowest,
+            under: lowest - s.wool,
             muzzle: Vec2::new(nose.y, nose.z),
             wide: s.chest[0].max(s.waist[0]) * 0.5 + s.wool,
+            cheek: s.head[1] * 0.5,
             foot: s.legs[2] * 0.5,
+            elbow: s.legs[0] * 0.5,
+            knee: s.thigh * 0.26,
+            hangs: s.ears == Ears::Hang,
             trunk: s.trunk > 0.0,
             hose: [s.trunk * 0.265, s.muzzle[1] * 0.5],
             wags: s.feet == Feet::Paw && s.tail != Tail::Tuft,
@@ -886,13 +890,19 @@ pub(crate) struct Rig {
     feet: Feet,
     /// Where each foot stands, along z.
     ground: [f32; 4],
-    /// The lowest place of the trunk.
+    /// The lowest place of the trunk, wool and all.
     under: f32,
     /// The end of the nose: y and z.
     muzzle: Vec2,
-    /// Half the width of the trunk, half the thickness of a foot.
+    /// Half the width of the trunk and of the head, half the thickness of a foot and of the leg under the elbow.
     wide: f32,
+    cheek: f32,
     foot: f32,
+    elbow: f32,
+    /// How high the knee is when it lies on the ground.
+    knee: f32,
+    /// The ears hang.
+    hangs: bool,
     trunk: bool,
     /// The length of a piece of the trunk, and how thick it is where it begins.
     hose: [f32; 2],
@@ -909,6 +919,14 @@ fn over_ground(angle: f32, from: f32, long: f32, way: f32) -> f32 {
     // The nearest such angle on that side.
     let to = if way < 0.0 { -level } else { level };
     angle + turn(angle, to)
+}
+
+/// A leg of two pieces that must reach so far: how far it does, and the angle of the upper piece. `side` is 1 for an elbow, which
+/// points back, and -1 for a knee.
+fn bent(way: Vec2, upper: f32, lower: f32, side: f32, leg: f32) -> (f32, f32) {
+    let d = way.length().clamp((upper - lower).abs() + 0.02 * leg, (upper + lower) * 0.9995);
+    let angle = ((upper * upper + d * d - lower * lower) / (2.0 * upper * d)).clamp(-1.0, 1.0).acos();
+    (d, way.to_angle() + side * angle)
 }
 
 /// One gait: when in the round each foot comes down, how much of the round it stays, how the body goes with it.
@@ -1061,15 +1079,35 @@ pub(crate) fn pose(r: &Rig, m: &Model, b: &Beast, pose: Pose, time: f32, t: &mut
             for (i, l) in legs.iter_mut().enumerate() {
                 let h = hip(i, shift, 0.0, 0.0);
                 *l = match (i < 2, paws) {
-                    (true, true) => Leg::Wrist(Vec2::new(r.foot, h.y + 0.4 * leg), -1.5),
+                    (true, true) => {
+                        // The elbow on the ground behind the shoulder, and from there the arm lies forward.
+                        let (upper, arm) = (at(UPPER + i).distance(at(LOWER + i)), at(LOWER + i).distance(at(FOOT + i)));
+                        let (drop, rise) = (h.x - r.elbow, r.elbow - r.foot);
+                        let ahead = if upper > drop.abs() && arm > rise.abs() {
+                            (arm * arm - rise * rise).sqrt() - (upper * upper - drop * drop).sqrt()
+                        } else {
+                            0.4 * leg
+                        };
+                        Leg::Wrist(Vec2::new(r.foot, h.y + ahead), -1.5)
+                    }
                     (true, false) => Leg::Wrist(Vec2::new(r.foot, h.y + 0.34 * leg), 1.5),
-                    (false, _) => Leg::Wrist(Vec2::new(r.foot, h.y - 0.12 * leg), -1.5),
+                    (false, _) => {
+                        // Long legs under a slim body: the knee lies on the ground, not in it, and the shank lies back from there.
+                        let (thigh, shank) = (at(UPPER + i).distance(at(LOWER + i)), at(LOWER + i).distance(at(FOOT + i)));
+                        let usual = Vec2::new(r.foot, h.y - 0.12 * leg);
+                        let (_, knee) = bent(usual - h, thigh, shank, -1.0, leg);
+                        let (drop, rise) = (h.x - r.knee, r.knee - r.foot);
+                        let sinks = h.x + knee.cos() * thigh < r.knee && thigh > drop.abs() && shank > rise.abs();
+                        let back = (thigh * thigh - drop * drop).max(0.0).sqrt() - (shank * shank - rise * rise).max(0.0).sqrt();
+                        Leg::Wrist(if sinks { Vec2::new(r.foot, h.y + back) } else { usual }, -1.5)
+                    }
                 };
             }
             let droop = if r.wags { -0.5 } else { 0.0 };
             tail = (droop, droop * 0.6);
             if pose == Pose::Sleep {
-                neck = Neck::To(r.foot * 1.3, 0.12);
+                // Tusks and great ears need room under the head.
+                neck = Neck::To(r.foot * 1.3 + if r.trunk { 0.2 * leg } else { 0.0 }, 0.12);
                 look = 0.35;
             } else {
                 neck = Neck::Turned(-0.05 + 0.015 * breath, 0.0, 0.0);
@@ -1108,8 +1146,10 @@ pub(crate) fn pose(r: &Rig, m: &Model, b: &Beast, pose: Pose, time: f32, t: &mut
             shift.x = r.wide - body.x;
             legs = [[-0.35, 0.3, 0.25], [-0.1, 0.15, 0.3], [0.25, -0.1, 0.2], [0.05, 0.05, 0.1]].map(Leg::Loose);
             neck = Neck::Turned(0.12, 0.1, 0.1);
-            // The head lies on the ground too.
-            look = -0.5;
+            // The head lies on the ground too, and not in it.
+            let (root, top, poll) = (at(NECK), at(NECK_TOP), at(HEAD));
+            let falls = 0.35 * root.distance(top) + 0.7 * top.distance(poll) + poll.distance(r.muzzle);
+            look = -((r.wide - r.cheek) / falls).clamp(0.0, 0.5);
             tail = (-0.2, -0.1);
         }
         _ => {
@@ -1230,7 +1270,9 @@ pub(crate) fn pose(r: &Rig, m: &Model, b: &Beast, pose: Pose, time: f32, t: &mut
         // Now and then one twitches.
         let flick = ((time * 0.7 + i as f32 * 2.1).sin() * 9.0 - 8.0).max(0.0) * (time * 31.0).sin();
         let back = if matches!(pose, Pose::Rear | Pose::Buck) { -0.7 } else { 0.0 };
-        t.set(EARS + i, nod(back) * sway(0.35 * flick));
+        // Hanging ears lie beside a head that lies on the ground.
+        let aside = if r.hangs && pose == Pose::Sleep { [1.1, -1.1][i] } else { 0.0 };
+        t.set(EARS + i, tilt(aside) * nod(back) * sway(0.35 * flick));
     }
     if r.trunk {
         let slow = |k: usize| 0.1 * (time * 1.1 - k as f32 * 0.8).sin();
@@ -1273,10 +1315,8 @@ pub(crate) fn pose(r: &Rig, m: &Model, b: &Beast, pose: Pose, time: f32, t: &mut
         let h = hip(i, shift, tip, rump);
         let (a, c) = (up.distance(mid), mid.distance(low));
         let way = wrist - h;
-        let d = way.length().clamp((a - c).abs() + 0.02 * leg, (a + c) * 0.9995);
-        let angle = ((a * a + d * d - c * c) / (2.0 * a * d)).clamp(-1.0, 1.0).acos();
         // Elbows point back, knees forward.
-        let knee = way.to_angle() + if i < 2 { angle } else { -angle };
+        let (d, knee) = bent(way, a, c, if i < 2 { 1.0 } else { -1.0 }, leg);
         let end = h + way.normalize_or(Vec2::NEG_X) * d;
         let one = turn((mid - up).to_angle(), knee);
         let two = turn((low - mid).to_angle(), (end - h - Vec2::from_angle(knee) * a).to_angle());
