@@ -50,6 +50,8 @@ static MAP: LazyLock<Option<Map>> = LazyLock::new(|| {
     let city = City::read(&folder).unwrap();
     let mut bare = Solids::from_city(&city);
     water::shore(&mut bare);
+    // Awnings over shop windows and machines on roofs, as the game has them.
+    bare.add(crate::dress::solids(&city));
     let blocks = oc_hideouts::layout::LAYOUTS.iter().flat_map(|l| &l.blocks).filter(|b| b.solid);
     let blocks = blocks.map(|b| Obb::new(b.centre, b.size, b.yaw, 0.0, Solidity::Solid));
     bare.add(oc_air::places::solids().chain(blocks));
