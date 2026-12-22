@@ -61,6 +61,11 @@ struct Target {
     hostile: bool,
 }
 
+/// Cars that stand, or nearly: whoever walks goes round them.
+pub fn outlines(cars: &[CarSeen]) -> Vec<Plan> {
+    cars.iter().filter(|c| c.velocity.length() < 3.0).map(|c| c.plan).collect()
+}
+
 pub fn act(
     clock: Res<Clock>,
     town: Res<Town>,
@@ -77,7 +82,7 @@ pub fn act(
     let stars = p.level.stars();
     let mut plans = PLANS;
     p.asides = cops.iter().filter_map(|c| Some((c.0, c.2.aside?.to))).collect();
-    let outlines: Vec<Plan> = p.cars.iter().filter(|c| c.velocity.length() < 3.0).map(|c| c.plan).collect();
+    let outlines = outlines(&p.cars);
     for (me, body, mut cop, mut walk, mut act, seated) in &mut cops {
         let cop = &mut *cop;
         let at = flat(body.at);
