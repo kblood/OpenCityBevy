@@ -60,6 +60,8 @@ pub struct Scene {
     /// Their numbers.
     pub crickets: Vec<usize>,
     pub gates: Vec<Gate>,
+    /// A time trial is on.
+    pub trial: bool,
 }
 
 /// The lines of the statistics page, new whenever a menu opens. **Core** hands them to the HUD.

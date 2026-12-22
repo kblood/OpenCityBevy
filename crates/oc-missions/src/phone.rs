@@ -9,6 +9,8 @@ pub struct Message {
     pub from: String,
     pub text: String,
     pub read: bool,
+    /// The mission somebody rang about and nobody answered: choosing the message rings back.
+    pub call: Option<String>,
 }
 
 /// The newest first, twelve at most.
@@ -22,8 +24,15 @@ impl Inbox {
         if text.is_empty() || self.0.front().is_some_and(|m| m.from == from && m.text == text) {
             return;
         }
-        self.0.push_front(Message { from: from.into(), text, read: false });
+        self.0.push_front(Message { from: from.into(), text, read: false, call: None });
         self.0.truncate(Self::MOST);
+    }
+    /// A call that nobody answered.
+    fn missed(&mut self, m: &Mission) {
+        self.add(&m.giver, m.about.clone());
+        if let Some(first) = self.0.front_mut().filter(|f| f.from == m.giver) {
+            first.call = Some(m.id.clone());
+        }
     }
     pub fn unread(&self) -> usize {
         self.0.iter().filter(|m| !m.read).count()
@@ -68,6 +77,7 @@ pub enum Order {
 enum Act {
     Open(Page),
     Do(Order),
+    RingBack(String),
     Nothing,
 }
 #[derive(Clone, Debug, PartialEq)]
@@ -134,6 +144,10 @@ pub struct Facts<'a> {
     pub cab_called: bool,
     /// Other systems' apps.
     pub apps: Vec<App>,
+    /// Under water, in a film, in a menu or a game, or at work for somebody else.
+    pub engaged: bool,
+    /// Another hint stood on the screen just now.
+    pub hinted: bool,
 }
 
 /// A row on the first page that opens another system's app.
@@ -225,9 +239,12 @@ impl Facts<'_> {
                 rows
             }
             Page::Messages => {
-                let message = |(n, m): (usize, &Message)| Row {
-                    id: format!("{}{n}", inbox.0.len()),
-                    ..Row::new(m.from.clone(), Act::Nothing).note(m.text.clone())
+                let open = self.open();
+                let message = |(n, m): (usize, &Message)| {
+                    let call = m.call.as_ref().filter(|id| open.iter().any(|o| o.id == **id));
+                    let act = call.map_or(Act::Nothing, |id| Act::RingBack(id.clone()));
+                    let right = if call.is_some() { "Ring back" } else { "" };
+                    Row { id: format!("{}{n}", inbox.0.len()), ..Row::new(m.from.clone(), act).right(right).note(m.text.clone()) }
                 };
                 inbox.0.iter().enumerate().map(message).collect()
             }
@@ -317,12 +334,20 @@ pub struct Phone {
     pub open: bool,
     pub inbox: Inbox,
     pub call: Option<Call>,
+    /// Who hung up because nobody answered, until somebody has told the player.
+    pub missed: Option<String>,
+    /// What is said on the phone when the player rings back, until somebody has spoken it.
+    pub said: Vec<(String, String)>,
     /// The pages that are open, each with the id of its chosen row.
     pages: Vec<(Page, String)>,
     question: Option<(String, Order)>,
     refused: String,
     rang: Vec<String>,
     quiet: f32,
+    /// Seconds without a hint, and since the player had their hands full.
+    calm: f32,
+    /// So long somebody waits already only because of hints.
+    put_off: f32,
 }
 
 /// What the HUD draws.
@@ -335,32 +360,55 @@ pub struct Screen {
     pub note: String,
 }
 
-pub const RING_SECONDS: f32 = 14.0;
+pub const RING_SECONDS: f32 = 10.0;
 /// Between two calls, and before the first one.
 const QUIET: f32 = 25.0;
+/// So long nothing else is on before it rings.
+const CALM: f32 = 4.0;
+/// Nobody waits longer than this for the hints of a busy street to end.
+const PATIENCE: f32 = 60.0;
 
 impl Phone {
-    /// Whoever has new work rings when nothing else is going on. Returns true at the start of a call.
+    /// Whoever has new work rings when nothing else is going on. Returns true at the start of a call. One that rings when the player
+    /// gets busy is not missed: it comes again as soon as they are free.
     pub fn ring(&mut self, facts: &Facts, dt: f32) -> bool {
+        let busy = facts.busy().is_some();
+        if busy || facts.engaged {
+            self.calm = 0.0;
+            if let Some(call) = self.call.take() {
+                self.rang.retain(|id| *id != call.id);
+                self.quiet = QUIET;
+            }
+            if !busy && !self.open && facts.tracked.is_none() {
+                self.quiet += dt;
+            }
+            return false;
+        }
         if let Some(call) = &mut self.call {
             call.left -= dt;
             if call.left <= 0.0 {
                 if let Some(m) = facts.mission(&call.id) {
-                    self.inbox.add(&m.giver, m.about.clone());
+                    self.inbox.missed(m);
+                    self.missed = Some(m.giver.clone());
                 }
                 self.call = None;
             }
             return false;
         }
-        if self.open || facts.busy().is_some() || facts.tracked.is_some() {
+        if self.open || facts.tracked.is_some() {
             return false;
         }
         self.quiet += dt;
+        self.calm = if facts.hinted && self.put_off < PATIENCE { 0.0 } else { self.calm + dt };
         if self.quiet < QUIET {
             return false;
         }
         let Some(next) = facts.open().into_iter().find(|m| !self.rang.contains(&m.id)) else { return false };
-        self.quiet = 0.0;
+        if self.calm < CALM {
+            self.put_off += dt;
+            return false;
+        }
+        (self.quiet, self.put_off) = (0.0, 0.0);
         self.rang.push(next.id.clone());
         self.call = Some(Call { id: next.id.clone(), from: next.giver.clone(), left: RING_SECONDS });
         true
@@ -375,6 +423,10 @@ impl Phone {
         let Some(call) = self.call.take() else { return Vec::new() };
         let Some(mission) = facts.mission(&call.id) else { return Vec::new() };
         self.pages.push((Page::Job(call.id), String::new()));
+        Self::talk(mission)
+    }
+
+    fn talk(mission: &Mission) -> Vec<(String, String)> {
         let talk: Vec<_> = mission.call.iter().filter_map(|l| l.split_once(": ")).map(|(who, text)| (who.into(), text.into())).collect();
         if talk.is_empty() { vec![(mission.first_name().into(), mission.about.clone())] } else { talk }
     }
@@ -427,6 +479,10 @@ impl Phone {
                         Some(ask) => self.question = Some((ask.clone(), order.clone())),
                         None => return Some(order.clone()),
                     },
+                    Act::RingBack(id) => {
+                        self.said = facts.mission(id).map(Self::talk).unwrap_or_default();
+                        self.pages.push((Page::Job(id.clone()), String::new()));
+                    }
                     Act::Nothing => {}
                 }
             }
@@ -527,6 +583,75 @@ mod tests {
         assert!(phone.ring(&facts, 1.0));
         assert!(!phone.ring(&facts, RING_SECONDS + 1.0) && phone.call.is_none());
         assert_eq!((phone.inbox.unread(), phone.inbox.0[0].from.as_str()), (1, "Bo Reed"), "a missed call leaves a message");
+    }
+
+    /// So many seconds until somebody rings, half a second at a time.
+    fn rings_after(phone: &mut Phone, facts: &Facts) -> Option<f32> {
+        (1..=400).find(|_| phone.ring(facts, 0.5)).map(|n| n as f32 * 0.5)
+    }
+
+    #[test]
+    fn nobody_rings_who_has_no_hand_free_and_the_call_comes_once_they_have() {
+        let all = missions();
+        let free = || Facts { missions: Some(&all), ..Facts::default() };
+        let taken = [
+            ("under water, in a film or at work for others", Facts { engaged: true, ..free() }),
+            ("wanted", Facts { wanted: true, ..free() }),
+            ("in a mission", Facts { running: Some(Running::Playing("The b".into())), ..free() }),
+            ("at work", Facts { work: Some("Taxi shift".into()), ..free() }),
+        ];
+        for (why, taken) in taken {
+            let mut phone = Phone::default();
+            assert!(!phone.ring(&free(), QUIET - 1.0));
+            assert_eq!(rings_after(&mut phone, &taken), None, "{why}");
+            assert_eq!(rings_after(&mut phone, &free()), Some(CALM), "{why}: free again");
+            // It rang, and they got busy before they could answer.
+            assert!(!phone.ring(&free(), 3.0) && !phone.ring(&taken, 0.5));
+            assert!(phone.call.is_none() && phone.missed.is_none() && phone.inbox.0.is_empty(), "{why}: not missed");
+            assert_eq!(rings_after(&mut phone, &free()), Some(CALM), "{why}: once more");
+            assert_eq!(phone.call.as_ref().map(|c| (c.id.as_str(), c.left)), Some(("a", RING_SECONDS)), "{why}: in full");
+        }
+    }
+
+    #[test]
+    fn a_call_waits_for_other_hints_but_not_for_ever() {
+        let all = missions();
+        let free = Facts { missions: Some(&all), ..Facts::default() };
+        let hinted = Facts { missions: Some(&all), hinted: true, ..Facts::default() };
+        let mut phone = Phone::default();
+        assert!((0..40).all(|_| !phone.ring(&hinted, 1.0)));
+        assert_eq!(rings_after(&mut phone, &free), Some(CALM));
+        // Somebody rides all day, and the hint of the horse stands there all day.
+        let after = rings_after(&mut Phone::default(), &hinted).expect("a story call never gets stuck");
+        assert!(after > PATIENCE && after < QUIET + PATIENCE + CALM + 1.0, "{after}");
+    }
+
+    #[test]
+    fn a_missed_call_is_rung_back_from_the_messages() {
+        let all = missions();
+        let mut facts = Facts { missions: Some(&all), ..Facts::default() };
+        let mut phone = Phone::default();
+        assert!(phone.ring(&facts, 30.0));
+        assert!((1..10).all(|_| !phone.ring(&facts, 1.0) && phone.call.is_some()));
+        assert!(!phone.ring(&facts, 1.0) && phone.call.is_none(), "ten seconds");
+        assert_eq!(phone.missed.take().as_deref(), Some("Ada Bell"));
+        assert_eq!(rings_after(&mut phone, &facts), None, "nobody rings twice");
+
+        let messages = [Key::Down, Key::Down, Key::Accept];
+        assert!(phone.take_out(&facts).is_empty());
+        messages.iter().for_each(|k| _ = phone.key(*k, &facts));
+        assert_eq!(phone.screen(&facts).rows, [("Ada Bell".into(), "Ring back".into(), false)]);
+        assert_eq!(phone.key(Key::Accept, &facts), None);
+        assert_eq!(phone.said, [("Ada".into(), "Work for a.".into())]);
+        assert_eq!(phone.screen(&facts).title, "Ada - The a");
+        assert_eq!(phone.key(Key::Accept, &facts), Some(Order::Take("a".into())));
+
+        // Once the job is done there is nobody to ring back.
+        facts.done.insert("a".into(), 1);
+        phone.put_away();
+        phone.take_out(&facts);
+        messages.iter().for_each(|k| _ = phone.key(*k, &facts));
+        assert_eq!(phone.screen(&facts).rows, [("Ada Bell".into(), String::new(), false)]);
     }
 
     #[test]

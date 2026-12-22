@@ -34,12 +34,14 @@ pub fn think(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
         if phone.ring(&facts(desk, st, hero, false), since) {
             st.play("phone");
         }
+        if let Some(who) = phone.missed.take() {
+            st.tell(format!("Missed call from {who}. Ring back from the phone, under Messages."), false);
+        }
         desk.phone = phone;
     }
-    if let Some(call) = &desk.phone.call {
-        // Every few seconds, for whoever missed the first ring.
-        let text = format!("{} is calling - take out your phone", call.from);
-        st.prompt.offer(4, text);
+    desk.rings = desk.phone.call.is_some() && !engaged(desk, st);
+    // Every few seconds, for whoever missed the first ring. The hint comes when everybody else has offered theirs, see `hint`.
+    if desk.rings {
         if (st.now() / 4.0).floor() != ((st.now() - f64::from(st.dt())) / 4.0).floor() {
             st.play("phone");
         }
@@ -78,6 +80,9 @@ pub fn think(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
     let mut phone = std::mem::take(&mut desk.phone);
     let facts = facts(desk, st, hero, true);
     let order = key.and_then(|key| phone.key(key, &facts));
+    for (who, text) in std::mem::take(&mut phone.said) {
+        st.speak(&who, &text);
+    }
     if key.is_some() {
         st.play("click");
         st.pressed.just.clear();
@@ -92,6 +97,25 @@ pub fn think(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
     } else if !open {
         close(&mut desk.phone, st);
     }
+}
+
+/// By now everybody has offered what they have to offer in this frame, and a call covers nothing of it.
+pub fn hint(mut desk: ResMut<Desk>, mut prompt: ResMut<Prompt>, clock: Res<Clock>) {
+    if !prompt.text.is_empty() {
+        desk.hinted_at = clock.seconds;
+    } else if desk.rings
+        && let Some(call) = &desk.phone.call
+    {
+        prompt.offer(0, format!("{} is calling - take out your phone", call.from));
+    }
+}
+
+/// The player cannot well answer, for a reason that the phone's pages do not know.
+fn engaged(desk: &Desk, st: &Stage) -> bool {
+    let film = st.filming.as_ref().is_some_and(|f| f.on);
+    // The phone itself has the keys while it is out.
+    let keys = st.pressed.focus != Focus::Game && st.menu.owner != PHONE;
+    film || keys || desk.other_goal || st.occupied.dives || st.occupied.works
 }
 
 pub fn close(phone: &mut Phone, st: &mut Stage) {
@@ -123,6 +147,8 @@ fn facts<'a>(desk: &'a Desk, st: &Stage, hero: &Hero, all: bool) -> Facts<'a> {
         driving: hero.drives,
         cash: st.wallet.cash,
         cab_called: desk.cab.is_some(),
+        engaged: engaged(desk, st),
+        hinted: st.now() - desk.hinted_at < f64::from(LISTEN),
         ..default()
     };
     if all {
