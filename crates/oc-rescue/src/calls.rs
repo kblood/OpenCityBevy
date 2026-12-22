@@ -36,6 +36,10 @@ const STALE: f64 = 2.5;
 const MOST: usize = 24;
 /// After so many tries in vain nobody comes any more.
 const TRIES: u8 = 2;
+/// A car that nobody has fetched for so many seconds goes by itself when nobody looks.
+const LONG: f64 = 60.0;
+/// So many cars that no truck comes for again are kept in mind.
+const LET_BE: usize = 32;
 
 /// Somebody who could phone.
 #[derive(Clone, Copy, Debug)]
@@ -81,6 +85,8 @@ struct Other {
 pub struct Calls {
     pub list: Vec<Incident>,
     others: Vec<Other>,
+    /// Cars given up for good: nobody phones about them again, wherever they are pushed.
+    let_be: Vec<u64>,
     /// Whose line of sight is looked at next.
     turn: usize,
 }
@@ -91,8 +97,9 @@ impl Calls {
         if let Some(i) = self.list.iter_mut().find(|i| i.what == what && i.need == need) {
             (i.at, i.seen) = (at, now);
         } else if self.list.len() < MOST {
-            let known = false;
-            self.list.push(Incident { what, need, at, since: now, known, taken: false, call: None, tries: 0, seen: now, look: now });
+            let over = need == Need::Tow && self.let_be.contains(&what);
+            let tries = if over { TRIES } else { 0 };
+            self.list.push(Incident { what, need, at, since: now, known: over, taken: over, call: None, tries, seen: now, look: now });
         }
     }
 
@@ -170,9 +177,23 @@ impl Calls {
     /// They did not get to it: another try, or none after too many.
     pub fn give_up(&mut self, what: u64, need: Need) {
         for i in self.list.iter_mut().filter(|i| i.what == what && i.need == need) {
-            i.tries += 1;
+            i.tries = i.tries.saturating_add(1);
             i.taken = i.tries >= TRIES;
+            if i.taken && need == Need::Tow && !self.let_be.contains(&what) {
+                self.let_be.truncate(LET_BE - 1);
+                self.let_be.insert(0, what);
+            }
         }
+    }
+    /// They were there and it cannot be done: nobody comes again.
+    pub fn give_up_for_good(&mut self, what: u64, need: Need) {
+        self.list.iter_mut().filter(|i| i.what == what && i.need == need).for_each(|i| i.tries = TRIES);
+        self.give_up(what, need);
+    }
+    /// Cars in the way that no truck comes for, or none has come for in a long time, and where they are.
+    pub fn stay_behind(&self, now: f64) -> impl Iterator<Item = (u64, Vec3)> + '_ {
+        let left = move |i: &&Incident| i.need == Need::Tow && (i.tries >= TRIES || !i.taken && now - i.since > LONG);
+        self.list.iter().filter(left).map(|i| (i.what, i.at))
     }
 }
 
@@ -238,6 +259,33 @@ mod tests {
         assert!(c.next(Need::Medic).is_none());
         run(&mut c, &[], 5.0, 7.0, true);
         assert!(c.next(Need::Medic).is_some());
+    }
+
+    #[test]
+    fn a_car_given_up_for_good_is_never_phoned_about_again() {
+        let mut c = Calls::default();
+        let look = |c: &mut Calls, from: f64, to: f64| {
+            (0..)
+                .map(|i| from + i as f64 * 0.5)
+                .take_while(|now| *now < to)
+                .map(|now| {
+                    c.there(7, Need::Tow, Vec3::ZERO, now);
+                    c.step(&[NEAR], now, |_, _| true).len()
+                })
+                .sum::<usize>()
+        };
+        assert_eq!(look(&mut c, 0.0, 10.0), 1);
+        c.take(7, Need::Tow);
+        assert_eq!(c.stay_behind(100.0).count(), 0, "a truck is on its way");
+        c.give_up_for_good(7, Need::Tow);
+        // Somebody pushes it, and it is out of sight for a while.
+        c.step(&[NEAR], 20.0, |_, _| true);
+        assert!(c.list.is_empty());
+        assert_eq!(look(&mut c, 50.0, 70.0), 0);
+        assert!(c.next(Need::Tow).is_none() && c.stay_behind(70.0).map(|i| i.0).eq([7]));
+        // Another one is reported as ever, and does not stand there for ever when no truck is free.
+        c.there(8, Need::Tow, Vec3::X, 70.0);
+        assert_eq!((c.step(&[NEAR], 70.0, |_, _| true).len(), c.stay_behind(100.0).count(), c.stay_behind(131.0).count()), (1, 1, 2));
     }
 
     #[test]

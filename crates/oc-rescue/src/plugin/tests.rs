@@ -351,6 +351,78 @@ fn a_car_left_in_a_lane_is_in_the_way_but_one_beside_the_road_is_not() {
     assert_eq!(g.units().len(), 1);
 }
 
+/// Waits for the tow truck and sets it down in the lane to the east, 60 m before the middle of the block.
+fn truck_from_the_west(g: &mut Game) {
+    assert!(g.until(45.0, |g| g.units().iter().any(|u| u.0 == Need::Tow)));
+    // The driver takes the seat first.
+    g.run(1.0);
+    let world = g.app.world_mut();
+    let mut units = world.query::<(&mut Body, &mut Unit)>();
+    let (mut body, mut unit) = units.single_mut(world).unwrap();
+    (body.at, body.yaw) = (Vec3::new(-60.0, 0.0, -98.0), EAST);
+    (unit.park, unit.planned_at, unit.speed) = (None, 0.0, 0.0);
+    unit.go.set(crate::roads::Path::default());
+}
+
+/// Both lanes are taken there, and the first free place at the kerb is further away than the cable reaches.
+#[test]
+fn a_tow_truck_drives_on_until_it_reaches_the_car_and_leaves_the_players_alone() {
+    let mut g = Game::new();
+    let left = g.parked("core", 30.0, -98.0, 1.0);
+    let mine = g.parked("core", 18.0, -102.6, 1.0);
+    let me = g.me;
+    let mut car = g.app.world_mut().get_mut::<Vehicle>(mine).unwrap();
+    (car.keeper, car.seats[0]) = (Keeper::Player, Some(me));
+    g.put(Role::Civilian, 36.0, -90.0);
+    truck_from_the_west(&mut g);
+    assert!(g.until(60.0, Game::works), "{:?}", g.units());
+    let truck = g.units()[0].2;
+    assert!(truck.distance(Vec2::new(30.0, -98.0)) < haul::REACH, "at {truck}");
+    let hooked = |g: &mut Game| {
+        let world = g.app.world_mut();
+        world.query::<&Unit>().iter(world).any(|u| u.tow.as_ref().is_some_and(|t| t.car == left && t.settled))
+    };
+    assert!(g.until(110.0, hooked), "{:?}", g.units());
+    assert!(g.there(mine) && g.app.world().get::<Owner>(mine).unwrap().0 == CORE);
+}
+
+#[test]
+fn a_car_the_truck_cannot_take_is_given_up_for_good_and_goes_when_nobody_looks() {
+    let mut g = Game::new();
+    // Low walls on both sides of it: there is no way round the truck.
+    let wall =
+        |z: f32| oc_city::collide::Obb::new(Vec3::new(20.0, 0.4, z), Vec3::new(12.0, 0.8, 0.2), 0.0, 0.0, oc_city::collide::Kind::Solid);
+    g.app.world_mut().resource_mut::<Town>().solids = Arc::new(Solids::from_boxes(vec![wall(-95.9), wall(-100.1)]));
+    let left = g.parked("core", 20.0, -98.0, 1.0);
+    g.put(Role::Civilian, 26.0, -90.0);
+    truck_from_the_west(&mut g);
+    assert!(g.until(60.0, Game::works), "{:?}", g.units());
+    assert!(g.until(60.0, |g| !g.works()), "{:?}", g.units());
+    // Pushed a little it is in the way anew, but nobody phones again.
+    g.app.world_mut().get_mut::<Body>(left).unwrap().at.x += 2.0;
+    g.run(40.0);
+    let rescue = g.app.world().resource::<Rescue>();
+    assert!(rescue.calls.find(left.to_bits(), Need::Tow).is_some_and(|i| i.taken) && rescue.number == 1);
+    assert!(g.there(left), "it vanished before the player's eyes");
+    let me = g.me;
+    g.app.world_mut().get_mut::<Body>(me).unwrap().at.x = -60.0;
+    g.run(5.0);
+    assert!(!g.there(left));
+}
+
+#[test]
+fn a_car_that_nobody_reports_does_not_stand_in_the_road_for_ever() {
+    let mut g = Game::new();
+    let (inside, beside) = (g.parked("core", 40.0, -98.0, 1.0), g.parked("core", 40.0, -93.0, 1.0));
+    let mine = g.parked("core", 60.0, -98.0, 1.0);
+    g.app.world_mut().get_mut::<Vehicle>(mine).unwrap().keeper = Keeper::Player;
+    g.run(60.0);
+    assert!(g.there(inside));
+    g.run(45.0);
+    assert!(!g.there(inside) && g.there(beside) && g.there(mine));
+    assert!(g.units().is_empty());
+}
+
 #[test]
 fn nobody_is_sent_into_the_wetland_where_no_lane_leads() {
     let mut g = Game::new();

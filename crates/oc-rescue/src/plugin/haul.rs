@@ -11,7 +11,7 @@ use bevy::prelude::*;
 use oc_contract::{Body, Clock, Motion, Release, Town, Vehicle};
 
 /// Nothing further away than this can be hooked up.
-const REACH: f32 = 26.0;
+pub(super) const REACH: f32 = 26.0;
 const PATIENCE: f64 = 22.0;
 /// Seconds to hook it up.
 const HOOKS: f64 = 3.0;
@@ -65,8 +65,15 @@ pub fn work(
                     there && unit.tow.is_none()
                 });
                 let Some(job) = job else {
-                    // Not ours to take, or out of reach.
-                    not_today(r, unit, now);
+                    if unit.job.and_then(|j| r.car(j.who)).is_some_and(|c| c.empty) {
+                        not_today(r, unit, now, "it is out of reach");
+                    } else {
+                        // Somebody sits in it again, or it is gone.
+                        if let Some(job) = unit.job.take() {
+                            r.calls.give_up(job.who.to_bits(), Need::Tow);
+                        }
+                        unit.set(Duty::Pack, now);
+                    }
                     continue;
                 };
                 Haul { car: job.who, step: Step::Walk, since: now, held: 0.0 }
@@ -99,7 +106,7 @@ pub fn work(
                     (h.step, h.since) = (Step::Hook, now);
                     out.noise("metal_light", Vec3::new(end.x, car.y, end.y));
                 } else if waited > PATIENCE {
-                    not_today(r, unit, now);
+                    not_today(r, unit, now, "the driver does not get to it");
                     continue;
                 }
             }
@@ -115,7 +122,7 @@ pub fn work(
                     };
                     let Some(winch) = trailer::Winch::plan(&truck, &car.plan, free) else {
                         out.says("Tow driver", "No room to pull it round. Not today.");
-                        not_today(r, unit, now);
+                        not_today(r, unit, now, "there is no room to pull it round");
                         continue;
                     };
                     out.release.write(Release { entity: h.car, to: RESCUE });
@@ -159,10 +166,11 @@ pub fn work(
     }
 }
 
-/// This one stays where it is; the driver does not try again and again.
-fn not_today(r: &mut Rescue, unit: &mut Unit, now: f64) {
+/// This one stays where it is until nobody looks: no truck comes for it again.
+fn not_today(r: &mut Rescue, unit: &mut Unit, now: f64, why: &str) {
     if let Some(job) = unit.job.take() {
-        r.calls.give_up(job.who.to_bits(), Need::Tow);
+        info!("{now:.1} the tow truck gives up on the car at {:.0}: {why}", flat(job.at));
+        r.calls.give_up_for_good(job.who.to_bits(), Need::Tow);
     }
     unit.set(Duty::Pack, now);
 }
