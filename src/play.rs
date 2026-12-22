@@ -3,6 +3,7 @@
 //! card; with it, `shot` writes pictures. Always at most 30 frames a second. One command a line; `#` starts a remark.
 //!
 //! - `wait s`, `tap key [n]`, `hold key s`, `turn degrees [pitch]`, `shot name`, `state`, `log text`
+//! - `police s`: tells where the patrol cars are
 //! - `walk x z`, `run x z`, `drive x z [speed] [through]`, `steal parked|driven|model [n]`, `out`, `dive`
 //! - `fight role n seconds`, `fire seconds [left|right|ahead]`
 //! - `choose text`: moves to that row of the open menu and takes it
@@ -133,6 +134,7 @@ struct Play {
     /// Set down before a goal instead of driving all the way, and where to.
     skip: bool,
     jump: Option<(Vec2, f32)>,
+    flips: u32,
     /// Wounds close at once.
     guard: bool,
     /// Seconds in the present part of a longer task.
@@ -226,15 +228,17 @@ impl Play {
             let mut line = self
                 .map
                 .as_ref()
+                .filter(|_| !w.goal.text.contains("gates"))
                 .and_then(|m| {
                     let goal = m.nearest_lane(to, None)?;
-                    let on = m.road(m.nearest_lane(pose.at, Some(pose.yaw))?, goal);
+                    let on = m.road(m.nearest_lane(pose.at, Some(pose.yaw))?, goal).filter(|l| l.len() > 1);
                     let back = m.nearest_lane(pose.at, Some(pose.yaw + std::f32::consts::PI)).and_then(|from| m.road(from, goal));
+                    let back = back.filter(|l| l.len() > 1 && l[l.len() - 1].distance(to) < 9.0);
                     // Nobody goes round the block for a place across the street.
                     let long = |l: &Vec<Vec2>| l.windows(2).map(|p| p[0].distance(p[1])).sum::<f32>();
                     match (on, back) {
                         (Some(on), Some(back)) => Some(if long(&back) + 60.0 < long(&on) { back } else { on }),
-                        (on, back) => on.or(back),
+                        (on, back) => on.or(back).filter(|l| l.len() > 1),
                     }
                 })
                 .unwrap_or_else(|| vec![pose.at, to]);
@@ -469,6 +473,19 @@ impl Play {
             return;
         }
         if let Some(to) = place {
+            if says(&["line up"]) && self.skip && w.me.seated.is_some() {
+                // On the mark at once, one way round or the other.
+                if self.part > 2.0
+                    && let Some(lane) = self.map.as_ref().and_then(|m| m.nearest_lane(to, None))
+                {
+                    self.flips += 1;
+                    self.part = 0.0;
+                    let half = if self.flips.is_multiple_of(2) { std::f32::consts::PI } else { 0.0 };
+                    self.jump = Some((to, lane.way.x.atan2(lane.way.y) + half));
+                }
+                hands.keys.push(KeyCode::Space);
+                return;
+            }
             // Whom to follow walks slowly.
             if says(&["Follow"]) {
                 self.walk(w, hands, to, false, 3.0);
@@ -494,7 +511,17 @@ impl Play {
             let speed = w.car().map_or(0.0, |c| c.velocity.length());
             self.say(w.clock.seconds, format!("at {:.0} to {:.0}, {speed:.0} m/s, waits {:.0}", w.at(), to, self.behind));
         }
+        let gates = w.goal.text.contains("gates");
+        if self.skip && gates && far > 16.0 && self.jump.is_none() && w.me.seated.is_some() {
+            // Traffic comes through the race: on to the gate, the way the street goes.
+            let way = (to - w.at()).normalize_or(Vec2::Y);
+            let way = if way.x.abs() > way.y.abs() { Vec2::new(way.x.signum(), 0.0) } else { Vec2::new(0.0, way.y.signum()) };
+            self.jump = Some((to - way * 12.0, way.x.atan2(way.y)));
+            self.driver = Driver::default();
+            return;
+        }
         if self.skip
+            && !gates
             && far > 60.0
             && self.jump.is_none()
             && w.me.seated.is_some_and(|s| s.seat == 0)
@@ -514,7 +541,9 @@ impl Play {
             }
         }
         if w.me.seated.is_some_and(|s| s.seat == 0) {
-            if self.drive(w, hands, to, pace, true) {
+            // A gate is driven through, not to.
+            let to = if gates { to + (to - w.at()).normalize_or_zero() * 25.0 } else { to };
+            if self.drive(w, hands, to, pace, !gates) {
                 self.quiet += w.dt;
                 if self.quiet > 4.0 {
                     // It stands as near as it can, and nothing happens: the rest on foot.
@@ -822,6 +851,24 @@ fn act(
         "" | "#" => done = Some(true),
         "wait" => done = (t >= number(1, 1.0)).then_some(true),
         "log" => done = Some(true),
+        "police" => {
+            // Where the patrol cars are, every four seconds.
+            if t % 4.0 < dt {
+                let mut all: Vec<_> = w.cars.iter().filter(|c| c.vehicle.keeper == Keeper::Police).collect();
+                all.sort_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)));
+                let crew = |c: &Wagon| c.vehicle.seats.iter().flatten().count();
+                let far = |at: Vec3| at.distance(w.me.at);
+                let list: Vec<String> = all
+                    .iter()
+                    .take(6)
+                    .map(|c| format!("{:.0} {:.0} m {:.0} m/s crew {} ", flat(c.at), far(c.at), c.velocity.length(), crew(c)))
+                    .collect();
+                let foot = w.people.iter().filter(|p| p.role == Role::Officer && p.seated.is_none() && !p.dead);
+                let near = foot.map(|p| far(p.at)).fold(999.0, f32::min);
+                play.say(w.clock.seconds, format!("police {list:?}, on foot nearest {near:.0} m"));
+            }
+            done = (t > number(1, 30.0)).then_some(true);
+        }
         "state" => {
             play.status(&w, look.wallet.cash);
             done = Some(true);
@@ -853,8 +900,12 @@ fn act(
             done = if there { Some(true) } else { (t > 240.0).then_some(false) };
         }
         "drive" => {
-            if (t % 10.0) < dt && t > 1.0 {
-                play.say(w.clock.seconds, format!("at {:.0}", w.at()));
+            if (t % 5.0) < dt && t > 1.0 {
+                let speed = w.car().map_or(0.0, |c| c.velocity.length());
+                play.say(
+                    w.clock.seconds,
+                    format!("at {:.0}, {speed:.1} m/s, waits {:.0}, round {:?}, keys {:?}", w.at(), play.behind, play.round, play.keys),
+                );
             }
             let there = play.drive(&w, &mut hands, to, number(3, 14.0), word(4) != "through");
             done = if there { Some(true) } else { (t > 300.0 || w.me.seated.is_none()).then_some(false) };
@@ -960,7 +1011,9 @@ fn act(
                     done = Some(!w.goal.text.contains(" failed - ") && t > 5.0);
                 }
             } else {
-                play.part = 0.0;
+                if !w.goal.text.contains("line up") {
+                    play.part = 0.0;
+                }
                 play.skip = word(2) == "skip";
                 play.follow(&w, &mut hands);
             }
@@ -1226,6 +1279,7 @@ impl Plugin for PlayPlugin {
                 guard: false,
                 skip: false,
                 jump: None,
+                flips: 0,
                 round: None,
                 gas: 0.0,
                 target: None,
