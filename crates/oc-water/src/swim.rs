@@ -96,9 +96,9 @@ pub struct Swimmer {
     /// The stroke, 0 to 1 and round again, and how hard it is, 0 (treading) to 1.
     pub stroke: f32,
     pub effort: f32,
-    climb: Option<(WayOut, Vec3, f32)>,
-    lack: f32,
-    owed: f32,
+    pub(crate) climb: Option<(WayOut, Vec3, f32)>,
+    pub(crate) lack: f32,
+    pub(crate) owed: f32,
 }
 impl Default for Swimmer {
     fn default() -> Swimmer {
