@@ -1,20 +1,33 @@
 //! With the feature `spans`: how long every system took, by the clock on the wall and by the processor's own count for this
-//! thread. Where the two differ, the machine did something else. Only for a PC with Windows.
-use std::{collections::BTreeMap, ffi::c_void, fmt::Debug, sync::Mutex, time::Instant};
+//! thread. Where the two differ, the machine did something else. Only Windows is asked for that count; elsewhere both are the clock.
+use std::{
+    collections::BTreeMap,
+    fmt::Debug,
+    sync::{Mutex, OnceLock},
+    time::Instant,
+};
 use tracing::{
     self, Event, Metadata, Subscriber,
     field::{Field, Visit},
     span::{Attributes, Id, Record},
 };
 
-#[link(name = "kernel32")]
-unsafe extern "system" {
-    fn GetCurrentThread() -> *mut c_void;
-    fn QueryThreadCycleTime(thread: *mut c_void, cycles: *mut u64) -> i32;
+static BEGAN: OnceLock<Instant> = OnceLock::new();
+
+/// Nanoseconds since `begin`.
+#[cfg(not(windows))]
+pub fn cycles() -> u64 {
+    BEGAN.get().map_or(0, |b| b.elapsed().as_nanos() as u64)
 }
 
 /// Processor cycles this thread has had, the system's own work for it included. They run at the pace of `rdtsc`.
+#[cfg(windows)]
 pub fn cycles() -> u64 {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCurrentThread() -> *mut std::ffi::c_void;
+        fn QueryThreadCycleTime(thread: *mut std::ffi::c_void, cycles: *mut u64) -> i32;
+    }
     let mut n = 0;
     unsafe { QueryThreadCycleTime(GetCurrentThread(), &mut n) };
     n
@@ -84,6 +97,11 @@ impl Subscriber for Spans {
 /// Before the app is made: the game's own log then finds the place taken and stays silent.
 pub fn begin() {
     tracing::subscriber::set_global_default(Spans).expect("nobody listens yet");
+    BEGAN.get_or_init(Instant::now);
+}
+/// Whether this run is measured.
+pub fn on() -> bool {
+    BEGAN.get().is_some()
 }
 
 /// What every system and schedule took since the last call.

@@ -18,7 +18,7 @@ pub mod pbr;
 pub mod render;
 #[cfg(feature = "scene")]
 pub mod shader;
-#[cfg(all(feature = "spans", windows))]
+#[cfg(feature = "spans")]
 pub mod spans;
 #[cfg(feature = "scene")]
 pub mod sprite;

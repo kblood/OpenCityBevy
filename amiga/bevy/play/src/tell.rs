@@ -227,11 +227,14 @@ pub struct Slow {
     frames: Vec<(usize, f64, f64, Vec<(String, f64, f64)>)>,
     /// Of all frames: every system's sums.
     all: std::collections::BTreeMap<String, (f64, f64, f64)>,
-    pace: Option<(std::time::Instant, u32, f64)>,
+    pace: Option<f64>,
 }
 #[cfg(feature = "spans")]
 impl Slow {
     pub fn begin(&mut self) {
+        if !bevy::spans::on() {
+            return;
+        }
         bevy::spans::take();
         self.began = bevy::spans::cycles();
     }
@@ -239,13 +242,13 @@ impl Slow {
         if self.began == 0 {
             return;
         }
-        // Cycles in a millisecond, from the counter the cycles run with.
-        let pace = self.pace.get_or_insert_with(|| {
+        // Cycles in a millisecond, from the counter the cycles run with; without one they are nanoseconds.
+        let pace = *self.pace.get_or_insert_with(|| {
             let (at, from) = (std::time::Instant::now(), ticks());
-            while at.elapsed().as_millis() < 50 {}
-            (at, from, ticks().wrapping_sub(from) as f64 / at.elapsed().as_secs_f64() / 1000.0)
+            while cfg!(windows) && at.elapsed().as_millis() < 50 {}
+            let passed = ticks().wrapping_sub(from) as f64;
+            if cfg!(windows) { passed / at.elapsed().as_secs_f64() / 1000.0 } else { 1e6 }
         });
-        let pace = pace.2;
         let cpu = (bevy::spans::cycles() - self.began) as f64 / pace;
         let mut parts: Vec<_> = bevy::spans::take().into_iter().map(|(n, s, c)| (n, s * 1000.0, c as f64 / pace)).collect();
         for (name, s, c) in &parts {
@@ -260,7 +263,10 @@ impl Slow {
 #[cfg(feature = "spans")]
 impl Drop for Slow {
     fn drop(&mut self) {
-        let n = self.frames.len().max(1) as f64;
+        if self.frames.is_empty() {
+            return;
+        }
+        let n = self.frames.len() as f64;
         let mut all: Vec<_> = std::mem::take(&mut self.all).into_iter().collect();
         for (what, by) in [("processor in all", 1), ("processor in one frame", 2)] {
             println!("\n| system, by {what} | ms a frame on the wall | on the processor | most on the processor |\n|---|---|---|---|");

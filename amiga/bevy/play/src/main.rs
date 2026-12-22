@@ -9,7 +9,8 @@
 //! It says how far it has come; with `--log`, and always on an Amiga, also in `steps.txt`.
 //!
 //! `--low` is the setting for slow machines, `--deep` draws 16 bits a pixel, `--steps` counts the instructions of those
-//! frames one by one, `--free` lifts the cap on pictures a second.
+//! frames one by one, `--free` lifts the cap on pictures a second. Built with the feature `spans`, `--spans` tells at the end
+//! which systems of the game took the time.
 
 #[cfg(target_os = "amigaos")]
 mod card;
@@ -29,13 +30,18 @@ use opencity_bevy::{bot, faults, game, headless, start};
 use std::{path::PathBuf, process::ExitCode};
 
 fn main() -> ExitCode {
-    #[cfg(feature = "spans")]
-    bevy::spans::begin();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let value = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).map(String::as_str);
     let flag = |name: &str| args.iter().any(|a| a == name);
     let number = |name: &str, otherwise: f32| value(name).and_then(|s| s.parse().ok()).unwrap_or(otherwise);
     let amiga = cfg!(target_os = "amigaos");
+    #[cfg(feature = "spans")]
+    if flag("--spans") {
+        bevy::spans::begin();
+    } else if std::env::var_os("RUST_LOG").is_none() {
+        // Else the log keeps book of every system. No other thread is there yet.
+        unsafe { std::env::set_var("RUST_LOG", format!("{},bevy_extract=off,bevy_ecs=warn", bevy::log::DEFAULT_FILTER)) };
+    }
     let progress = progress::Progress::new(flag("--log") || amiga);
     let low = flag("--low") || amiga && !flag("--full");
     let usual = if amiga && !flag("--soft") && !flag("--deep") { (640, 480) } else { (320, 240) };
