@@ -450,7 +450,7 @@ fn player_wishes(
     let Ok((mut walk, act, seated, dead)) = player.single_mut() else { return };
     let caught = police.is_some_and(|p| p.by.is_some());
     let free = pressed.focus == Focus::Game;
-    let look = if free { pressed.look } else { Vec2::ZERO };
+    let look = if free || pressed.focus == Focus::Play { pressed.look } else { Vec2::ZERO };
     // The view turns first, so the walker follows it in the same frame.
     let flies = game.flight.is_some();
     game.eye.turn(look, seated.is_some(), flies, clock.dt);

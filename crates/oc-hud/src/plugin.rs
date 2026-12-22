@@ -2,7 +2,7 @@
 
 use crate::{
     bindings::{Bindings, CAR, Did, FOOT, MENU, Side},
-    canvas::{BLUE, Canvas, DIM, RED},
+    canvas::{AMBER, Area, BLUE, Canvas, DIM, FAINT, RED, WHITE},
     city_map::{CityMap, NORTH},
     devices::Devices,
     feed::{Feed, Rank, Repeat},
@@ -58,6 +58,7 @@ impl Plugin for HudPlugin {
             .init_resource::<Flight>()
             .init_resource::<OnPad>()
             .init_resource::<Swims>()
+            .init_resource::<GameCard>()
             .init_resource::<Chart>()
             .init_resource::<Hud>()
             .add_message::<NewGame>()
@@ -88,6 +89,8 @@ enum Screen {
         arrested: bool,
         step: u8,
     },
+    /// A picture of a game's own, with its heading, its help and its hint.
+    Cabinet(Drawing, [String; 3]),
     Play(Box<Shown>),
 }
 
@@ -654,6 +657,7 @@ struct Around<'w, 's> {
     book: Res<'w, SaveBook>,
     pad: Res<'w, OnPad>,
     swims: Res<'w, Swims>,
+    card: Res<'w, GameCard>,
     player: Query<'w, 's, PlayerParts, With<Player>>,
     cars: Query<'w, 's, (&'static Body, &'static Vehicle, Option<&'static Gear>, Has<OffRoad>)>,
 }
@@ -708,12 +712,15 @@ fn show(
         Screen::Down { arrested, step }
     } else if game.player.is_empty() || game.town.is_none() {
         Screen::Nothing
+    } else if let Some(drawing) = &game.card.picture {
+        let card = &game.card;
+        Screen::Cabinet(drawing.clone(), [&card.title, &card.text, &card.hint].map(|t| desk.bindings.say(t, side)))
     } else {
         hud.feed.step(dt);
         Screen::Play(Box::new(play_shown(hud, &game, &*desk.settings, desk.bindings, side, dt, now)))
     };
     // A shop, the phone or the black after a death: the city goes on behind it.
-    if matches!(next, Screen::Sheet(_) | Screen::Down { .. }) && hud.pages.open().is_none() {
+    if matches!(next, Screen::Sheet(_) | Screen::Down { .. } | Screen::Cabinet(..)) && hud.pages.open().is_none() {
         hud.feed.hidden(dt);
     }
     if hud.screen.as_ref() == Some(&next) {
@@ -726,6 +733,7 @@ fn show(
         Screen::Sheet(sheet) => sheet.draw(c),
         Screen::Map(map) => map.draw(c, &hud.city),
         Screen::Down { arrested, step } => draw_down(c, *arrested, *step),
+        Screen::Cabinet(drawing, words) => draw_cabinet(c, drawing, words),
         Screen::Play(shown) => {
             let last = if let Some(Screen::Play(last)) = &hud.screen { Some(&**last) } else { None };
             view::draw(c, &hud.city, shown, last);
@@ -739,6 +747,30 @@ fn show(
         let row = c.width * 4;
         data[from * row..to * row].copy_from_slice(&c.dots[from * row..to * row]);
     }
+}
+
+/// A game's own picture in the middle, as big as whole dots allow, on black.
+fn draw_cabinet(c: &mut Canvas, d: &Drawing, [title, text, hint]: &[String; 3]) {
+    let all = c.whole();
+    c.wipe(all);
+    c.rect(all, [8, 7, 12, 255]);
+    let (wide, high) = (d.width.max(1) as i32, d.height.max(1) as i32);
+    let scale = ((all.w - 8) / wide).min((all.h - 36) / high).max(1);
+    let area = Area::new((all.w - wide * scale) / 2, 13 + (all.h - 36 - high * scale).max(0) / 2, wide * scale, high * scale);
+    let seen = c.touch(area);
+    for y in seen.y..seen.y + seen.h {
+        for x in seen.x..seen.x + seen.w {
+            let from = (((y - area.y) / scale * wide + (x - area.x) / scale) * 4) as usize;
+            let to = (y as usize * c.width + x as usize) * 4;
+            if let Some(ink) = d.dots.get(from..from + 4) {
+                c.dots[to..to + 4].copy_from_slice(ink);
+            }
+        }
+    }
+    let foot = area.y + area.h;
+    c.edged_mid(all.w / 2, area.y - 11, title, 1, AMBER);
+    c.edged_mid(all.w / 2, foot + 4, text, 1, WHITE);
+    c.edged_mid(all.w / 2, foot + 14, hint, 1, FAINT);
 }
 
 /// Dead or arrested: which, and how dark.
@@ -875,7 +907,7 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
 
     let grow = hud.canvas.height as f32 / 180.0;
     let aim = Aim {
-        gap: aiming.then_some(((3.0 + hud.bloom) * grow.sqrt()) as i32),
+        gap: (aiming || game.card.cross).then_some(((3.0 + hud.bloom) * grow.sqrt()) as i32),
         hit: hud.hit > 0.0,
         kill: hud.kill > 0.0,
         hurt: hud.pains.iter().map(|p| (sixteenth(p.from, look), (p.strength * (p.left / PAIN * 2.0).min(1.0)).ceil() as u8)).collect(),
@@ -895,7 +927,17 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
         by_shop: says(&["shop", "buy", "browse", "garage", "counter"]),
         swims: game.swims.0,
     };
-    let tip = if settings.tips { hud.tips.step(dt, &moment) } else { None };
+    let card = &*game.card;
+    let tip = if !card.text.is_empty() {
+        TipShown { title: card.title.clone(), text: bindings.say(&card.text, side), hint: bindings.say(&card.hint, side) }
+    } else {
+        let tip = if settings.tips { hud.tips.step(dt, &moment) } else { None };
+        tip.map_or(TipShown::default(), |t| TipShown {
+            title: t.title.into(),
+            text: bindings.say(t.text, side),
+            hint: bindings.say(HINT, side),
+        })
+    };
 
     Shown {
         map: Some(map),
@@ -906,11 +948,7 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
         goal,
         notice,
         aim,
-        tip: tip.map_or(TipShown::default(), |t| TipShown {
-            title: t.title.into(),
-            text: bindings.say(t.text, side),
-            hint: bindings.say(HINT, side),
-        }),
+        tip,
         flight: game.flight.0.as_ref().map(|f| FlightShown {
             height: f.height.round() as i32,
             climb: (f.climb * 5.0).round() as i32 * 2,

@@ -17,6 +17,8 @@ in play. Everything in the second is a constant in `crates/oc-economy`; the test
 | Tills | $55–240, food $90–320, guns $220–600, bank $180–700 | at most $1,350, with the police about $500 | *Was about $2,600 without an end* |
 | Stolen cars | half of 60 % of the price: $70–345, army up to $1,800 | about $250 | *Was without limit; now 100, 75, 50, 25 % and then nothing until tomorrow* |
 | All nine shops of one's own | $300–3,800 a day each | about $2,900 | They cost $73,800; one has to go and collect |
+| Fishing | $1–84 a fish, a tuna up to $350; the box holds twelve | about $150 | Sold at the stall on the quay |
+| Games in the park | $10 basketball, $15 golf, $5 arcade, $10–25 air guns | $55 once a day | Only for a good result; a go costs $0, $5, $1 and $5 |
 | Rent, after signing | $4,120 a day | about $860 | $10 from each of 412 addresses |
 
 ## What it goes to
@@ -25,6 +27,7 @@ in play. Everything in the second is a constant in `crates/oc-economy`; the test
 |---|---|---|
 | Food, first aid | $1–25 | |
 | Weapons, vest | $25–420, $60 | up to a quarter |
+| Bait and a lent rod, a rod of one's own | $2, $25 | |
 | Clothes, repair, respray, tow lot | $40, $90, $120, $150 | |
 | Hospital, bail | $75, $150 | |
 | Cars | $240–1,150 | up to a half |
@@ -67,3 +70,6 @@ in play. Everything in the second is a constant in `crates/oc-economy`; the test
 
 The part `estate`: homes, businesses with the money that waits there, rent, aircraft, and how many stolen cars were sold today; less
 than 500 bytes with everything owned. Boats are in the water's part, cars in the list of cars.
+
+The part `leisure`: whether the player owns a rod, at most twelve fish, the heaviest of each kind, the best results and the last day of
+each prize.

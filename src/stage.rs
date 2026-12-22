@@ -320,9 +320,10 @@ fn lit(vehicle: &Vehicle, players: bool, driven: bool, dark: bool) -> bool {
     if players { vehicle.lights != dark } else { vehicle.lights || driven && dark }
 }
 
-/// The lamps of the hideouts that the shader lights: the nearest ones not too far away.
-fn nearest(lamps: &Lamps, eye: Vec3) -> [Vec4; BULBS] {
-    let mut near: Vec<(f32, Vec4)> = lamps.0.iter().map(|l| (l.at.distance(eye), l.at.extend(l.reach))).filter(|l| l.0 < 150.0).collect();
+/// The lamps of the hideouts and the places for fun that the shader lights: the nearest ones not too far away.
+fn nearest(lamps: &Lamps, fun: &oc_leisure::wants::Lamps, eye: Vec3) -> [Vec4; BULBS] {
+    let all = lamps.0.iter().map(|l| (l.at, l.reach)).chain(fun.0.iter().copied());
+    let mut near: Vec<(f32, Vec4)> = all.map(|(at, reach)| (at.distance(eye), at.extend(reach))).filter(|l| l.0 < 150.0).collect();
     near.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut bulbs = [Vec4::ZERO; BULBS];
     for (to, from) in bulbs.iter_mut().zip(near) {
@@ -339,7 +340,7 @@ fn show_world(
     stage: Res<Stage>,
     (light, veil, mut shine): (Res<sky::Light>, Res<sky::Veil>, ResMut<Shine>),
     broken: Res<Dark>,
-    lamps: Res<Lamps>,
+    lamps: (Res<Lamps>, Res<oc_leisure::wants::Lamps>),
     settings: Res<Settings>,
     mut picture: ResMut<sky::Picture>,
     mut materials: ResMut<Assets<Retro>>,
@@ -385,7 +386,7 @@ fn show_world(
     if let Some(mut m) = materials.get_mut(&stage.retro) {
         m.look.rows = rows;
         m.dark = broken.nearest(at);
-        m.bulbs = nearest(&lamps, eye.translation);
+        m.bulbs = nearest(&lamps.0, &lamps.1, eye.translation);
     }
     for (patch, mut visible) in &mut patches {
         // Buildings lean out of their chunk by up to half their size.
@@ -586,7 +587,7 @@ fn mind_window(
         let full = WindowMode::BorderlessFullscreen(MonitorSelection::Current);
         window.mode = if settings.full_screen { full } else { WindowMode::Windowed };
     }
-    let playing = game.ready && pressed.focus == Focus::Game;
+    let playing = game.ready && matches!(pressed.focus, Focus::Game | Focus::Play);
     let left = focus.read().any(|f| !f.focused) && playing && free_mouse.is_none();
     if left || *pausing {
         let state = if left { ButtonState::Pressed } else { ButtonState::Released };
