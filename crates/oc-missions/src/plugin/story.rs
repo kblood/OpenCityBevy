@@ -750,8 +750,9 @@ const FOLLOWS: f32 = 4.4;
 /// Shots near by, a gun that points at them, or a wound.
 fn alarmed(e: &Extra, st: &Stage, hero: &Hero, heard: &Heard) -> bool {
     let Some(at) = st.at(e.entity) else { return false };
+    // Only the player's own: in the streets the police shoot at others all day.
     let shot = heard.shots.iter().any(|(by, from, to)| {
-        *by != e.entity && (from.distance(at) < 40.0 || to.distance(at) < 20.0 || crate::drive::near(at, *from, *to) < 6.0)
+        *by == hero.id && (from.distance(at) < 40.0 || to.distance(at) < 20.0 || crate::drive::near(at, *from, *to) < 6.0)
     });
     let way = Vec2::new(st.view.forward.x, st.view.forward.z).normalize_or_zero();
     let aimed =
