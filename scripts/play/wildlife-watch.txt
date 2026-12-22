@@ -1,0 +1,63 @@
+# Small wild animals, seventh part: the raccoon with the watch, from the bin to the pay. 2.5 minutes.
+#   node scripts/smoke.mjs --play scripts/play/wildlife-watch.txt --limit 280 --out test-results/wildlife-watch
+wait 2
+tap backspace 3
+title off
+weather clear
+guard
+cash 500
+hour 21
+place 99.8 -281.8 -15
+wait 4
+state
+wildlife soon 40
+wildlife mark 2.2
+wait 1
+shot 61-raccoon-has-the-watch
+reads 6 follow it
+tap e
+wait 2
+# Twelve metres behind it is near enough to see it, and too far to scare it.
+wildlife mark 12
+wait 1
+shot 62-after-the-raccoon
+wait 7
+wildlife mark 12
+wait 8
+wildlife mark 12
+wait 8
+wildlife mark 12
+wait 1
+shot 63-after-the-raccoon
+wait 7
+wildlife mark 12
+wait 8
+wildlife mark 12
+wait 8
+wildlife mark 12
+wait 8
+wildlife mark 12
+wait 8
+wildlife mark 12
+wait 8
+wildlife mark 12
+wait 8
+wildlife mark 12
+wait 8
+
+wildlife mark 12
+wait 8
+# By now it has hidden the watch and gone to bed.
+wildlife mark 1.3
+wait 0.6
+shot 64-the-watch
+reads 4 pick up the watch
+tap e
+wait 1
+wildlife mark 2
+wait 1
+reads 5 give the watch back
+tap e
+wait 1
+shot 65-watch-returned
+state

@@ -1115,6 +1115,12 @@ fn the_player_can_talk_overhear_and_be_noticed() {
     s.crowd.treat(s.now, &s.streets, hero, ids[0], How::Listen(20.0));
     s.run(2.0);
     assert_eq!(s.crowd.nearby(&s.player, Vec2::Y, &s.streets).listens, Some(ids[0]));
+    // Sirens go by, and they go on listening.
+    for _ in 0..20 {
+        s.alarm(Fright::Siren, s.player.at + Vec2::X * 20.0, None);
+        s.run(0.4);
+    }
+    assert_eq!(s.doing(ids[0]), Doing::Speak(HERO));
     s.crowd.treat(s.now, &s.streets, hero, ids[0], How::Leave);
     assert_eq!(s.doing(ids[0]), Doing::Walk);
     // Rude words have their price, but not for somebody who is running already.

@@ -178,6 +178,12 @@ const TORCHES: usize = 4;
 const BEAM: u32 = 0xfff2d8;
 const SEEN: f32 = 90.0;
 
+/// This frame's torches in place of the last one's. At the front of the list: the end belongs to the lamps of [`super::citylife`].
+pub(super) fn shine(lamps: &mut Vec<hideouts::Lamp>, at: impl Iterator<Item = Vec3>) {
+    lamps.retain(|l| l.colour != BEAM);
+    lamps.splice(..0, at.map(|at| hideouts::Lamp { at, reach: 5.0, colour: BEAM }));
+}
+
 /// A torch lights the ground some steps ahead of whoever holds it.
 fn torches(
     mut commands: Commands,
@@ -195,9 +201,8 @@ fn torches(
     }
     near.sort_by(|a, b| a.0.total_cmp(&b.0));
     near.truncate(TORCHES);
-    lamps.0.retain(|l| l.colour != BEAM);
     let way = |b: &Body| Vec3::new(b.yaw.sin(), 0.0, b.yaw.cos());
-    lamps.0.extend(near.iter().map(|(_, b)| hideouts::Lamp { at: b.at + way(b) * 4.5 + Vec3::Y * 1.6, reach: 5.0, colour: BEAM }));
+    shine(&mut lamps.0, near.iter().map(|(_, b)| b.at + way(b) * 4.5 + Vec3::Y * 1.6));
     if pool.is_empty() {
         let mut b = Builder::default();
         b.block(Vec3::ZERO, Vec3::new(0.05, 0.05, 0.22), Paint::new(0x1b1d20, Layer::Plain));

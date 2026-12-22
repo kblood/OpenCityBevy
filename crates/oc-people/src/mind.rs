@@ -218,7 +218,8 @@ impl Doing {
     /// Which frights still get through: only stronger ones than what they are doing about already.
     pub fn rank(self) -> i32 {
         match self {
-            Doing::Look(_) | Doing::Film(_) => Reaction::Look as i32,
+            // Whoever talks with the player does not turn away for a horn or a siren.
+            Doing::Look(_) | Doing::Film(_) | Doing::Speak(_) => Reaction::Look as i32,
             Doing::BackOff(_) => Reaction::BackOff as i32,
             Doing::Cower => Reaction::Cower as i32,
             Doing::Flee(_) => Reaction::Flee as i32,

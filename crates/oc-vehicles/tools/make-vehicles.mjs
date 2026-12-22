@@ -4,7 +4,8 @@
 //   node crates/oc-vehicles/tools/make-vehicles.mjs [--preview <dir>]
 //
 // Cars have the format of assets/cars (tools/convert-cars.mjs): flat triangles and a 128 x 128 skin with a side, top, front and
-// back view, whose alpha is a code (255 plain, 128 body paint, 64 head lamp, 32 tail lamp). The bottom rows of the back view hold
+// back view, whose alpha is a code (255 plain, 128 body paint, 64 head lamp, 32 tail lamp, 200 a stripe from the works:
+// plain until a second colour covers it). The bottom rows of the back view hold
 // 4 x 4 swatches for parts that stick out. Motorbikes are three meshes (body, steered front, one wheel) coloured from a grid of
 // 16 x 16 swatches. All shapes and colours are our own; no real make, badge or police insignia. +x is the vehicle's left.
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -18,7 +19,7 @@ const SIZE = 128;
 const REGION = { side: [0, 0, 128, 42], top: [0, 42, 128, 42], front: [0, 84, 64, 44], back: [64, 84, 64, 44] };
 const C = { paint: [232, 232, 232, 128], white: [222, 224, 220, 255], glass: [42, 54, 70, 255], trim: [30, 31, 35, 255], metal: [150, 154, 158, 255],
   head: [246, 240, 214, 64], tail: [186, 26, 24, 32], amber: [226, 132, 34, 255], plate: [222, 222, 210, 255], navy: [38, 53, 82, 255],
-  red: [176, 38, 32, 255], orange: [222, 92, 36, 255], yellow: [232, 178, 40, 255], blue: [52, 96, 196, 255], black: [24, 25, 28, 255], grey: [104, 108, 112, 255] };
+  red: [176, 38, 32, 255], orange: [222, 92, 36, 255], yellow: [232, 178, 40, 255], blue: [52, 96, 196, 255], black: [24, 25, 28, 255], stripe: [24, 25, 28, 200], grey: [104, 108, 112, 255] };
 const SWATCH = ['trim', 'metal', 'white', 'red', 'blue', 'amber', 'yellow', 'orange', 'grey', 'black', 'glass', 'navy', 'head', 'tail', 'paint', 'trim'];
 const shade = (c, k) => [...c.slice(0, 3).map(v => Math.min(255, Math.round(v * k))), c[3]];
 const sub = (a, b) => a.map((v, i) => v - b[i]);
