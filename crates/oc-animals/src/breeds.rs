@@ -305,7 +305,7 @@ fn clipped(mut poodle: Breed) -> Breed {
         let hair = [0xe9ddcc, 0xddcfbb, 0xc6b69f];
         m.near(joint, |part| part.loft(&rings, 6, hair));
         // Those of the feet are too small to be seen from far away.
-        if joint < FOOT || joint >= FOOT + 4 {
+        if !(FOOT..FOOT + 4).contains(&joint) {
             m.far(joint, |part| part.loft(&rings, 6, hair));
         }
     };

@@ -50,7 +50,7 @@ pub struct Guest {
 
 /// Who is there on a day: other ones every three days, and never two of a breed.
 pub fn guests(day: u32) -> [Guest; GUESTS] {
-    let mut luck = Luck(0x5E17 ^ u64::from(day / 3) * 7919);
+    let mut luck = Luck(0x5E17 ^ (u64::from(day / 3) * 7919));
     let (n, m) = (dogs().len(), NAMES.len());
     let (breed, name) = (luck.below(n), luck.below(m));
     // Steps without a common divisor meet nobody twice.
