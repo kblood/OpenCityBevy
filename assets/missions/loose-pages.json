@@ -1,0 +1,18 @@
+{
+  "id": "loose-pages",
+  "name": "Loose Pages",
+  "giver": "Tess Orrin",
+  "giver_seed": 4501,
+  "about": "I keep the books for people who do not like books. Four pages blew out of my window this morning.",
+  "pays": 420,
+  "start": "plaza-centre",
+  "goals": [
+    { "goal": "collect", "at": ["atm-1", "shop-diner-1-door", "atm-2", "shop-volt-1-door"], "limit": 300.0,
+      "text": "Pick up the pages around Ledger plaza.",
+      "says": ["Tess: Four pages, all around the plaza. Do not read them aloud."] },
+    { "goal": "deliver", "to": "shop-bank-1-door", "radius": 4.0, "limit": 120.0,
+      "text": "Hand the pages over at the door of the bank.",
+      "says": ["Tess: My client is waiting at the bank. He does not wait well."] }
+  ],
+  "thanks": "All four, and only one footprint. $n is yours."
+}

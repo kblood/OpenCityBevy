@@ -1,0 +1,26 @@
+{
+  "id": "standing-guard",
+  "name": "Standing Guard",
+  "giver": "Odo Brandt",
+  "giver_seed": 4701,
+  "about": "My brother-in-law sells radios that other people miss. Tonight they come to complain. Stand beside him.",
+  "pays": 900,
+  "after": ["light-fingers"],
+  "start": "bus-stop-1",
+  "people": {
+    "lem": { "name": "Lem", "seed": 4702, "at": "downtown-street", "yaw": 1.57, "does": "waits" },
+    "first": { "name": "the first one", "seed": 4703, "at": [310.248, 325.0], "does": "attacks", "weapon": "bat", "from": 1 },
+    "second": { "name": "the second one", "seed": 4704, "at": [310.248, 222.0], "does": "attacks", "weapon": "bat", "from": 1 },
+    "third": { "name": "the third one", "seed": 4705, "at": [295.6, 335.0], "does": "attacks", "weapon": "pistol", "from": 1 }
+  },
+  "goals": [
+    { "goal": "go", "to": "downtown-street", "radius": 6.0, "needs": ["lem"], "text": "Find Lem on the street.",
+      "says": ["Odo: He is the one who looks at every car."] },
+    { "goal": "protect", "who": "lem", "seconds": 30.0, "against": ["first", "second", "third"],
+      "text": "Keep Lem alive.",
+      "says": ["Lem: That is them. All three of them. Please do something!"] },
+    { "goal": "lose_wanted", "hint": "home-bay", "text": "Get away from here before anyone asks.",
+      "says": ["Lem: Go, go! I never saw you, and you never saw a radio."] }
+  ],
+  "thanks": "He is alive and has learned nothing. $n, as agreed."
+}
