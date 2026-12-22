@@ -1082,13 +1082,13 @@ fn act(
             let goal = play.home + Vec2::new(turn.sin(), turn.cos()) * 16.0;
             play.walk(&w, &mut hands, goal, true, 1.0);
             // Until what the script waits for is there.
-            // The tracked vehicle stays about 48 m off.
+            // The tracked vehicle stays about 48 m off, the helicopter circles 97 m away.
             let near = |b: &Body| b.at.distance(w.me.at) < 60.0;
             let there = match word(2) {
                 "" => false,
                 "soldier" => look.soldiers.iter().any(near),
                 "roadblock" => look.army.0.iter().any(|f| f.1 == oc_army::ROADBLOCK),
-                "army_heli" => ships.iter().any(near),
+                "army_heli" => ships.iter().any(|b| b.at.distance(w.me.at) < 120.0),
                 model => w.cars.iter().any(|c| c.vehicle.model == model && c.at.distance(w.me.at) < 60.0),
             };
             if there || t > number(1, 10.0) {
