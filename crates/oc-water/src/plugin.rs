@@ -307,12 +307,16 @@ fn traffic(
     mut boats: Query<(Entity, &mut Craft, &Vehicle, &mut Pedals, Option<&Sail>)>,
     swimmers: Query<&Body, With<Swimmer>>,
     player: Query<Entity, With<Player>>,
+    aircraft: Query<(&Body, &OffRoad)>,
     yard: Res<Yard>,
     mut others: Local<Vec<(Entity, berths::Other)>>,
 ) {
     others.clear();
     others.extend(boats.iter().map(|(e, c, ..)| (e, (flat(c.boat.at), flat(c.boat.velocity), yard.0[c.kind].model.half().z))));
     others.extend(swimmers.iter().map(|b| (Entity::PLACEHOLDER, (flat(b.at), flat(b.velocity), 1.5))));
+    // A seaplane at its dock or taxiing: as wide as its wings.
+    let afloat = aircraft.iter().filter(|(b, kind)| **kind == OffRoad::Aircraft && b.at.y < 0.0 && still(flat(b.at)).is_some());
+    others.extend(afloat.map(|(b, _)| (Entity::PLACEHOLDER, (flat(b.at), flat(b.velocity), 6.5))));
     let mut near = Vec::new();
     for (entity, mut craft, vehicle, mut pedals, sail) in &mut boats {
         let sail = sail.filter(|_| vehicle.seats[0].is_some_and(|who| !player.contains(who)));

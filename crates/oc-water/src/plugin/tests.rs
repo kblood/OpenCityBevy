@@ -208,7 +208,15 @@ fn a_police_crew_takes_its_seats_at_once_and_sails_where_it_is_sent() {
     app.world_mut().entity_mut(boat).insert(Sail { to: Vec2::new(760.0, 90.0), pace: 1.0, stop: 12.0 });
     run(&mut app, 3);
     assert_eq!(app.world().get::<Vehicle>(boat).unwrap().seats, [Some(crew[0]), None, Some(crew[1]), None]);
-    run(&mut app, 30 * 40);
+    // A seaplane floats on the straight way there.
+    let plane = place(830.0, 45.0);
+    app.world_mut().spawn((Body { at: plane, ..default() }, OffRoad::Aircraft));
+    let mut closest = f32::MAX;
+    for _ in 0..200 {
+        run(&mut app, 6);
+        closest = closest.min(body(&app, boat).at.distance(plane));
+    }
+    assert!(closest > 8.0, "{closest} m from the seaplane");
     let now = body(&app, boat);
     assert!(flat(now.at).distance(Vec2::new(760.0, 90.0)) < 20.0 && now.velocity.length() < 1.5, "{} at {}", now.at, now.velocity);
 }
