@@ -95,3 +95,7 @@ pub struct CarAim {
 pub struct Dragged {
     pub by: Entity,
 }
+
+/// A program with its own way to draw people inserts this: this crate then makes no figures, and no [`Muzzle`] either.
+#[derive(Resource, Clone, Copy, Debug, Default)]
+pub struct Unseen;

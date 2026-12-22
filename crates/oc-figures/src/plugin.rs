@@ -7,7 +7,7 @@ use crate::{
     looks::{Kind, Looks},
     props::{Prop, prop},
     sculpt::Batch,
-    wants::{Afloat, CarAim, Carries, Colours, Dragged, FieldDress, FigureMesh, Lies, Loose, Muzzle, Rides, Stance, Wields},
+    wants::{Afloat, CarAim, Carries, Colours, Dragged, FieldDress, FigureMesh, Lies, Loose, Muzzle, Rides, Stance, Unseen, Wields},
 };
 use bevy::{
     asset::RenderAssetUsages,
@@ -43,7 +43,10 @@ pub struct FiguresPlugin;
 impl Plugin for FiguresPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, make_meshes);
-        app.add_systems(Update, (dress, feel, show).chain().in_set(Phase::Show).run_if(resource_exists::<Town>));
+        app.add_systems(
+            Update,
+            (dress, feel, show).chain().in_set(Phase::Show).run_if(resource_exists::<Town>).run_if(not(resource_exists::<Unseen>)),
+        );
     }
 }
 

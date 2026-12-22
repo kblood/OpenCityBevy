@@ -11,6 +11,11 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Muted;
 
+/// With [`Muted`]: the lasting sounds of cars, steps, pastimes and the city are not even reckoned. For slow machines.
+#[cfg_attr(feature = "game", derive(Resource))]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Unheard;
+
 /// The five sliders under the master one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Group {

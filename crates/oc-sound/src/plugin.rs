@@ -13,7 +13,7 @@ use crate::stage::{Scene, Spec, Stage};
 use crate::steps::{self, Foot, Ground, Walker};
 use crate::synth::{self, Chance};
 use crate::table::{self, Sound, Takes};
-use crate::wants::{Group, Hum, Inside, Lightning, Muted, RadioNews, RadioNow, Room, Tank, Volumes, Wields};
+use crate::wants::{Group, Hum, Inside, Lightning, Muted, RadioNews, RadioNow, Room, Tank, Unheard, Volumes, Wields};
 use bank::Bank;
 use bevy::audio::{AddAudioSource, AudioPlayer, AudioPlugin, AudioSink, AudioSource, ChannelCount, Decodable, SampleRate, Source};
 use bevy::ecs::system::SystemParam;
@@ -47,7 +47,12 @@ impl Plugin for SoundPlugin {
             .add_message::<Lightning>()
             .add_message::<RadioNews>()
             .insert_resource(Studio::new(quiet))
-            .add_systems(Update, (listen, answer, cars, steps, pastimes, city, car_radio, send).chain().in_set(Phase::Show));
+            .add_systems(
+                Update,
+                (listen, answer, (cars, steps, pastimes, city).chain().run_if(not(resource_exists::<Unheard>)), car_radio, send)
+                    .chain()
+                    .in_set(Phase::Show),
+            );
     }
 }
 
