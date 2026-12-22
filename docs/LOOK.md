@@ -44,6 +44,7 @@ Bounds of the work each frame on the CPU: `wheels` runs seven times a second for
 | Small things seen to | 80 m | 125 m | 160 m |
 | Samples of a wet street's mirror | 1 | 3 | 5 |
 | Streaks of car lamps and signals | none | yes | yes |
+| Light in the air under street lamps, glow of signs in the mirror | no | yes | yes |
 | Leaves and crowns in the wind, finer waves | no | yes | yes |
 | Rays of a low sun | no | no | yes |
 | Cars that throw dust and spray | 2 | 6 | 6 |

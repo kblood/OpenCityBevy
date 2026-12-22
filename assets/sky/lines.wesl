@@ -34,7 +34,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let below = id_at(p + vec2<i32>(0, 1), last);
         let left = id_at(p - vec2<i32>(1, 0), last);
         let above = id_at(p - vec2<i32>(0, 1), last);
-        let around = vec4<i32>(right, below, left, above);
+        var around = vec4<i32>(right, below, left, above);
         for (var i = 0; i < 4; i++) {
             let other = around[i];
             if (other == NOTHING) { continue; }
