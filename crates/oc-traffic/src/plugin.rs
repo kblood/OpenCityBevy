@@ -655,6 +655,9 @@ fn fill(
         let (State::Left { since }, Ok((body, vehicle))) = (a.state, bodies.get(a.car)) else { continue };
         let (stood, at) = (clock.seconds - since, flat(body.at));
         let far = at.distance(near);
+        if vehicle.keeper == Keeper::Player {
+            continue;
+        }
         if (stood > 15.0 && (far > 90.0 || (far > 30.0 && hidden(at)))) || (spare > 0 && stood > 1.0 && far > 60.0) {
             spare = spare.saturating_sub(1);
             towed.push((a.car, vehicle.seats[0]));
@@ -957,6 +960,8 @@ mod tests {
         let a = t.autos.iter_mut().find(|a| a.car == looks).unwrap();
         let State::Lane(id) = std::mem::replace(&mut a.state, State::Looks { until: now + 9.0, at: Vec2::ZERO }) else { panic!() };
         t.street.take(id);
+        app.world_mut().get_mut::<Vehicle>(looks).unwrap().seats[0] = None;
+        app.world_mut().entity_mut(cars[1].3.seats[0].unwrap()).remove::<Seated>();
         app.world_mut().write_message(Alarm { at: cars[1].1.at + Vec3::X * 30.0, kind: AlarmKind::Gunshot, by: None, reach: 80.0 });
         run(&mut app, 0.2);
         let t = app.world().resource::<Traffic>();

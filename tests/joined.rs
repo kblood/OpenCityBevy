@@ -302,7 +302,8 @@ fn drivers(app: &mut App, me: Entity) {
         }
         complained += out as u32;
     }
-    assert!(complained > 0 && back > 0, "{complained} complained, {back} drove on");
+    let keeper = app.world().get::<Vehicle>(mine).map(|v| v.keeper);
+    assert!(complained > 0 && back > 0, "{complained} complained, {back} drove on; the player's car is {keeper:?}");
 }
 
 /// Every officer falls as soon as one comes: after the last car of the incident nobody comes any more.

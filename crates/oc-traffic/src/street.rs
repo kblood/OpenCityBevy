@@ -808,6 +808,12 @@ impl Street {
         middle.distance(a + (b - a) * along) < 12.0
     }
 
+    /// Does every way from this lane lead into a street nobody gets through?
+    fn no_way_on(&self, lane: usize) -> bool {
+        let next = &self.graph.edges[lane].next;
+        !next.is_empty() && next.iter().all(|&n| self.closed[n] == Closed::Street)
+    }
+
     /// Ways that something stands on, or that lead into a street nobody gets through, are closed; cars choose others.
     fn close_ways(&mut self) {
         let still = &self.still;
@@ -817,6 +823,15 @@ impl Street {
             let e = &self.graph.edges[w];
             let shut = e.way && (self.shut.is_some() || !self.blocked.is_empty()) && e.next.iter().any(ends);
             self.closed[w] = if shut { Closed::Street } else { Closed::No };
+        }
+        if self.shut.is_some() || !self.blocked.is_empty() {
+            // Nor into a street that only leads there.
+            let ends: Vec<usize> = (0..self.closed.len()).filter(|&e| !self.graph.edges[e].way && self.no_way_on(e)).collect();
+            for w in 0..self.closed.len() {
+                if self.graph.edges[w].way && self.graph.edges[w].next.iter().any(|n| ends.contains(n)) {
+                    self.closed[w] = Closed::Street;
+                }
+            }
         }
         for t in self.things.iter().filter(|t| !t.person() && !t.light && self.still[&t.id] > 3.0) {
             for ways in &self.graph.clusters {
@@ -894,9 +909,8 @@ impl Street {
         let first = self.in_way(i, &route, 20.0).into_iter().min_by(|a, b| a.gap.total_cmp(&b.gap));
         if passing == Passing::Free {
             // At the line, and every way on is closed.
-            let all = self.graph.edges[c.edge].next.iter().all(|&n| self.closed[n] == Closed::Street);
-            if first.is_none() && all {
-                self.turn_round(i);
+            if first.is_none() && self.no_way_on(c.edge) {
+                self.cars[i].stuck = !self.turn_round(i);
             }
             return;
         }
@@ -1271,8 +1285,8 @@ impl Street {
         let e = &self.graph.edges[c.edge];
         let beside = c.half.x + 0.55;
         let (to_right, to_left) = (run.right + beside, run.left - beside);
-        // In a junction only on the outside of a bend.
-        let wide = e.oncoming.is_some() || e.left.is_some() || e.class == Class::Collector;
+        // In a junction there is room, but nobody cuts a bend to the left.
+        let wide = e.way || e.oncoming.is_some() || e.left.is_some() || e.class == Class::Collector;
         let far_left = if wide && !(e.way && e.turn == Turn::Left) { -4.0 } else { -0.9 };
         let far_right = match (e.way, e.turn) {
             (true, Turn::Left) => 2.5,
@@ -1444,7 +1458,9 @@ impl Street {
     fn wait(&mut self, i: usize, dt: f32, ahead: Option<Ahead>, at_line: bool) {
         let now = self.now;
         let lamp = self.lamp(self.cars[i].edge);
-        let closed = matches!(lamp, Some(l) if !self.open(self.cars[i].edge, self.next_turn(&self.cars[i])) || l == Lamp::Amber);
+        // At the end of a street that leads nowhere no light helps.
+        let closed = matches!(lamp, Some(l) if !self.open(self.cars[i].edge, self.next_turn(&self.cars[i])) || l == Lamp::Amber)
+            && !self.no_way_on(self.cars[i].edge);
         let by_player = ahead.filter(|a| a.gap < 6.0).and_then(|a| match a.what {
             What::Thing(t) => Some(self.things[t].kind).filter(|k| matches!(k, Kind::Player | Kind::PlayerCar)),
             What::Car(_) => None,
@@ -1604,6 +1620,7 @@ impl Street {
                     && !edge.dead_end
                     && !self.is_shut(e)
                     && !self.blocked.iter().any(|b| b.0 == e)
+                    && !self.no_way_on(e)
                     && edge.path.project(near).1.abs() < RING.1
             })
             .collect();
@@ -1991,15 +2008,22 @@ mod tests {
             }
         }
         assert!(turned > 5.0 && turned < 45.0, "{turned}");
-        // Then no more cars come that way, and nobody stands for long.
-        for _ in 0..1800 {
-            s.populate(Vec2::ZERO, 24, 3, &|_| true);
+        // Then no more cars come that way, and hardly one has to be taken away because it is too long to turn.
+        let mut taken = 0;
+        for step in 0..1800 {
+            if step % 10 == 0 {
+                for id in s.surplus(Vec2::ZERO, &|_| true) {
+                    taken += u32::from(s.take(id).is_some_and(|c| c.held_up > 45.0));
+                }
+                s.populate(Vec2::ZERO, 24, 3, &|_| true);
+            }
             s.step(DT, &[wall], &[]);
             assert!(clear(&s, &wall));
             assert!(worst(&s).0 < 0.1, "{}", worst(&s).1);
             let long = s.cars.iter().find(|c| c.still > 75.0);
             assert!(long.is_none(), "car {} on {} at {}", long.unwrap().id, s.graph.edges[long.unwrap().edge].id, long.unwrap().s);
         }
+        assert!(taken < 8, "{taken} taken away");
     }
 
     #[test]
