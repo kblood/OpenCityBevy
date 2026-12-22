@@ -25,7 +25,8 @@ play/car-body.txt 360
 play/car-body-police.txt 300
 play/workshop.txt 420
 play/new-cars.txt 420
-play/transit.txt 600
+play/transit-bus.txt 270
+play/transit-rides.txt 270
 play/leisure.txt 360
 play/wilds-road.txt 300
 play/wilds-islands.txt 300
