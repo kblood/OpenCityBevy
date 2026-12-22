@@ -1,7 +1,10 @@
 //! Every texture of this crate, drawn in code: letters, sign faces, traffic signs, billboards and sprites, packed in one atlas
 //! with two smaller copies for the distance.
 
-use crate::mesh::{Uv, rgb};
+use crate::{
+    look::smooth,
+    mesh::{Uv, rgb},
+};
 use glam::Vec2;
 use std::collections::HashMap;
 
@@ -516,7 +519,8 @@ impl Sprite {
                 let (x, y2) = (x * turn.cos() - y * turn.sin(), x * turn.sin() + y * turn.cos());
                 let deep = lumps.iter().map(|(a, b, r)| 1.0 - Vec2::new(x - a, y2 - b).length() / r).fold(-1.0, f32::max);
                 let shade = (235.0 - 60.0 * (y * 0.5 + 0.5) + 20.0 * grain(x, y2, 1.0)) as u8;
-                [shade, shade, shade, if deep < 0.0 { 0 } else { (150.0 + 210.0 * deep).min(255.0) as u8 }]
+                // It starts from nothing, or its rim is an edge.
+                [shade, shade, shade, ((150.0 + 210.0 * deep) * smooth(0.0, 0.4, deep)).min(255.0) as u8]
             })
         };
         let flame = |k: usize| {

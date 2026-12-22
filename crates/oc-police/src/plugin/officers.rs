@@ -403,7 +403,7 @@ fn engage(
         && now >= p.next_shout
     {
         p.next_shout = now + SHOUT_GAP;
-        out.shout(line);
+        out.order(line);
     }
     let to_target = yaw_of(there - at);
     let high = if t.car.is_some() { 0.9 } else { 1.15 };

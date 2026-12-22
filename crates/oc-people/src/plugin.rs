@@ -561,7 +561,8 @@ fn carry_out(deed: Deed, people: &mut People, around: &Around, mine: &Query<OnMi
                     ("Passer-by", lines[n as usize % lines.len()])
                 }
             };
-            out.say.write(Say { who: name.into(), text: text.into(), seconds: 2.5 });
+            let kind = if matches!(line, Speech::Demand) { Spoken::Warning } else { Spoken::Street };
+            out.say.write(Say { who: name.into(), text: text.into(), seconds: 2.5, kind });
         }
         Deed::Presses { crossing, axis } => {
             out.button.write(CrossingCall { junction: around.pavement.0.crossings[crossing as usize].id.clone(), axis });
