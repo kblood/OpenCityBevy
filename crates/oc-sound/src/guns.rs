@@ -1,7 +1,7 @@
 //! A gunshot in layers, as heard at a distance: the crack, the body, the mechanism and the echo of the street. From the
 //! GameSystems weapons kit. Distances count in the weapon's loudness radius.
 
-use crate::mix::SPEED_OF_SOUND;
+use crate::mix::{SPEED_OF_SOUND, edge};
 
 #[derive(Debug)]
 pub struct Gun {
@@ -14,8 +14,8 @@ pub struct Gun {
     pub gains: [f32; 4],
     pub pitch_jitter: f32,
     pub gain_jitter: f32,
-    /// The note a very far shot is reduced to, hertz.
-    pub far_pop: f32,
+    /// The low-pass of a very far shot, hertz.
+    pub dull: f32,
 }
 
 pub const PISTOL: Gun = Gun {
@@ -26,7 +26,7 @@ pub const PISTOL: Gun = Gun {
     gains: [1.0, 0.75, 0.32, 0.55],
     pitch_jitter: 0.04,
     gain_jitter: 0.08,
-    far_pop: 1400.0,
+    dull: 1400.0,
 };
 pub const SHOTGUN: Gun = Gun {
     crack: "crack_shotgun",
@@ -36,7 +36,7 @@ pub const SHOTGUN: Gun = Gun {
     gains: [0.9, 1.0, 0.45, 0.75],
     pitch_jitter: 0.03,
     gain_jitter: 0.06,
-    far_pop: 900.0,
+    dull: 900.0,
 };
 pub const RIFLE: Gun = Gun {
     crack: "crack_rifle",
@@ -46,7 +46,7 @@ pub const RIFLE: Gun = Gun {
     gains: [1.0, 0.85, 0.25, 0.65],
     pitch_jitter: 0.04,
     gain_jitter: 0.08,
-    far_pop: 1600.0,
+    dull: 1600.0,
 };
 /// On the vehicles and the helicopter of the army.
 pub const HEAVY: Gun = Gun {
@@ -57,7 +57,7 @@ pub const HEAVY: Gun = Gun {
     gains: [1.0, 1.0, 0.3, 0.8],
     pitch_jitter: 0.03,
     gain_jitter: 0.06,
-    far_pop: 700.0,
+    dull: 700.0,
 };
 
 /// The gun of a weapon id: our three by name, others by their class. The small machine gun is a fast pistol. Somebody at the gun
@@ -81,41 +81,44 @@ pub struct Shot {
     pub delay: f32,
     /// Crack, body, mechanism, echo.
     pub gains: [f32; 4],
-    /// Low-pass and high-pass of the first three, hertz.
+    /// Low-pass of the first three, hertz.
     pub cutoff: f32,
-    pub thin: f32,
     pub echo_cutoff: f32,
     pub echo_pitch: f32,
 }
+
+/// How much a wall takes from the echo, compared with the shot itself: an echo comes round the corner.
+pub const ECHO_WALL: f32 = 0.4;
 
 /// `None` when out of earshot. `own` is the listener's own gun; `street` is how much stands around to echo, 0 to 1.
 pub fn shot(gun: &Gun, distance: f32, own: bool, street: f32) -> Option<Shot> {
     let l = gun.loudness;
     let d = if own { 0.0 } else { distance };
-    let audible = l * 10.0;
+    let audible = l * 12.0;
     if d >= audible {
         return None;
     }
-    let edge = ((audible - d) / (audible * 0.3)).min(1.0);
-    let dry = edge / (1.0 + d / (l * 0.12));
-    let wet = edge / (1.0 + d / (l * 0.6));
-    let far = d > l * 4.0;
-    let cutoff = (20_000.0 * (-d / (l * 2.2)).exp()).clamp(600.0, 20_000.0);
-    let body = (1.0 - (d - l * 1.5) / (l * 2.5)).clamp(0.25, 1.0);
+    let edge = edge(d, audible);
+    let dry = edge / (1.0 + d / (l * 0.2));
+    let wet = edge / (1.0 + d / (l * 2.3));
+    // 0 near by, 1 far away, where the city's roll is most of what is left: a pistol from 50 to 140 metres.
+    let away = ((d - l * 1.5) / (l * 2.5)).clamp(0.0, 1.0);
+    // From afar it is the whole district that answers, not only the walls round the gun.
+    let street = street + (0.6 - street) * away;
+    let cutoff = (20_000.0 * (-d / (l * 2.2)).exp()).max(gun.dull);
     let mechanism = if own { 1.0 } else { 0.7 * (1.0 - d / 14.0).max(0.0) };
     Some(Shot {
-        delay: (d / SPEED_OF_SOUND).min(1.5),
+        delay: d / SPEED_OF_SOUND,
         gains: [
-            gun.gains[0] * dry * if far { 1.6 } else { 1.0 },
-            if far { 0.0 } else { gun.gains[1] * dry * body },
+            gun.gains[0] * dry * (1.0 + away),
+            gun.gains[1] * dry * (1.0 - 0.75 * away),
             gun.gains[2] * mechanism,
             // Open ground still gives a little back.
-            gun.gains[3] * wet * (0.35 + 0.65 * street),
+            gun.gains[3] * wet * (1.0 + 0.35 * away) * (0.35 + 0.65 * street),
         ],
-        cutoff: if far { gun.far_pop * 1.6 } else { cutoff },
-        thin: if far { gun.far_pop * 0.6 } else { 0.0 },
-        echo_cutoff: (cutoff * 0.55).clamp(450.0, 7000.0),
-        echo_pitch: if far { 0.92 } else { 1.0 },
+        cutoff,
+        echo_cutoff: (cutoff * 0.55).clamp(gun.dull * 0.9, 7000.0),
+        echo_pitch: 1.0 - 0.08 * away,
     })
 }
 
@@ -140,12 +143,18 @@ mod tests {
         let own = shot(&PISTOL, 3.0, true, 1.0).unwrap();
         assert_eq!((own.delay, own.gains), (0.0, PISTOL.gains));
         let near = shot(&PISTOL, 20.0, false, 1.0).unwrap();
-        let far = shot(&PISTOL, 200.0, false, 1.0).unwrap();
-        // The echo carries further than the crack, and a far shot is a late, thin pop.
+        let far = shot(&PISTOL, 250.0, false, 1.0).unwrap();
+        // The echo carries further than the crack, and a far shot is late and dull.
         assert!(near.gains[3] > near.gains[0] && near.gains[0] < own.gains[0]);
-        assert!(far.gains[1] == 0.0 && far.gains[2] == 0.0 && far.thin > 0.0 && (far.delay - 0.583).abs() < 0.01);
-        assert!(shot(&PISTOL, 351.0, false, 1.0).is_none());
+        assert!(far.gains[2] == 0.0 && far.cutoff == PISTOL.dull && far.echo_cutoff < 1300.0 && (far.delay - 0.729).abs() < 0.01);
+        assert!(shot(&PISTOL, 421.0, false, 1.0).is_none());
         assert!(shot(&PISTOL, 100.0, false, 0.0).unwrap().gains[3] < shot(&PISTOL, 100.0, false, 1.0).unwrap().gains[3]);
+        // No step on the way out, and never louder further away.
+        for gun in [&PISTOL, &SHOTGUN, &RIFLE, &HEAVY] {
+            let heard: Vec<f32> =
+                (0..850).map(|d| shot(gun, d as f32, false, 1.0).map_or(0.0, |s| s.gains[0] + s.gains[1] + s.gains[3])).collect();
+            assert!(heard.windows(2).all(|w| w[1] <= w[0] && w[1] > w[0] * 0.8 - 0.01), "{}", gun.crack);
+        }
         for i in 0..100 {
             assert_ne!(pick_take(3, Some(1), i as f32 / 100.0), 1);
         }

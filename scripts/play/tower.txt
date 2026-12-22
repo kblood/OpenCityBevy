@@ -1,0 +1,31 @@
+# Sawgrass Tower: past it, down on its roof, and the lobby. Played by scripts/smoke.mjs.
+title off
+guard
+hour 14
+weather clear
+place 490 10 0
+wait 2
+shot 01-front
+place 492 34 0
+wait 2
+shot 02-lobby
+air kestrel_heli 462 122 69 90 0
+turn 90 0.45
+wait 1
+shot 03-roof-day
+fast 5
+air kestrel_heli 496.13 112 68.95 180 0
+wait 0.5
+hold shift 5
+wait 1
+state
+shot 04-landed
+tap f
+wait 2
+state
+shot 05-on-the-roof
+hour 23
+air kestrel_heli 462 122 69 90 0
+turn 90 0.45
+wait 2
+shot 06-roof-night

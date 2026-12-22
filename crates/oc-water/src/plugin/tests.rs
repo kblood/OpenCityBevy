@@ -197,7 +197,7 @@ fn a_mission_has_a_yacht_made_that_people_reach_from_the_water_and_that_lies_at_
 
 #[test]
 fn a_police_crew_takes_its_seats_at_once_and_sails_where_it_is_sent() {
-    let (mut app, _) = app();
+    let (mut app, me) = app();
     let place = |x: f32, z: f32| Vec3::new(x, -1.6, z);
     let boat = app.world_mut().spawn_empty().id();
     let crew = [place(900.0, 0.0), place(905.0, 60.0)].map(|at| app.world_mut().spawn((person(Role::Officer, at), Owner("army"))).id());
@@ -210,6 +210,19 @@ fn a_police_crew_takes_its_seats_at_once_and_sails_where_it_is_sent() {
     app.world_mut().entity_mut(boat).insert(Sail { to: Vec2::new(760.0, 90.0), pace: 1.0, stop: 12.0 });
     run(&mut app, 3);
     assert_eq!(app.world().get::<Vehicle>(boat).unwrap().seats, [Some(crew[0]), None, Some(crew[1]), None]);
+    // Beside the police boat a key gives nobody a ride, nor when they are being arrested; the crew lifts whoever is cuffed aboard.
+    let swimmer = body(&app, boat).at + Vec3::new(2.6, -1.0, 0.0);
+    app.world_mut().get_mut::<Body>(me).unwrap().at = swimmer;
+    press(&mut app, Action::Interact);
+    app.world_mut().entity_mut(me).insert(Act::HandsUp);
+    press(&mut app, Action::EnterCar);
+    run(&mut app, 2);
+    assert!(app.world().get::<Seated>(me).is_none());
+    app.world_mut().entity_mut(me).insert(Act::Cuffed);
+    app.world_mut().get_mut::<Body>(me).unwrap().at = swimmer + Vec3::X * 4.0;
+    app.world_mut().write_message(GetIn { who: me, car: boat, seat: 1, force: false });
+    run(&mut app, 2);
+    assert_eq!(app.world().get::<Seated>(me).map(|s| s.seat), Some(1));
     // A seaplane floats on the straight way there.
     let plane = place(830.0, 45.0);
     app.world_mut().spawn((Body { at: plane, ..default() }, OffRoad::Aircraft));
