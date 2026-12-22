@@ -1,13 +1,7 @@
 //! Medics at work: to the patient, on their knees, and then either the patient gets up or the stretcher comes.
 
 use super::{Duty, Hand, Job, Out, PEOPLE, Rescue, Task, Unit, Work, spot, upon};
-use crate::{
-    Plan, ahead,
-    calls::Need,
-    care, flat, right,
-    wants::Stretcher,
-    yaw_of,
-};
+use crate::{Plan, ahead, calls::Need, care, flat, right, wants::Stretcher, yaw_of};
 use bevy::prelude::*;
 use oc_contract::{Body, Clock, Dead, Health, Release, Role, Town};
 

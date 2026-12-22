@@ -243,7 +243,15 @@ fn room(r: &Rescue, solids: &Solids, me: Entity, body: &Body, unit: &Unit) -> f3
 }
 
 /// Finds a place to stop on its path, at best `short` metres before the end.
-fn stop_at(r: &Rescue, solids: &Solids, me: Entity, body: &Body, unit: &Unit, short: f32, places: &[(Entity, Plan)]) -> Option<park::Place> {
+fn stop_at(
+    r: &Rescue,
+    solids: &Solids,
+    me: Entity,
+    body: &Body,
+    unit: &Unit,
+    short: f32,
+    places: &[(Entity, Plan)],
+) -> Option<park::Place> {
     let (path, half) = (&unit.go.path, unit.kind.half);
     let end = path.end()?;
     // Not what it can no longer brake for.
