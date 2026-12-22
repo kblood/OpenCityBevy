@@ -129,7 +129,7 @@ pub(super) fn broken_into(
     mut out: Out,
 ) {
     let mut wake = |commands: &mut Commands, car: Entity, at: Vec3, by: Option<Entity>| {
-        commands.entity(car).insert(Blare { from: clock.seconds, until: clock.seconds + ALARM, driven: false });
+        commands.entity(car).try_insert(Blare { from: clock.seconds, until: clock.seconds + ALARM, driven: false });
         alarm.write(Alarm { at, kind: AlarmKind::Horn, by, reach: 45.0 });
     };
     for e in got_in.read() {
@@ -142,7 +142,7 @@ pub(super) fn broken_into(
         if p.alarmed {
             wake(&mut commands, e.car, body.at, Some(e.who));
         }
-        commands.entity(e.car).remove::<Parked>().insert(Loose);
+        commands.entity(e.car).remove::<Parked>().try_insert(Loose);
     }
     for c in crashes.read().filter(|c| c.speed > 2.5) {
         for car in [Some(c.car), c.other].into_iter().flatten() {

@@ -23,7 +23,7 @@ pub(super) fn fit(mut commands: Commands, mut cars: Query<(Entity, &mut Vehicle,
             car.shape = 1.0;
         }
         let damage = Damage::used(facts::of(&car.model), car.shape);
-        commands.entity(id).insert((damage, Handling::default(), Track { shape: car.shape, ..default() }));
+        commands.entity(id).try_insert((damage, Handling::default(), Track { shape: car.shape, ..default() }));
     }
 }
 

@@ -40,6 +40,8 @@ const child = spawn(exe, [...(script ? ['--play', resolve(script), '--draw'] : [
   cwd: own ? dirname(exe) : root, env, windowsHide: true, stdio: ['ignore', script ? 'pipe' : 'inherit', 'inherit'],
 });
 let told = '';
+// What the engine complained about in the route and in every script. The game goes on after it; the smoke fails.
+const faults = [];
 child.stdout?.on('data', data => { told += data; process.stdout.write(data); });
 const stop = (game, seconds) => setTimeout(() => { console.error('smoke: over the hard time limit, stopping the game'); game.kill(); }, seconds * 1000);
 const timer = stop(child, limit + 40);
@@ -56,6 +58,7 @@ child.on('close', code => {
   }
   if (!existsSync(report)) { console.error(`smoke: the game ended with ${code} and no report`); process.exit(code || 1); }
   const r = JSON.parse(readFileSync(report, 'utf8'));
+  for (const { times, text } of r.engineFaults ?? []) faults.push(`route: ${times} times: ${text}`);
   const after = ticks();
   r.pcBusyPercent = Math.round(100 * (1 - (after[0] - before[0]) / (after[1] - before[1])));
   writeFileSync(report, `${JSON.stringify(r, null, 1)}\n`);
@@ -69,7 +72,10 @@ async function further(result) {
   if (own || script) process.exit(result);
   const looked = await Promise.all(['water.play', 'water-seats.play', 'play/tower.txt', 'play/bay.txt', 'play/block.txt', 'play/plane.txt'].map(file => play(file, 420)));
   for (const file of ['water-speed.play', 'play/army-speed.txt', '../tests/play/flight-speed.txt']) looked.push(await play(file, 240));
-  process.exit(result || looked.find(code => code !== 0) || 0);
+  for (const fault of faults) console.error(`FAIL engine fault in ${fault}`);
+  if (faults.length) writeFileSync(report, `${JSON.stringify({ ...JSON.parse(readFileSync(report, 'utf8')), pass: false, faultsOfAll: faults }, null, 1)}\n`);
+  console.log(`smoke: ${faults.length} engine faults in the route and the scripts`);
+  process.exit(result || (faults.length ? 1 : 0) || looked.find(code => code !== 0) || 0);
 }
 
 function play(file, limit) {
@@ -85,7 +91,8 @@ function play(file, limit) {
     game.on('error', e => { console.error(`smoke: ${e.message}`); process.exit(2); });
     game.on('exit', code => {
       clearTimeout(timer);
-      for (const line of readFileSync(log, 'utf8').split('\n')) if (/^ERROR|FAILED|FRAMES|SLOW|^play:|panicked/.test(line)) console.log(`smoke: ${name} ${line.trim()}`);
+      for (const line of readFileSync(log, 'utf8').split('\n')) if (/^ERROR|^ENGINE FAULT|FAILED|FRAMES|SLOW|^play:|panicked/.test(line)) console.log(`smoke: ${name} ${line.trim()}`);
+      for (const [, fault] of readFileSync(log, 'utf8').matchAll(/^ENGINE FAULT (.*)$/gm)) faults.push(`${name}: ${fault.trim()}`);
       console.log(`smoke: ${name} ${code === 0 ? 'PASS' : 'FAIL'}, exit ${code}`);
       done(code ?? 1);
     });

@@ -233,7 +233,9 @@ fn stock(commands: &mut Commands, out: &mut Out, p: &mut Army, now: f64) {
             yaw: bay.yaw,
             motion: Motion::Still,
         });
-        commands.entity(car).insert((Parked { bay: i, model: facts.id }, ArmyVehicle { kind, yaw: 0.0, pitch: 0.0, armour: facts.armour }));
+        commands
+            .entity(car)
+            .try_insert((Parked { bay: i, model: facts.id }, ArmyVehicle { kind, yaw: 0.0, pitch: 0.0, armour: facts.armour }));
     }
     for (i, round) in p.depot.guards.clone().iter().enumerate() {
         if now - p.fell[i] >= RESTOCK {

@@ -2,6 +2,7 @@
 //! pictures and a report. The exit code says whether everything on the way worked.
 
 use crate::{
+    faults,
     game::{Game, HOURS, Loader},
     stage::{Output, Stage},
 };
@@ -926,6 +927,10 @@ fn finish(
     smoke.check("pictures", bad.is_empty() && !shots.is_empty(), format!("{} taken, bad: {bad:?}", shots.len()));
     let errors = errors();
     smoke.check("errors", errors.is_empty(), format!("{} logged", errors.len()));
+    let faults = faults::all();
+    let times: u64 = faults.iter().map(|f| f.times).sum();
+    let texts: Vec<&str> = faults.iter().map(|f| f.text.as_str()).collect();
+    smoke.check("engine faults", faults.is_empty(), format!("{times} in all, {} different {texts:?}", faults.len()));
     let all: Vec<f32> = smoke.times.iter().map(|t| t.1).collect();
     let mut places: Vec<&str> = smoke.times.iter().map(|t| t.0).collect();
     places.dedup();
@@ -954,6 +959,7 @@ fn finish(
         "cars": game.map(|g| g.vehicles.len()),
         "checks": smoke.checks,
         "errors": errors,
+        "engineFaults": faults::report(),
         "shots": shots,
     });
     let path = smoke.dir.join("smoke.json");
