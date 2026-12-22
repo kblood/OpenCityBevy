@@ -13,7 +13,8 @@ use crate::{
 use glam::{Vec2, Vec3};
 
 /// Puts a bird where a sum says it is, and lets it look as if it had flown there.
-fn carry(b: &mut Bird, to: Vec3, dt: f32) {
+fn carry(b: &mut Bird, to: Vec3, now: &Now) {
+    let (to, dt) = (now.clear_of(to), now.dt);
     if b.air {
         // Back from a fall: it catches up.
         let way = to - b.at;
@@ -54,7 +55,7 @@ impl Kettle {
     }
     pub fn step(&self, birds: &mut [Bird], now: &Now) {
         for (i, b) in birds.iter_mut().enumerate().filter(|(_, b)| b.stun <= 0.0) {
-            carry(b, self.place(i, now.time), now.dt);
+            carry(b, self.place(i, now.time), now);
             // One lazy beat in a long while.
             if (now.time * 0.21 + i as f32 * 0.7).sin() < 0.96 {
                 b.pose = Pose::Glide;
@@ -310,12 +311,19 @@ pub struct Cloud {
     places: Vec<Vec3>,
     /// How far it has burst apart, and how much longer that lasts.
     burst: f32,
-    /// How far it has gone away, once it is over.
+    /// How long it has been there: they come one after the other.
+    age: f32,
+    /// How long it has been on its way to bed; nothing before that.
     gone: f32,
 }
+/// So long after the one before it the next one joins the cloud.
+const ONE_BY_ONE: f32 = 0.45;
+
 impl Cloud {
-    pub fn new(middle: Vec3, luck: &mut Luck) -> Cloud {
-        Cloud { middle, places: (0..IN_THE_CLOUD).map(|_| luck.ball()).collect(), burst: 0.0, gone: 0.0 }
+    /// `whole`: all are there already.
+    pub fn new(middle: Vec3, whole: bool, luck: &mut Luck) -> Cloud {
+        let age = if whole { ONE_BY_ONE * IN_THE_CLOUD as f32 } else { 0.0 };
+        Cloud { middle, places: (0..IN_THE_CLOUD).map(|_| luck.ball()).collect(), burst: 0.0, age, gone: 0.0 }
     }
     /// Where the leaders were at a time: round and round, never the same way twice, and never so slowly that the whole cloud
     /// would have to swing about on the spot.
@@ -336,28 +344,35 @@ impl Cloud {
         at + way * own.x * wide.x + up * own.y * wide.y + side * own.z * wide.z
     }
     pub fn arrive(&self, time: f32, luck: &mut Luck) -> Vec<Bird> {
-        self.places.iter().map(|p| Bird { pose: Pose::Fly, ..Bird::new(Kind::Starling, self.place(*p, time), 0.0, luck) }).collect()
+        let one = |(i, p): (usize, &Vec3)| {
+            let hidden = self.age < ONE_BY_ONE * i as f32;
+            Bird { pose: Pose::Fly, hidden, ..Bird::new(Kind::Starling, self.place(*p, time), 0.0, luck) }
+        };
+        self.places.iter().enumerate().map(one).collect()
     }
     pub fn step(&mut self, birds: &mut [Bird], now: &Now, throat: &mut Throat, luck: &mut Luck, told: &mut Told) {
         if now.fright.is_some() {
             self.burst = 1.0;
         }
         self.burst = (self.burst - 0.22 * now.dt).max(0.0);
-        if !now.s.dusk() || now.s.wet() {
-            // Off to bed, all together.
+        self.age += now.dt;
+        if self.gone > 0.0 || !now.s.dusk() || now.s.wet() {
+            // Off to bed, all together, and nobody turns back.
             self.gone += now.dt;
             self.middle += Vec3::new(-9.0, 0.6, -7.0) * now.dt;
         }
-        for (b, own) in birds.iter_mut().zip(&self.places).filter(|(b, _)| b.stun <= 0.0) {
+        for (i, (b, own)) in birds.iter_mut().zip(&self.places).enumerate().filter(|(_, (b, _))| b.stun <= 0.0) {
+            b.hidden = self.age < ONE_BY_ONE * i as f32;
             let to = self.place(*own, now.time);
-            carry(b, to, now.dt);
+            carry(b, to, now);
         }
-        if let Some(b) = birds.iter().min_by(|a, b| a.at.distance(now.s.eye).total_cmp(&b.at.distance(now.s.eye))) {
+        if let Some(b) = birds.iter().filter(|b| !b.hidden).min_by(|a, b| a.at.distance(now.s.eye).total_cmp(&b.at.distance(now.s.eye))) {
             throat.call(b, now.s, luck, told);
         }
     }
     pub fn over(&self) -> bool {
-        self.gone > 25.0
+        // By then nobody sees them any more, wherever they went over.
+        self.gone > 70.0
     }
 }
 
@@ -370,8 +385,8 @@ pub struct Vee {
     way: Vec2,
     gone: f32,
 }
-/// How far out it comes into sight and goes out of it.
-const HORIZON: f32 = 470.0;
+/// So far out it comes and goes, a little farther than anybody sees it.
+const HORIZON: f32 = 560.0;
 /// Over the highest roof.
 const ALOFT: f32 = 128.0;
 
@@ -398,7 +413,7 @@ impl Vee {
     pub fn step(&mut self, birds: &mut [Bird], now: &Now, throat: &mut Throat, luck: &mut Luck, told: &mut Told) {
         self.gone += Kind::Goose.facts().speed * now.dt;
         for (i, b) in birds.iter_mut().enumerate().filter(|(_, b)| b.stun <= 0.0) {
-            carry(b, self.place(i, now.time), now.dt);
+            carry(b, self.place(i, now.time), now);
         }
         // Heard from the ground: one hears a V before one sees it.
         if throat.0 <= 0.0 && luck.unit() < 0.02 {

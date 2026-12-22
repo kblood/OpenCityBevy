@@ -22,6 +22,20 @@ pub struct Now<'a> {
     pub fright: Option<Vec3>,
     /// A hawk that crows have seen.
     pub hawk: Option<Vec3>,
+    /// They have been frightened again and again, and would rather sit high up.
+    pub nervous: bool,
+    /// What flies near here and is no bird: its middle, and how much room it needs.
+    pub flyers: &'a [(Vec3, f32)],
+}
+impl Now<'_> {
+    /// A place in the air that keeps clear of what flies there: the nearer to it, the farther it is moved outward.
+    pub fn clear_of(&self, to: Vec3) -> Vec3 {
+        self.flyers.iter().fold(to, |to, (at, room)| {
+            let way = to - *at;
+            let far = way.length();
+            if far < room * 1.6 { *at + way.normalize_or(Vec3::Y) * (room + 0.375 * far) } else { to }
+        })
+    }
 }
 
 /// Calls are few, so that a street with four flocks is no aviary.
@@ -104,6 +118,17 @@ impl Flock {
         }
     }
 
+    /// Those that were on the ground take the free places over it.
+    fn up_there(&self, birds: &mut [Bird], high: usize) {
+        let mut taken = birds.iter().fold(0u32, |all, b| all | 1 << b.spot);
+        for b in birds.iter_mut().filter(|b| b.spot >= high) {
+            if let Some(free) = (0..high).find(|i| taken & 1 << i == 0) {
+                taken |= 1 << free;
+                b.spot = free;
+            }
+        }
+    }
+
     pub fn step(&mut self, birds: &mut [Bird], now: &Now, throat: &mut Throat, luck: &mut Luck, told: &mut Told) {
         let Some(kind) = birds.first().map(|b| b.kind) else { return };
         let site = &now.places.sites[self.site];
@@ -112,6 +137,9 @@ impl Flock {
             && self.air <= 0.0
         {
             self.go_up(birds, luck);
+            if now.nervous {
+                self.up_there(birds, site.high);
+            }
             if birds.len() > 2 || !kind.is_small() {
                 told.sound("flutter", site.at, 0.5 + 0.04 * birds.len() as f32, if kind.is_small() { 1.1 } else { 0.75 });
             }
@@ -159,7 +187,7 @@ impl Flock {
                     // All turn at the same time, each in its own place.
                     _ => centre + lift(ahead(turns) * wide, (now.time * 0.7).sin()) + own * (1.0 + 0.3 * (now.time * 0.9).sin()),
                 };
-                b.fly(s, goal, speed * if self.mob > 0.0 { 1.3 } else { 1.1 }, dt);
+                b.fly(s, now.clear_of(goal), speed * if self.mob > 0.0 { 1.3 } else { 1.1 }, dt);
                 b.air = true;
                 // Loud ones are loud in the air.
                 if matches!(kind, Kind::Parrot | Kind::Crow) && !s.wet() {
@@ -167,6 +195,7 @@ impl Flock {
                 }
             } else if b.air {
                 let perch = site.perches[b.spot];
+                b.wait -= dt;
                 if b.fly(s, perch.at, speed, dt) {
                     b.yaw = perch.yaw.unwrap_or(b.yaw);
                     b.ground = Some(perch.at.y);
@@ -234,7 +263,7 @@ impl Flock {
             }
         } else if below {
             // Dusk and danger bring them up; crumbs keep them down.
-            if chance < 0.12 || s.dusk() {
+            if chance < 0.12 || s.dusk() || now.nervous && site.high > 1 {
                 if let Some(at) = goes(b, 0, site.high, luck) {
                     b.takes_off(s, at);
                 }
@@ -254,7 +283,7 @@ impl Flock {
                 b.pose = Pose::Call;
                 b.wait = luck.between(0.7, 1.5);
                 throat.call(b, s, luck, told);
-            } else if chance > 0.9 && b.kind.feeds_below() && !s.dusk() {
+            } else if chance > 0.9 && b.kind.feeds_below() && !s.dusk() && !now.nervous {
                 if let Some(at) = goes(b, site.high, site.perches.len(), luck) {
                     b.takes_off(s, at);
                 }

@@ -14,7 +14,7 @@ pub struct Mover {
     pub half: Vec3,
     /// Goes on foot, and bent down.
     pub low: bool,
-    /// An aircraft.
+    /// An aircraft in the air. One that stands somewhere is a vehicle like any other.
     pub flies: bool,
 }
 impl Mover {
@@ -25,7 +25,7 @@ impl Mover {
     pub fn scares_at(&self, shy: f32) -> f32 {
         let speed = self.velocity.length();
         if self.flies {
-            return if speed > 3.0 || self.at.y > 4.0 { 42.0 } else { shy * 1.5 };
+            return 42.0;
         }
         match (self.is_vehicle(), speed) {
             // What only stands there is part of the street.
@@ -39,7 +39,8 @@ impl Mover {
     }
     /// How far a bird is from its outside.
     pub fn gap(&self, p: Vec3) -> f32 {
-        let d = p - self.at;
+        // A vehicle's place is at the height of its wheels.
+        let d = p - self.at - Vec3::Y * self.half.y;
         if !self.is_vehicle() {
             // A person is a line from the feet to the head.
             return Vec3::new(d.x, d.y - d.y.clamp(0.0, 1.7), d.z).length() - 0.3;
@@ -118,10 +119,20 @@ impl Senses<'_> {
     }
     /// Whether something small can come or go there without being seen to: beside or behind the camera, or far off.
     pub fn hidden(&self, at: Vec3, beyond: f32) -> bool {
-        let d = at - self.eye;
-        let far = d.length();
-        far > beyond || far > 14.0 && d.dot(self.forward) < 0.4 * far
+        hidden(self.eye, self.forward, at, beyond)
     }
+}
+pub fn hidden(eye: Vec3, forward: Vec3, at: Vec3, beyond: f32) -> bool {
+    let d = at - eye;
+    let far = d.length();
+    far > beyond || far > 14.0 && d.dot(forward) < 0.4 * far
+}
+
+/// Whether the camera, or the clock, is suddenly somewhere else since the last look: farther than anything drives or flies in
+/// that time. What is there has then been there all the time.
+pub fn jumped(before: Option<(Vec3, f32)>, eye: Vec3, hour: f32) -> bool {
+    let hours = |then: f32| ((hour - then + 12.0).rem_euclid(24.0) - 12.0).abs();
+    before.is_none_or(|(at, then)| at.distance(eye) > 25.0 || hours(then) > 0.3)
 }
 
 #[derive(Clone, Debug, PartialEq)]

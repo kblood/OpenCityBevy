@@ -179,7 +179,15 @@ fn on_road(t: &Tile, p: Vec2, room: f32) -> bool {
     t.roads.iter().any(|r| p.x > r.x0 - room && p.x < r.x1 + room && p.y > r.z0 - room && p.y < r.z1 + room)
 }
 
-/// Free places on the ground round something, off the street.
+/// Whether something is over a place on the ground, at the height of a shelter's roof. Such roofs are no solids.
+fn roofed(t: &Tile, p: Vec2, y: f32, room: f32) -> bool {
+    t.boxes.iter().filter(|b| b.size[0].min(b.size[2]) > 0.5 && (y + 1.5..y + 4.0).contains(&b.centre[1])).any(|b| {
+        let (d, way) = (p - Vec2::new(b.centre[0], b.centre[2]), ahead(b.yaw));
+        d.dot(left(way)).abs() < b.size[0] / 2.0 + room && d.dot(way).abs() < b.size[2] / 2.0 + room
+    })
+}
+
+/// Free places on the ground round something, off the street and under the open sky.
 fn floor(t: &Tile, solids: &World, at: Vec2, near: f32, far: f32) -> Vec<Perch> {
     let around = (0..14).map(|i| {
         let out = near + (far - near) * ((i * 5 % 14) as f32 / 13.0);
@@ -187,7 +195,7 @@ fn floor(t: &Tile, solids: &World, at: Vec2, near: f32, far: f32) -> Vec<Perch> 
     });
     let good = around.filter(|p| !on_road(t, *p, 0.6)).filter_map(|p| {
         let y = solids.ground(p, 0.4, 0.0);
-        let ok = y > -0.02 && solids.walks(p, 0.3) && free(solids, p, y, 0.25);
+        let ok = y > -0.02 && solids.walks(p, 0.3) && free(solids, p, y, 0.25) && solids.ceiling(p, y + 0.5).is_infinite();
         ok.then_some(Perch { at: lift(p, y), yaw: None })
     });
     good.take(6).collect()
@@ -288,7 +296,9 @@ impl Places {
                         let beside = [1.45, -1.45, 1.9, -1.9].map(|x| flat(foot) + left(ahead(p.yaw)) * x);
                         let good = beside.into_iter().find(|q| {
                             let y = solids.ground(*q, 0.4, 0.0);
-                            y > -0.02 && !on_road(t, *q, 1.0) && free(solids, *q, y, TUB.1 / 2.0 + 0.08) && solids.walks(*q, 0.5)
+                            // Nobody puts flowers into a bus shelter.
+                            let open = !on_road(t, *q, 1.0) && !roofed(t, *q, y, TUB.1 / 2.0);
+                            y > -0.02 && open && free(solids, *q, y, TUB.1 / 2.0 + 0.08) && solids.walks(*q, 0.5)
                         });
                         good.map(|q| lift(q, solids.ground(q, 0.4, 0.0)))
                     }),

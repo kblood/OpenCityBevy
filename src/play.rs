@@ -6,7 +6,7 @@
 //! - `fast s [key+key]`: runs without the frame limit for so long, keys held, and tells the frame times, and of slow ones
 //!   where the time went, in ms
 //! - `grip key|aim|fire[+..]`: keeps these down through the steps that follow, until `grip off`; `swing right up`: one move of the
-//!   mouse, in radians, as for the weapon wheel
+//!   mouse, in radians, as for the weapon wheel; `wheel n`: so many notches of the mouse wheel, up or (`-n`) down
 //! - `police s`: tells where the patrol cars are
 //! - `walk x z`, `run x z`, `drive x z [speed] [through]`, `steal parked|driven|model [n]`, `out`, `dive`
 //! - `meet [s]`: up to the nearest person in the street, until E would speak to them; `hitch [s]`: asks drivers who stand for a
@@ -64,7 +64,8 @@ use bevy::{
     input::{
         ButtonState,
         keyboard::KeyboardInput,
-        mouse::{MouseButtonInput, MouseMotion},
+        mouse::{MouseButtonInput, MouseMotion, MouseScrollUnit, MouseWheel},
+        touch::TouchPhase,
     },
     prelude::*,
     render::{
@@ -838,6 +839,7 @@ struct Send<'w> {
     keys: MessageWriter<'w, KeyboardInput>,
     buttons: MessageWriter<'w, MouseButtonInput>,
     mouse: MessageWriter<'w, MouseMotion>,
+    wheel: MessageWriter<'w, MouseWheel>,
     exit: MessageWriter<'w, AppExit>,
     sky: MessageWriter<'w, SkyOrder>,
     give: MessageWriter<'w, GiveWeapon>,
@@ -1047,6 +1049,15 @@ fn act(
         "grip" => {
             play.grip = word(1).split('+').filter(|k| *k != "off").map(String::from).collect();
             done = Some(true);
+        }
+        "wheel" => {
+            // So many notches of the mouse wheel, up or (less than nothing) down: with the phone's camera in hand it zooms.
+            let notches = number(1, 1.0);
+            if first || (t / 0.2).floor() > ((t - dt) / 0.2).floor() {
+                let (unit, phase) = (MouseScrollUnit::Line, TouchPhase::Moved);
+                send.wheel.write(MouseWheel { unit, x: 0.0, y: notches.signum(), window: Entity::PLACEHOLDER, phase });
+            }
+            done = (t + dt >= 0.2 * notches.abs()).then_some(true);
         }
         "swing" => {
             hands.turn = Vec2::new(-number(1, 0.0), -number(2, 0.0));

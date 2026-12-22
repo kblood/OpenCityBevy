@@ -146,11 +146,12 @@ fn perches_lie_on_what_the_city_has() {
         roads: vec![],
         slabs: vec![],
         flats: vec![],
-        boxes: vec![edge, wire],
+        boxes: vec![edge, wire, row([90.0, 2.6, -40.0], [5.0, 0.12, 2.0], 0)],
         trees: vec![Tree { x: -30.0, z: 10.0, scale: 1.0, yaw: 0.3, species: 0, crown: 0 }],
         facades: vec![],
         sites: 0,
-        props: vec![prop("bin", 30.0), prop("bench", -60.0)],
+        // The second bench stands in a bus shelter.
+        props: vec![prop("bin", 30.0), prop("bench", -60.0), prop("bench", 90.0)],
         lamps: vec![Lamp { x: 10.0, z: 0.0, bulb: [11.0, 5.3, 0.0] }],
         signal_poles: vec![],
     };
@@ -218,6 +219,46 @@ fn shots_cars_and_helicopters_scare_but_what_stands_or_passes_below_does_not() {
 }
 
 #[test]
+fn birds_get_used_to_those_who_only_pass_by() {
+    let site = home(Class::Edge, Vec3::new(30.0, 0.5, 0.0), Kind::Starling);
+    let mut scene = Scene::new(only(site), Vec3::new(0.0, 2.0, -5.0));
+    let mut aviary = scene.first();
+    // Somebody walks past all the time, an arm's length from the flock.
+    scene.movers = vec![walker(Vec3::new(31.0, 0.0, -1.5), Vec3::X * 1.4)];
+    scene.run(&mut aviary, 1.0);
+    assert_eq!(sitting(&aviary), 0);
+    scene.run(&mut aviary, 120.0);
+    let (mut flights, mut sat) = (0, 0);
+    for _ in 0..60 {
+        let news = scene.run(&mut aviary, 1.0);
+        flights += news.iter().filter(|n| matches!(n, News::Sound { name: "flutter", .. })).count();
+        sat += usize::from(sitting(&aviary) > 0);
+    }
+    assert!(flights <= 2 && sat >= 30, "{flights} flights, and somebody sits for {sat} s of 60");
+    // A shot is a shot.
+    aviary.hear(Vec3::new(40.0, 0.0, 0.0), Din::Shot);
+    scene.run(&mut aviary, 1.0);
+    assert_eq!(sitting(&aviary), 0);
+}
+
+#[test]
+fn nobody_appears_before_the_eyes_of_whoever_flies_past() {
+    let site = home(Class::Edge, Vec3::new(0.0, 6.0, 260.0), Kind::Sparrow);
+    let mut scene = Scene::new(only(site), Vec3::Y * 9.0);
+    let mut aviary = scene.first();
+    // 90 metres a second, straight at them.
+    while scene.eye.z < 235.0 {
+        scene.eye.z += 3.0;
+        scene.run(&mut aviary, STEP * 1.1);
+        if aviary.all().count() > 0 {
+            let far = 260.0 - scene.eye.z;
+            assert!(far > 66.0, "they come at {far} m");
+            return;
+        }
+    }
+}
+
+#[test]
 fn few_are_near_and_nobody_is_far_away() {
     let sites = (0..200).map(|i| home(Class::Edge, Vec3::new(20.0 + (i % 20) as f32 * 4.0, 6.0, (i / 20) as f32 * 9.0), Kind::Sparrow));
     let mut scene = Scene::new(Places { sites: sites.collect(), ..Places::default() }, Vec3::new(0.0, 2.0, 40.0));
@@ -251,7 +292,8 @@ fn a_bird_that_is_shot_falls_and_gets_up_again_and_nobody_gains() {
     let target = aviary.all().next().unwrap().middle();
     let mut told = Told::default();
     assert_eq!(aviary.shot(target - Vec3::Z * 20.0 + Vec3::Y * 4.0, target + Vec3::Z * 20.0 + Vec3::Y * 4.0, &mut told), None);
-    assert_eq!(aviary.shot(target - Vec3::Z * 20.0, target + Vec3::Z * 20.0, &mut told), Some(Kind::Hawk));
+    // The shot flies on, but it is the bird's own place that counts.
+    assert_eq!(aviary.shot(target - Vec3::Z * 20.0, target + Vec3::Z * 20.0, &mut told), Some((Kind::Hawk, target)));
     assert!(matches!(told.0[..], [News::Struck(_)]));
     let mut news = scene.run(&mut aviary, 4.0);
     let down = *aviary.all().next().unwrap();
@@ -350,14 +392,50 @@ fn the_great_flock_turns_as_one_at_sunset_only() {
 }
 
 #[test]
+fn the_great_flock_gathers_and_leaves_bird_by_bird() {
+    let mut scene = Scene::new(Places::default(), Vec3::new(-190.0, 2.0, 450.0));
+    // Where those are that one can see.
+    let seen = |a: &Aviary| a.all().filter(|b| b.kind == Kind::Starling && !b.hidden).map(|b| b.at).collect::<Vec<_>>();
+    scene.hour = 17.9;
+    let mut aviary = scene.first();
+    // The sun goes down as it always does, and nobody looks away.
+    scene.hour = 18.05;
+    scene.run(&mut aviary, 3.0);
+    let few = seen(&aviary).len();
+    assert!((1..12).contains(&few), "{few} are there at once");
+    scene.run(&mut aviary, 30.0);
+    let all = seen(&aviary);
+    assert_eq!(all.len(), 64);
+
+    // A helicopter goes through it, and they open before it.
+    let at = all.iter().sum::<Vec3>() / all.len() as f32;
+    scene.movers = vec![Mover { at, velocity: Vec3::X * 20.0, half: Vec3::new(1.2, 1.4, 3.0), flies: true, ..Mover::default() }];
+    for _ in 0..20 {
+        scene.run(&mut aviary, 0.25);
+        let near = seen(&aviary).iter().map(|b| b.distance(at + Vec3::Y * 1.4)).fold(f32::MAX, f32::min);
+        assert!(near > 9.9, "one is {near} m from the helicopter");
+    }
+    scene.movers.clear();
+
+    // Rain sends them to bed: they fly away, and do not turn round when it stops.
+    scene.rain = 0.8;
+    scene.run(&mut aviary, 2.0);
+    scene.rain = 0.0;
+    let before = seen(&aviary);
+    scene.run(&mut aviary, 20.0);
+    let after = seen(&aviary);
+    assert!(after.len() == 64 && after[0].x < before[0].x - 60.0, "from {} to {}", before[0], after[0]);
+}
+
+#[test]
 fn a_v_of_geese_goes_over_high_up_and_away() {
     let mut scene = Scene::new(Places::default(), Vec3::new(300.0, 2.0, 0.0));
     scene.hour = 17.0;
     let mut aviary = scene.first();
     let geese = |a: &Aviary| a.all().filter(|b| b.kind == Kind::Goose).copied().collect::<Vec<_>>();
     let far = |all: &[Bird]| all.iter().map(|b| flat(b.at).distance(flat(scene.eye))).fold(f32::MAX, f32::min);
-    assert!(geese(&aviary).len() >= 9 && far(&geese(&aviary)) > 400.0);
-    scene.run(&mut aviary, 27.5);
+    assert!(geese(&aviary).len() >= 9 && far(&geese(&aviary)) > 520.0, "they are seen to appear");
+    scene.run(&mut aviary, 33.0);
     let over = geese(&aviary);
     assert!(far(&over) < 90.0 && over.iter().all(|b| b.at.y > 120.0));
     let yaw = over[0].yaw;
@@ -425,7 +503,9 @@ fn a_page_is_filled_by_a_long_look_or_a_picture_and_paid_once() {
     let wall = wild(vec![Obb::new(Vec3::new(0.0, 2.0, 10.0), Vec3::new(4.0, 4.0, 0.3), 0.0, 0.0, Solid::Solid)]);
     assert!(look(&mut book, &wall, 20).is_empty());
     assert!(look(&mut book, &lake(), 4).is_empty());
-    assert_eq!(look(&mut book, &lake(), 20), [duck]);
+    // Out of sight for a moment, and it is still the same duck.
+    assert!(look(&mut book, &wall, 1).is_empty());
+    assert_eq!(look(&mut book, &lake(), 4), [duck]);
     // The owl is too far to the side for this picture, and too far away for the eye alone.
     assert_eq!(book.picture(&gaze, 1.0, &lake(), there.into_iter()), [duck]);
     let zoomed = Gaze { eye: gaze.eye, forward: Vec3::new(1.0, 0.0, 0.0) };
@@ -511,6 +591,52 @@ fn the_lost_parrot_is_led_home_and_what_it_said_is_true() {
     assert_eq!(story.wanted(&scene.places), None);
     let again = Birding::load(Some(&story.save()));
     assert_eq!((again.save(), again.has_book, again.oats), (story.save(), true, HANDFULS));
+}
+
+#[test]
+fn the_parrot_is_seen_to_fly_away_and_rides_on_the_shoulder() {
+    let (mut scene, mut story) = (errand(), Birding::default());
+    let mut aviary = scene.first();
+    // As far apart as the lamps of the city are.
+    scene.places.lost[1].at.x = scene.places.lost[0].at.x + 190.0;
+    let lamp = scene.places.lost[0].at.with_y(0.0);
+    go(&mut scene, &mut story, lamp, 1.0);
+    assert_eq!(does(&scene, &mut story, &mut aviary).0, Some(Offer::Arm));
+    go(&mut scene, &mut story, lamp, 4.0);
+    assert!(story.pet.is_some_and(|p| p.air && p.at.x > lamp.x + 10.0), "it is gone before one's eyes");
+    go(&mut scene, &mut story, lamp, 30.0);
+    assert!(story.pet.is_none(), "it is never too far away");
+    let second = scene.places.lost[1].at;
+    go(&mut scene, &mut story, second.with_y(0.0), 0.1);
+    assert_eq!(does(&scene, &mut story, &mut aviary).0, Some(Offer::Arm));
+    let third = scene.places.lost[2].at.with_y(0.0);
+    go(&mut scene, &mut story, third, 60.0);
+    assert_eq!(does(&scene, &mut story, &mut aviary).0, Some(Offer::Arm));
+    go(&mut scene, &mut story, third, 5.0);
+    // The player has gone on since the last step: it goes with them, into a car it does not, and it is not drawn on the dead.
+    let on = third + Vec3::X * 0.3;
+    let pet = story.drawn(0.5, Some((on, 0.0, true))).expect("it is not to be seen");
+    assert!((pet.at - on - Vec3::new(0.19, 1.47, -0.03)).length() < 1e-3, "it is at {}", pet.at - on);
+    assert!(story.drawn(0.5, Some((on, 0.0, false))).is_none() && story.drawn(0.5, None).is_none());
+}
+
+#[test]
+fn the_flowers_are_reached_beside_marten() {
+    let mut scene = errand();
+    let mut aviary = scene.first();
+    let post = scene.places.watcher.unwrap().at;
+    scene.places.tubs[0] = post + Vec3::X * 2.1;
+    let kept = serde_json::json!({ "has_book": true, "knows": true, "asked": true, "oats": 6 });
+    let mut story = Birding::load(Some(&kept));
+    go(&mut scene, &mut story, post + Vec3::X * 0.5, 0.1);
+    assert_eq!(does(&scene, &mut story, &mut aviary).0, Some(Offer::Talk));
+    go(&mut scene, &mut story, post + Vec3::X * 1.4, 0.1);
+    let (offer, news) = does(&scene, &mut story, &mut aviary);
+    assert_eq!((offer, paid(&news)), (Some(Offer::Flowers), 120));
+    // Once, and after a save as well.
+    let mut again = Birding::load(Some(&story.save()));
+    go(&mut scene, &mut again, post + Vec3::X * 1.4, 0.1);
+    assert_eq!(does(&scene, &mut again, &mut aviary).0, Some(Offer::Talk));
 }
 
 #[test]

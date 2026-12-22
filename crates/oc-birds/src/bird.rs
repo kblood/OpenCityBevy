@@ -42,6 +42,9 @@ impl Pose {
     }
 }
 
+/// A bird that has looked for its way down for so long finds one, wall or not.
+const PATIENCE: f32 = 20.0;
+
 /// What was, so that the picture runs smoothly between two steps.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Was {
@@ -153,11 +156,12 @@ impl Bird {
     /// Looks for the way to a place: over all roofs between here and there.
     pub fn takes_off(&mut self, s: &Senses, to: Vec3) {
         let (from, far) = (flat(self.at), flat(to));
-        let steps = (from.distance(far) / 7.0).ceil().clamp(1.0, 14.0) as usize;
+        let steps = (from.distance(far) / 7.0).ceil().clamp(1.0, 28.0) as usize;
         let roofs = (0..=steps).map(|i| s.solids.ground(from.lerp(far, i as f32 / steps as f32), 300.0, 0.4));
         self.via = roofs.fold(self.at.y.min(to.y), f32::max) + 1.6;
         (self.air, self.goal, self.afloat, self.hidden) = (true, None, false, false);
         self.ground = None;
+        self.wait = self.wait.max(0.0);
     }
 
     /// Flies there: first up, then across, then down. Says when it has arrived, and stands there then.
@@ -173,7 +177,7 @@ impl Bird {
         self.velocity += (want - self.velocity).clamp_length_max((12.0 + speed * 2.5) * dt);
         let mut to = self.at + self.velocity * dt;
         // Not through walls, as far as anybody sees it. Where it sits down the wall is the place it wants.
-        if over > 0.8 && s.far(self.at) < 80.0 {
+        if over > 0.8 && self.wait > -PATIENCE && s.far(self.at) < 80.0 {
             let clear = s.solids.slide(flat(to), 0.12, to.y + 0.05, to.y + 0.25).0;
             to = lift(clear, to.y);
         }

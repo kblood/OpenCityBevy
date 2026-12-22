@@ -147,18 +147,22 @@ impl Book {
         let looked = new.filter_map(|(page, at)| {
             let (far, off) = gaze.at(at)?;
             // Near ones need not be in the very middle.
-            (far < known(page) && off < 0.09 + 0.9 / far).then_some((page, at, off))
+            // Whoever looks at one bird goes on with it, though another one flits past.
+            let rank = if page == self.gaze.0 && self.gaze.1 > 0.0 { off * 0.5 } else { off };
+            (far < known(page) && off < 0.09 + 0.9 / far).then_some((page, at, rank))
         });
+        // A bird that hops behind a branch for a moment is still the same bird.
+        let faded = (self.gaze.1 - 0.5 * dt).max(0.0);
         let Some((page, at, _)) = looked.min_by(|a, b| a.2.total_cmp(&b.2)) else {
-            self.gaze.1 = 0.0;
+            self.gaze.1 = faded;
             return None;
         };
+        if !gaze.clear(solids, at) {
+            self.gaze.1 = faded;
+            return None;
+        }
         if self.gaze.0 != page {
             self.gaze = (page, 0.0);
-        }
-        if !gaze.clear(solids, at) {
-            self.gaze.1 = 0.0;
-            return None;
         }
         self.gaze.1 += dt;
         (self.gaze.1 >= LOOK && self.seen.add(page)).then_some(page)

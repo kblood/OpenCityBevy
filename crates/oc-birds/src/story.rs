@@ -41,6 +41,11 @@ const REPEATS: [&str; 10] = [
     "\"Drop it! Good. Now pick it up. Who is a good burglar?\"",
 ];
 
+/// Where it sits on somebody.
+fn shoulder(at: Vec3, yaw: f32) -> Vec3 {
+    at + lift(left(ahead(yaw)) * 0.19 - ahead(yaw) * 0.03, 1.47)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Parrot {
     /// On the lamp of this number.
@@ -186,7 +191,9 @@ impl Birding {
             self.pet = None;
             return;
         };
-        if s.far(home) > 130.0 {
+        // Nobody sees it on its perch from there; but one that is still on its way is not gone before their eyes.
+        let on_its_way = self.pet.is_some_and(|p| p.air && s.far(p.at) < 115.0);
+        if s.far(home) > 130.0 && !on_its_way {
             self.pet = None;
             return;
         }
@@ -197,6 +204,7 @@ impl Birding {
             if !pet.air {
                 pet.takes_off(s, home);
             }
+            pet.wait -= STEP;
             if pet.fly(s, home, Kind::Parrot.facts().speed, STEP) {
                 pet.ground = Some(home.y);
             }
@@ -241,8 +249,7 @@ impl Birding {
             self.leaves("Receipt does not swim. It is back on its lamp", places, s, told);
             return;
         }
-        let side = left(ahead(hero.yaw)) * 0.19 - ahead(hero.yaw) * 0.03;
-        let at = hero.at + lift(side, 1.47);
+        let at = shoulder(hero.at, hero.yaw);
         let luck = &mut self.luck;
         let pet = self.pet.get_or_insert_with(|| Bird { coat: 0, ..Bird::new(Kind::Parrot, at, hero.yaw, luck) });
         pet.keep();
@@ -262,6 +269,17 @@ impl Birding {
         if !hero.busy {
             self.repeats(told);
         }
+    }
+
+    /// The parrot as it is drawn: on a shoulder it is wherever the player is in this very frame. `player` is their place, their yaw
+    /// and whether they are on foot; nothing when they are dead.
+    pub fn drawn(&self, share: f32, player: Option<(Vec3, f32, bool)>) -> Option<Bird> {
+        let pet = self.pet.as_ref()?;
+        if self.parrot != Parrot::Shoulder || pet.air {
+            return Some(pet.between(share));
+        }
+        let (at, yaw, _) = player.filter(|p| p.2)?;
+        Some(Bird { at: shoulder(at, yaw), yaw, hidden: false, ..*pet })
     }
 
     /// Off the shoulder and back to the last lamp.
@@ -338,14 +356,17 @@ impl Birding {
             return None;
         }
         let near = |at: Vec3, far: f32| flat(at).distance(flat(hero.at)) < far && (at.y - hero.at.y).abs() < 7.0;
-        if watcher.is_some_and(|at| near(at, 2.2)) {
-            return Some(Offer::Talk);
+        let tub = places.tubs.first().filter(|at| self.knows && !self.envelope && near(**at, 1.7));
+        if let Some(at) = watcher.filter(|at| near(*at, 2.2)) {
+            // The flowers are Marten's, and an arm's length away: what is nearer counts.
+            let away = |at: Vec3| flat(at).distance(flat(hero.at));
+            return Some(if tub.is_some_and(|tub| away(*tub) < away(at)) { Offer::Flowers } else { Offer::Talk });
         }
         let waits = self.pet.is_some_and(|p| !p.air && p.velocity == Vec3::ZERO);
         if matches!(self.parrot, Parrot::Lamp(_)) && waits && self.home(places).is_some_and(|at| near(at, 3.4)) {
             return Some(Offer::Arm);
         }
-        if self.knows && !self.envelope && places.tubs.first().is_some_and(|at| near(*at, 1.7)) {
+        if tub.is_some() {
             return Some(Offer::Flowers);
         }
         let bank = (1.0..1.4).contains(&ring(flat(hero.at)));

@@ -10,6 +10,7 @@ use crate::{
     story::{Birding, Offer},
     wants::{
         BirdMesh, BookShut, Din, Flyers, Hero, InView, InWater, Mover, News, OnPhone, OpenBook, Others, Senses, Snap, Solids, Swell, Told,
+        hidden, jumped,
     },
 };
 use bevy::{
@@ -20,7 +21,7 @@ use bevy::{
     prelude::*,
     tasks::{AsyncComputeTaskPool, Task, block_on},
 };
-use oc_city::collide::QUAY;
+use oc_city::collide::{QUAY, World};
 use oc_contract::*;
 
 /// The owner of the birdwatcher and of the open book, and our key in a save.
@@ -35,9 +36,11 @@ const HEARD: f32 = 320.0;
 const AGAIN: f64 = 1.5;
 /// Most steps of one frame; what is owed beyond that is forgotten.
 const STEPS: u32 = 4;
-/// The birdwatcher comes and goes this far from the player, and is afraid for so long.
-const COMES: f32 = 75.0;
-const LEAVES: f32 = 105.0;
+/// The birdwatcher comes and goes this far from the player, and in the middle of the view only from `UNSEEN` on; and is afraid
+/// for so long.
+const COMES: f32 = 105.0;
+const UNSEEN: f32 = 90.0;
+const LEAVES: f32 = 130.0;
 const SCARED: f64 = 12.0;
 /// After their death nobody stands there for so long.
 const MOURNING: f64 = 300.0;
@@ -74,6 +77,9 @@ struct Marten {
     scared: Option<f64>,
     talks: Option<f64>,
     died: Option<f64>,
+    /// Where the camera was in the last frame, and the hour; and when it last was somewhere else all of a sudden.
+    seen_from: Option<(Vec3, f32)>,
+    fresh: Option<f64>,
 }
 
 #[derive(Resource, Default)]
@@ -103,16 +109,21 @@ fn lately(then: Option<f64>, now: f64, within: f64) -> bool {
     then.is_some_and(|t| (0.0..within).contains(&(now - t)))
 }
 
-/// Finds the places once for each city, beside the game.
-fn look_up(town: Res<Town>, mut birds: ResMut<Birds>) {
-    if !town.is_changed() {
+/// Finds the places once for each city, beside the game. A new city gets the solids of others in its first frame, such as the
+/// hills and the wetland outside it; so it is looked at in the second one.
+fn look_up(town: Res<Town>, mut birds: ResMut<Birds>, mut new: Local<bool>) {
+    if town.is_changed() {
+        *new = true;
+        (birds.coming, birds.places) = (None, None);
+        birds.aviary.clear();
+        return;
+    }
+    if !std::mem::take(&mut *new) {
         return;
     }
     let (city, solids) = (town.city.clone(), town.solids.clone());
     let work = async move { Places::find(&city, &solids) };
     birds.coming = Some(AsyncComputeTaskPool::get().spawn(work));
-    birds.places = None;
-    birds.aviary.clear();
 }
 
 /// The birds are there from the first step on: how fast the computer finds the places must not decide who is seen where.
@@ -147,7 +158,9 @@ fn saves(
         }
         birds.story = Birding::load(parts.0.get(US));
         birds.aviary.clear();
-        birds.marten.died = None;
+        // Whatever was going on is not going on in the other game.
+        birds.mission = false;
+        (birds.marten.died, birds.marten.seen_from) = (None, None);
     }
 }
 
@@ -177,12 +190,17 @@ fn watcher(
     }
     let far = flat(view.eye).distance(flat(post.at));
     let open = Birding::at_work(clock.hour);
+    if jumped(m.seen_from.replace((view.eye, clock.hour)), view.eye, clock.hour) {
+        m.fresh = Some(clock.seconds);
+    }
+    // Nobody appears or vanishes before one's eyes.
+    let unseen = lately(m.fresh, clock.seconds, 1.5) || hidden(view.eye, view.forward, post.at, UNSEEN);
     m.at = None;
     let Some(id) = m.id else {
         if lately(m.died, clock.seconds, MOURNING) {
             return;
         }
-        if open && far < COMES {
+        if open && far < COMES && unseen {
             let entity = commands.spawn_empty().id();
             make.write(MakePerson { entity, owner: US, role: Role::Civilian, seed: 40_417, at: post.at, yaw: post.yaw });
             m.id = Some(entity);
@@ -200,7 +218,7 @@ fn watcher(
     if dead {
         m.died = m.died.or(Some(clock.seconds));
     }
-    if far > LEAVES || !open && far > 30.0 || !ours {
+    if far > LEAVES || !open && unseen || !ours {
         if ours {
             commands.entity(id).try_despawn();
         }
@@ -286,6 +304,12 @@ fn din(kind: AlarmKind) -> Option<Din> {
     })
 }
 
+/// Whether an aircraft is in the air. One that is parked on a roof, on a field or on the water scares nobody.
+fn aloft(solids: &World, body: &Body) -> bool {
+    let at = flat(body.at);
+    body.velocity.length() > 3.0 || body.at.y > solids.ground(at, body.at.y + 0.5, 0.0).max(still(at)) + 1.0
+}
+
 /// Without the game's own water it is flat.
 fn still(p: Vec2) -> f32 {
     if p.x > QUAY + 1.0 {
@@ -339,7 +363,7 @@ fn think(
     }
     for (body, _, off) in &near.cars {
         if flat(body.at).distance_squared(flat(view.eye)) < CARS_NEAR * CARS_NEAR {
-            let flies = off == Some(&OffRoad::Aircraft);
+            let flies = off == Some(&OffRoad::Aircraft) && aloft(&town.solids, body);
             movers.push(Mover { at: body.at, velocity: body.velocity, yaw: body.yaw, half: body.half, low: false, flies });
         }
     }
@@ -380,11 +404,8 @@ fn think(
         }
     }
     for f in near.shots.read().filter(|f| f.from.distance(view.eye) < HEARD) {
-        let hit = aviary.shot(f.from, f.to, told);
-        if hit.is_none() || Some(f.by) != me {
-            continue;
-        }
-        story.shot_a_bird(f.to, places, &s, told);
+        let Some((_, at)) = aviary.shot(f.from, f.to, told).filter(|_| Some(f.by) == me) else { continue };
+        story.shot_a_bird(at, places, &s, told);
         // Whoever stands near does not like it.
         if stranger.is_some_and(|x| x.0 < 25.0 * 25.0) && !lately(b.scolded, clock.seconds, 12.0) {
             b.scolded = Some(clock.seconds);
@@ -581,6 +602,7 @@ fn show(
     (view, clock, birds): (Res<View>, Res<Clock>, Res<Birds>),
     mut meshes: ResMut<Assets<Mesh>>,
     drawn_on: Query<&Mesh3d, With<BirdMesh>>,
+    player: Query<(&Body, Has<Seated>), (With<Player>, Without<Dead>)>,
     mut kept: Local<Kept>,
 ) {
     let Some(places) = &birds.places else { return };
@@ -588,8 +610,9 @@ fn show(
     let share = birds.owed / STEP;
     let mut batch = Batch::with_room(kept.room);
     birds.aviary.draw(&kept.shapes, places, &eye, share, &mut batch);
-    if let Some(pet) = &birds.story.pet {
-        kept.shapes.draw(&pet.between(share), &eye, &mut batch);
+    let player = player.single().ok().map(|(body, seated)| (body.at, body.yaw, !seated));
+    if let Some(pet) = birds.story.drawn(share, player) {
+        kept.shapes.draw(&pet, &eye, &mut batch);
     }
     let empty = batch.indices.is_empty();
     if empty && kept.room == 0 {
@@ -606,7 +629,10 @@ fn show(
 mod tests {
     use super::*;
     use crate::{frame::lift, tests::lake};
-    use oc_city::export::City;
+    use oc_city::{
+        collide::{Kind as Solid, Obb},
+        export::City,
+    };
     use std::sync::Arc;
 
     /// Stands in for core: makes people.
@@ -636,13 +662,57 @@ mod tests {
         let city = City { tiles: vec![], parking: vec![], spawn: [0.0; 3], spawn_yaw: 0.0 };
         app.insert_resource(Town { city: Arc::new(city), solids: Arc::new(lake()), folder: "nowhere".into() });
         app.world_mut().spawn((Player, Body { at, ..default() }, Person { role: Role::Player, seed: 0 }, Act::Move, Owner("core")));
-        (0..3).for_each(|_| app.update());
+        (0..4).for_each(|_| app.update());
         app
     }
     fn press(app: &mut App, what: Action) {
         app.world_mut().resource_mut::<Pressed>().just.push(what);
         app.update();
         app.world_mut().resource_mut::<Pressed>().just.clear();
+    }
+
+    #[test]
+    fn an_aircraft_that_stands_scares_nobody() {
+        let roof = Obb::new(Vec3::new(0.0, 5.0, 0.0), Vec3::new(20.0, 10.0, 20.0), 0.0, 0.0, Solid::Solid);
+        let mut world = lake();
+        world.add([roof]);
+        let stands = |at: Vec3, speed: f32| Body { at, velocity: Vec3::X * speed, ..default() };
+        assert!(!aloft(&world, &stands(Vec3::Y * 10.0, 0.0)) && !aloft(&world, &stands(Vec3::X * 50.0, 1.0)));
+        // At anchor, with deep water under it.
+        assert!(!aloft(&world, &stands(Vec3::new(QUAY + 80.0, SEA, 0.0), 0.5)));
+        // It hovers, or it is about to start.
+        assert!(aloft(&world, &stands(Vec3::Y * 14.0, 0.0)) && aloft(&world, &stands(Vec3::X * 50.0, 9.0)));
+    }
+
+    #[test]
+    fn marten_does_not_appear_before_ones_eyes() {
+        let mut app = game();
+        let there = |app: &mut App| app.world_mut().query::<&Owner>().iter(app.world()).filter(|o| o.0 == US).count();
+        let look = |app: &mut App, far: f32| {
+            app.insert_resource(View { eye: Vec3::new(-206.0, 2.0, 562.5 - far), forward: Vec3::Z });
+            app.update();
+        };
+        assert_eq!(there(&mut app), 1);
+        look(&mut app, 300.0);
+        // As long as it takes to forget the jump.
+        (0..60).for_each(|_| app.update());
+        assert_eq!(there(&mut app), 0);
+        let mut far = 300.0;
+        while there(&mut app) == 0 && far > 20.0 {
+            far -= 4.0;
+            look(&mut app, far);
+        }
+        assert!((UNSEEN - 9.0..COMES).contains(&far), "Marten comes at {far} m");
+        // In the evening the day is over, but nobody vanishes while somebody looks.
+        look(&mut app, 80.0);
+        for hour in [21.3, 21.45, 21.6] {
+            app.world_mut().resource_mut::<Clock>().hour = hour;
+            (0..60).for_each(|_| app.update());
+        }
+        assert_eq!(there(&mut app), 1);
+        app.insert_resource(View { eye: Vec3::new(-206.0, 2.0, 482.5), forward: Vec3::NEG_Z });
+        (0..2).for_each(|_| app.update());
+        assert_eq!(there(&mut app), 0);
     }
 
     #[test]
