@@ -11,8 +11,8 @@ use crate::{
 use glam::{Vec2, Vec3};
 use oc_beasts::{Beast, Luck, Pose};
 
-/// From this near the player reaches it.
-const HAND: f32 = 1.9;
+/// From this near the player reaches it. As far away it stays sitting, or there would be no way to pet a dog at one's side.
+const HAND: f32 = 2.8;
 /// Left farther behind than this, it comes by a way nobody sees.
 const LOST: f32 = 45.0;
 /// A player who is farther away than this has forgotten that it waits: it goes home.
@@ -161,7 +161,7 @@ impl OwnDog {
     /// What the key does with it now. It is only offered to who stands still and looks at it, for it is always at their heels.
     pub fn offer(&self, h: &Hero, forward: Vec3) -> Option<String> {
         let to = self.body.at - h.at;
-        let near = h.on_foot && !h.swims && !h.busy && flat(to).length() < HAND && to.y.abs() < 1.2;
+        let near = h.on_foot && !h.swims && !h.busy && flat(to).length() <= HAND && to.y.abs() < 1.2;
         if !near || flat(h.velocity).length() > 0.5 || flat(to).dot(flat(forward)) < 0.0 {
             return None;
         }
@@ -317,7 +317,7 @@ impl OwnDog {
                 }
                 let far = flat(h.at).distance(flat(self.body.at));
                 // Not into the water, nor after a car for ever.
-                self.goes = !h.swims && far < LOST * 1.3 && far > if self.goes { 1.9 } else { 2.8 };
+                self.goes = !h.swims && far < LOST * 1.3 && far > if self.goes { 1.9 } else { HAND };
                 if self.goes {
                     let speed = ((far - 1.4) * 1.5).clamp(1.0, kind.runs);
                     self.go(s, flat(h.at), speed, dt);
