@@ -550,8 +550,13 @@ fn vacant(cars: &[CarSeen], solids: &Solids, eye: Vec3, forward: Vec3, at: Vec2,
         && solids.rect_contact(at, crate::ahead(yaw), Vec2::new(1.2, 2.5), 0.3, 1.5).is_none()
 }
 
+/// Faster than this somebody who was knocked down still rolls, and only after so long at rest do they lie still.
+const ROLLS: f32 = 0.6;
+const LIES: f64 = 0.6;
+
 /// Reads the graph once, and takes a picture of everybody for this frame's systems.
 fn observe(
+    clock: Res<Clock>,
     town: Res<Town>,
     held: Option<Res<Held>>,
     pressed: Option<Res<Pressed>>,
@@ -607,6 +612,10 @@ fn observe(
             && (pressed.step.length() > 0.1 || pressed.is(oc_contract::Action::Fire) || pressed.is(oc_contract::Action::Aim))
         {
             p.surrender = false;
+        }
+        if act == Some(&Act::Limp) && velocity.length() > ROLLS {
+            // Nobody puts handcuffs on somebody who still falls or rolls.
+            p.no_grab_until = p.no_grab_until.max(clock.seconds + LIES);
         }
         let up = p.surrender || act.is_some_and(|a| matches!(a, Act::HandsUp | Act::Cuffed));
         let look = match (ride, car) {

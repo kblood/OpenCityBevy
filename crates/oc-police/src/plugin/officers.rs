@@ -42,6 +42,11 @@ const HOLDS: f32 = 2.2;
 /// Below somebody out of reach: they stand back between these, best at the last, and this far from each other.
 const RING: (f32, f32, f32) = (3.5, 6.0, 4.5);
 const ABREAST: f32 = 2.0;
+/// So many go right up to somebody they arrest. The others stop this near, and step back when they are nearer than the second.
+const HANDS_ON: usize = 2;
+const CROWD: (f32, f32) = (3.5, 2.4);
+/// Officers who stand leave each other and the dog this much room.
+const ROOM: f32 = 1.5;
 /// No second try with the cuffs for this long after one failed.
 const REGRAB: f64 = 3.0;
 /// After the hospital or the station, before the police say or offer anything again.
@@ -522,6 +527,15 @@ fn engage(
     if plan.aim || distance < 10.0 && sees {
         walk.face = Some(to_target);
     }
+    if (plan.grab || plan.close_to == Some(0.0)) && distance < CROWD.0 && crowded(p, me, body.at, t) {
+        let off = at - there;
+        if off.length() < CROWD.1 {
+            (walk.way, walk.speed) = (off.normalize_or(Vec2::Y), 1.2);
+        } else {
+            apart(p, me, at, walk);
+        }
+        return;
+    }
     // The cuffs would not hold somebody that much higher up.
     if plan.grab && (t.car.is_some() || body.at.distance(t.at) < HOLDS) {
         grab(p, me, t, out, cop, now);
@@ -634,10 +648,23 @@ fn finish(
     walk.face = face;
 }
 
-/// Standing officers do not stand in each other.
+/// Whether enough others already have their hands on the suspect on foot. With the dog there one is enough.
+fn crowded(p: &Police, me: Entity, at: Vec3, t: &Target) -> bool {
+    let hunted = p.mark.as_ref().is_some_and(|m| m.who == t.who);
+    if !hunted || t.car.is_some() || p.perch.now() != Step::Order || p.arrest.is_some_and(|a| a.by == me) {
+        return false;
+    }
+    let most = if p.arrest.is_some() || p.tactics.dog.holds() { 1 } else { HANDS_ON };
+    let reach = at.distance(t.at).min(HOLDS);
+    let others = p.folk.iter().filter(|f| f.who != me && f.role == Role::Officer && !f.dead && f.car.is_none());
+    others.filter(|f| f.at.distance(t.at) < reach).count() >= most
+}
+
+/// Standing officers do not stand in each other, nor in the dog.
 fn apart(p: &Police, me: Entity, at: Vec2, walk: &mut Walk) {
     let others = p.folk.iter().filter(|f| f.who != me && f.role == Role::Officer && !f.dead && f.car.is_none());
-    let push: Vec2 = others.map(|f| at - flat(f.at)).filter(|d| d.length() < 1.4).map(|d| d.normalize_or(Vec2::X)).sum();
+    let near = others.map(|f| flat(f.at)).chain(p.tactics.dog.at()).map(|q| at - q).filter(|d| d.length() < ROOM);
+    let push: Vec2 = near.map(|d| d.normalize_or(Vec2::X)).sum();
     if push.length() > 0.1 {
         (walk.way, walk.speed) = (push.normalize(), 1.2);
     }

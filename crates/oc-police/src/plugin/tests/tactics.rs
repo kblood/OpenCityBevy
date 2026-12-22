@@ -816,6 +816,37 @@ fn who_stays_out_of_reach_is_for_the_stunner_after_the_orders() {
 }
 
 #[test]
+fn nobody_puts_handcuffs_on_somebody_who_still_falls() {
+    // Hardly up at all: everybody gets at them.
+    let mut g = up_there(0.1, 0.1);
+    let me = g.me;
+    let lies = |g: &mut Game, velocity: Vec3| {
+        let world = g.app.world_mut();
+        *world.get_mut::<Act>(me).unwrap() = Act::Limp;
+        world.get_mut::<Body>(me).unwrap().velocity = velocity;
+        g.run(0.051);
+        g.police().arrest.is_some()
+    };
+    assert!(!(0..400).any(|_| lies(&mut g, Vec3::new(1.5, 0.0, 0.0))), "they roll");
+    assert!((0..200).any(|_| lies(&mut g, Vec3::ZERO)), "and then lie still");
+}
+
+#[test]
+fn two_officers_go_right_up_to_somebody_and_the_others_leave_them_room() {
+    let mut g = up_there(0.1, 0.1);
+    let second = g.car_of_the_hunt(Vec2::new(8.0, -80.0), 0.0);
+    g.run(0.1);
+    g.gets_out(second);
+    g.police().no_grab_until = f64::INFINITY;
+    g.run(20.0);
+    let middle = Vec2::new(0.0, -94.0);
+    let world = g.app.world_mut();
+    let mut far: Vec<f32> = world.query_filtered::<&Body, With<Cop>>().iter(world).map(|b| flat(b.at).distance(middle)).collect();
+    far.sort_by(f32::total_cmp);
+    assert!(far.len() == 4 && far[1] < 2.2 && far[2] > 2.0, "{far:?}");
+}
+
+#[test]
 fn one_officer_climbs_where_the_wall_is_low_enough() {
     let mut g = up_there(1.5, 1.0);
     g.until(Step::Climb);
