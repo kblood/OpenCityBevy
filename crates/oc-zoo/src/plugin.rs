@@ -429,7 +429,7 @@ fn tell(news: &mut Vec<News>, me: Option<Entity>, health: &mut Query<&mut Health
                 }
             }
             // The zoo's own business.
-            News::Stole | News::Returned | News::Home(_) => {}
+            News::Stole | News::Returned | News::Home(..) => {}
         }
     }
 }
@@ -563,7 +563,7 @@ fn mesh_of(mut b: Batch) -> Mesh {
 
 /// What [`show`] keeps from frame to frame.
 #[derive(Default)]
-struct Kept {
+struct Shown {
     shapes: Option<Shapes>,
     /// Vertices of the last picture.
     room: usize,
@@ -576,7 +576,7 @@ fn show(
     mut bulk: ResMut<Bulk>,
     mut meshes: ResMut<Assets<Mesh>>,
     (drawn_on, player): (Query<&Mesh3d, With<ZooMesh>>, Query<&Body, With<Player>>),
-    mut kept: Local<Kept>,
+    mut kept: Local<Shown>,
 ) {
     let kept = &mut *kept;
     let zoo = grounds.zoo.as_ref().filter(|_| grounds.awake);

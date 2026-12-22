@@ -14,6 +14,7 @@ use crate::{
     describe::{self, Look, Word},
     dog::Trail,
     flat, nav,
+    perch::Step,
     places::{Beat, Kind, Place, Places, REACH},
     sight::{Hint, dark},
     wants::{self, Room, Rooms},

@@ -1,6 +1,6 @@
 //! Officers on foot: warn, chase, take cover, shoot, cuff, search, and get back into the car.
 
-use super::{Arrest, Aside, CarSeen, Cop, Duty, Out, POLICE, Police, Unit, boats::Aboard, line};
+use super::{Arrest, Aside, CarSeen, Cop, Duty, Mark, Out, POLICE, Police, Unit, boats::Aboard, line};
 use crate::{
     Plan, ahead,
     crimes::Offence,
