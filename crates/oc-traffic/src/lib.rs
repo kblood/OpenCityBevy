@@ -1,7 +1,7 @@
 //! Traffic: lanes, signals, drivers and queues.
 //!
 //! The rules know nothing of Bevy: [`graph`] reads the lanes, [`signals`] runs the lights, [`street`] drives the cars,
-//! [`temper`] and [`pilot`] say what happens after a hit. `plugin` joins them to the game.
+//! [`trouble`] is what they keep away from, [`temper`] and [`pilot`] say what happens after a hit. `plugin` joins them to the game.
 
 pub mod dice;
 pub mod fleet;
@@ -15,5 +15,6 @@ pub mod street;
 pub mod temper;
 #[cfg(test)]
 mod test_town;
+pub mod trouble;
 pub mod turn;
 pub mod wants;
