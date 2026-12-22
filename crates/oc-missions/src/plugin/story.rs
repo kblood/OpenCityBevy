@@ -580,7 +580,9 @@ fn act(story: &Story, desk: &mut Desk, st: &mut Stage, hero: &Hero) {
         }
 
         let talking = talks.as_deref().is_some_and(|t| actor.name.contains(t));
-        if let Some(other) = scene.get(&e.id).filter(|_| st.seat(e.entity).is_none()) {
+        // One who came along does not stay behind when the player gets into a car before the talk is over.
+        let left = hero.car.is_some() && follows(run, &e.id);
+        if let Some(other) = scene.get(&e.id).filter(|_| !left && st.seat(e.entity).is_none()) {
             let to = other.unwrap_or(hero.at());
             e.stand(st, heading(to - at), if talking { Act::Talk } else { Act::Move });
             continue;
@@ -731,11 +733,12 @@ fn waits(e: &mut Extra, story: &Story, st: &mut Stage, map: &Map, hero: &Hero, i
     }
 }
 
-/// Whether this person comes after the player now: in a `lead` goal, and after it as long as a goal needs them.
+/// Whether this person comes after the player now: in a `lead` goal, and after it as long as a goal needs them or has them talk.
 fn follows(run: &Run, id: &String) -> bool {
     let led = |what: &What| matches!(what, What::Lead { who, .. } if who.contains(id));
     let now = run.now();
-    led(&now.what) || (now.needs.contains(id) && run.mission.goals[..run.goal].iter().any(|g| led(&g.what)))
+    let talks = matches!(&now.what, What::Talk { with, .. } if with.contains(id));
+    led(&now.what) || ((talks || now.needs.contains(id)) && run.mission.goals[..run.goal].iter().any(|g| led(&g.what)))
 }
 
 /// Behind the player on their trail, and into a free seat of whatever they drive.

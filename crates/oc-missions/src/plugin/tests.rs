@@ -210,6 +210,15 @@ const TOUR: &str = r##"{ "id": "job", "name": "The Tour", "giver": "Ada Bell", "
                { "goal": "enter", "car": "boat", "text": "Aboard." },
                { "goal": "collect", "car": "boat", "at": [[720, 0], [740, 0]], "radius": 5, "text": "Fish." } ] }"##;
 
+/// Somebody who is brought along, and has something to say before the drive.
+const LESSON: &str = r##"{ "id": "job", "name": "The Lesson", "giver": "Ada Bell", "giver_seed": 1, "about": "Listen.", "pays": 100,
+    "start": [-60, 7],
+    "people": { "bo": { "name": "Bo", "seed": 3, "at": [-60, 9], "does": "waits" } },
+    "cars": { "car": { "name": "the car", "model": "linden_saloon", "paint": "#ffffff", "at": [-60, 70], "yaw": 0 } },
+    "goals": [ { "goal": "lead", "who": ["bo"], "to": [-60, 40], "radius": 3, "text": "Come along." },
+               { "goal": "talk", "with": ["bo"], "radius": 6, "text": "Listen.", "lines": ["Bo: One.", "Bo: Two.", "Bo: Three."] },
+               { "goal": "enter", "car": "car", "text": "Get in." } ] }"##;
+
 /// A place of the army where the player is taken for a guest, and what goes on from there on a roof.
 const GUEST: &str = r##"{ "id": "job", "name": "The Guest", "giver": "Ada Bell", "giver_seed": 1, "about": "Go in.", "pays": 100, "quiet": 50,
     "start": [-60, 7], "depot": true, "next": "after",
@@ -652,6 +661,19 @@ fn a_tour_with_company_a_view_and_a_borrowed_boat() {
     game.wait(3.0);
     assert_eq!(keeper(&game), Keeper::Nobody, "given back");
     assert!(game.app.world().get::<Vehicle>(boat).is_some());
+}
+
+#[test]
+fn a_companion_comes_into_the_car_and_goes_on_talking() {
+    let mut game = Game::with(LESSON);
+    let hero = game.hero;
+    game.start_guest();
+    game.put(hero, -60.0, 40.0);
+    assert!(game.until(20.0, |g| g.res::<Goal>().text == "Listen."));
+    let (who, car) = (game.extra("bo"), game.extra("car"));
+    game.send(GetIn { who: hero, car, seat: 0, force: false });
+    assert!(game.until(30.0, |g| !g.res::<Log>().ended.is_empty()), "Bo stands at {}", game.at(who));
+    assert_eq!(game.res::<Log>().ended, [true]);
 }
 
 #[test]

@@ -18,12 +18,17 @@ reach 5 take a pass
 out
 wait 1
 shot guest
-walk 70 584
+walk 70 590
+behind 76 580.5 60
 behind 76 569.5 60
 shot first-pass
-walk 88 582
-walk 100 594
+run 77 590
+run 98 590
 behind 100.5 606.5 60
+run 98 590
+shot both-passes
+run 70 590
+behind 71 606 60
 reach 5 beside the parked
 board army_truck 30
 reach 10 hide the truck
