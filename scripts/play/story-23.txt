@@ -1,0 +1,38 @@
+# Mission 23, Low Season, from the ice at the net shed to the orange boat, on foot, without armour and without any help on the way:
+# is it fair? The two STATE lines tell the health at the start and on boarding, the STEP 5 lines the time between them.
+wait 2
+tap backspace 3
+weather clear
+hour 20
+mission low-season
+wait 1
+board dray_box 30
+reach 5 net shed at the quay
+# The drive is not what this is about. Beside the gate, so that the truck does not stand in the way.
+bring 578 508.5 90
+hold space 1
+reach 10 mara's office
+out
+run 585.5 514
+prowl net-shed/heart run
+reach 5 talk to mara
+reads 60 run, please
+shot low-season-mara
+heal
+reach 20 run to the orange boat
+log LOW SEASON health at the start
+state
+prowl net-shed/gate run
+shot low-season-gate
+run 602 500
+shot low-season-quay
+run 609.8 415
+shot low-season-pontoon
+board harbour_rib 40
+reach 5 get out on the bay
+log LOW SEASON health on boarding
+state
+shot low-season-boat
+sail 700 400 15
+shot low-season-bay
+state
