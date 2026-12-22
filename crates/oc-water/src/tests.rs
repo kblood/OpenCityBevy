@@ -2,6 +2,7 @@ use crate::{
     berths::*,
     boat::{self, *},
     mesh,
+    pilot::*,
     swim::{self, *},
     wants::*,
     water::*,
@@ -116,6 +117,16 @@ fn breath_runs_out_under_water_and_only_then_it_hurts() {
 }
 
 #[test]
+fn who_falls_in_comes_up_at_once() {
+    for (speed, seconds) in [(6.0, 1.3), (12.0, 2.0)] {
+        let mut at = Vec3::new(DEEP.x, SEA - 1.3, DEEP.y);
+        let (mut yaw, mut news) = (0.0, Vec::new());
+        Swimmer::new(Vec3::NEG_Y * speed).advance(&mut at, &mut yaw, &Wish::default(), &calm(), &[], seconds, &mut news);
+        assert_eq!(news, [swim::News::Surfaced(false)], "{speed} m/s: at {at}");
+    }
+}
+
+#[test]
 fn a_sprint_tires_and_the_frame_rate_changes_nothing() {
     let swim = |dt: f32, sprint: bool, seconds: f32| {
         let mut at = Vec3::new(DEEP.x, SEA - TREAD, DEEP.y);
@@ -198,9 +209,8 @@ fn boats_turn_the_way_they_are_steered_and_the_airboat_slides() {
 #[test]
 fn the_sloop_sails_across_the_wind_but_not_into_it() {
     let m = model("tern_sloop");
-    let wind = Vec2::new(0.0, 8.0);
-    let sea = Sea { wind, ..calm() };
-    let sail = |yaw: f32| {
+    let sail = |yaw: f32, wind: f32| {
+        let sea = Sea { wind: Vec2::new(0.0, wind), ..calm() };
         let mut b = Boat::new(DEEP, yaw, &sea);
         // Take the sheet in, then only steer straight.
         run(&mut b, m, full(0.0), 2.0, |_| sea);
@@ -210,11 +220,17 @@ fn the_sloop_sails_across_the_wind_but_not_into_it() {
         }
         (b.speed(), b)
     };
-    let (reach, b) = sail(std::f32::consts::FRAC_PI_2);
-    assert!(reach > 2.4, "{reach}");
+    let (_, b) = sail(std::f32::consts::FRAC_PI_2, 8.0);
     // Heading +x, the wind blows towards +z, which is the right hand: the boom goes there and the right side dips.
     assert!(b.boom < -0.2 && b.roll > 0.03, "{} {}", b.boom, b.roll);
-    assert!(sail(std::f32::consts::PI).0 < 0.7);
+    for wind in [2.5, 5.0, 12.0] {
+        // 10 to 15 km/h with the wind from the side or from behind.
+        for yaw in [0.0, 0.8, std::f32::consts::FRAC_PI_2] {
+            let speed = sail(yaw, wind).0 * 3.6;
+            assert!((9.5..15.5).contains(&speed), "{speed} km/h at {yaw} in {wind} m/s");
+        }
+        assert!(sail(std::f32::consts::PI, wind).0 < 0.7);
+    }
 }
 
 #[test]
@@ -305,6 +321,34 @@ fn the_traffic_sails_its_rounds_and_touches_nothing() {
     }
     assert!(news.iter().all(|n| !matches!(n, boat::News::Hit { .. })), "{news:?}");
     assert!(fleet.iter().all(|f| f.3 >= 3), "{:?}", fleet.iter().map(|f| f.3).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_pilot_goes_round_pontoons_mole_and_boats_and_stops_in_time() {
+    let berth = &BERTHS[5];
+    let lies = (Vec2::new(684.0, 0.0), Vec2::ZERO, 4.0);
+    for (id, from, yaw, to, near) in [
+        // Out of its berth to somebody on the quay; round both pontoons; past the mole; full speed at the quay.
+        ("harbour_patrol", berth.place(model("harbour_patrol")), berth.yaw, Vec2::new(610.0, 200.0), 14.0),
+        ("skerry_speedboat", Vec2::new(700.0, -300.0), 0.0, Vec2::new(620.0, 425.0), 12.0),
+        ("gannet_jetski", Vec2::new(640.0, -100.0), 0.0, Vec2::new(720.0, -400.0), 12.0),
+        ("harbour_patrol", Vec2::new(900.0, 250.0), -std::f32::consts::FRAC_PI_2, Vec2::new(612.0, 250.0), 14.0),
+    ] {
+        let (m, mut b, mut news) = (model(id), Boat::new(from, yaw, &calm()), Vec::new());
+        let (mut closest, mut fastest) = (f32::MAX, 0.0f32);
+        let sail = Sail { to, pace: 1.0, stop: 8.0 };
+        for _ in 0..(75.0 * 30.0) as u32 {
+            let helm = pilot(&sail, &b, m, &[lies]);
+            for _ in 0..(1.0 / 30.0 / boat::STEP).round() as u32 {
+                b.step(m, &helm, ALONE, &calm(), &mut news);
+            }
+            closest = closest.min(flat(b.at).distance(lies.0));
+            fastest = fastest.max(b.speed());
+        }
+        assert!(flat(b.at).distance(to) < near && b.speed().abs() < 0.8, "{id} from {from} is at {} with {} m/s", b.at, b.speed());
+        assert!(news.iter().all(|n| !matches!(n, boat::News::Hit { .. })), "{id} from {from}: {news:?}");
+        assert!(closest > 7.0 && fastest > m.top_speed * 0.5, "{id} from {from}: {closest} m, {fastest} m/s");
+    }
 }
 
 #[test]

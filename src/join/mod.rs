@@ -46,7 +46,17 @@ impl Plugin for JoinPlugin {
                     (
                         talk::thunder,
                         talk::wields,
-                        (copter::news, copter::hits, talk::sleep, talk::uniforms, den::ask, den::answer, den::klaxon, den::burdens),
+                        (
+                            copter::news,
+                            copter::hits,
+                            talk::sleep,
+                            talk::uniforms,
+                            den::ask,
+                            den::answer,
+                            den::klaxon,
+                            den::burdens,
+                            den::unarmed,
+                        ),
                         (talk::radio, talk::news),
                         talk::volumes,
                         talk::pad,

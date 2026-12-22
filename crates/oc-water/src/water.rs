@@ -27,9 +27,9 @@ pub const FAR: Vec2 = Vec2::new(1250.0, 1000.0);
 const HARBOUR_BED: f32 = SEA - 4.5;
 const BEACH_SLOPE: f32 = 0.05;
 /// Past knee-deep water the sand drops away faster.
-const DROP_DEPTH: f32 = 0.6;
-const DROP_SLOPE: f32 = 0.2;
-const DROP_X: f32 = QUAY + (DROP_DEPTH - SEA) / BEACH_SLOPE;
+pub(crate) const DROP_DEPTH: f32 = 0.6;
+pub(crate) const DROP_SLOPE: f32 = 0.2;
+pub(crate) const DROP_X: f32 = QUAY + (DROP_DEPTH - SEA) / BEACH_SLOPE;
 
 pub const LAKE: Vec2 = Vec2::new(-190.0, 600.0);
 pub const LAKE_RADII: Vec2 = Vec2::new(126.0, 31.0);
@@ -225,7 +225,7 @@ const fn slab(low: [f32; 3], high: [f32; 3], drop: f32, stuff: Stuff) -> Slab {
 pub const PONTOONS: [f32; 3] = [55.0, 415.0, 235.0];
 pub const PONTOON_HALF: f32 = 1.4;
 const DECK: f32 = SEA + 0.55;
-const PONTOON: [f32; 2] = [620.0, 652.0];
+pub(crate) const PONTOON: [f32; 2] = [620.0, 652.0];
 /// The lake's jetty reaches out from the north bank, on the side of the city.
 pub const JETTY: [f32; 2] = [567.0, 583.0];
 pub const JETTY_HALF: f32 = 1.2;
