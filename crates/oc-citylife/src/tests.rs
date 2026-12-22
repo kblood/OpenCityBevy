@@ -107,7 +107,7 @@ fn the_cap_holds_and_the_nearest_place_comes_first() {
     assert_eq!(got, [(1, 15), (0, 15), (2, 0)]);
     let mut one = [(7, 0.0, 99)];
     assert_eq!(shares(&mut one).collect::<Vec<_>>(), [(7, AT_ONE)]);
-    assert!(AT_ONE <= CAP);
+    const { assert!(AT_ONE <= CAP) };
 }
 
 #[test]
