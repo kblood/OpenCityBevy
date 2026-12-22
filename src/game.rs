@@ -389,7 +389,7 @@ fn switches(
         }
     }
 }
-pub const HOURS: [(f32, &str); 3] = [(13.0, "DAY"), (19.5, "DUSK"), (23.0, "NIGHT")];
+pub const HOURS: [(f32, &str); 3] = [(13.0, "DAY"), (18.1, "DUSK"), (23.0, "NIGHT")];
 
 /// Reads the car models and starts loading the city. Everything that can be missing is reported here.
 pub fn open(assets: &Path, bare: bool) -> Result<(Fleet, Loader), String> {
