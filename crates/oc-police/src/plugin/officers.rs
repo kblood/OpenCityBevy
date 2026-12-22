@@ -42,7 +42,7 @@ const REGRAB: f64 = 3.0;
 const QUIET: f64 = 3.0;
 const CASE_CUFFS: f64 = 3.0;
 /// Seconds without an answer to `Cuffed` before the police finish it themselves.
-const ALONE: f64 = 10.0;
+pub const ALONE: f64 = 10.0;
 
 /// Whom an officer is after, as they see it.
 struct Target {

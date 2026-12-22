@@ -8,7 +8,7 @@
 //! - `grip key|aim|fire[+..]`: keeps these down through the steps that follow, until `grip off`; `swing right up`: one move of the
 //!   mouse, in radians, as for the weapon wheel
 //! - `police s`: tells where the patrol cars are
-//! - `walk x z`, `run x z`, `sneak x z` (crouching), `drive x z [speed] [through]`, `steal parked|driven|model [n]`, `out`, `dive`
+//! - `walk x z`, `run x z`, `sneak x z` (crouching), `drive x z [speed] [through] [s at most]`, `steal parked|driven|model [n]`, `out`, `dive`
 //! - `meet [s]`: up to the nearest person in the street, until E would speak to them; `hitch [s]`: asks drivers who stand for a
 //!   ride until one takes the player along
 //! - `fight role n seconds`, `fire seconds [left|right|ahead]`
@@ -1136,7 +1136,9 @@ fn act(
                 );
             }
             let there = play.drive(&w, &mut hands, to, number(3, 14.0), word(4) != "through");
-            done = if there { Some(true) } else { (t > 300.0 || w.me.seated.is_none()).then_some(false) };
+            // Somebody who is boxed in gets no further: with a time of its own the step is over then.
+            let over = there || t > number(5, f32::MAX);
+            done = if over { Some(true) } else { (t > 300.0 || w.me.seated.is_none()).then_some(false) };
         }
         "ram" => {
             // Straight at a place without looking.

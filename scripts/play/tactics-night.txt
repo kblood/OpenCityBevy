@@ -1,0 +1,21 @@
+# The police search at night.
+#   node scripts/smoke.mjs --play scripts/play/tactics-night.txt --out test-results/tactics-night
+# Look at: torches in the officers' hands that light the ground, at most the nearest eight lamps at once, and with luck the dog.
+title off
+wait 2
+tap backspace 3
+hour 23
+weather clear
+guard
+place 250 256 0
+wait 2
+stars 2
+roam 60 police_saloon
+roam 20
+shot tactics-night-1-torches
+roam 20
+shot tactics-night-2-search
+near police_saloon 14
+gaze police_saloon 1.5
+shot tactics-night-3-car
+state
