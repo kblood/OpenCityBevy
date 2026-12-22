@@ -95,6 +95,12 @@ pub fn on_pontoon(p: Vec2) -> bool {
     (612.0..651.6).contains(&p.x) && PONTOONS.iter().any(|z| (p.y - z).abs() < if p.x < 620.0 { 0.5 } else { 1.0 })
 }
 
+/// Inside the fence of the army's depot, which `oc-army` builds; the city's export has only open ground there. Its few walls are not
+/// checked here.
+pub fn in_depot(p: Vec2) -> bool {
+    (36.0..124.0).contains(&p.x) && (546.0..638.0).contains(&p.y)
+}
+
 /// The paved ground of the airfield west of the city: runway, taxiways, apron, and the road and car park before the gate.
 pub fn on_airfield(p: Vec2) -> bool {
     let within = |x0: f32, x1: f32, z0: f32, z1: f32| (x0..x1).contains(&p.x) && (z0..z1).contains(&p.y);

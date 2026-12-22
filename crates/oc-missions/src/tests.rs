@@ -53,8 +53,14 @@ const WAYS: [Way; 8] = [(0, false, 0), (1, false, 0), (0, true, 0), (1, true, 0)
 impl World {
     fn new(mission: &Mission, way: Way) -> World {
         let map = made_up(mission);
-        let earlier: BTreeSet<&str> = mission.goals.iter().filter_map(|g| g.when.as_deref()).filter(|w| w.contains('/')).collect();
-        let chosen = earlier.iter().nth(way.2.min(earlier.len().max(1) - 1)).map(|t| t.to_string());
+        // One tag of each earlier mission that matters here.
+        let mut earlier: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+        for tag in mission.goals.iter().flat_map(|g| g.conditions()) {
+            if let Some((other, _)) = tag.trim_start_matches('!').split_once('/') {
+                earlier.entry(other).or_default().insert(tag);
+            }
+        }
+        let chosen: Vec<String> = earlier.values().filter_map(|t| t.iter().nth(way.2.min(t.len() - 1))).map(|t| t.to_string()).collect();
         let run = Run::new(Arc::new(mission.clone()), &map, chosen).expect("all places");
         // Not in the ring itself: a first goal at the giver's feet would be over at once.
         let at = mission.start.at(&map).unwrap() + Vec2::Y * 30.0;
@@ -360,7 +366,7 @@ fn lines_fit_the_picture() {
 #[test]
 fn the_files_say_nothing_unknown_and_all_can_be_reached() {
     let known = "goal text says limit shape needs stars stars_again to radius car who hold seconds from hint at against \
-        with lines far thing hideout ask picks watchers secret when gives level rival height stay";
+        with lines far thing hideout ask picks watchers secret when gives level rival height stay guards called_off fire";
     let known: BTreeSet<&str> = known.split(' ').collect();
     for id in missions().keys() {
         let file: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(assets().join(format!("{id}.json"))).unwrap()).unwrap();
@@ -444,7 +450,7 @@ fn a_boat_is_steered_from_place_to_place() {
 }
 
 /// Hideouts that missions already name and another lane still builds.
-const NOT_YET: [&str; 1] = ["sunray-motel"];
+const NOT_YET: [&str; 2] = ["sunray-motel", "sawgrass-tower"];
 
 /// Needs the exported city, which is not in the repository: `OC_CITY`, or `assets/imported/city-export`.
 #[test]
@@ -481,7 +487,7 @@ fn every_place_exists_and_can_be_reached() {
                 continue;
             };
             let there = match on {
-                Ground::Foot | Ground::Car | Ground::Air if sea::on_airfield(p) => Ok(()),
+                Ground::Foot | Ground::Car | Ground::Air if sea::on_airfield(p) || sea::in_depot(p) => Ok(()),
                 Ground::Car => map.by_car(&solids, p),
                 Ground::Foot if sea::on_pontoon(p) => Ok(()),
                 Ground::Foot => map.on_foot(&solids, p),
