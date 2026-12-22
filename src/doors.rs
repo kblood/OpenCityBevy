@@ -950,7 +950,9 @@ pub(crate) fn player_at_door(
         }
         return;
     }
-    let taken = vehicle.seats[0].is_some() || *motion == Motion::Guided || owner.0 != CORE && vehicle.keeper != Keeper::Player;
+    // The green bicycles at the stands are for everybody.
+    let anybodys = vehicle.pedalled() && vehicle.keeper == Keeper::Nobody || vehicle.keeper == Keeper::Player;
+    let taken = vehicle.seats[0].is_some() || *motion == Motion::Guided || owner.0 != CORE && !anybodys;
     let what = match (taken, model.bike.is_some()) {
         (true, _) => "STEAL",
         (_, true) => "GET ON",

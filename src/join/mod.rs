@@ -18,6 +18,7 @@ pub mod chart;
 pub mod chat;
 pub mod citylife;
 pub mod copter;
+pub mod cycling;
 pub mod den;
 pub mod encounters;
 pub mod errands;
@@ -148,6 +149,7 @@ impl Plugin for JoinPlugin {
         app.add_plugins(workshop::WorkshopJoin);
         app.add_plugins(citylife::CitylifeJoin);
         app.add_plugins(errands::ErrandsJoin);
+        app.add_plugins(cycling::CyclingJoin);
         app.add_plugins(wardrobe::WardrobeJoin);
         app.add_plugins(tactics::TacticsJoin);
         app.add_plugins(horses::HorsesJoin);

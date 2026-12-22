@@ -15,7 +15,7 @@
 //! - `meet [s]`: up to the nearest person in the street, until E would speak to them; `hitch [s]`: asks drivers who stand for a
 //!   ride until one takes the player along
 //! - `fight role n seconds`, `fire seconds [left|right|ahead]`
-//! - `near model metres [parked]`: sets the player down with a look at the nearest of these vehicles (`army_heli`, `roadblock` and `soldier` too,
+//! - `near model metres [parked|driven]`: sets the player down with a look at the nearest of these vehicles (`army_heli`, `roadblock` and `soldier` too,
 //!   `police:model` only if it is theirs, and `rescue:model` only if it was sent to help), `gaze model
 //!   seconds`: keeps looking at it, `flee metres`: sets the player down that far off or further, under a roof
 //! - `boot`: sets the player down behind their nearest car
@@ -623,7 +623,8 @@ impl Play {
     fn nearest(&self, w: &World, kind: &str) -> Option<Entity> {
         let good = |c: &&Wagon| {
             let free = c.vehicle.seats.iter().all(Option::is_none);
-            let normal = c.vehicle.shape > 0.3 && !c.lies && !self.shut_out.contains(&c.id) && c.half.x > 0.6;
+            let normal =
+                c.vehicle.shape > 0.3 && !c.lies && !self.shut_out.contains(&c.id) && (c.half.x > 0.6 || kind.starts_with("tallow_"));
             normal
                 && match kind {
                     "parked" => {
@@ -1454,7 +1455,8 @@ fn act(
         "near" | "gaze" => {
             let far = |b: &Body| b.at.distance(w.me.at);
             let parked = word(3) == "parked";
-            let of = |c: &&Wagon| named(c, word(1)) && watch::in_depot(c.at) == parked;
+            let ridden = |c: &Wagon| word(3) != "driven" || c.vehicle.seats[0].is_some();
+            let of = |c: &&Wagon| named(c, word(1)) && watch::in_depot(c.at) == parked && ridden(c);
             let body = |c: &Wagon| Body { at: c.at, yaw: c.yaw, velocity: c.velocity, half: c.half };
             let all = w.cars.iter().filter(of).map(body).chain(ships.iter().copied().filter(|_| word(1) == "army_heli"));
             let block = look.army.0.iter().find(|f| f.1 == oc_army::ROADBLOCK && word(1) == "roadblock");

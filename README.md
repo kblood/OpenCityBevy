@@ -58,6 +58,8 @@ In a car or on a motorbike (A and D lean it into the turn, Space is the rear bra
 | Mouse wheel | left | change weapon |
 | Tab, held | left, held | weapon wheel; only what fits out of the window is taken |
 
+On a bicycle W pedals and S brakes. Shift held (X and A on a gamepad) sprints for as long as the breath in the bar lasts, Space hops a kerb, and H rings the bell. A hard hit throws you off. Six stands with bicycles are in the city, five of them on the map: the green bicycles are for everybody, the others belong to somebody, and taking one is a theft, though fewer people notice. A bicycle stays where you leave it.
+
 In the water: C dives, Space comes up and climbs out at ladders and jetties, Shift swims faster. F boards a boat from a pontoon or out of the water, and gets off again. A boat steers like a car; under sail W and S work the sheet.
 
 Animals live here too. Pigeons, gulls and strays keep away from people who run and from noise; go slowly, or crouch, and E strokes a dog or a cat. Alligators lie on the banks of the lake and warn before they snap. Far out in the bay are dolphins, a manta and a shark, which swims rounds about a swimmer before it bites: leave the water, or hit it. Hurting an animal earns nothing; it lies stunned for a while and runs off. Only game is another matter, see below.
