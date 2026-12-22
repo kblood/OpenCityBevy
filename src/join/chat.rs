@@ -2,7 +2,6 @@
 
 use bevy::prelude::*;
 use oc_chat::wants::{self as chat, Kind, Known, Order, Place, Someone, Stranger, Street, Tip};
-use oc_contract::*;
 use oc_economy::{garage::GARAGES, respray, shops};
 use oc_hideouts::layout::LAYOUTS;
 use oc_hud::wants::SetMarker;

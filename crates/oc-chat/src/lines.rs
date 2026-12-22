@@ -1,7 +1,5 @@
 //! The words. Whoever speaks picks by their seed, so that the same person never answers the same question in two ways.
 
-use crate::talk::Kind;
-
 /// Four answers, by the kind of person: careful, curious, bold, timid.
 type ByKind = [&'static [&'static str]; 4];
 

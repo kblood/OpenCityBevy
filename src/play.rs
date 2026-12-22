@@ -2,11 +2,13 @@
 //! way: every notice, line, crime, wound, star and payment with its time. Without `--draw` there is no picture and no graphics
 //! card; with it, `shot` writes pictures. Always at most 30 frames a second. One command a line; `#` starts a remark.
 //!
-//! - `wait s`, `tap key [n]`, `hold key[+key] s`, `turn degrees [pitch]`, `shot name`, `state`, `log text`
+//! - `wait s`, `tap key [n]`, `hold key[+key] s`, `turn degrees [pitch]`, `shot name [key+key]` (keys still held), `state`, `log text`
 //! - `fast s [key+key]`: runs without the frame limit for so long, keys held, and tells the frame times, and of slow ones
 //!   where the time went, in ms
 //! - `police s`: tells where the patrol cars are
 //! - `walk x z`, `run x z`, `drive x z [speed] [through]`, `steal parked|driven|model [n]`, `out`, `dive`
+//! - `meet [s]`: up to the nearest person in the street, until E would speak to them; `hitch [s]`: asks drivers who stand for a
+//!   ride until one takes the player along
 //! - `fight role n seconds`, `fire seconds [left|right|ahead]`
 //! - `near model metres [parked]`: sets the player down with a look at the nearest of these vehicles (`army_heli`, `roadblock` and `soldier` too), `gaze model
 //!   seconds`: keeps looking at it, `flee metres`: sets the player down that far off or further, under a roof
@@ -752,6 +754,9 @@ fn key(name: &str) -> Option<KeyCode> {
         (KeyU, "u"),
         (KeyV, "v"),
         (KeyW, "w"),
+        (KeyX, "x"),
+        (KeyZ, "z"),
+        (Comma, "comma"),
         (Period, "period"),
         (Escape, "escape"),
         (Enter, "enter"),
@@ -1123,6 +1128,50 @@ fn act(
                 done = Some(false);
             }
         }
+        "meet" => {
+            // Up to whoever is nearest, until E would speak to them.
+            let free = w.people.iter().filter(|p| p.role == Role::Civilian && !p.dead && p.seated.is_none());
+            let near = free.min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)));
+            if w.prompt.text.contains("TALK") {
+                done = Some(true);
+            } else if let Some(p) = near {
+                if p.at.distance(w.me.at) > 1.6 {
+                    play.walk(&w, &mut hands, flat(p.at), false, 1.0);
+                } else {
+                    play.look(&w, &mut hands, p.at + Vec3::Y * 1.5);
+                }
+            }
+            done = done.or((t > number(1, 60.0)).then_some(false));
+        }
+        "hitch" => {
+            if first {
+                play.target = None;
+            }
+            if play.target.is_none() || play.part > 8.0 {
+                let stands = |c: &&Wagon| c.velocity.length() < 0.5 && c.half.x > 0.6 && !play.shut_out.contains(&c.id);
+                let driven = |c: &&Wagon| c.vehicle.keeper == Keeper::Civilian && c.vehicle.seats[0].is_some();
+                let far = |c: &Wagon| c.at.distance(w.me.at);
+                let near = w.cars.iter().filter(driven).filter(stands).min_by(|a, b| far(a).total_cmp(&far(b)));
+                (play.target, play.part) = (near.map(|c| c.id), 0.0);
+            }
+            play.part += dt;
+            if let Some(c) = play.target.and_then(|car| w.cars.iter().find(|c| c.id == car)) {
+                // The door on the right.
+                let door = flat(c.at) - Vec2::new(c.yaw.cos(), -c.yaw.sin()) * (c.half.x + 0.75);
+                if w.prompt.text.contains("RIDE ALONG") {
+                    if t % 0.8 < 0.12 {
+                        hands.keys.push(KeyCode::KeyE);
+                    }
+                } else if c.velocity.length() > 1.5 {
+                    play.target = None;
+                } else if play.walk(&w, &mut hands, door, true, 0.4) && play.part > 3.0 {
+                    // That driver has said no.
+                    play.shut_out.insert(c.id);
+                    play.target = None;
+                }
+            }
+            done = if w.me.seated.is_some() { Some(true) } else { (t > number(1, 90.0)).then_some(false) };
+        }
         "out" => done = if play.leave(&w, &mut hands) { Some(true) } else { (t > 12.0).then_some(false) },
         "dive" => {
             hands.keys.push(KeyCode::KeyW);
@@ -1447,6 +1496,7 @@ fn act(
             done = Some(true);
         }
         "shot" => {
+            hands.keys.extend(word(2).split('+').filter_map(key));
             match output.as_ref().and_then(|o| o.image.clone()) {
                 None => done = Some(true),
                 Some(image) => {
