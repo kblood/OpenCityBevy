@@ -105,7 +105,7 @@ const fn lies(what: Wreck, x: f32, z: f32, yaw: f32) -> Lies {
 pub const WRECKS: [Lies; 5] = [
     lies(Wreck::Coaster, 930.0, 400.0, 0.7),
     lies(Wreck::Plane, 738.0, -390.0, 2.2),
-    // Off the quay's edge, and off the northern headland.
+    // Off the quay's edge, and off the southern headland.
     lies(Wreck::Car, 618.5, 140.0, 1.2),
     lies(Wreck::Car, 672.0, 655.0, -2.4),
     lies(Wreck::Containers, HOLLOW.x, HOLLOW.y, 0.4),

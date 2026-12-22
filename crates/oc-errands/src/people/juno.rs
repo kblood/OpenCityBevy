@@ -66,7 +66,7 @@ pub static JUNO: Person = Person {
     gone: "Juno? They put her whistle on the lifeguard's hook. Nobody has dared to blow it.",
     day: [
         spot(594.0, -210.5, EAST, Stand, "on the promenade above the beach"),
-        spot(594.0, -257.5, EAST, Eats, "on the promenade, at the south end of the beach"),
+        spot(594.0, -257.5, EAST, Eats, "on the promenade, at the north end of the beach"),
         spot(594.0, -173.5, EAST, Stand, "on the promenade by the mole"),
         spot(520.0, -260.0, WEST, Call, "in front of her house, at the east end of Alderbank"),
     ],
@@ -143,7 +143,7 @@ pub static SCENES: &[Scene] = &[
         ],
         folk: &[],
     },
-    // A line of yellow buoys from the mole to the south end, and a board on the promenade.
+    // A line of yellow buoys from the mole to the north end, and a board on the promenade.
     Scene {
         id: "swimmers",
         when: After("whose-bay/swimmers"),

@@ -21,7 +21,7 @@ const TAKEN: [[f32; 4]; 4] =
 /// The wetland, least and greatest corner, and a place in its lagoon by which one knows that it is there.
 pub const MARSH: (Vec2, Vec2) = (Vec2::new(84.0, -1000.0), Vec2::new(659.0, -700.0));
 const LAGOON: Vec2 = Vec2::new(262.0, -845.0);
-/// The ways from the south avenue into the wetland and to its camp: nobody lives on them, but some cross.
+/// The ways from the north avenue into the wetland and to its camp: nobody lives on them, but some cross.
 const ROAD: [Vec2; 8] = [
     Vec2::new(0.0, -611.0),
     Vec2::new(0.0, -672.0),

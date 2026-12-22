@@ -7,18 +7,18 @@ use glam::{Vec2, Vec3};
 pub const SEA: f32 = -2.0;
 pub const POND: f32 = -0.25;
 pub const QUAY: f32 = 612.0;
-/// The outer face of the headlands, and the harbour's mouth.
+/// The outer face of the headlands, and the harbour's mouth. North is -z on the map, so the two last have each other's name.
 pub const EDGE: f32 = 659.0;
 const NORTH: f32 = 612.0;
 const SOUTH: f32 = -659.0;
-/// The mole: harbour north of it, beach south of it.
+/// The mole: harbour south of it, beach north of it.
 pub const MOLE: f32 = -150.0;
 pub const LAKE: Vec2 = Vec2::new(-190.0, 600.0);
 pub const LAKE_RADII: Vec2 = Vec2::new(126.0, 31.0);
 /// Boats turn round here.
 pub const FAR: Vec2 = Vec2::new(1250.0, 1000.0);
 
-/// The reef's middle, on the open shelf off the south pontoon, clear of the rounds of the boats and of the wrecks.
+/// The reef's middle, on the open shelf off the north pontoon, clear of the rounds of the boats and of the wrecks.
 pub const REEF: Vec2 = Vec2::new(790.0, 150.0);
 pub const REEF_ROUND: f32 = 44.0;
 /// The bay's big shark keeps out of here; the reef has sharks of its own, and they have manners.
@@ -49,7 +49,7 @@ pub const BOARD_YAW: f32 = -std::f32::consts::FRAC_PI_2;
 pub const WHALES: Vec2 = Vec2::new(1112.0, -60.0);
 pub const WHALES_RADII: Vec2 = Vec2::new(62.0, 300.0);
 
-/// The biologist on the south pontoon, by the diving tank.
+/// The biologist on the north pontoon, by the diving tank.
 pub const FALK: Vec3 = Vec3::new(644.5, -1.45, 55.9);
 pub const FALK_YAW: f32 = std::f32::consts::PI;
 /// The whale boat lies at the middle pontoon with its bow to the sea, across from the seaplane. The ferry stops at the two others.

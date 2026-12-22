@@ -1,4 +1,4 @@
-//! The biologist on the south pontoon, the skipper on the middle one, and the skipper's boat.
+//! The biologist on the north pontoon, the skipper on the middle one, and the skipper's boat.
 
 use super::{Sealife, US};
 use crate::{

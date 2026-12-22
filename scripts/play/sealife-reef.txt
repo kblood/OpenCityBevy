@@ -7,7 +7,7 @@ tap backspace
 guard
 hour 13
 weather clear
-# The biologist on the south pontoon has a camera to lend, and the tank stands beside her
+# The biologist on the north pontoon has a camera to lend, and the tank stands beside her
 place 642.5 55.3 75
 wait 1
 reads 4 DR. FALK

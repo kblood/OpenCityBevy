@@ -1,5 +1,5 @@
 # Fishing on foot: over the promenade's step onto the mole, a line into the harbour, one from its end, the fish buyer, a rod of
-# one's own, and the north pontoon.
+# one's own, and the south pontoon.
 #   node scripts/smoke.mjs --play scripts/play/leisure-fishing.txt --out test-results/leisure-fishing
 title off
 tap backspace
@@ -65,7 +65,7 @@ shot fishing-11-his-menu
 tap backspace
 wait 0.5
 
-# ---- the north pontoon
+# ---- the south pontoon
 place 647 415 90
 wait 2
 walk 650.6 414.6 20

@@ -1,4 +1,4 @@
-//! The ranger's hut by the south avenue, the bins of the camp in the wetland, and what grows: all that stands still.
+//! The ranger's hut by the north avenue, the bins of the camp in the wetland, and what grows: all that stands still.
 
 use crate::{
     batch::{Batch, Eye},
@@ -11,7 +11,7 @@ use crate::{
 use glam::{Affine3A, Quat, Vec2, Vec3};
 use oc_city::collide::{Kind, Obb, World};
 
-/// The middle of the hut's floor. It looks at the city, and stands beside the end of the south avenue.
+/// The middle of the hut's floor. It looks at the city, and stands beside the end of the north avenue.
 pub const HUT: Vec3 = Vec3::new(-24.0, 0.0, -634.0);
 const SIZE: Vec3 = Vec3::new(3.6, 2.6, 2.8);
 /// Where the ranger waits, and which way they look.
