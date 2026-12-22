@@ -289,6 +289,50 @@ fn a_loaded_game_begins_with_people_at_once() {
 }
 
 #[test]
+fn a_fight_drives_off_only_those_beside_it() {
+    let mut g = Game::new(Vec2::new(636.0, -230.0), 0, 12.0);
+    g.run(3.0);
+    let at = Vec3::new(places::COURT.x, 1.0, places::COURT.y);
+    g.app.world_mut().write_message(Alarm { at, kind: AlarmKind::Fight, by: None, reach: 14.0 });
+    g.run(0.2);
+    let all = g.all();
+    assert_eq!(all.iter().filter(|p| matches!(p.1, Does::Volley(_)) && p.2 == State::Fleeing).count(), 4);
+    let calm = |p: &&(&str, Does, State)| p.1.fixed() && p.2 == State::There;
+    assert_eq!(all.iter().filter(calm).count(), all.iter().filter(|p| p.1.fixed()).count(), "{all:?}");
+    assert!(g.app.world().resource::<Places>().find("beach").unwrap().open);
+    // For a while nobody takes their places.
+    g.run(12.0);
+    assert!(g.all().iter().all(|p| !matches!(p.1, Does::Volley(_))));
+}
+
+/// The water carries those who swim: whoever leaves must not be let fall out of its hands.
+#[test]
+fn swimmers_leave_as_the_water_carries_them() {
+    let mut g = Game::new(Vec2::new(636.0, -230.0), 0, 12.0);
+    g.run(3.0);
+    let world = g.app.world_mut();
+    let swims: Vec<Entity> = {
+        let all: Vec<_> = world.query::<(Entity, &Guest)>().iter(world).map(|(e, g)| (e, g.venue, g.spot)).collect();
+        let live = &world.resource::<Places>().live;
+        all.into_iter().filter(|(_, v, s)| live[*v].venue.spots[*s].does == Does::Swim).map(|s| s.0).collect()
+    };
+    assert_eq!(swims.len(), 3);
+    swims.iter().for_each(|e| *world.get_mut::<Motion>(*e).unwrap() = Motion::Guided);
+    world.resource_mut::<Weather>().rain = 0.8;
+    let mut leaves = 0;
+    for _ in 0..140 {
+        g.app.update();
+        for e in &swims {
+            let world = g.app.world();
+            let Some(guest) = world.get::<Guest>(*e) else { continue };
+            leaves += (guest.state == State::Going) as usize;
+            assert_eq!(world.get::<Motion>(*e), Some(&Motion::Guided));
+        }
+    }
+    assert!(leaves > 0);
+}
+
+#[test]
 fn one_witness_calls_and_stops_when_hurt() {
     let mut g = Game::new(Vec2::new(636.0, -230.0), 0, 12.0);
     g.run(3.0);

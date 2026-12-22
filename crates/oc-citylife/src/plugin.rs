@@ -31,6 +31,9 @@ pub const RANK_CHAT: u8 = 3;
 const CALM: f64 = 240.0;
 /// Shots scatter the people within so many metres.
 const PANIC: f32 = 70.0;
+/// A fight, a drawn weapon or a body only those within so many metres, and for so many seconds nobody new comes.
+const FRIGHT: f32 = 20.0;
+const SHY: f64 = 20.0;
 
 fn flat(v: Vec3) -> Vec2 {
     Vec2::new(v.x, v.z)
@@ -328,7 +331,7 @@ struct Heard<'w, 's> {
     died: MessageReader<'w, 's, Died>,
 }
 
-/// Shots, blows and the police empty a place; whoever saw a crime phones.
+/// Shots, blows and the police empty a place, a fight drives off those beside it; whoever saw a crime phones.
 fn listen(
     (town, clock, wanted): (Res<Town>, Res<Clock>, Res<Wanted>),
     mut heard: Heard,
@@ -341,9 +344,24 @@ fn listen(
     let now = clock.seconds;
     // Who is gone from where, and from what they run.
     let mut scares: Vec<(usize, Vec2)> = Vec::new();
-    for a in heard.alarms.read().filter(|a| matches!(a.kind, AlarmKind::Gunshot | AlarmKind::Blast)) {
-        let reach = a.reach.min(PANIC);
+    for a in heard.alarms.read() {
         let danger = flat(a.at);
+        match a.kind {
+            AlarmKind::Gunshot | AlarmKind::Blast => {}
+            AlarmKind::Fight | AlarmKind::WeaponDrawn | AlarmKind::Body => {
+                let reach = a.reach.min(FRIGHT);
+                for (who, body, mut g) in &mut guests {
+                    if a.by != Some(who) && g.state != State::Fleeing && body.at.distance(a.at) < reach {
+                        g.flee(danger, now);
+                        let l = &mut places.live[g.venue];
+                        l.next = l.next.max(now + SHY);
+                    }
+                }
+                continue;
+            }
+            _ => continue,
+        }
+        let reach = a.reach.min(PANIC);
         // A place is empty for a while even if nobody was there to run.
         let at = |l: &Live| l.near && danger.distance(l.venue.middle) < l.venue.reach + reach;
         scares.extend(places.live.iter().enumerate().filter(|(_, l)| at(l)).map(|(i, _)| (i, danger)));

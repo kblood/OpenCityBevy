@@ -41,6 +41,8 @@ pub(crate) struct Guest {
     progress: Progress,
     /// So many of the places on the way in, [`Spot::by`], are behind them.
     legs: usize,
+    /// It is we who hold them to their spot, and not the water or somebody else: only then may we let them go.
+    held: bool,
 }
 /// So near to one of the places on their way they turn to the next.
 const TURNS: f32 = 0.7;
@@ -63,6 +65,7 @@ impl Guest {
             looked: 0.0,
             progress: Progress::default(),
             legs: 0,
+            held: false,
         }
     }
 
@@ -149,7 +152,9 @@ pub(super) fn minds(
         }
         if dead {
             // The dead stay where they are; core looks after them.
-            motion.set_if_neq(Motion::Free);
+            if g.held {
+                motion.set_if_neq(Motion::Free);
+            }
             out.release.write(Release { entity: e, to: "core" });
             out.commands.entity(e).try_remove::<(Guest, Posture, Load)>();
             continue;
@@ -176,7 +181,9 @@ pub(super) fn minds(
             if g.state != State::Fleeing {
                 g.flee(flat(player), now);
             }
-            motion.set_if_neq(Motion::Free);
+            if std::mem::take(&mut g.held) {
+                motion.set_if_neq(Motion::Free);
+            }
             *walk = Walk::default();
             continue;
         }
@@ -202,6 +209,7 @@ pub(super) fn minds(
                 body.at = ride::gate(places.foot);
                 body.velocity = Vec3::ZERO;
                 *motion = Motion::Free;
+                g.held = false;
             } else if g.state != State::There && body.at.distance(player) > 100.0 && eye.misses(&town.solids, body.at) {
                 out.commands.entity(e).try_despawn();
             }
@@ -230,6 +238,7 @@ pub(super) fn minds(
             State::There => match spot.does {
                 d if d.fixed() => {
                     motion.set_if_neq(Motion::Guided);
+                    g.held = true;
                     let to = l.spot(g.spot, wheel.angle, places.foot);
                     if let Does::Cabin(_) = d {
                         continue;
@@ -309,7 +318,9 @@ pub(super) fn minds(
                 }
             },
             State::Going | State::Fleeing => {
-                motion.set_if_neq(Motion::Free);
+                if std::mem::take(&mut g.held) {
+                    motion.set_if_neq(Motion::Free);
+                }
                 if loaded {
                     out.commands.entity(e).try_remove::<Load>();
                 }
