@@ -53,5 +53,7 @@ impl Plugin for SystemsPlugin {
         ));
         app.add_plugins(oc_wildlife::plugin::WildlifePlugin);
         timetable::claim(app, "wildlife");
+        app.add_plugins(oc_hunting::plugin::HuntingPlugin);
+        timetable::claim(app, "hunting");
     }
 }

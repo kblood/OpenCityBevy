@@ -24,7 +24,7 @@ pub struct Law {
     pub today: [u32; GAME.len()],
     pub day: u32,
     /// When the last fine was, in seconds of play.
-    fined: Option<f64>,
+    pub(crate) fined: Option<f64>,
 }
 
 /// What a shot at an animal means.

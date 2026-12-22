@@ -125,7 +125,7 @@ pub fn hold(model: &str, half: Vec3) -> Hold {
     if is(&BOATS) {
         return Hold { room: 3, open: Some(0.35) };
     }
-    if is(&["pickup", "ute", "flatbed", "tow_truck"]) {
+    if is(&["pickup", "flatbed", "tow_truck"]) {
         return Hold { room: 4, open: Some(0.95) };
     }
     if is(&["bike", "scooter", "moto", "cycle", "fire_engine", "skarv", "tank"]) || half.x < 0.6 {
@@ -137,7 +137,7 @@ pub fn hold(model: &str, half: Vec3) -> Hold {
     if is(&["suv", "wagon", "jeep"]) {
         return shut(4);
     }
-    if is(&["coupe", "sport"]) {
+    if is(&["coupe", "roadster", "sport"]) {
         return shut(1);
     }
     // A boot takes two, if one folds the legs in.
@@ -188,18 +188,7 @@ impl Bag {
             _ => Shot::Second,
         };
         let torn = wound.is_some_and(|w| w.torn);
-        self.all.push(Carcass {
-            game,
-            id,
-            kilos: game.weighs(long),
-            at,
-            yaw: 0.0,
-            shot,
-            torn,
-            over,
-            lies: Lies::Ground,
-            alone: 0.0,
-        });
+        self.all.push(Carcass { game, id, kilos: game.weighs(long), at, yaw: 0.0, shot, torn, over, lies: Lies::Ground, alone: 0.0 });
         self.all.last()
     }
 

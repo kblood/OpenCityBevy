@@ -250,7 +250,10 @@ fn house() -> Part {
         let (low, high) = (v(long * side, eave, deep * side), v(long * side, ridge, 0.0));
         let across = Vec3::X * 2.0 * long * side;
         p.face([low - across, low, high, high - across], paint(shade[i], 0));
-        p.face([high - across - Vec3::Y * 0.12, high - Vec3::Y * 0.12, low - Vec3::Y * 0.12, low - across - Vec3::Y * 0.12], paint(DARK, 0));
+        p.face(
+            [high - across - Vec3::Y * 0.12, high - Vec3::Y * 0.12, low - Vec3::Y * 0.12, low - across - Vec3::Y * 0.12],
+            paint(DARK, 0),
+        );
         // Two rows of shingles stand out a little.
         for t in [0.34, 0.68] {
             let at = low.lerp(high, t) - across / 2.0 + Vec3::Y * 0.05;

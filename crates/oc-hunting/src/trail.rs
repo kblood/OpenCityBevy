@@ -189,8 +189,7 @@ fn feet(foot: Foot) -> Part {
 
 impl Default for Shapes {
     fn default() -> Shapes {
-        let order =
-            [Foot::Hoof { heavy: false }, Foot::Hoof { heavy: true }, Foot::Paw, Foot::Bear, Foot::Hop, Foot::Tail].map(feet);
+        let order = [Foot::Hoof { heavy: false }, Foot::Hoof { heavy: true }, Foot::Paw, Foot::Bear, Foot::Hop, Foot::Tail].map(feet);
         let mut luck = Luck(77);
         let mut dung = Part::default();
         for _ in 0..7 {

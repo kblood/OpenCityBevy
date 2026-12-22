@@ -80,11 +80,11 @@ pub struct Tasks {
     pub stag: bool,
     pub thief: Option<Thief>,
     /// Seconds without a sign of them, although they are meant to be there.
-    gone: f32,
+    pub(crate) gone: f32,
     /// The advice for the first wait is given.
-    hinted: bool,
+    pub(crate) hinted: bool,
     /// The day on which the poacher got away or was not there: not before the next.
-    missed: Option<u32>,
+    pub(crate) missed: Option<u32>,
 }
 
 /// The place where the poacher is tonight, by the hides there are.

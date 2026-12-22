@@ -114,7 +114,12 @@ impl Hunting {
         if self.tasks.first == First::Done {
             let work = [
                 (Job::Boar, "Work: boar in the fields", tasks::BOAR_PAYS, "One big boar eats the farm's last field, from five to eight."),
-                (Job::Poacher, "Work: catch a poacher", tasks::POACHER_PAYS, "Nights from nine, near one of the hides. Creep, then take them by the collar."),
+                (
+                    Job::Poacher,
+                    "Work: catch a poacher",
+                    tasks::POACHER_PAYS,
+                    "Nights from nine, near one of the hides. Creep, then take them by the collar.",
+                ),
             ];
             for (job, text, pays, note) in work {
                 let on = self.tasks.on == Some(job);

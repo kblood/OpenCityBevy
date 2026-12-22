@@ -18,6 +18,7 @@ pub mod den;
 pub mod encounters;
 pub mod estate;
 pub mod fight;
+pub mod hunting;
 pub mod rescue;
 pub mod rooms;
 pub mod rumble;
@@ -117,5 +118,6 @@ impl Plugin for JoinPlugin {
         app.add_plugins(wardrobe::WardrobeJoin);
         app.add_plugins(tactics::TacticsJoin);
         app.add_plugins(wildlife::WildlifeJoin);
+        app.add_plugins(hunting::HuntingJoin);
     }
 }

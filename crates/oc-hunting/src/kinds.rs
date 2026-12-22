@@ -50,9 +50,7 @@ impl Game {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Foot {
     /// Two halves, and two points behind them for the heavy ones.
-    Hoof {
-        heavy: bool,
-    },
+    Hoof { heavy: bool },
     /// One pad and four toes.
     Paw,
     /// As a paw, but as wide as a plate and with claws.

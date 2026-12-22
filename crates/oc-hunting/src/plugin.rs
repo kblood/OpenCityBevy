@@ -161,7 +161,11 @@ fn read(v: &Value) -> Kept {
     let mut law = Law { until: day(&v["until"]).unwrap_or(0.0), banned: day(&v["banned"]).unwrap_or(0.0), ..Law::default() };
     law.day = whole(&v["day"]);
     law.today = std::array::from_fn(|i| whole(&v["today"][i]));
-    let kit = Kit { call: is(&v["call"]), feed: whole(&v["feed"]).min(crate::shop::MOST_FEED), lent: std::array::from_fn(|i| day(&v["lent"][i])) };
+    let kit = Kit {
+        call: is(&v["call"]),
+        feed: whole(&v["feed"]).min(crate::shop::MOST_FEED),
+        lent: std::array::from_fn(|i| day(&v["lent"][i])),
+    };
     let best: [f32; GAME.len()] = std::array::from_fn(|i| day(&v["best"][i]).unwrap_or(0.0).min(5_000.0) as f32);
     let records = Records { best, sold: whole(&v["sold"]), trophies: (whole(&v["trophies"]) & 0x7f) as u8 };
     let first = [First::Unasked, First::Weapon, First::Wait, First::Bring, First::Done][whole(&v["first"]).min(4) as usize];
@@ -255,7 +259,14 @@ impl Around<'_, '_> {
 // ---- thinking -------------------------------------------------------------------------------------------------------------
 
 /// What may be shot and how the hunter smells, written only when it is something else than before.
-fn tell_animals(near: Around, pressed: Res<Pressed>, lodge: Res<Lodge>, mut season: ResMut<Season>, mut hunt: ResMut<Hunt>, mut sign: ResMut<Sign>) {
+fn tell_animals(
+    near: Around,
+    pressed: Res<Pressed>,
+    lodge: Res<Lodge>,
+    mut season: ResMut<Season>,
+    mut hunt: ResMut<Hunt>,
+    mut sign: ResMut<Sign>,
+) {
     let hunting = &lodge.hunting;
     let sight = near.look(&lodge.folk, hunting.thief(), pressed.focus, pressed.is(Action::Crouch));
     let s = near.see(&sight);

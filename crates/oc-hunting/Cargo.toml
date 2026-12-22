@@ -20,7 +20,8 @@ oc-contract = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 
 [dev-dependencies]
-# The picture of the lodge and the tracks, drawn without a graphics card.
+# The picture of the lodge, the weapons and the tracks, drawn without a graphics card.
+oc-figures = { path = "../oc-figures" }
 png = "0.18"
 
 [lints]
