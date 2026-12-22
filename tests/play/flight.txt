@@ -1,0 +1,166 @@
+# Everything that flies, in pictures. OpenCityBevy --play tests/play/flight.txt --draw --out <folder>
+title off
+guard
+hour 14
+weather clear
+
+# ---- the airfield and every aircraft from outside
+place -712 0 -90
+turn -90 0.03
+wait 2
+shot 01-airfield-gate
+place -826 49 -135
+turn -135 0.10
+wait 1.5
+shot 02-plover
+place -822 -29 -135
+turn -135 0.06
+wait 1
+shot 03-courier-twin
+place -775 65 -135
+turn -135 0.12
+wait 1
+shot 04-swift
+place -683 53 -135
+turn -135 0.10
+wait 1
+shot 05-ultralight
+place 577 -52 135
+turn 135 0.10
+wait 2
+shot 06-kestrel
+place 606 232 77
+turn 77 0.12
+wait 1
+shot 07-pelican
+walk 632 235
+state
+
+# ---- the airfield from the air
+air plover_plane -640 110 60 -110 28
+turn -110 0.45
+wait 0.4
+shot 08-airfield-air
+wait 2
+turn -60 0.6
+shot 09-airfield-air-2
+
+# ---- roofs with a pad
+air kestrel_heli 92 17 109 -90 0
+wait 1.5
+shot 10-hospital-pad
+air kestrel_heli 274 21 155 -90 0
+wait 1.5
+shot 11-police-pad
+
+# ---- over downtown
+air osprey_heli 60 45 330 180 12
+wait 2.5
+shot 12-heli-downtown
+hold w 4
+shot 13-heli-downtown-fast
+hold w+a 1.5
+shot 14-heli-turn
+state
+
+# ---- from high up
+air kestrel_heli 0 170 560 180 0
+wait 3
+shot 15-high-day
+turn 90 0.12
+shot 16-high-day-bay
+turn -90 0.12
+wait 0.3
+shot 17-high-day-west
+turn 180 0.8
+wait 0.3
+shot 18-high-day-down
+
+# ---- planes
+air swift_stunt 250 80 -500 -40 36
+wait 2.5
+shot 19-swift-chase
+hold a 1.6
+shot 20-swift-bank
+air courier_twin -500 70 300 60 34
+wait 2.5
+shot 21-courier-chase
+state
+
+# ---- the edges of the world
+air plover_plane -1650 60 -1450 -135 28
+wait 3
+shot 22-edge-west
+air plover_plane 560 60 -900 160 28
+wait 2.5
+shot 23-headland
+air pelican_seaplane 1500 60 0 90 28
+wait 4
+shot 24-edge-sea
+state
+
+# ---- the seaplane on the water, and off it
+air pelican_seaplane 700 -1.2 330 165 0
+wait 4
+shot 25-seaplane-floats
+hold space 5
+shot 26-seaplane-runs
+hold space 9
+hold space+s 4
+shot 27-seaplane-off
+state
+
+# ---- landings
+air kestrel_heli 585 14 -60 -90 0
+wait 1
+hold shift 7
+wait 1
+shot 28-heli-landed
+state
+air plover_plane -900 13 285 180 20
+hold shift 2
+wait 1.5
+shot 29-plane-approach
+state
+hold shift+s 2
+state
+hold s 2
+wait 5
+shot 30-plane-landed
+state
+
+# ---- the parachute
+air kestrel_heli 40 170 380 180 10
+wait 1
+tap f
+wait 3
+shot 31-parachute
+turn 180 0.7
+shot 32-parachute-down
+wait 20
+state
+wait 12
+shot 33-after-the-jump
+state
+
+# ---- dusk and night
+air off
+hour 19.5
+air kestrel_heli 0 170 560 180 0
+wait 3
+shot 34-high-dusk
+hour 23
+wait 3
+shot 35-high-night
+turn 180 0.6
+wait 0.3
+shot 36-high-night-down
+air osprey_heli 60 45 330 180 12
+wait 3
+shot 37-heli-night
+air plover_plane -640 90 60 -110 28
+turn -110 0.45
+wait 0.4
+shot 38-airfield-night
+place -712 0 -90
+state

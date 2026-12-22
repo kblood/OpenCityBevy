@@ -2,7 +2,8 @@
 //! way: every notice, line, crime, wound, star and payment with its time. Without `--draw` there is no picture and no graphics
 //! card; with it, `shot` writes pictures. Always at most 30 frames a second. One command a line; `#` starts a remark.
 //!
-//! - `wait s`, `tap key [n]`, `hold key s`, `turn degrees [pitch]`, `shot name`, `state`, `log text`
+//! - `wait s`, `tap key [n]`, `hold key[+key] s`, `turn degrees [pitch]`, `shot name`, `state`, `log text`
+//! - `speed s`: lets the frames run free on the real clock and tells how long they take
 //! - `police s`: tells where the patrol cars are
 //! - `walk x z`, `run x z`, `drive x z [speed] [through]`, `steal parked|driven|model [n]`, `out`, `dive`
 //! - `fight role n seconds`, `fire seconds [left|right|ahead]`
@@ -11,7 +12,8 @@
 //!   shortly before each goal
 //! - `until what seconds`: `dead alive stars:N nostars menu nomenu goal nogoal setback foot car` ends the run's step early
 //! - helps that a player does not have: `place x z [degrees]`, `hour h`, `weather w`, `give weapon n`, `cash n`, `heal`, `stars n`,
-//!   `guard [off]` (wounds close at once), `strike role n [metres]` (the nearest die)
+//!   `air model x y z degrees speed` (flying one), `air off` (back on foot, then `place`), `guard [off]` (wounds close at once),
+//!   `strike role n [metres]` (the nearest die)
 
 use crate::{
     game::{Game, Loader},
@@ -26,7 +28,10 @@ use bevy::{
         mouse::{MouseButtonInput, MouseMotion},
     },
     prelude::*,
-    render::view::screenshot::{Screenshot, ScreenshotCaptured},
+    render::{
+        Render, RenderApp, RenderSystems,
+        view::screenshot::{Screenshot, ScreenshotCaptured},
+    },
     time::TimeUpdateStrategy,
 };
 use oc_contract::*;
@@ -157,6 +162,9 @@ struct Play {
     health: f32,
     done: bool,
     failed: Vec<String>,
+    /// For `speed`: when the last frame was, and how long each took.
+    frame: Option<Instant>,
+    times: Vec<f32>,
 }
 
 fn flat(v: Vec3) -> Vec2 {
@@ -587,11 +595,12 @@ impl Play {
         self.say(
             w.clock.seconds,
             format!(
-                "STATE day {} {:.1} h at {:.0} {:.0} {car}, act {:?}, health {:.0}, ${cash}, stars {} cooling {:.2}, holds '{}' {}/{}, officers {} ({} dead here; {} seen, {} of them died; {} police cars seen), people {}, cars {}, goal '{}', menu '{}' '{}', prompt '{}'",
+                "STATE day {} {:.1} h at {:.0} {:.0}, {:.1} up, {car}, act {:?}, health {:.0}, ${cash}, stars {} cooling {:.2}, holds '{}' {}/{}, officers {} ({} dead here; {} seen, {} of them died; {} police cars seen), people {}, cars {}, goal '{}', menu '{}' '{}', prompt '{}'",
                 w.clock.day,
                 w.clock.hour,
                 w.me.at.x,
                 w.me.at.z,
+                w.me.at.y,
                 w.me.act,
                 w.me.health,
                 w.wanted.stars,
@@ -718,6 +727,8 @@ struct Send<'w> {
     stars: MessageWriter<'w, oc_police::wants::SetStars>,
     hurt: MessageWriter<'w, Hurt>,
     teleport: MessageWriter<'w, Teleport>,
+    strategy: ResMut<'w, TimeUpdateStrategy>,
+    pace: ResMut<'w, smoke::Pace>,
 }
 
 fn act(
@@ -869,6 +880,27 @@ fn act(
             }
             done = (t > number(1, 30.0)).then_some(true);
         }
+        "speed" => {
+            let real = play.frame.replace(Instant::now()).map_or(0.0, |f| f.elapsed().as_secs_f32());
+            if first {
+                play.times.clear();
+            } else {
+                play.part += real;
+                // The first half second is for whatever came before.
+                if play.part > 0.5 {
+                    play.times.push(real * 1000.0);
+                }
+            }
+            let over = play.part > number(1, 5.0);
+            send.pace.frame = over.then_some(FRAME);
+            *send.strategy =
+                if over { TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(dt)) } else { TimeUpdateStrategy::Automatic };
+            if over {
+                play.say(w.clock.seconds, format!("frame ms {}", smoke::statistics(&play.times)));
+                play.frame = None;
+                done = Some(true);
+            }
+        }
         "state" => {
             play.status(&w, look.wallet.cash);
             done = Some(true);
@@ -885,7 +917,7 @@ fn act(
             done = (t >= 0.4 * times).then_some(true);
         }
         "hold" => {
-            hands.keys.extend(key(word(1)));
+            hands.keys.extend(word(1).split('+').filter_map(key));
             done = (t >= number(2, 1.0)).then_some(true);
         }
         "turn" => {
@@ -1047,6 +1079,12 @@ fn act(
         }
         "place" => {
             place = Some((to, number(3, 0.0).to_radians()));
+            done = Some(true);
+        }
+        "air" => {
+            let (id, at) = (word(1).to_owned(), Vec3::new(number(2, 0.0), number(3, 100.0), number(4, 0.0)));
+            let (yaw, speed) = (number(5, 0.0).to_radians(), number(6, 0.0));
+            commands.queue(move |world: &mut bevy::prelude::World| _ = crate::join::air::aloft(world, me_id, &id, at, yaw, speed));
             done = Some(true);
         }
         "hour" => {
@@ -1302,9 +1340,14 @@ impl Plugin for PlayPlugin {
                 health: 100.0,
                 done: false,
                 failed: Vec::new(),
+                frame: None,
+                times: Vec::new(),
             })
             .add_plugins(PacePlugin)
             .add_systems(First, act)
             .add_systems(Last, listen);
+        if let Some(render) = app.get_sub_app_mut(RenderApp) {
+            render.add_systems(Render, smoke::wait_for_gpu.after(RenderSystems::Render));
+        }
     }
 }

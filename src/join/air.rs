@@ -5,10 +5,13 @@ use super::solids::edit;
 use crate::game::Game;
 use bevy::prelude::*;
 use oc_air::{
-    spec::Kind,
+    flight::Craft,
+    places::SPOTS,
+    plugin::{Aircraft, Hangar},
+    spec::{IDS, Kind},
     wants::{self as air, AirSolid, CameraWish, Drone, Engine, FlightNow, Gauge, Rider},
 };
-use oc_contract::Town;
+use oc_contract::{Act, Keeper, Seated, Town, Vehicle};
 use oc_figures::wants::{Perch, Rides};
 use oc_hud::wants::{Flight, Instruments};
 use oc_sound::wants::Hum;
@@ -98,6 +101,28 @@ pub fn instruments(now: Res<FlightNow>, mut hud: ResMut<Flight>) {
         Instruments { height: g.height, climb: g.climb, heading: g.heading, power: g.kind.map(|_| g.lever), word, alarm }
     });
     hud.set_if_neq(Flight(shown));
+}
+
+/// For tests and scripts: takes somebody out of the aircraft they are in, which is gone, and with an `id` puts them at the controls
+/// of a new one, flying at `speed`. A helicopter hovers at 0; on the ground its rotor turns.
+pub fn aloft(world: &mut World, who: Entity, id: &str, at: Vec3, yaw: f32, speed: f32) -> Option<Entity> {
+    if let Some(old) = world.get::<Seated>(who).map(|s| s.car).filter(|c| world.get::<Aircraft>(*c).is_some()) {
+        world.entity_mut(who).remove::<(Seated, Rider)>();
+        world.entity_mut(old).despawn();
+    }
+    let hangar = world.resource::<Hangar>().clone();
+    let Some(kind) = IDS.iter().position(|i| *i == id) else {
+        world.entity_mut(who).insert(Act::Move);
+        return None;
+    };
+    let craft = Craft::flying(&hangar.0[kind].spec, at, yaw, speed);
+    let paint = SPOTS.iter().find(|s| s.model == id).map_or(0xffffff, |s| s.paint);
+    let car = world.spawn(Aircraft::new(kind, craft).bundle(&hangar, paint, Keeper::Player)).id();
+    if let Some(mut vehicle) = world.get_mut::<Vehicle>(car) {
+        vehicle.seats[0] = Some(who);
+    }
+    world.entity_mut(who).insert((Seated { car, seat: 0 }, Act::Sit));
+    Some(car)
 }
 
 #[cfg(test)]
