@@ -4,25 +4,13 @@
 //! [--out <file>]` plays without drawing and prints a JSON summary. `--bot` lets the wandering bot play, also in a window.
 
 use bevy::{
-    app::{ScheduleRunnerPlugin, TaskPoolPlugin},
-    audio::{AudioPlugin, AudioSource},
-    log::{BoxedLayer, LogPlugin, tracing_subscriber::Layer},
+    app::ScheduleRunnerPlugin,
     prelude::*,
-    render::{
-        RenderPlugin,
-        settings::{RenderCreation, WgpuSettings},
-    },
     window::{ExitCondition, PresentMode, WindowResolution},
     winit::WinitPlugin,
 };
-use oc_economy::save::Store;
-use oc_hud::wants::{AtTitle, SettingsFile};
-use opencity_bevy::{bot, core, game, headless, smoke, stage, systems, window_check};
+use opencity_bevy::{bot, game, headless, smoke, stage, start, window_check};
 use std::{path::PathBuf, process::ExitCode, time::Duration};
-
-fn count_errors(_: &mut App) -> Option<BoxedLayer> {
-    Some(smoke::ErrorCounter.boxed())
-}
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -55,34 +43,18 @@ fn main() -> ExitCode {
         .unwrap_or(if offscreen { UVec2::new(1920, 1080) } else { UVec2::new(1280, 720) });
 
     let mut app = App::new();
-    let plugins = DefaultPlugins
-        .set(AssetPlugin { file_path: assets.to_string_lossy().into_owned(), ..default() })
-        .set(ImagePlugin::default_nearest())
-        .set(LogPlugin { custom_layer: count_errors, ..default() })
-        // Bevy's own opens the sound device at once; the sound crate adds it when this run may be heard.
-        .disable::<AudioPlugin>();
     let automatic = bare || offscreen || hidden.is_some() || flag("--bot");
     if bare {
-        // Bevy's own plugins stay, so that the systems find the asset stores they expect; no device is ever opened.
-        let nothing = WgpuSettings { backends: None, ..default() };
-        let threads = number("--threads", 3.0).clamp(1.0, 64.0) as usize;
-        app.add_plugins((
-            plugins
-                .set(WindowPlugin { primary_window: None, exit_condition: ExitCondition::DontExit, ..default() })
-                .set(RenderPlugin { render_creation: RenderCreation::Automatic(Box::new(nothing)), ..default() })
-                .set(TaskPoolPlugin { task_pool_options: TaskPoolOptions::with_num_threads(threads) })
-                .disable::<WinitPlugin>(),
-            ScheduleRunnerPlugin::run_loop(Duration::ZERO),
-        ));
+        start::add_bare(&mut app, &assets, number("--threads", 3.0).clamp(1.0, 64.0) as usize);
     } else if offscreen {
         app.add_plugins((
-            plugins
+            start::plugins(&assets)
                 .set(WindowPlugin { primary_window: None, exit_condition: ExitCondition::DontExit, ..default() })
                 .disable::<WinitPlugin>(),
             ScheduleRunnerPlugin::run_loop(Duration::ZERO),
         ));
     } else {
-        app.add_plugins(plugins.set(WindowPlugin {
+        app.add_plugins(start::plugins(&assets).set(WindowPlugin {
             primary_window: Some(Window {
                 title: "OpenCityBevy".into(),
                 // One dot of the picture is a whole number of screen pixels, whatever the desktop's scaling.
@@ -94,20 +66,7 @@ fn main() -> ExitCode {
             ..default()
         }));
     }
-    let mut saves = None;
-    if automatic {
-        // Nothing to hear, and nothing of the player's own is read or written.
-        saves = Some(Store::new(std::env::temp_dir().join(format!("opencity-bevy-{}", std::process::id()))));
-        app.insert_resource(oc_sound::wants::Muted).insert_resource(SettingsFile(None));
-    }
-    app.insert_resource(ClearColor(Color::BLACK)).insert_resource(AtTitle(!automatic)).add_plugins((
-        core::CorePlugin,
-        game::GamePlugin { assets: assets.clone(), bare },
-        systems::SystemsPlugin { saves },
-    ));
-    if !app.is_plugin_added::<AudioPlugin>() {
-        app.init_asset::<AudioSource>();
-    }
+    start::add_game(&mut app, &assets, bare, automatic);
     if !bare {
         app.add_plugins(stage::StagePlugin { assets, output: size, offscreen });
     }

@@ -11,6 +11,7 @@ pub mod player;
 pub mod sim;
 pub mod smoke;
 pub mod stage;
+pub mod start;
 pub mod systems;
 pub mod window_check;
 

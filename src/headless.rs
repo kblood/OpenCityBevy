@@ -66,7 +66,16 @@ fn round(v: f32) -> f64 {
     (v as f64 * 1000.0).round() / 1000.0
 }
 
-type People = (Entity, &'static Person, &'static Body, &'static Owner, &'static Knocked, Option<&'static Seated>, Has<Dead>, Has<Entering>);
+type People = (
+    Entity,
+    (&'static Person, &'static Act),
+    &'static Body,
+    &'static Owner,
+    &'static Knocked,
+    Option<&'static Seated>,
+    Has<Dead>,
+    Has<Entering>,
+);
 
 /// Looks for broken states twice a second, and ends the run.
 fn watch(
@@ -100,7 +109,8 @@ fn watch(
     if clock.seconds >= tally.next_look {
         tally.next_look = clock.seconds + 0.5;
         let mut now: BTreeMap<String, usize> = BTreeMap::new();
-        for (entity, person, body, owner, knocked, seated, dead, entering) in &people {
+        for (entity, (person, act), body, owner, knocked, seated, dead, entering) in &people {
+            *now.entry(format!("{act:?} {}", if seated.is_some() { "in cars" } else { "on foot" })).or_default() += 1;
             *now.entry(format!("{:?}", person.role)).or_default() += 1;
             *now.entry(format!("people of {}", owner.0)).or_default() += 1;
             if !body.at.is_finite() || !body.velocity.is_finite() || !body.yaw.is_finite() {

@@ -1,0 +1,62 @@
+//! Puts the game together, for the program and for the tests that play all of it.
+
+use crate::{core, game, smoke, systems};
+use bevy::{
+    app::{PluginGroupBuilder, ScheduleRunnerPlugin, TaskPoolPlugin},
+    audio::{AudioPlugin, AudioSource},
+    log::{BoxedLayer, LogPlugin, tracing_subscriber::Layer},
+    prelude::*,
+    render::{
+        RenderPlugin,
+        settings::{RenderCreation, WgpuSettings},
+    },
+    window::ExitCondition,
+    winit::WinitPlugin,
+};
+use oc_economy::save::Store;
+use oc_hud::wants::{AtTitle, SettingsFile};
+use std::{path::Path, time::Duration};
+
+fn count_errors(_: &mut App) -> Option<BoxedLayer> {
+    Some(smoke::ErrorCounter.boxed())
+}
+
+/// Bevy's own plugins as every run has them.
+pub fn plugins(assets: &Path) -> PluginGroupBuilder {
+    DefaultPlugins
+        .set(AssetPlugin { file_path: assets.to_string_lossy().into_owned(), ..default() })
+        .set(ImagePlugin::default_nearest())
+        .set(LogPlugin { custom_layer: count_errors, ..default() })
+        // Bevy's own opens the sound device at once; the sound crate adds it when this run may be heard.
+        .disable::<AudioPlugin>()
+}
+
+/// Bevy without a window or a device. Its plugins stay, so that the systems find the asset stores they expect.
+pub fn add_bare(app: &mut App, assets: &Path, threads: usize) {
+    let nothing = WgpuSettings { backends: None, ..default() };
+    app.add_plugins((
+        plugins(assets)
+            .set(WindowPlugin { primary_window: None, exit_condition: ExitCondition::DontExit, ..default() })
+            .set(RenderPlugin { render_creation: RenderCreation::Automatic(Box::new(nothing)), ..default() })
+            .set(TaskPoolPlugin { task_pool_options: TaskPoolOptions::with_num_threads(threads) })
+            .disable::<WinitPlugin>(),
+        ScheduleRunnerPlugin::run_loop(Duration::ZERO),
+    ));
+}
+
+/// The game itself, after Bevy's plugins. An `automatic` run is silent, and nothing of the player's own is read or written.
+pub fn add_game(app: &mut App, assets: &Path, bare: bool, automatic: bool) {
+    let mut saves = None;
+    if automatic {
+        saves = Some(Store::new(std::env::temp_dir().join(format!("opencity-bevy-{}", std::process::id()))));
+        app.insert_resource(oc_sound::wants::Muted).insert_resource(SettingsFile(None));
+    }
+    app.insert_resource(ClearColor(Color::BLACK)).insert_resource(AtTitle(!automatic)).add_plugins((
+        core::CorePlugin,
+        game::GamePlugin { assets: assets.to_path_buf(), bare },
+        systems::SystemsPlugin { saves },
+    ));
+    if !app.is_plugin_added::<AudioPlugin>() {
+        app.init_asset::<AudioSource>();
+    }
+}
