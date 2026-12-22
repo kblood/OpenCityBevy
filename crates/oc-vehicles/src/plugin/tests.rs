@@ -172,6 +172,29 @@ fn a_car_takes_the_lamp_down_and_a_repair_makes_it_whole() {
 }
 
 #[test]
+fn traffic_pushes_a_fallen_lamp_out_of_its_way() {
+    let (mut app, player) = game();
+    let id = car(&mut app, "core", Vec3::new(0.0, 0.0, 20.0), Vec3::new(0.0, 0.0, 14.0), Some(player));
+    run(&mut app, 1.0);
+    app.world_mut().get_mut::<Body>(id).unwrap().velocity = Vec3::ZERO;
+    app.world_mut().get_mut::<Body>(id).unwrap().at = Vec3::new(20.0, 0.0, 20.0);
+    run(&mut app, 12.0);
+    let lies = match app.world().resource::<Heard>().solids.last() {
+        Some(ChangeSolids::Put { solid, .. }) => solid.centre,
+        other => panic!("{other:?}"),
+    };
+    let driver = person(&mut app, Role::Civilian, Vec3::ZERO);
+    let at = Vec3::new(lies.x, 0.0, lies.z - 10.0);
+    let next = car(&mut app, "traffic", at, Vec3::new(0.0, 0.0, 8.0), Some(driver));
+    app.world_mut().get_mut::<Motion>(next).unwrap().set_if_neq(Motion::Guided);
+    let shoves = app.world().resource::<Heard>().shoves.len();
+    run(&mut app, 1.5);
+    let heard = app.world().resource::<Heard>();
+    assert!(matches!(heard.solids.last(), Some(ChangeSolids::Remove { .. })), "{:?}", heard.solids);
+    assert_eq!(heard.shoves.len(), shoves, "it stays on its lane");
+}
+
+#[test]
 fn a_gun_stops_traffic_one_way_or_the_other() {
     let (mut app, _) = game();
     *app.world_mut().resource_mut::<Held>() = Held { weapon: "pistol".into(), aiming: true, ..default() };
