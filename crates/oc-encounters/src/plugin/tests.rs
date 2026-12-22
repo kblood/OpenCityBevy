@@ -314,3 +314,38 @@ fn after_a_night_at_the_station_it_is_quiet_for_a_while() {
     game.run(80.0);
     assert_eq!(game.heard().news.len(), 2);
 }
+
+#[test]
+fn a_dead_guest_is_taken_out_of_the_car() {
+    let mut game = Game::new();
+    game.begin("busker");
+    let (me, who) = (game.me, game.heard().people[0]);
+    let at = game.app.world().get::<Body>(who).unwrap().at;
+    let body = Body { at, half: Vec3::new(0.9, 0.7, 2.2), ..default() };
+    let v = Vehicle { seats: [Some(me), Some(who), None, None], shape: 1.0, ..default() };
+    let car = game.app.world_mut().spawn((body, v, Pedals::default(), Owner("core"))).id();
+    game.app.world_mut().entity_mut(me).insert(Seated { car, seat: 0 });
+    game.app.world_mut().entity_mut(who).insert((Seated { car, seat: 1 }, Dead { since: 0.0, by: None }));
+    game.run(0.4);
+    assert!(game.street().on.is_none());
+    assert!(game.app.world().get_entity(who).is_ok() && game.app.world().get::<Seated>(who).is_none(), "rides on for ever");
+}
+
+#[test]
+fn a_car_that_changes_hands_stops_howling_and_is_left_alone() {
+    let mut game = Game::new();
+    game.begin("quarrel");
+    let cars: Vec<_> = game.street().on.as_ref().unwrap().cars.iter().map(|c| c.life.entity).collect();
+    let me = game.me;
+    // The player drives one of them, and another system has the other.
+    let mut v = game.app.world_mut().get_mut::<Vehicle>(cars[0]).unwrap();
+    (v.seats[0], v.horn, v.blinker) = (Some(me), true, 2);
+    game.app.world_mut().entity_mut(cars[1]).insert((Owner("core"), Pedals { drive: 0.7, steer: 0.0, handbrake: false }));
+    game.run(0.2);
+    assert_eq!(game.app.world().get::<Pedals>(cars[1]).map(|p| p.drive), Some(0.7));
+    game.send(MissionStarted { id: "m1".into() });
+    game.run(0.2);
+    let v = game.app.world().get::<Vehicle>(cars[0]).unwrap();
+    assert_eq!((v.horn, v.blinker), (false, 0));
+    assert!(game.street().cars.is_empty());
+}

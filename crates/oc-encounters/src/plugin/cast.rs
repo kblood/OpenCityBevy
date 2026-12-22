@@ -405,6 +405,13 @@ impl Actor {
             st.commands.entity(self.life.entity).try_despawn();
             return false;
         }
+        // The dead stay in their seat, and nobody clears away a car with somebody in it.
+        if self.seen.dead && self.seen.seat == Seat::Guest {
+            if me.hero.speed < 2.2 && self.life.may_ask(now, 0.8) {
+                st.get_out.write(GetOut { who: self.life.entity, dive: false });
+            }
+            return true;
+        }
         // The one who ran slows down; the one who has a car goes to it.
         let runs = matches!(self.does, Does::Flee { .. }) && since < 14.0;
         if !runs && !self.stays {
@@ -469,7 +476,7 @@ impl Wagon {
         }
     }
     pub fn act(&mut self, st: &mut Stage, ways: &Ways, drives: Drives) {
-        if !self.life.there || self.life.gone || self.seen.hero || self.afloat || self.seen.shape <= 0.0 {
+        if !self.life.there || self.life.gone || self.life.lost || self.seen.hero || self.afloat || self.seen.shape <= 0.0 {
             return;
         }
         let now = st.now();
@@ -508,6 +515,12 @@ impl Wagon {
             return Fate::Lost;
         }
         if self.seen.hero || self.life.lost {
+            // Nobody else puts out our warning lights, or the horn of an alarm.
+            if let Ok((mut v, _)) = st.wheels.get_mut(self.life.entity)
+                && (v.horn || v.blinker != 0)
+            {
+                (v.horn, v.blinker) = (false, 0);
+            }
             // The player's now: core keeps what is used and takes away what nobody sees.
             if !self.life.lost {
                 st.release.write(Release { entity: self.life.entity, to: "core" });
