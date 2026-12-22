@@ -70,6 +70,8 @@ pub struct Vertex {
 #[derive(Clone, Copy)]
 struct Side {
     quad: u32,
+    /// The side of a square as large as the largest side of the same solid, so that one is there as a whole or not at all.
+    size: Fx,
     /// It faces the eye if the eye's coordinate `axis` is beyond this.
     limit: Fx,
     skin: u16,
@@ -77,10 +79,40 @@ struct Side {
     axis: u8,
 }
 
+/// One face of a model, in the model's own 1/256 metre.
+#[derive(Clone, Copy)]
+struct Face {
+    quad: u32,
+    /// As with [`Side`], of the largest face of the same hull.
+    size: Fx,
+    /// Outwards, at most 4096 long along each axis, and how far out along it the face lies.
+    normal: [i32; 3],
+    out: i32,
+}
+impl Face {
+    fn new(quad: u32, p: [[i32; 3]; 4]) -> Face {
+        // The product of the diagonals: twice the area, and right for faces that narrow towards one end too. The other way round than
+        // usual, because right, up and ahead are a left-handed set.
+        let line = |a: [i32; 3], b: [i32; 3]| [0, 1, 2].map(|k| (b[k] - a[k]) as i64);
+        let (a, b) = (line(p[1], p[3]), line(p[0], p[2]));
+        let n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+        let most = n.iter().map(|n| n.abs()).max().unwrap_or(0).max(1);
+        let normal = n.map(|n| (n * 4096 / most) as i32);
+        let area = (n.iter().map(|n| (n * n) as u64).sum::<u64>()).isqrt() / 2;
+        Face { quad, size: (area.isqrt() as i32) << 8, normal, out: (0..3).map(|k| normal[k] * p[0][k]).sum() }
+    }
+    /// Whether it turns its front to an eye there.
+    fn towards(&self, eye: [i32; 3]) -> bool {
+        self.normal[0] * eye[0] + self.normal[1] * eye[1] + self.normal[2] * eye[2] > self.out
+    }
+}
+
 /// The city as the library sees it.
 pub struct Scene {
     /// The first quad of each group of ground.
     ground: Vec<u32>,
+    /// Of each rectangle of ground the cube root of its area: how far off it still matters goes by that.
+    reaches: Vec<Fx>,
     /// The sides of all objects, and where those of each begin; one more at the end.
     sides: Vec<Side>,
     objects: Vec<u32>,
@@ -92,6 +124,11 @@ pub struct Scene {
     horizon: Horizon,
     /// First vertex and count of each model in each colour.
     movers: Vec<(u32, u32)>,
+    /// The faces of the models, in the order of the quads from `models` on.
+    faces: Vec<Face>,
+    models: u32,
+    /// Those of one mover that are seen.
+    shown: Vec<u32>,
     materials: usize,
     haze: [u8; 3],
     /// First vertex of the sky's bands.
@@ -102,6 +139,8 @@ pub struct Scene {
 }
 
 const WHITE: u16 = 0;
+/// What is drawn this far is a house or a part of one.
+const HOUSE: Fx = metres(300);
 /// How bright each of the four lights is by day, in 256ths; the converter uses the same.
 pub const LIGHTS: [i32; 4] = [256, 214, 176, 146];
 
@@ -160,6 +199,7 @@ impl Builder<'_> {
 impl Builder<'_> {
     fn solid(&mut self, s: &Solid, out: &mut Vec<Side>, gl: &mut impl Gl) {
         let city = self.city;
+        let start = out.len();
         let sign = (s.texture == SIGN).then(|| &city.signs[s.sign as usize]);
         let main = match sign {
             Some(sign) => self.skin(gl, sign.texture, LETTERS),
@@ -168,8 +208,8 @@ impl Builder<'_> {
         // The ground floor of a house may have a skin of its own.
         let split = sign.is_none() && s.shop != NONE && s.texture != NONE && s.y1 - s.y0 > SHOP;
         let shop = if split { self.skin(gl, s.shop, s.wall) } else { WHITE };
-        let mut push = |b: &mut Self, axis: u8, limit: Fx, skin: u16| {
-            out.push(Side { quad: b.all.len() as u32 / 4 - 1, limit, skin, axis });
+        let mut push = |b: &mut Self, axis: u8, limit: Fx, skin: u16, size: Fx| {
+            out.push(Side { quad: b.all.len() as u32 / 4 - 1, size, limit, skin, axis });
         };
         let walls = [
             (WEST, (s.x0, s.z0), (s.x0, s.z1), -s.x0),
@@ -201,7 +241,7 @@ impl Builder<'_> {
                 for ((x, z), y, uv) in [(p, foot, (u0, v0)), (q, foot, (u, v0)), (q, head, (u, v)), (p, head, (u0, v))] {
                     self.push(V3 { x, y, z }, uv, c);
                 }
-                push(self, i as u8, limit, skin);
+                push(self, i as u8, limit, skin, square((q.0 - p.0).abs() + (q.1 - p.1).abs(), head - foot));
             }
         }
         if s.faces & TOP != 0 {
@@ -209,15 +249,17 @@ impl Builder<'_> {
             for (x, z) in [(s.x0, s.z0), (s.x0, s.z1), (s.x1, s.z1), (s.x1, s.z0)] {
                 self.push(V3 { x, y: s.y1, z }, (0, 0), c);
             }
-            push(self, 4, s.y1, WHITE);
+            push(self, 4, s.y1, WHITE, square(s.x1 - s.x0, s.z1 - s.z0));
         }
         if s.faces & BOTTOM != 0 {
             let c = self.colour(Some(s.wall), 3);
             for (x, z) in [(s.x0, s.z1), (s.x0, s.z0), (s.x1, s.z0), (s.x1, s.z1)] {
                 self.push(V3 { x, y: s.y0, z }, (0, 0), c);
             }
-            push(self, 5, -s.y0, WHITE);
+            push(self, 5, -s.y0, WHITE, square(s.x1 - s.x0, s.z1 - s.z0));
         }
+        let most = out[start..].iter().map(|s| s.size).max().unwrap_or(0);
+        out[start..].iter_mut().for_each(|s| s.size = most);
     }
 }
 
@@ -228,9 +270,11 @@ impl Scene {
         let mut b = Builder { city, look, night, all: Vec::new(), skins: Vec::new() };
         gl.texture(WHITE, 0, 8, &[0xFFFF; 64]);
         let mut ground = Vec::with_capacity(city.groups.len());
+        let mut reaches = Vec::new();
         for g in &city.groups {
             ground.push(b.all.len() as u32 / 4);
             for g in &city.grounds[g.first as usize..][..g.count as usize] {
+                reaches.push(cube_root(((g.x1 - g.x0) as i64 * (g.z1 - g.z0) as i64 >> 16).min(i32::MAX as i64) as i32));
                 let c = b.colour(Some(g.material), look.light[4]);
                 for (x, z) in [(g.x0, g.z0), (g.x0, g.z1), (g.x1, g.z1), (g.x1, g.z0)] {
                     b.push(V3 { x, y: g.y, z }, (0, 0), c);
@@ -260,11 +304,12 @@ impl Scene {
                 movers[kind as usize * materials + material] = (first, b.all.len() as u32 - first);
             }
         }
+        let (models, mut faces) = (b.all.len() as u32 / 4, Vec::new());
         for m in &city.movers {
             let slot = m.kind as usize * materials + m.material as usize;
             if movers[slot].1 == 0 {
                 let first = b.all.len() as u32;
-                b.model(m.kind, m.material);
+                b.model(m.kind, m.material, &mut faces);
                 movers[slot] = (first, b.all.len() as u32 - first);
             }
         }
@@ -284,6 +329,7 @@ impl Scene {
         gl.vertices(b.all);
         Scene {
             ground,
+            reaches,
             sides,
             objects,
             lists: vec![Vec::new(); skins as usize + 1],
@@ -291,6 +337,9 @@ impl Scene {
             seen: Vec::new(),
             horizon: Horizon::default(),
             movers,
+            faces,
+            models,
+            shown: Vec::new(),
             materials,
             haze,
             sky,
@@ -306,13 +355,26 @@ impl Scene {
         gl.depth(false);
         gl.skin(WHITE);
         gl.model(Some(&hung(view)));
-        gl.quads(self.sky, 128);
+        let (first, count) = bands(view);
+        gl.quads(self.sky + first * 4, count * 4);
         gl.model(None);
         // Bottom to top.
         let list = &mut self.lists[WHITE as usize];
+        // Seen from the height h, an area A at the distance d covers A h / d^3 of slope squared.
+        let tiny = view.detail.tiny;
+        let height = view.eye.at.y.max(ONE);
+        let reach = cube_root((((height as i64) << 24) / tiny as i64).min(i32::MAX as i64) as i32) as i64;
+        let reach = (reach * cube_root((UNIT / tiny) << 16) as i64 >> 16) as i32;
         for &g in front.groups.iter().rev() {
+            // Every quad of the ground comes before all others, so it has the number of its rectangle in the groups' order.
             let first = self.ground[g as usize];
-            list.extend(first..first + city.groups[g as usize].count as u32);
+            let g = &city.groups[g as usize];
+            for (i, r) in city.grounds[g.first as usize..][..g.count as usize].iter().enumerate() {
+                let quad = first + i as u32;
+                if view.reach(r.x0, r.z0, r.x1, r.z1) <= mul(self.reaches[quad as usize], reach) && view.sees(r.x0, r.z0, r.x1, r.z1, 0) {
+                    list.push(quad);
+                }
+            }
         }
         gl.list(list);
         list.clear();
@@ -330,8 +392,10 @@ impl Scene {
                     if self.horizon.hides(view, [o.x0, o.z0, o.x1, o.z1], solids[solids.len() - 1].y1) {
                         continue;
                     }
+                    // A house is cut into many small pieces, and its roof shows a hole where one is missing.
+                    let least = if o.far >= HOUSE { 0 } else { mul_dir(view.reach(o.x0, o.z0, o.x1, o.z1), tiny) };
                     for s in &self.sides[self.objects[i as usize] as usize..self.objects[i as usize + 1] as usize] {
-                        if eye[s.axis as usize] > s.limit {
+                        if s.size >= least && eye[s.axis as usize] > s.limit {
                             let list = &mut self.lists[s.skin as usize];
                             if list.is_empty() {
                                 self.skins_seen.push(s.skin);
@@ -366,9 +430,20 @@ impl Scene {
                 gl.quads(first, count);
                 continue;
             }
-            let (s, c) = (float_bits(sines.sin(m.yaw), 24), float_bits(sines.cos(m.yaw), 24));
+            let (s, c) = (sines.sin(m.yaw), sines.cos(m.yaw));
+            // The eye as the model sees it: right is (-cos, 0, sin), ahead is (sin, 0, cos).
+            let (x, y, z) = (e.x - m.x, e.y - m.y, e.z - m.z);
+            let eye = [(mul_dir(z, s) - mul_dir(x, c)) >> 8, y >> 8, (mul_dir(x, s) + mul_dir(z, c)) >> 8];
+            // Half as strict as with houses, or people far off would lose their shirts before their legs.
+            let least = mul_dir(x.abs().max(z.abs()), tiny / 2);
+            self.shown.clear();
+            let faces = &self.faces[(first / 4 - self.models) as usize..][..count as usize / 4];
+            self.shown.extend(faces.iter().filter(|f| f.size >= least && f.towards(eye)).map(|f| f.quad));
+            if self.shown.is_empty() {
+                continue;
+            }
+            let (s, c) = (float_bits(s, 24), float_bits(c, 24));
             let one = float_bits(1, 0);
-            // Right is (-cos, 0, sin), ahead is (sin, 0, cos).
             gl.model(Some(&[
                 c ^ MINUS,
                 0,
@@ -387,7 +462,7 @@ impl Scene {
                 float_bits(m.z, 16),
                 one,
             ]));
-            gl.quads(first, count);
+            gl.list(&self.shown);
         }
         gl.model(None);
         if let Some(over) = over {
@@ -455,6 +530,15 @@ fn hung(view: &View) -> Matrix {
     ]
 }
 
+/// Which of the sky's 32 bands are on the picture: the first, and how many.
+fn bands(view: &View) -> (u32, u32) {
+    // A band at the slope s stands at (sin + s) / cos of the eye's pitch above the middle.
+    let half = mul_dir(view.pixel * (view.height / 2 + 1), view.up.y);
+    let at = |s: Dir| s.div_euclid(UNIT / 32);
+    let (first, last) = (at(view.ahead.y - half), at(view.ahead.y + half));
+    if last < 0 { (0, 1) } else { (first.clamp(0, 31) as u32, (last.min(31) - first.clamp(0, 31) + 1) as u32) }
+}
+
 const MINUS: u32 = 1 << 31;
 
 impl Builder<'_> {
@@ -483,10 +567,11 @@ impl Builder<'_> {
         }
     }
 
-    fn model(&mut self, kind: u8, own: u8) {
+    fn model(&mut self, kind: u8, own: u8, faces: &mut Vec<Face>) {
         let model = &MODELS[kind as usize];
         let pick = |m: u8| if m == OWN { own } else { m };
-        let quad = |b: &mut Self, p: [(i32, i32, i32); 4], material: u8, light: u8| {
+        let quad = |b: &mut Self, faces: &mut Vec<Face>, p: [(i32, i32, i32); 4], material: u8, light: u8| {
+            faces.push(Face::new(b.all.len() as u32 / 4, p.map(|(x, y, z)| [x, y, z])));
             let c = b.colour(Some(pick(material)), light);
             for (x, y, z) in p {
                 b.push(V3 { x: x << 8, y: y << 8, z: z << 8 }, (0, 0), c);
@@ -506,11 +591,14 @@ impl Builder<'_> {
                 (t[0], h.y1, t[3]),
             ];
             for (i, q) in [[3, 0, 4, 7], [1, 2, 6, 5], [0, 1, 5, 4], [2, 3, 7, 6], [4, 5, 6, 7]].into_iter().enumerate() {
-                quad(self, q.map(|k: usize| c[k]), h.materials[i], SIDES[i]);
+                quad(self, faces, q.map(|k: usize| c[k]), h.materials[i], SIDES[i]);
             }
+            let hull = faces.len() - 5..;
+            let most = faces[hull.clone()].iter().map(|f| f.size).max().unwrap_or(0);
+            faces[hull].iter_mut().for_each(|f| f.size = most);
         }
         for p in model.patches {
-            quad(self, p.corners(&model.hulls[0]), p.material, SIDES[p.side as usize]);
+            quad(self, faces, p.corners(&model.hulls[0]), p.material, SIDES[p.side as usize]);
         }
     }
 }

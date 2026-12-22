@@ -46,18 +46,18 @@ With `data/downtown.oca`. The last line of a run is the sum of all; it is enough
 
 | | 320x240 | 640x480 | 320x240 `low` | 640x480 `low` |
 |---|---|---|---|---|
-| **All** | `d9c0729b` | `2307ab28` | `beb5560d` | `112e1236` |
+| **All** | `7366973e` | `c3474ba7` | `39f100b5` | `aacbb78d` |
 | City by day, by night | `f2836180`, `b55823fd` | the same | the same | the same |
-| View 0 | `4f2af4e9` | `601f88b3` | `b2925260` | `7ed26930` |
-| View 1 | `4453089d` | `557fb40d` | `5c4dcc8d` | `51e2653d` |
-| View 2 | `de951e15` | `f8d19d3d` | `84ecf9d3` | `6f1605af` |
-| View 3 | `9c48050a` | `0da4f33a` | `6e0dc04a` | `7acf7d7a` |
-| View 4 | `947d931b` | `8ea18a2b` | `99a799e6` | `4a980496` |
-| View 5, night | `3e9d800f` | `89c95bf2` | `b913008c` | `83c068a9` |
-| View 6, night | `0f80b060` | `5a527704` | `a76cd065` | `932df855` |
-| View 7, night | `f85bbe1f` | `d6370baf` | `6c692f25` | `82c37d15` |
+| View 0 | `a4690f57` | `c59dfd8d` | `5e28eaf6` | `c8e93b66` |
+| View 1 | `52e624ae` | `05db7ede` | `c9c40076` | `4cf487e6` |
+| View 2 | `e8da95b5` | `5509ad49` | `a3479648` | `ed746cbc` |
+| View 3 | `5b8f5bfc` | `5625dd6c` | `a27bf5ed` | `b705481d` |
+| View 4 | `a6b7cd3d` | `db7c3b6d` | `39aa58d7` | `e1671ae7` |
+| View 5, night | `7d57a970` | `fc7f6934` | `6cec2ac7` | `16161647` |
+| View 6, night | `24bf4384` | `2f0945d8` | `b899a573` | `52eb7883` |
+| View 7, night | `556b6a59` | `81fbd109` | `99a49092` | `c3fc1682` |
 
-`sums` with `data/city.oca` at 320x240 gives `ae348fcc`.
+`sums` with `data/city.oca` at 320x240 gives `4d0d485b`.
 
 How far `plain` lies from the software picture, view by view; a card should come out about there:
 

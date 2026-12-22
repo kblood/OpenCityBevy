@@ -26,6 +26,20 @@ pub fn mul_dir(a: i32, d: Dir) -> i32 {
     ((a as i64 * d as i64) >> 24) as i32
 }
 
+/// The cube root of `a`, both 16.16. Bit by bit: for once a picture, not once a face.
+pub fn cube_root(a: i32) -> i32 {
+    let a = (a.max(0) as u64) << 32;
+    (0..21).rev().fold(0u64, |r, bit| {
+        let more = r | 1 << bit;
+        if more * more * more <= a { more } else { r }
+    }) as i32
+}
+
+/// The side of the square as large as a rectangle, all in 16.16.
+pub fn square(a: Fx, b: Fx) -> Fx {
+    (a.unsigned_abs() as u64 * b.unsigned_abs() as u64).isqrt() as Fx
+}
+
 /// Reciprocals from a 2 KB table: the DE10-Nano's Cortex-A9 has no divide instruction at all.
 pub struct Reciprocals(Vec<u32>);
 
@@ -151,6 +165,15 @@ mod tests {
             assert!((t.sin(a as u16) as f64 - exact).abs() < 400.0, "{a}");
         }
         assert_eq!(t.cos(0), UNIT);
+    }
+
+    #[test]
+    fn roots_are_roots() {
+        for v in [0, 1, ONE / 8, ONE, metres(8), metres(1000), i32::MAX] {
+            let exact = (v as f64 / 65536.0).cbrt() * 65536.0;
+            assert!((cube_root(v) as f64 - exact).abs() <= 1.0, "{v}");
+        }
+        assert_eq!(square(-metres(2), metres(8)), metres(4));
     }
 
     #[test]

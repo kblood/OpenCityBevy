@@ -36,11 +36,14 @@ pub struct Detail {
     pub small: i32,
     /// One of the eight steps of haze is 2^this metres deep.
     pub haze: i32,
+    /// For a 3D library: what looks smaller than a square of this slope is left out.
+    pub tiny: Dir,
 }
 impl Detail {
-    pub const FULL: Detail = Detail { far: FAR, small: 8, haze: 6 };
-    /// For slow machines: half as far, in haze twice as thick.
-    pub const LOW: Detail = Detail { far: metres(320), small: 4, haze: 5 };
+    /// The smallest face is two pixels square at 640 across.
+    pub const FULL: Detail = Detail { far: FAR, small: 8, haze: 6, tiny: UNIT / 228 };
+    /// For slow machines: half as far, in haze twice as thick, and four pixels.
+    pub const LOW: Detail = Detail { far: metres(320), small: 4, haze: 5, tiny: UNIT / 114 };
 
     pub(crate) fn reach(&self, usual: Fx) -> Fx {
         ((usual >> 3) * self.small).min(self.far)

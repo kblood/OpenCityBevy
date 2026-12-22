@@ -33,7 +33,7 @@ After the lists have grown in the first frames, a frame allocates nothing.
 |---|---|---|
 | `Mover` (`repr(C)`) | 24 bytes | `x, z, y`: metres in 16.16, `y` is the height of the feet or wheels, streets are at 0. `yaw`: 65536 to the circle, 0 looks along +z, a quarter turn along +x. `kind`: a `models` constant (car, van, person, stride, lying, bike, ridden, truck, boat, plane, helicopter). `material`: paint or shirt; `city.nearest([r, g, b])` finds one, once for each thing. `size` in 1/256 m: zeros for a model; for `BOX` half its width, its height, half its depth; for `PUFF` its radius three times |
 | `Eye` (`repr(C)`) | 12 bytes and three fields | `at`: metres in 16.16; `yaw` as above; `pitch`: positive looks down; `night`. There is no roll |
-| `Detail` (`repr(C)`) | 12 bytes | `far`: end of the view, at most 640 m; `small`: eighths of the usual distance for trees, posts, markings and movers; `haze`: one of eight steps is 2^haze metres. `FULL` is 640 m, 8, 6; `LOW` is 320 m, 4, 5 |
+| `Detail` (`repr(C)`) | 16 bytes | `far`: end of the view, at most 640 m; `small`: eighths of the usual distance for trees, posts, markings and movers; `haze`: one of eight steps is 2^haze metres; `tiny`: with a 3D library, what looks smaller than a square of this slope is left out. `FULL` is 640 m, 8, 6, 1/228; `LOW` is 320 m, 4, 5, 1/114 |
 
 At most 65,535 movers; those outside 1016 m to any side may vanish. Heights are free, but the order of things is decided in
 the plan, so a mover inside a house's outline must stand on its roof or higher.
