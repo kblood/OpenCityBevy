@@ -40,7 +40,8 @@
 //! - `outrun seconds words`: waits for the police and runs from whoever comes within seven metres, never far from the place, until
 //!   somebody says these words
 //! - `frames seconds name`: lets the frames run free and measures them, and of slow ones tells where the time went
-//! - `costs seconds [crate]`: tells what this crate's systems, or those of the eight dearest, use of a frame, in ms
+//! - `costs seconds [crate] [most]`: tells what this crate's systems, or those of the eight dearest, use of a frame, in ms, and is
+//!   wrong when that is more than `most` on average
 //! - `choose text`: moves to that row of the open menu and takes it
 //! - `reads seconds text`: waits for these words in the open menu, the hint line, or a message or spoken line of the last eight seconds
 //! - `creep x z`: rolls straight to a place as into a garage, and stops there
@@ -1810,10 +1811,13 @@ fn act(
                     let report = table.report();
                     let rows = report["rows"].as_array().into_iter().flatten();
                     let rows = rows.filter(|r| word(2).is_empty() || r["crate"] == word(2)).take(8);
-                    let told: Vec<String> = rows.map(|r| format!("{} {} worst {}", r["crate"], r["ms"], r["worst"])).collect();
+                    let rows: Vec<_> = rows.collect();
+                    let average = |r: &serde_json::Value| r["ms"]["average"].as_f64().unwrap_or_default() as f32;
+                    let within = rows.iter().all(|r| average(r) <= number(3, f32::INFINITY));
+                    let told: Vec<String> = rows.iter().map(|r| format!("{} {} worst {}", r["crate"], r["ms"], r["worst"])).collect();
                     if !first {
                         play.say(w.clock.seconds, format!("COSTS of a frame of {}: {}", report["frameMs"], told.join(", ")));
-                        done = Some(!told.is_empty());
+                        done = Some(!told.is_empty() && within);
                     }
                 }
             }
