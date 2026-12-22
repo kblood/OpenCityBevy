@@ -7,7 +7,7 @@ use super::{
     stage::Stage,
 };
 use crate::{
-    mission::What,
+    mission::{Guards, What},
     run::{Run, Thing},
     wants::{Happened, PlaceThing, Reserve, SetAlarm, SetTruce, Unreserve},
 };
@@ -41,13 +41,17 @@ impl Den {
             // A new try also starts quiet when the player is still inside and the hideout cannot be made fresh.
             st.set_alarm.write(SetAlarm { hideout: id.clone(), on: false });
             self.place(run, st);
-            self.truce(run, st);
+            self.tell(run, st);
         }
     }
 
-    fn truce(&self, run: &Run, st: &mut Stage) {
-        if let Some(id) = self.id.clone().filter(|_| run.mission.truce) {
-            st.set_truce.write(SetTruce { hideout: id, on: true });
+    /// Tells the guards what the present goal wants of them.
+    pub fn tell(&self, run: &Run, st: &mut Stage) {
+        let Some(hideout) = self.id.clone() else { return };
+        match run.guards() {
+            Some(Guards::Truce) => _ = st.set_truce.write(SetTruce { hideout, on: true }),
+            Some(Guards::Alarm) => _ = st.set_alarm.write(SetAlarm { hideout, on: true }),
+            None => {}
         }
     }
 
@@ -59,6 +63,10 @@ impl Den {
 
     pub(super) fn hear(&mut self, run: &mut Run, troupe: &mut Troupe, heard: &Heard, st: &mut Stage) {
         self.alarm = false;
+        // Nothing is made fresh while the player is inside, as at the start of a mission that goes on from another.
+        for r in heard.reserved.iter().filter(|r| self.id.is_none() && r.by == run.mission.id && r.refused == "inside") {
+            st.reserve.write(Reserve { by: r.by.clone(), hideout: r.hideout.clone(), fresh: false });
+        }
         if self.id.is_none()
             && let Some(r) = heard.reserved.iter().find(|r| r.by == run.mission.id && r.refused.is_empty())
         {
@@ -68,7 +76,7 @@ impl Den {
                 troupe.dismiss_one(Job::Story, id, st.now());
             }
             self.place(run, st);
-            self.truce(run, st);
+            self.tell(run, st);
         }
         for news in heard.hideouts.iter().filter(|n| self.id.as_ref() == Some(&n.hideout)) {
             match &news.what {

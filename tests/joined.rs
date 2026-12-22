@@ -1,6 +1,10 @@
 //! What only shows when all systems play together, in the real city. Needs the city: `node tools/fetch-assets.mjs`.
 
-use bevy::{prelude::*, time::TimeUpdateStrategy};
+use bevy::{
+    input::{ButtonState, keyboard::KeyboardInput},
+    prelude::*,
+    time::TimeUpdateStrategy,
+};
 use oc_contract::*;
 use opencity_bevy::{game::Game, start};
 use std::{
@@ -99,6 +103,7 @@ fn a_life_in_the_joined_city() {
     assert!(at(&app, me).distance(spawn) < 6.0, "{} is not {spawn}", at(&app, me));
 
     boats(&mut app, me);
+    flight(&mut app, me);
     drivers(&mut app, me);
     supply(&mut app);
     guards(&mut app, me);
@@ -134,22 +139,38 @@ fn boats(app: &mut App, me: Entity) {
 fn reserved(app: &mut App) {
     use oc_missions::wants::*;
     #[derive(Resource, Default)]
-    struct Back(Vec<Reserved>, Vec<HideoutNews>);
+    struct Back(Vec<Reserved>, Vec<HideoutNews>, Vec<String>);
     app.init_resource::<Back>().add_systems(
         Last,
-        |mut back: ResMut<Back>, mut reserved: MessageReader<Reserved>, mut news: MessageReader<HideoutNews>| {
+        |mut back: ResMut<Back>,
+         mut reserved: MessageReader<Reserved>,
+         mut news: MessageReader<HideoutNews>,
+         mut truce: MessageReader<oc_hideouts::wants::SetTruce>| {
+            back.2.extend(truce.read().filter(|t| t.on).map(|t| t.hideout.clone()));
             back.0.extend(reserved.read().cloned());
             back.1.extend(news.read().cloned());
         },
     );
     let known = app.world().resource::<Hideouts>().0.clone();
     assert!(known.iter().any(|h| h.0 == "depot"), "{known:?}");
+    let places = app.world().resource::<oc_hideouts::wants::Hideouts>();
+    let marks: usize = places.0.iter().map(|p| p.marks.len()).sum();
+    assert!(marks > 0 && known.len() == places.0.len() + marks);
+    let cell = places.find("sunray-motel").unwrap().marks.iter().find(|m| m.0 == "cell").unwrap().1;
+    assert!(known.contains(&("sunray-motel/cell".into(), cell)), "{known:?}");
     let (by, hideout) = ("a-mission".to_string(), "depot".to_string());
     app.world_mut().write_message(Reserve { by: by.clone(), hideout: hideout.clone(), fresh: false });
     run(app, 0.3);
     let answer = Reserved { by: by.clone(), hideout: hideout.clone(), refused: String::new() };
     assert_eq!(app.world().resource::<Back>().0, [answer]);
     app.world_mut().write_message(PlaceThing { by: by.clone(), hideout: hideout.clone(), key: "k".into(), name: "ledger".into() });
+    app.world_mut().write_message(SetTruce { hideout: hideout.clone(), on: true });
+    app.insert_resource(Unarmed(true));
+    app.update();
+    assert!(app.world().resource::<oc_combat::wants::Unarmed>().0);
+    run(app, 0.1);
+    assert!(!app.world().resource::<oc_combat::wants::Unarmed>().0, "no mission is on");
+    assert_eq!(app.world().resource::<Back>().2, ["depot"]);
     app.world_mut().write_message(SetAlarm { hideout: hideout.clone(), on: true });
     run(app, 0.5);
     let mood = |app: &App| app.world().resource::<oc_hideouts::wants::Hideouts>().find("depot").unwrap().mood;
@@ -166,6 +187,67 @@ fn reserved(app: &mut App) {
     run(app, 0.3);
     let places = app.world().resource::<oc_hideouts::wants::Hideouts>();
     assert_eq!(places.find("depot").unwrap().reserved_by, "");
+}
+
+/// Up with the helicopter at the bay; then out of a plane, and with the parachute unhurt to the ground.
+fn flight(app: &mut App, me: Entity) {
+    // A mission's aircraft is the airfield's to make, and nobody makes a car of it.
+    let field = Vec3::new(-640.0, 0.0, 150.0);
+    let world = app.world_mut();
+    let entity = world.spawn_empty().id();
+    let (model, keeper) = (String::from("osprey_heli"), Keeper::Story);
+    world.write_message(MakeCar { entity, owner: "missions", model, paint: 0xffffff, keeper, at: field, yaw: 0.0, motion: Motion::Free });
+    run(app, 0.5);
+    let made = app.world().entity(entity);
+    assert!(made.contains::<oc_air::plugin::Aircraft>() && !made.contains::<Motion>() && at(app, entity).distance(field) < 3.0);
+    // It lands on the roof of Sawgrass Tower too.
+    let roof = Vec3::new(496.13, 107.36, 68.95);
+    app.world_mut().write_message(Teleport { who: entity, at: roof, yaw: 0.0 });
+    run(app, 1.0);
+    assert!(at(app, entity).distance(roof) < 0.6, "not on the tower but at {}", at(app, entity));
+    app.world_mut().despawn(entity);
+
+    let solids = &app.world().resource::<Game>().solids;
+    assert!((solids.ground(Vec2::new(62.0, 112.0), 9.5, 0.1) - 9.06).abs() < 0.1, "no pad on the hospital");
+    assert!(solids.sweep(Vec3::new(-730.0, 1.0, 100.0), Vec3::NEG_X, 20.0, 0.2) < 19.0, "no fence round the airfield");
+
+    let pad = Vec3::new(585.0, 0.0, -60.0);
+    app.world_mut().write_message(Teleport { who: me, at: pad + Vec3::Z * 2.0, yaw: 0.0 });
+    run(app, 1.0);
+    let world = app.world_mut();
+    let mut crafts = world.query_filtered::<(Entity, &Body), With<OffRoad>>();
+    let car = crafts.iter(world).find(|c| c.1.at.distance(pad) < 3.0).map(|c| c.0).expect("no helicopter at the bay");
+    world.write_message(GetIn { who: me, car, seat: 0, force: false });
+    run(app, 0.3);
+    assert_eq!(app.world().get::<Seated>(me).map(|s| s.car), Some(car));
+    assert!(app.world().get::<oc_figures::wants::Rides>(me).is_some(), "sits nowhere");
+
+    let key = |app: &mut App, state| {
+        let (key_code, logical_key, window) = (KeyCode::Space, bevy::input::keyboard::Key::Space, Entity::PLACEHOLDER);
+        app.world_mut().write_message(KeyboardInput { key_code, logical_key, state, text: None, repeat: false, window });
+    };
+    key(app, ButtonState::Pressed);
+    run(app, 12.0);
+    key(app, ButtonState::Released);
+    run(app, 0.2);
+    assert!(at(app, car).y > 25.0, "only {} high", at(app, car));
+    assert!(app.world().resource::<Game>().flight.is_some() && app.world().resource::<oc_hud::wants::Flight>().0.is_some());
+    assert!(app.world().get::<oc_sound::wants::Hum>(car).is_some(), "silent");
+
+    let from = Vec3::new(-640.0, 70.0, 150.0);
+    opencity_bevy::join::air::aloft(app.world_mut(), me, "plover_plane", from, 0.0, 28.0);
+    app.world_mut().get_mut::<Health>(me).unwrap().now = 100.0;
+    run(app, 0.3);
+    app.world_mut().write_message(GetOut { who: me, dive: false });
+    run(app, 1.0);
+    key(app, ButtonState::Pressed);
+    run(app, 0.2);
+    key(app, ButtonState::Released);
+    run(app, 16.0);
+    let (world, there) = (app.world(), at(app, me));
+    assert!(world.get::<Seated>(me).is_none() && there.y < 1.0 && there.distance(from) < 250.0, "{there}");
+    assert!(world.get::<Health>(me).unwrap().now > 95.0, "hurt by the landing");
+    assert!(world.resource::<Game>().flight.is_none() && world.get::<oc_figures::wants::Rides>(me).is_none());
 }
 
 /// The walls of a hideout stand, so its guards come, in their colours, and whoever is asked to sleep lies down.

@@ -16,7 +16,8 @@
 //!   shortly before each goal
 //! - `until what seconds`: `dead alive stars:N nostars menu nomenu goal nogoal setback foot car` ends the run's step early
 //! - helps that a player does not have: `place x z [degrees]`, `hour h`, `weather w`, `give weapon n`, `cash n`, `heal`, `stars n`,
-//!   `blast [n]` (against what the player sits in), `guard [off]` (wounds close at once), `strike role n [metres]` (the nearest die)
+//!   `air model x y z degrees speed` (flying one), `air off` (back on foot, then `place`), `blast [n]` (against what the player
+//!   sits in), `guard [off]` (wounds close at once), `strike role n [metres]` (the nearest die)
 
 use crate::{
     game::{Game, Loader},
@@ -608,11 +609,12 @@ impl Play {
         self.say(
             w.clock.seconds,
             format!(
-                "STATE day {} {:.1} h at {:.0} {:.0} {car}, act {:?}, health {:.0}, ${cash}, stars {} cooling {:.2}, holds '{}' {}/{}, officers {} ({} dead here; {} seen, {} of them died; {} police cars seen), people {}, cars {}, goal '{}', menu '{}' '{}', prompt '{}'",
+                "STATE day {} {:.1} h at {:.0} {:.0}, {:.1} up, {car}, act {:?}, health {:.0}, ${cash}, stars {} cooling {:.2}, holds '{}' {}/{}, officers {} ({} dead here; {} seen, {} of them died; {} police cars seen), people {}, cars {}, goal '{}', menu '{}' '{}', prompt '{}'",
                 w.clock.day,
                 w.clock.hour,
                 w.me.at.x,
                 w.me.at.z,
+                w.me.at.y,
                 w.me.act,
                 w.me.health,
                 w.wanted.stars,
@@ -1167,6 +1169,12 @@ fn act(
         }
         "place" => {
             place = Some((to, number(3, 0.0).to_radians()));
+            done = Some(true);
+        }
+        "air" => {
+            let (id, at) = (word(1).to_owned(), Vec3::new(number(2, 0.0), number(3, 100.0), number(4, 0.0)));
+            let (yaw, speed) = (number(5, 0.0).to_radians(), number(6, 0.0));
+            commands.queue(move |world: &mut bevy::prelude::World| _ = crate::join::air::aloft(world, me_id, &id, at, yaw, speed));
             done = Some(true);
         }
         "hour" => {

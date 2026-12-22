@@ -1,0 +1,77 @@
+{
+  "id": "reserve-duty",
+  "name": "Reserve Duty",
+  "giver": "Inspector Stroud",
+  "giver_seed": 4801,
+  "about": "The army guards the signing now. The army also needs clean socks. I know somebody with a van full of them.",
+  "call": [
+    "Stroud: Good morning. Do you iron?",
+    "Remy: No.",
+    "Stroud: Pity. You're the laundry today. The Coastal Reserve, at the south end of the avenue.",
+    "Remy: The army.",
+    "Stroud: The army. I'll be on the pavement opposite. I'm on holiday. Look at my hat."
+  ],
+  "pays": 1800,
+  "quiet": 600,
+  "after": ["dead-air"],
+  "start": [-13.7, 565.0],
+  "depot": true,
+  "people": {
+    "stroud": { "name": "Inspector Stroud", "seed": 4801, "at": [-13.7, 568.0], "yaw": 3.1416, "does": "waits" },
+    "sergeant": { "name": "the sergeant", "seed": 5601, "at": [64.0, 572.0], "yaw": 1.5708, "does": "watches", "weapon": "pistol",
+      "from": 1, "round": [[64.0, 572.0], [90.0, 572.0]] },
+    "corporal": { "name": "the corporal", "seed": 5602, "at": [104.0, 604.0], "yaw": -1.5708, "does": "watches", "weapon": "pistol",
+      "from": 1, "round": [[104.0, 604.0], [82.0, 604.0]] }
+  },
+  "cars": {
+    "van": { "name": "the laundry van", "model": "tolvan_box", "paint": "#e6e3d6", "at": [-10.6, 576.0], "yaw": 0.0 },
+    "truck": { "name": "the army truck", "model": "army_truck", "paint": "#7d866a", "at": [76.7, 615.0], "yaw": 3.1416, "from": 1 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["stroud"], "radius": 6.0, "text": "Talk to Inspector Stroud. She is on holiday.",
+      "lines": [
+        "Stroud: He has borrowed them for a week. They think they're guarding a fountain.",
+        "Remy: What do I need?",
+        "Stroud: Two passes and one of their trucks. A pass opens the tower. The truck explains you.",
+        "Remy: And I just drive in?",
+        "Stroud: Forty shirts, once a week. Nobody has ever looked at who brings them.",
+        "Stroud: The sergeant may. She counts the shirts. Don't let her count you.",
+        "Remy: And if she does?",
+        "Stroud: Then you'll have five stars. I've only ever seen that in a training film.",
+        "Stroud: It wasn't a long film."
+      ] },
+    { "goal": "deliver", "car": "van", "to": [58.0, 601.0], "radius": 6.0, "text": "Drive the laundry van through the gate and stop in the yard.",
+      "says": ["Guard: Laundry! At last. Straight on. Mind the tank.", "Remy: Which one is the tank?", "Guard: You'll know."] },
+    { "goal": "collect", "at": [[76.0, 569.5], [100.5, 606.5]], "radius": 1.8, "watchers": ["sergeant", "corporal"],
+      "text": "Take a pass from each of the two coats. The sergeant and the corporal must not see it.",
+      "says": ["Stroud: One coat hangs by the barracks, one by the vehicle hall. The passes are in them."] },
+    { "goal": "enter", "car": "truck", "watchers": ["sergeant", "corporal"], "text": "Get into the truck beside the parked ones.",
+      "says": ["Stroud: The truck without a name on the door. It's down for repair. It has been for years."] },
+    { "goal": "lose_wanted", "when": "seen", "stars": 5, "gives": [["rifle", 90]], "text": "Five stars. Get out through the gate, and lose the army.",
+      "says": [
+        "Stroud: That's the siren. So that's what it sounds like.",
+        "Stroud: The barrier is painted wood. Don't stop for it. There's a rifle behind the seat.",
+        "Stroud: Nobody has ever talked their way out of a tank. Go where it doesn't fit."
+      ] },
+    { "goal": "deliver", "car": "truck", "to": [285.0, 420.0], "radius": 9.0, "text": "Hide the truck in the yard behind Pax's street.",
+      "says": [
+        "Remy: How is the holiday?",
+        "Stroud: Very good. I've seen a hedge. Bring the truck to the yard and throw a sheet over it.",
+        "Stroud: You're good at this. I say that as a police officer, so please don't enjoy it."
+      ] },
+    { "goal": "talk", "text": "Talk to Stroud on the phone.", "gives": [["rifle", 30]],
+      "lines": [
+        "Remy: Two passes. One says Private Wren, laundry. The other one says Chaplain.",
+        "Stroud: You'll be the laundry.",
+        "Remy: The signing is on Friday. What happens if he signs?",
+        "Stroud: Then all of it is legal, and I'll be guarding the fountain myself.",
+        "Stroud: Go home, Remy. The diner is open again. The Stewards left when the crowd came.",
+        "Stroud: They folded the tablecloths. It's the only thing I'll say for them."
+      ] }
+  ],
+  "thanks": "$n, out of the holiday fund. There is no holiday fund. S.",
+  "news": {
+    "rustline": "The Reserve is looking for a truck. It is green. If it's parked on your lawn, look twice.",
+    "chrome-hours": "The Coastal Reserve has clean shirts again and is missing two coats. Good night, drivers."
+  }
+}

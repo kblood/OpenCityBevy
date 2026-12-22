@@ -188,6 +188,39 @@ fn nobody_strikes_or_shoots_with_their_hands_full() {
 }
 
 #[test]
+fn the_story_can_take_the_weapons_for_a_while() {
+    let mut s = Street::new(vec![]);
+    let (me, foe) = (s.player, s.person(Role::Civilian, 1.1, std::f32::consts::PI));
+    s.send(GiveWeapon { who: me, weapon: "smg".into(), rounds: 60 });
+    s.run(1.0);
+    let held = |s: &Street| s.app.world().get::<Combatant>(me).unwrap().arms.held().map(|c| c.weapon.id);
+    let next = |s: &mut Street| {
+        s.hold(&[]);
+        s.run(0.1);
+        s.hold(&[Action::NextWeapon]);
+        s.run(0.1);
+    };
+    if held(&s).is_none() {
+        next(&mut s);
+    }
+    assert!(held(&s).is_some());
+    s.app.insert_resource(Unarmed(true));
+    s.run(0.1);
+    assert_eq!(held(&s), None);
+    next(&mut s);
+    assert_eq!(held(&s), None);
+    for keys in [&[Action::Aim, Action::Fire][..], &[Action::Melee]] {
+        s.hold(keys);
+        s.run(0.8);
+    }
+    assert!(s.health(foe) == 100.0 && s.act(me) == Act::Move, "{:?}", s.act(me));
+    s.app.insert_resource(Unarmed(false));
+    s.hold(&[]);
+    s.run(0.1);
+    assert!(held(&s).is_some(), "the weapon did not come back");
+}
+
+#[test]
 fn death_costs_a_little_and_arrest_costs_the_weapons() {
     let mut s = Street::new(vec![]);
     s.send(Hurt { who: s.player, by: None, amount: 500.0, how: Harm::Fall, at: Vec3::ZERO, push: Vec3::ZERO });

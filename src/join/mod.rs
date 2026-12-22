@@ -5,6 +5,7 @@ use crate::core::Between;
 use bevy::prelude::*;
 use oc_contract::*;
 
+pub mod air;
 pub mod army;
 pub mod bay;
 pub mod copter;
@@ -46,7 +47,17 @@ impl Plugin for JoinPlugin {
                     (
                         talk::thunder,
                         talk::wields,
-                        (copter::news, copter::hits, talk::sleep, talk::uniforms, den::ask, den::answer, den::klaxon, den::burdens),
+                        (
+                            copter::news,
+                            copter::hits,
+                            talk::sleep,
+                            talk::uniforms,
+                            den::ask,
+                            den::answer,
+                            den::klaxon,
+                            den::burdens,
+                            den::unarmed,
+                        ),
                         (talk::radio, talk::news),
                         talk::volumes,
                         talk::pad,
@@ -60,7 +71,8 @@ impl Plugin for JoinPlugin {
             .add_systems(
                 Update,
                 (
-                    (solids::blocks, solids::change, solids::posts).chain().in_set(Between::Answer),
+                    (solids::blocks, solids::change, solids::posts, air::solids).chain().in_set(Between::Answer),
+                    (air::camera, air::riders, air::hums, air::instruments).in_set(Phase::Move).after(oc_air::plugin::Air::Moves),
                     (talk::thefts, talk::rams, talk::car_aims).in_set(Phase::React),
                     fight::fire_back.in_set(Phase::Think),
                     fight::behind_cover.in_set(Phase::Move),
@@ -69,6 +81,7 @@ impl Plugin for JoinPlugin {
                     talk::gear.in_set(Phase::Show).run_if(resource_exists::<Town>),
                 ),
             )
+            .add_systems(Startup, air::lamps)
             .init_resource::<solids::Hidden>()
             .init_resource::<solids::Dark>();
     }

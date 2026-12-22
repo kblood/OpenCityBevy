@@ -130,10 +130,13 @@ pub struct HitAircraft {
 }
 
 /// Missions set it, for example Reserve Duty: while `quiet` is on, the depot raises the alarm only when a guard sees the player
-/// or a shot falls.
+/// or a shot falls. While `guests` is on, the barrier is up and the guards take the player for somebody who belongs there, until a
+/// shot falls, somebody is hurt, or the player takes a vehicle before their eyes; that alarm ends it, whatever this says, until it
+/// is switched on anew. Both off with the player inside raises the alarm at once.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DepotRules {
     pub quiet: bool,
+    pub guests: bool,
 }
 
 /// For missions.

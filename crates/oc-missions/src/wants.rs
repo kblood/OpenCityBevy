@@ -63,6 +63,34 @@ pub struct RadioNews {
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Unarmed(pub bool);
 
+/// How the story ended, once it has: read from the finished missions, so it is there again after loading. Written by this crate.
+/// **The economy and core** may answer. `Burnt`: nobody owes rent, food at the diner is free, the bank stays shut. `Signed`: rent comes
+/// in every day, and the tower and its helicopter are the player's.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub enum StoryEnd {
+    #[default]
+    Open,
+    Burnt,
+    Signed,
+}
+
+// ---- the army's depot: mirrors of what `oc-army` has in its `wants.rs` ------------------------------------------------------------
+//
+// **Core passes them on.** Without an answer the depot is simply empty ground with the mission's own two guards.
+
+/// Written by this crate each frame. `quiet` is the army's own. `guests` is new, and **the army answers** it: while it is on, the
+/// barrier at the gate stays up and the guards take the player for somebody who belongs there, until a shot falls or somebody is
+/// hurt. When both go off again while the player is still inside, the alarm goes at once, as always. Without `guests` only the loud way
+/// is left: through the barrier.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DepotRules {
+    pub quiet: bool,
+    pub guests: bool,
+}
+/// The army's `DepotEvent::Alarm`.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DepotAlarm;
+
 // ---- boats and aircraft --------------------------------------------------------------------------------------------------
 //
 // Nothing new to pass on: missions use the contract. What they expect of **water** and **air** for a boat or an aircraft in a file:

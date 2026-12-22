@@ -119,7 +119,7 @@ pub fn player(
     view: Res<View>,
     town: Res<Town>,
     help: Res<AimHelp>,
-    away: Res<trip::Away>,
+    (away, unarmed): (Res<trip::Away>, Res<Unarmed>),
     mut folk: Folk,
     cars: Cars,
     mut luck: ResMut<Luck>,
@@ -153,7 +153,7 @@ pub fn player(
     let Ok(mut p) = folk.get_mut(id) else { return };
     let f = &mut *p.fight;
     (f.trigger, f.blind) = (None, None);
-    let laden = p.busy && ride.is_none();
+    let laden = unarmed.0 || p.busy && ride.is_none();
     f.sit(p.seated.is_some(), laden, now);
     let fit = p.dead.is_none() && !laden && !away.is_away() && !f.down(now);
     if !fit || p.seated.is_some() != ride.is_some() || matches!(*p.act, Act::GetIn | Act::GetOut | Act::Cuffed) {

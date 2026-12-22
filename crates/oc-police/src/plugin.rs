@@ -24,7 +24,8 @@ use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_city::collide::{QUAY, World as Solids};
 use oc_contract::{
     Act, Alarm, Attack, Body, Clock, Crime, Dead, Dice, Effect, Fired, Fx, GetIn, GetOut, GiveWeapon, Held, Hurt, Keeper, MakeCar,
-    MakePerson, Motion, Notice, Person, Phase, PlaySound, Player, Pressed, Role, Say, Seated, Setback, Teleport, Town, Vehicle, Wanted,
+    MakePerson, Motion, Notice, OffRoad, Person, Phase, PlaySound, Player, Pressed, Role, Say, Seated, Setback, Teleport, Town, Vehicle,
+    Wanted,
 };
 
 /// The name in `Owner`.
@@ -488,6 +489,7 @@ fn observe(
     mut police: ResMut<Police>,
     people: Query<(Entity, &Body, &Person, Has<Dead>, Option<&Seated>, Option<&Act>, Has<Player>)>,
     cars: Query<(Entity, &Body, &Vehicle)>,
+    off_road: Query<(), With<OffRoad>>,
     crafts: Query<&Body, (Without<Person>, Without<Vehicle>)>,
     concealed: Res<wants::Concealed>,
     army: Res<wants::ArmyFront>,
@@ -508,7 +510,9 @@ fn observe(
         }
     }
     p.cars.clear();
-    p.cars.extend(cars.iter().map(|(who, body, car)| CarSeen {
+    // What flies over the street is not in anybody's way.
+    let there = cars.iter().filter(|(who, body, _)| body.at.y < 3.0 || !off_road.contains(*who));
+    p.cars.extend(there.map(|(who, body, car)| CarSeen {
         who,
         plan: Plan { at: flat(body.at), yaw: body.yaw, half: Vec2::new(body.half.x, body.half.z) },
         velocity: flat(body.velocity),
