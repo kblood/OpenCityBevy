@@ -1,0 +1,40 @@
+# The sheep: the shepherd's dog brings nine of them into the pen, to whoever stands beside its door. A word holds for 25 seconds.
+#   node scripts/smoke.mjs --play scripts/play/farm-sheep.txt --out test-results/farm-sheep
+hour 9
+weather clear
+cash 100
+place -859.6 511.7 249
+wait 2
+reads 4 talk to
+tap e
+reads 5 take the job: the sheep
+shot 01-shepherd
+tap e
+reach 4 send the dog
+place -868 493 290
+reads 4 send the dog
+tap e
+wait 8
+shot 02-dog-goes-out
+wait 17.5
+tap e
+wait 8
+shot 03-dog-behind-them
+wait 17.5
+tap e
+wait 8
+shot 04-sheep-come
+wait 17.5
+tap e
+wait 8
+shot 05-at-the-door
+wait 17.5
+tap e
+until nogoal 25
+state
+place -870 501 90
+wait 1
+shot 06-pen
+animal sheep 3
+animal sheep
+shot 07-sheep-in-the-pen

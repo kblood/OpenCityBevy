@@ -838,6 +838,7 @@ struct Look<'w, 's> {
     soldiers: Query<'w, 's, &'static Body, (With<oc_army::wants::Soldier>, Without<Dead>, Without<Seated>)>,
     army: Res<'w, oc_army::wants::ArmyFront>,
     zoo: Res<'w, oc_animals::plugin::Zoo>,
+    yard: Res<'w, oc_farm::plugin::Yard>,
     folk: prowl::Folk<'w, 's>,
     tale: story::Tale<'w, 's>,
 }
@@ -1285,14 +1286,16 @@ fn act(
             }
         }
         "animal" => {
-            let all = look.zoo.fauna.iter().flat_map(|f| f.all()).filter(|c| c.kind.name() == word(1));
-            let far = |c: &&oc_animals::creature::Creature| c.at.distance(w.me.at);
-            let body =
-                all.min_by(|a, b| far(a).total_cmp(&far(b))).map(|c| Body { at: c.at, yaw: c.yaw, half: Vec3::splat(0.2), ..default() });
-            match body {
+            let body = |at: Vec3, yaw: f32, half: f32| Body { at, yaw, half: Vec3::splat(half), ..default() };
+            let all = look.zoo.fauna.iter().flat_map(|f| f.all()).filter(|c| c.kind.name() == word(1)).map(|c| body(c.at, c.yaw, 0.2));
+            // Those of the farm are as high as they are, and some of them solid.
+            let farm = look.yard.farm.herds.list.iter().map(|b| (&b.f, b.doing)).filter(|b| b.0.kind.name() == word(1));
+            let farm = farm.filter(|b| b.1 != oc_farm::herd::Doing::Away).map(|(f, _)| body(f.at, f.yaw, f.kind.facts().half.y * 0.7));
+            let far = |b: &Body| b.at.distance(w.me.at);
+            match all.chain(farm).min_by(|a, b| far(a).total_cmp(&far(b))) {
                 None => done = (t > 4.0).then_some(false),
                 Some(b) if word(2).is_empty() => {
-                    play.look(&w, &mut hands, b.at + Vec3::Y * 0.2);
+                    play.look(&w, &mut hands, b.at + Vec3::Y * b.half.y);
                     done = (t > 1.0).then_some(true);
                 }
                 Some(b) => {

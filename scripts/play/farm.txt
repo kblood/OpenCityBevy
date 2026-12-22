@@ -1,4 +1,5 @@
-# Sorrel End Farm: the way in, the herds, the five jobs, bull and geese, the evening and the night.
+# Sorrel End Farm to look at: the way in, how the wheels of six ordinary cars stand on the road, and each kind of animal from near.
+# The work is in farm-work, farm-sheep, farm-field and farm-milk, the evening and the angry ones in farm-night.
 #   node scripts/smoke.mjs --play scripts/play/farm.txt --out test-results/farm
 hour 9
 weather clear
@@ -7,169 +8,86 @@ place -600 420.2 270
 wait 2
 shot 01-sign
 place -690 420.2 270
-wait 3
+wait 2
 shot 02-arch
-place -776 412 290
-wait 2
-shot 03-yard
-state
-# The farmer: the first job she has is the cow on the road
-place -766 424.9 318
-wait 1
-reads 4 talk to agda
-tap e
-reads 4 take the job
-shot 04-agda
-tap e
-reads 5 bucket
-place -662 420.4 90
-face -650 1 420.4 1
-wait 1
-shot 05-cow-on-the-road
-reads 4 lead the cow
-walk -700 420.2
-walk -735 420.2
-shot 06-cow-follows
-walk -780 420.2
-wait 6
-shot 07-cow-home
-state
-# Eggs: the hen run and what is left in it
-place -766 424.9 318
-wait 1
-tap e
-reads 5 take the job
-tap e
-place -797 377 240
-face -798.6 0.2 374.6 1
-wait 1
-shot 08-hens
-reads 4 take the egg
-tap e
-wait 1
-state
-# Out of that job again
-place -766 424.9 318
-wait 1
-reads 4 give up
-tap e
-# The pond and those who own it
-place -735 389 180
-wait 2
-shot 09-pond
-hold w 2.5
-wait 2
-shot 10-geese
-state
-heal
-# The fields in the morning: cows, sheep, goats, pigs
-place -870 455 250
-wait 3
-shot 11-cows
-place -872 516 300
-wait 3
-shot 12-sheep
-place -809 368 200
-wait 2
-shot 13-goats
-place -824 395 180
-wait 2
-shot 14-pigs
-# The bull, from outside and then from inside
-place -809 468 0
-wait 2
-shot 15-bull
+place -711 415 180
 reads 4 read the board
-place -809 486 0
-wait 5
-shot 16-bull-comes
-wait 3
+tap e
+reads 4 work for anybody
+shot 03-board
+place -776 412 290
+wait 2
+shot 04-yard
 state
-shot 17-after-the-bull
+
+# Six ordinary cars in a row on the farm's road: no tyre in the ground, none above it
+set car -625 420.2 90 mote_hatch
+set car -636 420.2 90 halden_suv
+set car -647 420.2 90 skarv_gt
+set car -658 420.2 90 harrow_pickup
+set car -669 420.2 90 dray_box
+set car -680 420.2 90 fire_engine
+wait 2
+place -625 425.2 180
+face -625 0.4 420.2 1
+shot 10-wheels-mote-hatch
+place -636 425.2 180
+face -636 0.4 420.2 1
+shot 11-wheels-halden-suv
+place -647 425.2 180
+face -647 0.4 420.2 1
+shot 12-wheels-skarv-gt
+place -658 425.2 180
+face -658 0.4 420.2 1
+shot 13-wheels-harrow-pickup
+place -669 426.4 180
+face -669 0.4 420.2 1
+shot 14-wheels-dray-box
+place -680 426.4 180
+face -680 0.4 420.2 1
+shot 15-wheels-fire-engine
+sweep
+
+# Each kind from near. The geese come for whoever stands there, the bull is last
+animal cow 4.5
+animal cow
+shot 20-cow
+animal calf 3.5
+animal calf
+shot 21-calf
+animal donkey 4
+animal donkey
+shot 22-donkey
+animal goat 3
+animal goat
+shot 23-goat
+animal pig 3
+animal pig
+shot 24-pig
+animal sheep 3
+animal sheep
+shot 25-sheep
+animal dog 2.6
+animal dog
+shot 26-dog
+animal cat 2.2
+animal cat
+shot 27-cat
+animal hen 2.2
+animal hen
+shot 28-hen
+animal rooster 2.2
+animal rooster
+shot 29-rooster
+animal duck 3
+animal duck
+shot 30-duck
+animal goose 3
+animal goose
+shot 31-goose
+animal bull 7
+animal bull
+shot 32-bull
+place -776 412 290
 heal
-# The sheep and the dog
-place -859.6 511.7 249
-wait 2
-reads 4 talk to
-tap e
-reads 5 take the job
-tap e
-place -868 493 270
-wait 1
-reads 4 send the dog
-tap e
-wait 20
-shot 18-dog-at-work
-tap e
-wait 1
-tap e
-wait 30
-shot 19-pen
 state
-wait 30
-state
-# The field, with the tractor
-place -790.3 436.7 306
-wait 1
-tap e
-reads 5 take the job
-shot 20-worker
-tap e
-wait 1
-state
-board burdock_tractor 40
-shot 21-tractor
-drive -779.5 412 4
-drive -772 440 5
-drive -772 482.5 5
-drive -758 482.5 4
-drive -745 500 5
-shot 22-harrowing
-drive -745 540 6
-shot 23-harrowed
-state
-out
-# The milk, if he offers it: two doors that lie side by side
-place -790.3 436.7 306
-wait 1
-reads 4 give up
-tap e
-wait 10
-tap e
-reads 5 take the job
-tap e
-wait 1
-state
-board dray_box 40
-shot 24-milk-van
-drive -773 424 5
-drive -765 420.2 5
-drive -612 420.2 12
-taxi 45.97 136 10
-reads 6 unload the milk
-shot 25-milk-in-town
-tap e
-state
-out
-# Evening: the cows come in, the lamps are lit
-hour 18.4
-place -790 420.2 270
-wait 25
-shot 26-cows-come-in
-hour 23
-place -776 412 290
-wait 4
-shot 27-night-yard
-place -837 420 270
-wait 2
-shot 28-night-barn
-# Rain by day: everybody under a roof
-hour 12
-weather rain
-place -872 580 300
-wait 15
-shot 29-rain
-weather clear
-place -776 412 290
-wait 3
-frames 6 farm
