@@ -9,6 +9,7 @@ Everything this game shows is our own work or generated from it. Nothing is take
 | Car tuning (`CarData`) | [OpenCityUnity](https://github.com/kblood/OpenCityUnity), `Assets/OpenCity/Vehicles/Resources/CarData` | `ca2399701175367d5e64b7b0c20e65f87b20c417` | MIT | no, fetched into `assets/imported/vehicles` |
 | Low-poly cars, `assets/cars/*` | made from the two rows above by `tools/convert-cars.mjs` | the same commits | MIT | yes, under 80 KB each |
 | Surface textures, clouds, water, the walking figure, lamps, trees | drawn by code in `src/look.rs`, `src/citymesh.rs`, `assets/sky/retro.wesl` | - | as the code | yes |
+| The icon, `art/icon/*` | drawn by code in `art/icon/draw.py`; our own work | - | CC0-1.0 | yes, and inside the program |
 | HUD letters | our own bitmap font in `crates/oc-hud` | - | as the code | yes |
 | People and their movements, `assets/figures/*` | see `assets/figures/PROVENANCE.md` | there | there | yes |
 | Sky and weather data, `assets/sky/*` | see `assets/sky/PROVENANCE.md` | there | there | yes |

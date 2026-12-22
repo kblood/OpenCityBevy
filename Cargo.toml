@@ -135,6 +135,8 @@ serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"
 png = "0.18"
+# The version Bevy has; only for the icon of the window.
+winit = { version = "0.30", default-features = false }
 
 [dev-dependencies]
 # The shader compiler Bevy uses, for checking our shader without a graphics card.
