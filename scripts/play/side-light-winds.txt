@@ -8,7 +8,7 @@ mission light-winds
 wait 2
 shot start
 onto 60 jet ski at the pontoon
-place 641 409 0
+place 649 409 0
 board gannet_jetski 25
 reach 5 four instruments
 shot ski

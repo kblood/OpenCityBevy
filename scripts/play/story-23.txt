@@ -27,9 +27,9 @@ state
 shot boat
 guard
 reach 5 get out on the bay
-# Clear of the speedboat that lies ahead, then round the end of the pontoon.
-bring 627 425 45
-sail 664 436 8
+# Out from the pontoon first, then round its end.
+sail 650 428 6
+sail 664 432 8
 sail 700 395 10
 sail 850 280 15
 shot launch
