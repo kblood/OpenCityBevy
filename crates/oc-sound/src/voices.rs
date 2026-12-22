@@ -431,7 +431,7 @@ mod tests {
     fn wish(who: u64, cue: Cue, z: f32, now: f64) -> Wish {
         let rank = Rank::of(cue);
         let police = rank >= Rank::Order || cue == Cue::OfficerDown;
-        let looks = Speaks { woman: who % 2 == 0, old: false, build: 0.4, size: 1.0 };
+        let looks = Speaks { woman: who.is_multiple_of(2), old: false, build: 0.4, size: 1.0 };
         let (voice, pitch) = voice_of(looks, who as u32, police);
         let at = Vec3::Z * z;
         Wish { who, cue, rank, at, loudspeaker: false, voice, pitch, soldier: false, until: now + rank.patience() }

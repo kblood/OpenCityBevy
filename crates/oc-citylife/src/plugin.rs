@@ -466,7 +466,7 @@ fn fill(
     let mut total = guests.iter().count();
     // One and the same passer-by is not asked twice.
     let mut asked = false;
-    let foot = places.foot;
+    let (foot, most) = (places.foot, places.most.0);
     let mut made = 0;
     for i in 0..places.live.len() {
         let l = &mut places.live[i];
@@ -476,7 +476,7 @@ fn fill(
         let fresh = now < l.fresh;
         let mut came = false;
         for s in 0..l.grant.min(l.venue.spots.len()) {
-            if total >= places.most.0 || made >= 3 || came && !fresh {
+            if total >= most || made >= 3 || came && !fresh {
                 break;
             }
             if guests.iter().any(|g| g.venue == i && g.spot == s && matches!(g.state, State::Coming | State::There)) {
