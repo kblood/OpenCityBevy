@@ -1,12 +1,15 @@
 //! Water, swimming, diving and boats.
 //!
 //! The rules need no engine: [`water`] says where the water is and how it moves, [`swim`] moves a person in it, [`boat`] a boat on
-//! it, [`berths`] where boats lie and go. [`wants`] is what other lanes take from here. The `game` feature adds the Bevy plugin.
+//! it, [`berths`] where boats lie and go, [`deep`] what lies on the bed and is worth a dive. [`wants`] is what other lanes take
+//! from here. The `game` feature adds the Bevy plugin.
 
 pub mod berths;
 pub mod boat;
+pub mod deep;
 pub mod mesh;
 pub mod pilot;
+pub mod seabed;
 pub mod swim;
 pub mod wants;
 pub mod water;

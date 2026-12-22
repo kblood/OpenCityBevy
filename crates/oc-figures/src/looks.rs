@@ -248,6 +248,25 @@ impl Looks {
         }
     }
 
+    /// The same person dressed to run: a shirt in their colour, shorts and bright shoes, nothing on the back and the hair tied.
+    pub fn in_running_clothes(self) -> Looks {
+        let pick = (self.cloth ^ (self.cloth >> 9)) as usize;
+        Looks {
+            build: self.build.min(0.7),
+            stoop: 0.0,
+            cut: if matches!(self.cut, Cut::Long | Cut::Bob) { Cut::Ponytail } else { self.cut },
+            hat: self.hat.filter(|h| h.shape == HatShape::Cap),
+            top: if self.woman { Top::Tank } else { Top::Tee },
+            trim: self.cloth,
+            legs: Legs::Shorts,
+            leg_cloth: [0x23262e, 0x33405a, 0x4b4a46][pick % 3],
+            shoe: [0xe2653a, 0x3fb8a0, 0xe9dc4a, 0xd84f7a][pick % 4],
+            sole: 0xf2efe6,
+            extra: None,
+            ..self
+        }
+    }
+
     /// The same person in the colours of a gang, all of a gang alike: bare heads go with a jacket and tie, a bright hat is the cap
     /// to a work shirt, a dark one the beanie to a hood.
     pub fn in_colours(self, top: u32, legs: u32, hat: Option<u32>) -> Looks {

@@ -7,7 +7,7 @@ use glam::Vec2;
 use oc_city::export::{Bounds, BoxRow, City, Rect, Tile};
 use oc_hud::{
     bindings::{Bindings, CAR, Capture, Caught, Chord, Controls, DOINGS, Did, FOOT, MENU, SIDES, Side},
-    canvas::{Area, BLUE, Canvas, letter, width, wrap},
+    canvas::{Area, BLUE, Canvas, LINE, letter, width, wrap},
     city_map::{Chart, CityMap, District, Flat, Ground, NORTH, PAD_INK, Patch},
     feed::{Feed, Rank},
     gps::{Gps, Roads},
@@ -300,6 +300,10 @@ fn a_bad_settings_file_costs_nothing_else() {
     assert_eq!((s.picture, s.volume, s.mouse, s.invert, s.subtitles), (2, 10, 1, true, true));
     assert_eq!((b.label("horn", Side::Keys), b.label("horn", Side::Pad)), ("G".into(), "LB+A".into()));
     assert_eq!((b.label("enter", Side::Keys), problems.len()), ("F".into(), 3), "{problems:?}");
+    let odd = r#"{"settings":{"radio":300,"invert":true,"voices":"loud","subtitles":false,"mouse":4,"of tomorrow":1}}"#;
+    let (s, _, problems) = settings::parse(odd);
+    assert_eq!(s, Settings { invert: true, subtitles: false, mouse: 4, ..Settings::default() }, "one bad value costs only itself");
+    assert_eq!(problems.len(), 2, "{problems:?}");
     let (s, _, problems) = settings::parse("{ broken");
     assert_eq!((s, problems.len()), (Settings::default(), 1));
 }
@@ -336,6 +340,21 @@ fn the_route_shrinks_is_planned_again_and_ends() {
     assert_eq!(gps.marker, None);
     gps.step(&roads, Vec2::new(152.0, 199.0), None, None, 6.0);
     assert_eq!((gps.route.is_none(), gps.describe()), (true, String::new()));
+}
+
+#[test]
+fn the_way_back_to_a_goal_is_shown_again() {
+    let roads = ring();
+    let mut gps = Gps::default();
+    let mission = Some(Vec2::new(150.0, 0.0));
+    gps.step(&roads, Vec2::new(50.0, 0.0), None, mission, 0.0);
+    gps.step(&roads, Vec2::new(145.0, 0.0), None, mission, 5.0);
+    assert_eq!((gps.route.is_none(), gps.describe().as_str()), (true, "Goal, here"));
+    // Round the corner is still there; two streets on, with the police behind, is not.
+    gps.step(&roads, Vec2::new(195.0, 0.0), None, mission, 10.0);
+    assert!(gps.route.is_none());
+    gps.step(&roads, Vec2::new(200.0, 120.0), None, mission, 15.0);
+    assert!(gps.route.as_ref().is_some_and(|r| r.left() > 500.0), "{}", gps.describe());
 }
 
 // ---- pages --------------------------------------------------------------------------------------------------------------
@@ -876,4 +895,26 @@ fn every_screen_is_drawn_quickly_enough() {
         save(&c, "arrested");
     }
     std::fs::write(folder.join("times.txt"), times).unwrap();
+}
+
+#[test]
+fn a_contact_is_heard_out_on_the_phone() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/missions");
+    let mut jobs = 0;
+    for file in std::fs::read_dir(folder).unwrap().map(|f| f.unwrap().path()) {
+        if file.extension().is_none_or(|e| e != "json") {
+            continue;
+        }
+        let mission: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        let Some(about) = mission["about"].as_str() else { continue };
+        jobs += 1;
+        let row = Row { text: "Take the job".into(), ..Default::default() };
+        let sheet = Sheet { title: "Phone".into(), rows: vec![row; 12], note: about.into(), ..Default::default() };
+        for (w, h) in SIZES {
+            let p = sheet.places(w, h);
+            assert!(wrap(about, p.note.w).len() as i32 * LINE <= p.note.h, "{} is cut at {w} x {h}", file.display());
+            assert!(p.panel.y >= 0 && p.panel.y + p.panel.h <= h && !p.rows.is_empty());
+        }
+    }
+    assert!(jobs > 30, "{jobs} jobs");
 }

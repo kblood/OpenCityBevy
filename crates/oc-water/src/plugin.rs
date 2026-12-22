@@ -6,6 +6,7 @@
 use crate::{
     berths::{self, BERTHS, ROUTES, Whose},
     boat::{self, Boat, Drive, Helm, Landing, Model, Rider, Solid},
+    deep::{self, Dive},
     pilot::pilot,
     swim::{self, Hull, Swimmer, Way, Wish},
     wants::*,
@@ -16,6 +17,7 @@ use oc_contract::*;
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, path::PathBuf, sync::Arc};
 
+mod dive;
 mod draw;
 #[cfg(test)]
 mod tests;
@@ -47,10 +49,13 @@ impl Plugin for WaterPlugin {
             .init_resource::<Shine>()
             .init_resource::<Murk>()
             .init_resource::<Rings>()
+            .init_resource::<Dive>()
             .configure_sets(Update, (Water::Moves.in_set(Phase::Move), Water::Drawn.in_set(Phase::Show)))
             .add_systems(
                 Update,
-                (set_sea, (keep_boats, crew, traffic, prompts).chain().run_if(resource_exists::<Town>)).chain().in_set(Phase::Think),
+                (set_sea, (keep_boats, crew, traffic, prompts, dive::hands).chain().run_if(resource_exists::<Town>))
+                    .chain()
+                    .in_set(Phase::Think),
             )
             .add_systems(
                 Update,
@@ -62,7 +67,10 @@ impl Plugin for WaterPlugin {
                     .in_set(Water::Moves)
                     .run_if(resource_exists::<Town>),
             )
-            .add_systems(Update, (damage, (save, restore).chain(), gauges, blip, drones, murk).in_set(Phase::React));
+            .add_systems(
+                Update,
+                (damage, (save, restore).chain(), (dive::save, dive::restore).chain(), gauges, blip, drones, murk).in_set(Phase::React),
+            );
         if app.is_plugin_added::<PbrPlugin>() {
             app.add_plugins(draw::DrawPlugin);
         }
@@ -793,7 +801,7 @@ struct InWater {
 
 #[allow(clippy::too_many_arguments)]
 fn swim(
-    (clock, sea, yard, pressed, view): (Res<Clock>, Res<Sea>, Res<Yard>, Res<Pressed>, Res<View>),
+    (clock, sea, yard, pressed, view, dive): (Res<Clock>, Res<Sea>, Res<Yard>, Res<Pressed>, Res<View>, Res<Dive>),
     boats: Query<(Entity, &Craft), Without<Swimmer>>,
     mut people: Query<InWater>,
     mut commands: Commands,
@@ -830,6 +838,8 @@ fn swim(
                 struck.write(Struck { who, car: *car, speed: blow, at: body.at + Vec3::Y * 1.3 });
             }
         }
+        near.extend(deep::solids_near(here));
+        state.air = if player && dive.tank { deep::TANK_AIR } else { 1.0 };
         let boat = boards.filter(|b| clock.seconds < b.until).and_then(|b| boats.get(b.car).ok());
         let wish = match boat {
             _ if player => players_wish(&pressed, &view, walk),
@@ -1057,8 +1067,11 @@ fn drones(yard: Res<Yard>, boats: Query<(Entity, &Craft, &Vehicle, Option<&Drone
     }
 }
 
-fn murk(sea: Res<Sea>, view: Res<View>, mut murk: ResMut<Murk>) {
+fn murk(sea: Res<Sea>, view: Res<View>, me: Me, mut murk: ResMut<Murk>) {
     let p = flat(view.eye);
     let deep = sea.surface(p).map(|s| s.height - view.eye.y).filter(|d| *d > 0.0 && view.eye.y > bottom(p) - 1.0);
-    murk.set_if_neq(Murk { deep });
+    // Held at the brow, and pointed where the player looks.
+    let diver = deep.and_then(|_| me.single().ok()).filter(|m| m.3.is_some_and(|s| s.way == Way::Under));
+    let lamp = diver.map(|m| (m.1.at + Vec3::Y * 1.3 + view.forward * 0.6, view.forward));
+    murk.set_if_neq(Murk { deep, lamp });
 }

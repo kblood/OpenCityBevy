@@ -298,6 +298,45 @@ fn every_goal_can_be_lost_and_tried_again() {
     }
 }
 
+/// Go here, go there, and then this goal with somebody who has been there from the start.
+fn after_two_walks(goal: &str) -> World {
+    let text = format!(
+        r#"{{"id":"x","name":"X","giver":"A","giver_seed":1,"about":"","pays":1,"start":[0,0],
+        "people":{{"bo":{{"name":"Bo","seed":2,"at":[60,0],"does":"waits"}}}},
+        "goals":[{{"goal":"go","to":[50,0],"text":"Go."}},{{"goal":"go","to":[90,0],"text":"Go on."}},{goal}]}}"#
+    );
+    let mut world = World::new(&Mission::parse(&text).unwrap(), WAYS[0]);
+    world.step();
+    assert!(world.s.people.contains_key("bo"));
+    world
+}
+
+#[test]
+fn whoever_is_needed_later_is_missed_at_once() {
+    let mut world = after_two_walks(r#"{"goal":"talk","with":["bo"],"lines":["Bo: Hello."],"text":"Talk."}"#);
+    world.play_to(1);
+    world.s.people.get_mut("bo").unwrap().dead = true;
+    assert_eq!(world.failed(1.0).as_deref(), Some("Bo is dead."));
+    // While there is still a retry that brings them back.
+    assert!(world.run.check.goal == 1 && world.run.check.people.contains_key("bo"));
+}
+
+#[test]
+fn whoever_fell_before_their_goal_stays_down_after_a_retry() {
+    let mut world = after_two_walks(r#"{"goal":"eliminate","who":["bo"],"text":"Take Bo down."}"#);
+    world.s.people.get_mut("bo").unwrap().dead = true;
+    world.play_to(1);
+    world.s.down = true;
+    assert_eq!(world.failed(1.0).as_deref(), Some(HOSPITAL));
+    // Nobody brings Bo back, so nobody can be asked to go for them.
+    let there = Sight { dt: 0.25, at: Vec2::new(90.0, 0.0), ..Sight::default() };
+    world.run.retry(&there);
+    for _ in 0..60 {
+        world.run.step(&there);
+    }
+    assert_eq!(world.run.state, State::Won);
+}
+
 #[test]
 fn too_far_away_is_a_warning_before_it_is_the_end() {
     let all = missions();

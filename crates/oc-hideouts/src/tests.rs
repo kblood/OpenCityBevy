@@ -509,6 +509,32 @@ fn guards_come_out_into_the_street_after_somebody() {
 }
 
 #[test]
+fn people_from_a_car_that_got_stuck_find_the_way_on_foot() {
+    // On every leg of every way.
+    for l in LAYOUTS.iter().filter(|l| !l.drive.is_empty()) {
+        for w in l.drive.windows(2) {
+            let mut play = Play::new(l.id, 0);
+            let ahead = (w[1] - w[0]).normalize();
+            let beside = w[0].midpoint(w[1]) + Vec2::new(ahead.y, -ahead.x) * 1.6;
+            let at = Vec3::new(beside.x, l.at.y, beside.y);
+            play.squad.join(false, at, 0.0);
+            let who = play.squad.guards.len() - 1;
+            play.squad.raise(Some(l.guards[0].stops[0].at), play.now, &mut play.news);
+            play.squad.arrived(who, play.now);
+            let there = (0..60).any(|t| {
+                // The player shows up inside now and then, so that they do not give up.
+                if t % 4 == 0 {
+                    play.squad.raise(Some(l.guards[0].stops[0].at), play.now, &mut play.news);
+                }
+                play.run(1.0, None, false);
+                l.away(play.squad.guards[who].at) < 0.5
+            });
+            assert!(there, "{} from {at}: got to {}", l.id, play.squad.guards[who].at);
+        }
+    }
+}
+
+#[test]
 fn everybody_gets_a_turn_to_look_for_a_way() {
     let mut play = Play::new("sunray-motel", 2);
     let before: Vec<Vec3> = play.squad.guards.iter().map(|g| g.at).collect();

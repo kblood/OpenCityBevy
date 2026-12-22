@@ -54,12 +54,19 @@ fn small_core(
         commands.entity(r.entity).insert(Owner(r.to));
     }
     for o in out.read() {
-        if let Ok(s) = seated.get(o.who) {
+        // Nobody opens the door of a car that drives fast.
+        if let Ok(s) = seated.get(o.who)
+            && bodies.get(s.car).unwrap().velocity.length() < 4.0
+        {
             vehicles.get_mut(s.car).unwrap().seats[0] = None;
             commands.entity(o.who).remove::<Seated>();
         }
     }
     for t in teleport.read() {
+        if let Ok(s) = seated.get(t.who) {
+            vehicles.get_mut(s.car).unwrap().seats[0] = None;
+            commands.entity(t.who).remove::<Seated>();
+        }
         let mut b = bodies.get_mut(t.who).unwrap();
         (b.at, b.yaw) = (t.at, t.yaw);
     }
@@ -360,6 +367,47 @@ fn a_lost_car_is_fetched_for_a_fee() {
 }
 
 #[test]
+fn a_car_he_has_driven_is_still_his_when_he_walks_away() {
+    let mut g = Game::new("left", Vec2::ZERO);
+    g.res_mut::<Garaged>().fleet.add("mote_hatch", 5, 1.0, Place::Street { at: Vec3::new(20.0, 0.0, 0.0), yaw: 1.0 });
+    g.run(0.3);
+    let [(car, _)] = g.mine()[..] else { panic!("one car") };
+    let owner = |g: &Game| g.app.world().get::<Owner>(car).unwrap().0;
+    // As core does it: the car is core's from the first grip, and rolls out when he has left it.
+    g.app.world_mut().entity_mut(car).insert((Owner("core"), Motion::Free));
+    g.drive(car, Vec2::new(40.0, 0.0));
+    assert_eq!(owner(&g), "core", "not while he drives");
+    let who = g.me;
+    g.app.world_mut().write_message(GetOut { who, dive: false });
+    g.run(0.3);
+    assert_eq!(owner(&g), "core", "not while it rolls");
+    g.app.world_mut().entity_mut(car).insert(Motion::Still);
+    g.run(0.3);
+    assert_eq!(owner(&g), OWNER);
+    g.walk_to(Vec2::new(500.0, 0.0));
+    assert!(g.mine().is_empty() && matches!(g.place(), Place::Street { at, .. } if at.x == 40.0), "{:?}", g.place());
+    g.walk_to(Vec2::ZERO);
+    assert_eq!(g.mine().len(), 1, "where he left it");
+}
+
+#[test]
+fn a_game_is_loaded_out_of_a_car_at_full_speed() {
+    let mut g = Game::new("fast", Vec2::new(5.0, 5.0));
+    g.app.world_mut().write_message(wants::SaveSlot { slot: 1, load: false });
+    g.run(0.3);
+    let car = g.stranger("skarv_gt", Vec2::new(90.0, 0.0));
+    g.drive(car, Vec2::new(90.0, 0.0));
+    g.app.world_mut().get_mut::<Body>(car).unwrap().velocity = Vec3::X * 30.0;
+    g.app.world_mut().write_message(wants::SaveSlot { slot: 1, load: true });
+    g.run(1.0);
+    let me = g.app.world().entity(g.me);
+    assert!(me.get::<Seated>().is_none() && flat(me.get::<Body>().unwrap().at) == Vec2::new(5.0, 5.0));
+    g.app.world_mut().write_message(wants::SaveSlot { slot: 2, load: false });
+    g.run(0.3);
+    assert!(g.heard("Game saved · Slot 2") && !g.heard("Can't save now"), "{:?}", g.res::<Heard>().notices);
+}
+
+#[test]
 fn a_broken_save_changes_nothing() {
     let mut g = Game::new("bad", Vec2::ZERO);
     let store = Store::new(&g._folder.0);
@@ -535,6 +583,13 @@ fn the_broker_brings_boats_and_aircraft() {
     let stand = craft::stands(&g.res::<Holdings>().0, End::Open)[0];
     let [(plane, at, Keeper::Player)] = g.craft(model)[..] else { panic!("one aircraft") };
     assert_eq!(at, stand.at);
+    // A mission may borrow it and put it elsewhere.
+    let borrow = |g: &mut Game, keeper| g.app.world_mut().get_mut::<Vehicle>(plane).unwrap().keeper = keeper;
+    borrow(&mut g, Keeper::Story);
+    g.app.world_mut().get_mut::<Body>(plane).unwrap().at = stand.at + Vec3::X * 22.0;
+    g.run(2.5);
+    assert!(g.app.world().get_entity(plane).is_ok(), "the mission needs it");
+    borrow(&mut g, Keeper::Player);
     // Left somewhere far away it is back on its place.
     g.app.world_mut().get_mut::<Body>(plane).unwrap().at = Vec3::new(0.0, 0.0, 300.0);
     g.run(2.5);

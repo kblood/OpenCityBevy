@@ -10,3 +10,7 @@ tap f
 wait 1.5
 hold w+a 3
 fast 8 w
+# And on the sea floor by a wreck
+place 925 415 150
+hold c 2
+frames 6 dive

@@ -18,9 +18,10 @@ use oc_figures::{
 use oc_hideouts::wants::{Carries, LayBoat};
 use oc_hud::wants::{Bar, Bars, Swims};
 use oc_sky::wants::Veil;
-use oc_sound::wants::Hum;
+use oc_sound::wants::{Hum, Tank};
 use oc_water::{
     boat::Pose,
+    deep::Dive,
     plugin::{Craft, OWNER, Water, Yard},
     swim::{Way, wading},
     wants::{Drone, Floats, Footing, Gauges, Murk, Rider, SHORE, Swimmer, solids},
@@ -39,7 +40,7 @@ impl Plugin for WaterJoin {
                 carried.before(core::move_all).in_set(Between::Drive),
                 (settle, deck, ride).chain().after(core::carry_seated).before(core::follow_player).in_set(Between::Drive),
                 dry_eye.after(core::follow_player).before(core::place_transforms).in_set(Between::Drive),
-                bars.after(Phase::React).before(Phase::Show),
+                (bars, tank).after(Phase::React).before(Phase::Show),
                 veil.in_set(Phase::Show).before(oc_sky::plugin::Lit),
             )
                 .run_if(resource_exists::<Town>),
@@ -242,6 +243,11 @@ fn key_boat(mut asked: MessageReader<LayBoat>, mut make: MessageWriter<MakeCar>,
     }
 }
 
+/// With the tank one hears the player's breath under water.
+fn tank(dive: Res<Dive>, mut tank: ResMut<Tank>) {
+    tank.set_if_neq(Tank(dive.tank));
+}
+
 /// The bar that matters most: air, the water in the boat, strength, the sheet.
 fn bars(gauges: Res<Gauges>, mut bars: ResMut<Bars>, mut swims: ResMut<Swims>) {
     const KEY: &str = "water";
@@ -315,6 +321,17 @@ mod tests {
         let mut w = World::default();
         shore(&mut w);
         w
+    }
+
+    #[test]
+    fn the_sound_knows_of_the_tank() {
+        let mut app = App::new();
+        app.init_resource::<Dive>().init_resource::<Tank>().add_systems(Update, tank);
+        for has in [false, true, false] {
+            app.world_mut().resource_mut::<Dive>().tank = has;
+            app.update();
+            assert_eq!(app.world().resource::<Tank>().0, has);
+        }
     }
 
     #[test]
