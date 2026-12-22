@@ -340,6 +340,7 @@ fn officers_make_way_for_the_army_and_come_back_for_somebody_who_gives_up() {
     g.run(25.0);
     let near = on_foot(&mut g);
     assert!(!near.is_empty() && near.iter().all(|q| q.distance(here + Vec2::X * 10.0) > 25.0), "in the line of fire: {near:?}");
+    assert!(near.iter().all(|q| q.distance(here) > 20.0), "beside whom the army fights: {near:?}");
     assert_eq!(g.count::<Unit>(), units, "a crew lost its car by getting into it");
     g.send(Spotted);
     g.app.world_mut().resource_mut::<Held>().aiming = false;
