@@ -31,6 +31,8 @@ pub struct Layout {
     pub safe: Vec3,
     pub safe_yaw: f32,
     pub shelves: Vec<Vec3>,
+    /// Places with a name that a story can ask for.
+    pub marks: Vec<(&'static str, Vec3)>,
     pub loot: Vec<Loot>,
     /// Where a stolen car stands whose key lies here.
     pub key_car: Option<(Vec3, f32)>,
@@ -190,6 +192,8 @@ struct Raw<'a> {
     heart: P3,
     safe: [f32; 4],
     shelves: Vec<P3>,
+    #[serde(default, borrow)]
+    marks: Vec<(&'a str, f32, f32, f32)>,
     loot: Vec<RawLoot<'a>>,
     #[serde(default)]
     key_car: Option<[f32; 4]>,
@@ -438,6 +442,7 @@ fn build(r: Raw<'static>) -> Result<Layout, String> {
         safe: place([r.safe[0], r.safe[1], r.safe[2]]),
         safe_yaw: r.safe[3].to_radians(),
         shelves: r.shelves.into_iter().map(place).collect(),
+        marks: r.marks.iter().map(|m| (m.0, place([m.1, m.2, m.3]))).collect(),
         loot: r.loot.iter().map(|l| Loot { id: l.id, what: l.what, at: place(l.at), worth: l.worth, name: l.name }).collect(),
         key_car: r.key_car.map(|k| (place([k[0], k[1], k[2]]), k[3].to_radians())),
         guards: r.guards.into_iter().map(post).collect(),

@@ -59,6 +59,7 @@ impl Plugin for ArmyPlugin {
             .add_message::<wants::Blocks>()
             .add_message::<wants::Blast>()
             .add_message::<wants::ShotCar>()
+            .add_message::<wants::Shove>()
             .add_message::<wants::HitAircraft>()
             .add_message::<wants::DepotEvent>()
             .add_message::<wants::HuntEvent>()
@@ -152,6 +153,8 @@ struct Army {
     seen_at: f64,
     spot: Vec3,
     going: Vec2,
+    /// Where the player was a frame ago.
+    before: Vec3,
     /// How many vehicles of the present group are out, and since when it is trying.
     column: (usize, Option<f64>),
     block: Option<Standing>,
@@ -197,6 +200,7 @@ impl Default for Army {
             seen_at: f64::NEG_INFINITY,
             spot: Vec3::ZERO,
             going: Vec2::ZERO,
+            before: Vec3::ZERO,
             column: (0, None),
             block: None,
             smokes: vec![],
@@ -289,6 +293,9 @@ struct Ride {
     goal: Vec2,
     planned_at: f64,
     noise_at: f64,
+    /// Until when it pushes cars out of its way, and when it last did.
+    push_until: f64,
+    pushed_at: f64,
     sees: bool,
     look_at: f64,
     warned: Option<f64>,
@@ -485,6 +492,8 @@ fn make_ride(
         goal: at,
         planned_at: 0.0,
         noise_at: 0.0,
+        push_until: 0.0,
+        pushed_at: 0.0,
         sees: false,
         look_at: 0.0,
         warned: None,

@@ -36,7 +36,7 @@ impl Plugin for HideoutsPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<Reserve>().add_message::<Reserved>().add_message::<Unreserve>().add_message::<PlaceThing>();
         app.add_message::<SetAlarm>().add_message::<HideoutNews>().add_message::<Blocks>().add_message::<Sleep>();
-        app.add_message::<Rumour>().add_message::<LayBoat>();
+        app.add_message::<SetTruce>().add_message::<Rumour>().add_message::<LayBoat>();
         app.init_resource::<Gangs>().init_resource::<Lamps>().init_resource::<Noticed>().insert_resource(news::list());
         app.init_resource::<Smokes>();
         let think = (tend, listen, hands::hands, hands::buyers, street::rides, squads, street::hunt).chain();
@@ -96,11 +96,15 @@ struct Site {
     reserved_by: String,
     things: Vec<Thing>,
     hostile_until: f64,
+    /// The player is a guest here.
+    truce: bool,
     key_car: Option<Entity>,
     ride: Option<Ride>,
     /// Loot was taken or put there: draw it anew.
     stale: bool,
     lights_out: bool,
+    /// Howls while the alarm runs.
+    klaxon: Option<Entity>,
 }
 
 /// A box of goods on its way to a buyer.
@@ -299,8 +303,8 @@ impl Site {
             out.commands.entity(s.entity).try_despawn();
         }
         let ride = self.ride.take().and_then(|r| r.car);
-        for car in [ride, self.key_car.take()].into_iter().flatten() {
-            out.commands.entity(car).try_despawn();
+        for it in [ride, self.key_car.take(), self.klaxon.take()].into_iter().flatten() {
+            out.commands.entity(it).try_despawn();
         }
         (self.squad, self.visit, self.lights_out, self.hostile_until) = (None, None, false, 0.0);
     }
@@ -494,12 +498,12 @@ fn squads(mut gangs: ResMut<Gangs>, a: Around, mut folk: Query<Folk, (With<Unifo
                 layout: l,
                 now,
                 dt: TICK,
-                prey: (!dead).then_some(prey),
+                prey: (!dead && !site.truce).then_some(prey),
                 hostile: now < site.hostile_until || armed && l.holds(body.at, 0.0),
                 fog: a.weather.as_ref().map_or(0.0, |w| w.fog),
                 smokes: &a.smokes.0,
             };
-            noises.iter().for_each(|n| squad.hear(&scene, n, &mut news));
+            noises.iter().filter(|_| !site.truce).for_each(|n| squad.hear(&scene, n, &mut news));
             for t in (0..ticks).rev() {
                 scene.now = now - f64::from(t as f32 * TICK);
                 squad.think(&scene, &mut news);
@@ -532,6 +536,14 @@ fn squads(mut gangs: ResMut<Gangs>, a: Around, mut folk: Query<Folk, (With<Unifo
             }
         }
         site.lights_out = squad.lights_out;
+        if squad.alarm && site.klaxon.is_none() {
+            let body = Body { at: l.fuse + Vec3::Y * 2.0, ..default() };
+            site.klaxon = Some(out.commands.spawn((body, Hum { sound: "klaxon", volume: 0.8, pitch: 1.0 })).id());
+        } else if !squad.alarm
+            && let Some(klaxon) = site.klaxon.take()
+        {
+            out.commands.entity(klaxon).try_despawn();
+        }
 
         for (guard, soul) in squad.guards.iter().zip(&mut site.souls) {
             let Ok((_, mut walk, mut act, dead, seated)) = folk.get_mut(soul.entity) else { continue };

@@ -150,7 +150,10 @@ impl Facts<'_> {
     }
     /// Contacts with work, in the order of the files.
     fn open(&self) -> Vec<&Mission> {
-        self.missions.map(|all| all.values().filter(|m| m.open(&self.done)).collect()).unwrap_or_default()
+        let mut open: Vec<&Mission> = self.missions.map(|all| all.values().filter(|m| m.open(&self.done)).collect()).unwrap_or_default();
+        // The story before what can be done again and again.
+        open.sort_by_key(|m| m.again);
+        open
     }
 
     fn rows(&self, page: &Page, inbox: &Inbox) -> Vec<Row> {
@@ -328,15 +331,16 @@ impl Phone {
     }
 
     /// Opens the phone; a call that comes in is answered. Returns who speaks and what they say.
-    pub fn take_out(&mut self, facts: &Facts) -> Option<(String, String)> {
+    pub fn take_out(&mut self, facts: &Facts) -> Vec<(String, String)> {
         self.open = true;
         self.pages = vec![(Page::Home, String::new())];
         self.question = None;
         self.refused.clear();
-        let call = self.call.take()?;
-        let mission = facts.mission(&call.id)?;
+        let Some(call) = self.call.take() else { return Vec::new() };
+        let Some(mission) = facts.mission(&call.id) else { return Vec::new() };
         self.pages.push((Page::Job(call.id), String::new()));
-        Some((mission.first_name().into(), mission.about.clone()))
+        let talk: Vec<_> = mission.call.iter().filter_map(|l| l.split_once(": ")).map(|(who, text)| (who.into(), text.into())).collect();
+        if talk.is_empty() { vec![(mission.first_name().into(), mission.about.clone())] } else { talk }
     }
 
     pub fn put_away(&mut self) {
@@ -466,7 +470,7 @@ mod tests {
         let mut phone = Phone::default();
         assert!(!phone.ring(&facts, 20.0));
         assert!(phone.ring(&facts, 10.0));
-        assert_eq!(phone.take_out(&facts), Some(("Ada".into(), "Work for a.".into())));
+        assert_eq!(phone.take_out(&facts), [("Ada".into(), "Work for a.".into())]);
         assert_eq!(phone.screen(&facts).title, "Ada - The a");
         facts.wanted = true;
         assert_eq!(phone.key(Key::Accept, &facts), None);

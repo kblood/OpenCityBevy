@@ -15,6 +15,7 @@ pub(super) fn list() -> Hideouts {
         radius: l.radius(),
         ways_in: l.ways.clone(),
         heart: l.heart,
+        marks: l.marks.clone(),
         mood: Mood::Calm,
         guards: 0,
         of: 0,
@@ -42,6 +43,7 @@ pub(crate) fn falls(
         let Some((i, k)) = find(g, h.who) else { continue };
         let by_player = me.filter(|m| h.by == Some(m.0));
         // Combat's hold from behind puts somebody to sleep and does not hurt.
+        g.sites[i].truce &= by_player.is_none();
         if h.amount == 0.0 && h.how == Harm::Fist {
             fell.push((h.who, false, by_player.is_some()));
             continue;
@@ -134,6 +136,7 @@ pub(crate) fn missions(
     mut free: MessageReader<Unreserve>,
     mut place: MessageReader<PlaceThing>,
     mut alarm: MessageReader<SetAlarm>,
+    mut truce: MessageReader<SetTruce>,
     mut reserved: MessageWriter<Reserved>,
     mut out: Out,
 ) {
@@ -142,6 +145,7 @@ pub(crate) fn missions(
     for m in free.read() {
         for site in g.sites.iter_mut().filter(|s| s.reserved_by == m.by) {
             site.reserved_by.clear();
+            site.truce = false;
             site.stale = true;
             site.things.retain(|t| t.by != m.by);
         }
@@ -172,6 +176,7 @@ pub(crate) fn missions(
             refused = "";
             if m.fresh {
                 g.ledger.of(&hideout).fresh();
+                site.truce = false;
                 site.disband(&mut out);
                 site.stale = true;
             }
@@ -195,9 +200,18 @@ pub(crate) fn missions(
     }
     for m in alarm.read() {
         let Some(site) = Layout::find(&m.hideout).map(|i| &mut g.sites[i]) else { continue };
+        site.truce &= !m.on;
         let Some(squad) = &mut site.squad else { continue };
         let mut news = Vec::new();
         if m.on { squad.raise(None, now, &mut news) } else { squad.calm(&mut news) }
+    }
+    for m in truce.read() {
+        let Some(site) = Layout::find(&m.hideout).map(|i| &mut g.sites[i]) else { continue };
+        site.truce = m.on;
+        if let Some(squad) = site.squad.as_mut().filter(|_| m.on) {
+            site.hostile_until = 0.0;
+            squad.calm(&mut Vec::new());
+        }
     }
 }
 
@@ -222,7 +236,7 @@ pub(crate) fn saves(
     let g = &mut *gangs;
     for site in &mut g.sites {
         site.disband(&mut out);
-        site.stale = true;
+        (site.stale, site.truce) = (true, false);
     }
     for (key, ..) in &g.loose {
         out.blocks.write(Blocks { key: format!("hideouts/box/loot/{key}"), blocks: Vec::<Block>::new() });

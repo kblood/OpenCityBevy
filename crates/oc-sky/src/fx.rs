@@ -462,11 +462,16 @@ fn line(out: &mut Shape, eye: Vec3, a: Vec3, b: Vec3, half: f32, uv: [f32; 4], p
     // It is thin where it passes the eye, however far the end behind it is.
     let part = (eye - a).dot(b - a) / (b - a).length_squared().max(1e-6);
     let middle = a.lerp(b, part.clamp(0.0, 1.0));
-    for (a, b) in [(a, middle), (middle, b)] {
-        if a.distance_squared(b) > 1e-6 {
-            let (s, t) = (side(a), side(b));
-            out.quad([a - s, a + s, b + t, b - t], Vec3::Y, uv, paint);
-        }
+    let mut piece = |a: Vec3, b: Vec3| {
+        let (s, t) = (side(a), side(b));
+        out.quad([a - s, a + s, b + t, b - t], Vec3::Y, uv, paint);
+    };
+    // Only a long line close by needs two pieces for that.
+    if a.distance_squared(b) > 16.0 && (0.01..0.99).contains(&part) && middle.distance_squared(eye) < 100.0 {
+        piece(a, middle);
+        piece(middle, b);
+    } else {
+        piece(a, b);
     }
 }
 

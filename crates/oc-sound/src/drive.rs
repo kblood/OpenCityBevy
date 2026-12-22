@@ -8,11 +8,18 @@ pub enum Make {
     Car,
     Motorcycle,
     Bicycle,
+    /// These two have no wheels to hear; their engines come as a `Hum`.
+    Boat,
+    Aircraft,
 }
 impl Make {
     pub fn of(model: &str) -> Make {
         let is = |words: &[&str]| words.iter().any(|w| model.contains(w));
-        if is(&["tallow", "bicycle"]) {
+        if is(&["boat", "jetski", "harbour_", "trawler", "sloop", "heron_cruiser"]) {
+            Make::Boat
+        } else if is(&["_heli", "plane", "swift_stunt", "courier_twin", "ultralight"]) {
+            Make::Aircraft
+        } else if is(&["tallow", "bicycle"]) {
             Make::Bicycle
         } else if is(&["basalt", "motorcycle", "motorbike", "scooter", "roadster"]) {
             Make::Motorcycle
@@ -20,6 +27,64 @@ impl Make {
             Make::Car
         }
     }
+}
+
+fn army(model: &str) -> bool {
+    model.starts_with("army_")
+}
+
+/// Whether a starter is heard when somebody takes the wheel. An aircraft's rotor or propeller speaks for itself.
+pub fn starts(model: &str) -> bool {
+    match Make::of(model) {
+        Make::Car | Make::Motorcycle => true,
+        Make::Boat => !model.contains("sloop") && !model.contains("rowboat"),
+        Make::Bicycle | Make::Aircraft => false,
+    }
+}
+
+pub fn has_radio(model: &str) -> bool {
+    Make::of(model) == Make::Car && !army(model)
+}
+
+/// The pitch of a door: the army's are thick.
+pub fn door(model: &str) -> f32 {
+    if army(model) { 0.72 } else { 1.0 }
+}
+
+/// The hum of a boat or an aircraft by its model, whatever it asked for, and what its pitch is multiplied by.
+pub fn voice(model: &str, asked: &'static str) -> (&'static str, f32) {
+    let is = |word: &str| model.contains(word);
+    let (own, pitch) = match Make::of(model) {
+        // The water lane drives borrowed sounds, each with a range of pitches of its own.
+        Make::Boat if is("rowboat") => ("oars", 0.83),
+        Make::Boat if is("sloop") => ("sail", 0.83),
+        Make::Boat if is("airboat") => ("airboat", 0.6),
+        Make::Boat if is("jetski") => ("jetski", 0.8),
+        Make::Boat if is("trawler") => ("diesel", 0.75),
+        Make::Boat if is("cruiser") => ("diesel", 1.0),
+        Make::Boat if is("patrol") => ("diesel", 1.3),
+        Make::Boat => ("outboard", 1.0),
+        Make::Aircraft if asked == "propeller" => {
+            let pitch = if is("ultralight") {
+                1.5
+            } else if is("stunt") {
+                1.15
+            } else if is("twin") {
+                0.9
+            } else {
+                1.0
+            };
+            return (asked, pitch);
+        }
+        _ => return (asked, 1.0),
+    };
+    // Somebody who already asks for the right one has the right pitch too.
+    (own, if own == asked { 1.0 } else { pitch })
+}
+
+/// How much of a helicopter at this distance is only its thumping.
+pub fn far_share(distance: f32) -> f32 {
+    smooth(60.0, 260.0, distance)
 }
 
 /// Nobody tells sound the gear and the revs, so they are worked out from the speed with the vehicle kit's gearbox.
@@ -192,6 +257,18 @@ pub fn car_layers(model: &str, rpm: f32, load: f32) -> [Layer; 7] {
     out
 }
 
+/// The one loop of a heavy diesel vehicle, or `None` for the others. Its strength is multiplied by the engine's like the rest.
+pub fn heavy_layer(model: &str, rpm: f32) -> Option<Layer> {
+    let deep = match model {
+        "army_truck" => 1.0,
+        "army_scout" => 1.15,
+        "army_tracked" => 0.8,
+        _ => return None,
+    };
+    let revs = ((rpm - CAR.idle) / (CAR.top - CAR.idle)).clamp(0.0, 1.0);
+    Some(Layer { name: "diesel", gain: 2.0, pitch: deep * (0.6 + 0.95 * revs) })
+}
+
 fn smooth(low: f32, high: f32, x: f32) -> f32 {
     let t = ((x - low) / (high - low)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
@@ -234,10 +311,19 @@ pub fn bicycle_layers(speed: f32, pedalling: f32) -> [Layer; 2] {
     ]
 }
 
-/// Rolling tyres.
-pub fn tyre_roll(speed: f32) -> Layer {
+/// Rolling tyres, or tracks.
+pub fn roll(model: &str, speed: f32) -> Layer {
     let speed = speed.abs();
+    if model == "army_tracked" {
+        return Layer { name: "tracks", gain: (speed / 9.0).min(1.0).powf(0.7), pitch: (0.45 + speed / 14.0).min(1.6) };
+    }
     Layer { name: "tyre_roll", gain: (speed / 12.0).min(1.0).powf(0.8) * 0.8, pitch: (speed / 8.0).clamp(0.4, 3.0) }
+}
+
+/// Water along a hull or a float.
+pub fn wash(speed: f32) -> Layer {
+    let speed = speed.abs();
+    Layer { name: "wash", gain: (speed / 12.0).min(1.0).powf(0.8), pitch: (0.75 + speed / 40.0).min(1.4) }
 }
 
 /// How hard the tyres slide, 0 to 1.
@@ -260,6 +346,7 @@ pub fn horn(model: &str) -> (&'static str, f32, f32) {
         "suv" => ("horn_deep", 1.0, 1.0),
         "van" => ("horn_deep", 0.9, 1.0),
         "truck" | "box" | "bus" | "scout" | "tracked" => ("horn_deep", 0.82, 1.0),
+        "trawler" | "cruiser" | "patrol" => ("horn_deep", 0.7, 1.0),
         _ => ("horn_dual", 0.94, 0.9),
     }
 }
@@ -284,12 +371,12 @@ pub fn crash(speed: f32, make: Make) -> Vec<(&'static str, f32, f32)> {
     if speed < 1.2 {
         return vec![];
     }
-    if make != Make::Car {
-        return vec![("bike_crash", gain, 1.0)];
-    }
-    match speed {
-        ..5.0 => vec![("metal_light", gain, 0.8), ("crunch", gain * 0.4, 1.3)],
-        ..11.0 => vec![("metal_medium", gain, 0.7), ("crunch", gain * 0.8, 1.05)],
+    match (make, speed) {
+        (Make::Motorcycle | Make::Bicycle, _) => vec![("bike_crash", gain, 1.0)],
+        (Make::Boat, ..8.0) => vec![("hull", gain, 1.0)],
+        (Make::Boat, _) => vec![("hull", gain, 0.85), ("crunch", gain * 0.6, 1.1)],
+        (_, ..5.0) => vec![("metal_light", gain, 0.8), ("crunch", gain * 0.4, 1.3)],
+        (_, ..11.0) => vec![("metal_medium", gain, 0.7), ("crunch", gain * 0.8, 1.05)],
         _ => vec![("metal_hard", gain, 0.6), ("crunch", gain, 0.8), ("glass_large", gain * 0.6, 0.9)],
     }
 }
@@ -339,6 +426,35 @@ mod tests {
         assert_eq!(loudest(&car_layers("mote_hatch", 3600.0, 0.0)), "off_mid");
         assert_eq!(loudest(&motorcycle_layers(1250.0, 0.0)), "bike_idle");
         assert_eq!(loudest(&motorcycle_layers(9000.0, 1.0)), "bike_high");
+    }
+
+    #[test]
+    fn boats_aircraft_and_the_army_have_their_own_voices() {
+        let hum = |model, asked| voice(model, asked).0;
+        for (model, asked, own) in [
+            ("skerry_speedboat", "bike_low", "outboard"),
+            ("harbour_rib", "bike_low", "outboard"),
+            ("gannet_jetski", "bike_low", "jetski"),
+            ("reed_airboat", "rotor", "airboat"),
+            ("cormorant_trawler", "idle_b", "diesel"),
+            ("harbour_patrol", "idle_b", "diesel"),
+            ("tern_sloop", "water", "sail"),
+            ("otter_rowboat", "water", "oars"),
+        ] {
+            assert_eq!((Make::of(model), hum(model, asked)), (Make::Boat, own));
+            assert_eq!(voice(model, own), (own, 1.0));
+        }
+        for model in ["kestrel_heli", "osprey_heli", "plover_plane", "swift_stunt", "pelican_seaplane", "courier_twin", "drift_ultralight"]
+        {
+            assert_eq!(Make::of(model), Make::Aircraft, "{model}");
+            assert!(!starts(model) && !has_radio(model));
+        }
+        assert!(starts("harbour_rib") && !starts("tern_sloop") && !starts("bicycle"));
+        assert_eq!((Make::of("army_scout"), Make::of("police_saloon")), (Make::Car, Make::Car));
+        assert!(has_radio("mote_hatch") && !has_radio("army_truck"));
+        assert_eq!((roll("army_tracked", 5.0).name, roll("army_truck", 5.0).name), ("tracks", "tyre_roll"));
+        assert!(heavy_layer("army_scout", 3000.0).unwrap().pitch > heavy_layer("army_tracked", 3000.0).unwrap().pitch);
+        assert_eq!((far_share(20.0), far_share(300.0)), (0.0, 1.0));
     }
 
     #[test]

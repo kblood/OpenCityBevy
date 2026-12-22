@@ -51,13 +51,15 @@ pub fn look(
     let now = clock.seconds;
     let Some(mark) = p.mark.filter(|m| !m.dead) else { return };
     let far = SIGHT * (1.0 - 0.45 * dark(&clock));
+    // Put somewhere else at once: what they saw a moment ago says nothing about the new place.
+    let jumped = std::mem::replace(&mut p.before, mark.at).distance(mark.at) > 12.0;
     let mut any = (now - p.ship_saw < 0.5).then(|| ships.iter().next().map_or(Vec3::ZERO, |b| b.at));
     for (me, body, mut t, dead, seated) in &mut troops {
         if dead || seated.is_some() {
             t.sees = false;
             continue;
         }
-        if now >= t.look_at {
+        if now >= t.look_at || jumped {
             t.look_at = now + LOOK * (0.9 + 0.2 * (me.to_bits() % 5) as f64 / 5.0);
             let awake = t.guard.is_none() || p.watch.alarm || now < t.hot;
             let to = flat(mark.at) - flat(body.at);
@@ -72,7 +74,7 @@ pub fn look(
     }
     for (body, mut ride) in &mut rides {
         let manned = ride.crew.iter().any(|c| p.person(*c).is_some_and(|f| !f.dead && f.car.is_some()));
-        if now >= ride.look_at {
+        if now >= ride.look_at || jumped {
             ride.look_at = now + LOOK;
             let top = body.at + Vec3::Y * (ride.kind.facts().size.y - 0.3);
             ride.sees = manned && top.distance(mark.at) < far * 1.1 && p.sight(&town.solids, top, mark.chest());

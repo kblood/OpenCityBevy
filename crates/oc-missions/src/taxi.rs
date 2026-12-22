@@ -72,9 +72,9 @@ impl Price {
 /// What a ride pays. `streak` counts this ride too.
 pub fn price(metres: f32, seconds: f32, clean: bool, streak: u32) -> Price {
     let target = 9.0 + metres / 7.0;
-    let base = 12 + (metres * 0.1 + seconds.min(2.0 * target) * 0.15).round() as i64;
+    let base = 10 + (metres * 0.025 + seconds.min(2.0 * target) * 0.05).round() as i64;
     let tip = if clean && seconds <= target { (base as f32 * 0.3).round() as i64 } else { 0 };
-    Price { base, tip, bonus: i64::from(streak.saturating_sub(1).min(5)) * 4 }
+    Price { base, tip, bonus: i64::from(streak.saturating_sub(1).min(5)) * 2 }
 }
 
 /// What the shift sees each frame.
@@ -242,11 +242,11 @@ mod tests {
 
     #[test]
     fn a_ride_pays_by_way_time_and_care() {
-        assert_eq!(price(300.0, 40.0, true, 1), Price { base: 48, tip: 14, bonus: 0 });
-        assert_eq!(price(300.0, 40.0, false, 3), Price { base: 48, tip: 0, bonus: 8 });
-        assert_eq!(price(300.0, 70.0, true, 99).bonus, 20);
-        // The first mission pays 115: a clean ride at the end of a good shift stays below it.
-        assert!(price(300.0, 40.0, true, 99).all() < 115);
+        assert_eq!(price(300.0, 45.0, true, 1), Price { base: 20, tip: 6, bonus: 0 });
+        assert_eq!(price(300.0, 45.0, false, 3), Price { base: 20, tip: 0, bonus: 4 });
+        assert_eq!(price(300.0, 70.0, true, 99).bonus, 10);
+        // The first mission pays 115: even a long and clean ride at the end of a good shift stays below it.
+        assert!(price(2200.0, DROP_SECONDS, true, 99).all() < 115);
         // Waiting does not pay without end.
         assert_eq!(price(300.0, 1000.0, true, 1), price(300.0, 5000.0, true, 1));
     }

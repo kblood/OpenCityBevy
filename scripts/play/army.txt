@@ -85,10 +85,10 @@ near army_tracked 22
 gaze army_tracked 3
 shot tracked-aims
 state
-# Under a roof, out of the sight of everybody, until they give up.
-flee 170
+# Under a roof, out of the sight of everybody and beyond what the police search, until they give up.
+flee 260
 wait 45
 state
-until nostars 60
+until nostars 100
 state
 wait 6

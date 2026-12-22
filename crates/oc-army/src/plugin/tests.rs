@@ -4,7 +4,7 @@ use super::*;
 use crate::{
     hunt::total,
     roads::tests::block,
-    wants::{Blocks, DepotEvent, Gunship, HuntEvent, SetStars},
+    wants::{Blocks, DepotEvent, Gunship, HuntEvent, SetStars, Shove},
 };
 use oc_city::export::City;
 use oc_contract::{Blips, Crash, GotIn, GotOut, Owner, Pedals, Restored, Setback, Walk, Wanted};
@@ -15,7 +15,7 @@ fn stand_in(
     mut commands: Commands,
     mut clock: ResMut<Clock>,
     mut news: ParamSet<(MessageReader<MakePerson>, MessageReader<MakeCar>, MessageReader<GetIn>, MessageReader<GetOut>)>,
-    mut release: MessageReader<Release>,
+    (mut release, mut shoves): (MessageReader<Release>, MessageReader<Shove>),
     mut cars: Query<(&mut Body, &mut Vehicle, &Pedals, &Motion), Without<Person>>,
     mut people: Query<(Entity, &mut Body, &Walk, Option<&Seated>, Has<Dead>), With<Person>>,
 ) {
@@ -66,6 +66,10 @@ fn stand_in(
         let out = crate::right(car.yaw) * side;
         body.at = car.at + Vec3::new(out.x, 0.0, out.y);
         commands.entity(m.who).remove::<Seated>();
+    }
+    for m in shoves.read() {
+        // The tyres stop it again at once.
+        cars.get_mut(m.car).unwrap().0.at += m.change * 0.1;
     }
     for (mut body, _, pedals, motion) in &mut cars {
         if *motion == Motion::Free {
@@ -190,6 +194,38 @@ fn five_stars_bring_trucks_late_and_the_soldiers_warn_before_they_shoot() {
     g.attacks = 0;
     g.run(10.0);
     assert_eq!(g.attacks, 0);
+}
+
+#[test]
+fn a_truck_pushes_its_way_through_a_jam_and_never_drives_through_metal() {
+    let mut g = Game::new(STREET, 5);
+    g.wanted(5, true);
+    // Left cars from kerb to kerb, on both ways to the player, and nobody in them.
+    let half = Vec3::new(0.9, 0.75, 2.2);
+    let mut left = vec![];
+    for x in [-70.0, 70.0] {
+        for i in 0..9 {
+            let body = Body { at: Vec3::new(x, 0.0, -109.0 + 2.6 * i as f32), yaw: std::f32::consts::FRAC_PI_2, half, ..Body::default() };
+            let car = (body, Vehicle { model: "mote_hatch".into(), shape: 1.0, ..Vehicle::default() }, Motion::Still, Pedals::default());
+            left.push((g.app.world_mut().spawn((car, Owner("traffic"))).id(), body.at));
+        }
+    }
+    let place = |g: &Game, e: Entity| *g.app.world().get::<Body>(e).unwrap();
+    let mut here = 200.0f32;
+    for _ in 0..400 {
+        g.run(0.25);
+        for truck in g.all::<Ride>() {
+            let t = place(&g, truck);
+            here = here.min(t.at.distance(STREET));
+            for (car, _) in &left {
+                // The middle of a car is never under the truck.
+                let plan = Plan { at: flat(t.at), yaw: t.yaw, half: Vec2::new(t.half.x, t.half.z) };
+                assert!(!plan.holds(flat(place(&g, *car).at), 0.4), "{:?} in {:?}", place(&g, *car).at, t.at);
+            }
+        }
+    }
+    let moved = left.iter().filter(|(e, was)| place(&g, *e).at.distance(*was) > 0.5).count();
+    assert!(here < 50.0 && (1..left.len()).contains(&moved), "came to {here} m, pushed {moved}");
 }
 
 #[test]
