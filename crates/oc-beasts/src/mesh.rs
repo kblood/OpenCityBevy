@@ -8,11 +8,31 @@ use bevy::{
     mesh::{Indices, MeshTag, MeshVertexAttribute, PrimitiveTopology, VertexAttributeValues, VertexFormat},
     prelude::*,
 };
+use oc_city::collide::Obb;
 
 // The numbers of `src/look.rs`.
 const NORMAL_LAYER: MeshVertexAttribute = MeshVertexAttribute::new("NormalLayer", 7_304_188_201, VertexFormat::Snorm8x4);
 const COLOUR_CODE: MeshVertexAttribute = MeshVertexAttribute::new("ColourCode", 7_304_188_202, VertexFormat::Unorm8x4);
 const TAG: u32 = 0x1000_0000 | 0xffffff;
+
+/// The bodies of big animals among the solids of the game, so that cars and people bump into them. The game's join carries them over.
+///
+/// ```ignore
+/// backs.set("farm", herd.backs(&models, view.eye)); // each frame; an empty list takes them all away again
+/// ```
+#[derive(Resource, Clone, Debug, Default)]
+pub struct Backs(Vec<(&'static str, u32, Obb)>);
+impl Backs {
+    /// All bodies of one crate, with a number that stays the same for the same animal. At most about twenty: only the big ones, and
+    /// only those near the player.
+    pub fn set(&mut self, name: &'static str, all: impl IntoIterator<Item = (u32, Obb)>) {
+        self.0.retain(|b| b.0 != name);
+        self.0.extend(all.into_iter().map(|(i, o)| (name, i, o)));
+    }
+    pub fn all(&self) -> &[(&'static str, u32, Obb)] {
+        &self.0
+    }
+}
 
 /// On every entity that shows a [`Batch`].
 #[derive(Component, Clone, Copy, Debug)]

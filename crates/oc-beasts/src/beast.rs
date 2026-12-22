@@ -6,7 +6,7 @@ use crate::{
     shape::{Build, Feet},
 };
 use glam::{Vec2, Vec3};
-use oc_city::collide::World;
+use oc_city::collide::{Kind, Obb, World};
 use std::f32::consts::TAU;
 
 /// What was and what is, so that the picture runs smoothly between two steps.
@@ -171,6 +171,14 @@ impl Beast {
         self.at + Vec3::Y * b.middle * self.size
     }
 
+    /// Its body as a box, for the solids of the game (see [`crate::mesh::Backs`]): cars and people feel it, itself it does not.
+    pub fn solid(&self, b: &Build) -> Obb {
+        let low = matches!(self.pose, Pose::Lie | Pose::Sleep | Pose::Limp | Pose::Coil);
+        let high = b.high * self.size * if low { 0.55 } else { 1.0 };
+        let size = Vec3::new((b.shadow.x * 1.5).max(0.1) * self.size, high, b.length * 0.9 * self.size);
+        Obb::new(self.at + Vec3::Y * high * 0.5, size, self.yaw, 0.0, Kind::Solid)
+    }
+
     /// Turns to a yaw, at most so many radians.
     pub fn face(&mut self, yaw: f32, most: f32) {
         self.yaw += turn(self.yaw, yaw).clamp(-most, most);
@@ -197,7 +205,11 @@ impl Beast {
         }
         let (from, own) = (flat(self.at), ahead(self.yaw) * goes * dt);
         let step = (0.45 * b.leg * self.size).clamp(0.12, 0.5);
-        let mut to = solids.slide(from + own, radius, self.at.y + step, self.at.y + step + b.high * self.size * 0.6).0;
+        // Its own back may be among the solids, where it was a moment ago.
+        let half = self.solid(b).half;
+        let mine = |o: &Obb| (o.half.x - half.x).abs() + (o.half.z - half.z).abs() < 1e-4 && flat(o.centre).distance(from) < 1.5;
+        let (low, high) = (self.at.y + step, self.at.y + step + b.high * self.size * 0.6);
+        let mut to = solids.slide_past(from + own, radius, low, high, mine).0;
         if !b.wades && !solids.walks(to, radius) && solids.walks(from, radius) {
             to = from;
         }
@@ -219,7 +231,7 @@ impl Beast {
             let slope = (rise / (2.0 * along.length())).atan().clamp(-0.45, 0.45);
             self.pitch += (slope - self.pitch) * (6.0 * dt).min(1.0);
         }
-        self.phase += gone.length() / (stride(b.leg, self.pace / self.size) * self.size) * TAU;
+        self.phase += gone.length() / (b.stride(self.pace / self.size) * self.size) * TAU;
         if goes == 0.0 {
             // The legs come back under the body.
             self.phase += turn(self.phase, 0.0) * (6.0 * dt).min(1.0);
@@ -232,7 +244,9 @@ impl Beast {
         self.take(Pose::Limp);
         let radius = (b.radius * self.size).min(0.4);
         let (from, slow) = (flat(self.at), (1.0 - 3.0 * dt).max(0.0));
-        let to = solids.slide(from + flat(self.velocity) * dt, radius, self.at.y + 0.2, self.at.y + 0.6).0;
+        let half = self.solid(b).half;
+        let mine = |o: &Obb| (o.half.x - half.x).abs() + (o.half.z - half.z).abs() < 1e-4 && flat(o.centre).distance(from) < 1.5;
+        let to = solids.slide_past(from + flat(self.velocity) * dt, radius, self.at.y + 0.2, self.at.y + 0.6, mine).0;
         let to = if solids.walks(to, radius) || !solids.walks(from, radius) { to } else { from };
         let ground = solids.ground(to, self.at.y + 0.3, 0.0);
         let falls = self.velocity.y - 12.0 * dt;

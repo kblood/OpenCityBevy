@@ -5,7 +5,7 @@ Metres, y up; an animal looks along +z in its standing model, its left is +x, an
 
 **What is here stays as it is.** Later pushes only add: end every `FourLegs { .. }`, `Bird { .. }`, `Coat { .. }` with
 `..FourLegs::hoofed(1.5)` or the like, and give every `match` on a `Pose` a `_` arm.
-On the way: long bodies (snakes, lizards), fish and rays, herds and flocks, fields and grazers. Don't write those yourself.
+Long bodies, fish, fields, herds and flocks came with the second push.
 
 ## One whole example
 
@@ -113,19 +113,53 @@ fn show(mut farm: ResMut<Farm>, mut meshes: ResMut<Assets<Mesh>>, view: Res<View
 | You want | Use |
 |---|---|
 | A four-legged animal | `FourLegs::hoofed(h)`, `::pawed(h)`, `::heavy(h)`, then change measures, `ears`, `horns`, `tail`, `mane`, `hump`, `trunk`, `tusks`, `wool`, `udder`; `.model()` |
+| A snake, a lizard, a crocodile | `Long::snake(l)`, `::lizard(l)`, `::crocodile(l)`; `hood`, `ridge`, `winds`; poses Coil, Display (the hood), Call, Swim, Limp |
+| A fish, a shark, a dolphin or whale, a ray | `Fish::fish(l)`, `::shark(l)`, `::dolphin(l)`, `::ray(span)`; `beast.at` is its middle; move it with `swim_to` |
 | A bird | `Bird::songbird(l)`, `::waterfowl`, `::fowl`, `::raptor`, `::wader`, `::runner`, with `Plumage`; `fan` for a peacock |
 | Colours and patterns | `Coat::plain(over, side, under)`, then `mark` with a `Pattern`: patches, spots, stripes, saddle, belt, mottled, or your own function |
 | Something of your own on it | `model.both(joint, \|part\| part.bar(a, half_a, b, half_b, colour))` in places of the standing model; joints are in `four::joint` and `bird::joint` |
 | An animal the builders don't make | `Model::new(Build::of(..), place)`, `.joint(parent, place)`, draw on `.near(..)` and `.far(..)`, and turn the joints in `batch.draw_with(.., \|turns\| turns.more(j, nod(0.3)))` |
-| Poses | `beast.take(Pose::Graze)`: Stand (with every gait), Graze, Low, Browse, Call, Sit, Lie, Sleep, Rear, Buck, Limp, Swim, Fly, Glide, Soar, Dive, Float, Display |
+| Poses | `beast.take(Pose::Graze)`: Stand (with every gait), Graze, Low, Browse, Call, Sit, Lie, Sleep, Rear, Buck, Limp, Swim, Fly, Glide, Soar, Dive, Float, Display, Coil |
+| A field, a pen, a pond | `Field::rect(low, high)`, `::new(corners)`, `::round(middle, r)`; `keep`, `back`, `any`, `depth`, `holds` |
+| Animals that live there by themselves | `Herd` (see below) |
+| Many birds or fish as one | `Flock::of(&build)` and in each step `flock.fly(&mut beasts, &build, to, speed, STEP)` or `.swim(..)` after `keep` |
+| It runs away | `flock::flee(at, from, Some(&field))` is the way to go |
+| Big ones solid for cars and people | `ResMut<mesh::Backs>`: `backs.set("farm", herd.backs(&models, view.eye))` each frame; for your own beasts `(number, beast.solid(&build))`. An animal does not bump into its own box |
 | To go | `beast.tread(..)` on foot; the gait follows the speed. `four::speeds(build.leg)` tells how fast it walks, trots, canters, gallops |
 | To fly, to swim | `beast.fly_to(..)`, `beast.swim_to(..)`; ask `ahead_is_free` now and then |
 | Stunned | `beast.slump(..)` in each step instead of `tread`; later `take(Pose::Stand)`. Is it hit? `luck::off_line(beast.middle(&build), from, to) < build.hit` |
 | Where its saddle, collar, beak is | `batch.last().point(&model, joint, place)` after drawing it, or your own `Posed` |
 
+## A herd
+
+Grazes, strolls, looks round, lies, sleeps at night, goes under its roof at night and in the rain, gives way to walkers, runs from cars
+and shots, and gets up again when it was stunned. It never leaves its field.
+
+```rust
+let build = &models[0].build;
+let mut herd = Herd::new(Field::rect(low, high), Habits { shy: 4.0, ..Habits::of(build) }, 7);
+herd.stable = Some(Stable { inside: Field::rect(a, b), door }); // the door lies between the two; draw and build the house yourself
+for _ in 0..8 {
+    herd.add(0, build, &town.solids); // 0: its number in `models`
+}
+// In each step, while herd.is_near(view.eye, 250.0). `people` are those near the field: place and speed; a car is one of them.
+herd.step(&models, &town.solids, Day { dark, rain }, &people, STEP);
+// When something happens:
+herd.scare(at, 40.0);
+if let Some(i) = herd.hit(&models, from, to) { herd.stun(i, blow, 6.0); }
+herd.send(i, trough, false); // it comes; herd.lead(i) and herd.let_go(i) for a halter, a rider or a trailer
+// Drawing: for g in &herd.all { batch.draw(&models[usize::from(g.beast.model)], &g.beast.between(share), &eye); }
+```
+
+`g.mood()` tells what each one is about (for sounds and prompts), `herd.nearest(at)` who is near enough to pet. Hens are a herd too:
+`Habits { rests: Pose::Sit, .. }`. One that only walks about: `eats: Pose::Stand`. A herd has up to about thirty.
+
 Cost: near 1000 to 1800 points, far 500 to 800, nothing out of sight. Draw the nearest first; the cap of the batch does the rest.
 
 ## Look at it
+
+`picture::faults(&model)` says in words what is wrong with a shape (too many points, a pose under the ground); the example prints it, and
+a test of yours can say that it is empty.
 
 `cargo run -p oc-beasts --example sheet -- target/beasts.png horse hen` draws two rows of six pictures for each kind on the CPU, in the
 game's light and about its resolution: standing, eating, lying, stunned, then walk, trot, gallop. Copy `examples/sheet.rs` into your

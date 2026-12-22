@@ -1,7 +1,14 @@
 //! Draws kinds of the kit to a PNG: `cargo run -p oc-beasts --example sheet -- <out.png> [name ...]`.
-//! Copy this file into your own crate and put your animals into the list.
+//! `herd` shows six moments of a herd's day from above. Copy this file into your own crate and put your animals into the list.
 
-use oc_beasts::{Bird, Coat, Ears, FourLegs, Horns, Mane, Model, Pattern, Plumage, Tail, picture::Sheet};
+use glam::{Vec2, Vec3};
+use oc_beasts::{
+    Bird, Coat, Ears, Fish, FourLegs, Horns, Long, Mane, Model, Pattern, Plumage, Tail,
+    field::Field,
+    herd::{Day, Habits, Herd, Stable},
+    picture::{Sheet, View, faults},
+};
+use oc_city::collide::World;
 
 /// Name, the width of a picture in metres, and the model.
 type Kind = (&'static str, f32, fn() -> Model);
@@ -63,6 +70,21 @@ const KINDS: &[Kind] = &[
         .model()
     }),
     ("ostrich", 3.2, || Bird::runner(1.0).model()),
+    ("python", 3.0, || {
+        let coat =
+            Coat { mark: 0x4a3018, pattern: Pattern::Patches { share: 0.42, size: 0.14 }, ..Coat::plain(0xa8884e, 0xb4965c, 0xd8c79a) };
+        Long { wide: 0.17, coat, ..Long::snake(3.2) }.model()
+    }),
+    ("cobra", 1.5, || {
+        let coat = Coat::plain(0x3c3226, 0x4c4030, 0xc9b27c);
+        Long { hood: 0.17, coat, ..Long::snake(1.5) }.model()
+    }),
+    ("iguana", 1.5, || Long { ridge: 0.035, ..Long::lizard(1.4) }.model()),
+    ("crocodile", 3.8, || Long::crocodile(3.6).model()),
+    ("trout", 0.6, || Fish::fish(0.4).model()),
+    ("shark", 3.4, || Fish::shark(2.6).model()),
+    ("dolphin", 3.0, || Fish::dolphin(2.3).model()),
+    ("ray", 3.6, || Fish::ray(3.0).model()),
 ];
 
 fn main() -> std::io::Result<()> {
@@ -74,8 +96,48 @@ fn main() -> std::io::Result<()> {
         let model = make();
         let (near, far) = model.points();
         println!("{name}: {} joints, {near} points near, {far} far", model.joints.len());
+        for fault in faults(&model) {
+            println!("    WRONG: {fault}");
+        }
         sheet.metres = *metres;
         sheet.kind(&model);
     }
+    if wanted.is_empty() || wanted.iter().any(|w| w == "herd") {
+        herd(&mut sheet);
+    }
     sheet.save(out)
+}
+
+/// Cows on a field of 28 by 22 metres with a stable at its side: grazing, a walker, a shot, one stunned, rain, and night.
+fn herd(sheet: &mut Sheet) {
+    let models: Vec<Model> = KINDS.iter().filter(|k| k.0 == "cow").map(|k| k.2()).collect();
+    let solids = World::from_boxes(Vec::new());
+    let mut herd = Herd::new(Field::rect(Vec2::new(-14.0, -11.0), Vec2::new(14.0, 11.0)), Habits::of(&models[0].build), 5);
+    herd.stable = Some(Stable { inside: Field::rect(Vec2::new(15.0, -6.0), Vec2::new(23.0, 6.0)), door: Vec2::new(14.5, 0.0) });
+    for _ in 0..9 {
+        herd.add(0, &models[0].build, &solids);
+    }
+    sheet.metres = 46.0;
+    let mut picture = |herd: &mut Herd, what: &str, seconds: f32, day: Day, people: &[(Vec2, f32)]| {
+        for _ in 0..(seconds / oc_beasts::STEP) as u32 {
+            herd.step(&models, &solids, day, people, oc_beasts::STEP);
+        }
+        println!("{what}:");
+        for g in &herd.all {
+            println!("    {:?} at {:.1}, inside {}", g.mood(), g.beast.at, g.is_inside());
+        }
+        // The middle of the picture is the first one; so let that be a small thing in the middle of the field.
+        let mut all = vec![oc_beasts::Beast::new(Vec3::ZERO, 0.0, &mut oc_beasts::Luck(1))];
+        all[0].size = 0.05;
+        all.extend(herd.all.iter().map(|g| g.beast));
+        sheet.scene(&models, &all, 0.0, View::Top);
+    };
+    let day = Day::default();
+    picture(&mut herd, "a minute on the field", 60.0, day, &[]);
+    picture(&mut herd, "somebody strolls in", 6.0, day, &[(Vec2::ZERO, 1.4)]);
+    herd.stun(2, Vec3::X * 5.0, 5.0);
+    picture(&mut herd, "one is stunned, the others run", 1.5, day, &[]);
+    picture(&mut herd, "a minute later", 60.0, day, &[]);
+    picture(&mut herd, "rain", 100.0, Day { rain: true, dark: false }, &[]);
+    picture(&mut herd, "the next noon", 200.0, day, &[]);
 }
