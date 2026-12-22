@@ -30,6 +30,8 @@ const ANGRY_SECONDS: f64 = 4.5;
 /// How long a car in a lane waits for a driver who does not get in.
 const ALONE: f32 = 8.0;
 const MAX_LEFT: usize = 6;
+/// Hands stay up this long at most, however near the player stays.
+const HANDS_UP: f64 = 25.0;
 /// Core takes the wheel away for a thief. If the driver still sits there after so long, nothing came of it.
 const ROBBED: f32 = 7.0;
 /// So many drivers stand beside their cars at a time, and only this near to the player.
@@ -393,7 +395,10 @@ fn think(
         }
     }
     for car in gone {
-        forget(t, car);
+        // Its driver would stand where it was for ever.
+        if let Some(d) = forget(t, car).and_then(|a| a.driver) {
+            out.release.write(Release { entity: d, to: PEOPLE });
+        }
     }
     t.street.step(dt, &t.things, &t.walkers);
     for (shown, new) in signals.bypass_change_detection().junctions.iter_mut().zip(&t.street.lights.shown.junctions) {
@@ -458,11 +463,12 @@ fn think(
                 if let Some((fright, since)) = a.fright {
                     match fright {
                         Fright::HandsUp => {
+                            let long = if to_player > 9.0 { 10.0 } else { HANDS_UP };
                             street.halt(id, 3.0);
                             act(&mut people, a.driver, Act::HandsUp);
                             if *on_foot && to_player < 2.4 && speed.abs() < 0.5 {
                                 a.fright = Some((Fright::BailOut, now));
-                            } else if now - since > 10.0 && to_player > 9.0 {
+                            } else if now - since > long {
                                 act(&mut people, a.driver, Act::Sit);
                                 a.fright = None;
                                 street.flee(id, player.map_or(Vec2::ZERO, flat), 12.0, 6.0);
@@ -1088,6 +1094,27 @@ mod tests {
         run(&mut app, 2.0);
         assert!(!matches!(state(&app), State::Loose(_)));
         assert_eq!(app.world().get::<Owner>(car).unwrap().0, TRAFFIC);
+    }
+
+    #[test]
+    fn hands_come_down_again_and_a_driver_without_a_car_joins_the_crowd() {
+        let mut app = game();
+        run(&mut app, 4.0);
+        let cars = ours(&mut app);
+        let (held, lost) = (&cars[0], &cars[1]);
+        let mut player = app.world_mut().query_filtered::<&mut Body, With<Player>>();
+        player.single_mut(app.world_mut()).unwrap().at = held.1.at + Vec3::new(4.0, 0.16, 4.0);
+        app.world_mut().despawn(lost.0);
+        let now = app.world().resource::<Clock>().seconds;
+        let find = |app: &App| app.world().resource::<Traffic>().autos.iter().find(|a| a.car == held.0).unwrap().fright;
+        let mut t = app.world_mut().resource_mut::<Traffic>();
+        t.autos.iter_mut().find(|a| a.car == held.0).unwrap().fright = Some((Fright::HandsUp, now));
+        run(&mut app, 0.2);
+        assert_eq!(app.world().get::<Owner>(lost.3.seats[0].unwrap()).unwrap().0, PEOPLE);
+        run(&mut app, 20.0);
+        assert!(find(&app).is_some());
+        run(&mut app, 7.0);
+        assert!(find(&app).is_none());
     }
 
     #[test]
