@@ -122,7 +122,7 @@ fn full(w: i32, h: i32, city_at: Vec2, route: &[Vec2]) -> Shown {
             count: "2 / 5".into(),
         },
         notice: NoticeShown { text: "Mission passed".into(), big: true },
-        aim: Aim { gap: Some(6), hit: true, kill: false, hurt: vec![(3, 2), (9, 3)] },
+        aim: Aim { gap: Some(6), hit: true, kill: false, hurt: vec![(3, 2), (9, 3)], scope: false },
         tip: TipShown { title: "Shops".into(), text: bindings.say(TIPS[3].text, Side::Keys), hint: bindings.say(HINT, Side::Keys) },
         bar: Some(BarShown { text: "A witness calls the police".into(), fill: 60, good: false }),
         prompt: "F  STEAL THE MOTE HATCH".into(),
@@ -132,6 +132,7 @@ fn full(w: i32, h: i32, city_at: Vec2, route: &[Vec2]) -> Shown {
         },
         dash: Some(Dash { speed: 128, gear: '3', shape: 55 }),
         flight: Some(FlightShown { height: 1234, climb: -125, heading: 45, power: Some(58), word: "ENGINE OFF", alarm: true }),
+        wheel: None,
     }
 }
 
@@ -183,6 +184,34 @@ fn no_part_draws_outside_its_place() {
             )* };
         }
         alone!(map map, vitals vitals, stars stars, money money, gun gun, goal goal, notice notice, aim aim, tip tip, bar bar, prompt prompt, line lines, dash dash, flight flight);
+    }
+}
+
+#[test]
+fn the_wheel_fits_and_leaves_nothing_behind() {
+    let city = small_city();
+    let names = ["Hands", "Melee", "Handguns", "Automatics", "Shotguns", "Rifles", "Heavy", "Thrown"];
+    for (w, h) in SIZES {
+        let p = Places::of(w, h);
+        // Of all that stays on the screen on foot, it touches nothing.
+        for other in [p.map, p.vitals, p.stars, p.money, p.gun, p.goal, p.prompt, p.lines, p.dash] {
+            assert!(!p.wheel.meets(&other), "{:?} and {other:?} at {w}x{h}", p.wheel);
+        }
+        let wheel = WheelShown {
+            at: 4,
+            fields: names.map(|n| (n, true)),
+            name: LONG.into(),
+            count: "30 / 120, silenced".into(),
+            hint: "Wheel down: 2 of 3".into(),
+        };
+        let open = Shown { wheel: Some(wheel), ..Default::default() };
+        let mut c = Canvas::new(w as usize, h as usize);
+        draw(&mut c, &city, &open, None);
+        let dots = |c: &Canvas| (0..w * h).filter(|i| c.dots[*i as usize * 4 + 3] > 0).map(|i| (i % w, i / w)).collect::<Vec<_>>();
+        let drawn = dots(&c);
+        assert!(drawn.len() > 500 && drawn.iter().all(|d| p.wheel.holds(d.0, d.1)), "{w}x{h}");
+        draw(&mut c, &city, &Shown::default(), Some(&open));
+        assert!(dots(&c).is_empty(), "{w}x{h}");
     }
 }
 

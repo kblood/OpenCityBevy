@@ -24,7 +24,10 @@ in play. Everything in the second is a constant in `crates/oc-economy`; the test
 | Thing | Price | Ten-minute pieces of story |
 |---|---|---|
 | Food, first aid | $1–25 | |
-| Weapons, vest | $25–420, $60 | up to a quarter |
+| Weapons, vest | $15–420, $60 | up to a quarter |
+| Thrown | $12 a flare, $20 fire bottle, $40 smoke, $75 grenade | |
+| Silencer, larger magazine, plate carrier | $240, $160, $220 | a tenth to a seventh each |
+| Heron Longsight, Moth Launcher | $1,150, $4,800 and $350 a shell | two thirds, 3 |
 | Clothes, repair, respray, tow lot | $40, $90, $120, $150 | |
 | Hospital, bail | $75, $150 | |
 | Cars | $240–1,150 | up to a half |

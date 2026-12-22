@@ -276,6 +276,8 @@ pub struct Eye {
     pub left: bool,
     /// Which way the car looked when the view over its bonnet was last placed.
     car_yaw: Option<f32>,
+    /// The picture through the glass on a gun: its width in degrees while the player looks through it.
+    pub scope: Option<f32>,
 }
 /// How far off the camera stays, as a part of the usual distance.
 const NEAR_FAR: [f32; 3] = [0.72, 1.0, 1.5];
@@ -375,6 +377,7 @@ impl Game {
                 left: false,
                 wider: 0.0,
                 car_yaw: None,
+                scope: None,
             },
             flight: None,
             ready: false,
@@ -504,9 +507,11 @@ impl Game {
         // Pull in at once, ease back out.
         self.eye.boom = if clear < self.eye.boom { clear } else { self.eye.boom + (clear - self.eye.boom) * ease(7.0) };
         self.eye.place = pivot - ahead * self.eye.boom;
-        // Aiming keeps its own, or the sights would be off.
+        // Aiming keeps its own, or the sights would be off. Through the glass from where the aim is taken, so that the figure is
+        // beside the narrow picture.
         let wider = if aiming && self.driving.is_none() { 0.0 } else { self.eye.wider };
-        self.eye.fov += (f32::to_radians(fov + wider) - self.eye.fov) * ease(5.0);
+        let fov = self.eye.scope.filter(|_| aiming).unwrap_or(fov + wider);
+        self.eye.fov += (f32::to_radians(fov) - self.eye.fov) * ease(if self.eye.scope.is_some() { 12.0 } else { 5.0 });
         self.eye.roll += (self.flight.map_or(0.0, |f| f.roll) - self.eye.roll) * ease(4.0);
     }
 

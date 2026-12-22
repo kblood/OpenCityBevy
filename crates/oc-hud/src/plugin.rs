@@ -59,6 +59,8 @@ impl Plugin for HudPlugin {
             .init_resource::<OnPad>()
             .init_resource::<Swims>()
             .init_resource::<Record>()
+            .init_resource::<Wheel>()
+            .init_resource::<Scope>()
             .init_resource::<Chart>()
             .init_resource::<Hud>()
             .add_message::<NewGame>()
@@ -404,7 +406,7 @@ fn input(
 }
 
 /// Pause and the map are answered here and not passed on.
-const ACTIONS: [(&str, Action); 29] = [
+const ACTIONS: [(&str, Action); 30] = [
     ("enter", Action::EnterCar),
     ("interact", Action::Interact),
     ("jump", Action::Jump),
@@ -434,6 +436,7 @@ const ACTIONS: [(&str, Action); 29] = [
     ("look-behind", Action::LookBehind),
     ("car-look-behind", Action::LookBehind),
     ("camera", Action::Camera),
+    ("wheel", Action::Wheel),
 ];
 
 fn keep(file: &SettingsFile, settings: &Settings, bindings: &Bindings) {
@@ -681,6 +684,8 @@ struct Around<'w, 's> {
     book: Res<'w, SaveBook>,
     pad: Res<'w, OnPad>,
     swims: Res<'w, Swims>,
+    wheel: Res<'w, Wheel>,
+    scope: Res<'w, Scope>,
     player: Query<'w, 's, PlayerParts, With<Player>>,
     cars: Query<'w, 's, (&'static Body, &'static Vehicle, Option<&'static Gear>, Has<OffRoad>)>,
 }
@@ -878,6 +883,7 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
 
     let mut gun = Gun::default();
     let mut aiming = false;
+    let mut throws = false;
     if let Some(held) = game.held.as_deref().filter(|h| !h.weapon.is_empty()) {
         if held.loaded + held.spare > 0 && !hud.guns.contains(&held.weapon) {
             hud.guns.insert(held.weapon.clone());
@@ -887,6 +893,10 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
             gun.count = if act == Some(&Act::Reload) { "Reloading".into() } else { format!("{} / {}", held.loaded, held.spare) };
             gun.warn = held.loaded == 0 && act != Some(&Act::Reload);
             aiming = held.aiming;
+        }
+        if oc_contract::Hands::of(&held.weapon) == oc_contract::Hands::Thrown {
+            throws = true;
+            gun.count = format!("x{}", held.loaded);
         }
         if held.aiming {
             hud.tips.done("weapons");
@@ -905,6 +915,7 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
         gap: aiming.then_some(((3.0 + hud.bloom) * grow.sqrt()) as i32),
         hit: hud.hit > 0.0,
         kill: hud.kill > 0.0,
+        scope: game.scope.0,
         hurt: hud.pains.iter().map(|p| (sixteenth(p.from, look), (p.strength * (p.left / PAIN * 2.0).min(1.0)).ceil() as u8)).collect(),
     };
 
@@ -921,10 +932,15 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
         by_car: says(&["get in", "get on", "steal", "jack"]),
         by_shop: says(&["shop", "buy", "browse", "garage", "counter"]),
         swims: game.swims.0,
+        armed: hud.guns.len() >= 3,
+        throws,
     };
+    if game.wheel.0.is_some() {
+        hud.tips.done("wheel");
+    }
     let tip = if settings.tips { hud.tips.step(dt, &moment) } else { None };
 
-    Shown {
+    let shown = Shown {
         map: Some(map),
         vitals: Some(vitals),
         stars,
@@ -958,6 +974,19 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
             gear: if off_road { ' ' } else { gear_letter(gear.map_or_else(|| guess_gear(flat(b.velocity).dot(face)), |g| g.0)) },
             shape: (v.shape * 100.0).ceil().clamp(0.0, 100.0) as u8,
         }),
+        wheel: None,
+    };
+    // What lies under the wheel waits.
+    match &game.wheel.0 {
+        Some(w) => Shown {
+            wheel: Some(crate::view::WheelShown { hint: bindings.say(&w.hint, side), ..w.clone() }),
+            notice: Default::default(),
+            aim: Default::default(),
+            tip: Default::default(),
+            bar: None,
+            ..shown
+        },
+        None => shown,
     }
 }
 

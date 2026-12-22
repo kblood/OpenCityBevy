@@ -324,7 +324,8 @@ impl Crowd {
             self.last_alarm = Some((fright, at, now));
         }
         match fright {
-            Fright::Shot => self.trouble.note(now, at, SHOT),
+            // Nobody keeps away from a shot they could not have heard.
+            Fright::Shot => self.trouble.note(now, at, (SHOT.0.min(reach), SHOT.1)),
             Fright::Blast => self.trouble.note(now, at, BLAST),
             _ => {}
         }

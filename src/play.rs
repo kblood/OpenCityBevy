@@ -5,6 +5,8 @@
 //! - `wait s`, `tap key [n]`, `hold key[+key] s`, `turn degrees [pitch]`, `shot name [key+key]` (keys still held), `state`, `log text`
 //! - `fast s [key+key]`: runs without the frame limit for so long, keys held, and tells the frame times, and of slow ones
 //!   where the time went, in ms
+//! - `grip key|aim|fire[+..]`: keeps these down through the steps that follow, until `grip off`; `swing right up`: one move of the
+//!   mouse, in radians, as for the weapon wheel
 //! - `police s`: tells where the patrol cars are
 //! - `walk x z`, `run x z`, `drive x z [speed] [through]`, `steal parked|driven|model [n]`, `out`, `dive`
 //! - `meet [s]`: up to the nearest person in the street, until E would speak to them; `hitch [s]`: asks drivers who stand for a
@@ -156,6 +158,8 @@ struct Play {
     first: bool,
     keys: Vec<KeyCode>,
     buttons: Vec<MouseButton>,
+    /// Kept down until `grip off`.
+    grip: Vec<String>,
     map: Option<Map>,
     feet: Feet,
     line: Vec<Vec2>,
@@ -763,6 +767,7 @@ fn key(name: &str) -> Option<KeyCode> {
         (Space, "space"),
         (ShiftLeft, "shift"),
         (Backspace, "backspace"),
+        (Tab, "tab"),
         (ArrowUp, "up"),
         (ArrowDown, "down"),
         (ArrowLeft, "left"),
@@ -977,6 +982,13 @@ fn act(
         dt,
     };
     let mut hands = Hands::default();
+    for name in &play.grip {
+        match name.as_str() {
+            "aim" => hands.buttons.push(MouseButton::Right),
+            "fire" => hands.buttons.push(MouseButton::Left),
+            name => hands.keys.extend(key(name)),
+        }
+    }
     // `Some(false)` is a step that did not work.
     let mut done: Option<bool> = None;
     let mut place = None;
@@ -1021,6 +1033,14 @@ fn act(
         "hold" => {
             hands.keys.extend(word(1).split('+').filter_map(key));
             done = (t >= number(2, 1.0)).then_some(true);
+        }
+        "grip" => {
+            play.grip = word(1).split('+').filter(|k| *k != "off").map(String::from).collect();
+            done = Some(true);
+        }
+        "swing" => {
+            hands.turn = Vec2::new(-number(1, 0.0), -number(2, 0.0));
+            done = Some(true);
         }
         "fast" => {
             hands.keys.extend(word(2).split('+').filter_map(key));
@@ -1702,6 +1722,7 @@ impl Plugin for PlayPlugin {
                 first: true,
                 keys: Vec::new(),
                 buttons: Vec::new(),
+                grip: Vec::new(),
                 map: None,
                 feet: Feet::default(),
                 line: Vec::new(),

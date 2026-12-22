@@ -449,3 +449,150 @@ fn an_officer_in_a_car_fires_back_only_out_of_the_own_window() {
         assert_eq!(s.health(driver), 100.0);
     }
 }
+
+impl Street {
+    /// Gives the player something and takes it into the hand.
+    fn arm(&mut self, weapon: &str, rounds: u32) {
+        self.send(GiveWeapon { who: self.player, weapon: weapon.into(), rounds });
+        self.run(0.04);
+        let mut me = self.app.world_mut().get_mut::<Combatant>(self.player).unwrap();
+        me.arms.draw(Some(weapon), 0.0);
+        self.run(0.04);
+    }
+    fn held(&self) -> &Held {
+        self.app.world().resource::<Held>()
+    }
+}
+
+#[test]
+fn everybody_else_knows_what_the_weapons_are() {
+    use oc_contract::Hands;
+    for w in &crate::weapons::WEAPONS {
+        let hands = match (w.gun(), w.club()) {
+            (Some(gun), _) if gun.one_hand => vec![Hands::Short],
+            // The small machine gun is held in both hands, but goes through a window.
+            (Some(_), _) => vec![Hands::Long, Hands::Short],
+            (_, Some(_)) => vec![Hands::Melee],
+            _ => vec![Hands::Thrown],
+        };
+        assert!(hands.contains(&Hands::of(w.id)), "{}", w.id);
+    }
+}
+
+#[test]
+fn the_wheel_brings_a_grenade_that_goes_off_while_others_run() {
+    let mut s = Street::new(vec![]);
+    s.send(GiveWeapon { who: s.player, weapon: "grenade".into(), rounds: 2 });
+    s.run(0.04);
+    s.hold(&[Action::Wheel]);
+    // Up and to the left lies what is thrown; the wheel keeps the look for itself.
+    s.app.world_mut().resource_mut::<Pressed>().look = Vec2::new(-0.2, 0.2);
+    s.run(0.1);
+    let open = s.app.world().resource::<WheelNow>().0.expect("open");
+    assert_eq!((open.at, open.fields[7].unwrap().id, s.app.world().resource::<Pressed>().look), (7, "grenade", Vec2::ZERO));
+    s.hold(&[]);
+    s.run(0.6);
+    assert_eq!((s.held().weapon.as_str(), s.held().loaded), ("grenade", 2));
+    assert!(s.app.world().resource::<WheelNow>().0.is_none());
+
+    s.hold(&[Action::Aim]);
+    s.run(0.5);
+    let arc = s.app.world().resource::<Aimed>().0.expect("an arc while aiming");
+    assert!(arc.count > 3 && (8.0..30.0).contains(&arc.end.expect("it comes down").z), "{arc:?}");
+    let passer = s.person(Role::Civilian, arc.end.unwrap().z + 4.0, 0.0);
+    let from = s.app.world().get::<Body>(passer).unwrap().at;
+    s.hold(&[Action::Fire]);
+    let blasts = s.watch(4.0, |b: &Blast| (b.by, b.size));
+    assert_eq!(blasts, [(Some(s.player), 0.6)]);
+    assert_eq!(s.held().loaded, 1);
+    let ran = s.app.world().get::<Body>(passer).unwrap().at.distance(from);
+    assert!(ran > 3.0, "{ran} m");
+}
+
+#[test]
+fn the_stunner_puts_down_and_hurts_nobody() {
+    let mut s = Street::new(vec![]);
+    s.arm("taser", 4);
+    let victim = s.person(Role::Civilian, 5.0, 0.0);
+    s.hold(&[Action::Aim]);
+    s.run(0.8);
+    s.hold(&[Action::Aim, Action::Fire]);
+    let heard = s.watch(0.4, |a: &Alarm| (a.kind, a.reach));
+    assert!(heard.iter().filter(|a| a.0 == AlarmKind::Gunshot).all(|a| a.1 < 10.0), "{heard:?}");
+    let act = |s: &Street| *s.app.world().get::<Act>(victim).unwrap();
+    assert_eq!((s.health(victim), act(&s)), (100.0, Act::Limp));
+    s.hold(&[]);
+    s.run(8.0);
+    assert_ne!(act(&s), Act::Limp, "it wears off");
+}
+
+#[test]
+fn a_silencer_is_fitted_once_and_heard() {
+    let mut s = Street::new(vec![]);
+    s.person(Role::Civilian, 30.0, 0.0);
+    assert!(s.app.world().resource::<Fits>().silencer.is_some());
+    s.arm("silencer", 0);
+    s.arm("pistol", 0);
+    assert!(s.app.world().resource::<Fits>().silencer.is_none(), "no second one, and the bat takes none");
+    let reach = s.app.world().get::<Muffled>(s.player).expect("it is quiet").0;
+    s.hold(&[Action::Aim]);
+    s.run(0.8);
+    s.hold(&[Action::Aim, Action::Fire]);
+    let heard = s.watch(0.3, |a: &Alarm| (a.kind, a.reach));
+    assert!(heard.contains(&(AlarmKind::Gunshot, reach)) && reach < 25.0, "{heard:?}");
+}
+
+#[test]
+fn a_save_keeps_every_round_of_a_larger_magazine_and_an_empty_gun_empty() {
+    let mut s = Street::new(vec![]);
+    s.arm("shotgun", 0);
+    s.app.world_mut().get_mut::<Combatant>(s.player).unwrap().arms.load("shotgun", 0);
+    s.arm("pistol", 0);
+    s.send(GiveWeapon { who: s.player, weapon: "magazine".into(), rounds: 0 });
+    s.run(0.04);
+    s.arm("pistol", 500);
+    let rounds = |s: &Street, id: &str| {
+        let arms = &s.app.world().get::<Combatant>(s.player).unwrap().arms;
+        arms.all().iter().find(|c| c.weapon.id == id).map(|c| c.rounds.loaded + c.rounds.spare)
+    };
+    let had = rounds(&s, "pistol").unwrap();
+    assert!(had > 120, "more than a plain pistol has room for: {had}");
+    s.send(Saving);
+    s.run(0.04);
+    s.app.world_mut().get_mut::<Combatant>(s.player).unwrap().arms.clear();
+    s.send(Restored);
+    s.run(0.04);
+    assert_eq!((rounds(&s, "pistol"), rounds(&s, "shotgun")), (Some(had), Some(0)));
+    assert_eq!((s.held().weapon.as_str(), s.held().loaded), ("pistol", 24));
+}
+
+#[test]
+fn nobody_is_busted_with_a_gun_in_the_hand() {
+    let mut s = Street::new(vec![]);
+    s.arm("pistol", 0);
+    s.hold(&[Action::Aim]);
+    s.run(0.8);
+    assert!(s.held().aiming && s.app.world().get::<Wields>(s.player).unwrap().0 == "pistol");
+    s.send(Cuffed { who: s.player });
+    s.run(0.06);
+    // Still aiming and firing, long before the screen is dark.
+    s.hold(&[Action::Aim, Action::Fire]);
+    let shots = s.watch(1.0, |f: &Fired| f.by).len();
+    assert_eq!((s.held().weapon.as_str(), s.held().aiming, shots), ("", false, 0));
+    assert_eq!(s.app.world().get::<Wields>(s.player).unwrap().0, "");
+}
+
+#[test]
+fn the_shops_are_told_what_there_is_room_for() {
+    let mut s = Street::new(vec![]);
+    s.arm("bat", 0);
+    s.arm("grenade", 2);
+    s.arm("launcher", 2);
+    let room = |s: &Street, id: &str| s.app.world().resource::<Fits>().room.iter().flatten().find(|r| r.0 == id).map(|r| r.1);
+    assert_eq!((room(&s, "bat"), room(&s, "grenade"), room(&s, "launcher"), room(&s, "rifle")), (Some(0), Some(4), Some(4), None));
+    // What is said to fit is what is taken, to the last one.
+    s.arm("launcher", 4);
+    s.arm("grenade", 4);
+    assert_eq!((s.held().loaded, room(&s, "grenade"), room(&s, "launcher")), (6, Some(0), Some(0)));
+    assert!(crate::weapons::WEAPONS.len() <= Fits::default().room.len(), "a place for each weapon there is");
+}

@@ -762,7 +762,7 @@ fn alarmed(e: &Extra, st: &Stage, hero: &Hero, heard: &Heard) -> bool {
     let shot = heard
         .shots
         .iter()
-        .any(|(_, from, to)| from.distance(at) < 40.0 || to.distance(at) < 20.0 || crate::drive::near(at, *from, *to) < 6.0);
+        .any(|(_, from, to, loud)| from.distance(at) < *loud || to.distance(at) < 20.0 || crate::drive::near(at, *from, *to) < 6.0);
     // Far off it is only a bang in the city.
     let blast = heard.blasts.iter().any(|(_, place, reach)| place.distance(at) < reach * 0.5);
     let way = Vec2::new(st.view.forward.x, st.view.forward.z).normalize_or_zero();
@@ -774,8 +774,9 @@ fn alarmed(e: &Extra, st: &Stage, hero: &Hero, heard: &Heard) -> bool {
 /// From how far a weapon is used.
 fn reach(weapon: Option<&str>) -> f32 {
     match weapon {
-        None | Some("knife" | "bat") => 1.5,
-        Some("shotgun") => 12.0,
+        None => 1.5,
+        Some(id) if Hands::of(id) == Hands::Melee => 1.5,
+        Some("shotgun" | "sawnoff") => 12.0,
         _ => 22.0,
     }
 }

@@ -257,7 +257,7 @@ impl Out<'_, '_> {
 }
 
 fn gun(weapon: &str) -> bool {
-    !matches!(weapon, "bat" | "knife" | "")
+    Hands::of(weapon).is_gun()
 }
 
 impl Site {

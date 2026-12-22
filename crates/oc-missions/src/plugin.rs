@@ -132,8 +132,8 @@ struct Heard {
     setback: Option<bool>,
     restored: bool,
     start_at: Option<StartAt>,
-    /// Who, from, to.
-    shots: Vec<(Entity, Vec2, Vec2)>,
+    /// Who, from, to, and how far one hears it.
+    shots: Vec<(Entity, Vec2, Vec2, f32)>,
     /// Whose, where, and how far it is heard.
     blasts: Vec<(Entity, Vec2, f32)>,
     /// Hard knocks of cars.
@@ -301,7 +301,7 @@ fn hear(
     mut desk: ResMut<Desk>,
     mut setbacks: MessageReader<Setback>,
     mut restored: MessageReader<Restored>,
-    (mut fired, mut alarms): (MessageReader<Fired>, MessageReader<Alarm>),
+    (mut fired, mut alarms, quiet): (MessageReader<Fired>, MessageReader<Alarm>, Query<&Muffled>),
     mut crashes: MessageReader<Crash>,
     mut entered: MessageReader<GotIn>,
     mut reserved: MessageReader<Reserved>,
@@ -313,7 +313,7 @@ fn hear(
         heard.setback = Some(s.arrested);
     }
     heard.restored |= restored.read().count() > 0;
-    heard.shots.extend(fired.read().map(|f| (f.by, flat(f.from), flat(f.to))));
+    heard.shots.extend(fired.read().map(|f| (f.by, flat(f.from), flat(f.to), Muffled::reach(quiet.get(f.by).ok(), 40.0))));
     let blasts = alarms.read().filter(|a| a.kind == AlarmKind::Blast);
     heard.blasts.extend(blasts.filter_map(|a| Some((a.by?, flat(a.at), a.reach))));
     heard.bumps.extend(crashes.read().map(|c| (c.car, c.speed)));

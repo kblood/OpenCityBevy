@@ -102,13 +102,14 @@ pub(super) fn stickups(
     mut out: Out,
 ) {
     let Ok((me, body, _, _, seated, down)) = player.single() else { return };
-    let shots: Vec<Vec3> = alarms.read().filter(|a| matches!(a.kind, AlarmKind::Gunshot | AlarmKind::Blast)).map(|a| a.at).collect();
+    let shots: Vec<(Vec3, f32)> =
+        alarms.read().filter(|a| matches!(a.kind, AlarmKind::Gunshot | AlarmKind::Blast)).map(|a| (a.at, a.reach.min(20.0))).collect();
     let threat = held.aiming && !held.weapon.is_empty() && seated.is_none() && !down && pressed.focus == Focus::Game;
     for (i, (shop, post)) in SHOPS.iter().zip(&mut staff.posts).enumerate() {
         let Some(keeper) = post.keeper else { continue };
         let Ok((keeper_body, mut act, mut walk, dead)) = keepers.get_mut(keeper) else { continue };
         let distance = shop.counter.distance(flat(body.at));
-        if shots.iter().any(|s| s.distance(keeper_body.at) < 20.0) {
+        if shots.iter().any(|s| s.0.distance(keeper_body.at) < s.1) {
             post.scared_until = clock.seconds + SCARED;
         }
         let chest = keeper_body.at + Vec3::Y * 1.35;

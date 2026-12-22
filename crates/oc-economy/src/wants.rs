@@ -3,7 +3,7 @@
 //! Boats and aircraft need nothing new: `MakeCar` with a boat's model is **the water's** to answer, with an aircraft's **the air's**,
 //! and **core** must make no car of them. The water keeps and saves every boat with `Keeper::Player`; our aircraft are in our part.
 
-use crate::{buildings::Block, estate::End};
+use crate::{buildings::Block, estate::End, goods::Fits};
 use bevy::prelude::*;
 use oc_contract::Crime;
 
@@ -48,6 +48,11 @@ pub struct Witnessed {
 /// the story is open. After `Signed`, core also tells the hideouts that the guards of the tower take the player for a guest.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct StoryEnd(pub End);
+
+/// What fits on the guns the player carries. **Core copies it** from combat, which also answers `GiveWeapon` with "silencer",
+/// "magazine" and "plates".
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GunParts(pub Fits);
 
 /// Save to or load from one slot: 0 the autosave, 1 to 3 the player's. **This crate answers**; the pause menu may send it. A
 /// `SaveRequest` without a slot opens our slot menu while the game is paused, and otherwise autosaves or loads the newest save.

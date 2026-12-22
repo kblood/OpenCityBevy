@@ -35,6 +35,8 @@ On foot:
 | V | right stick click | punch, swing |
 | B | RB | block |
 | Mouse wheel | left, right | change weapon |
+| Tab, held | right, held | weapon wheel: point with the mouse or the right stick, let go to take it |
+| Right mouse, then left | LT, then RT | with something to throw in hand: show where it lands, throw it |
 | C and R, with bare hands | | whistle, so that a guard comes to look |
 | C and B | | throw a stone |
 
@@ -50,6 +52,7 @@ In a car or on a motorbike (A and D lean it into the turn, Space is the rear bra
 | . (period), , (comma) | right | next, last radio station |
 | Right mouse, left mouse | LB, RB | aim and fire out of the car |
 | Mouse wheel | left | change weapon |
+| Tab, held | right, held | weapon wheel; only what fits out of the window is taken |
 
 In the water: C dives, Space comes up and climbs out at ladders and jetties, Shift swims faster. F boards a boat from a pontoon or out of the water, and gets off again. A boat steers like a car; under sail W and S work the sheet.
 

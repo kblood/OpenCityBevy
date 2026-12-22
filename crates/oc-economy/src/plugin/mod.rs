@@ -56,6 +56,7 @@ impl Plugin for EconomyPlugin {
             .init_resource::<Holdings>()
             .init_resource::<estate::Round>()
             .init_resource::<wants::StoryEnd>()
+            .init_resource::<wants::GunParts>()
             .init_resource::<Desk>()
             .init_resource::<Ferry>()
             .init_resource::<cars::Lot>()
