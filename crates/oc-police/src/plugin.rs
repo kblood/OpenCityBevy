@@ -175,6 +175,8 @@ struct Police {
     /// Since when the cuffs are on.
     busted: Option<f64>,
     no_grab_until: f64,
+    /// The player was just dead or in cuffs: nobody shouts at them or offers anything.
+    quiet_until: f64,
     cases: Vec<Case>,
     tips: Vec<Tip>,
     /// Criminals in cuffs.
@@ -215,6 +217,7 @@ impl Default for Police {
             arrest: None,
             busted: None,
             no_grab_until: 0.0,
+            quiet_until: 0.0,
             cases: vec![],
             tips: vec![],
             jailed: vec![],

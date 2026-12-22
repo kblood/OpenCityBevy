@@ -253,6 +253,27 @@ fn an_armed_suspect_is_shot_at_until_the_hands_go_up() {
 }
 
 #[test]
+fn nobody_offers_or_shouts_anything_right_after_the_hospital() {
+    let mut g = Game::new(vec![]);
+    g.officer(Vec3::new(0.0, 0.0, -82.0), std::f32::consts::PI);
+    g.send(SetStars { stars: 2 });
+    g.run(1.0);
+    let offered = |g: &mut Game| std::mem::take(&mut *g.app.world_mut().resource_mut::<Prompt>()).text.contains("GIVE UP");
+    assert!(offered(&mut g));
+    g.app.world_mut().entity_mut(g.me).insert(Dead { since: 0.0, by: None });
+    g.run(1.0);
+    offered(&mut g);
+    // Up again; the news of the hospital comes a frame later.
+    g.app.world_mut().entity_mut(g.me).remove::<Dead>();
+    g.app.world_mut().resource_mut::<Messages<Say>>().clear();
+    g.run(0.05);
+    g.send(Setback { arrested: false });
+    g.run(5.0);
+    assert!(!offered(&mut g));
+    assert_eq!((g.stars(), g.app.world().resource::<Messages<Say>>().len()), (0, 0));
+}
+
+#[test]
 fn killing_officers_for_ever_does_not_bring_officers_for_ever() {
     let mut g = Game::new(vec![]);
     g.send(SetStars { stars: 5 });
