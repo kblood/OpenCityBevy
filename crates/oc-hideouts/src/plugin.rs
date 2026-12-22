@@ -1,5 +1,6 @@
 //! Joins the rules to the game. People and cars exist only near the player; what lasts is in the [`Ledger`].
 
+mod boxes;
 mod hands;
 mod news;
 mod street;
@@ -37,13 +38,15 @@ impl Plugin for HideoutsPlugin {
         app.add_message::<Reserve>().add_message::<Reserved>().add_message::<Unreserve>().add_message::<PlaceThing>();
         app.add_message::<SetAlarm>().add_message::<HideoutNews>().add_message::<Blocks>().add_message::<Sleep>();
         app.add_message::<SetTruce>().add_message::<Rumour>().add_message::<LayBoat>();
+        app.add_message::<Haul>().init_resource::<Boxes>();
         app.init_resource::<Gangs>().init_resource::<Lamps>().init_resource::<Noticed>().insert_resource(news::list());
         app.init_resource::<Smokes>().init_resource::<Disguise>();
         let think = (tend, listen, hands::hands, hands::buyers, street::rides, squads, street::hunt).chain();
-        app.add_systems(Update, think.in_set(Phase::Think).run_if(resource_exists::<Town>));
+        app.add_systems(Update, think.in_set(Hands).in_set(Phase::Think).run_if(resource_exists::<Town>));
         app.add_systems(Update, hands::burden.after(Phase::Think).before(Phase::Move));
         let react = (news::falls, news::cars, news::missions, news::saves, news::tell).chain();
         app.add_systems(Update, react.in_set(Phase::React).run_if(resource_exists::<Town>));
+        app.add_systems(Update, boxes::haul.in_set(Phase::React).after(news::saves).run_if(resource_exists::<Town>));
     }
 }
 
@@ -235,6 +238,10 @@ impl Out<'_, '_> {
     fn notice(&mut self, text: impl Into<String>) {
         self.notice.write(Notice { text: text.into(), big: false, answer: false });
     }
+    /// What came of something the player just did.
+    fn answer(&mut self, text: impl Into<String>) {
+        self.notice.write(Notice { text: text.into(), big: false, answer: true });
+    }
     fn sound(&mut self, name: &str, at: Vec3, volume: f32) {
         self.sound.write(PlaySound { name: name.into(), at: Some(at), volume, pitch: 1.0 });
     }
@@ -260,7 +267,7 @@ impl Out<'_, '_> {
 }
 
 fn gun(weapon: &str) -> bool {
-    Hands::of(weapon).is_gun()
+    oc_contract::Hands::of(weapon).is_gun()
 }
 
 impl Site {

@@ -8,7 +8,7 @@
 //! - `grip key|aim|fire[+..]`: keeps these down through the steps that follow, until `grip off`; `swing right up`: one move of the
 //!   mouse, in radians, as for the weapon wheel; `wheel n`: so many notches of the mouse wheel, up or (`-n`) down
 //! - `police s`: tells where the patrol cars are
-//! - `walk x z`, `run x z`, `drive x z [speed] [through]`, `steal parked|driven|model [n]`, `out`, `dive`
+//! - `walk x z`, `run x z`, `sneak x z` (crouching), `drive x z [speed] [through]`, `steal parked|driven|model [n]`, `out`, `dive`
 //! - `meet [s]`: up to the nearest person in the street, until E would speak to them; `hitch [s]`: asks drivers who stand for a
 //!   ride until one takes the player along
 //! - `fight role n seconds`, `fire seconds [left|right|ahead]`
@@ -20,6 +20,7 @@
 //!   this hour first
 //! - `roam seconds [model]`: runs to and fro about the place, until the model is near, as somebody does who is hunted; with `guard` handcuffs are always shaken off
 //! - `frames seconds name`: lets the frames run free and measures them, and of slow ones tells where the time went
+//! - `costs seconds [crate]`: tells what this crate's systems, or those of the eight dearest, use of a frame, in ms
 //! - `choose text`: moves to that row of the open menu and takes it
 //! - `reads seconds text`: waits for these words in the open menu, the hint line, or a message or spoken line of the last eight seconds
 //! - `creep x z`: rolls straight to a place as into a garage, and stops there
@@ -39,16 +40,22 @@
 //! - `tail metres text`: that far behind the one of the present goal, until the goal says the text; in a car it is set down behind
 //!   theirs when it falls back
 //! - `behind x z [s]`: waits until no one of the mission looks that way, and runs there
+//! - `set person x z degrees`, `set car|driver x z degrees model`: somebody who stands there, a car, or a car with somebody at the
+//!   wheel, to be shot at; `sweep` takes them away again, `how` tells how they are; `lay thing x y z [fuse]`: a grenade, a smoke can
+//!   or another thrown thing lies there lit; `arm weapon`: through the weapons with the mouse until it is in the hand; `stun set|driver s`:
+//!   aims at the nearest of them, or of the drivers whose car stands, until one is down; `upto [metres]`, `regard s`: to them, looks at them
 //! - `bring x z [degrees]`: sets down what the player drives; `die`: the player dies
 //! - helps that a player does not have: `place x z [degrees]`, `hour h`, `weather w`, `give weapon n`, `cash n`, `heal`, `stars n`,
 //!   `air model x y z degrees speed` (flying one), `air off` (back on foot, then `place`), `boat model x z [degrees]` (with
 //!   somebody in every seat; the one before is gone), `side degrees [metres]` (looks at its people from so far round from the bow
 //!   to the left; `side off`), `blast [n]` (against what the player sits in), `guard [off]` (wounds close at once),
-//!   `strike role n [metres]` (the nearest die), `park x z [degrees]` (sets down the car he sits in),
+//!   `strike role n [metres]` (the nearest die), `tip [m/s]` (hits the nearest car so hard in the side), `beside back|front|left|right`
+//!   (sets the player down at that side of the nearest car), `park x z [degrees]` (sets down the car he sits in),
 //!   `ending signed|burnt` (the story is over, as after loading such a save), `size 0|1|2` (the picture's, 0 the smallest)
 
 mod pilot;
 mod prowl;
+mod range;
 mod story;
 
 use crate::{
@@ -57,6 +64,7 @@ use crate::{
     game::{Game, Loader},
     smoke::{self, FRAME, Pace, PacePlugin},
     stage::Output,
+    timetable::Timetable,
     watch::{self, Meter, WatchPlugin},
 };
 use bevy::{
@@ -219,6 +227,7 @@ struct Play {
     /// Looks at them from this side, in radians, and from how far.
     side: Option<(f32, f32)>,
     prowl: prowl::Prowl,
+    range: range::Range,
     told: story::Told,
     since: f64,
 }
@@ -464,7 +473,9 @@ impl Play {
             }
         } else {
             let left = Vec2::new(c.yaw.cos(), -c.yaw.sin());
-            let door = flat(c.at) + left * (c.half.x + 0.75);
+            // To the nearer door at first, then to the driver's own: something may stand before the one towards the pavement.
+            let side = if self.t % 16.0 < 8.0 && left.dot(w.at() - flat(c.at)) < 0.0 { -1.0 } else { 1.0 };
+            let door = flat(c.at) + left * side * (c.half.x + 0.75);
             let to = if w.at().distance(door) < 1.0 { flat(c.at) } else { door };
             self.walk(w, hands, to, true, 0.3);
         }
@@ -533,7 +544,12 @@ impl Play {
             let normal = c.vehicle.shape > 0.3 && !self.shut_out.contains(&c.id) && c.half.x > 0.6;
             normal
                 && match kind {
-                    "parked" => free && c.velocity.length() < 0.2 && c.motion != Motion::Guided && c.vehicle.keeper != Keeper::Police,
+                    "parked" => {
+                        free && !oc_air::spec::IDS.contains(&c.vehicle.model.as_str())
+                            && c.velocity.length() < 0.2
+                            && c.motion != Motion::Guided
+                            && c.vehicle.keeper != Keeper::Police
+                    }
                     "driven" => (!free || c.motion == Motion::Guided) && c.vehicle.keeper == Keeper::Civilian,
                     "police" => c.vehicle.keeper == Keeper::Police,
                     model => c.vehicle.model == model,
@@ -776,6 +792,7 @@ fn key(name: &str) -> Option<KeyCode> {
         (ShiftLeft, "shift"),
         (Backspace, "backspace"),
         (Tab, "tab"),
+        (Delete, "delete"),
         (ArrowUp, "up"),
         (ArrowDown, "down"),
         (ArrowLeft, "left"),
@@ -847,6 +864,7 @@ struct Send<'w> {
     stars: MessageWriter<'w, oc_police::wants::SetStars>,
     hurt: MessageWriter<'w, Hurt>,
     alarm: MessageWriter<'w, Alarm>,
+    shove: MessageWriter<'w, oc_vehicles::wants::Shove>,
     teleport: MessageWriter<'w, Teleport>,
     person: MessageWriter<'w, MakePerson>,
     car: MessageWriter<'w, MakeCar>,
@@ -856,12 +874,12 @@ struct Send<'w> {
 fn act(
     mut play: ResMut<Play>,
     mut look: Look,
-    mut send: Send,
+    (mut send, mut shelf): (Send, range::Shelf),
     mut commands: Commands,
     output: Option<Res<Output>>,
     mut title: ResMut<AtTitle>,
     (mut pace, mut time): (ResMut<Pace>, ResMut<TimeUpdateStrategy>),
-    laps: (Res<Laps>, Res<Drawing>),
+    mut laps: (Res<Laps>, Res<Drawing>, Option<ResMut<Timetable>>),
     mut meter: ResMut<Meter>,
 ) {
     let play = &mut *play;
@@ -1033,14 +1051,22 @@ fn act(
         }
         "tap" => {
             let times = number(2, 1.0);
-            if t < 0.4 * times && t % 0.4 < 0.12 {
+            let held = match word(1) {
+                "fire" => play.buttons.contains(&MouseButton::Left),
+                "aim" => play.buttons.contains(&MouseButton::Right),
+                name => key(name).is_some_and(|k| play.keys.contains(&k)),
+            };
+            if first && held {
+                // Still down from the step before, as after `choose`: let go first, or the two are one press.
+                play.t = 0.0;
+            } else if t < 0.4 * times && t % 0.4 < 0.12 {
                 match word(1) {
                     "fire" => hands.buttons.push(MouseButton::Left),
                     "aim" => hands.buttons.push(MouseButton::Right),
                     name => hands.keys.extend(key(name)),
                 }
             }
-            done = (t >= 0.4 * times).then_some(true);
+            done = (play.t >= 0.4 * times).then_some(true);
         }
         "hold" => {
             hands.keys.extend(word(1).split('+').filter_map(key));
@@ -1121,7 +1147,10 @@ fn act(
             send.teleport.write(Teleport { who: me_id, at, yaw: number(4, 0.0).to_radians() });
             done = Some(true);
         }
-        "walk" | "run" => {
+        "walk" | "run" | "sneak" => {
+            if word(0) == "sneak" {
+                hands.keys.push(KeyCode::KeyC);
+            }
             let there = play.walk(&w, &mut hands, to, word(0) == "run", 0.6);
             done = if there { Some(true) } else { (t > 240.0).then_some(false) };
         }
@@ -1374,6 +1403,23 @@ fn act(
                 done = Some(true);
             }
         }
+        "costs" => match &mut laps.2 {
+            Some(table) => {
+                table.close(w.clock.seconds, !first);
+                if first || t > number(1, 6.0) {
+                    // At first this only drops what an earlier step has left.
+                    let report = table.report();
+                    let rows = report["rows"].as_array().into_iter().flatten();
+                    let rows = rows.filter(|r| word(2).is_empty() || r["crate"] == word(2)).take(8);
+                    let told: Vec<String> = rows.map(|r| format!("{} {}", r["crate"], r["ms"])).collect();
+                    if !first {
+                        play.say(w.clock.seconds, format!("COSTS of a frame of {}: {}", report["frameMs"], told.join(", ")));
+                        done = Some(!told.is_empty());
+                    }
+                }
+            }
+            None => done = Some(false),
+        },
         "choose" => {
             let text = line.split_once(' ').map_or("", |x| x.1).to_lowercase();
             let row = w.menu.rows.iter().position(|r| r.text.to_lowercase().contains(&text));
@@ -1569,6 +1615,30 @@ fn act(
             }
             done = Some(true);
         }
+        "tip" => {
+            // As a hard hit in the side of the nearest car would.
+            let near = w.cars.iter().min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)));
+            if let Some(c) = near {
+                let change = Vec3::new(c.yaw.cos(), 0.0, -c.yaw.sin()) * number(1, 9.0);
+                send.shove.write(oc_vehicles::wants::Shove { who: c.id, change, spin: 0.0 });
+            }
+            done = Some(near.is_some());
+        }
+        "beside" => {
+            // On foot at one side of the nearest car, looking at it.
+            let near = w.cars.iter().min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)));
+            if let Some(c) = near {
+                let (ahead, left) = (Vec3::new(c.yaw.sin(), 0.0, c.yaw.cos()), Vec3::new(c.yaw.cos(), 0.0, -c.yaw.sin()));
+                let to = match word(1) {
+                    "left" => left * (c.half.x + 0.8),
+                    "right" => -left * (c.half.x + 0.8),
+                    "front" => ahead * (c.half.z + 0.7),
+                    _ => -ahead * (c.half.z + 0.7),
+                };
+                place = Some((flat(c.at + to), (-to.x).atan2(-to.z)));
+            }
+            done = Some(near.is_some());
+        }
         "guard" => {
             play.guard = word(1) != "off";
             done = Some(true);
@@ -1602,6 +1672,11 @@ fn act(
                     done = Some(true);
                 }
             }
+        }
+        "set" | "sweep" | "lay" | "arm" | "stun" | "upto" | "regard" | "how" => {
+            let mut range = std::mem::take(&mut play.range);
+            done = range.go(play, &w, (&mut send, &mut shelf, &mut commands, &mut hands), &words, first, &mut place);
+            play.range = range;
         }
         other => {
             let mut told = std::mem::take(&mut play.told);
@@ -1834,7 +1909,8 @@ impl Plugin for PlayPlugin {
                 made: Vec::new(),
                 side: None,
                 prowl: prowl::Prowl::default(),
-                told: story::Told::default(),
+                range: range::Range::default(),
+                told: story::Told::of(&self.script),
                 since: 0.0,
             })
             .insert_resource(laps)

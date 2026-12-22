@@ -191,6 +191,18 @@ fn the_dealer_pays_a_share_and_half_without_papers() {
 }
 
 #[test]
+fn a_new_car_is_never_put_into_another() {
+    let at = |x, z| dealer::yard_free(&[dealer::DELIVERY.at + Vec2::new(x, z)]);
+    assert!(dealer::yard_free(&[]));
+    // Two vans of 5.6 m, nose to tail; and one that stands across, beside it.
+    assert!(!at(0.0, 0.0) && !at(0.0, 5.7) && !at(0.0, -5.7) && !at(3.7, 0.0));
+    assert!(at(0.0, 6.5) && at(0.0, -6.5) && at(4.5, 0.0));
+    // What stands for sale, or to be sold, is not in its way.
+    let others: Vec<Vec2> = (0..6).map(|i| dealer::stand(i).0).chain([dealer::SELL_BAY.at]).collect();
+    assert!(dealer::yard_free(&others));
+}
+
+#[test]
 fn a_respray_loses_only_police_who_do_not_look() {
     let car = respray::Car { shape: 0.6, paint: respray::PAINTS[2].1, stars: 2, seen: false };
     assert!(respray::loses_police(&car));
@@ -389,7 +401,7 @@ fn everything_stands_on_free_ground_in_the_real_city() {
         }
     }
     let mut spots: Vec<(Vec2, f32)> = (0..6).map(dealer::stand).collect();
-    spots.extend([garage::TOW_SPOT, dealer::SELL_BAY, respray::BAY].map(|b| (b.at, b.yaw)));
+    spots.extend([garage::TOW_SPOT, dealer::SELL_BAY, dealer::DELIVERY, respray::BAY].map(|b| (b.at, b.yaw)));
     // A lamp stands before the right half of the one the city has built.
     spots.extend(GARAGES.iter().map(|g| (g.point(if g.front.is_some() { -0.8 } else { 0.0 }, -4.0), g.yaw)));
     for (at, yaw) in spots {

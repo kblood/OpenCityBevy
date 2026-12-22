@@ -1,0 +1,30 @@
+# Flight Plan: behind the pay clerk to the apron, a look at the wages car, and a clerk who costs more than the job brings in.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+cash 1000
+mission flight-plan
+wait 1
+face -725 1.5 -14.5 1
+shot flight-plan-crane
+state
+tap e
+reach 20 follow the pay clerk
+# He goes as soon as he is to be followed: nearer first, and out of his hearing.
+run -746 -4
+face -774 1.2 2.6 1
+shot flight-plan-clerk
+tail 24 take a good look
+shot flight-plan-apron
+face -842 1 12 5
+shot flight-plan-wages-car
+until menu 8
+shot flight-plan-choice
+choose on the road
+reach 10 call crane
+won 30
+reads 5 you paid $220
+shot flight-plan-paid
+state

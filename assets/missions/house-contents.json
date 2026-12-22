@@ -94,7 +94,7 @@
     { "goal": "enter", "when": "the-way-home/water", "car": "skerry", "text": "Drive to the beach in the east, and swim out to the speedboat.",
       "says": [
         "Remy: How do I swim with a painting?",
-        "Crane: On your back. It has a good frame. It floated once already, in 1911."
+        "Crane: On your back. It has a good frame. It floated once already, in 1986."
       ] },
     { "goal": "deliver", "when": "the-way-home/water", "car": "skerry", "to": [661.0, 402.0], "radius": 10.0, "shape": ["skerry", 0.3],
       "text": "Bring the boat round to the south pontoon at the quay." },

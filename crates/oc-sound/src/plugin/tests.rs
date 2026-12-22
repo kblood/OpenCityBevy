@@ -407,3 +407,163 @@ fn rooms_tanks_finds_and_umbrellas_are_heard() {
     let heard = game.hear(20);
     assert!(heard.contains("breath_tank") && heard.contains("treasure") && !heard.contains("cash"), "{heard:?}");
 }
+
+#[test]
+fn flares_and_plops_leave_room_for_others() {
+    let mut game = Game::new();
+    game.player();
+    // Six flares without a body, and one that nobody can hear, which came first.
+    let flare = |game: &mut Game, z: f32| {
+        let hum = Hum { sound: "flare", volume: 1.0, pitch: 1.0 };
+        game.0.world_mut().spawn((Transform::from_xyz(0.0, 0.0, z), hum)).id()
+    };
+    flare(&mut game, 90.0);
+    let near: Vec<Entity> = (0..6).map(|i| flare(&mut game, 5.0 + i as f32 * 4.0)).collect();
+    let count = |game: &Game, name: &str| game.0.world().resource::<Studio>().stage.count(name);
+    assert!(game.hear(5).contains("flare"));
+    assert_eq!(count(&game, "flare"), 3);
+    // The nearest four burn out: the two behind them are heard instead.
+    for e in &near[..4] {
+        game.0.world_mut().despawn(*e);
+    }
+    game.hear(5);
+    assert_eq!(count(&game, "flare"), 2);
+    for i in 0..8 {
+        game.tell(PlaySound { name: "plop".into(), at: Some(Vec3::new(i as f32 * 4.0 - 16.0, 0.0, 6.0)), volume: 1.0, pitch: 1.0 });
+    }
+    assert!(game.hear(1).contains("plop"));
+    assert_eq!(count(&game, "plop"), 3);
+}
+
+#[test]
+fn every_service_has_its_own_siren_and_the_police_are_always_heard() {
+    let mut game = Game::new();
+    game.player();
+    let send = |game: &mut Game, model: &str, z: f32| {
+        let car = game.car(model, Vec3::Z * z);
+        game.0.world_mut().get_mut::<Vehicle>(car).unwrap().siren = true;
+    };
+    send(&mut game, "ambulance_van", 20.0);
+    send(&mut game, "fire_engine", 30.0);
+    send(&mut game, "tow_truck", 25.0);
+    for z in [40.0, 50.0, 60.0] {
+        send(&mut game, "police_saloon", z);
+    }
+    let heard = game.hear(5);
+    assert!(["siren_hospital", "siren_fire", "beeper"].into_iter().all(|n| heard.contains(n)), "{heard:?}");
+    assert_eq!(game.0.world().resource::<Studio>().stage.count("siren"), 2, "a third police car is one too many");
+}
+
+#[test]
+fn a_wrecked_car_does_not_howl() {
+    let mut game = Game::new();
+    game.player();
+    let car = game.car("police_saloon", Vec3::Z * 20.0);
+    game.0.world_mut().get_mut::<Vehicle>(car).unwrap().siren = true;
+    assert!(game.hear(3).contains("siren"));
+    // A story that goes on switching the lights of its cars does not know that this one has blown up.
+    game.0.world_mut().get_mut::<Vehicle>(car).unwrap().shape = 0.0;
+    game.hear(1);
+    assert!(!game.hear(3).contains("siren"));
+}
+
+#[test]
+fn the_nearest_few_hum_and_a_burning_car_has_its_place() {
+    let mut game = Game::new();
+    game.player();
+    let hum = |sound| Hum { sound, volume: 1.0, pitch: 1.0 };
+    let held = |game: &Game, e: Entity, part: u8| game.0.world().resource::<Studio>().stage.holds((e.to_bits(), part));
+    for i in 0..3 {
+        game.0.world_mut().spawn((Transform::from_xyz(0.0, 0.0, 25.0 + i as f32), hum("flare")));
+    }
+    game.hear(3);
+    // One falls at the player's feet: it is that one they hear.
+    let here = game.0.world_mut().spawn((Transform::from_xyz(1.0, 0.0, 0.0), hum("flare"))).id();
+    game.hear(3);
+    assert!(held(&game, here, part::HUM));
+    assert_eq!(game.0.world().resource::<Studio>().stage.count("flare"), 3);
+
+    // Six fires on the ground, then a car beside them catches fire, and one far away that nobody hears.
+    for i in 0..6 {
+        game.0.world_mut().spawn((Body { at: Vec3::new(-10.0, 0.0, i as f32), ..default() }, hum("fire")));
+    }
+    game.hear(3);
+    let burning = [8.0, 150.0].map(|z| game.car("mote_hatch", Vec3::Z * z));
+    for car in burning {
+        game.0.world_mut().get_mut::<Vehicle>(car).unwrap().on_fire = true;
+    }
+    game.hear(3);
+    assert!(held(&game, burning[0], part::FIRE) && !held(&game, burning[1], part::FIRE));
+    assert_eq!(game.0.world().resource::<Studio>().stage.count("fire"), 6);
+}
+
+#[test]
+fn a_part_of_something_hums_where_it_is_in_the_world() {
+    let mut game = Game::new();
+    game.player();
+    let whole = game.0.world_mut().spawn(Transform::from_xyz(0.0, 0.0, 500.0)).id();
+    let hum = Hum { sound: "tram", volume: 1.0, pitch: 1.0 };
+    let world = GlobalTransform::from_xyz(0.0, 2.0, 500.0);
+    let cabin = game.0.world_mut().spawn((Transform::from_xyz(0.0, 2.0, 0.0), world, hum, ChildOf(whole))).id();
+    assert!(!game.hear(3).contains("tram"));
+    game.0.world_mut().entity_mut(cabin).insert(GlobalTransform::from_xyz(0.0, 2.0, 20.0));
+    assert!(game.hear(3).contains("tram"));
+}
+
+/// Measured and written past the test's own capture, so that it stands in the log of the farm. The bounds are wide: other tests run
+/// at the same time.
+#[test]
+fn what_making_and_humming_cost() {
+    use std::{io::Write, time::Instant};
+    let mut rows: Vec<(f32, usize, &str)> = vec![];
+    for s in table::SOUNDS {
+        let Takes::Made(make) = s.takes else { continue };
+        let start = Instant::now();
+        let clip = Clip::new(make(), 1, synth::RATE);
+        rows.push((start.elapsed().as_secs_f32() * 1e3, clip.samples.len() * 2, s.name));
+    }
+    let place = |name| rows.iter().position(|r| r.2 == name).unwrap();
+    let new = rows[place("silenced")..=place("frogs")].iter().map(|r| r.0).sum::<f32>();
+    let (all, bytes) = rows.iter().fold((0.0, 0), |sum, r| (sum.0 + r.0, sum.1 + r.1));
+    rows.sort_by(|a, b| b.0.total_cmp(&a.0));
+
+    let frame = |hums: usize| {
+        let mut game = Game::new();
+        game.player();
+        for i in 0..hums {
+            let sound = ["fire", "flare", "frogs", "rotor"][i % 4];
+            game.0.world_mut().spawn((Transform::from_xyz(0.0, 0.0, 3.0 + i as f32 * 0.3), Hum { sound, volume: 1.0, pitch: 1.0 }));
+        }
+        game.hear(20);
+        let start = Instant::now();
+        (0..300).for_each(|_| game.0.update());
+        start.elapsed().as_secs_f32() * 1e6 / 300.0
+    };
+    let (none, many) = (frame(0), frame(60));
+    let _ = writeln!(
+        std::io::stderr(),
+        "[sound] {} made sounds: {all:.0} ms on one thread, {new:.0} ms of it the new ones, {} kB, slowest {:?}; a frame {none:.1} us, with 60 hums {many:.1} us",
+        rows.len(),
+        bytes / 1000,
+        &rows[..4]
+    );
+    assert!(bytes < 20_000_000 && all < 5_000.0 && many - none < 1_000.0, "{all} ms, {bytes} bytes, {none} to {many} us");
+}
+
+#[test]
+fn a_meal_is_heard_at_the_next_table_only() {
+    let mut game = Game::new();
+    game.player();
+    let eat = |game: &mut Game, z: f32, act: Act| {
+        let guest = game.person(Vec3::Z * z);
+        game.0.world_mut().entity_mut(guest).insert((act, Pastime::Meal { table: true }));
+    };
+    eat(&mut game, 30.0, Act::Sit);
+    eat(&mut game, 2.0, Act::Move);
+    assert!(!game.hear(5).contains("meal"));
+    for z in [2.0, 3.0, 4.0] {
+        eat(&mut game, z, Act::Sit);
+    }
+    assert!(game.hear(5).contains("meal"));
+    assert_eq!(game.0.world().resource::<Studio>().stage.count("meal"), 2);
+}

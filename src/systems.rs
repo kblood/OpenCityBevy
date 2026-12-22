@@ -37,11 +37,12 @@ impl Plugin for SystemsPlugin {
             oc_combat::plugin::CombatPlugin,
             oc_economy::plugin::EconomyPlugin { saves: self.saves.clone() },
             oc_missions::plugin::MissionsPlugin,
-            (oc_hideouts::plugin::HideoutsPlugin, oc_army::plugin::ArmyPlugin),
+            (oc_hideouts::plugin::HideoutsPlugin, oc_army::plugin::ArmyPlugin, oc_transit::plugin::TransitPlugin),
             oc_rescue::plugin::RescuePlugin,
             oc_camera::plugin::CameraPlugin,
             oc_encounters::plugin::EncountersPlugin,
             oc_animals::plugin::AnimalsPlugin,
+            oc_finds::plugin::FindsPlugin,
             oc_wardrobe::plugin::WardrobePlugin,
             oc_water::plugin::WaterPlugin { assets: self.assets.clone() },
             oc_wilds::plugin::WildsPlugin,
@@ -52,5 +53,9 @@ impl Plugin for SystemsPlugin {
             JoinPlugin { saves: self.saves.clone().unwrap_or_else(Store::usual) },
         ));
         add!((oc_birds::plugin::BirdsPlugin,));
+        add!(oc_bodywork::plugin::BodyworkPlugin);
+        add!(oc_workshop::plugin::WorkshopPlugin);
+        add!(oc_leisure::plugin::LeisurePlugin);
+        add!(oc_citylife::plugin::CitylifePlugin);
     }
 }

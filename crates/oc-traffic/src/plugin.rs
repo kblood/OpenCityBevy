@@ -436,6 +436,8 @@ fn think(
         let to_player = player.map_or(f32::MAX, |p| p.distance(body.at));
         let speed = flat(body.velocity).dot(ahead(body.yaw));
         let seated = a.driver.is_some_and(|d| people.get(d).is_ok_and(|p| p.3));
+        // Stunned at the wheel: neither drives nor gets out until that is over.
+        let limp = seated && a.driver.is_some_and(|d| people.get(d).is_ok_and(|p| p.1.is_some_and(|act| *act == Act::Limp)));
         let mut blinker = 0;
         let mut controls = crate::pilot::Controls { handbrake: true, ..Default::default() };
 
@@ -462,7 +464,9 @@ fn think(
                     leave = a.alone > ALONE && vehicle.seats[0].is_none();
                 }
                 blinker = street.car(id).map_or(0, |c| c.blinker);
-                if let Some((fright, since)) = a.fright {
+                if limp {
+                    street.halt(id, 0.5);
+                } else if let Some((fright, since)) = a.fright {
                     match fright {
                         Fright::HandsUp => {
                             let long = if to_player > 9.0 { 10.0 } else { HANDS_UP };
@@ -533,7 +537,7 @@ fn think(
                     out.release.write(Release { entity: a.car, to: TRAFFIC });
                 }
                 a.robbed = 0.0;
-                if rest.step(dt, body.velocity.length()) {
+                if !limp && rest.step(dt, body.velocity.length()) {
                     let after = after_crash(dice.unit(), a.hit.0, a.hit.1);
                     a.hit = (0.0, false);
                     if a.wear.wreck() || vehicle.shape < 0.25 || vehicle.on_fire || !seated || after == AfterCrash::RunAway {
@@ -615,7 +619,9 @@ fn think(
                 };
                 let m = &MODELS[a.model];
                 let pose = Pose { at, forward, speed, half_length: m.half.1, wheelbase: m.wheelbase };
-                controls = pilot.step(&street.graph, pose, dt, &free);
+                if !limp {
+                    controls = pilot.step(&street.graph, pose, dt, &free);
+                }
                 if !seated || vehicle.on_fire || pilot.time > 30.0 {
                     leave = true;
                 } else if speed > 0.5
@@ -1059,6 +1065,45 @@ mod tests {
             top = top.max(speed(&app));
         }
         assert!(top > 2.0, "{top}");
+    }
+
+    #[test]
+    fn a_stunned_driver_stops_and_drives_on_when_it_wears_off() {
+        for shot in [false, true] {
+            let mut app = game();
+            run(&mut app, 8.0);
+            let fast = |c: &(Entity, Body, Motion, Vehicle)| c.1.velocity.length() > 5.0;
+            let far = |c: &(Entity, Body, Motion, Vehicle)| flat(c.1.at).distance(Vec2::splat(30.0));
+            let near = ours(&mut app).into_iter().filter(fast).min_by(|a, b| far(a).total_cmp(&far(b))).expect("one that drives");
+            let (car, driver) = (near.0, near.3.seats[0].expect("somebody at the wheel"));
+            *app.world_mut().get_mut::<Act>(driver).unwrap() = Act::Limp;
+            if shot {
+                // Heard at the window: others would raise their hands, flee or leave the car.
+                app.world_mut().write_message(Alarm { at: near.1.at, kind: AlarmKind::Gunshot, by: None, reach: 9.0 });
+            }
+            run(&mut app, 6.0);
+            let speed = |app: &App| app.world().get::<Body>(car).unwrap().velocity.length();
+            assert!(speed(&app) < 0.3, "{shot}: {}", speed(&app));
+            let auto = app
+                .world()
+                .resource::<Traffic>()
+                .autos
+                .iter()
+                .find(|a| a.car == car)
+                .map(|a| (a.driver, matches!(a.state, State::Lane(_))));
+            assert_eq!(auto, Some((Some(driver), true)), "{shot}: stays in the seat and the lane");
+            assert_eq!(app.world().get::<Act>(driver), Some(&Act::Limp));
+            if shot {
+                continue;
+            }
+            *app.world_mut().get_mut::<Act>(driver).unwrap() = Act::Sit;
+            let mut top = 0.0f32;
+            for _ in 0..40 {
+                run(&mut app, 0.5);
+                top = top.max(speed(&app));
+            }
+            assert!(top > 2.0, "{top}");
+        }
     }
 
     #[test]

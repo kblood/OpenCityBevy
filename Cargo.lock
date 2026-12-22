@@ -3418,6 +3418,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-bodywork"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-contract",
+ "serde_json",
+]
+
+[[package]]
 name = "oc-camera"
 version = "0.1.0"
 dependencies = [
@@ -3446,6 +3456,17 @@ dependencies = [
  "glam",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "oc-citylife"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-citylife",
+ "oc-contract",
 ]
 
 [[package]]
@@ -3509,6 +3530,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-finds"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "oc-finds",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "oc-hideouts"
 version = "0.1.0"
 dependencies = [
@@ -3542,6 +3576,19 @@ dependencies = [
  "oc-economy",
  "oc-hideouts",
  "oc-sky",
+ "serde_json",
+]
+
+[[package]]
+name = "oc-leisure"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "oc-leisure",
+ "serde",
  "serde_json",
 ]
 
@@ -3641,6 +3688,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-transit"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "oc-transit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "oc-vehicles"
 version = "0.1.0"
 dependencies = [
@@ -3689,6 +3749,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-workshop"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "oc-workshop",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "offset-allocator"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3729,17 +3802,21 @@ dependencies = [
  "oc-animals",
  "oc-army",
  "oc-birds",
+ "oc-bodywork",
  "oc-camera",
  "oc-chat",
  "oc-city",
+ "oc-citylife",
  "oc-combat",
  "oc-contract",
  "oc-economy",
  "oc-encounters",
  "oc-figures",
+ "oc-finds",
  "oc-hideouts",
  "oc-hud",
  "oc-interiors",
+ "oc-leisure",
  "oc-missions",
  "oc-people",
  "oc-police",
@@ -3748,10 +3825,12 @@ dependencies = [
  "oc-sound",
  "oc-tally",
  "oc-traffic",
+ "oc-transit",
  "oc-vehicles",
  "oc-wardrobe",
  "oc-water",
  "oc-wilds",
+ "oc-workshop",
  "png",
  "serde",
  "serde_json",

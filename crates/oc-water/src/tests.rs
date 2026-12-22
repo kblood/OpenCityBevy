@@ -1,4 +1,5 @@
 use crate::{
+    beasts::{Beast, HOLE, Kind as Animal},
     berths::*,
     boat::{self, *},
     deep::{self, *},
@@ -701,6 +702,71 @@ fn fish_flee_from_a_diver_and_come_back() {
     assert!(shoal.fright < 0.01 && shoal.at.distance(home) < 7.0, "{shoal:?}");
 }
 
+/// Seconds until it bites a diver whose chest is at `at(t)`, if it does within `most`, and how angry it was a second before that.
+fn bitten(kind: Animal, rate: f32, most: f32, at: impl Fn(f32) -> Vec3) -> Option<(f32, f32)> {
+    let mut b = Beast::new(kind);
+    let mut anger = std::collections::VecDeque::new();
+    for i in 0..(most * rate) as u32 {
+        let (t, dt) = (i as f32 / rate, 1.0 / rate);
+        assert!(b.wakes(at(t)));
+        if b.step(dt, Some(at(t))) {
+            assert!(!b.step(dt, Some(at(t))) && b.anger == 0.0, "one bite is enough");
+            return Some((t, anger[0]));
+        }
+        anger.push_back(b.anger);
+        if anger.len() > rate as usize {
+            anger.pop_front();
+        }
+        assert!(b.at.is_finite() && b.way.is_normalized());
+    }
+    None
+}
+
+#[test]
+fn the_moray_warns_and_bites_only_who_stays_by_its_hole() {
+    let inside = |x: f32, y: f32, z: f32| WRECKS[0].place(Vec3::new(x, y, z));
+    let near = inside(HOLE.x + 0.3, 1.4, HOLE.z + 1.4);
+    let times = [20.0, 60.0, 144.0].map(|rate| bitten(Animal::Moray, rate, 5.0, |_| near).expect("bitten"));
+    for (t, warned) in times {
+        assert!((1.3..2.4).contains(&t) && warned > 0.1 && (t - times[1].0).abs() < 0.15, "{times:?}");
+    }
+    // Past it and on, the hand on the strongbox, and on the other side of the ship's wall.
+    let past = |t: f32| inside(HOLE.x + 0.8, 1.4, HOLE.z + 0.4 + 1.3 * t);
+    assert_eq!(bitten(Animal::Moray, 60.0, 6.0, past), None);
+    let taking = FINDS[10].at() + (inside(0.9, 0.0, -2.8) - inside(1.1, 0.0, -3.7)) + Vec3::Y;
+    assert!(Dive::default().near(taking - Vec3::Y * 1.2, 0) == Some(10));
+    assert_eq!(bitten(Animal::Moray, 60.0, 30.0, |_| taking), None);
+    assert_eq!(bitten(Animal::Moray, 60.0, 30.0, |_| inside(-3.2, 0.9, HOLE.z + 0.3)), None);
+}
+
+#[test]
+fn the_shark_is_slower_than_a_diver_and_does_not_come_to_the_bed() {
+    let still = Vec3::new(HOLLOW.x + 17.0, SEA - 9.0, HOLLOW.y);
+    let (t, warned) = bitten(Animal::Shark, 30.0, 90.0, |_| still).expect("whoever waits long enough");
+    assert!(t > 12.0 && warned > 1.0, "{t} {warned}");
+    // They swim off once it comes nearer; the slowest a rested diver swims.
+    let away = |t0: f32| move |t: f32| still + Vec3::X * 1.3 * (t - t0).max(0.0);
+    assert_eq!(bitten(Animal::Shark, 30.0, 40.0, away(t - 5.0)), None);
+    let bed = Vec3::new(still.x, bottom(flat(still)) + 1.2, still.z);
+    assert_eq!(bitten(Animal::Shark, 30.0, 150.0, |_| bed), None);
+}
+
+#[test]
+fn the_last_air_is_felt_with_and_without_a_tank() {
+    for (air, seconds) in [(1.0, 32.0), (TANK_AIR, 128.0)] {
+        let left = |s: f32| Swimmer { breath: s / seconds, air, ..Default::default() }.want();
+        assert!(left(seconds) == 0.0 && left(12.0) == 0.0 && (0.4..0.6).contains(&left(5.5)) && left(0.0) == 1.0, "{air}");
+    }
+    // Darker, but one still sees.
+    let look = |want: f32| {
+        let mut rows = Shine::default().rows;
+        Murk { deep: Some(4.0), lamp: None, want }.dim(&mut rows);
+        (rows[2].y, rows[4].w)
+    };
+    let (calm, last) = (look(0.0), look(1.0));
+    assert!((0.4..0.7).contains(&(last.0 / calm.0)) && (0.5..0.8).contains(&(last.1 / calm.1)), "{calm:?} {last:?}");
+}
+
 #[test]
 fn the_sea_floor_is_drawn() {
     let mut all: Vec<(String, mesh::Shape)> = WRECKS.iter().map(|w| (format!("{:?}", w.what), seabed::wreck(w))).collect();
@@ -722,6 +788,14 @@ fn the_sea_floor_is_drawn() {
     }
     seabed::shafts(&mut moving, eye, Vec3::new(0.4, 0.8, 0.3));
     (0..60).filter_map(|i| Shoal::of(IVec2::new(33 + i, 5))).for_each(|s| seabed::shoal(&mut moving, &s, 12.0));
+    for kind in [Animal::Moray, Animal::Shark] {
+        let mut s = mesh::Shape::default();
+        let b = Beast::new(kind);
+        seabed::beast(&mut s, &b, 12.0);
+        let (low, high) = s.bounds();
+        assert!(b.at.cmpge(low - 0.1).all() && b.at.cmple(high + 0.1).all() && low.distance(high) < 4.5, "{kind:?}: {low} {high}");
+        all.push((format!("{kind:?}"), s));
+    }
     all.extend([("strewn".into(), strewn), ("moving".into(), moving), ("tank".into(), seabed::tank())]);
     for (name, s) in &all {
         let n = s.at.len();

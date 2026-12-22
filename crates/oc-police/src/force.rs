@@ -98,6 +98,11 @@ pub fn in_picture(eye: Vec3, forward: Vec3, p: Vec2, reach: f32) -> bool {
     far < 12.0 || (far < reach && to.dot(flat(forward).normalize_or_zero()) > far * 0.55)
 }
 
+/// Whether `at` is in the army's fight or too near to it. Officers leave there or stay out by themselves, and nobody leads them back.
+pub fn embattled(fronts: &[(Vec2, f32)], at: Vec2) -> bool {
+    fronts.iter().any(|(c, r)| c.distance(at) < r + CORDON * 0.5)
+}
+
 /// A place on a lane for a new car: out of the picture and free, at a good distance from `goal`. Returns the point and heading.
 pub fn entry(roads: &Roads, goal: Vec2, usable: impl Fn(Vec2, f32) -> bool, mut chance: impl FnMut() -> f32) -> Option<(Vec2, f32)> {
     let mut best: Option<(f32, Vec2, f32)> = None;

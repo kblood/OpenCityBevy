@@ -3,7 +3,7 @@
 
 use super::Cloud;
 use crate::{
-    ahead, deals, flat, nav, officer,
+    ahead, deals, flat, force, nav, officer,
     plugin::{Cop, Duty, Out, Police, Unit, boats::Aboard},
     squad::{self, Drill, File},
     wants::{GasOut, Kneels, PlainClothes, Tactical},
@@ -135,9 +135,11 @@ pub fn aid(
     let p = &mut *police;
     let now = clock.seconds;
     let busy = p.arrest.map(|a| a.by);
+    // Where soldiers fight nobody kneels down, and the police go away.
+    let calm = |at: Vec3| !force::embattled(&p.fronts, flat(at));
     if let Some(mut aid) = p.tactics.crews.aid {
-        let able = cops.get(aid.helper).is_ok_and(|c| !c.6 && !c.7 && now >= c.2.down_until) && busy != Some(aid.helper);
-        let patient = cops.get(aid.wounded).ok().filter(|c| !c.7).map(|c| (c.1.at, c.6));
+        let able = cops.get(aid.helper).is_ok_and(|c| !c.6 && !c.7 && now >= c.2.down_until && calm(c.1.at)) && busy != Some(aid.helper);
+        let patient = cops.get(aid.wounded).ok().filter(|c| !c.7 && calm(c.1.at)).map(|c| (c.1.at, c.6));
         let done = aid.kneels.is_some_and(|t| now - t > deals::CARE);
         let Some((there, dead)) = patient.filter(|_| able && !done && now - aid.began < TRIES) else {
             if done && let Ok((.., Some(mut health), false, _)) = cops.get_mut(aid.wounded) {
@@ -179,7 +181,7 @@ pub fn aid(
     helped.retain(|h| cops.contains(*h));
     let hurt = cops.iter().find(|c| {
         let weak = c.5.is_some_and(|h| h.now < h.full * deals::HURT);
-        !c.7 && (c.6 || weak) && !helped.contains(&c.0)
+        !c.7 && (c.6 || weak) && calm(c.1.at) && !helped.contains(&c.0)
     });
     let Some((wounded, there, dead)) = hurt.map(|c| (c.0, flat(c.1.at), c.6)) else { return };
     if dead {
@@ -190,7 +192,7 @@ pub fn aid(
     let threat = p.mark.as_ref().is_some_and(|m| m.armed && !m.gave_up && !m.dead);
     let free = cops.iter().filter(|c| {
         let faces = threat && c.2.eye.sees && p.level.stars() > 0;
-        c.0 != wounded && !c.6 && !c.7 && !faces && Some(c.0) != busy && now >= c.2.down_until
+        c.0 != wounded && !c.6 && !c.7 && !faces && calm(c.1.at) && Some(c.0) != busy && now >= c.2.down_until
     });
     let free: Vec<(Entity, Vec2)> = free.map(|c| (c.0, flat(c.1.at))).collect();
     let places: Vec<Vec2> = free.iter().map(|f| f.1).collect();
@@ -234,7 +236,9 @@ pub fn team(
         p.tactics.crews.drill = Drill::Line;
         return;
     }
+    let fronts = &p.fronts;
     let mine = cops.iter().filter(|c| c.2.unit == car && now >= c.2.down_until && p.arrest.is_none_or(|a| a.by != c.0));
+    let mine = mine.filter(|c| !force::embattled(fronts, flat(c.1.at)));
     let mut team: Vec<(u32, Entity, Vec3, bool)> = mine.map(|c| (c.2.number, c.0, c.1.at, c.2.eye.sees)).collect();
     team.sort_by_key(|c| c.0);
     team.truncate(4);
@@ -259,6 +263,7 @@ pub fn team(
         out.shout("Smoke! Move up!");
     }
     let room = last.and_then(|l| rooms.iter().find(|r| flat(r.at).distance(flat(l)) < r.radius && !r.doors.is_empty()));
+    let room = room.filter(|r| !force::embattled(fronts, flat(r.at)));
     if sees {
         // From here on each does what every officer does.
         crews.drill = if room.is_some() { Drill::Inside } else { Drill::Line };
@@ -283,7 +288,9 @@ pub fn team(
     let through = (from - flat(door)).dot(inward) > 1.5;
     let next = crews.drill.step(nearest, there, through, now);
     match (crews.drill, next) {
-        (Drill::Stack { .. }, Drill::Ready { .. }) if from.distance(flat(door)) < 12.0 && !gas.0 => {
+        // Without any smoke left they go in all the same, and also when there is gas.
+        (Drill::Stack { .. }, Drill::Ready { .. }) if from.distance(flat(door)) < 12.0 && !gas.0 && crews.smokes < squad::SMOKES => {
+            crews.smokes += 1;
             let at = flat(door) + inward * 4.0;
             throw(Vec3::new(at.x, door.y, at.y), &mut out);
             out.shout("Smoke in!");

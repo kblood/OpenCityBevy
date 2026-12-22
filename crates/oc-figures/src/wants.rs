@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 
 pub use crate::{
-    figure::{Carries, Perch},
+    figure::{Carries, Holds, Perch},
     looks::{FieldDress, Looks},
     swim::{Afloat, Way},
 };
@@ -69,6 +69,21 @@ pub struct Rides {
     pub torso_lean: f32,
 }
 
+/// How somebody on foot holds themselves who does something of their own: they lie on a towel, dance, sweep, stand on a board. All in
+/// their own frame: from the point between their feet, x to their left, y up, z ahead. **Anyone** writes it, as often as it moves, and
+/// takes it away again. It counts only while nothing more urgent goes on: while `Act` is `Move`, `Sit` or `Talk`.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct Posed {
+    /// `Stand` puts the hips over the feet; for the others they are at `hips`.
+    pub perch: Perch,
+    pub hips: Vec3,
+    pub turn: Quat,
+    /// Left, right. `None`: on the thighs.
+    pub hands: Option<[Vec3; 2]>,
+    pub feet: [Vec3; 2],
+    pub lean: f32,
+}
+
 /// Where a limp body really lies, as it falls and slides away from its `Body`. **Written here** while `Act::Limp` lasts. Core
 /// lets the person get up there, medics and the police walk there, combat puts what the dead leave there.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
@@ -109,3 +124,8 @@ pub struct CarAim {
 pub struct Dragged {
     pub by: Entity,
 }
+
+/// On whoever wears a diving tank and a mask: over any clothes, on land and in boats as well, but not in cars. The mask is on the
+/// face under water and on the forehead otherwise. **Core** writes it for the player from the water crate's `Dive`.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Diver;

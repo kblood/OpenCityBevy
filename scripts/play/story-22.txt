@@ -12,9 +12,7 @@ shot run
 onto 90 anything with wheels
 place 145 72 90
 board basalt_roadster 20
-# She drives slowly, and first out of the bay in front of us.
-wait 3
-drive 160 95 8 through
+wait 1
 shot after-her
 tail 16 run after tess
 shot quay
