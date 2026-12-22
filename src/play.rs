@@ -8,7 +8,7 @@
 //! - `fight role n seconds`, `fire seconds [left|right|ahead]`
 //! - `near model metres [parked]`: sets the player down with a look at the nearest of these vehicles (`army_heli`, `roadblock` and `soldier` too), `gaze model
 //!   seconds`: keeps looking at it, `flee metres`: sets the player down that far off or further, under a roof
-//! - `roam seconds`: runs to and fro about the place, as somebody does who is hunted; with `guard` handcuffs are always shaken off
+//! - `roam seconds [model]`: runs to and fro about the place, until the model is near, as somebody does who is hunted; with `guard` handcuffs are always shaken off
 //! - `frames seconds name`: lets the frames run free and measures them
 //! - `choose text`: moves to that row of the open menu and takes it
 //! - `follow seconds [skip]`: does what the map asks until the mission or the job is over; with `skip` the car is set down
@@ -1018,10 +1018,10 @@ fn act(
             let men = look.soldiers.iter().copied().filter(|b| word(1) == "soldier" && watch::in_depot(b.at) == parked);
             let all = all.chain(block).chain(men);
             match all.min_by(|a, b| far(a).total_cmp(&far(b))) {
-                None => done = Some(false),
+                None => done = (t > 3.0).then_some(false),
                 Some(b) if word(0) == "near" => {
                     place = watch::place_near(&w.game.solids, &b, number(2, 15.0));
-                    done = Some(place.is_some());
+                    done = if place.is_some() { Some(true) } else { (t > 3.0).then_some(false) };
                 }
                 Some(b) => {
                     play.look(&w, &mut hands, b.at + Vec3::Y * b.half.y);
@@ -1032,14 +1032,15 @@ fn act(
         "flee" => {
             let old = Body { at: w.me.at, half: Vec3::splat(0.9), ..default() };
             let ways = (0..1200).map(|i| (i as f32 * 0.7, number(1, 150.0) + (i / 9) as f32 * 1.5));
-            let mut spots = ways.map(|(yaw, far)| (w.at() + Vec2::new(yaw.sin(), yaw.cos()) * far, yaw));
-            place = spots.find(|(at, yaw)| {
+            let spots = ways.map(|(yaw, far)| (w.at() + Vec2::new(yaw.sin(), yaw.cos()) * far, yaw));
+            let good = |(at, yaw): &(Vec2, f32), walls: usize| {
                 let view = View { eye: Vec3::new(at.x, 2.0, at.y), forward: -Vec3::new(yaw.sin(), 0.0, yaw.cos()) };
                 !watch::in_depot(Vec3::new(at.x, 0.0, at.y))
                     && w.game.solids.slide(*at, 0.4, 0.4, 1.9).0.distance(*at) < 0.05
                     && !watch::sees(&w.game.solids, &view, &old)
-                    && watch::hidden(&w.game.solids, *at)
-            });
+                    && watch::hidden(&w.game.solids, *at, walls)
+            };
+            place = [8, 7, 6, 5].into_iter().find_map(|walls| spots.clone().find(|s| good(s, walls)));
             if let Some((at, _)) = place {
                 play.say(w.clock.seconds, format!("hides at {at:.0}"));
             }
@@ -1052,7 +1053,18 @@ fn act(
             let turn = (t / 5.0).floor() * 2.4;
             let goal = play.home + Vec2::new(turn.sin(), turn.cos()) * 16.0;
             play.walk(&w, &mut hands, goal, true, 1.0);
-            done = (t > number(1, 10.0)).then_some(true);
+            // Until what the script waits for is there.
+            let near = |b: &Body| b.at.distance(w.me.at) < 48.0;
+            let there = match word(2) {
+                "" => false,
+                "soldier" => look.soldiers.iter().any(near),
+                "roadblock" => look.army.0.iter().any(|f| f.1 == oc_army::ROADBLOCK),
+                "army_heli" => ships.iter().any(near),
+                model => w.cars.iter().any(|c| c.vehicle.model == model && c.at.distance(w.me.at) < 48.0),
+            };
+            if there || t > number(1, 10.0) {
+                done = Some(there || word(2).is_empty());
+            }
         }
         "frames" => {
             if first {

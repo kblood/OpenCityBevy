@@ -16,6 +16,8 @@ pub struct SetStars {
 /// The army sees the player here. **The police answer**, if they like: they then know it too. Sent about once a second.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Spotted {
+    /// Who saw it stands or flies there.
+    pub from: Vec3,
     pub at: Vec3,
 }
 

@@ -45,12 +45,13 @@ pub fn look(
     mut spotted: MessageWriter<Spotted>,
     mut troops: Query<(Entity, &Body, &mut Trooper, Has<Dead>, Option<&Seated>)>,
     mut rides: Query<(&Body, &mut Ride)>,
+    ships: Query<&Body, With<super::extras::Ship>>,
 ) {
     let p = &mut *army;
     let now = clock.seconds;
     let Some(mark) = p.mark.filter(|m| !m.dead) else { return };
     let far = SIGHT * (1.0 - 0.45 * dark(&clock));
-    let mut any = now - p.ship_saw < 0.5;
+    let mut any = (now - p.ship_saw < 0.5).then(|| ships.iter().next().map_or(Vec3::ZERO, |b| b.at));
     for (me, body, mut t, dead, seated) in &mut troops {
         if dead || seated.is_some() {
             t.sees = false;
@@ -67,7 +68,7 @@ pub fn look(
                     && to.dot(ahead(body.yaw)) > d * wide
                     && p.sight(&town.solids, body.at + Vec3::Y * 1.6, mark.at + Vec3::Y * if mark.car.is_some() { 1.0 } else { 1.3 });
         }
-        any |= t.sees;
+        any = any.or(t.sees.then_some(body.at));
     }
     for (body, mut ride) in &mut rides {
         let manned = ride.crew.iter().any(|c| p.person(*c).is_some_and(|f| !f.dead && f.car.is_some()));
@@ -76,13 +77,13 @@ pub fn look(
             let top = body.at + Vec3::Y * (ride.kind.facts().size.y - 0.3);
             ride.sees = manned && top.distance(mark.at) < far * 1.1 && p.sight(&town.solids, top, mark.chest());
         }
-        any |= ride.sees;
+        any = any.or(ride.sees.then_some(body.at));
     }
-    if any {
+    if let Some(from) = any {
         p.sighted(&mark, now);
         if now >= p.next_spotted {
             p.next_spotted = now + 1.0;
-            spotted.write(Spotted { at: mark.at });
+            spotted.write(Spotted { from, at: mark.at });
         }
     }
 }

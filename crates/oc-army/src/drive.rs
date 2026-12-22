@@ -49,6 +49,9 @@ pub struct Follower {
     passes: u32,
     /// Metres driven since it went round something.
     driven: f32,
+    /// Where it last got on, and for how long it has not since.
+    rest: Vec2,
+    pub jammed: f32,
 }
 
 /// The speed from which a car still stops within `room`.
@@ -83,6 +86,7 @@ impl Follower {
         (self.s, _) = self.path.project(at, self.s - 4.0, self.s + 14.0);
         if self.backing > 0.0 {
             self.backing -= dt;
+            self.jammed += dt;
             // Straight back along the path: turning on the way back would swing the tail to the wrong side.
             // Backwards with the wheel to the left turns the nose to the right.
             let askew = wrap(yaw - self.path.sample(self.s).1);
@@ -108,6 +112,11 @@ impl Follower {
             d += 5.0;
         }
         let open = want;
+        if at.distance(self.rest) > 10.0 || open <= 1.0 {
+            (self.rest, self.jammed) = (at, 0.0);
+        } else {
+            self.jammed += dt;
+        }
         want = want.min(stopping(room - GAP));
         if open > 1.0 && want < 0.6 && speed.abs() < 0.6 {
             self.waiting += dt;
@@ -140,7 +149,11 @@ impl Follower {
         self.passes += 1;
     }
     pub fn fresh(&mut self) {
-        (self.passes, self.waiting, self.side) = (0, 0.0, 0.0);
+        (self.passes, self.waiting, self.side, self.jammed) = (0, 0.0, 0.0, 0.0);
+    }
+    /// Stays beside the path a while longer: what it goes round is not over yet.
+    pub fn stay_out(&mut self) {
+        self.beside = self.beside.max(6.0);
     }
 }
 
@@ -193,5 +206,10 @@ mod tests {
         }
         assert!(nearest > 0.5, "touched it: {nearest}");
         assert!(past, "still at {at}");
+        // In a jam it knows after a while that it does not get on.
+        let mut car = Follower::default();
+        car.set(Path::new([Vec2::ZERO, Vec2::new(0.0, 200.0)]));
+        (0..60 * 12).for_each(|_| _ = car.steer(Vec2::new(0.0, 50.0), 0.0, 0.0, 18.0, 5.0, 1.0, 1.0 / 60.0));
+        assert!((11.0..12.1).contains(&car.jammed), "{}", car.jammed);
     }
 }
