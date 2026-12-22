@@ -326,6 +326,10 @@ mod game {
         }
     }
 
+    /// The player has learnt to hold their breath for twice as long. **Core** copies it from whoever teaches it.
+    #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Lungs(pub bool);
+
     /// The camera is under water. **Written here** just before `Phase::Show`, also in a pause; **core** calls [`Murk::dim`] on its
     /// look before it gives it to its materials, so that quay walls and boats fade in the same green, and lays `sound` over the
     /// sounds if it likes.

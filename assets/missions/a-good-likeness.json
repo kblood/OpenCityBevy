@@ -1,0 +1,61 @@
+{
+  "id": "a-good-likeness",
+  "name": "A Good Likeness",
+  "giver": "Pell Marchetti",
+  "giver_seed": 7312,
+  "about": "Somebody died and nobody rang. All I have is a tram ticket, a hospital slip and a paper flower. I'd like to know who she was.",
+  "asked_by": "pell",
+  "pays": 100,
+  "after": ["deepest-sympathies"],
+  "start": [62.5, 95.0],
+  "people": {
+    "pell": { "name": "Pell", "seed": 7312, "at": [60.0, 95.0], "yaw": 1.5708, "does": "waits" },
+    "bram": { "name": "Bram", "seed": 7426, "at": [45.0, 25.0], "yaw": 0.0, "does": "waits", "from": 2 },
+    "pell_b": { "name": "Pell", "seed": 7312, "at": [96.0, 105.5], "yaw": 0.0, "does": "waits", "from": 5 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["pell"], "text": "Talk to Pell.",
+      "lines": [
+        "Pell: Nella Ferris, eighty-one. One room, one chair. The city buries her at five.",
+        "Pell: The ticket is from the bus stop at Lake Road. The slip is from the hospital.",
+        "Remy: And the flower?",
+        "Pell: The stage on the plaza. They threw paper ones there when real ones were short.",
+        "Pell: Take pictures. If I can see where somebody stood, I can usually hear them."
+      ] },
+    { "goal": "look", "at": [12.0, 187.4], "height": 1.6, "far": 14.0, "seconds": 3.0,
+      "text": "Photograph the bus stop on the ring road where the ticket is from.",
+      "says": ["Pell: Every day the same stop, for thirty years. That's either work or love."] },
+    { "goal": "talk", "with": ["bram"], "radius": 7.0, "text": "Ask the porter at the hospital.",
+      "says": ["Remy: Somebody scratched \"N.F. was here, late again\" into the pole."],
+      "lines": [
+        "Bram: Nella? She cleaned the wards. Nights. First the floors, and then the voices.",
+        "Remy: The voices?",
+        "Bram: For the ones who couldn't sleep. A duchess, a parrot, a tax inspector. Doors open.",
+        "Bram: I held the bucket for eleven years. I never told her. One doesn't, with a bucket.",
+        "Bram: She used to be on a stage, somewhere. She never said where."
+      ] },
+    { "goal": "look", "at": [88.0, 27.0], "height": 1.0, "far": 24.0, "seconds": 3.0,
+      "text": "Photograph the stage on the plaza, from the front.",
+      "says": ["Remy: I think I know where."] },
+    { "goal": "talk", "with": ["bram"], "radius": 7.0, "text": "Go back to Bram, and show him the paper flower.",
+      "lines": [
+        "Bram: That's one of mine. I made them. I threw it, too. Front row, left. I was nineteen.",
+        "Remy: Then you knew her before the hospital.",
+        "Bram: Forty years before. She didn't recognise me. I thought: say it tomorrow.",
+        "Bram: Take me to the one who writes it down, would you? Before I think: tomorrow."
+      ] },
+    { "goal": "lead", "who": ["bram"], "to": [93.0, 105.5], "radius": 8.0, "limit": 240.0,
+      "text": "Bring Bram to Pell, near the Wren Corner Market, before the page closes.",
+      "says": ["Bram: I haven't been out of the building in daylight since spring. It's very well lit."] },
+    { "goal": "talk", "with": ["pell_b", "bram"], "radius": 8.0, "text": "Listen.",
+      "lines": [
+        "Pell: What did she sound like, when she did the duchess?",
+        "Bram: Like somebody who has lost a glove and blames you.",
+        "Pell: ... Don't stop. I've got a whole page. I'll throw out the tides.",
+        "Remy: Will anybody come at five?",
+        "Pell: They will now. Bram, can you still make those flowers?"
+      ] }
+  ],
+  "thanks": "$n. Two hundred people, and every one with a paper flower. The parrot got the biggest laugh. At a funeral!",
+  "news": { "quiet-hours": "Nella Ferris, who cleaned the hospital at night and was four other people while she did, was buried today. Goodnight, duchess." }
+}

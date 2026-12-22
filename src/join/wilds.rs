@@ -227,7 +227,12 @@ mod tests {
                 if file.extension().is_some_and(|e| e == "json") {
                     files += 1;
                     let mut found = Vec::new();
-                    places_in(&serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap(), &mut found);
+                    let mission: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+                    // What the people of the city ask for may lead out there; their places are looked at below.
+                    if mission.get("asked_by").is_some() {
+                        continue;
+                    }
+                    places_in(&mission, &mut found);
                     let name = file.file_name().unwrap().to_string_lossy().into_owned();
                     found.into_iter().for_each(|p| look(&name, p, 20.0));
                 }

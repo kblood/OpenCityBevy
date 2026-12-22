@@ -3505,6 +3505,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-errands"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "oc-errands",
+ "serde_json",
+]
+
+[[package]]
 name = "oc-figures"
 version = "0.1.0"
 dependencies = [
@@ -3797,6 +3809,7 @@ dependencies = [
  "oc-contract",
  "oc-economy",
  "oc-encounters",
+ "oc-errands",
  "oc-figures",
  "oc-finds",
  "oc-hideouts",

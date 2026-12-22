@@ -1,0 +1,71 @@
+{
+  "id": "what-the-nephew-owes",
+  "name": "What the Nephew Owes",
+  "giver": "Barnaby Skoll",
+  "giver_seed": 7223,
+  "about": "Seven boats, seven owners, seven bills. The boy borrowed the money to pay them. Now I'd like to meet the people he borrowed it from.",
+  "asked_by": "barnaby",
+  "pays": 150,
+  "after": ["the-bell"],
+  "start": [605.0, 78.0],
+  "people": {
+    "barnaby": { "name": "Barnaby", "seed": 7223, "at": [605.0, 75.0], "yaw": 1.5708, "does": "waits" },
+    "rollo": { "name": "Rollo", "seed": 7239, "at": [585.0, 300.0], "yaw": 1.5708, "does": "waits" },
+    "first": { "name": "the man with the notebook", "seed": 7283, "at": [579.5, 328.5], "yaw": 0.0, "does": "attacks", "weapon": "bat", "from": 2 },
+    "second": { "name": "his brother", "seed": 7298, "at": [605.0, 330.0], "yaw": 3.1416, "does": "attacks", "weapon": "bat", "from": 2 },
+    "barnaby_b": { "name": "Barnaby", "seed": 7223, "at": [605.0, 290.0], "yaw": -1.5708, "does": "waits", "from": 3 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["barnaby"], "text": "Talk to Barnaby.",
+      "lines": [
+        "Barnaby: He paid every one of them for their trouble. Honest, that boy. Stupid, but honest.",
+        "Remy: Whom does he owe?",
+        "Barnaby: Two brothers with a notebook. They add a page every day. He thinks I don't know.",
+        "Barnaby: He's at the south end of the quay. I'll come after you. I'm slow, but I arrive."
+      ] },
+    { "goal": "talk", "with": ["rollo"], "radius": 7.0, "text": "Find Rollo, at the south end of the quay.",
+      "lines": [
+        "Rollo: You shouldn't be here. They come at this time. They're very punctual, for criminals.",
+        "Remy: How much?",
+        "Rollo: Two hundred, in spring. Now it's nine. I don't know what it did all summer.",
+        "Rollo: There they are. Oh, they've brought the sticks. They don't always bring the sticks."
+      ] },
+    { "goal": "protect", "who": "rollo", "seconds": 28.0, "against": ["first", "second"], "gives": [["bat", 1]],
+      "text": "Keep the brothers away from Rollo.",
+      "says": [
+        "Man with the notebook: Page forty! Interest on the interest! Who are you?",
+        "Remy: I only drive."
+      ] },
+    { "goal": "talk", "with": ["barnaby_b", "rollo"], "radius": 9.0, "text": "Barnaby has arrived.",
+      "lines": [
+        "Barnaby: I counted seven boats, boy. Seven splices. I kept the bows.",
+        "Rollo: You knew the whole time?",
+        "Barnaby: The harbour office has a form for people who own up. Two months, up the coast.",
+        "Barnaby: Or he works it off here, in paint and wood, and nobody writes anything down.",
+        "Barnaby: I can't decide it. I'm fond of him. You say."
+      ] },
+    { "goal": "choice", "ask": "What does Rollo owe?", "text": "Decide with Barnaby.",
+      "picks": [
+        { "text": "The truth: he signs the form", "tag": "report", "note": "The harbour office pays you $60 for the report. Rollo goes away.", "pays": 60,
+          "news": { "low-tide": "The harbour office thanks a young man for his honesty, and has locked him out of the harbour." } },
+        { "text": "His hands: he mends the quay", "tag": "work", "note": "New benches. Nobody writes it down.",
+          "news": { "low-tide": "Somebody is painting the benches on the quay. If you're listening: they are lovely. Also still wet." } }
+      ] },
+    { "goal": "talk", "when": "report", "with": ["barnaby_b", "rollo"], "radius": 9.0, "text": "Say goodbye to Rollo.",
+      "lines": [
+        "Rollo: Two months. I'll write. Will you eat something other than eggs?",
+        "Barnaby: I'll eat what the soup lady gives me. Go on. The bus won't wait. Ferries wait.",
+        "Barnaby: ... He never once looked at the bill for the ropes.",
+        "Remy: Shall I drive you home?",
+        "Barnaby: I'll stand here a bit. Somebody has to see whether a boat comes loose."
+      ] },
+    { "goal": "talk", "when": "work", "with": ["barnaby_b", "rollo"], "radius": 9.0, "text": "See how Rollo takes it.",
+      "lines": [
+        "Rollo: Benches? I can do benches! What colour?",
+        "Barnaby: The colour of the ferry. There's a tin in the shed. It has been open since March.",
+        "Rollo: And the brothers?",
+        "Barnaby: I showed them the bell. I told them what a bell weighs. They closed the notebook."
+      ] }
+  ],
+  "thanks": "$n. And the Patience is yours when you need her. Off the north pontoon. Bring her back dry, on the inside."
+}

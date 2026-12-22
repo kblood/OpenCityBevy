@@ -41,6 +41,7 @@ oc-citylife = { path = "crates/oc-citylife", features = ["game"] }
 oc-air = { path = "crates/oc-air", features = ["game"] }
 oc-animals = { path = "crates/oc-animals", features = ["game"] }
 oc-encounters = { path = "crates/oc-encounters", features = ["game"] }
+oc-errands = { path = "crates/oc-errands", features = ["game"] }
 oc-army = { path = "crates/oc-army", features = ["game"] }
 oc-bodywork = { path = "crates/oc-bodywork", features = ["game"] }
 oc-transit = { path = "crates/oc-transit", features = ["game"] }
@@ -101,6 +102,7 @@ oc-citylife.workspace = true
 oc-air.workspace = true
 oc-animals.workspace = true
 oc-encounters.workspace = true
+oc-errands.workspace = true
 oc-army.workspace = true
 oc-bodywork.workspace = true
 oc-transit.workspace = true

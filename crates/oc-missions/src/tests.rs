@@ -495,7 +495,7 @@ fn nobody_must_fight_a_gun_with_bare_hands() {
 #[test]
 fn the_files_say_nothing_unknown_and_all_can_be_reached() {
     let known = "goal text says limit shape needs stars stars_again to radius car who hold seconds from hint at against \
-        with lines far thing hideout ask picks watchers secret when gives level rival height stay guards called_off fire";
+        with lines far thing hideout ask picks watchers secret when gives level rival height stay guards called_off fire unmarked";
     let known: BTreeSet<&str> = known.split(' ').collect();
     for id in missions().keys() {
         let file: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(assets().join(format!("{id}.json"))).unwrap()).unwrap();
@@ -558,7 +558,7 @@ fn boats_have_room_and_a_rival_can_be_beaten() {
             last = spots.last().copied().or(last);
         }
     }
-    assert_eq!(rivals, 1);
+    assert_eq!(rivals, 2);
 }
 
 /// Steered as the plugin does it, a boat with a slow helm reaches one place after the other.
@@ -617,6 +617,13 @@ fn people_find_the_door() {
     assert_eq!(map::way_round(&shops(1.2), from, 0.0, from, 45.0), Some(vec![from]));
 }
 
+/// On the boards, the islands, the road or the track beyond the city, which its export knows nothing of. `src/join/wilds.rs` walks to
+/// these places.
+fn out_there(p: Vec2) -> bool {
+    use oc_city::outland::{ROAD, ROAD_HALF, nearest_on, wet};
+    wet(p) == Some(false) || p.y < -613.0 && nearest_on(&ROAD, p).distance(p) < ROAD_HALF + 2.0
+}
+
 /// Needs the exported city, which is not in the repository: `OC_CITY`, or `assets/imported/city-export`.
 #[test]
 fn every_place_exists_and_can_be_reached() {
@@ -657,6 +664,7 @@ fn every_place_exists_and_can_be_reached() {
             };
             let there = match on {
                 Ground::Foot | Ground::Car | Ground::Air if sea::on_airfield(p) || sea::in_depot(p) => Ok(()),
+                Ground::Foot | Ground::Car if out_there(p) => Ok(()),
                 Ground::Car => map.by_car(&solids, p),
                 Ground::Foot if sea::on_pontoon(p) => Ok(()),
                 Ground::Foot => map.on_foot(&solids, p),
@@ -673,7 +681,7 @@ fn every_place_exists_and_can_be_reached() {
         for (what, a, b) in together(&m) {
             let (Some(a), Some(b)) = (a.at(&map), b.at(&map)) else { continue };
             let off = a.distance(b);
-            let ashore = |p: Vec2| !sea::floats(p) && !sea::on_pontoon(p) && !sea::on_airfield(p) && !sea::in_depot(p);
+            let ashore = |p: Vec2| !sea::floats(p) && !sea::on_pontoon(p) && !sea::on_airfield(p) && !sea::in_depot(p) && !out_there(p);
             if off < 40.0 && ashore(a) && ashore(b) && map::way_round(&solids, a, solids.ground(a, 1.0, 0.0), b, off * 1.3 + 4.0).is_none()
             {
                 check(format!("{id}, {what}, {a} and {b}"), Err("a wall is in between".into()));
@@ -728,4 +736,5 @@ fn every_place_exists_and_can_be_reached() {
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
 
+mod people;
 mod side;

@@ -77,6 +77,16 @@ pub struct StartAt {
     pub tags: Vec<String>,
 }
 
+/// Begins a mission that somebody of the city asks for (`asked_by` in its file), if nothing else is on, nobody is after the player
+/// and it is still to be had. `who` stands there already: they take part in it instead of a second one of them. Their owner sends
+/// `Release` to `"missions"` in the same frame, and gets them back the same way when their part is over. **This crate answers** with
+/// `MissionStarted`, or not at all.
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct Begin {
+    pub id: String,
+    pub who: Option<(Entity, &'static str)>,
+}
+
 /// Which goal of which mission is on, counted from 0. Written by this crate each frame, for play scripts; empty without a mission.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct Step {
