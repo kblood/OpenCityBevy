@@ -97,7 +97,8 @@ fn where_no_road_goes_it_is_set_down_out_of_sight() {
     assert!(game.told("Ivo Dunnet has left your Mote Hatch near you"), "{:?}", game.res::<Log>().told);
     let f = game.res::<Garage>().asked[0];
     assert!(!f.driven && (20.0..70.0).contains(&flat(f.at).distance(Vec2::new(300.0, 300.0))), "{}", f.at);
-    assert_eq!((game.res::<Log>().paid.as_slice(), game.whose(), game.ours()), (&[-VALET_FEE][..], "economy", 0));
+    assert_eq!((game.whose(), game.ours()), ("economy", 0));
+    assert_eq!(game.res::<Log>().paid, [-VALET_FEE]);
 }
 
 #[test]
