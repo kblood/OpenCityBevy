@@ -144,3 +144,14 @@ fn nobody_changes_in_the_hands_of_the_police() {
         assert!(g.res::<Menu>().owner.is_empty(), "{act:?}");
     }
 }
+
+#[test]
+fn of_two_own_cars_the_nearer_boot_counts() {
+    let mut g = Game::new();
+    for (x, z) in [(1.6, 2.7), (0.2, 2.7), (-1.6, 2.7)] {
+        let body = Body { at: Vec3::new(x, 0.0, z), half: Vec3::new(0.7, 0.7, 2.2), ..default() };
+        g.0.world_mut().spawn((body, Vehicle { keeper: Keeper::Player, ..default() }));
+    }
+    (0..6).for_each(|_| g.0.update());
+    assert_eq!(g.res::<Prompt>().text, "E  CHANGE CLOTHES");
+}

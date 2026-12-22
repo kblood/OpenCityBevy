@@ -221,7 +221,8 @@ fn boot(
             .filter(|(b, v)| v.keeper == Keeper::Player && !v.on_fire && b.half.x > 0.6 && (b.at.y - me.y).abs() < 1.5)
             .filter(|(b, _)| b.velocity.length_squared() < 0.25)
             .map(|(b, _)| flat(b.at) - Vec2::new(b.yaw.sin(), b.yaw.cos()) * (b.half.z + 0.5))
-            .find(|p| p.distance(flat(me)) < REACH + 1.0);
+            .filter(|p| p.distance(flat(me)) < REACH + 1.0)
+            .min_by(|a, b| a.distance(flat(me)).total_cmp(&b.distance(flat(me))));
     }
     if !w.boot.is_some_and(|p| p.distance(flat(me)) < REACH) {
         return;
