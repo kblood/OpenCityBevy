@@ -48,7 +48,7 @@ pub struct GatorsPlugin;
 impl Plugin for GatorsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Swell>().init_resource::<InWater>().init_resource::<Gripped>().init_resource::<Season>();
-        app.init_resource::<Backs>().add_message::<Snapped>().add_message::<Quarry>().add_message::<Haul>();
+        app.init_resource::<Backs>().add_message::<Snapped>().add_message::<Quarry>().add_message::<DeadGame>();
         app.init_resource::<Gators>();
         let there = resource_exists::<Town>;
         app.add_systems(Startup, make_mesh);
@@ -364,7 +364,7 @@ fn answer(
 }
 
 /// The hunt says where a dead one is, and when it is gone.
-fn hunted(mut hauls: MessageReader<Haul>, mut quarry: MessageReader<Quarry>, mut gators: ResMut<Gators>) {
+fn hunted(mut hauls: MessageReader<DeadGame>, mut quarry: MessageReader<Quarry>, mut gators: ResMut<Gators>) {
     for h in hauls.read().filter(|h| h.kind == "alligator") {
         gators.pack.haul(h.id, h.at, h.yaw, h.hidden);
     }
