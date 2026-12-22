@@ -50,7 +50,7 @@ roam 40
 near army_heli 40
 gaze army_heli 2
 shot heli
-near army_heli 25
+near army_heli 34
 gaze army_heli 2
 shot heli-2
 place 250 256 0
@@ -77,7 +77,7 @@ near army_tracked 22
 gaze army_tracked 3
 shot tracked-aims
 state
-# Out of everybody's sight until they give up.
+# Under a roof, out of the sight of everybody, until they give up.
 flee 170
 wait 45
 state

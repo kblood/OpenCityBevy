@@ -61,6 +61,17 @@ pub fn place_near(solids: &Solids, body: &Body, far: f32) -> Option<(Vec2, f32)>
     places.find(|(at, way)| free(*at, *way)).map(|(at, way)| (at, (-way.x).atan2(-way.z)))
 }
 
+/// A place to hide: a low roof above, also a bit to each side, and walls on most sides.
+pub fn hidden(solids: &Solids, at: Vec2) -> bool {
+    let eye = Vec3::new(at.x, 1.2, at.y);
+    let round = |i: i32| Vec3::new((i as f32 * 0.785).sin(), 0.0, (i as f32 * 0.785).cos());
+    let roof = |p: Vec3| solids.sweep(p, Vec3::Y, 9.0, 0.02) < 8.9;
+    (solids.ground(at, 1.0, 0.1)).abs() < 0.3
+        && roof(eye)
+        && (0..8).all(|i| roof(eye + round(i) * 1.5))
+        && (0..8).filter(|i| solids.sweep(eye, round(*i), 14.0, 0.02) < 13.9).count() >= 5
+}
+
 /// Set a name and the frames run free while their times are written down under it.
 #[derive(Resource, Default)]
 pub struct Meter {
@@ -132,7 +143,7 @@ fn watch(
     (clock, view, wanted): (Res<Clock>, Res<View>, Res<Wanted>),
     game: Option<Res<crate::game::Game>>,
     player: Query<&Body, With<Player>>,
-    cars: Rolling,
+    (cars, traffic): (Rolling, Query<(Entity, &Body, &Vehicle)>),
     ships: Query<(Entity, &Body, &Gunship)>,
     soldiers: Query<(&Body, Has<Dead>, Has<Seated>), With<Soldier>>,
     (mut hunts, mut depots, mut stars): (MessageReader<HuntEvent>, MessageReader<DepotEvent>, MessageReader<SetStars>),
@@ -188,7 +199,11 @@ fn watch(
             (k.still, k.told) = (now, false);
         } else if now - k.still > 6.0 && !k.told {
             k.told = true;
-            say(format!("{name} STANDS at {:.0}, {far:.0} m off, {crew} aboard", body.at));
+            let near = traffic.iter().filter(|c| c.0 != *e && c.1.at.distance(body.at) < 11.0).map(|(_, b, v)| {
+                let to = Quat::from_rotation_y(-body.yaw) * (b.at - body.at);
+                format!("{} {:.0} m ahead {:.0} m left", v.model, to.z, to.x)
+            });
+            say(format!("{name} STANDS at {:.0}, {far:.0} m off, {crew} aboard; {}", body.at, near.collect::<Vec<_>>().join(", ")));
         }
         (k.last, k.sight) = (body.at, sight);
         if tell {

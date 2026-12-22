@@ -364,7 +364,7 @@ fn fight(
         taken.retain(|o| o.0 != t.number);
         taken.extend(t.cover.map(|c| (t.number, c.hide)));
     }
-    let clear = guns::clear_of(at, spot, p.others(me), 0.6);
+    let clear = p.free_line(me, at, spot, 0.6);
     let sense = Sense {
         now,
         distance: far,

@@ -281,8 +281,14 @@ pub fn gunners(
         let may = ride.warned.is_some_and(|t| now - t > WARNED) && !mark.gave_up;
         let (from, way) = ride.aim.muzzle(&gun, body.at, body.yaw);
         if ride.kind == Kind::Tracked {
-            let lonely = p.others(me).all(|o| o.distance(flat(mark.at)) > guns::SHELL_CLEAR);
-            let safe = may && lonely && far > guns::SHELL_NEAR;
+            // Where a shell would end now, which is not always at the target.
+            let marks = p.targets(me);
+            let lands = |to: Vec3| guns::trace(&town.solids, &marks, from, (to - from).normalize_or(way), 140.0).0;
+            let safe = may && {
+                let end = lands(mark.at + Vec3::Y * 0.4);
+                let lonely = |at: Vec2| p.others(me).all(|o| o.distance(at) > guns::SHELL_CLEAR);
+                end.distance(mark.at) < guns::SHELL_OFF && far > guns::SHELL_NEAR && lonely(flat(mark.at)) && lonely(flat(end))
+            };
             match ride.cannon.step(now, ride.sees.then_some(mark.at), off < 0.12, safe) {
                 Some(Shell::Announce) => {
                     out.say("Loudspeaker", "Main gun! Everybody down!");
@@ -290,7 +296,7 @@ pub fn gunners(
                 }
                 Some(Shell::Fire(to)) => {
                     let line = (to + Vec3::Y * 0.4 - from).normalize_or(way);
-                    let (end, _) = guns::trace(&town.solids, &p.targets(me), from, line, 140.0);
+                    let end = lands(to + Vec3::Y * 0.4);
                     out.effect(Fx::Muzzle, from, line, 5.0);
                     out.effect(Fx::Smoke, from, line, 2.0);
                     out.effect(Fx::Tracer, from, end - from, 2.0);
@@ -302,7 +308,7 @@ pub fn gunners(
             }
             continue;
         }
-        let clear = guns::clear_of(flat(from), flat(target), p.others(me), 0.9);
+        let clear = p.free_line(me, flat(from), flat(target), 0.9);
         if ride.bursts.step(now, may && clear && off < 0.07 && (4.0..guns::RANGE).contains(&far)) {
             // At a place nobody shows up any more it only keeps heads down.
             let wide = if ride.sees { 0.024 } else { 0.06 };
