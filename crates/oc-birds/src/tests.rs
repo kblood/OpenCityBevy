@@ -347,6 +347,20 @@ fn ducklings_keep_behind_their_mother_and_oats_bring_them_all() {
 }
 
 #[test]
+fn sandpipers_are_on_the_beach_in_front_and_not_at_its_other_end() {
+    let row = |z: f32| home(Class::Beach, Vec3::new(QUAY + 40.0, SEA, z), Kind::Sandpiper);
+    let mut scene =
+        Scene::new(Places { sites: vec![row(-540.0), row(-480.0), row(-420.0)], ..Places::default() }, Vec3::new(QUAY + 25.0, 1.0, -420.0));
+    let mut aviary = scene.first();
+    for z in [-420.0, -480.0, -540.0] {
+        scene.eye.z = z;
+        scene.run(&mut aviary, 0.1);
+        let troop: Vec<f32> = aviary.all().filter(|b| b.kind == Kind::Sandpiper).map(|b| (b.at.z - z).abs()).collect();
+        assert!(troop.len() == 8 && troop.iter().all(|far| *far < 15.0), "at {z}: {troop:?}");
+    }
+}
+
+#[test]
 fn sandpipers_keep_to_the_edge_of_the_water() {
     let line = Vec3::new(QUAY + 41.0, SEA + 0.05, -400.0);
     let scene = Scene::new(only(home(Class::Beach, line, Kind::Sandpiper)), Vec3::new(600.0, 1.0, -400.0));

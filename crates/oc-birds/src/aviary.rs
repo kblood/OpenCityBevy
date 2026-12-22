@@ -319,7 +319,11 @@ impl Aviary {
                 break;
             }
         }
-        for (i, site) in places.sites.iter().enumerate().filter(|(_, x)| matches!(x.class, Class::Beach | Class::Harbour)) {
+        // One troop on the whole beach is enough, and it is where the player is.
+        let sand = places.sites.iter().enumerate().filter(|(_, x)| x.class == Class::Beach && unseen(x.at, 100.0));
+        let sand = sand.min_by(|a, b| s.far(a.1.at).total_cmp(&s.far(b.1.at))).map(|(i, _)| i);
+        let sand = sand.filter(|_| !self.groups.iter().any(|g| matches!(g.way, Way::Runners(_))));
+        for (i, site) in places.sites.iter().enumerate().filter(|(i, x)| x.class == Class::Harbour || sand == Some(*i)) {
             let (most, off) = match site.class {
                 Class::Beach => (150.0, 100.0),
                 _ if owned == Some(i) => (330.0, 300.0),
@@ -330,10 +334,6 @@ impl Aviary {
             }
             let Some((kind, many)) = tenants(site, s.hour) else { continue };
             if site.class == Class::Beach {
-                // One troop on the whole beach is enough.
-                if self.groups.iter().any(|g| matches!(g.way, Way::Runners(_))) {
-                    continue;
-                }
                 let birds = Flock::arrive(kind, site, many, &mut self.luck);
                 let way = Way::Runners(Runners::new(site.at, &mut self.luck));
                 self.add(Key::Site(i), way, birds);
@@ -479,7 +479,7 @@ impl Group {
             }
             Way::Pond(_) => s.far(lift(LAKE.0, 0.0)) > 285.0,
             Way::Divers(d) => s.far(places.sites[d.site].at) > 235.0,
-            Way::Runners(r) => s.far(r.middle()) > 190.0,
+            Way::Runners(r) => s.far(r.middle()) > if fresh { 40.0 } else { 190.0 },
             Way::Soar(_) => far > 760.0 || over && unseen(b.at, 560.0),
             Way::Fish(f) => s.far(places.sites[f.site].at) > 370.0,
             Way::Sip(p) => s.far(p.tub) > 55.0 || over && unseen(b.at, 20.0),

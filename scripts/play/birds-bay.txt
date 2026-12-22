@@ -8,7 +8,7 @@ guard
 hour 11
 cash 100
 # On the pontoon, between the piles on which the cormorants sit.
-put 643.5 -1.4 55 180
+put 628.5 -1.4 55 180
 wait 3
 state
 # Somebody may be calling: that is turned down first.
@@ -32,7 +32,7 @@ animal gull
 animal gull
 shot 04-gull
 # On the sand, twelve steps from where the waves run out.
-place 641 -400 90
+place 641 -424 90
 wait 3
 bird sandpiper
 bird sandpiper
