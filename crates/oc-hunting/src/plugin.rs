@@ -9,7 +9,7 @@ use crate::{
     model::Batch,
     tasks::{First, Job, Tasks, Thief},
     trail,
-    wants::{Arms, ArmsFull, Burden, Car, Dress, Hero, HuntingMesh, News, Reported, See, Sign, Told, Walls, Who},
+    wants::{Arms, ArmsFull, Burden, Car, Dress, Hero, Hold, HuntingMesh, News, Reported, See, Sign, Told, Walls, Who},
 };
 use bevy::{
     asset::RenderAssetUsages,
@@ -217,7 +217,8 @@ impl Around<'_, '_> {
         let near = |at: Vec3| hero.is_some_and(|h| h.at.distance_squared(at) < CARS_NEAR * CARS_NEAR);
         // What has game in it is looked at wherever it goes.
         let cars = self.cars.iter().filter(|c| near(c.1.at) || hunting.bag.rides(c.0.to_bits())).map(|(id, body, car)| {
-            let hold = hold(&car.model, body.half);
+            // Twice a frame for every car near is too often for all the words looked for in its name, while there is nothing to load.
+            let hold = if hunting.bag.all.is_empty() { Hold::default() } else { hold(&car.model, body.half) };
             Car { id: id.to_bits(), at: body.at, yaw: body.yaw, velocity: body.velocity, half: body.half, hold }
         });
         let mut there = [None; 2];
