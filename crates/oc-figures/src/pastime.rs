@@ -34,7 +34,7 @@ pub struct Thing {
 /// Black, blue, wine red and mustard.
 pub const UMBRELLAS: [u32; 4] = [0x2a2c34, 0x34599a, 0x9a2f3a, 0xd9a93a];
 /// From the hand to the top of an umbrella, and the way its shaft points: back over the head.
-const SHAFT: f32 = 0.95;
+const SHAFT: f32 = 1.0;
 const LEANS: Vec3 = Vec3::new(0.14, 0.97, -0.17);
 /// Seconds an umbrella takes to open.
 pub const OPENS: f32 = 0.45;

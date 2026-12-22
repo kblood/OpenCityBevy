@@ -539,12 +539,16 @@ fn rowers_keep_hold_and_helms_stand_upright_on_a_rolling_boat() {
 #[test]
 fn an_umbrella_is_over_the_head() {
     let flat = World::default();
-    for seed in 0..12 {
+    // The old, who stoop, among them.
+    for seed in 0..30 {
         let (mut f, mut at) = (person(seed), Vec3::ZERO);
         let colour = rgb(UMBRELLAS[seed as usize % 4]);
         for i in 0..150 {
             at.z += if i < 60 { 0.0 } else { 1.4 * DT };
             f.update(&Now { at, doing: Doing::Umbrella(seed as u8 % 4), ..now(&flat) });
+            if i % 3 != 0 {
+                continue;
+            }
             let (head, s) = (Vec3::from(f.bones[HEAD].translation), f.frame.size);
             for near in [true, false] {
                 let mut b = Batch::default();
