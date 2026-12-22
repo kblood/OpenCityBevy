@@ -35,7 +35,7 @@ use bevy::{
     window::{CursorGrabMode, CursorOptions, MonitorSelection, PrimaryWindow, WindowFocused, WindowMode},
 };
 use oc_air::wants::{AirMesh, Skins};
-use oc_contract::{Cast, Clock, Filming, Focus, Keeper, Phase, Pressed, Vehicle, View};
+use oc_contract::{Cast, Clock, Filming, Focus, Phase, Pressed, Vehicle, View};
 use oc_figures::wants::FigureMesh;
 use oc_hideouts::wants::Lamps;
 use oc_hud::{
@@ -550,7 +550,7 @@ pub(crate) fn show_cars(
         visible.set_if_neq(Visibility::Inherited);
         let model = &fleet.models[built.model];
         let middle = (model.z[0] + model.z[1]) / 2.0;
-        let driven = game.at_wheel == Some(entity) || vehicle.keeper != Keeper::Nobody && vehicle.seats[0].is_some();
+        let driven = game.at_wheel == Some(entity) || vehicle.seats[0].is_some();
         let players = game.at_wheel == Some(entity);
         let broken = damage.is_some_and(|d| d.lamps == [true; 4]);
         let lamps = if lit(vehicle, players, driven, dark) && !broken && !car.tip.over() { TAG_LAMPS } else { 0 };

@@ -1,0 +1,29 @@
+# A traffic stop: the player drives on the pavement before a patrol's eyes, stops when told to, and pays a fine. Whoever drives on is in
+# traffic-stops-flight.txt: between two stops the police wait some minutes, and a script has not so many.
+#   node scripts/smoke.mjs --play scripts/play/traffic-stops.txt --limit 300 --out test-results/traffic-stops
+# Look at: 1 the patrol car behind the player with its lamp on; 2 one officer at the window and one behind the car; 3 both are gone.
+title off
+wait 2
+tap backspace 3
+guard
+weather clear
+hour 14
+cash 500
+place 153 60 0
+steal parked
+wait 1
+# The owner may have seen it.
+stars 0
+patrol 90
+grip space
+wait 3
+shot traffic-stops-1-lamp
+reads 45 pavement
+shot traffic-stops-2-window
+reads 12 drive carefully
+wait 20
+shot traffic-stops-3-drives-on
+grip off
+police 1
+# No star, and 120 dollars less than before.
+state
