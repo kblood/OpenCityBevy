@@ -136,8 +136,9 @@ impl Feed {
             let old = self.lines[i].rank;
             if old == rank {
                 self.lines[i] = line;
+                return;
             }
-            if old <= rank {
+            if old < rank {
                 return;
             }
             self.lines.remove(i);
