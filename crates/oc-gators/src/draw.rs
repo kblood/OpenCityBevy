@@ -10,9 +10,8 @@ use crate::{
 use glam::{Affine3A, Quat, Vec3};
 use oc_beasts::{
     Batch, Beast, Eye, Luck, Part, Pose,
-    long::joint::{HEAD, JAW},
+    long::joint::HEAD,
     luck::{ahead, flat, left, lift, yaw_of},
-    nod,
 };
 
 /// The material's code for what shines by itself.
@@ -78,10 +77,7 @@ fn one(g: &Gator, models: &Models, eye: &Eye, light: &Light, share: f32, batch: 
         b.size *= crate::model::LENGTH / crate::model::GIANT;
     }
     let open = g.gape;
-    let drawn = batch.draw_with(model, &b, eye, |t| {
-        t.more(JAW, nod(0.62 * open));
-        t.more(HEAD, nod(-0.38 * open));
-    });
+    let drawn = batch.draw_with(model, &b, eye, |t| crate::model::mouth(t, &b, open));
     if !drawn {
         return;
     }

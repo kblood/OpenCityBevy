@@ -1,12 +1,13 @@
 //! Their shapes. [`alligator`], [`crocodile`] and [`hatchling`] are there for other crates too: a zoo, a sign, a show case.
 
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 use oc_beasts::{
-    Bird, Build, Coat, Ears, Feet, FourLegs, Long, Model, Part, Pattern, Plumage, Tail,
-    long::joint::{HEAD, JAW},
-    ring,
-    shape::shade,
+    Beast, Bird, Build, Coat, Ears, Feet, FourLegs, Long, Model, Part, Pattern, Plumage, Pose, Region, Tail, Turns,
+    long::joint::{HEAD, HOOD, JAW, LEGS, PIECES},
+    nod, ring,
+    shape::{Joint, shade},
 };
+use std::f32::consts::FRAC_PI_2;
 
 /// The lengths the models are made in; a longer or shorter animal is drawn at another size.
 pub const LENGTH: f32 = 2.6;
@@ -80,6 +81,8 @@ pub fn alligator_measures() -> Long {
         snout: 0.95,
         ridge: l * 0.017,
         coat: Coat { eye: 0xc7b24a, ..Coat::plain(0x2c3226, 0x3a402c, 0xa79d78) },
+        legs: l * 0.066,
+        belly: 0.44,
         ..Long::crocodile(l)
     }
 }
@@ -91,6 +94,8 @@ pub fn crocodile_measures() -> Long {
         snout: 0.46,
         ridge: l * 0.015,
         coat: Coat { eye: 0xd8cf8a, ..Coat::plain(0x82805a, 0x97936a, 0xd6cda6) },
+        legs: l * 0.066,
+        belly: 0.44,
         ..Long::crocodile(l)
     }
 }
@@ -108,6 +113,8 @@ pub fn giant_measures() -> Long {
             pattern: Pattern::Patches { share: 0.34, size: 0.6 },
             ..Coat::plain(0x20241c, 0x2c3022, 0x8d8566)
         },
+        legs: l * 0.066,
+        belly: 0.44,
         ..Long::crocodile(l)
     }
 }
@@ -123,12 +130,98 @@ pub fn hatchling_measures() -> Long {
             pattern: Pattern::Stripes { every: 0.055, share: 0.32 },
             ..Coat::plain(0x343a28, 0x424930, 0xb5a97c)
         },
+        legs: l * 0.066,
+        belly: 0.44,
         ..Long::crocodile(l)
     }
 }
 
+/// The middle piece of the body; the neck is as many joints further on.
+const HALF: usize = PIECES / 2;
+/// Inside the mouth.
+const PINK: u32 = 0x9c5654;
+
+/// Half the width and half the height at a place from the neck (0) to the end of the tail (1), as the kit has it.
+fn thick(l: &Long, t: f32) -> Vec2 {
+    let k = if t < l.belly {
+        l.neck + (1.0 - l.neck) * (t / l.belly * FRAC_PI_2).sin()
+    } else {
+        1.0 + (l.tail - 1.0) * ((t - l.belly) / (1.0 - l.belly)).powf(1.25)
+    };
+    Vec2::new(l.wide * k, l.wide * l.flat * k) * 0.5
+}
+
+/// The kit's lizards stand on posts in the middle of the body. These have the tail and the chin as low as the belly, short bent
+/// legs far apart, the hind ones the thicker, and a mouth of their own.
+fn low_slung(m: &mut Model, l: &Long) {
+    let (trunk, high, y) = (l.length - l.head[0], l.wide * l.flat, m.joints[0].place.y);
+    let drop = |t: f32| (high * 0.5 - thick(l, t.clamp(0.0, 1.0)).y) * 0.6;
+    for p in m.near.iter_mut().chain(&mut m.far).filter(|p| p.joint < PIECES) {
+        let z = m.joints[p.joint].place.z;
+        p.verts.iter_mut().for_each(|v| v.at.y -= drop(0.5 - (z + v.at.z) / trunk));
+    }
+    for j in [HEAD, JAW, HOOD] {
+        m.joints[j].place.y -= drop(0.0);
+    }
+    let own = |p: &Part| p.joint != JAW && p.joint < LEGS;
+    m.near.retain(own);
+    m.far.retain(own);
+
+    let (base, head, coat) = (m.joints[HEAD].place, head_of(l), l.coat);
+    let inside = move |x: f32, y: f32, z: f32| base + Vec3::new(x, y, z) * head;
+    let jaw = |p: &mut Part, top: u32| {
+        let skin = |_: Vec3, n: Vec3| if n.y > 0.5 { top } else { shade(coat.side, if n.y > -0.5 { 0.8 } else { 1.0 }) };
+        let (back, tip) = ([head.x * 0.4, head.y * 0.16], [head.x * 0.36 * l.snout, head.y * 0.1]);
+        p.bar(inside(0.0, -0.32, 0.02), back, inside(0.0, -0.32, 0.96), tip, skin);
+    };
+    let (wide, narrow) = (0.33, 0.3 * l.snout);
+    m.far(JAW, |p: &mut Part| jaw(p, PINK));
+    m.near(JAW, |p: &mut Part| {
+        jaw(p, shade(coat.side, 0.8));
+        let (a, b) = ((-0.15, 0.05), (-0.21, 0.94));
+        p.face([inside(-wide, a.0, a.1), inside(-narrow, b.0, b.1), inside(narrow, b.0, b.1), inside(wide, a.0, a.1)], PINK);
+    });
+    m.near(HEAD, |p: &mut Part| {
+        let (a, b) = ((-0.46, 0.3), (-0.29, 0.96));
+        let roof = [inside(wide, a.0, a.1), inside(narrow, b.0, b.1), inside(-narrow, b.0, b.1), inside(-wide, a.0, a.1)];
+        p.face(roof, shade(PINK, 0.85));
+    });
+
+    // So far out that the feet are on the ground when the belly is, with the legs drawn up as the kit does it.
+    let (clear, hip) = (y - high * 0.5, y - high * 0.16);
+    let out = (clear - 0.1 * hip) / 0.435 * 1.22;
+    for i in 0..4 {
+        let (hind, x) = (i > 1, if i % 2 == 0 { 1.0 } else { -1.0 });
+        let t = if hind { 0.54 } else { 0.17 };
+        let piece = (t * PIECES as f32) as usize;
+        let from = Vec3::new(x * thick(l, t).x * 0.85, hip, trunk * (0.5 - t));
+        m.joints[LEGS + i] = Joint { parent: if piece <= HALF { HALF - piece } else { piece }, place: from };
+        let r = l.leg_thick * if hind { 0.62 } else { 0.48 };
+        let knee = from + Vec3::new(x * 0.95, 0.12, if hind { 0.55 } else { -0.45 }) * out;
+        let foot = Vec3::new(from.x + x * out * 1.12, 0.0, knee.z + out * if hind { -0.5 } else { 0.55 });
+        let toes = foot + Vec3::new(x * 1.4, 0.25, if hind { 3.4 } else { 2.6 }) * r;
+        m.both(LEGS + i, |p: &mut Part| {
+            p.bar(from, [r * 1.5, r * 1.2], knee, [r * 0.95; 2], coat.on(Region::Thigh));
+            p.bar(knee + Vec3::Y * r * 0.5, [r * 0.9; 2], foot + Vec3::Y * r * 0.5, [r * 0.65; 2], coat.on(Region::Leg));
+            let heel = foot + Vec3::new(0.0, 0.35, -0.8) * r;
+            p.bar(heel, [r * 0.7, r * 0.35], toes, [r * if hind { 1.6 } else { 1.5 }, r * 0.22], coat.on(Region::Leg));
+        });
+    }
+}
+
+/// What the kit's poses do not do: a resting one has its chin on the ground, and one that warns throws its head up. The lower jaw
+/// stays nearly level then. `open` is from 0 to 1.
+pub fn mouth(t: &mut Turns, b: &Beast, open: f32) {
+    let rest = if b.pose == Pose::Lie { b.changed() * (1.0 - open) } else { 0.0 };
+    t.more(HALF - 1, nod(0.04 * rest));
+    t.more(HALF, nod(0.08 * rest - 0.13 * open));
+    t.more(HEAD, nod(-0.12 * rest - 0.5 * open));
+    t.more(JAW, nod(0.58 * open));
+}
+
 fn made(l: &Long, teeth: bool) -> Model {
     let mut m = l.model();
+    low_slung(&mut m, l);
     knobs(&mut m, l, teeth);
     m
 }

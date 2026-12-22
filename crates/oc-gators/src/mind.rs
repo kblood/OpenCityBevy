@@ -125,7 +125,7 @@ impl Gator {
             wounds: 0,
             blows: 0,
             gape: 0.0,
-            show: 0.01 * length,
+            show: 0.022 * length,
             runs: 0,
             hauled: false,
             hidden: false,
@@ -364,7 +364,7 @@ impl Gator {
                     self.goal = self.home.water + round;
                 }
                 let idle = (self.beast.beat + self.t * 0.12).sin() > 0.25;
-                self.swims(s, self.goal, if idle { 0.0 } else { 0.3 * warm }, 0.008 * self.length, dt);
+                self.swims(s, self.goal, if idle { 0.0 } else { 0.3 * warm }, 0.022 * self.length, dt);
                 let bank = flat(self.home.bank);
                 let empty = s.hero.is_none_or(|h| flat(h.at).distance(bank) > 16.0);
                 let wants_up = s.sunny() || self.part == Part::Mother;
@@ -386,7 +386,7 @@ impl Gator {
             Stalks => {
                 let Some((h, far)) = self.prey(s) else {
                     self.close += dt;
-                    self.swims(s, here, 0.0, 0.0, dt);
+                    self.swims(s, here, 0.0, 0.012 * self.length, dt);
                     if self.close > 3.0 {
                         self.does(Floats);
                     }
@@ -395,7 +395,7 @@ impl Gator {
                 self.close = 0.0;
                 // It takes its time. Only who stays in the water for long is followed faster than somebody wades.
                 let speed = if self.t > 14.0 && s.is_wet(&h) { 1.5 } else { 0.4 } * warm;
-                self.swims(s, flat(h.at), if far > 3.4 { speed } else { 0.0 }, -0.002 * self.length, dt);
+                self.swims(s, flat(h.at), if far > 3.4 { speed } else { 0.0 }, 0.012 * self.length, dt);
                 if (self.t / 2.2) as u32 != ((self.t - dt) / 2.2) as u32 {
                     let p = lift(self.here() + ahead(self.beast.yaw) * self.length * 0.5, self.home.level);
                     told.add(News::Splash { at: p, size: 0.22 });
@@ -415,7 +415,7 @@ impl Gator {
                     self.does(Stalks);
                     return;
                 };
-                self.swims(s, flat(h.at), 0.0, 0.035 * self.length, dt);
+                self.swims(s, flat(h.at), 0.0, 0.05 * self.length, dt);
                 self.beast.face(yaw_of(flat(h.at) - here), 1.6 * dt);
                 self.hisses(luck, told);
                 self.warns("IT HISSES AT YOU · AWAY FROM THE WATER, NOW", told);
@@ -440,7 +440,7 @@ impl Gator {
                 self.beast.take(if self.beast.at.y < self.home.level - 0.25 { Pose::Swim } else { Pose::Stand });
                 let bank = flat(self.home.bank);
                 if bed(s.solids, here, self.home.level) < self.home.level - 0.22 {
-                    self.swims(s, bank, 0.6 * warm, 0.03 * self.length, dt);
+                    self.swims(s, bank, 0.6 * warm, 0.045 * self.length, dt);
                 } else {
                     self.beast.take(Pose::Stand);
                     self.beast.tread(b, s.solids, bank - here, 0.55 * warm, dt);
@@ -545,7 +545,7 @@ impl Gator {
         let before = here;
         if wet {
             self.beast.face(yaw_of(way), 3.0 * dt);
-            self.swims(s, here + way * 4.0, quick, 0.08 * self.length, dt);
+            self.swims(s, here + way * 4.0, quick, 0.09 * self.length, dt);
         } else {
             self.beast.take(Pose::Stand);
             self.beast.face(yaw_of(way), 2.0 * dt);
