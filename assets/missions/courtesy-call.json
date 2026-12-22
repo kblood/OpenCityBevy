@@ -29,15 +29,14 @@
         "Odo: Every shop in the Corridor pays them. Protection, they call it.",
         "Remy: From what?",
         "Odo: From them. It is a very complete service.",
-        "Odo: The bag lies behind the lock-ups. Three people watch it. They watch badly.",
-        "Odo: Go round the south end, low and slow. Or go loud. I brought you something for loud."
+        "Odo: The bag is at the lock-ups. A few people watch it. They watch badly.",
+        "Odo: Find the back way, low and slow. Or go loud. I brought you something for loud."
       ] },
-    { "goal": "go", "to": [-310.3, -174.0], "radius": 9.0, "gives": [["pistol", 36]], "text": "Go to the lock-ups in the Corridor." },
     { "goal": "take", "thing": "the collection bag", "at": [-325.4, -219.0], "seconds": 5.0, "radius": 2.0, "hideout": "lock-ups",
-      "watchers": ["front", "back", "corner"], "text": "Take the bag behind the lock-ups. Hold {crouch} to stay unseen." },
-    { "goal": "go", "to": [-310.3, -146.0], "radius": 9.0, "text": "Get away from the lock-ups." },
+      "watchers": ["front", "back", "corner"], "gives": [["pistol", 36]], "text": "Take the bag from the lock-ups. Hold {crouch} to stay unseen." },
+    { "goal": "go", "to": "shop-gas-1-door", "radius": 9.0, "needs": ["odo"], "text": "Bring the bag to Odo at Brindle Fuel." },
     { "goal": "lose_wanted", "when": "seen", "text": "Make sure that nobody follows you." },
-    { "goal": "talk", "text": "Look into the bag.",
+    { "goal": "talk", "with": ["odo"], "radius": 10.0, "text": "Look into the bag with Odo.",
       "lines": [
         "Remy: Odo, there's more than money in here. There's a list. Addresses.",
         "Odo: How many?",

@@ -280,10 +280,10 @@ fn what_was_chosen_and_seen_changes_the_goals_and_the_pay() {
         let mut world = World::new(mission, way);
         world.play_to(usize::MAX);
         let last = world.goals.pop().unwrap();
-        (last, world.goals.contains(&4), mission.pay(0) + world.run.bonus())
+        (last, world.goals.contains(&3), mission.pay(0) + world.run.bonus())
     };
-    assert_eq!(play((0, true)), (8, true, 500), "seen, and all of it given back");
-    assert_eq!(play((1, false)), (9, false, 1050), "unseen, and kept");
+    assert_eq!(play((0, true)), (7, true, 500), "seen, and all of it given back");
+    assert_eq!(play((1, false)), (8, false, 1050), "unseen, and kept");
 }
 
 #[test]
