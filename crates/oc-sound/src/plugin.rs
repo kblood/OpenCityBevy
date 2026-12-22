@@ -155,6 +155,8 @@ struct Studio {
     /// What was played a moment ago, so that two systems telling of one event are heard once.
     recent: Vec<(&'static str, Vec3, f64)>,
     unknown: HashSet<String>,
+    /// The city's background is left out, so that one sound can be judged alone.
+    still: bool,
 }
 
 impl Studio {
@@ -177,6 +179,7 @@ impl Studio {
             takes: HashMap::new(),
             recent: vec![],
             unknown: HashSet::new(),
+            still: false,
         }
     }
 
@@ -813,7 +816,7 @@ fn city(
     mut air: Local<Air>,
 ) {
     let (studio, air) = (&mut *studio, &mut *air);
-    let Some(town) = town else { return };
+    let Some(town) = town.filter(|_| !studio.still) else { return };
     let shelter = studio.ear.shelter;
     let districts = &*air.districts.get_or_insert_with(|| {
         let file = town.folder.join("layout.json");
@@ -1005,7 +1008,7 @@ fn send(
     mut batch: Local<Vec<Command>>,
 ) {
     let studio = &mut *studio;
-    if output.is_some() && sinks.is_empty() {
+    if output.is_some() && sinks.is_empty() && !cfg!(test) {
         // There is no sound device, or not yet.
         studio.stage = Stage::default();
         return;

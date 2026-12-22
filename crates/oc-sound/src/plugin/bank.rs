@@ -22,6 +22,8 @@ pub struct Bank {
     slots: HashMap<String, Slot>,
     /// Stands in for every clip when nothing may be heard: a second of silence.
     blank: Option<Arc<Clip>>,
+    /// Clips made before the game started, for the listening page.
+    pub shelf: Arc<HashMap<String, Arc<Clip>>>,
 }
 
 pub fn decode(source: &AudioSource) -> Clip {
@@ -33,7 +35,7 @@ pub fn decode(source: &AudioSource) -> Clip {
 impl Bank {
     pub fn new(quiet: bool) -> Bank {
         let blank = quiet.then(|| Arc::new(Clip::new(vec![0.0; 8000], 1, 8000)));
-        Bank { slots: HashMap::new(), blank }
+        Bank { slots: HashMap::new(), blank, shelf: Arc::default() }
     }
 
     /// Everything but the radio, which is loaded track by track.
@@ -75,7 +77,7 @@ impl Bank {
     pub fn clip(&self, key: &str) -> Option<Arc<Clip>> {
         match self.slots.get(key) {
             Some(Slot::Ready(clip)) => Some(clip.clone()),
-            _ => self.blank.clone(),
+            _ => self.shelf.get(key).or(self.blank.as_ref()).cloned(),
         }
     }
 
