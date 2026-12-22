@@ -492,10 +492,10 @@ fn make_unit(
         let stand = post.unwrap_or(at + side);
         let stand = Vec3::new(stand.x, 0.0, stand.y);
         out.make_person.write(MakePerson { entity: who, owner: POLICE, role: Role::Officer, seed: p.dice.roll(), at: stand, yaw });
-        commands.entity(who).insert(Cop::new(p.count, car, seat, post));
+        commands.entity(who).try_insert(Cop::new(p.count, car, seat, post));
         people.push(who);
     }
-    commands.entity(car).insert(Unit {
+    commands.entity(car).try_insert(Unit {
         number,
         duty,
         crew: people,

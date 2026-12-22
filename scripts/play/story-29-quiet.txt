@@ -20,7 +20,8 @@ shot guest
 walk 70 584
 behind 76 569.5 60
 shot first-pass
-walk 92 590
+walk 88 582
+walk 94 592
 behind 100.5 606.5 60
 reach 5 beside the parked
 board army_truck 30

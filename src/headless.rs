@@ -6,6 +6,7 @@ use crate::{
     contract_messages,
     core::{Built, CORE, Fleet, Moves},
     doors::Entering,
+    faults,
     game::{Game, Loader},
     player::{HEIGHT, RADIUS},
     sim::Knocked,
@@ -269,7 +270,8 @@ fn finish(tally: &mut Tally, clock: &Clock, end: Value, exit: &mut MessageWriter
     };
     let (core, traffic) = (spread(std::mem::take(&mut tally.core)), spread(std::mem::take(&mut tally.traffic)));
     let real = tally.played.map_or(0.0, |p| p.elapsed().as_secs_f32());
-    let pass = errors.is_empty() && tally.problems.is_empty();
+    let faults = faults::report();
+    let pass = errors.is_empty() && faults.is_empty() && tally.problems.is_empty();
     let problems: Vec<Value> =
         tally.problems.iter().map(|(what, (times, example))| json!({ "what": what, "times": times, "example": example })).collect();
     let report = json!({
@@ -291,6 +293,7 @@ fn finish(tally: &mut Tally, clock: &Clock, end: Value, exit: &mut MessageWriter
         "end": end,
         "problems": problems,
         "errors": errors,
+        "engineFaults": faults,
     });
     if let Some(path) = &tally.out
         && let Err(e) = std::fs::write(path, format!("{report:#}\n"))

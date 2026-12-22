@@ -18,14 +18,14 @@ hold space 2
 reach 5 front door
 shot front
 out
-prowl sawgrass-tower/front_door
-onto 30 lift to the 30th
+onto 60 lift to the 30th
 wait 1
 shot lobby
 prowl sawgrass-tower/lift_hall
 reach 5 out of the vault
 shot lift-hall
 prowl sawgrass-tower/heart
+tap e
 reach 15 alarm is on
 shot vault
 prowl sawgrass-tower/last_door run

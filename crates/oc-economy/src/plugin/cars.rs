@@ -52,7 +52,7 @@ pub(super) fn offer<'a>(v: &'a Vehicle, owned: bool, today: u32, wanted: &Wanted
 /// Takes a car out of the world: it becomes ours, everybody gets out, then it goes.
 pub(super) fn doom(commands: &mut Commands, release: &mut MessageWriter<Release>, car: Entity) {
     release.write(Release { entity: car, to: OWNER });
-    commands.entity(car).remove::<(Mine, OnStand, Loose)>().insert(Doomed);
+    commands.entity(car).remove::<(Mine, OnStand, Loose)>().try_insert(Doomed);
 }
 
 /// Watches the bay he has driven into: the respray shop, the dealer's, or a garage.
@@ -222,7 +222,7 @@ pub(super) fn deal(
                 let id = garaged.fleet.add(&v.model, v.paint, v.shape, Place::Street { at: body.at, yaw: body.yaw });
                 garaged.out.insert(id);
                 v.keeper = Keeper::Player;
-                commands.entity(car).remove::<OnStand>().insert(Mine(id));
+                commands.entity(car).remove::<OnStand>().try_insert(Mine(id));
                 (lot.stands[n], staff.sold[n]) = (None, true);
                 dialog.say(format!("The {} on stand {} is yours", dealer::name_of(&v.model), n + 1));
                 out.play("till", body.at);
@@ -306,7 +306,7 @@ pub(super) fn fleet(
         standing.push(at);
         let Some(&Mine(id)) = mine else { continue };
         let Some(car) = fleet.get_mut(id) else {
-            commands.entity(entity).remove::<Mine>().insert(Loose);
+            commands.entity(entity).remove::<Mine>().try_insert(Loose);
             continue;
         };
         if fresh {
@@ -322,7 +322,7 @@ pub(super) fn fleet(
             out.note(format!("Your {} is wrecked", dealer::name_of(&v.model)), false);
             fleet.remove(id);
             bodies.remove(&id);
-            commands.entity(entity).remove::<Mine>().insert(Loose);
+            commands.entity(entity).remove::<Mine>().try_insert(Loose);
             continue;
         }
         let empty = v.seats.iter().all(Option::is_none);
@@ -411,7 +411,7 @@ pub(super) fn taken(
     for e in got_in.read() {
         if let Ok(&OnStand(i)) = stands.get(e.car) {
             (lot.stands[i], staff.sold[i]) = (None, true);
-            commands.entity(e.car).remove::<OnStand>().insert(Loose);
+            commands.entity(e.car).remove::<OnStand>().try_insert(Loose);
         }
     }
 }

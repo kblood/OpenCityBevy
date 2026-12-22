@@ -133,10 +133,10 @@ fn put_out(commands: &mut Commands, out: &mut Out, p: &mut Police, at: Vec2, her
         let who = commands.spawn_empty().id();
         p.count += 1;
         out.make_person.write(MakePerson { entity: who, owner: POLICE, role: Role::Officer, seed: p.dice.roll(), at: place, yaw });
-        commands.entity(who).insert((Cop::new(p.count, boat, seat, None), Aboard, Holds));
+        commands.entity(who).try_insert((Cop::new(p.count, boat, seat, None), Aboard, Holds));
         who
     });
-    commands.entity(boat).insert((
+    commands.entity(boat).try_insert((
         Launch {
             number,
             crew: crew.to_vec(),

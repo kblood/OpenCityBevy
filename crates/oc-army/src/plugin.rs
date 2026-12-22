@@ -453,7 +453,7 @@ fn make_soldier(
         dead_since: None,
     };
     set(&mut trooper);
-    commands.entity(who).insert((trooper, health, Soldier { uniform: look }));
+    commands.entity(who).try_insert((trooper, health, Soldier { uniform: look }));
     who
 }
 
@@ -517,7 +517,7 @@ fn make_ride(
         bursts: guns::Bursts::default(),
         cannon: guns::Cannon::default(),
     };
-    commands.entity(car).insert((ride, ArmyVehicle { kind, yaw: 0.0, pitch: 0.0, armour: facts.armour }));
+    commands.entity(car).try_insert((ride, ArmyVehicle { kind, yaw: 0.0, pitch: 0.0, armour: facts.armour }));
     car
 }
 
@@ -532,7 +532,7 @@ fn door(kind: Kind, plan: &Plan, seat: u8) -> Vec2 {
 /// Whether a vehicle fits there, free of walls and others, where the player cannot see it appear.
 fn vacant(p: &Army, solids: &Solids, view: (Vec3, Vec3), at: Vec2, yaw: f32, kind: Kind) -> bool {
     let size = kind.facts().size;
-    !crate::in_picture(view.0, view.1, at, 240.0)
+    !crate::in_picture(view.0, view.1, at, 300.0)
         && p.cars.iter().all(|c| c.plan.at.distance(at) > 9.0)
         && p.folk.iter().all(|f| f.car.is_some() || flat(f.at).distance(at) > 4.0)
         && solids.rect_contact(at, crate::ahead(yaw), Vec2::new(size.x, size.z) / 2.0 + 0.1, 0.35, 1.5).is_none()

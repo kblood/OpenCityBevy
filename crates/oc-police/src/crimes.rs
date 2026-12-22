@@ -62,7 +62,7 @@ impl Offence {
             Offence::CarTheft if loot == Loot::Aircraft => "Stolen aircraft reported, units respond.",
             Offence::CarJacking if loot == Loot::Boat => "Boat taken by force, units respond.",
             Offence::CarJacking if loot == Loot::Aircraft => "Aircraft taken by force, units respond.",
-            Offence::Resisting => "Suspect resisting arrest and running, units pursue.",
+            Offence::Resisting => "Suspect resisting arrest, units pursue.",
             Offence::ShotFired if stars >= 3 => "Shots fired, all units respond.",
             Offence::ShotFired => "Shots fired in the area, approach with caution.",
             Offence::Murder => "Person down, all units respond.",
