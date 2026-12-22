@@ -1,0 +1,272 @@
+//! Joins the rules to the game through `oc-contract`.
+
+mod cars;
+mod counter;
+mod keepers;
+mod parked;
+mod saving;
+#[cfg(test)]
+mod tests;
+
+use crate::{
+    buildings,
+    dialog::{Answer, Dialog},
+    garage::{Fleet, GARAGES},
+    goods, money,
+    places::{Bay, flat},
+    respray,
+    save::Store,
+    shops::SHOPS,
+    wants,
+};
+use bevy::{ecs::system::SystemParam, prelude::*};
+use oc_contract::*;
+
+/// Our name in [`Owner`], [`Menu`] and the map marks.
+pub const OWNER: &str = "economy";
+
+/// Shops, robbery, cars for sale, garages, the tow lot, parked cars and saves. It may be added before or after the other plugins.
+#[derive(Default)]
+pub struct EconomyPlugin {
+    /// Where the saves go; `None` is the user's normal data folder.
+    pub saves: Option<Store>,
+}
+
+/// Turn off to let somebody else park the cars at the kerbs.
+#[derive(Resource, Clone, Copy, Debug)]
+pub struct ParkCars(pub bool);
+
+impl Plugin for EconomyPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_message::<wants::Blocks>()
+            .add_message::<wants::ClearWanted>()
+            .add_message::<wants::Fix>()
+            .add_message::<wants::SetClock>()
+            .add_message::<wants::Witnessed>()
+            .add_message::<wants::SaveSlot>()
+            .insert_resource(Wallet { cash: money::STARTING_CASH })
+            .insert_resource(ParkCars(true))
+            .insert_resource(saving::Disk::new(self.saves.clone().unwrap_or_else(Store::usual)))
+            .init_resource::<SaveParts>()
+            .init_resource::<Garaged>()
+            .init_resource::<Desk>()
+            .init_resource::<Ferry>()
+            .init_resource::<cars::Lot>()
+            .init_resource::<cars::Shutters>()
+            .init_resource::<cars::Bays>()
+            .init_resource::<keepers::Staff>()
+            .init_resource::<parked::Kerbs>()
+            .add_systems(
+                Update,
+                (
+                    // A save is written before anything else happens in its frame, and a loaded one is in place for the rest.
+                    saving::run,
+                    build,
+                    counter::keys,
+                    counter::open,
+                    cars::bays,
+                    counter::trade,
+                    cars::deal,
+                    counter::show,
+                    cars::fleet,
+                    cars::lot,
+                    cars::shutters,
+                    cars::leave,
+                    keepers::staff,
+                    keepers::stickups,
+                    parked::park,
+                    parked::blare,
+                )
+                    .chain()
+                    .in_set(Phase::Think)
+                    .run_if(resource_exists::<Town>),
+            )
+            .add_systems(Update, (pay, saving::watch, parked::broken_into, cars::taken).in_set(Phase::React))
+            // These run while the game is paused, too.
+            .add_systems(Update, (saving::requests, counter::slots).chain().in_set(Phase::Show));
+    }
+}
+
+/// The player's own cars, and which of them have a body in the world now.
+#[derive(Resource, Default)]
+pub struct Garaged {
+    pub fleet: Fleet,
+    out: std::collections::HashSet<u32>,
+}
+
+/// This car is number N of the player's own.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct Mine(pub u32);
+/// A car on the dealer's stand N.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct OnStand(pub usize);
+/// To be removed as soon as nobody sits in it and it is ours.
+#[derive(Component, Clone, Copy, Debug)]
+struct Doomed;
+/// Ours, but nothing holds it: removed when it is empty and far away.
+#[derive(Component, Clone, Copy, Debug)]
+struct Loose;
+
+/// Takes the player out of a car and puts him somewhere, which needs more than one frame.
+#[derive(Resource, Default)]
+struct Ferry {
+    to: Option<(Vec3, f32)>,
+    asked: bool,
+}
+impl Ferry {
+    fn send(&mut self, at: Vec3, yaw: f32) {
+        *self = Ferry { to: Some((at, yaw)), asked: false };
+    }
+    fn busy(&self) -> bool {
+        self.to.is_some()
+    }
+}
+
+/// What a menu of ours is about.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Counter {
+    /// Index into [`SHOPS`].
+    Shop(usize),
+    Respray(Entity),
+    Sell(Entity),
+    /// The save slots.
+    Slots {
+        load: bool,
+    },
+}
+
+/// The menu that is open.
+#[derive(Resource, Default)]
+struct Desk {
+    open: Option<(Counter, Dialog)>,
+    /// A row bought this frame, for the system that deals with it.
+    bought: Option<(Counter, String)>,
+    /// Closed this frame: the same key press must not open it again.
+    just_shut: bool,
+}
+impl Desk {
+    fn show(&mut self, what: Counter, dialog: Dialog, menu: &mut Menu, pressed: &mut Pressed) {
+        draw(&dialog, 0, menu);
+        self.open = Some((what, dialog));
+        // Over a paused game it stays paused.
+        if pressed.focus == Focus::Game {
+            pressed.focus = Focus::Menu;
+        }
+        // The press that opened it chooses nothing.
+        pressed.just.clear();
+    }
+    fn shut(&mut self, menu: &mut Menu, pressed: &mut Pressed) {
+        self.open = None;
+        self.just_shut = true;
+        if menu.owner == OWNER {
+            *menu = Menu::default();
+            pressed.focus = Focus::Game;
+        }
+    }
+    /// Moves, asks, buys or shuts by the keys of this frame.
+    fn drive(&mut self, menu: &mut Menu, pressed: &mut Pressed, cash: i64, sound: &mut MessageWriter<PlaySound>) {
+        let Some((what, dialog)) = &mut self.open else { return };
+        let step = pressed.now(Action::Down) as i32 - pressed.now(Action::Up) as i32;
+        let answer = if pressed.now(Action::Back) {
+            dialog.back()
+        } else if pressed.now(Action::Accept) {
+            dialog.accept(cash)
+        } else {
+            dialog.step(step)
+        };
+        let name = match &answer {
+            Answer::Nothing => return,
+            Answer::Moved => "menu-move",
+            Answer::Confirm => "menu-choose",
+            Answer::Refused => "menu-no",
+            Answer::Buy(_) => "menu-yes",
+            Answer::Closed => "menu-back",
+        };
+        sound.write(PlaySound { name: name.into(), at: None, volume: 0.6, pitch: 1.0 });
+        match answer {
+            Answer::Buy(id) => self.bought = Some((*what, id)),
+            Answer::Closed => self.shut(menu, pressed),
+            _ => {}
+        }
+    }
+}
+
+fn draw(dialog: &Dialog, cash: i64, menu: &mut Menu) {
+    menu.owner = OWNER.into();
+    menu.title.clone_from(&dialog.title);
+    menu.rows.clear();
+    menu.rows.extend(dialog.rows().iter().map(|r| MenuRow { text: r.label.clone(), right: r.price_text(), greyed: r.why(cash).is_some() }));
+    menu.chosen = dialog.index();
+    menu.note = dialog.note();
+}
+
+/// The player, as this crate sees him.
+type Hero = (Entity, &'static Body, &'static Person, &'static Health, Option<&'static Seated>, Has<Dead>);
+
+/// The small things nearly every system says.
+#[derive(SystemParam)]
+struct Out<'w> {
+    notice: MessageWriter<'w, Notice>,
+    sound: MessageWriter<'w, PlaySound>,
+}
+impl Out<'_> {
+    fn note(&mut self, text: impl Into<String>, big: bool) {
+        self.notice.write(Notice { text: text.into(), big });
+    }
+    fn play(&mut self, name: &str, at: Vec3) {
+        self.sound.write(PlaySound { name: name.into(), at: Some(at), volume: 1.0, pitch: 1.0 });
+    }
+}
+
+/// The height of the ground at a point, on pavements too.
+fn ground(town: &Town, p: Vec2) -> f32 {
+    town.solids.ground(p, 1.0, 0.0)
+}
+fn grounded(town: &Town, p: Vec2) -> Vec3 {
+    Vec3::new(p.x, ground(town, p), p.y)
+}
+
+/// Sets up what stands on empty ground, and the marks on the map.
+fn build(town: Res<Town>, mut done: Local<bool>, mut blocks: MessageWriter<wants::Blocks>, mut blips: ResMut<Blips>) {
+    if std::mem::replace(&mut *done, true) {
+        return;
+    }
+    for (key, list) in buildings::all(|p| ground(&town, p)) {
+        blocks.write(wants::Blocks { key: format!("{OWNER}/{key}"), blocks: list });
+    }
+    for g in &GARAGES {
+        let list = buildings::shutter(g, ground(&town, g.point(0.0, 1.0)), 0.0);
+        blocks.write(wants::Blocks { key: format!("{OWNER}/shutter/{}", g.id), blocks: list });
+    }
+    let mut mark = |key: &str, p: Vec2, icon| {
+        blips.0.insert(format!("{OWNER}/{key}"), Blip { at: grounded(&town, p), icon, far: false });
+    };
+    for shop in &SHOPS {
+        let useful = !goods::sold_at(shop.kind).is_empty() || matches!(shop.id, "dealer" | "tow-lot");
+        if useful {
+            mark(shop.id, shop.counter, BlipIcon::Shop);
+        }
+    }
+    mark("respray", respray::BAY.at, BlipIcon::Shop);
+    for g in &GARAGES {
+        mark(g.id, g.door, BlipIcon::Garage);
+    }
+}
+
+/// The only place where other systems' money comes and goes.
+fn pay(mut asked: MessageReader<Pay>, mut wallet: ResMut<Wallet>, mut out: Out) {
+    for p in asked.read() {
+        let before = wallet.cash;
+        wallet.cash = money::pay(before, p.amount);
+        let change = wallet.cash - before;
+        if change != 0 && !p.why.is_empty() {
+            let sign = if change > 0 { "+" } else { "" };
+            out.note(format!("{sign}{} · {}", money::dollars(change), p.why), false);
+        }
+    }
+}
+
+/// The car the player drives, when it stands or rolls in a bay.
+fn driven_in(bay: &Bay, body: &Body) -> bool {
+    bay.holds(flat(body.at))
+}

@@ -1,0 +1,50 @@
+//! What this crate needs that `oc-contract` does not have yet. Each says who should answer it.
+
+use crate::buildings::Block;
+use bevy::prelude::*;
+use oc_contract::Crime;
+
+/// Draw these boxes and make the solid ones solid for walkers, cars, shots and the camera; the same key again replaces them, an
+/// empty list removes them. **Core answers.** Sent once when the city is loaded, and for a garage shutter while it moves.
+#[derive(Message, Clone, Debug)]
+pub struct Blocks {
+    pub key: String,
+    pub blocks: Vec<Block>,
+}
+
+/// Stars, reports and the search end now. **The police answer.** Sent when the player's car gets a new colour while
+/// `Wanted.stars > 0` and `Wanted.seen` is false, and when a save is loaded.
+#[derive(Message, Clone, Copy, Debug, Default)]
+pub struct ClearWanted;
+
+/// Undo all wear of a car: body, engine, tyres, glass, fire; with a new colour if there is one. **Vehicles answer.** This crate has
+/// already set `Vehicle.shape`, `paint` and `on_fire`.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Fix {
+    pub car: Entity,
+    pub paint: Option<u32>,
+}
+
+/// It is this day and hour now, after loading. **The weather system answers**, as it owns both.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct SetClock {
+    pub day: u32,
+    pub hour: f32,
+}
+
+/// Somebody phones the police about a crime. **The police answer.** The same as `Witnessed` of the people crate: core should make
+/// them one. This crate sends it when a robbed keeper's call is over, so `calls_in_seconds` is always 0.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Witnessed {
+    pub who: Entity,
+    pub crime: Crime,
+    pub calls_in_seconds: f32,
+}
+
+/// Save to or load from one slot: 0 the autosave, 1 to 3 the player's. **This crate answers**; the pause menu may send it. A
+/// `SaveRequest` without a slot opens our slot menu while the game is paused, and otherwise autosaves or loads the newest save.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct SaveSlot {
+    pub slot: u8,
+    pub load: bool,
+}

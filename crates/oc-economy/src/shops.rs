@@ -1,0 +1,123 @@
+//! The shops of the city: where the counter is, who stands behind it and when.
+
+use crate::places::facing;
+use glam::Vec2;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Market,
+    Corner,
+    Fuel,
+    Liquor,
+    Pharmacy,
+    Burgers,
+    Diner,
+    Pizza,
+    Guns,
+    Pawn,
+    Clothes,
+    Barber,
+    Bank,
+    Electronics,
+    Dealer,
+    TowLot,
+}
+
+/// What a robber finds.
+#[derive(Clone, Copy, Debug)]
+pub struct Till {
+    /// Seconds until the bag is full.
+    pub fill: f32,
+    pub payout: (f32, f32),
+    /// Seconds until there is money again.
+    pub cooldown: f32,
+}
+
+impl Kind {
+    /// From and to, in hours. 24 is midnight; from later than to runs over midnight; the same twice is always open.
+    pub fn hours(self) -> (f32, f32) {
+        match self {
+            Kind::Corner | Kind::Fuel | Kind::TowLot => (0.0, 24.0),
+            Kind::Market => (7.0, 23.0),
+            Kind::Liquor => (10.0, 23.0),
+            Kind::Pharmacy => (8.0, 21.0),
+            Kind::Burgers => (6.0, 24.0),
+            Kind::Diner => (6.0, 23.0),
+            Kind::Pizza => (11.0, 24.0),
+            Kind::Guns => (9.0, 21.0),
+            Kind::Pawn | Kind::Barber | Kind::Dealer => (9.0, 19.0),
+            Kind::Clothes | Kind::Electronics => (10.0, 20.0),
+            Kind::Bank => (9.0, 17.0),
+        }
+    }
+    pub fn till(self) -> Till {
+        let (fill, payout, cooldown) = match self {
+            Kind::Bank => (8.0, (180.0, 700.0), 140.0),
+            Kind::Guns => (5.0, (220.0, 600.0), 180.0),
+            Kind::Burgers | Kind::Diner | Kind::Pizza => (5.0, (90.0, 320.0), 65.0),
+            _ => (5.0, (55.0, 240.0), 65.0),
+        };
+        Till { fill, payout, cooldown }
+    }
+}
+
+pub fn is_open(hour: f32, (from, to): (f32, f32)) -> bool {
+    if from == to {
+        return true;
+    }
+    if from < to { hour >= from && hour < to } else { hour >= from || hour < to }
+}
+
+/// "07:00".
+pub fn clock(hour: f32) -> String {
+    let minutes = (hour.rem_euclid(24.0) * 60.0) as u32;
+    format!("{:02}:{:02}", minutes / 60, minutes % 60)
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Shop {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub kind: Kind,
+    /// Where the customer stands.
+    pub counter: Vec2,
+    /// Where the keeper stands.
+    pub keeper: Vec2,
+}
+impl Shop {
+    /// The keeper looks at the customer.
+    pub fn keeper_yaw(&self) -> f32 {
+        facing(self.keeper, self.counter)
+    }
+    pub fn open(&self, hour: f32) -> bool {
+        is_open(hour, self.kind.hours())
+    }
+}
+const fn shop(id: &'static str, name: &'static str, kind: Kind, counter: [f32; 2], keeper: [f32; 2]) -> Shop {
+    Shop { id, name, kind, counter: Vec2::from_array(counter), keeper: Vec2::from_array(keeper) }
+}
+
+/// How near the counter one must stand.
+pub const REACH: f32 = 1.8;
+
+/// Counters from the city export's anchors (seed 1704). The dealer's booth and the tow hut are ours: see `buildings`.
+#[rustfmt::skip]
+pub const SHOPS: [Shop; 17] = [
+    shop("market", "Wren Corner Market", Kind::Market, [72.97, 103.341], [72.97, 105.1]),
+    shop("armory", "Latch & Lead", Kind::Guns, [102.97, 104.221], [102.97, 106.1]),
+    shop("outfitter", "Thread & Tack", Kind::Clothes, [60.92, 104.341], [62.2, 105.6]),
+    shop("barber", "Barber", Kind::Barber, [88.97, 103.891], [87.7, 103.4]),
+    shop("bank-1", "Quay Credit Bank", Kind::Bank, [89.97, 153.616], [89.97, 155.45]),
+    shop("burger-1", "Gullet Burger", Kind::Burgers, [111.97, 153.616], [111.97, 155.45]),
+    shop("diner-1", "Marrow Diner", Kind::Diner, [100.97, 153.616], [100.97, 155.45]),
+    shop("liquor-1", "Cask & Crown Liquor", Kind::Liquor, [78.97, 153.616], [78.97, 155.45]),
+    shop("pawn-1", "Three Rings Pawn", Kind::Pawn, [67.97, 153.616], [67.97, 155.45]),
+    shop("pizza-1", "Slice Cellar", Kind::Pizza, [45.97, 153.616], [45.97, 155.45]),
+    shop("volt-1", "Volt & Wire", Kind::Electronics, [56.97, 153.616], [56.97, 155.45]),
+    shop("corner-1", "Kettle Corner Shop", Kind::Corner, [-489.133, -555.705], [-489.133, -553.9]),
+    shop("gas-1", "Brindle Fuel", Kind::Fuel, [-92.591, -113.283], [-92.591, -111.48]),
+    shop("grocer-1", "Fennel Grocer", Kind::Market, [-339.661, -537.005], [-338.6, -535.2]),
+    shop("pharmacy-1", "Lantern Pharmacy", Kind::Pharmacy, [-214.511, -543.505], [-214.511, -540.4]),
+    shop("dealer", "Wren Flat Motors", Kind::Dealer, [201.7, 268.5], [199.0, 268.5]),
+    shop("tow-lot", "City Tow Lot", Kind::TowLot, [258.5, 143.8], [258.5, 146.2]),
+];
