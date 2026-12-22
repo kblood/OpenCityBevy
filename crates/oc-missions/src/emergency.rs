@@ -120,6 +120,9 @@ impl Run {
         matches!(self.stage, Stage::Approach | Stage::Work(_) | Stage::Hospital).then_some(self.left.max(0.0))
     }
 
+    pub fn is_burning(&self) -> bool {
+        self.burning && matches!(self.stage, Stage::Approach | Stage::Work(_))
+    }
     pub fn goal(&self) -> Option<Vec2> {
         match self.stage {
             Stage::Approach | Stage::Work(_) => Some(self.site),

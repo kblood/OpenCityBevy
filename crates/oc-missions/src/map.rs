@@ -415,16 +415,13 @@ impl Map {
         Err("no free way from a pavement or a road".into())
     }
 
-    /// Whether a car can stand here and drive on to every other street.
+    /// Whether a car can come here: a lane passes, and nothing solid stands in it.
     pub fn by_car(&self, solids: &World, p: Vec2) -> Result<(), String> {
         let spot = self.nearest_lane(p, None).ok_or("no roads")?;
         if spot.off > 9.0 {
             return Err(format!("{:.0} m from the nearest lane", spot.off));
         }
-        if solids.rect_contact(p, spot.way, Vec2::new(1.0, 2.3), 0.4, 1.6).is_some_and(|c| c.depth > 0.3) {
-            return Err("something solid stands there".into());
-        }
-        Ok(())
+        fits(solids, spot.at, crate::map::heading(spot.way))
     }
 
     /// A free place for a car near `p`: `p` itself, or the nearest one along `way` that `taken` leaves free.
@@ -453,6 +450,14 @@ impl Map {
             }
         }
         best.map(|(_, s)| s)
+    }
+}
+
+/// Whether a car stands free at a place.
+pub fn fits(solids: &World, p: Vec2, yaw: f32) -> Result<(), String> {
+    match solids.rect_contact(p, forward(yaw), Vec2::new(0.95, 2.3), 0.4, 1.6) {
+        Some(c) if c.depth > 0.2 => Err(format!("something solid stands there ({:.1} m deep)", c.depth)),
+        _ => Ok(()),
     }
 }
 

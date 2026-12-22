@@ -124,11 +124,6 @@ impl Response {
     }
 }
 
-/// The two-tone siren: the pitch at a time, high and low in turn.
-pub fn siren(seconds: f64) -> f32 {
-    if seconds.rem_euclid(1.3) < 0.65 { 0.82 } else { 0.62 }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

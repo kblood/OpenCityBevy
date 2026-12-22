@@ -67,6 +67,8 @@ pub struct Check {
     pub yaw: f32,
     pub driving: Option<String>,
     pub cars: BTreeMap<String, (Vec2, f32)>,
+    /// The living.
+    pub people: BTreeMap<String, Vec2>,
 }
 
 /// What the map shows for a goal.
@@ -183,6 +185,28 @@ impl Run {
         (all > 1).then_some((done as u32, all as u32))
     }
 
+    /// Whether this person or car still has a part to play from the present goal on.
+    pub fn needs_person(&self, id: &str) -> bool {
+        self.mission.goals[self.goal..].iter().any(|g| {
+            g.needs.iter().any(|n| n == id)
+                || match &g.what {
+                    What::Follow { who, .. } | What::Chase { who, .. } | What::Escape { from: who, .. } => who == id,
+                    What::Eliminate { who } => who.iter().any(|w| w == id),
+                    What::Protect { who, against, .. } => who == id || against.iter().any(|w| w == id),
+                    _ => false,
+                }
+        })
+    }
+    pub fn needs_car(&self, id: &str) -> bool {
+        let driver = self.mission.people.iter().any(|(who, p)| p.drives.as_deref() == Some(id) && self.needs_person(who));
+        driver
+            || self.mission.goals[self.goal..].iter().any(|g| match &g.what {
+                What::Go { car, .. } | What::Deliver { car, .. } => car.as_deref() == Some(id),
+                What::Enter { car } => car == id,
+                _ => false,
+            })
+    }
+
     /// Everything the map should show for the present goal.
     pub fn marks(&self, s: &Sight) -> Vec<Mark> {
         let person = |id: &String| s.people.get(id).filter(|p| !p.dead).map(|p| p.at);
@@ -270,7 +294,8 @@ impl Run {
             self.fallen.clear();
         } else {
             let cars = s.cars.iter().map(|(id, c)| (id.clone(), (c.at, c.yaw))).collect();
-            self.check = Check { at: s.at, yaw: s.yaw, driving: s.driving.clone(), cars };
+            let people = s.people.iter().filter(|(_, p)| !p.dead).map(|(id, p)| (id.clone(), p.at)).collect();
+            self.check = Check { at: s.at, yaw: s.yaw, driving: s.driving.clone(), cars, people };
         }
         self.taken = vec![false; self.spots().len()];
         out.push(Event::Goal(self.goal));

@@ -17,3 +17,5 @@ pub mod run;
 pub mod taxi;
 #[cfg(feature = "game")]
 pub mod wants;
+#[cfg(test)]
+mod tests;

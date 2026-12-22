@@ -53,6 +53,9 @@ pub struct Actor {
     pub drives: Option<String>,
     #[serde(default)]
     pub yaw: f32,
+    /// After a followed walk they ride along in this car when the player drives it.
+    #[serde(default)]
+    pub rides: Option<String>,
     pub does: Does,
     #[serde(default)]
     pub weapon: Option<String>,
@@ -231,6 +234,7 @@ impl Mission {
                 None => {}
             }
         }
+        self.people.values().filter_map(|p| p.rides.as_ref()).try_for_each(car)?;
         for (n, goal) in self.goals.iter().enumerate() {
             let wrong = |why: String| format!("goal {}: {why}", n + 1);
             if goal.text.is_empty() || goal.limit.is_some_and(|l| l < 5.0) {

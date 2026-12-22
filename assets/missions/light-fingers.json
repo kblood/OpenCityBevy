@@ -1,0 +1,29 @@
+{
+  "id": "light-fingers",
+  "name": "Light Fingers",
+  "giver": "Tess Orrin",
+  "giver_seed": 4501,
+  "about": "Somebody lifted the cash box on market day. I know the coat, I know the shoes, and I know he cannot run forever.",
+  "pays": 560,
+  "after": ["loose-pages"],
+  "start": "plaza-market",
+  "people": {
+    "thief": { "name": "the thief", "seed": 4602, "at": "shop-barber-door", "does": "flees" },
+    "partner": { "name": "the partner", "seed": 4603, "drives": "hatch", "does": "flees", "from": 1 }
+  },
+  "cars": {
+    "hatch": { "name": "the hatchback", "model": "mote_hatch", "paint": "#c8a13a", "at": [156.79, 230.0], "yaw": 3.1416, "from": 1 }
+  },
+  "goals": [
+    { "goal": "chase", "who": "thief", "to": ["shop-diner-1-door", "shop-volt-1-door", "bus-stop-4", "hospital-1"], "radius": 2.5,
+      "text": "Catch the thief.",
+      "says": ["Tess: Grey coat, at the barber's. He has seen you already!"] },
+    { "goal": "chase", "who": "partner", "radius": 14.0, "hold": 4.0,
+      "to": [[303.198, 252.679], [303.198, 379.579], [448.433, 379.579], [448.433, 129.791], [152.24, 129.791], [152.24, 505.7], [597.7, 505.7]],
+      "text": "Stay on the partner's hatchback until they give up.",
+      "says": ["Thief: I never had it! My partner has it, the yellow hatchback on the next street!"] },
+    { "goal": "deliver", "to": "shop-pawn-1-door", "radius": 5.0, "text": "Bring the cash box to the pawn shop.",
+      "says": ["Tess: The pawnbroker keeps it for me tonight. Nobody robs a pawnbroker twice."] }
+  ],
+  "thanks": "The box, the coins and even the lid. $n for you."
+}
