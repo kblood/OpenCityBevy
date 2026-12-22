@@ -16,7 +16,7 @@ bevy = { version = "=0.20.1", default-features = false, features = [
     "bevy_gilrs", "bevy_render", "bevy_core_pipeline", "bevy_pbr", "bevy_sprite", "bevy_sprite_render",
     "bevy_mesh", "bevy_shader", "bevy_image", "bevy_camera", "bevy_color", "png", "keyboard", "mouse",
     # Sound through lewton and hound, not Symphonia. X11 only matters on Linux.
-    "bevy_audio", "vorbis", "wav", "x11",
+    "bevy_audio", "vorbis", "wav", "x11", "debug", "track_location",
 ] }
 bevy_ecs = { version = "=0.20.1", default-features = false, features = ["std"] }
 glam = { version = "0.33", features = ["serde"] }
