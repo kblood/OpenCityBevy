@@ -8,7 +8,7 @@
 //! - `grip key|aim|fire[+..]`: keeps these down through the steps that follow, until `grip off`; `swing right up`: one move of the
 //!   mouse, in radians, as for the weapon wheel
 //! - `police s`: tells where the patrol cars are
-//! - `walk x z`, `run x z`, `drive x z [speed] [through]`, `steal parked|driven|model [n]`, `out`, `dive`
+//! - `walk x z`, `run x z`, `sneak x z` (crouching), `drive x z [speed] [through]`, `steal parked|driven|model [n]`, `out`, `dive`
 //! - `meet [s]`: up to the nearest person in the street, until E would speak to them; `hitch [s]`: asks drivers who stand for a
 //!   ride until one takes the player along
 //! - `fight role n seconds`, `fire seconds [left|right|ahead]`
@@ -468,7 +468,9 @@ impl Play {
             }
         } else {
             let left = Vec2::new(c.yaw.cos(), -c.yaw.sin());
-            let door = flat(c.at) + left * (c.half.x + 0.75);
+            // To the nearer door at first, then to the driver's own: something may stand before the one towards the pavement.
+            let side = if self.t % 16.0 < 8.0 && left.dot(w.at() - flat(c.at)) < 0.0 { -1.0 } else { 1.0 };
+            let door = flat(c.at) + left * side * (c.half.x + 0.75);
             let to = if w.at().distance(door) < 1.0 { flat(c.at) } else { door };
             self.walk(w, hands, to, true, 0.3);
         }
@@ -1116,7 +1118,10 @@ fn act(
             send.teleport.write(Teleport { who: me_id, at, yaw: number(4, 0.0).to_radians() });
             done = Some(true);
         }
-        "walk" | "run" => {
+        "walk" | "run" | "sneak" => {
+            if word(0) == "sneak" {
+                hands.keys.push(KeyCode::KeyC);
+            }
             let there = play.walk(&w, &mut hands, to, word(0) == "run", 0.6);
             done = if there { Some(true) } else { (t > 240.0).then_some(false) };
         }

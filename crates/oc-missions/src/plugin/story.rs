@@ -88,6 +88,12 @@ pub fn think(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
     let ours = friends(&story.run, desk, hero);
     desk.heard.shots.retain(|(by, ..)| ours.contains(by));
     desk.heard.blasts.retain(|(by, ..)| ours.contains(by));
+    let Desk { troupe, heard, .. } = &mut *desk;
+    for e in troupe.list.iter_mut().filter(|e| e.job == Job::Story && !e.car) {
+        let car = st.seat(e.entity).map(|s| s.car);
+        e.harmed |= heard.hurts.iter().any(|(by, who)| *who == e.entity && ours.contains(by));
+        e.harmed |= heard.rams.iter().any(|(by, on, speed)| *speed > RAM && hero.wheel() == Some(*by) && car == Some(*on));
+    }
     story.den.hear(&mut story.run, &mut desk.troupe, &desk.heard, st);
     save_cars(&story.run, desk, st);
     let mut sight = look(&story, desk, st, hero);
@@ -390,6 +396,9 @@ fn save_cars(run: &Run, desk: &mut Desk, st: &mut Stage) {
 const SPENT: f32 = 0.25;
 const SAVED: f32 = 0.6;
 
+/// Metres a second at which a car of the player hurts who sits in the other.
+const RAM: f32 = 7.0;
+
 /// What the rules see this frame.
 fn look(story: &Story, desk: &Desk, st: &Stage, hero: &Hero) -> Sight {
     let mut s = Sight {
@@ -427,7 +436,7 @@ fn look(story: &Story, desk: &Desk, st: &Stage, hero: &Hero) -> Sight {
             let watches = !dead && watchers.contains(&&e.id);
             s.alarm |= watches && (e.alarmed || alarmed(e, st, hero, &desk.heard));
             let clear = watches && hero.off(pose.at) < 20.0 && st.clear(pose.at, hero.at());
-            let hurt = st.is_hurt(e.entity);
+            let hurt = e.harmed;
             s.people.insert(e.id.clone(), Seen { at: pose.at, yaw: pose.yaw, clear, dead, hurt, fleeing: e.fleeing });
         }
     }
@@ -463,7 +472,12 @@ fn happen(story: &mut Story, desk: &mut Desk, st: &mut Stage, hero: &Hero, event
             for id in over {
                 desk.troupe.dismiss_one(Job::Story, &id, st.now());
             }
-            for e in desk.troupe.list.iter_mut().filter(|e| e.job == Job::Story) {
+            // Not who walks a round: they would turn on their heel in the moment something is taken behind their back.
+            let on_round = |id: &str| {
+                let shadowed = matches!(&run.now().what, What::Shadow { who, .. } if who == id);
+                !shadowed && run.mission.people.get(id).is_some_and(|p| p.does == Does::Watches)
+            };
+            for e in desk.troupe.list.iter_mut().filter(|e| e.job == Job::Story && !on_round(&e.id)) {
                 (e.leg, e.pause) = (0, 0.0);
             }
             if story.run.now().guards.is_some() {

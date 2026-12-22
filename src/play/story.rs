@@ -199,14 +199,14 @@ impl Told {
                 _ => Some(false),
             },
             "taxi" => now.map_or(Some(false), |n| {
-                // Not over those who cross in front of it.
+                // Not over those who cross in front of it, but nobody stops for soldiers who shoot.
                 let ahead = Vec2::new(n.yaw.sin(), n.yaw.cos());
                 let crosses = |p: &Man| {
                     let off = flat(p.at - n.at);
                     let along = off.dot(ahead);
                     !p.dead && p.seated.is_none() && (0.0..9.0).contains(&along) && (off - ahead * along).length() < 2.0
                 };
-                if craft.is_none() && w.people.iter().any(crosses) {
+                if craft.is_none() && number(4, 5.0) < 10.0 && w.people.iter().any(crosses) {
                     return steer((vec![KeyCode::Space], false), 90.0);
                 }
                 steer(pilot::taxi(craft.is_some(), &n, to, number(3, 4.0), number(4, 5.0)), 90.0)
@@ -265,14 +265,14 @@ impl Told {
                 if there || self.end == Some(false) { Some(there) } else { (t > 240.0).then_some(false) }
             }
             "behind" => {
-                // In when nobody who watches looks that way, and not into their arms: running is heard at 7 m.
+                // In when nobody who watches looks that way, and not into their arms: who runs is heard at 7 m.
                 let looks = |p: &&Man| {
                     let way = to - flat(p.at);
                     let far = way.length();
                     p.role == Role::Story
                         && !p.dead
                         && far < 30.0
-                        && (far < 9.0 || Vec2::new(p.yaw.sin(), p.yaw.cos()).dot(way) > -0.2 * far)
+                        && (far < 7.6 || Vec2::new(p.yaw.sin(), p.yaw.cos()).dot(way) > -0.2 * far)
                 };
                 if first {
                     play.part = 0.0;
@@ -317,12 +317,16 @@ impl Told {
         let near = |c: &&Wagon| c.vehicle.model == model && c.vehicle.shape > 0.05;
         let car = w.cars.iter().filter(near).min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)));
         let Some(car) = car else { return (play.t > most).then_some(false) };
-        if w.me.seated.is_some_and(|s| s.car == car.id) {
-            return Some(true);
+        if let Some(seat) = w.me.seated {
+            if seat.car != car.id {
+                play.leave(w, hands);
+            }
+            return if seat.car == car.id { Some(true) } else { (play.t > most).then_some(false) };
         }
         let far = flat(car.at).distance(w.at());
         let offers = w.prompt.text.starts_with("F ") && !w.prompt.text.contains("GET OFF");
-        if w.game.reach == Some(car.id) || offers && far < car.half.z + 3.0 {
+        // Not into the one next to it.
+        if w.game.reach.map_or(offers && far < car.half.z + 3.0, |c| c == car.id) {
             if play.t % 0.8 < 0.15 {
                 hands.keys.push(KeyCode::KeyF);
             }
