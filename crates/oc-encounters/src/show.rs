@@ -261,7 +261,8 @@ pub enum Beat {
     Wait,
 }
 
-/// The longest that any scene lasts, twice that when the player is in the middle of it, and how long one waits for a player who does not come.
+/// The longest that any scene lasts, or half of it when the player is in the middle of something, and how long one waits for a
+/// player who does not come.
 const LONGEST: f64 = 420.0;
 const UNSEEN: f64 = 100.0;
 /// Farther than this the player has gone somewhere else.
