@@ -115,7 +115,12 @@ impl Game {
 
 /// The player walked away along the pavement and stands 40 m further; the dog has come out of the car behind them.
 fn followed_by_a_dog() -> Game {
+    followed_past(&[])
+}
+/// The same with cars parked along the kerb there.
+fn followed_past(parked: &[Vec3]) -> Game {
     let mut g = Game::hunt(2);
+    parked.iter().for_each(|at| _ = g.make_car(*at, PI / 2.0, 1));
     let car = g.car_of_the_hunt(Vec2::new(0.0, -74.0), 0.0);
     g.run(0.1);
     g.gets_out(car);
@@ -167,6 +172,19 @@ fn caught_by_a_dog() -> (Game, Entity) {
     }
     assert_eq!(g.holder(), Some(dog));
     (g, dog)
+}
+
+#[test]
+fn a_dog_goes_round_parked_cars() {
+    // Bumper to bumper between the police car and the pavement with the trail.
+    let mut g = followed_past(&[-1.0, 3.2, 7.4, 11.6].map(|x| Vec3::new(x, 0.0, -85.5)));
+    let mut said = String::new();
+    for _ in 0..60 {
+        if !said.contains("let the dog go") {
+            said += &g.listen(0.5).0;
+        }
+    }
+    assert!(said.contains("let the dog go") && !said.contains("lost the trail"), "{said}");
 }
 
 impl Game {

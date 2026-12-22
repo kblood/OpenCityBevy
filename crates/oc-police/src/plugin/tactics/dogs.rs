@@ -5,7 +5,7 @@ use crate::{
     ahead,
     dog::{self, Grip, Held},
     flat, force, nav, officer,
-    plugin::{Cop, Duty, Out, POLICE, Police, Unit, boats::Aboard, line},
+    plugin::{Cop, Duty, Out, POLICE, Police, Unit, boats::Aboard, line, officers},
     wants::{Dog, PlayerHeld},
     yaw_of,
 };
@@ -154,7 +154,8 @@ pub fn dogs(
                 unit: cop.unit,
                 handler: who,
                 mood: Mood::Track(at),
-                until: now + GIVES_UP,
+                // The way from the car to where the trail begins is longer than from one point to the next.
+                until: now + GIVES_UP + f64::from(start.distance(at) / dog::TRACKS),
                 scent: when,
                 told_at: now,
                 bark_at: now + 2.0,
@@ -183,6 +184,7 @@ pub fn dogs(
         return;
     }
     let (eye, forward) = view.map_or((there, Vec3::Z), |v| (v.eye, v.forward));
+    let cars = officers::outlines(&p.cars);
     for (me, body, mut hound) in &mut dogs {
         let h = &mut *hound;
         let here = flat(body.at);
@@ -324,7 +326,7 @@ pub fn dogs(
         }
         h.way = Vec2::ZERO;
         if let Some((to, speed)) = goal {
-            h.way = h.walker.way(&town.solids, &[], body.at, to, now, clock.dt, &mut 1);
+            h.way = h.walker.way(&town.solids, &cars, body.at, to, now, clock.dt, &mut 1);
             h.speed = speed;
         }
         let loud = matches!(h.mood, Mood::Warns(_) | Mood::Chase(_) | Mood::Holds);
@@ -341,7 +343,7 @@ pub fn dogs(
             let gap = flat(own.at).distance(here);
             *walk = Walk { face: Some(yaw_of(here - flat(own.at))), ..Walk::default() };
             if gap > 2.5 {
-                walk.way = h.leash.way(&town.solids, &[], own.at, here, now, clock.dt, &mut 1);
+                walk.way = h.leash.way(&town.solids, &cars, own.at, here, now, clock.dt, &mut 1);
                 (walk.speed, walk.face) = (if gap > 5.0 { officer::RUN } else { dog::TRACKS }, None);
             }
         }
