@@ -310,7 +310,7 @@ fn calm(act: &mut Act, to: Act) {
 }
 
 /// How often somebody looks whether they can go straight there by now.
-const LOOK_SECONDS: f64 = 1.5;
+const LOOK_SECONDS: f64 = 1e9;
 /// On an airfield or a big yard the nearest pavement is farther off than this, and nobody goes there first.
 const OPEN: f32 = 12.0;
 
@@ -518,7 +518,7 @@ impl Extra {
         let Some(pose) = st.pose(self.entity) else { return false };
         let (gap, block) = st.gap(self.entity, pose, self.driver.passes());
         let half = st.bodies.get(self.entity).map_or(0.9, |b| b.1.half.x);
-        let round = self.driver.round(pose, half, gap, block, st.dt());
+        let round = self.driver.round(pose, half, gap, block, 0.0);
         let feet = round.unwrap_or_else(|| self.driver.step(pose, pace, gap, stop, st.dt()));
         self.feet(st, feet);
         stop && self.driver.arrived(pose)

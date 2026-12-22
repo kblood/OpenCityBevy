@@ -468,7 +468,7 @@ fn happen(story: &mut Story, desk: &mut Desk, st: &mut Stage, hero: &Hero, event
                 let shadowed = matches!(&run.now().what, What::Shadow { who, .. } if who == id);
                 !shadowed && run.mission.people.get(id).is_some_and(|p| p.does == Does::Watches)
             };
-            for e in desk.troupe.list.iter_mut().filter(|e| e.job == Job::Story && !on_round(&e.id)) {
+            for e in desk.troupe.list.iter_mut().filter(|e| e.job == Job::Story && (!on_round(&e.id) || st.now() >= 0.0)) {
                 (e.leg, e.pause) = (0, 0.0);
             }
             if story.run.now().guards.is_some() {
