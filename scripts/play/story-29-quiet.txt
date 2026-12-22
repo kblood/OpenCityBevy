@@ -46,7 +46,8 @@ shot out
 state
 # The yard is off the road, behind a row of trees.
 bring 290 404 0
-taxi 287 415 4 4
+taxi 286 418 2.5 4
+hold space 1
 reach 20 phone
 won 60
 wait 3
