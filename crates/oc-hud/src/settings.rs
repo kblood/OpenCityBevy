@@ -20,6 +20,8 @@ pub const LIMITS: [u32; 3] = [0, 60, 30];
 pub const FOV: u8 = 60;
 pub const FOVS: (u8, u8) = (45, 85);
 pub const WOBBLES: [&str; 3] = ["Off", "Subtle", "Strong"];
+/// What the light, the wet streets and the weather may cost. docs/LOOK.md says what each step has.
+pub const QUALITIES: [&str; 3] = ["Low", "Middle", "High"];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
@@ -27,7 +29,11 @@ pub const WOBBLES: [&str; 3] = ["Off", "Subtle", "Strong"];
 pub struct Settings {
     /// Index into [`PICTURES`].
     pub picture: usize,
+    /// Index into [`QUALITIES`].
+    pub quality: usize,
     pub dither: bool,
+    /// Dark lines round things.
+    pub outline: bool,
     /// How much the corners of things snap to the picture's dots; index into [`WOBBLES`].
     pub wobble: usize,
     pub full_screen: bool,
@@ -80,7 +86,9 @@ impl Default for Settings {
     fn default() -> Settings {
         Settings {
             picture: 2,
+            quality: 1,
             dither: true,
+            outline: false,
             wobble: 1,
             full_screen: false,
             limit: 0,
@@ -132,6 +140,7 @@ impl Settings {
     /// Whatever the file says, every value is one the game can use.
     fn tidy(mut self) -> Settings {
         self.picture = self.picture.min(PICTURES.len() - 1);
+        self.quality = self.quality.min(QUALITIES.len() - 1);
         self.wobble = self.wobble.min(WOBBLES.len() - 1);
         self.limit = self.limit.min(LIMITS.len() - 1);
         for v in [&mut self.volume, &mut self.effects, &mut self.radio, &mut self.voices] {

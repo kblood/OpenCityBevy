@@ -656,6 +656,7 @@ pub fn report(world: &mut World, spot: Vec3, reach: f32) -> Vec<String> {
     let mut all = world.query_filtered::<(Entity, &Person, &Body, Option<&Cop>, &Act, &Walk), (Without<Dead>, Without<Seated>)>();
     let near: Vec<_> = all.iter(world).filter(|p| p.1.role == Role::Officer && p.2.at.distance(spot) < reach).collect();
     let p = world.resource::<Police>();
+    let solids = &world.resource::<Town>().solids;
     let mut lines = vec![format!("fronts {:.0?} busted {:?} stars {}", p.fronts, p.busted.is_some(), p.level.stars())];
     for (e, _, body, cop, act, walk) in near {
         let Some(cop) = cop else {
@@ -665,15 +666,18 @@ pub fn report(world: &mut World, spot: Vec3, reach: f32) -> Vec<String> {
         let unit = world.get::<Unit>(cop.unit);
         let car = world.get::<Body>(cop.unit).map(|b| (b.at.distance(body.at), b.at.distance(spot)));
         let seats = world.get::<Vehicle>(cop.unit).map(|v| v.seats.map(|s| s.map(|s| p.alive(s))));
+        let to = force::make_way(&p.fronts, flat(body.at), flat(spot), |q| nav::stands(solids, body.at.y, q, &[]));
         let unit = unit.map(|u| {
             let crew = u.crew.iter().filter(|c| p.alive(**c)).count();
             format!("{:?} out {} for {:.1} s tipped {} crew {crew}", u.duty, u.out, now - u.since, u.tipped)
         });
         lines.push(format!(
-            "{} at {:.0} off {:.0}: {unit:?} seat {} car off {car:.0?} seats {seats:?} post {} down {} {act:?} {:.1} m/s",
+            "{} at {:.1} {:.1} off {:.0} to {to:.0?} open {}: {unit:?} seat {} car off {car:.0?} seats {seats:?} post {} down {} {act:?} {:.1} m/s",
             cop.number,
-            body.at,
+            body.at.x,
+            body.at.z,
             body.at.distance(spot),
+            to.is_some_and(|to| nav::clear(solids, body.at, to, &[])),
             cop.seat,
             cop.post.is_some(),
             now < cop.down_until,
