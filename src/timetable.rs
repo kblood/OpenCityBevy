@@ -240,6 +240,8 @@ mod tests {
     fn wrapped_systems_run_as_before_and_their_time_is_found() {
         let mut app = App::new();
         app.init_resource::<Log>().init_resource::<Timetable>();
+        // An empty app has systems of its own already.
+        claim(&mut app, "bevy");
         app.add_systems(
             Update,
             (
@@ -270,9 +272,9 @@ mod tests {
         assert_eq!((log.iter().filter(|l| **l == "slept").count(), log.len()), (3, 9));
         let report = app.world_mut().resource_mut::<Timetable>().report();
         let rows = report["rows"].as_array().unwrap();
-        assert_eq!(rows.len(), 2, "{report:#}");
-        assert_eq!((&rows[0]["crate"], &rows[1]["crate"]), (&json!("slow"), &json!("quick")));
-        assert_eq!((&rows[0]["systems"], &rows[1]["systems"]), (&json!(1), &json!(3)));
+        assert!(rows[0]["crate"] == "slow" && rows[0]["systems"] == 1, "the dearest comes first: {report:#}");
+        assert!(rows.iter().any(|r| r["crate"] == "quick" && r["systems"] == 3), "{report:#}");
+        assert!(!rows.iter().any(|r| r["crate"] == "empty"), "{report:#}");
         assert!(rows[0]["ms"]["average"].as_f64().unwrap() >= 3.9 && rows[0]["worst"]["ofSystem"] == 1, "{report:#}");
         let slowest = report["slowestFrames"].as_array().unwrap();
         assert!(slowest.len() == 2 && slowest[0]["most"][0][0] == "slow", "{report:#}");
