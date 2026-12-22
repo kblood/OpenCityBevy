@@ -1,9 +1,11 @@
 //! Who they are: tables only. One file for each of them.
 
 mod barnaby;
+mod ingrith;
 mod juno;
 mod leopoldine;
 mod mina;
+mod osric;
 mod pell;
 
 use crate::scenes::Scene;
@@ -12,10 +14,12 @@ use std::{
     f32::consts::{FRAC_PI_2, PI},
 };
 
-pub static PEOPLE: [&Person; 5] = [&juno::JUNO, &barnaby::BARNABY, &pell::PELL, &leopoldine::LEOPOLDINE, &mina::MINA];
+pub static PEOPLE: [&Person; 7] =
+    [&juno::JUNO, &barnaby::BARNABY, &pell::PELL, &leopoldine::LEOPOLDINE, &mina::MINA, &osric::OSRIC, &ingrith::INGRITH];
 
 /// What the city looks like because of them, in the same order.
-pub static SCENES: [&[Scene]; 5] = [juno::SCENES, barnaby::SCENES, pell::SCENES, leopoldine::SCENES, mina::SCENES];
+pub static SCENES: [&[Scene]; 7] =
+    [juno::SCENES, barnaby::SCENES, pell::SCENES, leopoldine::SCENES, mina::SCENES, osric::SCENES, ingrith::SCENES];
 
 pub struct Person {
     /// Goes into the save.
