@@ -420,10 +420,11 @@ fn texel(layer: Layer, x: usize, y: usize) -> [f32; 4] {
             grey(0.49 + patch * 0.10 + speck * 0.10 + stone - if crack { 0.15 } else { 0.0 })
         }
         Layer::Pavement => {
-            let (i, j) = (xi / 32, yi / 32);
-            let joint = x.is_multiple_of(32) || y.is_multiple_of(32);
+            // Slabs of a metre.
+            let (i, j) = (xi / 16, yi / 16);
+            let joint = x.is_multiple_of(16) || y.is_multiple_of(16);
             let stain = (cloud(x, y, 7, 8) - 0.62).max(0.0) * 0.35;
-            grey(0.5 + (chance(i, j, 3) - 0.5) * 0.07 + speck * 0.06 - stain - if joint { 0.13 } else { 0.0 })
+            grey(0.5 + (chance(i, j, 3) - 0.5) * 0.06 + speck * 0.06 - stain - if joint { 0.075 } else { 0.0 })
         }
         Layer::Kerb => grey(0.5 + speck * 0.08 - if x.is_multiple_of(32) { 0.12 } else { 0.0 }),
         Layer::Grass => {
@@ -633,12 +634,14 @@ fn decal(which: usize, x: usize, y: usize) -> [f32; 4] {
         }
         cell::OIL => shaded(0x1b1b1e, 0.9 + 0.2 * speck, (0.95 - (r + ragged(12.0)) / 15.0).clamp(0.0, 0.62)),
         cell::CRACK => {
+            // Each row reaches as far aside as the next one begins, or the line would fall apart into chips.
             let line = |k: i32, at: f32| {
-                let bend = (cloud(y * 4, 0, 8, k) - 0.5) * 16.0 + (cloud(y * 4, 0, 32, k + 1) - 0.5) * 4.0;
-                (u - at - bend).abs() < 0.75
+                let bend = |y: usize| at + (cloud(y * 4, 0, 8, k) - 0.5) * 16.0 + (cloud(y * 4, 0, 32, k + 1) - 0.5) * 2.5;
+                let (a, b) = (bend(y), bend(y + 1));
+                (a.min(b) - 0.5..=a.max(b) + 0.5).contains(&u)
             };
             let side = line(63, 5.0) && y > 14;
-            ink(0x1f2022, if line(61, -2.0) || side { 0.85 } else { 0.0 })
+            ink(0x2a2a29, if line(61, -2.0) || side { 1.0 } else { 0.0 })
         }
         cell::LEAVES => {
             let (i, j) = (xi / 2, yi / 2);
@@ -1213,6 +1216,26 @@ mod tests {
         // Paper has none, and no colour runs over.
         let inks = (0..16 * 32 * 32).map(|i| poster(i as i32 / 1024, i % 32, i / 32 % 32));
         assert!(inks.into_iter().all(|c| c[3] == 1.0 && c.iter().take(3).all(|v| (0.0..=1.0).contains(v))));
+    }
+
+    #[test]
+    fn a_crack_is_one_line() {
+        let row = |y: usize| (0..32).filter(|x| decal(cell::CRACK, *x, y)[3] > 0.5).collect::<Vec<usize>>();
+        for y in 0..31 {
+            let (here, next) = (row(y), row(y + 1));
+            assert!((1..14).contains(&here.len()), "{y}: {here:?}");
+            assert!(here.iter().any(|a| next.iter().any(|b| a.abs_diff(*b) <= 1)), "{y}: {here:?} {next:?}");
+        }
+    }
+
+    #[test]
+    fn lawns_stand_up_only_in_high_and_low_has_none_of_it() {
+        let lawn = RETRO.split_once("fn meadow(").unwrap().1.split_once("\n}").unwrap().0;
+        assert!(RETRO.contains("in.layer == GRASS && n.y > 0.7 && rich > 0.5) {") && lawn.matches("for (").count() == 1);
+        assert!(lawn.find("look.beam_dir.w > 1.5").unwrap() < lawn.find("for (").unwrap());
+        // A slab is a metre, and the whole tile has a round number of them.
+        let light = |x: usize| (0..N).map(|y| texel(Layer::Pavement, x, y)[0]).sum::<f32>();
+        assert!((0..N).all(|x| (light(x) < light((x + 8) % N) - 5.5) == x.is_multiple_of(16)));
     }
 
     /// A wall before the sky, a corner between two walls, and everything as the shader has it.

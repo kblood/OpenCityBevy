@@ -478,6 +478,40 @@ fn mirror(at: vec3<f32>, eye: vec3<f32>, n: vec3<f32>, soft: f32) -> vec3<f32> {
     return c;
 }
 
+// Grass in Middle and High: greener and drier stretches, tussocks, worn spots and flowers, from the place in the world, so that nothing
+// comes back every eight metres. In High the grass close by stands up. `grain` is the texel.
+fn meadow(grass: vec3<f32>, grain: f32, at: vec2<f32>, eye: vec3<f32>, distance: f32) -> vec3<f32> {
+    let mid = noise(at * 0.17 + 7.0) * 0.65 + noise(at * 0.61) * 0.35;
+    let dry = smoothstep(0.35, 0.75, noise(at * 0.021) * 0.55 + mid * 0.45);
+    var c = grass * mix(vec3<f32>(0.90, 0.99, 0.86), vec3<f32>(1.07, 1.01, 0.89), dry);
+    c *= 1.0 + (mid - 0.5) * 0.30 + (noise(at * 2.1) - 0.5) * 0.28 * (1.0 - smoothstep(35.0, 110.0, distance));
+    let worn = smoothstep(0.66, 0.84, noise(at * 0.23 + 31.0) * 0.62 + noise(at * 1.3) * 0.38) * (0.75 - 0.5 * smoothstep(30.0, 120.0, distance));
+    c = mix(c, vec3<f32>(0.52, 0.47, 0.35) * (0.75 + 0.5 * grain), worn);
+    let near = 1.0 - smoothstep(12.0, 24.0, distance);
+    if (look.beam_dir.w > 1.5 && near > 0.0) {
+        // The look goes down through 17 cm of grass in eight steps, until it meets a blade that is tall enough: light tips, dark ground.
+        let way = eye.xz / max(-eye.y, 0.05) * 0.17;
+        let tall = (0.45 + 0.95 * noise(at * 0.9)) * (1.0 - worn);
+        var bright = 0.74;
+        for (var k = 0u; k < 8u; k++) {
+            let high = 1.0 - (f32(k) + 0.5) / 8.0;
+            let blade = floor((at - way * high) * 20.0);
+            let h = hash(blade);
+            if ((h * h * 0.8 + 0.2) * tall > high) {
+                bright = 0.59 + 0.50 * high + 0.30 * hash(blade + 77.0);
+                break;
+            }
+        }
+        c *= mix(1.0, bright, near);
+    }
+    // Flowers, more of them in some places. Farther away each is wider, or it would come and go.
+    let cell = floor(at * 2.6);
+    if (distance < 30.0 && hash(cell + 5.0) > 1.02 - 0.11 * noise(at * 0.09 + 3.0) && length(at * 2.6 - cell - 0.5) < 0.17 + 0.012 * distance) {
+        c = select(vec3<f32>(0.93, 0.80, 0.28), vec3<f32>(0.95, 0.93, 0.85), hash(cell + 9.0) > 0.5);
+    }
+    return c;
+}
+
 // What the line drawer (assets/sky/lines.wesl) wants to know of a pixel: which way its face looks and how far it is, in 8 bits.
 fn edge_id(n: vec3<f32>, distance: f32, thing: bool, leaf: bool) -> f32 {
     var kind = 1u;
@@ -515,7 +549,8 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     let across = dpdx(in.uv) * 0.13;
     let down = dpdy(in.uv) * 0.13;
     if (in.layer == GRASS) {
-        texel = mix(texel, textureSampleGrad(skins, skins_sampler, in.uv * 0.13, in.layer, across, down), smoothstep(30.0, 170.0, distance));
+        let share = smoothstep(30.0, 170.0, distance) * select(1.0, 0.4, look.beam_dir.w > 0.5);
+        texel = mix(texel, textureSampleGrad(skins, skins_sampler, in.uv * 0.13, in.layer, across, down), share);
     }
 
     if (in.code == SKY) { return finish(sky(eye), threshold); }
@@ -672,12 +707,14 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         }
         base *= mix(0.72, 1.0, smoothstep(0.0, 1.8, in.world.y + 0.5 * uneven));
     } else if (in.layer >= 1u && in.layer <= 2u && n.y > 0.7 && rich > 0.5) {
-        base *= 0.87 + 0.25 * noise(in.world.xz * 0.085);
+        base *= 0.83 + 0.22 * noise(in.world.xz * 0.085) + 0.11 * noise(in.world.xz * 0.77 + 4.0);
         if (in.layer == 2u) {
-            // Bands of darker stone every eight metres.
+            // Narrow bands of darker stone every eight metres.
             let band = abs(fract(in.world.xz / 8.0) - 0.5);
-            base *= 1.0 - 0.13 * step(0.47, max(band.x, band.y)) * (1.0 - smoothstep(60.0, 130.0, distance));
+            base *= 1.0 - 0.07 * step(0.4845, max(band.x, band.y)) * (1.0 - smoothstep(40.0, 90.0, distance));
         }
+    } else if (in.layer == GRASS && n.y > 0.7 && rich > 0.5) {
+        base = meadow(base, texel.g, in.world.xz, eye, distance);
     }
 
     // ---- what is wet mirrors `reflects` of what stands over it
