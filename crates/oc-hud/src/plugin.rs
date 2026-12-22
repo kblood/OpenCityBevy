@@ -190,7 +190,6 @@ impl Orders<'_> {
 }
 
 fn input(
-    time: Res<Time>,
     hands: Hands,
     mut orders: Orders,
     picture: Res<HudPicture>,
@@ -205,7 +204,8 @@ fn input(
     mut hud: ResMut<Hud>,
 ) {
     let hud = &mut *hud;
-    let dt = time.delta_secs().min(0.1);
+    // The game's own time stands still in a pause, and held keys must not.
+    let dt = orders.real.delta_secs().min(0.1);
     if let Some(side) = hud.devices.read(&hands.keys, &hands.buttons, hands.motion.delta, hands.scroll.delta.y, hands.pads.iter()) {
         pad.set_if_neq(OnPad(side == Side::Pad));
     }
@@ -221,8 +221,7 @@ fn input(
         hud.pages.show(Page::Title);
     }
     if orders.photo.on && ready && !orders.title.0 {
-        // The game stands still, and so does its time.
-        let photo = aim_photo(hud, &hands, &settings, orders.real.delta_secs().min(0.1));
+        let photo = aim_photo(hud, &hands, &settings, dt);
         pressed.focus = Focus::Paused;
         if !photo.on {
             hud.pages.after_photo();
@@ -818,7 +817,7 @@ fn show(
         Screen::Nothing
     } else if let Some(framed) = &game.finder.0 {
         hud.feed.step(dt);
-        Screen::Finder(Box::new(finder_shown(hud, framed, desk.bindings, side)))
+        Screen::Finder(Box::new(finder_shown(hud, framed, desk.bindings, side, game.photo.on)))
     } else if game.photo.on {
         // The camera answers in the next frame.
         Screen::Nothing
@@ -856,7 +855,8 @@ fn show(
     }
 }
 
-fn finder_shown(hud: &Hud, f: &Framed, bindings: &Bindings, side: Side) -> FinderShown {
+fn finder_shown(hud: &Hud, f: &Framed, bindings: &Bindings, side: Side, still: bool) -> FinderShown {
+    // In photo mode time stands still, and what is being said would stand before the list all the while. It goes on afterwards.
     FinderShown {
         title: f.title.clone(),
         right: f.right.clone(),
@@ -866,8 +866,8 @@ fn finder_shown(hud: &Hud, f: &Framed, bindings: &Bindings, side: Side) -> Finde
         note: f.note.clone(),
         flash: f.flash,
         bare: f.bare,
-        line: hud.feed.first_line(),
-        notice: hud.feed.first_notice(),
+        line: if still { Default::default() } else { hud.feed.first_line() },
+        notice: if still { Default::default() } else { hud.feed.first_notice() },
     }
 }
 

@@ -229,18 +229,19 @@ fn feet_that_are_down_do_not_slide() {
 
 #[test]
 fn stairs_are_climbed_on_the_steps() {
-    for up in [true, false] {
+    for (up, speed) in [(true, 1.4), (false, 1.4), (false, 3.2)] {
         let solids = stairs(up);
-        let (mut z, mut y) = (-0.5, solids.ground(Vec2::new(0.0, -0.5), 9.0, 0.0));
-        let mut f = person(6);
+        let mut z = if up { -0.5 } else { 0.95 };
+        let mut y = solids.ground(Vec2::new(0.0, z), 9.0, 0.0);
+        let (start, mut f) = (y, person(6));
         let [slid, under, _] = walk(&mut f, &solids, 5.5, |t| {
-            z += along(t, 1.4, 6.0) * DT;
+            z += along(t, speed, 6.0) * DT;
             // As core lifts a body onto a step.
             y += (solids.ground(Vec2::new(0.0, z), y + 0.45, 0.14) - y) * (1.0 - (-22.0 * DT).exp());
             (Vec3::new(0.0, y, z), 0.0, Doing::Move)
         });
-        assert!(z > 5.0);
-        assert!(slid < 0.02 && under < 0.05, "up {up}: slid {slid}, {under} in a step");
+        assert!((y - start).abs() > 3.0);
+        assert!(slid < 0.02 && under < 0.05, "up {up}, {speed} m/s: slid {slid}, {under} in a step");
     }
 }
 
@@ -270,11 +271,42 @@ fn soles_lie_on_a_slope() {
 #[test]
 fn whoever_is_put_on_an_edge_stands_on_it() {
     let jetty = World::from_boxes(vec![Obb::new(Vec3::new(5.0, 2.5, 0.0), Vec3::new(10.0, 5.0, 4.0), 0.0, 0.0, Solid::Floor)]);
-    let mut f = person(1);
-    for _ in 0..60 {
-        f.update(&Now { at: Vec3::new(0.02, 5.0, 0.0), ..now(&jetty) });
-        let low = LEG.map(|leg| f.bones[leg + 2].translation.y).into_iter().fold(f.bones[HIPS].translation.y - 0.7, f32::min);
-        assert!((5.0..5.4).contains(&low), "{low}");
+    // Put there, and come down on it from a jump.
+    for drop in [0.0, 1.0] {
+        let mut f = person(1);
+        for i in 0..60 {
+            let y = 5.0 + (drop - 7.0 * (i as f32 * DT).powi(2)).max(0.0);
+            f.update(&Now { at: Vec3::new(0.02, y, 0.0), ..now(&jetty) });
+            let low = LEG.map(|leg| f.bones[leg + 2].translation.y).into_iter().fold(f.bones[HIPS].translation.y - 0.7, f32::min);
+            assert!((5.0..5.4 + drop).contains(&low), "from {drop} m, frame {i}: {low}");
+        }
+    }
+}
+
+/// Up to the edge of a quay people go as on any ground: the foot that steps out over it does not reach for the bottom.
+#[test]
+fn nobody_sinks_before_an_edge() {
+    // The lowest hips and ankles over the ground, on the way to z = 0.
+    let lowest = |solids: &World, high: f32, speed: f32, mut z: f32| {
+        let (mut f, mut low) = (person(6), [f32::MAX; 2]);
+        while z < 0.0 {
+            f.update(&Now { at: Vec3::new(0.0, high, z), ..now(solids) });
+            let y = |bone: usize| f.bones[bone].translation.y - high;
+            low = [low[0].min(y(HIPS)), low[1].min(y(LEG[0] + 2)).min(y(LEG[1] + 2))];
+            z += speed * DT;
+        }
+        low
+    };
+    for (speed, high) in [(1.4, 1.2), (1.4, 5.0), (3.6, 1.2), (3.6, 5.0), (5.5, 5.0)] {
+        let middle = Vec3::new(0.0, high / 2.0, -10.0);
+        let quay = World::from_boxes(vec![Obb::new(middle, Vec3::new(8.0, high, 20.0), 0.0, 0.0, Solid::Floor)]);
+        for from in [-6.0, -6.2, -6.4, -6.6, -6.8, -7.0] {
+            let (flat, edge) = (lowest(&World::default(), 0.0, speed, from), lowest(&quay, high, speed, from));
+            assert!(
+                edge[0] > flat[0] - 0.08 && edge[1] > flat[1] - 0.04,
+                "{speed} m/s, {high} m, from {from}: {edge:?}, on flat ground {flat:?}"
+            );
+        }
     }
 }
 

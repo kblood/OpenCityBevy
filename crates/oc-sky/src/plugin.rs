@@ -50,6 +50,7 @@ impl Plugin for SkyPlugin {
             .init_resource::<Signals>()
             .init_resource::<Posts>()
             .init_resource::<Here>()
+            .init_resource::<Indoors>()
             .init_resource::<Sky>()
             .init_resource::<Effects>()
             .init_resource::<Streets>()
@@ -334,6 +335,7 @@ fn show_light(
     time: Res<Time>,
     town: Option<Res<Town>>,
     pool: Res<Effects>,
+    room: Res<Indoors>,
     cars: Cars,
 ) {
     sky.look_up -= time.delta_secs();
@@ -355,6 +357,7 @@ fn show_light(
         drops: sky.drops.as_vec3().extend(look.rain),
         fall: sky.fall,
         filter: light.filter,
+        room: room.0,
     };
 }
 

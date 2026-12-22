@@ -29,11 +29,15 @@ const PEOPLE_NEAR: f32 = 75.0;
 const CARS_NEAR: f32 = 120.0;
 /// Noises and shots farther away are not passed on.
 const HEARD: f32 = 320.0;
+/// Shots and blasts so near keep the people with the dogs at home, for so many seconds; and so long after a hunt.
+const SHOOTING: f32 = 130.0;
+const AFRAID: f32 = 30.0;
+const HUNTED: f32 = 10.0;
 /// Horns and sirens go on and on; animals start at the first one only.
 const AGAIN: f64 = 1.5;
 /// Prompts: less than whatever else the key does here, or an animal beside the door would hide the shop, the hideout or the way
 /// past a scene; a board less than an animal.
-const RANK: u8 = 1;
+const RANK: u8 = 2;
 const BOARD_RANK: u8 = 0;
 /// How far a fist or a bat reaches, and how wide it hits.
 const ARM: f32 = 0.9;
@@ -168,7 +172,7 @@ fn still(p: Vec2) -> f32 {
 fn think(
     mut commands: Commands,
     (town, clock, view, pressed): (Res<Town>, Res<Clock>, Res<View>, Res<Pressed>),
-    (weather, swell, wet): (Option<Res<Weather>>, Res<Swell>, Res<InWater>),
+    (weather, swell, wet, wanted): (Option<Res<Weather>>, Res<Swell>, Res<InWater>, Option<Res<Wanted>>),
     mut zoo: ResMut<Zoo>,
     mut prompt: ResMut<Prompt>,
     mut near: Around,
@@ -211,12 +215,19 @@ fn think(
         }
     }
 
+    if wanted.is_some_and(|w| w.stars > 0) {
+        fauna.walks.stay_in(HUNTED);
+    }
+
     // What is loud.
     for a in near.alarms.read().filter(|a| a.at.distance(view.eye) < HEARD) {
         if matches!(a.kind, AlarmKind::Fight | AlarmKind::WeaponDrawn) {
             fauna.walks.threat(a.at, a.reach.min(20.0), told);
         }
         let Some(kind) = din(a.kind) else { continue };
+        if matches!(kind, Din::Shot | Din::Blast) && a.at.distance(view.eye) < SHOOTING {
+            fauna.walks.stay_in(AFRAID);
+        }
         if matches!(kind, Din::Horn | Din::Siren) {
             if clock.seconds - zoo.honked < AGAIN && clock.seconds >= zoo.honked {
                 continue;
@@ -265,6 +276,7 @@ fn think(
             News::Splash { at, size } => _ = out.effects.write(Effect { kind: Fx::Splash, at, way: Vec3::Y, size }),
             News::Dust { at, size } => _ = out.effects.write(Effect { kind: Fx::Dust, at, way: Vec3::Y, size }),
             News::Tell(text) => _ = out.notices.write(Notice { text: text.into(), big: false, answer: false }),
+            News::Reply(text) => _ = out.notices.write(Notice { text: text.into(), big: false, answer: true }),
             News::Speak(text) => {
                 out.says.write(Say { who: "Dog walker".into(), text: text.into(), seconds: 4.5, kind: Spoken::Street });
             }
@@ -509,12 +521,12 @@ mod tests {
 
     #[test]
     fn whatever_else_the_key_does_comes_first() {
-        // The lowest of the others is the way past a scene, with 2.
+        // The lowest of the others is the way past a scene, with 3.
         for scene_first in [true, false] {
             let mut prompt = Prompt::default();
             prompt.offer(BOARD_RANK, "a board");
             assert_eq!(prompt.text, "a board");
-            let mut both = [(RANK, "a dog"), (2, "a scene")];
+            let mut both = [(RANK, "a dog"), (3, "a scene")];
             if scene_first {
                 both.reverse();
             }

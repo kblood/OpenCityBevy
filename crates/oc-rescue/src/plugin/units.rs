@@ -522,7 +522,9 @@ pub fn roll(
         };
         let v = (now.at - was.at) / dt;
         let velocity = Vec3::new(v.x, 0.0, v.y);
-        if car.velocity != velocity || velocity != Vec3::ZERO {
+        // It may have arrived and still have to turn.
+        let turns = crate::wrap(now.yaw - car.yaw).abs() > 1e-5;
+        if car.velocity != velocity || velocity != Vec3::ZERO || turns {
             car.velocity = velocity;
             car.at = super::upon(&town.solids, now.at, car.at.y);
             car.yaw = now.yaw;

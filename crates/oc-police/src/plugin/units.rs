@@ -1,6 +1,6 @@
 //! Police cars: who sends them, where they drive, when the crew gets out, and when they go away.
 
-use super::{CarSeen, Cop, Duty, Out, POLICE, Police, Unit, make_unit, vacant};
+use super::{CarSeen, Cop, Duty, Out, POLICE, Police, Unit, make_unit, tactics, vacant};
 use crate::{
     Plan,
     drive::{self, Order},
@@ -219,6 +219,10 @@ fn errand(p: &mut Police, unit: &mut Unit, at: Vec2, now: f64) -> Option<Errand>
                 let far = at.distance(flat(mark.at));
                 // The crew up there tells every other car where to cut them off.
                 let cuts = p.from_above && unit.number.is_multiple_of(2) && far > 60.0 && speed > 5.0;
+                // Others wait ahead, where the suspect will come by.
+                if let Some(post) = p.tactics.pack.post(unit, at, flat(mark.at), false).filter(|_| !cuts) {
+                    return Some(Errand { at: post, known: false, drives: false, speed: 0.0, walk: false, pace: PACE[2] });
+                }
                 let there = flat(mark.at) + if cuts { mark.velocity * (far / 18.0).clamp(2.0, 8.0) } else { Vec2::ZERO };
                 return Some(Errand { at: there, known: true, drives: mark.car.is_some(), speed, walk: true, pace: PACE[2] });
             }
@@ -227,6 +231,9 @@ fn errand(p: &mut Police, unit: &mut Unit, at: Vec2, now: f64) -> Option<Errand>
             // The crew may come on foot from further out.
             if at.distance(lead) < 25.0 || unit.out && (now - unit.since) as f32 * 4.0 > at.distance(lead) {
                 p.level.on_scene();
+            }
+            if let Some(post) = p.tactics.pack.post(unit, at, lead, true).filter(|_| !report) {
+                return Some(Errand { at: post, known: false, drives: false, speed: 0.0, walk: false, pace: PACE[2] });
             }
             if report || unit.search.is_none() {
                 return Some(Errand { at: lead, known: false, drives: false, speed: 0.0, walk: true, pace: PACE[1] });
@@ -426,7 +433,7 @@ pub fn plan(
         // Somebody who cannot get back is left behind after a while.
         let drives = driver && !unit.out && (aboard || now - unit.since > 14.0);
         let after = matches!(unit.duty, Duty::Respond | Duty::Case(_));
-        vehicle.siren = after && (!unit.out || p.level.stars() >= 3 && now - unit.since < 6.0);
+        vehicle.siren = after && !p.tactics.crews.quiet(car) && (!unit.out || p.level.stars() >= 3 && now - unit.since < 6.0);
         vehicle.lights = dark;
         // Whoever waits at the side does not stop the traffic.
         if vehicle.siren && !(waits && parked) && now >= unit.noise_at {
@@ -517,6 +524,9 @@ pub fn plan(
                 }
             }
             _ => {}
+        }
+        if chase && *motion == Motion::Free && !unit.go.backing() {
+            unit.order = tactics::cars::box_in(p, &town.solids, car, body, unit).unwrap_or(unit.order);
         }
         *pedals = if *motion == Motion::Free {
             let (drive, steer) = drive::pedals(unit.order, unit.speed);

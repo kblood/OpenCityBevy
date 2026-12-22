@@ -54,6 +54,9 @@ impl Plugin for CombatPlugin {
             .init_resource::<Blackout>()
             .init_resource::<InCover>()
             .init_resource::<Unarmed>()
+            .init_resource::<crate::wants::Lenient>()
+            .init_resource::<crate::wants::TeamSmoke>()
+            .init_resource::<crate::wants::GasOut>()
             .init_resource::<trip::Away>()
             .init_resource::<Manners>()
             .insert_resource(Luck(Dice(0x0C0B)));
@@ -96,6 +99,7 @@ impl Plugin for CombatPlugin {
                 throw::smoke,
                 throw::gas,
                 foes::mark,
+                foes::gas_out,
             )
                 .chain()
                 .in_set(Phase::Contact)

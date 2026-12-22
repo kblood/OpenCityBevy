@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
     throw::Thing,
-    wants::{self, CarAim},
+    wants::{self, CarAim, GasOut, TeamSmoke},
 };
 use oc_city::{
     collide::{Kind, Obb, World as Solids},
@@ -681,6 +681,29 @@ fn the_police_have_no_gas_for_two_stars_nor_for_who_is_in_the_open() {
         let who = s.member("police", 13.8);
         assert_eq!(s.siege(who, 13.0, 0.0), (vec![], None), "{stars} stars");
     }
+}
+
+#[test]
+fn gas_waits_until_the_smoke_of_the_team_is_gone() {
+    let wall = || Obb::new(Vec3::new(0.0, 1.0, 1.8), Vec3::new(12.0, 2.0, 0.3), 0.0, 0.0, Kind::Solid);
+    let street = || {
+        let mut s = Street::new(vec![wall()]);
+        s.wanted(3);
+        let who = s.member("police", 13.8);
+        (s, who)
+    };
+    let gas = |s: &Street| s.app.world().resource::<GasOut>().0;
+    let (mut s, who) = street();
+    s.app.insert_resource(TeamSmoke(true));
+    assert_eq!(s.siege(who, 12.0, 0.0), (vec![], None));
+    assert!(!gas(&s));
+    s.app.insert_resource(TeamSmoke(false));
+    assert_eq!(s.siege(who, 1.2, 0.0).0.len(), 1, "as soon as it is gone");
+    assert!(gas(&s), "from the shout on");
+    // The team threw in the same moment.
+    s.app.insert_resource(TeamSmoke(true));
+    assert_eq!(s.siege(who, 3.0, 0.0), (vec![], None));
+    assert!(!gas(&s));
 }
 
 #[test]
