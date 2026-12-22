@@ -189,10 +189,23 @@ pub fn begin() {
     }
 }
 
-pub fn end() {
+/// Millions of instructions since [`begin`], and the KB of code they were in.
+#[allow(dead_code)]
+pub fn sum() -> (f64, usize) {
+    stop();
+    let used = unsafe { (*ALL.0.get()).iter().filter(|n| **n > 0).count() };
+    (COUNT.iter().map(|c| c.load(Relaxed)).sum::<u64>() as f64 / 1e6, used * 16 / 1024)
+}
+
+fn stop() {
     ON.store(false, Ordering::SeqCst);
     unsafe { std::arch::asm!("nop", "nop") };
     unsafe { RemoveVectoredExceptionHandler(HANDLER.load(Relaxed)) };
+}
+
+#[allow(dead_code)]
+pub fn end() {
+    stop();
     let count = |k: usize| COUNT[k].load(Relaxed);
     let all: u64 = (0..KINDS.len()).map(count).sum();
     println!("  one frame, instruction by instruction: {:.2} million", all as f64 / 1e6);

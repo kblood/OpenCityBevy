@@ -1,6 +1,10 @@
 //! Draws five views to PNG and counts the work: `cargo run --release --example shots -- data/downtown.oca shots`.
 //! Only this program knows a PC; the library it uses has neither std nor floating point.
 
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[path = "../../bevy/stand-in/src/steps.rs"]
+mod steps;
+
 use oc_amiga_render::{city::City, fixed::*, front::*, gl::*, soft::Soft};
 use std::{error::Error, fs, io::BufWriter, path::Path, time::Instant};
 
@@ -165,6 +169,31 @@ impl Counter {
     }
 }
 
+/// Takes everything and does nothing, to weigh our own side of the 3D library.
+struct Nothing;
+impl Gl for Nothing {
+    fn texture(&mut self, _: u16, _: u8, _: u16, _: &[u16]) {}
+    fn vertices(&mut self, _: &[Vertex]) {}
+    fn begin(&mut self, _: &Matrix, _: &Matrix, _: [u8; 3]) {}
+    fn depth(&mut self, _: bool) {}
+    fn skin(&mut self, _: u16) {}
+    fn model(&mut self, _: Option<&Matrix>) {}
+    fn quads(&mut self, _: u32, _: u32) {}
+    fn end(&mut self) {}
+}
+
+/// Millions of processor instructions of one frame, and the KB of code they lie in.
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn weigh(mut frame: impl FnMut()) -> (f64, usize) {
+    steps::begin();
+    frame();
+    steps::sum()
+}
+#[cfg(not(all(windows, target_arch = "x86_64")))]
+fn weigh(_: impl FnMut()) -> (f64, usize) {
+    (0.0, 0)
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().collect();
     let [_, file, folder] = &args[..] else { return Err("shots <district.oca> <folder>".into()) };
@@ -174,7 +203,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut front = Front::default();
     println!("| view | size | nodes | things | hidden | cars, people | faces | clipped | triangles | rows | runs | 16-pixel pieces | textured | flat | sky | multiplies | reciprocals | PC ms |");
     println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
-    let mut second = Vec::new();
+    let (mut second, mut third) = (Vec::new(), Vec::new());
     for (width, height) in [(320, 240), (640, 480)] {
         let mut soft = Soft::new(width, height);
         for shot in &SHOTS {
@@ -197,6 +226,10 @@ fn main() -> Result<(), Box<dyn Error>> {
             if w.textured + w.flat + w.sky != (width * height) as u32 {
                 println!("  !! {} pixels written", w.textured + w.flat + w.sky);
             }
+            let whole = weigh(|| {
+                front.look(&city, &view, &mut Work::default());
+                soft.draw(&city, &view, &front, &r, &sines);
+            });
             let look = &city.looks[shot.night as usize];
             let mut png = png::Encoder::new(BufWriter::new(fs::File::create(Path::new(folder).join(format!("{}-{width}.png", shot.name)))?), width as u32, height as u32);
             png.set_color(png::ColorType::Indexed);
@@ -207,6 +240,12 @@ fn main() -> Result<(), Box<dyn Error>> {
             let mut scene = Scene::new(&city, shot.night, &mut gl);
             gl.calls = 0;
             scene.draw(&city, &view, &front, &sines, &mut gl);
+            let mut nothing = Scene::new(&city, shot.night, &mut Nothing);
+            let ours = weigh(|| {
+                front.look(&city, &view, &mut Work::default());
+                nothing.draw(&city, &view, &front, &sines, &mut Nothing);
+            });
+            third.push(format!("| {} | {width}x{height} | {:.2} | {} | {:.2} | {} |", shot.name, whole.0, whole.1, ours.0, ours.1));
             let screen = (width * height) as f64;
             second.push(format!(
                 "| {} | {width}x{height} | {} | {} | {} | {} | {} | {:.2} | {:.2} | {:.2} |",
@@ -219,5 +258,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     println!("\n| view | size | GL calls | vertices sent | quads drawn | facing away | models | fill in screens | of it textured | passes depth |\n|---|---|---|---|---|---|---|---|---|---|");
     second.iter().for_each(|l| println!("{l}"));
+    println!("\n| view | size | software: million PC instructions | in KB of code | our side of the 3D library: million | in KB |\n|---|---|---|---|---|---|");
+    third.iter().for_each(|l| println!("{l}"));
     Ok(())
 }

@@ -23,3 +23,7 @@ panic = "abort"
 
 [profile.release]
 debug = false
+
+# The same with its own folder, so that the pictures can be made while the game is being built.
+[profile.pictures]
+inherits = "release"
