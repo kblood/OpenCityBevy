@@ -1,6 +1,6 @@
 //! Draws every kind to a picture without a graphics card: from the side, from the front, and as it moves.
 //!
-//! `cargo run -p oc-wildlife --example sheet -- out.png [kind …]`
+//! `cargo run -p oc-wildlife --example wildlife-sheet -- out.png [kind …]`
 
 use glam::{Vec2, Vec3};
 use oc_wildlife::{
