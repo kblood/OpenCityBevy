@@ -20,7 +20,8 @@ Figures of other projects are their authors' own claims.*
   the game's rules.
 - **The goal of 10 pictures a second with the rules is near but not proven:** 7 to 10 by our estimate on low as the game is now, 9 to 12 with the
   nearest-lane search fixed. Drawing takes a sixth of the 100 ms; the rules get the rest, and their speed there is the one large unknown. Single frames are far slower.
-- **Unproven: the whole game through that compiler.** It is far larger than anything built with it so far.
+- **The whole game is linked for BigMig:** one program of 9.3 MB, through rust-amiga (LLVM's code turned into C, then GCC). All of Bevy it needs, our 17 crates
+  and the main program compile for the 68k with no line changed. **Unproven: whether it runs there.**
 
 So it need not be a separate game. It is the same rules, with a second, much simpler way to draw.
 
@@ -40,7 +41,7 @@ picture. PiStorm should run the same program, but is neither aimed at nor measur
 | Run without drawing, 60 game seconds, seed 2 | `pass: true`, 0 problems, 69 to 73 MB of memory |
 | Run with Bevy's scene built but not drawn (`--play`) | 0 failed steps, 0 errors; gives the counts of today's scene below |
 | Run **drawn by our renderer** ([`bevy/play`](bevy/play/src/main.rs)), full and low setting, 60 s each | `pass: true`, 0 problems, 1,799 pictures each. Of the last two runs, with texts and new pieces, low passed again; full was stopped by the program's own clock after 40 of its 60 seconds, because the PC was overloaded, with no other problem |
-| 32-bit, big-endian or 68k | **not tried**: no such target is installed here |
+| The whole game for the 68k (32 bits, big-endian), with rust-amiga's std | compiles and links: 9,554,440 bytes, 8.3 MB of it code; the last step takes 50 minutes on a busy PC. One crate had to be replaced: [`async-io`](bevy/no-async-io/Cargo.toml), which Bevy names but does not use without threads. **Not run yet** |
 
 Check everything: `cargo check --workspace --exclude bevy-core-check`, then `cargo check -p bevy-core-check` by itself (together,
 cargo would switch std on for it). Repeat the run: `cargo run --release -p opencity-bevy --features measure --bin opencity-without-renderer -- --headless --bot
@@ -72,6 +73,15 @@ cargo would switch std on for it). Repeat the run: `cargo run --release -p openc
 | Byte order | city export read with `from_le_bytes` | already right. No raw memory tricks found in our crates |
 | `bevy_pbr`, `bevy_render` names | 6 crates and `src/` | covered by the stand-in |
 | Sound | the crate mixes everything itself into one stream | hand that stream to AHI; decode ogg on the PC beforehand |
+
+### Building the game for BigMig
+
+With rust-amiga's `cargo amiga` on the PATH, version of 2026-12-22 afternoon or later (the crate `getrandom` needs it):
+
+    cargo amiga build --release --no-check -p oc-amiga-play --features spans
+
+`--no-check` because its check takes an optional crate of Bevy's for a used one. The program wants `assets/` and `data/city.oca` beside it, says how far it is in
+`steps.txt`, and with `--spans` tells at the end which systems took the time. Its options stand in [`main.rs`](bevy/play/src/main.rs).
 
 ## The split, for Amiga and DOS alike
 
@@ -206,7 +216,7 @@ BigMig: 264 MB fast RAM, 24 MB texture memory, textures up to 256x256, 16-bit co
 | Triangles sent per frame | 292,000 to 403,000 in 409 to 515 objects | **about 1,900** in 83 calls, mean of eight views | about 5,000 in 30 ms, measured | fits |
 | The city | 3.6 million triangles, 191 MB | file 2.5 MB, 3.9 MB in memory for software, 11.9 MB of corners for a 3D library | - | fits |
 | Memory the game asked for | 451 MB | **70.4 MB, at most 71.7** | - | - |
-| The program itself | - | 39 MB, of it 29 MB code | - | - |
+| The program itself | - | 39 MB, of it 29 MB code; **9.3 MB for BigMig** | - | - |
 | **Memory in total, without sounds** | - | **about 117 MB**, 3D library's copies included | 264 MB | fits |
 | Sound files | about 20 MB packed, 15 MB of it radio | not loaded in these runs | - | stream the radio |
 
@@ -466,7 +476,7 @@ handing over, before the hidden was left out:
 |---|---|---|---|
 | 1 | **Toolchain runs the test ladder below, up to `bevy_ecs` with one system** | same output as on the PC | **The first step that can fail.** Wrong code for 64-bit math, atomics or closures; program too big for the linker or GCC |
 | 2 | **Done on BigMig:** floats run in its FPU at 225 to 263 million a second. Trap: it does not round 32-bit floats held in registers, so results differ in the last digits from the PC. A CM4 is not measured | - | - |
-| 3 | A std (or a small replacement: files, clock, print) | `core-check`, then the game with `--headless`, says `pass: true` | the size of the program; stack |
+| 3 | **A std is there** (rust-amiga: files, clock, print, threads) | `core-check`, then the game with `--headless`, says `pass: true` | the size of the program; stack |
 | 4 | Time of one rules frame on the real machine | known, not guessed | the estimates above are wrong |
 | 5 | In the game crates, good for every version: nearest lane by grid (another lane has it). The low setting is **done**: 7 M a frame | 5 M instructions a frame, counted with the tool here | fewer people may feel empty |
 | 6 | The drawing plugin is **done** for software, with texts, map, signs, gates, piers, hideouts and effects. MiniGL draws right pictures on BigMig, and the game has it as its standard there; the game itself has not run there | `minigl` shows the same as its [`plain` picture](shots/3d/expected-320.png) | MiniGL differs between machines |
@@ -543,14 +553,13 @@ does what it did before:
 
 ## Not proven
 
-- The game on a 68k, on 32 bits or big-endian, and any frame rate of it on an Amiga. In software only the first version of the renderer has run there; its faster
+- The game running on a 68k, on 32 bits or big-endian, and any frame rate of it on an Amiga: it is built, not run. In software only the first version of the renderer has run there; its faster
   loops, texts, map, signs and effects have not. MiniGL has drawn signs and texts there, but no effects.
 - MiniGL in the running game. The code is there, but only the test program has drawn with it on BigMig, and only standing views; texts as tiles were part of them.
 - The renderer's 16-bit order of bytes on a real graphics card. BigMig's 16-bit modes have the bytes swapped; 8 and 32 bits are proven there.
 - Memory with sounds loaded, and the memory of a 68k build.
 - The three limits and the screen's notes in the normal game. They compile here; the main workspace was not built or tested on this PC.
 - That two runs with the same seed are equal: the bot took other streets in some of them. The counted frames are single samples.
-- That std can be had on AmigaOS. A model exists: [mac-toolbox-rs](https://github.com/mac-toolbox-rs/toolchain) claims it for 68k Macs.
 - The renderer has unit tests only for its number format, and they were not run here (`cargo test` was not allowed).
 
 ## Sources
