@@ -18,6 +18,8 @@ pub mod pbr;
 pub mod render;
 #[cfg(feature = "scene")]
 pub mod shader;
+#[cfg(all(feature = "spans", windows))]
+pub mod spans;
 #[cfg(feature = "scene")]
 pub mod sprite;
 #[cfg(all(feature = "measure", windows, target_arch = "x86_64"))]

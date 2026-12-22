@@ -2,6 +2,8 @@
 
 use crate::{
     gather::{Cars, People, gather, place, turn},
+    lively::{self, Lively},
+    paint::paint,
     tell::{Counted, Frame, GlCount, Part, Tale, ticks},
 };
 use bevy::{measure::held, prelude::*};
@@ -11,9 +13,11 @@ use oc_amiga_render::{
     front::{Detail, Eye, Front, View as Sight, Work},
     gl::Scene,
     models::KINDS,
+    overlay::Overlay,
     soft::{Format, Paint, Soft},
 };
 use oc_contract::{Clock, View};
+use oc_hud::{canvas::letter, plugin::HudNotes};
 use opencity_bevy::game::Game;
 use std::{
     fs::File,
@@ -44,6 +48,7 @@ pub struct Picture {
     settings: Settings,
     pub city: City,
     front: Front,
+    overlay: Overlay,
     canvas: Canvas,
     sines: Sines,
     reciprocals: Reciprocals,
@@ -54,10 +59,16 @@ pub struct Picture {
     /// When the last picture was done.
     done: Instant,
     stepping: bool,
+    #[cfg(feature = "spans")]
+    slow: crate::tell::Slow,
     tale: Tale,
 }
 
 impl Picture {
+    pub fn size(&self) -> [i32; 2] {
+        self.settings.size.into()
+    }
+
     pub fn new(settings: Settings) -> Result<Picture, String> {
         let before = held().0;
         let data = std::fs::read(&settings.city).map_err(|e| format!("{}: {e}", settings.city.display()))?;
@@ -75,7 +86,8 @@ impl Picture {
         let tale = Tale::new(&settings, own, &Scene::new(&city, false, &mut GlCount::default()));
         // Every model in every colour, as the 3D library's side wants to know them beforehand.
         let materials = city.looks[0].rgb.len() as u8;
-        let every = (0..KINDS).flat_map(|kind| (0..materials).map(move |material| Mover { x: 0, z: 0, y: 0, yaw: 0, kind, material }));
+        let every = (0..KINDS)
+            .flat_map(|kind| (0..materials).map(move |material| Mover { x: 0, z: 0, y: 0, yaw: 0, kind, material, size: [0; 3] }));
         city.movers.extend(every);
         let scenes = [false, true].map(|night| Scene::new(&city, night, &mut GlCount::default()));
         city.movers.clear();
@@ -86,6 +98,7 @@ impl Picture {
             settings,
             city,
             front: Front::default(),
+            overlay: Overlay::new(w, h, letter),
             canvas,
             sines: Sines::default(),
             reciprocals: Reciprocals::default(),
@@ -94,21 +107,36 @@ impl Picture {
             began: None,
             done: Instant::now(),
             stepping: false,
+            #[cfg(feature = "spans")]
+            slow: Default::default(),
             tale,
         })
     }
 }
 
-pub fn draw(mut picture: ResMut<Picture>, game: Option<Res<Game>>, view: Res<View>, clock: Res<Clock>, people: People, cars: Cars) {
+pub fn draw(
+    mut picture: ResMut<Picture>,
+    mut notes: ResMut<HudNotes>,
+    game: Option<Res<Game>>,
+    view: Res<View>,
+    clock: Res<Clock>,
+    people: People,
+    cars: Cars,
+    lively: Res<Lively>,
+    signals: Option<Res<oc_traffic::wants::Signals>>,
+) {
     if !game.is_some_and(|g| g.ready) {
         return;
     }
     let p = &mut *picture;
     // Rules: all since the last picture. With stepping, instructions take the place of time.
     let (mut counted, rules) = (Counted::new(p.stepping), p.done.elapsed());
+    #[cfg(feature = "spans")]
+    p.slow.look(p.tale.frames(), rules);
     counted.close(Part::Rules);
     let begin = Instant::now();
     gather(&mut p.city.movers, &clock, &people, &cars);
+    lively::gather(&mut p.city.movers, &lively, signals.as_deref(), view.eye);
     let (f, night) = (view.forward, !(6.2..20.0).contains(&clock.hour));
     let eye = Eye { at: place(view.eye), yaw: turn(f.x.atan2(f.z)), pitch: turn((-f.y).clamp(-1.0, 1.0).asin()), night };
     let gathered = begin.elapsed();
@@ -137,6 +165,16 @@ pub fn draw(mut picture: ResMut<Picture>, game: Option<Res<Game>>, view: Res<Vie
     };
     let drawn = begin.elapsed();
     counted.close_drawing(spent);
+    let begin = Instant::now();
+    paint(&mut notes, &mut p.overlay);
+    let painted = begin.elapsed();
+    counted.close(Part::Paint);
+    match &mut p.canvas {
+        Canvas::Indexed(soft) => p.overlay.onto(&mut soft.pixels, w as usize, &p.city.looks[night as usize], night),
+        Canvas::Deep(soft, _) => p.overlay.onto_16(&mut soft.pixels, w as usize, Format::Rgb565),
+    }
+    let laid = begin.elapsed() - painted;
+    counted.close(Part::Lay);
     // The ticks only say how the drawing divides; its length comes from the same clock as the rest.
     let fill = (drawn - found).mul_f64(spent[1] as f64 / (spent[0] as f64 + spent[1] as f64).max(1.0));
 
@@ -145,14 +183,16 @@ pub fn draw(mut picture: ResMut<Picture>, game: Option<Res<Game>>, view: Res<Vie
         p.tale.counted(counted);
         p.stepping = false;
     } else if p.began.is_some() {
-        let times = [rules, gathered, drawn - gathered - fill, fill].map(|d| d.as_secs_f32() * 1000.0);
-        p.tale.frame(Frame { times, work, movers: p.city.movers.len() as u32 });
+        let times = [rules, gathered, drawn - gathered - fill, fill, painted, laid].map(|d| d.as_secs_f32() * 1000.0);
+        let mut tiles = [0; 2];
+        p.overlay.tiles(|_, _, _, new| tiles = [tiles[0] + 1, tiles[1] + new.is_some() as u32]);
+        p.tale.frame(Frame { times, work, movers: p.city.movers.len() as u32, tiles, covered: p.overlay.covered() });
     }
     let began = *p.began.get_or_insert_with(Instant::now);
     if clock.seconds >= p.next {
         p.next += p.settings.every;
         let mut gl = GlCount::default();
-        p.scenes[night as usize].draw(&p.city, &sight, &p.front, &p.sines, &mut gl);
+        p.scenes[night as usize].draw(&p.city, &sight, &p.front, &p.sines, None, &mut gl);
         p.tale.library(&gl);
         if let Err(e) = p.save(night, clock.seconds) {
             eprintln!("oc-amiga-play: {e}");
@@ -168,6 +208,8 @@ pub fn draw(mut picture: ResMut<Picture>, game: Option<Res<Game>>, view: Res<Vie
         p.stepping = true;
     }
     p.done = Instant::now();
+    #[cfg(feature = "spans")]
+    p.slow.begin();
     if p.stepping {
         bevy::steps::begin();
     }

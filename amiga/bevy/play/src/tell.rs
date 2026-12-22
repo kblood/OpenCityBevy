@@ -4,12 +4,15 @@ use crate::draw::Settings;
 use bevy::measure::held;
 use oc_amiga_render::{
     front::Work,
-    gl::{Gl, Matrix, Scene, Vertex},
+    gl::{Fog, Gl, Matrix, Scene, Vertex},
 };
 
 pub enum Part {
     Rules,
     Gather,
+    /// Texts and map into the overlay, and that onto the picture.
+    Paint = 4,
+    Lay,
 }
 
 /// A counter that runs with the processor.
@@ -23,15 +26,15 @@ pub fn instructions() -> u32 {
     bevy::steps::so_far()[0] as u32
 }
 
-/// Instructions and float operations of one frame: rules, gather, transform, raster.
+/// Instructions and float operations of one frame: rules, gather, transform, raster, paint, lay.
 pub struct Counted {
     on: bool,
     last: [u64; 2],
-    parts: [[u64; 2]; 4],
+    parts: [[u64; 2]; 6],
 }
 impl Counted {
     pub fn new(on: bool) -> Counted {
-        Counted { on, last: [0; 2], parts: [[0; 2]; 4] }
+        Counted { on, last: [0; 2], parts: [[0; 2]; 6] }
     }
     fn step(&mut self) -> [u64; 2] {
         let now = if self.on { bevy::steps::so_far() } else { [0; 2] };
@@ -57,8 +60,8 @@ pub struct GlCount {
 }
 impl Gl for GlCount {
     fn texture(&mut self, _: u16, _: u8, _: u16, _: &[u16]) {}
-    fn vertices(&mut self, _: &[Vertex]) {}
-    fn begin(&mut self, _: &Matrix, _: &Matrix, _: [u8; 3]) {}
+    fn vertices(&mut self, _: Vec<Vertex>) {}
+    fn begin(&mut self, _: &Matrix, _: &Matrix, _: &Fog) {}
     fn depth(&mut self, _: bool) {
         self.calls += 1;
     }
@@ -72,14 +75,20 @@ impl Gl for GlCount {
         self.calls += 1;
         self.vertices += vertices;
     }
+    fn tile(&mut self, _: u16, _: &[u16]) {}
+    fn flat(&mut self, _: u16, _: i32, _: i32) {}
     fn end(&mut self) {}
 }
 
 pub struct Frame {
-    /// Rules, gather, transform, raster in milliseconds.
-    pub times: [f32; 4],
+    /// Rules, gather, transform, raster, paint, lay in milliseconds.
+    pub times: [f32; 6],
     pub work: Work,
     pub movers: u32,
+    /// Of the overlay: tiles in use, and those a 3D card gets anew.
+    pub tiles: [u32; 2],
+    /// Its dots, and the see-through ones among them.
+    pub covered: (u32, u32),
 }
 
 pub struct Tale {
@@ -150,7 +159,7 @@ impl Drop for Tale {
             let [a, m, p, x] = spread(self.frames.iter().map(of).collect());
             println!("| {name} | {a:.digits$} | {m:.digits$} | {p:.digits$} | {x:.digits$} |");
         };
-        for (i, name) in ["rules", "gather", "transform", "raster"].into_iter().enumerate() {
+        for (i, name) in ["rules", "gather", "transform", "raster", "paint texts and map", "lay them over"].into_iter().enumerate() {
             row(name, 3, &|f| f.times[i]);
         }
         row("whole frame", 3, &|f| f.times.iter().sum());
@@ -163,6 +172,10 @@ impl Drop for Tale {
         row("textured pixels", 0, &|f| f.work.textured as f32);
         row("multiplies", 0, &|f| f.work.multiplies as f32);
         row("reciprocals", 0, &|f| f.work.reciprocals as f32);
+        row("dots of texts and map", 0, &|f| f.covered.0 as f32);
+        row("see-through ones", 0, &|f| f.covered.1 as f32);
+        row("tiles of texts and map", 0, &|f| f.tiles[0] as f32);
+        row("tiles sent anew", 1, &|f| f.tiles[1] as f32);
         let [calls, triangles] = [0, 1].map(|i| spread(self.gl.iter().map(|g| g[i] as f32).collect()));
         for (name, [a, m, p, x]) in [("3D library: calls", calls), ("3D library: triangles sent", triangles)] {
             println!("| {name} | {a:.0} | {m:.0} | {p:.0} | {x:.0} |");
@@ -175,10 +188,74 @@ impl Drop for Tale {
             self.own as f32 / MB
         );
         if !self.counted.is_empty() {
-            println!("\n| thousand instructions (float operations) | rules | gather | transform | raster |\n|---|---|---|---|---|");
+            println!(
+                "\n| thousand instructions (float operations) | rules | gather | transform | raster | paint | lay |\n|---|---|---|---|---|---|---|"
+            );
             for (i, c) in self.counted.iter().enumerate() {
                 let cells: Vec<String> = c.parts.iter().map(|[n, f]| format!("{:.0} ({:.1})", *n as f64 / 1e3, *f as f64 / 1e3)).collect();
                 println!("| counted frame {} | {} |", i + 1, cells.join(" | "));
+            }
+        }
+    }
+}
+
+/// Finds out about slow frames: the systems that took the longest, by the wall and by the processor.
+#[cfg(feature = "spans")]
+#[derive(Default)]
+pub struct Slow {
+    began: u64,
+    /// Frame, wall and processor in ms, and the systems with the same two.
+    frames: Vec<(usize, f64, f64, Vec<(String, f64, f64)>)>,
+    /// Of all frames: every system's sums.
+    all: std::collections::BTreeMap<String, (f64, f64, f64)>,
+    pace: Option<(std::time::Instant, u32, f64)>,
+}
+#[cfg(feature = "spans")]
+impl Slow {
+    pub fn begin(&mut self) {
+        bevy::spans::take();
+        self.began = bevy::spans::cycles();
+    }
+    pub fn look(&mut self, frame: usize, wall: std::time::Duration) {
+        if self.began == 0 {
+            return;
+        }
+        // Cycles in a millisecond, from the counter the cycles run with.
+        let pace = self.pace.get_or_insert_with(|| {
+            let (at, from) = (std::time::Instant::now(), ticks());
+            while at.elapsed().as_millis() < 50 {}
+            (at, from, ticks().wrapping_sub(from) as f64 / at.elapsed().as_secs_f64() / 1000.0)
+        });
+        let pace = pace.2;
+        let cpu = (bevy::spans::cycles() - self.began) as f64 / pace;
+        let mut parts: Vec<_> = bevy::spans::take().into_iter().map(|(n, s, c)| (n, s * 1000.0, c as f64 / pace)).collect();
+        for (name, s, c) in &parts {
+            let sum = self.all.entry(name.clone()).or_default();
+            *sum = (sum.0 + s, sum.1 + c, sum.2.max(*c));
+        }
+        parts.sort_by(|a, b| b.1.total_cmp(&a.1));
+        parts.truncate(4);
+        self.frames.push((frame, wall.as_secs_f64() * 1000.0, cpu, parts));
+    }
+}
+#[cfg(feature = "spans")]
+impl Drop for Slow {
+    fn drop(&mut self) {
+        let n = self.frames.len().max(1) as f64;
+        let mut all: Vec<_> = std::mem::take(&mut self.all).into_iter().collect();
+        for (what, by) in [("processor in all", 1), ("processor in one frame", 2)] {
+            println!("\n| system, by {what} | ms a frame on the wall | on the processor | most on the processor |\n|---|---|---|---|");
+            all.sort_by(|a, b| if by == 1 { b.1.1.total_cmp(&a.1.1) } else { b.1.2.total_cmp(&a.1.2) });
+            for (name, (s, c, most)) in all.iter().take(25) {
+                println!("| {name} | {:.3} | {:.3} | {most:.2} |", s / n, c / n);
+            }
+        }
+        for (what, by) in [("on the wall", 1), ("on the processor", 2)] {
+            self.frames.sort_by(|a, b| if by == 1 { b.1.total_cmp(&a.1) } else { b.2.total_cmp(&a.2) });
+            println!("\nslowest rules {what}:");
+            for (frame, wall, cpu, parts) in self.frames.iter().take(20) {
+                let parts: Vec<_> = parts.iter().map(|(n, s, c)| format!("{n} {s:.1} ({c:.1})")).collect();
+                println!("frame {frame}: {wall:.1} ms on the wall, {cpu:.1} on the processor: {}", parts.join(", "));
             }
         }
     }

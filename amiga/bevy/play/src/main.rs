@@ -7,16 +7,21 @@
 
 mod draw;
 mod gather;
+mod lively;
+mod paint;
 mod tell;
 
 use bevy::prelude::*;
 use oc_economy::plugin::MostParked;
+use oc_hud::{plugin::HudNotes, wants::HudPicture};
 use oc_people::plugin::MostPeople;
 use oc_traffic::plugin::MostDriving;
 use opencity_bevy::{bot, faults, game, headless, start};
 use std::{path::PathBuf, process::ExitCode};
 
 fn main() -> ExitCode {
+    #[cfg(feature = "spans")]
+    bevy::spans::begin();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let value = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).map(String::as_str);
     let flag = |name: &str| args.iter().any(|a| a == name);
@@ -58,6 +63,11 @@ fn main() -> ExitCode {
     if flag("--low") {
         app.insert_resource(MostDriving(10)).insert_resource(MostParked(30)).insert_resource(MostPeople(32.0));
     }
+    // The game then notes down what to paint instead of keeping a picture of its own.
+    app.init_resource::<HudNotes>();
+    app.world_mut().resource_mut::<HudPicture>().size = UVec2::from(picture.size().map(|n| n as u32));
+    app.insert_resource(lively::Lively::new(flag("--low")));
+    app.add_systems(PostUpdate, (lively::boxes, lively::effects));
     app.insert_resource(picture).add_systems(PostUpdate, gather::dress).add_systems(Last, draw::draw);
     match app.run() {
         AppExit::Success => ExitCode::SUCCESS,

@@ -13,9 +13,14 @@ scene = [
 ]
 # Tells memory, time and geometry while the game runs.
 measure = ["scene", "real/debug"]
+# Tells which system made a frame slow, and whether it worked or waited.
+spans = ["measure", "dep:bevy_ecs", "dep:tracing"]
 
 [dependencies]
 real = { package = "bevy", version = "=0.20.1", default-features = false, features = ["libm", "bevy_color", "bevy_state", "keyboard", "mouse"] }
 log = { version = "0.4", default-features = false }
 derive = { package = "bevy-stand-in-derive", path = "derive", optional = true }
+# Bevy's own `trace` wants a crate more; its systems tell all that is needed.
+bevy_ecs = { version = "=0.20.1", default-features = false, features = ["trace"], optional = true }
+tracing = { version = "0.1", default-features = false, features = ["std"], optional = true }
 wgpu-types = { version = "30", default-features = false, optional = true }

@@ -1,8 +1,8 @@
 # Can our Bevy game be compiled for the Amiga?
 
-*2026-12-22. Everything called **measured** was run on a Windows PC (Ryzen 7 5700G). Nothing here has run on an Amiga
-or been compiled for a 68k: **every time or picture rate named for an Amiga is an estimate**. Figures of other projects are their
-authors' own claims.*
+*2026-12-22. **Measured** means on a Windows PC (Ryzen 7 5700G) unless a machine is named. On real old machines only the
+renderer and small test programs have run so far, never the game: **picture rates of the game on an Amiga are estimates**.
+Figures of other projects are their authors' own claims.*
 
 ## The answer: partly
 
@@ -13,12 +13,17 @@ authors' own claims.*
   place in the running game: the game's own chase camera, traffic, people and the player, in the whole city, on one thread.
 - **The low setting is real and measured:** 9.4 to 9.9 million PC instructions for a whole frame, rules and picture, against 22.7 to
   23.4 million on the full setting; about 630 triangles; 1.5 MB of textures; about 113 MB of memory without sounds.
-- **Still too slow by our estimate**, but no longer by much: with the software renderer about 23 pictures a second on a CM4 and
-  5 to 10 on BigMig. One search in the traffic code is nearly a third of the low setting's rules. Another lane is replacing it.
-- **Unproven: the compiler.** No Rust program of this size is known to run on AmigaOS. That is the first step that can fail.
+- **Our renderer runs on BigMig:** the MiSTer bench drew the city with the first version at 320x240, all checksums the same as on the PC:
+  **23 pictures a second on low, 15.7 on full**, copy to the card in 32 bits included. That is drawing alone, without the game's rules.
+- **The goal of 10 pictures a second with the rules is not reached yet:** about 6 by our estimate on low as the game is now, 7 to 8 with the
+  nearest-lane search fixed. For 10 the rules must shrink to less than half; the list of what to do is below. The rules, not the drawing, are the larger part.
+- **Unproven: the whole game through that compiler.** It is far larger than anything built with it so far.
 
-So it need not be a separate game. It is the same rules, with a second, much simpler way to draw. The recommended target
-is **PiStorm with a Pi 4 or CM4**; BigMig is the low tier and sets the limits for the art.
+So it need not be a separate game. It is the same rules, with a second, much simpler way to draw.
+
+**The target is BigMig** (decision of 2026-12-22): MiSTer's Amiga core that runs 68k code on an ARM processor, at 800 MHz, 320x200 to 320x240 in 256
+colours or 16 bit, at least 10 pictures a second with the rules, more detail if there is room. The plain Minimig core is dropped: over 3 s a
+picture. PiStorm should run the same program, but is neither aimed at nor measured. The same renderer serves the DOS version.
 
 ## What was tried
 
@@ -75,7 +80,7 @@ one drawing plugin          reads the world: camera, cars, people, hour
         |
 front half                  which part of the city is seen, in what order (render/src/front.rs)
         |
-   Soft | MiniGL | Glide    software (soft.rs), or the small trait Gl (gl.rs, 11 calls in c/oc_gl.h)
+   Soft | MiniGL | Glide    software (soft.rs), or the small trait Gl (gl.rs, 10 calls)
 ```
 
 - The front half is written without floating point, std or any Amiga call. The PC pictures come from the same code.
@@ -85,7 +90,8 @@ front half                  which part of the city is seen, in what order (rende
   exist yet.
 - The drawing plugin is `bevy/play/src/gather.rs` and `draw.rs`. It is the only place that knows both Bevy and the renderer.
 - How DOS and Amiga use the renderer is written down in [`render/INTERFACE.md`](render/INTERFACE.md).
-- [`c/oc_gl_minigl.c`](c/oc_gl_minigl.c) was written against MiniGL's documented calls. It is neither compiled nor run.
+- [`minigl`](minigl/README.md) is the MiniGL back end and a program that checks it. Next to it stands `plain`, which works out the same
+  calls dot by dot on any machine: what a card's picture should look like.
 
 ## The running game, drawn by our renderer
 
@@ -112,8 +118,15 @@ every 2 seconds: [full setting](shots/run/full), [low setting](shots/run/low). L
 | Raster (filling the pixels) | 0.37 | 0.94 | 1.59 | 0.30 | 0.52 | 1.09 |
 | **Whole frame** | **8.91** | 18.21 | 38.72 | **4.72** | 11.56 | 19.30 |
 
-Without the cap of 30, in one short run of the low setting: 3.95 in the middle, 4.67 on average. The worst single frames took 1.4 and
-1.6 s, nearly all of it in the rules; in the uncapped run, 0.18 s. How much of that is the busy PC and how much our code was not separated.
+Without the cap of 30, in one short run of the low setting: 3.95 in the middle, 4.67 on average.
+
+**The very slow frames are the busy PC, not our code.** For each frame both the time on the wall and the processor time were taken, over
+40 seconds on low. The slowest: 824 ms on the wall with 4.8 ms of work, 644 with 3.7, 420 with 4.6, 321 with 4.8. The earlier frames
+of 1.4 and 1.6 s were taken before this and are explained by it, not measured again. There is one exception: 250 ms with
+**167 ms of work, of it 163 ms in `oc_hideouts::plugin::tend`** (`crates/oc-hideouts/src/plugin.rs`). It builds the walking map around a
+near hideout in one go. In the normal game that runs beside the frame on another thread; with one thread it runs inside it, and
+on BigMig the picture would stand still for some seconds (estimate). `Nav::grow` already takes a number of steps, so it can be spread over
+many frames, or the converter can bake these maps.
 
 **Measured** with every instruction counted, two frames for each setting. These do not depend on how busy the PC is:
 
@@ -139,8 +152,33 @@ Without the cap of 30, in one short run of the low setting: 3.95 in the middle, 
 
 The software renderer draws fewer because it leaves out what is hidden behind houses. A 3D library sorts that out itself.
 
-**Not in the pictures yet:** the screen's texts and map, gates, piers and hideouts, shop signs and street names, rooms, smoke, sparks and
-water that moves. People are three blocks with two poses.
+**Not in the pictures yet:** water that moves, and lines of light such as tracer shots. People are three blocks with two poses.
+
+### Texts and map
+
+- The game's canvas notes what it would paint (`HudNotes`), and the core's `Overlay` paints it in tiles of 64x64 pixels with 4 bits each of red, green, blue and
+  cover. Both back ends use the same tiles: software lays them over the picture dot by dot, a 3D library gets each as a texture.
+- **Only what changed is painted again.** Of 8 tiles in use on average (11 at most) 1.7 were sent anew in a picture.
+- **Measured** on low, 1,199 frames, PC: painting 0.028 ms on average (0.016 in the middle), laying over 0.158 ms (0.055). About 9,200 dots a picture are
+  text or map, 3,000 of them see-through.
+- Memory: 8 KB a tile, so about 90 KB at most, against 900 KB for one picture of 640x360.
+
+### Gates, piers, signs, hideouts, rooms, effects
+
+Baked by the converter from the same data the game uses:
+
+| | Downtown file | Whole city |
+|---|---|---|
+| Shop signs and street names | 281 | 1,054 |
+| Textures for their letters | 9 | 32 |
+| Loose boxes in all: gates, piers, hideouts, army depot, street things | 904 | 5,279 |
+| Blocks and boxes in all | 8,164 | 30,956 |
+| File | 1,151 KB | 2,484 KB |
+
+- Doors that move, muzzle flash, smoke, fire, sparks and dust are boxes and flat octagons that come and go each frame. In software
+  smoke and dust cover every other row, so one sees through them; a 3D card draws them solid.
+- Signs lie flat on their walls. A sign plate that hangs free across a block's edge can be cut by the renderer's sorting tree and may then show
+  its letters wrongly on one side; none was seen in the pictures.
 
 ## Our game against the limits
 
@@ -159,8 +197,8 @@ BigMig: 264 MB fast RAM, 24 MB texture memory, textures up to 256x256, 16-bit co
 
 - The full setting asks for 78 MB, at most 79. Nearly all of either is the rules' own data and not the picture.
 - These are figures of a 64-bit PC. With 32-bit pointers the data should shrink; the size of 68k code is unknown.
-- **One thing breaks the texture limit:** the game paints its texts and map into one picture of 640x360. It is not drawn here yet. For BigMig
-  it must be cut into six tiles of at most 256x256 (about 0.8 MB in 16 bit) or be copied onto the screen.
+- The game paints its texts and map into one picture of 640x360, which no card with a limit of 256 texels takes. Here they are tiles of
+  64x64; see "Texts and map".
 
 A person takes **1,343 bytes** in Bevy (average of 133, up to 23 parts), a vehicle **762 bytes** (average of 210). Lists
 outside Bevy, such as minds and routes, come on top. All of them together are far below 1 MB.
@@ -195,26 +233,89 @@ What this says:
    second a frame on a CM4, half a second to over one on BigMig. **So the route must give FPU code.** No LLVM does today. Turning LLVM's
    output into C and compiling that with GCC would, and that is the route now being built.
 
+### The five most expensive systems on low, and a cheaper version of each
+
+**Measured** as processor time on the PC, average over 1,199 frames; the rules take about 4 ms of it a frame, the drawing 1.4. Before the
+new lane search. The last column is our judgement, not tried.
+
+| | System | ms a frame | Why it costs | A cheaper version |
+|---|---|---|---|---|
+| 1 | Bevy's own `Update` schedule | 0.60 | some hundred small systems are asked every frame whether they have work | merge the small ones of a crate; run what changes slowly (weather, shops, menus) every 4th to 10th frame. Many small edits, no visible change |
+| 2 | `oc_traffic::plugin::think` | 0.46 | each step plans every car; `grants` compares every car with every other | cars beyond some 60 m plan every third step and glide on between; cars kept sorted by lane, so only neighbours are compared. The largest gain, but it touches how traffic behaves |
+| 3 | `oc_figures::plugin::show` | 0.31 | bends the full skin of each person every frame; **this renderer never shows it** | a switch like `MostPeople` that leaves the skin out. Small and safe: the first to do |
+| 4 | `opencity_bevy::core::move_all` | 0.17 | copies every car into the collision world and back each frame | only cars that drive freely or are near the player; those on rails are only looked at |
+| 5 | `oc_missions::plugin::think` | 0.16 | builds all map marks, rings and texts anew each frame, with text keys | five times a second, or when something changed. Small and safe |
+
+Next come `oc_hideouts::tend` 0.15 (nearly all of it that one peak), `oc_people::think` 0.12, `oc_sound::cars` 0.09, `oc_hud::show` 0.06.
+Numbers 3 and 5 would save about 0.45 ms of 4, a tenth, in small changes without risk; with 1, 2 and 4 perhaps a third in all.
+
 ### From PC instructions to Amiga time
 
-**All of this is an estimate.** Only the PC instructions it starts from are measured.
+BigMig's speeds below are **measured** on the machine (800 MHz, 68040 mode, 2026-12-22, by the MiSTer bench). Everything made from them is
+an **estimate**.
 
-- 1 PC instruction is taken as 1.3 instructions on a 68k (1.0 to 1.6), plus 3 for each packed float operation, to take it apart.
-- **CM4 at 1.5 GHz: about 300 million real 68k instructions a second; Pi 3A+ about 215, Zero 2 W about 200.** From the CoreMark
-  charts (1020, 723, 670), at about 0.3 million instructions a round.
-- **BigMig at its default 800 MHz: 60 to 130 million.** No CoreMark is published. SysInfo shows about 520 to 560 "MIPS" there
-  (837 to 842 at 1.2 GHz). On a CM4 real code reaches about a fifth of such figures. Jumps and cache misses hurt the
-  Cortex-A9 more, so the range is wide.
+| BigMig | Measured |
+|---|---|
+| Whole numbers: registers only / with loads and stores | 530 / 390 million a second |
+| Multiply / divide | 142 / 13.5 million a second |
+| **Call and return** | **270 ns the pair**, as long as a hundred other instructions |
+| Float add / multiply / divide with multiply / root | 263 / 225 / 45 / 25 million a second |
+| Memory, small area / 8 MB: read | 1,478 / 226 MB a second |
+| One scattered access, 16 KB / 8 MB | 14 / 145 ns |
+| 320x240 to the graphics card, 8 bit / 16 bit | 0.46 / 0.93 ms |
+| 640x480 to the graphics card, 8 bit / 16 bit | 1.78 / 3.88 ms |
 
-| Rules, ms per frame | PC instructions | 68k instructions | CM4 | Pi 3 / Zero 2 | BigMig 800 MHz |
-|---|---|---|---|---|---|
-| Full setting | 18.5 M, measured | 27 M (21 to 32) | 89 (70 to 107) | 130 (100 to 155) | 205 to 445 |
-| Full, nearest lane fixed | 10.5 M, by subtraction | 15 M (12 to 18) | 51 (40 to 60) | 73 (58 to 87) | 115 to 255 |
-| **Low setting** | **7.0 M, measured** | 9.9 M (7.8 to 12) | 33 (26 to 40) | 48 (38 to 58) | 75 to 165 |
-| Low, nearest lane fixed | 4.9 M, by subtraction | 6.9 M (5.4 to 8.3) | 23 (18 to 28) | 33 (26 to 40) | 53 to 115 |
+What this changes against our first guess of 60 to 130 million instructions a second:
 
-"By subtraction" means the whole cost of that search is taken away; the new one will cost something. The last line is the goal of 5
-million that this study set before. It is reached without letting people think less often, which remains as a reserve.
+- Plain work is three to six times faster than we thought, and copying the picture costs next to nothing.
+- **Real programs do not reach those speeds.** See the next table.
+- **Calls are part of the reason.** 70,000 a frame on low cost as much as 7 million other instructions. Fewer, larger functions (more inlining when compiling)
+  help more there than fewer instructions. rust-amiga hands LLVM the whole program at once, so many of the calls counted on the PC may already
+  vanish there; not counted.
+- Memory outside the fast cache is the unknown: ten thousand scattered reads are 1.5 ms.
+
+**Our own programs, measured there** by the bench (one run each, 800 MHz, first version of the renderer, 12 places along a flight):
+
+| BigMig, 320x240 | Full | Low |
+|---|---|---|
+| A picture, average of 12 places | 115 ms; 89 without the first place | 54 ms |
+| of it turning and sorting / filling / rest | 66.5 / 42.0 / 7.2 ms | 23.6 / 28.8 / 2.1 ms |
+| Slowest and fastest place | 406 (the very first picture, code not yet translated), 181, 41 ms | 84, 30 ms |
+| Whole screen program, 100 pictures, 32 bits a pixel | **15.7 pictures a second** | **23.0 pictures a second** |
+| The small traffic example, 24 cars | 5.3 ms a step on average, 107 ms at worst | |
+
+From this our estimates are set anew. The same version of the renderer took 2.9 to 8.6 million PC instructions in our five views. Taken by the number of
+triangles, the 12 places come to about 5 million on average, and took 89 ms. So BigMig does the work of **about 55 to 60 million
+PC instructions a second**, not the 150 million or more we had worked out from the bare speeds. What eats the rest (calls, jumps, the size of the
+code, scattered memory) is not known in detail; it only shows that short loops say little about a program.
+
+One frame on low, rules and picture at 320x240, on BigMig. **An estimate**; the rules may do better or worse than the renderer it is taken from:
+
+| Part | PC instructions | ms |
+|---|---|---|
+| Rules | 6.7 to 7.2 M | 115 to 130 |
+| Drawing | 2.1 to 3.1 M | 35 to 55 |
+| To the card, 8 bit | | 0.5 |
+| **Whole frame** | **9.4 to 9.9 M** | **about 160 to 180: 6 pictures a second** |
+
+**What 10 pictures a second takes:** 100 ms, so about 5.5 to 6 million PC instructions, 3 of them for the rules. The nearest-lane search gives back up to 2.1 million.
+The five systems below give perhaps a third of what is left. Together that just reaches it, with nothing to spare. Less drawing helps too: at 320x200
+filling costs a sixth less.
+
+The full setting has 2.3 times the instructions: 2 to 3 a second.
+
+**CM4 and other PiStorms are not measured.** From the CoreMark charts we take 300 million real instructions a second for a CM4 at 1.5 GHz, 215 for a
+Pi 3A+ and 200 for a Zero 2 W. That gives 33 ms for the low rules on a CM4. The same way of reckoning, from bare speeds, was more than twice
+too good for BigMig, so the CM4 lines may be too good as well.
+
+### Measured on other old machines
+
+| Machine | Program | Result |
+|---|---|---|
+| Minimig core on MiSTer (68EC020, 2 to 5 MIPS, no FPU) | this renderer, city of the first version, 320x240 | checksums right; 3,372 ms a picture: 745 to 2,927 for turning and sorting, 1,099 to 3,109 for filling |
+| 486 core on MiSTer, DOS | this renderer, 320x200, four views | 7.0, 12.6, 8.0 and 4.7 pictures a second, 80 to 90 of 100 parts of it drawing |
+
+So on a 486 the drawing is what counts, on BigMig the rules and the calls.
 
 ## The renderer
 
@@ -239,55 +340,30 @@ Beside the running game above, five hard views of a district made from our own c
 | From above | 8.6 M | 14.8 M | 0.42 M | 762, 21,280 | 1.38 |
 | Night | 4.9 M | 11.1 M | 0.31 M | 550, 16,744 | 1.89 |
 
-### Frame estimates, renderer alone, default clock
+### Frame estimates
 
-Sums for software: middle view times 1.3, divided by the speeds above. 5.0 M gives 6.5 M at 320x240; 11.1 M gives 14 M at
-640x480. In brackets: easiest and hardest view.
-
-| | CM4 1.5 GHz | Pi 3 / Zero 2 | BigMig 800 MHz |
+| Pictures a second | Full | Low | Low, nearest lane fixed |
 |---|---|---|---|
-| Software 320x240 | 22 ms, **46 fps** (27 to 80) | 30 ms, **33 fps** (18 to 58) | 48 to 105 ms, **10 to 20 fps** (5 to 35) |
-| Software 640x480 | 47 ms, **21 fps** (16 to 35) | 67 ms, **15 fps** (10 to 25) | 110 to 235 ms, **4 to 9 fps** (3 to 15) |
-| MiniGL 320x240 | 5 to 15 ms, **over 60 fps** | no 3D in PiStorm3D | 8 to 27 ms, **35 to 120 fps** |
-| MiniGL 640x480 | 5 to 15 ms, **over 60 fps** | no 3D in PiStorm3D | 14 to 46 ms, **20 to 45 fps** (see below) |
-
-Sums for MiniGL on BigMig, in ms:
-
-| Part | 320x240 | 640x480 |
-|---|---|---|
-| Our side, 0.3 to 0.55 M instructions | 2 to 8 | 2 to 8 |
-| Corners: 14,000 to 21,300 at 100 to 200 ARM cycles | 2 to 5 | 2 to 5 |
-| Triangles: 2,400 to 5,700 at 300 to 600 cycles | 1 to 4 | 1 to 4 |
-| Calls: 453 to 762 at 2 to 5 microseconds | 1 to 4 | 1 to 4 |
-| Fill at 25 to 55 million pixels a second (160 is the hardware's peak) | 2 to 6 | 8 to 25 |
-
-The added sum is the safe side, since part of the fill runs beside the processor. The costs per corner, triangle and call are our
-guesses. The author's GLQuake figure, 43 fps at 640x480 with 1.2 GHz, fits the slow end of our sum, so the upper end of the
-640x480 estimate is cut to 45 fps. With BigMig
-overclocked to 1.2 GHz, software gains at most 1.5 times; memory does not get faster with it.
-
-### A whole game frame: rules and renderer
-
-**Estimates** from the counted frames of the running game. The software renderer took 2.1 to 3.1 million PC instructions on low and 4.2 to
-4.8 million on full. For MiniGL on low the sums above were made again with 9,800 to 12,700 corners, 3,250 to 4,220 triangles and 185
-to 304 calls: 3 to 9 ms on a CM4 and 6 to 19 ms on BigMig at 320x240.
-
-| Pictures a second | Full, as it is | Low, as it is | Low, nearest lane fixed |
-|---|---|---|---|
-| CM4, MiniGL | 10 | **26** | **34** (27 to 48) |
+| **BigMig, software 320x240** | 2 to 3 | **6** | 7 to 8 |
+| BigMig, MiniGL 320x240 | 3 | 6 to 8 | 8 to 10 |
+| CM4, MiniGL 640x480 | 10 | 26 | 34 |
 | CM4, software 320x240 | 9 | 23 | 29 |
 | Pi 3 / Zero 2, software 320x240 | 6 | 16 | 20 |
-| BigMig, MiniGL 320x240 | 2 to 5 | **5 to 12** | **7 to 17** |
-| BigMig, software 320x240 | 2 to 4 | 5 to 10 | 6 to 13 |
 
-Any of these can be wrong by a factor of two. One hour with a real machine is worth more than all of them. The screen's texts, sound and
-effects are not in them.
+- BigMig's lines come from the table above. "Nearest lane fixed" takes away the whole cost of that search, 2.1 of 9.6 million instructions; the new
+  search will cost something.
+- With MiniGL the software drawing of 2.1 to 3.1 million instructions falls away; calls, corners and fill come instead: 6 to 19 ms at 320x240,
+  and our side of the calls: **measured** on BigMig at 2.9 to 14.3 ms a view on full.
+  So 3D gains little speed at this size; it gains colours, and 640x480. Those costs are our guesses: 100 to 200 ARM cycles a corner, 300 to 600 a triangle, 2 to 5 microseconds a call, 25 to 55 million pixels a second.
+  Nobody has measured 3D on BigMig with our programs yet.
+- 640x480 through MiniGL adds 6 to 19 ms there; in software it is not worth trying.
+- Any of these can be wrong by a factor of two. Sound is not in them.
 
 ### How the renderer meets the weak spots of BigMig
 
 - Little memory traffic: no depth buffer and no overdraw in software. Each pixel is written once and read twice when textured.
-- Drawing goes to fast RAM and is then copied to the graphics card's screen. Chip RAM (7.6 MB/s) is never used: one 320x240
-  picture through it would take 10 ms.
+- Drawing goes to fast RAM and is then copied to the graphics card's screen, which takes 0.46 ms in 8 bit. Chip RAM (4.2 MB/s) is never
+  used: one 320x240 picture through it would take 18 ms.
 - The inner loop has no jump per pixel. The rest does jump a lot, and one frame uses **50 KB of code**. The A9's fast cache holds
   32 KB, and translated code is larger. This is the software renderer's main risk there; the 3D route needs only 10 to 14 KB.
 
@@ -298,9 +374,9 @@ effects are not in them.
 | | |
 |---|---|
 | What it is | [BigMig-Emu68A9](https://github.com/raparici/BigMig-Emu68A9) by Ruben Aparicio: an Amiga core for MiSTer in which the DE10-Nano's second Cortex-A9 runs 68k code through a JIT. First public on 2026-08-12, release seen 20261201, GPL-3.0 |
-| **Not** the ordinary Minimig | that core uses the TG68K processor in the FPGA, about 12 MIPS. None of the figures here hold for it |
+| **Not** the ordinary Minimig | that core uses the TG68K processor in the FPGA, measured 2 to 5 MIPS. It runs our renderer, but at 3.4 s a picture |
 | Processor | 68EC020, 68040 (recommended) or 68060 mode; FPU with double precision; 800 MHz, optionally 1000 or 1200 |
-| Memory | 2 MB chip, 264 MB fast; chip RAM 7.6 MB/s, fast RAM above 120 MB/s |
+| Memory | 2 MB chip, 264 MB fast; measured speeds above |
 | Screen | ZZ9000-like graphics card, up to 1920x1080 |
 | 3D | "3Dx2": Warp3D and MiniGL, two units at 80 MHz, 16-bit colour and depth, 24 MB textures up to 256x256, no stencil or shaders |
 | Author's figures, 1.2 GHz, 640x480 | BlitzQuake 42 to 46, GLQuake 43, Heretic II 21.9 fps |
@@ -333,24 +409,26 @@ effects are not in them.
 | # | Step | Done when | Can fail because |
 |---|---|---|---|
 | 1 | **Toolchain runs the test ladder below, up to `bevy_ecs` with one system** | same output as on the PC | **The first step that can fail.** Wrong code for 64-bit math, atomics or closures; program too big for the linker or GCC |
-| 2 | Floats measured on a real CM4 and BigMig: 1 million of each operation | FPU code within 3 times of plain C | the route falls back to software floats; then stop here |
+| 2 | **Done on BigMig:** floats run in its FPU at 225 to 263 million a second. Trap: it does not round 32-bit floats held in registers, so results differ in the last digits from the PC. A CM4 is not measured | - | - |
 | 3 | A std (or a small replacement: files, clock, print) | `core-check`, then the game with `--headless`, says `pass: true` | the size of the program; stack |
 | 4 | Time of one rules frame on the real machine | known, not guessed | the estimates above are wrong |
 | 5 | In the game crates, good for every version: nearest lane by grid (another lane has it). The low setting is **done**: 7 M a frame | 5 M instructions a frame, counted with the tool here | fewer people may feel empty |
-| 6 | The drawing plugin is **done** for software. Open: MiniGL, first in an emulator; texts and map; the things not drawn yet | the moving game through MiniGL | MiniGL differs between machines |
-| 7 | **Done on the PC:** the whole city as one big-endian file of 731 KB, no streaming needed; coarse cars and people | 1.5 MB textures, about 113 MB RAM | sounds come on top |
+| 6 | The drawing plugin is **done** for software, with texts, map, signs, gates, piers, hideouts and effects. MiniGL is written and runs on BigMig up to the first picture, see "Not proven"; the MiSTer bench tries the next version | `minigl` shows the same as its [`plain` picture](shots/3d/expected-320.png) | MiniGL differs between machines |
+| 7 | **Done on the PC:** the whole city as one big-endian file of 2.5 MB, no streaming needed; coarse cars and people | 1.5 MB textures, about 113 MB RAM | sounds come on top |
 | 8 | Sound through AHI, keys and mouse, saves | playable | - |
 | 9 | Later: ogles3 for Pi 4 and CM4 | - | - |
 
 The rest of step 6 can go on now on the PC, without any toolchain. If step 1 or 2 fails, the renderer in
 [`render`](render/src) still works for a small separate program. It uses no floats and only `core` and `alloc`.
 
-**Recommended target:** PiStorm with CM4 or Pi 4, 68040 code, MiniGL at 640x480. **BigMig** as low tier at 320x240, with the
-same program and smaller settings.
+**What to do next for BigMig, in this order:** the new lane search; the skins nobody sees and the mission marks (numbers 3 and 5 of the five
+systems); traffic by distance; the walking maps of the hideouts baked. Then measure the game there. If there is room above 10 pictures
+a second, give it back in this order: end of the view from 320 to 480 m, small things at 6 instead of 4 eighths of their distance, more people. Each
+is one or two numbers of the setting `Detail` or of the limits, and none needs new art.
 
 ## What the game needs from the toolchain
 
-Target machines: BigMig (MiSTer FPGA, Emu68-A9) and PiStorm (Emu68), both a 68040 with FPU to the program, with a lot of
+Target machine: BigMig (MiSTer FPGA, Emu68-A9), a 68040 with FPU to the program, with a lot of
 fast RAM. In order of need:
 
 | # | Need | Why, from our code and Bevy 0.20.1 |
@@ -381,10 +459,10 @@ None of them was installed for this study.
 |---|---|
 | Rust nightly with `rust-src` | builds `core` and `alloc` for a new target |
 | Either the LLVM fork [clang-retro/llvm](https://github.com/clang-retro/llvm) with [amiga-sdk](https://github.com/clang-retro/amiga-sdk), or a translator from LLVM's intermediate code to C | stock LLVM has open bugs for the 68k and no AmigaOS target |
-| [AmigaPorts/m68k-amigaos-gcc](https://github.com/AmigaPorts/m68k-amigaos-gcc) | FPU code, and the C part for MiniGL |
-| MiniGL and AHI headers with a clear licence | the Amiberry GL SDK is the cleanest found |
+| [AmigaPorts/m68k-amigaos-gcc](https://github.com/AmigaPorts/m68k-amigaos-gcc) | FPU code |
+| AHI headers with a clear licence | sound. MiniGL needs none: the library hands out a table of its calls |
 | [volamos](https://github.com/sidick/volamos) | runs command-line tests without a Kickstart |
-| An emulator with a licensed Kickstart 3.x, then a real CM4 and BigMig | 3D tests and true speeds. ROMs never go into the repository |
+| BigMig on MiSTer | 3D tests and true speeds. ROMs never go into the repository |
 
 Left out for licence reasons: vasm, vlink and vbcc (not open source).
 
@@ -395,20 +473,27 @@ were not copied from. Their published figures and ideas are only cited.
 
 ## Changed in the game's own crates
 
-One separate commit, `135fa89`. Without these resources being changed, the game does what it did before:
+Two separate commits: `135fa89` for the limits, and one for the notes of the screen's texts. Without these resources being changed, the game
+does what it did before:
 
 | Resource | Where | Default | Low |
 |---|---|---|---|
 | `MostDriving` | `crates/oc-traffic/src/plugin.rs` | 26 | 10 |
 | `MostParked` | `crates/oc-economy/src/plugin/mod.rs`, `parked.rs` | 160 | 30 |
 | `MostPeople` | `crates/oc-people/src/plugin.rs`, `population.rs` | 110 | 32 |
+| `HudNotes` | `crates/oc-hud/src/plugin.rs`, `canvas.rs`, `city_map.rs` | not there: the game paints its picture | there: the canvas only notes what to draw, on both settings |
 
 ## Not proven
 
-- Anything on a 68k, on 32 bits or big-endian; any frame rate on an Amiga; the MiniGL C file.
-- The new renderer built with the DOS or the Amiga toolchain, and its 16-bit order of bytes on a real graphics card.
+- The game on a 68k, on 32 bits or big-endian, and any frame rate of it on an Amiga. Only the first version of the renderer has run there; texts, map,
+  signs, effects and the faster loops have not.
+- **MiniGL: no picture yet.** On BigMig the program loads, all checksums of what it hands over are right and the library answers, but it gave no context
+  (`CreateContext` returned nothing) on a screen, and in a window on the 4-colour Workbench the machine stopped. The likely reason: the library looks for
+  a screen mode with `BestCModeIDTagList`, which finds nothing on that system. The new version opens its own screen and hands over the window; it is
+  compiled, not run.
+- The renderer's 16-bit order of bytes on a real graphics card. BigMig's 16-bit modes have the bytes swapped; 8 and 32 bits are proven there.
 - Memory with sounds loaded, and the memory of a 68k build.
-- The three limits below in the normal game. They compile here; the main workspace was not built or tested on this PC.
+- The three limits and the screen's notes in the normal game. They compile here; the main workspace was not built or tested on this PC.
 - That two runs with the same seed are equal: the bot took other streets in some of them. The counted frames are single samples.
 - That std can be had on AmigaOS. A model exists: [mac-toolbox-rs](https://github.com/mac-toolbox-rs/toolchain) claims it for 68k Macs.
 - The renderer has unit tests only for its number format, and they were not run here (`cargo test` was not allowed).
@@ -424,6 +509,7 @@ All seen on 2026-12-22. Other projects' speeds and abilities are their authors' 
   [#253834](https://github.com/llvm/llvm-project/issues/253834)
 - BigMig: [core](https://github.com/raparici/BigMig-Emu68A9), [JIT](https://github.com/raparici/Emu68-A964). The fast RAM figure comes from a
   search extract of the [MiSTer forum](https://misterfpga.org/viewtopic.php?t=10661), which we could not open
+- MiniGL 29: calls and numbers read from the public headers in [WarpMiniGL](https://github.com/arczi84/WarpMiniGL) (`sdk/v29_1`); no file was copied
 - PiStorm: [Emu68](https://github.com/michalsc/Emu68), [charts](https://pistorm.github.io/docs/benchmarks/),
   [Quake claims, 2026-10](https://www.amiga-news.de/en/news/AN-2026-10-00035-EN.html)
 - An open city on a 68k Amiga exists as a [port of another game](https://github.com/mariuszk911/reVC) (2026-12-08). It has no usable licence, so

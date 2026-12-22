@@ -6,11 +6,18 @@ edition.workspace = true
 license.workspace = true
 publish = false
 
+[features]
+spans = ["bevy/spans"]
+
 [dependencies]
 bevy = { path = "../stand-in", features = ["scene", "measure"] }
 opencity-bevy = { path = "../game" }
+oc-city = { path = "../same/oc-city" }
 oc-contract = { path = "../same/oc-contract" }
 oc-economy = { path = "../same/oc-economy" }
+oc-hideouts = { path = "../same/oc-hideouts" }
+oc-army = { path = "../same/oc-army" }
+oc-hud = { path = "../same/oc-hud" }
 oc-figures = { path = "../same/oc-figures" }
 oc-people = { path = "../same/oc-people" }
 oc-traffic = { path = "../same/oc-traffic" }

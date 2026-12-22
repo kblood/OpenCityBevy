@@ -71,7 +71,7 @@ pub fn gather(movers: &mut Vec<Mover>, clock: &Clock, people: &People, cars: &Ca
     movers.clear();
     let mut push = |body: &Body, kind: u8, material: u8| {
         let V3 { x, y, z } = place(body.at);
-        movers.push(Mover { x, z, y, yaw: turn(body.yaw), kind, material });
+        movers.push(Mover { x, z, y, yaw: turn(body.yaw), kind, material, size: [0; 3] });
     };
     let beat = (clock.seconds * 8.0) as u32;
     for (who, body, shown, act, dead) in people {

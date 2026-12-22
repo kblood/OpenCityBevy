@@ -1,0 +1,485 @@
+//! [`Gl`] on minigl.library 29: MiniGL for the 3D parts of PiStorm (Pi 4, CM4) and BigMig 3Dx2.
+//!
+//! The library has one call of its own, which returns a table of C functions; everything goes through that table, so no file
+//! of MiniGL is needed to build this. The numbers below are places in the table and constants of its public interface
+//! (dispatch ABI 5).
+//!
+//! Every argument crosses as 32 bits on the stack, floating point as its bits, which is how a C compiler for 68k passes them.
+
+use crate::stage::{self, Stage, step};
+use oc_amiga_render::{gl::*, overlay::TILE};
+use std::{ffi::c_void, ptr::null_mut, slice};
+
+unsafe extern "C" {
+    #[link_name = "asm:jsr -552(%a6)|d0|a1,d0,a6|d0,d1,a0,a1,fp0,fp1"]
+    fn open_library(name: *const u8, version: u32, exec: *mut c_void) -> *mut c_void;
+    #[link_name = "asm:jsr -414(%a6)|d0|a1,a6|d0,d1,a0,a1,fp0,fp1"]
+    fn close_library(library: *mut c_void, exec: *mut c_void);
+    #[link_name = "asm:jsr -216(%a6)|d0|d1,a6|d0,d1,a0,a1,fp0,fp1"]
+    fn avail_mem(flags: u32, exec: *mut c_void) -> u32;
+    /// The only call of minigl.library.
+    #[link_name = "asm:jsr -30(%a6)|d0|a6|d0,d1,a0,a1,fp0,fp1"]
+    fn table_of(library: *mut c_void) -> *const u32;
+}
+fn exec() -> *mut c_void {
+    unsafe { *std::hint::black_box(4 as *const *mut c_void) }
+}
+/// Bytes of memory that are free.
+pub fn free() -> u32 {
+    unsafe { avail_mem(0, exec()) }
+}
+
+/// Places in the table, in units of four bytes.
+#[allow(non_upper_case_globals)]
+mod at {
+    pub const BindTexture: usize = 9;
+    pub const BlendFunc: usize = 10;
+    pub const Clear: usize = 11;
+    pub const ClearColor: usize = 12;
+    pub const ColorPointer: usize = 21;
+    pub const CullFace: usize = 23;
+    pub const DeleteTextures: usize = 24;
+    pub const DepthFunc: usize = 25;
+    pub const DepthMask: usize = 26;
+    pub const DrawArrays: usize = 29;
+    pub const EnableClientState: usize = 32;
+    pub const Finish: usize = 34;
+    pub const Fogf: usize = 36;
+    pub const Fogfv: usize = 37;
+    pub const GenTextures: usize = 40;
+    pub const GetError: usize = 42;
+    pub const GetString: usize = 45;
+    pub const LoadMatrixf: usize = 50;
+    pub const MatrixMode: usize = 52;
+    pub const MultMatrixf: usize = 54;
+    pub const PopMatrix: usize = 62;
+    pub const PushMatrix: usize = 63;
+    pub const ReadPixels: usize = 64;
+    pub const ShadeModel: usize = 72;
+    pub const TexCoordPointer: usize = 77;
+    pub const TexEnvi: usize = 78;
+    pub const TexImage2D: usize = 80;
+    pub const TexParameteri: usize = 81;
+    pub const TexSubImage2D: usize = 82;
+    pub const VertexPointer: usize = 92;
+    pub const Viewport: usize = 93;
+    pub const CreateContext: usize = 95;
+    pub const CreateContextFromID: usize = 96;
+    pub const DeleteContext: usize = 97;
+    pub const EnableSync: usize = 99;
+    pub const SetState: usize = 115;
+    pub const SwitchDisplay: usize = 118;
+    pub const ChooseNumberOfBuffers: usize = 124;
+    pub const ChoosePixelDepth: usize = 125;
+    pub const ChooseVertexBufferSize: usize = 127;
+    pub const ChooseWindowMode: usize = 128;
+    pub const GetSupportedScreenModes: usize = 129;
+    pub const CreateContextFromWindow: usize = 156;
+}
+const ABI: u32 = 5;
+/// Bytes of the table up to the last place used here.
+const NEEDED: u32 = 157 * 4;
+
+const TEXTURE_2D: u32 = 0x0DE1;
+const FOG: u32 = 0x0B60;
+const BLEND: u32 = 0x0BE2;
+const DEPTH_TEST: u32 = 0x0B71;
+const CULL_FACE: u32 = 0x0B44;
+const RGBA: u32 = 0x1908;
+const BYTES: u32 = 0x1401;
+const FLOAT: u32 = 0x1406;
+const MODELVIEW: u32 = 0x1700;
+const PROJECTION: u32 = 0x1701;
+const QUADS: u32 = 7;
+const NEAREST: u32 = 0x2600;
+const NEAREST_MIPMAP_NEAREST: u32 = 0x2700;
+const REPEAT: u32 = 0x2901;
+const CLAMP: u32 = 0x2900;
+
+/// So many vertices at most in one call; the library is asked for a buffer of that size, and cuts off what is longer.
+const PIECE: u32 = 1024;
+
+/// How the library comes to something to draw in.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Way {
+    /// In a window we open, on a screen of our own or on the Workbench.
+    Ours,
+    /// On a screen it opens itself in one of the modes it lists.
+    Listed,
+    /// On a screen or in a window it chooses itself. Finds nothing where `BestCModeIDTagList` finds nothing.
+    Its,
+}
+pub struct Wish {
+    pub width: i32,
+    pub height: i32,
+    /// Bits a pixel: 16 or 32.
+    pub depth: u32,
+    pub way: Way,
+    pub window: bool,
+    /// Seconds to wait before each step that could stop the machine, so that `steps.txt` reaches the disk.
+    pub wait: u64,
+}
+
+/// A mode as the library tells it.
+#[repr(C)]
+struct Listed {
+    id: u32,
+    width: u32,
+    height: u32,
+    depth: u32,
+    name: [u8; 80],
+}
+static LISTED: std::sync::Mutex<Vec<[u32; 4]>> = std::sync::Mutex::new(Vec::new());
+extern "C" fn listed(mode: *const Listed) -> u32 {
+    if let (Some(m), Ok(mut all)) = (unsafe { mode.as_ref() }, LISTED.lock()) {
+        all.push([m.id, m.width, m.height, m.depth]);
+    }
+    0
+}
+
+pub struct MiniGl {
+    /// What the library draws in. Goes after the context, see `drop`.
+    stage: Option<Stage>,
+    library: *mut c_void,
+    table: *const u32,
+    context: u32,
+    pub version: (u16, u16),
+    width: i32,
+    height: i32,
+    skins: Vec<u32>,
+    tiles: Vec<u32>,
+    vertices: Vec<Vertex>,
+    placed: bool,
+    laid: Vec<(u16, i32, i32)>,
+    /// The corners of the tiles.
+    corners: Vec<Vertex>,
+    rgba: Vec<u8>,
+}
+
+/// Calls the function at a place of the table. Those with a context get it first.
+macro_rules! call {
+    ($s:expr, bare $at:ident $(, $a:expr)*) => {{
+        type F = unsafe extern "C" fn($(call!(@ $a)),*) -> u32;
+        #[allow(unused_unsafe, clippy::macro_metavars_in_unsafe)]
+        unsafe { std::mem::transmute::<usize, F>(*$s.table.add(at::$at) as usize)($($a as u32),*) }
+    }};
+    ($s:expr, $at:ident $(, $a:expr)*) => { call!($s, bare $at, $s.context $(, $a)*) };
+    (@ $a:expr) => { u32 };
+}
+
+impl MiniGl {
+    /// Says every step.
+    pub fn open(wish: &Wish) -> Result<MiniGl, String> {
+        let &Wish { width, height, depth, way, window, wait } = wish;
+        stage::report(width, height, depth);
+        let step = |text: &str| {
+            step(text);
+            std::thread::sleep(std::time::Duration::from_secs(wait));
+        };
+        let library = unsafe { open_library(c"minigl.library".as_ptr().cast(), 29, exec()) };
+        if library.is_null() {
+            return Err("minigl.library 29 or newer is not there".into());
+        }
+        // Closes the library again whatever goes wrong.
+        let mut gl = MiniGl {
+            stage: None,
+            library,
+            table: null_mut(),
+            context: 0,
+            version: unsafe { (library.cast::<u16>().add(10).read(), library.cast::<u16>().add(11).read()) },
+            width,
+            height,
+            skins: Vec::new(),
+            tiles: Vec::new(),
+            vertices: Vec::new(),
+            placed: false,
+            laid: Vec::new(),
+            corners: Vec::new(),
+            rgba: Vec::new(),
+        };
+        gl.table = unsafe { table_of(library) };
+        if gl.table.is_null() {
+            return Err("minigl.library gives no table of its functions".into());
+        }
+        let (abi, size) = unsafe { (*gl.table, *gl.table.add(1)) };
+        if abi != ABI || size < NEEDED {
+            return Err(format!("minigl.library {}.{} has interface {abi}, this program needs {ABI}", gl.version.0, gl.version.1));
+        }
+        step(&format!("minigl.library {}.{}, back end {}, table of {size} bytes", gl.version.0, gl.version.1, gl.flags()));
+        call!(gl, bare ChoosePixelDepth, depth);
+        call!(gl, bare ChooseNumberOfBuffers, 2);
+        call!(gl, bare ChooseVertexBufferSize, PIECE);
+        call!(gl, bare ChooseWindowMode, window && way == Way::Its);
+        gl.context = match way {
+            Way::Ours => {
+                let stage = if window { Stage::workbench(width, height) } else { Stage::screen(width, height, depth) }?;
+                let window = stage.window;
+                gl.stage = Some(stage);
+                step("next: a context in our window");
+                call!(gl, bare CreateContextFromWindow, window)
+            }
+            Way::Listed => {
+                step("next: the library's own list of modes");
+                let answer = call!(gl, bare GetSupportedScreenModes, listed as extern "C" fn(*const Listed) -> u32 as usize);
+                let all = LISTED.lock().map(|mut l| std::mem::take(&mut *l)).unwrap_or_default();
+                step(&format!("the library lists {} modes, answer {answer:#x}", all.len()));
+                for [id, w, h, bits] in &all {
+                    stage::step(&format!("  {id:#010x} {w}x{h}, {bits} bits"));
+                }
+                let fits = all.iter().filter(|m| m[1] >= width as u32 && m[2] >= height as u32 && m[3] >= 15);
+                let far = |bits: u32| (bits >= 24) != (depth >= 24);
+                let Some(&[id, ..]) = fits.min_by_key(|m| (far(m[3]), m[1] * m[2])) else {
+                    return Err(format!("none of the library's modes has room for {width}x{height} in 15 bits or more"));
+                };
+                let (mut w, mut h) = (width, height);
+                step(&format!("next: a context in mode {id:#010x}"));
+                let context = call!(gl, bare CreateContextFromID, id, &raw mut w, &raw mut h);
+                stage::step(&format!("the library makes it {w}x{h}"));
+                (gl.width, gl.height) = if context != 0 && w > 0 && h > 0 { (w, h) } else { (width, height) };
+                context
+            }
+            Way::Its => {
+                step("next: a context as the library chooses");
+                call!(gl, bare CreateContext, 0, 0, width, height)
+            }
+        };
+        if gl.context == 0 {
+            return Err(format!("no 3D picture of {width}x{height}: the library gives no context"));
+        }
+        step("context: there; next: the settings");
+        // The library's own macros note it here too.
+        unsafe { *(*gl.table.add(4) as usize as *mut u32) = gl.context };
+        call!(gl, EnableSync, 0);
+        call!(gl, Viewport, 0, 0, gl.width, gl.height);
+        call!(gl, ShadeModel, 0x1D00); // flat
+        call!(gl, DepthFunc, 0x0203); // nearer or as near
+        call!(gl, CullFace, 0x0405); // the back
+        call!(gl, BlendFunc, 0x0302, 0x0303);
+        call!(gl, TexEnvi, 0x2300, 0x2200, 0x2100); // texture times colour
+        call!(gl, SetState, TEXTURE_2D, 1);
+        call!(gl, Fogf, 0x0B65, 9729f32.to_bits()); // evenly between start and end
+        for array in [0x8074, 0x8076, 0x8078] {
+            call!(gl, EnableClientState, array);
+        }
+        match gl.error() {
+            0 => {
+                step("settings: done");
+                Ok(gl)
+            }
+            e => Err(format!("the library reports error {e:#x} while it is set up")),
+        }
+    }
+
+    /// Of the picture. May be larger than asked for.
+    pub fn size(&self) -> (i32, i32) {
+        (self.width, self.height)
+    }
+    pub fn error(&self) -> u32 {
+        call!(self, GetError)
+    }
+    /// Who draws, in the library's words.
+    pub fn name(&self) -> String {
+        let text = call!(self, GetString, 0x1F01) as usize as *const i8;
+        if text.is_null() { "no name".into() } else { unsafe { std::ffi::CStr::from_ptr(text.cast()) }.to_string_lossy().into_owned() }
+    }
+    /// Which back end the library has: 2 is the classic one over Warp3D, 4 that of PiStorm3D.
+    pub fn flags(&self) -> u32 {
+        unsafe { *self.table.add(2) }
+    }
+
+    /// The picture as it stands, red, green, blue, from the top. Ask before [`Gl::end`].
+    pub fn read(&mut self) -> Vec<[u8; 3]> {
+        self.lay();
+        call!(self, Finish);
+        let (w, h) = (self.width as usize, self.height as usize);
+        let mut all = vec![0u8; w * h * 4];
+        call!(self, ReadPixels, 0, 0, w, h, RGBA, BYTES, all.as_mut_ptr());
+        all.chunks_exact(w * 4).rev().flat_map(|row| row.chunks_exact(4).map(|p| [p[0], p[1], p[2]])).collect()
+    }
+
+    fn point(&self, from: *const Vertex) {
+        const STRIDE: u32 = size_of::<Vertex>() as u32;
+        let from = from as u32;
+        call!(self, VertexPointer, 3, FLOAT, STRIDE, from);
+        call!(self, TexCoordPointer, 2, FLOAT, STRIDE, from + 12);
+        call!(self, ColorPointer, 4, BYTES, STRIDE, from + 20);
+    }
+
+    /// Makes a texture, or says which it is.
+    fn bind(&mut self, tile: bool, id: u16) -> bool {
+        let id = id as usize;
+        let names = if tile { &mut self.tiles } else { &mut self.skins };
+        if names.len() <= id {
+            names.resize(id + 1, 0);
+        }
+        let fresh = names[id] == 0;
+        if fresh {
+            let mut name = 0u32;
+            call!(self, GenTextures, 1, &raw mut name);
+            (if tile { &mut self.tiles } else { &mut self.skins })[id] = name;
+        }
+        call!(self, BindTexture, TEXTURE_2D, if tile { self.tiles[id] } else { self.skins[id] });
+        fresh
+    }
+
+    fn image(&self, level: u32, size: u32) {
+        call!(self, TexImage2D, TEXTURE_2D, level, RGBA, size, size, 0, RGBA, BYTES, self.rgba.as_ptr());
+    }
+
+    /// Lays the tiles over the picture.
+    fn lay(&mut self) {
+        if self.laid.is_empty() {
+            return;
+        }
+        let laid = std::mem::take(&mut self.laid);
+        self.corners.clear();
+        for &(_, x, y) in &laid {
+            for (i, j) in [(0, 1), (1, 1), (1, 0), (0, 0)] {
+                let place = [((x + i * TILE) as f32).to_bits(), ((y + j * TILE) as f32).to_bits(), 0];
+                self.corners.push(Vertex { place, uv: [(i as f32).to_bits(), (j as f32).to_bits()], rgba: [255; 4] });
+            }
+        }
+        // Pixels from the top left.
+        let mut flat = [0f32; 16];
+        (flat[0], flat[5], flat[10], flat[12], flat[13], flat[15]) =
+            (2.0 / self.width as f32, -2.0 / self.height as f32, -1.0, -1.0, 1.0, 1.0);
+        let flat = flat.map(f32::to_bits);
+        const STILL: Matrix = [0x3F80_0000, 0, 0, 0, 0, 0x3F80_0000, 0, 0, 0, 0, 0x3F80_0000, 0, 0, 0, 0, 0x3F80_0000];
+        call!(self, MatrixMode, PROJECTION);
+        call!(self, LoadMatrixf, flat.as_ptr());
+        call!(self, MatrixMode, MODELVIEW);
+        call!(self, LoadMatrixf, STILL.as_ptr());
+        self.depth(false);
+        call!(self, SetState, FOG, 0);
+        call!(self, SetState, CULL_FACE, 0);
+        call!(self, SetState, BLEND, 1);
+        self.point(self.corners.as_ptr());
+        for (n, &(id, ..)) in laid.iter().enumerate() {
+            self.bind(true, id);
+            call!(self, DrawArrays, QUADS, n * 4, 4);
+        }
+        call!(self, SetState, BLEND, 0);
+        self.point(self.vertices.as_ptr());
+    }
+}
+
+impl Gl for MiniGl {
+    fn texture(&mut self, id: u16, level: u8, size: u16, pixels: &[u16]) {
+        self.bind(false, id);
+        // One texel is one byte each of red, green, blue and cover: the form every program for this library uses.
+        self.rgba.clear();
+        for &p in pixels {
+            let (r, g, b) = (p >> 11, p >> 5 & 63, p & 31);
+            self.rgba.extend_from_slice(&[(r << 3 | r >> 2) as u8, (g << 2 | g >> 4) as u8, (b << 3 | b >> 2) as u8, 255]);
+        }
+        let single = level == 0 && size <= 8;
+        if level == 0 {
+            let small = if single { NEAREST } else { NEAREST_MIPMAP_NEAREST };
+            for (what, how) in [(0x2802, REPEAT), (0x2803, REPEAT), (0x2800, NEAREST), (0x2801, small)] {
+                call!(self, TexParameteri, TEXTURE_2D, what, how);
+            }
+        }
+        self.image(level as u32, size as u32);
+        if single || size != 4 {
+            return;
+        }
+        // The core's levels end at four texels; a card wants them down to one.
+        for (level, size) in [(level as u32 + 1, 2usize), (level as u32 + 2, 1)] {
+            let from = std::mem::take(&mut self.rgba);
+            for (y, x) in (0..size).flat_map(|y| (0..size).map(move |x| (y, x))) {
+                for c in 0..4 {
+                    let of = |i: usize, j: usize| from[((y * 2 + j) * size * 2 + x * 2 + i) * 4 + c] as u16;
+                    self.rgba.push(((of(0, 0) + of(1, 0) + of(0, 1) + of(1, 1)) / 4) as u8);
+                }
+            }
+            self.image(level, size as u32);
+        }
+    }
+
+    fn vertices(&mut self, all: Vec<Vertex>) {
+        self.vertices = all;
+        self.point(self.vertices.as_ptr());
+    }
+
+    fn begin(&mut self, projection: &Matrix, view: &Matrix, fog: &Fog) {
+        let c = fog.colour.map(|c| (c as f32 / 255.0).to_bits());
+        let one = 1f32.to_bits();
+        let colour = [c[0], c[1], c[2], one];
+        call!(self, ClearColor, c[0], c[1], c[2], one);
+        call!(self, DepthMask, 1);
+        call!(self, Clear, 0x4100);
+        call!(self, Fogfv, 0x0B66, colour.as_ptr());
+        call!(self, Fogf, 0x0B63, fog.start);
+        call!(self, Fogf, 0x0B64, fog.end);
+        call!(self, SetState, FOG, 1);
+        call!(self, SetState, CULL_FACE, 1);
+        call!(self, MatrixMode, PROJECTION);
+        call!(self, LoadMatrixf, projection.as_ptr());
+        call!(self, MatrixMode, MODELVIEW);
+        call!(self, LoadMatrixf, view.as_ptr());
+    }
+
+    fn depth(&mut self, on: bool) {
+        call!(self, SetState, DEPTH_TEST, on);
+        call!(self, DepthMask, on);
+    }
+
+    fn skin(&mut self, id: u16) {
+        self.bind(false, id);
+    }
+
+    fn model(&mut self, matrix: Option<&Matrix>) {
+        if std::mem::replace(&mut self.placed, matrix.is_some()) {
+            call!(self, PopMatrix);
+        }
+        if let Some(m) = matrix {
+            call!(self, PushMatrix);
+            call!(self, MultMatrixf, m.as_ptr());
+        }
+    }
+
+    fn quads(&mut self, first: u32, vertices: u32) {
+        for from in (0..vertices).step_by(PIECE as usize) {
+            call!(self, DrawArrays, QUADS, first + from, (vertices - from).min(PIECE));
+        }
+    }
+
+    fn tile(&mut self, id: u16, pixels: &[u16]) {
+        let fresh = self.bind(true, id);
+        self.rgba.clear();
+        self.rgba.extend(pixels.iter().flat_map(|p| [p >> 12, p >> 8 & 15, p >> 4 & 15, p & 15]).map(|c| c as u8 * 17));
+        if fresh {
+            for (what, how) in [(0x2802, CLAMP), (0x2803, CLAMP), (0x2800, NEAREST), (0x2801, NEAREST)] {
+                call!(self, TexParameteri, TEXTURE_2D, what, how);
+            }
+            self.image(0, TILE as u32);
+        } else {
+            call!(self, TexSubImage2D, TEXTURE_2D, 0, 0, 0, TILE, TILE, RGBA, BYTES, self.rgba.as_ptr());
+        }
+    }
+
+    fn flat(&mut self, id: u16, x: i32, y: i32) {
+        self.laid.push((id, x, y));
+    }
+
+    fn end(&mut self) {
+        self.lay();
+        call!(self, SwitchDisplay);
+    }
+}
+
+impl Drop for MiniGl {
+    fn drop(&mut self) {
+        if self.context != 0 {
+            for names in [&self.skins, &self.tiles] {
+                for name in names.iter().filter(|n| **n != 0) {
+                    call!(self, DeleteTextures, 1, slice::from_ref(name).as_ptr());
+                }
+            }
+            call!(self, DeleteContext);
+        }
+        // Our window and screen, now that nothing draws in them.
+        self.stage = None;
+        unsafe { close_library(self.library, exec()) }
+    }
+}

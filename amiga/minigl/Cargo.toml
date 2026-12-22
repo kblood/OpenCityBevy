@@ -1,0 +1,19 @@
+[package]
+name = "oc-minigl"
+description = "The city through a 3D library: MiniGL on an Amiga, and a plain picture of the same calls anywhere"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+oc-amiga-render = { path = "../render" }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("amigaos"))'] }
+
+[profile.release]
+panic = "abort"
+
+# Its own workspace, because it is built for the Amiga with another cargo command. See README.md.
+[workspace]
