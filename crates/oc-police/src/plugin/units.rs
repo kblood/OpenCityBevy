@@ -29,6 +29,8 @@ const STAND_OFF: f32 = 11.0;
 /// A driver who gets this far away is followed by car again.
 const FOLLOW_BY_CAR: f32 = 34.0;
 const REPLAN: f64 = 1.2;
+/// And for whoever has just driven past.
+const REPLAN_PASSED: f64 = 0.25;
 /// Within this the car is a real one that bumps, not one on a rail.
 const REAL_WITHIN: f32 = 40.0;
 const SEARCH_ON_FOOT: f64 = 25.0;
@@ -498,7 +500,9 @@ pub fn plan(
                 let moved = unit.goal.distance(e.at) > 6.0 || unit.go.left() < 3.0 || unit.go.path.length() == 0.0;
                 let outside = p.fronts.iter().all(|(c, r)| c.distance(at) > *r);
                 let stays = waits && parked && outside && at.distance(e.at) < WAIT_NEAR;
-                if moved && !stays && now - unit.planned_at > REPLAN && !unit.go.backing() {
+                let passed = e.known && e.drives && e.speed > 3.0 && at.distance(e.at) < REAL_WITHIN && unit.go.passed(at, body.yaw, e.at);
+                let again = if passed { REPLAN_PASSED } else { REPLAN };
+                if moved && !stays && now - unit.planned_at > again && !unit.go.backing() {
                     (unit.goal, unit.planned_at) = (e.at, now + (unit.number % 5) as f64 * 0.05);
                     if let Some(way) = p.roads.way(at, body.yaw, e.at) {
                         unit.go.set(way);
