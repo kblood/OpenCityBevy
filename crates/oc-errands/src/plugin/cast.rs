@@ -20,7 +20,7 @@ const LIT: f32 = 32.0;
 const NEAR: f32 = 75.0;
 /// So near they call out to somebody they have not met.
 const HAILS: f32 = 9.0;
-const SEA: f32 = -2.0;
+pub(super) const SEA: f32 = -2.0;
 
 /// One of ours with a body.
 #[derive(Debug)]
