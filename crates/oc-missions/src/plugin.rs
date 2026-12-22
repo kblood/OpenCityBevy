@@ -61,7 +61,7 @@ impl Plugin for MissionsPlugin {
             .init_resource::<Unarmed>()
             .init_resource::<MapMark>();
         app.add_message::<DepotAlarm>().init_resource::<DepotRules>().init_resource::<StoryEnd>();
-        app.add_message::<StartAt>().init_resource::<Step>();
+        app.add_message::<StartAt>().init_resource::<Step>().add_message::<Film>();
         app.add_message::<AppOpened>().add_message::<BackToPhone>().init_resource::<PhoneApps>();
         let waiting = |town: Option<Res<Town>>, desk: Option<Res<Desk>>| town.is_some() && desk.is_none();
         let ready = |town: Option<Res<Town>>, desk: Option<Res<Desk>>| town.is_some() && desk.is_some();
@@ -241,7 +241,11 @@ fn think(mut desk: ResMut<Desk>, mut stage: Stage, elsewhere: Option<Res<crate::
     });
     let on = desk.story.as_ref().filter(|s| s.playing()).map(|s| &s.run);
     let step = on.map(|r| Step { mission: r.mission.id.clone(), goal: r.goal, of: r.mission.goals.len() });
-    stage.step.set_if_neq(step.unwrap_or_default());
+    let step = step.unwrap_or_default();
+    if let Some(run) = on.filter(|_| step.mission == stage.step.mission && step.goal != stage.step.goal) {
+        stage.film(&run.mission, &(step.goal + 1).to_string());
+    }
+    stage.step.set_if_neq(step);
     work::think(desk, &mut stage, &hero);
     town::cab(desk, &mut stage, &hero);
     if !elsewhere.is_some_and(|e| e.0) {

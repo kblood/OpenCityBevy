@@ -130,6 +130,17 @@ pub struct Craft {
     /// The player's own, also while a mission has it.
     yours: bool,
 }
+impl Craft {
+    /// A boat of a sequence, which is nobody's: whoever moves it writes `boat`, and `Body` with it.
+    pub fn staged(yard: &Yard, model: &str, paint: u32, at: Vec3) -> Option<impl Bundle + use<>> {
+        let kind = yard.0.iter().position(|s| s.model.id == model)?;
+        let m = &yard.0[kind].model;
+        let boat = Boat { at, shape: 1.0, sheet: 0.8, ..default() };
+        let vehicle = Vehicle { model: m.id.clone(), paint, keeper: Keeper::Story, shape: boat.shape, ..default() };
+        let body = Body { at, half: m.half(), ..default() };
+        Some((vehicle, body, Pedals::default(), OffRoad::Boat, Craft { boat, kind, home: None, course: None, down: 0.0, yours: false }))
+    }
+}
 
 /// On somebody in the water who was told to get into a boat that is still too far off: they swim to it.
 #[derive(Component)]

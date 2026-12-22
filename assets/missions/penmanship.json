@@ -14,6 +14,7 @@
   "after": ["paid-in-full"],
   "unarmed": true,
   "start": [76.0, 82.0],
+  "films": { "start": "act-three" },
   "people": {
     "tess": { "name": "Tess", "seed": 4501, "at": "plaza-market", "yaw": 0.0, "does": "flees",
       "later": [[2, "hatch"], [3, null], [4, "gannet"], [6, null]] }

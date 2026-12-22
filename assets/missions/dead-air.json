@@ -13,6 +13,7 @@
   "pays": 2200,
   "after": ["the-regatta"],
   "start": [-326.0, -163.5],
+  "films": { "8": "lamps" },
   "hideout": "sunray-motel",
   "truce": true,
   "people": {

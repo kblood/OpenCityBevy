@@ -60,6 +60,7 @@ impl Plugin for SystemsPlugin {
         add!(oc_horses::plugin::HorsesPlugin);
         add!(oc_gators::plugin::GatorsPlugin);
         add!(oc_farm::plugin::FarmPlugin);
+        add!(oc_scenes::plugin::ScenesPlugin);
         add!(oc_wildlife::plugin::WildlifePlugin);
         add!(oc_hunting::plugin::HuntingPlugin);
         add!(oc_sealife::plugin::SealifePlugin);

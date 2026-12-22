@@ -198,18 +198,23 @@ pub(super) fn figures(mut commands: Commands, mut wet: Wet, mut riders: Query<(E
         }
     }
     for (who, r, old) in &mut riders {
-        let pose = match r.pose {
-            Pose::Sit => Perch::Sit,
-            Pose::Astride => Perch::Astride,
-            Pose::Stand => Perch::Stand,
-            Pose::Row => Perch::Row,
-        };
-        let new = Rides { pose, seat: r.hip, turn: r.turn, hands: r.hands, feet: r.feet, torso_lean: r.lean };
+        let new = holds(r);
         match old {
             Some(mut old) => *old = new,
             None => _ = commands.entity(who).try_insert(new),
         }
     }
+}
+
+/// How somebody on a boat's seat sits and holds on.
+pub(super) fn holds(r: &Rider) -> Rides {
+    let pose = match r.pose {
+        Pose::Sit => Perch::Sit,
+        Pose::Astride => Perch::Astride,
+        Pose::Stand => Perch::Stand,
+        Pose::Row => Perch::Row,
+    };
+    Rides { pose, seat: r.hip, turn: r.turn, hands: r.hands, feet: r.feet, torso_lean: r.lean }
 }
 
 /// The player wears the tank they have taken.

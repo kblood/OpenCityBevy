@@ -6,6 +6,7 @@
   "about": "The recovery desk has one car for you today, and one address. Please be punctual. The bank always is.",
   "pays": 60,
   "start": "spawn",
+  "films": { "end": "act-one" },
   "people": {
     "owner": { "name": "the owner", "seed": 4911, "at": [159.29, 270.0], "yaw": 3.1416, "does": "waits" }
   },

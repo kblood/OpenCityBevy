@@ -2,7 +2,7 @@
 
 use crate::synth::things;
 use crate::wants::Group::{self, *};
-use crate::{animals, birds, farm, gators, guitar, horses, sealife, synth, wildlife, woods, zoo};
+use crate::{animals, birds, farm, gators, guitar, horses, score, sealife, synth, wildlife, woods, zoo};
 
 #[derive(Clone, Copy, Debug)]
 pub enum Takes {
@@ -193,6 +193,11 @@ pub const SOUNDS: &[Sound] = &[
     // Music of places: a club street and a stage.
     lasting("dance", Made(synth::dance), Effects, 2, 0.5, 5.0, 85.0),
     lasting("band", Made(synth::band_plays), Effects, 2, 0.6, 9.0, 130.0),
+    // Music of sequences.
+    lasting("score_dawn", Made(score::dawn), Music, 4, 0.5, 0.0, 0.0),
+    lasting("score_work", Made(score::work), Music, 4, 0.45, 0.0, 0.0),
+    lasting("score_low", Made(score::low), Music, 4, 0.45, 0.0, 0.0),
+    lasting("score_end", Made(score::end), Music, 4, 0.5, 0.0, 0.0),
     once("cannon", Made(synth::cannon), Effects, 4, 1.0, 0.03, 15.0, 450.0).carries(90.0, 1000.0),
     once("smoke", Made(synth::smoke), Effects, 2, 0.6, 0.04, 3.0, 45.0),
     // Guarded places.

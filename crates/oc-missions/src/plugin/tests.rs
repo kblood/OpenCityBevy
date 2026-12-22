@@ -22,6 +22,7 @@ struct Log {
     news: Vec<RadioNews>,
     /// What the guards were told, and how many stars there are to be.
     orders: Vec<String>,
+    films: Vec<String>,
 }
 
 const DT: f32 = 0.05;
@@ -155,6 +156,7 @@ fn dens(
     mut truce: MessageReader<SetTruce>,
     mut alarm: MessageReader<SetAlarm>,
     mut stars: MessageReader<SetWanted>,
+    mut films: MessageReader<crate::wants::Film>,
     mut answer: MessageWriter<Reserved>,
 ) {
     for r in asked.read() {
@@ -168,6 +170,7 @@ fn dens(
     log.placed.extend(placed.read().map(|p| p.key.clone()));
     log.freed += freed.read().count();
     log.news.extend(news.read().cloned());
+    log.films.extend(films.read().map(|f| f.0.clone()));
 }
 
 /// Every kind of goal of a quiet job: a scene, something to take from under somebody's nose, a choice, somebody to go after.
@@ -184,7 +187,7 @@ const QUIET: &str = r##"{ "id": "job", "name": "The Job", "giver": "Ada Bell", "
                { "goal": "shadow", "who": "clerk", "to": [[7, 50], [7, 40]], "text": "After them." } ] }"##;
 
 const JOB: &str = r##"{ "id": "job", "name": "The Job", "giver": "Ada Bell", "giver_seed": 1, "about": "A van and a man.", "pays": 100,
-    "start": [-60, 7],
+    "start": [-60, 7], "films": { "start": "one", "2": "two", "end/no": "never", "end": "three" },
     "people": { "man": { "name": "the man", "seed": 2, "at": [7, 60], "does": "guards" },
                 "friend": { "name": "Bo", "seed": 3, "at": [60, 7], "does": "waits", "rides": "van" } },
     "cars": { "van": { "name": "the van", "model": "tolvan_box", "paint": "#ffffff", "at": [-40, -4], "yaw": 1.57, "locked": true } },
@@ -376,6 +379,7 @@ fn a_won_mission_pays_saves_and_leaves_nobody() {
     game.wait(0.5);
     assert_eq!((game.res::<Log>().ended.as_slice(), game.res::<Log>().paid.as_slice()), (&[true][..], &[100][..]));
     assert_eq!(game.res::<SaveParts>().0[MISSIONS], serde_json::json!({ "job": 1 }), "finished missions and nothing else");
+    assert_eq!(game.res::<Log>().films, ["one", "two", "three"], "a sequence for each moment that has one");
     game.wait(3.0);
     assert_eq!(game.ours(), 0);
     assert_eq!(game.app.world().get::<Owner>(van), Some(&Owner("core")), "the player keeps the van they sit in");

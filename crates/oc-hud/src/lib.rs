@@ -5,6 +5,7 @@ pub mod bindings;
 pub mod canvas;
 pub mod city_map;
 pub mod feed;
+pub mod film;
 pub mod finder;
 pub mod gps;
 pub mod latch;

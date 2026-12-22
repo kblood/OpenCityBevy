@@ -16,6 +16,7 @@ pub mod guns;
 pub mod horses;
 pub mod mix;
 pub mod radio;
+pub mod score;
 pub mod sealife;
 pub mod stage;
 pub mod steps;

@@ -13,6 +13,7 @@
   "pays": 40,
   "after": ["quay-credit-job", "shallow-end", "ground-school"],
   "start": "shop-diner-1-door",
+  "films": { "start": "full-house", "end": "forty-dollars" },
   "people": {
     "mara": { "name": "Mara", "seed": 4301, "at": [104.4, 150.6], "yaw": 3.1416, "does": "waits" },
     "tess": { "name": "Tess", "seed": 4501, "at": [100.5, 151.0], "yaw": 3.1416, "does": "waits" },

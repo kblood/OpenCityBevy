@@ -1,6 +1,6 @@
 //! Puts the game together, for the program and for the tests that play all of it.
 
-use crate::{core, game, smoke, systems, timetable};
+use crate::{core, game, join::scenes::FilmsOff, smoke, systems, timetable};
 use bevy::{
     app::{PluginGroupBuilder, ScheduleRunnerPlugin, TaskPoolPlugin},
     audio::{AudioPlugin, AudioSource},
@@ -55,8 +55,9 @@ pub fn add_game(app: &mut App, assets: &Path, bare: bool, automatic: bool) {
     let mut saves = None;
     if automatic {
         saves = Some(Store::new(std::env::temp_dir().join(format!("opencity-bevy-{}", std::process::id()))));
-        app.insert_resource(oc_sound::wants::Muted).insert_resource(SettingsFile(None));
+        app.insert_resource(oc_sound::wants::Muted).insert_resource(SettingsFile(None)).insert_resource(FilmsOff(true));
     }
+    app.insert_resource(oc_scenes::plugin::SceneFolder(assets.join("scenes")));
     app.insert_resource(ClearColor(Color::BLACK)).insert_resource(AtTitle(!automatic)).add_plugins((
         core::CorePlugin,
         game::GamePlugin { assets: assets.to_path_buf(), bare },

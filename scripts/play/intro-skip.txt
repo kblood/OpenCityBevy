@@ -1,0 +1,47 @@
+# The intro skipped: a tap that must not do it, two seconds in, in the middle, and with the pause menu open in between. After each
+# the same place, money and hour.
+#   node scripts/smoke.mjs --play scripts/play/intro-skip.txt --out test-results/intro-skip
+films on
+log at two seconds
+new-game
+until film 10
+wait 2
+hold space 0.35
+shot 01-the-ring space
+hold space 0.8
+until nofilm 5
+shot 02-in-the-game
+state
+hold w 1.5
+state
+log a tap, then the middle
+new-game
+until film 10
+wait 5
+tap space
+wait 0.6
+shot 03-a-tap-shows-the-hint
+wait 30
+tap escape
+wait 1
+shot 04-paused
+tap escape
+wait 1
+shot 05-goes-on
+hold space 0.8
+until nofilm 5
+shot 06-in-the-game
+state
+log with Enter, at once
+new-game
+until film 10
+hold enter 1.2
+until nofilm 5
+shot 07-in-the-game
+state
+# A game without them begins at once
+films off
+new-game
+wait 2
+shot 08-without
+state

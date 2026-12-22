@@ -141,6 +141,25 @@ pub struct View {
     pub forward: Vec3,
 }
 
+/// A sequence has the picture. Written by the sequences (`oc-scenes`), read by whoever draws or sounds: the game stands still then,
+/// and what the city has of its own is left out of the picture, so that nobody walks through it.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Filming {
+    pub on: bool,
+    /// The last shot of a film that ends in the game: everybody is in it.
+    pub live: bool,
+}
+impl Filming {
+    /// Is somebody not in the picture? `cast` says whether they carry [`Cast`].
+    pub fn hides(&self, cast: bool) -> bool {
+        self.on && !self.live && !cast
+    }
+}
+
+/// On the people, cars, boats and aircraft of a sequence. They are there only for the picture, and no rule minds them.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Cast;
+
 /// Written by the wanted system.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Wanted {

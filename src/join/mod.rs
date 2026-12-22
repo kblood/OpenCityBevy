@@ -34,6 +34,7 @@ pub mod rescue;
 pub mod rooms;
 pub mod rumble;
 pub mod saves;
+pub mod scenes;
 pub mod sealife;
 pub mod shapes;
 pub mod solids;
@@ -145,6 +146,7 @@ impl Plugin for JoinPlugin {
         app.add_plugins(tactics::TacticsJoin);
         app.add_plugins(horses::HorsesJoin);
         app.add_plugins(farm::FarmJoin);
+        app.add_plugins(scenes::ScenesJoin);
         app.add_plugins(birds::BirdsJoin);
         app.add_plugins(wildlife::WildlifeJoin);
         app.add_plugins(hunting::HuntingJoin);

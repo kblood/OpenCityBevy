@@ -475,3 +475,56 @@ fn the_breath_has_its_tip_until_it_is_held() {
     assert_eq!(tip(&app).0, "");
     assert!(matches!(screen(&app), Screen::Play(p) if p.veil == 3 && p.bar.is_some()));
 }
+
+#[test]
+fn a_sequence_has_the_screen_and_the_keys_until_it_is_over() {
+    let mut app = app();
+    let focus = |app: &App| app.world().resource::<Pressed>().focus;
+    let keys = |app: &App| *app.world().resource::<FilmKeys>();
+    let film = Film { on: true, line: "Remy: None?".into(), hint: true, bars: 1.0, ..Default::default() };
+    app.insert_resource(film.clone());
+    press(&mut app, KeyCode::Space);
+    assert_eq!((focus(&app), keys(&app)), (Focus::Paused, FilmKeys { skip: true, paused: false }));
+    let Screen::Film(shown) = screen(&app) else { panic!("no film: {:?}", screen(&app)) };
+    assert_eq!((shown.line.who.as_str(), shown.hint.as_str(), shown.bars), ("Remy", "Hold Space to skip", 16));
+
+    // The pause menu lies over it, and nothing moves on when it shuts.
+    press(&mut app, KeyCode::Escape);
+    change(&mut app, |k| k.release(KeyCode::Escape));
+    assert_eq!((focus(&app), keys(&app)), (Focus::Paused, FilmKeys { skip: false, paused: true }));
+    assert!(matches!(screen(&app), Screen::Sheet(_)));
+    press(&mut app, KeyCode::Escape);
+    assert_eq!(focus(&app), Focus::Paused, "the film goes on, not the game");
+    change(&mut app, |k| k.release(KeyCode::Escape));
+    assert!(!keys(&app).paused);
+
+    // The key that skipped it does not jump in the game.
+    app.insert_resource(Film::default());
+    app.update();
+    let pressed = app.world().resource::<Pressed>();
+    assert_eq!((pressed.focus, pressed.is(Action::Jump)), (Focus::Game, false));
+    assert!(matches!(screen(&app), Screen::Play(_)));
+
+    app.insert_resource(Film { runs: true, black: 1.0, ..film });
+    app.update();
+    assert_eq!(focus(&app), Focus::Menu, "the game goes on behind the black");
+    app.insert_resource(Film::default());
+    app.update();
+    assert_eq!(focus(&app), Focus::Game);
+}
+
+#[test]
+fn a_sequence_plays_over_the_title_page_and_without_subtitles() {
+    let mut app = app();
+    app.world_mut().resource_mut::<AtTitle>().0 = true;
+    app.update();
+    app.world_mut().resource_mut::<Settings>().subtitles = false;
+    app.insert_resource(Film { on: true, line: "Tess: Coffee!".into(), ..Default::default() });
+    press(&mut app, KeyCode::Escape);
+    let Screen::Film(shown) = screen(&app) else { panic!("no film") };
+    assert_eq!(shown.line, LineShown::default());
+    assert!(!app.world().resource::<FilmKeys>().paused, "there is no pause menu before a game");
+    app.insert_resource(Film::default());
+    app.update();
+    assert!(matches!(screen(&app), Screen::Sheet(s) if s.look == Look::Title));
+}

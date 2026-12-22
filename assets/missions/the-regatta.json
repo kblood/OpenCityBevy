@@ -13,6 +13,7 @@
   "pays": 3800,
   "after": ["guest-list"],
   "start": [605.3, 226.0],
+  "films": { "start": "applause" },
   "people": {
     "iona": { "name": "Iona", "seed": 4101, "at": [605.3, 229.0], "yaw": 3.1416, "does": "waits" },
     "birdie": { "name": "Birdie", "seed": 4403, "rides": "pelican", "does": "waits" },

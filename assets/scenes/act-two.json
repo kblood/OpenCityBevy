@@ -1,0 +1,46 @@
+{
+  "id": "act-two",
+  "music": "score_dawn",
+  "cast": {
+    "trawler": { "boat": "cormorant_trawler", "paint": "#3f6f86" },
+    "tern": { "boat": "tern_sloop", "paint": "#e8e4d8" },
+    "speed": { "boat": "skerry_speedboat", "paint": "#c8402f" },
+    "skipper": { "seed": 5021, "coat": "#26364f" },
+    "iona": { "seed": 4101 },
+    "odo": { "seed": 4701 },
+    "plover": { "plane": "plover_plane", "paint": "#e3bf3a" }
+  },
+  "shots": [
+    {
+      "seconds": 9, "hour": 6.5, "weather": "clear", "fade": [1.2, 0],
+      "camera": { "from": [703, -0.4, 86], "to": [700, 5.5, 84], "watch": "trawler", "rise": 4.5, "lens": 46, "ease": "both" },
+      "act": [
+        { "who": "trawler", "path": [[670, 50], [682, 72], [686, 100]], "speed": 4 },
+        { "who": "tern", "path": [[650, 20], [662, 44]], "speed": 2 },
+        { "who": "speed", "path": [[640, 110], [664, 84], [668, 40], [650, -60]], "speed": 15 },
+        { "who": "skipper", "in": "speed" }
+      ],
+      "lines": [[1.0, "Mara: The sea is the only road in this city that nobody owns."], [6.2, "Mara: So far."]],
+      "sounds": [[0.6, "gull"], [5.6, "gull"]]
+    },
+    {
+      "seconds": 9.2, "hour": 9.2, "weather": "clear", "crowd": [5, 8],
+      "camera": { "from": [73.6, 1.6, 133.8], "to": [72.4, 1.6, 134.6], "look": [68, 1.4, 138.8], "lens": 34, "ease": "both" },
+      "act": [
+        { "who": "iona", "at": [68.8, 138.8], "face": "odo", "does": "talk" },
+        { "who": "odo", "at": [67.2, 139.4], "face": "iona" }
+      ],
+      "lines": [[0.6, "Iona: Business is good. It makes me nervous."], [4.6, "Odo: I sold a lamp today. The same man brought it back twice."]]
+    },
+    {
+      "seconds": 6, "hour": 11, "weather": "clear",
+      "camera": { "follow": "plover", "behind": -13, "up": 2.6, "side": 7, "rise": 0.6, "lens": 48 },
+      "act": [{ "who": "plover", "path": [[640, 86, 190], [560, 92, 150], [420, 96, 130], [260, 92, 130]], "speed": 34 }]
+    },
+    {
+      "seconds": 8, "short": true,
+      "camera": { "from": [648, 9, 84], "to": [614, 3, 53], "look": [604, 6, 38], "look_to": [605.3, 1.5, 45], "lens": 50, "ease": "both", "home": 2.2 },
+      "card": { "text": "ACT TWO", "under": "Working Capital", "at": 0.6, "seconds": 5 }
+    }
+  ]
+}

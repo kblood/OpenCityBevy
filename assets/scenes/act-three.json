@@ -1,0 +1,37 @@
+{
+  "id": "act-three",
+  "music": "score_low",
+  "cast": {
+    "remy": "you",
+    "odo": { "seed": 4701 },
+    "fairweather": { "seed": 4803, "coat": "#f2f0ea", "top": "#2f8f4f", "legs": "#f2f0ea", "hat": "#ffffff" },
+    "steward": { "seed": 5001, "top": "#f0f0ea" },
+    "second": { "seed": 5002, "top": "#f0f0ea" }
+  },
+  "shots": [
+    {
+      "seconds": 8, "hour": 17.6, "weather": "rain", "fade": [1.2, 0],
+      "camera": { "from": [100.8, 2.0, 145.4], "to": [99.6, 1.8, 146.6], "look": [97.8, 1.1, 151.4], "lens": 46, "ease": "both" },
+      "act": [
+        { "who": "odo", "at": [96.35, 150.85], "face": 180, "does": "sit" },
+        { "who": "remy", "at": [100.4, 152.2], "face": 180, "does": "phone" }
+      ],
+      "lines": [[2.0, "Odo: I have set a place for her. It is only a habit. I have had it since Sunday."]]
+    },
+    {
+      "seconds": 7.5, "hour": 18.2, "weather": "rain", "crowd": [4, 2],
+      "camera": { "from": [97.6, 1.6, 124.8], "to": [98.2, 1.6, 124.4], "look": [102, 1.55, 121.8], "lens": 40, "ease": "both" },
+      "act": [
+        { "who": "fairweather", "at": [101.2, 121.8], "face": 0 },
+        { "who": "steward", "at": [100.2, 121.3], "face": 10, "does": "umbrella" },
+        { "who": "second", "at": [102.8, 121.0], "face": 340 }
+      ],
+      "lines": [[1.4, "Fairweather: A fountain, just there. People will sit round it and be grateful."]]
+    },
+    {
+      "seconds": 8, "short": true, "crowd": [0, 10],
+      "camera": { "from": [60, 8, 70], "to": [72, 2.8, 77], "look": [74, 3, 96], "look_to": [73.4, 1.5, 92], "lens": 50, "ease": "both", "home": 2.2 },
+      "card": { "text": "ACT THREE", "under": "Default", "at": 0.6, "seconds": 5 }
+    }
+  ]
+}

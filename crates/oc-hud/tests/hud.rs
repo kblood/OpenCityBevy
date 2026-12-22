@@ -531,6 +531,9 @@ fn pages_open_change_things_and_close() {
     assert_eq!(pages.open(), Some(Page::Load));
     press!(Nav::Down, &saves);
     assert_eq!(press!(Nav::Accept, &saves), Some(Do::Load("2".into())));
+    press!(Nav::Cancel, &saves);
+    press!(Nav::Down, &saves);
+    assert_eq!(press!(Nav::Accept, &saves), Some(Do::Intro));
 
     pages.close_all();
     pages.show(Page::Pause);

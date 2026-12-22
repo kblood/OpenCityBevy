@@ -1,0 +1,47 @@
+{
+  "id": "end-sign",
+  "music": "score_low",
+  "cast": {
+    "collector": { "seed": 5604 },
+    "captain": { "seed": 5603, "coat": "#5f6b4a", "legs": "#4c563c", "hat": "#4c563c" },
+    "mote": { "car": "mote_hatch", "paint": "#8fae9b" },
+    "driver": { "seed": 5604 },
+    "remy": "you",
+    "odo": { "seed": 4701 },
+    "lem": { "seed": 4702 },
+    "neri": { "seed": 4201 },
+    "pax": { "seed": 4401, "hat": "#e07020" }
+  },
+  "shots": [
+    {
+      "seconds": 8.6, "hour": 21.4, "weather": "cloudy", "fade": [1.2, 0],
+      "camera": { "from": [497.4, 1.5, 13.4], "to": [496.4, 1.5, 14.2], "look": [490, 1.5, 21], "lens": 42, "ease": "both" },
+      "act": [
+        { "who": "collector", "path": [[492, 25], [490.6, 16.4]], "speed": 1.3, "from": 0.4, "face": 200 },
+        { "who": "captain", "at": [494.2, 23], "face": "collector" },
+        { "who": "mote", "at": [487.4, 13.4], "face": 270, "lights": true }
+      ],
+      "lines": [[2.2, "Captain: Mind the step. It belongs to somebody now."]]
+    },
+    {
+      "seconds": 9, "hour": 22, "weather": "cloudy", "short": true,
+      "camera": { "from": [103.4, 1.55, 151.2], "to": [102.8, 1.55, 150.2], "look": [99.4, 1.3, 140], "lens": 40, "ease": "both" },
+      "act": [
+        { "who": "odo", "at": [98, 145.8], "face": "lem" },
+        { "who": "lem", "at": [99.2, 146], "face": "odo" },
+        { "who": "neri", "at": [104.5, 145], "face": "pax" },
+        { "who": "pax", "at": [103.4, 144.6], "face": "neri" },
+        { "who": "remy", "path": [[92, 138.4], [98.6, 138.6]], "speed": 1.4, "face": 0 },
+        { "who": "mote", "path": [[62, 131.2], [150, 131.2]], "speed": 9, "from": 2.6, "lights": true },
+        { "who": "driver", "in": "mote" }
+      ],
+      "lines": [[4.6, "Odo: Don't look up. It is only the landlord."]]
+    },
+    {
+      "seconds": 10, "hour": 23, "weather": "cloudy", "short": true, "fade": [0, 2],
+      "camera": { "from": [484.6, 109, 66.4], "to": [494, 119, 48], "watch": "remy", "rise": 1.2, "lens": 40, "lens_to": 52, "ease": "both" },
+      "act": [{ "who": "remy", "at": [480, 107.37, 72.6], "face": 330 }],
+      "card": { "text": "THE END", "under": "Fine Print", "at": 2.4, "seconds": 5.6 }
+    }
+  ]
+}

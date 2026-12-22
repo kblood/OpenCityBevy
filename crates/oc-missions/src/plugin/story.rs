@@ -178,6 +178,7 @@ pub fn begin(desk: &mut Desk, st: &mut Stage, mission: Mission) {
     st.tell(run.mission.name.clone(), true);
     st.play("mission");
     st.started.write(MissionStarted { id: run.mission.id.clone() });
+    st.film(&run.mission, "start");
     let mut den = Den::default();
     den.ask(&run, st);
     desk.story = Some(Story { run, failed_at: 0.0, retry: None, talks: None, warned: false, den, trail: Vec::new() });
@@ -206,6 +207,8 @@ fn won(story: &mut Story, desk: &mut Desk, st: &mut Stage) {
     desk.phone.inbox.add(&m.giver, phone::thanks(m, pay));
     leave(desk, st);
     st.ended.write(MissionEnded { id: m.id.clone(), won: true });
+    let end = picked.iter().map(|p| format!("end/{}", p.tag)).find(|e| m.films.contains_key(e));
+    st.film(m, end.as_deref().unwrap_or("end"));
     if let Some(next) = m.next.as_ref().and_then(|id| desk.missions.get(id)).cloned()
         && !desk.shut.contains(&next.id)
         && next.open(&desk.done)

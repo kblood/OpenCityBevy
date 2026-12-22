@@ -69,6 +69,8 @@
 //!   `strike role n [metres]` (the nearest die), `tip [m/s] [model]` (hits the nearest car so hard in the side), `beside back|front|left|right
 //!   [model]` (sets the player down at that side of the nearest car; for a model, there and in `near` and `gaze`, also `driven`, one of
 //!   the traffic, and `tipped`, the one that `tip` hit last), `park x z [degrees]` (sets down the car he sits in),
+//!   `films on|off` (sequences, off until then), `film id` (plays one), `new-game` (as from the title page), `until film s` and
+//!   `until nofilm s` (one has begun, or is over),
 //!   `ending signed|burnt` (the story is over, as after loading such a save), `size 0|1|2` (the picture's, 0 the smallest),
 //!   `quality 0|1|2` (the light's and the weather's, 0 the cheapest), `lines on|off` (outlines)
 
@@ -81,6 +83,7 @@ use crate::{
     core::Between,
     faults,
     game::{Game, Loader},
+    join::scenes::FilmsOff,
     smoke::{self, FRAME, Pace, PacePlugin},
     stage::Output,
     timetable::Timetable,
@@ -103,12 +106,13 @@ use bevy::{
     time::TimeUpdateStrategy,
 };
 use oc_contract::*;
-use oc_hud::wants::AtTitle;
+use oc_hud::wants::{AtTitle, NewGame};
 use oc_missions::{
     drive::{Driver, Feet as Pedals, Pose},
     map::Map,
 };
 use oc_police::{Plan, nav::Walker as Feet};
+use oc_scenes::wants::{Roll, Showing};
 use oc_sky::wants::SkyOrder;
 use oc_water::{wants::Rider, water::SEA};
 use std::{
@@ -241,6 +245,9 @@ struct Play {
     shut_out: HashSet<Entity>,
     pending: Arc<AtomicUsize>,
     dir: PathBuf,
+    /// The sequence that runs, and its second.
+    film: String,
+    film_at: f32,
     started: Instant,
     limit: f32,
     settled: u32,
@@ -901,6 +908,8 @@ struct Look<'w, 's> {
     grounds: Res<'w, oc_zoo::plugin::Grounds>,
     folk: prowl::Folk<'w, 's>,
     tale: story::Tale<'w, 's>,
+    showing: Res<'w, Showing>,
+    films_off: ResMut<'w, FilmsOff>,
     feral: ResMut<'w, oc_wildlife::plugin::Wildlife>,
 }
 
@@ -924,6 +933,8 @@ struct Send<'w> {
     car: MessageWriter<'w, MakeCar>,
     get_in: MessageWriter<'w, GetIn>,
     gates: MessageWriter<'w, oc_zoo::wants::OpenGates>,
+    roll: MessageWriter<'w, Roll>,
+    new_game: MessageWriter<'w, NewGame>,
 }
 
 fn act(
@@ -1011,6 +1022,15 @@ fn act(
     if look.goal.text != play.goal && !look.goal.text.contains(" on you - ") {
         play.goal.clone_from(&look.goal.text);
         play.say(now, format!("GOAL '{}' {:?}", play.goal, look.goal.seconds_left));
+    }
+    if look.showing.on != !play.film.is_empty() {
+        let film = if look.showing.on { look.showing.id.clone() } else { String::new() };
+        let text = if film.is_empty() { format!("FILM {} over at {:.1} s", play.film, play.film_at) } else { format!("FILM {film}") };
+        play.say(now, text);
+        play.film = film;
+    }
+    if look.showing.on {
+        play.film_at = look.showing.t;
     }
     if look.prompt.text != play.text {
         play.text.clone_from(&look.prompt.text);
@@ -1686,6 +1706,8 @@ fn act(
                 "foot" => w.me.seated.is_none(),
                 "car" => w.me.seated.is_some(),
                 "slow" => w.velocity.length() < 0.5,
+                "film" => look.showing.on,
+                "nofilm" => !look.showing.on,
                 _ => true,
             };
             done = if so { Some(true) } else { (t > number(2, 30.0)).then_some(false) };
@@ -1806,6 +1828,18 @@ fn act(
         }
         "hour" => {
             send.sky.write(SkyOrder { hour: Some(number(1, 12.0)), weather: None, seconds: 0.0 });
+            done = Some(true);
+        }
+        "films" => {
+            look.films_off.0 = word(1) == "off";
+            done = Some(true);
+        }
+        "film" => {
+            send.roll.write(Roll(word(1).into()));
+            done = Some(true);
+        }
+        "new-game" => {
+            send.new_game.write(NewGame);
             done = Some(true);
         }
         "weather" => {
@@ -2143,6 +2177,8 @@ impl Plugin for PlayPlugin {
                 stars: 0,
                 goal: String::new(),
                 text: String::new(),
+                film: String::new(),
+                film_at: 0.0,
                 health: 100.0,
                 home: Vec2::ZERO,
                 shakes: false,

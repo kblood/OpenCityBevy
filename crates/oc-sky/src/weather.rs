@@ -38,6 +38,15 @@ struct Rule {
     next: &'static [(Kind, f32)],
 }
 
+impl Air {
+    /// The settled weather of that name, for a sequence.
+    pub fn of(name: &str) -> Option<Air> {
+        let l = Kind::named(name)?.rule().level;
+        let (wet, puddles) = (l.rain.max(l.fog * 0.3), l.rain * 0.7);
+        Some(Air { cloud: l.cloud, rain: l.rain, fog: l.fog, storm: l.storm, wet, puddles, flash: 0.0, wind: Vec2::new(0.6, 0.8) * l.wind })
+    }
+}
+
 impl Kind {
     pub const ALL: [Kind; 6] = [Kind::Clear, Kind::Cloudy, Kind::Overcast, Kind::Rain, Kind::Storm, Kind::Fog];
 

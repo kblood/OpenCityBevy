@@ -13,6 +13,7 @@
   "pays": 900,
   "after": ["penmanship"],
   "start": [-320.0, 308.4],
+  "films": { "5": "nine-o-clock" },
   "hideout": "net-shed",
   "truce": true,
   "people": {

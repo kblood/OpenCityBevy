@@ -13,6 +13,7 @@
   "pays": 1250,
   "after": ["quiet-exit"],
   "start": [605.3, 44.0],
+  "films": { "start": "act-two" },
   "people": {
     "mara": { "name": "Mara", "seed": 4301, "at": [605.3, 47.0], "yaw": 3.1416, "does": "waits" },
     "rival": { "name": "the other boat", "seed": 5010, "drives": "green", "does": "waits", "from": 3 }

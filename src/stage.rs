@@ -34,7 +34,7 @@ use bevy::{
     window::{CursorGrabMode, CursorOptions, MonitorSelection, PrimaryWindow, WindowFocused, WindowMode},
 };
 use oc_air::wants::{AirMesh, Skins};
-use oc_contract::{Clock, Focus, Keeper, Phase, Pressed, Vehicle, View};
+use oc_contract::{Cast, Clock, Filming, Focus, Keeper, Phase, Pressed, Vehicle, View};
 use oc_figures::wants::FigureMesh;
 use oc_hideouts::wants::Lamps;
 use oc_hud::{
@@ -524,7 +524,7 @@ type CarDrawn = (
     Option<&'static Damage>,
     Option<&'static Bike>,
     &'static mut Visibility,
-    tuned::Shown,
+    (tuned::Shown, Has<Cast>),
 );
 type PieceRow = (&'static mut Transform, &'static mut MeshTag, &'static mut Visibility);
 
@@ -533,14 +533,16 @@ pub(crate) fn show_cars(
     view: Res<View>,
     fleet: Res<Fleet>,
     light: Res<sky::Light>,
+    filming: Option<Res<Filming>>,
     mut cars: Query<CarDrawn, Without<Piece>>,
     mut pieces: Query<PieceRow, With<Piece>>,
 ) {
     let dark = light.look.lamps > DARK;
     let fog = light.look.haze(view.eye.y).1 + 10.0;
-    for (entity, car, built, vehicle, parts, damage, bike, mut visible, fitted) in &mut cars {
+    let filming = filming.map_or_else(default, |f| *f);
+    for (entity, car, built, vehicle, parts, damage, bike, mut visible, (fitted, cast)) in &mut cars {
         let distance = car.position.distance(view.eye);
-        if distance > fog {
+        if distance > fog || filming.hides(cast) {
             visible.set_if_neq(Visibility::Hidden);
             continue;
         }
@@ -680,7 +682,7 @@ fn mind_window(
     mut focus: MessageReader<WindowFocused>,
     mut keys: MessageWriter<KeyboardInput>,
     mut pausing: Local<bool>,
-    (free_mouse, photo): (Option<Res<FreeMouse>>, Option<Res<oc_hud::wants::PhotoMode>>),
+    (free_mouse, photo, film): (Option<Res<FreeMouse>>, Option<Res<oc_hud::wants::PhotoMode>>, Option<Res<oc_hud::wants::Film>>),
     window: Option<Single<(Entity, &mut Window, &mut CursorOptions), With<PrimaryWindow>>>,
 ) {
     let Some(window) = window else { return };
@@ -689,8 +691,9 @@ fn mind_window(
         let full = WindowMode::BorderlessFullscreen(MonitorSelection::Current);
         window.mode = if settings.full_screen { full } else { WindowMode::Windowed };
     }
-    // The free camera of photo mode is turned with the mouse too.
-    let playing = game.ready && (matches!(pressed.focus, Focus::Game | Focus::Play) || photo.is_some_and(|p| p.on));
+    // The free camera of photo mode is turned with the mouse too, and no pointer stands in a sequence.
+    let film = film.is_some_and(|f| f.on);
+    let playing = game.ready && (matches!(pressed.focus, Focus::Game | Focus::Play) || film || photo.is_some_and(|p| p.on));
     let left = focus.read().any(|f| !f.focused) && playing && free_mouse.is_none();
     if left || *pausing {
         let state = if left { ButtonState::Pressed } else { ButtonState::Released };

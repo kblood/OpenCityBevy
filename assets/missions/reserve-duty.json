@@ -15,6 +15,7 @@
   "quiet": 600,
   "after": ["dead-air"],
   "start": [-13.7, 565.0],
+  "films": { "start": "act-four" },
   "depot": true,
   "people": {
     "stroud": { "name": "Inspector Stroud", "seed": 4801, "at": [-13.7, 568.0], "yaw": 3.1416, "does": "waits" },
