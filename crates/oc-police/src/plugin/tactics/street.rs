@@ -139,7 +139,7 @@ pub fn street(
 /// A few people at a time: who has the suspect in sight right now.
 fn witnesses(p: &Police, s: &mut Street, town: &Town, now: f64) {
     s.seen.retain(|w| now - w.when < REMEMBERS);
-    let Some(mark) = p.mark.as_ref().filter(|m| !m.dives && !m.indoors) else { return };
+    let Some(mark) = p.mark.as_ref().filter(|m| !m.dives) else { return };
     let near = || {
         let there = p.folk.iter().filter(|f| f.role == Role::Civilian && !f.dead && f.car.is_none());
         there.filter(|f| f.at.distance_squared(mark.at) < SEES * SEES)

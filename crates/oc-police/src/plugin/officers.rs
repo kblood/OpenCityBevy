@@ -4,7 +4,7 @@ use super::{Arrest, Aside, CarSeen, Cop, Duty, Mark, Out, POLICE, Police, Unit, 
 use crate::{
     Plan, ahead,
     crimes::Offence,
-    fire, flat, force, nav,
+    fire, flat, force, hide, nav,
     officer::{self, Cuffs, Sense, Struggle},
     perch::{CLIMBS, SCENE, Step, UP},
     places::REACH,
@@ -37,6 +37,8 @@ const LOOK_AGAIN: f64 = 0.7;
 const ASIDE: f64 = 3.0;
 /// They look for a new place once the suspect is this far from where they were.
 const MOVED: f32 = 8.0;
+/// Officers this near go to the place where the suspect was seen to hide.
+const SEEKS: f32 = 60.0;
 /// The cuffs hold somebody this near.
 const HOLDS: f32 = 2.2;
 /// Below somebody out of reach: they stand back between these, best at the last, and this far from each other.
@@ -89,6 +91,12 @@ pub fn act(
     let mut plans = PLANS;
     p.asides = cops.iter().filter_map(|c| Some((c.0, c.2.aside?.to))).collect();
     let outlines = outlines(&p.cars);
+    seekers(
+        p,
+        cops.iter().filter(|c| c.5.is_none() && now >= c.2.down_until && c.2.post.is_none()).map(|c| (c.2, flat(c.1.at))),
+        &units,
+        now,
+    );
     perched(p, &mut out, cops.iter().filter(|c| c.5.is_none() && now >= c.2.down_until).map(|c| (c.0, c.1.at)).collect(), now);
     for (me, body, mut cop, mut walk, mut act, seated) in &mut cops {
         let cop = &mut *cop;
@@ -166,6 +174,52 @@ pub fn act(
             continue;
         };
         engage(p, &town.solids, &outlines, me, body, cop, &mut walk, &mut act, &mut out, now, dt, &mut plans, &t);
+    }
+}
+
+/// The two nearest of the officers on foot who are after the player go where somebody saw the player hide.
+fn seekers<'a>(p: &mut Police, on_foot: impl Iterator<Item = (&'a Cop, Vec2)>, units: &Query<&Unit>, now: f64) {
+    p.hiding.seekers = [0; 2];
+    let Some(spot) = p.hiding.spot(p.level.last_known(), now) else { return };
+    // Whoever has no car any more is after the player too.
+    let free = |unit: Entity| units.get(unit).ok().is_none_or(|u| u.duty == Duty::Lost || u.duty == Duty::Respond && u.out);
+    let far = on_foot.filter(|(cop, _)| free(cop.unit)).map(|(cop, at)| (at.distance(flat(spot.at)), cop.number));
+    let mut near: Vec<(f32, u32)> = far.filter(|c| c.0 < SEEKS).collect();
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for (seeker, (_, number)) in p.hiding.seekers.iter_mut().zip(near) {
+        *seeker = number;
+    }
+}
+
+/// Goes to that place, in at the door if it is in a house, and looks round there.
+fn seek(
+    hiding: &mut hide::Hiding,
+    spot: &hide::Spot,
+    solids: &Solids,
+    cars: &[Plan],
+    body: &Body,
+    cop: &mut Cop,
+    walk: &mut Walk,
+    now: f64,
+    dt: f32,
+    plans: &mut u32,
+) {
+    let (at, place) = (flat(body.at), flat(spot.at));
+    // What they looked for before does not matter any more.
+    cop.goal = None;
+    let inside = spot.house.filter(|h| h.holds(at));
+    let near = at.distance(place) < hide::THERE && (spot.house.is_none() || inside.is_some());
+    hiding.reached |= near;
+    let to = match inside.filter(|_| hiding.reached).map(|h| h.corner(cop.number, now)) {
+        Some(corner) if nav::stands(solids, body.at.y, corner, cars) => corner,
+        // There is something in that corner.
+        Some(_) => at,
+        None if near => at,
+        None => hide::way_in(at, spot, |q| nav::clear(solids, body.at, q, cars)),
+    };
+    let speed = if inside.is_some() { officer::SEARCH_WALK } else { officer::RUN };
+    if go(solids, cars, body, cop, walk, to, speed, now, dt, plans) {
+        *walk = Walk { face: Some(glance(body.yaw, now, cop.number)), ..Walk::default() };
     }
 }
 
@@ -337,6 +391,12 @@ fn search(
             let to = p.block.as_ref().map(|b| b.plan.yaw + std::f32::consts::PI);
             *walk = Walk { face: to, ..Walk::default() };
         }
+        return;
+    }
+    if p.hiding.after(cop.number)
+        && let Some(spot) = p.hiding.spot(p.level.last_known(), now)
+    {
+        seek(&mut p.hiding, &spot, solids, cars, body, cop, walk, now, dt, plans);
         return;
     }
     let middle = match unit.map(|u| u.duty) {

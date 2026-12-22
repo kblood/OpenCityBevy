@@ -226,6 +226,13 @@ impl Level {
         self.lead_to(suspect.at, suspect.heading, now);
     }
 
+    /// Somebody of the police saw the suspect go into hiding there: from there they do not get far.
+    pub fn went_in(&mut self, at: Vec3, now: f64) {
+        if self.stars() > 0 {
+            self.lead_to(at, None, now);
+        }
+    }
+
     /// The police heard a shot or a crash.
     pub fn heard(&mut self, at: Vec3, now: f64) {
         if self.stars() > 0 && !self.identified() {
