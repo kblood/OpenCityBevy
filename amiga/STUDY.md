@@ -20,7 +20,7 @@ Figures of other projects are their authors' own claims.*
   the game's rules.
 - **The goal of 10 pictures a second with the rules is near but not proven:** 7 to 10 by our estimate on low as the game is now, 9 to 12 with the
   nearest-lane search fixed. Drawing takes a sixth of the 100 ms; the rules get the rest, and their speed there is the one large unknown. Single frames are far slower.
-- **The whole game is linked for BigMig:** one program of 9.3 MB, through rust-amiga (LLVM's code turned into C, then GCC). All of Bevy it needs, our 17 crates
+- **The whole game is linked for BigMig:** one program of 30.5 MB, through rust-amiga (LLVM's code turned into C, then GCC). All of Bevy it needs, our 17 crates
   and the main program compile for the 68k with no line changed. **Unproven: whether it runs there.**
 
 So it need not be a separate game. It is the same rules, with a second, much simpler way to draw.
@@ -41,7 +41,7 @@ picture. PiStorm should run the same program, but is neither aimed at nor measur
 | Run without drawing, 60 game seconds, seed 2 | `pass: true`, 0 problems, 69 to 73 MB of memory |
 | Run with Bevy's scene built but not drawn (`--play`) | 0 failed steps, 0 errors; gives the counts of today's scene below |
 | Run **drawn by our renderer** ([`bevy/play`](bevy/play/src/main.rs)), full and low setting, 60 s each | `pass: true`, 0 problems, 1,799 pictures each. Of the last two runs, with texts and new pieces, low passed again; full was stopped by the program's own clock after 40 of its 60 seconds, because the PC was overloaded, with no other problem |
-| The whole game for the 68k (32 bits, big-endian), with rust-amiga's std | compiles and links: 9,554,440 bytes, 8.3 MB of it code; the last step takes 50 minutes on a busy PC. One crate had to be replaced: [`async-io`](bevy/no-async-io/Cargo.toml), which Bevy names but does not use without threads. **Not run yet** |
+| The whole game for the 68k (32 bits, big-endian), with rust-amiga's std | compiles and links: 31,993,508 bytes, 28.4 million of them code; the last step takes 50 minutes or more on a busy PC. An earlier build of 9.5 MB held no game: the compiler knew that `std::process::id` always failed there and left out all that follows it. One crate had to be replaced: [`async-io`](bevy/no-async-io/Cargo.toml), which Bevy names but does not use without threads. **Not run yet** |
 
 Check everything: `cargo check --workspace --exclude bevy-core-check`, then `cargo check -p bevy-core-check` by itself (together,
 cargo would switch std on for it). Repeat the run: `cargo run --release -p opencity-bevy --features measure --bin opencity-without-renderer -- --headless --bot
@@ -216,7 +216,7 @@ BigMig: 264 MB fast RAM, 24 MB texture memory, textures up to 256x256, 16-bit co
 | Triangles sent per frame | 292,000 to 403,000 in 409 to 515 objects | **about 1,900** in 83 calls, mean of eight views | about 5,000 in 30 ms, measured | fits |
 | The city | 3.6 million triangles, 191 MB | file 2.5 MB, 3.9 MB in memory for software, 11.9 MB of corners for a 3D library | - | fits |
 | Memory the game asked for | 451 MB | **70.4 MB, at most 71.7** | - | - |
-| The program itself | - | 39 MB, of it 29 MB code; **9.3 MB for BigMig** | - | - |
+| The program itself | - | 39 MB, of it 29 MB code; **30.5 MB for BigMig, 27 MB code** | - | - |
 | **Memory in total, without sounds** | - | **about 117 MB**, 3D library's copies included | 264 MB | fits |
 | Sound files | about 20 MB packed, 15 MB of it radio | not loaded in these runs | - | stream the radio |
 
