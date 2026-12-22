@@ -1038,6 +1038,25 @@ mod tests {
     }
 
     #[test]
+    fn a_car_whose_driver_is_sent_elsewhere_stops_and_is_quiet() {
+        let mut app = plain(vec![]);
+        let me = me(&app);
+        let car = car(&mut app, CORE, Vec3::new(-2.6, 0.0, 0.0), 0.0, Motion::Free);
+        run(&mut app, 0.1);
+        keys(&mut app, &[Action::EnterCar], Vec2::ZERO);
+        run(&mut app, 4.0);
+        keys(&mut app, &[Action::Horn], Vec2::Y);
+        run(&mut app, 2.0);
+        assert!(get::<Vehicle>(&app, car).horn && get::<Body>(&app, car).velocity.length() > 3.0);
+        // The keys stay down.
+        send(&mut app, Teleport { who: me, at: Vec3::new(60.0, 0.0, 0.0), yaw: 0.0 });
+        run(&mut app, 0.1);
+        assert!(!get::<Vehicle>(&app, car).horn && get::<Vehicle>(&app, car).seats[0].is_none());
+        run(&mut app, 6.0);
+        assert!(get::<Body>(&app, car).velocity.length() < 0.1);
+    }
+
+    #[test]
     fn getting_out_ends_and_leaves_the_hands_free() {
         let mut app = plain(vec![]);
         let me = me(&app);
