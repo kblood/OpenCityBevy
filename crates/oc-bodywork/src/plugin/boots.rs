@@ -124,7 +124,7 @@ pub(super) fn hands(
             false
         }
         Hand::TakeOut => {
-            let name = inside().last().map_or("BOX", |b| b.1.as_str()).to_uppercase();
+            let name = inside().next_back().map_or("BOX", |b| b.1.as_str()).to_uppercase();
             if ours(format!("E  TAKE THE {name}")) {
                 haul.write(Haul::OutOf(car));
                 sounds.write(sound("pickup", at.at + Vec3::Y, 0.6));

@@ -1130,15 +1130,16 @@ mod tests {
     #[test]
     fn a_look_behind_turns_the_picture_and_not_the_walker() {
         let mut app = plain(vec![]);
+        // A new player looks along -z.
         let me = me(&app);
         run(&mut app, 0.2);
         keys(&mut app, &[Action::LookBehind], Vec2::Y);
         run(&mut app, 1.0);
-        assert!(app.world().resource::<View>().forward.z < -0.8, "{:?}", app.world().resource::<View>());
-        assert!(get::<Body>(&app, me).at.z > 0.8, "walks on");
+        assert!(app.world().resource::<View>().forward.z > 0.8, "{:?}", app.world().resource::<View>());
+        assert!(get::<Body>(&app, me).at.z < -0.8, "walks on");
         keys(&mut app, &[], Vec2::ZERO);
         run(&mut app, 0.1);
-        assert!(app.world().resource::<View>().forward.z > 0.8);
+        assert!(app.world().resource::<View>().forward.z < -0.8);
     }
 
     #[test]
