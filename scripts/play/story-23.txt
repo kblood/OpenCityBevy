@@ -1,0 +1,50 @@
+# Mission 23, Low Season: ice to the net shed, Mara's office, the run to the orange boat past two armed Stewards, and off over the bay.
+wait 2
+tap backspace 3
+weather clear
+hour 20
+guard
+mission low-season
+wait 2
+shot start
+board dray_box 40
+reach 5 drive the ice
+bring 560 510.7 90
+taxi 584 510.7 5 6
+hold space 2
+reach 15 mara's office
+out
+onto 60 talk to mara
+shot mara
+onto 90 run to the orange boat
+# From here to the boat nothing heals the player: is the run too hard?
+guard off
+state
+wait 1
+shot run
+board harbour_rib 75
+state
+shot boat
+guard
+reach 5 get out on the bay
+# Out from the pontoon first, then round its end.
+sail 650 428 6
+sail 664 432 8
+sail 700 395 10
+sail 850 280 15
+shot launch
+sail 985 -40 40
+onto 90 lose the helicopter
+state
+shot helicopter
+sail 1050 -250 40
+until nostars 200
+reach 10 bring the boat in
+sail 760 -230 15
+sail 690 -225 10 stop
+reach 30 call the diner
+shot beach
+won 60
+wait 3
+shot paid
+state

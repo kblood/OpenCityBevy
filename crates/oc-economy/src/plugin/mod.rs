@@ -15,7 +15,7 @@ pub use saving::Disk;
 use crate::{
     buildings,
     dialog::{Answer, Dialog},
-    garage::{Fleet, GARAGES},
+    garage::{Fleet, GARAGES, Place},
     money,
     places::{Bay, flat},
     respray,
@@ -45,6 +45,7 @@ impl Plugin for EconomyPlugin {
         app.add_message::<wants::Blocks>()
             .add_message::<wants::ClearWanted>()
             .add_message::<wants::Fix>()
+            .add_message::<wants::Workshop>()
             .add_message::<wants::SetClock>()
             .add_message::<wants::Witnessed>()
             .add_message::<wants::SaveSlot>()
@@ -58,6 +59,7 @@ impl Plugin for EconomyPlugin {
             .init_resource::<Holdings>()
             .init_resource::<estate::Round>()
             .init_resource::<wants::StoryEnd>()
+            .init_resource::<wants::Stalls>()
             .init_resource::<wants::GunParts>()
             .init_resource::<Desk>()
             .init_resource::<Ferry>()
@@ -102,6 +104,14 @@ impl Plugin for EconomyPlugin {
 pub struct Garaged {
     pub fleet: Fleet,
     out: std::collections::HashSet<u32>,
+}
+impl Garaged {
+    /// Somebody gave him this car: from now on it is his like one he bought. The answer goes onto the car, and the car to [`OWNER`].
+    pub fn give(&mut self, v: &Vehicle, at: Vec3, yaw: f32) -> Mine {
+        let id = self.fleet.add(&v.model, v.paint, v.shape, Place::Street { at, yaw });
+        self.out.insert(id);
+        Mine(id)
+    }
 }
 
 /// This car is number N of the player's own.
@@ -261,7 +271,7 @@ fn build(town: Res<Town>, mut done: Local<bool>, mut blocks: MessageWriter<wants
         blips.0.insert(format!("{OWNER}/{key}"), Blip { at: grounded(&town, p), icon, far: false });
     };
     for shop in &SHOPS {
-        if crate::estate::serves(shop) {
+        if crate::estate::serves(shop) && !shop.kind.is_stall() {
             mark(shop.id, shop.counter, BlipIcon::Shop);
         }
     }

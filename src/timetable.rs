@@ -1,6 +1,7 @@
 //! Where the time of a frame goes, crate by crate, for the headless report. Every system of a plugin is wrapped in two looks at the
 //! clock when the game is put together, so a new crate has its row without doing anything: some 200 systems cost about 20
-//! microseconds of a frame of 1700. Runs with a window do not have it.
+//! microseconds of a frame of 1700. Runs with a window do not have it; a script played
+//! with pictures has it when it asks for `costs`.
 
 use bevy::{
     ecs::{

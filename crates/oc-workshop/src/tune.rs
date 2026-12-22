@@ -1,0 +1,402 @@
+//! What can be fitted, what it costs and what it does.
+
+use serde::{Deserialize, Serialize};
+
+/// Letters on a plate.
+pub const PLATE: usize = 7;
+/// What a plate can say: the first is a gap.
+pub const LETTERS: &str = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+
+/// What is fitted to one car. Each number is a choice of [`Slot::choices`]; 0 is what the works fitted.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Tune {
+    pub engine: u8,
+    pub brakes: u8,
+    pub tyres: u8,
+    pub suspension: u8,
+    pub armour: u8,
+    pub smoke: u8,
+    /// 0 none, else a colour of [`COLOURS`], counted from 1.
+    pub second: u8,
+    pub pattern: u8,
+    pub wheels: u8,
+    pub spoiler: u8,
+    pub windows: u8,
+    pub horn: u8,
+    /// Empty without plates of his own.
+    pub plate: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Slot {
+    Engine,
+    Brakes,
+    Tyres,
+    Suspension,
+    Armour,
+    Smoke,
+    Paint,
+    Second,
+    Pattern,
+    Wheels,
+    Spoiler,
+    Windows,
+    Plate,
+    Horn,
+}
+pub const SLOTS: [Slot; 14] = [
+    Slot::Engine,
+    Slot::Brakes,
+    Slot::Tyres,
+    Slot::Suspension,
+    Slot::Armour,
+    Slot::Smoke,
+    Slot::Paint,
+    Slot::Second,
+    Slot::Pattern,
+    Slot::Wheels,
+    Slot::Spoiler,
+    Slot::Windows,
+    Slot::Plate,
+    Slot::Horn,
+];
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Kind {
+    #[default]
+    Car,
+    /// Too tall for a spoiler.
+    Lorry,
+    Bike,
+}
+
+/// What stands on the lift.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Subject {
+    pub kind: Kind,
+    /// Its colours are not paint: a taxi stays yellow.
+    pub livery: bool,
+    /// The works gave it a wing.
+    pub winged: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Choice {
+    pub name: &'static str,
+    pub price: i64,
+    pub note: &'static str,
+}
+const fn choice(name: &'static str, price: i64, note: &'static str) -> Choice {
+    Choice { name, price, note }
+}
+
+const PAINT_PRICE: i64 = 120;
+const SECOND_PRICE: i64 = 80;
+pub const PLATE_PRICE: i64 = 50;
+
+const ENGINE: [Choice; 4] = [
+    choice("Standard", 0, "As it left the works"),
+    choice("Street kit", 140, "Filter and exhaust: 12 % more power"),
+    choice("Race kit", 280, "Camshafts and injection: 25 % more power"),
+    choice("Full build", 480, "Everything inside is new: 40 % more power"),
+];
+const BRAKES: [Choice; 4] = [
+    choice("Standard", 0, "As it left the works"),
+    choice("Sport pads", 80, "Stops 8 % harder"),
+    choice("Big discs", 150, "Stops 16 % harder"),
+    choice("Race brakes", 240, "Stops 25 % harder"),
+];
+const TYRES: [Choice; 4] = [
+    choice("Standard", 0, "Good for every day"),
+    choice("Sport", 90, "7 % more grip"),
+    choice("Slicks", 160, "15 % more grip when dry, worse than any in the rain"),
+    choice("Rain", 90, "Hardly slips on a wet road"),
+];
+const SUSPENSION: [Choice; 4] = [
+    choice("Standard", 0, "As it left the works"),
+    choice("Lowered", 70, "Sits lower, leans less"),
+    choice("Sport", 130, "Low and stiff, turns in quicker"),
+    choice("Race", 200, "As low and as stiff as it goes"),
+];
+const ARMOUR: [Choice; 4] = [
+    choice("None", 0, "Bare metal"),
+    choice("Door plates", 120, "A fifth less damage, a little slower"),
+    choice("Half cage", 240, "A third less damage, slower"),
+    choice("Full plating", 400, "Half the damage, and heavy"),
+];
+const SMOKE: [Choice; 8] = [
+    choice("Plain", 0, "What every tyre does"),
+    choice("White", 40, "Thick white tyre smoke"),
+    choice("Red", 40, "Red tyre smoke"),
+    choice("Blue", 40, "Blue tyre smoke"),
+    choice("Green", 40, "Green tyre smoke"),
+    choice("Amber", 40, "Amber tyre smoke"),
+    choice("Violet", 40, "Violet tyre smoke"),
+    choice("Black", 40, "Black tyre smoke"),
+];
+const SMOKES: [u32; 7] = [0xf2f2ee, 0xc23a34, 0x3a68c4, 0x3f9a4e, 0xe0a03a, 0x8a4ab8, 0x26262a];
+
+/// Colours for the body and for the second coat.
+pub const COLOURS: [(&str, u32); 12] = [
+    ("Chalk", 0xe6e2d6),
+    ("Graphite", 0x3a3d42),
+    ("Midnight", 0x17191e),
+    ("Signal red", 0xb3262a),
+    ("Rust", 0x9a4a28),
+    ("Marigold", 0xd9942a),
+    ("Lemon", 0xd8c43c),
+    ("Lime", 0x7ea63a),
+    ("Pine", 0x24523c),
+    ("Lagoon", 0x2c8a96),
+    ("Royal", 0x2a4690),
+    ("Orchid", 0x8c4a86),
+];
+const PATTERN: [Choice; 3] = [
+    choice("Top", 0, "The roof in the second colour"),
+    choice("Sills", 40, "The lower half in the second colour"),
+    choice("Stripes", 40, "Two stripes from nose to tail"),
+];
+const WHEELS: [Choice; 7] = [
+    choice("Standard", 0, "As it left the works"),
+    choice("Five spokes", 90, "Light alloy, five broad spokes"),
+    choice("Black steel", 90, "Plain and tough"),
+    choice("Whitewalls", 110, "White rings and chrome caps"),
+    choice("Gold mesh", 130, "Fine gold spokes"),
+    choice("Deep chrome", 150, "Big and bright"),
+    choice("Turbines", 160, "Blades with a coloured edge"),
+];
+const SPOILER: [Choice; 4] = [
+    choice("None", 0, "Clean tail"),
+    choice("Lip", 70, "A small edge on the tail"),
+    choice("Wing", 100, "Helps the rear wheels hold on"),
+    choice("Big wing", 130, "Presses the tail down at speed"),
+];
+const WINDOWS: [Choice; 3] =
+    [choice("Clear", 0, "As it left the works"), choice("Tinted", 50, "Hard to look in"), choice("Limousine", 70, "Nobody looks in")];
+const HORN: [Choice; 6] = [
+    choice("Standard", 0, "As it left the works"),
+    choice("Squeak", 30, "High and silly"),
+    choice("Twin tone", 30, "Two notes at once"),
+    choice("Low twin", 40, "Two notes, deeper"),
+    choice("Lorry", 50, "Makes people jump"),
+    choice("Freighter", 60, "Heard across the bay"),
+];
+const PLATES: [Choice; 1] = [choice("Plates", PLATE_PRICE, "Up to seven letters and numbers")];
+
+impl Slot {
+    pub fn name(self) -> &'static str {
+        match self {
+            Slot::Engine => "Engine",
+            Slot::Brakes => "Brakes",
+            Slot::Tyres => "Tyres",
+            Slot::Suspension => "Suspension",
+            Slot::Armour => "Armour",
+            Slot::Smoke => "Tyre smoke",
+            Slot::Paint => "Paint",
+            Slot::Second => "Second colour",
+            Slot::Pattern => "Pattern",
+            Slot::Wheels => "Wheels",
+            Slot::Spoiler => "Spoiler",
+            Slot::Windows => "Windows",
+            Slot::Plate => "Number plates",
+            Slot::Horn => "Horn",
+        }
+    }
+    pub fn note(self) -> &'static str {
+        match self {
+            Slot::Engine => "More power",
+            Slot::Brakes => "Stops shorter",
+            Slot::Tyres => "Grip, dry or wet",
+            Slot::Suspension => "Lower, stiffer, flatter in the bends",
+            Slot::Armour => "Crashes and shots do less",
+            Slot::Smoke => "The colour of a burnout",
+            Slot::Paint => "The whole body",
+            Slot::Second => "Roof, sills or stripes: see Pattern",
+            Slot::Pattern => "Where the second colour goes",
+            Slot::Wheels => "Seven sorts of rims",
+            Slot::Spoiler => "Holds the tail down at speed",
+            Slot::Windows => "Darker glass",
+            Slot::Plate => "Your own words",
+            Slot::Horn => "Sound it here and hear it",
+        }
+    }
+    /// Whether it can be fitted to this one.
+    pub fn fits(self, to: Subject) -> bool {
+        let bike = to.kind == Kind::Bike;
+        match self {
+            Slot::Suspension | Slot::Armour | Slot::Wheels | Slot::Windows => !bike,
+            Slot::Pattern => !bike && !to.livery,
+            Slot::Paint | Slot::Second => !to.livery,
+            Slot::Spoiler => to.kind == Kind::Car && !to.winged,
+            _ => true,
+        }
+    }
+    /// Without its paints, which are [`COLOURS`].
+    fn table(self) -> &'static [Choice] {
+        match self {
+            Slot::Engine => &ENGINE,
+            Slot::Brakes => &BRAKES,
+            Slot::Tyres => &TYRES,
+            Slot::Suspension => &SUSPENSION,
+            Slot::Armour => &ARMOUR,
+            Slot::Smoke => &SMOKE,
+            Slot::Pattern => &PATTERN,
+            Slot::Wheels => &WHEELS,
+            Slot::Spoiler => &SPOILER,
+            Slot::Windows => &WINDOWS,
+            Slot::Plate => &PLATES,
+            Slot::Horn => &HORN,
+            Slot::Paint | Slot::Second => &[],
+        }
+    }
+    /// All that can be chosen, for paint in the order of [`COLOURS`].
+    pub fn choices(self) -> Vec<Choice> {
+        let colours = |price, note| COLOURS.iter().map(move |c| choice(c.0, price, note));
+        match self {
+            Slot::Paint => colours(PAINT_PRICE, "The whole body").collect(),
+            Slot::Second => {
+                let mut all = vec![choice("None", 0, "One colour is enough")];
+                all.extend(colours(SECOND_PRICE, "Over the first colour"));
+                all
+            }
+            _ => self.table().to_vec(),
+        }
+    }
+    fn count(self) -> u8 {
+        match self {
+            Slot::Second => COLOURS.len() as u8 + 1,
+            _ => self.table().len() as u8,
+        }
+    }
+}
+
+/// What a tuned car does differently: factors to what its model does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Drive {
+    pub power: f32,
+    /// Of the tyres, already with the rain.
+    pub grip: f32,
+    /// How hard it can brake.
+    pub bite: f32,
+    /// How quickly the tyres answer the steering.
+    pub stiff: f32,
+    /// How far the body leans.
+    pub lean: f32,
+}
+impl Default for Drive {
+    fn default() -> Drive {
+        Drive { power: 1.0, grip: 1.0, bite: 1.0, stiff: 1.0, lean: 1.0 }
+    }
+}
+
+/// How much grip every tyre loses on a road under water: core takes this off for all cars.
+pub const WET_LOSS: f32 = 0.3;
+
+impl Tune {
+    /// The number fitted in a slot. Paint and plates have none.
+    pub fn get(&self, slot: Slot) -> u8 {
+        self.field(slot).copied().unwrap_or(0)
+    }
+    pub fn set(&mut self, slot: Slot, to: u8) {
+        if let Some(field) = self.field_mut(slot) {
+            *field = to.min(slot.count().saturating_sub(1));
+        }
+    }
+    fn field(&self, slot: Slot) -> Option<&u8> {
+        Some(match slot {
+            Slot::Engine => &self.engine,
+            Slot::Brakes => &self.brakes,
+            Slot::Tyres => &self.tyres,
+            Slot::Suspension => &self.suspension,
+            Slot::Armour => &self.armour,
+            Slot::Smoke => &self.smoke,
+            Slot::Second => &self.second,
+            Slot::Pattern => &self.pattern,
+            Slot::Wheels => &self.wheels,
+            Slot::Spoiler => &self.spoiler,
+            Slot::Windows => &self.windows,
+            Slot::Horn => &self.horn,
+            Slot::Paint | Slot::Plate => return None,
+        })
+    }
+    fn field_mut(&mut self, slot: Slot) -> Option<&mut u8> {
+        Some(match slot {
+            Slot::Engine => &mut self.engine,
+            Slot::Brakes => &mut self.brakes,
+            Slot::Tyres => &mut self.tyres,
+            Slot::Suspension => &mut self.suspension,
+            Slot::Armour => &mut self.armour,
+            Slot::Smoke => &mut self.smoke,
+            Slot::Second => &mut self.second,
+            Slot::Pattern => &mut self.pattern,
+            Slot::Wheels => &mut self.wheels,
+            Slot::Spoiler => &mut self.spoiler,
+            Slot::Windows => &mut self.windows,
+            Slot::Horn => &mut self.horn,
+            Slot::Paint | Slot::Plate => return None,
+        })
+    }
+    pub fn is_standard(&self) -> bool {
+        *self == Tune::default()
+    }
+    /// A loaded one: nothing that does not exist.
+    pub fn tidy(mut self) -> Tune {
+        for slot in SLOTS {
+            self.set(slot, self.get(slot));
+        }
+        self.plate = plate(&self.plate);
+        self
+    }
+
+    /// `wet` is how wet the road is, 0 to 1; `speed` in m/s, for what the air does to a wing.
+    pub fn drive(&self, wet: f32, speed: f32) -> Drive {
+        let pick = |table: [f32; 4], i: u8| table[i.min(3) as usize];
+        let (dry, loss) = [(1.0, WET_LOSS), (1.07, WET_LOSS), (1.15, 0.52), (1.02, 0.1)][self.tyres.min(3) as usize];
+        let wet = wet.clamp(0.0, 1.0);
+        // A wing adds nothing at a crawl and all it can at 180 km/h.
+        let wing = pick([0.0, 0.01, 0.03, 0.05], self.spoiler) * (speed.abs() / 50.0).min(1.0);
+        Drive {
+            power: pick([1.0, 1.12, 1.25, 1.4], self.engine) * pick([1.0, 0.98, 0.96, 0.93], self.armour),
+            grip: dry * (1.0 - loss * wet) / (1.0 - WET_LOSS * wet) + wing,
+            bite: pick([1.0, 1.08, 1.16, 1.25], self.brakes),
+            stiff: pick([1.0, 1.08, 1.18, 1.3], self.suspension),
+            lean: pick([1.0, 0.8, 0.6, 0.45], self.suspension),
+        }
+    }
+    /// What is left of the damage of a crash or a shot.
+    pub fn plating(&self) -> f32 {
+        [1.0, 0.8, 0.66, 0.5][self.armour.min(3) as usize]
+    }
+    /// How much lower the body sits, metres.
+    pub fn drop(&self) -> f32 {
+        [0.0, 0.03, 0.045, 0.06][self.suspension.min(3) as usize]
+    }
+    pub fn smoke_colour(&self) -> Option<u32> {
+        SMOKES.get((self.smoke as usize).checked_sub(1)?).copied()
+    }
+    pub fn second_colour(&self) -> Option<u32> {
+        COLOURS.get((self.second as usize).checked_sub(1)?).map(|c| c.1)
+    }
+    /// Name of the loop, pitch and loudness.
+    pub fn horn_sound(&self) -> Option<(&'static str, f32, f32)> {
+        const HORNS: [(&str, f32, f32); 5] = [
+            ("horn_high", 1.5, 0.8),
+            ("horn_dual", 1.12, 0.95),
+            ("horn_dual", 0.8, 1.0),
+            ("horn_deep", 0.8, 1.1),
+            ("horn_deep", 0.56, 1.2),
+        ];
+        HORNS.get((self.horn as usize).checked_sub(1)?).copied()
+    }
+}
+
+/// What the stamping machine makes of a text: capitals and numbers, seven at most, no gaps at the ends.
+pub fn plate(text: &str) -> String {
+    let letters = text.chars().map(|c| c.to_ascii_uppercase()).filter(|c| LETTERS.contains(*c));
+    letters.take(PLATE).collect::<String>().trim().to_string()
+}
+/// The place of a colour in [`COLOURS`].
+pub fn colour_index(paint: u32) -> Option<usize> {
+    COLOURS.iter().position(|c| c.1 == paint)
+}

@@ -9,8 +9,8 @@ most. **Size**: S under half a day of work, M about a day, L several days. **Sta
 | 1 | Talk to people in the street: greet, ask the way, news, small talk, compliment, insult | yes | planned | M | `oc-chat` (new), `oc-people` | built |
 | 2 | Ride along in somebody's car; move over to the wheel | yes | yes | M | `src/doors.rs`, `oc-traffic` | built |
 | 3 | Look back while driving; choose how near the camera is | yes | look back | S | `src/game.rs`, `oc-hud` | built |
-| 4 | Open doors, bonnet and boot; keep things in the boot | yes | yes | L | `tools/convert-cars.mjs`, `oc-vehicles`, `src/stage.rs` | open |
-| 5 | Tip a car over in a crash, and push it upright | yes | yes | L | `src/sim.rs`, `src/car.rs` | open |
+| 4 | Open doors, bonnet and boot; keep things in the boot | yes | yes | L | `oc-bodywork` (new), `src/join/bodywork.rs` | built on `port/car-body` |
+| 5 | Tip a car over in a crash, and push it upright | yes | yes | L | `oc-bodywork`, `src/car.rs` | built on `port/car-body` |
 | 6 | Hear people talk with each other; people who notice being followed | yes | no | S | `oc-chat` | built |
 | 7 | Use indicators and hazard lights in the own car (the traffic here does use its indicators) | yes | yes | S | `src/blinkers.rs` (new), `oc-hud` | built |
 | 8 | A page with statistics | yes | planned | S | `oc-tally` (new), `oc-hud` | built |
@@ -22,7 +22,7 @@ most. **Size**: S under half a day of work, M about a day, L several days. **Sta
 | 14 | Fuel: a gauge, and filling up at Brindle Fuel | yes | planned | M | `oc-economy`, `oc-vehicles` | open |
 | 15 | Watch a crash again | yes | planned | L | a new crate | open |
 | 16 | People who speak with real voices; here lines are only text | yes | no | L | `oc-sound` and a voice pack | open |
-| 17 | City people who steal cars from each other | yes | planned | L | `oc-people`, `oc-police` | open |
+| 17 | City people who steal cars from each other | yes | planned | L | `oc-people`, `oc-police` | one kind is in `oc-encounters`: a thief at a car by the kerb |
 | 18 | Larger HUD, map colours for the colour-blind, picture chosen by the frame time | yes | partly | M | `oc-hud` | open |
 | 19 | Snow, and seasons | snow | planned | L | `oc-sky` | open |
 
@@ -32,7 +32,7 @@ Neither of the others has these, but a player expects them of such a game:
 |---|---|---|---|---|
 | A | Climb over a low wall, a fence or a hedge; a jump reaches 0.9 m and nothing higher | S | `src/player.rs` | built |
 | B | A pad that shakes in a crash, when hit and when shooting | S | `src/join`, `oc-hud` | built |
-| C | Stand on a car's roof | M | `src/sim.rs` | open |
+| C | Stand on a car's roof | M | `oc-bodywork`, `src/sim.rs` | built on `port/car-body` |
 
 ## Looked for, and not missing
 

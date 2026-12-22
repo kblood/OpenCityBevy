@@ -248,7 +248,7 @@ pub fn treat(
         out.pay.write(Pay { amount: -price, why: "Medic".into() });
         let rounds = (health.full - health.now).ceil() as u32;
         out.give.write(GiveWeapon { who: me, weapon: "medkit".into(), rounds });
-        out.noise("pickup", body.at);
+        out.noise("medkit", body.at);
         out.says("Medic", "Hold still... There. Take it easy for a while.");
     }
 }

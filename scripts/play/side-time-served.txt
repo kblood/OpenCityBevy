@@ -1,0 +1,46 @@
+# Time Served: the judge and the patrol car, the police behind, and a judge who was left behind and stands beside the player on a second try.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+mission time-served
+wait 1
+face 159 1.5 118 1
+shot time-served-judge
+tap e
+reach 25 drive the judge
+board halden_suv 40
+wait 4
+shot time-served-aboard
+hop 60 stop by the patrol car
+wait 3
+shot time-served-patrol-car
+state
+tap e
+reach 25 lose the police
+wait 2
+shot time-served-two-stars
+# Away without her, and to her street before she is there: she is to be led, and is too far off.
+out
+place -560 -320 0
+until nostars 60
+until menu 10
+shot time-served-choice
+place 438 304 180
+choose back to her own street
+reach 5 back to her street
+lost 15
+shot time-served-left-behind
+again
+wait 1
+shot time-served-beside-the-player
+state
+reach 15 say goodbye to the judge
+face 448 1.5 306 1
+shot time-served-goodbye
+tap e
+won 30
+wait 1
+shot time-served-paid
+state

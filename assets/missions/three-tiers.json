@@ -23,7 +23,7 @@
     "pip": { "name": "the cake car", "model": "pip_commuter", "paint": "#f0d9c8", "at": [-226.0, 215.6], "yaw": 1.5708 }
   },
   "goals": [
-    { "goal": "enter", "car": "pip", "text": "Get into the cake car. The cake is already in." },
+    { "goal": "enter", "car": "pip", "needs": ["tove"], "text": "Get into the cake car. The cake is already in." },
     { "goal": "deliver", "car": "pip", "to": [105.0, -397.9], "radius": 8.0, "shape": ["pip", 0.85], "limit": 260.0,
       "text": "Bring the cake to Alderbank without a dent, before the buttercream gives up.",
       "says": [

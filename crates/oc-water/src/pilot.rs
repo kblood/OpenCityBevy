@@ -77,9 +77,10 @@ pub fn pilot(sail: &Sail, boat: &Boat, m: &Model, others: &[Other]) -> Helm {
     let corners = between.flat_map(|c| [c.0 - clear, c.1 + clear].map(|z| Vec2::new(c.2 + clear, z.clamp(low, high))));
     let next = corners.fold(goal, |best, p| if out(p) > out(best) + 1e-6 { p } else { best });
 
-    // Who is at the goal is what it stops for.
-    let there = sail.stop.max(6.0);
-    let others: Vec<Other> = others.iter().filter(|o| o.0.distance(sail.to) > there).copied().collect();
+    // Who is at the goal is what it stops for, and who lies still beyond it is not in the way.
+    let (there, far) = (sail.stop.max(6.0), here.distance(goal));
+    let beyond = |o: &Other| o.1.length() < 0.5 && o.0.distance(here) > far;
+    let others: Vec<Other> = others.iter().filter(|o| o.0.distance(sail.to) > there && !beyond(o)).copied().collect();
     let (way, slow) = dodge((next - here).normalize_or(ahead(boat.yaw)), boat, m, &others);
     let off = turn_to(boat.yaw, way.x.atan2(way.y));
     let free = (room(boat, m, &capes) - half.z - 1.0).max(0.0);

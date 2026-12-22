@@ -1,6 +1,6 @@
 //! A person in deep water: swimming, tiring, diving, breath, and climbing out. Fixed steps of [`STEP`] seconds.
 
-use crate::water::{SLABS, Sea, WayOut, bottom, bounds, flat, hold, push_out, smooth, way_out};
+use crate::water::{Sea, WayOut, bottom, bounds, flat, hold, push_out, slabs, smooth, way_out};
 use glam::{Vec2, Vec3};
 
 pub const STEP: f32 = 1.0 / 60.0;
@@ -12,6 +12,8 @@ pub const TREAD: f32 = 1.46;
 /// Seconds a full breath lasts, and how fast lungs and arms recover.
 const BREATH: f32 = 32.0;
 const GASP: f32 = 4.0;
+/// So many seconds before the end one begins to feel it.
+const SHORT: f32 = 11.0;
 const SPRINT: f32 = 26.0;
 const LONG_SWIM: f32 = 300.0;
 const REST: f32 = 40.0;
@@ -245,7 +247,7 @@ impl Swimmer {
         // ---- solids: walls, boats, and what floats overhead
         let mut q = p + flat(self.velocity) * dt;
         let (low, high) = (at.y + 0.95, at.y + 1.7);
-        let roof = SLABS.iter().filter(|s| s.over(p, 0.1)).map(|s| s.low.y);
+        let roof = slabs(p).filter(|s| s.over(p, 0.1)).map(|s| s.low.y);
         let keels = hulls.iter().filter(|h| h.over(p)).map(|h| h.low);
         if let Some(roof) = roof.chain(keels).filter(|y| *y > at.y + 1.2).min_by(f32::total_cmp)
             && high > roof - 0.02
@@ -314,6 +316,11 @@ impl Swimmer {
     }
 
     /// The edge or ladder they climb during [`Way::Climb`]; `land` is where the feet will stand.
+    /// 0 while there is air enough, 1 with none left. It is about the last seconds, however long the breath lasts.
+    pub fn want(&self) -> f32 {
+        (1.0 - self.breath * BREATH * self.air / SHORT).clamp(0.0, 1.0)
+    }
+
     pub fn climbs(&self) -> Option<WayOut> {
         self.climb.map(|c| c.0)
     }

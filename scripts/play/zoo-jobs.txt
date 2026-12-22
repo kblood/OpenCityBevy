@@ -1,0 +1,78 @@
+# The zoo: a picture for the photo card, a whole feeding round, and what a rhino thinks of visitors. Under 2 minutes.
+#   node scripts/smoke.mjs --play scripts/play/zoo-jobs.txt --limit 240 --out test-results/zoo-jobs
+wait 2
+tap backspace 3
+title off
+weather clear
+guard
+cash 200
+hour 9
+# ---- a ticket first
+place -284.5 -705.8 180
+wait 3
+reads 6 buy a ticket
+tap e
+wait 1
+place -291 -722 180
+wait 1
+
+# ---- a picture for the card
+place -240 -753.5 180
+wait 2
+zoo elephant
+tap t
+until menu 3
+choose camera
+until nomenu 3
+wait 0.6
+tap fire
+reads 4 photo card
+shot 24-photo-card
+tap t
+until menu 3
+tap backspace
+until nomenu 3
+
+# ---- the feeding round: four pens, and the pay
+place -392.6 -882 270
+wait 2
+reads 4 feeding round
+tap e
+wait 1
+shot 25-with-a-bucket
+zoo goal
+wait 1
+reads 4 tip out the feed
+shot 25b-at-the-first-pen
+tap e
+wait 1
+zoo goal
+wait 1
+reads 4 tip out the feed
+tap e
+wait 1
+zoo goal
+wait 1
+reads 4 tip out the feed
+tap e
+wait 1
+zoo goal
+wait 1
+reads 4 tip out the feed
+tap e
+wait 1
+reads 4 round done
+shot 25c-round-done
+state
+
+# ---- somebody climbed in: a warning, then a push
+heal
+place -243 -855 180
+wait 1.5
+zoo rhino
+shot 26-warning
+wait 5
+shot 27-knocked-over
+place -291 -700 0
+heal
+state

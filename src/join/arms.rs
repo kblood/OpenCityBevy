@@ -6,7 +6,7 @@ use super::shapes::{dress, ring_mesh};
 use crate::{core::Between, game::Game, look::*, stage::Stage};
 use bevy::{camera::visibility::NoFrustumCulling, mesh::MeshTag, prelude::*};
 use oc_combat::{
-    throw::DOTS,
+    throw::{DOTS, Thing},
     wants::{self as combat, WheelView},
     wheel::NAMES,
 };
@@ -42,6 +42,9 @@ fn blasts(mut asked: MessageReader<combat::Blast>, mut out: MessageWriter<vehicl
 fn flying(mut commands: Commands, thrown: Query<(Entity, &combat::Flies), Changed<combat::Flies>>) {
     for (e, thing) in &thrown {
         commands.entity(e).try_insert((figures::Loose(thing.0.shape().into()), figures::Airborne));
+        if thing.0 == Thing::Flare {
+            commands.entity(e).try_insert(Hum { sound: "flare", volume: 1.0, pitch: 1.0 });
+        }
     }
 }
 

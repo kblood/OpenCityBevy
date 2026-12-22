@@ -19,6 +19,8 @@ const GETTING_IN: f32 = 5.0;
 const GETTING_OUT: f32 = 10.0;
 /// An empty driver's seat can be taken over up to this speed.
 const SLIDE: f32 = 6.0;
+/// A driver who was about to stop and is this much faster again has been frightened and forgot about it.
+const FORGETS: f32 = 1.5;
 
 /// The hints. All of them fit the smallest picture, which the name of the car beside them would not.
 const ALONG: &str = "F  STEAL · E  RIDE ALONG";
@@ -73,8 +75,10 @@ pub(crate) struct Lift {
     /// Drivers who said no; only the last few are remembered.
     refused: [Option<Entity>; 8],
     count: usize,
-    /// The car the player asked to stop, and how long ago.
-    stopping: Option<(Entity, f32)>,
+    /// The car the player asked to stop, how long ago, and its lowest speed since.
+    stopping: Option<(Entity, f32, f32)>,
+    /// The car whose dead driver the player pushes out to take the wheel.
+    pushing: Option<Entity>,
 }
 
 pub(crate) fn rides_along(
@@ -87,13 +91,14 @@ pub(crate) fn rides_along(
     mut player: Query<(Entity, &Body, Option<&mut Seated>, Has<Entering>, Has<Dead>), With<Player>>,
     mut cars: Cars,
     others: Query<&Person, Without<Dead>>,
+    corpses: Query<(), (With<Person>, With<Dead>)>,
     mut get: ParamSet<(MessageWriter<GetIn>, MessageWriter<GetOut>, MessageWriter<GotIn>)>,
     mut say: MessageWriter<Say>,
     mut wait: MessageWriter<WaitThere>,
 ) {
     let Ok((me, body, seated, entering, dead)) = player.single_mut() else { return };
     if dead || entering || pressed.focus != Focus::Game || police.is_some_and(|p| p.by.is_some()) {
-        lift.stopping = None;
+        (lift.stopping, lift.pushing) = (None, None);
         return;
     }
     let tap = key.pressed;
@@ -104,7 +109,7 @@ pub(crate) fn rides_along(
     if let Some(mut seated) = seated {
         let Ok((entity, car, built, mut vehicle, pedals, motion, owner)) = cars.get_mut(seated.car) else { return };
         if seated.seat == 0 {
-            lift.stopping = None;
+            (lift.stopping, lift.pushing) = (None, None);
             return;
         }
         let speed = car.velocity.length();
@@ -113,25 +118,34 @@ pub(crate) fn rides_along(
             if owner.0 != TRAFFIC {
                 return;
             }
-            if let Some((_, since)) = lift.stopping.filter(|s| s.0 == entity) {
-                lift.stopping = Some((entity, since + clock.dt));
+            if let Some((_, since, least)) = lift.stopping.filter(|s| s.0 == entity) {
+                lift.stopping = Some((entity, since + clock.dt, least.min(speed)));
                 if speed < STANDS {
                     get.p1().write(GetOut { who: me, dive: false });
                     lift.stopping = None;
-                } else if since > GETTING_OUT {
-                    lift.stopping = None;
+                    return;
                 }
-                return;
+                if since < GETTING_OUT && speed < least + FORGETS {
+                    return;
+                }
+                // They can be asked again at once.
+                lift.stopping = None;
             }
             prompt.offer(21, STOP);
             if tap {
                 wait.write(WaitThere { car: entity, seconds: GETTING_OUT });
                 speak("Here? Alright, mind the traffic.");
-                lift.stopping = Some((entity, 0.0));
+                lift.stopping = Some((entity, 0.0, speed));
             }
-        } else if vehicle.seats[0].is_none() && speed < SLIDE && vehicle.shape > 0.0 {
+        } else if speed < SLIDE && vehicle.shape > 0.0 && vehicle.seats[0].is_none_or(|d| corpses.contains(d)) {
             prompt.offer(21, WHEEL);
-            if tap {
+            if let Some(dead) = vehicle.seats[0] {
+                if tap {
+                    get.p1().write(GetOut { who: dead, dive: false });
+                    lift.pushing = Some(entity);
+                }
+            } else if tap || lift.pushing == Some(entity) {
+                lift.pushing = None;
                 vehicle.seats[seated.seat as usize & 3] = None;
                 vehicle.seats[0] = Some(me);
                 seated.seat = 0;
@@ -142,7 +156,7 @@ pub(crate) fn rides_along(
         }
         return;
     }
-    lift.stopping = None;
+    (lift.stopping, lift.pushing) = (None, None);
 
     let Some((entity, car, built, vehicle, _, motion, owner)) = game.reach.and_then(|e| cars.get(e).ok()) else { return };
     let model = &fleet.models[built.model];

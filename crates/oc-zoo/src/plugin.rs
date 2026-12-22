@@ -36,7 +36,7 @@ const LOUD: f32 = 60.0;
 const LEFT: f32 = 10.0;
 /// Prompts: what one can do, and what there is to read.
 const RANK: u8 = 8;
-const BOARD_RANK: u8 = 1;
+const BOARD_RANK: u8 = 9;
 /// So many frames may pass before somebody we asked for is there.
 const COMES: u32 = 40;
 /// Animals so near are drawn anew in every frame, others in every third.

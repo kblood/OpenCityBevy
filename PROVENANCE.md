@@ -13,6 +13,7 @@ Everything this game shows is our own work or generated from it. Nothing is take
 | People and their movements, `assets/figures/*` | see `assets/figures/PROVENANCE.md` | there | there | yes |
 | Sky and weather data, `assets/sky/*` | see `assets/sky/PROVENANCE.md` | there | there | yes |
 | More vehicles and their data, `assets/vehicles/*` | see `assets/vehicles/PROVENANCE.md` | there | there | yes |
+| Signs of the public transport, `assets/transit/*` | see `assets/transit/PROVENANCE.md` | there | there | yes |
 | Sounds and voices, `assets/sound/*` | see `assets/sound/PROVENANCE.md` | there | there | yes |
 | Shops, garages and prices, `assets/economy/*` | see `assets/economy/PROVENANCE.md` | there | there | yes |
 | Missions, `assets/missions/*` | see `assets/missions/PROVENANCE.md` | there | there | yes |

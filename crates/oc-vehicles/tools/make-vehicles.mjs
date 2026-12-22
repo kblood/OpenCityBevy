@@ -4,20 +4,22 @@
 //   node crates/oc-vehicles/tools/make-vehicles.mjs [--preview <dir>]
 //
 // Cars have the format of assets/cars (tools/convert-cars.mjs): flat triangles and a 128 x 128 skin with a side, top, front and
-// back view, whose alpha is a code (255 plain, 128 body paint, 64 head lamp, 32 tail lamp). The bottom rows of the back view hold
+// back view, whose alpha is a code (255 plain, 128 body paint, 64 head lamp, 32 tail lamp, 200 a stripe from the works:
+// plain until a second colour covers it). The bottom rows of the back view hold
 // 4 x 4 swatches for parts that stick out. Motorbikes are three meshes (body, steered front, one wheel) coloured from a grid of
 // 16 x 16 swatches. All shapes and colours are our own; no real make, badge or police insignia. +x is the vehicle's left.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { encodePng } from '../../../tools/lib/png.mjs';
+import { moreBikes, moreCars } from './more-vehicles.mjs';
 
 const OUT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../assets/vehicles');
 const SIZE = 128;
 const REGION = { side: [0, 0, 128, 42], top: [0, 42, 128, 42], front: [0, 84, 64, 44], back: [64, 84, 64, 44] };
 const C = { paint: [232, 232, 232, 128], white: [222, 224, 220, 255], glass: [42, 54, 70, 255], trim: [30, 31, 35, 255], metal: [150, 154, 158, 255],
   head: [246, 240, 214, 64], tail: [186, 26, 24, 32], amber: [226, 132, 34, 255], plate: [222, 222, 210, 255], navy: [38, 53, 82, 255],
-  red: [176, 38, 32, 255], orange: [222, 92, 36, 255], yellow: [232, 178, 40, 255], blue: [52, 96, 196, 255], black: [24, 25, 28, 255], grey: [104, 108, 112, 255] };
+  red: [176, 38, 32, 255], orange: [222, 92, 36, 255], yellow: [232, 178, 40, 255], blue: [52, 96, 196, 255], black: [24, 25, 28, 255], stripe: [24, 25, 28, 200], grey: [104, 108, 112, 255] };
 const SWATCH = ['trim', 'metal', 'white', 'red', 'blue', 'amber', 'yellow', 'orange', 'grey', 'black', 'glass', 'navy', 'head', 'tail', 'paint', 'trim'];
 const shade = (c, k) => [...c.slice(0, 3).map(v => Math.min(255, Math.round(v * k))), c[3]];
 const sub = (a, b) => a.map((v, i) => v - b[i]);
@@ -87,14 +89,14 @@ function skinOf(car) {
   for (const v of ['side', 'front', 'back']) draw.rect(v, -99, -99, 99, 99, car.base);
   draw.rect('top', -99, -99, 99, 99, car.base);
   car.skin(draw, { zl, zh, yl, h, half });
-  // The dark lower edge, then the swatches.
-  SWATCH.forEach((name, k) => { for (let y = 124; y < 128; y++) for (let x = 0; x < 4; x++) skin.set(C[name], (y * SIZE + 64 + k * 4 + x) * 4); });
+  // The dark lower edge, then the swatches. The last one is a colour of the car's own, 'extra'.
+  SWATCH.forEach((name, k) => { for (let y = 124; y < 128; y++) for (let x = 0; x < 4; x++) skin.set(k === 15 && car.extra ? car.extra : C[name], (y * SIZE + 64 + k * 4 + x) * 4); });
   const views = {
     side: p => toView.side(p[2], p[1]), top: p => toView.top(p[2], p[0]), front: p => toView.front(p[0], p[1]), back: p => toView.back(p[0], p[1]),
   };
   const uv = (n, swatch) => {
     const at = swatch ?? (n[1] < -0.75 ? 'trim' : null);
-    if (at) { const k = SWATCH.indexOf(at); if (k < 0) throw new Error(at); return () => [(66 + k * 4) / SIZE, 126 / SIZE]; }
+    if (at) { const k = at === 'extra' ? 15 : SWATCH.indexOf(at); if (k < 0) throw new Error(at); return () => [(66 + k * 4) / SIZE, 126 / SIZE]; }
     const name = Math.abs(n[0]) > 0.62 ? 'side' : n[1] > 0.42 ? 'top' : n[2] > 0 ? 'front' : 'back';
     const [rx, ry, rw, rh] = REGION[name], hi = name === 'back' ? rh - 4 : rh, clamp = (v, m) => Math.min(m - 0.5, Math.max(0.5, v));
     return p => { const [u, v] = views[name](p); return [(rx + clamp(u * rw, rw)) / SIZE, (ry + clamp(v * rh, hi)) / SIZE]; };
@@ -338,13 +340,15 @@ const CARS = [
   },
 ];
 
+CARS.push(...moreCars({ loft, wells, window, ends, shade, C }));
+
 function makeCar(car) {
   const { skin, uv } = skinOf(car), mesh = new Mesh(uv);
   car.build(mesh);
   const x = car.track / 2, r = car.wheelRadius, [f, b] = car.axles;
   return { skin, triangles: mesh.triangles, out: {
     schema: 'opencity-bevy.car.v1', id: car.id, name: car.name, source: { made: 'crates/oc-vehicles/tools/make-vehicles.mjs', licence: 'MIT' }, size: car.size, z: car.z, belly: car.belly,
-    wheelRadius: r, wheels: [[-x, r, f], [x, r, f], [-x, r, b], [x, r, b]], engineGain: 1, tuning: car.tuning, vertices: mesh.triangles.flat() } };
+    wheelRadius: r, wheels: [[-x, r, f], [x, r, f], [-x, r, b], [x, r, b]], engineGain: 1, tuning: car.tuning, ...(car.seats && { seats: car.seats }), vertices: mesh.triangles.flat() } };
 }
 
 // ---- motorbikes ---------------------------------------------------------------------------------------------------------
@@ -356,6 +360,8 @@ const BIKES = [
   { id: 'pip_commuter', wheelbase: 1.29, radius: [0.295, 0.295], tyre: [0.09, 0.11], top: [0, 0.9, 0.32], low: [0, 0.68, 0.425], grip: [0.32, 0.98, 0.27], lamp: [0, 0.9, 0.48], tail: [0, 0.76, -0.85],
     seat: 0.77, peg: [0.18, 0.31, -0.08], accent: [210, 206, 192, 255], big: 0.78 },
 ];
+
+BIKES.push(...moreBikes);
 
 function makeBike(b) {
   const colour = { paint: C.paint, accent: b.accent, black: C.black, metal: C.metal, grey: C.grey, seat: [44, 38, 36, 255], rubber: [34, 35, 38, 255], glass: C.glass, head: C.head, tail: C.tail, amber: C.amber, dark: [58, 60, 64, 255] };
@@ -397,9 +403,10 @@ function makeBike(b) {
   front.box([-0.13, b.low[1], b.low[2] - 0.05], [0.13, b.low[1] + 0.05, b.low[2] + 0.05], 'metal'); front.box([-0.13, b.top[1] - 0.01, b.top[2] - 0.05], [0.13, b.top[1] + 0.03, b.top[2] + 0.05], 'metal');
   front.tube(add(b.lamp, [0, 0, -0.14]), add(b.lamp, [0, 0, -0.03]), 0.05, 0.09 * k + 0.01, 8, 'black'); front.tube(add(b.lamp, [0, 0, -0.03]), b.lamp, 0.082 * k + 0.008, 0.075 * k + 0.008, 8, 'head');
   front.box([-0.07, b.lamp[1] + 0.07, b.lamp[2] - 0.14], [0.07, b.lamp[1] + 0.12, b.lamp[2] - 0.08], 'dark');
-  const arc = (r, a0, a1, w, sw) => { for (let i = 0; i < 4; i++) { const p = a => { const t = a0 + (a1 - a0) * a / 4; return [nose[1] + Math.sin(t) * r, nose[2] + Math.cos(t) * r]; }, [a, c] = [p(i), p(i + 1)];
-    front.quad([-w, ...a], [w, ...a], [w, ...c], [-w, ...c], sw); front.quad([w, ...a], [-w, ...a], [-w, ...c], [w, ...c], sw); } };
-  arc(b.radius[0] + 0.035, 0.55, 2.5, b.tyre[0] * 0.55, 'paint');
+  const arc = (r, a0, a1, w, sw, hub = nose, mesh = front) => { for (let i = 0; i < 4; i++) { const p = a => { const t = a0 + (a1 - a0) * a / 4; return [hub[1] + Math.sin(t) * r, hub[2] + Math.cos(t) * r]; }, [a, c] = [p(i), p(i + 1)];
+    mesh.quad([-w, ...a], [w, ...a], [w, ...c], [-w, ...c], sw); mesh.quad([w, ...a], [-w, ...a], [-w, ...c], [w, ...c], sw); } };
+  // Two-wheelers of another build have a body of their own; forks, bars and wheels are as here.
+  if (b.build) { body.triangles = []; b.build({ body, front, wedge, b, rear, nose, arc }); } else arc(b.radius[0] + 0.035, 0.55, 2.5, b.tyre[0] * 0.55, 'paint');
   // One wheel about the origin, axle along x.
   wheels.forEach((m, i) => {
     const r = b.radius[i], w = b.tyre[i] / 2, n = 14, at = (rr, j, x) => { const t = j / n * 2 * Math.PI; return [x, Math.cos(t) * rr, Math.sin(t) * rr]; };

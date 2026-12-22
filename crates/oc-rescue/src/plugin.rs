@@ -96,6 +96,8 @@ struct CarSeen {
     wreck: bool,
     on_fire: bool,
     off_road: bool,
+    /// On its side or roof.
+    lies: bool,
 }
 
 /// How somebody died, as long as they lie there.

@@ -6,7 +6,7 @@ use crate::run::Run;
 use oc_contract::*;
 
 /// The [`Menu`] owner while there is something to choose.
-pub const CHOICE: &str = "choice";
+pub const CHOICE: &str = Menu::MUST_CHOOSE;
 
 /// The player has heard enough. A talk that has to be overheard cannot be hurried.
 pub fn skips(run: &Run, st: &mut Stage, hero: &Hero) -> bool {

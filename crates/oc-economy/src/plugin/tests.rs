@@ -275,6 +275,23 @@ fn a_till_is_robbed_with_a_gun_and_the_keeper_phones_later() {
 }
 
 #[test]
+fn nobody_gives_the_till_away_for_a_smoke_can_or_a_flare() {
+    let mut g = Game::new("can", counter_of("gas-1"));
+    let staff =
+        |q: Query<(Entity, &Body, &Person)>| q.iter().find(|(_, _, p)| p.role == Role::Shopkeeper).map(|(e, b, _)| (e, b.at)).unwrap();
+    let (keeper, at) = g.app.world_mut().run_system_once(staff).unwrap();
+    let eye = g.app.world().get::<Body>(g.me).unwrap().at + Vec3::Y * 1.6;
+    *g.res_mut::<View>() = View { eye, forward: (at + Vec3::Y * 1.4 - eye).normalize() };
+    let cash = g.cash();
+    for weapon in ["smoke", "flare"] {
+        *g.res_mut::<Held>() = Held { weapon: weapon.into(), aiming: true, ..default() };
+        g.run(2.0);
+        assert_ne!(g.app.world().get::<Act>(keeper), Some(&Act::HandsUp), "{weapon}");
+        assert_eq!((g.res::<Heard>().crimes.len(), g.res::<Heard>().calls, g.cash()), (0, 0, cash), "{weapon}");
+    }
+}
+
+#[test]
 fn a_bought_car_is_kept_saved_and_loaded() {
     use Action::*;
     let mut g = Game::new("car", counter_of("dealer"));
@@ -329,6 +346,24 @@ fn a_bought_car_is_kept_saved_and_loaded() {
     assert!(me.get::<Seated>().is_none() && flat(me.get::<Body>().unwrap().at).distance(here) < 0.1);
     assert_eq!(me.get::<Health>().unwrap().now, 40.0);
     assert_eq!((g.mine().len(), g.place()), (1, &Place::Garage { id: garage.id.into(), bay: 0 }));
+}
+
+#[test]
+fn a_car_he_was_given_waits_where_he_left_it() {
+    let mut g = Game::new("given", Vec2::ZERO);
+    let car = g.stranger("skarv_gt", Vec2::new(4.0, 0.0));
+    let v = g.app.world().get::<Vehicle>(car).unwrap().clone();
+    let mine = g.res_mut::<Garaged>().give(&v, Vec3::new(4.0, 0.0, 0.0), 0.0);
+    g.app.world_mut().entity_mut(car).insert(mine);
+    g.app.world_mut().write_message(Release { entity: car, to: OWNER });
+    g.run(0.3);
+    assert!(g.mine() == [(car, mine.0)] && matches!(g.place(), Place::Street { .. }));
+    // Its body goes when he is far away, and is there again when he comes back.
+    g.walk_to(Vec2::new(500.0, 0.0));
+    assert!(g.app.world().get_entity(car).is_err() && matches!(g.place(), Place::Street { .. }));
+    g.walk_to(Vec2::ZERO);
+    let [(again, id)] = g.mine()[..] else { panic!("one car") };
+    assert!(again != car && id == mine.0 && !g.heard("towed"));
 }
 
 #[test]
@@ -585,6 +620,57 @@ fn life_goes_on_after_both_endings() {
 }
 
 #[test]
+fn who_sells_at_a_stall_does_not_vanish_in_plain_sight() {
+    let counter = counter_of("stall-beach");
+    let mut g = Game::new("stall", counter + Vec2::new(35.0, 0.0));
+    let sells = |g: &mut Game| {
+        let there = move |q: Query<(&Body, &Person)>| {
+            q.iter().filter(|(b, p)| p.role == Role::Shopkeeper && flat(b.at).distance(counter) < 2.5).count()
+        };
+        g.app.world_mut().run_system_once(there).unwrap()
+    };
+    g.res_mut::<wants::Stalls>().0 = vec!["stall-beach"];
+    g.run(0.3);
+    assert_eq!(sells(&mut g), 1);
+    // It closes, thirty-five metres before his eyes.
+    g.res_mut::<wants::Stalls>().0.clear();
+    g.run(0.3);
+    assert_eq!(sells(&mut g), 1);
+    g.walk_to(counter + Vec2::new(75.0, 0.0));
+    g.run(0.3);
+    assert_eq!(sells(&mut g), 0);
+}
+
+#[test]
+fn at_a_stall_somebody_sells_however_the_player_got_there() {
+    let counter = counter_of("stall-beach");
+    let near = counter + Vec2::new(8.0, 0.0);
+    let sells = |g: &Game| {
+        let i = SHOPS.iter().position(|s| s.id == "stall-beach").unwrap();
+        g.res::<keepers::Staff>().posts[i].keeper.is_some()
+    };
+    // A cab lets the player out eight metres before it.
+    let mut g = Game::new("stall-cab", counter + Vec2::new(300.0, 0.0));
+    g.res_mut::<wants::Stalls>().0 = vec!["stall-beach"];
+    g.run(3.0);
+    assert!(!sells(&g));
+    g.walk_to(near);
+    assert!(sells(&g));
+
+    // It opens while the player waits there: nobody appears before their eyes, but as soon as they look away.
+    let mut g = Game::new("stall-opens", near);
+    let eye = Vec3::new(near.x + 4.0, 2.0, near.y);
+    *g.res_mut::<View>() = View { eye, forward: Vec3::NEG_X };
+    g.run(3.0);
+    g.res_mut::<wants::Stalls>().0 = vec!["stall-beach"];
+    g.run(1.0);
+    assert!(!sells(&g));
+    g.res_mut::<View>().forward = Vec3::X;
+    g.run(0.2);
+    assert!(sells(&g));
+}
+
+#[test]
 fn the_broker_brings_boats_and_aircraft() {
     use Action::*;
     let mut g = Game::new("broker", counter_of("broker"));
@@ -613,4 +699,38 @@ fn the_broker_brings_boats_and_aircraft() {
     g.run(2.5);
     let [(other, at, _)] = g.craft(model)[..] else { panic!("still one") };
     assert!(other != plane && at == stand.at);
+}
+
+#[test]
+fn the_dealer_orders_from_his_catalogue() {
+    use Action::*;
+    let mut g = Game::new("catalogue", counter_of("dealer"));
+    g.press(&[Interact]);
+    let first = g.res::<Menu>().rows.iter().position(|r| r.text == "Order Bobbin").expect("it is on the list");
+    g.press(&vec![Down; first]);
+    g.press(&[Accept, Accept]);
+    assert_eq!(g.cash(), 350 - 190);
+    g.press(&[Back, Back]);
+    g.run(0.3);
+    let [(car, _)] = g.mine()[..] else { panic!("one car") };
+    assert!(flat(g.app.world().get::<Body>(car).unwrap().at).distance(dealer::DELIVERY.at) < 0.1, "it stands in the yard");
+    assert_eq!(g.app.world().get::<Vehicle>(car).unwrap().model, "bobbin_city");
+    // The next one has no room before this one is gone.
+    g.press(&[Interact]);
+    g.press(&vec![Down; first + 1]);
+    g.press(&[Accept, Accept]);
+    assert_eq!((g.cash(), g.mine().len()), (160, 1));
+}
+
+#[test]
+fn the_respray_bay_leads_to_the_workshop() {
+    use Action::*;
+    let mut g = Game::new("workshop", counter_of("dealer"));
+    let car = g.stranger("linden_saloon", Vec2::new(228.0, 250.0));
+    g.drive(car, respray::BAY.at);
+    // The last row but "Leave".
+    g.press(&[Up, Up, Accept]);
+    let asked = g.res::<Messages<wants::Workshop>>();
+    assert!(!asked.is_empty() && g.res::<Menu>().owner.is_empty(), "our menu makes room for its page");
+    assert_eq!(g.cash(), 350, "looking costs nothing");
 }

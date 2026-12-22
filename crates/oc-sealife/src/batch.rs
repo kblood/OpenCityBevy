@@ -1,0 +1,114 @@
+//! All that swims in one frame, in one mesh with the vertex format of the game's material.
+
+use crate::{
+    body::{Face, Pose, bend},
+    geo::lift,
+    kinds::Kind,
+};
+use glam::{Vec2, Vec3};
+
+/// The material's code for a soft round shadow, and for what shines by itself.
+pub const BLOB: u8 = 7;
+pub const GLOW: u8 = 13;
+/// No picture has more points than this; whatever comes later is left out.
+pub const MOST: usize = 26_000;
+/// The picture is about 90 degrees wide; what is nearer than this is always drawn.
+const SIGHT: f32 = 0.5;
+const BESIDE: f32 = 5.0;
+
+#[derive(Clone, Debug, Default)]
+pub struct Batch {
+    pub positions: Vec<[f32; 3]>,
+    pub normals: Vec<[i8; 4]>,
+    pub uvs: Vec<[f32; 2]>,
+    pub colours: Vec<[u8; 4]>,
+    pub indices: Vec<u32>,
+}
+
+fn packed(n: Vec3) -> [i8; 4] {
+    let n = n * 127.0;
+    [n.x as i8, n.y as i8, n.z as i8, 0]
+}
+
+/// Somewhere between two colours; the code stays.
+pub fn blend(from: [u8; 4], to: u32, share: f32) -> [u8; 4] {
+    let [_, r, g, b] = to.to_be_bytes();
+    let mix = |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * share) as u8;
+    [mix(from[0], r), mix(from[1], g), mix(from[2], b), from[3]]
+}
+
+impl Batch {
+    pub fn with_room(verts: usize) -> Batch {
+        Batch {
+            positions: Vec::with_capacity(verts),
+            normals: Vec::with_capacity(verts),
+            uvs: Vec::with_capacity(verts),
+            colours: Vec::with_capacity(verts),
+            indices: Vec::with_capacity(verts * 3 / 2),
+        }
+    }
+
+    pub fn quad(&mut self, at: [Vec3; 4], normal: Vec3, uvs: [[f32; 2]; 4], colour: [u8; 4]) {
+        let first = self.positions.len() as u32;
+        self.positions.extend(at.map(|p| p.to_array()));
+        self.normals.extend([packed(normal); 4]);
+        self.uvs.extend(uvs);
+        self.colours.extend([colour; 4]);
+        self.indices.extend([0, 1, 2, 0, 2, 3].map(|i| first + i));
+    }
+
+    /// A shape as it stands, in the world's own places.
+    pub fn faces(&mut self, faces: &[Face]) {
+        for f in faces {
+            self.quad(f.at, f.normal, [[0.0; 2]; 4], f.colour);
+        }
+    }
+
+    /// An animal. Nothing when the picture is full.
+    pub fn body(&mut self, kind: Kind, faces: &[Face], pose: &Pose) {
+        if self.positions.len() + faces.len() * 4 > MOST {
+            return;
+        }
+        for f in faces {
+            let at = f.at.map(|p| pose.at + pose.turn * (bend(kind, p, f.limb, pose) * pose.size));
+            let colour = pose.dye.map_or(f.colour, |(to, share)| blend(f.colour, to, share));
+            self.quad(at, pose.turn * f.normal, [[0.0; 2]; 4], colour);
+        }
+    }
+
+    /// A shadow: half sizes across `way` and along it.
+    pub fn blob(&mut self, at: Vec3, way: Vec2, half: Vec2) {
+        if self.positions.len() + 4 > MOST {
+            return;
+        }
+        let (z, x) = (lift(way, 0.0) * half.y, Vec3::new(way.y, 0.0, -way.x) * half.x);
+        let corners = [(0.0, 0.0), (0.0, 1.0), (1.0, 1.0), (1.0, 0.0)];
+        let at = corners.map(|(u, v)| at + x * (u * 2.0 - 1.0) + z * (v * 2.0 - 1.0));
+        self.quad(at, Vec3::Y, corners.map(|(u, v)| [u, v]), [0, 0, 0, BLOB]);
+    }
+
+    /// A flat patch on the water, seen from above: foam, a ring, ink.
+    pub fn patch(&mut self, at: Vec3, way: Vec2, half: Vec2, colour: u32, code: u8) {
+        if self.positions.len() + 4 > MOST {
+            return;
+        }
+        let (z, x) = (lift(way, 0.0) * half.y, Vec3::new(way.y, 0.0, -way.x) * half.x);
+        let [_, r, g, b] = colour.to_be_bytes();
+        self.quad([at - x - z, at - x + z, at + x + z, at + x - z], Vec3::Y, [[0.0; 2]; 4], [r, g, b, code]);
+    }
+}
+
+/// Where somebody looks from.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Eye {
+    pub at: Vec3,
+    pub forward: Vec3,
+}
+impl Eye {
+    /// How far away a thing is that is in sight, up to a distance.
+    pub fn sees(&self, at: Vec3, most: f32) -> Option<f32> {
+        let to = at - self.at;
+        let far = to.length();
+        (far < BESIDE || far < most && to.dot(self.forward) > SIGHT * far).then_some(far)
+    }
+}

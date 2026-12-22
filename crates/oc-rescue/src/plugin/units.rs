@@ -9,7 +9,7 @@ use crate::{
     roads::Path,
     service::{self, BOARDS, LEAVES},
     trailer,
-    wants::{Bar, RescueVehicle},
+    wants::{Bar, Overturned, RescueVehicle},
 };
 use bevy::prelude::*;
 use oc_city::collide::World as Solids;
@@ -39,7 +39,7 @@ pub fn dispatch(
     view: Option<Res<View>>,
     mut rescue: ResMut<Rescue>,
     mut out: Out,
-    mut units: Query<(Entity, &Body, &mut Unit, &Vehicle, &Owner)>,
+    mut units: Query<(Entity, &Body, &mut Unit, &Vehicle, &Owner, Has<Overturned>)>,
     mut hands: Query<(Entity, &Body, &mut Hand, Option<&Seated>)>,
     things: Query<&Body, Without<Hand>>,
 ) {
@@ -51,13 +51,13 @@ pub fn dispatch(
     let mut about: Vec<Need> = vec![];
     r.out = 0;
     let mut gone: Vec<Entity> = vec![];
-    for (car, body, mut unit, vehicle, owner) in &mut units {
+    for (car, body, mut unit, vehicle, owner, lies) in &mut units {
         let unit = &mut *unit;
         let at = flat(body.at);
         let ours = owner.0 == RESCUE;
         let driver = vehicle.seats[0];
         let stolen = !ours || driver.is_some_and(|d| !unit.crew.contains(&d));
-        let broken = vehicle.shape <= 0.05 || vehicle.on_fire;
+        let broken = lies || vehicle.shape <= 0.05 || vehicle.on_fire;
         let nobody = !unit.crew.iter().any(|c| r.alive(*c)) && now - unit.since > 1.0;
         let shot = driver.is_some_and(|d| r.person(d).is_some_and(|f| f.dead));
         if unit.duty != Duty::Lost && (stolen || broken || nobody || shot) {
@@ -297,10 +297,10 @@ pub fn plan(
         }
         if unit.duty == Duty::Lost {
             unit.order = Order::default();
-            // Whoever stole it drives it. With nobody alive at the wheel it stops.
+            // Whoever stole it drives it. With nobody alive at the wheel, or its own driver, it stops.
             if owner.0 == RESCUE {
                 vehicle.siren = false;
-                if vehicle.seats[0].is_none_or(|d| !r.alive(d)) {
+                if vehicle.seats[0].is_none_or(|d| !r.alive(d) || unit.crew.contains(&d)) {
                     *pedals = Pedals { handbrake: true, ..Pedals::default() };
                 }
             }

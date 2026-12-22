@@ -6,19 +6,27 @@
 //! - `fast s [key+key]`: runs without the frame limit for so long, keys held, and tells the frame times, and of slow ones
 //!   where the time went, in ms
 //! - `grip key|aim|fire[+..]`: keeps these down through the steps that follow, until `grip off`; `swing right up`: one move of the
-//!   mouse, in radians, as for the weapon wheel
+//!   mouse, in radians, as for the weapon wheel; `wheel n`: so many notches of the mouse wheel, up or (`-n`) down
 //! - `police s`: tells where the patrol cars are
-//! - `walk x z`, `run x z`, `drive x z [speed] [through]`, `steal parked|driven|model [n]`, `out`, `dive`
+//! - `walk x z [seconds]` (240 at most, or so many), `run x z [seconds]`, `sneak x z [seconds]` (crouching)
+//! - `drive x z [speed] [through] [s at most]`, `steal parked|driven|model [n]`, `out`, `dive`
 //! - `meet [s]`: up to the nearest person in the street, until E would speak to them; `hitch [s]`: asks drivers who stand for a
 //!   ride until one takes the player along
 //! - `fight role n seconds`, `fire seconds [left|right|ahead]`
-//! - `near model metres [parked]`: sets the player down with a look at the nearest of these vehicles (`army_heli`, `roadblock` and `soldier` too), `gaze model
+//! - `near model metres [parked]`: sets the player down with a look at the nearest of these vehicles (`army_heli`, `roadblock` and `soldier` too,
+//!   and `police:model` only if it is theirs), `gaze model
 //!   seconds`: keeps looking at it, `flee metres`: sets the player down that far off or further, under a roof
 //! - `boot`: sets the player down behind their nearest car
 //! - `animal kind [metres]`: looks at the nearest animal of a kind for a second; with metres it sets the player down so far from it
-//! - `zoo kind`: looks at the nearest animal of the zoo of that kind for a second; `zoo loose`: its gates were left open
-//! - `roam seconds [model]`: runs to and fro about the place, until the model is near, as somebody does who is hunted; with `guard` handcuffs are always shaken off
+//! - `bird kind [metres]`: the same with a bird; where none is near, with metres, it goes to a place where that kind lives at
+//!   this hour first
+//! - `wildlife kind [metres]`: the same with a wild animal; `wildlife put kind [metres]`: one or a group of them so far ahead;
+//!   `wildlife soon [s]`: the next errand with an animal, once there is a place for it; `wildlife mark [metres]`: to where it goes on
+//! - `zoo kind`: looks at the nearest animal of the zoo of that kind for a second; `zoo loose`: its gates were left open;
+//!   `zoo goal`: to the pen where the feeding round goes on
+//! - `roam seconds [model|says text]`: runs to and fro about the place, until the model is near or somebody says it, as somebody does who is hunted; with `guard` handcuffs are always shaken off
 //! - `frames seconds name`: lets the frames run free and measures them, and of slow ones tells where the time went
+//! - `costs seconds [crate]`: tells what this crate's systems, or those of the eight dearest, use of a frame, in ms
 //! - `choose text`: moves to that row of the open menu and takes it
 //! - `reads seconds text`: waits for these words in the open menu, the hint line, or a message or spoken line of the last eight seconds
 //! - `creep x z`: rolls straight to a place as into a garage, and stops there
@@ -38,16 +46,24 @@
 //! - `tail metres text`: that far behind the one of the present goal, until the goal says the text; in a car it is set down behind
 //!   theirs when it falls back
 //! - `behind x z [s]`: waits until no one of the mission looks that way, and runs there
+//! - `set person x z degrees`, `set car|driver x z degrees model`: somebody who stands there, a car, or a car with somebody at the
+//!   wheel, to be shot at; `sweep` takes them away again, `how` tells how they are; `lay thing x y z [fuse]`: a grenade, a smoke can
+//!   or another thrown thing lies there lit; `arm weapon`: through the weapons with the mouse until it is in the hand; `stun set|driver s`:
+//!   aims at the nearest of them, or of the drivers whose car stands, until one is down; `upto [metres]`, `regard s`: to them, looks at them
 //! - `bring x z [degrees]`: sets down what the player drives; `die`: the player dies
-//! - helps that a player does not have: `place x z [degrees]`, `hour h`, `weather w`, `give weapon n`, `cash n`, `heal`, `stars n`,
+//! - helps that a player does not have: `place x z [degrees]`, `hour h`, `weather w`, `give weapon n`, `cash n`, `heal`, `stars n`
+//!   (at least so many; 0 ends the hunt),
 //!   `air model x y z degrees speed` (flying one), `air off` (back on foot, then `place`), `boat model x z [degrees]` (with
 //!   somebody in every seat; the one before is gone), `side degrees [metres]` (looks at its people from so far round from the bow
 //!   to the left; `side off`), `blast [n]` (against what the player sits in), `guard [off]` (wounds close at once),
-//!   `strike role n [metres]` (the nearest die), `park x z [degrees]` (sets down the car he sits in),
-//!   `ending signed|burnt` (the story is over, as after loading such a save), `size 0|1|2` (the picture's, 0 the smallest)
+//!   `strike role n [metres]` (the nearest die), `tip [m/s] [model]` (hits the nearest car so hard in the side), `beside back|front|left|right`
+//!   (sets the player down at that side of the nearest car), `park x z [degrees]` (sets down the car he sits in),
+//!   `ending signed|burnt` (the story is over, as after loading such a save), `size 0|1|2` (the picture's, 0 the smallest),
+//!   `quality 0|1|2` (the light's and the weather's, 0 the cheapest), `lines on|off` (outlines)
 
 mod pilot;
 mod prowl;
+mod range;
 mod story;
 
 use crate::{
@@ -56,6 +72,7 @@ use crate::{
     game::{Game, Loader},
     smoke::{self, FRAME, Pace, PacePlugin},
     stage::Output,
+    timetable::Timetable,
     watch::{self, Meter, WatchPlugin},
 };
 use bevy::{
@@ -63,7 +80,8 @@ use bevy::{
     input::{
         ButtonState,
         keyboard::KeyboardInput,
-        mouse::{MouseButtonInput, MouseMotion},
+        mouse::{MouseButtonInput, MouseMotion, MouseScrollUnit, MouseWheel},
+        touch::TouchPhase,
     },
     prelude::*,
     render::{
@@ -115,6 +133,17 @@ struct Wagon {
     motion: Motion,
     /// Nobody minds when the player takes it.
     ours: bool,
+    /// On its side or roof.
+    lies: bool,
+}
+impl Wagon {
+    /// `police:linden_saloon` is one of the police, and not anybody's of that model.
+    fn is(&self, name: &str) -> bool {
+        match name.strip_prefix("police:") {
+            Some(model) => self.vehicle.keeper == Keeper::Police && self.vehicle.model == model,
+            None => self.vehicle.model == name,
+        }
+    }
 }
 
 /// What the player at the keys can see and know.
@@ -217,6 +246,7 @@ struct Play {
     /// Looks at them from this side, in radians, and from how far.
     side: Option<(f32, f32)>,
     prowl: prowl::Prowl,
+    range: range::Range,
     told: story::Told,
     since: f64,
 }
@@ -462,7 +492,9 @@ impl Play {
             }
         } else {
             let left = Vec2::new(c.yaw.cos(), -c.yaw.sin());
-            let door = flat(c.at) + left * (c.half.x + 0.75);
+            // To the nearer door at first, then to the driver's own: something may stand before the one towards the pavement.
+            let side = if self.t % 16.0 < 8.0 && left.dot(w.at() - flat(c.at)) < 0.0 { -1.0 } else { 1.0 };
+            let door = flat(c.at) + left * side * (c.half.x + 0.75);
             let to = if w.at().distance(door) < 1.0 { flat(c.at) } else { door };
             self.walk(w, hands, to, true, 0.3);
         }
@@ -528,10 +560,15 @@ impl Play {
     fn nearest(&self, w: &World, kind: &str) -> Option<Entity> {
         let good = |c: &&Wagon| {
             let free = c.vehicle.seats.iter().all(Option::is_none);
-            let normal = c.vehicle.shape > 0.3 && !self.shut_out.contains(&c.id) && c.half.x > 0.6;
+            let normal = c.vehicle.shape > 0.3 && !c.lies && !self.shut_out.contains(&c.id) && c.half.x > 0.6;
             normal
                 && match kind {
-                    "parked" => free && c.velocity.length() < 0.2 && c.motion != Motion::Guided && c.vehicle.keeper != Keeper::Police,
+                    "parked" => {
+                        free && !oc_air::spec::IDS.contains(&c.vehicle.model.as_str())
+                            && c.velocity.length() < 0.2
+                            && c.motion != Motion::Guided
+                            && c.vehicle.keeper != Keeper::Police
+                    }
                     "driven" => (!free || c.motion == Motion::Guided) && c.vehicle.keeper == Keeper::Civilian,
                     "police" => c.vehicle.keeper == Keeper::Police,
                     model => c.vehicle.model == model,
@@ -564,7 +601,7 @@ impl Play {
             return;
         }
         if let Some(foe) = enemy
-            && !says(&["distance", "on you"])
+            && !says(&["distance", "on you", "hake off"])
         {
             if says(&["Catch", "Stay on"]) {
                 if w.me.seated.is_some() || says(&["Stay on"]) {
@@ -598,6 +635,11 @@ impl Play {
                     self.jump = Some((to, lane.way.x.atan2(lane.way.y) + half));
                 }
                 hands.keys.push(KeyCode::Space);
+                return;
+            }
+            // Before somebody who talks one stands still, or pushes them down the street.
+            let talks = |p: &Man| p.role == Role::Story && !p.dead && flat(p.at).distance(to) < 0.5;
+            if w.me.seated.is_none() && !says(&["Follow"]) && w.at().distance(to) < 1.4 && w.people.iter().any(talks) {
                 return;
             }
             // Whom to follow walks slowly.
@@ -774,6 +816,7 @@ fn key(name: &str) -> Option<KeyCode> {
         (ShiftLeft, "shift"),
         (Backspace, "backspace"),
         (Tab, "tab"),
+        (Delete, "delete"),
         (ArrowUp, "up"),
         (ArrowDown, "down"),
         (ArrowLeft, "left"),
@@ -794,6 +837,8 @@ fn role(name: &str) -> Role {
 }
 
 /// The world the way the keys' owner sees it.
+type Machine = (Entity, &'static Body, &'static Vehicle, Option<&'static Motion>, &'static Owner, Has<oc_bodywork::wants::Lying>);
+
 #[derive(SystemParam)]
 struct Look<'w, 's> {
     game: Option<ResMut<'w, Game>>,
@@ -822,14 +867,17 @@ struct Look<'w, 's> {
             Has<Player>,
         ),
     >,
-    cars: Query<'w, 's, (Entity, &'static Body, &'static Vehicle, Option<&'static Motion>, &'static Owner), Without<Person>>,
+    cars: Query<'w, 's, Machine, Without<Person>>,
     ships: Query<'w, 's, &'static Body, (With<oc_army::wants::Gunship>, Without<Person>)>,
     soldiers: Query<'w, 's, &'static Body, (With<oc_army::wants::Soldier>, Without<Dead>, Without<Seated>)>,
     army: Res<'w, oc_army::wants::ArmyFront>,
     zoo: Res<'w, oc_animals::plugin::Zoo>,
+    birds: Res<'w, oc_birds::plugin::Birds>,
+    sealife: Res<'w, oc_sealife::plugin::Sealife>,
     grounds: Res<'w, oc_zoo::plugin::Grounds>,
     folk: prowl::Folk<'w, 's>,
     tale: story::Tale<'w, 's>,
+    feral: ResMut<'w, oc_wildlife::plugin::Wildlife>,
 }
 
 #[derive(SystemParam)]
@@ -837,13 +885,16 @@ struct Send<'w> {
     keys: MessageWriter<'w, KeyboardInput>,
     buttons: MessageWriter<'w, MouseButtonInput>,
     mouse: MessageWriter<'w, MouseMotion>,
+    wheel: MessageWriter<'w, MouseWheel>,
     exit: MessageWriter<'w, AppExit>,
     sky: MessageWriter<'w, SkyOrder>,
     give: MessageWriter<'w, GiveWeapon>,
     pay: MessageWriter<'w, Pay>,
     stars: MessageWriter<'w, oc_police::wants::SetStars>,
+    calm: MessageWriter<'w, oc_police::wants::ClearStars>,
     hurt: MessageWriter<'w, Hurt>,
     alarm: MessageWriter<'w, Alarm>,
+    shove: MessageWriter<'w, oc_vehicles::wants::Shove>,
     teleport: MessageWriter<'w, Teleport>,
     person: MessageWriter<'w, MakePerson>,
     car: MessageWriter<'w, MakeCar>,
@@ -854,12 +905,12 @@ struct Send<'w> {
 fn act(
     mut play: ResMut<Play>,
     mut look: Look,
-    mut send: Send,
+    (mut send, mut shelf): (Send, range::Shelf),
     mut commands: Commands,
     output: Option<Res<Output>>,
     mut title: ResMut<AtTitle>,
     (mut pace, mut time): (ResMut<Pace>, ResMut<TimeUpdateStrategy>),
-    laps: (Res<Laps>, Res<Drawing>),
+    mut laps: (Res<Laps>, Res<Drawing>, Option<ResMut<Timetable>>),
     mut meter: ResMut<Meter>,
 ) {
     let play = &mut *play;
@@ -906,7 +957,7 @@ fn act(
     let cars: Vec<Wagon> = look
         .cars
         .iter()
-        .map(|(id, b, v, m, o)| Wagon {
+        .map(|(id, b, v, m, o, lies)| Wagon {
             id,
             at: b.at,
             yaw: b.yaw,
@@ -916,6 +967,7 @@ fn act(
             // Aircraft have none.
             motion: m.copied().unwrap_or_default(),
             ours: o.0 == crate::core::CORE || v.keeper == Keeper::Player,
+            lies,
         })
         .collect();
     let me_id = me.id;
@@ -1031,14 +1083,22 @@ fn act(
         }
         "tap" => {
             let times = number(2, 1.0);
-            if t < 0.4 * times && t % 0.4 < 0.12 {
+            let held = match word(1) {
+                "fire" => play.buttons.contains(&MouseButton::Left),
+                "aim" => play.buttons.contains(&MouseButton::Right),
+                name => key(name).is_some_and(|k| play.keys.contains(&k)),
+            };
+            if first && held {
+                // Still down from the step before, as after `choose`: let go first, or the two are one press.
+                play.t = 0.0;
+            } else if t < 0.4 * times && t % 0.4 < 0.12 {
                 match word(1) {
                     "fire" => hands.buttons.push(MouseButton::Left),
                     "aim" => hands.buttons.push(MouseButton::Right),
                     name => hands.keys.extend(key(name)),
                 }
             }
-            done = (t >= 0.4 * times).then_some(true);
+            done = (play.t >= 0.4 * times).then_some(true);
         }
         "hold" => {
             hands.keys.extend(word(1).split('+').filter_map(key));
@@ -1047,6 +1107,15 @@ fn act(
         "grip" => {
             play.grip = word(1).split('+').filter(|k| *k != "off").map(String::from).collect();
             done = Some(true);
+        }
+        "wheel" => {
+            // So many notches of the mouse wheel, up or (less than nothing) down: with the phone's camera in hand it zooms.
+            let notches = number(1, 1.0);
+            if first || (t / 0.2).floor() > ((t - dt) / 0.2).floor() {
+                let (unit, phase) = (MouseScrollUnit::Line, TouchPhase::Moved);
+                send.wheel.write(MouseWheel { unit, x: 0.0, y: notches.signum(), window: Entity::PLACEHOLDER, phase });
+            }
+            done = (t + dt >= 0.2 * notches.abs()).then_some(true);
         }
         "swing" => {
             hands.turn = Vec2::new(-number(1, 0.0), -number(2, 0.0));
@@ -1110,9 +1179,12 @@ fn act(
             send.teleport.write(Teleport { who: me_id, at, yaw: number(4, 0.0).to_radians() });
             done = Some(true);
         }
-        "walk" | "run" => {
+        "walk" | "run" | "sneak" => {
+            if word(0) == "sneak" {
+                hands.keys.push(KeyCode::KeyC);
+            }
             let there = play.walk(&w, &mut hands, to, word(0) == "run", 0.6);
-            done = if there { Some(true) } else { (t > 240.0).then_some(false) };
+            done = if there { Some(true) } else { (t > number(3, 240.0)).then_some(false) };
         }
         "drive" => {
             if (t % 5.0) < dt && t > 1.0 {
@@ -1123,7 +1195,9 @@ fn act(
                 );
             }
             let there = play.drive(&w, &mut hands, to, number(3, 14.0), word(4) != "through");
-            done = if there { Some(true) } else { (t > 300.0 || w.me.seated.is_none()).then_some(false) };
+            // Somebody who is boxed in gets no further: with a time of its own the step is over then.
+            let over = there || t > number(5, f32::MAX);
+            done = if over { Some(true) } else { (t > 300.0 || w.me.seated.is_none()).then_some(false) };
         }
         "ram" => {
             // Straight at a place without looking.
@@ -1252,7 +1326,7 @@ fn act(
         "near" | "gaze" => {
             let far = |b: &Body| b.at.distance(w.me.at);
             let parked = word(3) == "parked";
-            let of = |c: &&Wagon| c.vehicle.model == word(1) && watch::in_depot(c.at) == parked;
+            let of = |c: &&Wagon| c.is(word(1)) && watch::in_depot(c.at) == parked;
             let body = |c: &Wagon| Body { at: c.at, yaw: c.yaw, velocity: c.velocity, half: c.half };
             let all = w.cars.iter().filter(of).map(body).chain(ships.iter().copied().filter(|_| word(1) == "army_heli"));
             let block = look.army.0.iter().find(|f| f.1 == oc_army::ROADBLOCK && word(1) == "roadblock");
@@ -1276,7 +1350,8 @@ fn act(
             let far = |c: &&oc_animals::creature::Creature| c.at.distance(w.me.at);
             let body =
                 all.min_by(|a, b| far(a).total_cmp(&far(b))).map(|c| Body { at: c.at, yaw: c.yaw, half: Vec3::splat(0.2), ..default() });
-            match body {
+            let fish = || look.sealife.nearest(word(1), w.me.at).map(|at| Body { at, half: Vec3::splat(0.2), ..default() });
+            match body.or_else(fish) {
                 None => done = (t > 4.0).then_some(false),
                 Some(b) if word(2).is_empty() => {
                     play.look(&w, &mut hands, b.at + Vec3::Y * 0.2);
@@ -1292,6 +1367,10 @@ fn act(
             send.gates.write(oc_zoo::wants::OpenGates);
             done = Some(true);
         }
+        "zoo" if word(1) == "goal" => {
+            place = look.grounds.zoo.as_ref().and_then(|z| z.tasks.stop()).map(|at| (at, 0.0));
+            done = if place.is_some() { Some(true) } else { (t > 4.0).then_some(false) };
+        }
         "zoo" => {
             let all = look.grounds.zoo.iter().flat_map(|z| &z.fauna.list).filter(|b| b.kind().name() == word(1));
             let high = |b: &oc_zoo::beasts::Beast| b.look.at + Vec3::Y * b.kind().build().back * 0.6 * b.look.size;
@@ -1300,6 +1379,70 @@ fn act(
                 Some(at) => {
                     play.look(&w, &mut hands, at);
                     done = (t > 1.0).then_some(true);
+                }
+            }
+        }
+        "bird" => {
+            let kind = oc_birds::kinds::Kind::named(word(1));
+            let all = look.birds.aviary.all().filter(|b| Some(b.kind) == kind && !b.hidden);
+            let far = |b: &&oc_birds::bird::Bird| b.at.distance(w.me.at);
+            let nearest = all.min_by(|a, b| far(a).total_cmp(&far(b))).map(|b| b.middle());
+            let home = || oc_birds::aviary::where_lives(look.birds.places.as_ref()?, kind?, w.clock.hour, w.me.at);
+            match nearest.filter(|at| word(2).is_empty() || at.distance(w.me.at) < 70.0) {
+                Some(at) if word(2).is_empty() => {
+                    play.look(&w, &mut hands, at);
+                    done = (t > 1.0).then_some(true);
+                }
+                Some(at) => {
+                    let body = Body { at: at.with_y(0.0), half: Vec3::splat(0.2), ..default() };
+                    place = watch::place_near(&w.game.solids, &body, number(2, 8.0));
+                    done = place.is_some().then_some(true).or((t > 4.0).then_some(false));
+                }
+                // Beside its home, and the birds come with the next look at who is near.
+                None if !word(2).is_empty() && first => {
+                    let body = home().map(|at| Body { at: at.with_y(0.0), half: Vec3::splat(0.2), ..default() });
+                    place = body.and_then(|b| watch::place_near(&w.game.solids, &b, number(2, 8.0).max(18.0)));
+                }
+                None => done = (t > 4.0).then_some(false),
+            }
+        }
+        // One of the wild animals: looks at the nearest of a kind, or goes near it; puts some there; and the errands with them.
+        "wildlife" => {
+            let kind = |i: usize| oc_wildlife::creature::Kind::of(word(i));
+            let near = |at: Vec3, yaw: f32, far: f32| {
+                watch::place_near(&w.game.solids, &Body { at, yaw, half: Vec3::splat(0.2), ..default() }, far)
+            };
+            match (look.feral.life.as_mut(), word(1)) {
+                (None, _) => done = (t > 4.0).then_some(false),
+                (Some(life), "put") => {
+                    let to = w.at() + Vec2::new(w.me.yaw.sin(), w.me.yaw.cos()) * number(3, 8.0);
+                    let at = Vec3::new(to.x, w.game.solids.ground(to, w.me.at.y + 0.6, 0.0), to.y);
+                    kind(2).into_iter().for_each(|k| life.place(k, at));
+                    done = Some(kind(2).is_some());
+                }
+                (Some(life), "soon") => {
+                    if first {
+                        life.soon();
+                    }
+                    done = if life.jobs.mark().is_some() { Some(true) } else { (t > number(2, 20.0)).then_some(false) };
+                }
+                (Some(life), "mark") => {
+                    place = life.jobs.mark().and_then(|at| near(at, 0.0, number(2, 3.0)));
+                    done = Some(place.is_some());
+                }
+                (Some(life), _) => {
+                    let all = life.all().filter(|c| Some(c.kind) == kind(1));
+                    match all.min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at))) {
+                        Some(c) if word(2).is_empty() => {
+                            play.look(&w, &mut hands, c.middle());
+                            done = (t > 1.0).then_some(true);
+                        }
+                        Some(c) => {
+                            place = near(c.at, c.yaw, number(2, 5.0));
+                            done = if place.is_some() { Some(true) } else { (t > 4.0).then_some(false) };
+                        }
+                        None => done = (t > 4.0).then_some(false),
+                    }
                 }
             }
         }
@@ -1333,9 +1476,13 @@ fn act(
             let there = match word(2) {
                 "" => false,
                 "soldier" => look.soldiers.iter().any(near),
+                "says" => {
+                    let text = line.splitn(4, ' ').nth(3).unwrap_or("").to_lowercase();
+                    play.heard.iter().rev().take_while(|h| h.0 > w.clock.seconds - 0.5).any(|h| h.1.contains(&text))
+                }
                 "roadblock" => look.army.0.iter().any(|f| f.1 == oc_army::ROADBLOCK),
                 "army_heli" => ships.iter().any(|b| b.at.distance(w.me.at) < 120.0),
-                model => w.cars.iter().any(|c| c.vehicle.model == model && c.at.distance(w.me.at) < 60.0),
+                model => w.cars.iter().any(|c| c.is(model) && c.at.distance(w.me.at) < 60.0),
             };
             if there || t > number(1, 10.0) {
                 done = Some(there || word(2).is_empty());
@@ -1354,6 +1501,23 @@ fn act(
                 done = Some(true);
             }
         }
+        "costs" => match &mut laps.2 {
+            Some(table) => {
+                table.close(w.clock.seconds, !first);
+                if first || t > number(1, 6.0) {
+                    // At first this only drops what an earlier step has left.
+                    let report = table.report();
+                    let rows = report["rows"].as_array().into_iter().flatten();
+                    let rows = rows.filter(|r| word(2).is_empty() || r["crate"] == word(2)).take(8);
+                    let told: Vec<String> = rows.map(|r| format!("{} {}", r["crate"], r["ms"])).collect();
+                    if !first {
+                        play.say(w.clock.seconds, format!("COSTS of a frame of {}: {}", report["frameMs"], told.join(", ")));
+                        done = Some(!told.is_empty());
+                    }
+                }
+            }
+            None => done = Some(false),
+        },
         "choose" => {
             let text = line.split_once(' ').map_or("", |x| x.1).to_lowercase();
             let row = w.menu.rows.iter().position(|r| r.text.to_lowercase().contains(&text));
@@ -1458,6 +1622,17 @@ fn act(
             commands.queue(move |world: &mut bevy::prelude::World| world.resource_mut::<oc_hud::wants::Settings>().picture = size);
             done = Some(true);
         }
+        // How fine the picture is made: 0, 1 or 2; and lines round things: `lines on`, `lines off`.
+        "quality" => {
+            let quality = number(1, 1.0).clamp(0.0, 2.0) as usize;
+            commands.queue(move |world: &mut bevy::prelude::World| world.resource_mut::<oc_hud::wants::Settings>().quality = quality);
+            done = Some(true);
+        }
+        "lines" => {
+            let on = word(1) != "off";
+            commands.queue(move |world: &mut bevy::prelude::World| world.resource_mut::<oc_hud::wants::Settings>().outline = on);
+            done = Some(true);
+        }
         "ending" => {
             // Every system writes down what it knows, and reads it again with the end of the story in it.
             if first {
@@ -1529,7 +1704,13 @@ fn act(
             done = Some(true);
         }
         "stars" => {
-            send.stars.write(oc_police::wants::SetStars { stars: number(1, 1.0) as u8 });
+            // `SetStars` only ever adds some.
+            let stars = number(1, 1.0) as u8;
+            if stars == 0 {
+                send.calm.write(oc_police::wants::ClearStars);
+            } else {
+                send.stars.write(oc_police::wants::SetStars { stars });
+            }
             done = Some(true);
         }
         "strike" => {
@@ -1548,6 +1729,34 @@ fn act(
                 send.alarm.write_batch(std::iter::repeat_n(blast, number(1, 1.0) as usize));
             }
             done = Some(true);
+        }
+        "tip" => {
+            // As a hard hit in the side of the nearest car would.
+            let near = w
+                .cars
+                .iter()
+                .filter(|c| word(2).is_empty() || c.vehicle.model == word(2))
+                .min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)));
+            if let Some(c) = near {
+                let change = Vec3::new(c.yaw.cos(), 0.0, -c.yaw.sin()) * number(1, 9.0);
+                send.shove.write(oc_vehicles::wants::Shove { who: c.id, change, spin: 0.0 });
+            }
+            done = Some(near.is_some());
+        }
+        "beside" => {
+            // On foot at one side of the nearest car, looking at it.
+            let near = w.cars.iter().min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)));
+            if let Some(c) = near {
+                let (ahead, left) = (Vec3::new(c.yaw.sin(), 0.0, c.yaw.cos()), Vec3::new(c.yaw.cos(), 0.0, -c.yaw.sin()));
+                let to = match word(1) {
+                    "left" => left * (c.half.x + 0.8),
+                    "right" => -left * (c.half.x + 0.8),
+                    "front" => ahead * (c.half.z + 0.7),
+                    _ => -ahead * (c.half.z + 0.7),
+                };
+                place = Some((flat(c.at + to), (-to.x).atan2(-to.z)));
+            }
+            done = Some(near.is_some());
         }
         "guard" => {
             play.guard = word(1) != "off";
@@ -1582,6 +1791,11 @@ fn act(
                     done = Some(true);
                 }
             }
+        }
+        "set" | "sweep" | "lay" | "arm" | "stun" | "upto" | "regard" | "how" => {
+            let mut range = std::mem::take(&mut play.range);
+            done = range.go(play, &w, (&mut send, &mut shelf, &mut commands, &mut hands), &words, first, &mut place);
+            play.range = range;
         }
         other => {
             let mut told = std::mem::take(&mut play.told);
@@ -1814,7 +2028,8 @@ impl Plugin for PlayPlugin {
                 made: Vec::new(),
                 side: None,
                 prowl: prowl::Prowl::default(),
-                told: story::Told::default(),
+                range: range::Range::default(),
+                told: story::Told::of(&self.script),
                 since: 0.0,
             })
             .insert_resource(laps)

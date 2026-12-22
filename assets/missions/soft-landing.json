@@ -36,7 +36,7 @@
       "says": ["Crane: And now down. Slowly. I'm looking through my fingers."] },
     { "goal": "choice", "ask": "The way home with the wages", "text": "Decide how to get away.",
       "picks": [
-        { "text": "By air", "tag": "air", "note": "Over everything, in two minutes. If you can put it down on a roof by the bay." },
+        { "text": "By air", "tag": "air", "note": "Over everything, in two minutes. If you can put it down on the pad by the bay." },
         { "text": "In the white van", "tag": "road", "note": "Slow, dull, and right across the city. Nobody can fall off it." }
       ] },
     { "goal": "talk", "with": ["crane"], "radius": 30.0, "text": "Talk to Crane.",

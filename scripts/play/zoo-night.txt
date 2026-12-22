@@ -1,0 +1,30 @@
+# The zoo: the lion at dusk, the zoo by night, and the watchman. Under 2 minutes.
+#   node scripts/smoke.mjs --play scripts/play/zoo-night.txt --limit 240 --out test-results/zoo-night
+wait 2
+tap backspace 3
+title off
+weather clear
+guard
+cash 200
+hour 18.95
+
+# ---- dusk: he says good night
+place -345 -835.5 180
+wait 22
+zoo lion
+shot 32-roars
+
+# ---- somebody climbed in
+hour 23
+wait 1
+place -300 -740 180
+wait 4
+shot 33-night
+# His round begins at the corner by the giraffes and goes north from there.
+place -371 -766 0
+reads 45 so are they
+shot 34-watchman
+reads 15 mind the step
+wait 3
+shot 35-shown-out
+state

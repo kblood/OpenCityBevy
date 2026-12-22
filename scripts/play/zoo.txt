@@ -1,12 +1,12 @@
-# The zoo north of the city: road, ticket, the animals, a feeding, the photo card, a feeding round, the intruder, the open gates, night.
-#   node scripts/smoke.mjs --play scripts/play/zoo.txt --out test-results/zoo
+# The zoo: the way there, a ticket, every animal, and the penguins being fed. Under 3 minutes.
+#   node scripts/smoke.mjs --play scripts/play/zoo.txt --limit 300 --out test-results/zoo
+wait 2
+tap backspace 3
 title off
-tap backspace
-guard
 weather clear
-hour 9.2
+guard
 cash 200
-
+hour 9.2
 # ---- from the street to the ticket office
 place -300.8 -600 180
 wait 3
@@ -102,75 +102,4 @@ place -236 -750.5 0
 wait 25
 zoo penguin
 shot 23-penguins-fed
-frames 6 zoo-feeding
-
-# ---- a picture for the card
-place -240 -753.5 180
-wait 2
-zoo elephant
-tap t
-until menu 3
-choose camera
-until nomenu 3
-wait 0.6
-tap fire
-reads 4 photo card
-shot 24-photo-card
-tap t
-until menu 3
-tap backspace
-until nomenu 3
-
-# ---- the feeding round
-place -392.6 -882 270
-wait 1
-reads 4 feeding round
-tap e
-wait 1
-shot 25-with-a-bucket
-
-# ---- somebody climbed in: a warning, then a push
-heal
-place -243 -855 180
-wait 1.5
-zoo rhino
-shot 26-warning
-wait 5
-shot 27-knocked-over
-place -291 -700 0
-heal
-
-# ---- the gates stood open
-hour 11
-zoo loose
-wait 1
-shot 28-gates-open
-place -300 -650 180
-wait 2
-zoo giraffe
-shot 29-giraffe-on-the-road
-place -284.5 -705.8 180
-wait 1
-reads 4 bucket of feed
-tap e
-place -284 -738 0
-wait 3
-shot 30-penguins-follow
-hold w 3
-shot 31-still-following
-frames 6 zoo-loose
-
-# ---- dusk and night
-hour 18.95
-place -345 -835.5 180
-wait 20
-zoo lion
-shot 32-roars
-hour 23
-place -300 -740 180
-wait 6
-shot 33-night
-place -340 -834 270
-wait 20
-shot 34-watchman
 state
