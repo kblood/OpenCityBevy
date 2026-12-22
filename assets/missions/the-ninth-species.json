@@ -32,7 +32,7 @@
         "Remy: ...",
         "Amadou: There. Oh, there. Did you hear? Left of the reeds."
       ] },
-    { "goal": "look", "at": [334.0, -724.0], "height": -0.4, "far": 26.0, "seconds": 5.0, "text": "Take its picture, over the rail.",
+    { "goal": "look", "at": [334.0, -724.0], "height": 0.2, "far": 26.0, "seconds": 5.0, "text": "Take its picture, over the rail.",
       "says": ["Remy: It's tiny. It's blue. It's looking at me as if I owed it rent."] },
     { "goal": "talk", "with": ["amadou_b"], "radius": 9.0, "text": "Amadou has come into the hide. Show him.",
       "lines": [
