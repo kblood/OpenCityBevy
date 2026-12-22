@@ -22,29 +22,29 @@ reads 6 metres
 shot 03-hint
 
 # ---- crickets on land
-place -561.5 44 180
-turn 180 0.2
+place -558.3 35 0
 wait 2
-shot 04-glint-in-a-yard
-walk -561.5 40.6
+shot 04-in-the-hall
+walk -558.2 40.2
+walk -560.9 40
 reads 5 take the tin cricket
 shot 05-cricket
 tap e
 reads 5 tin cricket 1 of 40
 shot 06-first
 put 88 9.1 111 0
-walk 88 112.4
+walk 88 112.9
 reads 5 take the tin cricket
 tap e
 reads 5 tin cricket 2 of 40
 put 53.5 13.4 361 0
-walk 53.5 363.4
+walk 53.5 363.9
 reads 5 take the tin cricket
 shot 07-on-the-deck
 tap e
 reads 5 tin cricket 3 of 40
 put 203.5 107.4 315.5 0
-walk 203.5 318.2
+walk 203.5 318.8
 reads 5 take the tin cricket
 shot 08-on-a-tower
 tap e
