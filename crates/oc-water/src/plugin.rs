@@ -35,12 +35,17 @@ pub enum Water {
     Drawn,
 }
 
-/// Empty boats at their lines farther away from the player than this lie still, in metres.
+/// How far from the player boats are worked out less exactly, in metres.
 #[derive(Resource, Clone, Copy, Debug)]
-pub struct Asleep(pub f32);
+pub struct Asleep {
+    /// Beyond this, empty boats at their lines lie still.
+    pub moored: f32,
+    /// Beyond this, all others move in steps twice as long.
+    pub coarse: f32,
+}
 impl Default for Asleep {
     fn default() -> Asleep {
-        Asleep(150.0)
+        Asleep { moored: 150.0, coarse: f32::INFINITY }
     }
 }
 
@@ -621,6 +626,7 @@ struct Run {
     helm: Helm,
     riders: [bool; 4],
     awake: bool,
+    coarse: bool,
     news: Vec<boat::News>,
 }
 
@@ -649,7 +655,8 @@ fn move_boats(
         // Somebody else may have mended or hurt it.
         boat.shape = vehicle.shape;
         let empty = vehicle.seats.iter().all(Option::is_none);
-        let awake = !(empty && boat.tied.is_some() && eye.is_none_or(|e| e.distance(boat.at) > asleep.0));
+        let awake = !(empty && boat.tied.is_some() && eye.is_none_or(|e| e.distance(boat.at) > asleep.moored));
+        let coarse = eye.is_none_or(|e| e.distance(boat.at) > asleep.coarse);
         let helm = if vehicle.seats[0].is_some() {
             Helm { drive: pedals.drive, steer: pedals.steer, brake: pedals.handbrake }
         } else {
@@ -662,7 +669,7 @@ fn move_boats(
             boat.tied = Some((flat(boat.at), boat.yaw));
         }
         let riders = vehicle.seats.map(|s| s.is_some());
-        runs.push(Run { entity, kind: craft.kind, boat, helm, riders, awake, news: Vec::new() });
+        runs.push(Run { entity, kind: craft.kind, boat, helm, riders, awake, coarse, news: Vec::new() });
     }
 
     while bay.owed > TICK - 1e-6 {
@@ -670,8 +677,9 @@ fn move_boats(
         let sea = Sea::new(clock.seconds - bay.owed as f64, weather.wind, weather.rain);
         for r in runs.iter_mut().filter(|r| r.awake) {
             let m = &yard.0[r.kind].model;
-            for _ in 0..2 {
-                r.boat.step(m, &r.helm, r.riders, &sea, &mut r.news);
+            let (steps, long) = if r.coarse { (1, TICK) } else { (2, boat::STEP) };
+            for _ in 0..steps {
+                r.boat.step_by(long, m, &r.helm, r.riders, &sea, &mut r.news);
             }
         }
         for i in 1..runs.len() {

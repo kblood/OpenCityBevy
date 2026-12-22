@@ -361,7 +361,11 @@ impl Boat {
 
     /// One step of [`STEP`]. `riders` says which seats are taken.
     pub fn step(&mut self, m: &Model, helm: &Helm, riders: [bool; 4], sea: &Sea, news: &mut Vec<News>) {
-        let dt = STEP;
+        self.step_by(STEP, m, helm, riders, sea, news);
+    }
+
+    /// The same with a longer step, up to twice as long: less exact, for boats far away.
+    pub fn step_by(&mut self, dt: f32, m: &Model, helm: &Helm, riders: [bool; 4], sea: &Sea, news: &mut Vec<News>) {
         self.controls(m, helm, dt);
         self.float(m, riders, sea, news, dt);
         self.drive(m, helm, sea, dt);
