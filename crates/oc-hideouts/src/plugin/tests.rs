@@ -341,15 +341,21 @@ fn goods_are_heavy_go_into_the_car_and_to_the_buyer() {
     assert!(!game.app.world().resource::<Blips>().0.contains_key("hideouts/buyer"));
 }
 
+/// Every parking place of the city, and which way a car stands there.
+fn parked() -> impl Iterator<Item = (Vec2, f32)> {
+    include_str!("../../../../assets/economy/parking.txt").lines().filter_map(|line| {
+        let n: Vec<f32> = line.split_whitespace().map_while(|n| n.parse().ok()).collect();
+        Some((Vec2::new(n.first()? / 100.0, n.get(1)? / 100.0), n.get(2)? / 1000.0))
+    })
+}
+
 #[test]
 fn the_car_with_help_gets_round_every_corner_of_its_way() {
     // With a car on every parking place: the economy fills some of them.
     let mut world = crate::tests::world();
-    world.add(include_str!("../../../../assets/economy/parking.txt").lines().filter_map(|line| {
-        let n: Vec<f32> = line.split_whitespace().map_while(|n| n.parse().ok()).collect();
-        let at = Vec3::new(n.first()? / 100.0, 0.75, n.get(1)? / 100.0);
-        Some(Obb::new(at, Vec3::new(1.9, 1.5, 4.7), n.get(2)? / 1000.0, 0.0, oc_city::collide::Kind::Solid))
-    }));
+    world.add(
+        parked().map(|(at, yaw)| Obb::new(Vec3::new(at.x, 0.75, at.y), Vec3::new(1.9, 1.5, 4.7), yaw, 0.0, oc_city::collide::Kind::Solid)),
+    );
     for l in LAYOUTS.iter().filter(|l| !l.drive.is_empty()) {
         for (start, yaw, leg) in street::starts(&l.drive) {
             // A car with a slow foot and a wide turn: 5.5 m.
@@ -387,6 +393,43 @@ fn help_sets_out_elsewhere_when_a_car_stands_where_it_begins() {
     game.send(SetAlarm { hideout: l.id.into(), on: true });
     game.run(27.0);
     assert_eq!((game.heard().cars.len(), game.heard().people), (1, 7));
+}
+
+#[test]
+fn cars_parked_at_the_kerb_do_not_keep_help_at_home() {
+    let parked: Vec<Vec2> = parked().map(|p| p.0).collect();
+    assert!(parked.len() > 100);
+    for l in LAYOUTS.iter().filter(|l| !l.drive.is_empty()) {
+        for (at, yaw, _) in street::starts(&l.drive) {
+            assert!(parked.iter().all(|p| street::leaves_room(at, yaw, *p)), "{}: no room at {at}", l.id);
+        }
+    }
+    // One in the lane does, whichever way the lane goes.
+    let (spot, east) = (Vec2::new(10.0, 20.0), std::f32::consts::FRAC_PI_2);
+    assert!(!street::leaves_room(spot, 0.0, spot + Vec2::new(0.0, 6.0)) && street::leaves_room(spot, 0.0, spot + Vec2::new(2.9, 0.0)));
+    assert!(!street::leaves_room(spot, east, spot + Vec2::new(-6.0, 0.0)) && street::leaves_room(spot, east, spot + Vec2::new(0.0, 2.9)));
+}
+
+#[test]
+fn a_queue_that_creeps_on_does_not_hold_help_for_long() {
+    // Three seconds still, one at walking pace, over and over, 80 m away.
+    let out = |speed: &dyn Fn(f32) -> f32, to_go: f32| {
+        let (mut long, mut t) = (0.0, 0.0);
+        while t < 40.0 {
+            let (so_far, enough) = street::waits(long, speed(t), to_go, DT);
+            if enough {
+                return Some(t);
+            }
+            (long, t) = (so_far, t + DT);
+        }
+        None
+    };
+    let queue = |t: f32| if t % 4.0 < 3.0 { 0.0 } else { 2.5 };
+    assert!(out(&queue, 80.0).is_some_and(|t| t < 20.0), "{:?}", out(&queue, 80.0));
+    assert!(out(&|_| 1.5, 80.0).is_some_and(|t| t < 10.0));
+    // A car that rolls is not held up, and near the place it may roll slowly.
+    assert_eq!((out(&|_| 6.0, 80.0), out(&|_| 1.5, 10.0)), (None, None));
+    assert!(out(&|_| 0.0, 10.0).is_some_and(|t| t < 3.0));
 }
 
 #[test]
