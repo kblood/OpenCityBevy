@@ -3,7 +3,7 @@
 use crate::{
     crimes::Offence,
     deals, flat,
-    plugin::{Cop, Out, Police, boats::Aboard},
+    plugin::{Cop, Out, Police, boats::Aboard, officers::ALONE},
     wanted::OFFICER_CALL,
     wants::{Lenient, PlayerHeld},
 };
@@ -21,10 +21,20 @@ const AWAY: f64 = 6.0;
 pub struct Deal {
     /// One offer in a hunt.
     refused: bool,
-    booked: bool,
-    lenient: bool,
+    /// Since when they are in handcuffs, and whether giving up counts. It holds until they are at the station, also when the stars go
+    /// out before that.
+    cuffed: Option<(f64, bool)>,
     /// The player gets out of the car to give up, at the latest then.
     leaves: Option<f64>,
+}
+impl Deal {
+    pub fn stand_down(&mut self) {
+        *self = Deal { cuffed: self.cuffed, ..Deal::default() };
+    }
+    /// They are at the station, or in another game.
+    pub fn over(&mut self) {
+        self.cuffed = None;
+    }
 }
 
 pub fn deals(
@@ -42,16 +52,19 @@ pub fn deals(
 ) {
     let p = &mut *police;
     let now = clock.seconds;
+    let mild = deals::lenient(p.surrender, p.hostile);
+    let deal = &mut p.tactics.deal;
+    if let Some(since) = p.busted
+        && deal.cuffed.is_none_or(|c| c.0 != since)
+    {
+        deal.cuffed = Some((since, mild));
+    }
+    // Nobody took them to the station: another time counts for itself.
+    deal.cuffed = deal.cuffed.filter(|c| p.busted.is_some() || (0.0..ALONE).contains(&(now - c.0)));
+    lenient.set_if_neq(Lenient(deal.cuffed.is_some_and(|c| c.1)));
     if p.busted.is_some() {
-        if !p.tactics.deal.booked {
-            let mild = deals::lenient(p.surrender, p.hostile);
-            (p.tactics.deal.booked, p.tactics.deal.lenient) = (true, mild);
-        }
-        lenient.set_if_neq(Lenient(p.tactics.deal.lenient));
         return;
     }
-    p.tactics.deal.booked = false;
-    lenient.set_if_neq(Lenient(false));
     let Some(mark) = p.mark.as_ref().filter(|m| !m.dead) else { return };
     if p.level.stars() == 0 || now < p.quiet_until {
         return;

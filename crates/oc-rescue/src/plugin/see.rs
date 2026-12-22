@@ -6,7 +6,7 @@ use crate::{
     calls::{Need, Passer},
     care::Cause,
     flat, over_water, roads,
-    wants::{Fronts, Lies, PhoneStopped, Phoned},
+    wants::{Fronts, Lies, Overturned, PhoneStopped, Phoned},
     water::Blaze,
 };
 use bevy::prelude::*;
@@ -38,7 +38,7 @@ pub fn observe(
     fronts: Res<Fronts>,
     mut rescue: ResMut<Rescue>,
     people: Query<(Entity, &Body, &Person, Option<&Owner>, Has<Dead>, Option<&Seated>, Option<&Act>, Option<&Lies>, Has<Player>)>,
-    cars: Query<(Entity, &Body, &Vehicle, &Owner, Has<OffRoad>)>,
+    cars: Query<(Entity, &Body, &Vehicle, &Owner, Has<OffRoad>, Has<Overturned>)>,
 ) {
     let r = &mut *rescue;
     if !r.loaded {
@@ -58,7 +58,7 @@ pub fn observe(
     }
     r.look_at = clock.seconds + LOOK;
     r.cars.clear();
-    r.cars.extend(cars.iter().map(|(who, body, car, owner, off_road)| CarSeen {
+    r.cars.extend(cars.iter().map(|(who, body, car, owner, off_road, lies)| CarSeen {
         who,
         plan: Plan { at: flat(body.at), yaw: body.yaw, half: Vec2::new(body.half.x, body.half.z) },
         y: body.at.y,
@@ -69,6 +69,7 @@ pub fn observe(
         wreck: car.shape <= 0.0,
         on_fire: car.on_fire,
         off_road,
+        lies,
     }));
     r.folk.clear();
     r.folk.extend(people.iter().map(|(who, body, person, owner, dead, seated, act, lies, player)| {
@@ -127,7 +128,7 @@ pub fn notice(
             blaze.step(now, calls.find(c.who.to_bits(), Need::Fire).is_some_and(|i| i.taken));
             if !blaze.out {
                 calls.there(c.who.to_bits(), Need::Fire, at, now);
-            } else if c.velocity.length() < 0.3 && c.owner == VEHICLES {
+            } else if !c.lies && c.velocity.length() < 0.3 && c.owner == VEHICLES {
                 calls.there(c.who.to_bits(), Need::Tow, at, now);
             }
             continue;
@@ -137,7 +138,8 @@ pub fn notice(
             continue;
         }
         let ownerless = c.keeper != Keeper::Player && matches!(c.owner, "core" | "traffic" | VEHICLES | RESCUE);
-        if !c.empty || !ownerless || c.velocity.length() > 0.2 {
+        // One on its side has to be set up first: no truck could pull it away like that.
+        if !c.empty || !ownerless || c.lies || c.velocity.length() > 0.2 {
             continue;
         }
         let s = standing.entry(c.who).or_insert(Standing { at: c.plan.at, since: now, in_lane: None, seen: now });

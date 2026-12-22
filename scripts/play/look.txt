@@ -1,0 +1,506 @@
+# The look: every weather by day, at dusk and at night in the same three places; the three quality steps and the outlines there, with
+# what each costs a frame; telling places, each at its hour; the ten colours of photo mode; and what could be in somebody's way.
+#   node scripts/smoke.mjs --play scripts/play/look.txt --out test-results/look
+wait 2
+tap backspace 3
+guard
+quality 1
+lines off
+
+# ---- A: weathers (six), hours (three), places (three)
+weather clear
+hour 12
+place -252 -265 -20
+wait 1.2
+shot a-clear-day-shops
+place 250 256 270
+wait 1.2
+shot a-clear-day-street
+place 606 90 75
+wait 1.2
+shot a-clear-day-bay
+hour 18.2
+place -252 -265 -20
+wait 1.2
+shot a-clear-dusk-shops
+place 250 256 270
+wait 1.2
+shot a-clear-dusk-street
+place 606 90 75
+wait 1.2
+shot a-clear-dusk-bay
+hour 22.5
+place -252 -265 -20
+wait 1.2
+shot a-clear-night-shops
+place 250 256 270
+wait 1.2
+shot a-clear-night-street
+place 606 90 75
+wait 1.2
+shot a-clear-night-bay
+weather cloudy
+hour 12
+place -252 -265 -20
+wait 1.2
+shot a-cloudy-day-shops
+place 250 256 270
+wait 1.2
+shot a-cloudy-day-street
+place 606 90 75
+wait 1.2
+shot a-cloudy-day-bay
+hour 18.2
+place -252 -265 -20
+wait 1.2
+shot a-cloudy-dusk-shops
+place 250 256 270
+wait 1.2
+shot a-cloudy-dusk-street
+place 606 90 75
+wait 1.2
+shot a-cloudy-dusk-bay
+hour 22.5
+place -252 -265 -20
+wait 1.2
+shot a-cloudy-night-shops
+place 250 256 270
+wait 1.2
+shot a-cloudy-night-street
+place 606 90 75
+wait 1.2
+shot a-cloudy-night-bay
+weather overcast
+hour 12
+place -252 -265 -20
+wait 1.2
+shot a-overcast-day-shops
+place 250 256 270
+wait 1.2
+shot a-overcast-day-street
+place 606 90 75
+wait 1.2
+shot a-overcast-day-bay
+hour 18.2
+place -252 -265 -20
+wait 1.2
+shot a-overcast-dusk-shops
+place 250 256 270
+wait 1.2
+shot a-overcast-dusk-street
+place 606 90 75
+wait 1.2
+shot a-overcast-dusk-bay
+hour 22.5
+place -252 -265 -20
+wait 1.2
+shot a-overcast-night-shops
+place 250 256 270
+wait 1.2
+shot a-overcast-night-street
+place 606 90 75
+wait 1.2
+shot a-overcast-night-bay
+weather fog
+wait 4
+hour 12
+place -252 -265 -20
+wait 1.2
+shot a-fog-day-shops
+place 250 256 270
+wait 1.2
+shot a-fog-day-street
+place 606 90 75
+wait 1.2
+shot a-fog-day-bay
+hour 18.2
+place -252 -265 -20
+wait 1.2
+shot a-fog-dusk-shops
+place 250 256 270
+wait 1.2
+shot a-fog-dusk-street
+place 606 90 75
+wait 1.2
+shot a-fog-dusk-bay
+hour 22.5
+place -252 -265 -20
+wait 1.2
+shot a-fog-night-shops
+place 250 256 270
+wait 1.2
+shot a-fog-night-street
+place 606 90 75
+wait 1.2
+shot a-fog-night-bay
+weather rain
+wait 15
+hour 12
+place -252 -265 -20
+wait 1.2
+shot a-rain-day-shops
+place 250 256 270
+wait 1.2
+shot a-rain-day-street
+place 606 90 75
+wait 1.2
+shot a-rain-day-bay
+hour 18.2
+place -252 -265 -20
+wait 1.2
+shot a-rain-dusk-shops
+place 250 256 270
+wait 1.2
+shot a-rain-dusk-street
+place 606 90 75
+wait 1.2
+shot a-rain-dusk-bay
+hour 22.5
+place -252 -265 -20
+wait 1.2
+shot a-rain-night-shops
+place 250 256 270
+wait 1.2
+shot a-rain-night-street
+place 606 90 75
+wait 1.2
+shot a-rain-night-bay
+weather storm
+wait 8
+hour 12
+place -252 -265 -20
+wait 1.2
+shot a-storm-day-shops
+place 250 256 270
+wait 1.2
+shot a-storm-day-street
+place 606 90 75
+wait 1.2
+shot a-storm-day-bay
+hour 18.2
+place -252 -265 -20
+wait 1.2
+shot a-storm-dusk-shops
+place 250 256 270
+wait 1.2
+shot a-storm-dusk-street
+place 606 90 75
+wait 1.2
+shot a-storm-dusk-bay
+hour 22.5
+place -252 -265 -20
+wait 1.2
+shot a-storm-night-shops
+place 250 256 270
+wait 1.2
+shot a-storm-night-street
+place 606 90 75
+wait 1.2
+shot a-storm-night-bay
+
+# ---- B: low, middle, high and outlines, by day, at night and in rain; and what they cost
+weather rain
+wait 12
+hour 22.5
+place -252 -265 -20
+wait 2
+quality 0
+turn -20 0.05
+wait 0.4
+shot b-rain-shops-low
+frames 4 rain-shops-low
+quality 1
+turn -20 0.05
+wait 0.4
+shot b-rain-shops-middle
+frames 4 rain-shops-middle
+quality 2
+turn -20 0.05
+wait 0.4
+shot b-rain-shops-high
+frames 4 rain-shops-high
+lines on
+quality 1
+turn -20 0.05
+wait 0.4
+shot b-rain-shops-lines
+frames 4 rain-shops-lines
+lines off
+place 250 256 270
+wait 2
+quality 0
+turn 270 0.05
+wait 0.4
+shot b-rain-street-low
+frames 4 rain-street-low
+quality 1
+turn 270 0.05
+wait 0.4
+shot b-rain-street-middle
+frames 4 rain-street-middle
+quality 2
+turn 270 0.05
+wait 0.4
+shot b-rain-street-high
+frames 4 rain-street-high
+lines on
+quality 1
+turn 270 0.05
+wait 0.4
+shot b-rain-street-lines
+frames 4 rain-street-lines
+lines off
+
+# The rain is over and the road still wet: three pictures close together, standing and walking, must show the same streaks.
+weather clear
+wait 1
+place 250 256 270
+wait 1.5
+shot b-wet-1
+wait 0.1
+shot b-wet-2
+hold w 0.1
+shot b-wet-3 w
+hold w 0.1
+shot b-wet-4 w
+wait 30
+place -252 -265 -20
+wait 2
+quality 0
+turn -20 0.05
+wait 0.4
+shot b-night-shops-low
+frames 4 night-shops-low
+quality 1
+turn -20 0.05
+wait 0.4
+shot b-night-shops-middle
+frames 4 night-shops-middle
+quality 2
+turn -20 0.05
+wait 0.4
+shot b-night-shops-high
+frames 4 night-shops-high
+lines on
+quality 1
+turn -20 0.05
+wait 0.4
+shot b-night-shops-lines
+frames 4 night-shops-lines
+lines off
+hour 12
+place -252 -265 -20
+wait 2
+quality 0
+turn -20 0.05
+wait 0.4
+shot b-day-shops-low
+frames 4 day-shops-low
+quality 1
+turn -20 0.05
+wait 0.4
+shot b-day-shops-middle
+frames 4 day-shops-middle
+quality 2
+turn -20 0.05
+wait 0.4
+shot b-day-shops-high
+frames 4 day-shops-high
+lines on
+quality 1
+turn -20 0.05
+wait 0.4
+shot b-day-shops-lines
+frames 4 day-shops-lines
+lines off
+place 606 90 75
+wait 2
+quality 0
+turn 75 0.08
+wait 0.4
+shot b-day-bay-low
+frames 4 day-bay-low
+quality 1
+turn 75 0.08
+wait 0.4
+shot b-day-bay-middle
+frames 4 day-bay-middle
+quality 2
+turn 75 0.08
+wait 0.4
+shot b-day-bay-high
+frames 4 day-bay-high
+lines on
+quality 1
+turn 75 0.08
+wait 0.4
+shot b-day-bay-lines
+frames 4 day-bay-lines
+lines off
+
+# ---- C: telling places
+hour 3.6
+place -252 -265 0
+wait 2
+shot c-shops-late
+hour 22
+place -88 -440 180
+wait 2
+shot c-station-night
+hour 17.6
+place 120 256 270
+wait 2
+shot c-street-sunset
+hour 6.4
+place 606 90 75
+wait 1.5
+shot c-bay-sunrise
+hour 12
+place 606 -230 125
+wait 2
+shot c-beach-noon
+hour 22.5
+place 640 -260 290
+wait 2
+shot c-town-from-the-beach
+hour 10
+place -285 -90 90
+wait 2
+shot c-painted-wall
+turn 60 0.45
+wait 0.5
+shot c-ground
+hour 12
+place 250 256 0
+wait 2
+give weapon rifle 120
+fire 2
+wait 0.5
+shot c-bullet-marks
+stars 0
+
+# ---- D: nothing in the way. Under the awnings along the shops, then with the gun up; the roofs and the pads from the air.
+hour 13
+place -255 -252.5 60
+wait 1.5
+turn 60 0.05
+shot d-awnings-ahead
+place -249.5 -250.9 90
+wait 0.5
+turn 90 0.05
+hold w 0.8
+shot d-under-awning-1 w
+hold w 0.8
+shot d-under-awning-2 w
+walk -238.6 -250.9
+turn 90 0.05
+shot d-under-awning-3
+grip aim
+wait 0.8
+shot d-under-awning-aiming
+grip off
+turn 0 0.05
+shot d-under-awning-to-the-window
+state
+run -212 -250.9
+state
+air kestrel_heli -330 62 -300 60 0
+wait 2
+turn 60 0.4
+wait 0.5
+shot d-roofs
+air off
+air kestrel_heli 205 45 125 40 0
+wait 1.5
+turn 50 0.6
+wait 0.5
+shot d-police-pad
+air off
+air kestrel_heli 385 45 185 45 0
+wait 1.5
+turn 45 0.6
+wait 0.5
+shot d-rooftop-pad
+hour 22.5
+wait 1
+shot d-rooftop-pad-night
+air off
+hour 13
+
+# ---- E: under water, at night with the diver's lamp and the dearest picture; and at dusk, when the haze above is warm
+quality 2
+hour 23
+place 640 180 20
+hold c 2
+shot e-harbour-night-high
+hour 18
+wait 0.5
+shot e-harbour-dusk-high
+quality 1
+
+# ---- F: photo mode, one colour after the other on the wet street at night, and one with outlines; then a photo with outlines
+weather rain
+wait 12
+hour 22
+place 250 256 270
+wait 1.5
+tap escape
+wait 0.4
+tap down 2
+tap enter
+wait 0.5
+tap up
+tap h
+wait 0.3
+shot f-0-as-it-is
+tap right
+shot f-1-postcard
+tap right
+shot f-2-black-and-white
+tap right
+shot f-3-evening-gold
+tap right
+shot f-4-cold-morning
+tap right
+shot f-5-neon
+tap right
+shot f-6-four-greens
+tap right
+shot f-7-newsprint
+tap right
+shot f-8-faded
+tap right
+shot f-9-blueprint
+tap h
+wait 0.3
+tap r
+wait 0.3
+tap escape
+wait 0.4
+tap escape
+wait 1
+shot f-as-before
+weather clear
+hour 13
+lines on
+place 250 256 0
+wait 2
+shot f-lines-window
+tap t
+until menu 3
+choose camera
+until nomenu 3
+wait 0.6
+tap fire
+wait 1
+tap t
+until menu 3
+choose pictures
+wait 0.5
+tap enter
+wait 0.4
+choose look at it
+wait 0.4
+shot f-lines-photo
+lines off
+state

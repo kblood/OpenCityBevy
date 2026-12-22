@@ -112,9 +112,15 @@ fn the_road_and_everybody_have_a_lamp() {
 
 #[test]
 fn the_light_goes_round() {
-    let states: Vec<bool> = (0..400).map(|i| lamps::flashes(f64::from(i) * 0.1 + 0.05)).collect();
+    let beams = |i: i32| lamps::beams(f64::from(i) * 0.1 + 0.05);
+    for [a, b] in (0..400).map(beams) {
+        assert!((a.length() - 1.0).abs() < 1e-4 && a.y == 0.0 && a == -b);
+    }
+    // Whoever stands somewhere sees it flash every four seconds.
+    let to = (Vec3::new(1030.0, LIGHT.y, -640.0) - LIGHT).normalize();
+    let states: Vec<bool> = (0..400).map(|i| beams(i).iter().any(|w| w.dot(to) > 0.95)).collect();
     let (lit, turns) = (states.iter().filter(|s| **s).count(), states.windows(2).filter(|w| !w[0] && w[1]).count());
-    assert!((60..140).contains(&lit) && turns == 9, "{lit} of 400, {turns} turns");
+    assert!((60..100).contains(&lit) && (9..=10).contains(&turns), "{lit} of 400, {turns} turns");
 }
 
 #[test]
