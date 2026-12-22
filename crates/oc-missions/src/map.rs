@@ -3,7 +3,7 @@
 //! A point is `Vec2(x, z)`, a heading `atan2(x, z)`.
 
 use crate::drive::near;
-use glam::{Vec2, Vec3};
+use glam::Vec2;
 use oc_city::collide::World;
 use serde::Deserialize;
 use std::{
