@@ -745,7 +745,8 @@ fn only_what_the_player_and_friends_do_alarms_the_watch() {
 }
 
 fn watch_hears(whose: &str, how: &str) {
-    let mut game = Game::with(QUIET);
+    // Ada stays to the end: whose part is over goes home, and is no accomplice.
+    let mut game = Game::with(&QUIET.replace(r#""text": "After them.""#, r#""needs": ["ada"], "text": "After them.""#));
     let hero = game.hero;
     game.put(hero, -60.0, 7.0);
     game.wait(0.1);
