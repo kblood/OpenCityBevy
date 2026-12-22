@@ -11,6 +11,10 @@ use crate::{
 use glam::{Vec2, Vec3};
 use std::f32::consts::{PI, TAU};
 
+/// Schools farther from the camera than this take longer steps, of so many seconds.
+const OVER_THERE: f32 = 22.0;
+const SELDOM: f32 = 0.099;
+
 #[derive(Clone, Copy, Debug)]
 pub struct Fish {
     pub at: Vec3,
@@ -22,6 +26,8 @@ pub struct Fish {
     /// Its place round the middle, and how long after the others it turns.
     slot: Vec3,
     late: f32,
+    /// How low and how high it may swim here. Looked up now and then only.
+    span: (f32, f32),
 }
 
 #[derive(Clone, Debug)]
@@ -41,6 +47,9 @@ pub struct School {
     pub height: f32,
     /// 0 to 1.
     pub fear: f32,
+    /// Counts the steps, and the time that a school far away still has to catch up with.
+    steps: usize,
+    owed: f32,
     luck: Luck,
 }
 
@@ -62,6 +71,7 @@ impl School {
                 size: luck.between(low, high),
                 slot,
                 late: luck.between(0.0, 0.32),
+                span: (f32::MAX, f32::MIN),
             }
         });
         let fish = fish.collect();
@@ -77,6 +87,8 @@ impl School {
             round,
             height: 0.5,
             fear: 0.0,
+            steps: 0,
+            owed: 0.0,
             luck,
         }
     }
@@ -87,6 +99,13 @@ impl School {
     }
 
     pub fn step(&mut self, s: &Senses, threats: &[Threat], dt: f32) {
+        // Over there a fish is two pixels long, and ten steps a second are enough for it.
+        self.owed += dt;
+        if self.owed < SELDOM && self.steps > 0 && self.middle.distance_squared(s.eye.at) > OVER_THERE * OVER_THERE {
+            return;
+        }
+        let dt = std::mem::take(&mut self.owed);
+        self.steps += 1;
         let pace = self.kind.facts().pace;
         // The reef's own sleep at night, close to the rock; the others go on more slowly.
         let sleeps = s.night() && self.kind.facts().reef;
@@ -121,7 +140,8 @@ impl School {
         self.middle = lift(there, ease(self.middle.y, y, 0.5, dt));
 
         let closer = if sleeps { 0.55 } else { 1.0 - 0.25 * self.fear };
-        for f in &mut self.fish {
+        let (follows, leans) = (1.0 - (-6.0 * dt).exp(), 1.0 - (-5.0 * dt).exp());
+        for (i, f) in self.fish.iter_mut().enumerate() {
             let want = if self.since > f.late { self.yaw } else { self.was };
             let mut aim = want + 0.22 * (f.phase * 0.13 + f.late * 20.0).sin();
             let pull = (self.middle + f.slot * closer - f.at) * 0.9;
@@ -129,8 +149,8 @@ impl School {
             let mut push = Vec3::ZERO;
             for t in threats {
                 let d = f.at - t.at;
-                let far = d.length();
-                if far < t.reach {
+                if d.length_squared() < t.reach * t.reach {
+                    let far = d.length();
                     push += d.normalize_or(Vec3::X) * (1.0 - far / t.reach) * 12.0;
                 }
             }
@@ -139,10 +159,14 @@ impl School {
             }
             f.yaw = turn(f.yaw, aim, 8.0 * dt);
             go += lift(ahead(f.yaw) * speed, 0.0) + push;
-            f.velocity += (go - f.velocity) * (1.0 - (-6.0 * dt).exp());
+            f.velocity += (go - f.velocity) * follows;
             let mut at = f.at + f.velocity * dt;
             let p = flat(at);
-            let (low, high) = (s.floor(p) + f.size * 0.4, level(p) - 0.2 - f.size * 0.2);
+            // Each looks at the ground at every fourth step, not all at the same one.
+            if dt > 0.05 || self.steps == 1 || (self.steps + i).is_multiple_of(4) {
+                f.span = (s.floor(p) + f.size * 0.4, level(p) - 0.2 - f.size * 0.2);
+            }
+            let (low, high) = f.span;
             if low < high {
                 at.y = at.y.clamp(low, high);
             } else {
@@ -151,7 +175,7 @@ impl School {
             }
             f.at = at;
             let fast = flat(f.velocity).length();
-            f.pitch = ease(f.pitch, (f.velocity.y / fast.max(0.6)).clamp(-0.7, 0.7) * smooth(0.1, 0.8, fast), 5.0, dt);
+            f.pitch += ((f.velocity.y / fast.max(0.6)).clamp(-0.7, 0.7) * smooth(0.1, 0.8, fast) - f.pitch) * leans;
             f.phase = (f.phase + beat(f.size, fast) * dt) % (TAU * 100.0);
         }
     }

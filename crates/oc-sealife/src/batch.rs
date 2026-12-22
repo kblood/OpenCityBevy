@@ -1,20 +1,20 @@
 //! All that swims in one frame, in one mesh with the vertex format of the game's material.
 
 use crate::{
-    body::{Face, Pose, bend},
+    body::{Face, Pose, Shape, bend},
     geo::lift,
     kinds::Kind,
 };
-use glam::{Vec2, Vec3};
+use glam::{Mat3, Vec2, Vec3};
 
 /// The material's code for a soft round shadow, and for what shines by itself.
 pub const BLOB: u8 = 7;
 pub const GLOW: u8 = 13;
 /// No picture has more points than this; whatever comes later is left out.
 pub const MOST: usize = 26_000;
-/// The picture is about 90 degrees wide; what is nearer than this is always drawn.
-const SIGHT: f32 = 0.5;
-const BESIDE: f32 = 5.0;
+/// The picture is about 90 degrees wide, and its corners are 49 degrees off the middle; this is 56, so that nobody is missed who
+/// comes in while the camera turns.
+const SIGHT: f32 = 0.56;
 
 #[derive(Clone, Debug, Default)]
 pub struct Batch {
@@ -23,6 +23,8 @@ pub struct Batch {
     pub uvs: Vec<[f32; 2]>,
     pub colours: Vec<[u8; 4]>,
     pub indices: Vec<u32>,
+    /// The points of one body, bent.
+    bent: Vec<[f32; 3]>,
 }
 
 fn packed(n: Vec3) -> [i8; 4] {
@@ -45,6 +47,7 @@ impl Batch {
             uvs: Vec::with_capacity(verts),
             colours: Vec::with_capacity(verts),
             indices: Vec::with_capacity(verts * 3 / 2),
+            bent: Vec::with_capacity(400),
         }
     }
 
@@ -65,15 +68,25 @@ impl Batch {
     }
 
     /// An animal. Nothing when the picture is full.
-    pub fn body(&mut self, kind: Kind, faces: &[Face], pose: &Pose) {
-        if self.positions.len() + faces.len() * 4 > MOST {
+    pub fn body(&mut self, kind: Kind, shape: &Shape, pose: &Pose) {
+        let (first, sides) = (self.positions.len(), &shape.sides);
+        if first + sides.len() * 4 > MOST {
             return;
         }
-        for f in faces {
-            let at = f.at.map(|p| pose.at + pose.turn * (bend(kind, p, f.limb, pose) * pose.size));
-            let colour = pose.dye.map_or(f.colour, |(to, share)| blend(f.colour, to, share));
-            self.quad(at, pose.turn * f.normal, [[0.0; 2]; 4], colour);
+        let turn = Mat3::from_quat(pose.turn);
+        let sized = turn * pose.size;
+        self.bent.clear();
+        self.bent.extend(shape.points.iter().map(|(p, limb)| (pose.at + sized * bend(kind, *p, *limb, pose)).to_array()));
+        let bent = &self.bent;
+        self.positions.extend(sides.iter().flat_map(|f| f.at.map(|i| bent[usize::from(i)])));
+        self.normals.extend(sides.iter().flat_map(|f| [packed(turn * f.normal); 4]));
+        self.uvs.resize(self.positions.len(), [0.0; 2]);
+        match pose.dye {
+            Some((to, share)) => self.colours.extend(sides.iter().flat_map(|f| [blend(f.colour, to, share); 4])),
+            None => self.colours.extend(sides.iter().flat_map(|f| [f.colour; 4])),
         }
+        let corners = |n: usize| [0, 1, 2, 0, 2, 3].map(|i| (first + n * 4 + i) as u32);
+        self.indices.extend((0..sides.len()).flat_map(corners));
     }
 
     /// A shadow: half sizes across `way` and along it.
@@ -105,10 +118,10 @@ pub struct Eye {
     pub forward: Vec3,
 }
 impl Eye {
-    /// How far away a thing is that is in sight, up to a distance.
-    pub fn sees(&self, at: Vec3, most: f32) -> Option<f32> {
+    /// How far away a thing is that reaches so far round its middle, if it is in sight and not farther than `most`.
+    pub fn sees(&self, at: Vec3, round: f32, most: f32) -> Option<f32> {
         let to = at - self.at;
         let far = to.length();
-        (far < BESIDE || far < most && to.dot(self.forward) > SIGHT * far).then_some(far)
+        (far < most + round && to.dot(self.forward) + round > SIGHT * far).then_some(far)
     }
 }
