@@ -419,6 +419,11 @@ fn the_tower_has_a_public_front_three_floors_and_room_for_a_helicopter() {
     for p in grid.map(|d| flat(pad) + d) {
         assert!((world.ground(p, pad.y + 60.0, 0.0) - pad.y).abs() < 0.05, "something stands at {}", p - flat(pad));
     }
+    // The largest rotor reaches 5.4 m; seven metres around the middle nothing is higher than one's hip.
+    let round = (-14..=14).flat_map(|x| (-14..=14).map(move |z| Vec2::new(x as f32, z as f32) * 0.5)).filter(|d| d.length() <= 7.0);
+    for d in round {
+        assert!(world.ground(flat(pad) + d, pad.y + 60.0, 0.0) < pad.y + 1.0, "a rotor hits something at {d}");
+    }
     // From floor to floor only the player goes by lift; the stairs to the roof are for everybody.
     let to = |a: &str, b: &str| nav.path(world, mark(a), mark(b), false).is_some();
     assert!(!to("lobby", "vault") && to("vault", "office") && to("office", "helipad"));
@@ -466,6 +471,29 @@ fn help_from_outside_comes_up_by_lift_and_goes_down_again() {
     assert!(up(&play) == 3 && first.is_some_and(|t| t > 100), "{} are up, the first after {first:?}", up(&play));
     play.run(150.0, None, false);
     assert!(!play.squad.alarm && up(&play) == 0, "{} are still up", up(&play));
+}
+
+#[test]
+fn nobody_shoots_through_a_comrade() {
+    // How often the one behind shoots, when the other stands so far beside the line.
+    let shots = |aside: f32| {
+        let mut play = Play::new("sawgrass-tower", 0);
+        let at = play.p.l.at;
+        let prey = Prey { at: at + Vec3::new(4.0, 0.0, -25.0), speed: 0.0, crouched: false, in_car: false, light: 1.0 };
+        play.squad.raise(Some(prey.at), play.now, &mut play.news);
+        let mut shot = 0;
+        for _ in 0..30 {
+            for (k, x, z) in [(0, -5.0, -25.0), (1, -1.0, -25.0 + aside)] {
+                let g = &mut play.squad.guards[k];
+                (g.at, g.yaw) = (at + Vec3::new(x, 0.0, z), std::f32::consts::FRAC_PI_2);
+            }
+            play.step(Some(prey), true);
+            shot += u32::from(play.squad.guards[0].order.attack.is_some());
+        }
+        shot
+    };
+    assert_eq!(shots(0.0), 0);
+    assert!(shots(2.0) > 10, "{}", shots(2.0));
 }
 
 // ---- eyes and ears ---------------------------------------------------------------------------------------------------------

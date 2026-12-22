@@ -91,6 +91,16 @@ pub enum Mind {
     },
 }
 
+/// Whether somebody at `other` could catch what is shot from one place at another; further off it spreads.
+fn in_line(from: Vec3, to: Vec3, other: Vec3) -> bool {
+    let (way, d) = (flat(to - from), flat(other - from));
+    let far = way.length();
+    let along = d.dot(way / far.max(0.01));
+    let beside = d.perp_dot(way / far.max(0.01)).abs();
+    let height = from.y + (to.y - from.y) * along / far.max(0.01);
+    along > 0.3 && along < far - 0.3 && beside < 0.5 + 0.03 * along && (other.y - height).abs() < 1.6
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Down {
     pub dead: bool,
@@ -625,6 +635,10 @@ impl Squad {
             return true;
         }
         if g.goal.is_none_or(|old| old.distance(to) > 1.2) {
+            if s.nav.apart(g.at, to) {
+                // As near as he gets. That costs no search, and leaves the ways to those who have one.
+                return true;
+            }
             if self.paths == 0 {
                 return false;
             }
@@ -841,6 +855,14 @@ impl Squad {
         let may_follow = s.layout.holds(prey.at, LEASH);
         if gun {
             let (mut way, mut speed) = (Vec2::ZERO, 0.0);
+            let friend = self.guards.iter().enumerate().find(|(j, o)| *j != i && o.up() && in_line(at, prey.at, o.at)).map(|f| f.1.at);
+            if let Some(friend) = friend {
+                // One of his own is before the barrel: he steps out from behind him first.
+                let across = flat(prey.at - at).normalize_or_zero().perp();
+                let side = if flat(friend - at).dot(across) > 0.0 { -1.0 } else { 1.0 };
+                self.guards[i].order = Order { way: across * side, speed: 1.6, face, pose: Pose::Aim, attack: None };
+                return;
+            }
             if far > 13.0 && may_follow {
                 self.go(i, s, prey.at, HURRY);
                 (way, speed) = (self.guards[i].order.way, self.guards[i].order.speed);
