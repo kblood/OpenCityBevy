@@ -16,7 +16,7 @@
     "wendeline": { "name": "Wendeline", "seed": 6179, "at": [605.3, 403.0], "yaw": 1.5708, "does": "waits" }
   },
   "cars": {
-    "ski": { "name": "the jet ski", "model": "gannet_jetski", "paint": "#e2b93b", "at": [627.6, 412.0], "yaw": 1.5708 }
+    "ski": { "name": "the jet ski", "model": "gannet_jetski", "paint": "#e2b93b", "at": [641, 412.6], "yaw": 1.5708 }
   },
   "goals": [
     { "goal": "talk", "with": ["wendeline"], "radius": 7.0, "text": "Talk to the woman with the wind sock.",

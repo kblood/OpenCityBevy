@@ -579,7 +579,7 @@ impl Play {
             return;
         }
         if let Some(foe) = enemy
-            && !says(&["distance", "on you"])
+            && !says(&["distance", "on you", "hake off"])
         {
             if says(&["Catch", "Stay on"]) {
                 if w.me.seated.is_some() || says(&["Stay on"]) {
@@ -613,6 +613,11 @@ impl Play {
                     self.jump = Some((to, lane.way.x.atan2(lane.way.y) + half));
                 }
                 hands.keys.push(KeyCode::Space);
+                return;
+            }
+            // Before somebody who talks one stands still, or pushes them down the street.
+            let talks = |p: &Man| p.role == Role::Story && !p.dead && flat(p.at).distance(to) < 0.5;
+            if w.me.seated.is_none() && !says(&["Follow"]) && w.at().distance(to) < 1.4 && w.people.iter().any(talks) {
                 return;
             }
             // Whom to follow walks slowly.
