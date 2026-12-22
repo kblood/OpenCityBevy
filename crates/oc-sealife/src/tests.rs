@@ -190,7 +190,8 @@ fn a_ray_lies_under_the_sand_until_it_is_nearly_stepped_on() {
     let mut ray = Loner::new(Ray, home, 12.0, Luck(2));
     run(&mut ray, &Scene::at(home), 0.5);
     assert!(ray.mind == Mind::Hidden && ray.dye.1 > 0.7);
-    let told = run(&mut ray, &Scene::at(home).diver(ray.at + Vec3::X), 1.6);
+    let near = ray.at + Vec3::X;
+    let told = run(&mut ray, &Scene::at(home).diver(near), 1.6);
     assert!(told.0.iter().any(|n| matches!(n, News::Dust { .. })));
     assert!(ray.at.y > bed(flat(ray.at)) + 0.25 && ray.dye.1 < 0.3, "{ray:?}");
     run(&mut ray, &Scene::at(home + Vec3::X * 90.0), 7.0);
