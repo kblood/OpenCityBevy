@@ -27,7 +27,7 @@ use oc_contract::{
 
 /// The name in `Owner`.
 pub const POLICE: &str = "police";
-const CAR: &str = "halden_suv";
+const CAR: &str = "police_saloon";
 const HEAVY_CAR: &str = "tolvan_box";
 const PAINT: u32 = 0x1C2642;
 
