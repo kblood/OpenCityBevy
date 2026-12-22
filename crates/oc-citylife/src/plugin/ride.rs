@@ -39,7 +39,8 @@ pub(super) fn board(
     if pressed.focus != Focus::Game {
         return;
     }
-    let uses = pressed.now(Action::Interact);
+    // Not when the key answers something weightier, a policeman for instance.
+    let uses = pressed.now(Action::Interact) && (prompt.text.is_empty() || prompt.rank < RANK_WHEEL);
     let angle = wheel.angle;
     if let Some(ride) = &mut wheel.ride {
         if ride.leaves {

@@ -50,9 +50,10 @@ impl Plugin for CitylifePlugin {
         app.init_resource::<Built>().init_resource::<Lamps>().init_resource::<Stalls>().init_resource::<Rider>();
         app.init_resource::<Places>().init_resource::<ride::Wheel>();
         app.add_message::<News>().add_message::<Return>().add_message::<Witnessed>().add_message::<CallStopped>().add_message::<Shell>();
-        let think = (open, restart, tend, listen, fill, guests::minds, ride::board, chat).chain();
+        let think = (open, restart, tend, listen, fill, guests::minds).chain();
         app.add_systems(Update, think.in_set(Phase::Think).run_if(resource_exists::<Town>));
-        app.add_systems(Update, ride::turn.in_set(Phase::Move).run_if(resource_exists::<Town>));
+        // All others offer what a key does while they think: only then is it known whether the key is free.
+        app.add_systems(Update, (ride::board, ride::turn, chat).chain().in_set(Phase::Move).run_if(resource_exists::<Town>));
         let show = (show::people, show::tools, show::ball, show::wheel, show::sparks).chain();
         app.add_systems(Update, show.in_set(Phase::Show).in_set(Shown).run_if(resource_exists::<Town>));
     }

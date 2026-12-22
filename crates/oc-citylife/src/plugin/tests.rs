@@ -20,6 +20,10 @@ struct Told {
     shells: usize,
 }
 
+/// What another system offers for the same key.
+#[derive(Resource, Default)]
+struct Rival(u8, &'static str);
+
 type Movers = (&'static mut Body, &'static Walk, &'static Motion);
 
 fn small_core(
@@ -85,6 +89,12 @@ impl Game {
             c.seconds += f64::from(c.dt);
         };
         app.add_systems(Update, tick.in_set(Input));
+        let rival = |r: Res<Rival>, mut p: ResMut<Prompt>| {
+            if !r.1.is_empty() {
+                p.offer(r.0, r.1);
+            }
+        };
+        app.init_resource::<Rival>().add_systems(Update, rival.in_set(Think));
         app.add_systems(Update, (small_core.in_set(Contact), hear.in_set(Show)));
         app.add_systems(Update, (|mut p: ResMut<Pressed>| p.just.clear()).after(Show));
         let body = Body { at: Vec3::new(at.x, 0.0, at.y), ..default() };
@@ -223,6 +233,33 @@ fn the_player_rides_the_wheel_and_gets_off_where_they_got_on() {
     assert!(g.app.world().resource::<Rider>().0.is_none() && g.app.world().get::<Posture>(me).is_none());
     assert!(flat(g.at(me)).distance(wheel::GATE) < 0.1);
     assert_eq!(g.told().paid, -wheel::FARE);
+}
+
+#[test]
+fn the_key_does_only_what_the_prompt_says() {
+    let mut g = Game::new(wheel::GATE, 0, 16.0);
+    g.run(2.0);
+    let mut waits = 0;
+    while !g.prompt().starts_with("E  RIDE") {
+        g.app.update();
+        waits += 1;
+        assert!(waits < 1600, "no free cabin: {}", g.prompt());
+    }
+    g.app.insert_resource(Rival(60, "E  STAY HERE"));
+    g.press();
+    assert_eq!((g.told().paid, g.prompt().as_str()), (0, "E  STAY HERE"));
+
+    // A chat steps back behind everything else, whatever its rank.
+    let mut g = Game::new(Vec2::new(636.0, -230.0), 0, 12.0);
+    g.run(3.0);
+    // Beside the two who talk at the stall.
+    g.walk_to(Vec2::new(620.6, -202.0));
+    g.run(0.1);
+    assert_eq!(g.prompt(), "E  ASK WHAT IS ON");
+    g.app.insert_resource(Rival(2, "E  SKIP"));
+    g.press();
+    assert_eq!(g.prompt(), "E  SKIP");
+    assert!(g.app.world().resource::<Messages<Say>>().is_empty());
 }
 
 #[test]
