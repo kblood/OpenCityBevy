@@ -194,7 +194,8 @@ mod tests {
         // The ferry comes with another crate, and may not be joined yet: its landings are read from the source.
         if let Some(ferry) = read("crates/oc-transit/src/ferry.rs") {
             let all = |what: &str| -> Vec<Vec2> {
-                let after = ferry.split(&format!("{what}: Vec2::new(")).skip(1).filter_map(|s| s.split_once(')'));
+                let mark = format!("{what}: Vec2::new(");
+                let after = ferry.split(&mark).skip(1).filter_map(|s| s.split_once(')'));
                 let pair = after.filter_map(|(s, _)| s.split_once(',')).map(|(x, z)| (x.trim().parse(), z.trim().parse()));
                 pair.map(|(x, z)| Vec2::new(x.unwrap(), z.unwrap())).collect()
             };
