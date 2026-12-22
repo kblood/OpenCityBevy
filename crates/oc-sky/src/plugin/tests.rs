@@ -198,6 +198,22 @@ fn wheels_throw_dust_off_the_paving_only() {
 }
 
 #[test]
+fn fireworks_follow_the_picture_and_the_flashes() {
+    let mut app = app("fireworks");
+    let mut burst = |high: f32, flashes: f32| {
+        app.world_mut().resource_mut::<Picture>().size.y = high;
+        app.world_mut().resource_mut::<Flashes>().0 = flashes;
+        app.world_mut().resource_mut::<Effects>().0 = Default::default();
+        app.world_mut().write_message(Firework { at: Vec3::Y * 90.0, colour: 0xffc24a, size: 1.0 });
+        run(&mut app, 1, 0.02);
+        (app.world().resource::<Effects>().0.bits(), app.world().resource::<Light>().spots[0][1].x)
+    };
+    let (small, large, calm) = (burst(180.0, 1.0), burst(360.0, 1.0), burst(360.0, 0.15));
+    assert!(small.0 * 2 < large.0 && small.0 > 20, "{small:?} {large:?}");
+    assert!(large.1 > 0.8 && calm.1 < 0.2 && calm.0 == large.0, "{large:?} {calm:?}");
+}
+
+#[test]
 fn the_free_camera_finds_a_roof_while_time_stands_still() {
     let mut app = app("roof");
     let roof = Obb::new(Vec3::new(40.0, 6.0, 0.0), Vec3::new(10.0, 0.4, 10.0), 0.0, 0.0, Kind::Solid);

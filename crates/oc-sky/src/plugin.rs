@@ -214,6 +214,7 @@ fn effects(
     mut asked: MessageReader<Effect>,
     mut crashes: MessageReader<Crash>,
     mut fireworks: MessageReader<Firework>,
+    (picture, flashes): (Res<Picture>, Res<Flashes>),
     mut pool: ResMut<Effects>,
 ) {
     let pool = &mut pool.0;
@@ -225,7 +226,9 @@ fn effects(
         }
     }
     for f in fireworks.read() {
-        pool.firework(f.at, f.colour, f.size);
+        // Fewer sparks in the smallest picture. The light goes through roofs, so there is none while the camera is under one.
+        let glow = if sky.roof { 0.0 } else { flashes.0.clamp(0.0, 1.0) };
+        pool.firework(f.at, f.colour, f.size, picture.size.y > 200.0, glow);
     }
     for c in crashes.read().filter(|c| c.speed > 3.0 && c.at.distance(view.eye) < SEEN) {
         let hard = (c.speed / 9.0).min(2.0);

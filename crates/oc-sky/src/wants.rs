@@ -82,8 +82,8 @@ impl Default for Flashes {
     }
 }
 
-/// A firework shell bursts there; with a `size` under 0.3 it is the spark that climbs. 1 is about 25 metres across. **Whoever lights
-/// one sends it**; this crate draws it, however far away it is.
+/// A firework shell bursts there; with a `size` under 0.3 it is the spark that climbs. 1 is about 45 metres across. **Whoever lights
+/// one sends it**; this crate draws it, however far away it is, and lets it light the ground.
 #[derive(Clone, Copy, Debug)]
 #[cfg_attr(feature = "game", derive(bevy::prelude::Message))]
 pub struct Firework {

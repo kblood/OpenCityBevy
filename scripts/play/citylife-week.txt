@@ -50,6 +50,13 @@ turn 8 -0.5
 shot 34-fireworks
 wait 0.7
 shot 34b-fireworks
+# The sand under them, in their light.
+place 616 -275 6
+wait 2
+turn 6 -0.28
+shot 34c-fireworks-beach
+wait 0.7
+shot 34d-fireworks-beach
 costs 6 citylife
 state
 

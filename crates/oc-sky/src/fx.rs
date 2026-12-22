@@ -206,22 +206,44 @@ impl Pool {
         of[((self.roll.unit() * N as f32) as usize).min(N - 1)]
     }
 
-    /// A firework shell: a ball of sparks that hangs and sinks. A small one is the spark that climbs.
-    pub fn firework(&mut self, at: Vec3, colour: u32, size: f32) {
+    /// A firework shell: a ball of stars with tails that hangs and sinks, in a shine of its colour. A small one is the spark that
+    /// climbs. `fine` has more of them; `glow` is how much it lights the ground far below, 0 to 1.
+    pub fn firework(&mut self, at: Vec3, colour: u32, size: f32, fine: bool, glow: f32) {
         if size < 0.3 {
-            let half = self.roll.between(0.16, 0.3);
-            self.add(Bit { life: 0.35, size: (half, half * 0.3), fall: 4.0, ..shine(at, Sprite::Block, 0xffe0a0) });
+            let half = self.roll.between(0.4, 0.7);
+            self.add(Bit { life: 0.5, size: (half, half * 0.3), fall: 4.0, ..shine(at, Sprite::Block, 0xffe0a0) });
             return;
         }
         let size = size.min(2.0);
-        self.add(Bit { life: 0.18, size: (2.0 * size, 6.0 * size), solid: 0.7, ..shine(at, Sprite::Halo, 0xfff4dc) });
-        for i in 0..64 {
-            // The last ones are white and stay in the middle.
-            let (speed, hex) = if i < 52 { (self.roll.between(17.0, 21.0), colour) } else { (self.roll.between(4.0, 9.0), 0xffffff) };
-            let way = self.any().normalize_or(Vec3::Y);
-            let (life, half) = (self.roll.between(1.3, 2.3), self.roll.between(0.26, 0.42) * size);
-            let v = way * speed * size;
-            self.add(Bit { velocity: v, life, size: (half, half * 0.4), fall: 3.2, drag: 1.3, ..shine(at, Sprite::Block, hex) });
+        let own = rgb(colour);
+        let mix = |to: f32, by: f32| own.map(|c| (c as f32 + (to - c as f32) * by) as u8);
+        let (pale, deep) = (mix(255.0, 0.5), mix(0.0, 0.4));
+        self.add(Bit { life: 0.25, size: (4.0 * size, 9.0 * size), solid: 0.9, ..shine(at, Sprite::Halo, 0xfff4dc) });
+        self.add(Bit { colour: deep, life: 1.3, size: (12.0 * size, 22.0 * size), solid: 0.5, ..shine(at, Sprite::Halo, colour) });
+        // Seen from the beach a dot of the picture is half a metre, and a star of the sky five dots.
+        let (stars, white, wide) = if fine { (28, 8, 1.0) } else { (14, 0, 1.4) };
+        let turn = self.roll.between(0.0, std::f32::consts::TAU);
+        for i in 0..stars {
+            // Evenly over the ball. The air stops them less up and down, so they start slower that way.
+            let up = 1.0 - (2 * i + 1) as f32 / stars as f32;
+            let (s, c) = (turn + i as f32 * 2.399_963).sin_cos();
+            let out = (1.0 - up * up).sqrt();
+            let velocity = Vec3::new(c * out, up * 0.65, s * out) * self.roll.between(30.5, 35.5) * size;
+            let (life, half) = (self.roll.between(1.6, 2.4), self.roll.between(0.7, 0.95) * size * wide);
+            let star = Bit { velocity, life, size: (half, half * 0.6), fall: 3.2, drag: 1.3, ..shine(at, Sprite::Block, colour) };
+            self.add(Bit { size: (half * 0.6, half * 0.3), shape: Form::Streak(0.25), ..star });
+            self.add(Bit { colour: pale, ..star });
+        }
+        for _ in 0..white {
+            let velocity = self.any().normalize_or(Vec3::Y) * self.roll.between(6.0, 12.0) * size;
+            let life = self.roll.between(0.9, 1.4);
+            let half = 0.55 * size;
+            self.add(Bit { velocity, life, size: (half, half * 0.5), fall: 3.2, drag: 1.3, ..shine(at, Sprite::Block, 0xffffff) });
+        }
+        if glow > 0.0 {
+            // It hangs a hundred metres up, so this reaches the beach weakly and hardly the streets behind it.
+            let light = Vec3::from(own.map(|c| c as f32 / 255.0)) * 0.9 * size.min(1.4) * glow;
+            self.light(at, 240.0, light, 1.2);
         }
     }
 
