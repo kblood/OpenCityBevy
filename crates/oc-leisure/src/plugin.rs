@@ -228,7 +228,7 @@ impl Out<'_> {
         }
     }
     fn note(&mut self, text: impl Into<String>) {
-        self.notice.write(Notice { text: text.into(), big: false });
+        self.notice.write(Notice { text: text.into(), big: false, answer: true });
     }
 }
 
