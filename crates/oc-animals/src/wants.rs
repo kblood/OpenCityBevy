@@ -134,6 +134,8 @@ pub enum News {
     },
     /// A message to the player.
     Tell(&'static str),
+    /// What came of the key the player just pressed: shown at once.
+    Reply(&'static str),
     /// Somebody with a dog speaks.
     Speak(&'static str),
     /// Somebody who walks a dog is wanted, leaves the walk to the crowd, or is not seen any more.

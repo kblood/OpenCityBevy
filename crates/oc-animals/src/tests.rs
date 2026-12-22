@@ -363,7 +363,7 @@ fn a_stray_can_be_stroked_and_comes_along() {
     assert_eq!(pets.offer(&hero(Vec3::Z * 5.0, false)), None);
     assert_eq!(pets.offer(&me), Some("E  STROKE THE DOG"));
     pets.stroke(&me, &mut told);
-    assert!(pets.list[0].mind == Mind::Follows && told.0.iter().any(|n| matches!(n, News::Tell(_))));
+    assert!(pets.list[0].mind == Mind::Follows && told.0.iter().any(|n| matches!(n, News::Reply(_))));
     for _ in 0..steps(12.0) {
         me.velocity = Vec3::X * 2.0;
         me.at += me.velocity * STEP;
