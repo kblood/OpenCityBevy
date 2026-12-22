@@ -101,8 +101,10 @@ mod tests {
         let mut world = World::from_city(&city);
         world.add(oc_interiors::solids(&oc_interiors::rooms()));
         world.add(oc_wilds::places::solids());
+        world.shore = Some(oc_water::wants::SHORE);
         let places = Places::find(&city, &world, &graph::read_anchors(&folder).unwrap());
-        assert!(station::stands(&world) && places.marsh);
+        assert!(station::stands(&world), "somebody has built where the hut stands");
+        assert!(places.marsh, "the wetland is not there");
 
         println!("{} shops for the snake", places.shops.len());
         assert!(places.shops.len() >= 8, "only {} shops for the snake", places.shops.len());

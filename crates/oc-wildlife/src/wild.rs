@@ -1089,7 +1089,7 @@ fn react(b: &mut Beast, peace: &mut f32, s: &Senses, told: &mut Told, said: &mut
 
 /// The bear and the camp's bins: it goes to one, stands up at it, and has a look inside.
 fn bins(b: &mut Beast, s: &Senses, told: &mut Told) -> bool {
-    let bin = crate::station::CAMP_BINS.map(|c| flat(c));
+    let bin = crate::station::CAMP_BINS.map(flat);
     let near = bin.into_iter().min_by(|x, y| x.distance(b.body.here()).total_cmp(&y.distance(b.body.here())));
     let Some(to) = near.filter(|_| s.solids.ground(LOOK, 1.0, 0.0) < -1.0) else { return false };
     let before = to + Vec2::Y * 1.35;
