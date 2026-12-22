@@ -22,6 +22,7 @@ struct Heard {
     attacks: usize,
     blocks: Vec<String>,
     rumours: usize,
+    sounds: Vec<String>,
 }
 
 type Movers = (Entity, &'static mut Body, &'static Walk, Has<Seated>);
@@ -94,7 +95,9 @@ fn hear(
     mut attacks: MessageReader<Attack>,
     mut blocks: MessageReader<Blocks>,
     mut rumours: MessageReader<Rumour>,
+    mut sounds: MessageReader<PlaySound>,
 ) {
+    h.sounds.extend(sounds.read().map(|s| s.name.clone()));
     h.news.extend(news.read().cloned());
     h.paid += pay.read().map(|p| p.amount).sum::<i64>();
     h.people += people.read().count();
@@ -196,7 +199,7 @@ fn guards_come_with_the_player_and_go_again() {
     let mut game = Game::new(l.at + Vec3::X * 150.0);
     game.run(1.0);
     assert_eq!((game.heard().people, game.hideout(i).guards), (0, 4), "nobody is made far away");
-    assert!(game.heard().blocks.contains(&"hideouts/lock-ups".into()) && game.heard().blocks.len() == 18);
+    assert!(game.heard().blocks.contains(&"hideouts/lock-ups".into()) && game.heard().blocks.len() == 3 * LAYOUTS.len());
     game.go(l.at + Vec3::X * 100.0);
     game.wait(i);
     assert_eq!((game.heard().people, game.heard().weapons), (4, 4));
@@ -225,6 +228,8 @@ fn a_silent_robbery_from_the_first_step_to_the_reward_and_the_save() {
     game.hold(Action::Interact, 3.3);
     let safe = game.heard().paid;
     assert!(safe > 1000, "{safe}");
+    let heard = |name: &str| game.heard().sounds.iter().filter(|s| *s == name).count();
+    assert!(heard("safe") == 1 && (5..=12).contains(&heard("safe_dial")), "{:?}", game.heard().sounds);
     game.go(l.at + Vec3::Z * 60.0);
     game.run(3.0);
     assert_eq!(game.heard().paid, safe + (safe as f32 * 0.04).round() as i64 * 10, "nobody saw it");
@@ -267,6 +272,45 @@ fn a_mission_keeps_a_place_and_puts_its_own_thing_there() {
     game.send(Unreserve { by });
     game.run(0.1);
     assert_eq!(game.hideout(i).reserved_by, "");
+}
+
+#[test]
+fn nobody_reaches_through_a_wall() {
+    let (i, l) = site("show-home");
+    let mut game = Game::new(l.at + Vec3::Z * 70.0);
+    game.wait(i);
+    game.all_asleep(i);
+    // The safe stands against the west wall; this is the lawn behind it.
+    game.go(Vec3::new(l.at.x - 8.0, l.at.y, l.safe.z));
+    game.hold(Action::Interact, 4.0);
+    assert_eq!((game.heard().paid, game.app.world().resource::<Prompt>().rank), (0, 0));
+}
+
+#[test]
+fn a_guest_is_left_alone_until_he_takes_something() {
+    let (i, l) = site("sunray-motel");
+    let mut game = Game::new(l.at + Vec3::Z * 60.0);
+    game.send(Reserve { by: "m".into(), hideout: l.id.into(), fresh: true });
+    game.send(SetTruce { hideout: l.id.into(), on: true });
+    game.run(0.1);
+    game.wait(i);
+    let hut = l.marks.iter().find(|m| m.0 == "transmitter").unwrap().1;
+    assert_eq!(game.hideout(i).marks, l.marks);
+    // Upright, in the light, before the one at the door.
+    for at in [l.at + Vec3::new(1.0, 0.0, -2.0), hut] {
+        game.go(at);
+        game.run(15.0);
+    }
+    assert!(!game.news().contains(&What::Seen) && game.app.world().resource::<Noticed>().notice == 0.0, "{:?}", game.news());
+    let cash = l.loot.iter().find(|x| x.id == "cash-2").unwrap().at;
+    game.go(cash.with_y(l.at.y) + Vec3::Z * 1.0);
+    game.hold(Action::Interact, 0.1);
+    assert!(game.heard().paid > 0 && !game.gangs().sites[i].truce, "no guest does that");
+    game.send(SetTruce { hideout: l.id.into(), on: true });
+    game.send(Unreserve { by: "m".into() });
+    game.run(0.1);
+    game.run(0.1);
+    assert!(game.hideout(i).reserved_by.is_empty());
 }
 
 #[test]
@@ -315,6 +359,13 @@ fn an_alarm_brings_one_car_with_three_people_and_no_more() {
     let car = game.app.world().get::<Body>(game.heard().cars[0]).unwrap().at;
     assert!(flat(car).distance(*l.drive.last().unwrap()) < 6.0, "{car}");
     assert_eq!(game.hideout(i).of, 7);
+    // It howls once, and only as long as the alarm runs.
+    let mut hums = game.app.world_mut().query::<(&Hum, &Body)>();
+    let found: Vec<Vec3> = hums.iter(game.app.world()).map(|(_, b)| b.at).collect();
+    assert!(found.len() == 1 && l.holds(found[0], 0.0), "{found:?}");
+    game.send(SetAlarm { hideout: l.id.into(), on: false });
+    game.run(0.2);
+    assert_eq!(hums.iter(game.app.world()).count(), 0);
 }
 
 #[test]

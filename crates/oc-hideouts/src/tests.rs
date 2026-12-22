@@ -7,7 +7,7 @@ use crate::{
     layout::{Bulb, LAYOUTS, Layout, What},
     mind::{Guard, Mind, News, Scene, Squad},
     nav::{Move, Nav},
-    sense::{self, Noise, NoiseKind, Prey, flat, glimpse, hears, light_at},
+    sense::{self, Noise, NoiseKind, Prey, flat, glimpse, hears, in_hand, light_at},
     stash::{BUYERS, Ledger, MOST_EXTRA, Morning, REFILL, Visit},
 };
 use glam::{Vec2, Vec3};
@@ -52,7 +52,7 @@ struct Place {
 }
 /// Each place is worked out once.
 fn place(id: &str) -> &'static Place {
-    static ALL: [OnceLock<Place>; 6] = [const { OnceLock::new() }; 6];
+    static ALL: [OnceLock<Place>; 7] = [const { OnceLock::new() }; 7];
     let i = Layout::find(id).unwrap();
     ALL[i].get_or_init(|| {
         let (l, world) = (&LAYOUTS[i], world());
@@ -110,8 +110,8 @@ impl Play {
 }
 
 #[test]
-fn six_places_for_three_groups_each_with_a_boss_a_safe_and_two_ways_in() {
-    assert_eq!(LAYOUTS.len(), 6);
+fn seven_places_for_three_groups_each_with_a_boss_a_safe_and_two_ways_in() {
+    assert_eq!(LAYOUTS.len(), 7);
     for (i, l) in LAYOUTS.iter().enumerate() {
         let loot = |w: What| l.loot.iter().filter(|x| x.what == w).count();
         assert_eq!((loot(What::Safe), l.guards.iter().filter(|g| g.boss).count()), (1, 1), "{}", l.id);
@@ -121,7 +121,7 @@ fn six_places_for_three_groups_each_with_a_boss_a_safe_and_two_ways_in() {
         assert_eq!(ids.len(), l.loot.len(), "{}", l.id);
         assert!(LAYOUTS[..i].iter().all(|m| m.at.distance(l.at) > 100.0), "{}", l.id);
     }
-    assert!(GROUPS.iter().all(|g| LAYOUTS.iter().filter(|l| l.group.id == g.id).count() == 2));
+    assert!(GROUPS.iter().all(|g| LAYOUTS.iter().filter(|l| l.group.id == g.id).count() >= 2));
 }
 
 #[test]
@@ -159,7 +159,7 @@ fn reach(nav: &Nav, from: impl IntoIterator<Item = u32>, back: bool) -> HashSet<
 #[test]
 fn every_hideout_can_be_reached_and_left_and_nobody_gets_trapped() {
     for id in LAYOUTS.iter().map(|l| l.id) {
-        let Place { l, nav, .. } = place(id);
+        let Place { l, nav, world } = place(id);
         let ways: Vec<u32> = l.ways.iter().map(|w| nav.nearest(w.1, 1.0).unwrap_or_else(|| panic!("{id}: {} is nowhere", w.0))).collect();
         let heart = nav.nearest(l.heart, 1.0).unwrap();
         for (w, name) in ways.iter().zip(&l.ways) {
@@ -169,15 +169,18 @@ fn every_hideout_can_be_reached_and_left_and_nobody_gets_trapped() {
         let back = reach(nav, ways.iter().copied(), true);
         let trap = from.iter().find(|n| !back.contains(n) && l.holds(nav.nodes[**n as usize].at, 0.0));
         assert!(trap.is_none(), "{id}: no way out of {:?}", nav.nodes[*trap.unwrap() as usize].at - l.at);
-        // Everything to take is in reach of somebody who stands where one can get to.
+        // Everything to take is in reach of somebody who stands where one can get to, with no wall in between.
         let near = |p: Vec3, r: f32| {
             let at = |n: &u32| nav.nodes[*n as usize].at;
-            from.iter().any(|n| flat(at(n) - p).length() < r && (at(n).y - p.y).abs() < 1.3)
+            from.iter().any(|n| flat(at(n) - p).length() < r && (at(n).y - p.y).abs() < 1.3 && in_hand(world, at(n), p))
         };
         for x in &l.loot {
             assert!(near(x.at, 1.4), "{id}: {} is out of reach", x.id);
         }
         assert!(near(l.fuse, 0.8) && l.shelves.iter().all(|s| near(*s, 1.3)), "{id}: fuse box or a shelf is out of reach");
+        for (name, p) in &l.marks {
+            assert!(near(*p, 0.5), "{id}: nobody can stand at {name}");
+        }
     }
 }
 
@@ -246,13 +249,14 @@ impl Sneak<'_> {
     }
     /// The first way through time and place on which nobody sees anything. It ends with `stay` half seconds at the goal.
     fn way(&mut self, start: (u32, u32), goal: Vec3, near: f32, stay: u32) -> Option<Vec<(u32, u32)>> {
-        let nodes = &self.p.nav.nodes;
+        let (nodes, world) = (&self.p.nav.nodes, &self.p.world);
         let far = |n: u32| (flat(nodes[n as usize].at - goal).length() * 2.0) as u32;
         let mut open = BinaryHeap::from([Reverse((start.1 + far(start.0), start))]);
         let mut came: HashMap<(u32, u32), (u32, u32)> = HashMap::from([(start, start)]);
         while let Some(Reverse((_, s))) = open.pop() {
             let (n, t) = s;
-            let there = flat(nodes[n as usize].at - goal).length() < near && (nodes[n as usize].at.y - goal.y).abs() < 0.8;
+            let at = nodes[n as usize].at;
+            let there = flat(at - goal).length() < near && (at.y - goal.y).abs() < 0.8 && in_hand(world, at, goal);
             if there && (1..=stay).all(|k| self.unseen(n, t + k)) {
                 let mut way: Vec<_> = (1..=stay).rev().map(|k| (n, t + k)).collect();
                 let mut at = s;
@@ -349,6 +353,10 @@ fn unseen_through_the_depot() {
 #[test]
 fn unseen_through_the_show_home() {
     sneak("show-home");
+}
+#[test]
+fn unseen_through_the_motel() {
+    sneak("sunray-motel");
 }
 
 // ---- eyes and ears ---------------------------------------------------------------------------------------------------------
