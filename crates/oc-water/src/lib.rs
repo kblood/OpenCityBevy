@@ -6,6 +6,7 @@
 pub mod berths;
 pub mod boat;
 pub mod mesh;
+pub mod pilot;
 pub mod swim;
 pub mod wants;
 pub mod water;

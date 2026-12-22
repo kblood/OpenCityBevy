@@ -5,9 +5,13 @@ use crate::core::Between;
 use bevy::prelude::*;
 use oc_contract::*;
 
+pub mod air;
 pub mod army;
+pub mod bay;
+pub mod chart;
 pub mod copter;
 pub mod den;
+pub mod estate;
 pub mod fight;
 pub mod saves;
 pub mod shapes;
@@ -22,7 +26,8 @@ pub struct JoinPlugin {
 }
 impl Plugin for JoinPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((water::WaterJoin, army::ArmyJoin))
+        app.add_plugins((water::WaterJoin, army::ArmyJoin, bay::BayJoin))
+            .insert_resource(chart::chart())
             .insert_resource(saves::Slots(self.saves.clone()))
             .init_resource::<saves::Fresh>()
             .init_resource::<talk::Taken>()
@@ -45,7 +50,17 @@ impl Plugin for JoinPlugin {
                     (
                         talk::thunder,
                         talk::wields,
-                        (copter::news, copter::hits, talk::sleep, talk::uniforms, den::ask, den::answer, den::klaxon, den::burdens),
+                        (
+                            copter::news,
+                            copter::hits,
+                            talk::sleep,
+                            talk::uniforms,
+                            den::ask,
+                            den::answer,
+                            den::klaxon,
+                            den::burdens,
+                            den::unarmed,
+                        ),
                         (talk::radio, talk::news),
                         talk::volumes,
                         talk::pad,
@@ -59,7 +74,8 @@ impl Plugin for JoinPlugin {
             .add_systems(
                 Update,
                 (
-                    (solids::blocks, solids::change, solids::posts).chain().in_set(Between::Answer),
+                    (solids::blocks, solids::change, solids::posts, air::solids).chain().in_set(Between::Answer),
+                    (air::camera, air::riders, air::hums, air::instruments).in_set(Phase::Move).after(oc_air::plugin::Air::Moves),
                     (talk::thefts, talk::rams, talk::car_aims).in_set(Phase::React),
                     fight::fire_back.in_set(Phase::Think),
                     fight::behind_cover.in_set(Phase::Move),
@@ -68,6 +84,8 @@ impl Plugin for JoinPlugin {
                     talk::gear.in_set(Phase::Show).run_if(resource_exists::<Town>),
                 ),
             )
+            .add_systems(Update, estate::story_end.in_set(Between::Begin))
+            .add_systems(Startup, air::lamps)
             .init_resource::<solids::Hidden>()
             .init_resource::<solids::Dark>();
     }

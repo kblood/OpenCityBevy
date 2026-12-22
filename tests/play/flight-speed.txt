@@ -1,0 +1,28 @@
+# How long a frame takes high over downtown and the middle of the city, and for comparison down in its streets.
+title off
+guard
+hour 14
+weather clear
+place 0 250 180
+wait 4
+fast 5
+# From over the quay into the towers, and from the west with the towers and the sea behind them.
+air kestrel_heli 590 60 150 255 0
+wait 3
+fast 6
+shot speed-downtown-quay
+air kestrel_heli 274 60 155 117 0
+wait 3
+fast 6
+shot speed-downtown-west
+air kestrel_heli 60 60 300 180 0
+wait 3
+fast 6
+shot speed-60
+air kestrel_heli 0 160 420 180 0
+wait 3
+fast 6
+shot speed-160
+hour 23
+wait 3
+fast 6

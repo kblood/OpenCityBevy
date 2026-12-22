@@ -314,6 +314,24 @@ impl World {
         self.shore.map_or(stay_in_world as fn(Vec2, f32) -> Vec2, |s| s.wheels)(p, radius)
     }
 
+    /// Whether somebody on foot gets there: dry land, and the beach down into knee-deep water.
+    pub fn walks(&self, p: Vec2, radius: f32) -> bool {
+        const KNEE_DEEP: f32 = -2.5;
+        stay_in_world(p, radius).distance_squared(p) < 1e-4
+            || p.x > QUAY && self.shore.is_some_and(|s| (KNEE_DEEP..-1e-3).contains(&(s.bed)(p)))
+    }
+
+    /// Where on foot one gets nearest to somebody in the water: straight to the shore from them.
+    pub fn ashore(&self, p: Vec2) -> Vec2 {
+        if self.walks(p, 0.5) {
+            return p;
+        }
+        // No beach reaches out farther than this.
+        let out = p.x.min(QUAY + 52.0);
+        let beach = (0..18).map(|i| Vec2::new(out - 3.0 * i as f32, p.y)).take_while(|q| q.x > QUAY).find(|q| self.walks(*q, 0.5));
+        beach.unwrap_or_else(|| stay_in_world(p, 2.0))
+    }
+
     /// The highest floor at or below `reach`. Streets and open ground are 0; the beach and the bottom of the water lie lower.
     pub fn ground(&self, p: Vec2, reach: f32, margin: f32) -> f32 {
         let mut best = self.bed(p);
@@ -576,6 +594,20 @@ mod tests {
         assert!((flat - 10.2).abs() < 0.05 && wet > 11.0 && (there.y - w.ground(Vec2::new(there.x, 0.0), 1.0, 0.0)).abs() < 0.2, "{there}");
         assert_eq!(w.sweep(Vec3::new(10.0, 2.0, 0.0), Vec3::NEG_Y, 80.0, 0.0), 2.0);
         assert_eq!(w.keep_wheels(Vec2::new(50.0, 0.0), 1.0).x, 36.0);
+        // A beach on one half of the bay, a quay on the other.
+        let bed = |p: Vec2| {
+            if p.x < QUAY {
+                0.0
+            } else if p.y < 0.0 {
+                -(p.x - QUAY) * 0.05
+            } else {
+                -6.0
+            }
+        };
+        w.shore = Some(Shore { bed, wheels: |p, _| p });
+        let (beach, quay) = (w.ashore(Vec2::new(900.0, -50.0)), w.ashore(Vec2::new(900.0, 50.0)));
+        assert!((QUAY + 40.0..QUAY + 50.0).contains(&beach.x) && w.walks(beach, 0.3), "{beach}");
+        assert!((QUAY - 3.0..QUAY).contains(&quay.x) && !w.walks(Vec2::new(QUAY + 1.0, 50.0), 0.3), "{quay}");
     }
 
     #[test]

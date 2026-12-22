@@ -275,7 +275,7 @@ pub fn turn_to(from: f32, to: f32) -> f32 {
 pub fn sail_pull(angle: f32) -> f32 {
     let a = angle.abs().to_degrees();
     let up = smooth(28.0, 62.0, a);
-    up * (1.0 - 0.32 * smooth(120.0, 180.0, a))
+    up * (1.0 - 0.1 * smooth(120.0, 180.0, a))
 }
 
 /// How a hull turns at a speed (1 is the model's top speed) with the engine at `throttle`.
@@ -475,14 +475,15 @@ impl Boat {
         match m.drive {
             Drive::Sail => {
                 // There is always a breeze to sail by.
-                let wind = sea.wind.normalize_or(Vec2::new(0.6, 0.8)) * sea.wind.length().max(3.5) - v * 0.5;
+                let wind = sea.wind.normalize_or(Vec2::new(0.6, 0.8)) * sea.wind.length().max(4.0) - v * 0.35;
                 let from = -wind;
                 let angle = from.dot(side).atan2(from.dot(fwd));
                 let set = smooth(0.35, 1.9, angle.abs()) * 0.7;
                 // The boom swings to the side away from the wind; a loose sheet lets it out until the sail only flaps.
                 let goal = -angle.signum() * (set + 0.12 + (1.0 - self.sheet) * 0.4).min(BOOM);
                 self.boom += (goal - self.boom) * (1.0 - (-2.5 * dt).exp());
-                let blows = (wind.length() / 8.5).min(1.15);
+                // A light wind already moves a hull well, and no wind drives it much over its own wave.
+                let blows = (wind.length() / 5.5).sqrt().min(1.0);
                 push = m.top_speed * sail_pull(angle) * blows * self.sheet;
                 // Into the wind, and to a berth, one paddles.
                 push = if helm.drive < 0.0 && self.sheet < 0.05 { -m.reverse.max(0.6) * 0.7 } else { push.max(0.9 * helm.drive.max(0.0)) };

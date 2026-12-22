@@ -2,7 +2,7 @@
 //!
 //! The orders and the way it clears roofs follow the pilot of the aircraft crate, with a simpler machine under it.
 
-use crate::{ahead, flat, wrap, yaw_of};
+use crate::{SEA, ahead, flat, wrap, yaw_of};
 use glam::{Vec2, Vec3};
 use oc_city::collide::World;
 
@@ -69,6 +69,8 @@ pub enum Cue {
     Round(Vec2),
     /// It was hit too often and falls.
     Falls,
+    /// Into the bay, where it sinks.
+    Splash,
     Crash,
 }
 
@@ -150,11 +152,16 @@ impl Heli {
                 self.yaw = wrap(self.yaw + 2.6 * dt);
                 self.velocity.y -= 7.0 * dt;
                 self.velocity *= Vec3::new(1.0 - 0.3 * dt, 1.0, 1.0 - 0.3 * dt);
+                let dry = self.at.y >= SEA;
                 self.at += self.velocity * dt;
                 (self.nose, self.bank) = (0.35, (self.yaw * 2.0).sin() * 0.3);
                 let ground = land.ground(flat(self.at), self.at.y + 3.0, 0.5);
                 if self.at.y > ground {
-                    return None;
+                    let wet = self.at.y < SEA;
+                    if wet {
+                        self.velocity = self.velocity.clamp_length_max(2.5);
+                    }
+                    return (dry && wet).then_some(Cue::Splash);
                 }
                 (self.at.y, self.velocity, self.stage) = (ground, Vec3::ZERO, Stage::Down);
                 Some(Cue::Crash)
@@ -315,5 +322,12 @@ mod tests {
         let cues: Vec<Cue> =
             (0..400).filter_map(|i| h.step(100.0 + i as f64 * 0.05, 0.05, &land, Vec2::ZERO, true, true, || 0.5)).collect();
         assert_eq!((cues, h.at.y), (vec![Cue::Falls, Cue::Crash], 0.0));
+        // Over the bay it goes under and sinks to the bottom.
+        let mut bay = World::from_boxes(vec![]);
+        bay.shore = Some(oc_city::collide::Shore { bed: |_| -9.0, wheels: |p, _| p });
+        let mut h = Heli::new(Vec3::new(0.0, 30.0, 0.0), Vec2::ZERO);
+        h.hurt(HEALTH);
+        let cues: Vec<Cue> = (0..400).filter_map(|i| h.step(i as f64 * 0.05, 0.05, &bay, Vec2::ZERO, true, true, || 0.5)).collect();
+        assert_eq!((cues, h.at.y), (vec![Cue::Falls, Cue::Splash, Cue::Crash], -9.0));
     }
 }

@@ -2,7 +2,7 @@
 
 use crate::Plan;
 use glam::{Vec2, Vec3};
-use oc_city::collide::{World, stay_in_world};
+use oc_city::collide::World;
 use std::{cmp::Reverse, collections::BinaryHeap};
 
 const RADIUS: f32 = 0.38;
@@ -15,9 +15,7 @@ const SIDE: i32 = HALF * 2 + 1;
 const REPLAN: f64 = 1.5;
 
 pub fn stands(world: &World, feet: f32, p: Vec2, cars: &[Plan]) -> bool {
-    stay_in_world(p, RADIUS).distance_squared(p) < 1e-4
-        && cars.iter().all(|c| !c.holds(p, RADIUS))
-        && world.slide(p, RADIUS, feet + LOW, feet + HIGH).1.is_none()
+    world.walks(p, RADIUS) && cars.iter().all(|c| !c.holds(p, RADIUS)) && world.slide(p, RADIUS, feet + LOW, feet + HIGH).1.is_none()
 }
 
 /// Whether somebody can walk straight from `from` (feet) to `to`.
@@ -36,7 +34,7 @@ pub fn clear(world: &World, from: Vec3, to: Vec2, cars: &[Plan]) -> bool {
             .all(|(h, wide)| world.sweep(from + Vec3::Y * *h, dir, far, RADIUS * wide) >= far - 0.01)
         && (1..=(far / 4.0) as i32).all(|i| {
             let p = a + way / far * (i as f32 * 4.0);
-            stay_in_world(p, 0.0).distance_squared(p) < 1e-4
+            world.walks(p, 0.0)
         })
 }
 

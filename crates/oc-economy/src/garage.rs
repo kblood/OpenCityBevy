@@ -28,11 +28,28 @@ pub struct Garage {
     /// Inwards.
     pub yaw: f32,
     pub bays: u8,
+    /// It opens for whoever has bought the home with the same id.
+    pub with_home: bool,
+    /// The city has built this one: only a shutter of this width and height is ours.
+    pub front: Option<Vec2>,
 }
-pub const GARAGES: [Garage; 3] = [
-    Garage { id: "seagrape-1", name: "Seagrape Lock-ups", door: Vec2::new(266.2, 262.4), yaw: 0.0, bays: 2 },
-    Garage { id: "seagrape-2", name: "Seagrape End", door: Vec2::new(247.2, 262.4), yaw: 0.0, bays: 1 },
-    Garage { id: "cinder-row", name: "Cinder Row Garage", door: Vec2::new(279.0, 243.2), yaw: PI, bays: 1 },
+const OURS: Garage = Garage { id: "", name: "", door: Vec2::ZERO, yaw: 0.0, bays: 1, with_home: false, front: None };
+pub const GARAGES: [Garage; 7] = [
+    Garage { id: "seagrape-1", name: "Seagrape Lock-ups", door: Vec2::new(266.2, 262.4), yaw: 0.0, bays: 2, ..OURS },
+    Garage { id: "seagrape-2", name: "Seagrape End", door: Vec2::new(247.2, 262.4), yaw: 0.0, bays: 1, ..OURS },
+    Garage { id: "cinder-row", name: "Cinder Row Garage", door: Vec2::new(279.0, 243.2), yaw: PI, bays: 1, ..OURS },
+    Garage { id: "room-6", name: "Motel Garage", door: Vec2::new(-121.0, -167.0), yaw: PI, bays: 1, with_home: true, ..OURS },
+    Garage {
+        id: "wren-flat",
+        name: "Wren Flat Garage",
+        door: Vec2::new(231.12, 15.8),
+        yaw: 0.0,
+        bays: 1,
+        with_home: true,
+        front: Some(Vec2::new(5.4, 2.5)),
+    },
+    Garage { id: "alder", name: "Alder Garage", door: Vec2::new(378.0, 146.0), yaw: 0.0, bays: 2, with_home: true, ..OURS },
+    Garage { id: "alderbank", name: "Alderbank Garage", door: Vec2::new(262.0, -254.0), yaw: -PI / 2.0, bays: 2, with_home: true, ..OURS },
 ];
 pub fn find(id: &str) -> Option<&'static Garage> {
     GARAGES.iter().find(|g| g.id == id)
@@ -40,7 +57,7 @@ pub fn find(id: &str) -> Option<&'static Garage> {
 
 impl Garage {
     pub fn width(&self) -> f32 {
-        self.bays as f32 * BAY_WIDTH + 2.0 * WALL
+        self.front.map_or(self.bays as f32 * BAY_WIDTH, |f| f.x) + 2.0 * WALL
     }
     /// Across and inwards from the middle of the front.
     pub fn local(&self, p: Vec2) -> Vec2 {
@@ -129,6 +146,9 @@ pub struct OwnedCar {
     /// 1 new, 0 wrecked.
     pub shape: f32,
     pub place: Place,
+    /// It was somebody else's: kept here, but the dealer sees that it has no papers.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stolen: bool,
 }
 impl OwnedCar {
     /// Where its body stands, if it has one.
@@ -161,7 +181,7 @@ pub struct Arriving {
 impl Fleet {
     pub fn add(&mut self, model: &str, paint: u32, shape: f32, place: Place) -> u32 {
         let id = 1 + self.cars.iter().map(|c| c.id).max().unwrap_or(0);
-        self.cars.push(OwnedCar { id, model: model.into(), paint, shape, place });
+        self.cars.push(OwnedCar { id, model: model.into(), paint, shape, place, stolen: false });
         id
     }
     pub fn get(&self, id: u32) -> Option<&OwnedCar> {
@@ -219,14 +239,14 @@ impl Fleet {
     }
 }
 
-/// The tow lot's list. A fetched car goes to the nearest free bay, or stands on the lot.
-pub fn tow_rows(fleet: &Fleet, spot_free: bool, name: impl Fn(&str) -> String) -> Vec<Row> {
+/// The tow lot's list. A fetched car goes to the first free bay of a garage that opens for him, or stands on the lot.
+pub fn tow_rows(fleet: &Fleet, spot_free: bool, opens: impl Fn(&Garage) -> bool, name: impl Fn(&str) -> String) -> Vec<Row> {
     let mut rows = Vec::new();
     for car in fleet.cars.iter().filter(|c| c.place == Place::Towed) {
         let name = name(&car.model);
         let here = (!spot_free).then_some("A car stands on the lot");
         rows.push(Row::new(format!("here/{}", car.id), format!("{name}, here"), FEE).note("Pick it up outside").refused(here));
-        let to = GARAGES.iter().find(|g| fleet.free_bay(g, 0.0, None).is_some());
+        let to = GARAGES.iter().find(|g| opens(g) && fleet.free_bay(g, 0.0, None).is_some());
         let label = to.map_or(format!("{name}, to a garage"), |g| format!("{name}, to {}", g.name));
         let full = to.is_none().then_some("No free garage bay");
         rows.push(Row::new(format!("garage/{}", car.id), label, FEE).note("Delivered at once").refused(full));

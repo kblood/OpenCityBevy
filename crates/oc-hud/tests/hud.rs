@@ -8,7 +8,7 @@ use oc_city::export::{Bounds, BoxRow, City, Rect, Tile};
 use oc_hud::{
     bindings::{Bindings, CAR, Capture, Caught, Chord, Controls, DOINGS, Did, FOOT, MENU, SIDES, Side},
     canvas::{Area, BLUE, Canvas, letter, width, wrap},
-    city_map::{CityMap, District, NORTH},
+    city_map::{Chart, CityMap, District, Flat, Ground, NORTH, Patch},
     feed::Feed,
     gps::{Gps, Roads},
     pages::{Desk, Do, Look, MapShown, MapView, Nav, Page, Pages, Row, SaveSlot, Sheet, draw_down, draw_loading, map_places},
@@ -51,7 +51,7 @@ fn small_city() -> CityMap {
             }
         }
     }
-    let mut map = CityMap::of(&City { tiles: vec![tile], parking: Vec::new(), spawn: [0.0; 3], spawn_yaw: 0.0 });
+    let mut map = CityMap::of(&City { tiles: vec![tile], parking: Vec::new(), spawn: [0.0; 3], spawn_yaw: 0.0 }, &Chart::default());
     map.districts =
         vec![District { id: "downtown".into(), polygon: vec![[-240.0, -240.0], [240.0, -240.0], [240.0, 240.0], [-240.0, 240.0]] }];
     map
@@ -126,6 +126,7 @@ fn full(w: i32, h: i32, city_at: Vec2, route: &[Vec2]) -> Shown {
             text: "You are late. The car is round the corner, and the keys are in it. Drive carefully!".into(),
         },
         dash: Some(Dash { speed: 128, gear: '3', shape: 55 }),
+        flight: Some(FlightShown { height: 1234, climb: -125, heading: 45, power: Some(58), word: "ENGINE OFF", alarm: true }),
     }
 }
 
@@ -176,7 +177,7 @@ fn no_part_draws_outside_its_place() {
                 }
             )* };
         }
-        alone!(map map, vitals vitals, stars stars, money money, gun gun, goal goal, notice notice, aim aim, tip tip, bar bar, prompt prompt, line lines, dash dash);
+        alone!(map map, vitals vitals, stars stars, money money, gun gun, goal goal, notice notice, aim aim, tip tip, bar bar, prompt prompt, line lines, dash dash, flight flight);
     }
 }
 
@@ -185,7 +186,7 @@ fn only_what_changed_is_drawn_again() {
     let city = small_city();
     let mut c = Canvas::new(640, 360);
     let first = full(640, 360, Vec2::ZERO, &[]);
-    assert_eq!(draw(&mut c, &city, &first, None), 13);
+    assert_eq!(draw(&mut c, &city, &first, None), 14);
     c.dirty = None;
     assert_eq!(draw(&mut c, &city, &first, Some(&first)), 0);
     assert_eq!(c.dirty, None);
@@ -428,6 +429,43 @@ fn the_big_map_zooms_at_the_mouse_and_keeps_a_marker() {
     assert!((map.scale - map_places(w, h).0.h as f32 / 480.0).abs() < 1e-4, "the whole city fits");
 }
 
+#[test]
+fn the_map_goes_on_past_the_city() {
+    let v = Vec2::new;
+    let chart = Chart {
+        patches: vec![
+            Patch::new(Ground::Water, v(100.0, -900.0), v(900.0, 900.0)),
+            Patch::new(Ground::Country, v(-900.0, -900.0), v(100.0, 900.0)),
+            Patch::new(Ground::Paved, v(-300.0, -20.0), v(-200.0, 20.0)),
+            Patch::oval(Ground::Water, v(0.0, 60.0), v(40.0, 20.0)),
+            Patch::new(Ground::Pad, v(110.0, 0.0), v(120.0, 10.0)),
+        ],
+        ..Default::default()
+    };
+    let map = CityMap::of(&City { tiles: Vec::new(), parking: Vec::new(), spawn: [0.0; 3], spawn_yaw: 0.0 }, &chart);
+    // Near and from far away.
+    for scale in [1.0, 0.0625] {
+        let ink = |x: f32, z: f32| {
+            let mut c = Canvas::new(3, 3);
+            let view = Flat { centre: v(x, z), mid: (1.5, 1.5), scale, up: NORTH };
+            map.draw(&mut c, Area::new(0, 0, 3, 3), &view, |_, _| true);
+            c.dots[16..20].to_vec()
+        };
+        let (sea, land) = (ink(5000.0, 3000.0), ink(-5000.0, -3000.0));
+        assert_ne!(sea, land);
+        assert_eq!((ink(700.0, 0.0), ink(-600.0, 0.0)), (sea.clone(), land.clone()), "at {scale}");
+        for own in [ink(-250.0, 0.0), ink(115.0, 5.0)] {
+            assert!(own != sea && own != land, "at {scale}");
+        }
+        if scale == 1.0 {
+            assert_eq!((ink(0.0, 60.0), ink(37.0, 76.0)), (sea, land), "the lake is round and lies on the land");
+        }
+    }
+    let mut view = MapView { centre: v(9999.0, 0.0), scale: 1.0 };
+    view.settle(&map, 480, 270);
+    assert_eq!(view.centre.x, 900.0, "one can look out over the sea");
+}
+
 // ---- what waits its turn ------------------------------------------------------------------------------------------------
 
 #[test]
@@ -553,7 +591,7 @@ fn every_screen_is_drawn_quickly_enough() {
     let (city, roads, at, goal) = if export.join("layout.json").exists() {
         let data = City::read(&export).unwrap();
         let t = Instant::now();
-        let mut map = CityMap::of(&data);
+        let mut map = CityMap::of(&data, &Chart::default());
         map.read_districts(&export);
         note("map of the real city".into(), t, 1);
         let t = Instant::now();
@@ -592,6 +630,7 @@ fn every_screen_is_drawn_quickly_enough() {
             bar: None,
             line: LineShown::default(),
             dash: None,
+            flight: None,
             ..shown.clone()
         };
         draw(&mut c, &city, &calm, None);

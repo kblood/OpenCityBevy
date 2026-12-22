@@ -1,0 +1,25 @@
+# The motel by day, with the alarm.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+give pistol 90
+place -338 -229.5 -90
+wait 5
+shot motel-gate
+prowl sunray-motel/front_door run
+shot motel-yard
+fire 1.5
+expect alarmed 10
+shot motel-alarm
+# They come out after somebody who stands in the street, and the car comes.
+place -329 -226 -90
+wait 7
+shot motel-street
+expect ride 60
+face -326 1 -195 0.7
+shot motel-ride
+wait 3
+shot motel-riders
+state

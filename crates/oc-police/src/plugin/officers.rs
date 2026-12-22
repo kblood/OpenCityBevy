@@ -1,6 +1,6 @@
 //! Officers on foot: warn, chase, take cover, shoot, cuff, search, and get back into the car.
 
-use super::{Arrest, CarSeen, Cop, Duty, Folk, Out, POLICE, Police, Unit, line};
+use super::{Arrest, CarSeen, Cop, Duty, Folk, Out, POLICE, Police, Unit, boats::Aboard, line};
 use crate::{
     Plan, ahead,
     crimes::Offence,
@@ -13,7 +13,7 @@ use crate::{
     yaw_of,
 };
 use bevy::prelude::*;
-use oc_city::collide::{QUAY, World as Solids};
+use oc_city::collide::World as Solids;
 use oc_contract::{
     Act, Action, Attack, Body, Clock, Dead, Focus, GetIn, GetOut, GiveWeapon, Owner, Player, Pressed, Prompt, Release, Role, Seated,
     Setback, Teleport, Town, View, Walk,
@@ -56,7 +56,8 @@ pub fn act(
     mut police: ResMut<Police>,
     mut out: Out,
     units: Query<&Unit>,
-    mut cops: Query<(Entity, &Body, &mut Cop, &mut Walk, &mut Act, Option<&Seated>), Without<Dead>>,
+    // In a boat there is only their seat.
+    mut cops: Query<(Entity, &Body, &mut Cop, &mut Walk, &mut Act, Option<&Seated>), (Without<Dead>, Without<Aboard>)>,
     mut fallen: Query<&mut Walk, (With<Cop>, With<Dead>)>,
 ) {
     fallen.iter_mut().for_each(|mut walk| *walk = Walk::default());
@@ -185,6 +186,8 @@ fn go(
     dt: f32,
     plans: &mut u32,
 ) -> bool {
+    // Nobody swims after anybody: along the shore.
+    let to = solids.ashore(to);
     let way = cop.walker.way(solids, cars, body.at, to, now, dt, plans);
     (walk.way, walk.speed) = (way, speed);
     flat(body.at).distance(to) < 0.6
@@ -404,8 +407,6 @@ fn engage(
     let hidden = plan.cover.then(|| cover(p, solids, body.at, at, t)).flatten();
     let goal = match plan.close_to {
         _ if hidden.is_some() => hidden,
-        // Nobody swims after them: along the shore.
-        Some(_) if crate::over_water(there) => Some(Vec2::new(there.x.min(QUAY - 2.0), there.y)).filter(|q| !crate::over_water(*q)),
         None => None,
         Some(_) if plan.drawn && sees && !sense.clear_shot && !t.gave_up => {
             // Round whoever is in the way.
@@ -529,7 +530,7 @@ pub fn cuff(
     let playing = pressed.as_ref().filter(|k| k.focus == Focus::Game);
     let Some(mut arrest) = p.arrest else {
         let near = |(b, c, s): (&Body, &Cop, Option<&Seated>)| s.is_none() && c.eye.sees && b.at.distance(mark.at) < 14.0;
-        if p.level.stars() > 0 && now >= p.quiet_until && mark.car.is_none() && !p.surrender && cops.iter().any(near) {
+        if p.level.stars() > 0 && now >= p.quiet_until && mark.car.is_none() && !p.surrender && (p.alongside || cops.iter().any(near)) {
             if let Some(mut prompt) = prompt {
                 prompt.offer(30, "E  GIVE UP");
             }
@@ -543,7 +544,9 @@ pub fn cuff(
         held.set_if_neq(next);
         return;
     };
-    let officer = cops.get_mut(arrest.by).ok().filter(|(b, c, _)| now >= c.down_until && b.at.distance(mark.at) < 2.2);
+    // Over the side of a boat they reach farther.
+    let holds = |b: &Body, sits: bool| if sits { p.alongside } else { b.at.distance(mark.at) < 2.2 };
+    let officer = cops.get_mut(arrest.by).ok().filter(|(b, c, s)| now >= c.down_until && holds(b, s.is_some()));
     let Some((body, mut cop, _)) = officer.filter(|_| mark.car.is_none() && p.level.stars() > 0) else {
         p.arrest = None;
         held.set_if_neq(next);

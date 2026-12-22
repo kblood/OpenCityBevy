@@ -11,8 +11,8 @@ use crate::{
     settings::{self, Settings},
     tips::{HINT, Moment, Tips},
     view::{
-        self, Aim, BarShown, Dash, GoalShown, Gun, Icon, Mark, Places, ROUTE_GOAL, ROUTE_MARKER, Search, Shown, SmallMap, SmallMapInput,
-        Stars, TipShown, Vitals, clock, dollars, map_radius, sixteenth,
+        self, Aim, BarShown, Dash, FlightShown, GoalShown, Gun, Icon, Mark, Places, ROUTE_GOAL, ROUTE_MARKER, Search, Shown, SmallMap,
+        SmallMapInput, Stars, TipShown, Vitals, clock, dollars, map_radius, sixteenth,
     },
     wants::*,
 };
@@ -55,7 +55,10 @@ impl Plugin for HudPlugin {
             .init_resource::<Bars>()
             .init_resource::<Curtain>()
             .init_resource::<OnAir>()
+            .init_resource::<Flight>()
             .init_resource::<OnPad>()
+            .init_resource::<Swims>()
+            .init_resource::<Chart>()
             .init_resource::<Hud>()
             .add_message::<NewGame>()
             .add_message::<LoadSlot>()
@@ -526,11 +529,11 @@ fn menu_sheet(menu: &Menu, wallet: Option<&Wallet>) -> Sheet {
 
 // ---- facts --------------------------------------------------------------------------------------------------------------
 
-fn load_city(town: Res<Town>, mut hud: ResMut<Hud>) {
-    if !town.is_changed() {
+fn load_city(town: Res<Town>, chart: Res<Chart>, mut hud: ResMut<Hud>) {
+    if !town.is_changed() && !chart.is_changed() {
         return;
     }
-    hud.city = CityMap::of(&town.city);
+    hud.city = CityMap::of(&town.city, &chart);
     hud.city.read_districts(&town.folder);
     hud.roads = Roads::read(&town.folder).unwrap_or_else(|e| {
         warn!("no route lines: {e}");
@@ -639,11 +642,13 @@ struct Around<'w, 's> {
     wallet: Option<Res<'w, Wallet>>,
     menu: Res<'w, Menu>,
     suspicion: Res<'w, Suspicion>,
+    flight: Res<'w, Flight>,
     bars: Res<'w, Bars>,
     curtain: Res<'w, Curtain>,
     loading: Res<'w, Loading>,
     book: Res<'w, SaveBook>,
     pad: Res<'w, OnPad>,
+    swims: Res<'w, Swims>,
     player: Query<'w, 's, PlayerParts, With<Player>>,
     cars: Query<'w, 's, (&'static Body, &'static Vehicle, Option<&'static Gear>, Has<OffRoad>)>,
 }
@@ -747,6 +752,7 @@ fn marks(hud: &Hud, blips: Option<&Blips>) -> Vec<Mark> {
         BlipIcon::Police => Icon::Police,
         BlipIcon::Enemy => Icon::Enemy,
         BlipIcon::Car => Icon::Car,
+        BlipIcon::Air => Icon::Air,
     };
     let own = hud.gps.marker.map(|at| Mark { at, icon: Icon::Marker, far: true });
     let mut marks: Vec<Mark> =
@@ -878,8 +884,7 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
         wanted: wanted.stars > 0,
         by_car: says(&["get in", "get on", "steal", "jack"]),
         by_shop: says(&["shop", "buy", "browse", "garage", "counter"]),
-        // Air and strength stand there only for swimmers.
-        swims: car.is_none() && game.bars.0.contains_key("water"),
+        swims: game.swims.0,
     };
     let tip = if settings.tips { hud.tips.step(dt, &moment) } else { None };
 
@@ -896,6 +901,14 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
             title: t.title.into(),
             text: bindings.say(t.text, side),
             hint: bindings.say(HINT, side),
+        }),
+        flight: game.flight.0.as_ref().map(|f| FlightShown {
+            height: f.height.round() as i32,
+            climb: (f.climb * 5.0).round() as i32 * 2,
+            heading: f.heading.round() as u16 % 360,
+            power: f.power.map(|p| (p.clamp(0.0, 1.0) * 58.0).round() as u8),
+            word: f.word,
+            alarm: f.alarm,
         }),
         bar: game.bars.0.values().next().map(|b| BarShown {
             text: b.text.clone(),

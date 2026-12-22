@@ -1,0 +1,20 @@
+# The frame time on the roof of the tower, over the city, by day and by night.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+# The roof, over the city.
+put 496.1 107.4 69 180
+wait 1
+face 300 60 100 1.5
+shot tower-roof-west
+face 496 40 -200 1.5
+shot tower-roof-south
+frames 8 roof-day
+hour 22.5
+wait 2
+face 496 40 -200 1.5
+shot tower-roof-night
+frames 8 roof-night
+state

@@ -1,0 +1,70 @@
+{
+  "id": "customer-survey",
+  "name": "Customer Survey",
+  "giver": "Odo Brandt",
+  "giver_seed": 4701,
+  "about": "The Courtesy has Lem in the back rooms of the Sunray Motel. They sent me a survey about it. I have only given twos and threes.",
+  "call": [
+    "Odo: Lem is in trouble.",
+    "Remy: What kind?",
+    "Odo: The kind with my sister on the other line.",
+    "Odo: The Sunray Motel, in the Corridor. Bring patience. I'll bring the shotgun."
+  ],
+  "pays": 1150,
+  "quiet": 300,
+  "after": ["quiet-exit"],
+  "start": [-318.0, -163.5],
+  "hideout": "sunray-motel",
+  "people": {
+    "odo": { "name": "Odo", "seed": 4701, "at": [-315.0, -163.5], "yaw": -1.57, "does": "waits" },
+    "lem": { "name": "Lem", "seed": 4702, "at": "hideout/sunray-motel/cell", "yaw": 0.0, "does": "waits", "from": 1 }
+  },
+  "cars": {
+    "wagon": { "name": "Odo's Halden", "model": "halden_suv", "paint": "#6b5138", "at": [-327.0, -160.2], "yaw": -1.5708 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["odo"], "radius": 8.0, "text": "Talk to Odo.",
+      "lines": [
+        "Odo: Lem sold the Courtesy a television.",
+        "Remy: Did it work?",
+        "Odo: It was theirs. They had already bought it back once.",
+        "Odo: Now he sits in the back rooms until somebody pays for his manners.",
+        "Remy: How much do they want?",
+        "Odo: They would not say. They sent a survey. How satisfied am I, from one to ten.",
+        "Odo: Here. My father's shotgun. He only used it to end conversations."
+      ] },
+    { "goal": "go", "to": "hideout/sunray-motel/cell", "radius": 2.2, "gives": [["shotgun", 24]], "needs": ["lem"],
+      "text": "Find Lem in the back rooms of the motel, quietly or not.",
+      "says": ["Odo: It's the yard at the back. There's a gate, an alley, and a hole in the fence."] },
+    { "goal": "talk", "with": ["lem"], "radius": 5.0, "text": "Talk to Lem.",
+      "lines": [
+        "Lem: I already gave you a ten! I gave you two tens!",
+        "Remy: Odo sent me.",
+        "Lem: Is he angry?",
+        "Remy: He sighed.",
+        "Lem: Oh no. Then stay behind me. No. I stay behind you."
+      ] },
+    { "goal": "lead", "who": ["lem"], "to": [-318.0, -163.5], "radius": 8.0, "needs": ["odo"], "text": "Bring Lem out to Odo in the street.",
+      "says": ["Lem: The alley is best. I know, because that's where they buy my radios."] },
+    { "goal": "lose_wanted", "when": "seen", "needs": ["lem"], "text": "Make sure that nobody follows you." },
+    { "goal": "lead", "who": ["lem"], "to": "shop-pawn-1-door", "radius": 11.0,
+      "text": "Drive Lem home to Three Rings Pawn.",
+      "says": [
+        "Odo: Take my car, and take him. I need to stand here for a moment and breathe.",
+        "Lem: I left something at the lake, by the way. Eleven radios. In the reeds.",
+        "Remy: Whose radios?",
+        "Lem: That's a very old-fashioned question."
+      ] },
+    { "goal": "talk", "text": "Answer the phone.",
+      "lines": [
+        "Pruitt: This is a courtesy call. How would you rate your visit to our motel?",
+        "Remy: I took a person out of your back room.",
+        "Pruitt: And very neatly. Would you like to do that for us? There's a badge.",
+        "Remy: No.",
+        "Pruitt: Then a truce. The bank still owes us for June. It never fills in our survey.",
+        "Remy: You're offended by a bank.",
+        "Pruitt: Deeply. Thank you for your time. I'll put you down as a nine."
+      ] }
+  ],
+  "thanks": "Lem is home, and my sister has hung up. $n. I gave the motel a one."
+}

@@ -3,8 +3,10 @@
 //
 //   node scripts/smoke.mjs [--exe <OpenCityBevy.exe>] [--out <dir>] [--size 1920x1080] [--limit <seconds>] [--play <script>]
 //
-// Then it plays scripts/water.play (a bathe, a dive and four boats) and measures the frame time over the bay (scripts/water-speed.play)
-// and among an army at five stars (scripts/play/army-speed.txt): pictures in <dir>/<name>, what happened in <name>.log.
+// Then it plays scripts/water.play (a bathe, a dive and four boats), scripts/play/tower.txt (Sawgrass Tower and its roof) and
+// scripts/play/bay.txt (the police boats) side by side, and measures the frame time over the bay (scripts/water-speed.play), among an
+// army at five stars (scripts/play/army-speed.txt) and high over the city (tests/play/flight-speed.txt), one after another:
+// pictures in <dir>/<name>, what happened in <name>.log.
 // With --play <script> it plays that script instead (src/play.rs), and play.log beside the pictures holds what happened.
 // Without --exe it takes the release build from cargo's target folder. Exit 0 only when every check passed.
 import { spawn } from 'node:child_process';
@@ -19,8 +21,8 @@ const option = (name, otherwise) => { const i = args.indexOf(name); return i >= 
 const program = process.platform === 'win32' ? 'OpenCityBevy.exe' : 'OpenCityBevy';
 const exe = resolve(option('--exe', join(process.env.CARGO_TARGET_DIR ?? join(root, 'target'), 'release', program)));
 const out = resolve(option('--out', join(root, 'test-results', 'smoke')));
-const script = option('--play', join(root, 'scripts/play/hideouts-quiet.txt'));
-const limit = Number(option('--limit', '300'));
+const script = option('--play', join(root, 'scripts/play/hideouts-tower-quiet.txt'));
+const limit = Number(option('--limit', script ? '900' : '300'));
 if (!existsSync(exe)) { console.error(`smoke: ${exe} is missing; build it first (cargo build --release)`); process.exit(2); }
 
 const report = join(out, 'smoke.json');
@@ -61,22 +63,30 @@ child.on('close', code => {
   further(r.pass && code === 0 ? 0 : code || 1);
 });
 
-function further(result, scripts = ['play/hideouts-loud.txt']) {
-  const [file, ...rest] = scripts;
-  if (own || !file) process.exit(result);
+// The scripts that only look at things run side by side; those that measure the frame time run one at a time, after them.
+async function further(result) {
+  if (own) process.exit(result);
+  const looked = await Promise.all(['play/hideouts-motel-quiet.txt', 'play/hideouts-motel-loud.txt', 'play/hideouts-tower-loud.txt'].map(file => play(file, 300)));
+  for (const file of ['play/hideouts-roof-speed.txt']) looked.push(await play(file, 240));
+  process.exit(result || looked.find(code => code !== 0) || 0);
+}
+
+function play(file, limit) {
   const name = basename(file, extname(file));
   const [dir, log] = [join(out, name), join(out, `${name}.log`)];
   mkdirSync(dir, { recursive: true });
   const told = openSync(log, 'w');
-  const game = spawn(exe, ['--play', join(root, 'scripts', file), '--draw', '--out', dir, '--limit', '420', '--size', option('--size', '1920x1080')], {
+  const game = spawn(exe, ['--play', join(root, 'scripts', file), '--draw', '--out', dir, '--limit', String(limit), '--size', option('--size', '1920x1080')], {
     cwd: root, env, windowsHide: true, stdio: ['ignore', told, told],
   });
-  const timer = stop(game, 450);
-  game.on('error', e => { console.error(`smoke: ${e.message}`); process.exit(2); });
-  game.on('exit', code => {
-    clearTimeout(timer);
-    for (const line of readFileSync(log, 'utf8').split('\n')) if (/^ERROR|FAILED|FRAMES|^play:|panicked/.test(line)) console.log(`smoke: ${name} ${line.trim()}`);
-    console.log(`smoke: ${name} ${code === 0 ? 'PASS' : 'FAIL'}, exit ${code}`);
-    further(result || (code ?? 1), rest);
+  const timer = stop(game, limit + 40);
+  return new Promise(done => {
+    game.on('error', e => { console.error(`smoke: ${e.message}`); process.exit(2); });
+    game.on('exit', code => {
+      clearTimeout(timer);
+      for (const line of readFileSync(log, 'utf8').split('\n')) if (/^ERROR|FAILED|FRAMES|^play:|panicked/.test(line)) console.log(`smoke: ${name} ${line.trim()}`);
+      console.log(`smoke: ${name} ${code === 0 ? 'PASS' : 'FAIL'}, exit ${code}`);
+      done(code ?? 1);
+    });
   });
 }

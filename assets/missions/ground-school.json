@@ -1,0 +1,81 @@
+{
+  "id": "ground-school",
+  "name": "Ground School",
+  "giver": "Birdie Halloran",
+  "giver_seed": 4403,
+  "about": "I've got a plane, a sky and two thousand leaflets. What I haven't got is a way to the airstrip. I don't do roads.",
+  "call": [
+    "Birdie: Is this the one who drives? Iona says that you're calm in cars!",
+    "Remy: Who is this?",
+    "Birdie: Birdie Halloran! I fly! I'm on a pavement in Midrise and I'm holding on to a lamp.",
+    "Birdie: Bring something with doors. And come quickly, there's a bus looking at me."
+  ],
+  "pays": 1200,
+  "after": ["open-house"],
+  "start": [-320.0, 308.4],
+  "people": {
+    "birdie": { "name": "Birdie", "seed": 4403, "at": [-323.0, 308.4], "yaw": 1.5708, "does": "waits" }
+  },
+  "cars": {
+    "linden": { "name": "a borrowed Linden", "model": "linden_saloon", "paint": "#8a9a5b", "at": [-334.0, 311.2], "yaw": -1.5708 },
+    "plover": { "name": "the yellow Plover", "model": "plover_plane", "paint": "#e8b84a", "at": [-835.0, 40.0], "yaw": -1.5708 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["birdie"], "radius": 8.0, "text": "Talk to Birdie.",
+      "lines": [
+        "Birdie: Is that a car? It's very low. Low things bump into things.",
+        "Remy: I hear that you fly upside down.",
+        "Birdie: There's nothing up there! Down here there are people with bags!",
+        "Birdie: Take me to the airstrip. I'll shut my eyes, and you tell me nice things."
+      ] },
+    { "goal": "lead", "who": ["birdie"], "to": [-722.0, -14.5], "radius": 16.0, "text": "Drive Birdie to the airstrip, west of the city.",
+      "says": [
+        "Birdie: Are we moving?",
+        "Remy: We're standing at a light.",
+        "Birdie: I hate it. How do you live like this?",
+        "Remy: That was a pigeon.",
+        "Birdie: Good for him. He knows where to go when it gets difficult."
+      ] },
+    { "goal": "lead", "who": ["birdie"], "to": [-826.0, 34.0], "radius": 9.0, "text": "Walk with Birdie to the yellow plane.",
+      "says": ["Birdie: Grass! Wind! Nothing coming from the left! Oh, that's better. Come on!"] },
+    { "goal": "talk", "with": ["birdie"], "radius": 10.0, "text": "Listen to Birdie's lesson.",
+      "lines": [
+        "Birdie: Power forward, count to six, and then pull as if you mean it.",
+        "Remy: And landing?",
+        "Birdie: That's falling, with manners. One thing after the other!",
+        "Birdie: The leaflets are in the back. \"Vote Fairweather\". He pays by the thousand.",
+        "Remy: What does it say on the other side?",
+        "Birdie: Oh, that's Iona's. \"Is your name on our list? Ask the bank.\" Pretty, isn't it?"
+      ] },
+    { "goal": "enter", "car": "plover", "needs": ["birdie"], "text": "Get into the yellow plane." },
+    { "goal": "go", "car": "plover", "to": [-420.0, 0.0], "radius": 110.0, "level": [50.0, 320.0], "needs": ["birdie"],
+      "text": "Taxi to the runway, take off and climb towards the city.",
+      "says": ["Birdie: Out to the long bit, turn into the wind, and full power! Don't look at the fence!"] },
+    { "goal": "collect", "car": "plover", "at": [[490.0, -150.0], [670.0, 38.0], [490.0, 230.0]], "radius": 95.0, "level": [60.0, 320.0],
+      "needs": ["birdie"], "text": "Fly once round Sawgrass Tower.",
+      "says": [
+        "Birdie: Look at that! You're flying! Your face has gone a lovely colour!",
+        "Birdie: Now once round the tower, so that he sees where his money goes."
+      ] },
+    { "goal": "collect", "car": "plover", "at": [[72.0, 90.0], [-304.0, 314.0], [-275.0, -308.0]], "radius": 85.0, "level": [35.0, 240.0],
+      "needs": ["birdie"], "text": "Drop the leaflets over the plaza, Midrise and the Corridor.",
+      "says": ["Birdie: Leaflets! Low, please, but not hairdresser low!"] },
+    { "goal": "deliver", "car": "plover", "to": [-900.0, 0.0], "radius": 190.0, "level": [-1.0, 5.0], "needs": ["birdie"],
+      "text": "Land on the runway and stop.",
+      "says": ["Birdie: Home! Line up early, power off, and hold her off the ground until she sulks!"] },
+    { "goal": "talk", "with": ["birdie"], "radius": 14.0, "text": "Get your breath back with Birdie.",
+      "lines": [
+        "Birdie: Down, and still one plane! Most of it is luck. The rest is me shouting.",
+        "Remy: How long have you flown from here?",
+        "Birdie: Eleven years! Post, flowers, once a goat. And the registry, of course.",
+        "Remy: The land registry?",
+        "Birdie: Forty boxes, the week of that flood. Out to the island. They were dry as toast!",
+        "Remy: And you never told anybody?",
+        "Birdie: Nobody ever asked! I thought that everybody knew!",
+        "Remy: Who paid for it?",
+        "Birdie: A man in a white suit. He gave me a hard hat. For a plane!"
+      ] }
+  ],
+  "thanks": "$n and a landing you can walk away from! Next time we'll do it without the bounce!",
+  "news": { "sol-y-asfalto": "It rains paper on the promenade! Somebody up there has beautiful handwriting." }
+}

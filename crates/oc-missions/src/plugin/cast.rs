@@ -5,8 +5,9 @@ use super::{
     stage::{Hero, Stage},
 };
 use crate::{
-    drive::{Driver, Feet, HUNT_GONE, HUNT_PACE, HUNT_REPLAN, Hunt, kerb},
-    map::{Map, forward, heading, left},
+    drive::{Driver, Feet, HUNT_GONE, HUNT_PACE, HUNT_REPLAN, Hunt, kerb, sail},
+    map::{Map, forward, heading, left, turn},
+    sea,
 };
 use bevy::prelude::*;
 use oc_contract::*;
@@ -35,6 +36,10 @@ pub struct Extra {
     /// The name in the mission file.
     pub id: String,
     pub car: bool,
+    /// It goes on water, straight at its aim.
+    pub boat: bool,
+    /// A boat or an aircraft that was here before us and stays afterwards, and whose it was.
+    borrowed: Option<Keeper>,
     since: f64,
     /// It has a body.
     pub there: bool,
@@ -76,6 +81,8 @@ pub struct NewPerson<'a> {
     pub role: Role,
     pub seed: u32,
     pub at: Vec2,
+    /// How high they stand, when that is not the street.
+    pub height: Option<f32>,
     pub yaw: f32,
     pub weapon: Option<&'a str>,
 }
@@ -92,7 +99,8 @@ pub struct NewCar<'a> {
 impl Troupe {
     pub fn person(&mut self, job: Job, new: NewPerson, st: &mut Stage) -> Entity {
         let entity = st.commands.spawn_empty().id();
-        let at = st.ground(new.at);
+        let mut at = st.ground(new.at);
+        at.y = new.height.unwrap_or(at.y);
         st.make_person.write(MakePerson { entity, owner: MISSIONS, role: new.role, seed: new.seed, at, yaw: new.yaw });
         let mut extra = Extra::new(entity, job, new.id, false, new.yaw, st.now());
         extra.weapon = new.weapon.map(Into::into);
@@ -101,6 +109,19 @@ impl Troupe {
     }
 
     pub fn car(&mut self, job: Job, new: NewCar, st: &mut Stage) -> Entity {
+        let craft = sea::is_boat(new.model) || sea::is_aircraft(new.model);
+        if let Some(entity) = craft.then(|| st.free_craft(new.model, new.at)).flatten() {
+            // One that lies or stands there already. If it is somewhere else it is brought.
+            let whose = st.vehicles.get_mut(entity).map(|mut v| std::mem::replace(&mut v.keeper, Keeper::Story)).ok();
+            if st.at(entity).is_none_or(|p| p.distance(new.at) > 6.0) {
+                let at = st.ground(new.at);
+                st.teleport.write(Teleport { who: entity, at, yaw: new.yaw });
+            }
+            let mut extra = Extra::new(entity, job, new.id, true, new.yaw, st.now());
+            (extra.borrowed, extra.boat) = (whose, sea::is_boat(new.model));
+            self.list.push(extra);
+            return entity;
+        }
         let entity = st.commands.spawn_empty().id();
         let at = st.ground(new.at);
         st.make_car.write(MakeCar {
@@ -113,7 +134,9 @@ impl Troupe {
             yaw: new.yaw,
             motion: new.motion,
         });
-        self.list.push(Extra::new(entity, job, new.id, true, new.yaw, st.now()));
+        let mut extra = Extra::new(entity, job, new.id, true, new.yaw, st.now());
+        extra.boat = sea::is_boat(new.model);
+        self.list.push(extra);
         entity
     }
 
@@ -147,7 +170,9 @@ impl Troupe {
             if job.is_some_and(|j| j != e.job) {
                 return true;
             }
-            if e.car && me.is_some() && st.vehicles.get(e.entity).is_ok_and(|v| v.seats.contains(&me)) {
+            if let Some(whose) = e.borrowed {
+                give_back(e.entity, whose, st);
+            } else if e.car && me.is_some() && st.vehicles.get(e.entity).is_ok_and(|v| v.seats.contains(&me)) {
                 st.release.write(Release { entity: e.entity, to: CORE });
             } else {
                 st.commands.entity(e.entity).try_despawn();
@@ -179,6 +204,12 @@ impl Troupe {
             let (at, seated, owner) = (flat(body.at), seated.copied(), owner.map_or("", |o| o.0));
             if !e.there {
                 (e.there, e.since) = (true, now);
+            }
+            if let Some(whose) = e.borrowed {
+                if e.leaving.is_some() {
+                    give_back(e.entity, whose, st);
+                }
+                return e.leaving.is_none();
             }
             if owner != MISSIONS && !owner.is_empty() {
                 match e.taken {
@@ -255,6 +286,15 @@ impl Troupe {
     }
 }
 
+/// A borrowed boat or aircraft belongs to whoever had it before.
+fn give_back(craft: Entity, whose: Keeper, st: &mut Stage) {
+    if let Ok(mut v) = st.vehicles.get_mut(craft)
+        && v.keeper == Keeper::Story
+    {
+        v.keeper = whose;
+    }
+}
+
 /// Sets an act without undoing a fall, a fight or a car door.
 fn calm(act: &mut Act, to: Act) {
     if matches!(*act, Act::Move | Act::Talk | Act::CallPhone | Act::Cower | Act::HandsUp) && *act != to {
@@ -269,6 +309,8 @@ impl Extra {
             job,
             id: id.into(),
             car,
+            boat: false,
+            borrowed: None,
             since: now,
             there: false,
             leaving: None,
@@ -290,6 +332,15 @@ impl Extra {
             drive_to: Vec2::INFINITY,
             limit: 11.2,
             hunt: Hunt::default(),
+        }
+    }
+
+    /// Out of whatever they sit in, after a moment.
+    pub fn climb_out(&mut self, st: &mut Stage) {
+        self.pause += st.dt();
+        if self.pause > 0.6 {
+            self.pause = 0.0;
+            st.get_out.write(GetOut { who: self.entity, dive: false });
         }
     }
 
@@ -368,7 +419,7 @@ impl Extra {
             self.stand(st, heading(at - me), Act::Move);
             if st.now() - self.asked > 0.25 {
                 self.asked = st.now();
-                let chest = st.ground(at) + Vec3::Y * 1.2;
+                let chest = st.bodies.get(target).map_or(st.ground(at), |b| b.1.at) + Vec3::Y * 1.2;
                 st.attack.write(Attack { who: self.entity, target: chest, skill });
             }
         } else {
@@ -405,6 +456,9 @@ impl Extra {
     /// Drives there over the streets, `pace` times the limit, and stops at the kerb when `stop`. True on arrival.
     pub fn drive(&mut self, st: &mut Stage, map: &Map, to: Vec2, pace: f32, stop: bool) -> bool {
         let Some(pose) = st.pose(self.entity) else { return false };
+        if self.boat {
+            return self.sail(st, to, (pace * 0.7).min(1.0), stop);
+        }
         if self.drive_to.distance(to) > 1.0 || self.driver.is_stuck() {
             self.drive_to = to;
             let (Some(a), Some(b)) = (map.nearest_lane(pose.at, Some(pose.yaw)), map.nearest_lane(to, None)) else { return false };
@@ -421,10 +475,28 @@ impl Extra {
         self.follow(st, self.limit * pace, stop)
     }
 
+    /// Steers a boat straight there; the mission's places leave the way free. True on arrival.
+    pub fn sail(&mut self, st: &mut Stage, to: Vec2, pace: f32, stop: bool) -> bool {
+        let Some(pose) = st.pose(self.entity) else { return false };
+        let turning = turn(self.yaw, pose.yaw) / st.dt().max(1e-3);
+        self.yaw = pose.yaw;
+        let there = pose.at.distance(to) < 9.0;
+        if there && stop {
+            self.brake(st);
+        } else {
+            self.feet(st, sail(pose, turning, to, pace));
+        }
+        there
+    }
+
     /// A rival's car after the player: by road from afar, straight at them close by.
     pub fn hunt(&mut self, st: &mut Stage, map: &Map, hero: &Hero) {
         let Some(pose) = st.pose(self.entity) else { return };
         let dt = st.dt();
+        if self.boat {
+            self.sail(st, hero.at(), 0.8, false);
+            return;
+        }
         if self.hunt.is_close(hero.off(pose.at)) {
             let (aim, pace) = Hunt::aim(pose, hero.pose);
             let feet = self.driver.at(pose, aim, pace, dt);
@@ -446,7 +518,7 @@ impl Extra {
     pub fn hunt_failed(&self, st: &Stage, hero: &Hero) -> bool {
         st.pose(self.entity).is_some_and(|p| {
             let off = hero.off(p.at);
-            off > HUNT_GONE || (self.driver.is_stuck() && off > 45.0)
+            (!self.boat && off > HUNT_GONE) || (self.driver.is_stuck() && off > 45.0)
         })
     }
 

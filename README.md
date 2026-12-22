@@ -1,6 +1,6 @@
 # OpenCityBevy
 
-An experiment: the open city from [OpenCity](https://github.com/kblood/OpenCity) in Rust with the [Bevy](https://bevyengine.org) engine (0.20.1), in a pixelated low-resolution 3D style. Walk around the city, take a car, work, shop, fight, and keep away from the police.
+An experiment: the open city from [OpenCity](https://github.com/kblood/OpenCity) in Rust with the [Bevy](https://bevyengine.org) engine (0.20.1), in a pixelated low-resolution 3D style. Walk around the city, take a car, a boat or an aircraft, work, shop, fight, and keep away from the police.
 
 The main desktop game is [OpenCityUnity](https://github.com/kblood/OpenCityUnity). The game's systems (traffic, people, police, weapons, missions, shops, sound and more) are moved over one by one, a crate each.
 
@@ -48,7 +48,28 @@ In a car or on a motorbike (A and D lean it into the turn, Space is the rear bra
 | Right mouse, left mouse | LB, RB | aim and fire out of the car |
 | Mouse wheel | left | change weapon |
 
-The pause menu lists all of them under Controls, where most can be changed.
+In the water: C dives, Space comes up and climbs out at ladders and jetties, Shift swims faster. F boards a boat from a pontoon or out of the water, and gets off again. A boat steers like a car; under sail W and S work the sheet.
+
+In an aircraft (F gets in and out; in the air it jumps, and Space opens the parachute):
+
+| Keys | Gamepad | Helicopter | Plane |
+| --- | --- | --- | --- |
+| W, S | left stick | lean forwards, back | nose down, up; on the ground W speeds up and S brakes, and lifts off once it is fast enough |
+| A, D | left stick | lean left, right | bank left, right |
+| Q, E | LB, RB | turn left, right | rudder |
+| Space, Shift | RT, LT | up, down | more, less throttle |
+
+The airfield is west of the city, at the end of the road through the fields; an ultralight that anybody may take stands in a field on the way. There is a helicopter for everybody on the pad at the bay, a seaplane at its dock on the quay, and more on the roofs of the hospital and the police station, with stairs from the street. The map shows the airfield, the field, the pad at the bay and the dock.
+
+The story begins on the phone: when it rings, take it out with T and answer. It goes on the same way, and the phone also keeps messages and other jobs.
+
+Nine shops can be bought at their own counters, where the money they earn is also collected. Four homes are for sale too, each with a bed to save the game in, and a broker on the quay sells boats and aircraft. [docs/ECONOMY.md](docs/ECONOMY.md) has the prices.
+
+From two stars on the police have boats out on the bay, and they warn before they shoot.
+
+Sawgrass Tower stands downtown. Its lobby is open to everybody. Lifts go to the 30th floor, where nobody is welcome, and there is room for a helicopter on the roof.
+
+The pause menu lists the keys under Controls, where most can be changed.
 
 ## Build and run
 

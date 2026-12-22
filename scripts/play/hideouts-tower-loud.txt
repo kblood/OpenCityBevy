@@ -1,28 +1,10 @@
-# The same two by day, with the alarm.
+# The tower by day, with the alarm.
 wait 2
 tap backspace 3
 weather clear
 hour 14
 guard
 give pistol 90
-place -338 -229.5 -90
-wait 5
-shot motel-gate
-prowl sunray-motel/front_door run
-shot motel-yard
-fire 1.5
-expect alarmed 10
-shot motel-alarm
-# They come out after somebody who stands in the street, and the car comes.
-place -329 -226 -90
-wait 7
-shot motel-street
-expect ride 60
-face -326 1 -195 0.7
-shot motel-ride
-wait 3
-shot motel-riders
-state
 place 492 24 0
 wait 5
 shot tower-front
@@ -57,19 +39,8 @@ shot tower-signing-room
 put 488.1 107.4 48.5 0
 wait 1
 shot tower-office
-# The roof, over the city.
 put 496.1 107.4 69 180
 wait 1
-face 300 60 100 1.5
-shot tower-roof-west
-face 496 40 -200 1.5
-shot tower-roof-south
-frames 8 roof-day
 face 480 101 60 1.5
 shot tower-roof-guards
-hour 22.5
-wait 2
-face 496 40 -200 1.5
-shot tower-roof-night
-frames 8 roof-night
 state

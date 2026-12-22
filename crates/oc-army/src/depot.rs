@@ -106,6 +106,7 @@ pub struct Watch {
     pub alarm: bool,
     /// For missions that sneak in: no alarm until a guard sees somebody or a shot falls. Otherwise the gate raises it.
     pub quiet: bool,
+    guests: bool,
     inside: bool,
     calls_at: f64,
     calm_since: f64,
@@ -114,6 +115,15 @@ pub struct Watch {
     last: f64,
 }
 impl Watch {
+    pub fn rules(&mut self, quiet: bool, guests: bool) {
+        // An alarm from before is forgotten when a visit begins.
+        self.alarm &= !guests || self.guests;
+        (self.quiet, self.guests) = (quiet, guests);
+    }
+    /// The player is taken for somebody who belongs there.
+    pub fn welcome(&self) -> bool {
+        self.guests && !self.alarm
+    }
     pub fn step(&mut self, depot: &Depot, n: &Notice) -> Vec<News> {
         let mut news = vec![];
         let off = depot.off(n.at);
@@ -123,9 +133,10 @@ impl Watch {
             news.push(News::Entered);
         }
         self.inside = off < 0.0;
-        self.seen_for = if n.seen && self.inside { self.seen_for + dt } else { 0.0 };
+        let (welcome, quiet) = (self.welcome(), self.quiet || self.guests);
+        self.seen_for = if n.seen && self.inside && !welcome { self.seen_for + dt } else { 0.0 };
         // Half a second to get out of sight again.
-        let caught = self.inside && (!self.quiet || self.seen_for > 0.5) || n.noise && off < 60.0;
+        let caught = self.inside && (!quiet || self.seen_for > 0.5) || n.noise && off < 60.0;
         if caught && !self.alarm {
             self.alarm = true;
             news.push(News::Alarm(4));
@@ -137,7 +148,7 @@ impl Watch {
             self.took = Some(car);
             news.push(News::Stolen(car));
             // Somebody hears an engine start, unless nobody is looking.
-            if !self.quiet || self.alarm || n.seen {
+            if !quiet || self.alarm || n.seen {
                 self.alarm = true;
                 news.push(News::Alarm(5));
             }
@@ -153,7 +164,7 @@ impl Watch {
         } else if n.now - self.calm_since > CALM {
             self.alarm = false;
         }
-        if n.seen && !self.alarm && (0.0..CALL).contains(&off) && n.now >= self.calls_at {
+        if n.seen && !self.alarm && !welcome && (0.0..CALL).contains(&off) && n.now >= self.calls_at {
             self.calls_at = n.now + CALL_AGAIN;
             news.push(News::Call);
         }

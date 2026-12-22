@@ -47,7 +47,8 @@ pub struct Pilot {
 
 /// What is in the way at a point, from above.
 fn roof(town: &Town, p: Vec2) -> f32 {
-    town.solids.ground(p, 400.0, 2.0)
+    // It floats down to the water, not to the bottom.
+    town.solids.ground(p, 400.0, 2.0).max(crate::SEA)
 }
 
 fn manner(mark: &Mark) -> &'static str {

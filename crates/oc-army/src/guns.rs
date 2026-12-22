@@ -24,7 +24,9 @@ pub const SHELL_NEAR: f32 = 16.0;
 /// It is not fired when something stands in the way: it may end this far from the target.
 pub const SHELL_OFF: f32 = 4.0;
 /// Whoever is this near to the target has hold of it, or is about to.
-pub const HOLD: f32 = 2.4;
+pub const HOLD: f32 = 3.0;
+/// A round that misses may still hit somebody this far behind the target.
+const BEHIND: f32 = 15.0;
 
 /// A turret's own angles: yaw from the vehicle's nose to the left, pitch up.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -145,7 +147,10 @@ pub struct Mark<T> {
 pub fn trace<T: Copy>(world: &World, marks: &[Mark<T>], from: Vec3, way: Vec3, range: f32) -> (Vec3, Option<T>) {
     let mut far = world.sweep(from, way, range, 0.02);
     if way.y < -1e-3 {
-        far = far.min((from.y / -way.y).max(0.0));
+        // Down to the street, or on into the bay as deep as a swimmer's chest.
+        let down = |y: f32| ((from.y - y) / -way.y).max(0.0);
+        let floor = world.ground(flat(from + way * down(0.0)), 0.05, 0.0);
+        far = far.min(down(floor.clamp(crate::SEA - 1.0, 0.0)));
     }
     let mut hit = None;
     let level = flat(way);
@@ -185,14 +190,15 @@ fn enters(p: &Plan, from: Vec2, way: Vec2) -> Option<f32> {
     (near < far).then_some(near)
 }
 
-/// Whether all of these stay well off the line of fire from `a` to `b`, also behind the target.
-pub fn clear_of(a: Vec2, b: Vec2, others: impl Iterator<Item = Vec2>, wide: f32) -> bool {
+/// Whether all of these stay well off the line of fire from `a` to `b`, also behind the target. The line is `wide` at the gun and
+/// widens by `cone` a metre, as the rounds scatter.
+pub fn clear_of(a: Vec2, b: Vec2, others: impl Iterator<Item = Vec2>, wide: f32, cone: f32) -> bool {
     let way = b - a;
     let far = way.length();
     let dir = way / far.max(0.01);
     others.map(|p| p - a).all(|d| {
         let along = d.dot(dir);
-        along < 0.2 || along > far + 8.0 || (d - dir * along).length() > wide + along * 0.02
+        along < 0.2 || along > far + BEHIND || (d - dir * along).length() > wide + along * cone
     })
 }
 
@@ -217,7 +223,11 @@ mod tests {
         let (_, hit) = trace(&world, &[person(0.0), person(9.0)], from, way, RANGE);
         assert_eq!(hit, Some(9), "the nearer one stands in the way");
         assert_eq!(trace(&world, &[person(0.0)], from, way, RANGE).1, Some(0));
-        assert!(!clear_of(flat(at), flat(to), [flat(person(9.0).at)].into_iter(), 1.0));
+        assert!(!clear_of(flat(at), flat(to), [flat(person(9.0).at)].into_iter(), 1.0, 0.02));
+        // Twelve metres behind the target and two beside the line: a rifle at that distance may hit them.
+        let behind = [Vec2::new(2.0, 42.0)];
+        assert!(clear_of(Vec2::ZERO, Vec2::Y * 30.0, behind.into_iter(), 0.6, 0.0));
+        assert!(!clear_of(Vec2::ZERO, Vec2::Y * 30.0, behind.into_iter(), 0.6, 0.1));
         let car = Plan { at: Vec2::new(-20.0, 8.0), yaw: 0.0, half: Vec2::new(1.0, 2.2) };
         let car = Mark { who: 7, at: Vec3::new(-20.0, 0.0, 8.0), height: 1.6, plan: Some(car) };
         assert_eq!(trace(&world, &[person(0.0), car], from, way, RANGE).1, Some(7));
