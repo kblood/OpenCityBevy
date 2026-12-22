@@ -37,8 +37,8 @@ reads 4 IS YOUR DOG NOW
 wait 1
 animal own
 shot 05-mine
-# It follows, and sits
-walk -166 -440
+# It follows, and sits; on the pavement, for on the road it runs from every car that comes
+walk -166 -435 20
 wait 3
 animal own
 shot 06-sits
@@ -51,6 +51,7 @@ shot 07-menu
 choose pet
 reads 3 THE WORLD OF YOU
 animal own
+reads 6 PET, PLAY, WAIT
 tap e
 wait 0.3
 choose throw
@@ -63,15 +64,18 @@ shot 09-back-again
 # It waits, and comes again
 wait 9
 animal own
+reads 6 PET, PLAY, WAIT
 tap e
 wait 0.3
 choose wait here
 reads 3 WAITS HERE
-walk -180 -440
+walk -178 -435 20
 animal own
 shot 10-waits
-walk -167 -440
+walk -167 -435 20
+animal own 1.5
 animal own
+reads 6 PET, PLAY, WAIT
 tap e
 wait 0.3
 choose come along
