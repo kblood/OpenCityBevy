@@ -1,19 +1,19 @@
-# Property as the player meets it, the parts nobody has seen yet: sleeping and saving in his own room, out of its garage again, the
-# ultralight he bought, a robbery he is in time for, and the lift and the helicopter of the tower after signing.
+# Property as the player meets it: a shop, the ultralight he bought, a robbery he is in time for, the lift and the helicopter of the
+# tower after signing, then sleeping and saving in his own room, and into its garage and out again.
 #   node scripts/smoke.mjs --play scripts/play/estate.txt --out test-results/estate
 title off
 tap backspace
 guard
 weather clear
 
-# ---- a shop and a room
+# ---- a shop
 place 88.97 93 0
 wait 2
 walk 88.97 103.0
 turn 0 0.1
 reads 20 business for sale, $900
 shot 01-barber-for-sale
-cash 1800
+cash 1000
 tap e
 wait 0.3
 choose business
@@ -21,22 +21,118 @@ reads 2 for $900?
 tap enter
 reads 3 YOURS
 tap backspace
-hour 9.5
-reads 4 Your takings are waiting
-reads 20 E  Barber · $300 waiting
-shot 02-money-waits
+
+# ---- the ultralight: bought, and flown
+hour 12
+place 596 63 -100
+wait 2
+walk 587.5 62
+turn -90 0.1
+reads 20 E  Fair Winds
+cash 5000
 tap e
 wait 0.3
-choose takings
+choose ultralight
+reads 2 for $4,800?
+tap enter
+reads 3 It stands at the airfield
+tap backspace
+place -834 11 -100
+wait 2
+walk -846.4 11
+turn 180 0.1
+reads 20 F  FLY THE
+shot 02-his-ultralight
+board drift_ultralight 20
+wait 1
+shot 03-in-it
+taxi -868 10
+taxi -884 16
+taxi -896 12
+taxi -900 -4
+fly -900 45 -300 60
+shot 04-in-the-air
+state
+air off
+
+# ---- a robbery that he is in time for: the barber's third day, about 18:20
+place 88.97 93 0
+hour 9.5
+wait 1.5
+walk 88.97 103
+reads 20 E  Barber · $300 waiting
+shot 05-money-waits
+hour 9.5
+wait 1.5
+hour 9.5
+wait 1.5
+hour 18.2
+place -38 98 90
+wait 2
+hour 18.35
+reads 4 is being robbed
+shot 06-robbed
+size 0
+wait 0.5
+shot 06-robbed-small
+size 2
+tap m
+wait 1
+shot 07-robbed-map
+tap m
+wait 0.5
+run 88.97 97
+reads 5 They ran
+shot 08-in-time
+state
+walk 88.97 103
+tap e
+reads 3 Collect the takings
+shot 09-nothing-is-gone
+tap backspace
+
+# ---- after signing: the lift and the helicopter
+hour 12
+place 492 5 0
+ending signed
+wait 2
+hour 11
+reads 4 Your takings are waiting
+walk 492.03 26.8
+turn 0 0.1
+reads 20 E  Sawgrass Tower · $4,120 waiting
+shot 10-tower-door
+tap e
+wait 0.3
+choose collect the rent
 wait 0.4
 state
-tap backspace
+choose lift to the roof
+wait 2
+state
+shot 11-roof
+reads 20 E  LIFT
+walk 495.3 71.3
+turn 180 0.1
+reads 20 F  FLY THE
+shot 12-his-helicopter
+board kestrel_heli 20
+wait 1
+shot 13-in-it
+hold space 6
+hold w+space 4
+shot 14-flying
+state
+air off
+
+# ---- a room of his own: sleeping and saving
 place -97 -183 -92
 wait 2
 walk -106.7 -186.3
 turn -90 0.1
+cash 1000
 reads 20 for sale, $600
-shot 03-room-for-sale
+shot 15-room-for-sale
 tap e
 wait 0.3
 choose buy it
@@ -45,13 +141,13 @@ tap enter
 reads 3 YOURS
 choose rest and save
 reads 3 Slot 1
-shot 04-slots
+shot 16-slots
 choose slot 1
 wait 0.3
-shot 05-slot-sure
+shot 17-slot-sure
 tap enter
 reads 4 Game saved
-shot 06-saved
+shot 18-saved
 tap backspace 2
 wait 1
 state
@@ -78,112 +174,14 @@ wait 4
 walk -121 -161
 turn 180 0.1
 wait 3
-shot 07-car-in-its-garage
+shot 19-car-in-its-garage
 walk -121 -167.6
-shot 08-at-his-car
+shot 20-at-his-car
 board mote_hatch 20
 wait 1
-shot 09-in-it
+shot 21-in-it
 hold w 1.6
 hold space 1.5
 state
-shot 10-out-again
+shot 22-out-again
 out
-
-# ---- the ultralight: bought, and flown
-hour 12
-place 596 63 -100
-wait 2
-walk 587.5 62
-turn -90 0.1
-reads 20 E  Fair Winds
-cash 5000
-tap e
-wait 0.3
-choose ultralight
-reads 2 for $4,800?
-tap enter
-reads 3 It stands at the airfield
-tap backspace
-place -834 11 -100
-wait 2
-walk -846.4 11
-turn 180 0.1
-reads 20 F  FLY THE
-shot 11-his-ultralight
-board drift_ultralight 20
-wait 1
-shot 12-in-it
-taxi -868 10
-taxi -884 16
-taxi -896 12
-taxi -900 -4
-fly -900 45 -300 60
-shot 13-in-the-air
-state
-air off
-
-# ---- a robbery that he is in time for: the barber's third day, about 18:20
-place 88.97 98 0
-hour 9.5
-wait 1.5
-hour 9.5
-wait 1.5
-hour 18.2
-place -38 98 90
-wait 2
-hour 18.35
-reads 4 is being robbed
-shot 14-robbed
-size 0
-wait 0.5
-shot 14-robbed-small
-size 2
-tap m
-wait 1
-shot 15-robbed-map
-tap m
-wait 0.5
-run 88.97 97
-reads 5 They ran
-shot 16-in-time
-state
-walk 88.97 103
-tap e
-reads 3 Collect the takings
-shot 17-nothing-is-gone
-tap backspace
-
-# ---- after signing: the lift and the helicopter
-hour 12
-place 492 5 0
-ending signed
-wait 2
-hour 11
-reads 4 Your takings are waiting
-walk 492.03 26.8
-turn 0 0.1
-reads 20 E  Sawgrass Tower · $4,120 waiting
-shot 18-tower-door
-tap e
-wait 0.3
-choose collect the rent
-wait 0.4
-state
-choose lift to the roof
-wait 2
-state
-shot 19-roof
-reads 20 E  LIFT
-walk 495.3 71.3
-turn 180 0.1
-reads 20 F  FLY THE
-shot 20-his-helicopter
-board kestrel_heli 20
-wait 1
-shot 21-in-it
-hold space 6
-hold w+space 4
-shot 22-flying
-state
-air off
