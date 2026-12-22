@@ -43,7 +43,7 @@ air kestrel_heli 760 4 300 270 0
 turn 270 -0.25
 shot 11-low-over-the-water
 fast 5
-air kestrel_heli 60 60 300 180 0
+air kestrel_heli 590 60 150 255 0
 wait 3
 fast 6
 shot 12-downtown-60
