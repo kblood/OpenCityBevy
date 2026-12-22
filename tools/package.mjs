@@ -29,7 +29,7 @@ execFileSync(process.execPath, [join(ROOT, 'tools/fetch-assets.mjs'), '--check',
 
 mkdirSync(join(out, 'assets'), { recursive: true });
 copyFileSync(exe, join(out, program));
-for (const [from, to] of [...['cars', 'vehicles', 'sky', 'economy', 'missions', 'sound', 'figures'].map(f => [`assets/${f}`, `assets/${f}`]), ['assets/imported/city-export', 'assets/city']]) {
+for (const [from, to] of [...['cars', 'vehicles', 'sky', 'economy', 'missions', 'sound', 'figures', 'aircraft'].map(f => [`assets/${f}`, `assets/${f}`]), ['assets/imported/city-export', 'assets/city']]) {
   cpSync(join(ROOT, from), join(out, to), { recursive: true });
 }
 for (const f of ['LICENSE-MIT', 'LICENSE-APACHE', 'PROVENANCE.md']) copyFileSync(join(ROOT, f), join(out, f));

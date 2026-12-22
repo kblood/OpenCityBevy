@@ -86,7 +86,7 @@ pub fn change(
 }
 
 /// Keys of our own, far from those of the vehicles.
-fn key(name: &str, i: usize) -> u64 {
+pub fn key(name: &str, i: usize) -> u64 {
     let mut h = DefaultHasher::new();
     (CORE, name, i).hash(&mut h);
     h.finish() | 1 << 63

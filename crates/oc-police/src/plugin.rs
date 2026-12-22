@@ -3,6 +3,7 @@
 // A system's queries are its types.
 #![allow(clippy::type_complexity)]
 
+mod air;
 mod extras;
 mod know;
 mod officers;
@@ -14,15 +15,15 @@ use crate::{
     Plan, drive, flat,
     force::{self, Dispatcher},
     nav, officer, roadblock, roads,
-    sight::{Eye, Sighting},
+    sight::{Crowns, Eye, Sighting},
     wanted::{CarLook, Level, Suspect},
     wants::{self, PlayerHeld, RedLanes},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_city::collide::World as Solids;
 use oc_contract::{
-    Act, Alarm, Attack, Body, Clock, Crime, Dead, Dice, GetIn, GetOut, GiveWeapon, Held, Keeper, MakeCar, MakePerson, Motion, Notice,
-    Person, Phase, PlaySound, Player, Pressed, Role, Say, Seated, Setback, Teleport, Town, Vehicle, Wanted,
+    Act, Alarm, Attack, Body, Clock, Crime, Dead, Dice, Effect, Fired, Fx, GetIn, GetOut, GiveWeapon, Held, Hurt, Keeper, MakeCar,
+    MakePerson, Motion, Notice, Person, Phase, PlaySound, Player, Pressed, Role, Say, Seated, Setback, Teleport, Town, Vehicle, Wanted,
 };
 
 /// The name in `Owner`.
@@ -47,11 +48,13 @@ impl Plugin for PolicePlugin {
             officers::cuff,
             officers::prisoners,
             extras::roadblock,
-            extras::helicopter,
+            air::helicopter,
         );
         app.init_resource::<Wanted>()
             .init_resource::<PlayerHeld>()
             .init_resource::<RedLanes>()
+            .init_resource::<wants::Concealed>()
+            .init_resource::<wants::ArmyFront>()
             .init_resource::<Police>()
             .init_resource::<wants::Watch>()
             .add_message::<wants::Report>()
@@ -61,12 +64,13 @@ impl Plugin for PolicePlugin {
             .add_message::<wants::Cuffed>()
             .add_message::<wants::Arrested>()
             .add_message::<wants::Spiked>()
+            .add_message::<wants::HitCar>()
             .add_systems(
                 Update,
                 (
                     think.chain().in_set(Phase::Think),
                     units::roll.in_set(Phase::Move),
-                    (know::hear, officers::pose).chain().in_set(Phase::React),
+                    (know::hear, air::hits, officers::pose).chain().in_set(Phase::React),
                     (extras::blips, know::tell).in_set(Phase::Show),
                 )
                     .run_if(resource_exists::<Town>),
@@ -86,8 +90,18 @@ struct Mark {
     aiming: bool,
     gave_up: bool,
     dead: bool,
+    /// High over the ground, or on or in the water.
+    flies: bool,
+    swims: bool,
+    /// Hidden from everybody, and hidden from those outside.
+    dives: bool,
+    indoors: bool,
 }
 impl Mark {
+    /// A driver on the road, for roadblocks and spikes.
+    fn drives(&self) -> bool {
+        self.car.is_some() && !self.flies && !self.swims
+    }
     fn suspect(&self) -> Suspect {
         let heading = (self.velocity.length() > 1.5).then(|| crate::yaw_of(self.velocity));
         Suspect { at: self.at, heading, car: self.look.clone() }
@@ -168,7 +182,14 @@ struct Police {
     block: Option<Standing>,
     blocks_made: u32,
     next_block: f64,
-    heli_sent: bool,
+    /// Helicopters that came in this hunt, and when the next one may.
+    helis: u32,
+    heli_at: Option<f64>,
+    /// The crew up there sees the suspect right now.
+    from_above: bool,
+    crowns: Crowns,
+    /// Where soldiers fight.
+    fronts: Vec<(Vec2, f32)>,
     spiked: Vec<Entity>,
     next_patrol: f64,
     next_try: f64,
@@ -200,7 +221,11 @@ impl Default for Police {
             block: None,
             blocks_made: 0,
             next_block: 0.0,
-            heli_sent: false,
+            helis: 0,
+            heli_at: None,
+            from_above: false,
+            crowns: Crowns::default(),
+            fronts: vec![],
             spiked: vec![],
             next_patrol: 0.0,
             next_try: 0.0,
@@ -224,7 +249,7 @@ impl Police {
     fn stand_down(&mut self) {
         self.level.clear();
         (self.hostile, self.surrender, self.arrest, self.busted) = (false, false, None, None);
-        (self.blocks_made, self.heli_sent) = (0, false);
+        (self.blocks_made, self.helis, self.heli_at, self.from_above) = (0, 0, None, false);
         self.spiked.clear();
     }
 }
@@ -308,6 +333,10 @@ struct Out<'w> {
     cuffed: MessageWriter<'w, wants::Cuffed>,
     arrested: MessageWriter<'w, wants::Arrested>,
     spiked: MessageWriter<'w, wants::Spiked>,
+    hit_car: MessageWriter<'w, wants::HitCar>,
+    hurt: MessageWriter<'w, Hurt>,
+    fired: MessageWriter<'w, Fired>,
+    effect: MessageWriter<'w, Effect>,
 }
 impl Out<'_> {
     fn radio(&mut self, text: &str) {
@@ -316,6 +345,13 @@ impl Out<'_> {
     }
     fn shout(&mut self, text: &str) {
         self.say.write(Say { who: "Officer".into(), text: text.into(), seconds: 2.0 });
+    }
+    /// Over the radio or the loudspeaker of the helicopter.
+    fn air(&mut self, text: impl Into<String>) {
+        self.say.write(Say { who: "Air unit".into(), text: text.into(), seconds: 3.0 });
+    }
+    fn fx(&mut self, kind: Fx, at: Vec3, way: Vec3, size: f32) {
+        self.effect.write(Effect { kind, at, way, size });
     }
     fn noise(&mut self, name: &str, at: Vec3) {
         self.sound.write(PlaySound { name: name.into(), at: Some(at), volume: 1.0, pitch: 1.0 });
@@ -421,8 +457,15 @@ fn observe(
     mut police: ResMut<Police>,
     people: Query<(Entity, &Body, &Person, Has<Dead>, Option<&Seated>, Option<&Act>, Has<Player>)>,
     cars: Query<(Entity, &Body, &Vehicle)>,
+    crafts: Query<&Body, (Without<Person>, Without<Vehicle>)>,
+    concealed: Res<wants::Concealed>,
+    army: Res<wants::ArmyFront>,
 ) {
     let p = &mut *police;
+    p.fronts.clone_from(&army.0);
+    if p.crowns.is_empty() {
+        p.crowns = Crowns::new(town.city.tiles.iter().flat_map(|t| &t.trees));
+    }
     if !p.loaded {
         p.loaded = true;
         let text = std::fs::read_to_string(town.folder.join("graph.json")).map_err(|e| e.to_string());
@@ -442,9 +485,10 @@ fn observe(
     p.mark = None;
     for (who, body, person, dead, seated, act, player) in &people {
         let car = seated.map(|s| s.car);
-        // Somebody in a car is where the car is.
+        // Somebody in a car, a boat or an aircraft is where that is.
         let ride = car.and_then(|c| cars.get(c).ok());
-        let (at, velocity) = ride.map_or((body.at, body.velocity), |(_, b, _)| (b.at, b.velocity));
+        let place = ride.map(|r| r.1).or(car.and_then(|c| crafts.get(c).ok())).unwrap_or(body);
+        let (at, velocity) = (place.at, place.velocity);
         p.folk.push(Folk { who, at, velocity: flat(velocity), role: person.role, dead, car });
         if !player {
             continue;
@@ -455,16 +499,26 @@ fn observe(
             p.surrender = false;
         }
         let up = p.surrender || act.is_some_and(|a| matches!(a, Act::HandsUp | Act::Cuffed));
+        let look = match (ride, car) {
+            (Some((_, _, v)), _) => Some(CarLook { model: v.model.clone(), paint: v.paint }),
+            // Not a car: one of a kind.
+            (None, Some(craft)) => Some(CarLook { model: "craft".into(), paint: craft.to_bits() as u32 }),
+            _ => None,
+        };
         p.mark = Some(Mark {
             who,
             at,
             velocity: flat(velocity),
             car,
-            look: ride.map(|(_, _, v)| CarLook { model: v.model.clone(), paint: v.paint }),
+            look,
             armed: held.as_ref().is_some_and(|h| !h.weapon.is_empty()),
             aiming: held.as_ref().is_some_and(|h| h.aiming && !h.weapon.is_empty()),
             gave_up: up || p.busted.is_some(),
             dead,
+            flies: at.y - town.solids.ground(flat(at), at.y + 0.5, 0.0) > 5.0,
+            swims: crate::over_water(flat(at)) && at.y < 1.5,
+            dives: concealed.under_water,
+            indoors: concealed.indoors,
         });
     }
 }
@@ -477,6 +531,11 @@ struct Air<'w> {
 }
 impl Air<'_> {
     fn range(&self, eye: Eye) -> f32 {
-        eye.range(crate::sight::dark(self.clock.hour), self.weather.as_ref().map_or(0.0, |w| w.fog))
+        self.range_at(eye, crate::sight::dark(self.clock.hour))
+    }
+    /// As far as `eye` sees something that lies in this much darkness.
+    fn range_at(&self, eye: Eye, dark: f32) -> f32 {
+        let (fog, rain) = self.weather.as_ref().map_or((0.0, 0.0), |w| (w.fog, w.rain));
+        eye.range(dark, fog, rain)
     }
 }

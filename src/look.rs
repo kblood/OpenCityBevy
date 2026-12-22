@@ -26,8 +26,10 @@ pub const CAR: u8 = 6;
 pub const BLOB: u8 = 7;
 pub const WATER: u8 = 8;
 pub const LIT_COOL: u8 = 9;
+/// Like a car, but only every other pixel is there: panes of aircraft.
+pub const PANE: u8 = 10;
 /// Its normals point away from the middle, and the shader keeps it a pixel wide far away.
-pub const TRUNK: u8 = 10;
+pub const TRUNK: u8 = 11;
 /// 16 + phase (0..8) * 6 + axis * 3 + lamp (0 red, 1 amber, 2 green).
 pub const SIGNAL: u8 = 16;
 

@@ -47,6 +47,8 @@ struct Gaze {
     from: Vec3,
     yaw: f32,
     range: f32,
+    /// The suspect is under water, or in a house and this eye is not.
+    hidden: bool,
 }
 
 /// One look at the player. Walls are only tried now and then.
@@ -63,14 +65,17 @@ fn gaze(
     number: u32,
 ) {
     let target = mark.at + Vec3::Y * 1.2;
-    let field = eye.eye.field(flat(g.from), g.yaw, flat(target), g.range, eye.alert(now)) || hint.lit && g.from.distance(target) < 140.0;
+    // Somebody high up in an aircraft is as far away as that.
+    let far = g.from.distance(target);
+    let looks = far < g.range.max(12.0) && eye.eye.field(flat(g.from), g.yaw, flat(target), g.range, eye.alert(now));
+    let field = !g.hidden && (looks || hint.lit && far < 140.0);
     if field && now >= *look_at {
         *look_at = now + 0.15 + (number % 6) as f64 * 0.01;
         *clear = line(solids, g.from, target);
     } else if !field {
         *clear = false;
     }
-    eye.step(dt, g.from.distance(target), g.range, field && *clear, hint);
+    eye.step(dt, far, g.range, field && *clear, hint);
 }
 
 /// Officers look for the player.
@@ -81,27 +86,52 @@ pub fn look(
     mut wanted: ResMut<Wanted>,
     mut units: Query<(&Body, &mut Unit)>,
     mut cops: Query<(&Body, &mut Cop, Has<Dead>, Option<&Seated>)>,
-    helis: Query<(&Body, &super::extras::Pilot)>,
+    mut helis: Query<(&Body, &mut super::air::Pilot)>,
 ) {
     let p = &mut *police;
     let (now, dt) = (air.clock.seconds, air.clock.dt);
     let Some(mark) = p.mark.clone().filter(|m| !m.dead) else {
-        wanted.seen = false;
+        (wanted.seen, p.from_above) = (false, false);
         return;
     };
     let suspect = mark.suspect();
-    let spot = flat(mark.at);
-    let lit = helis.iter().any(|(b, h)| h.0.lights(spot) && line(&town.solids, b.at - Vec3::Y, mark.at + Vec3::Y * 1.2));
-    let hint =
-        Hint { fits: p.level.stars() > 0 && p.level.in_area(mark.at) && p.level.fits(&suspect), shooting: now - p.shot_at < 0.6, lit };
-    let (mut seen, mut knows) = (lit, lit);
+    let looks_right = p.level.fits(&suspect);
+    let fits = p.level.stars() > 0 && p.level.in_area(mark.at) && looks_right;
+    let mut hint = Hint { fits, shooting: now - p.shot_at < 0.6, lit: false };
+    let (mut seen, mut knows) = (false, false);
+    p.from_above = false;
+    for (body, mut pilot) in &mut helis {
+        let pilot = &mut *pilot;
+        let from = body.at - Vec3::Y;
+        let target = mark.at + Vec3::Y * 1.2;
+        // In its light the night does not matter.
+        let in_light = pilot.heli.lights(mark.at);
+        let range = if in_light { air.range_at(Eye::Air, 0.0) } else { air.range(Eye::Air) };
+        let far = from.distance(target);
+        let field = pilot.heli.works() && !mark.dives && !mark.indoors && far <= range;
+        if field && now >= pilot.look_at {
+            pilot.look_at = now + 0.15;
+            pilot.clear = line(&town.solids, from, target) && p.crowns.clear(from, target);
+        } else if !field {
+            pilot.clear = false;
+        }
+        if !pilot.clear && !looks_right || !pilot.heli.works() {
+            // They changed cars where nobody saw it.
+            pilot.eye.forget();
+        }
+        hint.lit = in_light && pilot.clear && looks_right;
+        pilot.eye.step(dt, far, range, pilot.clear, hint);
+        p.from_above = pilot.clear && pilot.eye.knows;
+        seen |= pilot.clear && (pilot.eye.knows || fits);
+        knows |= p.from_above;
+    }
     for (body, mut cop, dead, seated) in &mut cops {
         if dead || seated.is_some() || now < cop.down_until {
             cop.eye.forget();
             continue;
         }
         let cop = &mut *cop;
-        let g = Gaze { from: body.at + Vec3::Y * 1.6, yaw: body.yaw, range: air.range(Eye::Foot) };
+        let g = Gaze { from: body.at + Vec3::Y * 1.6, yaw: body.yaw, range: air.range(Eye::Foot), hidden: mark.dives };
         gaze(&mut cop.eye, &mut cop.clear, &mut cop.look_at, g, &mark, &town.solids, hint, now, dt, cop.number);
         seen |= cop.eye.sees;
         knows |= cop.eye.knows && cop.eye.sees;
@@ -113,7 +143,7 @@ pub fn look(
             continue;
         }
         let unit = &mut *unit;
-        let g = Gaze { from: body.at + Vec3::Y * 1.35, yaw: body.yaw, range: air.range(Eye::Car) };
+        let g = Gaze { from: body.at + Vec3::Y * 1.35, yaw: body.yaw, range: air.range(Eye::Car), hidden: mark.dives || mark.indoors };
         gaze(&mut unit.eye, &mut unit.clear, &mut unit.look_at, g, &mark, &town.solids, hint, now, dt, unit.number);
         seen |= unit.eye.sees;
         knows |= unit.eye.knows && unit.eye.sees;

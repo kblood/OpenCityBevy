@@ -1,12 +1,12 @@
-//! What comes with many stars: the roadblock with its spike strip, and the helicopter. And the marks on the map.
+//! The roadblock with its spike strip, and the marks on the map.
 
-use super::{Duty, Out, POLICE, Police, Standing, Unit, make_unit, vacant};
+use super::{Duty, Out, POLICE, Police, Standing, Unit, air::Pilot, make_unit, vacant};
 use crate::{
     ahead, flat, force,
-    heli::{self, Heli},
+    heli::State as Flight,
     right, roadblock, shapes,
     wanted::State,
-    wants::{Helicopter, RedLanes, SpikeStrip, Spiked},
+    wants::{RedLanes, SpikeStrip, Spiked},
 };
 use bevy::prelude::*;
 use oc_contract::{Blip, BlipIcon, Blips, Body, Clock, Keeper, Owner, Town, View};
@@ -63,14 +63,14 @@ pub fn roadblock(
     // Only for a driver whose way they know.
     let stars = p.level.stars();
     let chase = matches!(p.level.state(), State::Pursuit | State::Search);
-    if stars < roadblock::FROM_STARS || !chase || mark.car.is_none() || p.blocks_made >= BLOCKS || now < p.next_block || p.busted.is_some()
-    {
+    if stars < roadblock::FROM_STARS || !chase || !mark.drives() || p.blocks_made >= BLOCKS || now < p.next_block || p.busted.is_some() {
         return;
     }
     let (Some(lead), Some(heading)) = (p.level.last_known(), p.level.heading()) else { return };
     p.next_block = now + 2.0;
     let fits = |b: &roadblock::Block| {
         b.at.distance(here) > 45.0
+            && force::hold_back(&p.fronts, here, b.at).is_none()
             && b.cars.iter().all(|c| vacant(&p.cars, &town.solids, eye, forward, c.at, c.yaw))
             && !force::in_picture(eye, forward, b.strip.at, 90.0)
     };
@@ -90,49 +90,8 @@ pub fn roadblock(
     p.block = Some(Standing { plan, since: now, strip: lying, cars });
 }
 
-/// The helicopter's own state.
-#[derive(Component)]
-pub struct Pilot(pub Heli);
-
-pub fn helicopter(
-    mut commands: Commands,
-    clock: Res<Clock>,
-    mut police: ResMut<Police>,
-    mut out: Out,
-    mut helis: Query<(Entity, &mut Body, &mut Pilot, &mut Helicopter)>,
-) {
-    let p = &mut *police;
-    let Some(mark) = p.mark.as_ref() else { return };
-    let stars = if p.busted.is_some() { 0 } else { p.level.stars() };
-    let goal = p.level.last_known().map(flat);
-    let seen = p.level.identified().then(|| flat(mark.at));
-    let mut flying = false;
-    for (it, mut body, mut pilot, mut shown) in &mut helis {
-        flying = true;
-        if pilot.0.step(clock.dt, stars, goal, seen) {
-            commands.entity(it).try_despawn();
-            continue;
-        }
-        let h = pilot.0;
-        *body = Body { at: h.at, yaw: h.yaw, velocity: Vec3::new(h.velocity.x, 0.0, h.velocity.y), half: body.half };
-        *shown = Helicopter { beam: Vec3::new(h.beam.x, 0.0, h.beam.y), lit: h.lit };
-    }
-    // One helicopter in a hunt.
-    if let Some(goal) = goal
-        && stars >= heli::FROM_STARS
-        && !flying
-        && !p.heli_sent
-    {
-        p.heli_sent = true;
-        let h = Heli::new(goal, p.dice.between(-3.1, 3.1));
-        let body = Body { at: h.at, yaw: h.yaw, velocity: Vec3::ZERO, half: Vec3::new(0.9, 1.4, 4.0) };
-        commands.spawn((body, Owner(POLICE), Pilot(h), Helicopter { beam: h.at, lit: false }));
-        out.radio("Air unit is on its way.");
-    }
-}
-
 /// Police cars and the helicopter on the map while the player is wanted.
-pub fn blips(police: Res<Police>, blips: Option<ResMut<Blips>>, units: Query<(Entity, &Body, &Unit)>, helis: Query<&Body, With<Pilot>>) {
+pub fn blips(police: Res<Police>, blips: Option<ResMut<Blips>>, units: Query<(Entity, &Body, &Unit)>, helis: Query<(&Body, &Pilot)>) {
     let Some(mut blips) = blips else { return };
     blips.0.retain(|key, _| !key.starts_with("police:"));
     let Some(mark) = &police.mark else { return };
@@ -144,7 +103,7 @@ pub fn blips(police: Res<Police>, blips: Option<ResMut<Blips>>, units: Query<(En
                 put(format!("car:{}", car.to_bits()), body.at, BlipIcon::Police, false);
             }
         }
-        if let Some(body) = helis.iter().next() {
+        if let Some((body, _)) = helis.iter().find(|h| h.1.heli.state == Flight::Flying) {
             put("air".into(), body.at.with_y(0.0), BlipIcon::Police, false);
         }
     }
