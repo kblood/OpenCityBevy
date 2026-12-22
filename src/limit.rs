@@ -1,7 +1,10 @@
 //! How many frames a second the game in a window draws: as many as the player allows, fewer while nobody looks at it. The frame
 //! waits at its end, so nothing the player presses is read earlier than it has to be. The rules' steps do not change.
 
-use crate::smoke::{Pace, PacePlugin};
+use crate::{
+    game::Loader,
+    smoke::{Pace, PacePlugin},
+};
 use bevy::{
     prelude::*,
     window::{PrimaryWindow, Window},
@@ -25,8 +28,18 @@ fn frame(limit: u32, focused: bool, away: bool) -> Option<Duration> {
     (limit != u32::MAX).then(|| Duration::from_secs(1) / limit)
 }
 
-fn set_pace(settings: Res<Settings>, window: Option<Single<&Window, With<PrimaryWindow>>>, mut pace: ResMut<Pace>) {
+fn set_pace(
+    settings: Res<Settings>,
+    loader: Option<Res<Loader>>,
+    window: Option<Single<&Window, With<PrimaryWindow>>>,
+    mut pace: ResMut<Pace>,
+) {
     let Some(window) = window else { return };
+    // The city comes in a few pieces a frame: whoever looks elsewhere meanwhile should not wait longer for it.
+    if loader.is_some_and(|l| !l.done) {
+        pace.frame = None;
+        return;
+    }
     let limit = LIMITS.get(settings.limit).copied().unwrap_or(0);
     // Windows gives a window in the task bar no size at all.
     let away = window.physical_size().min_element() == 0;
