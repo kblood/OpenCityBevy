@@ -108,7 +108,7 @@ fn a_life_in_the_joined_city() {
     guards(&mut app, me);
 }
 
-/// Up with the helicopter at the bay, out of it with a parachute, and alive on the ground.
+/// Up with the helicopter at the bay; then out of a plane, and with the parachute unhurt to the ground.
 fn flight(app: &mut App, me: Entity) {
     let solids = &app.world().resource::<Game>().solids;
     assert!((solids.ground(Vec2::new(62.0, 112.0), 9.5, 0.1) - 9.06).abs() < 0.1, "no pad on the hospital");
@@ -137,10 +137,19 @@ fn flight(app: &mut App, me: Entity) {
     assert!(app.world().resource::<Game>().flight.is_some() && app.world().resource::<oc_hud::wants::Flight>().0.is_some());
     assert!(app.world().get::<oc_sound::wants::Hum>(car).is_some(), "silent");
 
+    let from = Vec3::new(-640.0, 70.0, 150.0);
+    opencity_bevy::join::air::aloft(app.world_mut(), me, "plover_plane", from, 0.0, 28.0);
+    app.world_mut().get_mut::<Health>(me).unwrap().now = 100.0;
+    run(app, 0.3);
     app.world_mut().write_message(GetOut { who: me, dive: false });
-    run(app, 25.0);
-    let world = app.world();
-    assert!(world.get::<Seated>(me).is_none() && world.get::<Dead>(me).is_none() && at(app, me).y < 3.0, "{}", at(app, me));
+    run(app, 1.0);
+    key(app, ButtonState::Pressed);
+    run(app, 0.2);
+    key(app, ButtonState::Released);
+    run(app, 16.0);
+    let (world, there) = (app.world(), at(app, me));
+    assert!(world.get::<Seated>(me).is_none() && there.y < 1.0 && there.distance(from) < 250.0, "{there}");
+    assert!(world.get::<Health>(me).unwrap().now > 95.0, "hurt by the landing");
     assert!(world.resource::<Game>().flight.is_none() && world.get::<oc_figures::wants::Rides>(me).is_none());
 }
 

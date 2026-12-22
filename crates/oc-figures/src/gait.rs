@@ -215,6 +215,8 @@ impl Gait {
     fn tuck(&mut self, f: &Frame, g: &Ground, floor: f32) {
         let up = smooth((g.at.y - floor) / 0.5);
         let ahead = (self.velocity.length() / 5.0).min(1.0);
+        // In a short jump the feet stay behind the body; in a long fall that would pull the knees up to the face.
+        let far = smooth((self.aloft - 0.4) / 0.4);
         for (i, side) in SIDE.into_iter().enumerate() {
             // One knee up in front, the other leg trails.
             let first = f32::from(u8::from((self.feet[0].at - self.feet[1].at).dot(flat(g.yaw, 0.0, 1.0)) > 0.0)) * 2.0 - 1.0;
@@ -223,7 +225,7 @@ impl Gait {
             let to = to.lerp(g.at + (flat(g.yaw, side * 0.24, -0.66) + Vec3::Y * 0.80) * f.size, self.dive);
             let to = to.lerp(g.at + flat(g.yaw, side * (0.08 + 0.02 * side), 0.05) * f.size, self.hang);
             let foot = &mut self.feet[i];
-            foot.at = foot.at + Vec3::Y * foot.lift + Vec3::new(self.velocity.x, 0.0, self.velocity.y) * g.dt;
+            foot.at = foot.at + Vec3::Y * foot.lift + Vec3::new(self.velocity.x, -self.fall * far, self.velocity.y) * g.dt;
             foot.at = foot.at.lerp(to, ease(13.0, g.dt));
             foot.at.y = foot.at.y.max(floor);
             (foot.lift, foot.down) = (0.0, false);

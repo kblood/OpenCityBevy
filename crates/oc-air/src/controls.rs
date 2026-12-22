@@ -53,6 +53,12 @@ impl Hands {
             if !s.fine && self.pulled < 1.6 {
                 want.nose = want.nose.max(-0.8);
             }
+            // A key is all or nothing, so it neither stands the machine on its tail nor drags it below its slowest speed.
+            if !s.fine && !craft.touching && want.nose < 0.0 && !(brisk && spec.id == "swift_stunt") {
+                let steep = -craft.attitude().0;
+                let speed = (craft.speed() / craft.stall_speed(spec) - 1.0) / 0.35;
+                want.nose *= speed.clamp(0.35, 1.0) * ((0.42 - steep) / 0.2).clamp(-1.0, 1.0);
+            }
         }
         let rate = if s.fine { 14.0 } else { 5.0 };
         let near = |now: &mut f32, to: f32, rate: f32| *now += (to - *now).clamp(-rate * dt, rate * dt);
@@ -70,6 +76,26 @@ mod tests {
     use crate::{STEP, land::Land};
     use glam::Vec3;
     use oc_city::collide::World;
+
+    /// S held down for ever climbs as well as it can, and never ends on the tail.
+    #[test]
+    fn a_held_key_does_not_stand_a_plane_on_its_tail() {
+        let world = World::default();
+        let land = Land { solids: &world, wind: Vec2::ZERO };
+        for id in ["plover_plane", "drift_ultralight", "courier_twin", "pelican_seaplane"] {
+            let spec = Spec::built_in(id);
+            let mut c = Craft::flying(&spec, Vec3::Y * 60.0, 0.0, spec.cruise);
+            c.lever = 1.0;
+            let mut hands = Hands::default();
+            for _ in 0..(20.0 / STEP) as usize {
+                let s = Sticks { main: Vec2::new(0.0, -1.0), ..Default::default() };
+                let controls = hands.steer(s, &c, &spec, STEP);
+                c.step(&spec, controls, &land, STEP);
+                assert!(c.attitude().0 > -0.75 && c.speed() > spec.stall() * 0.7, "{id}: {:?} {c:?}", c.attitude());
+            }
+            assert!(c.at.y > 65.0, "{id}: {c:?}");
+        }
+    }
 
     /// Somebody who has never flown: W until it is fast, then S for a moment, then nothing.
     #[test]

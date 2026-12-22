@@ -114,7 +114,9 @@ pub(super) fn prompts(
     }
     if let Some(seated) = seated {
         if let Ok((_, a, _)) = crafts.get(seated.car) {
-            let jumps = hangar.spec(a.kind).has_parachute();
+            // Only when something is wrong: a line over the whole flight is in the way.
+            let trouble = a.craft.stalled || !a.craft.engine || a.craft.power < 0.9;
+            let jumps = trouble && hangar.spec(a.kind).has_parachute();
             match a.craft.touching {
                 true if a.craft.speed() < 1.0 && a.craft.rotor > 0.9 && a.craft.lever < 0.05 => prompt.offer(3, "F  GET OUT"),
                 false if jumps && a.craft.at.y > crate::chute::LOWEST * 2.0 => prompt.offer(2, "F  JUMP OUT WITH THE PARACHUTE"),
@@ -180,7 +182,7 @@ pub(super) fn welcome(
         }
         let text = match kind {
             Kind::Heli => "SPACE UP · SHIFT DOWN · W S A D LEAN · Q E TURN",
-            Kind::Plane => "W SPEED UP, THEN S LIFTS OFF · IN THE AIR SPACE AND SHIFT ARE THE THROTTLE",
+            Kind::Plane => "W SPEED UP, THEN S LIFTS OFF · SPACE AND SHIFT ARE THE THROTTLE · F JUMPS OUT",
             Kind::Seaplane => "W SPEED UP ON THE WATER, THEN S LIFTS OFF · SHIFT LESS THROTTLE",
         };
         notice.write(Notice { text: text.into(), big: false });

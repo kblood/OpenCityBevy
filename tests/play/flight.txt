@@ -1,6 +1,7 @@
 # Everything that flies, in pictures. OpenCityBevy --play tests/play/flight.txt --draw --out <folder>
 title off
 guard
+tap backspace
 hour 14
 weather clear
 
@@ -130,7 +131,7 @@ shot 30-plane-landed
 state
 
 # ---- the parachute
-air kestrel_heli 40 190 380 180 10
+air plover_plane 40 190 420 180 28
 wait 1
 tap f
 wait 2.5

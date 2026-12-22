@@ -156,6 +156,8 @@ fn fog_at(distance: f32) -> f32 {
 const LIT_WARM: u32 = 1u;
 const DARK_GLASS: u32 = 2u;
 const CURTAIN: u32 = 3u;
+// A layer of the skins.
+const GRASS: u32 = 4u;
 const LAMP: u32 = 4u;
 const SKY: u32 = 5u;
 const CAR: u32 = 6u;
@@ -274,7 +276,10 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     let eye = -to_eye / max(distance, 0.001);
     let night = look.sun_colour.w;
     let seconds = look.ambient_up.w;
-    let texel = textureSample(skins, skins_sampler, in.uv, in.layer);
+    var texel = textureSample(skins, skins_sampler, in.uv, in.layer);
+    // From the air the same few metres of grass over and over would look like a quilt.
+    let wide = textureSample(skins, skins_sampler, in.uv * 0.13, in.layer);
+    if (in.layer == GRASS) { texel = mix(texel, wide, smoothstep(30.0, 170.0, distance)); }
 
     if (in.code == SKY) { return finish(sky(eye), threshold); }
     if (in.code == BLOB) {
