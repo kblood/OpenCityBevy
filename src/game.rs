@@ -55,6 +55,8 @@ pub const BIKES: [&str; 4] = ["basalt_roadster", "pip_commuter", "wisp_scooter",
 /// The army's vehicles are the last in the fleet.
 pub const ARMY: [&str; 3] = ["army_truck", "army_scout", "army_tracked"];
 pub const TRANSIT: [&str; 1] = ["city_bus"];
+/// Behind them all come the bicycles.
+pub const BICYCLES: [&str; 2] = ["tallow_city", "tallow_sprint"];
 
 /// A car's file: the ordinary ones are in `cars`, those with a job in `vehicles`, the army's in `army`.
 pub fn car_file(assets: &Path, id: &str, kind: &str) -> PathBuf {
@@ -574,7 +576,7 @@ impl Game {
         use std::f32::consts::{PI, TAU};
         self.eye.low += (CROUCHED * self.head.crouch - self.eye.low) * (1.0 - (-12.0 * dt).exp());
         self.eye.own = None;
-        if self.from_own_eyes(aiming, cover.is_some()) {
+        if self.looks_from_own_eyes(aiming, cover.is_some()) {
             return self.look_out(dt, ahead, aiming);
         }
         let ease = |rate: f32| 1.0 - (-rate * dt).exp();
@@ -702,7 +704,7 @@ impl Game {
 
     /// Whether the picture is from the player's own eyes. The glass on a gun, the phone's camera and the edge of a cover have views
     /// of their own.
-    fn from_own_eyes(&self, aiming: bool, cover: bool) -> bool {
+    fn looks_from_own_eyes(&self, aiming: bool, cover: bool) -> bool {
         if self.head.kept || self.turntable.is_some() {
             return false;
         }
@@ -864,7 +866,8 @@ pub fn open(assets: &Path, bare: bool) -> Result<(Fleet, Loader), String> {
     let bikes = BIKES.iter().map(|id| ride::read(&car_file(assets, id, "json")));
     let army = ARMY.iter().map(|id| Model::read(&car_file(assets, id, "json")));
     let transit = TRANSIT.iter().map(|id| Model::read(&car_file(assets, id, "json")));
-    let models = cars.chain(bikes).chain(army).chain(transit).collect::<Result<Vec<_>, _>>()?;
+    let bicycles = BICYCLES.iter().map(|id| ride::read(&car_file(assets, id, "json")));
+    let models = cars.chain(bikes).chain(army).chain(transit).chain(bicycles).collect::<Result<Vec<_>, _>>()?;
     Ok((Fleet { models: Arc::new(models) }, load_in_background(city_folder(assets)?, bare)))
 }
 

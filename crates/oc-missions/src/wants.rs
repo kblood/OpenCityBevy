@@ -220,7 +220,8 @@ pub struct Occupied {
     pub works: bool,
 }
 
-/// Rows that other systems put on the phone's first page. **Core writes them**, from whoever has an app.
+/// Rows that other systems put on the phone's first page, or among its jobs if the `id` begins with `work/`. **Core writes them**, from
+/// whoever has an app.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct PhoneApps(pub Vec<PhoneApp>);
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -244,4 +245,53 @@ pub struct AppOpened {
 #[derive(Message, Clone, Debug, PartialEq)]
 pub struct BackToPhone {
     pub id: String,
+}
+
+/// A finished mission is played once more, and nothing of it counts. **The economy answers**, which owns the saves: `Keep` lays the
+/// game aside in memory, and [`Kept`] tells that it is there; `Back` puts it back as if a save were loaded, with
+/// [`Restored`](oc_contract::Restored); `Drop` forgets it.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Memory {
+    Keep,
+    Back,
+    Drop,
+}
+
+/// The game lies aside. **Core copies it** from the economy; without anybody no mission can be played again.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Kept(pub bool);
+
+/// The player's own cars, for the phone. **Core copies them** from the economy, with the last ones that were wrecked.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct OwnCars(pub Vec<OwnCar>);
+#[derive(Clone, Debug, PartialEq)]
+pub struct OwnCar {
+    /// The economy's number; 0 for a wreck, which has none.
+    pub id: u32,
+    pub name: String,
+    pub stands: Stands,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Stands {
+    /// In the street or in a garage.
+    At(Vec2),
+    /// In the tow lot.
+    Towed,
+    Wrecked,
+}
+
+/// Set the player's own car with this number down here. **The economy answers** with [`CarFetched`]. When it is to be `driven` it is
+/// awake, and [`Owner`](oc_contract::Owner) is this crate until we release it.
+#[derive(Message, Clone, Copy, Debug, PartialEq)]
+pub struct FetchCar {
+    pub car: u32,
+    pub at: Vec3,
+    pub yaw: f32,
+    pub driven: bool,
+}
+/// Without a body it could not be.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CarFetched {
+    pub car: u32,
+    pub body: Option<Entity>,
 }

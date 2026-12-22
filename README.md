@@ -62,6 +62,8 @@ In a car or on a motorbike (A and D lean it into the turn, Space is the rear bra
 | Tab, held | left, held | weapon wheel; only what fits out of the window is taken |
 | 1 to 9 | | a weapon by its kind, as on foot |
 
+On a bicycle W pedals and S brakes. Shift held (X and A on a gamepad) sprints for as long as the breath in the bar lasts, Space hops a kerb, and H rings the bell. A hard hit throws you off. Six stands with bicycles are in the city, five of them on the map: the green bicycles are for everybody, the others belong to somebody, and taking one is a theft, though fewer people notice. A bicycle stays where you leave it.
+
 In the water: C dives, Space comes up and climbs out at ladders and jetties, Shift swims faster. F boards a boat from a pontoon or out of the water, and gets off again. A boat steers like a car; under sail W and S work the sheet.
 
 Animals live here too. Pigeons, gulls and strays keep away from people who run and from noise; go slowly, or crouch, and E strokes a dog or a cat. Alligators lie on the banks of the lake and warn before they snap. Far out in the bay are dolphins, a manta and a shark, which swims rounds about a swimmer before it bites: leave the water, or hit it. Hurting an animal earns nothing; it lies stunned for a while and runs off. Only game is another matter, see below.
@@ -91,13 +93,13 @@ In an aircraft (F gets in and out; in the air it jumps, and Space opens the para
 
 The airfield is west of the city, at the end of the road through the fields; an ultralight that anybody may take stands in a field on the way. There is a helicopter for everybody on the pad at the bay, a seaplane at its dock on the quay, and more on the roofs of the hospital and the police station, with stairs from the street. The map shows the airfield, the field, the pad at the bay and the dock.
 
-The story begins on the phone: when it rings, take it out with T and answer. It goes on the same way, and the phone also keeps messages and other jobs.
+The story begins on the phone: when it rings, take it out with T and answer. It goes on the same way, and the phone also keeps messages and other jobs. *Play again* lists the missions you have finished, act by act: they pay nothing, change nothing, can be left at any time, and afterwards you are back where you were with what you had.
 
 The phone also has a camera: left mouse takes a picture, the wheel zooms, R turns it round, T puts it away. Twenty-four pictures are kept beside the saved games. On Windowsill, the city's own feed, people post what has just happened, and your pictures get hearts. Whoever films a crime tells the police. Photo mode in the pause menu stops the world for a free camera with the hour, tilt, zoom and colours, and saves full-size pictures to the folder `pictures` there.
 
 Nine shops can be bought at their own counters, where the money they earn is also collected. Four homes are for sale too, each with a bed to save the game in, and a broker on the quay sells boats and aircraft. Thread & Tack sells clothes and the barber does hair, beards and tattoos; what you own hangs in every home of yours and goes with you in the boot of your car. The police look for the clothes that were described, so changing where nobody sees it helps. [docs/ECONOMY.md](docs/ECONOMY.md) has the prices.
 
-Three bus lines, the Hangline (a tram that hangs over Coral Gate Boulevard) and a small ferry on the bay take passengers. Boards at the stops say what comes and when, E gets on or waits, and E again skips to the next stop. The map shows the lines. The phone calls a taxi, which also drives to your own mark on the map. Others like it drive in the streets, most of them downtown and by the motels and the road to the airfield; the sign on the roof is lit while one is free.
+Three bus lines, the Hangline (a tram that hangs over Coral Gate Boulevard) and a small ferry on the bay take passengers. Boards at the stops say what comes and when, E gets on or waits, and E again skips to the next stop. The map shows the lines. Whoever would rather drive takes a bus from the depot by Lake Road, or one that stands ready in the street, and starts a shift with E: stop beside the shelter, open and close the doors, keep to the timetable, and go easy on the brakes, or the passengers get off. The phone lists it among the jobs and shows the way. It also calls a taxi, which also drives to your own mark on the map. Others like it drive in the streets, most of them downtown and by the motels and the road to the airfield; the sign on the roof is lit while one is free. Once you own a car, Ivo Dunnet among the contacts brings it to the kerb near you for $60, or leaves it near by where no road goes; not with the police after you, and not on an island.
 
 From two stars on the police have boats out on the bay, and they warn before they shoot.
 

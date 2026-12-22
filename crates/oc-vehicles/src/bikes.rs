@@ -2,6 +2,8 @@
 //!
 //! The Basalt 650 is our Unity version's `basalt_roadster`. The Pip 125 is new here: a light commuter in the same proportions.
 //! The Wisp 110 is a step-through scooter on small wheels, the Grelmoor 1100 a long low chopper.
+//! The Tallow bicycle is that version's `tallow_city`, a town bicycle with a basket and a stand; the Tallow racer is new here, light, low
+//! at the bars and quick. They have [`Legs`] where the others have an engine.
 //! Points are in the bike's own frame, +x left, origin on the ground midway between the wheels.
 
 use glam::Vec3;
@@ -52,6 +54,29 @@ pub struct BikeSpec {
     /// Body colour in 0xRRGGBB for a bike nobody painted.
     pub paint: u32,
     pub price: u32,
+    /// Somebody pedals: there is no engine, and what is said of one above only fills the forms that ask for it.
+    pub legs: Option<Legs>,
+}
+
+/// What moves a bicycle.
+#[derive(Clone, Copy, Debug)]
+pub struct Legs {
+    /// The middle of the axle between the cranks, a crank's length, and how far out the middle of a pedal is.
+    pub crank: Vec3,
+    pub arm: f32,
+    pub pedal: f32,
+    /// The hinge of the stand, on the left.
+    pub stand: Vec3,
+    /// Watts that somebody keeps up all day, and those of a sprint.
+    pub cruise: f32,
+    pub sprint: f32,
+    /// The hardest push of the tyre on the road, newtons.
+    pub push: f32,
+    /// Seconds a rested rider can sprint, and seconds of easy riding until they are rested again.
+    pub breath: f32,
+    pub rest: f32,
+    /// Turns of the wheel for one of the cranks, gear by gear.
+    pub gears: &'static [f32],
 }
 
 impl BikeSpec {
@@ -104,6 +129,7 @@ pub const BIKES: [BikeSpec; 4] = [
         steer_low: Vec3::new(0.0, 0.7, 0.4839),
         paint: 0xb5562e,
         price: 820,
+        legs: None,
     },
     BikeSpec {
         id: "pip_commuter",
@@ -142,6 +168,7 @@ pub const BIKES: [BikeSpec; 4] = [
         steer_low: Vec3::new(0.0, 0.68, 0.425),
         paint: 0x3f6f8a,
         price: 310,
+        legs: None,
     },
     BikeSpec {
         id: "wisp_scooter",
@@ -180,6 +207,7 @@ pub const BIKES: [BikeSpec; 4] = [
         steer_low: Vec3::new(0.0, 0.62, 0.441),
         paint: 0x5f9a86,
         price: 180,
+        legs: None,
     },
     BikeSpec {
         id: "drover_chopper",
@@ -218,10 +246,115 @@ pub const BIKES: [BikeSpec; 4] = [
         steer_low: Vec3::new(0.0, 0.8, 0.509),
         paint: 0x2b2d33,
         price: 940,
+        legs: None,
     },
 ];
 
-/// The bike of a model id; `None` for anything that is not a bike.
+/// The bicycles. Their ids begin with `tallow`: by that the other systems know them.
+pub const BICYCLES: [BikeSpec; 2] = [
+    BikeSpec {
+        id: "tallow_city",
+        name: "Tallow Bicycle",
+        size: [0.62, 1.12, 1.8],
+        wheelbase: 1.08,
+        radius: [0.35, 0.35],
+        tyre: [0.038, 0.038],
+        rake: 0.332,
+        mass: 16.0,
+        rider_mass: 72.0,
+        centre: Vec3::new(0.0, 0.48, -0.05),
+        drag_area: 0.55,
+        rolling: 0.006,
+        max_lean: 0.6,
+        brakes: [5.5, 3.0],
+        idle_rpm: 0.0,
+        redline_rpm: 120.0,
+        peak_power: 420.0,
+        peak_power_rpm: 90.0,
+        peak_torque: 60.0,
+        peak_torque_rpm: 60.0,
+        primary: 1.0,
+        ratios: &[1.0],
+        last: 1.0,
+        efficiency: 0.95,
+        seat: Vec3::new(0.0, 0.93, -0.36),
+        grip: Vec3::new(0.27, 1.04, 0.17),
+        peg: Vec3::new(0.155, 0.11, -0.1),
+        foot_down: Vec3::new(0.36, 0.0, -0.2),
+        torso_lean: 0.2,
+        entry: Vec3::new(0.7, 0.0, -0.25),
+        lamp: Vec3::new(0.0, 0.76, 0.53),
+        tail: Vec3::new(0.0, 0.64, -0.84),
+        steer_top: Vec3::new(0.0, 0.93, 0.2844),
+        steer_low: Vec3::new(0.0, 0.62, 0.3912),
+        paint: 0x5f7f63,
+        price: 45,
+        legs: Some(Legs {
+            crank: Vec3::new(0.0, 0.28, -0.1),
+            arm: 0.17,
+            pedal: 0.155,
+            stand: Vec3::new(0.05, 0.27, -0.17),
+            cruise: 180.0,
+            sprint: 420.0,
+            push: 230.0,
+            breath: 20.0,
+            rest: 26.0,
+            gears: &[1.33, 1.78, 2.42, 3.26],
+        }),
+    },
+    BikeSpec {
+        id: "tallow_sprint",
+        name: "Tallow Racer",
+        size: [0.52, 1.04, 1.7],
+        wheelbase: 1.0,
+        radius: [0.34, 0.34],
+        tyre: [0.026, 0.026],
+        rake: 0.3,
+        mass: 9.0,
+        rider_mass: 72.0,
+        centre: Vec3::new(0.0, 0.48, -0.02),
+        drag_area: 0.36,
+        rolling: 0.005,
+        max_lean: 0.68,
+        brakes: [6.5, 3.5],
+        idle_rpm: 0.0,
+        redline_rpm: 130.0,
+        peak_power: 780.0,
+        peak_power_rpm: 100.0,
+        peak_torque: 85.0,
+        peak_torque_rpm: 60.0,
+        primary: 1.0,
+        ratios: &[1.0],
+        last: 1.0,
+        efficiency: 0.97,
+        seat: Vec3::new(0.0, 0.97, -0.28),
+        grip: Vec3::new(0.21, 0.93, 0.4),
+        peg: Vec3::new(0.14, 0.11, -0.05),
+        foot_down: Vec3::new(0.34, 0.0, -0.14),
+        torso_lean: 0.62,
+        entry: Vec3::new(0.65, 0.0, -0.2),
+        lamp: Vec3::new(0.0, 0.86, 0.46),
+        tail: Vec3::new(0.0, 0.8, -0.44),
+        steer_top: Vec3::new(0.0, 0.9, 0.262),
+        steer_low: Vec3::new(0.0, 0.66, 0.3362),
+        paint: 0xb8443a,
+        price: 160,
+        legs: Some(Legs {
+            crank: Vec3::new(0.0, 0.28, -0.05),
+            arm: 0.17,
+            pedal: 0.14,
+            stand: Vec3::new(0.045, 0.27, -0.12),
+            cruise: 260.0,
+            sprint: 780.0,
+            push: 280.0,
+            breath: 16.0,
+            rest: 22.0,
+            gears: &[1.5, 2.0, 2.6, 3.4, 4.4],
+        }),
+    },
+];
+
+/// The bike of a model id, with an engine or without; `None` for anything that is not a bike.
 pub fn find(id: &str) -> Option<&'static BikeSpec> {
-    BIKES.iter().find(|b| b.id == id)
+    BIKES.iter().chain(&BICYCLES).find(|b| b.id == id)
 }

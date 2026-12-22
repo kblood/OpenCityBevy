@@ -269,6 +269,7 @@ pub const SOUNDS: &[Sound] = &[
     lasting("tram", Made(things::tram), Vehicles, 1, 0.45, 8.0, 90.0).at_most(3),
     once("tram_door", Made(things::tram_door), Vehicles, 2, 0.5, 0.03, 4.0, 35.0).at_most(3),
     once("ferry_horn", Made(things::ferry_horn), Vehicles, 2, 0.7, 0.02, 15.0, 350.0).carries(40.0, 700.0).at_most(1),
+    lasting("bike_bell", Made(things::bike_bell), Vehicles, 2, 0.5, 3.0, 45.0).at_most(3),
     // The wetland.
     lasting("frogs", Made(things::frogs), Effects, 1, 0.4, 6.0, 60.0).at_most(3),
     // Feet.

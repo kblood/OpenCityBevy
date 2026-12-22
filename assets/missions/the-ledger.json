@@ -15,6 +15,7 @@
   "after": ["completion-day"],
   "next": "fine-print",
   "start": [456.2, 92.0],
+  "no_cars": true,
   "films": { "start": "nearly-six" },
   "people": {
     "neri": { "name": "Neri", "seed": 4201, "at": [456.2, 88.0], "yaw": 0.0, "does": "waits" },

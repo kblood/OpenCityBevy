@@ -13,6 +13,7 @@
   "pays": 2,
   "after": ["the-ledger"],
   "start": [492.0, 24.0],
+  "no_cars": true,
   "films": { "end/burn": "end-burn", "end/sign": "end-sign" },
   "hideout": "sawgrass-tower",
   "truce": true,

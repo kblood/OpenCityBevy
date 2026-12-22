@@ -177,7 +177,7 @@ impl Sim {
         self.crowd.alarm(self.now, &self.solids, &self.streets, fright, at, 0.0, by, 80.0);
     }
     fn crime(&mut self, by: Id, victim: Option<Id>, at: Vec2, loud: bool) {
-        self.crowd.crime(self.now, &self.solids, &Seen { number: 1, by, victim, at, y: 0.0, grave: 5, talk: 3.6, loud });
+        self.crowd.crime(self.now, &self.solids, &Seen { number: 1, by, victim, at, y: 0.0, grave: 5, talk: 3.6, loud, trifle: false });
     }
     fn doing(&self, id: Id) -> Doing {
         self.crowd.get(id).unwrap().doing
@@ -542,6 +542,25 @@ fn nobody_calls_about_what_nobody_saw() {
     }
     s.crime(HERO, None, Vec2::new(35.0, 11.5), false);
     assert_eq!(s.crowd.minds.iter().filter(|m| m.call.is_some()).count(), 2);
+}
+
+/// The same street, a bicycle and a car: whoever stands far off tells of the car only.
+#[test]
+fn few_people_call_about_a_bicycle() {
+    let (mut near, mut far, mut cars) = (0, 0, 0);
+    for seed in 0..40 {
+        for (x, trifle, calls) in [(43.0, true, &mut near), (52.0, true, &mut far), (43.0, false, &mut cars)] {
+            let mut s = Sim::new();
+            let id = s.add(Vec2::new(x, 9.5), |m| m.sort == Sort::Shopper, false);
+            s.crowd.get_mut(id).unwrap().luck = Luck(seed * 977 + 5);
+            let at = Vec2::new(35.0, 11.5);
+            let theft = Seen { number: 1, by: HERO, victim: None, at, y: 0.0, grave: 2, talk: 3.4, loud: false, trifle };
+            s.crowd.crime(s.now, &s.solids, &theft);
+            *calls += s.crowd.minds.iter().filter(|m| m.call.is_some()).count();
+        }
+    }
+    assert_eq!(far, 0);
+    assert!((8..=30).contains(&near) && cars > near, "{near} near, {cars} for a car");
 }
 
 #[test]

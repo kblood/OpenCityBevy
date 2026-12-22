@@ -420,7 +420,7 @@ pub fn plan(
             unit.speed = rolling;
         }
         if matches!(unit.duty, Duty::Lost | Duty::Block) {
-            vehicle.siren = false;
+            (vehicle.siren, vehicle.blinker) = (false, 0);
             vehicle.lights = dark && unit.duty == Duty::Block;
             // Whoever stole it drives it. With nobody alive at the wheel it stops.
             unit.order = Order::default();

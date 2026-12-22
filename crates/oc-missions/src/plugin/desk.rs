@@ -1,9 +1,9 @@
 //! The phone in the player's hand: keys in, the [`Menu`] out, and what was chosen done.
 
 use super::{
-    Desk, PHONE,
+    Desk, PHONE, again,
     stage::{Hero, Stage},
-    story, town, work,
+    story, town, valet, work,
 };
 use crate::{
     phone::{App, Facts, Key, Order, Phone},
@@ -147,6 +147,7 @@ fn facts<'a>(desk: &'a Desk, st: &Stage, hero: &Hero, all: bool) -> Facts<'a> {
         cab_called: desk.cab.is_some(),
         engaged: engaged(desk, st),
         hinted: st.now() - desk.hinted_at < f64::from(LISTEN),
+        replay: desk.replay.as_ref().and_then(|r| desk.missions.get(&r.id)).map(|m| m.name.clone()),
         ..default()
     };
     if all {
@@ -155,6 +156,15 @@ fn facts<'a>(desk: &'a Desk, st: &Stage, hero: &Hero, all: bool) -> Facts<'a> {
         facts.races = desk.jobs.races.iter().map(|r| (r.name.clone(), r.fee, r.prize)).collect();
         facts.services = desk.jobs.depots.iter().map(|d| (d.service, d.name.clone())).collect();
         facts.cab = desk.stops.clone();
+        // A goal that only shows the way to a job of ours is left at any time.
+        let works = st.occupied.dives || st.occupied.works || desk.other_goal && desk.tracked.is_none() && desk.sent.is_none();
+        facts.tied = match () {
+            () if hero.car.is_some() => Some("Get out first.".into()),
+            () if works => Some("Finish what you are doing first.".into()),
+            () => None,
+        };
+        facts.cars = valet::rides(desk, st, hero);
+        facts.no_cars = valet::refusal(desk, st, hero);
         let app = |a: &crate::wants::PhoneApp| App {
             id: a.id.clone(),
             name: a.name.clone(),
@@ -183,6 +193,8 @@ fn carry_out(desk: &mut Desk, st: &mut Stage, hero: &Hero, order: Order) {
         Order::Cab(n) => town::call(desk, st, hero, n),
         Order::SendCabAway => town::send_away(desk, st),
         Order::App(id) => _ = st.opened.write(AppOpened { id }),
+        Order::PlayAgain(id) => again::start(desk, st, hero, id),
+        Order::Bring(car) => valet::call(desk, st, hero, car),
         Order::Save => {
             st.save.write(SaveRequest { load: false });
         }

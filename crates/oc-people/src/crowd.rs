@@ -25,6 +25,8 @@ pub struct Seen {
     pub talk: f32,
     /// Shots are heard, also behind a corner.
     pub loud: bool,
+    /// A stolen bicycle: only those near it look up, and half of them shrug.
+    pub trifle: bool,
 }
 
 /// The player holds somebody up.
@@ -511,10 +513,11 @@ impl Crowd {
         if busy >= CALLERS {
             return;
         }
+        let (reach, care) = if c.trifle { (WITNESS * 0.4, 0.5) } else { (WITNESS, 1.0) };
         let mut witnesses: Vec<(f32, usize, bool)> = Vec::new();
         for (i, m) in self.minds.iter().enumerate() {
             let distance = m.at.distance(c.at);
-            if distance > WITNESS || !able(m) || Some(m.id) == c.victim || matches!(m.doing, Doing::HandsUp(_) | Doing::Fight(_)) {
+            if distance > reach || !able(m) || Some(m.id) == c.victim || matches!(m.doing, Doing::HandsUp(_) | Doing::Fight(_)) {
                 continue;
             }
             let seen = sees(solids, m.at, m.y, c.at, c.y);
@@ -528,7 +531,7 @@ impl Crowd {
                 break;
             }
             let m = &mut self.minds[i];
-            if m.luck.unit() < m.sort.calls() {
+            if m.luck.unit() < m.sort.calls() * care {
                 let (a, b, far) = (m.luck.unit(), m.luck.unit(), distance / WITNESS);
                 let heard = if seen { 0.0 } else { 0.4 };
                 m.call = call(1.1 + 0.8 * a + far + heard, 1.4 + 0.6 * a + c.talk + 1.2 * b + 1.5 * far);

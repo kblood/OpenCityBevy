@@ -94,3 +94,32 @@ pub struct SaveSlot {
     pub slot: u8,
     pub load: bool,
 }
+
+/// Something is played that shall not count, such as a finished mission once more. **This crate answers**: `Keep` lays the game aside
+/// in memory as a save would, when a save would be allowed; `Disk::laid_aside` tells that it is there, and nothing is saved from then
+/// on. `Back` puts it back as if a save were loaded, with [`Restored`](oc_contract::Restored), as soon as the player can be moved.
+/// `Drop` forgets it, and what is played counts again.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LayAside {
+    Keep,
+    Back,
+    Drop,
+}
+
+/// Set one of the player's own cars down here, by its number in the fleet. **This crate answers** with [`CarFetched`]. With `to` it is
+/// for somebody of that system who drives it, awake and theirs until they release it; without, it stands there and is ours. It is not
+/// towed from there, until he has driven it himself.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct FetchCar {
+    pub id: u32,
+    pub at: Vec3,
+    pub yaw: f32,
+    pub to: Option<&'static str>,
+}
+
+/// The answer to [`FetchCar`]. Without a body it could not be: it is in the tow lot, or somebody sits in it, or it is his no more.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct CarFetched {
+    pub id: u32,
+    pub body: Option<Entity>,
+}

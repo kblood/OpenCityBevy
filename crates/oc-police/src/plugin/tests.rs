@@ -336,6 +336,25 @@ fn the_dispatcher_says_what_was_stolen() {
     }
 }
 
+/// Near by it is a star, and only one; from farther off, where a stolen car would be, nobody looks up.
+#[test]
+fn a_stolen_bicycle_is_noticed_less_but_counts() {
+    // The theft of what, how far from the officer, and the stars.
+    for (model, far, stars) in [("tallow_city", 8.0, 1), ("tallow_city", 30.0, 0), ("mote_hatch", 30.0, 1)] {
+        let mut g = Game::new(vec![]);
+        let at = Vec3::new(0.0, 0.0, -94.0 + far);
+        let officer = g.officer(at, std::f32::consts::PI);
+        g.app.world_mut().get_mut::<Cop>(officer).unwrap().post = Some(flat(at));
+        let car = g.app.world_mut().spawn(Vehicle { model: model.into(), shape: 1.0, ..default() }).id();
+        g.app.world_mut().entity_mut(g.me).insert(Seated { car, seat: 0 });
+        g.run(0.1);
+        let crime = g.crime(CrimeKind::CarTheft, g.me);
+        g.send(crime);
+        g.run(0.6);
+        assert_eq!(g.stars(), stars, "{model} at {far} m");
+    }
+}
+
 #[test]
 fn an_armed_suspect_is_shot_at_until_the_hands_go_up() {
     let mut g = Game::new(vec![]);
@@ -495,6 +514,10 @@ fn a_horn_at_an_officer_earns_a_word_and_never_a_star() {
     // The third is one too many; then the officer has said it, for a while.
     assert_eq!(said, [0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     assert_eq!(g.stars(), 0);
+    // Once more after a while, but with a bell.
+    g.run(10.0);
+    g.app.world_mut().get_mut::<Vehicle>(car).unwrap().model = "tallow_city".into();
+    assert_eq!((0..4).map(|_| blow(&mut g, car)).sum::<usize>(), 0, "a bell is no nuisance");
 }
 
 #[test]
