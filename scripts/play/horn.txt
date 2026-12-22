@@ -1,0 +1,88 @@
+# The horn and the whistle are heard: one's own dog comes, people step aside, drivers answer, cows look up, an officer is annoyed.
+# Under three minutes. The horses that come to a whistle are in horses.txt and horses-own.txt.
+#   node scripts/smoke.mjs --play scripts/play/horn.txt --limit 420 --out test-results/horn
+# Look at: 2 the dog on its way from where it had to wait; 3 and 4 whoever is before the car on the pavement goes to the side and may
+# say something; 5 to 7 the car ahead, and what its driver says (not every time); 8 heads down, 9 heads up and towards the car, and
+# nobody runs; 10 and 11 an officer's word after the third horn, and no star. Who stands where in the street is up to the day.
+title off
+tap backspace 3
+guard
+weather clear
+hour 11
+cash 200
+stars 0
+# ---- a dog from the shelter, told to wait; the whistle fetches it
+place -150.5 -432.4 0
+wait 2
+reads 6 ADOPT A DOG
+tap e
+wait 0.4
+tap enter
+reads 3 TAKE IT HOME
+tap up
+tap right
+tap down
+tap enter
+reads 4 IS YOUR DOG NOW
+walk -166 -435 20
+animal own
+reads 20 PET, PLAY, WAIT
+tap e
+wait 0.3
+choose wait here
+reads 3 WAITS HERE
+walk -178 -435 20
+animal own
+shot horn-01-it-waits
+hold c+r 0.4
+reads 3 COMES WITH YOU
+animal own
+shot horn-02-it-comes
+# ---- a car on the pavement
+steal parked
+wait 1
+bring -182 -435 90
+wait 2
+tap h
+wait 0.7
+shot horn-03-pavement
+tap h
+wait 0.7
+shot horn-04-pavement
+# ---- behind the others on the long street
+bring 200 -301.7 90
+drive 300 -301.7 14
+tap h
+wait 0.6
+shot horn-05-the-car-ahead
+drive 393 -301.7 14
+tap h
+wait 0.6
+shot horn-06-the-car-ahead
+wait 1
+tap h
+wait 0.6
+shot horn-07-the-car-ahead
+state
+# ---- the farm's cows, from the edge of the herd
+bring -880 400 240
+wait 3
+animal cow
+shot horn-08-they-graze
+tap h
+wait 0.6
+animal cow
+shot horn-09-heads-up
+# ---- an officer, who came for something else
+stars 0
+bring 200 -301.7 90
+stars 1
+wait 14
+stars 0
+tap h 3
+wait 0.3
+shot horn-10-an-officer
+tap h 3
+wait 0.3
+shot horn-11-no-star
+state

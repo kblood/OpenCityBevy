@@ -98,6 +98,11 @@ fn the_gun_shop_sells_parts_for_what_is_carried() {
     b.fits.room[0] = Some(("grenade", 0));
     let has = ids(&b);
     assert!(has.contains(&"silencer".into()) && !has.contains(&"grenade".into()) && has.contains(&"smoke".into()));
+    // A lamp for one gun, a sight for none.
+    b.fits.lamp = Some("Kestrel Service");
+    let rows = goods::rows(Kind::Guns, &b, false);
+    let row = |id: &str| rows.iter().find(|r| r.id == id).unwrap();
+    assert!(row("lamp").refusal.is_none() && row("lamp").note.contains("Kestrel Service") && row("sight").refusal.is_some());
     // Only the rounds of the gun in hand are on the shelf; with bare hands all of them, each with its reason.
     let rounds = |b: &Buyer| goods::rows(Kind::Guns, b, false).iter().filter(|r| r.id.ends_with("-rounds")).count();
     assert_eq!((rounds(&b), rounds(&Buyer { holds: String::new(), ..b.clone() })), (1, 10));
@@ -313,6 +318,11 @@ fn parked_cars_follow_the_hour_and_the_district() {
     let other = (0..SLOTS.len()).filter(|i| parking::plan(&SLOTS[*i], *i, 4, 12.0).is_some() != noon.contains(i)).count();
     assert!(other > 1000, "another day, other cars");
     assert!(parking::read("1 2 three 0 0\n1 2 3 9 0\n\n5 5 5 0").is_empty());
+    // A low quality uses about half of them, the others all.
+    let [low, usual, high] = parking::LEVELS;
+    let used = |share| (0..SLOTS.len()).filter(|i| parking::used(*i, share)).count();
+    assert!((2700..3300).contains(&used(low.1)) && used(usual.1) == SLOTS.len() && used(high.1) == SLOTS.len());
+    assert!(low.0 < usual.0 && usual.0 < high.0);
 }
 
 fn world(blocks: &[Block]) -> World {

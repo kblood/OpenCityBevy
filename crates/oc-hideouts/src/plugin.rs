@@ -183,6 +183,8 @@ pub(crate) struct Around<'w, 's> {
     goal: Option<Res<'w, Goal>>,
     wanted: Option<Res<'w, Wanted>>,
     me: Query<'w, 's, Me, With<Player>>,
+    /// The lamp on the player's gun burns.
+    shines: Query<'w, 's, (), (With<Player>, With<Shines>)>,
 }
 impl Around<'_, '_> {
     fn day(&self) -> f32 {
@@ -516,7 +518,11 @@ fn squads(mut gangs: ResMut<Gangs>, a: Around, mut folk: Query<Folk, (With<Unifo
         if let Some(nav) = site.nav()
             && let Some((_, body, seated, dead)) = me
         {
-            let light = if squad.lights_out { day } else { sense::light_at(a.solids(), &l.bulbs, day, body.at) };
+            let light = match squad.lights_out {
+                _ if !a.shines.is_empty() => 1.0,
+                true => day,
+                false => sense::light_at(a.solids(), &l.bulbs, day, body.at),
+            };
             // One of their own in the half-dark, until somebody looks twice.
             let calm = !squad.alarm && !armed && now >= site.hostile_until;
             let like = a.disguise.0.filter(|d| calm && d.0 == l.group.id).map_or(0.0, |d| d.1);

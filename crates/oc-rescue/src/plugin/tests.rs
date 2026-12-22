@@ -560,6 +560,38 @@ fn an_engine_waits_in_a_queue_like_the_others_and_does_not_turn_away() {
     assert!(waited >= 2, "{waited}");
 }
 
+/// It turns round in the road, or a driver tries to get it back into its lane: that takes the room before our bumper.
+#[test]
+fn an_engine_gives_a_car_across_the_road_room_to_turn() {
+    for seed in 0..3 {
+        let mut g = Game::new();
+        g.app.world_mut().resource_mut::<Rescue>().dice = Dice(seed);
+        g.parked(VEHICLES, 30.0, -98.0, 0.0);
+        g.put(Role::Civilian, 36.0, -90.0);
+        assert!(g.until(20.0, |g| fire_engine(g).is_some()));
+        g.run(0.5);
+        let me = g.me;
+        let world = g.app.world_mut();
+        let go = world.query::<&Unit>().iter(world).find(|u| u.kind.need == Need::Fire).unwrap().go.clone();
+        let (on, yaw) = go.path.sample(go.s + 20.0);
+        let side = yaw + std::f32::consts::FRAC_PI_2;
+        let turns =
+            car("mote_hatch", "traffic", Keeper::Civilian, Vec3::new(on.x, 0.0, on.y), side, Vec2::new(0.95, 2.2), 1.0, Motion::Guided);
+        let turns = world.spawn(turns).id();
+        world.get_mut::<Vehicle>(turns).unwrap().seats[0] = Some(me);
+        let far = |g: &mut Game| fire_engine(g).unwrap().1.distance(on);
+        assert!(g.until(8.0, |g| far(g) < 11.0), "{seed}: {}", far(&mut g));
+        assert!(g.until(8.0, |g| far(g) > 12.5), "{seed}: still {} m from it", far(&mut g));
+        // It waits there and does not come back at once.
+        for _ in 0..4 {
+            g.run(1.0);
+            assert!(far(&mut g) > 12.0, "{seed}: {}", far(&mut g));
+        }
+        g.app.world_mut().despawn(turns);
+        assert!(g.until(60.0, |g| g.count::<Nozzle>() == 1), "{seed}: {:?}", g.units());
+    }
+}
+
 #[test]
 fn a_crew_stuck_in_a_queue_near_the_fire_gets_out_and_runs() {
     let mut g = Game::new();

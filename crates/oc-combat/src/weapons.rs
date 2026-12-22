@@ -414,6 +414,10 @@ impl Arms {
     pub fn held_mut(&mut self) -> Option<&mut Carried> {
         self.held.and_then(|id| self.carried.iter_mut().find(|c| c.weapon.id == id))
     }
+    /// What was in the hand before this.
+    pub fn last(&self) -> Option<&Carried> {
+        self.last.and_then(|id| self.carried.iter().find(|c| c.weapon.id == id))
+    }
     pub fn gun(&self) -> Option<&'static Gun> {
         self.held().and_then(Carried::gun)
     }

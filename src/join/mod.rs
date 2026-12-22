@@ -31,6 +31,7 @@ pub mod hunting;
 pub mod leisure;
 #[cfg(test)]
 mod places;
+pub mod plenty;
 pub mod replay;
 pub mod rescue;
 pub mod rooms;
@@ -46,8 +47,10 @@ pub mod tally;
 pub mod taxi;
 pub mod transit;
 pub mod tuned;
+pub mod voices;
 pub mod wardrobe;
 pub mod water;
+pub mod whistle;
 pub mod wildlife;
 pub mod wilds;
 pub mod workshop;
@@ -73,6 +76,7 @@ impl Plugin for JoinPlugin {
         app.add_plugins(beasts::BeastsJoin);
         app.add_plugins(gators::GatorsJoin);
         app.add_plugins(sealife::SealifeJoin);
+        app.add_plugins(plenty::PlentyJoin);
         app.add_plugins((water::WaterJoin, army::ArmyJoin, bay::BayJoin))
             .insert_resource(chart::chart())
             .insert_resource(saves::Slots(self.saves.clone()))
@@ -149,6 +153,7 @@ impl Plugin for JoinPlugin {
         app.add_plugins(wardrobe::WardrobeJoin);
         app.add_plugins(tactics::TacticsJoin);
         app.add_plugins(horses::HorsesJoin);
+        app.add_plugins(whistle::WhistleJoin);
         app.add_plugins(farm::FarmJoin);
         app.add_plugins(scenes::ScenesJoin);
         app.add_plugins(birds::BirdsJoin);
@@ -156,6 +161,7 @@ impl Plugin for JoinPlugin {
         app.add_plugins(hunting::HuntingJoin);
         app.add_plugins(zoo::ZooJoin);
         app.add_plugins(taxi::TaxiJoin);
+        app.add_plugins(voices::VoicesJoin);
         app.add_plugins(replay::ReplayJoin);
     }
 }

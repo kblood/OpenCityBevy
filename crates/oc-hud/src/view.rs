@@ -519,6 +519,8 @@ pub struct WheelShown {
     pub at: usize,
     /// What lies in each field, and whether there is anything to take.
     pub fields: [(&'static str, bool); 8],
+    /// The key of each field. The HUD puts the player's own there.
+    pub keys: [String; 8],
     /// The weapon pointed at, its rounds, and how to get at the next one in the same field.
     pub name: String,
     pub count: String,
@@ -767,13 +769,16 @@ fn draw_wheel(c: &mut Canvas, a: Area, s: &WheelShown) {
         let p = Area::new(mid.0 - plate / 2, mid.1 - HIGH / 2, plate, HIGH);
         c.rect(p, PANEL);
         c.frame(p, if i == s.at { AMBER } else { DARK });
-        let text = cut(name, plate - 6);
+        let key = cut(&s.keys[i], plate / 3);
+        let left = if key.is_empty() { 0 } else { width(&key) + 4 };
+        c.text(p.x + 3, p.y + 2, &key, 1, DIM);
+        let text = cut(name, plate - 6 - left);
         let ink = match (i == s.at, there) {
             (true, true) => AMBER,
             (_, true) => WHITE,
             _ => FAINT,
         };
-        c.text(mid.0 - width(&text) / 2, p.y + 2, &text, 1, ink);
+        c.text(p.x + left + (plate - left - width(&text)) / 2, p.y + 2, &text, 1, ink);
     }
     let room = a.w - 2 * plate - 6;
     for (i, (text, ink)) in [(&s.name, WHITE), (&s.count, AMBER), (&s.hint, DIM)].into_iter().enumerate() {

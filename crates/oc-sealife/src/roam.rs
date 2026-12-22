@@ -15,6 +15,8 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 const SCHOOLS: usize = 3;
 const SINGLES: usize = 4;
+/// Both for the low, the middle and the high quality.
+pub const LEVELS: [(usize, usize); 3] = [(2, 3), (SCHOOLS, SINGLES), (4, 5)];
 /// Come in from here, and are forgotten from there. Under water one sees some 34 m.
 const COME: (f32, f32) = (27.0, 40.0);
 const GONE: f32 = 66.0;
@@ -41,6 +43,8 @@ pub struct Boil {
 
 #[derive(Clone, Debug)]
 pub struct Roam {
+    /// How many schools and single ones come: one of [`LEVELS`].
+    pub most: (usize, usize),
     pub schools: Vec<School>,
     pub singles: Vec<Loner>,
     pub flyers: Vec<Flyer>,
@@ -54,7 +58,7 @@ pub struct Roam {
 impl Roam {
     pub fn new(luck: Luck) -> Roam {
         let (schools, singles, flyers, boils) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-        Roam { schools, singles, flyers, boils, look: 0.0, burst: 3.0, boil: 25.0, luck }
+        Roam { most: (SCHOOLS, SINGLES), schools, singles, flyers, boils, look: 0.0, burst: 3.0, boil: 25.0, luck }
     }
 
     /// Which kind comes next there: the common ones often, in their hours, and seldom one that is here already, or the harbour would
@@ -80,8 +84,8 @@ impl Roam {
         if s.eye.at.y > 30.0 {
             return;
         }
-        let alone = self.schools.len() >= SCHOOLS || self.schools.len() > self.singles.len();
-        if alone && self.singles.len() >= SINGLES {
+        let alone = self.schools.len() >= self.most.0 || self.schools.len() > self.singles.len();
+        if alone && self.singles.len() >= self.most.1 {
             return;
         }
         // Whoever looks from above does not see them come.

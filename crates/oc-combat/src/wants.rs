@@ -50,6 +50,10 @@ impl Default for AimHelp {
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Wields(pub &'static str);
 
+/// The same with what is screwed onto it, such as `rifle-quiet-sight-lamp`. Written here beside [`Wields`]; for the figures.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Fitted(pub &'static str);
+
 /// On somebody who carries a box, drags a body or swims: the weapon is put away until it is gone, and no gun, blow, block or
 /// cover on foot. Written by core.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -192,12 +196,14 @@ pub struct FieldView {
 /// What there is still room for. `room`: every weapon that is carried, and how many more of it (thrown things) or for it (rounds)
 /// can be. A club has room for none.
 ///
-/// The gun that the next silencer and the next larger magazine would go on: the one in hand if it takes one, else another that is
+/// The gun that the next silencer, larger magazine, sight and lamp would go on: the one in hand if it takes one, else another that is
 /// carried. `None`: nobody should sell one. Written here for the **shops**.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Fits {
     pub silencer: Option<&'static str>,
     pub magazine: Option<&'static str>,
+    pub sight: Option<&'static str>,
+    pub lamp: Option<&'static str>,
     pub room: [Option<(&'static str, u32)>; 24],
 }
 

@@ -503,6 +503,8 @@ fn weapons_rescue_and_the_table_are_heard_where_one_stands() {
         ("clang", 8.0),
         ("winch", 10.0),
         ("medkit", 1.5),
+        ("pickup", 1.0),
+        ("cuffs", 1.5),
         ("rustle", 1.5),
         ("camera_shutter", 0.0),
         ("meal", 1.5),
@@ -585,4 +587,37 @@ fn an_ambulance_and_a_fire_engine_are_noticed_two_blocks_away() {
     // The beeper of a tow truck stays in its street.
     let (near, two) = (siren("tow_truck", HERE + Vec3::Z * 12.0), siren("tow_truck", round_the_corner(200.0)));
     assert!(near > 3.0 && two < -20.0, "{near} at 12 m, {two} at 200 m");
+}
+
+#[test]
+fn an_order_is_understood_across_the_street_and_dull_from_inside() {
+    let order = |indoors: bool| {
+        let (mut booth, _) = Booth::new(12.0, |v| (v.music, v.effects, v.vehicles, v.city) = (0.0, 0.0, 0.0, 0.0));
+        let file = "voices/police_m_loud.ogg";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/sound").join(file);
+        let strip = bank::decode(&AudioSource { bytes: std::fs::read(path).unwrap().into() });
+        let world = booth.game.0.world_mut();
+        world.resource_mut::<Studio>().bank.put(file, Arc::new(strip));
+        let looks = crate::wants::Speaks { woman: false, old: false, build: 0.4, size: 1.0 };
+        let person = Person { role: Role::Officer, seed: 3 };
+        world.spawn((Body { at: HERE + Vec3::Z * 20.0, ..default() }, person, Act::Move, Owner("police"), looks));
+        if indoors {
+            world.insert_resource(Inside { kind: Room::Shop, low: HERE - Vec3::splat(4.0), high: HERE + Vec3::splat(4.0) });
+        }
+        let mut said = false;
+        let wave = booth.run(5.0, |game, t| {
+            // The room needs a moment.
+            if t > 2.0 && !std::mem::replace(&mut said, true) {
+                let text = "Drop the weapon!".into();
+                game.tell(Say { who: "Officer".into(), text, seconds: 2.0, kind: Spoken::Warning });
+            }
+        });
+        let (before, after) = wave.split_at(wave.len() * 2 / 5);
+        let loudest = |wave: &[[f32; 2]]| level(wave).into_iter().fold(-140.0, f32::max);
+        assert!(loudest(before) < -90.0, "nobody has spoken yet: {}", loudest(before));
+        loudest(after)
+    };
+    let (street, inside) = (order(false), order(true));
+    assert!((-32.0..-12.0).contains(&street), "{street} dB");
+    assert!(inside < street - 5.0 && inside > -50.0, "{inside} dB inside, {street} dB outside");
 }

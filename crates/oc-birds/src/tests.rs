@@ -1,7 +1,7 @@
 //! The rules without the game: a flat country, a lake and a bay, and only those people who a test puts there.
 
 use crate::{
-    aviary::{Aviary, FLOCKS, STEP, tenants, where_lives},
+    aviary::{Aviary, FLOCKS, LEVELS, STEP, tenants, where_lives},
     batch::{Batch, Eye, Shapes},
     bird::{Bird, Pose},
     book::{Book, Gaze, PAGES, page_of, page_of_kind},
@@ -285,6 +285,11 @@ fn few_are_near_and_nobody_is_far_away() {
     scene.run(&mut aviary, 10.0);
     assert_eq!(aviary.groups(), FLOCKS);
     assert!(aviary.all().count() <= FLOCKS * 10);
+    // For a weak machine there are fewer from the start.
+    let mut few = Aviary::new(5);
+    few.flocks = LEVELS[0];
+    scene.run(&mut few, 10.0);
+    assert_eq!(few.groups(), LEVELS[0]);
     // Out in the fields at noon, away from everything.
     scene.eye = Vec3::new(-1700.0, 2.0, -1500.0);
     scene.run(&mut aviary, 2.0);
