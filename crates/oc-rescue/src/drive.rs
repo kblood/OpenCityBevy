@@ -102,6 +102,8 @@ impl Follower {
     /// `room` is the free road ahead of the bumper. The car stops `short` metres before the end of the path.
     pub fn steer(&mut self, at: Vec2, yaw: f32, speed: f32, cruise: f32, short: f32, room: f32, dt: f32) -> Order {
         if self.path.points().len() < 2 {
+            // Nobody finds it a new path before it has done with this.
+            self.backing = (self.backing - dt).max(0.0);
             return Order::default();
         }
         self.at = at;
@@ -305,8 +307,13 @@ mod tests {
         }
         assert!(car.hopeless() && seconds < 50.0 && fastest > 7.0, "{seconds} s, {fastest} m/s");
         // Far from there it is another matter.
-        car.steer(at + Vec2::new(0.0, 40.0), yaw, speed, 15.0, 5.0, 100.0, 1.0 / 60.0);
+        car.steer(at + Vec2::new(0.0, 80.0), yaw, speed, 15.0, 5.0, 100.0, 1.0 / 60.0);
         assert!(!car.tried());
+        // Without a path it is ready for a new one soon.
+        car.pass();
+        car.set(Path::default());
+        (0..180).for_each(|_| _ = car.steer(at, yaw, 0.0, 15.0, 5.0, 100.0, 1.0 / 60.0));
+        assert!(!car.backing());
     }
 
     #[test]

@@ -366,7 +366,7 @@ fn room<'a>(r: &'a Rescue, solids: &Solids, me: Entity, body: &Body, unit: &Unit
         // Whoever drives on ahead of us leaves room.
         for c in &cars {
             if c.plan.holds(q, 1.2) {
-                return (d - half + c.velocity.dot(nose).max(0.0) * 0.9, Some(Held::Car(*c)));
+                return (d - half + c.velocity.dot(nose).max(0.0) * 0.9, Some(Held::Car(c)));
             }
         }
         // Nor over those who lie in the road.
@@ -495,13 +495,14 @@ pub fn plan(
                         leave(r, unit, now);
                     } else if unit.go.hopeless() && unit.watch.driven > GIVES_UP {
                         leave(r, unit, now);
-                    } else if unit.go.hopeless() {
+                    } else if unit.go.hopeless() && !unit.go.backing() {
                         let why = held_by(r, &town.solids, car, body, unit);
                         info!("{now:.1} {} is stuck at {at:.0}, {far:.0} m from there, and looks for another way: {why}", unit.kind.model);
                         if unit.shut.len() == PLACES {
                             unit.shut.remove(0);
                         }
-                        unit.shut.push(at + crate::ahead(body.yaw) * (body.half.z + 6.0));
+                        // It has backed off from there.
+                        unit.shut.push(at + crate::ahead(body.yaw) * (body.half.z + 12.0));
                         unit.go.set(Path::default());
                         unit.go.fresh();
                     }

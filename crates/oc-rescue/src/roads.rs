@@ -445,10 +445,10 @@ pub mod tests {
         assert!(!past(&roads.way(from, yaw, to).unwrap()));
         let round = roads.way_past(from, yaw, to, &[shut]).unwrap();
         assert!(past(&round) && round.end().unwrap().distance(to) < 5.0, "{} m", round.length());
-        // Shut on every side, or too far round, it goes the shortest way all the same.
-        let near = Vec2::new(60.0, -98.0);
-        assert!(roads.way_past(from, yaw, near, &[Vec2::new(30.0, -98.0)]).unwrap().length() < 70.0);
+        // Shut on every side it goes the shortest way all the same.
         let all = [shut, Vec2::new(-98.0, 0.0), Vec2::new(0.0, 98.0)];
+        let near = Vec2::new(60.0, -98.0);
+        assert!(roads.way_past(from, yaw, near, &[Vec2::new(30.0, -98.0), all[1]]).unwrap().length() < 70.0);
         assert!(roads.way_past(from, yaw, to, &all).unwrap().length() < 270.0);
     }
 

@@ -1225,7 +1225,8 @@ impl Street {
         let c = &self.cars[i];
         let siren = self.siren(c).is_some();
         let mut lean = 0.0;
-        if siren {
+        // Who passes something would lean against it, stop there, and shut the way for the siren.
+        if siren && !c.passing {
             // Right up to the kerb where nothing is parked.
             let far = self.graph.edges[c.edge].kerbs().1 - c.half.x - 0.25;
             let parked = |t: &Thing| {
@@ -1581,7 +1582,7 @@ impl Street {
         let siren = if flees { None } else { self.siren(c) };
         // Who cannot let one that comes from behind get past, or has tried for long enough, does not creep on before it.
         let here = &self.graph.edges[c.edge];
-        let room = !here.way && !c.go && here.right.is_none() && c.yielded < YIELDS;
+        let room = !here.way && !c.go && here.right.is_none() && c.yielded < YIELDS && !c.passing;
         if siren.is_some() && (room || !self.siren_behind(c)) {
             pace *= 0.53;
         }
