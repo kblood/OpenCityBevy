@@ -6,6 +6,12 @@ use crate::{
     sense::{wrap, yaw_to},
 };
 
+/// So long they look for a place to turn up at: nobody sees it, and no car stands there.
+const SETS_OUT: f64 = 75.0;
+/// So near the end no car turns up.
+const APPROACH: f32 = 40.0;
+/// Held up so long, for instance by a red light, they get out.
+const HELD_UP: f32 = 8.0;
 /// They sit in the car at most so long; then they walk.
 const PATIENCE: f64 = 45.0;
 /// The hunters give up after this many seconds, or metres.
@@ -20,6 +26,22 @@ fn help(group: &Group) -> (&'static str, u32, [&'static str; 3]) {
     }
 }
 
+/// Where the car may turn up, the farthest first: the place, the way it looks, and the point of the drive it goes to.
+pub(super) fn starts(drive: &[Vec2]) -> Vec<(Vec2, f32, usize)> {
+    let mut all = Vec::new();
+    let mut left: f32 = drive.windows(2).map(|w| w[0].distance(w[1])).sum();
+    for (k, w) in drive.windows(2).enumerate() {
+        let (way, long) = (w[1] - w[0], w[0].distance(w[1]));
+        // Not on the short legs, where it turns.
+        let here = (0..).map(|n| n as f32 * 12.0).take_while(|d| (*d == 0.0 || *d < long - 8.0) && left - d > APPROACH);
+        if long > 20.0 {
+            all.extend(here.map(|d| (w[0] + way * (d / long), way.x.atan2(way.y), k + 1)));
+        }
+        left -= long;
+    }
+    all
+}
+
 type Cars<'w, 's> = Query<'w, 's, (&'static Body, &'static Vehicle, Option<&'static mut Pedals>), Without<Uniform>>;
 
 pub(crate) fn rides(mut gangs: ResMut<Gangs>, a: Around, mut cars: Cars, folk: Query<(&Body, Has<Seated>, Has<Dead>)>, mut out: Out) {
@@ -28,19 +50,21 @@ pub(crate) fn rides(mut gangs: ResMut<Gangs>, a: Around, mut cars: Cars, folk: Q
         let Some(ride) = &mut site.ride else { continue };
         let Some(squad) = &mut site.squad else { continue };
         let Some(car) = ride.car else {
-            let start = l.drive[0];
-            let spot = Vec3::new(start.x, a.solids().ground(start, 1.0, 0.0), start.y);
-            let room = cars.iter().all(|c| flat(c.0.at - spot).length() > 7.0);
-            if now > ride.at + 30.0 || !squad.alarm {
+            if now > ride.at + SETS_OUT || !squad.alarm {
                 // Nobody comes. The call was the only one.
                 site.ride = None;
-            } else if now > ride.at && room && a.hidden(spot) {
-                let yaw = (l.drive[1] - start).x.atan2((l.drive[1] - start).y);
+            } else if now > ride.at {
+                let on_road = |(p, yaw, leg): (Vec2, f32, usize)| (Vec3::new(p.x, a.solids().ground(p, 1.0, 0.0), p.y), yaw, leg);
+                let me = a.me.single().map_or(Vec3::MAX, |m| m.1.at);
+                let room = |p: Vec3| p.distance(me) > 30.0 && cars.iter().all(|c| flat(c.0.at - p).length() > 7.0);
+                let Some((spot, yaw, leg)) = starts(&l.drive).into_iter().map(on_road).find(|s| room(s.0) && a.hidden(s.0)) else {
+                    continue;
+                };
                 let entity = out.commands.spawn_empty().id();
                 let (model, paint, weapons) = help(l.group);
                 let (keeper, motion) = (Keeper::Nobody, Motion::Free);
                 out.car.write(MakeCar { entity, owner: US, model: model.into(), paint, keeper, at: spot, yaw, motion });
-                (ride.car, ride.at) = (Some(entity), now);
+                (ride.car, ride.at, ride.leg) = (Some(entity), now, leg);
                 for (k, weapon) in weapons.into_iter().enumerate() {
                     let beside = spot + Vec3::new(yaw.cos(), 0.0, -yaw.sin()) * 1.6 * if k == 1 { -1.0 } else { 1.0 };
                     site.souls.push(out.person(l.group, weapon, k as u32 * 13 + 400, beside, yaw, now));
@@ -91,7 +115,7 @@ pub(crate) fn rides(mut gangs: ResMut<Gangs>, a: Around, mut cars: Cars, folk: Q
         let blocked = others || a.me.single().is_ok_and(|m| blocks(m.1.at));
         ride.held_up = if since > 5.0 && speed < 0.7 { ride.held_up + a.clock.dt } else { 0.0 };
         let there = ride.leg == last && to.length() < 3.0 && since > 1.0;
-        if gone || there || ride.held_up > 4.0 || since > PATIENCE {
+        if gone || there || ride.held_up > HELD_UP || since > PATIENCE {
             ride.out = true;
         }
         if let Ok((_, _, Some(mut pedals))) = cars.get_mut(car) {

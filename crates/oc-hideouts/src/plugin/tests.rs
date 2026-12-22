@@ -342,6 +342,25 @@ fn goods_are_heavy_go_into_the_car_and_to_the_buyer() {
 }
 
 #[test]
+fn help_sets_out_further_on_when_a_car_stands_where_it_begins() {
+    for l in LAYOUTS.iter().filter(|l| !l.drive.is_empty()) {
+        let all = street::starts(&l.drive);
+        assert!(all.len() >= 3 && all[0].0 == l.drive[0], "{}: {all:?}", l.id);
+        assert!(all.iter().all(|s| s.0.distance(*l.drive.last().unwrap()) > 25.0), "{}: {all:?}", l.id);
+    }
+    let (i, l) = site("lock-ups");
+    let mut game = Game::new(l.at + Vec3::new(60.0, 0.0, 60.0));
+    game.app.world_mut().resource_mut::<View>().forward = Vec3::Z;
+    game.app.world_mut().resource_mut::<View>().eye = l.at + Vec3::new(60.0, 2.0, 60.0);
+    game.wait(i);
+    let start = l.drive[0];
+    game.app.world_mut().spawn((Body { at: Vec3::new(start.x, 0.0, start.y), ..Body::default() }, Vehicle::default()));
+    game.send(SetAlarm { hideout: l.id.into(), on: true });
+    game.run(27.0);
+    assert_eq!((game.heard().cars.len(), game.heard().people), (1, 7));
+}
+
+#[test]
 fn an_alarm_brings_one_car_with_three_people_and_no_more() {
     let (i, l) = site("lock-ups");
     // Out of the way of the car, in no guard's sight.
