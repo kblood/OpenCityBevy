@@ -159,14 +159,14 @@ impl Tailor<'_> {
         // The very cuts of the arm itself, so that the ink bends with it.
         let shoulder = if sleeve > 1.2 && sleeve < 1.3 { sleeve } else { 1.28 };
         let top = if sleeve > 1.9 { 1.38 } else { sleeve - 0.004 };
-        for i in 0..2 {
+        for (i, &bone) in ARM.iter().enumerate() {
             let Some(tattoo) = l.more.tattoos[i] else { continue };
             let arm = [1.40, shoulder, 1.14, 0.89].map(|y| self.arm_ring(i, y));
             let bend = |y: f32| if y < 1.14 { 0.5 + 0.5 * (1.14 - y) / 0.25 } else { 0.5 * (1.0 - (y - 1.14) / (shoulder - 1.14)) };
             let rings: Vec<Ring> = (0..=CELLS.0)
                 .map(|row| {
                     let y = 0.905 + (top - 0.905) * row as f32 / CELLS.0 as f32;
-                    Ring { skin: Hang::On(Skin::between(ARM[i], ARM[i] + 1, bend(y))), ..slice(&arm, y, 0.002) }
+                    Ring { skin: Hang::On(Skin::between(bone, bone + 1, bend(y))), ..slice(&arm, y, 0.002) }
                 })
                 .collect();
             let ink = mix(l.skin, 0x22324a, 0.78);
