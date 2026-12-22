@@ -45,6 +45,7 @@ impl Plugin for PolicePlugin {
             units::plan,
             officers::act,
             officers::cuff,
+            officers::prisoners,
             extras::roadblock,
             extras::helicopter,
         );
@@ -54,7 +55,6 @@ impl Plugin for PolicePlugin {
             .init_resource::<Police>()
             .add_message::<wants::Report>()
             .add_message::<wants::ReportStopped>()
-            .add_message::<wants::CallerScared>()
             .add_message::<wants::ClearStars>()
             .add_message::<wants::SetStars>()
             .add_message::<wants::Cuffed>()
@@ -162,6 +162,8 @@ struct Police {
     no_grab_until: f64,
     cases: Vec<Case>,
     tips: Vec<Tip>,
+    /// Criminals in cuffs.
+    jailed: Vec<Entity>,
     block: Option<Standing>,
     blocks_made: u32,
     next_block: f64,
@@ -193,6 +195,7 @@ impl Default for Police {
             no_grab_until: 0.0,
             cases: vec![],
             tips: vec![],
+            jailed: vec![],
             block: None,
             blocks_made: 0,
             next_block: 0.0,
@@ -303,7 +306,6 @@ struct Out<'w> {
     setback: MessageWriter<'w, Setback>,
     cuffed: MessageWriter<'w, wants::Cuffed>,
     arrested: MessageWriter<'w, wants::Arrested>,
-    scared: MessageWriter<'w, wants::CallerScared>,
     spiked: MessageWriter<'w, wants::Spiked>,
 }
 impl Out<'_> {

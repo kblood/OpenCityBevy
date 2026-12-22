@@ -14,15 +14,9 @@ pub struct Report {
     pub calls_in_seconds: f32,
 }
 
-/// The caller was hurt or fled before the call was over. **This crate answers.** Core turns the `CallStopped` of people into this.
+/// The caller was hurt or fled before the call was over. **This crate answers.** Core turns the `CallStopped` of people into this. The crowd shows the prompt and the mark on the map for it.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct ReportStopped {
-    pub who: Entity,
-}
-
-/// The player threatened a caller, who drops the phone. **People answer**: the person cowers or runs and does not call again.
-#[derive(Message, Clone, Copy, Debug)]
-pub struct CallerScared {
     pub who: Entity,
 }
 
@@ -43,7 +37,8 @@ pub struct Cuffed {
     pub who: Entity,
 }
 
-/// A criminal was cuffed. **People answer**: the person stands still with `Act::Cuffed` and goes away when nobody looks.
+/// A criminal was cuffed, for whoever wants to know (missions, HUD). This crate has already taken them over with `Release`: they
+/// stand in cuffs and are gone once nobody looks.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Arrested {
     pub who: Entity,

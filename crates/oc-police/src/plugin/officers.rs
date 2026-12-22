@@ -1,6 +1,6 @@
 //! Officers on foot: warn, chase, take cover, shoot, cuff, search, and get back into the car.
 
-use super::{Arrest, CarSeen, Cop, Duty, Folk, Out, Police, Unit, line};
+use super::{Arrest, CarSeen, Cop, Duty, Folk, Out, POLICE, Police, Unit, line};
 use crate::{
     Plan, ahead,
     crimes::Offence,
@@ -15,8 +15,8 @@ use crate::{
 use bevy::prelude::*;
 use oc_city::collide::World as Solids;
 use oc_contract::{
-    Act, Action, Attack, Body, Clock, Dead, Focus, GetIn, GetOut, GiveWeapon, Player, Pressed, Prompt, Role, Seated, Setback, Teleport,
-    Town, Walk,
+    Act, Action, Attack, Body, Clock, Dead, Focus, GetIn, GetOut, GiveWeapon, Owner, Player, Pressed, Prompt, Release, Role, Seated,
+    Setback, Teleport, Town, View, Walk,
 };
 
 /// Ways that may be searched in one frame, for all officers together.
@@ -55,7 +55,9 @@ pub fn act(
     mut out: Out,
     units: Query<&Unit>,
     mut cops: Query<(Entity, &Body, &mut Cop, &mut Walk, &mut Act, Option<&Seated>), Without<Dead>>,
+    mut fallen: Query<&mut Walk, (With<Cop>, With<Dead>)>,
 ) {
+    fallen.iter_mut().for_each(|mut walk| *walk = Walk::default());
     let p = &mut *police;
     let (now, dt) = (clock.seconds, clock.dt);
     let stars = p.level.stars();
@@ -493,6 +495,7 @@ pub fn cuff(
         } else if now - since >= CASE_CUFFS {
             out.arrested.write(Arrested { who, by });
             done.push(who);
+            p.jailed.push(who);
         }
     }
     p.cases.retain(|c| !done.contains(&c.who));
@@ -519,9 +522,11 @@ pub fn cuff(
         let near = |(b, c, s): (&Body, &Cop, Option<&Seated>)| s.is_none() && c.eye.sees && b.at.distance(mark.at) < 14.0;
         if p.level.stars() > 0 && mark.car.is_none() && !p.surrender && cops.iter().any(near) {
             if let Some(mut prompt) = prompt {
-                prompt.offer(6, "E  GIVE UP");
+                prompt.offer(30, "E  GIVE UP");
             }
-            let calling = p.level.calls().iter().any(|c| !c.official);
+            // Beside a caller the same key stops the call.
+            let caller = |c: &crate::wanted::Call| p.folk.iter().any(|f| f.who.to_bits() == c.who && f.at.distance(mark.at) < 4.5);
+            let calling = p.level.calls().iter().any(|c| !c.official && caller(c));
             if playing.is_some_and(|k| k.now(Action::Interact)) && !calling {
                 p.surrender = true;
             }
@@ -541,7 +546,7 @@ pub fn cuff(
     if !p.surrender
         && let Some(mut prompt) = prompt
     {
-        prompt.offer(9, format!("PRESS E FAST TO BREAK FREE  {:.0} %", (arrest.struggle.free * 100.0).min(99.0)));
+        prompt.offer(90, format!("PRESS E FAST TO BREAK FREE  {:.0} %", (arrest.struggle.free * 100.0).min(99.0)));
     }
     match arrest.struggle.step(clock.dt, presses) {
         Cuffs::Going => p.arrest = Some(arrest),
@@ -562,6 +567,50 @@ pub fn cuff(
         }
     }
     held.set_if_neq(next);
+}
+
+/// On a criminal in the hands of the police, with the name of the system that had them before.
+#[derive(Component)]
+pub struct Prisoner(&'static str);
+
+/// Takes over the criminals who are being cuffed. They stand still, and are gone once nobody looks. Whoever gets loose goes back
+/// to the system they came from.
+pub fn prisoners(
+    mut commands: Commands,
+    view: Option<Res<View>>,
+    mut police: ResMut<Police>,
+    mut release: MessageWriter<Release>,
+    mut people: Query<(Entity, &Body, &mut Walk, &mut Act, &Owner, Has<Dead>, Option<&Prisoner>), (Without<Cop>, Without<Player>)>,
+) {
+    let p = &mut *police;
+    let Some(here) = p.mark.as_ref().map(|m| m.at) else { return };
+    let (eye, forward) = view.map_or((here, Vec3::Z), |v| (v.eye, v.forward));
+    for (who, body, mut walk, mut act, owner, dead, prisoner) in &mut people {
+        let jailed = p.jailed.contains(&who);
+        let held = jailed || p.cases.iter().any(|c| c.who == who && c.cuffs.is_some());
+        let Some(prisoner) = prisoner else {
+            if held && !dead {
+                release.write(Release { entity: who, to: POLICE });
+                commands.entity(who).insert(Prisoner(owner.0));
+            }
+            continue;
+        };
+        if !held && !dead {
+            release.write(Release { entity: who, to: prisoner.0 });
+            commands.entity(who).remove::<Prisoner>();
+            continue;
+        }
+        *walk = Walk::default();
+        if !dead {
+            act.set_if_neq(if jailed { Act::Cuffed } else { Act::HandsUp });
+        }
+        let at = flat(body.at);
+        if owner.0 == POLICE && at.distance(flat(here)) > 60.0 && !crate::force::in_picture(eye, forward, at, 240.0) {
+            commands.entity(who).try_despawn();
+        }
+    }
+    let folk = &p.folk;
+    p.jailed.retain(|j| folk.iter().any(|f| f.who == *j));
 }
 
 /// The player's own body while it is held.

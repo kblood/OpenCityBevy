@@ -279,7 +279,9 @@ pub fn plan(
         if matches!(unit.duty, Duty::Lost | Duty::Block) {
             vehicle.siren = false;
             vehicle.lights = dark && unit.duty == Duty::Block;
-            if vehicle.seats[0].is_none() {
+            // Whoever stole it drives it. With nobody alive at the wheel it stops.
+            unit.order = Order::default();
+            if vehicle.seats[0].is_none_or(|d| !p.alive(d)) {
                 *pedals = Pedals { handbrake: true, ..Pedals::default() };
             }
             continue;
@@ -316,6 +318,12 @@ pub fn plan(
         }
         let aboard = unit.crew.iter().filter(|c| p.alive(**c)).all(|c| p.person(*c).is_some_and(|f| f.car == Some(car)));
         let driver = vehicle.seats[0].is_some_and(|d| p.alive(d) && unit.crew.contains(&d));
+        if !unit.out && aboard && unit.speed.abs() < 1.0 && vehicle.seats[0].is_some_and(|d| !p.alive(d)) {
+            // The driver fell. The others get out, and one of them takes the wheel.
+            (unit.out, unit.since) = (true, now);
+        } else if unit.out && goal.is_none() && p.busted.is_none() && now - unit.since > 3.0 {
+            (unit.out, unit.since) = (false, now);
+        }
         // Somebody who cannot get back is left behind after a while.
         let drives = driver && !unit.out && (aboard || now - unit.since > 14.0);
         let after = matches!(unit.duty, Duty::Respond | Duty::Case(_));
