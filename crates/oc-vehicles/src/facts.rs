@@ -370,7 +370,7 @@ impl Row {
             belt: self.belt,
             wheel_radius: self.radius,
             wheels: std::array::from_fn(|i| {
-                let (axle, side) = (i / 2, if i % 2 == 0 { -1.0 } else { 1.0 });
+                let (axle, side) = (i / 2, if i.is_multiple_of(2) { -1.0 } else { 1.0 });
                 Vec3::new(self.track[axle] * side, self.radius, self.axles[axle])
             }),
             mass: self.mass,
