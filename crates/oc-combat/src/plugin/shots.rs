@@ -78,7 +78,7 @@ pub fn shoot(
             } else {
                 // What the view points at, looking past the player's own back; then from the chest to there.
                 let eye = view.eye + ahead * (chest - view.eye).dot(ahead).max(0.0);
-                let bent = aim::bend(eye, ahead, gun.range, *help, &super::orders::targets(&scene, id, eye, gun.range));
+                let bent = aim::bend(eye, ahead, gun.range, help.0, &super::orders::targets(&scene, id, eye, gun.range));
                 let mark = scene.shoot(&[id], eye, bent, gun.range).at;
                 (mark - start).normalize_or(ahead)
             }

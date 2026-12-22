@@ -228,9 +228,9 @@ pub fn player(
             p.walk.speed = p.walk.speed.min(1.95);
         }
         p.walk.speed *= f.arms.held().map_or(1.0, |c| c.weapon.pace);
-        if aiming && help.pull > 0.0 {
+        if aiming && help.0.pull > 0.0 {
             let chests = targets(&scene, id, view.eye, gun.range);
-            let (yaw, pitch) = aim::pull(view.eye, view.forward, gun.range, *help, &chests, dt);
+            let (yaw, pitch) = aim::pull(view.eye, view.forward, gun.range, help.0, &chests, dt);
             if yaw != 0.0 || pitch != 0.0 {
                 out.turn.write(TurnView { yaw, pitch });
             }

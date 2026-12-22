@@ -1,6 +1,6 @@
 //! What this crate needs that the contract does not have yet. Each says who should answer or write it.
 
-use crate::pickups::Loot;
+use crate::{aim::Help, pickups::Loot};
 use bevy::prelude::*;
 
 /// A bullet or a swing hit a car. Answered by the vehicles system: it wears the car, breaks glass, starts a fire.
@@ -30,17 +30,13 @@ pub struct TurnView {
     pub pitch: f32,
 }
 
-/// The player's help with aiming, 0 to 1 each. Written by the settings: `pull` should be 0 with a mouse and about 0.6 with a pad.
+/// The player's help with aiming. Written by the settings: `magnet` 0 turns the bending of shots off; `pull` should be 0 with a
+/// mouse and about 0.6 with a pad.
 #[derive(Resource, Clone, Copy, Debug)]
-pub struct AimHelp {
-    /// Bends shots that pass near somebody. 0 turns it off.
-    pub magnet: f32,
-    /// Draws the view to a target while aiming.
-    pub pull: f32,
-}
+pub struct AimHelp(pub Help);
 impl Default for AimHelp {
     fn default() -> Self {
-        AimHelp { magnet: 0.35, pull: 0.0 }
+        AimHelp(Help { magnet: 0.35, pull: 0.0 })
     }
 }
 

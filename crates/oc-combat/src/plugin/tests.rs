@@ -73,15 +73,18 @@ impl Street {
     fn health(&self, who: Entity) -> f32 {
         self.app.world().get::<Health>(who).unwrap().now
     }
-    /// Counts what is written while it runs.
-    fn crimes(&mut self, seconds: f32) -> Vec<CrimeKind> {
-        let mut cursor = self.app.world().resource::<Messages<Crime>>().get_cursor_current();
+    /// What is written while it runs. Messages live for two frames, so it looks in every one.
+    fn watch<M: Message, T>(&mut self, seconds: f32, what: impl Fn(&M) -> T) -> Vec<T> {
+        let mut cursor = self.app.world().resource::<Messages<M>>().get_cursor_current();
         let mut all = vec![];
         for _ in 0..(seconds * 50.0).round() as u32 {
             self.run(0.02);
-            all.extend(cursor.read(self.app.world().resource::<Messages<Crime>>()).map(|c| c.kind));
+            all.extend(cursor.read(self.app.world().resource::<Messages<M>>()).map(&what));
         }
         all
+    }
+    fn crimes(&mut self, seconds: f32) -> Vec<CrimeKind> {
+        self.watch(seconds, |c: &Crime| c.kind)
     }
 }
 
@@ -151,12 +154,10 @@ fn a_blow_hits_once_and_a_car_hits_once() {
 #[test]
 fn death_costs_a_little_and_arrest_costs_the_weapons() {
     let mut s = Street::new(vec![]);
-    let mut pays = s.app.world().resource::<Messages<Pay>>().get_cursor_current();
     s.send(Hurt { who: s.player, by: None, amount: 500.0, how: Harm::Fall, at: Vec3::ZERO, push: Vec3::ZERO });
     s.run(1.0);
     assert!(s.app.world().get::<Dead>(s.player).is_some());
-    s.run(1.7);
-    assert_eq!(pays.read(s.app.world().resource::<Messages<Pay>>()).map(|p| p.amount).collect::<Vec<_>>(), [-50], "no more than there is");
+    assert_eq!(s.watch(1.7, |p: &Pay| p.amount), [-50], "no more than there is");
     s.run(1.5);
     let world = s.app.world();
     assert!(world.get::<Dead>(s.player).is_none() && s.health(s.player) == 100.0);
