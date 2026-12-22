@@ -69,7 +69,7 @@ fn seats(
         if drives && cars.contains(m.car) {
             commands.entity(m.car).insert(Owner("core"));
         }
-        climbing.push((clock.seconds + if drives { CLIMB } else { 0.0 }, m.clone()));
+        climbing.push((clock.seconds + if drives { CLIMB } else { 0.0 }, *m));
     }
     let now = clock.seconds;
     for (_, m) in climbing.extract_if(.., |c| c.0 <= now) {
