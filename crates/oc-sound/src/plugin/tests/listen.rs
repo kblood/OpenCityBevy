@@ -428,7 +428,7 @@ fn blast_at(away: Vec3) -> Set {
 }
 
 /// The musician plays a whole piece four metres away; two people listen.
-fn concert(piece: u64) -> Set {
+fn concert(piece: u32) -> Set {
     set(move |game| {
         let (me, musician) = (game.put(PAVEMENT), game.person(PAVEMENT + Vec3::new(-3.0, 0.0, 2.6)));
         game.look(Vec3::NEG_X);
