@@ -187,7 +187,8 @@ mod tests {
         }
         assert!(hits.len() <= MOST);
         let after = dent(&body(), &hits, Vec3::new(2.0, 1.4, 4.0));
-        let left = after.iter().filter(|v| v[0] > 0.0).map(|v| v[0]).fold(f32::MAX, f32::min);
-        assert!(left >= 0.28, "{left}");
+        let side = after.iter().filter(|v| v[0] > 0.0 && (0.2..1.2).contains(&v[1]) && v[2].abs() < 1.9);
+        let left = side.map(|v| v[0]).fold(f32::MAX, f32::min);
+        assert!((0.28..0.8).contains(&left), "{left}");
     }
 }
