@@ -206,7 +206,7 @@ impl Told {
                 if there || self.end == Some(false) { Some(there) } else { (t > 240.0).then_some(false) }
             }
             "behind" => {
-                // In when nobody who watches looks that way, and not into their arms.
+                // In when nobody who watches looks that way, not into their arms, and not running: they hear that.
                 let looks = |p: &&Man| {
                     let way = to - flat(p.at);
                     let far = way.length();
@@ -224,7 +224,7 @@ impl Told {
                 if play.part == 0.0 {
                     hands.keys.push(KeyCode::KeyC);
                 }
-                let there = play.part > 0.0 && play.walk(w, hands, to, true, 0.8);
+                let there = play.part > 0.0 && play.walk(w, hands, to, false, 0.8);
                 if there { Some(true) } else { (t > number(3, 60.0)).then_some(false) }
             }
             "bring" => {
