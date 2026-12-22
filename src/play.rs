@@ -28,8 +28,8 @@
 //! - `blip key [metres]`: sets the player down so far from a mark on the map whose key has these letters, such as `hunting/job`;
 //!   `catch s text`: runs after the nearest person until the hint line has this text
 //! - `zoo kind [metres]`: looks at the nearest animal of the zoo of that kind for a second; with metres it sets the player down so
-//!   far from it, in its pen too; `zoo loose`: its gates were left open;
-//!   `zoo goal`: to the pen where the feeding round goes on
+//!   far from it, in its pen too, but not from a big one, which is solid and hides its own feet;
+//!   `zoo loose`: its gates were left open; `zoo goal`: to the pen where the feeding round goes on
 //! - `roam seconds [model|says text]`: runs to and fro about the place, until the model is near or somebody says it, as somebody does who is hunted; with `guard` handcuffs are always shaken off
 //! - `outrun seconds words`: waits for the police and runs from whoever comes within seven metres, never far from the place, until
 //!   somebody says these words

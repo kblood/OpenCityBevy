@@ -4,7 +4,7 @@
 use crate::{
     Luck, ahead,
     batch::{Batch, Eye, Shapes},
-    build::{RACK, SEAL_ROCK},
+    build::{RACK, SEAL_ROCK, is_clear},
     day::{is_dusk, is_night},
     flat,
     kind::Kind,
@@ -12,11 +12,11 @@ use crate::{
     lift,
     pose::{Look, Pose, pace},
     toward, turn,
-    wants::{Car, News, Senses},
+    wants::{Car, News, Senses, Snapped},
     yaw_of,
 };
 use glam::{Vec2, Vec3};
-use oc_city::collide::{Kind as Solid, Obb};
+use oc_city::collide::{Kind as Solid, Obb, World};
 use std::f32::consts::{PI, TAU};
 
 const DT: f32 = 1.0 / 30.0;
@@ -1611,19 +1611,24 @@ impl Fauna {
         all.into_iter().map(|(_, i)| (i as u32, solid(i))).collect()
     }
 
-    /// The animals in front of a camera, nearest to the middle of the picture first.
-    pub fn framed(&self, eye: Vec3, forward: Vec3) -> Option<Kind> {
-        let forward = forward.normalize_or(Vec3::Z);
-        let score = |b: &Beast| {
+    /// The animal nearest to the middle of a picture, of those that nothing hides. Fences and glass hide nobody.
+    pub fn framed(&self, shot: &Snapped, walls: &World) -> Option<Kind> {
+        let forward = shot.forward.normalize_or(Vec3::Z);
+        let edge = (shot.fov * 0.5).min(0.32);
+        let mut seen: Vec<(f32, &Beast)> = Vec::new();
+        for b in &self.list {
             let build = b.kind().build();
-            let to = b.look.at + Vec3::Y * build.back * 0.6 * b.look.size - eye;
+            let to = b.middle() - shot.eye;
             let far = to.length();
             let angle = (to.dot(forward) / far.max(0.01)).clamp(-1.0, 1.0).acos();
             // Big enough in the picture, and not at its edge.
             let size = build.long.max(build.back) * b.look.size / far.max(0.5);
-            (size > 0.035 && angle < 0.32).then_some((angle, b.kind()))
-        };
-        self.list.iter().filter_map(score).min_by(|a, b| a.0.total_cmp(&b.0)).map(|b| b.1)
+            if size > 0.035 && angle < edge {
+                seen.push((angle, b));
+            }
+        }
+        seen.sort_by(|a, b| a.0.total_cmp(&b.0));
+        seen.into_iter().map(|s| s.1).find(|b| b.shows(shot.eye, walls)).map(Beast::kind)
     }
 
     pub fn draw(&self, shapes: &Shapes, eye: &Eye, out: &mut Batch) {
@@ -1633,6 +1638,19 @@ impl Fauna {
 }
 
 impl Beast {
+    /// The middle of its body.
+    pub(crate) fn middle(&self) -> Vec3 {
+        self.look.at + Vec3::Y * self.kind().build().back * 0.6 * self.look.size
+    }
+    /// Whether the middle, the shoulder or the rump can be seen from there: a trunk or a post before it does not hide it.
+    fn shows(&self, eye: Vec3, walls: &World) -> bool {
+        let middle = self.middle();
+        // Its own body is a solid of the game, too: the one that its middle is in.
+        let own = |b: &Obb| (b.axes.transpose() * (middle - b.centre)).abs().cmple(b.half).all();
+        let high = self.kind().build().back * 0.9 * self.look.size;
+        let end = |part: f32| self.look.at + lift(ahead(self.look.yaw) * self.long() * part, high);
+        [middle, end(0.6), end(-0.6)].into_iter().any(|to| walls.is_clear(eye, to, |b| own(b) || is_clear(b)))
+    }
     /// Stands in its pen again.
     fn fetched(&mut self) {
         self.stray = None;
