@@ -627,8 +627,7 @@ fn kangaroo(l: &Look, m: &Model, t: &mut Turns, pose: Pose, time: f32) {
 
 fn bird(l: &Look, t: &mut Turns, pose: Pose, time: f32) {
     let k = l.kind;
-    let look = |down: f32| Quat::from_euler(EulerRot::YXZ, l.aside * 0.8, down + l.down * 0.5, 0.0);
-    t.turn[2] = look(0.0);
+    t.turn[2] = Quat::from_euler(EulerRot::YXZ, l.aside * 0.8, l.down * 0.5, 0.0);
     let slow = |rate: f32| (time * rate).sin();
     if k == Kind::Penguin {
         t.hidden |= 1 << 1;

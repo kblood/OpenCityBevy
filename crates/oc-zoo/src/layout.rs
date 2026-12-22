@@ -655,7 +655,8 @@ pub fn route(from: Vec2, to: Vec2, wide: bool) -> Vec<Vec2> {
 
 /// Where an animal that got out may be: paths, plaza, the wide gate, the road, the field and the near side of the street.
 pub fn abroad(p: Vec2) -> Vec2 {
-    let mut best = into(PLAZA, p);
+    // The plaza as far as the path behind it, without a gap between them.
+    let mut best = into([PLAZA[0], NODES[9].y, PLAZA[2], PLAZA[3]], p);
     let mut try_one = |q: Vec2| {
         if q.distance_squared(p) < best.distance_squared(p) {
             best = q;
@@ -691,7 +692,7 @@ pub static BENCHES: LazyLock<Vec<(Vec2, f32)>> = LazyLock::new(|| {
     let across = |i: usize, along: f32| (PENS[i].at(along, -6.1), PENS[i].yaw() + PI);
     let mut all = vec![
         across(ELEPHANTS, 8.0),
-        across(ELEPHANTS, -8.0),
+        across(ELEPHANTS, 24.0),
         across(PLAIN, -6.0),
         across(PLAIN, -30.0),
         across(OSTRICHES, 4.0),
