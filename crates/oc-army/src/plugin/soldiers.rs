@@ -455,7 +455,102 @@ fn fight(
         Fire::No if low => Act::Cover,
         Fire::No => Act::Move,
     };
+    if t.look_at - now > LOOK * 0.8 && ((now * 2.0) as u64).is_multiple_of(3) {
+        let near: Vec<String> = p
+            .folk
+            .iter()
+            .filter(|o| o.who != me && o.who != mark.who && !o.dead && o.car.is_none())
+            .filter(|o| {
+                flat(o.at).distance(spot) <= guns::HOLD || !guns::clear_of(at, spot, [flat(o.at)].into_iter(), 0.6, guns::scatter(far))
+            })
+            .map(|o| format!("{:?}@{:.0},{:.0}", o.role, flat(o.at).x - spot.x, flat(o.at).y - spot.y))
+            .collect();
+        probe(&format!(
+            "{now:.1} S{} t{} at {:.0},{:.0} far {far:.0} sees {} clear {clear} may {may_fire} job {job:?} placed {} cover {} step {step:?} fire {fire:?} blocked {:?} holds {:.1} gaveup {} aimed {} in way {near:?}",
+            t.number,
+            t.team,
+            at.x - spot.x,
+            at.y - spot.y,
+            t.sees,
+            sense.placed,
+            t.cover.is_some(),
+            t.blocked.map(|b| now - b),
+            t.holds - now,
+            mark.gave_up,
+            p.aimed.len()
+        ));
+    }
     act.set_if_neq(show);
+}
+
+/// TEMPORARY.
+pub fn probe(line: &str) {
+    use std::io::Write;
+    let _ = writeln!(std::io::stderr(), "PROBE {line}");
+}
+#[allow(clippy::type_complexity)]
+pub fn probe_all(
+    clock: Res<Clock>,
+    army: Res<Army>,
+    mut next: Local<f64>,
+    rides: Query<(&Body, &Ride)>,
+    troops: Query<(&Body, &Trooper, &Health, Has<Dead>, Option<&Seated>, &Act)>,
+) {
+    let (p, now) = (&*army, clock.seconds);
+    if now < *next || !p.hunt.active() {
+        return;
+    }
+    *next = now + 3.0;
+    let Some(mark) = p.mark else { return };
+    let here = flat(mark.at);
+    probe(&format!(
+        "{now:.1} HUNT {:?} at {here:.0} unseen {:.1} spot off {:.0} gaveup {} dead {} smokes {}",
+        p.hunt,
+        p.unseen(now),
+        flat(p.spot).distance(here),
+        mark.gave_up,
+        mark.dead,
+        p.smokes.len()
+    ));
+    for (b, r) in &rides {
+        let q = flat(b.at) - here;
+        probe(&format!(
+            "{now:.1} R{} {:?} {:?} at {:.0},{:.0} far {:.0} out {} stands {} speed {:.1} jammed {:.0} sees {} left {:.0}",
+            r.number,
+            r.kind,
+            r.doing,
+            q.x,
+            q.y,
+            q.length(),
+            r.out,
+            r.stands,
+            r.speed,
+            r.go.jammed,
+            r.sees,
+            r.go.left()
+        ));
+    }
+    for (b, t, h, dead, seated, act) in &troops {
+        if t.guard.is_some() {
+            continue;
+        }
+        let q = flat(b.at) - here;
+        probe(&format!(
+            "{now:.1} T{} t{} at {:.0},{:.0} y {:.1} far {:.0} health {:.0}+{:.0} dead {dead} in {} act {act:?} sees {} post {} hot {:.0}",
+            t.number,
+            t.team,
+            q.x,
+            q.y,
+            b.at.y,
+            q.length(),
+            h.now,
+            h.armour,
+            seated.is_some(),
+            t.sees,
+            t.post.is_some(),
+            t.hot - now
+        ));
+    }
 }
 
 /// Back into the vehicle. A seat whose soldier fell is left empty, but somebody has to drive.

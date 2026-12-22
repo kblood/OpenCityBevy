@@ -47,6 +47,7 @@ impl Plugin for ArmyPlugin {
             extras::gunners,
             soldiers::squads,
             soldiers::act,
+            soldiers::probe_all,
             soldiers::fronts,
             extras::smoke,
         );
