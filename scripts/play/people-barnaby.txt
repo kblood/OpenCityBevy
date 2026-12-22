@@ -14,7 +14,7 @@ tap e
 reach 6 cut rope
 place 617 55 90
 wait 1
-face 626 -0.4 55 5
+face 626 -1.05 55.6 5
 shot barnaby-rope
 reach 6 ask perpetua
 place 604.5 143 0

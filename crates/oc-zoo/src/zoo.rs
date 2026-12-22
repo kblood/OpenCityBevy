@@ -12,10 +12,10 @@ use crate::{
     people::{COUNTER, Cast, Folks, Job, SNACKS},
     tasks::*,
     toward,
-    wants::{Hero, News, Senses},
+    wants::{Hero, News, Senses, Snapped},
 };
 use glam::{Vec2, Vec3};
-use oc_city::collide::Obb;
+use oc_city::collide::{Obb, World};
 
 /// All gates: three at the entrance, and one for each pen.
 pub const GATES: usize = 3 + PENS_MANY;
@@ -236,9 +236,9 @@ impl Zoo {
         }
     }
 
-    /// The player took a picture.
-    pub fn snapped(&mut self, eye: Vec3, forward: Vec3, s: &Senses, news: &mut Vec<News>) {
-        if let Some(kind) = self.fauna.framed(eye, forward) {
+    /// The player took a picture. `walls`: all that is solid now, the city's houses and the animals too.
+    pub fn snapped(&mut self, shot: &Snapped, walls: &World, s: &Senses, news: &mut Vec<News>) {
+        if let Some(kind) = self.fauna.framed(shot, walls) {
             self.tasks.snaps(kind, s, news);
         }
     }

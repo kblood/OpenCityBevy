@@ -257,10 +257,15 @@ impl Told {
                 if off < 0.5 && way.xz().length() > 0.8 {
                     hands.keys.extend([KeyCode::KeyW, KeyCode::ShiftLeft]);
                 }
-                if way.y.abs() > 0.4 && to.y < -4.0 || way.y > 0.4 && w.me.at.y < -4.0 {
+                // Two metres under the surface, of the sea or of the lake, one has to dive.
+                let deep = match oc_sealife::places::level(to.xz()) {
+                    top if top > -50.0 => top,
+                    _ => SEA,
+                } - 2.0;
+                if way.y.abs() > 0.4 && to.y < deep || way.y > 0.4 && w.me.at.y < deep {
                     hands.keys.push(if way.y > 0.0 { KeyCode::Space } else { KeyCode::KeyC });
                 }
-                let level = to.y > -4.0 || way.y.abs() < 1.5;
+                let level = to.y > deep || way.y.abs() < 1.5;
                 if way.xz().length() < number(4, 2.0) && level { Some(true) } else { (t > number(5, 90.0)).then_some(false) }
             }
             "board" => self.board(play, w, hands, word(1), number(2, 45.0)),

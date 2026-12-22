@@ -53,7 +53,7 @@ impl Plugin for SealifePlugin {
         app.init_resource::<Stones>().init_resource::<Sealife>();
         let there = resource_exists::<Town>;
         app.add_systems(Startup, make_mesh);
-        app.add_systems(Update, (settle.run_if(there), missions).before(Phase::Think));
+        app.add_systems(Update, (settle.run_if(resource_exists_and_changed::<Town>), missions).before(Phase::Think));
         app.add_systems(Update, (think, people::keep).chain().in_set(Phase::Think).run_if(there));
         app.add_systems(Update, (strike.run_if(there), saves, marks_on_the_map.run_if(there)).chain().in_set(Phase::React));
         app.add_systems(Update, (show, reef_shows).in_set(Phase::Show).run_if(there));
@@ -124,6 +124,10 @@ impl Sealife {
         let kind = Kind::all().find(|k| k.name() == name)?;
         self.life.nearest(kind, to)
     }
+    /// From where to look at it, for scripts: see [`Reef::view`].
+    pub fn view(&self, at: Vec3, from: Vec2, gap: f32, bed: &dyn Fn(Vec2) -> f32) -> Option<Vec3> {
+        self.kept.reef.view(at, from, gap, bed)
+    }
 }
 
 /// The game's numbers in one frame, as the rules want them.
@@ -178,9 +182,6 @@ fn settle(
     old: Query<Entity, With<ReefMesh>>,
     mut commands: Commands,
 ) {
-    if !world.town.is_changed() {
-        return;
-    }
     for e in &old {
         commands.entity(e).despawn();
     }
@@ -448,9 +449,13 @@ fn reef_shows(view: Res<View>, mut reef: Query<&mut Visibility, With<ReefMesh>>)
 #[derive(Default)]
 struct Drawn {
     shapes: Shapes,
-    /// Points of the last picture.
+    /// Points of the last picture, and what it showed: the step, from where, and which way.
     room: usize,
+    seen: Option<(u32, Vec3, Vec3)>,
 }
+/// The picture is made anew when the camera has moved or turned so far since; the shapes keep in sight what is a little beside it.
+const MOVED: f32 = 0.4;
+const TURNED: f32 = 0.998;
 
 fn show(
     world: World,
@@ -464,6 +469,11 @@ fn show(
     if !near && drawn.room == 0 {
         return;
     }
+    let (steps, eye, forward) = (sea.life.steps, world.view.eye, world.view.forward);
+    if near && drawn.seen.is_some_and(|s| s.0 == steps && s.1.distance(eye) < MOVED && s.2.dot(forward) > TURNED) {
+        return;
+    }
+    drawn.seen = near.then_some((steps, eye, forward));
     let mut batch = Batch::with_room(drawn.room);
     if near {
         world.sensed(&sea.kept, |s| {

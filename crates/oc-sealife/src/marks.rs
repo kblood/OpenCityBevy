@@ -39,7 +39,7 @@ pub fn board() -> Obb {
 pub fn draw(s: &Senses, seconds: f32, out: &mut Batch) {
     let far = s.away(BUOY);
     let at = buoy(s);
-    if far < 420.0 && s.eye.sees(at, if s.under() { 40.0 } else { 420.0 }).is_some() {
+    if far < 420.0 && s.eye.sees(at, 4.0, if s.under() { 40.0 } else { 420.0 }).is_some() {
         let mut b = Build::default();
         let lean = Quat::from_rotation_z(0.07 * (seconds * 0.9).sin()) * Quat::from_rotation_x(0.06 * (seconds * 0.7).cos());
         let to = |y: f32| at + lean * Vec3::Y * y;
@@ -53,7 +53,7 @@ pub fn draw(s: &Senses, seconds: f32, out: &mut Batch) {
         b.bar(to(1.7), to(1.95), (0.11, 0.1), 0xf8f0c0);
         out.faces(&b.faces);
     }
-    if s.eye.sees(BOARD, 60.0).is_some() {
+    if s.eye.sees(BOARD, 2.0, 60.0).is_some() {
         let mut b = Build::default();
         let turn = Quat::from_rotation_y(BOARD_YAW);
         let to = |x: f32, y: f32, z: f32| BOARD + turn * Vec3::new(x, y, z);
@@ -90,10 +90,12 @@ pub fn reads(at: Vec3) -> bool {
 
 /// Breath over the water, or ink under it: a cloud of flecks that rises, spreads and thins out.
 pub fn puff(s: &Senses, at: Vec3, size: f32, since: f32, ink: bool, out: &mut Batch) {
-    if s.eye.sees(at, if ink { 36.0 } else { 420.0 }).is_none() || since > 3.0 {
+    if s.eye.sees(at, size, if ink { 36.0 } else { 420.0 }).is_none() || since > 3.0 {
         return;
     }
-    let (count, high, wide, fleck) = if ink { (18, 0.5, 0.75, 0.2) } else { (22, 0.42 * size, 0.12 * size, 0.055 * size) };
+    let (count, high, wide, fleck) = if ink { (28, 0.8, 1.0, 0.11) } else { (22, 0.42 * size, 0.12 * size, 0.055 * size) };
+    // Breath takes the light of the sky, whichever side one sees it from.
+    let normal = if ink { -s.eye.forward } else { Vec3::Y };
     let side = s.eye.forward.cross(Vec3::Y).normalize_or(Vec3::X);
     let up = side.cross(s.eye.forward);
     let grown = 1.0 - (-since * 2.6).exp();
@@ -105,7 +107,7 @@ pub fn puff(s: &Senses, at: Vec3, size: f32, since: f32, ink: bool, out: &mut Ba
         let p = at + drift + Vec3::Y * (high * (0.15 + k) * grown - if ink { 0.0 } else { 0.5 * (since - 1.0).max(0.0) });
         let r = fleck * luck.between(0.6, 1.3) * (1.0 - since / 3.0).sqrt() * (0.5 + grown * 0.7);
         let (x, y) = (side * r, up * r);
-        let colour = if ink { [0x18, 0x14, 0x1c, 0] } else { [0xec, 0xf2, 0xf4, 0] };
-        out.quad([p - x - y, p + x - y, p + x + y, p - x + y], -s.eye.forward, [[0.0; 2]; 4], colour);
+        let colour = if ink { [0x24, 0x1e, 0x2a, 0] } else { [0xec, 0xf2, 0xf4, 0] };
+        out.quad([p - x - y, p + x - y, p + x + y, p - x + y], normal, [[0.0; 2]; 4], colour);
     }
 }

@@ -18,8 +18,8 @@
 //!   seconds`: keeps looking at it, `flee metres`: sets the player down that far off or further, under a roof
 //! - `boot`: sets the player down behind their nearest car
 //! - `animal kind [metres]`: looks at the nearest animal of a kind (`own`: the player's dog) for a second, out of a boat from higher
-//!   up; with metres it sets the player down so far from it, in the water if that is where it is; `swim kind [near]`: to the nearest
-//!   of a kind in the water
+//!   up; with metres it sets the player down so far from it, in the water beside it and as deep as it is, or with `top` as a third
+//!   word at the surface; `swim kind [near]`: to the nearest of a kind in the water
 //! - `bird kind [metres]`: the same with a bird; where none is near, with metres, it goes to a place where that kind lives at
 //!   this hour first
 //! - `wildlife kind [metres]`: the same with a wild animal; `wildlife put kind [metres]`: one or a group of them so far ahead;
@@ -28,8 +28,8 @@
 //! - `blip key [metres]`: sets the player down so far from a mark on the map whose key has these letters, such as `hunting/job`;
 //!   `catch s text`: runs after the nearest person until the hint line has this text
 //! - `zoo kind [metres]`: looks at the nearest animal of the zoo of that kind for a second; with metres it sets the player down so
-//!   far from it, in its pen too; `zoo loose`: its gates were left open;
-//!   `zoo goal`: to the pen where the feeding round goes on
+//!   far from it, in its pen too, but not from a big one, which is solid and hides its own feet;
+//!   `zoo loose`: its gates were left open; `zoo goal`: to the pen where the feeding round goes on
 //! - `roam seconds [model|says text]`: runs to and fro about the place, until the model is near or somebody says it, as somebody does who is hunted; with `guard` handcuffs are always shaken off
 //! - `outrun seconds words`: waits for the police and runs from whoever comes within seven metres, never far from the place, until
 //!   somebody says these words
@@ -362,7 +362,9 @@ impl Play {
         }
         if self.line.is_empty() || self.line_to.distance(to) > 3.0 {
             self.line_to = to;
-            self.line = self.map.as_ref().filter(|_| p.distance(to) > 25.0).and_then(|m| m.walk(p, to)).unwrap_or_else(|| vec![to]);
+            // Out in the open country the nearest pavement may be farther off than the goal itself.
+            let by_pavement = |m: &&Map| p.distance(to) > 25.0 && m.pavement(p).is_some_and(|near| near.0.distance(p) < p.distance(to));
+            self.line = self.map.as_ref().filter(by_pavement).and_then(|m| m.walk(p, to)).unwrap_or_else(|| vec![to]);
         }
         while self.line.len() > 1 && p.distance(self.line[0]) < 1.6 {
             self.line.remove(0);
@@ -1421,11 +1423,27 @@ fn act(
                     play.look(&w, &mut hands, b.at - Vec3::Y * low);
                     done = (t > 1.0).then_some(true);
                 }
-                // In the water any place will do: on this side of it.
+                // In the water: a free place beside it, and then down or up until the eyes are as high as they have to be; with `top`
+                // the player stays at the surface. Nobody would catch up with a shark by swimming.
                 Some(b) if oc_sealife::places::level(flat(b.at)) > b.at.y + 0.3 => {
-                    let off = (w.at() - flat(b.at)).normalize_or(Vec2::NEG_X);
-                    place = Some((flat(b.at) + off * number(2, 5.0), (-off.x).atan2(-off.y)));
-                    done = Some(true);
+                    let bed = |p: Vec2| w.game.solids.shore.map_or(0.0, |s| (s.bed)(p));
+                    // An alligator is looked at from the surface, too.
+                    let dives = word(3) != "top" && oc_sealife::kinds::Kind::all().any(|k| k.name() == word(1));
+                    let spot = look.sealife.view(b.at, w.at(), number(2, 5.0), &bed).filter(|_| dives);
+                    let feet = spot.map_or(w.me.at.y, |p| p.y - 1.0);
+                    let off = feet - w.me.at.y;
+                    if first {
+                        let side = (w.at() - flat(b.at)).normalize_or(Vec2::NEG_X) * number(2, 5.0);
+                        let at = spot.map_or(flat(b.at) + side, flat);
+                        let way = flat(b.at) - at;
+                        place = Some((at, way.x.atan2(way.y)));
+                    } else if t > 0.3 && off.abs() < 0.4 {
+                        done = Some(true);
+                    } else if spot.is_some() {
+                        // Who has just been set down floats up unless they dive at once.
+                        hands.keys.push(if t < 0.3 || off < 0.0 { KeyCode::KeyC } else { KeyCode::Space });
+                    }
+                    done = done.or((t > 6.0).then_some(false));
                 }
                 Some(b) => {
                     place = watch::place_near(&w.game.solids, &b, number(2, 5.0));

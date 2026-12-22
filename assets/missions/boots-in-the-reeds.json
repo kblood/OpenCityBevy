@@ -10,7 +10,7 @@
   "start": [211.5, -754.0],
   "people": {
     "amadou": { "name": "Amadou", "seed": 7811, "at": [209.0, -753.0], "yaw": 1.5708, "does": "waits" },
-    "wick": { "name": "Wick", "seed": 7864, "at": [158.0, -942.0], "yaw": 1.5708, "does": "waits", "from": 3 },
+    "wick": { "name": "Wick", "seed": 7864, "at": [158.0, -942.0], "yaw": 1.5708, "does": "watches", "from": 3 },
     "amadou_b": { "name": "Amadou", "seed": 7811, "at": [150.0, -935.0], "yaw": 3.1416, "does": "waits", "from": 6 }
   },
   "goals": [

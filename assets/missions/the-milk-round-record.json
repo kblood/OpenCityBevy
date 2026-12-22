@@ -12,7 +12,7 @@
     "leopoldine": { "name": "Leopoldine", "seed": 7430, "at": [263.5, -297.5], "yaw": 3.1416, "does": "waits" }
   },
   "cars": {
-    "float": { "name": "the milk van", "model": "dray_box", "paint": "#f0ead8", "at": [241.0, -298.3], "yaw": 1.5708 }
+    "float": { "name": "the milk van", "model": "dray_box", "paint": "#f0ead8", "at": [259.7, -299.1], "yaw": 1.5708 }
   },
   "goals": [
     { "goal": "talk", "with": ["leopoldine"], "text": "Talk to Leopoldine.",

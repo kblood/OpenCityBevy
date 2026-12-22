@@ -21,7 +21,7 @@
         "Barnaby: Nobody. That's what I don't like about it. I'd be happier with a thief.",
         "Barnaby: The last rope is still on the pontoon. Look at the end of it. Ropes talk."
       ] },
-    { "goal": "look", "at": [626.0, 55.0], "height": -0.6, "far": 12.0, "seconds": 3.0,
+    { "goal": "look", "at": [626.0, 55.6], "height": 0.4, "far": 12.0, "seconds": 3.0,
       "text": "Look at the cut rope on the north pontoon.",
       "says": ["Barnaby: They're good ropes. I spliced them myself. It hurts a bit, seeing them short."] },
     { "goal": "talk", "with": ["perpetua"], "radius": 7.0,

@@ -368,6 +368,67 @@ fn the_phone_lists_whom_one_knows_and_what_was_done() {
     assert!(rows[0].note == p.gone && rows.iter().all(|r| r.does == Press::Nothing) && rows.len() == 4);
 }
 
+fn all_goals(m: &Value) -> impl Iterator<Item = &Value> {
+    m["goals"].as_array().unwrap().iter()
+}
+fn point(v: &Value) -> Option<glam::Vec2> {
+    let n = |i: usize| Some(v.get(i)?.as_f64()? as f32);
+    Some(glam::Vec2::new(n(0)?, n(1)?))
+}
+
+/// Whoever `waits` turns to the player, however quietly they come: nobody would ever get behind them.
+#[test]
+fn a_secret_can_be_kept() {
+    let mut watched = 0;
+    for q in everybody().flat_map(|p| p.quests) {
+        let m = file(q.id);
+        for g in all_goals(&m).filter(|g| g["secret"] == true) {
+            for who in g["watchers"].as_array().unwrap() {
+                let w = &m["people"][who.as_str().unwrap()];
+                assert_eq!(w["does"], "watches", "{}: {who} turns to the player", q.id);
+                watched += 1;
+                if g["goal"] == "look" {
+                    continue;
+                }
+                // What is taken lies behind their back.
+                let (yaw, way) = (w["yaw"].as_f64().unwrap() as f32, point(&g["at"]).unwrap() - point(&w["at"]).unwrap());
+                let ahead = glam::Vec2::new(yaw.sin(), yaw.cos()).dot(way.normalize());
+                assert!(ahead < 0.3, "{}: {who} looks at {}", q.id, g["thing"]);
+            }
+        }
+    }
+    assert!(watched >= 6, "{watched}");
+}
+
+/// Heights count from the water or the boards: what lies lower is under them, and nobody can look at it.
+#[test]
+fn what_is_looked_at_is_not_under_the_ground() {
+    for q in everybody().flat_map(|p| p.quests) {
+        for g in all_goals(&file(q.id)).filter(|g| g["goal"] == "look") {
+            assert!(g["height"].as_f64().is_some_and(|h| (0.05..4.0).contains(&h)), "{}: {}", q.id, g["height"]);
+        }
+    }
+}
+
+/// The city parks its own cars there.
+#[test]
+fn no_quest_car_stands_in_a_parking_place() {
+    let text = include_str!("../../../assets/economy/parking.txt");
+    let place = |l: &str| {
+        let n: Vec<f32> = l.split_whitespace().map_while(|w| w.parse().ok()).collect();
+        (n.len() == 5).then(|| glam::Vec2::new(n[0], n[1]) / 100.0)
+    };
+    let places: Vec<glam::Vec2> = text.lines().filter_map(place).collect();
+    assert!(places.len() > 1000);
+    for q in everybody().flat_map(|p| p.quests) {
+        for (id, car) in file(q.id)["cars"].as_object().into_iter().flatten() {
+            let Some(at) = point(&car["at"]) else { continue };
+            let off = places.iter().map(|p| p.distance(at)).fold(f32::MAX, f32::min);
+            assert!(off > 3.5, "{}: {id} is {off} m from the middle of one", q.id);
+        }
+    }
+}
+
 #[test]
 fn nobody_stands_there_and_eats_while_they_sleep() {
     // The night's place is for standing or a word on the phone: nobody plays the guitar at three in the morning.

@@ -9,7 +9,10 @@ use crate::{
     stage::{Drawn, Stage},
 };
 use bevy::{mesh::MeshTag, prelude::*};
-use oc_camera::wants::{Taken, Wildlife};
+use oc_camera::{
+    pose::ahead as looks,
+    wants::{Lens, Take, Wildlife},
+};
 use oc_city::collide::{Obb, Yard};
 use oc_contract::{Phase, Town, View};
 use oc_figures::wants::Colours;
@@ -80,10 +83,17 @@ fn radio(mut told: MessageReader<OnAir>, mut tell: MessageWriter<RadioNews>) {
     tell.write_batch(told.read().map(|n| RadioNews { station: "low-tide".into(), text: n.0.into() }));
 }
 
-/// The camera knows our animals by name, and the zoo hears of every picture.
-fn pictures(sights: Res<Sights>, mut wild: ResMut<Wildlife>, (mut taken, mut snapped): (MessageReader<Taken>, MessageWriter<Snapped>)) {
-    if taken.read().count() > 0 {
-        snapped.write(Snapped);
+/// The camera knows our animals by name, and the zoo hears of every picture taken with the phone. Photo mode, in which the world
+/// stands still, does not count.
+fn pictures(
+    (sights, lens): (Res<Sights>, Res<Lens>),
+    mut wild: ResMut<Wildlife>,
+    (mut takes, mut snapped): (MessageReader<Take>, MessageWriter<Snapped>),
+) {
+    if takes.read().count() > 0
+        && let Some(at) = lens.0.filter(|at| at.hour.is_none())
+    {
+        snapped.write(Snapped { eye: at.eye, forward: looks(at.yaw, at.pitch), fov: at.fov });
     }
     if sights.is_changed() && !(sights.0.is_empty() && wild.0.iter().all(|w| !is_ours(&w.0))) {
         wild.0.retain(|w| !is_ours(&w.0));
@@ -174,6 +184,7 @@ fn clothe(mut commands: Commands, stage: Res<Stage>, naked: Query<Entity, (With<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use oc_camera::wants::LensAt;
     use oc_city::{collide::World, export::City, graph};
     use oc_zoo::layout::{FIELD, GROUNDS, ROAD, ROAD_X, inside};
     use std::path::Path;
@@ -186,6 +197,26 @@ mod tests {
         }
         let all: usize = PIECES.iter().map(Shape::triangles).sum();
         assert!(PIECES.len() < 40 && all < 90_000, "{} pieces, {all} triangles", PIECES.len());
+    }
+
+    #[test]
+    fn a_picture_with_the_phone_counts_and_one_in_photo_mode_does_not() {
+        let mut app = App::new();
+        app.init_resource::<Sights>().init_resource::<Wildlife>().init_resource::<Lens>();
+        app.add_message::<Take>().add_message::<Snapped>().add_systems(Update, pictures);
+        let phone = LensAt { eye: Vec3::new(1.0, 1.6, 2.0), yaw: 0.0, pitch: 0.0, tilt: 0.0, fov: 0.8, hour: None, filter: 0 };
+        for (lens, counts, why) in [
+            (Some(LensAt { hour: Some(12.0), ..phone }), 0, "photo mode"),
+            (None, 0, "a stranger's phone"),
+            (Some(phone), 1, "the phone in the hand"),
+        ] {
+            app.world_mut().resource_mut::<Lens>().0 = lens;
+            app.world_mut().write_message(Take(1));
+            app.update();
+            let shots: Vec<Snapped> = app.world_mut().resource_mut::<Messages<Snapped>>().drain().collect();
+            assert_eq!(shots.len(), counts, "{why}");
+            assert!(shots.iter().all(|s| s.eye == phone.eye && s.forward.distance(Vec3::Z) < 1e-5 && s.fov == phone.fov));
+        }
     }
 
     #[test]

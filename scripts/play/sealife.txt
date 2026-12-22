@@ -13,12 +13,12 @@ wait 1
 costs 5 sealife
 # The harbour's fish, by the quay
 place 640 80 90
-hold c 2
-swim herring 3
+wait 4
+animal herring 2.5
 animal herring
 shot sealife-01-herring
 tap backspace
-swim flounder 2
+animal flounder 2
 animal flounder
 shot sealife-02-flounder
 # The manatees' corner behind the mole, and their board
@@ -47,11 +47,11 @@ animal starfish
 shot sealife-08-starfish
 # The lake's fish
 place -190 600 90
-hold c 2
-swim pike 3
+wait 4
+animal pike 3
 animal pike
 shot sealife-09-pike
-swim carp 2.5
+animal carp 3
 animal carp
 shot sealife-10-carp
 # Flying fish burst out before a fast bow on the open water
@@ -64,11 +64,12 @@ grip w
 animal flyingfish
 shot sealife-11-flying-fish
 grip off
+stars 0
 state
-# The whales, beside them and under them
+# The whales, from the surface beside them, and from under them
 place 1000 -60 90
 wait 1
-animal whale 24
+animal whale 24 top
 wait 0.5
 animal whale
 shot sealife-12-whale
@@ -79,8 +80,7 @@ wait 6
 animal whale
 shot sealife-14-whale-again
 costs 5 sealife
-animal whale 20
-hold c 2
+animal whale 13
 animal whale
 shot sealife-15-whale-under-water
 state

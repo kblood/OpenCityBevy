@@ -7,7 +7,7 @@ guard
 place 66 95 -90
 wait 3
 shot pell-found
-walk 62.2 95
+walk 61.4 95
 reads 10 talk to pell
 tap e
 wait 0.5

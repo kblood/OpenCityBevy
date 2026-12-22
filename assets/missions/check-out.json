@@ -7,12 +7,12 @@
   "asked_by": "dolores",
   "pays": 100,
   "after": ["the-ghost-of-number-four"],
-  "start": [-104.5, -195.0],
+  "start": [-104.5, -186.5],
   "people": {
-    "dolores": { "name": "Dolores", "seed": 8005, "at": [-107.0, -195.0], "yaw": 1.5708, "does": "waits" },
-    "pike": { "name": "Mr Pike", "seed": 8100, "at": [-113.5, -177.5], "yaw": 0.0, "does": "waits", "from": 1 },
+    "dolores": { "name": "Dolores", "seed": 8005, "at": [-107.0, -186.5], "yaw": 1.5708, "does": "waits" },
+    "pike": { "name": "Mr Pike", "seed": 8100, "at": [-107.0, -192.2], "yaw": 1.5708, "does": "watches", "from": 1 },
     "thaddeus": { "name": "Thaddeus", "seed": 8054, "at": [-125.0, -200.0], "yaw": 0.4, "does": "waits", "from": 2 },
-    "zinnia": { "name": "Zinnia", "seed": 8082, "at": [-103.0, -196.5], "yaw": 0.5, "does": "waits", "from": 6 }
+    "zinnia": { "name": "Zinnia", "seed": 8082, "at": [-105.4, -183.6], "yaw": 3.7, "does": "waits", "from": 6 }
   },
   "goals": [
     { "goal": "talk", "with": ["dolores"], "text": "Talk to Dolores.",
@@ -20,13 +20,13 @@
         "Dolores: He's counted the towels. He's counted me. He wrote: one, worn.",
         "Remy: What do you want me to do?",
         "Dolores: Haunt him. Nicely. I don't want him hurt, I want him in another town.",
-        "Dolores: The fuses are round the side. The pipe under his window sings if you turn it.",
+        "Dolores: The fuses are round the back. The pipe under his window sings if you turn it.",
         "Dolores: He's before his door now, telling the owners that there are no ghosts."
       ] },
-    { "goal": "take", "thing": "the fuse of number four", "at": [-130.0, -185.0], "seconds": 4.0, "radius": 2.6, "watchers": ["pike"], "secret": true,
-      "text": "Take out the fuse of number four, by the side wall. Mr Pike mustn't see you.",
+    { "goal": "take", "thing": "the fuse of number four", "at": [-118.4, -183.0], "seconds": 4.0, "radius": 2.6, "watchers": ["pike"], "secret": true,
+      "text": "Take out the fuse of number four, behind the house. Mr Pike mustn't see you.",
       "says": ["Mr Pike: No, nothing at all. A perfectly ordinary ... the light's gone. It's simply gone."] },
-    { "goal": "take", "thing": "a turn of the singing pipe", "at": [-120.0, -188.0], "seconds": 6.0, "radius": 2.6, "watchers": ["pike"], "secret": true,
+    { "goal": "take", "thing": "a turn of the singing pipe", "at": [-118.4, -192.0], "seconds": 6.0, "radius": 2.6, "watchers": ["pike"], "secret": true,
       "text": "Turn the old pipe behind Mr Pike until it sings.",
       "says": [
         "Mr Pike: Can you hear that? It's ... it's humming. It's humming a WALTZ.",
@@ -38,7 +38,7 @@
         "Remy: What you always do. Say it slowly.",
         "Thaddeus: Good ... eeevening. Have you any ... luggage?"
       ] },
-    { "goal": "look", "at": [-113.5, -177.5], "height": 1.5, "far": 26.0, "seconds": 3.0, "text": "Take a picture of Mr Pike's face, for Dolores.",
+    { "goal": "look", "at": [-107.0, -192.2], "height": 1.5, "far": 26.0, "seconds": 3.0, "text": "Take a picture of Mr Pike's face, for Dolores.",
       "says": ["Mr Pike: Who said that? Who SAID that? I have no luggage! I have never HAD any luggage!"] },
     { "goal": "talk", "with": ["pike"], "radius": 7.0, "text": "Talk to Mr Pike.",
       "lines": [

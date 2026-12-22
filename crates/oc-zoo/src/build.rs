@@ -50,6 +50,15 @@ pub fn solids() -> impl Iterator<Item = Obb> {
     PIECES.iter().flat_map(|p| &p.bricks).filter(|b| b.solid).map(Brick::obb)
 }
 
+/// The pens' rails and gates and the snakes' glass: one takes pictures over them or through them.
+static CLEAR: LazyLock<Vec<Obb>> = LazyLock::new(|| {
+    let still = PIECES.iter().flat_map(|p| &p.bricks).filter(|b| b.solid && b.clear).map(Brick::obb);
+    still.chain((0..PENS.len()).map(|i| Gate::Pen(i).solid())).collect()
+});
+pub fn is_clear(b: &Obb) -> bool {
+    CLEAR.iter().any(|c| c.centre == b.centre && c.half == b.half)
+}
+
 /// What opens and shuts: the wide gate, the turnstile's bar, its grille at night, and a gate for each pen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Gate {
@@ -101,7 +110,7 @@ impl Shape {
         if long < 0.2 {
             return;
         }
-        self.put(Brick::on(lift(middle, 0.0), [0.12, high, long], WOOD).turned(yaw).unseen());
+        self.put(Brick::on(lift(middle, 0.0), [0.12, high, long], WOOD).turned(yaw).unseen().clear());
         for i in 0..boards {
             let y = high - 0.1 - i as f32 * (high - 0.2) / boards as f32;
             self.see(
@@ -448,7 +457,7 @@ fn snake_house() -> Shape {
             Look::Earth,
             yaw,
         );
-        s.put(Brick::on(lift(at, CASE_FLOOR), size(half * 2.0, 1.3, long * 2.0), 0).turned(yaw).unseen());
+        s.put(Brick::on(lift(at, CASE_FLOOR), size(half * 2.0, 1.3, long * 2.0), 0).turned(yaw).unseen().clear());
         // The top with its light, the back wall, and the glass's edges.
         s.see(at, CASE_FLOOR + 1.3, size(half * 2.0, 0.14, long * 2.0), 0x3f3a34, Look::Plain, yaw);
         s.see(at, CASE_FLOOR + 1.22, size(0.3, 0.08, long * 1.6), 0xfff0c8, Look::Plain, yaw);
@@ -501,7 +510,7 @@ fn pen(i: usize, p: &Pen) -> Shape {
     s.rail(p.at(half, 0.1), p.at(half, deep), SIDES, 3);
     s.rail(p.at(-half, deep), p.at(half, deep), SIDES, 3);
     for e in [-1.0, 1.0] {
-        s.on(p.at(p.gate + e * (GATE_HALF + 0.12), 0.1), 0.0, [0.26, 1.7, 0.26], POST, Look::Wood, yaw);
+        s.on(p.at(p.gate + e * (GATE_HALF + 0.12), 0.1), 0.0, [0.26, 1.7, 0.26], POST, Look::Wood, yaw).clear = true;
     }
     let rect = |a: Vec2, b: Vec2| {
         let (l, h) = (a.min(b), a.max(b));
