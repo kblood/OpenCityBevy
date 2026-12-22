@@ -1,0 +1,145 @@
+{
+  "version": 2,
+  "stations": [
+    {
+      "id": "chrome-hours",
+      "name": "Chrome Hours",
+      "frequency": "107.3",
+      "genre": "Synthwave",
+      "colour": "#c06bff",
+      "gain": 1,
+      "tracks": [
+        {
+          "title": "Night Lane",
+          "file": "tracks/chrome-hours/night-lane.ogg",
+          "seconds": 108.745
+        },
+        {
+          "title": "Afterglow District",
+          "file": "tracks/chrome-hours/afterglow-district.ogg",
+          "seconds": 109.97
+        }
+      ],
+      "lines": [
+        "Chrome Hours, one oh seven point three. That was {title}. Keep your lights low.",
+        "It is {time} and the city hums. Next up, {next}.",
+        "{sky} out there. The road shines, and so do you.",
+        "Mote. Small car, big evening. Try one at your dealer today.",
+        "Traffic is thin on the ring road. Whoever is racing there, we heard you.",
+        "You are the only one awake. You, me, and the synthesizer."
+      ]
+    },
+    {
+      "id": "low-tide",
+      "name": "Low Tide",
+      "frequency": "93.9",
+      "genre": "Lo-fi hip hop",
+      "colour": "#7fd1b9",
+      "gain": 1,
+      "tracks": [
+        {
+          "title": "Red Light Rain",
+          "file": "tracks/low-tide/red-light-rain.ogg",
+          "seconds": 108.435
+        },
+        {
+          "title": "Corner Store Sunrise",
+          "file": "tracks/low-tide/corner-store-sunrise.ogg",
+          "seconds": 109.803
+        }
+      ],
+      "lines": [
+        "Low Tide, ninety three point nine. {title}, for the slow lane.",
+        "{time}. Put the kettle on. {next} is coming in.",
+        "{sky} over the bay. No hurry today.",
+        "The corner store asks who left one shoe there. They will keep it a week.",
+        "Homework, dishes, long drives. We have a beat for each of them.",
+        "Breathe in. Breathe out. Signal before you turn."
+      ]
+    },
+    {
+      "id": "rustline",
+      "name": "Rustline",
+      "frequency": "89.5",
+      "genre": "Rock",
+      "colour": "#ff7a3d",
+      "gain": 1,
+      "tracks": [
+        {
+          "title": "Last Bus Home",
+          "file": "tracks/rustline/last-bus-home.ogg",
+          "seconds": 107.8
+        },
+        {
+          "title": "Highway Nine",
+          "file": "tracks/rustline/highway-nine.ogg",
+          "seconds": 109.173
+        }
+      ],
+      "lines": [
+        "Rustline, eighty nine point five! {title}! Did your mirrors survive?",
+        "{time}, and here is {next}. Turn it up until something rattles.",
+        "{sky} today. We play louder than that.",
+        "Tolvan Box. It carries your band, your amps, and your regrets.",
+        "The bus was late again. We wrote a song about it.",
+        "Somebody drove into our fence. Friend, that takes style."
+      ]
+    },
+    {
+      "id": "sol-y-asfalto",
+      "name": "Sol y Asfalto",
+      "frequency": "97.7",
+      "genre": "Latin urban (instrumental)",
+      "colour": "#ffd23f",
+      "gain": 1,
+      "tracks": [
+        {
+          "title": "Calle Verano",
+          "file": "tracks/sol-y-asfalto/calle-verano.ogg",
+          "seconds": 108.374
+        },
+        {
+          "title": "Malecon Nocturno",
+          "file": "tracks/sol-y-asfalto/malecon-nocturno.ogg",
+          "seconds": 107.845
+        }
+      ],
+      "lines": [
+        "Sol y Asfalto, noventa y siete punto siete. Eso fue {title}.",
+        "Son las {time}. Ahora viene {next}. Arriba!",
+        "{sky} on the promenade, and still we dance.",
+        "Tacos on the quay, all night. Bring friends, bring napkins.",
+        "To the driver with the loud horn: you were almost on the beat.",
+        "Windows down, volume up. The street is the party."
+      ]
+    },
+    {
+      "id": "quiet-hours",
+      "name": "Quiet Hours",
+      "frequency": "105.9",
+      "genre": "Ambient / chill",
+      "colour": "#8fb8ff",
+      "gain": 1,
+      "tracks": [
+        {
+          "title": "Empty Overpass",
+          "file": "tracks/quiet-hours/empty-overpass.ogg",
+          "seconds": 109.933
+        },
+        {
+          "title": "Harbour Haze",
+          "file": "tracks/quiet-hours/harbour-haze.ogg",
+          "seconds": 109.622
+        }
+      ],
+      "lines": [
+        "Quiet Hours, one oh five point nine. You heard {title}.",
+        "It is {time}. After this, {next}. And then, nothing much.",
+        "{sky} above the harbour. It asks nothing of you.",
+        "The lighthouse keeper called. There is no lighthouse. We talked for an hour.",
+        "If you are tired, stop for a while. The city will wait.",
+        "This was the news. Nobody needs it at this hour."
+      ]
+    }
+  ]
+}

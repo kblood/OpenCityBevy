@@ -1,0 +1,115 @@
+//! What sound offers to other lanes, and what it hopes to get from them.
+
+#[cfg(feature = "game")]
+use bevy::prelude::*;
+use serde::{Deserialize, Serialize};
+
+/// Core inserts this before adding the plugin when nothing may be heard (smokes, window checks); `OPENCITY_MUTE=1` does the
+/// same. No sound device is then opened. Inserted later, it silences the game but the device stays open.
+#[cfg_attr(feature = "game", derive(Resource))]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Muted;
+
+/// The five sliders under the master one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Group {
+    Music,
+    Effects,
+    Vehicles,
+    City,
+    /// Police radio and whistles.
+    Voices,
+}
+
+/// The player's volumes, 0 to 1. The settings menu changes and stores them; sound only reads them.
+#[cfg_attr(feature = "game", derive(Resource))]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Volumes {
+    pub master: f32,
+    pub music: f32,
+    pub effects: f32,
+    pub vehicles: f32,
+    pub city: f32,
+    pub voices: f32,
+    pub off: bool,
+}
+impl Default for Volumes {
+    fn default() -> Self {
+        Volumes { master: 1.0, music: 0.7, effects: 0.9, vehicles: 0.8, city: 0.7, voices: 1.0, off: false }
+    }
+}
+impl Volumes {
+    /// The names a settings menu shows, in the order of [`Volumes::level`].
+    pub const NAMES: [&str; 6] = ["Master volume", "Music and radio", "Effects", "Vehicles", "City", "Voices"];
+
+    pub fn level(&mut self, row: usize) -> &mut f32 {
+        match row {
+            0 => &mut self.master,
+            1 => &mut self.music,
+            2 => &mut self.effects,
+            3 => &mut self.vehicles,
+            4 => &mut self.city,
+            _ => &mut self.voices,
+        }
+    }
+
+    /// One press of left or right in the menu: 10 %.
+    pub fn step(&mut self, row: usize, up: bool) {
+        let level = self.level(row);
+        *level = ((*level * 10.0).round() + if up { 1.0 } else { -1.0 }).clamp(0.0, 10.0) / 10.0;
+    }
+
+    pub fn of(&self, group: Group) -> f32 {
+        if self.off {
+            return 0.0;
+        }
+        self.master
+            * match group {
+                Group::Music => self.music,
+                Group::Effects => self.effects,
+                Group::Vehicles => self.vehicles,
+                Group::City => self.city,
+                Group::Voices => self.voices,
+            }
+    }
+}
+
+/// What the car radio plays, for the HUD. Empty when it is off or the player is not in a car.
+#[cfg_attr(feature = "game", derive(Resource))]
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RadioNow {
+    pub station: String,
+    pub frequency: String,
+    pub title: String,
+    /// 0xRRGGBB.
+    pub colour: u32,
+}
+
+/// The sky lane should send this when lightning flashes; the thunder follows at the speed of sound. Until the first one
+/// arrives, sound makes far thunder of its own in heavy rain.
+#[cfg_attr(feature = "game", derive(Message))]
+#[derive(Clone, Copy, Debug)]
+pub struct Lightning {
+    /// Metres from the player.
+    pub distance: f32,
+    /// 0 to 1.
+    pub strength: f32,
+}
+
+/// The weapon id a person has in hand, empty for bare hands. Combat writes a component of this name and shape on everybody; core
+/// copies it here (or moves it to the contract). Tells which gun a `Fired` was; without it everybody but the player has a pistol.
+#[cfg_attr(feature = "game", derive(Component))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Wields(pub &'static str);
+
+/// Put this on an entity with a `Body` and it hums until the component goes: `"rotor"` on a helicopter, `"car_alarm"` on a car
+/// that was broken into. Police and vehicles may use it.
+#[cfg_attr(feature = "game", derive(Component))]
+#[derive(Clone, Copy, Debug)]
+pub struct Hum {
+    /// A looped name from the table.
+    pub sound: &'static str,
+    pub volume: f32,
+    pub pitch: f32,
+}
