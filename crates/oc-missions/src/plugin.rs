@@ -37,7 +37,11 @@ impl Plugin for MissionsPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<SetWanted>().add_message::<Ignite>().add_message::<Douse>().init_resource::<Rings>().init_resource::<Goal>();
         app.add_message::<RadioNews>().add_message::<Reserve>().add_message::<Reserved>().add_message::<Unreserve>();
-        app.add_message::<PlaceThing>().add_message::<HideoutNews>().init_resource::<Hideouts>().init_resource::<Noticed>();
+        app.add_message::<PlaceThing>()
+            .add_message::<SetAlarm>()
+            .add_message::<HideoutNews>()
+            .init_resource::<Hideouts>()
+            .init_resource::<Noticed>();
         let waiting = |town: Option<Res<Town>>, desk: Option<Res<Desk>>| town.is_some() && desk.is_none();
         let ready = |town: Option<Res<Town>>, desk: Option<Res<Desk>>| town.is_some() && desk.is_some();
         app.add_systems(Update, open.in_set(Phase::Think).run_if(waiting));

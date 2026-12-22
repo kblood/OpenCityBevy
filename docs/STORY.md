@@ -90,33 +90,33 @@ The player. The player chooses clothes and hair, and no line ever says "he" or "
 
 ## 5. The factions and their hideouts
 
-Each faction owns places that can be **attacked, robbed or sneaked through**, in missions and at any other time. After a hideout is hit, its guards are more careful for a few days. The final places belong to the hideouts lane; these are the wishes of the story.
+Each faction owns places that can be **attacked, robbed or sneaked through**, in missions and at any other time. After a hideout is hit, its guards are more careful for a few days. The hideouts lane has built six of the eight, on free ground that was checked. The missions ask the game where a hideout is, so the numbers here only help the reader. Not built yet: the Sunray Motel (wanted next, for Acts 2 and 3) and Sawgrass Tower (Act 4).
 
 ### The Courtesy
 Full name: the Corridor Merchants' Courtesy Association. They sell protection and follow up with a survey. Beige jackets, name badges, baseball bats with a small ribbon. They never swear.
 
 | Hideout | Where | Inside | Used in |
 |---|---|---|---|
-| **The lock-ups** | Garage row in the Corridor (-314, -215) | Collection money, stolen radios | 7 Courtesy Call |
-| **The Sunray Motel** | Corridor (-374, -166) | Pruitt's office, the membership book | 15 Customer Survey, 28 Dead Air |
-| **The Car Barn** | Corridor (-411, -79) | Stolen cars waiting for paint | 19 Getaway Arithmetic, side work |
+| **The lock-ups** | A walled yard in the Corridor (-168, -98) | Collection money, stolen radios | 7 Courtesy Call |
+| **The Sunray Motel** | Corridor (-374, -166), *not built yet* | Pruitt's office, the membership book | 15 Customer Survey, 28 Dead Air |
+| **The Car Barn** | North-west Corridor (-545, -385) | Stolen cars waiting for paint | 19 Getaway Arithmetic, side work |
 
 ### The Tide
 Mara's smugglers. Quiet people in work jackets who are always on time. They hate noise, waste and Tuesdays.
 
 | Hideout | Where | Inside | Used in |
 |---|---|---|---|
-| **The net shed** | The quay (608, 40) | Boats, crates, tide tables | 11 High Water, 23 Low Season |
-| **Low Tide Parking** | South side of Ledger Heights (203, 494) | Goods between two boats | 23 Low Season, side work |
+| **The net shed** | The south end of the quay (588, 545) | Boats, crates, tide tables | 11 High Water, 23 Low Season |
+| **Low Tide, Top Deck** | The top deck of a car park in Ledger Heights (344, 46), 13 m up | Goods between two boats | 23 Low Season, side work |
 
 ### Fairweather's people
 **Quay Credit Bank** makes the loans, **Fairweather & Daughters** takes the land (there are no daughters; the name tested well), and the **Civic Stewards** guard it all. Stewards wear white shirts and green sashes. They ask you to fill in a form. After the third form they shoot.
 
 | Hideout | Where | Inside | Used in |
 |---|---|---|---|
-| **The show home** | Alderbank | A model of the city without your street | 13 Open House |
-| **The Stewards' depot** | Coral Gate Self Park, Midrise side (101, 368) | Vans, uniforms, a locked room | 25 Stewardship |
-| **Sawgrass Tower** | Ledger Heights (490, 38) | The Ledger | 30 to 32 |
+| **The show home** | Alderbank (69, -432) | A model of the city without your street | 13 Open House |
+| **The Stewards' depot** | Edge of Ledger Heights (195, 65) | Vans, uniforms, a locked room | 25 Stewardship |
+| **Sawgrass Tower** | Ledger Heights (490, 38), *not built yet* | The Ledger | 30 to 32 |
 
 ### The law
 **The Wren Police** are not villains. They come when somebody saw something. **The Coastal Reserve** is the army. It comes at five stars, and it has a depot with a fence, trucks and very bored guards (place: army lane). In Act 4 Fairweather has borrowed it "to protect the signing". Its depot is raided in mission 29.
@@ -245,7 +245,7 @@ Mara's bookkeeper ran with a ledger. His car stands at the pumps, his guard at t
 **24. Interview Room.** Inspector Stroud, the police station. You wake up without weapons. Stroud has waited eleven years to arrest somebody with a tie. She writes an agreement on a napkin and forgets to lock the side door.
 **Turn:** leaving is also a test: how you go, past the desk or through it, decides how her colleagues treat you in the next mission.
 
-**25. Stewardship.** Stroud, Midrise. Neri is held at the Stewards' depot. **Hideout, quiet or loud.** Neri will not leave without the filing cabinet, so it comes too, on a truck.
+**25. Stewardship.** Stroud, Ledger Heights. Neri is held at the Stewards' depot. **Hideout, quiet or loud.** Neri will not leave without the filing cabinet, so it comes too, on a truck.
 **Turn:** Neri's address was sold by Pax, for a parking permit. Pax has come to help, and brought the permit.
 
 **26. Guest List.** Iona, who is not angry, only itemised. Fairweather celebrates the coming signing on his yacht. Copy the guest list and choose:
@@ -414,7 +414,8 @@ Short, optional, found on the street by a small mark. Two or three meetings each
 | Things on the sea bed, air, climbing on board | water | 12, 27 |
 | An airstrip, a helipad on the tower or near it, a mooring for the seaplane, a flown mission vehicle, dropping things | air | 14, 26, 27, 30, 31 |
 | The helicopter from three stars on, losing it under a roof | police-2 | 10, 23 |
-| The hideouts of section 5, with "unseen", "alarm", "taken" and "cleared" told to the mission | hideouts | 7, 13, 15, 19, 25 |
+| The hideouts of section 5, with "unseen", "alarm", "taken" and "cleared" told to the mission | hideouts | 7, 13, 15, 19, 23, 25 (built, except the motel for 15) |
+| Next: the Sunray Motel with back rooms and a transmitter behind it, then Sawgrass Tower | hideouts | 15 and 28, then 30 to 32 |
 | The depot, passes, a truck, the army at five stars | army | 29, 31 |
 | New lines on the radio after a mission | sound | all |
 | The four looks of the diner, posters | core | 1, 21, 23, 32 |

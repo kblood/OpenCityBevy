@@ -5,7 +5,7 @@ use crate::{
     drive::Pose,
     map::forward,
     run::{line_seconds, parts},
-    wants::{Douse, Hideouts, Ignite, Noticed, PlaceThing, RadioNews, Reserve, Ring, Rings, SetWanted, Unreserve},
+    wants::{Douse, Hideouts, Ignite, Noticed, PlaceThing, RadioNews, Reserve, Ring, Rings, SetAlarm, SetWanted, Unreserve},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::*;
@@ -62,6 +62,7 @@ pub struct Stage<'w, 's> {
     pub reserve: MessageWriter<'w, Reserve>,
     pub unreserve: MessageWriter<'w, Unreserve>,
     pub place: MessageWriter<'w, PlaceThing>,
+    pub set_alarm: MessageWriter<'w, SetAlarm>,
 }
 
 /// The player in this frame.

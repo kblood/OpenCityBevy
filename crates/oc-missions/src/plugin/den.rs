@@ -9,7 +9,7 @@ use super::{
 use crate::{
     mission::What,
     run::{Run, Thing},
-    wants::{Happened, PlaceThing, Reserve, Unreserve},
+    wants::{Happened, PlaceThing, Reserve, SetAlarm, Unreserve},
 };
 
 const KEY: &str = "thing";
@@ -35,7 +35,9 @@ impl Den {
         let Some((hideout, _)) = wish(run).filter(|_| !st.hideouts.0.is_empty()) else { return };
         (self.taken, self.alarm) = (false, false);
         st.reserve.write(Reserve { by: run.mission.id.clone(), hideout: hideout.into(), fresh: true });
-        if self.id.is_some() {
+        if let Some(id) = &self.id {
+            // A new try also starts quiet when the player is still inside and the hideout cannot be made fresh.
+            st.set_alarm.write(SetAlarm { hideout: id.clone(), on: false });
             self.place(run, st);
         }
     }

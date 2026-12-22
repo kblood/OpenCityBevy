@@ -82,6 +82,12 @@ pub struct PlaceThing {
     pub key: String,
     pub name: String,
 }
+/// Raise the alarm in a hideout, or end it and send everybody back to their posts.
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct SetAlarm {
+    pub hideout: String,
+    pub on: bool,
+}
 #[derive(Message, Clone, Debug, PartialEq)]
 pub struct HideoutNews {
     pub hideout: String,
