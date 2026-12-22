@@ -419,6 +419,11 @@ fn the_tower_has_a_public_front_three_floors_and_room_for_a_helicopter() {
     for p in grid.map(|d| flat(pad) + d) {
         assert!((world.ground(p, pad.y + 60.0, 0.0) - pad.y).abs() < 0.05, "something stands at {}", p - flat(pad));
     }
+    // The largest rotor reaches 5.4 m; seven metres around the middle nothing is higher than one's hip.
+    let round = (-14..=14).flat_map(|x| (-14..=14).map(move |z| Vec2::new(x as f32, z as f32) * 0.5)).filter(|d| d.length() <= 7.0);
+    for d in round {
+        assert!(world.ground(flat(pad) + d, pad.y + 60.0, 0.0) < pad.y + 1.0, "a rotor hits something at {d}");
+    }
     // From floor to floor only the player goes by lift; the stairs to the roof are for everybody.
     let to = |a: &str, b: &str| nav.path(world, mark(a), mark(b), false).is_some();
     assert!(!to("lobby", "vault") && to("vault", "office") && to("office", "helipad"));
