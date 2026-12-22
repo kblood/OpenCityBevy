@@ -230,8 +230,9 @@ pub(crate) fn answer_get_in(
         if speed > TAP || far(side) > reach || (body.at.y - car.position.y).abs() > 1.6 {
             continue;
         }
-        let guided = *motion == Motion::Guided || owner.0 != CORE;
-        let unseen = g.seat == 0 && inside.is_none() && guided && matches!(vehicle.keeper, Keeper::Civilian | Keeper::Police);
+        // Only a car that its owner moves can have a driver without a body. A parked one is empty, and so is a police car whose
+        // crew got out.
+        let unseen = g.seat == 0 && inside.is_none() && *motion == Motion::Guided && vehicle.keeper == Keeper::Civilian;
         let seed = inside.and_then(|e| seeds.get(e).ok()).map_or(g.car.index_u32() ^ vehicle.paint, |p| p.seed);
         let driver = unseen || inside.is_some_and(|e| !dead.contains(e));
         if player || g.force {
@@ -358,9 +359,8 @@ pub(crate) fn step_entering(
                     e.pulled = Some(out);
                 } else if e.unseen {
                     let out = commands.spawn_empty().id();
-                    let role = if vehicle.keeper == Keeper::Police { Role::Officer } else { Role::Civilian };
-                    let owner = if role == Role::Officer { "police" } else { "people" };
-                    make.write(MakePerson { entity: out, owner, role, seed: e.car.index_u32() ^ vehicle.paint, at: feet, yaw });
+                    let seed = e.car.index_u32() ^ vehicle.paint;
+                    make.write(MakePerson { entity: out, owner: "people", role: Role::Civilian, seed, at: feet, yaw });
                     e.pulled = Some(out);
                 }
                 e.unseen = false;

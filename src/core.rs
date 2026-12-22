@@ -942,6 +942,25 @@ mod tests {
     }
 
     #[test]
+    fn nobody_sits_in_a_parked_car_or_in_an_empty_police_car() {
+        for (owner, keeper, motion) in [("economy", Keeper::Civilian, Motion::Still), ("police", Keeper::Police, Motion::Guided)] {
+            let mut app = plain(vec![]);
+            let me = me(&app);
+            let entity = app.world_mut().spawn_empty().id();
+            let at = Vec3::new(-2.6, 0.0, 0.0);
+            send(&mut app, MakeCar { entity, owner, model: "mote_hatch".into(), paint: 0xffffff, keeper, at, yaw: 0.0, motion });
+            run(&mut app, 0.1);
+            let people = |app: &mut App| app.world_mut().query::<&Walker>().iter(app.world()).count();
+            let before = people(&mut app);
+            keys(&mut app, &[Action::EnterCar], Vec2::ZERO);
+            run(&mut app, 5.0);
+            assert_eq!(get::<Vehicle>(&app, entity).seats[0], Some(me), "{owner}");
+            assert_eq!(people(&mut app), before, "{owner}: nobody came out");
+            assert!(app.world().resource::<Heard>().0.iter().any(|h| h.starts_with("GotIn") && h.contains("pulled_out: None")));
+        }
+    }
+
+    #[test]
     fn nobody_gets_out_into_a_wall_and_teleport_empties_the_seat() {
         let solid = |x: f32, z: f32, w: f32, d: f32| Obb::new(Vec3::new(x, 2.0, z), Vec3::new(w, 4.0, d), 0.0, 0.0, Kind::Solid);
         // A box just big enough for the car.
