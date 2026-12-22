@@ -249,7 +249,12 @@ impl Game {
         app.add_message::<Teleport>().add_message::<Pay>().add_message::<GiveWeapon>().add_message::<Attack>().add_message::<Notice>();
         app.add_message::<Say>().add_message::<PlaySound>().add_message::<Effect>().add_message::<Crime>().add_message::<SaveRequest>();
         app.add_message::<MissionStarted>().add_message::<MissionEnded>().add_message::<Setback>().add_message::<Restored>();
-        app.add_message::<Fired>().add_message::<Alarm>().add_message::<Crash>().add_message::<GotIn>().add_message::<Saving>();
+        app.add_message::<Fired>()
+            .add_message::<Alarm>()
+            .add_message::<Crash>()
+            .add_message::<Hurt>()
+            .add_message::<GotIn>()
+            .add_message::<Saving>();
         app.init_resource::<Clock>().init_resource::<Pressed>().init_resource::<Wanted>().init_resource::<Held>().init_resource::<Blips>();
         app.init_resource::<Prompt>().init_resource::<Menu>().init_resource::<SaveParts>().init_resource::<Log>();
         app.insert_resource(Wallet { cash: 500 });
@@ -717,6 +722,14 @@ fn a_runner_changes_cars_and_must_not_be_hurt() {
     game.put(hero, 7.0, -50.0);
     game.wait(2.0);
     assert_eq!(seat(&game, cy), Some((hatch, 0)));
+    // Cy knocks against a wall, and somebody else against Cy: neither is the player's doing.
+    let hurt = |by| Hurt { who: cy, by, amount: 5.0, how: Harm::Car, at: Vec3::ZERO, push: Vec3::ZERO };
+    game.send(Crash { car: hatch, other: Some(entity), speed: 12.0, at: Vec3::ZERO });
+    game.send(hurt(None));
+    game.send(hurt(Some(entity)));
+    game.app.world_mut().get_mut::<Health>(cy).unwrap().now = 95.0;
+    game.wait(0.3);
+    assert!(!game.told("You hurt"), "{:?}", game.res::<Log>().told);
     assert!(game.until(60.0, |g| g.res::<Goal>().text == "Listen."), "the hatchback is at {}", game.at(hatch));
     assert!(game.until(2.0, |g| seat(g, cy).is_none()), "out again");
 
@@ -725,6 +738,37 @@ fn a_runner_changes_cars_and_must_not_be_hurt() {
     game.wait(0.3);
     assert!(game.told("Cy is dead."), "{:?}", game.res::<Log>().told);
     assert!(!game.res::<Unarmed>().0, "a lost mission gives the weapons back");
+}
+
+/// By a shot, or by the player's car.
+#[test]
+fn whoever_the_player_hurts_ends_the_chase() {
+    for ram in [false, true] {
+        let mut game = Game::with(RUNNER);
+        let hero = game.hero;
+        game.put(hero, -60.0, 7.0);
+        game.wait(0.1);
+        game.press(&[Action::Interact]);
+        game.wait(1.0);
+        let (cy, hatch) = (game.extra("cy"), game.extra("hatch"));
+        if ram {
+            game.put(hero, 7.0, 45.0);
+            assert!(game.until(20.0, |g| g.res::<Goal>().text == "Drive."));
+            game.wait(2.0);
+            let car = game.app.world_mut().spawn_empty().id();
+            let (owner, model, at) = (Owner(oc_contract::CORE), "linden_saloon".into(), Vec3::new(7.0, 0.0, 45.0));
+            game.send(MakeCar { entity: car, owner, model, paint: 0, keeper: Keeper::Nobody, at, yaw: 3.14, motion: Motion::Still });
+            game.wait(0.1);
+            game.send(GetIn { who: hero, car, seat: 0, force: true });
+            game.wait(CLIMB as f32 + 0.3);
+            game.send(Crash { car, other: Some(hatch), speed: 12.0, at: Vec3::ZERO });
+        } else {
+            game.put(hero, 7.0, 56.0);
+            game.send(Hurt { who: cy, by: Some(hero), amount: 5.0, how: Harm::Fist, at: Vec3::ZERO, push: Vec3::ZERO });
+        }
+        game.wait(0.3);
+        assert!(game.told("You hurt Cy."), "{ram}: {:?}", game.res::<Log>().told);
+    }
 }
 
 /// The corporal turned on his heel in the moment the pass was taken behind his back.

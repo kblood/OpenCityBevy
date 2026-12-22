@@ -30,6 +30,8 @@ behind 100.5 606.5 60
 # Out again at a run: his round takes him on, away from here.
 run 98 588.8
 shot both-passes
+# In two legs: the way for a longer one leads past the sergeant.
+sneak 84 589
 sneak 70 590
 behind 71 606 60
 reach 5 beside the parked

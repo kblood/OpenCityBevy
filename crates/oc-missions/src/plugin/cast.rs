@@ -56,6 +56,8 @@ pub struct Extra {
     pub yaw: f32,
     pub alarmed: bool,
     pub fleeing: bool,
+    /// By the player or their friends, and not by a crash of their own.
+    pub harmed: bool,
     /// Which place of a list they are going to.
     pub leg: usize,
     /// How long they have stood at it.
@@ -343,6 +345,7 @@ impl Extra {
             yaw,
             alarmed: false,
             fleeing: false,
+            harmed: false,
             leg: 0,
             pause: 0.0,
             saved: 0,

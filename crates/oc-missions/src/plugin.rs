@@ -138,6 +138,10 @@ struct Heard {
     blasts: Vec<(Entity, Vec2, f32)>,
     /// Hard knocks of cars.
     bumps: Vec<(Entity, f32)>,
+    /// Who hurt whom. A crash hurts everybody in the car, and nobody did it.
+    hurts: Vec<(Entity, Entity)>,
+    /// Which car ran into which, the faster one first, and how hard.
+    rams: Vec<(Entity, Entity, f32)>,
     /// Who got into which car, on which seat.
     entered: Vec<(Entity, Entity, u8)>,
     reserved: Vec<Reserved>,
@@ -240,6 +244,8 @@ fn think(mut desk: ResMut<Desk>, mut stage: Stage) {
     heard.shots.clear();
     heard.blasts.clear();
     heard.bumps.clear();
+    heard.hurts.clear();
+    heard.rams.clear();
     heard.entered.clear();
     heard.reserved.clear();
     heard.hideouts.clear();
@@ -300,7 +306,7 @@ fn hear(
     mut setbacks: MessageReader<Setback>,
     mut restored: MessageReader<Restored>,
     (mut fired, mut alarms): (MessageReader<Fired>, MessageReader<Alarm>),
-    mut crashes: MessageReader<Crash>,
+    (mut crashes, mut hurts): (MessageReader<Crash>, MessageReader<Hurt>),
     mut entered: MessageReader<GotIn>,
     mut reserved: MessageReader<Reserved>,
     mut hideouts: MessageReader<HideoutNews>,
@@ -314,7 +320,11 @@ fn hear(
     heard.shots.extend(fired.read().map(|f| (f.by, flat(f.from), flat(f.to))));
     let blasts = alarms.read().filter(|a| a.kind == AlarmKind::Blast);
     heard.blasts.extend(blasts.filter_map(|a| Some((a.by?, flat(a.at), a.reach))));
-    heard.bumps.extend(crashes.read().map(|c| (c.car, c.speed)));
+    for c in crashes.read() {
+        heard.bumps.push((c.car, c.speed));
+        heard.rams.extend(c.other.map(|other| (c.car, other, c.speed)));
+    }
+    heard.hurts.extend(hurts.read().filter_map(|h| Some((h.by?, h.who))));
     heard.entered.extend(entered.read().map(|g| (g.who, g.car, g.seat)));
     heard.reserved.extend(reserved.read().cloned());
     heard.hideouts.extend(hideouts.read().cloned());
