@@ -411,6 +411,20 @@ mod tests {
         assert!(most < crate::stage::VOICES as u32 * 3 / 4, "{most}");
     }
 
+    /// A sum of loud tones that is cut at 1 has a flat top, which is heard as a crackle.
+    #[test]
+    fn no_new_sound_has_its_tops_cut_off() {
+        let new: Vec<_> = SOUNDS.iter().skip_while(|s| s.name != "silenced").take_while(|s| s.name != "step_stone").collect();
+        assert!(new.len() > 35 && new.last().unwrap().name == "frogs");
+        for s in new {
+            let Made(make) = s.takes else { panic!("{} is a file", s.name) };
+            let wave = make();
+            let peak = wave.iter().fold(0.0f32, |p, x| p.max(x.abs()));
+            assert!(wave.windows(3).all(|w| w.iter().any(|x| x.abs() < peak)), "{}: cut at {peak}", s.name);
+            assert!(wave[0].abs() < 0.01 || s.looped, "{} begins with a click", s.name);
+        }
+    }
+
     /// Reads the other crates and the game itself: a name that finds nothing is silence, and nobody notices.
     #[test]
     fn whatever_the_game_asks_for_has_a_sound() {

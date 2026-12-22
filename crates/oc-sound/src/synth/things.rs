@@ -1,7 +1,12 @@
 //! The sounds of single things: special weapons, the rescue services, the camera, a meal, games, fireworks and public transport.
 //! Every recipe is our own and seeded; nothing is recorded.
 
-use super::*;
+use super::{around_uncut as around, *};
+
+/// As that of `synth`, but nothing is cut off at 1: struck metal is a sum of loud tones, and [`lift`] brings its loudest moment down.
+fn make(seconds: f32, mut at: impl FnMut(f32) -> f32) -> Vec<f32> {
+    (0..(seconds * R) as usize).map(|i| at(i as f32 / R)).collect()
+}
 
 /// Things struck one after another: each `(start, strength)` calls `one` with the seconds since then.
 fn struck(t: f32, list: &[(f32, f32)], one: impl Fn(f32) -> f32) -> f32 {
@@ -38,7 +43,7 @@ pub fn flare_shot() -> Vec<f32> {
         let tube = ring(205.0, t, 24.0) * 0.7 + ring(410.0, t, 36.0) * 0.25;
         (tube + air() * 1.2 * (-t * 40.0).exp() + hiss() * 0.55 * (-t * 4.5).exp()) * envelope(t, 0.9, 0.0015, 0.2)
     });
-    lift(wave, 0.8)
+    lift(wave, 0.95)
 }
 
 /// A flare that burns: a bright, uneven hiss.
@@ -53,7 +58,7 @@ pub fn fuse() -> Vec<f32> {
         let tick = |local: f32| ring(3100.0, local, 180.0) + 0.6 * ring(5200.0, local, 260.0);
         struck(t, &[(0.0, 1.0), (0.035, 0.6)], tick) * envelope(t, 0.09, 0.0004, 0.02)
     });
-    lift(wave, 0.6)
+    lift(wave, 0.8)
 }
 
 // ---- rescue -------------------------------------------------------------------------------------------------------------
@@ -74,7 +79,7 @@ pub fn clang() -> Vec<f32> {
         let noise = air();
         (struck(t, &hits, metal) + struck(t, &hits, |s| (-s * 120.0).exp()) * noise * 0.8) * envelope(t, 0.7, 0.001, 0.1)
     });
-    lift(wave, 0.7)
+    lift(wave, 0.95)
 }
 
 /// A winch that takes in its cable: the motor under load and the pawl over its teeth.
@@ -86,7 +91,7 @@ pub fn winch() -> Vec<f32> {
         let pawl = ring(1650.0, tooth, 130.0) + 0.7 * ring(740.0, tooth, 90.0);
         (motor * 0.5 + pawl * 0.5 + air() * 0.5) * envelope(t, 4.2, 0.18, 0.35)
     });
-    lift(wave, 0.6)
+    lift(wave, 0.69)
 }
 
 /// A bag of bandages: the zip, then a strip of tape.
@@ -131,7 +136,7 @@ pub fn camera_shutter() -> Vec<f32> {
         let click = |s: f32| (-s * 260.0).exp() * noise * 1.6 + ring(1850.0, s, 170.0) * 0.35;
         struck(t, &[(0.0, 0.8), (0.018, 0.5), (0.085, 1.0)], click) * envelope(t, 0.2, 0.0005, 0.05)
     });
-    lift(wave, 0.7)
+    lift(wave, 0.87)
 }
 
 /// Paper and cloth: a parcel, a wallet or a bag that is picked up.
@@ -156,7 +161,7 @@ pub fn meal() -> Vec<f32> {
     let cup = |s: f32| ring(1180.0, s, 45.0) + 0.9 * ring(210.0, s, 60.0);
     let forks = [(0.5, 0.5), (0.68, 0.3), (1.1, 0.7), (3.4, 0.6), (3.55, 0.35), (4.6, 0.45), (7.3, 0.55), (7.42, 0.3)];
     let wave = make(9.0, |t| (struck(t, &forks, china) * 0.6 + struck(t, &[(6.1, 0.9)], cup)) * envelope(t, 9.0, 0.01, 0.2));
-    lift(wave, 0.5)
+    lift(wave, 0.75)
 }
 
 // ---- games --------------------------------------------------------------------------------------------------------------
@@ -188,7 +193,7 @@ pub fn reel() -> Vec<f32> {
         let tooth = |s: f32| ring(2250.0, s, 190.0) + 0.5 * ring(3700.0, s, 240.0);
         struck(t, &[(0.0, 1.0), (0.028, 0.45)], tooth) * envelope(t, 0.07, 0.0004, 0.015)
     });
-    lift(wave, 0.5)
+    lift(wave, 0.6)
 }
 
 /// A basketball on the ground: the skin, the air inside and the slap.
@@ -199,7 +204,7 @@ pub fn ball() -> Vec<f32> {
         let air = ring(247.0, t, 34.0) * 0.4 + ring(655.0, t, 48.0) * 0.18;
         (body * 0.8 + air + slap() * 0.7 * (-t * 95.0).exp()) * envelope(t, 0.32, 0.001, 0.05)
     });
-    lift(wave, 0.75)
+    lift(wave, 0.95)
 }
 
 /// The iron ring of a basket.
@@ -208,7 +213,7 @@ pub fn rim() -> Vec<f32> {
         let iron = 0.8 * ring(412.0, t, 9.0) + 0.6 * ring(1037.0, t, 13.0) + 0.45 * ring(1691.0, t, 19.0) + 0.2 * ring(2843.0, t, 28.0);
         (iron * (0.8 + 0.2 * sine(23.0, t)) + ring(130.0, t, 40.0) * 0.5) * envelope(t, 0.8, 0.001, 0.15)
     });
-    lift(wave, 0.7)
+    lift(wave, 0.95)
 }
 
 /// A ball through the net.
@@ -222,7 +227,7 @@ pub fn net() -> Vec<f32> {
 pub fn putt() -> Vec<f32> {
     let wave =
         make(0.1, |t| (ring(1720.0, t, 75.0) + 0.5 * ring(2960.0, t, 110.0) + 0.6 * ring(330.0, t, 90.0)) * envelope(t, 0.1, 0.0006, 0.02));
-    lift(wave, 0.6)
+    lift(wave, 0.95)
 }
 
 /// A golf ball that falls into the cup and comes to rest.
@@ -231,7 +236,7 @@ pub fn cup() -> Vec<f32> {
         let knock = |s: f32| ring(540.0, s, 42.0) + 0.6 * ring(1310.0, s, 70.0);
         struck(t, &[(0.0, 1.0), (0.11, 0.7), (0.2, 0.5), (0.27, 0.35), (0.32, 0.25), (0.36, 0.15)], knock) * envelope(t, 0.7, 0.0008, 0.1)
     });
-    lift(wave, 0.65)
+    lift(wave, 0.92)
 }
 
 /// An air rifle: a puff and its spring.
@@ -250,7 +255,7 @@ pub fn plate() -> Vec<f32> {
         let steel = 0.9 * ring(2310.0, t, 9.0) + 0.6 * ring(3745.0, t, 14.0) + 0.35 * ring(5480.0, t, 22.0);
         (steel + 0.4 * ring(480.0, t, 60.0)) * envelope(t, 0.8, 0.0005, 0.15)
     });
-    lift(wave, 0.6)
+    lift(wave, 0.95)
 }
 
 /// The square notes of an old cabinet: `(start, length, hertz)`.
@@ -290,7 +295,7 @@ pub fn volley() -> Vec<f32> {
     let wave = make(0.2, |t| {
         (ring(168.0, t, 38.0) * 0.8 + ring(395.0, t, 55.0) * 0.3 + slap() * 0.9 * (-t * 80.0).exp()) * envelope(t, 0.2, 0.001, 0.04)
     });
-    lift(wave, 0.65)
+    lift(wave, 0.76)
 }
 
 /// A rocket that leaves its tube: a thud, then a hiss with a rising whistle.
@@ -316,7 +321,8 @@ pub fn firework() -> Vec<f32> {
         }
         star *= 0.988;
         a += (dice.noise() * star - a) * 0.6;
-        (thump * 0.8 + deep() * 2.6 * (-t * 5.0).exp() + a * 0.75) * envelope(t, 2.6, 0.002, 0.2)
+        // The bang bends at the top instead of making the stars after it quiet.
+        crate::desk::soften((thump * 0.8 + deep() * 2.6 * (-t * 5.0).exp() + a * 0.75) * envelope(t, 2.6, 0.002, 0.2))
     });
     lift(wave, 0.9)
 }
@@ -349,7 +355,7 @@ pub fn bus_door() -> Vec<f32> {
 pub fn bus_bell() -> Vec<f32> {
     let wave =
         make(1.1, |t| (ring(1318.0, t, 4.5) + 0.35 * ring(2637.0, t, 8.0) + 0.2 * ring(3560.0, t, 14.0)) * envelope(t, 1.1, 0.002, 0.2));
-    lift(wave, 0.5)
+    lift(wave, 0.66)
 }
 
 /// A hanging tram under way: electric motors and steel wheels on a rail.
@@ -380,7 +386,7 @@ pub fn ferry_horn() -> Vec<f32> {
         let reeds = buzz(147.0, t, &[0.7, 0.6, 0.55, 0.35, 0.25, 0.15]) + 0.8 * buzz(185.0, t, &[0.7, 0.55, 0.45, 0.3, 0.2]);
         ((reeds * 1.1).tanh() + breath() * 0.4) * envelope(t, 1.9, 0.09, 0.35)
     });
-    lift(wave, 0.7)
+    lift(wave, 0.84)
 }
 
 /// Frogs in the reeds at night: a deep one, two that answer, and small ones that peep.

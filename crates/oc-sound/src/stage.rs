@@ -98,7 +98,8 @@ impl Stage {
 
     /// Keeps a sound going for this frame; stop calling and it fades out over `fade` seconds. Returns whether it is new.
     pub fn hold(&mut self, key: Key, spec: Spec, fade: f32) -> bool {
-        if let Some(v) = self.voices.iter_mut().find(|v| v.key == Some(key)) {
+        // Under another name it is another sound: the old one fades out beside it.
+        if let Some(v) = self.voices.iter_mut().find(|v| v.key == Some(key) && v.spec.name == spec.name) {
             (v.held, v.fade) = (true, fade);
             // The clip stays as it was.
             v.spec = Spec { clip: v.spec.clip.clone(), ..spec };
@@ -134,6 +135,12 @@ impl Stage {
     /// Whether one more with this name may begin, or the one `key` holds may go on, when there may be `most`.
     pub fn has_room(&self, name: &str, key: Option<Key>, most: u8) -> bool {
         most == u8::MAX || self.voices.iter().filter(|v| v.spec.name == name && (v.key.is_none() || v.key != key)).count() < most as usize
+    }
+
+    /// Whether `key` keeps a sound going.
+    #[cfg(test)]
+    pub fn holds(&self, key: Key) -> bool {
+        self.voices.iter().any(|v| v.key == Some(key))
     }
 
     /// The names of the voices that sound now.
@@ -283,6 +290,20 @@ mod tests {
         // Nobody holds anything any more: both fade out and leave the desk.
         frame(&mut stage, false);
         assert_eq!(frame(&mut stage, false), (0.0, 0));
+    }
+
+    #[test]
+    fn a_holder_that_changes_its_sound_gets_the_new_clip() {
+        let (mut stage, mut commands) = (Stage::default(), Vec::new());
+        stage.hold((1, 0), spec("outboard", 1, 0.5), 0.1);
+        stage.finish(&scene(0.016, false), &mut commands);
+        commands.clear();
+        let diesel = spec("diesel", 1, 0.5);
+        assert!(stage.hold((1, 0), diesel.clone(), 0.1));
+        stage.finish(&scene(0.016, false), &mut commands);
+        assert!(commands.iter().any(|c| matches!(c, Command::Stop { .. })));
+        assert!(commands.iter().any(|c| matches!(c, Command::Start { clip, .. } if Arc::ptr_eq(clip, &diesel.clip))));
+        assert_eq!(stage.names().collect::<Vec<_>>(), ["diesel"]);
     }
 
     #[test]
