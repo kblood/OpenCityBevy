@@ -60,6 +60,8 @@ pub struct Extra {
     pub leg: usize,
     /// How long they have stood at it.
     pub pause: f32,
+    /// How often a car of ours was saved from burning out.
+    pub saved: u8,
     path: Vec<Vec2>,
     path_to: Vec2,
     stood: f32,
@@ -324,6 +326,7 @@ impl Extra {
             fleeing: false,
             leg: 0,
             pause: 0.0,
+            saved: 0,
             path: Vec::new(),
             path_to: Vec2::INFINITY,
             stood: 0.0,

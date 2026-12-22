@@ -421,6 +421,22 @@ fn every_other_end_leaves_nobody_either() {
     }
 }
 
+/// The armoured truck of the bank job burned out four seconds after the player was back in it.
+#[test]
+fn a_tough_car_is_saved_as_often_as_it_says() {
+    let mut game = Game::with(&JOB.replace(r#""locked": true"#, r#""locked": true, "tough": 1"#));
+    game.start();
+    game.steal();
+    let van = game.extra("van");
+    let worn = |g: &mut Game| {
+        g.app.world_mut().get_mut::<Vehicle>(van).unwrap().shape = 0.0;
+        g.wait(0.3);
+        g.app.world().get::<Vehicle>(van).unwrap().shape
+    };
+    assert!(worn(&mut game) > 0.5 && game.res::<Log>().ended.is_empty(), "saved once");
+    assert!(worn(&mut game) == 0.0 && game.res::<Log>().ended == [false], "and no more");
+}
+
 #[test]
 fn a_second_try_brings_the_cast_and_the_wheel_back() {
     let mut game = Game::new();

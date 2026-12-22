@@ -199,8 +199,21 @@ impl Told {
             "tail" => {
                 let marks = w.blips.0.iter().filter(|(k, _)| k.starts_with("missions/goal")).map(|(_, b)| flat(b.at));
                 let next = marks.min_by(|a, b| a.distance(w.at()).total_cmp(&b.distance(w.at())));
-                if let Some(them) = next.filter(|m| m.distance(w.at()) > number(1, 24.0)) {
-                    play.walk(w, hands, them, false, 1.0);
+                let far = next.map_or(0.0, |m| m.distance(w.at()));
+                let theirs = next.and_then(|m| w.cars.iter().find(|c| flat(c.at).distance(m) < 1.0));
+                match (next, theirs) {
+                    // Behind their car in traffic, and set down closer when it has all of the road.
+                    (Some(_), Some(car)) if now.is_some() && far > 38.0 => {
+                        play.jump = Some((flat(car.at) - Vec2::new(car.yaw.sin(), car.yaw.cos()) * 14.0, car.yaw));
+                    }
+                    (Some(them), _) if now.is_some() && far > number(1, 24.0) => {
+                        play.drive(w, hands, them, 11.0, false);
+                    }
+                    (Some(_), _) if now.is_some() => hands.keys.push(KeyCode::Space),
+                    (Some(them), _) if far > number(1, 24.0) => {
+                        play.walk(w, hands, them, false, 1.0);
+                    }
+                    _ => {}
                 }
                 let there = w.goal.text.to_lowercase().contains(&text.to_lowercase());
                 if there || self.end == Some(false) { Some(there) } else { (t > 240.0).then_some(false) }

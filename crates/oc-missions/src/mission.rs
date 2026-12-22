@@ -161,6 +161,9 @@ pub struct Car {
     /// Only there in case the player wants it; no goal asks for it.
     #[serde(default)]
     pub spare: bool,
+    /// How many times it is saved from burning out: with four stars a tank is hit within seconds.
+    #[serde(default)]
+    pub tough: u8,
 }
 impl Car {
     pub fn colour(&self) -> u32 {

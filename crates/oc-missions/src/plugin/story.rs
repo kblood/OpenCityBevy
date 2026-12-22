@@ -89,6 +89,7 @@ pub fn think(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
     desk.heard.shots.retain(|(by, ..)| ours.contains(by));
     desk.heard.blasts.retain(|(by, ..)| ours.contains(by));
     story.den.hear(&mut story.run, &mut desk.troupe, &desk.heard, st);
+    save_cars(&story.run, desk, st);
     let mut sight = look(&story, desk, st, hero);
     sight.skip = scene::skips(&story.run, st, hero);
     sight.chosen = scene::choice(&story.run, st);
@@ -366,6 +367,28 @@ fn arrival(map: &Map, st: &Stage, hero: &Hero) -> Option<(Vec2, f32)> {
     })?;
     Some((spot.at, heading(spot.way)))
 }
+
+/// A tough car that burns or falls apart drives on, a few times.
+fn save_cars(run: &Run, desk: &mut Desk, st: &mut Stage) {
+    // While the game waits nobody would put the fire out.
+    if st.dt() <= 0.0 {
+        return;
+    }
+    for (id, car) in run.mission.cars.iter().filter(|(_, car)| car.tough > 0) {
+        if let Some(e) = desk.troupe.get_mut(Job::Story, id)
+            && e.there
+            && e.saved < car.tough
+            && st.vehicles.get(e.entity).is_ok_and(|v| v.on_fire || v.shape < SPENT)
+            && let Ok(mut v) = st.vehicles.get_mut(e.entity)
+        {
+            e.saved += 1;
+            // More than it has now puts the fire out.
+            v.shape = (v.shape + 0.05).clamp(SAVED, 1.0);
+        }
+    }
+}
+const SPENT: f32 = 0.25;
+const SAVED: f32 = 0.6;
 
 /// What the rules see this frame.
 fn look(story: &Story, desk: &Desk, st: &Stage, hero: &Hero) -> Sight {
