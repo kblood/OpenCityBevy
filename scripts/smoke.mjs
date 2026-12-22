@@ -4,7 +4,7 @@
 //   node scripts/smoke.mjs [--exe <OpenCityBevy.exe>] [--out <dir>] [--size 1920x1080] [--limit <seconds>]
 //
 // Then it plays scripts/water.play: a bathe, a dive and four boats, with pictures in <dir>/water and what happened in water.log,
-// and measures the frame time over the bay (scripts/water-speed.play).
+// looks at everybody's seat in the boats (scripts/water-seats.play) and measures the frame time over the bay (scripts/water-speed.play).
 // Without --exe it takes the release build from cargo's target folder. Exit 0 only when every check passed.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -48,20 +48,20 @@ child.on('exit', code => {
   bathe(r.pass && code === 0 ? 0 : code || 1);
 });
 
-function bathe(result, names = ['water', 'water-speed']) {
+function bathe(result, names = ['water', 'water-seats', 'water-speed', 'water-speed-2', 'water-speed-3']) {
   const [name, ...rest] = names;
   if (own || !name) process.exit(result);
   const [dir, log] = [join(out, 'water'), join(out, `${name}.log`)];
   mkdirSync(dir, { recursive: true });
   const file = openSync(log, 'w');
-  const game = spawn(exe, ['--play', join(root, 'scripts', `${name}.play`), '--draw', '--out', dir, '--limit', '240', '--size', option('--size', '1920x1080')], {
+  const game = spawn(exe, ['--play', join(root, 'scripts', `${name.replace(/-\d$/, '')}.play`), '--draw', '--out', dir, '--limit', '240', '--size', option('--size', '1920x1080')], {
     cwd: root, env, windowsHide: true, stdio: ['ignore', file, file],
   });
   const timer = stop(game, 280);
   game.on('error', e => { console.error(`smoke: ${e.message}`); process.exit(2); });
   game.on('exit', code => {
     clearTimeout(timer);
-    for (const line of readFileSync(log, 'utf8').split('\n')) if (/^ERROR|FAILED|FRAMES|^play:|panicked/.test(line)) console.log(`smoke: ${name} ${line.trim()}`);
+    for (const line of readFileSync(log, 'utf8').split('\n')) if (/^ERROR|FAILED|FRAMES|SLOW|^play:|panicked/.test(line)) console.log(`smoke: ${name} ${line.trim()}`);
     console.log(`smoke: ${name} ${code === 0 ? 'PASS' : 'FAIL'}, exit ${code}`);
     bathe(result || (code ?? 1), rest);
   });
