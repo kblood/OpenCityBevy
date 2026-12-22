@@ -3553,15 +3553,10 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "glam",
-<<<<<<< HEAD
  "naga",
  "oc-city",
  "oc-contract",
  "oc-water",
-=======
- "oc-city",
- "oc-contract",
->>>>>>> origin/port/join
  "serde",
  "serde_json",
 ]
