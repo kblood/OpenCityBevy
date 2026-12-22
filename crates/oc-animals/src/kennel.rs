@@ -300,7 +300,10 @@ impl Trouble<'_, '_> {
         }
     }
     fn clear(&mut self) {
-        (self.attacks.clear(), self.shots.clear(), self.hurts.clear(), self.alarms.clear());
+        self.attacks.clear();
+        self.shots.clear();
+        self.hurts.clear();
+        self.alarms.clear();
     }
 }
 
@@ -343,7 +346,7 @@ fn live(
         if let Some((herd, models)) = k.yard.as_mut().filter(|_| near) {
             herd.step(models, &w.town.solids, day, &k.people, STEP);
             // One of them has something to say to who comes by.
-            let visitor = k.people.first().is_some() && !day.dark;
+            let visitor = !k.people.is_empty() && !day.dark;
             if visitor && !herd.all.is_empty() && herd.luck.often(0.16, STEP) {
                 let i = herd.luck.below(herd.all.len());
                 let g = &herd.all[i];
