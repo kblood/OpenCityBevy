@@ -431,6 +431,9 @@ const RUN: f32 = 3.35;
 const HEART: f32 = 18.0;
 /// There they lie frozen only this long.
 const FROZEN: f64 = 2.5;
+/// This near to that player they stop everybody from shooting, wherever the shot comes from, and lie there no longer than this.
+const BESIDE: f32 = 8.0;
+const SHOCK: f64 = 0.8;
 static CALM: Trouble = Trouble { places: Vec::new() };
 
 impl Mind {
@@ -635,7 +638,23 @@ impl Mind {
         let link = c.streets.link(self.link);
         // The same end of the line that `flee` runs to.
         let (end, node) = if (link.b - self.at).dot(self.at - from) < 0.0 { (link.a, link.from) } else { (link.b, link.to) };
-        self.at.distance(end) > 4.0 || !c.streets.escape(node, from, trouble).is_empty() || self.way_over(c, node, from).is_some()
+        // Off the pavement both ends may lie behind the danger.
+        let onward = end.distance(from) > self.at.distance(from) - 0.5;
+        let ways = || !c.streets.escape(node, from, trouble).is_empty() || self.way_over(c, node, from).is_some();
+        onward && (self.at.distance(end) > 4.0 || ways())
+    }
+
+    /// Open ground off the pavement, farther from `from`, for whoever has no other way.
+    fn aside(&self, c: &Ctx, from: Vec2) -> Option<Vec2> {
+        let (away, here) = ((self.at - from).normalize_or(Vec2::X), self.at.distance(from));
+        let turns = [0.0, 0.5, -0.5, 1.0, -1.0, 1.5, -1.5].map(|t| Vec2::from_angle(t).rotate(away));
+        let spots = [9.0f32, 6.0, 3.0].into_iter().flat_map(|far| turns.map(|way| (way, far)));
+        let open = |&(way, far): &(Vec2, f32)| {
+            let steps = (far / 0.5) as i32;
+            (self.at + way * far).distance(from) > here + 1.5
+                && (1..=steps).all(|i| self.may_stand(c, self.at + way * (i as f32 * 0.5), 0.0, false))
+        };
+        spots.into_iter().find(open).map(|(way, far)| self.at + way * far)
     }
 
     /// A crossing from `node` that leads away from all danger, when it can be crossed now.
@@ -708,7 +727,8 @@ impl Mind {
             Doing::Cower => {
                 let heart = self.heart(c);
                 // In the middle of it nobody lies still for long, however many shots there are.
-                let up = over || heart.is_some() && now - self.since > FROZEN;
+                let frozen = |p: Vec2| if self.at.distance(p) < BESIDE { SHOCK } else { FROZEN };
+                let up = over || heart.is_some_and(|p| now - self.since > frozen(p));
                 if up && let Some(p) = heart.or(c.trouble.around(self.at, 0.0).map(|p| p.at)) {
                     // It goes on: up to run, or not at all.
                     if self.way_out(c, p) {
@@ -716,12 +736,15 @@ impl Mind {
                     }
                     self.cornered = true;
                     self.since = now;
+                    self.spot = self.spot.or_else(|| self.aside(c, p));
                     self.until = now + f64::from(self.luck.between(3.0, 6.0));
                 } else if over {
                     let from = self.call.map_or(c.scene.player.at, |call| call.at);
                     return self.walk_away(from, c);
                 }
-                self.orders.pose = Pose::Cower;
+                if self.go_to_spot(c, RUN) {
+                    self.orders.pose = Pose::Cower;
+                }
             }
             Doing::HandsUp(by) => {
                 let Some(by) = c.near.find(by).filter(|b| !over && !b.down) else {

@@ -398,6 +398,31 @@ fn nobody_stays_in_everybodys_line_of_fire() {
     }
 }
 
+/// Somebody who cowers beside the player keeps everybody else from shooting.
+#[test]
+fn whoever_cowers_beside_the_player_gets_out_of_the_way() {
+    let mut s = Sim::new();
+    let at = Vec2::new(35.0, 8.0);
+    s.player.at = at;
+    let id = s.add(at + Vec2::X * 3.0, |_| true, false);
+    s.alarm(Fright::Shot, at, None);
+    s.crowd.get_mut(id).unwrap().start(Doing::Cower, s.now, 5.0);
+    s.run(3.5);
+    assert!(s.at(id).distance(at) > 8.0, "{:?} at {}", s.doing(id), s.at(id));
+
+    // At the end of a pavement there is only open ground.
+    let line = Line { a: 0, b: 1, kind: LineKind::Pavement, width: 4.0, id: "end".into() };
+    let streets = Streets::build(vec![Vec2::ZERO, Vec2::X * 20.0], &[line], vec![], &[]);
+    let mut s = Sim { streets, solids: World::from_boxes(vec![]), ..Sim::new() };
+    let at = Vec2::X * 10.0;
+    s.player.at = at;
+    let id = s.add(Vec2::X * 17.0, |_| true, false);
+    s.alarm(Fright::Shot, at, None);
+    s.crowd.get_mut(id).unwrap().start(Doing::Cower, s.now, 5.0);
+    s.run(5.0);
+    assert!(s.at(id).distance(at) > 14.0, "{:?} at {}", s.doing(id), s.at(id));
+}
+
 #[test]
 fn nobody_walks_into_a_roadblock() {
     let mut s = Sim::new();
