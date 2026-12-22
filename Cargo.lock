@@ -3596,6 +3596,7 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "naga",
+ "oc-air",
  "oc-city",
  "oc-combat",
  "oc-contract",

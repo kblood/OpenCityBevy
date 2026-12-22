@@ -29,6 +29,7 @@ use bevy::{
     render::render_resource::TextureFormat,
     window::{CursorGrabMode, CursorOptions, MonitorSelection, PrimaryWindow, WindowFocused, WindowMode},
 };
+use oc_air::wants::{AirMesh, Skins};
 use oc_contract::{Clock, Focus, Keeper, Phase, Pressed, Vehicle, View};
 use oc_figures::wants::FigureMesh;
 use oc_hideouts::wants::Lamps;
@@ -209,6 +210,7 @@ fn setup(
             exit.write(AppExit::error());
         }
     }
+    commands.insert_resource(Skins { first: Layer::Cars as u8 + models.len() as u8 });
     commands.insert_resource(Pieces {
         bodies: models.iter().enumerate().map(|(i, m)| add(car_mesh(&m.vertices, i))).collect(),
         wheels: (models.iter().enumerate())
@@ -292,10 +294,12 @@ fn show_loading(game: Res<Game>, loader: Res<Loader>, mut loading: ResMut<Loadin
     }
 }
 
-/// The crowd and the player are two meshes that the figures fill; they wear the city's material.
-fn clothe(mut commands: Commands, stage: Res<Stage>, figures: Query<Entity, (With<FigureMesh>, Without<MeshMaterial3d<Retro>>)>) {
+type Naked = (Or<(With<FigureMesh>, With<AirMesh>)>, Without<MeshMaterial3d<Retro>>);
+
+/// The crowd and the player are two meshes that the figures fill; they and the aircraft wear the city's material.
+fn clothe(mut commands: Commands, stage: Res<Stage>, figures: Query<Entity, Naked>) {
     for e in &figures {
-        commands.entity(e).insert(MeshMaterial3d(stage.retro.clone()));
+        commands.entity(e).try_insert(MeshMaterial3d(stage.retro.clone()));
     }
 }
 

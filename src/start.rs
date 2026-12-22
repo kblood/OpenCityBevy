@@ -56,7 +56,7 @@ pub fn add_game(app: &mut App, assets: &Path, bare: bool, automatic: bool) {
     app.insert_resource(ClearColor(Color::BLACK)).insert_resource(AtTitle(!automatic)).add_plugins((
         core::CorePlugin,
         game::GamePlugin { assets: assets.to_path_buf(), bare },
-        systems::SystemsPlugin { saves },
+        systems::SystemsPlugin { assets: assets.to_path_buf(), saves },
     ));
     if !app.is_plugin_added::<AudioPlugin>() {
         app.init_asset::<AudioSource>();

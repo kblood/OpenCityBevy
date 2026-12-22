@@ -231,13 +231,19 @@ pub struct Eye {
     pub(crate) idle: f32,
     pub place: Vec3,
     pub fov: f32,
+    /// How far the picture leans to the right, radians.
+    pub roll: f32,
 }
 
 impl Eye {
     /// `look` in radians: x right, y up.
-    pub fn turn(&mut self, look: Vec2, in_car: bool, dt: f32) {
+    pub fn turn(&mut self, look: Vec2, in_car: bool, flies: bool, dt: f32) {
         self.yaw -= look.x;
-        let range = if in_car { (-0.05, 0.9) } else { (-0.6, 0.95) };
+        let range = match () {
+            _ if flies => (-0.7, 1.35),
+            _ if in_car => (-0.05, 0.9),
+            _ => (-0.6, 0.95),
+        };
         self.pitch = (self.pitch - look.y).clamp(range.0, range.1);
         self.idle = if look.length_squared() > 1e-8 { 0.0 } else { self.idle + dt };
     }
@@ -257,6 +263,8 @@ pub struct Game {
     /// The player.
     pub me: Entity,
     pub at_wheel: Option<Entity>,
+    /// Where the camera belongs while the player flies.
+    pub flight: Option<oc_air::wants::Look>,
     /// The car the player left last; it is not cleaned away.
     pub last_car: Option<Entity>,
     /// The car whose door the player could take now.
@@ -278,7 +286,8 @@ impl Game {
             walker: Walker::new(Vec3::ZERO, 0.0),
             vehicles: Vec::new(),
             driving: None,
-            eye: Eye { yaw: 0.0, pitch: 0.17, boom: 4.6, side: 0.0, idle: 9.0, place: Vec3::Y, fov: 59f32.to_radians() },
+            eye: Eye { yaw: 0.0, pitch: 0.17, boom: 4.6, side: 0.0, idle: 9.0, place: Vec3::Y, fov: 59f32.to_radians(), roll: 0.0 },
+            flight: None,
             ready: false,
             me: Entity::PLACEHOLDER,
             at_wheel: None,
@@ -327,7 +336,16 @@ impl Game {
         use std::f32::consts::{PI, TAU};
         let ease = |rate: f32| 1.0 - (-rate * dt).exp();
         let (anchor, side, back, fov);
-        if let Some(i) = self.driving {
+        // The collision world has its floor at the street; over the bay it lies deeper.
+        let mut deep = 0.0;
+        if let Some(f) = self.flight {
+            if self.eye.idle > 1.1 {
+                self.eye.yaw += ((f.yaw - self.eye.yaw + PI).rem_euclid(TAU) - PI) * ease(3.0);
+                self.eye.pitch += (f.pitch - self.eye.pitch) * ease(2.5);
+            }
+            deep = -oc_air::land::water(Vec2::new(f.anchor.x, f.anchor.z)).unwrap_or(0.0);
+            (anchor, side, back, fov) = (f.anchor, 0.0, f.back, f.fov);
+        } else if let Some(i) = self.driving {
             let v = &self.vehicles[i];
             let m = &self.models[v.model];
             let speed = v.car.speed();
@@ -366,15 +384,16 @@ impl Game {
         let room = self.solids.sweep(anchor, right * way, most + 0.01, 0.24).min(most);
         self.eye.side += (room * way - self.eye.side) * if self.eye.side * way > room { 1.0 } else { ease(8.0) };
         let pivot = anchor + right * self.eye.side;
-        let clear = self.solids.sweep(pivot, -ahead, back, 0.26);
+        let clear = self.solids.sweep(pivot + Vec3::Y * deep, -ahead, back, 0.26);
         // Pull in at once, ease back out.
         self.eye.boom = if clear < self.eye.boom { clear } else { self.eye.boom + (clear - self.eye.boom) * ease(7.0) };
         self.eye.place = pivot - ahead * self.eye.boom;
         self.eye.fov += (f32::to_radians(fov) - self.eye.fov) * ease(5.0);
+        self.eye.roll += (self.flight.map_or(0.0, |f| f.roll) - self.eye.roll) * ease(4.0);
     }
 
     pub fn eye_transform(&self) -> Transform {
-        let turn = Quat::from_euler(EulerRot::YXZ, self.eye.yaw + std::f32::consts::PI, -self.eye.pitch, 0.0);
+        let turn = Quat::from_euler(EulerRot::YXZ, self.eye.yaw + std::f32::consts::PI, -self.eye.pitch, -self.eye.roll);
         Transform::from_translation(self.eye.place).with_rotation(turn)
     }
 }
