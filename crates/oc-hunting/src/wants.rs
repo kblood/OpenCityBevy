@@ -164,7 +164,7 @@ mod joined {
     pub struct Arms(pub Option<Vec<&'static str>>);
 
     /// The police have just learned what the player did from then on, by `Clock::seconds`, for as long as one act lasts. **Core
-    /// passes it on.** Without it nobody ever loses a licence.
+    /// passes it on.** Without it nobody ever pays a fine for a shot.
     #[derive(Message, Clone, Copy, Debug)]
     pub struct Reported {
         pub began: f64,

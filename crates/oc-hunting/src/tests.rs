@@ -134,7 +134,7 @@ fn the_law_knows_game_limits_and_what_is_protected() {
     (0..GAME[0].limit).for_each(|_| law.count(0));
     assert_eq!(law.judge("deer", true, 1.5, 1.0), Verdict::Fair, "one that is asked for does not count");
     assert_eq!(law.judge("deer", false, 1.5, 2.0), Verdict::OneTooMany);
-    assert_eq!(law.judge("deer", false, 1.5, 5.0), Verdict::Known, "one fine for one mistake");
+    assert_eq!(law.judge("deer", false, 1.5, 5.0), Verdict::Known, "one warning for one mistake");
     law.dawn(2);
     assert_eq!(law.left(0), GAME[0].limit);
     for (i, kind) in ["panther", "otter", "bear", "pony", "crocodile", "mother alligator", "fox"].into_iter().enumerate() {
@@ -218,7 +218,7 @@ fn the_season_closes_kind_by_kind_and_opens_in_the_morning() {
     assert_eq!(s.with(|h, s, _| h.season(s)), ["boar", "rabbit", "alligator"]);
     s.told.0.clear();
     s.shoot("deer", 1003);
-    assert_eq!(s.paid(), [-OVER]);
+    assert!(s.paid().is_empty(), "fined, and nobody saw it");
     assert_eq!(s.hunting.bag.get(("deer", 1003)).unwrap().worth(), 0);
     s.day += 1;
     s.run(0.1);
@@ -604,9 +604,40 @@ fn what_was_begun_by_the_rules_may_be_ended() {
     // The limit is reached meanwhile, but this one runs with a bolt in it.
     s.seconds += 5.0;
     s.hit("deer", 1001);
+    assert!(!s.did(|n| matches!(n, News::Crime(_))), "a crime to end it");
+    s.reported(0.0);
     assert!(s.paid().is_empty(), "fined for ending it");
     s.hit("deer", 1004);
+    s.reported(0.0);
     assert_eq!(s.paid(), [-OVER]);
+}
+
+#[test]
+fn one_too_many_is_fined_when_the_police_hear_of_it_and_once_for_each_animal() {
+    let mut s = Scene::new();
+    s.shoot("deer", 1001);
+    s.shoot("deer", 1002);
+    s.reported(0.0);
+    assert!(!s.did(|n| matches!(n, News::Crime(_))) && s.paid().is_empty(), "these two were allowed");
+    s.seconds += 20.0;
+    s.hit("deer", 1003);
+    assert!(s.did(|n| matches!(n, News::Crime(_))) && s.did(|n| matches!(n, News::Tell(text) if text.contains("enough deer"))));
+    s.reported(15.0);
+    assert!(s.paid().is_empty(), "they heard of something else");
+    s.reported(0.0);
+    s.reported(0.0);
+    assert!(s.paid() == [-OVER] && s.hunting.law.licensed(3.5), "it costs no licence");
+    // The same one again, and then two others in one act with a pony.
+    s.seconds += 20.0;
+    s.hit("deer", 1003);
+    s.reported(0.0);
+    assert!(s.paid().is_empty(), "twice for the same animal");
+    s.seconds += 20.0;
+    for (kind, id) in [("deer", 1004), ("deer", 1004), ("deer", 1005), ("pony", 1006)] {
+        s.hit(kind, id);
+    }
+    s.reported(0.0);
+    assert!(s.paid() == [-FINE, -OVER, -OVER] && !s.hunting.law.licensed(3.5));
 }
 
 #[test]

@@ -34,7 +34,7 @@ pub enum Verdict {
     Fair,
     /// Without a licence.
     Poached,
-    /// The limit of the day was reached already.
+    /// The limit of the day was reached already: it costs a fine as soon as anybody tells the police.
     OneTooMany,
     /// Protected: whoever has a licence loses it as soon as anybody tells the police.
     Protected {

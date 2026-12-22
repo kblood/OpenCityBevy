@@ -1,7 +1,7 @@
 //! All of the hunt together: what is offered, what a key does, what a shot means, and what the game has to be told.
 
 use crate::{
-    bag::{Bag, Handle, Lies, title},
+    bag::{Bag, Handle, Lies, Tag, title},
     kinds::{CROP_BOAR, GAME, OLD_STAG, place},
     law::{FINE, Law, OVER, Verdict},
     lodge::{self, COUNTER, HUNTER, Hide, Places, YARD},
@@ -116,8 +116,11 @@ pub struct Hunting {
     pub trail: Trail,
     pub baits: Vec<Bait>,
     calls: Vec<f64>,
-    /// When something protected was shot at with a licence, and nobody has told the police yet.
-    offences: Vec<f64>,
+    /// When something was shot at that is not covered by the licence, and nobody has told the police yet: one too many of its kind,
+    /// or `None` for something protected.
+    offences: Vec<(f64, Option<Tag>)>,
+    /// Those too many that were fined, and the day. Nobody pays twice for the same animal.
+    fined: Vec<(Tag, u32)>,
     /// The hunter is there, and how long there has been no sign of them all the same.
     hunter: bool,
     gone: f32,
@@ -150,6 +153,7 @@ impl Hunting {
         (self.law, self.kit, self.records, self.tasks) = (kept.law, kept.kit, kept.records, kept.tasks);
         (self.trail, self.baits, self.fresh, self.missing) = (Trail::default(), Vec::new(), 3.0, [0.0; 2]);
         self.offences.clear();
+        self.fined.clear();
     }
 
     pub fn licensed(&self, s: &See) -> bool {
@@ -225,12 +229,14 @@ impl Hunting {
         // To end what was begun by the rules is no new mistake.
         let begun = self.bag.wounded(kind, id, s.seconds);
         let verdict = if begun { Verdict::Fair } else { self.law.judge(kind, wanted, s.now(), s.seconds) };
-        if place(kind).is_none() {
+        let licensed = self.licensed(s);
+        let extra = place(kind).filter(|k| licensed && !begun && !wanted && self.law.left(*k) == 0).map(|k| (GAME[k].name, id));
+        if place(kind).is_none() || extra.is_some() {
             // Each shot may be the one that somebody sees.
             told.add(News::Crime(at));
-            if self.licensed(s) {
-                self.offences.retain(|t| (0.0..FORGOTTEN).contains(&(s.seconds - t)));
-                self.offences.push(s.seconds);
+            if licensed {
+                self.offences.retain(|o| (0.0..FORGOTTEN).contains(&(s.seconds - o.0)));
+                self.offences.push((s.seconds, extra));
             }
         }
         match verdict {
@@ -243,8 +249,7 @@ impl Hunting {
                 }
             }
             Verdict::OneTooMany => {
-                told.tell(format!("That is enough {} for one day.", plural(kind)));
-                fine(OVER, "One too many", s, told);
+                told.tell(format!("That is enough {} for one day. If anybody reports it, you pay a fine.", plural(kind)));
             }
             Verdict::Protected { licensed } => {
                 if licensed {
@@ -257,13 +262,23 @@ impl Hunting {
     /// The police know now what the player did when an act of theirs `began`.
     pub fn reported(&mut self, began: f64, s: &See, told: &mut Told) {
         // The police write it down a frame later than it was done.
-        if !self.offences.iter().any(|t| (-0.2..ONE_ACT).contains(&(t - began))) {
-            return;
+        let known = self.offences.iter().filter(|o| (-0.2..ONE_ACT).contains(&(o.0 - began)));
+        let known: Vec<_> = known.map(|o| o.1).collect();
+        if known.contains(&None) {
+            self.offences.retain(|o| o.1.is_some());
+            self.law.lose(s.now());
+            told.tell("You were reported for what you shot at. Your licence is gone for three days.");
+            fine(FINE, "Shot at something protected", s, told);
         }
-        self.offences.clear();
-        self.law.lose(s.now());
-        told.tell("You were reported for what you shot at. Your licence is gone for three days.");
-        fine(FINE, "Shot at something protected", s, told);
+        self.fined.retain(|f| f.1 == s.day);
+        for tag in known.into_iter().flatten() {
+            if self.fined.iter().any(|f| f.0 == tag) {
+                continue;
+            }
+            self.fined.push((tag, s.day));
+            told.tell(format!("You were reported for one {} too many. That costs a fine.", tag.0));
+            fine(OVER, "One too many", s, told);
+        }
     }
 
     /// The player was cuffed, and is somewhere else by now. To be told before [`Hunting::advance`], which looks where they are.
