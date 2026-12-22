@@ -24,7 +24,7 @@ impl Plugin for SystemsPlugin {
             oc_combat::plugin::CombatPlugin,
             oc_economy::plugin::EconomyPlugin { saves: self.saves.clone() },
             oc_missions::plugin::MissionsPlugin,
-            (oc_hideouts::plugin::HideoutsPlugin, oc_army::plugin::ArmyPlugin),
+            (oc_hideouts::plugin::HideoutsPlugin, oc_army::plugin::ArmyPlugin, oc_animals::plugin::AnimalsPlugin),
             oc_water::plugin::WaterPlugin { assets: self.assets.clone() },
             oc_figures::plugin::FiguresPlugin,
             oc_air::plugin::AirPlugin { assets: self.assets.clone() },
