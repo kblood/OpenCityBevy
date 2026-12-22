@@ -247,7 +247,7 @@ fn tend(
         if let Some(event) = v.event.filter(|_| begins && dry) {
             signs.news.write(News { station: "low-tide", text: event.news });
             if l.far < 500.0 {
-                signs.notices.write(Notice { text: event.name.into(), big: false });
+                signs.notices.write(Notice { text: event.name.into(), big: false, answer: false });
             }
         }
         // What only stands here for a while comes and goes unseen, and not before the last guest has left.
