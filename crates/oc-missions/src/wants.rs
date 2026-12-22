@@ -127,12 +127,14 @@ pub enum Happened {
         key: String,
     },
 }
-/// The guards take the player for a guest until there is an alarm, somebody is hurt, or the hideout is given back.
+/// The guards take the player for a guest until there is an alarm, the player hurts one of them or takes what is theirs, or the hideout
+/// is given back. They do not help the player either.
 #[derive(Message, Clone, Debug, PartialEq)]
 pub struct SetTruce {
     pub hideout: String,
     pub on: bool,
 }
 /// Every hideout's id and where its heart is, and its marks as `id/mark`: `("sunray-motel/cell", ..)`.
+/// **Core** fills it from the heart and the `marks` of the list that hideouts keep.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct Hideouts(pub Vec<(String, Vec3)>);

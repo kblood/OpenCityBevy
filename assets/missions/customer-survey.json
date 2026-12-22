@@ -35,7 +35,7 @@
       ] },
     { "goal": "go", "to": "hideout/sunray-motel/cell", "radius": 2.2, "gives": [["shotgun", 24]], "needs": ["lem"],
       "text": "Find Lem in the back rooms of the motel, quietly or not.",
-      "says": ["Odo: There is an alley behind it. Or there is the front door. It has a bell."] },
+      "says": ["Odo: It's the yard at the back. There's a gate, an alley, and a hole in the fence."] },
     { "goal": "talk", "with": ["lem"], "radius": 5.0, "text": "Talk to Lem.",
       "lines": [
         "Lem: I already gave you a ten! I gave you two tens!",

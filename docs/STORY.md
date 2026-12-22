@@ -98,7 +98,7 @@ Full name: the Corridor Merchants' Courtesy Association. They sell protection an
 | Hideout | Where | Inside | Used in |
 |---|---|---|---|
 | **The lock-ups** | A walled yard in the Corridor (-168, -98) | Collection money, stolen radios | 7 Courtesy Call |
-| **The Sunray Motel** | Corridor (-362, -226) | Pruitt's office, the back room, Rustline's transmitter | 15 Customer Survey, 28 Dead Air |
+| **The Sunray Motel** | The walled yard behind the motel, Corridor (-362, -226). Ways in: the gate in the east, a gap in the north fence, the alley | Pruitt's office with the membership book, the room where they keep people, Rustline's transmitter | 15 Customer Survey, 28 Dead Air |
 | **The Car Barn** | North-west Corridor (-545, -385) | Stolen cars waiting for paint | 19 Getaway Arithmetic, side work |
 
 ### The Tide
@@ -214,7 +214,7 @@ Mara's bookkeeper ran with a ledger. His car stands at the pumps, his guard at t
 **14. Ground School.** Birdie, Midrise. Birdie flies anything and drives nothing: bring her to the airstrip by car (she keeps her eyes shut), then take off, fly round the tower, drop leaflets for the election and land. Iona has printed the other side of the leaflets: "Is your name on our list? Ask the bank."
 **Turn:** Birdie flew forty boxes of the registry out of the city in the week of the "flood", dry as toast, and nobody ever asked her about it. *Aircraft: plover_plane.*
 
-**15. Customer Survey.** Odo, the street of the Sunray Motel. The Courtesy has Lem. Find him in the back room, through the alley or the front door, and bring him out: he walks behind you, and takes a seat when you drive.
+**15. Customer Survey.** Odo, the street of the Sunray Motel. The Courtesy has Lem. The motel itself has no way out at the back, so it is the yard behind it: through the gate, the gap in the north fence or the alley. Find Lem in the locked room and bring him out: he walks behind you, and takes a seat when you drive.
 **Turn:** Pruitt is impressed and offers you a job, then a truce. The bank has never filled in the survey. *Weapon: shotgun.*
 
 **16. Shallow End.** Lem, the lake. Lem hid eleven radios in the reeds and forgot where. Search with an airboat, and run over the poles with which the Stewards fence off "the Future Marina".
@@ -255,7 +255,7 @@ Mara's bookkeeper ran with a ledger. His car stands at the pumps, his guard at t
 **27. The Regatta. Heist two.** The `heron_cruiser` lies in the bay without a skipper. Dive under the lights, or land beside the party, climb aboard and take the wheel. Sail the yacht round three buoys while Fairweather speaks, then empty his jacket while everybody looks up at the fireworks: the key to the tower vault, and the signed list with a price beside every judge. He thanks his skipper by name before anyone has thought about it. Away with **three stars**, by jet ski from the Stewards' boat or by seaplane.
 **Turn:** Mara stands beside him. She sees you, and says nothing: "I was looking at the fireworks." She has been paid. By him, or by you. *gannet_jetski or pelican_seaplane.*
 
-**28. Dead Air.** Pruitt, the Sunray Motel. The Courtesy has been dissolved by letter; it stands in the contract on page nineteen, under "pests". Its people let you in now. Hold the transmitter behind the motel for three minutes, each with more Stewards than the last, while Pax reads the fine print of Fairweather's contract on the radio, all of it, badly.
+**28. Dead Air.** Pruitt, the Sunray Motel. The Courtesy has been dissolved by letter; it stands in the contract on page nineteen, under "pests". Its people let you in now, but they do not fight: they have been dissolved, and may only watch. Hold the transmitter in the yard behind the motel for three minutes, each with more Stewards than the last, while Pax reads the fine print of Fairweather's contract on the radio, all of it, badly.
 **Turn:** it works. 412 people come out on the High Street with lamps, and nobody knew anybody until now. Fairweather regrets a reading error, and borrows the army. *End of Act 3. Tess is standing at the back of the crowd.*
 
 **A small choice**, at the end of 28. The last door of the tower wants a signature, and Tess can do his. "He closes his a." You decide whether she may come along. If yes, she opens it with her own hand. If no, you open it with a drill, more slowly, and she waits in the diner. Both endings answer it.

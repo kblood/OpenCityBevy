@@ -45,6 +45,8 @@
         "Pruitt: I thought we were partners. We're in the contract, page nineteen. Under \"pests\".",
         "Remy: What do you want to send?",
         "Pruitt: All of it. The small print. Somebody ought to read it aloud, once.",
+        "Remy: And your people? Will they help?",
+        "Pruitt: They've been dissolved. They may watch. If it's good, they may applaud.",
         "Pruitt: Your courier has volunteered. I've never seen anyone so afraid of a microphone."
       ] },
     { "goal": "go", "to": "hideout/sunray-motel/transmitter", "radius": 4.0, "needs": ["pax"], "text": "Go to the transmitter in the yard of the motel." },
