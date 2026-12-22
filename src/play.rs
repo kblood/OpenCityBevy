@@ -6,7 +6,8 @@
 //! - `walk x z`, `run x z`, `drive x z [speed] [through]`, `steal parked|driven|model [n]`, `out`, `dive`
 //! - `fight role n seconds`, `fire seconds [left|right|ahead]`
 //! - `choose text`: moves to that row of the open menu and takes it
-//! - `follow seconds`: does what the map asks until the mission or the job is over
+//! - `follow seconds [skip]`: does what the map asks until the mission or the job is over; with `skip` the car is set down
+//!   shortly before each goal
 //! - `until what seconds`: `dead alive stars:N nostars menu nomenu goal nogoal setback foot car` ends the run's step early
 //! - helps that a player does not have: `place x z [degrees]`, `hour h`, `weather w`, `give weapon n`, `cash n`, `heal`, `stars n`,
 //!   `guard [off]` (wounds close at once), `strike role n [metres]` (the nearest die)
@@ -129,6 +130,9 @@ struct Play {
     behind: f32,
     round: Option<(Entity, f32, f32)>,
     target: Option<Entity>,
+    /// Set down before a goal instead of driving all the way, and where to.
+    skip: bool,
+    jump: Option<(Vec2, f32)>,
     /// Wounds close at once.
     guard: bool,
     /// Seconds in the present part of a longer task.
@@ -381,6 +385,19 @@ impl Play {
             return false;
         }
         let off = self.look(w, hands, chest);
+        if self.t % 5.0 < w.dt {
+            let (now, on) = (w.clock.seconds, w.held.aiming);
+            self.say(
+                now,
+                format!(
+                    "at {:.0} on {:?} at {:.0}, {far:.0} m, off {off:.2}, aims {on}, rounds {}",
+                    w.at(),
+                    foe.role,
+                    flat(foe.at),
+                    w.held.loaded
+                ),
+            );
+        }
         hands.buttons.push(MouseButton::Right);
         if off < 0.02 + 0.25 / far.max(1.0) && w.held.aiming && self.t % 0.3 < 0.1 {
             hands.buttons.push(MouseButton::Left);
@@ -470,6 +487,25 @@ impl Play {
         if self.t % 10.0 < w.dt {
             let speed = w.car().map_or(0.0, |c| c.velocity.length());
             self.say(w.clock.seconds, format!("at {:.0} to {:.0}, {speed:.0} m/s, waits {:.0}", w.at(), to, self.behind));
+        }
+        if self.skip
+            && far > 60.0
+            && self.jump.is_none()
+            && w.me.seated.is_some_and(|s| s.seat == 0)
+            && let Some(lane) = self.map.as_ref().and_then(|m| m.nearest_lane(to, None))
+        {
+            // From behind, along the lane, where no other car stands.
+            let spots = [30.0, 38.0, 46.0, 22.0].map(|back| lane.at - lane.way * back);
+            let stands = |p: Vec2, c: &Wagon| {
+                let d = flat(c.at) - p;
+                d.dot(lane.way).abs() < 8.0 && d.dot(lane.way.perp()).abs() < 2.4
+            };
+            let free = spots.into_iter().find(|p| !w.cars.iter().any(|c| stands(*p, c)));
+            self.jump = free.map(|p| (p, lane.way.x.atan2(lane.way.y)));
+            self.driver = Driver::default();
+            if self.jump.is_some() {
+                return;
+            }
         }
         if w.me.seated.is_some_and(|s| s.seat == 0) {
             if self.drive(w, hands, to, pace, true) {
@@ -646,6 +682,7 @@ struct Send<'w> {
     pay: MessageWriter<'w, Pay>,
     stars: MessageWriter<'w, oc_police::wants::SetStars>,
     hurt: MessageWriter<'w, Hurt>,
+    teleport: MessageWriter<'w, Teleport>,
 }
 
 fn act(
@@ -753,6 +790,7 @@ fn act(
     {
         health.now = health.full;
     }
+    let seated = me.seated;
     let w = World {
         game,
         clock: *look.clock,
@@ -917,6 +955,7 @@ fn act(
                 }
             } else {
                 play.part = 0.0;
+                play.skip = word(2) == "skip";
                 play.follow(&w, &mut hands);
             }
             if t > number(1, 300.0) {
@@ -1020,6 +1059,10 @@ fn act(
         }
     }
     drop(w);
+    if let (Some((to, yaw)), Some(seat)) = (play.jump.take(), seated) {
+        play.say(now, format!("(set down at {to:.0})"));
+        send.teleport.write(Teleport { who: seat.car, at: Vec3::new(to.x, 0.2, to.y), yaw });
+    }
     if let Some((to, yaw)) = place {
         game.place(to, yaw);
     }
@@ -1175,6 +1218,8 @@ impl Plugin for PlayPlugin {
                 steer: 0.0,
                 behind: 0.0,
                 guard: false,
+                skip: false,
+                jump: None,
                 round: None,
                 gas: 0.0,
                 target: None,
