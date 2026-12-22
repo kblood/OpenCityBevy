@@ -13,6 +13,8 @@ const GRAVITY: f32 = 14.0;
 /// It steps up so high without jumping, and does not go down farther than this of its own will.
 const STAIR: f32 = 0.5;
 const DROP: f32 = 1.3;
+/// The steepest bank it stands on rises so much on a metre.
+const BANK: f32 = 0.75;
 /// Whoever is stopped harder than this, metres a second, flies on without the horse.
 pub const THROWN: f32 = 5.6;
 /// A balk throws only from a good canter on.
@@ -284,7 +286,9 @@ impl Horse {
     fn support(&self, world: &World) -> (f32, f32) {
         let (p, f) = (flat(self.at), ahead(self.yaw) * self.half().y * 0.65);
         let reach = self.at.y + if self.aloft { 0.15 } else { STAIR };
-        let [mut a, mut b, mut c] = [p + f, p, p - f].map(|q| world.ground(q, reach, 0.05));
+        // On a bank the ground under its nose or its tail is higher than any step. Not to find it there is to sink into the hill.
+        let ends = reach + BANK * f.length();
+        let [mut a, mut b, mut c] = [(p + f, ends), (p, reach), (p - f, ends)].map(|(q, reach)| world.ground(q, reach, 0.05));
         let rise = a - c;
         if a > b {
             std::mem::swap(&mut a, &mut b);
@@ -292,13 +296,15 @@ impl Horse {
         if b > c {
             std::mem::swap(&mut b, &mut c);
         }
-        let slope = if rise.abs() < 0.9 { (rise / (f.length() * 2.0)).atan() } else { 0.0 };
+        let slope = if rise.abs() < 2.0 * BANK * f.length() { (rise / (f.length() * 2.0)).atan() } else { 0.0 };
         (a.max(b), slope)
     }
 
     /// Whether it refuses to go on to a place: a drop, or water.
     fn refuses(&self, world: &World, p: Vec2) -> bool {
-        world.ground(p, self.at.y + STAIR, 0.3) < self.at.y - DROP || world.keep_wheels(p, 0.4).distance_squared(p) > 0.04
+        // Uphill the ground there is higher than here, and no drop.
+        let rise = self.pitch.max(0.0).tan() * p.distance(flat(self.at));
+        world.ground(p, self.at.y + STAIR + rise, 0.3) < self.at.y - DROP || world.keep_wheels(p, 0.4).distance_squared(p) > 0.04
     }
 
     /// One step. Without a rider nobody is thrown.

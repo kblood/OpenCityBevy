@@ -3,7 +3,7 @@
 use crate::{
     batch::{Batch, Eye, Looks, Shapes, built},
     breed::{Build, Coat, RESIDENTS},
-    course::{Course, FIELD, Race, Told, Trail, stops},
+    course::{COURSE_ENTRY, Course, Event, FIELD, PRIZES, PURSE, RACE_ENTRY, Race, Stage, Told, Trail, paid, stops},
     flat, lift,
     mind::{Guide, Mind, Sees, Task, hiding, room},
     places::*,
@@ -302,6 +302,88 @@ fn the_trail_goes_round_and_up_the_hill() {
 }
 
 #[test]
+fn every_build_gets_up_to_the_view_and_down_again() {
+    let world = grounds();
+    let rides = |build: Build, way: Vec<Vec2>, gait: Gait| {
+        let (mut h, mut guide) = (Horse::new(build, lift(TRAIL[CLIMB_AT], 0.0), 0.0), Guide::new(way, gait, false));
+        let (mut top, mut news) = (0.0f32, Vec::new());
+        for _ in 0..steps(120.0) {
+            if guide.done() {
+                break;
+            }
+            let reins = guide.reins(&h, &world, 12.0, STEP);
+            h.step(&reins, &world, true, &mut news);
+            top = top.max(h.at.y);
+        }
+        assert!(guide.done() && top > 8.7, "{build:?} at a {gait:?} gets up to {top} m and is at {}", h.at);
+        let bad = news.iter().find(|n| matches!(n, News::Throws(_) | News::Balks(_) | News::Bumps { .. }));
+        assert!(bad.is_none(), "{build:?} at a {gait:?}: {bad:?}");
+    };
+    for build in Build::ALL {
+        rides(build, CLIMB.iter().chain(CLIMB.iter().rev().skip(1)).copied().collect(), Gait::Trot);
+        // A ramp is no drop, however fast one comes.
+        rides(build, CLIMB.to_vec(), Gait::Gallop);
+    }
+}
+
+#[test]
+fn no_horse_sinks_into_the_hill() {
+    let world = grounds();
+    for (build, seed) in Build::ALL.into_iter().flat_map(|b| (0..10).map(move |s| (b, s))) {
+        // Somebody rides this way and that over the banks.
+        let mut luck = crate::Luck(seed);
+        let p = Vec2::new(luck.between(-985.0, -890.0), luck.between(690.0, 734.0));
+        let mut h = Horse::new(build, lift(p, world.ground(p, 20.0, 0.0)), luck.between(-3.0, 3.0));
+        let (mut reins, mut news) = (Reins::default(), Vec::new());
+        for i in 0..steps(25.0) {
+            if i % 40 == 0 {
+                (reins.steer, reins.drive) = (luck.between(-1.0, 1.0), luck.between(0.2, 1.0));
+            }
+            h.step(&reins, &world, true, &mut news);
+            let p = flat(h.at);
+            if p.cmpgt(Vec2::new(-990.0, 686.0)).all() && p.cmplt(Vec2::new(-888.0, 738.0)).all() {
+                let deep = world.ground(p, 20.0, 0.0) - h.at.y;
+                assert!(deep < 0.6, "{build:?} {seed}: {deep} m under the grass at {}", h.at);
+            }
+        }
+    }
+}
+
+#[test]
+fn whoever_comes_again_the_same_day_earns_nothing() {
+    assert_eq!(PURSE.map(|p| paid(p, true, RACE_ENTRY)), [50, 30, 15]);
+    assert_eq!(PRIZES.map(|p| paid(p.1, true, COURSE_ENTRY)), [20, 20, 10]);
+    assert_eq!(PURSE.map(|p| paid(p, false, RACE_ENTRY)), PURSE);
+}
+
+#[test]
+fn only_what_has_not_begun_is_paid_back() {
+    let mut race = Race::new();
+    assert_eq!(Event::Race(race.clone()).owes(), Some((RACE_ENTRY, "RACE")));
+    race.stage = Stage::Counts(1.0);
+    assert!(Event::Race(race.clone()).owes().is_some());
+    race.stage = Stage::Runs(0.0);
+    assert!(Event::Race(race).owes().is_none());
+    let (mut begun, mut told) = (Course::default(), Vec::new());
+    begun.step(COURSE_START + Vec2::X, 0.1, &mut told);
+    begun.step(COURSE_START - Vec2::X, 0.1, &mut told);
+    assert_eq!(Event::Course(Course::default()).owes(), Some((COURSE_ENTRY, "JUMPING COURSE")));
+    assert!([Event::Course(begun), Event::Trail(Trail::default()), Event::None].iter().all(|e| e.owes().is_none()));
+}
+
+#[test]
+fn no_horse_is_called_onto_a_roof_or_through_a_ceiling() {
+    let slab = |y: f32, wide: f32| World::from_boxes(vec![Obb::new(Vec3::Y * y, Vec3::new(wide, 0.2, wide), 0.0, 0.0, Kind::Solid)]);
+    let comes = |world: &World, me: Vec3| (0..12).filter(|seed| hiding(world, me, Vec2::Y, *seed).is_some()).count();
+    // On a roof, deep in a house, and in a wide hall however high it is.
+    assert_eq!(comes(&slab(2.9, 200.0), Vec3::Y * 3.0), 0);
+    assert_eq!(comes(&slab(3.1, 20.0), Vec3::ZERO), 0);
+    assert_eq!(comes(&slab(20.0, 200.0), Vec3::ZERO), 0);
+    // Just inside the door it is well enough.
+    assert_eq!(comes(&slab(3.1, 20.0), Vec3::Z * 9.0), 12);
+}
+
+#[test]
 fn the_keepers_list_knows_whose_a_horse_is() {
     let nobody = [false; HORSES];
     let deeds =
@@ -321,10 +403,14 @@ fn the_keepers_list_knows_whose_a_horse_is() {
     assert!([Deed::Bring(0), Deed::Bring(2), Deed::GiveBack].iter().all(|d| main.contains(&(*d, false))));
     assert!(deeds(&book, Page::Rent, 100).iter().all(|d| !matches!(d.0, Deed::Rent(0 | 2 | 7..))));
 
-    // The rent is not saved, and nonsense in a save does no harm.
+    // A save without a rent is well, and nonsense in one does no harm.
     let text = serde_json::to_string(&book).unwrap();
     let back: Book = serde_json::from_str(&text).unwrap();
-    assert_eq!(back.clone().sound(), Book { rent: None, ..book });
+    assert_eq!(back.sound(), book);
+    let old: Book = serde_json::from_str(r#"{"won":2}"#).unwrap();
+    assert_eq!(old.sound(), Book { won: 2, ..Book::default() });
+    let rents = |slot: usize, until: f64| Book { rent: Some(Rent { slot, until }), ..book.clone() }.sound().rent.is_some();
+    assert!(rents(2, 30.0) && !rents(0, 30.0) && !rents(7, 30.0) && !rents(99, 30.0) && !rents(2, f64::NAN));
     let odd = |slot: usize, name: usize| {
         Book { own: Some(Own { slot, name: Some(name), out: Some((Vec3::NAN, 0.0)) }), ..Book::default() }.sound().own
     };
