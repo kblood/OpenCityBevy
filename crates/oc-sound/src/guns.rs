@@ -103,6 +103,8 @@ pub fn shot(gun: &Gun, distance: f32, own: bool, street: f32) -> Option<Shot> {
     let wet = edge / (1.0 + d / (l * 2.3));
     // 0 near by, 1 far away, where the city's roll is most of what is left: a pistol from 50 to 140 metres.
     let away = ((d - l * 1.5) / (l * 2.5)).clamp(0.0, 1.0);
+    // From afar it is the whole district that answers, not only the walls round the gun.
+    let street = street + (0.6 - street) * away;
     let cutoff = (20_000.0 * (-d / (l * 2.2)).exp()).max(gun.dull);
     let mechanism = if own { 1.0 } else { 0.7 * (1.0 - d / 14.0).max(0.0) };
     Some(Shot {
@@ -112,7 +114,7 @@ pub fn shot(gun: &Gun, distance: f32, own: bool, street: f32) -> Option<Shot> {
             gun.gains[1] * dry * (1.0 - 0.75 * away),
             gun.gains[2] * mechanism,
             // Open ground still gives a little back.
-            gun.gains[3] * wet * (1.0 + 0.7 * away) * (0.35 + 0.65 * street),
+            gun.gains[3] * wet * (1.0 + 0.35 * away) * (0.35 + 0.65 * street),
         ],
         cutoff,
         echo_cutoff: (cutoff * 0.55).clamp(gun.dull * 0.9, 7000.0),

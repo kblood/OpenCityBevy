@@ -115,9 +115,9 @@ pub const SOUNDS: &[Sound] = &[
     once("gasp", Made(synth::gasp), Effects, 2, 0.6, 0.05, 2.0, 25.0),
     lasting("swim", Made(synth::swim), Effects, 1, 0.3, 2.0, 25.0),
     lasting("underwater", Made(synth::underwater), Effects, 3, 0.4, 0.0, 0.0),
-    once("blast", Made(synth::blast), Effects, 4, 1.0, 0.03, 15.0, 450.0).carries(60.0, 1000.0),
+    once("blast", Made(synth::blast), Effects, 4, 1.0, 0.03, 15.0, 450.0).carries(90.0, 1000.0),
     lasting("fire", Made(synth::fire), Effects, 1, 0.55, 3.0, 45.0),
-    once("cannon", Made(synth::cannon), Effects, 4, 1.0, 0.03, 15.0, 450.0).carries(60.0, 1000.0),
+    once("cannon", Made(synth::cannon), Effects, 4, 1.0, 0.03, 15.0, 450.0).carries(90.0, 1000.0),
     once("smoke", Made(synth::smoke), Effects, 2, 0.6, 0.04, 3.0, 45.0),
     // Guarded places.
     once("alarm", Made(synth::alarm), Effects, 3, 0.7, 0.0, 12.0, 260.0),
