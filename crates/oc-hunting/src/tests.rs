@@ -89,6 +89,11 @@ impl Scene {
         let at = self.hero.at + Vec3::NEG_Z;
         self.with(|h, s, told| h.hit(kind, id, at, s, told));
     }
+    /// The police learn of what was done so many seconds ago.
+    fn reported(&mut self, ago: f64) {
+        let began = self.seconds - ago;
+        self.with(|h, s, told| h.reported(began, s, told));
+    }
     /// One shot, dead at once.
     fn shoot(&mut self, kind: &str, id: u32) {
         let (at, long) = (self.hero.at + Vec3::NEG_Z, game(kind).map_or(1.0, |g| g.long));
@@ -134,7 +139,9 @@ fn the_law_knows_game_limits_and_what_is_protected() {
     assert_eq!(law.left(0), GAME[0].limit);
     for (i, kind) in ["panther", "otter", "bear", "pony", "crocodile", "pet", "fox"].into_iter().enumerate() {
         let mut law = Law { until: 9.0, ..Law::default() };
-        assert_eq!(law.judge(kind, false, 2.0, 100.0 * i as f64), Verdict::Protected { lost: true }, "{kind}");
+        assert_eq!(law.judge(kind, false, 2.0, 100.0 * i as f64), Verdict::Protected { licensed: true }, "{kind}");
+        assert!(law.licensed(2.1), "nobody has reported the {kind} yet");
+        law.lose(2.0);
         assert!(!law.licensed(2.1) && law.banned(2.0 + BAN - 0.1) && !law.renew(2.5) && law.renew(2.0 + BAN), "{kind}");
     }
 }
@@ -144,14 +151,45 @@ fn a_fine_never_makes_debts_and_no_licence_means_a_crime() {
     let mut s = Scene::new();
     s.cash = 90;
     s.hit("bear", 1001);
-    assert!(s.did(|n| matches!(n, News::Crime(_))) && s.paid() == [-90]);
+    assert!(s.did(|n| matches!(n, News::Crime(_))));
+    s.reported(0.0);
+    assert_eq!(s.paid(), [-90]);
     let mut s = Scene::new();
     s.hit("otter", 1001);
+    s.reported(0.0);
     assert_eq!(s.paid(), [-FINE]);
     s.seconds += 60.0;
     s.hit("deer", 1002);
     assert!(s.did(|n| matches!(n, News::Crime(_))) && s.paid().is_empty(), "the licence was gone");
     assert!(s.hunting.bag.all.is_empty() && s.with(|h, s, _| h.season(s)).is_empty());
+}
+
+#[test]
+fn a_protected_shot_costs_the_licence_only_when_the_police_hear_of_it() {
+    let mut s = Scene::new();
+    s.hit("pony", 1001);
+    assert!(s.did(|n| matches!(n, News::Crime(_))) && s.paid().is_empty());
+    s.seconds += 5.0;
+    // The second shot is told to the police as well, though the player is not told again.
+    s.hit("pony", 1001);
+    assert!(s.did(|n| matches!(n, News::Crime(_))) && !s.did(|n| matches!(n, News::Tell(_))));
+    s.seconds += 20.0;
+    // They hear of something else, before, between and after the two.
+    for ago in [40.0, 23.0, 10.0] {
+        s.reported(ago);
+    }
+    assert!(s.paid().is_empty() && s.hunting.law.licensed(3.5));
+    // Now of the second one, which began with the noise of the shot. And whoever phones next changes nothing.
+    s.reported(20.5);
+    s.reported(20.5);
+    s.reported(25.0);
+    assert!(s.paid() == [-FINE] && !s.hunting.law.licensed(3.5) && s.hunting.law.banned(3.3 + BAN - 0.1));
+    // Nor does a call about another game.
+    let mut s = Scene::new();
+    s.hit("pony", 1001);
+    s.with(|h, _, told| h.load(h.keep(), told));
+    s.reported(0.0);
+    assert!(s.paid().is_empty() && s.hunting.law.licensed(3.5));
 }
 
 #[test]
@@ -566,7 +604,7 @@ fn a_small_fine_does_not_cover_a_great_one() {
     law.dawn(1);
     (0..GAME[0].limit).for_each(|_| law.count(0));
     assert_eq!(law.judge("deer", false, 1.5, 0.0), Verdict::OneTooMany);
-    assert_eq!(law.judge("bear", false, 1.5, 3.0), Verdict::Protected { lost: true });
+    assert_eq!(law.judge("bear", false, 1.5, 3.0), Verdict::Protected { licensed: true });
     assert_eq!(law.judge("bear", false, 1.5, 5.0), Verdict::Known);
 }
 

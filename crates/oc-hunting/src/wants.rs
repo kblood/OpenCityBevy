@@ -163,6 +163,13 @@ mod joined {
     #[derive(Resource, Clone, Debug, Default)]
     pub struct Arms(pub Option<Vec<&'static str>>);
 
+    /// The police have just learned what the player did from then on, by `Clock::seconds`, for as long as one act lasts. **Core
+    /// passes it on.** Without it nobody ever loses a licence.
+    #[derive(Message, Clone, Copy, Debug)]
+    pub struct Reported {
+        pub began: f64,
+    }
+
     /// The player has both arms full of something that is not ours. **Core writes it.**
     #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ArmsFull(pub bool);

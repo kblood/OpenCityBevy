@@ -9,7 +9,7 @@ use crate::{
     model::Batch,
     tasks::{First, Job, Tasks, Thief},
     trail,
-    wants::{Arms, ArmsFull, Burden, Car, Dress, Hero, HuntingMesh, News, See, Sign, Told, Walls, Who},
+    wants::{Arms, ArmsFull, Burden, Car, Dress, Hero, HuntingMesh, News, Reported, See, Sign, Told, Walls, Who},
 };
 use bevy::{
     asset::RenderAssetUsages,
@@ -44,7 +44,7 @@ impl Plugin for HuntingPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Lodge>().init_resource::<Arms>().init_resource::<ArmsFull>().init_resource::<Walls>().init_resource::<Sign>();
         app.init_resource::<Season>().init_resource::<Hunt>();
-        app.add_message::<Quarry>().add_message::<DeadGame>().add_message::<Trod>().add_message::<TakeWeapon>();
+        app.add_message::<Quarry>().add_message::<DeadGame>().add_message::<Trod>().add_message::<TakeWeapon>().add_message::<Reported>();
         app.add_systems(Startup, make_meshes);
         let there = resource_exists::<Town>;
         // The title and the pause stop `Think`; another game is loaded there, too. What the animals are told is a frame old.
@@ -293,7 +293,7 @@ fn think(
     mut lodge: ResMut<Lodge>,
     mut pressed: ResMut<Pressed>,
     (mut prompt, mut blips, mut menu): (ResMut<Prompt>, ResMut<Blips>, ResMut<Menu>),
-    mut setbacks: MessageReader<Setback>,
+    (mut setbacks, mut reported): (MessageReader<Setback>, MessageReader<Reported>),
     health: Query<&Health, With<Player>>,
     mut walks: Query<&mut Walk, (With<Person>, Without<Player>)>,
 ) {
@@ -301,6 +301,7 @@ fn think(
     *offered = None;
     if new.is_some() {
         setbacks.clear();
+        reported.clear();
         return;
     }
     let sight = near.look(folk, hunting, pressed.focus, pressed.is(Action::Crouch));
@@ -308,6 +309,9 @@ fn think(
     if setbacks.read().count() > 0 {
         hunting.tasks.send_off(told);
         desk.wanted = false;
+    }
+    for r in reported.read() {
+        hunting.reported(r.began, &s, told);
     }
     *flight = hunting.advance(&s, told);
     counter(hunting, desk, &s, health.single().map_or(0.0, |h| h.now), &mut pressed, &mut menu, told);

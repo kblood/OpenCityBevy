@@ -41,6 +41,9 @@ const CALL_HEARD: f32 = 75.0;
 const HEAPS: (usize, f32, f32) = (2, 300.0, 95.0);
 /// The way a smell goes in light air, by the wind, and at most.
 const DRIFTS: (f32, f32, f32) = (18.0, 5.0, 70.0);
+/// What the police hear of is everything that was done in so many seconds; and after so many nobody phones about it any more.
+const ONE_ACT: f64 = 2.1;
+const FORGOTTEN: f64 = 60.0;
 /// Two frames farther apart than this are no walk.
 const LEAP: f32 = 60.0;
 
@@ -113,6 +116,8 @@ pub struct Hunting {
     pub trail: Trail,
     pub baits: Vec<Bait>,
     calls: Vec<f64>,
+    /// When something protected was shot at with a licence, and nobody has told the police yet.
+    offences: Vec<f64>,
     /// The hunter is there, and how long there has been no sign of them all the same.
     hunter: bool,
     gone: f32,
@@ -144,6 +149,7 @@ impl Hunting {
         self.tasks.send_off(told);
         (self.law, self.kit, self.records, self.tasks) = (kept.law, kept.kit, kept.records, kept.tasks);
         (self.trail, self.baits, self.fresh, self.missing) = (Trail::default(), Vec::new(), 3.0, [0.0; 2]);
+        self.offences.clear();
     }
 
     pub fn licensed(&self, s: &See) -> bool {
@@ -219,6 +225,14 @@ impl Hunting {
         // To end what was begun by the rules is no new mistake.
         let begun = self.bag.wounded(kind, id, s.seconds);
         let verdict = if begun { Verdict::Fair } else { self.law.judge(kind, wanted, s.now(), s.seconds) };
+        if place(kind).is_none() {
+            // Each shot may be the one that somebody sees.
+            told.add(News::Crime(at));
+            if self.licensed(s) {
+                self.offences.retain(|t| (0.0..FORGOTTEN).contains(&(s.seconds - t)));
+                self.offences.push(s.seconds);
+            }
+        }
         match verdict {
             Verdict::Fair => self.bag.hit(kind, id, PROPER.contains(&s.held), s.seconds),
             Verdict::Known => {}
@@ -232,14 +246,24 @@ impl Hunting {
                 told.tell(format!("That is enough {} for one day.", plural(kind)));
                 fine(OVER, "One too many", s, told);
             }
-            Verdict::Protected { lost } => {
-                told.add(News::Crime(at));
-                if lost {
-                    told.tell(format!("Protected: no {}. Your licence is gone for three days.", plural(kind)));
-                    fine(FINE, "Shot at something protected", s, told);
+            Verdict::Protected { licensed } => {
+                if licensed {
+                    told.tell(format!("Protected: no {}. If anybody reports it, your licence is gone.", plural(kind)));
                 }
             }
         }
+    }
+
+    /// The police know now what the player did when an act of theirs `began`.
+    pub fn reported(&mut self, began: f64, s: &See, told: &mut Told) {
+        // The police write it down a frame later than it was done.
+        if !self.offences.iter().any(|t| (-0.2..ONE_ACT).contains(&(t - began))) {
+            return;
+        }
+        self.offences.clear();
+        self.law.lose(s.now());
+        told.tell("You were reported for what you shot at. Your licence is gone for three days.");
+        fine(FINE, "Shot at something protected", s, told);
     }
 
     /// One of them is dead.

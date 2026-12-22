@@ -1,4 +1,4 @@
-# Hunting, third part: what may not be. No licence, a protected animal, a ban, and a bear that means it. 2 minutes.
+# Hunting, third part: what may not be. No licence, a protected animal that nobody and that somebody sees, a ban, and a bear. 3 minutes.
 #   node scripts/smoke.mjs --play scripts/play/hunting-law.txt --limit 240 --out test-results/hunting-law
 wait 2
 tap backspace 3
@@ -38,7 +38,7 @@ wait 0.6
 choose hunting licence
 tap backspace
 wait 0.5
-# A pony is nobody's game.
+# A pony is nobody's game; out here nobody sees it, and the licence stays.
 place -500 -1200 180
 wait 1
 wildlife put pony 9
@@ -57,8 +57,37 @@ wait 2
 reads 6 marten
 tap e
 wait 0.6
+reads 3 one more week
+shot 33-still-licensed
+tap backspace
+wait 0.5
+# In a street full of people somebody phones.
+hour 17
+place 101 138.4 0
+wait 4
+wildlife put pony 6
+wait 1
+grip aim
+wildlife pony
+tap fire
+grip off
+wait 2.5
+grip aim
+wildlife pony
+tap fire
+grip off
+reads 25 licence is gone
+shot 34-reported
+stars 0
+state
+hour 18
+place 48.8 -759.9 180
+wait 2
+reads 6 marten
+tap e
+wait 0.6
 reads 3 not you
-shot 33-banned
+shot 35-banned
 choose hunting licence
 tap backspace
 wait 0.5
@@ -72,7 +101,7 @@ wildlife bear
 tap fire
 grip off
 wildlife bear
-shot 34-bear
+shot 36-bear
 wait 3
 until nostars 1
 state
