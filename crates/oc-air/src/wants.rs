@@ -114,8 +114,7 @@ mod game {
     }
 
     /// Loops for the **sound** crate: the same fields as its `Hum`, on aircraft with a running engine. **Written here**; **core**
-    /// copies it to `Hum` and removes that when this goes. `"rotor"` exists; `"propeller"` is wished for, a rough low hum about 90
-    /// beats a second at pitch 1, and until then `"rotor"` at `pitch * 2.4` will do.
+    /// copies it to `Hum` and removes that when this goes. The names are `"rotor"` and `"propeller"`.
     #[derive(Component, Clone, Copy, Debug, PartialEq)]
     pub struct Drone {
         pub sound: &'static str,

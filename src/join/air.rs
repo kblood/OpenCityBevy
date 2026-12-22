@@ -11,7 +11,7 @@ use oc_air::{
 use oc_contract::Town;
 use oc_figures::wants::{Perch, Rides};
 use oc_hud::wants::{Flight, Instruments};
-use oc_sound::{table, wants::Hum};
+use oc_sound::wants::Hum;
 
 /// The airfield, the pads and the dock join the city once; parked aircraft come and go.
 pub fn solids(town: Option<ResMut<Town>>, game: Option<ResMut<Game>>, mut news: MessageReader<AirSolid>, mut built: Local<bool>) {
@@ -66,9 +66,7 @@ pub fn hums(
     others: Query<(), Without<Drone>>,
 ) {
     for (who, d, hum) in &mut engines {
-        // Until there is a propeller, a fast rotor will do.
-        let (sound, pitch) = if table::find(d.sound).is_some() { (d.sound, d.pitch) } else { ("rotor", d.pitch * 2.4) };
-        let now = Hum { sound, volume: d.volume, pitch };
+        let now = Hum { sound: d.sound, volume: d.volume, pitch: d.pitch };
         match hum {
             Some(mut old) => *old = now,
             None => _ = commands.entity(who).try_insert(now),
@@ -112,9 +110,9 @@ mod tests {
     }
 
     #[test]
-    fn every_sound_of_the_aircraft_exists_or_has_a_stand_in() {
-        for name in ["rotor", "splash", "metal_light", "door", "hit_blunt", "denied"] {
-            assert!(table::find(name).is_some(), "{name}");
+    fn every_sound_of_the_aircraft_exists() {
+        for name in ["rotor", "propeller", "stall", "splash", "metal_light", "door", "hit_blunt"] {
+            assert!(oc_sound::table::find(name).is_some(), "{name}");
         }
     }
 }

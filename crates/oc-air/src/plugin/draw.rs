@@ -27,7 +27,7 @@ const TAG_LAMPS: u32 = 0x0400_0000;
 const TAG_TINT: u32 = 0x1000_0000;
 const WHITE: u32 = TAG_TINT | 0xff_ffff;
 /// Metres to which aircraft and places are drawn.
-const FAR: f32 = 900.0;
+const FAR: f32 = 1750.0;
 
 type Drawn = (Mesh3d, Aabb, NoAutoAabb, AirMesh);
 

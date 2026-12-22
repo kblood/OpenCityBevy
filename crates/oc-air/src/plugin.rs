@@ -780,7 +780,7 @@ fn noise(
             }
         }
         if seated.is_some_and(|s| s.car == entity) && craft.stall_warning(spec) && beat(0.45) {
-            sound.write(PlaySound { name: "denied".into(), at: None, volume: 0.5, pitch: 1.6 });
+            sound.write(PlaySound { name: "stall".into(), at: None, volume: 0.6, pitch: 1.0 });
         }
     }
 }

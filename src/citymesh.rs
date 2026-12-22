@@ -2,7 +2,7 @@
 //! All of it runs on background threads while the window is already up.
 
 use crate::{
-    collide::{LAKE, QUAY},
+    collide::{EDGE, LAKE, QUAY},
     export::{BoxRow, CURB, City, HIDDEN, SLAB_MEDIAN, Tile, Tree},
     look::*,
 };
@@ -275,32 +275,46 @@ pub fn tile_chunks(tile: &Tile) -> Vec<Chunk> {
     out
 }
 
+/// Land and sea are drawn this far out: from high over the edge of the world the haze must reach farther than this shows.
+const FAR_LAND: f32 = 3700.0;
+
+/// A stretch in pieces of 200 m at most.
+fn strips(from: f32, to: f32) -> impl Iterator<Item = (f32, f32)> {
+    let n = ((to - from) / 200.0).ceil();
+    (0..n as u32).map(move |i| (from + (to - from) * i as f32 / n, from + (to - from) * (i + 1) as f32 / n))
+}
+
+/// The colour of the land: round the town and the airfield all one meadow, farther out fields.
+fn field(at: Vec2) -> u32 {
+    let near = at.abs().max_element() < 760.0 || at.y.abs() < 420.0 && (-1250.0..0.0).contains(&at.x);
+    let [i, j] = (at / 200.0).floor().as_ivec2().to_array();
+    let pick = (i.wrapping_mul(73_856_093) ^ j.wrapping_mul(19_349_663)).unsigned_abs() >> 4;
+    if near { 0x7c8a5c } else { [0x7c8a5c, 0x72834f, 0x8d8f5e, 0x9a9262, 0x68794a, 0x7c8a5c, 0x857f56][pick as usize % 7] }
+}
+
 /// What lies round the city: open land, the bay with its quay wall, and the park lake.
 pub fn surroundings() -> (Mesh, Aabb) {
     let mut b = Builder::default();
-    let land = Paint::new(0x7c8a5c, Layer::Grass);
-    let shore = |b: &mut Builder, x0: f32, x1: f32| {
-        let mut z = -1800.0;
-        while z < 1800.0 {
-            let mut x = x0;
-            while x < x1 {
-                b.floor(x, z, (x + 200.0).min(x1), z + 200.0, -0.12, land);
-                x += 200.0;
-            }
-            z += 200.0;
-        }
-    };
-    shore(&mut b, -1800.0, QUAY);
     let sea = Paint::new(0x2f5f74, Layer::Plain).code(WATER);
     let stone = Paint::new(0x8d877a, Layer::Concrete);
-    let mut z = -1800.0;
-    while z < 1800.0 {
-        let x = QUAY + 1.0;
-        for k in 0..6 {
-            b.floor(x + k as f32 * 200.0, z, x + (k + 1) as f32 * 200.0, z + 200.0, SEA_LEVEL, sea);
+    let wall = |b: &mut Builder, at: Vec2, half: Vec2| {
+        b.cuboid(Vec3::new(at.x, SEA_LEVEL / 2.0 + 0.2, at.y), Vec3::new(half.x, 1.4, half.y), Mat3::IDENTITY, 0x37, stone, stone);
+    };
+    // The bay lies between two headlands.
+    let (bay, cape) = (QUAY + 1.0, EDGE + 2.0);
+    for (from, to, coast) in [(-FAR_LAND, -EDGE, cape), (-EDGE, EDGE, bay), (EDGE, FAR_LAND, cape)] {
+        for (z, z1) in strips(from, to) {
+            for (x, x1) in strips(-FAR_LAND, coast) {
+                b.floor(x, z, x1, z1, -0.12, Paint::new(field(Vec2::new(x + x1, z + z1) / 2.0), Layer::Grass));
+            }
+            for (x, x1) in strips(coast, FAR_LAND) {
+                b.floor(x, z, x1, z1, SEA_LEVEL, sea);
+            }
+            wall(&mut b, Vec2::new(coast - 0.3, (z + z1) / 2.0), Vec2::new(0.3, (z1 - z) / 2.0));
         }
-        b.cuboid(Vec3::new(x - 0.3, SEA_LEVEL / 2.0 + 0.2, z + 100.0), Vec3::new(0.3, 1.4, 100.0), Mat3::IDENTITY, 0x37, stone, stone);
-        z += 200.0;
+    }
+    for z in [-EDGE - 0.3, EDGE + 0.3] {
+        wall(&mut b, Vec2::new((bay + cape) / 2.0, z), Vec2::new((cape - bay) / 2.0, 0.3));
     }
     let (c, r) = LAKE;
     let ring = |k: f32, y: f32, i: usize| {
