@@ -66,6 +66,9 @@ fn side_of(seat: u8) -> f32 {
 
 /// Where a seat's floor is, from the middle of the car at road height: x to the left, y up, z ahead.
 pub fn seat_place(model: &Model, seat: u8) -> Vec3 {
+    if let Some(b) = &model.bike {
+        return Vec3::new(0.0, 0.1, b.spec.seat.z - if seat > 0 { 0.34 } else { 0.0 });
+    }
     let middle = (model.z[0] + model.z[1]) / 2.0;
     let tall = model.size[1] > 2.4;
     let front = model.wheels[0][2] - middle + if tall { 0.35 } else { -1.05 };
@@ -447,17 +450,20 @@ pub(crate) fn answer_get_out(
         let Ok((_, car, mut built, mut vehicle, mut pedals, mut motion, _)) = cars.get_mut(sits.car) else { return false };
         let model = &fleet.models[built.model];
         let speed = car.velocity.length();
-        let dive = g.dive && speed > DIVE && !dead;
+        // A bike that falls throws its rider at any speed.
+        let thrown = g.dive && model.bike.is_some();
+        let dive = g.dive && (speed > DIVE || thrown) && !dead;
         if speed > DIVE && !dive {
             return *waited < 6.0 && !player;
         }
         let side = side_of(sits.seat);
         let spot = if dive {
             let from = Vec3::new(car.position.x, car.position.y, car.position.z);
-            [side, -side].into_iter().find_map(|s| {
+            let beside = [side, -side].into_iter().find_map(|s| {
                 let p = door(car, model, sits.seat, s) + left(car.yaw) * s * 0.15;
                 standing(&town.solids, &blocks, from, p).map(|feet| (feet, s))
-            })
+            });
+            beside.or_else(|| way_out(&town.solids, &blocks, car, model, sits.seat).filter(|_| thrown).map(|feet| (feet, side)))
         } else {
             way_out(&town.solids, &blocks, car, model, sits.seat).map(|feet| (feet, side))
         };

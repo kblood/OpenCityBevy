@@ -230,6 +230,19 @@ fn route() -> Vec<Do> {
         Beside(5),
         Wait(0.5),
         Shot("25-car-5-360"),
+        Beside(6),
+        Wait(0.5),
+        Shot("27-bike-360"),
+        GetIn(6),
+        Wait(0.6),
+        Shot("28-on-the-bike-360"),
+        Drive { through: vec![v(262.0, 254.2), v(290.0, 254.2)], speed: 13.0 },
+        Shot("29-riding-360"),
+        Drive { through: vec![v(312.0, 254.2)], speed: 13.0 },
+        Brake(7.0),
+        GetOut,
+        Wait(0.4),
+        Shot("30-off-the-bike-360"),
         stand(238.0, 260.6, 90.0, 0.02),
         Weather("rain"),
         Wait(2.0),
@@ -395,7 +408,7 @@ fn hands(
         return;
     }
     if smoke.cars.is_empty() {
-        smoke.cars = game.vehicles.iter().take(6).map(|v| v.entity).collect();
+        smoke.cars = game.vehicles.iter().take(8).map(|v| v.entity).collect();
     }
     // The first frames after loading compile pipelines and upload meshes.
     smoke.settled += 1;

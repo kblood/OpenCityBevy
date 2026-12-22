@@ -8,6 +8,7 @@ use crate::{
     core::Fleet,
     export::City,
     player::{HEIGHT, RADIUS, Walker},
+    ride,
 };
 use bevy::prelude::*;
 use oc_contract::{Clock, Focus, Notice, Pressed, Teleport, Town};
@@ -31,6 +32,9 @@ pub const CARS: [&str; 11] = [
     "fire_engine",
     "police_saloon",
 ];
+
+/// The motorbikes come after them in the fleet and in the texture array.
+pub const BIKES: [&str; 2] = ["basalt_roadster", "pip_commuter"];
 
 /// A car's file: the ordinary ones are in `cars`, those with a job in `vehicles`.
 pub fn car_file(assets: &Path, id: &str, kind: &str) -> PathBuf {
@@ -334,7 +338,9 @@ impl Game {
                 self.eye.pitch += (0.19 - self.eye.pitch) * ease(2.0);
             }
             let on = v.car.velocity * ahead;
-            anchor = v.car.position + Vec3::new(on.x, 0.0, on.y) + Vec3::Y * (m.size[1] * 0.72 + 0.55);
+            // Over the roof, or beside the rider's head.
+            let up = if m.bike.is_some() { 1.7 } else { m.size[1] * 0.72 + 0.55 };
+            anchor = v.car.position + Vec3::new(on.x, 0.0, on.y) + Vec3::Y * up;
             side = 0.0;
             back = m.size[2] * 0.62 + 3.1 + speed.abs() * 0.035;
             fov = 60.0 + speed.abs().min(40.0) * 0.28;
@@ -393,7 +399,9 @@ pub const HOURS: [(f32, &str); 3] = [(13.0, "DAY"), (18.1, "DUSK"), (23.0, "NIGH
 
 /// Reads the car models and starts loading the city. Everything that can be missing is reported here.
 pub fn open(assets: &Path, bare: bool) -> Result<(Fleet, Loader), String> {
-    let models = CARS.iter().map(|id| Model::read(&car_file(assets, id, "json"))).collect::<Result<Vec<_>, _>>()?;
+    let cars = CARS.iter().map(|id| Model::read(&car_file(assets, id, "json")));
+    let bikes = BIKES.iter().map(|id| ride::read(&car_file(assets, id, "json")));
+    let models = cars.chain(bikes).collect::<Result<Vec<_>, _>>()?;
     Ok((Fleet { models: Arc::new(models) }, load_in_background(city_folder(assets)?, bare)))
 }
 

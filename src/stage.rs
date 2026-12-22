@@ -5,7 +5,7 @@ use crate::{
     car::Car,
     citymesh,
     core::{Built, Fleet},
-    game::{Arrived, CARS, Game, Loader, car_file},
+    game::{Arrived, Game, Loader, car_file},
     join::shapes::ShapesPlugin,
     look::*,
     window_check::FreeMouse,
@@ -33,7 +33,7 @@ use oc_hud::{
 };
 use oc_police::wants::Helicopter;
 use oc_sky::{look::ROWS, wants as sky};
-use oc_vehicles::{damage::Damage, dent::dent};
+use oc_vehicles::{bike::Bike, damage::Damage, dent::dent};
 use std::path::PathBuf;
 
 pub const DETAIL_DISTANCE: f32 = 125.0;
@@ -78,7 +78,8 @@ pub struct Patch {
 #[derive(Component)]
 struct CarParts {
     body: Entity,
-    wheels: [Entity; 4],
+    /// Four wheels; of a bike the fork, then the front and the rear wheel.
+    wheels: Vec<Entity>,
     blob: Entity,
     /// The version of the damage the body shows.
     worn: u32,
@@ -92,8 +93,8 @@ pub type Drawn = (Mesh3d, MeshMaterial3d<Retro>, Aabb, NoAutoAabb);
 #[derive(Resource)]
 struct Pieces {
     bodies: Vec<Drawn>,
-    /// Right and left side.
-    wheels: Vec<[Drawn; 2]>,
+    /// Right and left side; of a bike the fork and both wheels.
+    wheels: Vec<Vec<Drawn>>,
     blob: Drawn,
 }
 
@@ -173,7 +174,7 @@ fn setup(
     mut materials: ResMut<Assets<Retro>>,
     mut exit: MessageWriter<AppExit>,
 ) {
-    let skin_data = match CARS.iter().map(|id| read_skin(&car_file(&at.0, id, "png"))).collect::<Result<Vec<_>, _>>() {
+    let skin_data = match fleet.models.iter().map(|m| read_skin(&car_file(&at.0, &m.id, "png"))).collect::<Result<Vec<_>, _>>() {
         Ok(all) => all,
         Err(e) => {
             error!("{e}");
@@ -194,7 +195,12 @@ fn setup(
     let models = &fleet.models;
     commands.insert_resource(Pieces {
         bodies: models.iter().enumerate().map(|(i, m)| add(car_mesh(&m.vertices, i))).collect(),
-        wheels: models.iter().map(|m| [add(wheel_mesh(m.wheel_radius, -1.0)), add(wheel_mesh(m.wheel_radius, 1.0))]).collect(),
+        wheels: (models.iter().enumerate())
+            .map(|(i, m)| match &m.bike {
+                Some(b) => [&b.front, &b.wheels[0], &b.wheels[1]].map(|v| add(car_mesh(v, i))).into(),
+                None => [-1.0, 1.0].map(|side| add(wheel_mesh(m.wheel_radius, side))).into(),
+            })
+            .collect(),
         blob: add(blob_mesh()),
     });
 
@@ -344,7 +350,12 @@ fn dress_cars(mut commands: Commands, pieces: Res<Pieces>, fleet: Res<Fleet>, ca
         let mut piece = |drawn: &Drawn, tag: u32| commands.spawn((drawn.clone(), MeshTag::new(tag), Piece, ChildOf(entity))).id();
         let parts = CarParts {
             body: piece(&pieces.bodies[built.model], TAG_TINT | vehicle.paint),
-            wheels: model.wheels.map(|place| piece(&pieces.wheels[built.model][(place[0] > 0.0) as usize], TAG_TINT | 0xffffff)),
+            wheels: match &model.bike {
+                Some(_) => pieces.wheels[built.model].iter().map(|p| piece(p, TAG_TINT | vehicle.paint)).collect(),
+                None => (model.wheels.iter())
+                    .map(|place| piece(&pieces.wheels[built.model][(place[0] > 0.0) as usize], TAG_TINT | 0xffffff))
+                    .collect(),
+            },
             blob: piece(&pieces.blob, 0),
             worn: 0,
         };
@@ -389,12 +400,12 @@ fn show_cars(
     view: Res<View>,
     fleet: Res<Fleet>,
     light: Res<sky::Light>,
-    mut cars: Query<(Entity, Ref<Car>, &Built, &Vehicle, Ref<CarParts>, Option<&Damage>, &mut Visibility), Without<Piece>>,
+    mut cars: Query<(Entity, Ref<Car>, &Built, &Vehicle, Ref<CarParts>, Option<&Damage>, Option<&Bike>, &mut Visibility), Without<Piece>>,
     mut pieces: Query<PieceRow, With<Piece>>,
 ) {
     let dark = light.look.lamps > DARK;
     let fog = light.look.fog_end + 10.0;
-    for (entity, car, built, vehicle, parts, damage, mut visible) in &mut cars {
+    for (entity, car, built, vehicle, parts, damage, bike, mut visible) in &mut cars {
         let distance = car.position.distance(view.eye);
         if distance > fog {
             visible.set_if_neq(Visibility::Hidden);
@@ -410,6 +421,29 @@ fn show_cars(
         let paint = damage.map_or(vehicle.paint, |d| sooty(vehicle.paint, d.soot()));
         let brake = if driven && car.braking { TAG_BRAKE } else { 0 };
         let moved = car.is_changed() || parts.is_added();
+        if let (Some(bike), Some(shape)) = (bike, &model.bike) {
+            let tags = MeshTag::new(TAG_TINT | paint & 0xff_ffff | lamps | brake);
+            let level = Quat::from_rotation_y(-bike.yaw);
+            let whole =
+                Transform::from_translation(level * (bike.point(shape.spec, Vec3::ZERO) - bike.at)).with_rotation(level * bike.turned());
+            let bars = Quat::from_axis_angle(shape.axis, bike.steer);
+            let front = whole * Transform::from_translation(shape.through - bars * shape.through).with_rotation(bars);
+            let wheel = |i: usize| Transform::from_translation(shape.axles[i]).with_rotation(Quat::from_rotation_x(bike.turn[i]));
+            let places = [whole, front, front * wheel(0), whole * wheel(1)];
+            for (entity, place) in std::iter::once(&parts.body).chain(&parts.wheels).zip(places) {
+                if let Ok((mut at, mut tag, _)) = pieces.get_mut(*entity) {
+                    tag.set_if_neq(tags);
+                    if moved {
+                        *at = place;
+                    }
+                }
+            }
+            if moved && let Ok((mut at, ..)) = pieces.get_mut(parts.blob) {
+                let wide = 0.7 + 0.9 * bike.lean.sin().abs();
+                *at = Transform::from_xyz(bike.lean.sin() * 0.4, 0.028, 0.0).with_scale(Vec3::new(wide, 1.0, model.size[2] * 1.1));
+            }
+            continue;
+        }
         if let Ok((mut at, mut tag, _)) = pieces.get_mut(parts.body) {
             tag.set_if_neq(MeshTag::new(TAG_TINT | paint & 0xff_ffff | lamps | brake));
             if moved {

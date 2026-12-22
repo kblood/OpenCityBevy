@@ -5,12 +5,14 @@ use crate::{
     car::{self, Car, Model, Pedals},
     collide::World,
     player::{HEIGHT, RADIUS, STEP_UP, Walker},
+    ride,
 };
 use bevy::{
     math::{Vec2, Vec3},
     prelude::{Component, Entity},
 };
 use oc_contract::Motion;
+use oc_vehicles::bike::Bike;
 
 /// A guided car hit harder than this (metres a second) loses its guide.
 const SHOVE: f32 = 2.2;
@@ -48,6 +50,8 @@ pub struct Auto {
     pub entity: Entity,
     pub model: usize,
     pub car: Car,
+    /// With two wheels this is what drives; `car` only shows it to the others.
+    pub bike: Option<Bike>,
     pub pedals: Pedals,
     pub motion: Motion,
     /// Somebody has the wheel. Such a car never falls asleep and rolls when the pedals are free.
@@ -55,6 +59,12 @@ pub struct Auto {
     /// Rolls on without anybody at the wheel; otherwise an empty car stands on its handbrake.
     pub coasting: bool,
     pub moved: bool,
+}
+
+impl Auto {
+    fn resting(&self) -> bool {
+        self.car.resting() && self.bike.as_ref().is_none_or(Bike::still)
+    }
 }
 
 pub struct Foot {
@@ -176,7 +186,7 @@ impl Sim {
             self.guided(models);
             self.walk(models, solids, focus);
             for a in &mut self.autos {
-                if a.motion == Motion::Free && !a.driven && a.pedals.drive == 0.0 && a.car.resting() {
+                if a.motion == Motion::Free && !a.driven && a.pedals.drive == 0.0 && a.resting() {
                     a.coasting = false;
                     a.motion = Motion::Still;
                 }
@@ -204,11 +214,11 @@ impl Sim {
         self.pairs.clear();
         for (i, a) in self.autos.iter_mut().enumerate() {
             let pushed = a.pedals.drive != 0.0;
-            if a.motion == Motion::Still && (pushed || !a.car.resting()) {
+            if a.motion == Motion::Still && (pushed || !a.resting()) {
                 a.motion = Motion::Free;
             }
             let far = flat(a.car.position).distance_squared(focus) > ASLEEP * ASLEEP;
-            if a.motion == Motion::Free && (pushed || !(far || a.car.resting())) {
+            if a.motion == Motion::Free && (pushed || !(far || a.resting())) {
                 self.active.push(i);
             }
         }
@@ -233,6 +243,16 @@ impl Sim {
                     _ => continue,
                 };
                 let model = &models[a.model];
+                a.moved = true;
+                if let (Some(bike), Some(parts)) = (&mut a.bike, &model.bike) {
+                    let lost = ride::step(&mut a.car, bike, parts.spec, a.pedals, a.driven, a.coasting, solids, h);
+                    if lost > 0.0 {
+                        let at = Vec3::new(a.car.touched.x, a.car.position.y + 0.6, a.car.touched.y);
+                        Sim::note(&mut self.hits, a.entity, None, lost, at);
+                    }
+                    a.car.impact = a.car.impact.max(lost);
+                    continue;
+                }
                 let empty = a.pedals.drive == 0.0 && a.pedals.steer == 0.0 && !a.pedals.handbrake;
                 let hold = empty && !a.driven && !a.coasting;
                 a.car.drive(model, Pedals { handbrake: a.pedals.handbrake || hold, ..a.pedals }, h);
@@ -244,7 +264,6 @@ impl Sim {
                 }
                 a.car.impact = a.car.impact.max(before);
                 a.car.settle(model, solids, h);
-                a.moved = true;
             }
             for n in 0..self.pairs.len() {
                 let (i, j) = self.pairs[n];
@@ -522,7 +541,7 @@ mod tests {
     fn auto(n: u32, x: f32, z: f32, speed: f32, motion: Motion) -> Auto {
         let mut car = Car::new(Vec3::new(x, 0.0, z), 0.0);
         car.velocity = Vec2::new(0.0, speed);
-        Auto { entity: id(n), model: 0, car, pedals: Pedals::default(), motion, driven: false, coasting: false, moved: false }
+        Auto { entity: id(n), model: 0, car, bike: None, pedals: Pedals::default(), motion, driven: false, coasting: false, moved: false }
     }
     fn foot(n: u32, x: f32, z: f32, want: Vec2) -> Foot {
         Foot {
