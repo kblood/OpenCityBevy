@@ -75,14 +75,15 @@ bird cormorant
 shot 13-cormorant
 bird osprey
 shot 14-osprey
-bird sandpiper 8
-wait 2
+# On the sand, twelve steps from where the waves run out
+place 641 -400 90
+wait 3
 bird sandpiper
 shot 15-sandpipers
 # High over open country, about noon
 hour 13
-bird vulture 30
-wait 3
+place -860 0 0
+wait 4
 bird vulture
 shot 16-vultures
 # Rain: they sit with their feathers up
@@ -95,8 +96,8 @@ shot 17-sparrows-in-the-rain
 weather clear
 # Dusk: starlings that turn together, bats at the lamps
 hour 18.6
-bird starling 60
-wait 4
+place -190 545 0
+wait 5
 bird starling
 shot 18-starlings-at-dusk
 hour 20

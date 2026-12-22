@@ -159,7 +159,7 @@ impl Flock {
                     // All turn at the same time, each in its own place.
                     _ => centre + lift(ahead(turns) * wide, (now.time * 0.7).sin()) + own * (1.0 + 0.3 * (now.time * 0.9).sin()),
                 };
-                b.fly(s, goal, speed * 1.1, dt);
+                b.fly(s, goal, speed * if self.mob > 0.0 { 1.3 } else { 1.1 }, dt);
                 b.air = true;
                 // Loud ones are loud in the air.
                 if matches!(kind, Kind::Parrot | Kind::Crow) && !s.wet() {

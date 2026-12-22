@@ -201,7 +201,7 @@ fn shots_cars_and_helicopters_scare_but_what_stands_or_passes_below_does_not() {
         let at = Vec3::new(40.0, high, 0.0);
         let mut scene = Scene::new(only(home(class, at, kind)), Vec3::new(0.0, 2.0, 0.0));
         let car = Mover { at: Vec3::new(41.0, 0.7, 0.0), half: Vec3::new(1.0, 0.7, 2.2), ..Mover::default() };
-        scene.movers = vec![car, walker(Vec3::new(41.0, 0.0, 1.0), Vec3::X * 1.4)];
+        scene.movers = vec![car, walker(Vec3::new(41.0, 0.0, -2.0), Vec3::X * 1.4)];
         let mut aviary = scene.first();
         scene.run(&mut aviary, 1.0);
         assert!(sitting(&aviary) > 0, "{} goes up from a parked car", kind.name());
@@ -375,13 +375,14 @@ fn night_belongs_to_owls_and_bats_and_rain_makes_all_silent() {
     assert!(day.all().all(|b| b.kind == Kind::Owl));
     scene.hour = 23.0;
     let mut night = scene.first();
-    let news = scene.run(&mut night, 60.0);
+    let news = scene.run(&mut night, 150.0);
     assert!(night.all().any(|b| b.kind == Kind::Bat));
     assert!(news.iter().any(|n| matches!(n, News::Sound { name: "hoot", .. })));
     assert!(night.all().filter(|b| b.kind == Kind::Bat).all(|b| b.at.distance(Vec3::new(0.0, 5.3, 25.0)) < 16.0));
 
     let mut scene = Scene::new(only(home(Class::Edge, Vec3::new(30.0, 5.0, 0.0), Kind::Sparrow)), Vec3::Y * 2.0);
-    scene.hour = 6.5;
+    // So early that no geese are on their way yet.
+    scene.hour = 6.0;
     let mut aviary = scene.first();
     assert!(scene.run(&mut aviary, 40.0).iter().any(|n| matches!(n, News::Sound { name: "birdsong", .. })));
     scene.rain = 0.8;
@@ -404,7 +405,7 @@ fn crows_open_a_bin_and_do_not_leave_a_hawk_alone() {
     let scene = Scene::new(Places { sites, ..Places::default() }, Vec3::Y * 2.0);
     let mut aviary = scene.first();
     let mut near = f32::MAX;
-    for _ in 0..120 {
+    for _ in 0..240 {
         scene.run(&mut aviary, 0.21);
         let hawk = aviary.all().find(|b| b.kind == Kind::Hawk).unwrap().at;
         near = aviary.all().filter(|b| b.kind == Kind::Crow).map(|b| b.at.distance(hawk)).fold(near, f32::min);

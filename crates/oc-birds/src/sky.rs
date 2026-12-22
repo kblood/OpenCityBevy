@@ -317,9 +317,11 @@ impl Cloud {
     pub fn new(middle: Vec3, luck: &mut Luck) -> Cloud {
         Cloud { middle, places: (0..IN_THE_CLOUD).map(|_| luck.ball()).collect(), burst: 0.0, gone: 0.0 }
     }
-    /// Where the leaders were at a time.
+    /// Where the leaders were at a time: round and round, never the same way twice, and never so slowly that the whole cloud
+    /// would have to swing about on the spot.
     fn path(&self, t: f32) -> Vec3 {
-        self.middle + Vec3::new(42.0 * (0.23 * t).sin(), 9.0 * (0.41 * t).sin(), 30.0 * (0.31 * t + 0.6).sin())
+        let (x, z) = (34.0 * (0.26 * t).sin() + 6.0 * (0.53 * t).sin(), 26.0 * (0.26 * t).cos() + 5.0 * (0.41 * t).sin());
+        self.middle + Vec3::new(x, 9.0 * (0.37 * t).sin(), z)
     }
     fn place(&self, own: Vec3, time: f32) -> Vec3 {
         // Those behind do what those before them did a moment ago: so the turn is a wave.

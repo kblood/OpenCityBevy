@@ -240,8 +240,11 @@ impl Aviary {
         if self.temper < 0.0 && !s.wet() && !Kind::Crow.sleeps(s.hour) {
             self.temper = self.luck.between(34.0, 50.0);
             let near = |g: &&mut Group| is(g, Kind::Crow) && g.birds.len() > 1 && g.birds[0].at.distance(at) < 110.0;
-            if let Some(Way::Perch(crows)) = self.groups.iter_mut().find(near).map(|g| &mut g.way) {
+            if let Some(g) = self.groups.iter_mut().find(near)
+                && let Way::Perch(crows) = &mut g.way
+            {
                 crows.mob = 14.0;
+                g.birds.iter_mut().for_each(|b| b.wait = b.wait.min(0.6));
                 // It bears it for a moment, and then it goes.
                 self.groups[hawk].fright = Some(at + Vec3::X);
             }
@@ -377,8 +380,12 @@ impl Aviary {
         let g = self.groups.iter().find(|g| g.key == Key::Pond)?;
         let awake = g.birds.iter().filter(|b| b.kind == Kind::Duck && !b.air && b.stun <= 0.0 && b.pose != Pose::Sleep);
         let near = awake.filter(|b| flat(b.at).distance(from) < 80.0).count();
-        let at = from + (LAKE.0 - from).normalize_or_zero() * 5.0;
-        (near > 0 && ring(at) < 0.95).then_some(at)
+        if near == 0 {
+            return None;
+        }
+        // Straight out from the bank, as far as an arm throws, to where there is water under them.
+        let way = ((LAKE.0 - from) / (LAKE.1 * LAKE.1)).normalize_or_zero();
+        (5..16).map(|far| from + way * far as f32).find(|at| ring(*at) < 0.9)
     }
     pub fn throw(&mut self, at: Vec2) {
         for g in &mut self.groups {
