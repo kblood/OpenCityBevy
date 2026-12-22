@@ -12,11 +12,13 @@ use crate::{
 };
 use bevy::{camera::primitives::Aabb, mesh::MeshTag, prelude::*};
 use oc_figures::figure::{EYE_IN_A_CAR, WHEEL, WHEEL_LEANS};
-use oc_vehicles::facts;
+use oc_vehicles::facts::{self, Use};
 use std::{collections::HashMap, f32::consts::TAU};
 
 /// An open one with a seat, a wheel and instruments of its own: the eye, and the middle of the wheel from there.
 const TRACTOR: (&str, Vec3, Vec3) = ("burdock_tractor", Vec3::new(0.24, 1.64, -0.51), Vec3::new(0.0, -0.225, 0.525));
+/// The seats of this one are under its roof plates; the eye is where its two panes are. They lie on a plate that has to be open too.
+const SCOUT: (&str, Vec3) = ("army_scout", Vec3::new(0.45, 1.70, 0.55));
 /// Nobody looks out of these but through a slit.
 const SHUT: &str = "army_tracked";
 /// No roof.
@@ -32,17 +34,23 @@ fn hips(model: &Model, seat: u8) -> Option<Vec3> {
     own.or_else(|| facts::find(&model.id)?.seats.get(usize::from(seat)).copied())
 }
 
+/// The lower edge of the windows. The army's cars have none in the facts: their glass is as hard as the rest.
+fn belt(model: &Model) -> Option<f32> {
+    let facts = facts::of(&model.id);
+    (facts.used_for != Use::Army).then_some(facts.belt)
+}
+
 /// The eye of whoever sits there, in the frame of the model: over the lower edge of the windows and under the roof.
 pub fn eye(model: &Model, seat: u8) -> Option<Vec3> {
     if model.id == SHUT || model.bike.is_some() {
         return None;
     }
-    if model.id == TRACTOR.0 {
-        let aside = if seat == 0 { 1.0 } else { -1.0 };
-        return Some(TRACTOR.1 * Vec3::new(aside, 1.0, 1.0));
+    if let Some((_, eye)) = [(TRACTOR.0, TRACTOR.1), SCOUT].into_iter().find(|p| p.0 == model.id) {
+        let aside = if seat.is_multiple_of(2) { 1.0 } else { -1.0 };
+        return Some(eye * Vec3::new(aside, 1.0, 1.0));
     }
     let hips = hips(model, seat)?;
-    let least = facts::of(&model.id).belt + 0.18;
+    let least = belt(model).map_or(0.0, |b| b + 0.18);
     let y = (hips.y + EYE_IN_A_CAR.y).clamp(least, least.max(model.size[1] - 0.2));
     Some(Vec3::new(hips.x, y, hips.z + EYE_IN_A_CAR.z))
 }
@@ -129,14 +137,16 @@ fn inside(model: &Model, skin: usize) -> Option<Fit> {
     // The skin from inside. The shader leaves its glass open.
     let lining = Paint { colour: rgb(0x34363c), code: INSIDE, layer: Layer::Cars as u8 + skin as u8 };
     for t in model.vertices.chunks_exact(3) {
+        if model.id == SCOUT.0 && t[0][4] > 0.8 && t[0][5] > 0.4 {
+            continue;
+        }
         let corner = |i: usize| Vec3::new(t[i][0], t[i][1], t[i][2]);
         let uv = |i: usize| Vec2::new(t[i][6], t[i][7]);
         fit.0.triangle([corner(2), corner(1), corner(0)], [uv(2), uv(1), uv(0)], lining);
     }
 
     // The dashboard reaches to the windscreen and from door to door.
-    let belt = facts::of(&model.id).belt;
-    let top = (eye.y - 0.25).min(belt + 0.02);
+    let top = (eye.y - 0.25).min(belt(model).map_or(f32::MAX, |b| b + 0.02));
     let near = eye.z + 0.56;
     let far = [-0.6, -0.3, 0.0, 0.3, 0.6].into_iter().fold(0.6f32, |far, x| {
         let from = Vec3::new(x * model.size[0] / 2.0, top - 0.02, near);
@@ -256,4 +266,62 @@ pub(crate) fn show(
     let wheel = piece(wheel_drawn, Transform::from_translation(eye + wheel(model)).with_rotation(turn));
     commands.entity(wheel).insert(Steers);
     *shown = Some(Shown { car: v.entity, shell, wheel });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::{ARMY, CARS, TRANSIT, car_file};
+    use std::path::Path;
+
+    fn all() -> impl Iterator<Item = Model> {
+        let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+        CARS.iter().chain(&ARMY).chain(&TRANSIT).map(move |id| Model::read(&car_file(&assets, id, "json")).unwrap())
+    }
+
+    #[test]
+    fn the_driver_of_every_car_looks_out_of_its_windows() {
+        let mut seen = 0;
+        for model in all() {
+            let Some(eye) = eye(&model, 0) else {
+                assert_eq!(model.id, SHUT);
+                continue;
+            };
+            seen += 1;
+            let [wide, high, _] = model.size;
+            assert!(eye.x > 0.1 && eye.x < wide / 2.0 - 0.1, "{}: on the left, {eye}", model.id);
+            assert!(eye.y > belt(&model).unwrap_or(1.0) + 0.1 && eye.y < high - 0.1, "{}: {eye} of {high}", model.id);
+            assert!(eye.z > model.z[0] + 0.5 && eye.z < model.z[1] - 0.5, "{}: {eye}", model.id);
+            let wheel = wheel(&model);
+            // Room for it before the windscreen.
+            if model.id != TRACTOR.0 {
+                let ahead = free(&model.vertices, eye.with_y(eye.y + wheel.y), Vec3::Z, 9.0);
+                assert!(ahead > wheel.z - 0.05, "{}: {ahead} m", model.id);
+            }
+            assert!(wheel.z > 0.3 && wheel.z < 0.7 && wheel.y < -0.15, "{}: {wheel}", model.id);
+        }
+        assert_eq!(seen, CARS.len() + ARMY.len() + TRANSIT.len() - 1);
+    }
+
+    #[test]
+    fn the_inside_is_the_skin_and_a_little_furniture() {
+        for (i, model) in all().enumerate() {
+            let Some(fit) = inside(&model, i) else {
+                assert!(model.id == SHUT || model.id == TRACTOR.0, "{}", model.id);
+                continue;
+            };
+            let more = fit.0.triangles() - model.vertices.len() / 3;
+            assert!((30..160).contains(&more), "{}: {more} triangles", model.id);
+        }
+        assert!(wheel_mesh().1.half_extents.x < 0.2);
+    }
+
+    #[test]
+    fn the_wheel_follows_the_wheels() {
+        let model = all().next().unwrap();
+        let mut car = Car::new(Vec3::ZERO, 0.0);
+        assert_eq!(turned(&car, &model), 0.0);
+        car.steer = model.tuning.max_steer;
+        assert_eq!(turned(&car, &model), LOCK);
+    }
 }

@@ -1029,6 +1029,105 @@ mod tests {
     }
 
     #[test]
+    fn one_key_goes_through_the_views() {
+        let mut eye = Game::new(Arc::default()).eye;
+        let mut five = |seated: bool, bonnet: bool| [(); 5].map(|()| eye.next_view(seated, bonnet, false));
+        assert_eq!(five(false, false), ["WIDE VIEW", "FIRST PERSON", "CLOSE VIEW", "NORMAL VIEW", "WIDE VIEW"]);
+        assert_eq!(five(true, true), ["WIDE VIEW", "VIEW OVER THE BONNET", "FIRST PERSON", "CLOSE VIEW", "NORMAL VIEW"]);
+        assert_eq!(five(true, false), ["WIDE VIEW", "FIRST PERSON", "CLOSE VIEW", "NORMAL VIEW", "WIDE VIEW"], "a boat has no bonnet");
+        assert_eq!((eye.on_foot, eye.in_car), (2, 2), "each for itself");
+    }
+
+    /// Somebody at (3, -2) who looks out of their own eyes along +z, among these boxes.
+    fn looks_out(boxes: Vec<oc_city::collide::Obb>) -> Game {
+        let mut game = Game::new(Arc::default());
+        game.solids = Arc::new(Solids::from_boxes(boxes));
+        game.walker = Walker::new(Vec3::new(3.0, 0.0, -2.0), 0.0);
+        (game.eye.on_foot, game.eye.yaw, game.eye.pitch) = (OWN_ON_FOOT, 0.0, 0.0);
+        game
+    }
+    fn settle(game: &mut Game, aiming: bool) {
+        for _ in 0..90 {
+            game.look(1.0 / 60.0, 0.0, aiming, None);
+        }
+    }
+
+    #[test]
+    fn own_eyes_are_in_the_head_and_never_in_a_ceiling() {
+        use oc_city::collide::{Kind, Obb};
+        let mut game = looks_out(Vec::new());
+        settle(&mut game, false);
+        let eye = game.eye.place;
+        assert!(eye.distance(Vec3::new(3.0, EYES, -2.0)) < 0.1, "{eye}");
+        assert!(game.forward().z > 0.99 && game.eye.own.is_some_and(|o| o.seat.is_none() && o.room > REACH - 0.01));
+        assert_eq!(game.own_eyes().map(|o| o.eye), Some(eye), "the figures get the same");
+        game.head.crouch = 1.0;
+        settle(&mut game, false);
+        assert!((eye.y - game.eye.place.y - CROUCHED).abs() < 0.02, "{}", game.eye.place);
+
+        let mut low = looks_out(vec![Obb::new(Vec3::new(3.0, 1.7, -2.0), Vec3::new(4.0, 0.4, 4.0), 0.0, 0.0, Kind::Solid)]);
+        settle(&mut low, false);
+        assert!(low.eye.place.y < 1.45, "{}", low.eye.place);
+        // As near to a wall as somebody can stand, the eye is before it, and what they hold has that much room.
+        let face = -2.0 + crate::player::RADIUS;
+        let mut near = looks_out(vec![Obb::new(Vec3::new(3.0, 2.0, face + 0.2), Vec3::new(8.0, 4.0, 0.4), 0.0, 0.0, Kind::Solid)]);
+        settle(&mut near, false);
+        let room = near.eye.own.unwrap().room;
+        assert!(near.eye.place.z < face - 0.1 && (0.1..0.35).contains(&room), "{} {room}", near.eye.place);
+    }
+
+    #[test]
+    fn whatever_has_a_view_of_its_own_gives_it_back() {
+        let mut game = looks_out(Vec::new());
+        let own = |game: &mut Game, aiming: bool| {
+            settle(game, aiming);
+            game.eye.own.is_some()
+        };
+        assert!(own(&mut game, false) && own(&mut game, true), "the usual aim is from there too");
+        game.eye.scope = Some(13.0);
+        assert!(own(&mut game, false) && !own(&mut game, true), "the glass on a gun");
+        game.eye.scope = None;
+        game.eye.hold_phone(true);
+        assert!(!own(&mut game, false));
+        game.eye.hold_phone(false);
+        assert!(own(&mut game, false));
+        game.head.kept = true;
+        assert!(!own(&mut game, false) && game.eye.place.distance(game.walker.position) > 2.0, "{}", game.eye.place);
+        game.head.kept = false;
+        assert!(own(&mut game, false));
+        let over = Some(CoverView { normal: Vec2::NEG_Y, low: true, out: 1.0, towards: Vec2::X, round: false });
+        game.look(1.0 / 60.0, 0.0, true, over);
+        assert!(game.eye.own.is_none());
+        game.eye.on_foot = 0;
+        assert!(!own(&mut game, false));
+    }
+
+    #[test]
+    fn a_seat_carries_the_eyes_round_and_leans_them() {
+        let mut game = looks_out(Vec::new());
+        game.eye.in_car = OWN_IN_CAR;
+        let seat = |yaw: f32, roll: f32| {
+            let turn = Quat::from_rotation_y(yaw) * Quat::from_rotation_z(roll);
+            Some(SeatEye { at: Vec3::new(8.0, 1.2, 4.0), turn, leans: 1.0, wheel: None })
+        };
+        game.head.seat = seat(0.0, 0.0);
+        settle(&mut game, false);
+        assert!(game.eye.place == Vec3::new(8.0, 1.2, 4.0) && game.eye_transform().forward().z > 0.99);
+        // The seat turns to the left, which is +x, and the look goes with it.
+        game.head.seat = seat(0.5, 0.0);
+        game.look(1.0 / 60.0, 0.0, false, None);
+        assert!((game.eye.yaw - 0.5).abs() < 0.05 && (game.forward().x - 0.5f32.sin()).abs() < 0.05, "{}", game.eye.yaw);
+        game.head.seat = seat(0.5, 0.2);
+        game.look(1.0 / 60.0, 0.0, false, None);
+        let leans = game.eye_transform().up().angle_between(Vec3::Y);
+        assert!((leans - 0.2).abs() < 0.01, "{leans}");
+        // Nobody turns their head right round.
+        game.eye.turn(Vec2::new(-9.0, -9.0), true, false, 0.01);
+        game.look(1.0 / 60.0, 0.0, false, None);
+        assert!((game.eye.yaw - 0.5 - ROUND).abs() < 0.01 && game.eye.pitch <= OWN_SEAT.1, "{}", game.eye.yaw);
+    }
+
+    #[test]
     fn behind_the_glass_the_camera_is_at_the_eye() {
         let mut game = Game::new(Arc::default());
         game.solids = Arc::new(Solids::from_boxes(Vec::new()));

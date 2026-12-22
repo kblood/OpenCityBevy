@@ -13,7 +13,7 @@ The main desktop game is [OpenCityUnity](https://github.com/kblood/OpenCityUnity
 | F | Y | get in or out of a car, or pull its driver out; at speed it dives out |
 | E | B | use, talk to people in the street, ride along with a driver who stands still, give up to the police; press it fast to break free of the cuffs |
 | X | right stick click; on foot X + down | look behind while held |
-| Z | X + up | camera close, normal, wide, and in a car over the bonnet; while aiming the other shoulder |
+| Z | X + up | camera close, normal, wide, in a car over the bonnet, and from the player's own eyes; chosen for walking and for vehicles each; while aiming the other shoulder |
 | T | up | phone |
 | M | Back | map |
 | P or Esc | Start | pause, settings, quit |

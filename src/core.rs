@@ -1384,25 +1384,57 @@ mod tests {
     }
 
     #[test]
-    fn the_camera_has_four_places_in_a_car_and_two_shoulders() {
+    fn the_camera_has_five_places_in_a_car_and_two_shoulders() {
         let mut app = plain(vec![]);
         let entity = car(&mut app, CORE, Vec3::new(2.6, 0.0, 0.0), 0.0, Motion::Still);
         run(&mut app, 0.1);
         keys(&mut app, &[Action::EnterCar], Vec2::ZERO);
         run(&mut app, 4.0);
         let mut off = Vec::new();
-        for _ in 0..4 {
+        for _ in 0..5 {
             keys(&mut app, &[], Vec2::ZERO);
             run(&mut app, 1.5);
             off.push(app.world().resource::<View>().eye.z - get::<Body>(&app, entity).at.z);
             keys(&mut app, &[Action::Camera], Vec2::ZERO);
             run(&mut app, 0.1);
         }
-        let [normal, wide, bonnet, close] = off[..] else { panic!() };
+        let [normal, wide, bonnet, own, close] = off[..] else { panic!() };
         assert!(wide < normal - 1.0 && normal < close - 0.5 && close < 0.0 && bonnet > 0.8, "{off:?}");
+        assert!(own > close + 1.0 && own < bonnet - 0.3 && own.abs() < 1.0, "on the seat: {off:?}");
         let eye = &mut app.world_mut().resource_mut::<Game>().eye;
         assert_eq!((eye.next_view(false, false, true), eye.left), ("LEFT SHOULDER", true));
         assert_eq!((eye.next_view(false, false, true), eye.left), ("RIGHT SHOULDER", false));
+    }
+
+    #[test]
+    fn the_players_own_eyes_go_where_the_player_goes() {
+        let mut app = plain(vec![]);
+        let me = me(&app);
+        app.world_mut().resource_mut::<Game>().eye.on_foot = crate::game::OWN_ON_FOOT;
+        run(&mut app, 0.5);
+        // Sideways: the body keeps looking where the picture does. A new player looks along -z.
+        keys(&mut app, &[], Vec2::X);
+        run(&mut app, 1.0);
+        let (body, view) = (get::<Body>(&app, me), *app.world().resource::<View>());
+        let off = view.eye - body.at;
+        assert!(flat(off).length() < 0.2 && (off.y - 1.62).abs() < 0.05, "{off}");
+        assert!(body.at.x.abs() > 0.7 && Vec2::from_angle(body.yaw).dot(Vec2::from_angle(std::f32::consts::PI)) > 0.95, "{body:?}");
+        // In a car another view is chosen, and then the same.
+        let car = car(&mut app, CORE, body.at + Vec3::X * 2.6, 0.0, Motion::Still);
+        keys(&mut app, &[], Vec2::ZERO);
+        run(&mut app, 0.2);
+        keys(&mut app, &[Action::EnterCar], Vec2::ZERO);
+        run(&mut app, 4.2);
+        assert_eq!(get::<Seated>(&app, me).car, car);
+        assert!(app.world().resource::<Game>().eye.own.is_none());
+        app.world_mut().resource_mut::<Game>().eye.in_car = OWN_IN_CAR;
+        keys(&mut app, &[], Vec2::new(-0.6, 1.0));
+        run(&mut app, 2.0);
+        let game = app.world().resource::<Game>();
+        let (own, at) = (game.own_eyes().expect("at the wheel"), get::<Body>(&app, car));
+        assert!(own.wheel.is_some_and(|w| w.1 > 0.1), "to the left: {own:?}");
+        let seat = Quat::from_rotation_y(-at.yaw) * (own.eye - at.at);
+        assert!(seat.x > 0.1 && seat.x < 0.8 && (0.8..1.6).contains(&seat.y) && seat.z.abs() < 1.2, "the driver sits left: {seat}");
     }
 
     /// Beside a car that waits, from its right; the driver answers by their seed.

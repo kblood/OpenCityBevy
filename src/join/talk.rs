@@ -500,6 +500,24 @@ mod tests {
     use bevy::ecs::system::RunSystemOnce;
 
     #[test]
+    fn the_chosen_views_are_kept_and_come_back() {
+        let mut app = App::new();
+        app.insert_resource(hud::Settings { foot_view: 3, car_view: 4, ..default() }).insert_resource(Game::new(default()));
+        app.add_systems(Update, chosen_views);
+        let game = |app: &App| {
+            let eye = &app.world().resource::<Game>().eye;
+            (eye.on_foot, eye.in_car)
+        };
+        app.update();
+        assert_eq!(game(&app), (3, 4), "as they were last time");
+        app.world_mut().resource_mut::<Game>().eye.on_foot = 0;
+        app.update();
+        app.update();
+        let settings = app.world().resource::<hud::Settings>();
+        assert_eq!((settings.foot_view, settings.car_view, game(&app)), (0, 4, (0, 4)));
+    }
+
+    #[test]
     fn nobody_rings_a_diver_or_a_racer() {
         let mut app = App::new();
         app.init_resource::<missions::Occupied>().init_resource::<oc_finds::wants::Scene>();
