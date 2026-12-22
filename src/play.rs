@@ -223,8 +223,15 @@ impl Play {
                 .map
                 .as_ref()
                 .and_then(|m| {
-                    let from = m.nearest_lane(pose.at, Some(pose.yaw))?;
-                    m.road(from, m.nearest_lane(to, None)?)
+                    let goal = m.nearest_lane(to, None)?;
+                    let on = m.road(m.nearest_lane(pose.at, Some(pose.yaw))?, goal);
+                    let back = m.nearest_lane(pose.at, Some(pose.yaw + std::f32::consts::PI)).and_then(|from| m.road(from, goal));
+                    // Nobody goes round the block for a place across the street.
+                    let long = |l: &Vec<Vec2>| l.windows(2).map(|p| p[0].distance(p[1])).sum::<f32>();
+                    match (on, back) {
+                        (Some(on), Some(back)) => Some(if long(&back) + 60.0 < long(&on) { back } else { on }),
+                        (on, back) => on.or(back),
+                    }
                 })
                 .unwrap_or_else(|| vec![pose.at, to]);
             if line.last().is_some_and(|e| e.distance(to) > 0.8 && e.distance(to) < 9.0) {
@@ -241,6 +248,8 @@ impl Play {
         // Whatever stands or drives in front.
         let mut gap = 99.0f32;
         let mut block = None;
+        // The nearest person in the way; for them one always brakes.
+        let mut soul = 99.0f32;
         let manned = |car: Entity| w.people.iter().any(|m| !m.dead && m.seated.is_some_and(|s| s.car == car));
         let bodies = w
             .cars
@@ -253,6 +262,9 @@ impl Play {
             let along = d.dot(ahead);
             if along > 0.0 && (d - ahead * along).length() < car.half.x + half + 0.1 && (at.y - car.at.y).abs() < 2.0 {
                 let free = along - car.half.z - half;
+                if other.is_none() {
+                    soul = soul.min(free);
+                }
                 if free < gap {
                     (gap, block) = (free, other.map(|c| (c.id, manned(c.id))));
                 }
@@ -263,7 +275,7 @@ impl Play {
         self.behind = if waits { self.behind + w.dt } else { (self.behind - w.dt).max(0.0) };
         if self.round.is_none()
             && let Some((id, manned)) = block
-            && self.behind > if manned { 14.0 } else { 3.0 }
+            && self.behind > if manned && w.goal.seconds_left.is_none() { 14.0 } else { 2.5 }
         {
             let side = if self.behind > 30.0 || manned && self.behind > 20.0 { -1.0 } else { 1.0 };
             (self.round, self.behind) = (Some((id, side, 0.0)), 0.0);
@@ -278,7 +290,9 @@ impl Play {
                     let left = Vec2::new(ahead.y, -ahead.x);
                     let aim = flat(c.at) + left * *side * (c.half.x + car.half.x + 0.9) + ahead * 1.5;
                     let back = *since < 1.6 && gap < 5.0;
-                    feet = Some(if back {
+                    feet = Some(if soul < 5.0 && !back {
+                        Pedals { drive: if pose.speed > 0.2 { -1.0 } else { 0.0 }, steer: 0.0, handbrake: pose.speed < 1.0 }
+                    } else if back {
                         Pedals { drive: -0.7, steer: -0.6 * *side, handbrake: false }
                     } else {
                         self.driver.at(pose, aim, 4.0, w.dt)
@@ -453,6 +467,10 @@ impl Play {
     /// By car when it is far, on foot when it is near.
     fn travel(&mut self, w: &World, hands: &mut Hands, to: Vec2, pace: f32) {
         let far = w.at().distance(to);
+        if self.t % 10.0 < w.dt {
+            let speed = w.car().map_or(0.0, |c| c.velocity.length());
+            self.say(w.clock.seconds, format!("at {:.0} to {:.0}, {speed:.0} m/s, waits {:.0}", w.at(), to, self.behind));
+        }
         if w.me.seated.is_some_and(|s| s.seat == 0) {
             if self.drive(w, hands, to, pace, true) {
                 self.quiet += w.dt;
