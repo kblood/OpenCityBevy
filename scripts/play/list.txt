@@ -76,3 +76,8 @@ play/wildlife-dusk.txt 260
 play/wildlife-night.txt 240
 play/wildlife-watch.txt 280
 play/wildlife-snake.txt 240
+play/hunting-lodge.txt 240
+play/hunting-deer.txt 300
+play/hunting-law.txt 240
+play/hunting-boar.txt 240
+play/hunting-poacher.txt 260

@@ -678,3 +678,38 @@ fn the_hunts_own_animal_comes_once_and_not_again() {
     (0..3).for_each(|_| wild.plan(&scene.senses(), &Places::default(), true, 1.0));
     assert_eq!((wild.dead.len(), wild.all().filter(|b| b.id == 7).count()), (1, 0));
 }
+
+#[test]
+fn what_is_shot_waits_for_the_hunter_wherever_they_go() {
+    let mut scene = Scene::new(FIELD, Vec3::X, 8.0);
+    scene.hunt.open = vec![Kind::Deer];
+    let (mut wild, mut told) = (band(Kind::Deer, FIELD, &scene), Told::default());
+    let (id, _) = shoot(&mut wild, &scene, 0.8, &mut told);
+    // The limit is reached by another one, and the hunter is far off before it falls.
+    scene.hunt.open.clear();
+    scene.eye += Vec3::Z * 240.0;
+    for k in 0..(16.0 / STEP) as u32 {
+        wild.step(&scene.senses(), &Places::default(), &mut told, STEP);
+        if k.is_multiple_of(30) {
+            wild.plan(&scene.senses(), &Places::default(), false, 1.0);
+        }
+    }
+    assert_eq!(shots(&told, id), [false, true], "it vanished with the bolt in it");
+    assert!(told.0.iter().any(|n| matches!(n, News::Trod { hurt: true, .. })), "no trail to follow");
+    wild.plan(&scene.senses(), &Places::default(), false, 1.0);
+    assert_eq!(wild.dead.len(), 1, "sold without a body");
+    wild.take(id);
+    assert!(wild.dead.is_empty());
+}
+
+#[test]
+fn a_wounded_one_can_be_ended_when_the_season_is_over() {
+    let mut scene = Scene::new(FIELD, Vec3::X, 8.0);
+    scene.hunt.open = vec![Kind::Deer];
+    let (mut wild, mut told) = (band(Kind::Deer, FIELD, &scene), Told::default());
+    let (id, _) = shoot(&mut wild, &scene, 0.8, &mut told);
+    scene.hunt.open.clear();
+    let (again, hit) = shoot(&mut wild, &scene, 0.0, &mut told);
+    assert!(again == id && hit.is_some_and(|h| h.1));
+    assert_eq!(shots(&told, id), [false, false, true]);
+}

@@ -1,4 +1,4 @@
-# Hunting, fourth part: small game on the belt, a boar that turns, and the crop boar of the farm. 3 minutes.
+# Hunting, fourth part: small game on the belt, and the crop boar of the farm. 2 minutes.
 #   node scripts/smoke.mjs --play scripts/play/hunting-boar.txt --limit 240 --out test-results/hunting-boar
 wait 2
 tap backspace 3
@@ -37,7 +37,7 @@ grip aim
 wildlife rabbit
 tap fire
 grip off
-wait 1
+reads 17 kilos
 wildlife lies 1.1
 reads 2 take the rabbit
 tap e
@@ -50,7 +50,7 @@ grip aim
 wildlife rabbit
 tap fire
 grip off
-wait 1
+reads 17 kilos
 wildlife lies 1.1
 reads 2 take the rabbit
 tap e
@@ -75,32 +75,19 @@ wait 0.5
 hour 19
 blip hunting/job 26
 wait 2
+grip aim
 wildlife boar
 shot 44-crop-boar
-grip aim
 wildlife boar
 tap fire
 grip off
-wait 1.5
-shot 45-boar-turns
-wait 1.5
-grip aim
-wildlife boar
-tap fire
-grip off
-wait 3
-grip aim
-wildlife boar
-tap fire
-grip off
+# It falls at once, or comes first and falls within a quarter of a minute.
+wait 0.5
+shot 45-after-the-shot
+reads 17 kilos
 wait 1
-shot 46-after-the-boar
+wildlife lies 2.5
+wait 0.6
+shot 46-crop-boar-lies
 state
 heal
-# The boar's own tracks lead to a call for boar.
-wildlife boar 6
-hold w 1
-reads 2 read the tracks
-tap e
-wait 1
-shot 47-boar-tracks

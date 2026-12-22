@@ -1,6 +1,7 @@
 //! The licence: who has one, for what, and how it is lost. Time is counted in days of the game, with the hour as a fraction.
 
 use crate::kinds::{GAME, place};
+use std::mem::{Discriminant, discriminant};
 
 pub const FEE: i64 = 120;
 pub const LASTS: f64 = 7.0;
@@ -11,7 +12,7 @@ pub const BAN: f64 = 3.0;
 pub const FINE: i64 = 250;
 /// For one too many.
 pub const OVER: i64 = 60;
-/// One mistake is one mistake, however many shots it had.
+/// One mistake is one mistake, however many shots it had; another kind of mistake is another one.
 const SAME: f64 = 10.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -23,8 +24,8 @@ pub struct Law {
     /// Shot today, by the places in [`GAME`], and which day that is.
     pub today: [u32; GAME.len()],
     pub day: u32,
-    /// When the last fine was, in seconds of play.
-    pub(crate) fined: Option<f64>,
+    /// When the last mistake was, in seconds of play, and what it was.
+    pub(crate) fined: Option<(f64, Discriminant<Verdict>)>,
 }
 
 /// What a shot at an animal means.
@@ -76,10 +77,10 @@ impl Law {
             None => Verdict::Protected { lost: self.licensed(now) },
         };
         // The clock may have been set back by another game.
-        if self.fined.is_some_and(|f| (0.0..SAME).contains(&(seconds - f))) {
+        if self.fined.is_some_and(|f| f.1 == discriminant(&verdict) && (0.0..SAME).contains(&(seconds - f.0))) {
             return Verdict::Known;
         }
-        self.fined = Some(seconds);
+        self.fined = Some((seconds, discriminant(&verdict)));
         if let Verdict::Protected { lost: true } = verdict {
             (self.until, self.banned) = (0.0, now + BAN);
         }

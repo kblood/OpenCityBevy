@@ -30,10 +30,9 @@ const WOUNDED: (f32, f32) = (8.0, 15.0);
 const LAME: f32 = 0.62;
 /// One that is hit comes at whoever is nearer than this.
 const TURNS: f32 = 22.0;
-/// So many dead ones lie there at most. Homes that lost one are empty for so long.
-const DEAD: usize = 8;
+/// Homes that lost one are empty for so long.
 const SHY_OF: f32 = 420.0;
-/// A step into soft ground every so many metres, and only that near to the camera.
+/// A step into soft ground every so many metres, and only that near to the camera, unless the animal is wounded.
 const STRIDE: f32 = 2.4;
 const PRINTS: f32 = 75.0;
 /// Numbers under this belong to the hunt's own animals.
@@ -302,7 +301,7 @@ impl Beast {
     /// Its feet leave something to follow, if it is worth following.
     fn tread_on(&mut self, s: &Senses, told: &mut Told) {
         let here = self.body.here();
-        if self.trod.distance(here) < STRIDE || !leaves(self.body.kind) || s.far(self.body.at) > PRINTS {
+        if self.trod.distance(here) < STRIDE || !leaves(self.body.kind) || self.hurt.is_none() && s.far(self.body.at) > PRINTS {
             return;
         }
         let (at, yaw) = (self.body.at, yaw_of(here - self.trod));
@@ -576,20 +575,16 @@ impl Wild {
         self.bands.retain(|b| {
             let gone = b.all.iter().all(|m| {
                 let far = s.far(m.body.at);
-                far > GONE || (!about(&b.site, s) || m.doing == Doing::Flee && far > 90.0) && s.hidden(m.body.at, 40.0, FAR_SEEN)
+                // One that was hit falls within seconds, and somebody follows its trail: it does not vanish before.
+                m.hurt.is_none()
+                    && (far > GONE || (!about(&b.site, s) || m.doing == Doing::Flee && far > 90.0) && s.hidden(m.body.at, 40.0, FAR_SEEN))
             });
             if gone && b.all.iter().any(|m| m.wary > 0.5) {
                 empty.push((b.site.id, AWAY));
             }
             !gone
         });
-        // What somebody has taken along stays, wherever they go with it.
-        self.dead.retain(|b| b.hauled || s.far(b.body.at) < GONE);
-        if self.dead.len() > DEAD
-            && let Some(old) = self.dead.iter().position(|b| !b.hauled)
-        {
-            self.dead.remove(old);
-        }
+        // The dead stay until the hunt says that they are taken: it knows of each, and nobody sells what is not there.
         if let Some(site) = self.asked.take() {
             self.bands.push(Band::new(site, s, &mut self.luck));
         }
@@ -862,7 +857,8 @@ impl Wild {
         let near = |b: &Beast| b.body.at.distance_squared(from);
         let b = self.all_mut().filter(|b| !b.down() && off(b) < 1.0).min_by(|a, b| near(a).total_cmp(&near(b)))?;
         let (clean, away, push) = (off(b) < CLEAN, near(b).sqrt(), (to - from).normalize_or_zero() * 2.0);
-        let (id, at, open) = (b.id, b.body.at, s.hunt.open.contains(&b.body.kind));
+        // What was hit in season may be finished, also when the day's limit is reached meanwhile.
+        let (id, at, open) = (b.id, b.body.at, s.hunt.open.contains(&b.body.kind) || b.hurt.is_some());
         // Whoever only defends themselves has not hunted it.
         if open || !matches!(b.doing, Doing::Charge | Doing::Bluff) {
             told.add(b.shot(false));

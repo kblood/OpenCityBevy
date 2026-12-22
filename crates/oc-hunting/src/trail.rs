@@ -50,6 +50,10 @@ impl Trail {
     pub fn all(&self) -> &[Print] {
         &self.prints
     }
+    /// Whether any of them is drawn from there, or from a few steps on.
+    pub fn seen(&self, eye: Vec3) -> bool {
+        self.prints.iter().any(|p| p.at.distance_squared(eye) < (DRAWN + 5.0) * (DRAWN + 5.0))
+    }
     pub fn tread(&mut self, kind: &'static str, at: Vec3, yaw: f32, hurt: bool, age: f32) {
         self.number += 1;
         let print = Print { kind, at, yaw, hurt, age, number: self.number };

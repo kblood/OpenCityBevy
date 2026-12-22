@@ -115,7 +115,7 @@ impl Tasks {
     /// The animals that are wanted now: kind, number, size and place.
     pub fn special(&self, s: &See, sold: u32, licensed: bool) -> Vec<(&'static str, u32, f32, Vec3)> {
         let mut all = Vec::new();
-        if self.on == Some(Job::Boar) && between(s.hour, 17.0, 8.0) {
+        if licensed && self.on == Some(Job::Boar) && between(s.hour, 17.0, 8.0) {
             all.push(("boar", CROP_BOAR, BOAR_SIZE, FIELD));
         }
         if licensed
@@ -129,13 +129,15 @@ impl Tasks {
     }
 
     /// Where the map shows the way.
-    pub fn mark(&self, places: &Places, s: &See, lies: Option<Vec3>) -> Option<Vec3> {
+    pub fn mark(&self, places: &Places, s: &See, lies: Option<Vec3>, licensed: bool) -> Option<Vec3> {
         match self.first {
             First::Wait => return places.hides.first().map(|h| h.at),
             First::Bring => return Some(if lies.is_some_and(|at| flat(at - COUNTER).length() > 25.0) { lies? } else { COUNTER }),
             _ => {}
         }
         match self.on? {
+            // Nobody may shoot it without one: first back to the counter.
+            Job::Boar if !licensed => Some(COUNTER),
             Job::Boar => Some(FIELD),
             Job::Poacher => snare(places, night(s)).filter(|_| self.missed != Some(night(s))),
         }
@@ -145,7 +147,7 @@ impl Tasks {
     pub fn advise(&mut self, places: &Places, s: &See, told: &mut Told) {
         if self.first == First::Wait && !self.hinted && s.hero.is_some_and(|h| places.inside(h.at).is_some()) {
             self.hinted = true;
-            told.tell("Sit still, and mind the wind. B calls, C and B puts out maize.");
+            told.tell("Sit still, and mind the wind. {block} calls, {crouch} and {block} puts out maize.");
         }
     }
 

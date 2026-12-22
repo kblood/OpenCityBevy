@@ -1,4 +1,4 @@
-# Hunting, fifth part: the poacher by night. Three rabbits earn the trust, then a chase. 3 minutes.
+# Hunting, fifth part: the poacher by night. Three rabbits earn the trust, then a chase. 2.5 minutes.
 #   node scripts/smoke.mjs --play scripts/play/hunting-poacher.txt --limit 240 --out test-results/hunting-poacher
 wait 2
 tap backspace 3
@@ -37,7 +37,7 @@ grip aim
 wildlife rabbit
 tap fire
 grip off
-wait 1
+reads 17 kilos
 wildlife lies 1.1
 reads 2 take the rabbit
 tap e
@@ -50,7 +50,7 @@ grip aim
 wildlife rabbit
 tap fire
 grip off
-wait 1
+reads 17 kilos
 wildlife lies 1.1
 reads 2 take the rabbit
 tap e
@@ -63,7 +63,7 @@ grip aim
 wildlife rabbit
 tap fire
 grip off
-wait 1
+reads 17 kilos
 wildlife lies 1.1
 reads 2 take the rabbit
 tap e
@@ -93,7 +93,7 @@ shot 53-creeping
 catch 25 stop the poacher
 shot 54-by-the-collar
 tap e
-reads 3 birdwatcher
+reads 3 untangling
 reads 3 ranger
 wait 1
 shot 55-hands-up

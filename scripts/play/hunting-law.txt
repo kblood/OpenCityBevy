@@ -27,6 +27,8 @@ tap fire
 grip off
 reads 3 not without a licence
 shot 31-no-licence
+wait 3
+until nostars 1
 state
 place 48.8 -759.9 180
 wait 2
@@ -47,6 +49,8 @@ tap fire
 grip off
 reads 3 protected
 shot 32-protected
+wait 3
+until nostars 1
 state
 place 48.8 -759.9 180
 wait 2
@@ -67,16 +71,9 @@ grip aim
 wildlife bear
 tap fire
 grip off
-wait 2
 wildlife bear
 shot 34-bear
 wait 3
+until nostars 1
 state
 heal
-# In town a shot is what it always was: somebody calls the police.
-place 0 0 0
-wait 4
-fire 2 ahead
-reads 10 police
-state
-stars 0

@@ -48,14 +48,19 @@ wait 1
 hold c+b 0.6
 reads 3 maize
 shot 14-maize
-# Tracks: where a deer has just walked.
-wildlife deer 9
+# Tracks: some deer that ran off, and somebody who crosses their way behind them.
+place -60 -1100 180
+wait 0.6
+wildlife put deer 9
+wait 3
+shot 15-where-they-ran
+place -72 -1120 90
 wait 0.5
-shot 15-tracks
-hold w 1.2
-reads 4 read the tracks
+grip w
+reads 8 read the tracks
+grip off
 tap e
-reads 3 deer
+reads 3 going
 shot 16-tracks-read
 # A car of one's own, with its tail to the deer.
 place 250 260 90
@@ -79,20 +84,16 @@ wait 1.2
 grip aim
 wildlife deer
 shot 17-aim
-tap fire
-grip off
-reads 3 kilos
-shot 18-deer-lies
-wait 3
-grip aim
 wildlife deer
 tap fire
 grip off
-wait 1
+# It falls at once, or runs first and falls within a quarter of a minute.
+reads 17 kilos
 state
 # To the car with it.
 wildlife lies 1.2
 reads 3 drag
+shot 18-deer-lies
 grip e
 wait 0.3
 walk -54 -1107.4

@@ -206,7 +206,8 @@ struct Sight {
 }
 
 impl Around<'_, '_> {
-    fn look(&self, folk: &[One], thief: Option<Thief>, focus: Focus, low: bool) -> Sight {
+    fn look(&self, folk: &[One], hunting: &Hunting, focus: Focus, low: bool) -> Sight {
+        let thief = hunting.thief();
         let me = self.me.single().ok();
         let hero = me.filter(|p| !p.5).map(|(_, body, act, _, _, _, seated)| {
             let held = matches!(act, Act::HandsUp | Act::Cuffed | Act::Limp | Act::GetIn | Act::GetOut);
@@ -214,7 +215,8 @@ impl Around<'_, '_> {
             Hero { at: body.at, velocity: body.velocity, yaw: body.yaw, on_foot: !seated, low, busy }
         });
         let near = |at: Vec3| hero.is_some_and(|h| h.at.distance_squared(at) < CARS_NEAR * CARS_NEAR);
-        let cars = self.cars.iter().filter(|c| near(c.1.at)).map(|(id, body, car)| {
+        // What has game in it is looked at wherever it goes.
+        let cars = self.cars.iter().filter(|c| near(c.1.at) || hunting.bag.rides(c.0.to_bits())).map(|(id, body, car)| {
             let hold = hold(&car.model, body.half);
             Car { id: id.to_bits(), at: body.at, yaw: body.yaw, velocity: body.velocity, half: body.half, hold }
         });
@@ -266,7 +268,7 @@ fn tell_animals(
     mut sign: ResMut<Sign>,
 ) {
     let hunting = &lodge.hunting;
-    let sight = near.look(&lodge.folk, hunting.thief(), pressed.focus, pressed.is(Action::Crouch));
+    let sight = near.look(&lodge.folk, hunting, pressed.focus, pressed.is(Action::Crouch));
     let s = near.see(&sight);
     let open = hunting.season(&s);
     if season.0 != open {
@@ -301,7 +303,7 @@ fn think(
         setbacks.clear();
         return;
     }
-    let sight = near.look(folk, hunting.thief(), pressed.focus, pressed.is(Action::Crouch));
+    let sight = near.look(folk, hunting, pressed.focus, pressed.is(Action::Crouch));
     let s = near.see(&sight);
     if setbacks.read().count() > 0 {
         hunting.tasks.send_off(told);
@@ -427,7 +429,7 @@ fn hear(near: Around, mut lodge: ResMut<Lodge>, mut quarry: MessageReader<Quarry
         return;
     }
     let Lodge { hunting, told, folk, .. } = &mut *lodge;
-    let sight = near.look(folk, None, Focus::Game, false);
+    let sight = near.look(folk, hunting, Focus::Game, false);
     let s = near.see(&sight);
     for t in trod.read() {
         hunting.trail.tread(t.kind, t.at, t.yaw, t.hurt, t.age);
@@ -452,7 +454,7 @@ fn press(near: Around, pressed: Res<Pressed>, prompt: Res<Prompt>, mut lodge: Re
         return;
     }
     let Lodge { hunting, told, folk, desk, offered, .. } = &mut *lodge;
-    let sight = near.look(folk, hunting.thief(), pressed.focus, pressed.is(Action::Crouch));
+    let sight = near.look(folk, hunting, pressed.focus, pressed.is(Action::Crouch));
     let s = near.see(&sight);
     if lets_go {
         hunting.let_go(&s, told);
@@ -473,9 +475,10 @@ fn follow(near: Around, mut lodge: ResMut<Lodge>) {
         return;
     }
     let Lodge { hunting, told, folk, .. } = &mut *lodge;
-    let sight = near.look(folk, None, Focus::Game, false);
+    let sight = near.look(folk, hunting, Focus::Game, false);
     let s = near.see(&sight);
-    let there = |id: u64| Entity::try_from_bits(id).is_some_and(|e| near.cars.contains(e));
+    // In a wreck nothing is left of it.
+    let there = |id: u64| Entity::try_from_bits(id).is_some_and(|e| near.cars.get(e).is_ok_and(|c| c.2.shape > 0.0));
     if hunting.bag.car_gone(there, told) > 0 {
         told.tell("The car is gone, and the game with it.");
     }
@@ -638,7 +641,7 @@ fn show(near: Around, lodge: Res<Lodge>, layers: Query<(&Layer, &Mesh3d)>, mut m
             drawn.look = look;
             hunting.draw(&drawn.shapes, near.view.eye, &mut batch);
         } else {
-            let sight = near.look(&[], None, Focus::Game, false);
+            let sight = near.look(&[], hunting, Focus::Game, false);
             hunting.draw_air(&drawn.shapes.1, &near.see(&sight), &mut batch);
             if batch.indices.is_empty() && drawn.room[1] == 0 {
                 continue;

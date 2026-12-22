@@ -86,8 +86,8 @@ impl Hunting {
                 continue;
             }
             let note = [
-                "Quiet, one bolt, good for 45 metres. C to crouch.",
-                "Reaches 200 metres, and everybody hears it. Shift holds your breath.",
+                "Quiet, one bolt, good for 45 metres. Creep up to them.",
+                "Reaches 200 metres, and everybody hears it. The sprint key holds your breath.",
             ][i];
             let (right, poor) = price(a_day);
             line(Row::Borrow(i), &format!("Borrow the {what}"), format!("{right} a day"), poor || s.arms.is_none(), note.into());
@@ -104,11 +104,21 @@ impl Hunting {
         }
         if !self.kit.call {
             let (right, poor) = price(CALL);
-            line(Row::Call, "Deer and boar call", right, poor, "B with a hunting weapon in hand. Not too often.".into());
+            line(
+                Row::Call,
+                "Deer and boar call",
+                right,
+                poor,
+                "The blocking key calls, with a hunting weapon in hand. Not too often.".into(),
+            );
         }
         let (right, poor) = price(FEED);
         let full = self.kit.feed >= MOST_FEED;
-        let note = if full { "You rattle already.".into() } else { format!("C and B put it out. You have {}.", self.kit.feed) };
+        let note = if full {
+            "You rattle already.".into()
+        } else {
+            format!("The blocking key puts it out while you crouch. You have {}.", self.kit.feed)
+        };
         line(Row::Feed, "A bag of maize", right, poor || full, note);
 
         if self.tasks.first == First::Done {
@@ -125,10 +135,20 @@ impl Hunting {
                 let on = self.tasks.on == Some(job);
                 let trusted = self.records.sold >= TRUST[job as usize];
                 let right = if on { "On your map".into() } else { format!("+${pays}") };
-                let note = if trusted { note } else { "Bring me some game first." };
+                // The boar needs a licence, and the one before it must be off everybody's hands.
+                let (barred, lies) = (job == Job::Boar && !self.licensed(s), job == Job::Boar && self.boar_lies());
+                let note = if !trusted {
+                    "Bring me some game first."
+                } else if barred {
+                    "Not without a licence. The boar can wait."
+                } else if lies && !on {
+                    "First bring me the last one. You still have it somewhere."
+                } else {
+                    note
+                };
                 let offered = self.tasks.offers(job, self.records.sold, now);
                 if on || offered || !trusted {
-                    line(Row::Work(job), text, right, !offered, note.into());
+                    line(Row::Work(job), text, right, !offered || barred || lies, note.into());
                 }
             }
         }
@@ -187,7 +207,7 @@ impl Hunting {
             Row::Call => {
                 self.kit.call = true;
                 told.pay(-CALL, "Deer and boar call");
-                told.reply("B calls deer. Read a boar's tracks first, and it calls boar.");
+                told.reply("{block} calls deer. Read a boar's tracks first, and it calls boar.");
             }
             Row::Feed => {
                 self.kit.feed += 1;

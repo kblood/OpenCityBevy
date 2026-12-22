@@ -188,3 +188,25 @@ fn a_seat_is_climbed_and_others_kills_are_not_ours() {
     run(&mut app, 2);
     assert_eq!(app.world().resource::<Heard>().paid, 0);
 }
+
+#[test]
+fn game_goes_with_its_car_however_far_and_burns_with_it() {
+    let mut app = game();
+    hunting(&mut app).law.until = 9.0;
+    app.update();
+    let there = Vec3::new(0.0, 0.0, -870.0);
+    let player = me(&mut app);
+    app.world_mut().get_mut::<Body>(player).unwrap().at = there;
+    quarry(&mut app, "deer", 1001, there + Vec3::Z);
+    let at = Body { at: there, half: Vec3::new(1.0, 0.9, 2.6), ..default() };
+    let car = app.world_mut().spawn((at, Vehicle { model: "farm_pickup".into(), shape: 1.0, ..default() })).id();
+    hunting(&mut app).bag.all[0].lies = crate::bag::Lies::Car(car.to_bits());
+    // Somebody else drives off with it.
+    app.world_mut().get_mut::<Body>(car).unwrap().at.x += 300.0;
+    run(&mut app, 2);
+    let haul = *app.world().resource::<Heard>().hauls.last().unwrap();
+    assert!(haul.at.distance(there + Vec3::X * 300.0) < 3.0 && !haul.hidden, "it hangs in the air at {}", haul.at);
+    app.world_mut().get_mut::<Vehicle>(car).unwrap().shape = 0.0;
+    run(&mut app, 2);
+    assert!(app.world().resource::<Heard>().taken == [1001] && hunting(&mut app).bag.all.is_empty());
+}

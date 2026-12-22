@@ -17,6 +17,8 @@ const TORN: f32 = 4.0;
 pub const BELT: usize = 3;
 /// How fast one walks with it, by its weight: 1.2 m/s with a deer, never less than the other.
 const PULLS: (f32, f32) = (1.55, 0.75);
+/// A hit is remembered for so many seconds; all fall long before.
+const WOUND: f64 = 180.0;
 /// Someone else finds what lies about this far away, in a while.
 const LEFT: (f32, f32) = (260.0, 90.0);
 
@@ -96,6 +98,12 @@ struct Wound {
     at: f64,
 }
 
+impl Wound {
+    fn fresh(&self, seconds: f64) -> bool {
+        (0.0..WOUND).contains(&(seconds - self.at))
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Bag {
     pub all: Vec<Carcass>,
@@ -163,10 +171,19 @@ impl Bag {
         self.all.iter().filter(|c| c.lies == Lies::Car(car)).count()
     }
 
+    /// Whether something in this vehicle is ours.
+    pub fn rides(&self, car: u64) -> bool {
+        self.all.iter().any(|c| c.lies == Lies::Car(car))
+    }
+    /// Whether the player has hit this one before, and it is not dead yet.
+    pub fn wounded(&self, kind: &str, id: u32, seconds: f64) -> bool {
+        self.wounds.iter().any(|w| w.tag.0 == kind && w.tag.1 == id && w.fresh(seconds))
+    }
+
     /// `good`: with a weapon made for hunting.
     pub fn hit(&mut self, kind: &str, id: u32, good: bool, seconds: f64) {
         let Some(tag) = game(kind).map(|g| (g.name, id)) else { return };
-        self.wounds.retain(|w| (0.0..180.0).contains(&(seconds - w.at)));
+        self.wounds.retain(|w| w.fresh(seconds));
         if let Some(w) = self.wounds.iter_mut().find(|w| w.tag == tag) {
             (w.hits, w.torn, w.at) = (w.hits + 1, w.torn || !good, seconds);
         } else {
@@ -197,7 +214,7 @@ impl Bag {
         let here = flat(hero.at);
         if self.dragged().is_some() {
             if let Some(car) = self.loads_at(here, hero.at.y, cars) {
-                return Some((Handle::Load(car.id), "LET GO OF E  LOAD IT".into()));
+                return Some((Handle::Load(car.id), "LET GO OF {interact}  LOAD IT".into()));
             }
             return Some((Handle::LetGo, "HOLD E  DRAG".into()));
         }
@@ -292,7 +309,10 @@ impl Bag {
                 Lies::Belt => {
                     // Whoever died has lost it; at the hospital nobody gives it back.
                     let Some(h) = s.hero else {
-                        c.lies = Lies::Ground;
+                        // From the hip down into the grass.
+                        let y = s.solids.ground(flat(c.at), c.at.y + 0.2, 0.1);
+                        (c.lies, c.at.y) = (Lies::Ground, y.max(c.at.y - 2.0));
+                        told.add(News::Haul { kind: c.game.name, id: c.id, at: c.at, yaw: c.yaw, hidden: false });
                         return true;
                     };
                     let (way, side) = (ahead(h.yaw), if hung % 2 == 0 { 1.0 } else { -1.0 });

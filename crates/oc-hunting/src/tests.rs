@@ -511,3 +511,126 @@ fn small_helpers_agree_with_the_map() {
     assert_eq!([Vec2::NEG_Y, Vec2::X, Vec2::Y, Vec2::NEG_X].map(compass), ["north", "east", "south", "west"]);
     assert!((turn(3.0, -3.0) - 0.283).abs() < 0.01 && (yaw_of(ahead(1.2)) - 1.2).abs() < 1e-5);
 }
+
+/// How strongly a thing is offered, and what.
+fn offered(s: &mut Scene) -> (u8, Deed) {
+    s.with(|h, s, _| h.offer(s)).map(|o| (o.0, o.2)).expect("nothing is offered")
+}
+
+#[test]
+fn a_seat_goes_before_a_dead_animal_and_that_before_tracks_and_all_before_a_cars_door() {
+    let mut s = Scene::new();
+    s.hunting.trail.tread("deer", s.hero.at, 0.0, false, 5.0);
+    let (tracks, deed) = offered(&mut s);
+    assert_eq!(deed, Deed::Read);
+    s.shoot("deer", 1001);
+    let (dead, deed) = offered(&mut s);
+    assert!(matches!(deed, Deed::Game(Handle::Drag(_))), "tracks hide the deer: {deed:?}");
+    // The same deer at the foot of the high seat.
+    s.hero.at = HIDES[0].foot();
+    s.hunting.bag.all[0].at = s.hero.at;
+    let (climb, deed) = offered(&mut s);
+    assert_eq!(deed, Deed::Up(HIDES[0]));
+    // Below 4 is core's.
+    assert!(4 <= tracks && tracks < dead && dead < climb && climb < 18, "{tracks} {dead} {climb}");
+    // The door of a car has 20 and its boot 22: what is held or lies behind it goes before both.
+    s.hero.at = Vec3::new(0.0, 0.0, -870.0);
+    s.hunting.bag.all[0].at = s.hero.at + Vec3::NEG_Z;
+    s.cars = vec![saloon(s.hero.at + Vec3::NEG_Z * 2.6)];
+    assert!((23..26).contains(&offered(&mut s).0));
+    s.with(|h, _, told| h.bag.handle(Handle::Drag(("deer", 1001)), told));
+    let (rank, deed) = offered(&mut s);
+    assert!((23..26).contains(&rank) && deed == Deed::Game(Handle::Load(7)), "{rank} {deed:?}");
+    s.hunting.bag.all.clear();
+    assert_eq!(offered(&mut s), (tracks, Deed::Read), "nobody reads tracks instead of getting in");
+}
+
+#[test]
+fn what_was_begun_by_the_rules_may_be_ended() {
+    let mut s = Scene::new();
+    s.hit("deer", 1001);
+    s.shoot("deer", 1002);
+    s.shoot("deer", 1003);
+    s.told.0.clear();
+    // The limit is reached meanwhile, but this one runs with a bolt in it.
+    s.seconds += 5.0;
+    s.hit("deer", 1001);
+    assert!(s.paid().is_empty(), "fined for ending it");
+    s.hit("deer", 1004);
+    assert_eq!(s.paid(), [-OVER]);
+}
+
+#[test]
+fn a_small_fine_does_not_cover_a_great_one() {
+    let mut law = Law { until: 9.0, ..Law::default() };
+    law.dawn(1);
+    (0..GAME[0].limit).for_each(|_| law.count(0));
+    assert_eq!(law.judge("deer", false, 1.5, 0.0), Verdict::OneTooMany);
+    assert_eq!(law.judge("bear", false, 1.5, 3.0), Verdict::Protected { lost: true });
+    assert_eq!(law.judge("bear", false, 1.5, 5.0), Verdict::Known);
+}
+
+#[test]
+fn whoever_dies_drops_the_belt_into_the_grass() {
+    let mut s = Scene::new();
+    s.shoot("rabbit", 1001);
+    s.with(|h, _, told| h.bag.handle(Handle::PickUp(("rabbit", 1001)), told));
+    s.run(0.1);
+    assert!(s.hunting.bag.all[0].at.y > 0.5);
+    s.told.0.clear();
+    s.with(|h, s, told| h.bag.follow(&See { hero: None, ..*s }, told));
+    let c = s.hunting.bag.all[0];
+    assert!(c.lies == Lies::Ground && c.at.y.abs() < 0.01, "{:?} at {}", c.lies, c.at);
+    assert!(s.did(|n| matches!(n, News::Haul { id: 1001, at, .. } if *at == c.at)), "nobody was told");
+}
+
+#[test]
+fn a_first_deer_that_is_lost_is_not_the_end_of_the_first_hunt() {
+    let mut s = Scene::new();
+    s.hunting.tasks.first = First::Wait;
+    s.shoot("deer", 1001);
+    s.run(0.1);
+    assert_eq!(s.hunting.tasks.first, First::Bring);
+    let lies = s.hunting.bag.all[0].at;
+    assert_eq!(s.with(|h, s, _| h.marks(s))[1].1, Some(lies));
+    // In a boot it is no place to go to any more: the counter is.
+    s.hunting.bag.all[0].lies = Lies::Car(7);
+    assert_eq!(s.with(|h, s, _| h.marks(s))[1].1, Some(COUNTER));
+    assert_eq!(s.with(|h, _, told| h.bag.car_gone(|_| false, told)), 1);
+    s.run(0.1);
+    assert_eq!((s.hunting.tasks.first, s.with(|h, s, _| h.marks(s))[1].1), (First::Wait, Some(HIDES[0].at)));
+    // A rifle of one's own is as good as a loan.
+    (s.hunting.tasks.first, s.arms) = (First::Weapon, vec!["rifle"]);
+    s.run(0.1);
+    assert_eq!(s.hunting.tasks.first, First::Wait);
+}
+
+#[test]
+fn the_boar_of_the_fields_waits_for_a_licence_and_for_the_last_one() {
+    let mut s = Scene::new();
+    (s.hunting.records.sold, s.hour) = (5, 18.0);
+    assert!(s.with(|h, s, told| h.choose(Row::Work(Job::Boar), s, told)));
+    let until = std::mem::take(&mut s.hunting.law.until);
+    assert!(s.with(|h, s, _| h.special(s)).is_empty() && s.with(|h, s, _| h.marks(s))[1].1 == Some(COUNTER));
+    s.hunting.law.until = until;
+    assert_eq!(s.with(|h, s, _| h.marks(s))[1].1, Some(tasks::FIELD));
+    s.shoot("boar", CROP_BOAR);
+    assert!(s.hunting.tasks.on.is_none());
+    // Days later the first one is still in the pickup.
+    s.day += 4;
+    assert!(!s.with(|h, s, told| h.choose(Row::Work(Job::Boar), s, told)), "a second one with the same number");
+    s.hunting.bag.all.clear();
+    s.hunting.law.until = 0.0;
+    assert!(!s.with(|h, s, told| h.choose(Row::Work(Job::Boar), s, told)), "a job nobody may do");
+    s.hunting.law.until = until;
+    assert!(s.with(|h, s, told| h.choose(Row::Work(Job::Boar), s, told)));
+}
+
+#[test]
+fn far_prints_cost_nothing() {
+    let mut s = Scene::new();
+    let eye = s.hero.at;
+    s.hunting.trail.tread("deer", eye + Vec3::X * 60.0, 0.0, false, 0.0);
+    assert_eq!(s.hunting.look(eye, 5.0), s.hunting.look(eye, 9.0), "drawn again for nobody");
+    assert_ne!(s.hunting.look(eye + Vec3::X * 50.0, 5.0), s.hunting.look(eye + Vec3::X * 50.0, 9.0));
+}

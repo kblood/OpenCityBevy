@@ -20,6 +20,18 @@ pub const PROPER: [&str; 3] = ["crossbow", "marksman", "rifle"];
 /// What can be lent: the id, dollars a day, and the price of a new one.
 pub const LOANS: [(&str, i64, i64); 2] = [("crossbow", 20, 340), ("marksman", 60, 1_150)];
 
+/// How strongly each thing is offered: whoever stands before two of them gets the later one. Beside a vehicle all but the tracks
+/// go before the hint of its door, which is another key.
+const TRACKS: u8 = 10;
+const DEAD: u8 = 11;
+const CLIMB: u8 = 13;
+const TALK: u8 = 14;
+const DRAGS: u8 = 15;
+const COLLAR: u8 = 16;
+const BY_A_CAR: u8 = 25;
+/// So near to its side the door of a vehicle is offered.
+const DOOR: f32 = 3.0;
+
 /// Beyond this from the middle there are no more streets.
 const CITY: f32 = 625.0;
 /// Seconds a call works, and between two of them; more than so many in a minute and nobody believes it.
@@ -186,11 +198,16 @@ impl Hunting {
     pub fn special(&self, s: &See) -> Vec<(&'static str, u32, f32, Vec3)> {
         self.tasks.special(s, self.records.sold, self.licensed(s))
     }
+    /// The last boar of the fields is not sold yet: another one would have the same number.
+    pub fn boar_lies(&self) -> bool {
+        self.bag.get(("boar", CROP_BOAR)).is_some()
+    }
 
     /// Where the map has something of ours: the lodge, and what is to be done.
     pub fn marks(&self, s: &See) -> [(&'static str, Option<Vec3>); 2] {
-        let lies = self.bag.all.first().map(|c| c.at);
-        let job = if self.places.lodge { self.tasks.mark(&self.places, s, lies) } else { None };
+        // What is carried or driven already is no place to go to.
+        let lies = self.bag.all.iter().find(|c| c.lies == Lies::Ground && !c.over).map(|c| c.at);
+        let job = if self.places.lodge { self.tasks.mark(&self.places, s, lies, self.licensed(s)) } else { None };
         [("hunting/lodge", self.places.lodge.then_some(COUNTER)), ("hunting/job", job)]
     }
 
@@ -199,7 +216,10 @@ impl Hunting {
     /// The player hit an animal.
     pub fn hit(&mut self, kind: &str, id: u32, at: Vec3, s: &See, told: &mut Told) {
         let wanted = place(kind).is_some() && matches!(id, CROP_BOAR | OLD_STAG);
-        match self.law.judge(kind, wanted, s.now(), s.seconds) {
+        // To end what was begun by the rules is no new mistake.
+        let begun = self.bag.wounded(kind, id, s.seconds);
+        let verdict = if begun { Verdict::Fair } else { self.law.judge(kind, wanted, s.now(), s.seconds) };
+        match verdict {
             Verdict::Fair => self.bag.hit(kind, id, PROPER.contains(&s.held), s.seconds),
             Verdict::Known => {}
             Verdict::Poached => {
@@ -234,9 +254,9 @@ impl Hunting {
             self.law.count(k);
         }
         if !small && !std::mem::replace(&mut self.hints[1], true) {
-            told.tell("Hold E and drag it to the back of a car with a boot.");
+            told.tell("Hold {interact} and drag it to the back of a car with a boot.");
         }
-        if self.tasks.first == First::Wait || self.tasks.first == First::Weapon {
+        if !over && matches!(self.tasks.first, First::Wait | First::Weapon) {
             self.tasks.first = First::Bring;
         }
         match id {
@@ -309,33 +329,39 @@ impl Hunting {
 
     /// What the prompt offers: how strongly, the words, and what the key does.
     pub fn offer(&self, s: &See) -> Option<(u8, String, Deed)> {
+        let (rank, text, deed) = self.finds(s)?;
+        let at = flat(s.hero?.at);
+        let car = s.cars.iter().any(|c| flat(c.at).distance(at) < c.half.x.max(c.half.z) + DOOR);
+        Some((if car && rank != TRACKS { BY_A_CAR } else { rank }, text, deed))
+    }
+    fn finds(&self, s: &See) -> Option<(u8, String, Deed)> {
         let h = s.hero.filter(|h| h.on_foot && !h.busy)?;
         let handle = self.bag.offers(&h, s.cars);
         if self.bag.dragged().is_some() {
-            return handle.map(|(what, text)| (7, text, Deed::Game(what)));
+            return handle.map(|(what, text)| (DRAGS, text, Deed::Game(what)));
         }
         if self.tasks.collar(s) {
-            return Some((8, "E  STOP THE POACHER".into(), Deed::Collar));
+            return Some((COLLAR, "E  STOP THE POACHER".into(), Deed::Collar));
         }
         if s.folk[Who::Hunter as usize].is_some() && flat(h.at - COUNTER).length() < 1.9 && h.at.z > HUNTER.z {
-            return Some((5, "E  OLD MARTEN'S COUNTER".into(), Deed::Talk));
+            return Some((TALK, "E  OLD MARTEN'S COUNTER".into(), Deed::Talk));
         }
         if self.places.reads(h.at, h.yaw) {
-            return Some((4, "E  THE BOARD OF RECORDS".into(), Deed::Board));
+            return Some((CLIMB, "E  THE BOARD OF RECORDS".into(), Deed::Board));
         }
         for hide in self.places.hides.iter().filter(|h| h.high) {
             if hide.holds(h.at) {
-                return Some((4, "E  CLIMB DOWN".into(), Deed::Down(*hide)));
+                return Some((CLIMB, "E  CLIMB DOWN".into(), Deed::Down(*hide)));
             }
             if flat(h.at - hide.foot()).length() < 1.1 && h.at.y < 1.0 {
-                return Some((4, "E  CLIMB UP".into(), Deed::Up(*hide)));
+                return Some((CLIMB, "E  CLIMB UP".into(), Deed::Up(*hide)));
             }
         }
         if let Some((what, text)) = handle {
-            return Some((3, text, Deed::Game(what)));
+            return Some((DEAD, text, Deed::Game(what)));
         }
         let reads = self.licensed(s) && self.trail.here(h.at).is_some();
-        reads.then(|| (2, "E  READ THE TRACKS".into(), Deed::Read))
+        reads.then(|| (TRACKS, "E  READ THE TRACKS".into(), Deed::Read))
     }
 
     /// Does it. True when the counter opens.
@@ -468,7 +494,12 @@ impl Hunting {
         self.wait_there(s, told);
         self.loans(s, told);
         self.tasks.advise(&self.places, s, told);
-        if self.tasks.first == First::Weapon && LOANS.iter().any(|l| s.has(l.0)) && !self.places.hides.is_empty() {
+        if self.tasks.first == First::Bring && self.bag.all.iter().all(|c| c.over) {
+            // Lost with a car, or left lying: the next one will do as well.
+            self.tasks.first = First::Wait;
+            told.tell("Nothing left to bring to the lodge. Try again from the high seat.");
+        }
+        if self.tasks.first == First::Weapon && PROPER.iter().any(|w| s.has(w)) && !self.places.hides.is_empty() {
             self.tasks.first = First::Wait;
             told.tell("Go to the high seat on your map. Dawn and dusk are best.");
         }
@@ -545,7 +576,7 @@ impl Hunting {
     /// Two numbers that differ mean that [`Hunting::draw`] draws something else.
     pub fn look(&self, eye: Vec3, seconds: f64) -> [i32; 5] {
         let mut look = [self.places.sight(eye) as i32, i32::from(self.records.trophies), 0, 0, 0];
-        if !self.trail.all().is_empty() || self.heaps().next().is_some() {
+        if self.trail.seen(eye) || self.heaps().any(|b| b.at.distance_squared(eye) < 50.0 * 50.0) {
             // Prints fade slowly, and are drawn a little farther than one goes in the meantime.
             let cell = (flat(eye) / 3.0).round().as_ivec2();
             look[2..].copy_from_slice(&[cell.x, cell.y, (seconds * 2.0) as i32]);
