@@ -122,9 +122,95 @@ mod tests {
         tasks::{Aboard, Leg, Tasks},
     };
     use oc_water::{
+        berths::{BERTHS, ROUTES},
         boat::{self, Boat, Model},
         pilot::pilot,
     };
+    use serde_json::Value;
+    use std::path::{Path, PathBuf};
+
+    fn read(path: impl AsRef<Path>) -> Option<String> {
+        std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(path)).ok()
+    }
+    fn json(path: impl AsRef<Path>) -> Option<Value> {
+        serde_json::from_str(&read(path)?).ok()
+    }
+    fn vec(v: &Value) -> Option<Vec<f32>> {
+        v.as_array()?.iter().map(|n| n.as_f64().map(|n| n as f32)).collect()
+    }
+    /// A boat's or an aircraft's solid parts seen from above, middle and half size, and its length. Cars have none of these files.
+    fn plan(model: &str) -> Option<(Vec<(Vec2, Vec2)>, f32)> {
+        let file = ["boats", "aircraft"].iter().find_map(|d| json(format!("assets/{d}/{model}.json")))?;
+        let part = |b: &Value| vec(&b["at"]).zip(vec(&b["half"])).map(|(at, half)| (Vec2::new(at[0], at[2]), Vec2::new(half[0], half[2])));
+        Some((file["solids"].as_array()?.iter().filter_map(part).collect(), vec(&file["size"])?[2]))
+    }
+    /// How far a place is from the hull of the whale boat in its berth.
+    fn off(p: Vec2) -> f32 {
+        const HALF: Vec2 = Vec2::new(5.25, 1.7);
+        ((p - BERTH).abs() - HALF).max(Vec2::ZERO).length()
+    }
+
+    /// Whatever lies in the way there keeps the whale boat from coming: other boats, aircraft on the water, what missions put
+    /// down, boats on their rounds, and the ferry.
+    #[test]
+    fn nobody_else_has_the_whale_boats_berth() {
+        let mut lying: Vec<(String, String, Vec2, f32)> = Vec::new();
+        for b in &BERTHS {
+            let m = Model::read(&read(format!("assets/boats/{}.json", b.boat)).unwrap()).unwrap();
+            lying.push(("the harbour".into(), b.boat.into(), b.place(&m), b.yaw));
+        }
+        lying.extend(oc_air::places::SPOTS.iter().map(|s| ("the airfield".into(), s.model.into(), Vec2::new(s.at.x, s.at.z), s.yaw)));
+        let missions = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/missions");
+        for file in std::fs::read_dir(missions).unwrap().map(|f| f.unwrap().path()).filter(|f| f.extension().is_some_and(|e| e == "json")) {
+            let mission = json(&file).unwrap();
+            for car in mission["cars"].as_object().into_iter().flat_map(|c| c.values()) {
+                // Some stand at a place with a name, on land.
+                if let (Some(model), Some(at)) = (car["model"].as_str(), vec(&car["at"])) {
+                    let yaw = car["yaw"].as_f64().unwrap_or(0.0) as f32;
+                    lying.push((file.display().to_string(), model.into(), Vec2::new(at[0], at[at.len() - 1]), yaw));
+                }
+            }
+        }
+        let mut boats = 0;
+        for (who, model, at, yaw) in &lying {
+            let Some((parts, _)) = plan(model) else { continue };
+            boats += 1;
+            let turn = Quat::from_rotation_y(*yaw);
+            let spread = |i: i32| i as f32 / 4.0;
+            let points = parts.iter().flat_map(|(middle, half)| {
+                (-4..=4).flat_map(move |i| (-4..=4).map(move |j| *middle + *half * Vec2::new(spread(i), spread(j))))
+            });
+            let gap = points.map(|p| off(*at + (turn * Vec3::new(p.x, 0.0, p.y)).xz())).fold(f32::MAX, f32::min);
+            // Within eight metres its boat is not even made.
+            assert!(gap > 2.0 && at.distance(BERTH) > 8.0, "{model} of {who} at {at}: {gap} m from the whale boat");
+        }
+        assert!(boats > 30, "only {boats} boats and aircraft found");
+
+        let mut ways: Vec<(&str, &str, Vec2, Vec2)> = Vec::new();
+        for r in &ROUTES {
+            let next = r.points.iter().cycle().skip(1);
+            ways.extend(r.points.iter().zip(next).map(|(a, b)| ("a round", r.boat, *a, *b)));
+        }
+        // The ferry comes with another crate, and may not be joined yet: its landings are read from the source.
+        if let Some(ferry) = read("crates/oc-transit/src/ferry.rs") {
+            let all = |what: &str| -> Vec<Vec2> {
+                let after = ferry.split(&format!("{what}: Vec2::new(")).skip(1).filter_map(|s| s.split_once(')'));
+                let pair = after.filter_map(|(s, _)| s.split_once(',')).map(|(x, z)| (x.trim().parse(), z.trim().parse()));
+                pair.map(|(x, z)| Vec2::new(x.unwrap(), z.unwrap())).collect()
+            };
+            let (berths, stages) = (all("berth"), all("stage"));
+            assert!(berths.len() > 1 && berths.len() == stages.len(), "the ferry's landings are written differently now");
+            ways.extend(berths.windows(2).map(|w| ("the ferry", "heron_cruiser", w[0], w[1])));
+            for stage in stages {
+                assert!(off(stage) > 6.0, "a stage of the ferry at {stage}");
+            }
+        }
+        for (who, model, a, b) in ways {
+            let along = ((BERTH - a).dot(b - a) / (b - a).length_squared()).clamp(0.0, 1.0);
+            let gap = off(a.lerp(b, along)) - plan(model).unwrap().1 / 2.0;
+            assert!(gap > 3.0, "{who}, {model} from {a} to {b}: passes {gap} m from the whale boat");
+        }
+    }
 
     /// The skipper's words, the water's pilot and the real hull together.
     #[test]
