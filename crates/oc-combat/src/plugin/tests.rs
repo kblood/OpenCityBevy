@@ -1,0 +1,385 @@
+//! A small made-up street, no window and no city files.
+
+use super::*;
+use crate::wants::CarAim;
+use oc_city::{
+    collide::{Kind, Obb, World as Solids},
+    export::City,
+};
+use oc_contract::Action;
+use std::sync::Arc;
+
+struct Street {
+    app: App,
+    player: Entity,
+}
+
+impl Street {
+    fn new(boxes: Vec<Obb>) -> Self {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        app.configure_sets(Update, (Phase::Input, Phase::Think, Phase::Move, Phase::Contact, Phase::React, Phase::Show).chain());
+        app.add_message::<Attack>().add_message::<Hurt>().add_message::<Struck>().add_message::<Crash>().add_message::<GetOut>();
+        app.add_message::<Teleport>().add_message::<Pay>().add_message::<GiveWeapon>().add_message::<Notice>().add_message::<PlaySound>();
+        app.add_message::<Effect>().add_message::<Fired>().add_message::<Died>().add_message::<Alarm>().add_message::<Crime>();
+        app.add_message::<Setback>().add_message::<Saving>().add_message::<Restored>();
+        app.init_resource::<Pressed>().init_resource::<SaveParts>().insert_resource(Wallet { cash: 50 });
+        app.insert_resource(Clock { seconds: 100.0, dt: 0.02, ..default() });
+        app.insert_resource(View { eye: Vec3::new(0.0, 1.7, -3.0), forward: Vec3::Z });
+        let city = City { tiles: vec![], parking: vec![], spawn: [0.0, 0.0, -40.0], spawn_yaw: 0.0 };
+        app.insert_resource(Town { city: Arc::new(city), solids: Arc::new(Solids::from_boxes(boxes)), folder: "".into() });
+        app.add_plugins(CombatPlugin);
+        // Core's part: walkers go where they are told, and a teleport is done.
+        let walk = |clock: Res<Clock>, mut t: MessageReader<Teleport>, mut all: Query<(Entity, &mut Body, Option<&Walk>)>| {
+            for (_, mut b, w) in &mut all {
+                let Some(w) = w else { continue };
+                b.yaw = w.face.unwrap_or(b.yaw);
+                b.at += Vec3::new(w.way.x, 0.0, w.way.y) * (w.speed * clock.dt);
+            }
+            for t in t.read() {
+                if let Ok((_, mut b, _)) = all.get_mut(t.who) {
+                    (b.at, b.yaw) = (t.at, t.yaw);
+                }
+            }
+        };
+        app.add_systems(Update, walk.in_set(Phase::Move));
+        let player = app.world_mut().spawn((Player, Person { role: Role::Player, seed: 1 }, Body::default())).id();
+        let mut street = Street { app, player };
+        street.run(0.04);
+        street
+    }
+
+    fn person(&mut self, role: Role, z: f32, yaw: f32) -> Entity {
+        let body = Body { at: Vec3::new(0.0, 0.0, z), yaw, ..default() };
+        let id = self.app.world_mut().spawn((Person { role, seed: 2 }, body)).id();
+        self.run(0.04);
+        id
+    }
+
+    fn run(&mut self, seconds: f32) {
+        for _ in 0..(seconds * 50.0).round() as u32 {
+            self.app.world_mut().resource_mut::<Clock>().seconds += 0.02;
+            self.app.update();
+            self.app.world_mut().resource_mut::<Pressed>().just.clear();
+        }
+    }
+
+    fn hold(&mut self, down: &[Action]) {
+        *self.app.world_mut().resource_mut::<Pressed>() = Pressed { down: down.to_vec(), just: down.to_vec(), ..default() };
+    }
+
+    fn send<M: Message>(&mut self, m: M) {
+        self.app.world_mut().write_message(m);
+    }
+    fn health(&self, who: Entity) -> f32 {
+        self.app.world().get::<Health>(who).unwrap().now
+    }
+    /// What is written while it runs. Messages live for two frames, so it looks in every one.
+    fn watch<M: Message, T>(&mut self, seconds: f32, what: impl Fn(&M) -> T) -> Vec<T> {
+        let mut cursor = self.app.world().resource::<Messages<M>>().get_cursor_current();
+        let mut all = vec![];
+        for _ in 0..(seconds * 50.0).round() as u32 {
+            self.run(0.02);
+            all.extend(cursor.read(self.app.world().resource::<Messages<M>>()).map(&what));
+        }
+        all
+    }
+    fn crimes(&mut self, seconds: f32) -> Vec<CrimeKind> {
+        self.watch(seconds, |c: &Crime| c.kind)
+    }
+}
+
+#[test]
+fn the_player_aims_shoots_and_answers_for_it() {
+    let mut s = Street::new(vec![]);
+    let victim = s.person(Role::Civilian, 12.0, 0.0);
+    s.hold(&[Action::Aim]);
+    s.run(0.8);
+    assert_eq!(s.health(victim), 100.0);
+    assert!(s.app.world().resource::<Held>().aiming && s.app.world().resource::<Held>().weapon == "pistol");
+    s.hold(&[Action::Aim, Action::Fire]);
+    let crimes = s.crimes(0.6);
+    // One press of a pistol is one shot, however long the trigger is held.
+    assert_eq!(s.app.world().resource::<Held>().loaded, 14);
+    let left = s.health(victim);
+    assert!(left == 62.0 || (left - 39.2).abs() < 0.1, "one hit: {left}");
+    assert!(crimes.contains(&CrimeKind::ShotFired) && crimes.iter().filter(|c| **c == CrimeKind::Assault).count() == 1, "{crimes:?}");
+    // Dead at last, once, and limp.
+    s.send(Hurt { who: victim, by: Some(s.player), amount: 200.0, how: Harm::Shot, at: Vec3::ZERO, push: Vec3::Z });
+    s.send(Hurt { who: victim, by: Some(s.player), amount: 200.0, how: Harm::Shot, at: Vec3::ZERO, push: Vec3::Z });
+    let crimes = s.crimes(0.2);
+    assert_eq!(crimes.iter().filter(|c| **c == CrimeKind::Murder).count(), 1);
+    assert!(s.app.world().get::<Dead>(victim).is_some() && *s.app.world().get::<Act>(victim).unwrap() == Act::Limp);
+}
+
+#[test]
+fn an_officer_holds_fire_behind_a_wall_and_then_hits() {
+    let wall = Obb::new(Vec3::new(0.0, 2.0, 5.0), Vec3::new(4.0, 4.0, 0.3), 0.0, 0.0, Kind::Solid);
+    for (boxes, hurt) in [(vec![wall], false), (vec![], true)] {
+        let mut s = Street::new(boxes);
+        let officer = s.person(Role::Officer, 8.0, std::f32::consts::PI);
+        let mut shots = s.app.world().resource::<Messages<Fired>>().get_cursor_current();
+        let mut fired = 0;
+        for _ in 0..150 {
+            s.send(Attack { who: officer, target: Vec3::ZERO, skill: 0.8 });
+            s.run(0.02);
+            fired += shots.read(s.app.world().resource::<Messages<Fired>>()).count();
+        }
+        let player = s.app.world().get::<Health>(s.player).unwrap();
+        assert_eq!((fired > 2, player.armour < 40.0), (hurt, hurt), "{fired} shots");
+        assert!(player.now > 50.0, "three seconds of one officer do not kill");
+    }
+}
+
+#[test]
+fn a_blow_hits_once_and_a_car_hits_once() {
+    let mut s = Street::new(vec![]);
+    let foe = s.person(Role::Civilian, 1.1, std::f32::consts::PI);
+    s.hold(&[Action::Melee]);
+    let crimes = s.crimes(0.6);
+    assert_eq!((s.health(foe), crimes), (89.0, vec![CrimeKind::Assault]));
+
+    let driver = s.player;
+    let vehicle = Vehicle { seats: [Some(driver), None, None, None], ..default() };
+    let car = s.app.world_mut().spawn((vehicle, Body { velocity: Vec3::Z * 8.0, half: Vec3::new(0.9, 0.7, 2.1), ..default() })).id();
+    let mut crimes = vec![];
+    for _ in 0..10 {
+        s.send(Struck { who: foe, car, speed: 8.0, at: Vec3::ZERO });
+        crimes.extend(s.crimes(0.02));
+    }
+    assert!((s.health(foe) - (89.0 - 4.9 * 8.0)).abs() < 0.01, "ten frames of contact are one hit: {}", s.health(foe));
+    // The police heard of this one against this victim just now.
+    assert!(crimes.is_empty(), "{crimes:?}");
+}
+
+#[test]
+fn nobody_strikes_or_shoots_with_their_hands_full() {
+    let mut s = Street::new(vec![]);
+    let (me, foe) = (s.player, s.person(Role::Civilian, 1.1, std::f32::consts::PI));
+    s.app.world_mut().entity_mut(me).insert(HandsFull);
+    s.hold(&[Action::Melee]);
+    s.run(0.6);
+    s.hold(&[Action::Aim, Action::Fire]);
+    s.run(1.0);
+    assert!(s.health(foe) == 100.0 && s.act(me) == Act::Move, "{:?}", s.act(me));
+    s.app.world_mut().entity_mut(me).remove::<HandsFull>();
+    s.hold(&[]);
+    s.run(0.1);
+    s.hold(&[Action::Melee]);
+    s.run(0.6);
+    assert_eq!(s.health(foe), 89.0);
+}
+
+#[test]
+fn death_costs_a_little_and_arrest_costs_the_weapons() {
+    let mut s = Street::new(vec![]);
+    s.send(Hurt { who: s.player, by: None, amount: 500.0, how: Harm::Fall, at: Vec3::ZERO, push: Vec3::ZERO });
+    s.run(1.0);
+    assert!(s.app.world().get::<Dead>(s.player).is_some());
+    assert_eq!(s.watch(1.7, |p: &Pay| p.amount), [-50], "no more than there is");
+    s.run(1.5);
+    let world = s.app.world();
+    assert!(world.get::<Dead>(s.player).is_none() && s.health(s.player) == 100.0);
+    assert_eq!(world.get::<Body>(s.player).unwrap().at.x, 25.0);
+    assert_eq!(world.resource::<Blackout>().dark, 0.0);
+    assert!(!world.get::<Combatant>(s.player).unwrap().arms.all().is_empty(), "the hospital gives the weapons back");
+
+    s.send(Cuffed { who: s.player });
+    s.run(4.2);
+    let world = s.app.world();
+    assert!(world.get::<Combatant>(s.player).unwrap().arms.all().is_empty());
+    assert!((world.get::<Body>(s.player).unwrap().at.x - 227.719).abs() < 0.01);
+}
+
+#[test]
+fn the_save_brings_back_health_and_weapons() {
+    let mut s = Street::new(vec![]);
+    s.send(GiveWeapon { who: s.player, weapon: "shotgun".into(), rounds: 10 });
+    s.send(Hurt { who: s.player, by: None, amount: 60.0, how: Harm::Fall, at: Vec3::ZERO, push: Vec3::ZERO });
+    s.run(0.1);
+    s.send(Saving);
+    s.run(0.1);
+    s.app.world_mut().get_mut::<Combatant>(s.player).unwrap().arms.clear();
+    s.app.world_mut().get_mut::<Health>(s.player).unwrap().now = 5.0;
+    s.send(Restored);
+    s.run(0.1);
+    let held = s.app.world().resource::<Held>();
+    assert_eq!((held.weapon.as_str(), held.loaded, held.spare), ("shotgun", 6, 4));
+    assert_eq!(s.health(s.player), 40.0);
+}
+
+#[test]
+fn only_real_crimes_are_told() {
+    use CrimeKind::*;
+    for (by, victim, died, how, defended, wanted) in [
+        (Role::Player, Role::Civilian, false, Harm::Fist, false, Some(Assault)),
+        (Role::Player, Role::Civilian, false, Harm::Fist, true, None),
+        (Role::Player, Role::Officer, false, Harm::Fist, true, Some(OfficerHurt)),
+        (Role::Player, Role::Civilian, false, Harm::Car, false, Some(HitAndRun)),
+        (Role::Player, Role::Officer, true, Harm::Car, false, Some(OfficerKilled)),
+        (Role::Officer, Role::Player, true, Harm::Shot, false, None),
+        (Role::Player, Role::Story, true, Harm::Shot, false, None),
+        (Role::Criminal, Role::Civilian, true, Harm::Blade, false, Some(Murder)),
+    ] {
+        assert_eq!(crime_of(by, victim, died, how, defended), wanted, "{by:?} {victim:?}");
+    }
+}
+
+impl Street {
+    /// A car with these people in its seats.
+    fn car(&mut self, at: Vec3, yaw: f32, people: &[(Entity, u8)]) -> Entity {
+        let mut vehicle = Vehicle::default();
+        for (who, seat) in people {
+            vehicle.seats[usize::from(*seat)] = Some(*who);
+        }
+        let body = Body { at, yaw, half: Vec3::new(1.0, 0.74, 2.0), ..default() };
+        let car = self.app.world_mut().spawn((vehicle, body)).id();
+        for (who, seat) in people {
+            let mut who = self.app.world_mut().entity_mut(*who);
+            who.insert((Seated { car, seat: *seat }, Act::Sit, Body { at, yaw, ..default() }));
+        }
+        car
+    }
+    /// The camera of a car: behind and above the middle, looking this way.
+    fn look(&mut self, way: Vec3) {
+        let forward = way.normalize();
+        self.app.insert_resource(View { eye: Vec3::Y * 1.6 - forward * 4.0, forward });
+    }
+    fn act(&self, who: Entity) -> Act {
+        *self.app.world().get::<Act>(who).unwrap()
+    }
+}
+
+#[test]
+fn the_player_shoots_out_of_the_drivers_window_and_answers_for_it() {
+    let mut s = Street::new(vec![]);
+    let (mate, left, right) = (s.person(Role::Story, 0.0, 0.0), s.person(Role::Civilian, 0.0, 0.0), s.person(Role::Civilian, 0.0, 0.0));
+    s.app.world_mut().get_mut::<Body>(left).unwrap().at = Vec3::new(9.0, 0.0, 0.4);
+    s.app.world_mut().get_mut::<Body>(right).unwrap().at = Vec3::new(-9.0, 0.0, 0.4);
+    let player = s.player;
+    s.car(Vec3::ZERO, 0.0, &[(player, 0), (mate, 1)]);
+    // The first press only takes the gun out.
+    s.look(Vec3::new(1.0, -0.03, 0.04));
+    s.hold(&[Action::Fire]);
+    s.run(0.6);
+    assert_eq!((s.app.world().resource::<Held>().weapon.as_str(), s.app.world().resource::<Held>().loaded), ("pistol", 15));
+    s.hold(&[Action::Aim]);
+    s.run(0.5);
+    assert!(matches!(s.act(player), Act::Aim(_)) && s.app.world().get::<CarAim>(player).is_some_and(|a| a.from.x > 1.0 && a.way.x > 0.9));
+    s.hold(&[Action::Aim, Action::Fire]);
+    let mut fired = s.app.world().resource::<Messages<Fired>>().get_cursor_current();
+    let mut alarms = s.app.world().resource::<Messages<Alarm>>().get_cursor_current();
+    let mut crimes = vec![];
+    let (mut shots, mut bangs) = (vec![], 0);
+    for _ in 0..20 {
+        crimes.extend(s.crimes(0.02));
+        shots.extend(fired.read(s.app.world().resource::<Messages<Fired>>()).copied());
+        bangs += alarms.read(s.app.world().resource::<Messages<Alarm>>()).filter(|a| a.kind == AlarmKind::Gunshot).count();
+    }
+    assert!(shots.len() == 1 && bangs == 1 && shots[0].hit == Some(left) && shots[0].by == player, "{shots:?}");
+    assert!(shots[0].from.x > 1.0, "the shot starts outside the door");
+    assert!(crimes.contains(&CrimeKind::ShotFired) && crimes.contains(&CrimeKind::Assault), "{crimes:?}");
+    assert!(s.health(left) < 100.0);
+    // The other side is the passenger's: no shot across the lap, and the gun comes in.
+    s.look(Vec3::new(-1.0, 0.0, 0.0));
+    s.hold(&[Action::Aim, Action::Fire]);
+    assert!(s.watch(0.6, |_: &Fired| ()).is_empty());
+    assert_eq!((s.health(right), s.health(mate), s.act(player)), (100.0, 100.0, Act::Sit));
+    assert!(s.app.world().get::<CarAim>(player).is_none() && s.app.world().resource::<Held>().loaded == 14);
+}
+
+#[test]
+fn a_passenger_hits_the_car_ahead_and_never_the_own_one() {
+    let mut s = Street::new(vec![]);
+    let (driver, player) = (s.person(Role::Civilian, 0.0, 0.0), s.player);
+    let own = s.car(Vec3::ZERO, 0.0, &[(driver, 0), (player, 1)]);
+    let ahead = s.car(Vec3::Z * 12.0, 0.0, &[]);
+    s.send(GiveWeapon { who: player, weapon: "smg".into(), rounds: 60 });
+    s.look(Vec3::new(0.0, -0.05, 1.0));
+    s.hold(&[Action::Aim]);
+    s.run(1.0);
+    s.hold(&[Action::Aim, Action::Fire]);
+    let hit = s.watch(1.0, |c: &ShotCar| c.car);
+    assert!(hit.len() >= 8 && hit.iter().all(|c| *c == ahead && *c != own), "{hit:?}");
+    assert_eq!(s.health(driver), 100.0);
+}
+
+#[test]
+fn with_a_wall_at_the_window_a_shot_from_inside_spares_the_driver() {
+    let wall = Obb::new(Vec3::new(1.2, 2.0, -1.0), Vec3::new(0.3, 4.0, 4.0), 0.0, 0.0, Kind::Solid);
+    let mut s = Street::new(vec![wall]);
+    let (driver, player) = (s.person(Role::Civilian, 0.0, 0.0), s.player);
+    // Right behind the driver.
+    let own = s.car(Vec3::ZERO, 0.0, &[(driver, 0), (player, 2)]);
+    s.app.world_mut().get_mut::<Body>(player).unwrap().at.z = -0.85;
+    let ahead = s.car(Vec3::Z * 12.0, 0.0, &[]);
+    s.look(Vec3::new(0.0, -0.05, 1.0));
+    s.hold(&[Action::Aim]);
+    s.run(1.0);
+    s.hold(&[Action::Aim, Action::Fire]);
+    let hit = s.watch(0.3, |c: &ShotCar| c.car);
+    assert!(hit == [ahead] && ahead != own, "{hit:?}");
+    assert_eq!(s.health(driver), 100.0);
+}
+
+#[test]
+fn big_guns_stay_under_the_seat_and_an_empty_gun_loads_itself() {
+    let mut s = Street::new(vec![]);
+    let player = s.player;
+    s.send(GiveWeapon { who: player, weapon: "rifle".into(), rounds: 30 });
+    s.run(0.1);
+    assert_eq!(s.app.world().resource::<Held>().weapon, "rifle");
+    let car = s.car(Vec3::ZERO, 0.0, &[(player, 0)]);
+    s.run(0.1);
+    assert_eq!(s.app.world().resource::<Held>().weapon, "");
+    for _ in 0..3 {
+        s.hold(&[Action::NextWeapon]);
+        s.run(0.02);
+        assert!(["", "pistol"].contains(&s.app.world().resource::<Held>().weapon.as_str()), "neither rifle nor bat");
+    }
+    // Fifteen shots, and the next magazine without a key for it.
+    s.look(Vec3::X);
+    s.hold(&[Action::Aim]);
+    s.run(1.0);
+    for _ in 0..15 {
+        s.hold(&[Action::Aim, Action::Fire]);
+        s.run(0.02);
+        s.hold(&[Action::Aim]);
+        s.run(0.18);
+    }
+    assert_eq!((s.app.world().resource::<Held>().loaded, s.act(player)), (0, Act::Reload));
+    s.run(1.3);
+    assert_eq!((s.app.world().resource::<Held>().loaded, s.app.world().resource::<Held>().spare), (15, 15));
+    s.hold(&[]);
+    s.app.world_mut().entity_mut(player).remove::<Seated>();
+    s.app.world_mut().despawn(car);
+    s.run(0.1);
+    s.hold(&[Action::NextWeapon]);
+    s.run(0.1);
+    assert_eq!(s.app.world().resource::<Held>().weapon, "rifle", "on foot everything can be drawn again");
+}
+
+#[test]
+fn an_officer_in_a_car_fires_back_only_out_of_the_own_window() {
+    let wall = Obb::new(Vec3::new(-5.0, 2.0, 0.0), Vec3::new(0.3, 4.0, 6.0), 0.0, 0.0, Kind::Solid);
+    for (boxes, seat, shoots) in [(vec![], 1, true), (vec![], 0, false), (vec![wall], 1, false)] {
+        let mut s = Street::new(boxes);
+        let (officer, driver) = (s.person(Role::Officer, 0.0, 0.0), s.person(Role::Officer, 0.0, 0.0));
+        let own = s.car(Vec3::ZERO, 0.0, &[(officer, seat), (driver, 1 - seat)]);
+        // The player drives past on the right.
+        let player = s.player;
+        s.car(Vec3::new(-10.0, 0.0, 1.0), 0.0, &[(player, 0)]);
+        let mut cars = s.app.world().resource::<Messages<ShotCar>>().get_cursor_current();
+        let mut fired = s.app.world().resource::<Messages<Fired>>().get_cursor_current();
+        let mut shots = 0;
+        for _ in 0..200 {
+            s.send(Attack { who: officer, target: Vec3::new(-10.0, 0.9, 1.0), skill: 0.8 });
+            s.run(0.02);
+            shots += fired.read(s.app.world().resource::<Messages<Fired>>()).filter(|f| f.by == officer).count();
+            assert!(cars.read(s.app.world().resource::<Messages<ShotCar>>()).all(|c| c.car != own));
+        }
+        assert_eq!(shots > 3, shoots, "{shots} shots from seat {seat}");
+        assert_eq!(s.app.world().get::<Health>(player).unwrap().armour < 40.0, shoots);
+        assert_eq!(s.health(driver), 100.0);
+    }
+}

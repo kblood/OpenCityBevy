@@ -3371,6 +3371,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-air"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "oc-city"
 version = "0.1.0"
 dependencies = [
@@ -3422,6 +3434,19 @@ dependencies = [
  "glam",
  "oc-city",
  "oc-contract",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "oc-hideouts"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "oc-hideouts",
  "serde",
  "serde_json",
 ]
@@ -3523,6 +3548,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-water"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "offset-allocator"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3564,6 +3601,7 @@ dependencies = [
  "oc-contract",
  "oc-economy",
  "oc-figures",
+ "oc-hideouts",
  "oc-hud",
  "oc-missions",
  "oc-people",

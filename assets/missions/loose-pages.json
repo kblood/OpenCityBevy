@@ -1,0 +1,44 @@
+{
+  "id": "loose-pages",
+  "name": "Loose Pages",
+  "giver": "Tess Orrin",
+  "giver_seed": 4501,
+  "about": "I heard about the diner. Come to the plaza. Four of my pages blew out of the window, and I can't run in these shoes.",
+  "call": [
+    "Tess: I heard about the diner. Don't sign anything.",
+    "Remy: Apparently I already did.",
+    "Tess: Come to the plaza. I'll read your papers. I like papers.",
+    "Tess: And bring your legs. Mine are in the wrong shoes."
+  ],
+  "pays": 420,
+  "after": ["final-notice"],
+  "start": "plaza-centre",
+  "people": {
+    "tess": { "name": "Tess", "seed": 4501, "at": "plaza-market", "yaw": 3.1416, "does": "waits" }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["tess"], "radius": 8.0, "text": "Talk to Tess.",
+      "lines": [
+        "Tess: Twenty-one thousand four hundred. For a diner with one good chair.",
+        "Remy: It isn't my signature.",
+        "Tess: It's a nice one, though. You should be flattered.",
+        "Remy: Can you prove it's false?",
+        "Tess: Maybe. First my pages. Four of them, all round the plaza. Don't read them."
+      ] },
+    { "goal": "collect", "at": ["atm-1", "shop-diner-1-door", "atm-2", "shop-volt-1-door"], "limit": 300.0,
+      "text": "Pick up the pages around Ledger plaza." },
+    { "goal": "deliver", "to": "shop-bank-1-door", "radius": 4.0, "limit": 120.0,
+      "text": "Hand the pages over at the door of the bank.",
+      "says": ["Tess: My client is waiting at the bank. He does not wait well."] },
+    { "goal": "talk", "text": "Ask Tess about the pages.",
+      "lines": [
+        "Remy: Tess, these are just names. The same name, forty times.",
+        "Tess: You read them.",
+        "Remy: They were stuck to my shoe.",
+        "Tess: Handwriting exercise. A steady hand is a steady mind. Everybody says so.",
+        "Remy: Nobody says so.",
+        "Tess: Well, they should. I'll look at your loan. Promise."
+      ] }
+  ],
+  "thanks": "All four, and only one footprint. $n is yours."
+}

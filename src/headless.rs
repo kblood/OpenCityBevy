@@ -1,0 +1,271 @@
+//! `--headless --seconds N --seed S [--bot]`: the whole game without a window, a graphics card or sound, as fast as it goes. It
+//! prints one JSON summary: who was there, what was said between the systems, and everything that looked wrong.
+
+use crate::{
+    bot::Bot,
+    contract_messages,
+    core::{Built, CORE, Fleet, Moves},
+    doors::Entering,
+    game::{Game, Loader},
+    player::{HEIGHT, RADIUS},
+    sim::Knocked,
+    smoke,
+};
+use bevy::{prelude::*, time::TimeUpdateStrategy};
+use oc_contract::*;
+use serde_json::{Value, json};
+use std::{
+    collections::BTreeMap,
+    path::PathBuf,
+    time::{Duration, Instant},
+};
+
+/// Everything counted during the run.
+#[derive(Resource)]
+struct Tally {
+    seconds: f64,
+    limit: f32,
+    seed: u64,
+    out: Option<PathBuf>,
+    started: Instant,
+    played: Option<Instant>,
+    frames: u64,
+    messages: BTreeMap<&'static str, u64>,
+    crimes: BTreeMap<String, u64>,
+    /// Milliseconds of core's movement, one per frame.
+    core: Vec<f32>,
+    /// What is wrong, how often, and one example.
+    problems: BTreeMap<&'static str, (u64, String)>,
+    peak: BTreeMap<String, usize>,
+    stars: u8,
+    next_look: f64,
+    ended: bool,
+}
+
+impl Tally {
+    fn problem(&mut self, what: &'static str, example: impl FnOnce() -> String) {
+        self.problems.entry(what).or_insert_with(|| (0, example())).0 += 1;
+    }
+}
+
+fn count<M: Message>(mut news: MessageReader<M>, mut tally: ResMut<Tally>) {
+    let n = news.read().count() as u64;
+    if n > 0 {
+        let name = std::any::type_name::<M>();
+        *tally.messages.entry(name.rsplit("::").next().unwrap_or(name)).or_default() += n;
+    }
+}
+
+fn count_crimes(mut news: MessageReader<Crime>, mut tally: ResMut<Tally>) {
+    for c in news.read() {
+        *tally.crimes.entry(format!("{:?}", c.kind)).or_default() += 1;
+    }
+}
+
+fn round(v: f32) -> f64 {
+    (v as f64 * 1000.0).round() / 1000.0
+}
+
+type People = (
+    Entity,
+    (&'static Person, &'static Act),
+    &'static Body,
+    &'static Owner,
+    &'static Knocked,
+    Option<&'static Seated>,
+    Has<Dead>,
+    Has<Entering>,
+);
+
+/// Looks for broken states twice a second, and ends the run.
+fn watch(
+    mut tally: ResMut<Tally>,
+    clock: Res<Clock>,
+    moves: Res<Moves>,
+    loader: Option<Res<Loader>>,
+    game: Option<Res<Game>>,
+    fleet: Option<Res<Fleet>>,
+    (wanted, wallet, town, bot): (Res<Wanted>, Res<Wallet>, Option<Res<Town>>, Option<Res<Bot>>),
+    people: Query<People>,
+    cars: Query<(Entity, &Body, &Vehicle, &Motion, &Owner, &Built)>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    if tally.ended {
+        return;
+    }
+    let late = tally.started.elapsed().as_secs_f32() > tally.limit;
+    let failed = loader.as_ref().is_some_and(|l| l.error.is_some());
+    let (Some(game), Some(fleet), Some(town)) = (game, fleet, town) else {
+        if late || failed || loader.is_none() {
+            tally.problem("the city never loaded", String::new);
+            finish(&mut tally, &clock, json!({}), &mut exit);
+        }
+        return;
+    };
+    tally.played.get_or_insert_with(Instant::now);
+    tally.frames += 1;
+    tally.core.push(moves.took.as_secs_f32() * 1000.0);
+    tally.stars = tally.stars.max(wanted.stars);
+    if clock.seconds >= tally.next_look {
+        tally.next_look = clock.seconds + 0.5;
+        let mut now: BTreeMap<String, usize> = BTreeMap::new();
+        for (entity, (person, act), body, owner, knocked, seated, dead, entering) in &people {
+            *now.entry(format!("{act:?} {}", if seated.is_some() { "in cars" } else { "on foot" })).or_default() += 1;
+            *now.entry(format!("{:?}", person.role)).or_default() += 1;
+            *now.entry(format!("people of {}", owner.0)).or_default() += 1;
+            if !body.at.is_finite() || !body.velocity.is_finite() || !body.yaw.is_finite() {
+                tally.problem("a person is nowhere", || format!("{entity} {body:?}"));
+                continue;
+            }
+            if let Some(s) = seated {
+                if !cars.get(s.car).is_ok_and(|c| c.2.seats[s.seat as usize & 3] == Some(entity)) {
+                    tally.problem("seated without a seat", || format!("{entity} in {}", s.car));
+                }
+                continue;
+            }
+            let p = Vec2::new(body.at.x, body.at.z);
+            let low = body.at.y + 0.45;
+            if !dead
+                && !entering
+                && !knocked.limp
+                && *act != Act::Sit
+                && town.solids.slide(p, RADIUS - 0.1, low, body.at.y + HEIGHT - 0.1).1.is_some()
+            {
+                tally.problem("a person stands in a wall", || format!("{:?} of {} at {}", person.role, owner.0, body.at));
+            }
+            if body.at.y < -0.5 || body.at.y > 400.0 {
+                tally.problem("a person is under or over the city", || format!("{:?} of {} at {}", person.role, owner.0, body.at));
+            }
+        }
+        for (entity, body, vehicle, motion, owner, built) in &cars {
+            *now.entry("cars".into()).or_default() += 1;
+            *now.entry(format!("cars of {}", owner.0)).or_default() += 1;
+            *now.entry(format!("cars {motion:?}")).or_default() += 1;
+            if !body.at.is_finite() || !body.velocity.is_finite() || !body.yaw.is_finite() {
+                tally.problem("a car is nowhere", || format!("{entity} {body:?}"));
+                continue;
+            }
+            for (seat, who) in vehicle.seats.iter().enumerate() {
+                if let Some(who) = who
+                    && people.get(*who).is_err()
+                {
+                    tally.problem("a seat holds nobody", || format!("{entity} seat {seat}"));
+                }
+            }
+            let model = &fleet.models[built.model];
+            let half = model.half() - 0.25;
+            let ahead = Vec2::new(body.yaw.sin(), body.yaw.cos());
+            let at = Vec2::new(body.at.x, body.at.z);
+            if let Some(c) = town.solids.rect_contact(at, ahead, half, body.at.y + 0.5, body.at.y + 1.2) {
+                tally.problem("a car stands in a wall", || format!("{} of {} at {}, {c:?}", vehicle.model, owner.0, body.at));
+            }
+        }
+        for (name, n) in now {
+            let peak = tally.peak.entry(name).or_default();
+            *peak = (*peak).max(n);
+        }
+    }
+    if late {
+        let (at, limit) = (clock.seconds, tally.limit);
+        tally.problem("out of time", || format!("{at:.0} game seconds after {limit} real ones"));
+    }
+    if late || clock.seconds >= tally.seconds {
+        let player = people.get(game.me).ok();
+        let end = json!({
+            "people": people.iter().count(),
+            "dead": people.iter().filter(|p| p.6).count(),
+            "seated": people.iter().filter(|p| p.5.is_some()).count(),
+            "cars": cars.iter().count(),
+            "carsOfCore": cars.iter().filter(|c| c.4.0 == CORE).count(),
+            "wrecks": cars.iter().filter(|c| c.2.shape <= 0.0).count(),
+            "wanted": wanted.stars,
+            "cash": wallet.cash,
+            "player": player.map(|p| json!({ "at": p.2.at.to_array(), "dead": p.6, "inCar": p.5.is_some() })),
+            "hits": game.hits,
+            "bot": bot.map(|b| json!({ "did": b.did, "walkedM": b.walked.round(), "drivenM": b.driven.round() })),
+        });
+        finish(&mut tally, &clock, end, &mut exit);
+    }
+}
+
+fn finish(tally: &mut Tally, clock: &Clock, end: Value, exit: &mut MessageWriter<AppExit>) {
+    tally.ended = true;
+    let errors = smoke::errors();
+    let mut core = std::mem::take(&mut tally.core);
+    core.sort_by(f32::total_cmp);
+    let at = |q: f32| core.get((core.len().saturating_sub(1) as f32 * q) as usize).copied().map(round);
+    let real = tally.played.map_or(0.0, |p| p.elapsed().as_secs_f32());
+    let pass = errors.is_empty() && tally.problems.is_empty();
+    let problems: Vec<Value> =
+        tally.problems.iter().map(|(what, (times, example))| json!({ "what": what, "times": times, "example": example })).collect();
+    let report = json!({
+        "schema": "opencity-bevy.headless.v1",
+        "version": env!("CARGO_PKG_VERSION"),
+        "pass": pass,
+        "seed": tally.seed,
+        "gameSeconds": round(clock.seconds as f32),
+        "realSeconds": round(real),
+        "frames": tally.frames,
+        "timesRealTime": round(clock.seconds as f32 / real.max(1e-3)),
+        "coreMs": { "average": round(core.iter().sum::<f32>() / core.len().max(1) as f32), "p95": at(0.95), "max": at(1.0) },
+        "messages": tally.messages,
+        "crimes": tally.crimes,
+        "mostStars": tally.stars,
+        "most": tally.peak,
+        "end": end,
+        "problems": problems,
+        "errors": errors,
+    });
+    if let Some(path) = &tally.out
+        && let Err(e) = std::fs::write(path, format!("{report:#}\n"))
+    {
+        eprintln!("{}: {e}", path.display());
+    }
+    println!("{report:#}");
+    exit.write(if pass { AppExit::Success } else { AppExit::error() });
+}
+
+pub struct HeadlessPlugin {
+    /// Game seconds to play.
+    pub seconds: f32,
+    pub seed: u64,
+    /// Game frames a second; the run itself goes as fast as it can.
+    pub fps: f32,
+    /// Real seconds before it gives up.
+    pub limit: f32,
+    pub out: Option<PathBuf>,
+}
+
+impl Plugin for HeadlessPlugin {
+    fn build(&self, app: &mut App) {
+        let hard = Duration::from_secs_f32(self.limit + 20.0);
+        std::thread::spawn(move || {
+            std::thread::sleep(hard);
+            eprintln!("headless: hung, giving up after {hard:?}");
+            std::process::exit(3);
+        });
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(1.0 / self.fps.clamp(10.0, 240.0))))
+            .insert_resource(Tally {
+                seconds: self.seconds as f64,
+                limit: self.limit,
+                seed: self.seed,
+                out: self.out.clone(),
+                started: Instant::now(),
+                played: None,
+                frames: 0,
+                messages: BTreeMap::new(),
+                crimes: BTreeMap::new(),
+                core: Vec::new(),
+                problems: BTreeMap::new(),
+                peak: BTreeMap::new(),
+                stars: 0,
+                next_look: 0.0,
+                ended: false,
+            });
+        macro_rules! counters {
+            ($($m:ident),*) => {{ $(app.add_systems(PostUpdate, count::<$m>);)* }};
+        }
+        contract_messages!(counters);
+        app.add_systems(PostUpdate, count_crimes).add_systems(Last, watch);
+    }
+}

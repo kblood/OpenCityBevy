@@ -1,0 +1,71 @@
+//! Joins the systems to each other. A system knows only the contract; what one offers beyond it, and another needs, is copied
+//! here. Nothing here decides anything about the game.
+
+use crate::core::Between;
+use bevy::prelude::*;
+use oc_contract::*;
+
+pub mod copter;
+pub mod den;
+pub mod fight;
+pub mod saves;
+pub mod shapes;
+pub mod solids;
+pub mod talk;
+
+/// All joins but the drawing, which is [`shapes::ShapesPlugin`]. Add it after the systems.
+pub struct JoinPlugin {
+    /// Where the games are saved: the same folder the economy has.
+    pub saves: oc_economy::save::Store,
+}
+impl Plugin for JoinPlugin {
+    fn build(&self, app: &mut App) {
+        app.insert_resource(saves::Slots(self.saves.clone()))
+            .init_resource::<saves::Fresh>()
+            .init_resource::<talk::Taken>()
+            .insert_resource(oc_economy::plugin::ParkCars(false))
+            .insert_resource(oc_vehicles::wants::TrafficMinds)
+            .add_systems(
+                Update,
+                (
+                    (talk::walk_lights, talk::sky_lights, talk::red_lanes).run_if(resource_exists::<Town>),
+                    (
+                        talk::crossing_calls,
+                        talk::shots,
+                        talk::reports,
+                        talk::stars,
+                        talk::cuffs,
+                        talk::spikes,
+                        talk::fires,
+                        talk::race_street,
+                    ),
+                    (
+                        talk::thunder,
+                        talk::wields,
+                        (copter::news, copter::hits, talk::sleep, talk::uniforms, den::ask, den::answer, den::klaxon, den::burdens),
+                        (talk::radio, talk::news),
+                        talk::volumes,
+                        talk::pad,
+                    ),
+                    talk::keepers.run_if(resource_exists::<Town>),
+                    (saves::new_game, saves::load_slot, saves::set_clock).chain().run_if(resource_exists::<Town>),
+                    saves::book,
+                )
+                    .in_set(Between::Begin),
+            )
+            .add_systems(
+                Update,
+                (
+                    (solids::blocks, solids::change, solids::posts).chain().in_set(Between::Answer),
+                    (talk::thefts, talk::rams, talk::car_aims).in_set(Phase::React),
+                    fight::fire_back.in_set(Phase::Think),
+                    fight::behind_cover.in_set(Phase::Move),
+                    (talk::one_purse, talk::things).chain().in_set(Phase::Show).run_if(resource_exists::<Town>),
+                    (talk::curtain, talk::watch).in_set(Phase::Show),
+                    talk::gear.in_set(Phase::Show).run_if(resource_exists::<Town>),
+                ),
+            )
+            .init_resource::<solids::Hidden>()
+            .init_resource::<solids::Dark>();
+    }
+}

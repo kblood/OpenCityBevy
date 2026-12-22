@@ -2,7 +2,7 @@
 //! back with F11, writes a picture and `window.json`, and quits. It is for test machines somebody is using, so it only runs on
 //! a desktop that is not on the screen, never catches the mouse, and has a hard time limit of its own.
 
-use crate::{game::Game, input::Controls, smoke};
+use crate::{game::Game, smoke};
 use bevy::{
     input::{
         ButtonState,
@@ -120,7 +120,6 @@ type MainWindow<'w, 's> = Single<'w, 's, (Entity, &'static Window, &'static Curs
 fn steps(
     time: Res<Time<Real>>,
     game: Option<Res<Game>>,
-    controls: Option<Res<Controls>>,
     window: Option<MainWindow>,
     monitors: Query<&Monitor>,
     mut check: ResMut<Check>,
@@ -128,7 +127,7 @@ fn steps(
     mut exit: MessageWriter<AppExit>,
     mut commands: Commands,
 ) {
-    let (Some(game), Some(_), Some(window)) = (game, controls, window) else { return };
+    let (Some(game), Some(window)) = (game, window) else { return };
     if !game.ready {
         return;
     }

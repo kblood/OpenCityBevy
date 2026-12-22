@@ -115,11 +115,15 @@ pub struct Contact {
     pub point: Vec2,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct World {
     boxes: Vec<Obb>,
     starts: Vec<u32>,
     items: Vec<u32>,
+    /// Boxes of the city that are gone for now, as they were.
+    hidden: Vec<(u32, Obb)>,
+    /// The few boxes that came later, by their owner's key.
+    extra: Vec<(u64, Obb)>,
 }
 
 fn cell(v: f32, origin: f32, n: usize) -> usize {
@@ -151,7 +155,15 @@ impl World {
                 next[c] += 1;
             }
         }
-        World { boxes, starts, items }
+        World { boxes, starts, items, ..Default::default() }
+    }
+
+    /// Adds many boxes that stay, such as the posts of signs. It sorts everything anew, so do it once.
+    pub fn add(&mut self, more: impl IntoIterator<Item = Obb>) {
+        let mut boxes = std::mem::take(&mut self.boxes);
+        boxes.extend(more);
+        let World { starts, items, boxes, .. } = World::from_boxes(boxes);
+        (self.starts, self.items, self.boxes) = (starts, items, boxes);
     }
 
     pub fn from_city(city: &City) -> World {
@@ -205,8 +217,63 @@ impl World {
         self.boxes.is_empty()
     }
 
+    /// Takes the city's own post (lamp, sign, bin, bench, hydrant or tree) at a place away. Says whether there was one.
+    pub fn hide(&mut self, at: Vec2) -> bool {
+        let post = |b: &Obb| {
+            b.kind == Kind::Solid
+                && b.half.x.max(b.half.z) < 1.2
+                && Vec2::new(b.centre.x, b.centre.z).distance(at) < 0.3
+                && b.min.y > -100.0
+        };
+        let c = cell(at.y, ORIGIN.y, NZ) * NX + cell(at.x, ORIGIN.x, NX);
+        if self.boxes.is_empty() {
+            return false;
+        }
+        let found: Vec<u32> = self.items[self.starts[c] as usize..self.starts[c + 1] as usize]
+            .iter()
+            .copied()
+            .filter(|&i| post(&self.boxes[i as usize]))
+            .collect();
+        for &i in &found {
+            let b = &mut self.boxes[i as usize];
+            self.hidden.push((i, *b));
+            // Far under the street nothing asks for it, and it keeps its place in the grid.
+            for v in [&mut b.centre, &mut b.min, &mut b.max] {
+                v.y -= 1000.0;
+            }
+        }
+        !found.is_empty()
+    }
+
+    /// Puts back what [`World::hide`] took.
+    pub fn show(&mut self, at: Vec2) {
+        let boxes = &mut self.boxes;
+        self.hidden.retain(|(i, was)| {
+            let here = Vec2::new(was.centre.x, was.centre.z).distance(at) < 0.3;
+            if here {
+                boxes[*i as usize] = *was;
+            }
+            !here
+        });
+    }
+
+    /// Adds a box, or moves the one with this key. Meant for tens of them, not thousands.
+    pub fn put(&mut self, key: u64, solid: Obb) {
+        self.remove(key);
+        self.extra.push((key, solid));
+    }
+
+    pub fn remove(&mut self, key: u64) {
+        self.extra.retain(|(k, _)| *k != key);
+    }
+
     /// Visits every box in the cells a rectangle touches; a box in several cells is visited once.
     fn near(&self, min: Vec2, max: Vec2, mut visit: impl FnMut(&Obb)) {
+        for (_, b) in &self.extra {
+            if b.min.x <= max.x && b.max.x >= min.x && b.min.z <= max.y && b.max.z >= min.y {
+                visit(b);
+            }
+        }
         if self.boxes.is_empty() {
             return;
         }
@@ -421,6 +488,23 @@ mod tests {
         let d = w.sweep(Vec3::new(0.0, 1.5, 0.0), Vec3::X, 10.0, 0.25);
         assert!((d - 4.25).abs() < 1e-3, "{d}");
         assert_eq!(w.sweep(Vec3::new(0.0, 1.5, 0.0), Vec3::NEG_X, 3.0, 0.25), 3.0);
+    }
+
+    #[test]
+    fn a_post_can_go_and_come_back_and_new_boxes_count() {
+        let mut w = World::from_boxes(vec![Obb::new(Vec3::new(1.0, 2.0, 1.0), Vec3::new(0.2, 4.0, 0.2), 0.0, 0.0, Kind::Solid)]);
+        let at = Vec2::new(1.0, 1.0);
+        let blocked = |w: &World| w.slide(at, 0.3, 0.3, 1.7).1.is_some();
+        let seen = |w: &World| w.sweep(Vec3::new(-2.0, 1.0, 1.0), Vec3::X, 6.0, 0.05) < 5.9;
+        assert!(blocked(&w) && seen(&w));
+        assert!(w.hide(at) && !w.hide(at) && !blocked(&w) && !seen(&w));
+        w.show(at);
+        assert!(blocked(&w) && seen(&w));
+        w.hide(at);
+        w.put(7, Obb::new(Vec3::new(1.0, 1.0, 1.0), Vec3::splat(1.0), 0.0, 0.0, Kind::Solid));
+        assert!(blocked(&w));
+        w.remove(7);
+        assert!(!blocked(&w));
     }
 
     #[test]

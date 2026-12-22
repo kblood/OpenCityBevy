@@ -1,0 +1,232 @@
+//! What this crate sees of the game and can do to it.
+
+use super::{MISSIONS, flat};
+use crate::{
+    drive::Pose,
+    map::forward,
+    run::{line_seconds, parts},
+    wants::{Douse, Hideouts, Ignite, Noticed, PlaceThing, RadioNews, Reserve, Ring, Rings, SetAlarm, SetWanted, Unreserve},
+};
+use bevy::{ecs::system::SystemParam, prelude::*};
+use oc_contract::*;
+
+type Bodies =
+    (Entity, &'static Body, Option<&'static Person>, Option<&'static Seated>, Has<Dead>, Option<&'static Owner>, Option<&'static Health>);
+
+#[derive(SystemParam)]
+pub struct Stage<'w, 's> {
+    pub commands: Commands<'w, 's>,
+    pub clock: Res<'w, Clock>,
+    pub town: Res<'w, Town>,
+    pub view: Res<'w, View>,
+    pub wanted: Res<'w, Wanted>,
+    pub wallet: Res<'w, Wallet>,
+    pub held: Res<'w, Held>,
+    pub pressed: ResMut<'w, Pressed>,
+    pub menu: ResMut<'w, Menu>,
+    pub prompt: ResMut<'w, Prompt>,
+    pub blips: ResMut<'w, Blips>,
+    pub goal: ResMut<'w, Goal>,
+    pub rings: ResMut<'w, Rings>,
+    pub saves: Res<'w, SaveParts>,
+    pub noticed: ResMut<'w, Noticed>,
+    pub hideouts: Res<'w, Hideouts>,
+
+    pub bodies: Query<'w, 's, Bodies>,
+    pub vehicles: Query<'w, 's, &'static mut Vehicle>,
+    pub limbs: Query<'w, 's, (&'static mut Walk, &'static mut Act)>,
+    pub pedals: Query<'w, 's, &'static mut Pedals>,
+    pub player: Query<'w, 's, Entity, With<Player>>,
+
+    pub make_person: MessageWriter<'w, MakePerson>,
+    pub make_car: MessageWriter<'w, MakeCar>,
+    pub release: MessageWriter<'w, Release>,
+    pub get_in: MessageWriter<'w, GetIn>,
+    pub get_out: MessageWriter<'w, GetOut>,
+    pub teleport: MessageWriter<'w, Teleport>,
+    pub pay: MessageWriter<'w, Pay>,
+    pub arm: MessageWriter<'w, GiveWeapon>,
+    pub attack: MessageWriter<'w, Attack>,
+    pub notice: MessageWriter<'w, Notice>,
+    pub say: MessageWriter<'w, Say>,
+    pub sound: MessageWriter<'w, PlaySound>,
+    pub effect: MessageWriter<'w, Effect>,
+    pub crime: MessageWriter<'w, Crime>,
+    pub save: MessageWriter<'w, SaveRequest>,
+    pub started: MessageWriter<'w, MissionStarted>,
+    pub ended: MessageWriter<'w, MissionEnded>,
+    pub heat: MessageWriter<'w, SetWanted>,
+    pub ignite: MessageWriter<'w, Ignite>,
+    pub douse: MessageWriter<'w, Douse>,
+    pub news: MessageWriter<'w, RadioNews>,
+    pub reserve: MessageWriter<'w, Reserve>,
+    pub unreserve: MessageWriter<'w, Unreserve>,
+    pub place: MessageWriter<'w, PlaceThing>,
+    pub set_alarm: MessageWriter<'w, SetAlarm>,
+}
+
+/// The player in this frame.
+#[derive(Clone, Copy, Debug)]
+pub struct Hero {
+    pub id: Entity,
+    /// Of the player, or of the car they are in.
+    pub pose: Pose,
+    pub car: Option<Entity>,
+    /// At the wheel of `car`.
+    pub drives: bool,
+    pub dead: bool,
+    pub health: f32,
+}
+impl Hero {
+    pub fn at(&self) -> Vec2 {
+        self.pose.at
+    }
+    pub fn off(&self, p: Vec2) -> f32 {
+        self.pose.at.distance(p)
+    }
+    /// The car they drive.
+    pub fn wheel(&self) -> Option<Entity> {
+        self.car.filter(|_| self.drives)
+    }
+}
+
+pub const GOAL: u32 = 0xf2_c1_4e;
+pub const START: u32 = 0x5e_b8_ff;
+
+impl Stage<'_, '_> {
+    pub fn now(&self) -> f64 {
+        self.clock.seconds
+    }
+    pub fn dt(&self) -> f32 {
+        self.clock.dt
+    }
+
+    pub fn hero(&self) -> Option<Hero> {
+        let id = self.player.single().ok()?;
+        let (_, body, _, seated, dead, _, health) = self.bodies.get(id).ok()?;
+        let car = seated.filter(|s| self.bodies.contains(s.car));
+        let pose =
+            car.and_then(|s| self.pose(s.car)).unwrap_or(Pose { at: flat(body.at), yaw: body.yaw, speed: flat(body.velocity).length() });
+        let drives = car.is_some_and(|s| s.seat == 0);
+        Some(Hero { id, pose, car: car.map(|s| s.car), drives, dead, health: health.map_or(100.0, |h| h.now) })
+    }
+
+    pub fn pose(&self, e: Entity) -> Option<Pose> {
+        let body = self.bodies.get(e).ok()?.1;
+        Some(Pose { at: flat(body.at), yaw: body.yaw, speed: flat(body.velocity).dot(forward(body.yaw)) })
+    }
+    pub fn at(&self, e: Entity) -> Option<Vec2> {
+        self.bodies.get(e).ok().map(|b| flat(b.1.at))
+    }
+    pub fn is_dead(&self, e: Entity) -> bool {
+        self.bodies.get(e).is_ok_and(|b| b.4)
+    }
+    pub fn seat(&self, e: Entity) -> Option<Seated> {
+        self.bodies.get(e).ok()?.3.copied()
+    }
+    /// 0 when it is wrecked or gone.
+    pub fn shape(&self, car: Entity) -> f32 {
+        self.vehicles.get(car).map_or(0.0, |v| v.shape)
+    }
+
+    pub fn ground(&self, p: Vec2) -> Vec3 {
+        Vec3::new(p.x, self.town.solids.ground(p, 1.2, 0.0), p.y)
+    }
+
+    /// Whether the camera can see something of about a person's height there.
+    pub fn sees(&self, p: Vec2) -> bool {
+        let to = Vec3::new(p.x, 1.2, p.y) - self.view.eye;
+        let off = to.length();
+        if off < 6.0 {
+            return true;
+        }
+        let way = to / off;
+        off < 220.0 && way.dot(self.view.forward) > 0.45 && self.town.solids.sweep(self.view.eye, way, off, 0.1) > off - 2.0
+    }
+    /// Nothing solid between two people.
+    pub fn clear(&self, from: Vec2, to: Vec2) -> bool {
+        let (a, b) = (self.ground(from) + Vec3::Y * 1.5, self.ground(to) + Vec3::Y * 1.2);
+        let off = a.distance(b);
+        off < 0.5 || self.town.solids.sweep(a, (b - a) / off, off, 0.1) > off - 0.4
+    }
+
+    /// Free metres in front of a car: other cars, and people on their feet.
+    pub fn gap(&self, me: Entity, pose: Pose) -> f32 {
+        let way = forward(pose.yaw);
+        let mine = self.bodies.get(me).map_or(2.2, |b| b.1.half.z);
+        let mut best = 99.0f32;
+        for (e, body, person, seated, dead, ..) in &self.bodies {
+            if e == me || seated.is_some() || (dead && person.is_some()) {
+                continue;
+            }
+            let to = flat(body.at) - pose.at;
+            let along = to.dot(way);
+            let reach = if person.is_some() { 0.4 } else { body.half.z.min(1.8) };
+            if (0.0..45.0).contains(&along) && (to - way * along).length() < 1.1 + body.half.x {
+                best = best.min(along - mine - reach);
+            }
+        }
+        best
+    }
+
+    /// A car stands within `metres` of this place.
+    pub fn car_near(&self, p: Vec2, metres: f32) -> bool {
+        self.vehicles_at().any(|(_, at)| at.distance(p) < metres)
+    }
+    pub fn vehicles_at(&self) -> impl Iterator<Item = (Entity, Vec2)> {
+        self.bodies.iter().filter(|b| b.2.is_none() && self.vehicles.contains(b.0)).map(|b| (b.0, flat(b.1.at)))
+    }
+
+    pub fn blip(&mut self, key: impl std::fmt::Display, at: Vec2, icon: BlipIcon, far: bool) {
+        self.blips.0.insert(format!("{MISSIONS}/{key}"), Blip { at: Vec3::new(at.x, 0.0, at.y), icon, far });
+    }
+    pub fn ring(&mut self, at: Vec2, radius: f32, colour: u32) {
+        let at = self.ground(at);
+        self.rings.0.push(Ring { at, radius, colour });
+    }
+    /// A goal on the map and on the ground.
+    pub fn mark(&mut self, at: Vec2, radius: f32) {
+        self.blip("goal", at, BlipIcon::Goal, true);
+        self.ring(at, radius, GOAL);
+    }
+
+    pub fn tell(&mut self, text: impl Into<String>, big: bool) {
+        self.notice.write(Notice { text: text.into(), big });
+    }
+    pub fn speak(&mut self, who: &str, text: &str) {
+        for text in parts(text) {
+            self.say.write(Say { who: who.into(), seconds: line_seconds(&text), text });
+        }
+    }
+    pub fn play(&mut self, name: &str) {
+        self.sound.write(PlaySound { name: name.into(), at: None, volume: 0.7, pitch: 1.0 });
+    }
+    pub fn play_at(&mut self, name: &str, at: Vec2) {
+        let at = self.ground(at) + Vec3::Y;
+        self.sound.write(PlaySound { name: name.into(), at: Some(at), volume: 1.0, pitch: 1.0 });
+    }
+    pub fn give(&mut self, amount: i64, why: impl Into<String>) {
+        self.pay.write(Pay { amount, why: why.into() });
+        if amount > 0 {
+            self.play("cash");
+        }
+    }
+
+    /// The player pressed this in the street, not in a menu.
+    pub fn pressed(&self, action: Action) -> bool {
+        self.pressed.focus == Focus::Game && self.pressed.now(action)
+    }
+    /// Offers something under the use key; true when the player takes it. It is taken only when nothing more urgent is offered.
+    pub fn offer(&mut self, rank: u8, text: &str) -> bool {
+        if self.pressed.focus != Focus::Game {
+            return false;
+        }
+        self.prompt.offer(rank, format!("E  {}", text.to_uppercase()));
+        if self.prompt.rank == rank && self.pressed.now(Action::Interact) {
+            // One press does one thing.
+            self.pressed.just.retain(|a| *a != Action::Interact);
+            return true;
+        }
+        false
+    }
+}

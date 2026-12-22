@@ -1,0 +1,111 @@
+//! What this crate needs that `oc-contract` does not have yet, and who should answer it. The game works without the answers, only
+//! poorer: no police in the missions that call them, no real fire.
+
+use bevy::prelude::*;
+
+/// The player is wanted with this many stars now, without a witness, because the story says so; 0 ends the search and drops every
+/// report. **The police answer.** The same need as the economy's `ClearWanted`: core may join the two.
+#[derive(Message, Clone, Copy, Debug, PartialEq)]
+pub struct SetWanted {
+    pub stars: u8,
+    /// Where the police start to look.
+    pub at: Vec3,
+}
+
+/// Set this car on fire. **Vehicles answer** (`Vehicle.on_fire`). It blows up after `seconds` unless somebody puts it out.
+#[derive(Message, Clone, Copy, Debug, PartialEq)]
+pub struct Ignite {
+    pub car: Entity,
+    pub seconds: f32,
+}
+
+/// Water on a car: its fire is out when this has come for about two seconds. **Vehicles answer.** Sent each frame that a hose is on
+/// it. `out` is true when the fire is to be out at once.
+#[derive(Message, Clone, Copy, Debug, PartialEq)]
+pub struct Douse {
+    pub car: Entity,
+    pub seconds: f32,
+    pub out: bool,
+}
+
+/// The street of the race that is on, from behind the grid to past the last gate; `None` without a race. **Traffic stays out of it.**
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct RaceStreet(pub Option<(Vec2, Vec2)>);
+
+/// Rings on the ground to draw this frame: where missions start, goals, race gates and stops for a fare. Written by this crate;
+/// **core draws them** (a flat ring or a pillar of light in the retro style). They are not solid.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Rings(pub Vec<Ring>);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ring {
+    pub at: Vec3,
+    pub radius: f32,
+    /// `0xrrggbb`
+    pub colour: u32,
+}
+
+/// How sure somebody in a mission is that the player is there, 0 to 1. Written by this crate each frame. **Core** may copy it to the
+/// HUD's `Suspicion` while the police do not use that; without it the goal line warns.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Noticed(pub f32);
+
+/// Something for a radio station to say between two songs, after a mission. **Sound answers**; it keeps the last few.
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct RadioNews {
+    /// A station's id, such as `low-tide`.
+    pub station: String,
+    pub text: String,
+}
+
+// ---- hideouts: mirrors of what `oc-hideouts` has in its `wants.rs`, as much of it as missions use -----------------------------
+//
+// **Core passes them on**, both ways. While [`Hideouts`] is empty nobody answers, and a mission brings its own guards.
+
+/// Keep a hideout for a mission and fill it up again.
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct Reserve {
+    pub by: String,
+    pub hideout: String,
+    pub fresh: bool,
+}
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct Reserved {
+    pub by: String,
+    pub hideout: String,
+    /// Empty when it worked.
+    pub refused: String,
+}
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct Unreserve {
+    pub by: String,
+}
+/// Put a thing of the mission at the heart of a hideout, for the player to take.
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct PlaceThing {
+    pub by: String,
+    pub hideout: String,
+    pub key: String,
+    pub name: String,
+}
+/// Raise the alarm in a hideout, or end it and send everybody back to their posts.
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct SetAlarm {
+    pub hideout: String,
+    pub on: bool,
+}
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct HideoutNews {
+    pub hideout: String,
+    pub what: Happened,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub enum Happened {
+    /// `Seen` or `Alarm`.
+    Alarm,
+    ThingTaken {
+        key: String,
+    },
+}
+/// Every hideout's id and where its heart is.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Hideouts(pub Vec<(String, Vec3)>);

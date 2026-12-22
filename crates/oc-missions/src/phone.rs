@@ -1,0 +1,525 @@
+//! The phone: contacts who ring, messages, jobs, a cab, and saving. It knows pages and answers; it changes nothing in the world
+//! itself but hands out an [`Order`].
+
+use crate::{emergency::Service, mission::Mission, run::HOSPITAL};
+use std::collections::{BTreeMap, VecDeque};
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Message {
+    pub from: String,
+    pub text: String,
+    pub read: bool,
+}
+
+/// The newest first, twelve at most.
+#[derive(Clone, Debug, Default)]
+pub struct Inbox(pub VecDeque<Message>);
+impl Inbox {
+    const MOST: usize = 12;
+
+    pub fn add(&mut self, from: &str, text: impl Into<String>) {
+        let text = text.into();
+        if text.is_empty() || self.0.front().is_some_and(|m| m.from == from && m.text == text) {
+            return;
+        }
+        self.0.push_front(Message { from: from.into(), text, read: false });
+        self.0.truncate(Self::MOST);
+    }
+    pub fn unread(&self) -> usize {
+        self.0.iter().filter(|m| !m.read).count()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Page {
+    Home,
+    Contacts,
+    /// A contact's mission, by id.
+    Job(String),
+    Work,
+    Messages,
+    Cab,
+}
+
+/// What the player chose. The plugin does it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Order {
+    /// Show the way to where this mission starts.
+    Take(String),
+    /// Stop showing it.
+    CallOff,
+    Retry,
+    Abandon,
+    /// End the side work that runs.
+    StopWork,
+    TaxiShift,
+    Service(Service),
+    /// The nth race.
+    Race(usize),
+    /// A cab to the nth destination.
+    Cab(usize),
+    SendCabAway,
+    Save,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Act {
+    Open(Page),
+    Do(Order),
+    Nothing,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct Row {
+    /// Keeps the choice on the same thing when rows come and go.
+    id: String,
+    pub text: String,
+    pub right: String,
+    /// Why it cannot be chosen now.
+    pub why: Option<String>,
+    /// Asked before it is done.
+    ask: Option<String>,
+    /// Shown below while the row is chosen.
+    pub note: String,
+    act: Act,
+}
+impl Row {
+    fn new(text: impl Into<String>, act: Act) -> Row {
+        let text = text.into();
+        Row { id: text.clone(), text, right: String::new(), why: None, ask: None, note: String::new(), act }
+    }
+    fn right(self, right: impl Into<String>) -> Row {
+        Row { right: right.into(), ..self }
+    }
+    fn note(self, note: impl Into<String>) -> Row {
+        Row { note: note.into(), ..self }
+    }
+    fn why(self, why: Option<String>) -> Row {
+        Row { why, ..self }
+    }
+    fn ask(self, ask: impl Into<String>) -> Row {
+        Row { ask: Some(ask.into()), ..self }
+    }
+}
+
+/// How a mission that is on stands.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Running {
+    Playing(String),
+    Failed(String, String),
+}
+
+/// All that the pages show.
+#[derive(Default)]
+pub struct Facts<'a> {
+    pub missions: Option<&'a BTreeMap<String, Mission>>,
+    pub done: BTreeMap<String, u32>,
+    /// The mission whose start the map shows.
+    pub tracked: Option<String>,
+    pub running: Option<Running>,
+    /// Where each mission starts, in words.
+    pub where_: BTreeMap<String, String>,
+    /// The name of the side work that runs.
+    pub work: Option<String>,
+    pub races: Vec<(String, i64, i64)>,
+    pub services: Vec<(Service, String)>,
+    pub wanted: bool,
+    pub driving: bool,
+    pub cash: i64,
+    /// Destinations of a cab, and the price to each.
+    pub cab: Vec<(String, i64)>,
+    pub cab_called: bool,
+}
+
+const WANTED: &str = "Not with the police after you. Lose them first.";
+
+impl Facts<'_> {
+    /// Why no new job can start now.
+    fn busy(&self) -> Option<String> {
+        if self.wanted {
+            return Some(WANTED.into());
+        }
+        match (&self.running, &self.work) {
+            (Some(Running::Playing(name) | Running::Failed(name, _)), _) | (None, Some(name)) => {
+                Some(format!("Finish or abandon {name} first."))
+            }
+            _ => None,
+        }
+    }
+    fn mission(&self, id: &str) -> Option<&Mission> {
+        self.missions?.get(id)
+    }
+    /// Contacts with work, in the order of the files.
+    fn open(&self) -> Vec<&Mission> {
+        let mut open: Vec<&Mission> = self.missions.map(|all| all.values().filter(|m| m.open(&self.done)).collect()).unwrap_or_default();
+        // The story before what can be done again and again.
+        open.sort_by_key(|m| m.again);
+        open
+    }
+
+    fn rows(&self, page: &Page, inbox: &Inbox) -> Vec<Row> {
+        match page {
+            Page::Home => self.home(inbox),
+            Page::Contacts => {
+                let mut rows: Vec<Row> = self
+                    .open()
+                    .into_iter()
+                    .map(|m| Row::new(m.giver.clone(), Act::Open(Page::Job(m.id.clone()))).right(m.name.clone()).note(m.about.clone()))
+                    .collect();
+                for m in self.missions.into_iter().flat_map(|all| all.values()).filter(|m| self.done.contains_key(&m.id) && !m.again) {
+                    if !rows.iter().any(|r| r.text == m.giver) {
+                        rows.push(Row::new(m.giver.clone(), Act::Nothing).why(Some("We are even. I'll ring when there is work.".into())));
+                    }
+                }
+                rows
+            }
+            Page::Job(id) => self.mission(id).map(|m| self.job(m)).unwrap_or_default(),
+            Page::Work => {
+                let busy = self.busy();
+                let car = busy.clone().or((!self.driving).then(|| "Sit in a car first.".into()));
+                let mut rows = vec![
+                    Row::new("Taxi shift", Act::Do(Order::TaxiShift))
+                        .why(car)
+                        .note("Pick up whoever waves. Quick and clean rides are tipped."),
+                ];
+                rows.extend(self.services.iter().map(|(service, name)| {
+                    let note = if *service == Service::Medic { "Bring people to the hospital in time." } else { "Hose down burning cars." };
+                    Row::new(name.clone(), Act::Do(Order::Service(*service))).why(busy.clone()).note(note)
+                }));
+                rows.extend(self.races.iter().enumerate().map(|(n, (name, fee, prize))| {
+                    let why = busy.clone().or((self.cash < *fee).then(|| format!("The fee is ${fee}. Come back with money.")));
+                    let note = format!("Street race. ${fee} to enter. The winner takes ${prize}.");
+                    Row::new(name.clone(), Act::Do(Order::Race(n))).right(format!("${prize}")).why(why).note(note)
+                }));
+                rows
+            }
+            Page::Messages => {
+                let message = |(n, m): (usize, &Message)| Row {
+                    id: format!("{}{n}", inbox.0.len()),
+                    ..Row::new(m.from.clone(), Act::Nothing).note(m.text.clone())
+                };
+                inbox.0.iter().enumerate().map(message).collect()
+            }
+            Page::Cab => {
+                let row = |(n, (name, price)): (usize, &(String, i64))| {
+                    let why = if self.wanted {
+                        Some("No driver stops for somebody the police are after.".into())
+                    } else {
+                        (self.cash < *price).then(|| "You cannot pay for that.".into())
+                    };
+                    Row::new(name.clone(), Act::Do(Order::Cab(n))).right(format!("${price}")).why(why)
+                };
+                self.cab.iter().enumerate().map(row).collect()
+            }
+        }
+    }
+
+    fn home(&self, inbox: &Inbox) -> Vec<Row> {
+        let mut rows = Vec::new();
+        match &self.running {
+            Some(Running::Playing(name)) => {
+                let ask = format!("Abandon {name}? It pays nothing.");
+                rows.push(Row::new("Abandon mission", Act::Do(Order::Abandon)).right(name.clone()).ask(ask));
+            }
+            Some(Running::Failed(name, why)) => {
+                rows.push(Row::new("Try again", Act::Do(Order::Retry)).right(name.clone()).note(why.clone()));
+                rows.push(Row::new("Let it go", Act::Do(Order::Abandon)));
+            }
+            None => {}
+        }
+        if let Some(name) = &self.work {
+            rows.push(Row::new("End the work", Act::Do(Order::StopWork)).right(name.clone()));
+        }
+        let new = inbox.unread();
+        rows.push(Row::new("Contacts", Act::Open(Page::Contacts)).right(self.open().len().to_string()));
+        rows.push(Row::new("Jobs", Act::Open(Page::Work)));
+        rows.push(Row::new("Messages", Act::Open(Page::Messages)).right(if new > 0 { format!("{new} new") } else { String::new() }));
+        rows.push(if self.cab_called {
+            Row::new("Send the cab away", Act::Do(Order::SendCabAway))
+        } else {
+            Row::new("Call a taxi", Act::Open(Page::Cab))
+        });
+        let why = if self.wanted {
+            Some("Not while the police are after you.")
+        } else if self.running.is_some() || self.work.is_some() {
+            Some("Not in the middle of a job.")
+        } else {
+            None
+        };
+        rows.push(Row::new("Quick save", Act::Do(Order::Save)).why(why.map(Into::into)));
+        rows
+    }
+
+    fn job(&self, m: &Mission) -> Vec<Row> {
+        let pay = format!("${}", m.pay(self.done.get(&m.id).copied().unwrap_or(0)));
+        if self.tracked.as_ref() == Some(&m.id) {
+            let note = format!("Come and find me: {}. The way is on your map.", self.where_.get(&m.id).map_or("", String::as_str));
+            return vec![Row::new("Call it off", Act::Do(Order::CallOff)).right(pay).note(note)];
+        }
+        vec![Row::new("Take the job", Act::Do(Order::Take(m.id.clone()))).right(pay).why(self.busy()).note(m.about.clone())]
+    }
+}
+
+/// Keys the phone answers to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Key {
+    Up,
+    Down,
+    Accept,
+    Back,
+}
+
+/// A call that comes in.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Call {
+    pub id: String,
+    pub from: String,
+    left: f32,
+}
+
+#[derive(Default)]
+pub struct Phone {
+    pub open: bool,
+    pub inbox: Inbox,
+    pub call: Option<Call>,
+    /// The pages that are open, each with the id of its chosen row.
+    pages: Vec<(Page, String)>,
+    question: Option<(String, Order)>,
+    refused: String,
+    rang: Vec<String>,
+    quiet: f32,
+}
+
+/// What the HUD draws.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Screen {
+    pub title: String,
+    /// Text, right side, greyed.
+    pub rows: Vec<(String, String, bool)>,
+    pub chosen: usize,
+    pub note: String,
+}
+
+pub const RING_SECONDS: f32 = 14.0;
+/// Between two calls, and before the first one.
+const QUIET: f32 = 25.0;
+
+impl Phone {
+    /// Whoever has new work rings when nothing else is going on. Returns true at the start of a call.
+    pub fn ring(&mut self, facts: &Facts, dt: f32) -> bool {
+        if let Some(call) = &mut self.call {
+            call.left -= dt;
+            if call.left <= 0.0 {
+                if let Some(m) = facts.mission(&call.id) {
+                    self.inbox.add(&m.giver, m.about.clone());
+                }
+                self.call = None;
+            }
+            return false;
+        }
+        if self.open || facts.busy().is_some() || facts.tracked.is_some() {
+            return false;
+        }
+        self.quiet += dt;
+        if self.quiet < QUIET {
+            return false;
+        }
+        let Some(next) = facts.open().into_iter().find(|m| !self.rang.contains(&m.id)) else { return false };
+        self.quiet = 0.0;
+        self.rang.push(next.id.clone());
+        self.call = Some(Call { id: next.id.clone(), from: next.giver.clone(), left: RING_SECONDS });
+        true
+    }
+
+    /// Opens the phone; a call that comes in is answered. Returns who speaks and what they say.
+    pub fn take_out(&mut self, facts: &Facts) -> Vec<(String, String)> {
+        self.open = true;
+        self.pages = vec![(Page::Home, String::new())];
+        self.question = None;
+        self.refused.clear();
+        let Some(call) = self.call.take() else { return Vec::new() };
+        let Some(mission) = facts.mission(&call.id) else { return Vec::new() };
+        self.pages.push((Page::Job(call.id), String::new()));
+        let talk: Vec<_> = mission.call.iter().filter_map(|l| l.split_once(": ")).map(|(who, text)| (who.into(), text.into())).collect();
+        if talk.is_empty() { vec![(mission.first_name().into(), mission.about.clone())] } else { talk }
+    }
+
+    pub fn put_away(&mut self) {
+        self.open = false;
+        self.question = None;
+        self.pages.clear();
+    }
+
+    /// Forget calls and messages, for a loaded game.
+    pub fn reset(&mut self) {
+        *self = Phone::default();
+    }
+
+    fn row(rows: &[Row], id: &str) -> usize {
+        rows.iter().position(|r| r.id == id).unwrap_or(0)
+    }
+
+    pub fn key(&mut self, key: Key, facts: &Facts) -> Option<Order> {
+        self.refused.clear();
+        let (page, id) = self.pages.last().cloned()?;
+        if let Some((_, order)) = self.question.take() {
+            return (key == Key::Accept).then_some(order);
+        }
+        let rows = facts.rows(&page, &self.inbox);
+        let at = Self::row(&rows, &id);
+        match key {
+            Key::Up | Key::Down => {
+                let n = rows.len();
+                if n > 0 {
+                    let next = if key == Key::Down { (at + 1) % n } else { (at + n - 1) % n };
+                    self.choose(&rows[next].id);
+                }
+            }
+            Key::Back => {
+                self.pages.pop();
+                self.open = !self.pages.is_empty();
+            }
+            Key::Accept => {
+                let row = rows.get(at)?;
+                self.choose(&row.id);
+                if let Some(why) = &row.why {
+                    self.refused = why.clone();
+                    return None;
+                }
+                match &row.act {
+                    Act::Open(next) => self.pages.push((next.clone(), String::new())),
+                    Act::Do(order) => match &row.ask {
+                        Some(ask) => self.question = Some((ask.clone(), order.clone())),
+                        None => return Some(order.clone()),
+                    },
+                    Act::Nothing => {}
+                }
+            }
+        }
+        None
+    }
+
+    fn choose(&mut self, id: &str) {
+        if let Some(page) = self.pages.last_mut() {
+            page.1 = id.into();
+        }
+    }
+
+    pub fn screen(&mut self, facts: &Facts) -> Screen {
+        let Some((page, id)) = self.pages.last().cloned() else { return Screen::default() };
+        let rows = facts.rows(&page, &self.inbox);
+        let chosen = Self::row(&rows, &id);
+        // A question about something that is no longer possible is not asked any more.
+        if self.question.is_some() && rows.get(chosen).is_none_or(|r| r.ask.is_none() || r.why.is_some()) {
+            self.question = None;
+        }
+        if page == Page::Messages {
+            for m in &mut self.inbox.0 {
+                m.read = true;
+            }
+        }
+        let title = match &page {
+            Page::Home => "Phone".into(),
+            Page::Contacts => "Contacts".into(),
+            Page::Job(id) => facts.mission(id).map(|m| format!("{} - {}", m.first_name(), m.name)).unwrap_or_default(),
+            Page::Work => "Jobs".into(),
+            Page::Messages => "Messages".into(),
+            Page::Cab => "Call a taxi to".into(),
+        };
+        let note = match (&self.question, self.refused.is_empty(), rows.get(chosen)) {
+            (Some((ask, _)), ..) => format!("{ask} Accept or back."),
+            (None, false, _) => self.refused.clone(),
+            (None, true, Some(row)) => row.note.clone(),
+            (None, true, None) => "Nothing here.".into(),
+        };
+        Screen { title, rows: rows.into_iter().map(|r| (r.text, r.right, r.why.is_some())).collect(), chosen, note }
+    }
+}
+
+/// What the giver writes when it is over.
+pub fn thanks(m: &Mission, pay: i64) -> String {
+    match (m.thanks.is_empty(), m.again) {
+        (false, _) => m.thanks.replace("$n", &format!("${pay}")),
+        (true, true) => format!("Good work. ${pay} is yours, and there is always another one."),
+        (true, false) => format!("Good work. ${pay} is yours. We are even."),
+    }
+}
+pub const WALKED_AWAY: &str = "You walked away. The job is still here if you want it.";
+pub fn sorry(why: &str) -> &'static str {
+    if why == HOSPITAL { "I heard. Get well. The job waits." } else { "That went wrong. Try again when you are ready." }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn missions() -> BTreeMap<String, Mission> {
+        let one = |id: &str, giver: &str, after: &str| {
+            let text = format!(
+                r#"{{"id":"{id}","name":"The {id}","giver":"{giver}","giver_seed":1,"about":"Work for {id}.","pays":100,"after":[{after}],
+                "start":[0,0],"goals":[{{"goal":"go","to":[9,9],"text":"Go."}}]}}"#
+            );
+            (id.to_string(), Mission::parse(&text).unwrap())
+        };
+        BTreeMap::from([one("a", "Ada Bell", ""), one("b", "Bo Reed", "\"a\"")])
+    }
+
+    #[test]
+    fn a_contact_rings_and_the_job_is_taken_from_the_call() {
+        let all = missions();
+        let mut facts = Facts { missions: Some(&all), ..Facts::default() };
+        let mut phone = Phone::default();
+        assert!(!phone.ring(&facts, 20.0));
+        assert!(phone.ring(&facts, 10.0));
+        assert_eq!(phone.take_out(&facts), [("Ada".into(), "Work for a.".into())]);
+        assert_eq!(phone.screen(&facts).title, "Ada - The a");
+        facts.wanted = true;
+        assert_eq!(phone.key(Key::Accept, &facts), None);
+        assert_eq!(phone.screen(&facts).note, WANTED);
+        facts.wanted = false;
+        assert_eq!(phone.key(Key::Accept, &facts), Some(Order::Take("a".into())));
+        phone.put_away();
+        // Nobody rings twice for the same job, and the next contact only after the first is done.
+        assert!(!phone.ring(&facts, 60.0));
+        facts.done.insert("a".into(), 1);
+        assert!(phone.ring(&facts, 1.0));
+        assert!(!phone.ring(&facts, RING_SECONDS + 1.0) && phone.call.is_none());
+        assert_eq!((phone.inbox.unread(), phone.inbox.0[0].from.as_str()), (1, "Bo Reed"), "a missed call leaves a message");
+    }
+
+    #[test]
+    fn abandoning_is_asked_first_and_back_leads_home() {
+        let all = missions();
+        let mut facts = Facts { missions: Some(&all), running: Some(Running::Playing("The a".into())), ..Facts::default() };
+        let mut phone = Phone::default();
+        phone.take_out(&facts);
+        assert_eq!(phone.key(Key::Accept, &facts), None);
+        assert!(phone.screen(&facts).note.starts_with("Abandon The a?"));
+        assert_eq!(phone.key(Key::Back, &facts), None);
+        phone.key(Key::Accept, &facts);
+        assert_eq!(phone.key(Key::Accept, &facts), Some(Order::Abandon));
+        // The mission ends while the question stands: no answer can abandon the next one.
+        phone.key(Key::Accept, &facts);
+        facts.running = None;
+        phone.screen(&facts);
+        phone.key(Key::Accept, &facts);
+        assert_eq!(phone.screen(&facts).title, "Contacts");
+        phone.key(Key::Back, &facts);
+        assert_eq!(phone.screen(&facts).title, "Phone");
+        assert_eq!(phone.screen(&facts).chosen, 0);
+        phone.key(Key::Up, &facts);
+        assert_eq!(phone.key(Key::Accept, &facts), Some(Order::Save), "up from the first row is the last");
+        phone.key(Key::Back, &facts);
+        assert!(!phone.open);
+    }
+
+    #[test]
+    fn the_inbox_keeps_twelve_and_no_repeats() {
+        let mut inbox = Inbox::default();
+        inbox.add("A", "x");
+        inbox.add("A", "x");
+        inbox.add("A", "");
+        assert_eq!(inbox.0.len(), 1);
+        (0..20).for_each(|n| inbox.add("A", n.to_string()));
+        assert_eq!((inbox.0.len(), inbox.0[0].text.as_str()), (12, "19"));
+    }
+}

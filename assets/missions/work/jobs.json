@@ -1,0 +1,23 @@
+{
+  "depots": [
+    { "service": "medic", "name": "Ambulance run", "model": "ambulance_van", "paint": "#f1ebda", "at": "hospital-1" },
+    { "service": "fire", "name": "Fire run", "model": "fire_engine", "paint": "#9e2931", "at": "bus-stop-2" }
+  ],
+  "races": [
+    { "id": "survey-mile", "name": "Survey Mile", "lane": "lane:downtown.v2.0#1:f0", "fee": 35, "prize": 185,
+      "rivals": [
+        { "name": "Dov", "model": "vireo_coupe", "paint": "#b7502f", "seed": 5101, "pace": 1.24, "behind": 0.0 },
+        { "name": "Sanna", "model": "mote_hatch", "paint": "#3f8f6b", "seed": 5102, "pace": 1.15, "behind": 5.5 }
+      ] },
+    { "id": "foundry-dash", "name": "Foundry Dash", "lane": "lane:downtown.u3.0#3:b0", "fee": 55, "prize": 260,
+      "rivals": [
+        { "name": "Dov", "model": "vireo_coupe", "paint": "#b7502f", "seed": 5101, "pace": 1.24, "behind": 0.0 },
+        { "name": "Kesh", "model": "skarv_gt", "paint": "#4a3f8f", "seed": 5103, "pace": 1.2, "behind": 5.5 }
+      ] }
+  ],
+  "cab": { "name": "Wren Cabs", "model": "linden_saloon", "paint": "#d6a92c",
+    "stops": [
+      ["Home", "home-bay"], ["Ledger plaza", "plaza-centre"], ["Armory", "shop-armory-door"], ["Hospital", "hospital-1"],
+      ["Paint shop", "respray"], ["Alderbank", "drive-suburb"], ["Corridor", "drive-corridor"], ["Midrise", "drive-midrise"]
+    ] }
+}

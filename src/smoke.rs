@@ -2,8 +2,8 @@
 //! pictures and a report. The exit code says whether everything on the way worked.
 
 use crate::{
-    game::{Game, Loader, Output, PICTURES, Stage},
-    look::HOURS,
+    game::{Game, HOURS, Loader},
+    stage::{Output, Stage},
 };
 use bevy::{
     input::{
@@ -18,7 +18,12 @@ use bevy::{
         renderer::{RenderAdapterInfo, RenderDevice},
         view::screenshot::{Screenshot, ScreenshotCaptured},
     },
+    time::TimeUpdateStrategy,
 };
+use oc_hud::settings::Settings;
+use oc_sky::wants::SkyOrder;
+use oc_traffic::wants::{Approach, Lamp, Signals};
+use oc_vehicles::bike::Bike;
 use serde_json::{Value, json};
 use std::{
     collections::VecDeque,
@@ -30,7 +35,47 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub const FRAME: Duration = Duration::from_nanos(16_666_667);
+/// Automatic runs draw 30 frames a second, to spare the PC they run on. The game's ticks are the same at any rate.
+pub const FRAME: Duration = Duration::from_nanos(33_333_333);
+
+/// Sleeps at the end of a frame until the next one is due.
+#[derive(Resource, Clone, Copy, Debug)]
+pub struct Pace {
+    /// `None` lets the frames run free.
+    pub frame: Option<Duration>,
+    due: Option<Instant>,
+}
+impl Default for Pace {
+    fn default() -> Self {
+        Pace { frame: Some(FRAME), due: None }
+    }
+}
+impl Pace {
+    /// When to go on, at `now`. A late frame is not made up for by hurrying the next ones.
+    fn next(&mut self, now: Instant) -> Option<Instant> {
+        let Some(frame) = self.frame else {
+            self.due = None;
+            return None;
+        };
+        let due = self.due.map_or(now + frame, |d| d + frame).max(now);
+        self.due = Some(due);
+        Some(due)
+    }
+}
+fn keep_pace(mut pace: ResMut<Pace>) {
+    let now = Instant::now();
+    if let Some(due) = pace.next(now) {
+        std::thread::sleep(due - now);
+    }
+}
+
+/// For every run that plays by itself and draws.
+pub struct PacePlugin;
+impl Plugin for PacePlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Pace>().add_systems(Last, keep_pace);
+    }
+}
 
 static ERRORS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
@@ -98,12 +143,36 @@ enum Do {
         yaw: f32,
         pitch: f32,
     },
-    /// The same, behind and beside a car.
+    /// Hangs a police helicopter without a crew here, only for its picture.
+    Copter {
+        at: Vec3,
+        yaw: f32,
+    },
+    /// A camera position behind and beside a car.
     Beside(usize),
     Tap(KeyCode),
+    /// One of the [`HOURS`], in clear weather.
     Hour(usize),
+    Weather(&'static str),
     Picture(usize),
     Shot(&'static str),
+    /// Four real seconds without the frame limit, turning once round at a place. Only these frames count as speed.
+    Speed {
+        name: &'static str,
+        at: Vec2,
+    },
+}
+const SPEED_SECONDS: f32 = 4.0;
+/// One drive, and standing in it for a light or a car.
+const DRIVE_SECONDS: f32 = 40.0;
+const WAIT_SECONDS: f32 = 22.0;
+/// Real seconds for getting out and measuring the speed at the end of the route.
+const LAST_SECONDS: f32 = 50.0;
+
+/// Drops everything before the last time the player gets out of a car; how many steps that were.
+fn skip_to_the_end(steps: &mut VecDeque<Do>) -> usize {
+    let last = steps.iter().rposition(|s| matches!(s, Do::GetOut)).unwrap_or(0);
+    steps.drain(..last).count()
 }
 
 fn route() -> Vec<Do> {
@@ -111,6 +180,8 @@ fn route() -> Vec<Do> {
     let v = Vec2::new;
     let stand = |x: f32, z: f32, degrees: f32, pitch: f32| Stand { at: v(x, z), yaw: degrees.to_radians(), pitch };
     vec![
+        Picture(0),
+        Hour(0),
         Wait(1.0),
         Shot("01-spawn-day-180"),
         Walk { to: v(238.0, 260.6), run: false },
@@ -123,7 +194,7 @@ fn route() -> Vec<Do> {
         Drive { through: vec![v(268.0, 254.2), v(300.0, 254.2), v(322.0, 254.2)], speed: 17.0 },
         Shot("04-driving-180"),
         Drive { through: vec![v(342.0, 254.2)], speed: 17.0 },
-        Brake(10.0),
+        Brake(7.0),
         Drive { through: vec![v(368.0, 257.0)], speed: 6.0 },
         Crash { at: v(380.0, 290.0) },
         Shot("05-crash-180"),
@@ -176,6 +247,34 @@ fn route() -> Vec<Do> {
         Beside(5),
         Wait(0.5),
         Shot("25-car-5-360"),
+        Beside(6),
+        Wait(0.5),
+        Shot("27-bike-360"),
+        GetIn(6),
+        Wait(0.6),
+        Shot("28-on-the-bike-360"),
+        Drive { through: vec![v(262.0, 254.2), v(290.0, 254.2)], speed: 13.0 },
+        Shot("29-riding-360"),
+        Drive { through: vec![v(312.0, 254.2)], speed: 13.0 },
+        Brake(7.0),
+        GetOut,
+        Wait(0.4),
+        Shot("30-off-the-bike-360"),
+        Copter { at: Vec3::new(251.0, 6.5, 258.0), yaw: 0.9 },
+        stand(238.0, 260.6, 95.0, -0.12),
+        Wait(0.5),
+        Shot("31-helicopter-360"),
+        stand(227.7, 146.0, 180.0, 0.05),
+        Wait(1.0),
+        Shot("32-police-station-360"),
+        stand(157.0, 62.5, 90.0, -0.03),
+        Wait(3.0),
+        Shot("33-hideout-360"),
+        stand(238.0, 260.6, 90.0, 0.02),
+        Weather("rain"),
+        Wait(2.0),
+        Shot("26-rain-360"),
+        Weather("clear"),
         Picture(0),
         Hour(1),
         stand(231.0, 0.0, 200.0, 0.02),
@@ -187,15 +286,26 @@ fn route() -> Vec<Do> {
         Shot("18-night-downtown-180"),
         Picture(1),
         Shot("19-night-downtown-270"),
+        Picture(2),
+        stand(157.0, 62.5, 90.0, -0.03),
+        Wait(3.0),
+        Shot("34-hideout-night-360"),
         Picture(0),
         GetIn(0),
         Drive { through: vec![v(262.0, 254.2), v(285.0, 254.2)], speed: 12.0 },
         Shot("20-night-drive-180"),
-        Brake(8.0),
+        Brake(7.0),
         GetOut,
         Tap(KeyCode::Escape),
         Wait(0.2),
         Shot("21-paused-180"),
+        Tap(KeyCode::Escape),
+        Hour(0),
+        Speed { name: "spawn", at: v(238.0, 260.6) },
+        Speed { name: "downtown", at: v(302.0, 326.0) },
+        Speed { name: "midrise", at: v(-304.0, 308.0) },
+        Speed { name: "suburb", at: v(266.0, -277.0) },
+        Speed { name: "quay", at: v(606.0, 40.0) },
     ]
 }
 
@@ -212,9 +322,13 @@ pub struct Smoke {
     peak: f32,
     waypoint: usize,
     stuck: f32,
+    /// Seconds behind a light or a car.
+    waited: f32,
+    round: Round,
     checks: Vec<Value>,
     failed: bool,
-    times: Vec<(u32, f32)>,
+    /// Place and milliseconds of the frames without a limit.
+    times: Vec<(&'static str, f32)>,
     /// Frames over 33 ms, and what was going on.
     slow: Vec<Value>,
     last: Option<Instant>,
@@ -224,6 +338,10 @@ pub struct Smoke {
     shot_sent: bool,
     settled: usize,
     finished: bool,
+    /// The cars parked round the first place; the route counts them.
+    cars: Vec<Entity>,
+    /// Which of the [`HOURS`] it is.
+    hour: usize,
 }
 
 impl Smoke {
@@ -252,13 +370,124 @@ struct Hands {
     turn: f32,
 }
 
-fn logical(key: KeyCode) -> Key {
+pub(crate) fn logical(key: KeyCode) -> Key {
     match key {
         KeyCode::Space => Key::Space,
         KeyCode::Escape => Key::Escape,
         KeyCode::ShiftLeft => Key::Shift,
         other => Key::Character(format!("{other:?}").trim_start_matches("Key").to_lowercase().into()),
     }
+}
+
+/// A car on the street, as the driver of the smoke sees it.
+#[derive(Clone, Copy, Debug)]
+struct Stand {
+    id: Entity,
+    at: Vec2,
+    yaw: f32,
+    /// Half the width and half the length.
+    half: Vec2,
+    velocity: Vec2,
+    /// Somebody drives it, so it goes on by itself.
+    manned: bool,
+}
+impl Stand {
+    /// How far a place is ahead of the nose along `way`, and how far beside the middle.
+    fn ahead(&self, way: Vec2, other: &Stand) -> (f32, f32) {
+        let d = other.at - self.at;
+        (d.dot(way) - self.half.y - other.half.y, d.perp_dot(way).abs())
+    }
+}
+
+/// The city has traffic of its own: why the driver must stop, for a light or for somebody in front.
+fn must_wait(me: &Stand, others: &[Stand], signals: &Signals) -> Option<String> {
+    let face = crate::car::forward(me.yaw);
+    let speed = me.velocity.dot(face).max(0.0);
+    let room = speed * speed / 12.0 + 1.5;
+    let blocked = others.iter().find(|o| {
+        let (d, moves) = (o.at - me.at, o.velocity.length() > 0.5);
+        let far = d.dot(face);
+        (o.manned || moves) && far > 0.0 && far < room + 6.0 && d.perp_dot(face).abs() < 1.9 && o.velocity.dot(face) < speed.max(1.0)
+    });
+    if let Some(o) = blocked {
+        return Some(format!("car {} at {:.1}", o.id, o.at));
+    }
+    // The stop line is some 13 m before the middle.
+    let light = signals.junctions.iter().find(|j| {
+        let d = j.at - me.at;
+        let far = d.dot(face);
+        d.perp_dot(face).abs() < 8.0 && far > 14.0 && far < 14.0 + room + 1.0 && j.lamps[Approach::of(face).index()] != Lamp::Green
+    });
+    light.map(|j| format!("the light at {:.1}", j.at))
+}
+
+/// Round cars that nobody drives. Those wait for ever, so the driver backs a little when too close and pulls out to the left.
+#[derive(Default)]
+struct Round {
+    /// For how long to back from it.
+    back: Option<f32>,
+}
+impl Round {
+    const BACK: f32 = 1.6;
+    /// Free metres needed to pull out in one go.
+    const PULL_OUT: f32 = 4.5;
+
+    /// Where to steer, how fast at most, and whether to back instead.
+    fn step(&mut self, me: &Stand, to: Vec2, others: &[Stand], stuck: f32, dt: f32) -> (Vec2, f32, bool) {
+        let (way, rest) = ((to - me.at).normalize_or_zero(), to.distance(me.at));
+        let face = crate::car::forward(me.yaw);
+        let in_way = |o: &&Stand| {
+            let (gap, side) = me.ahead(way, o);
+            let past = -(me.half.y + o.half.y) * 1.5;
+            !o.manned && o.velocity.length() < 0.5 && gap > past && gap < 14.0_f32.min(rest) && side < me.half.x + o.half.x + 0.3
+        };
+        let Some(o) = others.iter().filter(in_way).min_by(|a, b| a.at.distance(me.at).total_cmp(&b.at.distance(me.at))) else {
+            self.back = None;
+            return (to, f32::INFINITY, false);
+        };
+        let (gap, side) = me.ahead(face, o);
+        let clear = side > me.half.x + o.half.x + 0.2;
+        // Backs once for a whole row: the nearest one changes all the time.
+        if self.back.is_none() || stuck > 2.0 && self.back.is_some_and(|b| b <= 0.0) {
+            let close = stuck > 2.0 || !clear && gap < Round::PULL_OUT && (o.at - me.at).dot(face) > 0.0;
+            self.back = Some(if close { Round::BACK } else { 0.0 });
+        }
+        let behind = others.iter().any(|b| {
+            let (gap, side) = me.ahead(-face, b);
+            gap > -1.0 && gap < 0.9 && side < me.half.x + b.half.x
+        });
+        if let Some(back) = &mut self.back
+            && *back > 0.0
+        {
+            *back = if behind { 0.0 } else { *back - dt };
+            return (to, 2.0, true);
+        }
+        let pace = match (clear, gap > 9.0) {
+            (true, _) => 9.0,
+            (_, true) => 7.0,
+            _ => 4.0,
+        };
+        // First past its near corner, then along its side.
+        let left = Vec2::new(way.y, -way.x);
+        let along = ((me.at - o.at).dot(way) + 4.0).max(-o.half.y);
+        (o.at + left * (me.half.x + o.half.x + 0.9) + way * along, pace, false)
+    }
+}
+
+/// The wheel towards a place: 1 is right, 0 when it points there well enough.
+///
+/// `lean` is that of a bike, positive to the left.
+fn wheel(car: &crate::car::Car, lean: Option<f32>, to: Vec2) -> f32 {
+    let d = to - flat(car.position);
+    let way = d.x.atan2(d.y);
+    let tap = |off: f32, enough: f32| if off.abs() > enough { -off.signum() } else { 0.0 };
+    if let Some(lean) = lean {
+        // A bike turns as long as it leans: lean it only as far as the way asks, and stand it up in time.
+        let (off, speed) = (angle(car.yaw, way), car.speed());
+        return if speed < 2.4 { tap(off, 0.05) } else { tap((off * speed / 9.81).atan().clamp(-0.7, 0.7) - lean, 0.03) };
+    }
+    // Steer at where it will be pointing, so it does not weave.
+    tap(angle(car.yaw + car.yaw_rate * 0.22, way), 0.035)
 }
 
 /// Runs the route: looks at the game, decides which keys are down, and sends the changes as input messages.
@@ -274,6 +503,12 @@ fn hands(
     mut mouse: MessageWriter<MouseMotion>,
     mut exit: MessageWriter<AppExit>,
     mut commands: Commands,
+    mut pace: ResMut<Pace>,
+    mut clock: ResMut<TimeUpdateStrategy>,
+    mut sky: MessageWriter<SkyOrder>,
+    mut settings: ResMut<Settings>,
+    signals: Res<Signals>,
+    seats: Query<(&oc_contract::Vehicle, &oc_contract::Motion, Option<&Bike>)>,
 ) {
     let smoke = &mut *smoke;
     if smoke.finished {
@@ -281,7 +516,8 @@ fn hands(
     }
     let now = Instant::now();
     let real = smoke.last.replace(now).map(|t| now - t);
-    let late = smoke.started.elapsed().as_secs_f32() > smoke.limit;
+    let spent = smoke.started.elapsed().as_secs_f32();
+    let late = spent > smoke.limit;
     let (Some(mut game), Some(loader), Some(stage)) = (game, loader, stage) else {
         if late {
             finish(smoke, None, adapter.as_deref(), None, &mut exit);
@@ -290,17 +526,31 @@ fn hands(
     };
     if late || loader.error.is_some() {
         let step = format!("{:?}", smoke.steps.front());
-        smoke.check("time limit", false, format!("stopped at {step} after {:.0} s", smoke.limit));
+        smoke.check("time limit", false, format!("stopped at {step} after {:.0} s and {} frames", smoke.limit, smoke.settled));
         finish(smoke, Some(&loader), adapter.as_deref(), Some(&game), &mut exit);
         return;
     }
     if !game.ready {
         return;
     }
+    if smoke.cars.is_empty() {
+        smoke.cars = game.vehicles.iter().take(8).map(|v| v.entity).collect();
+    }
     // The first frames after loading compile pipelines and upload meshes.
     smoke.settled += 1;
-    if smoke.settled < 90 {
+    if smoke.settled < 45 {
         return;
+    }
+
+    // Whatever took too long: the speed is always measured.
+    if smoke.frames == 0 && spent > smoke.limit - LAST_SECONDS {
+        let skipped = skip_to_the_end(&mut smoke.steps);
+        if skipped > 0 {
+            if game.driving.is_none() {
+                smoke.steps.pop_front();
+            }
+            smoke.check("time", false, format!("{skipped} steps left out after {spent:.0} s"));
+        }
     }
 
     let dt = FRAME.as_secs_f32();
@@ -315,15 +565,22 @@ fn hands(
         smoke.mark = game.focus();
         (smoke.peak, smoke.waypoint, smoke.stuck, smoke.shot_sent) = (0.0, 0, 0.0, false);
     }
-    // Pictures and jumps to a new place are not play; their frames are not measured.
-    let measured = !matches!(step, Do::Shot(_) | Do::Stand { .. } | Do::Beside(_) | Do::Picture(_) | Do::Hour(_));
-    if let Some(real) = real.filter(|_| measured && smoke.frames > 2) {
-        let ms = real.as_secs_f32() * 1000.0;
-        smoke.times.push((PICTURES[game.picture], ms));
+    let free = matches!(step, Do::Speed { .. });
+    let real = real.map_or(0.0, |r| r.as_secs_f32());
+    if let Do::Speed { name, .. } = step
+        && smoke.t > 0.5
+    {
+        // The first half second is spent on the jump to the place.
+        let ms = real * 1000.0;
+        smoke.times.push((name, ms));
         if ms > 33.0 {
-            smoke.slow.push(json!({ "ms": ms.round(), "step": format!("{step:?}"), "frame": smoke.frames }));
+            smoke.slow.push(json!({ "ms": ms.round(), "place": name, "frame": smoke.frames }));
         }
     }
+    // Without the limit the game runs on the real clock, so its load per second is what a player has.
+    pace.frame = (!free).then_some(FRAME);
+    *clock = if free { TimeUpdateStrategy::Automatic } else { TimeUpdateStrategy::ManualDuration(FRAME) };
+    let dt = if free { real } else { dt };
     smoke.t += dt;
     smoke.frames += 1;
     let t = smoke.t;
@@ -336,14 +593,12 @@ fn hands(
         out.turn = angle(game.eye.yaw, yaw).clamp(-6.0 * dt, 6.0 * dt);
         angle(game.eye.yaw, yaw).abs() < 0.25
     };
-    let steer = |out: &mut Hands, to: Vec2, back: bool| {
+    let steer = |out: &mut Hands, to: Vec2| {
         let Some(i) = game.driving else { return };
-        let car = &game.vehicles[i].car;
-        let d = to - flat(car.position);
-        // Steer at where the car will be pointing, so it does not weave.
-        let off = angle(car.yaw + car.yaw_rate * 0.22, d.x.atan2(d.y) + if back { std::f32::consts::PI } else { 0.0 });
-        if off.abs() > 0.035 {
-            out.keys.push(if (off < 0.0) != back { KeyCode::KeyD } else { KeyCode::KeyA });
+        let v = &game.vehicles[i];
+        let way = wheel(&v.car, seats.get(v.entity).ok().and_then(|(.., bike)| bike).map(|b| b.lean), to);
+        if way != 0.0 {
+            out.keys.push(if way > 0.0 { KeyCode::KeyD } else { KeyCode::KeyA });
         }
     };
 
@@ -394,6 +649,13 @@ fn hands(
             }
         }
         Do::GetIn(i) => {
+            let Some(i) = game.vehicles.iter().position(|v| smoke.cars.get(*i) == Some(&v.entity)) else {
+                smoke.check("get in", false, format!("car {i} is gone"));
+                smoke.steps.pop_front();
+                (smoke.t, smoke.frames) = (0.0, 0);
+                return;
+            };
+            let i = &i;
             if first && p.distance(game.vehicles[*i].car.position) > 40.0 {
                 // Too far to walk in a smoke run: start on the pavement beside it.
                 let car = &game.vehicles[*i].car;
@@ -421,12 +683,37 @@ fn hands(
         }
         Do::Drive { through, speed: limit } => {
             let to = through[smoke.waypoint];
-            steer(&mut out, to, false);
-            if speed < *limit {
-                out.keys.push(KeyCode::KeyW);
+            let stand = |v: &crate::game::Vehicle| Stand {
+                id: v.entity,
+                at: flat(v.car.position),
+                yaw: v.car.yaw,
+                half: game.models[v.model].half(),
+                velocity: v.car.velocity,
+                manned: seats.get(v.entity).is_ok_and(|(v, motion, _)| v.seats[0].is_some() || *motion == oc_contract::Motion::Guided),
+            };
+            if first {
+                (smoke.round, smoke.waited) = (Round::default(), 0.0);
+            }
+            let (mut waits, mut backs) = (None, false);
+            if let Some(i) = game.driving {
+                let me = stand(&game.vehicles[i]);
+                let near = |v: &&crate::game::Vehicle| v.entity != me.id && flat(v.car.position).distance(me.at) < 40.0;
+                let others: Vec<Stand> = game.vehicles.iter().filter(near).map(stand).collect();
+                let (aim, pace, back) = smoke.round.step(&me, to, &others, smoke.stuck, dt);
+                backs = back;
+                waits = must_wait(&me, &others, &signals).filter(|_| !back);
+                if !back {
+                    steer(&mut out, aim);
+                }
+                if back && speed > -pace || !back && (waits.is_some() && speed > 0.4 || speed > pace + 1.0) {
+                    out.keys.push(KeyCode::KeyS);
+                } else if !back && waits.is_none() && speed < limit.min(pace) {
+                    out.keys.push(KeyCode::KeyW);
+                }
             }
             smoke.peak = smoke.peak.max(speed);
-            smoke.stuck = if speed.abs() < 0.3 { smoke.stuck + dt } else { 0.0 };
+            smoke.stuck = if speed.abs() < 0.3 && waits.is_none() && !backs { smoke.stuck + dt } else { 0.0 };
+            smoke.waited = if speed.abs() < 0.3 && waits.is_some() { smoke.waited + dt } else { 0.0 };
             if flat(p).distance(to) < 4.5 + speed.abs() * 0.12 {
                 smoke.waypoint += 1;
                 if smoke.waypoint == through.len() {
@@ -434,8 +721,9 @@ fn hands(
                     smoke.check("drive", game.driving.is_some() && peak > limit * 0.55, format!("top {peak:.1} m/s to {to}"));
                     done = true;
                 }
-            } else if t > 25.0 || smoke.stuck > 4.0 {
-                smoke.check("drive", false, format!("at {p}, {speed:.1} m/s, on the way to {to}"));
+            } else if t > DRIVE_SECONDS || smoke.stuck > 4.0 || smoke.waited > WAIT_SECONDS {
+                let why = waits.map_or(String::new(), |w| format!(", {:.0} s behind {w}", smoke.waited));
+                smoke.check("drive", false, format!("at {p}, {speed:.1} m/s, on the way to {to}{why}"));
                 done = true;
             }
         }
@@ -457,7 +745,7 @@ fn hands(
             }
         }
         Do::Crash { at } => {
-            steer(&mut out, *at, false);
+            steer(&mut out, *at);
             if speed < 9.0 {
                 out.keys.push(KeyCode::KeyW);
             }
@@ -494,13 +782,33 @@ fn hands(
             game.eye.pitch = *pitch;
             done = true;
         }
+        Do::Copter { at, yaw } => {
+            if first {
+                let body = oc_contract::Body { at: *at, yaw: *yaw, ..default() };
+                commands.spawn((body, oc_police::wants::Helicopter { roll: 0.12, turns: true, ..default() }));
+            }
+            done = t > 0.3;
+        }
         Do::Beside(i) => {
-            let car = &game.vehicles[*i].car;
+            done = true;
+            let Some(v) = game.vehicles.iter().find(|v| smoke.cars.get(*i) == Some(&v.entity)) else {
+                smoke.check("beside", false, format!("car {i} is gone"));
+                smoke.steps.pop_front();
+                (smoke.t, smoke.frames) = (0.0, 0);
+                return;
+            };
+            let car = &v.car;
             let at = flat(car.position) + crate::car::left(car.yaw) * 3.0 - crate::car::forward(car.yaw) * 4.0;
             let d = flat(car.position) - at;
             game.place(at, d.x.atan2(d.y) + 0.3);
             game.eye.pitch = 0.05;
-            done = true;
+        }
+        Do::Speed { at, .. } => {
+            if first {
+                game.place(*at, 0.0);
+            }
+            out.turn = std::f32::consts::TAU / SPEED_SECONDS * dt;
+            done = t > SPEED_SECONDS + 0.5;
         }
         Do::Tap(key) => {
             if t < 0.1 {
@@ -509,16 +817,21 @@ fn hands(
             done = t > 0.2;
         }
         Do::Hour(want) => {
-            if game.hour != *want && t % 0.2 < 0.1 {
-                out.keys.push(KeyCode::KeyN);
+            if first {
+                smoke.hour = *want;
+                sky.write(SkyOrder { hour: Some(HOURS[*want].0), weather: Some("clear".into()), seconds: 0.0 });
             }
-            done = game.hour == *want && (game.hour_now - *want as f32).abs() < 0.01 && t % 0.2 > 0.12;
+            done = t > 0.3;
+        }
+        Do::Weather(name) => {
+            if first {
+                sky.write(SkyOrder { hour: None, weather: Some((*name).into()), seconds: 0.0 });
+            }
+            done = t > 0.3;
         }
         Do::Picture(want) => {
-            if game.picture != *want && t % 0.2 < 0.1 {
-                out.keys.push(KeyCode::KeyP);
-            }
-            done = game.picture == *want && t > 0.5 && t % 0.2 > 0.12;
+            settings.picture = *want;
+            done = t > 0.3;
         }
         Do::Shot(name) => {
             // A few frames so the picture shows this very place.
@@ -528,7 +841,7 @@ fn hands(
                 let (path, name) = (smoke.dir.join(format!("{name}.png")), name.to_string());
                 let (shots, pending) = (smoke.shots.clone(), smoke.pending.clone());
                 pending.fetch_add(1, Ordering::SeqCst);
-                let (scene, hour) = (stage.picture, HOURS[game.hour]);
+                let (scene, hour) = (stage.picture, HOURS[smoke.hour].1);
                 commands.spawn(Screenshot::image(image)).observe(move |shot: On<ScreenshotCaptured>| {
                     let result = save(&shot.image, &path);
                     let (ok, detail) = match result {
@@ -574,7 +887,7 @@ fn hands(
 }
 
 /// Writes a captured picture and returns how many different colours it has.
-fn save(image: &Image, path: &Path) -> Result<usize, String> {
+pub(crate) fn save(image: &Image, path: &Path) -> Result<usize, String> {
     let data = image.data.as_ref().ok_or("the picture is empty")?;
     let size = image.size();
     let file = std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -614,6 +927,12 @@ fn finish(
     let errors = errors();
     smoke.check("errors", errors.is_empty(), format!("{} logged", errors.len()));
     let all: Vec<f32> = smoke.times.iter().map(|t| t.1).collect();
+    let mut places: Vec<&str> = smoke.times.iter().map(|t| t.0).collect();
+    places.dedup();
+    let by_place: serde_json::Map<String, Value> = places
+        .iter()
+        .map(|p| (p.to_string(), statistics(&smoke.times.iter().filter(|t| t.0 == *p).map(|t| t.1).collect::<Vec<_>>())))
+        .collect();
     let slow = statistics(&all);
     smoke.check("frame time", slow["p95Ms"].as_f64().is_some_and(|t| t < 16.7), format!("{slow}"));
     let mut slowest = std::mem::take(&mut smoke.slow);
@@ -626,8 +945,10 @@ fn finish(
         "pass": !smoke.failed,
         "seconds": smoke.started.elapsed().as_secs_f32(),
         "gpu": adapter.map(|a| json!({ "name": a.name, "backend": format!("{:?}", a.backend), "driver": a.driver_info })),
-        "frameTimeNote": "main loop and a finished GPU, no vsync, over the played steps",
+        "playedAtFps": (1.0 / FRAME.as_secs_f32()).round(),
+        "frameTimeNote": "main loop and a finished GPU, no vsync and no frame limit, only the speed part at the end of the route",
         "frameTimes": slow,
+        "frameTimesByPlace": by_place,
         "load": loader.map(|l| json!({ "seconds": l.seconds, "chunks": l.chunks, "triangles": l.triangles })),
         "solids": game.map(|g| g.solids.len()),
         "cars": game.map(|g| g.vehicles.len()),
@@ -665,7 +986,7 @@ impl Plugin for SmokePlugin {
             eprintln!("smoke: hung, giving up after {hard:?}");
             std::process::exit(3);
         });
-        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(FRAME))
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(FRAME))
             .insert_resource(Smoke {
                 dir: self.dir.clone(),
                 limit: self.limit,
@@ -677,6 +998,8 @@ impl Plugin for SmokePlugin {
                 peak: 0.0,
                 waypoint: 0,
                 stuck: 0.0,
+                waited: 0.0,
+                round: Round::default(),
                 checks: Vec::new(),
                 failed: false,
                 times: Vec::new(),
@@ -688,8 +1011,151 @@ impl Plugin for SmokePlugin {
                 shot_sent: false,
                 settled: 0,
                 finished: false,
+                cars: Vec::new(),
+                hour: 0,
             })
+            .add_plugins(PacePlugin)
             .add_systems(First, hands);
         app.sub_app_mut(RenderApp).add_systems(Render, wait_for_gpu.after(RenderSystems::Render));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::car::{Car, Model, Pedals, STEP};
+
+    /// The start of the route when the kerb is full: a parked car close ahead, one behind, and the lane to the left.
+    #[test]
+    fn the_driver_gets_out_from_between_parked_cars_and_never_waits_for_them() {
+        let read = |id: &str| Model::read(&Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("assets/cars/{id}.json"))).unwrap();
+        let model = read("mote_hatch");
+        let long = model.half().y * 2.0;
+        let world = crate::collide::World::default();
+        for (ahead, behind) in [(2.0, 2.5), (1.2, 6.0), (7.0, 1.5), (3.0, 1.5)] {
+            let parked = |x: f32| Car::new(Vec3::new(x, 0.0, 256.9), std::f32::consts::FRAC_PI_2);
+            let mut car = parked(250.0);
+            let kerb = [parked(250.0 + long + ahead), parked(250.0 - long - behind), parked(250.0 + 2.0 * long + ahead + 1.5)];
+            let stand = |n: u32, c: &Car| Stand {
+                id: Entity::from_raw_u32(n).unwrap(),
+                at: flat(c.position),
+                yaw: c.yaw,
+                half: model.half(),
+                velocity: c.velocity,
+                manned: false,
+            };
+            let others: Vec<Stand> = kerb.iter().zip(2..).map(|(c, n)| stand(n, c)).collect();
+            let (to, mut round, mut stuck, mut t) = (Vec2::new(300.0, 254.2), Round::default(), 0.0, 0.0);
+            let dt = FRAME.as_secs_f32();
+            while flat(car.position).distance(to) > 5.0 {
+                let me = stand(1, &car);
+                assert_eq!(must_wait(&me, &others, &Signals::default()), None);
+                let (aim, pace, back) = round.step(&me, to, &others, stuck, dt);
+                let drive = match back {
+                    true => -f32::from(car.speed() > -pace),
+                    false if car.speed() > pace + 1.0 => -1.0,
+                    false => f32::from(car.speed() < pace.min(12.0)),
+                };
+                let pedals = Pedals { drive, steer: if back { 0.0 } else { wheel(&car, None, aim) }, ..default() };
+                for _ in 0..(dt / STEP).round() as u32 {
+                    car.drive(&model, pedals, STEP);
+                    car.collide(&model, &world);
+                }
+                for other in &kerb {
+                    let hit = car.closing(&model, other, &model);
+                    assert!(hit.is_none(), "{ahead} {behind}: touched {hit:?} at {} after {t:.1} s", car.position);
+                }
+                stuck = if car.speed().abs() < 0.3 && !back { stuck + dt } else { 0.0 };
+                t += dt;
+                assert!(t < 20.0, "{ahead} {behind}: still at {}", car.position);
+            }
+        }
+    }
+
+    /// A bike by the kerb, with another and a car close ahead: the nearest of them changes, and it must not back for ever. In the
+    /// lane it picks up speed.
+    #[test]
+    fn the_driver_rides_a_bike_out_past_a_row() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let car = Model::read(&root.join("assets/cars/mote_hatch.json")).unwrap();
+        let model = crate::ride::read(&root.join("assets/vehicles/basalt_roadster.json")).unwrap();
+        let spec = model.bike.as_ref().unwrap().spec;
+        let world = crate::collide::World::default();
+        let parked = |x: f32, z: f32| Car::new(Vec3::new(x, 0.0, z), std::f32::consts::FRAC_PI_2);
+        let mut me = parked(250.0, 256.9);
+        let mut bike = Bike::new(me.position, me.yaw);
+        let row = [(253.0, 257.4, &model), (257.5, 256.9, &car), (264.0, 256.9, &car), (271.0, 256.9, &car), (290.0, 256.9, &car)];
+        let row = row.map(|(x, z, m)| (parked(x, z), m));
+        let stand = |n: u32, c: &Car, m: &Model| Stand {
+            id: Entity::from_raw_u32(n).unwrap(),
+            at: flat(c.position),
+            yaw: c.yaw,
+            half: m.half(),
+            velocity: c.velocity,
+            manned: false,
+        };
+        let others: Vec<Stand> = row.iter().zip(2..).map(|((c, m), n)| stand(n, c, m)).collect();
+        let (to, mut round, mut stuck, mut t, mut top) = (Vec2::new(300.0, 254.2), Round::default(), 0.0, 0.0, 0.0f32);
+        let dt = FRAME.as_secs_f32();
+        while flat(me.position).distance(to) > 5.0 {
+            let (aim, pace, back) = round.step(&stand(1, &me, &model), to, &others, stuck, dt);
+            let drive = match back {
+                true => -f32::from(me.speed() > -pace),
+                false if me.speed() > pace + 1.0 => -1.0,
+                false => f32::from(me.speed() < pace.min(13.0)),
+            };
+            let pedals = Pedals { drive, steer: if back { 0.0 } else { wheel(&me, Some(bike.lean), aim) }, ..default() };
+            crate::ride::step(&mut me, &mut bike, spec, pedals, true, false, &world, dt);
+            for (other, m) in &row {
+                let hit = me.closing(&model, other, m);
+                assert!(hit.is_none(), "touched {hit:?} at {} after {t:.1} s", me.position);
+            }
+            stuck = if me.speed().abs() < 0.3 && !back { stuck + dt } else { 0.0 };
+            (t, top) = (t + dt, top.max(me.speed()));
+            assert!(t < 20.0 && bike.fall.is_none(), "{:?} at {}, top {top:.1}", bike.fall, me.position);
+        }
+        assert!(top > 8.0, "{top}");
+    }
+
+    #[test]
+    fn a_driven_car_and_nothing_else_makes_the_driver_wait() {
+        let car = |n: u32, z: f32, manned: bool| Stand {
+            id: Entity::from_raw_u32(n).unwrap(),
+            at: Vec2::new(0.0, z),
+            yaw: 0.0,
+            half: Vec2::new(0.9, 2.1),
+            velocity: Vec2::ZERO,
+            manned,
+        };
+        let me = car(1, 0.0, true);
+        assert!(must_wait(&me, &[car(2, 6.0, false)], &Signals::default()).is_none());
+        assert!(must_wait(&me, &[car(2, 6.0, true)], &Signals::default()).is_some_and(|w| w.contains("car")));
+    }
+
+    #[test]
+    fn a_late_run_still_measures_the_speed() {
+        let mut steps: VecDeque<Do> = route().into();
+        assert!(skip_to_the_end(&mut steps) > 90);
+        assert_eq!(steps.iter().filter(|s| matches!(s, Do::Speed { .. })).count(), 5);
+        assert!(!steps.iter().any(|s| matches!(s, Do::Drive { .. })));
+        assert_eq!(skip_to_the_end(&mut steps), 0);
+    }
+
+    #[test]
+    fn the_pace_is_thirty_frames_a_second_and_never_hurries_after_a_slow_one() {
+        let start = Instant::now();
+        let mut pace = Pace::default();
+        // Work of 5 ms a frame: the frames still start 33.3 ms apart.
+        let mut now = start;
+        for _ in 0..30 {
+            now = pace.next(now + Duration::from_millis(5)).unwrap();
+        }
+        let second = (now - start).as_secs_f32();
+        assert!((second - 1.0).abs() < 0.02, "{second}");
+        let late = now + Duration::from_millis(400);
+        assert_eq!(pace.next(late), Some(late));
+        assert_eq!(pace.next(late), Some(late + FRAME));
+        pace.frame = None;
+        assert_eq!(pace.next(late), None);
     }
 }

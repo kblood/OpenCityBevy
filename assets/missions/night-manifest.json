@@ -1,0 +1,50 @@
+{
+  "id": "night-manifest",
+  "name": "Night Manifest",
+  "giver": "Mara Silt",
+  "giver_seed": 4301,
+  "about": "A Tolvan box truck sits on the east side with my goods and somebody else's papers. Bring me both.",
+  "call": [
+    "Mara: Good evening. You robbed the Courtesy and you helped a clerk. Busy week.",
+    "Remy: Who is this?",
+    "Mara: Somebody who pays on time. It's rarer than you think.",
+    "Mara: Tarpon Park. I'll be the one who isn't in a hurry."
+  ],
+  "pays": 1050,
+  "after": ["last-address", "courtesy-call"],
+  "start": [455.483, 272.679],
+  "people": {
+    "mara": { "name": "Mara", "seed": 4301, "at": [456.0, 275.5], "yaw": 3.1416, "does": "waits" }
+  },
+  "cars": {
+    "tolvan": { "name": "the Tolvan", "model": "tolvan_box", "paint": "#c9c4b4", "at": [593.15, 399.579], "yaw": 0.0, "locked": true }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["mara"], "radius": 8.0, "text": "Talk to Mara.",
+      "lines": [
+        "Mara: Mara Silt. I move things over water, and sometimes over a street.",
+        "Remy: What things?",
+        "Mara: Mine, tonight. There's a truck on the east side. It left without asking me.",
+        "Mara: Bring it whole. And don't open the doors.",
+        "Remy: Because it's dangerous?",
+        "Mara: Because then you'd know something, and I'd have to pay you for it."
+      ] },
+    { "goal": "go", "to": [590.65, 399.579], "text": "Find the Tolvan box truck." },
+    { "goal": "enter", "car": "tolvan", "text": "Take the Tolvan." },
+    { "goal": "go", "to": [0.0, 0.0], "car": "tolvan", "limit": 150.0, "text": "Drive the Tolvan to the north transfer street.",
+      "says": ["Mara: My boat leaves with the tide. The tide doesn't take calls. Drive."] },
+    { "goal": "deliver", "to": [0.0, 505.7], "car": "tolvan", "limit": 90.0,
+      "text": "Stop the truck at the drop-off before time runs out." },
+    { "goal": "talk", "text": "Call Mara.",
+      "lines": [
+        "Remy: The doors came open. There are deeds in here. Boxes of them.",
+        "Mara: Did they come open, or did you?",
+        "Remy: They're for Midrise. All of it. Stamped, and with no names on them.",
+        "Mara: Yes. They fill in the names later. It saves time.",
+        "Remy: You knew.",
+        "Mara: I carry things, Remy. I always know what they weigh."
+      ] }
+  ],
+  "thanks": "On time, and almost discreet. $n. I shall remember you.",
+  "news": { "quiet-hours": "A truck crossed the city tonight. It was full of nothing, signed and stamped." }
+}

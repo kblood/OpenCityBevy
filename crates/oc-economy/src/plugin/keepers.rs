@@ -1,0 +1,193 @@
+//! The people behind the counters, and what they do with a gun in their face.
+
+use super::*;
+use crate::robbery::{self, Event, GUN_REACH, Sees, State, Stickup};
+
+const COMES: f32 = 60.0;
+const LEAVES: f32 = 90.0;
+/// Even a keeper on the phone goes beyond this.
+const TOO_FAR: f32 = 260.0;
+/// After a keeper's death the shop stays shut this long, and until the player is away.
+const MOURNING: f64 = 180.0;
+const SCARED: f64 = 12.0;
+
+#[derive(Default)]
+pub(super) struct Post {
+    pub keeper: Option<Entity>,
+    pub stickup: Stickup,
+    pub scared_until: f64,
+    pub dead_since: Option<f64>,
+    /// How many keepers and robberies there have been: each has a mind of its own.
+    count: u32,
+}
+#[derive(Resource)]
+pub struct Staff {
+    pub(super) posts: Vec<Post>,
+    /// The dealer's empty stands.
+    pub(super) sold: [bool; 6],
+}
+impl Default for Staff {
+    fn default() -> Self {
+        Staff { posts: SHOPS.iter().map(|_| Post::default()).collect(), sold: [false; 6] }
+    }
+}
+
+fn seed(shop: usize, count: u32) -> u32 {
+    (shop as u32 + 1).wrapping_mul(7_919).wrapping_add(count.wrapping_mul(104_729))
+}
+
+/// Keepers come to work while the player is near and the shop is open.
+pub(super) fn staff(
+    mut commands: Commands,
+    mut staff: ResMut<Staff>,
+    (clock, town): (Res<Clock>, Res<Town>),
+    player: Query<&Body, With<Player>>,
+    owners: Query<(&Owner, Has<Dead>)>,
+    mut make: MessageWriter<MakePerson>,
+) {
+    let Ok(me) = player.single() else { return };
+    for (i, (shop, post)) in SHOPS.iter().zip(&mut staff.posts).enumerate() {
+        let d = shop.counter.distance(flat(me.at));
+        let open = shop.open(clock.hour);
+        if let Some(keeper) = post.keeper {
+            match owners.get(keeper) {
+                // Just asked for, core has not made them yet; or gone without us.
+                Err(_) => {
+                    if commands.get_entity(keeper).is_err() {
+                        (post.keeper, post.dead_since) = (None, post.dead_since.or(Some(clock.seconds)));
+                    }
+                }
+                Ok((owner, dead)) => {
+                    if dead && post.dead_since.is_none() {
+                        post.dead_since = Some(clock.seconds);
+                    }
+                    let ours = owner.0 == OWNER;
+                    let busy = post.stickup.unfinished() && !dead;
+                    if d > LEAVES && !busy || d > TOO_FAR || (!open && d > 25.0 && !busy && !dead) {
+                        if ours {
+                            commands.entity(keeper).despawn();
+                        }
+                        post.keeper = None;
+                    }
+                }
+            }
+            continue;
+        }
+        post.stickup.wait(clock.dt);
+        if let Some(since) = post.dead_since {
+            if clock.seconds - since < MOURNING || d < COMES {
+                continue;
+            }
+            *post = Post { count: post.count + 1, ..default() };
+        }
+        if open && d < COMES {
+            let entity = commands.spawn_empty().id();
+            let (at, yaw) = (grounded(&town, shop.keeper), shop.keeper_yaw());
+            make.write(MakePerson { entity, owner: OWNER, role: Role::Shopkeeper, seed: seed(i, post.count), at, yaw });
+            post.keeper = Some(entity);
+        }
+    }
+}
+
+pub(super) fn stickups(
+    mut staff: ResMut<Staff>,
+    (clock, town, view, held): (Res<Clock>, Res<Town>, Res<View>, Res<Held>),
+    (pressed, mut prompt, mut wallet): (Res<Pressed>, ResMut<Prompt>, ResMut<Wallet>),
+    player: Query<Hero, With<Player>>,
+    mut keepers: Query<(&Body, &mut Act, &mut Walk, Has<Dead>), Without<Player>>,
+    mut alarms: MessageReader<Alarm>,
+    (mut crimes, mut calls): (MessageWriter<Crime>, MessageWriter<wants::Witnessed>),
+    (mut give, mut attack): (MessageWriter<GiveWeapon>, MessageWriter<Attack>),
+    mut say: MessageWriter<Say>,
+    mut out: Out,
+) {
+    let Ok((me, body, _, _, seated, down)) = player.single() else { return };
+    let shots: Vec<Vec3> = alarms.read().filter(|a| matches!(a.kind, AlarmKind::Gunshot | AlarmKind::Blast)).map(|a| a.at).collect();
+    let threat = held.aiming && !held.weapon.is_empty() && seated.is_none() && !down && pressed.focus == Focus::Game;
+    for (i, (shop, post)) in SHOPS.iter().zip(&mut staff.posts).enumerate() {
+        let Some(keeper) = post.keeper else { continue };
+        let Ok((keeper_body, mut act, mut walk, dead)) = keepers.get_mut(keeper) else { continue };
+        let distance = shop.counter.distance(flat(body.at));
+        if shots.iter().any(|s| s.distance(keeper_body.at) < 20.0) {
+            post.scared_until = clock.seconds + SCARED;
+        }
+        let chest = keeper_body.at + Vec3::Y * 1.35;
+        let eyes = body.at + Vec3::Y * 1.5;
+        let clear = |from: Vec3, to: Vec3| {
+            let way = to - from;
+            let far = way.length();
+            far < 0.5 || town.solids.sweep(from, way / far, far, 0.02) > far - 0.3
+        };
+        // The gun points where the camera looks, so measure from there: at the chest or the head.
+        let along = |target: Vec3| view.forward.dot((target - view.eye).normalize_or_zero()) > robbery::AIM;
+        let aimed =
+            threat && !dead && eyes.distance(chest) < GUN_REACH && (along(chest) || along(chest + Vec3::Y * 0.3)) && clear(eyes, chest);
+        let till = shop.kind.till();
+        let at_counter = distance < 3.5 && seated.is_none() && !down;
+        let robbed = post.stickup.state == State::Robbed;
+        if at_counter && post.stickup.money_left() && (robbed || dead) {
+            let text =
+                if dead { "E  EMPTY THE TILL".into() } else { format!("E  TAKE THE BAG · {:.0}%", post.stickup.progress(till) * 100.0) };
+            prompt.offer(counter::RANK + 2, text);
+        }
+        let grab = at_counter && pressed.focus == Focus::Game && pressed.now(Action::Interact);
+        let mind = seed(i, post.count);
+        let crime = Crime { kind: CrimeKind::Robbery, by: me, victim: Some(keeper), at: body.at };
+        let mut line = |text: &str| {
+            say.write(Say { who: shop.name.into(), text: text.into(), seconds: 2.5 });
+        };
+        for event in post.stickup.tick(Sees { aimed, distance, alive: !dead, grab, dt: clock.dt }, till, mind) {
+            match event {
+                Event::Started => {
+                    crimes.write(crime);
+                    post.count += 1;
+                    if !dead {
+                        line("Don't shoot! Take it, take it all!");
+                    }
+                }
+                Event::Paid(cash) => {
+                    wallet.cash = money::pay(wallet.cash, cash);
+                    out.note(format!("+{} · {}", money::dollars(cash), shop.name), false);
+                    out.play("till", keeper_body.at);
+                }
+                Event::Draws => {
+                    give.write(GiveWeapon { who: keeper, weapon: "shotgun".into(), rounds: 6 });
+                    line("Not today!");
+                }
+                Event::Shoots => {
+                    if clear(chest, eyes) && !down {
+                        attack.write(Attack { who: keeper, target: body.at + Vec3::Y * 1.2, skill: 0.55 });
+                    }
+                }
+                Event::Call => {
+                    calls.write(wants::Witnessed { who: keeper, crime, calls_in_seconds: 0.0 });
+                }
+            }
+        }
+        if dead {
+            continue;
+        }
+        let to_player = crate::places::facing(flat(keeper_body.at), flat(body.at));
+        let rise = ((eyes.y - 0.3 - chest.y) / eyes.distance(chest).max(0.5)).asin();
+        let scared = post.scared_until > clock.seconds;
+        let near = distance < 5.0;
+        let pose = match post.stickup.state {
+            State::Robbed => Act::HandsUp,
+            State::Fights => Act::Aim(rise),
+            State::Shaken if distance < 16.0 => Act::Cower,
+            State::Shaken => Act::CallPhone,
+            State::Calm if scared => Act::Cower,
+            State::Calm if near && pressed.focus == Focus::Menu => Act::Talk,
+            State::Calm => Act::Move,
+        };
+        // Weapons play the shot itself; do not cut it short.
+        if *act != pose && !matches!(*act, Act::Flinch | Act::Limp | Act::Fire(_) | Act::Reload) {
+            *act = pose;
+        }
+        // Back behind the counter after a push, and an eye on the customer.
+        let off = shop.keeper - flat(keeper_body.at);
+        let stroll = if off.length() > 0.4 && pose == Act::Move { off.normalize() } else { Vec2::ZERO };
+        let face = if near || post.stickup.state != State::Calm { to_player } else { shop.keeper_yaw() };
+        *walk = Walk { way: stroll, speed: if stroll == Vec2::ZERO { 0.0 } else { 1.2 }, face: Some(face), jump: false };
+    }
+}
