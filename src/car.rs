@@ -5,7 +5,7 @@
 //! Height, pitch and roll come from the ground under the four wheels plus a body lean that is only for show.
 
 use crate::{
-    collide::{Contact, Plan, World, rects, stay_in_world},
+    collide::{Contact, Plan, World, rects},
     ride::BikeParts,
 };
 use bevy::{
@@ -509,7 +509,7 @@ impl Car {
             }
         }
         let p = Vec2::new(self.position.x, self.position.z);
-        let kept = stay_in_world(p, model.half().y);
+        let kept = world.keep_wheels(p, model.half().y);
         if kept != p {
             let out = (kept - p).normalize_or_zero();
             self.velocity -= out * self.velocity.dot(out).min(0.0);

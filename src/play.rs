@@ -2,7 +2,8 @@
 //! way: every notice, line, crime, wound, star and payment with its time. Without `--draw` there is no picture and no graphics
 //! card; with it, `shot` writes pictures. Always at most 30 frames a second. One command a line; `#` starts a remark.
 //!
-//! - `wait s`, `tap key [n]`, `hold key s`, `turn degrees [pitch]`, `shot name`, `state`, `log text`
+//! - `wait s`, `tap key [n]`, `hold key[+key] s`, `turn degrees [pitch]`, `shot name`, `state`, `log text`
+//! - `fast s [key+key]`: runs without the frame limit for so long, keys held, and tells the frame times
 //! - `police s`: tells where the patrol cars are
 //! - `walk x z`, `run x z`, `drive x z [speed] [through]`, `steal parked|driven|model [n]`, `out`, `dive`
 //! - `fight role n seconds`, `fire seconds [left|right|ahead]`
@@ -15,11 +16,12 @@
 //!   shortly before each goal
 //! - `until what seconds`: `dead alive stars:N nostars menu nomenu goal nogoal setback foot car` ends the run's step early
 //! - helps that a player does not have: `place x z [degrees]`, `hour h`, `weather w`, `give weapon n`, `cash n`, `heal`, `stars n`,
-//!   `guard [off]` (wounds close at once), `strike role n [metres]` (the nearest die)
+//!   `air model x y z degrees speed` (flying one), `air off` (back on foot, then `place`), `blast [n]` (against what the player
+//!   sits in), `guard [off]` (wounds close at once), `strike role n [metres]` (the nearest die)
 
 use crate::{
     game::{Game, Loader},
-    smoke::{self, FRAME, PacePlugin},
+    smoke::{self, FRAME, Pace, PacePlugin},
     stage::Output,
     watch::{self, Meter, WatchPlugin},
 };
@@ -169,6 +171,8 @@ struct Play {
     shakes: bool,
     done: bool,
     failed: Vec<String>,
+    /// The end of the last frame, and how long each took, while they run free.
+    fast: Option<(Instant, Vec<f32>)>,
 }
 
 fn flat(v: Vec3) -> Vec2 {
@@ -605,11 +609,12 @@ impl Play {
         self.say(
             w.clock.seconds,
             format!(
-                "STATE day {} {:.1} h at {:.0} {:.0} {car}, act {:?}, health {:.0}, ${cash}, stars {} cooling {:.2}, holds '{}' {}/{}, officers {} ({} dead here; {} seen, {} of them died; {} police cars seen), people {}, cars {}, goal '{}', menu '{}' '{}', prompt '{}'",
+                "STATE day {} {:.1} h at {:.0} {:.0}, {:.1} up, {car}, act {:?}, health {:.0}, ${cash}, stars {} cooling {:.2}, holds '{}' {}/{}, officers {} ({} dead here; {} seen, {} of them died; {} police cars seen), people {}, cars {}, goal '{}', menu '{}' '{}', prompt '{}'",
                 w.clock.day,
                 w.clock.hour,
                 w.me.at.x,
                 w.me.at.z,
+                w.me.at.y,
                 w.me.act,
                 w.me.health,
                 w.wanted.stars,
@@ -738,6 +743,7 @@ struct Send<'w> {
     pay: MessageWriter<'w, Pay>,
     stars: MessageWriter<'w, oc_police::wants::SetStars>,
     hurt: MessageWriter<'w, Hurt>,
+    alarm: MessageWriter<'w, Alarm>,
     teleport: MessageWriter<'w, Teleport>,
 }
 
@@ -748,6 +754,7 @@ fn act(
     mut commands: Commands,
     output: Option<Res<Output>>,
     mut title: ResMut<AtTitle>,
+    (mut pace, mut time): (ResMut<Pace>, ResMut<TimeUpdateStrategy>),
     mut meter: ResMut<Meter>,
 ) {
     let play = &mut *play;
@@ -908,8 +915,29 @@ fn act(
             done = (t >= 0.4 * times).then_some(true);
         }
         "hold" => {
-            hands.keys.extend(key(word(1)));
+            hands.keys.extend(word(1).split('+').filter_map(key));
             done = (t >= number(2, 1.0)).then_some(true);
+        }
+        "fast" => {
+            hands.keys.extend(word(2).split('+').filter_map(key));
+            let now = Instant::now();
+            let (last, all) = play.fast.get_or_insert((now, Vec::new()));
+            if first {
+                pace.frame = None;
+                *time = TimeUpdateStrategy::Automatic;
+            } else {
+                all.push(now.duration_since(*last).as_secs_f32() * 1000.0);
+                *last = now;
+            }
+            if all.iter().sum::<f32>() > number(1, 5.0) * 1000.0 {
+                // The first frames still belong to what was before.
+                let told = smoke::statistics(&all[all.len().min(10)..]);
+                play.say(w.clock.seconds, format!("FRAMES {told}"));
+                play.fast = None;
+                pace.frame = Some(FRAME);
+                *time = TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(play.step));
+                done = Some(true);
+            }
         }
         "turn" => {
             let yaw = number(1, 0.0).to_radians();
@@ -1054,13 +1082,13 @@ fn act(
             let goal = play.home + Vec2::new(turn.sin(), turn.cos()) * 16.0;
             play.walk(&w, &mut hands, goal, true, 1.0);
             // Until what the script waits for is there.
-            // The tracked vehicle stays about 48 m off.
+            // The tracked vehicle stays about 48 m off, the helicopter circles 97 m away.
             let near = |b: &Body| b.at.distance(w.me.at) < 60.0;
             let there = match word(2) {
                 "" => false,
                 "soldier" => look.soldiers.iter().any(near),
                 "roadblock" => look.army.0.iter().any(|f| f.1 == oc_army::ROADBLOCK),
-                "army_heli" => ships.iter().any(near),
+                "army_heli" => ships.iter().any(|b| b.at.distance(w.me.at) < 120.0),
                 model => w.cars.iter().any(|c| c.vehicle.model == model && c.at.distance(w.me.at) < 60.0),
             };
             if there || t > number(1, 10.0) {
@@ -1143,6 +1171,12 @@ fn act(
             place = Some((to, number(3, 0.0).to_radians()));
             done = Some(true);
         }
+        "air" => {
+            let (id, at) = (word(1).to_owned(), Vec3::new(number(2, 0.0), number(3, 100.0), number(4, 0.0)));
+            let (yaw, speed) = (number(5, 0.0).to_radians(), number(6, 0.0));
+            commands.queue(move |world: &mut bevy::prelude::World| _ = crate::join::air::aloft(world, me_id, &id, at, yaw, speed));
+            done = Some(true);
+        }
         "hour" => {
             send.sky.write(SkyOrder { hour: Some(number(1, 12.0)), weather: None, seconds: 0.0 });
             done = Some(true);
@@ -1170,6 +1204,13 @@ fn act(
             for m in near.into_iter().filter(|m| m.at.distance(w.me.at) < number(3, 60.0)).take(number(2, 1.0) as usize) {
                 let at = m.at + Vec3::Y * 1.2;
                 send.hurt.write(Hurt { who: m.id, by: Some(me_id), amount: 500.0, how: Harm::Shot, at, push: Vec3::ZERO });
+            }
+            done = Some(true);
+        }
+        "blast" => {
+            if let Some(car) = w.car() {
+                let blast = Alarm { at: car.at, kind: AlarmKind::Blast, by: None, reach: 60.0 };
+                send.alarm.write_batch(std::iter::repeat_n(blast, number(1, 1.0) as usize));
             }
             done = Some(true);
         }
@@ -1405,6 +1446,7 @@ impl Plugin for PlayPlugin {
                 shakes: false,
                 done: false,
                 failed: Vec::new(),
+                fast: None,
             })
             .add_plugins((PacePlugin, WatchPlugin))
             .add_systems(First, act)

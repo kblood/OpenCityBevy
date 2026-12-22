@@ -2,7 +2,7 @@
 
 use crate::{
     car::{forward, left},
-    collide::{World, stay_in_world},
+    join::water::Land,
 };
 use bevy::{
     math::{Vec2, Vec3},
@@ -73,10 +73,10 @@ impl Walker {
         }
     }
 
-    pub fn update(&mut self, wish: Wish, world: &World, dt: f32) {
+    pub fn update<'a>(&mut self, wish: Wish, land: impl Into<Land<'a>>, dt: f32) {
         let step = wish.step.clamp_length_max(1.0);
         let want = (forward(wish.heading) * step.y - left(wish.heading) * step.x) * if wish.run { RUN } else { WALK };
-        self.go(want, None, wish.jump, world, dt);
+        self.go(want, None, wish.jump, land.into(), dt);
     }
 
     /// Thrown off the feet or lifted by something.
@@ -93,15 +93,15 @@ impl Walker {
     }
 
     /// Limp: slides on along the ground until it stops.
-    pub fn slump(&mut self, world: &World, dt: f32) {
+    pub fn slump(&mut self, land: Land, dt: f32) {
         let slow = if self.grounded { 6.5 } else { 0.4 } * dt;
         self.velocity -= self.velocity.clamp_length_max(slow);
-        self.travel(false, world, dt);
+        self.travel(false, land, dt);
         (self.stride, self.phase) = (0.0, 0.0);
     }
 
     /// Walks with a wanted world velocity, looking where it goes or at `face`.
-    pub fn go(&mut self, want: Vec2, face: Option<f32>, jump: bool, world: &World, dt: f32) {
+    pub fn go(&mut self, want: Vec2, face: Option<f32>, jump: bool, land: Land, dt: f32) {
         let grip = if self.grounded { GRIP } else { AIR_GRIP };
         self.velocity += (want - self.velocity).clamp_length_max(grip * dt);
         let along = (want.length_squared() > 0.01).then(|| want.x.atan2(want.y));
@@ -109,10 +109,10 @@ impl Walker {
             let d = turn_towards(self.yaw, to, std::f32::consts::PI) - self.yaw;
             self.yaw = turn_towards(self.yaw, to, d.abs().max(0.6) * 13.0 * dt);
         }
-        self.travel(jump, world, dt);
+        self.travel(jump, land, dt);
     }
 
-    fn travel(&mut self, jump: bool, world: &World, dt: f32) {
+    fn travel(&mut self, jump: bool, land: Land, dt: f32) {
         self.since_jump = if jump { 0.0 } else { self.since_jump + dt };
         self.since_ground = if self.grounded { 0.0 } else { self.since_ground + dt };
         if self.since_jump < BUFFER && self.since_ground < COYOTE {
@@ -124,8 +124,8 @@ impl Walker {
 
         // Sideways, then up and down.
         let from = Vec2::new(self.position.x, self.position.z);
-        let (mut p, hit) = world.slide(from + self.velocity * dt, RADIUS, self.position.y + STEP_UP, self.position.y + HEIGHT);
-        p = stay_in_world(p, RADIUS);
+        let (mut p, hit) = land.slide(from + self.velocity * dt, RADIUS, self.position.y + STEP_UP, self.position.y + HEIGHT);
+        p = land.keep(p, self.position.y);
         self.blocked = false;
         if let Some(n) = hit {
             self.blocked = self.velocity.dot(n) < -0.8 * self.velocity.length();
@@ -134,7 +134,7 @@ impl Walker {
         (self.position.x, self.position.z) = (p.x, p.y);
 
         let reach = self.position.y + if self.grounded { STEP_UP } else { 0.12 };
-        let ground = world.ground(p, reach, 0.14);
+        let ground = land.ground(p, reach, 0.14);
         if self.grounded {
             if ground >= self.position.y - STEP_UP {
                 // Steps are climbed smoothly.
@@ -150,7 +150,7 @@ impl Walker {
         if !self.grounded {
             self.fall = (self.fall - GRAVITY * dt).max(-40.0);
             if self.fall > 0.0 {
-                let room = world.ceiling(p, self.position.y + HEIGHT - 0.1) - HEIGHT;
+                let room = land.ceiling(p, self.position.y + HEIGHT - 0.1) - HEIGHT;
                 if self.position.y + self.fall * dt > room {
                     self.fall = 0.0;
                 }
@@ -176,7 +176,7 @@ impl Walker {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::collide::{Kind, Obb};
+    use crate::collide::{Kind, Obb, World};
 
     fn go(w: &mut Walker, wish: Wish, world: &World, seconds: f32) {
         for _ in 0..(seconds * 60.0) as usize {

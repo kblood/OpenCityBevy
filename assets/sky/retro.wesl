@@ -156,11 +156,12 @@ fn fog_at(distance: f32) -> f32 {
 const LIT_WARM: u32 = 1u;
 const DARK_GLASS: u32 = 2u;
 const CURTAIN: u32 = 3u;
+// A layer of the skins.
+const GRASS: u32 = 4u;
 const LAMP: u32 = 4u;
 const SKY: u32 = 5u;
 const CAR: u32 = 6u;
 const BLOB: u32 = 7u;
-const WATER: u32 = 8u;
 const LIT_COOL: u32 = 9u;
 const PANE: u32 = 10u;
 const TRUNK: u32 = 11u;
@@ -274,7 +275,10 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     let eye = -to_eye / max(distance, 0.001);
     let night = look.sun_colour.w;
     let seconds = look.ambient_up.w;
-    let texel = textureSample(skins, skins_sampler, in.uv, in.layer);
+    var texel = textureSample(skins, skins_sampler, in.uv, in.layer);
+    // From the air the same few metres of grass over and over would look like a quilt.
+    let wide = textureSample(skins, skins_sampler, in.uv * 0.13, in.layer);
+    if (in.layer == GRASS) { texel = mix(texel, wide, smoothstep(30.0, 170.0, distance)); }
 
     if (in.code == SKY) { return finish(sky(eye), threshold); }
     if (in.code == BLOB) {
@@ -344,21 +348,13 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         base *= select(0.22, 1.0, lamp == now);
     }
 
-    // ---- water: what is wet mirrors `reflects` of what stands over it
+    // ---- what is wet mirrors `reflects` of what stands over it
     let flat_ground = in.world.y < 2.4 && n.y > 0.7;
     var tilt = vec2<f32>(0.0);
     var reflects = 0.0;
     var soft = 0.0;
     let steep = pow(1.0 - clamp(-eye.y, 0.0, 1.0), 3.0);
-    if (in.code == WATER) {
-        let calm = 1.0 / (1.0 + distance * 0.025);
-        soft = smoothstep(50.0, 260.0, distance) * 0.8;
-        let slow = (noise(in.world.xz * 0.22 + seconds * 0.22) + noise(in.world.zx * 0.55 - seconds * 0.31) - 1.0) * (1.0 - soft);
-        let quick = noise(in.world.xz * 0.9 + seconds * 0.5) + noise(in.world.zx * 1.7 - seconds * 0.8) - 1.0;
-        tilt = vec2<f32>(slow * 0.16 + quick * 0.10, slow * 0.11 - quick * 0.13) * (0.1 + 0.9 * calm);
-        base *= 0.9 + 0.35 * slow;
-        reflects = 0.10 + 0.75 * steep;
-    } else if (look.wet.x > 0.0 && n.y > 0.7 && (in.tag & TAG_TINT) == 0u && in.code != CAR) {
+    if (look.wet.x > 0.0 && n.y > 0.7 && (in.tag & TAG_TINT) == 0u && in.code != CAR) {
         let street = in.layer >= 1u && in.layer <= 3u;
         base *= 1.0 - look.wet.x * select(0.14, 0.30, street);
         if (street && flat_ground) {
@@ -372,7 +368,6 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
             reflects = look.wet.x * mix(0.05 + 0.42 * steep, 0.16 + 0.70 * steep, puddle) * (1.0 - smoothstep(120.0, 240.0, distance));
         }
     }
-    if (in.code == WATER) { n = normalize(vec3<f32>(tilt.x, 1.0, tilt.y)); }
 
     // ---- light
     let ground = ground_light(in.world.xz);

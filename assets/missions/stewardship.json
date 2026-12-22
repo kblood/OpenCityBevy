@@ -1,0 +1,85 @@
+{
+  "id": "stewardship",
+  "name": "Stewardship",
+  "giver": "Inspector Stroud",
+  "giver_seed": 4801,
+  "about": "This is a wrong number. If it were not, I'd say: the Stewards' depot, by the west gate. Your friend counts exits in there.",
+  "call": [
+    "Stroud: This is a wrong number.",
+    "Remy: Who is this?",
+    "Stroud: Very good. The Stewards' depot, the street on the west side. Nobody meets you there.",
+    "Remy: What does nobody look like?",
+    "Stroud: Long coat. Paper cup."
+  ],
+  "pays": 1500,
+  "quiet": 400,
+  "after": ["interview-room"],
+  "start": [159.8, 95.0],
+  "hideout": "depot",
+  "people": {
+    "stroud": { "name": "Inspector Stroud", "seed": 4801, "at": [159.8, 98.0], "yaw": 3.1416, "does": "waits" },
+    "neri": { "name": "Neri", "seed": 4201, "at": "hideout/depot/cell", "yaw": 3.1416, "does": "waits", "from": 1 },
+    "clipboard": { "name": "the Stewards' car", "seed": 5003, "drives": "white", "does": "hunts", "from": 7 },
+    "pax": { "name": "Pax", "seed": 4401, "at": [-719.0, -17.5], "yaw": -1.5708, "does": "waits", "from": 7 }
+  },
+  "cars": {
+    "dray": { "name": "the grey truck", "model": "dray_box", "paint": "#7c8186", "at": [157.1, 78.0], "yaw": 3.1416 },
+    "white": { "name": "the Stewards' car", "model": "halden_suv", "paint": "#eef0ea", "from": 7 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["stroud"], "radius": 6.0, "text": "Talk to nobody.",
+      "lines": [
+        "Stroud: I can't go in. It's private ground with a lawn.",
+        "Remy: There is no lawn.",
+        "Stroud: There's a paper that says there is. That's enough, these days.",
+        "Stroud: Your friend sits in the locked room. They've been asking politely for three days.",
+        "Remy: Asking what?",
+        "Stroud: Where the Ledger is. I'd like to know that too. But I ask people who can leave.",
+        "Stroud: The grey truck isn't mine. The key in it isn't mine either."
+      ] },
+    { "goal": "lose_wanted", "when": "interview-room/seen", "stars": 1, "text": "Stroud's colleagues know your face. Lose them first.",
+      "says": ["Stroud: Ah. Two of mine. They remember how you left. I'd walk faster."] },
+    { "goal": "go", "to": "hideout/depot/cell", "radius": 2.6, "needs": ["neri"], "text": "Find Neri in the locked room of the depot, quietly or not.",
+      "says": ["Remy: Vans, sashes, a hall. And a green door with a chair in front of it."] },
+    { "goal": "talk", "with": ["neri"], "radius": 5.0, "text": "Talk to Neri.",
+      "lines": [
+        "Neri: Four exits. I count them every hour. None of them has opened yet.",
+        "Remy: This one has. Come on.",
+        "Neri: Not without the cabinet.",
+        "Remy: Neri. There are guards.",
+        "Neri: It's the index of the registry! They kept it dry! They have even sorted it!",
+        "Neri: They're terrible people, and they file beautifully."
+      ] },
+    { "goal": "take", "thing": "the filing cabinet", "at": "hideout/depot", "seconds": 8.0, "radius": 2.4, "hideout": "depot", "needs": ["neri"],
+      "text": "Take the filing cabinet as well.",
+      "says": ["Remy: It's on wheels.", "Neri: Of course it's on wheels. I told you they were good."] },
+    { "goal": "lead", "who": ["neri"], "to": [159.8, 78.0], "radius": 7.0, "text": "Bring Neri and the cabinet out to the grey truck.",
+      "says": ["Neri: Mind the threshold. The letters A to F are loose."] },
+    { "goal": "enter", "car": "dray", "needs": ["neri"], "text": "Get into the grey truck." },
+    { "goal": "escape", "when": "seen", "from": "clipboard", "to": [-240.0, 4.1], "radius": 70.0, "limit": 240.0, "needs": ["neri"],
+      "text": "Shake off the Stewards' car on the way west.",
+      "says": ["Neri: One car behind us, white. The driver is holding a clipboard. And a gun."] },
+    { "goal": "deliver", "car": "dray", "to": [-722.0, -14.5], "radius": 14.0, "needs": ["neri"], "text": "Drive Neri and the cabinet out to Birdie's airstrip.",
+      "says": [
+        "Neri: I've had eleven addresses. I told each of them to one person.",
+        "Remy: Who knew this one?",
+        "Neri: Somebody who brings envelopes.",
+        "Remy: No.",
+        "Neri: I only state it. I would like it not to be so."
+      ] },
+    { "goal": "talk", "with": ["pax", "neri"], "radius": 12.0, "text": "Talk to Pax.",
+      "lines": [
+        "Pax: I'm not late! I was here first! I didn't sleep!",
+        "Neri: Good evening, Pax. Did you sell my address?",
+        "Pax: A man asked! He had a sash! He gave me a parking permit!",
+        "Remy: You ride a bicycle, Pax.",
+        "Pax: I know! But nobody ever permitted me anything before!",
+        "Pax: I brought it. I can't give it back, it has my name on it. What do I do?",
+        "Neri: Take the other end of this cabinet.",
+        "Pax: Is that all?",
+        "Neri: No. But it's heavy. We can start there."
+      ] }
+  ],
+  "thanks": "$n. I found it in evidence, under \"miscellaneous\". Now the list, please. S.",
+  "news": { "chrome-hours": "The Civic Stewards miss a cabinet. There is a form for that. It was in the cabinet." }
+}

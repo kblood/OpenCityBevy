@@ -117,7 +117,7 @@ struct Around<'w, 's> {
     pressed: Option<Res<'w, Pressed>>,
     folk: Query<'w, 's, OnOther, Without<Mine>>,
     owners: Query<'w, 's, &'static Owner>,
-    cars: Query<'w, 's, (Entity, &'static Body), With<Vehicle>>,
+    cars: Query<'w, 's, (Entity, &'static Body, Has<OffRoad>), With<Vehicle>>,
     player: Query<'w, 's, OnPlayer, With<Player>>,
 }
 
@@ -149,7 +149,7 @@ fn think(around: Around, mut people: ResMut<People>, mut mine: Query<OnMine>, mu
 
     // The world as they see it.
     let on_foot = hero_car.is_none() && !hero_dead;
-    let hero_body = hero_car.and_then(|s| around.cars.get(s.car).ok()).map_or(hero_body, |(_, body)| body);
+    let hero_body = hero_car.and_then(|s| around.cars.get(s.car).ok()).map_or(hero_body, |c| c.1);
     let centre = flat(hero_body.at);
     let weapon = around.held.as_deref().map_or("", |h| h.weapon.as_str());
     let gun = !matches!(weapon, "" | "knife" | "bat");
@@ -182,8 +182,9 @@ fn think(around: Around, mut people: ResMut<People>, mut mine: Query<OnMine>, mu
     let cars: Vec<Car> = around
         .cars
         .iter()
-        .filter(|(_, body)| flat(body.at).distance(centre) < NEAR)
-        .map(|(car, body)| Car {
+        // What flies over them frightens nobody.
+        .filter(|(_, body, off_road)| flat(body.at).distance(centre) < NEAR && (!off_road || body.at.y < 3.0))
+        .map(|(car, body, _)| Car {
             id: car.to_bits(),
             at: flat(body.at),
             way: Vec2::new(body.yaw.sin(), body.yaw.cos()),

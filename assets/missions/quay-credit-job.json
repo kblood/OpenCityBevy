@@ -1,0 +1,105 @@
+{
+  "id": "quay-credit-job",
+  "name": "The Quay Credit Job",
+  "giver": "Iona Vale",
+  "giver_seed": 4101,
+  "about": "Two cars, one bank, nineteen minutes until my bus. We take four hundred loans and as much money as is polite.",
+  "call": [
+    "Iona: It's today.",
+    "Remy: What do I bring?",
+    "Iona: Two hands and no opinions. The rest is on the list.",
+    "Iona: Bus stop, west of the bank. Be punctual. Buses are."
+  ],
+  "pays": 5200,
+  "quiet": 800,
+  "after": ["getaway-arithmetic"],
+  "start": [13.7, 180.0],
+  "people": {
+    "iona": { "name": "Iona", "seed": 4101, "at": [13.7, 183.0], "yaw": 3.1416, "does": "waits" },
+    "singer": { "name": "the guard", "seed": 5101, "at": [70.0, 148.0], "yaw": -1.5708, "does": "watches", "weapon": "pistol",
+      "round": [[48.0, 148.0], [112.0, 148.0]], "from": 2 },
+    "counting": { "name": "Iona", "seed": 4101, "at": [93.0, 151.0], "yaw": 3.1416, "does": "waits", "from": 5 },
+    "first": { "name": "the first guard", "seed": 5101, "at": [58.0, 146.0], "yaw": 1.5708, "does": "attacks", "weapon": "pistol", "from": 6 },
+    "second": { "name": "the second guard", "seed": 5102, "at": [122.0, 122.2], "yaw": -1.5708, "does": "attacks", "weapon": "pistol", "from": 6 },
+    "third": { "name": "the third guard", "seed": 5103, "at": [48.0, 122.2], "yaw": 1.5708, "does": "attacks", "weapon": "shotgun", "from": 6 },
+    "waiting": { "name": "Iona", "seed": 4101, "at": [295.6, 474.0], "yaw": 3.1416, "does": "waits", "from": 14 }
+  },
+  "cars": {
+    "van": { "name": "the cleaners' van", "model": "dray_box", "paint": "#d9e4e8", "at": [11.2, 194.0], "yaw": 3.1416 },
+    "truck": { "name": "the armoured Tolvan", "model": "tolvan_box", "paint": "#5c6466", "at": [11.2, 194.0], "yaw": 3.1416 },
+    "hatch": { "name": "the cousin's hatchback", "model": "mote_hatch", "paint": "#c9b458", "at": [285.0, 420.0], "yaw": 1.5708 },
+    "skarv": { "name": "the black Skarv", "model": "skarv_gt", "paint": "#17191d", "at": [602.6, 100.0], "yaw": 3.1416 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["iona"], "radius": 8.0, "text": "Talk to Iona at the bus stop.",
+      "lines": [
+        "Iona: The bus comes in nineteen minutes. I intend to be on it.",
+        "Remy: You leave a bank robbery by bus?",
+        "Iona: Bank robbers have cars. It's well known. Nobody has ever stopped a bus to find me.",
+        "Iona: You take the files. First the yard, then the quay, and a new car at both.",
+        "Remy: And the money?",
+        "Iona: The money is how they'll explain it to themselves. We're here for the paper."
+      ] },
+    { "goal": "deliver", "when": "office-supplies/quiet", "to": [58.0, 131.5], "radius": 9.0, "car": "van",
+      "text": "Park the cleaners' van in the High Street, near the bank.",
+      "says": ["Iona: Slowly. We're two people with a bucket.", "Remy: We're one person with a bucket.", "Iona: I'm the management."] },
+    { "goal": "take", "when": "office-supplies/quiet", "thing": "the loan files", "at": [89.5, 151.6], "seconds": 14.0, "radius": 2.4,
+      "watchers": ["singer"], "text": "Empty the vault behind the counter while the guard sings at the other end.",
+      "says": [
+        "Iona: Wait until he turns his back and starts the first verse.",
+        "Iona: Then you have fourteen seconds. I'll count aloud. It calms me."
+      ] },
+    { "goal": "go", "when": "office-supplies/quiet", "to": [285.0, 420.0], "radius": 12.0, "car": "van", "stars": 4, "stars_again": 4,
+      "text": "Get back to the van and drive to the yard.",
+      "says": [
+        "Iona: Leave the rest where it is.",
+        "Remy: That's half the vault!",
+        "Iona: Half is greed. The files are business. And somebody has just found the bucket."
+      ] },
+    { "goal": "deliver", "when": "office-supplies/loud", "to": [89.0, 131.5], "radius": 7.0, "car": "truck",
+      "text": "Park the armoured truck across the door of the bank.",
+      "says": ["Iona: I'm already inside, in the line. The man before me says hello.", "Remy: Get him out of there.", "Iona: He won't go. He would lose his place."] },
+    { "goal": "go", "when": "office-supplies/loud", "to": [90.0, 148.0], "radius": 5.0, "gives": [["shotgun", 18]], "needs": ["counting"],
+      "text": "Go into the bank to Iona." },
+    { "goal": "protect", "when": "office-supplies/loud", "who": "counting", "seconds": 45.0, "against": ["first", "second", "third"],
+      "watchers": ["first", "second", "third"], "text": "Hold the hall while Iona opens the vault.",
+      "says": [
+        "Iona: Good morning. This is a robbery. Please keep your places in the line.",
+        "Iona: Forty-five seconds, Remy. I'll count aloud. It calms me."
+      ] },
+    { "goal": "take", "when": "office-supplies/loud", "thing": "the loan files", "at": [89.5, 151.6], "seconds": 6.0, "radius": 2.4,
+      "text": "Take the loan files and the bags." },
+    { "goal": "go", "when": "office-supplies/loud", "to": [285.0, 420.0], "radius": 12.0, "car": "truck", "stars": 4, "stars_again": 4,
+      "text": "Get back to the truck and drive to the yard.",
+      "says": [
+        "Iona: Leave the rest where it is.",
+        "Remy: That's half the vault!",
+        "Iona: Half is greed. The files are business. Now drive. I have a bus to catch."
+      ] },
+    { "goal": "enter", "car": "hatch", "stars_again": 4, "text": "Change into the yellow hatchback.",
+      "says": ["Pax: Nose out! See? Nose out! I put a blanket in it! And a sandwich!"] },
+    { "goal": "go", "to": [599.4, 104.0], "radius": 14.0, "car": "hatch", "stars_again": 4, "text": "Drive to the quay. Mind the roadblocks.",
+      "says": ["Pax: They put cars across the big streets! Take the small ones! They're nicer!"] },
+    { "goal": "enter", "car": "skarv", "stars_again": 4, "text": "Change into the black Skarv.",
+      "says": ["Pax: Now they look for a yellow car. Poor yellow cars! All of them!"] },
+    { "goal": "lose_wanted", "stars_again": 4, "text": "Lose the police. Get out of their sight and stay there.",
+      "says": ["Remy: Iona, where are you?", "Iona: On the bus. Upstairs. I can see four police cars, and none of them can see me."] },
+    { "goal": "deliver", "to": [301.5, 474.0], "radius": 9.0, "car": "skarv", "text": "Bring the files to Iona's bus stop.",
+      "says": ["Iona: I get off at the last stop in the south. Don't hurry. You have done enough of that."] },
+    { "goal": "talk", "with": ["waiting"], "radius": 12.0, "text": "Talk to Iona.",
+      "lines": [
+        "Iona: You're four minutes late. The bus was on time.",
+        "Remy: There were roadblocks.",
+        "Iona: There was a man with a chicken. We have all suffered.",
+        "Iona: Your invoice. Planning, patience, vehicles. And here: unforeseen heroics.",
+        "Remy: You charge me for my own heroics?",
+        "Iona: Nobody ordered them. But the blue bag is yours. Twenty-one thousand four hundred.",
+        "Remy: That's what I owe Mara.",
+        "Iona: I don't like it when my people belong to somebody. It confuses the paperwork.",
+        "Remy: And the files?",
+        "Iona: Four hundred and twelve loans, one handwriting. I've seen it before. I'll remember."
+      ] }
+  ],
+  "thanks": "$n, after deductions. I counted it on the bus. An old lady helped me.",
+  "news": { "rustline": "Quay Credit was robbed. The bank says it has never felt so used. Join the queue." }
+}

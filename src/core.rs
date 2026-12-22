@@ -6,6 +6,7 @@ use crate::{
     collide::{World as Solids, rects},
     doors::{self, Entering},
     game::Game,
+    join::water::Land,
     player::{HEIGHT, RADIUS, RUN, STEP_UP, WALK, Walker},
     ride,
     sim::{Auto, Foot, Knocked, Sim},
@@ -14,7 +15,9 @@ use bevy::prelude::*;
 use oc_combat::wants::{CarAim, InCover, TurnView};
 use oc_contract::*;
 use oc_figures::wants::Rides;
+use oc_missions::sea;
 use oc_vehicles::{bike::Bike, damage::Handling, wants::Shove};
+use oc_water::wants::Footing;
 use std::{
     collections::HashMap,
     sync::Arc,
@@ -121,10 +124,10 @@ pub fn playing(town: Option<Res<Town>>, pressed: Res<Pressed>) -> bool {
 // ---- making and moving on request ---------------------------------------------------------------------------------------
 
 /// The ground at a place, and the nearest spot there where a person is not inside a wall.
-fn stand_at(solids: &Solids, at: Vec3) -> Vec3 {
-    let y = solids.ground(flat(at), at.y + 0.6, 0.1);
-    let (p, _) = solids.slide(flat(at), RADIUS, y + STEP_UP, y + HEIGHT);
-    Vec3::new(p.x, solids.ground(p, y + 0.6, 0.1), p.y)
+fn stand_at(land: Land, at: Vec3) -> Vec3 {
+    let y = land.ground(flat(at), at.y + 0.6, 0.1);
+    let (p, _) = land.slide(flat(at), RADIUS, y + STEP_UP, y + HEIGHT);
+    land.stand(Vec3::new(p.x, land.ground(p, y + 0.6, 0.1), p.y))
 }
 
 fn person(role: Role, seed: u32, owner: &'static str, at: Vec3, yaw: f32) -> impl Bundle {
@@ -179,17 +182,20 @@ fn car_bundle(
 
 fn answer_make(
     mut commands: Commands,
-    town: Res<Town>,
+    (town, footing): (Res<Town>, Option<Res<Footing>>),
     fleet: Res<Fleet>,
     mut people: MessageReader<MakePerson>,
     mut cars: MessageReader<MakeCar>,
 ) {
+    let land = Land::new(&town.solids, footing.as_deref());
     for m in people.read() {
         if let Ok(mut e) = commands.get_entity(m.entity) {
-            e.try_insert(person(m.role, m.seed, m.owner, stand_at(&town.solids, m.at), m.yaw)).try_insert_if_new(person_defaults());
+            e.try_insert(person(m.role, m.seed, m.owner, stand_at(land, m.at), m.yaw)).try_insert_if_new(person_defaults());
         }
     }
-    for m in cars.read() {
+    // Boats and aircraft are made by those who move them.
+    let on_wheels = |m: &&MakeCar| !sea::is_boat(&m.model) && !sea::is_aircraft(&m.model);
+    for m in cars.read().filter(on_wheels) {
         if let Ok(mut e) = commands.get_entity(m.entity) {
             let at = Vec3::new(m.at.x, town.solids.ground(flat(m.at), m.at.y + 0.6, 0.0), m.at.z);
             let model = fleet.find(&m.model);
@@ -217,20 +223,21 @@ type Moved<'w, 's> = Query<
 fn answer_teleport(
     mut asked: MessageReader<Teleport>,
     mut commands: Commands,
-    town: Res<Town>,
+    (town, footing): (Res<Town>, Option<Res<Footing>>),
     fleet: Res<Fleet>,
     mut game: ResMut<Game>,
     mut people: Moved,
     mut cars: Query<(&mut Body, &mut Car, &mut Built, Option<&mut Bike>), Without<Person>>,
     mut told: MessageWriter<GotOut>,
 ) {
+    let land = Land::new(&town.solids, footing.as_deref());
     for t in asked.read() {
         if let Ok((mut body, mut walker, mut knocked, mut act, seated, player, dead)) = people.get_mut(t.who) {
             if let Some(seated) = seated {
                 told.write(GotOut { who: t.who, car: seated.car });
             }
             commands.entity(t.who).try_remove::<(Seated, Entering)>();
-            let at = stand_at(&town.solids, t.at);
+            let at = stand_at(land, t.at);
             *walker = Walker::new(at, t.yaw);
             *knocked = Knocked::default();
             (body.at, body.yaw, body.velocity) = (at, t.yaw, Vec3::ZERO);
@@ -445,7 +452,8 @@ fn player_wishes(
     let free = pressed.focus == Focus::Game;
     let look = if free { pressed.look } else { Vec2::ZERO };
     // The view turns first, so the walker follows it in the same frame.
-    game.eye.turn(look, seated.is_some(), clock.dt);
+    let flies = game.flight.is_some();
+    game.eye.turn(look, seated.is_some(), flies, clock.dt);
     for k in kicks.read() {
         game.eye.yaw += k.yaw;
         game.eye.pitch = (game.eye.pitch - k.pitch).clamp(-0.6, 0.95);
@@ -511,8 +519,8 @@ type PersonRow = (
 );
 
 /// Everybody moves. What other systems wrote into [`Body`] since the last frame counts.
-fn move_all(
-    town: Res<Town>,
+pub(crate) fn move_all(
+    (town, footing): (Res<Town>, Option<Res<Footing>>),
     fleet: Res<Fleet>,
     clock: Res<Clock>,
     weather: Res<Weather>,
@@ -618,7 +626,7 @@ fn move_all(
         });
     }
 
-    sim.step(&fleet.models, &town.solids, flat(centre.0), clock.dt);
+    sim.step(&fleet.models, Land::new(&town.solids, footing.as_deref()), flat(centre.0), clock.dt);
 
     for a in &sim.autos {
         let Ok((_, mut body, mut motion, _, _, mut built, mut car, _, _, bike)) = cars.get_mut(a.entity) else { continue };
@@ -673,7 +681,7 @@ fn move_all(
 type Carried = (Entity, &'static Seated, &'static mut Body, &'static mut Walker, &'static mut Act, Option<&'static mut Rides>, Has<Dead>);
 
 /// People in cars go where the car goes, and on bikes hands and feet too.
-fn carry_seated(
+pub(crate) fn carry_seated(
     mut commands: Commands,
     moves: Res<Moves>,
     fleet: Res<Fleet>,
@@ -708,7 +716,7 @@ fn carry_seated(
 }
 
 /// Copies what the screen and the tests need to know about the player and the cars into [`Game`], and places the camera.
-fn follow_player(
+pub(crate) fn follow_player(
     clock: Res<Clock>,
     (held, cover): (Res<Held>, Option<Res<InCover>>),
     moves: Res<Moves>,
@@ -787,10 +795,11 @@ fn tell(
 }
 
 /// The drawing transforms: the bodies where they are by now, a part of a tick after the last one.
-fn place_transforms(
+pub(crate) fn place_transforms(
     moves: Res<Moves>,
     clock: Res<Clock>,
-    mut bodies: Query<(&Body, &Motion, Option<&Knocked>, Option<&Car>, Has<Seated>, &mut Transform)>,
+    mut bodies: Query<(&Body, &Motion, Option<&Knocked>, Option<&Car>, Option<&Seated>, &mut Transform)>,
+    others: Query<(), With<OffRoad>>,
 ) {
     if clock.dt == 0.0 {
         return;
@@ -798,8 +807,10 @@ fn place_transforms(
     let ahead = moves.sim.ahead();
     for (body, motion, knocked, car, seated, mut transform) in &mut bodies {
         let lead = match (seated, motion) {
-            (true, _) => ahead,
-            (false, Motion::Guided) => 0.0,
+            // Boats and aircraft are where they are by now already, and so are the people in them.
+            (Some(s), _) if others.contains(s.car) => 0.0,
+            (Some(_), _) => ahead,
+            (None, Motion::Guided) => 0.0,
             _ => ahead + knocked.map_or(0.0, |k| k.owed),
         };
         let level = Vec3::new(body.velocity.x, 0.0, body.velocity.z);
@@ -976,6 +987,19 @@ mod tests {
         run(&mut app, 6.0);
         assert_eq!(get::<Act>(&app, me), Act::Move, "up again");
         assert_eq!(heard(&app, "Struck"), 0, "not run over by the car just left");
+    }
+
+    #[test]
+    fn no_car_is_made_for_a_boat_or_an_aircraft() {
+        let mut app = plain(vec![]);
+        for (model, made) in [("harbour_rib", false), ("kestrel_heli", false), ("mote_hatch", true)] {
+            let entity = app.world_mut().spawn_empty().id();
+            let (keeper, at) = (Keeper::Story, Vec3::new(20.0, 0.0, 0.0));
+            let make = MakeCar { entity, owner: "missions", model: model.into(), paint: 0, keeper, at, yaw: 0.0, motion: Motion::Still };
+            send(&mut app, make);
+            run(&mut app, 0.1);
+            assert_eq!(app.world().get::<Vehicle>(entity).is_some(), made, "{model}");
+        }
     }
 
     /// Only the gas, then short taps to the left and the right as well, then long ones.

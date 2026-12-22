@@ -7,7 +7,7 @@ use crate::{
     facts::Kind,
     flat, heli,
     hunt::{self, PLAN, Task},
-    right,
+    open, right,
     roads::Path,
     wants::{HuntEvent, Shove},
 };
@@ -26,6 +26,11 @@ const DISMOUNT: f32 = 46.0;
 const REMOUNT: f32 = 95.0;
 /// After getting out farther away than that, once the player is so much farther still.
 const FARTHER: f32 = 40.0;
+/// Whoever is farther from every road than this is reached across open ground.
+const OFF_ROAD: f32 = 70.0;
+/// Where the way ends and it has stood for so many seconds, the crew walks this far.
+const WAITS: f64 = 5.0;
+const WALKS: f32 = 260.0;
 /// Seconds a knocked vehicle rolls at most. Far from the player core does not move it at all, and it would never come to rest.
 const KNOCKED: f64 = 4.0;
 /// In a jam it does so already within `ENDED`, after so many seconds.
@@ -220,9 +225,20 @@ fn start(p: &Army, solids: &Solids, view: (Vec3, Vec3), here: Vec2, kind: Kind) 
 }
 
 /// The way for a vehicle, out of the depot first if it is in there.
-fn way(p: &Army, at: Vec2, yaw: f32, to: Vec2) -> Option<Path> {
+fn way(p: &Army, solids: &Solids, at: Vec2, yaw: f32, to: Vec2) -> Option<Path> {
+    // To somebody out on the water it goes as far as the shore.
+    let to = solids.keep_wheels(to, 4.0);
     if !p.has_depot || p.depot.off(at) > 1.0 {
-        return p.roads.way(at, yaw, to);
+        let off = |q: Vec2| p.roads.nearest(q, None, true).map_or(0.0, |s| s.off);
+        let (here, there) = (off(at) > OFF_ROAD / 2.0, off(to) > OFF_ROAD);
+        if here && there {
+            return Some(Path::new([at].into_iter().chain(open::across(solids, at, to))));
+        }
+        let road = p.roads.way(at, yaw, to)?;
+        let (first, last) = (road.points().get(1).copied().unwrap_or(at), road.end()?);
+        let lead = if here { open::across(solids, at, first) } else { vec![] };
+        let tail = if there { open::across(solids, last, to) } else { vec![] };
+        return Some(Path::new([at].into_iter().chain(lead).chain(road.points().iter().skip(1).copied()).chain(tail)));
     }
     let first = p.depot.way_out(at);
     let last = first[3];
@@ -298,9 +314,16 @@ pub fn plan(
         let aboard = ride.crew.iter().filter(|c| p.alive(**c)).all(|c| p.person(*c).is_some_and(|f| f.car == Some(car)));
         let driver = vehicle.seats[0].is_some_and(|d| p.alive(d) && ride.crew.contains(&d));
         let ended = ride.go.left() < 8.0 && ride.go.path.length() > 0.0;
+        if ride.go.left() < 8.0 && ride.speed.abs() < 0.5 {
+            ride.ended_at.get_or_insert(now);
+        } else {
+            ride.ended_at = None;
+        }
         let mut halt = false;
         if fights && !ride.out {
-            let near = far < DISMOUNT && !flees || ended && far < ENDED && trail > 3.0;
+            let near = far < DISMOUNT && !flees
+                || ended && far < ENDED && trail > 3.0
+                || far < WALKS && ride.ended_at.is_some_and(|t| now - t > WAITS);
             let lost_driver = aboard && vehicle.seats[0].is_none_or(|d| !p.alive(d));
             halt = ride.kind == Kind::Truck && near
                 || (ride.go.hopeless() || ride.kind == Kind::Truck && ride.go.jammed > JAMMED) && far < ENDED
@@ -348,7 +371,7 @@ pub fn plan(
         let moved = ride.goal.distance(goal) > 7.0 || ride.go.left() < 3.0 || ride.go.path.length() == 0.0;
         if moved && now - ride.planned_at > REPLAN && !ride.go.backing() {
             (ride.goal, ride.planned_at) = (goal, now + (ride.number % 5) as f64 * 0.06);
-            if let Some(way) = way(p, at, body.yaw, goal) {
+            if let Some(way) = way(p, &town.solids, at, body.yaw, goal) {
                 ride.go.set(way);
             }
         }

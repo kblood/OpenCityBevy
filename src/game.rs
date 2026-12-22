@@ -7,6 +7,7 @@ use crate::{
     collide::World as Solids,
     core::Fleet,
     export::City,
+    join::water,
     player::{HEIGHT, RADIUS, Walker},
     ride,
 };
@@ -136,7 +137,9 @@ pub fn load_in_background(folder: PathBuf, bare: bool) -> Loader {
         std::thread::scope(|s| {
             let (whole, city, send) = (&city, &*city, &send);
             s.spawn(move || {
-                let _ = send.send(Loaded::City { city: whole.clone(), solids: Box::new(Solids::from_city(city)), places });
+                let mut solids = Box::new(Solids::from_city(city));
+                water::shore(&mut solids);
+                let _ = send.send(Loaded::City { city: whole.clone(), solids, places });
             });
             if bare {
                 return;
@@ -233,21 +236,38 @@ pub struct Vehicle {
 pub struct Eye {
     pub yaw: f32,
     pub pitch: f32,
-    boom: f32,
+    pub(crate) boom: f32,
     side: f32,
     pub(crate) idle: f32,
     pub place: Vec3,
     pub fov: f32,
+    /// How far the picture leans to the right, radians.
+    pub roll: f32,
 }
 
 impl Eye {
     /// `look` in radians: x right, y up.
-    pub fn turn(&mut self, look: Vec2, in_car: bool, dt: f32) {
+    pub fn turn(&mut self, look: Vec2, in_car: bool, flies: bool, dt: f32) {
         self.yaw -= look.x;
-        let range = if in_car { (-0.05, 0.9) } else { (-0.6, 0.95) };
+        let range = match () {
+            _ if flies => (-0.7, 1.35),
+            _ if in_car => (-0.05, 0.9),
+            _ => (-0.6, 0.95),
+        };
         self.pitch = (self.pitch - look.y).clamp(range.0, range.1);
         self.idle = if look.length_squared() > 1e-8 { 0.0 } else { self.idle + dt };
     }
+}
+
+/// What the player rides that is no car, for the camera. Whoever moves it writes [`Game::ride`] before the camera is placed.
+#[derive(Clone, Copy, Debug)]
+pub struct Ride {
+    pub at: Vec3,
+    pub yaw: f32,
+    pub velocity: Vec3,
+    /// The camera looks over this height and stays this far behind.
+    pub up: f32,
+    pub back: f32,
 }
 
 #[derive(Resource)]
@@ -264,6 +284,9 @@ pub struct Game {
     /// The player.
     pub me: Entity,
     pub at_wheel: Option<Entity>,
+    /// Where the camera belongs while the player flies.
+    pub flight: Option<oc_air::wants::Look>,
+    pub ride: Option<Ride>,
     /// The car the player left last; it is not cleaned away.
     pub last_car: Option<Entity>,
     /// The car whose door the player could take now.
@@ -285,10 +308,12 @@ impl Game {
             walker: Walker::new(Vec3::ZERO, 0.0),
             vehicles: Vec::new(),
             driving: None,
-            eye: Eye { yaw: 0.0, pitch: 0.17, boom: 4.6, side: 0.0, idle: 9.0, place: Vec3::Y, fov: 59f32.to_radians() },
+            eye: Eye { yaw: 0.0, pitch: 0.17, boom: 4.6, side: 0.0, idle: 9.0, place: Vec3::Y, fov: 59f32.to_radians(), roll: 0.0 },
+            flight: None,
             ready: false,
             me: Entity::PLACEHOLDER,
             at_wheel: None,
+            ride: None,
             last_car: None,
             reach: None,
             sitting: 0.0,
@@ -334,7 +359,13 @@ impl Game {
         use std::f32::consts::{PI, TAU};
         let ease = |rate: f32| 1.0 - (-rate * dt).exp();
         let (anchor, side, back, fov);
-        if let Some(i) = self.driving {
+        if let Some(f) = self.flight {
+            if self.eye.idle > 1.1 {
+                self.eye.yaw += ((f.yaw - self.eye.yaw + PI).rem_euclid(TAU) - PI) * ease(3.0);
+                self.eye.pitch += (f.pitch - self.eye.pitch) * ease(2.5);
+            }
+            (anchor, side, back, fov) = (f.anchor, 0.0, f.back, f.fov);
+        } else if let Some(i) = self.driving {
             let v = &self.vehicles[i];
             let m = &self.models[v.model];
             let speed = v.car.speed();
@@ -352,6 +383,17 @@ impl Game {
             side = 0.0;
             back = m.size[2] * 0.62 + 3.1 + speed.abs() * 0.035;
             fov = 60.0 + speed.abs().min(40.0) * 0.28;
+        } else if let Some(r) = self.ride {
+            let speed = r.velocity.length();
+            if self.eye.idle > 1.1 {
+                let d = (r.yaw - self.eye.yaw + PI).rem_euclid(TAU) - PI;
+                self.eye.yaw += d * ease(2.2 + speed * 0.1);
+                self.eye.pitch += (0.2 - self.eye.pitch) * ease(2.0);
+            }
+            anchor = r.at + Vec3::Y * r.up;
+            side = 0.0;
+            back = r.back + speed * 0.06;
+            fov = 60.0 + speed.min(40.0) * 0.35;
         } else {
             let on = self.walker.velocity * ahead;
             anchor = self.walker.position + Vec3::new(on.x, 0.0, on.y) + Vec3::Y * 1.52;
@@ -378,10 +420,11 @@ impl Game {
         self.eye.boom = if clear < self.eye.boom { clear } else { self.eye.boom + (clear - self.eye.boom) * ease(7.0) };
         self.eye.place = pivot - ahead * self.eye.boom;
         self.eye.fov += (f32::to_radians(fov) - self.eye.fov) * ease(5.0);
+        self.eye.roll += (self.flight.map_or(0.0, |f| f.roll) - self.eye.roll) * ease(4.0);
     }
 
     pub fn eye_transform(&self) -> Transform {
-        let turn = Quat::from_euler(EulerRot::YXZ, self.eye.yaw + std::f32::consts::PI, -self.eye.pitch, 0.0);
+        let turn = Quat::from_euler(EulerRot::YXZ, self.eye.yaw + std::f32::consts::PI, -self.eye.pitch, -self.eye.roll);
         Transform::from_translation(self.eye.place).with_rotation(turn)
     }
 }
@@ -407,7 +450,11 @@ fn switches(
     if keys.just_pressed(KeyCode::KeyU) {
         let p = game.focus();
         if let Some((at, yaw)) = game.nearest_lane(Vec2::new(p.x, p.z)) {
-            teleport.write(Teleport { who: game.at_wheel.unwrap_or(game.me), at: Vec3::new(at.x, 0.0, at.y), yaw });
+            teleport.write(Teleport {
+                who: game.at_wheel.filter(|_| game.ride.is_none()).unwrap_or(game.me),
+                at: Vec3::new(at.x, 0.0, at.y),
+                yaw,
+            });
             notice.write(Notice { text: "BACK ON THE STREET".into(), big: false });
         }
     }

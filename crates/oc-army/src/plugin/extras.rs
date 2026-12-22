@@ -27,6 +27,9 @@ const AIR_ROUND: f32 = 9.0;
 /// The barrier of the gate opens for army vehicles this near, and breaks when hit this hard.
 const OPENS: f32 = 17.0;
 const BREAKS: f32 = 4.0;
+const UNDER: f32 = 5.0;
+/// Seconds until the rotor of the helicopter turns at full speed.
+const SPIN_UP: f32 = 4.0;
 
 fn level(p: Vec2) -> Vec3 {
     Vec3::new(p.x, 0.0, p.y)
@@ -132,8 +135,9 @@ pub fn depot(
             out.effect(Fx::Dust, Vec3::new(gate.x, 0.8, gate.y), Vec3::Y, 1.5);
             Boom::Broken { until: now + RESTOCK }
         }
-        _ if rides.iter().any(|b| flat(b.at).distance(gate) < OPENS) => Boom::Open { until: now + 3.0 },
-        Boom::Open { until } if now < until => p.boom,
+        _ if p.watch.welcome() || rides.iter().any(|b| flat(b.at).distance(gate) < OPENS) => Boom::Open { until: now + 3.0 },
+        // It never comes down on the player's car.
+        Boom::Open { until } if now < until || p.mark.is_some_and(|m| flat(m.at).distance(gate) < UNDER) => p.boom,
         _ => Boom::Shut,
     };
     let shut = p.boom == Boom::Shut;
@@ -158,7 +162,7 @@ pub fn depot(
         guards.iter().filter(|g| g.2.guard.is_some()).for_each(|g| commands.entity(g.0).try_despawn());
     }
 
-    p.watch.quiet = rules.quiet;
+    p.watch.rules(rules.quiet, rules.guests);
     let mut took = None;
     for (car, _, vehicle, bay, owner) in &parked {
         if vehicle.seats[0] == Some(mark.who) && owner.0 == ARMY {
@@ -172,6 +176,8 @@ pub fn depot(
         let Some(i) = t.guard else { continue };
         if dead && p.fell[i] < t.dead_since.unwrap_or(now) {
             p.fell[i] = now;
+            // Also one who made no sound: a guest who does that is none.
+            p.noise |= rules.guests;
         }
         // Outside the fence they talk to whoever comes near; inside they have to see somebody.
         seen |= !dead && (t.sees || p.depot.off(here) >= 0.0 && flat(body.at).distance(here) < 16.0);
@@ -346,7 +352,7 @@ pub fn take_off(commands: &mut Commands, p: &mut Army, view: (Vec3, Vec3), here:
     };
     let h = Heli::new(at, goal);
     let body = Body { at: h.at, yaw: h.yaw, velocity: Vec3::ZERO, half: Vec3::new(1.4, 1.6, 5.0) };
-    commands.spawn((body, Owner(ARMY), Ship(h, None, 0.0), Gunship { rotor: 1.0, ..Gunship::default() }));
+    commands.spawn((body, Owner(ARMY), Ship(h, None, 0.0), Gunship { rotor: if at.y > 1.0 { 1.0 } else { 0.0 }, ..Gunship::default() }));
 }
 
 pub fn helicopter(
@@ -419,9 +425,14 @@ pub fn helicopter(
                 out.radio("The army helicopter is hit. It is going down!");
                 out.noise("explosion", h.at);
             }
+            Some(Cue::Splash) => {
+                out.effect(Fx::Splash, h.at.with_y(crate::SEA), Vec3::Y, 3.0);
+            }
             Some(Cue::Crash) => {
-                out.more.blast.write(Blast { at: h.at + Vec3::Y * 0.5, by: None, size: 1.5 });
-                out.effect(Fx::Blast, h.at, Vec3::Y, 2.0);
+                if h.at.y > crate::SEA - 0.5 {
+                    out.more.blast.write(Blast { at: h.at + Vec3::Y * 0.5, by: None, size: 1.5 });
+                    out.effect(Fx::Blast, h.at, Vec3::Y, 2.0);
+                }
                 // The wreck is drawn from the model; this makes it solid.
                 let nose = ahead(h.yaw);
                 let solid = |along: f32, size: Vec3| Block {
@@ -438,7 +449,9 @@ pub fn helicopter(
         let low = h.health < heli::HEALTH * heli::SMOKES;
         *body = Body { at: h.at, yaw: h.yaw, velocity: h.velocity, half: body.half };
         let down = h.stage == Stage::Down;
-        let mut next = Gunship { nose: h.nose, bank: h.bank, rotor: if down { 0.0 } else { 1.0 }, smoking: low, wreck: down, ..*shown };
+        // On the pad it has to spin up.
+        let rotor = if down { 0.0 } else { (shown.rotor + dt / SPIN_UP).min(1.0) };
+        let mut next = Gunship { nose: h.nose, bank: h.bank, rotor, smoking: low, wreck: down, ..*shown };
         if let Some(gun) = gun {
             let mut aim = guns::Aim { yaw: shown.gun_yaw, pitch: shown.gun_pitch };
             aim.turn(&gun, body.at, body.yaw, p.spot, dt);
@@ -447,7 +460,7 @@ pub fn helicopter(
         shown.set_if_neq(next);
         if down {
             ship.1 = Some(now);
-        } else if low && now >= ship.2 {
+        } else if low && body.at.y > crate::SEA && now >= ship.2 {
             ship.2 = now + 0.25;
             out.effect(Fx::Smoke, body.at + Vec3::Y * 2.2, Vec3::Y, 1.2);
         }

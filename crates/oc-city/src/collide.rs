@@ -115,8 +115,19 @@ pub struct Contact {
     pub point: Vec2,
 }
 
+/// The ground beyond the streets. The water crate knows it; the game puts it into its [`World`].
+#[derive(Clone, Copy)]
+pub struct Shore {
+    /// The bare ground at a place: 0 on land, deeper on the beach and under water.
+    pub bed: fn(Vec2) -> f32,
+    /// Keeps something on wheels, this far round, on the map and out of the water.
+    pub wheels: fn(Vec2, f32) -> Vec2,
+}
+
 #[derive(Clone, Default)]
 pub struct World {
+    /// Without it everything is flat, and [`stay_in_world`] keeps all from the water.
+    pub shore: Option<Shore>,
     boxes: Vec<Obb>,
     starts: Vec<u32>,
     items: Vec<u32>,
@@ -293,9 +304,37 @@ impl World {
         }
     }
 
-    /// The highest floor at or below `reach`. Streets and open ground are 0.
+    /// The bare ground, without anything on it.
+    fn bed(&self, p: Vec2) -> f32 {
+        self.shore.map_or(0.0, |s| (s.bed)(p))
+    }
+
+    /// Where something on wheels may be, nearest to `p`.
+    pub fn keep_wheels(&self, p: Vec2, radius: f32) -> Vec2 {
+        self.shore.map_or(stay_in_world as fn(Vec2, f32) -> Vec2, |s| s.wheels)(p, radius)
+    }
+
+    /// Whether somebody on foot gets there: dry land, and the beach down into knee-deep water.
+    pub fn walks(&self, p: Vec2, radius: f32) -> bool {
+        const KNEE_DEEP: f32 = -2.5;
+        stay_in_world(p, radius).distance_squared(p) < 1e-4
+            || p.x > QUAY && self.shore.is_some_and(|s| (KNEE_DEEP..-1e-3).contains(&(s.bed)(p)))
+    }
+
+    /// Where on foot one gets nearest to somebody in the water: straight to the shore from them.
+    pub fn ashore(&self, p: Vec2) -> Vec2 {
+        if self.walks(p, 0.5) {
+            return p;
+        }
+        // No beach reaches out farther than this.
+        let out = p.x.min(QUAY + 52.0);
+        let beach = (0..18).map(|i| Vec2::new(out - 3.0 * i as f32, p.y)).take_while(|q| q.x > QUAY).find(|q| self.walks(*q, 0.5));
+        beach.unwrap_or_else(|| stay_in_world(p, 2.0))
+    }
+
+    /// The highest floor at or below `reach`. Streets and open ground are 0; the beach and the bottom of the water lie lower.
     pub fn ground(&self, p: Vec2, reach: f32, margin: f32) -> f32 {
-        let mut best = 0.0f32;
+        let mut best = self.bed(p);
         self.near(p - margin, p + margin, |b| {
             if b.kind != Kind::Camera
                 && b.max.y > best
@@ -386,9 +425,19 @@ impl World {
                 best = best.min(t);
             }
         });
-        // The street itself.
+        // The bare ground: flat at first, then as deep as it is where the ray came down.
         if dir.y < 0.0 {
-            best = best.min(((origin.y - radius * 0.6) / -dir.y).max(0.0));
+            let mut floor = 0.0;
+            for _ in 0..8 {
+                let t = ((origin.y - radius * 0.6 - floor) / -dir.y).max(0.0);
+                let there = origin + dir * t.min(best);
+                let bed = self.bed(Vec2::new(there.x, there.z));
+                if (bed - floor).abs() < 0.02 {
+                    break;
+                }
+                floor = if bed < floor { bed } else { (bed + floor) / 2.0 };
+            }
+            best = best.min(((origin.y - radius * 0.6 - floor) / -dir.y).max(0.0));
         }
         best
     }
@@ -438,9 +487,27 @@ pub fn clouded(clouds: &[(Vec3, f32)], a: Vec3, b: Vec3) -> bool {
     })
 }
 
-/// Keeps a round body out of the bay, the lake and the empty land past the city.
+/// The land, least and greatest corner. West, north and south of the city it is open country as far as aircraft fly, with the
+/// airfield in it: nobody who lands out there may be pulled back.
+pub const LAND: (Vec2, Vec2) = (Vec2::new(-1875.0, -1675.0), Vec2::new(EDGE, 1675.0));
+
+/// Keeps a round body inside the outer edge of the land. The bay and the lake are open: who swims or floats uses this.
+pub fn stay_on_land(p: Vec2, radius: f32) -> Vec2 {
+    p.clamp(LAND.0 + radius, LAND.1 - radius)
+}
+
+/// Keeps a round body on dry land: out of the bay and the lake, and inside [`LAND`].
 pub fn stay_in_world(p: Vec2, radius: f32) -> Vec2 {
-    let mut p = Vec2::new(p.x.clamp(-EDGE + radius, QUAY - radius), p.y.clamp(-EDGE + radius, EDGE - radius));
+    let mut p = stay_on_land(p, radius);
+    // The bay lies between two headlands. Out of it by the shorter way.
+    let (east, along) = (p.x - (QUAY - radius), EDGE + radius - p.y.abs());
+    if east > 0.0 && along > 0.0 {
+        if east < along {
+            p.x -= east;
+        } else {
+            p.y += along.copysign(p.y);
+        }
+    }
     let (c, r) = LAKE;
     let r = r + radius;
     let d = (p - c) / r;
@@ -517,6 +584,33 @@ mod tests {
     }
 
     #[test]
+    fn rays_and_feet_go_down_to_the_bed_past_the_shore() {
+        let mut w = wall();
+        let down = Vec3::new(1.0, -0.2, 0.0).normalize();
+        let flat = w.sweep(Vec3::new(30.0, 2.0, 0.0), down, 80.0, 0.0);
+        w.shore = Some(Shore { bed: |p| -((p.x - 35.0) * 0.1).clamp(0.0, 3.0), wheels: |p, _| p.min(Vec2::splat(36.0)) });
+        let wet = w.sweep(Vec3::new(30.0, 2.0, 0.0), down, 80.0, 0.0);
+        let there = Vec3::new(30.0, 2.0, 0.0) + down * wet;
+        assert!((flat - 10.2).abs() < 0.05 && wet > 11.0 && (there.y - w.ground(Vec2::new(there.x, 0.0), 1.0, 0.0)).abs() < 0.2, "{there}");
+        assert_eq!(w.sweep(Vec3::new(10.0, 2.0, 0.0), Vec3::NEG_Y, 80.0, 0.0), 2.0);
+        assert_eq!(w.keep_wheels(Vec2::new(50.0, 0.0), 1.0).x, 36.0);
+        // A beach on one half of the bay, a quay on the other.
+        let bed = |p: Vec2| {
+            if p.x < QUAY {
+                0.0
+            } else if p.y < 0.0 {
+                -(p.x - QUAY) * 0.05
+            } else {
+                -6.0
+            }
+        };
+        w.shore = Some(Shore { bed, wheels: |p, _| p });
+        let (beach, quay) = (w.ashore(Vec2::new(900.0, -50.0)), w.ashore(Vec2::new(900.0, 50.0)));
+        assert!((QUAY + 40.0..QUAY + 50.0).contains(&beach.x) && w.walks(beach, 0.3), "{beach}");
+        assert!((QUAY - 3.0..QUAY).contains(&quay.x) && !w.walks(Vec2::new(QUAY + 1.0, 50.0), 0.3), "{quay}");
+    }
+
+    #[test]
     fn rectangles_touch_with_the_smallest_push() {
         let unit = |x: f32, z: f32| (Vec2::new(x, z), Vec2::X, Vec2::Y, Vec2::new(1.0, 2.0));
         let c = rects(unit(1.8, 0.0), unit(0.0, 0.0)).unwrap();
@@ -528,6 +622,11 @@ mod tests {
     #[test]
     fn water_and_the_map_edge_are_closed() {
         assert!(stay_in_world(Vec2::new(900.0, 0.0), 0.3).x < QUAY);
+        // A step off a headland does not end 40 m away.
+        assert_eq!(stay_in_world(Vec2::new(640.0, 656.0), 0.3), Vec2::new(640.0, EDGE + 0.3));
+        let field = Vec2::new(-900.0, 150.0);
+        assert_eq!(stay_in_world(field, 1.3), field);
+        assert!(stay_in_world(Vec2::new(-5000.0, 0.0), 0.3).x > LAND.0.x);
         let p = stay_in_world(LAKE.0, 0.3);
         assert!(((p - LAKE.0) / LAKE.1).length() >= 1.0);
     }

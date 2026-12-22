@@ -4,6 +4,7 @@
 use crate::{
     car::{self, Car, Model, Pedals},
     collide::World,
+    join::water::Land,
     player::{HEIGHT, RADIUS, STEP_UP, Walker},
     ride,
 };
@@ -172,7 +173,8 @@ impl Sim {
     }
 
     /// One frame for everybody, in whole ticks. `focus` is where the player is; far bodies get coarser steps.
-    pub fn step(&mut self, models: &[Model], solids: &World, focus: Vec2, dt: f32) {
+    pub fn step<'a>(&mut self, models: &[Model], land: impl Into<Land<'a>>, focus: Vec2, dt: f32) {
+        let land = land.into();
         for a in &mut self.autos {
             a.car.impact = 0.0;
         }
@@ -182,9 +184,9 @@ impl Sim {
         for _ in 0..ticks as usize {
             self.tick = self.tick.wrapping_add(1);
             self.car_grid.fill(12.0, self.autos.iter().map(|a| flat(a.car.position)));
-            self.drive(models, solids, focus);
+            self.drive(models, land.solids, focus);
             self.guided(models);
-            self.walk(models, solids, focus);
+            self.walk(models, land, focus);
             for a in &mut self.autos {
                 if a.motion == Motion::Free && !a.driven && a.pedals.drive == 0.0 && a.resting() {
                     a.coasting = false;
@@ -330,7 +332,7 @@ impl Sim {
         }
     }
 
-    fn walk(&mut self, models: &[Model], solids: &World, focus: Vec2) {
+    fn walk(&mut self, models: &[Model], land: Land, focus: Vec2) {
         for (i, f) in self.feet.iter_mut().enumerate() {
             let far = flat(f.walker.position).distance_squared(focus);
             let turns = if f.player || far < 60.0 * 60.0 {
@@ -359,13 +361,14 @@ impl Sim {
             let most = if f.player { car::STEP } else { 1.0 / 28.0 };
             let steps = (time / most - 1e-3).ceil().max(1.0) as usize;
             let h = time / steps as f32;
+            let want = f.want * land.pace(f.walker.position);
             for step in 0..steps {
                 if lying {
-                    f.walker.slump(solids, h);
+                    f.walker.slump(land, h);
                 } else if k.down > 0.0 {
-                    f.walker.go(Vec2::ZERO, None, false, solids, h);
+                    f.walker.go(Vec2::ZERO, None, false, land, h);
                 } else {
-                    f.walker.go(f.want, f.face, jump && step == 0, solids, h);
+                    f.walker.go(want, f.face, jump && step == 0, land, h);
                 }
             }
             if k.down > 0.0 || k.limp {
@@ -383,10 +386,10 @@ impl Sim {
             }
             f.moved = true;
         }
-        self.crowd(solids);
+        self.crowd(land.solids);
         for i in 0..self.feet.len() {
             if !self.feet[i].dead {
-                self.off_cars(i, models, solids);
+                self.off_cars(i, models, land.solids);
             }
         }
     }

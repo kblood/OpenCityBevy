@@ -25,6 +25,7 @@ pub struct Places {
     pub prompt: Area,
     pub lines: Area,
     pub dash: Area,
+    pub flight: Area,
 }
 
 impl Places {
@@ -62,10 +63,11 @@ impl Places {
             prompt,
             lines,
             dash,
+            flight: Area::new(dash.x, dash.y - 50, dash.w, 48),
         }
     }
 
-    pub fn all(&self) -> [(&'static str, Area); 13] {
+    pub fn all(&self) -> [(&'static str, Area); 14] {
         [
             ("map", self.map),
             ("vitals", self.vitals),
@@ -80,6 +82,7 @@ impl Places {
             ("prompt", self.prompt),
             ("lines", self.lines),
             ("dash", self.dash),
+            ("flight", self.flight),
         ]
     }
 }
@@ -95,10 +98,11 @@ pub enum Icon {
     Police,
     Enemy,
     Car,
+    Air,
     /// The player's own marker.
     Marker,
 }
-pub const ICONS: [(Icon, &str); 8] = [
+pub const ICONS: [(Icon, &str); 9] = [
     (Icon::Mission, "Mission"),
     (Icon::Goal, "Goal"),
     (Icon::Shop, "Shop"),
@@ -106,6 +110,7 @@ pub const ICONS: [(Icon, &str); 8] = [
     (Icon::Police, "Police"),
     (Icon::Enemy, "Enemy"),
     (Icon::Car, "Your car"),
+    (Icon::Air, "Aircraft"),
     (Icon::Marker, "Marker"),
 ];
 pub const ROUTE_GOAL: Ink = [250, 224, 138, 255];
@@ -121,6 +126,7 @@ pub fn draw_icon(c: &mut Canvas, x: i32, y: i32, icon: Icon) {
         Icon::Police => (["ooooooo", "o#####o", "o#####o", "o##o##o", "oo###oo", ".oo#oo.", "..ooo.."], BLUE),
         Icon::Enemy => ([".......", "..ooo..", ".o###o.", ".o###o.", ".o###o.", "..ooo..", "......."], [252, 80, 80, 255]),
         Icon::Car => ([".ooooo.", ".o###o.", "o#ooo#o", "o#####o", "o#o#o#o", "o#####o", "ooo.ooo"], [79, 209, 255, 255]),
+        Icon::Air => (["..ooo..", "ooo#ooo", "o#####o", "ooo#ooo", ".oo#oo.", ".o###o.", ".ooooo."], [214, 226, 240, 255]),
         Icon::Marker => (["...o...", "..o#o..", ".o###o.", "o##o##o", ".o###o.", "..o#o..", "...o..."], ROUTE_MARKER),
     };
     c.stamp(x - 3, y - 3, &rows, ink);
@@ -377,6 +383,20 @@ pub struct BarShown {
     pub good: bool,
 }
 
+/// The instruments of an aircraft, in the steps that are drawn.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FlightShown {
+    pub height: i32,
+    /// Tenths of a metre a second.
+    pub climb: i32,
+    /// Degrees from north.
+    pub heading: u16,
+    /// Dots of the bar, 0 to 58.
+    pub power: Option<u8>,
+    pub word: &'static str,
+    pub alarm: bool,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Dash {
     pub speed: u32,
@@ -417,6 +437,7 @@ pub struct Shown {
     pub prompt: String,
     pub line: LineShown,
     pub dash: Option<Dash>,
+    pub flight: Option<FlightShown>,
 }
 
 const STAR: [&str; 9] =
@@ -669,6 +690,28 @@ fn draw_dash(c: &mut Canvas, a: Area, d: &Dash) {
     }
 }
 
+fn draw_flight(c: &mut Canvas, a: Area, f: &FlightShown) {
+    let right = a.x + a.w - 2;
+    let mut row = |i: i32, name: &str, value: &str, ink: Ink| {
+        c.edged(a.x + 2, a.y + 1 + i * LINE, name, 1, DIM);
+        c.edged_right(right, a.y + 1 + i * LINE, value, 1, ink);
+    };
+    if f.word.is_empty() {
+        row(0, "HDG", &format!("{:03}", f.heading), WHITE);
+    } else {
+        row(0, "", f.word, if f.alarm { RED } else { AMBER });
+    }
+    row(1, "ALT", &format!("{} m", f.height), WHITE);
+    let sinks = f.climb < -60 && f.height < 40;
+    row(2, "V/S", &format!("{:+.1}", f.climb as f32 / 10.0), if sinks { RED } else { WHITE });
+    if let Some(power) = f.power {
+        row(3, "PWR", "", WHITE);
+        let bar = Area::new(a.x + 1, a.y + a.h - 6, a.w - 2, 4);
+        c.rect(bar, DARK);
+        c.rect(Area::new(bar.x + 1, bar.y + 1, (power as i32).min(bar.w - 2), 2), AMBER);
+    }
+}
+
 /// Redraws the parts that differ from `last`; with no `last` it wipes the picture and draws all of them. Returns how many.
 pub fn draw(c: &mut Canvas, city: &CityMap, now: &Shown, last: Option<&Shown>) -> usize {
     let p = Places::of(c.width as i32, c.height as i32);
@@ -709,6 +752,9 @@ pub fn draw(c: &mut Canvas, city: &CityMap, now: &Shown, last: Option<&Shown>) -
     part!(line, p.lines, |v| draw_line(c, p.lines, v));
     part!(dash, p.dash, |v| if let Some(v) = v {
         draw_dash(c, p.dash, v)
+    });
+    part!(flight, p.flight, |v| if let Some(v) = v {
+        draw_flight(c, p.flight, v)
     });
     drawn
 }

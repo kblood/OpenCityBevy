@@ -45,9 +45,15 @@ impl Default for AimHelp {
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Wields(pub &'static str);
 
-/// On somebody who carries a box or drags a body: no gun, blow, block or cover on foot until it is gone. Written by core.
+/// On somebody who carries a box, drags a body or swims: the weapon is put away until it is gone, and no gun, blow, block or
+/// cover on foot. Written by core.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HandsFull;
+
+/// The story has taken the player's weapons, or their will to use them: nothing is drawn and no blow starts, on foot or in a car.
+/// What they own stays theirs. Written by core.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Unarmed(pub bool);
 
 /// How dark the screen is while the player is taken to the hospital or the station, 0 to 1, with a word on it. Drawn by the HUD.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]

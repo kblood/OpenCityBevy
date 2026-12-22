@@ -247,6 +247,22 @@ fn a_truck_knocked_far_away_drives_on() {
 }
 
 #[test]
+fn whoever_stands_far_from_every_road_is_reached_across_the_open_land() {
+    let mut g = Game::new(Vec3::new(-330.0, 0.0, 0.0), 5);
+    g.wanted(5, true);
+    let place = |g: &Game, e: Entity| g.app.world().get::<Body>(e).unwrap().at.distance(Vec3::new(-330.0, 0.0, 0.0));
+    let mut near = f32::INFINITY;
+    for _ in 0..120 {
+        g.run(1.0);
+        near = g.all::<Ride>().into_iter().map(|r| place(&g, r)).fold(near, f32::min);
+        if g.attacks > 0 {
+            break;
+        }
+    }
+    assert!(near < 60.0 && g.attacks > 0, "{near} m, {} shots", g.attacks);
+}
+
+#[test]
 fn a_long_fight_never_brings_more_than_the_total_and_leaves_nothing_behind() {
     let mut g = Game::new(STREET, 5);
     g.wanted(5, true);
@@ -312,6 +328,37 @@ fn the_helicopter_attacks_and_shots_bring_it_down() {
     let shown = *g.app.world().get::<Gunship>(ship).unwrap();
     assert!(shown.wreck && g.app.world().get::<Body>(ship).unwrap().at.y < 0.1, "{shown:?}");
     assert_eq!(g.blocks["army/shutter/wreck"], 2);
+}
+
+#[test]
+fn a_guest_goes_in_through_the_open_barrier_until_a_shot_falls() {
+    let mut g = Game::new(Vec3::new(0.0, 0.0, 400.0), 0);
+    g.app.world_mut().resource_mut::<Army>().has_depot = true;
+    let rule =
+        |g: &mut Game, guests: bool| *g.app.world_mut().resource_mut::<wants::DepotRules>() = wants::DepotRules { quiet: guests, guests };
+    let put = |g: &mut Game, at: Vec3| g.app.world_mut().get_mut::<Body>(g.me).unwrap().at = at;
+    rule(&mut g, true);
+    g.run(1.0);
+    for (x, z) in [(28.0, 601.0), (35.0, 601.0), (50.0, 601.0), (58.0, 612.0)] {
+        put(&mut g, Vec3::new(x, 0.0, z));
+        g.run(2.0);
+        assert_eq!(g.blocks["army/shutter/boom"], 0, "the barrier is up");
+    }
+    assert_eq!((g.stars.len(), g.depot.clone(), g.said.clone(), g.attacks), (0, vec![DepotEvent::Entered], vec![], 0));
+    let from = Vec3::new(58.0, 1.4, 612.0);
+    g.send(Fired { by: g.me, from, to: from + Vec3::Y * 20.0, hit: None });
+    g.run(4.0);
+    assert_eq!((g.stars.clone(), g.depot.clone()), (vec![4], vec![DepotEvent::Entered, DepotEvent::Alarm]));
+    assert!(g.blocks["army/shutter/boom"] > 0, "down, although the rule still says guest");
+    // A new visit, and the mission says that they were noticed.
+    rule(&mut g, false);
+    g.run(0.2);
+    rule(&mut g, true);
+    g.run(2.0);
+    assert_eq!((g.stars.len(), g.blocks["army/shutter/boom"]), (1, 0));
+    rule(&mut g, false);
+    g.run(0.2);
+    assert_eq!((g.stars.clone(), g.depot.len()), (vec![4, 4], 3));
 }
 
 #[test]

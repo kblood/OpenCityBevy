@@ -40,6 +40,12 @@ pub struct Light {
     pub fall: Vec3,
 }
 
+/// Small lamps that shine far at night: along a runway, on a pad. Where, and in which colour. **Core copies them** from whoever
+/// has some.
+#[derive(Clone, Debug, Default)]
+#[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
+pub struct Beacons(pub Vec<(Vec3, u32)>);
+
 /// How many vectors [`Light::block`] gives.
 pub const BLOCK: usize = ROWS + 2 * SPOTS + 2;
 impl Light {
@@ -82,6 +88,20 @@ pub struct Picture {
 impl Default for Picture {
     fn default() -> Picture {
         Picture { size: Vec2::new(320.0, 180.0), snap: 1.0, dither: true }
+    }
+}
+
+/// What lies between the eye and everything it sees, such as water: changes the rows of the light before a material gets them.
+/// **Written by core** before `plugin::Lit`.
+#[cfg(feature = "game")]
+#[derive(Default, bevy::prelude::Resource)]
+pub struct Veil(pub Option<Box<dyn Fn(&mut [Vec4; BLOCK]) + Send + Sync>>);
+#[cfg(feature = "game")]
+impl Veil {
+    pub fn over(&self, rows: &mut [Vec4; BLOCK]) {
+        if let Some(veil) = &self.0 {
+            veil(rows);
+        }
     }
 }
 

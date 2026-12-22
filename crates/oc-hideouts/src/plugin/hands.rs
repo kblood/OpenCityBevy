@@ -23,6 +23,8 @@ pub(crate) enum Target {
     Body(usize, usize),
     Fuse(usize),
     Loose(usize),
+    /// The hideout, its lift, and the end that the player stands at.
+    Lift(usize, usize, usize),
 }
 
 /// Slows the player down. After everybody has said how they want to walk.
@@ -62,6 +64,9 @@ fn target(g: &mut Gangs, at: Vec3, world: &Solids) -> Option<Target> {
         let site = &g.sites[i];
         for (k, t) in site.things.iter().enumerate() {
             offer(t.at, 1.5, Target::Thing(i, k));
+        }
+        for (k, lift) in l.lifts.iter().enumerate() {
+            lift.ends.iter().enumerate().for_each(|(end, e)| offer(e.1, 1.1, Target::Lift(i, k, end)));
         }
         if !site.lights_out && site.squad.is_some() {
             offer(l.fuse, 1.0, Target::Fuse(i));
@@ -180,6 +185,14 @@ pub(crate) fn hands(mut gangs: ResMut<Gangs>, a: Around, mut cars: Mine, mut pro
                 let (key, _, load) = g.loose.remove(k);
                 out.blocks.write(Blocks { key: format!("hideouts/box/loot/{key}"), blocks: Vec::new() });
                 carry(g, me, load, &mut out);
+            }
+        }
+        Target::Lift(i, k, end) => {
+            let (there, at, yaw) = LAYOUTS[i].lifts[k].ends[1 - end];
+            prompt.offer(RANK, format!("E  LIFT TO {}", there.to_uppercase()));
+            if use_it {
+                out.teleport.write(Teleport { who: me, at, yaw });
+                out.sound("door", at + Vec3::Y, 0.6);
             }
         }
         Target::Body(i, k) => {

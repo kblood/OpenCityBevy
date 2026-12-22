@@ -249,6 +249,7 @@ struct Frame<'a> {
 
 /// Walks to `to` and says whether it is there.
 fn go(f: &mut Frame, body: &Body, t: &mut Trooper, walk: &mut Walk, to: Vec2, speed: f32) -> bool {
+    let to = f.solids.ashore(to);
     walk.way = t.walker.way(f.solids, &f.cars, body.at, to, f.now, f.dt, &mut f.plans);
     walk.speed = speed;
     flat(body.at).distance(to) < 0.6
@@ -491,7 +492,8 @@ pub fn round_ends(p: &Army, out: &mut Out, by: Entity, from: Vec3, to: Vec3, hit
     out.effect(Fx::Muzzle, from, way, 1.4);
     out.effect(Fx::Tracer, from, to - from, 1.0);
     let Some(who) = hit else {
-        out.effect(Fx::Dust, to, -way, 0.8);
+        let wet = to.y < crate::SEA;
+        out.effect(if wet { Fx::Splash } else { Fx::Dust }, if wet { to.with_y(crate::SEA) } else { to }, -way, 0.8);
         return;
     };
     if p.car(who).is_some() {

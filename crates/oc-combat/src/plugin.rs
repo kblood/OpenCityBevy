@@ -14,7 +14,7 @@ use crate::{
     health::Balance,
     melee::{Fighter, Turns},
     trace::{Car, Pose, Someone},
-    wants::{AimHelp, Blackout, Cuffed, HandsFull, InCover, ShotCar, TurnView, Wields},
+    wants::{AimHelp, Blackout, Cuffed, HandsFull, InCover, ShotCar, TurnView, Unarmed, Wields},
     weapons::{Arms, Recoil, find},
 };
 use bevy::{
@@ -34,6 +34,7 @@ impl Plugin for CombatPlugin {
             .init_resource::<AimHelp>()
             .init_resource::<Blackout>()
             .init_resource::<InCover>()
+            .init_resource::<Unarmed>()
             .init_resource::<trip::Away>()
             .init_resource::<Manners>()
             .insert_resource(Luck(Dice(0x0C0B)));
@@ -109,15 +110,14 @@ pub struct Combatant {
     shown_at: f64,
     shot_told_at: f64,
     fight_told_at: f64,
-    /// Fastest drop since the feet left the ground, and seconds under water.
+    /// Fastest drop since the feet left the ground.
     fall: f32,
-    under: f32,
     /// The car they sat in last frame: its speed and whether it is a bike.
     ride: Option<(f32, bool)>,
     /// Head height while crouched behind cover; the wall's normal and what still comes through.
     low: Option<f32>,
     shield: Option<(Vec2, f32)>,
-    /// Sits in a car; the weapon too big for it; what the road does to the aim.
+    /// Sits in a car; the weapon that waits until there is room or a hand for it; what the road does to the aim.
     sits: bool,
     stowed: Option<&'static str>,
     shake: Shake,
@@ -190,7 +190,8 @@ struct One {
     seated: Option<&'static Seated>,
     dead: Option<&'static Dead>,
     player: Has<Player>,
-    burdened: Has<HandsFull>,
+    /// No hand free for a weapon.
+    busy: Has<HandsFull>,
 }
 type Folk<'w, 's> = Query<'w, 's, One>;
 type Cars<'w, 's> = Query<'w, 's, (Entity, &'static Body, &'static Vehicle), Without<Person>>;

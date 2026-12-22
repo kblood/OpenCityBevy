@@ -534,7 +534,7 @@ impl Squad {
             }
             if self.lights_out && !self.guards.iter().any(|g| g.up() && matches!(g.mind, Mind::Switch { .. })) {
                 let at = s.layout.fuse;
-                let idle = |g: &Guard| g.up() && matches!(g.mind, Mind::Routine);
+                let idle = |g: &Guard| g.up() && matches!(g.mind, Mind::Routine) && (g.at.y - at.y).abs() < 12.0;
                 let next = (0..self.guards.len())
                     .filter(|i| idle(&self.guards[*i]))
                     .min_by(|a, b| self.guards[*a].at.distance(at).total_cmp(&self.guards[*b].at.distance(at)));
@@ -671,7 +671,7 @@ impl Squad {
             Mind::Fight => self.fight(i, s),
             Mind::Search { spot, there } => {
                 let Some(goal) = spot else {
-                    let spot = self.somewhere(s);
+                    let spot = self.somewhere(at, s);
                     self.guards[i].mind = Mind::Search { spot: Some(spot.unwrap_or(at)), there: None };
                     return;
                 };
@@ -833,15 +833,17 @@ impl Squad {
         }
     }
 
-    /// A place to look at, near where the prey was last.
-    fn somewhere(&mut self, s: &Scene) -> Option<Vec3> {
-        let around = self.last_known.unwrap_or(s.layout.at);
+    /// A place for the one at `me` to look at, near where the prey was last. Each searches his own floor.
+    fn somewhere(&mut self, me: Vec3, s: &Scene) -> Option<Vec3> {
+        let floor = s.layout.floor(me.y);
+        let here = |p: &Vec3| s.layout.floor(p.y) == floor;
+        let around = self.last_known.filter(here).unwrap_or(if s.layout.floors.len() > 1 { me } else { s.layout.at });
         if s.nav.nodes.is_empty() {
             return None;
         }
         (0..40).map(|_| s.nav.nodes[self.dice.roll() as usize % s.nav.nodes.len()].at).find(|p| {
             let far = flat(*p - around).length();
-            s.layout.holds(*p, -0.6) && far > 2.0 && far < 17.0 && (p.y - s.layout.at.y).abs() < 0.4
+            s.layout.holds(*p, -0.6) && far > 2.0 && far < 17.0 && (p.y - floor).abs() < 0.4
         })
     }
 }
