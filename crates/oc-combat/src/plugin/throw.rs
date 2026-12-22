@@ -334,10 +334,12 @@ pub fn forget(
     mut restored: MessageReader<Restored>,
     old: Query<Entity, Or<(With<Missile>, With<Cloud>)>>,
     mut burning: ResMut<Burning>,
+    mut foes: ResMut<foes::Foes>,
 ) {
     if restored.read().count() == 0 {
         return;
     }
+    foes.start_anew();
     old.iter().for_each(|e| commands.entity(e).try_despawn());
     burning.fires.clear();
 }

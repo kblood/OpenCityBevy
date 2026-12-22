@@ -61,6 +61,13 @@ pub struct Foes {
     cough_at: f64,
 }
 
+impl Foes {
+    /// Another game was loaded, maybe while this one was paused and [`plan`] did not run: it calls everything off when it next does.
+    pub fn start_anew(&mut self) {
+        self.look_at = f64::INFINITY;
+    }
+}
+
 /// One of a side, as seen in a look round.
 struct Member {
     id: Entity,

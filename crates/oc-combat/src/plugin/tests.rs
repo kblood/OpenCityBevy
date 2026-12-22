@@ -999,6 +999,18 @@ fn a_throw_is_called_off_when_the_player_is_gone_or_another_game_comes() {
 }
 
 #[test]
+fn a_game_loaded_from_the_pause_menu_calls_a_throw_off_too() {
+    let mut s = Street::new(vec![]);
+    let who = s.shouted();
+    s.app.world_mut().resource_mut::<Pressed>().focus = Focus::Paused;
+    s.send(Restored);
+    s.run(0.1);
+    s.app.world_mut().resource_mut::<Pressed>().focus = Focus::Game;
+    assert!(s.watch(3.0, |l: &throw::Launch| l.thing).is_empty());
+    assert!(s.app.world().get::<Combatant>(who).unwrap().arms.all().is_empty());
+}
+
+#[test]
 fn nobody_throws_at_the_place_where_the_player_died() {
     let mut s = Street::new(vec![]);
     let who = s.member("hideouts", 12.0);
