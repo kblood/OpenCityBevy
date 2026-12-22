@@ -196,7 +196,7 @@ fn guards_come_with_the_player_and_go_again() {
     let mut game = Game::new(l.at + Vec3::X * 150.0);
     game.run(1.0);
     assert_eq!((game.heard().people, game.hideout(i).guards), (0, 4), "nobody is made far away");
-    assert!(game.heard().blocks.contains(&"hideouts/lock-ups".into()) && game.heard().blocks.len() == 18);
+    assert!(game.heard().blocks.contains(&"hideouts/lock-ups".into()) && game.heard().blocks.len() == 3 * LAYOUTS.len());
     game.go(l.at + Vec3::X * 100.0);
     game.wait(i);
     assert_eq!((game.heard().people, game.heard().weapons), (4, 4));
@@ -267,6 +267,45 @@ fn a_mission_keeps_a_place_and_puts_its_own_thing_there() {
     game.send(Unreserve { by });
     game.run(0.1);
     assert_eq!(game.hideout(i).reserved_by, "");
+}
+
+#[test]
+fn nobody_reaches_through_a_wall() {
+    let (i, l) = site("show-home");
+    let mut game = Game::new(l.at + Vec3::Z * 70.0);
+    game.wait(i);
+    game.all_asleep(i);
+    // The safe stands against the west wall; this is the lawn behind it.
+    game.go(Vec3::new(l.at.x - 8.0, l.at.y, l.safe.z));
+    game.hold(Action::Interact, 4.0);
+    assert_eq!((game.heard().paid, game.app.world().resource::<Prompt>().rank), (0, 0));
+}
+
+#[test]
+fn a_guest_is_left_alone_until_he_takes_something() {
+    let (i, l) = site("sunray-motel");
+    let mut game = Game::new(l.at + Vec3::Z * 60.0);
+    game.send(Reserve { by: "m".into(), hideout: l.id.into(), fresh: true });
+    game.send(SetTruce { hideout: l.id.into(), on: true });
+    game.run(0.1);
+    game.wait(i);
+    let hut = l.marks.iter().find(|m| m.0 == "transmitter").unwrap().1;
+    assert_eq!(game.hideout(i).marks, l.marks);
+    // Upright, in the light, before the one at the door.
+    for at in [l.at + Vec3::new(1.0, 0.0, -2.0), hut] {
+        game.go(at);
+        game.run(15.0);
+    }
+    assert!(!game.news().contains(&What::Seen) && game.app.world().resource::<Noticed>().notice == 0.0, "{:?}", game.news());
+    let cash = l.loot.iter().find(|x| x.id == "cash-2").unwrap().at;
+    game.go(cash.with_y(l.at.y) + Vec3::Z * 1.0);
+    game.hold(Action::Interact, 0.1);
+    assert!(game.heard().paid > 0 && !game.gangs().sites[i].truce, "no guest does that");
+    game.send(SetTruce { hideout: l.id.into(), on: true });
+    game.send(Unreserve { by: "m".into() });
+    game.run(0.1);
+    game.run(0.1);
+    assert!(game.hideout(i).reserved_by.is_empty());
 }
 
 #[test]

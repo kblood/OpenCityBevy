@@ -1,7 +1,10 @@
 //! What the player does with his hands there: safe, loot, boxes, people on the ground, the fuse box, stones and whistles.
 
 use super::*;
-use crate::{layout::What as Kind, sense::wrap, sense::yaw_to};
+use crate::{
+    layout::What as Kind,
+    sense::{in_hand, wrap, yaw_to},
+};
 
 /// Above what the crowd says, below what a mission wants.
 const RANK: u8 = 7;
@@ -33,13 +36,13 @@ pub(crate) fn burden(gangs: Res<Gangs>, mut me: Query<&mut Walk, With<Player>>) 
 }
 
 /// What is in reach, the nearest first.
-fn target(g: &mut Gangs, at: Vec3) -> Option<Target> {
+fn target(g: &mut Gangs, at: Vec3, world: &Solids) -> Option<Target> {
     let mut best: Option<(f32, Target)> = None;
     // Somebody who lies before the safe does not hide it.
     let mut body: Option<(f32, Target)> = None;
     let mut offer = |p: Vec3, reach: f32, what: Target| {
         let far = flat(p - at).length();
-        if far < reach && (p.y - at.y).abs() < 1.4 && best.is_none_or(|b| far < b.0) {
+        if far < reach && (p.y - at.y).abs() < 1.4 && best.is_none_or(|b| far < b.0) && in_hand(world, at, p) {
             best = Some((far, what));
         }
     };
@@ -63,7 +66,13 @@ fn target(g: &mut Gangs, at: Vec3) -> Option<Target> {
         }
         for (k, d) in site.squad.iter().flat_map(|s| s.guards.iter().enumerate()) {
             let far = flat(d.at - at).length();
-            if d.down.is_some() && !busy && far < 1.2 && (d.at.y - at.y).abs() < 1.4 && body.is_none_or(|b| far < b.0) {
+            if d.down.is_some()
+                && !busy
+                && far < 1.2
+                && (d.at.y - at.y).abs() < 1.4
+                && body.is_none_or(|b| far < b.0)
+                && in_hand(world, at, d.at)
+            {
                 body = Some((far, Target::Body(i, k)));
             }
         }
@@ -101,7 +110,7 @@ pub(crate) fn hands(mut gangs: ResMut<Gangs>, a: Around, mut cars: Mine, mut pro
     }
     lure(g, &a, body, &mut out);
 
-    let Some(what) = target(g, body.at) else {
+    let Some(what) = target(g, body.at, a.solids()) else {
         g.hold = (None, 0.0);
         if g.carried.is_some() {
             prompt.offer(RANK - 1, "E  PUT IT DOWN");
@@ -188,6 +197,7 @@ fn take(g: &mut Gangs, i: usize, k: usize, me: Entity, now: f64, cars: &mut Mine
     let worth = if x.what == Kind::Safe { r.worth(x.worth, i as u64) } else { x.worth };
     let site = &mut g.sites[i];
     site.stale = true;
+    site.truce = false;
     // Before their eyes there is nothing to talk about.
     if site.squad.as_ref().is_some_and(|s| s.guards.iter().any(|q| q.up() && q.sees)) {
         site.hostile_until = now + 30.0;

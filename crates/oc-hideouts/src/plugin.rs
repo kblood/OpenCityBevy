@@ -36,7 +36,7 @@ impl Plugin for HideoutsPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<Reserve>().add_message::<Reserved>().add_message::<Unreserve>().add_message::<PlaceThing>();
         app.add_message::<SetAlarm>().add_message::<HideoutNews>().add_message::<Blocks>().add_message::<Sleep>();
-        app.add_message::<Rumour>().add_message::<LayBoat>();
+        app.add_message::<SetTruce>().add_message::<Rumour>().add_message::<LayBoat>();
         app.init_resource::<Gangs>().init_resource::<Lamps>().init_resource::<Noticed>().insert_resource(news::list());
         let think = (tend, listen, hands::hands, hands::buyers, street::rides, squads, street::hunt).chain();
         app.add_systems(Update, think.in_set(Phase::Think).run_if(resource_exists::<Town>));
@@ -95,6 +95,8 @@ struct Site {
     reserved_by: String,
     things: Vec<Thing>,
     hostile_until: f64,
+    /// The player is a guest here.
+    truce: bool,
     key_car: Option<Entity>,
     ride: Option<Ride>,
     /// Loot was taken or put there: draw it anew.
@@ -492,11 +494,11 @@ fn squads(mut gangs: ResMut<Gangs>, a: Around, mut folk: Query<Folk, (With<Unifo
                 layout: l,
                 now,
                 dt: TICK,
-                prey: (!dead).then_some(prey),
+                prey: (!dead && !site.truce).then_some(prey),
                 hostile: now < site.hostile_until || armed && l.holds(body.at, 0.0),
                 fog: a.weather.as_ref().map_or(0.0, |w| w.fog),
             };
-            noises.iter().for_each(|n| squad.hear(&scene, n, &mut news));
+            noises.iter().filter(|_| !site.truce).for_each(|n| squad.hear(&scene, n, &mut news));
             for t in (0..ticks).rev() {
                 scene.now = now - f64::from(t as f32 * TICK);
                 squad.think(&scene, &mut news);
