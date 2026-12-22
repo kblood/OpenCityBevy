@@ -1,0 +1,55 @@
+{
+  "id": "nothing-to-keep",
+  "name": "Nothing to Keep",
+  "giver": "Halvard Quill",
+  "giver_seed": 6200,
+  "about": "A barge lost a ship's lamp in the bay. I'm the lighthouse keeper. You can see how the two belong together.",
+  "pays": 480,
+  "after": ["high-water"],
+  "side": {
+    "who": "halvard",
+    "hails": ["Halvard: You there! You look like somebody with lungs!"],
+    "radio": { "quiet-hours": "The lighthouse keeper called. He stands on the quay, and he asks whether anybody can dive." }
+  },
+  "start": [605.3, 122.0],
+  "people": {
+    "halvard": { "name": "Halvard", "seed": 6200, "at": [605.3, 125.0], "yaw": 1.5708, "does": "waits" }
+  },
+  "cars": {
+    "rib": { "name": "the harbour's boat", "model": "harbour_rib", "paint": "#d9772e", "at": [645.4, 57.4], "yaw": 1.5708 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["halvard"], "radius": 7.0, "text": "Talk to the old man on the quay.",
+      "lines": [
+        "Halvard: Halvard Quill. I'm the lighthouse keeper.",
+        "Remy: There's no lighthouse.",
+        "Halvard: That is the difficult part of the job.",
+        "Halvard: A barge lost a ship's lamp out there. Brass, with a glass like a wedding cake.",
+        "Remy: And you want it.",
+        "Halvard: I've rung the radio every night for six years. I'd like to have something to say.",
+        "Halvard: The orange boat at the pontoon has its key in. The harbour trusts people. I don't."
+      ] },
+    { "goal": "enter", "car": "rib", "text": "Take the orange boat at the pontoon." },
+    { "goal": "go", "car": "rib", "to": [702.0, 300.0], "radius": 14.0, "text": "Sail to where the barge lost the lamp.",
+      "says": [
+        "Halvard: South and out! Where the water goes from green to none of your business!",
+        "Remy: How do you know the place?",
+        "Halvard: I was awake. I saw it go in. It was still lit."
+      ] },
+    { "goal": "collect", "at": [[702.0, 300.0], [714.0, 312.0], [708.0, 286.0]], "radius": 2.6, "level": [-8.6, -5.4],
+      "text": "Dive for the lamp and the two halves of its glass. Hold {crouch}." },
+    { "goal": "deliver", "car": "rib", "to": [659.0, 66.0], "radius": 10.0, "text": "Bring the lamp in to the pontoon." },
+    { "goal": "talk", "with": ["halvard"], "radius": 7.0, "text": "Take the lamp to Halvard on the quay.",
+      "lines": [
+        "Halvard: Look at that. There's a limpet on it. It can stay.",
+        "Remy: It needs a housing. And a tower. And a ship.",
+        "Halvard: One thing after the other.",
+        "Remy: What will you do with it until then?",
+        "Halvard: Polish it, and look out. That is most of the job.",
+        "Remy: And the rest?",
+        "Halvard: Being awake."
+      ] }
+  ],
+  "thanks": "$n, out of the tin. The lamp is on the kitchen table now. I eat standing up.",
+  "news": { "quiet-hours": "The lighthouse keeper called. He has a lamp. He read us the number on the glass, twice." }
+}

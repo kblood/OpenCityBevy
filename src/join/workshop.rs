@@ -66,7 +66,7 @@ fn from_the_bay(
         let Ok((vehicle, his)) = cars.get(a.car) else { continue };
         match subject(&vehicle.model) {
             Ok(subject) => _ = enter.write(Enter { car: a.car, place: a.place.into(), subject, his }),
-            Err(why) => _ = notice.write(Notice { text: why.into(), big: false }),
+            Err(why) => _ = notice.write(Notice { text: why.into(), big: false, answer: true }),
         }
     }
 }
@@ -171,7 +171,7 @@ pub(super) fn books(
                 book.note(car.id, &tuned.0);
             }
             if !std::mem::replace(told, true) {
-                notice.write(Notice { text: "Stop your car on the drive of your garage to work on it".into(), big: false });
+                notice.write(Notice { text: "Stop your car on the drive of your garage to work on it".into(), big: false, answer: false });
             }
         }
         book.keep(|id| cars.iter().any(|c| c.id == id));

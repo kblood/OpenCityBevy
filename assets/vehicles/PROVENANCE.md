@@ -19,6 +19,7 @@ No outside mesh, texture or photo is used. Licence: MIT, like the code.
 | `tarn_offroad` | Off-roader with the spare wheel at the back. |
 | `carter_van` | Delivery van whose load space is open at the back. |
 | `sirel_sport` | Low sports car with the engine behind the seats. |
+| `tow_truck` | Truck with a deck and a crane; the cab takes the body paint. |
 | `basalt_roadster`, `pip_commuter`, `wisp_scooter`, `drover_chopper` | The motorbikes, sized from `crates/oc-vehicles/src/bikes.rs`. |
 
 Names, makes and liveries are invented. Cars have the format `opencity-bevy.car.v1` of `assets/cars`; bikes have

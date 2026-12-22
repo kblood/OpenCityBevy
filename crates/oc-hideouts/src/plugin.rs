@@ -40,7 +40,7 @@ impl Plugin for HideoutsPlugin {
         app.add_message::<SetTruce>().add_message::<Rumour>().add_message::<LayBoat>();
         app.add_message::<Haul>().init_resource::<Boxes>();
         app.init_resource::<Gangs>().init_resource::<Lamps>().init_resource::<Noticed>().insert_resource(news::list());
-        app.init_resource::<Smokes>();
+        app.init_resource::<Smokes>().init_resource::<Disguise>();
         let think = (tend, listen, hands::hands, hands::buyers, street::rides, squads, street::hunt).chain();
         app.add_systems(Update, think.in_set(Hands).in_set(Phase::Think).run_if(resource_exists::<Town>));
         app.add_systems(Update, hands::burden.after(Phase::Think).before(Phase::Move));
@@ -101,6 +101,8 @@ struct Site {
     hostile_until: f64,
     /// The player is a guest here.
     truce: bool,
+    /// So it is without any mission, as in a building of his own: it holds again when a mission is over.
+    lasting: bool,
     key_car: Option<Entity>,
     ride: Option<Ride>,
     /// Loot was taken or put there: draw it anew.
@@ -172,6 +174,7 @@ type Me = (Entity, &'static Body, Option<&'static Seated>, Has<Dead>);
 pub(crate) struct Around<'w, 's> {
     town: Res<'w, Town>,
     smokes: Res<'w, Smokes>,
+    disguise: Res<'w, Disguise>,
     clock: Res<'w, Clock>,
     weather: Option<Res<'w, Weather>>,
     pressed: Res<'w, Pressed>,
@@ -233,7 +236,7 @@ impl Out<'_, '_> {
         }
     }
     fn notice(&mut self, text: impl Into<String>) {
-        self.notice.write(Notice { text: text.into(), big: false });
+        self.notice.write(Notice { text: text.into(), big: false, answer: false });
     }
     fn sound(&mut self, name: &str, at: Vec3, volume: f32) {
         self.sound.write(PlaySound { name: name.into(), at: Some(at), volume, pitch: 1.0 });
@@ -260,12 +263,25 @@ impl Out<'_, '_> {
 }
 
 fn gun(weapon: &str) -> bool {
-    !matches!(weapon, "bat" | "knife" | "")
+    Hands::of(weapon).is_gun()
 }
 
 impl Site {
     fn nav(&self) -> Option<&Nav> {
         self.nav.as_ref()?.get().filter(|n| !n.nodes.is_empty())
+    }
+    /// The player is a guest from now on, and all that was is forgotten.
+    fn make_peace(&mut self) {
+        (self.truce, self.hostile_until) = (true, 0.0);
+        if let Some(squad) = &mut self.squad {
+            squad.calm(&mut Vec::new());
+            // Who lies there from before is no reason for a new alarm.
+            squad.guards.iter_mut().filter_map(|g| g.down.as_mut()).for_each(|d| d.found = true);
+        }
+    }
+    /// No guest behaves like this.
+    fn fall_out(&mut self) {
+        (self.truce, self.lasting) = (false, false);
     }
     fn open(&mut self, now: f64) -> &mut Visit {
         self.visit.get_or_insert_with(|| Visit { last: now, ..default() })
@@ -414,6 +430,10 @@ fn leave(site: &mut Site, i: usize, ledger: &mut Ledger, day: u32, told: &mut Ve
                 r.empty.push(p);
             }
         }
+        if !r.empty.is_empty() && r.back_on.is_none() {
+            // Nothing is missing but the people, so others come tomorrow.
+            r.back_on = Some(day + 1);
+        }
     }
     told.push((i, What::Left { unseen: !v.seen && !v.alarm, cleared: v.cleared, looted: v.safe || v.worth > 0, alive }));
     bonus
@@ -493,6 +513,10 @@ fn squads(mut gangs: ResMut<Gangs>, a: Around, mut folk: Query<Folk, (With<Unifo
             && let Some((_, body, seated, dead)) = me
         {
             let light = if squad.lights_out { day } else { sense::light_at(a.solids(), &l.bulbs, day, body.at) };
+            // One of their own in the half-dark, until somebody looks twice.
+            let calm = !squad.alarm && !armed && now >= site.hostile_until;
+            let like = a.disguise.0.filter(|d| calm && d.0 == l.group.id).map_or(0.0, |d| d.1);
+            let light = light * (1.0 - 0.75 * like.clamp(0.0, 1.0));
             let (speed, crouched) = (flat(body.velocity).length(), a.pressed.is(Action::Crouch) && seated.is_none());
             let prey = Prey { at: body.at, speed, crouched, in_car: seated.is_some(), light };
             let mut scene = Scene {

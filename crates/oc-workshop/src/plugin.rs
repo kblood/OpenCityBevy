@@ -88,7 +88,7 @@ fn work(
     let ours = menu.owner == OWNER;
     let mut shut = !ours || !drives || !on_lift;
     if wanted.stars > 0 && !shut {
-        notice.write(Notice { text: "The mechanics want no trouble with the police".into(), big: false });
+        notice.write(Notice { text: "The mechanics want no trouble with the police".into(), big: false, answer: true });
         shut = true;
     }
     let mut cash = wallet.cash;

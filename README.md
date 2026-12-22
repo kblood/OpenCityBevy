@@ -35,6 +35,10 @@ On foot:
 | V | right stick click | punch, swing |
 | B | RB | block |
 | Mouse wheel | left, right | change weapon |
+| Tab, held | right, held | weapon wheel: point with the mouse or the right stick, let go to take it |
+| Right mouse, then left | LT, then RT | with something to throw in hand: show where it lands, throw it |
+| Shift, aiming through a glass | LB | hold your breath, so that the sight lies still |
+| E, at a live grenade or can | B | throw it back |
 | C and R, with bare hands | | whistle, so that a guard comes to look |
 | C and B | | throw a stone |
 
@@ -52,8 +56,11 @@ In a car or on a motorbike (A and D lean it into the turn, Space is the rear bra
 | . (period), , (comma) | right | next, last radio station |
 | Right mouse, left mouse | LB, RB | aim and fire out of the car |
 | Mouse wheel | left | change weapon |
+| Tab, held | right, held | weapon wheel; only what fits out of the window is taken |
 
 In the water: C dives, Space comes up and climbs out at ladders and jetties, Shift swims faster. F boards a boat from a pontoon or out of the water, and gets off again. A boat steers like a car; under sail W and S work the sheet.
+
+Animals live here too. Pigeons, gulls and strays keep away from people who run and from noise; go slowly, or crouch, and E strokes a dog or a cat. Alligators lie on the banks of the lake and warn before they snap. Far out in the bay are dolphins, a manta and a shark, which swims rounds about a swimmer before it bites: leave the water, or hit it. Hurting an animal earns nothing; it lies stunned for a while and runs off.
 
 In an aircraft (F gets in and out; in the air it jumps, and Space opens the parachute):
 
@@ -68,9 +75,13 @@ The airfield is west of the city, at the end of the road through the fields; an 
 
 The story begins on the phone: when it rings, take it out with T and answer. It goes on the same way, and the phone also keeps messages and other jobs.
 
-Nine shops can be bought at their own counters, where the money they earn is also collected. Four homes are for sale too, each with a bed to save the game in, and a broker on the quay sells boats and aircraft. [docs/ECONOMY.md](docs/ECONOMY.md) has the prices.
+The phone also has a camera: left mouse takes a picture, the wheel zooms, R turns it round, T puts it away. Twenty-four pictures are kept beside the saved games. On Windowsill, the city's own feed, people post what has just happened, and your pictures get hearts. Whoever films a crime tells the police. Photo mode in the pause menu stops the world for a free camera with the hour, tilt, zoom and colours, and saves full-size pictures to the folder `pictures` there.
+
+Nine shops can be bought at their own counters, where the money they earn is also collected. Four homes are for sale too, each with a bed to save the game in, and a broker on the quay sells boats and aircraft. Thread & Tack sells clothes and the barber does hair, beards and tattoos; what you own hangs in every home of yours and goes with you in the boot of your car. The police look for the clothes that were described, so changing where nobody sees it helps. [docs/ECONOMY.md](docs/ECONOMY.md) has the prices.
 
 From two stars on the police have boats out on the bay, and they warn before they shoot.
+
+They know only what somebody saw or told them. Out of sight, other clothes or another car break the description that goes over the radio. In a chase some cars box you in while others wait at the crossings ahead; from three stars one nudges you, after a warning. On foot they search alleys, bins, parked cars and the ways into hideouts, with torches at night, and ask people who saw you. A dog follows where you walked: a car or water breaks the trail, E shakes it off, R gives up. One car comes in plain paint, and at four stars a tactical team uses smoke. Whoever gives up with E, also out of a standing car, keeps their weapons and pays half the bail. At one star a tired officer who is alone may take money (R).
 
 Sawgrass Tower stands downtown. Its lobby is open to everybody. Lifts go to the 30th floor, where nobody is welcome, and there is room for a helicopter on the roof.
 
@@ -145,6 +156,8 @@ This makes a folder that runs by double-click, with no Rust and no Visual C++ pa
 | `src/look.rs`, `assets/sky/retro.wesl` | the look: small textures, light, fog, dithering |
 | `src/game.rs` | loading, the camera, what the program knows of its player |
 | `src/stage.rs` | drawing |
+| `src/farewell.rs` | what the player is told when the game cannot go on |
+| `src/limit.rs` | the frame limit, and fewer frames while nobody looks |
 | `src/systems.rs`, `src/join/` | adds the plugin of every system, and passes on what one tells another |
 | `src/ride.rs` | motorbikes |
 | `src/headless.rs`, `src/bot.rs` | the run without a picture, and the player that plays by itself |

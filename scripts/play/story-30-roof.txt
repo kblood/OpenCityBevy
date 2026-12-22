@@ -25,7 +25,11 @@ shot pad
 out
 wait 2
 board linden_saloon 60
-onto 100 call the diner
+# Down the street west of the tower, and over the open ground behind it.
+drive 446 92 12
+taxi 480 93 5 5
+hold space 2
+onto 20 call the diner
 shot parked
 won 60
 wait 3

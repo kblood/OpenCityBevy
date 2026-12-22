@@ -1,0 +1,22 @@
+# Tove Brannock 1, Proof: the clearing van behind the mover's back, and a jar that does not like corners.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+mission proof
+wait 2
+shot start
+onto 60 clearing van
+behind -400.6 320 60
+shot the-mover
+board tolvan_box 40
+reach 10 cold cellar in midrise
+shot driving
+onto 100 give tove the jar
+state
+shot cellar
+won 90
+wait 3
+shot paid
+state

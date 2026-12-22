@@ -1,0 +1,49 @@
+# The police work together: the plain car, the search with torches, the dog, and the team at four stars.
+#   node scripts/smoke.mjs --play scripts/play/tactics.txt --out test-results/tactics
+# Look at: 1 the first car; 2 the plain grey one, without a mark on the map until its crew is out; 3 and 4 torches that light the
+# ground, and with luck the dog and its handler; 5 the dark car of the team; 6 the team on foot in dark dress; 7 and 8 its smoke.
+title off
+wait 2
+tap backspace 3
+hour 14
+weather clear
+guard
+place 250 256 0
+wait 2
+stars 2
+roam 90 police_saloon
+near police_saloon 14
+gaze police_saloon 1.5
+shot 1-first-car
+place 250 256 0
+roam 90 linden_saloon
+near linden_saloon 14
+gaze linden_saloon 1.5
+shot 2-plain-car
+state
+hour 23
+place 250 256 0
+roam 20
+shot 3-torches
+roam 20
+shot 4-search
+state
+hour 14
+place 250 256 0
+stars 4
+roam 120 halden_suv
+near halden_suv 16
+gaze halden_suv 1.5
+shot 5-team-car
+place 250 256 0
+roam 15
+near halden_suv 18
+gaze halden_suv 1.5
+shot 6-team
+give pistol 60
+wait 1
+fire 2
+shot 7-smoke
+wait 2
+shot 8-smoke
+state

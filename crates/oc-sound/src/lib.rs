@@ -5,6 +5,7 @@
 //! needs a sound device, so everything can be tested in silence.
 
 pub mod ambience;
+pub mod animals;
 pub mod desk;
 pub mod drive;
 pub mod guitar;

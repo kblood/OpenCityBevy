@@ -374,7 +374,7 @@ fn burn(
         r.warned = true;
         out.effect.write(Effect { kind: Fx::Smoke, at: body.at + Vec3::Y * 0.7, way: Vec3::Y, size: 1.0 });
         if far < 30.0 {
-            out.notice.write(Notice { text: "PETROL RUNS OUT OF THE CAR. GET AWAY FROM IT".into(), big: false });
+            out.notice.write(Notice { text: "PETROL RUNS OUT OF THE CAR. GET AWAY FROM IT".into(), big: false, answer: false });
         }
     }
     if now >= at {

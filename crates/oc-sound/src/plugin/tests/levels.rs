@@ -394,7 +394,7 @@ fn rooms_and_water_keep_the_street_out() {
     let outside = middle(&street(None, |_| {}));
     for kind in ["Diner", "Bank", "Barber", "Garage", "Pawn"] {
         let inside = middle(&street(Some(kind), |_| {}));
-        assert!((4.0..16.0).contains(&(outside - inside)), "{outside} dB outside, {inside} in the {kind}");
+        assert!((6.0..20.0).contains(&(outside - inside)), "{outside} dB outside, {inside} in the {kind}");
         // With the traffic gone one hears the room itself, softly.
         let tone = street(Some(kind), |v| v.vehicles = 0.0);
         let (quiet, clear) = (middle(&tone), over(&tone, &[-60.0; 13]));

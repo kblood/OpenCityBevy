@@ -293,6 +293,7 @@ fn every_car_of_the_city_opens() {
         let c = cut(&model.vertices, &plan, [true; SLOTS]);
         for slot in [0, 1, BOOT] {
             match &c.panels[slot] {
+                None if (id, slot) == ("tow_truck", BOOT) => {}
                 Some(p) if area(&p.outside) > 0.1 => {}
                 p => faults.push(format!("{id} {slot}: {:?} m²", p.as_ref().map(|p| area(&p.outside)))),
             }

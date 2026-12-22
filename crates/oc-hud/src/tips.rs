@@ -1,4 +1,4 @@
-//! Six short tips for a new player, each once in a saved game and at the moment it helps. Doing what a tip teaches also ends it.
+//! A few short tips for a new player, each once in a saved game and at the moment it helps. Doing what a tip teaches also ends it.
 
 use std::collections::BTreeSet;
 
@@ -10,7 +10,7 @@ pub struct Tip {
     pub text: &'static str,
 }
 /// Short enough for three lines on the smallest picture.
-pub const TIPS: [Tip; 7] = [
+pub const TIPS: [Tip; 10] = [
     Tip { id: "wanted", title: "Wanted", text: "Stay unseen outside the map's circle until the stars go." },
     Tip { id: "controls", title: "Controls", text: "{pause} opens the menu. All keys are listed under Controls." },
     Tip { id: "cars", title: "Cars", text: "{enter} at a car gets in. In traffic it throws the driver out." },
@@ -18,6 +18,9 @@ pub const TIPS: [Tip; 7] = [
     Tip { id: "weapons", title: "Weapons", text: "Hold {aim} to aim. {fire} fires, {reload} reloads." },
     Tip { id: "map", title: "Map", text: "{map} opens the map. Mark a place there and a line leads you to it." },
     Tip { id: "water", title: "Swimming", text: "{crouch} dives, {jump} comes up and climbs out at ladders and jetties." },
+    Tip { id: "wheel", title: "Weapon wheel", text: "Hold {wheel}, or right on the pad, and point at a weapon." },
+    Tip { id: "throw", title: "Throwing", text: "{aim} shows where it lands. {fire} throws." },
+    Tip { id: "scope", title: "Sight", text: "Hold {run} to hold your breath for a steady aim." },
 ];
 pub const HINT: &str = "{hide-tip}: hide";
 
@@ -39,6 +42,11 @@ pub struct Moment {
     pub by_car: bool,
     pub by_shop: bool,
     pub swims: bool,
+    /// Several weapons are carried; something to throw is in the hand.
+    pub armed: bool,
+    pub throws: bool,
+    /// Looks through the glass on a gun.
+    pub scope: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -88,6 +96,9 @@ impl Tips {
             "cars" => m.by_car && !m.driving && !m.swims,
             "water" => m.swims,
             "shops" => m.by_shop,
+            "wheel" => m.armed && !m.wanted && !m.swims,
+            "scope" => m.scope,
+            "throw" => m.throws && !m.driving && !m.swims,
             // The rest waits for a calm moment.
             "weapons" => !m.wanted && !m.driving && !m.swims && self.walked >= WEAPONS_AFTER,
             _ => !m.wanted && (self.walked >= MAP_AFTER || self.drove >= DRIVE_FOR),

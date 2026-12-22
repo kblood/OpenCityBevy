@@ -89,7 +89,7 @@ pub(super) fn hands(
                 |t| t.0,
             );
             if found.is_none() && inside().next().is_none() && boxes.carried.is_none() {
-                notice.write(Notice { text: "THE BOOT IS EMPTY".into(), big: false });
+                notice.write(Notice { text: "THE BOOT IS EMPTY".into(), big: false, answer: true });
             }
             sounds.write(sound("boot", at.at + Vec3::Y, 0.5));
         }

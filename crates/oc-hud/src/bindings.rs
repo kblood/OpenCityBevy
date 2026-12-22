@@ -9,6 +9,8 @@ pub const CAR: u8 = 2;
 pub const MENU: u8 = 4;
 const PLAY: u8 = FOOT | CAR;
 const ALL: u8 = PLAY | MENU;
+/// Between the parts of a hint.
+const PARTS: &str = " · ";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
@@ -128,7 +130,7 @@ const fn menu(id: &'static str, name: &'static str, keys: &'static str, too: &'s
     Doing { keys_fixed: true, pad_fixed: true, ..act(id, name, MENU, keys, too, pad) }
 }
 
-pub const DOINGS: [Doing; 53] = [
+pub const DOINGS: [Doing; 54] = [
     stick("forward", "Forward", "W", "Up"),
     stick("back", "Backward", "S", "Down"),
     stick("left", "Left", "A", "Left"),
@@ -146,6 +148,7 @@ pub const DOINGS: [Doing; 53] = [
     act("block", "Block", FOOT, "B", "", "Pad.RB"),
     act("next-weapon", "Next weapon", FOOT, "Wheel.Down", "", "Pad.Right"),
     act("last-weapon", "Last weapon", FOOT, "Wheel.Up", "", "Pad.Left"),
+    act("wheel", "Weapon wheel", PLAY, "Tab", "", ""),
     pedal("gas", "Throttle", "Pad.RT"),
     pedal("brake", "Brake, reverse", "Pad.LT"),
     act("handbrake", "Handbrake", CAR, "Space", "", "Pad.South"),
@@ -282,10 +285,13 @@ impl Bindings {
     }
 
     /// Other systems write their hints with the first keys, such as `F  GET IN` or `HOLD F  JACK THE CAR`. This puts the
-    /// player's own key there.
+    /// player's own key there, in each part of a hint such as `E  RIDE ALONG · F  STEAL`.
     pub fn rekey(&self, text: &str, side: Side, place: u8) -> String {
         if text.contains('{') {
             return self.say(text, side);
+        }
+        if text.contains(PARTS) {
+            return text.split(PARTS).map(|part| self.rekey(part, side, place)).collect::<Vec<_>>().join(PARTS);
         }
         let (hold, rest) = ["HOLD ", "Hold "].iter().find_map(|h| Some((*h, text.strip_prefix(h)?))).unwrap_or(("", text));
         let own = rest.split_once("  ").and_then(|(key, tail)| {

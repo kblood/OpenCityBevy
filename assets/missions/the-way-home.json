@@ -1,0 +1,58 @@
+{
+  "id": "the-way-home",
+  "name": "The Way Home",
+  "giver": "Philippa Crane",
+  "giver_seed": 6204,
+  "about": "In my reports it's never the theft that goes wrong. It's the drive home. I'd like you to try it out beforehand.",
+  "call": [
+    "Crane: Do you know what they all say afterwards? \"It went so well until then.\"",
+    "Remy: Until when?",
+    "Crane: Until the car. I've got a Skarv in Alderbank and a boat off the beach. Try them.",
+    "Crane: One of them is insured. I won't tell you which. You'd drive differently."
+  ],
+  "pays": 280,
+  "after": ["hired-hands"],
+  "side": {},
+  "start": [168.0, -410.0],
+  "people": {
+    "crane": { "name": "Crane", "seed": 6204, "at": [171.0, -410.0], "yaw": -1.5708, "does": "waits" }
+  },
+  "cars": {
+    "skarv": { "name": "the Skarv", "model": "skarv_gt", "paint": "#7c2f3a", "at": [165.0, -404.5], "yaw": -1.5708 },
+    "skerry": { "name": "the speedboat", "model": "skerry_speedboat", "paint": "#d8d2c4", "at": [672.0, -222.0], "yaw": 1.5708, "from": 3, "spare": true }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["crane"], "radius": 7.0, "text": "Talk to Crane in Alderbank.",
+      "lines": [
+        "Crane: By road it's five hundred metres to my garage in the Corridor. They'll follow you.",
+        "Remy: And by water?",
+        "Crane: Nobody follows by water. But first there's half of Alderbank, a beach, and a swim.",
+        "Remy: With a painting.",
+        "Crane: \"Bay at Low Water\". It would be going home, in a way."
+      ] },
+    { "goal": "enter", "car": "skarv", "text": "Try the road first. Get into the Skarv." },
+    { "goal": "deliver", "car": "skarv", "to": [-295.8, -321.0], "radius": 9.0, "limit": 95.0, "shape": ["skarv", 0.4],
+      "text": "Drive to the garage in the Corridor before anybody would have closed the road.",
+      "says": ["Crane: They need a minute and a half to put a car across the road. I have it in writing."] },
+    { "goal": "look", "at": [672.0, -222.0], "height": 0.6, "far": 130.0, "seconds": 3.0, "text": "Drive to the beach and look at the boat out there.",
+      "says": [
+        "Crane: Good. Now the beach. The boat lies a little way out. It's cheaper there.",
+        "Remy: How deep is it?",
+        "Crane: Up to the frame, I should think."
+      ] },
+    { "goal": "choice", "ask": "The way home", "text": "Decide how to get away.",
+      "picks": [
+        { "text": "By road, in the Skarv", "tag": "road", "note": "Quick, and round the corner. The guards' car will be right behind you." },
+        { "text": "By water, in the boat", "tag": "water", "note": "Nobody follows you. But it's far to the beach, and you have to bring the boat in." }
+      ] },
+    { "goal": "talk", "text": "Call Crane.",
+      "lines": [
+        "Crane: I'll have it put ready. Then there's nothing left to plan.",
+        "Remy: You sound sad about it.",
+        "Crane: I've read about nine hundred robberies. I have never been to one.",
+        "Remy: Come along.",
+        "Crane: Good heavens, no. Who'd write the report?"
+      ] }
+  ],
+  "thanks": "$n, and a tank of petrol. Keep the receipt. I mean it."
+}

@@ -1,0 +1,87 @@
+{
+  "id": "time-served",
+  "name": "Time Served",
+  "giver": "Honoria Thwaite",
+  "giver_seed": 6434,
+  "about": "I have written nine pages about a wall and a roof. I would like to hand them in. I do not drive. I have seen who does.",
+  "call": [
+    "Honoria: I have reached a verdict.",
+    "Remy: About the bundle?",
+    "Honoria: About the judge. It took me thirty years, and nine pages.",
+    "Honoria: Drive me to the police station. Leave your weapons at home. It is a hearing."
+  ],
+  "pays": 640,
+  "after": ["exhibit-b"],
+  "side": {},
+  "unarmed": true,
+  "start": [159.0, 115.0],
+  "people": {
+    "honoria": { "name": "Honoria", "seed": 6434, "at": [159.0, 118.0], "yaw": 3.1416, "does": "waits" },
+    "constable": { "name": "the constable", "seed": 6116, "at": [294.0, 114.0], "yaw": 1.5708, "does": "waits", "from": 1 }
+  },
+  "cars": {
+    "patrol": { "name": "the patrol car", "model": "police_saloon", "paint": "#e8eaec", "at": [299.7, 112.0], "yaw": 0.0, "locked": true, "spare": true, "from": 1 },
+    "halden": { "name": "the judge's Halden", "model": "halden_suv", "paint": "#5a2f33", "at": [155.7, 101.0], "yaw": 3.1416, "spare": true }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["honoria"], "radius": 7.0, "text": "Talk to the judge.",
+      "lines": [
+        "Honoria: Nine pages. The wall, the street, the roof. And the name of whoever signed.",
+        "Remy: They'll say that it was a long time ago.",
+        "Honoria: It was. The wall has been lying there the whole time.",
+        "Remy: Was anybody under it?",
+        "Honoria: A flower stall. The woman had gone for change. I often think about that change."
+      ] },
+    { "goal": "lead", "who": ["honoria"], "to": [303.198, 118.0], "radius": 14.0, "text": "Drive the judge to the police station.",
+      "says": [
+        "Honoria: Mirror. Signal. You may go.",
+        "Remy: I do this for a living.",
+        "Honoria: So did he.",
+        "Honoria: Stop. There. That is a patrol car, and it is standing in a loading bay."
+      ] },
+    { "goal": "talk", "with": ["constable"], "radius": 16.0, "needs": ["honoria"], "text": "Stop by the patrol car, and let the judge work.",
+      "lines": [
+        "Honoria: Constable. Forty dollars.",
+        "Constable: Madam, that's a police car.",
+        "Honoria: Then you know where to send it.",
+        "Constable: Did you just break off our mirror?",
+        "Honoria: Exhibit C. Remy, drive. I believe that he is reaching for his radio."
+      ] },
+    { "goal": "lose_wanted", "stars": 2, "stars_again": 2, "needs": ["honoria"], "text": "Lose the police, without a shot and with a judge in the car.",
+      "says": [
+        "Honoria: You went over a line!",
+        "Remy: There are people after us!",
+        "Honoria: There always are. The line was there first."
+      ] },
+    { "goal": "choice", "ask": "The judge's sentence", "text": "Decide where to take her.",
+      "picks": [
+        { "text": "To the police station, with nine pages", "tag": "station", "note": "She means it. So does the paper.",
+          "news": { "rustline": "A retired judge has handed in nine pages. The courthouse has begun to look at its roof." } },
+        { "text": "Back to her own street", "tag": "street", "note": "Every day, one pavement at a time. The pages stay in the bag.", "pays": 120,
+          "news": { "rustline": "If you find a menu under your wiper in Ledger Heights: pay it. It is cheaper than the appeal." } }
+      ] },
+    { "goal": "lead", "when": "station", "who": ["honoria"], "to": "police-station", "radius": 14.0, "text": "Drive the judge to the police station after all." },
+    { "goal": "talk", "when": "station", "with": ["honoria"], "radius": 14.0, "text": "Say goodbye to the judge.",
+      "lines": [
+        "Remy: You could still go home.",
+        "Honoria: I have been at home for eleven years. It did not help.",
+        "Remy: What will happen to the roof?",
+        "Honoria: The roof stays. That is the trouble with roofs.",
+        "Honoria: The young one at the desk is reading it already. Look. He has stopped at page four.",
+        "Remy: What's on page four?",
+        "Honoria: Me."
+      ] },
+    { "goal": "lead", "when": "street", "who": ["honoria"], "to": [448.433, 306.0], "radius": 14.0, "text": "Drive the judge back to her street." },
+    { "goal": "talk", "when": "street", "with": ["honoria"], "radius": 14.0, "text": "Say goodbye to the judge.",
+      "lines": [
+        "Honoria: This is the wrong address.",
+        "Remy: It's a long street. It needs a judge.",
+        "Honoria: That is not a sentence.",
+        "Remy: Every day, until it's clean. No roof.",
+        "Honoria: In the rain, too?",
+        "Remy: In the rain, too.",
+        "Honoria: I find that severe. I accept it."
+      ] }
+  ],
+  "thanks": "$n, for the driver. The court thanks you. It has stood up."
+}

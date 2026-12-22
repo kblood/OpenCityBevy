@@ -191,7 +191,7 @@ fn race_on(desk: &mut Desk, st: &mut Stage, hero: &Hero, mut race: Race, mut car
     match race.step(sight) {
         Some(race::Event::Lined) => {
             if st.wallet.cash < race.course.fee {
-                st.tell(format!("The fee is ${}. Come back with money.", race.course.fee), true);
+                st.answer(format!("The fee is ${}. Come back with money.", race.course.fee), true);
                 return;
             }
             st.give(-race.course.fee, format!("{} entry", race.course.name));

@@ -241,8 +241,11 @@ impl Plan {
                 mirror: None,
             });
         } else {
-            // Two doors, right across the back.
+            // Two doors, right across the back. A bare deck has none.
             let up = high(back + 0.15);
+            if up < 0.6 * roof {
+                return;
+            }
             let low = (0.3 * up).max(shell.belly + 0.3);
             let face = rear_face(shell.vertices, wide * 0.2, (low + up) * 0.55).unwrap_or(back).min(back + 0.5);
             for (slot, side) in [(BOOT, 1.0), (BOOT_RIGHT, -1.0)] {

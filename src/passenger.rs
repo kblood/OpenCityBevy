@@ -9,7 +9,7 @@ use crate::{
 };
 use bevy::prelude::*;
 use oc_contract::*;
-use oc_traffic::wants::WaitThere;
+use oc_traffic::wants::{TRAFFIC, WaitThere};
 use oc_vehicles::facts;
 
 /// A driver only talks to somebody at the window while the car stands.
@@ -19,6 +19,11 @@ const GETTING_IN: f32 = 5.0;
 const GETTING_OUT: f32 = 10.0;
 /// An empty driver's seat can be taken over up to this speed.
 const SLIDE: f32 = 6.0;
+
+/// The hints. All of them fit the smallest picture, which the name of the car beside them would not.
+const ALONG: &str = "F  STEAL · E  RIDE ALONG";
+const STOP: &str = "E  ASK TO STOP · F  GET OUT";
+const WHEEL: &str = "E  TAKE THE WHEEL · F  GET OUT";
 
 const YES: [&str; 4] = [
     "Sure, hop in. No idea where I'm going anyway.",
@@ -42,6 +47,27 @@ pub fn seat_from(side: f32, seats: usize) -> Option<u8> {
     }
 }
 
+/// E does what the player reads. While the last picture showed one of the hints above, the key is meant for this and for nobody
+/// else; otherwise it is not meant for this.
+#[derive(Resource, Default)]
+pub(crate) struct Key {
+    shown: bool,
+    pressed: bool,
+}
+
+/// Before anybody thinks: takes the key away from the others.
+pub(crate) fn takes_the_key(mut pressed: ResMut<Pressed>, mut key: ResMut<Key>) {
+    key.pressed = std::mem::take(&mut key.shown) && pressed.focus == Focus::Game && pressed.now(Action::Interact);
+    if key.pressed {
+        pressed.just.retain(|a| *a != Action::Interact);
+    }
+}
+
+/// After everybody has offered their hints.
+pub(crate) fn sees_the_hint(prompt: Res<Prompt>, mut key: ResMut<Key>) {
+    key.shown = [ALONG, STOP, WHEEL].contains(&prompt.text.as_str());
+}
+
 #[derive(Default)]
 pub(crate) struct Lift {
     /// Drivers who said no; only the last few are remembered.
@@ -52,7 +78,7 @@ pub(crate) struct Lift {
 }
 
 pub(crate) fn rides_along(
-    (pressed, clock, wanted): (Res<Pressed>, Res<Clock>, Res<Wanted>),
+    (pressed, key, clock, wanted): (Res<Pressed>, Res<Key>, Res<Clock>, Res<Wanted>),
     fleet: Res<Fleet>,
     mut game: ResMut<Game>,
     mut prompt: ResMut<Prompt>,
@@ -70,7 +96,7 @@ pub(crate) fn rides_along(
         lift.stopping = None;
         return;
     }
-    let tap = pressed.now(Action::Interact);
+    let tap = key.pressed;
     let mut speak = |text: &str| {
         say.write(Say { who: "Driver".into(), text: text.into(), seconds: 3.0, kind: Spoken::Street });
     };
@@ -83,6 +109,10 @@ pub(crate) fn rides_along(
         }
         let speed = car.velocity.length();
         if vehicle.seats[0].is_some_and(|d| others.contains(d)) {
+            // Only the drivers of the traffic stop when asked; the cab of a mission has its own hints and its own way to end.
+            if owner.0 != TRAFFIC {
+                return;
+            }
             if let Some((_, since)) = lift.stopping.filter(|s| s.0 == entity) {
                 lift.stopping = Some((entity, since + clock.dt));
                 if speed < STANDS {
@@ -93,14 +123,14 @@ pub(crate) fn rides_along(
                 }
                 return;
             }
-            prompt.offer(21, "E  ASK TO STOP HERE · F  GET OUT");
+            prompt.offer(21, STOP);
             if tap {
                 wait.write(WaitThere { car: entity, seconds: GETTING_OUT });
                 speak("Here? Alright, mind the traffic.");
                 lift.stopping = Some((entity, 0.0));
             }
         } else if vehicle.seats[0].is_none() && speed < SLIDE && vehicle.shape > 0.0 {
-            prompt.offer(21, "E  TAKE THE WHEEL · F  GET OUT");
+            prompt.offer(21, WHEEL);
             if tap {
                 vehicle.seats[seated.seat as usize & 3] = None;
                 vehicle.seats[0] = Some(me);
@@ -114,11 +144,11 @@ pub(crate) fn rides_along(
     }
     lift.stopping = None;
 
-    let Some((entity, car, built, vehicle, _, motion, _)) = game.reach.and_then(|e| cars.get(e).ok()) else { return };
+    let Some((entity, car, built, vehicle, _, motion, owner)) = game.reach.and_then(|e| cars.get(e).ok()) else { return };
     let model = &fleet.models[built.model];
     let Some(driver) = vehicle.seats[0].and_then(|d| others.get(d).ok()) else { return };
     let stands = *motion == Motion::Guided && car.velocity.length() < STANDS;
-    if !stands || vehicle.keeper != Keeper::Civilian || model.bike.is_some() || lift.refused.contains(&Some(entity)) {
+    if !stands || owner.0 != TRAFFIC || vehicle.keeper != Keeper::Civilian || model.bike.is_some() || lift.refused.contains(&Some(entity)) {
         return;
     }
     let to = Vec2::new(body.at.x - car.position.x, body.at.z - car.position.z);
@@ -126,8 +156,7 @@ pub(crate) fn rides_along(
     if vehicle.seats[seat as usize].is_some() || !prompt.text.starts_with("F  STEAL") {
         return;
     }
-    let both = format!("{} · E  RIDE ALONG", prompt.text);
-    prompt.offer(21, both);
+    prompt.offer(21, ALONG);
     if !tap {
         return;
     }
@@ -153,6 +182,14 @@ mod tests {
         let yes = (0..1000).filter(|s| agrees(*s, 0)).count();
         assert!((520..680).contains(&yes), "{yes}");
         assert!((0..1000).all(|s| !agrees(s, 1)));
+    }
+
+    #[test]
+    fn the_hints_fit_the_smallest_picture() {
+        let room = oc_hud::view::Places::of(320, 180).prompt.w - 8;
+        for hint in [ALONG, STOP, WHEEL] {
+            assert!(oc_hud::canvas::width(hint) <= room, "{hint}: {} of {room}", oc_hud::canvas::width(hint));
+        }
     }
 
     #[test]

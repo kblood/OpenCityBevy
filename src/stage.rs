@@ -9,6 +9,7 @@ use crate::{
     join::{
         army,
         copter::{self, AIRCRAFT},
+        rooms::RoomsPlugin,
         shapes::ShapesPlugin,
         solids::Dark,
         tuned,
@@ -65,6 +66,13 @@ pub struct Stage {
     built: (UVec2, usize),
     pub picture: UVec2,
     pub scale: u32,
+}
+
+impl Stage {
+    /// The small picture of the city, without the HUD. Another one after the picture's size has changed.
+    pub fn scene(&self) -> Handle<Image> {
+        self.scene.clone()
+    }
 }
 
 #[derive(Component)]
@@ -229,13 +237,8 @@ fn setup(
             return;
         }
     };
-    let retro = materials.add(Retro {
-        look: Look::default(),
-        skins: images.add(skins(&skin_data)),
-        baked: images.add(citymesh::bake_image(vec![0; 2 * 4 * 4], 4)),
-        dark: [Vec4::splat(1e5); 2],
-        bulbs: [Vec4::ZERO; BULBS],
-    });
+    let retro =
+        materials.add(Retro { skins: images.add(skins(&skin_data)), baked: images.add(citymesh::bake_image(vec![0; 2 * 4 * 4], 4)) });
     let mut add = |(mesh, bounds): (Mesh, Aabb)| (Mesh3d(meshes.add(mesh)), MeshMaterial3d(retro.clone()), bounds, NoAutoAabb);
 
     // The land and water beyond the city.
@@ -367,7 +370,7 @@ fn show_world(
     lamps: Res<Lamps>,
     settings: Res<Settings>,
     mut picture: ResMut<sky::Picture>,
-    mut materials: ResMut<Assets<Retro>>,
+    mut live: ResMut<Live>,
     mut camera: Single<(&mut Transform, &mut Projection), With<SceneCamera>>,
     cars: Query<&Vehicle>,
     helicopters: Query<&Helicopter>,
@@ -404,14 +407,14 @@ fn show_world(
         rows[last + 1] = Vec4::new(1.0, 1.0, 0.92, 0.0) * (0.25 + 1.3 * light.look.night);
     }
     // The water dims its own.
-    shine.rows = rows;
+    let own = shine.rows.len();
+    shine.rows.copy_from_slice(&rows[..own]);
     veil.over(&mut rows);
     let at = Vec2::new(eye.translation.x, eye.translation.z);
-    if let Some(mut m) = materials.get_mut(&stage.retro) {
-        m.look.rows = rows;
-        m.dark = broken.nearest(at);
-        m.bulbs = nearest(&lamps, eye.translation);
-    }
+    // The rooms are written by their own system.
+    live.look.rows = rows;
+    live.dark = broken.nearest(at);
+    live.bulbs = nearest(&lamps, eye.translation);
     for (patch, mut visible) in &mut patches {
         // Buildings lean out of their chunk by up to half their size.
         let reach = if patch.detail { DETAIL_DISTANCE + 46.0 } else { to + 75.0 };
@@ -622,7 +625,7 @@ fn mind_window(
     mut focus: MessageReader<WindowFocused>,
     mut keys: MessageWriter<KeyboardInput>,
     mut pausing: Local<bool>,
-    free_mouse: Option<Res<FreeMouse>>,
+    (free_mouse, photo): (Option<Res<FreeMouse>>, Option<Res<oc_hud::wants::PhotoMode>>),
     window: Option<Single<(Entity, &mut Window, &mut CursorOptions), With<PrimaryWindow>>>,
 ) {
     let Some(window) = window else { return };
@@ -631,7 +634,8 @@ fn mind_window(
         let full = WindowMode::BorderlessFullscreen(MonitorSelection::Current);
         window.mode = if settings.full_screen { full } else { WindowMode::Windowed };
     }
-    let playing = game.ready && pressed.focus == Focus::Game;
+    // The free camera of photo mode is turned with the mouse too.
+    let playing = game.ready && (pressed.focus == Focus::Game || photo.is_some_and(|p| p.on));
     let left = focus.read().any(|f| !f.focused) && playing && free_mouse.is_none();
     if left || *pausing {
         let state = if left { ButtonState::Pressed } else { ButtonState::Released };
@@ -661,7 +665,7 @@ impl Plugin for StagePlugin {
             let mut images = app.world_mut().resource_mut::<Assets<Image>>();
             images.add(blank(self.output, TextureFormat::Rgba8UnormSrgb))
         });
-        app.add_plugins((MaterialPlugin::<Retro>::default(), ShapesPlugin))
+        app.add_plugins((RetroPlugin, ShapesPlugin, RoomsPlugin))
             .insert_resource(AssetsAt(self.assets.clone()))
             .insert_resource(Output { size: self.output, image })
             .add_systems(Startup, setup.run_if(resource_exists::<Fleet>))

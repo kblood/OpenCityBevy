@@ -97,6 +97,8 @@ pub enum Action {
     Hazards,
     /// The station before this one.
     RadioLast,
+    /// Held: the weapon wheel is open.
+    Wheel,
 }
 
 /// The player's input this frame, written in `Phase::Input` by the bindings.
@@ -499,6 +501,9 @@ pub enum Harm {
 pub struct Notice {
     pub text: String,
     pub big: bool,
+    /// The answer to what the player just did, such as saving or buying: shown at once, in place of the one on the screen.
+    /// Others wait for their turn.
+    pub answer: bool,
 }
 /// A spoken line, shown as a subtitle.
 #[derive(Message, Clone, Debug)]
@@ -547,7 +552,7 @@ pub enum Fx {
     Skid,
     Blast,
 }
-/// Save now, or load. Answered by saves with [`Saving`] or [`Restored`].
+/// The player wants to save now, or to load. Saves after a mission come by themselves. Answered by saves with [`Saving`] or [`Restored`].
 #[derive(Message, Clone, Copy, Debug)]
 pub struct SaveRequest {
     pub load: bool,
@@ -660,6 +665,47 @@ pub struct MissionEnded {
 pub struct Saving;
 #[derive(Message, Clone, Copy, Debug, Default)]
 pub struct Restored;
+
+/// On a person whose shots are quiet, such as those through a silencer: they are heard this far, in metres, instead of as far as
+/// a shot usually is. Written by weapons beside every change of what is in hand. Whoever reads [`Fired`] and has a hearing distance
+/// of its own takes the smaller one.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct Muffled(pub f32);
+impl Muffled {
+    /// How far a shot is heard that would usually carry `usual` metres.
+    pub fn reach(quiet: Option<&Muffled>, usual: f32) -> f32 {
+        quiet.map_or(usual, |q| usual.min(q.0))
+    }
+}
+
+/// What a weapon id stands for, for everybody who has to look at somebody's hands without knowing the weapons.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hands {
+    Empty,
+    /// Struck or stabbed with.
+    Melee,
+    /// A gun for one hand.
+    Short,
+    /// A gun for two hands.
+    Long,
+    /// Grenades and the like: nobody waits until it flies.
+    Thrown,
+}
+impl Hands {
+    /// An id nobody knows is a gun for one hand, to be careful.
+    pub fn of(weapon: &str) -> Hands {
+        match weapon {
+            "" => Hands::Empty,
+            "knife" | "bat" | "crowbar" | "hammer" | "golf" => Hands::Melee,
+            "shotgun" | "rifle" | "marksman" | "launcher" => Hands::Long,
+            "grenade" | "firebottle" | "smoke" | "flare" => Hands::Thrown,
+            _ => Hands::Short,
+        }
+    }
+    pub fn is_gun(self) -> bool {
+        matches!(self, Hands::Short | Hands::Long)
+    }
+}
 
 /// Small seeded chance, so that a run can be repeated. Not for secrets.
 #[derive(Clone, Copy, Debug)]

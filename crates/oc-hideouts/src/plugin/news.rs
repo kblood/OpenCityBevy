@@ -33,6 +33,7 @@ pub(crate) fn falls(
     mut hurts: MessageReader<Hurt>,
     mut deaths: MessageReader<Died>,
     mut setbacks: MessageReader<Setback>,
+    mut commands: Commands,
 ) {
     let g = &mut *gangs;
     let now = a.clock.seconds;
@@ -43,7 +44,9 @@ pub(crate) fn falls(
         let Some((i, k)) = find(g, h.who) else { continue };
         let by_player = me.filter(|m| h.by == Some(m.0));
         // Combat's hold from behind puts somebody to sleep and does not hurt.
-        g.sites[i].truce &= by_player.is_none();
+        if by_player.is_some() {
+            g.sites[i].fall_out();
+        }
         if h.amount == 0.0 && h.how == Harm::Fist {
             fell.push((h.who, false, by_player.is_some()));
             continue;
@@ -89,6 +92,12 @@ pub(crate) fn falls(
         }
     }
     if setbacks.read().count() > 0 {
+        // The police keep the box. After a death it lies where the player fell.
+        if g.carried.take().is_some()
+            && let Some((me, _)) = me
+        {
+            commands.entity(me).try_remove::<Carries>();
+        }
         for i in 0..g.sites.len() {
             leave(&mut g.sites[i], i, &mut g.ledger, a.clock.day, &mut g.told, false);
             if let Some(squad) = &mut g.sites[i].squad {
@@ -146,6 +155,9 @@ pub(crate) fn missions(
         for site in g.sites.iter_mut().filter(|s| s.reserved_by == m.by) {
             site.reserved_by.clear();
             site.truce = false;
+            if site.lasting {
+                site.make_peace();
+            }
             site.stale = true;
             site.things.retain(|t| t.by != m.by);
         }
@@ -200,7 +212,10 @@ pub(crate) fn missions(
     }
     for m in alarm.read() {
         let Some(site) = Layout::find(&m.hideout).map(|i| &mut g.sites[i]) else { continue };
-        site.truce &= !m.on;
+        if m.on {
+            site.truce = false;
+            site.lasting &= !site.reserved_by.is_empty();
+        }
         let Some(squad) = &mut site.squad else { continue };
         let mut news = Vec::new();
         if m.on { squad.raise(None, now, &mut news) } else { squad.calm(&mut news) }
@@ -208,11 +223,11 @@ pub(crate) fn missions(
     for m in truce.read() {
         let Some(site) = Layout::find(&m.hideout).map(|i| &mut g.sites[i]) else { continue };
         site.truce = m.on;
-        if let Some(squad) = site.squad.as_mut().filter(|_| m.on) {
-            site.hostile_until = 0.0;
-            squad.calm(&mut Vec::new());
-            // Who lies there from before is no reason for a new alarm.
-            squad.guards.iter_mut().filter_map(|g| g.down.as_mut()).for_each(|d| d.found = true);
+        if site.reserved_by.is_empty() {
+            site.lasting = m.on;
+        }
+        if m.on {
+            site.make_peace();
         }
     }
 }
@@ -238,7 +253,8 @@ pub(crate) fn saves(
     let g = &mut *gangs;
     for site in &mut g.sites {
         site.disband(&mut out);
-        (site.stale, site.truce) = (true, false);
+        site.fall_out();
+        site.stale = true;
     }
     for (key, ..) in &g.loose {
         out.blocks.write(Blocks { key: format!("hideouts/box/loot/{key}"), blocks: Vec::<Block>::new() });
@@ -296,9 +312,14 @@ pub(crate) fn tell(
             h.reserved_by.clone_from(&site.reserved_by);
         }
         let key = format!("hideouts/{}", l.id);
-        let new = r.known && !blips.0.contains_key(&key);
-        if new {
-            blips.0.insert(key, Blip { at: l.at, icon: BlipIcon::Enemy, far: false });
+        // Where he is a guest, or at home, there is no enemy.
+        let enemy = r.known && !site.truce;
+        if enemy != blips.0.contains_key(&key) {
+            if enemy {
+                blips.0.insert(key, Blip { at: l.at, icon: BlipIcon::Enemy, far: false });
+            } else {
+                blips.0.remove(&key);
+            }
         }
         if let Some(squad) = &site.squad
             && me.is_some_and(|p| l.away(p) < 14.0 && l.reaches(p.y, 9.0))
