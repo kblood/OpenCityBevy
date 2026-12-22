@@ -54,9 +54,9 @@ impl Plugin for HorsesPlugin {
         let there = resource_exists::<Town>;
         app.add_message::<Thrown>()
             .add_message::<Jolt>()
+            .add_message::<Whistled>()
             .init_resource::<Bulk>()
             .init_resource::<Gauge>()
-            .init_resource::<Quiet>()
             .init_resource::<Stable>()
             .init_resource::<Drawer>()
             .configure_sets(Update, Horses::Moves.in_set(Phase::Move))
@@ -666,9 +666,10 @@ fn minds(
     let hour = clock.hour;
     let dt = clock.dt;
     // The camera looks over one shoulder; a horse that comes stops at the other.
-    let aside = me.map_or(Vec2::ZERO, |p| {
-        let side = left(flat(view.forward).normalize_or(ahead(p.1.yaw)));
-        if (flat(view.eye) - flat(p.1.at)).dot(side) > 0.05 { -side } else { side }
+    let (aside, back) = me.map_or((Vec2::ZERO, Vec2::ZERO), |p| {
+        let forward = flat(view.forward).normalize_or(ahead(p.1.yaw));
+        let side = left(forward);
+        (if (flat(view.eye) - flat(p.1.at)).dot(side) > 0.05 { -side } else { side }, -forward)
     });
     for (e, mut m, vehicle, mut pedals, guide) in &mut mounts {
         let m = &mut *m;
@@ -701,7 +702,7 @@ fn minds(
             }
             continue;
         }
-        let sees = crate::mind::Sees { hour, me: me.map(|p| p.1.at), aside, dt };
+        let sees = crate::mind::Sees { hour, me: me.map(|p| p.1.at), aside, back, dt };
         let own = m.horse;
         m.reins = m.mind.think(&own, solids, &sees);
         if m.called && m.mind.task == Task::Waits {

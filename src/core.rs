@@ -69,6 +69,7 @@ macro_rules! contract_messages {
             Fired,
             Died,
             Alarm,
+            Whistled,
             Crime,
             Setback,
             MissionStarted,
@@ -500,6 +501,10 @@ fn climb_hint(
     }
 }
 
+/// A horn is heard this far, as those of the traffic are, and taps nearer together than this are one.
+const HONK_REACH: f32 = 35.0;
+const HONK_PAUSE: f64 = 0.3;
+
 /// The player's keys become a wish to walk or the pedals of the car.
 fn player_wishes(
     pressed: Res<Pressed>,
@@ -507,10 +512,11 @@ fn player_wishes(
     clock: Res<Clock>,
     mut game: ResMut<Game>,
     mut player: Query<(&mut Walk, &Act, Option<&Seated>, Has<Dead>), With<Player>>,
-    mut cars: Query<(&mut Pedals, &mut Vehicle)>,
+    mut cars: Query<(&mut Pedals, &mut Vehicle, &Body, Option<&OffRoad>)>,
     police: Option<Res<oc_police::wants::PlayerHeld>>,
     mut kicks: MessageReader<TurnView>,
-    mut notice: MessageWriter<Notice>,
+    (mut notice, mut alarm): (MessageWriter<Notice>, MessageWriter<Alarm>),
+    mut honked: Local<f64>,
 ) {
     let Ok((mut walk, act, seated, dead)) = player.single_mut() else { return };
     let caught = police.is_some_and(|p| p.by.is_some());
@@ -534,7 +540,7 @@ fn player_wishes(
     let step = if able { pressed.step.clamp_length_max(1.0) } else { Vec2::ZERO };
     *walk = Walk::default();
     if let Some(seated) = seated {
-        if let Ok((mut pedals, mut vehicle)) = cars.get_mut(seated.car)
+        if let Ok((mut pedals, mut vehicle, body, off_road)) = cars.get_mut(seated.car)
             && seated.seat == 0
         {
             let whole = if able { pressed.step.clamp(Vec2::NEG_ONE, Vec2::ONE) } else { Vec2::ZERO };
@@ -542,6 +548,12 @@ fn player_wishes(
             let horn = able && pressed.is(Action::Horn);
             if vehicle.horn != horn {
                 vehicle.horn = horn;
+            }
+            // Everybody near is told once, however long it lasts. A horse rears instead, and one up in the air is too far away.
+            let loud = horn && pressed.now(Action::Horn) && !matches!(off_road, Some(OffRoad::Horse | OffRoad::Aircraft));
+            if loud && !(0.0..HONK_PAUSE).contains(&(clock.seconds - *honked)) {
+                *honked = clock.seconds;
+                alarm.write(Alarm { at: body.at + Vec3::Y, kind: AlarmKind::Horn, by: Some(seated.car), reach: HONK_REACH });
             }
             if able && pressed.now(Action::Headlights) {
                 vehicle.lights = !vehicle.lights;
@@ -1024,7 +1036,10 @@ mod tests {
             .insert_resource(Fleet { models })
             .insert_resource(Town { city: Arc::new(City::default()), solids: Arc::new(Solids::from_boxes(boxes)), folder: PathBuf::new() })
             .init_resource::<Heard>()
-            .add_systems(Last, (hear::<GotIn>, hear::<GotOut>, hear::<Struck>, hear::<Hurt>, hear::<Crash>, hear::<Release>).chain());
+            .add_systems(
+                Last,
+                (hear::<GotIn>, hear::<GotOut>, hear::<Struck>, hear::<Hurt>, hear::<Crash>, hear::<Release>, hear::<Alarm>).chain(),
+            );
         app.update();
         app
     }
@@ -1153,6 +1168,12 @@ mod tests {
         keys(&mut app, &[Action::Horn], Vec2::Y);
         run(&mut app, 2.0);
         assert!(get::<Vehicle>(&app, car).horn && get::<Body>(&app, car).velocity.length() > 3.0);
+        assert_eq!(heard(&app, "Alarm"), 1, "held down it is one blow of the horn");
+        keys(&mut app, &[], Vec2::ZERO);
+        run(&mut app, 0.1);
+        keys(&mut app, &[Action::Horn], Vec2::Y);
+        run(&mut app, 0.1);
+        assert_eq!(heard(&app, "Alarm"), 2);
         // The keys stay down.
         send(&mut app, Teleport { who: me, at: Vec3::new(60.0, 0.0, 0.0), yaw: 0.0 });
         run(&mut app, 0.1);

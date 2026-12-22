@@ -738,7 +738,16 @@ pub enum AlarmKind {
     Body,
     Blast,
     Siren,
+    /// Once for each time a horn is blown. For one at the wheel `by` is the car, not the driver.
     Horn,
+}
+/// The player whistled, on foot. A dog or a horse of theirs comes, others look up. From the game, once for each whistle.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Whistled {
+    pub by: Entity,
+    pub at: Vec3,
+    /// Heard this far.
+    pub reach: f32,
 }
 /// Somebody broke the law. The police system decides whether anyone saw it; a crime nobody saw gives no stars.
 #[derive(Message, Clone, Copy, Debug)]

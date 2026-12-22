@@ -282,8 +282,9 @@ fn bring(stable: &mut Stable, slot: usize, mounts: &mut Mounts, commands: &mut C
 
 /// The keys beside a horse and in the saddle.
 pub(super) fn hands(
-    (clock, weather, view, town, quiet): (Res<Clock>, Option<Res<Weather>>, Res<View>, Res<Town>, Res<Quiet>),
-    (pressed, held, wallet): (Res<Pressed>, Option<Res<Held>>, Option<Res<Wallet>>),
+    (clock, weather, view, town): (Res<Clock>, Option<Res<Weather>>, Res<View>, Res<Town>),
+    (pressed, wallet): (Res<Pressed>, Option<Res<Wallet>>),
+    mut whistles: MessageReader<Whistled>,
     mut stable: ResMut<Stable>,
     mut prompt: ResMut<Prompt>,
     me: Me,
@@ -294,6 +295,7 @@ pub(super) fn hands(
 ) {
     let stable = &mut *stable;
     let Ok((who, body, seated, act)) = me.single() else { return };
+    let whistled = whistles.read().filter(|w| w.by == who).count() > 0;
     let kept = matches!(act, Act::HandsUp | Act::Cuffed | Act::Limp);
     if kept || pressed.focus != Focus::Game {
         return;
@@ -385,14 +387,11 @@ pub(super) fn hands(
     }
 
     // ---- the whistle
-    let bare = held.is_none_or(|h| h.weapon.is_empty());
-    let whistles = pressed.is(Action::Crouch) && pressed.now(Action::Reload) && bare && !quiet.0;
-    let Some(slot) = stable.book.rent.map(|r| r.slot).or(stable.book.own.map(|o| o.slot)).filter(|_| whistles) else { return };
+    let Some(slot) = stable.book.rent.map(|r| r.slot).or(stable.book.own.map(|o| o.slot)).filter(|_| whistled) else { return };
     if clock.seconds < stable.whistled + 2.0 {
         return;
     }
     stable.whistled = clock.seconds;
-    out.sound("whistle", Some(body.at + Vec3::Y * 1.6), 1.0, 1.1);
     let back = flat(view.forward).normalize_or(ahead(body.yaw));
     let hidden = || hiding(&town.solids, body.at, back, clock.seconds.to_bits());
     let name = stable.book.name(slot);

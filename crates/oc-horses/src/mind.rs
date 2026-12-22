@@ -131,8 +131,9 @@ pub struct Sees {
     pub hour: f32,
     /// Where the player is.
     pub me: Option<Vec3>,
-    /// The side of the player that the camera does not look over.
+    /// The side of the player that the camera does not look over, and the way from them to the camera.
     pub aside: Vec2,
+    pub back: Vec2,
     pub dt: f32,
 }
 
@@ -140,6 +141,8 @@ pub struct Sees {
 const ARM: f32 = 1.2;
 /// From here on it knows on which side it will stop, and beyond the other it thinks again.
 const CHOOSES: [f32; 2] = [14.0, 20.0];
+/// Where it stops without room beside them: an arm's length off, or behind the camera when it comes from there.
+const STANDS: [f32; 2] = [2.2, 8.0];
 
 /// The place beside the player where a horse has room, from their feet: on the wished side, or else on the other one. Behind
 /// them it would stand before the camera.
@@ -232,12 +235,13 @@ impl Mind {
             self.beside = beside(h, world, feet, aside);
             (self.chosen, self.near, self.stuck) = (true, f32::MAX, 0.0);
         }
-        // Without room beside them it stops an arm's length before them. So it does when they walk on, or something is in its way.
-        if far < 3.0 && self.beside.is_none() || far < 3.5 && self.stuck > 2.5 {
+        // Without room beside them it stops where it comes from. So it does close to them when something is in its way.
+        let stands = STANDS[usize::from(off.dot(see.back) > 0.5 * far)];
+        if far < stands + 0.8 && self.beside.is_none() || far < 3.5 && self.stuck > 2.5 {
             self.set(Task::Waits);
             return HOLD;
         }
-        let to = me + self.beside.unwrap_or(off.normalize_or_zero() * 2.2);
+        let to = me + self.beside.unwrap_or(off.normalize_or_zero() * stands);
         let left_over = at.distance(to);
         self.progress(left_over, dt);
         if let Some(side) = self.beside.filter(|_| left_over < 0.45) {
