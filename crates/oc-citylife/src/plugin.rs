@@ -113,6 +113,8 @@ pub(crate) struct Places {
     /// When all was last looked over, and which hour it was.
     looked: f64,
     hour: Option<f32>,
+    /// When the hour last jumped: a sleep, or a night in a cell.
+    leapt: f64,
     /// Who phones the police, and until when.
     callers: Vec<(Entity, f64)>,
 }
@@ -154,7 +156,7 @@ fn open(town: Res<Town>, mut places: ResMut<Places>, mut built: ResMut<Built>) {
         called: f64::MIN,
         music: None,
     });
-    *places = Places { live: live.collect(), foot: ground(wheel::FOOT), looked: f64::MIN, ..default() };
+    *places = Places { live: live.collect(), foot: ground(wheel::FOOT), looked: f64::MIN, leapt: f64::MIN, ..default() };
     let up = sets.iter().map(|s| s.always).collect();
     *built = Built { sets, up };
 }
@@ -170,6 +172,7 @@ fn restart(mut restored: MessageReader<Restored>, mut commands: Commands, mut pl
     places.callers.clear();
     for l in &mut places.live {
         (l.near, l.scared, l.marked) = (false, 0.0, false);
+        (l.next, l.called, l.waits) = (0.0, f64::MIN, 0.0);
     }
 }
 
@@ -201,9 +204,13 @@ fn tend(
     let Ok((_, body, ..)) = me.single() else { return };
     let places = &mut *places;
     let first = places.hour.is_none();
-    // Sleep, or a night in a cell.
-    let jumped = places.hour.is_some_and(|h| (clock.hour - h).rem_euclid(24.0) > 0.3);
+    let leap = places.hour.map_or(0.0, |h| (clock.hour - h).rem_euclid(24.0));
+    // Almost a day on is a clock that was put back a little.
+    let jumped = (0.3..23.9).contains(&leap);
     (places.looked, places.hour) = (now, Some(clock.hour));
+    if jumped {
+        places.leapt = now;
+    }
     places.wet = hours::wet(places.wet, weather.rain);
     let (at, eye) = (flat(body.at), Eye { at: view.eye, forward: view.forward });
 
@@ -220,12 +227,16 @@ fn tend(
         let dry = v.roof || !places.wet;
         let begins = due && !l.due && !first;
         l.due = due;
+        if jumped && leap >= 1.0 {
+            l.scared = 0.0;
+        }
         l.open = due && dry && now >= l.scared;
         l.far = (at.distance(v.middle) - v.reach).max(0.0);
         let near = l.far < if l.near { FAR } else { NEAR };
         if near && !l.near || near && jumped {
             l.sudden = l.far < 90.0;
             l.fresh = now + if l.sudden { 2.0 } else { 6.0 };
+            l.next = 0.0;
         }
         l.near = near;
 

@@ -263,6 +263,32 @@ fn the_market_is_not_set_up_round_the_player_or_a_car() {
 }
 
 #[test]
+fn after_a_long_sleep_the_places_are_as_that_hour_wants() {
+    let mut g = Game::new(Vec2::new(636.0, -250.0), 0, 12.0);
+    g.run(3.0);
+    // Shots just before it are forgotten too.
+    g.alarm(Vec2::new(629.0, -284.0));
+    g.run(0.5);
+    assert!(g.all().iter().any(|p| p.0 == "beach" && p.2 == State::Fleeing));
+    g.app.world_mut().resource_mut::<Clock>().hour = 22.0;
+    g.run(1.5);
+    let all = g.all();
+    assert!(all.iter().all(|p| p.0 != "beach" && p.2 == State::There), "{all:?}");
+    assert!(all.iter().filter(|p| p.0 == "bonfire").count() >= 10, "{all:?}");
+}
+
+#[test]
+fn a_loaded_game_begins_with_people_at_once() {
+    let mut g = Game::new(Vec2::new(636.0, -230.0), 0, 12.0);
+    g.run(3.0);
+    let world = g.app.world_mut();
+    world.resource_mut::<Places>().live.iter_mut().for_each(|l| l.next = 1e6);
+    world.write_message(Restored);
+    g.run(1.0);
+    assert!(g.count() > 10, "{}", g.count());
+}
+
+#[test]
 fn one_witness_calls_and_stops_when_hurt() {
     let mut g = Game::new(Vec2::new(636.0, -230.0), 0, 12.0);
     g.run(3.0);

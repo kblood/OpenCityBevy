@@ -161,6 +161,16 @@ pub(super) fn minds(
             g.legs = spot.legs();
         }
 
+        // Hours have passed in a moment: whoever was about to leave has long gone.
+        let stays = l.open && g.spot < l.grant && matches!(g.state, State::Coming | State::There);
+        if places.leapt == now && !stays {
+            if !g.recruit {
+                out.commands.entity(e).try_despawn();
+                continue;
+            }
+            g.start(State::Going, now);
+        }
+
         // Knocked down, or something else has got hold of them.
         if !matches!(*act, Act::Move | Act::Talk | Act::Sit | Act::Cower) {
             if g.state != State::Fleeing {
