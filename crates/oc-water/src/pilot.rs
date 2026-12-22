@@ -24,12 +24,12 @@ pub struct Sail {
 /// touching that shore, so farther east it is always open water.
 type Cape = (f32, f32, f32);
 
-fn capes(m: &Model) -> [Cape; 5] {
+fn capes(m: &Model) -> Vec<Cape> {
     let beach = DROP_X + (m.draught + 0.3 - DROP_DEPTH).max(0.0) / DROP_SLOPE;
     let half = PONTOON_HALF + 0.3;
-    let [a, b] = PONTOONS.map(|z| (z - half, z + half, PONTOON[1] + 0.2));
+    let pontoons = PONTOONS.iter().map(|z| (z - half, z + half, PONTOON[1] + 0.2));
     // The sand reaches a little way round the end of the mole.
-    [(f32::MIN, SOUTH, EDGE), (SOUTH, MOLE + 12.0, beach), a, b, (NORTH, f32::MAX, EDGE)]
+    pontoons.chain([(f32::MIN, SOUTH, EDGE), (SOUTH, MOLE + 12.0, beach), (NORTH, f32::MAX, EDGE)]).collect()
 }
 
 /// How far east the land reaches there.
