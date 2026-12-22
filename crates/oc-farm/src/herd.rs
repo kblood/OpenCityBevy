@@ -377,11 +377,11 @@ impl Herds {
                 ((0, p.clamp(rooms[0].plot.0, rooms[0].plot.1)), if night { Doing::Lie } else { Doing::Graze })
             }
             Herd::Cat => {
-                // Hay, the step of the shed, the wood, the sun on the cart.
+                // Hay, the step of the shed, the bales in the yard, the sun on the cart.
                 const SPOTS: [(usize, Vec2); 5] = [
                     (1, Vec2::new(-856.4, 429.4)),
                     (0, Vec2::new(-802.4, 446.0)),
-                    (0, Vec2::new(-776.4, 438.0)),
+                    (0, Vec2::new(-832.9, 431.0)),
                     (0, Vec2::new(-826.6, 402.6)),
                     (1, Vec2::new(-843.2, 410.8)),
                 ];

@@ -10,7 +10,7 @@ shot 01-sign
 place -690 420.2 270
 wait 2
 shot 02-arch
-place -711 415 180
+place -711 416.8 180
 reads 4 read the board
 tap e
 reads 4 work for anybody

@@ -1,7 +1,7 @@
-//! Draws every animal of the farm to a picture on the processor: `sheet <file.png> [birds]`. Each row is one kind: from the side,
+//! Draws every animal of the farm to a picture on the processor: `farm-sheet <file.png> [birds]`. Each row is one kind: from the side,
 //! from the front, walking, running, with the head down, lying.
 //!
-//! `sheet <file.png> land x y z x y z`: the farm itself, looked at from the first place towards the second.
+//! `farm-sheet <file.png> land x y z x y z`: the farm itself, looked at from the first place towards the second.
 
 use glam::{Mat3, Vec3};
 use oc_farm::{
@@ -22,7 +22,8 @@ struct Picture {
 }
 impl Picture {
     fn new(wide: usize, high: usize) -> Picture {
-        let dots = (0..wide * high).map(|i| if (i / wide / CELL + i % wide / CELL) % 2 == 0 { [126, 146, 120] } else { [136, 154, 130] });
+        let dots =
+            (0..wide * high).map(|i| if (i / wide / CELL + i % wide / CELL).is_multiple_of(2) { [126, 146, 120] } else { [136, 154, 130] });
         Picture { wide, dots: dots.collect(), depth: vec![f32::MAX; wide * high] }
     }
     /// Three corners in dots, the third number is the distance.

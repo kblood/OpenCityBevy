@@ -281,10 +281,15 @@ mod tests {
         lanes.iter().for_each(|l| l.path.iter().for_each(|p| look("a lane", *p)));
         assert!(wrong.is_empty(), "touched: {wrong:#?}");
         // From the nearest lane into the yard nothing stands in the way, and the milk is taken where vans get to.
-        let near = |p: Vec2| lanes.iter().flat_map(|l| &l.path).map(|q| q.distance(p)).fold(f32::MAX, f32::min);
+        let to = |p: Vec2, w: &[Vec2]| {
+            let (way, d) = (w[1] - w[0], p - w[0]);
+            d.distance(way * (d.dot(way) / way.length_squared().max(1e-6)).clamp(0.0, 1.0))
+        };
+        let near = |p: Vec2| lanes.iter().flat_map(|l| l.path.windows(2)).map(|w| to(p, w)).fold(f32::MAX, f32::min);
         let mut world = World::from_city(&city);
         world.add(solids::solids());
-        let free = world.sweep(Vec3::new(-596.0, 1.0, 420.2), Vec3::NEG_X, 180.0, 0.9);
+        // Over the kerb, which wheels climb.
+        let free = world.sweep(Vec3::new(-596.0, 1.2, 420.2), Vec3::NEG_X, 180.0, 0.9);
         assert!(free > 179.0, "something stands in the road after {free} m");
         for d in &DOORS {
             assert!(near(flat(d.1)) < 16.0, "{} lies {} m from a lane", d.0, near(flat(d.1)));

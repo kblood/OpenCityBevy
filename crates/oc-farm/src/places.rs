@@ -98,8 +98,8 @@ pub const DOORSTEP: Vec2 = v(-742.0, 433.6);
 /// Boards with something to read: where one stands to read them, and what they say.
 pub const NOTES: [(Vec2, &str); 4] = [
     (v(-808.0, 467.6), "BULL. HE IS NOT DEAF, HE IS IGNORING YOU."),
-    (v(-866.0, 460.0), "COWS CROSS AT HALF PAST SIX, TWICE A DAY. THEY DO NOT WAIT."),
-    (v(-711.0, 415.0), "SORREL END FARM. WORK FOR ANYBODY WITH TWO HANDS. ASK AGDA."),
+    (v(-864.6, 460.0), "COWS CROSS AT HALF PAST SIX, TWICE A DAY. THEY DO NOT WAIT."),
+    (v(-711.0, 416.8), "SORREL END FARM. WORK FOR ANYBODY WITH TWO HANDS. ASK AGDA."),
     (v(-752.0, 389.0), "THE GEESE OWN THE POND. WE ONLY PAY FOR IT."),
 ];
 
@@ -593,7 +593,8 @@ fn yard(s: &mut Shape) {
     s.add(Brick::on(at(-820.0, 1.0, 411.5), [0.1, 0.1, 0.8], 0x33312e).airy());
     s.add(Brick::on(at(-820.0, 0.0, 413.0), [1.2, 0.45, 1.0], 0x9a978c).look(Look::Concrete));
     s.add(Brick::on(at(-820.0, 0.45, 413.0), [1.0, 0.01, 0.8], WATER).code(DARK_GLASS).airy());
-    s.add(Brick::on(at(-774.2, 0.0, 440.0), [1.0, 1.5, 7.0], 0x8a6a45).look(Look::Bark));
+    // The wood lies east of the way to the track, which is the tractor's.
+    s.add(Brick::on(at(-770.2, 0.0, 440.0), [1.0, 1.5, 7.0], 0x8a6a45).look(Look::Bark));
     s.add(Brick::on(at(-829.0, 0.65, 400.0), [2.0, 0.5, 3.4], WOOD).look(Look::Boards));
     s.add(Brick::on(at(-829.0, 0.5, 402.6), [0.1, 0.1, 2.2], WOOD).airy());
     for x in [-830.1, -827.9] {
