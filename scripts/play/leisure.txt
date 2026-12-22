@@ -11,14 +11,14 @@ cash 200
 # ---- the court
 place 118 50 0
 wait 2
-shot 01-the-park
+shot leisure-01-the-park
 walk 112 43
 reads 10 SHOOT TEN BALLS
 tap e
 wait 1.5
-shot 02-ready-to-throw
+shot leisure-02-ready-to-throw
 hold space 0.7
-shot 03-the-ball-flies
+shot leisure-03-the-ball-flies
 wait 2.5
 hold space 0.8
 wait 2.5
@@ -30,48 +30,48 @@ state
 # ---- the cabinet
 place 84 63.5 180
 wait 2
-shot 04-the-arcade
+shot leisure-04-the-arcade
 walk 84 59.4
 reads 10 KEEPER'S LIGHT
 tap e
 wait 3
-shot 05-keepers-light
+shot leisure-05-keepers-light
 hold d 1.2
 hold space 1
-shot 06-the-flare
+shot leisure-06-the-flare
 tap e
 wait 0.5
 
 # ---- mini golf
 place 51 70 180
 wait 3
-shot 07-golf-from-the-gate
+shot leisure-07-golf-from-the-gate
 walk 51 66.8
 reads 20 SIX HOLES
 tap e
 wait 2.5
-shot 08-the-first-tee
+shot leisure-08-the-first-tee
 hold space 0.8
 wait 1
-shot 09-the-ball-rolls
+shot leisure-09-the-ball-rolls
 wait 5
 hold space 0.5
 wait 5
-shot 10-second-stroke
+shot leisure-10-second-stroke
 tap e
 wait 0.5
 
 # ---- the air guns
 place 70 220 180
 wait 3
-shot 11-the-range
+shot leisure-11-the-range
 walk 70 215.8
 reads 20 AIR-GUN RANGE
 tap e
 wait 4
-shot 12-over-the-sights
+shot leisure-12-over-the-sights
 tap fire 3
-shot 13-three-pellets
+shot leisure-13-three-pellets
 tap e
 wait 0.5
 
@@ -83,14 +83,14 @@ turn 180
 reads 10 bait and a lent rod
 tap e
 wait 1.5
-shot 14-the-rod
+shot leisure-14-the-rod
 hold space 0.9
 wait 0.4
-shot 15-the-line-flies
+shot leisure-15-the-line-flies
 wait 2
-shot 16-the-float-lies
+shot leisure-16-the-float-lies
 wait 11
-shot 17-after-the-bite
+shot leisure-17-after-the-bite
 tap e
 wait 0.5
 
@@ -104,21 +104,21 @@ tap e
 wait 1.5
 hold space 0.9
 wait 2.5
-shot 17b-from-the-end-of-the-mole
+shot leisure-17b-from-the-end-of-the-mole
 tap e
 wait 0.5
 
 # ---- the fish buyer, and a rod of one's own
 place 604 76 90
 wait 3
-shot 18-the-stall
+shot leisure-18-the-stall
 walk 606.6 76
 reads 20 FISH BUYER
 tap e
 wait 0.3
 choose rod of your own
 reads 3 Yours. No more bait
-shot 19-his-menu
+shot leisure-19-his-menu
 tap backspace
 
 # ---- the north pontoon
@@ -129,7 +129,7 @@ turn 90
 reads 10 E  FISH
 tap e
 wait 1.5
-shot 19b-on-the-pontoon
+shot leisure-19b-on-the-pontoon
 tap e
 wait 0.5
 
@@ -143,7 +143,7 @@ tap e
 wait 1.5
 hold space 0.9
 wait 2.5
-shot 20-on-the-lake
+shot leisure-20-on-the-lake
 tap e
 wait 0.5
 
@@ -158,10 +158,10 @@ tap r
 wait 1.5
 hold space 0.8
 wait 2.5
-shot 21-from-the-boat
+shot leisure-21-from-the-boat
 turn 0
 wait 3
-shot 21b-over-the-side
+shot leisure-21b-over-the-side
 tap e
 wait 0.5
 tap f
@@ -171,5 +171,5 @@ wait 2
 hour 23
 place 60 74 200
 wait 3
-shot 22-the-park-by-night
+shot leisure-22-the-park-by-night
 state
