@@ -93,6 +93,9 @@ fn slot_row(slot: u8, load: bool, store: &Store, no: Option<&str>) -> Row {
     }
 }
 
+/// The player, to be read and to be put back as he was.
+type Living = (&'static Body, &'static mut Person, &'static mut Health, Option<&'static Seated>, Has<Dead>);
+
 /// Saving takes two frames: the others write their parts, then the file is written. Loading takes one.
 pub(super) fn run(
     mut commands: Commands,
@@ -100,7 +103,7 @@ pub(super) fn run(
     (mut menu, mut pressed): (ResMut<Menu>, ResMut<Pressed>),
     (mut wallet, mut garaged, mut parts): (ResMut<Wallet>, ResMut<Garaged>, ResMut<SaveParts>),
     (clock, wanted, town): (Res<Clock>, Res<Wanted>, Res<Town>),
-    mut player: Query<(&Body, &mut Person, &mut Health, Option<&Seated>, Has<Dead>), With<Player>>,
+    mut player: Query<Living, With<Player>>,
     cars: Query<&Body, With<Vehicle>>,
     mine: Query<Entity, With<Mine>>,
     (mut saving, mut restored): (MessageWriter<Saving>, MessageWriter<Restored>),

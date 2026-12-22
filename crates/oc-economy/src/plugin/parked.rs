@@ -13,10 +13,9 @@ const ALARM: f64 = 20.0;
 /// An alarm gives up this long after the car was driven off.
 const DRIVEN: f64 = 4.0;
 
-/// A car nobody has touched, in parking place `slot`.
+/// A car nobody has touched, in a parking place.
 #[derive(Component, Clone, Copy, Debug)]
 pub struct Parked {
-    pub slot: usize,
     pub locked: bool,
     pub alarmed: bool,
 }
@@ -39,12 +38,15 @@ impl Default for Kerbs {
     }
 }
 
+/// Its body comes a frame later than the entity.
+type Standing = (Entity, Option<(&'static Body, &'static Vehicle, &'static Owner)>);
+
 pub(super) fn park(
     mut commands: Commands,
     mut kerbs: ResMut<Kerbs>,
     (on, clock, town, garaged): (Res<ParkCars>, Res<Clock>, Res<Town>, Res<Garaged>),
     player: Query<&Body, With<Player>>,
-    parked: Query<(Entity, &Parked, Option<(&Body, &Vehicle, &Owner)>), Without<Blare>>,
+    parked: Query<Standing, (With<Parked>, Without<Blare>)>,
     cars: Query<&Body, With<Vehicle>>,
     mut make: MessageWriter<MakeCar>,
 ) {
@@ -55,7 +57,7 @@ pub(super) fn park(
     kerbs.next = clock.seconds + CHECK_EVERY;
     let me = flat(me.at);
     let mut count = 0;
-    for (entity, _, body) in &parked {
+    for (entity, body) in &parked {
         let far = body
             .is_some_and(|(b, v, o)| flat(b.at).distance(me) > NEAR + HYSTERESIS && o.0 == OWNER && v.seats.iter().all(Option::is_none));
         if far {
@@ -93,7 +95,7 @@ pub(super) fn park(
         if !free {
             continue;
         }
-        let entity = commands.spawn(Parked { slot: i, locked: car.locked, alarmed: car.alarmed }).id();
+        let entity = commands.spawn(Parked { locked: car.locked, alarmed: car.alarmed }).id();
         make.write(MakeCar {
             entity,
             owner: OWNER,
@@ -153,7 +155,7 @@ pub(super) fn blare(mut commands: Commands, clock: Res<Clock>, mut cars: Query<(
         }
         let t = clock.seconds - b.from;
         let on = clock.seconds < b.until;
-        let beat = |every: f64| on && (t / every) as u64 % 2 == 0;
+        let beat = |every: f64| on && ((t / every) as u64).is_multiple_of(2);
         (v.lights, v.horn, v.blinker) = (beat(0.34), beat(0.62), if on { 2 } else { 0 });
         if !on {
             commands.entity(entity).remove::<Blare>();

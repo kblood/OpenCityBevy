@@ -166,7 +166,7 @@ impl Game {
         self.app.world_mut().spawn((v, body, Owner("traffic"))).id()
     }
     fn mine(&mut self) -> Vec<(Entity, u32)> {
-        self.app.world_mut().run_system_once(|q: Query<(Entity, &Mine)>| q.iter().map(|(e, m)| (e, m.0)).collect()).unwrap()
+        self.app.world_mut().run_system_once(|q: Query<(Entity, &Mine)>| q.iter().map(|(e, m)| (e, m.0)).collect::<Vec<_>>()).unwrap()
     }
     fn place(&self) -> &Place {
         &self.res::<Garaged>().fleet.cars[0].place

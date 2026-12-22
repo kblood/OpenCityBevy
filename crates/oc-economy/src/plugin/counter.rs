@@ -85,7 +85,7 @@ pub(super) fn open(
     }
     prompt.offer(RANK, format!("E  {}", shop.name));
     if pressed.now(Action::Interact) {
-        let rows = rows(i, &buyer(person, health, &held), &garaged, &wanted, &staff.sold, spot_free(&cars));
+        let rows = rows(i, &buyer(person, health, &held), &garaged, &wanted, &staff.sold, spot_free(cars));
         desk.show(Counter::Shop(i), Dialog::new(shop.name, rows), &mut menu, &mut pressed);
     }
 }
@@ -141,7 +141,8 @@ pub(super) fn trade(
 pub(super) fn show(
     mut desk: ResMut<Desk>,
     mut menu: ResMut<Menu>,
-    (wallet, garaged, wanted, staff, held): (Res<Wallet>, Res<Garaged>, Res<Wanted>, Res<keepers::Staff>, Res<Held>),
+    (wallet, garaged, wanted): (Res<Wallet>, Res<Garaged>, Res<Wanted>),
+    (staff, held): (Res<keepers::Staff>, Res<Held>),
     player: Query<Hero, With<Player>>,
     cars: Query<(&Body, &Vehicle, Option<&Mine>)>,
 ) {

@@ -311,12 +311,14 @@ fn cars_and_keepers_fit_the_buildings() {
     assert!(buildings::kept_clear().iter().all(|c| c.1 > 0.0));
 }
 
-/// Against the real city, when its export is there: `OPENCITY_EXPORT=<folder> cargo test -p oc-economy -- --ignored`.
+/// Against the real city, when `tools/fetch-assets.mjs` has fetched it.
 #[test]
-#[ignore = "needs the city export"]
 fn everything_stands_on_free_ground_in_the_real_city() {
-    let folder = std::env::var("OPENCITY_EXPORT").expect("set OPENCITY_EXPORT");
-    let world = World::from_city(&oc_city::export::City::read(std::path::Path::new(&folder)).unwrap());
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export");
+    if !folder.join("layout.json").exists() {
+        return println!("SKIPPED: no city export in {}", folder.display());
+    }
+    let world = World::from_city(&oc_city::export::City::read(&folder).unwrap());
     let ground = |p| world.ground(p, 1.0, 0.0);
     let mut wrong = Vec::new();
     for shop in &SHOPS {
@@ -410,7 +412,7 @@ fn a_save_comes_back_as_it_was() {
     assert!(store.write(0, &SaveFile { cash: -1, ..file.clone() }).is_err());
     assert!(store.write(0, &SaveFile { hour: f32::NAN, ..file.clone() }).is_err());
     assert_eq!(store.read(0).unwrap(), newer);
-    assert_eq!(fs::read_dir(&store.path(0).parent().unwrap()).unwrap().count(), 2, "nothing is left lying about");
+    assert_eq!(fs::read_dir(folder.0.join("deep/er")).unwrap().count(), 2, "nothing is left lying about");
     assert_eq!(file.summary(), "Downtown · $1,250 · 1 mission · 1 h 05 m");
 }
 
