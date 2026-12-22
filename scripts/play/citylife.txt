@@ -25,6 +25,7 @@ shot 04-towels
 place 636 -236 90
 wait 2
 shot 05-swimmers
+costs 6 citylife
 state
 
 # ---- the bonfire
@@ -50,6 +51,7 @@ shot 09-bar
 turn 200 0
 wait 1
 shot 10-dancers
+costs 6 citylife
 state
 
 # ---- Tuesday before breakfast
@@ -60,6 +62,9 @@ shot 11-sweepers
 place 40 77 180
 wait 3
 shot 12-bakers
+place 97 59 200
+wait 3
+shot 12-plaza-sweepers
 place 72 100 110
 wait 3
 shot 13-deliveries
@@ -119,6 +124,12 @@ reads 5 Off at the bottom
 wait 45
 shot 26-off-again
 state
+# Under the wheel: the cabins push whoever stands there.
+turn 180 0
+hold w 1.2
+wait 9
+shot 26-under-the-wheel
+state
 hour 21.5
 place 560 -100 160
 wait 4
@@ -132,20 +143,22 @@ wait 1.5
 hour 12
 wait 1.5
 hour 20
-place 114 46 180
+place 88 47 180
 wait 6
 shot 28-concert
-walk 114 40.5
+walk 88 40.5
 wait 1
 shot 29-band
 state
 
 # ---- Saturday: the market, then the fireworks
 hour 10
-place 79 60 180
+place 94 60 190
 wait 6
 shot 30-market
-walk 70 46.2
+costs 6 citylife
+place 84 51 180
+walk 80 46.2
 turn 180 0
 reads 10 E  Saturday Greens
 shot 31-greens
@@ -159,6 +172,7 @@ wait 8
 shot 33-fireworks
 wait 1
 shot 34-fireworks
+costs 6 citylife
 state
 
 # ---- Sunday: rain, and later a shot
