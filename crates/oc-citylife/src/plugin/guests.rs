@@ -185,7 +185,7 @@ pub(super) fn minds(
             continue;
         }
 
-        // Hours have passed in a moment: whoever was about to leave has long gone.
+        // Hours have passed in a moment, or the player was carried here: whoever was about to leave has long gone.
         let stays = l.open && g.spot < l.grant && matches!(g.state, State::Coming | State::There);
         if places.leapt == now && !stays {
             if !g.recruit {

@@ -119,7 +119,7 @@ pub(crate) struct Places {
     hour: Option<f32>,
     /// Where the player was then.
     at: Vec2,
-    /// When the hour last jumped: a sleep, or a night in a cell.
+    /// When the hour or the player last jumped: a sleep, a night in a cell, a cab.
     leapt: f64,
     /// Who phones the police, and until when.
     callers: Vec<(Entity, f64)>,
@@ -223,6 +223,9 @@ fn tend(
     // Faster than anything drives or flies: a cab, a cell, a hospital.
     let carried = !first && places.at.distance(at) > 60.0_f32.max(150.0 * passed as f32);
     places.at = at;
+    if carried {
+        places.leapt = now;
+    }
 
     places.live.iter_mut().for_each(|l| l.here = 0);
     for g in &guests {
