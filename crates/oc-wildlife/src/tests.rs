@@ -304,6 +304,17 @@ fn an_iguana_lies_in_the_sun_on_a_trunk_where_there_are_no_garden_walls() {
     }
     let first = *all(&life).first().expect("no iguana");
 
+    // Whoever only passes by does not matter to it, nor does a car that stands or drives along the street.
+    let beside = lift(flat(first), 0.0);
+    let car = Mover { half: Vec3::new(0.95, 0.7, 2.2), ..Mover::default() };
+    scene.movers = vec![
+        Mover { id: 2, at: beside + Vec3::X * 1.2, velocity: Vec3::Z * 1.4, ..Mover::default() },
+        Mover { id: 3, at: beside + Vec3::X * 2.5, ..car },
+        Mover { id: 4, at: beside - Vec3::X * 3.5, velocity: Vec3::Z * 13.0, ..car },
+    ];
+    (0..90).for_each(|_| life.advance(&scene.senses(), STEP, &mut told));
+    assert!(all(&life).iter().any(|p| flat(*p).distance(flat(first)) < 0.4 && p.y < 1.7), "{:?}", all(&life));
+
     // Somebody who comes too near sends it up; it comes down again when they have gone.
     scene.walk(lift(flat(first), 0.0) + Vec3::X * 1.5, Vec3::ZERO, false);
     (0..60).for_each(|_| life.advance(&scene.senses(), STEP, &mut told));
@@ -565,6 +576,16 @@ fn the_hut_stands_only_where_there_is_room() {
     let there = World::from_boxes(vec![Obb::new(station::HUT + Vec3::Y, Vec3::splat(2.0), 0.0, 0.0, Stuff::Solid)]);
     assert!(!station::stands(&there));
     assert_eq!((station::solids(false).len(), station::solids(true).len()), (2, 4));
+}
+
+#[test]
+fn a_long_lorry_is_near_by_its_end_and_whoever_does_not_count_is_not() {
+    let mut scene = Scene::new(FIELD, Vec3::Z, 12.0);
+    let lorry = Mover { id: 5, at: FIELD + Vec3::Z * 14.0, half: Vec3::new(1.3, 1.6, 6.0), ..Mover::default() };
+    scene.movers = vec![Mover { id: 6, at: FIELD + Vec3::X * 40.0, ..Mover::default() }, lorry];
+    let near = |reach: f32, all: bool| scene.senses().nearest(flat(FIELD), reach, |m| all || !m.is_vehicle()).map(|(m, gap)| (m.id, gap));
+    assert!(near(9.0, true).is_some_and(|(id, gap)| id == 5 && (gap - 8.0).abs() < 1e-3));
+    assert_eq!((near(7.0, true), near(9.0, false)), (None, None));
 }
 
 #[test]

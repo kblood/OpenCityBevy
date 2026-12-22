@@ -189,9 +189,11 @@ impl Senses<'_> {
         let long = d.length();
         long > near && (long > far || d.dot(self.forward) < 0.45 * long)
     }
-    /// The nearest person or vehicle, by the distance to its outline.
-    pub fn nearest(&self, p: Vec2, reach: f32) -> Option<(&Mover, f32)> {
-        let near = self.movers.iter().map(|m| (m, m.gap(p))).filter(|(_, d)| *d < reach);
+    /// The nearest person or vehicle that counts, by the distance to its outline.
+    pub fn nearest(&self, p: Vec2, reach: f32, counts: impl Fn(&Mover) -> bool) -> Option<(&Mover, f32)> {
+        // Nearly all are far away: only the outline of the others is worth a sine and a cosine.
+        let may = |m: &&Mover| flat(m.at).distance_squared(p) < (reach + 0.3 + m.half.x + m.half.z).powi(2) && counts(m);
+        let near = self.movers.iter().filter(may).map(|m| (m, m.gap(p))).filter(|(_, d)| *d < reach);
         near.min_by(|a, b| a.1.total_cmp(&b.1))
     }
     /// Degrees Celsius. Every third night the wind comes from the north.
