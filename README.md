@@ -107,6 +107,7 @@ On the map:
 | Tab | Y | the list of marks, where each kind can be hidden |
 
 The pause menu lists all keys and buttons under Settings, Mouse and gamepad, Controls, where most can be changed and clashes are shown. The settings also have text size, subtitles, contrast, colours for colour-blind players, a calmer camera, less flashing, and run, aim and crouch at one press. Help in the pause menu keeps the hints of the first hours for reading again.
+For fun there is a park on the open ground south of the hospital, with six holes of mini golf, a basketball court and an arcade with a small game of our own. Behind the High Street is an air-gun range. You can fish from the mole, the pontoons and the lake's jetty; the fish buyer on the quay pays for the catch and sells a rod with which you can fish from a boat (`R`). All of them are on the map. `E` begins and ends each, the left mouse button or `Space` does the rest, and your best results are kept.
 
 ## Build and run
 

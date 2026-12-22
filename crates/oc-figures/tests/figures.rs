@@ -5,7 +5,7 @@ use oc_city::collide::{Kind as Solid, Obb, World};
 use oc_figures::{
     acts::Doing,
     body,
-    figure::{Carries, Figure, Load, Now, Perch, Seat},
+    figure::{Carries, Figure, Holds, Load, Now, Perch, Seat},
     limp::{Bumper, Limp},
     looks::{FieldDress, Kind, Looks},
     pastime::{self, HELD, LIPS, Meal, TABLE, UMBRELLAS},
@@ -1052,6 +1052,52 @@ fn both_hands_stay_on_a_box() {
             let chest = turned_to(Vec3::from(f.bones[CHEST].translation)).z.abs() - half.z;
             assert!(chest > 0.08, "{seed}, {t:.2} s: the box {chest} from the back");
         }
+    }
+}
+
+/// The hands are where a rod, a ball and a club are, also while those move; and the way there has no leaps.
+#[test]
+fn hands_are_on_what_they_hold() {
+    let flat = World::default();
+    let holds = |hands: [[f32; 3]; 2], fists, bent| Holds { hands: hands.map(Vec3::from), fists, bent };
+    let rod = |w: f32| {
+        let (from, up) = (Vec3::new(-0.09, 1.10, 0.31).lerp(Vec3::new(-0.17, 1.30, 0.31), w), 0.9 + 1.1 * w);
+        Holds { hands: [-0.08, 0.14].map(|d: f32| from + Vec3::new(0.0, up.sin(), up.cos()) * d), fists: true, bent: false }
+    };
+    let ball = |y: f32| holds([[0.125, y, 0.34], [-0.125, y, 0.34]], false, false);
+    let club = |x: f32| holds([[x, 0.88, 0.345], [x, 0.80, 0.37]], true, true);
+    for seed in 0..3 {
+        let mut f = Figure::new(Looks::new(Kind::Player, seed), seed as f32);
+        let mut old: Option<Vec<Vec3>> = None;
+        for i in 0..480 {
+            let t = i as f32 * DT;
+            let part = (t % 1.0 * 1.5).min(1.0);
+            let h = match t {
+                ..1.0 => None,
+                1.0..3.0 => Some(rod(part)),
+                3.0..5.0 => Some(ball(1.32 - 0.25 * part)),
+                5.0..7.0 => Some(club(0.12 * part - 0.1)),
+                _ => None,
+            };
+            f.update(&Now { yaw: 0.7, load: h.map(Load::Thing), ..now(&flat) });
+            let joints: Vec<Vec3> = f.bones.iter().map(|b| Vec3::from(b.translation)).collect();
+            if let Some(old) = old.filter(|_| t % 1.0 > 1.5 * DT) {
+                let leap = joints.iter().zip(old).map(|(a, b)| a.distance(b)).fold(0.0, f32::max);
+                assert!(leap < 0.17, "{seed}, {t:.2} s: a joint leaps {leap}");
+            }
+            old = Some(joints);
+            // Whoever takes something up needs a moment for it.
+            let Some(h) = h.filter(|_| t % 2.0 >= 1.5 || t % 2.0 < 1.0 && t % 1.0 > 0.6) else { continue };
+            for (k, goal) in h.hands.into_iter().enumerate() {
+                let deep = f.frame.palm * if h.fists { 0.62 } else { 1.0 };
+                let palm = f.bones[ARM[k] + 2].transform_point3(Vec3::NEG_Y * deep);
+                let off = palm.distance(Quat::from_rotation_y(0.7) * goal);
+                assert!(off < 0.05, "{seed}, {t:.2} s: hand {k} is {off} off");
+            }
+            let head = f.bones[HEAD].translation.y;
+            assert!(if h.bent { head < 1.5 } else { head > 1.3 }, "{seed}, {t:.2} s: the head at {head}");
+        }
+        assert!(f.bones[ARM[1] + 2].translation.y < 1.0, "{seed}: the arms hang again");
     }
 }
 

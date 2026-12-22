@@ -348,9 +348,10 @@ fn lit(vehicle: &Vehicle, players: bool, driven: bool, dark: bool) -> bool {
     if players { vehicle.lights != dark } else { vehicle.lights || driven && dark }
 }
 
-/// The lamps of the hideouts and out in the wilds that the shader lights: the nearest ones not too far away.
-fn nearest(lamps: &Lamps, eye: Vec3, dark: bool) -> [Vec4; BULBS] {
-    let all = lamps.0.iter().map(|l| l.at.extend(l.reach)).chain(oc_wilds::lamps::near(eye).filter(|_| dark));
+/// The lamps of the hideouts, of the places for fun and out in the wilds that the shader lights: the nearest ones not too far away.
+fn nearest(lamps: &Lamps, fun: &oc_leisure::wants::Lamps, eye: Vec3, dark: bool) -> [Vec4; BULBS] {
+    let fun = fun.0.iter().map(|(at, reach)| at.extend(*reach));
+    let all = lamps.0.iter().map(|l| l.at.extend(l.reach)).chain(fun).chain(oc_wilds::lamps::near(eye).filter(|_| dark));
     let mut near: Vec<(f32, Vec4)> = all.map(|l| (l.truncate().distance(eye), l)).filter(|l| l.0 < 150.0).collect();
     near.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut bulbs = [Vec4::ZERO; BULBS];
@@ -368,7 +369,7 @@ fn show_world(
     stage: Res<Stage>,
     (light, veil, mut shine): (Res<sky::Light>, Res<sky::Veil>, ResMut<Shine>),
     broken: Res<Dark>,
-    lamps: Res<Lamps>,
+    lamps: (Res<Lamps>, Res<oc_leisure::wants::Lamps>),
     settings: Res<Settings>,
     mut picture: ResMut<sky::Picture>,
     mut live: ResMut<Live>,
@@ -415,7 +416,7 @@ fn show_world(
     // The rooms are written by their own system.
     live.look.rows = rows;
     live.dark = broken.nearest(at);
-    live.bulbs = nearest(&lamps, eye.translation, dark);
+    live.bulbs = nearest(&lamps.0, &lamps.1, eye.translation, dark);
     for (patch, mut visible) in &mut patches {
         // Buildings lean out of their chunk by up to half their size.
         let reach = if patch.detail { DETAIL_DISTANCE + 46.0 } else { to + 75.0 };
@@ -638,7 +639,7 @@ fn mind_window(
         window.mode = if settings.full_screen { full } else { WindowMode::Windowed };
     }
     // The free camera of photo mode is turned with the mouse too.
-    let playing = game.ready && (pressed.focus == Focus::Game || photo.is_some_and(|p| p.on));
+    let playing = game.ready && (matches!(pressed.focus, Focus::Game | Focus::Play) || photo.is_some_and(|p| p.on));
     let left = focus.read().any(|f| !f.focused) && playing && free_mouse.is_none();
     if left || *pausing {
         let state = if left { ButtonState::Pressed } else { ButtonState::Released };

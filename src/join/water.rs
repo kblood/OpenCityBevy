@@ -179,7 +179,7 @@ type Wet<'w, 's> = Query<
 >;
 
 /// Swimmers and riders, as the figures want them.
-fn figures(mut commands: Commands, mut wet: Wet, mut riders: Query<(Entity, &Rider, Option<&mut Rides>), With<Seated>>) {
+pub(super) fn figures(mut commands: Commands, mut wet: Wet, mut riders: Query<(Entity, &Rider, Option<&mut Rides>), With<Seated>>) {
     for (who, floats, swimmer, old) in &mut wet {
         let Some(floats) = floats else {
             commands.entity(who).try_remove::<Afloat>();

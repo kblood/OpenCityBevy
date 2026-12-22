@@ -23,6 +23,7 @@ pub mod finds;
 pub mod rescue;
 pub mod rooms;
 pub mod rumble;
+pub mod leisure;
 pub mod saves;
 pub mod shapes;
 pub mod solids;
@@ -52,6 +53,7 @@ impl Plugin for JoinPlugin {
         app.add_plugins(animals::AnimalsJoin);
         app.add_plugins(finds::FindsJoin);
         app.add_plugins(transit::TransitJoin);
+        app.add_plugins(leisure::LeisureJoin);
         app.add_plugins((water::WaterJoin, army::ArmyJoin, bay::BayJoin))
             .insert_resource(chart::chart())
             .insert_resource(saves::Slots(self.saves.clone()))
