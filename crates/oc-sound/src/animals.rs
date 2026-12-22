@@ -126,6 +126,20 @@ pub fn gator() -> Vec<f32> {
     })
 }
 
+/// A cat that wants something: opens up, and closes again.
+pub fn meow() -> Vec<f32> {
+    let mut dice = Chance(307);
+    let (mut voice, mut a) = (Voice::default(), 0.0);
+    make(0.72, |t| {
+        a += (noise(&mut dice) - a) * 0.5;
+        // From "m" over "ee" to "ow": the overtones come and go with the mouth.
+        let open = (t / 0.16).min(1.0) * (1.0 - ((t - 0.4) / 0.32).clamp(0.0, 1.0));
+        let p = voice.next(560.0 + 250.0 * (std::f32::consts::PI * (t / 0.62).min(1.0)).sin() + 9.0 * (TAU * 6.0 * t).sin());
+        let tone = p.sin() + open * (0.75 * (2.0 * p).sin() + 0.5 * (3.0 * p).sin() + 0.25 * (4.0 * p).sin());
+        ((1.1 * tone).tanh() * 0.5 + a * 0.06 * open) * hill(t, 0.72, 0.06, 0.2)
+    })
+}
+
 /// A dolphin breathes out at the surface.
 pub fn blow() -> Vec<f32> {
     let mut dice = Chance(306);
@@ -143,7 +157,7 @@ mod tests {
 
     #[test]
     fn every_voice_is_loud_enough_and_ends_softly() {
-        for (i, voice) in [flutter, gull, coo, bark, yelp, hiss, purr, gator, blow].into_iter().enumerate() {
+        for (i, voice) in [flutter, gull, coo, bark, yelp, hiss, meow, purr, gator, blow].into_iter().enumerate() {
             let wave = voice();
             let peak = wave.iter().fold(0.0f32, |m, s| m.max(s.abs()));
             let offset = wave.iter().sum::<f32>() / wave.len() as f32;

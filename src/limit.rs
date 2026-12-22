@@ -1,5 +1,8 @@
 //! How many frames a second the game in a window draws: as many as the player allows, fewer while nobody looks at it. The frame
 //! waits at its end, so nothing the player presses is read earlier than it has to be. The rules' steps do not change.
+//!
+//! And how fine and full the picture is, when the player leaves that to the game ([`oc_hud::auto`]). Runs that play by themselves
+//! keep the quality their script says.
 
 use crate::{
     game::Loader,
@@ -9,8 +12,14 @@ use bevy::{
     prelude::*,
     window::{PrimaryWindow, Window},
 };
-use oc_hud::{settings::LIMITS, wants::Settings};
-use std::time::Duration;
+use oc_contract::{Clock, Filming};
+use oc_hud::{
+    auto::{Auto, SMOOTH},
+    bindings::Bindings,
+    settings::{self, LIMITS},
+    wants::{AtTitle, Settings, SettingsFile},
+};
+use std::time::{Duration, Instant};
 
 /// Frames a second behind another window, and as a button in the task bar. Not below ten: a step is a tenth of a second at most,
 /// and with longer frames the sound's time would fall behind.
@@ -46,11 +55,65 @@ fn set_pace(
     pace.frame = frame(limit, window.focused, away);
 }
 
+/// Only somebody who plays in a window in front of them counts: no menu, no film, no loading.
+type Playing<'w, 's> = (
+    Option<Res<'w, Loader>>,
+    Option<Res<'w, Clock>>,
+    Option<Res<'w, AtTitle>>,
+    Option<Res<'w, Filming>>,
+    Option<Single<'w, 's, &'static Window, With<PrimaryWindow>>>,
+);
+
+/// Lets the quality look after itself, and keeps what it came to for the next time.
+fn find_quality(
+    (loader, clock, title, film, window): Playing,
+    mut auto: ResMut<Auto>,
+    mut last: Local<Option<Instant>>,
+    mut settings: ResMut<Settings>,
+    (file, bindings): (Option<Res<SettingsFile>>, Option<Res<Bindings>>),
+) {
+    if !settings.auto {
+        // Chosen by hand: it stays, and Auto begins anew when it is asked again.
+        if last.take().is_some() {
+            *auto = Auto::default();
+        }
+        return;
+    }
+    let plays = loader.is_none_or(|l| l.done)
+        && clock.is_some_and(|c| c.dt > 0.0)
+        && !title.is_some_and(|t| t.0)
+        && !film.is_some_and(|f| f.on)
+        && window.is_some_and(|w| w.focused && w.physical_size().min_element() > 0);
+    if !plays {
+        *last = None;
+        return;
+    }
+    let now = Instant::now();
+    let Some(before) = last.replace(now) else { return };
+    let took = (now - before).as_secs_f32() * 1000.0;
+    let Some(level) = auto.frame(settings.quality, took, wanted(settings.limit)) else { return };
+    settings.quality = level;
+    info!("the quality is {} now", settings::QUALITIES[level]);
+    if let (Some(SettingsFile(Some(path))), Some(bindings)) = (file.as_deref(), bindings)
+        && let Err(e) = settings::write(path, &settings, &bindings)
+    {
+        warn!("settings are not saved: {e}");
+    }
+}
+
+/// Milliseconds a frame should take with this limit.
+fn wanted(limit: usize) -> f32 {
+    match LIMITS.get(limit) {
+        Some(&limit) if limit > 0 => 1000.0 / limit as f32,
+        _ => SMOOTH,
+    }
+}
+
 /// Only for a player with a window; runs that play by themselves have a pace of their own.
 pub struct LimitPlugin;
 impl Plugin for LimitPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(PacePlugin).add_systems(PostUpdate, set_pace);
+        app.add_plugins(PacePlugin).init_resource::<Auto>().add_systems(PostUpdate, (set_pace, find_quality));
     }
 }
 
@@ -79,5 +142,33 @@ mod tests {
         app.world_mut().get_mut::<Window>(window).unwrap().focused = false;
         app.update();
         assert_eq!(app.world().resource::<Pace>().frame, frame(30, true, false));
+    }
+
+    #[test]
+    fn only_a_player_who_left_it_to_the_game_gets_another_quality() {
+        // On the verge of a step: the next slow frame of play is one too many.
+        let verge = || {
+            let mut auto = Auto::default();
+            while auto.clone().frame(1, 100.0, SMOOTH).is_none() {
+                assert_eq!(auto.frame(1, 100.0, SMOOTH), None);
+            }
+            auto
+        };
+        let run = |by_hand: bool, dt: f32, title: bool| {
+            let mut app = App::new();
+            app.insert_resource(verge()).insert_resource(Clock { dt, ..default() }).insert_resource(AtTitle(title));
+            app.insert_resource(Settings { auto: !by_hand, ..default() }).add_systems(PostUpdate, find_quality);
+            app.world_mut().spawn((Window::default(), PrimaryWindow));
+            app.update();
+            std::thread::sleep(Duration::from_millis(120));
+            app.update();
+            let settings = app.world().resource::<Settings>();
+            (settings.quality, settings.auto)
+        };
+        assert_eq!(run(false, 0.05, false), (0, true));
+        assert_eq!(run(true, 0.05, false), (1, false), "chosen by hand");
+        assert_eq!(run(false, 0.0, false), (1, true), "a menu is open");
+        assert_eq!(run(false, 0.05, true), (1, true), "the title is up");
+        assert_eq!([0, 1, 2].map(|l| wanted(l).round()), [17.0, 17.0, 33.0]);
     }
 }

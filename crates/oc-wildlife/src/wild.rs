@@ -13,6 +13,8 @@ use std::f32::consts::{PI, TAU};
 /// So many groups and animals at once, the panther not counted.
 pub const BANDS: usize = 6;
 pub const BEASTS: usize = 26;
+/// Both for the low, the middle and the high quality. Whoever is here already stays until the player is far off.
+pub const LEVELS: [(usize, usize); 3] = [(4, 17), (BANDS, BEASTS), (8, 34)];
 /// Groups come within the first distance of the camera, and go beyond the second.
 const NEAR: f32 = 150.0;
 const GONE: f32 = 205.0;
@@ -190,6 +192,8 @@ pub struct Band {
 #[derive(Clone, Debug)]
 pub struct Wild {
     pub bands: Vec<Band>,
+    /// How many bands and animals there may be: one of [`LEVELS`]. Those of a hunt come on top.
+    pub most: (usize, usize),
     /// Game that was shot, until somebody has taken it.
     pub dead: Vec<Beast>,
     /// The number of the next animal.
@@ -534,6 +538,7 @@ impl Wild {
     pub fn new(seed: u64) -> Wild {
         Wild {
             bands: Vec::new(),
+            most: (BANDS, BEASTS),
             dead: Vec::new(),
             next: FIRST,
             tracks: Vec::new(),
@@ -599,7 +604,7 @@ impl Wild {
             }
         }
         let many: usize = self.bands.iter().map(|b| b.all.len()).sum();
-        if self.bands.len() < BANDS && many + 6 <= BEASTS {
+        if self.bands.len() < self.most.0 && many + 6 <= self.most.1 {
             let eye = flat(s.eye);
             let comes = places.sites.around(eye, NEAR).filter(|(at, site)| {
                 let at = lift(*at, 0.0);
@@ -921,7 +926,7 @@ impl Wild {
         b.body.pose = Pose::Alert;
         b.body.watch(hero.here());
         b.start(Doing::Idle, 5.0);
-        told.sound("wild_snort", b.body.middle(), 0.45, 1.25);
+        told.sound("snort", b.body.middle(), 0.6, 1.15);
         told.reply("It leans on your hand, and looks for sugar in your pocket.");
     }
 

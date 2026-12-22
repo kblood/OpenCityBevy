@@ -10,6 +10,8 @@ pub const SEED: u32 = 20_261_219;
 pub const NEAR: f32 = 150.0;
 pub const HYSTERESIS: f32 = 8.0;
 pub const MOST: usize = 160;
+/// The same for the low, the middle and the high quality, and the share of the places that may hold a car at all.
+pub const LEVELS: [(usize, f32); 3] = [(95, 0.55), (MOST, 1.0), (220, 1.0)];
 const MAX_RATE: f32 = 0.9;
 /// Drivers seldom lock up as well as the tables say.
 const UNLOCKED: f32 = 0.6;
@@ -89,6 +91,11 @@ pub struct Parked {
     pub yaw: f32,
     pub locked: bool,
     pub alarmed: bool,
+}
+
+/// This place is used when only `share` of them are: always the same ones, and with a larger share those and others.
+pub fn used(index: usize, share: f32) -> bool {
+    share >= 1.0 || chance(SEED, index as u32, 9) < share
 }
 
 /// The car in place `index`, if one stands there at this time.

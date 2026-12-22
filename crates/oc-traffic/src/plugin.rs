@@ -21,8 +21,8 @@ use oc_city::collide::Obb;
 use oc_contract::*;
 use std::time::{Duration, Instant};
 
-/// Traffic cars round the player.
-const CARS: usize = 26;
+/// Traffic cars round the player, for the low, the middle and the high quality.
+const CARS: [usize; 3] = [16, 26, 34];
 const ACTIVE: usize = 3;
 /// Shots this near to a car are meant for its driver.
 const CLOSE: f32 = 14.0;
@@ -703,7 +703,7 @@ fn fill(
     mut traffic: ResMut<Traffic>,
     clock: Res<Clock>,
     town: Res<Town>,
-    view: Option<Res<View>>,
+    (view, plenty): (Option<Res<View>>, Option<Res<Plenty>>),
     bodies: Query<(&Body, &Vehicle)>,
     mut make_car: MessageWriter<MakeCar>,
     mut make_person: MessageWriter<MakePerson>,
@@ -762,10 +762,24 @@ fn fill(
         }
         remove(t, &mut commands, car);
     }
-    // At once after the start or a jump across the city, then a few at a time.
-    let most = if t.street.cars.len() < 4 { CARS } else { 3 };
+    let limit = plenty.as_deref().copied().unwrap_or_default().of(CARS);
     let away = t.autos.iter().filter(|a| !matches!(a.state, State::Lane(_) | State::Left { .. })).count();
-    for id in t.street.populate(near, CARS.saturating_sub(away), most, &hidden) {
+    // The quality was lowered: a few at a time go, and never one that the player sees, sits in or has had.
+    let spare = (t.street.cars.len() + away).saturating_sub(limit).min(2);
+    let may_go = |c: &crate::street::Car| {
+        let car = t.autos.iter().find(|a| matches!(a.state, State::Lane(l) if l == c.id)).and_then(|a| bodies.get(a.car).ok());
+        car.is_some_and(|(_, v)| v.keeper != Keeper::Player && v.seats.iter().skip(1).all(Option::is_none))
+            && view.as_deref().is_none_or(|v| unseen(v, &town.solids, c.at))
+    };
+    let thinned = t.street.thin(near, spare, &may_go);
+    for id in thinned {
+        if let Some(car) = t.autos.iter().find(|a| matches!(a.state, State::Lane(l) if l == id)).map(|a| a.car) {
+            remove(t, &mut commands, car);
+        }
+    }
+    // At once after the start or a jump across the city, then a few at a time.
+    let most = if t.street.cars.len() < 4 { limit } else { 3 };
+    for id in t.street.populate(near, limit.saturating_sub(away), most, &hidden) {
         let Some(c) = t.street.car(id) else { continue };
         let (car, driver) = (commands.spawn_empty().id(), commands.spawn_empty().id());
         let y = town.solids.ground(c.at, 1.0, 0.2);
@@ -786,6 +800,20 @@ fn fill(
     }
     t.taking += began.elapsed();
 }
+
+/// Nothing of a car there is in the picture: it is well outside of it, or all behind something solid.
+fn unseen(view: &View, solids: &oc_city::collide::World, at: Vec2) -> bool {
+    let to = Vec3::new(at.x, 1.5, at.y) - view.eye;
+    if to.normalize_or_zero().dot(view.forward) < 0.35 {
+        return true;
+    }
+    let aside = Vec3::new(-to.z, 0.0, to.x).normalize_or_zero() * 2.5;
+    [Vec3::ZERO, aside, -aside].into_iter().all(|p| {
+        let ray = to + p;
+        solids.sweep(view.eye, ray.normalize_or_zero(), ray.length(), 0.0) < ray.length() - 4.0
+    })
+}
+
 fn auto(car: Entity, driver: Option<Entity>, model: usize, state: State) -> Auto {
     Auto {
         car,
@@ -1117,6 +1145,50 @@ mod tests {
         let after = ours(&mut app);
         let moved = before.iter().filter(|b| after.iter().any(|a| a.0 == b.0 && a.1.at.distance(b.1.at) > 5.0)).count();
         assert!(moved * 2 > before.len(), "{moved} of {} moved", before.len());
+    }
+
+    #[test]
+    fn a_low_quality_takes_cars_away_that_nobody_sees() {
+        let mut app = game();
+        let view = View { eye: Vec3::new(30.0, 2.0, 30.0), forward: Vec3::X };
+        app.insert_resource(view);
+        run(&mut app, 12.0);
+        let many = ours(&mut app).len();
+        assert!((CARS[0] + 1..=CARS[1]).contains(&many), "{many} cars");
+        app.insert_resource(Plenty(0));
+        let mut there = ours(&mut app);
+        for _ in 0..600 {
+            run(&mut app, 0.05);
+            let now = ours(&mut app);
+            for (car, body, ..) in there.iter().filter(|b| now.iter().all(|a| a.0 != b.0)) {
+                let to = body.at - view.eye;
+                assert!(to.length() > 38.0 && to.normalize().x < 0.4 || to.length() > 150.0, "{car} goes in sight, at {}", body.at);
+            }
+            there = now;
+            if there.len() <= CARS[0] {
+                break;
+            }
+        }
+        assert!(there.len() <= CARS[0], "still {} cars", there.len());
+        // Nobody comes back, and those who are left drive on.
+        run(&mut app, 3.0);
+        assert!((4..=CARS[0]).contains(&ours(&mut app).len()));
+    }
+
+    #[test]
+    fn a_car_that_somebody_rides_in_stays() {
+        let mut app = game();
+        run(&mut app, 8.0);
+        let guest = app.world_mut().spawn_empty().id();
+        // None of these can get out of the ring in three seconds.
+        let near = |b: &Body| b.at.distance(Vec3::new(30.0, 0.16, 30.0)) < 90.0;
+        let cars: Vec<Entity> = ours(&mut app).iter().filter(|c| near(&c.1)).map(|c| c.0).collect();
+        for car in &cars {
+            app.world_mut().get_mut::<Vehicle>(*car).unwrap().seats[1] = Some(guest);
+        }
+        app.insert_resource(Plenty(0));
+        run(&mut app, 3.0);
+        assert!(cars.len() > 2 && cars.iter().all(|c| app.world().get_entity(*c).is_ok()));
     }
 
     #[test]

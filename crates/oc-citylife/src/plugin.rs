@@ -1,5 +1,5 @@
 //! The places in the game. Everything looks at the player's surroundings twice a second; only the few people that are really there
-//! are moved each frame. Nobody is made while [`CAP`](crate::crowd::CAP) of them are about, and far from all places nothing happens
+//! are moved each frame. Nobody is made while the [most](LEVELS) of them are about, and far from all places nothing happens
 //! at all.
 
 mod guests;
@@ -9,7 +9,7 @@ mod show;
 mod tests;
 
 use crate::{
-    crowd::{self, CAP, Eye, FAR, NEAR},
+    crowd::{self, Eye, FAR, LEVELS, NEAR},
     hours::{self, hash},
     places::{self, Does, Lit, Venue, Wear},
     shapes,
@@ -128,6 +128,8 @@ pub(crate) struct Places {
     leapt: f64,
     /// Who phones the police, and until when.
     callers: Vec<(Entity, f64)>,
+    /// How many people there may be in all, and at one place: one of [`LEVELS`].
+    most: (usize, usize),
 }
 impl Places {
     fn find(&self, id: &str) -> Option<&Live> {
@@ -201,7 +203,7 @@ struct Signs<'w> {
 /// Twice a second: which places are open, near, set up, lit and on the map, and how many people each may have.
 fn tend(
     mut commands: Commands,
-    (town, clock, weather, view): (Res<Town>, Res<Clock>, Res<Weather>, Res<View>),
+    (town, clock, weather, view, plenty): (Res<Town>, Res<Clock>, Res<Weather>, Res<View>, Option<Res<Plenty>>),
     mut places: ResMut<Places>,
     mut signs: Signs,
     me: Me,
@@ -326,7 +328,8 @@ fn tend(
             }
         }
     }
-    for (i, grant) in crowd::shares(&mut asks) {
+    places.most = plenty.as_deref().copied().unwrap_or_default().of(LEVELS);
+    for (i, grant) in crowd::shares(&mut asks, places.most) {
         places.live[i].grant = grant;
     }
     signs.lamps.set_if_neq(Lamps(lamps));
@@ -473,7 +476,7 @@ fn fill(
         let fresh = now < l.fresh;
         let mut came = false;
         for s in 0..l.grant.min(l.venue.spots.len()) {
-            if total >= CAP || made >= 3 || came && !fresh {
+            if total >= places.most.0 || made >= 3 || came && !fresh {
                 break;
             }
             if guests.iter().any(|g| g.venue == i && g.spot == s && matches!(g.state, State::Coming | State::There)) {

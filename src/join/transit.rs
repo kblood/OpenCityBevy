@@ -14,6 +14,7 @@ use bevy::{camera::primitives::Aabb, mesh::MeshTag, prelude::*};
 use oc_contract::{Body, Phase, Player, Town};
 use oc_hud::wants::Marker;
 use oc_missions::wants::MapMark;
+use oc_sound::wants::Hum;
 use oc_traffic::wants::{Lamp, Signals};
 use oc_transit::{
     bus, ferry, numbers,
@@ -167,7 +168,7 @@ fn hang(
     hang: Res<Hangline>,
     stage: Res<Stage>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut cabins: Query<(&Cabin, &mut Transform)>,
+    mut cabins: Query<(&Cabin, &mut Transform, &mut Hum)>,
     mut made: Local<bool>,
 ) {
     if !hang.open {
@@ -177,11 +178,15 @@ fn hang(
     if !std::mem::replace(&mut *made, true) {
         let drawn = dress(&stage, &mut meshes, cabin());
         for i in 0..2 {
-            commands.spawn((drawn.clone(), MeshTag::new(TAG_TINT | 0xff_ffff), Cabin(i), place(i), Visibility::Visible));
+            let hum = Hum { sound: "tram", volume: 0.0, pitch: 1.0 };
+            commands.spawn((drawn.clone(), MeshTag::new(TAG_TINT | 0xff_ffff), Cabin(i), place(i), hum, Visibility::Visible));
         }
     }
-    for (cabin, mut at) in &mut cabins {
+    for (cabin, mut at, mut hum) in &mut cabins {
         at.set_if_neq(place(cabin.0));
+        // Silent at a station, and higher the faster it goes; 14 metres a second is all it does.
+        let pace = (tram::car(cabin.0, hang.clock).speed.abs() / 14.0).min(1.0);
+        (hum.volume, hum.pitch) = (pace.sqrt(), 0.8 + 0.25 * pace);
     }
 }
 

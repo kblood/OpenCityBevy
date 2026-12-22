@@ -704,7 +704,7 @@ fn on_page(d: &Doing) -> bool {
 
 fn set_note(set: Set) -> &'static str {
     match set {
-        Set::Quality => "Light, reflections and weather. Low is the fastest.",
+        Set::Quality => "How fine the light and how full the city is. Auto goes by how smoothly it runs.",
         Set::Outline => "Dark lines round houses and cars.",
         Set::Wobble => "How much corners snap to the picture's dots.",
         Set::Limit => "Fewer frames a second keep the PC cool. Off follows the screen.",
@@ -728,6 +728,7 @@ fn set_row(set: Set, s: &Settings) -> Row {
     let toggle = |b: bool| if b { "Toggle" } else { "Hold" }.to_owned();
     let (text, right, slider) = match set {
         Set::Picture => ("Picture", format!("{} x {}", PICTURES[s.picture] * 16 / 9, PICTURES[s.picture]), None),
+        Set::Quality if s.auto => ("Quality", format!("Auto: {}", QUALITIES[s.quality]), None),
         Set::Quality => ("Quality", QUALITIES[s.quality].into(), None),
         Set::Dither => ("Dithering", on(s.dither), None),
         Set::Outline => ("Outlines", on(s.outline), None),
@@ -778,7 +779,15 @@ fn change(set: Set, s: &mut Settings, step: i32) -> bool {
     }
     match set {
         Set::Picture => pick(&mut s.picture, step, PICTURES.len()),
-        Set::Quality => pick(&mut s.quality, step, QUALITIES.len()),
+        Set::Quality => {
+            // Auto comes first, and starts from the middle.
+            let mut at = if s.auto { 0 } else { s.quality + 1 };
+            let new = pick(&mut at, step, QUALITIES.len() + 1);
+            if new {
+                (s.auto, s.quality) = (at == 0, at.checked_sub(1).unwrap_or(Settings::default().quality));
+            }
+            new
+        }
         Set::Dither => flip(&mut s.dither, step),
         Set::Outline => flip(&mut s.outline, step),
         Set::Wobble => pick(&mut s.wobble, step, WOBBLES.len()),

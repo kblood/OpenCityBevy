@@ -455,6 +455,30 @@ fn every_service_has_its_own_siren_and_the_police_are_always_heard() {
 }
 
 #[test]
+fn some_cars_howl_for_their_owner_and_a_roof_is_metal() {
+    let mut game = Game::new();
+    game.player();
+    let cars: Vec<_> = (0..12).map(|i| game.car("saloon", Vec3::new(-12.0 + 2.0 * i as f32, 0.0, -6.0))).collect();
+    assert!(!game.hear(3).contains("car_alarm"));
+    for car in &cars {
+        let mut v = game.0.world_mut().get_mut::<Vehicle>(*car).unwrap();
+        (v.horn, v.blinker) = (true, 2);
+    }
+    let heard = game.hear(3);
+    assert!(heard.contains("car_alarm") && heard.contains("horn_dual"), "{heard:?}");
+    // The horn beats; the alarm goes on until the beats stop.
+    cars.iter().for_each(|car| game.0.world_mut().get_mut::<Vehicle>(*car).unwrap().horn = false);
+    assert!(game.hear(25).contains("car_alarm"));
+    game.hear(40);
+    assert!(!game.hear(2).contains("car_alarm"));
+
+    let walker = game.person(Vec3::new(-12.0, 1.4, -6.0));
+    game.0.world_mut().get_mut::<Body>(walker).unwrap().velocity = Vec3::Z * 1.4;
+    let heard = game.hear(40);
+    assert!(heard.contains("step_metal") && !heard.contains("step_stone"), "{heard:?}");
+}
+
+#[test]
 fn a_wrecked_car_does_not_howl() {
     let mut game = Game::new();
     game.player();

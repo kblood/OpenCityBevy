@@ -12,6 +12,8 @@ use oc_city::collide::World;
 
 /// People round the player on a dry noon downtown.
 pub const FULL: f32 = 110.0;
+/// The same for the low, the middle and the high quality.
+pub const LEVELS: [f32; 3] = [60.0, FULL, 150.0];
 /// People appear this far off, and go when they are farther than [`GONE`].
 const RING: (f32, f32) = (30.0, 95.0);
 const GONE: f32 = 110.0;
@@ -83,6 +85,8 @@ pub struct Birth {
 }
 
 pub struct Population {
+    /// How many are about where and when it is fullest: one of [`LEVELS`].
+    pub full: f32,
     luck: Luck,
     next: f64,
     /// Fill the street at once until then.
@@ -99,6 +103,7 @@ pub struct Population {
 impl Population {
     pub fn new(seed: u64) -> Population {
         Population {
+            full: FULL,
             luck: Luck(seed),
             next: 0.0,
             fill: 0.0,
@@ -127,13 +132,14 @@ impl Population {
         let target = self.open(streets, centre, &crowd.trouble);
         let risen = self.share + (s.now - self.shared) as f32 / RETURN;
         (self.share, self.shared) = (if filling { target } else { target.min(risen) }, s.now);
-        let want = (wanted(streets, centre, s.hour, s.rain) as f32 * self.share).round() as usize;
+        let usual = wanted(streets, centre, s.hour, s.rain) as f32 * self.share;
+        let want = (usual * self.full / FULL).round() as usize;
         self.leave(crowd, s, eye, want);
 
         let alive = |criminal: bool| crowd.minds.iter().filter(|m| m.criminal == criminal && !m.dead()).count();
         let (walkers, robbers) = (alive(false), alive(true));
         let short = want.saturating_sub(walkers).min(if filling { 14 } else { 4 });
-        let rogue = robbers < criminals(s.hour, want);
+        let rogue = robbers < criminals(s.hour, usual.round() as usize);
         let mut births: Vec<Birth> = self.musician(crowd, s, streets, eye, filling).into_iter().collect();
         for i in 0..short + usize::from(rogue) {
             if let Some(b) = self.place(crowd, s, streets, eye, filling, &births) {

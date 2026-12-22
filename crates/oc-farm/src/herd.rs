@@ -1077,12 +1077,12 @@ pub fn voice(kind: Kind) -> (&'static str, f32) {
         Kind::Sheep => ("baa", 1.0),
         Kind::Goat => ("baa", 1.35),
         Kind::Pig => ("oink", 1.0),
-        Kind::Donkey => ("gaggle", 0.55),
+        Kind::Donkey => ("donkey", 1.0),
         Kind::Dog => ("bark", 1.1),
         Kind::Cat => ("purr", 1.0),
         Kind::Hen => ("cluck", 1.0),
         Kind::Rooster => ("cluck", 0.8),
-        Kind::Duck => ("gaggle", 1.6),
+        Kind::Duck => ("quack", 1.0),
         Kind::Goose => ("gaggle", 1.0),
     }
 }
