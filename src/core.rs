@@ -277,7 +277,7 @@ pub fn plan_parking(parking: &[(Vec2, Vec2)], spawn: Vec2, models: &[Model], sol
         .collect();
     runs.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut slots: Vec<Slot> = Vec::new();
-    let mut put = |slots: &mut Vec<Slot>, model: usize, a: Vec2, b: Vec2, s: f32, first: bool| {
+    let put = |slots: &mut Vec<Slot>, model: usize, a: Vec2, b: Vec2, s: f32, first: bool| {
         let along = (b - a).normalize();
         let room = models[model].size[2] / 2.0 + 0.6;
         if s < room || s > a.distance(b) - room {

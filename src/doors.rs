@@ -319,7 +319,7 @@ pub(crate) fn step_entering(
                     let full = e.unseen || vehicle.seats[seat].is_some_and(|x| x != who);
                     (e.stage, e.t) = (if full { Stage::Pull } else { Stage::Climb }, 0.0);
                 } else {
-                    let speed = if d > 1.6 { 4.2 } else { 2.4 }.min(d * 6.0).max(0.8) + car.velocity.length();
+                    let speed = (if d > 1.6 { 4.2 } else { 2.4_f32 }).min(d * 6.0).max(0.8) + car.velocity.length();
                     *walk = Walk { way: to / d, speed, face: None, jump: false };
                 }
             }
