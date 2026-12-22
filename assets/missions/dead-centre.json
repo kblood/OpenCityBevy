@@ -1,0 +1,54 @@
+{
+  "id": "dead-centre",
+  "name": "Dead Centre",
+  "giver": "Ottoline Vesper",
+  "giver_seed": 6321,
+  "about": "The Courtesy bought my theatre and kept the trunk. My whole career is in it. It is mostly nightgowns, with a hole in them.",
+  "pays": 520,
+  "quiet": 120,
+  "after": ["courtesy-call"],
+  "side": {
+    "who": "ottoline",
+    "hails": ["Ottoline: Stop. Stay just like that. Do you know who I was?"],
+    "radio": { "chrome-hours": "If you see a lady standing very still in the Corridor: she is an actress. She is working. Do not clap." }
+  },
+  "start": [-270.0, -312.0],
+  "people": {
+    "ottoline": { "name": "Ottoline", "seed": 6321, "at": [-273.0, -312.0], "yaw": 1.5708, "does": "waits" },
+    "sprayer": { "name": "the sprayer", "seed": 6118, "at": [-582.6, -352.0], "yaw": 0.0, "does": "watches", "weapon": "bat",
+      "round": [[-582.6, -366.0], [-582.6, -340.0]], "from": 1, "stand_in": true },
+    "doorman": { "name": "the doorman", "seed": 6130, "at": [-575.0, -358.0], "yaw": -1.5708, "does": "watches", "weapon": "bat",
+      "from": 1, "stand_in": true }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["ottoline"], "radius": 7.0, "text": "Talk to the lady in the long dress.",
+      "lines": [
+        "Ottoline: Ottoline Vesper. Forty-one roles. You will have seen me on the floor.",
+        "Remy: On the floor?",
+        "Ottoline: I play the dead. I'm found in the first scene. Then the others have a career.",
+        "Remy: Always?",
+        "Ottoline: Once I was found in the second. It was an experiment. They wrote letters.",
+        "Ottoline: My trunk is in their Car Barn, down the Corridor. It has my name on it. In chalk."
+      ] },
+    { "goal": "take", "thing": "the costume trunk", "at": [-576.0, -366.0], "seconds": 6.0, "radius": 2.0, "hideout": "car-barn",
+      "watchers": ["sprayer", "doorman"], "text": "Fetch the trunk from the Car Barn. Hold {crouch} to stay unseen.",
+      "says": [
+        "Ottoline: Breathe out slowly, and let the shoulders go. Nobody looks twice at a still thing.",
+        "Remy: I have to walk.",
+        "Ottoline: Then walk like a still thing."
+      ] },
+    { "goal": "go", "to": [-270.0, -312.0], "radius": 8.0, "needs": ["ottoline"], "text": "Bring the trunk to Ottoline." },
+    { "goal": "lose_wanted", "when": "seen", "text": "Make sure that nobody follows you." },
+    { "goal": "talk", "with": ["ottoline"], "radius": 9.0, "text": "Open the trunk with Ottoline.",
+      "lines": [
+        "Ottoline: Poisoned. Drowned. Poisoned. Staircase. That was a good staircase.",
+        "Remy: What's the book at the bottom?",
+        "Ottoline: A play. I wrote it, between takes. One lies there, and one has time.",
+        "Remy: Who's in it?",
+        "Ottoline: A woman who is found in the first scene. And then she sits up.",
+        "Remy: What does she say?",
+        "Ottoline: That is as far as I got."
+      ] }
+  ],
+  "thanks": "$n, my dear. You came in, nobody noticed, and you left with the trunk. You would make a splendid corpse."
+}

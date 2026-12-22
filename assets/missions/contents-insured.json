@@ -1,0 +1,55 @@
+{
+  "id": "contents-insured",
+  "name": "Contents Insured",
+  "giver": "Philippa Crane",
+  "giver_seed": 6204,
+  "about": "Fairweather has insured one painting in the show home for more than the house. I'd like to know which of them is worth less.",
+  "call": [
+    "Crane: Crane, Philippa Crane, Meridian Mutual. I adjust losses.",
+    "Remy: I haven't lost anything.",
+    "Crane: No. You're the other side of the equation. I've read about the bank. Neat work.",
+    "Crane: I know a painting that'll be reported stolen in March. I'd like it to be true."
+  ],
+  "pays": 240,
+  "after": ["quay-credit-job"],
+  "side": {},
+  "start": [123.0, -409.0],
+  "people": {
+    "crane": { "name": "Crane", "seed": 6204, "at": [126.0, -409.0], "yaw": -1.5708, "does": "waits" }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["crane"], "radius": 7.0, "text": "Talk to Philippa Crane in Alderbank.",
+      "lines": [
+        "Crane: \"Bay at Low Water\", oil, two metres wide. In the show home. Nobody ever looks at it.",
+        "Remy: Why will it be stolen in March?",
+        "Crane: Because he needs the money in April. They write these things in calendars.",
+        "Crane: If it goes this week, he can't claim. The policy starts on the first.",
+        "Remy: And what do you get?",
+        "Crane: A quiet March. Do look at the house. At both ends of it, please."
+      ] },
+    { "goal": "look", "at": [69.0, -406.0], "height": 1.5, "far": 32.0, "seconds": 3.0, "text": "Look at the front gate of the show home.",
+      "says": ["Crane: Two at the front, with sashes. They like a delivery note. More than each other."] },
+    { "goal": "look", "at": [62.8, -459.0], "height": 1.2, "far": 32.0, "seconds": 3.0, "text": "Go round the block and look at the garden gate.",
+      "says": ["Crane: And the garden. There's a pool, a hedge, and somebody who walks round both."] },
+    { "goal": "choice", "ask": "The way in", "text": "Decide how to get into the show home.",
+      "picks": [
+        { "text": "The front door, as movers", "tag": "front", "note": "The guards hold the door. Overalls and a paper cost you $500. When the picture is off the wall, the alarm rings.", "pays": -500 },
+        { "text": "The garden, unseen", "tag": "garden", "note": "Costs nothing. If nobody sees you, nobody rings anybody, and there is $500 more in it." }
+      ] },
+    { "goal": "talk", "when": "front", "text": "Call Crane.",
+      "lines": [
+        "Remy: The front door.",
+        "Crane: Good. I'll write the paper myself. \"One painting, for cleaning.\"",
+        "Remy: Will they believe it?",
+        "Crane: Nobody has ever stolen anything with a receipt. That's why it works."
+      ] },
+    { "goal": "talk", "when": "garden", "text": "Call Crane.",
+      "lines": [
+        "Remy: The garden.",
+        "Crane: You'll get wet feet.",
+        "Remy: Does the insurance pay for that?",
+        "Crane: There's an excess. It's two feet."
+      ] }
+  ],
+  "thanks": "$n for the survey. I have entered you under \"weather\"."
+}

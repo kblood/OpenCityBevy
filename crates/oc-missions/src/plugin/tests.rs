@@ -837,3 +837,5 @@ fn a_script_goes_straight_to_a_late_mission() {
     game.wait(0.3);
     assert_eq!((game.res::<Step>().goal, game.res::<Goal>().text.as_str()), (0, "Up."));
 }
+
+mod strangers;

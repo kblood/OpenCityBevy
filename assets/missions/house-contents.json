@@ -1,0 +1,114 @@
+{
+  "id": "house-contents",
+  "name": "House Contents",
+  "giver": "Philippa Crane",
+  "giver_seed": 6204,
+  "about": "Everything's ready: the way in, the hands, the way home. All it needs now is somebody who does it. I'll be round the corner with a form.",
+  "call": [
+    "Crane: It's today. The policy starts at midnight.",
+    "Remy: Any last advice?",
+    "Crane: In my experience, people go back for something. A hat. A sandwich. Don't go back.",
+    "Crane: I'm in the same street. If anyone asks, I'm admiring a hedge."
+  ],
+  "pays": 3300,
+  "quiet": 500,
+  "after": ["the-way-home"],
+  "side": {},
+  "hideout": "show-home",
+  "start": [123.0, -409.0],
+  "people": {
+    "crane": { "name": "Crane", "seed": 6204, "at": [126.0, -409.0], "yaw": -1.5708, "does": "waits" },
+    "porch": { "name": "the Steward on the porch", "seed": 6223, "at": [66.0, -409.0], "yaw": 0.0, "does": "watches", "weapon": "bat",
+      "round": [[58.0, -409.5], [76.0, -409.5]], "from": 1, "stand_in": true },
+    "garden": { "name": "the Steward in the garden", "seed": 6227, "at": [61.5, -432.0], "yaw": 3.1416, "does": "watches", "weapon": "bat",
+      "round": [[61.5, -444.0], [61.5, -418.0]], "from": 1, "stand_in": true },
+    "bastian": { "name": "Bastian", "seed": 6191, "at": [101.0, -409.0], "yaw": -1.5708, "does": "waits", "from": 5 },
+    "chief": { "name": "the guards' car", "seed": 6235, "drives": "halden", "does": "hunts", "from": 12 }
+  },
+  "cars": {
+    "van": { "name": "the movers' van", "model": "dray_box", "paint": "#b7a98a", "at": [111.0, -404.5], "yaw": -1.5708 },
+    "skarv": { "name": "the Skarv", "model": "skarv_gt", "paint": "#7c2f3a", "at": [165.0, -404.5], "yaw": -1.5708 },
+    "skerry": { "name": "the speedboat", "model": "skerry_speedboat", "paint": "#d8d2c4", "at": [672.0, -222.0], "yaw": 1.5708 },
+    "halden": { "name": "the guards' car", "model": "halden_suv", "paint": "#3f6b4a", "from": 12 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["crane"], "radius": 7.0, "text": "Talk to Crane in Alderbank.",
+      "lines": [
+        "Crane: The living room, on the long wall. Two metres by one. Mostly grey.",
+        "Remy: And if somebody stops me?",
+        "Crane: Then you were never here, and I shall be very surprised in a letter.",
+        "Remy: Are you nervous?",
+        "Crane: I have eaten a whole packet of mints. I'd call that nervous."
+      ] },
+    { "goal": "enter", "when": "contents-insured/front", "car": "van", "text": "Get into the movers' van.", "guards": "truce" },
+    { "goal": "deliver", "when": "contents-insured/front", "car": "van", "to": [81.0, -404.5], "radius": 8.0, "guards": "truce",
+      "text": "Drive up to the front of the show home.",
+      "says": ["Steward: Movers! At last! Mind the grass, it's new. It's new every week."] },
+    { "goal": "take", "when": "contents-insured/front", "thing": "the painting", "at": [64.4, -422.4], "seconds": 6.0, "radius": 2.2, "hideout": "show-home", "guards": "truce",
+      "text": "Walk in at the front and take the painting off the wall. They hold the door for you.",
+      "says": [
+        "Steward: \"One painting, for cleaning.\" Is it dirty?",
+        "Remy: It's mostly grey.",
+        "Steward: I always thought that this was the subject."
+      ] },
+    { "goal": "take", "when": "contents-insured/garden", "thing": "the painting", "at": [64.4, -422.4], "seconds": 6.0, "radius": 2.2, "hideout": "show-home",
+      "watchers": ["porch", "garden"], "text": "Go in by the garden gate and take the painting. Hold {crouch} to stay unseen.",
+      "says": ["Crane: The garden gate is at the back. Wait for the one who walks. They walk clockwise."] },
+    { "goal": "go", "when": "contents-insured/front", "to": [96.0, -409.0], "radius": 7.0, "guards": "alarm",
+      "text": "There was a wire behind the painting. Get out of the house and down the road.",
+      "says": [
+        "Steward: Does it always ring when you clean it?",
+        "Remy: Only the good ones."
+      ] },
+    { "goal": "talk", "when": "hired-hands/bastian", "with": ["bastian"], "radius": 6.0, "text": "Meet Bastian on the pavement down the road.",
+      "lines": [
+        "Bastian: That's the picture? I've seen better on biscuit tins.",
+        "Remy: We're leaving, Bastian.",
+        "Bastian: I had a look through the terrace door. It's there. Walnut. It called me.",
+        "Bastian: It's already in the hedge. I only need somebody for the other end."
+      ] },
+    { "goal": "choice", "when": "hired-hands/bastian", "ask": "Bastian's sideboard", "text": "Decide about the sideboard.",
+      "picks": [
+        { "text": "Take the other end", "tag": "board", "note": "$900 more. It's heavy, and it takes as long as it takes.", "pays": 900 },
+        { "text": "\"Leave it in the hedge\"", "tag": "plain", "note": "You go now. Bastian will never speak of it. He'll sigh." }
+      ] },
+    { "goal": "take", "when": "board", "thing": "the sideboard", "at": [106.0, -409.0], "seconds": 16.0, "radius": 2.6, "needs": ["bastian"],
+      "text": "Hold the other end of the sideboard until it is tied up.",
+      "says": [
+        "Bastian: Lift from the knees. Not the drawers. Never the drawers.",
+        "Remy: Can we go faster?",
+        "Bastian: It has stood still for a hundred years. Give it a moment."
+      ] },
+    { "goal": "lose_wanted", "when": "hired-hands/ines", "stars": 2, "stars_again": 2, "text": "Ines told her followers. One of them is a policeman. Lose them.",
+      "says": [
+        "Ines: Don't be cross! I only wrote \"big day in Alderbank\"! And the street!",
+        "Remy: And the number?",
+        "Ines: It's a nice number!"
+      ] },
+    { "goal": "lose_wanted", "when": "seen", "text": "Make sure that nobody follows you." },
+    { "goal": "enter", "when": "the-way-home/road", "car": "skarv", "text": "Get to the Skarv, up the road in Alderbank." },
+    { "goal": "escape", "when": "the-way-home/road", "from": "chief", "to": [-300.786, -299.119], "radius": 65.0, "limit": 260.0,
+      "text": "Shake off the guards' car on the way to the Corridor.",
+      "says": ["Steward: Stop! You haven't signed for it! Somebody has to sign for it!"] },
+    { "goal": "deliver", "when": "the-way-home/road", "car": "skarv", "to": [-295.8, -321.0], "radius": 9.0, "text": "Bring the Skarv to Crane's garage in the Corridor." },
+    { "goal": "enter", "when": "the-way-home/water", "car": "skerry", "text": "Drive to the beach in the east, and swim out to the speedboat.",
+      "says": [
+        "Remy: How do I swim with a painting?",
+        "Crane: On your back. It has a good frame. It floated once already, in 1911."
+      ] },
+    { "goal": "deliver", "when": "the-way-home/water", "car": "skerry", "to": [661.0, 402.0], "radius": 10.0, "shape": ["skerry", 0.3],
+      "text": "Bring the boat round to the south pontoon at the quay." },
+    { "goal": "talk", "text": "Call Crane.",
+      "lines": [
+        "Crane: He has rung us. He wanted to know whether the first could be moved to yesterday.",
+        "Remy: What did you say?",
+        "Crane: That I was very sorry for his loss. This time I nearly sang it.",
+        "Remy: Where does the painting go?",
+        "Crane: To the widow who painted it. He swapped it for a parking space. There was no space.",
+        "Remy: Then you don't get anything out of this.",
+        "Crane: I was there, Remy. I stood behind a hedge. I'm going to frame the mints."
+      ] }
+  ],
+  "thanks": "$n. In the report I've put \"unknown persons, tidy\". I hope that's all right.",
+  "news": { "chrome-hours": "A painting has gone from a house where nobody lives. The insurers are sorry. They sound cheerful about it." }
+}

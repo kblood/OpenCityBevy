@@ -168,10 +168,10 @@ impl Facts<'_> {
     fn open(&self) -> Vec<&Mission> {
         let mut open: Vec<&Mission> = self
             .missions
-            .map(|all| all.values().filter(|m| m.open(&self.done) && !self.shut.contains(&m.id)).collect())
+            .map(|all| all.values().filter(|m| m.open(&self.done) && !self.shut.contains(&m.id) && !m.in_the_street()).collect())
             .unwrap_or_default();
-        // The story before what can be done again and again.
-        open.sort_by_key(|m| m.again);
+        // The story before the side stories, and those before what can be done again and again.
+        open.sort_by_key(|m| (m.again, m.side.is_some()));
         open
     }
 

@@ -20,6 +20,7 @@ pub enum Job {
     Depot,
     Cab,
     Fire,
+    Street,
 }
 
 /// Where cars go that somebody else sits in when their job is over: core keeps what is used and removes what nobody sees.
