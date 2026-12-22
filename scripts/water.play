@@ -22,15 +22,15 @@ wait 1.5
 shot 06-beach-night
 hour 15
 # Down the beach, a bathe and a dive
-place 616 -300 90
-hold w 6
+place 650 -380 90
+hold w 4
 state
 shot 07-wading
-hold w+shift 8
+hold w+shift 12
 state
 shot 08-swimming
 hold w 1
-hold c+w 3
+hold c+w 2
 shot 09-diving
 hold c+w 3
 state
@@ -39,15 +39,17 @@ hold space 5
 state
 shot 11-up-again
 # In from the quay, and out by the ladder
-place 608 220 90
-hold w 3
+place 610.4 205 90
+hold w 4
 state
 shot 12-fell-in
 # Speedboat
-place 626.4 56 0
+place 622 55 90
 wait 1
 state
 shot 13-pontoon
+place 626.4 56 0
+wait 1
 tap f
 wait 1.5
 state
@@ -67,10 +69,10 @@ blast 1
 wait 5
 state
 shot 18-sinking
-wait 6
+wait 9
 state
 shot 19-sinking
-wait 8
+wait 14
 state
 shot 20-sunk
 # Under sail
@@ -79,10 +81,9 @@ place 643.4 54 180
 wait 1
 tap f
 wait 1.5
-hold w 4
+hold w+a 5
 shot 21-sloop
-hold w+d 5
-hold w 6
+hold w 12
 state
 shot 22-sloop
 # Airboat

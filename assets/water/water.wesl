@@ -329,15 +329,24 @@ fn water(in: Varying, eye: vec3<f32>, distance: f32, threshold: f32) -> vec3<f32
     let edge = (1.0 - smoothstep(0.02, 0.30, depth)) * (0.55 + 0.45 * sin(seconds * 1.1 + p.y * 0.35));
     var high = 0.0;
     for (var i = 0u; i < 5u; i++) { high += look.waves[i].w; }
-    let crest = smoothstep(0.30, 0.75, wave.z / max(high, 0.05)) * look.wind.z * exposure(p);
-    let white = smoothstep(0.62, 0.80, speckle + 0.5 * max(edge, crest * (1.0 - 0.5 * soft)));
-    if (white > threshold) { return FOAM_COLOUR * min(light, vec3<f32>(1.15)); }
-    if (threshold < clear) { discard; }
+    let crest = smoothstep(0.35, 0.80, wave.z / max(high, 0.05)) * look.wind.z * exposure(p) * (1.0 - 0.75 * soft);
+    let foamy = max(edge, crest);
+    let white = max(
+        smoothstep(0.62, 0.82, speckle + 0.5 * foamy) * smoothstep(0.05, 0.35, foamy),
+        // A few light flecks close by, so that one sees the water move.
+        0.45 * smoothstep(0.74, 0.90, speckle) * (1.0 - smoothstep(8.0, 45.0, distance)));
+    if (threshold < clear * (1.0 - white)) { discard; }
 
     var r = reflect(eye, n);
     r = normalize(vec3<f32>(r.x, max(r.y, 0.015), r.z));
     let mirrored = mix(look.ambient_down.rgb * 0.5, sky(r), mix(smoothstep(0.02, 0.18, r.y), 0.62, soft * 0.8));
-    return mix(base * light, mirrored, 0.10 + 0.72 * steep);
+    let c = mix(base * light, mirrored, 0.10 + 0.72 * steep);
+    // Glitter, only on the way to the sun or the moon.
+    let sunny = pow(max(dot(r, look.disc.xyz), 0.0), 22.0) * look.disc.w * (1.0 - look.sun_colour.w);
+    let moonlit = pow(max(dot(r, look.moon.xyz), 0.0), 22.0) * look.moon.w * look.sun_colour.w * 0.45;
+    let sparks = smoothstep(0.52, 0.80, noise(p * 3.1 + seconds * 1.3) * 0.6 + noise(p.yx * 4.7 - seconds * 1.7) * 0.4);
+    let glitter = sparks * (1.0 - 0.6 * soft) * min(sunny + moonlit, 0.8);
+    return mix(mix(c, vec3<f32>(1.0, 0.97, 0.86), glitter), FOAM_COLOUR * min(light, vec3<f32>(1.15)), white);
 }
 
 @fragment

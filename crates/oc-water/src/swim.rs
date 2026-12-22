@@ -96,6 +96,8 @@ pub struct Swimmer {
     /// The stroke, 0 to 1 and round again, and how hard it is, 0 (treading) to 1.
     pub stroke: f32,
     pub effort: f32,
+    /// Went under by falling, not by choice: comes up without being asked.
+    pub(crate) fell: bool,
     pub(crate) climb: Option<(WayOut, Vec3, f32)>,
     pub(crate) lack: f32,
     pub(crate) owed: f32,
@@ -110,6 +112,7 @@ impl Default for Swimmer {
             lean: 0.0,
             stroke: 0.0,
             effort: 0.0,
+            fell: false,
             climb: None,
             lack: 0.0,
             owed: 0.0,
@@ -135,7 +138,7 @@ impl Swimmer {
     /// Somebody who has just come into the water with this velocity.
     pub fn new(velocity: Vec3) -> Swimmer {
         let under = velocity.y < -4.0;
-        Swimmer { velocity, way: if under { Way::Under } else { Way::Surface }, ..Default::default() }
+        Swimmer { velocity, way: if under { Way::Under } else { Way::Surface }, fell: under, ..Default::default() }
     }
 
     /// Moves on by `dt`, in steps of [`STEP`]; what is left of a step waits for the next call.
@@ -195,8 +198,9 @@ impl Swimmer {
 
         // ---- up and down
         let mut lean = 1.32 * smooth(0.15, 0.6, effort);
+        self.fell &= under && !wish.dive;
         if under {
-            let own = if wish.dive { -1.25 } else { 0.0 } + if wish.rise { 1.35 } else { 0.0 };
+            let own = if wish.dive { -1.25 } else { 0.0 } + if wish.rise || self.fell { 1.35 } else { 0.0 };
             // Lungs lift a little; the look steers while swimming ahead.
             let rises = if own != 0.0 { own } else { 0.12 + wish.tilt * speed * effort };
             self.velocity.y = towards(self.velocity.y, rises, 3.0, dt);

@@ -176,14 +176,17 @@ const STONE: u32 = 0x9a978c;
 const STEEL: u32 = 0x6f777b;
 const YELLOW: u32 = 0xd8a62a;
 
+/// A strip under the edge of the land hides the hairlines where the two drawings meet.
+const HEM: f32 = -0.06;
+
 /// What never moves: beds, beach, headlands, jetties and the ladders the city does not have.
 pub fn land() -> Shape {
     let mut s = Shape::default();
     // The beach and the bed under it, close to the shore finer.
-    let xs: Vec<f32> = lines(QUAY, 672.0, 4.0).chain([688.0, 720.0, 780.0, 900.0, 1300.0]).collect();
+    let xs: Vec<f32> = [QUAY - 0.6].into_iter().chain(lines(QUAY, 672.0, 4.0)).chain([688.0, 720.0, 780.0, 900.0, 1300.0]).collect();
     let zs: Vec<f32> = lines(-1040.0, SOUTH, 40.0).chain(lines(SOUTH, MOLE, 10.0).skip(1)).collect();
     let sea = |p: Vec2| p.x > EDGE || p.y > SOUTH;
-    s.sheet(&xs, &zs, bottom, sea, (SAND, BED));
+    s.sheet(&xs, &zs, |p| if p.x < QUAY { HEM } else { bottom(p) }, sea, (SAND, BED));
     // The harbour's bed is mud and drops straight from the wall.
     let xs = [QUAY + 0.01, EDGE - 1.0, EDGE + 0.01, 672.0, 688.0, 720.0, 780.0, 900.0, 1300.0];
     let zs: Vec<f32> = [MOLE + 0.01]
@@ -193,8 +196,9 @@ pub fn land() -> Shape {
         .chain([700.0, 850.0, 1040.0])
         .collect();
     s.sheet(&xs, &zs, bottom, |p| p.x > EDGE || p.y < NORTH, (MUD, BED));
-    let rings: Vec<f32> = lines(0.0, 0.2, 0.2).chain(lines(0.3, 1.0, 0.05)).collect();
-    s.round(&rings, bottom, (0x6d6a4c, BED));
+    let rings: Vec<f32> = lines(0.0, 0.2, 0.2).chain(lines(0.3, 1.0, 0.05)).chain([1.012]).collect();
+    s.round(&rings, |p| if lake_ring(p) > 1.005 { HEM } else { bottom(p) }, (0x6d6a4c, BED));
+    lakeside(&mut s);
 
     // The headlands' tops; their walls are in the city.
     let up = |x: f32, z: f32| Vec3::new(x, -0.01, z);
@@ -228,6 +232,39 @@ pub fn land() -> Shape {
         ladder(&mut s, &l);
     }
     s
+}
+
+/// Reeds and stones along the lake, in clumps. The stones are low enough to step over.
+fn lakeside(s: &mut Shape) {
+    const CLUMPS: usize = 84;
+    const REEDS: usize = 18;
+    // Anything that looks thrown: the fractions of a few odd multiples.
+    let any = |i: usize, k: f32| (i as f32 * k).fract();
+    let place = |along: f32, ring: f32| {
+        let (sin, cos) = (along / CLUMPS as f32 * TAU).sin_cos();
+        let p = LAKE + LAKE_RADII * Vec2::new(cos, sin) * ring;
+        // Not at the jetty and its boats.
+        ((p.x - LAKE.x).abs() > 9.0 || p.y > LAKE.y).then_some(Vec3::new(p.x, bottom(p) - 0.1, p.y))
+    };
+    for clump in 0..CLUMPS {
+        if let Some(p) = place(clump as f32 + 0.7, 0.87 + 0.03 * any(clump, 0.754)) {
+            let half = 0.16 + 0.22 * any(clump, 0.37);
+            let size = Vec3::new(half, 0.28 + 0.1 * any(clump, 0.91), half * 0.8);
+            s.block(p - size.with_y(0.0), p + size, 0.0, (STONE, PLAIN));
+        }
+        for i in clump * REEDS..(clump + 1) * REEDS {
+            let Some(p) = place(clump as f32 + 0.4 * any(i, 0.618), 0.84 + 0.045 * any(i, 0.754)) else { continue };
+            let (sin, cos) = (i as f32 * 2.4).sin_cos();
+            let (wide, tip) = (Vec3::new(cos, 0.0, sin) * 0.03, p + Vec3::new(sin * 0.15, 1.0 + 0.7 * any(i, 0.443), cos * 0.15));
+            let paint = ([0x6f7a3c, 0x59682f, 0x8a8348][i % 3], PLAIN);
+            s.quad([p - wide, p + wide, tip + wide * 0.4, tip - wide * 0.4], [Vec2::ZERO; 4], paint);
+            if i % 6 == 0 {
+                // A cat's tail.
+                let half = Vec3::new(0.04, 0.12, 0.04);
+                s.block(tip - half, tip + half, 0.0, (0x5b3a22, PLAIN));
+            }
+        }
+    }
 }
 
 fn ladder(s: &mut Shape, l: &Ladder) {

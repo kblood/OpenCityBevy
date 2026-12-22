@@ -64,6 +64,14 @@ impl Deck {
         self.solids.iter().filter(over).map(|s| self.level(q, s.at.y + s.half.y)).filter(|y| *y <= reach).max_by(f32::total_cmp)
     }
 
+    fn holds(&self, p: Vec3, margin: f32) -> bool {
+        let q = self.local(flat(p));
+        self.solids.iter().any(|s| {
+            let level = self.level(q, s.at.y);
+            (q.x - s.at.x).abs() < s.half.x + margin && (q.y - s.at.z).abs() < s.half.z + margin && (p.y - level).abs() < s.half.y + margin
+        })
+    }
+
     fn push(&self, mut p: Vec2, radius: f32, low: f32, high: f32) -> Vec2 {
         if p.distance_squared(flat(self.at)) > (self.reach + radius).powi(2) {
             return p;
@@ -118,6 +126,18 @@ impl Footing {
             let r = flat(feet) - flat(d.at);
             flat(d.velocity) + Vec2::new(r.y, -r.x) * d.turn
         })
+    }
+
+    /// How far one sees from a head to a camera before a boat is in the way.
+    pub fn sight(&self, from: Vec3, to: Vec3) -> f32 {
+        const PIECE: f32 = 0.15;
+        let far = from.distance(to);
+        let near: Vec<&Deck> = self.decks.iter().filter(|d| d.at.distance(from) < d.reach + far + 1.0).collect();
+        let blocked = |t: f32| near.iter().any(|d| d.holds(from.lerp(to, t / far), 0.18));
+        if near.is_empty() || blocked(0.0) {
+            return far;
+        }
+        (1..=(far / PIECE) as usize).map(|i| i as f32 * PIECE).find(|t| blocked(*t)).map_or(far, |t| t - PIECE)
     }
 
     /// The height of the water, waves and all, for a person at `at` who is in it or will be when they come down: nothing to stand

@@ -797,7 +797,8 @@ fn players_wish(pressed: &Pressed, view: &View, walk: Option<&Walk>) -> Wish {
         dive: pressed.is(Action::Crouch),
         rise: pressed.is(Action::Jump),
         climb: pressed.now(Action::Jump),
-        tilt: view.forward.y * way.dot(flat(view.forward).normalize_or_zero()),
+        // The camera looks down a little by itself.
+        tilt: (view.forward.y + 0.19).min(1.0) * way.dot(flat(view.forward).normalize_or_zero()),
     }
 }
 

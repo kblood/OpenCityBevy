@@ -6,6 +6,7 @@ use crate::{
     core::{self, Between},
     game::{Game, Ride},
     player::{RADIUS, Walker},
+    sim::Knocked,
 };
 use bevy::prelude::*;
 use oc_combat::wants::HandsFull;
@@ -118,10 +119,11 @@ fn carried(clock: Res<Clock>, footing: Res<Footing>, mut people: Query<&mut Body
 
 type Moved = (With<Person>, Or<(With<Swimmer>, With<Rider>)>);
 
-/// Core's walker waits where the water has its person, and forgets how it fell in.
-fn settle(mut people: Query<(&Body, &mut Walker), Moved>) {
-    for (body, mut walker) in &mut people {
+/// Core's walker waits where the water has its person, and forgets how it fell in: cold water wakes everybody.
+fn settle(mut people: Query<(&Body, &mut Walker, &mut Knocked), Moved>) {
+    for (body, mut walker, mut knocked) in &mut people {
         *walker = Walker::new(body.at, body.yaw);
+        (knocked.limp, knocked.down) = (false, 0.0);
     }
 }
 
@@ -251,8 +253,17 @@ fn ride(mut game: ResMut<Game>, player: Query<&Seated, With<Player>>, boats: Que
     });
 }
 
-/// Waves do not wash over the camera, and a diver is not watched from the air.
+/// Boats do not hide the player, waves do not wash over the camera, and a diver is not watched from the air.
 fn dry_eye(mut game: ResMut<Game>, mut view: ResMut<View>, footing: Res<Footing>, player: Query<Option<&Swimmer>, With<Player>>) {
+    if game.ride.is_none() && game.driving.is_none() {
+        let head = game.walker.position + Vec3::Y * 1.52;
+        let sight = footing.sight(head, view.eye);
+        if sight < head.distance(view.eye) {
+            view.eye = head + (view.eye - head).normalize() * sight;
+            game.eye.place = view.eye;
+            game.eye.boom = game.eye.boom.min(sight);
+        }
+    }
     let Some(water) = footing.sea.surface(flat(view.eye)) else { return };
     let under = player.single().ok().flatten().filter(|s| s.way == Way::Under);
     let y = match under {

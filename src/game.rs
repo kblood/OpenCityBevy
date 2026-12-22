@@ -229,7 +229,7 @@ pub struct Vehicle {
 pub struct Eye {
     pub yaw: f32,
     pub pitch: f32,
-    boom: f32,
+    pub(crate) boom: f32,
     side: f32,
     pub(crate) idle: f32,
     pub place: Vec3,

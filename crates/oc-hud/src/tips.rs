@@ -10,13 +10,14 @@ pub struct Tip {
     pub text: &'static str,
 }
 /// Short enough for three lines on the smallest picture.
-pub const TIPS: [Tip; 6] = [
+pub const TIPS: [Tip; 7] = [
     Tip { id: "wanted", title: "Wanted", text: "Stay unseen outside the map's circle until the stars go." },
     Tip { id: "controls", title: "Controls", text: "{pause} opens the menu. All keys are listed under Controls." },
     Tip { id: "cars", title: "Cars", text: "{enter} at a car gets in. In traffic it throws the driver out." },
     Tip { id: "shops", title: "Shops", text: "{interact} at a counter shows the goods. Garages repair and paint." },
     Tip { id: "weapons", title: "Weapons", text: "Hold {aim} to aim. {fire} fires, {reload} reloads." },
     Tip { id: "map", title: "Map", text: "{map} opens the map. Mark a place there and a line leads you to it." },
+    Tip { id: "water", title: "Swimming", text: "{crouch} dives, {jump} comes up and climbs out at ladders and jetties." },
 ];
 pub const HINT: &str = "{hide-tip}: hide";
 
@@ -37,6 +38,7 @@ pub struct Moment {
     pub wanted: bool,
     pub by_car: bool,
     pub by_shop: bool,
+    pub swims: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -83,10 +85,11 @@ impl Tips {
         match id {
             "wanted" => m.wanted,
             "controls" => true,
-            "cars" => m.by_car && !m.driving,
+            "cars" => m.by_car && !m.driving && !m.swims,
+            "water" => m.swims,
             "shops" => m.by_shop,
             // The rest waits for a calm moment.
-            "weapons" => !m.wanted && !m.driving && self.walked >= WEAPONS_AFTER,
+            "weapons" => !m.wanted && !m.driving && !m.swims && self.walked >= WEAPONS_AFTER,
             _ => !m.wanted && (self.walked >= MAP_AFTER || self.drove >= DRIVE_FOR),
         }
     }
