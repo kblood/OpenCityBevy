@@ -20,6 +20,10 @@ pub struct HudPicture {
     pub dot: f32,
 }
 
+/// Shown beside the open menu, like a mirror: the wardrobe's turning figure. **Core writes it** and empties it when that menu shuts.
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct Mirror(pub Option<std::sync::Arc<crate::pages::Picture>>);
+
 /// How far the city's loading is, 0 to 1. **Core** writes it; the HUD draws the loading screen until it is 1. It starts at 1.
 #[derive(Resource, Clone, Copy, Debug)]
 pub struct Loading(pub f32);

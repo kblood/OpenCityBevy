@@ -66,6 +66,8 @@ pub struct Player {
     pub on_foot: bool,
     pub armed: bool,
     pub long_gun: bool,
+    /// The face is hidden.
+    pub masked: bool,
     /// The line of the aim: the eye and the way it looks.
     pub aim: Option<(Vec3, Vec3)>,
     pub cash: i64,

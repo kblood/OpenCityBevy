@@ -414,6 +414,23 @@ fn lists_fit_and_can_be_clicked_at_every_size() {
 }
 
 #[test]
+fn a_mirror_stands_beside_the_list_and_both_fit() {
+    for (w, h) in SIZES {
+        let high = (h - 16).min(216) as usize;
+        let picture = oc_hud::pages::Picture { wide: high * 9 / 16, high, dots: vec![200; high * 9 / 16 * high * 4] };
+        let rows = (0..20).map(|i| Row { text: format!("Piece {i}"), ..Default::default() }).collect();
+        let sheet = Sheet { title: "Mirror".into(), rows, mirror: Some(picture.into()), ..Default::default() };
+        let p = sheet.places(w, h);
+        let (all, glass) = (Area::new(0, 0, w, h), p.mirror.unwrap());
+        assert!(p.panel.inside(&all) && glass.inside(&all) && glass.x + glass.w <= p.panel.x && p.panel.w >= 200, "{w}x{h}: {p:?}");
+        let mut c = Canvas::new(w as usize, h as usize);
+        sheet.draw(&mut c);
+        let at = ((glass.y + 3) * w + glass.x + 3) as usize * 4;
+        assert_eq!(c.dots[at..at + 4], [200; 4]);
+    }
+}
+
+#[test]
 fn the_big_map_zooms_at_the_mouse_and_keeps_a_marker() {
     let city = small_city();
     let (w, h) = (480, 270);

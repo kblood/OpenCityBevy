@@ -74,9 +74,9 @@ pub(super) fn open(
     shelf: Shelf,
     player: Query<Hero, With<Player>>,
     cars: Query<&Body, With<Vehicle>>,
-    mut say: MessageWriter<Say>,
+    (mut say, mut dress): (MessageWriter<Say>, MessageWriter<wants::Dress>),
 ) {
-    let Ok((_, body, person, health, None, false)) = player.single() else { return };
+    let Ok((_, body, _, health, None, false)) = player.single() else { return };
     if desk.open.is_some() || desk.just_shut || !menu.owner.is_empty() || pressed.focus != Focus::Game || shelf.held.aiming {
         return;
     }
@@ -90,18 +90,25 @@ pub(super) fn open(
         prompt.offer(RANK, format!("{} · {why}", shop.name));
         return;
     }
+    if shelf.masked.0 {
+        prompt.offer(RANK, format!("E  Take the mask off · {} serves no masks", shop.name));
+        if pressed.now(Action::Interact) {
+            dress.write(wants::Dress::Unmask);
+        }
+        return;
+    }
     prompt.offer(RANK, format!("E  {}{}", shop.name, shelf.holdings.0.hint(shop.id)));
     if pressed.now(Action::Interact) {
         let parked: Vec<Vec2> = cars.iter().map(|b| flat(b.at)).collect();
-        desk.show(Counter::Shop(i), Dialog::new(shop.name, shelf.rows(i, person, health, &parked)), &mut menu, &mut pressed);
+        desk.show(Counter::Shop(i), Dialog::new(shop.name, shelf.rows(i, health, &parked)), &mut menu, &mut pressed);
         if let Some(text) = shelf.end.0.greeting(shop.kind) {
             say.write(Say { who: shop.name.into(), text: text.into(), seconds: 2.5, kind: Spoken::Street });
         }
     }
 }
 
-fn buyer(person: &Person, health: &Health, held: &Held) -> goods::Buyer {
-    goods::Buyer { health: health.now, full: health.full, armour: health.armour, holds: held.weapon.clone(), look: person.seed }
+fn buyer(health: &Health, held: &Held) -> goods::Buyer {
+    goods::Buyer { health: health.now, full: health.full, armour: health.armour, holds: held.weapon.clone() }
 }
 /// Whether a car can be put down before the tow hut, with these standing about.
 pub(super) fn spot_free(cars: &[Vec2]) -> bool {
@@ -117,36 +124,42 @@ pub(super) struct Shelf<'w> {
     held: Res<'w, Held>,
     holdings: Res<'w, Holdings>,
     end: Res<'w, wants::StoryEnd>,
+    masked: Res<'w, wants::Masked>,
 }
 impl Shelf<'_> {
-    fn rows(&self, i: usize, person: &Person, health: &Health, cars: &[Vec2]) -> Vec<crate::dialog::Row> {
+    fn rows(&self, i: usize, health: &Health, cars: &[Vec2]) -> Vec<crate::dialog::Row> {
         let (shop, estate, end) = (&SHOPS[i], &self.holdings.0, self.end.0);
         match shop.kind {
             Kind::Dealer => dealer::stock(&self.staff.sold, self.wanted.stars > 0),
             Kind::TowLot => garage::tow_rows(&self.garaged.fleet, spot_free(cars), |g| estate.opens(g), dealer::name_of),
             Kind::Broker => craft::rows(estate, craft::free_berth(cars).is_some()),
             kind => {
-                let goods = goods::rows(kind, &buyer(person, health, &self.held), end.treats(kind));
+                let goods = goods::rows(kind, &buyer(health, &self.held), end.treats(kind));
                 estate.with_business(shop.id, end, goods)
             }
         }
     }
 }
 
-/// Hands over food, armour, weapons and clothes. The row is looked up again: the price and the reason are of this moment.
+/// Hands over food, armour and weapons, and shows to the mirror. The row is looked up again: the price and the reason are of this moment.
 pub(super) fn trade(
     mut desk: ResMut<Desk>,
     mut wallet: ResMut<Wallet>,
     (held, end): (Res<Held>, Res<wants::StoryEnd>),
-    mut player: Query<(Entity, &Body, &mut Person, &mut Health), With<Player>>,
-    mut give: MessageWriter<GiveWeapon>,
+    mut player: Query<(Entity, &Body, &mut Health), With<Player>>,
+    (mut menu, mut pressed): (ResMut<Menu>, ResMut<Pressed>),
+    (mut give, mut dress): (MessageWriter<GiveWeapon>, MessageWriter<wants::Dress>),
     mut out: Out,
 ) {
     let Some((Counter::Shop(i), id)) = desk.bought.clone() else { return };
+    if id == goods::FITTING {
+        dress.write(if SHOPS[i].kind == Kind::Barber { wants::Dress::Barber } else { wants::Dress::Clothes });
+        return desk.shut(&mut menu, &mut pressed);
+    }
     let Some(item) = goods::sold_at(SHOPS[i].kind).iter().find(|g| g.id == id) else { return };
-    let Ok((me, body, mut person, mut health)) = player.single_mut() else { return };
+    let Ok((me, body, mut health)) = player.single_mut() else { return };
     let Some((_, dialog)) = &mut desk.open else { return };
-    if let Some(why) = goods::refusal(item.gives, &buyer(&person, &health, &held)) {
+    if let Some(why) = goods::refusal(item.gives, &buyer(&health, &held)) {
         dialog.say(why);
         return;
     }
@@ -161,7 +174,6 @@ pub(super) fn trade(
         goods::Gives::Weapon(weapon, rounds) | goods::Gives::Rounds(weapon, rounds) => {
             give.write(GiveWeapon { who: me, weapon: weapon.into(), rounds });
         }
-        goods::Gives::Look(seed) => person.seed = seed,
     }
     let paid = if free { "on the house".into() } else { money::dollars(item.price) };
     dialog.say(format!("{} · {paid}", item.name));
@@ -178,11 +190,11 @@ pub(super) fn show(
     cars: Query<(&Body, &Vehicle, Option<&Mine>)>,
 ) {
     let Some((what, dialog)) = &mut desk.open else { return };
-    let Ok((_, _, person, health, ..)) = player.single() else { return };
+    let Ok((_, _, _, health, ..)) = player.single() else { return };
     let rows = match *what {
         Counter::Shop(i) => {
             let parked: Vec<Vec2> = cars.iter().map(|c| flat(c.0.at)).collect();
-            shelf.rows(i, person, health, &parked)
+            shelf.rows(i, health, &parked)
         }
         Counter::Respray(car) => match cars.get(car) {
             Ok((_, v, _)) => respray::rows(&cars::on_the_lift(v, &shelf.wanted)),

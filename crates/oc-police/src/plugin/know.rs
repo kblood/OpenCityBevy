@@ -105,7 +105,13 @@ pub fn look(
     let suspect = mark.suspect();
     let looks_right = p.level.fits(&suspect);
     let fits = p.level.stars() > 0 && p.level.in_area(mark.at) && looks_right;
-    let mut hint = Hint { fits, shooting: now - p.shot_at < 0.6, lit: false };
+    let mut hint = Hint {
+        fits,
+        shooting: now - p.shot_at < 0.6,
+        lit: false,
+        unlike: 1.0 - p.level.likeness(&suspect),
+        faceless: p.level.faceless(&suspect),
+    };
     let told = now < p.told_until && p.level.stars() > 0;
     let (mut seen, mut knows) = (told, told);
     p.from_above = false;

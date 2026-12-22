@@ -71,6 +71,10 @@ pub struct Hint {
     pub shooting: bool,
     /// In the helicopter's light.
     pub lit: bool,
+    /// How little the clothes are like those described, 0 to 1: it takes longer to be sure.
+    pub unlike: f32,
+    /// Even close by there is no face to know.
+    pub faceless: bool,
 }
 
 /// One watcher's view of the suspect.
@@ -102,9 +106,10 @@ impl Sighting {
         if in_view {
             let t = ((distance - AWARE) / (range - AWARE).max(1.0)).clamp(0.0, 1.0);
             let sure_now = hint.shooting || hint.lit;
-            self.sure = if sure_now { 1.0 } else { (self.sure + dt / (BUILD.0 + (BUILD.1 - BUILD.0) * t)).min(1.0) };
+            self.sure = if sure_now { 1.0 } else { (self.sure + dt / ((BUILD.0 + (BUILD.1 - BUILD.0) * t) * (1.0 + hint.unlike))).min(1.0) };
             self.close = if distance <= CLOSE_LOOK.1 { self.close + dt } else { (self.close - dt).max(0.0) };
-            if sure_now || (self.sure >= 1.0 && (hint.fits || self.close >= CLOSE_LOOK.0)) {
+            let by_face = !hint.faceless && self.close >= CLOSE_LOOK.0 * (1.0 + hint.unlike);
+            if sure_now || (self.sure >= 1.0 && (hint.fits || by_face)) {
                 self.knows = true;
             }
         } else {
@@ -200,6 +205,22 @@ mod tests {
         assert!(!s.knows);
         s.step(0.1, 30.0, range, true, Hint { shooting: true, ..Hint::default() });
         assert!(s.knows);
+    }
+
+    #[test]
+    fn other_clothes_take_longer_and_a_hidden_face_is_never_known() {
+        let seconds = |hint: Hint| {
+            let mut s = Sighting::new(Eye::Foot);
+            (0..200).find(|_| {
+                s.step(0.05, 6.0, 60.0, true, hint);
+                s.knows
+            })
+        };
+        let same = seconds(Hint::default()).unwrap();
+        let other = seconds(Hint { unlike: 0.8, ..Hint::default() }).unwrap();
+        assert!(other as f32 > same as f32 * 1.5, "{same} {other}");
+        assert_eq!(seconds(Hint { faceless: true, ..Hint::default() }), None);
+        assert!(seconds(Hint { faceless: true, fits: true, ..Hint::default() }).unwrap() < same, "known by the clothes");
     }
 
     #[test]

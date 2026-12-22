@@ -7,6 +7,7 @@
 use crate::{
     crimes::{Act, MAX_HEAT, Offence, STARS_AT, stars},
     flat,
+    likeness::{Clothes, FITS},
 };
 use glam::{Vec2, Vec3};
 use std::collections::VecDeque;
@@ -54,6 +55,8 @@ pub struct Suspect {
     pub at: Vec3,
     pub heading: Option<f32>,
     pub car: Option<CarLook>,
+    /// Of somebody on foot; unknown in a car.
+    pub wears: Option<Clothes>,
 }
 
 /// Somebody on their way to telling the police. It counts when it `lands`.
@@ -89,6 +92,9 @@ pub struct Level {
     on_scene: bool,
     identified_at: Option<f64>,
     car: Option<CarLook>,
+    wears: Option<Clothes>,
+    /// Somebody saw the face to these clothes.
+    face: bool,
     broken: bool,
     cooling: f32,
     now: f64,
@@ -121,7 +127,7 @@ impl Level {
     pub fn identified(&self) -> bool {
         self.stars() > 0 && self.identified_at.is_some_and(|t| self.now - t <= HOLD)
     }
-    /// The suspect changed cars unseen.
+    /// The suspect changed cars or clothes unseen.
     pub fn broken(&self) -> bool {
         self.broken
     }
@@ -140,7 +146,21 @@ impl Level {
     pub fn fits(&self, suspect: &Suspect) -> bool {
         match (&self.car, &suspect.car) {
             (Some(told), Some(seen)) => told == seen,
-            _ => true,
+            _ => self.likeness(suspect) >= FITS,
+        }
+    }
+    /// How well the clothes fit the description, 0 to 1; 1 as long as one of the two is unknown.
+    pub fn likeness(&self, suspect: &Suspect) -> f32 {
+        self.wears.zip(suspect.wears).map_or(1.0, |(told, seen)| told.like(&seen))
+    }
+    /// Nobody can tell by the face: it is hidden now, or was whenever they were seen.
+    pub fn faceless(&self, suspect: &Suspect) -> bool {
+        suspect.wears.is_some_and(|w| w.masked) || (self.wears.is_some() && !self.face)
+    }
+    fn described(&mut self, wears: Option<Clothes>) {
+        if wears.is_some() {
+            self.wears = wears;
+            self.face |= wears.is_some_and(|w| !w.masked);
         }
     }
 
@@ -196,6 +216,7 @@ impl Level {
         }
         self.identified_at = Some(now);
         self.car.clone_from(&suspect.car);
+        self.described(suspect.wears);
         self.lead_to(suspect.at, suspect.heading, now);
     }
 
@@ -237,6 +258,7 @@ impl Level {
                 if call.look.car.is_some() || self.car.is_none() {
                     self.car = call.look.car;
                 }
+                self.described(call.look.wears);
                 self.reported_at = Some(now);
                 self.on_scene = false;
             }
@@ -256,10 +278,7 @@ impl Level {
             (self.state, self.broken, self.reported_at) = (State::Pursuit, false, None);
             return;
         }
-        self.broken = match (&self.car, &suspect.car) {
-            (Some(told), Some(seen)) => told != seen,
-            _ => false,
-        };
+        self.broken = !self.fits(suspect);
         if !self.on_scene && self.reported_at.is_some_and(|t| now - t < REPORT_STALE) {
             self.state = State::Reported;
             return;
@@ -301,7 +320,7 @@ mod tests {
     use super::*;
 
     fn at(x: f32) -> Suspect {
-        Suspect { at: Vec3::new(x, 0.0, 0.0), heading: None, car: None }
+        Suspect { at: Vec3::new(x, 0.0, 0.0), ..Suspect::default() }
     }
     fn run(level: &mut Level, from: f64, seconds: f32, who: &Suspect) -> f64 {
         let steps = (seconds * 20.0) as u32;
@@ -309,6 +328,25 @@ mod tests {
             level.tick(from + i as f64 * 0.05, 0.05, who);
         });
         from + steps as f64 * 0.05
+    }
+
+    #[test]
+    fn new_clothes_out_of_sight_cool_the_trail_and_a_mask_leaves_no_face() {
+        let old = Clothes { top: (0xd98a2b, 3), legs: (0x35496b, 0), head: (0x3a2a22, 0), masked: true };
+        let wearing = |wears: Clothes| Suspect { wears: Some(wears), ..at(0.0) };
+        let mut l = Level::default();
+        l.at_least(2, Vec3::ZERO, 0.0);
+        assert!(l.fits(&wearing(old)) && !l.faceless(&wearing(Clothes { masked: false, ..old })), "nobody described anything");
+        l.identify(&wearing(old), 0.0);
+        let bare = wearing(Clothes { masked: false, ..old });
+        assert!(l.fits(&bare) && l.faceless(&bare), "known by the clothes only");
+        let new = wearing(Clothes { top: (0x2c323c, 1), legs: (0xc9b78f, 0), head: (0x3a2a22, 0), masked: false });
+        assert!(!l.fits(&new));
+        let now = run(&mut l, 0.0, 5.0, &new);
+        assert!(l.broken() && l.cooling() > 0.0, "cools even inside the area");
+        // Somebody sees both.
+        l.identify(&new, now);
+        assert!(l.fits(&new) && !l.faceless(&new));
     }
 
     #[test]

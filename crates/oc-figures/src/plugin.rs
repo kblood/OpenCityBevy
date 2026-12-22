@@ -7,7 +7,7 @@ use crate::{
     looks::{Kind, Looks},
     props::{Prop, prop},
     sculpt::Batch,
-    wants::{Afloat, CarAim, Carries, Colours, Dragged, FieldDress, FigureMesh, Lies, Loose, Muzzle, Rides, Stance, Wields},
+    wants::{Afloat, CarAim, Carries, Colours, Dragged, FieldDress, FigureMesh, Lies, Loose, Muzzle, Rides, Stance, Wears, Wields},
 };
 use bevy::{
     asset::RenderAssetUsages,
@@ -136,20 +136,24 @@ type Dressed = (
     Ref<'static, Person>,
     Option<Ref<'static, Colours>>,
     Option<Ref<'static, FieldDress>>,
+    Option<Ref<'static, Wears>>,
     Option<&'static Pastime>,
     Option<&'static mut Drawn>,
 );
 
 /// A body for everybody new, and new clothes when the seed or the colours change.
 fn dress(mut commands: Commands, mut people: Query<Dressed>) {
-    for (entity, person, colours, field, pastime, drawn) in &mut people {
-        let other = colours.as_ref().is_some_and(|c| c.is_changed()) || field.as_ref().is_some_and(|f| f.is_changed());
+    for (entity, person, colours, field, wears, pastime, drawn) in &mut people {
+        let other = colours.as_ref().is_some_and(|c| c.is_changed())
+            || field.as_ref().is_some_and(|f| f.is_changed())
+            || wears.as_ref().is_some_and(|w| w.is_changed());
         if !person.is_changed() && !other && drawn.is_some() {
             continue;
         }
         let runs = drawn.as_ref().map_or(pastime == Some(&Pastime::Jog), |d| d.runs);
         let looks = Looks::new(kind(person.role), person.seed);
         let looks = match (field, colours) {
+            _ if let Some(w) = &wears => w.0,
             (Some(f), _) => looks.in_field_dress(&f),
             (_, Some(c)) => looks.in_colours(c.top, c.legs, c.hat),
             _ if runs => looks.in_running_clothes(),

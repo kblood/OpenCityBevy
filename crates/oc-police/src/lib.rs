@@ -8,6 +8,7 @@ pub mod drive;
 pub mod fire;
 pub mod force;
 pub mod heli;
+pub mod likeness;
 pub mod nav;
 pub mod officer;
 pub mod park;

@@ -1,5 +1,6 @@
 //! What this crate needs or offers that `oc-contract` does not have yet, and who answers it.
 
+pub use crate::likeness::Clothes;
 use crate::shapes;
 use bevy::prelude::*;
 use oc_contract::Crime;
@@ -13,6 +14,11 @@ pub struct Report {
     pub crime: Crime,
     pub calls_in_seconds: f32,
 }
+
+/// What the player looks like at this moment, for descriptions. **The wardrobe writes it**, by way of core. Nothing means that nobody
+/// goes by clothes.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Appearance(pub Option<Clothes>);
 
 /// The caller was hurt or fled before the call was over. **This crate answers.** Core turns the `CallStopped` of people into this. The crowd shows the prompt and the mark on the map for it.
 #[derive(Message, Clone, Copy, Debug)]

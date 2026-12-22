@@ -48,6 +48,8 @@ impl Plugin for EconomyPlugin {
             .add_message::<wants::SetClock>()
             .add_message::<wants::Witnessed>()
             .add_message::<wants::SaveSlot>()
+            .add_message::<wants::Dress>()
+            .init_resource::<wants::Masked>()
             .insert_resource(Wallet { cash: money::STARTING_CASH })
             .insert_resource(ParkCars(true))
             .insert_resource(saving::Disk::new(self.saves.clone().unwrap_or_else(Store::usual)))

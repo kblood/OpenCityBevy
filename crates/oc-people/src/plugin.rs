@@ -8,7 +8,7 @@ use crate::{
     streets::Streets,
     temper::{Fright, hash},
     trouble::{AIMED, ARMOUR, BLOCK, CLEARED, IMPACT, Trouble},
-    wants::{CallStopped, CrossingCall, DropCash, WalkLights, Witnessed},
+    wants::{CallStopped, CrossingCall, DropCash, Masked, WalkLights, Witnessed},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::*;
@@ -38,7 +38,7 @@ pub struct PeoplePlugin;
 impl Plugin for PeoplePlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<Witnessed>().add_message::<CallStopped>().add_message::<CrossingCall>().add_message::<DropCash>();
-        app.init_resource::<WalkLights>().init_resource::<Lying>();
+        app.init_resource::<WalkLights>().init_resource::<Masked>().init_resource::<Lying>();
         let ready = resource_exists::<Pavement>;
         app.add_systems(Update, open.in_set(Phase::Think).run_if(resource_exists::<Town>.and_then(not(ready))));
         app.add_systems(Update, think.in_set(Phase::Think).run_if(resource_exists::<Town>.and_then(ready)));
@@ -132,6 +132,7 @@ struct Around<'w, 's> {
     town: Res<'w, Town>,
     pavement: Res<'w, Pavement>,
     lights: Res<'w, WalkLights>,
+    masked: Res<'w, Masked>,
     weather: Option<Res<'w, Weather>>,
     view: Option<Res<'w, View>>,
     held: Option<Res<'w, Held>>,
@@ -186,6 +187,7 @@ fn think(around: Around, mut people: ResMut<People>, mut mine: Query<OnMine>, mu
         velocity: flat(hero_body.velocity),
         on_foot,
         armed: !weapon.is_empty(),
+        masked: a.masked.0,
         long_gun: matches!(weapon, "rifle" | "shotgun"),
         aim: around.view.as_deref().filter(|_| aims).map(|v| (v.eye, v.forward)),
         cash: around.wallet.as_deref().map_or(0, |w| w.cash),

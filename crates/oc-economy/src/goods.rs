@@ -10,8 +10,6 @@ pub enum Gives {
     Weapon(&'static str, u32),
     /// Rounds for the gun in his hands.
     Rounds(&'static str, u32),
-    /// A new look: the seed the figure is dressed from.
-    Look(u32),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -80,15 +78,16 @@ const GUNS: &[Goods] = &[
 ];
 const PAWN: &[Goods] =
     &[goods("bat", "Ash Bat", 25, Gives::Weapon("bat", 0)), goods("knife", "Shear Field Knife", 60, Gives::Weapon("knife", 0))];
-/// The names say nothing about colours: the figure decides what a seed looks like.
-const CLOTHES: &[Goods] = &[
-    goods("look-1", "Quayside set", 40, Gives::Look(1_101)),
-    goods("look-2", "Night shift set", 40, Gives::Look(2_202)),
-    goods("look-3", "Sunday set", 40, Gives::Look(3_303)),
-    goods("look-4", "Market day set", 40, Gives::Look(4_404)),
-    goods("look-5", "Hill walk set", 40, Gives::Look(5_505)),
-    goods("look-6", "Old town set", 40, Gives::Look(6_606)),
-];
+/// The one row of the clothes shop and the barber that opens the wardrobe's page: clothes and hair are chosen before a mirror.
+pub const FITTING: &str = "fitting";
+pub fn fitting(kind: Kind) -> Option<Row> {
+    let (label, note) = match kind {
+        Kind::Clothes => ("Try on clothes", "Everything here, in all its colours"),
+        Kind::Barber => ("Hair, beard and tattoos", "A chair before the mirror"),
+        _ => return None,
+    };
+    Some(Row::new(FITTING, label, 0).note(note).easy())
+}
 
 pub fn sold_at(kind: Kind) -> &'static [Goods] {
     match kind {
@@ -100,8 +99,7 @@ pub fn sold_at(kind: Kind) -> &'static [Goods] {
         Kind::Pizza => PIZZA,
         Kind::Guns => GUNS,
         Kind::Pawn => PAWN,
-        Kind::Clothes => CLOTHES,
-        Kind::Barber | Kind::Bank | Kind::Electronics | Kind::Dealer | Kind::TowLot | Kind::Broker => &[],
+        Kind::Clothes | Kind::Barber | Kind::Bank | Kind::Electronics | Kind::Dealer | Kind::TowLot | Kind::Broker => &[],
     }
 }
 
@@ -113,7 +111,6 @@ pub struct Buyer {
     pub armour: f32,
     /// The weapon in his hands.
     pub holds: String,
-    pub look: u32,
 }
 
 pub fn refusal(gives: Gives, buyer: &Buyer) -> Option<&'static str> {
@@ -121,7 +118,6 @@ pub fn refusal(gives: Gives, buyer: &Buyer) -> Option<&'static str> {
         Gives::Health(_) if buyer.health >= buyer.full - 0.5 => Some("Health is full"),
         Gives::Vest if buyer.armour >= FULL_VEST - 0.5 => Some("Armour is full"),
         Gives::Rounds(gun, _) if buyer.holds != gun => Some("Hold the gun it is for"),
-        Gives::Look(seed) if buyer.look == seed => Some("You are wearing it"),
         _ => None,
     }
 }
@@ -138,5 +134,5 @@ pub fn rows(kind: Kind, buyer: &Buyer, free: bool) -> Vec<Row> {
         let (price, house) = if free { (0, "On the house · ") } else { (g.price, "") };
         Row::new(g.id, g.name, price).note(format!("{house}{}", note(g.gives))).refused(refusal(g.gives, buyer))
     };
-    sold_at(kind).iter().map(row).collect()
+    fitting(kind).into_iter().chain(sold_at(kind).iter().map(row)).collect()
 }

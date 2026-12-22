@@ -264,6 +264,11 @@ pub struct LayBoat {
     pub yaw: f32,
 }
 
+/// The player wears the colours of a gang: how much of them, 0 to 1. Its guards take them for one of their own from further off, as
+/// long as nothing has made them look twice. **The wardrobe writes it**, by way of core.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Disguise(pub Option<(&'static str, f32)>);
+
 /// Clouds of smoke (middle, radius) nobody sees through. **Core writes it** from the army's grenades.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct Smokes(pub Vec<(Vec3, f32)>);

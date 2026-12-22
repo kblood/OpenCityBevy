@@ -310,6 +310,8 @@ fn tempers_differ() {
     assert_eq!(r(Sort::Commuter, Weapon, 8.0), BackOff);
     assert_eq!(r(Sort::Student, Weapon, 12.0), Look);
     assert_eq!(react(Sort::Regular, 0.9, Weapon, 8.0, 0.5), Look);
+    // A mask makes them wary; nobody runs.
+    assert_eq!([r(Sort::Shopper, Mask, 5.0), r(Sort::Regular, Mask, 5.0), r(Sort::Shopper, Mask, 9.5)], [BackOff, Look, Ignore]);
     for who in [Sort::Commuter, Sort::Student, Sort::Regular, Sort::Shopper] {
         assert_eq!(r(who, Shot, 20.0), Flee);
         assert_eq!(react(who, 0.5, Shot, 5.0, 0.01), Cower);

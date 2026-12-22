@@ -107,7 +107,7 @@ impl Business {
 
 /// True when there is anything to do at the counter of this shop.
 pub fn serves(shop: &Shop) -> bool {
-    !goods::sold_at(shop.kind).is_empty() || matches!(shop.kind, Kind::Dealer | Kind::TowLot | Kind::Broker) || business(shop.id).is_some()
+    !goods::sold_at(shop.kind).is_empty() || matches!(shop.kind, Kind::Dealer | Kind::TowLot | Kind::Broker | Kind::Clothes) || business(shop.id).is_some()
 }
 
 /// A place to rest and save. The garage with the same id belongs to it.
@@ -221,6 +221,7 @@ impl Estate {
             return vec![Row::new("buy", "Buy it", home.price).note(format!("A bed, a save and a garage for {cars}"))];
         }
         let mut rows = vec![Row::new("rest", "Rest and save", 0).note("Full health, then choose a slot").easy()];
+        rows.push(Row::new("wardrobe", "Wardrobe", 0).note("Your clothes, before the mirror").easy());
         if home.id == TOWER {
             let empty = (self.rent == 0).then_some("Nothing yet · come back tomorrow");
             let rent = Row { payout: true, easy: true, ..Row::new("rent", "Collect the rent", self.rent) };
