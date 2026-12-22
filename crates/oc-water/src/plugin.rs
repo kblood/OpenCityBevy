@@ -69,8 +69,10 @@ impl Plugin for WaterPlugin {
             )
             .add_systems(
                 Update,
-                (damage, (save, restore).chain(), (dive::save, dive::restore).chain(), gauges, blip, drones, murk).in_set(Phase::React),
-            );
+                (damage, (save, restore).chain(), (dive::save, dive::restore).chain(), gauges, blip, drones).in_set(Phase::React),
+            )
+            // Not in a phase: photo mode moves the camera while the world stands still.
+            .add_systems(Update, murk.after(Phase::React).before(Phase::Show).run_if(resource_exists::<Town>));
         if app.is_plugin_added::<PbrPlugin>() {
             app.add_plugins(draw::DrawPlugin);
         }
@@ -192,6 +194,7 @@ fn keep_boats(
     (clock, sea, yard): (Res<Clock>, Res<Sea>, Res<Yard>),
     mut bay: ResMut<Bay>,
     player: Query<&Body, With<Player>>,
+    others: Query<Has<Dead>, (With<Person>, Without<Player>)>,
     mut boats: Query<(Entity, &mut Craft, &Vehicle, &Owner)>,
     mut make: MessageWriter<MakePerson>,
 ) {
@@ -212,7 +215,8 @@ fn keep_boats(
         if !lent {
             craft.yours = vehicle.keeper == Keeper::Player;
         }
-        let empty = vehicle.seats.iter().all(Option::is_none);
+        // The dead sit where they were shot, and go with the boat.
+        let empty = vehicle.seats.iter().flatten().all(|who| others.get(*who) == Ok(true));
         let away = |k: usize| at.distance(BERTHS[k].place(&yard.0[craft.kind].model)) > 15.0;
         if craft.home.is_some_and(away) {
             craft.home = None;
@@ -226,6 +230,9 @@ fn keep_boats(
         let kept = craft.home.is_some() || craft.course.is_some() || craft.yours;
         if !theirs && empty && (craft.down > 12.0 || !kept && far(at)) {
             commands.entity(entity).try_despawn();
+            for who in vehicle.seats.iter().flatten() {
+                commands.entity(*who).try_despawn();
+            }
         } else {
             taken.push(at);
             yours |= craft.yours;
@@ -362,6 +369,7 @@ fn prompts(
     me: Me,
     acts: Query<&Act>,
     boats: Query<(Entity, &Craft, &Vehicle)>,
+    (wanted, lawful): (Option<Res<Wanted>>, Query<(), With<Lawful>>),
     mut get_in: MessageWriter<GetIn>,
 ) {
     let Ok((who, body, seated, swimmer)) = me.single() else { return };
@@ -392,7 +400,8 @@ fn prompts(
         let m = &yard.0[craft.kind].model;
         let name = m.name.to_uppercase();
         let skipper = vehicle.seats[0].is_some();
-        let free = (1..m.seats.len()).find(|s| vehicle.seats[*s].is_none());
+        let refused = lawful.contains(car) && wanted.is_some_and(|w| w.stars > 0);
+        let free = (1..m.seats.len()).find(|s| vehicle.seats[*s].is_none() && !refused);
         // From boat to boat one steps with E, since F means off.
         let (key, action) = if own.is_some() { ("E", Action::Interact) } else { ("F", Action::EnterCar) };
         let verb = match vehicle.keeper {
@@ -642,15 +651,12 @@ fn move_boats(
         boat.shape = vehicle.shape;
         let empty = vehicle.seats.iter().all(Option::is_none);
         let awake = !(empty && boat.tied.is_some() && eye.is_none_or(|e| e.distance(boat.at) > ASLEEP));
-        let helm = if vehicle.seats[0].is_some() {
-            Helm { drive: pedals.drive, steer: pedals.steer, brake: pedals.handbrake }
-        } else {
-            Helm::default()
-        };
+        let steered = vehicle.seats[0].is_some_and(|who| people.get(who).is_ok_and(|p| !p.5));
+        let helm = if steered { Helm { drive: pedals.drive, steer: pedals.steer, brake: pedals.handbrake } } else { Helm::default() };
         // Lets go when the skipper wants to; ties up or anchors when it lies still without one, or when they hold the brake.
         if boat.tied.is_some() && (helm.drive != 0.0 || helm.steer != 0.0) {
             boat.tied = None;
-        } else if boat.tied.is_none() && (vehicle.seats[0].is_none() || helm.brake) && flat(boat.velocity).length() < 0.5 && !boat.sunk {
+        } else if boat.tied.is_none() && (!steered || helm.brake) && flat(boat.velocity).length() < 0.5 && !boat.sunk {
             boat.tied = Some((flat(boat.at), boat.yaw));
         }
         let riders = vehicle.seats.map(|s| s.is_some());
@@ -699,7 +705,7 @@ fn move_boats(
                     rings.add(at, 2.0 + size, clock.seconds);
                 }
                 boat::News::Leaks if mine => {
-                    notice.write(Notice { text: "THE BOAT IS TAKING IN WATER".into(), big: false });
+                    notice.write(Notice { text: "THE BOAT IS TAKING IN WATER".into(), big: false, answer: false });
                 }
                 boat::News::Leaks => {}
                 boat::News::Sunk => {
@@ -711,7 +717,7 @@ fn move_boats(
                     rings.add(r.boat.at, 5.0, clock.seconds);
                     sound.write(PlaySound { name: "plunge".into(), at: Some(r.boat.at), volume: 1.0, pitch: 0.7 });
                     if mine {
-                        notice.write(Notice { text: "THE BOAT IS GONE".into(), big: false });
+                        notice.write(Notice { text: "THE BOAT IS GONE".into(), big: false, answer: false });
                     }
                 }
             }
@@ -1052,10 +1058,15 @@ pub fn voice(model: &Model, pull: f32, speed: f32) -> Drone {
     Drone { sound, volume, pitch }
 }
 
-fn drones(yard: Res<Yard>, boats: Query<(Entity, &Craft, &Vehicle, Option<&Drone>)>, mut commands: Commands) {
+fn drones(
+    yard: Res<Yard>,
+    boats: Query<(Entity, &Craft, &Vehicle, Option<&Drone>)>,
+    living: Query<(), (With<Person>, Without<Dead>)>,
+    mut commands: Commands,
+) {
     for (entity, craft, vehicle, drone) in &boats {
         let m = &yard.0[craft.kind].model;
-        let works = vehicle.seats[0].is_some() && craft.boat.flood < 0.75;
+        let works = vehicle.seats[0].is_some_and(|who| living.contains(who)) && craft.boat.flood < 0.75;
         if works {
             let new = voice(m, craft.boat.throttle.abs(), craft.boat.speed().abs());
             if drone != Some(&new) {
@@ -1067,11 +1078,13 @@ fn drones(yard: Res<Yard>, boats: Query<(Entity, &Craft, &Vehicle, Option<&Drone
     }
 }
 
-fn murk(sea: Res<Sea>, view: Res<View>, me: Me, mut murk: ResMut<Murk>) {
+fn murk((sea, view, clock): (Res<Sea>, Res<View>, Res<Clock>), me: Me, mut murk: ResMut<Murk>) {
     let p = flat(view.eye);
     let deep = sea.surface(p).map(|s| s.height - view.eye.y).filter(|d| *d > 0.0 && view.eye.y > bottom(p) - 1.0);
     // Held at the brow, and pointed where the player looks.
     let diver = deep.and_then(|_| me.single().ok()).filter(|m| m.3.is_some_and(|s| s.way == Way::Under));
     let lamp = diver.map(|m| (m.1.at + Vec3::Y * 1.3 + view.forward * 0.6, view.forward));
+    // The free camera of photo mode does not turn it.
+    let lamp = if clock.dt == 0.0 { murk.lamp } else { lamp };
     murk.set_if_neq(Murk { deep, lamp });
 }

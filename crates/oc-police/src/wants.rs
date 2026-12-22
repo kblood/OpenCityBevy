@@ -1,5 +1,6 @@
 //! What this crate needs or offers that `oc-contract` does not have yet, and who answers it.
 
+pub use crate::likeness::Clothes;
 use crate::shapes;
 use bevy::prelude::*;
 use oc_contract::Crime;
@@ -13,6 +14,11 @@ pub struct Report {
     pub crime: Crime,
     pub calls_in_seconds: f32,
 }
+
+/// What the player looks like at this moment, for descriptions. **The wardrobe writes it**, by way of core. Nothing means that nobody
+/// goes by clothes.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Appearance(pub Option<Clothes>);
 
 /// The caller was hurt or fled before the call was over. **This crate answers.** Core turns the `CallStopped` of people into this. The crowd shows the prompt and the mark on the map for it.
 #[derive(Message, Clone, Copy, Debug)]
@@ -163,3 +169,58 @@ pub struct SpikeStrip {
 
 /// In front of the police station downtown, where somebody arrested comes out, and the heading there.
 pub const STATION: (Vec3, f32) = (Vec3::new(227.72, 0.16, 137.64), std::f32::consts::PI);
+
+/// On a police car in plain paint, and on its crew: from two stars on one car of the hunt comes like that. **Core** dresses the crew
+/// in ordinary clothes, and puts a blue lamp on the car's roof once it is `shown`.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PlainClothes {
+    /// It has given itself away: siren, lamp and mark on the map. Always false on people.
+    pub shown: bool,
+}
+
+/// On the car of the tactical team and on its crew, from four stars on. **Core** gives them helmets and vests, without any insignia.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Tactical;
+
+/// On officers who hold a torch: on foot in the dark. **Core draws** its light. Whoever is in it is seen as by day.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Torch;
+
+/// On an officer who kneels beside another one. **Core** lets the figure crouch.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Kneels;
+
+/// The police dog, next to its `Body` (at its feet). **Core draws it.**
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Dog {
+    /// Metres a second, for the legs.
+    pub speed: f32,
+    /// It has the player by the sleeve.
+    pub holds: bool,
+}
+
+/// The player gave up of their own will and is treated better for it. Written here once the cuffs are on. **Combat** (its own resource
+/// of this name, through core) leaves them their weapons and takes half the bail.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Lenient(pub bool);
+
+/// Stinging gas is in the air or about to be thrown. **Core writes it** from combat. The tactical team then goes without its smoke:
+/// whoever sits in both sees nothing at all and has no way out.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GasOut(pub bool);
+
+/// The tactical team's smoke is out. Written here; **core** hands it to combat, whose police keep their gas meanwhile.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TeamSmoke(pub bool);
+
+/// Places with walls and ways in, where somebody may hide. **Core writes it** from the hideouts and whatever other rooms there are.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Rooms(pub Vec<Room>);
+#[derive(Clone, Debug, PartialEq)]
+pub struct Room {
+    /// The middle, on the floor, and how far it reaches.
+    pub at: Vec3,
+    pub radius: f32,
+    /// Just outside each way in.
+    pub doors: Vec<Vec3>,
+}

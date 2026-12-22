@@ -110,6 +110,7 @@ pub struct Asked<'w, 's> {
     hideouts: MessageReader<'w, 's, oc_hideouts::wants::Blocks>,
     army: MessageReader<'w, 's, oc_army::wants::Blocks>,
     transit: MessageReader<'w, 's, oc_transit::wants::Blocks>,
+    encounters: MessageReader<'w, 's, oc_encounters::wants::Blocks>,
 }
 impl Asked<'_, '_> {
     /// Each key with its boxes, in the order they were asked for.
@@ -132,6 +133,11 @@ impl Asked<'_, '_> {
         for b in self.transit.read() {
             let one = |b: &oc_transit::wants::Block| Block { centre: b.centre, size: b.size, yaw: b.yaw, colour: b.colour, solid: b.solid };
             all.push((b.key.clone(), b.blocks.iter().map(one).collect()));
+        }
+        for b in self.encounters.read() {
+            let one =
+                |b: &oc_encounters::wants::Block| Block { centre: b.centre, size: b.size, yaw: b.yaw, colour: b.colour, solid: b.solid };
+            all.push((b.key.into(), b.blocks.iter().map(one).collect()));
         }
         all
     }

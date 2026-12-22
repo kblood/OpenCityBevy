@@ -20,7 +20,7 @@ use oc_transit::{
     tram::{self, CAR, CAR_MIDDLE, Slab, TRACK},
     wants::{Hangline, Hangs, Lights, Shows, Steer},
 };
-use oc_water::wants::Sail;
+use oc_water::wants::{Lawful, Sail};
 use std::collections::HashMap;
 
 /// So near a standing car of the Hangline is solid.
@@ -54,12 +54,12 @@ fn courses(
         let new = Sail { to: s.to, pace: s.pace, stop: s.stop };
         match sail {
             Some(mut sail) => _ = sail.set_if_neq(new),
-            None => _ = commands.entity(boat).try_insert(new),
+            None => _ = commands.entity(boat).try_insert((new, Lawful)),
         }
     }
     for boat in done.read() {
         if let Ok(mut boat) = commands.get_entity(boat) {
-            boat.try_remove::<Sail>();
+            boat.try_remove::<(Sail, Lawful)>();
         }
     }
 }

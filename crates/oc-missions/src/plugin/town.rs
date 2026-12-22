@@ -85,7 +85,11 @@ pub fn call(desk: &mut Desk, st: &mut Stage, hero: &Hero, n: usize) {
 }
 
 pub fn send_away(desk: &mut Desk, st: &mut Stage) {
-    if desk.cab.take().is_some() {
+    if let Some(cab) = desk.cab.take() {
+        if matches!(cab.stage, Stand::Riding { .. }) {
+            // The same as getting out on the way.
+            st.give(-(cab.price / 2), "Cab fare");
+        }
         desk.troupe.dismiss(Job::Cab, st.now());
     }
 }
@@ -171,7 +175,8 @@ pub fn cab(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
             }
             let mut arrived = seated && e.drive(st, map, cab.to, 1.1, true);
             st.mark(cab.to, 4.0);
-            if !arrived && now - from > 2.0 && st.offer(24, "Skip the ride") {
+            // With the police after them it would be a way to vanish.
+            if !arrived && now - from > 2.0 && st.wanted.stars == 0 && st.offer(24, "Skip the ride") {
                 let yaw = map.nearest_lane(cab.to, None).map_or(0.0, |s| heading(s.way));
                 let place = st.ground(cab.to);
                 st.teleport.write(Teleport { who: car, at: place, yaw });

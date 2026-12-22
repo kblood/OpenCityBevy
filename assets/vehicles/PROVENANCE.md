@@ -11,6 +11,7 @@ No outside mesh, texture or photo is used. Licence: MIT, like the code.
 | `fire_engine` | Fire engine with lockers and a ladder. |
 | `dray_box` | Small box truck; the cab takes the body paint. |
 | `city_bus` | Low-floor city bus in cream and body paint, from `node crates/oc-transit/tools/make-transit.mjs`. No real operator. |
+| `tow_truck` | Truck with a deck and a crane; the cab takes the body paint. |
 | `basalt_roadster`, `pip_commuter` | The two motorbikes, sized from `crates/oc-vehicles/src/bikes.rs`. |
 
 Names, makes and liveries are invented. Cars have the format `opencity-bevy.car.v1` of `assets/cars`; bikes have

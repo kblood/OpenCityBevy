@@ -9,6 +9,7 @@ mod desk;
 mod scene;
 mod stage;
 mod story;
+mod strangers;
 #[cfg(test)]
 mod tests;
 mod town;
@@ -61,6 +62,7 @@ impl Plugin for MissionsPlugin {
             .init_resource::<MapMark>();
         app.add_message::<DepotAlarm>().init_resource::<DepotRules>().init_resource::<StoryEnd>();
         app.add_message::<StartAt>().init_resource::<Step>();
+        app.add_message::<AppOpened>().add_message::<BackToPhone>().init_resource::<PhoneApps>();
         let waiting = |town: Option<Res<Town>>, desk: Option<Res<Desk>>| town.is_some() && desk.is_none();
         let ready = |town: Option<Res<Town>>, desk: Option<Res<Desk>>| town.is_some() && desk.is_some();
         app.add_systems(Update, open.in_set(Phase::Think).run_if(waiting));
@@ -122,6 +124,7 @@ pub struct Desk {
     mark: Option<Vec2>,
     fire: crate::fire::Response,
     troupe: Troupe,
+    street: strangers::Street,
     heard: Heard,
     /// The player's health a moment ago; a hit puts the phone away.
     health: f32,
@@ -135,8 +138,10 @@ struct Heard {
     setback: Option<bool>,
     restored: bool,
     start_at: Option<StartAt>,
-    /// Who, from, to.
-    shots: Vec<(Entity, Vec2, Vec2)>,
+    /// Who, from, to, and how far one hears it.
+    shots: Vec<(Entity, Vec2, Vec2, f32)>,
+    /// Whose, where, and how far it is heard.
+    blasts: Vec<(Entity, Vec2, f32)>,
     /// Hard knocks of cars.
     bumps: Vec<(Entity, f32)>,
     /// Who got into which car, on which seat.
@@ -200,7 +205,7 @@ fn open(town: Res<Town>, mut commands: Commands) {
     }));
 }
 
-fn think(mut desk: ResMut<Desk>, mut stage: Stage) {
+fn think(mut desk: ResMut<Desk>, mut stage: Stage, elsewhere: Option<Res<crate::wants::FireServiceElsewhere>>) {
     let desk = &mut *desk;
     stage.rings.0.clear();
     stage.blips.0.retain(|key, _| !key.starts_with(MISSIONS));
@@ -220,6 +225,7 @@ fn think(mut desk: ResMut<Desk>, mut stage: Stage) {
     desk.mark = stage.map_mark.0;
     desk::think(desk, &mut stage, &hero);
     story::think(desk, &mut stage, &hero);
+    strangers::think(desk, &mut stage, &hero);
     let unarmed = Unarmed(desk.story.as_ref().is_some_and(|s| s.playing() && s.run.mission.unarmed));
     stage.unarmed.set_if_neq(unarmed);
     let guest = desk.story.as_ref().is_some_and(|s| s.playing() && s.run.mission.depot && !s.run.tags.contains(SEEN));
@@ -234,12 +240,15 @@ fn think(mut desk: ResMut<Desk>, mut stage: Stage) {
     stage.step.set_if_neq(step.unwrap_or_default());
     work::think(desk, &mut stage, &hero);
     town::cab(desk, &mut stage, &hero);
-    town::fire(desk, &mut stage, &hero);
+    if !elsewhere.is_some_and(|e| e.0) {
+        town::fire(desk, &mut stage, &hero);
+    }
     desk.troupe.tidy(&mut stage, &hero, &desk.heard);
 
     let heard = &mut desk.heard;
     heard.setback = None;
     heard.shots.clear();
+    heard.blasts.clear();
     heard.bumps.clear();
     heard.entered.clear();
     heard.reserved.clear();
@@ -257,6 +266,7 @@ fn restore(desk: &mut Desk, stage: &mut Stage) {
 /// Whatever is on ends, and nobody and nothing of it stays.
 fn drop_all(desk: &mut Desk, stage: &mut Stage) {
     desk.troupe.clear(None, stage);
+    strangers::reset(desk);
     if let Some(mut story) = desk.story.take()
         && story.close(stage)
     {
@@ -300,7 +310,7 @@ fn hear(
     mut desk: ResMut<Desk>,
     mut setbacks: MessageReader<Setback>,
     mut restored: MessageReader<Restored>,
-    mut fired: MessageReader<Fired>,
+    (mut fired, mut alarms, quiet): (MessageReader<Fired>, MessageReader<Alarm>, Query<&Muffled>),
     mut crashes: MessageReader<Crash>,
     mut entered: MessageReader<GotIn>,
     mut reserved: MessageReader<Reserved>,
@@ -312,7 +322,9 @@ fn hear(
         heard.setback = Some(s.arrested);
     }
     heard.restored |= restored.read().count() > 0;
-    heard.shots.extend(fired.read().map(|f| (f.by, flat(f.from), flat(f.to))));
+    heard.shots.extend(fired.read().map(|f| (f.by, flat(f.from), flat(f.to), Muffled::reach(quiet.get(f.by).ok(), 40.0))));
+    let blasts = alarms.read().filter(|a| a.kind == AlarmKind::Blast);
+    heard.blasts.extend(blasts.filter_map(|a| Some((a.by?, flat(a.at), a.reach))));
     heard.bumps.extend(crashes.read().map(|c| (c.car, c.speed)));
     heard.entered.extend(entered.read().map(|g| (g.who, g.car, g.seat)));
     heard.reserved.extend(reserved.read().cloned());

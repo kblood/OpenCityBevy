@@ -217,7 +217,11 @@ impl Out<'_> {
         self.say.write(Say { who: who.into(), text: text.into(), seconds: 3.0, kind: Spoken::Street });
     }
     fn notice(&mut self, text: impl Into<String>) {
-        self.notice.write(Notice { text: text.into(), big: false });
+        self.notice.write(Notice { text: text.into(), big: false, answer: false });
+    }
+    /// The same for what follows from the player's own press: it does not wait for its turn.
+    fn answer(&mut self, text: impl Into<String>) {
+        self.notice.write(Notice { text: text.into(), big: false, answer: true });
     }
     fn sound(&mut self, name: &str, at: Option<Vec3>, volume: f32, pitch: f32) {
         self.sound.write(PlaySound { name: name.into(), at, volume, pitch });

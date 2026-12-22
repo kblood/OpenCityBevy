@@ -4,7 +4,7 @@ use bevy::prelude::*;
 
 pub use crate::{
     figure::{Carries, Perch},
-    looks::FieldDress,
+    looks::{FieldDress, Looks},
     swim::{Afloat, Way},
 };
 
@@ -18,7 +18,7 @@ pub enum FigureMesh {
 }
 
 /// The weapon id a person has in hand, empty for bare hands. **Weapons** write it on everybody (combat has the same component).
-/// Without it the player's hand is read from `Held`, and others who aim or swing get a pistol or a baton.
+/// A gun with a silencer has `-quiet` behind its id. Without it the player's hand is read from `Held`, and others who aim or swing get a pistol or a baton.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Wields(pub &'static str);
 
@@ -32,9 +32,18 @@ pub struct Colours {
     pub hat: Option<u32>,
 }
 
+/// Exactly what somebody wears, whatever their seed or colours say: the player's wardrobe. **Anyone** adds it.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct Wears(pub Looks);
+
 /// On whoever sits where nobody can see them, as in closed armour: they are not drawn. **Core** writes it.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Inside;
+
+/// On the player while the camera is at their own eye, behind the glass on a gun: they are not drawn. **Core** writes it. Not the
+/// same as [`Inside`], which whoever keeps the armour takes away again.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Unseen;
 
 /// How somebody stands besides their `Act`. **Core** writes `crouch` for walkers, **combat** writes `lean` behind cover. Without
 /// it the player crouches while `Action::Crouch` is down.
@@ -77,6 +86,11 @@ pub struct Muzzle(pub Vec3);
 /// `Pickup`) adds it; this crate draws it, slowly turning.
 #[derive(Component, Clone, Debug)]
 pub struct Loose(pub String);
+
+/// Beside [`Loose`] on what flies through the air, or fell and lies where it fell: it is drawn as its `Transform` turns it, the
+/// barrel or the shaft along +z, and does not float over the ground.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Airborne;
 
 /// On everybody in a car whose gun is out of the window: they lean out and hold it along `way`. **Combat** writes it (its own
 /// component of this name) and takes it away again; `Act` is then `Aim`, `Fire` or `Reload` instead of `Sit`.

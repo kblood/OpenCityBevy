@@ -328,9 +328,15 @@ fn whoever_is_sent_elsewhere_from_the_ferry_stays_there_and_pays_for_the_next_ri
     assert!(g.has::<Seated>());
     g.sent_to(HOSPITAL);
     assert!(g.at() == HOSPITAL && !g.has::<Seated>(), "{}", g.at());
-    // Back again they pay again.
+    // Back again they pay again. With the police after them nobody takes them along.
     g.sent_to(LANDINGS[0].deck());
     g.until("E  FERRY TO", 600);
+    g.stars(1);
+    let text = g.tick(true);
+    g.tick(false);
+    assert!(text.contains("NO RIDE") && !g.has::<Seated>() && g.paid == [-4], "{text}");
+    g.stars(0);
+    g.until("E  FERRY TO", 1);
     g.tick(true);
     g.tick(false);
     assert_eq!(g.paid, [-4, -4]);

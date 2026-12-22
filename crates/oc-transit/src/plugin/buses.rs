@@ -304,7 +304,7 @@ pub(super) fn tickets(
                 real.rig = Rig::new(route, s);
                 let (at, yaw) = real.rig.pose();
                 out.teleport.write(Teleport { who: real.car, at: Vec3::new(at.x, 0.0, at.y), yaw });
-                out.notice(format!("{name}{}", if run.stands > 0.0 { " · F  GET OFF" } else { "" }));
+                out.answer(format!("{name}{}", if run.stands > 0.0 { " · F  GET OFF" } else { "" }));
                 out.sound("chime", None, 0.4, 1.0);
             }
             return;
@@ -385,6 +385,6 @@ pub(super) fn tickets(
         let route = &routes[first.line];
         let coach = &mut fleet[n];
         (coach.run.s, coach.run.stands, coach.called) = ((route.stops[first.stop] - 130.0).rem_euclid(route.length()), 0.0, true);
-        out.notice("YOU WAIT FOR THE BUS");
+        out.answer("YOU WAIT FOR THE BUS");
     }
 }

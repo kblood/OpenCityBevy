@@ -143,6 +143,15 @@ fn a_skipper_gives_a_ride_and_is_thrown_out_and_swims_ashore() {
     // By the harbour wall, a short way from a ladder and clear of the pontoons: beside one the skipper only steps onto it.
     app.world_mut().write_message(Teleport { who: car, at: Vec3::new(622.0, SEA, 200.0), yaw: 0.0 });
     app.world_mut().get_mut::<Body>(me).unwrap().at = Vec3::new(619.5, SEA, 200.0);
+    // A public boat takes nobody along whom the police are after.
+    app.world_mut().entity_mut(car).insert(Lawful);
+    app.insert_resource(Wanted { stars: 1, ..default() });
+    run(&mut app, 1);
+    assert!(app.world().resource::<Prompt>().text.starts_with("F  TAKE OVER THE"));
+    press(&mut app, Action::Interact);
+    run(&mut app, 1);
+    assert!(app.world().get::<Seated>(me).is_none() && !app.world().resource::<Prompt>().text.contains("RIDE ALONG"));
+    app.insert_resource(Wanted::default());
     // First the ordinary way: a ride along, and the skipper stays at the helm.
     run(&mut app, 1);
     press(&mut app, Action::Interact);
@@ -158,6 +167,27 @@ fn a_skipper_gives_a_ride_and_is_thrown_out_and_swims_ashore() {
     assert!(app.world().get::<Swimmer>(skipper).is_none(), "still in the water at {}", body(&app, skipper).at);
     assert!(body(&app, skipper).at.y > -0.1);
     assert_eq!(app.world().resource::<Heard>().harm, 0.0);
+}
+
+#[test]
+fn a_boat_whose_skipper_is_shot_falls_silent_and_is_cleared_away_with_them() {
+    let (mut app, me) = app();
+    run(&mut app, 30 * 3);
+    let on_round = |b: &(Entity, Craft, Vehicle)| b.2.model == "cormorant_trawler" && b.1.course.is_some();
+    let (car, _, vehicle) = boats(&mut app).into_iter().find(on_round).unwrap();
+    let skipper = vehicle.seats[0].expect("a skipper");
+    assert!(app.world().get::<Drone>(car).is_some());
+
+    app.world_mut().get_mut::<Body>(me).unwrap().at = body(&app, car).at + Vec3::new(60.0, 30.0, 0.0);
+    app.world_mut().entity_mut(skipper).insert(Dead { since: 0.0, by: None });
+    run(&mut app, 45);
+    assert!(app.world().get::<Drone>(car).is_none(), "nobody holds the throttle");
+    assert_eq!(app.world().get::<Vehicle>(car).unwrap().seats[0], Some(skipper), "not taken away in view");
+
+    app.world_mut().get_mut::<Body>(me).unwrap().at = Vec3::new(-1500.0, 5.0, -1500.0);
+    run(&mut app, 30 * 6);
+    assert!(app.world().get_entity(car).is_err() && app.world().get_entity(skipper).is_err());
+    assert_eq!(boats(&mut app).iter().filter(|b| on_round(b)).count(), 1, "another sails the round");
 }
 
 #[test]
@@ -304,4 +334,17 @@ fn a_find_is_taken_with_a_key_paid_for_once_and_stays_away_after_loading() {
     app.world_mut().write_message(Restored);
     run(&mut app, 2);
     assert_eq!(*app.world().resource::<Dive>(), Dive::default());
+}
+
+#[test]
+fn the_free_camera_dives_and_comes_up_while_time_stands_still() {
+    let (mut app, _) = app();
+    // As core has it: in a pause only the start and the end of a frame run.
+    app.configure_sets(Update, Phase::React.run_if(|clock: Res<Clock>| clock.dt > 0.0));
+    app.world_mut().resource_mut::<Clock>().dt = 0.0;
+    for (y, under) in [(SEA + 6.0, false), (SEA - 3.0, true), (SEA + 6.0, false)] {
+        app.world_mut().resource_mut::<View>().eye = Vec3::new(900.0, y, 100.0);
+        app.update();
+        assert_eq!(app.world().resource::<Murk>().deep.is_some(), under, "at {y}");
+    }
 }

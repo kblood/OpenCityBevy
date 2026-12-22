@@ -13,15 +13,16 @@ use crate::{
 };
 use bevy::prelude::*;
 use oc_combat::wants::CoverView;
-use oc_contract::{Clock, Focus, Notice, Pressed, Teleport, Town};
+use oc_contract::{Act, Clock, Dead, Focus, Notice, OffRoad, Pressed, Teleport, Town};
+use oc_police::wants::PlayerHeld;
 use oc_sky::wants::SkyOrder;
 use std::{
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, mpsc},
+    sync::{Arc, Mutex, PoisonError, mpsc},
 };
 
 /// The cars, in the order of their skins in the texture array. The first six stand round the start.
-pub const CARS: [&str; 11] = [
+pub const CARS: [&str; 12] = [
     "mote_hatch",
     "vireo_coupe",
     "halden_suv",
@@ -33,6 +34,7 @@ pub const CARS: [&str; 11] = [
     "dray_box",
     "fire_engine",
     "police_saloon",
+    "tow_truck",
 ];
 
 /// The motorbikes come after them in the fleet and in the texture array.
@@ -181,6 +183,17 @@ impl Loader {
     }
 }
 
+/// What the loading threads have sent since the last look, and whether they are all gone.
+fn news(from: &mpsc::Receiver<Loaded>) -> (Vec<Loaded>, bool) {
+    let mut news = Vec::new();
+    loop {
+        match from.try_recv() {
+            Ok(part) => news.push(part),
+            Err(e) => return (news, e == mpsc::TryRecvError::Disconnected),
+        }
+    }
+}
+
 /// Takes finished parts from the loading threads, and opens the town when everything is in.
 fn load(
     mut commands: Commands,
@@ -192,7 +205,7 @@ fn load(
     if loader.done {
         return;
     }
-    let news: Vec<Loaded> = loader.from.lock().unwrap().try_iter().collect();
+    let (news, over) = news(loader.from.get_mut().unwrap_or_else(PoisonError::into_inner));
     for part in news {
         match part {
             Loaded::Failed(e) => {
@@ -211,6 +224,15 @@ fn load(
                 loader.waiting.extend(chunks);
             }
         }
+    }
+    // Threads that are gone and left something out have failed: without this the loading screen would stay for ever.
+    let baked = loader.baked || arrived.baked.is_some();
+    if over && (loader.town.is_none() || !loader.bare && !(baked && loader.parts >= loader.places.tiles)) {
+        let e = "reading the city stopped half way";
+        error!("{e}");
+        loader.error = Some(e.into());
+        exit.write(AppExit::error());
+        return;
     }
     let drawn = loader.bare || loader.baked && loader.waiting.is_empty() && loader.parts >= loader.places.tiles;
     if !drawn || loader.town.is_none() {
@@ -244,9 +266,41 @@ pub struct Eye {
     pub fov: f32,
     /// How far the picture leans to the right, radians.
     pub roll: f32,
+    /// The player looks over their shoulder; only the picture turns, not the way they walk.
+    pub behind: bool,
+    /// The chosen views on foot and in a car: indices into [`NEAR_FAR`], and in a car one more, over the bonnet.
+    pub on_foot: usize,
+    pub in_car: usize,
+    /// Degrees the player wants to see more or less than usual.
+    pub wider: f32,
+    /// Over the left shoulder.
+    pub left: bool,
+    /// Which way the car looked when the view over its bonnet was last placed.
+    car_yaw: Option<f32>,
+    /// The picture through the glass on a gun: its width in degrees while the player looks through it.
+    pub scope: Option<f32>,
 }
+/// How far off the camera stays, as a part of the usual distance.
+const NEAR_FAR: [f32; 3] = [0.72, 1.0, 1.5];
+const VIEWS: [&str; 4] = ["CLOSE VIEW", "NORMAL VIEW", "WIDE VIEW", "VIEW OVER THE BONNET"];
 
 impl Eye {
+    /// The next view; over a shoulder the camera changes sides instead. Returns its name.
+    pub fn next_view(&mut self, seated: bool, bike: bool, aiming: bool) -> &'static str {
+        if aiming && !seated {
+            self.left = !self.left;
+            return if self.left { "LEFT SHOULDER" } else { "RIGHT SHOULDER" };
+        }
+        let (view, count) = if seated { (&mut self.in_car, if bike { 3 } else { 4 }) } else { (&mut self.on_foot, 3) };
+        *view = (*view + 1) % count;
+        VIEWS[*view]
+    }
+
+    /// Which way the picture looks.
+    pub fn facing(&self) -> f32 {
+        self.yaw + if self.behind { std::f32::consts::PI } else { 0.0 }
+    }
+
     /// `look` in radians: x right, y up.
     pub fn turn(&mut self, look: Vec2, in_car: bool, flies: bool, dt: f32) {
         self.yaw -= look.x;
@@ -259,6 +313,9 @@ impl Eye {
         self.idle = if look.length_squared() > 1e-8 { 0.0 } else { self.idle + dt };
     }
 }
+
+/// The eye behind a glass over the point that the camera looks past otherwise.
+const GLASS_UP: f32 = 0.08;
 
 /// What the player rides that is no car, for the camera. Whoever moves it writes [`Game::ride`] before the camera is placed.
 #[derive(Clone, Copy, Debug)]
@@ -309,7 +366,23 @@ impl Game {
             walker: Walker::new(Vec3::ZERO, 0.0),
             vehicles: Vec::new(),
             driving: None,
-            eye: Eye { yaw: 0.0, pitch: 0.17, boom: 4.6, side: 0.0, idle: 9.0, place: Vec3::Y, fov: 59f32.to_radians(), roll: 0.0 },
+            eye: Eye {
+                yaw: 0.0,
+                pitch: 0.17,
+                boom: 4.6,
+                side: 0.0,
+                idle: 9.0,
+                place: Vec3::Y,
+                fov: 59f32.to_radians(),
+                roll: 0.0,
+                behind: false,
+                on_foot: 1,
+                in_car: 1,
+                left: false,
+                wider: 0.0,
+                car_yaw: None,
+                scope: None,
+            },
             flight: None,
             ready: false,
             me: Entity::PLACEHOLDER,
@@ -360,6 +433,7 @@ impl Game {
         use std::f32::consts::{PI, TAU};
         let ease = |rate: f32| 1.0 - (-rate * dt).exp();
         let (anchor, side, back, fov);
+        let was = self.eye.car_yaw.take();
         if let Some(f) = self.flight {
             if self.eye.idle > 1.1 {
                 self.eye.yaw += ((f.yaw - self.eye.yaw + PI).rem_euclid(TAU) - PI) * ease(3.0);
@@ -370,19 +444,33 @@ impl Game {
             let v = &self.vehicles[i];
             let m = &self.models[v.model];
             let speed = v.car.speed();
+            let bonnet = self.eye.in_car == 3 && m.bike.is_none() && !self.eye.behind;
+            if bonnet {
+                // The view turns with the car.
+                self.eye.yaw += was.map_or(0.0, |was| (v.car.yaw - was + PI).rem_euclid(TAU) - PI);
+                self.eye.car_yaw = Some(v.car.yaw);
+            }
             if self.eye.idle > 1.1 {
                 // Swing back behind the car, or in front of it when it reverses for longer.
                 let to = v.car.yaw;
                 let d = (to - self.eye.yaw + PI).rem_euclid(TAU) - PI;
                 self.eye.yaw += d * ease(3.4 + speed.abs() * 0.12);
-                self.eye.pitch += (0.19 - self.eye.pitch) * ease(2.0);
+                self.eye.pitch += (if bonnet { 0.03 } else { 0.19 } - self.eye.pitch) * ease(2.0);
             }
             let on = v.car.velocity * ahead;
             // Over the roof, or beside the rider's head.
             let up = if m.bike.is_some() { 1.7 } else { m.size[1] * 0.72 + 0.55 };
-            anchor = v.car.position + Vec3::new(on.x, 0.0, on.y) + Vec3::Y * up;
             side = 0.0;
-            back = m.size[2] * 0.62 + 3.1 + speed.abs() * 0.035;
+            if bonnet {
+                // Before the windscreen; a van has no bonnet, so there it is the front of the cab.
+                let (ahead, up) = if m.size[1] > 2.2 { (m.z[1] + 0.12, m.size[1] * 0.55) } else { (m.z[1] - 0.35, m.size[1] * 0.78) };
+                let to = crate::car::forward(v.car.yaw) * ahead + on;
+                anchor = v.car.position + Vec3::new(to.x, up, to.y);
+                back = 0.01;
+            } else {
+                anchor = v.car.position + Vec3::new(on.x, 0.0, on.y) + Vec3::Y * up;
+                back = (m.size[2] * 0.62 + 3.1 + speed.abs() * 0.035) * NEAR_FAR.get(self.eye.in_car).unwrap_or(&1.0);
+            }
             fov = 60.0 + speed.abs().min(40.0) * 0.28;
         } else if let Some(r) = self.ride {
             let speed = r.velocity.length();
@@ -404,11 +492,14 @@ impl Game {
                     let edge = if crate::car::left(self.eye.yaw).dot(c.towards) > 0.0 { -1.0 } else { 1.0 };
                     if aiming { (0.66 * edge, 1.7, 48.0) } else { (0.7 * edge, 2.7, 56.0) }
                 }
-                None if aiming => (0.62, 1.7, 48.0),
-                None => (0.5, 3.7, 59.0 + self.walker.stride * 3.0),
+                None => {
+                    let hand = if self.eye.left { -1.0 } else { 1.0 };
+                    let far = 3.7 * NEAR_FAR[self.eye.on_foot];
+                    if aiming { (0.62 * hand, 1.7, 48.0) } else { (0.5 * hand, far, 59.0 + self.walker.stride * 3.0) }
+                }
             };
         }
-        let (sy, cy) = self.eye.yaw.sin_cos();
+        let (sy, cy) = self.eye.facing().sin_cos();
         let (sp, cp) = self.eye.pitch.sin_cos();
         let right = Vec3::new(-cy, 0.0, sy);
         let ahead = Vec3::new(sy * cp, -sp, cy * cp);
@@ -420,12 +511,25 @@ impl Game {
         // Pull in at once, ease back out.
         self.eye.boom = if clear < self.eye.boom { clear } else { self.eye.boom + (clear - self.eye.boom) * ease(7.0) };
         self.eye.place = pivot - ahead * self.eye.boom;
-        self.eye.fov += (f32::to_radians(fov) - self.eye.fov) * ease(5.0);
+        // Through the glass from the eye behind it. What the camera kept of the shoulder stays for when the gun comes down.
+        let glass = self.eye.scope.filter(|_| aiming && self.walks());
+        if glass.is_some() {
+            self.eye.place = anchor + Vec3::Y * GLASS_UP;
+        }
+        // Aiming keeps its own, or the sights would be off.
+        let wider = if aiming && self.driving.is_none() { 0.0 } else { self.eye.wider };
+        let fov = glass.unwrap_or(fov + wider);
+        self.eye.fov += (f32::to_radians(fov) - self.eye.fov) * ease(if self.eye.scope.is_some() { 12.0 } else { 5.0 });
         self.eye.roll += (self.flight.map_or(0.0, |f| f.roll) - self.eye.roll) * ease(4.0);
     }
 
+    /// On their own feet: the camera belongs to the walker.
+    fn walks(&self) -> bool {
+        self.flight.is_none() && self.driving.is_none() && self.ride.is_none()
+    }
+
     pub fn eye_transform(&self) -> Transform {
-        let turn = Quat::from_euler(EulerRot::YXZ, self.eye.yaw + std::f32::consts::PI, -self.eye.pitch, -self.eye.roll);
+        let turn = Quat::from_euler(EulerRot::YXZ, self.eye.facing() + std::f32::consts::PI, -self.eye.pitch, -self.eye.roll);
         Transform::from_translation(self.eye.place).with_rotation(turn)
     }
 }
@@ -436,6 +540,8 @@ fn switches(
     pressed: Res<Pressed>,
     game: Res<Game>,
     clock: Res<Clock>,
+    crafts: Query<&OffRoad>,
+    (people, police): (Query<(&Act, Has<Dead>)>, Option<Res<PlayerHeld>>),
     mut sky: MessageWriter<SkyOrder>,
     mut notice: MessageWriter<Notice>,
     mut teleport: MessageWriter<Teleport>,
@@ -446,17 +552,22 @@ fn switches(
     if keys.just_pressed(KeyCode::KeyN) {
         let next = HOURS.iter().find(|h| h.0 > clock.hour + 0.1).unwrap_or(&HOURS[0]);
         sky.write(SkyOrder { hour: Some(next.0), weather: None, seconds: 0.0 });
-        notice.write(Notice { text: next.1.into(), big: false });
+        notice.write(Notice { text: next.1.into(), big: false, answer: false });
     }
-    if keys.just_pressed(KeyCode::KeyU) {
+    // It is no way out of an arrest or of the hospital.
+    let kept = police.is_some_and(|p| p.by.is_some() || p.hands_up)
+        || people.get(game.me).is_ok_and(|(act, dead)| dead || matches!(act, Act::HandsUp | Act::Cuffed));
+    if keys.just_pressed(KeyCode::KeyU) && !kept {
         let p = game.focus();
         if let Some((at, yaw)) = game.nearest_lane(Vec2::new(p.x, p.z)) {
+            // No boat is put on a street: its skipper goes there alone.
+            let boat = |car: &Entity| crafts.get(*car).is_ok_and(|kind| *kind == OffRoad::Boat);
             teleport.write(Teleport {
-                who: game.at_wheel.filter(|_| game.ride.is_none()).unwrap_or(game.me),
+                who: game.at_wheel.filter(|car| game.ride.is_none() && !boat(car)).unwrap_or(game.me),
                 at: Vec3::new(at.x, 0.0, at.y),
                 yaw,
             });
-            notice.write(Notice { text: "BACK ON THE STREET".into(), big: false });
+            notice.write(Notice { text: "BACK ON THE STREET".into(), big: false, answer: false });
         }
     }
 }
@@ -501,5 +612,114 @@ impl Plugin for GamePlugin {
             )
                 .run_if(resource_exists::<Game>),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::ecs::system::RunSystemOnce;
+
+    #[test]
+    fn the_key_back_to_the_street_leaves_a_boat_where_it_is() {
+        let mut app = App::new();
+        app.add_message::<SkyOrder>().add_message::<Notice>().add_message::<Teleport>();
+        app.init_resource::<ButtonInput<KeyCode>>().init_resource::<Pressed>().init_resource::<Clock>();
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyU);
+        let [me, car, boat] = [(); 3].map(|()| app.world_mut().spawn_empty().id());
+        app.world_mut().entity_mut(boat).insert(OffRoad::Boat);
+        let mut game = Game::new(Arc::default());
+        (game.ready, game.me) = (true, me);
+        game.places.parking.push((Vec2::ZERO, Vec2::new(0.0, 50.0)));
+        app.insert_resource(game);
+        for (at_wheel, goes) in [(None, me), (Some(car), car), (Some(boat), me)] {
+            app.world_mut().resource_mut::<Game>().at_wheel = at_wheel;
+            app.world_mut().run_system_once(switches).unwrap();
+            let sent: Vec<Entity> = app.world_mut().resource_mut::<Messages<Teleport>>().drain().map(|t| t.who).collect();
+            assert_eq!(sent, [goes]);
+        }
+        for held in ["hands up", "cuffed", "dead", "officer"] {
+            let mut hero = app.world_mut().entity_mut(me);
+            hero.remove::<Dead>().insert(Act::Move);
+            match held {
+                "hands up" => _ = hero.insert(Act::HandsUp),
+                "cuffed" => _ = hero.insert(Act::Cuffed),
+                "dead" => _ = hero.insert(Dead { since: 0.0, by: None }),
+                _ => app.insert_resource(PlayerHeld { by: Some(car), hands_up: false }).update(),
+            }
+            app.world_mut().run_system_once(switches).unwrap();
+            assert_eq!(app.world_mut().resource_mut::<Messages<Teleport>>().drain().count(), 0, "{held}");
+        }
+    }
+
+    /// A game that waits for a loader whose other end is in the test's hand.
+    fn waiting(bare: bool) -> (App, mpsc::Sender<Loaded>) {
+        let (send, from) = mpsc::channel();
+        let loader = Loader {
+            from: Mutex::new(from),
+            folder: PathBuf::new(),
+            bare,
+            town: None,
+            places: Places::default(),
+            waiting: Vec::new(),
+            parts: 0,
+            baked: bare,
+            done: false,
+            started: std::time::Instant::now(),
+            seconds: 0.0,
+            triangles: 0,
+            chunks: 0,
+            error: None,
+        };
+        let mut app = App::new();
+        app.insert_resource(loader).insert_resource(Game::new(Arc::default())).init_resource::<Arrived>().add_systems(Update, load);
+        (app, send)
+    }
+    fn city() -> Loaded {
+        Loaded::City { city: Arc::default(), solids: Box::default(), places: Places { tiles: 2, ..default() } }
+    }
+
+    #[test]
+    fn loading_threads_that_die_end_the_game_and_not_only_the_loading() {
+        let (mut app, send) = waiting(false);
+        send.send(city()).unwrap();
+        send.send(Loaded::Chunks(Vec::new())).unwrap();
+        app.update();
+        assert!(app.should_exit().is_none(), "the others are still at work");
+        drop(send);
+        app.update();
+        assert!(app.should_exit().is_some_and(|e| e.is_error()));
+        let loader = app.world().resource::<Loader>();
+        assert!(loader.error.is_some() && !loader.done);
+    }
+
+    #[test]
+    fn threads_that_sent_everything_may_go() {
+        let (mut app, send) = waiting(true);
+        send.send(city()).unwrap();
+        drop(send);
+        app.update();
+        assert!(app.should_exit().is_none());
+        assert!(app.world().resource::<Loader>().done && app.world().contains_resource::<Town>());
+    }
+
+    #[test]
+    fn behind_the_glass_the_camera_is_at_the_eye() {
+        let mut game = Game::new(Arc::default());
+        game.solids = Arc::new(Solids::from_boxes(Vec::new()));
+        game.walker = Walker::new(Vec3::new(3.0, 0.0, -2.0), 0.0);
+        let eye = Vec3::new(3.0, 1.6, -2.0);
+        let mut look = |scope: Option<f32>, aiming: bool| {
+            game.eye.scope = scope;
+            for _ in 0..90 {
+                game.look(1.0 / 60.0, 0.0, aiming, None);
+            }
+            (game.eye.place.distance(eye), game.eye.fov.to_degrees())
+        };
+        let (far, wide) = look(None, true);
+        assert!(far > 1.2 && wide > 45.0, "over the shoulder: {far} m, {wide} degrees");
+        let (far, narrow) = look(Some(13.0), true);
+        assert!(far < 0.05 && (12.9..13.5).contains(&narrow), "{far} m, {narrow} degrees");
+        assert!(look(None, false).0 > 2.5, "and back again");
     }
 }

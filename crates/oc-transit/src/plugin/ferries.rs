@@ -164,7 +164,7 @@ pub(super) fn tickets(
             let skip = if wanted.stars == 0 { " · E  SKIP TO IT" } else { "" };
             if press(&mut prompt, 24, format!("FERRY TO {to}{skip}"), tap) && wanted.stars == 0 {
                 moor(f, boat.car, &mut out);
-                out.notice(format!("{to} · F  GET OFF"));
+                out.answer(format!("{to} · F  GET OFF"));
             }
         }
         return;
@@ -181,8 +181,13 @@ pub(super) fn tickets(
         let gap = gap(body, me.at);
         if gap < STEP + 1.0 {
             // Close to the hull the water answers E itself, with the first free seat. Ask for the same one: two would both be given.
-            let taken = press(&mut prompt, 24, format!("E  FERRY TO {to} - ${FARE} · F  TAKE THE BOAT"), tap);
-            if taken
+            let text = if wanted.stars == 0 {
+                format!("E  FERRY TO {to} - ${FARE} · F  TAKE THE BOAT")
+            } else {
+                "NO RIDE WITH THE POLICE AFTER YOU · F  TAKE THE BOAT".into()
+            };
+            if press(&mut prompt, 24, text, tap)
+                && wanted.stars == 0
                 && gap > STEP - 0.5
                 && let Some(seat) = (1..vehicle.seats.len()).find(|s| vehicle.seats[*s].is_none())
             {

@@ -1,7 +1,7 @@
 # Money: what comes in, what it goes to
 
 A day of the game is 48 minutes. The numbers of the first table are estimates from the rules and the length of a trip, not measured
-in play. Everything in the second is a constant in `crates/oc-economy`; the test `prices_fit_what_he_earns` keeps the shape.
+in play. Everything in the second is a constant in `crates/oc-economy`, or for clothes and hair in `crates/oc-wardrobe`; the test `prices_fit_what_he_earns` keeps the shape.
 
 ## What ten minutes bring
 
@@ -13,6 +13,7 @@ in play. Everything in the second is a constant in `crates/oc-economy`; the test
 | Fire engine | $115, each call $32 more up to the ninth | about $900 | Without a break; the start counts again after a stop |
 | Ambulance | $135, the same way | about $1,000 | |
 | Story | $60–1,300 in Act 1, up to $5,200 later | about $1,900 | 32 missions, about $38,400 in all; signing brings $41,200 more |
+| Side stories | $340–880 a stranger's mission; a robbery $4,080–5,480 with its preparation | about $1,000; a robbery about $1,900 | 25 missions, once each, about $18,800 in all and up to $4,000 for what one chooses and for staying unseen ([SIDESTORIES.md](SIDESTORIES.md)). *Times are estimated, not yet played* |
 | Hideout | $2,790–6,330, 40 % more unseen | $3,000–4,000 while one is full | Full again after three days: all seven give $30,600 in 144 minutes |
 | Tills | $55–240, food $90–320, guns $220–600, bank $180–700 | at most $1,350, with the police about $500 | *Was about $2,600 without an end* |
 | Stolen cars | half of 60 % of the price: $70–345, army up to $1,800 | about $250 | *Was without limit; now 100, 75, 50, 25 % and then nothing until tomorrow* |
@@ -24,8 +25,13 @@ in play. Everything in the second is a constant in `crates/oc-economy`; the test
 | Thing | Price | Ten-minute pieces of story |
 |---|---|---|
 | Food, first aid | $1–25 | |
-| Weapons, vest | $25–420, $60 | up to a quarter |
-| Clothes, repair, respray, tow lot | $40, $90, $120, $150 | |
+| Weapons, vest | $15–420, $60 | up to a quarter |
+| Thrown | $12 a flare, $20 fire bottle, $40 smoke, $75 grenade | |
+| Silencer, larger magazine, plate carrier | $240, $160, $220 | a tenth to a seventh each |
+| Heron Longsight, Moth Launcher | $1,150, $4,800 and $350 a shell | two thirds, 3 |
+| Clothes | $8–160 a piece, in all its colours | up to a tenth |
+| Haircut, hair colour, beard, tattoo | $15, $20, $8, $45 (bare arm again $30) | |
+| Repair, respray, tow lot | $90, $120, $150 | |
 | Hospital, bail | $75, $150 | |
 | Cars | $240–1,150 | up to a half |
 | Boats | $900 jet ski, $1,900 airboat, $2,600 RIB, $4,200 speedboat, $7,500 sloop, $9,500 trawler, $24,000 cruiser | half to 13 |

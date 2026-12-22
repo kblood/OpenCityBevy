@@ -6,6 +6,7 @@ use crate::{
     city_map::{CityMap, NORTH},
     devices::Devices,
     feed::{Feed, Rank, Repeat},
+    finder::FinderShown,
     gps::{Gps, Roads},
     pages::{Desk, Do, Look, MapShown, MapView, Nav, Page, Pages, Row, Sheet, draw_down, draw_loading},
     settings::{self, Settings},
@@ -59,12 +60,24 @@ impl Plugin for HudPlugin {
             .init_resource::<OnPad>()
             .init_resource::<Marker>()
             .init_resource::<Swims>()
+            .init_resource::<Record>()
+            .init_resource::<Wheel>()
+            .init_resource::<Scope>()
+            .init_resource::<Veil>()
             .init_resource::<Chart>()
+            .init_resource::<Mirror>()
+            .init_resource::<MenuPicture>()
+            .init_resource::<Finder>()
+            .init_resource::<PhotoMode>()
             .init_resource::<Hud>()
             .add_message::<NewGame>()
             .add_message::<LoadSlot>()
+            .add_message::<SetMarker>()
             .add_systems(Update, input.in_set(Phase::Input))
-            .add_systems(Update, (load_city.run_if(resource_exists::<Town>), listen, remember, show).chain().in_set(Phase::Show));
+            .add_systems(
+                Update,
+                (load_city.run_if(resource_exists::<Town>), remember, listen, set_marker, show).chain().in_set(Phase::Show),
+            );
     }
 }
 
@@ -90,6 +103,7 @@ enum Screen {
         step: u8,
     },
     Play(Box<Shown>),
+    Finder(Box<FinderShown>),
 }
 
 /// Where pain came from, how strong, and how long it still shows.
@@ -151,6 +165,8 @@ struct Hands<'w, 's> {
     scroll: Res<'w, AccumulatedMouseScroll>,
     pads: Query<'w, 's, &'static Gamepad>,
     window: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
+    mirror: Res<'w, Mirror>,
+    wheel: Res<'w, Wheel>,
 }
 
 #[derive(SystemParam)]
@@ -158,11 +174,15 @@ struct Orders<'w> {
     title: ResMut<'w, AtTitle>,
     file: Res<'w, SettingsFile>,
     book: Res<'w, SaveBook>,
+    record: Res<'w, Record>,
     new_game: MessageWriter<'w, NewGame>,
     slot: MessageWriter<'w, LoadSlot>,
     save: MessageWriter<'w, SaveRequest>,
     sound: MessageWriter<'w, PlaySound>,
     exit: MessageWriter<'w, AppExit>,
+    photo: ResMut<'w, PhotoMode>,
+    picture: Res<'w, MenuPicture>,
+    real: Res<'w, Time<Real>>,
 }
 impl Orders<'_> {
     fn click(&mut self, name: &str) {
@@ -171,7 +191,6 @@ impl Orders<'_> {
 }
 
 fn input(
-    time: Res<Time>,
     hands: Hands,
     mut orders: Orders,
     picture: Res<HudPicture>,
@@ -186,7 +205,8 @@ fn input(
     mut hud: ResMut<Hud>,
 ) {
     let hud = &mut *hud;
-    let dt = time.delta_secs().min(0.1);
+    // The game's own time stands still in a pause, and held keys must not.
+    let dt = orders.real.delta_secs().min(0.1);
     if let Some(side) = hud.devices.read(&hands.keys, &hands.buttons, hands.motion.delta, hands.scroll.delta.y, hands.pads.iter()) {
         pad.set_if_neq(OnPad(side == Side::Pad));
     }
@@ -194,15 +214,33 @@ fn input(
     pressed.just.clear();
     (pressed.step, pressed.look) = (Vec2::ZERO, Vec2::ZERO);
 
+    if orders.record.is_changed() {
+        hud.pages.record.clone_from(&orders.record.0);
+    }
     let ready = loading.0 >= 1.0;
     if orders.title.0 && ready && hud.pages.open().is_none() {
         hud.pages.show(Page::Title);
     }
+    if orders.photo.on && ready && !orders.title.0 {
+        let photo = aim_photo(hud, &hands, &settings, dt);
+        pressed.focus = Focus::Paused;
+        if !photo.on {
+            hud.pages.after_photo();
+            hud.was_menu = false;
+            orders.click("menu.choose");
+        }
+        orders.photo.set_if_neq(photo);
+        return;
+    }
+    orders.photo.set_if_neq(PhotoMode::default());
     let own = hud.pages.open().is_some() || !ready;
     let theirs = !own && (pressed.focus == Focus::Menu || !menu.owner.is_empty());
     if (own || theirs) != hud.was_menu {
         hud.was_menu = own || theirs;
         hud.held = hud.devices.held();
+        if hud.was_menu {
+            hud.held.extend(hud.devices.stick_held());
+        }
         hud.drag = None;
     }
 
@@ -259,7 +297,7 @@ fn input(
         let step = if hud.repeat.step(held, dt) { held } else { None };
         let close = hud.did.now("pause") && !hud.did.now("cancel");
         if theirs {
-            let sheet = menu_sheet(&menu, wallet.as_deref());
+            let sheet = menu_sheet(&menu, wallet.as_deref(), &orders.picture, &hands.mirror);
             let mut act = |a: Action| {
                 pressed.down.push(a);
                 pressed.just.push(a);
@@ -337,7 +375,7 @@ fn input(
         } else if let Some(order) = order {
             carry_out(order, hud, &mut orders);
         }
-        if hud.pages.open().is_none() {
+        if hud.pages.open().is_none() && !orders.photo.on {
             pressed.focus = Focus::Game;
         }
         return;
@@ -368,10 +406,11 @@ fn input(
     }
     pressed.step = go;
 
-    let turn = hud.devices.turn;
-    let speed = settings.mouse as f32 / 10.0;
-    let look = (hands.motion.delta * Vec2::new(MOUSE, -MOUSE) + turn * turn.length() * STICK * dt) * speed;
-    pressed.look = if settings.invert { look * Vec2::new(1.0, -1.0) } else { look };
+    pressed.look = look(&hands, hud.devices.turn, &settings, dt);
+    // Pointing at the wheel is not looking.
+    if settings.invert && hands.wheel.0.is_some() {
+        pressed.look.y = -pressed.look.y;
+    }
 
     if did.now("hide-tip") {
         hud.tips.hide();
@@ -393,7 +432,7 @@ fn input(
 }
 
 /// Pause and the map are answered here and not passed on.
-const ACTIONS: [(&str, Action); 22] = [
+const ACTIONS: [(&str, Action); 30] = [
     ("enter", Action::EnterCar),
     ("interact", Action::Interact),
     ("jump", Action::Jump),
@@ -416,6 +455,14 @@ const ACTIONS: [(&str, Action); 22] = [
     ("lights", Action::Headlights),
     ("radio", Action::RadioNext),
     ("phone", Action::Phone),
+    ("last-radio", Action::RadioLast),
+    ("signal-left", Action::SignalLeft),
+    ("signal-right", Action::SignalRight),
+    ("hazards", Action::Hazards),
+    ("look-behind", Action::LookBehind),
+    ("car-look-behind", Action::LookBehind),
+    ("camera", Action::Camera),
+    ("wheel", Action::Wheel),
 ];
 
 fn keep(file: &SettingsFile, settings: &Settings, bindings: &Bindings) {
@@ -436,9 +483,50 @@ fn close_pages(pages: &mut Pages, title: bool) -> Option<Do> {
     Some(Do::Resume)
 }
 
+/// The keys of photo mode are the same for everybody. A press that opened it does nothing until it is let go.
+fn aim_photo(hud: &mut Hud, hands: &Hands, settings: &Settings, dt: f32) -> PhotoMode {
+    hud.devices.without(&mut hud.held);
+    let d = &hud.devices;
+    let is = |names: &[&'static str]| names.iter().any(|n| d.keys.down.contains(n) || d.pad.down.contains(n));
+    let now = |names: &[&'static str]| names.iter().any(|n| d.keys.just.contains(n) || d.pad.just.contains(n));
+    if now(&["Escape", "Backspace", "P", "Pad.East", "Pad.Start"]) {
+        return PhotoMode::default();
+    }
+    let axis = |more, less| is(&[more]) as i8 as f32 - is(&[less]) as i8 as f32;
+    let depth = |trigger| d.depth(trigger).unwrap_or(0.0);
+    let (left, right) = (["Left", "Pad.Left"], ["Right", "Pad.Right"]);
+    let look = look(hands, d.turn, settings, dt);
+    PhotoMode {
+        on: true,
+        go: (Vec2::new(axis("D", "A"), axis("W", "S")) + d.stick).clamp_length_max(1.0),
+        up: (axis("E", "Q") + depth("Pad.RT") - depth("Pad.LT")).clamp(-1.0, 1.0),
+        look,
+        fast: is(&["Shift", "Pad.LB", "Pad.RB"]),
+        wheel: now(&["Wheel.Up"]) as i32 - now(&["Wheel.Down"]) as i32,
+        row: now(&["Down", "Pad.Down"]) as i32 - now(&["Up", "Pad.Up"]) as i32,
+        held: is(&right) as i32 - is(&left) as i32,
+        tap: now(&right) as i32 - now(&left) as i32,
+        shoot: now(&["Space", "Enter", "Mouse.Left", "Pad.South"]),
+        hide: now(&["H", "Pad.West"]),
+        reset: now(&["R", "Pad.North"]),
+    }
+}
+
+/// What the mouse and the right stick turn the view by, in radians.
+fn look(hands: &Hands, turn: Vec2, settings: &Settings, dt: f32) -> Vec2 {
+    let speed = settings.mouse as f32 / 10.0;
+    let look = (hands.motion.delta * Vec2::new(MOUSE, -MOUSE) + turn * turn.length() * STICK * dt) * speed;
+    if settings.invert { look * Vec2::new(1.0, -1.0) } else { look }
+}
+
 fn carry_out(order: Do, hud: &mut Hud, orders: &mut Orders) {
     let starts = match order {
         Do::Resume | Do::Changed => false,
+        Do::Photo => {
+            *orders.photo = PhotoMode { on: true, ..Default::default() };
+            hud.held = [hud.devices.keys.down.clone(), hud.devices.pad.down.clone()].concat();
+            false
+        }
         Do::NewGame => {
             orders.new_game.write(NewGame);
             (hud.tips, hud.feed, hud.gps) = Default::default();
@@ -515,7 +603,7 @@ fn steer_map(hud: &mut Hud, (w, h): (i32, i32), cursor: Option<(i32, i32)>, dt: 
     (did.now("cancel") || did.now("map")).then(|| hud.pages.back()).flatten()
 }
 
-fn menu_sheet(menu: &Menu, wallet: Option<&Wallet>) -> Sheet {
+fn menu_sheet(menu: &Menu, wallet: Option<&Wallet>, picture: &MenuPicture, mirror: &Mirror) -> Sheet {
     let row = |r: &MenuRow| Row { text: r.text.clone(), right: r.right.clone(), greyed: r.greyed, ..Default::default() };
     Sheet {
         title: menu.title.clone(),
@@ -524,6 +612,8 @@ fn menu_sheet(menu: &Menu, wallet: Option<&Wallet>) -> Sheet {
         chosen: menu.chosen.min(menu.rows.len().saturating_sub(1)),
         note: menu.note.clone(),
         look: Look::Panel,
+        mirror: mirror.0.clone(),
+        picture: picture.shown.clone().filter(|_| picture.owner == menu.owner),
         ..Default::default()
     }
 }
@@ -569,7 +659,7 @@ fn listen(
         p.left > 0.0
     });
     for n in notices.read() {
-        hud.feed.notice(&n.text, n.big);
+        if n.answer { hud.feed.answer(&n.text, n.big) } else { hud.feed.notice(&n.text, n.big) }
     }
     for l in lines.read().filter(|_| settings.subtitles) {
         let rank = match l.kind {
@@ -619,7 +709,15 @@ fn listen(
     }
 }
 
-/// The tips the player has seen are all the HUD keeps in a saved game. In `Show`, because saving also happens while paused.
+/// Somebody told the player of a place.
+fn set_marker(mut asked: MessageReader<SetMarker>, mut hud: ResMut<Hud>) {
+    if let Some(m) = asked.read().last() {
+        hud.gps.marker = m.0;
+    }
+}
+
+/// The tips the player has seen are all the HUD keeps in a saved game. In `Show`, because saving also happens while
+/// paused, and before `listen`, or "Loaded" would be wiped with the rest.
 fn remember(mut saving: MessageReader<Saving>, mut restored: MessageReader<Restored>, mut parts: ResMut<SaveParts>, mut hud: ResMut<Hud>) {
     if saving.read().count() > 0 {
         parts.0.insert("hud".into(), hud.tips.to_json());
@@ -647,6 +745,7 @@ struct Around<'w, 's> {
     goal: Option<Res<'w, Goal>>,
     wallet: Option<Res<'w, Wallet>>,
     menu: Res<'w, Menu>,
+    mirror: Res<'w, Mirror>,
     suspicion: Res<'w, Suspicion>,
     flight: Res<'w, Flight>,
     bars: Res<'w, Bars>,
@@ -655,6 +754,12 @@ struct Around<'w, 's> {
     book: Res<'w, SaveBook>,
     pad: Res<'w, OnPad>,
     swims: Res<'w, Swims>,
+    wheel: Res<'w, Wheel>,
+    scope: Res<'w, Scope>,
+    picture: Res<'w, MenuPicture>,
+    finder: Res<'w, Finder>,
+    photo: Res<'w, PhotoMode>,
+    veil: Res<'w, Veil>,
     player: Query<'w, 's, PlayerParts, With<Player>>,
     cars: Query<'w, 's, (&'static Body, &'static Vehicle, Option<&'static Gear>, Has<OffRoad>)>,
 }
@@ -706,10 +811,18 @@ fn show(
     } else if let Some(sheet) = hud.pages.sheet(&desk) {
         Screen::Sheet(sheet)
     } else if !game.menu.owner.is_empty() {
-        Screen::Sheet(menu_sheet(&game.menu, game.wallet.as_deref()))
-    } else if let Some((arrested, step)) = down(hud, &game.curtain) {
+        Screen::Sheet(menu_sheet(&game.menu, game.wallet.as_deref(), &game.picture, &game.mirror))
+    } else if !game.photo.on
+        && let Some((arrested, step)) = down(hud, &game.curtain)
+    {
         Screen::Down { arrested, step }
     } else if game.player.is_empty() || game.town.is_none() {
+        Screen::Nothing
+    } else if let Some(framed) = &game.finder.0 {
+        hud.feed.step(dt);
+        Screen::Finder(Box::new(finder_shown(hud, framed, desk.bindings, side, game.photo.on)))
+    } else if game.photo.on {
+        // The camera answers in the next frame.
         Screen::Nothing
     } else {
         hud.feed.step(dt);
@@ -729,6 +842,7 @@ fn show(
         Screen::Sheet(sheet) => sheet.draw(c),
         Screen::Map(map) => map.draw(c, &hud.city),
         Screen::Down { arrested, step } => draw_down(c, *arrested, *step),
+        Screen::Finder(finder) => finder.draw(c),
         Screen::Play(shown) => {
             let last = if let Some(Screen::Play(last)) = &hud.screen { Some(&**last) } else { None };
             view::draw(c, &hud.city, shown, last);
@@ -741,6 +855,22 @@ fn show(
     {
         let row = c.width * 4;
         data[from * row..to * row].copy_from_slice(&c.dots[from * row..to * row]);
+    }
+}
+
+fn finder_shown(hud: &Hud, f: &Framed, bindings: &Bindings, side: Side, still: bool) -> FinderShown {
+    // In photo mode time stands still, and what is being said would stand before the list all the while. It goes on afterwards.
+    FinderShown {
+        title: f.title.clone(),
+        right: f.right.clone(),
+        rows: f.rows.clone(),
+        chosen: f.chosen,
+        hint: bindings.say(&f.hint[(side == Side::Pad) as usize], side),
+        note: f.note.clone(),
+        flash: f.flash,
+        bare: f.bare,
+        line: if still { Default::default() } else { hud.feed.first_line() },
+        notice: if still { Default::default() } else { hud.feed.first_notice() },
     }
 }
 
@@ -854,6 +984,7 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
 
     let mut gun = Gun::default();
     let mut aiming = false;
+    let mut throws = false;
     if let Some(held) = game.held.as_deref().filter(|h| !h.weapon.is_empty()) {
         if held.loaded + held.spare > 0 && !hud.guns.contains(&held.weapon) {
             hud.guns.insert(held.weapon.clone());
@@ -863,6 +994,10 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
             gun.count = if act == Some(&Act::Reload) { "Reloading".into() } else { format!("{} / {}", held.loaded, held.spare) };
             gun.warn = held.loaded == 0 && act != Some(&Act::Reload);
             aiming = held.aiming;
+        }
+        if oc_contract::Hands::of(&held.weapon) == oc_contract::Hands::Thrown {
+            throws = true;
+            gun.count = format!("x{}", held.loaded);
         }
         if held.aiming {
             hud.tips.done("weapons");
@@ -881,6 +1016,7 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
         gap: aiming.then_some(((3.0 + hud.bloom) * grow.sqrt()) as i32),
         hit: hud.hit > 0.0,
         kill: hud.kill > 0.0,
+        scope: game.scope.0,
         hurt: hud.pains.iter().map(|p| (sixteenth(p.from, look), (p.strength * (p.left / PAIN * 2.0).min(1.0)).ceil() as u8)).collect(),
     };
 
@@ -897,10 +1033,19 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
         by_car: says(&["get in", "get on", "steal", "jack"]),
         by_shop: says(&["shop", "buy", "browse", "garage", "counter"]),
         swims: game.swims.0,
+        armed: hud.guns.len() >= 3,
+        throws,
+        scope: game.scope.0,
     };
+    if game.wheel.0.is_some() {
+        hud.tips.done("wheel");
+    }
+    if game.bars.0.get("breath").is_some_and(|b| b.good) {
+        hud.tips.done("scope");
+    }
     let tip = if settings.tips { hud.tips.step(dt, &moment) } else { None };
 
-    Shown {
+    let shown = Shown {
         map: Some(map),
         vitals: Some(vitals),
         stars,
@@ -934,6 +1079,20 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
             gear: if off_road { ' ' } else { gear_letter(gear.map_or_else(|| guess_gear(flat(b.velocity).dot(face)), |g| g.0)) },
             shape: (v.shape * 100.0).ceil().clamp(0.0, 100.0) as u8,
         }),
+        wheel: None,
+        veil: (game.veil.0.clamp(0.0, 1.0) * 5.0).round() as u8,
+    };
+    // What lies under the wheel waits.
+    match &game.wheel.0 {
+        Some(w) => Shown {
+            wheel: Some(crate::view::WheelShown { hint: bindings.say(&w.hint, side), ..w.clone() }),
+            notice: Default::default(),
+            aim: Default::default(),
+            tip: Default::default(),
+            bar: None,
+            ..shown
+        },
+        None => shown,
     }
 }
 

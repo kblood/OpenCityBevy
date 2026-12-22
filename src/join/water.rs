@@ -280,7 +280,7 @@ pub(crate) fn ride(mut game: ResMut<Game>, player: Query<&Seated, With<Player>>,
 }
 
 /// Boats do not hide the player, waves do not wash over the camera, and a diver is not watched from the air.
-fn dry_eye(mut game: ResMut<Game>, mut view: ResMut<View>, footing: Res<Footing>, player: Query<Option<&Swimmer>, With<Player>>) {
+pub fn dry_eye(mut game: ResMut<Game>, mut view: ResMut<View>, footing: Res<Footing>, player: Query<Option<&Swimmer>, With<Player>>) {
     if game.ride.is_none() && game.driving.is_none() {
         let head = game.walker.position + Vec3::Y * 1.52;
         let sight = footing.sight(head, view.eye);
@@ -305,7 +305,14 @@ fn dry_eye(mut game: ResMut<Game>, mut view: ResMut<View>, footing: Res<Footing>
 fn veil(murk: Res<Murk>, mut veil: ResMut<Veil>) {
     if murk.is_changed() {
         let m = *murk;
-        veil.0 = m.deep.map(|_| Box::new(move |rows: &mut _| m.dim(rows)) as _);
+        veil.0 = m.deep.map(|_| {
+            // The light's own rows end with the room's, which the water does not know.
+            Box::new(move |rows: &mut [Vec4; oc_sky::wants::BLOCK]| {
+                if let Some(own) = rows.first_chunk_mut() {
+                    m.dim(own);
+                }
+            }) as _
+        });
     }
 }
 

@@ -19,7 +19,7 @@
     "mara": { "name": "Mara", "seed": 4301, "at": [224.5, 122.2], "yaw": 0.0, "does": "waits", "from": 5 }
   },
   "cars": {
-    "linden": { "name": "the Linden", "model": "linden_saloon", "paint": "#7a2f35", "at": "gas-1-pump-1", "yaw": 3.1416, "locked": true },
+    "linden": { "name": "the Linden", "model": "linden_saloon", "paint": "#7a2f35", "at": "gas-1-pump-1", "yaw": 3.1416, "locked": true, "tough": 2 },
     "saloon": { "name": "the tail's car", "model": "vireo_coupe", "paint": "#20242b", "from": 3 }
   },
   "goals": [

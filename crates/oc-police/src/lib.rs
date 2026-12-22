@@ -3,18 +3,25 @@
 //! Everything but `plugin` and `wants` is plain rules without an engine: metres, seconds, `yaw = atan2(x, z)`, and points on the
 //! ground as `Vec2(x, z)`.
 
+pub mod chase;
 pub mod crimes;
+pub mod deals;
+pub mod describe;
+pub mod dog;
 pub mod drive;
 pub mod fire;
 pub mod force;
 pub mod heli;
+pub mod likeness;
 pub mod nav;
 pub mod officer;
 pub mod park;
+pub mod places;
 pub mod roadblock;
 pub mod roads;
 pub mod shapes;
 pub mod sight;
+pub mod squad;
 pub mod wanted;
 
 #[cfg(feature = "game")]

@@ -25,10 +25,10 @@
     "waiting": { "name": "Iona", "seed": 4101, "at": [295.6, 474.0], "yaw": 3.1416, "does": "waits", "from": 14 }
   },
   "cars": {
-    "van": { "name": "the cleaners' van", "model": "dray_box", "paint": "#d9e4e8", "at": [11.2, 194.0], "yaw": 3.1416 },
-    "truck": { "name": "the armoured Tolvan", "model": "tolvan_box", "paint": "#5c6466", "at": [11.2, 194.0], "yaw": 3.1416 },
-    "hatch": { "name": "the cousin's hatchback", "model": "mote_hatch", "paint": "#c9b458", "at": [285.0, 420.0], "yaw": 1.5708 },
-    "skarv": { "name": "the black Skarv", "model": "skarv_gt", "paint": "#17191d", "at": [602.6, 100.0], "yaw": 3.1416 }
+    "van": { "name": "the cleaners' van", "model": "dray_box", "paint": "#d9e4e8", "at": [11.2, 194.0], "yaw": 3.1416, "tough": 2 },
+    "truck": { "name": "the armoured Tolvan", "model": "tolvan_box", "paint": "#5c6466", "at": [11.2, 194.0], "yaw": 3.1416, "tough": 5 },
+    "hatch": { "name": "the cousin's hatchback", "model": "mote_hatch", "paint": "#c9b458", "at": [285.0, 420.0], "yaw": 1.5708, "tough": 2 },
+    "skarv": { "name": "the black Skarv", "model": "skarv_gt", "paint": "#17191d", "at": [602.6, 100.0], "yaw": 3.1416, "tough": 2 }
   },
   "goals": [
     { "goal": "talk", "with": ["iona"], "radius": 8.0, "text": "Talk to Iona at the bus stop.",

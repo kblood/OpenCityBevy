@@ -105,7 +105,11 @@ pub fn blips(
     if police.level.stars() > 0 {
         for (car, body, unit) in &units {
             let manned = unit.crew.iter().any(|c| police.alive(*c));
-            if manned && matches!(unit.duty, Duty::Respond | Duty::Block) && body.at.distance(mark.at) < 220.0 {
+            if manned
+                && !police.tactics.crews.quiet(car)
+                && matches!(unit.duty, Duty::Respond | Duty::Block)
+                && body.at.distance(mark.at) < 220.0
+            {
                 put(format!("car:{}", car.to_bits()), body.at, BlipIcon::Police, false);
             }
         }

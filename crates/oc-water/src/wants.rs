@@ -241,6 +241,10 @@ mod game {
     pub use crate::{boat::Rider, pilot::Sail, swim::Swimmer};
     use bevy::prelude::*;
 
+    /// On a boat for the public: its skipper takes nobody along whom the police are after. **Whoever sails it writes it.**
+    #[derive(Component, Clone, Copy, Debug, Default)]
+    pub struct Lawful;
+
     /// On everybody in deep water or falling into it, swimming, limp or dead, until they are out or seated. **Written here** in
     /// `Phase::Move`; **core** copies it to the figures' `Afloat`, with `way` and `stroke` of [`Swimmer`] and the `land` of
     /// `Swimmer::climbs`. The dead have no `Swimmer`; their `Body` is moved here too, along [`super::Footing::float`].
@@ -307,8 +311,9 @@ mod game {
         }
     }
 
-    /// The camera is under water. **Written here** in `Phase::React`; **core** calls [`Murk::dim`] on its look before it gives it to
-    /// its materials, so that quay walls and boats fade in the same green, and lays `sound` over the sounds if it likes.
+    /// The camera is under water. **Written here** just before `Phase::Show`, also in a pause; **core** calls [`Murk::dim`] on its
+    /// look before it gives it to its materials, so that quay walls and boats fade in the same green, and lays `sound` over the
+    /// sounds if it likes.
     #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
     pub struct Murk {
         /// Metres under the surface; `None` in the air.

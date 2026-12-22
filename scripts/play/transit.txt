@@ -84,6 +84,13 @@ stars 0
 until nostars 10
 # The Hangline: up the stairs, a ride, and the skip.
 hour 15
+# From the pavement: the beams over the street, and a car on them when one comes.
+place -60 13 90
+face -20 7 0 2
+shot 8a-beams-over-the-street
+place 48 13 270
+face 30 7 0 2
+shot 8b-station-from-the-street
 place 15.9 0 90
 wait 2
 shot 9-station
@@ -107,6 +114,8 @@ shot 13-next-station
 hour 22
 wait 1
 shot 14-line-at-night
+face 235 6 -30 1
+shot 14b-station-and-street-at-night
 # Dies on the next ride, and wakes up in the hospital and not in the car.
 tap e
 wait 1
@@ -130,6 +139,15 @@ tap e
 reads 60 Ferry to
 wait 8
 shot 16-ferry-lies-here
+# With the police after them nobody gets a ride.
+stars 1
+reads 5 no ride with the police
+tap e
+wait 1
+state
+stars 0
+until nostars 10
+reads 10 Ferry to
 tap e
 wait 1
 until car 10

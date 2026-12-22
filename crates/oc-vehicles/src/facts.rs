@@ -16,6 +16,7 @@ pub enum Use {
     Police,
     Ambulance,
     Fire,
+    Tow,
     Army,
 }
 
@@ -94,7 +95,7 @@ struct Row {
     rear_door: Option<f32>,
 }
 
-const ROWS: [Row; 12] = [
+const ROWS: [Row; 13] = [
     Row {
         id: "mote_hatch",
         name: "Mote Hatch",
@@ -323,6 +324,25 @@ const ROWS: [Row; 12] = [
         door: [5.36, 4.14],
         rear_door: None,
     },
+    Row {
+        id: "tow_truck",
+        name: "Tow Truck",
+        used_for: Use::Tow,
+        size: [2.36, 2.7, 6.7],
+        z: [-3.75, 2.95],
+        belly: 0.32,
+        belt: 1.5,
+        radius: 0.42,
+        track: [0.93, 0.93],
+        axles: [1.95, -2.0],
+        mass: 5200.0,
+        top: 32.5,
+        price: 980,
+        front: [0.55, 1.1, 1.55],
+        back: None,
+        door: [2.4, 1.16],
+        rear_door: None,
+    },
 ];
 
 fn mirrored(v: Vec3) -> Vec3 {
@@ -362,7 +382,7 @@ impl Row {
             "tolvan_box" => Vec3::new(0.0, 1.72, 2.36),
             "fire_engine" => Vec3::new(0.0, 1.5, 3.7),
             "city_bus" => Vec3::new(0.0, 1.1, -5.2),
-            "ambulance_van" | "dray_box" => Vec3::new(0.0, 1.1, self.z[1] - 0.45),
+            "ambulance_van" | "dray_box" | "tow_truck" => Vec3::new(0.0, 1.1, self.z[1] - 0.45),
             _ => Vec3::new(0.0, 0.6 * height - 0.14, 0.3 * length),
         };
         let tank = match self.id {
@@ -384,6 +404,11 @@ impl Row {
             Use::Fire => {
                 flash(0.55, 2.98, 2.9);
                 flash(1.08, 2.79, -4.16);
+            }
+            Use::Tow => {
+                flash(0.37, 2.39, 1.4);
+                flash(1.1, 1.43, -2.92);
+                beacons.iter_mut().for_each(|b| b.colour = 0xFF9A20);
             }
             _ => {}
         }
@@ -525,9 +550,9 @@ impl Facts {
         let ahead = crate::forward(yaw);
         (Vec2::new(at.x, at.z) + ahead * self.middle(), crate::left(yaw), ahead, Vec2::new(self.size.x, self.size.z) / 2.0)
     }
-    /// Has a siren: police, ambulance and fire engine.
+    /// Has a siren and beacons: police, ambulance, fire engine and tow truck.
     pub fn siren(&self) -> bool {
-        matches!(self.used_for, Use::Police | Use::Ambulance | Use::Fire)
+        matches!(self.used_for, Use::Police | Use::Ambulance | Use::Fire | Use::Tow)
     }
 }
 

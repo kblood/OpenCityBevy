@@ -127,10 +127,13 @@ fn canopy(colour: u32) -> Shape {
     s.finish()
 }
 
+/// Closed by a flat floor: it leans, and who meets it sees it from below.
 fn far_canopy(colour: u32) -> Shape {
     let mut s = Sculpt::default();
     let at: Vec<Vec3> = std::iter::once(Vec3::ZERO).chain(ribs(0.56, -0.170)).collect();
-    s.facets(&at, (0..RIBS).map(|k| ([1 + k, 1 + (k + 1) % RIBS, 0], colour)), Skin::on(HIPS));
+    let top = (0..RIBS).map(|k| ([1 + k, 1 + (k + 1) % RIBS, 0], colour));
+    let floor = (2..RIBS).map(|k| ([1, 1 + k, k], shade(colour, 0.62)));
+    s.facets(&at, top.chain(floor), Skin::on(HIPS));
     s.finish()
 }
 
