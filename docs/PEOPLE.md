@@ -53,7 +53,7 @@ Each opens after the one before it, and no other mission is needed. *Choice* mar
 | | Stop Press | 120 | Take a page from behind the editor's back and run to the press |
 | Leopoldine | Lesson One | 70 | Round the block with a full cup of tea |
 | | The Milk Round Record | 110 | Six stops with a milk van, against her old record |
-| | Keys | 120 | Her sister has taken the keys, so she has taken the car: stay with her. *Choice* |
+| | Keys | 120 | Her daughter has taken the keys, so she has taken another car: stay with her. *Choice* |
 | Mina | If It Rattles | 110 | Repair a plane with a bedspring and a hose clamp, and taxi it |
 | | Both Feet | 130 | Fly somebody who never has, and land her gently. *Choice* |
 | Osric | Umbrella No. 114 | 90 | Three notes in three umbrellas: riddles, and no mark on the map |
