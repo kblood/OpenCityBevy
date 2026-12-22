@@ -1,0 +1,319 @@
+//! How loud things really are: scenes through the whole plugin and the real desk, measured and never played.
+
+use super::*;
+use std::{f32::consts::TAU, path::Path, sync::OnceLock};
+
+/// Six blocks of the desk.
+const STEP: f32 = 0.016;
+const HERE: Vec3 = Vec3::new(7.0, 0.0, 0.0);
+
+type Wave = Vec<[f32; 2]>;
+
+/// A game with a desk where the sound device would be, in a street between two long rows of houses.
+struct Booth {
+    game: Game,
+    queue: Queue,
+    desk: Desk,
+}
+
+fn clips() -> &'static HashMap<String, Arc<Clip>> {
+    static CLIPS: OnceLock<HashMap<String, Arc<Clip>>> = OnceLock::new();
+    CLIPS.get_or_init(|| {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/sound");
+        let mut all = HashMap::new();
+        for sound in table::SOUNDS {
+            for file in sound.files() {
+                let clip = bank::decode(&AudioSource { bytes: std::fs::read(root.join(&file)).unwrap().into() });
+                all.insert(file, Arc::new(clip));
+            }
+            if let Takes::Made(make) = sound.takes {
+                all.insert(sound.name.into(), Arc::new(Clip::new(make(), 1, synth::RATE)));
+            }
+        }
+        all
+    })
+}
+
+impl Booth {
+    /// With a new player's volumes; `change` turns the groups off that are not to be measured.
+    fn new(hour: f32, change: impl FnOnce(&mut Volumes)) -> (Booth, Entity) {
+        let mut game = Game::new();
+        let queue = Queue::default();
+        let mut volumes = Volumes { master: 0.64, music: 0.49, ..default() };
+        change(&mut volumes);
+        let world = game.0.world_mut();
+        world.remove_resource::<Muted>();
+        world.insert_resource(Output(queue.clone()));
+        world.insert_resource(volumes);
+        world.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(STEP)));
+        world.insert_resource(Clock { dt: STEP, hour, ..default() });
+        let house = |x| Obb::new(Vec3::new(x, 8.0, 0.0), Vec3::new(5.0, 16.0, 800.0), 0.0, 0.0, Kind::Solid);
+        world.resource_mut::<Town>().solids = Arc::new(Solids::from_boxes(vec![house(-15.0), house(15.0)]));
+        let mut studio = world.resource_mut::<Studio>();
+        studio.bank = Bank::new(false);
+        clips().iter().for_each(|(key, clip)| studio.bank.put(key, clip.clone()));
+        let me = game.player();
+        game.0.world_mut().get_mut::<Body>(me).unwrap().at = HERE;
+        (Booth { game, queue, desk: Desk::default() }, me)
+    }
+
+    fn run(&mut self, seconds: f32, mut play: impl FnMut(&mut Game, f32)) -> Wave {
+        let mut out = vec![];
+        for n in 0..(seconds / STEP) as usize {
+            play(&mut self.game, n as f32 * STEP);
+            self.game.0.world_mut().resource_mut::<Clock>().seconds += STEP as f64;
+            self.game.0.update();
+            self.queue.lock().unwrap().drain(..).for_each(|c| self.desk.obey(c));
+            let mut block = [0.0; BLOCK * 12];
+            self.desk.render(&mut block);
+            out.extend(block.chunks_exact(2).map(|f| [f[0], f[1]]));
+        }
+        out
+    }
+}
+
+/// Power over every tenth of a second, moved on by a hundredth.
+fn power(wave: impl Iterator<Item = f32>) -> Vec<f32> {
+    let squares: Vec<f32> = wave.collect();
+    let steps: Vec<f32> = squares.chunks_exact(480).map(|c| c.iter().sum::<f32>() / 480.0).collect();
+    steps.windows(10).map(|w| w.iter().sum::<f32>() / 10.0).collect()
+}
+fn decibel(power: f32) -> f32 {
+    10.0 * power.max(1e-14).log10()
+}
+fn level(wave: &[[f32; 2]]) -> Vec<f32> {
+    power(wave.iter().map(|[l, r]| (l * l + r * r) / 2.0)).into_iter().map(decibel).collect()
+}
+
+/// The levels in each third of an octave from 250 to 4000 Hz, where the ear is best.
+fn thirds(wave: &[[f32; 2]]) -> Vec<Vec<f32>> {
+    let band = |i: usize| {
+        let turn = TAU * 250.0 * 2f32.powf(i as f32 / 3.0) / desk::RATE as f32;
+        let alpha = turn.sin() / 8.64;
+        let (b, a1, a2) = (alpha / (1.0 + alpha), -2.0 * turn.cos() / (1.0 + alpha), (1.0 - alpha) / (1.0 + alpha));
+        // Two filters in a row for each ear: the last two samples in and out.
+        let mut past = [[[0.0f32; 4]; 2]; 2];
+        let squares = wave.iter().map(|frame| {
+            let mut sum = 0.0;
+            for (ear, filters) in past.iter_mut().enumerate() {
+                let mut x = frame[ear];
+                for p in filters {
+                    let y = b * (x - p[1]) - a1 * p[2] - a2 * p[3];
+                    *p = [x, p[0], y, p[2]];
+                    x = y;
+                }
+                sum += x * x / 2.0;
+            }
+            sum
+        });
+        power(squares).into_iter().map(decibel).collect()
+    };
+    (0..13).map(band).collect()
+}
+
+/// What stands in the way of hearing something: the usual level of a background, or of a quiet room.
+fn background(wave: &[[f32; 2]]) -> Vec<f32> {
+    let middle = |mut levels: Vec<f32>| {
+        levels.sort_by(f32::total_cmp);
+        levels[levels.len() / 2].max(-60.0)
+    };
+    thirds(wave).into_iter().map(middle).collect()
+}
+/// How far the loudest moment of a sound stands over a background, in the third of an octave where it is clearest. It is just
+/// heard round 0 dB.
+fn over(wave: &[[f32; 2]], background: &[f32]) -> f32 {
+    let loudest = thirds(wave).into_iter().map(|levels| levels.into_iter().fold(f32::MIN, f32::max));
+    loudest.zip(background).map(|(l, b)| l - b).fold(f32::MIN, f32::max)
+}
+
+/// The city alone, once it has come up.
+fn city(hour: f32) -> Vec<f32> {
+    let (mut booth, _) = Booth::new(hour, |_| {});
+    booth.run(7.0, |_, _| {});
+    background(&booth.run(2.0, |_, _| {}))
+}
+fn alone(volumes: &mut Volumes) {
+    volumes.city = 0.0;
+}
+/// Behind the houses, `far` metres away in all.
+fn round_the_corner(far: f32) -> Vec3 {
+    HERE + Vec3::new(60.0, 0.0, (far * far - 3600.0f32).sqrt())
+}
+fn when_first(wave: &[[f32; 2]]) -> f32 {
+    wave.iter().position(|f| f[0].abs() + f[1].abs() > 1e-4).map_or(f32::MAX, |i| i as f32 / desk::RATE as f32)
+}
+
+#[test]
+fn a_city_hears_shots_and_explosions_far_away() {
+    let day = city(12.0);
+    let pistol = |at: Vec3| {
+        let (mut booth, _) = Booth::new(12.0, alone);
+        let by = booth.game.person(at);
+        booth.game.tell(Fired { by, from: at + Vec3::Y * 1.4, to: at + Vec3::new(0.0, 1.4, 30.0), hit: None });
+        booth.run(2.0, |_, _| {})
+    };
+    let blast = |at: Vec3| {
+        let (mut booth, _) = Booth::new(12.0, alone);
+        booth.game.tell(Effect { kind: Fx::Blast, at, way: Vec3::Y, size: 1.0 });
+        booth.run(4.0, |_, _| {})
+    };
+    let (near, far) = (pistol(HERE + Vec3::Z * 25.0), pistol(HERE + Vec3::Z * 250.0));
+    let hidden = pistol(round_the_corner(250.0));
+    let (n, f, h) = (over(&near, &day), over(&far, &day), over(&hidden, &day));
+    assert!((0.0..6.0).contains(&f) && (-1.0..6.0).contains(&h) && n - f > 7.0, "pistol at 25 m {n}, at 250 m {f}, behind houses {h}");
+    assert!((0.72..0.76).contains(&when_first(&far)), "{}", when_first(&far));
+
+    let (near, far, across) = (blast(round_the_corner(70.0)), blast(round_the_corner(250.0)), blast(round_the_corner(600.0)));
+    let (n, f, a) = (over(&near, &day), over(&far, &day), over(&across, &day));
+    assert!(f > 4.0 && n - f > 4.0 && a < f - 5.0, "explosion at 70 m {n}, at 250 m {f}, at 600 m {a}");
+    // Across the whole town it is a rumble below the traffic's hum, but there.
+    let rumble = level(&across).into_iter().fold(f32::MIN, f32::max);
+    assert!((-48.0..-30.0).contains(&rumble) && when_first(&across) > 1.7, "{rumble}");
+}
+
+#[test]
+fn a_siren_is_noticed_two_or_three_blocks_away() {
+    let day = city(12.0);
+    let siren = |at: Vec3| {
+        let (mut booth, _) = Booth::new(12.0, alone);
+        let car = booth.game.car("police_saloon", at);
+        booth.game.0.world_mut().get_mut::<Vehicle>(car).unwrap().siren = true;
+        booth.run(3.0, |_, _| {})
+    };
+    let [near, two, three] = [HERE + Vec3::Z * 50.0, round_the_corner(200.0), round_the_corner(300.0)].map(|at| over(&siren(at), &day));
+    assert!(two > 6.0 && three > 3.0 && near - two > 6.0 && two > three, "{near} at 50 m, {two} at 200 m, {three} at 300 m");
+    assert!(siren(round_the_corner(490.0)).iter().all(|f| *f == [0.0; 2]));
+}
+
+#[test]
+fn own_steps_are_just_heard_in_a_quiet_street_and_drown_in_traffic() {
+    // A car that stays five metres away at 50 km/h: traffic that never ends.
+    let traffic = |booth: &mut Booth| {
+        let car = booth.game.car("linden_saloon", HERE - Vec3::X * 5.0);
+        booth.game.0.world_mut().get_mut::<Vehicle>(car).unwrap().keeper = Keeper::Civilian;
+        booth.game.0.world_mut().get_mut::<Body>(car).unwrap().velocity = Vec3::Z * 14.0;
+    };
+    let walk = |speed: f32, busy: bool| {
+        let (mut booth, me) = Booth::new(3.0, |v| (v.city, v.vehicles) = (0.0, 0.0));
+        booth.game.0.world_mut().get_mut::<Body>(me).unwrap().velocity = Vec3::Z * speed;
+        if busy {
+            traffic(&mut booth);
+        }
+        booth.run(2.0, |_, _| {});
+        booth.run(3.0, |_, _| {})
+    };
+    let night = city(3.0);
+    let street = {
+        let (mut booth, _) = Booth::new(12.0, |_| {});
+        traffic(&mut booth);
+        booth.run(7.0, |_, _| {});
+        background(&booth.run(2.0, |_, _| {}))
+    };
+    let (quiet, run) = (over(&walk(1.8, false), &night), over(&walk(5.5, false), &night));
+    let (busy, busy_run) = (over(&walk(1.8, true), &street), over(&walk(5.5, true), &street));
+    assert!((4.0..11.0).contains(&quiet) && run > quiet, "{quiet} walking, {run} running at night");
+    assert!(busy < -3.0 && busy_run < 1.0, "{busy} walking, {busy_run} running in traffic");
+}
+
+/// A radio in a parked car whose songs are one steady tone, so that every change of level is the radio's own doing.
+fn radio(wall: impl Fn(&Station) -> f64, seconds: f32, news: Option<&str>) -> (Wave, f32, f64) {
+    let (mut booth, me) = Booth::new(12.0, |v| (v.city, v.vehicles) = (0.0, 0.0));
+    let car = booth.game.car("mote_hatch", HERE);
+    booth.game.enter(me, car);
+    booth.game.0.update();
+    let name = booth.game.0.world().resource::<RadioNow>().station.clone();
+    let station = radio::stations().into_iter().find(|s| s.name == name).unwrap();
+    let start = wall(&station);
+    let tone = (0..8000 * 125).map(|i| (TAU * (i as f32 * 0.0625).fract()).sin() * 0.3);
+    let tone = Arc::new(Clip::new(tone, 1, 8000));
+    let next = station.on_air(start + station.on_air(start).left + 0.01);
+    let talk = next.line.map(|_| {
+        let words = station.words(&next, 12.0, radio::sky(0.0, 0.0, 0.0));
+        let clip = Arc::new(Clip::new(synth::talk(&words, radio::hash(&station.id)), 1, synth::RATE));
+        (format!("talk/{}/{}", station.id, next.part), clip)
+    });
+    let feed = |game: &mut Game, t: f32| {
+        let mut studio = game.0.world_mut().resource_mut::<Studio>();
+        studio.wall = Some(start + t as f64);
+        for track in &station.tracks {
+            studio.bank.put(&format!("radio/{}", track.file), tone.clone());
+        }
+        if let Some((key, clip)) = &talk {
+            studio.bank.put(key, clip.clone());
+        }
+    };
+    // The hiss of tuning in.
+    booth.run(2.0, |game, _| feed(game, 0.0));
+    if let Some(text) = news {
+        booth.game.tell(RadioNews { station: station.id.clone(), text: text.into() });
+    }
+    let mut shown = f32::MAX;
+    let wave = booth.run(seconds, |game, t| {
+        feed(game, t);
+        if !game.0.world().resource::<Said>().0.is_empty() {
+            shown = shown.min(t);
+        }
+    });
+    (wave, shown, next.left)
+}
+
+#[test]
+fn news_only_duck_the_music_and_only_while_they_are_shown() {
+    let calm =
+        |s: &Station| (0..9000).map(|i| 1.798e9 + i as f64).find(|t| s.on_air(*t).line.is_none() && s.on_air(*t).left > 60.0).unwrap();
+    let (wave, shown, _) = radio(calm, 12.0, Some("The diner got a letter today."));
+    let levels = level(&wave);
+    let at = |t: f32| levels[(t * 100.0) as usize];
+    let normal = at(shown - 0.3);
+    // The jingle is over after 1.6 s, and the words are gone after 4.
+    let under = at(shown + 2.5) - normal;
+    assert!((-11.0..-7.0).contains(&under), "{under} dB under the news");
+    let back = at(shown + 5.2) - normal;
+    assert!(back.abs() < 0.3, "{back} dB after them");
+    assert!(levels.iter().skip(10).all(|l| *l > normal - 11.0));
+}
+
+#[test]
+fn the_next_song_starts_when_the_host_has_spoken() {
+    // Three seconds before the end of a song.
+    let end = |s: &Station| {
+        let now = (0..9000).map(|i| 1.798e9 + i as f64).find(|t| s.on_air(*t).line.is_none() && s.on_air(*t).left > 5.0).unwrap();
+        now + s.on_air(now).left - 3.0
+    };
+    let (wave, shown, pause) = radio(end, 16.0, None);
+    assert!((3.0..11.0).contains(&pause) && (3.5..5.0).contains(&shown), "{pause} {shown}");
+    let levels = level(&wave);
+    let song = levels[100];
+    let (mut silent, mut longest) = (0, 0);
+    for l in &levels[..((3.0 + pause as f32 + 2.0) * 100.0) as usize] {
+        silent = if *l < -65.0 { silent + 1 } else { 0 };
+        longest = longest.max(silent);
+    }
+    assert!(longest < 90, "{longest} hundredths of a second without a sound");
+    let next = levels[((3.0 + pause as f32 + 0.6) * 100.0) as usize];
+    assert!((next - song).abs() < 0.5, "the next song: {next} dB, the last: {song} dB");
+}
+
+#[test]
+fn everything_at_once_does_not_clip() {
+    let (mut booth, me) = Booth::new(17.0, |_| {});
+    for i in 0..6 {
+        let car = booth.game.car("linden_saloon", HERE + Vec3::new(-5.0, 0.0, i as f32 * 7.0 - 20.0));
+        let mut vehicle = booth.game.0.world_mut().get_mut::<Vehicle>(car).unwrap();
+        (vehicle.keeper, vehicle.siren, vehicle.horn) = (Keeper::Police, i < 2, i == 3);
+        booth.game.0.world_mut().get_mut::<Body>(car).unwrap().velocity = Vec3::Z * 14.0;
+    }
+    booth.game.0.world_mut().resource_mut::<Held>().weapon = "shotgun".into();
+    let wave = booth.run(6.0, |game, t| {
+        let n = (t / STEP).round() as i32;
+        if n % 20 == 0 {
+            game.tell(Fired { by: me, from: HERE + Vec3::Y, to: HERE + Vec3::new(-17.0, 1.5, 30.0), hit: None });
+        }
+        if n % 125 == 0 {
+            let far = [10.0, 250.0, 500.0][n as usize / 125 % 3];
+            game.tell(Effect { kind: Fx::Blast, at: HERE + Vec3::Z * far, way: Vec3::Y, size: 1.0 });
+        }
+    });
+    let peak = wave.iter().flatten().fold(0.0f32, |p, s| p.max(s.abs()));
+    assert!((0.5..0.9995).contains(&peak), "{peak}");
+}

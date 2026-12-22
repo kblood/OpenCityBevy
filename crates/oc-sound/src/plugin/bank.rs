@@ -48,6 +48,11 @@ impl Bank {
         }
     }
 
+    #[cfg(test)]
+    pub fn put(&mut self, key: &str, clip: Arc<Clip>) {
+        self.slots.insert(key.into(), Slot::Ready(clip));
+    }
+
     pub fn load(&mut self, file: &str, server: &AssetServer) {
         if self.blank.is_none() && !self.slots.contains_key(file) {
             self.slots.insert(file.into(), Slot::Loading(server.load(format!("sound/{file}"))));

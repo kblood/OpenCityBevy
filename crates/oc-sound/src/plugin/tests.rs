@@ -3,6 +3,7 @@ use bevy::time::TimeUpdateStrategy;
 use oc_city::collide::{Kind, Obb, World as Solids};
 use oc_city::export::{Bounds, City, Rect, Tile};
 
+mod levels;
 mod listen;
 
 /// A game without a window, a graphics card or a sound device: only our plugin, muted, in an empty town with one long wall.

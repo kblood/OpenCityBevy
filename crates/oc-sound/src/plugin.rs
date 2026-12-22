@@ -7,7 +7,7 @@ use crate::desk::{self, BLOCK, Clip, Command, Desk, OPEN};
 use crate::drive::{self, Engine, Make};
 use crate::guns::{self, Gun};
 use crate::mix::{self, Duck, Ear, Place};
-use crate::radio::{self, Cue, News, Station};
+use crate::radio::{self, News, Station};
 use crate::stage::{Scene, Spec, Stage};
 use crate::steps::{self, Foot, Ground, Walker};
 use crate::synth::{self, Chance};
@@ -148,6 +148,8 @@ struct Studio {
     under: bool,
     /// Until when somebody's words are on the screen.
     talk: f64,
+    /// How much the engines near by drown one's own steps, 0 to 1.
+    roar: f32,
     /// The radio's clock, seconds since 1970; `None` for the real one.
     wall: Option<f64>,
     /// The last take of each sound.
@@ -175,6 +177,7 @@ impl Studio {
             radio: false,
             under: false,
             talk: 0.0,
+            roar: 0.0,
             wall: None,
             takes: HashMap::new(),
             recent: vec![],
@@ -199,7 +202,11 @@ impl Studio {
             rank: if at.is_none() { sound.rank.max(3) } else { sound.rank },
             gain: sound.gain * gain * vary(),
             pitch: pitch * vary(),
-            place: at.filter(|_| sound.reach > 0.0).map(|at| Place { at, near: sound.near, reach: sound.reach }),
+            place: at.filter(|_| sound.reach > 0.0).map(|at| Place {
+                carry: sound.carry,
+                end: sound.end,
+                ..Place::new(at, sound.near, sound.reach)
+            }),
             looped: sound.looped,
             always: !sound.looped && sound.reach == 0.0,
             ..Spec::new(sound.name, clip, sound.group)
@@ -222,7 +229,7 @@ impl Studio {
     fn play_late(&mut self, name: &str, at: Option<Vec3>, gain: f32, pitch: f32, delay: f32) {
         let Some(sound) = table::sound(name) else { return };
         let place = at.unwrap_or(self.ear.at);
-        let far = sound.reach > 0.0 && place.distance(self.ear.at) > sound.reach;
+        let far = sound.reach > 0.0 && place.distance(self.ear.at) > sound.end;
         if far || !self.first(sound.name, place) {
             return;
         }
@@ -264,13 +271,13 @@ impl Studio {
             let at = (!own).then_some(from);
             let Some(mut spec) = table::sound(name).and_then(|s| self.spec(s, at, shot.gains[i], 1.0)) else { continue };
             // The gains already know the distance.
-            spec.place = at.map(|at| Place { at, near: 1e5, reach: 2e5 });
+            spec.place = at.map(|at| Place::new(at, 1e5, 2e5));
             if name == "echo" {
                 spec.cutoff = shot.echo_cutoff;
                 spec.pitch *= shot.echo_pitch;
+                spec.blocked = guns::ECHO_WALL;
             } else {
                 spec.cutoff = shot.cutoff;
-                spec.thin = shot.thin;
             }
             self.stage.play(spec, shot.delay + if i == 2 { 0.03 } else { 0.0 });
         }
@@ -282,7 +289,7 @@ impl Studio {
     /// An explosion, and later its echo.
     fn blast(&mut self, at: Vec3, size: f32) {
         let distance = at.distance(self.ear.at);
-        let delay = (distance / mix::SPEED_OF_SOUND).min(1.5);
+        let delay = distance / mix::SPEED_OF_SOUND;
         self.play_late("blast", Some(at), size.clamp(0.4, 1.0), 1.15 - 0.15 * size.clamp(0.0, 1.5), delay);
         if distance < 90.0 {
             self.duck.press(0.35, 1.2);
@@ -594,9 +601,14 @@ fn cars(
         }
     }
 
-    let mut near: Vec<_> = vehicles.iter().map(|v| (v.1.at.distance(studio.ear.at), v)).filter(|(d, _)| *d < 170.0).collect();
+    // A siren is heard from much further away than an engine.
+    let howl = table::sound("siren").map_or(0.0, |s| s.end);
+    let ear = studio.ear.at;
+    let mut near: Vec<_> =
+        vehicles.iter().map(|v| (v.1.at.distance(ear), v)).filter(|(d, v)| *d < if v.2.siren { howl } else { 170.0 }).collect();
     near.sort_by(|a, b| a.0.total_cmp(&b.0));
     let (mut engines, mut sirens, mut fires, mut skids) = (0, 0, 0, 0);
+    let mut roar = 0.0f32;
     for (distance, (car, body, vehicle, pedals)) in near {
         let own = ride == Some(car);
         let heard = known.entry(car).or_default();
@@ -630,6 +642,9 @@ fn cars(
         }
         if wheels && engines < 6 && distance < 120.0 && (heard.on > 0.0 || make == Make::Bicycle) {
             engines += 1;
+            if !own && make != Make::Bicycle {
+                roar = roar.max(mix::falloff(distance, 5.0, 35.0));
+            }
             let throttle = if pedals.drive != 0.0 || own {
                 // Backwards is throttle too, once the car has stopped.
                 if speed > 0.5 { pedals.drive.max(0.0) } else { pedals.drive.abs() }
@@ -715,6 +730,7 @@ fn cars(
         }
     }
     known.retain(|car, _| vehicles.contains(*car));
+    studio.roar = ambience::approach(studio.roar, roar, studio.dt, 0.4);
 
     for (e, body, hum, vehicle) in &hums {
         let model = vehicle.map_or("", |v| v.model.as_str());
@@ -775,7 +791,12 @@ fn steps(
         let Some(foot) = walkers.entry(who).or_default().step(body.velocity, clock.dt) else { continue };
         let at = (!own).then_some(body.at + Vec3::Y * 0.1);
         let (gain, pitch) = match foot {
-            Foot::Step(gain) => (gain * if own && pressed.is(Action::Crouch) { 0.35 } else { 1.0 }, 1.0),
+            // One's own walk is just heard in a quiet street and drowns in traffic.
+            Foot::Step(gain) if own => {
+                let sneaks = if pressed.is(Action::Crouch) { 0.3 } else { 1.0 };
+                (steps::own(gain) * sneaks * (1.0 - 0.7 * studio.roar), 1.0)
+            }
+            Foot::Step(gain) => (gain, 1.0),
             Foot::Land(gain) => (gain.max(0.5) * 1.3, 0.8),
         };
         let ground = town.as_ref().map_or(Ground::Pavement, |t| steps::ground(&t.city, body.at));
@@ -959,14 +980,10 @@ fn car_radio(
 
     let music = if now.line.is_none() { now.left as f32 } else { 0.0 };
     let quiet = studio.now > studio.talk + 1.0;
-    match set.news.step(&station.id, music, quiet, if studio.paused { 0.0 } else { studio.dt }) {
-        Some(Cue::Jingle) => studio.play("jingle", None, 1.0, 1.0),
-        Some(Cue::Words(text, seconds)) => {
-            says.write(Say { who: station.name.clone(), text, seconds });
-        }
-        None => {}
+    let mut words = set.news.step(&station.id, music, quiet, if studio.paused { 0.0 } else { studio.dt });
+    if words.is_some() {
+        studio.play("jingle", None, 1.0, 1.0);
     }
-
     let title = if set.news.on() {
         "News".into()
     } else if now.line.is_none() {
@@ -975,10 +992,14 @@ fn car_radio(
         String::new()
     };
     shown.set_if_neq(RadioNow { station: station.name.clone(), frequency: station.frequency.clone(), title, colour: station.colour() });
-    // The words come after the station's four notes.
+    // The words come after the station's four notes, and stay until they can have been read.
     if now.line.is_some() && set.words.0 == keys[0] && set.said != keys[0] && (1.2..4.0).contains(&now.at) && !studio.paused {
         set.said.clone_from(&keys[0]);
-        says.write(Say { who: station.name.clone(), text: set.words.1.clone(), seconds: (radio::TALK - now.at) as f32 * 0.8 });
+        words = Some((set.words.1.clone(), radio::reading(&set.words.1).max(now.left as f32)));
+    }
+    if let Some((text, seconds)) = words {
+        studio.talk = studio.talk.max(studio.now + seconds as f64);
+        says.write(Say { who: station.name.clone(), text, seconds });
     }
     // The hiss of tuning covers the first quarter of a second.
     let come = ((studio.now - set.since) as f32 - 0.25) / 0.35;
@@ -1009,7 +1030,7 @@ fn send(
 ) {
     let studio = &mut *studio;
     if output.is_some() && sinks.is_empty() && !cfg!(test) {
-        // There is no sound device, or not yet.
+        // There is no sound device, or not yet. Tests have a queue of their own, without a device.
         studio.stage = Stage::default();
         return;
     }

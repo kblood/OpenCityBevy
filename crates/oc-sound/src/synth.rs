@@ -636,6 +636,31 @@ pub fn jingle() -> Vec<f32> {
     notes(1.6, 5.0, &[(0.0, 784.0), (0.1, 784.0), (0.2, 784.0), (0.34, 1175.0), (0.54, 988.0), (0.74, 1319.0), (0.74, 659.0)])
 }
 
+/// The station's notes before somebody talks, in seconds.
+const NOTES: f32 = 1.3;
+
+/// How long a letter sounds, and the two tones of its vowel; the first is 0 for noise and rests.
+fn letter(letter: char) -> (f32, f32, f32) {
+    match letter.to_ascii_lowercase() {
+        'a' => (0.075, 750.0, 1250.0),
+        'e' => (0.07, 530.0, 1850.0),
+        'i' | 'y' => (0.065, 320.0, 2250.0),
+        'o' => (0.08, 500.0, 950.0),
+        'u' | 'w' => (0.075, 330.0, 850.0),
+        'm' | 'n' | 'l' | 'r' => (0.045, 280.0, 1100.0),
+        ',' => (0.13, 0.0, 0.0),
+        '.' | '!' | '?' | ':' => (0.28, 0.0, 0.0),
+        ' ' => (0.03, 0.0, 0.0),
+        _ => (0.03, 0.0, 1.0),
+    }
+}
+
+/// How long [`talk`] takes, in seconds.
+pub fn talk_seconds(text: &str) -> f64 {
+    let samples = |seconds: f32| (seconds * R) as usize;
+    (samples(NOTES) + text.chars().map(|c| samples(letter(c).0)).sum::<usize>()) as f64 / RATE as f64
+}
+
 /// A station's four notes, then the wordless murmur of somebody reading `text`: a buzz through two vowel tones for each
 /// letter that sounds, and a rest for each space and full stop. The words themselves are shown as a subtitle.
 pub fn talk(text: &str, station: u32) -> Vec<f32> {
@@ -645,24 +670,12 @@ pub fn talk(text: &str, station: u32) -> Vec<f32> {
     for (i, note) in tune.iter_mut().enumerate() {
         *note = (i as f32 * 0.16, scale[dice.roll() as usize % scale.len()]);
     }
-    let mut wave = notes(1.3, 5.0, &tune);
+    let mut wave = notes(NOTES, 5.0, &tune);
     let voice = 95.0 + 110.0 * dice.unit();
     let count = text.chars().count().max(1) as f32;
     let mut phase = 0.0f32;
-    for (i, letter) in text.chars().enumerate() {
-        let letter = letter.to_ascii_lowercase();
-        let (seconds, first, second) = match letter {
-            'a' => (0.075, 750.0, 1250.0),
-            'e' => (0.07, 530.0, 1850.0),
-            'i' | 'y' => (0.065, 320.0, 2250.0),
-            'o' => (0.08, 500.0, 950.0),
-            'u' | 'w' => (0.075, 330.0, 850.0),
-            'm' | 'n' | 'l' | 'r' => (0.045, 280.0, 1100.0),
-            ',' => (0.13, 0.0, 0.0),
-            '.' | '!' | '?' | ':' => (0.28, 0.0, 0.0),
-            ' ' => (0.03, 0.0, 0.0),
-            _ => (0.03, 0.0, 1.0),
-        };
+    for (i, c) in text.chars().enumerate() {
+        let (seconds, first, second) = letter(c);
         // The voice falls through the line, with a little life in it.
         let pitch = voice * (1.12 - 0.2 * i as f32 / count + 0.1 * dice.unit());
         // Each harmonic's strength is the same for the whole letter.
