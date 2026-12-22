@@ -19,6 +19,8 @@ pub const LIMITS: [u32; 3] = [0, 60, 30];
 /// The usual field of view, and the least and the most.
 pub const FOV: u8 = 60;
 pub const FOVS: (u8, u8) = (45, 85);
+/// How much is shown of the sequences that tell the story.
+pub const FILMS: [&str; 3] = ["Full", "Short", "Off"];
 pub const WOBBLES: [&str; 3] = ["Off", "Subtle", "Strong"];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -60,6 +62,8 @@ pub struct Settings {
     pub names: bool,
     /// Index into [`BACKS`].
     pub back: usize,
+    /// Index into [`FILMS`].
+    pub films: usize,
     /// Bright letters on dark panels, and marks with a white edge.
     pub contrast: bool,
     /// Index into [`COLOURS`]: for whom the colours are chosen.
@@ -101,6 +105,7 @@ impl Default for Settings {
             subtitles: true,
             names: true,
             back: 1,
+            films: 0,
             contrast: false,
             colours: 0,
             calm: false,
@@ -142,6 +147,7 @@ impl Settings {
         self.dead = self.dead.clamp(1, 10);
         self.text = self.text.min(TEXTS.len() - 1);
         self.back = self.back.min(BACKS.len() - 1);
+        self.films = self.films.min(FILMS.len() - 1);
         self.colours = self.colours.min(COLOURS.len() - 1);
         self.hidden = view::ICONS.iter().filter(|(i, name)| !i.stays() && self.hides(name)).map(|i| i.1.to_owned()).collect();
         self.fov = self.fov.clamp(FOVS.0, FOVS.1);

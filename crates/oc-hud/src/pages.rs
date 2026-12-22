@@ -5,7 +5,7 @@ use crate::{
     bindings::{Bindings, Capture, Caught, Chord, DOINGS, Doing, NONE, SIDES, Side},
     canvas::{AMBER, Area, Canvas, DARK, DIM, FAINT, Ink, LINE, PANEL, RED, WHITE, cut, width, wrap},
     city_map::{CityMap, Flat, NORTH},
-    settings::{BACKS, COLOURS, FOVS, LIMITS, PICTURES, Settings, TEXT_SIZES, TEXTS, WOBBLES},
+    settings::{BACKS, COLOURS, FILMS, FOVS, LIMITS, PICTURES, Settings, TEXT_SIZES, TEXTS, WOBBLES},
     view::{Icon, Mark, Search, draw_arrow, draw_icon, draw_route, draw_search, sixteenth, thin},
 };
 use glam::Vec2;
@@ -65,6 +65,8 @@ pub enum Do {
     /// The newest save.
     Continue,
     Load(String),
+    /// The intro once more, from the title page.
+    Intro,
     Save,
     ToTitle,
     Quit,
@@ -104,6 +106,7 @@ enum Item {
     Continue,
     NewGame,
     Load,
+    Intro,
     Quit,
     Slot(usize),
     Back,
@@ -151,6 +154,7 @@ enum Set {
     Subtitles,
     Names,
     Back,
+    Films,
     Contrast,
     Colours,
     Calm,
@@ -159,7 +163,7 @@ enum Set {
     TurnMap,
     Tips,
 }
-const SETS: [Set; 29] = [
+const SETS: [Set; 30] = [
     Set::Picture,
     Set::Dither,
     Set::Wobble,
@@ -182,6 +186,7 @@ const SETS: [Set; 29] = [
     Set::Subtitles,
     Set::Names,
     Set::Back,
+    Set::Films,
     Set::Contrast,
     Set::Colours,
     Set::Calm,
@@ -195,7 +200,7 @@ fn section(set: Set) -> Section {
     match set {
         Volume | Effects | Radio | Voices => Section::Sound,
         Mouse | Stick | Dead | Invert | Rumble | ToggleRun | ToggleAim | ToggleCrouch => Section::Hands,
-        Text | Subtitles | Names | Back | Contrast | Colours | Calm | Flashes | RoundMap | TurnMap | Tips => Section::Comfort,
+        Text | Subtitles | Names | Back | Films | Contrast | Colours | Calm | Flashes | RoundMap | TurnMap | Tips => Section::Comfort,
         _ => Section::Picture,
     }
 }
@@ -356,7 +361,9 @@ impl Pages {
 
     fn items(&self, page: Page, desk: &Desk) -> Vec<Item> {
         match page {
-            Page::Title => vec![Item::Continue, Item::NewGame, Item::Load, Item::Settings, Item::Controls, Item::Quit],
+            Page::Title => {
+                vec![Item::Continue, Item::NewGame, Item::Load, Item::Intro, Item::Settings, Item::Controls, Item::Quit]
+            }
             Page::Pause => vec![
                 Item::Resume,
                 Item::Map,
@@ -399,6 +406,7 @@ impl Pages {
             },
             Item::NewGame => plain("New game"),
             Item::Load => Row { greyed: !any, ..plain("Load game") },
+            Item::Intro => plain("Watch the intro"),
             Item::Quit => plain("Quit"),
             Item::Slot(i) => {
                 let s = &desk.saves[i];
@@ -590,6 +598,7 @@ impl Pages {
                 match item {
                     Item::Continue => Some(Do::Continue),
                     Item::NewGame => Some(Do::NewGame),
+                    Item::Intro => Some(Do::Intro),
                     Item::Quit => Some(Do::Quit),
                     Item::Resume => {
                         self.close_all();
@@ -698,6 +707,7 @@ fn set_note(set: Set) -> &'static str {
         Set::Text => "How large all letters are.",
         Set::Names => "Who speaks, before what is said.",
         Set::Back => "What lies behind the words.",
+        Set::Films => "The scenes that tell the story: all of them, only their heart, or none.",
         Set::Contrast => "Bright letters on black, and marks on the maps with a white edge.",
         Set::Colours => "For eyes that mix up two colours: marks, bars and warnings take others.",
         Set::Calm => "Less shaking, blinking and wobble.",
@@ -733,6 +743,7 @@ fn set_row(set: Set, s: &Settings) -> Row {
         Set::Subtitles => ("Subtitles", on(s.subtitles), None),
         Set::Names => ("  Names", on(s.names), None),
         Set::Back => ("  Background", BACKS[s.back].into(), None),
+        Set::Films => ("Sequences", FILMS[s.films].into(), None),
         Set::Contrast => ("High contrast", on(s.contrast), None),
         Set::Colours => ("Colour help", COLOURS[s.colours].into(), None),
         Set::Calm => ("Reduced motion", on(s.calm), None),
@@ -780,6 +791,7 @@ fn change(set: Set, s: &mut Settings, step: i32) -> bool {
         Set::Subtitles => flip(&mut s.subtitles, step),
         Set::Names => flip(&mut s.names, step),
         Set::Back => pick(&mut s.back, step, BACKS.len()),
+        Set::Films => pick(&mut s.films, step, FILMS.len()),
         Set::Contrast => flip(&mut s.contrast, step),
         Set::Colours => pick(&mut s.colours, step, COLOURS.len()),
         Set::Calm => flip(&mut s.calm, step),

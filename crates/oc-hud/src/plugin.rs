@@ -6,6 +6,7 @@ use crate::{
     city_map::{CityMap, NORTH},
     devices::Devices,
     feed::{Feed, Rank, Repeat},
+    film::{CardShown, FilmShown, RING},
     finder::FinderShown,
     gps::{Gps, Roads},
     latch::{Latches, Way},
@@ -13,8 +14,8 @@ use crate::{
     settings::{self, Settings},
     tips::{HINT, Moment, Tips},
     view::{
-        self, Aim, BarShown, Dash, FlightShown, GoalShown, Gun, ICONS, Icon, Mark, Places, ROUTE_GOAL, ROUTE_MARKER, Search, Shown,
-        SmallMap, SmallMapInput, Stars, TipShown, Vitals, clock, dollars, map_radius, sixteenth,
+        self, Aim, BarShown, Dash, FlightShown, GoalShown, Gun, ICONS, Icon, LineShown, Mark, Places, ROUTE_GOAL, ROUTE_MARKER, Search,
+        Shown, SmallMap, SmallMapInput, Stars, TipShown, Vitals, clock, dollars, map_radius, sixteenth,
     },
     wants::*,
 };
@@ -72,8 +73,11 @@ impl Plugin for HudPlugin {
             .init_resource::<MenuPicture>()
             .init_resource::<Finder>()
             .init_resource::<PhotoMode>()
+            .init_resource::<Film>()
+            .init_resource::<FilmKeys>()
             .init_resource::<Hud>()
             .add_message::<NewGame>()
+            .add_message::<WatchIntro>()
             .add_message::<LoadSlot>()
             .add_message::<SetMarker>()
             .add_message::<Hint>()
@@ -110,6 +114,7 @@ enum Screen {
     Cabinet(Drawing, [String; 3]),
     Play(Box<Shown>),
     Finder(Box<FinderShown>),
+    Film(FilmShown),
 }
 
 /// Where pain came from, how strong, and how long it still shows.
@@ -133,6 +138,8 @@ struct Hud {
     did: Did,
     held: Vec<&'static str>,
     was_menu: bool,
+    /// A sequence had the keys in the last frame.
+    was_film: bool,
     latches: Latches,
     repeat: Repeat,
     cursor: Option<(i32, i32)>,
@@ -198,6 +205,9 @@ struct Orders<'w> {
     exit: MessageWriter<'w, AppExit>,
     photo: ResMut<'w, PhotoMode>,
     picture: Res<'w, MenuPicture>,
+    film: Res<'w, Film>,
+    film_keys: ResMut<'w, FilmKeys>,
+    intro: MessageWriter<'w, WatchIntro>,
     real: Res<'w, Time<Real>>,
 }
 impl Orders<'_> {
@@ -237,6 +247,16 @@ fn input(
         hud.pages.record.clone_from(&orders.record.0);
     }
     let ready = loading.0 >= 1.0;
+    if orders.film.on && ready && (orders.title.0 || hud.pages.open().is_none()) {
+        let keys = film_keys(hud, &mut bindings, &orders);
+        pressed.focus = if orders.film.runs { Focus::Menu } else { Focus::Paused };
+        orders.film_keys.set_if_neq(keys);
+        return;
+    }
+    orders.film_keys.set_if_neq(FilmKeys { skip: false, paused: orders.film.on });
+    if std::mem::take(&mut hud.was_film) && pressed.focus == Focus::Menu && menu.owner.is_empty() {
+        pressed.focus = Focus::Game;
+    }
     if orders.title.0 && ready && hud.pages.open().is_none() {
         hud.pages.show(Page::Title);
     }
@@ -415,7 +435,7 @@ fn input(
         } else if let Some(order) = order {
             carry_out(order, hud, &mut orders);
         }
-        if hud.pages.open().is_none() && !orders.photo.on {
+        if hud.pages.open().is_none() && !orders.photo.on && !orders.film.on {
             pressed.focus = Focus::Game;
         }
         return;
@@ -578,9 +598,26 @@ fn look(hands: &Hands, turn: Vec2, settings: &Settings, dt: f32) -> Vec2 {
     if settings.invert { look * Vec2::new(1.0, -1.0) } else { look }
 }
 
+/// A sequence has the screen: only what skips it and what opens the pause menu counts.
+fn film_keys(hud: &mut Hud, bindings: &mut ResMut<Bindings>, orders: &Orders) -> FilmKeys {
+    hud.was_film = true;
+    bindings.bypass_change_detection().read(MENU, [&hud.devices.keys, &hud.devices.pad], &mut hud.did);
+    let down = |key: &str| hud.devices.keys.down.contains(&key) || hud.devices.pad.down.contains(&key);
+    let skip = hud.did.is("accept") || ["Space", "Enter", "E", "Pad.South"].into_iter().any(down);
+    if hud.did.now("pause") && !orders.title.0 {
+        hud.pages.show(Page::Pause);
+        hud.was_menu = false;
+    }
+    // What is down when it ends does nothing in the game until it was let go.
+    hud.held = [hud.devices.keys.down.clone(), hud.devices.pad.down.clone()].concat();
+    FilmKeys { skip, paused: hud.pages.open().is_some() && !orders.title.0 }
+}
+
 fn carry_out(order: Do, hud: &mut Hud, orders: &mut Orders) {
     let starts = match order {
         Do::Resume | Do::Changed | Do::Relearn => false,
+        // Somebody else has the camera.
+        Do::Photo if orders.film.on => false,
         Do::Photo => {
             *orders.photo = PhotoMode { on: true, ..Default::default() };
             hud.held = [hud.devices.keys.down.clone(), hud.devices.pad.down.clone()].concat();
@@ -590,6 +627,10 @@ fn carry_out(order: Do, hud: &mut Hud, orders: &mut Orders) {
             orders.new_game.write(NewGame);
             (hud.tips, hud.feed, hud.gps) = Default::default();
             true
+        }
+        Do::Intro => {
+            orders.intro.write(WatchIntro);
+            false
         }
         Do::Continue => {
             orders.save.write(SaveRequest { load: true });
@@ -952,6 +993,7 @@ struct Around<'w, 's> {
     bars: Res<'w, Bars>,
     curtain: Res<'w, Curtain>,
     loading: Res<'w, Loading>,
+    title: Res<'w, AtTitle>,
     book: Res<'w, SaveBook>,
     pad: Res<'w, OnPad>,
     swims: Res<'w, Swims>,
@@ -961,6 +1003,7 @@ struct Around<'w, 's> {
     picture: Res<'w, MenuPicture>,
     finder: Res<'w, Finder>,
     photo: Res<'w, PhotoMode>,
+    film: Res<'w, Film>,
     veil: Res<'w, Veil>,
     card: Res<'w, GameCard>,
     player: Query<'w, 's, PlayerParts, With<Player>>,
@@ -1015,6 +1058,8 @@ fn show(
     };
     let next = if game.loading.0 < 1.0 {
         Screen::Loading((game.loading.0.max(0.0) * 160.0) as u8)
+    } else if (game.film.on || game.film.black > 0.0) && (game.title.0 || hud.pages.open().is_none()) {
+        Screen::Film(film_shown(&game.film, &*desk.settings, desk.bindings, side))
     } else if hud.pages.open() == Some(Page::Map) {
         Screen::Map(Box::new(map_shown(hud, &game, &*desk.settings, desk.bindings, side)))
     } else if let Some(sheet) = hud.pages.sheet(&desk) {
@@ -1055,6 +1100,7 @@ fn show(
         Screen::Map(map) => map.draw(c, &hud.city),
         Screen::Down { arrested, step } => draw_down(c, *arrested, *step),
         Screen::Finder(finder) => finder.draw(c),
+        Screen::Film(film) => film.draw(c),
         Screen::Cabinet(drawing, words) => draw_cabinet(c, drawing, words),
         Screen::Play(shown) => {
             let last = if let Some(Screen::Play(last)) = &hud.screen { Some(&**last) } else { None };
@@ -1068,6 +1114,26 @@ fn show(
     {
         let row = c.width * 4;
         data[from * row..to * row].copy_from_slice(&c.dots[from * row..to * row]);
+    }
+}
+
+fn film_shown(film: &Film, settings: &Settings, bindings: &Bindings, side: Side) -> FilmShown {
+    let part = |v: f32, steps: u8| (v.clamp(0.0, 1.0) * steps as f32).round() as u8;
+    let (who, text) = film.line.split_once(": ").unwrap_or(("", &film.line));
+    let line = LineShown { who: if settings.names { who.into() } else { String::new() }, text: text.into() };
+    let key = if side == Side::Pad { bindings.label("accept", side) } else { "Space".into() };
+    FilmShown {
+        bars: part(film.bars, 16),
+        black: part(film.black, 32),
+        line: if settings.subtitles { line } else { LineShown::default() },
+        card: film.card.as_ref().map(|c| CardShown {
+            text: c.text.clone(),
+            under: c.under.clone(),
+            title: c.title,
+            there: part(c.there, 16),
+        }),
+        ring: part(film.ring, RING),
+        hint: if film.hint { format!("Hold {key} to skip") } else { String::new() },
     }
 }
 
