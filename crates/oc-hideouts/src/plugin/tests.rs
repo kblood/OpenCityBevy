@@ -484,6 +484,22 @@ fn a_hideout_where_only_the_guards_were_beaten_is_manned_again() {
 }
 
 #[test]
+fn nobody_leaves_the_station_with_stolen_goods_in_their_arms() {
+    let (i, l) = site("lock-ups");
+    let goods = l.loot.iter().find(|x| x.what == Kind::Goods).unwrap();
+    let mut game = Game::new(l.at + Vec3::Z * 60.0);
+    game.wait(i);
+    game.all_asleep(i);
+    game.go(goods.at + Vec3::new(1.0, 0.0, 0.0));
+    game.hold(Action::Interact, 0.1);
+    assert!(game.app.world().get::<Carries>(game.me).is_some());
+    game.go(l.at + Vec3::Z * 200.0);
+    game.send(Setback { arrested: true });
+    game.run(0.2);
+    assert!(game.gangs().carried.is_none() && game.app.world().get::<Carries>(game.me).is_none());
+}
+
+#[test]
 fn up_and_down_by_lift_and_the_whole_tower_is_one_place() {
     let (i, l) = site("sawgrass-tower");
     let [(_, lobby, _), (_, hall, yaw)] = l.lifts[0].ends;
