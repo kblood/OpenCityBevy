@@ -851,7 +851,7 @@ impl Hunt {
 /// Dead game is dragged, carried or lies in a car: from hunting, whenever it moves. The animal's system draws it there, limp, until
 /// it is [`Bag::Taken`]; `hidden` is in a boot with the lid shut.
 #[derive(Message, Clone, Copy, Debug)]
-pub struct Haul {
+pub struct Felled {
     pub kind: &'static str,
     pub id: u32,
     pub at: Vec3,
