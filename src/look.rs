@@ -296,7 +296,7 @@ fn layout() -> Vec<BindGroupLayoutEntry> {
     ]
 }
 
-const NORMAL_LAYER: MeshVertexAttribute = MeshVertexAttribute::new("NormalLayer", 7_304_188_201, VertexFormat::Snorm8x4);
+pub(crate) const NORMAL_LAYER: MeshVertexAttribute = MeshVertexAttribute::new("NormalLayer", 7_304_188_201, VertexFormat::Snorm8x4);
 pub(crate) const COLOUR_CODE: MeshVertexAttribute = MeshVertexAttribute::new("ColourCode", 7_304_188_202, VertexFormat::Unorm8x4);
 
 impl Material for Retro {
@@ -1004,6 +1004,12 @@ impl Builder {
         self.vertex(corners[1], n, uvs[1], paint);
         self.vertex(corners[2], n, uvs[2], paint);
         self.indices.extend([i, i + 1, i + 2]);
+    }
+
+    /// A triangle with a normal of its own at each corner.
+    pub fn rounded(&mut self, corners: [(Vec3, Vec3, Vec2); 3], paint: Paint) {
+        let ids = corners.map(|(p, n, uv)| self.vertex(p, n, uv, paint));
+        self.indices.extend(ids);
     }
 
     /// A level rectangle, seen from above, textured by its place in the world.
