@@ -2,7 +2,7 @@
 
 use crate::{
     bag::{Handle, Lies, Shot, hold},
-    hunt::{Deed, Hunting},
+    hunt::{Deed, Hunting, LOANS},
     kinds::{CROP_BOAR, GAME, OLD_STAG, game},
     law::{BAN, FEE, FINE, LASTS, Law, OVER, Verdict},
     lodge::{self, COUNTER, FLOOR, HIDES, HUNTER, Hide, LODGE, Places},
@@ -435,11 +435,21 @@ fn a_loan_costs_every_day_and_goes_back_when_nobody_pays() {
     (s.day, s.cash) = (8, 5);
     s.run(0.1);
     assert!(s.did(|n| *n == News::TakeBack("crossbow")) && s.hunting.kit.lent[0].is_none());
-    // Thrown away or taken by the police: a bill.
-    (s.hunting.kit.lent[1], s.cash, s.arms) = (Some(20.0), 1000, vec!["crossbow"]);
+    // Thrown away or taken by the police: a bill, once, for a new one.
+    (s.hunting.kit.lent[1], s.cash, s.arms) = (Some(20.0), 2000, vec!["crossbow"]);
     s.told.0.clear();
     s.run(8.0);
-    assert!(s.paid() == [-287] && s.hunting.kit.lent[1].is_none());
+    assert!(s.paid() == [-LOANS[1].2] && s.hunting.kit.lent[1].is_none());
+    s.run(8.0);
+    assert!(s.paid().is_empty());
+}
+
+#[test]
+fn two_lost_loans_take_what_is_there_and_no_more() {
+    let mut s = Scene::new();
+    (s.hunting.kit.lent, s.cash, s.arms) = ([Some(20.0); 2], 500, Vec::new());
+    s.run(8.0);
+    assert_eq!(s.paid(), [-340, -160]);
 }
 
 #[test]

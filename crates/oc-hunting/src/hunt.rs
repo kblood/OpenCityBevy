@@ -566,8 +566,8 @@ impl Hunting {
             self.missing[i] = if s.arms.is_some() && !s.has(id) { self.missing[i] + s.dt } else { 0.0 };
             if self.missing[i] > 6.0 {
                 self.kit.lent[i] = None;
-                told.tell("The lodge misses something it has lent you, and sends a bill.");
-                fine(new / 4, "Lost loan", s, told);
+                told.tell(format!("The lodge bills you for the {} you have lost.", crate::shop::name(i)));
+                fine(new, "Lost loan", s, told);
             } else if s.now() >= until {
                 if s.cash >= a_day {
                     self.kit.lent[i] = Some(if until + 1.0 > s.now() { until } else { s.now() } + 1.0);
@@ -616,9 +616,10 @@ impl Hunting {
     }
 }
 
-/// Nobody is fined into debt.
+/// Nobody is fined into debt, not even by two bills at once.
 fn fine(amount: i64, why: &'static str, s: &See, told: &mut Told) {
-    let amount = amount.min(s.cash.max(0));
+    let paid: i64 = told.0.iter().map(|n| if let News::Pay { amount, .. } = n { *amount } else { 0 }).sum();
+    let amount = amount.min((s.cash + paid).max(0));
     if amount > 0 {
         told.pay(-amount, why);
     }
