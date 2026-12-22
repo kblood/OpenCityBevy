@@ -627,6 +627,10 @@ fn move_all(
                 *act = Act::Move;
             }
         }
+        // Out of the car and on their feet: hands free again.
+        if *act == Act::GetOut && !f.knocked.limp && f.knocked.down <= 0.0 {
+            *act = Act::Move;
+        }
     }
     moves.took = began.elapsed();
 }
@@ -920,6 +924,22 @@ mod tests {
         run(&mut app, 6.0);
         assert_eq!(get::<Act>(&app, me), Act::Move, "up again");
         assert_eq!(heard(&app, "Struck"), 0, "not run over by the car just left");
+    }
+
+    #[test]
+    fn getting_out_ends_and_leaves_the_hands_free() {
+        let mut app = plain(vec![]);
+        let me = me(&app);
+        car(&mut app, CORE, Vec3::new(-2.6, 0.0, 0.0), 0.0, Motion::Free);
+        run(&mut app, 0.1);
+        keys(&mut app, &[Action::EnterCar], Vec2::ZERO);
+        run(&mut app, 5.0);
+        assert_eq!(get::<Act>(&app, me), Act::Sit);
+        send(&mut app, GetOut { who: me, dive: false });
+        run(&mut app, 0.1);
+        assert_eq!(get::<Act>(&app, me), Act::GetOut);
+        run(&mut app, 1.0);
+        assert_eq!(get::<Act>(&app, me), Act::Move, "without a step or any key");
     }
 
     #[test]
