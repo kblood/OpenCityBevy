@@ -23,9 +23,10 @@ behind 76 580.5 60
 behind 76 569.5 60
 shot first-pass
 run 77 590
-run 98 590
+run 98 588.8
+behind 100 594.8 60
 behind 100.5 606.5 60
-run 98 590
+run 98 588.8
 shot both-passes
 run 70 590
 behind 71 606 60

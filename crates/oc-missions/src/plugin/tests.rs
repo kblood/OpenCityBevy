@@ -214,7 +214,7 @@ const TOUR: &str = r##"{ "id": "job", "name": "The Tour", "giver": "Ada Bell", "
 const LESSON: &str = r##"{ "id": "job", "name": "The Lesson", "giver": "Ada Bell", "giver_seed": 1, "about": "Listen.", "pays": 100,
     "start": [-60, 7],
     "people": { "bo": { "name": "Bo", "seed": 3, "at": [-60, 9], "does": "waits" } },
-    "cars": { "car": { "name": "the car", "model": "linden_saloon", "paint": "#ffffff", "at": [-60, 70], "yaw": 0 } },
+    "cars": { "car": { "name": "the car", "model": "linden_saloon", "paint": "#ffffff", "at": [-60, -10], "yaw": 0 } },
     "goals": [ { "goal": "lead", "who": ["bo"], "to": [-60, 40], "radius": 3, "text": "Come along." },
                { "goal": "talk", "with": ["bo"], "radius": 6, "text": "Listen.", "lines": ["Bo: One.", "Bo: Two.", "Bo: Three."] },
                { "goal": "enter", "car": "car", "text": "Get in." } ] }"##;
@@ -672,7 +672,10 @@ fn a_companion_comes_into_the_car_and_goes_on_talking() {
     assert!(game.until(20.0, |g| g.res::<Goal>().text == "Listen."));
     let (who, car) = (game.extra("bo"), game.extra("car"));
     game.send(GetIn { who: hero, car, seat: 0, force: false });
-    assert!(game.until(30.0, |g| !g.res::<Log>().ended.is_empty()), "Bo stands at {}", game.at(who));
+    // The pavements would lead Bo twice as far, by the corner of the streets.
+    let there = |g: &mut Game| g.app.world().get::<Seated>(who).is_some_and(|s| s.car == car);
+    assert!(game.until(16.0, there), "Bo stands at {}", game.at(who));
+    assert!(game.until(15.0, |g| !g.res::<Log>().ended.is_empty()), "the talk goes on in the car");
     assert_eq!(game.res::<Log>().ended, [true]);
 }
 

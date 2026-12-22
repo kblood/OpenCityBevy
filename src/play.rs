@@ -972,6 +972,7 @@ fn act(
         cars,
         dt,
     };
+    play.told.eyes(&w);
     let mut hands = Hands::default();
     // `Some(false)` is a step that did not work.
     let mut done: Option<bool> = None;

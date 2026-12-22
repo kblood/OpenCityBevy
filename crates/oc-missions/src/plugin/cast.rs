@@ -402,10 +402,14 @@ impl Extra {
         let floor = st.bodies.get(self.entity).map_or(0.0, |b| b.1.at.y);
         let round = |a: Vec2, b: Vec2, floor: f32| way_round(&st.town.solids, a, floor, b, (a.distance(b) * 3.0 + 12.0).min(DOORS));
         let off = from.distance(to);
-        if off < 16.0 && st.clear(from, to) {
+        // On an airfield or a big yard the nearest pavement is far off, and nobody goes there first.
+        let open = |p: Vec2| map.pavement(p).is_none_or(|n| n.0.distance(p) > 12.0);
+        let direct = off < 16.0 || open(from) && open(to);
+        if direct && st.clear(from, to) {
             return vec![to];
         }
-        if off < 16.0
+        if direct
+            && off < DOORS
             && let Some(way) = round(from, to, floor)
         {
             return way;

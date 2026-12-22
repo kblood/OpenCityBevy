@@ -73,6 +73,18 @@ impl Told {
         }
     }
 
+    /// Every second who of the story is on their feet near by and which way they look, for steps that must stay unseen.
+    pub fn eyes(&self, w: &World) {
+        if self.step.mission.is_empty() || w.clock.seconds % 1.0 >= f64::from(w.dt) {
+            return;
+        }
+        let near = |p: &&Man| p.role == Role::Story && !p.dead && p.seated.is_none() && flat(p.at).distance(w.at()) < 40.0;
+        let told: Vec<_> = w.people.iter().filter(near).map(|p| format!("{:.0} looks {:.0}", flat(p.at), p.yaw.to_degrees())).collect();
+        if !told.is_empty() {
+            println!("{:7.1}  EYES me {:.0}, {}", w.clock.seconds, w.at(), told.join(", "));
+        }
+    }
+
     /// A step of the script. `None` when it is not one of these, else whether it is done and whether it worked.
     pub fn go(
         &mut self,
