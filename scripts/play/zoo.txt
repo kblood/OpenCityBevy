@@ -1,0 +1,176 @@
+# The zoo north of the city: road, ticket, the animals, a feeding, the photo card, a feeding round, the intruder, the open gates, night.
+#   node scripts/smoke.mjs --play scripts/play/zoo.txt --out test-results/zoo
+title off
+tap backspace
+guard
+weather clear
+hour 9.2
+cash 200
+
+# ---- from the street to the ticket office
+place -300.8 -600 180
+wait 3
+shot 01-road-and-gate
+place -291 -700 180
+wait 2
+shot 02-entrance
+place -284.5 -705.8 180
+wait 1
+reads 4 buy a ticket
+tap e
+wait 1
+shot 03-ticket
+place -291 -706.5 180
+wait 1
+hold w 3
+shot 04-through-the-turnstile
+
+# ---- one after the other, from the rail
+place -240 -753.5 180
+wait 3
+zoo elephant
+shot 05-elephants
+place -330 -753.5 180
+wait 3
+zoo giraffe
+shot 06-giraffes
+zoo zebra
+shot 07-zebras
+place -345 -835.5 180
+wait 3
+zoo lion
+shot 08-lion
+place -296 -835.5 180
+wait 4
+zoo tiger
+shot 09-tiger
+place -243 -835.5 180
+wait 3
+zoo rhino
+shot 10-rhinos
+place -194 -835.5 180
+wait 3
+zoo hippo
+shot 11-hippos
+place -338 -917.5 180
+wait 3
+zoo ostrich
+shot 12-ostriches
+place -278 -917.5 180
+wait 3
+zoo kangaroo
+shot 13-kangaroos
+place -223 -917.5 180
+wait 3
+zoo bear
+shot 14-bears
+place -168 -917.5 180
+wait 3
+zoo flamingo
+shot 15-flamingos
+place -373.5 -817 270
+wait 3
+zoo gorilla
+shot 16-gorillas
+place -373.5 -774 270
+wait 3
+zoo monkey
+shot 17-monkeys
+# One of them takes ten dollars, and gives nine back.
+reads 40 monkey has
+shot 18-thief
+place -166 -894 90
+wait 3
+zoo crocodile
+shot 19-crocodiles
+place -166 -822 90
+wait 3
+zoo tortoise
+shot 20-tortoises
+place -166 -777 90
+wait 3
+zoo seal
+shot 21-seals
+place -158 -859 90
+wait 2
+zoo snake
+shot 22-snake-house
+
+# ---- the penguins are fed at ten
+hour 9.95
+place -236 -750.5 0
+wait 25
+zoo penguin
+shot 23-penguins-fed
+frames 6 zoo-feeding
+
+# ---- a picture for the card
+place -240 -753.5 180
+wait 2
+zoo elephant
+tap t
+until menu 3
+choose camera
+until nomenu 3
+wait 0.6
+tap fire
+reads 4 photo card
+shot 24-photo-card
+tap t
+until menu 3
+tap backspace
+until nomenu 3
+
+# ---- the feeding round
+place -392.6 -882 270
+wait 1
+reads 4 feeding round
+tap e
+wait 1
+shot 25-with-a-bucket
+
+# ---- somebody climbed in: a warning, then a push
+heal
+place -243 -855 180
+wait 1.5
+zoo rhino
+shot 26-warning
+wait 5
+shot 27-knocked-over
+place -291 -700 0
+heal
+
+# ---- the gates stood open
+hour 11
+zoo loose
+wait 1
+shot 28-gates-open
+place -300 -650 180
+wait 2
+zoo giraffe
+shot 29-giraffe-on-the-road
+place -284.5 -705.8 180
+wait 1
+reads 4 bucket of feed
+tap e
+place -284 -738 0
+wait 3
+shot 30-penguins-follow
+hold w 3
+shot 31-still-following
+frames 6 zoo-loose
+
+# ---- dusk and night
+hour 18.95
+place -345 -835.5 180
+wait 20
+zoo lion
+shot 32-roars
+hour 23
+place -300 -740 180
+wait 6
+shot 33-night
+place -340 -834 270
+wait 20
+shot 34-watchman
+state

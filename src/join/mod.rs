@@ -29,6 +29,7 @@ pub mod talk;
 pub mod tally;
 pub mod wardrobe;
 pub mod water;
+pub mod zoo;
 
 /// All joins but the drawing, which is [`shapes::ShapesPlugin`]. Add it after the systems.
 pub struct JoinPlugin {
@@ -113,5 +114,6 @@ impl Plugin for JoinPlugin {
             .init_resource::<solids::Dark>();
         app.add_plugins(wardrobe::WardrobeJoin);
         app.add_plugins(tactics::TacticsJoin);
+        app.add_plugins(zoo::ZooJoin);
     }
 }

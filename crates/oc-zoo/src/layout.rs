@@ -187,8 +187,9 @@ impl Pen {
     pub fn server(&self) -> Vec2 {
         self.at(self.gate * 0.5, -0.9)
     }
+    /// On the other side than the keeper.
     pub fn sign(&self) -> Vec2 {
-        self.at(-self.wide() * 0.22, -0.45)
+        self.at(-self.gate.signum() * self.wide() * 0.22, -0.45)
     }
     pub fn holds(&self, p: Vec2) -> bool {
         inside(self.rect, p, 0.0)
@@ -430,10 +431,7 @@ pub static PENS: LazyLock<[Pen; 17]> = LazyLock::new(|| {
             trees: &[],
             rocks: &[(12.0, 28.0, 1.4)],
             gate: 14.0,
-            facts: &[
-                "MIND YOUR POCKETS. The monkeys do.",
-                "Last year they took 41 pairs of sunglasses. They wear them on Sundays.",
-            ],
+            facts: &["MIND YOUR POCKETS. The monkeys do.", "Last year they took 41 pairs of sunglasses. They wear them on Sundays."],
         },
         Pen {
             id: "crocodiles",
@@ -731,7 +729,7 @@ pub static LAMPS: LazyLock<Vec<Vec2>> = LazyLock::new(|| {
     }
     let road = (0..4).map(|i| v(ROAD_X + if i % 2 == 0 { 5.6 } else { -5.6 }, -624.0 - 24.0 * i as f32));
     all.extend(road);
-    all.extend([v(-322.0, -716.0), v(-278.0, -718.0), v(-322.0, -742.0), v(-279.0, -744.0), v(-356.0, -731.0), v(-390.0, -872.0)]);
+    all.extend([v(-322.0, -716.0), v(-278.0, -718.0), v(-322.0, -742.0), v(-279.0, -744.0), v(-355.0, -735.5), v(-390.0, -872.0)]);
     all
 });
 

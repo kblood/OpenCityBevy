@@ -749,7 +749,13 @@ fn crocodile(l: &Look, t: &mut Turns, pose: Pose, time: f32) {
     (t.turn[6], t.turn[7]) = (sway(step), sway(step));
     t.turn[1] = sway(l.aside * 0.5);
     let q = if goes { l.phase * if swims { 0.7 } else { 1.0 } } else { time * 0.4 };
-    let wide = if swims { 0.22 } else if goes { 0.14 } else { 0.03 };
+    let wide = if swims {
+        0.22
+    } else if goes {
+        0.14
+    } else {
+        0.03
+    };
     t.turn[3] = sway(wide * q.sin());
     t.turn[13] = sway(2.0 * wide * (q - 1.0).sin() + if goes { 0.0 } else { 0.12 });
     match pose {

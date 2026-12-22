@@ -1,1 +1,123 @@
-//! .
+//! What passes between the rules and the game: who is near, what happened, and what core joins to other crates.
+
+use crate::kind::Kind;
+use glam::{Vec2, Vec3};
+use oc_city::collide::World;
+
+/// The player, as the zoo sees them.
+#[derive(Clone, Copy, Debug)]
+pub struct Hero {
+    pub at: Vec3,
+    pub velocity: Vec3,
+    pub yaw: f32,
+    pub on_foot: bool,
+    /// Carries a bucket of feed.
+    pub bucket: bool,
+    /// Has something else to do: a mission, a menu, or is not on their feet.
+    pub busy: bool,
+    /// The police look for them.
+    pub hunted: bool,
+    pub cash: i64,
+    /// Can be hurt this much and still stand.
+    pub spare: f32,
+}
+
+/// What the animals and people notice in a step.
+pub struct Senses<'a> {
+    pub hour: f32,
+    /// Days since the game began, whole.
+    pub day: u32,
+    pub rain: f32,
+    /// Runs on in seconds, the same as in the picture.
+    pub time: f32,
+    pub hero: Option<Hero>,
+    /// Vehicles near by, with their speed.
+    pub cars: &'a [(Vec2, Vec2)],
+    /// What stands in the zoo for good.
+    pub solids: &'a World,
+}
+
+/// What came of it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum News {
+    Sound {
+        name: &'static str,
+        at: Vec3,
+        volume: f32,
+        pitch: f32,
+    },
+    Splash {
+        at: Vec3,
+        size: f32,
+    },
+    Dust {
+        at: Vec3,
+        size: f32,
+    },
+    /// Something the player should know, unasked.
+    Tell(String),
+    /// The answer to what the player just did.
+    Reply(String),
+    /// Large, in the middle.
+    Big(String),
+    Say {
+        who: &'static str,
+        text: String,
+    },
+    /// A big animal ran into the player.
+    Knock {
+        kind: Kind,
+        at: Vec3,
+        push: Vec3,
+        harm: f32,
+    },
+    Pay {
+        amount: i64,
+        why: &'static str,
+    },
+    /// A monkey has the player's money; and gives most of it back.
+    Stole,
+    Returned,
+    /// One of those that got out is back in its pen.
+    Home(Kind),
+    /// The player is taken to a place.
+    Lead(Vec2, f32),
+    /// Food for the player.
+    Heal(f32),
+    Radio(&'static str),
+}
+
+#[cfg(feature = "game")]
+pub use game::*;
+
+#[cfg(feature = "game")]
+mod game {
+    use bevy::prelude::*;
+    use oc_city::collide::Obb;
+
+    /// On the mesh with all animals; core gives it the material.
+    #[derive(Component)]
+    pub struct ZooMesh;
+    /// What moves and is solid now: big animals near by, and shut gates.
+    #[derive(Resource, Default)]
+    pub struct Bulk(pub Vec<(u32, Obb)>);
+    /// Animals one may photograph, with their names.
+    #[derive(Resource, Default)]
+    pub struct Sights(pub Vec<(String, Vec3)>);
+    /// How our people dress, for core to pass on.
+    #[derive(Component, Clone, Copy, Debug)]
+    pub struct Dress {
+        pub top: u32,
+        pub legs: u32,
+        pub hat: Option<u32>,
+    }
+    /// The player took a picture, by core's camera.
+    #[derive(Message, Clone, Copy, Debug)]
+    pub struct Snapped;
+    /// A line for the radio.
+    #[derive(Message, Clone, Debug)]
+    pub struct OnAir(pub &'static str);
+    /// For scripts and tests: opens the gates.
+    #[derive(Message, Clone, Copy, Debug)]
+    pub struct OpenGates;
+}

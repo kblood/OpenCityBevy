@@ -17,6 +17,7 @@ pub mod steps;
 pub mod synth;
 pub mod table;
 pub mod wants;
+pub mod zoo;
 
 #[cfg(feature = "game")]
 pub mod plugin;

@@ -7,6 +7,7 @@ use oc_army::depot::Depot;
 use oc_city::collide::LAND;
 use oc_hud::wants::{Chart, Ground, Patch, Stroke};
 use oc_water::water::{self, EDGE, LAKE, LAKE_RADII, MOLE, NORTH, QUAY, SEA, SLABS, SOUTH};
+use oc_zoo::layout as zoo;
 
 /// Aircraft turn round before they are this far out over the sea.
 const SEA_END: f32 = 1700.0;
@@ -38,6 +39,7 @@ pub fn chart() -> Chart {
     coast(&mut out);
     airfield(&mut out);
     depot(&mut out);
+    zoo(&mut out);
     for pad in &places::PADS {
         plan(&mut out, Ground::Pad, pad.at, Vec3::splat(places::PAD * 2.0));
     }
@@ -49,6 +51,7 @@ pub fn chart() -> Chart {
         ("Beach", v(EDGE, -400.0)),
         ("Pelicans", v(EDGE - 19.0, MOLE)),
         ("Alligators", LAKE),
+        ("Zoo", v(-270.0, -835.0)),
     ];
     out
 }
@@ -105,6 +108,28 @@ fn depot(out: &mut Chart) {
         }
     }
     plan(out, Ground::Pad, Vec3::new(depot.pad.x, 0.0, depot.pad.y), Vec3::splat(places::PAD * 2.0));
+}
+
+/// Its paths, pools and houses.
+fn zoo(out: &mut Chart) {
+    let mut rect = |ground: Ground, [x0, z0, x1, z1]: zoo::Rect| lay(out, ground, Vec2::new(x0, z0), Vec2::new(x1, z1));
+    rect(Ground::Yard, zoo::GROUNDS);
+    rect(Ground::Road, zoo::ROAD);
+    rect(Ground::Paved, zoo::PLAZA);
+    for house in [zoo::CAFE, zoo::BARN, zoo::OFFICE, zoo::PENS[zoo::SNAKES].rect] {
+        rect(Ground::House, house);
+    }
+    for (a, b, _) in zoo::WAYS.iter().filter(|w| w.2 == zoo::Way::Path) {
+        let (from, to) = (zoo::NODES[*a], zoo::NODES[*b]);
+        out.strokes.push(Stroke { ground: Ground::Paved, from, to, width: 2.0 * zoo::PATH_HALF });
+    }
+    for pen in zoo::PENS.iter() {
+        if let Some((middle, radii)) = pen.pool {
+            // Pens look along the axes, so a pool lies along them too.
+            let (at, end) = (pen.at(middle.x, middle.y), pen.at(middle.x + radii.x, middle.y + radii.y));
+            out.patches.push(Patch::oval(Ground::Water, at, (end - at).abs()));
+        }
+    }
 }
 
 #[cfg(test)]

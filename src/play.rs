@@ -16,6 +16,7 @@
 //!   seconds`: keeps looking at it, `flee metres`: sets the player down that far off or further, under a roof
 //! - `boot`: sets the player down behind their nearest car
 //! - `animal kind [metres]`: looks at the nearest animal of a kind for a second; with metres it sets the player down so far from it
+//! - `zoo kind`: looks at the nearest animal of the zoo of that kind for a second; `zoo loose`: its gates were left open
 //! - `roam seconds [model]`: runs to and fro about the place, until the model is near, as somebody does who is hunted; with `guard` handcuffs are always shaken off
 //! - `frames seconds name`: lets the frames run free and measures them, and of slow ones tells where the time went
 //! - `choose text`: moves to that row of the open menu and takes it
@@ -826,6 +827,7 @@ struct Look<'w, 's> {
     soldiers: Query<'w, 's, &'static Body, (With<oc_army::wants::Soldier>, Without<Dead>, Without<Seated>)>,
     army: Res<'w, oc_army::wants::ArmyFront>,
     zoo: Res<'w, oc_animals::plugin::Zoo>,
+    grounds: Res<'w, oc_zoo::plugin::Grounds>,
     folk: prowl::Folk<'w, 's>,
     tale: story::Tale<'w, 's>,
 }
@@ -846,6 +848,7 @@ struct Send<'w> {
     person: MessageWriter<'w, MakePerson>,
     car: MessageWriter<'w, MakeCar>,
     get_in: MessageWriter<'w, GetIn>,
+    gates: MessageWriter<'w, oc_zoo::wants::OpenGates>,
 }
 
 fn act(
@@ -1282,6 +1285,21 @@ fn act(
                 Some(b) => {
                     place = watch::place_near(&w.game.solids, &b, number(2, 5.0));
                     done = if place.is_some() { Some(true) } else { (t > 4.0).then_some(false) };
+                }
+            }
+        }
+        "zoo" if word(1) == "loose" => {
+            send.gates.write(oc_zoo::wants::OpenGates);
+            done = Some(true);
+        }
+        "zoo" => {
+            let all = look.grounds.zoo.iter().flat_map(|z| &z.fauna.list).filter(|b| b.kind().name() == word(1));
+            let high = |b: &oc_zoo::beasts::Beast| b.look.at + Vec3::Y * b.kind().build().back * 0.6 * b.look.size;
+            match all.map(high).min_by(|a, b| a.distance(w.me.at).total_cmp(&b.distance(w.me.at))) {
+                None => done = (t > 4.0).then_some(false),
+                Some(at) => {
+                    play.look(&w, &mut hands, at);
+                    done = (t > 1.0).then_some(true);
                 }
             }
         }

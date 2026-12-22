@@ -104,7 +104,14 @@ impl Shape {
         self.put(Brick::on(lift(middle, 0.0), [0.12, high, long], WOOD).turned(yaw).unseen());
         for i in 0..boards {
             let y = high - 0.1 - i as f32 * (high - 0.2) / boards as f32;
-            self.see(middle, y - 0.06, [if i == 0 { 0.14 } else { 0.05 }, 0.12, long], shade(WOOD, 1.0 + 0.1 * (i % 2) as f32), Look::Wood, yaw);
+            self.see(
+                middle,
+                y - 0.06,
+                [if i == 0 { 0.14 } else { 0.05 }, 0.12, long],
+                shade(WOOD, 1.0 + 0.1 * (i % 2) as f32),
+                Look::Wood,
+                yaw,
+            );
         }
         let n = (long / 3.6).ceil() as i32;
         for i in 0..=n {
@@ -313,9 +320,14 @@ fn entrance() -> Shape {
     }
     // An elephant in boards on the arch.
     let e = beam + Vec3::Y * 1.9;
-    for (x, y, w, h) in
-        [(0.0, 0.7, 2.0, 1.0), (-1.2, 0.95, 0.9, 0.95), (-1.75, 0.35, 0.28, 0.9), (-0.7, 0.0, 0.4, 0.8), (0.75, 0.0, 0.4, 0.8), (1.1, 0.9, 0.12, 0.5)]
-    {
+    for (x, y, w, h) in [
+        (0.0, 0.7, 2.0, 1.0),
+        (-1.2, 0.95, 0.9, 0.95),
+        (-1.75, 0.35, 0.28, 0.9),
+        (-0.7, 0.0, 0.4, 0.8),
+        (0.75, 0.0, 0.4, 0.8),
+        (1.1, 0.9, 0.12, 0.5),
+    ] {
         s.put(Brick::on(e + Vec3::new(x, y, 0.0), [w, h, 0.18], 0x9aa0a4).airy());
     }
     // The ticket office.
@@ -428,7 +440,14 @@ fn snake_house() -> Shape {
         let at = p.at(along, d);
         let size = |w: f32, h: f32, l: f32| [w, h, l];
         s.on(at, 0.0, size(half * 2.0, CASE_FLOOR - 0.02, long * 2.0), 0x6b5a42, Look::Wood, yaw);
-        s.see(at, CASE_FLOOR - 0.02, size(half * 2.0 - 0.08, 0.02, long * 2.0 - 0.08), if i % 2 == 0 { SAND } else { 0x7f8f56 }, Look::Earth, yaw);
+        s.see(
+            at,
+            CASE_FLOOR - 0.02,
+            size(half * 2.0 - 0.08, 0.02, long * 2.0 - 0.08),
+            if i % 2 == 0 { SAND } else { 0x7f8f56 },
+            Look::Earth,
+            yaw,
+        );
         s.put(Brick::on(lift(at, CASE_FLOOR), size(half * 2.0, 1.3, long * 2.0), 0).turned(yaw).unseen());
         // The top with its light, the back wall, and the glass's edges.
         s.see(at, CASE_FLOOR + 1.3, size(half * 2.0, 0.14, long * 2.0), 0x3f3a34, Look::Plain, yaw);
@@ -564,7 +583,7 @@ fn pen(i: usize, p: &Pen) -> Shape {
         }
         PLAIN => {
             // A rack as high as a giraffe eats.
-            let c = p.at(-4.0, 12.0);
+            let c = p.at(RACK.0, RACK.1);
             s.on(c, 0.0, [0.24, 3.6, 0.24], POST, Look::Wood, yaw);
             s.see(c, 3.5, [1.3, 0.5, 1.3], 0x7c9a45, Look::Leaf, yaw);
         }
@@ -578,6 +597,8 @@ fn pen(i: usize, p: &Pen) -> Shape {
     s
 }
 
+/// The giraffes' rack, in the pen's own numbers.
+pub const RACK: (f32, f32) = (-4.0, 12.0);
 /// The rock in the seals' pool: place in the pen and height.
 pub const SEAL_ROCK: (f32, f32, f32) = (-4.0, 17.0, 0.55);
 
@@ -606,7 +627,8 @@ fn frames(s: &mut Shape, p: &Pen) {
         let (a, b) = (lift(p.at(ax, ay), ah), lift(p.at(bx, by), bh));
         let way = b - a;
         let level = v(way.x, way.z);
-        let rope = Brick::on(Vec3::ZERO, [0.09, 0.09, way.length()], 0xb09a6a).turned(yaw_of(level)).tilted(-way.y.atan2(level.length())).airy();
+        let rope =
+            Brick::on(Vec3::ZERO, [0.09, 0.09, way.length()], 0xb09a6a).turned(yaw_of(level)).tilted(-way.y.atan2(level.length())).airy();
         s.put(Brick { at: (a + b) / 2.0, ..rope });
     }
 }
