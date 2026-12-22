@@ -1,0 +1,36 @@
+# The zoo: a ticket opens the turnstile, and the rhino warns before it pushes, with no help from the script. Under 2 minutes.
+#   node scripts/smoke.mjs --play scripts/play/zoo-visit.txt --limit 240 --out test-results/zoo-visit
+wait 2
+tap backspace 3
+title off
+weather clear
+guard off
+cash 200
+heal
+hour 11
+# ---- the ticket, and on foot through the turnstile to the board behind it
+place -284.5 -705.8 180
+wait 3
+reads 6 buy a ticket
+tap e
+reads 4 valid
+walk -291 -706.5 20
+walk -291 -718 20
+shot 36-inside
+walk -312 -729.3 25
+reads 4 feeding: penguins
+state
+
+# ---- somebody climbed in to the rhinos: words first, then a push
+place -243 -855 180
+wait 1
+zoo rhino 6
+zoo rhino
+reads 8 polite part
+shot 26-warning
+wait 5
+shot 27-knocked-over
+state
+place -291 -700 0
+heal
+state

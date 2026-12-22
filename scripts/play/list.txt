@@ -84,5 +84,6 @@ play/sealife.txt 300
 play/sealife-trip.txt 300
 play/zoo.txt 300
 play/zoo-jobs.txt 240
+play/zoo-visit.txt 240
 play/zoo-gates.txt 240
 play/zoo-night.txt 240

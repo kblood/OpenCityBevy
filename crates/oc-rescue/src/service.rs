@@ -108,6 +108,11 @@ impl Watch {
     pub fn over(&self) -> bool {
         self.driven > DRIVES || self.waited > WAITS || self.worked > WORKS
     }
+    /// The crew has a long way back. True while that is no reason to leave without them.
+    pub fn walks(&mut self, dt: f32) -> bool {
+        self.worked += dt;
+        self.worked < 2.0 * WORKS
+    }
 }
 
 #[cfg(test)]

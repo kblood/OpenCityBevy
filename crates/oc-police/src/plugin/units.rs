@@ -397,6 +397,10 @@ pub fn plan(
             unit.further = 0.0;
         }
         let goal = goal.map(|e| e.outside(&p.fronts, at, unit.further));
+        // Behind a hedge the street ends before the place, and the rest is a longer walk.
+        let stop = goal.as_ref().filter(|e| !e.drives || e.speed < 1.2).and_then(|e| Some((town.solids.car_stop(e.at)?, e.at)));
+        let on_foot = SEARCH_ON_FOOT + stop.map_or(0.0, |(stop, there)| stop.distance(there) as f64 / 2.0);
+        let goal = goal.map(|e| Errand { at: stop.map_or(e.at, |s| s.0), ..e });
         let suspects_car = p.mark.as_ref().and_then(|m| m.car);
         // In and out.
         let stopped = unit.speed.abs() < 3.2;
@@ -417,12 +421,12 @@ pub fn plan(
                     (unit.out, unit.since, unit.left_at) = (true, now, far);
                     unit.go.fresh();
                     if let Some(s) = &mut unit.search {
-                        s.1 = now + SEARCH_ON_FOOT;
+                        s.1 = now + on_foot;
                     }
                 }
             } else {
                 let away = e.drives && e.speed > 4.0 && far > FOLLOW_BY_CAR;
-                let done = !e.known && unit.search.is_some_and(|s| now > s.1) || !e.known && now - unit.since > SEARCH_ON_FOOT;
+                let done = !e.known && unit.search.is_some_and(|s| now > s.1) || !e.known && now - unit.since > on_foot;
                 if now - unit.since > 3.0 && (away || far > (unit.left_at + 30.0).max(70.0) || done || waits) {
                     (unit.out, unit.since) = (false, now);
                     unit.go.set(Path::default());

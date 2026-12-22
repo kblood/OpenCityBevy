@@ -8,6 +8,7 @@ use crate::{
     layout::{GATE, away},
     lift,
     people::{Does, Fate, Folk, Job},
+    tasks::{Kept, Tasks},
     wants::*,
     zoo::Zoo,
 };
@@ -34,9 +35,14 @@ const CARS_NEAR: f32 = 70.0;
 const LOUD: f32 = 60.0;
 /// A hurt player keeps at least this much.
 const LEFT: f32 = 10.0;
-/// Prompts: what one can do, and what there is to read.
+/// Prompts: what one can do, and what there is to read, which takes no key and so gives way to everything that does.
 const RANK: u8 = 8;
-const BOARD_RANK: u8 = 9;
+const BOARD_RANK: u8 = 0;
+/// Whom the wide gate lets through at any time, on foot and at the wheel, and how near they have to be to it.
+const CALLED: [&str; 2] = ["police", "rescue"];
+const CALLED_NEAR: (f32, f32) = (14.0, 24.0);
+/// What is higher up does not drive past the animals but flies over them.
+const FLIES: f32 = 3.0;
 /// So many frames may pass before somebody we asked for is there.
 const COMES: u32 = 40;
 /// Animals so near are drawn anew in every frame, others in every third.
@@ -83,15 +89,15 @@ pub struct Grounds {
     /// The player is near.
     pub awake: bool,
     folk: Vec<Actor>,
-    cars: Vec<(Vec2, Vec2)>,
+    cars: Vec<Car>,
     news: Vec<News>,
     hero: Option<Hero>,
     /// Our own marks on the map.
     marks: Vec<String>,
     swings: bool,
     mission: bool,
-    /// Has a season ticket; also before there is a zoo.
-    season: bool,
+    /// What was loaded, until there is a zoo.
+    kept: Kept,
     /// Counts frames.
     frame: u32,
 }
@@ -103,26 +109,53 @@ fn missions(mut started: MessageReader<MissionStarted>, mut ended: MessageReader
     }
 }
 
-/// Only the season ticket is saved.
+/// What of it matters after today, or later today.
+fn part(k: &Kept, today: u32) -> Option<serde_json::Value> {
+    let mut all = serde_json::Map::new();
+    if k.season {
+        all.insert("season".into(), true.into());
+    } else if k.card != 0 {
+        all.insert("card".into(), k.card.into());
+    }
+    for (name, day) in [("ticket", k.ticket), ("barred", k.barred), ("event", k.fled)] {
+        if day == Some(today) {
+            all.insert(name.into(), today.into());
+        }
+    }
+    (!all.is_empty()).then(|| all.into())
+}
+fn read(part: &serde_json::Value) -> Kept {
+    let number = |name: &str| part.get(name)?.as_u64().and_then(|n| u32::try_from(n).ok());
+    Kept {
+        season: part.get("season").and_then(|s| s.as_bool()).unwrap_or(false),
+        card: number("card").unwrap_or(0),
+        ticket: number("ticket"),
+        barred: number("barred"),
+        fled: number("event"),
+    }
+}
+
+/// The tickets, the photo card, and the days on which something happened.
 fn saves(
+    clock: Res<Clock>,
     (mut saving, mut restored): (MessageReader<Saving>, MessageReader<Restored>),
     mut parts: ResMut<SaveParts>,
     mut grounds: ResMut<Grounds>,
 ) {
     if saving.read().count() > 0 {
-        let season = grounds.zoo.as_ref().map_or(grounds.season, |z| z.tasks.season);
-        if season {
-            parts.0.insert(US.into(), serde_json::json!({ "season": true }));
-        } else {
-            parts.0.remove(US);
+        let kept = grounds.zoo.as_ref().map_or(grounds.kept, |z| z.tasks.kept());
+        match part(&kept, clock.day) {
+            Some(part) => _ = parts.0.insert(US.into(), part),
+            None => _ = parts.0.remove(US),
         }
     }
     if restored.read().count() > 0 {
-        let season = parts.0.get(US).and_then(|p| p.get("season")?.as_bool()).unwrap_or(false);
-        grounds.season = season;
+        let kept = parts.0.get(US).map(read).unwrap_or_default();
+        grounds.kept = kept;
         if let Some(zoo) = &mut grounds.zoo {
-            zoo.leave();
-            zoo.tasks = crate::tasks::Tasks::with(season);
+            // Another game: nothing of this one is told or paid. The people stay where they are.
+            zoo.fauna.forget();
+            zoo.tasks = Tasks::with(kept);
         }
     }
 }
@@ -142,7 +175,7 @@ type PersonRow = (
 #[derive(SystemParam)]
 struct Around<'w, 's> {
     people: Query<'w, 's, PersonRow, With<Person>>,
-    cars: Query<'w, 's, (&'static Body, &'static Vehicle), Without<Person>>,
+    cars: Query<'w, 's, (&'static Body, &'static Vehicle, &'static Owner, Option<&'static OffRoad>), Without<Person>>,
     health: Query<'w, 's, &'static mut Health, With<Player>>,
     alarms: MessageReader<'w, 's, Alarm>,
     shots: MessageReader<'w, 's, Fired>,
@@ -172,6 +205,11 @@ struct Out<'w> {
     radio: MessageWriter<'w, OnAir>,
 }
 
+/// Something one rides: neither has it wheels, nor does it swim or fly.
+fn is_mount(off: Option<&OffRoad>) -> bool {
+    off.is_some_and(|o| *o != OffRoad::Boat && *o != OffRoad::Aircraft)
+}
+
 /// The same time for the rules and the picture.
 fn time(clock: &Clock) -> f32 {
     (clock.seconds % 3600.0) as f32
@@ -197,41 +235,56 @@ fn think(
         if std::mem::take(&mut g.awake) {
             sleep(g, &mut commands, &near.people, &mut blips);
             sights.0.clear();
+            tell(&mut g.news, me.map(|m| m.0), &mut near.health, &mut out);
         }
         return;
     }
     g.awake = true;
     g.frame = g.frame.wrapping_add(1);
     let solids = g.solids.get_or_insert_with(|| Solids::from_boxes(build::solids().collect()));
-    let season = g.season;
+    let kept = g.kept;
     let zoo = g.zoo.get_or_insert_with(|| {
         let mut zoo = Zoo::new(SEED);
-        zoo.tasks.season = season;
+        zoo.tasks = Tasks::with(kept);
         zoo
     });
 
     // Who is near.
+    let health = near.health.single().ok();
+    let mine = me.filter(|m| m.4).and_then(|m| near.cars.iter().find(|c| c.1.seats.contains(&Some(m.0))));
+    let mount = mine.filter(|c| is_mount(c.3));
     g.hero = me.filter(|m| !m.3).map(|(_, body, act, _, seated)| {
         let held = matches!(act, Act::HandsUp | Act::Cuffed | Act::Limp | Act::GetIn | Act::GetOut);
         Hero {
-            at: body.at,
+            // In the saddle one is as high as the horse stands.
+            at: mount.map_or(body.at, |c| body.at.with_y(c.0.at.y)),
             velocity: body.velocity,
             yaw: body.yaw,
-            on_foot: !seated,
+            on_foot: !seated || mount.is_some(),
+            seated,
             bucket: zoo.tasks.bucket(),
             busy: held || g.mission || pressed.focus != Focus::Game,
             hunted: wanted.is_some_and(|w| w.stars > 0),
             cash: wallet.cash,
-            spare: near.health.single().map_or(0.0, |h| (h.now - LEFT).max(0.0)),
+            spare: health.map_or(0.0, |h| (h.now - LEFT).max(0.0)),
+            whole: health.is_some_and(|h| h.now >= h.full),
         }
     });
     g.cars.clear();
     let mut rams = Vec::new();
-    for (body, car) in near.cars.iter().filter(|c| flat(c.0.at).distance_squared(flat(view.eye)) < CARS_NEAR * CARS_NEAR) {
+    let gate = |at: Vec3, far: f32| flat(at).distance_squared(GATE) < far * far;
+    let mut called =
+        near.people.iter().any(|p| gate(p.1.at, CALLED_NEAR.0) && CALLED.contains(&p.5.0) && !p.6 && !p.7 && !p.8 && *p.2 != Act::Limp);
+    for (body, car, owner, _) in near.cars.iter().filter(|c| c.0.at.y < FLIES && !is_mount(c.3)) {
+        let mine = me.is_some_and(|m| car.seats[0] == Some(m.0));
+        called |= gate(body.at, CALLED_NEAR.1) && CALLED.contains(&owner.0) && car.seats[0].is_some() && !mine;
+        if flat(body.at).distance_squared(flat(view.eye)) > CARS_NEAR * CARS_NEAR {
+            continue;
+        }
         let speed = flat(body.velocity);
-        g.cars.push((flat(body.at), speed));
+        g.cars.push(Car { at: flat(body.at), speed, half: body.half.z, mine });
         if speed.length_squared() > 16.0 && body.at.y < 2.0 {
-            rams.push((flat(body.at), speed, body.half, me.is_some_and(|m| car.seats[0] == Some(m.0))));
+            rams.push((flat(body.at), speed, body.half, mine));
         }
     }
     let s = Senses {
@@ -240,7 +293,9 @@ fn think(
         rain: weather.map_or(0.0, |w| w.rain),
         time: time(&clock),
         hero: g.hero,
+        look: flat(view.forward).normalize_or_zero(),
         cars: &g.cars,
+        called,
         solids,
     };
     let news = &mut g.news;
@@ -250,9 +305,16 @@ fn think(
         match a.kind {
             AlarmKind::Gunshot | AlarmKind::Blast => zoo.bang(flat(a.at), a.reach.min(LOUD)),
             AlarmKind::Fight => zoo.folks.bang(flat(a.at), a.reach.min(12.0)),
-            AlarmKind::Horn => zoo.fauna.horn(flat(a.at)),
+            AlarmKind::Horn => zoo.fauna.horn(flat(a.at), a.by.is_some() && a.by == me.map(|m| m.0)),
             _ => {}
         }
+    }
+    // The player's own horn is only a sound to everybody else.
+    if let Some((m, car)) = me.zip(mine)
+        && car.1.horn
+        && car.1.seats[0] == Some(m.0)
+    {
+        zoo.fauna.horn(flat(car.0.at), true);
     }
     for f in near.shots.read() {
         zoo.shot(f.from, f.to, me.is_some_and(|m| m.0 == f.by), &s, news);
@@ -380,12 +442,12 @@ fn sleep(g: &mut Grounds, commands: &mut Commands, people: &Query<PersonRow, Wit
     for n in g.marks.drain(..) {
         blips.0.remove(&n);
     }
+    // What nobody has heard yet is of no use now; that it is over is.
+    g.news.clear();
     if let Some(zoo) = &mut g.zoo {
-        zoo.leave();
-        zoo.folks.list.clear();
+        zoo.leave(&mut g.news);
     }
     (g.hero, g.swings) = (None, false);
-    g.news.clear();
 }
 
 /// Takes one of ours away; whoever belongs to somebody else by now is left alone.
@@ -462,7 +524,17 @@ fn key(
     if zoo.offer.as_ref().is_none_or(|o| o.1 != prompt.text) {
         return;
     }
-    let s = Senses { hour: clock.hour, day: clock.day, rain: 0.0, time: time(&clock), hero: g.hero, cars: &[], solids };
+    let s = Senses {
+        hour: clock.hour,
+        day: clock.day,
+        rain: 0.0,
+        time: time(&clock),
+        hero: g.hero,
+        look: Vec2::ZERO,
+        cars: &[],
+        called: false,
+        solids,
+    };
     zoo.does(&s, &mut g.news);
     // The player is not needed: nothing here pushes or moves them.
     tell(&mut g.news, None, &mut health, &mut out);

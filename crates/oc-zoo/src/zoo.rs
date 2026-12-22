@@ -9,7 +9,7 @@ use crate::{
     flat,
     layout::*,
     left, lift,
-    people::{COUNTER, Cast, Folks, SNACKS},
+    people::{COUNTER, Cast, Folks, Job, SNACKS},
     tasks::*,
     toward,
     wants::{Hero, News, Senses},
@@ -22,9 +22,9 @@ pub const GATES: usize = 3 + PENS_MANY;
 const PENS_MANY: usize = 17;
 /// The solids of the gates have numbers from here on.
 pub const GATE_KEYS: u32 = 200;
-/// Every so many days some get out, while the player is so near to the gate.
+/// Every so many days some get out, while the player is so near to the gate and does not see it happen.
 const EVERY: u32 = 3;
-const FLEE_NEAR: f32 = 200.0;
+const FLEE_NEAR: f32 = 150.0;
 /// How near one has to be to do something, and to read.
 const REACH: f32 = 2.3;
 
@@ -77,7 +77,7 @@ impl Zoo {
 
     pub fn think(&mut self, s: &Senses, dt: f32, news: &mut Vec<News>) {
         if self.tasks.tick(s, dt, news) {
-            self.fauna.fetch();
+            self.fauna.recall();
         }
         self.flees(s, news);
         self.serves(s);
@@ -85,7 +85,7 @@ impl Zoo {
         self.fauna.advance(s, dt, news);
         for i in first..news.len() {
             match news[i] {
-                News::Home(kind) => self.tasks.comes_home(kind, news),
+                News::Home(kind, brought) => self.tasks.comes_home(kind, brought, s.day, news),
                 News::Stole => {
                     news.push(News::Pay { amount: -10, why: "A monkey" });
                     news.push(News::Tell("A MONKEY HAS YOUR TEN DOLLARS. IT IS THINKING ABOUT WHAT TO BUY.".into()));
@@ -113,7 +113,8 @@ impl Zoo {
     fn flees(&mut self, s: &Senses, news: &mut Vec<News>) {
         let there = s.hero.is_some_and(|h| !h.busy && !h.hunted && flat(h.at).distance(GATE) < FLEE_NEAR);
         let day = s.day % EVERY == 1 && self.tasks.fled != Some(s.day) && !self.tasks.is_barred(s.day);
-        if there && day && self.tasks.round.is_none() && (9.0..17.0).contains(&s.hour) && s.rain < 0.35 {
+        let time = (9.0..17.0).contains(&s.hour) && s.rain < 0.35;
+        if there && day && time && self.tasks.round.is_none() && self.fauna.may_go(s) {
             self.lets_out(s.day, news);
         }
     }
@@ -143,7 +144,7 @@ impl Zoo {
         let comes = hero.is_some_and(|p| p.distance(STILE) < 3.4) && self.tasks.admitted(s.day) && is_open(s.hour);
         let ours = self.folks.at_stile();
         let mut open = [false; GATES];
-        open[0] = self.tasks.loose.is_some();
+        open[0] = self.fauna.strays().next().is_some() || s.called || self.lets_through(s);
         open[1] = leaves || comes || ours;
         open[2] = (7.4..GONE).contains(&s.hour) || leaves || ours;
         for (_, b, stray) in self.fauna.strays() {
@@ -155,6 +156,19 @@ impl Zoo {
         }
     }
 
+    /// Whether the wide gate is open for somebody on wheels or hooves: always on the way out, and never shut on anybody.
+    fn lets_through(&self, s: &Senses) -> bool {
+        let rides = s.hero.filter(|h| h.seated).is_some_and(|h| {
+            let p = flat(h.at);
+            let out = inside(GROUNDS, p, -0.5) && p.distance(GATE) < 14.0;
+            // A horse has no wheels, and its rider a ticket.
+            out || h.on_foot && p.distance(GATE) < 8.0 && self.tasks.admitted(s.day) && is_open(s.hour)
+        });
+        let between = |p: Vec2, half: f32| p.x > WIDE[0] - 1.0 && p.x < WIDE[2] + 1.0 && (p.y - GATE.y).abs() < half + 0.6;
+        let stands = || s.hero.is_some_and(|h| between(flat(h.at), 0.4)) || s.cars.iter().any(|c| between(c.at, c.half));
+        rides || self.gates[0] >= 0.5 && stands()
+    }
+
     /// What the key does here, and what there is to read.
     fn offers(&mut self, s: &Senses) {
         (self.offer, self.reads) = (None, None);
@@ -163,14 +177,18 @@ impl Zoo {
         let near = |to: Vec2| p.distance(to) < REACH;
         let paid = self.tasks.admitted(s.day);
         let open = is_open(s.hour);
+        let barred = self.tasks.is_barred(s.day);
+        let part = self.tasks.part(s.day);
+        // Somebody has to be there to hand it over; with all of them out, whoever is in the yard helps themselves.
+        let feed = near(COUNTER) && self.folks.staff_near(COUNTER, 13.0) || near(BUCKETS);
         if !h.busy {
-            self.offer = if self.tasks.loose.is_some() && !self.tasks.bucket() && (near(COUNTER) || near(BUCKETS)) {
+            self.offer = if self.tasks.loose.is_some() && !self.tasks.bucket() && !barred && feed {
                 Some((Deed::Lure, "E  TAKE A BUCKET OF FEED".into()))
-            } else if open && !paid && near(COUNTER) {
+            } else if open && !paid && !barred && near(COUNTER) && self.folks.serves(Job::Tickets) {
                 Some((Deed::Ticket, format!("E  BUY A TICKET  ${PRICE}")))
-            } else if open && !paid && inside(GROUNDS, p, 0.0) && self.folks.staff_near(p, REACH) {
+            } else if open && !paid && !barred && inside(GROUNDS, p, 0.0) && self.folks.staff_near(p, REACH) {
                 Some((Deed::Ticket, format!("E  BUY A TICKET AFTER ALL  ${PRICE}")))
-            } else if open && near(SNACKS) {
+            } else if open && near(SNACKS) && !h.whole && self.folks.serves(Job::Cafe) {
                 Some((Deed::Snack, format!("E  FRIED DOUGH  ${SNACK}")))
             } else if self.tasks.stop().is_some_and(near) {
                 Some((Deed::TipOut, "E  TIP OUT THE FEED".into()))
@@ -178,7 +196,9 @@ impl Zoo {
                 && near(BUCKETS)
                 && !self.tasks.bucket()
                 && self.tasks.loose.is_none()
-                && !self.tasks.is_barred(s.day)
+                && !barred
+                && part.is_some()
+                && self.folks.staff_near(BUCKETS, 12.0)
             {
                 Some((Deed::Round, "E  TAKE A FEEDING ROUND".into()))
             } else {
@@ -187,8 +207,12 @@ impl Zoo {
         }
         self.reads = if near(COUNTER) && !open {
             Some("CLOSED. OPENS AT 8. THE NIGHT WATCHMAN IS AWAKE, WHATEVER IT LOOKS LIKE.")
-        } else if near(COUNTER) && self.tasks.is_barred(s.day) {
+        } else if near(COUNTER) && barred {
             Some("THERE IS A PICTURE OF YOU BESIDE THE TILL. IT IS NOT A KIND ONE.")
+        } else if near(SNACKS) && open && h.whole {
+            Some("FRIED DOUGH $6, FOR THOSE WHO NEED IT. YOU LOOK FINE.")
+        } else if near(BUCKETS) && part.is_none() && !self.tasks.bucket() {
+            Some("ALL FED FOR TODAY. ONE MORE BUCKET AND THEY ROLL.")
         } else {
             let boards = PENS.iter().filter(|q| near(q.sign())).map(|q| q.facts[(s.day as usize + s.hour as usize) % q.facts.len()]);
             boards.chain(SIGNS.iter().filter(|g| near(g.at)).map(|g| g.text)).next()
@@ -201,7 +225,7 @@ impl Zoo {
         match deed {
             Deed::Ticket => self.tasks.buys(s, news),
             Deed::Snack => self.tasks.eats(s, news),
-            Deed::Round => self.tasks.sets_out(&mut self.luck, news),
+            Deed::Round => self.tasks.sets_out(s.day, &mut self.luck, news),
             Deed::Lure => self.tasks.takes_lure(news),
             Deed::TipOut => {
                 if let Some(pen) = self.tasks.tips_out(news) {
@@ -260,11 +284,12 @@ impl Zoo {
     }
 
     /// The player is far away: everything here ends.
-    pub fn leave(&mut self) {
-        if self.tasks.loose.is_some() {
-            self.fauna.fetch();
+    pub fn leave(&mut self, news: &mut Vec<News>) {
+        if self.fauna.forget() {
+            news.push(News::Pay { amount: 9, why: "Refund from a monkey" });
         }
-        self.tasks.leave();
+        self.tasks.leave(news);
+        self.folks.leave();
         (self.offer, self.reads) = (None, None);
     }
 
@@ -311,7 +336,7 @@ impl Zoo {
         if let Some(h) = hero.filter(|h| h.bucket && h.on_foot) {
             bucket(flat(h.at), h.at.y, h.yaw);
         }
-        if let Some(f) = self.folks.list.iter().find(|f| f.job == crate::people::Job::Feeder && f.up) {
+        if let Some(f) = self.folks.list.iter().find(|f| f.job == Job::Feeder && f.up) {
             bucket(f.at, 0.0, f.yaw);
         }
     }
@@ -319,7 +344,9 @@ impl Zoo {
     /// Places for the map: a name, where, and whether it is the player's own task.
     pub fn marks(&self) -> impl Iterator<Item = (String, Vec2)> + '_ {
         let stop = self.tasks.stop().map(|p| ("zoo/goal".to_string(), p));
-        stop.into_iter().chain(self.fauna.strays().map(|(i, b, _)| (format!("zoo/loose/{i}"), b.place())))
+        // Those the keepers fetch are not the player's business any more.
+        let out = self.fauna.strays().filter(|_| self.tasks.loose.is_some());
+        stop.into_iter().chain(out.map(|(i, b, _)| (format!("zoo/loose/{i}"), b.place())))
     }
 }
 

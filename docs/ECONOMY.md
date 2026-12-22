@@ -20,6 +20,7 @@ in play. Everything in the second is a constant in `crates/oc-economy`, or for c
 | All nine shops of one's own | $300–3,800 a day each | about $2,900 | They cost $73,800; one has to go and collect |
 | Fishing | $1–84 a fish, a tuna up to $350; the box holds twelve | about $80 from the quay by day, $230 at night, $300–350 out of a boat | With a full box and the way to the stall on the quay, where it is sold |
 | Games in the park | $10 basketball, $15 golf, $5 arcade, $10–25 air guns | $55 once a day | Only for a good result; a go costs $0, $5, $1 and $5 |
+| The zoo | $45 a pen and $60 in time: $240 the first feeding round; $60 an animal led home and $120 for all eight; $145 for the photo card, once | about $420, two rounds | *Rounds pay 100, 75, 50, 25 % and then nothing until tomorrow, $594 a day in all. The animals get out every third day at most ($600). Nothing while barred, nor for animals that shots, fists or other people's traffic drove home. Times are estimated, not yet played* |
 | Rent, after signing | $4,120 a day | about $860 | $10 from each of 412 addresses |
 
 ## What it goes to
@@ -105,6 +106,9 @@ sum. What the works fitted costs nothing, so that every part can be taken off ag
 The part `estate`: homes, businesses with the money that waits there, rent, aircraft, and how many stolen cars were sold today; less
 than 500 bytes with everything owned. Boats are in the water's part, cars in the list of cars. The part `workshop`: what is fitted, by
 the car's number; cars as the works made them have no line.
+
+The part `zoo`: the season ticket or else the photo card's bits, and three days as long as they are today: of the ticket, of being barred,
+of the open gates. How many feeding rounds were paid today is not saved.
 
 The part `leisure`: whether the player owns a rod, at most twelve fish, the heaviest of each kind, the best results and the last day of
 each prize.

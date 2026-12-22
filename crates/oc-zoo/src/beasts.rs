@@ -12,7 +12,7 @@ use crate::{
     lift,
     pose::{Look, Pose, pace},
     toward, turn,
-    wants::{News, Senses},
+    wants::{Car, News, Senses},
     yaw_of,
 };
 use glam::{Vec2, Vec3};
@@ -24,6 +24,24 @@ const DT: f32 = 1.0 / 30.0;
 const CHOICES: usize = 4;
 /// At most so many animals are solid at once.
 const SOLID: usize = 10;
+/// Whoever stands higher than this is safe from them.
+const REACHED: f32 = 1.2;
+/// So many seconds lie between two warnings in words.
+const TOLD: f32 = 20.0;
+/// The player's car leads them home while it is slower than this; faster, it only chases them.
+const SLOW: f32 = 8.0;
+
+/// Those that get out, and where they are found.
+const OUT: [(Kind, usize, Vec2); 8] = [
+    (Kind::Elephant, 1, v(-318.0, -738.0)),
+    (Kind::Giraffe, 0, v(-306.0, -676.0)),
+    (Kind::Zebra, 0, v(-318.0, -610.0)),
+    (Kind::Zebra, 1, v(-277.0, -618.0)),
+    (Kind::Ostrich, 0, v(-262.0, -688.0)),
+    (Kind::Penguin, 0, v(-284.0, -735.0)),
+    (Kind::Penguin, 1, v(-286.0, -733.0)),
+    (Kind::Penguin, 2, v(-340.0, -728.0)),
+];
 
 /// Where a habit happens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -226,6 +244,10 @@ pub struct Stray {
     pub shy: f32,
     /// 1 on the way to its gate, 2 through it.
     pub leg: u8,
+    /// It was the player, and nothing that hurts, who last set it on its way.
+    pub mine: bool,
+    /// The keepers have taken over.
+    pub late: bool,
 }
 
 /// What it does when it has arrived.
@@ -444,6 +466,8 @@ pub struct Fauna {
     theft: Option<Theft>,
     /// Seconds until the monkeys think of money again.
     honest: f32,
+    /// Seconds until the player is told again that somebody in a pen minds them.
+    told: f32,
     luck: Luck,
     rest: f32,
 }
@@ -497,7 +521,17 @@ impl Fauna {
                 }
             }
         }
-        Fauna { list, meals: [0.0; 17], waits: [12.0, 20.0, 45.0], marches: [None; 3], theft: None, honest: 5.0, luck, rest: 0.0 }
+        Fauna {
+            list,
+            meals: [0.0; 17],
+            waits: [12.0, 20.0, 45.0],
+            marches: [None; 3],
+            theft: None,
+            honest: 5.0,
+            told: 0.0,
+            luck,
+            rest: 0.0,
+        }
     }
 
     /// Runs on in steps of the same length, whatever the picture does.
@@ -537,7 +571,9 @@ impl Fauna {
         let b = &mut self.list[i];
         let pen = &PENS[b.pen];
         let p = b.place();
-        let hero = s.hero.filter(|h| h.on_foot && pen.holds(flat(h.at)) && pen.own(flat(h.at)).y > pen.brink() - 0.4);
+        let within = |p: Vec2| pen.holds(p) && pen.own(p).y > pen.brink() - 0.4;
+        // On a rock or a roof one is out of reach.
+        let hero = s.hero.filter(|h| h.on_foot && h.at.y < REACHED && within(flat(h.at)));
         match b.mood {
             Mood::Calm => {
                 let Some(h) = hero else { return };
@@ -550,6 +586,12 @@ impl Fauna {
                         b.plan = None;
                         b.hoarse = 0.0;
                         b.speak(1.0, news);
+                        // Once for all lions.
+                        if s.time > self.told || s.time < self.told - TOLD {
+                            self.told = s.time + TOLD;
+                            let name = b.kind().name().to_uppercase();
+                            news.push(News::Tell(format!("THE {name} HAS SEEN YOU. THIS IS THE POLITE PART.")));
+                        }
                     } else if far < minds {
                         b.mood = Mood::Flees(4.0);
                         b.plan = None;
@@ -634,7 +676,7 @@ impl Fauna {
                 continue;
             }
             if let Some(stray) = &mut b.stray {
-                stray.shy = stray.shy.max(8.0);
+                (stray.shy, stray.mine) = (stray.shy.max(8.0), false);
                 continue;
             }
             b.mood = Mood::Flees(7.0);
@@ -673,9 +715,10 @@ impl Fauna {
             b.plan = None;
             // One that is out, or too small to be brave, goes home.
             match &mut b.stray {
-                Some(stray) => stray.shy = 8.0,
+                Some(stray) => (stray.shy, stray.mine) = (8.0, false),
                 None if b.look.size < 0.8 => b.mood = Mood::Flees(5.0),
-                None => b.mood = Mood::Charges(5.0),
+                // A moment to think better of it.
+                None => b.mood = Mood::Warns(1.0),
             }
         }
         calm
@@ -1358,21 +1401,16 @@ impl Fauna {
 
     // ---- out ------------------------------------------------------------------------------------------------------------
 
+    /// Whether nobody would see them vanish from their pens and stand somewhere else.
+    pub fn may_go(&self, s: &Senses) -> bool {
+        let goes = |b: &&Beast| OUT.iter().any(|o| (o.0, o.1) == (b.kind(), b.kin));
+        OUT.iter().all(|o| s.unseen(o.2)) && self.list.iter().filter(goes).all(|b| s.unseen(b.place()))
+    }
     /// The gates were open: some are out already.
     pub fn let_out(&mut self) {
-        const OUT: [(Kind, usize, Vec2); 8] = [
-            (Kind::Elephant, 1, v(-318.0, -738.0)),
-            (Kind::Giraffe, 0, v(-306.0, -676.0)),
-            (Kind::Zebra, 0, v(-318.0, -610.0)),
-            (Kind::Zebra, 1, v(-277.0, -618.0)),
-            (Kind::Ostrich, 0, v(-262.0, -688.0)),
-            (Kind::Penguin, 0, v(-284.0, -735.0)),
-            (Kind::Penguin, 1, v(-286.0, -733.0)),
-            (Kind::Penguin, 2, v(-340.0, -728.0)),
-        ];
         for (kind, kin, about) in OUT {
             if let Some(b) = self.list.iter_mut().find(|b| b.kind() == kind && b.kin == kin) {
-                b.stray = Some(Stray { about, led: false, shy: 0.0, leg: 0 });
+                b.stray = Some(Stray { about, led: false, shy: 0.0, leg: 0, mine: false, late: false });
                 b.look.at = lift(about, 0.0);
                 b.look.ground = Some(0.0);
                 b.was = (b.look.at, b.look.yaw, b.look.phase);
@@ -1381,14 +1419,15 @@ impl Fauna {
             }
         }
     }
-    /// Whoever is still out is fetched by the keepers.
-    pub fn fetch(&mut self) {
-        for b in self.list.iter_mut().filter(|b| b.stray.is_some()) {
-            b.stray = None;
-            b.look.at = lift(PENS[b.pen].gate_in(), 0.0);
-            b.was = (b.look.at, b.look.yaw, b.look.phase);
-            (b.mood, b.plan, b.left) = (Mood::Calm, None, 1.0);
-        }
+    /// The keepers take over: whoever is still out goes home, and is there as soon as nobody looks.
+    pub fn recall(&mut self) {
+        self.list.iter_mut().filter_map(|b| b.stray.as_mut()).for_each(|t| t.late = true);
+    }
+    /// The player is gone: everybody is where they belong. True when a monkey still had their money.
+    pub fn forget(&mut self) -> bool {
+        self.list.iter_mut().filter(|b| b.stray.is_some()).for_each(Beast::fetched);
+        self.honest = 5.0;
+        self.theft.take().is_some_and(|t| t.has)
     }
     pub fn strays(&self) -> impl Iterator<Item = (usize, &Beast, &Stray)> {
         self.list.iter().enumerate().filter_map(|(i, b)| Some((i, b, b.stray.as_ref()?)))
@@ -1402,15 +1441,24 @@ impl Fauna {
         let hurry = (build.run * 0.5).max(2.0);
         if let Mood::Down(left) = b.mood {
             b.mood = if left > 0.0 { Mood::Down(left - DT) } else { Mood::Calm };
-            stray.shy = 6.0;
+            (stray.shy, stray.mine) = (6.0, false);
             b.stray = Some(stray);
             return;
         }
         b.mood = Mood::Calm;
         stray.shy = (stray.shy - DT).max(0.0);
-        // A vehicle that comes near is an argument.
-        if s.cars.iter().any(|(at, speed)| at.distance(p) < 7.0 + girth && speed.length() > 1.5) {
+        if stray.late {
+            if s.unseen(p) && s.unseen(pen.gate_in()) {
+                b.fetched();
+                return;
+            }
+            stray.shy = stray.shy.max(1.0);
+        }
+        // A vehicle that comes near is an argument. The player's own is a good one while it is slow.
+        let near = |c: &&Car| c.at.distance(p) < 7.0 + girth && c.speed.length() > 1.5;
+        if s.cars.iter().any(|c| near(&c)) {
             stray.shy = stray.shy.max(3.0);
+            stray.mine = s.cars.iter().filter(near).any(|c| c.mine && c.speed.length() < SLOW);
         }
         let far = s.hero.filter(|h| h.bucket && h.on_foot).map(|h| (flat(h.at).distance(p), flat(h.at)));
         let was = stray.led;
@@ -1419,6 +1467,7 @@ impl Fauna {
             b.hoarse = b.hoarse.min(0.0);
             b.speak(0.6, news);
         }
+        stray.mine |= stray.led;
         let home = p.distance(pen.gate_out());
         if stray.leg == 0 && (home < 9.0 && (stray.led || stray.shy > 0.0) || home < 2.5) {
             stray.leg = 1;
@@ -1437,7 +1486,7 @@ impl Fauna {
                     b.stray = None;
                     (b.plan, b.left) = (None, 0.5);
                     b.speak(0.6, news);
-                    news.push(News::Home(kind));
+                    news.push(News::Home(kind, stray.mine));
                     return;
                 }
             }
@@ -1488,13 +1537,13 @@ impl Fauna {
         b.stray = Some(stray);
     }
 
-    /// The horn drives them.
-    pub fn horn(&mut self, at: Vec2) {
+    /// A horn drives them; `mine` when it is the player's.
+    pub fn horn(&mut self, at: Vec2, mine: bool) {
         for b in &mut self.list {
             if b.place().distance(at) < 35.0
                 && let Some(stray) = &mut b.stray
             {
-                stray.shy = 7.0;
+                (stray.shy, stray.mine) = (7.0, mine);
             }
         }
     }
@@ -1584,6 +1633,13 @@ impl Fauna {
 }
 
 impl Beast {
+    /// Stands in its pen again.
+    fn fetched(&mut self) {
+        self.stray = None;
+        self.look.at = lift(PENS[self.pen].gate_in(), 0.0);
+        self.was = (self.look.at, self.look.yaw, self.look.phase);
+        (self.mood, self.plan, self.left) = (Mood::Calm, None, 1.0);
+    }
     /// Away from a place, as far as the pen goes.
     fn flee(&mut self, from: Vec2) {
         let pen = &PENS[self.pen];

@@ -22,7 +22,8 @@
 //!   this hour first
 //! - `wildlife kind [metres]`: the same with a wild animal; `wildlife put kind [metres]`: one or a group of them so far ahead;
 //!   `wildlife soon [s]`: the next errand with an animal, once there is a place for it; `wildlife mark [metres]`: to where it goes on
-//! - `zoo kind`: looks at the nearest animal of the zoo of that kind for a second; `zoo loose`: its gates were left open;
+//! - `zoo kind [metres]`: looks at the nearest animal of the zoo of that kind for a second; with metres it sets the player down so
+//!   far from it, in its pen too; `zoo loose`: its gates were left open;
 //!   `zoo goal`: to the pen where the feeding round goes on
 //! - `roam seconds [model|says text]`: runs to and fro about the place, until the model is near or somebody says it, as somebody does who is hunted; with `guard` handcuffs are always shaken off
 //! - `frames seconds name`: lets the frames run free and measures them, and of slow ones tells where the time went
@@ -1376,9 +1377,14 @@ fn act(
             let high = |b: &oc_zoo::beasts::Beast| b.look.at + Vec3::Y * b.kind().build().back * 0.6 * b.look.size;
             match all.map(high).min_by(|a, b| a.distance(w.me.at).total_cmp(&b.distance(w.me.at))) {
                 None => done = (t > 4.0).then_some(false),
-                Some(at) => {
+                Some(at) if word(2).is_empty() => {
                     play.look(&w, &mut hands, at);
                     done = (t > 1.0).then_some(true);
+                }
+                Some(at) => {
+                    let body = Body { at: at.with_y(0.0), half: Vec3::splat(0.2), ..default() };
+                    place = watch::place_near(&w.game.solids, &body, number(2, 5.0));
+                    done = place.is_some().then_some(true).or((t > 4.0).then_some(false));
                 }
             }
         }

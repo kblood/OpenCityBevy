@@ -25,6 +25,8 @@ const BONUS: i64 = 60;
 pub const EACH: i64 = 60;
 pub const ALL_HOME: i64 = 120;
 const PATIENCE: f32 = 660.0;
+/// What each further round of a day pays, in percent. After the last one there is none until tomorrow.
+const PARTS: [i64; 4] = [100, 75, 50, 25];
 
 /// The pens on a round, in the order one walks past them.
 const ALONG: [usize; 9] = [OSTRICHES, KANGAROOS, BEARS, FLAMINGOS, TORTOISES, RHINOS, TIGER, GORILLAS, MONKEYS];
@@ -36,12 +38,28 @@ pub struct Round {
     pub done: usize,
     /// Seconds since it began.
     pub time: f32,
+    /// What it pays, in percent, and the day it began.
+    part: i64,
+    day: u32,
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Loose {
     pub all: usize,
     pub home: usize,
+    /// How many of those the player brought.
+    pub brought: usize,
     pub time: f32,
+}
+
+/// All that is saved.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Kept {
+    pub season: bool,
+    pub card: u32,
+    /// Days: of the ticket, on which the player may not come in, on which some got out.
+    pub ticket: Option<u32>,
+    pub barred: Option<u32>,
+    pub fled: Option<u32>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -55,6 +73,8 @@ pub struct Tasks {
     /// One bit for each kind on the card.
     card: u32,
     pub round: Option<Round>,
+    /// A day, and how many rounds were paid on it.
+    rounds: (u32, usize),
     /// A bucket for those that got out.
     lure: bool,
     pub loose: Option<Loose>,
@@ -64,8 +84,15 @@ pub struct Tasks {
 
 impl Tasks {
     /// As after loading a game.
-    pub fn with(season: bool) -> Tasks {
-        Tasks { season, ..Tasks::default() }
+    pub fn with(k: Kept) -> Tasks {
+        Tasks { season: k.season, card: k.card, ticket: k.ticket, barred: k.barred, fled: k.fled, ..Tasks::default() }
+    }
+    pub fn kept(&self) -> Kept {
+        Kept { season: self.season, card: self.card, ticket: self.ticket, barred: self.barred, fled: self.fled }
+    }
+    /// What a round pays now, in percent.
+    pub fn part(&self, day: u32) -> Option<i64> {
+        PARTS.get(if self.rounds.0 == day { self.rounds.1 } else { 0 }).copied()
     }
     /// The turnstile lets the player through.
     pub fn admitted(&self, day: u32) -> bool {
@@ -131,22 +158,28 @@ impl Tasks {
         }
     }
 
-    pub fn sets_out(&mut self, luck: &mut Luck, news: &mut Vec<News>) {
+    pub fn sets_out(&mut self, day: u32, luck: &mut Luck, news: &mut Vec<News>) {
+        let Some(part) = self.part(day) else { return };
         let first = luck.below(ALONG.len());
         let pens = std::array::from_fn(|i| ALONG[(first + i) % ALONG.len()]);
-        self.round = Some(Round { pens, done: 0, time: 0.0 });
-        news.push(News::Reply(format!("FEEDING ROUND: FIRST THE {}. ${TIP} EACH, MORE IF YOU ARE QUICK.", PENS[pens[0]].name)));
+        self.round = Some(Round { pens, done: 0, time: 0.0, part, day });
+        let (first, tip) = (PENS[pens[0]].name, TIP * part / 100);
+        news.push(News::Reply(format!("FEEDING ROUND: FIRST THE {first}. ${tip} EACH, MORE IF YOU ARE QUICK.")));
     }
     /// Tips the food out where it belongs; which pen that is.
     pub fn tips_out(&mut self, news: &mut Vec<News>) -> Option<usize> {
         let r = self.round.as_mut()?;
         let pen = r.pens[r.done];
         r.done += 1;
-        news.push(News::Pay { amount: TIP, why: "Feeding round at the zoo" });
+        if r.done == 1 {
+            // From the first bucket on it counts.
+            self.rounds = (r.day, if self.rounds.0 == r.day { self.rounds.1 + 1 } else { 1 });
+        }
+        news.push(News::Pay { amount: TIP * r.part / 100, why: "Feeding round at the zoo" });
         if r.done < STOPS {
             news.push(News::Reply(format!("NEXT: {}", PENS[r.pens[r.done]].name)));
         } else if r.time < IN_TIME {
-            news.push(News::Pay { amount: BONUS, why: "Quick feeding round" });
+            news.push(News::Pay { amount: BONUS * r.part / 100, why: "Quick feeding round" });
             news.push(News::Reply("ROUND DONE, AND IN TIME. THE HIPPO WOULD CLAP IF IT COULD.".into()));
             self.round = None;
         } else {
@@ -157,7 +190,7 @@ impl Tasks {
     }
 
     pub fn opens(&mut self, day: u32, all: usize, news: &mut Vec<News>) {
-        self.loose = Some(Loose { all, home: 0, time: 0.0 });
+        self.loose = Some(Loose { all, home: 0, brought: 0, time: 0.0 });
         (self.fled, self.round, self.lure) = (Some(day), None, false);
         news.push(News::Big("THE GATES ARE OPEN".into()));
         news.push(News::Tell(format!("{all} ANIMALS ARE OUT. LEAD THEM HOME WITH A BUCKET, YOUR HORN OR A SLOW CAR. NOBODY GETS HURT.")));
@@ -169,15 +202,24 @@ impl Tasks {
         self.lure = true;
         news.push(News::Reply("GO NEAR THEM, THEN WALK. THEY FOLLOW THE BUCKET, NOT YOU.".into()));
     }
-    /// One is back in its pen.
-    pub fn comes_home(&mut self, kind: Kind, news: &mut Vec<News>) {
+    /// One is back in its pen. The zoo pays whoever `brought` it, but nobody who is not welcome today.
+    pub fn comes_home(&mut self, kind: Kind, brought: bool, day: u32, news: &mut Vec<News>) {
+        let thanks = brought && !self.is_barred(day);
         let Some(l) = &mut self.loose else { return };
         l.home += 1;
-        news.push(News::Pay { amount: EACH, why: "Brought an animal home" });
+        if thanks {
+            l.brought += 1;
+            news.push(News::Pay { amount: EACH, why: "Brought an animal home" });
+        }
         if l.home < l.all {
-            news.push(News::Tell(format!("THE {} IS HOME. {} TO GO.", kind.name().to_uppercase(), l.all - l.home)));
+            let how = if thanks { "IS HOME." } else { "RAN HOME BY ITSELF. NOBODY PAYS FOR THAT." };
+            news.push(News::Tell(format!("THE {} {how} {} TO GO.", kind.name().to_uppercase(), l.all - l.home)));
         } else {
-            news.push(News::Pay { amount: ALL_HOME, why: "The zoo is complete" });
+            // For all of them, or a part of it.
+            let bonus = ALL_HOME * l.brought as i64 / l.all.max(1) as i64;
+            if bonus > 0 && self.barred != Some(day) {
+                news.push(News::Pay { amount: bonus, why: "The zoo is complete" });
+            }
             news.push(News::Big("ALL HOME".into()));
             news.push(News::Tell("THE ZOO IS COMPLETE. THEY HAVE COUNTED THE PENGUINS TWICE.".into()));
             news.push(News::Radio("Tamarind Zoo is complete again. The penguins say they had been meaning to come back anyway."));
@@ -213,7 +255,10 @@ impl Tasks {
         true
     }
     /// The player has gone away.
-    pub fn leave(&mut self) {
+    pub fn leave(&mut self, news: &mut Vec<News>) {
+        if self.loose.is_some() {
+            news.push(News::Tell("YOU ARE FAR FROM THE ZOO. ITS KEEPERS BRING THE REST HOME.".into()));
+        }
         (self.loose, self.round, self.lure) = (None, None, false);
     }
 }

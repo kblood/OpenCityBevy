@@ -312,6 +312,8 @@ pub fn plan(
         {
             job.at = i.at;
         }
+        // Medics walk in where no street leads; hoses and hooks do not reach that far.
+        let kerb = |to: Vec3| town.solids.car_stop(flat(to)).filter(|_| need == Need::Medic).unwrap_or(flat(to));
         let danger = unit.job.and_then(|j| r.danger.wait_for(at, flat(j.at)));
         let aboard = unit.crew.iter().filter(|c| r.alive(**c)).all(|c| r.person(*c).is_some_and(|f| f.car == Some(car)));
         let driver = vehicle.seats[0].is_some_and(|d| r.alive(d) && unit.crew.contains(&d));
@@ -330,7 +332,7 @@ pub fn plan(
                 } else if let Some(job) = unit.job
                     && !unit.waits
                 {
-                    let far = at.distance(flat(job.at));
+                    let far = at.distance(kerb(job.at));
                     // At its place at the kerb; or as near as it gets.
                     let ended = unit.go.path.length() > 0.0 && unit.go.left() < unit.kind.short + 4.0;
                     let there = match unit.park {
@@ -360,6 +362,11 @@ pub fn plan(
                 }
             }
             Duty::Pack => {
+                // Whoever still walks back from such a place is waited for.
+                let walks = |c: &Entity| r.alive(*c) && r.person(*c).is_some_and(|f| town.solids.car_stop(flat(f.at)).is_some());
+                if unit.crew.iter().any(walks) && unit.watch.walks(dt) {
+                    unit.since = now;
+                }
                 let waited = now - unit.since;
                 if aboard && driver || waited > BOARDS && driver {
                     let more = unit.job.is_some() && !unit.watch.over();
@@ -404,7 +411,7 @@ pub fn plan(
         let (pace, short) = if unit.duty == Duty::Go
             && let Some(job) = unit.job
         {
-            let goal = danger.unwrap_or(flat(job.at));
+            let goal = danger.unwrap_or(kerb(job.at));
             let moved = unit.goal.distance(goal) > 6.0 || unit.go.path.length() == 0.0;
             let stays = unit.waits && unit.parked() && r.danger.at(at).is_none();
             if moved && !stays && now - unit.planned_at > REPLAN && !unit.go.backing() {

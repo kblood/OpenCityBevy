@@ -653,6 +653,41 @@ pub fn route(from: Vec2, to: Vec2, wide: bool) -> Vec<Vec2> {
     out
 }
 
+/// Before the entrance, where people stand about.
+const FORECOURT: Rect = [-360.0, -711.0, -240.0, -645.0];
+
+/// Where a car stops for somebody in the zoo or before its gate: on the street. No road the city knows of leads nearer.
+pub fn car_stop(p: Vec2) -> Option<Vec2> {
+    (inside(GROUNDS, p, 0.0) || inside(FORECOURT, p, 0.0)).then_some(NODES[17])
+}
+/// The next place on foot for police and medics on their way in or out: through the wide gate and along the paths. It is `to` itself
+/// when the hedge is not between, or when that is near.
+pub fn way_on(from: Vec2, to: Vec2) -> Vec2 {
+    let (inner, outer) = (NODES[13], NODES[14]);
+    let before_gate = (from.x - ROAD_X).abs() < 2.0 && (-717.0..-702.0).contains(&from.y);
+    match (inside(GROUNDS, from, 0.0), inside(GROUNDS, to, 0.0)) {
+        (false, false) => to,
+        (false, true) if before_gate => inner,
+        (true, false) if before_gate => outer,
+        // Round the hedge, if they come from behind it.
+        (false, true) if from.y < GROUNDS[3] + 1.0 => {
+            let side = if from.x < ROAD_X { GROUNDS[0] - 5.0 } else { GROUNDS[2] + 5.0 };
+            let beside = from.x < GROUNDS[0] - 3.0 || from.x > GROUNDS[2] + 3.0;
+            // Between the hedge and the gate there is nothing to walk round.
+            let front = from.y > GROUNDS[3] - 1.0;
+            v(if front { from.x } else { side }, if front || beside { GROUNDS[3] + 5.0 } else { GROUNDS[1] - 5.0 })
+        }
+        (false, true) => outer,
+        (true, there) => {
+            let to = if there { to } else { inner };
+            if there && from.distance(to) < 18.0 {
+                return to;
+            }
+            route(from, to, true).into_iter().find(|q| q.distance(from) > 1.6).unwrap_or(to)
+        }
+    }
+}
+
 /// Where an animal that got out may be: paths, plaza, the wide gate, the road, the field and the near side of the street.
 pub fn abroad(p: Vec2) -> Vec2 {
     // The plaza as far as the path behind it, without a gap between them.

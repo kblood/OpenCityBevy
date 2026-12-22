@@ -10,7 +10,7 @@ use crate::{
 };
 use bevy::{mesh::MeshTag, prelude::*};
 use oc_camera::wants::{Taken, Wildlife};
-use oc_city::collide::Obb;
+use oc_city::collide::{Obb, Yard};
 use oc_contract::{Phase, Town, View};
 use oc_figures::wants::Colours;
 use oc_sky::wants::Light;
@@ -18,6 +18,7 @@ use oc_sound::wants::RadioNews;
 use oc_vehicles::wants::ChangeSolids;
 use oc_zoo::{
     build::{self, PIECES},
+    layout::{car_stop, way_on},
     plugin::is_ours,
     shape::{self, Shape},
     wants::{Bulk, Dress, OnAir, Sights, Snapped, ZooMesh},
@@ -43,7 +44,11 @@ fn walls(town: Option<ResMut<Town>>, game: Option<ResMut<Game>>, mut built: Loca
     }
     if let (Some(mut town), Some(mut game)) = (town, game) {
         *built = true;
-        solids::edit(&mut town, &mut game, |world| world.add(build::solids()));
+        solids::edit(&mut town, &mut game, |world| {
+            world.add(build::solids());
+            // Police and medics know the way in.
+            world.yards.push(Yard { stop: car_stop, next: way_on });
+        });
     }
 }
 

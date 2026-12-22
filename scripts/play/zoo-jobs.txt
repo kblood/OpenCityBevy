@@ -1,4 +1,4 @@
-# The zoo: a picture for the photo card, a whole feeding round, and what a rhino thinks of visitors. Under 2 minutes.
+# The zoo: a picture for the photo card, and a whole feeding round. Under 2 minutes.
 #   node scripts/smoke.mjs --play scripts/play/zoo-jobs.txt --limit 240 --out test-results/zoo-jobs
 wait 2
 tap backspace 3
@@ -63,16 +63,4 @@ tap e
 wait 1
 reads 4 round done
 shot 25c-round-done
-state
-
-# ---- somebody climbed in: a warning, then a push
-heal
-place -243 -855 180
-wait 1.5
-zoo rhino
-shot 26-warning
-wait 5
-shot 27-knocked-over
-place -291 -700 0
-heal
 state

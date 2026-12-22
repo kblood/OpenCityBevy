@@ -81,11 +81,53 @@ fn people_come_with_the_player_and_go_with_them_but_not_those_of_others() {
     (0..3).for_each(|_| app.update());
     let marks = |app: &App| app.world().resource::<Blips>().0.keys().filter(|k| k.starts_with("zoo/loose")).count();
     assert!(marks(&app) >= 6);
+    app.world_mut().resource_mut::<Messages<Notice>>().clear();
 
     put(&mut app, Vec2::ZERO);
     (0..3).for_each(|_| app.update());
     assert!(ours(&mut app).is_empty() && app.world().get_entity(all[0]).is_ok());
     assert!(marks(&app) == 0 && app.world().resource::<Bulk>().0.is_empty());
+    let told: Vec<String> = app.world_mut().resource_mut::<Messages<Notice>>().drain().map(|n| n.text).collect();
+    assert!(matches!(&told[..], [one] if one.contains("KEEPERS")), "{told:?}");
+}
+
+#[test]
+fn the_players_own_horn_drives_an_animal_home() {
+    let mut app = game(NODES[8]);
+    app.update();
+    app.world_mut().write_message(OpenGates);
+    app.update();
+    let first = |app: &App| {
+        let zoo = app.world().resource::<Grounds>().zoo.as_ref().unwrap();
+        zoo.fauna.strays().next().map(|(_, b, t)| (b.place(), t.shy, t.mine)).unwrap()
+    };
+    let (at, shy, mine) = first(&app);
+    assert!(shy == 0.0 && !mine);
+    put(&mut app, at + Vec2::X * 12.0);
+    let me = app.world_mut().query_filtered::<Entity, With<Player>>().single(app.world()).unwrap();
+    let vehicle = Vehicle { seats: [Some(me), None, None, None], ..default() };
+    let body = Body { at: lift(at + Vec2::X * 12.0, 0.5), half: Vec3::new(0.9, 0.7, 2.2), ..default() };
+    let car = app.world_mut().spawn((body, vehicle, Owner("core"))).id();
+    app.world_mut().entity_mut(me).insert(Seated { car, seat: 0 });
+    (0..3).for_each(|_| app.update());
+    assert!(!first(&app).2, "it only stands there");
+    app.world_mut().get_mut::<Vehicle>(car).unwrap().horn = true;
+    (0..3).for_each(|_| app.update());
+    assert!(first(&app).1 > 6.0 && first(&app).2);
+}
+
+#[test]
+fn the_wide_gate_opens_for_police_and_for_nobody_else() {
+    let mut app = game(COUNTER);
+    let wide = crate::zoo::GATE_KEYS + build::Gate::Wide.key() as u32;
+    let shut = |app: &App| app.world().resource::<Bulk>().0.iter().any(|b| b.0 == wide);
+    let body = Body { at: lift(GATE + Vec2::Y * 6.0, 0.0), ..default() };
+    let who = app.world_mut().spawn((body, Person { role: Role::Officer, seed: 1 }, Act::Move, Owner("somebody"))).id();
+    (0..45).for_each(|_| app.update());
+    assert!(shut(&app));
+    app.world_mut().entity_mut(who).insert(Owner("police"));
+    (0..45).for_each(|_| app.update());
+    assert!(!shut(&app));
 }
 
 #[test]
@@ -116,25 +158,39 @@ fn the_key_buys_a_ticket_unless_somebody_else_has_the_prompt() {
 }
 
 #[test]
-fn only_a_season_ticket_is_saved() {
+fn tickets_the_card_and_the_days_are_saved_and_nothing_else() {
     let mut app = game(Vec2::ZERO);
-    app.world_mut().write_message(Saving);
-    app.update();
-    assert!(app.world().resource::<SaveParts>().0.is_empty());
-    app.world_mut().resource_mut::<SaveParts>().0.insert(US.into(), serde_json::json!({ "season": true }));
-    app.world_mut().write_message(Restored);
-    app.update();
+    let saved = |app: &mut App| {
+        app.world_mut().write_message(Saving);
+        app.update();
+        app.world().resource::<SaveParts>().0.get(US).cloned()
+    };
+    let load = |app: &mut App, part: Option<serde_json::Value>| {
+        let mut parts = app.world_mut().resource_mut::<SaveParts>();
+        parts.0.clear();
+        parts.0.extend(part.map(|p| (US.to_string(), p)));
+        app.world_mut().write_message(Restored);
+        app.update();
+    };
+    assert_eq!(saved(&mut app), None);
+    app.world_mut().resource_mut::<Clock>().day = 4;
+    let part = serde_json::json!({ "card": 5, "ticket": 4, "event": 4 });
+    load(&mut app, Some(part.clone()));
+    assert_eq!(saved(&mut app), Some(part.clone()), "also while there is no zoo");
     // Known before there is a zoo, and passed on to it.
     put(&mut app, NODES[8]);
     app.update();
-    assert!(app.world().resource::<Grounds>().zoo.as_ref().unwrap().tasks.season);
-    app.world_mut().resource_mut::<SaveParts>().0.clear();
-    app.world_mut().write_message(Saving);
-    app.update();
-    assert_eq!(app.world().resource::<SaveParts>().0[US], serde_json::json!({ "season": true }));
-    // An old game knows nothing of it.
-    app.world_mut().resource_mut::<SaveParts>().0.clear();
-    app.world_mut().write_message(Restored);
-    app.update();
-    assert!(!app.world().resource::<Grounds>().zoo.as_ref().unwrap().tasks.season);
+    let tasks = |app: &App| app.world().resource::<Grounds>().zoo.as_ref().unwrap().tasks.clone();
+    assert!(tasks(&app).admitted(4) && !tasks(&app).season && tasks(&app).fled == Some(4));
+    assert_eq!(saved(&mut app), Some(part));
+    // Tomorrow only the card is left of it.
+    app.world_mut().resource_mut::<Clock>().day = 5;
+    assert_eq!(saved(&mut app), Some(serde_json::json!({ "card": 5 })));
+    load(&mut app, Some(serde_json::json!({ "season": true, "barred": 5 })));
+    assert!(tasks(&app).season && !tasks(&app).admitted(5) && tasks(&app).admitted(6));
+    // An old game knows only of the season ticket, or of nothing at all.
+    load(&mut app, Some(serde_json::json!({ "season": true })));
+    assert!(tasks(&app).admitted(5));
+    load(&mut app, None);
+    assert!(!tasks(&app).season && saved(&mut app).is_none());
 }

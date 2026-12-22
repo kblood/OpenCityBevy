@@ -7,7 +7,7 @@ use crate::{
     flat,
     layout::*,
     turn,
-    wants::{News, Senses},
+    wants::{Hero, News, Senses},
     yaw_of,
 };
 use glam::Vec2;
@@ -143,6 +143,8 @@ pub struct Cast {
 pub struct Folks {
     pub list: Vec<Folk>,
     next: u32,
+    /// How many have come since the player did.
+    fresh: u32,
     luck: Luck,
     /// Seconds until somebody new comes.
     wait: f32,
@@ -292,7 +294,13 @@ impl Folk {
 
 impl Folks {
     pub fn new(seed: u64) -> Folks {
-        Folks { list: Vec::new(), next: 1, luck: Luck(seed), wait: 0.0, told: (u32::MAX, 0), chase: 0.0 }
+        Folks { list: Vec::new(), next: 1, fresh: 0, luck: Luck(seed), wait: 0.0, told: (u32::MAX, 0), chase: 0.0 }
+    }
+
+    /// The player has gone away, and so does everybody else. When they come back, the zoo fills again as it did the first time.
+    pub fn leave(&mut self) {
+        self.list.clear();
+        (self.fresh, self.wait, self.chase) = (0, 0.0, 0.0);
     }
 
     /// What the game says about somebody: where they are, and whether they can do what they want. `None`: there is nobody.
@@ -329,7 +337,7 @@ impl Folks {
             }
             match f.job {
                 Job::Visitor => self.visits(i, s, cast, dt),
-                Job::Night => self.watches(i, s, dt, news),
+                Job::Night => self.watches(i, s, cast, dt, news),
                 _ => self.works(i, s, cast, dt, news),
             }
             self.speaks(i, s, cast, news);
@@ -349,12 +357,20 @@ impl Folks {
                 (f.at, f.yaw) = post(job, s.hour, cast.loose);
                 f.mark = f.at;
                 f.face = Some(f.yaw);
-                // Nobody is made in front of the player, but whoever sells the tickets is needed.
-                if far(f.at) || self.next < 8 {
-                    self.next += 1;
-                    self.list.push(f);
-                    return;
+                // Nobody is made in front of the player, except in the first moments. Later they come on foot.
+                if !far(f.at) && self.fresh >= STAFF.len() as u32 {
+                    let Some(from) = [IN_YARD.0, PAVEMENT[0], PAVEMENT[1]]
+                        .into_iter()
+                        .filter(|p| far(*p))
+                        .min_by(|a, b| a.distance(f.at).total_cmp(&b.distance(f.at)))
+                    else {
+                        continue;
+                    };
+                    (f.at, f.mark) = (from, from);
                 }
+                (self.next, self.fresh) = (self.next + 1, self.fresh + 1);
+                self.list.push(f);
+                return;
             }
         }
         let many = self.list.iter().filter(|f| f.job == Job::Visitor).count();
@@ -374,10 +390,10 @@ impl Folks {
             return;
         }
         f.mark = f.at;
-        self.next += 1;
+        (self.next, self.fresh) = (self.next + 1, self.fresh + 1);
         self.list.push(f);
         // In the first moments the zoo fills; later they come one by one.
-        self.wait = if self.next < 20 { 0.1 } else { 6.0 };
+        self.wait = if self.fresh < 19 { 0.1 } else { 6.0 };
     }
 
     fn visits(&mut self, i: usize, s: &Senses, cast: &Cast, dt: f32) {
@@ -488,7 +504,7 @@ impl Folks {
     }
 
     /// Round and round, and after whoever should not be here.
-    fn watches(&mut self, i: usize, s: &Senses, dt: f32, news: &mut Vec<News>) {
+    fn watches(&mut self, i: usize, s: &Senses, cast: &Cast, dt: f32, news: &mut Vec<News>) {
         const ROUND: [usize; 9] = [9, 0, 1, 8, 5, 4, 3, 8, 7];
         let f = &mut self.list[i];
         if f.scared > 0.0 {
@@ -496,7 +512,9 @@ impl Folks {
             f.stays(Does::Cower);
             return;
         }
-        let hero = s.hero.filter(|h| h.on_foot && inside(GROUNDS, flat(h.at), 0.0));
+        // Whoever helps here, or has other business and other people after them, he leaves alone.
+        let his = |h: &Hero| !h.seated && !h.busy && !h.hunted && !h.bucket && !cast.loose;
+        let hero = s.hero.filter(|h| his(h) && inside(GROUNDS, flat(h.at), 0.0));
         let to = hero.map(|h| flat(h.at) - f.at);
         let sees = to.is_some_and(|d| {
             let far = d.length();
@@ -579,7 +597,12 @@ impl Folks {
     }
     /// Whether one of those who work here is so near to a place.
     pub fn staff_near(&self, at: Vec2, reach: f32) -> bool {
-        self.list.iter().any(|f| !matches!(f.job, Job::Visitor | Job::Night) && f.up && f.fate == Fate::Here && f.at.distance(at) < reach)
+        let serves = |f: &Folk| !matches!(f.job, Job::Visitor | Job::Night) && f.up && f.scared <= 0.0 && f.fate == Fate::Here;
+        self.list.iter().any(|f| serves(f) && f.at.distance(at) < reach)
+    }
+    /// Whether whoever has this job stands where they work and has a hand free.
+    pub fn serves(&self, job: Job) -> bool {
+        self.list.iter().any(|f| f.job == job && f.up && f.scared <= 0.0 && f.fate == Fate::Here && f.path.is_empty())
     }
     /// Whether somebody of ours is about to go through the turnstile.
     pub fn at_stile(&self) -> bool {

@@ -18,7 +18,7 @@ place -284.5 -705.8 180
 wait 1
 reads 4 buy a ticket
 tap e
-wait 1
+reads 4 valid
 shot 03-ticket
 place -291 -706.5 180
 wait 1

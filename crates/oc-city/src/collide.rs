@@ -153,9 +153,19 @@ fn crowns<'a>(trees: impl Iterator<Item = &'a Tree>) -> Crowns {
     cells
 }
 
+/// Ground behind a hedge or a wall with one way in for those who are called there, such as the zoo.
+#[derive(Clone, Copy)]
+pub struct Yard {
+    /// Where a car stops for this place; `None` when that is not in there.
+    pub stop: fn(Vec2) -> Option<Vec2>,
+    /// The next place on foot from the first to the second: the second itself when nothing is between.
+    pub next: fn(Vec2, Vec2) -> Vec2,
+}
+
 /// Cheap to clone.
 #[derive(Clone, Default)]
 pub struct World {
+    pub yards: Vec<Yard>,
     /// Without it everything is flat, and [`stay_in_world`] keeps all from the water.
     pub shore: Option<Shore>,
     /// All that stays. Some 13 MB, so every copy of the world shares it, and it is never written to.
@@ -376,6 +386,15 @@ impl World {
         }
         stay_in_world(p, radius).distance_squared(p) < 1e-4
             || p.x > QUAY && outland::isle(p) < KNEE_DEEP && self.shore.is_some_and(|s| (KNEE_DEEP..-1e-3).contains(&(s.bed)(p)))
+    }
+
+    /// Where a car stops for somebody at a place no street leads to.
+    pub fn car_stop(&self, p: Vec2) -> Option<Vec2> {
+        self.yards.iter().find_map(|y| (y.stop)(p))
+    }
+    /// Where to walk first on the way to a place.
+    pub fn way_on(&self, from: Vec2, to: Vec2) -> Vec2 {
+        self.yards.iter().fold(to, |to, y| (y.next)(from, to))
     }
 
     /// Where on foot one gets nearest to somebody in the water: straight to the shore from them.
