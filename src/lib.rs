@@ -1,3 +1,4 @@
+pub mod blinkers;
 pub mod bot;
 pub mod car;
 pub mod citymesh;
@@ -8,6 +9,7 @@ pub mod game;
 pub mod headless;
 pub mod join;
 pub mod look;
+pub mod passenger;
 pub mod play;
 pub mod player;
 pub mod ride;

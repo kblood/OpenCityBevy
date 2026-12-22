@@ -197,7 +197,7 @@ fn blocks_near(cars: &Cars, fleet: &Fleet, at: Vec3) -> Vec<Block> {
 }
 
 /// Takes the wheel away from whoever guided this car: it brakes, and it is core's from now on.
-fn seize(car: &mut (Mut<Built>, Mut<Vehicle>, Mut<Pedals>, Mut<Motion>, Mut<Owner>)) {
+pub(crate) fn seize(car: &mut (Mut<Built>, Mut<Vehicle>, Mut<Pedals>, Mut<Motion>, Mut<Owner>)) {
     let (built, _, pedals, motion, owner) = car;
     **pedals = Pedals { handbrake: true, ..default() };
     motion.set_if_neq(Motion::Free);
@@ -253,7 +253,8 @@ pub(crate) fn answer_get_in(
         let unseen = g.seat == 0 && inside.is_none() && guided && *whose != *owner;
         let seed = inside.and_then(|e| seeds.get(e).ok()).map_or(g.car.index_u32() ^ vehicle.paint, |p| p.seed);
         let driver = unseen || inside.is_some_and(|e| !dead.contains(e));
-        if player || g.force {
+        // Beside the driver one only rides along.
+        if player && g.seat == 0 || g.force {
             seize(&mut (built, vehicle, pedals, motion, owner));
         }
         busy.push(g.who);

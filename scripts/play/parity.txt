@@ -1,0 +1,109 @@
+# What the older versions had and this one lacked (docs/PARITY.md): a word with somebody in the street, climbing, a lift in somebody's
+# car, the camera's places, indicators, the station before, the page with statistics and the field of view.
+#   node scripts/smoke.mjs --play scripts/play/parity.txt --out test-results/parity
+title off
+tap backspace
+guard
+weather clear
+hour 13
+
+# ---- a word with somebody
+place 88.97 93 0
+wait 4
+meet 90
+shot 01-talk-hint
+tap e
+until menu 3
+shot 02-talk
+choose ask the way
+wait 0.5
+shot 03-the-way
+choose pharmacy
+wait 1
+shot 04-marked
+tap backspace
+until nomenu 3
+
+# ---- up a crate at the lock-ups, and from it up a higher one
+place -141.3 -100.4 -90
+wait 2
+turn -90 0.2
+hold w 0.5
+shot 05-climb-hint
+tap space
+wait 0.3
+shot 06-climbing
+wait 1
+state
+turn 0 0.2
+hold w 0.5
+tap space
+wait 1.2
+state
+shot 07-on-top
+
+# ---- a lift: ask those who wait at the lights
+place 250 250 0
+wait 6
+hitch 120
+wait 4
+shot 08-passenger
+reads 5 ASK TO STOP
+tap e
+until foot 25
+shot 09-let-out
+
+# ---- a car of our own: camera, look behind, indicators, radio
+place 88.97 93 0
+wait 2
+steal parked
+wait 1
+shot 10-camera-normal
+tap z
+wait 0.6
+shot 11-camera-wide
+tap z
+wait 0.6
+shot 12-camera-bonnet
+tap z
+wait 0.6
+shot 13-camera-close
+tap z
+wait 0.6
+hold x 0.8
+shot 14-looking-behind x
+tap q
+wait 0.4
+shot 15-left-indicator
+tap c
+wait 0.4
+shot 16-right-indicator
+tap v
+wait 0.4
+shot 17-hazards
+tap v
+tap period
+wait 1.5
+tap comma
+wait 0.5
+shot 18-station-before
+out
+
+# ---- the pause menu
+tap escape
+wait 0.4
+tap up 3
+tap enter
+wait 0.4
+shot 19-statistics
+tap escape
+wait 0.3
+tap up 2
+tap enter
+wait 0.4
+shot 20-settings
+tap escape
+wait 0.3
+tap escape
+wait 0.3
+state

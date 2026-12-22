@@ -9,6 +9,7 @@ pub mod air;
 pub mod army;
 pub mod bay;
 pub mod chart;
+pub mod chat;
 pub mod copter;
 pub mod den;
 pub mod estate;
@@ -18,6 +19,7 @@ pub mod saves;
 pub mod shapes;
 pub mod solids;
 pub mod talk;
+pub mod tally;
 pub mod water;
 
 /// All joins but the drawing, which is [`shapes::ShapesPlugin`]. Add it after the systems.
@@ -86,8 +88,12 @@ impl Plugin for JoinPlugin {
                 ),
             )
             .add_systems(Update, estate::story_end.in_set(Between::Begin))
+            .insert_resource(chat::known())
+            .add_systems(Update, (chat::street.in_set(Between::Begin), chat::outcome.in_set(Between::Answer)))
             .add_message::<bevy::input::gamepad::GamepadRumbleRequest>()
             .add_systems(Update, rumble::rumble.in_set(Phase::Show).run_if(resource_exists::<Game>))
+            .add_systems(Update, talk::field_of_view.in_set(Between::Begin).run_if(resource_exists::<Game>))
+            .add_systems(Update, tally::record.in_set(Phase::Show))
             .add_systems(Startup, air::lamps)
             .init_resource::<solids::Hidden>()
             .init_resource::<solids::Dark>();
