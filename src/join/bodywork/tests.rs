@@ -311,7 +311,11 @@ fn what_is_under_a_car_shows_in_a_jump_near_by_only() {
     assert_eq!(beneath(&mut app).len(), 1, "in the air");
     run(&mut app, 1.5);
     assert!(beneath(&mut app).is_empty(), "down again");
-    app.world_mut().resource_mut::<View>().eye = Vec3::new(5.0, 2.0, 90.0);
+    // The camera goes with the player.
+    let world = app.world_mut();
+    world.query_filtered::<&mut Body, With<Player>>().single_mut(world).unwrap().at = Vec3::new(5.0, 0.0, 80.0);
+    run(&mut app, 0.5);
+    assert!(app.world().resource::<View>().eye.z > 65.0);
     jump(&mut app, 6.0);
     run(&mut app, 0.3);
     assert!(app.world().get::<Car>(car).unwrap().position.y > 0.5);

@@ -68,27 +68,46 @@ fn points(f: &Face) -> impl Iterator<Item = Vec3> + '_ {
     })
 }
 
+/// Tells of the first faults of every model at once.
+fn check(of: impl Fn(&Model, &mut Vec<String>)) {
+    let mut all = Vec::new();
+    for m in models() {
+        let mut faults = Vec::new();
+        of(&m, &mut faults);
+        all.extend(faults.iter().take(3).map(|f| format!("{}: {f} ({} in all)", m.id, faults.len())));
+    }
+    assert!(all.is_empty(), "{all:#?}");
+}
+
 #[test]
 fn it_stays_off_the_road_and_inside_the_car() {
-    for m in models() {
+    check(|m, faults| {
         let faces = of(&m.under());
-        assert!((40..900).contains(&faces.len()), "{}: {} faces", m.id, faces.len());
+        if !(40..900).contains(&faces.len()) {
+            faults.push(format!("{} faces", faces.len()));
+        }
         for p in faces.iter().flat_map(|f| f.at) {
-            assert!(p.is_finite() && p.y > 0.06, "{}: {p} is in the road", m.id);
-            assert!(p.x.abs() < m.size[0] / 2.0 && p.z > m.z[0] - 0.02 && p.z < m.z[1] + 0.02, "{}: {p} sticks out", m.id);
+            if !p.is_finite() || p.y < 0.06 {
+                faults.push(format!("{p} is in the road"));
+            }
+            if p.x.abs() > m.size[0] / 2.0 || p.z < m.z[0] - 0.02 || p.z > m.z[1] + 0.02 {
+                faults.push(format!("{p} sticks out"));
+            }
         }
         for f in &faces {
-            assert!((f.at[1] - f.at[0]).cross(f.at[3] - f.at[0]).length() > 1e-7, "{}: {:?} has no side", m.id, f.at);
+            if (f.at[1] - f.at[0]).cross(f.at[3] - f.at[0]).length() < 1e-7 {
+                faults.push(format!("{:?} has no side", f.at));
+            }
         }
-    }
+    });
 }
 
 #[test]
 fn the_wheels_turn_beside_it() {
-    for m in models() {
+    check(|m, faults| {
         let car = m.under();
         if build(&car) == Build::Tracks {
-            continue;
+            return;
         }
         let (r, half) = (m.radius, tyre(m.radius));
         for p in of(&car).iter().flat_map(points) {
@@ -101,17 +120,19 @@ fn the_wheels_turn_beside_it() {
                 let turns: &[f32] = if i < 2 { &[-1.0, 0.0, 1.0] } else { &[0.0] };
                 for turn in turns {
                     let q = glam::Quat::from_rotation_y(turn * m.steer.min(0.7)) * way;
-                    assert!(q.y.hypot(q.z) > r || q.x.abs() > half, "{}: {p} is in wheel {i}", m.id);
+                    if q.y.hypot(q.z) < r && q.x.abs() < half {
+                        faults.push(format!("{p} is in wheel {i}"));
+                    }
                 }
             }
         }
-    }
+    });
 }
 
 /// From below one sees the pan and not the flat face of the body, but where the wheels are.
 #[test]
 fn it_covers_the_body() {
-    for m in models() {
+    check(|m, faults| {
         let car = m.under();
         let shop = Shop::new(car);
         let below: Vec<Vertex> = (of(&car).iter())
@@ -121,11 +142,13 @@ fn it_covers_the_body() {
         for pair in shop.ribs.windows(2).filter(|p| p[1].z - p[0].z < STEP * 1.5) {
             for share in [-0.85, -0.5, 0.01, 0.4, 0.85] {
                 let (x, z) = (pair[0].edge.min(pair[1].edge) * share, pair[0].z + 0.03);
-                let (body, part) = (shop.low(x.abs(), z), parts.low(x, z));
-                assert!(part < body - 0.005, "{}: the pan at {part} and the body at {body}, {x} {z}", m.id);
+                let (body, part) = (lowest(shop.down.iter(), x.abs(), z), lowest(parts.down.iter(), x, z));
+                if part > body - 0.005 {
+                    faults.push(format!("the pan at {part} and the body at {body}, {x} {z}"));
+                }
             }
         }
-    }
+    });
 }
 
 #[test]

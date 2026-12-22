@@ -134,7 +134,20 @@ impl<'a> Shop<'a> {
         let places: Vec<f32> = (0..=count).map(|i| car.z[0] + 0.05 + (car.z[1] - car.z[0] - 0.1) * i as f32 / count as f32).collect();
         // Across, every five centimetres.
         let across = (car.size.x * 0.5 / 0.05) as usize;
-        let felt: Vec<Vec<f32>> = places.iter().map(|z| (0..across).map(|i| shop.low(i as f32 * 0.05 + 0.003, *z)).collect()).collect();
+        // Between two places the body may dip for a hand's breadth.
+        let felt: Vec<Vec<f32>> = (places.iter())
+            .map(|z| {
+                let mut row = vec![f32::MAX; across];
+                for z in [-1.0, 0.0, 1.0].map(|k| z + k * STEP / 3.0) {
+                    let crossed = |t: &&[Vec3; 3]| t.iter().any(|p| p.z <= z) && t.iter().any(|p| p.z >= z);
+                    let near: Vec<&[Vec3; 3]> = shop.down.iter().filter(crossed).collect();
+                    for (i, low) in row.iter_mut().enumerate() {
+                        *low = low.min(lowest(near.iter().copied(), i as f32 * 0.05 + 0.003, z));
+                    }
+                }
+                row
+            })
+            .collect();
         let higher = |i: usize| felt.iter().filter(|f| f[i] - f[0] > 0.12 && f[i] < f32::MAX).count() * 4 > felt.len();
         let beside = (3..across.min(14)).find(|i| higher(*i));
         shop.spine = beside.map_or(0.0, |i| i as f32 * 0.05);
@@ -183,22 +196,6 @@ impl<'a> Shop<'a> {
             _ if size.y < 1.3 => Build::Sport,
             _ => Build::Shell,
         }
-    }
-
-    /// The lowest face over a place.
-    fn low(&self, x: f32, z: f32) -> f32 {
-        let mut low = f32::MAX;
-        for [a, b, c] in &self.down {
-            let (u, v) = (*b - *a, *c - *a);
-            let area = u.x * v.z - v.x * u.z;
-            let (px, pz) = (x - a.x, z - a.z);
-            let s = (px * v.z - v.x * pz) / area;
-            let t = (u.x * pz - px * u.z) / area;
-            if s >= 0.0 && t >= 0.0 && s + t <= 1.0 {
-                low = low.min(a.y + u.y * s + v.y * t);
-            }
-        }
-        low
     }
 
     fn axle(&self, rear: bool) -> f32 {
@@ -444,7 +441,7 @@ impl<'a> Shop<'a> {
             let ends: &[f32] = if twin { &[-0.78, 0.78] } else { &[x.signum() * 0.7] };
             for k in ends {
                 let at = middle + half * k;
-                self.tube(&self.way(at, z[0] + 0.02, tail + 0.03, thick * 1.15, over), thick * 1.15, 6, STEEL);
+                self.tube(&self.way(at, z[0] + 0.02, tail + 0.06, thick * 1.15, over), thick * 1.15, 6, STEEL);
             }
         } else {
             self.tube(&self.way(x, from, tail + 0.06, thick, over), thick, 6, PIPE);
@@ -598,6 +595,22 @@ impl<'a> Shop<'a> {
             }
         }
     }
+}
+
+/// The height of the lowest of some triangles over a place.
+fn lowest<'t>(of: impl Iterator<Item = &'t [Vec3; 3]>, x: f32, z: f32) -> f32 {
+    let mut low = f32::MAX;
+    for [a, b, c] in of {
+        let (u, v) = (*b - *a, *c - *a);
+        let area = u.x * v.z - v.x * u.z;
+        let (px, pz) = (x - a.x, z - a.z);
+        let s = (px * v.z - v.x * pz) / area;
+        let t = (u.x * pz - px * u.z) / area;
+        if s >= 0.0 && t >= 0.0 && s + t <= 1.0 {
+            low = low.min(a.y + u.y * s + v.y * t);
+        }
+    }
+    low
 }
 
 /// Half the width of a tyre, as core draws it.
