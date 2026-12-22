@@ -108,6 +108,9 @@ pub struct HudNotes {
     pub orders: Vec<Order>,
     /// The maps `Order::Plan` means, painted with `city_map::COLOURS`.
     pub levels: Arc<Vec<Level>>,
+    /// Seconds that what is shown in play stands still between two changes. 0 changes it in every frame.
+    pub pause: f32,
+    waited: f32,
 }
 
 /// What the picture shows at the moment.
@@ -160,6 +163,8 @@ struct Hud {
 
     canvas: Canvas,
     screen: Option<Screen>,
+    /// Somebody else paints, on a machine that may be slow.
+    coarse: bool,
 
     /// Weapons that had rounds at some time; the others show no count.
     guns: BTreeSet<String>,
@@ -174,6 +179,12 @@ struct Hud {
     /// For so long yet the hint about saving, and the one about the phone, fits.
     saved: f32,
     rings: f32,
+}
+impl Hud {
+    /// Longer frames than this count as if they had not been: a tenth of a second, or a quarter on a slow machine.
+    fn step(&self, seconds: f32) -> f32 {
+        seconds.min(if self.coarse { 0.25 } else { 0.1 })
+    }
 }
 /// How long a hint may come after what it is about.
 const FRESH: f32 = 20.0;
@@ -244,7 +255,7 @@ fn input(
 ) {
     let hud = &mut *hud;
     // The game's own time stands still in a pause, and held keys must not.
-    let dt = orders.real.delta_secs().min(0.1);
+    let dt = hud.step(orders.real.delta_secs());
     let dead_zone = settings.dead as f32 * settings::DEAD;
     let used = hud.devices.read(&hands.keys, &hands.buttons, hands.motion.delta, hands.scroll.delta.y, hands.pads.iter(), dead_zone);
     if let Some(side) = used {
@@ -914,7 +925,7 @@ fn listen(
     mut hud: ResMut<Hud>,
 ) {
     let hud = &mut *hud;
-    let dt = time.delta_secs().min(0.1);
+    let dt = hud.step(time.delta_secs());
     for left in [&mut hud.hit, &mut hud.kill, &mut hud.flash, &mut hud.arrested] {
         *left = (*left - dt).max(0.0);
     }
@@ -1074,10 +1085,20 @@ fn show(
     mut images: ResMut<Assets<Image>>,
     mut hud: ResMut<Hud>,
     mut marker: ResMut<Marker>,
-    notes: Option<ResMut<HudNotes>>,
+    mut notes: Option<ResMut<HudNotes>>,
 ) {
     let hud = &mut *hud;
     marker.set_if_neq(Marker(hud.gps.marker));
+    hud.coarse = notes.is_some();
+    let mut dt = hud.step(time.delta_secs());
+    if let Some(n) = &mut notes {
+        n.waited += dt;
+        let playing = matches!(hud.screen, Some(Screen::Play(_))) && hud.pages.open().is_none() && game.menu.owner.is_empty();
+        if playing && n.waited < n.pause {
+            return;
+        }
+        dt = std::mem::take(&mut n.waited);
+    }
     let size = picture.size.max(UVec2::new(320, 180));
     if (hud.canvas.width, hud.canvas.height) != (size.x as usize, size.y as usize) {
         let new = if notes.is_some() { Canvas::noting } else { Canvas::new };
@@ -1094,7 +1115,6 @@ fn show(
         hud.canvas.manner = manner;
         hud.screen = None;
     }
-    let dt = time.delta_secs().min(0.1);
     let now = time.elapsed_secs_f64();
     let side = if game.pad.0 { Side::Pad } else { Side::Keys };
 
