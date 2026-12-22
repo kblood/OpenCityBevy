@@ -39,7 +39,11 @@ const HEARD: f32 = 320.0;
 /// Horns and sirens go on and on; animals start at the first one only.
 const AGAIN: f64 = 1.5;
 /// Frames between two looks at the city's solids without the animals' own backs.
-const FRESH: u32 = 8;
+const FRESH: u32 = 16;
+/// Frames between two looks at everybody and every car: some two hundred of them, all over the memory. Meanwhile each goes on as it
+/// went. The player is looked at in every frame, and everybody when the camera is suddenly somewhere else, so many metres away.
+const LOOKS: u32 = 4;
+const ELSEWHERE: f32 = 10.0;
 /// Frames of play in a new city until its rooms, fences and houses are solid too, and until the animals are there.
 const BUILT: u32 = 4;
 const COME: u32 = 15;
@@ -93,7 +97,13 @@ pub struct Wildlife {
     folk: Vec<One>,
     /// Dead, and still in sight.
     left: Vec<Entity>,
+    /// The player on foot is the last of them.
     movers: Vec<Mover>,
+    /// Frames until the next look at them, and where the camera was at the last one.
+    looks: u32,
+    looked: Vec3,
+    /// The marks on the map as they were left.
+    marks: [(&'static str, Option<Vec3>); 2],
     told: Told,
     /// The city without our own backs, and how old it is in frames.
     walls: Solids,
@@ -198,6 +208,7 @@ type PersonRow = (Entity, &'static Body, &'static Act, &'static Owner, Has<Playe
 
 #[derive(SystemParam)]
 struct Around<'w, 's> {
+    player: Query<'w, 's, (Entity, &'static Body, &'static Act, Has<Seated>), (With<Player>, With<Person>, Without<Dead>)>,
     people: Query<'w, 's, PersonRow, With<Person>>,
     cars: Query<'w, 's, (Entity, &'static Body, &'static Vehicle)>,
     alarms: MessageReader<'w, 's, Alarm>,
@@ -302,36 +313,49 @@ fn think(
 
     // Who is near.
     let movers = &mut wild.movers;
-    movers.clear();
     let (mut hero, mut me, mut blow) = (None, None, None);
     let eye = flat(view.eye);
     let mission = wild.mission || wanted.is_some_and(|w| w.stars > 0);
-    for (entity, body, act, _, player, dead, seated) in &near.people {
-        let low = player && pressed.is(Action::Crouch);
-        if player && !dead {
-            let held = matches!(act, Act::HandsUp | Act::Cuffed | Act::Limp | Act::GetIn | Act::GetOut);
-            let busy = held || mission || pressed.focus != Focus::Game;
-            let swims = wet.0 && !seated;
-            let weak = near.health.get(entity).is_ok_and(|h| weak(h.now));
-            hero = Some(Hero { at: body.at, velocity: body.velocity, yaw: body.yaw, on_foot: !seated, swims, low, busy, weak });
-            me = Some(entity);
-            // A blow counts once, when the arm goes out.
-            let swings = matches!(act, Act::Punch(_) | Act::Swing(_)) && !seated;
-            if swings && !wild.swings {
-                blow = Some(body.at + lift(ahead(body.yaw) * ARM, 0.5));
+    let player = near.player.single().ok();
+    let look = wild.looks == 0 || wild.looked.distance_squared(view.eye) > ELSEWHERE * ELSEWHERE;
+    if look {
+        (wild.looks, wild.looked) = (LOOKS, view.eye);
+        movers.clear();
+        for (entity, body, _, _, player, dead, seated) in &near.people {
+            if !player && !dead && !seated && flat(body.at).distance_squared(eye) < PEOPLE_NEAR * PEOPLE_NEAR {
+                let (at, velocity, yaw) = (body.at, body.velocity, body.yaw);
+                movers.push(Mover { id: entity.to_bits(), at, velocity, yaw, ..Mover::default() });
             }
-            wild.swings = swings;
         }
-        if !dead && !seated && flat(body.at).distance_squared(eye) < PEOPLE_NEAR * PEOPLE_NEAR {
-            let (at, velocity, yaw) = (body.at, body.velocity, body.yaw);
-            movers.push(Mover { id: entity.to_bits(), at, velocity, yaw, half: Vec3::ZERO, player, low });
+        for (entity, body, car) in &near.cars {
+            if flat(body.at).distance_squared(eye) < CARS_NEAR * CARS_NEAR {
+                let player = player.is_some_and(|p| car.seats.contains(&Some(p.0)));
+                let (at, velocity, yaw) = (body.at, body.velocity, body.yaw);
+                movers.push(Mover { id: entity.to_bits(), at, velocity, yaw, half: body.half, player, low: false });
+            }
         }
+    } else {
+        movers.pop_if(|m| m.player && !m.is_vehicle());
+        movers.iter_mut().for_each(|m| m.at += m.velocity * clock.dt);
     }
-    for (entity, body, car) in &near.cars {
-        if flat(body.at).distance_squared(eye) < CARS_NEAR * CARS_NEAR {
-            let player = me.is_some_and(|me| car.seats.contains(&Some(me)));
-            let (at, velocity, yaw) = (body.at, body.velocity, body.yaw);
-            movers.push(Mover { id: entity.to_bits(), at, velocity, yaw, half: body.half, player, low: false });
+    wild.looks -= 1;
+    if let Some((entity, body, act, seated)) = player {
+        let low = pressed.is(Action::Crouch);
+        let held = matches!(act, Act::HandsUp | Act::Cuffed | Act::Limp | Act::GetIn | Act::GetOut);
+        let busy = held || mission || pressed.focus != Focus::Game;
+        let swims = wet.0 && !seated;
+        let weak = near.health.get(entity).is_ok_and(|h| weak(h.now));
+        let (at, velocity, yaw) = (body.at, body.velocity, body.yaw);
+        hero = Some(Hero { at, velocity, yaw, on_foot: !seated, swims, low, busy, weak });
+        me = Some(entity);
+        // A blow counts once, when the arm goes out.
+        let swings = matches!(act, Act::Punch(_) | Act::Swing(_)) && !seated;
+        if swings && !wild.swings {
+            blow = Some(at + lift(ahead(yaw) * ARM, 0.5));
+        }
+        wild.swings = swings;
+        if !seated && flat(at).distance_squared(eye) < PEOPLE_NEAR * PEOPLE_NEAR {
+            movers.push(Mover { id: entity.to_bits(), at, velocity, yaw, half: Vec3::ZERO, player: true, low });
         }
     }
 
@@ -470,7 +494,11 @@ fn think(
             *walk = Walk { way, speed, face: (!away).then_some(face), jump: false };
         }
     }
-    for (key, at) in life.marks() {
+    // Somebody else may have wiped the map.
+    let marks = life.marks();
+    let new = look || marks != wild.marks;
+    wild.marks = marks;
+    for (key, at) in marks.into_iter().filter(|_| new) {
         let now = out.blips.0.get(key).map(|b| b.at);
         if now == at {
             continue;

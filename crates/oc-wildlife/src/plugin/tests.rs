@@ -155,3 +155,36 @@ fn what_stands_still_is_drawn_anew_only_when_the_camera_has_come_some_way() {
     app.update();
     assert!(corners(&app) > hut);
 }
+
+#[test]
+fn who_is_near_is_known_in_every_frame_though_few_looks_are_taken() {
+    let mut app = game();
+    let start = station::RANGER + Vec3::Z * 6.0;
+    let velocity = Vec3::new(1.5, 0.0, 0.0);
+    let walker = (Body { at: start, velocity, ..default() }, Person { role: Role::Civilian, seed: 3 }, Act::Move, Owner(CROWD));
+    let walker = app.world_mut().spawn(walker).id();
+    let me = app.world_mut().query_filtered::<Entity, With<Player>>().single(app.world()).unwrap();
+    // How far off the animals believe somebody to be from where they are.
+    let off = |app: &App, who: Entity| {
+        let at = app.world().get::<Body>(who).unwrap().at;
+        app.world().resource::<Wildlife>().movers.iter().find(|m| m.id == who.to_bits()).map(|m| m.at.distance(at))
+    };
+    for frame in 0..20 {
+        for (who, step) in [(walker, velocity / 30.0), (me, Vec3::Z * 0.1)] {
+            app.world_mut().get_mut::<Body>(who).unwrap().at += step;
+        }
+        app.update();
+        assert_eq!(off(&app, me), Some(0.0), "the player in frame {frame}");
+        assert!(frame < LOOKS || off(&app, walker).is_some_and(|d| d < 0.01), "{:?} in frame {frame}", off(&app, walker));
+    }
+    let movers = |app: &App| app.world().resource::<Wildlife>().movers.len();
+    let many = movers(&app);
+    // Whoever stands still or goes away is noticed soon, and at once when the camera is somewhere else.
+    app.world_mut().get_mut::<Body>(walker).unwrap().velocity = Vec3::ZERO;
+    (0..LOOKS).for_each(|_| app.update());
+    assert_eq!(off(&app, walker), Some(0.0));
+    app.world_mut().entity_mut(walker).despawn();
+    app.world_mut().resource_mut::<View>().eye.x += ELSEWHERE + 1.0;
+    app.update();
+    assert_eq!(movers(&app), many - 1);
+}
