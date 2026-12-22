@@ -233,7 +233,7 @@ fn take(g: &mut Gangs, i: usize, k: usize, me: Entity, now: f64, cars: &mut Mine
         Kind::Safe | Kind::Cash => out.pay(worth, format!("Taken from {}", l.group.name)),
         Kind::Goods => {
             let load = Load { name: x.name, worth };
-            out.notice(format!("SELL IT AT {}", stash::buyer(x.at).0.to_uppercase()));
+            out.answer(format!("SELL IT AT {}", stash::buyer(x.at).0.to_uppercase()));
             carry(g, me, load, out);
         }
         Kind::Arms => {
@@ -250,14 +250,14 @@ fn take(g: &mut Gangs, i: usize, k: usize, me: Entity, now: f64, cars: &mut Mine
             {
                 v.keeper = Keeper::Player;
                 out.release.write(Release { entity: car, to: "core" });
-                out.notice("THE KEY FITS THE RED CAR HERE. IT IS YOURS");
+                out.answer("THE KEY FITS THE RED CAR HERE. IT IS YOURS");
             }
         }
         Kind::Boat => {
             // Beside the quay, bow to the sea.
             let at = Vec3::new(614.5, 0.0, l.at.z + 10.0);
             out.boat.write(LayBoat { model: x.name, at, yaw: 0.0 });
-            out.notice("THE KEY FITS A BOAT AT THE QUAY. IT IS YOURS");
+            out.answer("THE KEY FITS A BOAT AT THE QUAY. IT IS YOURS");
         }
     }
 }
@@ -403,5 +403,5 @@ pub(crate) fn buyers(
         !sold
     });
     out.pay(sum, "Goods sold");
-    out.notice(format!("SOLD   +${sum}"));
+    out.answer(format!("SOLD   +${sum}"));
 }

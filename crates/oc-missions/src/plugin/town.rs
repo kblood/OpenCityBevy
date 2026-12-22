@@ -63,7 +63,7 @@ pub fn call(desk: &mut Desk, st: &mut Stage, hero: &Hero, n: usize) {
     let meet = desk.map.nearest_lane(hero.at(), None).map(|s| s.at);
     let from = desk.map.out_of_sight(hero.at(), 70.0, 220.0, 110.0, |p| st.sees(p) || st.car_near(p, 7.0));
     let (Some(to), Some(meet), Some(from)) = (to, meet, from) else {
-        st.tell("No cab is free.", false);
+        st.answer("No cab is free.", false);
         return;
     };
     desk.troupe.dismiss(Job::Cab, st.now());
@@ -74,7 +74,7 @@ pub fn call(desk: &mut Desk, st: &mut Stage, hero: &Hero, n: usize) {
     let seed = 6000 + (st.now() as u32) % 97;
     desk.troupe.person(Job::Cab, NewPerson { id: "cabbie", role: Role::Story, seed, at, height: None, yaw, weapon: None }, st);
     desk.troupe.list.last_mut().expect("just made").seat = Some((cab, 0));
-    st.tell(format!("{}: a cab is on its way", firm.name), false);
+    st.answer(format!("{}: a cab is on its way", firm.name), false);
     desk.cab = Some(Cab { to, name, price, meet, stage: Stand::Coming { since: st.now() } });
 }
 
@@ -153,7 +153,8 @@ pub fn cab(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
                 // Above core's "get in", which would steal it.
                 if st.offer(24, &format!("Ride to {} - ${}", cab.name, cab.price)) {
                     if st.wallet.cash < cab.price {
-                        return off(desk, st, "You cannot pay for that.");
+                        st.answer("You cannot pay for that.", false);
+                        return off(desk, st, "");
                     }
                     st.get_in.write(GetIn { who: hero.id, car, seat: 2, force: false });
                 }

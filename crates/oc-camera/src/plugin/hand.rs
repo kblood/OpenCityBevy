@@ -473,7 +473,7 @@ pub fn frame(desk: &Desk, now: f64) -> Option<Frame> {
             chosen: photo.free.dial,
             hint: [
                 "WASD, Q, E: move  Mouse: look  Wheel: zoom  Arrows: change  Space: picture  H: hide  R: reset  Esc: back".into(),
-                "Sticks: move, look  LT, RT: down, up  Pad: change  A: picture  X: hide  Y: reset  B: back".into(),
+                "Sticks: move, look  {zoom-out}, {zoom-in}: down, up  Pad: change  {accept}: picture  {clear}: hide  {legend}: reset  {cancel}: back".into(),
             ],
             note: photo.note.clone(),
             flash,
