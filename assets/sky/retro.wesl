@@ -242,6 +242,7 @@ const TAG_TINT: u32 = 0x10000000u;
 // 0 to 3 from here on: how dark the glass of a car is.
 const SHADE_SHIFT: u32 = 29u;
 const TAG_ROOM: u32 = 0x80000000u;
+const TAG_FUR: u32 = 1u;
 
 struct Vertex {
     @builtin(instance_index) instance: u32,
@@ -768,6 +769,12 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     // Searchlight, street lamps and torches on one spot do not burn it out at night: the paving stays to be seen.
     let peak = max(light.r, max(light.g, light.b));
     if (peak > 1.0) { light *= mix(1.0, (1.15 - 0.15 * exp(1.0 - peak)) / peak, night); }
+    if (in.tag == TAG_FUR && rich > 0.5) {
+        // Most animals are coloured like the ground they live on. Fur and feathers catch light at their edges, and more of it far away.
+        let edge = 1.0 - max(dot(n, -eye), 0.0);
+        let lift = smoothstep(4.0, 22.0, distance);
+        light = light * (1.0 + 0.3 * lift) + look.ambient_up.rgb * edge * edge * (0.25 + 0.55 * lift);
+    }
     var c = base * mix(light, vec3<f32>(1.0), glow);
 
     if (reflects > 0.0) {

@@ -79,7 +79,7 @@ fn dress(mut commands: Commands, new: Query<Entity, Added<Ranger>>) {
 
 fn clothe(mut commands: Commands, stage: Res<Stage>, naked: Query<Entity, (With<WildlifeMesh>, Without<MeshMaterial3d<Retro>>)>) {
     for e in &naked {
-        commands.entity(e).try_insert(MeshMaterial3d(stage.retro.clone()));
+        commands.entity(e).try_insert(crate::look::furred(&stage.retro));
     }
 }
 

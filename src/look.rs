@@ -5,7 +5,7 @@ use bevy::{
     camera::primitives::Aabb,
     ecs::system::{SystemParamItem, lifetimeless::SRes},
     image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor},
-    mesh::{Indices, MeshVertexAttribute, MeshVertexBufferLayoutRef, PrimitiveTopology, VertexAttributeValues},
+    mesh::{Indices, MeshTag, MeshVertexAttribute, MeshVertexBufferLayoutRef, PrimitiveTopology, VertexAttributeValues},
     pbr::{MaterialPipeline, MaterialPipelineKey},
     prelude::*,
     reflect::TypePath,
@@ -74,6 +74,8 @@ pub const TAG_TINT: u32 = 0x1000_0000;
 pub const TAG_SHADE: u32 = 0x2000_0000;
 /// The inside of a room: drawn a little nearer than it is, so that no bare wall shows through its lining.
 pub const TAG_ROOM: u32 = 0x8000_0000;
+/// Alone, and without `TAG_TINT`: fur and feathers, which the shader sets off against the ground. See [`furred`].
+pub const TAG_FUR: u32 = 1;
 
 /// Texture layers. `CARS` is the first of the car skins.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -207,6 +209,11 @@ fn write_live(mut buffers: ResMut<LiveBuffers>, device: Res<RenderDevice>, queue
     buffers.bulbs.write_buffer(&device, &queue);
     buffers.rooms.write_buffer(&device, &queue);
     buffers.shades.write_buffer(&device, &queue);
+}
+
+/// The one material for the meshes of small animals.
+pub fn furred(material: &Handle<Retro>) -> (MeshMaterial3d<Retro>, MeshTag) {
+    (MeshMaterial3d(material.clone()), MeshTag::new(TAG_FUR))
 }
 
 /// The material and its live numbers.
@@ -1207,6 +1214,7 @@ mod tests {
             assert!(RETRO.contains(&format!("const {name}: u32 = {code}u;")), "{name}");
         }
         assert!(RETRO.contains(&format!("const LEAF: u32 = {}u;", Layer::Leaf as u8)));
+        assert!(RETRO.contains(&format!("const TAG_FUR: u32 = {TAG_FUR}u;")) && RETRO.contains("in.tag == TAG_FUR && rich > 0.5"));
         assert!(DRAWN.iter().enumerate().all(|(i, l)| *l as usize == i), "the drawn layers are in the order of their numbers");
     }
 
