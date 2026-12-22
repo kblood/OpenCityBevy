@@ -284,6 +284,19 @@ fn an_armed_suspect_is_shot_at_until_the_hands_go_up() {
 }
 
 #[test]
+fn a_smoke_can_or_a_flare_in_the_hand_is_no_weapon_to_the_police() {
+    for (weapon, harmless) in [("smoke", true), ("flare", true), ("pistol", false), ("grenade", false)] {
+        let mut g = Game::new(vec![]);
+        g.police().next_try = f64::INFINITY;
+        *g.app.world_mut().resource_mut::<Held>() = Held { weapon: weapon.into(), ..Held::default() };
+        g.officer(Vec3::new(0.0, 0.0, -84.0), std::f32::consts::PI);
+        g.send(SetStars { stars: 2 });
+        g.run(15.0);
+        assert_eq!((g.attacks == 0, g.cuffed > 0), (harmless, harmless), "{weapon}: {} shots, {} cuffed", g.attacks, g.cuffed);
+    }
+}
+
+#[test]
 fn an_officer_behind_somebody_never_fires_past_them_but_steps_aside_first() {
     for before in ["a colleague", "a soldier", "a bystander"] {
         let mut g = Game::new(vec![]);
