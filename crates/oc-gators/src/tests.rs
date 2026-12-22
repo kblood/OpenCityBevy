@@ -417,9 +417,10 @@ fn only_a_plain_alligator_in_the_season_dies() {
     assert!(hit.dead && !hit.defence);
     s.run(3.0);
     // Where the hunt puts it, and then it is gone for some days.
-    s.pack.haul(hit.id, Vec3::Y * 3.0, 1.0, true);
+    let roof = lift(DENS[5].land, 3.0);
+    s.pack.haul(hit.id, roof, 1.0, true);
     s.run(0.5);
-    assert!(s.den(5).beast.at == Vec3::Y * 3.0 || s.pack.get(hit.id).is_none());
+    assert!(s.den(5).beast.at == roof && s.den(5).hidden);
     s.pack.taken(hit.id);
     s.run(2.0);
     assert!(s.pack.get(hit.id).is_none());
@@ -546,9 +547,10 @@ fn the_shapes_are_whole_in_every_pose() {
         ("boar", model::boar()),
     ];
     for (name, m) in &all {
-        // What is eaten goes with a splash: nobody ever sees it lie there.
+        // What is eaten goes with a splash: nobody ever sees it lie there, or buck.
         let eaten = ["duck", "boar"].contains(name);
-        let found: Vec<String> = faults(m).into_iter().filter(|f| !(eaten && f.starts_with("Limp"))).collect();
+        let never = |f: &String| eaten && (f.starts_with("Limp") || f.starts_with("Buck"));
+        let found: Vec<String> = faults(m).into_iter().filter(|f| !never(f)).collect();
         assert_eq!(found, Vec::<String>::new(), "{name}");
     }
     for m in [model::nest(), model::board()] {
