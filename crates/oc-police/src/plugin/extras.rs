@@ -1,6 +1,6 @@
 //! The roadblock with its spike strip, and the marks on the map.
 
-use super::{Duty, Out, POLICE, Police, Standing, Unit, air::Pilot, make_unit, vacant};
+use super::{Duty, Out, POLICE, Police, Standing, Unit, air::Pilot, boats::Launch, make_unit, vacant};
 use crate::{
     ahead, flat, force,
     heli::State as Flight,

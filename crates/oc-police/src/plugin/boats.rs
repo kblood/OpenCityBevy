@@ -38,10 +38,11 @@ const SETTLES: f64 = 5.0;
 /// Seconds from the first hail to the first shot, and between two hails.
 const WARNING: f64 = 4.0;
 const HAIL: (f32, f64) = (85.0, 11.0);
-/// How near it comes to a swimmer, and to a boat. A swimmer is not run over.
-const BESIDE: (f32, f32) = (8.0, 15.0);
+/// How near its middle comes to a swimmer, who is not run over, to the hull of a boat or a seaplane that lies still, and to
+/// whoever is under way.
+const BESIDE: (f32, f32, f32) = (8.0, 7.0, 15.0);
 /// From the hull to somebody they can take hold of, how slow both have to be, and how long it takes.
-const REACH: f32 = 5.0;
+const REACH: f32 = 6.0;
 const SLOW: f32 = 3.5;
 const HAUL: f64 = 1.5;
 /// Somebody farther inland is no longer theirs.
@@ -148,7 +149,7 @@ fn put_out(commands: &mut Commands, out: &mut Out, p: &mut Police, at: Vec2, her
             ask_at: 0.0,
             noise_at: 0.0,
         },
-        Course { to: here, pace: 1.0, stop: BESIDE.1 },
+        Course { to: here, pace: 1.0, stop: BESIDE.2 },
     ));
 }
 
@@ -177,7 +178,7 @@ pub fn boats(
         let at = flat(body.at);
         if owner.0 != POLICE {
             commands.entity(me).try_remove::<(Launch, Course)>();
-            boat.crew.iter().for_each(|c| drop(commands.entity(*c).try_remove::<(Aboard, Holds)>()));
+            on_their_own(&mut commands, &boat.crew);
             continue;
         }
         let age = now - boat.since;
@@ -191,7 +192,7 @@ pub fn boats(
             vehicle.siren = false;
             commands.entity(me).try_remove::<Course>();
             // Whoever is left swims ashore and is an officer like all others there.
-            alive.iter().for_each(|c| drop(commands.entity(*c).try_remove::<(Aboard, Holds)>()));
+            on_their_own(&mut commands, &alive);
         }
         let idle = boat.task != Task::Hunt;
         if idle && unseen(at) && mark.car != Some(me) {
@@ -212,7 +213,7 @@ pub fn boats(
             let mut heir = alive.iter().copied().find(|c| !helm && sits(*c));
             for who in &alive {
                 let Ok((mut cop, _)) = cops.get_mut(*who) else { continue };
-                if heir.take_if(|h| h == who).is_some() {
+                if heir.take_if(|h| *h == *who).is_some() {
                     cop.seat = 0;
                     out.get_in.write(GetIn { who: *who, car: me, seat: 0, force: true });
                 } else if !sits(*who) && age < SETTLES {
@@ -226,7 +227,9 @@ pub fn boats(
 
         let gap = {
             let hull = Plan { at, yaw: body.yaw, half: Vec2::new(body.half.x, body.half.z) };
-            (hull.local(here).abs() - hull.half).max(Vec2::ZERO).length()
+            let gap = (hull.local(here).abs() - hull.half).max(Vec2::ZERO).length();
+            // The suspect's own boat reaches out towards them.
+            gap - mark.car.and_then(|c| p.car(c)).map_or(0.0, |c| reaches(&c.plan, at))
         };
         let sees = boat.eye.sees && boat.eye.knows && stars > 0;
         hail(p, boat, &mark, stars, sees && at.distance(here) < HAIL.0, &mut out, now);
@@ -242,15 +245,17 @@ pub fn boats(
         for who in &alive {
             let holds = !sees || boat.warned.is_none_or(|t| now - t < WARNING);
             match cops.get(*who) {
-                Ok((_, false)) if holds => drop(commands.entity(*who).try_insert(Holds)),
-                Ok((_, true)) if !holds => drop(commands.entity(*who).try_remove::<Holds>()),
+                Ok((_, false)) if holds => _ = commands.entity(*who).try_insert(Holds),
+                Ok((_, true)) if !holds => _ = commands.entity(*who).try_remove::<Holds>(),
                 _ => {}
             }
         }
 
-        vehicle.siren = boat.hunts();
-        vehicle.lights = crate::sight::dark(clock.hour) > 0.3;
-        if vehicle.siren && now >= boat.noise_at {
+        let (siren, lights) = (boat.hunts(), crate::sight::dark(clock.hour) > 0.3);
+        if (vehicle.siren, vehicle.lights) != (siren, lights) {
+            (vehicle.siren, vehicle.lights) = (siren, lights);
+        }
+        if siren && now >= boat.noise_at {
             boat.noise_at = now + 1.0;
             out.alarm.write(Alarm { at: body.at, kind: AlarmKind::Siren, by: Some(me), reach: 160.0 });
         }
@@ -266,9 +271,11 @@ pub fn boats(
     }
 
     let (most, in_all) = boats_for(stars);
-    let wanted = lead.is_some() && at_sea(mark.at) && out_there < most && p.boats < in_all;
-    if !wanted {
+    if lead.is_none() || out_there >= most || p.boats >= in_all {
         p.boat_at = None;
+        return;
+    }
+    if !at_sea(mark.at) {
         return;
     }
     if p.boat_at.is_none() && p.boats == 0 {
@@ -283,6 +290,20 @@ pub fn boats(
     put_out(&mut commands, &mut out, p, at, here, now);
 }
 
+/// These officers go on without a boat.
+fn on_their_own(commands: &mut Commands, crew: &[Entity]) {
+    for who in crew {
+        commands.entity(*who).try_remove::<(Aboard, Holds)>();
+    }
+}
+
+/// From the middle of a hull to its edge towards `at`.
+fn reaches(hull: &Plan, at: Vec2) -> f32 {
+    let way = hull.local(at).abs();
+    let share = (hull.half / way.max(Vec2::splat(1e-3))).min_element().min(1.0);
+    way.length() * share
+}
+
 /// Where to go after somebody who is, or was, at `lead`.
 fn follow(p: &mut Police, boat: &mut Launch, mark: &Mark, at: Vec2, lead: Vec2, known: bool, now: f64) -> Course {
     let far = at.distance(lead);
@@ -294,14 +315,15 @@ fn follow(p: &mut Police, boat: &mut Launch, mark: &Mark, at: Vec2, lead: Vec2, 
         // To where they will be.
         let to = lead + mark.velocity * (far / 20.0).min(3.0);
         // Alongside when they stop.
-        let stop = if mark.velocity.length() < 1.5 { BESIDE.0 } else { BESIDE.1 };
+        let long = mark.car.and_then(|c| p.car(c)).map_or(0.0, |c| c.plan.half.max_element());
+        let stop = if mark.velocity.length() < 1.5 { BESIDE.1 + long } else { BESIDE.2 };
         return Course { to, pace: 1.0, stop };
     }
     if far < 40.0 {
         p.level.on_scene();
     }
     let area = p.level.area().filter(|_| p.level.state() != State::Reported);
-    let Some((middle, radius)) = area else { return Course { to: lead, pace: 0.8, stop: BESIDE.1 } };
+    let Some((middle, radius)) = area else { return Course { to: lead, pace: 0.8, stop: BESIDE.2 } };
     if boat.search.is_none_or(|(spot, until)| now > until || at.distance(spot) < 20.0) {
         let spot = middle + ahead(p.dice.between(0.0, TAU)) * radius * p.dice.between(0.2, 0.9);
         boat.search = Some((Vec2::new(spot.x.max(QUAY + 30.0), spot.y), now + 14.0));

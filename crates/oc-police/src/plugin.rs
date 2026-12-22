@@ -552,7 +552,7 @@ fn observe(
             aiming: held.as_ref().is_some_and(|h| h.aiming && !h.weapon.is_empty()),
             gave_up: up || p.busted.is_some(),
             dead,
-            flies: at.y - town.solids.ground(flat(at), at.y + 0.5, 0.0) > 5.0,
+            flies: at.y - town.solids.ground(flat(at), at.y + 0.5, 0.0).max(crate::SEA) > 5.0,
             swims: swims(&town.solids, at),
             dives: concealed.under_water,
             indoors: concealed.indoors,

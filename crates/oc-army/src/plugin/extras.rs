@@ -28,6 +28,8 @@ const AIR_ROUND: f32 = 9.0;
 const OPENS: f32 = 17.0;
 const BREAKS: f32 = 4.0;
 const UNDER: f32 = 5.0;
+/// Seconds until the rotor of the helicopter turns at full speed.
+const SPIN_UP: f32 = 4.0;
 
 fn level(p: Vec2) -> Vec3 {
     Vec3::new(p.x, 0.0, p.y)
@@ -350,7 +352,7 @@ pub fn take_off(commands: &mut Commands, p: &mut Army, view: (Vec3, Vec3), here:
     };
     let h = Heli::new(at, goal);
     let body = Body { at: h.at, yaw: h.yaw, velocity: Vec3::ZERO, half: Vec3::new(1.4, 1.6, 5.0) };
-    commands.spawn((body, Owner(ARMY), Ship(h, None, 0.0), Gunship { rotor: 1.0, ..Gunship::default() }));
+    commands.spawn((body, Owner(ARMY), Ship(h, None, 0.0), Gunship { rotor: if at.y > 1.0 { 1.0 } else { 0.0 }, ..Gunship::default() }));
 }
 
 pub fn helicopter(
@@ -447,7 +449,9 @@ pub fn helicopter(
         let low = h.health < heli::HEALTH * heli::SMOKES;
         *body = Body { at: h.at, yaw: h.yaw, velocity: h.velocity, half: body.half };
         let down = h.stage == Stage::Down;
-        let mut next = Gunship { nose: h.nose, bank: h.bank, rotor: if down { 0.0 } else { 1.0 }, smoking: low, wreck: down, ..*shown };
+        // On the pad it has to spin up.
+        let rotor = if down { 0.0 } else { (shown.rotor + dt / SPIN_UP).min(1.0) };
+        let mut next = Gunship { nose: h.nose, bank: h.bank, rotor, smoking: low, wreck: down, ..*shown };
         if let Some(gun) = gun {
             let mut aim = guns::Aim { yaw: shown.gun_yaw, pitch: shown.gun_pitch };
             aim.turn(&gun, body.at, body.yaw, p.spot, dt);

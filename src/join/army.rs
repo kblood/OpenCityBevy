@@ -143,13 +143,15 @@ fn inside(
     }
 }
 
-/// The helicopter hums while its rotor turns, and its gun is a heavy one.
-fn hums(mut commands: Commands, ships: Query<(Entity, &Gunship, Has<Hum>), Changed<Gunship>>) {
-    for (e, ship, hums) in &ships {
-        if ship.rotor > 0.05 && !hums {
-            commands.entity(e).try_insert((Hum { sound: "rotor", volume: 1.0, pitch: 0.9 }, Wields("heavy")));
-        } else if ship.rotor <= 0.05 && hums {
-            commands.entity(e).try_remove::<Hum>();
+/// The helicopter hums as fast and as loud as its rotor turns, and its gun is a heavy one.
+fn hums(mut commands: Commands, mut ships: Query<(Entity, &Gunship, Option<&mut Hum>), Changed<Gunship>>) {
+    for (e, ship, hum) in &mut ships {
+        let (volume, pitch) = (ship.rotor, 0.35 + 0.55 * ship.rotor);
+        match hum {
+            Some(_) if ship.rotor <= 0.05 => _ = commands.entity(e).try_remove::<Hum>(),
+            Some(mut hum) => (hum.volume, hum.pitch) = (volume, pitch),
+            None if ship.rotor > 0.05 => _ = commands.entity(e).try_insert((Hum { sound: "rotor", volume, pitch }, Wields("heavy"))),
+            None => {}
         }
     }
 }
