@@ -521,7 +521,11 @@ fn people_from_a_car_that_got_stuck_find_the_way_on_foot() {
             let who = play.squad.guards.len() - 1;
             play.squad.raise(Some(l.guards[0].stops[0].at), play.now, &mut play.news);
             play.squad.arrived(who, play.now);
-            let there = (0..60).any(|_| {
+            let there = (0..60).any(|t| {
+                // The player shows up inside now and then, so that they do not give up.
+                if t % 4 == 0 {
+                    play.squad.raise(Some(l.guards[0].stops[0].at), play.now, &mut play.news);
+                }
                 play.run(1.0, None, false);
                 l.away(play.squad.guards[who].at) < 0.5
             });
