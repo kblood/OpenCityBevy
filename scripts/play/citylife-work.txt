@@ -1,0 +1,53 @@
+# Those who work before breakfast, the promenade with something to eat, the dock, the building site and the garden.
+#   node scripts/smoke.mjs --play scripts/play/citylife-work.txt --out test-results/citylife-work
+title off
+tap backspace
+guard
+weather clear
+
+# ---- Tuesday before breakfast
+hour 5.5
+place 608 232 0
+wait 4
+shot 11-sweepers
+place 40 77 180
+wait 3
+shot 12-bakers
+place 97 59 200
+wait 3
+shot 12-plaza-sweepers
+place 72 100 110
+wait 3
+shot 13-deliveries
+state
+
+# ---- the promenade, and something to eat
+hour 10.5
+place 606 140 20
+wait 4
+shot 14-promenade
+walk 607.8 148
+turn 90 0
+reads 10 E  Smoke & Salt
+cash 100
+tap e
+wait 0.4
+shot 15-at-the-stall
+tap backspace
+place 606.5 180 35
+wait 3
+shot 16-painters
+hour 15
+place 607 288 10
+wait 4
+shot 17-skaters
+place 606.5 444 40
+wait 3
+shot 18-dock
+place 258 76 150
+wait 3
+shot 19-building-site
+place 82 -216 160
+wait 3
+shot 20-garden
+state
