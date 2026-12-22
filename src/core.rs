@@ -521,7 +521,7 @@ fn player_wishes(
     game.eye.turn(look, seated.is_some(), flies, clock.dt);
     for k in kicks.read() {
         game.eye.yaw += k.yaw;
-        game.eye.pitch = (game.eye.pitch - k.pitch).clamp(-0.6, 0.95);
+        game.eye.pitch = (game.eye.pitch - k.pitch).clamp(-game.eye.most_up(), 0.95);
     }
     let aboard = flies || game.ride.is_some();
     game.eye.behind = free && !flies && !held.aiming && pressed.is(Action::LookBehind);
@@ -856,7 +856,7 @@ pub(crate) fn follow_player(
     }
     game.look(clock.dt, moves.sim.ahead(), held.aiming, cover.and_then(|c| c.0));
     let (sy, cy) = game.eye.facing().sin_cos();
-    let (sp, cp) = game.eye.pitch.sin_cos();
+    let (sp, cp) = game.eye.behind_pitch().sin_cos();
     *view = View { eye: game.eye.place, forward: Vec3::new(sy * cp, -sp, cy * cp) };
 }
 

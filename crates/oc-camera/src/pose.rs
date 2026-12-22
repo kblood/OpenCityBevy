@@ -41,6 +41,13 @@ pub fn times(lens: usize) -> String {
 /// How much closer one looks while the aim button is held.
 pub const LEAN: f32 = 0.72;
 
+/// How far up one looks through the phone, in radians: 75 degrees, for birds and towers. Core turns the view no further.
+pub const STEEPEST: f32 = 1.309;
+/// Up to here the phone stays before the face.
+const LEVEL: f32 = 0.6;
+/// Over the hair.
+const OVER: f32 = 0.38;
+
 /// From the feet, where the phone is held: ahead of the head, or on a long arm to look back at oneself. `sweep` is how far
 /// something small gets from a point along a way before it meets a wall.
 pub fn in_hand(feet: Vec3, yaw: f32, pitch: f32, own: bool, sweep: impl Fn(Vec3, Vec3, f32) -> f32) -> (Vec3, Vec3) {
@@ -53,7 +60,14 @@ pub fn in_hand(feet: Vec3, yaw: f32, pitch: f32, own: bool, sweep: impl Fn(Vec3,
         return (eye, (head + Vec3::Y * 0.02 - ahead(yaw, 0.0).cross(Vec3::Y) * 0.22 - eye).normalize());
     }
     let level = ahead(yaw, 0.0);
-    (head + level * (sweep(head, level, 0.7) - 0.1).max(0.0), ahead(yaw, pitch))
+    let out = (sweep(head, level, 0.7) - 0.1).max(0.0);
+    let mut eye = head + level * out;
+    // Close to a wall the arm is short, and whoever looks steeply up from there would see their own forehead: the phone goes over it.
+    let lift = OVER * ((-pitch - LEVEL) / (STEEPEST - LEVEL)).clamp(0.0, 1.0) * (1.0 - out / 0.6);
+    if lift > 0.0 {
+        eye.y += (sweep(eye, Vec3::Y, lift + 0.1) - 0.1).max(0.0);
+    }
+    (eye, ahead(yaw, pitch))
 }
 
 // ---- photo mode ---------------------------------------------------------------------------------------------------------
@@ -279,6 +293,30 @@ mod tests {
         assert_eq!((f.dial, f.now.fov), (0, 12.0));
         f.choose(-1);
         assert_eq!(f.dial, 3);
+    }
+
+    #[test]
+    fn whoever_looks_steeply_up_sees_neither_their_own_head_nor_the_inside_of_a_ceiling() {
+        // The corner of the widest picture is 52 degrees from its middle.
+        let corner = 52f32.to_radians().cos();
+        for gap in (0..8).map(|i| i as f32 * 0.1) {
+            let wall = |_: Vec3, way: Vec3, far: f32| if way.y > 0.5 { far } else { far.min(gap) };
+            let (eye, way) = in_hand(Vec3::ZERO, 0.0, -STEEPEST, false, wall);
+            assert!((way.y - 75f32.to_radians().sin()).abs() < 1e-3 && eye.z <= (gap - 0.1).max(0.0) + 1e-5);
+            // Face and hair: 13 cm to every side, up to 1.82 m.
+            for (y, z) in [(1.62, 0.13), (1.74, 0.13), (1.82, 0.06), (1.82, -0.1)] {
+                for x in [-0.09, 0.0, 0.09] {
+                    let seen = (Vec3::new(x, y, z) - eye).normalize().dot(way);
+                    assert!(seen < corner, "{gap} m before a wall one sees one's head at {y} {z} from {eye}: {seen}");
+                }
+            }
+            // Under a ceiling at 1.9 m, which stops something 12 cm thick at 1.78 m.
+            let low = |from: Vec3, way: Vec3, far: f32| if way.y > 0.5 { far.min(1.78 - from.y) } else { far.min(gap) };
+            assert!(in_hand(Vec3::ZERO, 0.0, -STEEPEST, false, low).0.y < 1.7);
+            // As far up as without the phone nothing has changed.
+            assert_eq!(in_hand(Vec3::ZERO, 0.0, -LEVEL, false, wall).0.y, 1.62);
+        }
+        assert!((in_hand(Vec3::ZERO, 0.0, -STEEPEST, false, |_, _, far| far).0.y - 1.62).abs() < 1e-4, "in the open it stays where it is");
     }
 
     #[test]
