@@ -374,7 +374,7 @@ fn the_camera_is_lent_and_each_new_picture_is_paid_once() {
     assert_eq!(deed(&round, &scene, &Folk::default(), 10.0), Some(Deed::Snap(i)));
     assert_eq!(deed(&round, &scene, &Folk::default(), 30.0), None, "too far away");
     assert_eq!(deed(&round, &scene, &Folk::default(), -10.0), None, "behind the camera");
-    scene.solids = World::from_boxes(vec![Obb::new(FIELD + Vec3::new(0.0, 1.5, 5.0), Vec3::new(6.0, 3.0, 0.3), 0.0, 0.0, Stuff::Prop)]);
+    scene.solids = World::from_boxes(vec![Obb::new(FIELD + Vec3::new(0.0, 1.5, 5.0), Vec3::new(6.0, 3.0, 0.3), 0.0, 0.0, Stuff::Solid)]);
     assert_eq!(deed(&round, &scene, &Folk::default(), 10.0), None, "behind a wall");
     scene.solids = World::default();
 
@@ -394,7 +394,7 @@ fn the_camera_is_lent_and_each_new_picture_is_paid_once() {
 #[test]
 fn the_hut_stands_only_where_there_is_room() {
     assert!(station::stands(&World::default()));
-    let there = World::from_boxes(vec![Obb::new(station::HUT + Vec3::Y, Vec3::splat(2.0), 0.0, 0.0, Stuff::Prop)]);
+    let there = World::from_boxes(vec![Obb::new(station::HUT + Vec3::Y, Vec3::splat(2.0), 0.0, 0.0, Stuff::Solid)]);
     assert!(!station::stands(&there));
     assert_eq!((station::solids(false).len(), station::solids(true).len()), (2, 4));
 }

@@ -674,7 +674,7 @@ impl Wild {
         b.body.pose = Pose::Alert;
         b.body.watch(hero.here());
         b.start(Doing::Idle, 5.0);
-        told.sound("snort", b.body.middle(), 0.45, 1.25);
+        told.sound("wild_snort", b.body.middle(), 0.45, 1.25);
         told.reply("It leans on your hand, and looks for sugar in your pocket.");
     }
 
@@ -688,7 +688,7 @@ impl Wild {
             let half = b.body.kind.bulk()? * b.body.size;
             let low = if b.body.pose == Pose::Lie { 0.55 } else { 1.0 };
             let size = Vec3::new(half.x, half.y * low, half.z) * 2.0;
-            Some(Obb::new(b.body.at + Vec3::Y * size.y * 0.5, size, b.body.yaw, 0.0, Stuff::Prop))
+            Some(Obb::new(b.body.at + Vec3::Y * size.y * 0.5, size, b.body.yaw, 0.0, Stuff::Solid))
         });
         boxes.take(BACKS)
     }
@@ -722,7 +722,7 @@ fn react(b: &mut Beast, peace: &mut f32, s: &Senses, told: &mut Told, said: &mut
                     (*peace, b.wary) = (8.0, 0.2);
                 } else if b.left <= 0.0 || near < 2.2 {
                     b.start(Doing::Charge, 3.2);
-                    told.sound(if kind == Kind::Bear { "huff" } else { "snort" }, b.body.middle(), 1.0, 0.8);
+                    told.sound(if kind == Kind::Bear { "huff" } else { "wild_snort" }, b.body.middle(), 1.0, 0.8);
                 }
                 return false;
             }
@@ -754,7 +754,7 @@ fn react(b: &mut Beast, peace: &mut f32, s: &Senses, told: &mut Told, said: &mut
                 let (sound, text) = if kind == Kind::Bear {
                     ("huff", "The bear stands up to look at you. Back away slowly.")
                 } else {
-                    ("snort", "The boar scrapes the ground. Back away from her young.")
+                    ("wild_snort", "The boar scrapes the ground. Back away from her young.")
                 };
                 told.sound(sound, b.body.middle(), 1.0, 1.0);
                 Wild::once(told, said, if kind == Kind::Bear { 1 } else { 2 }, text);
@@ -814,7 +814,7 @@ fn react(b: &mut Beast, peace: &mut f32, s: &Senses, told: &mut Told, said: &mut
         }
         b.flee(b.seen, s);
         if kind == Kind::Deer && b.luck.unit() < 0.5 {
-            told.sound("snort", b.body.middle(), 0.7, 1.1);
+            told.sound("wild_snort", b.body.middle(), 0.7, 1.1);
         }
         return !matches!(kind, Kind::Bear | Kind::Piglet);
     }

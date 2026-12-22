@@ -3736,6 +3736,7 @@ dependencies = [
  "oc-vehicles",
  "oc-wardrobe",
  "oc-water",
+ "oc-wildlife",
  "png",
  "serde",
  "serde_json",

@@ -3,7 +3,7 @@
 
 use crate::{
     batch::{Batch, Eye, Shapes, loot, reach},
-    creature::{Creature, Kind, Luck, Pose, ahead, flat, free, left, lift, way_out, yaw_of},
+    creature::{Creature, Kind, Luck, Pose, ahead, flat, free, lift, way_out, yaw_of},
     places::{Places, Shop},
     wants::{Deed, Folk, Hero, News, Offer, Senses, Told, Who, between},
 };
@@ -614,6 +614,6 @@ impl Jobs {
 /// Beside the way out of a shop the player is asked in; only used to look at one.
 #[cfg(test)]
 pub(crate) fn shop_at(door: Vec3) -> Shop {
-    let place = |d: f32, s: f32| door + lift(Vec2::NEG_Y * d + left(Vec2::Y) * s, 0.0);
+    let place = |d: f32, s: f32| door + lift(Vec2::NEG_Y * d + crate::creature::left(Vec2::Y) * s, 0.0);
     Shop { door, out: Vec2::Y, stand: place(-4.6, 1.4), floor: [place(1.6, 1.3), place(2.6, -1.2), place(3.2, 1.0)] }
 }

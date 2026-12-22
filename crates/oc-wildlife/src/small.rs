@@ -311,8 +311,9 @@ impl Small {
                     let to = b.at + far;
                     // It stays by its lamp.
                     let home = flat(to).distance(self.home) < 0.55 && (1.6..3.6).contains(&to.y);
+                    let rest = b.at;
                     let seconds = self.luck.between(0.8, 5.0);
-                    self.start(Doing::Wall { yaw, to: if home { to } else { b.at } }, seconds);
+                    self.start(Doing::Wall { yaw, to: if home { to } else { rest } }, seconds);
                 }
             }
             Doing::Leap { from, to, t, long } => {

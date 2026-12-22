@@ -148,7 +148,7 @@ fn stalk(hex: u32) -> Part {
 
 /// What of it is solid. The camp has its bins only if there is a camp.
 pub fn solids(marsh: bool) -> Vec<Obb> {
-    let cube = |at: Vec3, size: Vec3| Obb::new(at + Vec3::Y * size.y / 2.0, size, 0.0, 0.0, Kind::Prop);
+    let cube = |at: Vec3, size: Vec3| Obb::new(at + Vec3::Y * size.y / 2.0, size, 0.0, 0.0, Kind::Solid);
     let mut all = vec![cube(HUT, SIZE + Vec3::Y * 0.5), cube(BOARD, Vec3::new(1.6, 1.95, 0.16))];
     if marsh {
         all.extend(CAMP_BINS.map(|at| cube(at, Vec3::new(1.0, 1.18, 0.85))));

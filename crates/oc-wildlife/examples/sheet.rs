@@ -6,6 +6,8 @@ use glam::{Vec2, Vec3};
 use oc_wildlife::{
     batch::{Batch, Eye, Shapes},
     creature::{Creature, Kind, Luck, Pose, Rig},
+    places::Places,
+    station::{CAMP_BINS, HUT, Station},
 };
 use std::{error::Error, f32::consts::FRAC_PI_2, fs::File, io::BufWriter};
 
@@ -83,12 +85,41 @@ fn shots(kind: Kind) -> Vec<(Pose, f32, f32)> {
     all
 }
 
+/// The ranger's hut and board, a bin of the camp, high grass and flowers, in the row under the animals.
+fn station(picture: &mut Picture, row: usize) {
+    let there = Vec3::new(-700.0, 0.0, 0.0);
+    let mut places = Places { marsh: true, ..Places::default() };
+    places.tufts.put(Vec2::new(there.x, there.z), there);
+    places.flowers.put(Vec2::new(there.x + 30.0, there.z), there + Vec3::X * 30.0);
+    let (hut, board, bin) = (HUT + Vec3::Y * 1.5, HUT + Vec3::new(-3.4, 1.1, 2.2), CAMP_BINS[0] + Vec3::Y * 0.6);
+    let views = [
+        (hut, 26.0, 0.0),
+        (hut, 26.0, 0.6),
+        (hut, 26.0, 2.6),
+        (board, 60.0, 0.0),
+        (board, 60.0, 0.6),
+        (bin, 85.0, 0.0),
+        (bin, 85.0, 0.7),
+        (there + Vec3::Y * 0.6, 75.0, 0.4),
+        (there + Vec3::new(30.0, 0.2, 0.0), 110.0, 0.4),
+    ];
+    for (column, (middle, scale, turn)) in views.into_iter().enumerate() {
+        let (s, k) = f32::sin_cos(turn);
+        let to_eye = (Vec3::new(s, 0.0, k) + Vec3::Y * 0.22).normalize();
+        let across = Vec3::Y.cross(to_eye).normalize();
+        let mut batch = Batch::default();
+        Station::default().draw(&places, true, &Eye { at: middle + to_eye * 9.0, forward: -to_eye, time: 0.0 }, &mut batch);
+        picture.draw((column, row), &batch, (across, to_eye.cross(across)), middle, scale);
+    }
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args().skip(1);
     let path = args.next().ok_or("which file?")?;
-    let named: Vec<Kind> = args.filter_map(|n| Kind::of(&n)).collect();
-    let kinds = if named.is_empty() { Kind::ALL.to_vec() } else { named };
-    let (wide, high) = (CELL * 9, CELL * kinds.len());
+    let named: Vec<String> = args.collect();
+    let things = named.is_empty() || named.iter().any(|n| n == "station");
+    let kinds: Vec<Kind> = Kind::ALL.into_iter().filter(|k| named.is_empty() || named.iter().any(|n| n == k.name())).collect();
+    let (wide, high) = (CELL * 9, CELL * (kinds.len() + usize::from(things)));
     let mut picture = Picture { wide, pixels: vec![SKY; wide * high], depth: vec![f32::MIN; wide * high] };
     let shapes = Shapes::default();
     for (row, kind) in kinds.iter().enumerate() {
@@ -124,6 +155,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             picture.draw((column, row), &batch, (across, up), middle, scale);
         }
+    }
+    if things {
+        station(&mut picture, kinds.len());
     }
     let mut encoder = png::Encoder::new(BufWriter::new(File::create(&path)?), wide as u32, high as u32);
     encoder.set_color(png::ColorType::Rgb);
