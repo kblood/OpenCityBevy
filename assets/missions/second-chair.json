@@ -49,7 +49,7 @@
         "Remy: Dot?",
         "Dot: Ssh. I'm working."
       ] },
-    { "goal": "talk", "called_off": true, "text": "Listen to Dot.",
+    { "goal": "talk", "called_off": true, "needs": ["dot"], "text": "Listen to Dot.",
       "lines": [
         "Dot: Hobb again. Correction. He's at the docks. It's a goat.",
         "Remy: They're leaving.",

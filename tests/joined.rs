@@ -57,6 +57,7 @@ fn a_life_in_the_joined_city() {
         app.update();
     }
     run(&mut app, 4.0);
+    side_places(&app);
     let me = app.world().resource::<Game>().me;
     let (first, spawn) = (cash(&app), at(&app, me));
 
@@ -112,6 +113,40 @@ fn a_life_in_the_joined_city() {
     guards(&mut app, me);
     reserved(&mut app);
     bystanders(&mut app, me);
+}
+
+/// What the systems built into the city leaves the places of the side stories free, for people and for cars.
+fn side_places(app: &App) {
+    use oc_missions::{
+        map::{self, Map},
+        mission::{Ground, Mission, Place, What},
+        sea,
+    };
+    let (assets, town) = (Path::new(env!("CARGO_MANIFEST_DIR")).join("assets"), app.world().resource::<Town>());
+    let map = Map::read(&assets.join("imported/city-export")).unwrap();
+    let mut wrong = Vec::new();
+    for (id, m) in Mission::read_all(&assets.join("missions")).unwrap().iter().filter(|(_, m)| m.side.is_some()) {
+        // Inside a hideout the hideout itself says where its things lie, and its own guards stand there.
+        let inside = |what: &str| {
+            let taken = |(n, g): (usize, &What)| what == format!("goal {}", n + 1) && matches!(g, What::Take { hideout: Some(_), .. });
+            m.goals.iter().map(|g| &g.what).enumerate().any(taken)
+                || m.people.iter().any(|(who, p)| p.stand_in && (what == who || what == format!("{who}'s round")))
+        };
+        let named = |p: &Place| matches!(p, Place::Named(n) if n.starts_with("hideout/"));
+        for (what, place, _) in m.places().into_iter().filter(|(what, p, on)| *on == Ground::Foot && !named(p) && !inside(what)) {
+            let p = place.at(&map).unwrap_or_else(|| panic!("{id}: no {place:?}"));
+            let floor = town.solids.ground(p, 1.0, 0.0);
+            let off = town.solids.slide(p, 0.35, floor + 0.35, floor + 1.8).0.distance(p);
+            if off > 0.6 {
+                wrong.push(format!("{id}, {what} at {p}: {off:.1} m into something"));
+            }
+        }
+        for (car, c) in m.cars.iter().filter(|(_, c)| !sea::is_boat(&c.model) && !sea::is_aircraft(&c.model)) {
+            let fits = c.at.as_ref().and_then(|p| p.at(&map)).map_or(Ok(()), |p| map::fits(&town.solids, p, c.yaw));
+            wrong.extend(fits.err().map(|why| format!("{id}, {car}: {why}")));
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
 
 /// The hour and the camera as the rules see them at the start of each frame.

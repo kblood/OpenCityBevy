@@ -73,7 +73,7 @@
         "Ottoline: No, my dear. A line belongs to whoever says it.",
         "Ottoline: You were a good public. You hardly coughed."
       ] },
-    { "goal": "talk", "when": "line", "with": ["ottoline"], "radius": 8.0, "text": "Watch the last scene.",
+    { "goal": "talk", "when": "line", "with": ["ottoline", "couple", "wife"], "radius": 8.0, "text": "Watch the last scene.",
       "lines": [
         "Man from the bank: She's dead. Poor thing. Is that all?",
         "His wife: Hush. She moved.",
