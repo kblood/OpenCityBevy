@@ -1410,11 +1410,14 @@ mod tests {
         }
     }
 
-    /// Needs the exported city, which is not in the repository: `OC_CITY_EXPORT=<its folder>`.
+    /// Needs the exported city, which `tools/fetch-assets.mjs` fetches; without it there is nothing to test.
     #[test]
     fn the_real_city_flows_too() {
-        let Ok(folder) = std::env::var("OC_CITY_EXPORT") else { return };
-        let text = std::fs::read_to_string(std::path::Path::new(&folder).join("graph.json")).unwrap();
+        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/imported/city-export/graph.json");
+        let Ok(text) = std::fs::read_to_string(file) else {
+            eprintln!("SKIPPED: no {file}");
+            return;
+        };
         let mut s = Street::new(Graph::read(&text).unwrap(), &[], 5);
         assert_eq!(s.lights.shown.junctions.len(), 43);
         let driven = watch(&mut s, 180.0, Vec2::new(-100.0, 60.0), 26);
