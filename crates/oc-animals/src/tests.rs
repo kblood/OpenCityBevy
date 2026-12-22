@@ -593,6 +593,47 @@ fn dolphins_leap_and_stay_in_deep_water() {
     assert!(told.0.iter().any(|n| matches!(n, News::Splash { .. })), "none leaps");
 }
 
+#[test]
+fn nothing_swims_through_an_island() {
+    use oc_city::outland::{ISLES, isle};
+    let mut world = wild(vec![]);
+    world.shore = Some(Shore { bed: |p| bed(p).max(isle(p)), wheels: |p, _| p });
+    let mut scene = Scene::new(world, Vec3::ZERO);
+    let mut near = 0;
+    for i in &ISLES {
+        // From a boat off the beach, so that their rounds lead over the island.
+        scene.eye = lift(i.at_ring(i.at, 1.2), 0.0);
+        let (mut bay, mut told) = (Bay::new(8), Told::default());
+        for k in 0..steps(120.0) {
+            if k % 24 == 0 {
+                bay.plan(&scene.senses(), false);
+            }
+            bay.step(&scene.senses(), &mut told, STEP);
+            for c in bay.all() {
+                let off = -i.inland(flat(c.at));
+                assert!(off > 13.5 && c.at.y < 3.0, "{} at {}, {off} m off the beach", c.kind.name(), c.at);
+                near += usize::from(off < 16.0);
+            }
+        }
+    }
+    assert!(near > 0, "none ever comes near an island");
+}
+
+#[test]
+fn a_swimmer_who_makes_for_an_island_is_let_go() {
+    use oc_city::outland::LIGHTHOUSE;
+    let mut scene = Scene::new(wild(vec![]), lift(LIGHTHOUSE.at + Vec2::new(-120.0, 0.0), -1.0));
+    let (mut bay, mut told) = (shark(&scene), Told::default());
+    scene.hero = Some(hero(scene.eye - Vec3::Y * 2.4, true));
+    for _ in 0..steps(45.0) {
+        let me = scene.hero.as_mut().unwrap();
+        me.velocity = Vec3::X * 1.4;
+        me.at += me.velocity * STEP;
+        bay.step(&scene.senses(), &mut told, STEP);
+    }
+    assert!(!told.0.iter().any(|n| matches!(n, News::Bite { .. })));
+}
+
 /// Half a minute through a city full of places. Returns all that can be told of the animals.
 fn stroll(seed: u64) -> (Vec<Vec3>, usize) {
     let grid = |step: f32| (0..100).map(move |i| Vec3::new((i % 10) as f32 - 4.5, 0.0, (i / 10) as f32 - 4.5) * step);
