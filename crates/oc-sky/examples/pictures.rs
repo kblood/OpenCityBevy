@@ -830,7 +830,7 @@ fn cost(layout: &signals::Layout, atlas: &Atlas) {
     let (eye, axes) = (Vec3::new(140.0, 2.0, 120.0), [Vec3::X, Vec3::Y]);
     for i in 0..400 {
         let way = Vec3::new(0.3, 0.0, 0.8);
-        pool.burst(Burst::ALL[i % 11], eye + Vec3::new((i % 20) as f32 - 10.0, 0.0, 12.0), way, 1.0);
+        pool.burst(Burst::ALL[i % Burst::ALL.len()], eye + Vec3::new((i % 20) as f32 - 10.0, 0.0, 12.0), way, 1.0);
         pool.skid(eye + way * i as f32 * 0.1, eye + way * (i + 1) as f32 * 0.1, 0.11, 0.8);
     }
     let cars = [CarLamps { siren: true, brake: true, blinker: 2, ..car(eye + Vec3::Z * 20.0, 0.3) }; 40];

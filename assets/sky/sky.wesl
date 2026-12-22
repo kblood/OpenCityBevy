@@ -15,19 +15,19 @@ struct Look {
     zenith: vec4<f32>,       // colour, w: start of the fog
     grid: vec4<f32>,         // the picture's size in pixels, vertex snap (0 off), detail distance
     beam: vec4<f32>,         // the driven car's head lamps: position, on
-    beam_dir: vec4<f32>,
+    beam_dir: vec4<f32>,     // where they shine, w: how much the picture may cost, 0 low, 1 middle, 2 high
     disc: vec4<f32>,         // direction to the drawn sun, how clearly it shows
     moon: vec4<f32>,         // the same for the moon
     glow: vec4<f32>,         // the sky round a low sun, how much
     cloud_top: vec4<f32>,    // w: how much of the sky they cover
     cloud_low: vec4<f32>,    // w: how dark the baked shadows are
     lamps: vec4<f32>,        // street lamps, share of lit windows, stars, lightning
-    wet: vec4<f32>,          // wet, puddles, rain
+    wet: vec4<f32>,          // wet, puddles, rain, w: outlines on
     drift: vec4<f32>,        // the clouds' way so far, z: the camera is under a roof
     shops: vec4<f32>,        // how open each opening-hours group is
     spots: array<vec4<f32>, 8>, // four lights: position and reach, colour
     drops: vec4<f32>,        // how far the rain has come in its box, w: how much of it falls
-    fall: vec4<f32>,         // the rain's velocity, w: the colour filter of photo mode
+    fall: vec4<f32>,         // the rain's velocity; x and z are the wind, w: the colour filter of photo mode
     room: vec4<f32>,         // the walls (x, z, x, z) of the closed room nearest to the camera, or 0
 };
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> look: Look;
@@ -108,22 +108,41 @@ fn clouds(p: vec2<f32>) -> vec2<f32> {
     return vec2<f32>(smoothstep(edge, edge + 0.2, n), smoothstep(edge + 0.04, edge + 0.42, n));
 }
 
+// The haze over the ground. A low sun makes it warm on its own side and cool on the other.
+fn haze(dir: vec3<f32>) -> vec3<f32> {
+    if (look.glow.w <= 0.0) { return look.fog.rgb; }
+    let side = dot(normalize(dir.xz + 0.0001), normalize(look.disc.xz)) * 0.5 + 0.5;
+    let cool = dot(look.fog.rgb, vec3<f32>(0.30, 0.55, 0.15)) * vec3<f32>(0.80, 0.86, 1.18);
+    let warm = look.fog.rgb * vec3<f32>(1.07, 1.0, 0.90);
+    return mix(look.fog.rgb, mix(cool, warm, smoothstep(0.05, 0.80, side)), min(look.glow.w * 1.5, 1.0));
+}
+
 fn sky(dir: vec3<f32>) -> vec3<f32> {
     let up = clamp(dir.y, 0.0, 1.0);
     let cover = look.cloud_top.w;
     let to_sun = dot(dir, look.disc.xyz);
-    var c = mix(look.fog.rgb, look.zenith.rgb, pow(up, 0.62));
+    var c = mix(haze(dir), look.zenith.rgb, pow(up, 0.62));
     if (look.glow.w > 0.0) {
+        // Three bands round a low sun: gold on the horizon, orange, and rose over it.
         let side = dot(normalize(dir.xz + 0.0001), normalize(look.disc.xz)) * 0.5 + 0.5;
-        c = mix(c, look.glow.rgb, look.glow.w * side * side * side * pow(1.0 - up, 5.0));
+        let low = 1.0 - up;
+        c = mix(c, look.glow.rgb, look.glow.w * side * side * side * pow(low, 5.0));
+        c = mix(c, vec3<f32>(0.80, 0.42, 0.50), look.glow.w * 0.6 * side * smoothstep(0.02, 0.16, up) * (1.0 - smoothstep(0.16, 0.46, up)));
+        c += vec3<f32>(0.26, 0.14, 0.02) * look.glow.w * pow(side, 10.0) * pow(low, 9.0);
     }
     if (look.lamps.z > 0.0 && dir.y > 0.05) {
-        let star = hash(floor(dir.xz / (dir.y + 0.4) * 90.0));
-        c += vec3<f32>(0.8, 0.85, 1.0) * step(0.994, star) * look.lamps.z * smoothstep(0.1, 0.4, dir.y);
+        // Round points in cells that keep their shape everywhere on the dome.
+        let at = dir.xz / (1.0 + dir.y) * 150.0;
+        let star = hash(floor(at));
+        let point = 1.0 - smoothstep(0.10, 0.36, length(fract(at) - 0.5));
+        let twinkle = 0.7 + 0.3 * sin(look.ambient_up.w * 2.3 + star * 900.0);
+        c += vec3<f32>(0.8, 0.85, 1.0) * step(0.982, star) * point * twinkle * look.lamps.z * smoothstep(0.1, 0.4, dir.y);
     }
     let to_moon = dot(dir, look.moon.xyz);
-    let marks = 0.78 + 0.22 * noise(dir.xy * 55.0);
-    c = mix(c, vec3<f32>(0.88, 0.90, 0.94) * marks, smoothstep(0.99925, 0.9995, to_moon) * look.moon.w);
+    if (to_moon > 0.99925) {
+        let marks = 0.78 + 0.22 * noise(dir.xy * 55.0);
+        c = mix(c, vec3<f32>(0.88, 0.90, 0.94) * marks, smoothstep(0.99925, 0.9995, to_moon) * look.moon.w);
+    }
     c += vec3<f32>(0.30, 0.36, 0.50) * pow(max(to_moon, 0.0), 60.0) * 0.35 * look.moon.w * look.sun_colour.w;
     let disc = mix(vec3<f32>(1.0, 0.96, 0.80), vec3<f32>(1.0, 0.72, 0.42), min(look.glow.w * 1.6, 1.0));
     c = mix(c, disc, smoothstep(0.9988, 0.9992, to_sun) * look.disc.w);
@@ -156,9 +175,11 @@ fn beam(at: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     if (look.beam.w <= 0.0) { return vec3<f32>(0.0); }
     let d = at - look.beam.xyz;
     let l = max(length(d), 0.01);
-    let cone = smoothstep(0.84, 0.975, dot(d / l, look.beam_dir.xyz));
-    let part = cone * look.beam.w * (0.35 + 0.65 * max(dot(n, -d / l), 0.0)) * clamp(1.0 - l / 48.0, 0.0, 1.0) * 2.4;
-    return vec3<f32>(1.0, 0.95, 0.8) * part;
+    // A broad low light with a hot middle, so that the pool on the road has an edge.
+    let aim = dot(d / l, look.beam_dir.xyz);
+    let cone = 0.42 * smoothstep(0.80, 0.90, aim) + 0.85 * smoothstep(0.955, 0.992, aim);
+    let far = pow(clamp(1.0 - l / 55.0, 0.0, 1.0), 1.4);
+    return vec3<f32>(1.0, 0.93, 0.74) * cone * look.beam.w * (0.38 + 0.62 * max(dot(n, -d / l), 0.0)) * far * 2.6;
 }
 
 fn fog_at(distance: f32) -> f32 {
@@ -181,9 +202,12 @@ const FAR: u32 = 7u;
 const MARK: u32 = 8u;
 const NIGHT: u32 = 9u;
 const BIRD: u32 = 10u;
+const MIRROR: u32 = 11u;
 
 const RAIN_BOX: vec3<f32> = vec3<f32>(38.0, 26.0, 38.0);
 const BIRD_BOX: f32 = 500.0;
+// No street mirrors a lamp or a sign from farther off than this. Between it and the eye may be a lawn or a beach.
+const STREAK_END: f32 = 45.0;
 const TURN: f32 = 6.2831853;
 
 struct Vertex {
@@ -239,6 +263,29 @@ fn bird_at(flock: vec3<f32>, own: vec3<f32>, corner: vec2<f32>, beat: f32) -> ve
     return middle + (right * corner.x + vec3<f32>(0.0, abs(corner.x) * lift, 0.0) + ahead * corner.y * (0.31 - 0.21 * abs(corner.x))) * size;
 }
 
+// The streak a lamp or a sign leaves on wet ground or on the water. `foot` is the place below it on the mirror; `size` half its
+// width and its height over the mirror, and their signs say which corner this is. w: half the streak's width here.
+fn mirror_at(foot: vec3<f32>, faces: vec3<f32>, size: vec2<f32>) -> vec4<f32> {
+    let eye = view.world_position.xyz;
+    let to = eye.xz - foot.xz;
+    let far = max(length(to), 0.1);
+    let way = to / far;
+    let high = abs(size.y);
+    let water = faces.y > 0.5;
+    // Under the ground, behind the sign, too far or nothing to mirror in: gone.
+    if (eye.y < foot.y + 0.3 || (!water && (dot(faces.xz, way) < 0.05 || look.wet.x < 0.1 || far > STREAK_END))) {
+        return vec4<f32>(eye - vec3<f32>(0.0, 500.0, 0.0), 1.0);
+    }
+    let middle = far * high / (high + eye.y - foot.y);
+    let half = min(min(0.5 + far * 0.15, middle * 0.8), (far - middle) * 0.9);
+    let on = middle + sign(size.y) * half;
+    // On a street a mirrored sign gets narrower towards the eye, so neighbours lie side by side. Waves spread a lamp anyhow.
+    let wide = abs(size.x) * select(1.0 - on / far, 1.0, water) + select(0.05, 0.0, water);
+    let p = foot.xz + way * on + vec2<f32>(-way.y, way.x) * sign(size.x) * wide;
+    // Each at its own height, or the first of two in one place would be another one in every picture.
+    return vec4<f32>(p.x, foot.y + 0.03 + 0.02 * hash(foot.xz + high), p.y, wide);
+}
+
 @vertex
 fn vertex(v: Vertex) -> Varying {
     var out: Varying;
@@ -256,11 +303,21 @@ fn vertex(v: Vertex) -> Varying {
         world = bird_at(v.position, v.normal.xyz, v.uv, v.normal.w);
         out.normal = vec3<f32>(0.0, 1.0, 0.0);
         steady = true;
+    } else if (out.code == MIRROR) {
+        let streak = mirror_at(v.position, v.normal.xyz, v.uv);
+        world = streak.xyz;
+        // How far across and how wide, both straight along the streak; the pixel divides them.
+        out.uv = sign(v.uv) * vec2<f32>(streak.w, 1.0);
+        out.normal = vec3<f32>(streak.w, v.normal.y, 0.0);
+        steady = true;
     } else if (out.code == DOME || out.code == MARK || out.code == PUFF) {
         steady = true;
     }
     out.world = world;
     out.lamps = lamps_at(v.position.xz);
+    if (out.code == MIRROR && v.normal.y < 0.5) {
+        out.lamps *= 1.0 - smoothstep(STREAK_END * 0.45, STREAK_END, distance(view.world_position.xz, v.position.xz));
+    }
     let clip = position_world_to_clip(world);
     out.clip = wobble(clip, select(world.y, 0.0, steady));
     return out;
@@ -272,9 +329,19 @@ fn horizon(dir: vec3<f32>, clear: f32) -> vec3<f32> {
     let land = smoothstep(-0.30, 0.15, -dir.x);
     let height = land * (0.016 + 0.052 * noise(vec2<f32>(round * 4.0 + 20.0, 1.0)) + 0.016 * noise(vec2<f32>(round * 15.0 + 60.0, 5.0)));
     var c = sky(dir);
+    if (look.beam_dir.w > 1.5 && look.glow.w > 0.02 && look.disc.w > 0.05 && dir.y > 0.0) {
+        // Rays between the clouds round a low sun: one noise by the angle round it, on the dome only.
+        let across = normalize(vec3<f32>(look.disc.z, 0.0, -look.disc.x));
+        let turn = atan2(dot(dir, across), dot(dir, cross(look.disc.xyz, across)));
+        let ray = smoothstep(0.42, 0.80, noise(vec2<f32>(turn * 7.0 + 40.0, look.ambient_up.w * 0.05)));
+        c += look.glow.rgb * ray * pow(max(dot(dir, look.disc.xyz), 0.0), 7.0) * look.glow.w * look.disc.w * 0.45;
+    }
+    // Over the sea a pale layer of haze lies on the horizon.
+    let over = smoothstep(0.1, 0.8, dir.x) * pow(1.0 - clamp(dir.y, 0.0, 1.0), 16.0) * (1.0 - 0.8 * look.sun_colour.w);
+    c = mix(c, haze(dir) * 1.05 + 0.02, over * 0.7);
     if (dir.y < height) {
-        let deep = mix(look.fog.rgb, look.zenith.rgb * 0.55 + look.fog.rgb * 0.2, 0.34 * clear);
-        c = mix(look.fog.rgb, deep, smoothstep(-0.012, 0.012, dir.y));
+        let deep = mix(haze(dir), look.zenith.rgb * 0.55 + look.fog.rgb * 0.2, 0.34 * clear);
+        c = mix(haze(dir), deep, smoothstep(-0.012, 0.012, dir.y));
         let cell = floor(vec2<f32>(round * 210.0, dir.y * 230.0));
         let lit = step(0.955, hash(cell + 400.0)) * step(0.0, dir.y) * smoothstep(height, height * 0.4, dir.y);
         c += LAMP_LIGHT * lit * look.lamps.x * look.sun_colour.w * clear * 0.6;
@@ -310,7 +377,22 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     // A box has no picture.
     if (in.uv.x + in.uv.y <= 0.0) { texel = vec4<f32>(1.0); }
 
-    if (in.code == DOME) { return finish(horizon(-to_eye / distance, clear), threshold); }
+    if (in.code == DOME) {
+        let c = finish(horizon(-to_eye / distance, clear), threshold);
+        // For the line drawer the sky is 0, and what this shader draws else is left alone.
+        return vec4<f32>(c.rgb, select(1.0, 0.0, look.wet.w > 0.5));
+    }
+    let far_haze = haze(-to_eye / max(distance, 0.001));
+    if (in.code == MIRROR) {
+        let water = in.normal.y > 0.5;
+        let side = in.uv.x / max(in.normal.x, 0.001);
+        // Waves cut it into pieces, and so does rough ground, where the pieces stay in their places.
+        var broken = 0.3 + 0.7 * smoothstep(0.25, 0.75, noise(in.world.xz * 4.6));
+        if (water) { broken = 0.55 + 0.45 * sin(in.world.x * 7.0 + in.world.z * 9.0 + look.ambient_up.w * 2.6); }
+        let bright = (1.0 - side * side) * (1.0 - in.uv.y * in.uv.y) * broken * in.lamps * (0.3 + 0.7 * night);
+        if (threshold > bright * select(look.wet.x * 0.5, 0.75, water) * (1.0 - fog)) { discard; }
+        return finish(in.colour * select(0.75, 1.0, water), threshold);
+    }
     if (in.code == RAIN) {
         if (threshold > 0.52) { discard; }
         let shine = LAMP_LIGHT * 0.16 * look.lamps.x * night + spots(in.world, vec3<f32>(0.0, 1.0, 0.0)) * 0.5;
@@ -324,7 +406,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         if (distance < 150.0) { discard; }
         // The haze lies thickest on the ground, so no foot is seen.
         let low = smoothstep(-6.0, 42.0, in.world.y);
-        var c = mix(look.fog.rgb, in.colour * light, clear * low * mix(0.36, 0.14, smoothstep(250.0, 850.0, distance)));
+        var c = mix(far_haze, in.colour * light, clear * low * mix(0.46, 0.16, smoothstep(250.0, 850.0, distance)));
         // Rows of windows; far away each fills its whole place, or they would flicker.
         let place = in.world / vec3<f32>(3.8, 3.5, 3.8) * (1.0 - abs(n)) + n * 7.0;
         let cell = floor(place);
@@ -348,11 +430,11 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         if (threshold > texel.a * solid) { discard; }
         light = mix(look.ambient_down.rgb, look.ambient_up.rgb, 0.75) + look.sun_colour.rgb * 0.42 + spots(in.world, up)
             + LAMP_LIGHT * 0.2 * in.lamps * night + beam(in.world, up) * 0.6;
-        return finish(mix(in.colour * texel.rgb * light, look.fog.rgb, fog), threshold);
+        return finish(mix(in.colour * texel.rgb * light, far_haze, fog), threshold);
     }
     if (in.code == BIRD) {
         if (night > 0.75 || look.drops.w > 0.75) { discard; }
-        return finish(mix(in.colour * light, look.fog.rgb, fog * 0.8), threshold);
+        return finish(mix(in.colour * light, far_haze, fog * 0.8), threshold);
     }
 
     light += beam(in.world, n) + spots(in.world, n);
@@ -369,5 +451,5 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         glow = texel.a * in.lamps * open;
     }
     let c = base * mix(light, vec3<f32>(1.06), glow);
-    return finish(mix(c, look.fog.rgb, mix(fog, fog * fog, glow)), threshold);
+    return finish(mix(c, far_haze, mix(fog, fog * fog, glow)), threshold);
 }
