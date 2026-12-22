@@ -1223,7 +1223,7 @@ mod tests {
         let me = me(&app);
         run(&mut app, 4.0);
         // The traffic moves the car; here only its speed matters.
-        let mut goes = |app: &mut App, speed: f32| {
+        let goes = |app: &mut App, speed: f32| {
             app.world_mut().get_mut::<Body>(car).unwrap().velocity = Vec3::Z * speed;
             run(app, 0.1);
             app.world().resource::<Prompt>().text.contains("ASK TO STOP")
