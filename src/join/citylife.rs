@@ -2,6 +2,7 @@
 //! their music plays, and their people hold themselves as they should.
 
 use super::{
+    scenes::Moves,
     shapes::dress,
     solids::{edit, key},
     water,
@@ -136,6 +137,10 @@ fn things(
     for (e, thing) in &new {
         let drawn = known.entry(thing.0).or_insert_with(|| dress(&stage, &mut meshes, mesh(&gear(thing.0))));
         commands.entity(e).try_insert((drawn.clone(), MeshTag::new(TAG_TINT | 0xff_ffff), Visibility::Visible));
+        // The wheel belongs to the city also while it stands.
+        if !matches!(thing.0, Gear::Rim | Gear::Cabin) {
+            commands.entity(e).try_insert(Moves);
+        }
     }
 }
 

@@ -1,7 +1,12 @@
 use super::*;
+use bevy::{ecs::system::RunSystemOnce, time::TimeUpdateStrategy};
 use oc_missions::mission::Mission;
 use oc_scenes::scene::{Scene, read_all};
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
 
 fn assets() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("assets")
@@ -98,4 +103,87 @@ fn the_setting_counts_unless_a_script_plays() {
     let with = |films: usize, off: bool| version(&FilmsOff(off), &Settings { films, ..default() });
     assert_eq!([0, 1, 2].map(|f| with(f, false)), [Version::Full, Version::Short, Version::Off]);
     assert_eq!([0, 1, 2].map(|f| with(f, true)), [Version::Off; 3]);
+}
+
+/// The player as the sequences see them, in an app that has only that.
+fn asks(body: Body, act: Act) -> (App, Entity) {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins).insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(100)));
+    let mut game = Game::new(Arc::default());
+    game.ready = true;
+    app.insert_resource(game).init_resource::<AtTitle>().init_resource::<FilmKeys>().init_resource::<Pressed>().init_resource::<Menu>();
+    app.init_resource::<FilmsOff>().init_resource::<Settings>().init_resource::<Levers>().add_systems(Update, levers);
+    let me = app.world_mut().spawn((Player, body, act)).id();
+    app.update();
+    app.update();
+    (app, me)
+}
+
+#[test]
+fn it_waits_until_the_player_stands_but_not_for_ever() {
+    let free = |app: &App| app.world().resource::<Levers>().free;
+    let falls = Body { velocity: Vec3::new(0.0, -9.0, 0.0), ..default() };
+    for (what, body, act) in [
+        ("falls", falls, Act::Move),
+        ("lies", Body::default(), Act::Limp),
+        ("gets into a car", Body::default(), Act::GetIn),
+        ("has their hands up", Body::default(), Act::HandsUp),
+    ] {
+        let (mut app, me) = asks(body, act);
+        assert!(!free(&app), "a sequence begins while the player {what}");
+        app.world_mut().entity_mut(me).insert((Body::default(), Act::Move));
+        app.update();
+        assert!(free(&app), "it does not begin after the player {what}");
+        app.world_mut().entity_mut(me).insert((body, act));
+        app.update();
+        assert!(!free(&app));
+        (0..65).for_each(|_| app.update());
+        assert!(free(&app), "the player {what}, and it never begins");
+    }
+    // At a wheel or a stick, and in the water, one goes up and down all the time.
+    let (mut app, me) = asks(falls, Act::Sit);
+    app.world_mut().entity_mut(me).insert(Seated { car: Entity::PLACEHOLDER, seat: 0 });
+    app.update();
+    assert!(free(&app));
+    // Dead, or with a menu open, there is none however long it takes.
+    app.world_mut().entity_mut(me).insert(Dead { since: 0.0, by: None });
+    (0..80).for_each(|_| app.update());
+    assert!(!free(&app));
+}
+
+#[test]
+fn what_hangs_in_the_air_is_left_out_and_is_there_again() {
+    let mut app = App::new();
+    let game = Game::new(Arc::default());
+    let own = Own {
+        eye: game.eye.clone(),
+        view: View::default(),
+        clock: Clock::default(),
+        weather: Weather::default(),
+        bodies: vec![],
+        hidden: vec![],
+    };
+    app.insert_resource(game).init_resource::<View>().init_resource::<Clock>().init_resource::<Weather>();
+    app.insert_resource(Lent(Some(own))).insert_resource(Filming { on: true, live: true });
+    let world = app.world_mut();
+    let heli = world.spawn((Body::default(), Visibility::Visible)).id();
+    let part = world.spawn((Body::default(), Visibility::Inherited, ChildOf(heli))).id();
+    let torch = world.spawn((Moves, Visibility::Inherited)).id();
+    let unused = world.spawn((Moves, Visibility::Hidden)).id();
+    let [farm, zoo] = [world.spawn((FarmMesh, Visibility::Visible)).id(), world.spawn((ZooMesh, Visibility::Visible)).id()];
+    let house = world.spawn(Visibility::Visible).id();
+    let cast = world.spawn((Body::default(), Cast, Visibility::Visible)).id();
+    let gone = world.spawn((Body::default(), Visibility::Visible)).id();
+    let all = [heli, part, torch, unused, farm, zoo, house, cast];
+    let seen = |app: &App| all.map(|e| *app.world().get::<Visibility>(e).unwrap());
+    let before = seen(&app);
+    app.world_mut().run_system_once(leave_out).unwrap();
+    assert_eq!(seen(&app), before, "in the last shot everybody is there");
+    app.insert_resource(Filming { on: true, live: false });
+    app.world_mut().run_system_once(leave_out).unwrap();
+    use Visibility::*;
+    assert_eq!(seen(&app), [Hidden, Inherited, Hidden, Hidden, Hidden, Hidden, Visible, Visible]);
+    app.world_mut().despawn(gone);
+    app.world_mut().run_system_once(give_back).unwrap();
+    assert_eq!(seen(&app), before);
 }

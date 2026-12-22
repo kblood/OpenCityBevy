@@ -628,7 +628,14 @@ struct Drawn {
     room: [usize; 2],
 }
 
-fn show(near: Around, lodge: Res<Lodge>, layers: Query<(&Layer, &Mesh3d)>, mut meshes: ResMut<Assets<Mesh>>, mut drawn: Local<Drawn>) {
+fn show(
+    (near, lodge, filming): (Around, Res<Lodge>, Option<Res<Filming>>),
+    layers: Query<(&Layer, &Mesh3d)>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut drawn: Local<Drawn>,
+) {
+    // What flies would hang still in the picture of a sequence.
+    let leaves_out = filming.is_some_and(|f| f.hides(false));
     let hunting = &lodge.hunting;
     let look = hunting.look(near.view.eye, near.clock.seconds);
     let drawn = &mut *drawn;
@@ -641,8 +648,10 @@ fn show(near: Around, lodge: Res<Lodge>, layers: Query<(&Layer, &Mesh3d)>, mut m
             drawn.look = look;
             hunting.draw(&drawn.shapes, near.view.eye, &mut batch);
         } else {
-            let sight = near.look(&[], hunting, Focus::Game, false);
-            hunting.draw_air(&drawn.shapes.1, &near.see(&sight), &mut batch);
+            if !leaves_out {
+                let sight = near.look(&[], hunting, Focus::Game, false);
+                hunting.draw_air(&drawn.shapes.1, &near.see(&sight), &mut batch);
+            }
             if batch.indices.is_empty() && drawn.room[1] == 0 {
                 continue;
             }

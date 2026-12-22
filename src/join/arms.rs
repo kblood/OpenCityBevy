@@ -2,7 +2,10 @@
 //! where somebody else's will end is marked in red, and the glass, the breath, the gas, the wheel and the parts for guns go to the
 //! camera, the HUD and the shops.
 
-use super::shapes::{dress, ring_mesh};
+use super::{
+    scenes::Moves,
+    shapes::{dress, ring_mesh},
+};
 use crate::{core::Between, game::Game, look::*, stage::Stage};
 use bevy::{camera::visibility::NoFrustumCulling, mesh::MeshTag, prelude::*};
 use oc_combat::{
@@ -155,7 +158,7 @@ fn way(
                 DOTS => (ring.clone(), END),
                 _ => (ring.clone(), DANGER),
             };
-            let parts = (part, NoFrustumCulling, MeshTag::new(TAG_TINT | colour), Transform::IDENTITY, Visibility::Hidden);
+            let parts = (part, NoFrustumCulling, MeshTag::new(TAG_TINT | colour), Transform::IDENTITY, Visibility::Hidden, Moves);
             pool.push(commands.spawn(parts).id());
         }
         return;

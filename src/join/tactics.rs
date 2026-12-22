@@ -1,7 +1,7 @@
 //! What the police need for their tactics and what shows of them: clothes of the special crews, the dog, torches at night, and
 //! what the police may know of hiding places and of the player's clothes.
 
-use super::shapes::dress;
+use super::{scenes::Moves, shapes::dress};
 use crate::{
     core::Between,
     look::*,
@@ -215,7 +215,7 @@ fn torches(
         b.block(Vec3::new(0.0, 0.0, 0.13), Vec3::new(0.08, 0.08, 0.05), Paint::new(BEAM, Layer::Plain).code(LAMP));
         let torch = dress(&stage, &mut meshes, b.finish());
         for _ in 0..TORCHES {
-            let parts = (torch.clone(), MeshTag::new(TAG_TINT | TAG_LAMPS | 0xff_ffff), Transform::IDENTITY, Visibility::Hidden);
+            let parts = (torch.clone(), MeshTag::new(TAG_TINT | TAG_LAMPS | 0xff_ffff), Transform::IDENTITY, Visibility::Hidden, Moves);
             pool.push(commands.spawn(parts).id());
         }
         return;

@@ -248,7 +248,13 @@ fn input(
     }
     let ready = loading.0 >= 1.0;
     if orders.film.on && ready && (orders.title.0 || hud.pages.open().is_none()) {
-        let keys = film_keys(hud, &mut bindings, &orders);
+        // Without a pad nobody could skip it, and the game after it would find the player with empty hands.
+        if hud.devices.lost && pad.0 && !orders.title.0 {
+            hud.pages.lost_pad();
+            pad.set_if_neq(OnPad(false));
+        }
+        let drives = player.single().is_ok_and(|p| p.1);
+        let keys = film_keys(hud, &mut bindings, &orders, drives);
         pressed.focus = if orders.film.runs { Focus::Menu } else { Focus::Paused };
         orders.film_keys.set_if_neq(keys);
         return;
@@ -598,18 +604,25 @@ fn look(hands: &Hands, turn: Vec2, settings: &Settings, dt: f32) -> Vec2 {
     if settings.invert { look * Vec2::new(1.0, -1.0) } else { look }
 }
 
+/// These skip a sequence when they are held, whatever else the player has them for.
+const SKIPS: [&str; 4] = ["Space", "Enter", "E", "Pad.South"];
+
 /// A sequence has the screen: only what skips it and what opens the pause menu counts.
-fn film_keys(hud: &mut Hud, bindings: &mut ResMut<Bindings>, orders: &Orders) -> FilmKeys {
+fn film_keys(hud: &mut Hud, bindings: &mut ResMut<Bindings>, orders: &Orders, drives: bool) -> FilmKeys {
     hud.was_film = true;
     bindings.bypass_change_detection().read(MENU, [&hud.devices.keys, &hud.devices.pad], &mut hud.did);
     let down = |key: &str| hud.devices.keys.down.contains(&key) || hud.devices.pad.down.contains(&key);
-    let skip = hud.did.is("accept") || ["Space", "Enter", "E", "Pad.South"].into_iter().any(down);
+    let skip = hud.did.is("accept") || SKIPS.into_iter().any(down);
     if hud.did.now("pause") && !orders.title.0 {
         hud.pages.show(Page::Pause);
         hud.was_menu = false;
     }
-    // What is down when it ends does nothing in the game until it was let go.
+    // What is down when it ends does nothing in the game until it was let go. Only whoever walks or drives on already may.
     hud.held = [hud.devices.keys.down.clone(), hud.devices.pad.down.clone()].concat();
+    let ways = if drives { &["forward", "back", "left", "right", "gas", "brake"][..] } else { &["forward", "back", "left", "right"][..] };
+    let mut go = vec!["Up", "Down", "Left", "Right"];
+    go.extend(ways.iter().flat_map(|way| [Side::Keys, Side::Pad].map(|side| bindings.get(way, side).control)));
+    hud.held.retain(|key| SKIPS.contains(key) || !go.contains(key));
     FilmKeys { skip, paused: hud.pages.open().is_some() && !orders.title.0 }
 }
 

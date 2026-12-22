@@ -1,8 +1,8 @@
 //! Joins the kit for animals: whatever shows a batch of it wears the city's material, and its big ones are solid.
 
-use super::solids::key;
+use super::{scenes::Moves, solids::key};
 use crate::{core::Between, look::Retro, stage::Stage};
-use bevy::prelude::*;
+use bevy::{mesh::MeshTag, prelude::*};
 use oc_beasts::mesh::{Backs, BeastMesh};
 use oc_city::collide::Obb;
 use oc_contract::{Phase, Town};
@@ -50,8 +50,14 @@ fn backs(
     }
 }
 
-fn clothe(mut commands: Commands, stage: Res<Stage>, naked: Query<Entity, (With<BeastMesh>, Without<MeshMaterial3d<Retro>>)>) {
-    for e in &naked {
+type Naked = (With<BeastMesh>, Without<MeshMaterial3d<Retro>>);
+
+fn clothe(mut commands: Commands, stage: Res<Stage>, naked: Query<(Entity, &MeshTag), Naked>) {
+    for (e, tag) in &naked {
         commands.entity(e).try_insert(MeshMaterial3d(stage.retro.clone()));
+        // Houses and fences wear it too, with a tag of 0: they stay in the picture of a sequence.
+        if *tag != MeshTag::new(0) {
+            commands.entity(e).try_insert(Moves);
+        }
     }
 }

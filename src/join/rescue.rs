@@ -1,7 +1,7 @@
 //! The rescue services in the joined game: who phones, what their water does, and their stretcher, hose and cable as one sees them.
 //! Their vehicles are cars like all others, and their crews people like all others.
 
-use super::shapes::dress;
+use super::{scenes::Moves, shapes::dress};
 use crate::{
     core::Between,
     look::*,
@@ -161,7 +161,7 @@ fn dress_up(
     }
     for (e, bar) in &bars {
         let tag = MeshTag::new(TAG_TINT | colour(bar.of));
-        commands.entity(e).try_insert((shapes.bar.clone(), tag, Transform::default(), Visibility::Hidden));
+        commands.entity(e).try_insert((shapes.bar.clone(), tag, Transform::default(), Visibility::Hidden, Moves));
     }
 }
 

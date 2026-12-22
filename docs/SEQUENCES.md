@@ -7,8 +7,17 @@ for them is the crate `oc-scenes`, joined in `src/join/scenes.rs`.
 
 **The game stands still while a sequence plays.** Nothing in the world moves, nobody earns or loses anything, the clock, the weather,
 the goals and the saves wait. What is seen is a cast of its own that is put up for the picture and taken away afterwards, and the
-city's own traffic and passers-by are hidden for as long. So a sequence that was watched, one that was skipped and one that is
+city's own traffic, passers-by, helicopters, animals and smoke are hidden for as long. So a sequence that was watched, one that was skipped and one that is
 switched off leave exactly the same world behind, and nobody can drive through the picture.
+
+Whatever has a `Body` is left out of the picture by itself. Something that moves and has none, such as a torch in somebody's hand,
+gets the marker `join::scenes::Moves` when it is spawned. A system in `Phase::Show` that counts with `Clock` or looks from `View`
+sees the sequence's own while `Filming.on`: if it remembers anything by them, it has to wait for as long.
+
+**It can begin at any moment**: at the wheel, on a horse, in the water, hunted. All of that stands still and goes on afterwards, and
+whoever holds the way ahead at the end walks or drives on. Only while the player falls, lies, gets in or out of a car or has their
+hands up does it wait, six seconds at most; and as long as a menu is open or the player is dead. Whoever goes to the title page or
+loads a game in the middle of one has left it, and those that waited too.
 
 What a sequence must therefore never be needed for: a rule, a reward, a goal, a place to be moved to. Those belong to the mission.
 
@@ -42,7 +51,7 @@ In a **play script**: `films on` (they are off in every automatic run), `film th
 
 Hold Space, Enter, E or the pad's lower button for half a second; a ring fills. A tap does nothing but show the hint, and a key that
 was already down when it began counts only after it was let go. It works from the first frame to the last. Escape or Start opens the
-pause menu, and the sequence waits.
+pause menu, and the sequence waits; so it does when the gamepad's battery is empty.
 
 Settings, page Reading and comfort, "Sequences": **full**, **short** (only the shots marked `"short": true`; a sequence without any is left out) or
 **off**. Lines are shown when "Subtitles" is on, which it is unless the player switched it off. Tests, bots and play scripts have
@@ -132,4 +141,5 @@ short one lasts 10 to 25 seconds, an act or an ending up to 45, the intro 60 to 
 | `nearly-six` | start of 31 *The Ledger* | Sawgrass Tower with everybody who guards it, and a speech that is practised | 14 |
 
 Both endings leave Tess out of the picture, because the player may have sent her home in 28: her last scene is the mission's own.
-To see them all in turn: `scripts/play/intro.txt`, `intro-skip.txt`, `acts.txt`, `films-ends.txt` and `films-short.txt`.
+To see them all in turn: `scripts/play/intro.txt`, `intro-skip.txt`, `acts.txt`, `films-ends.txt` and
+`films-short.txt`. `films-hunted.txt` plays them into a chase and at a wheel.

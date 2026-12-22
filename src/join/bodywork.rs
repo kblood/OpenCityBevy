@@ -1,6 +1,7 @@
 //! Doors, bonnets, boots and overturned cars: core knows where people get in and how a car lies, and draws what stands open.
 
 use super::{
+    scenes::Moves,
     shapes::dress,
     solids,
     tuned::{self, Coated, Outfit},
@@ -415,7 +416,7 @@ fn draw(
                     lies: false,
                 };
                 let at = Transform::from_translation(middle - place.rotation * panel.middle).with_rotation(place.rotation);
-                let off = commands.spawn((drawn, tag.clone(), at, Visibility::Visible, off)).id();
+                let off = commands.spawn((drawn, tag.clone(), at, Visibility::Visible, off, Moves)).id();
                 // Its spoiler or plate goes with it.
                 for (_, drawn) in fitted.iter().filter(|f| f.0 == slot) {
                     commands.spawn((drawn.clone(), plain.clone(), Transform::IDENTITY, Visibility::Inherited, ChildOf(off)));

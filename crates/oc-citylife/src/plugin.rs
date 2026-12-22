@@ -55,8 +55,13 @@ impl Plugin for CitylifePlugin {
         // All others offer what a key does while they think: only then is it known whether the key is free.
         app.add_systems(Update, (ride::board, ride::turn, chat).chain().in_set(Phase::Move).run_if(resource_exists::<Town>));
         let show = (show::people, show::tools, show::ball, show::wheel, show::sparks).chain();
-        app.add_systems(Update, show.in_set(Phase::Show).in_set(Shown).run_if(resource_exists::<Town>));
+        app.add_systems(Update, show.in_set(Phase::Show).in_set(Shown).run_if(resource_exists::<Town>).run_if(no_film));
     }
+}
+
+/// In a sequence the clock and the eye are lent and not our own: the fire, the ball and the shells wait for the real ones.
+fn no_film(filming: Option<Res<Filming>>) -> bool {
+    !filming.is_some_and(|f| f.on)
 }
 
 /// A place as it is now.

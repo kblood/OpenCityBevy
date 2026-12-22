@@ -535,7 +535,7 @@ struct Kept {
 }
 
 fn show(
-    (view, clock, weather, wild): (Res<View>, Res<Clock>, Option<Res<Weather>>, Res<Wildlife>),
+    (view, clock, weather, wild, filming): (Res<View>, Res<Clock>, Option<Res<Weather>>, Res<Wildlife>, Option<Res<Filming>>),
     mut bulk: ResMut<Bulk>,
     mut meshes: ResMut<Assets<Mesh>>,
     drawn_on: Query<&Mesh3d, With<WildlifeMesh>>,
@@ -547,12 +547,14 @@ fn show(
         }
         return;
     };
-    // Few and seldom: the list of solids is only touched when something has moved.
+    // Few and seldom: the list of solids is only touched when something has moved, and never by the eye of a sequence: whoever
+    // stands beside the player stays solid.
     let solid = || life.bulk(view.eye, &wild.movers);
     let moved = |a: &(u32, oc_city::collide::Obb), b: &(u32, oc_city::collide::Obb)| {
         a.0 != b.0 || a.1.centre.distance_squared(b.1.centre) > 0.0025 || a.1.axes.z_axis.dot(b.1.axes.z_axis) < 0.999
     };
-    if solid().count() != bulk.0.len() || solid().zip(&bulk.0).any(|(b, a)| moved(a, &b)) {
+    let still = filming.is_some_and(|f| f.on);
+    if !still && (solid().count() != bulk.0.len() || solid().zip(&bulk.0).any(|(b, a)| moved(a, &b))) {
         bulk.0 = solid().collect();
     }
 

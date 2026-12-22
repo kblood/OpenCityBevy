@@ -532,7 +532,7 @@ struct Kept {
 }
 
 fn show(
-    (view, clock, yard): (Res<View>, Res<Clock>, Res<Yard>),
+    (view, clock, yard, filming): (Res<View>, Res<Clock>, Res<Yard>, Option<Res<Filming>>),
     mut bulk: ResMut<Bulk>,
     mut meshes: ResMut<Assets<Mesh>>,
     drawn_on: Query<&Mesh3d, With<FarmMesh>>,
@@ -550,7 +550,9 @@ fn show(
     let moved = |a: &(u32, Obb), b: &(u32, Obb)| {
         a.0 != b.0 || a.1.centre.distance_squared(b.1.centre) > 0.0025 || a.1.axes.z_axis.dot(b.1.axes.z_axis) < 0.999
     };
-    if solid.len() != bulk.0.len() || solid.iter().zip(&bulk.0).any(|(a, b)| moved(a, b)) {
+    // Never by the eye of a sequence: whoever stands beside the player stays solid.
+    let still = filming.is_some_and(|f| f.on);
+    if !still && (solid.len() != bulk.0.len() || solid.iter().zip(&bulk.0).any(|(a, b)| moved(a, b))) {
         bulk.0 = solid;
     }
 
@@ -667,6 +669,22 @@ mod tests {
         app.update();
         app.update();
         assert!(app.world().resource::<FarmGoal>().0.is_none() && !app.world().resource::<Blips>().0.contains_key("farm/goal"));
+    }
+
+    #[test]
+    fn the_eye_of_a_sequence_takes_nothing_solid_away() {
+        let mut app = game(Vec3::new(-640.0, 0.0, 420.0));
+        runs(&mut app, 1);
+        let solid = |app: &App| app.world().resource::<Bulk>().0.len();
+        let there = solid(&app);
+        assert!(there > 0);
+        app.insert_resource(Filming { on: true, live: false });
+        app.world_mut().resource_mut::<View>().eye = Vec3::ZERO;
+        app.update();
+        assert_eq!(solid(&app), there);
+        app.insert_resource(Filming::default());
+        app.update();
+        assert_eq!(solid(&app), 0);
     }
 
     /// The van's entity, and what others see of it.

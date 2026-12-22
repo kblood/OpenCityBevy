@@ -313,7 +313,14 @@ fn a_stick_rests_in_its_dead_zone_and_a_lost_pad_pauses() {
     let half = push(&mut app, 0.555);
     assert!((half - 0.5).abs() < 0.01, "{half}");
     assert_eq!(push(&mut app, 0.97), 1.0);
+    // Also when it goes in the middle of a sequence.
+    let film = |on: bool| Film { on, ..Default::default() };
+    app.insert_resource(film(true));
+    app.update();
     app.world_mut().despawn(pad);
+    app.update();
+    assert!(app.world().resource::<FilmKeys>().paused);
+    app.insert_resource(film(false));
     app.update();
     let Screen::Sheet(sheet) = screen(&app) else { panic!("no pause menu") };
     assert!(sheet.title == "Paused" && sheet.note.contains("gamepad is gone"), "{sheet:?}");
@@ -504,6 +511,20 @@ fn a_sequence_has_the_screen_and_the_keys_until_it_is_over() {
     let pressed = app.world().resource::<Pressed>();
     assert_eq!((pressed.focus, pressed.is(Action::Jump)), (Focus::Game, false));
     assert!(matches!(screen(&app), Screen::Play(_)));
+
+    // Whoever walks on already while it ends does walk on.
+    change(&mut app, |k| k.release(KeyCode::Space));
+    app.insert_resource(film.clone());
+    press(&mut app, KeyCode::KeyW);
+    press(&mut app, KeyCode::KeyV);
+    app.insert_resource(Film::default());
+    app.update();
+    let pressed = app.world().resource::<Pressed>();
+    assert!(pressed.step.y > 0.9 && !pressed.is(Action::Melee), "{pressed:?}");
+    change(&mut app, |k| {
+        k.release(KeyCode::KeyW);
+        k.release(KeyCode::KeyV);
+    });
 
     app.insert_resource(Film { runs: true, black: 1.0, ..film });
     app.update();

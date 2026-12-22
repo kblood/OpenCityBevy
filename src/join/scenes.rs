@@ -5,7 +5,7 @@
 use crate::{
     car::Car,
     core::{self, Between, Built, Fleet},
-    doors,
+    doors::{self, Entering},
     game::{Eye, Game},
     join::{saves::Fresh, water::holds},
     ride,
@@ -16,7 +16,9 @@ use oc_air::{
     plugin::{Aircraft, Hangar},
     spec::IDS,
 };
+use oc_birds::wants::BirdMesh;
 use oc_contract::*;
+use oc_farm::wants::FarmMesh;
 use oc_figures::{
     looks::{Hat, HatShape, Kind as Figure, Looks, Top},
     wants::{Colours, Rides, Wears},
@@ -33,13 +35,19 @@ use oc_scenes::{
     track::turn,
     wants::{CastReady, Levers, Picture, Roll, Rolled, Showing, Version},
 };
+use oc_sealife::wants::SeaMesh;
 use oc_sky::{look::Air, wants::SceneAir, weather::Kind as Sky};
 use oc_sound::{
     table,
     wants::{Hum, Score},
 };
 use oc_vehicles::bike::Bike;
-use oc_water::plugin::{Craft, Yard};
+use oc_water::{
+    plugin::{Craft, Yard},
+    wants::Swimmer,
+};
+use oc_wildlife::wants::WildlifeMesh;
+use oc_zoo::wants::ZooMesh;
 use std::collections::{HashMap, HashSet};
 
 /// The sequence of a new game.
@@ -52,6 +60,13 @@ const DRESSED: u8 = 4;
 const AWAY: Vec3 = Vec3::new(0.0, -5000.0, 0.0);
 /// The city's own people and cars that are lent to the last shot, metres from the player.
 const LIVE: f32 = 120.0;
+/// So many seconds a sequence waits for a player who falls, lies or has a car door in their hand.
+const WAITS: f32 = 6.0;
+
+/// On whatever moves and has no [`Body`] of its own, such as a torch that somebody holds: a sequence leaves it out of its picture,
+/// like everything with a body.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Moves;
 
 /// Sequences are off, whatever the player's settings say: in tests and scripts, until one asks for them.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -88,6 +103,8 @@ struct Own {
     clock: Clock,
     weather: Weather,
     bodies: Vec<(Entity, Body, Transform, Option<[f32; 2]>)>,
+    /// Who was in sight and is left out of this picture.
+    hidden: Vec<(Entity, Visibility)>,
 }
 
 pub struct ScenesJoin;
@@ -105,6 +122,8 @@ impl Plugin for ScenesJoin {
                     give_back.run_if(game).after(Phase::Input).before(Between::Begin),
                     (asked, levers).chain().run_if(game).after(Between::Begin).before(Direct),
                     (gather, play, lend, show).chain().run_if(game).after(Direct).before(Phase::Think),
+                    // Whoever draws has shown them again by then.
+                    leave_out.after(Phase::Show),
                 ),
             );
     }
@@ -124,6 +143,7 @@ fn version(off: &FilmsOff, settings: &Settings) -> Version {
 
 fn asked(
     (time, off, settings, fresh, showing): (Res<Time<Real>>, Res<FilmsOff>, Res<Settings>, Res<Fresh>, Res<Showing>),
+    (title, mut was_title): (Res<AtTitle>, Local<bool>),
     (mut new, mut load, mut watch): (MessageReader<NewGame>, MessageReader<LoadSlot>, MessageReader<WatchIntro>),
     (mut missions, mut restored, mut rolled): (MessageReader<MissionFilm>, MessageReader<Restored>, MessageReader<Rolled>),
     mut curtain: ResMut<Curtain>,
@@ -132,7 +152,9 @@ fn asked(
     mut seen: Local<HashSet<String>>,
 ) {
     let (new, loads) = (new.read().count() > 0, load.read().count() > 0);
-    levers.stop = new || loads;
+    // Whoever goes to the title page in the middle of one has left the game that it belongs to.
+    levers.stop = new || loads || title.0 && !*was_title;
+    *was_title = title.0;
     if curtain.black > 0.0 {
         let begun = showing.on || rolled.read().any(|r| r.id == INTRO);
         curtain.black = if begun || loads { 0.0 } else { (curtain.black - time.delta_secs().min(0.1)).max(0.0) };
@@ -163,12 +185,20 @@ fn asked(
 
 fn levers(
     (game, title, keys, pressed, menu): (Res<Game>, Res<AtTitle>, Res<FilmKeys>, Res<Pressed>, Res<Menu>),
-    (off, settings): (Res<FilmsOff>, Res<Settings>),
-    player: Query<(&Body, Has<Dead>), With<Player>>,
+    (off, settings, time): (Res<FilmsOff>, Res<Settings>, Res<Time<Real>>),
+    player: Query<(&Body, &Act, Has<Dead>, Has<Entering>, (Has<Swimmer>, Has<Seated>)), With<Player>>,
     mut levers: ResMut<Levers>,
+    mut unsteady: Local<f32>,
 ) {
-    let Ok((body, dead)) = player.single() else { return };
-    let plays = pressed.focus == Focus::Game && menu.owner.is_empty() && !dead;
+    let Ok((body, act, dead, entering, (swims, sits))) = player.single() else { return };
+    let falls = !swims && !sits && body.velocity.y.abs() > 0.5;
+    if entering || falls || matches!(act, Act::Limp | Act::GetIn | Act::GetOut | Act::HandsUp | Act::Cuffed) {
+        *unsteady += time.delta_secs().min(0.1);
+    } else {
+        *unsteady = 0.0;
+    }
+    let steady = *unsteady == 0.0 || *unsteady > WAITS;
+    let plays = pressed.focus == Focus::Game && menu.owner.is_empty() && !dead && steady;
     let new = Levers {
         skip: keys.skip,
         paused: keys.paused,
@@ -538,7 +568,7 @@ fn lend(
         }
         return;
     };
-    let mut own = Own { eye: game.eye.clone(), view: *view, clock: *clock, weather: *weather, bodies: vec![] };
+    let mut own = Own { eye: game.eye.clone(), view: *view, clock: *clock, weather: *weather, bodies: vec![], hidden: vec![] };
     let (place, yaw, pitch, fov) = eye_of(picture, &own.eye);
     let eye = &mut game.eye;
     (eye.place, eye.yaw, eye.pitch, eye.fov, eye.behind) = (place, yaw, pitch, fov, false);
@@ -599,16 +629,37 @@ fn movers(town: &Town, eye: Vec3, left: f32, city: &City) -> Movers {
     all
 }
 
+/// What moves in the city stands still now, and would hang in the air or lie about in somebody else's scene.
+type Animals = Or<(With<BirdMesh>, With<WildlifeMesh>, With<SeaMesh>, With<FarmMesh>, With<ZooMesh>)>;
+type Movable = (Without<Cast>, Without<ChildOf>, Or<(With<Body>, With<Moves>, Animals)>);
+
+fn leave_out(filming: Res<Filming>, mut lent: ResMut<Lent>, mut all: Query<(Entity, &mut Visibility), Movable>) {
+    if !filming.hides(false) {
+        return;
+    }
+    let Some(own) = &mut lent.0 else { return };
+    for (e, mut seen) in all.iter_mut().filter(|(_, seen)| **seen != Visibility::Hidden) {
+        own.hidden.push((e, *seen));
+        *seen = Visibility::Hidden;
+    }
+}
+
 /// Before anything of the game reads any of it again.
 fn give_back(
     mut lent: ResMut<Lent>,
     (mut game, mut view, mut clock, mut weather): (ResMut<Game>, ResMut<View>, ResMut<Clock>, ResMut<Weather>),
     mut city: City,
+    mut seen: Query<&mut Visibility>,
 ) {
     if lent.0.is_none() {
         return;
     }
     let Some(own) = lent.0.take() else { return };
+    for (e, was) in own.hidden {
+        if let Ok(mut now) = seen.get_mut(e) {
+            *now = was;
+        }
+    }
     (game.eye, *view, *clock, *weather) = (own.eye, own.view, own.clock, own.weather);
     for (e, was, stood, wheels) in own.bodies {
         if let Ok((_, mut body, mut transform, car, _)) = city.get_mut(e) {

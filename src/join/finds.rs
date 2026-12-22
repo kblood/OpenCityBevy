@@ -1,7 +1,7 @@
 //! Reasons to explore: the ramps and Odile's cart among the city's solids, the leap off a ramp, slow motion and the camera beside it,
 //! and the drawing of all of it.
 
-use super::{shapes::dress, solids::edit};
+use super::{scenes::Moves, shapes::dress, solids::edit};
 use crate::{
     core::Between,
     game::Game,
@@ -193,7 +193,7 @@ type Pooled = (&'static mut Transform, &'static mut MeshTag, &'static mut Visibi
 
 /// Things of one shape that come and go, hidden while nobody needs them.
 fn pool(commands: &mut Commands, shape: impl Bundle + Clone, n: usize) -> Vec<Entity> {
-    let one = |_| commands.spawn((shape.clone(), NoFrustumCulling, MeshTag::new(0), Transform::IDENTITY, Visibility::Hidden)).id();
+    let one = |_| commands.spawn((shape.clone(), NoFrustumCulling, MeshTag::new(0), Transform::IDENTITY, Visibility::Hidden, Moves)).id();
     (0..n).map(one).collect()
 }
 fn put(drawn: &mut Query<Pooled>, e: Entity, new: Option<(Transform, u32)>) {
