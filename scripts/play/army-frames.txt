@@ -7,12 +7,13 @@ place 250 256 0
 wait 1
 frames 8 street-before
 stars 5
-wait 150
+roam 125
 near army_truck 14
 frames 10 hunt-trucks
 near army_heli 40
 frames 10 hunt-heli
-wait 100
+place 250 256 0
+roam 110
 frames 10 hunt-street
 near army_tracked 16
 frames 10 hunt-tracked

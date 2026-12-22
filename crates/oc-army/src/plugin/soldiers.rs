@@ -219,7 +219,7 @@ pub fn fronts(
             rides.iter().filter(|(_, r)| r.sees && r.kind.facts().turret.is_some()).for_each(|(b, _)| add(vec![flat(b.at)]));
         }
     }
-    next.0.extend(p.block.iter().map(|b| (b.plan.at, 22.0)));
+    next.0.extend(p.block.iter().map(|b| (b.plan.at, crate::ROADBLOCK)));
     front.set_if_neq(next);
 }
 
@@ -436,7 +436,8 @@ fn board(p: &Army, f: &mut Frame, me: Entity, body: &Body, t: &mut Trooper, walk
         walk.face = Some(yaw_of(car.plan.at - flat(body.at)));
         if f.now >= t.ask_at {
             t.ask_at = f.now + 1.0;
-            out.get_in.write(GetIn { who: me, car: it, seat: t.seat, force: t.seat == 0 });
+            // Never by force: core takes a car away from its owner when somebody takes the wheel by force.
+            out.get_in.write(GetIn { who: me, car: it, seat: t.seat, force: false });
         }
     } else {
         go(f, body, t, walk, door, squad::RUN);

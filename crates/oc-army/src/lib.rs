@@ -49,6 +49,9 @@ pub fn from_frame(at: Vec3, yaw: f32, p: Vec3) -> Vec3 {
     at + Vec3::new(side.x, p.y, side.y)
 }
 
+/// The police stay this far from the middle of a roadblock.
+pub const ROADBLOCK: f32 = 22.0;
+
 /// Whether the camera could see something appear at `p`.
 pub fn in_picture(eye: Vec3, forward: Vec3, p: Vec2, reach: f32) -> bool {
     let to = p - flat(eye);
