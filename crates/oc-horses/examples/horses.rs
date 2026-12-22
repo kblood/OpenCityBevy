@@ -219,7 +219,12 @@ fn sheet() -> Picture {
         (ride(Build::Riding, Gait::Walk), calm, bay(Build::Riding), true),
     ]);
     for (i, one) in all.into_iter().enumerate() {
-        show(tile(i + 12, if i == 11 { before } else { Vec3::new(5.2, 1.8, 0.8) }, 0.62), &[one]);
+        let mut eye = tile(i + 12, if i == 11 { before } else { Vec3::new(5.2, 1.8, 0.8) }, 0.62);
+        if matches!(i, 4 | 5) {
+            // Over a fence and on two legs a horse needs more room above.
+            (eye.to.y, eye.angle) = (1.5, 0.78);
+        }
+        show(eye, &[one]);
     }
     let all = grounds();
     for (i, k) in [1, 3, 4, 5].into_iter().enumerate() {
