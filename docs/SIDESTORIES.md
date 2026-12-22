@@ -84,4 +84,5 @@ clerk $500 each, Ines $350, Dot $400. (Times are estimates until somebody has pl
 Missions are `assets/missions/<id>.json` as all others, with a `side` entry: `who` stands on the street and calls (`hails`), `radio` is
 said while they wait. Without `who` the giver rings. The street part is `crates/oc-missions/src/plugin/strangers.rs`. At most
 one stranger stands in the city at a time. The tests in `crates/oc-missions/src/tests/side.rs` play every combination of the robberies, and
-`scripts/play/side-*.txt` play the strangers' first missions and three ways through the robberies in the game.
+`scripts/play/side-*.txt` play the strangers' first missions, Time Served, Flight Plan, Second Chair and three
+ways through the robberies in the game; `side-look.txt` only looks at four of the others.

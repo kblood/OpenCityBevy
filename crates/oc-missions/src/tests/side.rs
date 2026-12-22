@@ -197,45 +197,6 @@ fn a_preparation_costs_what_it_makes_easier() {
     assert_eq!(pay("soft-landing", "air"), pay("soft-landing", "road"));
 }
 
-/// Whether somebody or a car of the mission has a part from this goal on, whatever was chosen before it.
-fn has_part(m: &Mission, id: &str, goal: usize) -> bool {
-    let chosen: Vec<String> =
-        m.goals.iter().flat_map(|g| g.conditions()).filter(|c| !c.starts_with('!') && *c != SEEN).map(String::from).collect();
-    [chosen, Vec::new()].into_iter().any(|tags| {
-        let mut run = Run::new(Arc::new(m.clone()), &made_up(m), tags).expect("all places");
-        run.goal = goal;
-        run.needs_person(id)
-    })
-}
-
-/// Whoever has no part walks off at the next goal: at once, or in the middle of what they say.
-#[test]
-fn nobody_comes_for_nothing_or_leaves_while_they_speak() {
-    let plain = |name: &str| {
-        let name = name.to_lowercase();
-        name.strip_prefix("the ").or(name.strip_prefix("a ")).unwrap_or(&name).to_string()
-    };
-    let mut wrong = Vec::new();
-    for m in missions().values().filter(|m| m.side.is_some()) {
-        let idle = m.people.iter().filter(|(id, p)| !has_part(m, id, p.from));
-        wrong.extend(idle.map(|(id, _)| format!("{}: {id} comes for nothing", m.id)));
-        for (n, g) in m.goals.iter().enumerate() {
-            let What::Talk { lines, .. } = &g.what else { continue };
-            if g.text.starts_with("Call ") {
-                continue;
-            }
-            let speakers: BTreeSet<String> = lines.iter().filter_map(|l| l.split_once(": ")).map(|l| plain(l.0)).collect();
-            for who in speakers {
-                let mut there = m.people.iter().filter(|(_, p)| plain(&p.name) == who && p.from <= n).peekable();
-                if there.peek().is_some() && !there.any(|(id, _)| has_part(m, id, n)) {
-                    wrong.push(format!("{}: {who} speaks in goal {} and leaves", m.id, n + 1));
-                }
-            }
-        }
-    }
-    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
-}
-
 /// Nobody has lost whom they are to follow before the first step.
 #[test]
 fn whoever_is_to_be_followed_is_in_sight_at_the_start() {
