@@ -355,6 +355,44 @@ fn nobody_blocks_a_road_against_a_swimmer() {
 }
 
 #[test]
+fn a_diver_is_seen_from_near_only_and_nobody_in_a_house_from_the_air() {
+    let mut g = Game::new(STREET, 5);
+    g.wanted(5, true);
+    // Until somebody is out on foot.
+    let mut foot: Vec<Entity> = vec![];
+    for _ in 0..400 {
+        g.run(0.25);
+        let world = g.app.world_mut();
+        foot = world.query_filtered::<Entity, (With<Trooper>, Without<Seated>)>().iter(world).collect();
+        if !foot.is_empty() {
+            break;
+        }
+    }
+    let one = foot[0];
+    let (under, house) = (wants::Concealed { under_water: true, ..default() }, wants::Concealed { indoors: true, ..default() });
+    // One frame with that soldier so far off and the eyes on the player.
+    let mut sees = |far: f32, how: wants::Concealed| {
+        g.app.insert_resource(how);
+        let mut body = g.app.world_mut().get_mut::<Body>(one).unwrap();
+        (body.at, body.yaw) = (STREET + Vec3::X * far, crate::yaw_of(Vec2::NEG_X));
+        g.app.world_mut().get_mut::<Trooper>(one).unwrap().look_at = 0.0;
+        g.app.update();
+        g.app.world().get::<Trooper>(one).unwrap().sees
+    };
+    assert!(sees(20.0, default()) && !sees(20.0, under) && sees(5.0, under) && !sees(7.0, under));
+    assert!(sees(20.0, house), "through the open door as ever");
+    // The helicopter right above them, after a second look.
+    let mut above = |how: wants::Concealed| {
+        let mut army = g.app.world_mut().resource_mut::<Army>();
+        let mark = Mark { hides: how, ..army.mark.unwrap() };
+        army.ship_since = None;
+        let solids = Solids::from_boxes(vec![]);
+        [0.0, 1.0].map(|now| extras::heli_sees(&mut army, &solids, STREET + Vec3::Y * 30.0, &mark, now))[1]
+    };
+    assert!(above(default()) && !above(under) && !above(house));
+}
+
+#[test]
 fn unhurt_soldiers_get_back_in_and_drive_home_when_the_stars_drop() {
     let mut g = Game::new(STREET, 5);
     g.wanted(5, true);

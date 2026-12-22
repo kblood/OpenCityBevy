@@ -12,7 +12,10 @@ use oc_city::collide::World as Solids;
 use oc_contract::{Body, Clock, Person, Phase, Player, Town, View};
 use oc_interiors::Room;
 use oc_water::{swim::Way, wants as water};
-use {oc_combat::wants as combat, oc_figures::wants as figures, oc_hideouts::wants as hideouts, oc_police::wants as police};
+use {
+    oc_army::wants as army, oc_combat::wants as combat, oc_figures::wants as figures, oc_hideouts::wants as hideouts,
+    oc_police::wants as police,
+};
 
 pub struct TacticsJoin;
 impl Plugin for TacticsJoin {
@@ -136,14 +139,14 @@ fn roofed(solids: &Solids, feet: Vec3) -> bool {
     solids.ceiling(Vec2::new(feet.x, feet.z), feet.y + TALL) - feet.y < ROOF
 }
 
-/// Tells the police whether the player is under water or in a house. Hideouts count only under their roof, not in the yard, and
+/// Tells the police and the army whether the player is under water or in a house. Hideouts count only under their roof, not in the yard, and
 /// have no door here: the team has its own way in.
 fn hidden(
     town: Res<Town>,
     houses: Res<super::rooms::Rooms>,
     dens: Option<Res<hideouts::Hideouts>>,
     player: Query<(&Body, Option<&water::Swimmer>, Option<&water::Floats>), With<Player>>,
-    mut to: ResMut<police::Concealed>,
+    (mut to, mut troops): (ResMut<police::Concealed>, ResMut<army::Concealed>),
 ) {
     let Ok((body, swimmer, floats)) = player.single() else { return };
     let room = room_of(&houses.0, body.at);
@@ -153,6 +156,7 @@ fn hidden(
         indoors: den || room.is_some(),
         house: room.and_then(|r| house(r, Vec2::new(body.at.x, body.at.z))),
     });
+    troops.set_if_neq(army::Concealed { under_water: to.under_water, indoors: to.indoors });
 }
 
 // ---- the dog ------------------------------------------------------------------------------------------------------------
@@ -365,10 +369,12 @@ mod tests {
     }
 
     #[test]
-    fn the_truth_about_the_player_reaches_the_police() {
+    fn the_truth_about_the_player_reaches_the_police_and_the_army() {
+        assert_eq!(oc_army::UNDER, oc_police::hide::UNDER);
         let mut world = World::new();
         world.insert_resource(super::super::rooms::Rooms::default());
         world.init_resource::<police::Concealed>();
+        world.init_resource::<army::Concealed>();
         let city = oc_city::export::City { tiles: vec![], parking: vec![], spawn: [0.0; 3], spawn_yaw: 0.0 };
         let solids = Solids::from_boxes(vec![]);
         world.insert_resource(Town { city: std::sync::Arc::new(city), solids: std::sync::Arc::new(solids), folder: "none".into() });
@@ -377,6 +383,7 @@ mod tests {
         let now = |world: &mut World| {
             world.run_system_once(hidden).unwrap();
             let c = *world.resource::<police::Concealed>();
+            assert_eq!(*world.resource::<army::Concealed>(), army::Concealed { under_water: c.under_water, indoors: c.indoors });
             (c.under_water, c.indoors, c.house.is_some())
         };
         assert_eq!(now(&mut world), (false, true, true));
