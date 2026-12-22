@@ -1,0 +1,47 @@
+# Eyes in the lamp: by night the trapper pays for counting alligators from a boat. 3 minutes.
+#   node scripts/smoke.mjs --play scripts/play/gators-night.txt --limit 260 --out test-results/gators-night
+wait 2
+tap backspace 3
+title off
+weather clear
+guard
+hour 22
+cash 500
+put 289 -0.9 -814.8 180
+wait 3
+reads 4 maud crickett
+tap e
+reads 5 count eyes
+shot gators-30-the-job
+# Her boat lies at the landing stage.
+put 277.6 -0.9 -833 90
+wait 1
+board reed_airboat 20
+wait 1
+tap l
+shot gators-31-her-boat
+sail 270 -850 8
+sail 330 -880 9
+sail 385 -900 9
+reads 4 eyes in the lamp
+animal alligator
+shot gators-32-eyes
+animal giant
+shot gators-33-landlord-at-night
+sail 330 -962 9
+animal alligator
+shot gators-34-more-eyes
+sail 250 -955 9
+sail 200 -934 9
+reads 3 eyes in the lamp
+animal alligator
+shot gators-35-at-the-camp
+state
+# What it costs to draw, with the boat lying still.
+frames 8 gators
+# The park lake, as before: a torch is not needed to see that somebody is awake there.
+put -52 0.3 612 260
+wait 3
+animal alligator
+shot gators-36-park-lake
+state

@@ -1,4 +1,4 @@
-//! The animals of a warm city by the sea: pigeons, gulls, pelicans and herons, dogs and cats, alligators and turtles at the lake,
+//! The animals of a warm city by the sea: pigeons, gulls, pelicans and herons, dogs and cats, turtles at the lake,
 //! dolphins, a manta and one shark in the bay. And the shelter, where the player gets a dog of their own.
 //!
 //! [`fauna::Fauna`] holds all of them and moves them in fixed steps. There are only a few near the player and none far away; the

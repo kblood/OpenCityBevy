@@ -880,6 +880,7 @@ struct Look<'w, 's> {
     army: Res<'w, oc_army::wants::ArmyFront>,
     zoo: Res<'w, oc_animals::plugin::Zoo>,
     kennel: Res<'w, oc_animals::kennel::Kennel>,
+    gators: Res<'w, oc_gators::plugin::Gators>,
     birds: Res<'w, oc_birds::plugin::Birds>,
     sealife: Res<'w, oc_sealife::plugin::Sealife>,
     folk: prowl::Folk<'w, 's>,
@@ -1359,8 +1360,10 @@ fn act(
             let far = |c: &&oc_animals::creature::Creature| c.at.distance(w.me.at);
             let stray = all.min_by(|a, b| far(a).total_cmp(&far(b))).map(|c| (c.at, c.yaw));
             let own = look.kennel.own.as_ref().filter(|_| word(1) == "own").map(|d| (d.body.at, d.body.yaw));
+            let gator = || look.gators.pack.nearest(word(1), w.me.at).map(|at| (at, 0.0));
             let fish = || look.sealife.nearest(word(1), w.me.at).map(|at| (at, 0.0));
-            let body = own.or(stray).or_else(fish).map(|(at, yaw)| Body { at, yaw, half: Vec3::splat(0.2), ..default() });
+            let found = own.or(stray).or_else(gator).or_else(fish);
+            let body = found.map(|(at, yaw)| Body { at, yaw, half: Vec3::splat(0.2), ..default() });
             match body {
                 None => done = (t > 4.0).then_some(false),
                 Some(b) if word(2).is_empty() => {

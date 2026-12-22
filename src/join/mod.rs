@@ -24,6 +24,7 @@ pub mod estate;
 pub mod fight;
 pub mod finds;
 pub mod horses;
+pub mod gators;
 pub mod leisure;
 #[cfg(test)]
 mod places;
@@ -63,6 +64,8 @@ impl Plugin for JoinPlugin {
         app.add_plugins(finds::FindsJoin);
         app.add_plugins(transit::TransitJoin);
         app.add_plugins(leisure::LeisureJoin);
+        app.add_plugins(beasts::BeastsJoin);
+        app.add_plugins(gators::GatorsJoin);
         app.add_plugins(sealife::SealifeJoin);
         app.add_plugins((water::WaterJoin, army::ArmyJoin, bay::BayJoin))
             .insert_resource(chart::chart())
