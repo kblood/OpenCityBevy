@@ -208,7 +208,9 @@ fn bird_at(flock: vec3<f32>, own: vec3<f32>, corner: vec2<f32>, beat: f32) -> ve
     // They beat for a while, then glide.
     let beating = smoothstep(-0.1, 0.5, sin(seconds * 0.7 + beat * 40.0));
     let lift = sin((seconds * 2.6 + beat) * TURN) * 0.42 * beating + 0.12;
-    return middle + right * corner.x * 0.85 + vec3<f32>(0.0, abs(corner.x) * lift, 0.0) + ahead * corner.y * (0.26 - 0.18 * abs(corner.x));
+    // Far away a wing is still two pixels long.
+    let size = max(0.85, distance(middle, eye) / max(look.grid.x, 160.0) * 2.4);
+    return middle + (right * corner.x + vec3<f32>(0.0, abs(corner.x) * lift, 0.0) + ahead * corner.y * (0.31 - 0.21 * abs(corner.x))) * size;
 }
 
 @vertex
@@ -254,10 +256,19 @@ fn horizon(dir: vec3<f32>, clear: f32) -> vec3<f32> {
     return c;
 }
 
+// Letters stay readable at any size: sharp edges between the texels near by, the mean of what a pixel covers far away.
+fn picture(uv: vec2<f32>) -> vec4<f32> {
+    let size = vec2<f32>(textureDimensions(atlas));
+    let at = uv * size;
+    let seam = floor(at + 0.5);
+    let sharp = seam + clamp((at - seam) / max(fwidth(at), vec2<f32>(0.001)), vec2<f32>(-0.5), vec2<f32>(0.5));
+    return textureSampleGrad(atlas, atlas_sampler, sharp / size, dpdx(uv) * 0.7, dpdy(uv) * 0.7);
+}
+
 @fragment
 fn fragment(in: Varying) -> @location(0) vec4<f32> {
     let threshold = bayer(in.clip.xy);
-    var texel = textureSample(atlas, atlas_sampler, in.uv);
+    var texel = picture(in.uv);
     let to_eye = view.world_position.xyz - in.world;
     let distance = length(to_eye);
     let night = look.sun_colour.w;
@@ -281,10 +292,16 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     if (in.code == FAR) {
         // Shapes in the haze. Near by the real house stands round this one.
         if (distance < 150.0) { discard; }
-        var c = mix(look.fog.rgb, in.colour * light, clear * mix(0.36, 0.14, smoothstep(250.0, 850.0, distance)));
-        let cell = floor(in.world / vec3<f32>(4.6, 3.6, 4.6) + n * 0.5);
-        if (n.y < 0.5 && hash(cell.xz + cell.y * 17.0) < look.lamps.y * 0.55) {
-            c = mix(c, vec3<f32>(1.0, 0.82, 0.52), look.lamps.x * night * clear * mix(0.75, 0.35, smoothstep(300.0, 900.0, distance)));
+        // The haze lies thickest on the ground, so no foot is seen.
+        let low = smoothstep(-6.0, 42.0, in.world.y);
+        var c = mix(look.fog.rgb, in.colour * light, clear * low * mix(0.36, 0.14, smoothstep(250.0, 850.0, distance)));
+        // Rows of windows; far away each fills its whole place, or they would flicker.
+        let place = in.world / vec3<f32>(3.8, 3.5, 3.8) * (1.0 - abs(n)) + n * 7.0;
+        let cell = floor(place);
+        let inside = abs(place - cell - 0.5) * (1.0 - abs(n));
+        let edge = mix(0.27, 0.5, smoothstep(380.0, 620.0, distance));
+        if (n.y < 0.5 && max(inside.x, max(inside.y, inside.z)) <= edge && hash(cell.xz + cell.y * 17.0 + in.extra * 3.0) < look.lamps.y * 0.6) {
+            c = mix(c, vec3<f32>(1.0, 0.82, 0.52), look.lamps.x * night * clear * low * mix(0.75, 0.35, smoothstep(300.0, 900.0, distance)));
         }
         return finish(c, threshold);
     }

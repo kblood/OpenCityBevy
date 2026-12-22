@@ -6,7 +6,7 @@
 
 use glam::{Mat3, Quat, Vec2, Vec3, Vec4};
 use oc_city::{
-    collide::{LAKE, QUAY, World},
+    collide::{LAKE, Obb, QUAY, World},
     export::{BoxRow, CURB, City, HIDDEN},
 };
 use oc_sky::{
@@ -54,7 +54,7 @@ fn png(path: &Path, width: usize, height: usize, rgb: &[u8]) {
         z.extend((!(part.len() as u16)).to_le_bytes());
         z.extend_from_slice(part);
     }
-    z.extend((b << 16 | a).to_be_bytes());
+    z.extend(((b << 16) | a).to_be_bytes());
     let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
     let mut head = Vec::new();
     head.extend((width as u32).to_be_bytes());
@@ -150,7 +150,7 @@ impl Frame<'_> {
     }
     fn spots(&self, at: Vec3, n: Vec3) -> Vec3 {
         let mut sum = Vec3::ZERO;
-        for [place, colour] in self.l.spots {
+        for [place, colour] in self.l.seen_spots() {
             if place.w > 0.0 {
                 let way = place.truncate() - at;
                 let far = way.length().max(0.01);
@@ -188,11 +188,40 @@ impl Frame<'_> {
         c
     }
 
-    fn mirror(&self, at: Vec3, eye: Vec3, n: Vec3) -> Vec3 {
+    /// The shader's `picture` with a sampler that mixes; `wide` is how much of the atlas a pixel covers.
+    fn picture(&self, uv: Vec2, wide: Vec2) -> [f32; 4] {
+        let size = Vec2::new(self.atlas.width as f32, self.atlas.height as f32);
+        let seam = (uv * size + 0.5).floor();
+        let half = Vec2::splat(0.5);
+        let sharp = seam + ((uv * size - seam) / (wide * size).max(Vec2::splat(0.001))).clamp(-half, half);
+        let level = ((wide * size).max_element() * 0.7).log2().clamp(0.0, 2.0);
+        let mean = |level: usize| {
+            let (w, h) = (self.atlas.width as usize >> level, self.atlas.height as usize >> level);
+            let p = sharp / (1 << level) as f32 - 0.5;
+            let (low, part) = (p.floor(), p - p.floor());
+            let mut sum = [0.0; 4];
+            for (dx, dy, much) in [
+                (0.0, 0.0, (1.0 - part.x) * (1.0 - part.y)),
+                (1.0, 0.0, part.x * (1.0 - part.y)),
+                (0.0, 1.0, (1.0 - part.x) * part.y),
+                (1.0, 1.0, part.x * part.y),
+            ] {
+                let (x, y) = (((low.x + dx).max(0.0) as usize).min(w - 1), ((low.y + dy).max(0.0) as usize).min(h - 1));
+                for (k, s) in sum.iter_mut().enumerate() {
+                    *s += self.atlas.levels[level][(y * w + x) * 4 + k] as f32 / 255.0 * much;
+                }
+            }
+            sum
+        };
+        let (a, b) = (mean(level as usize), mean((level as usize + 1).min(2)));
+        std::array::from_fn(|k| lerp(a[k], b[k], level.fract()))
+    }
+
+    fn mirror(&self, at: Vec3, eye: Vec3, n: Vec3, soft: f32) -> Vec3 {
         let k = &self.l.look;
         let r = eye - 2.0 * eye.dot(n) * n;
         let r = Vec3::new(r.x, r.y.max(0.015), r.z).normalize();
-        let mut c = (k.ambient_down * 0.5).lerp(self.sky(r), smooth(0.02, 0.18, r.y));
+        let mut c = (k.ambient_down * 0.5).lerp(self.sky(r), lerp(smooth(0.02, 0.18, r.y), 0.62, soft));
         if k.lamps > 0.0 {
             let ahead = Vec2::new(r.x, r.z) / r.y.max(0.09);
             let at = Vec2::new(at.x, at.z);
@@ -243,13 +272,14 @@ impl Frame<'_> {
             _ => {}
         }
         let steep = (1.0 - (-eye.y).clamp(0.0, 1.0)).powi(3);
-        let (mut tilt, mut reflects) = (Vec2::ZERO, 0.0);
+        let (mut tilt, mut reflects, mut soft) = (Vec2::ZERO, 0.0, 0.0);
         if t.code == WATER {
             let s = self.seconds;
             let zx = Vec2::new(world.z, world.x);
-            let slow = noise(flat * 0.22 + s * 0.22) + noise(zx * 0.55 - s * 0.31) - 1.0;
+            soft = smooth(50.0, 260.0, distance) * 0.8;
+            let slow = (noise(flat * 0.22 + s * 0.22) + noise(zx * 0.55 - s * 0.31) - 1.0) * (1.0 - soft);
             let quick = noise(flat * 0.9 + s * 0.5) + noise(zx * 1.7 - s * 0.8) - 1.0;
-            tilt = Vec2::new(slow * 0.16 + quick * 0.10, slow * 0.11 - quick * 0.13) * (0.25 + 0.75 / (1.0 + distance * 0.025));
+            tilt = Vec2::new(slow * 0.16 + quick * 0.10, slow * 0.11 - quick * 0.13) * (0.1 + 0.9 / (1.0 + distance * 0.025));
             base *= 0.9 + 0.35 * slow;
             reflects = 0.10 + 0.75 * steep;
             n = Vec3::new(tilt.x, 1.0, tilt.y).normalize();
@@ -258,8 +288,10 @@ impl Frame<'_> {
             if t.street && world.y < 2.4 {
                 let hollow = noise(flat * 0.21) * 0.68 + noise(flat * 0.83) * 0.32;
                 let edge = lerp(1.02, 0.50, k.puddles);
-                let puddle = smooth(edge, edge + 0.05, hollow);
-                tilt = (Vec2::new(noise(flat * 3.3), noise(Vec2::new(world.z, world.x) * 3.7 + 9.0)) - 0.5) * lerp(0.16, 0.015, puddle);
+                soft = smooth(16.0, 75.0, distance);
+                let puddle = lerp(smooth(edge, edge + 0.05, hollow), k.puddles * 0.4, soft);
+                tilt = (Vec2::new(noise(flat * 3.3), noise(Vec2::new(world.z, world.x) * 3.7 + 9.0)) - 0.5) * lerp(0.16, 0.015, puddle)
+                    / (1.0 + distance * 0.06);
                 if k.rain > 0.0 && distance < 26.0 {
                     let p = flat * 1.7;
                     let own = hash(p.floor());
@@ -285,7 +317,7 @@ impl Frame<'_> {
         light += self.beam(world, n) + self.spots(world, n);
         let mut c = base * light.lerp(Vec3::ONE, glow);
         if reflects > 0.0 {
-            c = c.lerp(self.mirror(world, eye, Vec3::new(tilt.x, 1.0, tilt.y).normalize()), reflects);
+            c = c.lerp(self.mirror(world, eye, Vec3::new(tilt.x, 1.0, tilt.y).normalize(), soft), reflects);
         } else if shine > 0.0 && glow < 0.5 {
             let r = eye - 2.0 * eye.dot(n) * n;
             let fresnel = 0.25 + 0.75 * (1.0 - (-eye).dot(n).max(0.0)).powi(3);
@@ -298,15 +330,12 @@ impl Frame<'_> {
     }
 
     /// `sky.wesl`.
-    fn own(&self, t: &Tri, world: Vec3, uv: Vec2, threshold: f32) -> Option<Vec3> {
+    fn own(&self, t: &Tri, world: Vec3, uv: Vec2, wide: Vec2, threshold: f32) -> Option<Vec3> {
         let k = &self.l.look;
         let to_eye = self.eye - world;
         let distance = to_eye.length();
-        let px = self.atlas.texel(uv.x, uv.y).map(|v| v as f32 / 255.0);
-        let (mut texel, mut alpha) = (Vec3::new(px[0], px[1], px[2]), px[3]);
-        if uv.x + uv.y <= 0.0 {
-            (texel, alpha) = (Vec3::ONE, 1.0);
-        }
+        let px = if uv.x + uv.y <= 0.0 { [1.0; 4] } else { self.picture(uv, wide) };
+        let (texel, alpha) = (Vec3::new(px[0], px[1], px[2]), px[3]);
         let (solid, n) = (t.extra as f32 / 127.0, t.n);
         let clear = smooth(110.0, 420.0, k.fog_end);
         let fog = self.fog(distance);
@@ -325,10 +354,16 @@ impl Frame<'_> {
                 if distance < 150.0 {
                     return None;
                 }
-                let mut c = k.fog.lerp(t.colour * light, clear * lerp(0.36, 0.14, smooth(250.0, 850.0, distance)));
-                let cell = (world / Vec3::new(4.6, 3.6, 4.6) + n * 0.5).floor();
-                if n.y < 0.5 && hash(Vec2::new(cell.x, cell.z) + cell.y * 17.0) < k.windows * 0.55 {
-                    let much = k.lamps * k.night * clear * lerp(0.75, 0.35, smooth(300.0, 900.0, distance));
+                let low = smooth(-6.0, 42.0, world.y);
+                let mut c = k.fog.lerp(t.colour * light, clear * low * lerp(0.36, 0.14, smooth(250.0, 850.0, distance)));
+                let wall = 1.0 - n.abs();
+                let place = world / Vec3::new(3.8, 3.5, 3.8) * wall + n * 7.0;
+                let cell = place.floor();
+                let inside = ((place - cell - 0.5).abs() * wall).max_element();
+                let edge = lerp(0.27, 0.5, smooth(380.0, 620.0, distance));
+                let own = Vec2::new(cell.x, cell.z) + cell.y * 17.0 + t.extra as f32 * 3.0;
+                if n.y < 0.5 && inside <= edge && hash(own) < k.windows * 0.6 {
+                    let much = k.lamps * k.night * clear * low * lerp(0.75, 0.35, smooth(300.0, 900.0, distance));
                     c = c.lerp(Vec3::new(1.0, 0.82, 0.52), much);
                 }
                 return Some(c);
@@ -588,11 +623,23 @@ fn render(cam: &Camera, frame: &Frame, scene: &Scene) -> Vec<u8> {
                             continue;
                         }
                         let k = [0, 1, 2].map(|j| w[j] * q[j].z * z);
-                        let uv = poly[c[0]].1 * k[0] + poly[c[1]].1 * k[1] + poly[c[2]].1 * k[2];
+                        let uv_at = |k: [f32; 3]| poly[c[0]].1 * k[0] + poly[c[1]].1 * k[1] + poly[c[2]].1 * k[2];
+                        let uv = uv_at(k);
+                        // What the graphics card finds from the pixels beside this one.
+                        let step = |d: Vec2| {
+                            let edge = |a: Vec3, b: Vec3| ((b.x - a.x) * (p.y + d.y - a.y) - (b.y - a.y) * (p.x + d.x - a.x)) / area;
+                            let w = [edge(q[1], q[2]), edge(q[2], q[0]), edge(q[0], q[1])];
+                            let z = 1.0 / (w[0] * q[0].z + w[1] * q[1].z + w[2] * q[2].z);
+                            (uv_at([0, 1, 2].map(|j| w[j] * q[j].z * z)) - uv).abs()
+                        };
                         let v = poly[c[0]].0 * k[0] + poly[c[1]].0 * k[1] + poly[c[2]].0 * k[2];
                         let world = cam.eye + cam.right * v.x + cam.up * v.y + cam.ahead * v.z;
                         let threshold = bayer(x, y);
-                        let seen = if t.code >= PLAIN { frame.city(t, world, uv, threshold) } else { frame.own(t, world, uv, threshold) };
+                        let seen = if t.code >= PLAIN {
+                            frame.city(t, world, uv, threshold)
+                        } else {
+                            frame.own(t, world, uv, step(Vec2::X) + step(Vec2::Y), threshold)
+                        };
                         if let Some(c) = seen {
                             depth[at] = z;
                             out[at] = ((c.clamp(Vec3::ZERO, Vec3::ONE) * 31.0 + threshold).floor().min(Vec3::splat(31.0))) / 31.0;
@@ -653,7 +700,9 @@ fn birds(eye: Vec3, seconds: f32) -> Shape {
             Vec3::new(square.x, flock.y, square.y) + Vec3::new(turn.sin(), 0.0, turn.cos()) * 34.0 + own * Vec3::new(13.0, 5.0, 13.0);
         let beating = smooth(-0.1, 0.5, (seconds * 0.7 + beat * 40.0).sin());
         let lift = ((seconds * 2.6 + beat) * std::f32::consts::TAU).sin() * 0.42 * beating + 0.12;
-        let p = middle + right * corner.x * 0.85 + Vec3::Y * corner.x.abs() * lift + ahead * corner.y * (0.26 - 0.18 * corner.x.abs());
+        let size = (middle.distance(eye) / W as f32 * 2.4).max(0.85);
+        let wing = right * corner.x + Vec3::Y * corner.x.abs() * lift + ahead * corner.y * (0.31 - 0.21 * corner.x.abs());
+        let p = middle + wing * size;
         s.at[i] = p.to_array();
         s.normal[i] = [0, 127, 0, 0];
         s.uv[i] = [0.0; 2];
@@ -698,12 +747,15 @@ fn main() {
         let px: Vec<u8> = a.levels[0].chunks(4).flat_map(|p| if p[3] == 0 { [90, 40, 90] } else { [p[0], p[1], p[2]] }).collect();
         png(&out.join("atlas.png"), a.width as usize, a.height as usize, &px);
     }
+    if only.iter().any(|n| n == "cost") {
+        cost(&layout, a);
+    }
     let skyline = far::skyline(&town.city);
     let sea = far::sea_things();
 
     let clear = Air { cloud: 0.35, wind: Vec2::new(3.0, 1.0), ..Air::default() };
     let wet = Air { cloud: 0.92, rain: 0.6, wet: 1.0, puddles: 0.8, wind: Vec2::new(4.0, 3.0), ..Air::default() };
-    let shots = shots(&roads, clear, wet);
+    let shots = shots(&roads, &signs.solids, clear, wet);
     for shot in shots.iter().filter(|s| only.is_empty() || only.iter().any(|n| s.name.starts_with(n.as_str()))) {
         let cam = Camera::new(shot.eye, shot.to);
         let seconds = 12.3;
@@ -770,6 +822,35 @@ fn main() {
     }
 }
 
+/// What a frame costs this crate's rules when everything is full.
+fn cost(layout: &signals::Layout, atlas: &Atlas) {
+    let mut pool = Pool::default();
+    let (eye, axes) = (Vec3::new(140.0, 2.0, 120.0), [Vec3::X, Vec3::Y]);
+    for i in 0..400 {
+        let way = Vec3::new(0.3, 0.0, 0.8);
+        pool.burst(Burst::ALL[i % 11], eye + Vec3::new((i % 20) as f32 - 10.0, 0.0, 12.0), way, 1.0);
+        pool.skid(eye + way * i as f32 * 0.1, eye + way * (i + 1) as f32 * 0.1, 0.11, 0.8);
+    }
+    let cars = vec![CarLamps { siren: true, brake: true, blinker: 2, ..car(eye + Vec3::Z * 20.0, 0.3) }; 40];
+    let mut shape = Shape::default();
+    let mut most = 0;
+    const FRAMES: u32 = 2000;
+    let before = std::time::Instant::now();
+    for i in 0..FRAMES {
+        let seconds = i as f64 / 60.0;
+        let look = look(i as f32 * 0.01 % 24.0, &Air::default());
+        shape.clear();
+        cars.iter().for_each(|c| c.draw(seconds, 1.0, eye, axes, atlas, &mut shape));
+        layout.light(&layout.lamps(&Signals::default(), seconds), seconds, look.night, eye, axes, atlas, &mut shape);
+        pool.step(0.0001, Vec2::ONE);
+        pool.draw(eye, axes, atlas, &mut shape);
+        let light = Light { spots: pool.spots(eye, &[]), look, ..Light::default() };
+        std::hint::black_box((light.block(), shape.clone()));
+        most = most.max(shape.quads());
+    }
+    println!("a full frame: {:?}, {} sprites, {} marks, {most} quads", before.elapsed() / FRAMES, pool.bits(), pool.marks());
+}
+
 fn nothing(_: &Shot, _: &mut Pool, _: &mut Vec<CarLamps>) {}
 
 fn car(at: Vec3, yaw: f32) -> CarLamps {
@@ -831,7 +912,7 @@ fn wreck(shot: &Shot, pool: &mut Pool, cars: &mut Vec<CarLamps>) {
     }
 }
 
-fn shots(roads: &Roads, clear: Air, wet: Air) -> Vec<Shot> {
+fn shots(roads: &Roads, solids: &[Obb], clear: Air, wet: Air) -> Vec<Shot> {
     // The busiest junction with signals, from its longest arm.
     let hub = roads.junctions.iter().filter(|j| j.mode == "signal").min_by(|a, b| (a.at().length()).total_cmp(&b.at().length())).unwrap();
     let arms = roads.arms(hub);
@@ -845,7 +926,20 @@ fn shots(roads: &Roads, clear: Air, wet: Air) -> Vec<Shot> {
         Vec3::new(walk.x + arm.way.x * 30.0 + right.x * 9.0, 4.2, walk.y + arm.way.y * 30.0 + right.y * 9.0),
     );
     let quay = (Vec3::new(QUAY - 14.0, 3.2, -90.0), Vec3::new(QUAY + 90.0, 6.0, -140.0));
-    let roof = (Vec3::new(470.0, 62.0, 40.0), Vec3::new(100.0, 36.0, -10.0));
+    let roof = (Vec3::new(330.0, 95.0, 110.0), Vec3::new(500.0, 74.0, 215.0));
+    let down = (Vec3::new(-330.0, 70.0, 20.0), Vec3::new(300.0, 30.0, 180.0));
+    let row = (Vec3::new(88.0, 2.0, 121.0), Vec3::new(76.0, 3.6, 139.6));
+    let motel = (Vec3::new(-377.0, 2.2, -140.0), Vec3::new(-373.8, 7.0, -166.0));
+    let corner = hub.at() + right * (arm.kerb + 3.0) - arm.way * (arm.stand + 9.0);
+    let corner = (Vec3::new(corner.x, 1.8, corner.y), Vec3::new(hub.x + arm.way.x * 14.0, 3.2, hub.z + arm.way.y * 14.0));
+    let quiet = roads.junctions.iter().filter(|j| j.mode == "stop").min_by(|a, b| (a.at().length()).total_cmp(&b.at().length())).unwrap();
+    let arms = roads.arms(quiet);
+    let side = arms.iter().find(|a| signs::must_give_way(&quiet.mode, a, &arms)).unwrap();
+    let at = quiet.at() - side.way * (side.stand + 9.0) + oc_sky::roads::right(side.way) * (side.kerb * 0.4);
+    let stop = (Vec3::new(at.x, 1.8, at.y), Vec3::new(quiet.x, 1.9, quiet.z) + Vec3::new(-side.way.y, 0.0, side.way.x) * 4.0);
+    // Before the first two billboards.
+    let boards: Vec<_> = solids.iter().filter(|o| (o.half.x - 5.0).abs() < 0.01 && (o.half.y - 2.2).abs() < 0.01).collect();
+    let before = |i: usize| (boards[i].centre + boards[i].axes.z_axis * 22.0 - Vec3::Y * 3.0, boards[i].centre);
     let west = (Vec3::new(-330.0, 14.0, 20.0), Vec3::new(-600.0, 24.0, -20.0));
     let storm = Air { rain: 1.0, storm: 1.0, cloud: 1.0, fog: 0.14, wind: Vec2::new(9.0, 7.0), ..wet };
     let mist = Air { fog: 1.0, cloud: 0.55, ..Air::default() };
@@ -867,6 +961,18 @@ fn shots(roads: &Roads, clear: Air, wet: Air) -> Vec<Shot> {
         shot("roof-11", roof, 11.0, clear, nothing),
         shot("roof-18", roof, 17.8, clear, nothing),
         shot("roof-22", roof, 22.0, clear, nothing),
+        shot("down-11", down, 11.0, clear, nothing),
+        shot("down-22", down, 22.0, clear, nothing),
+        shot("row-12", row, 12.0, clear, nothing),
+        shot("row-21", row, 20.5, clear, nothing),
+        shot("row-21-rain", row, 20.5, wet, nothing),
+        shot("motel-22", motel, 22.0, clear, nothing),
+        shot("corner-13", corner, 13.0, clear, nothing),
+        shot("corner-22", corner, 22.0, clear, nothing),
+        shot("stop-09", stop, 9.0, clear, nothing),
+        shot("board-15", before(0), 15.0, clear, nothing),
+        shot("board-22", before(1), 22.0, clear, nothing),
+        shot("board-roof", before(boards.len() - 1), 16.0, clear, nothing),
         shot("west-18", west, 17.7, clear, nothing),
         shot("fx-12", street, 12.0, clear, all_effects),
         shot("fx-22", street, 22.0, clear, all_effects),

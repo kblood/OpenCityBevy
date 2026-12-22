@@ -43,12 +43,16 @@ pub struct Light {
 /// How many vectors [`Light::block`] gives.
 pub const BLOCK: usize = ROWS + 2 * SPOTS + 2;
 impl Light {
+    /// The spots as the eye has them: by day a fire hardly lights the street.
+    pub fn seen_spots(&self) -> [[Vec4; 2]; SPOTS] {
+        self.spots.map(|[at, colour]| [at, colour * (0.22 + 0.78 * self.look.night)])
+    }
     /// The uniform block of both shaders, `struct Look` there.
     pub fn block(&self) -> [Vec4; BLOCK] {
         let mut out = [Vec4::ZERO; BLOCK];
         out[..ROWS].copy_from_slice(&self.look.rows());
         out[16] = self.drift;
-        out[ROWS..ROWS + 2 * SPOTS].copy_from_slice(self.spots.as_flattened());
+        out[ROWS..ROWS + 2 * SPOTS].copy_from_slice(self.seen_spots().as_flattened());
         out[BLOCK - 2] = self.drops;
         out[BLOCK - 1] = self.fall.extend(0.0);
         out

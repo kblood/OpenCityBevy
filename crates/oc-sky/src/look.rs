@@ -251,7 +251,7 @@ pub fn look(hour: f32, air: &Air) -> Look {
     // ---- the air greys and darkens it
     let cover = smooth(0.30, 0.92, air.cloud);
     let day = 1.0 - key.night;
-    let dark = (0.12 * cover + 0.16 * air.rain + 0.22 * air.storm) * (0.35 + 0.65 * day);
+    let dark = (0.12 * cover + 0.16 * air.rain + 0.22 * air.storm) * (0.15 + 0.85 * day);
     let grey = |c: Vec3, much: f32| {
         let l = c.dot(Vec3::new(0.30, 0.55, 0.15));
         c.lerp(Vec3::new(0.95, 1.0, 1.06) * l, cover * much) * (1.0 - dark)
@@ -274,7 +274,12 @@ pub fn look(hour: f32, air: &Air) -> Look {
     let warm = smooth(-0.24, -0.02, high) * (1.0 - smooth(0.12, 0.5, high));
     let white = c(0.97, 0.95, 0.92).lerp(c(1.0, 0.66, 0.50), warm).lerp(c(0.11, 0.13, 0.22), key.night * (1.0 - warm * 0.7));
     let under = c(0.68, 0.72, 0.78).lerp(c(0.52, 0.36, 0.47), warm).lerp(c(0.05, 0.06, 0.12), key.night * (1.0 - warm * 0.7));
-    let heavy = 0.35 * air.rain + 0.35 * air.storm;
+    // At night the town lights the clouds from below.
+    let lit = cover * key.night * (1.0 - warm);
+    let (white, under) = (white.lerp(c(0.21, 0.17, 0.20), lit), under.lerp(c(0.12, 0.10, 0.13), lit));
+    let heavy = (0.35 * air.rain + 0.35 * air.storm) * (0.3 + 0.7 * day);
+    // Fog hides the clouds.
+    let seen = |cloud: Vec3| (cloud * (1.0 - heavy)).lerp(fog, 0.85 * air.fog);
     Look {
         light_way: baked_light(),
         light: key.light * shine * by_moon + flash * 0.5,
@@ -284,7 +289,7 @@ pub fn look(hour: f32, air: &Air) -> Look {
         fog: fog + flash * 0.35,
         fog_start,
         fog_end,
-        zenith: grey(key.zenith, 0.85).lerp(fog, 0.35 * cover + 0.6 * air.fog) + flash * 0.4,
+        zenith: grey(key.zenith, 0.85).lerp(fog, 0.35 * cover + 0.62 * air.fog) + flash * 0.4,
         night: key.night,
         lamps: (1.0 - smooth(0.02, 0.20, high)).max(gloom),
         windows: 0.46 - 0.36 * late(hour, 22.0, 1.5, 4.5, 6.5),
@@ -297,8 +302,8 @@ pub fn look(hour: f32, air: &Air) -> Look {
         glow: c(1.0, 0.56, 0.28),
         glow_amount: warm * 0.6 * (1.0 - 0.8 * cover) * (1.0 - air.fog),
         cloud: air.cloud,
-        cloud_top: white * (1.0 - heavy) + flash * 0.5,
-        cloud_low: under * (1.0 - heavy) + flash * 0.25,
+        cloud_top: seen(white) + flash * 0.5,
+        cloud_low: seen(under) + flash * 0.25,
         wet: air.wet,
         puddles: air.puddles,
         rain: air.rain,

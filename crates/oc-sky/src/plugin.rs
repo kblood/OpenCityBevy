@@ -164,7 +164,7 @@ fn restore(mut told: MessageReader<Restored>, mut sky: ResMut<Sky>, mut clock: R
         Ok(s) => {
             (clock.day, clock.hour) = (s.day, s.hour.rem_euclid(24.0));
             sky.begun = true;
-            sky.skies = Skies::resume(SEED ^ ((s.day as u64) << 8 | s.hour as u64), s.weather);
+            sky.skies = Skies::resume(SEED ^ (((s.day as u64) << 8) | s.hour as u64), s.weather);
         }
         Err(e) => warn!("sky: its part of the save is not readable: {e}"),
     }
@@ -464,9 +464,9 @@ fn set_stage(
     image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
         address_mode_u: ImageAddressMode::ClampToEdge,
         address_mode_v: ImageAddressMode::ClampToEdge,
-        mag_filter: ImageFilterMode::Nearest,
-        min_filter: ImageFilterMode::Nearest,
-        mipmap_filter: ImageFilterMode::Nearest,
+        mag_filter: ImageFilterMode::Linear,
+        min_filter: ImageFilterMode::Linear,
+        mipmap_filter: ImageFilterMode::Linear,
         ..default()
     });
     let material = materials.add(SkyMaterial { block: Block { rows: Light::default().block() }, atlas: images.add(image) });
@@ -500,6 +500,7 @@ fn set_stage(
     commands.insert_resource(Stage { material, moving, shape: Shape::default() });
 }
 
+#[allow(clippy::type_complexity)]
 fn draw(
     (clock, view, light, picture): (Res<Clock>, Res<View>, Res<Light>, Res<Picture>),
     (sky, streets, signals, pool): (Res<Sky>, Res<Streets>, Res<Signals>, Res<Effects>),
@@ -589,3 +590,6 @@ fn draw(
         visible.set_if_neq(shown(patch.0.distance(Vec2::new(eye.x, eye.z)) < reach));
     }
 }
+
+#[cfg(test)]
+mod tests;

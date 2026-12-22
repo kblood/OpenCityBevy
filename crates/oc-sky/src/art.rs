@@ -588,13 +588,6 @@ impl Atlas {
     pub fn face(&self, i: usize) -> Uv {
         self.faces[i]
     }
-    /// The texel at a point of the full picture, for drawing without a graphics card.
-    pub fn texel(&self, u: f32, v: f32) -> Px {
-        let x = ((u * self.width as f32) as usize).min(self.width as usize - 1);
-        let y = ((v * self.height as f32) as usize).min(self.height as usize - 1);
-        let i = (y * self.width as usize + x) * 4;
-        self.levels[0][i..i + 4].try_into().unwrap()
-    }
 }
 
 /// Collects faces, each only once, and packs them.

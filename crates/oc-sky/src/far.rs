@@ -36,10 +36,10 @@ pub fn dome() -> Shape {
 /// Tall buildings as plain boxes, a little smaller than the real ones, which hide them while they are near.
 pub fn skyline(city: &City) -> Shape {
     let mut s = Shape::default();
-    for b in city.tiles.iter().flat_map(|t| &t.boxes) {
+    for (i, b) in city.tiles.iter().flat_map(|t| &t.boxes).enumerate() {
         let [w, h, d] = b.size;
         if b.flags & HIDDEN == 0 && b.pitch == 0.0 && b.centre[1] + h / 2.0 > 15.0 && w.min(d) > 9.0 && h > 5.0 {
-            let paint = Paint::new(b.colour, code::FAR);
+            let paint = Paint::new(b.colour, code::FAR).extra((i % 127) as u8);
             s.block(Vec3::from(b.centre), b.yaw, Vec3::new(w - 0.8, h - 0.6, d - 0.8), 31, paint);
         }
     }
@@ -120,7 +120,7 @@ pub fn birds() -> Shape {
             let own = Vec3::new(roll.both(), roll.both() * 0.5, roll.both());
             let beat = (roll.unit() * 127.0) as u8;
             for side in [-1.0, 1.0] {
-                s.quad([flock; 4], own, [0.0, 1.0, side, -1.0], Paint::new(0xe8e8e4, code::BIRD).extra(beat));
+                s.quad([flock; 4], own, [0.0, 1.0, side, -1.0], Paint::new(0x6e747a, code::BIRD).extra(beat));
             }
         }
     }

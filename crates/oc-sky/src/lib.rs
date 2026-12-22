@@ -17,6 +17,8 @@ pub mod weather;
 
 #[cfg(feature = "game")]
 pub mod plugin;
+#[cfg(test)]
+mod tests;
 
 /// Small seeded chance (SplitMix64), so that weather and signs can be repeated.
 #[derive(Clone, Copy, Debug)]

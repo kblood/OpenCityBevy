@@ -216,11 +216,12 @@ fn ripples(p: vec2<f32>, seconds: f32) -> vec2<f32> {
     return away / d * (1.0 - age) * smoothstep(0.09, 0.0, abs(d - age * 0.45));
 }
 
-// What a wet street or the sea shows: the sky, a dark row of houses under it, and the street lamps as long streaks.
-fn mirror(at: vec3<f32>, eye: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+// What a wet street or the sea shows: the sky, a dark row of houses under it, and the street lamps as long streaks. Far away
+// (`soft` 1) only the mean of it, as the waves are smaller than a pixel there.
+fn mirror(at: vec3<f32>, eye: vec3<f32>, n: vec3<f32>, soft: f32) -> vec3<f32> {
     var r = reflect(eye, n);
     r = normalize(vec3<f32>(r.x, max(r.y, 0.015), r.z));
-    var c = mix(look.ambient_down.rgb * 0.5, sky(r), smoothstep(0.02, 0.18, r.y));
+    var c = mix(look.ambient_down.rgb * 0.5, sky(r), mix(smoothstep(0.02, 0.18, r.y), 0.62, soft));
     if (look.lamps.x > 0.0) {
         let ahead = r.xz / max(r.y, 0.09);
         var shine = 0.0;
@@ -314,12 +315,14 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     let flat_ground = in.world.y < 2.4 && n.y > 0.7;
     var tilt = vec2<f32>(0.0);
     var reflects = 0.0;
+    var soft = 0.0;
     let steep = pow(1.0 - clamp(-eye.y, 0.0, 1.0), 3.0);
     if (in.code == WATER) {
         let calm = 1.0 / (1.0 + distance * 0.025);
-        let slow = noise(in.world.xz * 0.22 + seconds * 0.22) + noise(in.world.zx * 0.55 - seconds * 0.31) - 1.0;
+        soft = smoothstep(50.0, 260.0, distance) * 0.8;
+        let slow = (noise(in.world.xz * 0.22 + seconds * 0.22) + noise(in.world.zx * 0.55 - seconds * 0.31) - 1.0) * (1.0 - soft);
         let quick = noise(in.world.xz * 0.9 + seconds * 0.5) + noise(in.world.zx * 1.7 - seconds * 0.8) - 1.0;
-        tilt = vec2<f32>(slow * 0.16 + quick * 0.10, slow * 0.11 - quick * 0.13) * (0.25 + 0.75 * calm);
+        tilt = vec2<f32>(slow * 0.16 + quick * 0.10, slow * 0.11 - quick * 0.13) * (0.1 + 0.9 * calm);
         base *= 0.9 + 0.35 * slow;
         reflects = 0.10 + 0.75 * steep;
     } else if (look.wet.x > 0.0 && n.y > 0.7 && (in.tag & TAG_TINT) == 0u && in.code != CAR) {
@@ -328,9 +331,10 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         if (street && flat_ground) {
             let hollow = noise(in.world.xz * 0.21) * 0.68 + noise(in.world.xz * 0.83) * 0.32;
             let edge = mix(1.02, 0.50, look.wet.y) + select(0.0, 0.08, in.layer != 1u);
-            let puddle = smoothstep(edge, edge + 0.05, hollow);
+            soft = smoothstep(16.0, 75.0, distance);
+            let puddle = mix(smoothstep(edge, edge + 0.05, hollow), look.wet.y * 0.4, soft);
             let rough = vec2<f32>(noise(in.world.xz * 3.3), noise(in.world.zx * 3.7 + 9.0)) - 0.5;
-            tilt = rough * mix(0.16, 0.015, puddle);
+            tilt = rough * mix(0.16, 0.015, puddle) / (1.0 + distance * 0.06);
             if (look.wet.z > 0.0 && distance < 26.0) { tilt += ripples(in.world.xz * 1.7, seconds) * look.wet.z * mix(0.05, 0.22, puddle); }
             reflects = look.wet.x * mix(0.05 + 0.42 * steep, 0.16 + 0.70 * steep, puddle) * (1.0 - smoothstep(120.0, 240.0, distance));
         }
@@ -355,7 +359,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     var c = base * mix(light, vec3<f32>(1.0), glow);
 
     if (reflects > 0.0) {
-        c = mix(c, mirror(in.world, eye, normalize(vec3<f32>(tilt.x, 1.0, tilt.y))), reflects);
+        c = mix(c, mirror(in.world, eye, normalize(vec3<f32>(tilt.x, 1.0, tilt.y)), soft), reflects);
     } else if (shine > 0.0 && glow < 0.5) {
         let r = reflect(eye, n);
         let fresnel = 0.25 + 0.75 * pow(1.0 - max(dot(-eye, n), 0.0), 3.0);

@@ -179,9 +179,10 @@ impl Builder<'_> {
         let side = Paint { colour: s.back.map(|v| v / 2), code: code::LIT, extra: 0 };
         self.patches.at(s.at).block(s.at, s.yaw, s.size.extend(0.06), 4 | 8 | 16 | 32, side);
         if s.neon {
-            let paint = Paint { colour: s.ink, code: code::NIGHT, extra: 48 };
-            let size = s.size * Vec2::new(1.25, 2.2);
-            self.flats.push(Flat { at: s.at + front * 0.10, yaw: s.yaw, size, face: Face::Small(Sprite::Halo), paint });
+            // Between the wall and the board, so that it shows round the letters and not on them.
+            let paint = Paint { colour: s.ink, code: code::NIGHT, extra: 80 };
+            let size = s.size * Vec2::new(1.4, 2.6);
+            self.flats.push(Flat { at: s.at + front * 0.01, yaw: s.yaw, size, face: Face::Small(Sprite::Halo), paint });
         }
         self.count[0] += 1;
     }
