@@ -89,6 +89,21 @@ pub fn bottom(p: Vec2) -> f32 {
     }
 }
 
+/// What one can stand on at a place, no higher than `reach`: slabs and jetties, the street, the beach, and the ground under water.
+pub fn dry(p: Vec2, reach: f32) -> Option<f32> {
+    let slabs = SLABS.iter().filter(|s| s.over(p, 0.0)).map(|s| s.top(p.x));
+    slabs.chain([bottom(p)]).filter(|y| *y <= reach).max_by(f32::total_cmp)
+}
+
+/// Keeps a round body inside the map: the land's square, the headlands, and a good way out to sea.
+pub fn bounds(p: Vec2, radius: f32) -> Vec2 {
+    if p.x > EDGE {
+        Vec2::new(p.x.min(FAR.x), p.y.clamp(-FAR.y, FAR.y))
+    } else {
+        p.clamp(Vec2::splat(radius - LAND), Vec2::new(EDGE, LAND - radius))
+    }
+}
+
 /// How much of the open sea's waves reach a place: little in the harbour and on the lake, less where it is shallow.
 pub fn exposure(p: Vec2) -> f32 {
     let Some(level) = still(p) else { return 0.0 };
@@ -109,7 +124,8 @@ pub const WAVES: usize = 5;
 /// wind must not make the sea jump.
 const KINDS: [(f32, f32, f32); WAVES] = [(27.0, -1.25, 0.42), (17.0, -2.15, 0.27), (10.5, -0.55, 0.16), (6.2, 2.3, 0.09), (3.7, 0.6, 0.06)];
 
-/// The waves at one moment. The same numbers go to the shader.
+/// The waves at one moment. The same numbers go to the shader. As a resource it is written once a frame, in `Phase::Think`.
+#[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Sea {
     /// Wave vector (radians a metre, x and z), phase, height.

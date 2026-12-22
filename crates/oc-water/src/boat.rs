@@ -1,8 +1,8 @@
 //! A boat: its file, and how it floats, planes, turns, bounces and sinks. Fixed steps of [`STEP`] seconds, as the cars have.
 
 use crate::{
-    swim::Hull,
-    water::{Plot, Sea, bottom, flat, smooth, walls},
+    swim::{Hull, TREAD},
+    water::{Plot, Sea, bottom, dry, flat, push_out, smooth, walls},
 };
 use glam::{Quat, Vec2, Vec3};
 use oc_city::collide::{Plan, rects};
@@ -13,6 +13,8 @@ pub const STEP: f32 = 1.0 / 120.0;
 const G: f32 = 9.81;
 /// A person aboard weighs this much.
 const RIDER: f32 = 78.0;
+/// How far the boom swings to each side.
+const BOOM: f32 = 0.96;
 /// The boat lets nobody off, and nobody aboard, above this speed.
 pub const BOARDS: f32 = 3.0;
 
@@ -96,6 +98,9 @@ pub struct Model {
     /// Worked out in [`Model::read`].
     #[serde(skip)]
     floats: Floats,
+    /// What the driver holds: the part and the point on it, the leftmost first.
+    #[serde(skip)]
+    grips: Vec<(usize, Vec3)>,
 }
 
 /// How the hull answers to the water.
@@ -132,6 +137,7 @@ impl Model {
             return bad("a part is not made of whole triangles");
         }
         m.floats = Floats::of(&m);
+        m.grips = grips(&m);
         Ok(m)
     }
 
@@ -145,6 +151,30 @@ impl Model {
     pub fn part(&self, name: &str) -> Option<&Part> {
         self.parts.iter().find(|p| p.name == name)
     }
+}
+
+/// The ends of the oars, the rim of the wheel, the bar or the stick.
+fn grips(m: &Model) -> Vec<(usize, Vec3)> {
+    // The middle of the vertices that lie farthest along `way`.
+    let end = |i: usize, way: Vec3| {
+        let points: Vec<Vec3> = m.parts[i].vertices.iter().map(|v| Vec3::new(v[0], v[1], v[2])).collect();
+        let far = points.iter().map(|p| p.dot(way)).fold(f32::MIN, f32::max);
+        let near: Vec<Vec3> = points.into_iter().filter(|p| p.dot(way) > far - 0.06).collect();
+        (i, near.iter().sum::<Vec3>() / near.len() as f32)
+    };
+    let mut out = Vec::new();
+    for (i, part) in m.parts.iter().enumerate() {
+        match part.name.as_str() {
+            "oar_left" => out.push(end(i, Vec3::NEG_X)),
+            "oar_right" => out.push(end(i, Vec3::X)),
+            // A stick turns about the side axis and is held at its top.
+            "handlebar" if part.axis.x.abs() > 0.7 => out.push(end(i, Vec3::Y)),
+            "handlebar" => out.extend([end(i, Vec3::X), end(i, Vec3::NEG_X)]),
+            _ => {}
+        }
+    }
+    out.sort_by(|a, b| b.1.x.total_cmp(&a.1.x));
+    out
 }
 
 impl Floats {
@@ -300,7 +330,7 @@ impl Boat {
             side: left(self.yaw),
             ahead: ahead(self.yaw),
             half,
-            low: self.at.y - m.draught,
+            low: self.at.y - m.waterline.min(m.draught),
             high: self.at.y + m.top(),
             velocity: flat(self.velocity),
         }
@@ -332,6 +362,10 @@ impl Boat {
         }
         let steer = helm.steer.clamp(-1.0, 1.0);
         self.helm += (steer - self.helm).clamp(-3.2 * dt, 3.2 * dt);
+        if m.drive.has_engine() && self.tied.is_none() {
+            // Nobody rows here; the radar goes round by this.
+            self.oars = (self.oars + 0.4 * dt).fract();
+        }
         let turns = if m.drive == Drive::Airprop { 9.0 } else { 6.0 };
         self.spin = (self.spin + (self.throttle * turns + if self.throttle > 0.02 { 1.5 } else { 0.0 }) * dt).rem_euclid(1.0);
         let pull = self.throttle.abs().max(self.helm.abs() * 0.7);
@@ -347,7 +381,7 @@ impl Boat {
         let n = f.points.len() as f32;
         let (fwd, side) = (ahead(self.yaw), left(self.yaw));
         let (sp, sr) = (self.pitch.sin(), self.roll.sin());
-        let damp = 1.0 * (f.lift * n).sqrt() / n;
+        let damp = (f.lift * n).sqrt() / n;
         let holds = 1.0 - self.flood;
         let (mut heave, mut tip) = (-G, Vec2::ZERO);
         let (mut wet, mut ground, mut clear) = (0.0f32, 0.0f32, f32::MAX);
@@ -399,7 +433,7 @@ impl Boat {
         if m.drive == Drive::Sail {
             let wind = (sea.wind - flat(self.velocity)).dot(side);
             // The wind from the right presses the boat over to the left: its left side goes down.
-            lean -= (wind * wind.abs() * 0.0045 * self.sheet).clamp(-0.42, 0.42) * self.boom.abs().min(1.0).mul_add(-0.5, 1.0);
+            lean -= (wind * wind.abs() * 0.0045 * self.sheet).clamp(-0.42, 0.42) * (1.0 - 0.5 * self.boom.abs().min(1.0));
         }
         tip += Vec2::new(f.pitch_stiff * trim, f.roll_stiff * lean) * holds * self.wet;
 
@@ -435,9 +469,9 @@ impl Boat {
                 let wind = sea.wind.normalize_or(Vec2::new(0.6, 0.8)) * sea.wind.length().max(3.5) - v * 0.5;
                 let from = -wind;
                 let angle = from.dot(side).atan2(from.dot(fwd));
-                let set = smooth(0.35, 1.5, angle.abs()) * 1.25;
+                let set = smooth(0.35, 1.9, angle.abs()) * 0.7;
                 // The boom swings to the side away from the wind; a loose sheet lets it out until the sail only flaps.
-                let goal = -angle.signum() * (set * 0.8 + 0.12 + (1.0 - self.sheet) * 0.5).min(1.4);
+                let goal = -angle.signum() * (set + 0.12 + (1.0 - self.sheet) * 0.4).min(BOOM);
                 self.boom += (goal - self.boom) * (1.0 - (-2.5 * dt).exp());
                 let blows = (wind.length() / 8.5).min(1.15);
                 push = m.top_speed * sail_pull(angle) * blows * self.sheet;
@@ -588,9 +622,66 @@ pub fn collide(a: &mut Boat, ma: &Model, b: &mut Boat, mb: &Model, news: [&mut V
     true
 }
 
+// ---- on and off ---------------------------------------------------------------------------------------------------------
+
+/// Where somebody ends up who leaves a boat.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Landing {
+    /// Feet on a pontoon, the quay, the beach.
+    Ashore(Vec3),
+    /// Feet in the water beside the boat.
+    Water(Vec3),
+}
+
+impl Boat {
+    /// How far a point is from the hull, 0 inside.
+    pub fn gap(&self, m: &Model, at: Vec3) -> f32 {
+        let hull = self.hull(m);
+        let out = (hull.local(flat(at)).abs() - hull.half).max(Vec2::ZERO).length();
+        let high = (at.y - self.at.y - m.top()).max(self.at.y - 2.0 - at.y).max(0.0);
+        out.hypot(high)
+    }
+
+    /// Where one gets off from a seat: the nearest place to stand beside the boat, or else into the water.
+    pub fn leave(&self, m: &Model, seat: usize, sea: &Sea) -> Landing {
+        let hull = self.hull(m);
+        let from = m.seats[seat.min(m.seats.len() - 1)].at;
+        // Along both sides, then over the stern and the bow, the nearest to the seat first.
+        let mut spots: Vec<Vec2> = Vec::new();
+        for reach in [0.45, 0.9] {
+            for side in [1.0, -1.0] {
+                for along in [0.0, 0.8, -0.8, 1.8, -1.8] {
+                    let z = (from.z + along).clamp(-hull.half.y, hull.half.y);
+                    spots.push(Vec2::new(side * (hull.half.x + reach), z));
+                }
+            }
+            spots.extend([Vec2::new(0.0, -hull.half.y - reach), Vec2::new(0.0, hull.half.y + reach)]);
+        }
+        let world = |s: Vec2| hull.at + hull.side * s.x + hull.ahead * s.y;
+        let high = self.at.y + m.deck_y;
+        let ashore = spots.iter().filter_map(|&s| {
+            let p = world(s);
+            let y = dry(p, high + 1.7)?;
+            let sees = sea.surface(p).is_none_or(|w| w.height - y < 0.9);
+            let fits = push_out(p, 0.3, y + 0.35, y + 1.7).1.is_none();
+            (sees && fits && y > high - 2.5).then_some((s, Vec3::new(p.x, y, p.y)))
+        });
+        let cost = |s: Vec2| s.distance(Vec2::new(from.x, from.z));
+        if let Some((_, at)) = ashore.min_by(|a, b| cost(a.0).total_cmp(&cost(b.0))) {
+            return Landing::Ashore(at);
+        }
+        let free = |s: &&Vec2| push_out(world(**s), 0.32, self.at.y - 0.6, self.at.y + 0.5).1.is_none();
+        let s = spots[..12].iter().filter(free).min_by(|a, b| cost(**a).total_cmp(&cost(**b))).unwrap_or(&spots[0]);
+        let p = world(*s);
+        let y = sea.surface(p).map_or(self.at.y, |w| w.height) - TREAD + 0.5;
+        Landing::Water(Vec3::new(p.x, y.max(bottom(p)), p.y))
+    }
+}
+
 // ---- people aboard ------------------------------------------------------------------------------------------------------
 
-/// Where a rider's body is, in the world: the same facts the figures crate wants for riders.
+/// Where a rider's body is, in the world: the same facts the figures crate wants for riders. On everybody seated in a boat.
+#[cfg_attr(feature = "game", derive(bevy::prelude::Component))]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rider {
     pub hip: Vec3,
@@ -623,46 +714,82 @@ impl Boat {
             }
             Pose::Row => {
                 let (sin, cos) = (self.oars * TAU).sin_cos();
-                lean = 0.10 - 0.30 * cos;
-                (pair(0.22, 0.24 + 0.06 * sin, 0.40 - 0.16 * cos), pair(0.12, -0.28, 0.62))
+                // Reaches out to the catch, leans back at the end of the pull.
+                lean = 0.05 + 0.30 * cos;
+                (pair(0.22, 0.24 + 0.06 * sin, 0.40 + 0.16 * cos), pair(0.12, -0.28, 0.62))
             }
         };
-        let bar = m.part("handlebar").filter(|_| drives && s.pose == Pose::Astride);
-        if let Some(bar) = bar {
-            // The hands go with the handlebar: on its two ends.
-            let wide = bar.vertices.iter().map(|v| (v[0] - bar.pivot.x).abs()).fold(0.0, f32::max).min(0.42);
-            let grip = |k: f32| bar.pivot + self.part_turn(m, bar) * Vec3::new(k * (wide - 0.05), 0.08, -0.05);
+        if drives {
             let back = own.inverse();
-            hands = [1.0, -1.0].map(|k| back * (grip(k) - hip));
+            let held = m.grips.iter().map(|&(i, p)| {
+                let (q, t) = self.part_moves(m, &m.parts[i]);
+                back * (q * p + t - hip)
+            });
+            let mut held: Vec<Vec3> = held.collect();
+            held.sort_by(|a, b| b.x.total_cmp(&a.x));
+            match held[..] {
+                // One stick: the nearer hand, the other stays where it was.
+                [one] => hands[(one.x < 0.0) as usize] = one,
+                [a, b, ..] => hands = [a, b],
+                [] => {}
+            }
         }
         let turn = self.turned() * own;
         let put = |p: Vec3| self.place(hip) + turn * p;
         Rider { hip: self.place(hip), turn, hands: hands.map(put), feet: feet.map(put), lean, pose: s.pose }
     }
 
-    /// How a moving part is turned in the boat's frame, about its pivot.
-    pub fn part_turn(&self, m: &Model, part: &Part) -> Quat {
-        let axis = part.axis.normalize_or(Vec3::Y);
-        match part.name.as_str() {
-            "propeller" => Quat::from_axis_angle(axis, self.spin * TAU),
-            // The blade goes to the side the boat is to turn to, the bar's front too.
-            "rudder" => Quat::from_axis_angle(axis, -self.helm * 0.55),
-            "outboard" => Quat::from_axis_angle(axis, -self.helm * 0.5),
-            "handlebar" => Quat::from_axis_angle(axis, self.helm * 0.45),
-            "sail" | "boom" => Quat::from_axis_angle(axis, -self.boom),
-            "jib" => Quat::from_axis_angle(axis, -self.boom * 0.45),
-            "oar_left" => self.oar(m, 1.0),
-            "oar_right" => self.oar(m, -1.0),
-            _ => Quat::IDENTITY,
+    /// How a moving part stands in the boat's frame: a vertex `v` of the file is at `turn * v + shift`.
+    pub fn part_moves(&self, m: &Model, part: &Part) -> (Quat, Vec3) {
+        let own = self.part_turn(part);
+        let shift = part.pivot - own * part.pivot;
+        // An outboard's propeller first turns by itself, then with the engine.
+        match m.part("outboard").filter(|_| part.name == "propeller") {
+            Some(engine) => {
+                let (turn, by) = self.part_moves(m, engine);
+                (turn * own, turn * shift + by)
+            }
+            None => (own, shift),
         }
     }
 
-    /// Whether a part has to be turned every frame.
-    pub fn oar(&self, _: &Model, side: f32) -> Quat {
-        // To turn left the right oar pulls more.
-        let pull = (self.throttle.abs() + (self.helm * -side).max(0.0)).min(1.0);
-        let (sin, cos) = (self.oars * TAU).sin_cos();
-        // The blade goes aft in the water and back through the air.
-        Quat::from_rotation_y(-side * 0.55 * cos * pull) * Quat::from_rotation_z(-side * (0.10 * sin * pull))
+    /// 1 or -1 along x for sails: they are drawn full to the left and are mirrored for the other side.
+    pub fn part_mirror(&self, part: &Part) -> f32 {
+        if matches!(part.name.as_str(), "sail" | "jib") && self.boom < 0.0 { -1.0 } else { 1.0 }
     }
+
+    fn part_turn(&self, part: &Part) -> Quat {
+        let axis = part.axis.normalize_or(Vec3::Y);
+        let by = match part.name.as_str() {
+            "propeller" => self.spin * TAU,
+            "radar" => self.oars * TAU,
+            // The blade goes to the side the boat is to turn to, the bar's front too.
+            "rudder" => -self.helm * 0.55,
+            "outboard" => -self.helm * 0.5,
+            // A stick is pushed, a wheel goes far round, a bar a little.
+            "handlebar" if axis.x.abs() > 0.7 => self.helm * 0.25,
+            "handlebar" if axis.y < 0.7 => self.helm * 0.9,
+            "handlebar" => self.helm * 0.45,
+            "sail" | "boom" => -self.boom,
+            "jib" => -self.boom * 0.6,
+            "oar_left" => return self.oar(1.0),
+            "oar_right" => return self.oar(-1.0),
+            _ => 0.0,
+        };
+        Quat::from_axis_angle(axis, by)
+    }
+
+    /// The oar on one side, 1 left: the blade goes aft in the water and back through the air. Nobody aboard: laid along the boat.
+    fn oar(&self, side: f32) -> Quat {
+        let (sweep, lift) = if self.tied.is_some() {
+            (1.36, 0.12)
+        } else {
+            // To turn left the right oar pulls more.
+            let pull = (self.throttle.abs() + (self.helm * -side).max(0.0)).min(1.0);
+            let (sin, cos) = (self.oars * TAU).sin_cos();
+            ((-0.17 - 0.48 * cos) * pull, 0.05 * (1.0 - pull) - 0.10 * sin * pull)
+        };
+        Quat::from_rotation_y(side * sweep) * Quat::from_rotation_z(side * lift)
+    }
+}
 }

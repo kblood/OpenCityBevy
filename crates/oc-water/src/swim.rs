@@ -1,6 +1,6 @@
 //! A person in deep water: swimming, tiring, diving, breath, and climbing out. Fixed steps of [`STEP`] seconds.
 
-use crate::water::{SLABS, Sea, WayOut, bottom, flat, hold, push_out, smooth, way_out};
+use crate::water::{SLABS, Sea, WayOut, bottom, bounds, flat, hold, push_out, smooth, way_out};
 use glam::{Vec2, Vec3};
 
 pub const STEP: f32 = 1.0 / 60.0;
@@ -235,7 +235,7 @@ impl Swimmer {
             (at.y, self.velocity.y) = (roof - 1.73, self.velocity.y.min(0.0));
             self.way = Way::Under;
         } else {
-            let (kept, hit) = push_out(q, RADIUS, low, high);
+            let (kept, hit) = push_out(bounds(q, RADIUS), RADIUS, low, high);
             q = kept;
             if let Some(n) = hit {
                 let into = flat(self.velocity).dot(n).min(0.0);
