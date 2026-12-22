@@ -14,6 +14,7 @@ pub mod chart;
 pub mod chat;
 pub mod copter;
 pub mod den;
+pub mod encounters;
 pub mod estate;
 pub mod fight;
 pub mod rescue;
@@ -35,6 +36,7 @@ impl Plugin for JoinPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(arms::ArmsJoin);
         app.add_plugins(rescue::RescueJoin);
+        app.add_plugins(encounters::EncountersJoin);
         app.add_plugins(animals::AnimalsJoin);
         app.add_plugins((water::WaterJoin, army::ArmyJoin, bay::BayJoin))
             .insert_resource(chart::chart())
