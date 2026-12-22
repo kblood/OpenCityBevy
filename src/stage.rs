@@ -9,6 +9,7 @@ use crate::{
     join::{
         army,
         copter::{self, AIRCRAFT},
+        rooms::RoomsPlugin,
         shapes::ShapesPlugin,
         solids::Dark,
     },
@@ -381,10 +382,14 @@ fn show_world(
         rows[last + 1] = Vec4::new(1.0, 1.0, 0.92, 0.0) * (0.25 + 1.3 * light.look.night);
     }
     // The water dims its own.
-    shine.rows = rows;
+    let own = shine.rows.len();
+    shine.rows.copy_from_slice(&rows[..own]);
     veil.over(&mut rows);
     let at = Vec2::new(eye.translation.x, eye.translation.z);
-    *live = Live { look: Look { rows }, dark: broken.nearest(at), bulbs: nearest(&lamps, eye.translation) };
+    // The rooms are written by their own system.
+    live.look.rows = rows;
+    live.dark = broken.nearest(at);
+    live.bulbs = nearest(&lamps, eye.translation);
     for (patch, mut visible) in &mut patches {
         // Buildings lean out of their chunk by up to half their size.
         let reach = if patch.detail { DETAIL_DISTANCE + 46.0 } else { to + 75.0 };
@@ -617,7 +622,7 @@ impl Plugin for StagePlugin {
             let mut images = app.world_mut().resource_mut::<Assets<Image>>();
             images.add(blank(self.output, TextureFormat::Rgba8UnormSrgb))
         });
-        app.add_plugins((RetroPlugin, ShapesPlugin))
+        app.add_plugins((RetroPlugin, ShapesPlugin, RoomsPlugin))
             .insert_resource(AssetsAt(self.assets.clone()))
             .insert_resource(Output { size: self.output, image })
             .add_systems(Startup, setup.run_if(resource_exists::<Fleet>))

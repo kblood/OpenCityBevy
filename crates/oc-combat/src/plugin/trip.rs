@@ -20,6 +20,7 @@ pub fn travel(
     mut black: ResMut<Blackout>,
     wallet: Option<Res<Wallet>>,
     (mut cuffed, mut restored): (MessageReader<Cuffed>, MessageReader<Restored>),
+    lenient: Res<crate::wants::Lenient>,
     mut folk: Folk,
     mut get_out: MessageWriter<GetOut>,
     mut teleport: MessageWriter<Teleport>,
@@ -55,7 +56,9 @@ pub fn travel(
         let (at, yaw) = wake_at(trip.arrested, p.body.at);
         teleport.write(Teleport { who: p.id, at, yaw });
         if trip.arrested {
-            p.fight.arms.clear();
+            if !lenient.0 {
+                p.fight.arms.clear();
+            }
         } else {
             commands.entity(p.id).remove::<Dead>();
         }
@@ -64,7 +67,7 @@ pub fn travel(
         *p.act = Act::Move;
         let arms = std::mem::take(&mut p.fight.arms);
         *p.fight = Combatant { arms, ..Combatant::default() };
-        let amount = bill(trip.arrested, wallet.map_or(0, |w| w.cash));
+        let amount = bill(trip.arrested, wallet.map_or(0, |w| w.cash)) / if trip.arrested && lenient.0 { 2 } else { 1 };
         if amount > 0 {
             pay.write(Pay { amount: -amount, why: if trip.arrested { "Bail" } else { "Hospital" }.into() });
         }

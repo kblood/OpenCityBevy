@@ -293,6 +293,18 @@ fn who_walks_a_dog_minds_a_fight_and_the_dog_does_not_bark_for_ever() {
 }
 
 #[test]
+fn nobody_comes_out_with_a_dog_while_there_is_shooting() {
+    let scene = Scene::new(World::default(), Vec3::Y * 2.0);
+    let (mut told, mut walks) = (Told::default(), Walks::new(3, block()));
+    walks.stay_in(4.5);
+    for second in 0..7 {
+        walks.plan(&scene.senses(), true, &mut told);
+        assert_eq!(walks.list.is_empty(), second < 5, "after {second} s");
+        (0..steps(1.0)).for_each(|_| walks.step(&scene.senses(), &mut told, STEP));
+    }
+}
+
+#[test]
 fn words_for_the_player_need_a_player_who_is_near_and_free() {
     let mut scene = Scene::new(World::default(), Vec3::Y * 2.0);
     let spoken = |told: &Told| told.0.iter().any(|n| matches!(n, News::Speak(_)));
@@ -351,7 +363,7 @@ fn a_stray_can_be_stroked_and_comes_along() {
     assert_eq!(pets.offer(&hero(Vec3::Z * 5.0, false)), None);
     assert_eq!(pets.offer(&me), Some("E  STROKE THE DOG"));
     pets.stroke(&me, &mut told);
-    assert!(pets.list[0].mind == Mind::Follows && told.0.iter().any(|n| matches!(n, News::Tell(_))));
+    assert!(pets.list[0].mind == Mind::Follows && told.0.iter().any(|n| matches!(n, News::Reply(_))));
     for _ in 0..steps(12.0) {
         me.velocity = Vec3::X * 2.0;
         me.at += me.velocity * STEP;

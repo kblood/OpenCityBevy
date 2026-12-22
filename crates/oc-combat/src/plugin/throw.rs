@@ -82,6 +82,9 @@ pub struct Cloud {
 
 impl Missile {
     /// Where the player should not be, if this is meant for them.
+    pub fn is_gas(&self) -> bool {
+        self.thing == Thing::Gas
+    }
     pub fn threat(&self) -> Option<Vec3> {
         let mark = self.mark?;
         Some(if self.flight.rests { self.flight.at } else { mark })

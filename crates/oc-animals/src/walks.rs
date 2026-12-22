@@ -77,11 +77,13 @@ pub struct Walks {
     pub legs: Vec<Leg>,
     luck: Luck,
     count: u32,
+    /// Seconds in which nobody comes out with a dog.
+    afraid: f32,
 }
 
 impl Walks {
     pub fn new(seed: u64, legs: Vec<Leg>) -> Walks {
-        Walks { list: Vec::new(), legs, luck: Luck(seed), count: 0 }
+        Walks { list: Vec::new(), legs, luck: Luck(seed), count: 0, afraid: 0.0 }
     }
 
     /// Where the person of a walk is now: their feet, their speed, and whether they stand. `None` when there is nobody any more.
@@ -90,6 +92,11 @@ impl Walks {
             w.lost |= now.is_none() && w.person.is_some();
             w.person = now;
         }
+    }
+
+    /// There is shooting, or a hunt: nobody comes out with a dog for so many seconds.
+    pub fn stay_in(&mut self, seconds: f32) {
+        self.afraid = self.afraid.max(seconds);
     }
 
     /// Returns the dogs whose people are gone: they become strays.
@@ -118,7 +125,7 @@ impl Walks {
             h if (6.0..23.0).contains(&h) => MOST,
             _ => 0,
         };
-        if self.list.len() >= wanted || self.legs.is_empty() {
+        if self.list.len() >= wanted || self.legs.is_empty() || self.afraid > 0.0 {
             return strays;
         }
         let near = if fresh { 14.0 } else { 30.0 };
@@ -243,6 +250,7 @@ impl Walks {
     }
 
     pub fn step(&mut self, s: &Senses, told: &mut Told, dt: f32) {
+        self.afraid = (self.afraid - dt).max(0.0);
         for w in &mut self.list {
             w.dog.keep();
             w.age += dt;
