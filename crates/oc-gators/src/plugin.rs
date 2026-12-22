@@ -260,6 +260,9 @@ fn think(
             let q = Quarry { kind: hit.kind.name(), id: hit.id, size: hit.length, at: hit.at, by: Some(f.by), state: Bag::Hit };
             quarry.write(q);
             if hit.dead {
+                if let Some(g) = g.pack.get_mut(hit.id).filter(|_| near.me.single().is_ok_and(|m| m.0 == f.by)) {
+                    g.prize = true;
+                }
                 quarry.write(Quarry { state: Bag::Dead, ..q });
             }
         }

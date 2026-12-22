@@ -89,6 +89,8 @@ pub struct Gator {
     /// The hunt has it, and says where it is; or it is out of sight in a boot.
     pub hauled: bool,
     pub hidden: bool,
+    /// Shot by the player: it lies there until the hunt says that it is gone.
+    pub prize: bool,
     /// How long somebody has stood too near.
     close: f32,
     /// Until it goes for somebody again, until it speaks to them again, and until it hisses again.
@@ -136,6 +138,7 @@ impl Gator {
             runs: 0,
             hauled: false,
             hidden: false,
+            prize: false,
             close: 0.0,
             rest: 0.0,
             words: 0.0,

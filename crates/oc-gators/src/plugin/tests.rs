@@ -166,6 +166,7 @@ fn the_hunt_hears_of_a_clean_shot_and_far_away_nothing_is_there() {
     let by = game.me;
     game.send(Fired { by, from: snout + Vec3::Y * 8.0, to: snout, hit: None });
     assert_eq!(game.get::<Heard>().quarry, [(id, Bag::Hit), (id, Bag::Dead)]);
+    assert!(game.get::<Gators>().pack.get(id).is_some_and(|g| g.prize));
     game.send(Quarry { kind: "alligator", id, size: 2.8, at: snout, by: Some(by), state: Bag::Taken });
     game.run(1.0);
     assert!(game.get::<Gators>().pack.get(id).is_none());

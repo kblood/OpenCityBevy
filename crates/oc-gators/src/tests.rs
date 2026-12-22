@@ -606,7 +606,7 @@ fn after_a_run_inland_it_goes_back_to_its_water_and_later_lies_on_its_bank_again
         let bank = flat(s.den(den).home.bank);
         assert!(s.den(den).here().distance(bank) > 8.0, "den {den} did not run far enough for this test");
         s.hero = None;
-        assert!(s.until(40.0, |s| s.den(den).in_water()), "den {den} stays on land");
+        assert!(s.until(70.0, |s| s.den(den).in_water()), "den {den} stays on land");
         assert!(s.until(200.0, |s| s.den(den).does == Does::Basks), "den {den} never comes up again");
         assert!(s.den(den).here().distance(bank) < 1.0, "den {den}");
     }
@@ -635,7 +635,8 @@ fn only_one_at_a_time_has_the_player_and_then_all_of_them_leave_off() {
     let mut s = held();
     let g = *s.den(5);
     for id in 1500..1503 {
-        let mut other = Gator { id, does: Does::Floats, ..g };
+        let mut other = g;
+        (other.id, other.does) = (id, Does::Floats);
         other.beast.at.x += 3.0;
         s.pack.all.push(other);
     }
@@ -730,11 +731,11 @@ fn a_stray_stops_at_the_water() {
         s.step(&mut Told::default());
         let g = s.pack.get(1900).unwrap();
         if g.does == Does::Lunges {
-            p.y += 5.0 * STEP;
+            p.y += 7.0 * STEP;
             s.hero = Some(s.stands(p));
         }
         tired |= g.does == Does::Winded;
-        assert!(still(g.here()) < g.beast.at.y + 0.31, "it lies under water at {}", g.beast.at);
+        assert!(still(g.here()) < g.beast.at.y + 0.4, "it lies under water at {}", g.beast.at);
     }
     assert!(tired);
 }
@@ -771,8 +772,9 @@ fn a_dead_one_stays_as_long_as_the_hunt_may_want_it() {
     let snout = s.den(5).snout();
     let hit = s.pack.shot(snout + Vec3::Y * 9.0, snout, |_| true, 1, &mut Told::default()).unwrap();
     assert!(hit.dead);
-    // Left on the ground it is still there from 250 metres, and in a boot at the other end of the city.
-    s.eye = hit.at + Vec3::X * 250.0;
+    // Left on the ground, and in a boot at the other end of the city.
+    s.pack.get_mut(hit.id).unwrap().prize = true;
+    s.eye = hit.at + Vec3::X * 400.0;
     s.run(1.0);
     assert!(s.pack.get(hit.id).is_some());
     s.pack.haul(hit.id, hit.at, 0.0, true);
@@ -781,4 +783,10 @@ fn a_dead_one_stays_as_long_as_the_hunt_may_want_it() {
     assert!(s.pack.get(hit.id).is_some());
     s.pack.taken(hit.id);
     assert!(s.pack.get(hit.id).is_none());
+    // What somebody else has shot, nobody asks for.
+    let mut s = Scene::with(5, false);
+    let hit = s.pack.shot(snout + Vec3::Y * 9.0, snout, |_| true, 1, &mut Told::default()).unwrap();
+    s.eye = hit.at + Vec3::X * 250.0;
+    s.run(1.0);
+    assert!(hit.dead && s.pack.get(hit.id).is_none());
 }

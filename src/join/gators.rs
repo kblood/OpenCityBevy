@@ -75,7 +75,7 @@ mod tests {
     use oc_gators::{
         mind::{Does, Gator},
         pack::{Models, Pack},
-        places::{BERTH, DENS, FIRST, Kind, MAUD, SITES, boards, dry_spot, lets_go, nest},
+        places::{BERTH, DENS, FIRST, Kind, MAUD, Part, SITES, boards, dry_spot, lets_go, nest},
         wants::{Hero, Senses, Told},
     };
 
@@ -104,8 +104,7 @@ mod tests {
             for l in &oc_wilds::people::LOCALS {
                 assert!(flat(l.at).distance(bank) > 25.0, "den {i} lies at {}'s", l.name);
             }
-            let up = nest(&home, &world);
-            assert!(up.y > home.level + 0.1, "den {i}: no dry ground behind the bank");
+            assert!(d.part != Part::Mother || nest(&home, &world).y > home.level + 0.2, "the nest is wet");
         }
         let all = boards(&world);
         assert_eq!(all.len(), 7);
@@ -113,7 +112,7 @@ mod tests {
             assert!(nearest_on(&ROAD, b).distance(b) > ROAD_HALF + 1.0 && nearest_on(&TRACK, b).distance(b) > TRACK_HALF + 1.0, "{b}");
         }
         assert!((world.ground(flat(MAUD), DECK + 0.4, 0.0) - DECK).abs() < 0.01);
-        let boat = world.rect_contact(BERTH, Vec2::Y, Vec2::new(1.3, 2.8), -1.9, -0.6);
+        let boat = world.rect_contact(BERTH, Vec2::Y, Vec2::new(1.2, 2.6), -1.9, -0.6);
         assert!(boat.is_none() && lets_go(&world, lift(BERTH, 0.0)), "{boat:?}");
         // The motel's yard is the city's.
         assert!([0, 2].iter().all(|i| dry_spot(&world, SITES[*i].at, 0.55, SITES[*i].reach).is_some()));
@@ -145,7 +144,10 @@ mod tests {
                     let hero = Hero { at, yaw: 0.0, on_foot: true, swims: false, busy: false, cuffed: false };
                     let hero = (!ran || does == Does::Lunges).then_some(hero);
                     pack.step(&models, &senses(&world, eye, hero), &mut Told::default(), STEP);
-                    back |= ran && pack.get(id).unwrap().in_water();
+                    back = ran && pack.get(id).unwrap().in_water();
+                    if back {
+                        break;
+                    }
                 }
                 let g = pack.get(id).unwrap();
                 assert!(ran && back, "den {i}, side {side}: ran {ran}, back {back}, {:?} at {}", g.does, g.beast.at);

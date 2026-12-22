@@ -1,7 +1,7 @@
 //! All of them together: who is there while the player is near, who takes a duck, what a shot does, and the struggle.
 
 use crate::{
-    mind::{Does, Gator, HOLDS, PRESSES, WRINGS},
+    mind::{Does, Gator, HOLDS, PRESSES, REACH, WRINGS},
     model,
     places::{Board, DENS, FIRST, Home, Kind, Part, bed, boards, nest},
     wants::{Hero, News, Senses, Told},
@@ -16,8 +16,6 @@ use oc_city::collide::{Kind as Solid, Obb, World};
 /// They are there from here on, and gone from there on.
 pub const COMES: f32 = 170.0;
 pub const GOES: f32 = 200.0;
-/// A dead one lies there a little longer than the hunt remembers it.
-const FORGOTTEN: f32 = 300.0;
 /// Strays have numbers of their own.
 pub const STRAYS: u32 = 1900;
 /// So many days until another one lives where one was shot.
@@ -190,7 +188,7 @@ impl Pack {
         self.all.retain(|g| {
             let far = g.here().distance(eye);
             // What the hunt has taken up stays until the hunt gives it back, also far away in the boot of a car.
-            g.part == Part::Stray || g.does == Does::Holds || g.hauled || far < if g.does == Does::Dead { FORGOTTEN } else { GOES }
+            g.part == Part::Stray || g.does == Does::Holds || g.hauled || g.prize || far < if g.does == Does::Dead { COMES } else { GOES }
         });
         for (i, d) in DENS.iter().enumerate() {
             let id = FIRST + i as u32;
@@ -281,8 +279,9 @@ impl Pack {
 
     fn struggle(&mut self, before: Option<u32>, s: &Senses, told: &mut Told, dt: f32) {
         let Some((id, t, at)) = self.holder().map(|g| (g.id, g.t, g.snout())) else {
-            if before.is_some() {
-                if self.presses < PRESSES && s.hero.is_some_and(|h| h.on_foot && !h.busy && s.is_wet(&h)) {
+            if let Some(it) = before.and_then(|id| self.get(id)).map(|g| g.here()) {
+                let near = |h: Hero| h.on_foot && !h.busy && s.is_wet(&h) && flat(h.at).distance(it) < 2.0 * REACH;
+                if self.presses < PRESSES && s.hero.is_some_and(near) {
                     told.tell("IT HAS LET GO · OUT OF THE WATER");
                 }
                 // Time to get out for everybody, whoever else lives here.
