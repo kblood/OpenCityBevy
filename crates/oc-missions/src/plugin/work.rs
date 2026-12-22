@@ -16,7 +16,9 @@ use crate::{
     wants::{Douse, Ignite},
 };
 use bevy::prelude::*;
+use oc_city::export::City;
 use oc_contract::*;
+use std::sync::Arc;
 
 pub enum Work {
     Taxi { shift: Shift, car: Entity },
@@ -250,9 +252,9 @@ fn race_on(desk: &mut Desk, st: &mut Stage, hero: &Hero, mut race: Race, mut car
 // ---- ambulance and fire runs --------------------------------------------------------------------------------------------
 
 /// Where a depot's vehicle stands: the kerb nearest its anchor.
-fn stand(desk: &Desk, st: &Stage, n: usize) -> Option<(Vec2, f32)> {
+pub(super) fn stand(desk: &Desk, city: &City, n: usize) -> Option<(Vec2, f32)> {
     let anchor = desk.map.anchors.get(&desk.jobs.depots[n].at)?.at();
-    let strips = st.town.city.parking.iter().filter(|p| p.length > 8.0).map(|p| {
+    let strips = city.parking.iter().filter(|p| p.length > 8.0).map(|p| {
         let (a, b) = (Vec2::from(p.from), Vec2::from(p.to));
         let way = (b - a).normalize_or(Vec2::Y);
         (a + way * (anchor - a).dot(way).clamp(4.0, (a.distance(b) - 4.0).max(4.0)), way)
@@ -275,8 +277,12 @@ fn id(service: Service) -> &'static str {
 
 /// Keeps the ambulance and the fire truck at their places while the player is about, and starts a run from inside one.
 fn depots(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
+    if desk.stands.as_ref().is_none_or(|(city, _)| !Arc::ptr_eq(city, &st.town.city)) {
+        let all = (0..desk.jobs.depots.len()).map(|n| stand(desk, &st.town.city, n)).collect();
+        desk.stands = Some((st.town.city.clone(), all));
+    }
     for n in 0..desk.jobs.depots.len() {
-        let Some((at, yaw)) = stand(desk, st, n) else { continue };
+        let Some((at, yaw)) = desk.stands.as_ref().and_then(|s| *s.1.get(n)?) else { continue };
         let depot = desk.jobs.depots[n].clone();
         let id = id(depot.service);
         let off = hero.off(at);

@@ -204,8 +204,12 @@ pub fn fire(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
     let alight = |e: Entity| st.vehicles.get(e).is_ok_and(|v| v.on_fire) && !ours.contains(&e);
     let goal = desk.fire.at;
     let busy = desk.fire.stage != fire::Stage::Idle;
-    let burning = st
-        .vehicles_at()
+    // Hardly ever does anything burn: only then is it worth to look at everybody.
+    let any = st.vehicles.iter().any(|v| v.on_fire);
+    let burning = any
+        .then(|| st.vehicles_at())
+        .into_iter()
+        .flatten()
         .filter(|(e, at)| alight(*e) && hero.off(*at) < SEEN)
         // One that is being dealt with stays the one.
         .min_by(|a, b| if busy { a.1.distance(goal).total_cmp(&b.1.distance(goal)) } else { hero.off(a.1).total_cmp(&hero.off(b.1)) });
