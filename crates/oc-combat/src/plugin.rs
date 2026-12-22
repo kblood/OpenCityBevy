@@ -60,6 +60,7 @@ impl Plugin for CombatPlugin {
             .init_resource::<crate::wants::Lenient>()
             .init_resource::<crate::wants::TeamSmoke>()
             .init_resource::<crate::wants::GasOut>()
+            .init_resource::<crate::wants::OutOfReach>()
             .init_resource::<trip::Away>()
             .init_resource::<Manners>()
             .insert_resource(Luck(Dice(0x0C0B)));

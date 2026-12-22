@@ -34,6 +34,8 @@ pub struct Dispatcher {
     sent: u32,
     worst: u8,
     live: u32,
+    /// Cars somebody asked for, beyond what the stars bring.
+    extra: u32,
 }
 impl Dispatcher {
     /// Whether to send a car now. `live` counts the cars that still have an officer at work.
@@ -48,13 +50,21 @@ impl Dispatcher {
             *next = next.max(now + REINFORCE);
         }
         self.live = live;
-        now >= *next && live < units(stars) && self.sent < units(self.worst) + reserves(self.worst)
+        now >= *next && live < units(stars) + self.extra && self.sent < units(self.worst) + reserves(self.worst) + self.extra
     }
     /// A car is on its way.
     pub fn sent(&mut self, now: f64) {
         self.sent += 1;
         self.live += 1;
         self.next = Some(now + NEXT);
+    }
+    /// Officers ask for one more car, which takes as long as one for a lost car. Whether they get it: once in an incident.
+    pub fn help(&mut self, now: f64) -> bool {
+        let first = self.extra == 0;
+        if first {
+            (self.extra, self.next) = (1, Some(self.next.unwrap_or(now).max(now + REINFORCE)));
+        }
+        first
     }
     /// A whole car with its crew was taken back unhurt, so another may come instead.
     pub fn back(&mut self) {
@@ -155,6 +165,26 @@ mod tests {
             d.step(4000.0, 0, 0);
             assert!(!d.step(4000.0, stars, 0) && d.step(4000.0 + FIRST, stars, 0), "a new incident starts afresh");
         }
+    }
+
+    #[test]
+    fn who_asks_for_help_gets_one_car_once_and_not_at_once() {
+        let mut d = Dispatcher::default();
+        let mut live = 0;
+        let mut send = |d: &mut Dispatcher, from: u32, to: u32| {
+            for now in from..to {
+                if d.step(f64::from(now), 2, live) {
+                    d.sent(f64::from(now));
+                    live += 1;
+                }
+            }
+            live
+        };
+        assert_eq!(send(&mut d, 0, 40), units(2));
+        assert!(d.help(40.0) && !d.help(41.0));
+        assert_eq!(send(&mut d, 41, 50), units(2), "it takes its time");
+        assert!(!d.help(50.0));
+        assert_eq!(send(&mut d, 50, 200), units(2) + 1);
     }
 
     #[test]

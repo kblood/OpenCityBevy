@@ -1,0 +1,27 @@
+# The player stands on a box where no officer reaches them.
+#   node scripts/smoke.mjs --play scripts/play/tactics-box.txt --out test-results/tactics-box
+# The box is 1.96 m high, too high to climb. The log has "Get on the ground!" for about 10 s, then once "Come down! Stunner!", then "Hands behind your back!". Look at: 1 officers below; 2 they stand back and one aims;
+# 3 the player falls off towards them; 4 the arrest on the ground. No shot out of a gun, no star more.
+title off
+wait 2
+hour 14
+weather clear
+guard
+place -219.6 163.2 270
+wait 1
+put -221.6 1.96 163.18 90
+wait 1
+stars 2
+reads 90 get on the ground
+wait 2
+shot tactics-box-1-orders
+state
+reads 40 come down! stunner
+shot tactics-box-2-aims
+wait 1.2
+shot tactics-box-3-falls
+reads 15 hands behind your back
+shot tactics-box-4-arrest
+state
+wait 4
+state

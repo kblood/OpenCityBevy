@@ -4,8 +4,9 @@ use super::*;
 use crate::{
     chase::Side,
     deals,
+    perch::Step,
     plugin::tactics::{cars::box_in, torchlit},
-    wants::{Appearance, ArmyFront, Clothes, Dog, Kneels, Lenient, PlainClothes, Room, Rooms, Tactical, TeamSmoke, Torch},
+    wants::{Appearance, ArmyFront, Clothes, Dog, Kneels, Lenient, OutOfReach, PlainClothes, Room, Rooms, Tactical, TeamSmoke, Torch},
 };
 use bevy::ecs::system::RunSystemOnce;
 use oc_contract::{Action, Pay, Wallet};
@@ -695,4 +696,78 @@ fn whoever_goes_backwards_is_followed_from_the_other_side_and_soldiers_are_left_
     g.soldiers_fight(Vec2::ZERO, 10.0);
     g.chase(&[(suspect, Vec2::ZERO, 0.0, 8.0), cars[0], cars[1]]);
     assert_eq!(sides(&mut g), [None, None]);
+}
+
+/// The player stands in the middle of a block with this height and half width, and a crew has come for them.
+fn up_there(high: f32, half: f32) -> Game {
+    let mut g = Game::hunt(2);
+    let block = Obb::new(Vec3::new(0.0, high / 2.0, -94.0), Vec3::new(half * 2.0, high, half * 2.0), 0.0, 0.0, Kind::Solid);
+    g.app.world_mut().resource_mut::<Town>().solids = Arc::new(Solids::from_boxes(vec![block]));
+    g.place(g.me, Vec3::new(0.0, high, -94.0));
+    let car = g.car_of_the_hunt(Vec2::new(0.0, -80.0), 0.0);
+    g.run(0.1);
+    g.gets_out(car);
+    g
+}
+impl Game {
+    /// Runs until the police do that about somebody out of reach, and returns what was said.
+    fn until(&mut self, step: Step) -> String {
+        let mut said = String::new();
+        for _ in 0..90 {
+            if self.police().perch.now() != step {
+                said += &self.listen(0.5).0;
+            }
+        }
+        assert_eq!(self.police().perch.now(), step, "{said}");
+        said
+    }
+    fn stunner(&self) -> bool {
+        self.app.world().resource::<OutOfReach>().0
+    }
+}
+
+#[test]
+fn who_stays_out_of_reach_is_for_the_stunner_after_the_orders() {
+    let mut g = up_there(1.96, 1.0);
+    g.run(5.0);
+    assert!(!g.stunner(), "orders first");
+    assert!(g.until(Step::Stun).contains("Get on the ground!"));
+    g.run(3.0);
+    assert!(g.stunner());
+    let world = g.app.world_mut();
+    let far: Vec<f32> =
+        world.query_filtered::<&Body, With<Cop>>().iter(world).map(|b| flat(b.at).distance(Vec2::new(0.0, -94.0))).collect();
+    assert!(far.len() == 2 && far.iter().all(|d| (3.3..6.3).contains(d)), "they stand back for a clear line: {far:?}");
+    // Combat shoots, and the player falls off.
+    g.place(g.me, Vec3::new(0.0, 0.0, -90.0));
+    g.run(10.0);
+    assert_eq!((g.cuffed, g.attacks, g.stunner()), (1, 0, false));
+}
+
+#[test]
+fn one_officer_climbs_where_the_wall_is_low_enough() {
+    let mut g = up_there(1.5, 1.0);
+    g.until(Step::Climb);
+    let mut jumps = vec![];
+    for _ in 0..150 {
+        if jumps.is_empty() {
+            g.run(0.051);
+            let world = g.app.world_mut();
+            jumps = world.query_filtered::<(Entity, &Walk), With<Cop>>().iter(world).filter(|c| c.1.jump).map(|c| c.0).collect();
+        }
+    }
+    assert_eq!(jumps.len(), 1, "one, and the others keep watch");
+    // Core brings them up.
+    g.place(jumps[0], Vec3::new(0.7, 1.5, -94.0));
+    g.run(6.0);
+    assert_eq!((g.cuffed, g.attacks), (1, 0));
+}
+
+#[test]
+fn too_high_up_they_ask_for_help_once_and_it_costs_no_star() {
+    let mut g = up_there(3.2, 0.3);
+    let mut said = g.until(Step::Wait);
+    said += &g.listen(40.0).0;
+    assert_eq!(said.matches("out of reach").count(), 1, "{said}");
+    assert_eq!((g.stars(), g.attacks, g.cuffed), (2, 0, 0));
 }

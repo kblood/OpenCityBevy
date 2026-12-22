@@ -14,7 +14,7 @@ use {oc_combat::wants as combat, oc_figures::wants as figures, oc_hideouts::want
 pub struct TacticsJoin;
 impl Plugin for TacticsJoin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (team, plain, kneels, rooms, lenient, air, smoke).in_set(Between::Begin))
+        app.add_systems(Update, (team, plain, kneels, rooms, lenient, air, reach, smoke).in_set(Between::Begin))
             .add_systems(Update, (dog, torches).in_set(Phase::Show).run_if(resource_exists::<Stage>.and_then(resource_exists::<Town>)));
     }
 }
@@ -87,6 +87,10 @@ fn air(
 ) {
     no_gas.set_if_neq(combat::TeamSmoke(smoke.0));
     no_smoke.set_if_neq(police::GasOut(gas.0));
+}
+
+fn reach(from: Res<police::OutOfReach>, mut to: ResMut<combat::OutOfReach>) {
+    to.set_if_neq(combat::OutOfReach(from.0));
 }
 
 /// Nobody in a hideout sees through the team's smoke either.

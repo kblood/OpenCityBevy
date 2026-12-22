@@ -121,10 +121,11 @@ impl Plugin for TacticsPlugin {
             (crews::aid, crews::team, street::street, dogs::dogs).chain().after(officers::act).before(officers::cuff),
             (dogs::holds, deals::deals).chain().after(officers::cuff),
         );
-        let show = (marks.after(extras::blips), torches, smoke_out);
+        let show = (marks.after(extras::blips), torches, smoke_out, out_of_reach);
         app.init_resource::<Rooms>()
             .init_resource::<wants::GasOut>()
             .init_resource::<wants::SmokeOut>()
+            .init_resource::<wants::OutOfReach>()
             .init_resource::<wants::Lenient>()
             .init_resource::<wants::TeamSmoke>()
             .add_message::<Pay>()
@@ -250,6 +251,10 @@ fn marks(police: Res<Police>, blips: Option<ResMut<Blips>>, dogs: Query<&Body, W
 
 fn smoke_out(police: Res<Police>, mut out: ResMut<wants::SmokeOut>) {
     out.set_if_neq(wants::SmokeOut(!police.tactics.clouds.is_empty()));
+}
+
+fn out_of_reach(police: Res<Police>, mut out: ResMut<wants::OutOfReach>) {
+    out.set_if_neq(wants::OutOfReach(police.perch.now() == Step::Stun));
 }
 
 /// Torches in the hands of officers on foot, at night.
