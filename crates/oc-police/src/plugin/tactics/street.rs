@@ -3,7 +3,7 @@
 
 use crate::{
     flat, force, nav, officer,
-    plugin::{Cop, Out, POLICE, Police, boats::Aboard, line},
+    plugin::{Cop, Out, POLICE, Police, boats::Aboard, line, officers},
     yaw_of,
 };
 use bevy::prelude::*;

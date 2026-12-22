@@ -4,7 +4,7 @@
 use super::Cloud;
 use crate::{
     ahead, deals, flat, force, nav, officer,
-    plugin::{Cop, Duty, Out, Police, Unit, boats::Aboard},
+    plugin::{Cop, Duty, Out, Police, Unit, boats::Aboard, officers},
     squad::{self, Drill, File},
     wants::{GasOut, Kneels, PlainClothes, Tactical},
     yaw_of,
