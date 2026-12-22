@@ -56,7 +56,7 @@ fn clothe(mut commands: Commands, stage: Res<Stage>, naked: Query<(Entity, &Mesh
     for (e, tag) in &naked {
         commands.entity(e).try_insert(MeshMaterial3d(stage.retro.clone()));
         // Houses and fences wear it too, with a tag of 0: they stay in the picture of a sequence.
-        if tag.0 != 0 {
+        if *tag != MeshTag::new(0) {
             commands.entity(e).try_insert(Moves);
         }
     }
