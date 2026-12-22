@@ -90,6 +90,11 @@ pub fn at_berth(p: Vec2) -> bool {
     BERTHS.iter().any(|b| b.distance(p) < 1.5)
 }
 
+/// The gangways and pontoons in the harbour, a step away from every edge. `oc-water` builds them; the city's export has no such floor.
+pub fn on_pontoon(p: Vec2) -> bool {
+    (612.0..651.6).contains(&p.x) && PONTOONS.iter().any(|z| (p.y - z).abs() < if p.x < 620.0 { 0.5 } else { 1.0 })
+}
+
 /// The paved ground of the airfield west of the city: runway, taxiways, apron, and the road and car park before the gate.
 pub fn on_airfield(p: Vec2) -> bool {
     let within = |x0: f32, x1: f32, z0: f32, z1: f32| (x0..x1).contains(&p.x) && (z0..z1).contains(&p.y);

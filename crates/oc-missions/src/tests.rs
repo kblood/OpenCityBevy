@@ -483,6 +483,7 @@ fn every_place_exists_and_can_be_reached() {
             let there = match on {
                 Ground::Foot | Ground::Car | Ground::Air if sea::on_airfield(p) => Ok(()),
                 Ground::Car => map.by_car(&solids, p),
+                Ground::Foot if sea::on_pontoon(p) => Ok(()),
                 Ground::Foot => map.on_foot(&solids, p),
                 Ground::Boat if sea::floats(p) || (m.cars.contains_key(&what) && sea::at_berth(p)) => Ok(()),
                 Ground::Swim if sea::still(p).is_some_and(|y| y - sea::bottom(p) > 2.0) => Ok(()),
