@@ -48,7 +48,8 @@ pub fn in_hand(feet: Vec3, yaw: f32, pitch: f32, own: bool, sweep: impl Fn(Vec3,
     if own {
         // Up and a little to the side, so that there is a city behind the face.
         let arm = (ahead(yaw + 0.22, 0.0) + Vec3::Y * 0.1).normalize();
-        let eye = head + arm * sweep(head, arm, 1.5).max(0.5);
+        // With a wall close by the arm is short, but the phone is never behind the wall.
+        let eye = head + arm * sweep(head, arm, 1.5);
         return (eye, (head + Vec3::Y * 0.02 - ahead(yaw, 0.0).cross(Vec3::Y) * 0.22 - eye).normalize());
     }
     let level = ahead(yaw, 0.0);
@@ -63,8 +64,9 @@ pub const LOW: f32 = 0.35;
 pub const HIGH: f32 = 25.0;
 const TILT: f32 = 45.0;
 const FOV: (f32, f32) = (12.0, 80.0);
-/// A camera this thick does not look into walls.
-const THICK: f32 = 0.25;
+/// A camera this thick does not look into walls. One that began closer to a wall than that is held by the thinner ones, because
+/// a sweep does not see a wall that it starts in.
+const THICK: [f32; 3] = [0.25, 0.1, 0.0];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Moves {
@@ -138,19 +140,21 @@ impl Free {
         }
         // Along a wall rather than stuck to it: one direction after the other.
         let step = way.normalize() * long;
+        let before = r.eye;
         for part in [Vec3::new(step.x, 0.0, 0.0), Vec3::new(0.0, 0.0, step.z), Vec3::new(0.0, step.y, 0.0)] {
-            let far = part.length();
-            if far > 1e-6 {
-                let to = part / far;
-                r.eye += to * sweep(r.eye, to, far + 0.02, THICK).min(far + 0.02).max(0.02) - to * 0.02;
-            }
+            r.eye += glide(r.eye, part, &sweep);
         }
         let from = r.eye - self.start.eye;
         if from.length() > REACH {
-            r.eye = self.start.eye + from.normalize() * REACH;
+            r.eye += glide(r.eye, self.start.eye + from.normalize() * REACH - r.eye, &sweep);
+            // With a wall on the way back it does not go at all.
+            if r.eye.distance(self.start.eye) > REACH + 0.01 {
+                r.eye = before;
+            }
         }
         let floor = ground(r.eye);
-        r.eye.y = r.eye.y.clamp(floor + LOW, (floor + HIGH).max(self.start.eye.y));
+        let y = r.eye.y.clamp(floor + LOW, (floor + HIGH).max(self.start.eye.y));
+        r.eye += glide(r.eye, Vec3::Y * (y - r.eye.y), &sweep);
     }
 
     /// Turns the chosen dial: `by` is in steps, a part of one while the key is held.
@@ -196,12 +200,48 @@ impl Free {
     }
 }
 
+/// As much of a way as the walls allow, and a hair less when they do not.
+fn glide(from: Vec3, way: Vec3, sweep: impl Fn(Vec3, Vec3, f32, f32) -> f32) -> Vec3 {
+    const HAIR: f32 = 0.02;
+    let far = way.length();
+    if far < 1e-6 {
+        return Vec3::ZERO;
+    }
+    let to = way / far;
+    let free = THICK.into_iter().map(|thick| sweep(from, to, far + HAIR, thick)).fold(far + HAIR, f32::min);
+    to * (free - HAIR).max(0.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use oc_city::collide::{Kind, Obb, World};
 
     fn free() -> Free {
         Free::new(Vec3::new(0.0, 2.0, 0.0), Vec3::Z, 60.0, 12.0)
+    }
+
+    /// Steps of a twentieth of a second beside a wall with this middle and size.
+    fn walk(f: &mut Free, (middle, size): (Vec3, Vec3), moves: Moves, steps: usize) {
+        let solids = World::from_boxes(vec![Obb::new(middle, size, 0.0, 0.0, Kind::Solid)]);
+        let ground = |at: Vec3| solids.ground(Vec2::new(at.x, at.z), at.y, 0.1);
+        (0..steps).for_each(|_| f.step(&moves, 0.05, ground, |from, way, far, thick| solids.sweep(from, way, far, thick)));
+    }
+
+    #[test]
+    fn no_way_leads_through_a_wall() {
+        // It begins closer to the wall than it is thick.
+        let mut f = free();
+        let right = Moves { go: Vec2::X, fast: true, ..Default::default() };
+        walk(&mut f, (Vec3::new(-0.25, 2.0, 0.0), Vec3::new(0.2, 8.0, 40.0)), right, 40);
+        assert!(f.now.eye.x > -0.15, "{}", f.now.eye);
+        // Round the end of a wall and on along its back, where the reach pulls it towards the wall.
+        let mut f = free();
+        let wall = (Vec3::new(4.95, 2.0, 35.0), Vec3::new(0.1, 60.0, 50.0));
+        walk(&mut f, wall, Moves { go: -Vec2::X, ..Default::default() }, 40);
+        walk(&mut f, wall, Moves { go: Vec2::Y, fast: true, ..Default::default() }, 400);
+        assert!(f.now.eye.x > 5.0 && f.now.eye.z > 25.0, "{}", f.now.eye);
+        assert!(f.now.eye.distance(f.start.eye) < REACH + 0.02);
     }
 
     #[test]
@@ -249,6 +289,8 @@ mod tests {
         assert_eq!(in_hand(feet, 0.0, 0.0, false, |_, _, _| 0.0).0, Vec3::new(3.0, 1.62, 4.0));
         let (eye, way) = in_hand(feet, 0.0, 0.0, true, |_, _, far| far);
         assert!(eye.z > 5.3 && way.z < -0.9, "looks back at the face: {eye} {way}");
+        let (eye, way) = in_hand(feet, 0.0, 0.0, true, |_, _, _| 0.2);
+        assert!(eye.distance(feet + Vec3::Y * 1.62) < 0.21 && way.is_normalized(), "before the wall: {eye} {way}");
         let (yaw, pitch) = angles(ahead(1.2, -0.4));
         assert!((yaw - 1.2).abs() < 1e-5 && (pitch + 0.4).abs() < 1e-5);
         assert_eq!((times(0).as_str(), times(4).as_str()), ("1.0x", "5.9x"));
