@@ -12,6 +12,9 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+/// The slot without a file: the game is laid aside in memory, while something is played that shall not count.
+const ASIDE: u8 = u8::MAX;
+
 #[derive(Resource)]
 pub struct Disk {
     store: Store,
@@ -27,21 +30,55 @@ pub struct Disk {
     choice: Option<(u8, bool)>,
     /// The other systems are writing their parts for this slot.
     gathering: Option<u8>,
+    /// See [`wants::LayAside`]. Nothing is saved while it is here, and it is gone with every other load.
+    aside: Option<Box<SaveFile>>,
 }
 impl Disk {
     pub(super) fn new(store: Store) -> Disk {
-        Disk { store, played: 0.0, missions: BTreeSet::new(), on_mission: false, auto: false, asked: false, choice: None, gathering: None }
+        Disk {
+            store,
+            played: 0.0,
+            missions: BTreeSet::new(),
+            on_mission: false,
+            auto: false,
+            asked: false,
+            choice: None,
+            gathering: None,
+            aside: None,
+        }
     }
     /// A new game: nothing played, no mission done, and no save on its way.
     pub fn reset(&mut self) {
         *self = Disk::new(self.store.clone());
+    }
+    /// Whether the game lies aside in memory: what is played now does not count.
+    pub fn laid_aside(&self) -> bool {
+        self.aside.is_some()
+    }
+    /// Nothing may be saved.
+    fn held(&self) -> bool {
+        self.on_mission || self.laid_aside()
+    }
+    /// Never in the way of a slot that somebody has chosen; it is asked for again.
+    fn set_aside(&mut self, order: wants::LayAside) {
+        use wants::LayAside::*;
+        match order {
+            Keep if self.choice.is_none() => self.choice = Some((ASIDE, false)),
+            Back if self.choice.is_none() && self.laid_aside() => self.choice = Some((ASIDE, true)),
+            Drop => {
+                self.aside = None;
+                self.choice = self.choice.filter(|c| c.0 != ASIDE);
+                self.gathering = self.gathering.filter(|&slot| slot != ASIDE);
+            }
+            _ => {}
+        }
     }
     pub(super) fn autosave(&mut self) {
         self.auto = true;
     }
     /// The slots to choose from, with the reason why it cannot be now.
     pub(super) fn rows(&self, load: bool, stars: u8) -> Vec<Row> {
-        let no = if load { None } else { save_refusal(self.gathering.is_some(), stars, self.on_mission) };
+        let no = if load { None } else { save_refusal(self.gathering.is_some(), stars, self.held()) };
         (u8::from(!load)..SLOTS).map(|slot| slot_row(slot, load, &self.store, no)).collect()
     }
     pub(super) fn choose(&mut self, slot: u8, load: bool) {
@@ -56,7 +93,7 @@ pub(super) fn watch(mut disk: ResMut<Disk>, mut started: MessageReader<MissionSt
     }
     for e in ended.read() {
         disk.on_mission = false;
-        if e.won {
+        if e.won && !disk.laid_aside() {
             disk.missions.insert(e.id.clone());
             disk.autosave();
         }
@@ -66,7 +103,7 @@ pub(super) fn watch(mut disk: ResMut<Disk>, mut started: MessageReader<MissionSt
 /// Orders from the pause menu and from other systems.
 pub(super) fn requests(
     mut asked: MessageReader<SaveRequest>,
-    mut slots: MessageReader<wants::SaveSlot>,
+    (mut slots, mut aside): (MessageReader<wants::SaveSlot>, MessageReader<wants::LayAside>),
     (mut disk, mut desk): (ResMut<Disk>, ResMut<Desk>),
     (mut menu, mut pressed): (ResMut<Menu>, ResMut<Pressed>),
     wanted: Res<Wanted>,
@@ -74,6 +111,9 @@ pub(super) fn requests(
 ) {
     for s in slots.read() {
         disk.choose(s.slot, s.load);
+    }
+    for &order in aside.read() {
+        disk.set_aside(order);
     }
     for r in asked.read() {
         if pressed.focus == Focus::Paused {
@@ -145,6 +185,10 @@ pub(super) fn run(
             missions: disk.missions.iter().cloned().collect(),
             parts: parts.0.clone(),
         };
+        if slot == ASIDE {
+            disk.aside = Some(Box::new(file));
+            return;
+        }
         match disk.store.write(slot, &file) {
             Ok(()) if !asked => out.note("Autosaved", false),
             Ok(()) => out.answer(if slot == 0 { "Game saved".to_string() } else { format!("Game saved · {}", title(slot)) }, false),
@@ -159,7 +203,7 @@ pub(super) fn run(
     let busy = ferry.busy() || dead;
     let Some((slot, load)) = disk.choice.take() else {
         if disk.auto {
-            if let Some(why) = save_refusal(busy, wanted.stars, disk.on_mission) {
+            if let Some(why) = save_refusal(busy, wanted.stars, disk.held()) {
                 // It is saved as soon as it can be; whoever asked for it is told now.
                 if std::mem::take(&mut disk.asked) {
                     out.answer(why, false);
@@ -172,7 +216,9 @@ pub(super) fn run(
         return;
     };
     if !load {
-        match save_refusal(busy, wanted.stars, disk.on_mission) {
+        match save_refusal(busy, wanted.stars, disk.held()) {
+            // Whoever asked sees that it does not come.
+            Some(_) if slot == ASIDE => {}
             Some(why) => out.answer(why, false),
             None => {
                 disk.gathering = Some(slot);
@@ -181,11 +227,18 @@ pub(super) fn run(
         }
         return;
     }
+    let back = slot == ASIDE;
     if busy {
+        if back {
+            disk.choice = Some((slot, load));
+            return;
+        }
         return out.answer("Can't load now", false);
     }
-    let file = match disk.store.read(slot) {
+    let read = if back { disk.aside.take().map(|file| *file).ok_or(Bad::Missing) } else { disk.store.read(slot) };
+    let file = match read {
         Ok(file) => file,
+        Err(_) if back => return,
         Err(Bad::Missing) => return out.answer(format!("{} is empty", title(slot)), false),
         Err(bad) => {
             warn!("save: {} refused: {bad:?}", title(slot));
@@ -199,16 +252,22 @@ pub(super) fn run(
         cars::doom(&mut commands, &mut release, car);
     }
     garaged.out.clear();
+    garaged.brought.clear();
+    garaged.wrecks.clear();
     garaged.fleet = Fleet::tidy(file.cars);
     wallet.cash = file.cash;
     (person.seed, health.armour) = (file.player.look, file.player.armour);
     health.now = file.player.health.min(health.full);
     ferry.send(file.player.at, file.player.yaw);
-    (disk.played, disk.on_mission, disk.auto, disk.asked) = (file.played, false, false, false);
+    // A save that was still to come when the game was laid aside comes now.
+    let auto = disk.auto && back;
+    (disk.played, disk.on_mission, disk.auto, disk.asked, disk.aside) = (file.played, false, auto, false, None);
     disk.missions = file.missions.into_iter().collect();
     parts.0 = file.parts;
     clear.write(wants::ClearWanted);
     set_clock.write(wants::SetClock { day: file.day, hour: file.hour });
     restored.write(Restored);
-    out.answer("Loaded", false);
+    if !back {
+        out.answer("Loaded", false);
+    }
 }

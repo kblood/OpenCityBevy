@@ -15,6 +15,7 @@
   "quiet": 600,
   "after": ["dead-air"],
   "start": [-13.7, 565.0],
+  "no_cars": true,
   "films": { "start": "act-four" },
   "depot": true,
   "people": {

@@ -8,8 +8,8 @@ use crate::{
     run::{line_seconds, parts},
     sea,
     wants::{
-        AppOpened, BackToPhone, DepotRules, Douse, Film, Hideouts, Ignite, MapMark, Noticed, Occupied, PhoneApps, PlaceThing, RadioNews,
-        Reserve, Ring, Rings, SetAlarm, SetTruce, SetWanted, Step, StoryEnd, Unarmed, Unreserve,
+        AppOpened, BackToPhone, DepotRules, Douse, FetchCar, Film, Hideouts, Ignite, Kept, MapMark, Memory, Noticed, Occupied, OwnCars,
+        PhoneApps, PlaceThing, RadioNews, Reserve, Ring, Rings, SetAlarm, SetTruce, SetWanted, Step, StoryEnd, Unarmed, Unreserve,
     },
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
@@ -44,6 +44,8 @@ pub struct Stage<'w, 's> {
     pub apps: Res<'w, PhoneApps>,
     pub occupied: Res<'w, Occupied>,
     pub filming: Option<Res<'w, Filming>>,
+    pub kept: Res<'w, Kept>,
+    pub own_cars: Res<'w, OwnCars>,
 
     pub bodies: Query<'w, 's, Bodies>,
     pub vehicles: Query<'w, 's, &'static mut Vehicle>,
@@ -81,6 +83,8 @@ pub struct Stage<'w, 's> {
     pub place: MessageWriter<'w, PlaceThing>,
     pub set_alarm: MessageWriter<'w, SetAlarm>,
     pub set_truce: MessageWriter<'w, SetTruce>,
+    pub memory: MessageWriter<'w, Memory>,
+    pub fetch: MessageWriter<'w, FetchCar>,
 }
 
 /// The player in this frame.

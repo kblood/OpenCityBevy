@@ -3,6 +3,7 @@
 //! One system thinks for the whole crate, in `Phase::Think`; what happened since is heard in `Phase::React`. Everybody and every
 //! car this crate makes is in one list, [`cast::Troupe`], and leaves the city through it.
 
+mod again;
 mod cast;
 mod den;
 mod desk;
@@ -13,6 +14,7 @@ mod strangers;
 #[cfg(test)]
 mod tests;
 mod town;
+mod valet;
 mod work;
 
 use crate::{
@@ -63,6 +65,8 @@ impl Plugin for MissionsPlugin {
         app.add_message::<DepotAlarm>().init_resource::<DepotRules>().init_resource::<StoryEnd>();
         app.add_message::<StartAt>().add_message::<Begin>().init_resource::<Step>().add_message::<Film>();
         app.add_message::<AppOpened>().add_message::<BackToPhone>().init_resource::<PhoneApps>().init_resource::<Occupied>();
+        app.add_message::<Memory>().init_resource::<Kept>();
+        app.add_message::<FetchCar>().add_message::<CarFetched>().init_resource::<OwnCars>();
         let waiting = |town: Option<Res<Town>>, desk: Option<Res<Desk>>| town.is_some() && desk.is_none();
         let ready = |town: Option<Res<Town>>, desk: Option<Res<Desk>>| town.is_some() && desk.is_some();
         app.add_systems(Update, open.in_set(Phase::Think).run_if(waiting));
@@ -120,6 +124,10 @@ pub struct Desk {
     /// The depot the player was sent to.
     sent: Option<usize>,
     cab: Option<town::Cab>,
+    /// One of the player's own cars is being brought.
+    valet: Option<valet::Valet>,
+    /// A finished mission is played once more, and nothing counts.
+    replay: Option<again::Replay>,
     /// Where a cab goes from here and for how much, worked out when the phone comes out.
     stops: Vec<(String, i64)>,
     /// The player's mark on the map: a cab goes there too.
@@ -163,6 +171,8 @@ struct Heard {
     hideouts: Vec<HideoutNews>,
     /// The army's depot raised the alarm.
     depot: bool,
+    /// What came of asking for the player's own car.
+    fetched: Vec<CarFetched>,
 }
 
 fn flat(v: Vec3) -> Vec2 {
@@ -180,7 +190,7 @@ pub fn folder(city: &Path) -> Option<PathBuf> {
 impl Desk {
     /// A mission or a paid job is on, or a lost one may still be tried again.
     pub fn is_busy(&self) -> bool {
-        self.story.is_some() || self.work.is_some() || self.asked.is_some()
+        self.story.is_some() || self.work.is_some() || self.asked.is_some() || self.replay.is_some()
     }
     /// Whether this mission could begin if nothing else were on.
     pub fn offers(&self, id: &str) -> bool {
@@ -251,6 +261,7 @@ fn think(mut desk: ResMut<Desk>, mut stage: Stage, elsewhere: Option<Res<crate::
     if let Some(begin) = desk.heard.begin.take() {
         desk.asked = Some((begin, stage.now()));
     }
+    again::think(desk, &mut stage, &hero);
     story::asked(desk, &mut stage, &hero);
     story::think(desk, &mut stage, &hero);
     strangers::think(desk, &mut stage, &hero);
@@ -259,6 +270,7 @@ fn think(mut desk: ResMut<Desk>, mut stage: Stage, elsewhere: Option<Res<crate::
     let guest = desk.story.as_ref().is_some_and(|s| s.playing() && s.run.mission.depot && !s.run.tags.contains(SEEN));
     stage.depot.set_if_neq(DepotRules { quiet: guest, guests: guest });
     stage.end.set_if_neq(match () {
+        () if again::reopens(desk) => StoryEnd::Open,
         () if desk.done.contains_key("fine-print/burn") => StoryEnd::Burnt,
         () if desk.done.contains_key("fine-print/sign") => StoryEnd::Signed,
         () => StoryEnd::Open,
@@ -272,6 +284,7 @@ fn think(mut desk: ResMut<Desk>, mut stage: Stage, elsewhere: Option<Res<crate::
     stage.step.set_if_neq(step);
     work::think(desk, &mut stage, &hero);
     town::cab(desk, &mut stage, &hero);
+    valet::think(desk, &mut stage, &hero);
     if !elsewhere.is_some_and(|e| e.0) {
         town::fire(desk, &mut stage, &hero);
     }
@@ -288,17 +301,35 @@ fn think(mut desk: ResMut<Desk>, mut stage: Stage, elsewhere: Option<Res<crate::
     heard.reserved.clear();
     heard.hideouts.clear();
     heard.depot = false;
+    heard.fetched.clear();
 }
 
 /// A save was loaded: nothing of the old game stays, and only finished missions come back.
 fn restore(desk: &mut Desk, stage: &mut Stage) {
+    // Unless it is the game that was laid aside for a mission that was played again: then the phone has forgotten nothing.
+    let back = desk.replay.take_if(|r| r.comes_back()).map(|r| {
+        desk::close(&mut desk.phone, stage);
+        (std::mem::take(&mut desk.phone), r)
+    });
     drop_all(desk, stage);
+    if let Some((phone, r)) = back {
+        again::settle(desk, stage, phone, r);
+    }
     desk.done = stage.saves.0.get(MISSIONS).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
     desk.done.retain(|id, times| desk.missions.contains_key(id.split('/').next().unwrap_or(id)) && *times > 0);
 }
 
 /// Whatever is on ends, and nobody and nothing of it stays.
 fn drop_all(desk: &mut Desk, stage: &mut Stage) {
+    if desk.replay.take().is_some() {
+        stage.memory.write(Memory::Drop);
+    }
+    sweep(desk, stage);
+    desk.phone.reset();
+}
+
+/// The same, but the phone keeps its messages.
+fn sweep(desk: &mut Desk, stage: &mut Stage) {
     desk.troupe.clear(None, stage);
     strangers::reset(desk);
     if let Some(mut story) = desk.story.take()
@@ -310,9 +341,8 @@ fn drop_all(desk: &mut Desk, stage: &mut Stage) {
         desk::close(&mut desk.phone, stage);
     }
     (desk.work, desk.sent, desk.cab, desk.tracked) = (None, None, None, None);
-    desk.asked = None;
+    (desk.asked, desk.valet) = (None, None);
     desk.fire = default();
-    desk.phone.reset();
 }
 
 fn start_at(desk: &mut Desk, stage: &mut Stage, hero: &Hero, to: &StartAt) {
@@ -352,7 +382,7 @@ fn hear(
     (mut fired, mut alarms, quiet): (MessageReader<Fired>, MessageReader<Alarm>, Query<&Muffled>),
     (mut crashes, mut hurts): (MessageReader<Crash>, MessageReader<Hurt>),
     mut entered: MessageReader<GotIn>,
-    mut reserved: MessageReader<Reserved>,
+    (mut reserved, mut fetched): (MessageReader<Reserved>, MessageReader<CarFetched>),
     mut hideouts: MessageReader<HideoutNews>,
     (mut depot, mut starts, mut begins): (MessageReader<DepotAlarm>, MessageReader<StartAt>, MessageReader<Begin>),
 ) {
@@ -372,6 +402,7 @@ fn hear(
     heard.entered.extend(entered.read().map(|g| (g.who, g.car, g.seat)));
     heard.reserved.extend(reserved.read().cloned());
     heard.hideouts.extend(hideouts.read().cloned());
+    heard.fetched.extend(fetched.read().copied());
     heard.depot |= depot.read().count() > 0;
     heard.begin = begins.read().last().cloned().or(heard.begin.take());
     heard.start_at = starts.read().last().cloned().or(heard.start_at.take());

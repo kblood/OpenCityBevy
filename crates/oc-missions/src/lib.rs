@@ -13,6 +13,7 @@ pub mod phone;
 #[cfg(feature = "game")]
 pub mod plugin;
 pub mod race;
+pub mod replay;
 pub mod run;
 pub mod sea;
 pub mod stealth;

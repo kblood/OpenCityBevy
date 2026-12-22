@@ -52,6 +52,9 @@ pub struct Mission {
     /// The player's weapons stay where they are while it is on.
     #[serde(default)]
     pub unarmed: bool,
+    /// Nobody brings the player's own car while it is on.
+    #[serde(default)]
+    pub no_cars: bool,
     /// The army's depot takes the player for a guest until somebody notices them.
     #[serde(default)]
     pub depot: bool,

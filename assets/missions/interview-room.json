@@ -16,6 +16,7 @@
   "after": ["low-season"],
   "unarmed": true,
   "start": [234.5, 122.2],
+  "no_cars": true,
   "people": {
     "stroud": { "name": "Inspector Stroud", "seed": 4801, "at": [231.5, 108.5], "yaw": 0.6, "does": "waits" },
     "sergeant": { "name": "the sergeant", "seed": 5402, "at": [238.6, 107.4], "yaw": 3.1416, "does": "watches", "round": [[238.6, 115.6], [238.6, 107.4]] }
