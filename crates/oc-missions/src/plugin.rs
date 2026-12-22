@@ -134,6 +134,8 @@ struct Heard {
     start_at: Option<StartAt>,
     /// Who, from, to.
     shots: Vec<(Entity, Vec2, Vec2)>,
+    /// Whose, where, and how far it is heard.
+    blasts: Vec<(Entity, Vec2, f32)>,
     /// Hard knocks of cars.
     bumps: Vec<(Entity, f32)>,
     /// Who got into which car, on which seat.
@@ -236,6 +238,7 @@ fn think(mut desk: ResMut<Desk>, mut stage: Stage) {
     let heard = &mut desk.heard;
     heard.setback = None;
     heard.shots.clear();
+    heard.blasts.clear();
     heard.bumps.clear();
     heard.entered.clear();
     heard.reserved.clear();
@@ -296,7 +299,7 @@ fn hear(
     mut desk: ResMut<Desk>,
     mut setbacks: MessageReader<Setback>,
     mut restored: MessageReader<Restored>,
-    mut fired: MessageReader<Fired>,
+    (mut fired, mut alarms): (MessageReader<Fired>, MessageReader<Alarm>),
     mut crashes: MessageReader<Crash>,
     mut entered: MessageReader<GotIn>,
     mut reserved: MessageReader<Reserved>,
@@ -309,6 +312,8 @@ fn hear(
     }
     heard.restored |= restored.read().count() > 0;
     heard.shots.extend(fired.read().map(|f| (f.by, flat(f.from), flat(f.to))));
+    let blasts = alarms.read().filter(|a| a.kind == AlarmKind::Blast);
+    heard.blasts.extend(blasts.filter_map(|a| Some((a.by?, flat(a.at), a.reach))));
     heard.bumps.extend(crashes.read().map(|c| (c.car, c.speed)));
     heard.entered.extend(entered.read().map(|g| (g.who, g.car, g.seat)));
     heard.reserved.extend(reserved.read().cloned());
