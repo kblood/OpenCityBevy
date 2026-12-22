@@ -44,10 +44,8 @@ pub fn keep(
 ) {
     let gators = &mut *gators;
     let eye = view.eye;
-    let shot = alarms
-        .read()
-        .filter(|a| matches!(a.kind, AlarmKind::Gunshot | AlarmKind::Blast))
-        .fold(false, |near, a| near || a.at.distance(MAUD) < NEAR_SHOTS);
+    let shot =
+        alarms.read().filter(|a| matches!(a.kind, AlarmKind::Gunshot | AlarmKind::Blast) && a.at.distance(MAUD) < NEAR_SHOTS).count() > 0;
 
     let far = eye.distance(MAUD);
     let post = &mut gators.maud;

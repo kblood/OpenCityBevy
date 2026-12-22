@@ -240,9 +240,9 @@ impl Tasks {
                 told.sound("splash", at, 0.9, 0.9);
                 // Into the water it goes by itself, and is one of them from now on.
                 g.does(Does::Leaves);
-                let water = (0..24).map(|i| flat(at) + ahead(i as f32 * 0.785) * (2.0 + 3.0 * (i / 8) as f32));
+                let mut water = (0..24).map(|i| flat(at) + ahead(i as f32 * 0.785) * (2.0 + 3.0 * (i / 8) as f32));
                 let level = oc_city::outland::SEA;
-                let wet = water.into_iter().find(|p| marsh(*p) && crate::places::bed(s.solids, *p, level) < level - 0.2);
+                let wet = water.find(|p| marsh(*p) && crate::places::bed(s.solids, *p, level) < level - 0.2);
                 let to = wet.unwrap_or(flat(at));
                 told.add(News::Splash { at: lift(to, level), size: 1.3 });
                 g.beast.at = lift(to, level);

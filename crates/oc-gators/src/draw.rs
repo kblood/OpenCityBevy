@@ -138,7 +138,7 @@ fn meal(m: &Meal, models: &Models, eye: &Eye, batch: &mut Batch) {
     (b.size, b.phase) = (1.0, 0.0);
     match (m.what, m.escaped) {
         // Of a fish one sees rings only, and those the water makes itself.
-        (Dish::Fish, _) => return,
+        (Dish::Fish, _) => {}
         (Dish::Duck, None) => {
             b.put(Pose::Float);
             b.at += lift(ahead(m.yaw + (eye.time * 0.3).sin()), 0.0) * 0.3 * (eye.time * 0.4).sin();

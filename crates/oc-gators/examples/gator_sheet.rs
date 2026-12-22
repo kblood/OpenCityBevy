@@ -1,4 +1,4 @@
-//! Draws every shape of this crate to a PNG: `cargo run -p oc-gators --example sheet -- <out.png> [name ...]`.
+//! Draws every shape of this crate to a PNG: `cargo run -p oc-gators --example gator_sheet -- <out.png> [name ...]`.
 
 use oc_beasts::{
     Model,

@@ -6,7 +6,7 @@ use crate::wants::Senses;
 use glam::{Vec2, Vec3};
 use oc_beasts::luck::{ahead, flat, left, lift};
 use oc_city::{
-    collide::{Kind as Solid, LAKE, Obb, World},
+    collide::{Kind as Solid, Obb, World},
     outland::{DECK, SEA, marsh},
 };
 use std::f32::consts::{FRAC_PI_2, PI};
@@ -71,7 +71,7 @@ pub const DENS: [Den; 23] = [
     gator(2.4, (108.0, -830.0), (128.0, -838.0)),
     // The old camp's creek.
     gator(2.8, (176.0, -935.0), (196.0, -934.0)),
-    gator(1.6, (150.0, -958.0), (158.0, -974.0)),
+    gator(1.6, (150.0, -950.0), (172.0, -958.0)),
     gator(2.5, (152.0, -850.0), (152.0, -872.0)),
     // The mother's knoll, and a neighbour she puts up with.
     den(Kind::Alligator, Part::Mother, 2.7, (350.0, -928.0), (336.0, -912.0)),
@@ -80,7 +80,7 @@ pub const DENS: [Den; 23] = [
     den(Kind::Alligator, Part::Landlord, 4.6, (434.0, -838.0), (410.0, -836.0)),
     gator(1.5, (470.0, -738.0), (462.0, -760.0)),
     gator(2.6, (474.0, -740.0), (492.0, -752.0)),
-    gator(2.4, (320.0, -1000.0), (320.0, -972.0)),
+    gator(2.4, (320.0, -1000.0), (311.0, -986.0)),
     gator(1.7, (330.0, -700.0), (330.0, -730.0)),
     // The mangroves toward the sea are too salty for alligators.
     croc(3.0, (610.0, -800.0), (590.0, -810.0)),
@@ -125,8 +125,8 @@ impl Den {
         }
         let way = self.land - self.water;
         let steps = (way.length() / 0.25) as usize;
-        let on = (0..=steps).map(|i| self.water + way * (i as f32 / steps as f32));
-        let shore = on.into_iter().find(|p| bed(s.solids, *p, level) >= level + 0.14)?;
+        let mut on = (0..=steps).map(|i| self.water + way * (i as f32 / steps as f32));
+        let shore = on.find(|p| bed(s.solids, *p, level) >= level + 0.14)?;
         // Trunks and posts: beside them.
         let side = left(way.normalize_or_zero());
         let spots = [0.0, 1.2, -1.2, 2.4, -2.4, 3.6, -3.6].map(|x| shore + side * x);

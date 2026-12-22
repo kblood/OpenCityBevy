@@ -423,7 +423,7 @@ impl Pack {
         if g.part == Part::Landlord {
             told.tell("THE LANDLORD TAKES NOTE OF THAT, AND OF YOU");
             struck.defence = true;
-        } else if g.part == Part::Plain && !defence && open(g.kind.name()) {
+        } else if g.kind == Kind::Alligator && g.part == Part::Plain && !defence && open(g.kind.name()) {
             let head = off_line(g.snout(), from, to) < 0.1 + 0.05 * g.length;
             g.wounds += if head { 3 } else { 1 };
             struck.dead = g.wounds > (g.length / 1.3) as u8;
