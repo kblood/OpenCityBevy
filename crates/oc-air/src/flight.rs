@@ -550,3 +550,211 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 {
 fn flat_way(v: Vec3) -> Vec3 {
     Vec3::new(v.x, 0.0, v.z).normalize_or(Vec3::Z)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{STEP, spec::IDS};
+    use oc_city::collide::{Kind as Solid, Obb, World};
+
+    const CALM: Vec2 = Vec2::ZERO;
+
+    /// Flies for some seconds and hands every step to `look`.
+    fn go(c: &mut Craft, spec: &Spec, land: &Land, seconds: f32, mut sticks: impl FnMut(&Craft) -> Controls) -> Vec<Hit> {
+        let mut hits = Vec::new();
+        for _ in 0..(seconds / STEP) as usize {
+            let s = sticks(c);
+            hits.extend(c.step(spec, s, land, STEP));
+        }
+        hits
+    }
+
+    fn started(at: Vec3) -> Craft {
+        Craft { engine: true, ..Craft::new(at, 0.0) }
+    }
+
+    #[test]
+    fn a_helicopter_takes_off_hovers_and_lands() {
+        let world = World::default();
+        let land = Land { solids: &world, wind: Vec2::new(4.0, 2.0) };
+        for id in ["kestrel_heli", "osprey_heli"] {
+            let spec = Spec::built_in(id);
+            let mut c = started(Vec3::ZERO);
+            go(&mut c, &spec, &land, 1.5, |_| Controls { lift: 1.0, ..Default::default() });
+            assert!(c.at.y < 0.3, "{id} must first spin up: {c:?}");
+            go(&mut c, &spec, &land, 7.0, |_| Controls { lift: 1.0, ..Default::default() });
+            assert!(c.at.y > 15.0, "{id} climbs: {c:?}");
+            go(&mut c, &spec, &land, 3.0, |_| Controls::default());
+            let high = c.at;
+            go(&mut c, &spec, &land, 8.0, |_| Controls::default());
+            // The wind may carry it a little, but it keeps its height and hangs level.
+            assert!((c.at.y - high.y).abs() < 1.0 && c.speed() < 1.5 && c.up().y > 0.98, "{id} hovers: {high} {c:?}");
+            go(&mut c, &spec, &land, 6.0, |_| Controls { nose: 1.0, ..Default::default() });
+            assert!(c.nose().dot(c.velocity) > spec.cruise * 0.7, "{id} flies forward: {c:?}");
+            go(&mut c, &spec, &land, 12.0, |_| Controls::default());
+            assert!(c.speed() < 2.5, "{id} stops by itself: {c:?}");
+            let hits = go(&mut c, &spec, &land, 40.0, |_| Controls { lift: -1.0, ..Default::default() });
+            assert!(c.touching && hits.is_empty() && c.speed() < 0.2 && c.at.y.abs() < 0.2, "{id} lands softly: {hits:?} {c:?}");
+        }
+    }
+
+    /// The pilot of a take-off: full throttle, and pull when it is fast enough.
+    fn depart(c: &Craft, spec: &Spec) -> Controls {
+        let pull = c.speed() > c.stall_speed(spec) * 1.1 && c.attitude().0 > -0.2;
+        Controls { lift: 1.0, nose: if pull { -0.45 } else { 0.0 }, ..Default::default() }
+    }
+
+    #[test]
+    fn every_plane_leaves_the_short_runway_and_flies_on_by_itself() {
+        let world = World::default();
+        for id in IDS {
+            let spec = Spec::built_in(id);
+            if spec.is_heli() {
+                continue;
+            }
+            let on_sea = spec.kind == Kind::Seaplane;
+            let from = if on_sea { Vec3::new(700.0, crate::land::SEA, -300.0) } else { Vec3::ZERO };
+            for wind in [CALM, Vec2::new(5.0, 0.0)] {
+                let land = Land { solids: &world, wind };
+                let mut c = started(from);
+                let mut off = None;
+                go(&mut c, &spec, &land, 25.0, |c| {
+                    if off.is_none() && !c.touching && c.height(&land) > 2.0 {
+                        off = Some(c.at.distance(from));
+                    }
+                    if c.at.y < from.y + 40.0 { depart(c, &spec) } else { Controls::default() }
+                });
+                let run = off.unwrap_or(f32::MAX);
+                assert!((15.0..260.0).contains(&run), "{id} needs {run} m: {c:?}");
+                c.lever = 0.6;
+                go(&mut c, &spec, &land, 10.0, |_| Controls::default());
+                let y = c.at.y;
+                go(&mut c, &spec, &land, 10.0, |_| Controls::default());
+                assert!((c.at.y - y).abs() < 14.0 && c.up().y > 0.95 && !c.stalled, "{id} keeps level: {y} {c:?}");
+                assert!(c.speed() > spec.stall() * 1.2 && c.speed() < spec.top_speed * 1.1, "{id} speed: {c:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_wing_stalls_when_it_is_held_up_and_recovers_when_let_go() {
+        let world = World::default();
+        let land = Land { solids: &world, wind: CALM };
+        for id in ["plover_plane", "courier_twin", "drift_ultralight", "swift_stunt"] {
+            let spec = Spec::built_in(id);
+            let mut c = Craft::flying(&spec, Vec3::Y * 220.0, 0.0, spec.cruise);
+            let mut stalled = 0;
+            go(&mut c, &spec, &land, 14.0, |c| {
+                stalled += i32::from(c.stalled);
+                Controls { nose: -1.0, lift: -1.0, ..Default::default() }
+            });
+            assert!(stalled > 120, "{id} never stalled: {c:?}");
+            go(&mut c, &spec, &land, 7.0, |_| Controls { lift: 1.0, ..Default::default() });
+            assert!(!c.stalled && c.up().y > 0.8 && c.velocity.y > -4.0 && c.at.y > 20.0, "{id} recovers: {c:?}");
+        }
+    }
+
+    #[test]
+    fn a_plane_turns_tight_and_lands_on_the_runway() {
+        let world = World::default();
+        let land = Land { solids: &world, wind: CALM };
+        for id in ["plover_plane", "courier_twin", "drift_ultralight", "swift_stunt"] {
+            let spec = Spec::built_in(id);
+            let mut c = Craft::flying(&spec, Vec3::Y * 60.0, 0.0, spec.cruise);
+            // Lean one way for a few seconds: the way it flies turns with the nose, to the left.
+            let lean = if id == "swift_stunt" { 0.35 } else { 1.0 };
+            go(&mut c, &spec, &land, 3.0, |c| Controls { bank: if c.attitude().1 > -0.9 { lean } else { 0.0 }, ..Default::default() });
+            assert!(c.yaw() > 0.5 && c.velocity.x > 5.0, "{id} turns left: {c:?}");
+            // Down with the throttle back, gently.
+            let mut c = Craft::flying(&spec, Vec3::Y * 12.0, 0.0, spec.stall() * 1.35);
+            c.lever = 0.0;
+            let hits = go(&mut c, &spec, &land, 45.0, |c| Controls {
+                lift: if c.touching { -1.0 } else { 0.0 },
+                nose: if c.at.y < 3.0 && !c.touching { -0.2 } else { 0.0 },
+                ..Default::default()
+            });
+            assert!(hits.is_empty(), "{id} lands softly: {hits:?} {c:?}");
+            assert!(c.touching && c.speed() < 2.0 && c.up().y > 0.95 && c.at.z < 400.0, "{id} stops: {c:?}");
+        }
+    }
+
+    #[test]
+    fn a_dead_engine_is_not_the_end() {
+        let world = World::default();
+        let land = Land { solids: &world, wind: CALM };
+        let spec = Spec::built_in("kestrel_heli");
+        let mut c = Craft::flying(&spec, Vec3::Y * 90.0, 0.0, 10.0);
+        c.power = 0.0;
+        let hits = go(&mut c, &spec, &land, 30.0, |_| Controls::default());
+        assert!(c.touching && hits.iter().all(|h| h.speed < 6.0), "the rotor carries it down: {hits:?} {c:?}");
+        // Without blades it falls, and that is a hard hit.
+        let mut c = Craft::flying(&spec, Vec3::Y * 90.0, 0.0, 10.0);
+        c.blades = 0.0;
+        let hits = go(&mut c, &spec, &land, 12.0, |_| Controls { lift: 1.0, ..Default::default() });
+        assert!(hits.iter().any(|h| h.speed > 20.0), "{hits:?}");
+    }
+
+    #[test]
+    fn roofs_carry_and_walls_stop() {
+        let roof = Obb::new(Vec3::new(0.0, 6.0, 0.0), Vec3::new(20.0, 12.0, 20.0), 0.0, 0.0, Solid::Solid);
+        let world = World::from_boxes(vec![roof]);
+        let land = Land { solids: &world, wind: CALM };
+        let spec = Spec::built_in("kestrel_heli");
+        let mut c = Craft::flying(&spec, Vec3::new(0.0, 17.0, 0.0), 0.0, 0.0);
+        let hits = go(&mut c, &spec, &land, 10.0, |_| Controls { lift: -1.0, ..Default::default() });
+        assert!(c.touching && (c.at.y - 12.0).abs() < 0.2 && hits.is_empty(), "{hits:?} {c:?}");
+        // Into the wall at speed: it hits, loses blades and does not come through.
+        let mut c = Craft::flying(&spec, Vec3::new(0.0, 6.0, -60.0), 0.0, 25.0);
+        let hits = go(&mut c, &spec, &land, 6.0, |_| Controls { nose: 1.0, ..Default::default() });
+        assert!(hits.iter().any(|h| h.part == Part::Rotor) && c.blades < 0.8, "{hits:?}");
+        assert!(c.at.z < -9.0, "{c:?}");
+    }
+
+    #[test]
+    fn floats_lie_still_and_sail_and_others_sink() {
+        let world = World::default();
+        let land = Land { solids: &world, wind: Vec2::new(3.0, 0.0) };
+        let spec = Spec::built_in("pelican_seaplane");
+        let sea = Vec3::new(700.0, crate::land::SEA, 0.0);
+        let mut c = started(sea);
+        go(&mut c, &spec, &land, 6.0, |_| Controls::default());
+        assert!(c.afloat && (c.at.y - sea.y).abs() < 0.15 && c.up().y > 0.99, "{c:?}");
+        // Some throttle sails it like a boat, and it answers the rudder.
+        go(&mut c, &spec, &land, 8.0, |c| Controls { lift: if c.lever < 0.3 { 1.0 } else { 0.0 }, bank: 1.0, ..Default::default() });
+        assert!(c.afloat && c.speed() > 1.0 && c.speed() < 13.0 && c.yaw().abs() > 0.4, "{c:?}");
+        let heli = Spec::built_in("kestrel_heli");
+        let mut c = started(sea);
+        go(&mut c, &heli, &land, 5.0, |_| Controls::default());
+        assert!(c.at.y > sea.y - heli.size.y, "it lies on the water first: {c:?}");
+        go(&mut c, &heli, &land, 30.0, |_| Controls { lift: 1.0, ..Default::default() });
+        assert!(c.at.y < sea.y - 4.0 && c.rotor < 0.1, "then it sinks: {c:?}");
+    }
+
+    #[test]
+    fn wild_sticks_never_break_the_numbers() {
+        let boxes = (0..30).map(|i| {
+            let at = Vec3::new((i % 6) as f32 * 40.0 - 100.0, 8.0, (i / 6) as f32 * 40.0 - 80.0);
+            Obb::new(at, Vec3::new(14.0, 16.0, 14.0), i as f32 * 0.3, 0.0, Solid::Solid)
+        });
+        let world = World::from_boxes(boxes.collect());
+        let land = Land { solids: &world, wind: Vec2::new(-9.0, 6.0) };
+        let mut dice = 7u32;
+        let mut chance = move || {
+            dice = dice.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (dice >> 16) as f32 / 32768.0 - 1.0
+        };
+        for id in IDS {
+            let spec = Spec::built_in(id);
+            let mut c = Craft::flying(&spec, Vec3::new(-20.0, 30.0, -60.0), 1.0, 20.0);
+            let mut s = Controls::default();
+            for i in 0..(40.0 / STEP) as usize {
+                if i % 40 == 0 {
+                    s = Controls { nose: chance() * 2.0, bank: chance() * 2.0, yaw: chance() * 2.0, lift: chance() * 2.0 };
+                }
+                c.step(&spec, s, &land, STEP);
+                assert!(c.at.is_finite() && c.turn.is_normalized() && c.speed() <= 90.1, "{id} {i}: {c:?}");
+                assert!(c.at.y > -14.0 && c.at.y < 500.0, "{id} {i}: {c:?}");
+            }
+        }
+    }
+}

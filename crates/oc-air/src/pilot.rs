@@ -138,3 +138,79 @@ fn arrive(off: Vec2, speed: f32) -> Vec2 {
     }
     off / d * speed.min((d * 0.35).min((d * 3.2).sqrt()))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::STEP;
+    use glam::Vec3;
+    use oc_city::collide::{Kind, Obb, World};
+
+    fn city() -> World {
+        World::from_boxes(vec![
+            Obb::new(Vec3::new(0.0, 20.0, 120.0), Vec3::new(60.0, 40.0, 30.0), 0.0, 0.0, Kind::Solid),
+            Obb::new(Vec3::new(0.0, 5.0, 260.0), Vec3::new(24.0, 10.0, 24.0), 0.0, 0.0, Kind::Solid),
+        ])
+    }
+
+    fn follow(c: &mut Craft, spec: &Spec, land: &Land, seconds: f32, mut order: impl FnMut(f32) -> Order) {
+        for i in 0..(seconds / STEP) as usize {
+            let sticks = fly(c, spec, &order(i as f32 * STEP), land);
+            let hits = c.step(spec, sticks, land, STEP);
+            assert!(hits.is_empty(), "{:.1} s: {hits:?} {c:?}", i as f32 * STEP);
+        }
+    }
+
+    #[test]
+    fn it_flies_over_the_tower_and_lands_on_the_roof() {
+        let world = city();
+        let land = Land { solids: &world, wind: Vec2::new(3.0, -4.0) };
+        for id in ["kestrel_heli", "osprey_heli"] {
+            let spec = Spec::built_in(id);
+            let mut c = Craft { engine: true, ..Craft::new(Vec3::ZERO, 0.0) };
+            let roof = Vec3::new(0.0, 10.0, 260.0);
+            follow(&mut c, &spec, &land, 70.0, |_| Order::Land { at: roof, yaw: 1.0 });
+            assert!(done(&c, &Order::Land { at: roof, yaw: 1.0 }), "{id}: {c:?}");
+            assert!((c.at.y - 10.0).abs() < 0.3 && turn_between(c.yaw(), 1.0).abs() < 0.3, "{id}: {c:?}");
+        }
+    }
+
+    #[test]
+    fn it_circles_and_follows_a_car() {
+        let world = city();
+        let land = Land { solids: &world, wind: Vec2::new(4.0, 0.0) };
+        let spec = Spec::built_in("osprey_heli");
+        for left in [true, false] {
+            let order = Order::Orbit { centre: Vec3::new(-200.0, 0.0, 0.0), height: 34.0, radius: 28.0, speed: 13.0, left };
+            let mut c = Craft::flying(&spec, Vec3::new(-60.0, 40.0, -20.0), 0.0, 10.0);
+            follow(&mut c, &spec, &land, 25.0, |_| order);
+            let mut turned = 0.0;
+            for _ in 0..8 {
+                let before = c.yaw();
+                follow(&mut c, &spec, &land, 1.0, |_| order);
+                turned += turn_between(before, c.yaw());
+                let r = flat(c.at).distance(Vec2::new(-200.0, 0.0));
+                assert!((18.0..40.0).contains(&r) && (c.at.y - 34.0).abs() < 5.0, "left {left}: {r} {c:?}");
+            }
+            assert!(if left { turned > 1.5 } else { turned < -1.5 }, "left {left}: {turned}");
+        }
+        // A car that drives round a block.
+        let mut c = Craft::flying(&spec, Vec3::new(-300.0, 40.0, -300.0), 0.0, 10.0);
+        let car = |t: f32| Vec3::new(-250.0 + (t * 0.15).sin() * 100.0, 0.0, -250.0 + (t * 0.15).cos() * 100.0);
+        let order = |t: f32| Order::Follow { at: car(t), velocity: (car(t + 0.1) - car(t)) * 10.0, behind: 14.0, height: 26.0 };
+        follow(&mut c, &spec, &land, 40.0, order);
+        let gap = flat(c.at).distance(flat(car(40.0)));
+        assert!(gap < 35.0 && (c.at.y - 26.0).abs() < 6.0, "{gap} {c:?}");
+    }
+
+    #[test]
+    fn it_holds_a_place_in_the_wind() {
+        let world = World::default();
+        let land = Land { solids: &world, wind: Vec2::new(-6.0, 5.0) };
+        let spec = Spec::built_in("kestrel_heli");
+        let mut c = Craft::flying(&spec, Vec3::new(30.0, 30.0, 50.0), 0.0, 20.0);
+        let order = Order::Hold { at: Vec3::new(0.0, 25.0, 0.0), yaw: -2.0 };
+        follow(&mut c, &spec, &land, 30.0, |_| order);
+        assert!(flat(c.at).length() < 4.0 && (c.at.y - 25.0).abs() < 1.5 && turn_between(c.yaw(), -2.0).abs() < 0.2, "{c:?}");
+    }
+}
