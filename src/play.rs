@@ -1498,7 +1498,9 @@ fn act(
                         })
                     };
                     let somebody = |p: Vec2| w.people.iter().any(|m| m.seated.is_none() && Vec2::new(m.at.x, m.at.z).distance(p) < 1.3);
-                    !car(p) && !(picky && [0.0, 1.5, 3.0, 4.5].iter().any(|d| car(p + back * *d) || somebody(p + back * *d)))
+                    let before = [0.0, 1.5, 3.0, 4.5].map(|d| p + back * d);
+                    let taken = car(p) || picky && before.into_iter().any(|p| car(p) || somebody(p));
+                    !taken
                 };
                 // Over the back of a big one: it is solid itself.
                 let body = Body { at, yaw, half: Vec3::splat(0.2).with_y((top + 0.15) / 1.6), ..default() };
