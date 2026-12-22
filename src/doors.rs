@@ -253,7 +253,8 @@ pub(crate) fn answer_get_in(
         let unseen = g.seat == 0 && inside.is_none() && guided && *whose != *owner;
         let seed = inside.and_then(|e| seeds.get(e).ok()).map_or(g.car.index_u32() ^ vehicle.paint, |p| p.seed);
         let driver = unseen || inside.is_some_and(|e| !dead.contains(e));
-        if player || g.force {
+        // Nobody takes a car away from themselves: an officer who gets back in drives on for the police.
+        if player || g.force && *whose != *owner {
             seize(&mut (built, vehicle, pedals, motion, owner));
         }
         busy.push(g.who);
