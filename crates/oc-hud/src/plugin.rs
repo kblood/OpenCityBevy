@@ -396,7 +396,7 @@ fn input(
 }
 
 /// Pause and the map are answered here and not passed on.
-const ACTIONS: [(&str, Action); 22] = [
+const ACTIONS: [(&str, Action); 25] = [
     ("enter", Action::EnterCar),
     ("interact", Action::Interact),
     ("jump", Action::Jump),
@@ -419,6 +419,9 @@ const ACTIONS: [(&str, Action); 22] = [
     ("lights", Action::Headlights),
     ("radio", Action::RadioNext),
     ("phone", Action::Phone),
+    ("look-behind", Action::LookBehind),
+    ("car-look-behind", Action::LookBehind),
+    ("camera", Action::Camera),
 ];
 
 fn keep(file: &SettingsFile, settings: &Settings, bindings: &Bindings) {

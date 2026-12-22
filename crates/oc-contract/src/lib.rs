@@ -87,6 +87,10 @@ pub enum Action {
     Accept,
     Back,
     Pause,
+    /// Held: the picture shows what is behind.
+    LookBehind,
+    /// The next camera distance; the other shoulder while aiming.
+    Camera,
 }
 
 /// The player's input this frame, written in `Phase::Input` by the bindings.
