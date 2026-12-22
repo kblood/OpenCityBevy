@@ -39,23 +39,23 @@ near army_truck 18
 gaze army_truck 1.5
 shot truck-driving
 place 250 256 0
-roam 30
-near army_truck 10
-gaze army_truck 1.5
-shot soldiers
+roam 90 soldier
 near soldier 7
 gaze soldier 0.6
 shot soldier
 near soldier 14
 gaze soldier 1
 shot soldiers-fight
+near army_truck 10
+gaze army_truck 1.5
+shot soldiers
 place 250 256 0
-roam 14
+roam 60 roadblock
 near roadblock 24
 gaze roadblock 1.5
 shot roadblock
 place 250 256 0
-roam 40
+roam 90 army_heli
 near army_heli 40
 gaze army_heli 2
 shot heli
@@ -63,23 +63,22 @@ near army_heli 34
 gaze army_heli 2
 shot heli-2
 place 250 256 0
-roam 25
+roam 90 army_scout
 near army_scout 14
 gaze army_scout 1.5
 shot scout-driving
-roam 6
 near army_scout 9
 gaze army_scout 1
 shot scout
 state
 place 250 256 0
-roam 102
-near army_tracked 18
+roam 200 army_tracked
+near army_tracked 16
 gaze army_tracked 1.5
 shot tracked-driving
 place 250 256 0
-roam 40
-near army_tracked 12
+roam 12
+near army_tracked 11
 gaze army_tracked 1
 shot tracked
 near army_tracked 22

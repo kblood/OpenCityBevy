@@ -24,8 +24,12 @@ const START: (f32, f32) = (160.0, 280.0);
 /// The crew of a truck gets out this near a player who does not drive off, and gets back in when they are this far.
 const DISMOUNT: f32 = 46.0;
 const REMOUNT: f32 = 95.0;
+/// In a jam it does so already within `ENDED`, after so many seconds.
+const JAMMED: f32 = 9.0;
 const ENDED: f32 = 130.0;
 const REPLAN: f64 = 1.4;
+/// Going round a queue it turns back into its lane when that is free so far ahead.
+const QUEUE: f32 = 13.0;
 const SIREN_REACH: f32 = 110.0;
 
 /// How far a vehicle stays from the player.
@@ -210,8 +214,8 @@ fn way(p: &Army, at: Vec2, yaw: f32, to: Vec2) -> Option<Path> {
     Some(Path::new(first.into_iter().chain(rest.points().iter().copied())))
 }
 
-/// How far the way ahead is free, along the path the vehicle is about to take.
-fn room(p: &Army, solids: &Solids, me: Entity, body: &Body, ride: &Ride) -> f32 {
+/// How far the way ahead is free, along the path the vehicle is about to take or `side` metres to the right of it.
+fn room(p: &Army, solids: &Solids, me: Entity, body: &Body, ride: &Ride, side: f32) -> f32 {
     let (at, half) = (flat(body.at), body.half.z);
     let nose = ahead(body.yaw);
     let reach = (9.0 + ride.speed.abs() * 2.4).min(45.0);
@@ -222,7 +226,7 @@ fn room(p: &Army, solids: &Solids, me: Entity, body: &Body, ride: &Ride) -> f32 
     let mut d = half + 0.6;
     while d < reach + half {
         let (on, yaw) = ride.go.path.sample((ride.go.s + d).min(ride.go.path.length()));
-        let q = (at + nose * d).lerp(on + right(yaw) * ride.go.side, (d / 9.0).min(1.0));
+        let q = (at + nose * d).lerp(on + right(yaw) * side, (d / 9.0).min(1.0));
         // Whoever drives on ahead of us leaves room.
         if let Some(c) = cars.iter().find(|c| c.plan.holds(q, wide)) {
             return d - half + c.velocity.dot(nose).max(0.0) * 0.9;
@@ -272,7 +276,9 @@ pub fn plan(
         if fights && !ride.out {
             let near = far < DISMOUNT && !flees || ended && far < ENDED && trail > 3.0;
             let lost_driver = aboard && vehicle.seats[0].is_none_or(|d| !p.alive(d));
-            halt = ride.kind == Kind::Truck && near || ride.go.hopeless() && far < ENDED || lost_driver;
+            halt = ride.kind == Kind::Truck && near
+                || (ride.go.hopeless() || ride.kind == Kind::Truck && ride.go.jammed > JAMMED) && far < ENDED
+                || lost_driver;
             if halt && ride.speed.abs() < 1.0 && now - ride.since > 2.0 {
                 (ride.out, ride.since) = (true, now);
                 ride.go.fresh();
@@ -320,7 +326,10 @@ pub fn plan(
         }
         let beside = ride.go.path.end().map_or(0.0, |q| q.distance(goal));
         let short = if fights { (stand_off(ride.kind) - beside).max(1.0) } else { 1.0 };
-        let free = room(p, &town.solids, car, body, ride);
+        let free = room(p, &town.solids, car, body, ride, ride.go.side);
+        if ride.go.side != 0.0 && room(p, &town.solids, car, body, ride, 0.0) < QUEUE {
+            ride.go.stay_out();
+        }
         let pace = if halt { 0.0 } else { ride.kind.facts().pace * if fights { 1.0 } else { 0.8 } };
         ride.order = if halt { Order::default() } else { ride.go.steer(at, body.yaw, ride.speed, pace, short, free, dt) };
         if ride.go.backing() && behind(p, &town.solids, car, body) {

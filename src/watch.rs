@@ -3,7 +3,7 @@
 
 use crate::{collide::World as Solids, smoke};
 use bevy::{prelude::*, time::TimeUpdateStrategy};
-use oc_army::wants::{ArmyVehicle, DepotEvent, Gunship, HuntEvent, SetStars, Soldier};
+use oc_army::wants::{ArmyVehicle, DepotEvent, Gunship, HuntEvent, SetStars, Soldier, Spotted};
 use oc_contract::*;
 use std::{collections::HashMap, time::Instant};
 
@@ -61,15 +61,15 @@ pub fn place_near(solids: &Solids, body: &Body, far: f32) -> Option<(Vec2, f32)>
     places.find(|(at, way)| free(*at, *way)).map(|(at, way)| (at, (-way.x).atan2(-way.z)))
 }
 
-/// A place to hide: a low roof above, also a bit to each side, and walls on most sides.
-pub fn hidden(solids: &Solids, at: Vec2) -> bool {
+/// A place to hide: a low roof above, also a bit to each side, and walls on so many of eight sides.
+pub fn hidden(solids: &Solids, at: Vec2, walls: usize) -> bool {
     let eye = Vec3::new(at.x, 1.2, at.y);
     let round = |i: i32| Vec3::new((i as f32 * 0.785).sin(), 0.0, (i as f32 * 0.785).cos());
     let roof = |p: Vec3| solids.sweep(p, Vec3::Y, 9.0, 0.02) < 8.9;
     (solids.ground(at, 1.0, 0.1)).abs() < 0.3
         && roof(eye)
         && (0..8).all(|i| roof(eye + round(i) * 1.5))
-        && (0..8).filter(|i| solids.sweep(eye, round(*i), 14.0, 0.02) < 13.9).count() >= 5
+        && (0..8).filter(|i| solids.sweep(eye, round(*i), 14.0, 0.02) < 13.9).count() >= walls
 }
 
 /// Set a name and the frames run free while their times are written down under it.
@@ -148,8 +148,13 @@ fn watch(
     (cars, traffic): (Rolling, Query<(Entity, &Body, &Vehicle)>),
     ships: Query<(Entity, &Body, &Gunship)>,
     soldiers: Query<(&Body, Has<Dead>, Has<Seated>), With<Soldier>>,
-    (mut hunts, mut depots, mut stars): (MessageReader<HuntEvent>, MessageReader<DepotEvent>, MessageReader<SetStars>),
-    (mut known, mut began, mut tick): (Local<HashMap<Entity, Known>>, Local<f64>, Local<f64>),
+    (mut hunts, mut depots, mut stars, mut spotted): (
+        MessageReader<HuntEvent>,
+        MessageReader<DepotEvent>,
+        MessageReader<SetStars>,
+        MessageReader<Spotted>,
+    ),
+    (mut known, mut began, mut tick, mut told): (Local<HashMap<Entity, Known>>, Local<f64>, Local<f64>, Local<f64>),
 ) {
     let (Some(game), Ok(me)) = (game, player.single()) else { return };
     let now = clock.seconds;
@@ -159,6 +164,12 @@ fn watch(
             *began = now;
         }
         say(format!("hunt {e:?}, {} stars", wanted.stars));
+    }
+    for s in spotted.read() {
+        if now - *told > 4.0 {
+            *told = now;
+            say(format!("sees the player at {:.0} from {:.0}, {:.0} m", s.at, s.from, s.from.distance(s.at)));
+        }
     }
     for e in depots.read() {
         say(format!("depot {e:?}"));
