@@ -327,10 +327,10 @@ impl Car {
                 * self.worn.power;
         }
 
-        // Loads on the axles, with the last step's acceleration already in `lean.x`.
+        // Loads on the axles, with the last step's acceleration already in `lean.x`; stiff springs show less of it, no more.
         let (a, b) = (t.wheelbase / 2.0 - t.centre[2], t.wheelbase / 2.0 + t.centre[2]);
         let weight = t.mass * G;
-        let shift = (-self.lean.x * 9.0).clamp(-0.6, 0.6) * t.mass * G * t.centre[1] / t.wheelbase;
+        let shift = (-self.lean.x / self.worn.lean * 9.0).clamp(-0.6, 0.6) * t.mass * G * t.centre[1] / t.wheelbase;
         let mu = t.grip * GRIP * self.grip;
         let (front_limit, rear_limit) =
             (mu * (weight * b / t.wheelbase - shift).max(0.0), mu * (weight * a / t.wheelbase + shift).max(0.0));
@@ -593,6 +593,20 @@ mod tests {
             assert!(car.resting(), "{id}: {car:?}");
             assert!(car.position.z - from < speed * speed / 7.0, "{id}: long stop");
         }
+    }
+
+    #[test]
+    fn stiff_springs_cost_no_grip() {
+        let (m, world) = (model("skarv_gt"), World::default());
+        let way = |lean| {
+            let mut car = Car::new(Vec3::ZERO, 0.0);
+            car.worn.lean = lean;
+            run(&mut car, &m, &world, Pedals { drive: 1.0, ..Default::default() }, 3.0);
+            (car.position.z, car.lean.x.abs())
+        };
+        let (soft, stiff) = (way(1.0), way(0.45));
+        assert!((soft.0 - stiff.0).abs() < 0.05, "{soft:?} {stiff:?}");
+        assert!(stiff.1 < soft.1 * 0.6, "{soft:?} {stiff:?}");
     }
 
     #[test]
