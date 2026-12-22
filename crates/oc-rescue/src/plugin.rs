@@ -32,6 +32,11 @@ pub const RESCUE: &str = "rescue";
 const PEOPLE: &str = "people";
 const POLICE: &str = "police";
 const VEHICLES: &str = "vehicles";
+const TRAFFIC: &str = "traffic";
+/// Whom others let go when they died, or who has no owner.
+const CORE: &str = "core";
+/// Those of others whom medics may take care of: drivers, dog walkers, and whom somebody let go.
+const LENT: [&str; 3] = [CORE, TRAFFIC, "animals"];
 
 /// Add it once core has registered the contract's messages. Its order among the other systems' plugins does not matter.
 pub struct RescuePlugin;
@@ -82,6 +87,19 @@ struct Folk {
     limp: bool,
     owner: &'static str,
     player: bool,
+}
+
+impl Folk {
+    /// Whether medics may take care of them: passers-by, drivers and officers, but nobody whom another system still needs.
+    fn anyones(&self) -> bool {
+        matches!(self.owner, PEOPLE | POLICE | RESCUE) || self.role == Role::Civilian && LENT.contains(&self.owner)
+    }
+    /// They lie in the open, or sit in a car of the street, out of which one can lift them.
+    fn in_reach(&self, cars: &[CarSeen]) -> bool {
+        let opens =
+            |c: &CarSeen| c.keeper != Keeper::Player && !c.wreck && !c.on_fire && !c.lies && matches!(c.owner, CORE | TRAFFIC | VEHICLES);
+        self.car.is_none_or(|car| cars.iter().any(|c| c.who == car && opens(c)))
+    }
 }
 
 #[derive(Clone, Copy, Debug)]

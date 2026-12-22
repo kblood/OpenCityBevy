@@ -187,6 +187,48 @@ fn an_ambulance_comes_only_after_a_call_and_the_patient_gets_up() {
     assert_eq!(g.count::<Hand>(), 0);
 }
 
+/// Somebody dead at the wheel of a car that stands in the lane.
+fn at_the_wheel(g: &mut Game, keeper: Keeper) -> (Entity, Entity) {
+    let hurt = g.body(Role::Civilian, 12.0, -98.0);
+    let half = Vec2::new(0.95, 2.2);
+    let auto = car("mote_hatch", TRAFFIC, keeper, Vec3::new(12.0, 0.0, -98.0), EAST, half, 1.0, Motion::Free);
+    let world = g.app.world_mut();
+    let auto = world.spawn(auto).id();
+    world.get_mut::<Vehicle>(auto).unwrap().seats[0] = Some(hurt);
+    world.entity_mut(hurt).insert((Owner(TRAFFIC), Seated { car: auto, seat: 0 }));
+    (hurt, auto)
+}
+
+#[test]
+fn a_driver_who_died_at_the_wheel_is_lifted_out_and_gets_up_as_one_of_the_crowd() {
+    let mut g = Game::new();
+    let (hurt, auto) = at_the_wheel(&mut g, Keeper::Civilian);
+    g.put(Role::Civilian, 22.0, -90.0);
+    assert!(g.until(80.0, both_kneel), "{:?}", g.units());
+    assert!(g.app.world().get::<Vehicle>(auto).unwrap().seats[0].is_none() && g.app.world().get::<Seated>(hurt).is_none());
+    assert!(g.until(12.0, |g| g.app.world().get::<Dead>(hurt).is_none()));
+    g.run(3.0);
+    assert_eq!(g.app.world().get::<Owner>(hurt).unwrap().0, PEOPLE);
+}
+
+#[test]
+fn they_come_for_whom_others_let_go_but_not_for_whom_others_need() {
+    for (owner, comes) in [(CORE, true), ("animals", true), ("missions", false)] {
+        let mut g = Game::new();
+        let hurt = g.body(Role::Civilian, 12.0, -93.0);
+        g.app.world_mut().entity_mut(hurt).insert(Owner(owner));
+        g.put(Role::Civilian, 22.0, -90.0);
+        g.run(15.0);
+        assert_eq!(!g.units().is_empty(), comes, "{owner}");
+    }
+    // Nor for what the player drives about with.
+    let mut g = Game::new();
+    at_the_wheel(&mut g, Keeper::Player);
+    g.put(Role::Civilian, 22.0, -90.0);
+    g.run(15.0);
+    assert!(g.units().is_empty());
+}
+
 /// No street leads to the middle of the block here, and the crew has a long way in and out again.
 #[test]
 fn medics_walk_into_a_yard_and_the_ambulance_waits_for_them() {
