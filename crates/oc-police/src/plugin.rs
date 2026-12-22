@@ -18,7 +18,7 @@ use crate::{
     crimes::Loot,
     drive, flat,
     force::{self, Dispatcher},
-    nav, officer, park, perch, roadblock, roads,
+    hide, nav, officer, park, perch, roadblock, roads,
     sight::{Crowns, Eye, Sighting},
     wanted::{CarLook, Level, Suspect},
     wants::{self, PlayerHeld, RedLanes},
@@ -104,9 +104,10 @@ struct Mark {
     /// High over the ground, or on or in water too deep to stand in.
     flies: bool,
     swims: bool,
-    /// Hidden from everybody, and hidden from those outside.
+    /// Under water, and in a house, if it is one with a door for officers.
     dives: bool,
     indoors: bool,
+    house: Option<hide::House>,
     wears: Option<wants::Clothes>,
 }
 impl Mark {
@@ -223,6 +224,7 @@ struct Police {
     crowns: Crowns,
     /// Until then the word of others counts that they see the suspect.
     told_until: f64,
+    hiding: hide::Hiding,
     /// Where soldiers fight.
     fronts: Vec<(Vec2, f32)>,
     smokes: Vec<(Vec3, f32)>,
@@ -272,6 +274,7 @@ impl Default for Police {
             from_above: false,
             crowns: Crowns::default(),
             told_until: 0.0,
+            hiding: hide::Hiding::default(),
             fronts: vec![],
             smokes: vec![],
             spiked: vec![],
@@ -302,6 +305,7 @@ impl Police {
         (self.boats, self.boat_at) = (0, None);
         self.spiked.clear();
         (self.perch, self.climber) = (perch::Perch::default(), None);
+        self.hiding = hide::Hiding::default();
         self.tactics.stand_down();
     }
 }
@@ -629,6 +633,7 @@ fn observe(
             swims: swims(&town.solids, at),
             dives: concealed.under_water,
             indoors: concealed.indoors,
+            house: concealed.house,
             wears: appearance.0,
         });
     }
