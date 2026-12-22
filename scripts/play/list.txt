@@ -83,3 +83,9 @@ play/wildlife-watch.txt 280
 play/wildlife-snake.txt 240
 play/sealife.txt 300
 play/sealife-trip.txt 300
+play/intro.txt 200
+play/intro-skip.txt 240
+play/acts.txt 260
+play/films-ends.txt 240
+play/films-short.txt 220
+play/films-hunted.txt 200

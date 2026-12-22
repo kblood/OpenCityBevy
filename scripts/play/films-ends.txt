@@ -1,6 +1,8 @@
 # Both endings, the evening with Tess, and the lamps on the High Street.
 #   node scripts/smoke.mjs --play scripts/play/films-ends.txt --out test-results/films-ends
 films on
+hour 14
+weather clear
 place 101 138.4 0
 wait 2
 film end-burn

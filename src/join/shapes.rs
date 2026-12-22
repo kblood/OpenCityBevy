@@ -3,6 +3,7 @@
 
 use super::{
     copter,
+    scenes::Moves,
     solids::{Asked, Hidden},
 };
 use crate::{
@@ -133,7 +134,7 @@ fn debris(
             }
             dress(&stage, &mut meshes, out.finish())
         });
-        commands.entity(e).try_insert((drawn.clone(), MeshTag::new(TAG_TINT | 0xff_ffff), Visibility::Visible));
+        commands.entity(e).try_insert((drawn.clone(), MeshTag::new(TAG_TINT | 0xff_ffff), Visibility::Visible, Moves));
     }
 }
 
@@ -174,7 +175,7 @@ fn rings(
     if pool.len() < rings.0.len() {
         let ring = dress(&stage, &mut meshes, ring_mesh());
         for _ in pool.len()..rings.0.len() {
-            let parts = (ring.clone(), NoFrustumCulling, MeshTag::new(TAG_TINT), Transform::IDENTITY, Visibility::Hidden);
+            let parts = (ring.clone(), NoFrustumCulling, MeshTag::new(TAG_TINT), Transform::IDENTITY, Visibility::Hidden, Moves);
             pool.push(commands.spawn(parts).id());
         }
         return;

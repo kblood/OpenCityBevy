@@ -6,7 +6,10 @@ use bevy::{
     time::TimeUpdateStrategy,
 };
 use oc_contract::*;
-use oc_hud::wants::{Film as Screen, LoadSlot, NewGame};
+use oc_hud::{
+    settings::Settings,
+    wants::{AtTitle, Film as Screen, LoadSlot, NewGame},
+};
 use oc_scenes::{
     crowd::{SEED, Streets, fill},
     film::Film,
@@ -14,7 +17,11 @@ use oc_scenes::{
     scene::Scene,
     wants::{Roll, Rolled, Showing},
 };
-use opencity_bevy::{game::Game, join::scenes::FilmsOff, start};
+use opencity_bevy::{
+    game::Game,
+    join::scenes::{FilmsOff, Moves},
+    start,
+};
 use std::{
     path::Path,
     time::{Duration, Instant},
@@ -76,6 +83,8 @@ fn state(app: &mut App) -> String {
         .iter(world)
         .map(|(e, b, act, health, car, seated, t)| format!("{e} {b:?} {act:?} {health:?} {car:?} {seated:?} {:?}", t.translation))
         .collect();
+    let drawn = world.query_filtered::<(Entity, &Visibility), (Without<Cast>, Or<(With<Body>, With<Moves>)>)>().iter(world);
+    bodies.extend(drawn.map(|(e, seen)| format!("{e} {seen:?}")));
     bodies.sort();
     let eye = &world.resource::<Game>().eye;
     let eye = format!("{} {} {} {} {}", eye.place, eye.yaw, eye.pitch, eye.fov, eye.roll);
@@ -85,6 +94,13 @@ fn state(app: &mut App) -> String {
     let saves = &world.resource::<SaveParts>().0;
     let view = world.resource::<View>();
     format!("{eye}\n{clock}\n{rest:?}\n{view:?}\n{saves:?}\n{}", bodies.join("\n"))
+}
+
+/// Whoever of the city would hang still in the picture of a sequence.
+fn left_standing(app: &mut App) -> usize {
+    let world = app.world_mut();
+    let mut all = world.query_filtered::<&Visibility, (Without<Cast>, Without<ChildOf>, Or<(With<Body>, With<Moves>)>)>();
+    all.iter(world).filter(|seen| **seen != Visibility::Hidden).count()
 }
 
 /// Plays it to its end, the key held from this second of it on, and says how long it took.
@@ -98,6 +114,10 @@ fn play(app: &mut App, id: &str, skip: Option<f32>) -> f32 {
         assert!(took < 110.0, "{id} never ends");
         let s = showing(app);
         let (on, still) = (s.on, s.frozen && s.picture.is_none());
+        if s.picture.as_ref().is_some_and(|p| !p.live) {
+            let t = s.t;
+            assert_eq!(left_standing(app), 0, "in the picture of {id} at {t} s");
+        }
         seen |= on;
         if !on && !seen {
             assert!(took < 3.0, "{id} does not begin");
@@ -142,9 +162,51 @@ fn watched_or_skipped_the_world_is_the_same() {
             let took = play(&mut app, id, Some(at));
             assert!(took < at + 1.7, "{id}, held from {at} s, goes on until {took}");
         }
+        // The same when the player has chosen short ones.
+        app.world_mut().resource_mut::<Settings>().films = 1;
+        let short = play(&mut app, id, None);
+        assert!(short <= whole, "{id} takes {short} s when it is short");
+        play(&mut app, id, Some(short / 2.0));
+        app.world_mut().resource_mut::<Settings>().films = 0;
     }
+    switched_off(&mut app, &ids);
     taps_and_pauses(&mut app);
     begins_a_game(&mut app);
+    leaves_for_the_title(&mut app);
+}
+
+/// Off means that the game does not even stop, and whoever waits for one still hears that it is over.
+fn switched_off(app: &mut App, ids: &[String]) {
+    app.world_mut().resource_mut::<Settings>().films = 2;
+    app.world_mut().resource_mut::<Heard>().0.clear();
+    for id in ids {
+        app.world_mut().write_message(Roll(id.clone()));
+        let before = app.world().resource::<Clock>().seconds;
+        app.update();
+        app.update();
+        assert!(!showing(app).on && !app.world().resource::<Filming>().on && !app.world().resource::<Screen>().on, "{id}");
+        assert_eq!(app.world().resource::<Pressed>().focus, Focus::Game, "{id}");
+        assert!(app.world().resource::<Clock>().seconds > before, "the game stops for {id}");
+    }
+    let over: Vec<Rolled> = ids.iter().map(|id| Rolled { id: id.clone(), skipped: true }).collect();
+    assert_eq!(app.world().resource::<Heard>().0, over);
+    app.world_mut().resource_mut::<Settings>().films = 0;
+}
+
+/// "Main menu" in the middle of one: it does not go on behind the title page, nor does the one that waited after it.
+fn leaves_for_the_title(app: &mut App) {
+    app.world_mut().write_message(Roll("act-two".into()));
+    app.world_mut().write_message(Roll("lamps".into()));
+    run(app, 5.0);
+    assert!(showing(app).on && showing(app).picture.is_some());
+    app.world_mut().resource_mut::<AtTitle>().0 = true;
+    for _ in 0..40 {
+        app.update();
+        assert!(!showing(app).on && !app.world().resource::<Filming>().on, "{} goes on behind the title page", showing(app).id);
+    }
+    assert_eq!(app.world().resource::<Screen>().black, 0.0);
+    let world = app.world_mut();
+    assert_eq!(world.query_filtered::<(), With<Cast>>().iter(world).count(), 0);
 }
 
 /// A tap leaves it running, the pause menu holds it still, and afterwards it can still be skipped.

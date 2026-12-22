@@ -597,7 +597,8 @@ fn show_light(
     *light = Light {
         look,
         drift: Vec4::new(sky.drift.x as f32, sky.drift.y as f32, sky.roof as u8 as f32, 0.0),
-        spots: pool.0.spots(view.eye, &sirens),
+        // The city's own smoke, fire and sparks stand still in a sequence and are left out, with the light they throw.
+        spots: if filming.hides(false) { fx::brightest(sirens.iter(), view.eye) } else { pool.0.spots(view.eye, &sirens) },
         drops: drops.as_vec3().extend(look.rain),
         fall,
         filter: light.filter,
@@ -797,7 +798,9 @@ fn draw(
         near.iter().filter(|(d, _)| *d < 80.0 * 80.0).for_each(|(_, car)| car.mirrors(seconds, eye, &mut shape));
         streets.layout.mirrors(&lamps, seconds, eye, &mut shape);
     }
-    pool.0.draw(eye, axes, &signs.atlas, &mut shape);
+    if !filming.hides(false) {
+        pool.0.draw(eye, axes, &signs.atlas, &mut shape);
+    }
     let beacon = far::beacon(seconds) * dark;
     if beacon > 0.05 {
         fx::halo(&mut shape, eye, far::BEACON, 11.0, [255, 246, 214], beacon, axes, &signs.atlas);

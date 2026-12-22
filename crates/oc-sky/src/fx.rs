@@ -571,24 +571,26 @@ impl Pool {
 
     /// The lights that matter most at the eye, together with the ones that burn on (sirens, fires).
     pub fn spots(&self, eye: Vec3, burning: &[Spot]) -> [[Vec4; 2]; SPOTS] {
-        let mut all: Vec<(f32, [Vec4; 2])> = self
-            .lights
-            .iter()
-            .chain(burning)
-            .map(|l| {
-                let left = if l.life > 0.0 { (1.0 - l.age / l.life).max(0.0) } else { 1.0 };
-                let colour = l.colour * left;
-                let worth = colour.max_element() * l.reach / (8.0 + l.at.distance(eye));
-                (worth, [l.at.extend(l.reach), colour.extend(0.0)])
-            })
-            .collect();
-        all.sort_by(|a, b| b.0.total_cmp(&a.0));
-        let mut out = [[Vec4::ZERO; 2]; SPOTS];
-        for (to, from) in out.iter_mut().zip(all) {
-            *to = from.1;
-        }
-        out
+        brightest(self.lights.iter().chain(burning), eye)
     }
+}
+
+/// The lights that count most for this eye.
+pub fn brightest<'a>(lights: impl Iterator<Item = &'a Spot>, eye: Vec3) -> [[Vec4; 2]; SPOTS] {
+    let mut all: Vec<(f32, [Vec4; 2])> = lights
+        .map(|l| {
+            let left = if l.life > 0.0 { (1.0 - l.age / l.life).max(0.0) } else { 1.0 };
+            let colour = l.colour * left;
+            let worth = colour.max_element() * l.reach / (8.0 + l.at.distance(eye));
+            (worth, [l.at.extend(l.reach), colour.extend(0.0)])
+        })
+        .collect();
+    all.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let mut out = [[Vec4::ZERO; 2]; SPOTS];
+    for (to, from) in out.iter_mut().zip(all) {
+        *to = from.1;
+    }
+    out
 }
 
 /// How much is left of a puff `deep` metres before the eye: nothing where the camera would be inside it, and of a big one little

@@ -29,7 +29,7 @@
       "seconds": 7.5, "hour": 17.8, "short": true,
       "camera": { "from": [478.8, 109, 62.6], "to": [477.8, 109, 62], "watch": "fairweather", "rise": 1.5, "lens": 38, "ease": "both" },
       "act": [{ "who": "fairweather", "path": [[479.4, 107.37, 73], [475.6, 107.37, 69]], "speed": 0.9, "face": 200, "does": "talk" }],
-      "lines": [[1.6, "Fairweather: Thank you. No. Thank *you*. No. Thank you all, so very much."]]
+      "lines": [[1.6, "Fairweather: Thank you. No. Thank YOU. No. Thank you all, so very much."]]
     }
   ]
 }
