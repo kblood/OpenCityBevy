@@ -51,6 +51,10 @@ pub fn stopping(room: f32) -> f32 {
 }
 
 impl Follower {
+    /// `wide`: its tightest circle is this much more than [`TURN_RADIUS`].
+    pub fn new(wide: f32) -> Follower {
+        Follower { wide, ..Follower::default() }
+    }
     pub fn set(&mut self, path: Path) {
         (self.path, self.s, self.kerb) = (path, 0.0, None);
     }

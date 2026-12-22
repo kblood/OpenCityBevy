@@ -224,7 +224,8 @@ pub fn callers(clock: Res<Clock>, rescue: Res<Rescue>, mut people: Query<&mut Ac
 
 /// Wrecks burn on until somebody puts them out. The nearest few are seen.
 pub fn fires(clock: Res<Clock>, view: Option<Res<View>>, mut rescue: ResMut<Rescue>, mut out: Out) {
-    let (Some(view), r, now) = (view, &mut *rescue, clock.seconds);
+    let Some(view) = view else { return };
+    let (r, now) = (&mut *rescue, clock.seconds);
     if r.blazes.is_empty() || now < r.flame_at && r.flame_at - now < 1.0 {
         return;
     }

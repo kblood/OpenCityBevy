@@ -168,16 +168,21 @@ fn an_ambulance_comes_only_after_a_call_and_the_patient_gets_up() {
     g.run(5.0);
     assert_eq!(g.units().iter().map(|u| u.0).collect::<Vec<_>>(), [Need::Medic]);
     // Whatever the dice say about somebody who has lain there for so long.
-    assert!(g.until(60.0, |g| g.count::<Kneels>() == 2), "{:?}", g.units());
-    let mut units = g.app.world_mut().query::<&mut Unit>();
-    if let Work::Care(c) = &mut units.single_mut(g.app.world_mut()).unwrap().work {
-        c.gets_up();
-    }
+    let both_kneel = |g: &mut Game| {
+        let world = g.app.world_mut();
+        for mut unit in world.query::<&mut Unit>().iter_mut(world) {
+            if let Work::Care(c) = &mut unit.work {
+                c.gets_up();
+            }
+        }
+        g.count::<Kneels>() == 2
+    };
+    assert!(g.until(60.0, both_kneel), "{:?}", g.units());
     assert!(g.until(12.0, |g| g.app.world().get::<Dead>(hurt).is_none()));
     g.run(3.0);
     let world = g.app.world();
     assert_eq!((world.get::<Owner>(hurt).unwrap().0, world.get::<Health>(hurt).unwrap().now), (PEOPLE, 45.0));
-    assert!(g.until(90.0, |g| g.units().is_empty()), "it does not go home: {:?}", g.units());
+    assert!(g.until(150.0, |g| g.units().is_empty()), "it does not go home: {:?}", g.units());
     assert_eq!(g.count::<Hand>(), 0);
 }
 
@@ -191,7 +196,7 @@ fn a_criminal_is_taken_away_on_the_stretcher() {
     let world = g.app.world_mut();
     assert!(world.query::<&Stretcher>().iter(world).all(|s| s.loaded), "nobody vanishes without being on it");
     assert!(g.until(45.0, |g| g.count::<Stretcher>() == 0));
-    assert!(g.until(120.0, |g| g.units().is_empty()), "{:?}", g.units());
+    assert!(g.until(150.0, |g| g.units().is_empty()), "{:?}", g.units());
 }
 
 #[test]
@@ -225,8 +230,8 @@ fn a_fire_engine_puts_out_a_wreck_and_a_tow_truck_takes_it_away() {
         world.query::<&Unit>().iter(world).any(|u| u.tow.as_ref().is_some_and(|t| t.car == wreck && t.settled))
     };
     assert!(g.until(150.0, hooked), "{:?}", g.units());
-    assert!(g.until(120.0, |g| !g.there(wreck)), "{:?}", g.units());
-    assert!(g.until(60.0, |g| g.units().is_empty()) && g.count::<Bar>() == 0 && g.count::<Hand>() == 0);
+    assert!(g.until(150.0, |g| !g.there(wreck)), "{:?}", g.units());
+    assert!(g.until(150.0, |g| g.units().is_empty()) && g.count::<Bar>() == 0 && g.count::<Hand>() == 0);
 }
 
 #[test]

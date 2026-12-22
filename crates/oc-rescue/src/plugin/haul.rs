@@ -66,7 +66,7 @@ pub fn work(
                 });
                 let Some(job) = job else {
                     // Not ours to take, or out of reach.
-                    unit.set(Duty::Pack, now);
+                    not_today(r, unit, now);
                     continue;
                 };
                 Haul { car: job.who, step: Step::Walk, since: now, held: 0.0 }
@@ -99,7 +99,7 @@ pub fn work(
                     (h.step, h.since) = (Step::Hook, now);
                     out.noise("metal_light", Vec3::new(end.x, car.y, end.y));
                 } else if waited > PATIENCE {
-                    unit.set(Duty::Pack, now);
+                    not_today(r, unit, now);
                     continue;
                 }
             }
@@ -115,7 +115,7 @@ pub fn work(
                     };
                     let Some(winch) = trailer::Winch::plan(&truck, &car.plan, free) else {
                         out.says("Tow driver", "No room to pull it round. Not today.");
-                        unit.set(Duty::Pack, now);
+                        not_today(r, unit, now);
                         continue;
                     };
                     out.release.write(Release { entity: h.car, to: RESCUE });
@@ -157,6 +157,14 @@ pub fn work(
         }
         unit.work = Work::Haul(h);
     }
+}
+
+/// This one stays where it is; the driver does not try again and again.
+fn not_today(r: &mut Rescue, unit: &mut Unit, now: f64) {
+    if let Some(job) = unit.job.take() {
+        r.calls.give_up(job.who.to_bits(), Need::Tow);
+    }
+    unit.set(Duty::Pack, now);
 }
 
 /// Our own entity among the cars.

@@ -300,15 +300,6 @@ enum Task {
         facing: Vec2,
     },
 }
-impl Task {
-    fn to(&self) -> Option<Vec2> {
-        match *self {
-            Task::Stand => None,
-            Task::Go { to, .. } | Task::Kneel { to, .. } | Task::Handle { to, .. } => Some(to),
-        }
-    }
-}
-
 /// On everybody of a crew.
 #[derive(Component)]
 struct Hand {
@@ -406,7 +397,7 @@ fn make_unit(commands: &mut Commands, out: &mut Out, r: &mut Rescue, kind: &'sta
         carried: 0,
         tow: None,
         kit: None,
-        go: drive::Follower { wide: kind.wide, ..drive::Follower::default() },
+        go: drive::Follower::new(kind.wide),
         order: drive::Order::default(),
         speed: 0.0,
         goal: at,
