@@ -13,7 +13,7 @@ state
 outrun 90 stunner
 grip w+shift
 shot stunner-shout
-wait 1.2
+wait 2.8
 shot stunned
 wait 0.6
 grip off
