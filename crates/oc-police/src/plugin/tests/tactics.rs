@@ -816,6 +816,37 @@ fn who_stays_out_of_reach_is_for_the_stunner_after_the_orders() {
 }
 
 #[test]
+fn nobody_puts_handcuffs_on_somebody_who_still_falls() {
+    // Hardly up at all: everybody gets at them.
+    let mut g = up_there(0.1, 0.1);
+    let me = g.me;
+    let lies = |g: &mut Game, velocity: Vec3| {
+        let world = g.app.world_mut();
+        *world.get_mut::<Act>(me).unwrap() = Act::Limp;
+        world.get_mut::<Body>(me).unwrap().velocity = velocity;
+        g.run(0.051);
+        g.police().arrest.is_some()
+    };
+    assert!(!(0..400).any(|_| lies(&mut g, Vec3::new(1.5, 0.0, 0.0))), "they roll");
+    assert!((0..200).any(|_| lies(&mut g, Vec3::ZERO)), "and then lie still");
+}
+
+#[test]
+fn two_officers_go_right_up_to_somebody_and_the_others_leave_them_room() {
+    let mut g = up_there(0.1, 0.1);
+    let second = g.car_of_the_hunt(Vec2::new(8.0, -80.0), 0.0);
+    g.run(0.1);
+    g.gets_out(second);
+    g.police().no_grab_until = f64::INFINITY;
+    g.run(20.0);
+    let middle = Vec2::new(0.0, -94.0);
+    let world = g.app.world_mut();
+    let mut far: Vec<f32> = world.query_filtered::<&Body, With<Cop>>().iter(world).map(|b| flat(b.at).distance(middle)).collect();
+    far.sort_by(f32::total_cmp);
+    assert!(far.len() == 4 && far[1] < 2.2 && far[2] > 2.0, "{far:?}");
+}
+
+#[test]
 fn one_officer_climbs_where_the_wall_is_low_enough() {
     let mut g = up_there(1.5, 1.0);
     g.until(Step::Climb);
@@ -841,4 +872,31 @@ fn too_high_up_they_ask_for_help_once_and_it_costs_no_star() {
     said += &g.listen(40.0).0;
     assert_eq!(said.matches("out of reach").count(), 1, "{said}");
     assert_eq!((g.stars(), g.attacks, g.cuffed), (2, 0, 0));
+}
+
+#[test]
+fn a_robber_who_runs_is_soon_arrested_and_the_player_gets_no_orders() {
+    let mut g = Game::new(vec![]);
+    let car = g.car_of_the_hunt(Vec2::new(0.0, -74.0), 0.0);
+    g.run(0.1);
+    let robber = Game::put(&mut g.app, Role::Criminal, Vec3::new(0.0, 0.0, -86.0), 0.0);
+    let witness = Game::put(&mut g.app, Role::Civilian, Vec3::new(-20.0, 0.0, -90.0), 0.0);
+    let crime = g.crime(CrimeKind::Robbery, robber);
+    g.send(Report { who: witness, crime, calls_in_seconds: 0.0 });
+    g.run(0.3);
+    g.gets_out(car);
+    let mut lines = vec![];
+    for _ in 0..600 {
+        let world = g.app.world_mut();
+        if world.get::<Owner>(robber).unwrap().0 != POLICE {
+            // Nearly as fast as an officer.
+            *world.get_mut::<Walk>(robber).unwrap() = Walk { way: Vec2::X, speed: 3.6, ..Walk::default() };
+        }
+        g.run(0.051);
+        lines.extend(g.app.world_mut().resource_mut::<Messages<Say>>().drain().filter(|s| s.who == "Officer"));
+    }
+    assert_eq!((g.arrested, g.attacks, g.stars()), (1, 0, 0), "{lines:?}");
+    // Each thing once, and it says to whom.
+    assert!((1..=2).contains(&lines.len()), "{lines:?}");
+    assert!(lines.iter().all(|l| l.kind == Spoken::Street && l.text.starts_with("[To a crook] ")), "{lines:?}");
 }

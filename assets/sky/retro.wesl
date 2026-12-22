@@ -620,6 +620,9 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     light += beam(in.world, n) + LAMP_LIGHT * bulb_light(in.world, n) * 0.85 * (0.35 + 0.65 * night);
     if (indoors) { light = room_light(room, in.world, n); }
     light += spots(in.world, n);
+    // Searchlight, street lamps and torches on one spot do not burn it out at night: the paving stays to be seen.
+    let peak = max(light.r, max(light.g, light.b));
+    if (peak > 1.0) { light *= mix(1.0, (1.15 - 0.15 * exp(1.0 - peak)) / peak, night); }
     var c = base * mix(light, vec3<f32>(1.0), glow);
 
     if (reflects > 0.0) {

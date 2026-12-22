@@ -92,6 +92,7 @@ impl Hound {
 /// What the rest of the police know of the dog.
 #[derive(Default)]
 pub struct Kennel {
+    at: Option<Vec2>,
     used: bool,
     look_at: f64,
     held: Option<Entity>,
@@ -101,6 +102,10 @@ pub struct Kennel {
 impl Kennel {
     pub fn holds(&self) -> bool {
         self.held.is_some()
+    }
+    /// Where the dog is: officers leave it some room.
+    pub fn at(&self) -> Option<Vec2> {
+        self.at
     }
 }
 
@@ -118,6 +123,7 @@ pub fn dogs(
 ) {
     let p = &mut *police;
     let now = clock.seconds;
+    p.tactics.dog.at = dogs.iter().next().map(|d| flat(d.1.at));
     let Some(mark) = &p.mark else { return };
     let (there, on_foot) = (mark.at, mark.car.is_none() && !mark.flies && !mark.swims && !mark.dives && !mark.dead);
     let hunted = p.level.stars() >= dog::FROM_STARS

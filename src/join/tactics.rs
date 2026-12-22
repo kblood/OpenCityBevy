@@ -270,8 +270,9 @@ fn torches(
     shine(&mut lamps.0, near.iter().map(|(_, b)| b.at + way(b) * 4.5 + Vec3::Y * 1.6));
     if pool.is_empty() {
         let mut b = Builder::default();
-        b.block(Vec3::ZERO, Vec3::new(0.05, 0.05, 0.22), Paint::new(0x1b1d20, Layer::Plain));
-        b.block(Vec3::new(0.0, 0.0, 0.13), Vec3::new(0.08, 0.08, 0.05), Paint::new(BEAM, Layer::Plain).code(LAMP));
+        // Larger than a real one, or it is less than a point of the picture some steps away.
+        b.block(Vec3::ZERO, Vec3::new(0.07, 0.07, 0.3), Paint::new(0x1b1d20, Layer::Plain));
+        b.block(Vec3::new(0.0, 0.0, 0.18), Vec3::new(0.14, 0.14, 0.07), Paint::new(BEAM, Layer::Plain).code(GLOW));
         let torch = dress(&stage, &mut meshes, b.finish());
         for _ in 0..TORCHES {
             let parts = (torch.clone(), MeshTag::new(TAG_TINT | TAG_LAMPS | 0xff_ffff), Transform::IDENTITY, Visibility::Hidden, Moves);
@@ -288,7 +289,7 @@ fn torches(
         // In the left hand; the right one is for the weapon.
         let ahead = way(b);
         let left = Vec3::new(ahead.z, 0.0, -ahead.x);
-        let place = b.at + ahead * 0.38 + left * 0.27 + Vec3::Y * 1.12;
+        let place = b.at + ahead * 0.46 + left * 0.3 + Vec3::Y * 1.2;
         at.set_if_neq(Transform::from_translation(place).with_rotation(Quat::from_rotation_y(b.yaw)));
         visible.set_if_neq(Visibility::Visible);
     }

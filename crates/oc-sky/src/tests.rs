@@ -622,6 +622,16 @@ fn mirrored_signs_of_a_row_lie_side_by_side() {
 }
 
 #[test]
+fn many_lights_on_one_spot_do_not_burn_it_out_at_night() {
+    let text = "light *= mix(1.0, (1.15 - 0.15 * exp(1.0 - peak)) / peak, night);";
+    let (before, after) = RETRO.split_once(text).expect("the limit");
+    assert!(before.contains("light += spots(in.world, n);") && after.contains("var c = base * mix(light"), "after the last light");
+    // The same sum: it begins where the light did, always grows, and ends below what makes the paving white.
+    let limit = |peak: f32| 1.15 - 0.15 * (1.0 - peak).exp();
+    assert!((limit(1.0) - 1.0).abs() < 1e-6 && limit(2.0) > limit(1.5) && limit(9.0) <= 1.15);
+}
+
+#[test]
 fn the_three_qualities_differ() {
     let (day, of) = (look(12.0, &Air::default()), |quality: u8| Picture { quality, ..Picture::default() });
     let ends = [0, 1, 2].map(|q| of(q).haze(&day, 1.7).1);
