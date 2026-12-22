@@ -69,7 +69,7 @@ pub fn balance(to: Vec3, right: Vec3) -> (f32, f32) {
 
 /// How much a wall counts: all of it near by, less from afar, where the sound also comes over the roofs and round the corners.
 fn shadow(distance: f32) -> f32 {
-    1.0 - 0.6 * ((distance - 40.0) / 160.0).clamp(0.0, 1.0)
+    1.0 - 0.5 * ((distance - 40.0) / 260.0).clamp(0.0, 1.0)
 }
 
 /// What the air leaves of the high notes.
@@ -165,7 +165,7 @@ mod tests {
             let place = Some(Place::new(Vec3::Z * distance, 1e5, 2e5));
             hear(&Ear::default(), place, 1.0, 1.0, OPEN, 1.0).left / hear(&Ear::default(), place, 1.0, 1.0, OPEN, 0.0).left
         };
-        assert!((lost(30.0) - 0.4).abs() < 1e-3 && (lost(250.0) - 0.76).abs() < 1e-3);
+        assert!((lost(30.0) - 0.4).abs() < 1e-3 && (lost(300.0) - 0.7).abs() < 1e-3);
     }
 
     #[test]

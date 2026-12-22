@@ -160,12 +160,12 @@ fn a_city_hears_shots_and_explosions_far_away() {
     let (near, far) = (pistol(HERE + Vec3::Z * 25.0), pistol(HERE + Vec3::Z * 250.0));
     let hidden = pistol(round_the_corner(250.0));
     let (n, f, h) = (over(&near, &day), over(&far, &day), over(&hidden, &day));
-    assert!((0.0..6.0).contains(&f) && (-1.0..6.0).contains(&h) && n - f > 7.0, "pistol at 25 m {n}, at 250 m {f}, behind houses {h}");
+    assert!((1.0..7.0).contains(&f) && (1.0..7.0).contains(&h) && n - f > 7.0, "pistol at 25 m {n}, at 250 m {f}, behind houses {h}");
     assert!((0.72..0.76).contains(&when_first(&far)), "{}", when_first(&far));
 
     let (near, far, across) = (blast(round_the_corner(70.0)), blast(round_the_corner(250.0)), blast(round_the_corner(600.0)));
     let (n, f, a) = (over(&near, &day), over(&far, &day), over(&across, &day));
-    assert!(f > 4.0 && n - f > 4.0 && a < f - 5.0, "explosion at 70 m {n}, at 250 m {f}, at 600 m {a}");
+    assert!(f > 1.0 && n - f > 4.0 && a < f - 5.0, "explosion at 70 m {n}, at 250 m {f}, at 600 m {a}");
     // Across the whole town it is a rumble below the traffic's hum, but there.
     let rumble = level(&across).into_iter().fold(f32::MIN, f32::max);
     assert!((-48.0..-30.0).contains(&rumble) && when_first(&across) > 1.7, "{rumble}");
