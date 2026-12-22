@@ -186,6 +186,14 @@ fn every_hideout_can_be_reached_and_left_and_nobody_gets_trapped() {
 }
 
 #[test]
+fn the_rooms_the_story_names_are_there() {
+    for (id, name) in [("depot", "cell"), ("sunray-motel", "cell"), ("sunray-motel", "transmitter"), ("sawgrass-tower", "last door")] {
+        let l = LAYOUTS.iter().find(|l| l.id == id).unwrap();
+        assert!(l.marks.iter().any(|m| m.0 == name), "{id}/{name}");
+    }
+}
+
+#[test]
 fn guards_can_walk_their_rounds_and_the_car_has_a_free_way() {
     for id in LAYOUTS.iter().map(|l| l.id) {
         let Place { l, nav, world } = place(id);
