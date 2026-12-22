@@ -16,6 +16,7 @@ pub mod smoke;
 pub mod stage;
 pub mod start;
 pub mod systems;
+pub mod timetable;
 pub mod watch;
 pub mod window_check;
 

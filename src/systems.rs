@@ -1,7 +1,7 @@
 //! The systems that make the city live, in the order their plugins are added, and what joins them. The order inside a frame comes
 //! from [`Phase`](oc_contract::Phase), not from here.
 
-use crate::join::JoinPlugin;
+use crate::{join::JoinPlugin, timetable};
 use bevy::prelude::*;
 use oc_economy::save::Store;
 use std::path::PathBuf;
@@ -15,7 +15,18 @@ pub struct SystemsPlugin {
 
 impl Plugin for SystemsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
+        timetable::claim(app, "core");
+        // One plugin after the other, so that the time table knows whose systems are whose. Brackets may group them as in Bevy.
+        macro_rules! add {
+            ($(,)?) => {};
+            (($($group:tt)*) $(, $($rest:tt)*)?) => {{ add!($($group)*); add!($($($rest)*)?); }};
+            ($plugin:expr $(, $($rest:tt)*)?) => {{
+                app.add_plugins($plugin);
+                timetable::claim(app, &timetable::row_name(stringify!($plugin)));
+                add!($($($rest)*)?);
+            }};
+        }
+        add!((
             oc_sky::plugin::SkyPlugin,
             oc_traffic::plugin::TrafficPlugin,
             oc_vehicles::plugin::VehiclesPlugin,

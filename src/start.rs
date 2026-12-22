@@ -1,6 +1,6 @@
 //! Puts the game together, for the program and for the tests that play all of it.
 
-use crate::{core, game, smoke, systems};
+use crate::{core, game, smoke, systems, timetable};
 use bevy::{
     app::{PluginGroupBuilder, ScheduleRunnerPlugin, TaskPoolPlugin},
     audio::{AudioPlugin, AudioSource},
@@ -48,6 +48,10 @@ pub fn add_bare(app: &mut App, assets: &Path, threads: usize) {
 
 /// The game itself, after Bevy's plugins. An `automatic` run is silent, and nothing of the player's own is read or written.
 pub fn add_game(app: &mut App, assets: &Path, bare: bool, automatic: bool) {
+    if bare {
+        app.init_resource::<timetable::Timetable>();
+        timetable::claim(app, "bevy");
+    }
     let mut saves = None;
     if automatic {
         saves = Some(Store::new(std::env::temp_dir().join(format!("opencity-bevy-{}", std::process::id()))));
