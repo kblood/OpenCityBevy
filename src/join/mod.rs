@@ -1,7 +1,7 @@
 //! Joins the systems to each other. A system knows only the contract; what one offers beyond it, and another needs, is copied
 //! here. Nothing here decides anything about the game.
 
-use crate::core::Between;
+use crate::{core::Between, game::Game};
 use bevy::prelude::*;
 use oc_contract::*;
 
@@ -13,6 +13,7 @@ pub mod copter;
 pub mod den;
 pub mod estate;
 pub mod fight;
+pub mod rumble;
 pub mod saves;
 pub mod shapes;
 pub mod solids;
@@ -85,6 +86,8 @@ impl Plugin for JoinPlugin {
                 ),
             )
             .add_systems(Update, estate::story_end.in_set(Between::Begin))
+            .add_message::<bevy::input::gamepad::GamepadRumbleRequest>()
+            .add_systems(Update, rumble::rumble.in_set(Phase::Show).run_if(resource_exists::<Game>))
             .add_systems(Startup, air::lamps)
             .init_resource::<solids::Hidden>()
             .init_resource::<solids::Dark>();

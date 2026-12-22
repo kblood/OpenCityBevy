@@ -32,7 +32,7 @@ pub(super) fn hands(
         prompt.offer(FIRST, "E  TAKE THE DIVING TANK");
         if pressed.now(Action::Interact) {
             dive.tank = true;
-            notice.write(Notice { text: "DIVING TANK · AIR FOR TWO MINUTES".into(), big: false, answer: false });
+            notice.write(Notice { text: "DIVING TANK · AIR FOR TWO MINUTES".into(), big: false, answer: true });
             sound.write(PlaySound { name: "metal_light".into(), at: Some(TANK), volume: 0.7, pitch: 1.0 });
         }
     }

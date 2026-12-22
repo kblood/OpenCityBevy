@@ -26,6 +26,8 @@ pub struct Settings {
     /// Mouse and stick speed, 1 to 20; 10 is normal.
     pub mouse: u8,
     pub invert: bool,
+    /// The pad shakes in crashes, when hurt and when shooting.
+    pub rumble: bool,
     pub subtitles: bool,
     /// Less shaking, flashing and wobble.
     pub calm: bool,
@@ -48,6 +50,7 @@ impl Default for Settings {
             voices: 10,
             mouse: 10,
             invert: false,
+            rumble: true,
             subtitles: true,
             calm: false,
             round_map: true,

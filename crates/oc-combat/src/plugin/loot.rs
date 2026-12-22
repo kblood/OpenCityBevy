@@ -132,7 +132,7 @@ pub fn pick_up(
             Loot::Weapon(id, _) => find(id).map_or(id.clone(), |w| w.name.to_string()),
         };
         out.sound("pickup", at, 0.6);
-        notice.write(Notice { text, big: false, answer: false });
+        notice.write(Notice { text, big: false, answer: true });
     }
 }
 
