@@ -34,7 +34,7 @@ type Scenes<'w, 's> = Query<
 /// Is the player's gun on it?
 fn aimed(held: Option<&Held>, view: Option<&View>, hero: &Body, at: Vec3) -> bool {
     let (Some(held), Some(view)) = (held, view) else { return false };
-    if !held.aiming || held.weapon.is_empty() || hero.at.distance(at) > AIM_REACH {
+    if !held.threatens() || hero.at.distance(at) > AIM_REACH {
         return false;
     }
     let way = at + Vec3::Y * 0.9 - view.eye;

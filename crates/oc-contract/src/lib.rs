@@ -168,6 +168,12 @@ pub struct Held {
     pub spare: u32,
     pub aiming: bool,
 }
+impl Held {
+    /// Is somebody held at the point of it? Nobody puts their hands up for a smoke can or a road flare.
+    pub fn threatens(&self) -> bool {
+        self.aiming && !matches!(self.weapon.as_str(), "" | "smoke" | "flare")
+    }
+}
 
 /// Marks on the map. Each system replaces its own key and removes it when done.
 #[derive(Resource, Clone, Debug, Default)]
@@ -766,6 +772,14 @@ mod tests {
             assert_eq!(x, b.unit());
             assert!((0.0..1.0).contains(&x));
         }
+    }
+
+    #[test]
+    fn only_what_does_harm_threatens() {
+        let held = |weapon: &str, aiming| Held { weapon: weapon.into(), aiming, ..Held::default() };
+        assert!(["pistol", "flaregun", "taser", "knife", "grenade", "firebottle"].iter().all(|w| held(w, true).threatens()));
+        assert!(["", "smoke", "flare"].iter().all(|w| !held(w, true).threatens()));
+        assert!(!held("pistol", false).threatens());
     }
 
     #[test]

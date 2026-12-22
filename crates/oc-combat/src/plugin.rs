@@ -92,6 +92,7 @@ impl Plugin for CombatPlugin {
                 shots::shoot,
                 blows::strike,
                 throw::launch,
+                throw::forget,
                 throw::shot_at,
                 throw::fly,
                 throw::burn,
@@ -177,6 +178,8 @@ pub struct Combatant {
     shake: Shake,
     /// The arm goes back for a throw until then, and when the last one left the hand.
     wind: Option<f64>,
+    /// What the player's arm goes back with.
+    winds: Option<crate::throw::Thing>,
     threw: f64,
     /// The act written here last, so that nobody else's is undone.
     act: Option<Act>,

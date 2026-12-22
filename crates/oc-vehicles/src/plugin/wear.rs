@@ -136,8 +136,12 @@ pub(super) fn blasts(
             let local = inside(body, b.at);
             let half = facts.half();
             let near = Vec3::new(local.x.clamp(-half.x, half.x), local.y, local.z.clamp(facts.z[0], facts.z[1]));
-            let f = blast::strength(local.distance(near), b.size);
-            if f <= 0.0 || damage.stage == Stage::Wreck || blast::sheltered(&town.solids, middle, body.at + Vec3::Y) {
+            let mut f = blast::strength(local.distance(near), b.size);
+            if f <= 0.0 || damage.stage == Stage::Wreck {
+                continue;
+            }
+            f *= blast::passes(&town.solids, middle, body.at + Vec3::Y, blast::sheltered);
+            if f <= 0.0 {
                 continue;
             }
             near_cars.push((id, local, f, damage.catches(facts, f)));
@@ -179,7 +183,11 @@ pub(super) fn blasts(
         for (who, body, player, seated) in &folk {
             let at = body.at + Vec3::Y;
             let mut f = blast::strength(at.distance(middle), b.size);
-            if f <= 0.0 || blast::covered(&town.solids, middle, at) {
+            if f <= 0.0 {
+                continue;
+            }
+            f *= blast::passes(&town.solids, middle, at, blast::covered);
+            if f <= 0.0 {
                 continue;
             }
             // The metal of a car takes half.

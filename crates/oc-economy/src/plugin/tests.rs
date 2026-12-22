@@ -275,6 +275,23 @@ fn a_till_is_robbed_with_a_gun_and_the_keeper_phones_later() {
 }
 
 #[test]
+fn nobody_gives_the_till_away_for_a_smoke_can_or_a_flare() {
+    let mut g = Game::new("can", counter_of("gas-1"));
+    let staff =
+        |q: Query<(Entity, &Body, &Person)>| q.iter().find(|(_, _, p)| p.role == Role::Shopkeeper).map(|(e, b, _)| (e, b.at)).unwrap();
+    let (keeper, at) = g.app.world_mut().run_system_once(staff).unwrap();
+    let eye = g.app.world().get::<Body>(g.me).unwrap().at + Vec3::Y * 1.6;
+    *g.res_mut::<View>() = View { eye, forward: (at + Vec3::Y * 1.4 - eye).normalize() };
+    let cash = g.cash();
+    for weapon in ["smoke", "flare"] {
+        *g.res_mut::<Held>() = Held { weapon: weapon.into(), aiming: true, ..default() };
+        g.run(2.0);
+        assert_ne!(g.app.world().get::<Act>(keeper), Some(&Act::HandsUp), "{weapon}");
+        assert_eq!((g.res::<Heard>().crimes.len(), g.res::<Heard>().calls, g.cash()), (0, 0, cash), "{weapon}");
+    }
+}
+
+#[test]
 fn a_bought_car_is_kept_saved_and_loaded() {
     use Action::*;
     let mut g = Game::new("car", counter_of("dealer"));
