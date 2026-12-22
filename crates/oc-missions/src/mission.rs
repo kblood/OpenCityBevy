@@ -330,9 +330,13 @@ pub enum What {
         to: Place,
         radius: f32,
     },
+    /// No stars any more; or so many `seconds` have gone, where a helicopter may come that nobody can outrun. The goal after it says
+    /// who calls the police off.
     LoseWanted {
         #[serde(default)]
         hint: Option<Place>,
+        #[serde(default)]
+        seconds: Option<f32>,
     },
     Collect {
         at: Vec<Place>,
@@ -585,7 +589,9 @@ impl Mission {
                 }
             }
             match &goal.what {
-                What::Survive { seconds } | What::Protect { seconds, .. } if *seconds <= 0.0 => {
+                What::Survive { seconds } | What::Protect { seconds, .. } | What::LoseWanted { seconds: Some(seconds), .. }
+                    if *seconds <= 0.0 =>
+                {
                     return Err(wrong("needs seconds".into()));
                 }
                 What::Collect { at, .. } if at.is_empty() => return Err(wrong("nothing to collect".into())),
@@ -632,7 +638,7 @@ impl Mission {
                 What::Lead { to, .. } | What::Take { at: to, .. } if sail(to) => all.push((name, to, Ground::Boat)),
                 What::Follow { to, .. } | What::Lead { to, .. } => all.push((name, to, foot)),
                 What::Escape { to, from, .. } => all.push((name, to, driven(from, n).unwrap_or(Ground::Car))),
-                What::LoseWanted { hint: Some(to) } => all.push((name, to, Ground::Car)),
+                What::LoseWanted { hint: Some(to), .. } => all.push((name, to, Ground::Car)),
                 What::Chase { to, who, .. } => {
                     let on = driven(who, n).unwrap_or(foot);
                     all.extend(to.iter().map(|p| (name.clone(), p, on)));

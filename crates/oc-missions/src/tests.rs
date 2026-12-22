@@ -200,6 +200,25 @@ fn every_mission_can_be_won() {
     }
 }
 
+/// The police helicopter is faster than the jet ski and the seaplane: whoever does not lose it holds out, and Stroud sends it home.
+#[test]
+fn nobody_has_to_outrun_the_helicopter_after_the_regatta() {
+    let m = missions().remove("the-regatta").expect("the mission");
+    let flight = m.goals.iter().position(|g| matches!(g.what, What::LoseWanted { .. })).expect("the flight");
+    for way in [WAYS[0], WAYS[4]] {
+        let mut world = World::new(&m, way);
+        world.play_to(flight);
+        assert_eq!((world.run.goal, world.s.stars), (flight, 3));
+        let (mut seconds, mut said) = (0.0, vec![]);
+        while world.run.goal == flight && seconds < 60.0 {
+            said = world.step();
+            seconds += world.s.dt;
+        }
+        assert!((39.0..45.0).contains(&seconds) && world.s.stars == 0, "{seconds} s, {} stars", world.s.stars);
+        assert!(said.iter().any(|e| matches!(e, Event::Say(who, _) if who == "Stroud")), "{said:?}");
+    }
+}
+
 /// Whether somebody has a part from this goal on, whatever was chosen before it.
 fn has_part(runs: &mut [Run], id: &str, goal: usize) -> bool {
     runs.iter_mut().any(|run| {
