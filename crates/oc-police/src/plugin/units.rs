@@ -256,6 +256,29 @@ fn errand(p: &mut Police, unit: &mut Unit, at: Vec2, now: f64) -> Option<Errand>
     }
 }
 
+/// How far ahead a car stands or creeps at the kerb to let us by, when the road beside it is free.
+fn pulled_over(p: &Police, solids: &Solids, me: Entity, body: &Body, unit: &Unit, mark: Option<Entity>) -> Option<f32> {
+    let at = flat(body.at);
+    let nose = crate::ahead(body.yaw);
+    let place = |d: f32, side: f32| {
+        let (on, yaw) = unit.go.path.sample((unit.go.s + d).min(unit.go.path.length()));
+        on + right(yaw) * side
+    };
+    let far = |c: &CarSeen| (c.plan.at - at).dot(nose);
+    let there = p.cars.iter().filter(|c| c.who != me && Some(c.who) != mark && c.keeper == Keeper::Civilian);
+    let slow = there.filter(|c| c.velocity.length() < 3.0 && (8.0..40.0).contains(&far(c)));
+    let first = slow.filter(|c| c.plan.holds(place(far(c), 0.0), 1.1)).min_by(|a, b| far(a).total_cmp(&far(b)))?;
+    let beside = far(first) + 14.0;
+    // Those who come towards us need twice as much room.
+    let free = p.cars.iter().filter(|c| c.who != me && c.who != first.who).all(|c| {
+        let reach = beside + (-c.velocity.dot(nose)).max(0.0) * 3.0;
+        (1..).map(|n| n as f32 * 3.0).take_while(|d| *d < reach).all(|d| !c.plan.holds(place(d, -2.7), 1.1))
+    });
+    let (low, high) = (body.at.y + 0.4, body.at.y + 1.4);
+    let open = |d: &f32| solids.slide(place(*d, -2.7), 0.9, low, high).1.is_none();
+    (free && (1..).map(|n| n as f32 * 1.8).take_while(|d| *d < beside).all(|d| open(&d))).then_some(far(first))
+}
+
 /// How far the way ahead is free, along the path the car is about to take.
 fn room(p: &Police, solids: &Solids, me: Entity, body: &Body, unit: &Unit, ram: Option<Entity>) -> f32 {
     let (at, half) = (flat(body.at), body.half.z);
@@ -460,6 +483,13 @@ pub fn plan(
         };
         // From three stars they do not mind a bump.
         let ram = suspects_car.filter(|_| unit.duty == Duty::Respond && p.level.stars() >= 3);
+        if vehicle.siren
+            && unit.go.side == 0.0
+            && !unit.go.backing()
+            && let Some(far) = pulled_over(p, &town.solids, car, body, unit, suspects_car)
+        {
+            unit.go.overtake(far);
+        }
         let free = room(p, &town.solids, car, body, unit, ram);
         unit.order = if unit.parked() { Order::default() } else { unit.go.steer(at, body.yaw, unit.speed, pace, short, free, dt) };
         if unit.go.backing() && blocked(p, &town.solids, car, body, -1.0) {
