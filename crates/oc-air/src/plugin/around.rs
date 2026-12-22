@@ -103,6 +103,7 @@ pub(super) fn prompts(
     mut field: ResMut<Field>,
     mut prompt: ResMut<Prompt>,
     me: Me,
+    acts: Query<&Act>,
     mut crafts: Query<(Entity, &mut Aircraft, &Vehicle)>,
     mut ask: Ask,
 ) {
@@ -130,8 +131,12 @@ pub(super) fn prompts(
         }
         return;
     }
+    // Whoever is being arrested or lies on the ground opens no door: the same keys break them free.
+    if acts.get(who).is_ok_and(|a| matches!(a, Act::HandsUp | Act::Cuffed | Act::Limp)) {
+        return;
+    }
     let near = |a: &Aircraft| a.craft.speed() < 2.0 && a.craft.soaked == 0.0 && at_door(&a.craft, hangar.spec(a.kind), body.at, 2.0);
-    if let Some((car, mut a, vehicle)) = crafts.iter_mut().find(|c| near(&c.1)) {
+    if let Some((car, mut a, vehicle)) = crafts.iter_mut().find(|c| c.2.shape > 0.0 && near(&c.1)) {
         let name = hangar.spec(a.kind).name.to_uppercase();
         // The story brings the key.
         if a.locked && vehicle.keeper != Keeper::Story {

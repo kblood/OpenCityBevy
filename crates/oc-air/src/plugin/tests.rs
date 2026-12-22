@@ -237,6 +237,29 @@ fn a_visitor_that_rests_can_be_taken() {
 }
 
 #[test]
+fn no_door_opens_for_the_arrested_or_in_a_wreck() {
+    let pad = SPOTS[1].at;
+    let (mut app, me) = app(pad + Vec3::new(0.0, 0.0, 1.5));
+    assert!(prompt(&app).starts_with("F  FLY"), "{}", prompt(&app));
+    for act in [Act::HandsUp, Act::Cuffed, Act::Limp] {
+        *app.world_mut().get_mut::<Act>(me).unwrap() = act;
+        tap(&mut app, Action::EnterCar);
+        assert_eq!((prompt(&app), heard(&app).got_in), ("", 0));
+    }
+    *app.world_mut().get_mut::<Act>(me).unwrap() = Act::Move;
+    run(&mut app, 0.1);
+    assert!(prompt(&app).starts_with("F  FLY"), "{}", prompt(&app));
+    let world = app.world_mut();
+    for (at, mut vehicle) in world.query_filtered::<(&Body, &mut Vehicle), With<Aircraft>>().iter_mut(world) {
+        if at.at.distance(pad) < 5.0 {
+            vehicle.shape = 0.0;
+        }
+    }
+    run(&mut app, 0.1);
+    assert_eq!(prompt(&app), "");
+}
+
+#[test]
 fn a_mission_gets_its_aircraft_and_its_passenger() {
     let (mut app, me) = app(Vec3::new(632.0, SEA + 0.55, DOCK_Z + 1.2));
     // The one at the dock belongs to the story for now: no lock, no theft, and nobody takes it away.
