@@ -88,19 +88,29 @@ reads 3 after nine
 shot 51-the-poachers-job
 tap backspace
 wait 0.5
+# Bare hands: nothing rattles, and one runs faster.
+grip tab
+swing 0 0.25
+wait 0.3
+grip off
+wait 0.6
 hour 21.8
-# The poacher comes while nobody looks.
+# The poacher comes while nobody looks: the place lies to the north, the view goes south.
 blip hunting/job 30
-turn 180
+turn 0
 wait 2
 blip hunting/job 26
 wait 1
 shot 52-poacher-by-the-hide
-hold c+w 9
+# Low to within seven metres: whoever runs is heard from 25 and gains only half a metre a second. Still running as the hand reaches out.
+hold c+w 16
 shot 53-creeping
+state
+grip w+shift
 catch 25 stop the poacher
 shot 54-by-the-collar
 tap e
+grip off
 reads 3 untangling
 reads 3 ranger
 wait 1
