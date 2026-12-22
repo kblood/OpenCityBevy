@@ -721,7 +721,8 @@ pub struct Rider {
 }
 
 impl Boat {
-    pub fn rider(&self, m: &Model, seat: usize) -> Rider {
+    /// `skipper`: somebody is at the helm, to hold on to.
+    pub fn rider(&self, m: &Model, seat: usize, skipper: bool) -> Rider {
         let s = &m.seats[seat.min(m.seats.len() - 1)];
         let own = Quat::from_rotation_y(s.yaw);
         let drives = seat == 0;
@@ -739,7 +740,23 @@ impl Boat {
                 lean = 0.22;
                 // The soles on the floor beside the saddle.
                 let floor = (m.deck_y - s.at.y).clamp(-0.78, -0.44);
-                (if drives { pair(0.30, 0.34, 0.50) } else { pair(0.18, 0.05, 0.27) }, pair(0.33, floor, 0.08))
+                let hands = if drives {
+                    pair(0.30, 0.34, 0.50)
+                } else {
+                    let front = m.seats[0].at - s.at;
+                    if front.z > 0.7 {
+                        // On the back of the seat in front.
+                        pair(0.14, front.y + 0.27, front.z - 0.38)
+                    } else if skipper {
+                        // Round the waist of whoever drives.
+                        lean = 0.34;
+                        pair(0.18, front.y + 0.19, front.z - 0.05)
+                    } else {
+                        // On the thighs.
+                        pair(0.27, -0.10, 0.16)
+                    }
+                };
+                (hands, pair(0.33, floor, 0.08))
             }
             Pose::Stand => {
                 hip.y += 0.93;
