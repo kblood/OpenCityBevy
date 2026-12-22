@@ -196,7 +196,7 @@ pub fn tell(
         let near = |who: u64| police.folk.iter().any(|f| f.who.to_bits() == who && !f.dead && f.at.distance(mark.at) < HEARD);
         let calls = police.level.calls().iter().filter(|c| !c.official && near(c.who));
         next.call = calls.map(|c| c.progress(clock.seconds)).max_by(f32::total_cmp);
-        next.free = police.arrest.filter(|_| !police.surrender).map(|a| a.struggle.free.clamp(0.0, 1.0));
+        next.free = police.arrest.filter(|_| !police.surrender && police.busted.is_none()).map(|a| a.struggle.free.clamp(0.0, 1.0));
     }
     watch.set_if_neq(next);
 }

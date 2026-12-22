@@ -265,7 +265,8 @@ fn route() -> Vec<Do> {
         stand(238.0, 260.6, 95.0, -0.12),
         Wait(0.5),
         Shot("31-helicopter-360"),
-        stand(227.7, 146.0, 180.0, 0.05),
+        // Between two trees of the pavement, with the entrance and the blue board in front.
+        stand(226.0, 136.6, 0.0, -0.14),
         Wait(1.0),
         Shot("32-police-station-360"),
         stand(157.0, 62.5, 90.0, -0.03),

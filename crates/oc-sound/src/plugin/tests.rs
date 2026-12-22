@@ -31,6 +31,17 @@ fn road() -> Tile {
     }
 }
 
+/// A moment in which every station plays a song for a while yet. The radio of a test never looks at the real clock: whether a host
+/// speaks must not depend on when the test runs.
+fn calm() -> f64 {
+    static CALM: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+    *CALM.get_or_init(|| {
+        let stations = radio::stations();
+        let sings = |t: &f64| stations.iter().map(|s| s.on_air(*t)).all(|air| air.line.is_none() && air.left > 30.0);
+        (0..5000).map(|i| 1.798e9 + i as f64 * 10.0).find(sings).unwrap()
+    })
+}
+
 impl Game {
     fn new() -> Game {
         let mut app = App::new();
@@ -52,6 +63,7 @@ impl Game {
             said.0.extend(says.read().map(|s| s.text.clone()));
         });
         app.insert_resource(Muted).add_plugins(SoundPlugin);
+        app.world_mut().resource_mut::<Studio>().wall = Some(calm());
         Game(app)
     }
 
@@ -216,11 +228,7 @@ fn news_come_when_a_radio_is_heard() {
     const TEXT: &str = "The diner got a letter today.";
     let mut game = Game::new();
     let (me, truck, car) = (game.player(), game.car("army_truck", Vec3::X * 2.0), game.car("mote_hatch", Vec3::X * -2.0));
-    // A moment in which every station plays a song for a while yet.
-    let stations = radio::stations();
-    let calm = |t: &f64| stations.iter().map(|s| s.on_air(*t)).all(|air| air.line.is_none() && air.left > 30.0);
-    let now = (0..5000).map(|i| 1.798e9 + i as f64 * 10.0).find(calm).unwrap();
-    game.0.world_mut().resource_mut::<Studio>().wall = Some(now);
+    let (stations, now) = (radio::stations(), calm());
     game.tell(RadioNews { station: "low-tide".into(), text: TEXT.into() });
     // An army truck has an engine and doors, but no radio.
     game.enter(me, truck);
