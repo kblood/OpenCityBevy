@@ -628,7 +628,7 @@ pub fn cuff(
             p.arrest = Some(arrest);
             p.busted = Some(now);
             out.cuffed.write(Cuffed { who: mark.who });
-            out.notice.write(oc_contract::Notice { text: "BUSTED".into(), big: true });
+            out.notice.write(oc_contract::Notice { text: "BUSTED".into(), big: true, answer: false });
             out.noise("cuffs", mark.at);
         }
     }

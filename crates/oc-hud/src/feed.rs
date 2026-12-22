@@ -71,6 +71,18 @@ impl Feed {
         }
     }
 
+    /// Takes the place of the notice that is up; those that wait stay in line.
+    pub fn answer(&mut self, text: &str, big: bool) {
+        let text = text.trim();
+        if text.is_empty() {
+            return;
+        }
+        self.notices.pop_front();
+        self.notices.retain(|n| n.text != text);
+        self.notices.push_front(NoticeShown { text: text.into(), big });
+        self.notice_for = 0.0;
+    }
+
     /// Mission lines go before warnings, warnings before the street, and equals in the order they came.
     pub fn say(&mut self, who: &str, text: &str, seconds: f32, rank: Rank) {
         let (who, text) = (who.trim(), text.trim());
