@@ -6,7 +6,7 @@ use crate::{
     car::{Car, Model},
     core::{Built, Fleet},
     look::*,
-    stage::{CarParts, CutOpen, DETAIL_DISTANCE, Drawn, Pieces, Stage, sooty},
+    stage::{CarParts, CutOpen, Drawn, Pieces, Stage, sooty},
 };
 use bevy::{camera::primitives::Aabb, mesh::MeshTag, prelude::*};
 use oc_contract::{Vehicle, View};
@@ -17,6 +17,9 @@ use oc_workshop::{
     wants::{Trying, Tuned},
 };
 use std::{borrow::Cow, collections::HashMap, f32::consts::TAU};
+
+/// Nearer than this a car gets its looks, at every quality: its second colour is seen from afar.
+const SEEN: f32 = 125.0;
 
 /// The parts of the query that say what is fitted.
 pub type Shown = (Option<&'static Tuned>, Option<&'static Trying>);
@@ -248,7 +251,7 @@ pub(crate) fn dress(
 ) {
     let standard = Tune::default();
     for (entity, ((car, built, vehicle), mut parts, damage, seen, coated, open)) in &mut cars {
-        if car.position.distance_squared(view.eye) > DETAIL_DISTANCE * DETAIL_DISTANCE {
+        if car.position.distance_squared(view.eye) > SEEN * SEEN {
             continue;
         }
         let model = &fleet.models[built.model];

@@ -351,7 +351,7 @@ fn the_murk_leaves_alone_what_is_not_its_own() {
     let before = rows;
     Murk::default().dim(&mut rows);
     assert_eq!(rows, before, "in the air there is none");
-    Murk { deep: Some(6.0), lamp: Some((Vec3::ONE, Vec3::Z)) }.dim(&mut rows);
+    Murk { deep: Some(6.0), lamp: Some((Vec3::ONE, Vec3::Z)), want: 0.0 }.dim(&mut rows);
     let own = |rows: &[Vec4; LOOK]| [rows[8].w, rows[15].w, rows[27].w, rows[2].w, rows[3].w];
     assert_eq!(own(&rows), own(&before), "the lamp shines, and the picture costs what it did");
     assert!(rows[8].truncate() == Vec3::Z && rows[4].w <= CLEAR);
