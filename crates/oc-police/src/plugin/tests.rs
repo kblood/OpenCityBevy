@@ -11,7 +11,7 @@ use oc_city::{
     export::City,
 };
 use oc_contract::{
-    Blips, Crash, CrimeKind, Died, Fired, GotIn, GotOut, Health, Owner, Pedals, Prompt, Release, Restored, View, Walk, Weather,
+    Blips, Crash, CrimeKind, Died, Fired, GotIn, GotOut, Health, OffRoad, Owner, Pedals, Prompt, Release, Restored, View, Walk, Weather,
 };
 use std::sync::Arc;
 
@@ -237,6 +237,29 @@ fn a_call_brings_one_car_after_a_delay_and_the_officers_cuff_a_quiet_suspect() {
     assert_eq!((g.cuffed, g.attacks), (1, 0), "arrested without a shot");
     // Nobody answers `Cuffed` here, so the police bring the player to the station themselves.
     assert_eq!((g.stars(), g.app.world().resource::<PlayerHeld>().by), (0, None));
+}
+
+#[test]
+fn the_dispatcher_says_what_was_stolen() {
+    for (off_road, words) in [(None, "Stolen car"), (Some(OffRoad::Boat), "Stolen boat"), (Some(OffRoad::Aircraft), "Stolen aircraft")] {
+        let mut g = Game::new(vec![]);
+        let witness = Game::put(&mut g.app, Role::Civilian, Vec3::new(20.0, 0.0, -90.0), 0.0);
+        let car = g.app.world_mut().spawn_empty().id();
+        if let Some(kind) = off_road {
+            g.app.world_mut().entity_mut(car).insert(kind);
+        }
+        g.app.world_mut().entity_mut(g.me).insert(Seated { car, seat: 0 });
+        g.run(0.1);
+        let crime = g.crime(CrimeKind::CarTheft, g.me);
+        g.send(crime);
+        g.send(Report { who: witness, crime, calls_in_seconds: 0.2 });
+        let mut said = String::new();
+        for _ in 0..20 {
+            g.run(0.05);
+            said.extend(g.app.world_mut().resource_mut::<Messages<Say>>().drain().map(|s| s.text));
+        }
+        assert!(said.starts_with(words), "{said}");
+    }
 }
 
 #[test]
@@ -594,6 +617,10 @@ fn a_patrol_boat_comes_at_two_stars_and_takes_a_quiet_swimmer_aboard() {
         }
     }
     assert_eq!((g.cuffed, g.count::<boats::Launch>()), (1, 1));
+    g.run(1.0);
+    let world = g.app.world_mut();
+    let boat = world.query_filtered::<Entity, With<boats::Launch>>().single(world).unwrap();
+    assert_eq!(world.get::<Seated>(g.me).map(|s| (s.car, s.seat)), Some((boat, 1)), "lifted aboard");
 }
 
 #[test]

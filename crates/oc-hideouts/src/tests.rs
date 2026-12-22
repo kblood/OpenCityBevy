@@ -88,6 +88,9 @@ impl Play {
         let scene = self.scene(prey, hostile);
         self.squad.think(&scene, &mut self.news);
         for g in self.squad.guards.iter_mut().filter(|g| g.up()) {
+            if let Some((at, yaw)) = g.steps_out.take() {
+                (g.at, g.yaw) = (at, yaw);
+            }
             let o = g.order;
             let q = flat(g.at) + o.way * o.speed * DT;
             let q = self.p.world.slide(q, 0.34, g.at.y + 0.35, g.at.y + 1.76).0;
@@ -416,6 +419,11 @@ fn the_tower_has_a_public_front_three_floors_and_room_for_a_helicopter() {
     for p in grid.map(|d| flat(pad) + d) {
         assert!((world.ground(p, pad.y + 60.0, 0.0) - pad.y).abs() < 0.05, "something stands at {}", p - flat(pad));
     }
+    // The largest rotor reaches 5.4 m; seven metres around the middle nothing is higher than one's hip.
+    let round = (-14..=14).flat_map(|x| (-14..=14).map(move |z| Vec2::new(x as f32, z as f32) * 0.5)).filter(|d| d.length() <= 7.0);
+    for d in round {
+        assert!(world.ground(flat(pad) + d, pad.y + 60.0, 0.0) < pad.y + 1.0, "a rotor hits something at {d}");
+    }
     // From floor to floor only the player goes by lift; the stairs to the roof are for everybody.
     let to = |a: &str, b: &str| nav.path(world, mark(a), mark(b), false).is_some();
     assert!(!to("lobby", "vault") && to("vault", "office") && to("office", "helipad"));
@@ -437,6 +445,81 @@ fn each_searches_his_own_floor() {
         play.squad.guards.iter().zip(&home).all(|(g, y)| y - l.at.y > 50.0 || (g.at.y - y).abs() < 0.5),
         "the lobby stays in the lobby"
     );
+}
+
+#[test]
+fn help_from_outside_comes_up_by_lift_and_goes_down_again() {
+    let mut play = Play::new("sawgrass-tower", 0);
+    let l = play.p.l;
+    let (posts, end) = (play.squad.guards.len(), *l.drive.last().unwrap());
+    play.squad.raise(Some(l.heart), play.now, &mut play.news);
+    for k in 0..3 {
+        play.squad.join(true, Vec3::new(end.x + k as f32, l.at.y, end.y + 2.0), 0.0);
+        play.squad.arrived(posts + k, play.now);
+    }
+    let up = |play: &Play| play.squad.guards[posts..].iter().filter(|g| g.at.y > l.at.y + 90.0).count();
+    // The player shows up there now and then, so that they do not give up.
+    let mut first = None;
+    for t in 0..450 {
+        play.squad.last_known = Some(l.heart);
+        if t % 50 == 0 {
+            play.squad.raise(Some(l.heart), play.now, &mut play.news);
+        }
+        play.step(None, false);
+        first = first.or((up(&play) > 0).then_some(t));
+    }
+    assert!(up(&play) == 3 && first.is_some_and(|t| t > 100), "{} are up, the first after {first:?}", up(&play));
+    play.run(150.0, None, false);
+    assert!(!play.squad.alarm && up(&play) == 0, "{} are still up", up(&play));
+}
+
+#[test]
+fn nobody_shoots_through_a_comrade() {
+    // How often the one behind shoots, when the other stands so far beside the line.
+    let shots = |aside: f32| {
+        let mut play = Play::new("sawgrass-tower", 0);
+        let at = play.p.l.at;
+        let prey = Prey { at: at + Vec3::new(4.0, 0.0, -25.0), speed: 0.0, crouched: false, in_car: false, light: 1.0 };
+        play.squad.raise(Some(prey.at), play.now, &mut play.news);
+        let mut shot = 0;
+        for _ in 0..30 {
+            for (k, x, z) in [(0, -5.0, -25.0), (1, -1.0, -25.0 + aside)] {
+                let g = &mut play.squad.guards[k];
+                (g.at, g.yaw) = (at + Vec3::new(x, 0.0, z), std::f32::consts::FRAC_PI_2);
+            }
+            play.step(Some(prey), true);
+            shot += u32::from(play.squad.guards[0].order.attack.is_some());
+        }
+        shot
+    };
+    assert_eq!(shots(0.0), 0);
+    assert!(shots(2.0) > 10, "{}", shots(2.0));
+}
+
+#[test]
+fn guards_come_out_into_the_street_after_somebody() {
+    let mut play = Play::new("sunray-motel", 0);
+    let prey = Prey { at: Vec3::new(-329.5, play.p.l.at.y, -225.0), speed: 0.0, crouched: false, in_car: false, light: 1.0 };
+    assert!(play.p.nav.nearest(prey.at, 2.0).is_none() && play.p.l.holds(prey.at, 14.0), "beyond the grid, not too far away");
+    play.squad.raise(Some(prey.at), play.now, &mut play.news);
+    play.run(20.0, Some(prey), true);
+    let near = play.squad.guards.iter().map(|g| flat(g.at - prey.at).length()).fold(f32::MAX, f32::min);
+    assert!(near < 13.5 && play.squad.guards.iter().any(|g| g.sees), "{near}");
+    assert!(play.squad.guards.iter().any(|g| !g.gun && flat(g.at - prey.at).length() < 3.0), "the bats go up to him");
+}
+
+#[test]
+fn everybody_gets_a_turn_to_look_for_a_way() {
+    let mut play = Play::new("sunray-motel", 2);
+    let before: Vec<Vec3> = play.squad.guards.iter().map(|g| g.at).collect();
+    let at = play.p.l.at + Vec3::new(8.0, 0.0, -6.0);
+    for k in 0..30 {
+        // Every time somewhere else, so that all want a new way.
+        play.squad.raise(Some(at + Vec3::X * (k % 2) as f32 * 2.0), play.now, &mut play.news);
+        play.step(None, false);
+    }
+    let still: Vec<usize> = (0..before.len()).filter(|i| play.squad.guards[*i].at.distance(before[*i]) < 1.5).collect();
+    assert!(before.len() == 7 && still.len() <= 1, "{still:?} stand about");
 }
 
 // ---- eyes and ears ---------------------------------------------------------------------------------------------------------

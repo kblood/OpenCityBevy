@@ -214,3 +214,93 @@ fn a_gun_stops_traffic_one_way_or_the_other() {
     let floored = app.world().resource::<Heard>().hurries;
     assert!(ran > 0 && hands > 0 && floored > 0 && ran + hands + floored >= 12, "{ran} {hands} {floored}");
 }
+
+/// A standing queue beside the lamp, all facing +z, with `gap` metres between the bumpers.
+fn queue(app: &mut App, models: impl Iterator<Item = &'static str>, mut gap: impl FnMut() -> f32) -> Vec<Entity> {
+    let mut end = 20.0;
+    let mut place = |model: &str| {
+        let z = facts::of(model).z;
+        let at = Vec3::new(11.0, 0.0, end - z[0]);
+        end = at.z + z[1] + gap();
+        let id = car(app, "traffic", at, Vec3::ZERO, None);
+        app.world_mut().get_mut::<Vehicle>(id).unwrap().model = model.into();
+        id
+    };
+    let cars = models.map(&mut place).collect();
+    app.update();
+    cars
+}
+
+/// Runs on while thrown cars bump into their neighbours, and tells when each became a wreck.
+fn burn_out(app: &mut App, cars: &[Entity], seconds: f32) -> Vec<Option<f32>> {
+    let mut when = vec![None; cars.len()];
+    for frame in 0..(seconds / 0.05) as usize {
+        app.update();
+        for s in std::mem::take(&mut app.world_mut().resource_mut::<Heard>().shoves) {
+            let Some(i) = cars.iter().position(|c| *c == s.who) else { continue };
+            let next = if s.change.z > 0.0 { i + 1 } else { i.wrapping_sub(1) };
+            let Some(other) = cars.get(next).filter(|_| s.change.z.abs() > 0.5) else { continue };
+            let middle = |id: Entity| app.world().get::<Body>(id).unwrap().at;
+            let at = ((middle(s.who) + middle(*other)) / 2.0).with_y(0.6);
+            app.world_mut().write_message(Crash { car: s.who, other: Some(*other), speed: s.change.z.abs(), at });
+        }
+        for (id, when) in cars.iter().zip(&mut when) {
+            if when.is_none() && app.world().get::<Damage>(*id).unwrap().stage == Stage::Wreck {
+                *when = Some(frame as f32 * 0.05);
+            }
+        }
+    }
+    when
+}
+
+#[test]
+fn a_burning_car_in_a_queue_takes_two_more_at_most() {
+    const MODELS: [&str; 5] = ["mote_hatch", "linden_saloon", "vireo_coupe", "halden_suv", "city_taxi"];
+    let mut counts = vec![];
+    for seed in 0..12u32 {
+        let (mut app, player) = game();
+        let mut n = seed * 100;
+        let mut dice = || {
+            n += 1;
+            crate::chance(n, 7)
+        };
+        let models: Vec<_> = (0..10).map(|_| MODELS[(dice() * 5.0) as usize]).collect();
+        // Every third queue stands bumper to bumper, the others as traffic does.
+        let cars = queue(&mut app, models.iter().copied(), || if seed % 3 == 0 { 0.05 } else { 1.7 + 0.9 * dice() });
+        let first = [0, 4, 9, 6][seed as usize % 4];
+        let (facts, body) = (facts::of(models[first]), *app.world().get::<Body>(cars[first]).unwrap());
+        let hit = HitCar { car: cars[first], by: Some(player), amount: 28.0, at: body.at + facts.tank.with_z(facts.z[0]), way: Vec3::Z };
+        for _ in 0..12 {
+            app.world_mut().write_message(hit);
+            app.update();
+        }
+        let when = burn_out(&mut app, &cars, 60.0);
+        let mut wrecks: Vec<f32> = when.iter().flatten().copied().collect();
+        wrecks.sort_by(f32::total_cmp);
+        assert!(when[first].is_some() && wrecks.len() <= 3, "{seed}: {when:?}");
+        assert!(wrecks.windows(2).all(|w| w[1] - wrecks[0] > 10.0), "time to get away: {when:?}");
+        counts.push(wrecks.len());
+        for (i, id) in cars.iter().enumerate() {
+            let d = app.world().get::<Damage>(*id).unwrap();
+            if i.abs_diff(first) == 1 {
+                assert!(d.shape() < 0.8 && !d.dents.is_empty() && d.glass.contains(&true), "{seed}: {d:?}");
+            }
+            assert!(when[i].is_some() || !d.on_fire() && !d.dead(), "{seed}: {d:?}");
+        }
+    }
+    assert!(counts.contains(&3) && counts.iter().sum::<usize>() < 3 * counts.len(), "{counts:?}");
+}
+
+#[test]
+fn a_shell_lights_all_it_reaches_and_their_chain_ends_too() {
+    let (mut app, player) = game();
+    let cars = queue(&mut app, ["mote_hatch"; 10].into_iter(), || 0.05);
+    let at = app.world().get::<Body>(cars[4]).unwrap().at + Vec3::new(2.0, 0.6, 2.1);
+    app.world_mut().write_message(Blast { at, by: Some(player), size: 1.5 });
+    app.update();
+    let burning = |app: &App| cars.iter().filter(|c| app.world().get::<Damage>(**c).unwrap().on_fire()).count();
+    assert_eq!(burning(&app), 4, "more than a chain could light");
+    let when = burn_out(&mut app, &cars, 60.0);
+    assert_eq!(when.iter().flatten().filter(|t| **t < 5.5).count(), 4, "{when:?}");
+    assert!(when.iter().flatten().count() <= 6, "{when:?}");
+}

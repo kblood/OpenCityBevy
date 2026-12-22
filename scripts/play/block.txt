@@ -1,0 +1,18 @@
+# The army's roadblock, seen before anybody has passed it: both sides of the boulevard are shut.
+#   node scripts/smoke.mjs --play scripts/play/block.txt --out test-results/block
+wait 2
+tap backspace 3
+hour 14
+weather clear
+guard
+place 250 256 0
+wait 2
+stars 5
+roam 120 roadblock
+near roadblock 24
+gaze roadblock 1.5
+shot 1-roadblock
+near roadblock 34
+gaze roadblock 1.5
+shot 2-roadblock-wide
+state

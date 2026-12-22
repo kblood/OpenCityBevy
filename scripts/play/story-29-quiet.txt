@@ -1,0 +1,37 @@
+# Mission 29, Reserve Duty, the quiet way: a guest in a laundry van, two passes behind two backs, and out by the gate.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+mission reserve-duty
+wait 2
+onto 100 drive the laundry van
+board tolvan_box 40
+taxi -8 592 4 6
+taxi 4 601 4 6
+shot gate-open
+taxi 54 601 4 6
+hold space 2
+reach 5 take a pass
+out
+wait 1
+shot guest
+walk 70 584
+behind 76 569.5 60
+shot first-pass
+walk 92 590
+behind 100.5 606.5 60
+reach 5 beside the parked
+board army_truck 30
+reach 10 hide the truck
+state
+taxi 58 601 5 6
+taxi 10 601 6 7
+shot out
+state
+hop 90 phone
+won 60
+wait 3
+shot paid
+state

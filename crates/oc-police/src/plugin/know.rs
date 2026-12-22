@@ -2,7 +2,7 @@
 
 use super::{Air, Case, Cop, Duty, Mark, Out, Police, Tip, Unit, boats::Launch, line};
 use crate::{
-    crimes::Offence,
+    crimes::{Loot, Offence},
     flat,
     sight::{Eye, Hint, Sighting, hears},
     wanted::OFFICER_CALL,
@@ -10,7 +10,7 @@ use crate::{
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_city::collide::{World as Solids, clouded};
-use oc_contract::{Alarm, AlarmKind, Body, Clock, Crime, CrimeKind, Dead, Fired, Restored, Role, Seated, Setback, Town, Wanted};
+use oc_contract::{Alarm, AlarmKind, Body, Clock, Crime, CrimeKind, Dead, Fired, OffRoad, Restored, Role, Seated, Setback, Town, Wanted};
 
 /// Criminals chased at the same time, and how long one stays hunted unseen.
 const CASES: usize = 2;
@@ -215,7 +215,7 @@ pub fn tick(clock: Res<Clock>, mut police: ResMut<Police>, mut wanted: ResMut<Wa
             && (stars > before || p.next_shout < now)
         {
             p.next_shout = now + 4.0;
-            out.radio(worst.radio(stars));
+            out.radio(worst.radio(stars, p.loot));
         }
         if before > 0 && stars == 0 {
             p.stand_down();
@@ -259,6 +259,8 @@ pub struct News<'w, 's> {
     alarms: MessageReader<'w, 's, Alarm>,
     setback: MessageReader<'w, 's, Setback>,
     restored: MessageReader<'w, 's, Restored>,
+    seats: Query<'w, 's, &'static Seated>,
+    off_road: Query<'w, 's, &'static OffRoad>,
 }
 
 /// How far the police hear something.
@@ -298,6 +300,13 @@ pub fn hear(
             continue;
         }
         let what = offence(crime.kind);
+        if by_player && matches!(what, Offence::CarTheft | Offence::CarJacking) {
+            p.loot = match news.seats.get(crime.by).ok().and_then(|s| news.off_road.get(s.car).ok()) {
+                Some(OffRoad::Boat) => Loot::Boat,
+                Some(OffRoad::Aircraft) => Loot::Aircraft,
+                None => Loot::Car,
+            };
+        }
         let act = if by_player { p.level.commit(what, now) } else { 0 };
         let mut told = 0;
         for (who, body, mut cop, dead, seated) in &mut cops {

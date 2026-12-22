@@ -117,6 +117,8 @@ pub struct HitCar {
 }
 
 /// An explosion: anyone writes it (this crate for burning cars), this crate answers for cars, people and street furniture.
+/// It sets every car alight that is close enough. Only a burning car's own blast lights no more than a chain has left
+/// (`blast::SPARKS`); this crate keeps count of that by itself.
 #[cfg(feature = "game")]
 #[derive(bevy::prelude::Message, Clone, Copy, Debug)]
 pub struct Blast {
