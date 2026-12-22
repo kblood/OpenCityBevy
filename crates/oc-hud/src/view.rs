@@ -38,7 +38,7 @@ impl Places {
         let map = Area::new(m, vitals.y - 2 - side, side, side);
         let column = (w / 4 + 24).min(170);
         let right = w - m - column;
-        let dash = Area::new(w - m - 62, h - m - 26, 62, 26);
+        let dash = Area::new(w - m - 62, h - m - 32, 62, 32);
         // The middle column, between the small map and the speed.
         let (x0, x1) = (map.x + side + 4, dash.x - 4);
         let tall = if h < 240 { 3 } else { 4 };
@@ -120,12 +120,16 @@ pub enum Icon {
     Sport,
     /// Bicycles for everybody.
     Bicycle,
+    /// A filling station.
+    Fuel,
+    /// A cash machine.
+    Cash,
     /// Where helicopters land. Only the big map has it; the ground there has the same colour.
     Pad,
     /// The player's own marker.
     Marker,
 }
-pub const ICONS: [(Icon, &str); 17] = [
+pub const ICONS: [(Icon, &str); 19] = [
     (Icon::Mission, "Mission"),
     (Icon::Goal, "Goal"),
     (Icon::Shop, "Shop"),
@@ -141,6 +145,8 @@ pub const ICONS: [(Icon, &str); 17] = [
     (Icon::Work, "Work"),
     (Icon::Sport, "Jump or race"),
     (Icon::Bicycle, "Bicycles"),
+    (Icon::Fuel, "Fuel"),
+    (Icon::Cash, "Cash machine"),
     (Icon::Pad, "Helipad"),
     (Icon::Marker, "Marker"),
 ];
@@ -162,7 +168,7 @@ impl Icon {
             Icon::Event | Icon::Home => 4,
             Icon::Shop | Icon::Garage | Icon::Work => 5,
             Icon::Air | Icon::Sport => 6,
-            Icon::Bus | Icon::Bicycle => 7,
+            Icon::Bus | Icon::Bicycle | Icon::Fuel | Icon::Cash => 7,
             Icon::Pad => 8,
         }
     }
@@ -207,6 +213,8 @@ pub fn draw_icon(c: &mut Canvas, x: i32, y: i32, icon: Icon) {
         Icon::Work => ([".ooooo.", ".o###o.", "oo#o#oo", "o#####o", "ooo#ooo", "o#####o", "ooooooo"], [178, 150, 255, 255]),
         Icon::Sport => (["ooooo..", "o###ooo", "o#####o", "o###ooo", "o#ooo..", "o#o....", "ooo...."], [95, 200, 232, 255]),
         Icon::Bicycle => (["ooooooo", "oo#o##o", "oo###oo", "ooo#ooo", "###o###", "#o#o#o#", "###o###"], [120, 232, 160, 255]),
+        Icon::Fuel => (["ooooooo", "o###oo#", "o#o#o##", "o###o#o", "o####oo", "o###ooo", "ooooooo"], [255, 128, 96, 255]),
+        Icon::Cash => (["ooooooo", "ooo#ooo", "oo####o", "oo##ooo", "ooo##oo", "o####oo", "ooo#ooo"], [150, 226, 120, 255]),
         Icon::Pad => (["#######", "#o###o#", "#o###o#", "#ooooo#", "#o###o#", "#o###o#", "#######"], PAD_INK),
         Icon::Marker => (["...o...", "..o#o..", ".o###o.", "o##o##o", ".o###o.", "..o#o..", "...o..."], ROUTE_MARKER),
     };
@@ -495,6 +503,8 @@ pub struct Dash {
     pub gear: char,
     /// How whole the car is, 0 to 100.
     pub shape: u8,
+    /// How full the tank is, 0 to 100, when there is one.
+    pub fuel: Option<u8>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -874,6 +884,20 @@ fn draw_dash(c: &mut Canvas, a: Area, d: &Dash) {
     c.edged_right(a.x + a.w - 27, a.y + 4, &speed, 2, WHITE);
     c.edged(a.x + a.w - 24, a.y + 1, &d.gear.to_string(), 1, AMBER);
     c.edged(a.x + a.w - 24, a.y + 11, "km/h", 1, DIM);
+    // A small pump and what is left in the tank, red when it is time to fill up.
+    if let Some(fuel) = d.fuel {
+        let ink = if fuel < 15 { RED } else { WHITE };
+        for (j, row) in ["###..", "#.#.#", "###.#", "####.", "###.."].iter().enumerate() {
+            for (i, _) in row.bytes().enumerate().filter(|b| b.1 == b'#') {
+                c.rect(Area::new(a.x + 2 + i as i32, a.y + 21 + j as i32, 1, 1), ink);
+            }
+        }
+        let bar = Area::new(a.x + 9, a.y + 21, a.w - 10, 5);
+        c.rect(bar, DARK);
+        if fuel > 0 {
+            c.rect(Area::new(bar.x + 1, bar.y + 1, ((bar.w - 2) * fuel as i32 / 100).max(1), 3), ink);
+        }
+    }
     // The car's shape, once it has a scratch.
     if d.shape < 100 {
         let bar = Area::new(a.x + 1, a.y + a.h - 4, a.w - 2, 3);
