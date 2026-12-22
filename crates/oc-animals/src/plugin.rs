@@ -31,9 +31,10 @@ const CARS_NEAR: f32 = 120.0;
 const HEARD: f32 = 320.0;
 /// Horns and sirens go on and on; animals start at the first one only.
 const AGAIN: f64 = 1.5;
-/// Prompts: less than a car, a boat or somebody to talk to; a board less than an animal.
-const RANK: u8 = 15;
-const BOARD_RANK: u8 = 3;
+/// Prompts: less than whatever else the key does here, or an animal beside the door would hide the shop, the hideout or the way
+/// past a scene; a board less than an animal.
+const RANK: u8 = 1;
+const BOARD_RANK: u8 = 0;
 /// How far a fist or a bat reaches, and how wide it hits.
 const ARM: f32 = 0.9;
 const BLOW: f32 = 0.95;
@@ -436,6 +437,22 @@ mod tests {
         app.insert_resource(Lanes(crate::tests::block()));
         app.world_mut().resource_mut::<View>().eye.x = 0.0;
         app
+    }
+
+    #[test]
+    fn whatever_else_the_key_does_comes_first() {
+        // The lowest of the others is the way past a scene, with 2.
+        for scene_first in [true, false] {
+            let mut prompt = Prompt::default();
+            prompt.offer(BOARD_RANK, "a board");
+            assert_eq!(prompt.text, "a board");
+            let mut both = [(RANK, "a dog"), (2, "a scene")];
+            if scene_first {
+                both.reverse();
+            }
+            both.into_iter().for_each(|(rank, text)| prompt.offer(rank, text));
+            assert_eq!(prompt.text, "a scene");
+        }
     }
 
     #[test]
