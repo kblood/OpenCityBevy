@@ -656,6 +656,7 @@ pub(crate) fn player_at_door(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::collide::World;
     use crate::collide::{Kind, Obb};
     use std::path::Path;
 
