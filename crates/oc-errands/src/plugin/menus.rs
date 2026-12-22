@@ -22,6 +22,14 @@ type Craft<'a> = (Entity, &'a Body, &'a Vehicle, &'a Owner, Has<OffRoad>);
 /// The nearest car that a friend can mend.
 const HEARS: f32 = 9.0;
 
+/// Nothing solid between the player's eyes and somebody's chest. `me`: the player's feet.
+fn clear(town: &Town, me: Vec3, them: Vec2) -> bool {
+    let to = Vec3::new(them.x, town.solids.ground(them, 1.2, 0.0).max(cast::SEA) + 1.2, them.y);
+    let from = me + Vec3::Y * 1.5;
+    let off = from.distance(to);
+    off < 0.5 || town.solids.sweep(from, (to - from) / off, off, 0.1) > off - 0.4
+}
+
 /// The keys and what they steer.
 #[derive(SystemParam)]
 pub(super) struct Desk<'w> {
@@ -63,7 +71,7 @@ fn draw(talk: &Talk, facts: &Facts, desk: &mut Desk) {
 
 pub(super) fn talking(
     mut errands: ResMut<Errands>,
-    (story, clock): (Res<Story>, Res<Clock>),
+    (story, clock, town): (Res<Story>, Res<Clock>, Res<Town>),
     mut desk: Desk,
     mut player: Query<Hero, With<Player>>,
     crafts: Query<Craft, Without<Player>>,
@@ -80,7 +88,7 @@ pub(super) fn talking(
             return;
         }
         let near = |o: &Out| o.at.distance(flat(body.at));
-        let calm = g.out.iter().filter(|(_, o)| o.is_calm(now) && near(o) < REACH);
+        let calm = g.out.iter().filter(|(_, o)| o.is_calm(now) && near(o) < REACH && clear(&town, body.at, o.at));
         let Some((id, out)) = calm.min_by(|a, b| near(a.1).total_cmp(&near(b.1))) else { return };
         let Some(p) = people::find(id) else { return };
         desk.prompt.offer(RANK, format!("{HINT}{}", p.first().to_uppercase()));
