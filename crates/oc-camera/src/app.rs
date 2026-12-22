@@ -316,7 +316,7 @@ mod tests {
         assert_eq!(app.press(Key::Accept, &f), Some(Order::Camera));
         for (n, sight) in [Sight::Car, Sight::Fog, Sight::Chase].into_iter().enumerate() {
             let shut = sight == Sight::Fog;
-            album.add(Snap::new(2, 2), Note { place: format!("Street {n}"), sights: vec![sight], shut, ..Default::default() });
+            let _ = album.add(Snap::new(2, 2), Note { place: format!("Street {n}"), sights: vec![sight], shut, ..Default::default() });
         }
         app.start(Page::Pictures);
         let f = Facts { album: &album, feed: &feed, now: 0.0 };

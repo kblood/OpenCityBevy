@@ -5,7 +5,7 @@ use crate::{
     album::{MOST, Note, SIZE},
     app::{Facts, Key, Order, Page},
     pose::{self, Free, LEAN, LENSES, in_hand},
-    scene::{Judged, Shot, Thing, hearts, judge},
+    scene::{Judged, Shot, Thing, hearts},
     snap::Snap,
     wants::*,
 };
