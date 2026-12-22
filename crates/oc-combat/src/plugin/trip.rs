@@ -19,7 +19,7 @@ pub fn travel(
     mut away: ResMut<Away>,
     mut black: ResMut<Blackout>,
     wallet: Option<Res<Wallet>>,
-    mut cuffed: MessageReader<Cuffed>,
+    (mut cuffed, mut restored): (MessageReader<Cuffed>, MessageReader<Restored>),
     mut folk: Folk,
     mut get_out: MessageWriter<GetOut>,
     mut teleport: MessageWriter<Teleport>,
@@ -29,9 +29,22 @@ pub fn travel(
     let now = clock.seconds;
     let Some(mut p) = folk.iter_mut().find(|p| p.player) else { return };
     let cuffed = cuffed.read().filter(|c| c.who == p.id).count() > 0;
+    if restored.read().count() > 0 && p.dead.is_none() && away.0.take().is_some() {
+        // Another game: nobody was arrested there. What it holds is read by `loot::save`.
+        let arms = std::mem::take(&mut p.fight.arms);
+        *p.fight = Combatant { arms, ..Combatant::default() };
+        *p.act = Act::Move;
+        black.set_if_neq(Blackout::default());
+        return;
+    }
     if away.0.is_none() && (p.dead.is_some() || cuffed) {
         away.0 = Some(Trip { arrested: p.dead.is_none(), since: now, moved: false });
         p.fight.drop_everything(now);
+        if p.dead.is_none() {
+            // Cuffed with nothing in the hand; the weapons themselves are gone when the screen is dark.
+            p.fight.arms.draw(None, now);
+            p.fight.stowed = None;
+        }
         if p.seated.is_some() {
             get_out.write(GetOut { who: p.id, dive: false });
         }

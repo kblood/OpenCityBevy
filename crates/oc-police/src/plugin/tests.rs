@@ -354,6 +354,26 @@ fn nobody_offers_or_shouts_anything_right_after_the_hospital() {
 }
 
 #[test]
+fn a_car_left_far_behind_does_not_use_up_the_cars_that_may_come() {
+    let mut g = Game::new(vec![]);
+    let look = |g: &mut Game, z: f32, forward: Vec3| {
+        g.place(g.me, Vec3::new(0.0, 0.0, z));
+        g.app.insert_resource(View { eye: Vec3::new(0.0, 2.0, z - 3.0 * forward.z), forward });
+    };
+    g.send(SetStars { stars: 1 });
+    g.run(5.0);
+    assert_eq!((g.count::<Unit>(), g.police().force.cars_sent()), (1, 1));
+    look(&mut g, -1100.0, Vec3::NEG_Z);
+    g.run(0.2);
+    assert_eq!((g.count::<Unit>(), g.count::<Cop>(), g.police().force.cars_sent()), (0, 0, 0), "it was not beaten");
+    g.run(5.0);
+    assert_eq!((g.stars(), g.count::<Unit>()), (1, 0), "and none comes only to be taken back");
+    look(&mut g, -94.0, Vec3::Z);
+    g.run(1.0);
+    assert_eq!((g.count::<Unit>(), g.police().force.cars_sent()), (1, 1));
+}
+
+#[test]
 fn killing_officers_for_ever_does_not_bring_officers_for_ever() {
     let mut g = Game::new(vec![]);
     g.send(SetStars { stars: 5 });
@@ -393,7 +413,7 @@ fn five_stars_bring_a_roadblock_that_goes_when_it_is_over() {
     let now = g.app.world().resource::<Clock>().seconds;
     let mut police = g.app.world_mut().resource_mut::<Police>();
     let look = Some(CarLook { model: "mote_hatch".into(), paint: 1 });
-    police.level.identify(&Suspect { at, heading: Some(yaw), car: look }, now);
+    police.level.identify(&Suspect { at, heading: Some(yaw), car: look, wears: None }, now);
     g.run(1.0);
     assert_eq!(g.count::<SpikeStrip>(), 1);
     assert_eq!(g.app.world().resource::<RedLanes>().0.len(), 2);
@@ -542,6 +562,18 @@ fn a_patrol_arrests_a_criminal_it_sees() {
     assert_eq!((g.arrested, g.stars()), (1, 0));
     let thief = g.app.world().entity(thief);
     assert_eq!((thief.get::<Owner>().unwrap().0, *thief.get::<Act>().unwrap()), (POLICE, Act::Cuffed));
+}
+
+#[test]
+fn an_officer_whom_medics_bring_round_is_not_cleared_away() {
+    let mut g = Game::new(vec![]);
+    let who = g.officer(Vec3::new(4.0, 0.0, -90.0), 0.0);
+    g.app.world_mut().entity_mut(who).insert(Dead { since: 0.0, by: None });
+    g.run(1.0);
+    assert!(g.app.world().get::<Cop>(who).unwrap().dead_since.is_some());
+    g.app.world_mut().entity_mut(who).remove::<Dead>();
+    g.run(0.1);
+    assert!(g.app.world().get::<Cop>(who).unwrap().dead_since.is_none());
 }
 
 #[test]

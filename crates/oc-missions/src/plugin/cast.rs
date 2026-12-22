@@ -229,6 +229,9 @@ impl Troupe {
                     // A garage, a tow truck or anybody else has it now.
                     _ => return false,
                 }
+            } else if e.taken.is_some_and(|since| now - since >= 1.5) {
+                // Ours again. The next time the player comes to its door counts anew.
+                e.taken = None;
             }
             if e.leaving.is_none() {
                 if now - e.since > 0.3

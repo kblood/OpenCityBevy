@@ -61,6 +61,16 @@ pub fn pull(eye: Vec3, way: Vec3, range: f32, help: Help, chests: &[Vec3], dt: f
     (turn * rate, (wanted_pitch - pitch) * rate * 0.6)
 }
 
+/// How fast the view may still turn while it is on somebody, 1 for as fast as ever: a pad stops on people more easily so.
+pub fn drag(eye: Vec3, way: Vec3, range: f32, help: Help, chests: &[Vec3]) -> f32 {
+    const CONE: f32 = 0.06;
+    if help.pull <= 0.0 {
+        return 1.0;
+    }
+    let Some(i) = pick(eye, way, range, CONE, chests) else { return 1.0 };
+    1.0 - 0.75 * help.pull.min(1.0) * (1.0 - off(eye, way, chests[i]).0 / CONE)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -78,5 +88,16 @@ mod tests {
         let (yaw, pitch) = pull(eye, Vec3::Z, 60.0, help, &at, 0.02);
         assert!(yaw > 0.0 && yaw < 0.015 && pitch < 0.0);
         assert_eq!(pull(eye, Vec3::Z, 60.0, Help { pull: 0.0, ..help }, &at, 0.02), (0.0, 0.0));
+    }
+
+    #[test]
+    fn the_view_turns_slower_on_somebody_and_only_with_a_pad() {
+        let (eye, at) = (Vec3::Y * 1.2, [Vec3::new(0.0, 1.2, 15.0)]);
+        let pad = Help { magnet: 0.35, pull: 0.6 };
+        let on = drag(eye, Vec3::Z, 60.0, pad, &at);
+        let beside = drag(eye, Vec3::new(0.03, 0.0, 1.0).normalize(), 60.0, pad, &at);
+        assert!((0.5..0.6).contains(&on) && on < beside && beside < 1.0, "{on} {beside}");
+        assert_eq!(drag(eye, Vec3::X, 60.0, pad, &at), 1.0);
+        assert_eq!(drag(eye, Vec3::Z, 60.0, Help { pull: 0.0, ..pad }, &at), 1.0);
     }
 }

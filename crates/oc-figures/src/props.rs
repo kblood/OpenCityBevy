@@ -40,10 +40,41 @@ const WOOD: u32 = 0x7a5130;
 const GROWN: f32 = 1.15;
 
 /// Every id [`prop`] knows a shape of its own for.
-pub const IDS: [&str; 16] = [
-    "kestrel", "pipit", "morrow", "vesper", "harrier", "brant", "tern", "corvid", "osprey", "bat", "crowbar", "pipe", "dagger", "baton",
-    "phone", "notes",
+pub const IDS: [&str; 31] = [
+    "kestrel",
+    "pipit",
+    "morrow",
+    "vesper",
+    "harrier",
+    "brant",
+    "tern",
+    "corvid",
+    "osprey",
+    "bat",
+    "crowbar",
+    "pipe",
+    "dagger",
+    "baton",
+    "phone",
+    "notes",
+    "hammer",
+    "golf",
+    "sawnoff",
+    "taser",
+    "flaregun",
+    "marksman",
+    "launcher",
+    "grenade",
+    "firebottle",
+    "smoke",
+    "flare",
+    "shell",
+    "pistol-quiet",
+    "smg-quiet",
+    "marksman-quiet",
 ];
+/// Behind the id of a gun that wears a silencer.
+pub const QUIET: &str = "-quiet";
 
 /// A box for both arms, its middle at the origin, with a strip of tape over it.
 pub fn parcel(size: Vec3, colour: u32) -> Shape {
@@ -77,12 +108,112 @@ impl Smith {
     }
 }
 
+/// The same gun with a silencer on its barrel.
+fn quiet(gun: Prop) -> Prop {
+    const LONG: f32 = 0.150;
+    let mut tube = Smith(Sculpt::default());
+    let tip = gun.tip / GROWN;
+    tube.0.cube(tip + Vec3::Z * (LONG / 2.0 - 0.010), Vec3::new(0.036, 0.036, LONG + 0.020), Skin::on(HIPS), 0x17181c);
+    let tube = tube.done(gun.hold, Vec3::ZERO, 0.0, tip + Vec3::Z * LONG);
+    let mut shape = gun.shape;
+    let first = shape.verts.len() as u16;
+    shape.verts.extend(tube.shape.verts);
+    shape.faces.extend(tube.shape.faces.iter().map(|f| f.map(|i| i + first)));
+    Prop { shape, tip: tube.tip, ..gun }
+}
+
 /// The shape for a weapon id. Ids nobody drew get the nearest kind, going by the name; empty is bare hands.
 pub fn prop(id: &str) -> Option<Prop> {
+    if let Some(bare) = id.strip_suffix(QUIET) {
+        return prop(bare).map(quiet);
+    }
     let mut s = Smith(Sculpt::default());
     let v = Vec3::new;
     Some(match id {
         "" => return None,
+        "hammer" => {
+            s.bar(-0.080, 0.250, 0.0, 0.026, 0.032, WOOD);
+            s.0.cube(v(0.0, -0.012, 0.265), v(0.034, 0.105, 0.036), Skin::on(HIPS), STEEL);
+            s.0.cube(v(0.0, 0.058, 0.262), v(0.026, 0.050, 0.018), Skin::on(HIPS), 0x8a8d94);
+            s.done(Hold::Bar, Vec3::ZERO, 0.0, v(0.0, 0.0, 0.280))
+        }
+        "golf" => {
+            s.bar(-0.120, 0.120, 0.0, 0.028, 0.028, DARK);
+            s.bar(0.120, 0.790, 0.0, 0.016, 0.016, 0xb4b8c0);
+            s.0.cube(v(0.0, -0.042, 0.800), v(0.022, 0.105, 0.048), Skin::on(HIPS), 0xc9ccd0);
+            s.done(Hold::Bat, v(0.0, 0.0, -0.100), 0.0, v(0.0, 0.0, 0.810))
+        }
+        "sawnoff" => {
+            s.bar(-0.040, 0.070, 0.050, 0.050, 0.056, STEEL);
+            for side in [-0.0125, 0.0125] {
+                s.0.cube(v(side, 0.062, 0.190), v(0.023, 0.026, 0.250), Skin::on(HIPS), DARK);
+            }
+            s.bar(0.080, 0.190, 0.034, 0.044, 0.030, WOOD);
+            s.peg(-0.020, 0.035, 0.120, 0.034, 0.046, 0.60, WOOD);
+            s.done(Hold::Pistol, v(0.030, -0.030, 0.0), 0.0, v(0.0, 0.062, 0.315))
+        }
+        "taser" => {
+            s.bar(-0.050, 0.110, 0.052, 0.036, 0.046, 0xe2c04c);
+            s.bar(0.110, 0.150, 0.052, 0.040, 0.034, DARK);
+            s.peg(0.010, 0.032, 0.110, 0.032, 0.046, 0.20, DARK);
+            s.done(Hold::Pistol, v(0.030, -0.030, 0.0), 0.0, v(0.0, 0.052, 0.150))
+        }
+        "flaregun" => {
+            s.bar(-0.030, 0.050, 0.050, 0.036, 0.044, DARK);
+            s.bar(0.050, 0.200, 0.058, 0.044, 0.044, 0xd8622e);
+            s.peg(0.000, 0.035, 0.110, 0.030, 0.044, 0.35, 0xd8622e);
+            s.done(Hold::Pistol, v(0.030, -0.030, 0.0), 0.0, v(0.0, 0.058, 0.200))
+        }
+        "marksman" => {
+            s.bar(-0.110, 0.220, 0.055, 0.040, 0.056, STEEL);
+            s.bar(0.220, 0.420, 0.048, 0.040, 0.040, WOOD);
+            s.bar(0.220, 0.820, 0.068, 0.018, 0.020, DARK);
+            s.bar(-0.330, -0.110, 0.034, 0.036, 0.084, WOOD);
+            s.peg(0.010, 0.030, 0.105, 0.030, 0.042, 0.45, WOOD);
+            s.peg(0.110, 0.030, 0.070, 0.026, 0.056, 0.0, DARK);
+            // The glass, on two feet.
+            s.bar(-0.060, 0.190, 0.122, 0.036, 0.036, DARK);
+            s.bar(0.150, 0.200, 0.122, 0.048, 0.048, DARK);
+            s.0.plate(v(0.0, 0.122, 0.2005), v(0.018, 0.0, 0.0), v(0.0, 0.018, 0.0), Skin::on(HIPS), 0x7fb0d0);
+            for z in [0.0, 0.120] {
+                s.bar(z - 0.010, z + 0.010, 0.094, 0.016, 0.026, STEEL);
+            }
+            s.done(Hold::Long, v(0.0, 0.026, 0.320), 0.335, v(0.0, 0.068, 0.820))
+        }
+        "launcher" => {
+            s.bar(-0.260, 0.460, 0.090, 0.098, 0.098, 0x55614a);
+            s.bar(-0.310, -0.260, 0.090, 0.120, 0.120, DARK);
+            s.bar(0.460, 0.500, 0.090, 0.116, 0.116, DARK);
+            s.bar(0.060, 0.150, 0.158, 0.024, 0.050, DARK);
+            s.peg(0.012, 0.042, 0.115, 0.030, 0.044, 0.20, DARK);
+            s.peg(0.260, 0.042, 0.100, 0.030, 0.040, 0.0, DARK);
+            s.done(Hold::Long, v(0.0, 0.000, 0.260), 0.310, v(0.0, 0.090, 0.500))
+        }
+        "firebottle" => {
+            s.bar(-0.070, 0.075, 0.0, 0.072, 0.072, 0x5f8a4a);
+            s.bar(0.075, 0.140, 0.0, 0.030, 0.030, 0x5f8a4a);
+            s.bar(0.130, 0.185, 0.0, 0.038, 0.034, 0xe9e2cf);
+            s.done(Hold::Small, Vec3::ZERO, 0.0, v(0.0, 0.0, 0.185))
+        }
+        "smoke" => {
+            s.bar(-0.065, 0.065, 0.0, 0.066, 0.066, 0x8a8d94);
+            s.bar(-0.012, 0.020, 0.0, 0.069, 0.069, 0x4f7fb0);
+            s.bar(0.065, 0.092, 0.0, 0.030, 0.030, DARK);
+            s.done(Hold::Small, Vec3::ZERO, 0.0, v(0.0, 0.0, 0.092))
+        }
+        "flare" => {
+            s.bar(-0.085, 0.105, 0.0, 0.034, 0.034, 0xc23a34);
+            s.bar(0.105, 0.130, 0.0, 0.028, 0.028, 0xffe9a8);
+            s.done(Hold::Small, Vec3::ZERO, 0.0, v(0.0, 0.0, 0.130))
+        }
+        "shell" => {
+            s.bar(-0.110, 0.060, 0.0, 0.066, 0.066, 0x55614a);
+            s.bar(0.060, 0.130, 0.0, 0.044, 0.044, 0xe2c04c);
+            for (wide, high) in [(0.140, 0.010), (0.010, 0.140)] {
+                s.0.cube(v(0.0, 0.0, -0.100), v(wide, high, 0.045), Skin::on(HIPS), DARK);
+            }
+            s.done(Hold::Small, Vec3::ZERO, 0.0, v(0.0, 0.0, 0.130))
+        }
         "kestrel" | "pipit" | "morrow" | "pistol" => {
             let long = if id == "pipit" { 0.12 } else { 0.155 };
             s.bar(-0.050, long, 0.052, 0.030, 0.040, if id == "morrow" { 0x8a8d94 } else { STEEL });

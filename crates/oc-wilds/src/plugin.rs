@@ -99,7 +99,7 @@ fn keep(
     for (i, (name, at, reach)) in COUNTRY.into_iter().enumerate() {
         if !wilds.seen[i] && Vec2::from_array(at).distance(me) < reach {
             wilds.seen[i] = true;
-            notice.write(Notice { text: name.into(), big: false });
+            notice.write(Notice { text: name.into(), big: false, answer: false });
         }
     }
 }
@@ -180,7 +180,7 @@ fn prompts(
     if let Some(s) = SIGNS.iter().find(|s| s.at.distance(flat(at)) < 2.4) {
         prompt.offer(RANK, "E  READ THE SIGN");
         if go {
-            tell.notice.write(Notice { text: s.text.into(), big: false });
+            tell.notice.write(Notice { text: s.text.into(), big: false, answer: true });
         }
         return;
     }

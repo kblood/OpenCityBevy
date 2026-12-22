@@ -20,6 +20,9 @@ const JUMP: f32 = 5.2;
 const GRAVITY: f32 = 15.0;
 const COYOTE: f32 = 0.085;
 const BUFFER: f32 = 0.13;
+/// A jump reaches 0.9 m. What is higher, up to here, is climbed: garden walls, crates, bins and low fences.
+const LOW_WALL: f32 = 0.55;
+const HIGH_WALL: f32 = 1.9;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Wish {
@@ -47,6 +50,16 @@ pub struct Walker {
     pub blocked: bool,
     /// Speed of the last touch-down, 0 while nothing was hit. Whoever reads it clears it.
     pub landed: f32,
+    climb: Option<Climb>,
+}
+
+/// On the way up a wall: hands on the edge, then over it.
+#[derive(Clone, Copy, Debug)]
+struct Climb {
+    from: Vec3,
+    to: Vec3,
+    t: f32,
+    lasts: f32,
 }
 
 fn turn_towards(from: f32, to: f32, most: f32) -> f32 {
@@ -70,6 +83,7 @@ impl Walker {
             air: 0.0,
             blocked: false,
             landed: 0.0,
+            climb: None,
         }
     }
 
@@ -82,9 +96,29 @@ impl Walker {
     /// Thrown off the feet or lifted by something.
     pub fn throw(&mut self, velocity: Vec2, up: f32) {
         self.velocity = velocity;
+        self.climb = None;
         if up > 0.0 {
             (self.fall, self.grounded, self.since_ground) = (up, false, 1.0);
         }
+    }
+
+    /// The top of the wall right in front that can be climbed, if any: low enough, with room to stand on it and nothing overhead.
+    pub fn ledge(&self, land: Land) -> Option<Vec3> {
+        if !self.grounded || self.climb.is_some() {
+            return None;
+        }
+        let (feet, ahead) = (self.position, forward(self.yaw));
+        let from = Vec2::new(feet.x, feet.z);
+        let (at, top) = [0.45, 0.6, 0.75].into_iter().find_map(|d| {
+            let p = from + ahead * d;
+            let top = land.ground(p, feet.y + HIGH_WALL, 0.05);
+            (top > feet.y + LOW_WALL).then_some((p + ahead * 0.1, top))
+        })?;
+        let room = land.ceiling(from, feet.y + HEIGHT - 0.1).min(land.ceiling(at, top + 0.1)) - top;
+        let free = room > HEIGHT && land.slide(at, RADIUS, top + STEP_UP, top + HEIGHT).1.is_none() && land.keep(at, top) == at;
+        // Nothing may stand in between either, such as a fence or a shutter with a crate behind it.
+        let clear = |i: u8| land.slide(from + ahead * (0.15 * i as f32), 0.1, top + STEP_UP, top + HEIGHT).1.is_none();
+        (free && (0..6).all(clear)).then_some(Vec3::new(at.x, top, at.y))
     }
 
     /// Nothing to do: standing still on the ground.
@@ -94,6 +128,7 @@ impl Walker {
 
     /// Limp: slides on along the ground until it stops.
     pub fn slump(&mut self, land: Land, dt: f32) {
+        self.climb = None;
         let slow = if self.grounded { 6.5 } else { 0.4 } * dt;
         self.velocity -= self.velocity.clamp_length_max(slow);
         self.travel(false, land, dt);
@@ -115,6 +150,35 @@ impl Walker {
     fn travel(&mut self, jump: bool, land: Land, dt: f32) {
         self.since_jump = if jump { 0.0 } else { self.since_jump + dt };
         self.since_ground = if self.grounded { 0.0 } else { self.since_ground + dt };
+        if let Some(c) = &mut self.climb {
+            c.t += dt;
+            let part = |from: f32, to: f32| {
+                let x = ((c.t / c.lasts - from) / (to - from)).clamp(0.0, 1.0);
+                x * x * (3.0 - 2.0 * x)
+            };
+            // Up along the wall first, and only then over its edge.
+            let (up, over) = (part(0.0, 0.7), part(0.6, 1.0));
+            self.position = Vec3::new(
+                c.from.x + (c.to.x - c.from.x) * over,
+                c.from.y + (c.to.y - c.from.y) * up,
+                c.from.z + (c.to.z - c.from.z) * over,
+            );
+            (self.velocity, self.fall, self.stride) = (Vec2::ZERO, 0.0, 0.0);
+            self.air += (1.0 - self.air) * (1.0 - (-14.0 * dt).exp());
+            if c.t >= c.lasts {
+                (self.climb, self.grounded) = (None, true);
+                self.velocity = forward(self.yaw) * 1.2;
+            }
+            return;
+        }
+        if self.since_jump < BUFFER
+            && let Some(to) = self.ledge(land)
+        {
+            let lasts = 0.35 + 0.3 * (to.y - self.position.y);
+            self.climb = Some(Climb { from: self.position, to, t: 0.0, lasts });
+            (self.grounded, self.since_jump, self.since_ground) = (false, 1.0, 1.0);
+            return;
+        }
         if self.since_jump < BUFFER && self.since_ground < COYOTE {
             self.fall = JUMP;
             self.grounded = false;
@@ -209,6 +273,48 @@ mod tests {
         }
         assert!(top > 0.8 && top < 1.0, "{top}");
         assert!(w.grounded && w.position.y == 0.0);
+    }
+
+    #[test]
+    fn climbs_what_is_low_enough_and_jumps_before_the_rest() {
+        let wall = |high: f32, thick: f32| {
+            World::from_boxes(vec![Obb::new(Vec3::new(0.0, high / 2.0, 2.0), Vec3::new(20.0, high, thick), 0.0, 0.0, Kind::Solid)])
+        };
+        let ahead = Wish { step: Vec2::Y, ..Default::default() };
+        for (high, thick, over) in [(1.6, 1.4, true), (1.6, 0.2, true), (1.1, 0.2, true), (2.4, 0.2, false)] {
+            let world = wall(high, thick);
+            let mut w = Walker::new(Vec3::ZERO, 0.0);
+            go(&mut w, ahead, &world, 2.0);
+            assert!(w.blocked && w.ledge((&world).into()).is_some() == over, "{high} m: {w:?}");
+            w.update(Wish { jump: true, ..ahead }, &world, 1.0 / 60.0);
+            let mut top = 0.0f32;
+            for _ in 0..240 {
+                w.update(ahead, &world, 1.0 / 60.0);
+                top = top.max(w.position.y);
+                assert!(w.position.y >= 0.0);
+            }
+            assert_eq!(w.position.z > 3.0, over, "{high} m high, {thick} m thick: {}", w.position);
+            assert!(!over || (top - high).abs() < 0.02 && w.grounded && w.position.y == 0.0, "{high} m: top {top}, {}", w.position);
+        }
+    }
+
+    #[test]
+    fn nobody_climbs_into_a_ceiling_or_onto_a_street_kerb() {
+        let solid = |y: f32, h: f32, z: f32| Obb::new(Vec3::new(0.0, y, z), Vec3::new(20.0, h, 1.0), 0.0, 0.0, Kind::Solid);
+        let low = World::from_boxes(vec![solid(0.7, 1.4, 1.0), solid(3.0, 0.4, 1.0)]);
+        assert!(Walker::new(Vec3::new(0.0, 0.0, 0.1), 0.0).ledge((&low).into()).is_none(), "only 1.4 m of room on it");
+        let kerb = World::from_boxes(vec![solid(0.08, 0.16, 1.0)]);
+        assert!(Walker::new(Vec3::new(0.0, 0.0, 0.1), 0.0).ledge((&kerb).into()).is_none());
+    }
+
+    #[test]
+    fn nobody_climbs_through_a_thin_wall_onto_what_stands_behind_it() {
+        let solid =
+            |high: f32, z: f32, deep: f32| Obb::new(Vec3::new(0.0, high / 2.0, z), Vec3::new(20.0, high, deep), 0.0, 0.0, Kind::Solid);
+        let (fence, crate_) = (solid(3.0, 2.0, 0.1), solid(1.0, 2.9, 1.2));
+        let ledge = |boxes| Walker::new(Vec3::new(0.0, 0.0, 1.6), 0.0).ledge((&World::from_boxes(boxes)).into());
+        assert!(ledge(vec![crate_]).is_some());
+        assert!(ledge(vec![fence, crate_]).is_none());
     }
 
     #[test]

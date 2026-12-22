@@ -22,6 +22,7 @@ struct Heard {
     crash: f32,
     crimes: Vec<CrimeKind>,
     solids: i32,
+    struck: usize,
 }
 
 type Ears<'w, 's> = (
@@ -30,8 +31,10 @@ type Ears<'w, 's> = (
     MessageReader<'w, 's, Crash>,
     MessageReader<'w, 's, Crime>,
     MessageReader<'w, 's, AirSolid>,
+    MessageReader<'w, 's, Struck>,
 );
-fn hear((mut i, mut h, mut c, mut k, mut s): Ears, mut heard: ResMut<Heard>) {
+fn hear((mut i, mut h, mut c, mut k, mut s, mut by): Ears, mut heard: ResMut<Heard>) {
+    heard.struck += by.read().count();
     heard.got_in += i.read().count();
     heard.harm += h.read().map(|h| h.amount).sum::<f32>();
     heard.crash = c.read().map(|c| c.speed).fold(heard.crash, f32::max);
@@ -234,6 +237,78 @@ fn a_visitor_that_rests_can_be_taken() {
     run(&mut app, 4.0);
     let a = app.world().get::<Aircraft>(visitor).expect("a real aircraft now");
     assert!(a.asleep && app.world().get::<Vehicle>(visitor).is_some_and(|v| v.keeper == Keeper::Civilian));
+}
+
+/// A plane on its way, at the first place where this holds, and the player some way before its nose.
+fn coming(before: f32, at: impl Fn(&crate::traffic::Flight) -> bool) -> (App, Entity) {
+    let (mut app, me) = app(Vec3::new(-800.0, 0.0, 0.0));
+    let hangar = app.world().resource::<Hangar>().clone();
+    let (model, paint, way) = crate::traffic::visitor(0);
+    let kind = IDS.iter().position(|i| *i == model).unwrap();
+    let mut flight = crate::traffic::Flight::new(hangar.spec(kind), way);
+    for _ in 0..400 * 40 {
+        flight.step(1.0 / 40.0);
+        if at(&flight) {
+            break;
+        }
+    }
+    assert!(at(&flight), "{flight:?}");
+    let to = ahead(flight.yaw) * before;
+    app.world_mut().get_mut::<Body>(me).unwrap().at = flight.at + Vec3::new(to.x, 0.0, to.y);
+    let visitor = app.world_mut().spawn((Visitor { kind, paint, flight, moving: Moving::default() }, Body::default())).id();
+    (app, visitor)
+}
+
+#[test]
+fn a_taxiing_plane_waits_for_who_stands_before_it_and_is_left_there() {
+    let (mut app, visitor) = coming(12.0, |f| (f.at.x - places::TAXI_X).abs() < 1.0 && f.at.y < 0.05 && f.at.z > -90.0);
+    run(&mut app, 8.0);
+    let v = app.world().get::<Visitor>(visitor).expect("it waits").flight.clone();
+    assert!(v.velocity().length() < 0.1 && heard(&app).struck == 0, "{v:?}");
+    run(&mut app, 30.0);
+    assert!(app.world().get::<Aircraft>(visitor).is_some() && heard(&app).struck == 0);
+}
+
+#[test]
+fn a_landing_plane_does_not_go_through_who_stands_on_the_runway() {
+    let (mut app, visitor) = coming(15.0, |f| f.at.y < 0.05 && f.velocity().length() > 10.0);
+    run(&mut app, 2.0);
+    assert!(app.world().get::<Aircraft>(visitor).is_some() && heard(&app).struck > 0);
+}
+
+#[test]
+fn no_door_opens_for_the_arrested_or_in_a_wreck() {
+    let pad = SPOTS[1].at;
+    let (mut app, me) = app(pad + Vec3::new(0.0, 0.0, 1.5));
+    assert!(prompt(&app).starts_with("F  FLY"), "{}", prompt(&app));
+    for act in [Act::HandsUp, Act::Cuffed, Act::Limp] {
+        *app.world_mut().get_mut::<Act>(me).unwrap() = act;
+        tap(&mut app, Action::EnterCar);
+        assert_eq!((prompt(&app), heard(&app).got_in), ("", 0));
+    }
+    *app.world_mut().get_mut::<Act>(me).unwrap() = Act::Move;
+    run(&mut app, 0.1);
+    assert!(prompt(&app).starts_with("F  FLY"), "{}", prompt(&app));
+    let world = app.world_mut();
+    for (at, mut vehicle) in world.query_filtered::<(&Body, &mut Vehicle), With<Aircraft>>().iter_mut(world) {
+        if at.at.distance(pad) < 5.0 {
+            vehicle.shape = 0.0;
+        }
+    }
+    run(&mut app, 0.1);
+    assert_eq!(prompt(&app), "");
+}
+
+#[test]
+fn the_rotor_falls_silent_though_the_pilot_is_dead() {
+    let (mut app, me) = app(Vec3::new(-800.0, 0.0, 0.0));
+    let car = aloft(&mut app, me, "kestrel_heli", Vec3::new(-300.0, 60.0, 0.0), 0.0);
+    assert!(app.world().get::<Drone>(car).is_some());
+    app.world_mut().entity_mut(me).insert(Dead { since: 0.0, by: None });
+    let craft = &mut app.world_mut().get_mut::<Aircraft>(car).unwrap().into_inner().craft;
+    (craft.rotor, craft.lever, craft.engine) = (0.0, 0.0, false);
+    run(&mut app, 0.1);
+    assert!(app.world().get::<Drone>(car).is_none());
 }
 
 #[test]

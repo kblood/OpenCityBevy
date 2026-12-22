@@ -135,8 +135,9 @@ fn listen(
         wallet.cash += pay.amount;
         log.paid.push(pay.amount);
     }
-    log.ended.extend(ended.read().map(|e| e.won));
-    for _ in requests.read() {
+    // Saved after a won mission and when the player asks.
+    let won = ended.read().inspect(|e| log.ended.push(e.won)).filter(|e| e.won).count();
+    for _ in 0..won + requests.read().count() {
         log.saves += 1;
         saving.write(Saving);
     }
@@ -239,7 +240,7 @@ impl Game {
         app.add_message::<Teleport>().add_message::<Pay>().add_message::<GiveWeapon>().add_message::<Attack>().add_message::<Notice>();
         app.add_message::<Say>().add_message::<PlaySound>().add_message::<Effect>().add_message::<Crime>().add_message::<SaveRequest>();
         app.add_message::<MissionStarted>().add_message::<MissionEnded>().add_message::<Setback>().add_message::<Restored>();
-        app.add_message::<Fired>().add_message::<Crash>().add_message::<GotIn>().add_message::<Saving>();
+        app.add_message::<Fired>().add_message::<Alarm>().add_message::<Crash>().add_message::<GotIn>().add_message::<Saving>();
         app.init_resource::<Clock>().init_resource::<Pressed>().init_resource::<Wanted>().init_resource::<Held>().init_resource::<Blips>();
         app.init_resource::<Prompt>().init_resource::<Menu>().init_resource::<SaveParts>().init_resource::<Log>();
         app.insert_resource(Wallet { cash: 500 });
@@ -443,6 +444,27 @@ fn a_second_try_brings_the_cast_and_the_wheel_back() {
 }
 
 #[test]
+fn the_player_may_get_out_of_the_van_and_in_again() {
+    let mut game = Game::new();
+    game.start();
+    game.steal();
+    let (who, car) = (game.hero, game.extra("van"));
+    for _ in 0..2 {
+        game.wait(2.0);
+        game.send(GetOut { who, dive: false });
+        game.wait(2.0);
+        game.send(GetIn { who, car, seat: 0, force: false });
+        game.wait(CLIMB as f32 + 0.6);
+        assert_eq!(game.app.world().get::<Seated>(who).map(|s| s.car), Some(car));
+        assert_eq!(game.app.world().get::<Owner>(car), Some(&Owner(MISSIONS)), "asked back from core once more");
+    }
+    // Longer than a car may be missing.
+    game.wait(8.0);
+    assert!(game.res::<Log>().ended.is_empty(), "{:?}", game.res::<Log>().told);
+    assert_eq!((game.extra("van"), game.res::<Goal>().text.as_str()), (car, "Take the man down."));
+}
+
+#[test]
 fn the_phone_takes_a_job_and_goes_away_when_hit() {
     let mut game = Game::new();
     game.press(&[Action::Phone]);
@@ -489,6 +511,25 @@ fn a_cab_comes_drives_and_is_paid() {
     game.put(hero, 7.0, -100.0);
     game.wait(5.0);
     assert_eq!(game.ours(), 0);
+}
+
+#[test]
+fn a_cab_sent_away_on_the_road_is_paid_for_half() {
+    let mut game = Game::new();
+    let hero = game.hero;
+    game.put(hero, -60.0, -7.0);
+    game.press(&[Action::Phone, Action::Down, Action::Down, Action::Down, Action::Accept, Action::Accept]);
+    assert!(game.until(90.0, |g| g.told("Your cab is here")));
+    let cab = game.at(game.extra("cab"));
+    game.put(hero, cab.x, cab.y - 2.0);
+    game.wait(0.1);
+    let price: i64 = game.res::<Prompt>().text.rsplit('$').next().unwrap().parse().unwrap();
+    game.press(&[Action::Interact]);
+    game.wait(3.0);
+    assert!(game.app.world().get::<Seated>(hero).is_some() && game.res::<Log>().paid.is_empty());
+    game.press(&[Action::Phone, Action::Down, Action::Down, Action::Down, Action::Accept]);
+    game.wait(0.2);
+    assert_eq!(game.res::<Log>().paid, [-(price / 2)]);
 }
 
 #[test]
@@ -656,6 +697,43 @@ fn without_a_hideout_the_stand_ins_watch() {
     game.wait(0.5);
     follow_the_clerk(&mut game);
     assert_eq!(game.res::<Log>().paid, [100], "nothing extra for being quiet");
+}
+
+/// Guest List failed because the police shot at somebody else down the street.
+#[test]
+fn only_what_the_player_and_friends_do_alarms_the_watch() {
+    for (whose, how) in [("hero", "shot"), ("ada", "shot"), ("hero", "blast")] {
+        watch_hears(whose, how);
+    }
+}
+
+fn watch_hears(whose: &str, how: &str) {
+    // Ada stays to the end: whose part is over goes home, and is no accomplice.
+    let mut game = Game::with(&QUIET.replace(r#""text": "After them.""#, r#""needs": ["ada"], "text": "After them.""#));
+    let hero = game.hero;
+    game.put(hero, -60.0, 7.0);
+    game.wait(0.1);
+    game.press(&[Action::Interact]);
+    game.wait(0.5);
+    game.press(&[Action::Interact]);
+    game.wait(0.5);
+    let officer = game.app.world_mut().spawn_empty().id();
+    let shot = |by| Fired { by, from: Vec3::new(50.0, 1.4, 7.0), to: Vec3::new(62.0, 1.0, 7.0), hit: None };
+    let blast = |by, x| Alarm { at: Vec3::new(x, 0.0, 7.0), kind: AlarmKind::Blast, by, reach: 140.0 };
+    game.send(shot(officer));
+    game.send(blast(Some(officer), 70.0));
+    game.send(blast(None, 70.0));
+    game.send(blast(Some(hero), -60.0));
+    game.wait(0.5);
+    assert!(!game.told("They know you are here."), "alarmed by others, or from far away");
+    let by = if whose == "ada" { game.extra("ada") } else { hero };
+    if how == "shot" {
+        game.send(shot(by))
+    } else {
+        game.send(blast(Some(by), 90.0))
+    }
+    game.wait(0.5);
+    assert!(game.told("They know you are here."), "deaf to the {how} of {whose}");
 }
 
 #[test]

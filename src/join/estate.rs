@@ -36,3 +36,22 @@ pub fn story_end(
         truce.write(SetTruce { hideout: TOWER.into(), on: true });
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use oc_combat::weapons::find;
+    use oc_economy::{
+        goods::{Gives, sold_at},
+        shops::Kind,
+    };
+
+    /// The shop asks how much there is room for by these names.
+    #[test]
+    fn the_gun_shop_sells_what_can_be_carried() {
+        for goods in sold_at(Kind::Guns).iter().chain(sold_at(Kind::Pawn)) {
+            if let Gives::Weapon(id, _) | Gives::Rounds(id, _) = goods.gives {
+                assert!(find(id).is_some(), "{id}");
+            }
+        }
+    }
+}

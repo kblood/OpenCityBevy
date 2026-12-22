@@ -6,7 +6,9 @@ mod hurts;
 mod loot;
 mod orders;
 mod shots;
+mod throw;
 mod trip;
+mod wheel;
 
 use crate::{
     cover::Cover,
@@ -14,7 +16,7 @@ use crate::{
     health::Balance,
     melee::{Fighter, Turns},
     trace::{Car, Pose, Someone},
-    wants::{AimHelp, Blackout, Cuffed, HandsFull, InCover, ShotCar, TurnView, Unarmed, Wields},
+    wants::{AimHelp, Aimed, Blackout, Blast, Cuffed, Fits, HandsFull, InCover, Scope, ShotCar, TurnView, Unarmed, WheelNow, Wields},
     weapons::{Arms, Recoil, find},
 };
 use bevy::{
@@ -30,6 +32,14 @@ impl Plugin for CombatPlugin {
         app.add_message::<ShotCar>()
             .add_message::<Cuffed>()
             .add_message::<TurnView>()
+            .add_message::<Blast>()
+            .add_message::<throw::Launch>()
+            .init_resource::<Aimed>()
+            .init_resource::<Scope>()
+            .init_resource::<WheelNow>()
+            .init_resource::<Fits>()
+            .init_resource::<wheel::Hand>()
+            .init_resource::<throw::Burning>()
             .init_resource::<Held>()
             .init_resource::<AimHelp>()
             .init_resource::<Blackout>()
@@ -42,14 +52,21 @@ impl Plugin for CombatPlugin {
         let running = |keys: Res<Pressed>| keys.focus != Focus::Paused;
         app.add_systems(
             Update,
-            (orders::equip, orders::others, orders::player, orders::steer, aboard::show)
+            (orders::equip, orders::others, orders::player, throw::player, orders::steer, throw::flee, aboard::show)
                 .chain()
                 .after(Phase::Think)
                 .before(Phase::Move)
                 .run_if(resource_exists::<Town>)
                 .run_if(running),
         );
-        app.add_systems(Update, (shots::shoot, blows::strike).chain().in_set(Phase::Contact).run_if(resource_exists::<Town>));
+        app.add_systems(Update, wheel::turn.after(Phase::Input).before(Phase::Think).run_if(resource_exists::<Town>));
+        app.add_systems(
+            Update,
+            (shots::shoot, blows::strike, throw::launch, throw::fly, throw::burn, throw::smoke)
+                .chain()
+                .in_set(Phase::Contact)
+                .run_if(resource_exists::<Town>),
+        );
         app.add_systems(
             Update,
             (
@@ -121,6 +138,9 @@ pub struct Combatant {
     sits: bool,
     stowed: Option<&'static str>,
     shake: Shake,
+    /// The arm goes back for a throw until then, and when the last one left the hand.
+    wind: Option<f64>,
+    threw: f64,
     /// The act written here last, so that nobody else's is undone.
     act: Option<Act>,
 }
@@ -159,7 +179,8 @@ impl Combatant {
     /// A drawn gun among people is a crime of its own.
     fn show_gun(&mut self, id: Entity, at: Vec3, people: &[Someone<Entity>], now: f64, out: &mut Out) {
         let company = |s: &Someone<Entity>| s.id != id && s.at.xz().distance(at.xz()) < 12.0 && s.pose != Pose::Lying;
-        if self.raised > 0.5 && now - self.shown_at > 8.0 && people.iter().any(company) {
+        let harmless = self.arms.thrown().is_some_and(|t| t.thing.feared() == 0.0);
+        if !harmless && self.raised > 0.5 && now - self.shown_at > 8.0 && people.iter().any(company) {
             self.shown_at = now;
             out.alarm.write(Alarm { at, kind: AlarmKind::WeaponDrawn, by: Some(id), reach: 12.0 });
             out.crime.write(Crime { kind: CrimeKind::WeaponShown, by: id, victim: None, at });
@@ -170,6 +191,7 @@ impl Combatant {
         self.fighter.stop(until);
         (self.trigger, self.press_until, self.raised, self.cover, self.low, self.shield, self.blind) =
             (None, 0.0, 0.0, None, None, None, None);
+        self.wind = None;
         if let Some(c) = self.arms.held_mut() {
             c.rounds.stop_reload();
         }
@@ -234,6 +256,7 @@ struct Out<'w> {
     effect: MessageWriter<'w, Effect>,
     car: MessageWriter<'w, ShotCar>,
     turn: MessageWriter<'w, TurnView>,
+    launch: MessageWriter<'w, throw::Launch>,
 }
 impl Out<'_> {
     fn sound(&mut self, name: &str, at: Vec3, volume: f32) {

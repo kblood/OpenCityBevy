@@ -11,7 +11,9 @@ The main desktop game is [OpenCityUnity](https://github.com/kblood/OpenCityUnity
 | WASD or arrows | left stick | walk; steer, drive and brake |
 | Mouse | right stick | look around |
 | F | Y | get in or out of a car, or pull its driver out; at speed it dives out |
-| E | B | use, talk, give up to the police; press it fast to break free of the cuffs |
+| E | B | use, talk to people in the street, ride along with a driver who stands still, give up to the police; press it fast to break free of the cuffs |
+| X | right stick click, in a car | look behind while held |
+| Z | | camera close, normal, wide, and in a car over the bonnet; while aiming the other shoulder |
 | T | up | phone |
 | M | Back | map |
 | P or Esc | Start | pause, settings, quit |
@@ -24,7 +26,7 @@ On foot:
 | Keys | Gamepad | Action |
 | --- | --- | --- |
 | Shift | LB | run |
-| Space | A | jump |
+| Space | A | jump; at a wall or fence up to 1.9 m high: climb over it |
 | C | left stick click | crouch |
 | Q | down | take cover |
 | Right mouse | LT | aim |
@@ -33,6 +35,8 @@ On foot:
 | V | right stick click | punch, swing |
 | B | RB | block |
 | Mouse wheel | left, right | change weapon |
+| Tab, held | right, held | weapon wheel: point with the mouse or the right stick, let go to take it |
+| Right mouse, then left | LT, then RT | with something to throw in hand: show where it lands, throw it |
 | C and R, with bare hands | | whistle, so that a guard comes to look |
 | C and B | | throw a stone |
 
@@ -44,9 +48,11 @@ In a car or on a motorbike (A and D lean it into the turn, Space is the rear bra
 | Space | A | handbrake |
 | H | left stick click | horn |
 | L | down | headlights |
-| . (period) | right | next radio station |
+| Q, C, V | | indicate left, right, hazard lights; an indicator goes out after the turn |
+| . (period), , (comma) | right | next, last radio station |
 | Right mouse, left mouse | LB, RB | aim and fire out of the car |
 | Mouse wheel | left | change weapon |
+| Tab, held | right, held | weapon wheel; only what fits out of the window is taken |
 
 In the water: C dives, Space comes up and climbs out at ladders and jetties, Shift swims faster. F boards a boat from a pontoon or out of the water, and gets off again. A boat steers like a car; under sail W and S work the sheet.
 
@@ -63,7 +69,7 @@ The airfield is west of the city, at the end of the road through the fields; an 
 
 The story begins on the phone: when it rings, take it out with T and answer. It goes on the same way, and the phone also keeps messages and other jobs.
 
-Nine shops can be bought at their own counters, where the money they earn is also collected. Four homes are for sale too, each with a bed to save the game in, and a broker on the quay sells boats and aircraft. [docs/ECONOMY.md](docs/ECONOMY.md) has the prices.
+Nine shops can be bought at their own counters, where the money they earn is also collected. Four homes are for sale too, each with a bed to save the game in, and a broker on the quay sells boats and aircraft. Thread & Tack sells clothes and the barber does hair, beards and tattoos; what you own hangs in every home of yours and goes with you in the boot of your car. The police look for the clothes that were described, so changing where nobody sees it helps. [docs/ECONOMY.md](docs/ECONOMY.md) has the prices.
 
 From two stars on the police have boats out on the bay, and they warn before they shoot.
 
@@ -142,6 +148,8 @@ This makes a folder that runs by double-click, with no Rust and no Visual C++ pa
 | `src/look.rs`, `assets/sky/retro.wesl` | the look: small textures, light, fog, dithering |
 | `src/game.rs` | loading, the camera, what the program knows of its player |
 | `src/stage.rs` | drawing |
+| `src/farewell.rs` | what the player is told when the game cannot go on |
+| `src/limit.rs` | the frame limit, and fewer frames while nobody looks |
 | `src/systems.rs`, `src/join/` | adds the plugin of every system, and passes on what one tells another |
 | `src/ride.rs` | motorbikes |
 | `src/headless.rs`, `src/bot.rs` | the run without a picture, and the player that plays by itself |

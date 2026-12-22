@@ -195,13 +195,8 @@ fn setup(
             return;
         }
     };
-    let retro = materials.add(Retro {
-        look: Look::default(),
-        skins: images.add(skins(&skin_data)),
-        baked: images.add(citymesh::bake_image(vec![0; 2 * 4 * 4], 4)),
-        dark: [Vec4::splat(1e5); 2],
-        bulbs: [Vec4::ZERO; BULBS],
-    });
+    let retro =
+        materials.add(Retro { skins: images.add(skins(&skin_data)), baked: images.add(citymesh::bake_image(vec![0; 2 * 4 * 4], 4)) });
     let mut add = |(mesh, bounds): (Mesh, Aabb)| (Mesh3d(meshes.add(mesh)), MeshMaterial3d(retro.clone()), bounds, NoAutoAabb);
 
     // The land and water beyond the city.
@@ -343,7 +338,7 @@ fn show_world(
     lamps: Res<Lamps>,
     settings: Res<Settings>,
     mut picture: ResMut<sky::Picture>,
-    mut materials: ResMut<Assets<Retro>>,
+    mut live: ResMut<Live>,
     mut camera: Single<(&mut Transform, &mut Projection), With<SceneCamera>>,
     cars: Query<&Vehicle>,
     helicopters: Query<&Helicopter>,
@@ -383,11 +378,7 @@ fn show_world(
     shine.rows = rows;
     veil.over(&mut rows);
     let at = Vec2::new(eye.translation.x, eye.translation.z);
-    if let Some(mut m) = materials.get_mut(&stage.retro) {
-        m.look.rows = rows;
-        m.dark = broken.nearest(at);
-        m.bulbs = nearest(&lamps, eye.translation, dark);
-    }
+    *live = Live { look: Look { rows }, dark: broken.nearest(at), bulbs: nearest(&lamps, eye.translation, dark) };
     for (patch, mut visible) in &mut patches {
         // Buildings lean out of their chunk by up to half their size.
         let reach = if patch.detail { DETAIL_DISTANCE + 46.0 } else { to + 75.0 };
@@ -617,7 +608,7 @@ impl Plugin for StagePlugin {
             let mut images = app.world_mut().resource_mut::<Assets<Image>>();
             images.add(blank(self.output, TextureFormat::Rgba8UnormSrgb))
         });
-        app.add_plugins((MaterialPlugin::<Retro>::default(), ShapesPlugin))
+        app.add_plugins((RetroPlugin, ShapesPlugin))
             .insert_resource(AssetsAt(self.assets.clone()))
             .insert_resource(Output { size: self.output, image })
             .add_systems(Startup, setup.run_if(resource_exists::<Fleet>))

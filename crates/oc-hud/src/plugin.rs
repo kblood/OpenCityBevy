@@ -58,12 +58,20 @@ impl Plugin for HudPlugin {
             .init_resource::<Flight>()
             .init_resource::<OnPad>()
             .init_resource::<Swims>()
+            .init_resource::<Record>()
+            .init_resource::<Wheel>()
+            .init_resource::<Scope>()
             .init_resource::<Chart>()
+            .init_resource::<Mirror>()
             .init_resource::<Hud>()
             .add_message::<NewGame>()
             .add_message::<LoadSlot>()
+            .add_message::<SetMarker>()
             .add_systems(Update, input.in_set(Phase::Input))
-            .add_systems(Update, (load_city.run_if(resource_exists::<Town>), listen, remember, show).chain().in_set(Phase::Show));
+            .add_systems(
+                Update,
+                (load_city.run_if(resource_exists::<Town>), remember, listen, set_marker, show).chain().in_set(Phase::Show),
+            );
     }
 }
 
@@ -150,6 +158,7 @@ struct Hands<'w, 's> {
     scroll: Res<'w, AccumulatedMouseScroll>,
     pads: Query<'w, 's, &'static Gamepad>,
     window: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
+    mirror: Res<'w, Mirror>,
 }
 
 #[derive(SystemParam)]
@@ -157,6 +166,7 @@ struct Orders<'w> {
     title: ResMut<'w, AtTitle>,
     file: Res<'w, SettingsFile>,
     book: Res<'w, SaveBook>,
+    record: Res<'w, Record>,
     new_game: MessageWriter<'w, NewGame>,
     slot: MessageWriter<'w, LoadSlot>,
     save: MessageWriter<'w, SaveRequest>,
@@ -193,6 +203,9 @@ fn input(
     pressed.just.clear();
     (pressed.step, pressed.look) = (Vec2::ZERO, Vec2::ZERO);
 
+    if orders.record.is_changed() {
+        hud.pages.record.clone_from(&orders.record.0);
+    }
     let ready = loading.0 >= 1.0;
     if orders.title.0 && ready && hud.pages.open().is_none() {
         hud.pages.show(Page::Title);
@@ -202,6 +215,9 @@ fn input(
     if (own || theirs) != hud.was_menu {
         hud.was_menu = own || theirs;
         hud.held = hud.devices.held();
+        if hud.was_menu {
+            hud.held.extend(hud.devices.stick_held());
+        }
         hud.drag = None;
     }
 
@@ -258,7 +274,7 @@ fn input(
         let step = if hud.repeat.step(held, dt) { held } else { None };
         let close = hud.did.now("pause") && !hud.did.now("cancel");
         if theirs {
-            let sheet = menu_sheet(&menu, wallet.as_deref());
+            let sheet = menu_sheet(&menu, wallet.as_deref(), &hands.mirror);
             let mut act = |a: Action| {
                 pressed.down.push(a);
                 pressed.just.push(a);
@@ -392,7 +408,7 @@ fn input(
 }
 
 /// Pause and the map are answered here and not passed on.
-const ACTIONS: [(&str, Action); 22] = [
+const ACTIONS: [(&str, Action); 30] = [
     ("enter", Action::EnterCar),
     ("interact", Action::Interact),
     ("jump", Action::Jump),
@@ -415,6 +431,14 @@ const ACTIONS: [(&str, Action); 22] = [
     ("lights", Action::Headlights),
     ("radio", Action::RadioNext),
     ("phone", Action::Phone),
+    ("last-radio", Action::RadioLast),
+    ("signal-left", Action::SignalLeft),
+    ("signal-right", Action::SignalRight),
+    ("hazards", Action::Hazards),
+    ("look-behind", Action::LookBehind),
+    ("car-look-behind", Action::LookBehind),
+    ("camera", Action::Camera),
+    ("wheel", Action::Wheel),
 ];
 
 fn keep(file: &SettingsFile, settings: &Settings, bindings: &Bindings) {
@@ -514,7 +538,7 @@ fn steer_map(hud: &mut Hud, (w, h): (i32, i32), cursor: Option<(i32, i32)>, dt: 
     (did.now("cancel") || did.now("map")).then(|| hud.pages.back()).flatten()
 }
 
-fn menu_sheet(menu: &Menu, wallet: Option<&Wallet>) -> Sheet {
+fn menu_sheet(menu: &Menu, wallet: Option<&Wallet>, mirror: &Mirror) -> Sheet {
     let row = |r: &MenuRow| Row { text: r.text.clone(), right: r.right.clone(), greyed: r.greyed, ..Default::default() };
     Sheet {
         title: menu.title.clone(),
@@ -523,6 +547,7 @@ fn menu_sheet(menu: &Menu, wallet: Option<&Wallet>) -> Sheet {
         chosen: menu.chosen.min(menu.rows.len().saturating_sub(1)),
         note: menu.note.clone(),
         look: Look::Panel,
+        mirror: mirror.0.clone(),
         ..Default::default()
     }
 }
@@ -568,7 +593,7 @@ fn listen(
         p.left > 0.0
     });
     for n in notices.read() {
-        hud.feed.notice(&n.text, n.big);
+        if n.answer { hud.feed.answer(&n.text, n.big) } else { hud.feed.notice(&n.text, n.big) }
     }
     for l in lines.read().filter(|_| settings.subtitles) {
         let rank = match l.kind {
@@ -618,7 +643,15 @@ fn listen(
     }
 }
 
-/// The tips the player has seen are all the HUD keeps in a saved game. In `Show`, because saving also happens while paused.
+/// Somebody told the player of a place.
+fn set_marker(mut asked: MessageReader<SetMarker>, mut hud: ResMut<Hud>) {
+    if let Some(m) = asked.read().last() {
+        hud.gps.marker = m.0;
+    }
+}
+
+/// The tips the player has seen are all the HUD keeps in a saved game. In `Show`, because saving also happens while
+/// paused, and before `listen`, or "Loaded" would be wiped with the rest.
 fn remember(mut saving: MessageReader<Saving>, mut restored: MessageReader<Restored>, mut parts: ResMut<SaveParts>, mut hud: ResMut<Hud>) {
     if saving.read().count() > 0 {
         parts.0.insert("hud".into(), hud.tips.to_json());
@@ -646,6 +679,7 @@ struct Around<'w, 's> {
     goal: Option<Res<'w, Goal>>,
     wallet: Option<Res<'w, Wallet>>,
     menu: Res<'w, Menu>,
+    mirror: Res<'w, Mirror>,
     suspicion: Res<'w, Suspicion>,
     flight: Res<'w, Flight>,
     bars: Res<'w, Bars>,
@@ -654,6 +688,8 @@ struct Around<'w, 's> {
     book: Res<'w, SaveBook>,
     pad: Res<'w, OnPad>,
     swims: Res<'w, Swims>,
+    wheel: Res<'w, Wheel>,
+    scope: Res<'w, Scope>,
     player: Query<'w, 's, PlayerParts, With<Player>>,
     cars: Query<'w, 's, (&'static Body, &'static Vehicle, Option<&'static Gear>, Has<OffRoad>)>,
 }
@@ -703,7 +739,7 @@ fn show(
     } else if let Some(sheet) = hud.pages.sheet(&desk) {
         Screen::Sheet(sheet)
     } else if !game.menu.owner.is_empty() {
-        Screen::Sheet(menu_sheet(&game.menu, game.wallet.as_deref()))
+        Screen::Sheet(menu_sheet(&game.menu, game.wallet.as_deref(), &game.mirror))
     } else if let Some((arrested, step)) = down(hud, &game.curtain) {
         Screen::Down { arrested, step }
     } else if game.player.is_empty() || game.town.is_none() {
@@ -851,6 +887,7 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
 
     let mut gun = Gun::default();
     let mut aiming = false;
+    let mut throws = false;
     if let Some(held) = game.held.as_deref().filter(|h| !h.weapon.is_empty()) {
         if held.loaded + held.spare > 0 && !hud.guns.contains(&held.weapon) {
             hud.guns.insert(held.weapon.clone());
@@ -860,6 +897,10 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
             gun.count = if act == Some(&Act::Reload) { "Reloading".into() } else { format!("{} / {}", held.loaded, held.spare) };
             gun.warn = held.loaded == 0 && act != Some(&Act::Reload);
             aiming = held.aiming;
+        }
+        if oc_contract::Hands::of(&held.weapon) == oc_contract::Hands::Thrown {
+            throws = true;
+            gun.count = format!("x{}", held.loaded);
         }
         if held.aiming {
             hud.tips.done("weapons");
@@ -878,6 +919,7 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
         gap: aiming.then_some(((3.0 + hud.bloom) * grow.sqrt()) as i32),
         hit: hud.hit > 0.0,
         kill: hud.kill > 0.0,
+        scope: game.scope.0,
         hurt: hud.pains.iter().map(|p| (sixteenth(p.from, look), (p.strength * (p.left / PAIN * 2.0).min(1.0)).ceil() as u8)).collect(),
     };
 
@@ -894,10 +936,15 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
         by_car: says(&["get in", "get on", "steal", "jack"]),
         by_shop: says(&["shop", "buy", "browse", "garage", "counter"]),
         swims: game.swims.0,
+        armed: hud.guns.len() >= 3,
+        throws,
     };
+    if game.wheel.0.is_some() {
+        hud.tips.done("wheel");
+    }
     let tip = if settings.tips { hud.tips.step(dt, &moment) } else { None };
 
-    Shown {
+    let shown = Shown {
         map: Some(map),
         vitals: Some(vitals),
         stars,
@@ -931,6 +978,19 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
             gear: if off_road { ' ' } else { gear_letter(gear.map_or_else(|| guess_gear(flat(b.velocity).dot(face)), |g| g.0)) },
             shape: (v.shape * 100.0).ceil().clamp(0.0, 100.0) as u8,
         }),
+        wheel: None,
+    };
+    // What lies under the wheel waits.
+    match &game.wheel.0 {
+        Some(w) => Shown {
+            wheel: Some(crate::view::WheelShown { hint: bindings.say(&w.hint, side), ..w.clone() }),
+            notice: Default::default(),
+            aim: Default::default(),
+            tip: Default::default(),
+            bar: None,
+            ..shown
+        },
+        None => shown,
     }
 }
 

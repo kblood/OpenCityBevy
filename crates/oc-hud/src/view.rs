@@ -26,6 +26,8 @@ pub struct Places {
     pub lines: Area,
     pub dash: Area,
     pub flight: Area,
+    /// Lies over the aim, the tip, the notice and the bar: none of them is shown while the wheel is.
+    pub wheel: Area,
 }
 
 impl Places {
@@ -49,6 +51,9 @@ impl Places {
         let aim = Area::new(w / 2 - reach, h / 2 - reach, 2 * reach, 2 * reach);
         let notice = Area::new(m, 47, w - 2 * m, 21);
         let tip = Area::new(m, notice.y + notice.h + 1, (aim.x - 2 * m).min(200), 44);
+        let (top, wide) = (notice.y, (w / 2 - side - 2 * m).min(w / 2 - 70).min(220));
+        let deep = (prompt.y - 1 - top).min(240);
+        let wheel = Area::new(w / 2 - wide, top, 2 * wide, deep);
         Places {
             map,
             vitals,
@@ -64,9 +69,11 @@ impl Places {
             lines,
             dash,
             flight: Area::new(dash.x, dash.y - 50, dash.w, 48),
+            wheel,
         }
     }
 
+    /// Those that may be shown together.
     pub fn all(&self) -> [(&'static str, Area); 14] {
         [
             ("map", self.map),
@@ -424,6 +431,21 @@ pub struct Aim {
     pub kill: bool,
     /// Where pain came from: one of sixteen directions round the middle, 0 is ahead; and strength 1 to 3.
     pub hurt: Vec<(u8, u8)>,
+    /// Through the glass on the gun, with its own cross.
+    pub scope: bool,
+}
+
+/// The weapon wheel.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WheelShown {
+    /// The field pointed at.
+    pub at: usize,
+    /// What lies in each field, and whether there is anything to take.
+    pub fields: [(&'static str, bool); 8],
+    /// The weapon pointed at, its rounds, and how to get at the next one in the same field.
+    pub name: String,
+    pub count: String,
+    pub hint: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -442,6 +464,7 @@ pub struct Shown {
     pub line: LineShown,
     pub dash: Option<Dash>,
     pub flight: Option<FlightShown>,
+    pub wheel: Option<WheelShown>,
 }
 
 const STAR: [&str; 9] =
@@ -572,7 +595,9 @@ fn draw_notice(c: &mut Canvas, a: Area, n: &NoticeShown) {
 
 fn draw_aim(c: &mut Canvas, a: Area, s: &Aim) {
     let (x, y) = (a.x + a.w / 2, a.y + a.h / 2);
-    if let Some(gap) = s.gap {
+    if s.scope {
+        draw_scope(c, a, x, y);
+    } else if let Some(gap) = s.gap {
         let gap = gap.clamp(2, a.w / 2 - 12);
         for (grow, ink) in [(1, DARK), (0, WHITE)] {
             let mut bar = |x: i32, y: i32, w: i32, h: i32| c.rect(Area::new(x - grow, y - grow, w + 2 * grow, h + 2 * grow), ink);
@@ -607,6 +632,52 @@ fn draw_aim(c: &mut Canvas, a: Area, s: &Aim) {
                 }
             }
         }
+    }
+}
+
+/// A dark tube with a thin cross that is open in the middle.
+fn draw_scope(c: &mut Canvas, a: Area, x: i32, y: i32) {
+    let rim = a.w as f32 / 2.0;
+    for j in a.y..a.y + a.h {
+        for i in a.x..a.x + a.w {
+            let d = ((i - x) as f32 + 0.5).hypot((j - y) as f32 + 0.5);
+            if d < rim && d > rim - 3.0 {
+                c.dot(i, j, DARK);
+            }
+        }
+    }
+    let (long, open) = (a.w / 2 - 4, 4);
+    for (x, y, w, h) in
+        [(x - long, y, long - open, 1), (x + open + 1, y, long - open, 1), (x, y - long, 1, long - open), (x, y + open + 1, 1, long - open)]
+    {
+        c.rect(Area::new(x, y, w, h), DARK);
+    }
+    c.rect(Area::new(x, y, 1, 1), RED);
+}
+
+/// Eight plates round the middle; the one pointed at is lit, and what lies in it is told in the middle.
+fn draw_wheel(c: &mut Canvas, a: Area, s: &WheelShown) {
+    const HIGH: i32 = 11;
+    let (x, y) = (a.x + a.w / 2, a.y + a.h / 2);
+    let plate = (a.w * 3 / 10).min(92);
+    let (rx, ry) = ((a.w - plate) / 2, (a.h - HIGH) / 2);
+    for (i, (name, there)) in s.fields.iter().enumerate() {
+        let (sin, cos) = (i as f32 * std::f32::consts::TAU / s.fields.len() as f32).sin_cos();
+        let mid = (x + (rx as f32 * sin) as i32, y - (ry as f32 * cos) as i32);
+        let p = Area::new(mid.0 - plate / 2, mid.1 - HIGH / 2, plate, HIGH);
+        c.rect(p, PANEL);
+        c.frame(p, if i == s.at { AMBER } else { DARK });
+        let text = cut(name, plate - 6);
+        let ink = match (i == s.at, there) {
+            (true, true) => AMBER,
+            (_, true) => WHITE,
+            _ => FAINT,
+        };
+        c.text(mid.0 - width(&text) / 2, p.y + 2, &text, 1, ink);
+    }
+    let room = a.w - 2 * plate - 6;
+    for (i, (text, ink)) in [(&s.name, WHITE), (&s.count, AMBER), (&s.hint, DIM)].into_iter().enumerate() {
+        c.edged_mid(x, y - 14 + i as i32 * LINE, &cut(text, room), 1, ink);
     }
 }
 
@@ -719,6 +790,8 @@ fn draw_flight(c: &mut Canvas, a: Area, f: &FlightShown) {
 /// Redraws the parts that differ from `last`; with no `last` it wipes the picture and draws all of them. Returns how many.
 pub fn draw(c: &mut Canvas, city: &CityMap, now: &Shown, last: Option<&Shown>) -> usize {
     let p = Places::of(c.width as i32, c.height as i32);
+    // The wheel lies over others: all is drawn again when it comes and goes.
+    let last = last.filter(|l| l.wheel.is_some() == now.wheel.is_some());
     if last.is_none() {
         c.wipe(c.whole());
     }
@@ -760,6 +833,11 @@ pub fn draw(c: &mut Canvas, city: &CityMap, now: &Shown, last: Option<&Shown>) -
     part!(flight, p.flight, |v| if let Some(v) = v {
         draw_flight(c, p.flight, v)
     });
+    if now.wheel.is_some() {
+        part!(wheel, p.wheel, |v| if let Some(v) = v {
+            draw_wheel(c, p.wheel, v)
+        });
+    }
     drawn
 }
 
