@@ -11,7 +11,7 @@ pub static BARNABY: Person = Person {
     name: "Barnaby Skoll",
     seed: 7223,
     looks: Looks { top: 0x2b3f5c, legs: 0x3a3a3e, hat: Some(0x24304a) },
-    about: "Took the ferry out for forty years. There is no ferry any more.",
+    about: "Took the old ferry out for forty years. The new one has no whistle.",
     hail: "Mind the rope. No, the other one. That one there bites.",
     hello: [
         "I've thrown better people than you off a ferry. Politely.",

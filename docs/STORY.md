@@ -419,7 +419,8 @@ The five stations speak between two songs. After a mission each gets one or two 
 ## 11. Strangers and side stories
 
 Short, optional, found on the street by a small mark. Two or three meetings each. What is built of it, the lighthouse keeper and the
-parking judge among them, is in [SIDESTORIES.md](SIDESTORIES.md).
+parking judge among them, is in [SIDESTORIES.md](SIDESTORIES.md). The twelve people one gets to know are in
+[PEOPLE.md](PEOPLE.md).
 
 | Who | Where | Story |
 |---|---|---|

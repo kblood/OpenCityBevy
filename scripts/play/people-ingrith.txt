@@ -1,0 +1,52 @@
+# Ingrith Vale: One Look at the Sea: a list taken from behind the porter, an old man driven to the quay, and where he belongs.
+wait 2
+tap backspace 3
+weather clear
+hour 9
+guard
+place 36 18 0
+wait 3
+shot ingrith-found
+mission one-look-at-the-sea
+wait 2
+shot ingrith-scene
+tap e
+reach 6 take the list
+place 22 12.5 0
+wait 1
+shot ingrith-bram
+sneak 22 16
+reach 10 fetch casimir
+place 44 23 60
+wait 1.5
+shot ingrith-casimir
+walk 36 16
+walk 33 14.5
+reach 12 get into ingrith's car
+board merrow_sedan 40
+reach 10 drive casimir
+bring 599.4 290 180
+drive 599.4 252
+reach 15 listen to casimir
+out
+place 603.5 247 40
+wait 2
+shot ingrith-sea
+tap e
+reach 8 call ingrith
+wait 1
+tap e
+until menu 10
+shot ingrith-choice
+choose with his sister
+reach 8 tell the two
+wait 1
+tap e
+won 20
+wait 3
+# The bench stands there from now on.
+place 610 258 -140
+wait 3
+face 605 1 251 1
+shot ingrith-bench
+state

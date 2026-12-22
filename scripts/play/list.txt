@@ -57,3 +57,11 @@ play/people-juno.txt 300
 play/people-barnaby.txt 300
 play/people-pell.txt 300
 play/people-leopoldine.txt 300
+play/people-mina.txt 300
+play/people-osric.txt 300
+play/people-ingrith.txt 300
+play/people-amadou.txt 300
+play/people-sunniva.txt 300
+play/people-dolores.txt 300
+play/people-emeric.txt 300
+play/people-hattie.txt 300

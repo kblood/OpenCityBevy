@@ -1,0 +1,49 @@
+# Hattie Quince: Short Measure: a scale, a witness, a man with a briefcase to follow, and forty years of mice.
+wait 2
+tap backspace 3
+weather clear
+hour 9
+guard
+place -478 -555.5 -90
+wait 3
+shot hattie-found
+mission short-measure
+wait 2
+shot hattie-scene
+tap e
+reach 6 picture of the scale
+place -479 -555.5 0
+face -479 1 -551.6 5
+shot hattie-scale
+reach 6 ask nan petty
+place -468 -555 90
+wait 1.5
+shot hattie-petty
+tap e
+reach 6 follow the man
+place -462 -553 90
+tail 22 talk to the man
+shot hattie-followed
+place -384 -545 90
+wait 1.5
+shot hattie-lacey
+tap e
+reach 6 back at the shop
+place -482 -554 0
+reach 16 tell hattie
+place -481.5 -555 -90
+wait 1.5
+shot hattie-told
+tap e
+won 20
+wait 3
+shot hattie-paid
+state
+# The soup nobody pays for, once the tab book is burnt. Another mission is only begun so that this choice counts as made.
+mission lesson-one the-last-loaf/forgiven
+wait 1
+place -488 -556 0
+wait 3
+face -488 1 -550 1
+shot hattie-soup
+state
