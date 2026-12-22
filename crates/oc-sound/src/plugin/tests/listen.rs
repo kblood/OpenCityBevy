@@ -1300,6 +1300,30 @@ fn takes() -> Vec<Take> {
     // Not for the page: numbers only.
     let round = |z: f32| Vec3::new(60.0, 0.0, z);
     let g = "Måling";
+    let deep = |tank: bool| {
+        set(move |game| {
+            let me = game.put(BAY);
+            game.studio().still = false;
+            game.0.insert_resource(Tank(tank));
+            Box::new(move |game, _| game.body(me, BAY - Vec3::Y * 5.0, Vec3::ZERO))
+        })
+    };
+    add(g, "maal-dyb", "", "", 8.0, 9.6, deep(false));
+    add(g, "maal-dyb-flaske", "", "", 8.0, 9.6, deep(true));
+    let guitar = |far: f32| {
+        set(move |game| {
+            game.put(PAVEMENT);
+            let musician = game.person(PAVEMENT + Vec3::Z * far);
+            game.0.world_mut().entity_mut(musician).insert(Pastime::Guitar);
+            Box::new(|_, _| {})
+        })
+    };
+    add(g, "maal-guitar-3", "", "", 0.0, 20.0, guitar(3.0));
+    add(g, "maal-guitar-15", "", "", 0.0, 20.0, guitar(15.0));
+    add(g, "maal-guitar-25", "", "", 0.0, 20.0, guitar(25.0));
+    add(g, "maal-guitar-33", "", "", 0.0, 20.0, guitar(33.0));
+    add(g, "maal-by", "", "", 8.0, 8.0, air("downtown", PAVEMENT, 14.0, sky(0.0, 3.0), false));
+    add(g, "maal-regn", "", "", 8.0, 8.0, air("downtown", PAVEMENT, 15.0, sky(1.0, 3.0), false));
     add(g, "maal-pistol-25-hus", "", "", 0.0, 2.5, shot_at("pistol", Vec3::new(30.0, 0.0, 10.0)));
     add(g, "maal-pistol-250-hus", "", "", 0.0, 2.5, shot_at("pistol", round(243.0)));
     add(g, "maal-riffel-250", "", "", 0.0, 2.5, shot_at("rifle", Vec3::Z * 250.0));
