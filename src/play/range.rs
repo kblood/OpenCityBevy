@@ -11,6 +11,7 @@ use oc_combat::{plugin::Launch, throw::Thing, wants::Incoming};
 #[derive(SystemParam)]
 pub(super) struct Shelf<'w> {
     launch: MessageWriter<'w, Launch>,
+    release: MessageWriter<'w, Release>,
     /// The red rings.
     pub(super) rings: Res<'w, Incoming>,
 }
@@ -173,6 +174,34 @@ impl Range {
                 let left = Vec2::new(yaw.cos(), -yaw.sin());
                 *place = Some((flat(m.at) + left * (wide + number(1).unwrap_or(1.6)), (-left.x).atan2(-left.y)));
                 Some(true)
+            }
+            "fell" => {
+                if first {
+                    let Some(m) = self.made.iter().rev().find_map(|e| w.people.iter().find(|m| m.id == *e)) else { return Some(false) };
+                    let at = Range::chest(w, m);
+                    send.hurt.write(Hurt { who: m.id, by: Some(w.me.id), amount: 500.0, how: Harm::Shot, at, push: Vec3::ZERO });
+                    // As other systems do with their dead: from now on they are the city's, and so is the car.
+                    let theirs = [Some(m.id), m.seated.map(|s| s.car)];
+                    shelf.release.write_batch(theirs.into_iter().flatten().map(|entity| Release { entity, to: "core" }));
+                    play.say(now, format!("fells the one at {:.0}, seated {}", m.at, m.seated.is_some()));
+                    self.last = Some(m.id);
+                    return None;
+                }
+                let dead = w.people.iter().any(|m| Some(m.id) == self.last && m.dead);
+                (dead || t > 1.0).then_some(dead)
+            }
+            "helped" => {
+                let Some(who) = self.last else { return Some(false) };
+                let there = w.people.iter().find(|m| m.id == who);
+                let helped = match word(1) {
+                    "out" => there.is_some_and(|m| m.seated.is_none()),
+                    _ => there.is_none_or(|m| !m.dead),
+                };
+                if helped {
+                    let how = there.map_or("taken along", |m| if m.dead { "lifted out of the car" } else { "on their feet" });
+                    play.say(now, format!("helped: {how}"));
+                }
+                (helped || t > number(2).unwrap_or(30.0)).then_some(helped)
             }
             "how" => {
                 for m in w.people.iter().filter(|m| self.made.contains(&m.id)) {

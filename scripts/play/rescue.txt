@@ -1,4 +1,5 @@
-# The medics, for one's own eyes: the hospital door, an ambulance at work by day, and one stolen from its crew at night.
+# The medics, for one's own eyes: the hospital door, an ambulance at work by day for somebody on foot, and one at night for a driver
+# who died at the wheel, stolen from its crew.
 # The fire engine and the tow truck are in rescue-fire.txt.
 #   node scripts/smoke.mjs --play scripts/play/rescue.txt --out test-results/rescue
 wait 2
@@ -14,10 +15,13 @@ cash 500
 place 60 17 270
 wait 1
 shot hospital-street
-# Somebody goes down where people walk. Whoever sees it phones, and the ambulance comes.
+# Somebody on foot goes down where people walk. Whoever sees it phones, and the ambulance comes.
 place 250 256 0
 wait 6
-strike civilian 1 30
+set person 257 262 225
+set person 254.5 259.5 180
+wait 1
+fell
 wait 1
 shot somebody-lies-there
 roam 80 rescue:ambulance_van
@@ -41,26 +45,36 @@ near rescue:ambulance_van 12
 gaze rescue:ambulance_van 1
 shot stretcher-or-up
 stars 0
-wait 8
+# On their feet again, or on the way to the hospital.
+helped up 40
 near rescue:ambulance_van 14
 gaze rescue:ambulance_van 1
 shot ambulance-packs
 # Out of their sight, so that they drive home and another can be sent.
 hour 21
 place 60 17 270
-wait 20
+wait 25
 stars 0
-# At night, and one stolen while its crew is at work. Somebody stands by and phones.
-place 250 256 0
-wait 5
-strike civilian 1 40
-set person 254 261.5 180
+# At night a driver dies at the wheel, in the wide gap between the parked cars. Somebody stands by and phones.
+place 227.7 271 180
+wait 3
+set person 232 272 225
+set driver 227.7 263 90 mote_hatch
+wait 1
+shot at-the-wheel
+fell
+wait 8
+stars 0
 roam 80 rescue:ambulance_van
 stars 0
 near rescue:ambulance_van 15
 gaze rescue:ambulance_van 2
 shot ambulance-at-night
-wait 6
+# Nobody but the medics lifts anybody out of a car. While they are at work their ambulance is stolen.
+helped out 50
+near rescue:ambulance_van 15
+gaze rescue:ambulance_van 1
+shot lifted-out
 stars 0
 steal ambulance_van
 wait 1
