@@ -127,7 +127,7 @@ impl Ledger {
             for l in layouts.iter().filter(|l| !kept(l.id)) {
                 let r = self.of(l.id);
                 if r.back_on.is_some_and(|d| today >= d) {
-                    if r.taken.iter().any(|t| t == "safe") || r.robbed + REFILL == today {
+                    if r.taken.iter().any(|t| t == "safe") || r.robbed > 0 && r.robbed + REFILL == today {
                         r.extra = (r.extra + 1).min(MOST_EXTRA);
                     }
                     r.fresh();

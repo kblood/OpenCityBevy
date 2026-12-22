@@ -467,6 +467,23 @@ fn whoever_wakes_up_while_dragged_leaves_the_hands_free() {
 }
 
 #[test]
+fn a_hideout_where_only_the_guards_were_beaten_is_manned_again() {
+    let (i, l) = site("lock-ups");
+    let mut game = Game::new(l.at + Vec3::Z * 60.0);
+    game.wait(i);
+    game.all_asleep(i);
+    game.go(l.safe + Vec3::new(l.safe_yaw.sin(), 0.0, l.safe_yaw.cos()) * 1.1);
+    game.run(0.2);
+    game.go(l.at + Vec3::Z * 60.0);
+    game.run(3.0);
+    assert!(game.news().contains(&What::Left { unseen: true, cleared: true, looted: false, alive: true }), "{:?}", game.news());
+    let mut ledger = game.gangs().ledger.clone();
+    assert_eq!((ledger.of(l.id).posts(l).len(), ledger.of(l.id).back_on), (0, Some(3)));
+    ledger.mornings(&LAYOUTS, 3, |_| false, &mut crate::dice::Dice(1));
+    assert_eq!(ledger.of(l.id).posts(l).len(), 4);
+}
+
+#[test]
 fn up_and_down_by_lift_and_the_whole_tower_is_one_place() {
     let (i, l) = site("sawgrass-tower");
     let [(_, lobby, _), (_, hall, yaw)] = l.lifts[0].ends;
