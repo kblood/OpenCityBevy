@@ -6,7 +6,7 @@ mod tests;
 
 use crate::{
     draw::{self, Light},
-    mind::PRESSES,
+    mind::{PRESSES, REACH},
     pack::{Models, Pack},
     places::MAUD,
     tasks::{Deed, Done, Tasks},
@@ -34,9 +34,11 @@ const BLAST: f32 = 90.0;
 const HORN: f32 = 14.0;
 /// Where a blow lands, as `oc-animals` has it.
 const ARM: f32 = 0.95;
-/// While one holds the player nothing else matters.
-const HELD_RANK: u8 = 27;
-const BOARD_RANK: u8 = 0;
+/// While one holds the player hardly anything else matters: over a mission that could begin (28, 30), a call (60) and the police
+/// dog (80), under an arrest (90, 91) and a grenade in the hand (95).
+const HELD_RANK: u8 = 85;
+/// Below 4 is core's.
+const BOARD_RANK: u8 = 4;
 /// The bites one is warned by leave this much health.
 const SPARED: f32 = 10.0;
 /// A flare is told of several times a second, and forgotten so soon after.
@@ -191,7 +193,8 @@ fn notice(near: &mut Around, eye: Vec3, wet: bool, busy: bool, dt: f32, g: &mut 
         if !dead {
             let held = matches!(act, Act::HandsUp | Act::Cuffed | Act::Limp | Act::GetIn | Act::GetOut);
             let on_foot = seated.is_none();
-            g.hero = Some(Hero { at: body.at, yaw: body.yaw, on_foot, swims: wet && on_foot, busy: busy || held });
+            let cuffed = matches!(act, Act::Cuffed);
+            g.hero = Some(Hero { at: body.at, yaw: body.yaw, on_foot, swims: wet && on_foot, busy: busy || held, cuffed });
         }
         // A blow counts once, when the arm goes out.
         let swings = matches!(act, Act::Punch(_) | Act::Swing(_)) && seated.is_none();
@@ -241,7 +244,8 @@ fn think(
 ) {
     let g = &mut *gators;
     let (dt, eye) = (world.clock.dt, world.view.eye);
-    let busy = g.mission || pressed.focus != Focus::Game;
+    // The phone does not open its jaws.
+    let busy = g.mission || pressed.focus != Focus::Game && g.pack.holder().is_none();
     notice(&mut near, eye, wet.0, busy, dt, g);
 
     // Shots, one by one, so that the hunt knows whose they were.
@@ -294,7 +298,7 @@ fn think(
     });
 
     // It has a leg: where the player was then, they stay.
-    let held = pack.holder().and(g.hero).map(|h| gripped.0.unwrap_or(h.at));
+    let held = pack.holder().and(g.hero).map(|h| gripped.0.filter(|p| p.distance(h.at) < REACH).unwrap_or(h.at));
     gripped.set_if_neq(Gripped(held));
     if !pack.all.is_empty() || backs.all().iter().any(|b| b.0 == US) || pack.boards.iter().any(|b| b.at.distance(eye) < 60.0) {
         backs.set(US, pack.solids(models, eye));
@@ -393,6 +397,9 @@ fn saves(
     let g = &mut *gators;
     g.tasks = Tasks::new(done);
     g.pack.anew(SEED);
+    // Whatever was going on is not going on in the other game.
+    (g.mission, g.offered) = (false, None);
+    g.told.0.clear();
     let ours = [g.maud.entity.take(), g.boat.take().map(|b| b.entity)];
     for e in ours.into_iter().flatten().filter(|e| owners.get(*e).is_ok_and(|o| o.0 == US)) {
         commands.entity(e).try_despawn();

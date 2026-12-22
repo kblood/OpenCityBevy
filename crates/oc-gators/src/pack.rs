@@ -16,6 +16,8 @@ use oc_city::collide::{Kind as Solid, Obb, World};
 /// They are there from here on, and gone from there on.
 pub const COMES: f32 = 170.0;
 pub const GOES: f32 = 200.0;
+/// A dead one lies there a little longer than the hunt remembers it.
+const FORGOTTEN: f32 = 300.0;
 /// Strays have numbers of their own.
 pub const STRAYS: u32 = 1900;
 /// So many days until another one lives where one was shot.
@@ -187,7 +189,8 @@ impl Pack {
         self.gone.retain(|g| s.day < g.1 + EMPTY && s.day >= g.1);
         self.all.retain(|g| {
             let far = g.here().distance(eye);
-            g.part == Part::Stray || g.does == Does::Holds || far < if g.does == Does::Dead { COMES } else { GOES }
+            // What the hunt has taken up stays until the hunt gives it back, also far away in the boot of a car.
+            g.part == Part::Stray || g.does == Does::Holds || g.hauled || far < if g.does == Does::Dead { FORGOTTEN } else { GOES }
         });
         for (i, d) in DENS.iter().enumerate() {
             let id = FIRST + i as u32;
@@ -233,10 +236,17 @@ impl Pack {
         }
         let held = self.holder().map(|g| g.id);
         let first = told.0.len();
+        // One at a time: while one has the player, the others keep off.
+        let kept = Senses { hero: s.hero.map(|h| Hero { busy: true, ..h }), ..*s };
+        let mut holder = held;
         for g in &mut self.all {
             let before = g.does;
             g.beast.keep(dt);
+            let s = if holder.is_some_and(|h| h != g.id) { &kept } else { s };
             g.step(&models.of(g).0.build, s, &mut self.luck, told, dt);
+            if g.does == Does::Holds {
+                holder = Some(g.id);
+            }
             // The birds see it first.
             if g.does == Does::Stalks && before == Does::Floats && self.flushes.len() < 2 {
                 let away = s.hero.map_or(Vec2::X, |h| (g.here() - flat(h.at)).normalize_or(Vec2::X));
@@ -271,8 +281,12 @@ impl Pack {
 
     fn struggle(&mut self, before: Option<u32>, s: &Senses, told: &mut Told, dt: f32) {
         let Some((id, t, at)) = self.holder().map(|g| (g.id, g.t, g.snout())) else {
-            if before.is_some() && self.presses < PRESSES {
-                told.tell("IT HAS LET GO · OUT OF THE WATER");
+            if before.is_some() {
+                if self.presses < PRESSES && s.hero.is_some_and(|h| h.on_foot && !h.busy && s.is_wet(&h)) {
+                    told.tell("IT HAS LET GO · OUT OF THE WATER");
+                }
+                // Time to get out for everybody, whoever else lives here.
+                self.all.iter_mut().for_each(|g| g.rest = g.rest.max(10.0));
             }
             self.presses = 0;
             return;
@@ -419,9 +433,11 @@ impl Pack {
         }
         let defence = g.attacks() || g.part == Part::Stray;
         let mut struck = Struck { kind: g.kind, id: g.id, length: g.length, at: g.beast.at, dead: false, defence };
-        told.sound("gator", g.snout(), 0.9, 1.1);
+        g.hisses(&mut self.luck, told);
         if g.part == Part::Landlord {
-            told.tell("THE LANDLORD TAKES NOTE OF THAT, AND OF YOU");
+            if g.is_news() {
+                told.tell("THE LANDLORD TAKES NOTE OF THAT, AND OF YOU");
+            }
             struck.defence = true;
         } else if g.kind == Kind::Alligator && g.part == Part::Plain && !defence && open(g.kind.name()) {
             let head = off_line(g.snout(), from, to) < 0.1 + 0.05 * g.length;

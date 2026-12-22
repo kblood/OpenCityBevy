@@ -13,6 +13,8 @@ pub struct Hero {
     pub swims: bool,
     /// Somebody else has them just now: a mission, a menu, handcuffs.
     pub busy: bool,
+    /// The police lead them away.
+    pub cuffed: bool,
 }
 
 /// Cars and boats that are near.

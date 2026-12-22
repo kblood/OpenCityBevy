@@ -27,6 +27,10 @@ pub const WRINGS: f32 = 3.0;
 /// So many presses of the key, or so many seconds, and it lets go.
 pub const PRESSES: u32 = 7;
 pub const HOLDS: f32 = 6.0;
+/// Farther away than this it has nobody by the leg any more.
+pub const REACH: f32 = 5.0;
+/// So long it tries to get past something on its way home.
+const GIVES_UP: f32 = 16.0;
 /// Whoever is smaller than this is afraid of people.
 const GROWN: f32 = 1.8;
 
@@ -94,6 +98,9 @@ pub struct Gator {
     ran: f32,
     /// Where it is on its way to.
     goal: Vec2,
+    /// On the way back to its water: how near it came, and how long it has come no nearer.
+    nearest: f32,
+    stuck: f32,
 }
 
 /// How near it lets somebody come on land before it warns.
@@ -135,6 +142,8 @@ impl Gator {
             call: 0.0,
             ran: 0.0,
             goal: home.water,
+            nearest: f32::MAX,
+            stuck: 0.0,
         };
         if wet {
             (g.does, g.beast.at, g.beast.ground) = (Floats, lift(home.water, home.level + g.show), None);
@@ -145,7 +154,7 @@ impl Gator {
     pub fn does(&mut self, what: Does) {
         if self.does != what {
             (self.does, self.t, self.close) = (what, 0.0, 0.0);
-            self.ran = 0.0;
+            (self.ran, self.nearest, self.stuck) = (0.0, f32::MAX, 0.0);
         }
     }
     pub fn here(&self) -> Vec2 {
@@ -192,7 +201,7 @@ impl Gator {
         }
     }
 
-    fn hisses(&mut self, luck: &mut Luck, told: &mut Told) {
+    pub fn hisses(&mut self, luck: &mut Luck, told: &mut Told) {
         if self.call <= 0.0 {
             self.call = luck.between(2.3, 3.6);
             told.sound("gator", self.snout(), 0.85, (1.32 - 0.13 * self.length).clamp(0.72, 1.2) * luck.between(0.95, 1.05));
@@ -203,6 +212,15 @@ impl Gator {
             self.words = 14.0;
             told.tell(words);
         }
+    }
+
+    /// Somebody shoots at it: whether it is said now, and not once for every bullet.
+    pub fn is_news(&mut self) -> bool {
+        let now = self.words <= 0.0;
+        if now {
+            self.words = 8.0;
+        }
+        now
     }
 
     /// Whether this swimmer, wader, or somebody at the water's edge is worth a look, and how far away they are.
@@ -255,6 +273,11 @@ impl Gator {
                 } else if far < wary(self.length, self.part) {
                     self.does(Warns);
                 }
+                // Left behind somewhere on dry land, it tries again to get home.
+                let strayed = !self.is_stray() && here.distance(flat(self.home.bank)) > 3.5;
+                if self.does == Basks && strayed && self.t > 12.0 {
+                    self.does(Slides(false));
+                }
                 // On a hot day the mouth stands open, and that means nothing.
                 open = if s.warm() > 0.97 && (self.beast.beat * 7.0).sin() > 0.3 { 0.5 } else { 0.0 };
                 if !s.sunny() && !self.is_stray() && self.part != Part::Mother && luck.often(0.03, dt) {
@@ -296,8 +319,9 @@ impl Gator {
             }
             Holds => {
                 open = 0.35;
-                let Some(h) = foot else {
-                    self.does(Leaves);
+                // Whoever is dead, under arrest or somewhere else is let go at once.
+                let Some(h) = foot.filter(|h| !h.busy && far < REACH) else {
+                    self.lets_go(luck, told);
                     return;
                 };
                 // Round the leg it has, and never over the player.
@@ -328,7 +352,7 @@ impl Gator {
                 let speed = if quick { 2.8 } else { 0.7 } * warm * self.beast.size.sqrt();
                 // Its own back was solid until now; the game needs a moment to take that away.
                 if self.t > 0.15 {
-                    self.beast.tread(b, s.solids, self.home.water - here, speed, dt);
+                    self.goes_home(b, s, speed, dt);
                 }
                 if self.beast.at.y < self.home.level - 0.16 {
                     let at = lift(self.here(), self.home.level);
@@ -336,8 +360,8 @@ impl Gator {
                     told.sound("splash", at, if quick { 0.7 } else { 0.35 }, 1.1 - 0.1 * self.length);
                     self.show = 0.0;
                     self.does(if quick { Leaves } else { Floats });
-                } else if self.t > 12.0 {
-                    // Something is in the way: it stays.
+                } else if self.stuck > GIVES_UP {
+                    // It finds no way: it stays, and tries again later.
                     self.does(Basks);
                 }
             }
@@ -401,7 +425,8 @@ impl Gator {
                     told.add(News::Splash { at: p, size: 0.22 });
                     told.sound("bubbles", p, 0.55, luck.between(0.9, 1.15));
                 }
-                if self.t > LOOKS && far < 4.4 + 0.6 * self.length {
+                // Only from where it can reach them: a hiss is never empty.
+                if self.t > LOOKS && far < 3.2 + 0.6 * self.length {
                     self.does(Gapes);
                     self.words = 0.0;
                 } else if self.t > 50.0 {
@@ -426,8 +451,9 @@ impl Gator {
                     told.add(News::Splash { at, size: 1.2 });
                     told.sound("splash", at, 0.9, 0.9);
                 } else if self.t > 9.0 {
-                    self.does(Stalks);
-                    self.t = LOOKS;
+                    // Where they stand it cannot reach them, and it does not hiss all day.
+                    self.rest = 20.0;
+                    self.does(Floats);
                 }
             }
             Hunts(to) => {
@@ -447,7 +473,7 @@ impl Gator {
                 }
                 if here.distance(bank) < 0.6 {
                     self.does(Basks);
-                } else if self.t > 30.0 || far < 9.0 && self.part != Part::Mother {
+                } else if self.t > 80.0 || far < 9.0 && self.part != Part::Mother {
                     self.does(if self.in_water() { Floats } else { Slides(false) });
                 }
             }
@@ -469,6 +495,23 @@ impl Gator {
         if self.does != Holds {
             self.beast.roll *= (1.0 - 4.0 * dt).max(0.0);
         }
+    }
+
+    /// Back to its water, as far away as it may be; round what stands in the way, first on one side and then on the other.
+    fn goes_home(&mut self, b: &Build, s: &Senses, speed: f32, dt: f32) {
+        let way = self.home.water - self.here();
+        if way.length() < self.nearest - 0.25 {
+            (self.nearest, self.stuck) = (way.length(), 0.0);
+        } else {
+            self.stuck += dt;
+        }
+        let aside = match self.stuck {
+            t if t < 3.0 => 0.0,
+            t if t < 7.0 => 1.3,
+            t if t < 13.0 => -1.3,
+            _ => 0.0,
+        };
+        self.beast.tread(b, s.solids, Vec2::from_angle(aside).rotate(way), speed, dt);
     }
 
     /// What none of them stays for: engines near by, and fire.
@@ -549,7 +592,14 @@ impl Gator {
         } else {
             self.beast.take(Pose::Stand);
             self.beast.face(yaw_of(way), 2.0 * dt);
+            let stood = self.beast.at;
             self.beast.tread(b, s.solids, ahead(self.beast.yaw), quick, dt);
+            // A stray that got into deep water would lie on the ground of it for good.
+            if self.is_stray() && (s.water)(self.here()) > self.beast.at.y + 0.3 {
+                self.beast.at = stood;
+                self.does(Winded);
+                return;
+            }
         }
         self.ran += self.here().distance(before);
         let most = if wet { DASHES } else { RUNS };

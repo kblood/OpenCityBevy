@@ -90,6 +90,23 @@ impl Game {
         self.app.world_mut().resource_mut::<Pressed>().just = vec![Action::Interact];
         self.run(0.1);
     }
+    /// Has the player by the leg, in the camp's creek.
+    fn held() -> Game {
+        let mut game = Game::new(lift(DENS[5].water + Vec2::X * 5.0, SEA - 1.2));
+        game.app.world_mut().resource_mut::<InWater>().0 = true;
+        // In the evening none of them lies on the bank.
+        game.app.world_mut().resource_mut::<Clock>().hour = 20.0;
+        game.app.world_mut().resource_mut::<Gators>().pack.all.clear();
+        let held = (0..90).any(|_| {
+            game.run(0.5);
+            game.get::<Gripped>().0.is_some()
+        });
+        assert!(held);
+        game
+    }
+    fn boats(&self) -> usize {
+        self.get::<Heard>().boats.iter().filter(|b| self.app.world().get_entity(**b).is_ok()).count()
+    }
     fn get<R: Resource>(&self) -> &R {
         self.app.world().resource()
     }
@@ -130,16 +147,8 @@ fn maud_has_work_and_the_save_knows_what_is_done() {
 
 #[test]
 fn it_has_a_swimmer_by_the_leg_until_the_key_has_been_pressed_often_enough() {
-    let mut game = Game::new(lift(DENS[5].water + Vec2::X * 5.0, SEA - 1.2));
-    game.app.world_mut().resource_mut::<InWater>().0 = true;
-    // In the evening none of them lies on the bank.
-    game.app.world_mut().resource_mut::<Clock>().hour = 20.0;
-    game.app.world_mut().resource_mut::<Gators>().pack.all.clear();
-    let held = (0..90).any(|_| {
-        game.run(0.5);
-        game.get::<Gripped>().0.is_some()
-    });
-    assert!(held && game.get::<Heard>().hurt >= 15.0);
+    let mut game = Game::held();
+    assert!(game.get::<Heard>().hurt >= 15.0);
     assert!(game.prompt().starts_with("E  BREAK FREE"), "{}", game.prompt());
     (0..PRESSES).for_each(|_| game.tap());
     game.run(0.1);
@@ -165,4 +174,58 @@ fn the_hunt_hears_of_a_clean_shot_and_far_away_nothing_is_there() {
     game.run(1.0);
     assert!(game.get::<Gators>().pack.all.is_empty() && game.get::<Backs>().all().is_empty());
     assert_eq!(game.drawn(), 3);
+}
+
+#[test]
+fn whoever_is_taken_elsewhere_is_not_drawn_back_and_the_phone_frees_nobody() {
+    let mut game = Game::held();
+    game.app.world_mut().resource_mut::<Pressed>().focus = Focus::Menu;
+    game.run(0.3);
+    assert!(game.get::<Gripped>().0.is_some(), "the phone has opened its jaws");
+    game.app.world_mut().resource_mut::<Pressed>().focus = Focus::Game;
+    let police = Vec3::new(20.0, 0.0, 300.0);
+    game.app.world_mut().get_mut::<Body>(game.me).unwrap().at = police;
+    // From the first frame on, also while the rules have not taken a step.
+    for _ in 0..4 {
+        game.app.update();
+        assert!(game.get::<Gripped>().0.is_none_or(|p| p.distance(police) < 1.0));
+    }
+    assert_eq!(game.get::<Gripped>().0, None);
+
+    let mut game = Game::held();
+    game.app.world_mut().entity_mut(game.me).insert(Act::Cuffed);
+    game.run(0.1);
+    assert_eq!(game.get::<Gripped>().0, None);
+}
+
+#[test]
+fn a_mission_of_another_game_is_over_after_loading() {
+    let mut game = Game::new(MAUD + Vec3::Z * 1.5);
+    game.send(MissionStarted { id: "any".into() });
+    game.run(0.3);
+    assert_ne!(game.prompt(), "E  TALK TO MAUD CRICKETT");
+    game.send(Restored);
+    game.run(0.5);
+    assert_eq!(game.prompt(), "E  TALK TO MAUD CRICKETT");
+}
+
+#[test]
+fn there_is_one_airboat_at_her_berth_and_never_one_on_top_of_another() {
+    let mut game = Game::new(MAUD + Vec3::Z * 1.5);
+    let first = game.get::<Heard>().boats[0];
+    // Somebody took it, left it a little way off its place, and it is no longer hers.
+    game.app.world_mut().get_mut::<Body>(first).unwrap().at.x += 1.5;
+    game.app.world_mut().entity_mut(first).insert(Owner("core"));
+    game.go(Vec3::new(0.0, 0.0, 300.0));
+    game.go(MAUD + Vec3::Z * 1.5);
+    game.run(0.5);
+    assert_eq!(game.boats(), 1);
+    // Taken far away or sunk, the next one comes, also after many rounds only one.
+    game.app.world_mut().despawn(first);
+    for _ in 0..3 {
+        game.go(Vec3::new(0.0, 0.0, 300.0));
+        game.go(MAUD + Vec3::Z * 1.5);
+        game.run(0.3);
+    }
+    assert_eq!(game.boats(), 1);
 }

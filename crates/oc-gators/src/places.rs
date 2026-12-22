@@ -210,6 +210,17 @@ pub fn dry_spot(solids: &World, wish: Vec2, radius: f32, reach: f32) -> Option<V
         .find_map(|off| good(wish + off))
 }
 
+/// Dry ground for something laid down by somebody who stands here: in front of them, beside them, or at their feet. `None` in the
+/// water, and where nothing but a long way down is.
+pub fn put_down(s: &Senses, feet: Vec3, yaw: f32) -> Option<Vec3> {
+    let round = [0.0, 0.8, -0.8, 1.6, -1.6, 2.4, -2.4, PI].map(|a| flat(feet) + ahead(yaw + a) * 0.9);
+    round.into_iter().chain([flat(feet)]).find_map(|p| {
+        let y = s.solids.ground(p, feet.y + 0.5, 0.0);
+        let good = (y - feet.y).abs() < 0.6 && (s.water)(p) < y + 0.05 && (p == flat(feet) || free(s.solids, p, y, 0.35));
+        good.then_some(lift(p, y))
+    })
+}
+
 // ---- the trapper --------------------------------------------------------------------------------------------------------
 
 /// On the village's deck, by the rail on the water side.

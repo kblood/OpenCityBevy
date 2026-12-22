@@ -4,7 +4,7 @@
 use crate::{
     mind::{Does, Gator},
     pack::{Pack, STRAYS},
-    places::{Kind, MAUD, Part, SITES, dry_spot, lets_go},
+    places::{Kind, MAUD, Part, SITES, dry_spot, lets_go, put_down},
     wants::{Hero, News, Senses, Told},
 };
 use glam::{Vec2, Vec3};
@@ -48,8 +48,15 @@ pub enum Leg {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Job {
     None,
-    Stray { site: usize, leg: Leg },
-    Count { seen: Vec<u32> },
+    Stray {
+        site: usize,
+        leg: Leg,
+    },
+    /// `night`: the day on which it began.
+    Count {
+        seen: Vec<u32>,
+        night: u32,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -134,6 +141,23 @@ impl Tasks {
                             *leg = Leg::Waits(None);
                             return;
                         };
+                        // Whoever dies or is led away has dropped it. It lies near by, or it is back where it came from.
+                        if s.hero.is_none_or(|h| h.cuffed) {
+                            let near = flat(g.beast.at);
+                            let feet = s.hero.and_then(|h| put_down(s, h.at, h.yaw));
+                            let at = feet.or_else(|| dry_spot(s.solids, near, 0.55, 8.0).filter(|p| (s.water)(flat(*p)) < p.y));
+                            *leg = Leg::Waits(at);
+                            told.tell(if at.is_some() {
+                                "THE ALLIGATOR LIES WHERE YOU DROPPED IT · IT IS ON YOUR MAP"
+                            } else {
+                                "THE ALLIGATOR IS BACK WHERE YOU FOUND IT · IT IS ON YOUR MAP"
+                            });
+                            match at {
+                                Some(at) => lies(g, at),
+                                None => pack.all.retain(|g| g.id != id),
+                            }
+                            return;
+                        }
                         // In both arms, or on the roof.
                         let Some((at, yaw)) = ride.or_else(|| s.hero.map(|h| arms(&h))) else { return };
                         g.beast.at = at;
@@ -142,7 +166,7 @@ impl Tasks {
                     }
                 }
             }
-            Job::Count { seen } => {
+            Job::Count { seen, night: began } => {
                 let boat = s.movers.iter().find(|m| m.player && m.boat && m.lamps);
                 if let Some(boat) = boat {
                     let new = |g: &&Gator| {
@@ -158,15 +182,15 @@ impl Tasks {
                     }
                 }
                 if seen.len() >= EYES {
-                    self.done.count_day = Some(night(s));
+                    self.done.count_day = Some(*began);
                     told.add(News::Pay { amount: COUNT_PAY, why: "counting eyes" });
                     told.add(News::Speak(
                         "Seven pairs, all looking back. Good. Money's on its way. Now come home, before one of them counts you.".into(),
                     ));
                     self.job = Job::None;
-                } else if !is_night(s.hour) {
+                } else if !is_night(s.hour) || night(s) != *began {
                     let found = seen.len();
-                    self.done.count_day = Some(night(s));
+                    self.done.count_day = Some(*began);
                     if found > 0 {
                         told.add(News::Pay { amount: 15 * found as i64, why: "counting eyes" });
                     }
@@ -184,10 +208,12 @@ impl Tasks {
             let g = pack.get(self.stray_id());
             if leg == Leg::Carried {
                 let there = lets_go(s.solids, h.at);
+                let dry = || put_down(s, h.at, h.yaw).is_some();
                 // Out of a boat it goes straight over the side.
                 return match (there, h.on_foot) {
                     (true, _) if !h.swims => Some((AT_IT, "E  LET IT GO", Deed::LetGo)),
-                    (false, true) => Some((AT_IT, "E  PUT IT DOWN", Deed::PutDown)),
+                    // Not where it would lie on the ground of a lake for good.
+                    (false, true) if !h.swims && dry() => Some((AT_IT, "E  PUT IT DOWN", Deed::PutDown)),
                     _ => None,
                 };
             }
@@ -224,12 +250,8 @@ impl Tasks {
             }
             Deed::PutDown => {
                 let (Some(g), Some(h)) = (pack.get_mut(id), s.hero) else { return };
-                let p = flat(h.at) + ahead(h.yaw) * 0.9;
-                let p = s.solids.slide(p, 0.4, h.at.y + 0.3, h.at.y + 1.0).0;
-                let at = lift(p, s.solids.ground(p, h.at.y + 0.5, 0.0));
-                g.beast.at = at;
-                g.home.bank = at;
-                g.does(Does::Taped);
+                let Some(at) = put_down(s, h.at, h.yaw) else { return };
+                lies(g, at);
                 self.leg(Leg::Waits(Some(at)));
             }
             Deed::LetGo => {
@@ -248,7 +270,8 @@ impl Tasks {
                 g.beast.at = lift(to, level);
                 g.home = crate::places::Home { bank: at, water: to, level, leash: 26.0 };
                 g.part = Part::Plain;
-                g.rest = 60.0;
+                // It has had enough of people, and does not come ashore while they are here.
+                g.rest = 900.0;
                 self.done.caught += 1;
                 self.done.stray_day = Some(s.day);
                 self.job = Job::None;
@@ -281,7 +304,7 @@ impl Tasks {
                 says("Don't bring it to me. Bring it to the water. Any green water out here will do.".into());
                 return;
             }
-            Job::Count { seen } => {
+            Job::Count { seen, .. } => {
                 says(format!("{} of {EYES}. Lights on, slowly, along the banks. Two red dots make one alligator.", seen.len()));
                 return;
             }
@@ -289,7 +312,7 @@ impl Tasks {
         }
         if is_night(s.hour) {
             if self.done.count_day != Some(night(s)) {
-                self.job = Job::Count { seen: Vec::new() };
+                self.job = Job::Count { seen: Vec::new(), night: night(s) };
                 says(format!(
                     "Good hour for it. Take a boat, put the lamps on, and count eyes: {EYES} pairs, no eye twice. My boat's by the stage. Bring back the seat."
                 ));
@@ -342,6 +365,12 @@ impl Tasks {
             Leg::Waits(None) => pack.get(self.stray_id()).map_or(SITES[*site].at, |g| g.here()),
         })
     }
+}
+
+/// With tape round its snout, on the ground.
+fn lies(g: &mut Gator, at: Vec3) {
+    (g.beast.at, g.home.bank, g.home.water) = (at, at, flat(at));
+    g.does(Does::Taped);
 }
 
 /// Across the chest, its head to the left.

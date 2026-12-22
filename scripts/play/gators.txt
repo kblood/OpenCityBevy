@@ -45,7 +45,7 @@ heal
 # Wading in the creek beside the track: bubbles, birds, two eyes, a hiss, and then teeth.
 # (The guard would press the key by itself, and keep the health full.)
 guard off
-put 152 -1.2 -860.5 180
+put 152 -2.3 -863.5 180
 reads 14 two eyes
 animal alligator
 shot gators-06-two-eyes
@@ -55,17 +55,17 @@ shot gators-07-it-hisses
 reads 12 break free
 shot gators-08-it-has-a-leg
 tap e
-wait 0.2
+wait 0.1
 tap e
-wait 0.2
+wait 0.1
 tap e
-wait 0.2
+wait 0.1
 tap e
-wait 0.2
+wait 0.1
 tap e
-wait 0.2
+wait 0.1
 tap e
-wait 0.2
+wait 0.1
 tap e
 reads 2 offended
 shot gators-09-free

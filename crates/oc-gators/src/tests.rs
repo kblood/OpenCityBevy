@@ -5,8 +5,8 @@ use crate::{
     mind::{BITE, Does, GAPES, Gator, HOLDS, LOOKS, PRESSES, RUNS, WARNS},
     model,
     pack::{Models, Pack},
-    places::{DENS, FIRST, Home, Kind, MAUD, Part, SITES, bed as ground, boards, lets_go, nest},
-    tasks::{Deed, Done, EYES, Job, Tasks},
+    places::{DENS, FIRST, Home, Kind, MAUD, Part, SITES, bed as ground, boards, lets_go, nest, put_down},
+    tasks::{Deed, Done, EYES, Job, Leg, Tasks},
     wants::{Hero, Mover, News, Senses, Told},
 };
 use glam::{Vec2, Vec3};
@@ -139,7 +139,7 @@ impl Scene {
     }
     fn stands(&self, p: Vec2) -> Hero {
         let at = lift(p, self.world.ground(p, 3.0, 0.0));
-        Hero { at, yaw: 0.0, on_foot: true, swims: false, busy: false }
+        Hero { at, yaw: 0.0, on_foot: true, swims: false, busy: false, cuffed: false }
     }
     /// On the land side of one, so far from its middle.
     fn before(&self, den: usize, far: f32) -> Hero {
@@ -180,7 +180,7 @@ fn steps(seconds: f32) -> usize {
     (seconds / STEP) as usize
 }
 fn swims(p: Vec2) -> Hero {
-    Hero { at: lift(p, SEA - 1.2), yaw: 0.0, on_foot: true, swims: true, busy: false }
+    Hero { at: lift(p, SEA - 1.2), yaw: 0.0, on_foot: true, swims: true, busy: false, cuffed: false }
 }
 fn first(all: &[(usize, News)], fits: impl Fn(&News) -> bool) -> Option<usize> {
     all.iter().find(|n| fits(&n.1)).map(|n| n.0)
@@ -512,7 +512,7 @@ fn eyes_are_counted_by_boat_at_night_and_none_twice() {
     s.hour = 3.0;
     s.day = 5;
     s.talks();
-    s.tasks.job = Job::Count { seen: vec![1002, 1003] };
+    s.tasks.job = Job::Count { seen: vec![1002, 1003], night: 4 };
     s.hour = 6.0;
     let all: Vec<News> = s.run(0.2).into_iter().map(|n| n.1).collect();
     assert_eq!((paid(&all), s.tasks.done.count_day), (30, Some(4)));
@@ -577,4 +577,208 @@ fn a_lamp_finds_their_eyes_and_far_away_nothing_is_drawn() {
     let dark = draws(&[], near);
     assert!(lit.1 >= 48 && dark.1 == 0 && dark.0 > 500, "{lit:?} {dark:?}");
     assert_eq!(draws(&[], Vec3::new(-900.0, 2.0, 900.0)).0, 0);
+}
+
+// ---- what went wrong once ------------------------------------------------------------------------------------------------
+
+/// Has the player by the leg, in the camp's creek.
+fn held() -> Scene {
+    let mut s = Scene::with(5, true);
+    s.hero = Some(swims(s.den(5).home.water + Vec2::X * 5.0));
+    assert!(s.until(25.0, |s| s.pack.holder().is_some()));
+    s
+}
+
+#[test]
+fn after_a_run_inland_it_goes_back_to_its_water_and_later_lies_on_its_bank_again() {
+    for den in [0, 4, 5, 12] {
+        let mut s = Scene::with(den, false);
+        s.hero = Some(s.before(den, 3.2));
+        assert!(s.until(8.0, |s| s.den(den).does == Does::Lunges), "den {den}");
+        let way = inland(&s.den(den).home);
+        let run = |s: &mut Scene| {
+            let p = flat(s.hero.unwrap().at) + way * 7.0 * STEP;
+            s.hero = Some(s.stands(p));
+            s.step(&mut Told::default());
+            s.den(den).does == Does::Winded
+        };
+        assert!((0..steps(6.0)).any(|_| run(&mut s)), "den {den}");
+        let bank = flat(s.den(den).home.bank);
+        assert!(s.den(den).here().distance(bank) > 8.0, "den {den} did not run far enough for this test");
+        s.hero = None;
+        assert!(s.until(40.0, |s| s.den(den).in_water()), "den {den} stays on land");
+        assert!(s.until(200.0, |s| s.den(den).does == Does::Basks), "den {den} never comes up again");
+        assert!(s.den(den).here().distance(bank) < 1.0, "den {den}");
+    }
+}
+
+#[test]
+fn whoever_is_dead_led_away_or_elsewhere_is_let_go_without_a_word() {
+    let there = |s: &Scene| s.hero.unwrap();
+    let ways: [fn(Hero) -> Option<Hero>; 3] =
+        [|_| None, |h| Some(Hero { busy: true, cuffed: true, ..h }), |h| Some(Hero { at: h.at + Vec3::X * 300.0, swims: false, ..h })];
+    for (i, way) in ways.into_iter().enumerate() {
+        let mut s = held();
+        let before = there(&s);
+        s.hero = way(before);
+        let all = s.run(0.2);
+        assert!(s.pack.holder().is_none() && s.pack.presses == 0, "{i}");
+        assert!(!all.iter().any(|n| tells(&n.1) || bites(&n.1)), "{i}: {all:?}");
+        // And who is back at once is not bitten at once.
+        s.hero = Some(before);
+        assert!(!s.run(9.0).iter().any(|n| bites(&n.1)), "{i}");
+    }
+}
+
+#[test]
+fn only_one_at_a_time_has_the_player_and_then_all_of_them_leave_off() {
+    let mut s = held();
+    let g = *s.den(5);
+    for id in 1500..1503 {
+        let mut other = Gator { id, does: Does::Floats, ..g };
+        other.beast.at.x += 3.0;
+        s.pack.all.push(other);
+    }
+    for _ in 0..steps(HOLDS + 0.5) {
+        s.step(&mut Told::default());
+        assert!(s.pack.all.iter().filter(|g| g.does == Does::Holds).count() <= 1);
+    }
+    assert!(s.pack.holder().is_none());
+    assert!(!s.run(9.0).iter().any(|n| bites(&n.1)), "no time to get out");
+}
+
+/// With the first stray in both arms, at the place where it lay.
+fn carries() -> Scene {
+    let mut s = Scene::new(SITES[0].at);
+    s.tasks.job = Job::Stray { site: 0, leg: Leg::Waits(None) };
+    s.run(0.2);
+    let at = s.pack.nearest("stray", s.eye).expect("no stray");
+    let g = s.pack.all.iter_mut().find(|g| g.part == Part::Stray).unwrap();
+    g.does(Does::Taped);
+    s.hero = Some(s.stands(flat(at) + Vec2::X));
+    s.does(Deed::Carry);
+    s.run(0.1);
+    s
+}
+
+#[test]
+fn a_stray_is_not_put_down_in_water_and_not_lost_with_its_bearer() {
+    // In the park's lake, standing or swimming, nothing is offered.
+    let mut s = carries();
+    let lake = LAKE.0;
+    for hero in [swims(lake), s.stands(lake)] {
+        s.hero = Some(hero);
+        assert_eq!(s.sensed(|s2| s.tasks.offer(s2, &s.pack, false)), None);
+    }
+    // Dead or led away on land: it lies there, and can be taken up again.
+    for cuffed in [false, true] {
+        let mut s = carries();
+        let h = s.stands(Vec2::new(20.0, 300.0));
+        s.eye = h.at;
+        s.hero = Some(h);
+        s.run(0.1);
+        s.hero = cuffed.then_some(Hero { busy: true, cuffed, ..h });
+        s.run(0.1);
+        let Job::Stray { leg: Leg::Waits(Some(at)), .. } = s.tasks.job else { panic!("{:?}", s.tasks.job) };
+        assert!(at.distance(h.at) < 3.0 && s.pack.all.iter().any(|g| g.does == Does::Taped));
+        // Also when somebody comes back after a long way round.
+        s.eye = Vec3::new(20.0, 2.0, -200.0);
+        s.hero = None;
+        s.run(1.0);
+        assert!(s.pack.all.iter().all(|g| g.part != Part::Stray));
+        s.eye = at;
+        s.run(0.2);
+        s.hero = Some(s.stands(flat(at) + Vec2::X));
+        s.does(Deed::Carry);
+    }
+    // Drowned in the middle of the sea: it is back where it was found, and as wild as before.
+    let mut s = carries();
+    s.hero = Some(swims(Vec2::new(900.0, 300.0)));
+    s.eye = s.hero.unwrap().at;
+    s.run(0.1);
+    s.hero = None;
+    s.run(0.1);
+    assert_eq!(s.tasks.job, Job::Stray { site: 0, leg: Leg::Waits(None) });
+    s.eye = lift(SITES[0].at, 2.0);
+    s.run(0.2);
+    assert!(s.pack.all.iter().any(|g| g.part == Part::Stray && g.does == Does::Basks));
+}
+
+#[test]
+fn what_is_put_down_at_an_edge_lies_behind_it() {
+    let s = Scene::new(Vec2::ZERO);
+    // At the rim of the hollow of the lake, looking over the water.
+    let rim = LAKE.0 + Vec2::X * (LAKE.1.x + 0.2);
+    let feet = lift(rim, s.world.ground(rim, 1.0, 0.0));
+    let at = s.sensed(|s| put_down(s, feet, -std::f32::consts::FRAC_PI_2)).expect("nowhere");
+    assert!(at.y > still(flat(at)) && at.distance(feet) < 1.2, "{at}");
+    let mid = lift(LAKE.0, s.world.ground(LAKE.0, 1.0, 0.0));
+    assert_eq!(s.sensed(|s| put_down(s, mid, 0.0)), None);
+}
+
+#[test]
+fn a_stray_stops_at_the_water() {
+    let mut s = Scene::new(SITES[2].at);
+    // On the lawn, four metres from the lake.
+    let shore = LAKE.0 - Vec2::Y * (LAKE.1.y + 4.0);
+    s.pack.stray(1900, 1.8, lift(shore, 0.0));
+    let mut p = shore + Vec2::Y * 2.2;
+    s.hero = Some(s.stands(p));
+    s.tasks.job = Job::Stray { site: 2, leg: Leg::Waits(Some(lift(shore, 0.0))) };
+    let mut tired = false;
+    for _ in 0..steps(30.0) {
+        s.step(&mut Told::default());
+        let g = s.pack.get(1900).unwrap();
+        if g.does == Does::Lunges {
+            p.y += 5.0 * STEP;
+            s.hero = Some(s.stands(p));
+        }
+        tired |= g.does == Does::Winded;
+        assert!(still(g.here()) < g.beast.at.y + 0.31, "it lies under water at {}", g.beast.at);
+    }
+    assert!(tired);
+}
+
+#[test]
+fn whoever_sleeps_through_the_day_has_that_night_paid_and_the_next_one_free() {
+    let mut s = Scene::new(flat(MAUD));
+    (s.day, s.hour) = (5, 22.0);
+    s.talks();
+    let Job::Count { seen, night: 5 } = &mut s.tasks.job else { panic!("{:?}", s.tasks.job) };
+    seen.push(1002);
+    (s.day, s.hour) = (6, 21.5);
+    let all: Vec<News> = s.run(0.1).into_iter().map(|n| n.1).collect();
+    assert_eq!((paid(&all), s.tasks.done.count_day), (15, Some(5)));
+    s.talks();
+    assert_eq!(s.tasks.job, Job::Count { seen: Vec::new(), night: 6 });
+}
+
+#[test]
+fn the_landlord_does_not_say_it_for_every_bullet() {
+    let mut s = Scene::with(10, false);
+    let mut told = Told::default();
+    for _ in 0..30 {
+        let at = s.den(10).beast.at;
+        assert!(s.pack.shot(at + Vec3::Y * 9.0, at, |_| true, 1, &mut told).is_some_and(|h| h.defence && !h.dead));
+    }
+    assert_eq!(told.0.iter().filter(|n| tells(n)).count(), 1);
+    assert!(told.0.len() <= 2, "{} sounds", told.0.len());
+}
+
+#[test]
+fn a_dead_one_stays_as_long_as_the_hunt_may_want_it() {
+    let mut s = Scene::with(5, false);
+    let snout = s.den(5).snout();
+    let hit = s.pack.shot(snout + Vec3::Y * 9.0, snout, |_| true, 1, &mut Told::default()).unwrap();
+    assert!(hit.dead);
+    // Left on the ground it is still there from 250 metres, and in a boot at the other end of the city.
+    s.eye = hit.at + Vec3::X * 250.0;
+    s.run(1.0);
+    assert!(s.pack.get(hit.id).is_some());
+    s.pack.haul(hit.id, hit.at, 0.0, true);
+    s.eye = Vec3::new(-900.0, 2.0, 900.0);
+    s.run(1.0);
+    assert!(s.pack.get(hit.id).is_some());
+    s.pack.taken(hit.id);
+    assert!(s.pack.get(hit.id).is_none());
 }

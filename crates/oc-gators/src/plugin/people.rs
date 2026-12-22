@@ -10,6 +10,8 @@ use oc_contract::*;
 /// She comes when the player is this near, and is gone from there on; the boat is seen from farther.
 const COMES: (f32, f32) = (70.0, 100.0);
 const BOAT_COMES: (f32, f32) = (170.0, 210.0);
+/// Nothing else may lie so near where her boat is to come.
+const ROOM: f32 = 5.0;
 const MODEL: &str = "reed_airboat";
 const PAINT: u32 = 0x8a5a34;
 const SEED: u32 = 0x6A70_0001;
@@ -89,7 +91,9 @@ pub fn keep(
 
     let far = flat(eye).distance(BERTH);
     let Some(boat) = gators.boat else {
-        if far < BOAT_COMES.0 {
+        // Not on top of the one that somebody has left there.
+        let free = || boats.iter().all(|b| flat(b.0.at).distance(BERTH) > ROOM);
+        if far < BOAT_COMES.0 && free() {
             let entity = commands.spawn_empty().id();
             car.write(MakeCar {
                 entity,
