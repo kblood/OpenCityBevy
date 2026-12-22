@@ -118,6 +118,7 @@ impl Plugin for RoomsPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write;
 
     /// What a room may cost, and that only the nearest are drawn.
     #[test]
@@ -129,7 +130,15 @@ mod tests {
             assert_eq!(triangles as u32, oc_interiors::pieces(room).iter().map(Piece::triangles).sum::<u32>());
             worst = worst.max((triangles, room.name));
         }
-        println!("the most triangles: {worst:?}");
+        // One room of each kind, also when it passes.
+        let mut kinds: Vec<(String, usize)> = Vec::new();
+        for room in &rooms {
+            let kind = format!("{:?}", room.kind);
+            if kinds.iter().all(|k| k.0 != kind) {
+                kinds.push((kind, build(&oc_interiors::pieces(room)).triangles()));
+            }
+        }
+        let _ = writeln!(std::io::stderr(), "rooms: triangles {kinds:?}, the most {worst:?}");
         assert!(worst.0 < 12_000, "{worst:?}");
         // On the High Street, in the bank, and high over it.
         assert_eq!(nearest(&rooms, Vec3::new(89.97, 1.6, 136.0)).len(), ROOMS);

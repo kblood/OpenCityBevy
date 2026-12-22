@@ -43,7 +43,8 @@ fn every_room_is_closed_upwards() {
     let mut faults = Vec::new();
     for room in rooms {
         let (half, deep) = (room.half(), room.depth());
-        let floor = world.ground(room.at(0.0, deep / 2.0), 1.0, 0.0);
+        // Just inside the door, where nothing stands.
+        let floor = world.ground(room.at((room.doors[0][0] + room.doors[0][1]) / 2.0, 0.8), 1.0, 0.0);
         if (floor - room.floor).abs() > 0.03 {
             faults.push(format!("{}: the floor is at {floor}, not {}", room.name, room.floor));
         }
@@ -193,20 +194,27 @@ fn a_room_knows_its_directions() {
     }
 }
 
-/// Nothing sticks through a wall, the floor or the ceiling, and every sign can be written.
+/// Nothing sticks through a wall, the floor or the ceiling, and every sign can be written. The boards round what the city itself
+/// puts at a wall may go a little into it, where nobody sees them.
 #[test]
 fn furniture_stays_in_its_room() {
+    const INTO: f32 = 0.1;
+    let mut faults = Vec::new();
     for room in rooms() {
         for p in fittings::fittings(&room) {
             let (low, high) = (p.centre - p.size / 2.0, p.centre + p.size / 2.0);
-            let inside = low.x > room.low.x - 0.01
-                && low.z > room.low.y - 0.01
-                && high.x < room.high.x + 0.01
-                && high.z < room.high.y + 0.01
+            let inside = low.x > room.low.x - INTO
+                && low.z > room.low.y - INTO
+                && high.x < room.high.x + INTO
+                && high.z < room.high.y + INTO
                 && low.y > room.floor - 0.01
                 && high.y < room.ceiling + 0.01;
-            assert!(inside, "{}: {:?} to {:?} in {:?}", room.name, low, high, room);
+            if !inside {
+                let (a, b) = (room.from(Vec2::new(low.x, low.z)), room.from(Vec2::new(high.x, high.z)));
+                faults.push(format!("{}: {a} to {b}, {} to {} high", room.name, low.y - room.floor, high.y - room.floor));
+            }
         }
         assert!(oc_sky::art::writable(&room.name.to_uppercase().replace('_', " ")), "{}", room.name);
     }
+    assert!(faults.is_empty(), "{} pieces:\n{}", faults.len(), faults.join("\n"));
 }

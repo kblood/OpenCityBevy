@@ -8,7 +8,6 @@ use crate::{
 };
 
 const WINE: u32 = 0x8a2f33;
-const TEAL: u32 = 0x3f8c8a;
 const CREAM: u32 = 0xe8dcc0;
 const WOOD: u32 = 0x7a5636;
 const CLOTHES: [u32; 7] = [0x3f5f86, 0xa8423c, 0xd9c48f, 0x4f7a55, 0x6d4a72, 0xc77f3a, 0x40434a];
@@ -24,9 +23,11 @@ pub fn fittings(room: &Room) -> Vec<Piece> {
     }
     match room.kind {
         Kind::Diner => {
-            for d in [2.0, 9.2, 11.4] {
+            // Before the window on the right somebody of the story waits.
+            for d in [9.2, 11.4] {
                 k.booth(at(w, d, Left), 0xb8433e, 0xd9d6cc);
             }
+            k.poster(at(w, 2.6, Left), 1.9, 0x9fc4bd, 0xb8433e);
             for d in [2.0, 9.2, 11.4] {
                 k.booth(at(-w, d, Right), 0xb8433e, 0xd9d6cc);
             }
