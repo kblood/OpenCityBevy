@@ -91,6 +91,84 @@ fn every_kind_has_a_shape_of_a_sensible_size() {
     }
 }
 
+/// The faces of a picture: their corners, normal and colour.
+fn faces(b: &Batch) -> Vec<([Vec3; 4], [i8; 4], [u8; 4])> {
+    assert!(b.indices.len() == b.positions.len() / 4 * 6 && b.uvs.len() == b.positions.len());
+    let corners = |k: usize| std::array::from_fn(|i| Vec3::from(b.positions[k * 4 + i]));
+    (0..b.positions.len() / 4).map(|k| (corners(k), b.normals[k * 4], b.colours[k * 4])).collect()
+}
+
+#[test]
+fn only_what_is_turned_away_from_the_eye_is_left_out() {
+    let (shapes, station) = (Shapes::default(), station::Station::default());
+    let mut places = Places::default();
+    for i in 0..5 {
+        let foot = Vec3::new(i as f32 - 2.0, 0.0, 3.0);
+        places.tufts.put(flat(foot), foot);
+    }
+    for at in [Vec3::new(0.3, 1.6, -4.0), Vec3::new(2.0, 0.2, -3.0), Vec3::new(-1.0, 4.0, -1.0)] {
+        let eye = Eye { at, forward: Vec3::Z, time: 2.3 };
+        let picture = |seen_from: Option<Vec3>| {
+            let mut out = Batch { seen_from, ..Batch::default() };
+            for (i, kind) in Kind::ALL.into_iter().enumerate() {
+                let mut body = Creature::new(kind, Vec3::ZERO, i as f32, &mut Luck(i as u64));
+                (body.loot, body.pose) = (i % 2 == 0, [Pose::Stand, Pose::Low, Pose::Curl, Pose::Limp][i % 4]);
+                body.pitch = i as f32 * 0.1;
+                shapes.draw(&body, &eye, &mut out);
+            }
+            station.sways(&places, eye.at, &eye, &mut out);
+            faces(&out)
+        };
+        let (all, seen) = (picture(None), picture(Some(at)));
+        // In the same order, and nothing that was not there before.
+        let mut left = seen.iter().peekable();
+        for face in &all {
+            if left.next_if_eq(&face).is_none() {
+                let [a, b, c, d] = face.0;
+                let normal = (c - a).cross(d - b).normalize_or_zero();
+                assert!((at - a).dot(normal) < 0.0, "{face:?} is missing from {at}");
+            }
+        }
+        assert!(left.next().is_none());
+        assert!(seen.len() * 10 < all.len() * 7, "{} of {} faces", seen.len(), all.len());
+    }
+}
+
+#[test]
+fn who_stands_still_notices_soon_what_changes_under_it() {
+    let mut solids = World::default();
+    let mut deer = Creature::new(Kind::Deer, FIELD, 0.4, &mut Luck(3));
+    (0..90).for_each(|_| deer.stay(&solids, STEP));
+    let stood = deer.at;
+    (0..30).for_each(|_| deer.stay(&solids, STEP));
+    assert!(deer.at == stood && deer.velocity == Vec3::ZERO && stood.distance(FIELD) < 0.01, "{:?}", deer.at);
+
+    // A step is pushed under it: within a second it stands on that.
+    solids.put(1, Obb::new(FIELD + Vec3::Y * 0.1, Vec3::new(3.0, 0.2, 3.0), 0.0, 0.0, Stuff::Floor));
+    (0..30).for_each(|_| deer.stay(&solids, STEP));
+    assert!((deer.at.y - 0.2).abs() < 0.01, "{:?}", deer.at);
+
+    // Whoever puts it somewhere else need not wake it.
+    deer.at = FIELD + Vec3::new(20.0, 1.0, 0.0);
+    deer.stay(&solids, STEP);
+    assert!(deer.at.y < 1.0 && deer.velocity != Vec3::ZERO);
+}
+
+#[test]
+fn no_insect_in_sight_is_missed_for_its_home_being_out_of_sight() {
+    let mut luck = Luck(5);
+    for i in 0..4000 {
+        let kind = [Kind::Butterfly, Kind::Bee, Kind::Dragonfly, Kind::Firefly][i % 4];
+        let home = lift(luck.round(Vec2::ZERO, 0.0, 30.0), 0.0);
+        let time = luck.between(0.0, 3600.0);
+        let eye = Eye { at: Vec3::Y * 1.6, forward: Vec3::new(0.0, -0.1, 1.0).normalize(), time };
+        if let Some(body) = bugs::fly(kind, home, i % 3, time) {
+            assert!(body.at.distance(home) <= bugs::strays(kind), "{} strays {} m", kind.name(), body.at.distance(home));
+            assert!(eye.may_see(home, bugs::strays(kind)) || eye.sees(body.at, 60.0).is_none(), "{} at {home}", kind.name());
+        }
+    }
+}
+
 #[test]
 fn who_creeps_gets_nearer_to_the_deer_than_who_walks() {
     let flee_at = |speed: f32, low: bool| {

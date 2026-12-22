@@ -41,10 +41,8 @@ pub fn think(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
     }
     desk.rings = desk.phone.call.is_some() && !engaged(desk, st);
     // Every few seconds, for whoever missed the first ring. The hint comes when everybody else has offered theirs, see `hint`.
-    if desk.rings {
-        if (st.now() / 4.0).floor() != ((st.now() - f64::from(st.dt())) / 4.0).floor() {
-            st.play("phone");
-        }
+    if desk.rings && (st.now() / 4.0).floor() != ((st.now() - f64::from(st.dt())) / 4.0).floor() {
+        st.play("phone");
     }
 
     if !desk.phone.open {

@@ -596,7 +596,7 @@ fn show(
     let eye = Eye { at: view.eye, forward: view.forward, time: (clock.seconds % 3600.0) as f32 };
     let sky = weather.map_or_else(Weather::default, |w| *w);
     let air = Air { hour: clock.hour, rain: sky.rain, wind: sky.wind.length() / 14.0, cold: wild.cold };
-    let mut batch = Batch::with_room(kept.room);
+    let mut batch = Batch { seen_from: Some(view.eye), ..Batch::with_room(kept.room) };
     life.draw(&kept.shapes, &kept.station, from, &air, &eye, &mut batch);
     let empty = batch.indices.is_empty();
     if empty && kept.room == 0 {

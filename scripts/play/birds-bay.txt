@@ -67,9 +67,9 @@ bird spoonbill
 bird spoonbill
 shot 09-spoonbill-from-the-hide
 state
-# High over open country, about noon: from the side, for nobody can look straight up.
+# High over open country, about noon: from below, with the phone one can look up steeply.
 hour 13
-place -860 160 180
+place -860 0 0
 wait 3
 tap t
 until menu 3
@@ -80,7 +80,7 @@ until menu 3
 choose camera
 until nomenu 3
 wait 0.6
-wheel 3
+wheel 4
 bird vulture
 bird vulture
 shot 10-vulture
@@ -88,8 +88,6 @@ tap t
 until menu 3
 tap backspace 2
 until nomenu 3
-place -860 0 0
-wait 1
 bird vulture
 shot 11-vultures-with-the-bare-eye
 # A helicopter on its way through them: they keep clear of it.
