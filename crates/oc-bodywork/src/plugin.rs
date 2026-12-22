@@ -21,13 +21,13 @@ pub struct BodyworkPlugin;
 impl Plugin for BodyworkPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<OpenPanel>().add_message::<Heave>().add_message::<Upright>().add_message::<Catch>().add_message::<Haul>();
-        app.init_resource::<Shapes>().init_resource::<Fleet>().init_resource::<Boxes>();
+        app.init_resource::<Shapes>().init_resource::<Fleet>().init_resource::<Boxes>().init_resource::<KeptClear>();
         app.init_resource::<Busy>().init_resource::<boots::Boots>().init_resource::<crew::Shocks>();
         let hands = (crew::push, boots::hands).chain().in_set(AtCar);
-        app.configure_sets(Update, AtCar.in_set(Phase::Think));
+        app.configure_sets(Update, AtCar.after(Phase::Input).before(Phase::Think));
         app.add_systems(Update, (hands, crew::crew.in_set(Phase::Think)).chain().run_if(resource_exists::<Town>));
         app.add_systems(Update, crew::stand.after(Phase::Think).before(Phase::Move));
-        app.add_systems(Update, (crew::shocks, panels, boots::keep).chain().in_set(Phase::React).run_if(resource_exists::<Town>));
+        app.add_systems(Update, (crew::shocks, panels, boots::keep, shown).chain().in_set(Phase::React).run_if(resource_exists::<Town>));
     }
 }
 
@@ -38,6 +38,20 @@ struct Busy {
     push: Option<(Entity, f32)>,
     /// The boot of this car is open.
     open: Option<Entity>,
+    /// We offered something in this frame, and it was what the player read at the end of the last one.
+    offered: bool,
+    hinted: bool,
+}
+impl Busy {
+    /// Nobody else does anything for this press of the key.
+    fn uses(pressed: &mut Pressed) {
+        pressed.just.retain(|a| *a != Action::Interact);
+    }
+}
+
+/// E does only what the player was told it does.
+fn shown(prompt: Res<Prompt>, mut busy: ResMut<Busy>) {
+    busy.hinted = busy.offered && prompt.rank == RANK;
 }
 
 /// The same for a car as long as it is there.

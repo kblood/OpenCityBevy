@@ -51,6 +51,36 @@ pub fn find(seed: u64, police: bool) -> Option<Find> {
     }
 }
 
+/// How near to a boot that was opened another one is the same, metres. Cars in the next bay are further off.
+const SAME: f32 = 1.5;
+/// So many places are remembered.
+const PLACES: usize = 64;
+
+/// Where strangers' boots were opened on this day. Parked cars are made anew in the same place whenever the player comes back
+/// or a game is loaded, and their boots would be full again.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Opened {
+    pub day: u32,
+    pub at: Vec<[f32; 2]>,
+}
+impl Opened {
+    /// Opens the one there. False when that was done before.
+    pub fn first(&mut self, day: u32, at: glam::Vec2) -> bool {
+        if self.day != day {
+            *self = Opened { day, at: vec![] };
+        }
+        if self.at.iter().any(|p| at.distance(glam::Vec2::from(*p)) < SAME) {
+            return false;
+        }
+        if self.at.len() >= PLACES {
+            self.at.remove(0);
+        }
+        // To the decimetre, for a small save.
+        self.at.push([at.x, at.y].map(|v| (v * 10.0).round() / 10.0));
+        true
+    }
+}
+
 /// What E does at an open boot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hand {
@@ -86,6 +116,17 @@ mod tests {
         }));
         assert_eq!(find(7, true), find(7, true));
         assert!((0..50).all(|s| find(s, true).is_some()));
+    }
+
+    #[test]
+    fn a_boot_is_full_once_a_day_in_each_place() {
+        let (mut opened, at) = (Opened::default(), glam::Vec2::new(88.97, 93.04));
+        assert!(opened.first(3, at) && !opened.first(3, at) && opened.first(3, at + glam::Vec2::X * 2.5));
+        assert!(opened.first(4, at));
+        for i in 0..500 {
+            assert!(opened.first(4, glam::Vec2::new(i as f32 * 3.0, 500.0)));
+        }
+        assert_eq!(opened.at.len(), PLACES);
     }
 
     #[test]

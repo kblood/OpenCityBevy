@@ -7,6 +7,7 @@ use crate::{
     flat, force, park, right,
     roads::Path,
     wanted::State,
+    wants::Overturned,
 };
 use bevy::prelude::*;
 use oc_city::collide::World as Solids;
@@ -46,7 +47,7 @@ pub fn dispatch(
     view: Option<Res<View>>,
     mut police: ResMut<Police>,
     mut out: Out,
-    mut units: Query<(Entity, &Body, &mut Unit, &Vehicle, &Owner)>,
+    mut units: Query<(Entity, &Body, &mut Unit, &Vehicle, &Owner, Has<Overturned>)>,
     mut cops: Query<(Entity, &Body, &mut Cop, Has<Dead>, Option<&Seated>)>,
 ) {
     let p = &mut *police;
@@ -60,7 +61,7 @@ pub fn dispatch(
     let mut lend: Option<(f32, Entity)> = None;
     let hunted = p.level.last_known().map_or(here, flat);
     let mut gone: Vec<Entity> = vec![];
-    for (car, body, mut unit, vehicle, owner) in &mut units {
+    for (car, body, mut unit, vehicle, owner, lies) in &mut units {
         let at = flat(body.at);
         if owner.0 != POLICE {
             // Somebody else's now, for example parked in a garage.
@@ -70,7 +71,18 @@ pub fn dispatch(
         let working = unit.crew.iter().filter(|c| p.alive(**c)).count();
         let driver = vehicle.seats[0];
         let stolen = driver.is_some_and(|d| p.person(d).is_none_or(|f| f.role != Role::Officer));
-        if unit.duty != Duty::Lost && (stolen || working == 0 || vehicle.shape <= 0.05 || vehicle.on_fire) {
+        let gone_for_good = stolen || working == 0 || vehicle.shape <= 0.05 || vehicle.on_fire;
+        if unit.duty == Duty::Lost {
+            unit.tipped &= !gone_for_good;
+            if unit.tipped && !lies {
+                // On its wheels again, with the people who came in it.
+                let hunt = stars > 0 && p.busted.is_none();
+                (unit.duty, unit.out) = if hunt { (Duty::Respond, true) } else { (Duty::Leave, false) };
+                (unit.tipped, unit.since, unit.left_at, unit.planned_at, unit.park) = (false, now, at.distance(hunted), 0.0, None);
+                unit.go.set(Path::default());
+            }
+        } else if gone_for_good || lies {
+            (unit.tipped, unit.search) = (!gone_for_good, None);
             if matches!(unit.duty, Duty::Patrol | Duty::Case(_)) {
                 p.next_patrol = now + PATROL_LOST;
             }
@@ -129,7 +141,7 @@ pub fn dispatch(
         if dead {
             cop.dead_since.get_or_insert(now);
         }
-        let carless = units.get(cop.unit).map_or(true, |u| u.2.duty == Duty::Lost);
+        let carless = units.get(cop.unit).map_or(true, |u| u.2.duty == Duty::Lost && !u.2.tipped);
         let lies = cop.dead_since.is_some_and(|t| now - t > 30.0);
         if seated.is_none() && (lies || !dead && carless && stars == 0) && unseen(flat(body.at), 60.0) || gone.contains(&who) {
             commands.entity(who).try_despawn();
@@ -361,7 +373,7 @@ pub fn plan(
             vehicle.lights = dark && unit.duty == Duty::Block;
             // Whoever stole it drives it. With nobody alive at the wheel it stops.
             unit.order = Order::default();
-            if vehicle.seats[0].is_none_or(|d| !p.alive(d)) {
+            if unit.tipped || vehicle.seats[0].is_none_or(|d| !p.alive(d)) {
                 *pedals = Pedals { handbrake: true, ..Pedals::default() };
             }
             continue;

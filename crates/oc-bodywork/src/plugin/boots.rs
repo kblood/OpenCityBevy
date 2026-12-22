@@ -1,10 +1,11 @@
 //! The boot of a car: opened by hand, boxes in and out, what strangers left in theirs, and what stays in the player's own.
 
 use super::*;
-use crate::boot::{self, Find, Hand};
+use crate::boot::{self, Find, Hand, Opened};
 use std::collections::BTreeMap;
 
 const KEY: &str = "boots";
+const OPENED: &str = "boots/opened";
 /// Whoever keeps the boxes has answered after so many seconds.
 const ANSWERED: f64 = 0.5;
 
@@ -12,6 +13,7 @@ const ANSWERED: f64 = 0.5;
 #[derive(Resource, Default)]
 pub(super) struct Boots {
     kept: BTreeMap<u32, Vec<(String, i64)>>,
+    opened: Opened,
     /// Not before this time; a game was just loaded.
     wait: f64,
 }
@@ -28,9 +30,9 @@ type Boot = (Entity, &'static Body, &'static Vehicle, &'static Motion, Option<&'
 pub(super) fn hands(
     mut commands: Commands,
     clock: Res<Clock>,
-    pressed: Res<Pressed>,
-    (shapes, boxes): (Res<Shapes>, Res<Boxes>),
-    mut busy: ResMut<Busy>,
+    mut pressed: ResMut<Pressed>,
+    (shapes, boxes, clear): (Res<Shapes>, Res<Boxes>, Res<KeptClear>),
+    (mut busy, mut boots): (ResMut<Busy>, ResMut<Boots>),
     mut prompt: ResMut<Prompt>,
     player: Query<(Entity, &Body, Has<Seated>, Has<Dead>), With<Player>>,
     mut cars: Query<Boot, (Without<OffRoad>, Without<Lying>, Without<Player>)>,
@@ -42,6 +44,11 @@ pub(super) fn hands(
     let Ok((me, body, seated, dead)) = player.single() else { return };
     if seated || dead || busy.push.is_some() || pressed.focus == Focus::Paused || clock.dt <= 0.0 {
         busy.open = busy.open.filter(|_| !seated && !dead);
+        return;
+    }
+    let here = Vec2::new(body.at.x, body.at.z);
+    if clear.0.iter().any(|(at, reach)| at.distance_squared(here) < reach * reach) {
+        busy.open = None;
         return;
     }
     let mut best: Option<(f32, Entity)> = None;
@@ -70,11 +77,16 @@ pub(super) fn hands(
     };
     let Ok((_, at, vehicle, _, trunk, owned)) = cars.get_mut(car) else { return };
     let mine = owned || vehicle.keeper == Keeper::Player;
-    let use_it = pressed.focus == Focus::Game && pressed.now(Action::Interact);
+    let use_it = pressed.focus == Focus::Game && pressed.now(Action::Interact) && busy.hinted;
+    busy.offered = true;
     // Something more important may be here too.
     let mut ours = |text: String| {
         prompt.offer(RANK, text.as_str());
-        use_it && prompt.text == text
+        let used = use_it && prompt.text == text;
+        if used {
+            Busy::uses(&mut pressed);
+        }
+        used
     };
     let inside = || boxes.stowed.iter().filter(|b| b.0 == car);
     if busy.open != Some(car) {
@@ -82,7 +94,8 @@ pub(super) fn hands(
             busy.open = Some(car);
             let found = trunk.map_or_else(
                 || {
-                    let found = if mine { None } else { boot::find(seed(car, vehicle), vehicle.keeper == Keeper::Police) };
+                    let full = !mine && boots.opened.first(clock.day, Vec2::new(at.at.x, at.at.z));
+                    let found = boot::find(seed(car, vehicle), vehicle.keeper == Keeper::Police).filter(|_| full);
                     commands.entity(car).try_insert(Trunk(found));
                     found
                 },
@@ -157,6 +170,8 @@ pub(super) fn keep(
     if restored.read().count() > 0 {
         let saved = parts.0.get(KEY).and_then(|v| serde_json::from_value(v.clone()).ok());
         (boots.kept, boots.wait) = (saved.unwrap_or_default(), now + ANSWERED);
+        let (day, at) = parts.0.get(OPENED).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
+        boots.opened = Opened { day, at };
         for (car, ..) in &cars {
             commands.entity(car).try_remove::<Stocked>();
         }
@@ -184,6 +199,12 @@ pub(super) fn keep(
         boots.kept.retain(|id, boxes| fleet.0.contains(id) && !boxes.is_empty());
         if let Ok(v) = serde_json::to_value(&boots.kept) {
             parts.0.insert(KEY.into(), v);
+        }
+        parts.0.remove(OPENED);
+        if !boots.opened.at.is_empty()
+            && let Ok(v) = serde_json::to_value((boots.opened.day, &boots.opened.at))
+        {
+            parts.0.insert(OPENED.into(), v);
         }
     }
 }

@@ -35,6 +35,11 @@ pub struct SetStars {
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Spotted;
 
+/// On a car that lies on its side or roof and does not roll any more, until it stands again. **Core writes it.** The crew of such a
+/// police car leaves it, and it counts as lost for as long as it lies.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct Overturned;
+
 /// The handcuffs are on the player. **Combat answers** (its message of the same name) with the way to the station and `Setback`.
 /// If no `Setback` comes within ten seconds, this crate sends it and moves the player to [`STATION`] itself.
 #[derive(Message, Clone, Copy, Debug)]

@@ -50,9 +50,10 @@ pub fn burns(seed: u64, speed: f32) -> Option<f32> {
 pub const WARNS: f64 = 6.0;
 
 /// Whether a car that nobody helped may stand on its wheels again without anybody noticing: `lay` seconds on the ground, `far`
-/// metres from the player, who looks that way or not.
+/// metres from the player, who looks that way or not. Cars are drawn as far as the fog lets one see, so no distance is enough by
+/// itself.
 pub fn forgotten(lay: f64, far: f32, seen: bool) -> bool {
-    far > 120.0 && lay > 10.0 || far > 40.0 && !seen && lay > 40.0
+    !seen && (far > 120.0 && lay > 10.0 || far > 40.0 && lay > 40.0)
 }
 
 /// What they say when it is done.
@@ -108,7 +109,7 @@ mod tests {
 
     #[test]
     fn a_car_never_stands_up_before_the_players_eyes() {
-        assert!(!forgotten(1e6, 100.0, true) && !forgotten(1e6, 20.0, false));
-        assert!(forgotten(50.0, 60.0, false) && forgotten(11.0, 150.0, true) && !forgotten(5.0, 150.0, false));
+        assert!(!forgotten(1e6, 100.0, true) && !forgotten(1e6, 300.0, true) && !forgotten(1e6, 20.0, false));
+        assert!(forgotten(50.0, 60.0, false) && forgotten(11.0, 150.0, false) && !forgotten(5.0, 150.0, false));
     }
 }

@@ -196,7 +196,18 @@ impl Walker {
         (self.position.x, self.position.z) = (p.x, p.y);
 
         let reach = self.position.y + if self.grounded { STEP_UP } else { 0.12 };
-        let ground = land.ground(p, reach, 0.14);
+        let mut ground = land.ground(p, reach, 0.14);
+        if self.grounded
+            && ground > self.position.y
+            && land.is_car(p, ground)
+            && land.ceiling(p, self.position.y + HEIGHT - 0.1) < ground + HEIGHT
+        {
+            // By a windscreen there is no way up through an awning.
+            (self.position.x, self.position.z) = (from.x, from.y);
+            (self.velocity, self.blocked) = (Vec2::ZERO, true);
+            p = from;
+            ground = land.ground(p, reach, 0.14).min(self.position.y);
+        }
         if self.grounded {
             if ground >= self.position.y - STEP_UP {
                 // Steps are climbed smoothly.

@@ -254,6 +254,29 @@ fn what_lies_in_a_boot_can_be_taken_put_back_and_is_kept_in_the_players_own_car(
     game.run(2.0);
     assert!(game.prompt().is_empty() && game.get::<Panels>(car).is_none(), "it fell shut");
 
+    // The street is empty for a while, then another car stands in the same place: nothing in it, also after loading the game.
+    let again = |game: &mut Game| {
+        let next = game.car("saloon", "economy", seed as u32);
+        game.app.world_mut().get_mut::<Body>(game.me).unwrap().at.z += 10.0;
+        game.run(2.0 * DT);
+        assert_eq!(game.prompt(), "E  OPEN THE BOOT");
+        game.hold(DT);
+        assert_eq!(game.prompt(), "E  SHUT THE BOOT");
+        game.app.world_mut().get_mut::<Body>(game.me).unwrap().at.z -= 10.0;
+        game.app.world_mut().entity_mut(next).despawn();
+        game.run(DT);
+    };
+    let mut parked = *game.get::<Body>(car).unwrap();
+    parked.at.x += 40.0;
+    game.add(car, parked);
+    again(&mut game);
+    game.send(Saving);
+    game.run(DT);
+    game.app.insert_resource(boots::Boots::default());
+    game.send(Restored);
+    game.run(1.0);
+    again(&mut game);
+
     // Now it is the player's.
     game.app.insert_resource(Fleet(vec![7]));
     game.add(car, Owned(7));
@@ -272,6 +295,59 @@ fn what_lies_in_a_boot_can_be_taken_put_back_and_is_kept_in_the_players_own_car(
     game.add(car, Owned(7));
     game.run(2.0);
     assert_eq!(stowed(&game), [(car, name.to_string(), worth)], "once");
+}
+
+#[test]
+fn e_opens_no_boot_that_was_not_offered_nor_at_a_shop_and_nobody_else_hears_it() {
+    let mut game = Game::new(Vec3::X * 20.0);
+    game.car("saloon", "vehicles", 1);
+    let lock = game.app.world().resource::<Shapes>().0["saloon"].plan.boot_at().unwrap();
+    let at = Vec3::new(0.0, 0.0, lock.z - 0.9);
+    game.app.world_mut().get_mut::<Body>(game.me).unwrap().at = at;
+    #[derive(Resource, Default)]
+    struct Others(usize, bool);
+    game.app.init_resource::<Others>();
+    let others = |p: Res<Pressed>, mut o: ResMut<Others>, mut prompt: ResMut<Prompt>| {
+        o.0 += usize::from(p.now(Action::Interact));
+        if o.1 {
+            prompt.offer(60, "E  STEP IN");
+        }
+    };
+    game.app.add_systems(Update, others.in_set(Phase::Think));
+    // Something more important is there.
+    game.app.world_mut().resource_mut::<Others>().1 = true;
+    game.run(0.1);
+    game.hold(DT);
+    assert!(game.app.world().resource::<Busy>().open.is_none() && game.app.world().resource::<Others>().0 == 1);
+    // A shop.
+    game.app.world_mut().resource_mut::<Others>().1 = false;
+    game.app.insert_resource(KeptClear(vec![(Vec2::new(at.x, at.z + 1.0), 1.8)]));
+    game.run(0.1);
+    assert!(game.prompt().is_empty());
+    game.hold(DT);
+    assert!(game.app.world().resource::<Busy>().open.is_none() && game.app.world().resource::<Others>().0 == 2);
+    game.app.insert_resource(KeptClear::default());
+    game.run(0.1);
+    game.hold(DT);
+    assert!(game.app.world().resource::<Busy>().open.is_some() && game.app.world().resource::<Others>().0 == 2);
+}
+
+#[test]
+fn only_cars_that_nobody_owns_are_set_upright_unseen() {
+    let mut game = Game::new(Vec3::Z * 200.0);
+    game.app.insert_resource(View { eye: Vec3::Z * 200.0, forward: Vec3::Z });
+    let cars = ["vehicles", "vehicles", "missions", "vehicles"].map(|owner| game.car("saloon", owner, 1));
+    game.add(cars[1], Owned(3));
+    game.app.world_mut().get_mut::<Vehicle>(cars[3]).unwrap().keeper = Keeper::Player;
+    for car in cars {
+        game.add(car, lying(Lie::Side));
+    }
+    game.run(15.0);
+    let righted: Vec<bool> = {
+        let asked: Vec<Entity> = game.app.world_mut().resource_mut::<Messages<Upright>>().drain().map(|u| u.0).collect();
+        cars.iter().map(|c| asked.contains(c)).collect()
+    };
+    assert_eq!(righted, [true, false, false, false]);
 }
 
 #[test]
