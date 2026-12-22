@@ -3506,6 +3506,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-gators"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-beasts",
+ "oc-city",
+ "oc-contract",
+ "oc-gators",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "oc-hideouts"
 version = "0.1.0"
 dependencies = [
@@ -3734,6 +3748,7 @@ dependencies = [
  "oc-economy",
  "oc-encounters",
  "oc-figures",
+ "oc-gators",
  "oc-hideouts",
  "oc-hud",
  "oc-interiors",
