@@ -118,7 +118,7 @@ pub struct Gate {
 const fn gate(post: Vec2, end: Vec2, left: bool) -> Gate {
     Gate { post, end, left, kept: false }
 }
-pub const PEN_GATE: usize = 5;
+pub const GATE_HIGH: f32 = 1.2;
 pub const GATES: [Gate; 6] = [
     gate(v(-866.0, 452.0), v(-866.0, 457.0), true),
     gate(v(-866.0, 513.5), v(-866.0, 518.5), true),
