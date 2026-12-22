@@ -328,6 +328,8 @@ fn when_the_driver_falls_the_other_takes_the_wheel_and_an_empty_crew_rolls_no_fu
     let mut g = Game::new(vec![]);
     g.app.world_mut().resource_mut::<Police>().next_patrol = 0.0;
     g.run(4.0);
+    // No second patrol.
+    g.app.world_mut().resource_mut::<Police>().next_patrol = f64::INFINITY;
     let world = g.app.world_mut();
     let (car, driver, other) = {
         let (car, unit) = world.query::<(Entity, &Unit)>().single(world).unwrap();
