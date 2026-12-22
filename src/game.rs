@@ -21,7 +21,7 @@ use std::{
 };
 
 /// The cars, in the order of their skins in the texture array. The first six stand round the start.
-pub const CARS: [&str; 11] = [
+pub const CARS: [&str; 12] = [
     "mote_hatch",
     "vireo_coupe",
     "halden_suv",
@@ -33,6 +33,7 @@ pub const CARS: [&str; 11] = [
     "dray_box",
     "fire_engine",
     "police_saloon",
+    "tow_truck",
 ];
 
 /// The motorbikes come after them in the fleet and in the texture array.
