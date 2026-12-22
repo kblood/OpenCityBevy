@@ -116,7 +116,9 @@ impl Walker {
         })?;
         let room = land.ceiling(from, feet.y + HEIGHT - 0.1).min(land.ceiling(at, top + 0.1)) - top;
         let free = room > HEIGHT && land.slide(at, RADIUS, top + STEP_UP, top + HEIGHT).1.is_none() && land.keep(at, top) == at;
-        free.then_some(Vec3::new(at.x, top, at.y))
+        // Nothing may stand in between either, such as a fence or a shutter with a crate behind it.
+        let clear = |i: u8| land.slide(from + ahead * (0.15 * i as f32), 0.1, top + STEP_UP, top + HEIGHT).1.is_none();
+        (free && (0..6).all(clear)).then_some(Vec3::new(at.x, top, at.y))
     }
 
     /// Nothing to do: standing still on the ground.
@@ -303,6 +305,16 @@ mod tests {
         assert!(Walker::new(Vec3::new(0.0, 0.0, 0.1), 0.0).ledge((&low).into()).is_none(), "only 1.4 m of room on it");
         let kerb = World::from_boxes(vec![solid(0.08, 0.16, 1.0)]);
         assert!(Walker::new(Vec3::new(0.0, 0.0, 0.1), 0.0).ledge((&kerb).into()).is_none());
+    }
+
+    #[test]
+    fn nobody_climbs_through_a_thin_wall_onto_what_stands_behind_it() {
+        let solid =
+            |high: f32, z: f32, deep: f32| Obb::new(Vec3::new(0.0, high / 2.0, z), Vec3::new(20.0, high, deep), 0.0, 0.0, Kind::Solid);
+        let (fence, crate_) = (solid(3.0, 2.0, 0.1), solid(1.0, 2.9, 1.2));
+        let ledge = |boxes| Walker::new(Vec3::new(0.0, 0.0, 1.6), 0.0).ledge((&World::from_boxes(boxes)).into());
+        assert!(ledge(vec![crate_]).is_some());
+        assert!(ledge(vec![fence, crate_]).is_none());
     }
 
     #[test]
