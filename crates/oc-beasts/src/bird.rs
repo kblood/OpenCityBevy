@@ -694,7 +694,7 @@ pub(crate) fn pose(r: &Rig, m: &Model, b: &Beast, pose: Pose, time: f32, t: &mut
             // On its back, legs up: it breathes, and gets up again.
             folded(t);
             t.set(BODY, tilt(PI) * nod(r.lean));
-            t.shift.y = r.deep * 0.55 - m.joints[BODY].place.y;
+            t.shift.y = r.deep * if r.stretched { 0.55 } else { 0.8 } - m.joints[BODY].place.y;
             // Long necks lie along the ground.
             let level = FRAC_PI_2 - (at(NECK_TOP) - at(NECK)).to_angle() - r.lean + 0.1;
             let (low, high) = if r.stretched { (level, 0.7) } else { (0.3, 0.2) };
