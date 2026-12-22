@@ -107,7 +107,11 @@ pub fn dogs(
     let now = clock.seconds;
     let Some(mark) = &p.mark else { return };
     let (there, on_foot) = (mark.at, mark.car.is_none() && !mark.flies && !mark.swims && !mark.dives && !mark.dead);
-    let hunted = p.level.stars() >= dog::FROM_STARS && p.busted.is_none() && !mark.dead && now >= p.quiet_until;
+    let hunted = p.level.stars() >= dog::FROM_STARS
+        && p.busted.is_none()
+        && !mark.dead
+        && now >= p.quiet_until
+        && !force::embattled(&p.fronts, flat(there));
     let yields = mark.gave_up || p.arrest.is_some();
     if dogs.is_empty() {
         let kennel = &p.tactics.dog;
@@ -168,7 +172,7 @@ pub fn dogs(
             h.handler = next.unwrap_or(h.handler);
         }
         let handler = cops.get(h.handler).ok().map(|c| c.1.at);
-        let working = units.get(h.unit).is_ok_and(|u| u.out && u.duty == Duty::Respond);
+        let working = units.get(h.unit).is_ok_and(|u| u.out && u.duty == Duty::Respond) && !force::embattled(&p.fronts, here);
         if !(hunted && working && handler.is_some()) {
             if h.mood != Mood::Home {
                 (h.mood, h.until) = (Mood::Home, now + BOARDS);
@@ -292,6 +296,7 @@ pub fn dogs(
         if matches!(h.mood, Mood::Track(_) | Mood::Warns(_) | Mood::Holds)
             && let Ok((_, own, cop, mut walk)) = cops.get_mut(h.handler)
             && !cop.eye.sees
+            && !force::embattled(&p.fronts, flat(own.at))
         {
             let gap = flat(own.at).distance(here);
             *walk = Walk { face: Some(yaw_of(here - flat(own.at))), ..Walk::default() };
