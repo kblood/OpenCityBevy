@@ -20,6 +20,8 @@ pub(super) struct Tale<'w, 's> {
     started: MessageReader<'w, 's, MissionStarted>,
     ended: MessageReader<'w, 's, MissionEnded>,
     says: MessageReader<'w, 's, Say>,
+    meet: MessageWriter<'w, oc_encounters::wants::StartTale>,
+    met: MessageReader<'w, 's, oc_encounters::wants::EncounterNews>,
 }
 
 #[derive(Default)]
@@ -30,6 +32,8 @@ pub(super) struct Told {
     /// The mission that began last, and how the last one ended.
     began: String,
     end: Option<bool>,
+    /// The small event of the street that began last.
+    met: &'static str,
     /// Until when the lines so far take to read, and how far they ever were behind what happens.
     read_by: f64,
     behind: f64,
@@ -64,6 +68,10 @@ impl Told {
             }
         }
         self.left = goal.seconds_left;
+        for m in tale.met.read() {
+            self.met = if m.ended.is_none() { m.id } else { "" };
+            println!("{now:7.1}  ENCOUNTER {} {} at {:.0}", m.id, m.ended.unwrap_or("begins"), m.at);
+        }
         for s in tale.started.read() {
             (self.began, self.end) = (s.id.clone(), None);
         }
@@ -118,6 +126,32 @@ impl Told {
                     hands.keys.push(KeyCode::KeyE);
                 }
                 if self.began == word(1) { Some(true) } else { (t > 20.0).then_some(false) }
+            }
+            "encounter" => {
+                if first {
+                    self.met = "";
+                    tale.meet.write(oc_encounters::wants::StartTale { id: word(1).into() });
+                }
+                if self.met == word(1) { Some(true) } else { (t > number(2, 26.0)).then_some(false) }
+            }
+            // To whatever it has marked on the map.
+            "meet" => {
+                let mark = w.blips.0.get("encounters/now").map(|b| flat(b.at));
+                let there = mark.is_some_and(|m| m.distance(w.at()) < number(2, 2.6));
+                if let Some(to) = mark.filter(|_| !there) {
+                    match w.me.seated {
+                        Some(_) => play.travel(w, hands, to, 13.0),
+                        None => _ = play.walk(w, hands, to, word(3) == "run", 0.8),
+                    }
+                }
+                if there || self.met.is_empty() { Some(there) } else { (t > number(1, 60.0)).then_some(false) }
+            }
+            "over" => {
+                if self.met.is_empty() {
+                    Some(true)
+                } else {
+                    (t > number(1, 60.0)).then_some(false)
+                }
             }
             "again" => {
                 if first {

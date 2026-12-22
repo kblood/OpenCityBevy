@@ -1,0 +1,178 @@
+# The small events of the street, each called up out of sight and met as a player meets it.
+#   node scripts/smoke.mjs --play scripts/play/encounters.txt --out test-results/encounters
+title off
+wait 2
+tap backspace 3
+guard
+weather clear
+hour 14
+cash 500
+
+# ---- a busker: heard, seen, given a coin
+place 250 260 90
+wait 1
+encounter busker
+meet 60 9
+wait 1
+shot 01-busker
+meet 20 3
+reads 5 GIVE $5
+shot 02-busker-near
+tap e
+over 5
+wait 3
+
+# ---- a purse snatcher: caught, and the bag goes back
+place 200 245 -90
+wait 1
+encounter purse
+meet 60 16
+shot 03-purse
+wait 6
+meet 60 1.7 run
+shot 04-thief
+tap e
+wait 1
+shot 05-bag
+meet 60 2.6
+reads 5 GIVE THE BAG BACK
+tap e
+over 5
+
+# ---- a stall is shaken down
+place 250 260 90
+wait 1
+encounter shakedown
+meet 60 12
+wait 2
+shot 06-shakedown
+meet 20 5
+reads 5 STEP IN
+shot 07-stall
+hold e 0.8
+over 5
+
+# ---- three cups
+place 200 245 -90
+wait 1
+encounter cups
+meet 60 10
+shot 08-cups
+meet 20 2.2
+reads 5 BET $20
+shot 09-cups-table
+tap e
+wait 2
+shot 10-cups-moving
+reads 12 CUP
+tap e
+wait 1
+shot 11-cups-open
+state
+
+# ---- a stranded driver: the car is pushed
+place 250 260 90
+wait 1
+encounter stranded
+meet 60 10
+shot 12-stranded
+meet 20 3
+reads 5 PUSH THE CAR
+tap e
+wait 5
+meet 30 1.2
+reads 5 PUSH
+shot 13-push
+hold e+w 16
+shot 14-pushed
+over 20
+
+# ---- the bump
+place 200 245 -90
+wait 1
+encounter quarrel
+meet 60 11
+wait 3
+shot 15-quarrel
+meet 20 3
+reads 5 SIDE WITH
+tap e
+wait 2
+shot 16-quarrel-after
+
+# ---- the van: left alone, only looked at
+hour 11
+place 250 260 90
+wait 1
+encounter van
+meet 60 14
+wait 3
+shot 17-van
+wait 8
+shot 18-van-guard
+
+# ---- a car thief at night, to see whether there is light enough
+hour 23
+place 200 245 -90
+wait 1
+encounter thief
+meet 60 12
+wait 4
+shot 19-thief
+meet 20 2.8 run
+shot 20-thief-near
+
+# ---- somebody who wants to go home
+place 250 260 90
+wait 1
+encounter drunk
+meet 60 8
+shot 21-drunk
+meet 20 2.6
+reads 5 TAKE THEM HOME
+tap e
+wait 7
+shot 22-drunk-follows
+
+# ---- somebody who has not forgotten
+hour 14
+place 200 245 -90
+wait 1
+encounter grudge
+wait 20
+shot 23-grudge
+place 250 260 90
+wait 1
+encounter thanks
+wait 20
+shot 24-thanks
+
+# ---- the quay: a boat adrift
+place 640 180 -90
+wait 1
+encounter adrift
+meet 90 5
+wait 2
+shot 25-adrift
+
+# ---- by car: a hitchhiker, and a race at the lights
+place 250 260 90
+steal mote_hatch
+wait 1
+encounter hitcher
+meet 90 7
+hold space 2
+reads 5 GIVE THEM A LIFT
+shot 26-hitcher
+tap e
+wait 8
+shot 27-hitcher-inside
+encounter racer
+meet 90 9
+hold space 2
+reads 5 RACE FOR
+shot 28-racer
+tap e
+wait 6
+shot 29-race
+state

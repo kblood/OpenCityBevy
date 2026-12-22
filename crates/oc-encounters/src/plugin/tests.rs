@@ -1,0 +1,247 @@
+//! The plugin in the made-up town, with a few lines of core.
+
+use super::*;
+use bevy::ecs::message::Messages;
+use oc_city::{collide::World as Solids, export::City};
+use std::path::PathBuf;
+
+const DT: f32 = 0.05;
+
+#[derive(Resource, Default)]
+struct Heard {
+    news: Vec<EncounterNews>,
+    /// Where people and cars were made, and how far from the camera's line of sight: under 0 is behind it.
+    made: Vec<(Vec2, f32)>,
+    people: Vec<Entity>,
+    paid: i64,
+    crimes: Vec<(CrimeKind, Entity)>,
+    blocks: Vec<(&'static str, usize)>,
+    said: usize,
+}
+struct Game {
+    app: App,
+    me: Entity,
+}
+
+fn flat(p: Vec3) -> Vec2 {
+    Vec2::new(p.x, p.z)
+}
+
+/// Makes what is asked for, and moves people as they want to walk.
+fn small_core(
+    mut commands: Commands,
+    mut people: MessageReader<MakePerson>,
+    mut cars: MessageReader<MakeCar>,
+    mut get_in: MessageReader<GetIn>,
+    mut get_out: MessageReader<GetOut>,
+    mut bodies: Query<(&mut Body, &Walk), Without<Seated>>,
+    (view, mut heard): (Res<View>, ResMut<Heard>),
+) {
+    let mut seen = |at: Vec3| {
+        let to = flat(at - view.eye);
+        heard.made.push((flat(at), to.normalize_or_zero().dot(flat(view.forward))));
+    };
+    for m in people.read() {
+        seen(m.at);
+        let body = Body { at: m.at, yaw: m.yaw, half: Vec3::new(0.3, 0.9, 0.3), ..default() };
+        commands.entity(m.entity).insert((body, Person { role: m.role, seed: m.seed }, Owner(m.owner), Act::Move, Walk::default()));
+    }
+    for m in cars.read() {
+        seen(m.at);
+        let body = Body { at: m.at, yaw: m.yaw, half: Vec3::new(0.9, 0.7, 2.2), ..default() };
+        let v = Vehicle { model: m.model.clone(), keeper: m.keeper, shape: 1.0, ..default() };
+        commands.entity(m.entity).insert((body, v, m.motion, Owner(m.owner), Pedals::default()));
+    }
+    for m in get_in.read() {
+        commands.entity(m.who).insert(Seated { car: m.car, seat: m.seat });
+    }
+    for m in get_out.read() {
+        commands.entity(m.who).remove::<Seated>();
+    }
+    for (mut b, w) in &mut bodies {
+        b.velocity = Vec3::new(w.way.x, 0.0, w.way.y) * w.speed;
+        let v = b.velocity;
+        b.at += v * DT;
+    }
+}
+
+fn hear(
+    mut h: ResMut<Heard>,
+    mut news: MessageReader<EncounterNews>,
+    mut people: MessageReader<MakePerson>,
+    mut pay: MessageReader<Pay>,
+    mut crimes: MessageReader<Crime>,
+    mut blocks: MessageReader<Blocks>,
+    mut says: MessageReader<Say>,
+) {
+    h.news.extend(news.read().cloned());
+    h.people.extend(people.read().map(|p| p.entity));
+    h.paid += pay.read().map(|p| p.amount).sum::<i64>();
+    h.crimes.extend(crimes.read().map(|c| (c.kind, c.by)));
+    h.blocks.extend(blocks.read().map(|b| (b.key, b.blocks.len())));
+    h.said += says.read().count();
+}
+
+macro_rules! messages {
+    ($app:ident: $($m:ty),*) => { $($app.add_message::<$m>();)* };
+}
+
+impl Game {
+    /// The player stands on the pavement of the made-up town and looks along it.
+    fn new() -> Game {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        messages!(app: MakePerson, MakeCar, Release, GetIn, GetOut, GiveWeapon, Attack, Hurt, Crash, Crime, Pay, Notice, Say, PlaySound);
+        messages!(app: MissionStarted, Setback, Saving, Restored);
+        use Phase::*;
+        app.configure_sets(Update, (Input, Think, Move, Contact, React, Show).chain());
+        app.init_resource::<Held>().init_resource::<Pressed>().init_resource::<Prompt>().init_resource::<Blips>();
+        app.init_resource::<SaveParts>().init_resource::<Heard>().init_resource::<Goal>().insert_resource(Wallet { cash: 100 });
+        app.insert_resource(View { eye: Vec3::new(446.0, 2.0, 7.0), forward: Vec3::X });
+        app.insert_resource(Clock { seconds: 0.0, dt: DT, day: 1, hour: 14.0 });
+        let city = City { tiles: Vec::new(), parking: Vec::new(), spawn: [0.0; 3], spawn_yaw: 0.0 };
+        let folder = PathBuf::from("no-such-folder");
+        app.insert_resource(Town { city: Arc::new(city), solids: Arc::new(Solids::from_boxes(Vec::new())), folder });
+        app.add_plugins(EncountersPlugin);
+        app.add_systems(Update, (small_core.in_set(Move), hear.in_set(Show)));
+        let tick = |mut p: ResMut<Prompt>, mut c: ResMut<Clock>| {
+            *p = Prompt::default();
+            c.seconds += f64::from(c.dt);
+        };
+        app.add_systems(Update, tick.in_set(Input));
+        app.add_systems(Update, (|mut p: ResMut<Pressed>| p.just.clear()).after(Show));
+        let body = Body { at: Vec3::new(450.0, 0.0, 7.0), half: Vec3::new(0.3, 0.9, 0.3), ..default() };
+        let me = app.world_mut().spawn((Player, body, Person { role: Role::Player, seed: 1 }, Act::Move, Walk::default())).id();
+        let mut game = Game { app, me };
+        game.run(0.1);
+        // The town is made up: there is nothing to read.
+        let mut street = game.app.world_mut().resource_mut::<Street>();
+        (street.loading, street.ways) = (None, Some(Arc::new(crate::tests::town())));
+        game
+    }
+    fn run(&mut self, seconds: f32) {
+        (0..(seconds / DT).ceil() as i32).for_each(|_| self.app.update());
+    }
+    fn send<M: Message>(&mut self, m: M) {
+        self.app.world_mut().resource_mut::<Messages<M>>().write(m);
+    }
+    fn heard(&self) -> &Heard {
+        self.app.world().resource()
+    }
+    fn street(&self) -> &Street {
+        self.app.world().resource()
+    }
+    fn begin(&mut self, id: &str) {
+        self.send(StartTale { id: id.into() });
+        for _ in 0..400 {
+            self.app.update();
+            if self.street().on.is_some() {
+                return self.run(0.2);
+            }
+        }
+        panic!("{id} never begins");
+    }
+    /// Next to somebody of the scene, on the side of the road.
+    fn stand_by(&mut self, who: usize, metres: f32) {
+        let on = self.street().on.as_ref().expect("a scene");
+        let p = on.people[who].seen.at + on.show.spot.road * metres;
+        self.app.world_mut().get_mut::<Body>(self.me).unwrap().at = Vec3::new(p.x, 0.0, p.y);
+        self.run(0.3);
+    }
+    fn prompt(&self) -> String {
+        self.app.world().resource::<Prompt>().text.clone()
+    }
+    fn hold(&mut self, seconds: f32) {
+        let mut p = self.app.world_mut().resource_mut::<Pressed>();
+        (p.down, p.just) = (vec![Action::Interact], vec![Action::Interact]);
+        self.run(seconds);
+        self.app.world_mut().resource_mut::<Pressed>().down.clear();
+        self.run(0.2);
+    }
+}
+
+#[test]
+fn it_begins_behind_the_players_back_and_everybody_leaves_in_the_end() {
+    let mut game = Game::new();
+    game.begin("quarrel");
+    let heard = game.heard();
+    assert_eq!((heard.news.len(), heard.news[0].id, heard.news[0].ended), (1, "quarrel", None));
+    assert_eq!((heard.made.len(), heard.people.len()), (4, 2));
+    for (at, sight) in &heard.made {
+        assert!(*sight < 0.0 && at.distance(Vec2::new(446.0, 7.0)) > 24.0, "made in view at {at}");
+    }
+    game.stand_by(0, 3.0);
+    assert!(game.app.world().resource::<Blips>().0.contains_key(MARK));
+    game.run(3.0);
+    assert!(game.heard().said > 0);
+
+    // A mission comes in between: the scene is off, but nobody vanishes while the player looks at them.
+    game.send(MissionStarted { id: "m1".into() });
+    game.run(0.2);
+    assert!(game.street().on.is_none() && !game.app.world().resource::<Blips>().0.contains_key(MARK));
+    assert_eq!(game.heard().news.last().and_then(|n| n.ended), Some("called off"));
+    let there = |g: &Game| g.heard().people.iter().filter(|p| g.app.world().get_entity(**p).is_ok()).count();
+    assert_eq!(there(&game), 2);
+    // The player goes far away.
+    game.app.world_mut().get_mut::<Body>(game.me).unwrap().at = Vec3::new(450.0, 0.0, 407.0);
+    game.app.world_mut().resource_mut::<View>().eye = Vec3::new(450.0, 2.0, 407.0);
+    game.run(3.0);
+    assert_eq!(there(&game), 0);
+    assert!(game.street().people.is_empty() && game.street().cars.is_empty());
+}
+
+#[test]
+fn a_tap_gives_and_a_long_press_takes() {
+    let mut game = Game::new();
+    game.begin("busker");
+    assert!(game.heard().blocks.contains(&(LOOSE, 1)));
+    game.stand_by(0, 2.0);
+    assert!(game.prompt().contains("GIVE $5") && game.prompt().contains("TAKE THE HAT"), "{}", game.prompt());
+    game.hold(0.2);
+    assert_eq!((game.heard().paid, game.heard().crimes.len()), (-5, 0));
+
+    let mut game = Game::new();
+    game.begin("busker");
+    game.stand_by(0, 2.0);
+    game.hold(0.8);
+    let heard = game.heard();
+    assert!((18..=35).contains(&heard.paid), "{}", heard.paid);
+    assert_eq!(heard.crimes, [(CrimeKind::Robbery, game.me)]);
+    // The hat is gone.
+    assert!(heard.blocks.contains(&(LOOSE, 0)));
+    assert_eq!(game.prompt(), "");
+}
+
+#[test]
+fn whoever_is_hurt_ends_it_and_a_save_keeps_the_grudge() {
+    let mut game = Game::new();
+    game.begin("busker");
+    game.stand_by(0, 2.0);
+    let (who, by) = (game.heard().people[0], Some(game.me));
+    game.send(Hurt { who, by, amount: 5.0, how: Harm::Fist, at: Vec3::ZERO, push: Vec3::ZERO });
+    game.run(0.2);
+    assert_eq!(game.heard().news.last().and_then(|n| n.ended), Some("the player turned on them"));
+
+    let known = Known { tale: Tale::Busker, seed: 3, looks: 9, feeling: Feeling::Grudge, wait: 500.0 };
+    game.app.world_mut().resource_mut::<Street>().memory = Memory { known: vec![known] };
+    game.send(Saving);
+    game.run(0.1);
+    game.app.world_mut().resource_mut::<Street>().memory = Memory::default();
+    game.send(Restored);
+    game.run(0.1);
+    let kept = &game.street().memory.known;
+    assert!(kept.len() == 1 && (kept[0].looks, kept[0].feeling) == (9, Feeling::Grudge));
+    // Whoever was in the street is not in the loaded one.
+    assert!(game.app.world().get_entity(who).is_err() && game.street().people.is_empty());
+}
+
+#[test]
+fn left_alone_it_comes_by_itself_but_not_in_a_mission() {
+    let mut game = Game::new();
+    game.app.world_mut().resource_mut::<Goal>().text = "Get in the car".into();
+    game.run(130.0);
+    assert!(game.heard().news.is_empty());
+    game.app.world_mut().resource_mut::<Goal>().text.clear();
+    game.run(150.0);
+    assert!(!game.heard().news.is_empty(), "nothing ever happens");
+}
