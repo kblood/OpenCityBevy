@@ -92,9 +92,10 @@ tap backspace 2
 until nomenu 3
 
 # ---- looked for in one set of clothes, and changed into another behind the car
-place 200 520 180
+# The player's own hatchback, where the game begins: it has a boot for certain, a van from the street has none.
+place 250 260 90
 wait 2
-steal parked
+steal mote_hatch
 wait 1
 out
 wait 1
