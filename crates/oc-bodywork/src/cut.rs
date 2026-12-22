@@ -154,10 +154,11 @@ impl Plan {
         for door in shell.doors.iter().filter(|d| d.seat < 4) {
             let side = door.hinge.x.signum();
             let (hinge, handle) = (door.hinge.z, door.handle.z);
-            let over = high((hinge + handle) / 2.0) - 0.13;
-            if over < shell.belt || hinge - handle < 0.3 {
+            if hinge - handle < 0.3 {
                 continue;
             }
+            // Without a roof above it a door ends at the belt.
+            let over = (high((hinge + handle) / 2.0) - 0.13).max(shell.belt);
             let mut planes = vec![(Vec3::X * side, 0.3 * shell.size.x)];
             planes.extend(between(Vec3::Z, handle + 0.02, hinge - 0.02));
             planes.extend(between(Vec3::Y, shell.belly + 0.12, over));
@@ -187,7 +188,24 @@ impl Plan {
             deck += 0.05;
         }
         let deck = deck - 0.03;
-        if deck - back >= 0.42 && high(back + 0.1) <= 1.35 {
+        let (gate, bed) = (high(back + 0.06), high(back + 0.3));
+        if bed > 0.0 && gate > bed + 0.2 {
+            // The tailgate of a pickup, hinged at its foot. It falls open.
+            self.panels[BOOT] = Some(Panel {
+                planes: [between(Vec3::Y, bed + 0.02, gate + 0.05), between(Vec3::X, -0.4 * wide, 0.4 * wide)]
+                    .into_iter()
+                    .flatten()
+                    .chain([(Vec3::NEG_Z, -(back + 0.12))])
+                    .collect(),
+                // A little down as well, so that its upper edge goes with it.
+                inward: Vec3::new(0.0, -0.02, 0.05),
+                pivot: Vec3::new(0.0, bed + 0.02, back + 0.02),
+                axis: Vec3::X,
+                open: -1.5,
+                middle: Vec3::new(0.0, (bed + gate) / 2.0, back),
+                mirror: None,
+            });
+        } else if deck - back >= 0.42 && high(back + 0.1) <= 1.35 {
             // A lid on a flat rear end, hinged at the window.
             let near = back + 0.08;
             let (low, up) = (high(near), high(deck));
@@ -395,6 +413,26 @@ pub fn cut(vertices: &[Vertex], plan: &Plan, slots: [bool; SLOTS]) -> Cut {
     done
 }
 
+/// Whether a thing with its foot at `p` stands on these triangles: they come as near as `reach`.
+pub fn carries(panel: &[Triangle], p: Vec3, reach: f32) -> bool {
+    panel.iter().any(|t| near(t.map(|v| place(&v)), p).distance_squared(p) <= reach * reach)
+}
+
+/// The place on a triangle that is nearest to `p`.
+fn near([a, b, c]: [Vec3; 3], p: Vec3) -> Vec3 {
+    let n = (b - a).cross(c - a);
+    let inside = |from: Vec3, to: Vec3| (to - from).cross(p - from).dot(n) >= 0.0;
+    if n.length_squared() > 1e-12 && inside(a, b) && inside(b, c) && inside(c, a) {
+        return p - n * ((p - a).dot(n) / n.length_squared());
+    }
+    let edge = |from: Vec3, to: Vec3| {
+        let way = to - from;
+        from + way * ((p - from).dot(way) / way.length_squared().max(1e-12)).clamp(0.0, 1.0)
+    };
+    let all = [edge(a, b), edge(b, c), edge(c, a)];
+    all.into_iter().min_by(|x, y| x.distance_squared(p).total_cmp(&y.distance_squared(p))).unwrap_or(a)
+}
+
 /// A small thing that sticks out beside the window, whole or not at all.
 fn is_mirror(t: &Triangle, (side, [from, to], low): (f32, [f32; 2], f32), width: f32) -> bool {
     let p = [0, 1, 2].map(|i| place(&t[i]));
@@ -455,6 +493,11 @@ pub(crate) mod tests {
         assert!((-1.5..-1.2).contains(&lid.pivot.z), "hinged at the rear window: {}", lid.pivot);
         // Doors by seat and side; behind a front door there is none, so the rear seats use the front one.
         assert_eq!((plan.door_for(0, 1.0), plan.door_for(0, -1.0), plan.door_for(3, -1.0)), (Some(0), Some(1), Some(1)));
+        // Without a roof the doors end at the belt.
+        let low: Vec<Vertex> = mesh.iter().map(|v| std::array::from_fn(|i| if i == 1 { v[1].min(0.95) } else { v[i] })).collect();
+        let open = Plan::of(&shell(&low, &doors));
+        let door = cut(&low, &open, [true; SLOTS]).panels[0].clone().expect("a door").outside;
+        assert!((door.iter().flatten().map(|v| v[1]).fold(0.0, f32::max) - 0.95).abs() < 1e-3);
         assert_eq!(Plan::of(&Shell { doors: &[], ..shell(&mesh, &doors) }).panels, Plan::default().panels, "a tank stays shut");
     }
 
@@ -470,6 +513,20 @@ pub(crate) mod tests {
         assert!(free(1, Vec3::new(-0.9, 0.8, -0.3)).x < -1.5);
         assert!(free(BONNET, Vec3::new(0.0, 0.85, 2.0)).y > 1.5, "the bonnet up");
         assert!(free(BOOT, Vec3::new(0.0, 0.95, -2.1)).y > 1.5, "the lid up");
+    }
+
+    #[test]
+    fn a_thing_goes_with_the_panel_it_stands_on() {
+        let (mesh, doors) = saloon();
+        let all = cut(&mesh, &Plan::of(&shell(&mesh, &doors)), [true; SLOTS]);
+        let on = |slot: usize, p: Vec3| carries(&all.panels[slot].as_ref().unwrap().outside, p, 0.05);
+        let wing = Vec3::new(0.54, 0.97, -1.9);
+        assert!(on(BOOT, wing) && !on(BONNET, wing) && !on(0, wing), "a wing on the lid");
+        assert!(!on(BOOT, Vec3::new(0.54, 1.4, -0.6)), "one on the roof stays there");
+        assert!(!on(BOOT, Vec3::new(0.0, 0.7, -2.2)) && !on(BONNET, Vec3::new(0.0, 0.6, 2.2)), "and so do plates on the bumpers");
+        let t = [Vec3::ZERO, Vec3::X, Vec3::Z];
+        assert_eq!(near(t, Vec3::new(0.2, 3.0, 0.2)), Vec3::new(0.2, 0.0, 0.2));
+        assert_eq!(near(t, Vec3::new(-1.0, 0.0, 0.5)), Vec3::new(0.0, 0.0, 0.5));
     }
 
     #[test]

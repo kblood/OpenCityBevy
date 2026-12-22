@@ -6,13 +6,13 @@ use crate::{
     car::{Car, Model},
     core::{Built, Fleet},
     look::*,
-    stage::{CarParts, DETAIL_DISTANCE, Drawn, Pieces, Stage, car_mesh, sooty},
+    stage::{CarParts, CutOpen, DETAIL_DISTANCE, Drawn, Pieces, Stage, sooty},
 };
 use bevy::{camera::primitives::Aabb, mesh::MeshTag, prelude::*};
 use oc_contract::{Vehicle, View};
 use oc_vehicles::{damage::Damage, dent::dent, facts};
 use oc_workshop::{
-    shape::{Face, Frame, coat, kit},
+    shape::{Face, Fitting, Frame, coat, fittings},
     tune::Tune,
     wants::{Trying, Tuned},
 };
@@ -41,7 +41,7 @@ pub fn settle(off: Vec2, angle: f32, drop: f32) -> (Vec2, Vec2) {
     (wheels, wheels + Vec2::new(s, -c) * drop)
 }
 
-/// What the body's mesh depends on, and what the bolted-on parts depend on.
+/// What the body's mesh depends on.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Skin {
     dents: u32,
@@ -49,13 +49,82 @@ struct Skin {
     pattern: u8,
     painted: bool,
 }
+/// What the bolted-on parts depend on.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Bolts {
     dents: u32,
     spoiler: u8,
     colour: u32,
     plate: String,
+    /// In quarters, so that a burning car is not built again every frame.
     soot: u8,
+}
+
+/// How a body looks, whole or with its doors open. Whoever draws one goes by this.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Outfit {
+    skin: Skin,
+    bolts: Bolts,
+}
+impl Outfit {
+    pub(crate) fn of(vehicle: &Vehicle, damage: Option<&Damage>, seen: Seen) -> Outfit {
+        let dents = damage.map_or(0, |d| d.version);
+        let Some(tune) = tune(seen) else { return Outfit { skin: Skin { dents, ..Skin::default() }, ..Outfit::default() } };
+        let soot = (damage.map_or(0.0, |d| d.soot()) * 4.0).round();
+        let second = tune.second_colour().map(|c| sooty(c, soot / 4.0));
+        let skin = Skin { dents, second: second.unwrap_or(0), painted: second.is_some(), pattern: second.map_or(0, |_| tune.pattern) };
+        if tune.spoiler == 0 && tune.plate.is_empty() {
+            return Outfit { skin, bolts: Bolts::default() };
+        }
+        let colour = if tune.spoiler > 0 { tune.second_colour().unwrap_or(paint(vehicle, seen)) } else { 0 };
+        Outfit { skin, bolts: Bolts { dents, spoiler: tune.spoiler, colour, plate: tune.plate.clone(), soot: soot as u8 } }
+    }
+    /// Nothing on it that its model does not have, but for dents.
+    pub(crate) fn plain(&self) -> bool {
+        !self.skin.painted && !self.bolted()
+    }
+    fn bolted(&self) -> bool {
+        self.bolts.spoiler > 0 || !self.bolts.plate.is_empty()
+    }
+    /// Lays a body, or a part that was cut out of one, in its colours. `skin` is the model's place in the fleet.
+    pub(crate) fn lay(&self, b: &mut Builder, body: &[[f32; 8]], model: &Model, skin: usize) {
+        let first = Paint { colour: [255; 3], code: CAR, layer: Layer::Cars as u8 + skin as u8 };
+        let mut put = |t: &[[f32; 8]], paint: Paint| {
+            let (at, uv) = (|i: usize| Vec3::new(t[i][0], t[i][1], t[i][2]), |i: usize| Vec2::new(t[i][6], t[i][7]));
+            b.triangle([at(0), at(1), at(2)], [uv(0), uv(1), uv(2)], paint);
+        };
+        if !self.skin.painted {
+            return body.chunks_exact(3).for_each(|t| put(t, first));
+        }
+        let other = Paint { colour: rgb(self.skin.second), code: COAT, ..first };
+        for (t, second) in coat(body, &frame(model), self.skin.pattern) {
+            put(&t, if second { other } else { first });
+        }
+    }
+    /// What is bolted on, and where each thing stands on the whole body.
+    pub(crate) fn fittings(&self, body: &[[f32; 8]], model: &Model) -> Vec<Fitting> {
+        if !self.bolted() {
+            return Vec::new();
+        }
+        // The colour is known already.
+        let tune = Tune { spoiler: self.bolts.spoiler, plate: self.bolts.plate.clone(), ..Tune::default() };
+        fittings(body, &frame(model), &tune, self.bolts.colour)
+    }
+    pub(crate) fn sheet(&self, faces: &[Face]) -> (Mesh, Aabb) {
+        let mut b = Builder::default();
+        for f in faces {
+            b.quad(f.corners, [Vec2::ZERO; 4], Paint::new(sooty(f.colour, self.bolts.soot as f32 / 4.0), Layer::Plain));
+        }
+        b.finish()
+    }
+}
+
+/// The body of a model with its dents.
+pub(crate) fn dented<'a>(model: &'a Model, damage: Option<&Damage>) -> Cow<'a, [[f32; 8]]> {
+    match damage {
+        Some(d) if !d.dents.is_empty() => Cow::Owned(dent(&model.vertices, &d.dents, Vec3::from(model.size))),
+        _ => Cow::Borrowed(&model.vertices),
+    }
 }
 
 /// On a car that is drawn as it was tuned.
@@ -65,6 +134,26 @@ pub struct Coated {
     bolts: Bolts,
     wheels: u8,
     kit: Option<Entity>,
+    /// The body without openings.
+    whole: Option<Drawn>,
+}
+impl Coated {
+    /// Something opened: the parts that are bolted on are drawn with the pieces from now on.
+    pub(crate) fn opened(&self, commands: &mut Commands) {
+        self.show_kit(commands, Visibility::Hidden);
+    }
+    /// All is shut again: the body as it was before. What changed meanwhile follows within a few frames.
+    pub(crate) fn shut(&self, commands: &mut Commands) -> Option<Drawn> {
+        self.show_kit(commands, Visibility::Inherited);
+        self.whole.clone()
+    }
+    fn show_kit(&self, commands: &mut Commands, seen: Visibility) {
+        if let Some(kit) = self.kit
+            && let Ok(mut kit) = commands.get_entity(kit)
+        {
+            kit.try_insert(seen);
+        }
+    }
 }
 
 fn frame(model: &Model) -> Frame {
@@ -72,24 +161,6 @@ fn frame(model: &Model) -> Frame {
     // The one has a black roof, the other none.
     let open = matches!(f.id, "merrow_sedan" | "marlow_cabrio");
     Frame { size: Vec3::from(model.size), z: model.z, belly: f.belly, belt: f.belt, bike: model.bike.is_some(), open }
-}
-
-fn coated_mesh(body: &[[f32; 8]], frame: &Frame, pattern: u8, second: u32, skin: usize) -> (Mesh, Aabb) {
-    let mut b = Builder::default();
-    let first = Paint { colour: [255; 3], code: CAR, layer: Layer::Cars as u8 + skin as u8 };
-    let other = Paint { colour: rgb(second), code: COAT, ..first };
-    for (t, second) in coat(body, frame, pattern) {
-        b.triangle(t.map(|c| Vec3::new(c[0], c[1], c[2])), t.map(|c| Vec2::new(c[6], c[7])), if second { other } else { first });
-    }
-    b.finish()
-}
-
-fn kit_mesh(faces: &[Face], soot: f32) -> (Mesh, Aabb) {
-    let mut b = Builder::default();
-    for f in faces {
-        b.quad(f.corners, [Vec2::ZERO; 4], Paint::new(sooty(f.colour, soot), Layer::Plain));
-    }
-    b.finish()
 }
 
 /// A wheel of the workshop, from the outside in.
@@ -155,11 +226,18 @@ fn rim_mesh(radius: f32, outward: f32, rim: &Rim) -> (Mesh, Aabb) {
     b.finish()
 }
 
-type Row =
-    (&'static Car, &'static Built, &'static Vehicle, &'static mut CarParts, Option<&'static Damage>, Shown, Option<&'static mut Coated>);
+type Row = (
+    (&'static Car, &'static Built, &'static Vehicle),
+    &'static mut CarParts,
+    Option<&'static Damage>,
+    Shown,
+    Option<&'static mut Coated>,
+    Has<CutOpen>,
+);
 type Touched = Or<(With<Tuned>, With<Trying>, With<Coated>)>;
 
-/// Gives tuned cars near the camera their looks, one mesh or set of wheels a frame. All others cost nothing.
+/// Gives tuned cars near the camera their looks, one mesh or set of wheels a frame. All others cost nothing. While something of a
+/// car is open, [`super::bodywork`] draws its body and what is bolted on.
 pub(crate) fn dress(
     mut commands: Commands,
     (view, fleet, stage, pieces): (Res<View>, Res<Fleet>, Res<Stage>, Res<Pieces>),
@@ -169,57 +247,45 @@ pub(crate) fn dress(
     mut rims: Local<HashMap<(usize, u8, bool), Drawn>>,
 ) {
     let standard = Tune::default();
-    for (entity, (car, built, vehicle, mut parts, damage, seen, coated)) in &mut cars {
+    for (entity, ((car, built, vehicle), mut parts, damage, seen, coated, open)) in &mut cars {
         if car.position.distance_squared(view.eye) > DETAIL_DISTANCE * DETAIL_DISTANCE {
             continue;
         }
-        let tune = tune(seen).unwrap_or(&standard);
         let model = &fleet.models[built.model];
-        let dents = damage.map_or(0, |d| d.version);
-        // In steps, so that a burning car is not built again every frame.
-        let soot = (damage.map_or(0.0, |d| d.soot()) * 4.0).round();
-        let second = tune.second_colour().map(|c| sooty(c, soot / 4.0));
-        let skin = Skin { dents, second: second.unwrap_or(0), painted: second.is_some(), pattern: second.map_or(0, |_| tune.pattern) };
-        let bolted = tune.spoiler > 0 || !tune.plate.is_empty();
-        let bolts = Bolts {
-            dents: if bolted { dents } else { 0 },
-            spoiler: tune.spoiler,
-            colour: if tune.spoiler > 0 { tune.second_colour().unwrap_or(paint(vehicle, seen)) } else { 0 },
-            plate: tune.plate.clone(),
-            soot: if bolted { soot as u8 } else { 0 },
-        };
         let Some(mut coated) = coated else {
             // As the works made it, whatever the body shows now; the next frames go on from here.
             let skin = Skin { dents: u32::MAX, ..Skin::default() };
-            commands.entity(entity).try_insert(Coated { skin, bolts: Bolts::default(), wheels: 0, kit: None });
+            commands.entity(entity).try_insert(Coated { skin, bolts: Bolts::default(), wheels: 0, kit: None, whole: None });
             continue;
         };
-        let body = || match damage {
-            Some(d) if !d.dents.is_empty() => Cow::Owned(dent(&model.vertices, &d.dents, Vec3::from(model.size))),
-            _ => Cow::Borrowed(&model.vertices),
-        };
-        if coated.skin != skin {
-            let drawn = match second {
-                Some(second) => shapes::dress(&stage, &mut meshes, coated_mesh(&body(), &frame(model), skin.pattern, second, built.model)),
-                None if damage.is_none_or(|d| d.dents.is_empty()) => pieces.bodies[built.model].clone(),
-                None => shapes::dress(&stage, &mut meshes, car_mesh(&body(), built.model)),
+        let outfit = Outfit::of(vehicle, damage, seen);
+        if !open && coated.skin != outfit.skin {
+            let body = dented(model, damage);
+            let drawn = if outfit.skin.painted || matches!(body, Cow::Owned(_)) {
+                let mut b = Builder::default();
+                outfit.lay(&mut b, &body, model, built.model);
+                shapes::dress(&stage, &mut meshes, b.finish())
+            } else {
+                pieces.bodies[built.model].clone()
             };
+            coated.whole = Some(drawn.clone());
             commands.entity(parts.body).try_insert(drawn);
-            (coated.skin, parts.worn) = (skin, dents);
+            (coated.skin, parts.worn) = (outfit.skin, outfit.skin.dents);
             return;
         }
-        if coated.bolts != bolts {
-            let faces = if bolted { kit(&body(), &frame(model), tune, paint(vehicle, seen)) } else { vec![] };
+        if !open && coated.bolts != outfit.bolts {
+            let faces: Vec<Face> = outfit.fittings(&dented(model, damage), model).into_iter().flat_map(|f| f.faces).collect();
             if let Some(old) = coated.kit.take() {
                 commands.entity(old).try_despawn();
             }
             if !faces.is_empty() {
-                let drawn = shapes::dress(&stage, &mut meshes, kit_mesh(&faces, soot / 4.0));
+                let drawn = shapes::dress(&stage, &mut meshes, outfit.sheet(&faces));
                 coated.kit = Some(commands.spawn((drawn, MeshTag::new(TAG_TINT | 0xff_ffff), ChildOf(parts.body))).id());
             }
-            coated.bolts = bolts;
+            coated.bolts = outfit.bolts;
             return;
         }
+        let tune = tune(seen).unwrap_or(&standard);
         if coated.wheels != tune.wheels && model.bike.is_none() {
             for (wheel, place) in parts.wheels.iter().zip(&model.wheels) {
                 let left = place[0] > 0.0;

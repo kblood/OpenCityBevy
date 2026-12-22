@@ -110,6 +110,36 @@ pub(crate) struct Pieces {
     blob: Drawn,
 }
 
+impl Pieces {
+    fn of(models: &[Model], mut add: impl FnMut((Mesh, Aabb)) -> Drawn) -> Pieces {
+        Pieces {
+            bodies: models.iter().enumerate().map(|(i, m)| add(car_mesh(&m.vertices, i))).collect(),
+            wheels: (models.iter().enumerate())
+                .map(|(i, m)| match &m.bike {
+                    Some(b) => [&b.front, &b.wheels[0], &b.wheels[1]].map(|v| add(car_mesh(v, i))).into(),
+                    None => [-1.0, 1.0].map(|side| add(wheel_mesh(m.wheel_radius, side, ARMY.contains(&m.id.as_str())))).into(),
+                })
+                .collect(),
+            blob: add(blob_mesh()),
+        }
+    }
+}
+
+/// Draws the cars of a test, without a window or a picture.
+#[cfg(test)]
+pub(crate) fn draw_cars(app: &mut App) {
+    let models = app.world().resource::<Fleet>().models.clone();
+    let mut meshes = Assets::<Mesh>::default();
+    let add = |(mesh, bounds): (Mesh, Aabb)| (Mesh3d(meshes.add(mesh)), MeshMaterial3d(Handle::default()), bounds, NoAutoAabb);
+    let pieces = Pieces::of(&models, add);
+    let (retro, scene) = (Handle::default(), Handle::default());
+    app.insert_resource(Stage { retro, scene, built: (UVec2::ZERO, 9), picture: UVec2::new(320, 180), scale: 4 })
+        .insert_resource(pieces)
+        .insert_resource(meshes)
+        .init_resource::<sky::Light>()
+        .add_systems(Update, (dress_cars, dent_cars, tuned::dress, show_cars).chain().in_set(Phase::Show));
+}
+
 fn blank(size: UVec2, format: TextureFormat) -> Image {
     let mut image = Image::new_target_texture(size.x, size.y, format, None);
     image.sampler = ImageSampler::nearest();
@@ -227,16 +257,7 @@ fn setup(
             exit.write(AppExit::error());
         }
     }
-    commands.insert_resource(Pieces {
-        bodies: models.iter().enumerate().map(|(i, m)| add(car_mesh(&m.vertices, i))).collect(),
-        wheels: (models.iter().enumerate())
-            .map(|(i, m)| match &m.bike {
-                Some(b) => [&b.front, &b.wheels[0], &b.wheels[1]].map(|v| add(car_mesh(v, i))).into(),
-                None => [-1.0, 1.0].map(|side| add(wheel_mesh(m.wheel_radius, side, ARMY.contains(&m.id.as_str())))).into(),
-            })
-            .collect(),
-        blob: add(blob_mesh()),
-    });
+    commands.insert_resource(Pieces::of(models, add));
 
     // The picture is drawn small, then laid on the screen by a second camera with the HUD over it.
     let scene = images.add(blank(UVec2::new(320, 180), TextureFormat::Rgba8UnormSrgb));

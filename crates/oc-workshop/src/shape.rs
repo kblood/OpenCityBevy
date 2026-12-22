@@ -270,18 +270,34 @@ fn plate(out: &mut Vec<Face>, text: &str, back: Vec3, end: f32, half: Vec2) {
     }
 }
 
+/// One thing that is bolted on.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Fitting {
+    /// Where it holds on to the body: whatever opens there takes it along.
+    pub foot: Vec3,
+    pub faces: Vec<Face>,
+}
+
 /// Everything that is bolted on: the spoiler, in the second colour if there is one, and the plates.
 pub fn kit(body: &[Corner], frame: &Frame, tune: &Tune, paint: u32) -> Vec<Face> {
+    fittings(body, frame, tune, paint).into_iter().flat_map(|f| f.faces).collect()
+}
+/// The same, each for itself.
+pub fn fittings(body: &[Corner], frame: &Frame, tune: &Tune, paint: u32) -> Vec<Fitting> {
     let mut out = Vec::new();
     if tune.spoiler > 0
         && let Some(deck) = deck(body, frame)
     {
-        spoiler(&mut out, tune.spoiler, frame.size.x, deck, tune.second_colour().unwrap_or(paint));
+        let mut faces = Vec::new();
+        spoiler(&mut faces, tune.spoiler, frame.size.x, deck, tune.second_colour().unwrap_or(paint));
+        out.push(Fitting { foot: Vec3::new(0.3 * frame.size.x, deck.x, deck.y + 0.12), faces });
     }
     if !tune.plate.is_empty() {
         for end in [-1.0, 1.0] {
             if let Some(back) = plate_place(body, frame, end) {
-                plate(&mut out, &tune.plate, back, end, board(frame));
+                let mut faces = Vec::new();
+                plate(&mut faces, &tune.plate, back, end, board(frame));
+                out.push(Fitting { foot: back, faces });
             }
         }
     }

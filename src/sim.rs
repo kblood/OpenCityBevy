@@ -224,7 +224,7 @@ impl Sim {
                 let near = flat(a.car.position).distance_squared(focus) < TOPS_NEAR * TOPS_NEAR;
                 if near && tops.len() < TOPS && model.bike.is_none() && !a.car.tip.on() {
                     let (centre, side, forward, half) = a.car.plan(model);
-                    tops.push(Top { centre, side, forward, half, y: a.car.position.y, roof: model.roof });
+                    tops.push(Top { centre, side, forward, half, y: a.car.position.y - a.car.worn.drop, roof: model.roof });
                 }
             });
             self.walk(models, land.with(&tops), focus);

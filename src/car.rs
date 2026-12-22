@@ -187,10 +187,12 @@ pub struct Worn {
     pub bite: f32,
     pub stiff: f32,
     pub lean: f32,
+    /// How much lower its body sits, metres.
+    pub drop: f32,
 }
 impl Default for Worn {
     fn default() -> Worn {
-        Worn { power: 1.0, top: f32::MAX, pull: 0.0, drag: 0.0, bite: 1.0, stiff: 1.0, lean: 1.0 }
+        Worn { power: 1.0, top: f32::MAX, pull: 0.0, drag: 0.0, bite: 1.0, stiff: 1.0, lean: 1.0, drop: 0.0 }
     }
 }
 

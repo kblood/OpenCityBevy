@@ -130,7 +130,7 @@ fn camera(show: Res<Showroom>, town: Option<Res<Town>>, game: Option<ResMut<Game
 
 /// What is fitted to the player's own cars. A car that is far away has no body, but its line stays.
 #[derive(Resource, Default)]
-struct Books {
+pub(super) struct Books {
     book: Book,
     /// His cars of the frame before.
     known: Vec<u32>,
@@ -139,7 +139,7 @@ struct Books {
 }
 
 /// Keeps the book and the cars in step, and the book in the save.
-fn books(
+pub(super) fn books(
     mut commands: Commands,
     mut books: ResMut<Books>,
     garaged: Option<Res<Garaged>>,

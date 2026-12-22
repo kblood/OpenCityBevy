@@ -1,8 +1,12 @@
 //! Doors, bonnets, boots and overturned cars: core knows where people get in and how a car lies, and draws what stands open.
 
-use super::{shapes::dress, solids};
+use super::{
+    shapes::dress,
+    solids,
+    tuned::{self, Coated, Outfit},
+};
 use crate::{
-    car::Car,
+    car::{Car, Model},
     collide::{Kind, Obb},
     core::{self, Between, Built, Fleet},
     doors::Entering,
@@ -14,7 +18,7 @@ use crate::{
 use bevy::{camera::primitives::Aabb, mesh::MeshTag, platform::collections::HashMap, prelude::*};
 use oc_bodywork::{
     BOOT, SLOTS,
-    cut::{DoorAt, Panel, Part, Plan, Shell, Triangle, cut},
+    cut::{Cut, DoorAt, Panel, Plan, Shell, Triangle, carries, cut},
     swing::Hold,
     tip::Tip,
     wants::*,
@@ -22,8 +26,11 @@ use oc_bodywork::{
 use oc_contract::*;
 use oc_economy::plugin::{Garaged, Mine};
 use oc_hideouts::wants as hideouts;
-use oc_vehicles::{damage::Damage, dent::dent, facts};
-use std::sync::Arc;
+use oc_vehicles::{damage::Damage, facts};
+use std::{borrow::Cow, sync::Arc};
+
+#[cfg(test)]
+mod tests;
 
 /// Wear of a side from which this may matter to a door.
 const WORN: f32 = 0.4;
@@ -35,6 +42,8 @@ const NEAR: f32 = 70.0;
 const LOOSE: usize = 12;
 const LIES: f64 = 40.0;
 const LOST: f32 = 90.0;
+/// A spoiler or a plate goes with a panel that is as near to its foot as this.
+const HOLDS: f32 = 0.06;
 
 pub struct BodyworkJoin;
 impl Plugin for BodyworkJoin {
@@ -51,15 +60,18 @@ impl Plugin for BodyworkJoin {
 /// Where the bodies of all models open.
 fn shapes(fleet: Res<Fleet>, mut shapes: ResMut<Shapes>) {
     for model in fleet.models.iter().filter(|m| m.bike.is_none()) {
-        let mut shape = Shape { plan: Arc::default(), middle: (model.z[0] + model.z[1]) / 2.0, kilograms: model.tuning.mass };
-        if let Some(f) = facts::find(&model.id).filter(|f| f.used_for != facts::Use::Army) {
-            let doors: Vec<DoorAt> = f.doors.iter().map(|d| DoorAt { seat: d.seat, hinge: d.hinge, handle: d.handle }).collect();
-            let shell =
-                Shell { vertices: &model.vertices, size: model.size.into(), z: model.z, belly: f.belly, belt: f.belt, doors: &doors };
-            shape.plan = Arc::new(Plan::of(&shell));
-        }
-        shapes.0.insert(model.id.clone(), shape);
+        shapes.0.insert(model.id.clone(), shape(model));
     }
+}
+
+fn shape(model: &Model) -> Shape {
+    let mut shape = Shape { plan: Arc::default(), middle: (model.z[0] + model.z[1]) / 2.0, kilograms: model.tuning.mass };
+    if let Some(f) = facts::find(&model.id).filter(|f| f.used_for != facts::Use::Army) {
+        let doors: Vec<DoorAt> = f.doors.iter().map(|d| DoorAt { seat: d.seat, hinge: d.hinge, handle: d.handle }).collect();
+        let shell = Shell { vertices: &model.vertices, size: model.size.into(), z: model.z, belly: f.belly, belt: f.belt, doors: &doors };
+        shape.plan = Arc::new(Plan::of(&shell));
+    }
+    shape
 }
 
 type CarNews = (Entity, &'static Car, &'static Built, Option<&'static Lying>);
@@ -211,10 +223,10 @@ fn lift(town: Option<ResMut<Town>>, game: Option<ResMut<Game>>, player: Query<&K
 struct Shown {
     open: [bool; SLOTS],
     torn: [bool; SLOTS],
-    /// The version of the damage it was cut from.
-    worn: u32,
+    /// The looks it was cut in.
+    outfit: Outfit,
     boxes: usize,
-    /// Panels that hang on the car, and the boxes.
+    /// Panels that hang on the car with what is bolted to them, what stays on its body, and the boxes.
     flaps: Vec<Entity>,
 }
 /// A panel on its hinge.
@@ -222,6 +234,8 @@ struct Shown {
 struct Flap {
     slot: usize,
     pivot: Vec3,
+    /// It has its own colours and not the car's.
+    own: bool,
 }
 /// A panel on its way to the ground, or there.
 #[derive(Component)]
@@ -237,17 +251,19 @@ struct Off {
 /// A body with its openings, and its panels.
 type Sliced = (Drawn, [Option<Drawn>; SLOTS]);
 
-fn sheet(outside: &[Triangle], inside: &[[Vec3; 3]], skin: usize) -> (Mesh, Aabb) {
+fn sheet(outfit: &Outfit, outside: &[Triangle], inside: &[[Vec3; 3]], model: &Model, skin: usize) -> (Mesh, Aabb) {
     let mut b = Builder::default();
-    let paint = Paint { colour: [255; 3], code: CAR, layer: Layer::Cars as u8 + skin as u8 };
     let dark = Paint::new(0x232428, Layer::Plain);
-    for t in outside {
-        b.triangle(t.map(|v| Vec3::new(v[0], v[1], v[2])), t.map(|v| Vec2::new(v[6], v[7])), paint);
-    }
+    outfit.lay(&mut b, outside.as_flattened(), model, skin);
     for t in inside {
         b.triangle(*t, [Vec2::ZERO; 3], dark);
     }
     b.finish()
+}
+
+/// The open panel that a thing with its foot there is bolted to, or [`SLOTS`] for the body.
+fn carrier(c: &Cut, foot: Vec3) -> usize {
+    c.panels.iter().position(|p| p.as_ref().is_some_and(|p| carries(&p.outside, foot, HOLDS))).unwrap_or(SLOTS)
 }
 
 type OpenCar = (
@@ -259,6 +275,7 @@ type OpenCar = (
     Option<&'static Damage>,
     &'static mut CarParts,
     Option<&'static mut Shown>,
+    (tuned::Shown, Option<&'static Coated>),
 );
 
 /// Cuts the bodies of cars where something opens or tears off, at most one a frame, and makes them whole again.
@@ -275,7 +292,7 @@ fn draw(
 ) {
     let mut lying = loose.iter().count();
     let mut cuts = 1;
-    for (car, body, built, vehicle, panels, damage, mut parts, shown) in &mut cars {
+    for (car, body, built, vehicle, panels, damage, mut parts, shown, (seen, coated)) in &mut cars {
         let Some(mut shown) = shown else {
             commands.entity(car).try_insert(Shown::default());
             continue;
@@ -290,8 +307,9 @@ fn draw(
             if shown.open != open {
                 shown.flaps.drain(..).for_each(|f| commands.entity(f).try_despawn());
                 (shown.open, shown.boxes) = (open, 0);
-                // Whole again; its dents come back within a few frames.
-                commands.entity(parts.body).try_insert(pieces.bodies[built.model].clone());
+                // Whole again: a tuned one as it was, the dents of any other come back within a few frames.
+                let whole = coated.and_then(|c| c.shut(&mut commands));
+                commands.entity(parts.body).try_insert(whole.unwrap_or_else(|| pieces.bodies[built.model].clone()));
                 commands.entity(car).try_remove::<CutOpen>();
                 parts.worn = if damage.is_none_or(|d| d.dents.is_empty()) { worn } else { u32::MAX };
             }
@@ -300,31 +318,53 @@ fn draw(
             }
             continue;
         }
-        if cuts == 0 || shown.open == open && shown.torn == torn && shown.worn == worn && shown.boxes == load {
+        let outfit = Outfit::of(vehicle, damage, seen);
+        if cuts == 0 || shown.open == open && shown.torn == torn && shown.outfit == outfit && shown.boxes == load {
             continue;
         }
         let Some(shape) = shapes.0.get(&vehicle.model) else { continue };
         let model = &fleet.models[built.model];
         cuts -= 1;
-        let mut slice = |vertices: &[[f32; 8]]| -> Sliced {
-            let c = cut(vertices, &shape.plan, open);
-            let flap = |p: &Option<Part>| p.as_ref().map(|p| sheet(&p.outside, &p.inside, built.model));
-            let flaps = c.panels.each_ref().map(flap);
-            (dress(&stage, &mut meshes, sheet(&c.body, &c.lining, built.model)), flaps.map(|f| f.map(|f| dress(&stage, &mut meshes, f))))
+        let skin = tuned::dented(model, damage);
+        let mut sliced = |c: &Cut| -> Sliced {
+            let mut sheet = |outside: &[Triangle], inside: &[[Vec3; 3]]| {
+                dress(&stage, &mut meshes, sheet(&outfit, outside, inside, model, built.model))
+            };
+            let whole = sheet(&c.body, &c.lining);
+            (whole, c.panels.each_ref().map(|p| p.as_ref().map(|p| sheet(&p.outside, &p.inside))))
         };
-        let (whole, flaps) = match damage.filter(|d| !d.dents.is_empty()) {
-            Some(d) => slice(&dent(&model.vertices, &d.dents, model.size.into())),
-            None => known.entry((built.model, open)).or_insert_with(|| slice(&model.vertices)).clone(),
+        // What is bolted on, and the panel that carries it.
+        let mut fitted: Vec<(usize, Drawn)> = Vec::new();
+        let (whole, flaps) = if outfit.plain() && matches!(skin, Cow::Borrowed(_)) {
+            known.entry((built.model, open)).or_insert_with(|| sliced(&cut(&skin, &shape.plan, open))).clone()
+        } else {
+            let c = cut(&skin, &shape.plan, open);
+            let done = sliced(&c);
+            for f in outfit.fittings(&skin, model) {
+                fitted.push((carrier(&c, f.foot), dress(&stage, &mut meshes, outfit.sheet(&f.faces))));
+            }
+            done
         };
+        if let Some(coated) = coated {
+            coated.opened(&mut commands);
+        }
         shown.flaps.drain(..).for_each(|f| commands.entity(f).try_despawn());
         commands.entity(parts.body).try_insert(whole);
         commands.entity(car).try_insert(CutOpen);
         parts.worn = worn;
         let Ok((at, tag)) = bodies.get(parts.body) else { continue };
+        let plain = MeshTag::new(TAG_TINT | 0xff_ffff);
+        for (slot, drawn) in &fitted {
+            if !torn.get(*slot).is_some_and(|t| *t) {
+                let pivot = shape.plan.panels.get(*slot).and_then(|p| p.as_ref()).map_or(Vec3::ZERO, |p| p.pivot);
+                let flap = Flap { slot: *slot, pivot, own: true };
+                shown.flaps.push(commands.spawn((drawn.clone(), plain.clone(), *at, Visibility::Inherited, flap, ChildOf(car))).id());
+            }
+        }
         for (slot, (panel, drawn)) in shape.plan.panels.iter().zip(flaps).enumerate() {
             let (Some(panel), Some(drawn)) = (panel, drawn) else { continue };
             if !torn[slot] {
-                let flap = Flap { slot, pivot: panel.pivot };
+                let flap = Flap { slot, pivot: panel.pivot, own: false };
                 shown.flaps.push(commands.spawn((drawn, tag.clone(), *at, Visibility::Inherited, flap, ChildOf(car))).id());
             } else if !shown.torn[slot] && lying < LOOSE {
                 lying += 1;
@@ -341,7 +381,11 @@ fn draw(
                     lies: false,
                 };
                 let at = Transform::from_translation(middle - place.rotation * panel.middle).with_rotation(place.rotation);
-                commands.spawn((drawn, tag.clone(), at, Visibility::Visible, off));
+                let off = commands.spawn((drawn, tag.clone(), at, Visibility::Visible, off)).id();
+                // Its spoiler or plate goes with it.
+                for (_, drawn) in fitted.iter().filter(|f| f.0 == slot) {
+                    commands.spawn((drawn.clone(), plain.clone(), Transform::IDENTITY, Visibility::Inherited, ChildOf(off)));
+                }
             }
         }
         if load > 0
@@ -356,12 +400,11 @@ fn draw(
             let floor = facts::find(&model.id).map_or(0.4, |f| f.belly) + 0.42;
             for i in 0..load {
                 let place = Vec3::new(0.24 - 0.48 * i as f32, floor.min(lid.middle.y), lid.middle.z + 0.42);
-                let flap = Flap { slot: SLOTS, pivot: place };
-                let tag = MeshTag::new(TAG_TINT | 0xff_ffff);
-                shown.flaps.push(commands.spawn((carton.clone(), tag, *at, Visibility::Inherited, flap, ChildOf(car))).id());
+                let flap = Flap { slot: SLOTS, pivot: place, own: true };
+                shown.flaps.push(commands.spawn((carton.clone(), plain.clone(), *at, Visibility::Inherited, flap, ChildOf(car))).id());
             }
         }
-        (shown.open, shown.torn, shown.worn, shown.boxes) = (open, torn, worn, load);
+        (shown.open, shown.torn, shown.outfit, shown.boxes) = (open, torn, outfit, load);
     }
 }
 
@@ -383,7 +426,9 @@ fn swing(
             };
             let turned = hinge.with_rotation(panel.turn(panels.all[flap.slot].angle));
             *at = *body * turned * Transform::from_translation(-flap.pivot);
-            tag.set_if_neq(paint.clone());
+            if !flap.own {
+                tag.set_if_neq(paint.clone());
+            }
         }
     }
 }

@@ -595,7 +595,14 @@ pub(crate) fn move_all(
         let fitted = tuned.map_or(Drive::default(), |t| t.0.drive(weather.wet, car.speed()));
         copy.grip = grip * handling.map_or(1.0, |h| h.grip) * fitted.grip;
         let worn = handling.map_or(Worn::default(), |h| Worn { power: h.power, top: h.top, pull: -h.pull, drag: h.drag, ..default() });
-        copy.worn = Worn { power: worn.power * fitted.power, bite: fitted.bite, stiff: fitted.stiff, lean: fitted.lean, ..worn };
+        copy.worn = Worn {
+            power: worn.power * fitted.power,
+            bite: fitted.bite,
+            stiff: fitted.stiff,
+            lean: fitted.lean,
+            drop: tuned.map_or(0.0, |t| t.0.drop()),
+            ..worn
+        };
         // Nobody guides a car that lies on its side.
         let mut motion = if copy.tip.over() && *motion == Motion::Guided { Motion::Free } else { *motion };
         if let Some((change, spin)) = shoved.get(&entity) {
