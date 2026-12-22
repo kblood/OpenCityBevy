@@ -77,7 +77,7 @@ fn goods_cost_what_they_did_and_are_refused_when_useless() {
     assert_eq!(price(Kind::Market, "vest"), Some(60));
     assert_eq!([price(Kind::Guns, "pistol"), price(Kind::Guns, "shotgun"), price(Kind::Guns, "rifle")], [Some(95), Some(260), Some(420)]);
     assert!(goods::sold_at(Kind::Clothes).iter().all(|g| g.price == 40));
-    let fit = Buyer { health: 100.0, full: 100.0, armour: 100.0, holds: "pistol".into(), look: 7 };
+    let fit = Buyer { health: 100.0, full: 100.0, armour: 100.0, holds: "pistol".into(), rounds: 0, look: 7 };
     let hurt = Buyer { health: 40.0, armour: 0.0, holds: String::new(), look: 8, ..fit.clone() };
     for gives in [Gives::Health(5.0), Gives::Vest, Gives::Look(7), Gives::Rounds("rifle", 30)] {
         assert!(goods::refusal(gives, &fit).is_some(), "{gives:?}");
@@ -85,6 +85,12 @@ fn goods_cost_what_they_did_and_are_refused_when_useless() {
     for gives in [Gives::Health(5.0), Gives::Vest, Gives::Look(7), Gives::Weapon("bat", 0)] {
         assert_eq!(goods::refusal(gives, &hurt), None, "{gives:?}");
     }
+    // Nobody pays for rounds that do not fit into the pockets, or for a second bat.
+    let with = |holds: &str, rounds| Buyer { holds: holds.into(), rounds, ..fit.clone() };
+    let (pistol, rounds) = (Gives::Weapon("pistol", 45), Gives::Rounds("pistol", 15));
+    assert!(goods::refusal(rounds, &with("pistol", 60)).is_none() && goods::refusal(rounds, &with("pistol", 61)).is_some());
+    assert!(goods::refusal(pistol, &with("pistol", 30)).is_none() && goods::refusal(pistol, &with("pistol", 31)).is_some());
+    assert!(goods::refusal(Gives::Weapon("bat", 0), &with("bat", 0)).is_some() && goods::refusal(pistol, &with("rifle", 150)).is_none());
 }
 
 fn keeper(wanted: Temper) -> u32 {

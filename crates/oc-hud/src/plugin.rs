@@ -202,6 +202,9 @@ fn input(
     if (own || theirs) != hud.was_menu {
         hud.was_menu = own || theirs;
         hud.held = hud.devices.held();
+        if hud.was_menu {
+            hud.held.extend(hud.devices.stick_held());
+        }
         hud.drag = None;
     }
 

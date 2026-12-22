@@ -444,6 +444,27 @@ fn a_second_try_brings_the_cast_and_the_wheel_back() {
 }
 
 #[test]
+fn the_player_may_get_out_of_the_van_and_in_again() {
+    let mut game = Game::new();
+    game.start();
+    game.steal();
+    let (who, car) = (game.hero, game.extra("van"));
+    for _ in 0..2 {
+        game.wait(2.0);
+        game.send(GetOut { who, dive: false });
+        game.wait(2.0);
+        game.send(GetIn { who, car, seat: 0, force: false });
+        game.wait(CLIMB as f32 + 0.6);
+        assert_eq!(game.app.world().get::<Seated>(who).map(|s| s.car), Some(car));
+        assert_eq!(game.app.world().get::<Owner>(car), Some(&Owner(MISSIONS)), "asked back from core once more");
+    }
+    // Longer than a car may be missing.
+    game.wait(8.0);
+    assert!(game.res::<Log>().ended.is_empty(), "{:?}", game.res::<Log>().told);
+    assert_eq!((game.extra("van"), game.res::<Goal>().text.as_str()), (car, "Take the man down."));
+}
+
+#[test]
 fn the_phone_takes_a_job_and_goes_away_when_hit() {
     let mut game = Game::new();
     game.press(&[Action::Phone]);
@@ -490,6 +511,25 @@ fn a_cab_comes_drives_and_is_paid() {
     game.put(hero, 7.0, -100.0);
     game.wait(5.0);
     assert_eq!(game.ours(), 0);
+}
+
+#[test]
+fn a_cab_sent_away_on_the_road_is_paid_for_half() {
+    let mut game = Game::new();
+    let hero = game.hero;
+    game.put(hero, -60.0, -7.0);
+    game.press(&[Action::Phone, Action::Down, Action::Down, Action::Down, Action::Accept, Action::Accept]);
+    assert!(game.until(90.0, |g| g.told("Your cab is here")));
+    let cab = game.at(game.extra("cab"));
+    game.put(hero, cab.x, cab.y - 2.0);
+    game.wait(0.1);
+    let price: i64 = game.res::<Prompt>().text.rsplit('$').next().unwrap().parse().unwrap();
+    game.press(&[Action::Interact]);
+    game.wait(3.0);
+    assert!(game.app.world().get::<Seated>(hero).is_some() && game.res::<Log>().paid.is_empty());
+    game.press(&[Action::Phone, Action::Down, Action::Down, Action::Down, Action::Accept]);
+    game.wait(0.2);
+    assert_eq!(game.res::<Log>().paid, [-(price / 2)]);
 }
 
 #[test]

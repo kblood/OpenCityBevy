@@ -118,11 +118,12 @@ struct Loose;
 #[derive(Resource, Default)]
 struct Ferry {
     to: Option<(Vec3, f32)>,
-    asked: bool,
+    /// How many frames ago he was asked to get out.
+    asked: Option<u8>,
 }
 impl Ferry {
     fn send(&mut self, at: Vec3, yaw: f32) {
-        *self = Ferry { to: Some((at, yaw)), asked: false };
+        *self = Ferry { to: Some((at, yaw)), asked: None };
     }
     fn busy(&self) -> bool {
         self.to.is_some()

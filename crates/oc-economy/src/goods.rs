@@ -113,7 +113,19 @@ pub struct Buyer {
     pub armour: f32,
     /// The weapon in his hands.
     pub holds: String,
+    /// The rounds he has for it, without those that are loaded.
+    pub rounds: u32,
     pub look: u32,
+}
+
+/// The most rounds he can carry for a gun beside the loaded ones. The combat crate throws away what is more.
+pub fn most_rounds(gun: &str) -> u32 {
+    match gun {
+        "pistol" => 75,
+        "shotgun" => 30,
+        "smg" | "rifle" => 150,
+        _ => 0,
+    }
 }
 
 pub fn refusal(gives: Gives, buyer: &Buyer) -> Option<&'static str> {
@@ -121,6 +133,11 @@ pub fn refusal(gives: Gives, buyer: &Buyer) -> Option<&'static str> {
         Gives::Health(_) if buyer.health >= buyer.full - 0.5 => Some("Health is full"),
         Gives::Vest if buyer.armour >= FULL_VEST - 0.5 => Some("Armour is full"),
         Gives::Rounds(gun, _) if buyer.holds != gun => Some("Hold the gun it is for"),
+        // Only what he holds is known here.
+        Gives::Weapon(it, 0) if buyer.holds == it => Some("You have one"),
+        Gives::Weapon(it, n) | Gives::Rounds(it, n) if buyer.holds == it && buyer.rounds + n > most_rounds(it) => {
+            Some("You cannot carry that many rounds")
+        }
         Gives::Look(seed) if buyer.look == seed => Some("You are wearing it"),
         _ => None,
     }
