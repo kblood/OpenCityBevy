@@ -47,3 +47,8 @@ play/story-20-quiet.txt 420
 play/story-22.txt 480
 play/story-29-quiet.txt 560
 play/story-29-loud.txt 560
+play/side-time-served.txt 300
+play/side-flight-plan.txt 300
+play/side-second-chair.txt 300
+play/side-look.txt 300
+play/story-23.txt 480
