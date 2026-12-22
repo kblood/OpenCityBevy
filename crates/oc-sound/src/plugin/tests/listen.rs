@@ -611,7 +611,7 @@ fn takes() -> Vec<Take> {
         3.0,
         7.0,
         {
-            set(|game| {
+            set(move |game| {
                 let me = game.put(PAVEMENT);
                 let (own, police) = (game.car("linden_saloon", Vec3::ZERO), game.car("police_saloon", Vec3::ZERO));
                 game.enter(me, own);
