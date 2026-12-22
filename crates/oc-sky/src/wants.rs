@@ -46,6 +46,17 @@ pub struct Light {
 #[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
 pub struct Beacons(pub Vec<(Vec3, u32)>);
 
+/// A firework shell bursts there; with a `size` under 0.3 it is the spark that climbs. 1 is about 25 metres across. **Whoever lights
+/// one sends it**; this crate draws it, however far away it is.
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(feature = "game", derive(bevy::prelude::Message))]
+pub struct Firework {
+    pub at: Vec3,
+    /// `0xrrggbb`
+    pub colour: u32,
+    pub size: f32,
+}
+
 /// How many vectors [`Light::block`] gives.
 pub const BLOCK: usize = ROWS + 2 * SPOTS + 2;
 impl Light {

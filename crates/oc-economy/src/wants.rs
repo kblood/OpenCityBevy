@@ -49,6 +49,11 @@ pub struct Witnessed {
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct StoryEnd(pub End);
 
+/// The stalls that stand open now, by the id of their shop: one of `Kind::is_stall` serves only while it is in here. **Whoever builds
+/// them writes it**; without anybody they do not exist, not on the map either.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Stalls(pub Vec<&'static str>);
+
 /// Save to or load from one slot: 0 the autosave, 1 to 3 the player's. **This crate answers**; the pause menu may send it. A
 /// `SaveRequest` without a slot opens our slot menu while the game is paused, and otherwise autosaves or loads the newest save.
 #[derive(Message, Clone, Copy, Debug)]

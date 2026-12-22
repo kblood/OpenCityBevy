@@ -37,6 +37,13 @@ pub struct CrossingCall {
     pub axis: usize,
 }
 
+/// Whoever is released to the crowd in the same frame, or was in the last one, walks on in peace instead of running away. Written by
+/// whoever had them, **this crate answers it**.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct StrollOn {
+    pub who: Entity,
+}
+
 /// Money falls to the ground; the player picks it up by walking over it. Anybody may write it, **this crate answers it**.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct DropCash {

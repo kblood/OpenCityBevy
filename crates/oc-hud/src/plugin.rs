@@ -762,6 +762,7 @@ fn marks(hud: &Hud, blips: Option<&Blips>) -> Vec<Mark> {
         BlipIcon::Enemy => Icon::Enemy,
         BlipIcon::Car => Icon::Car,
         BlipIcon::Air => Icon::Air,
+        BlipIcon::Event => Icon::Event,
     };
     let own = hud.gps.marker.map(|at| Mark { at, icon: Icon::Marker, far: true });
     let mut marks: Vec<Mark> =

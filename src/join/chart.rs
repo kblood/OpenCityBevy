@@ -47,6 +47,8 @@ pub fn chart() -> Chart {
         ("Depot", Depot::built_in().middle()),
         ("Harbour", v(EDGE + 60.0, 320.0)),
         ("Beach", v(EDGE, -400.0)),
+        ("Funfair", v(576.0, -125.0)),
+        ("Plaza", v(82.0, 50.0)),
     ];
     out
 }

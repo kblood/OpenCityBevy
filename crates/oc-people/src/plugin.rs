@@ -8,7 +8,7 @@ use crate::{
     streets::Streets,
     temper::{Fright, hash},
     trouble::{AIMED, ARMOUR, BLOCK, CLEARED, IMPACT, Trouble},
-    wants::{CallStopped, CrossingCall, DropCash, WalkLights, Witnessed},
+    wants::{CallStopped, CrossingCall, DropCash, StrollOn, WalkLights, Witnessed},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::*;
@@ -38,6 +38,7 @@ pub struct PeoplePlugin;
 impl Plugin for PeoplePlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<Witnessed>().add_message::<CallStopped>().add_message::<CrossingCall>().add_message::<DropCash>();
+        app.add_message::<StrollOn>();
         app.init_resource::<WalkLights>().init_resource::<Lying>();
         let ready = resource_exists::<Pavement>;
         app.add_systems(Update, open.in_set(Phase::Think).run_if(resource_exists::<Town>.and_then(not(ready))));
@@ -73,6 +74,8 @@ struct Joining {
     /// Who pulled them out of their car.
     from: Option<Entity>,
     crime: Option<Seen>,
+    /// Nothing happened to them: they walk on.
+    calm: bool,
 }
 struct Known {
     number: u32,
@@ -412,7 +415,7 @@ fn sync(people: &mut People, around: &Around, mine: &mut Query<OnMine>, commands
             m.robbed = j.from.is_some();
             if crate::temper::hits_back(m.sort, m.nerve - 0.3) && j.from.is_some() {
                 m.start(Doing::Fight(j.from.map_or(0, Entity::to_bits)), now, 7.0);
-            } else {
+            } else if !j.calm {
                 m.flee(from.unwrap_or(at - Vec2::X), streets, now);
             }
         }
@@ -582,6 +585,7 @@ fn carry_out(deed: Deed, people: &mut People, around: &Around, mine: &Query<OnMi
 struct News<'w, 's> {
     got_in: MessageReader<'w, 's, GotIn>,
     release: MessageReader<'w, 's, Release>,
+    stroll: MessageReader<'w, 's, StrollOn>,
     struck: MessageReader<'w, 's, Struck>,
     hurt: MessageReader<'w, 's, Hurt>,
     died: MessageReader<'w, 's, Died>,
@@ -610,12 +614,13 @@ fn hear(
         if let Some(who) = e.pulled_out {
             // The driver of a car that somebody took belongs to the street from now on.
             commands.write_message(Release { entity: who, to: PEOPLE });
-            people.joining.push(Joining { who, since: now, from: Some(e.who), crime: None });
+            people.joining.push(Joining { who, since: now, from: Some(e.who), crime: None, calm: false });
         }
     }
+    let calm: Vec<Entity> = news.stroll.read().map(|s| s.who).collect();
     for e in news.release.read().filter(|e| e.to == PEOPLE) {
         if !people.joining.iter().any(|j| j.who == e.entity) && !people.crowd.has(e.entity.to_bits()) {
-            people.joining.push(Joining { who: e.entity, since: now, from: None, crime: None });
+            people.joining.push(Joining { who: e.entity, since: now, from: None, crime: None, calm: calm.contains(&e.entity) });
         }
     }
     for e in news.struck.read() {

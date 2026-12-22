@@ -250,6 +250,11 @@ mod game {
         pub surface: f32,
     }
 
+    /// On whoever goes for a swim of their own will: in the water they follow their `Walk`, like the people of a story, instead of
+    /// making for the nearest way out. **Anyone** adds it.
+    #[derive(Component, Clone, Copy, Debug, Default)]
+    pub struct Bather;
+
     /// For the HUD: bars beside health while something is `Some`. **Written here** in `Phase::React`, read by the **HUD**.
     #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
     pub struct Gauges {

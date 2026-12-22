@@ -99,12 +99,14 @@ pub enum Icon {
     Enemy,
     Car,
     Air,
+    /// A market, a concert, a fair.
+    Event,
     /// Where helicopters land. Only the big map has it; the ground there has the same colour.
     Pad,
     /// The player's own marker.
     Marker,
 }
-pub const ICONS: [(Icon, &str); 10] = [
+pub const ICONS: [(Icon, &str); 11] = [
     (Icon::Mission, "Mission"),
     (Icon::Goal, "Goal"),
     (Icon::Shop, "Shop"),
@@ -113,6 +115,7 @@ pub const ICONS: [(Icon, &str); 10] = [
     (Icon::Enemy, "Enemy"),
     (Icon::Car, "Your car"),
     (Icon::Air, "Aircraft"),
+    (Icon::Event, "Event"),
     (Icon::Pad, "Helipad"),
     (Icon::Marker, "Marker"),
 ];
@@ -130,6 +133,7 @@ pub fn draw_icon(c: &mut Canvas, x: i32, y: i32, icon: Icon) {
         Icon::Enemy => ([".......", "..ooo..", ".o###o.", ".o###o.", ".o###o.", "..ooo..", "......."], [252, 80, 80, 255]),
         Icon::Car => ([".ooooo.", ".o###o.", "o#ooo#o", "o#####o", "o#o#o#o", "o#####o", "ooo.ooo"], [79, 209, 255, 255]),
         Icon::Air => (["..ooo..", "ooo#ooo", "o#####o", "ooo#ooo", ".oo#oo.", ".o###o.", ".ooooo."], [214, 226, 240, 255]),
+        Icon::Event => (["...o...", ".o.o.o.", "..o#o..", "oo###oo", "..o#o..", ".o.o.o.", "...o..."], [255, 168, 72, 255]),
         Icon::Pad => (["#######", "#o###o#", "#o###o#", "#ooooo#", "#o###o#", "#o###o#", "#######"], PAD_INK),
         Icon::Marker => (["...o...", "..o#o..", ".o###o.", "o##o##o", ".o###o.", "..o#o..", "...o..."], ROUTE_MARKER),
     };

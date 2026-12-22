@@ -60,6 +60,21 @@ pub struct Rides {
     pub torso_lean: f32,
 }
 
+/// How somebody on foot holds themselves who does something of their own: they lie on a towel, dance, sweep, stand on a board. All in
+/// their own frame: from the point between their feet, x to their left, y up, z ahead. **Anyone** writes it, as often as it moves, and
+/// takes it away again. It counts only while nothing more urgent goes on: while `Act` is `Move`, `Sit` or `Talk`.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct Posed {
+    /// `Stand` puts the hips over the feet; for the others they are at `hips`.
+    pub perch: Perch,
+    pub hips: Vec3,
+    pub turn: Quat,
+    /// Left, right. `None`: on the thighs.
+    pub hands: Option<[Vec3; 2]>,
+    pub feet: [Vec3; 2],
+    pub lean: f32,
+}
+
 /// Where a limp body really lies, as it falls and slides away from its `Body`. **Written here** while `Act::Limp` lasts. Core
 /// lets the person get up there, medics and the police walk there, combat puts what the dead leave there.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]

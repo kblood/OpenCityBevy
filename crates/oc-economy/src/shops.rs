@@ -23,6 +23,15 @@ pub enum Kind {
     TowLot,
     /// Boats and aircraft.
     Broker,
+    // Stalls under the open sky. They serve only while `wants::Stalls` has them.
+    /// Drinks and ices.
+    Kiosk,
+    /// Hot food in the hand.
+    Grill,
+    Bakery,
+    Greens,
+    /// A bar without walls.
+    Bar,
 }
 
 /// What a robber finds.
@@ -53,13 +62,22 @@ impl Kind {
             Kind::Clothes | Kind::Electronics => (10.0, 20.0),
             Kind::Bank => (9.0, 17.0),
             Kind::Broker => (8.0, 20.0),
+            Kind::Kiosk | Kind::Grill => (10.0, 23.0),
+            Kind::Bakery => (5.0, 15.0),
+            Kind::Greens => (8.0, 15.0),
+            Kind::Bar => (20.0, 4.0),
         }
+    }
+    /// Under the open sky: weather and weekday decide with the hour, and one sees from afar who stands there.
+    pub fn is_stall(self) -> bool {
+        matches!(self, Kind::Kiosk | Kind::Grill | Kind::Bakery | Kind::Greens | Kind::Bar)
     }
     pub fn till(self) -> Till {
         let (fill, payout, cooldown, refill) = match self {
             Kind::Bank => (8.0, (180.0, 700.0), 140.0, 3000.0),
             Kind::Guns => (5.0, (220.0, 600.0), 180.0, 2400.0),
             Kind::Burgers | Kind::Diner | Kind::Pizza => (5.0, (90.0, 320.0), 65.0, 1500.0),
+            _ if self.is_stall() => (4.0, (15.0, 70.0), 65.0, 1500.0),
             _ => (5.0, (55.0, 240.0), 65.0, 1500.0),
         };
         Till { fill, payout, cooldown, refill }
@@ -107,7 +125,7 @@ pub const REACH: f32 = 1.8;
 
 /// Counters from the city export's anchors (seed 1704). The dealer's and the broker's booths and the tow hut are ours: see `buildings`.
 #[rustfmt::skip]
-pub const SHOPS: [Shop; 18] = [
+pub const SHOPS: [Shop; 26] = [
     shop("market", "Wren Corner Market", Kind::Market, [72.97, 103.341], [72.97, 105.1]),
     shop("armory", "Latch & Lead", Kind::Guns, [102.97, 104.221], [102.97, 106.1]),
     shop("outfitter", "Thread & Tack", Kind::Clothes, [60.92, 104.341], [62.2, 105.6]),
@@ -126,4 +144,13 @@ pub const SHOPS: [Shop; 18] = [
     shop("dealer", "Wren Flat Motors", Kind::Dealer, [201.7, 268.5], [199.0, 268.5]),
     shop("tow-lot", "City Tow Lot", Kind::TowLot, [258.5, 143.8], [258.5, 146.2]),
     shop("broker", "Fair Winds Brokerage", Kind::Broker, [586.9, 62.0], [584.2, 62.0]),
+    // The stalls of `oc-citylife`, whose tests hold their places against these.
+    shop("stall-beach", "Sandbar Kiosk", Kind::Kiosk, [617.9, -203.0], [616.0, -203.0]),
+    shop("stall-grill", "Smoke & Salt", Kind::Grill, [608.1, 148.0], [610.0, 148.0]),
+    shop("stall-ices", "Quay Ices", Kind::Kiosk, [608.1, 172.0], [610.0, 172.0]),
+    shop("stall-bakery", "Early Crust", Kind::Bakery, [40.0, 71.9], [40.0, 70.0]),
+    shop("stall-greens", "Saturday Greens", Kind::Greens, [70.0, 45.9], [70.0, 44.0]),
+    shop("stall-market", "Market Griddle", Kind::Grill, [82.0, 45.9], [82.0, 44.0]),
+    shop("stall-fair", "Sugar Reel", Kind::Kiosk, [566.0, -111.1], [566.0, -113.0]),
+    shop("stall-club", "The Tin Gull", Kind::Bar, [566.1, -31.0], [568.0, -31.0]),
 ];

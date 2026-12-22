@@ -176,6 +176,8 @@ pub enum BlipIcon {
     Car,
     /// Something that flies stands there.
     Air,
+    /// Something goes on there now that is worth a visit: a market, a concert, a fair.
+    Event,
 }
 
 /// The one-line hint ("F  GET IN"). Rebuilt each frame: cleared by core before `Think`; the highest rank is shown.

@@ -854,3 +854,70 @@ pub fn treasure() -> Vec<f32> {
         (notes * 0.26 + clink + up + sand() * 0.8 * (-t * 14.0).exp()) * envelope(t, 1.1, 0.004, 0.2)
     })
 }
+
+// ---- music of places ----------------------------------------------------------------------------------------------------
+
+/// The time since a note at `at` in a loop of `long` seconds, counted around its end, and a soft start for it.
+fn since(t: f32, at: f32, long: f32) -> (f32, f32) {
+    let local = (t - at).rem_euclid(long);
+    (local, (local * 400.0).min(1.0))
+}
+
+/// A big drum whose note falls: `t` seconds after the stroke.
+fn drum(t: f32) -> f32 {
+    (TAU * (48.0 * t + 2.2 * (1.0 - (-28.0 * t).exp()))).sin() * (-t * 9.0).exp()
+}
+
+/// Music to dance to, as a room gives it out: eight beats at 120 a minute.
+pub fn dance() -> Vec<f32> {
+    const LONG: f32 = 4.0;
+    const BASS: [f32; 8] = [55.0, 55.0, 65.41, 55.0, 43.65, 43.65, 49.0, 49.0];
+    const CHORDS: [[f32; 3]; 2] = [[220.0, 261.63, 329.63], [174.61, 220.0, 261.63]];
+    let wave = around(LONG, band(160, 0.95, 0.5), |t, n| {
+        let beat = ((t * 2.0) as usize).min(7);
+        let (on, _) = since(t, beat as f32 * 0.5, LONG);
+        let kick = drum(on) * 0.8;
+        // Everything else answers between the beats.
+        let (off, soft) = since(on, 0.25, 0.5);
+        let hat = n * (-off * 45.0).exp() * 0.22;
+        // Before the half beat the last one still sounds.
+        let from = if on < 0.25 { (beat + 7) % 8 } else { beat };
+        let bass = buzz(BASS[from], off, &[0.5, 0.3, 0.12]) * (-off * 7.0).exp() * soft * 0.8;
+        let chord: f32 = CHORDS[from / 4].iter().map(|hz| buzz(*hz, off, &[0.5, 0.25, 0.12]) * (-off * 11.0).exp()).sum();
+        let clap = if beat % 2 == 1 { n * (-on * 24.0).exp() * 0.3 } else { 0.0 };
+        kick + hat + bass + chord * soft * 0.2 + clap
+    });
+    lift(wave, 0.8)
+}
+
+/// A band on a stage: drums, a bass and strummed chords, eight beats at 100 a minute.
+pub fn band_plays() -> Vec<f32> {
+    const BEAT: f32 = 0.6;
+    const LONG: f32 = 8.0 * BEAT;
+    const ROOTS: [f32; 4] = [65.41, 49.0, 55.0, 43.65];
+    const CHORDS: [[f32; 3]; 4] = [[261.63, 329.63, 392.0], [246.94, 293.66, 392.0], [261.63, 329.63, 440.0], [261.63, 349.23, 440.0]];
+    // Half beats with a stroke over the strings, and how hard.
+    const STRUMS: [(f32, f32); 6] = [(0.0, 1.0), (1.0, 0.55), (1.5, 0.7), (2.0, 0.9), (3.0, 0.6), (3.5, 0.75)];
+    const TUNE: [(f32, f32); 7] = [(0.0, 659.26), (1.0, 587.33), (1.5, 523.25), (3.0, 587.33), (4.0, 523.25), (5.5, 440.0), (6.0, 523.25)];
+    let wave = around(LONG, band(161, 0.9, 0.3), |t, n| {
+        let mut sum = 0.0;
+        for bar in 0..4 {
+            let start = bar as f32 * 2.0 * BEAT;
+            let (local, soft) = since(t, start, LONG);
+            sum += drum(local) * 0.7 + buzz(ROOTS[bar], local, &[0.5, 0.35, 0.2]) * (-local * 3.2).exp() * soft * 0.5;
+            let (snare, _) = since(t, start + BEAT, LONG);
+            sum += (n * 0.45 + sine(190.0, snare) * 0.2) * (-snare * 18.0).exp() * (snare * 900.0).min(1.0);
+            for (half, hard) in STRUMS {
+                let (local, soft) = since(t, start + half * BEAT * 0.5, LONG);
+                let chord: f32 = CHORDS[bar].iter().map(|hz| buzz(*hz, local, &[0.4, 0.3, 0.18, 0.1])).sum();
+                sum += chord * (-local * 6.5).exp() * soft * hard * 0.16;
+            }
+        }
+        for (beat, hz) in TUNE {
+            let (local, soft) = since(t, beat * BEAT, LONG);
+            sum += buzz(hz, local, &[0.5, 0.2, 0.15]) * (-local * 4.0).exp() * soft * 0.3;
+        }
+        sum
+    });
+    lift(wave, 0.8)
+}

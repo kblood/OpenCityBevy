@@ -56,6 +56,7 @@ impl Plugin for EconomyPlugin {
             .init_resource::<Holdings>()
             .init_resource::<estate::Round>()
             .init_resource::<wants::StoryEnd>()
+            .init_resource::<wants::Stalls>()
             .init_resource::<Desk>()
             .init_resource::<Ferry>()
             .init_resource::<cars::Lot>()
@@ -253,7 +254,7 @@ fn build(town: Res<Town>, mut done: Local<bool>, mut blocks: MessageWriter<wants
         blips.0.insert(format!("{OWNER}/{key}"), Blip { at: grounded(&town, p), icon, far: false });
     };
     for shop in &SHOPS {
-        if crate::estate::serves(shop) {
+        if crate::estate::serves(shop) && !shop.kind.is_stall() {
             mark(shop.id, shop.counter, BlipIcon::Shop);
         }
     }
