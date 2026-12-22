@@ -148,3 +148,73 @@ fn nobody_shares_a_name_or_a_face() {
         assert!(ours.iter().all(|(n, s)| (n == name) == (s == seed)), "{name} and somebody else have one face");
     }
 }
+
+/// Where a goal is reached on the way, and from how far.
+fn stops(what: &What) -> Option<(Vec<&Place>, f32)> {
+    match what {
+        What::Go { to, radius, .. } | What::Deliver { to, radius, .. } | What::Lead { to, radius, .. } => Some((vec![to], *radius)),
+        What::Take { at, radius, .. } => Some((vec![at], *radius)),
+        What::Collect { at, radius, .. } => Some((at.iter().collect(), *radius)),
+        _ => None,
+    }
+}
+
+/// The lanes on both sides of the street from which a place is reached.
+fn sides(map: &Map, p: Vec2, radius: f32) -> Vec<map::Spot> {
+    let near = map.nearest_lane(p, None).expect("a lane");
+    let across = map.nearest_lane(p, Some(heading(-near.way)));
+    let across = across.filter(|s| s.lane != near.lane && s.off < radius.max(near.off + 8.0));
+    std::iter::once(near).chain(across).collect()
+}
+
+/// Nobody has to break the law: the way over the lanes at 8 m/s, and 15 s more. Only a race may ask for more than that, and then its
+/// text says that it is one. At sea the way is straight, and what is close by is walked to.
+#[test]
+fn a_careful_driver_has_time_enough() {
+    let Some(folder) = exported() else { return };
+    let map = Map::read(&folder).unwrap();
+    let (mut wrong, mut timed) = (Vec::new(), 0);
+    for (id, m) in asked() {
+        let mut at = m.start.at(&map).unwrap();
+        let (mut from, mut afloat) = (sides(&map, at, 8.0), false);
+        for (n, g) in m.goals.iter().enumerate() {
+            if let What::Enter { car } = &g.what {
+                let car = &m.cars[car];
+                at = car.at.as_ref().and_then(|p| p.at(&map)).unwrap_or(at);
+                (from, afloat) = (map.nearest_lane(at, Some(car.yaw)).into_iter().collect(), sea::is_boat(&car.model));
+                continue;
+            }
+            let Some((places, radius)) = stops(&g.what) else { continue };
+            let places: Vec<Vec2> = places.into_iter().map(|p| p.at(&map).unwrap()).collect();
+            let last = places[places.len() - 1];
+            let straight = map::length(&std::iter::once(at).chain(places.iter().copied()).collect::<Vec<_>>());
+            at = last;
+            let metres = if afloat || straight < 60.0 {
+                from = sides(&map, last, radius);
+                straight
+            } else {
+                // The shortest way to each side of the street, from stop to stop.
+                let mut ways: Vec<(f32, map::Spot)> = from.iter().map(|s| (0.0, *s)).collect();
+                for p in places {
+                    let shortest = |to: map::Spot| {
+                        let all = ways.iter().filter_map(|(before, s)| Some(before + map::length(&map.road(*s, to)?)));
+                        all.min_by(f32::total_cmp).map(|metres| (metres, to))
+                    };
+                    ways = sides(&map, p, radius).into_iter().filter_map(shortest).collect();
+                }
+                let (metres, end) = ways.into_iter().min_by(|a, b| a.0.total_cmp(&b.0)).expect("a way");
+                from = vec![end];
+                metres
+            };
+            let Some(limit) = g.limit else { continue };
+            timed += 1;
+            let text = g.text.to_lowercase();
+            let race = text.split(|c: char| !c.is_alphabetic()).any(|w| w == "race" || w == "beat");
+            let fair = metres / 8.0 + 15.0;
+            if limit < fair && !race {
+                wrong.push(format!("{id}, goal {}: {metres:.0} m take {fair:.0} s, not {limit}", n + 1));
+            }
+        }
+    }
+    assert!(wrong.is_empty() && timed >= 12, "{timed} with a limit\n{}", wrong.join("\n"));
+}
