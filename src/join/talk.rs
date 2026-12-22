@@ -195,7 +195,8 @@ pub fn rams(
     mut last: Local<(f32, HashMap<Entity, f64>)>,
 ) {
     let (speed, told) = &mut *last;
-    let mine = game.at_wheel.and_then(|car| Some((car, cars.get(car).ok()?.0)));
+    let drives = |v: &Vehicle| v.seats[0] == Some(game.me);
+    let mine = game.at_wheel.and_then(|car| cars.get(car).ok().filter(|c| drives(c.1.0)).map(|c| (car, c.0)));
     for c in crashes.read() {
         let (Some((car, body)), Some(other)) = (mine, c.other) else { continue };
         let victim = if c.car == car { other } else { c.car };

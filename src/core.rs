@@ -7,6 +7,7 @@ use crate::{
     doors::{self, Entering},
     game::Game,
     join::water::Land,
+    passenger,
     player::{HEIGHT, RADIUS, RUN, STEP_UP, WALK, Walker},
     ride,
     sim::{Auto, Foot, Knocked, Sim},
@@ -16,6 +17,7 @@ use oc_combat::wants::{CarAim, InCover, TurnView};
 use oc_contract::*;
 use oc_figures::wants::Rides;
 use oc_missions::sea;
+use oc_traffic::wants::WaitThere;
 use oc_vehicles::{bike::Bike, damage::Handling, wants::Shove};
 use oc_water::wants::Footing;
 use std::{
@@ -828,7 +830,7 @@ impl Plugin for CorePlugin {
             ($($m:ident),*) => {{ $(app.add_message::<$m>();)* }};
         }
         contract_messages!(add);
-        add!(Shove, TurnView);
+        add!(Shove, TurnView, WaitThere);
         app.init_resource::<Clock>()
             .init_resource::<Weather>()
             .init_resource::<Pressed>()
@@ -867,7 +869,7 @@ impl Plugin for CorePlugin {
             Update,
             (
                 (open_town.run_if(resource_added::<Town>), begin).chain().in_set(Between::Begin).run_if(resource_exists::<Game>),
-                (player_wishes, doors::player_at_door).chain().in_set(Phase::Think),
+                (player_wishes, doors::player_at_door, passenger::rides_along).chain().in_set(Phase::Think),
                 (
                     answer_make,
                     answer_release,
@@ -1070,6 +1072,58 @@ mod tests {
         assert_eq!((get::<Owner>(&app, car).0, get::<Motion>(&app, car) == Motion::Guided), (CORE, false));
         assert!(app.world().get::<Seated>(driver).is_none());
         assert!(get::<Body>(&app, driver).at.distance(get::<Body>(&app, car).at) > 1.0);
+    }
+
+    /// Beside a car that waits, from its right; the driver answers by their seed.
+    fn at_a_window(seed: u32) -> (App, Entity, Entity) {
+        let mut app = plain(vec![]);
+        let car = car(&mut app, "traffic", Vec3::new(1.6, 0.0, 0.0), 0.0, Motion::Guided);
+        let driver = someone(&mut app, Vec3::new(1.6, 0.0, 0.0), seed);
+        send(&mut app, GetIn { who: driver, car, seat: 0, force: false });
+        run(&mut app, 0.1);
+        assert!(app.world().resource::<Prompt>().text.contains("E  RIDE ALONG"), "{}", app.world().resource::<Prompt>().text);
+        keys(&mut app, &[Action::Interact], Vec2::ZERO);
+        run(&mut app, 0.1);
+        keys(&mut app, &[], Vec2::ZERO);
+        (app, car, driver)
+    }
+
+    #[test]
+    fn a_driver_takes_the_player_along_and_the_wheel_can_be_taken_over() {
+        let seed = (0..99).find(|s| passenger::agrees(*s, 0)).unwrap();
+        let (mut app, car, driver) = at_a_window(seed);
+        let me = me(&app);
+        run(&mut app, 4.0);
+        assert_eq!((get::<Seated>(&app, me).car, get::<Seated>(&app, me).seat), (car, 1));
+        assert_eq!(get::<Vehicle>(&app, car).seats[0], Some(driver), "the driver stays");
+        assert_eq!((get::<Owner>(&app, car).0, get::<Motion>(&app, car)), ("traffic", Motion::Guided), "and drives on");
+        assert!(app.world().resource::<Prompt>().text.contains("ASK TO STOP"));
+
+        app.world_mut().get_mut::<Vehicle>(car).unwrap().seats[0] = None;
+        run(&mut app, 0.1);
+        assert!(app.world().resource::<Prompt>().text.contains("TAKE THE WHEEL"));
+        keys(&mut app, &[Action::Interact], Vec2::ZERO);
+        run(&mut app, 0.2);
+        assert_eq!((get::<Seated>(&app, me).seat, get::<Vehicle>(&app, car).seats), (0, [Some(me), None, None, None]));
+        assert_eq!((get::<Owner>(&app, car).0, get::<Motion>(&app, car)), (CORE, Motion::Free));
+    }
+
+    #[test]
+    fn a_passenger_is_let_out_and_another_driver_says_no() {
+        let seed = (0..99).find(|s| passenger::agrees(*s, 0)).unwrap();
+        let (mut app, _, _) = at_a_window(seed);
+        let me = me(&app);
+        run(&mut app, 4.0);
+        keys(&mut app, &[Action::Interact], Vec2::ZERO);
+        run(&mut app, 1.0);
+        assert!(app.world().get::<Seated>(me).is_none(), "asked to stop, and out");
+
+        let seed = (0..99).find(|s| !passenger::agrees(*s, 0)).unwrap();
+        let (mut app, _, _) = at_a_window(seed);
+        let me = self::me(&app);
+        run(&mut app, 3.0);
+        assert!(app.world().get::<Seated>(me).is_none());
+        assert!(!app.world().resource::<Prompt>().text.contains("RIDE ALONG"), "asked once is enough");
     }
 
     /// Every way a theft can end once the driver nobody had seen is out on the street.

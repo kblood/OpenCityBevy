@@ -8,6 +8,7 @@ pub mod game;
 pub mod headless;
 pub mod join;
 pub mod look;
+pub mod passenger;
 pub mod play;
 pub mod player;
 pub mod ride;
