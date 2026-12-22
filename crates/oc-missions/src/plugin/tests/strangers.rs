@@ -35,7 +35,8 @@ fn a_stranger_calls_once_and_is_the_same_person_in_the_mission() {
     assert!(game.until(20.0, |g| g.res::<Goal>().text == "Go."), "the scene goes on with them");
     game.put(hero, 60.0, 7.0);
     game.wait(4.0);
-    assert_eq!((game.res::<Log>().ended.as_slice(), game.ours(), offered(&game)), (&[true][..], 0, false), "done, and nobody waits");
+    assert_eq!(game.res::<Log>().ended, [true]);
+    assert_eq!((game.ours(), offered(&game)), (0, false), "done, and nobody waits");
 }
 
 #[test]
