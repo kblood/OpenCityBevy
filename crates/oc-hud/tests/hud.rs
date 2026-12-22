@@ -448,12 +448,12 @@ fn a_bad_settings_file_costs_nothing_else() {
     assert_eq!((b.label("enter", Side::Keys), problems.len()), ("F".into(), 3), "{problems:?}");
     let (s, ..) = settings::parse(r#"{"settings":{"quality":9,"outline":true}}"#);
     assert_eq!((s.quality, s.outline, s.picture), (2, true, 2));
-    let (s, ..) = settings::parse(r#"{"settings":{"foot_view":9,"car_view":9}}"#);
-    assert_eq!((s.foot_view, s.car_view), (settings::VIEWS.0 - 1, settings::VIEWS.1 - 1));
     // A file from before there was Auto keeps its quality; a new one keeps both.
     assert!(!s.auto && Settings::default().auto);
     let (s, ..) = settings::parse(r#"{"settings":{"quality":0,"auto":true}}"#);
     assert_eq!((s.quality, s.auto), (0, true));
+    let (s, ..) = settings::parse(r#"{"settings":{"foot_view":9,"car_view":9}}"#);
+    assert_eq!((s.foot_view, s.car_view), (settings::VIEWS.0 - 1, settings::VIEWS.1 - 1));
     let odd = r#"{"settings":{"radio":300,"invert":true,"voices":"loud","subtitles":false,"mouse":4,"of tomorrow":1}}"#;
     let (s, _, problems) = settings::parse(odd);
     assert_eq!(s, Settings { invert: true, subtitles: false, mouse: 4, ..Settings::default() }, "one bad value costs only itself");

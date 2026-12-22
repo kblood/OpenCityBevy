@@ -576,7 +576,7 @@ impl Game {
         use std::f32::consts::{PI, TAU};
         self.eye.low += (CROUCHED * self.head.crouch - self.eye.low) * (1.0 - (-12.0 * dt).exp());
         self.eye.own = None;
-        if self.from_own_eyes(aiming, cover.is_some()) {
+        if self.looks_from_own_eyes(aiming, cover.is_some()) {
             return self.look_out(dt, ahead, aiming);
         }
         let ease = |rate: f32| 1.0 - (-rate * dt).exp();
@@ -704,7 +704,7 @@ impl Game {
 
     /// Whether the picture is from the player's own eyes. The glass on a gun, the phone's camera and the edge of a cover have views
     /// of their own.
-    fn from_own_eyes(&self, aiming: bool, cover: bool) -> bool {
+    fn looks_from_own_eyes(&self, aiming: bool, cover: bool) -> bool {
         if self.head.kept || self.turntable.is_some() {
             return false;
         }
