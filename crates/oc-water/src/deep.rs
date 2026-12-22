@@ -182,7 +182,7 @@ pub fn piece(cell: IVec2) -> Option<Piece> {
     let p = (cell.as_vec2() + 0.15 + 0.7 * Vec2::new(any(cell, 3), any(cell, 4))) * CELL;
     let (level, bed) = (still(p)?, bottom(p));
     let (deep, roll) = (level - bed, any(cell, 5));
-    let harbour = level == SEA && p.x < EDGE + 6.0 && (MOLE..NORTH).contains(&p.y);
+    let harbour = level == SEA && p.x < EDGE + 6.0 && (MOLE..SOUTH).contains(&p.y);
     let list: &[(f32, Kind)] = if harbour {
         &[(0.12, Kind::Tyre), (0.19, Kind::Crate), (0.24, Kind::Bollard), (0.31, Kind::Drum), (0.52, Kind::Rock), (0.78, Kind::Weed)]
     } else if level == POND {

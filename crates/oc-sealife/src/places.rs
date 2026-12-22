@@ -7,10 +7,10 @@ use glam::{Vec2, Vec3};
 pub const SEA: f32 = -2.0;
 pub const POND: f32 = -0.25;
 pub const QUAY: f32 = 612.0;
-/// The outer face of the headlands, and the harbour's mouth. North is -z on the map, so the two last have each other's name.
+/// The outer face of the headlands, and the harbour's mouth. North is -z.
 pub const EDGE: f32 = 659.0;
-const NORTH: f32 = 612.0;
-const SOUTH: f32 = -659.0;
+const SOUTH: f32 = 612.0;
+const NORTH: f32 = -659.0;
 /// The mole: harbour south of it, beach north of it.
 pub const MOLE: f32 = -150.0;
 pub const LAKE: Vec2 = Vec2::new(-190.0, 600.0);
@@ -61,7 +61,7 @@ pub const HALM: Vec3 = Vec3::new(638.9, -1.45, 234.3);
 pub const APPROACH: Vec2 = Vec2::new(674.0, 229.0);
 
 pub fn in_bay(p: Vec2) -> bool {
-    p.x > QUAY && (p.x > EDGE || (SOUTH..NORTH).contains(&p.y))
+    p.x > QUAY && (p.x > EDGE || (NORTH..SOUTH).contains(&p.y))
 }
 /// 0 in the middle of the lake, 1 at its rim.
 pub fn lake_ring(p: Vec2) -> f32 {
@@ -70,7 +70,7 @@ pub fn lake_ring(p: Vec2) -> f32 {
 /// Which water a place is in.
 pub fn waters(p: Vec2) -> Option<Waters> {
     if in_bay(p) {
-        Some(if p.x < EDGE + 14.0 && (MOLE..NORTH).contains(&p.y) { Waters::Harbour } else { Waters::Bay })
+        Some(if p.x < EDGE + 14.0 && (MOLE..SOUTH).contains(&p.y) { Waters::Harbour } else { Waters::Bay })
     } else {
         (lake_ring(p) < 1.0).then_some(Waters::Lake)
     }
@@ -90,5 +90,5 @@ pub fn by_the_water(eye: Vec3) -> bool {
 }
 /// The part of the beach where crabs live, down to where it drops off knee-deep under the water.
 pub fn on_beach(p: Vec2) -> bool {
-    (QUAY + 4.0..664.0).contains(&p.x) && (SOUTH + 8.0..MOLE - 8.0).contains(&p.y)
+    (QUAY + 4.0..664.0).contains(&p.x) && (NORTH + 8.0..MOLE - 8.0).contains(&p.y)
 }

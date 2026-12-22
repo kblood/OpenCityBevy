@@ -11,12 +11,11 @@ use std::{f32::consts::TAU, sync::LazyLock};
 pub const SEA: f32 = -2.0;
 pub const POND: f32 = -0.25;
 
-/// The quay's face, the outer face of the two headlands, and where the headlands begin. North is -z on the map, so the two last
-/// have each other's name: `NORTH` is the city's south edge, `SOUTH` its north edge.
+/// The quay's face, the outer face of the two headlands, and where the headlands begin. North is -z.
 pub const QUAY: f32 = 612.0;
 pub const EDGE: f32 = 659.0;
-pub const NORTH: f32 = 612.0;
-pub const SOUTH: f32 = -659.0;
+pub const SOUTH: f32 = 612.0;
+pub const NORTH: f32 = -659.0;
 /// The mole's middle, half width and end.
 pub const MOLE: f32 = -150.0;
 const MOLE_HALF: f32 = 3.0;
@@ -58,7 +57,7 @@ pub fn lake_ring(p: Vec2) -> f32 {
 
 /// The bay, the open sea, and the wetland north of the city, whose channels are full of the sea.
 fn in_bay(p: Vec2) -> bool {
-    p.x > QUAY && (p.x > EDGE || (SOUTH..NORTH).contains(&p.y)) || outland::marsh(p)
+    p.x > QUAY && (p.x > EDGE || (NORTH..SOUTH).contains(&p.y)) || outland::marsh(p)
 }
 
 /// Where the ground is lower than the street: the water, its beach and its banks.
@@ -127,7 +126,7 @@ pub fn exposure(p: Vec2) -> f32 {
         return outland::laps(p);
     }
     // The harbour is calm at the quays and opens towards its mouth.
-    let along = smooth(MOLE - 6.0, MOLE + 14.0, p.y) * (1.0 - smooth(NORTH, NORTH + 40.0, p.y));
+    let along = smooth(MOLE - 6.0, MOLE + 14.0, p.y) * (1.0 - smooth(SOUTH, SOUTH + 40.0, p.y));
     let inside = along * (1.0 - smooth(MOLE_END - 25.0, EDGE + 40.0, p.x));
     (1.0 - 0.76 * inside) * deep
 }
@@ -304,16 +303,16 @@ pub fn slabs(p: Vec2) -> impl Iterator<Item = &'static Slab> {
 
 /// The land that stands in the water: the quay, the two headlands and the mole. Seen from above: least and greatest corner, top.
 const SHORES: [(Vec2, Vec2, f32); 8] = [
-    (Vec2::new(400.0, MOLE), Vec2::new(QUAY, NORTH), 0.0),
-    (Vec2::new(400.0, NORTH), Vec2::new(EDGE, 1400.0), 0.0),
+    (Vec2::new(400.0, MOLE), Vec2::new(QUAY, SOUTH), 0.0),
+    (Vec2::new(400.0, SOUTH), Vec2::new(EDGE, 1400.0), 0.0),
     // The northern headland, round the wetland and its mouth.
-    (Vec2::new(400.0, outland::MARSH.1.y), Vec2::new(EDGE, SOUTH), 0.0),
+    (Vec2::new(400.0, outland::MARSH.1.y), Vec2::new(EDGE, NORTH), 0.0),
     (Vec2::new(400.0, -1400.0), Vec2::new(EDGE, outland::MARSH.0.y), 0.0),
     (Vec2::new(EDGE - 3.0, outland::MARSH.0.y), Vec2::new(EDGE, outland::MOUTH.0), 0.0),
     (Vec2::new(EDGE - 3.0, outland::MOUTH.1), Vec2::new(EDGE, outland::MARSH.1.y), 0.0),
     (Vec2::new(QUAY, MOLE - MOLE_HALF), Vec2::new(MOLE_END, MOLE + MOLE_HALF), MOLE_TOP),
     // The last metre of the beach, so that nobody swims under the street.
-    (Vec2::new(400.0, SOUTH), Vec2::new(QUAY - 0.5, MOLE), 0.0),
+    (Vec2::new(400.0, NORTH), Vec2::new(QUAY - 0.5, MOLE), 0.0),
 ];
 
 /// A solid seen from above, for boats: least and greatest corner.
@@ -372,7 +371,7 @@ pub struct Ladder {
 pub fn ladders() -> impl Iterator<Item = Ladder> {
     let quay = (0..25).map(|k| Ladder { at: Vec2::new(QUAY, -140.0 + 30.0 * k as f32), out: Vec2::X, top: 0.0 });
     quay.chain([
-        Ladder { at: Vec2::new(640.0, NORTH), out: Vec2::NEG_Y, top: 0.0 },
+        Ladder { at: Vec2::new(640.0, SOUTH), out: Vec2::NEG_Y, top: 0.0 },
         Ladder { at: Vec2::new(626.0, MOLE + MOLE_HALF), out: Vec2::Y, top: MOLE_TOP },
         Ladder { at: Vec2::new(626.0, MOLE - MOLE_HALF), out: Vec2::NEG_Y, top: MOLE_TOP },
         Ladder { at: Vec2::new(EDGE, 640.0), out: Vec2::X, top: 0.0 },
@@ -423,7 +422,7 @@ pub fn way_out(p: Vec2) -> Option<WayOut> {
     if outland::marsh(p) {
         return outside;
     }
-    let beach = shallow(SEA, Vec2::new(DROP_X + 1.0, p.y.clamp(SOUTH + 6.0, MOLE - 8.0)));
+    let beach = shallow(SEA, Vec2::new(DROP_X + 1.0, p.y.clamp(NORTH + 6.0, MOLE - 8.0)));
     let ladder = ladders().map(|l| {
         let land = l.at - l.out * 0.55;
         WayOut { water: l.at + l.out * 0.45, land: Vec3::new(land.x, l.top, land.y), ladder: true }
