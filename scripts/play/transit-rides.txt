@@ -1,0 +1,75 @@
+# The Hangline and the ferry: beams and stations from the street, up the stairs, a ride, the line at night; then the ferry from
+# Harbor Pier, which takes nobody along with a star, and the map with all lines. The buses have a script of their own.
+#   node scripts/smoke.mjs --play scripts/play/transit-rides.txt --out test-results/transit-rides
+wait 2
+tap backspace 3
+hour 15
+weather clear
+cash 200
+# From the pavement: the beams over the street, and a car on them when one comes.
+place -60 13 90
+face -20 7 0 2
+shot 1-beams-over-the-street
+place 48 13 270
+face 30 7 0 2
+shot 2-station-from-the-street
+place 15.9 0 90
+wait 1
+shot 3-stairs
+hold w 6
+reads 5 Hangline
+state
+shot 4-platform
+tap e
+reads 60 Ride the Hangline
+shot 5-car-stands
+tap e
+wait 12
+shot 6-riding
+tap e
+reads 5 get off
+tap e
+wait 1
+state
+shot 7-next-station
+hour 22
+wait 1
+shot 8-line-at-night
+face 235 6 -30 1
+shot 9-station-and-street-at-night
+# The ferry.
+hour 17
+put 653.2 -1.4 415 90
+wait 2
+reads 5 Ferry
+state
+shot 10-landing
+tap e
+reads 60 E  Ferry to
+shot 11-ferry-lies-here
+# With the police after them nobody gets a ride.
+stars 1
+reads 5 no ride with the police
+tap e
+wait 1
+state
+stars 0
+until nostars 10
+reads 10 E  Ferry to
+tap e
+until car 10
+reads 40 skip to it
+wait 10
+shot 12-under-way
+tap e
+reads 6 get off
+tap f
+until foot 10
+wait 1
+state
+shot 13-landed
+tap m
+wait 1
+shot 14-map
+tap m
+wait 1

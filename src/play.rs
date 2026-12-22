@@ -1047,14 +1047,22 @@ fn act(
         }
         "tap" => {
             let times = number(2, 1.0);
-            if t < 0.4 * times && t % 0.4 < 0.12 {
+            let held = match word(1) {
+                "fire" => play.buttons.contains(&MouseButton::Left),
+                "aim" => play.buttons.contains(&MouseButton::Right),
+                name => key(name).is_some_and(|k| play.keys.contains(&k)),
+            };
+            if first && held {
+                // Still down from the step before, as after `choose`: let go first, or the two are one press.
+                play.t = 0.0;
+            } else if t < 0.4 * times && t % 0.4 < 0.12 {
                 match word(1) {
                     "fire" => hands.buttons.push(MouseButton::Left),
                     "aim" => hands.buttons.push(MouseButton::Right),
                     name => hands.keys.extend(key(name)),
                 }
             }
-            done = (t >= 0.4 * times).then_some(true);
+            done = (play.t >= 0.4 * times).then_some(true);
         }
         "hold" => {
             hands.keys.extend(word(1).split('+').filter_map(key));

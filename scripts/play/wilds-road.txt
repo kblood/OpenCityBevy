@@ -34,14 +34,15 @@ walk 225 -815.6
 turn 0
 shot 06-deck
 run 243.5 -815.2
-walk 243.5 -807.4
+# The keepers serve whoever is within 2.9 m; `walk` stops 0.6 m short.
+walk 243.5 -807.1
 reads 3 hire the airboat
 shot 07-bait-shop
 tap e
 reads 3 fan
 walk 243.5 -815
 run 265.5 -815
-walk 265.5 -805.8
+walk 265.5 -805.1
 reads 3 stew
 shot 08-bar
 tap e

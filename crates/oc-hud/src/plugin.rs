@@ -972,7 +972,7 @@ fn show(
     game: Around,
     mut settings: ResMut<Settings>,
     mut bindings: ResMut<Bindings>,
-    picture: Res<HudPicture>,
+    mut picture: ResMut<HudPicture>,
     mut images: ResMut<Assets<Image>>,
     mut hud: ResMut<Hud>,
     mut marker: ResMut<Marker>,
@@ -983,8 +983,9 @@ fn show(
     if (hud.canvas.width, hud.canvas.height) != (size.x as usize, size.y as usize) {
         hud.canvas = Canvas::new(size.x as usize, size.y as usize);
         hud.screen = None;
+        // A new one, as the graphics card would go on showing the old size under the same handle.
         if images.get(&picture.image).is_none_or(|i| i.size() != size) {
-            let _ = images.insert(picture.image.id(), blank(size));
+            picture.image = images.add(blank(size));
         }
     }
     let manner = Manner { contrast: settings.contrast, colours: settings.colours, back: settings.back };
