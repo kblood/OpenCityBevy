@@ -221,6 +221,23 @@ fn the_story_can_take_the_weapons_for_a_while() {
 }
 
 #[test]
+fn whoever_gives_up_keeps_the_weapons_and_pays_half() {
+    let mut s = Street::new(vec![]);
+    let arms = |s: &Street| s.app.world().get::<Combatant>(s.player).unwrap().arms.all().len();
+    let had = arms(&s);
+    assert!(had > 0);
+    // Gave up before, but died this time: a hospital is a hospital.
+    s.app.world_mut().resource_mut::<crate::wants::Lenient>().0 = true;
+    s.send(Hurt { who: s.player, by: None, amount: 500.0, how: Harm::Fall, at: Vec3::ZERO, push: Vec3::ZERO });
+    assert_eq!((s.watch(4.2, |p: &Pay| p.amount), arms(&s)), (vec![-50], had));
+    s.send(Cuffed { who: s.player });
+    assert_eq!((s.watch(4.2, |p: &Pay| p.amount), arms(&s)), (vec![-25], had));
+    s.app.world_mut().resource_mut::<crate::wants::Lenient>().0 = false;
+    s.send(Cuffed { who: s.player });
+    assert_eq!((s.watch(4.2, |p: &Pay| p.amount), arms(&s)), (vec![-50], 0));
+}
+
+#[test]
 fn death_costs_a_little_and_arrest_costs_the_weapons() {
     let mut s = Street::new(vec![]);
     s.send(Hurt { who: s.player, by: None, amount: 500.0, how: Harm::Fall, at: Vec3::ZERO, push: Vec3::ZERO });
@@ -239,23 +256,6 @@ fn death_costs_a_little_and_arrest_costs_the_weapons() {
     let world = s.app.world();
     assert!(world.get::<Combatant>(s.player).unwrap().arms.all().is_empty());
     assert!((world.get::<Body>(s.player).unwrap().at.x - 227.719).abs() < 0.01);
-}
-
-#[test]
-fn whoever_gives_up_keeps_the_weapons_and_pays_half() {
-    let mut s = Street::new(vec![]);
-    let arms = |s: &Street| s.app.world().get::<Combatant>(s.player).unwrap().arms.all().len();
-    let had = arms(&s);
-    assert!(had > 0);
-    // Gave up before, but died this time: a hospital is a hospital.
-    s.app.world_mut().resource_mut::<crate::wants::Lenient>().0 = true;
-    s.send(Hurt { who: s.player, by: None, amount: 500.0, how: Harm::Fall, at: Vec3::ZERO, push: Vec3::ZERO });
-    assert_eq!((s.watch(4.2, |p: &Pay| p.amount), arms(&s)), (vec![-50], had));
-    s.send(Cuffed { who: s.player });
-    assert_eq!((s.watch(4.2, |p: &Pay| p.amount), arms(&s)), (vec![-25], had));
-    s.app.world_mut().resource_mut::<crate::wants::Lenient>().0 = false;
-    s.send(Cuffed { who: s.player });
-    assert_eq!((s.watch(4.2, |p: &Pay| p.amount), arms(&s)), (vec![-50], 0));
 }
 
 #[test]

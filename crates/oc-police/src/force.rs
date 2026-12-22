@@ -80,16 +80,16 @@ pub fn hold_further(fronts: &[(Vec2, f32)], at: Vec2, to: Vec2, more: f32) -> Op
     Some(*middle + (at - *middle).normalize_or(Vec2::Y) * (radius + CORDON + more))
 }
 
-/// Whether `at` is in the army's fight or right beside it. Officers leave there or stay out by themselves, and nobody leads them back.
-pub fn embattled(fronts: &[(Vec2, f32)], at: Vec2) -> bool {
-    fronts.iter().any(|(c, r)| c.distance(at) < r + CORDON)
-}
-
 /// Whether the camera could see something appear at `p`.
 pub fn in_picture(eye: Vec3, forward: Vec3, p: Vec2, reach: f32) -> bool {
     let to = p - flat(eye);
     let far = to.length();
     far < 12.0 || (far < reach && to.dot(flat(forward).normalize_or_zero()) > far * 0.55)
+}
+
+/// Whether `at` is in the army's fight or too near to it. Officers leave there or stay out by themselves, and nobody leads them back.
+pub fn embattled(fronts: &[(Vec2, f32)], at: Vec2) -> bool {
+    fronts.iter().any(|(c, r)| c.distance(at) < r + CORDON * 0.5)
 }
 
 /// A place on a lane for a new car: out of the picture and free, at a good distance from `goal`. Returns the point and heading.
