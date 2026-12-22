@@ -30,7 +30,9 @@ use bevy::{
     },
     shader::ShaderRef,
 };
-use oc_contract::{Body, Clock, Crash, Effect, Fx, Pedals, Phase, Player, Restored, SaveParts, Saving, Town, Vehicle, View, Weather};
+use oc_contract::{
+    Body, Clock, Crash, Effect, Fx, OnRoad, Pedals, Phase, Player, Restored, SaveParts, Saving, Town, Vehicle, View, Weather,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -43,6 +45,7 @@ impl Plugin for SkyPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Light>()
             .init_resource::<Picture>()
+            .init_resource::<Veil>()
             .init_resource::<Signals>()
             .init_resource::<Posts>()
             .init_resource::<Here>()
@@ -230,7 +233,7 @@ fn effects(
 fn skids(
     weather: Res<Weather>,
     view: Res<View>,
-    cars: Query<(Entity, &Body, &Pedals), With<Vehicle>>,
+    cars: Query<(Entity, &Body, &Pedals), (With<Vehicle>, OnRoad)>,
     mut pool: ResMut<Effects>,
     mut last: Local<HashMap<Entity, [Vec3; 2]>>,
 ) {
@@ -305,7 +308,7 @@ fn street_name(view: Res<View>, time: Res<Time>, streets: Res<Streets>, mut here
 
 // ---- light --------------------------------------------------------------------------------------------------------------
 
-type Cars<'w, 's> = Query<'w, 's, (Entity, &'static Body, &'static Vehicle, Option<&'static Pedals>)>;
+type Cars<'w, 's> = Query<'w, 's, (Entity, &'static Body, &'static Vehicle, Option<&'static Pedals>), OnRoad>;
 
 fn lamps_of(id: Entity, body: &Body, car: &Vehicle, pedals: Option<&Pedals>, player: Option<Entity>) -> CarLamps {
     let ahead = body.velocity.dot(crate::mesh::facing(body.yaw));
@@ -502,7 +505,7 @@ fn set_stage(
 
 #[allow(clippy::type_complexity)]
 fn draw(
-    (clock, view, light, picture): (Res<Clock>, Res<View>, Res<Light>, Res<Picture>),
+    (clock, view, light, picture, veil): (Res<Clock>, Res<View>, Res<Light>, Res<Picture>, Res<Veil>),
     (sky, streets, signals, pool): (Res<Sky>, Res<Streets>, Res<Signals>, Res<Effects>),
     stage: Option<ResMut<Stage>>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -570,6 +573,7 @@ fn draw(
             rows[7] = (car.at + ahead * car.half.z + Vec3::Y * 0.7).extend(dark);
             rows[8] = (ahead - Vec3::Y * 0.1).normalize().extend(0.0);
         }
+        veil.over(rows);
     }
 
     // ---- what is seen at all

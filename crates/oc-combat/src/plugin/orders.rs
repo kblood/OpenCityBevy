@@ -45,8 +45,13 @@ pub fn others(clock: Res<Clock>, mut attacks: MessageReader<Attack>, mut folk: F
             p.fight.order = Some(Order { target: a.target, skill: a.skill.clamp(0.0, 1.0), until: now + ORDER });
         }
     }
+    for mut p in folk.iter_mut().filter(|p| p.busy && !p.player && p.fight.order.is_some()) {
+        p.fight.order = None;
+        p.fight.drop_everything(now);
+        p.fight.arms.draw(None, now);
+    }
     let busy = |f: &Combatant| f.order.is_some() || f.guard.1 > now || f.fighter.swing().is_some();
-    let fighters: Vec<Entity> = folk.iter().filter(|p| !p.player && p.dead.is_none() && busy(p.fight)).map(|p| p.id).collect();
+    let fighters: Vec<Entity> = folk.iter().filter(|p| !p.player && !p.busy && p.dead.is_none() && busy(p.fight)).map(|p| p.id).collect();
     if fighters.is_empty() {
         return;
     }
@@ -149,7 +154,11 @@ pub fn player(
     let f = &mut *p.fight;
     (f.trigger, f.blind) = (None, None);
     f.sit(p.seated.is_some(), now);
-    let fit = p.dead.is_none() && !away.is_away() && !f.down(now);
+    let laden = p.busy && ride.is_none();
+    if laden && f.arms.held().is_some() {
+        f.arms.draw(None, now);
+    }
+    let fit = p.dead.is_none() && !laden && !away.is_away() && !f.down(now);
     if !fit || p.seated.is_some() != ride.is_some() || matches!(*p.act, Act::GetIn | Act::GetOut | Act::Cuffed) {
         f.drop_everything(now);
         in_cover.set_if_neq(InCover(None));
@@ -223,7 +232,13 @@ pub fn player(
         p.walk.face = Some(s.face);
         p.walk.jump = false;
     }
-    let view_of = |c: &Cover| CoverView { normal: c.wall.normal, low: !c.wall.tall, out: c.out };
+    let view_of = |c: &Cover| CoverView {
+        normal: c.wall.normal,
+        low: !c.wall.tall,
+        out: c.out,
+        towards: c.towards(),
+        round: matches!(c.peek, Some(cover::Peek::Side(..))),
+    };
     in_cover.set_if_neq(InCover(f.cover.as_ref().map(view_of)));
 
     // Shooting: the gun comes up first, and a press is not lost meanwhile.

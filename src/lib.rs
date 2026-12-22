@@ -7,12 +7,15 @@ pub mod game;
 pub mod headless;
 pub mod join;
 pub mod look;
+pub mod play;
 pub mod player;
+pub mod ride;
 pub mod sim;
 pub mod smoke;
 pub mod stage;
 pub mod start;
 pub mod systems;
+pub mod watch;
 pub mod window_check;
 
 pub use oc_city::{collide, export};

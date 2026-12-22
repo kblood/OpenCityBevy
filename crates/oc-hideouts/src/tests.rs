@@ -80,7 +80,7 @@ impl Play {
     }
     fn scene(&self, prey: Option<Prey>, hostile: bool) -> Scene<'static> {
         let Place { l, world, nav } = self.p;
-        Scene { world, nav, layout: l, now: self.now, dt: DT, prey, hostile, fog: 0.0 }
+        Scene { world, nav, layout: l, now: self.now, dt: DT, prey, hostile, fog: 0.0, smokes: &[] }
     }
     /// A small walker's world: they go where they want to and turn as fast as people do.
     fn step(&mut self, prey: Option<Prey>, hostile: bool) {

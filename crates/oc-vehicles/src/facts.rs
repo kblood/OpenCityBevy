@@ -16,6 +16,7 @@ pub enum Use {
     Police,
     Ambulance,
     Fire,
+    Army,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -67,6 +68,8 @@ pub struct Facts {
     pub engine: Vec3,
     pub tank: Vec3,
     pub beacons: Vec<Beacon>,
+    /// What is left of the damage of a shot, a crash or a blast; 1 without armour.
+    pub armour: f32,
 }
 
 struct Row {
@@ -381,6 +384,7 @@ impl Row {
             engine,
             tank,
             beacons,
+            armour: 1.0,
         }
     }
 }
@@ -406,11 +410,73 @@ fn bike(spec: &BikeSpec) -> Facts {
         engine: Vec3::new(0.0, 0.5, 0.1),
         tank: Vec3::new(0.0, spec.seat.y + 0.05, 0.2),
         beacons: Vec::new(),
+        armour: 1.0,
     }
 }
 
+/// A vehicle of the army. Its glass is as hard as the rest, so its windows count as part of the body.
+fn army(
+    (id, name): (&'static str, &'static str),
+    (size, z): ([f32; 3], [f32; 2]),
+    (belly, wheel_radius, track, axles): (f32, f32, f32, [f32; 2]),
+    (mass, top_speed, price, armour): (f32, f32, u32, f32),
+    seats: [[f32; 3]; 4],
+    [engine, tank]: [[f32; 3]; 2],
+) -> Facts {
+    let wheel = |i: usize| Vec3::new(track / 2.0 * if i.is_multiple_of(2) { -1.0 } else { 1.0 }, wheel_radius, axles[i / 2]);
+    Facts {
+        id,
+        name,
+        used_for: Use::Army,
+        size: size.into(),
+        z,
+        belly,
+        belt: size[1],
+        wheel_radius,
+        wheels: std::array::from_fn(wheel),
+        mass,
+        top_speed,
+        price,
+        seats: seats.map(Vec3::from).into(),
+        doors: Vec::new(),
+        engine: engine.into(),
+        tank: tank.into(),
+        beacons: Vec::new(),
+        armour,
+    }
+}
+fn army_vehicles() -> [Facts; 3] {
+    [
+        army(
+            ("army_truck", "Bastion Hauler"),
+            ([2.5, 3.05, 7.3], [-3.8, 3.5]),
+            (0.55, 0.55, 2.06, [2.35, -2.2]),
+            (7800.0, 27.0, 1900, 0.6),
+            [[0.5, 1.35, 1.0], [-0.5, 1.35, 1.0], [0.72, 1.4, -1.2], [-0.72, 1.4, -1.2]],
+            [[0.0, 1.5, 2.8], [1.0, 0.8, -0.3]],
+        ),
+        army(
+            ("army_scout", "Bastion Outrider"),
+            ([2.42, 2.62, 5.5], [-2.7, 2.8]),
+            (0.5, 0.56, 2.02, [1.62, -1.55]),
+            (6200.0, 33.0, 2600, 0.2),
+            [[0.45, 1.05, 0.95], [-0.45, 1.05, 0.95], [0.5, 1.05, -0.4], [-0.5, 1.05, -0.4]],
+            [[0.0, 1.3, 2.0], [0.0, 0.8, -2.2]],
+        ),
+        army(
+            ("army_tracked", "Bastion Crawler"),
+            ([3.1, 2.55, 6.4], [-3.2, 3.2]),
+            (0.42, 0.36, 2.48, [1.7, -1.7]),
+            (24000.0, 15.0, 6000, 0.05),
+            [[0.4, 0.95, 1.3], [-0.45, 1.2, -0.3], [0.45, 1.2, -0.3], [0.0, 1.1, -1.4]],
+            [[0.0, 1.4, -2.4], [0.0, 1.0, -1.8]],
+        ),
+    ]
+}
+
 /// Every model this crate knows.
-pub static MODELS: LazyLock<Vec<Facts>> = LazyLock::new(|| ROWS.iter().map(Row::facts).chain(BIKES.iter().map(bike)).collect());
+pub static MODELS: LazyLock<Vec<Facts>> =
+    LazyLock::new(|| ROWS.iter().map(Row::facts).chain(BIKES.iter().map(bike)).chain(army_vehicles()).collect());
 
 pub fn find(id: &str) -> Option<&'static Facts> {
     MODELS.iter().find(|m| m.id == id)
@@ -458,7 +524,7 @@ mod tests {
     fn the_numbers_are_those_of_the_model_files() {
         let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
         for m in MODELS.iter() {
-            let file = ["cars", "vehicles"].map(|f| assets.join(f).join(format!("{}.json", m.id))).into_iter().find(|p| p.exists());
+            let file = ["cars", "vehicles", "army"].map(|f| assets.join(f).join(format!("{}.json", m.id))).into_iter().find(|p| p.exists());
             let text = std::fs::read_to_string(file.unwrap_or_else(|| panic!("no file for {}", m.id))).unwrap();
             let j: serde_json::Value = serde_json::from_str(&text).unwrap();
             let same = |a: f32, b: &serde_json::Value| assert!((f64::from(a) - b.as_f64().unwrap()).abs() < 2e-3, "{}: {a} and {b}", m.id);
@@ -494,7 +560,7 @@ mod tests {
             assert!(m.seats.len() >= 2 && m.seats.iter().all(|s| fits(*s)), "{}", m.id);
             assert!(m.used_for == Use::Bike || m.seats[0].x > 0.2 && m.seats[1].x < -0.2, "{}: the driver sits on the left", m.id);
             assert!(m.doors.iter().all(|d| fits(d.hinge) && d.hinge.z > d.handle.z && usize::from(d.seat) < m.seats.len()), "{}", m.id);
-            assert!(fits(m.engine) && fits(m.tank) && m.price > 0 && m.top_speed > 20.0, "{}", m.id);
+            assert!(fits(m.engine) && fits(m.tank) && m.price > 0 && m.top_speed > 12.0, "{}", m.id);
             assert_eq!(m.siren(), !m.beacons.is_empty());
             // Red and blue take turns.
             for i in 0..60 {

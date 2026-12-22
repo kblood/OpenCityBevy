@@ -5,9 +5,10 @@ use bevy::prelude::*;
 use oc_contract::*;
 use std::collections::HashMap;
 use {
-    oc_combat::{pickups::Loot, wants as combat},
+    oc_combat::{pickups::Loot, plugin::Combatant, wants as combat},
     oc_economy::wants as economy,
     oc_figures::wants as figures,
+    oc_hideouts::wants as hideouts,
     oc_hud::wants as hud,
     oc_missions::wants as missions,
     oc_people::{lights, wants as people},
@@ -69,22 +70,23 @@ pub fn crossing_calls(mut asked: MessageReader<people::CrossingCall>, mut call: 
 /// The lanes behind a roadblock: no car turns into them while it stands. The traffic has no closed lanes of its own, so the ways
 /// that lead there are taken out of its map, and put back afterwards.
 pub fn red_lanes(
-    red: Res<police::RedLanes>,
+    (red, army): (Res<police::RedLanes>, Res<oc_army::wants::ClosedLanes>),
     roads: Option<ResMut<oc_traffic::plugin::Traffic>>,
     mut was: Local<HashMap<usize, Vec<usize>>>,
 ) {
     let Some(mut roads) = roads else { return };
-    if !red.is_changed() || (red.0.is_empty() && was.is_empty()) {
+    let none = red.0.is_empty() && army.0.is_empty();
+    if !(red.is_changed() || army.is_changed()) || (none && was.is_empty()) {
         return;
     }
     let edges = &mut roads.street.graph.edges;
     for (edge, next) in was.drain() {
         edges[edge].next = next;
     }
-    if red.0.is_empty() {
+    if none {
         return;
     }
-    let closed: Vec<bool> = edges.iter().map(|e| red.0.contains(&e.id)).collect();
+    let closed: Vec<bool> = edges.iter().map(|e| red.0.contains(&e.id) || army.0.contains(&e.id)).collect();
     for i in 0..edges.len() {
         // A way through a junction has one end, so the choice is made in the lane before it.
         let leads = |n: &usize| closed[*n] || (!edges[*n].lane && edges[*n].next.iter().all(|m| closed[*m]));
@@ -221,6 +223,11 @@ pub fn shots(mut shot: MessageReader<combat::ShotCar>, mut hit: MessageWriter<ve
     }
 }
 
+/// No traffic comes through a race.
+pub fn race_street(race: Res<missions::RaceStreet>, mut closed: ResMut<traffic::ClosedStreet>) {
+    closed.set_if_neq(traffic::ClosedStreet(race.0));
+}
+
 pub fn spikes(mut spiked: MessageReader<police::Spiked>, mut cars: Query<&mut Damage>) {
     for s in spiked.read() {
         if let Ok(mut d) = cars.get_mut(s.car) {
@@ -242,7 +249,7 @@ pub fn fires(
 ) {
     for i in lit.read() {
         if let Ok(mut d) = cars.get_mut(i.car) {
-            d.ignite();
+            d.ignite_for(i.seconds);
             water.remove(&i.car);
         }
     }
@@ -315,19 +322,45 @@ pub fn things(
     }
 }
 
+/// Who leans out of a car window with a gun.
+pub fn car_aims(
+    mut commands: Commands,
+    aims: Query<(Entity, &combat::CarAim), Changed<combat::CarAim>>,
+    mut done: RemovedComponents<combat::CarAim>,
+) {
+    for e in done.read() {
+        if let Ok(mut e) = commands.get_entity(e) {
+            e.try_remove::<figures::CarAim>();
+        }
+    }
+    for (e, a) in &aims {
+        commands.entity(e).try_insert(figures::CarAim { from: a.from, way: a.way });
+    }
+}
+
 pub fn wields(mut commands: Commands, armed: Query<(Entity, &combat::Wields), Changed<combat::Wields>>) {
     for (e, w) in &armed {
         commands.entity(e).try_insert((figures::Wields(w.0), sound::Wields(w.0)));
     }
 }
 
-// ---- sound and words ----------------------------------------------------------------------------------------------------
-
-pub fn rotors(mut commands: Commands, new: Query<Entity, Added<police::Helicopter>>) {
-    for e in &new {
-        commands.entity(e).try_insert(sound::Hum { sound: "rotor", volume: 1.0, pitch: 1.0 });
+/// Whom the player put to sleep in a hideout stays down for as long as the guards' rules say.
+pub fn sleep(clock: Res<Clock>, mut asked: MessageReader<hideouts::Sleep>, mut folk: Query<&mut Combatant>) {
+    for s in asked.read() {
+        if let Ok(mut c) = folk.get_mut(s.who) {
+            c.sleep_until(clock.seconds + f64::from(s.seconds));
+        }
     }
 }
+
+/// The guards wear their group's colours.
+pub fn uniforms(mut commands: Commands, guards: Query<(Entity, &hideouts::Uniform), Changed<hideouts::Uniform>>) {
+    for (e, u) in &guards {
+        commands.entity(e).try_insert(figures::Colours { top: u.top, legs: u.legs, hat: u.hat });
+    }
+}
+
+// ---- sound and words ----------------------------------------------------------------------------------------------------
 
 pub fn thunder(mut flash: MessageReader<sky::Lightning>, mut tell: MessageWriter<sound::Lightning>) {
     for l in flash.read() {
@@ -341,6 +374,11 @@ pub fn radio(now: Res<sound::RadioNow>, mut shown: ResMut<hud::OnAir>) {
     }
 }
 
+/// What a radio station tells of a mission.
+pub fn news(mut told: MessageReader<missions::RadioNews>, mut tell: MessageWriter<sound::RadioNews>) {
+    tell.write_batch(told.read().map(|n| sound::RadioNews { station: n.station.clone(), text: n.text.clone() }));
+}
+
 /// A stick is not a mouse: with a pad the aim is drawn to people.
 pub fn pad(pad: Res<hud::OnPad>, mut help: ResMut<combat::AimHelp>) {
     if pad.is_changed() {
@@ -348,12 +386,24 @@ pub fn pad(pad: Res<hud::OnPad>, mut help: ResMut<combat::AimHelp>) {
     }
 }
 
-/// The eye, the ring on the map and the bars over the prompt.
-pub fn watch(watch: Res<police::Watch>, mut eye: ResMut<hud::Suspicion>, mut bars: ResMut<hud::Bars>) {
-    if !watch.is_changed() {
+/// The eye, the ring on the map and the bars over the prompt. The eye is that of the guards and of the people in a mission while no
+/// police are after the player.
+pub fn watch(
+    watch: Res<police::Watch>,
+    guards: Res<hideouts::Noticed>,
+    mission: Res<missions::Noticed>,
+    wanted: Res<Wanted>,
+    mut eye: ResMut<hud::Suspicion>,
+    mut bars: ResMut<hud::Bars>,
+) {
+    if !watch.is_changed() && !guards.is_changed() && !mission.is_changed() && !wanted.is_changed() {
         return;
     }
-    *eye = hud::Suspicion { notice: watch.sure, radius: watch.radius };
+    let mut notice = watch.sure;
+    if wanted.stars == 0 {
+        notice = notice.max(mission.0).max(if guards.near { guards.notice } else { 0.0 });
+    }
+    *eye = hud::Suspicion { notice, radius: watch.radius };
     let mut put = |key, text: &str, fill: Option<f32>, good| match fill {
         Some(fill) => drop(bars.0.insert(key, hud::Bar { text: text.into(), fill, good })),
         None => drop(bars.0.remove(key)),

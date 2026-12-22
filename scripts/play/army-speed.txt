@@ -1,0 +1,11 @@
+# The frame time at five stars, as soon as the first soldiers are there. Played by scripts/smoke.mjs; army-frames.txt is the long one.
+hour 14
+weather clear
+guard
+place 250 256 0
+wait 1
+stars 5
+roam 120 soldier
+frames 8 five-stars
+shot five-stars
+state

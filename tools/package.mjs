@@ -7,7 +7,7 @@
 // same names in <dir> are replaced, nothing else in it is touched.
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -29,9 +29,9 @@ execFileSync(process.execPath, [join(ROOT, 'tools/fetch-assets.mjs'), '--check',
 
 mkdirSync(join(out, 'assets'), { recursive: true });
 copyFileSync(exe, join(out, program));
-for (const [from, to] of [...['cars', 'vehicles', 'sky', 'economy', 'missions', 'sound', 'figures'].map(f => [`assets/${f}`, `assets/${f}`]), ['assets/imported/city-export', 'assets/city']]) {
-  cpSync(join(ROOT, from), join(out, to), { recursive: true });
-}
+// Every folder of ours, so that a new one is never forgotten.
+for (const f of readdirSync(join(ROOT, 'assets')).filter(f => f !== 'imported')) cpSync(join(ROOT, 'assets', f), join(out, 'assets', f), { recursive: true });
+cpSync(join(ROOT, 'assets/imported/city-export'), join(out, 'assets/city'), { recursive: true });
 for (const f of ['LICENSE-MIT', 'LICENSE-APACHE', 'PROVENANCE.md']) copyFileSync(join(ROOT, f), join(out, f));
 
 // The licences of the crates inside the program.
@@ -52,7 +52,7 @@ for (const p of meta.packages.filter(p => used.has(p.id) && p.source).sort((a, b
 writeFileSync(join(out, 'THIRD-PARTY.txt'), `The Rust crates in ${program}\n\n${list}\n${[...texts].map(([t, names]) => `${'='.repeat(80)}\n${names.join(', ')}\n${'='.repeat(80)}\n${t}\n`).join('\n')}`);
 
 const commit = execFileSync('git', ['rev-parse', '--short=10', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).trim();
-writeFileSync(join(out, 'README.txt'), `OpenCityBevy, prototype (${commit})
+writeFileSync(join(out, 'README.txt'), `OpenCityBevy, in development (version ${commit})
 
 Start: ${linux ? 'run ./OpenCityBevy in this folder (chmod +x OpenCityBevy if it may not run). It needs a Vulkan driver.' : 'double-click OpenCityBevy.exe.'} Loading the city takes a few seconds.
 Keep the assets folder beside the program.
@@ -62,11 +62,18 @@ Keep the assets folder beside the program.
   Left / right     fire or hit / aim
   Shift, Space     run, jump; handbrake in a car
   C / Q            crouch / take cover
-  F                get in or out of a car
+  F                get in or out of a car, on or off a motorbike; hold it to take one from its driver
   E                use, talk
   R, mouse wheel   reload, change weapon
+  V / B            punch or swing / block
+  C and R          whistle, with bare hands: a guard comes to look
+  C and B          throw a stone
   T / M            phone / map
-  H / L / .        horn / headlights / radio
+  H / L / .        horn / headlights / next radio station
+
+  On a motorbike   W gas, S brake and back, A and D lean into the turn, Space rear brake
+  Drive-by         in a car or on a motorbike: right mouse aims, left mouse fires, mouse wheel changes the weapon
+
   N                go on to noon, dusk or night
   U                back to the street when stuck
   F11              borderless fullscreen
@@ -75,4 +82,14 @@ Keep the assets folder beside the program.
 A gamepad works too. The other keys, and how to change them, are under Settings.
 Licences: LICENSE-MIT, LICENSE-APACHE, PROVENANCE.md, THIRD-PARTY.txt.
 `.replace(/\n/g, linux ? '\n' : '\r\n'));
-console.log(`package: ${out}`);
+
+// Plays ten seconds with no window, picture or sound, far from the repository: whatever is missing in the folder shows here.
+const env = { ...process.env };
+delete env.CARGO_MANIFEST_DIR;
+try {
+  execFileSync(join(out, program), ['--headless', '--bot', '--seconds', '10', '--seed', '1', '--limit', '120'], { cwd: tmpdir(), env, encoding: 'utf8', timeout: 180_000, stdio: ['ignore', 'pipe', 'inherit'] });
+} catch (e) {
+  console.error(`package: the packaged game does not run by itself (${e.status ?? e.code})\n${e.stdout ?? ''}`);
+  process.exit(1);
+}
+console.log(`package: ${out}, plays by itself`);

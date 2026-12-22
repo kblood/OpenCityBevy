@@ -1,6 +1,7 @@
 //! Footsteps: when a foot lands and on what.
 
-use glam::Vec3;
+use crate::ambience::{POND, SHORE, water_level};
+use glam::{Vec3, Vec3Swizzles};
 use oc_city::export::City;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -8,15 +9,45 @@ pub enum Ground {
     Road,
     Pavement,
     Grass,
+    /// Jetties and decks.
+    Wood,
+    /// Up to the chest at most; deeper, one swims.
+    Water,
 }
 
 /// The export's colour of grass; other flats of its kind are tree pits and parking lots.
 const GRASS: u32 = 0x6f8a52;
 
+/// Feet this far under the water mean swimming.
+pub const SWIMS: f32 = 1.0;
+
+/// How deep the feet are in the water; below 0 above it or on land.
+pub fn depth(at: Vec3) -> f32 {
+    water_level(at.xz()).map_or(-1.0, |level| level - at.y)
+}
+
+/// The ground outside the city's own: the beach slopes down one in twenty from the quay, the mole is stone, the rest are planks.
+fn shore(at: Vec3) -> Option<Ground> {
+    let level = water_level(at.xz())?;
+    let sand = (at.x - SHORE) * -0.05;
+    Some(if depth(at) > 0.05 {
+        Ground::Water
+    } else if (at.z + 150.0).abs() < 4.0 && at.y > 0.3 {
+        Ground::Pavement
+    } else if level == POND || at.z < -153.0 && (at.y - sand).abs() < 0.2 {
+        Ground::Grass
+    } else {
+        Ground::Wood
+    })
+}
+
 /// What lies under a point. Anything above the kerb is a floor or a roof.
 pub fn ground(city: &City, at: Vec3) -> Ground {
     if at.y > 0.6 {
         return Ground::Pavement;
+    }
+    if let Some(ground) = shore(at) {
+        return ground;
     }
     let inside = |x0: f32, z0: f32, x1: f32, z1: f32| at.x >= x0 && at.x <= x1 && at.z >= z0 && at.z <= z1;
     let mut found = Ground::Grass;
@@ -80,6 +111,17 @@ impl Walker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_bay_has_a_beach_jetties_and_water() {
+        let city = City { tiles: vec![], parking: vec![], spawn: [0.0; 3], spawn_yaw: 0.0 };
+        let ground = |x, y, z| ground(&city, Vec3::new(x, y, z));
+        assert_eq!(ground(632.0, -1.0, -400.0), Ground::Grass);
+        assert_eq!(ground(655.0, -2.6, -400.0), Ground::Water);
+        assert_eq!(ground(640.0, -1.5, 60.0), Ground::Wood);
+        assert_eq!(ground(630.0, 0.6, -150.0), Ground::Pavement);
+        assert!(depth(Vec3::new(700.0, -3.46, 0.0)) > SWIMS && depth(Vec3::ZERO) < 0.0);
+    }
 
     #[test]
     fn a_runner_steps_faster_and_harder_and_a_fall_lands() {

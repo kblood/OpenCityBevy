@@ -11,7 +11,7 @@ use crate::{
     sense::{self, Noise, NoiseKind, Prey, clear, flat, glimpse, hears, yaw_to},
 };
 use glam::{Vec2, Vec3};
-use oc_city::collide::World;
+use oc_city::collide::{World, clouded};
 
 const STROLL: f32 = 1.4;
 const LOOK: f32 = 1.6;
@@ -174,6 +174,8 @@ pub struct Scene<'a> {
     /// The prey has a weapon out, has hurt one of them or took something before their eyes.
     pub hostile: bool,
     pub fog: f32,
+    /// Clouds nobody sees through: middle and radius.
+    pub smokes: &'a [(Vec3, f32)],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -421,7 +423,10 @@ impl Squad {
                 (_, true, _) => 1.15,
                 _ => 1.0,
             };
-            let rate = s.prey.map_or(0.0, |p| glimpse(s.world, g.at, g.yaw, &p, keen, s.fog));
+            let rate = s
+                .prey
+                .filter(|p| !clouded(s.smokes, g.at + Vec3::Y * sense::EYE, p.at + Vec3::Y))
+                .map_or(0.0, |p| glimpse(s.world, g.at, g.yaw, &p, keen, s.fog));
             g.notice = if rate > 0.0 { g.notice + rate * s.dt } else { g.notice - sense::FADE * s.dt }.clamp(0.0, 1.0);
             if !stranger && !self.alarm && !s.hostile {
                 // Everybody may walk past.

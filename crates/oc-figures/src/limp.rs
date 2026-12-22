@@ -20,6 +20,9 @@ pub const POINTS: usize = 17;
 /// How thick the body is round each point, and its weight in kilograms.
 const RADIUS: [f32; POINTS] = [0.10, 0.10, 0.10, 0.08, 0.08, 0.07, 0.10, 0.045, 0.045, 0.04, 0.04, 0.06, 0.06, 0.05, 0.05, 0.035, 0.035];
 const MASS: [f32; POINTS] = [10.0, 10.0, 13.0, 8.0, 8.0, 4.0, 5.0, 2.4, 2.4, 1.4, 1.4, 5.5, 5.5, 2.6, 2.6, 1.0, 1.0];
+/// How much of its weight the water carries: the back comes up, then slowly the legs; the head and the arms hang.
+const LIFT: [f32; POINTS] = [1.2, 1.2, 1.4, 1.3, 1.3, 1.0, 0.85, 0.9, 0.9, 0.85, 0.85, 1.12, 1.12, 1.08, 1.08, 1.0, 1.0];
+const WATER_DRAG: f32 = 3.2;
 const STICKS: [(usize, usize); 21] = [
     (0, 1),
     (0, 2),
@@ -67,6 +70,11 @@ const APART: [(usize, usize, f32); 12] = [
 const LOOSE: [(usize, usize, f32, f32); 5] =
     [(9, 2, 0.30, 0.62), (10, 2, 0.30, 0.62), (0, 13, 0.55, 0.86), (1, 14, 0.55, 0.86), (13, 14, 0.22, 0.60)];
 const LOOSE_SECONDS: f32 = 1.3;
+
+/// The hands of somebody who is pulled come into the hands that pull at no more than this, in m/s.
+const PULLED: f32 = 2.2;
+/// And no part of them goes faster than this: arms held fast and joints at their ends would fling the rest about.
+const PULLED_MOST: f32 = 3.0;
 
 const STEP: f32 = 1.0 / 120.0;
 const ROUNDS: usize = 7;
@@ -120,6 +128,9 @@ pub struct Limp {
     owed: f32,
     still: f32,
     pub asleep: bool,
+    /// The hands of whoever pulls, left and right, and whether this body's own are the other way round.
+    pulled: Option<[Vec3; 2]>,
+    crossed: bool,
 }
 
 /// The body's points in the rest pose or in any other.
@@ -190,6 +201,8 @@ impl Limp {
             owed: 0.0,
             still: 0.0,
             asleep: false,
+            pulled: None,
+            crossed: false,
         };
         // The knees give way forward, and the top of the body goes further than the feet.
         let front = l.pelvis().z.with_y(0.0).normalize_or_zero();
@@ -219,6 +232,27 @@ impl Limp {
         self.age = self.age.min(LONGEST - 2.5);
     }
 
+    /// Pulled along by the hands: `by` are the left and the right hand of whoever does it. Nothing lets go.
+    pub fn pull(&mut self, by: Option<[Vec3; 2]>) {
+        if by.is_some() != self.pulled.is_some() {
+            self.wake();
+            // Once for the whole way: whichever hand is nearer, so that the arms do not cross.
+            self.crossed = by.is_some_and(|by| self.across(by[0] - by[1]) < 0.0);
+        }
+        self.pulled = by;
+    }
+
+    /// 1 if the left shoulder is to the `left` of the right one, -1 if it is the other way round.
+    fn across(&self, left: Vec3) -> f32 {
+        (self.at[SHOULDER[0]] - self.at[SHOULDER[1]]).normalize_or_zero().dot(left.normalize_or_zero())
+    }
+
+    /// The hands, first the one for the left hand of somebody who comes from `from` to pull.
+    pub fn hands(&self, from: Vec3) -> [Vec3; 2] {
+        let crossed = if self.pulled.is_some() { self.crossed } else { self.across(Vec3::Y.cross(self.middle() - from)) < 0.0 };
+        [0, 1].map(|i| self.at[HAND[i ^ usize::from(crossed)]])
+    }
+
     pub fn middle(&self) -> Vec3 {
         (self.at[HIP[0]] + self.at[HIP[1]] + self.at[WAIST] + self.at[NECK]) / 4.0
     }
@@ -238,7 +272,8 @@ impl Limp {
         Axes::new(self.at[SHOULDER[0]], self.at[SHOULDER[1]], self.at[NECK] - self.at[WAIST])
     }
 
-    pub fn step(&mut self, dt: f32, solids: &World, cars: &[Bumper]) {
+    /// `water` is the height of its surface, for bodies in it: they float.
+    pub fn step(&mut self, dt: f32, solids: &World, cars: &[Bumper], water: Option<f32>) {
         if self.asleep {
             let hit =
                 |c: &Bumper| c.velocity.length_squared() > 0.09 && self.at.iter().zip(RADIUS).any(|(p, r)| c.push(*p, r * 0.5).is_some());
@@ -253,37 +288,39 @@ impl Limp {
         let walls = solids.slide(middle.xz(), 1.4 * self.size, middle.y - 0.9, middle.y + 1.2).1.is_some();
         while self.owed >= STEP {
             self.owed -= STEP;
-            self.tick(solids, walls, cars);
+            self.tick(solids, walls, cars, water);
         }
         let fastest = self.speed.iter().map(|v| v.length_squared()).fold(0.0, f32::max).sqrt();
         self.still = if fastest < REST { self.still + dt } else { 0.0 };
         let lying = self.touching.iter().filter(|t| **t).count() >= 4;
-        if lying && (self.still > REST_SECONDS || self.age > LONGEST) {
+        if lying && self.pulled.is_none() && (self.still > REST_SECONDS || self.age > LONGEST) {
             self.asleep = true;
             self.speed = [Vec3::ZERO; POINTS];
         }
     }
 
-    fn tick(&mut self, solids: &World, walls: bool, cars: &[Bumper]) {
+    fn tick(&mut self, solids: &World, walls: bool, cars: &[Bumper], water: Option<f32>) {
         self.age += STEP;
         self.was = self.at;
         let (fast, high) = self.energy();
         // The longer it lies, the more it is held back, so that the last twitches die.
         let drag = 1.0 - STEP * (0.35 + 2.5 * ((self.age - 1.2) / 3.0).clamp(0.0, 1.0));
+        let mut floats = false;
         for i in 0..POINTS {
-            self.speed[i] = ((self.speed[i] - Vec3::Y * GRAVITY * STEP) * drag).clamp_length_max(26.0);
+            let wet = water.map_or(0.0, |w| ((w - self.at[i].y) / (2.0 * RADIUS[i] * self.size) + 0.5).clamp(0.0, 1.0));
+            floats |= wet > 0.0;
+            let pull = Vec3::Y * GRAVITY * (LIFT[i] * wet - 1.0);
+            self.speed[i] = ((self.speed[i] + pull * STEP) * (drag - WATER_DRAG * wet * STEP)).clamp_length_max(26.0);
             self.at[i] += self.speed[i] * STEP;
         }
-        // Knees that stand up in the air tip over to one side, and so do the hips of somebody who kneels on the face. Only what
-        // hardly moves is nudged, or the nudge would keep it going.
-        let side = (self.pelvis().x * (self.loose[4] - 0.41 * self.size).signum()).with_y(0.0) * STEP;
-        for (hip, knee) in HIP.into_iter().zip(KNEE).filter(|_| self.age > 0.5) {
-            let [slow_hip, slow_knee] = [hip, knee].map(|i| self.speed[i].length_squared() < 0.2);
-            if slow_knee && self.at[knee].y > self.at[hip].y + 0.12 * self.size {
-                self.speed[knee] += side * 5.0;
-            }
-            if slow_hip && self.at[hip].y > self.at[NECK].y.max(self.at[knee].y) + 0.10 * self.size {
-                self.speed[hip] += side * 7.0;
+        let (mut hands, mut work) = ([Vec3::ZERO; 2], 0.0f32);
+        if let Some(by) = self.pulled {
+            for i in 0..2 {
+                let was = self.was[HAND[i]];
+                let on = (by[i ^ usize::from(self.crossed)] - was).clamp_length_max(PULLED * STEP);
+                hands[i] = was + on;
+                // Enough to give all of the body the speed of the hands.
+                work = work.max(0.5 * MASS.iter().sum::<f32>() * on.length_squared() / (STEP * STEP));
             }
         }
         let mut held = [0.0f32; POINTS];
@@ -293,7 +330,7 @@ impl Limp {
             for (k, &(a, b)) in TONE.iter().enumerate().take(if tone > 0.0 { TONE.len() } else { 0 }) {
                 self.stick(a, b, self.tone[k], tone);
             }
-            if self.age < LOOSE_SECONDS {
+            if self.age < LOOSE_SECONDS && self.pulled.is_none() {
                 let share = 0.012 * (std::f32::consts::PI * self.age / LOOSE_SECONDS).sin();
                 // On the face, bent legs would lift the hips.
                 let legs = self.age < 0.35 || !self.face_down();
@@ -311,9 +348,12 @@ impl Limp {
             for (k, &(a, b)) in STICKS.iter().enumerate() {
                 self.stick(a, b, self.long[k], 1.0);
             }
+            if self.pulled.is_some() {
+                (self.at[HAND[0]], self.at[HAND[1]]) = (hands[0], hands[1]);
+            }
             // Asking the city is the dear part: once at the start, once for the final word.
             if round == 0 || round == ROUNDS - 1 {
-                self.look_down(solids, &mut floors);
+                self.look_down(solids, water, &mut floors);
             }
             for i in 0..POINTS {
                 let deep = floors[i] + RADIUS[i] * self.size - self.at[i].y;
@@ -321,6 +361,11 @@ impl Limp {
                     self.at[i].y += deep;
                     held[i] += deep;
                 }
+            }
+        }
+        if self.pulled.is_some() {
+            for (at, was) in self.at.iter_mut().zip(self.was) {
+                *at = was + (*at - was).clamp_length_max(PULLED_MOST * STEP);
             }
         }
         if walls {
@@ -371,10 +416,11 @@ impl Limp {
             }
             self.speed[i] = v;
         }
-        // Joints that pull against each other in a body folded up in a corner would throw it: only falls and cars make it faster.
+        // Joints that pull against each other in a body folded up in a corner would throw it: only falls, cars and those who pull
+        // make it faster.
         let (faster, higher) = self.energy();
-        let most = (fast + high - higher).max(0.0);
-        if faster > most && shoved.iter().all(|v| *v == Vec3::ZERO) {
+        let most = (fast + high - higher).max(0.0).max(work);
+        if faster > most && !floats && shoved.iter().all(|v| *v == Vec3::ZERO) {
             let less = (most / faster).sqrt();
             self.speed.iter_mut().for_each(|v| *v *= less);
         }
@@ -394,7 +440,8 @@ impl Limp {
 
     /// Moves `a` by `by` against `b`; the lighter one goes further.
     fn shift(&mut self, a: usize, b: usize, by: Vec3) {
-        let share = MASS[b] / (MASS[a] + MASS[b]);
+        let mass = |i: usize| if self.pulled.is_some() && HAND.contains(&i) { 1000.0 } else { MASS[i] };
+        let share = mass(b) / (mass(a) + mass(b));
         self.at[a] += by * share;
         self.at[b] -= by * (1.0 - share);
     }
@@ -451,10 +498,15 @@ impl Limp {
     }
 
     /// The floor under each point. The ground only ever pushes up, so a body on a slope or a stair is not rolled down it.
-    fn look_down(&mut self, solids: &World, floors: &mut [f32; POINTS]) {
+    fn look_down(&mut self, solids: &World, water: Option<f32>, floors: &mut [f32; POINTS]) {
         for (i, floor) in floors.iter_mut().enumerate() {
             let (p, was) = (self.at[i].xz(), self.was[i]);
             *floor = solids.ground(p, was.y + 0.35, 0.0);
+            // The city calls everything the height of the street, also where water is deeper than that.
+            if *floor == 0.0 && water.is_some_and(|w| w < 0.0) {
+                *floor = f32::NEG_INFINITY;
+                continue;
+            }
             // A floor over the middle of the ball is the side of a step or a kerb, or a deck to lie under: it stops, it does not lift.
             if *floor > was.y {
                 if solids.ground(was.xz(), was.y + 0.35, 0.0) < *floor - 0.02 {

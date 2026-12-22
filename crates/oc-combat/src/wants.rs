@@ -45,6 +45,11 @@ impl Default for AimHelp {
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Wields(pub &'static str);
 
+/// On somebody who carries a box, drags a body or swims: the weapon is put away, and no gun, blow, block or cover on foot until it is
+/// gone. Written by core.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HandsFull;
+
 /// How dark the screen is while the player is taken to the hospital or the station, 0 to 1, with a word on it. Drawn by the HUD.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Blackout {
@@ -79,6 +84,10 @@ pub struct CoverView {
     pub low: bool,
     /// 0 hidden to 1 looking out.
     pub out: f32,
+    /// Along the wall: the way they look out, or went last.
+    pub towards: Vec2,
+    /// They look round an edge and not over the wall.
+    pub round: bool,
 }
 
 /// On a small thing on the ground that the player picks up by walking over it. Drawn by the figures system from `Transform`: a

@@ -147,6 +147,10 @@ fn fog_at(distance: f32) -> f32 {
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var skins_sampler: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(3) var baked: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(4) var baked_sampler: sampler;
+// Four broken street lamps, two in each vector.
+@group(constants::MATERIAL_BIND_GROUP) @binding(5) var<uniform> dark: array<vec4<f32>, 2>;
+// Lamps that are not in the baked light: where the bulb is, and its reach on the ground. The first without one ends the list.
+@group(constants::MATERIAL_BIND_GROUP) @binding(6) var<uniform> bulbs: array<vec4<f32>, 8>;
 
 // Vertex codes; the same list is in src/look.rs.
 const LIT_WARM: u32 = 1u;
@@ -156,8 +160,9 @@ const LAMP: u32 = 4u;
 const SKY: u32 = 5u;
 const CAR: u32 = 6u;
 const BLOB: u32 = 7u;
-const WATER: u32 = 8u;
 const LIT_COOL: u32 = 9u;
+const PANE: u32 = 10u;
+const TRUNK: u32 = 11u;
 const SIGNAL: u32 = 16u;
 
 const TAG_DETAIL: u32 = 0x1000000u;
@@ -189,7 +194,12 @@ struct Varying {
 fn vertex(v: Vertex) -> Varying {
     var out: Varying;
     let world_from_local = get_world_from_local(v.instance);
-    let world = mesh_position_local_to_world(world_from_local, vec4<f32>(v.position, 1.0));
+    var world = mesh_position_local_to_world(world_from_local, vec4<f32>(v.position, 1.0));
+    if (u32(v.colour.a * 255.0 + 0.5) == TRUNK) {
+        // Far away a trunk is thinner than a pixel and would come and go: it grows to a bit more than one.
+        let pixel = distance(world.xyz, view.world_position.xyz) * 2.0 / (view.clip_from_view[1][1] * look.grid.y);
+        world = vec4<f32>(world.xyz + mesh_normal_local_to_world(v.normal.xyz, v.instance) * max(pixel * 0.55 - 0.1, 0.0), 1.0);
+    }
     out.clip = wobble(position_world_to_clip(world.xyz), world.y);
     out.world = world.xyz;
     out.normal = mesh_normal_local_to_world(v.normal.xyz, v.instance);
@@ -203,7 +213,28 @@ fn vertex(v: Vertex) -> Varying {
 
 // Red: how much sun the ground misses. Green: street lamp light.
 fn ground_light(at: vec2<f32>) -> vec2<f32> {
-    return textureSampleLevel(baked, baked_sampler, at / 1360.0 + 0.5, 0.0).rg;
+    var light = textureSampleLevel(baked, baked_sampler, at / 1360.0 + 0.5, 0.0).rg;
+    // A broken lamp's own light is taken out again, as `citymesh::bake` put it in.
+    for (var i = 0u; i < 2u; i++) {
+        let a = max(1.0 - dot(at - dark[i].xy, at - dark[i].xy) / 132.25, 0.0);
+        let b = max(1.0 - dot(at - dark[i].zw, at - dark[i].zw) / 132.25, 0.0);
+        light.y -= a * a + b * b;
+    }
+    return max(light, vec2<f32>(0.0));
+}
+
+// What `bulbs` give. The guards see as well by them as `light_at` in the hideouts crate says: the same pools.
+fn bulb_light(at: vec3<f32>, n: vec3<f32>) -> f32 {
+    var best = 0.0;
+    for (var i = 0u; i < 8u; i++) {
+        let bulb = bulbs[i];
+        if (bulb.w <= 0.0) { break; }
+        let way = bulb.xyz - at;
+        if (abs(way.y) > 6.0) { continue; }
+        let pool = clamp(1.6 * (1.0 - length(way.xz) / bulb.w), 0.0, 1.0);
+        best = max(best, pool * (0.45 + 0.55 * max(dot(n, normalize(way + vec3<f32>(0.0, 0.01, 0.0))), 0.0)));
+    }
+    return best;
 }
 
 // Rings of raindrops: how they tilt the water.
@@ -260,7 +291,8 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     var glow = 0.0;
     var shine = 0.0;
 
-    if (in.code == CAR) {
+    if (in.code == PANE && threshold > 0.5) { discard; }
+    if (in.code == CAR || in.code == PANE) {
         base = texel.rgb;
         let a = u32(texel.a * 255.0 + 0.5);
         if (a > 100u && a < 160u) {
@@ -311,21 +343,13 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         base *= select(0.22, 1.0, lamp == now);
     }
 
-    // ---- water: what is wet mirrors `reflects` of what stands over it
+    // ---- what is wet mirrors `reflects` of what stands over it
     let flat_ground = in.world.y < 2.4 && n.y > 0.7;
     var tilt = vec2<f32>(0.0);
     var reflects = 0.0;
     var soft = 0.0;
     let steep = pow(1.0 - clamp(-eye.y, 0.0, 1.0), 3.0);
-    if (in.code == WATER) {
-        let calm = 1.0 / (1.0 + distance * 0.025);
-        soft = smoothstep(50.0, 260.0, distance) * 0.8;
-        let slow = (noise(in.world.xz * 0.22 + seconds * 0.22) + noise(in.world.zx * 0.55 - seconds * 0.31) - 1.0) * (1.0 - soft);
-        let quick = noise(in.world.xz * 0.9 + seconds * 0.5) + noise(in.world.zx * 1.7 - seconds * 0.8) - 1.0;
-        tilt = vec2<f32>(slow * 0.16 + quick * 0.10, slow * 0.11 - quick * 0.13) * (0.1 + 0.9 * calm);
-        base *= 0.9 + 0.35 * slow;
-        reflects = 0.10 + 0.75 * steep;
-    } else if (look.wet.x > 0.0 && n.y > 0.7 && (in.tag & TAG_TINT) == 0u && in.code != CAR) {
+    if (look.wet.x > 0.0 && n.y > 0.7 && (in.tag & TAG_TINT) == 0u && in.code != CAR) {
         let street = in.layer >= 1u && in.layer <= 3u;
         base *= 1.0 - look.wet.x * select(0.14, 0.30, street);
         if (street && flat_ground) {
@@ -339,7 +363,6 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
             reflects = look.wet.x * mix(0.05 + 0.42 * steep, 0.16 + 0.70 * steep, puddle) * (1.0 - smoothstep(120.0, 240.0, distance));
         }
     }
-    if (in.code == WATER) { n = normalize(vec3<f32>(tilt.x, 1.0, tilt.y)); }
 
     // ---- light
     let ground = ground_light(in.world.xz);
@@ -355,7 +378,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         let pool = ground.y * clamp(1.15 - in.world.y / 6.5, 0.0, 1.0) * (0.62 + 0.38 * max(n.y, 0.0));
         light += LAMP_LIGHT * pool * 0.95 * lamps * (0.35 + 0.65 * night);
     }
-    light += beam(in.world, n) + spots(in.world, n);
+    light += beam(in.world, n) + spots(in.world, n) + LAMP_LIGHT * bulb_light(in.world, n) * 0.85 * (0.35 + 0.65 * night);
     var c = base * mix(light, vec3<f32>(1.0), glow);
 
     if (reflects > 0.0) {

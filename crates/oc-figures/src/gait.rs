@@ -21,6 +21,8 @@ pub struct Foot {
     /// Toes down.
     pub pitch: f32,
     pub lift: f32,
+    /// How the ground it comes down on rises: to the left and ahead, for a metre.
+    pub rise: Vec2,
     pub down: bool,
     /// The flight: where from, where to, how far along it is and how long it still takes.
     from: Vec3,
@@ -36,9 +38,22 @@ impl Foot {
     /// The ankle and the turn of the foot in the world.
     pub fn ankle(&self, f: &Frame) -> (Vec3, Quat) {
         let turn = Quat::from_rotation_y(self.yaw);
+        let turn = if self.rise == Vec2::ZERO { turn } else { turn * slope(self.rise) };
         let pivot = Vec3::Z * if self.pitch > 0.0 { f.ball } else { -f.heel };
         let whole = turn * Quat::from_rotation_x(self.pitch);
         (self.at + Vec3::Y * self.lift + turn * pivot + whole * (Vec3::Y * f.ankle - pivot), whole)
+    }
+
+    /// Turns the sole to the slope at its goal, not to steps.
+    fn feel(&mut self, f: &Frame, solids: &World, rate: f32) {
+        let turn = Quat::from_rotation_y(self.goal_yaw);
+        let high = |x: f32, z: f32| solids.ground((self.goal + turn * Vec3::new(x, 0.0, z)).xz(), self.goal.y + 0.2, 0.0) - self.goal.y;
+        let (heel, ball) = (high(0.0, -f.heel), high(0.0, f.ball));
+        let ahead = (ball - heel) / (f.ball + f.heel);
+        let left = (high(0.04, 0.0) - high(-0.04, 0.0)) / 0.08;
+        let even = (ball - ahead * f.ball).abs() < 0.015 && ahead.abs().max(left.abs()) < 0.75;
+        let rise = if even { Vec2::new(left, ahead) } else { Vec2::ZERO };
+        self.rise = if rise.distance_squared(self.rise) < 1e-6 { rise } else { self.rise.lerp(rise, rate) };
     }
 
     fn lift_off(&mut self) {
@@ -63,6 +78,11 @@ impl Foot {
         self.yaw = self.from_yaw + wrap(self.goal_yaw - self.from_yaw) * smooth(u);
         self.pitch = (self.from_pitch + kick * smooth(u / 0.25)) * (1.0 - smooth((u - 0.1) / 0.65)) - 0.26 * smooth((u - 0.6) / 0.4);
     }
+}
+
+/// A turn that lays the level on ground that rises like this.
+fn slope(rise: Vec2) -> Quat {
+    Quat::from_rotation_arc(Vec3::Y, Vec3::new(-rise.x, 1.0, -rise.y).normalize())
 }
 
 /// What the legs need to know in one step.
@@ -120,6 +140,7 @@ impl Gait {
         for i in 0..2 {
             self.feet[i].goal = self.home(f, g, i);
             self.feet[i].goal_yaw = g.yaw + g.stance[i].z;
+            self.feet[i].feel(f, g.solids, 1.0);
             self.feet[i].land();
         }
     }
@@ -194,6 +215,7 @@ impl Gait {
             (foot.lift, foot.down) = (0.0, false);
             foot.yaw += wrap(g.yaw + side * 0.08 - foot.yaw) * ease(10.0, g.dt);
             foot.pitch += (0.45 - 0.35 * lead - foot.pitch) * ease(10.0, g.dt);
+            foot.rise *= 1.0 - ease(10.0, g.dt);
         }
     }
 
@@ -231,8 +253,11 @@ impl Gait {
             // Set off with the foot in the air, or else with the one behind.
             let behind = usize::from((self.feet[0].at - self.feet[1].at).xz().dot(way) > 0.0);
             let first = self.feet.iter().position(|x| !x.down).unwrap_or(behind);
-            let flown = if self.feet[first].down { 0.0 } else { self.feet[first].u };
-            self.phase = (duty + flown * (1.0 - duty) - 0.5 * first as f32).rem_euclid(1.0);
+            // Its flight begins anew from where it is, or it would leap to its new goal.
+            let foot = &mut self.feet[first];
+            foot.at.y += foot.lift;
+            foot.lift_off();
+            self.phase = (duty - 0.5 * first as f32).rem_euclid(1.0);
         }
         self.phase = (self.phase + rate * g.dt).fract();
         for (i, side) in SIDE.into_iter().enumerate() {
@@ -274,6 +299,9 @@ impl Gait {
                 let foot = &mut self.feet[i];
                 (foot.goal, foot.left) = (goal, left);
                 foot.goal_yaw = g.yaw + (toward * 0.7).clamp(-0.6, 0.6) + side * 0.09;
+                if flown > 0.4 {
+                    foot.feel(f, g.solids, ease(24.0, g.dt));
+                }
                 foot.fly(g.dt, 0.050 + 0.19 * self.run + 0.03 * g.crouch, 0.10 + 0.45 * self.run);
             }
         }
@@ -285,7 +313,11 @@ impl Gait {
         let at = g.at + Vec3::new(self.velocity.x, 0.0, self.velocity.y) * time + flat(g.yaw, SIDE[i] * wide, 0.0);
         let high = |p: Vec3| g.solids.ground(p.xz(), self.base + STEP_UP + self.climb * time, 0.0);
         let ahead = flat(g.yaw, 0.0, 1.0);
-        let whole = |p: Vec3| [f.ball + 0.045, -f.heel].iter().all(|z| (high(p + ahead * *z) - p.y).abs() < 0.03);
+        // Heel and toes on one plane with the middle, level or not.
+        let whole = |p: Vec3| {
+            let (toes, heel) = (high(p + ahead * (f.ball + 0.045)) - p.y, high(p - ahead * f.heel) - p.y);
+            toes.abs().max(heel.abs()) < 0.03 || (toes / (f.ball + 0.045) + heel / f.heel).abs() < 0.1 && heel.abs() < 0.05
+        };
         let on = |by: f32| {
             let p = at + ahead * by;
             p.with_y(high(p))
@@ -304,6 +336,7 @@ impl Gait {
                 let foot = &mut self.feet[i];
                 (foot.goal, foot.goal_yaw) = (home, g.yaw + g.stance[i].z);
                 foot.left = foot.left.clamp(0.0, 0.22);
+                foot.feel(f, g.solids, ease(24.0, g.dt));
                 foot.fly(g.dt, 0.045, 0.05);
                 if foot.left <= 0.0 || foot.u > 0.999 {
                     foot.land();

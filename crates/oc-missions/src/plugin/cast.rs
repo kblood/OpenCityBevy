@@ -25,6 +25,8 @@ pub enum Job {
 const CORE: &str = "core";
 /// A body that has not appeared after this long never will.
 const PATIENCE: f64 = 8.0;
+/// Longer than anybody needs to get in, also past a driver who fights.
+const GRIP: f64 = 8.0;
 const WALK: f32 = 1.35;
 
 pub struct Extra {
@@ -39,6 +41,8 @@ pub struct Extra {
     leaving: Option<f64>,
     /// The player got in, so core owns it until we ask for it back.
     taken: Option<f64>,
+    /// Core has had it since then, and nobody sits in it yet.
+    gripped: Option<f64>,
     asked: f64,
 
     weapon: Option<String>,
@@ -49,6 +53,8 @@ pub struct Extra {
     pub fleeing: bool,
     /// Which place of a list they are going to.
     pub leg: usize,
+    /// How long they have stood at it.
+    pub pause: f32,
     path: Vec<Vec2>,
     path_to: Vec2,
     stood: f32,
@@ -157,7 +163,7 @@ impl Troupe {
             if who == hero.id
                 && let Some(e) = self.list.iter_mut().find(|e| e.entity == car)
             {
-                e.taken = Some(now);
+                (e.taken, e.gripped) = (Some(now), None);
             }
         }
         let ours: Vec<Entity> = self.list.iter().map(|e| e.entity).collect();
@@ -179,6 +185,15 @@ impl Troupe {
                     // The player's own hands: it is still the mission's car.
                     Some(since) if now - since < 1.5 && e.leaving.is_none() => {
                         st.release.write(Release { entity: e.entity, to: MISSIONS });
+                    }
+                    // The player is at the door: core has the car from the first grip and tells of it only when they sit.
+                    None if owner == CORE && e.car && e.leaving.is_none() => {
+                        let since = *e.gripped.get_or_insert(now);
+                        if now - since > GRIP {
+                            // They let go of it again.
+                            e.gripped = None;
+                            st.release.write(Release { entity: e.entity, to: MISSIONS });
+                        }
                     }
                     // A garage, a tow truck or anybody else has it now.
                     _ => return false,
@@ -258,6 +273,7 @@ impl Extra {
             there: false,
             leaving: None,
             taken: None,
+            gripped: None,
             asked: -10.0,
             weapon: None,
             seat: None,
@@ -265,6 +281,7 @@ impl Extra {
             alarmed: false,
             fleeing: false,
             leg: 0,
+            pause: 0.0,
             path: Vec::new(),
             path_to: Vec2::INFINITY,
             stood: 0.0,

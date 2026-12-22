@@ -4,7 +4,9 @@
 //! car this crate makes is in one list, [`cast::Troupe`], and leaves the city through it.
 
 mod cast;
+mod den;
 mod desk;
+mod scene;
 mod stage;
 mod story;
 #[cfg(test)]
@@ -33,13 +35,32 @@ pub struct MissionsPlugin;
 
 impl Plugin for MissionsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<SetWanted>().add_message::<Ignite>().add_message::<Douse>().init_resource::<Rings>().init_resource::<Goal>();
+        app.add_message::<SetWanted>()
+            .add_message::<Ignite>()
+            .add_message::<Douse>()
+            .init_resource::<Rings>()
+            .init_resource::<Goal>()
+            .init_resource::<RaceStreet>();
+        app.add_message::<RadioNews>().add_message::<Reserve>().add_message::<Reserved>().add_message::<Unreserve>();
+        app.add_message::<PlaceThing>()
+            .add_message::<SetAlarm>()
+            .add_message::<HideoutNews>()
+            .init_resource::<Hideouts>()
+            .init_resource::<Noticed>();
         let waiting = |town: Option<Res<Town>>, desk: Option<Res<Desk>>| town.is_some() && desk.is_none();
         let ready = |town: Option<Res<Town>>, desk: Option<Res<Desk>>| town.is_some() && desk.is_some();
         app.add_systems(Update, open.in_set(Phase::Think).run_if(waiting));
-        app.add_systems(Update, think.in_set(Phase::Think).run_if(ready));
+        app.add_systems(Update, (think, race_street).chain().in_set(Phase::Think).run_if(ready));
         app.add_systems(Update, (hear, save).in_set(Phase::React).run_if(ready));
     }
+}
+
+fn race_street(desk: Res<Desk>, mut street: ResMut<RaceStreet>) {
+    let now = match &desk.work {
+        Some(work::Work::Race { race, .. }) => Some(race.street()),
+        _ => None,
+    };
+    street.set_if_neq(RaceStreet(now));
 }
 
 /// Side work: `assets/missions/work/jobs.json`.
@@ -67,7 +88,7 @@ pub struct Desk {
     pub missions: BTreeMap<String, Mission>,
     pub jobs: Jobs,
     fares: Vec<Fare>,
-    /// Finished missions and how often. This is all that is saved.
+    /// Finished missions and how often, and what was chosen in them, as `mission/tag`. This is all that is saved.
     pub done: BTreeMap<String, u32>,
     /// The mission whose start the map shows, after "Take the job".
     pub tracked: Option<String>,
@@ -99,6 +120,8 @@ struct Heard {
     bumps: Vec<(Entity, f32)>,
     /// Who got into which car, on which seat.
     entered: Vec<(Entity, Entity, u8)>,
+    reserved: Vec<Reserved>,
+    hideouts: Vec<HideoutNews>,
 }
 
 fn flat(v: Vec3) -> Vec2 {
@@ -135,6 +158,7 @@ fn think(mut desk: ResMut<Desk>, mut stage: Stage) {
     stage.rings.0.clear();
     stage.blips.0.retain(|key, _| !key.starts_with(MISSIONS));
     *stage.goal = Goal::default();
+    stage.noticed.0 = 0.0;
     if std::mem::take(&mut desk.heard.restored) {
         restore(desk, &mut stage);
     }
@@ -152,13 +176,15 @@ fn think(mut desk: ResMut<Desk>, mut stage: Stage) {
     heard.shots.clear();
     heard.bumps.clear();
     heard.entered.clear();
+    heard.reserved.clear();
+    heard.hideouts.clear();
 }
 
 /// A save was loaded: nothing of the old game stays, and only finished missions come back.
 fn restore(desk: &mut Desk, stage: &mut Stage) {
     desk.troupe.clear(None, stage);
-    if let Some(story) = desk.story.take()
-        && story.playing()
+    if let Some(mut story) = desk.story.take()
+        && story.close(stage)
     {
         stage.ended.write(MissionEnded { id: story.run.mission.id.clone(), won: false });
     }
@@ -169,7 +195,7 @@ fn restore(desk: &mut Desk, stage: &mut Stage) {
     desk.fire = default();
     desk.phone.reset();
     desk.done = stage.saves.0.get(MISSIONS).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
-    desk.done.retain(|id, times| desk.missions.contains_key(id) && *times > 0);
+    desk.done.retain(|id, times| desk.missions.contains_key(id.split('/').next().unwrap_or(id)) && *times > 0);
 }
 
 fn hear(
@@ -179,6 +205,8 @@ fn hear(
     mut fired: MessageReader<Fired>,
     mut crashes: MessageReader<Crash>,
     mut entered: MessageReader<GotIn>,
+    mut reserved: MessageReader<Reserved>,
+    mut hideouts: MessageReader<HideoutNews>,
 ) {
     let heard = &mut desk.heard;
     if let Some(s) = setbacks.read().last() {
@@ -188,6 +216,8 @@ fn hear(
     heard.shots.extend(fired.read().map(|f| (f.by, flat(f.from), flat(f.to))));
     heard.bumps.extend(crashes.read().map(|c| (c.car, c.speed)));
     heard.entered.extend(entered.read().map(|g| (g.who, g.car, g.seat)));
+    heard.reserved.extend(reserved.read().cloned());
+    heard.hideouts.extend(hideouts.read().cloned());
 }
 
 fn save(desk: Res<Desk>, mut saving: MessageReader<Saving>, mut parts: ResMut<SaveParts>) {

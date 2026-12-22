@@ -1,17 +1,19 @@
-//! The rules that matter, without Bevy and without the city export.
+//! The rules that matter, without Bevy; all but one without the city export.
 
 use crate::{
     art, far,
     fx::{self, BITS, Burst, CarLamps, LIGHTS, MARKS, Pool, Spot},
     look::{self, Air, look},
     mesh::{Shape, code, facing},
-    roads::{Arm, Link, street_name},
+    roads::{Arm, Link, Roads, street_name},
     signals::{self, Shows},
     signs,
     wants::{BLOCK, Junction, Lamp, Light, SPOTS, Walk},
     weather::{Kind, Skies},
 };
 use glam::{Vec2, Vec3, Vec4};
+use oc_city::{collide::World, export::City};
+use std::path::Path;
 
 const SIGNS: &str = include_str!("../../../assets/sky/signs.json");
 const RETRO: &str = include_str!("../../../assets/sky/retro.wesl");
@@ -197,6 +199,12 @@ fn a_tracer_ends_where_the_shot_did_and_rubber_fades() {
     let line = draw(&pool);
     assert!(line.at.iter().any(|p| Vec3::from(*p).distance(from + way) < 0.2));
 
+    // One right past the eye stays a thin line there.
+    let (eye, mut pool) = (Vec3::new(5.0, 2.0, 5.0), Pool::default());
+    pool.burst(Burst::Tracer, eye + Vec3::new(0.3, 0.0, 20.0), Vec3::NEG_Z * 80.0, 1.0);
+    let near: Vec<Vec3> = draw(&pool).at.iter().map(|p| Vec3::from(*p)).filter(|p| p.distance(eye) < 1.0).collect();
+    assert!(!near.is_empty() && near.iter().all(|p| (p.x - eye.x - 0.3).hypot(p.y - eye.y) < 0.004), "{near:?}");
+
     let mut pool = Pool::default();
     pool.skid(Vec3::ZERO, Vec3::Z, 0.11, 0.8);
     let solid = |pool: &Pool| draw(pool).normal.first().map_or(0, |n| n[3]);
@@ -279,6 +287,30 @@ fn the_smaller_road_gives_way() {
     let cross = [arm(&small, 1.0, 0.0), arm(&small, -1.0, 0.0), arm(&small, 0.0, 1.0), arm(&small, 0.0, -1.0)];
     assert_eq!(gives(&cross), [false, false, true, true]);
     assert!(cross.iter().all(|a| signs::must_give_way("stop", a, &cross)));
+}
+
+/// Needs the exported city, which `tools/fetch-assets.mjs` fetches.
+#[test]
+fn no_post_stands_on_a_road_of_the_city() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export");
+    if !folder.join("graph.json").exists() {
+        eprintln!("SKIPPED: no {}", folder.display());
+        return;
+    }
+    let (city, roads) = (City::read(&folder).unwrap(), Roads::read(&folder).unwrap());
+    let signs = signs::build(&city, &World::from_city(&city), &roads, &[], &signals::layout(&city, &roads));
+    assert!(signs.count[2] > 100, "{:?}", signs.count);
+    for post in &signs.solids {
+        let p = Vec2::new(post.centre.x, post.centre.z);
+        for link in &roads.links {
+            for line in link.line.windows(2) {
+                let (a, b) = (Vec2::from(line[0]), Vec2::from(line[1]));
+                let t = ((p - a).dot(b - a) / a.distance_squared(b).max(1e-6)).clamp(0.0, 1.0);
+                let away = p.distance(a.lerp(b, t));
+                assert!(away > roads.kerb(link), "a post at {p}, {away} m from the middle of {}", link.id);
+            }
+        }
+    }
 }
 
 #[test]

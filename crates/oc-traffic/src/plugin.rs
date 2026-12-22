@@ -11,7 +11,7 @@ use crate::{
     signals::Pole,
     street::{Event, Kind, Street, Thing},
     temper::{AfterCrash, Fright, Rest, Wear, after_crash, at_gun},
-    wants::{CallWalk, PEOPLE, Signals, TRAFFIC},
+    wants::{CallWalk, ClosedStreet, PEOPLE, Signals, TRAFFIC},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use glam::Vec2;
@@ -29,6 +29,7 @@ pub struct TrafficPlugin;
 impl Plugin for TrafficPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Signals>()
+            .init_resource::<ClosedStreet>()
             .add_message::<CallWalk>()
             .add_systems(Update, open.in_set(Phase::Think).run_if(resource_exists::<Town>).before(see))
             .add_systems(Update, (see, think, fill).chain().in_set(Phase::Think).run_if(resource_exists::<Traffic>))
@@ -152,8 +153,15 @@ type OnStreet = Or<(With<Vehicle>, With<Person>)>;
 type Seen<'a> = (Entity, &'a Body, Option<&'a Vehicle>, Option<&'a Person>, Has<Player>, Option<&'a Seated>);
 
 /// Everything on the street that is not driven by us in its lane.
-fn see(mut traffic: ResMut<Traffic>, bodies: Query<Seen, OnStreet>, view: Option<Res<View>>, mut calls: MessageReader<CallWalk>) {
+fn see(
+    mut traffic: ResMut<Traffic>,
+    bodies: Query<Seen, OnStreet>,
+    view: Option<Res<View>>,
+    mut calls: MessageReader<CallWalk>,
+    shut: Res<ClosedStreet>,
+) {
     let t = &mut *traffic;
+    t.street.shut = shut.0;
     t.things.clear();
     t.walkers.clear();
     let player = bodies.iter().find(|b| b.4);

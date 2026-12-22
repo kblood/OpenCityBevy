@@ -2,6 +2,12 @@
 
 use bevy::prelude::*;
 
+pub use crate::{
+    figure::{Carries, Perch},
+    looks::FieldDress,
+    swim::{Afloat, Way},
+};
+
 /// On the two entities whose `Mesh3d` this crate fills with all people in sight: the crowd and the player. **Core answers** by
 /// adding its one material (`MeshMaterial3d<Retro>`) to them; until then nothing is drawn. The vertices are already in the world,
 /// and the contact shadows are part of the mesh, so core drops its own figures and their shadows.
@@ -16,6 +22,20 @@ pub enum FigureMesh {
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Wields(pub &'static str);
 
+/// Colours somebody wears instead of their own: the people of a gang. **Anyone** adds it.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Colours {
+    /// `0xrrggbb`
+    pub top: u32,
+    pub legs: u32,
+    /// A cap in this colour; `None` for a bare head.
+    pub hat: Option<u32>,
+}
+
+/// On whoever sits where nobody can see them, as in closed armour: they are not drawn. **Core** writes it.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Inside;
+
 /// How somebody stands besides their `Act`. **Core** writes `crouch` for walkers, **combat** writes `lean` behind cover. Without
 /// it the player crouches while `Action::Crouch` is down.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
@@ -25,10 +45,13 @@ pub struct Stance {
     pub lean: f32,
 }
 
-/// Where a rider touches what they ride, in the world: `Bike::rider` of the vehicles crate as a component. **Core** writes it on
-/// `Seated` people each frame in `Phase::Move`. Without it everybody sits as in a car, which is right for cars.
+/// Where a rider touches what they ride, in the world: `Bike::rider` of the vehicles crate and `Rider` of the water crate as a
+/// component. **Core** writes it on `Seated` people each frame in `Phase::Move`. Without it everybody sits as in a car, which is
+/// right for cars.
 #[derive(Component, Clone, Copy, Debug)]
 pub struct Rides {
+    /// `Sit` on bikes, which lean by themselves; in boats the `pose` of the seat.
+    pub pose: Perch,
     pub seat: Vec3,
     pub turn: Quat,
     /// Left, right.
@@ -54,3 +77,21 @@ pub struct Muzzle(pub Vec3);
 /// `Pickup`) adds it; this crate draws it, slowly turning.
 #[derive(Component, Clone, Debug)]
 pub struct Loose(pub String);
+
+/// On everybody in a car whose gun is out of the window: they lean out and hold it along `way`. **Combat** writes it (its own
+/// component of this name) and takes it away again; `Act` is then `Aim`, `Fire` or `Reload` instead of `Sit`.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct CarAim {
+    /// The gun, in the world.
+    pub from: Vec3,
+    /// Where it points, length 1.
+    pub way: Vec3,
+}
+
+/// On somebody limp whom `by` pulls along by the hands. The pull is all in the picture: the body goes where those hands are, `by`
+/// turns round to it and walks backwards. **Core** copies it from the hideouts' `Dragged` (there `by` is always the player) and
+/// takes it away with it. Who moves `Body` stays the same.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Dragged {
+    pub by: Entity,
+}

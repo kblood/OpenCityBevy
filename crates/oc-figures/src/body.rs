@@ -125,6 +125,7 @@ fn wear(l: &Looks) -> Wear {
         Top::Dress => Wear { sleeve: 1.24, skirt: Some(0.58), thick: 0.002, belt: Some(l.trim), ..plain },
         Top::Uniform => Wear { hem: 0.97, belt: Some(0x17181c), collar: Some(shade(l.cloth, 0.85)), thick: 0.008, ..plain },
         Top::Turnout => Wear { collar: Some(shade(l.cloth, 0.75)), thick: 0.018, band: true, ..plain },
+        Top::Field => Wear { hem: 0.97, belt: Some(shade(l.cloth, 0.6)), collar: Some(shade(l.under, 0.9)), thick: 0.026, ..plain },
     };
     if l.legs == Legs::Skirt && w.skirt.is_none() {
         w.skirt = Some(0.60);
@@ -219,6 +220,7 @@ impl Tailor<'_> {
                 y if (0.95..1.0).contains(&y) && belt.is_some() => belt.unwrap_or(0),
                 y if y < hem => l.leg_cloth,
                 y if k == 0 && y > 0.95 && open.is_some() => open.unwrap_or(0),
+                y if y > 1.42 && l.top == Top::Field => l.under,
                 y if y > 1.42 && matches!(l.top, Top::Tee | Top::Tank | Top::Dress) => {
                     if l.top == Top::Tee {
                         l.cloth
@@ -245,7 +247,7 @@ impl Tailor<'_> {
                 _ => &[1.458, 1.40, 1.28, 1.14, 0.89],
             };
             let rings: Vec<Ring> = cuts.iter().map(|&y| self.arm_ring(i, y)).collect();
-            let vest = l.top == Top::Vest;
+            let vest = matches!(l.top, Top::Vest | Top::Field);
             let paint = |j: usize, _: usize| {
                 let y: f32 = (cuts[j] + cuts[j + 1]) / 2.0;
                 Some(match y {
@@ -296,15 +298,22 @@ impl Tailor<'_> {
         for (i, side) in SIDE.into_iter().enumerate() {
             let hidden = self.w.skirt.is_some();
             let cloth = l.legs == Legs::Trousers && !(l.top == Top::Dress);
+            let boots = l.top == Top::Field;
             let cuts: &[f32] = match (l.legs, hidden) {
+                _ if boots => &[0.92, 0.70, 0.50, 0.27, 0.24, 0.07],
                 (Legs::Shorts, _) => &[0.92, 0.71, 0.56, 0.50, 0.34, 0.07],
                 (_, true) => &[0.74, 0.50, 0.34, 0.07],
                 _ => &[0.92, 0.70, 0.50, 0.34, 0.07],
             };
-            let rings: Vec<Ring> = cuts.iter().map(|&y| self.leg_ring(i, y, cloth || (l.legs == Legs::Shorts && y > 0.55))).collect();
+            let wide = |y: f32| if boots { y > 0.25 } else { cloth || l.legs == Legs::Shorts && y > 0.55 };
+            let rings: Vec<Ring> = cuts.iter().map(|&y| self.leg_ring(i, y, wide(y))).collect();
             let paint = |j: usize, _: usize| {
                 let y: f32 = (cuts[j] + cuts[j + 1]) / 2.0;
-                Some(if cloth || (l.legs == Legs::Shorts && y > 0.56) { l.leg_cloth } else { l.skin })
+                Some(match y {
+                    y if boots && y < 0.25 => l.shoe,
+                    y if cloth || l.legs == Legs::Shorts && y > 0.56 => l.leg_cloth,
+                    _ => l.skin,
+                })
             };
             self.s.tube(&rings, 6, 0.9, paint);
             let (foot, at) = (Skin::on(LEG[i] + 2), Vec3::new(side * self.hips, 0.0, 0.052));
@@ -374,7 +383,13 @@ impl Tailor<'_> {
         if bare {
             self.s.lid(&rings[5], 8, HEAD_BOXY, true, if l.cut == Cut::Buzz { stubble } else { l.skin });
         }
-        for side in SIDE {
+        if let Some(glass) = l.goggles {
+            let at = self.face(0.0, 1.643, -0.012);
+            let size = Vec2::new(0.138, 0.046);
+            self.s.block(at, size, size * 0.96, 0.042, 0.0, Quat::IDENTITY, on, FRONT | LEFT | RIGHT | UNDER, glass);
+        }
+        let covered = l.hat.is_some_and(|h| h.shape == HatShape::Field);
+        for side in SIDE.into_iter().filter(|_| l.goggles.is_none()) {
             let eye = self.face(side * 0.029, 1.662, 0.002);
             match l.glasses {
                 Some(dark) => self.s.plate(eye + Vec3::Z * 0.006, Vec3::X * 0.021, Vec3::Y * 0.014, on, dark),
@@ -382,7 +397,7 @@ impl Tailor<'_> {
             }
             let brow = self.face(side * 0.029, 1.690, 0.003);
             self.s.plate(brow, Vec3::X * 0.016, Vec3::Y * 0.0045, on, shade(l.hair, 0.9));
-            if matches!(l.cut, Cut::Bald | Cut::Buzz | Cut::Short | Cut::Quiff) {
+            if !covered && matches!(l.cut, Cut::Bald | Cut::Buzz | Cut::Short | Cut::Quiff) {
                 let ear = self.skull(1.655, 0.0);
                 let at = Vec3::new(side * (ear.half.x * 0.96), ear.at.y - 0.028, ear.at.z - 0.004);
                 let faces = FRONT | BACK | if side > 0.0 { LEFT } else { RIGHT };
@@ -545,6 +560,14 @@ impl Tailor<'_> {
                     Some(if i == 1 { band } else { colour })
                 });
             }
+            HatShape::Field => {
+                // Open over the face, down to the neck behind.
+                self.shell(&[(1.622, 0.026), (1.692, 0.034), (1.716, 0.037), (1.772, 0.050), (1.816, 0.028)], true, |i, k| match i {
+                    0 => (2..=6).contains(&k).then_some(colour),
+                    1 => Some(band),
+                    _ => Some(colour),
+                });
+            }
             HatShape::Sun => {
                 self.shell(&[(1.676, 0.110), (1.702, 0.014), (1.728, 0.016), (1.800, 0.006)], true, |i, _| {
                     Some(if i == 1 { band } else { colour })
@@ -595,6 +618,18 @@ impl Tailor<'_> {
                 self.strip(true, 0.0, 0.080, &[1.24, 1.29], 0.004, l.trim);
             }
             Top::Tee if l.trim != l.cloth => self.strip(false, 0.0, 0.078, &[1.20, 1.29, 1.33], 0.003, l.trim),
+            Top::Field => {
+                let on = torso_skin(1.05);
+                for (x, ends) in [(0.092f32, LEFT | RIGHT), (0.0, 0), (-0.092, LEFT | RIGHT)] {
+                    let (_, z, ahead) = self.torso(1.06);
+                    let at = Vec3::new(x, 1.005, ahead + z * front(TORSO_BOXY) + 0.010);
+                    let size = Vec2::new(0.078, 0.042);
+                    self.s.block(at, size, size, 0.115, 0.0, Quat::IDENTITY, on, FRONT | TOP | ends, shade(l.cloth, 0.78));
+                }
+                // No insignia: a level dash and a dot.
+                self.strip(false, 0.070, 0.030, &[1.333, 1.349], 0.004, l.trim);
+                self.strip(false, 0.120, 0.008, &[1.333, 1.349], 0.004, l.trim);
+            }
             Top::Hoodie => {
                 let (_, z, ahead) = self.torso(1.44);
                 let at = Vec3::new(0.0, 1.405, ahead - z * 0.75 - 0.012);
@@ -620,6 +655,25 @@ impl Tailor<'_> {
                 self.s.block(at, Vec2::new(0.270, 0.135), Vec2::new(0.220, 0.090), 0.370, 0.014, Quat::IDENTITY, shoulder, ALL, colour);
                 for side in [1.0f32, -1.0] {
                     self.strip(false, side * 0.105, 0.017, &[1.10, 1.29, 1.42], 0.006, shade(colour, 0.7));
+                }
+            }
+            Some((Extra::Pack, colour)) => {
+                let at = Vec3::new(0.0, 1.02, ahead - deep - 0.065);
+                self.s.block(
+                    at,
+                    Vec2::new(0.310, 0.170),
+                    Vec2::new(0.280, 0.140),
+                    0.350,
+                    0.010,
+                    Quat::IDENTITY,
+                    shoulder,
+                    ALL & !FRONT,
+                    colour,
+                );
+                let (at, roll) = (at + Vec3::new(0.0, 0.350, 0.005), Vec2::new(0.380, 0.115));
+                self.s.block(at, roll, roll, 0.110, 0.0, Quat::IDENTITY, shoulder, ALL & !UNDER, l.under);
+                for side in [1.0f32, -1.0] {
+                    self.strip(false, side * 0.128, 0.015, &[1.14, 1.29, 1.42], 0.005, shade(colour, 0.7));
                 }
             }
             Some((Extra::Apron, colour)) => {
@@ -687,7 +741,8 @@ pub fn far(l: &Looks) -> Shape {
     });
     let bare = l.cut == Cut::Bald && l.hat.is_none();
     let top = l.hat.map_or(if bare { l.skin } else { l.hair }, |h| h.colour);
-    let head = [t.skull(1.533, 0.004), t.skull(1.690, 0.006), t.skull(1.790, if l.hat.is_some() { 0.05 } else { 0.03 })];
+    let brim = if l.hat.is_some_and(|h| h.shape == HatShape::Field) { (1.650, 0.030) } else { (1.690, 0.006) };
+    let head = [t.skull(1.533, 0.004), t.skull(brim.0, brim.1), t.skull(1.790, if l.hat.is_some() { 0.05 } else { 0.03 })];
     t.s.tube(&head, 4, 0.5, |i, k| {
         Some(if i == 1 {
             top
@@ -702,7 +757,7 @@ pub fn far(l: &Looks) -> Shape {
         let arm = |y: f32, r: f32, bone: usize| Ring::new(Vec3::new(side * (t.shoulders + 0.01), y, -0.005), r, r, Skin::on(bone));
         let sleeve = if t.w.sleeve > 1.0 {
             l.skin
-        } else if l.top == Top::Vest {
+        } else if matches!(l.top, Top::Vest | Top::Field) {
             l.under
         } else {
             l.cloth
@@ -712,6 +767,10 @@ pub fn far(l: &Looks) -> Shape {
         let leg = [leg(0.92, 0.095, Skin::on(LEG[i])), leg(0.50, 0.074, leg_skin(i, 0.5)), leg(0.0, 0.064, Skin::on(LEG[i] + 2))];
         let bare = l.legs != Legs::Trousers || l.top == Top::Dress;
         t.s.tube(&leg, 3, 1.0, |j, _| Some(if bare && (j == 1 || l.legs != Legs::Shorts) { l.skin } else { l.leg_cloth }));
+    }
+    if let Some((Extra::Pack, colour)) = l.extra {
+        let (low, high) = (Vec2::new(0.310, 0.170), Vec2::new(0.340, 0.140));
+        t.s.block(Vec3::new(0.0, 1.02, -0.19), low, high, 0.42, 0.01, Quat::IDENTITY, Skin::on(CHEST), ALL & !(FRONT | UNDER), colour);
     }
     if let Some(end) = t.w.skirt {
         let (x, z, ahead) = t.torso(0.95);

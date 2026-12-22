@@ -9,7 +9,7 @@
 use crate::bikes::BikeSpec;
 use crate::{G, forward, left, smooth};
 use glam::{EulerRot, Quat, Vec2, Vec3};
-use oc_city::collide::{Plan, World, stay_in_world};
+use oc_city::collide::{Plan, World};
 use std::f32::consts::TAU;
 
 const GRIP: f32 = 1.22;
@@ -185,6 +185,38 @@ impl Bike {
     pub fn pick_up(&mut self) {
         let (at, yaw) = (self.at, self.yaw);
         *self = Bike::new(at, yaw);
+    }
+
+    /// Nobody holds it: it falls over where it is.
+    pub fn lay_down(&mut self) {
+        self.throw(Fall::Leaned);
+    }
+
+    /// It stands on its stand or lies on its side, and nothing moves any more.
+    pub fn still(&self) -> bool {
+        let settled = if self.fall.is_some() {
+            self.lean.abs() > DOWN_LEAN - 0.02
+        } else {
+            self.foot_down && (self.lean - FOOT_LEAN).abs() < 0.02 && self.pitch == 0.0
+        };
+        settled && self.velocity.length() < 0.05 && self.yaw_rate.abs() < 0.05 && self.drop == 0.0
+    }
+
+    /// Somebody else moves it, for example along a lane: leans it into its turns and rolls the wheels.
+    pub fn follow(&mut self, spec: &BikeSpec, at: Vec3, yaw: f32, velocity: Vec2, yaw_rate: f32, dt: f32) {
+        (self.at, self.yaw, self.velocity, self.yaw_rate) = (at, yaw, velocity, yaw_rate);
+        let speed = self.speed();
+        self.foot_down = speed.abs() < 0.13;
+        let held = (yaw_rate * speed / G).atan().clamp(-spec.max_lean, spec.max_lean);
+        let lean = if self.foot_down { FOOT_LEAN } else { held };
+        self.lean += (lean - self.lean) * (6.0 * dt).min(1.0);
+        let steer = if speed > 1.0 { (yaw_rate * spec.wheelbase / speed).atan() } else { 0.0 };
+        self.steer += (steer.clamp(-0.5, 0.5) - self.steer) * (8.0 * dt).min(1.0);
+        for (turn, radius) in self.turn.iter_mut().zip(spec.radius) {
+            *turn = (*turn + speed / radius * dt) % TAU;
+        }
+        self.tread = [speed; 2];
+        (self.pitch, self.fall, self.impact) = (0.0, None, 0.0);
     }
 
     /// The whole step: riding, walls and ground. `grip` is 1 on dry asphalt.
@@ -384,6 +416,18 @@ impl Bike {
         force
     }
 
+    /// What full throttle gives in this gear at a speed, and what the engine takes away without any, both in m/s².
+    fn pulls(&self, spec: &BikeSpec, speed: f32) -> (f32, f32) {
+        let ratio = spec.ratios[self.gear - 1] * spec.primary * spec.last;
+        let share = ratio / spec.radius[1] / spec.all_up();
+        let coupled = speed.max(0.0) / spec.radius[1] * 60.0 / TAU * ratio;
+        let launch = spec.peak_torque_rpm * 0.9;
+        let clutch = 0.58 + 0.42 * (coupled / launch).clamp(0.0, 1.0);
+        let full = torque(spec, coupled.clamp(launch, spec.redline_rpm)) * spec.efficiency * clutch;
+        let drag = spec.peak_torque * 0.14 * ((coupled - spec.idle_rpm) / 1800.0).clamp(0.0, 1.0);
+        (full * share, drag * share)
+    }
+
     /// Spins one wheel and returns its tyre's force on the bike.
     fn wheel(&mut self, i: usize, t: &Tyre, limit: f32, motor: f32, brake: f32, rolling: f32, spec: &BikeSpec, dt: f32) -> Vec2 {
         let heavy = WHEEL_INERTIA / (spec.radius[i] * spec.radius[i]);
@@ -485,7 +529,7 @@ impl Bike {
             self.hit(into, c.normal);
         }
         let p = Vec2::new(self.at.x, self.at.z);
-        let kept = stay_in_world(p, spec.size[2] / 2.0);
+        let kept = world.keep_wheels(p, spec.size[2] / 2.0);
         if kept != p {
             let out = (kept - p).normalize_or_zero();
             self.velocity -= out * self.velocity.dot(out).min(0.0);
@@ -625,8 +669,9 @@ pub fn aids(spec: &BikeSpec, mut ride: Ride, bike: &Bike, grip: f32) -> Ride {
     }
     if ride.throttle > 0.0 {
         let allowed = (0.4 * room).min(0.2 * G * rear_arm / spec.centre.y);
-        let pull = G.min(spec.peak_power / (spec.all_up() * v.max(1.0)));
-        ride.throttle *= 1.0 + ((allowed / pull).min(1.0) - 1.0) * leaned;
+        // As much gas as really gives that, or a rider who tugs left and right would never get faster.
+        let (full, drag) = bike.pulls(spec, v);
+        ride.throttle *= 1.0 + (((allowed + drag) / (full + drag).max(0.1)).min(1.0) - 1.0) * leaned;
     }
     ride
 }
@@ -694,6 +739,17 @@ mod tests {
                 }
                 assert!(b.fall.is_none(), "{} at {speed} with {drive}: {:?}", spec.id, b.fall);
             }
+        }
+    }
+
+    #[test]
+    fn it_picks_up_speed_between_left_and_right() {
+        for (spec, least) in BIKES.iter().zip([10.0, 8.0]) {
+            let mut b = Bike::rolling(Vec3::ZERO, 0.0, 5.0);
+            for part in 0..6 {
+                run(&mut b, spec, &World::default(), 0.9, keys(1.0, if part % 2 == 0 { 1.0 } else { -1.0 }));
+            }
+            assert!(b.fall.is_none() && b.speed() > least, "{}: {} {:?}", spec.id, b.speed(), b.fall);
         }
     }
 

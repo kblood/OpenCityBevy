@@ -77,7 +77,7 @@ const PICKUP_SECONDS: f32 = 1.65;
 const HOSE_REACH: f32 = 12.0;
 const HOSE_SECONDS: f32 = 2.1;
 const IGNITE_REACH: f32 = 30.0;
-const FIRE_SECONDS: f32 = 26.0;
+pub const FIRE_SECONDS: f32 = 26.0;
 const HOSPITAL_REACH: f32 = 5.2;
 
 /// Kerb places on streets around `depot` where calls come from, nearest first.

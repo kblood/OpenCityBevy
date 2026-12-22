@@ -1,0 +1,48 @@
+{
+  "id": "final-notice",
+  "name": "Final Notice",
+  "giver": "Bertrand Loom",
+  "giver_seed": 4901,
+  "about": "The recovery desk has one car for you today, and one address. Please be punctual. The bank always is.",
+  "pays": 60,
+  "start": "spawn",
+  "people": {
+    "owner": { "name": "the owner", "seed": 4911, "at": [159.29, 270.0], "yaw": 3.1416, "does": "waits" }
+  },
+  "cars": {
+    "mote": { "name": "the Mote", "model": "mote_hatch", "paint": "#8fae9b", "at": [156.79, 279.0], "yaw": 3.1416 }
+  },
+  "goals": [
+    { "goal": "talk", "text": "Listen to your boss.",
+      "lines": [
+        "Loom: Marrow. A Mote Hatch, three payments behind. The keys are in it.",
+        "Remy: Does the owner know?",
+        "Loom: The owner has had nine letters. The tenth is you.",
+        "Loom: Bring it to the bank. There is one more address after that."
+      ] },
+    { "goal": "talk", "with": ["owner"], "radius": 9.0, "text": "Find the owner of the Mote.",
+      "lines": [
+        "Owner: You're from the bank. You have the face for it.",
+        "Remy: I'm sorry. I only drive.",
+        "Owner: And who writes the list?",
+        "Remy: Somebody with a pen.",
+        "Owner: The heater sticks. You have to hit it. Gently. She's a good car."
+      ] },
+    { "goal": "enter", "car": "mote", "text": "Get into the Mote." },
+    { "goal": "deliver", "to": [90.0, 129.791], "car": "mote", "shape": ["mote", 0.5], "text": "Bring the Mote to the bank.",
+      "says": ["Loom: The bank prefers its cars without surprises. Drive nicely."] },
+    { "goal": "go", "to": "shop-diner-1-door", "radius": 3.0, "text": "Walk to the last address on the list.",
+      "says": ["Loom: The last one is a few doors along. A diner. Put the notice on the door.", "Remy: Which diner?"] },
+    { "goal": "talk", "to": "shop-diner-1-door", "radius": 9.0, "text": "Read the notice.",
+      "lines": [
+        "Remy: There's a mistake. This says Marrow.",
+        "Loom: Then it is spelled correctly.",
+        "Remy: I never signed this.",
+        "Loom: It has your signature on it. That is what signing is.",
+        "Remy: Mr Loom, I work for you.",
+        "Loom: Ah. About that. We don't employ people with debts. It looks careless."
+      ] }
+  ],
+  "thanks": "Your last wage of $n is paid. Your loan is $21,400. We wish you a solvent future.",
+  "news": { "low-tide": "The Marrow Diner got a letter today. The pancakes got nothing." }
+}
