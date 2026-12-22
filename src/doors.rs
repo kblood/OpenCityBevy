@@ -23,6 +23,8 @@ pub const HOLD: f32 = 25.0 / 3.6;
 /// How near the driver's door must be, and how much further when the car may still roll.
 const REACH: f32 = 2.45;
 const ROLLING: f32 = 1.0;
+/// Farther from the door than this nobody gets in, also when they touch the car, such as at the back of a truck.
+const AT_HAND: f32 = REACH + ROLLING + 1.5;
 const CHASE_REACH: f32 = 6.0;
 const CHASE_LOST: f32 = 12.0;
 const CHASE_SECONDS: f32 = 6.0;
@@ -226,7 +228,7 @@ pub(crate) fn answer_get_in(
         let far = |side: f32| p.distance(door(car, model, g.seat, side));
         // The driver's seat can be reached from the pavement side too, over the other seat.
         let side = if far(-own) + 0.8 < far(own) { -own } else { own };
-        let reach = if player { REACH + ROLLING + 1.5 } else { 9.0 };
+        let reach = if player { AT_HAND } else { 9.0 };
         if speed > TAP || far(side) > reach || (body.at.y - car.position.y).abs() > 1.6 {
             continue;
         }
@@ -609,7 +611,7 @@ pub(crate) fn player_at_door(
             let d = to.length();
             let touching = gap(car, model, feet) < 1.5 && speed <= TAP;
             let score = d + 0.35 * (1.0 - to.normalize_or_zero().dot(ahead));
-            if d > reach && !touching || best.is_some_and(|b| b.0 <= score) {
+            if d > if touching { AT_HAND } else { reach } || best.is_some_and(|b| b.0 <= score) {
                 continue;
             }
             let start = body.at + Vec3::Y * 1.0;

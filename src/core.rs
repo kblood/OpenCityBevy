@@ -843,7 +843,7 @@ mod tests {
     /// The real systems on an empty plain with some boxes, 60 frames a second.
     fn plain(boxes: Vec<Obb>) -> App {
         let read = |id: &str| Model::read(&Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("assets/cars/{id}.json"))).unwrap();
-        let models = Arc::new(vec![read(CARS[0]), read(CARS[3])]);
+        let models = Arc::new(vec![read(CARS[0]), read(CARS[3]), read(CARS[5])]);
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, CorePlugin))
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_nanos(16_666_667)))
@@ -957,6 +957,43 @@ mod tests {
             assert_eq!(get::<Vehicle>(&app, entity).seats[0], Some(me), "{owner}");
             assert_eq!(people(&mut app), before, "{owner}: nobody came out");
             assert!(app.world().resource::<Heard>().0.iter().any(|h| h.starts_with("GotIn") && h.contains("pulled_out: None")));
+        }
+    }
+
+    #[test]
+    fn a_car_at_hand_can_be_entered_from_wherever_the_prompt_shows() {
+        for model in ["tolvan_box", "mote_hatch"] {
+            let (mut offered, mut far) = (0, 0);
+            for n in 0..12 {
+                // Along the driver's side, from the nose to the tail.
+                let mut app = plain(vec![]);
+                let me = me(&app);
+                let entity = app.world_mut().spawn_empty().id();
+                let at = Vec3::new(-2.2, 0.0, 5.0 - n as f32);
+                send(
+                    &mut app,
+                    MakeCar {
+                        entity,
+                        owner: "economy",
+                        model: model.into(),
+                        paint: 0,
+                        keeper: Keeper::Civilian,
+                        at,
+                        yaw: 0.0,
+                        motion: Motion::Still,
+                    },
+                );
+                run(&mut app, 0.1);
+                if app.world().resource::<Game>().reach != Some(entity) {
+                    far += 1;
+                    continue;
+                }
+                offered += 1;
+                keys(&mut app, &[Action::EnterCar], Vec2::ZERO);
+                run(&mut app, 6.0);
+                assert_eq!(get::<Vehicle>(&app, entity).seats[0], Some(me), "{model} from {at}");
+            }
+            assert!(offered > 2 && far > 1, "{model}: {offered} {far}");
         }
     }
 
