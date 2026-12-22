@@ -44,7 +44,7 @@ impl Plugin for HuntingPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Lodge>().init_resource::<Arms>().init_resource::<ArmsFull>().init_resource::<Walls>().init_resource::<Sign>();
         app.init_resource::<Season>().init_resource::<Hunt>();
-        app.add_message::<Quarry>().add_message::<Felled>().add_message::<Trod>().add_message::<TakeWeapon>();
+        app.add_message::<Quarry>().add_message::<DeadGame>().add_message::<Trod>().add_message::<TakeWeapon>();
         app.add_systems(Startup, make_meshes);
         let there = resource_exists::<Town>;
         // The title and the pause stop `Think`; another game is loaded there, too. What the animals are told is a frame old.
@@ -493,7 +493,7 @@ struct Out<'w> {
     crimes: MessageWriter<'w, Crime>,
     gives: MessageWriter<'w, GiveWeapon>,
     takes: MessageWriter<'w, TakeWeapon>,
-    hauls: MessageWriter<'w, Felled>,
+    hauls: MessageWriter<'w, DeadGame>,
     quarry: MessageWriter<'w, Quarry>,
     moves: MessageWriter<'w, Teleport>,
     make: MessageWriter<'w, MakePerson>,
@@ -526,7 +526,7 @@ fn say(
                 out.sounds.write(PlaySound { name: name.into(), at: Some(at), volume, pitch: 1.0 });
             }
             News::Pay { amount, why } => _ = out.pays.write(Pay { amount, why: why.into() }),
-            News::Haul { kind, id, at, yaw, hidden } => _ = out.hauls.write(Felled { kind, id, at, yaw, hidden }),
+            News::Haul { kind, id, at, yaw, hidden } => _ = out.hauls.write(DeadGame { kind, id, at, yaw, hidden }),
             News::Taken { kind, id, at } => {
                 out.quarry.write(Quarry { kind, id, size: 0.0, at, by: me, state: State::Taken });
             }

@@ -60,7 +60,7 @@ impl Plugin for WildlifePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Swell>().init_resource::<InWater>().init_resource::<Bulk>().init_resource::<Backs>();
         app.init_resource::<Season>().init_resource::<Hunt>();
-        app.add_message::<Quarry>().add_message::<Felled>().add_message::<Trod>();
+        app.add_message::<Quarry>().add_message::<DeadGame>().add_message::<Trod>();
         app.init_resource::<Wildlife>().add_message::<Brake>().add_message::<Bump>().add_systems(Startup, make_mesh);
         let there = resource_exists::<Town>;
         // The title and the pause stop `Think`; saves and missions come then, too.
@@ -238,7 +238,7 @@ fn hunted(season: &Season, hunt: &Hunt) -> Hunted {
 }
 
 /// Dead game goes where the hunt has it, after everybody and every car has moved.
-fn carcasses(mut wild: ResMut<Wildlife>, mut hauls: MessageReader<Felled>, mut quarry: MessageReader<Quarry>) {
+fn carcasses(mut wild: ResMut<Wildlife>, mut hauls: MessageReader<DeadGame>, mut quarry: MessageReader<Quarry>) {
     if hauls.is_empty() && quarry.is_empty() {
         return;
     }

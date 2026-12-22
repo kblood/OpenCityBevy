@@ -6,7 +6,7 @@ use std::sync::Arc;
 /// What was sent, for the tests to look at.
 #[derive(Resource, Default)]
 struct Heard {
-    hauls: Vec<Felled>,
+    hauls: Vec<DeadGame>,
     taken: Vec<u32>,
     gives: Vec<String>,
     paid: i64,
@@ -19,7 +19,7 @@ fn core(
     (mut clock, mut prompt, mut wallet): (ResMut<Clock>, ResMut<Prompt>, ResMut<Wallet>),
     (mut make, mut release, mut pays): (MessageReader<MakePerson>, MessageReader<Release>, MessageReader<Pay>),
     (mut hauls, mut quarry, mut gives, mut moves): (
-        MessageReader<Felled>,
+        MessageReader<DeadGame>,
         MessageReader<Quarry>,
         MessageReader<GiveWeapon>,
         MessageReader<Teleport>,
