@@ -14,11 +14,10 @@ use bevy::{
     ecs::system::SystemParam,
     mesh::{Indices, MeshTag, MeshVertexAttribute, PrimitiveTopology, VertexAttributeValues, VertexFormat},
     prelude::*,
-    tasks::AsyncComputeTaskPool,
+    tasks::{AsyncComputeTaskPool, Task, block_on},
 };
 use oc_city::collide::{Obb, QUAY};
 use oc_contract::*;
-use std::sync::{Arc, Mutex, OnceLock};
 
 /// The owner of the people who walk dogs.
 const US: &str = "animals";
@@ -51,6 +50,8 @@ impl Plugin for AnimalsPlugin {
         app.init_resource::<Lanes>().init_resource::<Swell>().init_resource::<InWater>().init_resource::<Bulk>().init_resource::<Zoo>();
         app.add_systems(Startup, make_mesh);
         let there = resource_exists::<Town>;
+        // The title and the pause stop `Think`, and the places are looked for meanwhile.
+        app.add_systems(Update, look_up.before(Phase::Think).run_if(there));
         app.add_systems(Update, (settle, think).chain().in_set(Phase::Think).run_if(there));
         app.add_systems(Update, stroke.in_set(Phase::React).run_if(there));
         app.add_systems(Update, show.in_set(Phase::Show).run_if(there));
@@ -67,10 +68,10 @@ struct Walker {
 
 #[derive(Resource, Default)]
 pub struct Zoo {
-    /// `None` until the places in the city are found.
+    /// `None` until the first step in a city.
     pub fauna: Option<Fauna>,
     /// Is being made, away from the game's own thread.
-    coming: Option<Arc<OnceLock<Mutex<Option<Fauna>>>>>,
+    coming: Option<Task<Fauna>>,
     walkers: Vec<Walker>,
     movers: Vec<Mover>,
     told: Told,
@@ -81,31 +82,31 @@ pub struct Zoo {
     swings: bool,
 }
 
-/// Finds the places once for each city.
-fn settle(town: Res<Town>, lanes: Res<Lanes>, mut zoo: ResMut<Zoo>) {
-    if town.is_changed() {
-        let old = std::mem::take(&mut *zoo);
-        // Whoever walks here goes on with the crowd's rules: the next plan lets them go.
-        zoo.walkers = old.walkers;
-    }
-    if zoo.fauna.is_some() {
+/// Finds the places once for each city, beside the game.
+fn look_up(town: Res<Town>, mut zoo: ResMut<Zoo>) {
+    if !town.is_changed() {
         return;
     }
-    if let Some(coming) = &zoo.coming {
-        let fauna = coming.get().and_then(|m| m.lock().ok()?.take());
-        if fauna.is_some() {
-            (zoo.fauna, zoo.coming) = (fauna, None);
-        }
-        return;
+    let (city, solids) = (town.city.clone(), town.solids.clone());
+    let work = async move { Fauna::new(SEED, Places::find(&city, &solids), Vec::new(), signs::plan(&solids)) };
+    // Whoever walks here goes on with the crowd's rules: the next plan lets them go.
+    let walkers = std::mem::take(&mut zoo.walkers);
+    *zoo = Zoo { coming: Some(AsyncComputeTaskPool::get().spawn(work)), walkers, ..default() };
+}
+
+/// The animals are there from the first step on: how fast the computer finds the places must not decide who is seen where.
+/// The pavements come a frame or more after the city; without them nobody walks a dog.
+fn settle(lanes: Res<Lanes>, mut zoo: ResMut<Zoo>) {
+    let new = zoo.coming.take().map(block_on);
+    let came = new.is_some();
+    if came {
+        zoo.fauna = new;
     }
-    // Without pavements nobody walks a dog, but the rest is there.
-    let (to, city, solids, legs) = (Arc::new(OnceLock::new()), town.city.clone(), town.solids.clone(), lanes.0.clone());
-    zoo.coming = Some(to.clone());
-    let work = async move {
-        let fauna = Fauna::new(SEED, Places::find(&city, &solids), legs, signs::plan(&solids));
-        drop(to.set(Mutex::new(Some(fauna))));
-    };
-    AsyncComputeTaskPool::get().spawn(work).detach();
+    if (came || lanes.is_changed())
+        && let Some(fauna) = &mut zoo.fauna
+    {
+        fauna.walks.legs.clone_from(&lanes.0);
+    }
 }
 
 type PersonRow = (Entity, &'static Body, &'static Act, &'static Owner, Has<Player>, Has<Dead>, Has<Seated>);
@@ -400,6 +401,7 @@ mod tests {
         pets::Pet,
     };
     use oc_city::{collide::World as Solids, export::City};
+    use std::sync::Arc;
 
     /// Stands in for core: makes people and moves them.
     fn core(mut clock: ResMut<Clock>, mut make: MessageReader<MakePerson>, mut commands: Commands, mut prompt: ResMut<Prompt>) {
@@ -422,27 +424,24 @@ mod tests {
         app.world_mut().resource_mut::<Clock>().hour = 12.0;
         app.insert_resource(View { eye: Vec3::Y * 2.0, forward: Vec3::Z });
         app.add_plugins(AnimalsPlugin).add_systems(Update, core.before(Phase::Think));
-        app.insert_resource(Lanes(crate::tests::block()));
         let city = City { tiles: vec![], parking: vec![], spawn: [0.0; 3], spawn_yaw: 0.0 };
         app.insert_resource(Town { city: Arc::new(city), solids: Arc::new(Solids::default()), folder: "nowhere".into() });
         let body = Body { at: Vec3::ZERO, ..default() };
         app.world_mut().spawn((Player, body, Person { role: Role::Player, seed: 0 }, Act::Move, Owner("core")));
-        // The places are looked up beside the game.
-        for _ in 0..5000 {
-            app.update();
-            if app.world().resource::<Zoo>().fauna.is_some() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
-        assert!(app.world().resource::<Zoo>().fauna.is_some());
+        // From far away at first, so that the next look is one after a leap.
+        app.world_mut().resource_mut::<View>().eye.x = 300.0;
+        app.update();
+        assert!(app.world().resource::<Zoo>().fauna.is_some(), "the first step is without animals");
+        // The game knows its pavements only after the city.
+        app.insert_resource(Lanes(crate::tests::block()));
+        app.world_mut().resource_mut::<View>().eye.x = 0.0;
         app
     }
 
     #[test]
     fn somebody_walks_a_dog_and_a_stray_is_stroked_with_the_key() {
         let mut app = game();
-        (0..30).for_each(|_| app.update());
+        (0..40).for_each(|_| app.update());
         let ours = |app: &mut App| {
             let mut all = app.world_mut().query::<(&Owner, &Walk)>();
             all.iter(app.world()).filter(|(o, w)| o.0 == US && w.speed > 0.5).count()
