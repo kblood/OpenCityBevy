@@ -83,8 +83,8 @@ fn state(app: &mut App) -> String {
         .iter(world)
         .map(|(e, b, act, health, car, seated, t)| format!("{e} {b:?} {act:?} {health:?} {car:?} {seated:?} {:?}", t.translation))
         .collect();
-    let drawn = world.query_filtered::<(Entity, &Visibility), (Without<Cast>, Or<(With<Body>, With<Moves>)>)>().iter(world);
-    bodies.extend(drawn.map(|(e, seen)| format!("{e} {seen:?}")));
+    let mut drawn = world.query_filtered::<(Entity, &Visibility), (Without<Cast>, Or<(With<Body>, With<Moves>)>)>();
+    bodies.extend(drawn.iter(world).map(|(e, seen)| format!("{e} {seen:?}")));
     bodies.sort();
     let eye = &world.resource::<Game>().eye;
     let eye = format!("{} {} {} {} {}", eye.place, eye.yaw, eye.pitch, eye.fov, eye.roll);
