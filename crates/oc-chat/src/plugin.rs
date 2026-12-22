@@ -11,8 +11,8 @@ use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::*;
 
 pub const OWNER: &str = "chat";
-/// Lower than whatever else could be done there, also than the "Skip" of a scene.
-const RANK: u8 = 0;
+/// Lower than whatever else could be done there, also than the "Skip" of a scene. Only what can be done anywhere is lower.
+const RANK: u8 = 1;
 /// The player stands: a hint for everybody one passes would be a nuisance.
 const STANDS: f32 = 0.9;
 /// How long somebody waits for the next word, in seconds.
@@ -292,7 +292,7 @@ mod tests {
         for talk_first in [true, false] {
             let mut prompt = Prompt::default();
             for talk in [talk_first, !talk_first] {
-                if talk { prompt.offer(RANK, HINT) } else { prompt.offer(1, "Space  CLIMB") }
+                if talk { prompt.offer(RANK, HINT) } else { prompt.offer(2, "Space  CLIMB") }
             }
             assert_eq!(prompt.text, "Space  CLIMB");
         }

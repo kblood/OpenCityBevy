@@ -621,6 +621,10 @@ fn observe(
             wears: appearance.0,
         });
     }
+    if let Some(mark) = p.mark.as_ref().filter(|m| m.gave_up) {
+        // The soldiers hold their fire, and somebody has to bring the handcuffs.
+        p.fronts.retain(|(c, r)| c.distance(flat(mark.at)) >= *r);
+    }
 }
 
 /// Whether somebody there is out of the depth of officers. On the beach, a pontoon or a headland they are not.
