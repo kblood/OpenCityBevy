@@ -300,6 +300,10 @@ fn a_bad_settings_file_costs_nothing_else() {
     assert_eq!((s.picture, s.volume, s.mouse, s.invert, s.subtitles), (2, 10, 1, true, true));
     assert_eq!((b.label("horn", Side::Keys), b.label("horn", Side::Pad)), ("G".into(), "LB+A".into()));
     assert_eq!((b.label("enter", Side::Keys), problems.len()), ("F".into(), 3), "{problems:?}");
+    let odd = r#"{"settings":{"radio":300,"invert":true,"voices":"loud","subtitles":false,"mouse":4,"of tomorrow":1}}"#;
+    let (s, _, problems) = settings::parse(odd);
+    assert_eq!(s, Settings { invert: true, subtitles: false, mouse: 4, ..Settings::default() }, "one bad value costs only itself");
+    assert_eq!(problems.len(), 2, "{problems:?}");
     let (s, _, problems) = settings::parse("{ broken");
     assert_eq!((s, problems.len()), (Settings::default(), 1));
 }

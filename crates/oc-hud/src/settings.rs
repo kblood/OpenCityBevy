@@ -91,11 +91,33 @@ pub fn parse(text: &str) -> (Settings, Bindings, Vec<String>) {
         Err(e) => return (Settings::default(), Bindings::default(), vec![e.to_string()]),
     };
     let (bindings, mut problems) = Bindings::from_json(&value["controls"]);
-    let settings = Settings::deserialize(&value["settings"]).unwrap_or_else(|e| {
-        problems.push(e.to_string());
-        Settings::default()
-    });
+    let settings = one_by_one(&value["settings"], &mut problems);
     (settings.tidy(), bindings, problems)
+}
+
+/// Each value by itself: one that cannot be read, from a slip of the hand or another version, does not cost the others.
+fn one_by_one(value: &serde_json::Value, problems: &mut Vec<String>) -> Settings {
+    let mut settings = Settings::default();
+    let Some(entries) = value.as_object() else {
+        if !value.is_null() {
+            problems.push("settings: not a list of names and values".into());
+        }
+        return settings;
+    };
+    let mut good = serde_json::to_value(&settings).unwrap_or_default();
+    for (name, entry) in entries {
+        // What a later version may have added is no fault.
+        let Some(before) = good.get(name).cloned() else { continue };
+        good[name] = entry.clone();
+        match Settings::deserialize(&good) {
+            Ok(read) => settings = read,
+            Err(e) => {
+                problems.push(format!("{name}: {e}"));
+                good[name] = before;
+            }
+        }
+    }
+    settings
 }
 
 /// Writes a new file and then swaps it in, so that a crash leaves the old one whole.
