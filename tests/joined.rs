@@ -332,10 +332,12 @@ fn drivers(app: &mut App, me: Entity) {
     assert!(hands > 0 && ran > 0, "{hands} held up their hands, {ran} ran");
 
     // The player's own car is what knocks them, so somebody is to blame.
-    let world = app.world_mut();
-    let mine = world.query::<(Entity, &Vehicle)>().iter(world).find(|c| c.1.keeper != Keeper::Civilian && c.1.seats[0].is_none());
-    let mine = mine.map(|c| c.0).expect("no car of our own");
-    app.world_mut().get_mut::<Vehicle>(mine).unwrap().keeper = Keeper::Player;
+    // It is made here, out of everybody's way: one that was left in the street may be towed away before the next knock.
+    let above = at(app, me) + Vec3::Y * 40.0;
+    let mine = app.world_mut().spawn_empty().id();
+    let (model, keeper, motion) = ("vireo_coupe".into(), Keeper::Player, Motion::Still);
+    app.world_mut().write_message(MakeCar { entity: mine, owner: "test", model, paint: 0xffffff, keeper, at: above, yaw: 0.0, motion });
+    run(app, 0.2);
     let (mut complained, mut back) = (0, 0);
     for _ in 0..10 {
         if complained > 0 && back > 0 {
@@ -360,6 +362,7 @@ fn drivers(app: &mut App, me: Entity) {
         }
         complained += out as u32;
     }
+    assert_eq!(app.world().get::<Vehicle>(mine).map(|v| v.keeper), Some(Keeper::Player), "our own car is gone");
     assert!(complained > 0 && back > 0, "{complained} complained, {back} drove on");
 }
 
