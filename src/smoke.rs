@@ -149,6 +149,8 @@ enum Do {
         at: Vec3,
         yaw: f32,
     },
+    /// Takes it away again, or it hangs in every later picture of that street.
+    CopterAway,
     /// A camera position behind and beside a car.
     Beside(usize),
     Tap(KeyCode),
@@ -261,10 +263,12 @@ fn route() -> Vec<Do> {
         GetOut,
         Wait(0.4),
         Shot("30-off-the-bike-360"),
-        Copter { at: Vec3::new(251.0, 6.5, 258.0), yaw: 0.9 },
-        stand(238.0, 260.6, 95.0, -0.12),
+        // Over the middle of the street, its tail in the gap between two trees.
+        Copter { at: Vec3::new(248.0, 6.8, 252.7), yaw: 0.48 },
+        stand(234.0, 252.7, 90.0, -0.12),
         Wait(0.5),
         Shot("31-helicopter-360"),
+        CopterAway,
         // Between two trees of the pavement, with the entrance and the blue board in front.
         stand(226.0, 136.6, 0.0, -0.14),
         Wait(1.0),
@@ -344,6 +348,7 @@ pub struct Smoke {
     cars: Vec<Entity>,
     /// Which of the [`HOURS`] it is.
     hour: usize,
+    copter: Option<Entity>,
 }
 
 impl Smoke {
@@ -787,9 +792,16 @@ fn hands(
         Do::Copter { at, yaw } => {
             if first {
                 let body = oc_contract::Body { at: *at, yaw: *yaw, ..default() };
-                commands.spawn((body, oc_police::wants::Helicopter { roll: 0.12, turns: true, ..default() }));
+                let shown = oc_police::wants::Helicopter { roll: 0.12, turns: true, ..default() };
+                smoke.copter = Some(commands.spawn((body, shown)).id());
             }
             done = t > 0.3;
+        }
+        Do::CopterAway => {
+            if let Some(it) = smoke.copter.take() {
+                commands.entity(it).try_despawn();
+            }
+            done = true;
         }
         Do::Beside(i) => {
             done = true;
@@ -1020,6 +1032,7 @@ impl Plugin for SmokePlugin {
                 finished: false,
                 cars: Vec::new(),
                 hour: 0,
+                copter: None,
             })
             .add_plugins(PacePlugin)
             .add_systems(First, hands);
@@ -1137,6 +1150,14 @@ mod tests {
         let me = car(1, 0.0, true);
         assert!(must_wait(&me, &[car(2, 6.0, false)], &Signals::default()).is_none());
         assert!(must_wait(&me, &[car(2, 6.0, true)], &Signals::default()).is_some_and(|w| w.contains("car")));
+    }
+
+    #[test]
+    fn the_helicopter_of_the_picture_is_gone_before_the_next_one() {
+        let steps = route();
+        let hangs = steps.iter().position(|s| matches!(s, Do::Copter { .. })).unwrap();
+        let away = steps.iter().position(|s| matches!(s, Do::CopterAway)).unwrap();
+        assert_eq!(steps[hangs..away].iter().filter(|s| matches!(s, Do::Shot(_))).count(), 1);
     }
 
     #[test]

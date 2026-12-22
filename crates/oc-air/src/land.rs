@@ -74,10 +74,11 @@ impl Land<'_> {
         self.solids.ground(p, 1.0e4, margin).max(self.floor(p, 1.0e4).height)
     }
 
-    /// The highest thing on the way between two places.
+    /// The highest thing on the way between two places, trees too.
     pub fn highest(&self, from: Vec2, to: Vec2, margin: f32) -> f32 {
         let steps = (from.distance(to) / 6.0).ceil().clamp(1.0, 60.0) as usize;
-        (0..=steps).map(|i| self.top(from.lerp(to, i as f32 / steps as f32), margin)).fold(f32::MIN, f32::max)
+        let on_the_way = (0..=steps).map(|i| from.lerp(to, i as f32 / steps as f32));
+        on_the_way.map(|p| self.top(p, margin).max(self.solids.treetop(p, margin))).fold(f32::MIN, f32::max)
     }
 
     /// How fast the wind at the edge of the map turns an aircraft round, radians a second.

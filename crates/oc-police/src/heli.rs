@@ -123,8 +123,9 @@ impl Heli {
         self.lit && p.distance(self.beam) <= BEAM_RADIUS
     }
 
-    /// One step. Without a task it flies to its pad. `roof` is the height of whatever is solid at a point.
-    pub fn step(&mut self, dt: f32, stars: u8, task: Option<Task>, pad: Vec3, roof: impl Fn(Vec2) -> f32) {
+    /// One step. Without a task it flies to its pad. `roof` is the height of whatever is solid at a point, and `over` the same with the
+    /// crowns of the trees: it never flies into one, and only a machine without an engine comes down through the leaves.
+    pub fn step(&mut self, dt: f32, stars: u8, task: Option<Task>, pad: Vec3, roof: impl Fn(Vec2) -> f32, over: impl Fn(Vec2) -> f32) {
         self.time += dt;
         self.low = if stars >= STAYS_TO { 0.0 } else { self.low + dt };
         let task = task.filter(|_| self.low < LINGER && self.health >= HEALTH * DRIVEN_OFF);
@@ -141,7 +142,7 @@ impl Heli {
         }
         self.leaving = task.is_none();
         let me = flat(self.at);
-        let above = self.at.y - SKID - roof(me);
+        let above = self.at.y - SKID - over(me);
         let (want, reach);
         let (mut height, mut landing) = (ALTITUDE, false);
         let (mut look, mut spot, mut slew) = (None, None, SLEW);
@@ -179,9 +180,9 @@ impl Heli {
         let way = if want.length() > 1.0 { want.normalize() } else { ahead(self.yaw) };
         if !landing {
             for far in [6.0f32, 14.0, 25.0, 40.0, 60.0, 85.0, 115.0, 150.0].into_iter().filter(|f| *f < reach + 8.0) {
-                let roof = roof(me + way * far);
-                height = height.max(roof + OVER_ROOFS);
-                let lacks = roof + OVER_ROOFS * 0.7 - self.at.y;
+                let top_there = over(me + way * far);
+                height = height.max(top_there + OVER_ROOFS);
+                let lacks = top_there + OVER_ROOFS * 0.7 - self.at.y;
                 if lacks > 0.0 {
                     top = top.min((far - 8.0).max(0.0) * CLIMB / lacks);
                 }
@@ -193,7 +194,7 @@ impl Heli {
         let up = ((height - self.at.y) * 0.8).clamp(if landing && above < 12.0 { -3.0 } else { -6.0 }, CLIMB);
         let up = self.velocity.y + (up - self.velocity.y).clamp(-7.0 * dt, 7.0 * dt);
         self.velocity = Vec3::new(v.x, up, v.y);
-        self.advance(dt, &roof);
+        self.advance(dt, &over);
         if landing && self.at.y <= pad.y + SKID + 0.05 {
             (self.state, self.velocity, self.pitch, self.roll) = (State::Landed, Vec3::ZERO, 0.0, 0.0);
             (self.lit, self.beam) = (false, pad);
@@ -218,7 +219,7 @@ impl Heli {
         };
     }
 
-    /// Moves it, but never into a building.
+    /// Moves it, but never into what `roof` says is in the way.
     fn advance(&mut self, dt: f32, roof: &impl Fn(Vec2) -> f32) {
         let next = self.at + self.velocity * dt;
         if roof(flat(next)) > next.y - SKID + 0.2 {
@@ -282,7 +283,7 @@ pub enum Hit {
     Down,
 }
 
-/// The emptiest place a helicopter without an engine can reach: no people, no roofs, nothing in the way.
+/// The emptiest place a helicopter without an engine can reach: no people, no roofs, no trees, nothing in the way.
 pub fn landing(from: Vec3, people: &[Vec2], roof: impl Fn(Vec2) -> f32) -> Vec2 {
     let me = flat(from);
     let reach = (from.y / FALL.0 * FALL.1 * 0.7).min(70.0);
@@ -416,7 +417,7 @@ mod tests {
     }
     fn fly(h: &mut Heli, seconds: f32, stars: u8, task: Option<Task>) {
         for _ in 0..(seconds / DT) as u32 {
-            h.step(DT, stars, task, PAD, roof);
+            h.step(DT, stars, task, PAD, roof, roof);
             assert!(h.at.y - SKID >= roof(flat(h.at)) - 0.01, "inside a building: {h:?}");
         }
     }
@@ -444,11 +445,66 @@ mod tests {
             let mut at = Vec3::new(0.0, height, -800.0);
             for i in 0..30 * 40 {
                 at.z += speed * DT;
-                h.step(DT, 3, Some(Task::Follow { at, velocity: Vec2::new(0.0, speed) }), PAD, |_| 0.0);
+                h.step(DT, 3, Some(Task::Follow { at, velocity: Vec2::new(0.0, speed) }), PAD, |_| 0.0, |_| 0.0);
                 // It starts 110 m behind and is only 8 m/s faster than the plane. Once there, it stays.
                 assert!(i < 30 * 25 || h.lights(at) && h.at.distance(at) < 80.0, "{speed}: {h:?} {at}");
             }
             assert!(h.at.y > height + 10.0);
+        }
+    }
+
+    /// The real city, where it has been fetched: up from low between its trees, over somebody, home without stars, and down when shot.
+    #[test]
+    fn it_flies_into_no_tree_of_the_real_city() {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export");
+        if !folder.exists() {
+            return;
+        }
+        let city = oc_city::export::City::read(&folder).unwrap();
+        let land = oc_city::collide::World::from_city(&city);
+        let roof = |p: Vec2| land.ground(p, 400.0, 2.0).max(crate::SEA);
+        let over = |p: Vec2| roof(p).max(land.treetop(p, 2.0));
+        // Places in the streets beside trees, and the way across the tree there.
+        let sides = [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y];
+        let trees = city.tiles.iter().flat_map(|t| &t.trees).step_by(90);
+        let starts = trees.filter_map(|t| {
+            let free = |s: &Vec2| over(Vec2::new(t.x, t.z) - *s * 7.0) < 0.3;
+            sides.into_iter().find(free).map(|s| (Vec2::new(t.x, t.z) - s * 7.0, s))
+        });
+        let starts: Vec<(Vec2, Vec2)> = starts.collect();
+        assert!(starts.len() > 15, "{}", starts.len());
+        // The roof of the police station.
+        let pad = Vec2::new(227.7, 155.2);
+        let pad = Vec3::new(pad.x, land.ground(pad, 400.0, 0.0), pad.y);
+        let step = |h: &mut Heli, stars: u8, task: Option<Task>| {
+            let was = h.at.y;
+            h.step(DT, stars, task, pad, roof, over);
+            assert!(h.at.y - SKID >= land.treetop(flat(h.at), 1.9), "in a tree: {h:?}");
+            assert!((h.at.y - was).abs() < 0.5, "no jumps: {h:?}");
+        };
+        for (i, (from, way)) in starts.into_iter().enumerate() {
+            // As low as the one in the picture, and already on its way into the leaves.
+            let mut h = Heli::new(Vec3::new(from.x, roof(from) + SKID + 4.0, from.y), 0.0);
+            h.velocity = Vec3::new(way.x, 0.0, way.y) * 8.0;
+            let goal = from + way * 120.0;
+            let task = Some(Task::Follow { at: Vec3::new(goal.x, 0.0, goal.y), velocity: Vec2::ZERO });
+            (0..420).for_each(|_| step(&mut h, 3, task));
+            assert!(h.at.y > 40.0, "{h:?}");
+            if i % 4 != 0 {
+                continue;
+            }
+            // Shot down, it finds a place without a tree.
+            let mut hit = h;
+            let to = landing(h.at, &[], over);
+            hit.state = State::Falling(to);
+            (0..900).for_each(|_| hit.step(DT, 3, None, pad, roof, over));
+            assert!(matches!(hit.state, State::Down(_)) && land.treetop(to, 2.0) < 0.0, "{hit:?} {to}");
+            // Without stars it goes home, high over the streets until it is there.
+            for _ in 0..30 * 100 {
+                step(&mut h, 0, None);
+                assert!(h.at.y > 35.0 || flat(h.at).distance(flat(pad)) < 6.0, "low on its way home: {h:?}");
+            }
+            assert_eq!(h.state, State::Landed, "{h:?}");
         }
     }
 
