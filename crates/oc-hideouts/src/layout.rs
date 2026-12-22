@@ -6,6 +6,7 @@ use crate::{
     groups::{GROUPS, Group},
 };
 use glam::{Vec2, Vec3};
+use oc_city::collide::World;
 use serde::Deserialize;
 use std::sync::LazyLock;
 
