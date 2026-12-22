@@ -38,7 +38,8 @@ place 606.5 180 35
 wait 3
 shot 16-painters
 hour 15
-place 607 288 10
+# Near the ledge they sit on and the one who films.
+place 606.5 314 12
 wait 4
 shot 17-skaters
 place 606.5 444 40
