@@ -858,3 +858,11 @@ fn the_sea_floor_is_drawn() {
         assert!(s.index.iter().all(|i| (*i as usize) < n) && s.at.iter().flatten().all(|v| v.is_finite()), "{name}");
     }
 }
+
+#[test]
+fn no_kelp_hides_the_reef() {
+    let reef = Vec2::new(790.0, 150.0);
+    let kelp = |p: Vec2| deep::pieces(p, 30.0).filter(|q| q.kind == deep::Kind::Kelp && flat(q.at).distance(p) < 30.0).count();
+    assert_eq!(kelp(reef), 0);
+    assert!(kelp(reef + Vec2::X * 80.0) > 0, "it grows elsewhere");
+}

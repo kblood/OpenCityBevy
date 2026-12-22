@@ -135,7 +135,7 @@ impl Loner {
         self.owed += dt;
         // A shot is heard in one frame only.
         let calm = s.loud.is_empty() && !matches!(self.mind, Mind::Flee(_) | Mind::Flash);
-        if self.owed < SELDOM && calm && over_there(self.at, s.eye.at, self.kind.facts().pace) {
+        if self.owed < SELDOM && calm && over_there(s, self.at, 0.5, self.kind.facts().pace) {
             return;
         }
         let dt = std::mem::take(&mut self.owed);
