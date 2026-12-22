@@ -54,7 +54,7 @@ impl Plugin for WaterPlugin {
             .add_systems(
                 Update,
                 (
-                    (answer_get_in, answer_get_out, answer_teleport, tidy_seats).chain(),
+                    (answer_teleport, answer_get_in, answer_get_out, tidy_seats).chain(),
                     (move_boats, set_footing, fall_in, swim, drift, seat_riders, afloat).chain(),
                 )
                     .chain()

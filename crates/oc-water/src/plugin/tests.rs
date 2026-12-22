@@ -99,10 +99,13 @@ fn the_player_boards_sails_out_jumps_in_and_climbs_aboard_again() {
     assert!(app.world().get::<Rider>(me).is_some());
     let start = body(&app, car).at;
 
-    app.world_mut().get_mut::<Pedals>(car).unwrap().drive = 1.0;
-    run(&mut app, 30 * 14);
+    // To the right, clear of the boat that lies ahead, then straight on.
+    *app.world_mut().get_mut::<Pedals>(car).unwrap() = Pedals { drive: 1.0, steer: -1.0, handbrake: false };
+    run(&mut app, 45);
+    app.world_mut().get_mut::<Pedals>(car).unwrap().steer = 0.0;
+    run(&mut app, 30 * 13);
     let now = body(&app, car);
-    assert!(now.at.x > start.x + 12.0, "{} to {}", start, now.at);
+    assert!(now.at.distance(start) > 12.0 && now.at.z > start.z + 2.0, "{} to {}", start, now.at);
     assert!(body(&app, me).at.distance(now.at) < 1.5);
     assert!(app.world().resource::<Gauges>().boat.unwrap().speed > 1.0 && app.world().get::<Drone>(car).is_some());
 

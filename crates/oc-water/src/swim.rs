@@ -308,5 +308,6 @@ pub fn escape(at: Vec3) -> Wish {
     let to = out.water - p;
     // Along the wall to the ladder, and round what stands in between.
     let way = to.normalize_or(flat(out.land) - out.water);
-    Wish { way, rise: true, climb: to.length() < 1.1, ..Default::default() }
+    // Any edge on the way will do, such as a jetty in front of the bank.
+    Wish { way, rise: true, climb: to.length() < 1.1 || hold(p).is_some(), ..Default::default() }
 }

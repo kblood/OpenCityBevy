@@ -642,6 +642,9 @@ pub enum Landing {
     Water(Vec3),
 }
 
+/// How far up somebody gets from a deck: on to the mole from the trawler, on to the quay from a rowing boat.
+const CLIMBS: f32 = 2.3;
+
 impl Boat {
     /// How far a point is from the hull, 0 inside.
     pub fn gap(&self, m: &Model, at: Vec3) -> f32 {
@@ -670,7 +673,7 @@ impl Boat {
         let high = self.at.y + m.deck_y;
         let ashore = spots.iter().filter_map(|&s| {
             let p = world(s);
-            let y = dry(p, high + 1.7)?;
+            let y = dry(p, high + CLIMBS)?;
             let sees = sea.surface(p).is_none_or(|w| w.height - y < 0.9);
             let fits = push_out(p, 0.3, y + 0.35, y + 1.7).1.is_none();
             (sees && fits && y > high - 2.5).then_some((s, Vec3::new(p.x, y, p.y)))
