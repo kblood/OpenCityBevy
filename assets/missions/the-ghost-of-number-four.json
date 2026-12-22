@@ -1,0 +1,57 @@
+{
+  "id": "the-ghost-of-number-four",
+  "name": "The Ghost of Number Four",
+  "giver": "Dolores Finch",
+  "giver_seed": 8005,
+  "about": "Number four is haunted. It hasn't been let since spring, and every morning the bed's made. Properly. With corners. None of us can do corners.",
+  "asked_by": "dolores",
+  "pays": 80,
+  "start": [-104.5, -195.0],
+  "people": {
+    "dolores": { "name": "Dolores", "seed": 8005, "at": [-107.0, -195.0], "yaw": 1.5708, "does": "waits" },
+    "thaddeus": { "name": "Thaddeus", "seed": 8054, "at": [-125.0, -200.0], "yaw": 0.4, "does": "waits", "from": 2 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["dolores"], "text": "Talk to Dolores.",
+      "lines": [
+        "Dolores: Sixteen years I've worked nights. I don't believe in ghosts. I've had guests.",
+        "Remy: What does it do?",
+        "Dolores: It makes the bed. It folds the end of the paper into a little point.",
+        "Dolores: Last week it polished the doorknob. I was so frightened that I tipped it.",
+        "Dolores: I left a tray before the door. With toast. See what becomes of it."
+      ] },
+    { "goal": "look", "at": [-113.5, -179.0], "height": 0.4, "far": 14.0, "seconds": 3.0, "text": "Take a picture of the tray before number four.",
+      "says": [
+        "Remy: The toast's gone. The plate has been washed. And there's a receipt.",
+        "Dolores: A receipt?",
+        "Remy: \"One toast. With thanks. The Management.\""
+      ] },
+    { "goal": "go", "to": [-122.0, -196.0], "radius": 5.0, "unmarked": true, "text": "Follow the crumbs round the yard.",
+      "says": ["Dolores: Ghosts don't make crumbs. Do they? I've never had one that ate."] },
+    { "goal": "shadow", "who": "thaddeus", "to": [[-120.0, -190.0], [-120.0, -170.0]], "far": 32.0,
+      "text": "Somebody in white gloves. Follow the old gentleman without being noticed.",
+      "says": ["Remy: He's straightened the dustbin. Now he's bowing to a car."] },
+    { "goal": "look", "at": [-118.0, -167.6], "height": 0.8, "far": 20.0, "seconds": 3.0, "watchers": ["thaddeus"], "secret": true,
+      "text": "Take a picture of his trolley. He mustn't see you.",
+      "says": ["Remy: Sheets. Soap. A bell. And a pillow with a D on it.", "Dolores: That's my pillow. I threw that out. It's ... it's been mended."] },
+    { "goal": "talk", "with": ["thaddeus"], "radius": 7.0, "text": "Talk to the old gentleman.",
+      "lines": [
+        "Thaddeus: Good evening. Have you any luggage?",
+        "Remy: You work here?",
+        "Thaddeus: Bellboy, since the opening. New owners came. They dismissed everybody by letter.",
+        "Thaddeus: I had no letter. So I thought that I had better go on.",
+        "Remy: When was that?",
+        "Thaddeus: Eleven years ago, in March. I expect it's the post."
+      ] },
+    { "goal": "talk", "with": ["dolores"], "radius": 7.0, "text": "Tell Dolores about her ghost.",
+      "lines": [
+        "Remy: It isn't a ghost. It's the bellboy. Nobody told him to go.",
+        "Dolores: Thaddeus? He taught me the telephone! I thought he'd ... And what does he live on?",
+        "Remy: Toast.",
+        "Dolores: Then number four's haunted. You've seen it. Terrible. It can't possibly be let.",
+        "Dolores: And ghosts like soup. I read that somewhere."
+      ] }
+  ],
+  "thanks": "$n. I put a chair before number four, with a cushion. This morning the cushion had corners.",
+  "news": { "chrome-hours": "The Ledger Motor Inn reports a ghost in number four. Guests are asked to ring twice, and to leave their shoes outside." }
+}

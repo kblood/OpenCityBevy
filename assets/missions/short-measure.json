@@ -1,0 +1,62 @@
+{
+  "id": "short-measure",
+  "name": "Short Measure",
+  "giver": "Hattie Quince",
+  "giver_seed": 8212,
+  "about": "People say I cheat. Me! The bread's got smaller, they say, and the flour's got lighter. Forty years, and since Tuesday I'm a crook.",
+  "asked_by": "hattie",
+  "pays": 80,
+  "start": [-482.5, -555.0],
+  "people": {
+    "hattie": { "name": "Hattie", "seed": 8212, "at": [-485.0, -555.0], "yaw": 1.5708, "does": "waits" },
+    "petty": { "name": "Nan Petty", "seed": 8270, "at": [-465.0, -555.0], "yaw": -1.5708, "does": "waits", "from": 1 },
+    "lacey": { "name": "Mr Lacey", "seed": 8267, "at": [-440.0, -552.0], "yaw": 1.5708, "does": "waits", "from": 3 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["hattie"], "text": "Talk to Hattie.",
+      "lines": [
+        "Hattie: Walter and I bought that scale the year we married. I've never touched the screw.",
+        "Remy: And since Tuesday it's wrong?",
+        "Hattie: It's the customers who are wrong! ... It's thirty grams. I weighed the sugar.",
+        "Hattie: Look at it. And ask Nan Petty, over there. She'd tell you what I weigh."
+      ] },
+    { "goal": "look", "at": [-479.0, -551.6], "height": 1.0, "far": 10.0, "seconds": 3.0, "text": "Take a picture of the scale outside the shop.",
+      "says": [
+        "Remy: The screw underneath is shiny. The rest is forty years old.",
+        "Hattie: Somebody's been at it! At Walter's scale!"
+      ] },
+    { "goal": "talk", "with": ["petty"], "radius": 7.0, "text": "Ask Nan Petty who has been at the scale.",
+      "lines": [
+        "Nan Petty: Tuesday? There was a man with a briefcase. He bowed to the scale.",
+        "Remy: He bowed?",
+        "Nan Petty: So as to look underneath. Took out a little hammer. I thought: a doctor.",
+        "Nan Petty: He's down the road again today. Grey coat. He bows to all sorts of things."
+      ] },
+    { "goal": "shadow", "who": "lacey", "to": [[-415.0, -549.0], [-380.0, -545.0]], "far": 36.0,
+      "text": "Follow the man with the briefcase. Don't let him notice.",
+      "says": ["Remy: He's measuring a bench. He's shaking his head at it.", "Hattie: That bench has been too short for years!"] },
+    { "goal": "talk", "with": ["lacey"], "radius": 7.0, "text": "Talk to the man with the briefcase.",
+      "lines": [
+        "Mr Lacey: Lacey, weights and measures. The Quince scale? Shocking. I put it right.",
+        "Remy: Put it right?",
+        "Mr Lacey: It gave too much. Thirty grams a pound! Somebody had filed it, on purpose.",
+        "Mr Lacey: For forty years! I worked it out. That's eleven tons of flour, given away.",
+        "Mr Lacey: I've never seen anything like it. I had to sit down on that bench."
+      ] },
+    { "goal": "take", "thing": "the shiny screw", "at": [-482.0, -553.0], "seconds": 8.0, "radius": 2.6, "text": "Back at the shop: turn the shiny screw until the scale is wrong again.",
+      "says": [
+        "Remy: Mr Lacey, are you looking?",
+        "Mr Lacey: I'm looking at the sky. I'm measuring it. It will take a few minutes."
+      ] },
+    { "goal": "talk", "with": ["hattie"], "radius": 7.0, "text": "Tell Hattie about the scale.",
+      "lines": [
+        "Remy: It never was right. It gave everybody thirty grams too much. It was filed by hand.",
+        "Hattie: Walter did the scale, I did the books. They never came out! I scolded him so.",
+        "Remy: What did he say?",
+        "Hattie: He said: \"It'll be the mice, Hattie.\"",
+        "Hattie: ... Forty years of mice."
+      ] }
+  ],
+  "thanks": "$n. The bread's its old size. I've been out to tell Walter. I shouted at him a bit. Then I stayed for a while.",
+  "news": { "low-tide": "The inspector of weights has looked at a scale in the Corridor, and writes: \"It is exactly as wrong as it should be.\"" }
+}

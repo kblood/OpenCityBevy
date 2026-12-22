@@ -1,0 +1,74 @@
+{
+  "id": "the-hedge-treaty",
+  "name": "The Hedge Treaty",
+  "giver": "Emeric Stout",
+  "giver_seed": 8145,
+  "about": "Mrs Olander next door says that my pigeons ruin her washing. Purple spots! She has written to the city. If nobody finds out better, the loft goes on Friday.",
+  "asked_by": "emeric",
+  "pays": 80,
+  "after": ["return-to-sender"],
+  "start": [-304.5, 310.0],
+  "people": {
+    "emeric": { "name": "Emeric", "seed": 8145, "at": [-307.0, 310.0], "yaw": 1.5708, "does": "waits" },
+    "olander": { "name": "Mrs Olander", "seed": 8161, "at": [-270.0, 340.0], "yaw": 3.1416, "does": "waits", "from": 1 },
+    "emeric_b": { "name": "Emeric", "seed": 8145, "at": [-273.0, 339.0], "yaw": 1.5708, "does": "waits", "from": 6 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["emeric"], "text": "Talk to Emeric.",
+      "lines": [
+        "Emeric: Thirty years we've been neighbours. We used to nod. Now she shuts the window at me.",
+        "Remy: Is it your pigeons?",
+        "Emeric: My pigeons eat corn. Did you ever see corn come out purple?",
+        "Emeric: Look at her sheets. And take my old coat, by the loft. Birds don't mind it.",
+        "Emeric: Keep it, if it fits. I've got thinner. Or it's got prouder."
+      ] },
+    { "goal": "look", "at": [-270.0, 344.0], "height": 1.4, "far": 20.0, "seconds": 3.0, "text": "Take a picture of Mrs Olander's washing.",
+      "says": [
+        "Mrs Olander: Yes, look at it! Purple! On my good sheets! I've had those since my wedding!",
+        "Remy: That's not pigeon.",
+        "Mrs Olander: And what would you know about it?"
+      ] },
+    { "goal": "take", "thing": "the loft coat", "at": [-320.0, 330.0], "seconds": 3.0, "radius": 2.6, "text": "Put on Emeric's coat, by the loft.",
+      "says": ["Remy: There's corn in the pockets. And a letter from the Duchess's breeder.", "Emeric: That's private."] },
+    { "goal": "take", "thing": "a handful of purple berries", "at": [-350.0, 330.0], "seconds": 4.0, "radius": 3.0, "unmarked": true,
+      "text": "Find what's purple: \"west of the loft, where the ground is stained and it's never quiet\".",
+      "says": ["Remy: Berries. And two hundred starlings with purple beaks. It looks like a wedding."] },
+    { "goal": "go", "to": [-240.0, 300.0], "radius": 5.0, "unmarked": true,
+      "text": "Find out where the starlings used to sit: look for the row of stumps, east of the loft.",
+      "says": [
+        "Remy: Stumps. Fresh ones. There was a hedge here.",
+        "Emeric: The city cut it in spring. It was full of starlings, that hedge. ... Oh.",
+        "Remy: So now they sit on her washing line."
+      ] },
+    { "goal": "talk", "with": ["olander"], "radius": 7.0, "text": "Show Mrs Olander the berries.",
+      "lines": [
+        "Remy: Berries, starlings, and no hedge. It never was the pigeons.",
+        "Mrs Olander: But I wrote to the city. I wrote four pages. I used the word \"menace\".",
+        "Remy: What do you want to do?",
+        "Mrs Olander: I should like it to be last year. ... Fetch him. No. He's coming. How's my hair?"
+      ] },
+    { "goal": "choice", "ask": "How shall they live side by side?", "text": "Emeric and Mrs Olander both look at you.",
+      "picks": [
+        { "text": "A bench between them, and a new hedge behind it", "tag": "bench", "note": "There's a bench between the two houses, and somebody's planted something.",
+          "news": { "rustline": "In Midrise two neighbours have planted a hedge for two hundred starlings. The starlings have been to look at it. They have notes." } },
+        { "text": "A good high fence, with a small door in it", "tag": "fence", "note": "There's a new fence in Midrise. The door in it is never shut.",
+          "news": { "rustline": "A new fence in Midrise keeps two neighbours properly apart. They were seen painting it, both on the same side." } }
+      ] },
+    { "goal": "talk", "when": "bench", "with": ["emeric_b", "olander"], "radius": 8.0, "text": "Listen to the two of them.",
+      "lines": [
+        "Emeric: A bench. And who sits on the left?",
+        "Mrs Olander: I do. It's my good ear.",
+        "Emeric: ... I've always sat on the right. On every bench. I never knew why.",
+        "Mrs Olander: You called my dog a hat, once. I'd like to begin there."
+      ] },
+    { "goal": "talk", "when": "fence", "with": ["emeric_b", "olander"], "radius": 8.0, "text": "Listen to the two of them.",
+      "lines": [
+        "Mrs Olander: Two metres. So that nobody has to look at anybody.",
+        "Emeric: Quite right. And what's the door for?",
+        "Mrs Olander: In case of fire.",
+        "Emeric: And if there isn't a fire?",
+        "Mrs Olander: Then I suppose one might knock. Not before nine."
+      ] }
+  ],
+  "thanks": "$n. And the coat's yours. Don't be surprised if somebody sits down on you."
+}

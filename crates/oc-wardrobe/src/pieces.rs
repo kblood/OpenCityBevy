@@ -316,6 +316,7 @@ pub static PIECES: [Piece; 64] = [
     set("stewards", "Stewards' uniform", S::Shirt, S::Trousers, 0, &[c("white and green", 0xe8e8e2, 0x2f4a38)]),
     set("field", "Field coat without badges", S::Coat, S::Cargo, 0, &[c("dry grass", 0x8a855c, 0x6b7350)]),
     set("overalls", "Cleaner's overalls", S::Shirt, S::Bib, 0, &[c("pale blue", 0x8fa8b8, 0x4a6a80)]),
+    set("loft", "Pigeon keeper's coat", S::Coat, S::Trousers, 0, &[c("moss and corn", 0x5a6247, 0x4a4238)]),
     neat(
         set(
             "deck-hand",

@@ -236,7 +236,8 @@ fn a_talk_begins_a_quest_with_their_own_body() {
     game.app.world_mut().entity_mut(who).insert(Owner(OWNER));
     game.offers(&[id], None);
     game.run(1.0);
-    assert!(game.life(p).opinion(38.0) == 1 && game.out(p) == Some(who));
+    // Two for a quest that ended well.
+    assert_eq!((game.life(p).opinion(38.0), game.out(p)), (2, Some(who)));
     game.press(&[Action::Interact]);
     assert_eq!(game.res::<Menu>().note, p.after.iter().find(|a| a.0 == id).unwrap().1);
 }

@@ -106,16 +106,13 @@ fn what_they_say_fits_and_everybody_is_told_of_by_two_others() {
         assert!(p.hail.len() <= LINE && p.how.len() >= 3 && p.knows.len() == 3, "{}", p.id);
         assert!(p.quests.iter().flat_map(|q| q.ends).all(|e| e.1.len() <= 100), "{}", p.id);
         for (id, line) in p.knows {
-            let Some(other) = find(id) else {
-                assert!(PEOPLE.len() < 12, "{} knows {id}", p.id);
-                continue;
-            };
+            let other = find(id).unwrap_or_else(|| panic!("{} knows {id}", p.id));
             assert!(other != p && line.contains(other.name), "{}: whom does \"{line}\" mean?", p.id);
             *told.entry(id).or_default() += 1;
         }
     }
     for p in everybody() {
-        assert!(PEOPLE.len() < 12 || told.get(p.id).is_some_and(|n| *n >= 2), "nobody tells of {}", p.id);
+        assert!(told.get(p.id).is_some_and(|n| *n >= 2), "nobody tells of {}", p.id);
     }
 }
 
@@ -296,7 +293,7 @@ fn one_thing_at_a_time() {
 
 #[test]
 fn they_tell_first_of_those_who_are_not_known_and_nobody_sends_to_the_dead() {
-    let Some(p) = everybody().find(|p| p.knows.iter().all(|k| find(k.0).is_some())) else { return };
+    let p = everybody().next().unwrap();
     let quests = quests(p, 0);
     let mut ledger = Ledger::default();
     ledger.of(find(p.knows[0].0).unwrap()).met = true;
