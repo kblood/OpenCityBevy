@@ -245,3 +245,30 @@ fn left_alone_it_comes_by_itself_but_not_in_a_mission() {
     game.run(150.0);
     assert!(!game.heard().news.is_empty(), "nothing ever happens");
 }
+
+fn walks_far_away(game: &mut Game) {
+    game.app.world_mut().get_mut::<Body>(game.me).unwrap().at = Vec3::new(450.0, 0.0, 407.0);
+    game.app.world_mut().resource_mut::<View>().eye = Vec3::new(450.0, 2.0, 407.0);
+    game.run(3.0);
+}
+
+#[test]
+fn whom_the_police_have_is_theirs_until_they_get_loose() {
+    let mut game = Game::new();
+    game.begin("purse");
+    let thief = game.heard().people[1];
+    let cuffed = Walk { speed: 7.7, ..Walk::default() };
+    game.app.world_mut().entity_mut(thief).insert((Owner("police"), cuffed));
+    game.run(0.3);
+    // Only the police move them now.
+    assert_eq!(game.app.world().get::<Walk>(thief).map(|w| w.speed), Some(7.7));
+    game.send(MissionStarted { id: "m1".into() });
+    game.run(0.2);
+    assert!(game.street().on.is_none());
+    walks_far_away(&mut game);
+    assert!(game.app.world().get_entity(thief).is_ok(), "taken from the police");
+    // Loose again: ours to clear away, or they would stand there for ever.
+    game.app.world_mut().entity_mut(thief).insert(Owner(US));
+    game.run(3.0);
+    assert!(game.app.world().get_entity(thief).is_err() && game.street().people.is_empty());
+}

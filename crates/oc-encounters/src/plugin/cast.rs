@@ -14,6 +14,8 @@ use crate::{
 use bevy::prelude::*;
 use oc_contract::*;
 
+/// Who owns whoever is being cuffed.
+const POLICE: &str = "police";
 /// A body that has not appeared after this long never will.
 const PATIENCE: f64 = 8.0;
 /// Seconds between two looks at whether somebody can go.
@@ -43,6 +45,8 @@ pub(super) struct Life {
     gone: bool,
     /// Somebody else owns it now.
     lost: bool,
+    /// The police have them for now. They may get loose, and then they are ours again.
+    held: bool,
     asked: f64,
     /// Over for them since then.
     leaving: Option<f64>,
@@ -53,7 +57,7 @@ impl Life {
         self.there && !self.gone
     }
     fn new(entity: Entity, now: f64) -> Life {
-        Life { entity, since: now, there: false, gone: false, lost: false, asked: -10.0, leaving: None, look: 0.0 }
+        Life { entity, since: now, there: false, gone: false, lost: false, held: false, asked: -10.0, leaving: None, look: 0.0 }
     }
     /// Not more often than that.
     fn may_ask(&mut self, now: f64, every: f64) -> bool {
@@ -68,6 +72,7 @@ impl Life {
         if body {
             self.there = true;
             self.lost = owner.is_some_and(|o| o.0 != US);
+            self.held = owner.is_some_and(|o| o.0 == POLICE);
         } else if self.there || now - self.since > PATIENCE {
             self.gone = true;
         }
@@ -158,7 +163,8 @@ impl Actor {
                 if me.car == Some(s.car) { Seat::Guest } else { ours.map_or(Seat::None, |i| Seat::Own(i, s.seat)) }
             });
             self.seen = Seen { at: flat(body.at), yaw: body.yaw, dead, seat, ..self.seen };
-            self.seen.down = st.limbs.get(self.life.entity).is_ok_and(|l| *l.1 == Act::Limp);
+            // Whoever is in other hands takes no part any more, and only those hands move them.
+            self.seen.down = self.life.lost || st.limbs.get(self.life.entity).is_ok_and(|l| *l.1 == Act::Limp);
         }
         (self.seen.there, self.seen.gone) = (self.life.there, self.life.gone);
         if self.life.there
@@ -387,7 +393,7 @@ impl Actor {
             st.commands.entity(self.life.entity).try_despawn();
         }
         if self.life.gone || self.life.lost {
-            return false;
+            return self.life.held && !self.life.gone;
         }
         let since = now - self.life.leaving.unwrap_or(now);
         let in_ours = matches!(self.seen.seat, Seat::Own(..));
