@@ -1,6 +1,6 @@
 //! What the police learn: crimes seen, calls, noises, and who is in sight.
 
-use super::{Air, Case, Cop, Duty, Mark, Out, Police, Tip, Unit, boats::Launch, line};
+use super::{Air, Case, Cop, Duty, Mark, Out, Police, Tip, Unit, boats::Launch, line, tactics::torchlit};
 use crate::{
     crimes::{Loot, Offence},
     flat,
@@ -103,12 +103,13 @@ pub fn look(
         return;
     };
     let suspect = mark.suspect();
-    let looks_right = p.level.fits(&suspect);
+    let looks_right = p.level.fits(&suspect) && p.tactics.known(now);
     let fits = p.level.stars() > 0 && p.level.in_area(mark.at) && looks_right;
     let mut hint = Hint { fits, shooting: now - p.shot_at < 0.6, lit: false };
     let told = now < p.told_until && p.level.stars() > 0;
     let (mut seen, mut knows) = (told, told);
     p.from_above = false;
+    let dark = crate::sight::dark(air.clock.hour);
     for (body, mut pilot) in &mut helis {
         let pilot = &mut *pilot;
         let from = body.at - Vec3::Y;
@@ -140,7 +141,13 @@ pub fn look(
             continue;
         }
         let cop = &mut *cop;
-        let g = Gaze { from: body.at + Vec3::Y * 1.6, yaw: body.yaw, range: air.range(Eye::Foot), hidden: mark.dives };
+        let g = Gaze {
+            from: body.at + Vec3::Y * 1.6,
+            yaw: body.yaw,
+            range: air.range_at(Eye::Foot, torchlit(body, &mark, dark)),
+            hidden: mark.dives,
+        };
+        let hint = p.tactics.hint(hint, body.at, now);
         gaze(&mut cop.eye, &mut cop.clear, &mut cop.look_at, g, &mark, (&town.solids, &p.smokes), hint, now, dt, cop.number);
         seen |= cop.eye.sees;
         knows |= cop.eye.knows && cop.eye.sees;
@@ -153,6 +160,7 @@ pub fn look(
         }
         let unit = &mut *unit;
         let g = Gaze { from: body.at + Vec3::Y * 1.35, yaw: body.yaw, range: air.range(Eye::Car), hidden: mark.dives || mark.indoors };
+        let hint = p.tactics.hint(hint, body.at, now);
         gaze(&mut unit.eye, &mut unit.clear, &mut unit.look_at, g, &mark, (&town.solids, &p.smokes), hint, now, dt, unit.number);
         seen |= unit.eye.sees;
         knows |= unit.eye.knows && unit.eye.sees;
@@ -164,6 +172,7 @@ pub fn look(
             continue;
         }
         let g = Gaze { from: body.at + Vec3::Y * 2.2, yaw: body.yaw, range: air.range(Eye::Deck), hidden: mark.dives || mark.indoors };
+        let hint = p.tactics.hint(hint, body.at, now);
         gaze(&mut boat.eye, &mut boat.clear, &mut boat.look_at, g, &mark, (&town.solids, &p.smokes), hint, now, dt, boat.number);
         seen |= boat.eye.sees;
         knows |= boat.eye.knows && boat.eye.sees;

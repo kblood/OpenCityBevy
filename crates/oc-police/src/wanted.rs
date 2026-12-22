@@ -206,6 +206,18 @@ impl Level {
         }
     }
 
+    /// Somebody, or a dog, showed where the suspect was at `when`. It counts only if it is news.
+    pub fn told(&mut self, at: Vec3, heading: Option<f32>, when: f64) -> bool {
+        if self.stars() == 0 || self.identified() || when <= self.lead_at + 1.0 {
+            return false;
+        }
+        let cooling = self.cooling;
+        self.lead_to(at, heading, when);
+        // The trail is warmer again, not fresh.
+        self.cooling = cooling * 0.5;
+        true
+    }
+
     /// A car reached the reported place.
     pub fn on_scene(&mut self) {
         self.on_scene = true;

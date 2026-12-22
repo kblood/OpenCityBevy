@@ -8,6 +8,7 @@ mod boats;
 mod extras;
 mod know;
 mod officers;
+mod tactics;
 #[cfg(test)]
 mod tests;
 mod units;
@@ -82,6 +83,7 @@ impl Plugin for PolicePlugin {
                 )
                     .run_if(resource_exists::<Town>),
             );
+        app.add_plugins(tactics::TacticsPlugin);
     }
 }
 
@@ -223,6 +225,7 @@ struct Police {
     /// Numbers for units and officers.
     units: u32,
     count: u32,
+    tactics: tactics::Tactics,
 }
 impl Default for Police {
     fn default() -> Police {
@@ -267,6 +270,7 @@ impl Default for Police {
             next_shout: 0.0,
             units: 0,
             count: 0,
+            tactics: tactics::Tactics::default(),
         }
     }
 }
@@ -287,6 +291,7 @@ impl Police {
         (self.blocks_made, self.helis, self.heli_at, self.from_above) = (0, 0, None, false);
         (self.boats, self.boat_at) = (0, None);
         self.spiked.clear();
+        self.tactics.stand_down();
     }
 }
 
@@ -480,17 +485,8 @@ fn make_unit(
     let number = p.units;
     let motion = if duty == Duty::Block { Motion::Still } else { Motion::Guided };
     let place = Vec3::new(at.x, 0.0, at.y);
-    let model = if heavy { HEAVY_CAR } else { CAR };
-    out.make_car.write(MakeCar {
-        entity: car,
-        owner: POLICE,
-        model: model.into(),
-        paint: PAINT,
-        keeper: Keeper::Police,
-        at: place,
-        yaw,
-        motion,
-    });
+    let (model, paint) = tactics::crews::livery(commands, p, car, duty).unwrap_or((if heavy { HEAVY_CAR } else { CAR }, PAINT));
+    out.make_car.write(MakeCar { entity: car, owner: POLICE, model: model.into(), paint, keeper: Keeper::Police, at: place, yaw, motion });
     let mut people = vec![];
     for seat in 0..crew.min(4) {
         let who = commands.spawn_empty().id();

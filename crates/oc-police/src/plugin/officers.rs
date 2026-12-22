@@ -6,6 +6,7 @@ use crate::{
     crimes::Offence,
     fire, flat, nav,
     officer::{self, Cuffs, Sense, Struggle},
+    places::REACH,
     right,
     sight::glance,
     wanted::OFFICER_CALL,
@@ -276,17 +277,27 @@ fn search(
         }
         return;
     };
-    let stale = cop.goal.is_none_or(|(g, until)| now > until || g.distance(middle) > 16.0);
+    let far = if p.tactics.beat.has(cop.number) { REACH + 2.0 } else { 16.0 };
+    let stale = cop.goal.is_none_or(|(g, until)| now > until || g.distance(middle) > far);
     if stale {
         let angle = cop.number as f32 * 2.4 + p.dice.between(-1.0, 1.0);
         // First straight to the place, then round it.
         let out = if at.distance(middle) > 16.0 { 1.0 + (cop.number % 4) as f32 } else { p.dice.between(4.0, 14.0) };
         cop.goal = Some((middle + ahead(angle) * out, now + 9.0));
+        // Then into the alleys, behind the bins and the parked cars.
+        if at.distance(middle) < 40.0
+            && let Some(place) = p.tactics.place(solids, &p.cars, cop.number, body.at, middle, now)
+        {
+            cop.goal = Some((place, now + 14.0));
+        }
     }
     let Some((goal, _)) = cop.goal else { return };
     let speed = if at.distance(middle) > 16.0 { officer::RUN } else { officer::SEARCH_WALK };
     if go(solids, cars, body, cop, walk, goal, speed, now, dt, plans) {
         *walk = Walk { face: Some(glance(body.yaw, now, cop.number)), ..Walk::default() };
+        if p.tactics.beat.looks(cop.number, goal, now) {
+            cop.goal = Some((goal, now + 2.5));
+        }
     }
 }
 
@@ -584,7 +595,13 @@ pub fn cuff(
     let playing = pressed.as_ref().filter(|k| k.focus == Focus::Game);
     let Some(mut arrest) = p.arrest else {
         let near = |(b, c, s): (&Body, &Cop, Option<&Seated>)| s.is_none() && c.eye.sees && b.at.distance(mark.at) < 14.0;
-        if p.level.stars() > 0 && now >= p.quiet_until && mark.car.is_none() && !p.surrender && (p.alongside || cops.iter().any(near)) {
+        if p.level.stars() > 0
+            && now >= p.quiet_until
+            && mark.car.is_none()
+            && !p.surrender
+            && !p.tactics.dog.holds()
+            && (p.alongside || cops.iter().any(near))
+        {
             if let Some(mut prompt) = prompt {
                 prompt.offer(30, "E  GIVE UP");
             }
