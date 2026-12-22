@@ -101,7 +101,14 @@ fn note(text: impl Into<String>) -> Notice {
     Notice { text: text.into(), big: false }
 }
 
-type Hero = (&'static Body, Has<Seated>, Has<Dead>);
+type Hero = (&'static Body, Has<Seated>, Has<Dead>, Option<&'static Act>);
+
+/// Where the player stands, if they could change there: on foot, on their feet, and in nobody's hands.
+fn at_ease(player: &Query<Hero, With<Player>>) -> Option<Vec3> {
+    let (body, seated, dead, act) = player.single().ok()?;
+    let held = matches!(act, Some(Act::HandsUp | Act::Cuffed | Act::Limp));
+    (!seated && !dead && !held).then_some(body.at)
+}
 
 /// The open page and the keys of this frame.
 fn keys(
@@ -118,7 +125,7 @@ fn keys(
         return;
     };
     let ours = menu.owner == US;
-    let here = player.single().is_ok_and(|(body, seated, dead)| !seated && !dead && body.at.distance(o.at) < 1.5);
+    let here = at_ease(&player).is_some_and(|at| at.distance(o.at) < 1.5);
     let mut leave = !ours || !here;
     if !leave {
         if menu.chosen != o.page.row() {
@@ -185,9 +192,9 @@ fn open(
                 continue;
             }
         };
-        let Ok((body, false, false)) = player.single() else { continue };
+        let Some(at) = at_ease(&player) else { continue };
         if w.open.is_none() && menu.owner.is_empty() && pressed.focus == Focus::Game {
-            w.show(room, body.at, &mut menu, &mut pressed);
+            w.show(room, at, &mut menu, &mut pressed);
         }
     }
 }
@@ -201,7 +208,7 @@ fn boot(
     cars: Query<(&Body, &Vehicle), OnRoad>,
 ) {
     let w = wardrobe.bypass_change_detection();
-    let Ok((me, false, false)) = player.single() else { return };
+    let Some(me) = at_ease(&player) else { return };
     if w.open.is_some() || w.just_shut || !menu.owner.is_empty() || pressed.focus != Focus::Game || held.aiming {
         return;
     }
@@ -211,12 +218,12 @@ fn boot(
         w.looked = clock.seconds;
         w.boot = cars
             .iter()
-            .filter(|(b, v)| v.keeper == Keeper::Player && !v.on_fire && b.half.x > 0.6 && (b.at.y - me.at.y).abs() < 1.5)
+            .filter(|(b, v)| v.keeper == Keeper::Player && !v.on_fire && b.half.x > 0.6 && (b.at.y - me.y).abs() < 1.5)
             .filter(|(b, _)| b.velocity.length_squared() < 0.25)
             .map(|(b, _)| flat(b.at) - Vec2::new(b.yaw.sin(), b.yaw.cos()) * (b.half.z + 0.5))
-            .find(|p| p.distance(flat(me.at)) < REACH + 1.0);
+            .find(|p| p.distance(flat(me)) < REACH + 1.0);
     }
-    if !w.boot.is_some_and(|p| p.distance(flat(me.at)) < REACH) {
+    if !w.boot.is_some_and(|p| p.distance(flat(me)) < REACH) {
         return;
     }
     if wanted.stars > 0 && wanted.seen {
@@ -225,7 +232,7 @@ fn boot(
     }
     prompt.offer(RANK, "E  CHANGE CLOTHES");
     if pressed.now(Action::Interact) && prompt.rank == RANK {
-        w.show(Room::Home, me.at, &mut menu, &mut pressed);
+        w.show(Room::Home, me, &mut menu, &mut pressed);
     }
 }
 

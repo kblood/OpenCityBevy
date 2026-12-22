@@ -127,3 +127,20 @@ fn no_uniform_stays_on_after_a_save_and_a_load() {
     g.goal("the-ledger", 1);
     assert_eq!(g.res::<Worn>().0.top.main, 0xe8e8e2, "it is still owned");
 }
+
+#[test]
+fn nobody_changes_in_the_hands_of_the_police() {
+    let mut g = Game::new();
+    let me = g.1;
+    for act in [Act::HandsUp, Act::Cuffed, Act::Limp] {
+        g.0.world_mut().entity_mut(me).insert(Act::Move);
+        g.send(Open::Home);
+        assert_eq!(g.res::<Menu>().owner, US);
+        g.0.world_mut().entity_mut(me).insert(act);
+        g.0.update();
+        // The keys are the player's again, to break free with.
+        assert_eq!((g.res::<Menu>().owner.as_str(), g.res::<Pressed>().focus, g.res::<Mirror>().0), ("", Focus::Game, None), "{act:?}");
+        g.send(Open::Home);
+        assert!(g.res::<Menu>().owner.is_empty(), "{act:?}");
+    }
+}
