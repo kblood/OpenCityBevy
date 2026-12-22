@@ -376,19 +376,6 @@ fn nobody_must_fight_a_gun_with_bare_hands() {
 }
 
 /// A mistyped key of a goal would be ignored silently; and nobody's work may wait for itself.
-/// Whoever was arrested comes with bare hands: a mission that asks for a fight with an armed man brings the weapon.
-#[test]
-fn nobody_must_fight_a_gun_with_bare_hands() {
-    for (id, mission) in missions() {
-        for (at, goal) in mission.goals.iter().enumerate() {
-            let What::Eliminate { who } = &goal.what else { continue };
-            let gun = who.iter().any(|w| mission.people[w].weapon.as_deref().is_some_and(|w| w != "bat"));
-            let given = mission.goals[..=at].iter().any(|g| g.gives.iter().any(|(w, rounds)| w != "bat" && *rounds > 0));
-            assert!(given || !gun, "{id}: goal {} needs a weapon", at + 1);
-        }
-    }
-}
-
 #[test]
 fn the_files_say_nothing_unknown_and_all_can_be_reached() {
     let known = "goal text says limit shape needs stars stars_again to radius car who hold seconds from hint at against \
