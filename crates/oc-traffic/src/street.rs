@@ -2313,7 +2313,7 @@ mod tests {
                 at = if comes { to } else { 0.0 };
                 let place = s.graph.edges[l].path.sample(at.max(0.0));
                 let siren = Thing { siren: true, velocity: way * (to - from) / DT, ..thing(Kind::Car, place.0, way) };
-                s.step(DT, if comes { &[parked, siren] } else { std::slice::from_ref(&parked) }, &[]);
+                s.step(DT, &[parked, siren][..if comes { 2 } else { 1 }], &[]);
                 seconds += if comes { DT } else { DT / 4.0 };
             }
             let c = s.car(id).map(|c| (c.s, c.off_line(), c.still));

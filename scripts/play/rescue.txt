@@ -66,9 +66,11 @@ gaze rescue:ambulance_van 2
 shot ambulance-at-night
 # Nobody but the medics lifts anybody out of a car. They may have to walk there. Only then, while they kneel, is their ambulance stolen.
 helped out 75
+place 227.7 271 180
+wait 1
+shot lifted-out
 near rescue:ambulance_van 15
 gaze rescue:ambulance_van 1
-shot lifted-out
 steal ambulance_van
 wait 1
 shot stolen-ambulance
