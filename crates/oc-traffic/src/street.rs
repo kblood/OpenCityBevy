@@ -6,7 +6,7 @@
 
 use crate::{
     dice::Dice,
-    fleet::{self, MODELS, Model},
+    fleet::{self, MODELS, Model, RANK_REACH},
     follow::{Change, MAX_BRAKE, SOFT_BRAKE, slow_for},
     graph::{Class, Graph, Rule, Turn, right_of},
     signals::{Demand, Lights, Pole},
@@ -1749,7 +1749,8 @@ impl Street {
             }
             let lane = lanes[self.dice.below(lanes.len())];
             let e = &self.graph.edges[lane];
-            let model = fleet::pick(&e.district, self.dice.unit());
+            let rank = fleet::RANKS.iter().any(|&r| !e.path.beyond(r, RANK_REACH) && e.path.project(r).1.abs() < RANK_REACH);
+            let model = fleet::pick(&e.district, rank, self.dice.unit());
             let half = MODELS[model].half.1;
             // Not right before the line, where it would stand at once.
             let last = e.length() - half - if e.length() > 60.0 { 28.0 } else { 3.0 };
@@ -1994,6 +1995,33 @@ mod tests {
             let driven = watch(&mut s, 180.0, Vec2::new(x, z), 26);
             let mean = driven.values().sum::<f32>() / driven.len() as f32;
             assert!(driven.len() > 20 && mean > 500.0, "round {x}, {z}: {} cars drove {mean:.0} m each", driven.len());
+        }
+    }
+
+    #[test]
+    fn taxis_turn_up_in_the_real_city_within_the_number_of_cars() {
+        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/imported/city-export/graph.json");
+        let Ok(text) = std::fs::read_to_string(file) else {
+            eprintln!("SKIPPED: no {file}");
+            return;
+        };
+        let mut s = Street::new(Graph::read(&text).unwrap(), &[], 9);
+        // The streets filled a hundred times: taxis among all the cars.
+        let mut taxis = |near: Vec2| {
+            (0..100).fold((0, 0), |(taxis, all), _| {
+                s.cars.clear();
+                s.populate(near, 26, 26, &|_| true);
+                assert!(s.cars.len() <= 26);
+                (taxis + s.cars.iter().filter(|c| c.model().id == fleet::TAXI).count(), all + s.cars.len())
+            })
+        };
+        let share = |(taxis, all): (usize, usize)| taxis as f32 / all as f32;
+        let suburb = taxis(Vec2::new(336.0, -328.0));
+        let town = taxis(Vec2::new(338.0, 286.0));
+        let ranks = fleet::RANKS.map(&mut taxis);
+        assert!(suburb.1 > 500 && share(suburb) < 0.05, "{suburb:?}");
+        for busy in [town].iter().chain(&ranks) {
+            assert!(busy.1 > 500 && share(*busy) > 0.06, "{town:?} {ranks:?}");
         }
     }
 

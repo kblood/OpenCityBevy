@@ -1,0 +1,35 @@
+# City Taxis in the traffic downtown, by night with the sign on the roof lit and by day, and the one the phone calls.
+#   node scripts/smoke.mjs --play scripts/play/city-taxi.txt --out test-results/city-taxi
+title off
+tap backspace
+guard
+weather clear
+cash 500
+hour 23
+place 150.6 160 0
+wait 6
+near city_taxi 9
+gaze city_taxi 0.5
+shot taxi-1-night
+gaze city_taxi 2
+shot taxi-2-night-later
+hour 13
+wait 1
+near city_taxi 9
+gaze city_taxi 0.5
+shot taxi-3-day
+# ---- called by phone
+hour 22
+place 150.6 160 0
+wait 1
+tap t
+until menu 3
+choose call a taxi
+wait 0.6
+choose hospital
+until nomenu 3
+reads 90 Your cab is here
+near city_taxi 5
+gaze city_taxi 0.5
+shot taxi-4-called
+state

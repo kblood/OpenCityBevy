@@ -395,6 +395,12 @@ pub struct Vehicle {
     /// -1 left, 1 right, 2 hazard.
     pub blinker: i8,
 }
+impl Vehicle {
+    /// A taxi with nobody in it but the driver: its sign is lit.
+    pub fn for_hire(&self) -> bool {
+        self.model == "city_taxi" && self.shape > 0.0 && self.seats[0].is_some() && self.seats[1..].iter().all(Option::is_none)
+    }
+}
 /// On a [`Vehicle`] that is neither a car nor a bike. Its own system moves it, and answers who gets in and out.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OffRoad {

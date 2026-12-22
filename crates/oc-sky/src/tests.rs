@@ -501,6 +501,7 @@ fn wet_streets_mirror_lamps_from_the_right_side() {
         brake: false,
         blinker: 0,
         siren: false,
+        sign: false,
         beam: false,
         own: 1,
     };

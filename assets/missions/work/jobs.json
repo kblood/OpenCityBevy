@@ -15,7 +15,7 @@
         { "name": "Kesh", "model": "skarv_gt", "paint": "#4a3f8f", "seed": 5103, "pace": 1.2, "behind": 5.5 }
       ] }
   ],
-  "cab": { "name": "Wren Cabs", "model": "linden_saloon", "paint": "#d6a92c",
+  "cab": { "name": "Wren Cabs", "model": "city_taxi", "paint": "#e8b228",
     "stops": [
       ["Home", "home-bay"], ["Ledger plaza", "plaza-centre"], ["Armory", "shop-armory-door"], ["Hospital", "hospital-1"],
       ["Paint shop", "respray"], ["Alderbank", "drive-suburb"], ["Corridor", "drive-corridor"], ["Midrise", "drive-midrise"]
