@@ -129,7 +129,13 @@ pub fn act(
         // Whoever has no car to leave in gets out of the soldiers' line of fire on foot.
         if matches!(duty, Duty::Lost | Duty::Block)
             && let Some(spot) = p.mark.as_ref().map(|m| flat(m.at))
-            && let Some(to) = force::make_way(&p.fronts, at, spot, |q| nav::stands(&town.solids, body.at.y, q, &outlines))
+            && let Some(to) = force::make_way(
+                &p.fronts,
+                at,
+                spot,
+                |q| nav::stands(&town.solids, body.at.y, q, &outlines),
+                |q| nav::clear(&town.solids, body.at, q, &outlines),
+            )
         {
             *act = Act::Move;
             (cop.aside, cop.goal) = (None, None);
