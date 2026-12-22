@@ -26,7 +26,7 @@ On foot:
 | Keys | Gamepad | Action |
 | --- | --- | --- |
 | Shift | LB | run |
-| Space | A | jump |
+| Space | A | jump; at a wall or fence up to 1.9 m high: climb over it |
 | C | left stick click | crouch |
 | Q | down | take cover |
 | Right mouse | LT | aim |

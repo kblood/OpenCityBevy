@@ -439,6 +439,20 @@ fn begin(
     }
 }
 
+/// Walking against something that can be climbed.
+fn climb_hint(
+    (town, footing): (Res<Town>, Option<Res<Footing>>),
+    player: Query<&Walker, (With<Player>, Without<Seated>, Without<Entering>, Without<Dead>)>,
+    mut prompt: ResMut<Prompt>,
+) {
+    if let Ok(walker) = player.single()
+        && walker.blocked
+        && walker.ledge(Land::new(&town.solids, footing.as_deref())).is_some()
+    {
+        prompt.offer(1, "Space  CLIMB");
+    }
+}
+
 /// The player's keys become a wish to walk or the pedals of the car.
 fn player_wishes(
     pressed: Res<Pressed>,
@@ -878,7 +892,7 @@ impl Plugin for CorePlugin {
             Update,
             (
                 (open_town.run_if(resource_added::<Town>), begin).chain().in_set(Between::Begin).run_if(resource_exists::<Game>),
-                (player_wishes, blinkers::blinkers, doors::player_at_door, passenger::rides_along).chain().in_set(Phase::Think),
+                (player_wishes, blinkers::blinkers, climb_hint, doors::player_at_door, passenger::rides_along).chain().in_set(Phase::Think),
                 (
                     answer_make,
                     answer_release,
