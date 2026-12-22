@@ -4,6 +4,13 @@ use bevy::prelude::*;
 use oc_hideouts::wants as hideouts;
 use oc_missions::wants as missions;
 
+/// The klaxon of an alarm. It stops when the hideout takes its entity away.
+pub fn klaxon(mut commands: Commands, hums: Query<(Entity, &hideouts::Hum), Added<hideouts::Hum>>) {
+    for (e, h) in &hums {
+        commands.entity(e).try_insert(oc_sound::wants::Hum { sound: h.sound, volume: h.volume, pitch: h.pitch });
+    }
+}
+
 pub fn ask(
     mut reserve: MessageReader<missions::Reserve>,
     mut unreserve: MessageReader<missions::Unreserve>,
