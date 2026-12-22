@@ -629,7 +629,8 @@ pub(crate) fn player_at_door(
     }
     let Some((_, target, speed)) = best else { return };
     let Ok((_, _, built, vehicle, _, motion, owner)) = cars.get(target) else { return };
-    let name = fleet.models[built.model].name.to_uppercase();
+    let model = &fleet.models[built.model];
+    let name = model.name.to_uppercase();
     game.reach = Some(target);
     if speed > TAP {
         prompt.offer(20, format!("HOLD F  JACK THE {name}"));
@@ -639,7 +640,12 @@ pub(crate) fn player_at_door(
         return;
     }
     let taken = vehicle.seats[0].is_some() || *motion == Motion::Guided || owner.0 != CORE && vehicle.keeper != Keeper::Player;
-    prompt.offer(20, format!("F  {} THE {name}", if taken { "STEAL" } else { "GET IN" }));
+    let what = match (taken, model.bike.is_some()) {
+        (true, _) => "STEAL",
+        (_, true) => "GET ON",
+        _ => "GET IN",
+    };
+    prompt.offer(20, format!("F  {what} THE {name}"));
     if tap {
         get_in.write(GetIn { who: me, car: target, seat: 0, force: true });
     }
