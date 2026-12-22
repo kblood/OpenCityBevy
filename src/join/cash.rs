@@ -49,6 +49,16 @@ mod tests {
     use oc_cash::places::{GROUND, SIZE};
     use std::path::Path;
 
+    /// The street robs people at the machines that are there.
+    #[test]
+    fn those_who_are_robbed_stand_at_a_machine() {
+        let robbed: Vec<_> = oc_encounters::place::machines().collect();
+        assert_eq!(robbed.len(), MACHINES.len());
+        for (m, (at, out)) in MACHINES.iter().zip(robbed) {
+            assert!(m.stand().distance(at) < 0.02 && m.out == out, "{} is not at {at}", m.id);
+        }
+    }
+
     #[test]
     fn machines_hang_on_walls_and_one_walks_up_to_them() {
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/imported/city-export");

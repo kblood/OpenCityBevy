@@ -99,7 +99,12 @@ impl Toy {
     /// The player starts where the scene does not see them yet.
     fn new(tale: Tale, by_car: bool, seed: u64) -> Toy {
         let mut dice = Dice(seed);
-        let hero = if tale == Tale::Adrift { Vec2::new(590.0, 20.0) } else { Vec2::new(450.0, 7.0) };
+        let hero = match tale {
+            Tale::Adrift => Vec2::new(590.0, 20.0),
+            // Eighty metres from one of the machines, which hang in the real city.
+            Tale::Cashpoint => Vec2::new(487.0, -52.0),
+            _ => Vec2::new(450.0, 7.0),
+        };
         let feeling = if tale == Tale::Grudge { Feeling::Grudge } else { Feeling::Thanks };
         let old = matches!(tale, Tale::Thanks | Tale::Grudge).then(|| somebody(feeling));
         let ring = if by_car { BY_CAR } else { ON_FOOT };
@@ -360,6 +365,37 @@ fn the_bag_goes_back_or_it_does_not() {
     assert!(good.how() == "gave it back" && (35..=60).contains(&good.earned()) && !good.did(Wrong::Robbery));
     let bad = some(|seed| play(seed, false), |t| t.feels() == Some(Feeling::Grudge));
     assert!(bad.how() == "kept it" && (22..=70).contains(&bad.earned()) && bad.did(Wrong::Robbery));
+}
+
+#[test]
+fn money_from_the_machine_changes_hands() {
+    let near = |seed| {
+        let mut toy = Toy::new(Tale::Cashpoint, false, seed);
+        toy.go_to(0, 12.0);
+        assert!(toy.until(20.0, |g| g.show.beat == Beat::Wait), "nobody is held up");
+        assert!(matches!(toy.show.does[0], Does::Stand { .. }) && toy.crimes.is_empty());
+        toy
+    };
+    // Somebody steps in while the hands are up.
+    let mut toy = near(1);
+    toy.wait(1.0);
+    toy.people[1].hits += 1;
+    toy.step();
+    assert_eq!((toy.how(), toy.earned()), ("prevented", 25));
+    assert!(toy.crimes.is_empty() && matches!(toy.show.does[1], Does::Flee { .. }));
+
+    // Or comes too late, and has to run.
+    for back in [true, false] {
+        let mut toy = near(2);
+        assert!(toy.until(10.0, |g| g.show.beat == Beat::Chase), "nobody was robbed");
+        assert_eq!(toy.crimes, [(Wrong::Robbery, Who::One(1))]);
+        toy.go_to(1, 1.0);
+        toy.press("GRAB THE CASH");
+        toy.go_to(0, 2.0);
+        toy.press(if back { "GIVE THE CASH BACK" } else { "KEEP THE CASH" });
+        let range = if back { 30..=50 } else { 60..=100 };
+        assert!(range.contains(&toy.earned()) && toy.did(Wrong::Robbery) != back, "{}", toy.earned());
+    }
 }
 
 #[test]

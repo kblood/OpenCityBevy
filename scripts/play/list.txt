@@ -139,4 +139,5 @@ play/acts.txt 300
 play/bicycle.txt 300
 play/mission-replay.txt 300
 play/bus-shift.txt 300
+play/fuel-cash.txt 300
 play/quality.txt 240

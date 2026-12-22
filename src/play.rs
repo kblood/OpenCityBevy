@@ -79,7 +79,7 @@
 //!   `strike role n [metres]` (the nearest die), `tip [m/s] [model]` (hits the nearest car so hard in the side), `beside back|front|left|right
 //!   [model]` (sets the player down at that side of the nearest car; for a model, there and in `near` and `gaze`, also `driven`, one of
 //!   the traffic, and `tipped`, the one that `tip` hit last; `until lies s` and `until stands s` wait for that one),
-//!   `park x z [degrees]` (sets down the car he sits in),
+//!   `park x z [degrees]` (sets down the car he sits in), `fuel share` (so much is in its tank, 0 to 1),
 //!   `films on|off` (sequences, off until then), `film id` (plays one), `new-game` (as from the title page), `until film s` and
 //!   `until nofilm s` (one has begun, or is over),
 //!   `ending signed|burnt` (the story is over, as after loading such a save), `size 0|1|2` (the picture's, 0 the smallest),
@@ -1966,6 +1966,17 @@ fn act(
         "park" => {
             if let Some(seat) = seated {
                 send.teleport.write(Teleport { who: seat.car, at: Vec3::new(to.x, 0.2, to.y), yaw: number(3, 0.0).to_radians() });
+            }
+            done = Some(seated.is_some());
+        }
+        "fuel" => {
+            let share = number(1, 0.1).clamp(0.0, 1.0);
+            if let Some(car) = seated.map(|s| s.car) {
+                commands.queue(move |world: &mut bevy::prelude::World| {
+                    if let Some(mut tank) = world.get_mut::<oc_fuel::plugin::Tank>(car) {
+                        tank.litres = tank.full * share;
+                    }
+                });
             }
             done = Some(seated.is_some());
         }

@@ -68,7 +68,8 @@ pub(super) fn burns(
                     out.hint.write(Hint { id: "pump-fire".into(), title: "Fire".into(), text: text.into() });
                 }
             }
-            News::Blast { at, by } => _ = out.blast.write(Blast { at, by: who(by), size: 1.0 }),
+            // Over the pump: inside its box the box itself would shelter everybody.
+            News::Blast { at, by } => _ = out.blast.write(Blast { at: at + Vec3::Y, by: who(by), size: 1.0 }),
             News::Soot(station) => _ = out.build.write(soot(station, fires)),
         }
     }

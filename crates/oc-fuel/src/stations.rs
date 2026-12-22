@@ -105,7 +105,7 @@ pub struct Block {
 }
 
 /// The colour of the cans.
-pub const RED: u32 = 0xb8_3a2c;
+pub const RED: u32 = 0xb83a2c;
 pub const CAN: Vec3 = Vec3::new(0.18, 0.4, 0.32);
 
 /// On the island in the middle, between its pumps: a rack with cans, so that one sees there are some.
@@ -115,10 +115,10 @@ pub fn rack(s: &Station) -> Vec<Block> {
         let p = s.point(x, z);
         out.push(Block { centre: Vec3::new(p.x, y, p.y), size, yaw: 0.0, colour, solid });
     };
-    put(10.0, ISLAND + 0.22, 7.9, Vec3::new(0.5, 0.44, 1.3), 0x5c_6470, true);
+    put(10.0, ISLAND + 0.22, 7.9, Vec3::new(0.5, 0.44, 1.3), 0x5c6470, true);
     for z in [-0.42, 0.0, 0.42] {
         put(10.0, ISLAND + 0.44 + CAN.y / 2.0, 7.9 + z, CAN, RED, false);
-        put(10.0, ISLAND + 0.44 + CAN.y + 0.02, 7.9 + z, Vec3::new(0.05, 0.05, 0.18), 0x22_2428, false);
+        put(10.0, ISLAND + 0.44 + CAN.y + 0.02, 7.9 + z, Vec3::new(0.05, 0.05, 0.18), 0x222428, false);
     }
     out
 }
@@ -129,8 +129,8 @@ pub fn soot(s: &Station, burnt: impl Iterator<Item = usize>) -> Vec<Block> {
     for i in burnt {
         let at = s.box_of(i);
         let black = |centre: Vec3, size: Vec3, colour: u32| Block { centre, size, yaw: 0.0, colour, solid: false };
-        out.push(black(at, HALF * 2.0 + Vec3::splat(0.05), 0x1b_1a19));
-        out.push(black(Vec3::new(at.x, ISLAND + 0.02, at.z), Vec3::new(1.1, 0.03, 2.2), 0x26_2422));
+        out.push(black(at, HALF * 2.0 + Vec3::splat(0.05), 0x1b1a19));
+        out.push(black(Vec3::new(at.x, ISLAND + 0.02, at.z), Vec3::new(1.1, 0.03, 2.2), 0x262422));
     }
     out
 }

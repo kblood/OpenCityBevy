@@ -192,7 +192,7 @@ pub struct Wanted {
     pub cooling: f32,
 }
 
-/// Written by the economy, in whole dollars. Others send [`Pay`].
+/// Written by the economy, in whole dollars, and by the cash machines, together with [`Savings`]. Others send [`Pay`].
 #[derive(Resource, Clone, Copy, Debug, Default, Serialize, Deserialize)]
 pub struct Wallet {
     pub cash: i64,

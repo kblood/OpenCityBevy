@@ -71,9 +71,9 @@ pub struct Block {
     pub solid: bool,
 }
 
-const BODY: u32 = 0x2d_5a6b;
-const PANEL: u32 = 0xb9_bec2;
-const DARK: u32 = 0x24_282c;
+const BODY: u32 = 0x2d5a6b;
+const PANEL: u32 = 0xb9bec2;
+const DARK: u32 = 0x24282c;
 
 fn block(m: &Machine, [side, up, out]: [f32; 3], size: Vec3, colour: u32, solid: bool) -> Block {
     let p = m.point(side, out);
@@ -93,7 +93,7 @@ pub fn blocks(m: &Machine) -> Vec<Block> {
 /// What shines on it by day and by night: the screen, and the sign above. The joined game draws them as lamps.
 pub fn lit(m: &Machine) -> [Block; 2] {
     [
-        block(m, [-0.08, 1.26, 0.035], Vec3::new(0.42, 0.3, 0.02), 0x8f_d8e8, false),
-        block(m, [0.0, 1.6, 0.02], Vec3::new(0.78, 0.2, 0.04), 0xf2_c14e, false),
+        block(m, [-0.08, 1.26, 0.035], Vec3::new(0.42, 0.3, 0.02), 0x8fd8e8, false),
+        block(m, [0.0, 1.6, 0.02], Vec3::new(0.78, 0.2, 0.04), 0xf2c14e, false),
     ]
 }

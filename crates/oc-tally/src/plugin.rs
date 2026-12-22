@@ -133,6 +133,19 @@ mod tests {
     }
 
     #[test]
+    fn what_goes_to_the_bank_is_neither_earned_nor_spent() {
+        let (mut app, _) = game();
+        app.insert_resource(Savings(100)).insert_resource(Wallet { cash: 500 });
+        frames(&mut app, 10);
+        app.insert_resource(Savings(550)).insert_resource(Wallet { cash: 50 });
+        frames(&mut app, 2);
+        app.insert_resource(Wallet { cash: 70 });
+        frames(&mut app, 2);
+        let t = app.world().resource::<Tally>();
+        assert_eq!((t.earned, t.spent), (20, 0));
+    }
+
+    #[test]
     fn a_night_out_is_counted_saved_and_read_again() {
         let (mut app, me) = game();
         app.world_mut().resource_mut::<Wallet>().cash = 500;
