@@ -481,7 +481,7 @@ fn player_wishes(
     if free && !aboard && pressed.now(Action::Camera) {
         let bike = game.driving.is_some_and(|i| game.models[game.vehicles[i].model].bike.is_some());
         let text = game.eye.next_view(seated.is_some(), bike, held.aiming).into();
-        notice.write(Notice { text, big: false });
+        notice.write(Notice { text, big: false, answer: true });
     }
     let able = free && !dead && !caught && !matches!(act, Act::Cuffed | Act::HandsUp | Act::Limp);
     let step = if able { pressed.step.clamp_length_max(1.0) } else { Vec2::ZERO };
