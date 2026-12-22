@@ -68,7 +68,11 @@ pub fn crossing_calls(mut asked: MessageReader<people::CrossingCall>, mut call: 
 
 /// The lanes behind a roadblock: no car turns into them while it stands. The traffic has no closed lanes of its own, so the ways
 /// that lead there are taken out of its map, and put back afterwards.
-pub fn red_lanes(red: Res<police::RedLanes>, roads: Option<ResMut<oc_traffic::plugin::Traffic>>, mut was: Local<HashMap<usize, Vec<usize>>>) {
+pub fn red_lanes(
+    red: Res<police::RedLanes>,
+    roads: Option<ResMut<oc_traffic::plugin::Traffic>>,
+    mut was: Local<HashMap<usize, Vec<usize>>>,
+) {
     let Some(mut roads) = roads else { return };
     if !red.is_changed() || (red.0.is_empty() && was.is_empty()) {
         return;

@@ -2,17 +2,19 @@
 //! once a frame, and tells who hit whom. Nothing here draws.
 
 use crate::{
-    car::{self, Car, Model, forward, left},
+    car::{self, Car, Model, Worn, forward, left},
     collide::{World as Solids, rects},
     doors::{self, Entering},
     game::Game,
-    look::chance,
     player::{HEIGHT, RADIUS, RUN, STEP_UP, WALK, Walker},
     sim::{Auto, Foot, Knocked, Sim},
 };
 use bevy::prelude::*;
+use oc_combat::wants::TurnView;
 use oc_contract::*;
+use oc_vehicles::{damage::Handling, wants::Shove};
 use std::{
+    collections::HashMap,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -243,8 +245,6 @@ fn answer_teleport(
 // ---- the start, parked cars and leftovers -------------------------------------------------------------------------------
 
 pub const PAINTS: [u32; 10] = [0xc8402f, 0x3d6fb0, 0xe0ddd0, 0x3a3f46, 0xd9a02c, 0x4c7a58, 0x8fa3b0, 0x7a2f4a, 0x2f8f8a, 0xb8b2a4];
-/// Parked cars in the whole city.
-const PARKED: usize = 140;
 
 #[derive(Clone, Debug)]
 pub struct Slot {
@@ -254,18 +254,16 @@ pub struct Slot {
     pub at: Vec3,
     pub yaw: f32,
     pub car: Option<Entity>,
-    /// One of the six round the start; those stay.
-    pub first: bool,
 }
 
-/// The kerbside places with a car, planned once.
+/// The cars that always stand round the start. All other parked cars are the economy's.
 #[derive(Resource, Default)]
 pub struct Lot {
     pub slots: Vec<Slot>,
     wait: f32,
 }
 
-/// One car of each model round the spawn, and a thin spread over the rest of the city.
+/// One car of each of the first six models round the spawn.
 pub fn plan_parking(parking: &[(Vec2, Vec2)], spawn: Vec2, models: &[Model], solids: &Solids) -> Vec<Slot> {
     let mut runs: Vec<(f32, f32, Vec2, Vec2)> = parking
         .iter()
@@ -277,7 +275,7 @@ pub fn plan_parking(parking: &[(Vec2, Vec2)], spawn: Vec2, models: &[Model], sol
         .collect();
     runs.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut slots: Vec<Slot> = Vec::new();
-    let put = |slots: &mut Vec<Slot>, model: usize, a: Vec2, b: Vec2, s: f32, first: bool| {
+    let put = |slots: &mut Vec<Slot>, model: usize, a: Vec2, b: Vec2, s: f32| {
         let along = (b - a).normalize();
         let room = models[model].size[2] / 2.0 + 0.6;
         if s < room || s > a.distance(b) - room {
@@ -294,20 +292,11 @@ pub fn plan_parking(parking: &[(Vec2, Vec2)], spawn: Vec2, models: &[Model], sol
             return;
         }
         let paint = PAINTS[(slots.len() * 3 + model) % PAINTS.len()];
-        slots.push(Slot { model, paint, at: Vec3::new(p.x, solids.ground(p, 0.5, 0.0), p.y), yaw, car: None, first });
+        slots.push(Slot { model, paint, at: Vec3::new(p.x, solids.ground(p, 0.5, 0.0), p.y), yaw, car: None });
     };
     for (model, (run, ahead)) in [(0, 6.5), (0, -14.0), (0, 14.5), (1, 4.0), (0, 23.0), (1, -11.0)].into_iter().enumerate() {
         if let Some(&(_, s, a, b)) = runs.get(run).filter(|_| model < models.len()) {
-            put(&mut slots, model, a, b, s + ahead, true);
-        }
-    }
-    for (i, &(_, _, a, b)) in runs.iter().enumerate().skip(2) {
-        for n in 0..(a.distance(b) / 8.0) as i32 {
-            let r = chance(i as i32, n, 77);
-            if slots.len() < PARKED && r < if i < 12 { 0.22 } else { 0.09 } {
-                let model = (chance(i as i32, n, 78) * (models.len() as f32 - 0.01)) as usize;
-                put(&mut slots, model, a, b, n as f32 * 8.0 + 4.0, false);
-            }
+            put(&mut slots, model, a, b, s + ahead);
         }
     }
     slots
@@ -330,6 +319,15 @@ fn open_town(
     centre.0 = at;
     game.me = commands.spawn((Player, person(Role::Player, 1, CORE, at, yaw), person_defaults())).id();
     lot.slots = plan_parking(&game.places.parking, flat(spawn), &fleet.models, &town.solids);
+    for slot in &mut lot.slots {
+        // The smoke route counts on these being the first ones, in this order.
+        let car = Car::new(slot.at, slot.yaw);
+        let middle = car.middle(&fleet.models[slot.model]);
+        let bundle = car_bundle(&fleet, slot.model, slot.paint, Keeper::Nobody, CORE, middle, slot.yaw, Motion::Still);
+        let entity = commands.spawn(bundle).id();
+        slot.car = Some(entity);
+        game.vehicles.push(crate::game::Vehicle { entity, car, model: slot.model, paint: slot.paint });
+    }
     lot.wait = 0.0;
     game.ready = true;
     info!("{} solids, {} parked cars", town.solids.len(), lot.slots.len());
@@ -342,7 +340,7 @@ fn keep_house(
     fleet: Res<Fleet>,
     centre: Res<Centre>,
     view: Res<View>,
-    mut game: ResMut<Game>,
+    game: Res<Game>,
     mut lot: ResMut<Lot>,
     cars: Query<(Entity, &Body, &Owner, &Vehicle), Without<Person>>,
     people: Query<(Entity, &Body, &Owner, Has<Seated>), (With<Person>, Without<Player>)>,
@@ -352,24 +350,18 @@ fn keep_house(
         return;
     }
     lot.wait = 1.0;
-    let start = lot.slots.iter().all(|s| s.car.is_none());
     for slot in &mut lot.slots {
         let model = &fleet.models[slot.model];
         let car = Car::new(slot.at, slot.yaw);
         let middle = car.middle(model);
-        let left = |e| cars.get(e).map_or(true, |c| !slot.first && c.1.at.distance_squared(middle) > 64.0);
+        let left = |e| cars.get(e).map_or(true, |c| c.1.at.distance_squared(middle) > 200.0 * 200.0);
         if slot.car.is_some_and(left) {
             slot.car = None;
         }
         let far = middle.distance_squared(centre.0) > 120.0 * 120.0;
-        if slot.car.is_none() && (start || far) && cars.iter().all(|c| c.1.at.distance_squared(middle) > 30.0) {
+        if slot.car.is_none() && far && cars.iter().all(|c| c.1.at.distance_squared(middle) > 30.0) {
             let bundle = car_bundle(&fleet, slot.model, slot.paint, Keeper::Nobody, CORE, middle, slot.yaw, Motion::Still);
-            let entity = commands.spawn(bundle).id();
-            slot.car = Some(entity);
-            if slot.first {
-                // The smoke route counts on these being the first ones, in this order.
-                game.vehicles.push(crate::game::Vehicle { entity, car, model: slot.model, paint: slot.paint });
-            }
+            slot.car = Some(commands.spawn(bundle).id());
         }
     }
     let unseen = |at: Vec3| {
@@ -425,13 +417,20 @@ fn player_wishes(
     mut game: ResMut<Game>,
     mut player: Query<(&mut Walk, &Act, Option<&Seated>, Has<Dead>), With<Player>>,
     mut cars: Query<(&mut Pedals, &mut Vehicle)>,
+    police: Option<Res<oc_police::wants::PlayerHeld>>,
+    mut kicks: MessageReader<TurnView>,
 ) {
     let Ok((mut walk, act, seated, dead)) = player.single_mut() else { return };
+    let caught = police.is_some_and(|p| p.by.is_some());
     let free = pressed.focus == Focus::Game;
     let look = if free { pressed.look } else { Vec2::ZERO };
     // The view turns first, so the walker follows it in the same frame.
     game.eye.turn(look, seated.is_some(), clock.dt);
-    let able = free && !dead && !matches!(act, Act::Cuffed | Act::HandsUp | Act::Limp);
+    for k in kicks.read() {
+        game.eye.yaw += k.yaw;
+        game.eye.pitch = (game.eye.pitch - k.pitch).clamp(-0.6, 0.95);
+    }
+    let able = free && !dead && !caught && !matches!(act, Act::Cuffed | Act::HandsUp | Act::Limp);
     let step = if able { pressed.step.clamp_length_max(1.0) } else { Vec2::ZERO };
     *walk = Walk::default();
     if let Some(seated) = seated {
@@ -443,6 +442,9 @@ fn player_wishes(
             let horn = able && pressed.is(Action::Horn);
             if vehicle.horn != horn {
                 vehicle.horn = horn;
+            }
+            if able && pressed.now(Action::Headlights) {
+                vehicle.lights = !vehicle.lights;
             }
         }
         return;
@@ -472,6 +474,7 @@ type CarRow = (
     &'static mut Built,
     &'static mut Car,
     &'static Owner,
+    Option<&'static Handling>,
 );
 type PersonRow = (
     Entity,
@@ -497,12 +500,18 @@ fn move_all(
     mut cars: Query<CarRow, Without<Person>>,
     mut people: Query<PersonRow, (With<Person>, Without<Seated>)>,
     dead: Query<(), With<Dead>>,
+    mut shoves: MessageReader<Shove>,
 ) {
     let began = Instant::now();
+    let mut shoved: HashMap<Entity, (Vec3, f32)> = HashMap::new();
+    for s in shoves.read() {
+        let all = shoved.entry(s.who).or_default();
+        *all = (all.0 + s.change, all.1 + s.spin);
+    }
     let sim = &mut moves.sim;
     sim.clear();
     let grip = 1.0 - 0.3 * weather.wet.clamp(0.0, 1.0);
-    for (entity, body, motion, pedals, vehicle, built, mut car, owner) in &mut cars {
+    for (entity, body, motion, pedals, vehicle, built, mut car, owner, handling) in &mut cars {
         let model = &fleet.models[built.model];
         if *motion == Motion::Guided {
             car.follow(model, body.at, body.yaw, flat(body.velocity), clock.dt);
@@ -517,13 +526,19 @@ fn move_all(
         let alive = vehicle.seats[0].is_some_and(|e| !dead.contains(e));
         let runs = vehicle.shape > 0.0;
         let mut copy = car.clone();
-        copy.grip = grip;
+        copy.grip = grip * handling.map_or(1.0, |h| h.grip);
+        copy.worn = handling.map_or(Worn::default(), |h| Worn { power: h.power, top: h.top, pull: -h.pull, drag: h.drag });
+        let mut motion = *motion;
+        if let Some((change, spin)) = shoved.get(&entity) {
+            copy.shove(*change, *spin);
+            motion = Motion::Free;
+        }
         sim.autos.push(Auto {
             entity,
             model: built.model,
             car: copy,
             pedals: car::Pedals { drive: if runs { pedals.drive } else { 0.0 }, steer: -pedals.steer, handbrake: pedals.handbrake },
-            motion: *motion,
+            motion,
             driven: alive || vehicle.seats[0].is_none() && owner.0 != CORE,
             coasting: built.coasting || vehicle.seats[0].is_some() && !alive,
             moved: false,
@@ -544,6 +559,13 @@ fn move_all(
             walker.velocity = flat(body.velocity);
         }
         let mut knocked = *knocked;
+        let mut motion = *motion;
+        if let Some((change, _)) = shoved.get(&entity) {
+            walker.throw(walker.velocity + flat(*change), walker.fall.max(0.0) + change.y);
+            if change.length() > 3.0 {
+                (knocked.limp, knocked.down, motion) = (true, knocked.down.max(1.4), Motion::Free);
+            }
+        }
         // Somebody else laid this person down; the body then slides like any limp one.
         let laid = *act == Act::Limp && !knocked.shown && !dead;
         if laid {
@@ -556,7 +578,7 @@ fn move_all(
             want: walk.way.clamp_length_max(1.0) * walk.speed.clamp(0.0, 9.0),
             face: walk.face,
             jump: walk.jump || knocked.hop,
-            motion: if frozen { Motion::Guided } else { *motion },
+            motion: if frozen { Motion::Guided } else { motion },
             player,
             dead,
             moved: false,
@@ -566,7 +588,7 @@ fn move_all(
     sim.step(&fleet.models, &town.solids, flat(centre.0), clock.dt);
 
     for a in &sim.autos {
-        let Ok((_, mut body, mut motion, _, _, mut built, mut car, _)) = cars.get_mut(a.entity) else { continue };
+        let Ok((_, mut body, mut motion, _, _, mut built, mut car, ..)) = cars.get_mut(a.entity) else { continue };
         if a.moved {
             let v = a.car.velocity;
             (body.at, body.yaw) = (a.car.middle(&fleet.models[a.model]), a.car.yaw);
@@ -678,11 +700,6 @@ fn follow_player(
     *view = View { eye: game.eye.place, forward: Vec3::new(sy * cp, -sp, cy * cp) };
 }
 
-/// What a landing at this speed costs.
-fn fall_hurt(speed: f32) -> f32 {
-    ((speed - 8.5) * 9.0).max(0.0)
-}
-
 /// Tells about the contacts of this frame.
 fn tell(
     moves: Res<Moves>,
@@ -690,7 +707,6 @@ fn tell(
     walkers: Query<&Body>,
     mut crash: MessageWriter<Crash>,
     mut struck: MessageWriter<Struck>,
-    mut hurt: MessageWriter<Hurt>,
 ) {
     let sim = &moves.sim;
     let speed = |e: Entity| walkers.get(e).map_or(0.0, |b| b.velocity.length_squared());
@@ -708,10 +724,6 @@ fn tell(
     }
     for s in &sim.strikes {
         struck.write(Struck { who: s.who, car: s.car, speed: s.speed, at: s.at });
-    }
-    for &(who, speed) in &sim.falls {
-        let at = walkers.get(who).map_or(Vec3::ZERO, |b| b.at);
-        hurt.write(Hurt { who, by: None, amount: fall_hurt(speed), how: Harm::Fall, at, push: Vec3::ZERO });
     }
 }
 
@@ -746,6 +758,7 @@ impl Plugin for CorePlugin {
             ($($m:ident),*) => {{ $(app.add_message::<$m>();)* }};
         }
         contract_messages!(add);
+        add!(Shove, TurnView);
         app.init_resource::<Clock>()
             .init_resource::<Weather>()
             .init_resource::<Pressed>()
@@ -898,7 +911,6 @@ mod tests {
         run(&mut app, 0.1);
         assert!(app.world().get::<Seated>(me).is_none());
         assert_eq!((heard(&app, "GotOut"), get::<Act>(&app, me)), (1, Act::Limp));
-        assert_eq!(app.world().resource::<Heard>().0.iter().filter(|h| h.contains("how: Fall")).count(), 1);
         run(&mut app, 0.5);
         assert!(get::<Body>(&app, car).velocity.length() > 4.0, "the car rolls on");
         run(&mut app, 6.0);

@@ -142,6 +142,24 @@ pub struct Car {
     pub touched: Vec2,
     /// Tyre grip, 1 on a dry road.
     pub grip: f32,
+    /// What wear and damage do to the driving.
+    pub worn: Worn,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Worn {
+    /// Times the engine's force; none above `top`, m/s.
+    pub power: f32,
+    pub top: f32,
+    /// Added to the steering while it rolls, 1 is right.
+    pub pull: f32,
+    /// Newtons against the way it rolls.
+    pub drag: f32,
+}
+impl Default for Worn {
+    fn default() -> Worn {
+        Worn { power: 1.0, top: f32::MAX, pull: 0.0, drag: 0.0 }
+    }
 }
 
 pub fn forward(yaw: f32) -> Vec2 {
@@ -174,6 +192,7 @@ impl Car {
             impact: 0.0,
             touched: Vec2::ZERO,
             grip: 1.0,
+            worn: Worn::default(),
         }
     }
 
@@ -216,6 +235,13 @@ impl Car {
         (self.pitch, self.roll, self.fall, self.lean, self.impact, self.slip) = (0.0, 0.0, 0.0, Vec2::ZERO, 0.0, 0.0);
     }
 
+    /// A blow from outside: metres a second on top of what it has, and turning.
+    pub fn shove(&mut self, change: Vec3, spin: f32) {
+        self.velocity += Vec2::new(change.x, change.z);
+        self.fall += change.y;
+        self.yaw_rate += spin;
+    }
+
     pub fn speed(&self) -> f32 {
         self.velocity.dot(forward(self.yaw))
     }
@@ -244,11 +270,12 @@ impl Car {
         let t = &model.tuning;
         let (f, l) = (forward(self.yaw), left(self.yaw));
         let (vx, vy) = (self.velocity.dot(f), self.velocity.dot(l));
-        let airborne = self.fall < -1.5;
+        let airborne = self.fall < -1.5 || self.fall > 0.5;
 
         // Steering: less lock at speed, quick to centre.
         let lock = t.max_steer / (1.0 + (vx.abs() / 15.0).powf(1.5));
-        let target = -pedals.steer.clamp(-1.0, 1.0) * lock;
+        let pull = self.worn.pull * (vx.abs() / 4.0).min(1.0);
+        let target = -(pedals.steer + pull).clamp(-1.0, 1.0) * lock;
         let rate = if target.abs() < self.steer.abs() || target * self.steer < 0.0 { 5.5 } else { 2.6 };
         self.steer += (target - self.steer).clamp(-rate * dt, rate * dt);
 
@@ -282,8 +309,9 @@ impl Car {
         }
         self.rpm = wheel_rpm.max(if throttle != 0.0 { t.launch_rpm } else { t.torque_curve[0][0] });
         let mut engine = 0.0;
-        if throttle != 0.0 && self.shift == 0.0 && !(throttle < 0.0 && vx < -t.reverse_limit) {
-            engine = throttle * model.torque(self.rpm) * ratio * t.final_drive * t.efficiency * model.engine_gain / model.wheel_radius;
+        if throttle != 0.0 && self.shift == 0.0 && vx.abs() < self.worn.top && !(throttle < 0.0 && vx < -t.reverse_limit) {
+            engine = throttle * model.torque(self.rpm) * ratio * t.final_drive * t.efficiency * model.engine_gain / model.wheel_radius
+                * self.worn.power;
         }
 
         // Loads on the axles, with the last step's acceleration already in `lean.x`.
@@ -321,7 +349,7 @@ impl Car {
         }
         self.slip = if vx.abs() > 3.0 { rear_slip.abs() } else { 0.0 };
 
-        let resist = t.drag * vx * vx.abs() + 4.0 * t.rolling * roll_sign * 2.0;
+        let resist = t.drag * vx * vx.abs() + (4.0 * t.rolling * 2.0 + self.worn.drag) * roll_sign;
         let (sin, cos) = self.steer.sin_cos();
         let ax = (front_x * cos - front_y * sin + rear_x - resist) / t.mass;
         let ay = (front_x * sin + front_y * cos + rear_y) / t.mass;
@@ -388,7 +416,7 @@ impl Car {
         let h = self.wheel_height;
         let mean = (h[0] + h[1] + h[2] + h[3]) / 4.0;
         let ground = mean.max((h[0] + h[3]) / 2.0).max((h[1] + h[2]) / 2.0);
-        if self.position.y > ground + 0.05 || self.fall < 0.0 {
+        if self.position.y > ground + 0.05 || self.fall != 0.0 {
             self.fall -= G * 1.4 * dt;
             self.position.y += self.fall * dt;
             if self.position.y <= ground {

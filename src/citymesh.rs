@@ -319,25 +319,6 @@ pub fn surroundings() -> (Mesh, Aabb) {
     b.finish()
 }
 
-/// The sky's dome, seen from inside. It moves with the camera.
-pub fn dome() -> (Mesh, Aabb) {
-    let mut b = Builder::default();
-    let paint = Paint::new(0xffffff, Layer::Plain).code(SKY);
-    let at = |i: usize, e: f32| {
-        let a = i as f32 / 16.0 * std::f32::consts::TAU;
-        Vec3::new(a.sin() * e.cos(), e.sin(), a.cos() * e.cos()) * 900.0
-    };
-    let levels = [-0.5f32, 0.0, 0.35, 0.8, 1.2, std::f32::consts::FRAC_PI_2];
-    for pair in levels.windows(2) {
-        for i in 0..16 {
-            b.quad([at(i + 1, pair[0]), at(i, pair[0]), at(i, pair[1]), at(i + 1, pair[1])], [Vec2::ZERO; 4], paint);
-        }
-    }
-    b.finish()
-}
-
-// ---- baked ground light -------------------------------------------------------------------------------------------------
-
 /// The bake covers this square around the origin; the shader divides by the same number.
 pub const BAKE: f32 = 1360.0;
 

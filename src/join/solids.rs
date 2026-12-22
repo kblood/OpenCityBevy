@@ -1,6 +1,10 @@
 //! The city's solids change while the game runs: posts that cars knock over, the garages and their shutters, signs.
 
-use crate::{collide::{Kind, Obb, World}, core::CORE, game::Game};
+use crate::{
+    collide::{Kind, Obb, World},
+    core::CORE,
+    game::Game,
+};
 use bevy::prelude::*;
 use oc_contract::Town;
 use oc_vehicles::wants::ChangeSolids;

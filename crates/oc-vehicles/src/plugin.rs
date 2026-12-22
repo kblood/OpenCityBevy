@@ -7,7 +7,7 @@ mod wear;
 use crate::{
     damage::{Damage, Handling},
     facts,
-    wants::{AddBreakable, Blast, ChangeSolids, HitCar, Hurry, Shove},
+    wants::{AddBreakable, Blast, ChangeSolids, HitCar, Hurry, Shove, TrafficMinds},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::*;
@@ -31,7 +31,7 @@ impl Plugin for VehiclesPlugin {
             Update,
             (
                 wear::fit,
-                (drivers::frighten, drivers::act).chain(),
+                (drivers::frighten.run_if(not(resource_exists::<TrafficMinds>)), drivers::act).chain(),
                 street::open.run_if(not(resource_exists::<street::Things>)),
                 street::add.run_if(resource_exists::<street::Things>),
                 // After everybody has decided how to drive, and before core moves the cars.

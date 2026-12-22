@@ -6,12 +6,11 @@ use bevy::prelude::*;
 use oc_contract::*;
 
 pub mod saves;
-pub mod screen;
 pub mod shapes;
 pub mod solids;
 pub mod talk;
 
-/// All joins but the drawing, which is [`shapes::ShapesPlugin`] and [`screen::ScreenPlugin`]. Add it after the systems.
+/// All joins but the drawing, which is [`shapes::ShapesPlugin`]. Add it after the systems.
 pub struct JoinPlugin {
     /// Where the games are saved: the same folder the economy has.
     pub saves: oc_economy::save::Store,
@@ -20,12 +19,14 @@ impl Plugin for JoinPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(saves::Slots(self.saves.clone()))
             .init_resource::<saves::Fresh>()
+            .init_resource::<talk::Taken>()
+            .insert_resource(oc_vehicles::wants::TrafficMinds)
             .add_systems(
                 Update,
                 (
                     (talk::walk_lights, talk::sky_lights, talk::red_lanes).run_if(resource_exists::<Town>),
                     (talk::crossing_calls, talk::shots, talk::reports, talk::stars, talk::cuffs, talk::spikes, talk::fires),
-                    (talk::thunder, talk::wields, talk::rotors, talk::radio, talk::pad),
+                    (talk::thunder, talk::wields, talk::rotors, talk::radio, talk::volumes, talk::pad),
                     talk::keepers.run_if(resource_exists::<Town>),
                     (saves::new_game, saves::load_slot, saves::set_clock).chain().run_if(resource_exists::<Town>),
                     saves::book,

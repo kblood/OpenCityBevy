@@ -15,6 +15,8 @@ use bevy::{
     window::{ExitCondition, PresentMode, WindowResolution},
     winit::WinitPlugin,
 };
+use oc_economy::save::Store;
+use oc_hud::wants::{AtTitle, SettingsFile};
 use opencity_bevy::{bot, core, game, headless, smoke, stage, systems, window_check};
 use std::{path::PathBuf, process::ExitCode, time::Duration};
 
@@ -56,7 +58,10 @@ fn main() -> ExitCode {
     let plugins = DefaultPlugins
         .set(AssetPlugin { file_path: assets.to_string_lossy().into_owned(), ..default() })
         .set(ImagePlugin::default_nearest())
-        .set(LogPlugin { custom_layer: count_errors, ..default() });
+        .set(LogPlugin { custom_layer: count_errors, ..default() })
+        // Bevy's own opens the sound device at once; the sound crate adds it when this run may be heard.
+        .disable::<AudioPlugin>();
+    let automatic = bare || offscreen || hidden.is_some() || flag("--bot");
     if bare {
         // Bevy's own plugins stay, so that the systems find the asset stores they expect; no device is ever opened.
         let nothing = WgpuSettings { backends: None, ..default() };
@@ -66,11 +71,9 @@ fn main() -> ExitCode {
                 .set(WindowPlugin { primary_window: None, exit_condition: ExitCondition::DontExit, ..default() })
                 .set(RenderPlugin { render_creation: RenderCreation::Automatic(Box::new(nothing)), ..default() })
                 .set(TaskPoolPlugin { task_pool_options: TaskPoolOptions::with_num_threads(threads) })
-                .disable::<AudioPlugin>()
                 .disable::<WinitPlugin>(),
             ScheduleRunnerPlugin::run_loop(Duration::ZERO),
-        ))
-        .init_asset::<AudioSource>();
+        ));
     } else if offscreen {
         app.add_plugins((
             plugins
@@ -91,12 +94,20 @@ fn main() -> ExitCode {
             ..default()
         }));
     }
-    app.insert_resource(ClearColor(Color::BLACK)).add_plugins((
+    let mut saves = None;
+    if automatic {
+        // Nothing to hear, and nothing of the player's own is read or written.
+        saves = Some(Store::new(std::env::temp_dir().join(format!("opencity-bevy-{}", std::process::id()))));
+        app.insert_resource(oc_sound::wants::Muted).insert_resource(SettingsFile(None));
+    }
+    app.insert_resource(ClearColor(Color::BLACK)).insert_resource(AtTitle(!automatic)).add_plugins((
         core::CorePlugin,
         game::GamePlugin { assets: assets.clone(), bare },
-        stage::StandInPlugin,
-        systems::SystemsPlugin,
+        systems::SystemsPlugin { saves },
     ));
+    if !app.is_plugin_added::<AudioPlugin>() {
+        app.init_asset::<AudioSource>();
+    }
     if !bare {
         app.add_plugins(stage::StagePlugin { assets, output: size, offscreen });
     }

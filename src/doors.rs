@@ -33,10 +33,6 @@ const RESIST_SECONDS: f32 = 1.6;
 const PULL_SECONDS: f32 = 0.4;
 const CLIMB_SECONDS: f32 = 0.5;
 
-/// What a dive costs, in health points before armour. Never a kill from full health.
-pub fn dive_hurt(speed: f32) -> f32 {
-    if speed <= DIVE { 0.0 } else { (3.0 + (speed - DIVE) * 2.0).min(55.0) }
-}
 /// How long the diver lies still before getting up.
 pub fn dive_lie(speed: f32) -> f32 {
     (0.6 + speed.abs() * 0.04).min(1.8)
@@ -389,6 +385,7 @@ pub(crate) fn step_entering(
                     motion.set_if_neq(Motion::Free);
                     owner.set_if_neq(Owner(CORE));
                     vehicle.siren = false;
+                    vehicle.lights = false;
                 }
                 if seat == 0 {
                     *pedals = Pedals::default();
@@ -436,7 +433,6 @@ pub(crate) fn answer_get_out(
     mut cars: Cars,
     mut told: MessageWriter<GotOut>,
     mut notice: MessageWriter<Notice>,
-    mut hurt: MessageWriter<Hurt>,
 ) {
     for g in asked.read() {
         if !waiting.iter().any(|(w, _)| w.who == g.who) {
@@ -490,8 +486,6 @@ pub(crate) fn answer_get_out(
             walker.throw(velocity, 1.1);
             *knocked = Knocked { down: dive_lie(speed), limp: true, shown: true, leaving: Some(sits.car), safe: 1.5, ..default() };
             *act = Act::Limp;
-            let push = Vec3::new(velocity.x, 1.1, velocity.y);
-            hurt.write(Hurt { who: g.who, by: None, amount: dive_hurt(speed), how: Harm::Fall, at: feet, push });
         }
         (body.at, body.yaw) = (walker.position, walker.yaw);
         body.velocity = Vec3::new(walker.velocity.x, if dive { 1.1 } else { 0.0 }, walker.velocity.y);
@@ -519,6 +513,7 @@ pub(crate) fn player_at_door(
     mut game: ResMut<Game>,
     mut prompt: ResMut<Prompt>,
     mut chase: Local<Chase>,
+    police: Option<Res<oc_police::wants::PlayerHeld>>,
     mut player: Query<(Entity, &Body, &Walker, &Knocked, &mut Walk, Option<&Seated>, Option<&Entering>, Has<Dead>), With<Player>>,
     mut cars: Cars,
     seeds: Query<&Person>,
@@ -530,7 +525,8 @@ pub(crate) fn player_at_door(
     game.sitting += clock.dt;
     chase.rest = (chase.rest - clock.dt).max(0.0);
     let Ok((me, body, walker, knocked, mut walk, seated, entering, dead)) = player.single_mut() else { return };
-    let tap = pressed.now(Action::EnterCar) && pressed.focus == Focus::Game;
+    let caught = police.is_some_and(|p| p.by.is_some());
+    let tap = pressed.now(Action::EnterCar) && pressed.focus == Focus::Game && !caught;
     if let Some(seated) = seated {
         chase.car = None;
         if tap && !dead && game.sitting > 0.4 {
@@ -545,7 +541,7 @@ pub(crate) fn player_at_door(
         (game.reach, chase.car) = (Some(entering.car), None);
         return;
     }
-    if dead || knocked.limp || pressed.focus != Focus::Game {
+    if dead || caught || knocked.limp || pressed.focus != Focus::Game {
         chase.car = None;
         return;
     }
@@ -674,15 +670,6 @@ mod tests {
     }
     fn turned(z: f32) -> Obb {
         Obb::new(Vec3::new(0.0, 2.0, z), Vec3::new(30.0, 4.0, 0.3), 0.0, 0.0, Kind::Solid)
-    }
-
-    #[test]
-    fn a_dive_hurts_more_the_faster_but_never_kills() {
-        assert_eq!(dive_hurt(4.0), 0.0);
-        let [slow, town, fast, wild] = [16.0, 50.0, 100.0, 250.0].map(|k| dive_hurt(k / 3.6));
-        assert!(0.0 < slow && slow < town && town < fast && fast < wild && wild <= 55.0);
-        assert!((town - 22.4).abs() < 0.5);
-        assert!((0.6..=1.8).contains(&dive_lie(30.0 / 3.6)));
     }
 
     #[test]

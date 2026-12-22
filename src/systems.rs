@@ -1,9 +1,14 @@
-//! The systems that make the city live, in the order their plugins are added. The order inside a frame comes from
-//! [`Phase`](oc_contract::Phase), not from here.
+//! The systems that make the city live, in the order their plugins are added, and what joins them. The order inside a frame comes
+//! from [`Phase`](oc_contract::Phase), not from here.
 
+use crate::join::JoinPlugin;
 use bevy::prelude::*;
+use oc_economy::save::Store;
 
-pub struct SystemsPlugin;
+pub struct SystemsPlugin {
+    /// Where the games are saved; `None` is the player's own folder.
+    pub saves: Option<Store>,
+}
 
 impl Plugin for SystemsPlugin {
     fn build(&self, app: &mut App) {
@@ -14,11 +19,12 @@ impl Plugin for SystemsPlugin {
             oc_people::plugin::PeoplePlugin,
             oc_police::plugin::PolicePlugin,
             oc_combat::plugin::CombatPlugin,
-            oc_economy::plugin::EconomyPlugin,
+            oc_economy::plugin::EconomyPlugin { saves: self.saves.clone() },
             oc_missions::plugin::MissionsPlugin,
             oc_figures::plugin::FiguresPlugin,
             oc_sound::plugin::SoundPlugin,
             oc_hud::plugin::HudPlugin,
+            JoinPlugin { saves: self.saves.clone().unwrap_or_else(Store::usual) },
         ));
     }
 }

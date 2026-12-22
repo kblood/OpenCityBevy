@@ -135,6 +135,12 @@ pub struct Hurry {
     pub seconds: f32,
 }
 
+/// While this is there, traffic itself frightens the drivers of its cars, and this crate leaves them alone. **Core** inserts it when
+/// both crates are in the game.
+#[cfg(feature = "game")]
+#[derive(bevy::prelude::Resource, Clone, Copy, Debug, Default)]
+pub struct TrafficMinds;
+
 /// A loose part of something that broke, on an entity with a `Transform`. **Core draws it** from `Kind::parts`.
 #[cfg(feature = "game")]
 #[derive(bevy::prelude::Component, Clone, Copy, Debug)]
