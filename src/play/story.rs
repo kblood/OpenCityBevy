@@ -41,9 +41,16 @@ pub(super) struct Told {
     climb: f32,
     /// Steps that went wrong: after some of them a story script stops, for the rest is no use.
     wrong: usize,
+    /// It plays a mission. Every other script goes on whatever went wrong.
+    story: bool,
 }
 
 impl Told {
+    pub fn of(script: &std::path::Path) -> Told {
+        let story = script.file_stem().is_some_and(|name| name.to_string_lossy().starts_with("story-"));
+        Told { story, ..Told::default() }
+    }
+
     /// Tells of every step: how long it took, and what was left of its time.
     pub fn watch(&mut self, tale: &mut Tale, goal: &Goal, now: f64) {
         // Only these are shown however late they are.
@@ -304,7 +311,7 @@ impl Told {
         if done == Some(false) {
             play.status(w, 0);
             self.wrong += 1;
-            if self.wrong >= 4 {
+            if self.story && self.wrong >= 4 {
                 // This one goes away as every step that is done.
                 play.steps.truncate(1);
             }

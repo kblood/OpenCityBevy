@@ -1859,7 +1859,7 @@ impl Plugin for PlayPlugin {
                 side: None,
                 prowl: prowl::Prowl::default(),
                 range: range::Range::default(),
-                told: story::Told::default(),
+                told: story::Told::of(&self.script),
                 since: 0.0,
             })
             .insert_resource(laps)
