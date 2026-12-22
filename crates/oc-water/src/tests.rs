@@ -77,7 +77,7 @@ fn whoever_falls_in_anywhere_swims_to_dry_land() {
         (-190.0, 584.0),
     ] {
         let mut at = Vec3::new(x, still(Vec2::new(x, z)).unwrap() - TREAD, z);
-        let (mut s, mut yaw, mut news, mut t) = (Swimmer::default(), 0.0, Vec::new(), 0.0);
+        let (mut s, mut yaw, mut news, mut t) = (Swimmer::default(), 0.0, Vec::new(), 0.0f64);
         while !news.contains(&swim::News::Out) {
             t += 0.05;
             assert!(t < 180.0, "still in the water after {t} s: from {x} {z} to {at}");
@@ -86,7 +86,7 @@ fn whoever_falls_in_anywhere_swims_to_dry_land() {
         let floor = dry(flat(at), at.y + 0.3).unwrap();
         assert!((at.y - floor).abs() < 0.35, "{at} stands on {floor}");
         assert!(!must_swim(&gale(t), at), "{at}");
-        worst = worst.max(t);
+        worst = worst.max(t as f32);
     }
     assert!(worst > 10.0);
 }

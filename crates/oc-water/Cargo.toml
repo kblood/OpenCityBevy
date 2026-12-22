@@ -21,6 +21,8 @@ serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+# Tests the plugin too, as long as the game does not use this crate and switch it on.
+oc-water = { path = ".", features = ["game"] }
 # The shader compiler Bevy uses, as in the game itself: checks assets/water/water.wesl without a graphics card.
 naga = { version = "30.0.2", features = ["wgsl-in"] }
 
