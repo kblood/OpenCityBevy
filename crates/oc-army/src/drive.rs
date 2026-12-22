@@ -55,6 +55,9 @@ pub fn stopping(room: f32) -> f32 {
 }
 
 impl Follower {
+    pub fn new(drive: Drive) -> Self {
+        Self { drive, ..Self::default() }
+    }
     pub fn set(&mut self, path: Path) {
         (self.path, self.s) = (path, 0.0);
     }

@@ -2,7 +2,7 @@
 
 use super::{Army, Doing, GUARDS, Out, Ride, Trooper, dark, door};
 use crate::{
-    Plan, ahead, cover, flat, guns, nav,
+    Plan, ahead, cover, flat, guns,
     squad::{self, Cry, Fire, Job, Member, Move, Sense},
     uniform,
     wants::{ArmyFront, HitAircraft, Spotted},

@@ -131,7 +131,7 @@ impl Game {
             self.attacks += self.take::<Attack>().len();
             let stars = self.take::<SetStars>();
             self.stars.extend(stars.iter().map(|s| s.stars));
-            let (depot, hunt, said) = (self.take(), self.take(), self.take::<Say>());
+            let (depot, hunt, said) = (self.take::<DepotEvent>(), self.take::<HuntEvent>(), self.take::<Say>());
             self.depot.extend(depot);
             self.hunt.extend(hunt);
             self.said.extend(said.into_iter().map(|s| s.text));
@@ -206,7 +206,7 @@ fn a_long_fight_never_brings_more_than_the_total_and_leaves_nothing_behind() {
         soldiers.extend(troops);
     }
     let (most, crew) = total();
-    assert!(vehicles.len() <= most as usize - 1 && soldiers.len() <= crew as usize, "{} {}", vehicles.len(), soldiers.len());
+    assert!(vehicles.len() < most as usize && soldiers.len() <= crew as usize, "{} {}", vehicles.len(), soldiers.len());
     assert!(vehicles.len() >= 5 && soldiers.len() >= 15 && barriers, "{} {} {barriers}", vehicles.len(), soldiers.len());
     assert_eq!(g.hunt, [HuntEvent::Began]);
     // Whose crew is dead stands there for anybody.
