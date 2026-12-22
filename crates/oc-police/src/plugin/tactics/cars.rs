@@ -1,9 +1,10 @@
 //! Cars that box in a fleeing driver, nudge them, and wait where they will come by.
 
 use crate::{
+    Plan,
     chase::{self, Nudge, Push, Side},
     drive::Order,
-    flat, over_water,
+    flat, force, over_water,
     plugin::{Duty, Out, Police, Unit},
     yaw_of,
 };
@@ -18,8 +19,6 @@ const FOLLOWS: f32 = 60.0;
 const AWAY: f32 = 60.0;
 /// They wait for so long after the suspect was lost.
 const WAITS: f64 = 25.0;
-/// Nobody on foot may be this near to where a nudged car would go.
-const CLEAR: f32 = 16.0;
 
 #[derive(Default)]
 pub struct Pack {
@@ -33,6 +32,10 @@ pub struct Pack {
     until: f64,
 }
 impl Pack {
+    /// Which side of the suspect this car takes, if any.
+    pub fn side(&self, car: Entity) -> Option<Side> {
+        self.sides.iter().find(|s| s.0 == car).map(|s| s.1)
+    }
     /// Where this car waits for the suspect, instead of driving behind the others. `lost`: nobody sees them any more.
     pub fn post(&self, unit: &Unit, at: Vec2, suspect: Vec2, lost: bool) -> Option<Vec2> {
         if unit.out || self.posts.is_empty() || !(self.followed || lost) || at.distance(suspect) < AWAY {
@@ -55,6 +58,8 @@ pub fn pack(clock: Res<Clock>, mut police: ResMut<Police>, mut out: Out, units: 
     let known = p.level.identified();
     let driven = p.mark.as_ref().filter(|m| known && !m.dead && m.drives()).and_then(|m| m.car);
     let suspect = driven.and_then(|c| p.car(c)).copied().filter(|c| c.velocity.length() > chase::ROLLS);
+    // Among soldiers they are not the police's to stop.
+    let suspect = suspect.filter(|c| !force::embattled(&p.fronts, c.plan.at));
     let Some(suspect) = suspect else {
         let pack = &mut p.tactics.pack;
         pack.sides.clear();
@@ -66,20 +71,22 @@ pub fn pack(clock: Res<Clock>, mut police: ResMut<Police>, mut out: Out, units: 
     };
     let (place, speed) = (suspect.plan.at, suspect.velocity.length());
     let way = suspect.velocity / speed;
+    // Before and behind is where it drives, also for somebody who goes backwards.
+    let moving = Plan { yaw: yaw_of(way), ..suspect.plan };
     if now >= p.tactics.pack.looked_at + LOOKS {
         let working = units.iter().filter(|(_, _, u)| u.duty == Duty::Respond && !u.out && u.crew.iter().any(|c| p.alive(*c)));
         let near: Vec<(Entity, Vec2)> =
             working.map(|(car, body, _)| (car, flat(body.at))).filter(|c| c.1.distance(place) < FOLLOWS).collect();
         let close: Vec<(Entity, Vec2)> = near.iter().copied().filter(|c| c.1.distance(place) < chase::NEAR).collect();
         let at: Vec<Vec2> = close.iter().map(|c| c.1).collect();
-        let sides = chase::sides(stars, &suspect.plan, &at);
-        let posts = if speed > 5.0 { chase::posts(&p.roads, place, yaw_of(suspect.velocity)) } else { vec![] };
+        let sides = chase::sides(stars, &moving, &at);
+        let posts = if speed > 5.0 { chase::posts(&p.roads, place, moving.yaw) } else { vec![] };
         let pack = &mut p.tactics.pack;
         pack.looked_at = now;
         pack.followed = !near.is_empty();
         pack.sides.clear();
         pack.sides.extend(close.iter().zip(sides).filter_map(|(c, side)| Some((c.0, side?))));
-        pack.shut = at.iter().filter(|q| q.distance(place) < 12.0).count() >= 3;
+        pack.shut = at.iter().filter(|q| q.distance(place) < 12.0 + chase::room(stars, speed)).count() >= 3;
         if !posts.is_empty() {
             pack.posts = posts;
         }
@@ -87,13 +94,11 @@ pub fn pack(clock: Res<Clock>, mut police: ResMut<Police>, mut out: Out, units: 
     let behind = p.tactics.pack.sides.iter().find(|s| s.1 == Side::Behind).and_then(|s| p.car(s.0)).map(|c| c.plan);
     let (mut in_place, mut safe) = (false, false);
     if let Some(car) = behind.filter(|_| stars >= chase::NUDGE_FROM) {
-        let q = suspect.plan.local(car.at);
+        let q = moving.local(car.at);
         let long = suspect.plan.half.y + car.half.y;
         in_place = q.x.abs() < 1.6 && (-long - 6.0..0.5 - long).contains(&q.y);
-        let dry =
-            [6.0, 14.0, 22.0].into_iter().all(|d| [-7.0, 0.0, 7.0].into_iter().all(|s| !over_water(place + way * d + way.perp() * s)));
-        let free = p.folk.iter().all(|f| f.car.is_some() || f.dead || flat(f.at).distance(place + way * 8.0) > CLEAR);
-        safe = dry && free;
+        let folk = p.folk.iter().filter(|f| f.car.is_none() && !f.dead).map(|f| flat(f.at));
+        safe = chase::safe(place, way, speed, over_water, folk);
     }
     let pack = &mut p.tactics.pack;
     pack.until = now + WAITS;
@@ -107,19 +112,20 @@ pub fn pack(clock: Res<Clock>, mut police: ResMut<Police>, mut out: Out, units: 
 /// How a car near the suspect drives to its side. `None` leaves it on its own way: it has no side, or something is there.
 pub fn box_in(p: &Police, solids: &Solids, car: Entity, body: &Body, unit: &Unit) -> Option<Order> {
     let pack = &p.tactics.pack;
-    let side = pack.sides.iter().find(|s| s.0 == car)?.1;
+    let side = pack.side(car)?;
     let target = p.mark.as_ref()?.car?;
     let (suspect, me) = (p.car(target)?, p.car(car)?.plan);
     let push = pack.push && side == Side::Behind;
-    let order = chase::steer(side, &me, unit.speed, &suspect.plan, suspect.velocity, push, pack.shut);
-    // Walls, people and everybody else's cars come first.
+    let shut = pack.shut.then(|| chase::room(p.level.stars(), suspect.velocity.length()));
+    let order = chase::steer(side, &me, unit.speed, &suspect.plan, suspect.velocity, push, shut);
+    // Water, walls, people and everybody else's cars come first.
     let reach = me.half.y + (unit.speed.abs() * 0.8).clamp(3.0, 14.0);
     let mut d = me.half.y + 0.5;
     while d < reach {
         let q = me.at + crate::ahead(me.yaw + order.curve * d * 0.5) * d;
         let taken = p.cars.iter().any(|c| c.who != car && c.who != target && c.plan.at.distance(q) < 6.0 && c.plan.holds(q, 0.9));
         let folk = p.folk.iter().any(|f| f.car.is_none() && !f.dead && flat(f.at).distance_squared(q) < 2.6);
-        if taken || folk || solids.slide(q, 0.95, body.at.y + 0.4, body.at.y + 1.4).1.is_some() {
+        if over_water(q) || taken || folk || solids.slide(q, 0.95, body.at.y + 0.4, body.at.y + 1.4).1.is_some() {
             return None;
         }
         d += 2.4;
