@@ -39,8 +39,9 @@ fn letter(reason: &str, errors: &[String], faults: &[faults::Fault]) -> String {
     text
 }
 
-/// After a run that ended badly: writes the file, then shows the reason and waits until it was read. `file` is where to write it.
-pub fn say_why(file: Option<&Path>) {
+/// After a run that ended badly: writes the file, then, if somebody sits there (`shown`), shows the reason and waits until it was
+/// read. `file` is where to write it.
+pub fn say_why(file: Option<&Path>, shown: bool) {
     let panic = PLACE.lock().unwrap_or_else(PoisonError::into_inner).clone();
     let errors = smoke::errors();
     let reason = reason(panic, &errors);
@@ -48,6 +49,10 @@ pub fn say_why(file: Option<&Path>) {
         let _ = f.parent().map(fs::create_dir_all);
         fs::write(f, letter(&reason, &errors, &faults::all())).is_ok()
     });
+    if !shown {
+        eprintln!("OpenCityBevy had to stop: {reason}");
+        return;
+    }
     let more = file.filter(|_| written).map_or(String::new(), |f| format!("\n\nMore is written in {}", f.display()));
     show(&format!("The game had to stop.\n\n{reason}{more}"));
 }

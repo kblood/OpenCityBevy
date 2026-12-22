@@ -283,7 +283,7 @@ pub(crate) fn step_entering(
     (town, footing): (Res<Town>, Option<Res<Footing>>),
     fleet: Res<Fleet>,
     clock: Res<Clock>,
-    pressed: Res<Pressed>,
+    (pressed, police): (Res<Pressed>, Option<Res<oc_police::wants::PlayerHeld>>),
     mut entering: Query<(Entity, &mut Entering, Has<Player>, Has<Dead>)>,
     mut people: Query<Doorway>,
     dead: Query<(), With<Dead>>,
@@ -316,7 +316,8 @@ pub(crate) fn step_entering(
         let Ok((mut body, mut walk, mut act, _, mut knocked, _)) = people.get_mut(who) else { continue };
         e.t += clock.dt;
         let seat = e.seat as usize;
-        if is_dead || knocked.limp || vehicle.shape <= 0.0 || car.velocity.length() > HOLD + 1.0 || e.t > 5.0 {
+        let caught = player && police.as_ref().is_some_and(|p| p.by.is_some() || p.hands_up);
+        if is_dead || caught || knocked.limp || vehicle.shape <= 0.0 || car.velocity.length() > HOLD + 1.0 || e.t > 5.0 {
             stop(&mut commands, &mut people);
             continue;
         }
@@ -442,15 +443,16 @@ pub(crate) fn hand_over(
 
 /// Somebody who gave up on the way in must not keep the seat.
 pub(crate) fn free_seats(
-    mut cars: Query<(&mut Vehicle, Option<&mut Pedals>)>,
-    known: Query<(Has<Seated>, Has<Entering>), With<Person>>,
+    mut cars: Query<(Entity, &mut Vehicle, Option<&mut Pedals>)>,
+    known: Query<(Option<&Seated>, Has<Entering>), With<Person>>,
     seated: Query<(Entity, &Seated)>,
     mut commands: Commands,
 ) {
-    for (mut vehicle, mut pedals) in &mut cars {
+    for (car, mut vehicle, mut pedals) in &mut cars {
         for seat in 0..4 {
-            if vehicle.seats[seat].is_some_and(|who| known.get(who).is_ok_and(|(sits, enters)| !sits && !enters) || known.get(who).is_err())
-            {
+            // Two of them may have taken somebody aboard at the same moment; they sit in one.
+            let here = |who| known.get(who).is_ok_and(|(sits, enters)| enters || sits.is_some_and(|s| s.car == car));
+            if vehicle.seats[seat].is_some_and(|who| !here(who)) {
                 vehicle.seats[seat] = None;
                 if seat == 0 {
                     // Sent elsewhere or gone, with a foot on the gas perhaps: the car does not drive on without them.
@@ -463,7 +465,7 @@ pub(crate) fn free_seats(
         }
     }
     for (who, sits) in &seated {
-        if !cars.get(sits.car).is_ok_and(|v| v.0.seats[sits.seat as usize & 3] == Some(who)) {
+        if !cars.get(sits.car).is_ok_and(|v| v.1.seats[sits.seat as usize & 3] == Some(who)) {
             commands.entity(who).try_remove::<Seated>().try_insert(Act::Move);
         }
     }

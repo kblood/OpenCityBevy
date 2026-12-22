@@ -13,7 +13,8 @@ use crate::{
 };
 use bevy::prelude::*;
 use oc_combat::wants::CoverView;
-use oc_contract::{Clock, Focus, Notice, OffRoad, Pressed, Teleport, Town};
+use oc_contract::{Act, Clock, Dead, Focus, Notice, OffRoad, Pressed, Teleport, Town};
+use oc_police::wants::PlayerHeld;
 use oc_sky::wants::SkyOrder;
 use std::{
     path::{Path, PathBuf},
@@ -456,6 +457,7 @@ fn switches(
     game: Res<Game>,
     clock: Res<Clock>,
     crafts: Query<&OffRoad>,
+    (people, police): (Query<(&Act, Has<Dead>)>, Option<Res<PlayerHeld>>),
     mut sky: MessageWriter<SkyOrder>,
     mut notice: MessageWriter<Notice>,
     mut teleport: MessageWriter<Teleport>,
@@ -468,7 +470,10 @@ fn switches(
         sky.write(SkyOrder { hour: Some(next.0), weather: None, seconds: 0.0 });
         notice.write(Notice { text: next.1.into(), big: false, answer: false });
     }
-    if keys.just_pressed(KeyCode::KeyU) {
+    // It is no way out of an arrest or of the hospital.
+    let kept = police.is_some_and(|p| p.by.is_some() || p.hands_up)
+        || people.get(game.me).is_ok_and(|(act, dead)| dead || matches!(act, Act::HandsUp | Act::Cuffed));
+    if keys.just_pressed(KeyCode::KeyU) && !kept {
         let p = game.focus();
         if let Some((at, yaw)) = game.nearest_lane(Vec2::new(p.x, p.z)) {
             // No boat is put on a street: its skipper goes there alone.
@@ -547,6 +552,18 @@ mod tests {
             app.world_mut().run_system_once(switches).unwrap();
             let sent: Vec<Entity> = app.world_mut().resource_mut::<Messages<Teleport>>().drain().map(|t| t.who).collect();
             assert_eq!(sent, [goes]);
+        }
+        for held in ["hands up", "cuffed", "dead", "officer"] {
+            let mut hero = app.world_mut().entity_mut(me);
+            hero.remove::<Dead>().insert(Act::Move);
+            match held {
+                "hands up" => _ = hero.insert(Act::HandsUp),
+                "cuffed" => _ = hero.insert(Act::Cuffed),
+                "dead" => _ = hero.insert(Dead { since: 0.0, by: None }),
+                _ => app.insert_resource(PlayerHeld { by: Some(car), hands_up: false }).update(),
+            }
+            app.world_mut().run_system_once(switches).unwrap();
+            assert_eq!(app.world_mut().resource_mut::<Messages<Teleport>>().drain().count(), 0, "{held}");
         }
     }
 

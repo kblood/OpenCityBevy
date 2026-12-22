@@ -36,11 +36,13 @@ fn main() -> ExitCode {
     }
     // Nobody sits at a run that plays by itself.
     let automatic = bare || offscreen || hidden.is_some() || flag("--bot");
+    // Nor, perhaps, at a silent one: no box may wait there for somebody to close it.
+    let alone = automatic || std::env::var_os("OPENCITY_MUTE").is_some_and(|v| !v.is_empty() && v != "0");
     let assets = match game::find_assets() {
         Ok(path) => path,
         Err(e) => {
             eprintln!("OpenCityBevy: {e}");
-            if !automatic {
+            if !alone {
                 farewell::show(&e);
             }
             return ExitCode::from(2);
@@ -77,10 +79,10 @@ fn main() -> ExitCode {
         }));
     }
     start::add_game(&mut app, &assets, bare, automatic);
-    if !automatic {
+    if !alone {
         app.add_plugins(limit::LimitPlugin);
-        farewell::listen();
     }
+    farewell::listen();
     if !bare {
         app.add_plugins(stage::StagePlugin { assets, output: size, offscreen });
     }
@@ -113,9 +115,14 @@ fn main() -> ExitCode {
     }
     // A panic in any system ends the run; without a window its text must still reach whoever reads the summary.
     let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| app.run()));
-    if !automatic && !matches!(run, Ok(AppExit::Success)) {
-        let file = SettingsFile::default().0.map(|f| f.with_file_name("last-fault.txt"));
-        farewell::say_why(file.as_deref());
+    if !matches!(run, Ok(AppExit::Success)) {
+        // An automatic run leaves nothing in the player's own folder; a bare one has all of it in its report.
+        let folder = match () {
+            () if !automatic => SettingsFile::default().0.and_then(|f| f.parent().map(PathBuf::from)),
+            () if !flag("--headless") => value("--out").map(PathBuf::from),
+            () => None,
+        };
+        farewell::say_why(folder.map(|f| f.join("last-fault.txt")).as_deref(), !alone);
     }
     match run {
         Ok(AppExit::Success) => ExitCode::SUCCESS,

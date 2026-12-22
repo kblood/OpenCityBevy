@@ -205,13 +205,34 @@ fn answer_make(
     }
 }
 
-fn answer_release(mut asked: MessageReader<Release>, mut owners: Query<&mut Owner>) {
+fn answer_release(
+    mut asked: MessageReader<Release>,
+    mut owners: Query<(&mut Owner, Option<&Vehicle>)>,
+    game: Res<Game>,
+    lot: Option<ResMut<Lot>>,
+) {
+    let mut gifts = Vec::new();
     for r in asked.read() {
-        if let Ok(mut owner) = owners.get_mut(r.entity) {
+        if let Ok((mut owner, vehicle)) = owners.get_mut(r.entity) {
             owner.set_if_neq(Owner(r.to));
+            if r.to == CORE && vehicle.is_some_and(|v| v.keeper == Keeper::Player) && game.last_car != Some(r.entity) {
+                gifts.push(r.entity);
+            }
         }
     }
+    if let Some(mut lot) = lot.filter(|_| !gifts.is_empty()) {
+        lot.gifts.retain(|g| !gifts.contains(g));
+        lot.gifts.append(&mut gifts);
+        let old = lot.gifts.len().saturating_sub(GIFTS);
+        lot.gifts.drain(..old);
+    }
 }
+
+/// So many cars that were given to the player wait for them.
+const GIFTS: usize = 3;
+
+/// The way along the lane to where a car may be put instead when others stand at the place itself.
+const ASIDE: [f32; 7] = [0.0, 7.0, -7.0, 14.0, -14.0, 21.0, -21.0];
 
 type Moved<'w, 's> = Query<
     'w,
@@ -227,7 +248,7 @@ fn answer_teleport(
     fleet: Res<Fleet>,
     mut game: ResMut<Game>,
     mut people: Moved,
-    mut cars: Query<(&mut Body, &mut Car, &mut Built, Option<&mut Bike>), Without<Person>>,
+    mut cars: Query<(Entity, &mut Body, &mut Car, &mut Built, Option<&mut Bike>), Without<Person>>,
     mut told: MessageWriter<GotOut>,
 ) {
     let land = Land::new(&town.solids, footing.as_deref());
@@ -247,8 +268,30 @@ fn answer_teleport(
             if player {
                 (game.eye.yaw, game.walker) = (t.yaw, walker.clone());
             }
-        } else if let Ok((mut body, mut car, mut built, bike)) = cars.get_mut(t.who) {
-            let at = Vec3::new(t.at.x, town.solids.ground(flat(t.at), t.at.y + 0.6, 0.0), t.at.z);
+        } else if let Ok(built) = cars.get(t.who).map(|c| *c.3) {
+            let model = &fleet.models[built.model];
+            let others: Vec<_> = (cars.iter())
+                .filter(|c| c.0 != t.who && c.1.at.distance_squared(t.at) < 50.0 * 50.0)
+                .map(|c| (c.1.at.y - c.1.half.y, c.2.plan(&fleet.models[c.3.model])))
+                .collect();
+            let along = Vec3::new(t.yaw.sin(), 0.0, t.yaw.cos());
+            let spot = |aside: f32| {
+                let to = t.at + along * aside;
+                Vec3::new(to.x, town.solids.ground(flat(to), t.at.y + 0.6, 0.0), to.z)
+            };
+            let free = |aside: &f32| {
+                let at = spot(*aside);
+                let mut car = Car::new(at, t.yaw);
+                car.set_middle(model, at, t.yaw);
+                let mut plan = car.plan(model);
+                plan.3 += 0.2;
+                let stands = |o: &(f32, _)| (o.0 - at.y).abs() < 2.0 && rects(o.1, plan).is_some();
+                let wall = || town.solids.rect_contact(plan.0, plan.2, plan.3, at.y + 0.2, at.y + 2.5).is_some();
+                // Whoever asked for the place itself knows its walls.
+                !others.iter().any(stands) && (*aside == 0.0 || !wall())
+            };
+            let at = spot(ASIDE.into_iter().find(free).unwrap_or(0.0));
+            let Ok((_, mut body, mut car, mut built, bike)) = cars.get_mut(t.who) else { continue };
             *car = Car::new(at, t.yaw);
             car.set_middle(&fleet.models[built.model], at, t.yaw);
             (body.at, body.yaw, body.velocity) = (at, t.yaw, Vec3::ZERO);
@@ -282,6 +325,8 @@ pub struct Slot {
 pub struct Lot {
     pub slots: Vec<Slot>,
     wait: f32,
+    /// Cars that somebody gave to the player and that they have not driven yet.
+    gifts: Vec<Entity>,
 }
 
 /// One car of each of the first six models round the spawn, and between them the bikes, which are the last models.
@@ -391,13 +436,14 @@ fn keep_house(
             slot.car = Some(spawned.id());
         }
     }
+    lot.gifts.retain(|g| cars.contains(*g) && game.last_car != Some(*g));
     let unseen = |at: Vec3| {
         let d = at - view.eye;
         let far = d.length();
         far > 170.0 || far > 90.0 && d.dot(view.forward) < 0.0
     };
     for (e, body, owner, vehicle) in &cars {
-        let kept = game.last_car == Some(e) || lot.slots.iter().any(|s| s.car == Some(e));
+        let kept = game.last_car == Some(e) || lot.gifts.contains(&e) || lot.slots.iter().any(|s| s.car == Some(e));
         if owner.0 == CORE && !kept && vehicle.seats.iter().all(Option::is_none) && unseen(body.at) {
             commands.entity(e).try_despawn();
         }
@@ -1054,6 +1100,75 @@ mod tests {
         assert!(!get::<Vehicle>(&app, car).horn && get::<Vehicle>(&app, car).seats[0].is_none());
         run(&mut app, 6.0);
         assert!(get::<Body>(&app, car).velocity.length() < 0.1);
+    }
+
+    #[test]
+    fn a_car_is_put_beside_the_one_that_stands_there() {
+        let mut app = plain(vec![]);
+        let place = Vec3::new(40.0, 0.0, 0.0);
+        let stands = car(&mut app, CORE, place, 0.0, Motion::Still);
+        let moved = car(&mut app, CORE, Vec3::new(40.0, 0.0, 60.0), 0.0, Motion::Still);
+        run(&mut app, 0.1);
+        send(&mut app, Teleport { who: moved, at: place, yaw: 0.0 });
+        run(&mut app, 0.1);
+        let [a, b] = [stands, moved].map(|e| get::<Body>(&app, e).at);
+        assert!(a.distance(place) < 0.5 && (6.0..8.0).contains(&a.distance(b)), "{a} {b}");
+        // Where nobody stands it comes to the place itself, also when that is its own.
+        for _ in 0..2 {
+            send(&mut app, Teleport { who: moved, at: place - Vec3::Z * 20.0, yaw: 0.0 });
+            run(&mut app, 0.1);
+            assert!(get::<Body>(&app, moved).at.distance(place - Vec3::Z * 20.0) < 0.5);
+        }
+    }
+
+    #[test]
+    fn a_car_given_to_the_player_waits_for_them() {
+        let mut app = plain(vec![]);
+        let [given, left] = [Keeper::Player, Keeper::Nobody].map(|keeper| {
+            let entity = app.world_mut().spawn_empty().id();
+            let at = Vec3::new(260.0, 0.0, if keeper == Keeper::Player { 0.0 } else { 20.0 });
+            send(
+                &mut app,
+                MakeCar { entity, owner: "hideouts", model: "mote_hatch".into(), paint: 0, keeper, at, yaw: 0.0, motion: Motion::Still },
+            );
+            entity
+        });
+        run(&mut app, 0.1);
+        for entity in [given, left] {
+            send(&mut app, Release { entity, to: CORE });
+        }
+        run(&mut app, 2.5);
+        assert!(app.world().get_entity(given).is_ok() && app.world().get_entity(left).is_err());
+    }
+
+    #[test]
+    fn an_arrest_ends_the_way_into_a_car() {
+        let mut app = plain(vec![]);
+        let me = me(&app);
+        let car = car(&mut app, CORE, Vec3::new(-2.6, 0.0, 0.0), 0.0, Motion::Still);
+        run(&mut app, 0.1);
+        keys(&mut app, &[Action::EnterCar], Vec2::ZERO);
+        run(&mut app, 0.2);
+        assert!(app.world().get::<Entering>(me).is_some());
+        app.insert_resource(oc_police::wants::PlayerHeld { by: Some(car), hands_up: false });
+        run(&mut app, 4.0);
+        assert!(app.world().get::<Entering>(me).is_none() && app.world().get::<Seated>(me).is_none());
+        assert!(get::<Vehicle>(&app, car).seats[0].is_none());
+    }
+
+    #[test]
+    fn whoever_two_took_aboard_sits_in_one() {
+        let mut app = plain(vec![]);
+        let me = me(&app);
+        let [a, b] = [-20.0, -40.0].map(|x| car(&mut app, CORE, Vec3::new(x, 0.0, 0.0), 0.0, Motion::Still));
+        run(&mut app, 0.1);
+        for car in [a, b] {
+            app.world_mut().get_mut::<Vehicle>(car).unwrap().seats[0] = Some(me);
+        }
+        app.world_mut().entity_mut(me).insert(Seated { car: b, seat: 0 });
+        run(&mut app, 0.1);
+        assert_eq!([a, b].map(|car| get::<Vehicle>(&app, car).seats[0]), [None, Some(me)]);
+        assert_eq!(get::<Seated>(&app, me).car, b);
     }
 
     #[test]

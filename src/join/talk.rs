@@ -150,13 +150,17 @@ fn belongs_to_others(vehicle: &Vehicle, mine: bool) -> bool {
 /// The player sits behind the wheel of a car that is not theirs. Who sees it is up to the crowd.
 pub fn thefts(
     mut got_in: MessageReader<GotIn>,
-    player: Query<&Body, With<Player>>,
+    player: Query<(&Body, Option<&Seated>), With<Player>>,
     cars: Query<OthersCar>,
     mut crime: MessageWriter<Crime>,
     mut taken: ResMut<Taken>,
 ) {
     for g in got_in.read().filter(|g| g.seat == 0) {
-        let (Ok(body), Ok((vehicle, mine))) = (player.get(g.who), cars.get(g.car)) else { continue };
+        let (Ok((body, sits)), Ok((vehicle, mine))) = (player.get(g.who), cars.get(g.car)) else { continue };
+        // A boat and a seaplane side by side may both have taken them aboard: only one of the two is stolen.
+        if sits.is_some_and(|s| s.car != g.car) {
+            continue;
+        }
         if belongs_to_others(vehicle, mine) {
             let kind = if g.pulled_out.is_some() { CrimeKind::CarJacking } else { CrimeKind::CarTheft };
             crime.write(Crime { kind, by: g.who, victim: g.pulled_out, at: body.at });
@@ -169,14 +173,15 @@ pub fn thefts(
 #[derive(Resource, Default)]
 pub struct Taken(pub Vec<(Entity, Entity, u8)>);
 
-pub fn keepers(mut taken: ResMut<Taken>, mut cars: Query<&mut Vehicle>) {
+/// The water keeps and saves every boat of the player's own. A stolen one is only at hand, as a stolen car is.
+pub fn keepers(mut taken: ResMut<Taken>, mut cars: Query<(&mut Vehicle, Option<&OffRoad>)>) {
     taken.0.retain_mut(|(who, car, wait)| {
         *wait -= 1;
         if *wait == 0
-            && let Ok(mut v) = cars.get_mut(*car)
+            && let Ok((mut v, kind)) = cars.get_mut(*car)
             && v.seats[0] == Some(*who)
         {
-            v.keeper = Keeper::Player;
+            v.keeper = if kind == Some(&OffRoad::Boat) { Keeper::Nobody } else { Keeper::Player };
         }
         *wait > 0
     });
@@ -438,4 +443,35 @@ pub fn volumes(settings: Res<hud::Settings>, mut volumes: ResMut<sound::Volumes>
     volumes.voices = part(settings.voices);
     let effects = part(settings.effects);
     (volumes.effects, volumes.vehicles, volumes.city) = (0.9 * effects, 0.8 * effects, 0.7 * effects);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::ecs::system::RunSystemOnce;
+
+    #[test]
+    fn one_theft_at_a_time_and_no_stolen_boat_is_owned() {
+        let mut app = App::new();
+        app.add_message::<GotIn>().add_message::<Crime>().init_resource::<Taken>();
+        let craft = |app: &mut App, kind: OffRoad| app.world_mut().spawn((Vehicle { keeper: Keeper::Civilian, ..default() }, kind)).id();
+        let [boat, plane] = [OffRoad::Boat, OffRoad::Aircraft].map(|kind| craft(&mut app, kind));
+        let car = app.world_mut().spawn(Vehicle { keeper: Keeper::Civilian, ..default() }).id();
+        let me = app.world_mut().spawn((Player, Body::default())).id();
+        for (at_once, sits, then) in [(vec![boat, plane], boat, Keeper::Nobody), (vec![car], car, Keeper::Player)] {
+            app.world_mut().entity_mut(me).insert(Seated { car: sits, seat: 0 });
+            app.world_mut().get_mut::<Vehicle>(sits).unwrap().seats[0] = Some(me);
+            for car in at_once {
+                app.world_mut().write_message(GotIn { who: me, car, seat: 0, pulled_out: None });
+            }
+            app.world_mut().run_system_once(thefts).unwrap();
+            app.world_mut().resource_mut::<Messages<GotIn>>().clear();
+            assert_eq!(app.world_mut().resource_mut::<Messages<Crime>>().drain().count(), 1);
+            for _ in 0..3 {
+                app.world_mut().run_system_once(keepers).unwrap();
+            }
+            assert_eq!(app.world().get::<Vehicle>(sits).unwrap().keeper, then);
+        }
+        assert_eq!(app.world().get::<Vehicle>(plane).unwrap().keeper, Keeper::Civilian);
+    }
 }
