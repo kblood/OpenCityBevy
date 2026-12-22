@@ -2,7 +2,7 @@
 
 use super::{Desk, For, OWNER, Photo, Up, flat, street::Folk};
 use crate::{
-    album::{MOST, Note, SIZE},
+    album::{MOST, Note, SIZE, put},
     app::{Facts, Key, Order, Page},
     pose::{self, Free, LEAN, LENSES, in_hand},
     scene::{Judged, Shot, Thing, hearts},
@@ -22,6 +22,8 @@ pub const FEED: &str = "feed";
 const PAUSE: f64 = 0.6;
 /// Width by height of the player's pictures.
 const WIDE: f32 = SIZE.0 as f32 / SIZE.1 as f32;
+/// So many seconds after the shot a picture from photo mode is given up: it was lost, as when the window changed its size.
+const LOST: f32 = 3.0;
 /// The least height of a picture from photo mode, in dots.
 const TALL: u32 = 1080;
 
@@ -333,8 +335,18 @@ fn photo_mode(
         free: Free::new(view.eye, view.forward, turned.fov.to_degrees(), clock.hour),
         bare: false,
         held: 0.0,
+        asked: 0.0,
         note: String::new(),
     });
+    if desk.taking.iter().any(|t| matches!(t.1, For::File)) {
+        photo.asked += dt;
+        if photo.asked > LOST {
+            desk.taking.retain(|t| !matches!(t.1, For::File));
+            photo.note = "That picture was lost. Take it again.".into();
+        }
+    } else {
+        photo.asked = 0.0;
+    }
     let solids = &town.solids;
     photo.free.step(
         &levers.moves,
@@ -388,10 +400,14 @@ pub fn develop(
             For::Album(note) => {
                 let (name, shut) = (note.name(), note.shut);
                 let (_, written) = desk.album.add(snap.shrink(SIZE.0, SIZE.1), note);
-                if let Err(e) = written {
-                    warn!("a photo is not on the disk: {e}");
-                }
-                let end = if shut { "  Not one to post." } else { "" };
+                let end = match written {
+                    Err(e) => {
+                        warn!("a photo is not on the disk: {e}");
+                        "  Not on the disk: gone when you quit."
+                    }
+                    Ok(()) if shut => "  Not one to post.",
+                    Ok(()) => "",
+                };
                 desk.note = (format!("Kept: {name}  {} / {MOST}{end}", desk.album.len()), clock.seconds + 3.0);
             }
             For::Stranger(place) => {
@@ -439,7 +455,7 @@ fn save(folder: &Path, snap: &Snap, (day, hour): (u32, f32)) -> Result<String, S
     let minutes = (hour.rem_euclid(24.0) * 60.0) as u32;
     let name = |n: u32| format!("opencity-day{day}-{:02}{:02}-{n}.png", minutes / 60, minutes % 60);
     let free = (1..10_000).map(name).find(|n| !folder.join(n).exists()).ok_or("the folder is full")?;
-    fs::write(folder.join(&free), bytes).map_err(|e| e.to_string())?;
+    put(&folder.join(&free), &bytes)?;
     Ok(free)
 }
 

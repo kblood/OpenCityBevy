@@ -41,6 +41,8 @@ impl Plugin for CameraJoin {
     fn build(&self, app: &mut App) {
         let game = resource_exists::<Game>;
         app.init_resource::<Lent>()
+            // Whatever else begins a frame has the game's own view and hour again, and the keys that the phone has left over.
+            .configure_sets(Update, Hands.before(Between::Begin))
             .configure_sets(Update, Aim.after(core::follow_player).before(core::place_transforms))
             .add_systems(PreStartup, folder)
             .add_systems(
@@ -53,7 +55,13 @@ impl Plugin for CameraJoin {
                     look_through.run_if(game).run_if(free).after(Between::Begin).before(Phase::Think),
                     filter.after(Between::Begin).before(Phase::Think),
                     (opened, witnesses, turned.run_if(game).before(Stance)).in_set(Between::Answer),
-                    look_through.run_if(game).run_if(in_hand).after(Aim).before(core::place_transforms).in_set(Between::Drive),
+                    look_through
+                        .run_if(game)
+                        .run_if(in_hand)
+                        .after(Aim)
+                        .after(super::water::dry_eye)
+                        .before(core::place_transforms)
+                        .in_set(Between::Drive),
                 ),
             );
     }
@@ -127,21 +135,25 @@ fn develop(
     stage: Option<Res<Stage>>,
     mut taken: MessageWriter<camera::Taken>,
 ) {
-    for &camera::Take(id) in take.read() {
-        let Some(stage) = &stage else {
-            taken.write(camera::Taken { id, snap: Arc::new(Drawing::Skyline.draw(u64::from(id))) });
-            continue;
-        };
-        commands.spawn(Screenshot::image(stage.scene())).observe(
-            move |shot: On<ScreenshotCaptured>, mut taken: MessageWriter<camera::Taken>| {
-                let (size, dots) = (shot.image.size(), shot.image.data.as_deref().unwrap_or_default());
-                match Snap::from_rgba(size.x, size.y, dots) {
-                    Some(snap) => _ = taken.write(camera::Taken { id, snap: Arc::new(snap) }),
-                    None => warn!("a photo of {size} dots has {} bytes", dots.len()),
-                }
-            },
-        );
+    let ids: Vec<u32> = take.read().map(|t| t.0).collect();
+    match &stage {
+        _ if ids.is_empty() => {}
+        Some(stage) => shoot(&mut commands, stage.scene(), ids),
+        None => {
+            taken.write_batch(ids.into_iter().map(|id| camera::Taken { id, snap: Arc::new(Drawing::Skyline.draw(u64::from(id))) }));
+        }
     }
+}
+
+/// One picture for all who want one in this frame: Bevy drops a second one of the same image.
+fn shoot(commands: &mut Commands, scene: Handle<Image>, ids: Vec<u32>) {
+    commands.spawn(Screenshot::image(scene)).observe(move |shot: On<ScreenshotCaptured>, mut taken: MessageWriter<camera::Taken>| {
+        let (size, dots) = (shot.image.size(), shot.image.data.as_deref().unwrap_or_default());
+        match Snap::from_rgba(size.x, size.y, dots).map(Arc::new) {
+            Some(snap) => _ = taken.write_batch(ids.iter().map(|&id| camera::Taken { id, snap: snap.clone() })),
+            None => warn!("a photo of {size} dots has {} bytes", dots.len()),
+        }
+    });
 }
 
 // ---- the phone and the screen -------------------------------------------------------------------------------------------
@@ -274,6 +286,22 @@ mod tests {
         app.world_mut().run_system_once(give_back).unwrap();
         assert_eq!(seen(&app), own);
         assert!(app.world().resource::<Lent>().0.is_none());
+    }
+
+    #[test]
+    fn two_who_want_a_picture_in_one_frame_both_get_it() {
+        use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+        let mut app = App::new();
+        app.add_message::<camera::Taken>();
+        let world = app.world_mut();
+        world.run_system_once(|mut commands: Commands| shoot(&mut commands, Handle::default(), vec![3, 4])).unwrap();
+        let shots: Vec<Entity> = world.query_filtered::<Entity, With<Screenshot>>().iter(world).collect();
+        assert_eq!(shots.len(), 1);
+        let size = Extent3d { width: 4, height: 2, depth_or_array_layers: 1 };
+        let image = Image::new_fill(size, TextureDimension::D2, &[9, 8, 7, 255], TextureFormat::Rgba8UnormSrgb, default());
+        world.trigger(ScreenshotCaptured { entity: shots[0], image });
+        let taken: Vec<camera::Taken> = world.resource_mut::<Messages<camera::Taken>>().drain().collect();
+        assert_eq!(taken.iter().map(|t| (t.id, t.snap.w, t.snap.h)).collect::<Vec<_>>(), [(3, 4, 2), (4, 4, 2)]);
     }
 
     #[test]

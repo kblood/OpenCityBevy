@@ -337,7 +337,8 @@ fn show_light(
     cars: Cars,
 ) {
     sky.look_up -= time.delta_secs();
-    if let Some(town) = town.filter(|_| sky.look_up <= 0.0) {
+    // In photo mode time stands still and the camera moves.
+    if let Some(town) = town.filter(|_| sky.look_up <= 0.0 || clock.dt == 0.0) {
         sky.look_up = 0.2;
         sky.roof = town.solids.ceiling(Vec2::new(view.eye.x, view.eye.z), view.eye.y) < 60.0;
     }

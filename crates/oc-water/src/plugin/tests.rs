@@ -326,3 +326,16 @@ fn a_find_is_taken_with_a_key_paid_for_once_and_stays_away_after_loading() {
     run(&mut app, 2);
     assert_eq!(*app.world().resource::<Dive>(), Dive::default());
 }
+
+#[test]
+fn the_free_camera_dives_and_comes_up_while_time_stands_still() {
+    let (mut app, _) = app();
+    // As core has it: in a pause only the start and the end of a frame run.
+    app.configure_sets(Update, Phase::React.run_if(|clock: Res<Clock>| clock.dt > 0.0));
+    app.world_mut().resource_mut::<Clock>().dt = 0.0;
+    for (y, under) in [(SEA + 6.0, false), (SEA - 3.0, true), (SEA + 6.0, false)] {
+        app.world_mut().resource_mut::<View>().eye = Vec3::new(900.0, y, 100.0);
+        app.update();
+        assert_eq!(app.world().resource::<Murk>().deep.is_some(), under, "at {y}");
+    }
+}

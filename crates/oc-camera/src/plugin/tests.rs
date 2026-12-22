@@ -134,6 +134,22 @@ fn a_picture_is_taken_kept_looked_at_and_posted() {
 }
 
 #[test]
+fn the_player_is_told_when_the_disk_refuses_a_picture() {
+    let (mut app, _) = app();
+    // A file stands where the folder should be.
+    app.world_mut().resource_mut::<Desk>().album = Album::open(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml").as_ref());
+    choose(&mut app, "camera");
+    press(&mut app, &[]);
+    press(&mut app, &[Action::Fire]);
+    let id = app.world().resource::<Log>().takes[0];
+    app.world_mut().write_message(Taken { id, snap: Arc::new(Snap::new(640, 360)) });
+    app.update();
+    let frame = app.world().resource::<Finder>().0.clone().unwrap();
+    assert!(frame.note.contains("Not on the disk"), "{}", frame.note);
+    assert_eq!(app.world().resource::<Desk>().album.len(), 1, "it can be looked at until the end");
+}
+
+#[test]
 fn bystanders_film_a_robbery_and_stop_when_the_player_comes() {
     let (mut app, me) = app();
     let crowd: Vec<Entity> = (0..12).map(|n| someone(&mut app, Vec3::new(n as f32 - 6.0, 0.0, 20.0), n)).collect();
@@ -199,4 +215,86 @@ fn photo_mode_moves_the_lens_and_gives_it_back() {
     app.world_mut().resource_mut::<Pressed>().focus = Focus::Game;
     app.update();
     assert!(app.world().resource::<Lens>().0.is_none() && app.world().resource::<Finder>().0.is_none());
+}
+
+#[test]
+fn a_picture_that_never_comes_does_not_end_photo_mode() {
+    let (mut app, _) = app();
+    app.world_mut().resource_mut::<Pressed>().focus = Focus::Paused;
+    let shoot = |app: &mut App| {
+        app.insert_resource(Levers { on: true, shoot: true, ..default() });
+        app.update();
+        app.insert_resource(Levers { on: true, ..default() });
+        app.world().resource::<Log>().takes.len()
+    };
+    assert_eq!((shoot(&mut app), shoot(&mut app)), (1, 1), "one after the other");
+    (0..35).for_each(|_| app.update());
+    let note = app.world().resource::<Finder>().0.clone().unwrap().note;
+    assert!(note.contains("lost"), "{note}");
+    assert_eq!(shoot(&mut app), 2);
+}
+
+#[test]
+fn a_loaded_game_knows_nothing_of_the_one_before() {
+    let (mut app, me) = app();
+    choose(&mut app, "camera");
+    app.update();
+    assert!(app.world().resource::<PhoneUp>().0);
+    let world = app.world_mut();
+    world.write_message(Setback { arrested: true });
+    world.write_message(Seen { topic: Topic::Animal, at: Vec3::ZERO, what: "a grey heron".into() });
+    world.write_message(Bolt);
+    world.write_message(Restored);
+    (0..300).for_each(|_| app.update());
+    let topics: Vec<_> = app.world().resource::<Desk>().feed.posts.iter().filter_map(|p| p.topic).filter(|t| *t != Topic::Idle).collect();
+    assert_eq!(topics, []);
+    assert!(!app.world().resource::<PhoneUp>().0 && app.world().resource::<Lens>().0.is_none());
+    assert_eq!(app.world().get::<Pastime>(me), None);
+}
+
+#[test]
+fn nobody_films_a_crime_they_cannot_see() {
+    use oc_city::collide::{Kind, Obb, World};
+    let (mut app, me) = app();
+    // They see the player well, but the shop where it happened is behind a wall.
+    let wall = Obb::new(Vec3::new(6.0, 2.0, 0.0), Vec3::new(0.4, 4.0, 6.0), 0.0, 0.0, Kind::Solid);
+    app.world_mut().resource_mut::<Town>().solids = Arc::new(World::from_boxes(vec![wall]));
+    (0..12).for_each(|n| _ = someone(&mut app, Vec3::new(-20.0, 0.0, n as f32 - 6.0), n));
+    let mut filmed = |at: Vec3| {
+        app.world_mut().write_message(Crime { kind: CrimeKind::Murder, by: me, victim: None, at });
+        app.update();
+        app.world().resource::<Log>().filmed.len()
+    };
+    assert_eq!(filmed(Vec3::new(9.0, 0.0, 0.0)), 0, "behind the wall");
+    assert_eq!(filmed(Vec3::new(3.0, 0.0, 60.0)), 0, "too far off");
+    assert!(filmed(Vec3::new(3.0, 0.0, 0.0)) > 0);
+}
+
+#[test]
+fn a_witness_who_rings_the_police_instead_is_not_silenced() {
+    let (mut app, me) = app();
+    (0..12).for_each(|n| _ = someone(&mut app, Vec3::new(n as f32 - 6.0, 0.0, 20.0), n));
+    app.world_mut().write_message(Crime { kind: CrimeKind::Robbery, by: me, victim: None, at: Vec3::ZERO });
+    app.update();
+    let filmed = app.world().resource::<Log>().filmed.clone();
+    let [(rings, _), (runs, _)] = filmed[..] else { panic!("{filmed:?}") };
+    app.world_mut().entity_mut(rings).insert(Act::CallPhone);
+    app.world_mut().entity_mut(runs).insert(Act::Cower);
+    (0..8).for_each(|_| app.update());
+    assert_eq!(app.world().resource::<Log>().stopped, [runs]);
+    assert_eq!((app.world().get::<Pastime>(rings), app.world().get::<Pastime>(runs)), (None, None));
+}
+
+#[test]
+fn whoever_turned_to_the_camera_goes_on_afterwards() {
+    let (mut app, _) = app();
+    let one = someone(&mut app, Vec3::new(0.0, 0.0, 5.0), 4);
+    choose(&mut app, "camera");
+    let mut turned = false;
+    for _ in 0..60 {
+        app.update();
+        turned |= *app.world().get::<Act>(one).unwrap() != Act::Move;
+    }
+    assert!(turned);
+    assert_eq!(app.world().get::<Act>(one), Some(&Act::Move));
 }
