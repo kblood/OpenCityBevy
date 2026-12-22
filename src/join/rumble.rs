@@ -21,13 +21,13 @@ pub struct Feel {
 /// A hit at so many metres a second. Below walking pace nothing is felt.
 pub fn crash(speed: f32) -> Option<Feel> {
     let hard = ((speed - 1.5) / 14.0).clamp(0.0, 1.0);
-    (hard > 0.0).then(|| Feel { heavy: 0.3 + 0.7 * hard, light: 0.2 + 0.5 * hard, seconds: 0.12 + 0.35 * hard })
+    (hard > 0.0).then_some(Feel { heavy: 0.3 + 0.7 * hard, light: 0.2 + 0.5 * hard, seconds: 0.12 + 0.35 * hard })
 }
 
 /// A wound that costs so much health.
 pub fn hurt(amount: f32) -> Option<Feel> {
     let hard = (amount / 40.0).clamp(0.0, 1.0);
-    (amount > 0.5).then(|| Feel { heavy: 0.25 + 0.6 * hard, light: 0.4, seconds: 0.12 + 0.2 * hard })
+    (amount > 0.5).then_some(Feel { heavy: 0.25 + 0.6 * hard, light: 0.4, seconds: 0.12 + 0.2 * hard })
 }
 
 const SHOT: Feel = Feel { heavy: 0.12, light: 0.45, seconds: 0.07 };
