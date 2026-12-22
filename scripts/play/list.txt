@@ -16,8 +16,12 @@ play/rescue-fire.txt 270
 play/animals.txt 360
 play/encounters.txt 480
 play/camera.txt 360
+play/look-rain.txt 200
 play/arms.txt 360
-play/arms-2.txt 360
+play/arms-2.txt 240
+play/arms-stunner.txt 240
+play/arms-grenades.txt 300
+play/arms-bottle.txt 200
 play/arms-3.txt 420
 play/tactics.txt 300
 play/tactics-night.txt 300
@@ -54,6 +58,8 @@ play/side-nothing-to-keep.txt 300
 play/side-strangers.txt 420
 play/story-20-quiet.txt 420
 play/story-22.txt 480
+play/story-27-yacht.txt 300
+play/story-30-diner.txt 300
 play/story-29-quiet.txt 560
 play/story-29-loud.txt 560
 play/side-time-served.txt 300
@@ -74,3 +80,5 @@ play/wildlife-dusk.txt 260
 play/wildlife-night.txt 240
 play/wildlife-watch.txt 280
 play/wildlife-snake.txt 240
+play/sealife.txt 300
+play/sealife-trip.txt 300
