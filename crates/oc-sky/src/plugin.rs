@@ -4,7 +4,7 @@
 use crate::{
     far,
     fx::{self, Burst, CarLamps, Pool, Spot},
-    look::{self, FIRST_HOUR},
+    look::{self, Air, FIRST_HOUR},
     mesh::Shape,
     roads::Roads,
     signals::{self, Layout},

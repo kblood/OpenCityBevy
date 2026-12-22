@@ -278,7 +278,7 @@ impl Scene {
             return bad(format!("more than {LINES} lines"));
         }
         for (name, part) in &self.cast {
-            let kind = part.kind().or_else(|e| bad(format!("{name}: {e}")))?;
+            let kind = part.kind().map_err(|e| format!("{}: {name}: {e}", self.id))?;
             if let Part::Made(m) = part {
                 let colours = [&m.top, &m.legs, &m.hat, &m.coat, &m.hair, &m.paint];
                 if colours.into_iter().flatten().any(|c| colour(c).is_none()) {

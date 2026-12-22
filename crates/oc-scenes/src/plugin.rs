@@ -202,8 +202,8 @@ fn direct(
     filming.set_if_neq(Filming { on: s.picture.is_some(), live });
     if reel.stage == Stage::Over {
         rolled.write(Rolled { id: s.id.clone(), skipped: reel.skipped });
-        booth.running = None;
         s.black = if reel.black >= 1.0 { 1.0 } else { 0.0 };
+        booth.running = None;
         s.poses.clear();
         s.picture = None;
         s.music = None;
