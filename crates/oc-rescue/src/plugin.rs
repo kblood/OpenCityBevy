@@ -1,0 +1,451 @@
+//! Joins the rules to the game through `oc-contract`.
+
+mod care;
+mod crew;
+mod haul;
+mod hose;
+mod see;
+#[cfg(test)]
+mod tests;
+mod units;
+
+use crate::{
+    Plan,
+    calls::{Calls, Need},
+    care::Cause,
+    danger::Danger,
+    drive, flat, nav, park, roads,
+    service::{Kind, Service, Watch},
+    trailer,
+    wants::{self, RescueVehicle},
+    water::Blaze,
+};
+use bevy::{ecs::system::SystemParam, platform::collections::HashMap, prelude::*};
+use oc_city::collide::World as Solids;
+use oc_contract::{
+    Alarm, Blips, Dice, Effect, Fx, GetIn, GetOut, GiveWeapon, Keeper, MakeCar, MakePerson, Motion, Pay, Phase, PlaySound, Prompt, Release,
+    Role, Say, Spoken, Town, Wanted,
+};
+
+/// The name in `Owner`.
+pub const RESCUE: &str = "rescue";
+const PEOPLE: &str = "people";
+const POLICE: &str = "police";
+const VEHICLES: &str = "vehicles";
+
+/// Add it once core has registered the contract's messages. Its order among the other systems' plugins does not matter.
+pub struct RescuePlugin;
+
+impl Plugin for RescuePlugin {
+    fn build(&self, app: &mut App) {
+        let think = (
+            see::observe,
+            see::notice,
+            units::dispatch,
+            units::plan,
+            (care::work, hose::work, haul::work),
+            crew::act,
+            crew::duty_medic,
+            crew::treat,
+        );
+        app.init_resource::<Rescue>()
+            .init_resource::<wants::Fronts>()
+            .init_resource::<Wanted>()
+            .init_resource::<Prompt>()
+            .init_resource::<Blips>()
+            .add_message::<wants::Phoned>()
+            .add_message::<wants::PhoneStopped>()
+            .add_message::<wants::Water>()
+            .add_message::<wants::Shove>()
+            .add_message::<wants::News>()
+            .add_systems(
+                Update,
+                (
+                    think.chain().in_set(Phase::Think),
+                    units::roll.in_set(Phase::Move),
+                    (see::hear, see::callers).in_set(Phase::React),
+                    see::fires.in_set(Phase::Show),
+                )
+                    .run_if(resource_exists::<Town>),
+            );
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Folk {
+    who: Entity,
+    /// Where they are, or where their body lies.
+    at: Vec3,
+    role: Role,
+    dead: bool,
+    car: Option<Entity>,
+    limp: bool,
+    owner: &'static str,
+    player: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct CarSeen {
+    who: Entity,
+    plan: Plan,
+    y: f32,
+    velocity: Vec2,
+    keeper: Keeper,
+    owner: &'static str,
+    empty: bool,
+    wreck: bool,
+    on_fire: bool,
+    off_road: bool,
+}
+
+/// How somebody died, as long as they lie there.
+#[derive(Clone, Copy, Debug)]
+struct Fallen {
+    cause: Cause,
+    since: f64,
+}
+
+/// An empty car that stands somewhere.
+#[derive(Clone, Copy, Debug)]
+struct Standing {
+    at: Vec2,
+    since: f64,
+    /// Whether that is in a lane, once somebody has looked.
+    in_lane: Option<bool>,
+    seen: f64,
+}
+
+#[derive(Resource)]
+struct Rescue {
+    roads: roads::Roads,
+    /// Kerbside parking.
+    strips: Vec<(Vec2, Vec2)>,
+    loaded: bool,
+    dice: Dice,
+    calls: Calls,
+    danger: Danger,
+    service: Service,
+    folk: Vec<Folk>,
+    cars: Vec<CarSeen>,
+    /// Vehicles of ours that are about, also lost ones.
+    out: usize,
+    look_at: f64,
+    scan_at: f64,
+    fallen: HashMap<Entity, Fallen>,
+    blazes: HashMap<Entity, Blaze>,
+    standing: HashMap<Entity, Standing>,
+    /// Things of ours that nobody uses any more: they go when nobody looks.
+    litter: Vec<Entity>,
+    /// Since when somebody stands in the jet, so that each is pushed once.
+    hosed: Vec<(Entity, f64)>,
+    flame_at: f64,
+    news_at: Option<f64>,
+    number: u32,
+}
+impl Default for Rescue {
+    fn default() -> Rescue {
+        Rescue {
+            roads: roads::Roads::default(),
+            strips: vec![],
+            loaded: false,
+            dice: Dice(0x0A1D_F1E5),
+            calls: Calls::default(),
+            danger: Danger::default(),
+            service: Service::default(),
+            folk: vec![],
+            cars: vec![],
+            out: 0,
+            look_at: 0.0,
+            scan_at: 0.0,
+            fallen: HashMap::default(),
+            blazes: HashMap::default(),
+            standing: HashMap::default(),
+            litter: vec![],
+            hosed: vec![],
+            flame_at: 0.0,
+            news_at: None,
+            number: 0,
+        }
+    }
+}
+impl Rescue {
+    fn person(&self, who: Entity) -> Option<&Folk> {
+        self.folk.iter().find(|f| f.who == who)
+    }
+    fn alive(&self, who: Entity) -> bool {
+        self.person(who).is_some_and(|f| !f.dead)
+    }
+    fn car(&self, who: Entity) -> Option<&CarSeen> {
+        self.cars.iter().find(|c| c.who == who)
+    }
+    fn player(&self) -> Option<&Folk> {
+        self.folk.iter().find(|f| f.player)
+    }
+    /// A wreck or a car that burns now.
+    fn burns(&self, car: Entity) -> bool {
+        self.car(car).is_some_and(|c| c.on_fire) || self.blazes.get(&car).is_some_and(|b| !b.out)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Duty {
+    /// To where they are needed, or to wait outside.
+    Go,
+    /// The crew is out.
+    Work,
+    /// The crew gets in.
+    Pack,
+    /// Away, until nobody sees it go.
+    Leave,
+    /// Stolen, wrecked or without a crew.
+    Lost,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Job {
+    who: Entity,
+    at: Vec3,
+}
+
+/// What hangs on the cable of the tow truck.
+#[derive(Clone, Debug)]
+struct Tow {
+    car: Entity,
+    cable: Entity,
+    winch: trailer::Winch,
+    /// The end that is being pulled.
+    end: Vec2,
+    /// It hangs behind the truck, ready to go.
+    settled: bool,
+    /// Something is in its way since then.
+    held: bool,
+}
+impl Tow {
+    /// The end at the hook is the front.
+    fn nose(&self) -> bool {
+        !self.winch.nose
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+enum Work {
+    #[default]
+    None,
+    Care(care::Care),
+    Hose(hose::Hose),
+    Haul(haul::Haul),
+}
+
+/// On one of our vehicles.
+#[derive(Component)]
+struct Unit {
+    kind: &'static Kind,
+    number: u32,
+    duty: Duty,
+    /// When `duty` last changed.
+    since: f64,
+    job: Option<Job>,
+    crew: Vec<Entity>,
+    watch: Watch,
+    /// It waits outside until it is safe.
+    waits: bool,
+    work: Work,
+    /// Patients in the ambulance.
+    carried: u8,
+    tow: Option<Tow>,
+    kit: Option<hose::Kit>,
+    go: drive::Follower,
+    order: drive::Order,
+    speed: f32,
+    goal: Vec2,
+    planned_at: f64,
+    park: Option<park::Place>,
+    park_at: f64,
+    noise_at: f64,
+    free_since: f64,
+}
+impl Unit {
+    fn set(&mut self, duty: Duty, now: f64) {
+        (self.duty, self.since) = (duty, now);
+    }
+    /// It stands where it wanted to stop.
+    fn parked(&self) -> bool {
+        self.speed.abs() < 0.6 && self.park.is_some_and(|q| self.go.s > q.s - 2.5)
+    }
+    /// The first two of the crew who can work; one alone does both parts.
+    fn hands(&self, r: &Rescue) -> Option<[Entity; 2]> {
+        let able = |w: &&Entity| r.person(**w).is_some_and(|f| !f.dead);
+        let first = *self.crew.iter().find(able)?;
+        Some([first, self.crew.iter().rev().find(able).copied().unwrap_or(first)])
+    }
+}
+
+/// What one of a crew does while they are out.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Task {
+    #[default]
+    Stand,
+    Go {
+        to: Vec2,
+        run: bool,
+    },
+    /// Works at a place on their knees, turned to something.
+    Kneel {
+        to: Vec2,
+        facing: Vec2,
+    },
+    /// Stands at a place and handles something there.
+    Handle {
+        to: Vec2,
+        facing: Vec2,
+    },
+}
+impl Task {
+    fn to(&self) -> Option<Vec2> {
+        match *self {
+            Task::Stand => None,
+            Task::Go { to, .. } | Task::Kneel { to, .. } | Task::Handle { to, .. } => Some(to),
+        }
+    }
+}
+
+/// On everybody of a crew.
+#[derive(Component)]
+struct Hand {
+    unit: Entity,
+    seat: u8,
+    task: Task,
+    walker: nav::Walker,
+    /// The next request to core, so that it is not asked every frame.
+    ask_at: f64,
+    dead_since: Option<f64>,
+}
+
+/// Everything we say to other systems.
+#[derive(SystemParam)]
+struct Out<'w> {
+    make_person: MessageWriter<'w, MakePerson>,
+    make_car: MessageWriter<'w, MakeCar>,
+    get_in: MessageWriter<'w, GetIn>,
+    get_out: MessageWriter<'w, GetOut>,
+    release: MessageWriter<'w, Release>,
+    give: MessageWriter<'w, GiveWeapon>,
+    pay: MessageWriter<'w, Pay>,
+    say: MessageWriter<'w, Say>,
+    sound: MessageWriter<'w, PlaySound>,
+    effect: MessageWriter<'w, Effect>,
+    alarm: MessageWriter<'w, Alarm>,
+    water: MessageWriter<'w, wants::Water>,
+    shove: MessageWriter<'w, wants::Shove>,
+    news: MessageWriter<'w, wants::News>,
+}
+impl Out<'_> {
+    fn says(&mut self, who: &str, text: &str) {
+        self.say.write(Say { who: who.into(), text: text.into(), seconds: 3.0, kind: Spoken::Street });
+    }
+    fn noise(&mut self, name: &str, at: Vec3) {
+        self.sound.write(PlaySound { name: name.into(), at: Some(at), volume: 1.0, pitch: 1.0 });
+    }
+    fn fx(&mut self, kind: Fx, at: Vec3, way: Vec3, size: f32) {
+        self.effect.write(Effect { kind, at, way, size });
+    }
+}
+
+/// The ground as a point in the world.
+fn upon(solids: &Solids, p: Vec2, near: f32) -> Vec3 {
+    Vec3::new(p.x, solids.ground(p, near + 0.6, 0.0), p.y)
+}
+
+/// Whether nothing solid is between two points.
+fn line(solids: &Solids, from: Vec3, to: Vec3) -> bool {
+    let way = to - from;
+    let far = way.length();
+    far < 0.4 || solids.sweep(from, way / far, far, 0.05) >= far - 0.35
+}
+
+/// Makes a vehicle with its whole crew, on the way to `job`.
+fn make_unit(commands: &mut Commands, out: &mut Out, r: &mut Rescue, kind: &'static Kind, at: Vec2, yaw: f32, job: Job, now: f64) {
+    let car = commands.spawn_empty().id();
+    r.number += 1;
+    out.make_car.write(MakeCar {
+        entity: car,
+        owner: RESCUE,
+        model: kind.model.into(),
+        paint: kind.paint,
+        keeper: Keeper::Civilian,
+        at: Vec3::new(at.x, 0.0, at.y),
+        yaw,
+        motion: Motion::Guided,
+    });
+    let role = match kind.need {
+        Need::Medic => Role::Medic,
+        Need::Fire => Role::Firefighter,
+        Need::Tow => Role::Civilian,
+    };
+    let plan = Plan { at, yaw, half: kind.half };
+    let mut crew = vec![];
+    for seat in 0..kind.crew {
+        let who = commands.spawn_empty().id();
+        let door = crew::door(&plan, kind, seat);
+        let stand = Vec3::new(door.x, 0.0, door.y);
+        out.make_person.write(MakePerson { entity: who, owner: RESCUE, role, seed: r.dice.roll(), at: stand, yaw });
+        let hand = Hand { unit: car, seat, task: Task::Stand, walker: nav::Walker::default(), ask_at: 0.0, dead_since: None };
+        commands.entity(who).try_insert(hand);
+        crew.push(who);
+    }
+    let unit = Unit {
+        kind,
+        number: r.number,
+        duty: Duty::Go,
+        since: now,
+        job: Some(job),
+        crew,
+        watch: Watch::default(),
+        waits: false,
+        work: Work::None,
+        carried: 0,
+        tow: None,
+        kit: None,
+        go: drive::Follower { wide: kind.wide, ..drive::Follower::default() },
+        order: drive::Order::default(),
+        speed: 0.0,
+        goal: at,
+        planned_at: 0.0,
+        park: None,
+        park_at: 0.0,
+        noise_at: 0.0,
+        free_since: f64::NEG_INFINITY,
+    };
+    commands.entity(car).try_insert((unit, RescueVehicle(kind.need)));
+}
+
+/// The work stops where it is: what lies about stays until nobody looks, and the patient is the crowd's again.
+fn drop_work(commands: &mut Commands, out: &mut Out, r: &mut Rescue, unit: &mut Unit) {
+    match std::mem::take(&mut unit.work) {
+        Work::Care(care) => care.stop(out, r),
+        Work::None | Work::Hose(_) | Work::Haul(_) => {}
+    }
+    if let Some(kit) = unit.kit.take() {
+        kit.away(commands);
+    }
+    if unit.tow.as_ref().is_some_and(|t| !t.settled) {
+        unhook(commands, out, r, unit);
+    }
+}
+
+/// Lets go of what hangs on the truck: it is a car of the street again.
+fn unhook(commands: &mut Commands, out: &mut Out, r: &Rescue, unit: &mut Unit) {
+    if let Some(tow) = unit.tow.take() {
+        commands.entity(tow.cable).try_despawn();
+        // Not when somebody has taken it for themselves.
+        if r.car(tow.car).is_some_and(|c| c.owner == RESCUE) {
+            commands.entity(tow.car).try_insert(Motion::Free);
+            out.release.write(Release { entity: tow.car, to: VEHICLES });
+        }
+    }
+}
+
+/// The place of a person, seen from above.
+fn spot(r: &Rescue, who: Entity) -> Option<Vec2> {
+    r.person(who).map(|f| flat(f.at))
+}
