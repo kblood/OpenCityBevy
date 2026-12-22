@@ -648,10 +648,14 @@ fn draw_under(c: &mut Canvas, a: Area, s: &Shown) {
     }
     let (w, h) = (c.width as i32, c.height as i32);
     let (tall, veil) = (h as f32, s.veil.min(5) as f32);
+    // The gas drifts in waves. Their sines are taken once for each column and row, as this goes over the whole picture.
+    let columns: Vec<_> = (a.x..a.x + a.w).map(|i| (i - w / 2) as f32 / tall).map(|x| ((x * 9.0).sin(), (x * 5.0).sin_cos())).collect();
     for j in a.y..a.y + a.h {
-        for i in a.x..a.x + a.w {
-            let (x, y) = (i - w / 2, j - h / 2);
-            let far = (x as f32 + 0.5).hypot(y as f32 + 0.5) / tall;
+        let y = j - h / 2;
+        let (up, level) = (y as f32 / tall * 11.0).sin_cos();
+        for (i, (wave, (sin, cos))) in (a.x..).zip(&columns) {
+            let x = i - w / 2;
+            let far = ((x as f32 + 0.5).powi(2) + (y as f32 + 0.5).powi(2)).sqrt() / tall;
             if s.aim.scope {
                 let (along, across) = if x.abs() > y.abs() { (x.abs(), y.abs()) } else { (y.abs(), x.abs()) };
                 let post = along * 4 > h && across <= h / 180;
@@ -666,7 +670,7 @@ fn draw_under(c: &mut Canvas, a: Area, s: &Shown) {
                 }
             }
             if veil > 0.0 {
-                let drift = (x as f32 / tall * 9.0).sin() + (y as f32 / tall * 11.0 + x as f32 / tall * 5.0).sin();
+                let drift = wave + up * cos + level * sin;
                 let thick = veil * (17.0 + 34.0 * far.min(0.7) + 3.0 * drift);
                 c.dot(i, j, [206, 204, 188, thick as u8]);
             }
