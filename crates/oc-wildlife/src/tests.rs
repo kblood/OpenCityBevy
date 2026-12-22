@@ -10,7 +10,7 @@ use crate::{
     rounds::{Album, BONUS, Round, SUBJECTS},
     station,
     wants::{Deed, Folk, Hero, Hunted, Mover, News, Senses, Told, Who},
-    wild::{BANDS, BEASTS, Doing, Wild},
+    wild::{Doing, LEVELS, Wild},
 };
 use glam::{Vec2, Vec3};
 use oc_city::{
@@ -720,7 +720,7 @@ fn fireflies_and_dragonflies_can_be_put_somewhere() {
 
 #[test]
 fn many_homes_give_few_animals_and_the_same_seed_the_same_ones() {
-    let run = || {
+    let run = |most: (usize, usize), seconds: f32| {
         let mut places = grove();
         let kinds = [Kind::Deer, Kind::Boar, Kind::Rabbit, Kind::Pony, Kind::Fox, Kind::Armadillo];
         for i in 0..60u32 {
@@ -731,18 +731,21 @@ fn many_homes_give_few_animals_and_the_same_seed_the_same_ones() {
         }
         let mut scene = Scene::new(FIELD, Vec3::Z, 17.0);
         let mut life = Life::new(9, places, false);
+        life.wild.most = most;
         let mut told = Told::default();
-        for i in 0..(90.0 / STEP) as usize {
+        for i in 0..(seconds / STEP) as usize {
             let way = Vec3::new(2.0, 0.0, 0.5);
             scene.walk(FIELD + way * (i as f32 * STEP) - Vec3::X * 90.0, way, false);
             life.advance(&scene.senses(), STEP, &mut told);
-            assert!(life.wild.bands.len() <= BANDS && life.wild.all().count() <= BEASTS + 1 && life.smalls.list.len() <= 23);
+            assert!(life.wild.bands.len() <= most.0 && life.wild.all().count() <= most.1 + 1 && life.smalls.list.len() <= 23);
             assert!(life.bulk(scene.eye, &scene.movers).count() <= crate::wants::BACKS);
         }
         life.all().map(|c| (c.kind, c.at)).collect::<Vec<_>>()
     };
-    let (a, b) = (run(), run());
+    let (a, b) = (run(LEVELS[1], 90.0), run(LEVELS[1], 90.0));
     assert!(a.len() > 4 && a == b);
+    // A weak machine has fewer, and still some.
+    assert!(!run(LEVELS[0], 20.0).is_empty());
 }
 
 #[test]

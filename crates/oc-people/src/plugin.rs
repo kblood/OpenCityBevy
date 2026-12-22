@@ -4,7 +4,7 @@ use crate::{
     crowd::{Crowd, Seen},
     lights::{Car, Lamp, own_cycle},
     mind::{Deed, Doing, Id, Kind, Mind, Orders, Player as Hero, Pose, Scene, Seat, Someone, Speech},
-    population::{Eye, Piles, Population},
+    population::{Eye, LEVELS, Piles, Population},
     streets::Streets,
     temper::{Fright, hash},
     trouble::{AIMED, ARMOUR, BLOCK, CLEARED, IMPACT, Trouble},
@@ -144,6 +144,7 @@ struct Around<'w, 's> {
     wallet: Option<Res<'w, Wallet>>,
     wanted: Option<Res<'w, Wanted>>,
     pressed: Option<Res<'w, Pressed>>,
+    plenty: Option<Res<'w, Plenty>>,
     folk: Query<'w, 's, OnOther, Without<Mine>>,
     owners: Query<'w, 's, &'static Owner>,
     cars: Query<'w, 's, (Entity, &'static Body, Has<OffRoad>, &'static Vehicle)>,
@@ -277,6 +278,7 @@ fn think(around: Around, mut people: ResMut<People>, mut meeting: ResMut<Meeting
         .view
         .as_deref()
         .map_or(Eye { at: hero_body.at + Vec3::Y * 2.0, forward: Vec3::ZERO }, |v| Eye { at: v.eye, forward: v.forward });
+    people.population.full = around.plenty.as_deref().copied().unwrap_or_default().of(LEVELS);
     for b in people.population.step(&mut people.crowd, &scene, streets, &eye) {
         // Runners wear their clothes from the start.
         let pastime = b.jogs.then_some(Pastime::Jog);
@@ -912,6 +914,17 @@ mod tests {
         (0..3).for_each(|_| app.update());
         assert!(!app.world().resource::<People>().crowd.has(taken.to_bits()));
         assert!(app.world().get::<Body>(taken).is_some() && app.world().get::<Mine>(taken).is_none());
+    }
+
+    #[test]
+    fn a_low_quality_has_fewer_people() {
+        let [low, usual] = [0, 1].map(|level| {
+            let (mut app, _) = game();
+            app.insert_resource(Plenty(level));
+            (0..90).for_each(|_| app.update());
+            ours(&mut app).len()
+        });
+        assert!((30..70).contains(&low) && usual > low + 20, "{low} and {usual}");
     }
 
     #[test]

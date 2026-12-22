@@ -83,7 +83,7 @@
 //!   `films on|off` (sequences, off until then), `film id` (plays one), `new-game` (as from the title page), `until film s` and
 //!   `until nofilm s` (one has begun, or is over),
 //!   `ending signed|burnt` (the story is over, as after loading such a save), `size 0|1|2` (the picture's, 0 the smallest),
-//!   `quality 0|1|2` (the light's and the weather's, 0 the cheapest), `lines on|off` (outlines)
+//!   `quality 0|1|2` (the light's, the weather's and how full the city is, 0 the cheapest), `lines on|off` (outlines)
 
 mod pilot;
 mod prowl;
@@ -1943,7 +1943,10 @@ fn act(
         // How fine the picture is made: 0, 1 or 2; and lines round things: `lines on`, `lines off`.
         "quality" => {
             let quality = number(1, 1.0).clamp(0.0, 2.0) as usize;
-            commands.queue(move |world: &mut bevy::prelude::World| world.resource_mut::<oc_hud::wants::Settings>().quality = quality);
+            commands.queue(move |world: &mut bevy::prelude::World| {
+                let mut settings = world.resource_mut::<oc_hud::wants::Settings>();
+                (settings.quality, settings.auto) = (quality, false);
+            });
             done = Some(true);
         }
         "lines" => {
