@@ -6,8 +6,8 @@ use crate::{
     tip::Lie,
 };
 
-const TRAFFIC: &str = "traffic";
-const PEOPLE: &str = "people";
+pub(super) const TRAFFIC: &str = "traffic";
+pub(super) const PEOPLE: &str = "people";
 const POLICE: &str = "police";
 /// Wrecks and cars that nobody comes back to.
 const VEHICLES: &str = "vehicles";

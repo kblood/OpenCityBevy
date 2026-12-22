@@ -93,7 +93,7 @@ pub struct CarParts {
     pub worn: u32,
 }
 #[derive(Component)]
-struct Piece;
+pub(crate) struct Piece;
 /// On a car whose body is drawn with openings by [`crate::join::bodywork`]; its dents are looked after there.
 #[derive(Component)]
 pub(crate) struct CutOpen;

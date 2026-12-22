@@ -1,6 +1,9 @@
 //! The plugin on an empty plain, with a few lines of core, traffic and the keeper of the boxes.
 
-use super::*;
+use super::{
+    crew::{PEOPLE, TRAFFIC},
+    *,
+};
 use crate::{
     boot,
     cut::{
@@ -279,7 +282,7 @@ fn doors_swing_tear_off_and_a_repair_makes_them_whole() {
         game.send(OpenPanel { car, slot, seconds: 0.5 });
     }
     game.run(0.3);
-    assert_eq!(game.get::<Panels>(car).unwrap().shows(), std::array::from_fn(|slot| slot == 0), "it has no rear doors");
+    assert_eq!(game.get::<Panels>(car).unwrap().shows(), [true, false, false, false, false, false, false], "it has no rear doors");
     game.run(2.0);
     assert!(game.get::<Panels>(car).is_none());
     game.add(car, Bruises([0.1, 1.6, 0.0, 0.0, 0.0]));
