@@ -163,9 +163,10 @@ enum Set {
     Flashes,
     RoundMap,
     TurnMap,
+    Stops,
     Tips,
 }
-const SETS: [Set; 32] = [
+const SETS: [Set; 33] = [
     Set::Picture,
     Set::Quality,
     Set::Dither,
@@ -197,6 +198,7 @@ const SETS: [Set; 32] = [
     Set::Flashes,
     Set::RoundMap,
     Set::TurnMap,
+    Set::Stops,
     Set::Tips,
 ];
 fn section(set: Set) -> Section {
@@ -204,7 +206,9 @@ fn section(set: Set) -> Section {
     match set {
         Volume | Effects | Radio | Voices => Section::Sound,
         Mouse | Stick | Dead | Invert | Rumble | ToggleRun | ToggleAim | ToggleCrouch => Section::Hands,
-        Text | Subtitles | Names | Back | Films | Contrast | Colours | Calm | Flashes | RoundMap | TurnMap | Tips => Section::Comfort,
+        Text | Subtitles | Names | Back | Films | Contrast | Colours | Calm | Flashes | RoundMap | TurnMap | Stops | Tips => {
+            Section::Comfort
+        }
         _ => Section::Picture,
     }
 }
@@ -718,6 +722,7 @@ fn set_note(set: Set) -> &'static str {
         Set::Colours => "For eyes that mix up two colours: marks, bars and warnings take others.",
         Set::Calm => "Less shaking, blinking and wobble.",
         Set::Flashes => "Lightning and sirens light up less, and nothing on the screen blinks.",
+        Set::Stops => "A patrol that sees you drive wildly stops you for a fine.",
         Set::Tips => "Short hints, each once, when something is new.",
         _ => "",
     }
@@ -759,6 +764,7 @@ fn set_row(set: Set, s: &Settings) -> Row {
         Set::Flashes => ("Less flashing", on(s.no_flash), None),
         Set::RoundMap => ("Small map", if s.round_map { "Round" } else { "Square" }.into(), None),
         Set::TurnMap => ("Map turns with you", on(s.turn_map), None),
+        Set::Stops => ("Traffic stops", on(s.traffic_stops), None),
         Set::Tips => ("Hints", on(s.tips), None),
     };
     Row { text: text.into(), right, slider, ..Default::default() }
@@ -817,6 +823,7 @@ fn change(set: Set, s: &mut Settings, step: i32) -> bool {
         Set::Flashes => flip(&mut s.no_flash, step),
         Set::RoundMap => flip(&mut s.round_map, step),
         Set::TurnMap => flip(&mut s.turn_map, step),
+        Set::Stops => flip(&mut s.traffic_stops, step),
         Set::Tips => flip(&mut s.tips, step),
     }
 }

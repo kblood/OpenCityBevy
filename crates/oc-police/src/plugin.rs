@@ -8,6 +8,7 @@ mod boats;
 mod extras;
 mod know;
 mod officers;
+mod stops;
 mod tactics;
 #[cfg(test)]
 mod tests;
@@ -26,9 +27,9 @@ use crate::{
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_city::collide::{QUAY, World as Solids};
 use oc_contract::{
-    Act, Alarm, Attack, Body, Clock, Crime, Dead, Dice, Effect, Fired, Fx, GetIn, GetOut, GiveWeapon, Held, Hurt, Keeper, MakeCar,
-    MakePerson, Motion, Notice, OffRoad, Person, Phase, PlaySound, Player, Pressed, Role, Say, Seated, Setback, Shines, Spoken, Teleport,
-    Town, Vehicle, Wanted,
+    Act, Alarm, Attack, Body, Clock, Crime, Dead, Dice, Effect, Fired, Fx, GetIn, GetOut, GiveWeapon, Held, Hint, Hurt, Keeper, MakeCar,
+    MakePerson, Motion, Notice, OffRoad, Pay, Person, Phase, PlaySound, Player, Pressed, Role, Say, Seated, Setback, Shines, Spoken,
+    Teleport, Town, Vehicle, Wanted,
 };
 
 /// The name in `Owner`.
@@ -47,6 +48,7 @@ impl Plugin for PolicePlugin {
             know::callers,
             know::look,
             know::tick,
+            stops::stops,
             units::dispatch,
             units::plan,
             officers::act,
@@ -65,6 +67,10 @@ impl Plugin for PolicePlugin {
             .init_resource::<wants::Smokes>()
             .init_resource::<Police>()
             .init_resource::<wants::Watch>()
+            .init_resource::<wants::NoStops>()
+            .add_message::<wants::BrokeRule>()
+            .add_message::<Pay>()
+            .add_message::<Hint>()
             .add_message::<wants::Report>()
             .add_message::<wants::ReportStopped>()
             .add_message::<wants::ClearStars>()
@@ -244,6 +250,7 @@ struct Police {
     units: u32,
     count: u32,
     tactics: tactics::Tactics,
+    stops: stops::Stops,
 }
 impl Default for Police {
     fn default() -> Police {
@@ -293,6 +300,7 @@ impl Default for Police {
             units: 0,
             count: 0,
             tactics: tactics::Tactics::default(),
+            stops: stops::Stops::default(),
         }
     }
 }
@@ -326,6 +334,8 @@ enum Duty {
     Respond,
     /// After a criminal.
     Case(Entity),
+    /// Stops the player for how they drove; see `stops`.
+    Stop,
     /// Stands across the road.
     Block,
     /// Done: the crew gets in and the car drives away.

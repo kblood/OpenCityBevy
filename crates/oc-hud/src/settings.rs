@@ -87,6 +87,8 @@ pub struct Settings {
     /// The small map turns with the view; otherwise north stays up.
     pub turn_map: bool,
     pub tips: bool,
+    /// Patrols stop the player for how they drive.
+    pub traffic_stops: bool,
     /// Kinds of marks the maps leave out, by their name in `view::ICONS`.
     pub hidden: Vec<String>,
     /// The places of the camera that were chosen last, of so many as [`VIEWS`] has.
@@ -130,6 +132,7 @@ impl Default for Settings {
             round_map: true,
             turn_map: true,
             tips: true,
+            traffic_stops: true,
             hidden: Vec::new(),
             foot_view: 1,
             car_view: 1,

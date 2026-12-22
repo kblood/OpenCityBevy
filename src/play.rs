@@ -60,6 +60,7 @@
 //!   `push s`: pushes the car of `stranded` from behind until it lives
 //! - `thief soon [s]`: somebody steals a car, as soon as there is one for it; `thief upto [s]`: runs up to them until the hint line offers to
 //!   step in; `thief look [s]`: looks at them or their car; `thief drives [s]`, `thief over [s]`: until they are on the run, and until that is over
+//! - `patrol [s]`: drives along the pavement before the eyes of a patrol car near by, until it says that one should pull over
 //! - `reach s text`: waits until the goal line has this text; `onto s text` does meanwhile what the map asks, and `hop s text` sets the
 //!   car down shortly before each goal; `alongside s text` is `onto` in a boat that comes to rest 15 m off
 //! - `board model [s]`: up to that car, boat or aircraft and in; `sail x z [near] [stop]`; `swim x y z [near]`, `y` under -4 dives

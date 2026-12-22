@@ -40,6 +40,7 @@ pub mod scenes;
 pub mod sealife;
 pub mod shapes;
 pub mod solids;
+pub mod stops;
 pub mod tactics;
 pub mod talk;
 pub mod tally;
@@ -161,5 +162,6 @@ impl Plugin for JoinPlugin {
         app.add_plugins(zoo::ZooJoin);
         app.add_plugins(taxi::TaxiJoin);
         app.add_plugins(voices::VoicesJoin);
+        app.add_plugins(stops::StopsJoin);
     }
 }

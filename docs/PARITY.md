@@ -18,7 +18,7 @@ web paths with `public/` or `docs/` start at its root.
 | Helicopter | at 5 stars: `docs/B7_POLICE_NOTES.md`, `city/police-air.js` | at 5 stars: `Session/PoliceHelicopter.cs` | at 3 stars: `crates/oc-police/src/heli.rs` |
 | Army at 5 stars | no | no | yes: `crates/oc-army/src/hunt.rs`, `play/army.txt` |
 | Crime without the player | yes, muggers and car thieves: `city/crime-world.js` | partly: a mugger of the player, `Session/Mugger.cs` | yes: muggers whom police arrest, `crates/oc-people/src/mind.rs`; car thieves who drive off, `crates/oc-people/src/thief.rs`, `play/car-thieves.txt` |
-| Traffic offences | no | no | no: not in `CrimeKind`, `crates/oc-contract/src/lib.rs` |
+| Traffic offences | no | no | yes: a patrol that sees it stops the player for a fine, `crates/oc-traffic/src/law.rs`, `crates/oc-police/src/stops.rs`, `play/traffic-stops.txt` |
 | Swimming and diving | yes: `water/swim-player.js` | no | yes: `crates/oc-water`, `play/dive.txt` |
 | Boats | no | no | yes: `play/bay.txt`, `play/leisure-boat.txt` |
 | Flying | no | no | yes: `crates/oc-air/src/flight.rs`, `play/plane.txt` |
@@ -53,7 +53,7 @@ In the order in which a player would notice them. Small, medium and large compar
 | 8 | **A bicycle** to ride, and cyclists in the streets. The sound for it is already there (`Make::Bicycle` in `oc-sound`) | `src/car.rs`, `oc-vehicles`, `oc-figures`, `oc-traffic` | medium |
 | 9 | **Play a finished mission again** from a list by act, without changing the story or paying twice | `oc-missions` (`phone.rs`) | small |
 | 10 | **Have the own car brought** by phone for a fee; now the player walks to it or fetches it from the tow lot | `oc-economy` (`garage.rs`), `oc-missions` (`phone.rs`) | small |
-| 11 | **Traffic offences**: a patrol that sees a red light run or wild speeding stops the player for a fine; driving on gives a star | `oc-police`, `oc-contract`, `oc-traffic` | medium |
+| 11 | *Done:* **Traffic offences**: a patrol that sees a red light run or wild speeding stops the player for a fine; driving on gives a star | `oc-police`, `oc-contract`, `oc-traffic` | medium |
 | 12 | **Work as a bus driver**: stops, timetable, passengers and pay on the lines that exist | `oc-transit`, `oc-missions` | medium |
 
 Next in line: crash replay (large), sights and lamps for guns (medium; now only silencer and larger magazine, `crates/oc-combat/src/parts.rs`),

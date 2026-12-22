@@ -33,5 +33,6 @@ wait 6
 thief look 3
 shot 05-on-the-run
 state
-thief over 60
+# A chase with police cars takes up to 140 s.
+thief over 170
 state

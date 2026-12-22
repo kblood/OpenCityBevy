@@ -9,12 +9,13 @@ use crate::{
     fleet::{self, MODELS, PAINTS},
     getaway::{Getaway, Sight, Way, thanks},
     graph::Graph,
+    law::Judge,
     pilot::{Pilot, Pose},
     signals::Pole,
     street::{Event, Kind, Street, Thing},
     temper::{AfterCrash, Fright, Honked, Rest, Wear, after_crash, at_gun, honked_at},
     trouble::{BLAST, BLOCK, IMPACT, SHOT, SOLDIERS, Size},
-    wants::{CallWalk, ClosedStreet, PEOPLE, Signals, TRAFFIC, WaitThere},
+    wants::{BrokeRule, CallWalk, ClosedStreet, PEOPLE, Signals, TRAFFIC, WaitThere},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use glam::Vec2;
@@ -59,6 +60,8 @@ const HELD_UP: f32 = 25.0;
 const THANKS: f32 = 60.0;
 /// Our mark on the map for a thief on the run.
 const THIEF: &str = "traffic thief";
+/// What a driver has under the wheels on a pavement: higher than the road, and no higher than a kerb.
+const KERB: (f32, f32) = (0.1, 0.3);
 /// Vehicles this high are in the air.
 const OVERHEAD: f32 = 3.0;
 /// Less than this many cubic metres is pushed away by a car: bins, signs, lamps, but no barriers and no hulls.
@@ -71,10 +74,12 @@ impl Plugin for TrafficPlugin {
             .init_resource::<ClosedStreet>()
             .add_message::<CallWalk>()
             .add_message::<WaitThere>()
+            .add_message::<BrokeRule>()
             .add_systems(Update, open.in_set(Phase::Think).run_if(resource_exists::<Town>).before(see))
             .add_systems(Update, (see, think, fill).chain().in_set(Phase::Think).run_if(resource_exists::<Traffic>))
             .add_systems(Update, place.in_set(Phase::Move).run_if(resource_exists::<Traffic>))
-            .add_systems(Update, (hear, waits, crash).chain().in_set(Phase::React).run_if(resource_exists::<Traffic>));
+            .add_systems(Update, (hear, waits, crash).chain().in_set(Phase::React).run_if(resource_exists::<Traffic>))
+            .add_systems(Update, judge.in_set(Phase::React).run_if(resource_exists::<Traffic>.and_then(resource_exists::<Town>)));
     }
 }
 
@@ -1153,6 +1158,37 @@ fn crash(mut traffic: ResMut<Traffic>, clock: Res<Clock>, cars: Query<(&Motion, 
     }
 }
 
+/// Whether the player at the wheel keeps to the rules of the road.
+fn judge(
+    (traffic, clock, town): (Res<Traffic>, Res<Clock>, Res<Town>),
+    me: Query<&Seated, With<Player>>,
+    cars: Query<&Body, (With<Vehicle>, OnRoad)>,
+    mut judge: Local<Judge>,
+    mut told: MessageWriter<BrokeRule>,
+) {
+    if clock.dt <= 0.0 {
+        return;
+    }
+    let car = me.single().ok().filter(|s| s.seat == 0).map(|s| s.car);
+    let Some((car, body)) = car.and_then(|c| Some((c, cars.get(c).ok()?))) else {
+        *judge = Judge::default();
+        return;
+    };
+    let at = Vec2::new(body.at.x, body.at.z);
+    let ground = town.solids.ground(at, body.at.y + 0.5, 0.0);
+    if body.at.y - ground > 1.0 {
+        // Over a ramp there are no lanes.
+        *judge = Judge::default();
+        return;
+    }
+    let velocity = Vec2::new(body.velocity.x, body.velocity.z);
+    let raised = ground > KERB.0 && ground < KERB.1;
+    let street = &traffic.street;
+    if let Some(fault) = judge.step(&street.graph, &street.lights.shown, at, velocity, raised, clock.dt) {
+        told.write(BrokeRule { car, fault });
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1683,5 +1719,30 @@ mod tests {
         assert!(a.driver == Some(thief) && a.thief.is_some(), "{a:?}");
         assert_eq!(app.world().resource::<Traffic>().autos.iter().filter(|a| a.car == car).count(), 1);
         assert_eq!(app.world().get::<Owner>(old).unwrap().0, PEOPLE);
+    }
+
+    #[test]
+    fn only_the_player_at_the_wheel_is_told_to_have_driven_against_the_traffic() {
+        // In a seat behind, in a boat, and at the wheel.
+        for (seat, boat, faults) in [(1, false, 0), (0, true, 0), (0, false, 1)] {
+            let mut app = game();
+            app.world_mut().resource_mut::<Traffic>().fill_at = f64::INFINITY;
+            let start = Vec3::new(-7.475, 0.0, -30.0);
+            let body = Body { at: start, velocity: Vec3::new(0.0, 0.0, -10.0), half: Vec3::new(0.9, 0.7, 2.2), ..Body::default() };
+            let car = app.world_mut().spawn((body, Vehicle::default(), Motion::Free)).id();
+            if boat {
+                app.world_mut().entity_mut(car).insert(OffRoad::Boat);
+            }
+            let me = app.world_mut().query_filtered::<Entity, With<Player>>().single(app.world()).unwrap();
+            app.world_mut().entity_mut(me).insert(Seated { car, seat });
+            let mut cursor = app.world().resource::<Messages<BrokeRule>>().get_cursor();
+            let mut told = vec![];
+            for i in 0..90 {
+                app.world_mut().get_mut::<Body>(car).unwrap().at = start - Vec3::Z * 0.5 * i as f32;
+                run(&mut app, 0.051);
+                told.extend(cursor.read(app.world().resource::<Messages<BrokeRule>>()).map(|b| (b.car, b.fault)));
+            }
+            assert_eq!(told, vec![(car, crate::wants::Fault::WrongWay); faults], "seat {seat}, boat {boat}");
+        }
     }
 }

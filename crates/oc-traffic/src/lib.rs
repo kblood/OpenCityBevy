@@ -10,6 +10,7 @@ pub mod fleet;
 pub mod follow;
 pub mod getaway;
 pub mod graph;
+pub mod law;
 pub mod pilot;
 #[cfg(feature = "game")]
 pub mod plugin;

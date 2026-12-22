@@ -88,7 +88,7 @@ pub fn dispatch(
             }
         } else if gone_for_good || lies {
             (unit.tipped, unit.search) = (!gone_for_good, None);
-            if matches!(unit.duty, Duty::Patrol | Duty::Case(_)) {
+            if matches!(unit.duty, Duty::Patrol | Duty::Case(_) | Duty::Stop) {
                 p.next_patrol = now + PATROL_LOST;
             }
             (unit.duty, unit.since, unit.out) = (Duty::Lost, now, true);
@@ -140,6 +140,7 @@ pub fn dispatch(
                     lend = Some((d, car));
                 }
             }
+            Duty::Stop => patrols += 1,
             _ => {}
         }
     }
@@ -284,6 +285,13 @@ fn errand(p: &mut Police, unit: &mut Unit, at: Vec2, now: f64) -> Option<Errand>
                 walk: true,
                 pace: PACE[1],
             })
+        }
+        Duty::Stop => {
+            let mark = p.mark.as_ref()?;
+            let halted = p.stops.halted();
+            let speed = if halted.is_some() { 0.0 } else { mark.velocity.length() };
+            let place = halted.unwrap_or(flat(mark.at));
+            Some(Errand { at: place, known: true, drives: mark.car.is_some(), speed, walk: halted.is_some(), pace: PACE[2] })
         }
         _ => None,
     }
@@ -480,6 +488,10 @@ pub fn plan(
         let drives = driver && !unit.out && (aboard || now - unit.since > 14.0);
         let after = matches!(unit.duty, Duty::Respond | Duty::Case(_));
         vehicle.siren = after && !p.tactics.crews.quiet(car) && (!unit.out || p.level.stars() >= 3 && now - unit.since < 6.0);
+        let signals = unit.duty == Duty::Stop && p.stops.halted().is_none();
+        vehicle.siren |= signals;
+        // Behind a driver who has stopped they warn the others.
+        vehicle.blinker = if unit.duty == Duty::Stop && !signals { 2 } else { 0 };
         vehicle.lights = dark;
         // Whoever waits at the side does not stop the traffic.
         if vehicle.siren && !(waits && parked) && now >= unit.noise_at {
@@ -564,7 +576,7 @@ pub fn plan(
             unit.order.speed = 0.0;
         }
         // Close to a driving suspect the car obeys only its pedals; further off it follows the path.
-        let chase = goal.as_ref().is_some_and(|e| e.known && e.drives && at.distance(e.at) < REAL_WITHIN);
+        let chase = unit.duty != Duty::Stop && goal.as_ref().is_some_and(|e| e.known && e.drives && at.distance(e.at) < REAL_WITHIN);
         match *motion {
             Motion::Guided if chase => (*motion, unit.free_since) = (Motion::Free, now),
             Motion::Still => *motion = Motion::Guided,
