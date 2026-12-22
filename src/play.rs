@@ -2044,3 +2044,17 @@ impl Plugin for PlayPlugin {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_system_of_the_runner_asks_for_the_same_thing_twice() {
+        // Bevy stops the game at its start when one does, and nothing else in the tests starts the runner.
+        let mut world = World::new();
+        IntoSystem::into_system(act).initialize(&mut world);
+        IntoSystem::into_system(listen).initialize(&mut world);
+        IntoSystem::into_system(look_aside).initialize(&mut world);
+    }
+}
