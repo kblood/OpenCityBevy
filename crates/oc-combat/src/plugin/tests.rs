@@ -549,3 +549,19 @@ fn a_save_keeps_every_round_of_a_larger_magazine_and_an_empty_gun_empty() {
     assert_eq!((rounds(&s, "pistol"), rounds(&s, "shotgun")), (Some(had), Some(0)));
     assert_eq!((s.held().weapon.as_str(), s.held().loaded), ("pistol", 24));
 }
+
+#[test]
+fn nobody_is_busted_with_a_gun_in_the_hand() {
+    let mut s = Street::new(vec![]);
+    s.arm("pistol", 0);
+    s.hold(&[Action::Aim]);
+    s.run(0.8);
+    assert!(s.held().aiming && s.app.world().get::<Wields>(s.player).unwrap().0 == "pistol");
+    s.send(Cuffed { who: s.player });
+    s.run(0.06);
+    // Still aiming and firing, long before the screen is dark.
+    s.hold(&[Action::Aim, Action::Fire]);
+    let shots = s.watch(1.0, |f: &Fired| f.by).len();
+    assert_eq!((s.held().weapon.as_str(), s.held().aiming, shots), ("", false, 0));
+    assert_eq!(s.app.world().get::<Wields>(s.player).unwrap().0, "");
+}
