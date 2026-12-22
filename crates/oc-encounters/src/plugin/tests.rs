@@ -288,3 +288,16 @@ fn the_dead_do_not_come_back() {
     let left: Vec<_> = game.street().memory.known.iter().map(|k| k.looks).collect();
     assert_eq!(left, [other.looks]);
 }
+
+#[test]
+fn loading_leaves_a_car_that_is_somebody_elses_now() {
+    let mut game = Game::new();
+    game.begin("quarrel");
+    let cars: Vec<_> = game.street().on.as_ref().unwrap().cars.iter().map(|c| c.life.entity).collect();
+    assert_eq!(cars.len(), 2);
+    game.app.world_mut().entity_mut(cars[0]).insert(Owner("core"));
+    game.send(Restored);
+    game.run(0.1);
+    assert!(game.app.world().get_entity(cars[0]).is_ok(), "somebody else's car is gone");
+    assert!(game.app.world().get_entity(cars[1]).is_err());
+}

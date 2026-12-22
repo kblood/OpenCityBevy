@@ -512,6 +512,7 @@ fn saves(
     mut commands: Commands,
     mut blocks: MessageWriter<Blocks>,
     mut release: MessageWriter<Release>,
+    owners: Query<&Owner>,
 ) {
     if saving.read().count() > 0 {
         parts.0.insert(US.into(), street.memory.save());
@@ -526,7 +527,8 @@ fn saves(
         cars.extend(on.cars);
     }
     people.iter().for_each(|p| commands.entity(p.life.entity).try_despawn());
-    for c in cars {
+    // A car that somebody else took over in the meantime is theirs to keep or to clear away.
+    for c in cars.iter().filter(|c| owners.get(c.life.entity).ok().is_none_or(|o| o.0 == US)) {
         // Where the player sits is for core to say.
         if c.seen.hero {
             release.write(Release { entity: c.life.entity, to: "core" });
