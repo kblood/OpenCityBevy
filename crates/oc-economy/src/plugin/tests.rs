@@ -360,6 +360,30 @@ fn a_lost_car_is_fetched_for_a_fee() {
 }
 
 #[test]
+fn a_car_he_has_driven_is_still_his_when_he_walks_away() {
+    let mut g = Game::new("left", Vec2::ZERO);
+    g.res_mut::<Garaged>().fleet.add("mote_hatch", 5, 1.0, Place::Street { at: Vec3::new(20.0, 0.0, 0.0), yaw: 1.0 });
+    g.run(0.3);
+    let [(car, _)] = g.mine()[..] else { panic!("one car") };
+    let owner = |g: &Game| g.app.world().get::<Owner>(car).unwrap().0;
+    // As core does it: the car is core's from the first grip, and rolls out when he has left it.
+    g.app.world_mut().entity_mut(car).insert((Owner("core"), Motion::Free));
+    g.drive(car, Vec2::new(40.0, 0.0));
+    assert_eq!(owner(&g), "core", "not while he drives");
+    let who = g.me;
+    g.app.world_mut().write_message(GetOut { who, dive: false });
+    g.run(0.3);
+    assert_eq!(owner(&g), "core", "not while it rolls");
+    g.app.world_mut().entity_mut(car).insert(Motion::Still);
+    g.run(0.3);
+    assert_eq!(owner(&g), OWNER);
+    g.walk_to(Vec2::new(500.0, 0.0));
+    assert!(g.mine().is_empty() && matches!(g.place(), Place::Street { at, .. } if at.x == 40.0), "{:?}", g.place());
+    g.walk_to(Vec2::ZERO);
+    assert_eq!(g.mine().len(), 1, "where he left it");
+}
+
+#[test]
 fn a_broken_save_changes_nothing() {
     let mut g = Game::new("bad", Vec2::ZERO);
     let store = Store::new(&g._folder.0);
