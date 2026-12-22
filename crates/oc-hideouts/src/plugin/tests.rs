@@ -437,6 +437,36 @@ fn a_new_day_brings_a_rumour_and_somebody_who_remembers() {
 }
 
 #[test]
+fn whoever_wakes_up_while_dragged_leaves_the_hands_free() {
+    let (i, l) = site("lock-ups");
+    for wakes in [true, false] {
+        let mut game = Game::new(l.at + Vec3::Z * 60.0);
+        game.wait(i);
+        game.all_asleep(i);
+        let me = game.me;
+        let who = game.gangs().sites[i].souls[0].entity;
+        // Only the dragging itself is of interest here, not where one can reach whom.
+        game.app.world_mut().resource_mut::<Gangs>().dragged = Some(who);
+        game.app.world_mut().entity_mut(who).insert(Dragged);
+        game.app.world_mut().entity_mut(me).insert(Carries { what: "somebody" });
+        let at = game.app.world().get::<Body>(who).unwrap().at;
+        game.go(at + Vec3::X * 0.5);
+        game.app.world_mut().resource_mut::<Pressed>().down = vec![Action::Interact];
+        game.run(0.3);
+        assert!(game.gangs().dragged == Some(who) && game.app.world().get::<Carries>(me).is_some());
+        if wakes {
+            game.app.world_mut().resource_mut::<Gangs>().sites[i].squad.as_mut().unwrap().guards[0].down = None;
+        } else {
+            game.go(l.at + Vec3::Z * 60.0);
+        }
+        game.run(0.1);
+        let world = game.app.world();
+        assert!(game.gangs().dragged.is_none(), "woken: {wakes}");
+        assert!(world.get::<Carries>(me).is_none() && world.get::<Dragged>(who).is_none(), "woken: {wakes}");
+    }
+}
+
+#[test]
 fn up_and_down_by_lift_and_the_whole_tower_is_one_place() {
     let (i, l) = site("sawgrass-tower");
     let [(_, lobby, _), (_, hall, yaw)] = l.lifts[0].ends;

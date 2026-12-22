@@ -14,6 +14,8 @@ const CRACK: (f32, f32) = (7.0, 3.0);
 const DIAL: f32 = 0.55;
 /// Walking with a box, and with somebody by the shoulders.
 const LADEN: (f32, f32) = (1.6, 1.0);
+/// Nobody drags somebody who is this far away.
+const TORN: f32 = 4.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Target {
@@ -111,7 +113,7 @@ pub(crate) fn hands(mut gangs: ResMut<Gangs>, a: Around, mut cars: Mine, mut pro
     let use_it = a.pressed.now(Action::Interact);
 
     if let Some(who) = g.dragged {
-        pull(g, who, body, a.solids(), &mut out);
+        pull(g, who, (me, body), a.solids(), &mut out);
         prompt.offer(RANK, "HOLD E  DRAG");
         return;
     }
@@ -286,10 +288,11 @@ fn drop_body(g: &mut Gangs, me: Entity, out: &mut Out) {
 }
 
 /// The body follows on a short lead, never through a wall.
-fn pull(g: &mut Gangs, who: Entity, me: &Body, world: &Solids, out: &mut Out) {
+fn pull(g: &mut Gangs, who: Entity, (my, me): (Entity, &Body), world: &Solids, out: &mut Out) {
     let found = g.sites.iter().find_map(|s| s.squad.as_ref()?.guards.get(s.who(who)?));
-    let Some(d) = found.filter(|d| d.down.is_some()).map(|d| d.at) else {
-        g.dragged = None;
+    // Whoever wakes up, or is left behind when the police take the player along, is let go.
+    let Some(d) = found.filter(|d| d.down.is_some() && flat(d.at - me.at).length() < TORN).map(|d| d.at) else {
+        drop_body(g, my, out);
         return;
     };
     let lead = flat(d - me.at);
