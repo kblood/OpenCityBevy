@@ -319,7 +319,13 @@ impl Route {
             pace[i % n] = pace[i % n].min((next * next + 2.0 * EASY * STEP).sqrt());
         }
         let mut t = 0.0;
-        self.time = pace.iter().map(|v| std::mem::replace(&mut t, t + STEP / v)).collect();
+        self.time = (pace.iter())
+            .map(|v| {
+                let now = t;
+                t += STEP / v;
+                now
+            })
+            .collect();
         self.time.push(t);
         self.pace = pace;
     }
