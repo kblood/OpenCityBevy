@@ -4,6 +4,7 @@ use crate::{
     batch::{Batch, Eye, Shapes},
     bay::{BITE, Bay, Mood},
     birds::{Birds, MOST as BIRDS, Mode},
+    breeds,
     creature::{Creature, Kind, Luck, flat, lift, off_line, turn},
     fauna::{Fauna, STEP, spare},
     lake::{GATORS, Lake, Lies},
@@ -643,7 +644,8 @@ fn shapes_look_outward_and_stay_small() {
             assert!((at(1) - at(0)).cross(at(2) - at(0)).dot(normal) > 0.0);
         }
     }
-    for kind in Kind::ALL {
+    // The shapes of dogs and cats are those of the kit.
+    for kind in Kind::ALL.into_iter().filter(|k| breeds::of(*k, 0).is_none()) {
         let model = Model::new(kind, 0);
         let count = |parts: &[Part]| parts.iter().map(|p| p.verts.len()).sum::<usize>();
         let (near, far) = (count(&model.near), count(&model.far));

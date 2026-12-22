@@ -1,0 +1,101 @@
+# A dog of one's own: the shelter and its yard, a dog with a name, a ball, a wait, a ride, and a careless shot that only stuns it.
+#   node scripts/smoke.mjs --play scripts/play/dog.txt --out test-results/dog
+title off
+tap backspace
+guard
+hour 11
+weather clear
+cash 200
+stars 0
+# The shelter from the street, and the four in the yard
+place -150 -446 20
+wait 2
+face -157 1.5 -426 1
+shot 01-shelter
+place -150.5 -432.4 0
+wait 2
+face -150.5 0.6 -424 1
+shot 02-yard
+reads 6 ADOPT A DOG
+tap e
+wait 0.4
+shot 03-list
+tap enter
+reads 3 TAKE IT HOME
+shot 04-one-of-them
+tap up
+tap right
+tap down
+tap enter
+reads 4 IS YOUR DOG NOW
+wait 1
+animal own
+shot 05-mine
+# It follows, and sits
+walk -166 -440
+wait 3
+animal own
+shot 06-sits
+# Petted, and the ball
+animal own
+reads 6 PET, PLAY, WAIT
+tap e
+wait 0.3
+shot 07-menu
+choose pet
+reads 3 THE WORLD OF YOU
+animal own
+tap e
+wait 0.3
+choose throw
+wait 0.9
+animal own
+shot 08-after-the-ball
+wait 7
+animal own
+shot 09-back-again
+# It waits, and comes again
+wait 9
+animal own
+tap e
+wait 0.3
+choose wait here
+reads 3 WAITS HERE
+walk -180 -440
+animal own
+shot 10-waits
+walk -167 -440
+animal own
+tap e
+wait 0.3
+choose come along
+reads 3 COMES WITH YOU
+# A ride
+steal parked
+wait 2
+shot 11-in-the-car
+hold w 3
+shot 12-drives
+out
+wait 2
+animal own
+shot 13-out-again
+# Stunned by a careless shot, and up again
+give pistol 12
+animal own
+fire 0.1
+wait 0.6
+animal own
+shot 14-stunned
+heal
+stars 0
+wait 13
+animal own
+shot 15-up-again
+# The yard at night
+hour 23
+place -150.5 -434 0
+wait 3
+shot 16-night
+reads 4 OPENS AT 8
+state

@@ -4,6 +4,7 @@ use crate::{
     batch::{Batch, Eye, Shapes},
     creature::{ahead, flat, lift},
     fauna::{Fauna, spare},
+    kennel,
     places::{POND, Places, SEA, ring},
     signs,
     wants::{AnimalMesh, Bulk, Din, Hero, InWater, Lanes, Mover, News, Senses, Swell, Told},
@@ -60,6 +61,7 @@ impl Plugin for AnimalsPlugin {
         app.add_systems(Update, (settle, think).chain().in_set(Phase::Think).run_if(there));
         app.add_systems(Update, stroke.in_set(Phase::React).run_if(there));
         app.add_systems(Update, show.in_set(Phase::Show).run_if(there));
+        kennel::build(app);
     }
 }
 
@@ -78,7 +80,9 @@ pub struct Zoo {
     /// Is being made, away from the game's own thread.
     coming: Option<Task<Fauna>>,
     walkers: Vec<Walker>,
-    movers: Vec<Mover>,
+    /// Who and what is near the camera, and the player: as of this frame.
+    pub(crate) movers: Vec<Mover>,
+    pub(crate) hero: Option<Hero>,
     told: Told,
     /// What the prompt offers now, and to whom.
     offered: Option<(&'static str, Hero)>,
@@ -124,10 +128,10 @@ fn settle(lanes: Res<Lanes>, mut zoo: ResMut<Zoo>) {
     }
 }
 
-type PersonRow = (Entity, &'static Body, &'static Act, &'static Owner, Has<Player>, Has<Dead>, Has<Seated>);
+pub(crate) type PersonRow = (Entity, &'static Body, &'static Act, &'static Owner, Has<Player>, Has<Dead>, Has<Seated>);
 
 #[derive(SystemParam)]
-struct Around<'w, 's> {
+pub(crate) struct Around<'w, 's> {
     people: Query<'w, 's, PersonRow, With<Person>>,
     cars: Query<'w, 's, (&'static Body, &'static Vehicle)>,
     alarms: MessageReader<'w, 's, Alarm>,
@@ -137,7 +141,7 @@ struct Around<'w, 's> {
 }
 
 #[derive(SystemParam)]
-struct Out<'w> {
+pub(crate) struct Out<'w> {
     sounds: MessageWriter<'w, PlaySound>,
     effects: MessageWriter<'w, Effect>,
     notices: MessageWriter<'w, Notice>,
@@ -159,7 +163,7 @@ fn din(kind: AlarmKind) -> Option<Din> {
 }
 
 /// Without the game's own water it is flat.
-fn still(p: Vec2) -> f32 {
+pub(crate) fn still(p: Vec2) -> f32 {
     if p.x > QUAY + 1.0 {
         SEA
     } else if ring(p) < 1.0 {
@@ -169,7 +173,7 @@ fn still(p: Vec2) -> f32 {
     }
 }
 
-fn think(
+pub(crate) fn think(
     mut commands: Commands,
     (town, clock, view, pressed): (Res<Town>, Res<Clock>, Res<View>, Res<Pressed>),
     (weather, swell, wet, wanted): (Option<Res<Weather>>, Res<Swell>, Res<InWater>, Option<Res<Wanted>>),
@@ -179,6 +183,7 @@ fn think(
     mut out: Out,
 ) {
     let zoo = &mut *zoo;
+    zoo.hero = None;
     let (Some(fauna), told) = (&mut zoo.fauna, &mut zoo.told) else {
         near.alarms.clear();
         near.shots.clear();
@@ -215,6 +220,7 @@ fn think(
         }
     }
 
+    zoo.hero = hero;
     if wanted.is_some_and(|w| w.stars > 0) {
         fauna.walks.stay_in(HUNTED);
     }

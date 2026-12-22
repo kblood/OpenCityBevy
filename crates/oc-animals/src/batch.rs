@@ -1,12 +1,14 @@
 //! All animals, boards and leads of one frame in one mesh, in the vertex format of the game's material.
 
 use crate::{
-    creature::{Creature, Kind, Pose, ahead, lift},
-    model::{Model, Part, board},
+    breeds::Breed,
+    creature::{Creature, Kind, Pose, ahead, flat, lift},
+    model::{Model, Part, Vert, board},
     pose::joints,
     signs::{Picture, Sign},
 };
 use glam::{Affine3A, Quat, Vec2, Vec3, Vec3A};
+use oc_beasts::{Posed, four::joint::TAIL, nod};
 
 /// The material's code for a soft round shadow on the ground.
 const BLOB: u8 = 7;
@@ -23,6 +25,7 @@ pub struct Batch {
     pub uvs: Vec<[f32; 2]>,
     pub colours: Vec<[u8; 4]>,
     pub indices: Vec<u32>,
+    posed: Posed,
 }
 
 fn packed(n: Vec3A) -> [i8; 4] {
@@ -38,20 +41,51 @@ impl Batch {
             uvs: Vec::with_capacity(verts),
             colours: Vec::with_capacity(verts),
             indices: Vec::with_capacity(verts * 3 / 2),
+            posed: Posed::default(),
         }
     }
 
     pub fn part(&mut self, part: &Part, place: &Affine3A) {
+        self.faces(&part.verts, place);
+    }
+    fn faces(&mut self, verts: &[Vert], place: &Affine3A) {
         let first = self.positions.len() as u32;
-        self.positions.extend(part.verts.iter().map(|v| place.transform_point3a(v.at).to_array()));
+        self.positions.extend(verts.iter().map(|v| place.transform_point3a(v.at).to_array()));
         // Four points have one normal.
-        for face in part.verts.chunks_exact(4) {
+        for face in verts.chunks_exact(4) {
             self.normals.extend([packed((place.matrix3 * face[0].normal).normalize_or_zero()); 4]);
         }
         self.uvs.resize(self.positions.len(), [0.0; 2]);
-        self.colours.extend(part.verts.iter().map(|v| v.colour));
-        let faces = part.verts.len() as u32 / 4;
+        self.colours.extend(verts.iter().map(|v| v.colour));
+        let faces = verts.len() as u32 / 4;
         self.indices.extend((0..faces).flat_map(|f| [0, 1, 2, 0, 2, 3].map(|i| first + f * 4 + i)));
+    }
+
+    /// A dog or a cat.
+    fn pet(&mut self, c: &Creature, breed: &Breed, eye: &Eye) {
+        let (m, b) = (&breed.model, &breed.model.build);
+        let Some(away) = eye.sees(c.at, b.seen * c.size) else { return };
+        let near = b.near * c.size;
+        let hisses = c.kind == Kind::Cat && c.pose == Pose::Call;
+        let mut posed = std::mem::take(&mut self.posed);
+        posed.set(m, &c.beast(), eye.time, |t| {
+            if hisses {
+                t.more(TAIL, nod(0.8));
+            }
+        });
+        for part in if away < near { &m.near } else { &m.far } {
+            if let Some(place) = posed.joint(part.joint) {
+                self.faces(&part.verts, place);
+            }
+        }
+        self.posed = posed;
+        if let Some(ground) = c.ground.filter(|_| away < near * 2.0) {
+            let high = 1.0 - (c.at.y - ground) / 3.0;
+            if high > 0.05 {
+                let wide = if c.pose == Pose::Limp { Vec2::new(b.high.max(b.shadow.x), b.shadow.y) } else { b.shadow };
+                self.blob(lift(flat(c.at), ground + 0.028), ahead(c.yaw), wide * c.size * high.min(1.0));
+            }
+        }
     }
 
     /// A shadow on the ground: half sizes across `way` and along it.
@@ -104,8 +138,8 @@ fn reach(kind: Kind) -> (f32, f32, Vec2) {
         Kind::Gull => (22.0, 140.0, Vec2::new(0.12, 0.2)),
         Kind::Pelican => (30.0, 165.0, Vec2::new(0.2, 0.32)),
         Kind::Heron => (28.0, 140.0, Vec2::new(0.16, 0.28)),
-        Kind::Dog => (28.0, 110.0, Vec2::new(0.2, 0.42)),
-        Kind::Cat => (18.0, 70.0, Vec2::new(0.11, 0.24)),
+        // By their breed.
+        Kind::Dog | Kind::Cat => (0.0, 0.0, Vec2::ZERO),
         Kind::Alligator => (34.0, 160.0, Vec2::new(0.42, 1.2)),
         Kind::Turtle => (16.0, 60.0, Vec2::new(0.2, 0.22)),
         Kind::Dolphin | Kind::Manta | Kind::Shark => (40.0, 220.0, Vec2::ZERO),
@@ -120,6 +154,9 @@ impl Shapes {
 
     /// Draws an animal, unless it is out of sight.
     pub fn draw(&self, c: &Creature, eye: &Eye, out: &mut Batch) {
+        if let Some(breed) = c.breed() {
+            return out.pet(c, breed, eye);
+        }
         let (far, most, shadow) = reach(c.kind);
         let Some(away) = eye.sees(c.at, most) else { return };
         let model = self.model(c.kind, c.coat);
