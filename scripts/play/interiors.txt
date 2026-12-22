@@ -1,4 +1,4 @@
-# Every kind of room by day and by night, the ceiling, rain at the windows, and a lit shop from the street.
+# Every kind of room by day and at dusk, the ceiling, rain at the windows, and a lit shop from the street.
 title off
 guard
 weather clear
@@ -113,117 +113,140 @@ wait 0.8
 turn 0 0.12
 wait 0.7
 shot 22-tower-day
-hour 22
+# When it gets dark the shops are still open.
+hour 18.83
 put 45.98 0.23 146.90 0
 wait 0.8
 turn 0 0.12
 wait 0.7
-shot 01-pizza-night
+shot 01-pizza-dusk
 put 56.97 0.23 146.90 0
 wait 0.8
 turn 0 0.12
 wait 0.7
-shot 02-volt-night
+shot 02-volt-dusk
 put 67.97 0.23 146.90 0
 wait 0.8
 turn 0 0.12
 wait 0.7
-shot 03-pawn-night
+shot 03-pawn-dusk
 put 78.97 0.23 146.90 0
 wait 0.8
 turn 0 0.12
 wait 0.7
-shot 04-liquor-night
+shot 04-liquor-dusk
 put 89.97 0.23 146.90 0
 wait 0.8
 turn 0 0.12
 wait 0.7
-shot 05-bank-night
+shot 05-bank-dusk
 put 100.97 0.23 146.90 0
 wait 0.8
 turn 0 0.12
 wait 0.7
-shot 06-diner-night
+shot 06-diner-dusk
 put 111.95 0.23 146.90 0
 wait 0.8
 turn 0 0.12
 wait 0.7
-shot 07-burger-night
+shot 07-burger-dusk
 put 54.98 0.23 102.10 -40
 wait 0.8
 turn -40 0.12
 wait 0.7
-shot 08-outfitter-night
+shot 08-outfitter-dusk
 put 70.37 0.23 105.30 0
 wait 0.8
 turn 0 0.12
 wait 0.7
-shot 09-market-night
+shot 09-market-dusk
 put 88.97 0.23 102.30 0
 wait 0.8
 turn 0 0.12
 wait 0.7
-shot 10-barber-night
+shot 10-barber-dusk
 put 102.95 0.23 102.50 0
 wait 0.8
 turn 0 0.12
 wait 0.7
-shot 11-armory-night
+shot 11-armory-dusk
 put 234.70 0.23 113.68 180
 wait 0.8
 turn 180 0.12
 wait 0.7
-shot 12-police-night
+shot 12-police-dusk
 put 220.73 0.23 113.68 180
 wait 0.8
 turn 180 0.12
 wait 0.7
-shot 13-respray-night
+shot 13-respray-dusk
 put 229.60 0.23 18.78 0
 wait 0.8
 turn 0 0.12
 wait 0.7
-shot 14-home-night
+shot 14-home-dusk
 put 224.44 0.23 19.78 0
 wait 0.8
 turn 0 0.12
 wait 0.7
-shot 15-store-night
+shot 15-store-dusk
 put -485.53 0.22 -553.89 -30
 wait 0.8
 turn -30 0.12
 wait 0.7
-shot 16-fuel-night
+shot 16-fuel-dusk
 put -360.66 0.22 -529.39 0
 wait 0.8
 turn 0 0.12
 wait 0.7
-shot 17-grocer-night
+shot 17-grocer-dusk
 put -209.14 0.22 -539.79 0
 wait 0.8
 turn 0 0.12
 wait 0.7
-shot 18-laundry-night
+shot 18-laundry-dusk
 put -216.51 0.22 -543.89 0
 wait 0.8
 turn 0 0.12
 wait 0.7
-shot 19-pharmacy-night
+shot 19-pharmacy-dusk
 put -381.77 0.22 -171.46 180
 wait 0.8
 turn 180 0.12
 wait 0.7
-shot 20-motel-night
+shot 20-motel-dusk
 put 404.46 0.23 35.75 0
 wait 0.8
 turn 0 0.12
 wait 0.7
-shot 21-flats-night
+shot 21-flats-dusk
 put 492.13 0.23 34.15 0
 wait 0.8
 turn 0 0.12
 wait 0.7
-shot 22-tower-night
+shot 22-tower-dusk
+# The front walls and the windows from inside.
+put 88.97 0.23 102.70 180
+wait 0.8
+turn 180 0.05
+wait 0.7
+shot 36-barber-front-dusk
+put 100.97 0.23 149.90 180
+wait 0.8
+turn 180 0.05
+wait 0.7
+shot 37-diner-front-dusk
+put -360.66 0.22 -526.39 180
+wait 0.8
+turn 180 0.05
+wait 0.7
+shot 38-grocer-front-dusk
+put -485.53 0.22 -550.89 180
+wait 0.8
+turn 180 0.05
+wait 0.7
+shot 39-fuel-front-dusk
+hour 23
 # The ceiling, from inside out.
 put 100.97 0.23 146.90 0
 wait 0.8
