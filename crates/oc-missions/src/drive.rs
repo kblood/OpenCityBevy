@@ -80,6 +80,20 @@ pub fn sail(pose: Pose, turning: f32, to: Vec2, pace: f32) -> Feet {
     Feet { drive: pace * (1.0 - 0.45 * off.abs().min(1.0)), steer, handbrake: false }
 }
 
+/// A launch hits another boat no harder than this, metres a second: at full speed one blow would sink it.
+const KNOCK: f32 = 5.0;
+/// Between the middles of two boats that touch, and the speed a braking boat loses on each metre before that.
+const HULLS: f32 = 8.0;
+const SLOWS: f32 = 0.6;
+
+/// The same for a boat that hunts the player: as fast as it can, but it slows down before it hits them.
+pub fn sail_after(pose: Pose, turning: f32, player: Pose, pace: f32) -> Feet {
+    let feet = sail(pose, turning, player.at, pace);
+    let way = player.at - pose.at;
+    let nears = (forward(pose.yaw) * pose.speed - forward(player.yaw) * player.speed).dot(way.normalize_or_zero());
+    if nears > KNOCK + (way.length() - HULLS).max(0.0) * SLOWS { Feet { drive: 0.0, handbrake: true, ..feet } } else { feet }
+}
+
 impl Driver {
     pub fn new(line: Vec<Vec2>) -> Driver {
         Driver { line, ..Driver::default() }

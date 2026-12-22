@@ -1,0 +1,57 @@
+# The fire engine and the tow truck, for one's own eyes: a car burns out beside the street, somebody phones, the fire is put out and
+# the wreck taken away.
+#   node scripts/smoke.mjs --play scripts/play/rescue-fire.txt --out test-results/rescue-fire
+wait 2
+tap backspace 3
+hour 13
+weather clear
+guard
+# In the wide gap between the parked cars, where no other catches fire, and with somebody who sees it.
+place 227.7 284 180
+wait 3
+set car 227.7 263 0 mote_hatch
+set person 240 274 230
+wait 1
+shot fire-before
+lay grenade 227.7 0.3 260.2 1
+wait 3
+shot car-burns
+wait 6
+shot wreck-burns
+stars 0
+roam 90 fire_engine
+stars 0
+near fire_engine 20
+gaze fire_engine 2
+shot engine-arrives
+wait 7
+near fire_engine 16
+gaze fire_engine 1
+shot hose-out
+stars 0
+wait 4
+near fire_engine 14
+gaze fire_engine 1
+shot water
+wait 8
+near fire_engine 16
+gaze fire_engine 1
+shot fire-out
+stars 0
+# Now the wreck is only in the way. Somebody phones about that too.
+place 227.7 284 180
+roam 90 tow_truck
+stars 0
+near tow_truck 16
+gaze tow_truck 2
+shot tow-truck-arrives
+wait 8
+near tow_truck 13
+gaze tow_truck 1
+shot winch
+stars 0
+wait 12
+near tow_truck 14
+gaze tow_truck 1
+shot wreck-on-the-hook
+state

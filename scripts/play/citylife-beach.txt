@@ -20,8 +20,9 @@ shot 03-lifeguard
 place 622 -262 90
 wait 3
 shot 04-towels
-place 636 -236 90
-wait 2
+# Close to the water, with the net and the parasols behind the camera.
+place 644 -251 90
+wait 3
 shot 05-swimmers
 costs 6 citylife
 state
@@ -42,11 +43,15 @@ place 552 -20.5 175
 wait 3
 shot 08-doorman
 walk 552.2 -25.5
-walk 564.5 -31
+# Between the dance floor and the rail, then right up to the bar: it serves within 1.8 m.
+walk 563.6 -26
+walk 564.2 -31.6
+walk 565.8 -31.6
 turn 90 0
 reads 10 E  The Tin Gull
 shot 09-bar
-turn 200 0
+walk 563.6 -27
+turn 220 0
 wait 1
 shot 10-dancers
 costs 6 citylife

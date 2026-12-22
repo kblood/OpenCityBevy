@@ -22,6 +22,7 @@ use bevy::{
         texture::GpuImage,
     },
     shader::ShaderRef,
+    sprite_render::Material2d,
 };
 
 // ---- vertex codes (assets/sky/retro.wesl has the same list) --------------------------------------------------------
@@ -44,8 +45,16 @@ pub const TRUNK: u8 = 11;
 pub const DISC: u8 = oc_air::shape::DISC;
 /// Shines in its own colour, by day and by night.
 pub const GLOW: u8 = 13;
+/// The skin's alpha says how solid it is; the dither thins it.
+pub const DECAL: u8 = 14;
+/// Like TRUNK, for lines that hang.
+pub const CABLE: u8 = 15;
 /// 16 + phase (0..8) * 6 + axis * 3 + lamp (0 red, 1 amber, 2 green).
 pub const SIGNAL: u8 = 16;
+/// The light in the air under a street lamp: a line down from the bulb that the shader makes a cone turned to the eye.
+pub const CONE: u8 = 64;
+/// The shine round a lamp's bulb: a point that the shader makes a sprite.
+pub const HALO: u8 = 65;
 
 // ---- mesh tags ----------------------------------------------------------------------------------------------------------
 pub const TAG_DETAIL: u32 = 0x0100_0000;
@@ -90,6 +99,12 @@ pub enum Layer {
     Goods,
     Bottles,
     Gear,
+    /// 4 x 4 pictures with holes: lids, stains, cracks, grilles. See [`cell`].
+    Decal,
+    /// 4 x 4 posters.
+    Poster,
+    /// One big painting for a blank wall.
+    Mural,
     Cars,
 }
 /// One texture tile covers this many metres.
@@ -115,6 +130,8 @@ impl Default for Look {
 pub struct Retro {
     pub skins: Handle<Image>,
     pub baked: Handle<Image>,
+    /// What signs and shop windows throw on the ground.
+    pub neon: Handle<Image>,
 }
 pub const BULBS: usize = 8;
 /// So many rooms are drawn and lit at once.
@@ -182,7 +199,7 @@ impl Plugin for RetroPlugin {
 }
 
 /// What `derive(AsBindGroup)` writes, but for the four buffers, which are not made anew. The numbers are those of
-/// `assets/sky/retro.wesl`: 0 look, 1 and 2 skins, 3 and 4 baked light, 5 broken lamps, 6 bulbs, 7 rooms.
+/// `assets/sky/retro.wesl`: 0 look, 1 and 2 skins, 3 and 4 baked light, 5 broken lamps, 6 bulbs, 7 rooms, 8 the light of signs.
 impl AsBindGroup for Retro {
     type Data = ();
     type Param = (SRes<RenderAssets<GpuImage>>, SRes<LiveBuffers>);
@@ -205,6 +222,7 @@ impl AsBindGroup for Retro {
         let later = || AsBindGroupError::RetryNextUpdate;
         let skins = images.get(&self.skins).ok_or_else(later)?;
         let baked = images.get(&self.baked).ok_or_else(later)?;
+        let neon = images.get(&self.neon).ok_or_else(later)?;
         let look = live.look.buffer().ok_or_else(later)?;
         let dark = live.dark.buffer().ok_or_else(later)?;
         let bulbs = live.bulbs.buffer().ok_or_else(later)?;
@@ -218,6 +236,7 @@ impl AsBindGroup for Retro {
         to.push((5, UnpreparedBindingResource::Buffer(dark.clone())));
         to.push((6, UnpreparedBindingResource::Buffer(bulbs.clone())));
         to.push((7, UnpreparedBindingResource::Buffer(rooms.clone())));
+        to.push((8, UnpreparedBindingResource::TextureView(TextureViewDimension::D2, neon.texture_view.clone())));
         Ok(())
     }
 
@@ -244,6 +263,7 @@ fn layout() -> Vec<BindGroupLayoutEntry> {
         entry(5, uniform(<[Vec4; 2]>::min_size())),
         entry(6, uniform(<[Vec4; BULBS]>::min_size())),
         entry(7, uniform(<[Vec4; 3 * ROOMS]>::min_size())),
+        entry(8, texture(TextureViewDimension::D2)),
     ]
 }
 
@@ -276,6 +296,56 @@ impl Material for Retro {
             COLOUR_CODE.at_shader_location(3),
         ])?];
         Ok(())
+    }
+}
+
+/// The small picture with dark lines drawn round what is in it, laid on the window in place of the plain sprite.
+#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
+pub struct Lines {
+    #[texture(0)]
+    pub scene: Handle<Image>,
+}
+impl Material2d for Lines {
+    fn fragment_shader() -> ShaderRef {
+        "sky/lines.wesl".into()
+    }
+}
+
+/// The lines of `assets/sky/lines.wesl` in a picture taken of the scene itself: the phone's camera and photo mode keep that one, and
+/// the shader draws on the window only. Without outlines alpha is 255 everywhere, and nothing changes.
+pub fn draw_lines(dots: &mut [u8], width: usize) {
+    const NOTHING: u8 = 255;
+    let ids: Vec<u8> = dots.chunks_exact(4).map(|d| d[3]).collect();
+    if width == 0 || !ids.len().is_multiple_of(width) || ids.iter().all(|id| *id == NOTHING) {
+        return;
+    }
+    let (last, height) = (width - 1, ids.len() / width);
+    let deep = |id: u8| if id == 0 { 31 } else { i32::from(id & 31) };
+    for (i, dot) in dots.chunks_exact_mut(4).enumerate() {
+        let (x, y, own) = (i % width, i / width, ids[i]);
+        if own == NOTHING || own == 0 {
+            continue;
+        }
+        let id = |x: usize, y: usize| ids[y * width + x];
+        let around = [id((x + 1).min(last), y), id(x, (y + 1).min(height - 1)), id(x.saturating_sub(1), y), id(x, y.saturating_sub(1))];
+        let here = deep(own);
+        let mut line = 0.0f32;
+        for (k, other) in around.into_iter().enumerate().filter(|(_, other)| *other != NOTHING) {
+            let step = deep(other) - here;
+            if step >= 2 {
+                line = 1.0;
+            } else if k < 2 && step.abs() < 2 && other >> 5 != own >> 5 {
+                line = line.max(0.6);
+            }
+        }
+        if line > 0.0 {
+            let far = ((here as f32 - 17.0) / 6.0).clamp(0.0, 1.0);
+            let left = 1.0 - 0.78 * line * (1.0 - far * far * (3.0 - 2.0 * far));
+            for c in &mut dot[..3] {
+                let light = Srgba::gamma_function(f32::from(*c) / 255.0) * left;
+                *c = (Srgba::gamma_function_inverse(light) * 255.0).round() as u8;
+            }
+        }
     }
 }
 
@@ -438,8 +508,277 @@ fn texel(layer: Layer, x: usize, y: usize) -> [f32; 4] {
                 _ => own(0x3a352f, 0.9),
             }
         }
+        Layer::Decal => decal(x / 32 + y / 32 * 4, x % 32, y % 32),
+        Layer::Poster => poster(xi / 32 + yi / 32 * 4, x % 32, y % 32),
+        Layer::Mural => mural(x, y),
         Layer::Cars => grey(0.5),
     }
+}
+
+/// The places of the pictures in [`Layer::Decal`].
+pub mod cell {
+    pub const MANHOLE: usize = 0;
+    pub const DRAIN: usize = 1;
+    pub const TAR: usize = 2;
+    pub const OIL: usize = 3;
+    pub const CRACK: usize = 4;
+    pub const LEAVES: usize = 5;
+    pub const LITTER: usize = 6;
+    /// Dirt that runs down a wall.
+    pub const STREAK: usize = 7;
+    pub const SCRAWL: usize = 8;
+    pub const TAG: usize = 9;
+    pub const RUST: usize = 10;
+    /// Black lines of a mended road.
+    pub const SEAMS: usize = 11;
+    pub const GRILLE: usize = 12;
+    pub const FAN: usize = 13;
+    pub const HATCH: usize = 14;
+    pub const DOOR: usize = 15;
+}
+
+/// The corners of a cell of a layer of 4 x 4 pictures, for [`Builder::quad`]. Half a texel stays free at the edges.
+pub fn cell_uvs(cell: usize) -> [Vec2; 4] {
+    let edge = 0.5 / N as f32;
+    let (u, v) = ((cell % 4) as f32 / 4.0, (cell / 4) as f32 / 4.0);
+    let (u0, u1, v0, v1) = (u + edge, u + 0.25 - edge, v + edge, v + 0.25 - edge);
+    [Vec2::new(u0, v1), Vec2::new(u1, v1), Vec2::new(u1, v0), Vec2::new(u0, v0)]
+}
+
+/// A colour as a skin keeps it: 0.5 is full.
+fn ink(hex: u32, solid: f32) -> [f32; 4] {
+    let [r, g, b] = rgb(hex).map(|v| v as f32 / 510.0);
+    [r, g, b, solid]
+}
+fn shaded(hex: u32, by: f32, solid: f32) -> [f32; 4] {
+    let [r, g, b, a] = ink(hex, solid);
+    [r * by, g * by, b * by, a]
+}
+
+/// A texel of one of the small pictures of 32 x 32. What is not there still has the picture's colour, for the mips.
+fn decal(which: usize, x: usize, y: usize) -> [f32; 4] {
+    let (xi, yi) = (x as i32, y as i32);
+    let (u, v) = (x as f32 - 15.5, y as f32 - 15.5);
+    let r = u.hypot(v);
+    let speck = chance(xi, yi, 200 + which as i32);
+    // Uneven round edges, the same all round the picture.
+    let ragged = |much: f32| much * (cloud(x * 4, y * 4, 8, 40 + which as i32) - 0.5);
+    match which {
+        cell::MANHOLE => {
+            let ring = r > 12.5;
+            let knob = (x / 3 + y / 3).is_multiple_of(2);
+            let hole = r < 2.2;
+            let by = if ring {
+                1.15
+            } else if hole {
+                0.4
+            } else if knob {
+                1.0
+            } else {
+                0.72
+            };
+            shaded(0x4c4a47, by, (r < 15.0) as u8 as f32)
+        }
+        cell::DRAIN => {
+            let frame = !(3..29).contains(&x) || !(8..24).contains(&y);
+            let inside = (1..31).contains(&x) && (6..26).contains(&y);
+            shaded(
+                0x4b4d50,
+                if frame {
+                    1.1
+                } else if x % 4 < 2 {
+                    0.9
+                } else {
+                    0.18
+                },
+                inside as u8 as f32,
+            )
+        }
+        cell::TAR => {
+            let edge = u.abs().max(v.abs()) + ragged(5.0);
+            shaded(0x2c2e31, 0.9 + 0.25 * speck, if edge < 12.5 { 0.92 } else { 0.0 })
+        }
+        cell::OIL => shaded(0x1b1b1e, 0.9 + 0.2 * speck, (0.95 - (r + ragged(12.0)) / 15.0).clamp(0.0, 0.62)),
+        cell::CRACK => {
+            let line = |k: i32, at: f32| {
+                let bend = (cloud(y * 4, 0, 8, k) - 0.5) * 16.0 + (cloud(y * 4, 0, 32, k + 1) - 0.5) * 4.0;
+                (u - at - bend).abs() < 0.75
+            };
+            let side = line(63, 5.0) && y > 14;
+            ink(0x1f2022, if line(61, -2.0) || side { 0.85 } else { 0.0 })
+        }
+        cell::LEAVES => {
+            let (i, j) = (xi / 2, yi / 2);
+            let hex = [0x8a7a3c, 0x6f7f3f, 0x9a6a34][(chance(i, j, 71) * 2.99) as usize];
+            ink(hex, if chance(i, j, 70) > 0.62 + r * 0.021 { 1.0 } else { 0.0 })
+        }
+        cell::LITTER => {
+            let (i, j) = (xi / 3, yi / 3);
+            let hex = [0xd8d4c6, 0xc8b98c, 0xb8574a, 0x8fa9b8][(chance(i, j, 73) * 3.99) as usize];
+            ink(hex, if chance(i, j, 72) > 0.93 && r < 14.0 { 1.0 } else { 0.0 })
+        }
+        cell::STREAK => {
+            let run = cloud(x * 4, 0, 16, 74);
+            let down = 1.0 - y as f32 / (12.0 + 24.0 * run);
+            let side = 1.0 - (u.abs() / 15.0).powi(2);
+            ink(0x37322b, (down * side * (0.35 + 0.6 * run)).clamp(0.0, 0.6))
+        }
+        cell::SCRAWL | cell::TAG => {
+            // Loops of a spray can, no letters.
+            let first = which == cell::SCRAWL;
+            let near = (0..64).any(|k| {
+                let t = k as f32 / 64.0 * std::f32::consts::TAU;
+                let (a, b) = if first { (3.0, 1.0) } else { (2.0, 5.0) };
+                let p = Vec2::new((t - std::f32::consts::PI) * 3.4 + (t * a).sin() * 3.0, (t * a + 0.8).cos() * 6.0 + (t * b).sin() * 3.0);
+                p.distance(Vec2::new(u, v)) < if first { 1.7 } else { 1.2 }
+            });
+            ink(0xffffff, near as u8 as f32)
+        }
+        cell::RUST => shaded(0x7a4a2c, 0.8 + 0.4 * speck, (0.8 - (r + ragged(14.0)) / 14.0).clamp(0.0, 0.5)),
+        cell::SEAMS => {
+            let across = (v + (cloud(x * 4, 0, 8, 76) - 0.5) * 5.0).abs() < 1.0;
+            let along = (u - 6.0 + (cloud(y * 4, 0, 8, 77) - 0.5) * 5.0).abs() < 1.0;
+            ink(0x232427, if across || along && y > 15 { 0.95 } else { 0.0 })
+        }
+        cell::GRILLE => {
+            let frame = !(2..30).contains(&x) || !(2..30).contains(&y);
+            shaded(
+                0x8f9498,
+                if frame {
+                    1.0
+                } else if y % 4 < 2 {
+                    0.8
+                } else {
+                    0.3
+                },
+                1.0,
+            )
+        }
+        cell::FAN => {
+            let blade = ((v.atan2(u) * 5.0 / std::f32::consts::TAU + 5.0).fract() < 0.55) && r < 11.0;
+            let by = if r > 12.0 {
+                1.0
+            } else if r < 2.5 {
+                0.8
+            } else if blade {
+                0.55
+            } else {
+                0.22
+            };
+            shaded(0xb9bcb8, by * if (r - 12.0).abs() < 0.8 { 0.6 } else { 1.0 }, 1.0)
+        }
+        cell::HATCH => {
+            let edge = u.abs().max(v.abs());
+            let handle = (20..24).contains(&x) && (13..19).contains(&y);
+            shaded(
+                0x7e8285,
+                if edge > 14.0 {
+                    0.6
+                } else if handle {
+                    0.4
+                } else {
+                    0.9 + 0.12 * speck
+                },
+                1.0,
+            )
+        }
+        _ => {
+            // A steel service door: frame, two panels, a handle and a small window with wire.
+            let frame = !(2..30).contains(&x) || y < 2;
+            let window = (11..21).contains(&x) && (5..11).contains(&y);
+            let handle = (25..27).contains(&x) && (15..19).contains(&y);
+            let seam = y == 13 || y == 29;
+            let by = if frame {
+                0.55
+            } else if window {
+                0.35
+            } else if handle {
+                1.5
+            } else if seam {
+                0.7
+            } else {
+                1.0
+            };
+            shaded(0x6d7a78, by * (0.96 + 0.08 * speck), 1.0)
+        }
+    }
+}
+
+const PAPER: [u32; 5] = [0xe9dfc6, 0x1f2b46, 0xd9a441, 0xc6402f, 0x2f7f7a];
+const STRONG: [u32; 5] = [0xd2452f, 0xf1c04b, 0x23304d, 0xf3e6cd, 0xf07a9a];
+
+/// Posters without a word on them: discs, stripes, towers, palms and waves in two inks.
+fn poster(which: i32, x: usize, y: usize) -> [f32; 4] {
+    let (paper, strong) = (PAPER[(which % 5) as usize], STRONG[((which * 2 + which / 5) % 5) as usize]);
+    let (u, v) = (x as f32 - 15.5, y as f32 - 15.5);
+    let wave = |k: f32| (u * 0.55 + k).sin() * 1.6;
+    let shape = match which % 6 {
+        0 => u.hypot(v + 5.0) < 8.0 && !(y.is_multiple_of(4) && v > -5.0),
+        1 => ((x + y) / 5).is_multiple_of(2) && y < 22,
+        2 => {
+            let tower = |at: f32, half: f32, top: f32| (u - at).abs() < half && v > top;
+            (tower(-8.0, 3.0, -3.0) || tower(0.0, 2.5, -10.0) || tower(8.0, 3.5, -6.0))
+                && y < 25
+                && !(x.is_multiple_of(3) && y.is_multiple_of(3))
+        }
+        3 => {
+            let trunk = (u - v * 0.12).abs() < 1.1 && (-7.0..9.0).contains(&v);
+            let crown = (v + 7.0 - (u.abs() * 0.9 - 4.0).max(0.0)).abs() < 1.7 && u.abs() < 11.0;
+            trunk || crown
+        }
+        4 => (v - 2.0 - wave(0.0)).rem_euclid(6.0) < 2.6 && v > -2.0 || u.hypot(v + 9.0) < 4.0,
+        _ => u.abs() + v.abs() < 11.0 && u.abs() + v.abs() > 5.0,
+    };
+    let edge = x < 1 || y < 1 || x > 30 || y > 30;
+    // Lines too small to read, and paper that was torn and rained on.
+    let small = (26..29).contains(&y) && (4..27).contains(&x) && y != 27;
+    let torn = chance(x as i32 / 5, y as i32 / 4, 300 + which) > 0.965;
+    let hex = if torn {
+        0x9a968c
+    } else if edge {
+        0xd8d2c2
+    } else if shape || small {
+        strong
+    } else {
+        paper
+    };
+    shaded(hex, 0.84 + 0.12 * cloud(x * 4, y * 4, 8, 80 + which), 1.0)
+}
+
+/// A low sun in stripes over the bay, palms before it.
+fn mural(x: usize, y: usize) -> [f32; 4] {
+    let (u, v) = (x as f32, y as f32);
+    let sun = Vec2::new(u - 74.0, v - 58.0).length();
+    let palm = |foot: f32, top: f32, lean: f32| {
+        let t = (v - top) / (112.0 - top);
+        let trunk = (0.0..1.0).contains(&t) && (u - foot - lean * (1.0 - t) * (1.0 - t)).abs() < 1.6 + t;
+        let (du, dv) = (u - foot - lean, v - top);
+        let frond = (0..7).any(|k| {
+            let a = k as f32 * 0.52 - 0.1;
+            let (cx, cy) = (a.cos(), -a.sin() * 0.7);
+            let along = du * cx + dv * cy;
+            (0.0..22.0).contains(&along) && (du * -cy + dv * cx * cx.signum() - along * along * 0.022).abs() < 1.8 - along * 0.05
+        });
+        trunk || frond
+    };
+    let hill = v > 84.0 - 10.0 * (u * 0.045 + 1.0).sin() - 4.0 * (u * 0.13).sin();
+    let water = v > 92.0;
+    let hex = if palm(20.0, 34.0, 8.0) || palm(108.0, 50.0, -6.0) {
+        0x1d2b3f
+    } else if v > 112.0 {
+        0x24455a
+    } else if water {
+        if ((v * 0.9 + (u * 0.21).sin() * 1.5) as i32) % 5 == 0 { 0xf0a657 } else { 0x2f7d86 }
+    } else if sun < 30.0 && !(v > 56.0 && (v as i32) % 6 < 2) {
+        0xf7cf5e
+    } else if hill {
+        0x5c3f6b
+    } else {
+        [0x36456f, 0x7a4f80, 0xc85f73, 0xee8a5c][((v / 23.0) as usize).min(3)]
+    };
+    // Old paint: chalky, with worn spots.
+    let worn = cloud(x, y, 9, 90) > 0.86;
+    shaded(hex, if worn { 1.15 } else { 0.9 } * (0.93 + 0.14 * chance(x as i32, y as i32, 91)), 1.0)
 }
 
 const DRAWN: [Layer; Layer::Cars as usize] = [
@@ -465,6 +804,9 @@ const DRAWN: [Layer; Layer::Cars as usize] = [
     Layer::Goods,
     Layer::Bottles,
     Layer::Gear,
+    Layer::Decal,
+    Layer::Poster,
+    Layer::Mural,
 ];
 
 /// Half-size copy. Codes in alpha survive because a mip texel is one of its four sources there, and their mean in colour.
@@ -723,6 +1065,29 @@ impl Builder {
         }
     }
 
+    /// A line between two points that hangs through by `sag` metres in the middle. The shader keeps it a pixel wide.
+    pub fn cable(&mut self, from: Vec3, to: Vec3, sag: f32, paint: Paint) {
+        const PARTS: u32 = 6;
+        const THICK: f32 = 0.014;
+        let paint = paint.code(CABLE);
+        let side = (to - from).cross(Vec3::Y).normalize_or(Vec3::X);
+        let round = [Vec3::Y, side * 0.87 - Vec3::Y * 0.5, side * -0.87 - Vec3::Y * 0.5];
+        for part in 0..=PARTS {
+            let t = part as f32 / PARTS as f32;
+            let at = from.lerp(to, t) - Vec3::Y * sag * 4.0 * t * (1.0 - t);
+            let first = self.positions.len() as u32;
+            for n in round {
+                self.vertex(at + n * THICK, n, Vec2::new(t, 0.0), paint);
+            }
+            if part < PARTS {
+                for k in 0..3 {
+                    let (a, b) = (first + k, first + (k + 1) % 3);
+                    self.indices.extend([a, b, b + 3, a, b + 3, a + 3]);
+                }
+            }
+        }
+    }
+
     /// The finished mesh and its bounds. It lives on the GPU only.
     pub fn finish(self) -> (Mesh, Aabb) {
         let bounds = Aabb::from_min_max(self.min, self.max);
@@ -740,9 +1105,69 @@ impl Builder {
 mod tests {
     use super::*;
 
+    const RETRO: &str = include_str!("../assets/sky/retro.wesl");
+
+    #[test]
+    fn the_shader_knows_the_new_codes() {
+        for (name, code) in [("CONE", CONE), ("HALO", HALO), ("DECAL", DECAL), ("CABLE", CABLE), ("LAMP", LAMP), ("LIT_COOL", LIT_COOL)] {
+            assert!(RETRO.contains(&format!("const {name}: u32 = {code}u;")), "{name}");
+        }
+        assert!(RETRO.contains(&format!("const LEAF: u32 = {}u;", Layer::Leaf as u8)));
+        assert!(DRAWN.iter().enumerate().all(|(i, l)| *l as usize == i), "the drawn layers are in the order of their numbers");
+    }
+
+    #[test]
+    fn every_small_picture_shows_something() {
+        let solid = |which: usize| (0..32 * 32).filter(|i| decal(which, i % 32, i / 32)[3] > 0.05).count();
+        for which in 0..16 {
+            assert!(solid(which) > 8, "picture {which} is empty");
+            let [low, _, high, _] = cell_uvs(which);
+            assert!(low.x < high.x && low.y > high.y && low.min(high).min_element() > 0.0 && low.max(high).max_element() < 1.0);
+        }
+        assert!([cell::MANHOLE, cell::LEAVES, cell::OIL].iter().all(|w| solid(*w) < 32 * 32), "these have holes");
+        // Paper has none, and no colour runs over.
+        let inks = (0..16 * 32 * 32).map(|i| poster(i as i32 / 1024, i % 32, i / 32 % 32));
+        assert!(inks.into_iter().all(|c| c[3] == 1.0 && c.iter().take(3).all(|v| (0.0..=1.0).contains(v))));
+    }
+
+    /// A wall before the sky, a corner between two walls, and everything as the shader has it.
+    #[test]
+    fn a_photo_has_the_lines_of_the_window() {
+        const SKY: u8 = 0;
+        const WALL: u8 = 2 * 32 + 8;
+        const SIDE: u8 = 4 * 32 + 8;
+        const FAR_WALL: u8 = 2 * 32 + 24;
+        let taken = |ids: &[u8]| {
+            let mut dots: Vec<u8> = ids.iter().flat_map(|id| [200, 200, 200, *id]).collect();
+            draw_lines(&mut dots, ids.len());
+            assert!(dots.chunks_exact(4).zip(ids).all(|(d, id)| d[3] == *id && d[0] == d[1] && d[1] == d[2]));
+            dots.chunks_exact(4).map(|d| d[0]).collect::<Vec<_>>()
+        };
+        assert_eq!(taken(&[255, 255, 255, 255]), [200; 4], "without outlines it stays as it is");
+        let edge = taken(&[SKY, WALL, WALL, WALL]);
+        assert!(edge[0] == 200 && (95..105).contains(&edge[1]) && edge[2..] == [200, 200], "{edge:?}");
+        let corner = taken(&[WALL, WALL, SIDE, SIDE]);
+        assert!(corner[0] == 200 && (140..165).contains(&corner[1]) && corner[2..] == [200, 200], "{corner:?}");
+        assert_eq!(taken(&[FAR_WALL, SKY, 255, WALL]), [200; 4], "no line far away, and none because of a lamp");
+
+        let shader = include_str!("../assets/sky/lines.wesl");
+        for same in ["0.78 * line * (1.0 - smoothstep(17.0, 23.0, f32(here)))", "step >= 2", "max(line, 0.6)", "NOTHING: i32 = 255"] {
+            assert!(shader.contains(same), "{same}");
+        }
+    }
+
+    #[test]
+    fn a_cable_hangs_through() {
+        let mut b = Builder::default();
+        b.cable(Vec3::new(0.0, 6.0, 0.0), Vec3::new(10.0, 6.0, 0.0), 0.4, Paint::new(0, Layer::Plain));
+        assert_eq!(b.triangles(), 36);
+        let (_, bounds) = b.finish();
+        assert!((bounds.min().y - 5.6).abs() < 0.03 && (bounds.max().y - 6.0).abs() < 0.03, "{bounds:?}");
+    }
+
     #[test]
     fn the_material_binds_what_the_shader_asks_for() {
-        let shader = include_str!("../assets/sky/retro.wesl");
+        let shader = RETRO;
         let entries = layout();
         assert_eq!(shader.matches("@binding(").count(), entries.len());
         for e in entries {

@@ -6,6 +6,7 @@
 
 pub mod ambience;
 pub mod animals;
+pub mod birds;
 pub mod desk;
 pub mod drive;
 pub mod guitar;
@@ -13,11 +14,13 @@ pub mod guns;
 pub mod mix;
 pub mod radio;
 pub mod score;
+pub mod sealife;
 pub mod stage;
 pub mod steps;
 pub mod synth;
 pub mod table;
 pub mod wants;
+pub mod wildlife;
 
 #[cfg(feature = "game")]
 pub mod plugin;

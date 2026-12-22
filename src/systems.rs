@@ -52,10 +52,13 @@ impl Plugin for SystemsPlugin {
             oc_hud::plugin::HudPlugin,
             JoinPlugin { saves: self.saves.clone().unwrap_or_else(Store::usual) },
         ));
+        add!((oc_birds::plugin::BirdsPlugin,));
         add!(oc_bodywork::plugin::BodyworkPlugin);
         add!(oc_workshop::plugin::WorkshopPlugin);
         add!(oc_leisure::plugin::LeisurePlugin);
         add!(oc_citylife::plugin::CitylifePlugin);
         add!(oc_scenes::plugin::ScenesPlugin);
+        add!(oc_wildlife::plugin::WildlifePlugin);
+        add!(oc_sealife::plugin::SealifePlugin);
     }
 }

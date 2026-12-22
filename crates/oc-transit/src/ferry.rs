@@ -11,8 +11,9 @@ pub const STANDS: f32 = 22.0;
 /// Share of full throttle, and the speed that makes.
 pub const PACE: f32 = 0.6;
 const SPEED: f32 = 8.5;
-/// The first metres and the last are slow.
-const SLOW: f32 = 9.0;
+/// To turn round, to set off and to come alongside, as the real boat needs it.
+const SLOW: f32 = 17.0;
+const LAST: f32 = 6.0;
 /// The deck of a landing, a little over half a metre above still water.
 pub const DECK: f32 = -1.45;
 
@@ -53,6 +54,8 @@ pub struct Trip {
     pub stands: f32,
     /// Seconds under way.
     pub gone: f32,
+    /// Seconds a real boat still has on this leg, from where it is. None without one.
+    rest: Option<f32>,
 }
 impl Trip {
     /// The landing it lies at or came from, and the one it goes to.
@@ -78,10 +81,31 @@ impl Trip {
     }
     /// It makes fast at the landing it was bound for.
     pub fn arrive(&mut self) {
-        *self = Trip { leg: (self.leg + 1) % 4, stands: STANDS, gone: 0.0 };
+        *self = Trip { leg: (self.leg + 1) % 4, stands: STANDS, ..Trip::default() };
+    }
+    /// A real boat is still so far from the landing it is bound for, its bow so far off the way there, in radians.
+    pub fn measure(&mut self, far: f32, off: f32) {
+        self.rest = Some(far / SPEED + LAST + (SLOW - LAST) * off.abs() / std::f32::consts::PI);
+    }
+    /// Back to where it was `dt` seconds ago by the timetable.
+    pub fn back(&mut self, dt: f32) {
+        self.rest = None;
+        if self.lies() {
+            self.stands += dt;
+            if self.stands > STANDS {
+                let leg = (self.leg + 3) % 4;
+                *self = Trip { leg, gone: Self::seconds(leg), ..Trip::default() };
+            }
+        } else {
+            self.gone = self.gone.min(Self::seconds(self.leg)) - dt;
+            if self.gone <= 0.0 {
+                (self.stands, self.gone) = (dt, 0.0);
+            }
+        }
     }
     /// Time passes. `real` boats arrive when they are there; the others when it is time.
     pub fn pass(&mut self, dt: f32, real: bool) {
+        self.rest = self.rest.filter(|_| real);
         if self.lies() {
             self.stands -= dt;
             return;
@@ -100,9 +124,13 @@ impl Trip {
         if self.lies() && self.from() == landing {
             return 0.0;
         }
-        let mut t = self.stands.max(0.0) - self.gone;
+        let mut t = self.stands.max(0.0);
         for n in 0..4 {
-            t += Self::seconds(self.leg + n);
+            t += match self.rest {
+                Some(rest) if n == 0 && !self.lies() => rest,
+                _ if n == 0 => Self::seconds(self.leg) - self.gone,
+                _ => Self::seconds(self.leg + n),
+            };
             if ROUND[(self.leg + n + 1) % 4] == landing {
                 break;
             }
@@ -152,7 +180,7 @@ mod tests {
 
     #[test]
     fn the_timetable_is_kept() {
-        let mut t = Trip { leg: 0, stands: STANDS, gone: 0.0 };
+        let mut t = Trip { stands: STANDS, ..Trip::default() };
         for want in [2, 0, 1] {
             let (eta, mut took) = (t.eta(want), 0.0);
             while !(t.lies() && t.from() == want) && took < 600.0 {
@@ -168,12 +196,29 @@ mod tests {
 
     #[test]
     fn a_real_boat_arrives_when_it_is_there() {
-        let mut t = Trip { leg: 1, stands: 0.0, gone: 0.0 };
+        let mut t = Trip { leg: 1, ..Trip::default() };
         assert_eq!((t.from(), t.to()), (1, 2));
         (0..3000).for_each(|_| t.pass(0.1, true));
         assert!(!t.lies() && t.late());
+        // However long it takes, the board goes by where it is.
+        t.measure(170.0, 0.0);
+        assert!((24.0..30.0).contains(&t.eta(2)) && t.eta(1) > t.eta(2) + STANDS, "{} {}", t.eta(2), t.eta(1));
         t.arrive();
         assert_eq!((t.from(), t.to(), t.lies(), t.late()), (2, 1, true, false));
+    }
+
+    #[test]
+    fn it_goes_back_the_way_it_came() {
+        let mut t = Trip { leg: 2, stands: 5.0, ..Trip::default() };
+        let (mut before, mut gone) = (t.place(), 0.0);
+        while t.eta(2) < 100.0 {
+            t.back(0.5);
+            assert!(before.distance(t.place()) < 8.0, "it does not jump");
+            (before, gone) = (t.place(), gone + 0.5);
+            assert!(gone < 200.0, "it hangs at {t:?}");
+        }
+        (0..(gone * 10.0) as i32).for_each(|_| t.pass(0.1, false));
+        assert!(t.from() == 2 && t.lies(), "{t:?}");
     }
 
     #[test]

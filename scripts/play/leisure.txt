@@ -1,5 +1,5 @@
-# Things to do for fun as the player meets them: ten balls on the court, the cabinet, the first holes of mini golf, a round at the
-# air-gun range, fishing from the mole and the lake's jetty, the fish buyer, and a line out of a boat.
+# Things to do for fun in the park, as the player meets them: ten balls on the court, the cabinet, the first holes of mini golf, and
+# a round at the air-gun range. Fishing has scripts of its own: leisure-fishing.txt and leisure-boat.txt.
 #   node scripts/smoke.mjs --play scripts/play/leisure.txt --out test-results/leisure
 title off
 tap backspace
@@ -12,13 +12,15 @@ cash 200
 place 118 50 0
 wait 2
 shot leisure-01-the-park
-walk 112 43
-reads 10 SHOOT TEN BALLS
+walk 112 43 20
+reads 5 SHOOT TEN BALLS
 tap e
 wait 1.5
 shot leisure-02-ready-to-throw
-hold space 0.7
-shot leisure-03-the-ball-flies
+hold space 0.6
+shot leisure-03-power space
+wait 0.25
+shot leisure-03b-the-ball-flies
 wait 2.5
 hold space 0.8
 wait 2.5
@@ -31,8 +33,8 @@ state
 place 84 63.5 180
 wait 2
 shot leisure-04-the-arcade
-walk 84 59.4
-reads 10 KEEPER'S LIGHT
+walk 84 59.4 20
+reads 5 KEEPER'S LIGHT
 tap e
 wait 3
 shot leisure-05-keepers-light
@@ -46,12 +48,13 @@ wait 0.5
 place 51 70 180
 wait 3
 shot leisure-07-golf-from-the-gate
-walk 51 66.8
-reads 20 SIX HOLES
+walk 51 66.8 20
+reads 10 SIX HOLES
 tap e
 wait 2.5
 shot leisure-08-the-first-tee
 hold space 0.8
+shot leisure-08b-drawn-back space
 wait 1
 shot leisure-09-the-ball-rolls
 wait 5
@@ -65,8 +68,8 @@ wait 0.5
 place 70 220 180
 wait 3
 shot leisure-11-the-range
-walk 70 215.8
-reads 20 AIR-GUN RANGE
+walk 70 215.8 20
+reads 10 AIR-GUN RANGE
 tap e
 wait 4
 shot leisure-12-over-the-sights
@@ -75,101 +78,9 @@ shot leisure-13-three-pellets
 tap e
 wait 0.5
 
-# ---- the mole
-place 624 -150.6 180
-wait 2
-walk 624 -151.8
-turn 180
-reads 10 bait and a lent rod
-tap e
-wait 1.5
-shot leisure-14-the-rod
-hold space 0.9
-wait 0.4
-shot leisure-15-the-line-flies
-wait 2
-shot leisure-16-the-float-lies
-wait 11
-shot leisure-17-after-the-bite
-tap e
-wait 0.5
-
-# ---- its far end
-place 637 -150.6 180
-wait 2
-walk 637 -151.8
-turn 180
-reads 10 bait and a lent rod
-tap e
-wait 1.5
-hold space 0.9
-wait 2.5
-shot leisure-17b-from-the-end-of-the-mole
-tap e
-wait 0.5
-
-# ---- the fish buyer, and a rod of one's own
-place 604 76 90
-wait 3
-shot leisure-18-the-stall
-walk 606.6 76
-reads 20 FISH BUYER
-tap e
-wait 0.3
-choose rod of your own
-reads 3 Yours. No more bait
-shot leisure-19-his-menu
-tap backspace
-
-# ---- the north pontoon
-place 647 415 90
-wait 2
-walk 650.8 414.6
-turn 90
-reads 10 E  FISH
-tap e
-wait 1.5
-shot leisure-19b-on-the-pontoon
-tap e
-wait 0.5
-
-# ---- the lake
-place -190 578.5 0
-wait 2
-walk -190 581.4
-turn 0
-reads 10 E  FISH
-tap e
-wait 1.5
-hold space 0.9
-wait 2.5
-shot leisure-20-on-the-lake
-tap e
-wait 0.5
-
-# ---- out of his own rowing boat, past the others at the south pontoon
-place 645.4 56 -90
-wait 2
-board otter_rowboat 25
-turn 90
-wait 1
-reads 10 FISH
-tap r
-wait 1.5
-hold space 0.8
-wait 2.5
-shot leisure-21-from-the-boat
-turn 0
-wait 3
-shot leisure-21b-over-the-side
-tap e
-wait 0.5
-tap f
-wait 2
-
 # ---- the park by night
 hour 23
 place 60 74 200
 wait 3
-shot leisure-22-the-park-by-night
+shot leisure-14-the-park-by-night
 state

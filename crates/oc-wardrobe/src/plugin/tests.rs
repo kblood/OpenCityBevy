@@ -97,6 +97,29 @@ fn the_boot_of_an_own_car_opens_the_wardrobe_unless_the_police_look() {
 }
 
 #[test]
+fn a_boot_that_opens_by_hand_keeps_its_key_and_clothes_have_another() {
+    let mut g = Game::new();
+    #[derive(Resource)]
+    struct Hint(&'static str);
+    g.0.insert_resource(Hint("E  OPEN THE BOOT"));
+    let lid = |h: Res<Hint>, mut p: ResMut<Prompt>| p.offer(LID, h.0);
+    g.0.add_systems(Update, lid.after(Phase::Input).before(Phase::Think));
+    let body = Body { at: Vec3::new(0.0, 0.0, 2.7), half: Vec3::new(0.9, 0.7, 2.2), ..default() };
+    g.0.world_mut().spawn((body, Vehicle { keeper: Keeper::Player, ..default() }));
+    (0..6).for_each(|_| g.0.update());
+    assert_eq!((g.res::<Prompt>().text.as_str(), g.res::<Prompt>().rank), ("E  OPEN THE BOOT · {reload}  CHANGE CLOTHES", LID));
+    g.press(&[Action::Interact]);
+    assert!(g.res::<Menu>().owner.is_empty(), "E is for the boot");
+    g.press(&[Action::Reload]);
+    assert_eq!(g.res::<Menu>().title, "Wardrobe");
+    g.press(&[Action::Back]);
+    // Nobody changes clothes at a car that lies on its side.
+    g.0.insert_resource(Hint("HOLD E  PUSH IT UPRIGHT"));
+    g.press(&[Action::Reload]);
+    assert_eq!((g.res::<Prompt>().text.as_str(), g.res::<Menu>().owner.is_empty()), ("HOLD E  PUSH IT UPRIGHT", true));
+}
+
+#[test]
 fn a_uniform_is_put_on_for_its_goals_and_the_old_clothes_come_back() {
     let mut g = Game::new();
     let first = g.res::<Worn>().0;

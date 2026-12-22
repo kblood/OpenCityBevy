@@ -343,6 +343,21 @@ fn a_find_is_taken_with_a_key_paid_for_once_and_stays_away_after_loading() {
     assert_eq!(*app.world().resource::<Dive>(), Dive::default());
 }
 
+/// The murk is laid on last, on top of what quality, outlines and the camera's filters have put into the same rows.
+#[test]
+fn the_murk_leaves_alone_what_is_not_its_own() {
+    let mut rows = [Vec4::splat(0.5); LOOK];
+    (rows[8].w, rows[15].w, rows[27].w, rows[2].w, rows[3].w) = (2.0, 1.0, 6.0, 77.0, 1.0);
+    let before = rows;
+    Murk::default().dim(&mut rows);
+    assert_eq!(rows, before, "in the air there is none");
+    Murk { deep: Some(6.0), lamp: Some((Vec3::ONE, Vec3::Z)), want: 0.0 }.dim(&mut rows);
+    let own = |rows: &[Vec4; LOOK]| [rows[8].w, rows[15].w, rows[27].w, rows[2].w, rows[3].w];
+    assert_eq!(own(&rows), own(&before), "the lamp shines, and the picture costs what it did");
+    assert!(rows[8].truncate() == Vec3::Z && rows[4].w <= CLEAR);
+    assert_eq!((rows[4].truncate(), rows[11].w), (rows[5].truncate(), 0.0), "one colour all round, no low sun in it");
+}
+
 #[test]
 fn the_free_camera_dives_and_comes_up_while_time_stands_still() {
     let (mut app, _) = app();

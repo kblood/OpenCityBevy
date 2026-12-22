@@ -25,6 +25,7 @@ use oc_workshop::{
 /// Like the counters: below what a mission asks for.
 const RANK: u8 = 5;
 const DOOR: &str = "E  WORKSHOP";
+const ADVICE: &str = "Stop your car on the drive of your garage to work on it";
 /// How far in front of a garage door its workshop is, and how far beside the walls.
 const DRIVE: f32 = 9.0;
 const BESIDE: f32 = 1.0;
@@ -170,13 +171,17 @@ pub(super) fn books(
             if let Some((_, _, tuned)) = strange.iter().find(|(b, v, _)| v.model == car.model && here(b)) {
                 book.note(car.id, &tuned.0);
             }
-            if !std::mem::replace(told, true) {
-                notice.write(Notice { text: "Stop your car on the drive of your garage to work on it".into(), big: false, answer: false });
-            }
         }
         book.keep(|id| cars.iter().any(|c| c.id == id));
         known.clear();
         known.extend(cars.iter().map(|c| c.id));
+    }
+    // A car from the dealer has its number before it ever comes to a garage.
+    if !*told && cars.iter().any(|c| matches!(c.place, Place::Garage { .. })) {
+        *told = true;
+        if !loaded {
+            notice.write(Notice { text: ADVICE.into(), big: false, answer: false });
+        }
     }
     for (car, mine) in &bare {
         if let Some(tune) = book.0.get(&mine.0) {
@@ -257,6 +262,27 @@ mod tests {
             assert!(!on_drive(g, g.point(0.0, 3.0)) && !on_drive(g, g.point(0.0, -12.0)), "{}", g.id);
             assert!(!on_drive(g, g.point(g.width() / 2.0 + 1.5, -4.0)), "{}", g.id);
         }
+    }
+
+    #[test]
+    fn the_first_car_in_a_garage_brings_the_advice_also_when_it_was_bought() {
+        let mut app = App::new();
+        app.init_resource::<Books>().init_resource::<Garaged>().init_resource::<SaveParts>();
+        app.add_message::<Saving>().add_message::<Restored>().add_message::<Notice>().add_systems(Update, books);
+        let mut advised = move |change: &dyn Fn(&mut Garaged)| {
+            change(&mut app.world_mut().resource_mut::<Garaged>());
+            app.update();
+            app.world_mut().resource_mut::<Messages<Notice>>().drain().filter(|n| n.text == ADVICE).count()
+        };
+        let kept = |bay| Place::Garage { id: "cinder-row".into(), bay };
+        let bought = |g: &mut Garaged| {
+            g.fleet.cars.clear();
+            g.fleet.add("brannock_muscle", 0, 1.0, Place::Street { at: Vec3::ZERO, yaw: 0.0 });
+        };
+        assert_eq!(advised(&bought), 0, "it stands in the dealer's yard");
+        assert_eq!(advised(&|g| g.fleet.cars[0].place = kept(0)), 1);
+        assert_eq!(advised(&|_| ()), 0);
+        assert_eq!(advised(&|g| _ = g.fleet.add("mote_hatch", 0, 1.0, kept(1))), 0, "once is enough");
     }
 
     #[test]

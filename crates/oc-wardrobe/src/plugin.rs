@@ -18,6 +18,8 @@ use oc_contract::*;
 pub const US: &str = "wardrobe";
 /// Over "get in", as one stands behind the car and not at a door; under whatever a mission wants.
 const RANK: u8 = 23;
+/// Where the boot itself opens by hand its hint has this rank and names E. Clothes then have another key in the same line.
+const LID: u8 = RANK - 1;
 /// Metres from the point behind a car where one stands at its boot.
 const REACH: f32 = 0.9;
 /// The police know who they see when the place they believe in is this near to the player, in metres.
@@ -233,12 +235,21 @@ fn boot(
     if !w.boot.is_some_and(|p| p.distance(flat(me)) < REACH) {
         return;
     }
-    if wanted.stars > 0 && wanted.seen {
+    let hunted = wanted.stars > 0 && wanted.seen;
+    let ours = if prompt.rank == LID && !prompt.text.is_empty() {
+        if hunted || !prompt.text.starts_with("E  ") {
+            return;
+        }
+        prompt.text.push_str(" · {reload}  CHANGE CLOTHES");
+        pressed.now(Action::Reload)
+    } else if hunted {
         prompt.offer(RANK, "The police see you: no time to change clothes");
         return;
-    }
-    prompt.offer(RANK, "E  CHANGE CLOTHES");
-    if pressed.now(Action::Interact) && prompt.rank == RANK {
+    } else {
+        prompt.offer(RANK, "E  CHANGE CLOTHES");
+        pressed.now(Action::Interact) && prompt.rank == RANK
+    };
+    if ours {
         w.show(Room::Home, me, &mut menu, &mut pressed);
     }
 }

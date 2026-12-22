@@ -1354,7 +1354,8 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
         Some(_) => CAR,
         None => FOOT,
     };
-    let hint = game.prompt.as_deref().map_or("", |p| &p.text);
+    // A game within the game has all the keys: no prompt of others counts meanwhile.
+    let hint = game.prompt.as_deref().filter(|_| game.card.title.is_empty()).map_or("", |p| &p.text);
     let prompt = bindings.rekey(hint, side, place);
     let notice = hud.feed.first_notice();
     let small = hint.to_lowercase();

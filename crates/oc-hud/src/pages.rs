@@ -5,7 +5,7 @@ use crate::{
     bindings::{Bindings, Capture, Caught, Chord, DOINGS, Doing, NONE, SIDES, Side},
     canvas::{AMBER, Area, Canvas, DARK, DIM, FAINT, Ink, LINE, PANEL, RED, WHITE, cut, width, wrap},
     city_map::{CityMap, Flat, NORTH},
-    settings::{BACKS, COLOURS, FILMS, FOVS, LIMITS, PICTURES, Settings, TEXT_SIZES, TEXTS, WOBBLES},
+    settings::{BACKS, COLOURS, FILMS, FOVS, LIMITS, PICTURES, QUALITIES, Settings, TEXT_SIZES, TEXTS, WOBBLES},
     view::{Icon, Mark, Search, draw_arrow, draw_icon, draw_route, draw_search, sixteenth, thin},
 };
 use glam::Vec2;
@@ -133,7 +133,9 @@ enum Item {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Set {
     Picture,
+    Quality,
     Dither,
+    Outline,
     Wobble,
     Fov,
     FullScreen,
@@ -163,9 +165,11 @@ enum Set {
     TurnMap,
     Tips,
 }
-const SETS: [Set; 30] = [
+const SETS: [Set; 32] = [
     Set::Picture,
+    Set::Quality,
     Set::Dither,
+    Set::Outline,
     Set::Wobble,
     Set::Fov,
     Set::FullScreen,
@@ -700,6 +704,8 @@ fn on_page(d: &Doing) -> bool {
 
 fn set_note(set: Set) -> &'static str {
     match set {
+        Set::Quality => "Light, reflections and weather. Low is the fastest.",
+        Set::Outline => "Dark lines round houses and cars.",
         Set::Wobble => "How much corners snap to the picture's dots.",
         Set::Limit => "Fewer frames a second keep the PC cool. Off follows the screen.",
         Set::Dead => "How far a stick leans before it counts. More helps against a stick that drifts.",
@@ -722,7 +728,9 @@ fn set_row(set: Set, s: &Settings) -> Row {
     let toggle = |b: bool| if b { "Toggle" } else { "Hold" }.to_owned();
     let (text, right, slider) = match set {
         Set::Picture => ("Picture", format!("{} x {}", PICTURES[s.picture] * 16 / 9, PICTURES[s.picture]), None),
+        Set::Quality => ("Quality", QUALITIES[s.quality].into(), None),
         Set::Dither => ("Dithering", on(s.dither), None),
+        Set::Outline => ("Outlines", on(s.outline), None),
         Set::Wobble => ("Wobble", WOBBLES[s.wobble].into(), None),
         Set::Fov => ("Field of view", s.fov.to_string(), None),
         Set::FullScreen => ("Full screen", on(s.full_screen), None),
@@ -770,7 +778,9 @@ fn change(set: Set, s: &mut Settings, step: i32) -> bool {
     }
     match set {
         Set::Picture => pick(&mut s.picture, step, PICTURES.len()),
+        Set::Quality => pick(&mut s.quality, step, QUALITIES.len()),
         Set::Dither => flip(&mut s.dither, step),
+        Set::Outline => flip(&mut s.outline, step),
         Set::Wobble => pick(&mut s.wobble, step, WOBBLES.len()),
         Set::Fov => slide(&mut s.fov, step * 5, FOVS.0 as i32, FOVS.1 as i32),
         Set::FullScreen => flip(&mut s.full_screen, step),
