@@ -223,6 +223,7 @@ const CABLE: u32 = 15u;
 const SIGNAL: u32 = 16u;
 const CONE: u32 = 64u;
 const HALO: u32 = 65u;
+const LINING: u32 = 66u;
 
 const TAG_DETAIL: u32 = 0x1000000u;
 const TAG_BRAKE: u32 = 0x2000000u;
@@ -503,7 +504,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
             shine = 0.35;
             base *= 1.0 - 0.36 * f32((in.tag >> SHADE_SHIFT) & 3u);
         }
-    } else if ((in.tag & TAG_TINT) != 0u) {
+    } else if ((in.tag & TAG_TINT) != 0u && in.code != LINING) {
         base *= vec3<f32>(f32((in.tag >> 16u) & 255u), f32((in.tag >> 8u) & 255u), f32(in.tag & 255u)) / 255.0;
     }
 
@@ -550,7 +551,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     } else if (in.code == LAMP) {
         base = mix(vec3<f32>(0.85, 0.84, 0.78), vec3<f32>(1.0, 0.86, 0.55), lamps);
         glow = max(lamps, 0.35);
-    } else if (in.code >= SIGNAL) {
+    } else if (in.code >= SIGNAL && in.code < CONE) {
         // Signal lamps: 16 + phase * 6 + axis * 3 + lamp, on one forty-second cycle.
         let s = in.code - SIGNAL;
         let lamp = s % 3u;
@@ -619,6 +620,9 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     light += beam(in.world, n) + LAMP_LIGHT * bulb_light(in.world, n) * 0.85 * (0.35 + 0.65 * night);
     if (indoors) { light = room_light(room, in.world, n); }
     light += spots(in.world, n);
+    // Searchlight, street lamps and torches on one spot do not burn it out at night: the paving stays to be seen.
+    let peak = max(light.r, max(light.g, light.b));
+    if (peak > 1.0) { light *= mix(1.0, (1.15 - 0.15 * exp(1.0 - peak)) / peak, night); }
     var c = base * mix(light, vec3<f32>(1.0), glow);
 
     if (reflects > 0.0) {

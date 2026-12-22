@@ -1,7 +1,7 @@
 //! What this crate needs or offers that `oc-contract` does not have yet, and who answers it.
 
-pub use crate::likeness::Clothes;
 use crate::shapes;
+pub use crate::{hide::House, likeness::Clothes};
 use bevy::prelude::*;
 use oc_contract::Crime;
 use std::collections::HashSet;
@@ -132,10 +132,15 @@ pub const LAMP: Vec3 = Vec3::new(0.5, 0.36, 1.78);
 pub const PAD: (Vec2, f32) = (Vec2::new(227.7, 155.2), std::f32::consts::FRAC_PI_2);
 
 /// What hides the player from the police besides walls. **Core writes it** from water (diving) and from houses one can go into.
-#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// Under water only somebody close by still sees them. Indoors the helicopter does not; for all others the walls and the open door
+/// decide. If somebody sees them go there, the police know the place.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Concealed {
+    /// The head is below the surface.
     pub under_water: bool,
     pub indoors: bool,
+    /// The house they are in, where officers can follow through its door.
+    pub house: Option<House>,
 }
 
 /// Where soldiers fight, as circles (middle, radius); empty without them. **Core writes it** from the army. The police wait outside,

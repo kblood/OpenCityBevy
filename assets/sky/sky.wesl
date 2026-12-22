@@ -442,8 +442,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     var glow = 0.0;
     if (in.code == CUT) {
         if (texel.a < 0.5) { discard; }
-        // The back is bare metal.
-        base *= select(texel.rgb, vec3<f32>(1.0), in.extra > 0.5);
+        base *= texel.rgb;
     } else if (in.code == SIGN) {
         let group = u32(in.extra + 0.5);
         let open = select(1.0, look.shops[(group + 3u) % 4u], group > 0u);

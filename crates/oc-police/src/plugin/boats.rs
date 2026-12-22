@@ -329,6 +329,11 @@ fn follow(p: &mut Police, boat: &mut Launch, mark: &Mark, at: Vec2, lead: Vec2, 
     if far < 40.0 {
         p.level.on_scene();
     }
+    if p.hiding.spot(p.level.last_known(), now).is_some() {
+        // Somebody saw them go under: first to that place.
+        boat.search = None;
+        return Course { to: lead, pace: if far > 50.0 { 0.8 } else { 0.3 }, stop: BESIDE.0 };
+    }
     let area = p.level.area().filter(|_| p.level.state() != State::Reported);
     let Some((middle, radius)) = area else { return Course { to: lead, pace: 0.8, stop: BESIDE.2 } };
     if boat.search.is_none_or(|(spot, until)| now > until || at.distance(spot) < 20.0) {

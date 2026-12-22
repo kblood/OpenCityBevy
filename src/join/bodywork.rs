@@ -19,7 +19,7 @@ use crate::{
 use bevy::{camera::primitives::Aabb, mesh::MeshTag, platform::collections::HashMap, prelude::*};
 use oc_bodywork::{
     BOOT, SLOTS,
-    cut::{Cut, DoorAt, Panel, Plan, Shell, Triangle, carries, cut},
+    cut::{Cut, DoorAt, Lined, Panel, Plan, Shell, Stuff, Triangle, carries, cut},
     swing::Hold,
     tip::Tip,
     wants::*,
@@ -255,6 +255,8 @@ struct Shown {
     torn: [bool; SLOTS],
     /// The looks it was cut in.
     outfit: Outfit,
+    /// How sooty its linings are, in quarters.
+    soot: u8,
     cut_at: f64,
     boxes: usize,
     /// Panels that hang on the car with what is bolted to them, what stays on its body, and the boxes.
@@ -282,12 +284,25 @@ struct Off {
 /// A body with its openings, and its panels.
 type Sliced = (Drawn, [Option<Drawn>; SLOTS]);
 
-fn sheet(outfit: &Outfit, outside: &[Triangle], inside: &[[Vec3; 3]], model: &Model, skin: usize) -> (Mesh, Aabb) {
+/// The colour of an inner side. A door's card is the lightest, so that it stands out before the seats.
+fn tone(stuff: Stuff) -> u32 {
+    match stuff {
+        Stuff::Bare => 0x232428,
+        Stuff::Card => 0x66625d,
+        Stuff::Seats => 0x403e42,
+        Stuff::Dim => 0x2c333c,
+    }
+}
+
+/// `skinned` is what wears the skin of the car: the outside, and the windows of open doors from inside.
+fn sheet(outfit: &Outfit, soot: u8, skinned: [&[Triangle]; 2], lined: &[Lined], model: &Model, skin: usize) -> (Mesh, Aabb) {
     let mut b = Builder::default();
-    let dark = Paint::new(0x232428, Layer::Plain);
-    outfit.lay(&mut b, outside.as_flattened(), model, skin);
-    for t in inside {
-        b.triangle(*t, [Vec2::ZERO; 3], dark);
+    for part in skinned {
+        outfit.lay(&mut b, part.as_flattened(), model, skin);
+    }
+    for (t, stuff) in lined {
+        let colour = stage::sooty(tone(*stuff), soot as f32 / 4.0);
+        b.triangle(*t, [Vec2::ZERO; 3], Paint::new(colour, Layer::Plain).code(LINING));
     }
     b.finish()
 }
@@ -350,8 +365,9 @@ fn draw(
             continue;
         }
         let outfit = Outfit::of(vehicle, damage, seen);
+        let soot = damage.map_or(0.0, |d| (d.soot() * 4.0).round()) as u8;
         let same = shown.open == open && shown.torn == torn && shown.boxes == load;
-        if cuts == 0 || same && (shown.outfit == outfit || clock.seconds < shown.cut_at + RECUT) {
+        if cuts == 0 || same && ((&shown.outfit, shown.soot) == (&outfit, soot) || clock.seconds < shown.cut_at + RECUT) {
             continue;
         }
         let Some(shape) = shapes.0.get(&vehicle.model) else { continue };
@@ -359,18 +375,18 @@ fn draw(
         cuts -= 1;
         let skin = tuned::dented(model, damage);
         let mut sliced = |c: &Cut| -> Sliced {
-            let mut sheet = |outside: &[Triangle], inside: &[[Vec3; 3]]| {
-                dress(&stage, &mut meshes, sheet(&outfit, outside, inside, model, built.model))
+            let mut sheet = |skinned: [&[Triangle]; 2], lined: &[Lined]| {
+                dress(&stage, &mut meshes, sheet(&outfit, soot, skinned, lined, model, built.model))
             };
-            let whole = sheet(&c.body, &c.lining);
-            (whole, c.panels.each_ref().map(|p| p.as_ref().map(|p| sheet(&p.outside, &p.inside))))
+            let whole = sheet([&c.body, &[]], &c.lining);
+            (whole, c.panels.each_ref().map(|p| p.as_ref().map(|p| sheet([&p.outside, &p.window], &p.inside))))
         };
         if known.len() >= KNOWN {
             known.clear();
         }
         // What is bolted on, and the panel that carries it.
         let mut fitted: Vec<(usize, Drawn)> = Vec::new();
-        let (whole, flaps) = if outfit.plain() && matches!(skin, Cow::Borrowed(_)) {
+        let (whole, flaps) = if soot == 0 && outfit.plain() && matches!(skin, Cow::Borrowed(_)) {
             known.entry((built.model, open)).or_insert_with(|| sliced(&cut(&skin, &shape.plan, open))).clone()
         } else {
             let c = cut(&skin, &shape.plan, open);
@@ -440,6 +456,7 @@ fn draw(
             }
         }
         (shown.open, shown.torn, shown.outfit, shown.boxes, shown.cut_at) = (open, torn, outfit, load, clock.seconds);
+        shown.soot = soot;
     }
 }
 

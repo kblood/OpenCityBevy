@@ -680,14 +680,19 @@ fn out_there(p: Vec2) -> bool {
     wet(p) == Some(false) || p.y < -613.0 && nearest_on(&ROAD, p).distance(p) < ROAD_HALF + 2.0
 }
 
-/// Needs the exported city, which is not in the repository: `OC_CITY`, or `assets/imported/city-export`.
+/// The exported city, which is not in the repository: `OC_CITY`, or `assets/imported/city-export`.
+fn exported() -> Option<PathBuf> {
+    let folder = std::env::var_os("OC_CITY").map_or(assets().join("../imported/city-export"), PathBuf::from);
+    let there = folder.join("anchors.json").is_file();
+    if !there {
+        eprintln!("skipped: no city at {}", folder.display());
+    }
+    there.then_some(folder)
+}
+
 #[test]
 fn every_place_exists_and_can_be_reached() {
-    let folder = std::env::var_os("OC_CITY").map_or(assets().join("../imported/city-export"), PathBuf::from);
-    if !folder.join("anchors.json").is_file() {
-        eprintln!("skipped: no city at {}", folder.display());
-        return;
-    }
+    let Some(folder) = exported() else { return };
     let map = Map::read(&folder).unwrap();
     let city = oc_city::export::City::read(&folder).unwrap();
     let solids = oc_city::collide::World::from_city(&city);

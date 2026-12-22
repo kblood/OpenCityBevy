@@ -25,7 +25,7 @@
         "Hattie: Not round the corners like that boy! He once delivered soup to the roof."
       ] },
     { "goal": "enter", "car": "van", "text": "Get into Hattie's van." },
-    { "goal": "collect", "car": "van", "at": [[-297.6, -540.0], [-330.0, -448.2], [-297.6, -372.0]], "radius": 9.0, "limit": 100.0, "shape": ["van", 0.5],
+    { "goal": "collect", "car": "van", "at": [[-297.6, -540.0], [-330.0, -448.2], [-297.6, -372.0]], "radius": 9.0, "limit": 165.0, "shape": ["van", 0.5],
       "text": "Bring three dinners to three doors while the soup's hot. No bumps.",
       "says": [
         "Hattie: The brothers don't speak to each other. Two spoons, one bowl. It's helping.",
