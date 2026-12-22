@@ -24,7 +24,7 @@
     "agent": { "name": "the lady from the Courtesy", "seed": 6220, "at": [-213.0, 222.0], "yaw": -1.5708, "does": "waits", "from": 2 }
   },
   "goals": [
-    { "goal": "talk", "with": ["tove"], "radius": 7.0, "text": "Talk to Tove in front of her shop.",
+    { "goal": "talk", "with": ["tove"], "radius": 7.0, "needs": ["queue"], "text": "Talk to Tove in front of her shop.",
       "lines": [
         "Tove: Four hundred rolls. I got up at three. My hands know it all by themselves.",
         "Remy: And your head?",

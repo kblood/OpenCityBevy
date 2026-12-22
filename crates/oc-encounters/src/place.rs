@@ -24,7 +24,7 @@ pub struct Spot {
 
 /// Where a boat can come loose: who misses it, where it drifts, and where it belongs.
 const SHORES: [(Vec2, Vec2, Vec2); 3] = [
-    (Vec2::new(606.0, 78.0), Vec2::new(678.0, 100.0), Vec2::new(633.0, 80.0)),
+    (Vec2::new(606.0, 87.0), Vec2::new(678.0, 100.0), Vec2::new(633.0, 80.0)),
     (Vec2::new(606.0, 258.0), Vec2::new(684.0, 282.0), Vec2::new(633.0, 262.0)),
     (Vec2::new(604.0, -215.0), Vec2::new(700.0, -228.0), Vec2::new(656.0, -216.0)),
 ];

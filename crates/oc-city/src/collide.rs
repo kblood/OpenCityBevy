@@ -1,11 +1,11 @@
 //! Collision against the static city: turned boxes in a uniform grid, plus the flat raised pavements.
 
 use crate::{
-    export::{CURB, City, SOLID},
+    export::{CURB, City, SOLID, Tree},
     outland,
 };
-use glam::{Mat3, Quat, Vec2, Vec3};
-use std::sync::Arc;
+use glam::{IVec2, Mat3, Quat, Vec2, Vec3};
+use std::{collections::HashMap, sync::Arc};
 
 pub const CELL: f32 = 8.0;
 const ORIGIN: Vec2 = Vec2::new(-640.0, -1024.0);
@@ -136,6 +136,23 @@ struct Fixed {
     items: Vec<u32>,
 }
 
+/// The crowns of the trees by cell: the middle, how far out the leaves reach, and how high.
+type Crowns = HashMap<IVec2, Vec<(Vec2, f32, f32)>>;
+const CROWN_CELL: f32 = 16.0;
+/// No crown reaches farther out.
+const CROWN_REACH: f32 = 4.0;
+
+fn crowns<'a>(trees: impl Iterator<Item = &'a Tree>) -> Crowns {
+    let mut cells = Crowns::new();
+    for t in trees {
+        // The sizes the trees are drawn with: a round crown, or a slim cone.
+        let (at, high) = (Vec2::new(t.x, t.z), 4.5 * t.scale);
+        let wide = (high * if t.species == 1 { 0.17 } else { 0.35 }).min(CROWN_REACH);
+        cells.entry((at / CROWN_CELL).floor().as_ivec2()).or_default().push((at, wide, high + 0.1));
+    }
+    cells
+}
+
 /// Cheap to clone.
 #[derive(Clone, Default)]
 pub struct World {
@@ -143,6 +160,8 @@ pub struct World {
     pub shore: Option<Shore>,
     /// All that stays. Some 13 MB, so every copy of the world shares it, and it is never written to.
     fixed: Arc<Fixed>,
+    /// Only pilots care for them: on the street one walks, drives and shoots under the leaves.
+    crowns: Arc<Crowns>,
     /// A bit for each box of `fixed` that is gone for now; empty as long as none ever was.
     gone: Vec<u64>,
     /// The few boxes that came later, by their owner's key.
@@ -232,7 +251,17 @@ impl World {
                 }
             }
         }
-        World::from_boxes(boxes)
+        let crowns = Arc::new(crowns(city.tiles.iter().flat_map(|t| &t.trees)));
+        World { crowns, ..World::from_boxes(boxes) }
+    }
+
+    /// The top of the highest tree whose leaves are within `margin` of a place, for whoever flies; -infinity without one.
+    pub fn treetop(&self, p: Vec2, margin: f32) -> f32 {
+        let cell = |q: Vec2| (q / CROWN_CELL).floor().as_ivec2();
+        let (from, to) = (cell(p - margin - CROWN_REACH), cell(p + margin + CROWN_REACH));
+        let cells = (from.y..=to.y).flat_map(|z| (from.x..=to.x).map(move |x| IVec2::new(x, z)));
+        let near = cells.filter_map(|c| self.crowns.get(&c)).flatten().filter(|(at, wide, _)| at.distance(p) < wide + margin);
+        near.map(|c| c.2).fold(f32::NEG_INFINITY, f32::max)
     }
 
     pub fn len(&self) -> usize {
@@ -611,6 +640,20 @@ mod tests {
             Obb::new(Vec3::new(-40.0, 1.0, 0.0), Vec3::new(4.0, 0.2, 10.0), 0.0, 0.2, Kind::Floor),
             Obb::new(Vec3::new(20.0, 1.0, 20.0), Vec3::new(4.0, 2.0, 1.0), 0.6, 0.0, Kind::Solid),
         ])
+    }
+
+    #[test]
+    fn pilots_know_how_high_the_trees_are_and_nobody_else_minds_the_leaves() {
+        let tree = |x: f32, species: u8| Tree { x, z: -1.0, scale: 2.0, yaw: 0.0, species, crown: 0 };
+        let w = World { crowns: Arc::new(crowns([tree(15.0, 0), tree(60.0, 1)].iter())), ..World::from_boxes(vec![]) };
+        let top = |x: f32, margin: f32| w.treetop(Vec2::new(x, -1.0), margin);
+        assert!((top(15.0, 0.0) - 9.1).abs() < 0.01 && top(18.0, 0.0) > 9.0, "a round crown");
+        assert!(top(18.5, 0.0) < 0.0 && top(20.0, 2.0) > 9.0 && top(26.0, 6.0) < 0.0, "with room beside it");
+        assert!(top(61.0, 0.0) > 9.0 && top(62.0, 0.0) < 0.0, "a slim one");
+        assert_eq!(w.ground(Vec2::new(15.0, -1.0), 500.0, 2.0), 0.0);
+        let mut more = w.clone();
+        more.add([Obb::new(Vec3::ZERO, Vec3::ONE, 0.0, 0.0, Kind::Solid)]);
+        assert!(more.treetop(Vec2::new(15.0, -1.0), 0.0) > 9.0, "still there when signs are added");
     }
 
     #[test]

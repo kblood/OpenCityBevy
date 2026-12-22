@@ -189,6 +189,10 @@ pub struct SetTruce {
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct Hideouts(pub Vec<(String, Vec3)>);
 
+/// The mark the player has set on the map, or none: a taxi goes there too. **Core** writes it from the HUD's `Marker`.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct MapMark(pub Option<Vec2>);
+
 /// Rows that other systems put on the phone's first page. **Core writes them**, from whoever has an app.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct PhoneApps(pub Vec<PhoneApp>);

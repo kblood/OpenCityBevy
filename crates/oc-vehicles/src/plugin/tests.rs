@@ -306,6 +306,19 @@ fn a_shell_lights_all_it_reaches_and_their_chain_ends_too() {
 }
 
 #[test]
+fn a_lamp_post_keeps_off_only_a_part_of_a_blast() {
+    let (mut app, player) = game();
+    // As far on either side; the street's lamp stands before the first.
+    let [behind, open] = [31.0, 23.0].map(|z| person(&mut app, Role::Civilian, Vec3::new(0.0, 0.0, z)));
+    app.update();
+    app.world_mut().write_message(Blast { at: Vec3::new(0.0, 0.0, 27.0), by: Some(player), size: 1.0 });
+    run(&mut app, 0.1);
+    let heard = app.world().resource::<Heard>();
+    let [behind, open] = [behind, open].map(|who| heard.hurt.iter().filter(|h| h.who == who).map(|h| h.amount).sum::<f32>());
+    assert!(open > 20.0 && (behind / open - 2.0 / 3.0).abs() < 0.01, "{behind} behind it, {open} in the open");
+}
+
+#[test]
 fn cars_blown_up_are_a_crime_of_whoever_did_it() {
     let blow = |by_player: bool, his: bool, off: f32| {
         let (mut app, player) = game();

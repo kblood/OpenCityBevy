@@ -124,8 +124,9 @@ impl Plugin for TacticsPlugin {
         let show = (marks.after(extras::blips), torches, smoke_out);
         app.init_resource::<Rooms>()
             .init_resource::<wants::GasOut>()
-            .init_resource::<wants::TeamSmoke>()
+            .init_resource::<wants::SmokeOut>()
             .init_resource::<wants::Lenient>()
+            .init_resource::<wants::TeamSmoke>()
             .add_message::<Pay>()
             .add_message::<oc_contract::Release>()
             .add_systems(Update, think.in_set(Phase::Think).run_if(resource_exists::<Town>))
@@ -172,6 +173,7 @@ fn begin(
     rooms: Res<Rooms>,
     wanted: Res<Wanted>,
     mut police: ResMut<Police>,
+    mut smoke: ResMut<wants::TeamSmoke>,
     mut out: super::Out,
 ) {
     let p = &mut *police;
@@ -186,7 +188,9 @@ fn begin(
     }
     // Not later than one just thrown either: an older game may have been loaded.
     t.clouds.retain(|c| c.until > now && c.until <= now + crate::squad::LASTS);
-    p.smokes.extend(t.clouds.iter().filter(|c| c.from <= now).map(|c| (c.at + Vec3::Y, c.size)));
+    let thick = t.clouds.iter().filter(|c| c.from <= now).map(|c| (c.at + Vec3::Y, c.size));
+    smoke.set_if_neq(wants::TeamSmoke(thick.collect()));
+    p.smokes.extend_from_slice(&smoke.0);
     let Some(mark) = p.mark.as_ref().filter(|m| !m.dead) else {
         t.trail.clear();
         return;
@@ -244,8 +248,8 @@ fn marks(police: Res<Police>, blips: Option<ResMut<Blips>>, dogs: Query<&Body, W
     }
 }
 
-fn smoke_out(police: Res<Police>, mut out: ResMut<wants::TeamSmoke>) {
-    out.set_if_neq(wants::TeamSmoke(!police.tactics.clouds.is_empty()));
+fn smoke_out(police: Res<Police>, mut out: ResMut<wants::SmokeOut>) {
+    out.set_if_neq(wants::SmokeOut(!police.tactics.clouds.is_empty()));
 }
 
 /// Torches in the hands of officers on foot, at night.

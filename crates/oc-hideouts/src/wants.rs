@@ -274,3 +274,29 @@ pub struct Disguise(pub Option<(&'static str, f32)>);
 /// Clouds of smoke (middle, radius) nobody sees through. **Core writes it** from the army's grenades.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct Smokes(pub Vec<(Vec3, f32)>);
+
+// ---- boxes in cars -----------------------------------------------------------------------------------------------------
+
+/// A box of goods changes its place. Anyone writes it, **this crate answers** in `Phase::React`: it keeps all boxes that a buyer
+/// takes.
+#[derive(Message, Clone, Debug, PartialEq)]
+pub enum Haul {
+    /// Out of the player's arms into this car.
+    Into(Entity),
+    /// The last one put into this car, into the player's empty arms.
+    OutOf(Entity),
+    /// A new one, in this car or in the player's arms. Without a car it stays away when the arms are full.
+    New { car: Option<Entity>, name: String, worth: i64 },
+}
+
+/// All boxes in the player's arms and in cars: name and worth. Written by this crate each frame.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Boxes {
+    pub carried: Option<(String, i64)>,
+    pub stowed: Vec<(Entity, String, i64)>,
+}
+
+/// What the use key does in the player's hands, in `Phase::Think`. Whoever offers a higher prompt before this keeps a carried box
+/// from being put down by the same key.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Hands;

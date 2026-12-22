@@ -57,6 +57,7 @@ fn close(eye: Vec3) -> bool {
 pub(super) fn show(
     floor: Option<ResMut<Floor>>,
     (clock, view, shine, dive): (Res<Clock>, Res<View>, Res<Shine>, Res<Dive>),
+    (air, beasts): (Res<below::Air>, Res<below::Beasts>),
     divers: Query<&Body, With<Swimmer>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut seen: Query<&mut Visibility>,
@@ -121,6 +122,12 @@ pub(super) fn show(
             seabed::glint(&mut shape, at + Vec3::Y * 0.6, eye, now);
             seabed::bubbles(&mut shape, at + Vec3::Y * 0.4, still(flat(at)).unwrap_or(SEA), eye, now);
         }
+    }
+    for b in &air.bubbles {
+        seabed::bubble(&mut shape, b.at(now), b.size, eye);
+    }
+    for beast in beasts.0.iter().filter(|b| b.at.distance(eye) < SEEN) {
+        seabed::beast(&mut shape, beast, now);
     }
     // The drawn sun, and how clearly it shows.
     let (sun, night) = (shine.rows[9], shine.rows[1].w);

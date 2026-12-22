@@ -350,7 +350,11 @@ pub fn steer(clock: Res<Clock>, away: Res<trip::Away>, mut folk: Folk, cars: Car
             }
             // Getting in and out, cuffs and the dead are not ours.
             let ours = p.dead.is_none() && matches!(*p.act, Act::Sit | Act::Move | Act::Aim(_) | Act::Fire(_) | Act::Reload);
+            let limp = p.dead.is_none() && *p.act == Act::Limp;
+            let sleeps = p.dead.is_none() && f.down(now) && !matches!(*p.act, Act::GetIn | Act::GetOut | Act::Cuffed);
             let act = match (f.aim_at, &ride) {
+                // Hangs in the seat; whoever moves the car sees by this that nobody drives.
+                _ if sleeps => Some(Act::Limp),
                 _ if !ours => None,
                 _ if f.arms.held().is_some_and(|c| c.rounds.reloading()) => Some(Act::Reload),
                 (Some(aim), Some(r)) if f.raised > 0.1 => {
@@ -362,7 +366,7 @@ pub fn steer(clock: Res<Clock>, away: Res<trip::Away>, mut folk: Folk, cars: Car
             };
             if let Some(act) = act {
                 p.act.set_if_neq(act);
-            } else if ours && f.act.is_some_and(|mine| mine == *p.act) {
+            } else if (ours || limp) && f.act.is_some_and(|mine| mine == *p.act) {
                 *p.act = Act::Sit;
             }
             f.act = act;

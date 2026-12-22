@@ -148,7 +148,9 @@ fn the_show_home_goes_as_it_was_prepared() {
             assert_eq!([has(6), has(7), has(8), has(9)], [crew == 0, crew == 0, crew == 0 && row == 0, crew == 1], "{why}");
             assert_eq!([has(10), has(12), has(13), has(15)], [seen, way_out == 0, way_out == 0, way_out == 1], "{why}");
             let sideboard = if crew == 0 && row == 0 { 900 } else { 0 };
-            assert_eq!(pay, 3300 + sideboard + if seen { 0 } else { 500 }, "{why}");
+            // By the front door the alarm goes in any case: nothing for being quiet.
+            let quiet = if way_in == 1 && !seen { 500 } else { 0 };
+            assert_eq!(pay, 3300 + sideboard + quiet, "{why}");
         }
     }
 }
@@ -174,7 +176,8 @@ fn the_wages_go_as_they_were_prepared() {
             assert_eq!([has(7), has(8), has(9)], [crew == 1, crew == 1, crew == 1 && row == 0], "{why}");
             assert_eq!([has(12), has(14)], [way_out == 0, way_out == 1], "{why}");
             let lost_bag = if crew == 1 && row == 1 { 700 } else { 0 };
-            assert_eq!(pay, 3900 - lost_bag + if seen { 0 } else { 500 }, "{why}");
+            let quiet = if way_in == 1 && !seen { 500 } else { 0 };
+            assert_eq!(pay, 3900 - lost_bag + quiet, "{why}");
         }
     }
 }
@@ -192,6 +195,27 @@ fn a_preparation_costs_what_it_makes_easier() {
     assert_eq!(pay("second-chair", "gus") - pay("second-chair", "dot"), 400);
     assert_eq!(pay("the-way-home", "road"), pay("the-way-home", "water"));
     assert_eq!(pay("soft-landing", "air"), pay("soft-landing", "road"));
+}
+
+/// Nobody has lost whom they are to follow before the first step.
+#[test]
+fn whoever_is_to_be_followed_is_in_sight_at_the_start() {
+    let mut walks = 0;
+    for (id, m) in missions() {
+        for (n, g) in m.goals.iter().enumerate() {
+            let What::Shadow { who, far, .. } = &g.what else { continue };
+            let last = m.goals[..n].iter().rev().find_map(|g| match &g.what {
+                What::Talk { with, .. } => with.first().and_then(|w| m.people[w].at.as_ref()),
+                What::Go { to, .. } | What::Deliver { to, .. } | What::Lead { to, .. } | What::Take { at: to, .. } => Some(to),
+                _ => None,
+            });
+            let (Some(Place::Point(from)), Some(Place::Point(at))) = (last, &m.people[who].at) else { continue };
+            let off = Vec2::from(*from).distance(Vec2::from(*at));
+            assert!(off <= *far, "{id}, goal {}: {off} m away, and {far} is too far", n + 1);
+            walks += 1;
+        }
+    }
+    assert!(walks >= 3, "{walks}");
 }
 
 /// Against the table of `docs/ECONOMY.md`: worth the way, and no better than the story.

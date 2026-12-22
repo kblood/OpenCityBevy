@@ -284,6 +284,19 @@ fn an_armed_suspect_is_shot_at_until_the_hands_go_up() {
 }
 
 #[test]
+fn a_smoke_can_or_a_flare_in_the_hand_is_no_weapon_to_the_police() {
+    for (weapon, harmless) in [("smoke", true), ("flare", true), ("pistol", false), ("grenade", false)] {
+        let mut g = Game::new(vec![]);
+        g.police().next_try = f64::INFINITY;
+        *g.app.world_mut().resource_mut::<Held>() = Held { weapon: weapon.into(), ..Held::default() };
+        g.officer(Vec3::new(0.0, 0.0, -84.0), std::f32::consts::PI);
+        g.send(SetStars { stars: 2 });
+        g.run(15.0);
+        assert_eq!((g.attacks == 0, g.cuffed > 0), (harmless, harmless), "{weapon}: {} shots, {} cuffed", g.attacks, g.cuffed);
+    }
+}
+
+#[test]
 fn an_officer_behind_somebody_never_fires_past_them_but_steps_aside_first() {
     for before in ["a colleague", "a soldier", "a bystander"] {
         let mut g = Game::new(vec![]);
@@ -635,6 +648,45 @@ fn when_the_driver_falls_the_other_takes_the_wheel_and_an_empty_crew_rolls_no_fu
     g.run(4.0);
     assert!(g.app.world().get::<Body>(car).unwrap().velocity.length() < 0.1);
     assert!(g.count::<Cop>() <= 2, "nobody comes for the dead");
+}
+
+#[test]
+fn the_crew_of_a_tipped_car_waits_beside_it_and_drives_on_and_in_a_hunt_another_car_comes() {
+    let mut g = Game::new(vec![]);
+    g.police().next_patrol = 0.0;
+    g.run(4.0);
+    g.police().next_patrol = f64::INFINITY;
+    let world = g.app.world_mut();
+    let (car, crew) = {
+        let (car, unit) = world.query::<(Entity, &Unit)>().single(world).unwrap();
+        (car, unit.crew.clone())
+    };
+    // The player stands behind it and looks on.
+    let tip = |g: &mut Game| {
+        let body = *g.app.world().get::<Body>(car).unwrap();
+        let back = crate::ahead(body.yaw) * -25.0;
+        let at = body.at + Vec3::new(back.x, 0.0, back.y);
+        g.place(g.me, at);
+        g.app.world_mut().insert_resource(View { eye: at + Vec3::Y * 2.0, forward: -Vec3::new(back.x, 0.0, back.y).normalize() });
+        g.app.world_mut().entity_mut(car).insert(wants::Overturned);
+        g.run(5.0);
+    };
+    let aboard = |g: &Game| crew.iter().filter(|c| g.app.world().get::<Seated>(**c).is_some()).count();
+    let duty = |g: &Game| g.app.world().get::<Unit>(car).unwrap().duty;
+    tip(&mut g);
+    assert_eq!((aboard(&g), duty(&g)), (0, Duty::Lost));
+    g.run(15.0);
+    let at = g.app.world().get::<Body>(car).unwrap().at;
+    assert!(crew.iter().all(|c| g.app.world().get::<Body>(*c).unwrap().at.distance(at) < 6.5), "near enough to push it");
+    g.app.world_mut().entity_mut(car).remove::<wants::Overturned>();
+    g.run(12.0);
+    assert_eq!((aboard(&g), duty(&g), g.count::<Cop>()), (2, Duty::Patrol, 2), "the same two");
+    assert!(g.app.world().get::<Body>(car).unwrap().velocity.length() > 1.0);
+    // In a hunt it is missed, and its crew goes after the player on foot.
+    tip(&mut g);
+    g.send(SetStars { stars: 1 });
+    g.run(5.5);
+    assert_eq!((g.count::<Unit>(), duty(&g), aboard(&g)), (2, Duty::Lost, 0));
 }
 
 /// Boats go where they are told to. Everything beyond the quay is deep.
