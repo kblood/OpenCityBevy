@@ -16,11 +16,14 @@ reads 50 swim to the boat
 gaze harbour_patrol 1
 shot tactics-hide-1-boat
 state
+# The helicopter can only lose somebody it has seen. Whoever lies still meanwhile is pulled into the boat.
+# `guard` shakes off the cuffs of its crew, and then the stars may climb.
+roam 45 says suspect in sight
 hold c 3
+reads 10 lost sight
 swim 712 -9 310 3
 shot tactics-hide-2-below
 state
-reads 8 lost sight
 hold space 5
 wait 3
 gaze harbour_patrol 1
