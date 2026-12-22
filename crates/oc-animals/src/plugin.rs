@@ -265,7 +265,10 @@ fn think(
             News::FreeWalker(id) => {
                 if let Some(w) = zoo.walkers.iter_mut().find(|w| w.id == id) {
                     w.freed = true;
-                    out.release.write(Release { entity: w.entity, to: CROWD });
+                    // Whom somebody else has taken stays with them.
+                    if near.people.get(w.entity).is_ok_and(|p| p.3.0 == US) {
+                        out.release.write(Release { entity: w.entity, to: CROWD });
+                    }
                 }
             }
             News::DropWalker(id) => {
