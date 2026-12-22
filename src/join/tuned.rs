@@ -22,7 +22,7 @@ use std::{borrow::Cow, collections::HashMap, f32::consts::TAU};
 pub type Shown = (Option<&'static Tuned>, Option<&'static Trying>);
 type Seen<'a> = (Option<&'a Tuned>, Option<&'a Trying>);
 
-fn tune((tuned, trying): Seen) -> Option<&Tune> {
+fn tune((tuned, trying): Seen<'_>) -> Option<&Tune> {
     trying.map(|t| &t.tune).or(tuned.map(|t| &t.0))
 }
 pub fn paint(vehicle: &Vehicle, seen: Seen) -> u32 {

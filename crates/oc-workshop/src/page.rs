@@ -164,7 +164,7 @@ impl Page {
     pub fn trying(&self) -> (Tune, u32, Option<Slot>) {
         let (mut tune, mut paint) = (self.tune.clone(), self.paint);
         match self.view {
-            View::Slots => return (tune, paint, None),
+            View::Slots => (tune, paint, None),
             View::Choices(slot) => {
                 if self.index < slot.choices().len() {
                     match slot {
