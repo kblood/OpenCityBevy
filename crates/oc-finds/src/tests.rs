@@ -96,7 +96,7 @@ fn a_ramp_is_one_even_slope_with_closed_sides() {
 fn leap(k: usize, speed: f32, bike: bool, change: impl Fn(f32, &mut Sample)) -> Vec<jumps::News> {
     const DT: f32 = 1.0 / 60.0;
     let r = &RAMPS[k];
-    let (mut along, mut y, mut up) = (-r.length() - 15.0, r.base, None);
+    let (mut along, mut y, mut up) = (-r.length() - 15.0, r.base, None::<f32>);
     let (mut watch, mut news, mut air) = (Watch::default(), Vec::new(), 0.0);
     for _ in 0..(8.0 / DT) as u32 {
         along += speed * DT;

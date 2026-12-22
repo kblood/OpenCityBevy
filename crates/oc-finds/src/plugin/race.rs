@@ -46,7 +46,8 @@ pub(crate) fn jumps(
         beside.set_if_neq(Beside(None));
         return;
     };
-    let hit = crashes.read().fold(false, |hit, c| hit || (c.car == car || c.other == Some(car)) && c.speed > TOUCH);
+    // All of them are read, so that none is left for the next frame.
+    let hit = crashes.read().filter(|c| (c.car == car || c.other == Some(car)) && c.speed > TOUCH).count() > 0;
     let flat = crate::flat(body.at);
     let sample = Sample {
         at: body.at,

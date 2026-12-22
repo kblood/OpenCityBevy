@@ -186,7 +186,7 @@ fn a_jump_is_thrown_shown_slowly_and_paid() {
     let car = seat(&mut app, me, Vec3::new(start.x, 0.0, start.y), r.yaw());
     run(&mut app, 0.1);
     assert!(prompt(&app).starts_with("RAMP: ALDER HOP · $250"), "{}", prompt(&app));
-    let (mut along, mut y, mut up, mut slow) = (-r.length() - 30.0, 0.0f32, None, 0);
+    let (mut along, mut y, mut up, mut slow) = (-r.length() - 30.0, 0.0f32, None::<f32>, 0);
     for _ in 0..(5.0 / DT) as u32 {
         along += speed * DT;
         let ground = if (-r.length()..0.0).contains(&along) { r.level(along) } else { 0.0 };
