@@ -86,6 +86,17 @@ pub struct RadioNow {
     pub colour: u32,
 }
 
+/// Something for the radio to say between its songs, for example after a mission. Missions have a message of the same shape;
+/// **core copies it here**. The last few are kept until the player hears a radio: the station fades down, a jingle, `text` as a
+/// subtitle, and the music comes back.
+#[cfg_attr(feature = "game", derive(Message))]
+#[derive(Clone, Debug, PartialEq)]
+pub struct RadioNews {
+    /// A station's id, such as `low-tide`. When that one plays, its news go first; otherwise any station reads them.
+    pub station: String,
+    pub text: String,
+}
+
 /// The sky lane should send this when lightning flashes; the thunder follows at the speed of sound. Until the first one
 /// arrives, sound makes far thunder of its own in heavy rain.
 #[cfg_attr(feature = "game", derive(Message))]
@@ -103,8 +114,9 @@ pub struct Lightning {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Wields(pub &'static str);
 
-/// Put this on an entity with a `Body` and it hums until the component goes: `"rotor"` on a helicopter, `"car_alarm"` on a car
-/// that was broken into. Police and vehicles may use it.
+/// Put this on an entity with a `Body` and it hums until the component goes: `"rotor"` on a helicopter, `"propeller"` on an
+/// aeroplane, `"klaxon"` where an alarm goes on, `"car_alarm"` on a car that was broken into. Boats get the engine of their model
+/// whatever they ask for, so core can copy the `Drone` of the water and air crates as it is.
 #[cfg_attr(feature = "game", derive(Component))]
 #[derive(Clone, Copy, Debug)]
 pub struct Hum {
