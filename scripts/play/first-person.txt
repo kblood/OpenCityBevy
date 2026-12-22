@@ -161,6 +161,8 @@ shot 36-swimming
 stars 0
 
 # ---- aircraft
+# The panel with its clocks is above the model's own, and both hands are on the yoke, which turns with the wings; in the helicopter the
+# right hand is on the stick and the left one on the lever beside the seat. Nothing of it may show outside or stay behind.
 place -826 49 -135
 wait 2
 board plover_plane 30
@@ -176,6 +178,10 @@ wait 1.5
 shot 40-helicopter
 turn 0 0.7
 shot 41-helicopter-down
+turn 0 0.05
+air drift_ultralight -700 120 60 90 16
+wait 1.5
+shot 41-ultralight-both-hands-on-its-bar
 air off
 
 # ---- a horse
