@@ -9,17 +9,40 @@ pub use real::*;
 #[cfg(feature = "scene")]
 pub mod audio;
 #[cfg(feature = "scene")]
+pub mod core_pipeline;
+#[cfg(feature = "measure")]
+mod measure;
+#[cfg(feature = "scene")]
 pub mod pbr;
 #[cfg(feature = "scene")]
 pub mod render;
 #[cfg(feature = "scene")]
 pub mod shader;
+#[cfg(feature = "scene")]
+pub mod sprite;
+#[cfg(all(feature = "measure", windows, target_arch = "x86_64"))]
+mod steps;
+#[cfg(feature = "scene")]
+pub mod winit;
+
+/// Bevy's own plugins, with ours in the places of the missing ones.
+#[cfg(feature = "scene")]
+pub struct DefaultPlugins;
+#[cfg(feature = "scene")]
+impl real::app::PluginGroup for DefaultPlugins {
+    fn build(self) -> real::app::PluginGroupBuilder {
+        real::DefaultPlugins.build().add(winit::WinitPlugin).add(render::RenderPlugin::default()).add(audio::AudioPlugin)
+    }
+}
 
 pub mod prelude {
     #[cfg(feature = "scene")]
     pub use crate::{
+        DefaultPlugins,
         audio::{AudioPlayer, AudioSource, Decodable},
         pbr::{Material, MaterialPlugin, MeshMaterial3d, StandardMaterial},
+        render::view::Msaa,
+        sprite::Sprite,
     };
     #[cfg(not(feature = "scene"))]
     pub use log::{debug, error, info, trace, warn};

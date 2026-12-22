@@ -11,6 +11,8 @@ publish = false
 scene = [
     "dep:derive", "dep:wgpu-types", "real/std", "real/bevy_asset", "real/bevy_mesh", "real/bevy_image", "real/bevy_camera", "real/bevy_window", "real/bevy_log", "real/gamepad",
 ]
+# Tells memory, time and geometry while the game runs.
+measure = ["scene", "real/debug"]
 
 [dependencies]
 real = { package = "bevy", version = "=0.20.1", default-features = false, features = ["libm", "bevy_color", "bevy_state", "keyboard", "mouse"] }

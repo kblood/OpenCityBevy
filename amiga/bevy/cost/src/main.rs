@@ -95,7 +95,7 @@ fn main() {
     });
     println!("query over 4000 entities, moving each: {:.2} ns each", (frame(&mut a) - base) / 4000.0);
     let mut a = app(false, 0, 4000);
-    let list: Vec<Entity> = a.world_mut().query::<Entity>().iter(a.world()).collect();
+    let list: Vec<Entity> = a.world_mut().query_filtered::<Entity, With<Speed>>().iter(a.world()).collect();
     a.add_systems(Update, move |cars: Query<&Speed>, mut sum: ResMut<Sum>| {
         for e in list.iter().step_by(4) {
             sum.0 += cars.get(*e).unwrap().0.x;
@@ -105,7 +105,8 @@ fn main() {
     let mut a = app(false, 0, 4000);
     a.add_systems(Update, |cars: Query<(Entity, Has<Marked>), With<Speed>>, mut commands: Commands| {
         for (e, marked) in cars.iter().take(100) {
-            if marked { commands.entity(e).remove::<Marked>() } else { commands.entity(e).insert(Marked) };
+            let mut e = commands.entity(e);
+            if marked { e.remove::<Marked>() } else { e.insert(Marked) };
         }
     });
     println!("adding or removing a component: {:.0} ns", (frame(&mut a) - base) / 100.0);

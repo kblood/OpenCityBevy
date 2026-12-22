@@ -12,6 +12,14 @@ path = "../../../src/lib.rs"
 test = false
 doctest = false
 
+[[bin]]
+name = "opencity-without-renderer"
+path = "../../../src/main.rs"
+test = false
+
+[features]
+measure = ["bevy/measure"]
+
 [dependencies]
 bevy = { path = "../stand-in", features = ["scene"] }
 serde = { workspace = true, features = ["std"] }
