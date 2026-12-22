@@ -213,7 +213,11 @@ fn a_long_fight_never_brings_more_than_the_total_and_leaves_nothing_behind() {
     let left = vehicles.iter().filter(|v| g.app.world().get::<Owner>(**v).is_some_and(|o| o.0 == "core")).count();
     assert!(left > 0);
     g.wanted(4, false);
-    g.app.world_mut().get_mut::<Body>(g.me).unwrap().at = Vec3::new(0.0, 0.0, -500.0);
+    // Nobody looks at the street any more. Some of the dead still sit in what was left behind.
+    let away = Vec3::new(0.0, 0.0, -500.0);
+    assert!(g.all::<Trooper>().iter().any(|t| g.app.world().get::<Seated>(*t).is_some()));
+    g.app.world_mut().get_mut::<Body>(g.me).unwrap().at = away;
+    g.app.world_mut().resource_mut::<oc_contract::View>().eye = away + Vec3::Y * 2.0;
     g.run(90.0);
     assert_eq!(g.hunt, [HuntEvent::Began, HuntEvent::Withdraws, HuntEvent::Over]);
     assert_eq!((g.all::<Ride>().len(), g.all::<Trooper>().len(), g.all::<Gunship>().len()), (0, 0, 0));

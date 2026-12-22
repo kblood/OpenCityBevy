@@ -170,7 +170,9 @@ mod tests {
             let path = format!("{}/../../assets/army/{}.json", env!("CARGO_MANIFEST_DIR"), f.id);
             let m: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
             let n = |key: &str| m[key].as_f64().unwrap() as f32;
-            assert_eq!((m["name"].as_str(), n("mass"), p3(&m["size"])), (Some(f.name), f.mass, f.size), "{}", f.id);
+            // A car has its mass where the vehicles crate looks for it, an aircraft where the air crate does.
+            let mass = m["tuning"]["massKg"].as_f64().map_or_else(|| n("mass"), |m| m as f32);
+            assert_eq!((m["name"].as_str(), mass, p3(&m["size"])), (Some(f.name), f.mass, f.size), "{}", f.id);
             assert_eq!([0, 1].map(|i| m["z"][i].as_f64().unwrap() as f32), f.z);
             assert_eq!((n("belly"), m["paint"].as_u64()), (f.belly, Some(PAINT as u64)));
             for (i, seat) in m["seats"].as_array().unwrap().iter().enumerate() {

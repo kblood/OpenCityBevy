@@ -97,7 +97,8 @@ pub fn command(
         let lies = trooper.dead_since.is_some_and(|t| now - t > 40.0);
         let carless = trooper.ride.is_none_or(|r| rides.get(r).is_err());
         let off = trooper.guard.is_none() && !dead && carless && !p.hunt.on();
-        if gone.contains(&who) || seated.is_none() && (lies || off) && unseen(flat(body.at), 60.0) {
+        // Whoever fell in a seat goes from there once the vehicle is left behind: core keeps a vehicle as long as somebody sits in it.
+        if gone.contains(&who) || (seated.is_none() || carless) && (lies || off) && unseen(flat(body.at), 60.0) {
             commands.entity(who).try_despawn();
         } else if !dead && trooper.guard.is_none() {
             left += 1;
