@@ -9,6 +9,8 @@ const BIG: f32 = 4.0;
 const BUSY: f32 = 1.6;
 const WAITING: usize = 4;
 const LINES: usize = 6;
+/// A longer line is said in parts, so that it fits under the picture.
+const LONG: usize = 84;
 const CHANGE: f32 = 2.5;
 
 #[derive(Clone, Debug, Default)]
@@ -49,8 +51,14 @@ impl Feed {
     pub fn say(&mut self, who: &str, text: &str, seconds: f32) {
         // Without a length of its own a line stays as long as it takes to read.
         let seconds = if seconds > 0.0 { seconds } else { 1.5 + text.chars().count() as f32 * 0.055 };
-        if self.lines.len() < LINES && !text.trim().is_empty() {
-            self.lines.push_back((LineShown { who: who.trim().into(), text: text.trim().into() }, seconds));
+        let text = text.trim();
+        if self.lines.len() >= LINES || text.is_empty() {
+            return;
+        }
+        let all = text.chars().count() as f32;
+        for part in parts(text) {
+            let share = part.chars().count() as f32 / all;
+            self.lines.push_back((LineShown { who: who.trim().into(), text: part }, seconds * share));
         }
     }
 
@@ -96,6 +104,30 @@ impl Feed {
         };
         Money { cash: dollars(cash), change, gain: self.change > 0 }
     }
+}
+
+/// Parts of about the same length, each at most [`LONG`] characters unless one word is longer. A part ends with a sentence where
+/// one ends near its end.
+fn parts(text: &str) -> Vec<String> {
+    let mut left = text.chars().count();
+    let mut out = vec![String::new()];
+    let mut want = left.div_ceil(left.div_ceil(LONG).max(1));
+    for word in text.split_whitespace() {
+        let last = out.last_mut().unwrap();
+        let (have, more) = (last.chars().count(), word.chars().count());
+        let sentence = last.ends_with(['.', '!', '?']) && have * 3 > want * 2 && left <= LONG;
+        if have > 0 && (have + 1 + more > LONG || have >= want || sentence) {
+            out.push(word.into());
+            want = LONG;
+        } else {
+            if have > 0 {
+                last.push(' ');
+            }
+            last.push_str(word);
+        }
+        left = left.saturating_sub(more + 1);
+    }
+    out
 }
 
 /// A held key counts again after a while, then quickly.

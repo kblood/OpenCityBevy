@@ -102,10 +102,16 @@ pub fn blocks(
     });
 }
 
-/// The posts of the signs, once they are planned.
-pub fn posts(town: Option<ResMut<Town>>, game: Option<ResMut<Game>>, posts: Res<oc_sky::wants::Posts>) {
+/// The posts of the signs, once they are planned. Cars park only after that, or some would stand in a post.
+pub fn posts(
+    town: Option<ResMut<Town>>,
+    game: Option<ResMut<Game>>,
+    posts: Res<oc_sky::wants::Posts>,
+    mut park: ResMut<oc_economy::plugin::ParkCars>,
+) {
     let (Some(mut town), Some(mut game)) = (town, game) else { return };
     if posts.is_changed() && !posts.0.is_empty() {
         edit(&mut town, &mut game, |world| world.add(posts.0.iter().copied()));
+        park.0 = true;
     }
 }

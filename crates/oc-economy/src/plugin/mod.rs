@@ -8,6 +8,8 @@ mod saving;
 #[cfg(test)]
 mod tests;
 
+pub use saving::Disk;
+
 use crate::{
     buildings,
     dialog::{Answer, Dialog},

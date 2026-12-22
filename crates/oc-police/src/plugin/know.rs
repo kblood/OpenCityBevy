@@ -6,7 +6,7 @@ use crate::{
     flat,
     sight::{Eye, Hint, Sighting, hears},
     wanted::OFFICER_CALL,
-    wants::{ClearStars, Report, ReportStopped, SetStars},
+    wants::{self, ClearStars, Report, ReportStopped, SetStars},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_city::collide::World as Solids;
@@ -122,6 +122,31 @@ pub fn look(
         p.level.identify(&suspect, now);
     }
     wanted.seen = seen;
+}
+
+/// From here the player can still reach a caller in time.
+const HEARD: f32 = 45.0;
+
+/// What the HUD shows of all this.
+pub fn tell(
+    clock: Res<Clock>,
+    police: Res<Police>,
+    units: Query<&Unit>,
+    cops: Query<&Cop, Without<Dead>>,
+    mut watch: ResMut<wants::Watch>,
+) {
+    let mut next = wants::Watch::default();
+    if let Some(mark) = police.mark.as_ref().filter(|m| !m.dead) {
+        if police.level.stars() > 0 {
+            next.sure = cops.iter().map(|c| c.eye.sure).chain(units.iter().map(|u| u.eye.sure)).fold(0.0, f32::max);
+            next.radius = police.level.area().map_or(0.0, |a| a.1);
+        }
+        let near = |who: u64| police.folk.iter().any(|f| f.who.to_bits() == who && !f.dead && f.at.distance(mark.at) < HEARD);
+        let calls = police.level.calls().iter().filter(|c| !c.official && near(c.who));
+        next.call = calls.map(|c| c.progress(clock.seconds)).max_by(f32::total_cmp);
+        next.free = police.arrest.filter(|_| !police.surrender).map(|a| a.struggle.free.clamp(0.0, 1.0));
+    }
+    watch.set_if_neq(next);
 }
 
 /// Calls land, stars rise, the search goes on or ends.

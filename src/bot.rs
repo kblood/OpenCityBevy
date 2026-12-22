@@ -257,7 +257,9 @@ fn play(
         };
         let next = match bot.plan {
             Plan::Walk(to) => {
-                go(&mut look, to, false);
+                if to.is_finite() {
+                    go(&mut look, to, false);
+                }
                 !to.is_finite() || p.distance(to) < 2.0 || bot.t > 25.0 || bot.stuck > 5
             }
             Plan::Steal(car) => match game.vehicles.iter().find(|v| v.entity == car) {
