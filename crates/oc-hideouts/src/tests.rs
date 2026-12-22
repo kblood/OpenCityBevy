@@ -508,6 +508,20 @@ fn guards_come_out_into_the_street_after_somebody() {
     assert!(play.squad.guards.iter().any(|g| !g.gun && flat(g.at - prey.at).length() < 3.0), "the bats go up to him");
 }
 
+#[test]
+fn everybody_gets_a_turn_to_look_for_a_way() {
+    let mut play = Play::new("sunray-motel", 2);
+    let before: Vec<Vec3> = play.squad.guards.iter().map(|g| g.at).collect();
+    let at = play.p.l.at + Vec3::new(8.0, 0.0, -6.0);
+    for k in 0..30 {
+        // Every time somewhere else, so that all want a new way.
+        play.squad.raise(Some(at + Vec3::X * (k % 2) as f32 * 2.0), play.now, &mut play.news);
+        play.step(None, false);
+    }
+    let still: Vec<usize> = (0..before.len()).filter(|i| play.squad.guards[*i].at.distance(before[*i]) < 1.5).collect();
+    assert!(before.len() == 7 && still.len() <= 1, "{still:?} stand about");
+}
+
 // ---- eyes and ears ---------------------------------------------------------------------------------------------------------
 
 #[test]

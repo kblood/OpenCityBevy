@@ -342,10 +342,10 @@ fn goods_are_heavy_go_into_the_car_and_to_the_buyer() {
 }
 
 #[test]
-fn help_sets_out_further_on_when_a_car_stands_where_it_begins() {
+fn help_sets_out_elsewhere_when_a_car_stands_where_it_begins() {
     for l in LAYOUTS.iter().filter(|l| !l.drive.is_empty()) {
         let all = street::starts(&l.drive);
-        assert!(all.len() >= 3 && all[0].0 == l.drive[0], "{}: {all:?}", l.id);
+        assert!(all.len() >= 3 && all.last().unwrap().0 == l.drive[0], "{}: {all:?}", l.id);
         assert!(all.iter().all(|s| s.0.distance(*l.drive.last().unwrap()) > 25.0), "{}: {all:?}", l.id);
     }
     let (i, l) = site("lock-ups");
@@ -353,7 +353,7 @@ fn help_sets_out_further_on_when_a_car_stands_where_it_begins() {
     game.app.world_mut().resource_mut::<View>().forward = Vec3::Z;
     game.app.world_mut().resource_mut::<View>().eye = l.at + Vec3::new(60.0, 2.0, 60.0);
     game.wait(i);
-    let start = l.drive[0];
+    let start = street::starts(&l.drive)[0].0;
     game.app.world_mut().spawn((Body { at: Vec3::new(start.x, 0.0, start.y), ..Body::default() }, Vehicle::default()));
     game.send(SetAlarm { hideout: l.id.into(), on: true });
     game.run(27.0);
