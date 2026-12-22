@@ -48,12 +48,26 @@ pub const RIFLE: Gun = Gun {
     gain_jitter: 0.08,
     far_pop: 1600.0,
 };
+/// On the vehicles and the helicopter of the army.
+pub const HEAVY: Gun = Gun {
+    crack: "crack_heavy",
+    body: "body_heavy",
+    mechanism: "carrier",
+    loudness: 70.0,
+    gains: [1.0, 1.0, 0.3, 0.8],
+    pitch_jitter: 0.03,
+    gain_jitter: 0.06,
+    far_pop: 700.0,
+};
 
-/// The gun of a weapon id: our three by name, others by their class. The small machine gun is a fast pistol.
+/// The gun of a weapon id: our three by name, others by their class. The small machine gun is a fast pistol. Somebody at the gun
+/// of an army vehicle is known by its model.
 pub fn gun(weapon: &str) -> &'static Gun {
     let is = |words: &[&str]| words.iter().any(|w| weapon.contains(w));
     if is(&["brant", "shotgun"]) {
         &SHOTGUN
+    } else if is(&["heavy", "mounted", "army_"]) {
+        &HEAVY
     } else if is(&["corvid", "rifle", "carbine"]) {
         &RIFLE
     } else {

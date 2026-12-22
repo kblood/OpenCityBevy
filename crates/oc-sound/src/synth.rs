@@ -72,8 +72,8 @@ pub fn scanner() -> Vec<f32> {
     })
 }
 
-/// Two trilled blasts near 3 kHz.
-pub fn whistle() -> Vec<f32> {
+/// Two trilled blasts near 3 kHz: a police whistle.
+pub fn pea_whistle() -> Vec<f32> {
     make(0.62, |t| {
         let (local, length) = if t < 0.24 { (t, 0.2) } else { (t - 0.28, 0.32) };
         // The pea's flutter: 28 Hz, 160 Hz to each side.
@@ -336,6 +336,304 @@ pub fn phone() -> Vec<f32> {
         let tone = if (t * 16.0).fract() < 0.5 { 1175.0 } else { 1397.0 };
         sine(tone, t) * 0.25 * on
     })
+}
+
+// ---- lasting sounds of engines, boats and water -------------------------------------------------------------------------
+
+/// Noise between two one-pole filters: `fast` and `slow` are their shares for each sample.
+fn band(seed: u64, fast: f32, slow: f32) -> impl FnMut() -> f32 {
+    let mut dice = Chance(seed);
+    let (mut a, mut b) = (0.0, 0.0);
+    move || {
+        a += (dice.noise() - a) * fast;
+        b += (a - b) * slow;
+        a - b
+    }
+}
+
+/// A loop without a seam: `at` gets the time and a noise that closes on itself. Its tones must run whole cycles in `seconds`.
+fn around(seconds: f32, mut noise: impl FnMut() -> f32, mut at: impl FnMut(f32, f32) -> f32) -> Vec<f32> {
+    const FADE: f32 = 0.25;
+    let long = (0..((seconds + FADE) * R).round() as usize).map(|_| noise()).collect();
+    seam(long, FADE).into_iter().enumerate().map(|(i, n)| at(i as f32 / R, n).clamp(-1.0, 1.0)).collect()
+}
+
+/// A tone with its overtones, each with its strength.
+fn buzz(hz: f32, t: f32, strengths: &[f32]) -> f32 {
+    strengths.iter().enumerate().map(|(i, s)| s * sine(hz * (i + 1) as f32, t)).sum()
+}
+
+/// Smooth beats from 0 to 1, `hz` a second; the higher `sharp`, the shorter.
+fn pulse(hz: f32, t: f32, sharp: f32) -> f32 {
+    (0.5 + 0.5 * (TAU * (hz * t).fract()).cos()).powf(sharp)
+}
+
+/// Something struck at time 0 that rings at `hz`.
+fn ring(hz: f32, t: f32, fade: f32) -> f32 {
+    if t < 0.0 { 0.0 } else { sine(hz, t) * (-t * fade).exp() }
+}
+
+/// Air that rises through water: each `(start, hertz)` is a bubble whose note slides up.
+fn bubbles(t: f32, list: &[(f32, f32)]) -> f32 {
+    let one = |&(start, hz): &(f32, f32)| {
+        let local = t - start;
+        if local < 0.0 { 0.0 } else { (TAU * hz * (local + 3.0 * local * local)).sin() * (-local * 22.0).exp() * (local * 300.0).min(1.0) }
+    };
+    list.iter().map(one).sum()
+}
+
+/// Wood or rope under strain, from time 0 for a third of a second.
+fn creak(t: f32) -> f32 {
+    if !(0.0..0.34).contains(&t) {
+        return 0.0;
+    }
+    pulse(34.0, t + 0.6 * t * t, 5.0) * buzz(310.0, t, &[1.0, 0.6, 0.5]) * envelope(t, 0.34, 0.06, 0.12)
+}
+
+/// A two-stroke at the stern, half of it under water. Pitch 1 is about three quarters of full throttle.
+pub fn outboard() -> Vec<f32> {
+    around(1.0, band(101, 0.3, 0.03), |t, n| {
+        let engine = buzz(72.0, t, &[0.5, 0.9, 0.7, 0.55, 0.6, 0.35, 0.3, 0.2, 0.15, 0.1]) * (0.8 + 0.2 * sine(36.0, t));
+        (engine * 0.9).tanh() * 0.4 + n * (0.25 + 0.6 * pulse(36.0, t, 2.0))
+    })
+}
+
+/// Higher and sharper, with the jet's hiss.
+pub fn jetski() -> Vec<f32> {
+    around(1.0, band(102, 0.6, 0.12), |t, n| {
+        let engine = buzz(118.0, t, &[0.8, 0.7, 0.8, 0.5, 0.45, 0.4, 0.25, 0.2]) * (0.85 + 0.15 * sine(59.0, t));
+        (engine * 0.9).tanh() * 0.36 + n * 0.32
+    })
+}
+
+/// The big fan of an airboat: blades that tear the air over a car engine.
+pub fn airboat() -> Vec<f32> {
+    around(1.0, band(103, 0.25, 0.01), |t, n| {
+        let blades = buzz(88.0, t, &[1.0, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.25]);
+        let engine = buzz(44.0, t, &[0.5, 0.0, 0.6, 0.0, 0.4]);
+        ((blades + engine) * 0.8).tanh() * 0.42 + n * (0.25 + 0.8 * pulse(88.0, t, 3.0))
+    })
+}
+
+/// A light aeroplane's propeller and engine, 90 beats a second.
+pub fn propeller() -> Vec<f32> {
+    around(1.0, band(104, 0.2, 0.01), |t, n| {
+        let blades = buzz(90.0, t, &[1.0, 0.7, 0.55, 0.4, 0.3, 0.2, 0.12]);
+        let engine = buzz(45.0, t, &[0.35, 0.0, 0.3, 0.0, 0.2]);
+        ((blades + engine) * 0.8).tanh() * 0.45 + n * (0.2 + 0.4 * pulse(90.0, t, 2.0))
+    })
+}
+
+/// A big slow diesel: 25 knocks a second from four uneven cylinders, and the exhaust. For ships and heavy vehicles.
+pub fn diesel() -> Vec<f32> {
+    around(1.6, band(105, 0.15, 0.01), |t, n| {
+        let beat = t * 25.0;
+        let (local, strength) = (beat.fract() / 25.0, [1.0, 0.78, 0.92, 0.7][beat as usize % 4]);
+        let knock = ring(75.0, local, 40.0) + 0.45 * ring(190.0, local, 75.0) + 0.2 * ring(870.0, local, 150.0);
+        (knock * strength * 1.1 + 0.25 * sine(50.0, t) + 0.15 * sine(100.0, t)) * 0.47 + n * (0.12 + 0.47 * pulse(25.0, t, 2.0))
+    })
+}
+
+/// Cloth in the wind, and a boom that creaks.
+pub fn sail() -> Vec<f32> {
+    around(4.0, band(106, 0.1, 0.01), |t, n| {
+        let wind = 0.7 + 0.3 * sine(0.25, t) + 0.3 * pulse(1.25, t, 6.0) * pulse(9.0, t, 1.0);
+        n * wind * 1.1 + (creak(t - 1.1) + 0.7 * creak(t - 2.9)) * 0.2
+    })
+}
+
+/// A pull on the oars every 2.4 seconds: the rowlocks, the blades, the drops.
+pub fn oars() -> Vec<f32> {
+    around(2.4, band(107, 0.3, 0.06), |t, n| {
+        let pull = envelope(t - 0.25, 0.8, 0.12, 0.6).powi(2);
+        let drops = bubbles(t, &[(1.32, 900.0), (1.47, 1150.0), (1.6, 820.0), (1.81, 1020.0)]);
+        n * (0.06 + 1.1 * pull) + (creak(t - 0.1) + 0.8 * creak(t - 1.15)) * 0.25 + drops * 0.12
+    })
+}
+
+/// Water torn open by a hull or a float.
+pub fn wash() -> Vec<f32> {
+    around(2.0, band(108, 0.45, 0.05), |t, n| n * (0.8 + 0.15 * sine(1.5, t) + 0.12 * sine(3.5, t)))
+}
+
+/// Water round somebody who swims or treads water.
+pub fn swim() -> Vec<f32> {
+    around(3.0, band(109, 0.18, 0.03), |t, n| {
+        let laps = 0.25 + pulse(1.0, t, 3.0) + 0.6 * pulse(1.0, t + 0.37, 6.0);
+        n * laps * 0.9 + bubbles(t, &[(0.6, 420.0), (1.5, 520.0), (1.62, 610.0), (2.4, 380.0)]) * 0.08
+    })
+}
+
+/// What is left of the world with the head under water: a dull pressure and bubbles.
+pub fn underwater() -> Vec<f32> {
+    let list =
+        [(0.3, 260.0), (0.42, 340.0), (0.5, 300.0), (1.7, 210.0), (1.79, 280.0), (2.9, 330.0), (3.0, 240.0), (3.09, 390.0), (3.2, 290.0)];
+    around(4.0, band(110, 0.02, 0.002), move |t, n| n * 3.0 * (0.85 + 0.15 * sine(0.5, t)) + bubbles(t, &list) * 0.2)
+}
+
+/// The same beat as [`rotor`], as it comes from far away: only the thumps.
+pub fn rotor_far() -> Vec<f32> {
+    around(2.0, band(111, 0.03, 0.005), |t, n| pulse(11.0, t, 6.0) * (0.55 * sine(44.0, t) + 0.22 * sine(88.0, t) + n * 1.6) + n * 0.4)
+}
+
+/// Steel tracks: links over the wheels, a squeal, and the ground under them.
+pub fn tracks() -> Vec<f32> {
+    around(1.0, band(112, 0.12, 0.01), |t, n| {
+        let beat = t * 14.0;
+        let (local, strength) = (beat.fract() / 14.0, 0.6 + 0.4 * ((beat as usize * 5) % 7) as f32 / 6.0);
+        let link = ring(1240.0, local, 90.0) + 0.7 * ring(2130.0, local, 130.0) + 1.6 * ring(140.0, local, 60.0);
+        link * strength * 0.3 + buzz(760.0, t, &[1.0, 0.4]) * pulse(2.0, t, 4.0) * 0.07 + n * (0.7 + 0.6 * pulse(14.0, t, 2.0))
+    })
+}
+
+/// One rising howl a second.
+fn howl(t: f32) -> f32 {
+    let local = t.fract();
+    // The note climbs from 380 to 760 Hz in 0.85 seconds.
+    let phase = TAU * (380.0 * local + 0.5 * 380.0 / 0.85 * local * local);
+    (2.5 * phase.sin()).tanh() * 0.42 * envelope(local, 0.86, 0.015, 0.04)
+}
+/// The alarm of a guarded place, for as long as it lasts.
+pub fn klaxon() -> Vec<f32> {
+    make(1.0, howl)
+}
+/// The same as one call of six seconds.
+pub fn alarm() -> Vec<f32> {
+    make(6.0, howl)
+}
+
+// ---- short ones ---------------------------------------------------------------------------------------------------------
+
+/// Something heavy falls into the water.
+pub fn plunge() -> Vec<f32> {
+    let mut spray = band(121, 0.45, 0.04);
+    let mut deep = band(122, 0.06, 0.004);
+    make(1.8, |t| {
+        let thump = sine(42.0 + 40.0 * (-t * 12.0).exp(), t) * (-t * 9.0).exp();
+        let fall = envelope(t - 0.25, 1.3, 0.2, 1.1).powi(2);
+        (thump * 0.5 + deep() * 1.7 * (-t * 5.0).exp() + spray() * (0.8 * (-t * 7.0).exp() + 0.35 * fall)) * envelope(t, 1.8, 0.006, 0.1)
+    })
+}
+
+/// An arm through the water, or a leg.
+pub fn stroke() -> Vec<f32> {
+    let mut water = band(123, 0.3, 0.05);
+    make(0.5, |t| {
+        let swell = (std::f32::consts::PI * (t / 0.5).sqrt()).sin().max(0.0).powi(2);
+        water() * 1.1 * swell + bubbles(t, &[(0.2, 540.0), (0.27, 700.0)]) * 0.12 * envelope(t, 0.5, 0.01, 0.1)
+    })
+}
+
+/// Under the surface: the water closes over the ears.
+pub fn dive() -> Vec<f32> {
+    let mut deep = band(124, 0.07, 0.005);
+    let list = [(0.12, 240.0), (0.2, 330.0), (0.27, 280.0), (0.36, 420.0), (0.47, 350.0), (0.6, 470.0), (0.74, 390.0)];
+    make(1.2, |t| (deep() * 2.6 * (-t * 5.0).exp() + bubbles(t, &list) * 0.3) * envelope(t, 1.2, 0.02, 0.2))
+}
+
+/// One drop.
+pub fn drip() -> Vec<f32> {
+    make(0.16, |t| bubbles(t, &[(0.0, 950.0), (0.05, 1300.0)]) * 0.5 * envelope(t, 0.16, 0.002, 0.03))
+}
+
+/// Air at last: breath drawn in through an open mouth. Only air, no voice.
+pub fn gasp() -> Vec<f32> {
+    let (mut mouth, mut chest) = (band(125, 0.5, 0.18), band(126, 0.2, 0.05));
+    make(0.95, |t| {
+        let (draw, out) = (envelope(t, 0.45, 0.3, 0.06), envelope(t - 0.52, 0.42, 0.05, 0.35));
+        mouth() * 0.9 * draw * draw + chest() * 0.6 * out * out
+    })
+}
+
+/// The reed of a stall warning; asked for every 0.45 seconds it does not break off.
+pub fn stall() -> Vec<f32> {
+    make(0.46, |t| (buzz(540.0, t, &[1.0, 0.7, 0.55, 0.4, 0.3]) * 1.2).tanh() * 0.4 * envelope(t, 0.46, 0.01, 0.015))
+}
+
+/// The crack and the body of a heavy machine gun.
+pub fn heavy_crack() -> Vec<f32> {
+    let mut air = band(127, 0.8, 0.12);
+    make(0.16, |t| (air() * 1.1 * (-t * 55.0).exp() + ring(1900.0, t, 160.0) * 0.2) * envelope(t, 0.16, 0.0005, 0.03))
+}
+pub fn heavy_body() -> Vec<f32> {
+    let mut low = band(128, 0.12, 0.008);
+    make(0.5, |t| {
+        let thump = sine(58.0 + 70.0 * (-t * 45.0).exp(), t) * (-t * 14.0).exp();
+        (thump * 0.6 + low() * 1.6 * (-t * 16.0).exp()) * envelope(t, 0.5, 0.001, 0.08)
+    })
+}
+
+/// The gun of a tracked vehicle: a hard bang, the barrel ringing, the echo rolling away.
+pub fn cannon() -> Vec<f32> {
+    let (mut air, mut low) = (band(129, 0.6, 0.06), band(130, 0.04, 0.003));
+    make(2.6, |t| {
+        let thump = sine(40.0 + 75.0 * (-t * 18.0).exp(), t) * (-t * 6.5).exp();
+        let barrel = (ring(212.0, t, 7.0) + 0.6 * ring(347.0, t, 9.0)) * 0.12;
+        let roll = low() * 2.4 * (-t * 1.7).exp() * (t * 12.0).min(1.0);
+        (thump * 0.55 + air() * 0.8 * (-t * 22.0).exp() + barrel + roll) * envelope(t, 2.6, 0.001, 0.1)
+    })
+}
+
+/// A smoke grenade: it lands, pops and blows off.
+pub fn smoke() -> Vec<f32> {
+    let mut air = band(131, 0.6, 0.12);
+    make(5.0, |t| {
+        let can = [0.0, 0.16, 0.27].map(|at| ring(1450.0, t - at, 60.0) + 0.6 * ring(2310.0, t - at, 80.0));
+        let pop = ring(130.0, t - 0.5, 30.0) * 0.5;
+        let blow = envelope(t - 0.5, 4.5, 0.03, 3.2);
+        (can[0] + 0.5 * can[1] + 0.25 * can[2]) * 0.25 * (t * 800.0).min(1.0) + pop + air() * 0.42 * blow
+    })
+}
+
+/// A safe gives in: the bolts, the handle, the thick door.
+pub fn safe() -> Vec<f32> {
+    let mut air = band(132, 0.1, 0.01);
+    make(1.3, |t| {
+        let bolt = |at: f32| ring(170.0, t - at, 28.0) * 0.6 + ring(980.0, t - at, 90.0) * 0.25 + ring(2300.0, t - at, 140.0) * 0.12;
+        let door = ring(68.0, t - 0.85, 11.0) * 0.6 + if t > 0.85 { air() * 1.3 * (-(t - 0.85) * 16.0).exp() } else { 0.0 };
+        (bolt(0.0) + 0.7 * bolt(0.13) + creak(t - 0.42) * 0.16 + door) * envelope(t, 1.3, 0.001, 0.1)
+    })
+}
+
+/// The dial of a safe, three marks further.
+pub fn safe_dial() -> Vec<f32> {
+    notes(0.26, 130.0, &[(0.0, 1900.0), (0.08, 1750.0), (0.16, 1950.0)])
+}
+
+/// Somebody whistles through their lips to be noticed: up, then down.
+pub fn whistle() -> Vec<f32> {
+    let (mut phase, mut air) = (0.0f32, band(133, 0.7, 0.3));
+    make(0.78, |t| {
+        let (hz, loud) = if t < 0.32 {
+            (1300.0 + 650.0 * (t / 0.32), envelope(t, 0.31, 0.03, 0.05))
+        } else {
+            (1950.0 - 520.0 * ((t - 0.38) / 0.4).max(0.0), envelope(t - 0.38, 0.4, 0.03, 0.12))
+        };
+        phase = (phase + (hz + 12.0 * sine(6.0, t)) / R).fract();
+        ((TAU * phase).sin() + 0.08 * (2.0 * TAU * phase).sin() + air() * 0.12) * 0.42 * loud
+    })
+}
+
+/// A foot on planks.
+pub fn wood_step() -> Vec<f32> {
+    let mut sole = band(134, 0.2, 0.02);
+    make(0.2, |t| {
+        (ring(128.0, t, 34.0) * 0.55 + ring(265.0, t, 55.0) * 0.2 + sole() * 1.2 * (-t * 60.0).exp()) * envelope(t, 0.2, 0.002, 0.03)
+    })
+}
+
+/// A boat's hollow side against something.
+pub fn hull() -> Vec<f32> {
+    let mut rub = band(135, 0.2, 0.02);
+    make(0.6, |t| {
+        let side = ring(88.0, t, 12.0) * 0.6 + ring(203.0, t, 18.0) * 0.3 + ring(431.0, t, 30.0) * 0.12;
+        (side + rub() * 1.3 * (-t * 20.0).exp()) * 0.8 * envelope(t, 0.6, 0.002, 0.08)
+    })
+}
+
+/// The radio's news: a wire that ticks, then three notes.
+pub fn jingle() -> Vec<f32> {
+    notes(1.6, 5.0, &[(0.0, 784.0), (0.1, 784.0), (0.2, 784.0), (0.34, 1175.0), (0.54, 988.0), (0.74, 1319.0), (0.74, 659.0)])
 }
 
 /// A station's four notes, then the wordless murmur of somebody reading `text`: a buzz through two vowel tones for each

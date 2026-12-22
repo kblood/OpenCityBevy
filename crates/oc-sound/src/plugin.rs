@@ -7,12 +7,12 @@ use crate::desk::{self, BLOCK, Clip, Command, Desk, OPEN};
 use crate::drive::{self, Engine, Make};
 use crate::guns::{self, Gun};
 use crate::mix::{self, Duck, Ear, Place};
-use crate::radio::{self, Station};
+use crate::radio::{self, Cue, News, Station};
 use crate::stage::{Scene, Spec, Stage};
 use crate::steps::{self, Foot, Ground, Walker};
 use crate::synth::{self, Chance};
 use crate::table::{self, Sound, Takes};
-use crate::wants::{Group, Hum, Lightning, Muted, RadioNow, Volumes, Wields};
+use crate::wants::{Group, Hum, Lightning, Muted, RadioNews, RadioNow, Volumes, Wields};
 use bank::Bank;
 use bevy::audio::{AddAudioSource, AudioPlayer, AudioPlugin, AudioSink, AudioSource, ChannelCount, Decodable, SampleRate, Source};
 use bevy::ecs::system::SystemParam;
@@ -42,6 +42,7 @@ impl Plugin for SoundPlugin {
         app.init_resource::<Volumes>()
             .init_resource::<RadioNow>()
             .add_message::<Lightning>()
+            .add_message::<RadioNews>()
             .insert_resource(Studio::new(quiet))
             .add_systems(Update, (listen, answer, cars, steps, city, car_radio, send).chain().in_set(Phase::Show));
     }
@@ -124,6 +125,8 @@ fn open(mut commands: Commands, mut studio: ResMut<Studio>, mut mixes: ResMut<As
 /// Holders of lasting sounds that are not entities.
 const CITY: u64 = u64::MAX;
 const RADIO: u64 = u64::MAX - 100;
+/// Of `CITY`, after its layers.
+const UNDER: u8 = 100;
 
 #[derive(Resource)]
 struct Studio {
@@ -139,6 +142,14 @@ struct Studio {
     player: Option<Entity>,
     /// The car the player sits in.
     ride: Option<(Entity, Make)>,
+    /// Whether that car has a radio.
+    radio: bool,
+    /// The player's head is under water.
+    under: bool,
+    /// Until when somebody's words are on the screen.
+    talk: f64,
+    /// The radio's clock, seconds since 1970; `None` for the real one.
+    wall: Option<f64>,
     /// The last take of each sound.
     takes: HashMap<&'static str, usize>,
     /// What was played a moment ago, so that two systems telling of one event are heard once.
@@ -159,6 +170,10 @@ impl Studio {
             paused: false,
             player: None,
             ride: None,
+            radio: false,
+            under: false,
+            talk: 0.0,
+            wall: None,
             takes: HashMap::new(),
             recent: vec![],
             unknown: HashSet::new(),
@@ -282,7 +297,7 @@ fn listen(
     view: Res<View>,
     sources: Option<Res<Assets<AudioSource>>>,
     player: Query<(Entity, &Body, Option<&Seated>), With<Player>>,
-    cars: Query<(&Body, &Vehicle), OnRoad>,
+    cars: Query<(&Body, &Vehicle)>,
 ) {
     let studio = &mut *studio;
     studio.dt = time.delta_secs().min(0.1);
@@ -295,6 +310,7 @@ fn listen(
     studio.player = me.map(|(e, ..)| e);
     let ride = me.and_then(|(_, _, seated)| seated).and_then(|s| Some((s.car, cars.get(s.car).ok()?)));
     studio.ride = ride.map(|(e, (_, v))| (e, Make::of(&v.model)));
+    studio.radio = ride.is_some_and(|(_, (_, v))| drive::has_radio(&v.model));
     let body = ride.map(|(_, (b, _))| b).or(me.map(|(_, b, _)| b));
     let ear = &mut studio.ear;
     // The player's place and the camera's direction: what is near the figure is near the ear, and left on the screen is left.
@@ -303,8 +319,17 @@ fn listen(
     if right != Vec3::ZERO {
         ear.right = right;
     }
-    let closed = matches!(studio.ride, Some((_, Make::Car))) as u8 as f32;
-    ear.shelter = ambience::approach(ear.shelter, closed, studio.dt, 0.25);
+    // Under water everything is as dull as in a closed car. Waves do not count, so there is some room to the still water.
+    let under = studio.ride.is_none() && steps::depth(ear.at) > if studio.under { 0.0 } else { 0.25 };
+    let closed = under || matches!(studio.ride, Some((_, Make::Car)));
+    ear.shelter = ambience::approach(ear.shelter, closed as u8 as f32, studio.dt, 0.25);
+    if under != studio.under {
+        studio.under = under;
+        studio.play(if under { "dive" } else { "stroke" }, None, 1.0, 1.0);
+    }
+    if under {
+        studio.hold((CITY, UNDER), "underwater", None, 1.0, 1.0, 0.3);
+    }
 }
 
 #[derive(SystemParam)]
@@ -328,6 +353,18 @@ struct Before {
     stars: u8,
     menu: (String, usize),
     shots: HashMap<Entity, f64>,
+    /// The last splash: where, how big and when.
+    splash: (Vec3, f32, f64),
+}
+
+/// The sound of water thrown up, by its size.
+fn splash(size: f32) -> (&'static str, f32) {
+    match size {
+        ..0.2 => ("drip", 1.0),
+        ..0.42 => ("stroke", 1.0),
+        ..1.1 => ("splash", size),
+        _ => ("plunge", (size / 2.0).clamp(0.6, 1.0)),
+    }
 }
 
 /// Turns the facts of the frame into short sounds. Blows, falls and reloads are not among them: combat asks for those by name.
@@ -339,8 +376,8 @@ fn answer(
     held: Res<Held>,
     menu: Res<Menu>,
     wanted: Res<Wanted>,
-    armed: Query<&Wields>,
-    vehicles: Query<&Body, With<Vehicle>>,
+    armed: Query<(Option<&Wields>, Option<&Seated>)>,
+    vehicles: Query<(&Body, &Vehicle)>,
 ) {
     let studio = &mut *studio;
     let town = town.as_deref();
@@ -352,12 +389,15 @@ fn answer(
         let pellet = before.shots.insert(shot.by, now).is_some_and(|t| now - t < 0.03);
         let own = studio.player == Some(shot.by);
         if !pellet {
-            let weapon = if own { held.weapon.as_str() } else { armed.get(shot.by).map_or("", |w| w.0) };
+            let (hand, seat) = armed.get(shot.by).unwrap_or_default();
+            // Whoever shoots from an army vehicle stands at its gun; the player has their own in hand.
+            let mounted = seat.and_then(|s| vehicles.get(s.car).ok()).map(|(_, v)| v.model.as_str()).filter(|m| m.starts_with("army_"));
+            let weapon = if own { held.weapon.as_str() } else { mounted.or(hand.map(|w| w.0)).unwrap_or_default() };
             studio.shoot(guns::gun(weapon), shot.from, own, town);
         }
         let (name, gain) = match shot.hit {
             Some(e) if !vehicles.contains(e) => ("body", 0.6),
-            _ if vehicles.iter().any(|car| car.at.distance(shot.to) < 2.8) => ("metal_light", 0.8),
+            _ if vehicles.iter().any(|(car, _)| car.at.distance(shot.to) < 2.8) => ("metal_light", 0.8),
             _ => ("stone", 0.8),
         };
         studio.play_late(name, Some(shot.to), gain, 1.2, shot.from.distance(shot.to) / 400.0);
@@ -368,12 +408,25 @@ fn answer(
         match e.kind {
             Fx::Blast => studio.blast(e.at, e.size),
             Fx::Glass => studio.play(if e.size > 0.6 { "glass_large" } else { "glass_small" }, Some(e.at), 1.0, 1.0),
-            Fx::Splash => studio.play("splash", Some(e.at), e.size.clamp(0.3, 1.0), 1.0),
+            Fx::Splash => {
+                // The wind of a rotor and a fire hose send a stream of them.
+                let (at, size, then) = before.splash;
+                if at.distance(e.at) > 15.0 || studio.now - then > 0.4 || e.size > size * 1.5 {
+                    before.splash = (e.at, e.size, studio.now);
+                    let (name, gain) = splash(e.size);
+                    studio.play(name, Some(e.at), gain, 1.0);
+                }
+            }
             _ => {}
         }
     }
-    for a in facts.alarm.read().filter(|a| a.kind == AlarmKind::Blast) {
-        studio.blast(a.at, 1.0);
+    for a in facts.alarm.read() {
+        match a.kind {
+            AlarmKind::Blast => studio.blast(a.at, 1.0),
+            // A vehicle's siren sounds for as long as it is on; this is a guarded place.
+            AlarmKind::Siren if a.by.is_none() && studio.stage.count("alarm") == 0 => studio.play("alarm", Some(a.at), 1.0, 1.0),
+            _ => {}
+        }
     }
     for s in facts.struck.read().filter(|s| s.speed > 1.0) {
         let gain = (s.speed / 12.0).clamp(0.3, 1.0);
@@ -417,6 +470,7 @@ fn answer(
         // The radio does not make way for itself.
         if studio.stage.count("radio") == 0 || radio_names().iter().all(|n| *n != s.who) {
             studio.duck.press(0.5, s.seconds);
+            studio.talk = studio.talk.max(studio.now + s.seconds as f64);
         }
     }
 
@@ -468,6 +522,9 @@ mod part {
     pub const FIRE: u8 = 15;
     pub const RUSH: u8 = 16;
     pub const HUM: u8 = 17;
+    /// A helicopter from afar, or a second engine.
+    pub const HUM2: u8 = 18;
+    pub const SWIM: u8 = 19;
 }
 
 /// An engine without a driver in sight goes on this long: a car waiting at a light.
@@ -482,24 +539,21 @@ fn cars(
     mut got_out: MessageReader<GotOut>,
     mut crashes: MessageReader<Crash>,
     vehicles: Query<(Entity, &Body, &Vehicle, Option<&Pedals>)>,
-    off_road: Query<&OffRoad>,
-    hums: Query<(Entity, &Body, &Hum)>,
+    hums: Query<(Entity, &Body, &Hum, Option<&Vehicle>)>,
     mut known: Local<HashMap<Entity, Heard>>,
 ) {
     let studio = &mut *studio;
     let ride = studio.ride.map(|(e, _)| e);
     let place = |car: Entity, at: Vec3| (ride != Some(car)).then_some(at + Vec3::Y * 0.8);
 
-    // What flies or floats has a `Hum` of its own; aircraft crash and burn as cars do, boats see to that themselves.
-    let boat = |v: Entity| off_road.get(v).is_ok_and(|o| *o == OffRoad::Boat);
-    for m in got_in.read().filter(|m| !off_road.contains(m.car)) {
+    for m in got_in.read() {
         let Ok((_, body, vehicle, _)) = vehicles.get(m.car) else { continue };
         let (make, at) = (Make::of(&vehicle.model), place(m.car, body.at));
         if make == Make::Car {
-            studio.play("door", at, 1.0, 1.0);
+            studio.play("door", at, 1.0, drive::door(&vehicle.model));
         }
         let heard = known.entry(m.car).or_default();
-        if m.seat == 0 && make != Make::Bicycle {
+        if m.seat == 0 && drive::starts(&vehicle.model) {
             if heard.on <= 0.0 && m.pulled_out.is_none() {
                 heard.engine.start();
                 studio.play_late("starter", at, 1.0, if make == Make::Car { 1.0 } else { 1.25 }, 0.15);
@@ -507,18 +561,20 @@ fn cars(
             heard.on = IDLES;
         }
     }
-    for m in got_out.read().filter(|m| !off_road.contains(m.car)) {
+    for m in got_out.read() {
         let Ok((_, body, vehicle, _)) = vehicles.get(m.car) else { continue };
         let (make, at) = (Make::of(&vehicle.model), place(m.car, body.at));
         if make == Make::Car {
-            studio.play_late("door", at, 1.0, 0.95, 0.35);
+            studio.play_late("door", at, 1.0, 0.95 * drive::door(&vehicle.model), 0.35);
         }
         if let Some(heard) = known.get_mut(&m.car).filter(|h| vehicle.seats[0].is_none() && h.on > 0.0) {
             heard.on = 0.0;
-            studio.play("shutdown", at, 1.0, if make == Make::Car { 1.0 } else { 1.25 });
+            if drive::starts(&vehicle.model) {
+                studio.play("shutdown", at, 1.0, if make == Make::Car { 1.0 } else { 1.25 });
+            }
         }
     }
-    for m in crashes.read().filter(|m| !boat(m.car)) {
+    for m in crashes.read() {
         let Ok((_, _, vehicle, _)) = vehicles.get(m.car) else { continue };
         let heard = known.entry(m.car).or_default();
         // Scraping along a wall sends one after another; only a much harder one breaks through.
@@ -535,8 +591,7 @@ fn cars(
         }
     }
 
-    let mut near: Vec<_> =
-        vehicles.iter().filter(|v| !boat(v.0)).map(|v| (v.1.at.distance(studio.ear.at), v)).filter(|(d, _)| *d < 170.0).collect();
+    let mut near: Vec<_> = vehicles.iter().map(|v| (v.1.at.distance(studio.ear.at), v)).filter(|(d, _)| *d < 170.0).collect();
     near.sort_by(|a, b| a.0.total_cmp(&b.0));
     let (mut engines, mut sirens, mut fires, mut skids) = (0, 0, 0, 0);
     for (distance, (car, body, vehicle, pedals)) in near {
@@ -548,10 +603,8 @@ fn cars(
         let pitch = if own { 1.0 } else { mix::passing(&studio.ear, body.at, body.velocity) };
 
         // Traffic may drive without a person in the seat.
-        let wheels = !off_road.contains(car);
-        let driven = wheels
-            && (vehicle.seats[0].is_some()
-                || speed.abs() > 0.5 && matches!(vehicle.keeper, Keeper::Civilian | Keeper::Police | Keeper::Story));
+        let driven =
+            vehicle.seats[0].is_some() || speed.abs() > 0.5 && matches!(vehicle.keeper, Keeper::Civilian | Keeper::Police | Keeper::Story);
         heard.on = if vehicle.shape <= 0.0 && vehicle.on_fire {
             0.0
         } else if driven {
@@ -560,7 +613,19 @@ fn cars(
             (heard.on - clock.dt).max(0.0)
         };
         let pedals = pedals.copied().unwrap_or_default();
-        if engines < 6 && distance < 120.0 && (heard.on > 0.0 || make == Make::Bicycle) {
+        let wheels = !matches!(make, Make::Boat | Make::Aircraft);
+        if !wheels && distance < 70.0 && speed.abs() > 0.5 {
+            // The hull of a boat, the floats of a seaplane, or the wheels of an aircraft on the ground.
+            let along = match ambience::water_level(body.at.xz()) {
+                Some(level) if make == Make::Boat || (body.at.y - level).abs() < 0.8 => Some(drive::wash(speed)),
+                None if body.at.y < 0.3 => Some(drive::roll(&vehicle.model, speed)),
+                _ => None,
+            };
+            if let Some(l) = along {
+                studio.hold((holder, part::ROLL), l.name, at, l.gain, l.pitch * pitch, 0.2);
+            }
+        }
+        if wheels && engines < 6 && distance < 120.0 && (heard.on > 0.0 || make == Make::Bicycle) {
             engines += 1;
             let throttle = if pedals.drive != 0.0 || own {
                 // Backwards is throttle too, once the car has stopped.
@@ -575,7 +640,9 @@ fn cars(
                 heard.engine.step(make, speed, throttle, clock.dt);
                 let gain = heard.engine.gain();
                 let (rpm, load) = (heard.engine.rpm, heard.engine.load);
-                let mut layers = if make == Make::Car {
+                let mut layers = if let Some(heavy) = drive::heavy_layer(&vehicle.model, rpm) {
+                    vec![heavy]
+                } else if make == Make::Car {
                     drive::car_layers(&vehicle.model, rpm, load).to_vec()
                 } else {
                     drive::motorcycle_layers(rpm, load).to_vec()
@@ -583,7 +650,7 @@ fn cars(
                 layers.iter_mut().for_each(|l| l.gain *= gain);
                 layers
             };
-            if !own {
+            if !own && layers.len() > 2 {
                 // Two loops are enough for a car that passes.
                 let mut gains: Vec<f32> = layers.iter().map(|l| l.gain).collect();
                 gains.sort_by(|a, b| b.total_cmp(a));
@@ -593,7 +660,7 @@ fn cars(
                 studio.hold((holder, i as u8), l.name, at, l.gain, l.pitch * pitch, 0.12);
             }
             if speed.abs() > 0.5 {
-                let roll = drive::tyre_roll(speed);
+                let roll = drive::roll(&vehicle.model, speed);
                 let gain = roll.gain * (1.0 + 0.5 * weather.wet) * if own && make == Make::Car { 0.6 } else { 1.0 };
                 studio.hold((holder, part::ROLL), roll.name, at, gain, roll.pitch * pitch, 0.15);
             }
@@ -605,9 +672,9 @@ fn cars(
         }
         heard.speed = speed;
 
-        if wheels && skids < 3 && distance < 90.0 && make != Make::Bicycle {
+        if skids < 3 && distance < 90.0 && matches!(make, Make::Car | Make::Motorcycle) && vehicle.model != "army_tracked" {
             let slide = drive::skid(body.velocity, body.yaw, pedals.drive, pedals.handbrake, weather.wet);
-            if slide > 0.08 && town.as_ref().is_none_or(|t| steps::ground(&t.city, body.at) != Ground::Grass) {
+            if slide > 0.08 && town.as_ref().is_none_or(|t| matches!(steps::ground(&t.city, body.at), Ground::Road | Ground::Pavement)) {
                 skids += 1;
                 studio.hold((holder, part::SKID), "skid", at, slide, (0.85 + 0.3 * slide) * pitch, 0.12);
             }
@@ -646,9 +713,26 @@ fn cars(
     }
     known.retain(|car, _| vehicles.contains(*car));
 
-    for (e, body, hum) in &hums {
-        let pitch = hum.pitch * mix::passing(&studio.ear, body.at, body.velocity);
-        studio.hold((e.to_bits(), part::HUM), hum.sound, Some(body.at + Vec3::Y), hum.volume, pitch, 0.3);
+    for (e, body, hum, vehicle) in &hums {
+        let model = vehicle.map_or("", |v| v.model.as_str());
+        let (name, factor) = drive::voice(model, hum.sound);
+        if table::sound(name).is_none_or(|s| !s.looped) {
+            if studio.unknown.insert(name.into()) {
+                warn!("no lasting sound is called {name:?}");
+            }
+            continue;
+        }
+        let (key, at) = (e.to_bits(), Some(body.at + Vec3::Y));
+        let pitch = hum.pitch * factor * mix::passing(&studio.ear, body.at, body.velocity);
+        if name == "rotor" {
+            // From afar only the thumps are left.
+            let far = drive::far_share(body.at.distance(studio.ear.at));
+            studio.hold((key, part::HUM2), "rotor_far", at, hum.volume * far, pitch, 0.3);
+        } else if model.contains("twin") {
+            // Two engines never run quite alike.
+            studio.hold((key, part::HUM2), name, at, hum.volume * 0.7, pitch * 1.017, 0.3);
+        }
+        studio.hold((key, part::HUM), name, at, hum.volume, pitch, 0.3);
     }
 }
 
@@ -675,16 +759,31 @@ fn steps(
         if matches!(act, Some(Act::Limp | Act::Sit)) {
             continue;
         }
-        let Some(foot) = walkers.entry(who).or_default().step(body.velocity, clock.dt) else { continue };
         let own = studio.player == Some(who);
+        if steps::depth(body.at) > steps::SWIMS {
+            // Hard strokes splash by themselves; this is the water round everybody who swims.
+            if !(own && studio.under) {
+                let gain = 0.4 + 0.6 * (body.velocity.length() / 1.5).min(1.0);
+                let at = (!own).then_some(body.at + Vec3::Y * 1.4);
+                studio.hold((who.to_bits(), part::SWIM), "swim", at, gain, 1.0, 0.4);
+            }
+            continue;
+        }
+        let Some(foot) = walkers.entry(who).or_default().step(body.velocity, clock.dt) else { continue };
         let at = (!own).then_some(body.at + Vec3::Y * 0.1);
         let (gain, pitch) = match foot {
             Foot::Step(gain) => (gain * if own && pressed.is(Action::Crouch) { 0.35 } else { 1.0 }, 1.0),
             Foot::Land(gain) => (gain.max(0.5) * 1.3, 0.8),
         };
         let ground = town.as_ref().map_or(Ground::Pavement, |t| steps::ground(&t.city, body.at));
-        studio.play(if ground == Ground::Grass { "step_grass" } else { "step_stone" }, at, gain, pitch);
-        if ground != Ground::Grass && weather.wet > 0.4 {
+        let name = match ground {
+            Ground::Grass => "step_grass",
+            Ground::Wood => "step_wood",
+            Ground::Water => "stroke",
+            Ground::Road | Ground::Pavement => "step_stone",
+        };
+        studio.play(name, at, gain, pitch);
+        if !matches!(ground, Ground::Grass | Ground::Water) && weather.wet > 0.4 {
             studio.play("step_wet", at, gain * weather.wet, pitch);
         }
         if matches!(foot, Foot::Land(gain) if gain > 0.6) {
@@ -775,6 +874,7 @@ struct Receiver {
     words: (String, String),
     /// The break whose words are on the screen.
     said: String,
+    news: News,
 }
 
 fn car_radio(
@@ -786,16 +886,19 @@ fn car_radio(
     mut shown: ResMut<RadioNow>,
     mut notices: MessageWriter<Notice>,
     mut says: MessageWriter<Say>,
+    mut told: MessageReader<RadioNews>,
     mut set: Local<Receiver>,
 ) {
     let (studio, set) = (&mut *studio, &mut *set);
+    told.read().for_each(|n| set.news.add(n.clone()));
     if set.stations.is_empty() {
         set.stations = radio::stations();
     }
-    let car = studio.ride.filter(|(_, make)| *make == Make::Car).map(|(car, _)| car);
+    let car = studio.ride.filter(|_| studio.radio).map(|(car, _)| car);
     let entered = car.is_some() && car != set.car;
     set.car = car;
     let Some(car) = car else {
+        set.news.cut();
         shown.set_if_neq(RadioNow::default());
         studio.bank.forget(&["radio/", "talk/"], &[]);
         return;
@@ -814,19 +917,21 @@ fn car_radio(
     let dial = *dial;
     if turned || entered {
         set.since = studio.now;
+        set.news.tuned();
         let text = dial.map(|i| format!("{} {}", set.stations[i].frequency, set.stations[i].name));
         if let Some(text) = text.or_else(|| turned.then(|| "Radio off".into())) {
             notices.write(Notice { text, big: false });
         }
     }
     let Some(index) = dial else {
+        set.news.cut();
         shown.set_if_neq(RadioNow::default());
         studio.bank.forget(&["radio/", "talk/"], &[]);
         return;
     };
 
     let station = &set.stations[index];
-    let wall = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs_f64();
+    let wall = studio.wall.unwrap_or_else(|| SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs_f64());
     let now = station.on_air(wall);
     let next = station.on_air(wall + now.left + 0.05);
     let key = |air: &radio::OnAir| match air.line {
@@ -849,7 +954,23 @@ fn car_radio(
     }
     studio.bank.forget(&["radio/", "talk/"], &[&keys[0], &keys[1]]);
 
-    let title = if now.line.is_none() { station.tracks[now.track].title.clone() } else { String::new() };
+    let music = if now.line.is_none() { now.left as f32 } else { 0.0 };
+    let quiet = studio.now > studio.talk + 1.0;
+    match set.news.step(&station.id, music, quiet, if studio.paused { 0.0 } else { studio.dt }) {
+        Some(Cue::Jingle) => studio.play("jingle", None, 1.0, 1.0),
+        Some(Cue::Words(text, seconds)) => {
+            says.write(Say { who: station.name.clone(), text, seconds });
+        }
+        None => {}
+    }
+
+    let title = if set.news.on() {
+        "News".into()
+    } else if now.line.is_none() {
+        station.tracks[now.track].title.clone()
+    } else {
+        String::new()
+    };
     shown.set_if_neq(RadioNow { station: station.name.clone(), frequency: station.frequency.clone(), title, colour: station.colour() });
     // The words come after the station's four notes.
     if now.line.is_some() && set.words.0 == keys[0] && set.said != keys[0] && (1.2..4.0).contains(&now.at) && !studio.paused {
@@ -863,7 +984,7 @@ fn car_radio(
     {
         let spec = Spec {
             rank: 4,
-            gain: station.gain * 0.8 * come.min(1.0) * if studio.paused { 0.3 } else { 1.0 },
+            gain: station.gain * 0.8 * come.min(1.0) * set.news.level() * if studio.paused { 0.3 } else { 1.0 },
             cutoff: if studio.paused { 900.0 } else { OPEN },
             from: now.at as f32,
             always: true,
