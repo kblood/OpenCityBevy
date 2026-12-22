@@ -186,6 +186,36 @@ fn the_pool_keeps_its_caps_and_empties() {
 }
 
 #[test]
+fn a_firework_is_a_wide_ball_that_lights_the_beach_and_costs_less_in_the_smallest_picture() {
+    let atlas = art::Faces::default().pack();
+    let (at, eye) = (Vec3::Y * 90.0, Vec3::new(0.0, 1.5, 100.0));
+    for (fine, bits, most) in [(true, 66, 256), (false, 30, 100)] {
+        let mut pool = Pool::default();
+        pool.firework(at, 0x62b8ff, 1.0, fine, 1.0);
+        assert_eq!((pool.bits(), pool.lights()), (bits, 1));
+        let [place, light] = pool.spots(eye, &[])[0];
+        assert!(place.w > at.distance(eye) + 50.0 && light.z > 0.8 && light.z > 2.0 * light.x, "blue, as far as the beach");
+        // Its stars fly about twenty metres in that time, and the shine round them is gone.
+        (0..84).for_each(|_| pool.step(1.0 / 60.0, Vec2::ZERO));
+        let mut out = Shape::default();
+        pool.draw(eye, [Vec3::X, Vec3::Y], &atlas, &mut out);
+        let (low, high) = out.bounds();
+        assert!((26.0..52.0).contains(&(high.x - low.x)) && low.y > 55.0 && high.y < 120.0, "{low} {high}");
+        // A whole evening of them, one every 0.9 seconds.
+        for i in 0..600 {
+            if i % 54 == 0 {
+                pool.firework(at, 0xff5a4a, 1.8, fine, 1.0);
+            }
+            pool.step(1.0 / 60.0, Vec2::ZERO);
+            assert!(pool.bits() <= most && pool.lights() <= 2);
+        }
+    }
+    let mut pool = Pool::default();
+    pool.firework(at, 0xffffff, 0.12, true, 1.0);
+    assert_eq!((pool.bits(), pool.lights()), (1, 0), "the spark that climbs");
+}
+
+#[test]
 fn smoke_is_thin_before_the_camera_and_never_hides_most_of_the_picture() {
     let atlas = art::Faces::default().pack();
     // The camera looks along -Z.
