@@ -95,3 +95,8 @@ play/horses.txt 300
 play/horses-own.txt 260
 play/horses-games.txt 240
 play/horses-race.txt 300
+play/zoo.txt 300
+play/zoo-jobs.txt 240
+play/zoo-visit.txt 240
+play/zoo-gates.txt 240
+play/zoo-night.txt 240

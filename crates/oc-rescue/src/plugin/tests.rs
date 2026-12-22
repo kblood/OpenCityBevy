@@ -187,6 +187,29 @@ fn an_ambulance_comes_only_after_a_call_and_the_patient_gets_up() {
     assert_eq!(g.count::<Hand>(), 0);
 }
 
+/// No street leads to the middle of the block here, and the crew has a long way in and out again.
+#[test]
+fn medics_walk_into_a_yard_and_the_ambulance_waits_for_them() {
+    let mut g = Game::new();
+    let mut world = Solids::from_boxes(vec![]);
+    world.yards.push(oc_city::collide::Yard { stop: |p| (p.length() < 60.0).then_some(Vec2::new(0.0, -97.0)), next: |_, to| to });
+    g.app.world_mut().resource_mut::<Town>().solids = Arc::new(world);
+    let hurt = g.body(Role::Civilian, 0.0, 10.0);
+    g.put(Role::Civilian, 8.0, 14.0);
+    assert!(g.until(120.0, both_kneel), "{:?}", g.units());
+    assert!(g.until(12.0, |g| g.app.world().get::<Dead>(hurt).is_none()));
+    let mut lost = false;
+    assert!(
+        g.until(220.0, |g| {
+            lost |= g.units().iter().any(|u| u.1 == Duty::Lost);
+            g.units().is_empty()
+        }),
+        "it does not go home: {:?}",
+        g.units()
+    );
+    assert!(!lost && g.count::<Hand>() == 0);
+}
+
 /// A tow driver looks like anybody in the street.
 #[test]
 fn one_of_our_own_who_gets_up_again_stays_ours() {

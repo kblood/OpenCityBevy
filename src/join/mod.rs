@@ -46,6 +46,7 @@ pub mod water;
 pub mod wildlife;
 pub mod wilds;
 pub mod workshop;
+pub mod zoo;
 
 /// All joins but the drawing, which is [`shapes::ShapesPlugin`]. Add it after the systems.
 pub struct JoinPlugin {
@@ -144,5 +145,6 @@ impl Plugin for JoinPlugin {
         app.add_plugins(birds::BirdsJoin);
         app.add_plugins(wildlife::WildlifeJoin);
         app.add_plugins(hunting::HuntingJoin);
+        app.add_plugins(zoo::ZooJoin);
     }
 }

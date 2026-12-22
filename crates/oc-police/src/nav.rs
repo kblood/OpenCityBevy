@@ -122,6 +122,7 @@ impl Walker {
     /// The direction to walk now, of length 1, or zero when there. `plans` is how many searches may still be made this frame.
     pub fn way(&mut self, world: &World, cars: &[Plan], at: Vec3, to: Vec2, now: f64, dt: f32, plans: &mut u32) -> Vec2 {
         let p = Vec2::new(at.x, at.z);
+        let to = world.way_on(p, to);
         if p.distance(to) < 0.25 {
             self.way.clear();
             return Vec2::ZERO;

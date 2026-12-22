@@ -3841,6 +3841,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-zoo"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "oc-zoo",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "offset-allocator"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3916,6 +3929,7 @@ dependencies = [
  "oc-wildlife",
  "oc-wilds",
  "oc-workshop",
+ "oc-zoo",
  "png",
  "serde",
  "serde_json",

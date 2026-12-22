@@ -360,10 +360,12 @@ fn lit(vehicle: &Vehicle, players: bool, driven: bool, dark: bool) -> bool {
     if players { vehicle.lights != dark } else { vehicle.lights || driven && dark }
 }
 
-/// The lamps of the hideouts, of the places for fun and out in the wilds that the shader lights: the nearest ones not too far away.
+/// The lamps of the hideouts, of the places for fun, out in the wilds and in the zoo that the shader lights: the nearest ones, not
+/// too far away.
 fn nearest(lamps: &Lamps, fun: &oc_leisure::wants::Lamps, eye: Vec3, dark: bool) -> [Vec4; BULBS] {
     let fun = fun.0.iter().map(|(at, reach)| at.extend(*reach));
-    let all = lamps.0.iter().map(|l| l.at.extend(l.reach)).chain(fun).chain(oc_wilds::lamps::near(eye).filter(|_| dark));
+    let night = oc_wilds::lamps::near(eye).chain(oc_zoo::lamps::near(eye)).filter(|_| dark);
+    let all = lamps.0.iter().map(|l| l.at.extend(l.reach)).chain(fun).chain(night);
     // One without a reach would end the shader's list.
     let mut near: Vec<(f32, Vec4)> = all.filter(|l| l.w > 0.0).map(|l| (l.truncate().distance(eye), l)).filter(|l| l.0 < 150.0).collect();
     near.sort_by(|a, b| a.0.total_cmp(&b.0));

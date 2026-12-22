@@ -25,6 +25,9 @@
 //!   `wildlife lies [metres]`: to dead game that nobody has taken along
 //! - `blip key [metres]`: sets the player down so far from a mark on the map whose key has these letters, such as `hunting/job`;
 //!   `catch s text`: runs after the nearest person until the hint line has this text
+//! - `zoo kind [metres]`: looks at the nearest animal of the zoo of that kind for a second; with metres it sets the player down so
+//!   far from it, in its pen too; `zoo loose`: its gates were left open;
+//!   `zoo goal`: to the pen where the feeding round goes on
 //! - `roam seconds [model|says text]`: runs to and fro about the place, until the model is near or somebody says it, as somebody does who is hunted; with `guard` handcuffs are always shaken off
 //! - `frames seconds name`: lets the frames run free and measures them, and of slow ones tells where the time went
 //! - `costs seconds [crate]`: tells what this crate's systems, or those of the eight dearest, use of a frame, in ms
@@ -886,6 +889,7 @@ struct Look<'w, 's> {
     gators: Res<'w, oc_gators::plugin::Gators>,
     birds: Res<'w, oc_birds::plugin::Birds>,
     sealife: Res<'w, oc_sealife::plugin::Sealife>,
+    grounds: Res<'w, oc_zoo::plugin::Grounds>,
     folk: prowl::Folk<'w, 's>,
     tale: story::Tale<'w, 's>,
     feral: ResMut<'w, oc_wildlife::plugin::Wildlife>,
@@ -910,6 +914,7 @@ struct Send<'w> {
     person: MessageWriter<'w, MakePerson>,
     car: MessageWriter<'w, MakeCar>,
     get_in: MessageWriter<'w, GetIn>,
+    gates: MessageWriter<'w, oc_zoo::wants::OpenGates>,
 }
 
 fn act(
@@ -1376,6 +1381,30 @@ fn act(
                 Some(b) => {
                     place = watch::place_near(&w.game.solids, &b, number(2, 5.0));
                     done = if place.is_some() { Some(true) } else { (t > 4.0).then_some(false) };
+                }
+            }
+        }
+        "zoo" if word(1) == "loose" => {
+            send.gates.write(oc_zoo::wants::OpenGates);
+            done = Some(true);
+        }
+        "zoo" if word(1) == "goal" => {
+            place = look.grounds.zoo.as_ref().and_then(|z| z.tasks.stop()).map(|at| (at, 0.0));
+            done = if place.is_some() { Some(true) } else { (t > 4.0).then_some(false) };
+        }
+        "zoo" => {
+            let all = look.grounds.zoo.iter().flat_map(|z| &z.fauna.list).filter(|b| b.kind().name() == word(1));
+            let high = |b: &oc_zoo::beasts::Beast| b.look.at + Vec3::Y * b.kind().build().back * 0.6 * b.look.size;
+            match all.map(high).min_by(|a, b| a.distance(w.me.at).total_cmp(&b.distance(w.me.at))) {
+                None => done = (t > 4.0).then_some(false),
+                Some(at) if word(2).is_empty() => {
+                    play.look(&w, &mut hands, at);
+                    done = (t > 1.0).then_some(true);
+                }
+                Some(at) => {
+                    let body = Body { at: at.with_y(0.0), half: Vec3::splat(0.2), ..default() };
+                    place = watch::place_near(&w.game.solids, &body, number(2, 5.0));
+                    done = place.is_some().then_some(true).or((t > 4.0).then_some(false));
                 }
             }
         }

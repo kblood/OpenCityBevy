@@ -278,7 +278,12 @@ fn search(
     }
     let middle = match unit.map(|u| u.duty) {
         Some(Duty::Case(who)) => p.cases.iter().find(|c| c.who == who).map(|c| flat(c.at)),
-        _ => p.level.last_known().map(flat).filter(|l| l.distance(at) < 60.0).or(unit.and_then(|u| u.search).map(|s| s.0)),
+        _ => p
+            .level
+            .last_known()
+            .map(flat)
+            .filter(|l| l.distance(at) < 60.0 || solids.car_stop(*l).is_some())
+            .or(unit.and_then(|u| u.search).map(|s| s.0)),
     };
     let Some(middle) = middle else {
         // Nothing to look for: a stray officer walks off along the street.

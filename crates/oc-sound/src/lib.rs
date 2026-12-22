@@ -23,6 +23,7 @@ pub mod table;
 pub mod wants;
 pub mod wildlife;
 pub mod woods;
+pub mod zoo;
 
 #[cfg(feature = "game")]
 pub mod plugin;

@@ -62,5 +62,6 @@ impl Plugin for SystemsPlugin {
         add!(oc_wildlife::plugin::WildlifePlugin);
         add!(oc_hunting::plugin::HuntingPlugin);
         add!(oc_sealife::plugin::SealifePlugin);
+        add!(oc_zoo::plugin::ZooPlugin);
     }
 }
