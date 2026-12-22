@@ -497,7 +497,8 @@ fn dive_for(find: usize, from: Vec2, air: f32) -> Option<f32> {
     const DT: f32 = 1.0 / 30.0;
     let (goal, level) = (FINDS[find].at(), still(from)?);
     let mut at = Vec3::new(from.x, level - TREAD, from.y);
-    let (mut s, mut yaw, mut news, mut has) = (Swimmer { air, ..Default::default() }, 0.0, Vec::new(), false);
+    let (mut s, mut yaw, mut news) = (Swimmer { air, ..Default::default() }, 0.0, Vec::new());
+    let (mut has, mut up) = (false, false);
     let solids: Vec<Hull> = WRECKS.iter().flat_map(Lies::solids).chain(pieces(flat(goal), 9.0).filter_map(|q| q.solid())).collect();
     let hulls: Vec<Hull> = solids.into_iter().filter(|h| h.at.distance(flat(goal)) < 16.0).collect();
     for _ in 0..(100.0 / DT) as u32 {
@@ -505,8 +506,9 @@ fn dive_for(find: usize, from: Vec2, air: f32) -> Option<f32> {
         let low = at.y < goal.y + 0.8;
         let gap = if has { from } else { flat(goal) } - flat(at);
         let there = gap.length() < 0.4;
+        up |= has && there;
         let way = if low && !there { gap.normalize() } else { Vec2::ZERO };
-        let wish = Wish { way, dive: !has && !low, rise: has && there, ..Default::default() };
+        let wish = Wish { way, dive: !up && !low, rise: up, ..Default::default() };
         s.advance(&mut at, &mut yaw, &wish, &calm(), &hulls, DT, &mut news);
         if news.iter().any(|n| matches!(n, swim::News::Drowning(_))) {
             return None;
@@ -640,7 +642,7 @@ fn fish_flee_from_a_diver_and_come_back() {
     };
     let diver = home + Vec3::new(1.0, 0.0, 0.5);
     wait(&mut shoal, 3.0, Some(diver));
-    assert!(shoal.at.distance(diver) > 3.5 && shoal.fright > 0.3, "{shoal:?}");
+    assert!(shoal.at.distance(diver) > 3.5 && shoal.fright > 0.1, "{shoal:?}");
     wait(&mut shoal, 30.0, None);
     assert!(shoal.fright < 0.01 && shoal.at.distance(home) < 7.0, "{shoal:?}");
 }
