@@ -11,7 +11,7 @@ use crate::{
     sim::{Auto, Foot, Knocked, Sim},
 };
 use bevy::prelude::*;
-use oc_combat::wants::{CarAim, TurnView};
+use oc_combat::wants::{CarAim, InCover, TurnView};
 use oc_contract::*;
 use oc_figures::wants::Rides;
 use oc_vehicles::{bike::Bike, damage::Handling, wants::Shove};
@@ -706,7 +706,7 @@ fn carry_seated(
 /// Copies what the screen and the tests need to know about the player and the cars into [`Game`], and places the camera.
 fn follow_player(
     clock: Res<Clock>,
-    held: Res<Held>,
+    (held, cover): (Res<Held>, Option<Res<InCover>>),
     moves: Res<Moves>,
     town: Res<Town>,
     mut game: ResMut<Game>,
@@ -749,7 +749,7 @@ fn follow_player(
     if shoots {
         game.eye.idle = 0.0;
     }
-    game.look(clock.dt, moves.sim.ahead(), held.aiming);
+    game.look(clock.dt, moves.sim.ahead(), held.aiming, cover.and_then(|c| c.0));
     let (sy, cy) = game.eye.yaw.sin_cos();
     let (sp, cp) = game.eye.pitch.sin_cos();
     *view = View { eye: game.eye.place, forward: Vec3::new(sy * cp, -sp, cy * cp) };

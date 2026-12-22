@@ -11,6 +11,7 @@ use crate::{
     ride,
 };
 use bevy::prelude::*;
+use oc_combat::wants::CoverView;
 use oc_contract::{Clock, Focus, Notice, Pressed, Teleport, Town};
 use oc_sky::wants::SkyOrder;
 use std::{
@@ -322,7 +323,7 @@ impl Game {
 
     /// `ahead` is the time since the last tick; the camera must not lag behind what is drawn.
     /// Places the camera behind the walker's shoulder or behind the car, never on the far side of a wall.
-    pub(crate) fn look(&mut self, dt: f32, ahead: f32, aiming: bool) {
+    pub(crate) fn look(&mut self, dt: f32, ahead: f32, aiming: bool, cover: Option<CoverView>) {
         use std::f32::consts::{PI, TAU};
         let ease = |rate: f32| 1.0 - (-rate * dt).exp();
         let (anchor, side, back, fov);
@@ -347,14 +348,23 @@ impl Game {
         } else {
             let on = self.walker.velocity * ahead;
             anchor = self.walker.position + Vec3::new(on.x, 0.0, on.y) + Vec3::Y * 1.52;
-            (side, back, fov) = if aiming { (0.62, 1.7, 48.0) } else { (0.5, 3.7, 59.0 + self.walker.stride * 3.0) };
+            (side, back, fov) = match cover {
+                // Past the edge they look out of, and a little nearer, so that the wall does not hide the street.
+                Some(c) => {
+                    let edge = if crate::car::left(self.eye.yaw).dot(c.towards) > 0.0 { -1.0 } else { 1.0 };
+                    if aiming { (0.66 * edge, 1.7, 48.0) } else { (0.7 * edge, 2.7, 56.0) }
+                }
+                None if aiming => (0.62, 1.7, 48.0),
+                None => (0.5, 3.7, 59.0 + self.walker.stride * 3.0),
+            };
         }
         let (sy, cy) = self.eye.yaw.sin_cos();
         let (sp, cp) = self.eye.pitch.sin_cos();
         let right = Vec3::new(-cy, 0.0, sy);
         let ahead = Vec3::new(sy * cp, -sp, cy * cp);
-        let room = self.solids.sweep(anchor, right, side + 0.01, 0.24);
-        self.eye.side += (room.min(side) - self.eye.side) * if room < self.eye.side { 1.0 } else { ease(8.0) };
+        let (way, most) = (if side < 0.0 { -1.0 } else { 1.0 }, f32::abs(side));
+        let room = self.solids.sweep(anchor, right * way, most + 0.01, 0.24).min(most);
+        self.eye.side += (room * way - self.eye.side) * if self.eye.side * way > room { 1.0 } else { ease(8.0) };
         let pivot = anchor + right * self.eye.side;
         let clear = self.solids.sweep(pivot, -ahead, back, 0.26);
         // Pull in at once, ease back out.
