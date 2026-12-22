@@ -260,6 +260,18 @@ fn no_door_opens_for_the_arrested_or_in_a_wreck() {
 }
 
 #[test]
+fn the_rotor_falls_silent_though_the_pilot_is_dead() {
+    let (mut app, me) = app(Vec3::new(-800.0, 0.0, 0.0));
+    let car = aloft(&mut app, me, "kestrel_heli", Vec3::new(-300.0, 60.0, 0.0), 0.0);
+    assert!(app.world().get::<Drone>(car).is_some());
+    app.world_mut().entity_mut(me).insert(Dead { since: 0.0, by: None });
+    let craft = &mut app.world_mut().get_mut::<Aircraft>(car).unwrap().into_inner().craft;
+    (craft.rotor, craft.lever, craft.engine) = (0.0, 0.0, false);
+    run(&mut app, 0.1);
+    assert!(app.world().get::<Drone>(car).is_none());
+}
+
+#[test]
 fn a_mission_gets_its_aircraft_and_its_passenger() {
     let (mut app, me) = app(Vec3::new(632.0, SEA + 0.55, DOCK_Z + 1.2));
     // The one at the dock belongs to the story for now: no lock, no theft, and nobody takes it away.

@@ -819,13 +819,14 @@ fn hit_others(
 fn noise(
     (clock, town, weather, hangar): (Res<Clock>, Res<Town>, Res<Weather>, Res<Hangar>),
     crafts: Query<(Entity, Option<&Aircraft>, Option<&Visitor>, Option<&Drone>), Or<(With<Aircraft>, With<Visitor>)>>,
-    me: Me,
+    // The dead hear it too: an engine that stops after a crash falls silent.
+    me: Query<(&Body, Option<&Seated>), With<Player>>,
     mut field: ResMut<Field>,
     mut commands: Commands,
     mut effect: MessageWriter<Effect>,
     mut sound: MessageWriter<PlaySound>,
 ) {
-    let Ok((_, me, seated, _)) = me.single() else { return };
+    let Ok((me, seated)) = me.single() else { return };
     let beat = |every: f64| (clock.seconds / every).floor() != ((clock.seconds - clock.dt as f64) / every).floor();
     for (entity, aircraft, visitor, drone) in &crafts {
         let (kind, craft) = match (aircraft, visitor) {
