@@ -798,7 +798,7 @@ fn show(
         Screen::Nothing
     } else if let Some(framed) = &game.finder.0 {
         hud.feed.step(dt);
-        Screen::Finder(Box::new(finder_shown(hud, framed, desk.bindings, side)))
+        Screen::Finder(Box::new(finder_shown(hud, framed, desk.bindings, side, game.photo.on)))
     } else if game.photo.on {
         // The camera answers in the next frame.
         Screen::Nothing
@@ -836,7 +836,8 @@ fn show(
     }
 }
 
-fn finder_shown(hud: &Hud, f: &Framed, bindings: &Bindings, side: Side) -> FinderShown {
+fn finder_shown(hud: &Hud, f: &Framed, bindings: &Bindings, side: Side, still: bool) -> FinderShown {
+    // In photo mode time stands still, and what is being said would stand before the list all the while. It goes on afterwards.
     FinderShown {
         title: f.title.clone(),
         right: f.right.clone(),
@@ -846,8 +847,8 @@ fn finder_shown(hud: &Hud, f: &Framed, bindings: &Bindings, side: Side) -> Finde
         note: f.note.clone(),
         flash: f.flash,
         bare: f.bare,
-        line: hud.feed.first_line(),
-        notice: hud.feed.first_notice(),
+        line: if still { Default::default() } else { hud.feed.first_line() },
+        notice: if still { Default::default() } else { hud.feed.first_notice() },
     }
 }
 

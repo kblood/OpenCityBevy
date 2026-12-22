@@ -163,6 +163,8 @@ fn others_may_set_the_marker() {
 #[test]
 fn photo_mode_takes_the_keys_until_it_is_left() {
     let mut app = app();
+    app.world_mut().write_message(Say { who: "Ann".into(), text: "Well, then.".into(), seconds: 60.0, kind: Spoken::Mission });
+    app.world_mut().resource_mut::<Hud>().feed.notice("Hello", false);
     for key in [KeyCode::KeyP, KeyCode::ArrowDown, KeyCode::ArrowDown] {
         press(&mut app, key);
         change(&mut app, |k| k.release(key));
@@ -176,7 +178,8 @@ fn photo_mode_takes_the_keys_until_it_is_left() {
     app.world_mut().resource_mut::<Finder>().0 = Some(Framed { title: "Photo mode".into(), ..Default::default() });
     press(&mut app, KeyCode::KeyD);
     assert_eq!((photo(&app).go, photo(&app).shoot), (Vec2::X, false));
-    assert!(matches!(screen(&app), Screen::Finder(_)));
+    let Screen::Finder(shown) = screen(&app) else { panic!("no list") };
+    assert!(shown.line.text.is_empty() && shown.notice.text.is_empty(), "nothing said stands before the list");
     press(&mut app, KeyCode::ArrowRight);
     assert_eq!((photo(&app).tap, photo(&app).held), (1, 1));
     press(&mut app, KeyCode::Space);
