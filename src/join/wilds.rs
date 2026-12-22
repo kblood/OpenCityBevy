@@ -352,6 +352,11 @@ mod tests {
                 other => wrong.push(format!("{what}: {other:?}, not {height}")),
             }
         }
+        // And out of the wreck again, the same way, down to the beach.
+        let there = [v(852.0, -778.0), v(844.2, -782.4), v(847.0, -786.0), v(842.0, -790.0)];
+        let and_back: Vec<Vec2> = there.iter().chain(there.iter().rev()).copied().collect();
+        let end = walk(&world, &and_back);
+        assert!(matches!(end, Ok(y) if y < 0.0), "out of the wreck: {end:?}");
         assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
