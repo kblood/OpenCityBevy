@@ -10,7 +10,7 @@ use crate::{
     sim::{Auto, Foot, Knocked, Sim},
 };
 use bevy::prelude::*;
-use oc_combat::wants::TurnView;
+use oc_combat::wants::{CarAim, TurnView};
 use oc_contract::*;
 use oc_vehicles::{damage::Handling, wants::Shove};
 use std::{
@@ -660,7 +660,7 @@ fn follow_player(
     mut game: ResMut<Game>,
     mut centre: ResMut<Centre>,
     mut view: ResMut<View>,
-    player: Query<(&Body, &Walker, Option<&Seated>), With<Player>>,
+    player: Query<(&Body, &Walker, Option<&Seated>, Has<CarAim>), With<Player>>,
     cars: Query<(Entity, &Car, &Built, &Vehicle), Without<Person>>,
     fresh: Query<Entity, Added<Car>>,
 ) {
@@ -681,7 +681,7 @@ fn follow_player(
             game.vehicles.push(crate::game::Vehicle { entity, car: car.clone(), model: built.model, paint: vehicle.paint });
         }
     }
-    let Ok((body, walker, seated)) = player.single() else { return };
+    let Ok((body, walker, seated, shoots)) = player.single() else { return };
     game.walker.clone_from(walker);
     let at_wheel = seated.map(|s| s.car);
     if at_wheel != game.at_wheel {
@@ -694,6 +694,9 @@ fn follow_player(
     }
     game.driving = at_wheel.and_then(|e| game.vehicles.iter().position(|v| v.entity == e));
     centre.0 = body.at;
+    if shoots {
+        game.eye.idle = 0.0;
+    }
     game.look(clock.dt, moves.sim.ahead(), held.aiming);
     let (sy, cy) = game.eye.yaw.sin_cos();
     let (sp, cp) = game.eye.pitch.sin_cos();
