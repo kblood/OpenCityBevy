@@ -289,6 +289,9 @@ fn hints_name_the_players_own_keys() {
     b.set("enter", Side::Keys, Chord::parse("G").unwrap());
     assert_eq!(b.rekey("F  GET IN", Side::Keys, FOOT), "G  GET IN");
     assert_eq!(b.rekey("A shop, closed", Side::Keys, FOOT), "A shop, closed");
+    assert_eq!(b.rekey("F  STEAL · E  RIDE ALONG", Side::Keys, FOOT), "G  STEAL · E  RIDE ALONG");
+    assert_eq!(b.rekey("E  ASK TO STOP · F  GET OUT", Side::Pad, CAR), "B  ASK TO STOP · Y  GET OUT");
+    assert_eq!(b.rekey("Closed · E  LOOK", Side::Pad, FOOT), "Closed · B  LOOK");
     assert_eq!(b.say("{enter} and {save}{", Side::Pad), "Y and F5{", "no pad button: the key is named");
 }
 
