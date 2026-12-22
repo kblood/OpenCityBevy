@@ -1,6 +1,8 @@
 //! Sounds made from sums instead of recordings, all seeded, so they are the same in every run. Sirens, whistles, fire and blast
 //! follow the Unity version's recipes.
 
+pub mod things;
+
 use std::f32::consts::TAU;
 
 pub const RATE: u32 = 24_000;

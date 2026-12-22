@@ -472,3 +472,117 @@ fn everything_at_once_does_not_clip() {
     let peak = wave.iter().flatten().fold(0.0f32, |p, s| p.max(s.abs()));
     assert!((0.5..0.9995).contains(&peak), "{peak}");
 }
+
+/// How far each sound stands over the city at noon, `far` metres down the street.
+fn over_noon(list: &[(&'static str, f32)]) -> Vec<(&'static str, f32)> {
+    static NOON: OnceLock<Vec<f32>> = OnceLock::new();
+    let noon = NOON.get_or_init(|| city(12.0));
+    let one = |&(name, far): &(&'static str, f32)| {
+        let (mut booth, _) = Booth::new(12.0, alone);
+        let at = HERE + Vec3::Z * far;
+        if table::sound(name).unwrap().looped {
+            booth.game.0.world_mut().spawn((Transform::from_translation(at), Hum { sound: name, volume: 1.0, pitch: 1.0 }));
+        } else {
+            booth.game.tell(PlaySound { name: name.into(), at: Some(at), volume: 1.0, pitch: 1.0 });
+        }
+        // What comes from far away needs its time.
+        (name, over(&booth.run(1.3 + far / mix::SPEED_OF_SOUND, |_, _| {}), noon))
+    };
+    list.iter().map(one).collect()
+}
+
+/// Clear where one stands when it happens, and nothing that hurts.
+const CLEAR: std::ops::Range<f32> = 3.0..38.0;
+
+#[test]
+fn weapons_rescue_and_the_table_are_heard_where_one_stands() {
+    let heard = over_noon(&[
+        ("flare", 6.0),
+        ("fuse", 6.0),
+        ("hose", 12.0),
+        ("clang", 8.0),
+        ("winch", 10.0),
+        ("medkit", 1.5),
+        ("rustle", 1.5),
+        ("camera_shutter", 0.0),
+        ("meal", 1.5),
+    ]);
+    assert!(heard.iter().all(|(_, over)| CLEAR.contains(over)), "{heard:?}");
+}
+
+#[test]
+fn games_are_heard_where_one_stands() {
+    let heard = over_noon(&[
+        ("cast", 1.0),
+        ("plop", 12.0),
+        ("reel", 1.0),
+        ("ball", 6.0),
+        ("rim", 6.0),
+        ("net", 5.0),
+        ("putt", 1.0),
+        ("cup", 5.0),
+        ("air_rifle", 1.0),
+        ("plate", 20.0),
+        ("arcade_good", 0.5),
+        ("arcade_bad", 0.5),
+        ("arcade_level", 0.5),
+        ("arcade_crash", 0.5),
+    ]);
+    assert!(heard.iter().all(|(_, over)| CLEAR.contains(over)), "{heard:?}");
+}
+
+#[test]
+fn the_beach_the_buses_and_the_reeds_are_heard_where_one_stands() {
+    let heard = over_noon(&[
+        ("volley", 10.0),
+        ("rocket", 60.0),
+        ("firework", 120.0),
+        ("big_wheel", 12.0),
+        ("bus_door", 6.0),
+        ("bus_bell", 2.0),
+        ("tram", 15.0),
+        ("tram_door", 5.0),
+        ("ferry_horn", 60.0),
+        ("frogs", 12.0),
+    ]);
+    assert!(heard.iter().all(|(_, over)| CLEAR.contains(over)), "{heard:?}");
+    // A firework is seen first and heard later, and it is still there on the other side of the bay.
+    let far = over_noon(&[("firework", 400.0)])[0].1;
+    assert!(far > 0.0 && far < heard[2].1, "{far} at 400 m");
+}
+
+#[test]
+fn a_silencer_a_stun_gun_and_a_flare_gun_are_not_a_pistol() {
+    let day = city(12.0);
+    let own = |weapon: &str, quiet: bool| {
+        let (mut booth, me) = Booth::new(12.0, alone);
+        booth.game.0.world_mut().resource_mut::<Held>().weapon = weapon.into();
+        if quiet {
+            booth.game.0.world_mut().entity_mut(me).insert(Muffled(9.0));
+        }
+        booth.game.tell(Fired { by: me, from: HERE + Vec3::Y, to: HERE + Vec3::Z * 300.0, hit: None });
+        over(&booth.run(1.0, |_, _| {}), &day)
+    };
+    let (pistol, silenced) = (own("pistol", false), own("pistol", true));
+    let (stun, flare) = (own("taser", false), own("flaregun", false));
+    assert!(silenced > 6.0 && pistol - silenced > 6.0, "pistol {pistol}, silenced {silenced}");
+    assert!(stun > 6.0 && stun < pistol && flare > 6.0 && flare < pistol, "pistol {pistol}, stun gun {stun}, flare {flare}");
+}
+
+#[test]
+fn an_ambulance_and_a_fire_engine_are_noticed_two_blocks_away() {
+    let day = city(12.0);
+    let siren = |model: &str, at: Vec3| {
+        let (mut booth, _) = Booth::new(12.0, alone);
+        let car = booth.game.car(model, at);
+        booth.game.0.world_mut().get_mut::<Vehicle>(car).unwrap().siren = true;
+        over(&booth.run(2.0, |_, _| {}), &day)
+    };
+    for model in ["ambulance_van", "fire_engine"] {
+        let (near, two) = (siren(model, HERE + Vec3::Z * 50.0), siren(model, round_the_corner(200.0)));
+        assert!(two > 4.0 && near - two > 6.0, "{model}: {near} at 50 m, {two} at 200 m");
+    }
+    // The beeper of a tow truck stays in its street.
+    let (near, two) = (siren("tow_truck", HERE + Vec3::Z * 12.0), siren("tow_truck", round_the_corner(200.0)));
+    assert!(near > 3.0 && two < -20.0, "{near} at 12 m, {two} at 200 m");
+}

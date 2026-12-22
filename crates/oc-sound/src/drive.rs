@@ -216,6 +216,8 @@ fn voice_of(model: &str) -> ((&'static str, f32), f32) {
         "tolvan_box" | "army_scout" => (a, 0.8),
         "army_truck" => (a, 0.72),
         "army_tracked" => (a, 0.62),
+        "ambulance_van" | "tow_truck" => (a, 0.82),
+        "fire_engine" => (a, 0.7),
         _ => (a, 1.0),
     }
 }
@@ -263,6 +265,8 @@ pub fn heavy_layer(model: &str, rpm: f32) -> Option<Layer> {
         "army_truck" => 1.0,
         "army_scout" => 1.15,
         "army_tracked" => 0.8,
+        "fire_engine" => 0.9,
+        "tow_truck" => 1.1,
         _ => return None,
     };
     let revs = ((rpm - CAR.idle) / (CAR.top - CAR.idle)).clamp(0.0, 1.0);
@@ -347,6 +351,8 @@ pub fn horn(model: &str) -> (&'static str, f32, f32) {
         "van" => ("horn_deep", 0.9, 1.0),
         "truck" | "box" | "bus" | "scout" | "tracked" => ("horn_deep", 0.82, 1.0),
         "trawler" | "cruiser" | "patrol" => ("horn_deep", 0.7, 1.0),
+        // A fire engine.
+        "engine" => ("horn_deep", 0.62, 1.0),
         _ => ("horn_dual", 0.94, 0.9),
     }
 }
@@ -363,6 +369,20 @@ pub fn siren_sweep(t: f64) -> f32 {
         _ => 1.0,
     };
     (sweep / 1.18) as f32
+}
+
+/// What a tow truck has instead of a siren.
+pub const BEEPER: &str = "beeper";
+
+/// The siren of a model at `t` seconds: its sound and pitch.
+pub fn siren(model: &str, t: f64) -> (&'static str, f32) {
+    match model {
+        "ambulance_van" => ("siren_hospital", 1.0),
+        // Up and down once in five seconds.
+        "fire_engine" => ("siren_fire", 1.0 + 0.3 * (t * std::f64::consts::TAU / 5.0).sin() as f32),
+        "tow_truck" => (BEEPER, 1.0),
+        _ => ("siren", siren_sweep(t)),
+    }
 }
 
 /// The sounds of a crash at `speed` metres a second into the obstacle, each with its strength and pitch.
@@ -455,6 +475,17 @@ mod tests {
         assert_eq!((roll("army_tracked", 5.0).name, roll("army_truck", 5.0).name), ("tracks", "tyre_roll"));
         assert!(heavy_layer("army_scout", 3000.0).unwrap().pitch > heavy_layer("army_tracked", 3000.0).unwrap().pitch);
         assert_eq!((far_share(20.0), far_share(300.0)), (0.0, 1.0));
+    }
+
+    #[test]
+    fn the_rescue_services_are_told_apart_by_ear() {
+        let names = ["police_saloon", "ambulance_van", "fire_engine", "tow_truck"].map(|m| siren(m, 1.0).0);
+        assert_eq!(names, ["siren", "siren_hospital", "siren_fire", BEEPER]);
+        let fire: Vec<f32> = (0..50).map(|i| siren("fire_engine", i as f64 * 0.1).1).collect();
+        assert!(fire.iter().all(|p| (0.69..=1.31).contains(p)) && fire.iter().any(|p| *p > 1.25) && fire.iter().any(|p| *p < 0.75));
+        assert!(heavy_layer("fire_engine", 2000.0).unwrap().pitch < heavy_layer("tow_truck", 2000.0).unwrap().pitch);
+        assert!(heavy_layer("ambulance_van", 2000.0).is_none());
+        assert_eq!((horn("fire_engine"), horn("tow_truck").0), (("horn_deep", 0.62, 1.0), "horn_deep"));
     }
 
     #[test]

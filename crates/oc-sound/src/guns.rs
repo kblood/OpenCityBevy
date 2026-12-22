@@ -62,33 +62,33 @@ pub const HEAVY: Gun = Gun {
 
 /// Any gun through a silencer: a cough and its own mechanism.
 pub const SILENCED: Gun = Gun {
-    crack: "crack_pistol",
+    crack: "silenced",
     body: "body_pistol",
     mechanism: "slide",
     loudness: 9.0,
-    gains: [0.12, 0.34, 0.5, 0.05],
+    gains: [0.8, 0.12, 0.5, 0.05],
     pitch_jitter: 0.05,
     gain_jitter: 0.1,
     dull: 900.0,
 };
 /// A snap of the wires, no powder.
 pub const STUNNER: Gun = Gun {
-    crack: "crack_pistol",
+    crack: "stun",
     body: "body_pistol",
     mechanism: "carrier",
     loudness: 7.0,
-    gains: [0.3, 0.08, 0.6, 0.02],
+    gains: [0.9, 0.0, 0.3, 0.0],
     pitch_jitter: 0.06,
     gain_jitter: 0.1,
     dull: 1800.0,
 };
 /// A flare on its way: more hiss than bang.
 pub const BEACON: Gun = Gun {
-    crack: "crack_shotgun",
+    crack: "flare_shot",
     body: "body_pistol",
     mechanism: "slide",
     loudness: 24.0,
-    gains: [0.3, 0.7, 0.4, 0.35],
+    gains: [0.9, 0.35, 0.4, 0.3],
     pitch_jitter: 0.05,
     gain_jitter: 0.08,
     dull: 900.0,

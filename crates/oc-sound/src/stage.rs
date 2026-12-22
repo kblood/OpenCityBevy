@@ -131,6 +131,11 @@ impl Stage {
         self.voices.iter().filter(|v| v.spec.name == name).count()
     }
 
+    /// Whether one more with this name may begin, or the one `key` holds may go on, when there may be `most`.
+    pub fn has_room(&self, name: &str, key: Option<Key>, most: u8) -> bool {
+        most == u8::MAX || self.voices.iter().filter(|v| v.spec.name == name && (v.key.is_none() || v.key != key)).count() < most as usize
+    }
+
     /// The names of the voices that sound now.
     pub fn names(&self) -> impl Iterator<Item = &'static str> {
         self.voices.iter().filter(|v| v.playing).map(|v| v.spec.name)

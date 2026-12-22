@@ -407,3 +407,65 @@ fn rooms_tanks_finds_and_umbrellas_are_heard() {
     let heard = game.hear(20);
     assert!(heard.contains("breath_tank") && heard.contains("treasure") && !heard.contains("cash"), "{heard:?}");
 }
+
+#[test]
+fn flares_and_plops_leave_room_for_others() {
+    let mut game = Game::new();
+    game.player();
+    // Six flares without a body, and one that nobody can hear, which came first.
+    let flare = |game: &mut Game, z: f32| {
+        let hum = Hum { sound: "flare", volume: 1.0, pitch: 1.0 };
+        game.0.world_mut().spawn((Transform::from_xyz(0.0, 0.0, z), hum)).id()
+    };
+    flare(&mut game, 90.0);
+    let near: Vec<Entity> = (0..6).map(|i| flare(&mut game, 5.0 + i as f32 * 4.0)).collect();
+    let count = |game: &Game, name: &str| game.0.world().resource::<Studio>().stage.count(name);
+    assert!(game.hear(5).contains("flare"));
+    assert_eq!(count(&game, "flare"), 3);
+    // The nearest four burn out: the two behind them are heard instead.
+    for e in &near[..4] {
+        game.0.world_mut().despawn(*e);
+    }
+    game.hear(5);
+    assert_eq!(count(&game, "flare"), 2);
+    for i in 0..8 {
+        game.tell(PlaySound { name: "plop".into(), at: Some(Vec3::new(i as f32 * 4.0 - 16.0, 0.0, 6.0)), volume: 1.0, pitch: 1.0 });
+    }
+    assert!(game.hear(1).contains("plop"));
+    assert_eq!(count(&game, "plop"), 3);
+}
+
+#[test]
+fn every_service_has_its_own_siren_and_two_are_enough() {
+    let mut game = Game::new();
+    game.player();
+    let send = |game: &mut Game, model: &str, z: f32| {
+        let car = game.car(model, Vec3::Z * z);
+        game.0.world_mut().get_mut::<Vehicle>(car).unwrap().siren = true;
+    };
+    send(&mut game, "ambulance_van", 20.0);
+    send(&mut game, "fire_engine", 30.0);
+    send(&mut game, "tow_truck", 25.0);
+    send(&mut game, "police_saloon", 40.0);
+    let heard = game.hear(5);
+    assert!(["siren_hospital", "siren_fire", "beeper"].into_iter().all(|n| heard.contains(n)), "{heard:?}");
+    assert!(!heard.contains("siren"), "the third siren is one too many: {heard:?}");
+}
+
+#[test]
+fn a_meal_is_heard_at_the_next_table_only() {
+    let mut game = Game::new();
+    game.player();
+    let eat = |game: &mut Game, z: f32, act: Act| {
+        let guest = game.person(Vec3::Z * z);
+        game.0.world_mut().entity_mut(guest).insert((act, Pastime::Meal { table: true }));
+    };
+    eat(&mut game, 30.0, Act::Sit);
+    eat(&mut game, 2.0, Act::Move);
+    assert!(!game.hear(5).contains("meal"));
+    for z in [2.0, 3.0, 4.0] {
+        eat(&mut game, z, Act::Sit);
+    }
+    assert!(game.hear(5).contains("meal"));
+    assert_eq!(game.0.world().resource::<Studio>().stage.count("meal"), 2);
+}
