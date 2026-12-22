@@ -1,0 +1,95 @@
+{
+  "id": "paid-in-full",
+  "name": "Paid in Full",
+  "giver": "Tess Orrin",
+  "giver_seed": 4501,
+  "about": "Everybody's at the diner. Everybody! Odo is smiling, I have a witness. Come and pay your debt, and then come and eat.",
+  "call": [
+    "Tess: Where are you? The whole diner is full, and nobody knows how the oven works!",
+    "Remy: Kick it. Left side.",
+    "Tess: It worked! Everybody clapped! Mara is here too, at the good table.",
+    "Tess: Come and pay her. And then come home."
+  ],
+  "pays": 40,
+  "after": ["quay-credit-job", "shallow-end", "ground-school"],
+  "start": "shop-diner-1-door",
+  "people": {
+    "mara": { "name": "Mara", "seed": 4301, "at": [104.0, 146.0], "yaw": 3.1416, "does": "waits" },
+    "tess": { "name": "Tess", "seed": 4501, "at": [100.5, 151.0], "yaw": 3.1416, "does": "waits" },
+    "odo": { "name": "Odo", "seed": 4701, "at": [95.0, 145.0], "yaw": 1.5708, "does": "waits" },
+    "lem": { "name": "Lem", "seed": 4702, "at": [97.0, 145.0], "yaw": -1.5708, "does": "waits" },
+    "pax": { "name": "Pax", "seed": 4401, "at": [93.0, 150.0], "yaw": 1.5708, "does": "waits" },
+    "birdie": { "name": "Birdie", "seed": 4403, "at": [95.0, 150.5], "yaw": -1.5708, "does": "waits" },
+    "iona": { "name": "Iona", "seed": 4101, "at": [109.0, 150.0], "yaw": -1.5708, "does": "waits" },
+    "neri": { "name": "Neri", "seed": 4201, "at": [109.5, 144.0], "yaw": 3.1416, "does": "waits" }
+  },
+  "cars": {
+    "hatch": { "name": "Tess's hatchback", "model": "mote_hatch", "paint": "#b5563c", "at": [112.0, 134.9], "yaw": 1.5708 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["mara"], "radius": 5.0, "text": "Go into the diner and pay Mara.",
+      "lines": [
+        "Remy: Twenty-one thousand four hundred. Count it.",
+        "Mara: I weighed it when you came in. It's right.",
+        "Mara: I heard about the bank. A terrible thing. They found a truck, or a bucket.",
+        "Remy: I'll keep my eyes open.",
+        "Mara: You do that. Here is your paper. Watch closely.",
+        "Remy: You tore it up. Just like that?",
+        "Mara: I said you would owe me nothing. You owe me nothing. Is there pie?"
+      ] },
+    { "goal": "collect", "at": [[99.5, 146.5], [104.0, 148.0], [108.0, 146.0], [94.0, 148.6]], "radius": 1.6, "needs": ["tess"],
+      "text": "Carry the plates to the tables.",
+      "says": ["Tess: You own a diner again! So carry something! Four plates, and mind the pie."] },
+    { "goal": "talk", "with": ["odo", "lem"], "radius": 5.0, "text": "Sit down with Odo and Lem.",
+      "lines": [
+        "Odo: I would like to say a few words. Not many. I am very moved.",
+        "Lem: He practised this.",
+        "Odo: Remy has given Lem back to us. We have talked about it, and we forgive you.",
+        "Lem: I made the music. The radio is mine. Mostly. Don't look at the back of it."
+      ] },
+    { "goal": "talk", "with": ["pax", "birdie"], "radius": 5.0, "text": "Talk to Pax and Birdie.",
+      "lines": [
+        "Birdie: Somebody walked me here. On the pavement. There were cars, Remy. Both ways!",
+        "Pax: I held her hand! She held it back! I can't feel two of my fingers!",
+        "Pax: Look, I'm sitting. I'm really sitting! Is it always like this?",
+        "Remy: Mostly there is more washing up."
+      ] },
+    { "goal": "talk", "with": ["neri", "iona"], "radius": 7.0, "text": "Talk to Neri and Iona by the door.",
+      "lines": [
+        "Neri: Two exits. Three, with the window. I'd like to stay anyway.",
+        "Iona: I have brought a present. It's an invoice, but look at the sum.",
+        "Remy: Nought.",
+        "Iona: Don't show it to anyone. I have a name to lose.",
+        "Neri: The Harbour Ledger is real, Remy. Whoever holds it can undo all of this.",
+        "Remy: Tomorrow. Tonight there's pie."
+      ] },
+    { "goal": "talk", "with": ["tess"], "radius": 5.0, "text": "Find Tess.",
+      "lines": [
+        "Tess: You're smiling. It looks odd. Keep doing it.",
+        "Remy: Are you all right?",
+        "Tess: Me? Always! I ate a whole pie. Will you drive me home? Slowly?",
+        "Remy: I only drive.",
+        "Tess: No, you don't. You never did."
+      ] },
+    { "goal": "lead", "who": ["tess"], "to": [-304.0, 314.3], "radius": 11.0, "text": "Drive Tess home to Midrise.",
+      "says": [
+        "Tess: Do you remember when we were nine, and you drove my bed down the stairs?",
+        "Remy: You said it had brakes.",
+        "Tess: I say a lot of things. You always believed me. That's the worst part of you.",
+        "Tess: Remy, if somebody did something small, very often. Would that be something big?",
+        "Remy: Like what?",
+        "Tess: Like nothing. Look, the lights are on in Midrise. All of them. For now."
+      ] },
+    { "goal": "talk", "text": "Look at the papers on the back seat.",
+      "lines": [
+        "Remy: Tess, you forgot your... Tess?",
+        "Remy: Her pages. The ones from the plaza. She still has them.",
+        "Remy: And my loan, out of the vault. Remy Marrow. Remy Marrow. Remy Marrow.",
+        "Remy: The same m. The same open a. Three tries, and the last one is perfect.",
+        "Remy: Pick up. Come on. Pick up.",
+        "Tess: Hi! This is Tess! I'm out, or I'm hiding. Leave a message, or a cake.",
+        "Remy: It was you. The pen. It was you."
+      ] }
+  ],
+  "thanks": "I left $n in your coat. It's what I got for yours. I'm so sorry. Don't look for me."
+}

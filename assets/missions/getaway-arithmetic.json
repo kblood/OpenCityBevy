@@ -1,0 +1,85 @@
+{
+  "id": "getaway-arithmetic",
+  "name": "Getaway Arithmetic",
+  "giver": "Pax Reed",
+  "giver_seed": 4401,
+  "about": "Iona says you need two cars in two places and no red lights. I know all the red lights! I know them by name!",
+  "call": [
+    "Pax: Hi! It's Pax! I'm on a corner! Iona says you need to be fast!",
+    "Remy: I need to be gone.",
+    "Pax: That's the same, but afterwards! I know the way. I know all the ways!",
+    "Pax: Meet me by the ledger garage. I'm the one who isn't standing still."
+  ],
+  "pays": 1150,
+  "quiet": 150,
+  "after": ["cleaning-rota|heavy-goods"],
+  "start": [295.6, 400.0],
+  "people": {
+    "pax": { "name": "Pax", "seed": 4401, "at": [295.6, 403.0], "yaw": 3.1416, "does": "waits" },
+    "friend": { "name": "Pax", "seed": 4401, "at": [605.3, 92.0], "yaw": 3.1416, "does": "waits", "from": 7 },
+    "sprayer": { "name": "the sprayer", "seed": 4720, "at": [-582.6, -352.0], "yaw": 0.0, "does": "watches", "weapon": "bat",
+      "round": [[-582.6, -366.0], [-582.6, -340.0]], "from": 3, "stand_in": true },
+    "doorman": { "name": "the doorman", "seed": 4721, "at": [-575.0, -358.0], "yaw": -1.5708, "does": "watches", "weapon": "pistol",
+      "from": 3, "stand_in": true }
+  },
+  "cars": {
+    "hatch": { "name": "the cousin's hatchback", "model": "mote_hatch", "paint": "#c9b458", "at": [298.4, 412.0], "yaw": 0.0 },
+    "coupe": { "name": "the black Skarv", "model": "skarv_gt", "paint": "#17191d", "at": [-585.2, -320.0], "yaw": 3.1416, "locked": true, "from": 2 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["pax"], "radius": 8.0, "text": "Talk to Pax.",
+      "lines": [
+        "Pax: So! One car leaves the bank, everybody looks for it, you change. Change again. Gone!",
+        "Remy: Where do we change?",
+        "Pax: First here, in the yard. Nobody comes here. I nap here! Then at the quay.",
+        "Remy: And the cars?",
+        "Pax: The first is my cousin's. The second one the Courtesy has just painted.",
+        "Pax: They don't know that it's ours yet. That's the fun part! For you."
+      ] },
+    { "goal": "deliver", "to": [285.0, 420.0], "radius": 7.0, "car": "hatch", "limit": 90.0, "text": "Park the hatchback in the yard behind you.",
+      "says": ["Pax: In here, nose out! Always nose out! That's rule one. There's only one."] },
+    { "goal": "go", "to": [-589.1, -330.0], "radius": 12.0, "text": "Drive to the Courtesy's Car Barn.",
+      "says": [
+        "Pax: Now the Skarv. The Car Barn, at the far end of the Corridor. Take any car.",
+        "Pax: I'd come along, but I have eleven envelopes and only two legs."
+      ] },
+    { "goal": "take", "thing": "the keys of the Skarv", "at": [-576.0, -366.0], "seconds": 4.0, "radius": 2.0, "hideout": "car-barn",
+      "watchers": ["sprayer", "doorman"], "text": "Take the keys of the black Skarv from the office in the Car Barn.",
+      "says": ["Pax: The keys hang upstairs, in the office! Next to the employee of the month!"] },
+    { "goal": "enter", "car": "coupe", "text": "Get into the black Skarv on the road outside." },
+    { "goal": "deliver", "to": [602.6, 100.0], "radius": 9.0, "car": "coupe", "shape": ["coupe", 0.5],
+      "text": "Bring the Skarv to the quay with hardly a scratch.",
+      "says": [
+        "Pax: Did they see you? Never mind! Are you being followed? Never mind!",
+        "Remy: Pax, breathe.",
+        "Pax: I breathe on Sundays."
+      ] },
+    { "goal": "lose_wanted", "when": "seen", "text": "Make sure that nobody follows you." },
+    { "goal": "talk", "with": ["friend"], "radius": 9.0, "text": "Talk to Pax on the quay.",
+      "lines": [
+        "Pax: Nose out! You remembered!",
+        "Remy: What is in all those envelopes?",
+        "Pax: I never look. That's the job. You carry, you don't look.",
+        "Remy: I only drive. I know how that goes.",
+        "Pax: One. Just one. It's a notice. It's Mrs Fenn, from my own stairs.",
+        "Pax: She has to be out this month. She gave me a coat once. I'm wearing it.",
+        "Remy: How many of these did you carry?",
+        "Pax: They pay by the bag. I never counted. I never wanted to."
+      ] },
+    { "goal": "go", "to": [89.0, 131.5], "radius": 14.0, "text": "Drive to the front of the bank for a rehearsal.",
+      "says": ["Pax: Let's drive it once. For real. Take anything, start at the bank. I'll count."] },
+    { "goal": "go", "to": [285.0, 420.0], "radius": 12.0, "limit": 75.0, "text": "From the bank to the yard, before the police would be there.",
+      "says": ["Pax: Go! Go go go! One! Two! I'm on the phone, I can count and shout!"] },
+    { "goal": "go", "to": [599.4, 104.0], "radius": 14.0, "limit": 100.0, "text": "From the yard to the quay, before they find the first car.",
+      "says": ["Pax: Changed cars? Good! Now follow the smell! The quay is mostly smell!"] },
+    { "goal": "talk", "text": "Catch your breath.",
+      "lines": [
+        "Pax: You did it! With two seconds to spare! Or twenty! I forgot to count.",
+        "Remy: You were thinking about Mrs Fenn.",
+        "Pax: I put her envelope back in the bag. Then I took it out again.",
+        "Remy: And now?",
+        "Pax: Now it's in the sea. Is that a crime? It felt like a delivery."
+      ] }
+  ],
+  "thanks": "$n! From Iona! She counted it twice and I only ran with it once!"
+}

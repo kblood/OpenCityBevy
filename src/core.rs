@@ -15,6 +15,7 @@ use bevy::prelude::*;
 use oc_combat::wants::{CarAim, InCover, TurnView};
 use oc_contract::*;
 use oc_figures::wants::Rides;
+use oc_missions::sea;
 use oc_vehicles::{bike::Bike, damage::Handling, wants::Shove};
 use oc_water::wants::Footing;
 use std::{
@@ -192,7 +193,9 @@ fn answer_make(
             e.try_insert(person(m.role, m.seed, m.owner, stand_at(land, m.at), m.yaw)).try_insert_if_new(person_defaults());
         }
     }
-    for m in cars.read() {
+    // Boats and aircraft are made by those who move them.
+    let on_wheels = |m: &&MakeCar| !sea::is_boat(&m.model) && !sea::is_aircraft(&m.model);
+    for m in cars.read().filter(on_wheels) {
         if let Ok(mut e) = commands.get_entity(m.entity) {
             let at = Vec3::new(m.at.x, town.solids.ground(flat(m.at), m.at.y + 0.6, 0.0), m.at.z);
             let model = fleet.find(&m.model);
@@ -984,6 +987,19 @@ mod tests {
         run(&mut app, 6.0);
         assert_eq!(get::<Act>(&app, me), Act::Move, "up again");
         assert_eq!(heard(&app, "Struck"), 0, "not run over by the car just left");
+    }
+
+    #[test]
+    fn no_car_is_made_for_a_boat_or_an_aircraft() {
+        let mut app = plain(vec![]);
+        for (model, made) in [("harbour_rib", false), ("kestrel_heli", false), ("mote_hatch", true)] {
+            let entity = app.world_mut().spawn_empty().id();
+            let (keeper, at) = (Keeper::Story, Vec3::new(20.0, 0.0, 0.0));
+            let make = MakeCar { entity, owner: "missions", model: model.into(), paint: 0, keeper, at, yaw: 0.0, motion: Motion::Still };
+            send(&mut app, make);
+            run(&mut app, 0.1);
+            assert_eq!(app.world().get::<Vehicle>(entity).is_some(), made, "{model}");
+        }
     }
 
     /// Only the gas, then short taps to the left and the right as well, then long ones.

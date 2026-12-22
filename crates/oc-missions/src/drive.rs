@@ -1,6 +1,6 @@
 //! Driving for story cars, race rivals, cabs and the fire truck: follow a line of points with the pedals a player has.
 
-use crate::map::{forward, left, turn};
+use crate::map::{forward, heading, left, turn};
 use glam::Vec2;
 
 /// What a driver does with the pedals. `steer` 1 is left.
@@ -37,6 +37,13 @@ const LOCK: f32 = 0.6;
 const BEND: f32 = 3.4;
 const BRAKE: f32 = 4.5;
 pub const ARRIVED: f32 = 4.0;
+
+/// How a boat is steered straight for a place over open water. `turning` is how fast it turns now, radians a second.
+pub fn sail(pose: Pose, turning: f32, to: Vec2, pace: f32) -> Feet {
+    let off = turn(pose.yaw, heading(to - pose.at));
+    let steer = (off * 1.6 - turning * 0.8).clamp(-1.0, 1.0);
+    Feet { drive: pace * (1.0 - 0.45 * off.abs().min(1.0)), steer, handbrake: false }
+}
 
 impl Driver {
     pub fn new(line: Vec<Vec2>) -> Driver {

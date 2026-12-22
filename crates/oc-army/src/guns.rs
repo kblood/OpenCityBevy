@@ -147,7 +147,10 @@ pub struct Mark<T> {
 pub fn trace<T: Copy>(world: &World, marks: &[Mark<T>], from: Vec3, way: Vec3, range: f32) -> (Vec3, Option<T>) {
     let mut far = world.sweep(from, way, range, 0.02);
     if way.y < -1e-3 {
-        far = far.min((from.y / -way.y).max(0.0));
+        // Down to the street, or on into the bay as deep as a swimmer's chest.
+        let down = |y: f32| ((from.y - y) / -way.y).max(0.0);
+        let floor = world.ground(flat(from + way * down(0.0)), 0.05, 0.0);
+        far = far.min(down(floor.clamp(crate::SEA - 1.0, 0.0)));
     }
     let mut hit = None;
     let level = flat(way);

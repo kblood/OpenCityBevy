@@ -1,0 +1,58 @@
+{
+  "id": "heavy-goods",
+  "name": "Heavy Goods",
+  "giver": "Iona Vale",
+  "giver_seed": 4101,
+  "about": "The Tide keeps an armoured Tolvan at the net shed for days when the harbour is in a bad mood. We need it for one of ours.",
+  "call": [
+    "Iona: Are you good at explaining things to Mara Silt?",
+    "Remy: Nobody is.",
+    "Iona: Then don't let her people see your face.",
+    "Iona: The grey Tolvan by the net shed. I'll be up the street, being somebody else."
+  ],
+  "pays": 900,
+  "quiet": 100,
+  "after": ["office-supplies/loud"],
+  "start": [540.0, 498.1],
+  "people": {
+    "iona": { "name": "Iona", "seed": 4101, "at": [537.0, 498.1], "yaw": 1.5708, "does": "waits" },
+    "mate": { "name": "the mate", "seed": 5201, "at": [562.0, 513.3], "yaw": -1.5708, "does": "watches", "weapon": "pistol",
+      "round": [[546.0, 513.3], [580.0, 513.3]], "from": 1 },
+    "docker": { "name": "the docker", "seed": 5202, "at": [588.0, 498.1], "yaw": 3.1416, "does": "watches", "weapon": "bat", "from": 1 },
+    "tail": { "name": "the Tide's car", "seed": 5203, "drives": "chaser", "does": "hunts", "from": 2 }
+  },
+  "cars": {
+    "truck": { "name": "the armoured Tolvan", "model": "tolvan_box", "paint": "#5c6466", "at": [566.0, 510.7], "yaw": 1.5708, "locked": true, "from": 1 },
+    "chaser": { "name": "the Tide's car", "model": "halden_suv", "paint": "#1f3347", "from": 2 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["iona"], "radius": 8.0, "text": "Talk to Iona.",
+      "lines": [
+        "Iona: Two people watch it. One walks, one leans. The one who leans is the clever one.",
+        "Remy: What is it for?",
+        "Iona: It carries things that other people shoot at. Fish, she says.",
+        "Iona: It's slow to start and slower to stop. In between it is an argument."
+      ] },
+    { "goal": "enter", "car": "truck", "watchers": ["mate", "docker"], "text": "Steal the armoured Tolvan by the net shed.",
+      "says": ["Iona: Wait until the walker turns round. Everybody turns round."] },
+    { "goal": "escape", "from": "tail", "to": "bus-stop-3", "radius": 70.0, "limit": 240.0, "shape": ["truck", 0.35],
+      "text": "Shake off the Tide's car. The truck is heavier than it is.",
+      "says": ["Remy: Somebody noticed that their truck is gone.", "Iona: Then lean on them a little. You're four tons."] },
+    { "goal": "deliver", "to": "garage-ledger", "radius": 10.0, "car": "truck", "shape": ["truck", 0.3],
+      "text": "Hide the truck in the yard in Ledger Heights.",
+      "says": [
+        "Mara: Remy. Somebody took my truck. You wouldn't know about that.",
+        "Remy: What kind of truck?",
+        "Mara: The kind that people bring back.",
+        "Remy: I'll keep my eyes open."
+      ] },
+    { "goal": "talk", "text": "Call Iona.",
+      "lines": [
+        "Remy: The truck is in the yard. Mara rang me.",
+        "Iona: What did you say?",
+        "Remy: Nothing that was a lie.",
+        "Iona: Careful. That's how I started."
+      ] }
+  ],
+  "thanks": "$n. I have hung a sign on the truck that says it is broken. Nobody steals work."
+}

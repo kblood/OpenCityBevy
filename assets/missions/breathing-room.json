@@ -1,0 +1,56 @@
+{
+  "id": "breathing-room",
+  "name": "Breathing Room",
+  "giver": "Neri Moss",
+  "giver_seed": 4201,
+  "about": "The flood took eleven cabinets out of the registry and left the carpet dry. I know where some of the drawers are. Can you hold your breath?",
+  "call": [
+    "Neri: It's me. I've moved. I won't say where, but I can hear gulls.",
+    "Remy: So you're at the beach.",
+    "Neri: Now I have to move again.",
+    "Neri: Come to the beach first. Bring lungs."
+  ],
+  "pays": 900,
+  "after": ["high-water"],
+  "start": [556.0, -208.0],
+  "people": {
+    "neri": { "name": "Neri", "seed": 4201, "at": [556.0, -205.0], "yaw": 3.1416, "does": "waits" }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["neri"], "radius": 8.0, "text": "Talk to Neri near the beach.",
+      "lines": [
+        "Neri: Don't look at the sea. Everybody looks at the sea. That's why nobody sees it.",
+        "Remy: What did I miss?",
+        "Neri: The registry. They said a flood took it. A flood doesn't bring a boat.",
+        "Neri: I had a window on this side. I heard the splashes, at night. I counted them.",
+        "Remy: And you want me to go and get them.",
+        "Neri: Three drawers lie where the sand falls away. Wade out, then dive. Come up in time."
+      ] },
+    { "goal": "collect", "at": [[684.0, -205.0]], "radius": 2.6, "level": [-8.6, -5.0], "text": "Dive for the first drawer. Hold {crouch} to go down.",
+      "says": ["Neri: Straight out, where the green turns dark. I'll count for you. I count anyway."] },
+    { "goal": "collect", "at": [[700.0, -235.0]], "radius": 2.6, "level": [-8.6, -5.4], "text": "Dive for the second drawer.",
+      "says": [
+        "Remy: One. It's full of cards. Names and streets, but no deeds.",
+        "Neri: No deeds? Then somebody took the papers first, and drowned only the furniture."
+      ] },
+    { "goal": "collect", "at": [[716.0, -190.0]], "radius": 2.6, "level": [-8.6, -5.6], "text": "Dive for the third drawer.",
+      "says": [
+        "Remy: Two. This one is the harbour. Every mooring since they built the mole.",
+        "Neri: Breathe, Remy. I can hear you not breathing."
+      ] },
+    { "goal": "go", "to": [556.0, -208.0], "radius": 8.0, "needs": ["neri"], "text": "Bring the drawers to Neri.",
+      "says": ["Remy: Three. And the third is too light."] },
+    { "goal": "talk", "with": ["neri"], "radius": 9.0, "text": "Open the drawers with Neri.",
+      "lines": [
+        "Neri: Midrise. The harbour. And this one is...",
+        "Remy: Empty.",
+        "Neri: Empty, and dry inside. Look at the lock. The rust is broken, and it's fresh.",
+        "Remy: So somebody had it up here, and then put it back.",
+        "Neri: Last week. They took what was in it, and they sank it again in the same place.",
+        "Remy: Who returns a drawer?",
+        "Neri: Somebody tidy. They're the worst kind. They never think that they did wrong.",
+        "Neri: There was a fourth. I never heard it splash. I'd like to know who has it."
+      ] }
+  ],
+  "thanks": "$n, from the tin. I've moved again. The new place has two exits and no gulls."
+}

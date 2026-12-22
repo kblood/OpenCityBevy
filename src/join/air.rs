@@ -16,6 +16,7 @@ use oc_figures::wants::{Perch, Rides};
 use oc_hud::wants::{Flight, Instruments};
 use oc_sky::wants::Beacons;
 use oc_sound::wants::Hum;
+use oc_water::wants::Swimmer;
 
 /// The airfield and the pads join the city once; parked aircraft come and go.
 pub fn solids(town: Option<ResMut<Town>>, game: Option<ResMut<Game>>, mut news: MessageReader<AirSolid>, mut built: Local<bool>) {
@@ -60,7 +61,8 @@ pub fn riders(
         let now = Rides { pose: Perch::Sit, seat: r.hip, turn: r.turn, hands: r.hands, feet: r.feet, torso_lean: r.lean };
         match rides {
             Some(mut old) => *old = now,
-            None => _ = commands.entity(who).try_insert(now),
+            // Whoever climbed in from the water swims no more.
+            None => _ = commands.entity(who).try_insert(now).try_remove::<Swimmer>(),
         }
     }
     for who in left.read().filter(|e| others.contains(*e)) {
@@ -133,10 +135,26 @@ pub fn aloft(world: &mut World, who: Entity, id: &str, at: Vec3, yaw: f32, speed
 
 #[cfg(test)]
 mod tests {
+    use bevy::math::Vec2;
 
     #[test]
-    fn the_skins_are_in_the_order_the_aircraft_expect() {
+    fn everybody_knows_the_same_aircraft() {
         assert_eq!(crate::join::copter::AIRCRAFT, oc_air::spec::IDS);
+        assert!(oc_air::spec::IDS.iter().all(|id| oc_missions::sea::is_aircraft(id)));
+    }
+
+    #[test]
+    fn the_army_drives_in_through_the_airfields_gate() {
+        let mut world = crate::collide::World::from_boxes(oc_air::places::solids().collect());
+        crate::join::water::shore(&mut world);
+        let (from, to) = (Vec2::new(-600.0, 2.0), Vec2::new(-820.0, 10.0));
+        let mut way = oc_army::open::across(&world, from, to);
+        assert!(way.last().unwrap().distance(to) < 8.0, "{way:?}");
+        way.insert(0, from);
+        // Where it crosses the line of the fence.
+        let leg = way.windows(2).find(|l| l[1].x < -740.0).unwrap();
+        let z = leg[0].lerp(leg[1], (leg[0].x + 740.0) / (leg[0].x - leg[1].x)).y;
+        assert!(z.abs() < 6.0, "through the fence at {z}: {way:?}");
     }
 
     #[test]

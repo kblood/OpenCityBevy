@@ -31,8 +31,12 @@ pub(super) fn keep_field(
     let gap = |p: Vec3| flat(p).distance(flat(me));
 
     let mut taken: Vec<Vec3> = Vec::new();
+    let mut lent: Vec<usize> = Vec::new();
     for (entity, mut a, vehicle, owner) in &mut crafts {
         let at = a.craft.at;
+        if vehicle.keeper == Keeper::Story {
+            lent.push(a.kind);
+        }
         if a.home.is_some_and(|k| SPOTS[k].at.distance(at) > 12.0) {
             a.home = None;
         }
@@ -41,7 +45,7 @@ pub(super) fn keep_field(
         let left = a.home.is_none() || vehicle.shape <= 0.0;
         // What still flies comes down first; people hear and see that from afar.
         let lies = a.craft.touching || a.craft.speed() < 0.5;
-        if owner.0 == OWNER && empty && (a.craft.soaked > 25.0 || left && lies && gap(at) > UNSEEN * 1.5) {
+        if ours(owner) && vehicle.keeper != Keeper::Story && empty && (a.craft.soaked > 25.0 || left && lies && gap(at) > UNSEEN * 1.5) {
             commands.entity(entity).try_despawn();
         } else {
             taken.push(at);
@@ -51,7 +55,8 @@ pub(super) fn keep_field(
         let there = field.spots[k].is_some_and(|e| crafts.get(e).is_ok_and(|a| a.1.home == Some(k)));
         let kind = IDS.iter().position(|id| *id == spot.model).unwrap_or(0);
         let room = hangar.spec(kind).reach() + 4.0;
-        if there || !first && gap(spot.at) < UNSEEN || taken.iter().any(|p| p.distance(spot.at) < room) {
+        // What a mission has borrowed comes back to its place, and needs the room there.
+        if there || lent.contains(&kind) || !first && gap(spot.at) < UNSEEN || taken.iter().any(|p| p.distance(spot.at) < room) {
             continue;
         }
         let keeper = match spot.access {
@@ -128,7 +133,8 @@ pub(super) fn prompts(
     let near = |a: &Aircraft| a.craft.speed() < 2.0 && a.craft.soaked == 0.0 && at_door(&a.craft, hangar.spec(a.kind), body.at, 2.0);
     if let Some((car, mut a, vehicle)) = crafts.iter_mut().find(|c| near(&c.1)) {
         let name = hangar.spec(a.kind).name.to_uppercase();
-        if a.locked {
+        // The story brings the key.
+        if a.locked && vehicle.keeper != Keeper::Story {
             prompt.offer(RANK, format!("HOLD F  BREAK THE LOCK OF THE {name}"));
             if !pressed.is(Action::EnterCar) {
                 return;
@@ -144,7 +150,7 @@ pub(super) fn prompts(
             a.locked = false;
             ask.crime.write(Crime { kind: CrimeKind::Burglary, by: who, victim: None, at: body.at });
         } else {
-            let own = matches!(vehicle.keeper, Keeper::Nobody | Keeper::Player);
+            let own = matches!(vehicle.keeper, Keeper::Nobody | Keeper::Player | Keeper::Story);
             prompt.offer(RANK, format!("F  {} THE {name}", if own { "FLY" } else { "STEAL" }));
             if !pressed.now(Action::EnterCar) {
                 return;

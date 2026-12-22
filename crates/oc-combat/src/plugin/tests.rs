@@ -156,18 +156,68 @@ fn a_blow_hits_once_and_a_car_hits_once() {
 fn nobody_strikes_or_shoots_with_their_hands_full() {
     let mut s = Street::new(vec![]);
     let (me, foe) = (s.player, s.person(Role::Civilian, 1.1, std::f32::consts::PI));
+    let held = |s: &Street| s.app.world().get::<Combatant>(me).unwrap().arms.held().map(|c| c.weapon.id);
+    s.send(GiveWeapon { who: me, weapon: "shotgun".into(), rounds: 10 });
+    s.run(0.1);
+    assert_eq!(held(&s), Some("shotgun"));
     s.app.world_mut().entity_mut(me).insert(HandsFull);
     s.hold(&[Action::Melee]);
     s.run(0.6);
     s.hold(&[Action::Aim, Action::Fire]);
     s.run(1.0);
-    assert!(s.health(foe) == 100.0 && s.act(me) == Act::Move, "{:?}", s.act(me));
+    assert!(s.health(foe) == 100.0 && s.act(me) == Act::Move && held(&s).is_none(), "{:?}", s.act(me));
     s.app.world_mut().entity_mut(me).remove::<HandsFull>();
     s.hold(&[]);
     s.run(0.1);
+    // It comes back by itself; one that was put away before stays away.
+    assert_eq!(held(&s), Some("shotgun"));
+    s.app.world_mut().get_mut::<Combatant>(me).unwrap().arms.draw(None, 0.0);
+    for full in [true, false] {
+        let mut e = s.app.world_mut().entity_mut(me);
+        if full {
+            e.insert(HandsFull)
+        } else {
+            e.remove::<HandsFull>()
+        };
+        s.run(0.1);
+    }
+    assert_eq!(held(&s), None);
     s.hold(&[Action::Melee]);
     s.run(0.6);
     assert_eq!(s.health(foe), 89.0);
+}
+
+#[test]
+fn the_story_can_take_the_weapons_for_a_while() {
+    let mut s = Street::new(vec![]);
+    let (me, foe) = (s.player, s.person(Role::Civilian, 1.1, std::f32::consts::PI));
+    s.send(GiveWeapon { who: me, weapon: "smg".into(), rounds: 60 });
+    s.run(1.0);
+    let held = |s: &Street| s.app.world().get::<Combatant>(me).unwrap().arms.held().map(|c| c.weapon.id);
+    let next = |s: &mut Street| {
+        s.hold(&[]);
+        s.run(0.1);
+        s.hold(&[Action::NextWeapon]);
+        s.run(0.1);
+    };
+    if held(&s).is_none() {
+        next(&mut s);
+    }
+    assert!(held(&s).is_some());
+    s.app.insert_resource(Unarmed(true));
+    s.run(0.1);
+    assert_eq!(held(&s), None);
+    next(&mut s);
+    assert_eq!(held(&s), None);
+    for keys in [&[Action::Aim, Action::Fire][..], &[Action::Melee]] {
+        s.hold(keys);
+        s.run(0.8);
+    }
+    assert!(s.health(foe) == 100.0 && s.act(me) == Act::Move, "{:?}", s.act(me));
+    s.app.insert_resource(Unarmed(false));
+    s.hold(&[]);
+    s.run(0.1);
+    assert!(held(&s).is_some(), "the weapon did not come back");
 }
 
 #[test]

@@ -102,6 +102,7 @@ fn a_life_in_the_joined_city() {
     assert_eq!(cash(&app), oc_economy::money::STARTING_CASH);
     assert!(at(&app, me).distance(spawn) < 6.0, "{} is not {spawn}", at(&app, me));
 
+    boats(&mut app, me);
     flight(&mut app, me);
     drivers(&mut app, me);
     supply(&mut app);
@@ -109,22 +110,55 @@ fn a_life_in_the_joined_city() {
     reserved(&mut app);
 }
 
+/// One yacht and no car for a mission; the swimmer's hints; the boat of a found key.
+fn boats(app: &mut App, me: Entity) {
+    use oc_hud::wants::Swims;
+    use oc_water::plugin::Craft;
+    let (home, sea) = (at(app, me), Vec3::new(900.0, 0.0, 120.0));
+    let world = app.world_mut();
+    let entity = world.spawn_empty().id();
+    let model = String::from("heron_cruiser");
+    let (keeper, motion) = (Keeper::Story, Motion::Free);
+    world.write_message(MakeCar { entity, owner: "missions", model, paint: 0xffffff, keeper, at: sea, yaw: 0.0, motion });
+    world.write_message(oc_hideouts::wants::LayBoat { model: "skerry_speedboat", at: Vec3::new(614.5, 0.0, 260.0), yaw: 0.0 });
+    world.write_message(Teleport { who: me, at: sea + Vec3::new(20.0, -1.6, 0.0), yaw: 0.0 });
+    run(app, 1.0);
+    let yacht = app.world().entity(entity);
+    assert!(yacht.contains::<Craft>() && yacht.get::<Motion>() == Some(&Motion::Guided) && at(app, entity).distance(sea) < 6.0);
+    assert!(app.world().resource::<Swims>().0);
+    let world = app.world_mut();
+    let laid = |v: &Vehicle, b: &Body| v.model == "skerry_speedboat" && v.keeper == Keeper::Player && b.at.z > 200.0;
+    assert_eq!(world.query_filtered::<(&Vehicle, &Body), With<Craft>>().iter(world).filter(|(v, b)| laid(v, b)).count(), 1);
+    world.write_message(Teleport { who: me, at: home, yaw: 0.0 });
+    run(app, 1.0);
+    assert!(!app.world().resource::<Swims>().0 && at(app, me).distance(home) < 3.0);
+    app.world_mut().despawn(entity);
+}
+
 /// A mission keeps a hideout and puts something there: the answer comes back through the join, and it hears of an alarm.
 fn reserved(app: &mut App) {
     use oc_missions::wants::*;
     #[derive(Resource, Default)]
-    struct Back(Vec<Reserved>, Vec<HideoutNews>);
+    struct Back(Vec<Reserved>, Vec<HideoutNews>, Vec<String>);
     app.init_resource::<Back>().add_systems(
         Last,
-        |mut back: ResMut<Back>, mut reserved: MessageReader<Reserved>, mut news: MessageReader<HideoutNews>| {
+        |mut back: ResMut<Back>,
+         mut reserved: MessageReader<Reserved>,
+         mut news: MessageReader<HideoutNews>,
+         mut truce: MessageReader<oc_hideouts::wants::SetTruce>| {
+            back.2.extend(truce.read().filter(|t| t.on).map(|t| t.hideout.clone()));
             back.0.extend(reserved.read().cloned());
             back.1.extend(news.read().cloned());
         },
     );
     let known = app.world().resource::<Hideouts>().0.clone();
     assert!(known.iter().any(|h| h.0 == "depot"), "{known:?}");
-    // Hideouts build and paint the landing place on the tower, aircraft know it and light it: it must be the same one.
     let places = app.world().resource::<oc_hideouts::wants::Hideouts>();
+    let marks: usize = places.0.iter().map(|p| p.marks.len()).sum();
+    assert!(marks > 0 && known.len() == places.0.len() + marks);
+    let cell = places.find("sunray-motel").unwrap().marks.iter().find(|m| m.0 == "cell").unwrap().1;
+    assert!(known.contains(&("sunray-motel/cell".into(), cell)), "{known:?}");
+    // Hideouts build and paint the landing place on the tower, aircraft know it and light it: it must be the same one.
     let there = places.find("sawgrass-tower").unwrap().marks.iter().find(|m| m.0 == "helipad").unwrap().1;
     let pad = oc_air::places::PADS.iter().find(|p| p.name == "SAWGRASS TOWER").unwrap();
     assert!(there.distance(pad.at) < 0.05, "{there} is not {}", pad.at);
@@ -136,6 +170,13 @@ fn reserved(app: &mut App) {
     let answer = Reserved { by: by.clone(), hideout: hideout.clone(), refused: String::new() };
     assert_eq!(app.world().resource::<Back>().0, [answer]);
     app.world_mut().write_message(PlaceThing { by: by.clone(), hideout: hideout.clone(), key: "k".into(), name: "ledger".into() });
+    app.world_mut().write_message(SetTruce { hideout: hideout.clone(), on: true });
+    app.insert_resource(Unarmed(true));
+    app.update();
+    assert!(app.world().resource::<oc_combat::wants::Unarmed>().0);
+    run(app, 0.1);
+    assert!(!app.world().resource::<oc_combat::wants::Unarmed>().0, "no mission is on");
+    assert_eq!(app.world().resource::<Back>().2, ["depot"]);
     app.world_mut().write_message(SetAlarm { hideout: hideout.clone(), on: true });
     run(app, 0.5);
     let mood = |app: &App| app.world().resource::<oc_hideouts::wants::Hideouts>().find("depot").unwrap().mood;
@@ -156,6 +197,22 @@ fn reserved(app: &mut App) {
 
 /// Up with the helicopter at the bay; then out of a plane, and with the parachute unhurt to the ground.
 fn flight(app: &mut App, me: Entity) {
+    // A mission's aircraft is the airfield's to make, and nobody makes a car of it.
+    let field = Vec3::new(-640.0, 0.0, 150.0);
+    let world = app.world_mut();
+    let entity = world.spawn_empty().id();
+    let (model, keeper) = (String::from("osprey_heli"), Keeper::Story);
+    world.write_message(MakeCar { entity, owner: "missions", model, paint: 0xffffff, keeper, at: field, yaw: 0.0, motion: Motion::Free });
+    run(app, 0.5);
+    let made = app.world().entity(entity);
+    assert!(made.contains::<oc_air::plugin::Aircraft>() && !made.contains::<Motion>() && at(app, entity).distance(field) < 3.0);
+    // It lands on the roof of Sawgrass Tower too.
+    let roof = Vec3::new(496.13, 107.36, 68.95);
+    app.world_mut().write_message(Teleport { who: entity, at: roof, yaw: 0.0 });
+    run(app, 1.0);
+    assert!(at(app, entity).distance(roof) < 0.6, "not on the tower but at {}", at(app, entity));
+    app.world_mut().despawn(entity);
+
     let solids = &app.world().resource::<Game>().solids;
     assert!((solids.ground(Vec2::new(62.0, 112.0), 9.5, 0.1) - 9.06).abs() < 0.1, "no pad on the hospital");
     assert!(solids.sweep(Vec3::new(-730.0, 1.0, 100.0), Vec3::NEG_X, 20.0, 0.2) < 19.0, "no fence round the airfield");

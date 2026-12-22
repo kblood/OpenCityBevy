@@ -56,7 +56,7 @@ impl Plugin for AirPlugin {
             .add_systems(
                 Update,
                 (
-                    (answer_get_in, answer_get_out, answer_teleport, tidy_seats).chain(),
+                    (answer_make, answer_teleport, answer_get_in, walk_aboard, answer_get_out, tidy_seats).chain(),
                     (fly, around::visit, jump::fall, seat_riders, instruments, put_solids).chain(),
                 )
                     .chain()
@@ -163,9 +163,9 @@ fn half(spec: &Spec) -> Vec3 {
 fn place(c: &Craft, own: Vec3) -> Vec3 {
     c.at + c.turn * own
 }
-/// Whether somebody with their feet here can reach a door.
+/// Whether somebody with their feet here, or swimming, can reach a door.
 fn at_door(c: &Craft, spec: &Spec, feet: Vec3, reach: f32) -> bool {
-    let near = |b: &Vec3| flat(place(c, *b)).distance(flat(feet)) < reach && (place(c, *b).y - feet.y).abs() < 1.8;
+    let near = |b: &Vec3| flat(place(c, *b)).distance(flat(feet)) < reach && (place(c, *b).y - feet.y).abs() < 2.2;
     spec.board.iter().any(near)
 }
 
@@ -321,11 +321,79 @@ fn flat3(v: Vec3) -> Vec3 {
     Vec3::new(v.x, 0.0, v.z)
 }
 
+/// At rest on whatever is under a place: the ground, a roof no higher than asked for, or the water.
+fn put_down(at: Vec3, yaw: f32, land: &Land) -> Craft {
+    Craft::new(at.with_y(land.floor(flat(at), at.y + 0.6).height), yaw)
+}
+
+/// Whether the airfield may take it away. Core gets what a mission has given back, and does not know what to do with it.
+fn ours(owner: &Owner) -> bool {
+    matches!(owner.0, OWNER | "core")
+}
+
+/// Aircraft for others, such as the missions. Cars are core's and boats the water's.
+fn answer_make(
+    mut asked: MessageReader<MakeCar>,
+    (hangar, town, weather): (Res<Hangar>, Res<Town>, Res<Weather>),
+    crafts: Query<(Entity, &Aircraft, &Vehicle, &Owner)>,
+    mut commands: Commands,
+) {
+    for m in asked.read() {
+        let Some(kind) = IDS.iter().position(|id| *id == m.model) else { continue };
+        let craft = put_down(m.at, m.yaw, &land_of(&town, &weather));
+        // A wreck there makes room.
+        let wreck = |v: &Vehicle| v.shape <= 0.5 && v.seats.iter().all(Option::is_none);
+        let near = |a: &Aircraft| a.craft.at.distance(craft.at) < hangar.spec(kind).reach() + hangar.spec(a.kind).reach();
+        for (old, ..) in crafts.iter().filter(|(_, a, v, o)| ours(o) && wreck(v) && near(a)) {
+            commands.entity(old).try_despawn();
+        }
+        if let Ok(mut e) = commands.get_entity(m.entity) {
+            e.try_insert(Aircraft::new(kind, craft).bundle(&hangar, m.paint, m.keeper)).try_insert(Owner(m.owner));
+        }
+    }
+}
+
+/// On people who were asked aboard from some steps away: they walk to the door, and after a while they are in, whatever was in the way.
+#[derive(Component, Clone, Copy, Debug)]
+struct Boards {
+    car: Entity,
+    seat: u8,
+    until: f64,
+}
+/// From how far off people of others come aboard, and how long they walk at most.
+const COMES: f32 = 9.0;
+const WALKS: f64 = 4.0;
+
+fn walk_aboard(
+    clock: Res<Clock>,
+    hangar: Res<Hangar>,
+    crafts: Query<&Aircraft>,
+    mut people: Query<(Entity, &Body, &Boards, &mut Walk, Has<Seated>, Has<Dead>)>,
+    mut get_in: MessageWriter<GetIn>,
+    mut commands: Commands,
+) {
+    for (who, body, b, mut walk, seated, dead) in &mut people {
+        let craft = crafts.get(b.car).ok().filter(|a| a.craft.speed() < 4.0 && !seated && !dead && clock.seconds < b.until + 1.0);
+        let Some(a) = craft else {
+            commands.entity(who).try_remove::<Boards>();
+            continue;
+        };
+        let ways = hangar.spec(a.kind).board.iter().map(|door| flat(place(&a.craft, *door)) - flat(body.at));
+        let way = ways.min_by(|a, b| a.length().total_cmp(&b.length())).unwrap_or_default();
+        *walk = Walk { way: way.normalize_or_zero(), speed: 1.8, ..default() };
+        if way.length() < AT_DOOR || clock.seconds > b.until {
+            get_in.write(GetIn { who, car: b.car, seat: b.seat, force: false });
+        }
+    }
+}
+const AT_DOOR: f32 = 1.0;
+
 fn answer_get_in(
     mut asked: MessageReader<GetIn>,
-    (hangar, town, weather): (Res<Hangar>, Res<Town>, Res<Weather>),
+    (hangar, town, weather, clock): (Res<Hangar>, Res<Town>, Res<Weather>, Res<Clock>),
     mut crafts: Crafts,
     mut people: Folk,
+    boards: Query<&Boards>,
     mut commands: Commands,
     mut got_in: MessageWriter<GotIn>,
     mut got_out: MessageWriter<GotOut>,
@@ -336,11 +404,25 @@ fn answer_get_in(
         let (spec, seat) = (hangar.spec(a.kind), g.seat as usize);
         let inside = seated.filter(|s| s.car == g.car).map(|s| s.seat as usize & 3);
         let there = vehicle.seats.get(seat).copied().flatten();
-        let open = !(player && a.locked) && a.craft.speed() < 4.0 && at_door(&a.craft, spec, body.at, 3.0);
+        let story = vehicle.keeper == Keeper::Story;
+        // What a mission needs is not refused for a step or two.
+        let reach = if player && !story { 3.0 } else { COMES };
+        let open = !(player && a.locked && !story) && a.craft.speed() < 4.0 && at_door(&a.craft, spec, body.at, reach);
         // Out of another vehicle they get by themselves first.
         let stuck = seated.is_some() && inside.is_none();
         if seat >= spec.seats.len().min(4) || stuck || !(open || inside.is_some()) || there == Some(g.who) || there.is_some() && !g.force {
             continue;
+        }
+        let floor = land_of(&town, &weather).floor(flat(body.at), body.at.y + 2.0);
+        let swims = floor.water && body.at.y < floor.height;
+        if !player && inside.is_none() && !swims && !at_door(&a.craft, spec, body.at, AT_DOOR + 0.3) {
+            let walks = boards.get(g.who).ok().filter(|b| b.car == g.car);
+            if walks.is_none() {
+                commands.entity(g.who).try_insert(Boards { car: g.car, seat: g.seat, until: clock.seconds + WALKS });
+            }
+            if walks.is_none_or(|b| clock.seconds < b.until) {
+                continue;
+            }
         }
         if let Some(old) = there {
             put_out(old, seat, &a, &mut vehicle, (spec, &land_of(&town, &weather)), &mut people, &mut commands);
@@ -385,6 +467,7 @@ fn answer_get_out(
 /// Core puts people elsewhere; aircraft are put here, and a parachute is taken off.
 fn answer_teleport(
     mut asked: MessageReader<Teleport>,
+    (town, weather): (Res<Town>, Res<Weather>),
     mut crafts: Query<&mut Aircraft>,
     mut people: Query<&mut Motion, With<Jump>>,
     mut commands: Commands,
@@ -392,7 +475,7 @@ fn answer_teleport(
     for t in asked.read() {
         if let Ok(mut a) = crafts.get_mut(t.who) {
             a.wake();
-            a.craft = Craft { power: a.craft.power, ..Craft::new(t.at, t.yaw) };
+            a.craft = Craft { power: a.craft.power, ..put_down(t.at, t.yaw, &land_of(&town, &weather)) };
         } else if let Ok(mut motion) = people.get_mut(t.who) {
             motion.set_if_neq(Motion::Free);
             commands.entity(t.who).try_remove::<Jump>();

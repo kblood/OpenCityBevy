@@ -80,6 +80,7 @@ Keep the assets folder beside the program.
   Parachute        F jumps out in the air, Space opens it
   Drive-by         in a car or on a motorbike: right mouse aims, left mouse fires, mouse wheel changes the weapon
 
+  The story begins on the phone: when it rings, take it out with T and answer.
   The airfield is west of the city, past the fields. A helicopter for everybody stands on the pad at the bay.
   Sawgrass Tower stands downtown: a public lobby, lifts to the 30th floor where nobody is welcome, room for a helicopter
   on the roof.

@@ -57,6 +57,7 @@ impl Plugin for HudPlugin {
             .init_resource::<OnAir>()
             .init_resource::<Flight>()
             .init_resource::<OnPad>()
+            .init_resource::<Swims>()
             .init_resource::<Hud>()
             .add_message::<NewGame>()
             .add_message::<LoadSlot>()
@@ -646,6 +647,7 @@ struct Around<'w, 's> {
     loading: Res<'w, Loading>,
     book: Res<'w, SaveBook>,
     pad: Res<'w, OnPad>,
+    swims: Res<'w, Swims>,
     player: Query<'w, 's, PlayerParts, With<Player>>,
     cars: Query<'w, 's, (&'static Body, &'static Vehicle, Option<&'static Gear>, Has<OffRoad>)>,
 }
@@ -881,8 +883,7 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
         wanted: wanted.stars > 0,
         by_car: says(&["get in", "get on", "steal", "jack"]),
         by_shop: says(&["shop", "buy", "browse", "garage", "counter"]),
-        // Air and strength stand there only for swimmers.
-        swims: car.is_none() && game.bars.0.contains_key("water"),
+        swims: game.swims.0,
     };
     let tip = if settings.tips { hud.tips.step(dt, &moment) } else { None };
 
