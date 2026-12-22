@@ -96,6 +96,11 @@ fn box_grip(size: Vec3) -> Vec3 {
     Vec3::new(0.0, 0.1 * size.y, (0.15 - size.z / 2.0).min(0.0))
 }
 
+/// Whether there are hands for a load meanwhile.
+pub fn bears(doing: Doing) -> bool {
+    matches!(doing, Doing::Move | Doing::Talk | Doing::Flinch)
+}
+
 /// What both hands are full of.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Load {
@@ -539,8 +544,7 @@ impl Figure {
 
     /// The load, unless the hands are wanted for something else.
     fn load(&self, n: &Now) -> Option<Load> {
-        let free = matches!(n.doing, Doing::Move | Doing::Talk | Doing::Flinch) && self.rising.is_none();
-        n.load.filter(|_| free && n.seat.is_none() && n.water.is_none())
+        n.load.filter(|_| bears(n.doing) && self.rising.is_none() && n.seat.is_none() && n.water.is_none())
     }
 
     /// Whoever pulls a body looks at it and walks backwards; they turn round to it, and back again, step by step.

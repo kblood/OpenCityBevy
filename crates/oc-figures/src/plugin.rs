@@ -2,7 +2,7 @@
 
 use crate::{
     acts::Doing,
-    figure::{Figure, Load, Now, Seat},
+    figure::{Figure, Load, Now, Seat, bears},
     limp::Bumper,
     looks::{Kind, Looks},
     props::{Prop, prop},
@@ -227,7 +227,8 @@ fn show(
         if let (Ok(them), Ok(by)) = (people.get(who), people.get(d.by))
             && let Some(limp) = &them.3.figure.limp
             && by.4.is_none()
-            && *by.2 != Act::Limp
+            && by.5.2.is_none()
+            && bears(doing(*by.2))
         {
             pulled.push((who, by.3.figure.grips(by.11.map_or(by.1.at, |t| t.translation))));
             loads.push((d.by, Load::Body { middle: limp.middle(), hands: limp.hands() }));
