@@ -716,7 +716,11 @@ impl Boat {
         let mut hip = s.at;
         let mut lean = 0.0;
         let (mut hands, feet) = match s.pose {
-            Pose::Sit => (if drives { pair(0.17, 0.32, 0.42) } else { pair(0.16, 0.02, 0.30) }, pair(0.13, -0.40, 0.46)),
+            Pose::Sit => {
+                // Against the back of the seat; the rowing boat's boards have none.
+                lean = if m.drive.has_engine() { -0.16 } else { -0.04 };
+                (if drives { pair(0.17, 0.32, 0.42) } else { pair(0.16, 0.02, 0.30) }, pair(0.13, -0.40, 0.46))
+            }
             Pose::Astride => {
                 lean = 0.22;
                 (if drives { pair(0.30, 0.34, 0.50) } else { pair(0.20, 0.08, 0.28) }, pair(0.30, -0.44, 0.10))
