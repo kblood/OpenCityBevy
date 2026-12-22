@@ -8,6 +8,10 @@ publish = false
 
 [dependencies]
 oc-city = { path = "../bevy/same/oc-city" }
+oc-sky = { path = "../bevy/same/oc-sky", default-features = false }
+oc-economy = { path = "../bevy/same/oc-economy", default-features = false }
+oc-hideouts = { path = "../bevy/same/oc-hideouts", default-features = false }
+oc-army = { path = "../bevy/same/oc-army", default-features = false }
 oc-water = { path = "../bevy/same/oc-water", default-features = false }
 glam = { workspace = true, features = ["std", "i32"] }
 oc-amiga-render = { path = "../render" }

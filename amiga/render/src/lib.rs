@@ -11,8 +11,10 @@
 extern crate alloc;
 
 pub mod city;
+pub mod effects;
 pub mod fixed;
 pub mod front;
 pub mod gl;
 pub mod models;
+pub mod overlay;
 pub mod soft;

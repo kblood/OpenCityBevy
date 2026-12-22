@@ -36,18 +36,37 @@ impl Default for Reciprocals {
     }
 }
 
+/// One divisor made ready for several divisions.
+#[derive(Clone, Copy)]
+pub struct Over {
+    r: u32,
+    zeros: u32,
+}
+impl Over {
+    /// `a * 2^shift / b`, clamped to `i32`.
+    #[inline]
+    pub fn of(self, a: i32, shift: u32) -> i32 {
+        let q = (a as i64 * self.r as i64) >> (61 - self.zeros - shift);
+        q.clamp(-(i32::MAX as i64), i32::MAX as i64) as i32
+    }
+}
+
 impl Reciprocals {
     /// `a * 2^shift / b` for `b > 0`, good to about one part in a million, clamped to `i32`.
     #[inline]
     pub fn div(&self, a: i32, b: i32, shift: u32) -> i32 {
+        self.over(b).of(a, shift)
+    }
+
+    #[inline]
+    pub fn over(&self, b: i32) -> Over {
         let b = b.max(1) as u32;
         let zeros = b.leading_zeros();
         let x = b << zeros;
         let i = ((x >> 22) & 511) as usize;
         let (r0, r1) = (self.0[i], self.0[i + 1]);
         let r = r0 - (((r0 - r1) as u64 * (x & 0x3F_FFFF) as u64) >> 22) as u32;
-        let q = (a as i64 * r as i64) >> (61 - zeros - shift);
-        q.clamp(-(i32::MAX as i64), i32::MAX as i64) as i32
+        Over { r, zeros }
     }
 }
 

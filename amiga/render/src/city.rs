@@ -1,16 +1,18 @@
-//! The district file, `OCA1`. All numbers are big-endian; places are in sixteenths of a metre.
+//! The district file, `OCA2`. All numbers are big-endian; places are in sixteenths of a metre.
 //!
 //! ```text
-//! "OCA1", u16 materials, textures, solids, objects, leaves, nodes, grounds, groups, movers, spare
+//! "OCA2", u16 materials, textures, solids, objects, leaves, nodes, grounds, groups, movers, signs
 //! 2 looks (day, night): palette 256*3, sky 32, light of [-x +x -z +z top] 5, base material 1,
 //!                       material rgb 3 each, shades materials*32*64
 //! textures: u32 u-scale, u32 v-scale (tile fractions of 65536 a metre, 16.16), 128*128 and its five halvings
-//! solids 18, objects 12, leaves 2, nodes 14, grounds 10, groups 14, movers 8 bytes each
+//! solids 18, objects 12, leaves 2, nodes 14, grounds 10, groups 14, movers 8, signs 6 bytes each
+//! A solid ends with wall, roof, texture, shop, faces, 0; with a sign on it: wall, high byte, SIGN, lettered sides, faces, low byte.
+//! A ground ends with its material and how far it lies below the streets, in eighths of a metre.
 //! ```
 
 use crate::{
     fixed::Fx,
-    models::{GLASS, RED_LAMP, WHITE_LAMP},
+    models::{FLAME, GLASS, GREEN_LAMP, LETTERS, RED_LAMP, SPARK, WHITE_LAMP},
 };
 use alloc::vec::Vec;
 
@@ -18,6 +20,8 @@ pub const TEXTURE_BYTES: usize = 16384 + 4096 + 1024 + 256 + 64 + 16;
 /// Where each halving starts.
 pub const MIP_AT: [usize; 6] = [0, 16384, 20480, 21504, 21760, 21824];
 pub const NONE: u8 = 255;
+/// The `texture` of a board with one sign on it from edge to edge, on the sides that `shop` names.
+pub const SIGN: u8 = 254;
 pub const NO_OBJECT: u16 = 0xFFFF;
 
 pub const WEST: u8 = 1;
@@ -25,6 +29,8 @@ pub const EAST: u8 = 2;
 pub const NORTH: u8 = 4;
 pub const SOUTH: u8 = 8;
 pub const TOP: u8 = 16;
+/// The underside, seen by those who stand below. It has the colour of the walls.
+pub const BOTTOM: u8 = 32;
 
 /// An upright box. Boxes never overlap in plan, except those of one object, which stand on each other.
 #[derive(Clone, Copy, Debug)]
@@ -42,6 +48,18 @@ pub struct Solid {
     pub shop: u8,
     /// The sides that can be seen at all.
     pub faces: u8,
+    /// Which of `City::signs`, if `texture` is `SIGN`.
+    pub sign: u16,
+}
+
+/// A lettered face: a part of a texture, in texels. `v` counts from the foot up.
+#[derive(Clone, Copy, Debug)]
+pub struct Sign {
+    pub texture: u8,
+    pub u: u8,
+    pub v: u8,
+    pub width: u8,
+    pub height: u8,
 }
 
 /// Height of a ground floor with its own texture.
@@ -80,6 +98,8 @@ pub struct Ground {
     pub z0: Fx,
     pub x1: Fx,
     pub z1: Fx,
+    /// Its height: 0, or less for water.
+    pub y: Fx,
     pub material: u8,
 }
 #[derive(Clone, Copy, Debug)]
@@ -93,7 +113,7 @@ pub struct Group {
     pub far: Fx,
 }
 
-/// A car, a person or anything else that moves: 16 bytes. `City::movers` may be filled anew for every picture.
+/// A car, a person or anything else that moves: 24 bytes. `City::movers` may be filled anew for every picture.
 #[derive(Clone, Copy, Debug)]
 #[repr(C)]
 pub struct Mover {
@@ -102,10 +122,12 @@ pub struct Mover {
     /// The foot's height; streets are at 0.
     pub y: Fx,
     pub yaw: u16,
-    /// Which of `models::MODELS`.
+    /// Which of `models::MODELS`, or `models::BOX` or `models::PUFF`.
     pub kind: u8,
     /// Its paint or shirt.
     pub material: u8,
+    /// For a box half its width, its height and half its depth, for a puff its radius three times; in 1/256 metre.
+    pub size: [u16; 3],
 }
 
 pub struct Look {
@@ -137,6 +159,7 @@ pub struct City {
     pub grounds: Vec<Ground>,
     pub groups: Vec<Group>,
     pub movers: Vec<Mover>,
+    pub signs: Vec<Sign>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -179,10 +202,10 @@ impl<'a> Reader<'a> {
 impl City {
     pub fn read(data: &[u8]) -> Result<City, Fault> {
         let mut r = Reader(data);
-        if r.take(4)? != b"OCA1" {
+        if r.take(4)? != b"OCA2" {
             return Err(Fault::NotACity);
         }
-        let [materials, textures, solids, objects, leaves, nodes, grounds, groups, movers, _] = {
+        let [materials, textures, solids, objects, leaves, nodes, grounds, groups, movers, signs] = {
             let mut n = [0usize; 10];
             for n in &mut n {
                 *n = r.u16()? as usize;
@@ -204,9 +227,9 @@ impl City {
         })?;
         let solids = r.many(solids, |r| {
             let [x0, z0, x1, z1, y0, y1] = [r.place()?, r.place()?, r.place()?, r.place()?, r.place()?, r.place()?];
-            let s = Solid { x0, z0, x1, z1, y0, y1, wall: r.u8()?, roof: r.u8()?, texture: r.u8()?, shop: r.u8()?, faces: r.u8()? };
-            r.u8()?;
-            Ok(s)
+            let [wall, roof, texture, shop, faces, low] = [r.u8()?, r.u8()?, r.u8()?, r.u8()?, r.u8()?, r.u8()?];
+            let (roof, sign) = if texture == SIGN { (wall, u16::from_be_bytes([roof, low])) } else { (roof, 0) };
+            Ok(Solid { x0, z0, x1, z1, y0, y1, wall, roof, texture, shop, faces, sign })
         })?;
         let objects = r.many(objects, |r| {
             let [x0, z0, x1, z1] = [r.place()?, r.place()?, r.place()?, r.place()?];
@@ -227,16 +250,21 @@ impl City {
         let grounds = r.many(grounds, |r| {
             let [x0, z0, x1, z1] = [r.place()?, r.place()?, r.place()?, r.place()?];
             let material = r.u8()?;
-            r.u8()?;
-            Ok(Ground { x0, z0, x1, z1, material })
+            Ok(Ground { x0, z0, x1, z1, y: -(r.u8()? as i32) << 13, material })
         })?;
         let groups = r.many(groups, |r| {
             let [x0, z0, x1, z1] = [r.place()?, r.place()?, r.place()?, r.place()?];
             Ok(Group { x0, z0, x1, z1, first: r.u16()?, count: r.u16()?, far: r.u16()? as i32 * 65536 })
         })?;
-        let movers =
-            r.many(movers, |r| Ok(Mover { x: r.place()?, z: r.place()?, y: 0, yaw: r.u16()?, kind: r.u8()?, material: r.u8()? }))?;
-        let city = City { looks, textures, solids, objects, leaves, nodes, grounds, groups, movers };
+        let movers = r.many(movers, |r| {
+            Ok(Mover { x: r.place()?, z: r.place()?, y: 0, yaw: r.u16()?, kind: r.u8()?, material: r.u8()?, size: [0; 3] })
+        })?;
+        let signs = r.many(signs, |r| {
+            let s = Sign { texture: r.u8()?, u: r.u8()?, v: r.u8()?, width: r.u8()?, height: r.u8()? };
+            r.u8()?;
+            Ok(s)
+        })?;
+        let city = City { looks, textures, solids, objects, leaves, nodes, grounds, groups, movers, signs };
         city.check(materials)?;
         Ok(city)
     }
@@ -247,7 +275,10 @@ impl City {
         let t = |i: u8| i == NONE || (i as usize) < self.textures.len();
         let child =
             |at: usize, c: i16| if c < 0 { (!c as usize) < self.leaves.len() } else { c as usize > at && (c as usize) < self.nodes.len() };
-        let good = self.solids.iter().all(|s| m(s.wall) && m(s.roof) && t(s.texture) && t(s.shop))
+        let good = self.solids.iter().all(|s| {
+            m(s.wall) && m(s.roof) && if s.texture == SIGN { (s.sign as usize) < self.signs.len() } else { t(s.texture) && t(s.shop) }
+        }) && (self.signs.is_empty() || m(LETTERS))
+            && self.signs.iter().all(|s| (s.texture as usize) < self.textures.len())
             && self.objects.iter().all(|o| o.first as usize + o.count as usize <= self.solids.len())
             && self.leaves.iter().all(|&l| l == NO_OBJECT || (l as usize) < self.objects.len())
             && self.nodes.iter().enumerate().all(|(i, n)| child(i, n.lo) && child(i, n.hi))
@@ -262,7 +293,7 @@ impl City {
     /// The material that looks most like a colour, for paints and shirts. Look it up once and keep it.
     pub fn nearest(&self, rgb: [u8; 3]) -> u8 {
         let away = |c: &[u8; 3]| (0..3).map(|i| (c[i] as i32 - rgb[i] as i32).pow(2) as u32 * [3, 4, 2][i]).sum::<u32>();
-        let plain = |i: &usize| ![GLASS, WHITE_LAMP, RED_LAMP].contains(&(*i as u8));
+        let plain = |i: &usize| ![GLASS, WHITE_LAMP, RED_LAMP, FLAME, SPARK, LETTERS, GREEN_LAMP].contains(&(*i as u8));
         let all = &self.looks[0].rgb;
         (0..all.len()).filter(plain).min_by_key(|&i| away(&all[i])).unwrap_or(0) as u8
     }

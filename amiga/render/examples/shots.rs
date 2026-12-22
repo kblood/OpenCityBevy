@@ -1,30 +1,69 @@
 //! Draws five views to PNG and counts the work: `cargo run --release --example shots -- data/downtown.oca shots`.
-//! With `count` at the end it also counts every instruction, which takes some minutes.
+//! With `count` at the end it also counts every instruction, which takes some minutes. With the name of a text file there it
+//! draws other views: lines of name, x, y, z, yaw, pitch in metres and degrees, then `night` or `fire` if wanted.
 //! Only this program knows a PC; the library it uses has neither std nor floating point.
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 #[path = "../../bevy/stand-in/src/steps.rs"]
 mod steps;
 
-use oc_amiga_render::{city::City, fixed::*, front::*, gl::*, soft::Soft};
+use oc_amiga_render::{
+    city::City,
+    effects::{Burst, Effects},
+    fixed::*,
+    front::*,
+    gl::*,
+    soft::Soft,
+};
 use std::{error::Error, fs, io::BufWriter, path::Path, time::Instant};
 
+#[derive(Clone)]
 struct Shot {
-    name: &'static str,
+    name: String,
     x: f32,
     y: f32,
     z: f32,
     yaw: f32,
     pitch: f32,
     night: bool,
+    fire: bool,
 }
-const SHOTS: [Shot; 5] = [
-    Shot { name: "1-street", x: 120.0, y: 3.2, z: 251.0, yaw: 84.0, pitch: 2.0, night: false },
-    Shot { name: "2-crossing", x: 300.0, y: 5.5, z: 262.0, yaw: 48.0, pitch: 8.0, night: false },
-    Shot { name: "3-towers", x: 322.0, y: 1.7, z: 252.0, yaw: 306.0, pitch: -18.0, night: false },
-    Shot { name: "4-roofs", x: 60.0, y: 96.0, z: 40.0, yaw: 42.0, pitch: 22.0, night: false },
-    Shot { name: "5-night", x: 336.0, y: 9.0, z: 246.0, yaw: 302.0, pitch: -6.0, night: true },
-];
+const SHOTS: &str = "
+1-street 120 3.2 251 84 2
+2-crossing 300 5.5 262 48 8
+3-towers 322 1.7 252 306 -18
+4-roofs 60 96 40 42 22
+5-night 336 9 246 302 -6 night";
+
+fn shots(text: &str) -> Result<Vec<Shot>, Box<dyn Error>> {
+    let mut all = Vec::new();
+    for line in text.lines().filter(|l| !l.trim().is_empty()) {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let [name, x, y, z, yaw, pitch, rest @ ..] = &words[..] else { return Err(format!("not a view: {line}").into()) };
+        let [x, y, z, yaw, pitch] = [x, y, z, yaw, pitch].map(|w| w.parse::<f32>());
+        let (night, fire) = (rest.contains(&"night"), rest.contains(&"fire"));
+        all.push(Shot { name: name.to_string(), x: x?, y: y?, z: z?, yaw: yaw?, pitch: pitch?, night, fire });
+    }
+    Ok(all)
+}
+
+/// A shot, a fire and a cloud of smoke eight metres ahead, half a second old; the shot is fresh.
+fn effects(city: &mut City, s: &Shot, r: &Reciprocals) {
+    let (sin, cos) = s.yaw.to_radians().sin_cos();
+    let fx = |v: f32| (v * 65536.0) as i32;
+    let at =
+        |ahead: f32, right: f32, up: f32| V3 { x: fx(s.x + sin * ahead - cos * right), y: fx(up), z: fx(s.z + cos * ahead + sin * right) };
+    let still = V3 { x: 0, y: 0, z: 0 };
+    let mut all = Effects::new(64);
+    for _ in 0..12 {
+        all.burst(Burst::Flame, at(9.0, -1.5, 0.4), still, fx(1.0));
+        all.burst(Burst::Smoke, at(9.0, -1.5, 1.6), still, fx(1.0));
+        all.step(fx(0.05));
+    }
+    all.burst(Burst::Spark, at(8.0, 0.5, 1.0), still, fx(1.0));
+    all.burst(Burst::Muzzle, at(6.0, 2.0, 1.4), V3 { x: fx(-cos), y: 0, z: fx(sin) }, fx(1.0));
+    all.show(r, at(0.0, 0.0, s.y), &mut city.movers);
+}
 
 fn eye(s: &Shot) -> Eye {
     let fx = |v: f32| (v * 65536.0) as i32;
@@ -61,10 +100,10 @@ fn turn(m: &[f64; 16], v: [f64; 4]) -> [f64; 4] {
 }
 impl Gl for Counter {
     fn texture(&mut self, _: u16, _: u8, _: u16, _: &[u16]) {}
-    fn vertices(&mut self, all: &[Vertex]) {
-        self.all = all.to_vec();
+    fn vertices(&mut self, all: Vec<Vertex>) {
+        self.all = all;
     }
-    fn begin(&mut self, projection: &Matrix, view: &Matrix, _: [u8; 3]) {
+    fn begin(&mut self, projection: &Matrix, view: &Matrix, _: &Fog) {
         (self.projection, self.view) = (floats(projection), floats(view));
         self.buffer = vec![f32::MAX; (self.size.0 * self.size.1) as usize];
         self.calls += 4;
@@ -136,6 +175,8 @@ impl Gl for Counter {
             }
         }
     }
+    fn tile(&mut self, _: u16, _: &[u16]) {}
+    fn flat(&mut self, _: u16, _: i32, _: i32) {}
     fn end(&mut self) {
         self.calls += 1;
     }
@@ -175,12 +216,14 @@ impl Counter {
 struct Nothing;
 impl Gl for Nothing {
     fn texture(&mut self, _: u16, _: u8, _: u16, _: &[u16]) {}
-    fn vertices(&mut self, _: &[Vertex]) {}
-    fn begin(&mut self, _: &Matrix, _: &Matrix, _: [u8; 3]) {}
+    fn vertices(&mut self, _: Vec<Vertex>) {}
+    fn begin(&mut self, _: &Matrix, _: &Matrix, _: &Fog) {}
     fn depth(&mut self, _: bool) {}
     fn skin(&mut self, _: u16) {}
     fn model(&mut self, _: Option<&Matrix>) {}
     fn quads(&mut self, _: u32, _: u32) {}
+    fn tile(&mut self, _: u16, _: &[u16]) {}
+    fn flat(&mut self, _: u16, _: i32, _: i32) {}
     fn end(&mut self) {}
 }
 
@@ -198,13 +241,14 @@ fn weigh(_: impl FnMut()) -> (f64, usize) {
 
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().collect();
-    let (file, folder, count) = match &args[..] {
-        [_, file, folder] => (file, folder, false),
-        [_, file, folder, count] if count == "count" => (file, folder, true),
-        _ => return Err("shots <district.oca> <folder> [count]".into()),
+    let (file, folder, count, views) = match &args[..] {
+        [_, file, folder] => (file, folder, false, shots(SHOTS)?),
+        [_, file, folder, count] if count == "count" => (file, folder, true, shots(SHOTS)?),
+        [_, file, folder, views] => (file, folder, false, shots(&fs::read_to_string(views)?)?),
+        _ => return Err("shots <district.oca> <folder> [count | views.txt]".into()),
     };
     fs::create_dir_all(folder)?;
-    let city = City::read(&fs::read(file)?).map_err(|e| format!("{e:?}"))?;
+    let mut city = City::read(&fs::read(file)?).map_err(|e| format!("{e:?}"))?;
     let (r, sines) = (Reciprocals::default(), Sines::default());
     let mut front = Front::default();
     println!(
@@ -214,7 +258,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     let (mut second, mut third) = (Vec::new(), Vec::new());
     for (width, height) in [(320, 240), (640, 480)] {
         let mut soft = Soft::new(width, height);
-        for shot in &SHOTS {
+        for shot in &views {
+            let standing = city.movers.len();
+            if shot.fire {
+                effects(&mut city, shot, &r);
+            }
             let view = View::new(eye(shot), width, height, &sines, &r);
             let mut best = f64::MAX;
             for _ in 0..60 {
@@ -267,11 +315,11 @@ fn main() -> Result<(), Box<dyn Error>> {
             let mut gl = Counter { size: (width as f64, height as f64), ..Default::default() };
             let mut scene = Scene::new(&city, shot.night, &mut gl);
             gl.calls = 0;
-            scene.draw(&city, &view, &front, &sines, &mut gl);
+            scene.draw(&city, &view, &front, &sines, None, &mut gl);
             let mut nothing = Scene::new(&city, shot.night, &mut Nothing);
             let ours = weigh(&mut || {
                 front.look(&city, &view, &mut Work::default());
-                nothing.draw(&city, &view, &front, &sines, &mut Nothing);
+                nothing.draw(&city, &view, &front, &sines, None, &mut Nothing);
             });
             third.push(format!("| {} | {width}x{height} | {:.2} | {} | {:.2} | {} |", shot.name, whole.0, whole.1, ours.0, ours.1));
             let screen = (width * height) as f64;
@@ -287,6 +335,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 gl.textured / screen,
                 gl.passed / screen
             ));
+            city.movers.truncate(standing);
             if width == 320 && shot.night {
                 println!(
                     "GL: {} skins, {} KB of textures, {} vertices, {} KB of vertices",

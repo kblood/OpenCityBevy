@@ -280,7 +280,9 @@ version = "0.1.0"
 dependencies = [
  "bevy 0.20.1",
  "bevy-stand-in-derive",
+ "bevy_ecs",
  "log",
+ "tracing",
  "wgpu-types",
 ]
 
@@ -526,6 +528,7 @@ dependencies = [
  "slotmap",
  "smallvec",
  "thiserror 2.0.21",
+ "tracing",
  "variadics_please",
 ]
 
@@ -2407,7 +2410,11 @@ version = "0.1.0"
 dependencies = [
  "glam",
  "oc-amiga-render",
+ "oc-army",
  "oc-city",
+ "oc-economy",
+ "oc-hideouts",
+ "oc-sky",
  "oc-water",
 ]
 
@@ -2417,9 +2424,13 @@ version = "0.1.0"
 dependencies = [
  "bevy 0.1.0",
  "oc-amiga-render",
+ "oc-army",
+ "oc-city",
  "oc-contract",
  "oc-economy",
  "oc-figures",
+ "oc-hideouts",
+ "oc-hud",
  "oc-people",
  "oc-traffic",
  "opencity-bevy",

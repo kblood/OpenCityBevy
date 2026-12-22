@@ -9,7 +9,7 @@ use crate::{
     city::*,
     fixed::*,
     front::*,
-    models::{Hull, MODELS, OWN},
+    models::{self, Hull, LETTERS, MODELS, OWN, PUFF},
 };
 use alloc::{vec, vec::Vec};
 
@@ -32,6 +32,17 @@ pub enum Format {
     Rgb565Swapped,
 }
 
+impl Format {
+    pub fn of(self, rgb: [u8; 3]) -> u16 {
+        let [r, g, b] = rgb.map(u16::from);
+        match self {
+            Format::Rgb565 => r >> 3 << 11 | g >> 2 << 5 | b >> 3,
+            Format::Rgb555 => r >> 3 << 10 | g >> 3 << 5 | b >> 3,
+            Format::Rgb565Swapped => (r >> 3 << 11 | g >> 2 << 5 | b >> 3).swap_bytes(),
+        }
+    }
+}
+
 /// The colours of one look in 16 bits, made once: twice the size of the look's own table.
 pub struct Paint {
     shades: Vec<u16>,
@@ -46,14 +57,7 @@ impl Paint {
 
 /// The palette in 16 bits, for whoever copies an 8-bit picture to a 16-bit screen.
 pub fn colours(look: &Look, format: Format) -> [u16; 256] {
-    core::array::from_fn(|i| {
-        let [r, g, b] = [0, 1, 2].map(|k| look.palette[i * 3 + k] as u16);
-        match format {
-            Format::Rgb565 => r >> 3 << 11 | g >> 2 << 5 | b >> 3,
-            Format::Rgb555 => r >> 3 << 10 | g >> 3 << 5 | b >> 3,
-            Format::Rgb565Swapped => (r >> 3 << 11 | g >> 2 << 5 | b >> 3).swap_bytes(),
-        }
-    })
+    core::array::from_fn(|i| format.of([0, 1, 2].map(|k| look.palette[i * 3 + k])))
 }
 
 /// What is kept from row to row and from frame to frame.
@@ -89,6 +93,9 @@ struct Wall<'a, P> {
     texture: &'a Texture,
     /// Eight rows of 64, one for each step of haze.
     shades: &'a [P],
+    /// 65536ths of the texture to a metre, along and up, and where on it the wall begins.
+    scale: (i32, i32),
+    first: (i32, i32),
 }
 
 struct Frame<'a, P> {
@@ -119,6 +126,10 @@ struct Pen<'a, P> {
     height: i32,
     clock: Option<fn() -> u32>,
     filling: u32,
+    /// Slopes of the screen's edges.
+    edges: (i32, i32),
+    /// Rows that still have a gap; at none the picture is done.
+    unfinished: i32,
 }
 
 impl Soft {
@@ -200,6 +211,8 @@ impl<P: Pixel> Soft<P> {
             height: self.height,
             clock: self.clock,
             filling: 0,
+            edges: (f.r.div(f.view.width / 2, f.view.focal, 16), f.r.div(f.view.height / 2, f.view.focal, 16)),
+            unfinished: self.height,
         };
         pen.all(f, front);
         let filling = pen.filling;
@@ -211,16 +224,22 @@ impl<P: Pixel> Soft<P> {
 impl<P: Pixel> Pen<'_, P> {
     fn all(&mut self, f: &Frame<P>, front: &Front) {
         for item in &front.items {
+            if self.unfinished == 0 {
+                return;
+            }
             match *item {
                 Item::Object(i) => self.object(f, &f.city.objects[i as usize]),
                 Item::Mover(i) => self.mover(f, &f.city.movers[i as usize]),
             }
         }
         for &g in &front.groups {
+            if self.unfinished == 0 {
+                return;
+            }
             let g = &f.city.groups[g as usize];
             for g in &f.city.grounds[g.first as usize..][..g.count as usize] {
                 if f.view.sees(g.x0, g.z0, g.x1, g.z1, 0) {
-                    self.floor(f, [g.x0, g.z0, g.x1, g.z1], 0, f.shades(g.material, f.look.light[4]));
+                    self.floor(f, [g.x0, g.z0, g.x1, g.z1], g.y, f.shades(g.material, f.look.light[4]));
                 }
             }
         }
@@ -257,6 +276,11 @@ impl<P: Pixel> Pen<'_, P> {
             self.work.hidden += 1;
             return;
         }
+        if s.faces & BOTTOM != 0 && dy[0] > 0 {
+            self.polygon(f, &[corner(0, 0, 0), corner(1, 0, 0), corner(1, 1, 0), corner(0, 1, 0)], |pen, f, y0, y1| {
+                pen.level(f, y0, y1, dy[0], f.shades(s.wall, 3));
+            });
+        }
         if s.faces & TOP != 0 && dy[1] < 0 {
             let light = f.look.light[4];
             self.polygon(f, &[corner(0, 0, 1), corner(1, 0, 1), corner(1, 1, 1), corner(0, 1, 1)], |pen, f, y0, y1| {
@@ -274,15 +298,40 @@ impl<P: Pixel> Pen<'_, P> {
             let [a, b] = ends.map(|(x, z)| (corner(x, z, 0), corner(x, z, 1)));
             let away = if across_x { dx[i] } else { dz[i - 2] };
             let along = if across_x { -dz[0] } else { -dx[0] };
-            if s.texture == NONE {
+            let lettered = s.texture == SIGN && s.shop & bit != 0;
+            if s.texture == NONE || s.texture == SIGN && !lettered {
                 self.polygon(f, &[a.0, b.0, b.1, a.1], |pen, f, y0, y1| {
                     let t = a.0.z.min(b.0.z).max(NEAR);
                     pen.even(f, y0, y1, shades[f.haze(t) * 64]);
                 });
                 continue;
             }
-            let wall =
-                |texture: u8, foot: Fx| Wall { across_x, away, along, up: e.y - foot, texture: &f.city.textures[texture as usize], shades };
+            if lettered {
+                let shades = f.shades(LETTERS, f.look.light[i]);
+                let sign = &f.city.signs[s.sign as usize];
+                let (wide, high) = (if across_x { s.z1 - s.z0 } else { s.x1 - s.x0 }, s.y1 - s.y0);
+                // A texel is 512 of the 65536ths of a texture. Seen from the east or the north the letters run the other way.
+                let turned = bit & (EAST | NORTH) != 0;
+                let (u, width) = ((sign.u as i32) << 9, (sign.width as i32) << 9);
+                let u_scale = f.r.div(width, wide, 16);
+                self.work.reciprocals += 2;
+                let w = Wall {
+                    across_x,
+                    away,
+                    along,
+                    up: -dy[0],
+                    texture: &f.city.textures[sign.texture as usize],
+                    shades,
+                    scale: (if turned { -u_scale } else { u_scale }, f.r.div((sign.height as i32) << 9, high, 16)),
+                    first: (if turned { u + width } else { u }, (sign.v as i32) << 9),
+                };
+                self.polygon(f, &[a.0, b.0, b.1, a.1], |pen, f, y0, y1| pen.wall(f, y0, y1, &w));
+                continue;
+            }
+            let wall = |texture: u8, foot: Fx| {
+                let texture = &f.city.textures[texture as usize];
+                Wall { across_x, away, along, up: e.y - foot, texture, shades, scale: (texture.u_scale, texture.v_scale), first: (0, 0) }
+            };
             if s.shop == NONE || s.y1 - s.y0 <= SHOP {
                 let w = wall(if s.shop == NONE { s.texture } else { s.shop }, s.y0);
                 self.polygon(f, &[a.0, b.0, b.1, a.1], |pen, f, y0, y1| pen.wall(f, y0, y1, &w));
@@ -298,7 +347,10 @@ impl<P: Pixel> Pen<'_, P> {
     }
 
     fn mover(&mut self, f: &Frame<P>, m: &Mover) {
-        let (v, e, model) = (f.view, f.view.eye.at, &MODELS[m.kind as usize]);
+        let (v, e) = (f.view, f.view.eye.at);
+        if m.kind == PUFF {
+            return self.puff(f, m);
+        }
         let yaw = (f.sines.sin(m.yaw), f.sines.cos(m.yaw));
         // The mover's own axes and place as the camera sees them.
         let world = |x: Dir, z: Dir| V3 {
@@ -322,11 +374,14 @@ impl<P: Pixel> Pen<'_, P> {
                 z: at.z + mul_dir(x, side.z) + mul_dir(y, v.ahead.y) + mul_dir(z, ahead.z),
             }
         };
-        let r = model.radius;
+        // A box is a model with one hull, made on the spot.
+        let (r, _, height, _) = models::bounds(m);
+        let [x, y, z] = m.size.map(i32::from);
+        let plain = [Hull { y0: 0, y1: y, bottom: [-x, -z, x, z], top: [-x, -z, x, z], materials: [OWN; 5] }];
+        let (hulls, patches) = MODELS.get(m.kind as usize).map_or((&plain[..], &[][..]), |m| (m.hulls, m.patches));
         self.work.multiplies += 64;
-        if self.hidden(f, |i| {
-            place(if i & 1 == 0 { -r } else { r }, if i & 4 == 0 { 0 } else { model.height }, if i & 2 == 0 { -r } else { r })
-        }) {
+        if self.hidden(f, |i| place(if i & 1 == 0 { -r } else { r }, if i & 4 == 0 { 0 } else { height }, if i & 2 == 0 { -r } else { r }))
+        {
             self.work.hidden += 1;
             return;
         }
@@ -342,14 +397,14 @@ impl<P: Pixel> Pen<'_, P> {
             }]
         };
         let lights = [light(yaw.1, -yaw.0), light(-yaw.1, yaw.0), light(-yaw.0, -yaw.1), light(yaw.0, yaw.1), f.look.light[4]];
-        let first = &model.hulls[0];
-        for p in model.patches {
+        let first = &hulls[0];
+        for p in patches {
             let quad = p.corners(first).map(|(x, y, z)| place(x, y, z));
             self.work.multiplies += 32;
             self.facet(f, &quad, colour(p.material, lights[p.side as usize]));
         }
-        let split = model.hulls.iter().take_while(|h| m.y + (h.y0 << 8) < e.y).count();
-        for h in model.hulls[..split].iter().rev().chain(&model.hulls[split..]) {
+        let split = hulls.iter().take_while(|h| m.y + (h.y0 << 8) < e.y).count();
+        for h in hulls[..split].iter().rev().chain(&hulls[split..]) {
             let Hull { y0, y1, bottom: b, top: t, materials } = h;
             let c = [
                 place(b[0], *y0, b[1]),
@@ -365,6 +420,37 @@ impl<P: Pixel> Pen<'_, P> {
             for (i, q) in [[3, 0, 4, 7], [1, 2, 6, 5], [0, 1, 5, 4], [2, 3, 7, 6], [4, 5, 6, 7]].into_iter().enumerate() {
                 self.facet(f, &q.map(|k: usize| c[k]), colour(materials[i], lights[i]));
             }
+        }
+    }
+
+    /// An octagon that faces the eye, in three bands that darken downwards.
+    fn puff(&mut self, f: &Frame<P>, m: &Mover) {
+        let (v, e) = (f.view, f.view.eye.at);
+        let (dx, dy, dz) = (m.x - e.x, m.y - e.y, m.z - e.z);
+        let z = mul_dir(dx, v.ahead.x) + mul_dir(dy, v.ahead.y) + mul_dir(dz, v.ahead.z);
+        self.work.multiplies += 8;
+        if z < NEAR {
+            return;
+        }
+        let x = mul_dir(dx, v.right.x) + mul_dir(dz, v.right.z);
+        let y = mul_dir(dx, v.up.x) + mul_dir(dy, v.up.y) + mul_dir(dz, v.up.z);
+        let far = (m.size[0] as i32) << 8;
+        let near = far * 13 / 32;
+        // One sees through smoke: every other row stays open for what is behind it.
+        let thin = matches!(m.material, models::SMOKE | models::SOOT | models::DUST);
+        let shades = |light: u8| f.shades(m.material, light)[f.haze(z) * 64];
+        for (light, (y1, wide1), (y0, wide0)) in
+            [(0, (far, near), (near, far)), (1, (near, far), (-near, far)), (2, (-near, far), (-far, near))]
+        {
+            let c = |x1: i32, y1: i32| V3 { x: x + x1, y: y + y1, z };
+            let (p, colour) = ([c(-wide0, y0), c(wide0, y0), c(wide1, y1), c(-wide1, y1)], shades(light));
+            self.polygon(f, &p, |pen, f, y0, y1| {
+                if thin {
+                    (y0..y1).filter(|y| y % 2 == 0).for_each(|y| pen.even(f, y, y + 1, colour));
+                } else {
+                    pen.even(f, y0, y1, colour);
+                }
+            });
         }
     }
 
@@ -391,8 +477,9 @@ impl<P: Pixel> Pen<'_, P> {
                 return false;
             }
             // Whole pixels are enough here.
-            let x = v.width / 2 + ((f.r.div(p.x, p.z, 12) as i64 * v.focal as i64) >> 12) as i32;
-            let y = v.height / 2 - ((f.r.div(p.y, p.z, 12) as i64 * v.focal as i64) >> 12) as i32;
+            let over = f.r.over(p.z);
+            let x = v.width / 2 + ((over.of(p.x, 12) as i64 * v.focal as i64) >> 12) as i32;
+            let y = v.height / 2 - ((over.of(p.y, 12) as i64 * v.focal as i64) >> 12) as i32;
             (x0, x1, y0, y1) = (x0.min(x), x1.max(x), y0.min(y), y1.max(y));
         }
         self.work.reciprocals += 8;
@@ -426,17 +513,13 @@ impl<P: Pixel> Pen<'_, P> {
     fn polygon(&mut self, f: &Frame<P>, corners: &[V3; 4], fill: impl FnOnce(&mut Self, &Frame<P>, usize, usize)) {
         self.work.faces += 1;
         let v = f.view;
-        // Slopes of the screen's edges.
-        let (sx, sy) = (f.r.div(v.width / 2, v.focal, 16), f.r.div(v.height / 2, v.focal, 16));
-        let inside = |p: &V3, side: usize| {
-            let (wide, high) = (mul(p.z, sx), mul(p.z, sy));
-            match side {
-                0 => p.z - NEAR,
-                1 => wide + p.x,
-                2 => wide - p.x,
-                3 => high + p.y,
-                _ => high - p.y,
-            }
+        let (sx, sy) = self.edges;
+        let inside = |p: &V3, side: usize| match side {
+            0 => p.z - NEAR,
+            1 => mul(p.z, sx) + p.x,
+            2 => mul(p.z, sx) - p.x,
+            3 => mul(p.z, sy) + p.y,
+            _ => mul(p.z, sy) - p.y,
         };
         let code = |p: &V3| {
             let (wide, high) = (mul(p.z, sx), mul(p.z, sy));
@@ -462,7 +545,7 @@ impl<P: Pixel> Pen<'_, P> {
                 for i in 0..n {
                     let (p, q) = (a[i], a[if i + 1 == n { 0 } else { i + 1 }]);
                     let (dp, dq) = (inside(&p, side), inside(&q, side));
-                    self.work.multiplies += 4;
+                    self.work.multiplies += 2;
                     if dp >= 0 {
                         b[out] = p;
                         out += 1;
@@ -485,9 +568,9 @@ impl<P: Pixel> Pen<'_, P> {
         // To the screen, in sixteenths of a pixel.
         let mut s = [(0i32, 0i32); 10];
         for (s, p) in s.iter_mut().zip(&a[..n]) {
-            let z = p.z.max(NEAR / 2);
-            s.0 = v.width * 8 + ((f.r.div(p.x, z, 16) as i64 * v.focal as i64) >> 12) as i32;
-            s.1 = v.height * 8 - ((f.r.div(p.y, z, 16) as i64 * v.focal as i64) >> 12) as i32;
+            let over = f.r.over(p.z.max(NEAR / 2));
+            s.0 = v.width * 8 + ((over.of(p.x, 16) as i64 * v.focal as i64) >> 12) as i32;
+            s.1 = v.height * 8 - ((over.of(p.y, 16) as i64 * v.focal as i64) >> 12) as i32;
         }
         self.work.reciprocals += n as u32;
         self.work.multiplies += 4 * n as u32;
@@ -532,6 +615,29 @@ impl<P: Pixel> Pen<'_, P> {
             return 0;
         }
         let gaps = &mut self.rows.gaps[y];
+        if open == 1 {
+            // Most rows, most of the time.
+            let (a, b) = gaps[0];
+            if b <= x0 || a >= x1 {
+                return 0;
+            }
+            out[0] = (a.max(x0), b.min(x1));
+            match (a < x0, b > x1) {
+                (false, false) => {
+                    self.rows.open[y] = 0;
+                    self.unfinished -= 1;
+                }
+                (true, false) => gaps[0].1 = x0,
+                (false, true) => gaps[0].0 = x1,
+                (true, true) => {
+                    gaps[0].1 = x0;
+                    gaps[1] = (x1, b);
+                    self.rows.open[y] = 2;
+                }
+            }
+            self.work.runs += 1;
+            return 1;
+        }
         let (mut i, mut n) = (0, 0);
         while i < open {
             let (a, b) = gaps[i];
@@ -573,6 +679,7 @@ impl<P: Pixel> Pen<'_, P> {
             }
         }
         self.rows.open[y] = open as u8;
+        self.unfinished -= (open == 0) as i32;
         self.work.runs += n as u32;
         n
     }
@@ -622,7 +729,7 @@ impl<P: Pixel> Pen<'_, P> {
         let sign = if w.away < 0 { -1 } else { 1 };
         let away = w.away.abs();
         // Texels in a pixel are the distance times this, 16.16.
-        let grain = f.r.div(w.texture.v_scale, v.focal, 7);
+        let grain = f.r.div(w.scale.1, v.focal, 7);
         self.work.multiplies += 5;
         self.work.reciprocals += 2;
         let (mut runs, none) = ([(0, 0); GAPS], [P::default(); 64]);
@@ -640,8 +747,8 @@ impl<P: Pixel> Pen<'_, P> {
             // The place on the wall under pixel x, in 65536ths of the tile, and its distance.
             let hit = |x: i32| {
                 let t = f.r.div(away, (to + x * step.0 * sign).max(1 << 14), 24).min(FAR);
-                let u = mul(w.along + mul_dir(t, along + x * step.1), w.texture.u_scale);
-                let v = mul(w.up + mul_dir(t, climb), w.texture.v_scale);
+                let u = w.first.0 + mul(w.along + mul_dir(t, along + x * step.1), w.scale.0);
+                let v = w.first.1 + mul(w.up + mul_dir(t, climb), w.scale.1);
                 (t, u, v)
             };
             for &(a, b) in &runs[..n] {
@@ -660,16 +767,18 @@ impl<P: Pixel> Pen<'_, P> {
                     // The larger of the two shrinkings, the sideways one at half weight so slanted walls keep some life.
                     let texels = mul(at.0, grain).max(du.abs() << 6);
                     let level = if texels < 2 * ONE { (texels >= ONE) as usize } else { (texels >> 16).ilog2() as usize + 1 }.min(5);
-                    let bits = 7 - level as u32;
-                    let map = &w.texture.texels[MIP_AT[level]..][..1 << (2 * bits)];
+                    let map = &w.texture.texels[MIP_AT[level]..];
                     // Both coordinates in one word: v above, u below.
-                    let mut uv = ((at.2 as u32) << 16) | (at.1 as u32 & 0xFFFF);
+                    let uv = ((at.2 as u32) << 16) | (at.1 as u32 & 0xFFFF);
                     let duv = ((dv as u32) << 16).wrapping_add(du as u32);
-                    let (hi, lo, mask) = (32 - bits, 16 - bits, (1usize << bits) - 1);
-                    for p in &mut self.pixels[row + x as usize..][..count as usize] {
-                        let texel = map[((uv >> hi) as usize) << bits | ((uv >> lo) as usize & mask)];
-                        *p = shades[(texel & 63) as usize];
-                        uv = uv.wrapping_add(duv);
+                    let out = &mut self.pixels[row + x as usize..][..count as usize];
+                    match level {
+                        0 => strip::<P, 7, 0x4000>(out, map, shades, uv, duv),
+                        1 => strip::<P, 6, 0x1000>(out, map, shades, uv, duv),
+                        2 => strip::<P, 5, 0x400>(out, map, shades, uv, duv),
+                        3 => strip::<P, 4, 0x100>(out, map, shades, uv, duv),
+                        4 => strip::<P, 3, 0x40>(out, map, shades, uv, duv),
+                        _ => strip::<P, 2, 0x10>(out, map, shades, uv, duv),
                     }
                     self.work.pieces += 1;
                     self.work.reciprocals += 1;
@@ -705,6 +814,19 @@ impl<P: Pixel> Pen<'_, P> {
                 self.work.written += (g.1 - g.0) as u32;
             }
         }
+    }
+}
+
+/// One piece of a row from a texture of `1 << BITS` texels to a side, `ALL` in all. With both fixed, no shift is by a variable
+/// amount and no texel can lie outside.
+#[inline]
+fn strip<P: Pixel, const BITS: u32, const ALL: usize>(out: &mut [P], map: &[u8], shades: &[P; 64], mut uv: u32, duv: u32) {
+    let Some(map) = map.first_chunk::<ALL>() else { return };
+    let mask = (1usize << BITS) - 1;
+    for p in out {
+        let texel = map[((uv >> (32 - 2 * BITS)) as usize & mask << BITS) | ((uv >> (16 - BITS)) as usize & mask)];
+        *p = shades[(texel & 63) as usize];
+        uv = uv.wrapping_add(duv);
     }
 }
 

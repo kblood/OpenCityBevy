@@ -8,6 +8,16 @@ pub const RED_LAMP: u8 = 3;
 pub const SKIN: u8 = 4;
 pub const TROUSERS: u8 = 5;
 pub const HAIR: u8 = 6;
+/// These two glow.
+pub const FLAME: u8 = 7;
+pub const SPARK: u8 = 8;
+pub const SMOKE: u8 = 9;
+pub const SOOT: u8 = 10;
+pub const DUST: u8 = 11;
+/// Not a colour but the 64 colours of all signs.
+pub const LETTERS: u8 = 12;
+/// Glows too.
+pub const GREEN_LAMP: u8 = 13;
 /// The mover's own paint or shirt.
 pub const OWN: u8 = 255;
 
@@ -25,6 +35,27 @@ pub const BOAT: u8 = 8;
 pub const PLANE: u8 = 9;
 pub const HELICOPTER: u8 = 10;
 pub const KINDS: u8 = 11;
+/// A plain box of any size, for shutters, barriers and crates; `Mover::size` says how large.
+pub const BOX: u8 = 11;
+/// A ball of smoke, dust or fire around its place, always turned to the eye.
+pub const PUFF: u8 = 12;
+/// How far boxes and puffs are drawn, in metres.
+pub const FAR_BOX: i32 = 200;
+pub const FAR_PUFF: i32 = 240;
+
+/// Radius, depth below its place, height above it and how far it is drawn: the first three in 1/256 metre, the last in metres.
+pub fn bounds(m: &crate::city::Mover) -> (i32, i32, i32, i32) {
+    let [a, b, c] = m.size.map(i32::from);
+    match m.kind {
+        // Never less than the true diagonal, and at most an eighth more.
+        BOX => (a.max(c) + a.min(c) / 2, 0, b, FAR_BOX),
+        PUFF => (a, a, a, FAR_PUFF),
+        kind => {
+            let m = &MODELS[kind as usize];
+            (m.radius, 0, m.height, m.far)
+        }
+    }
+}
 
 /// A box whose top may be smaller than its bottom: `[x0, z0, x1, z1]`, x to the right, z ahead.
 pub struct Hull {

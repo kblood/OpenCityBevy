@@ -3,11 +3,17 @@
 //! The export's walls are thousands of small boxes, one for every window reveal. Here a building is its roofs, each
 //! let down to the ground as one upright box, with a texture that says how the wall looked.
 
+mod extras;
+mod letters;
+mod stand;
+
 use oc_amiga_render::{city::*, gl::LIGHTS, models};
 use oc_city::{
+    collide::World,
     export::{BoxRow, City, Tile},
     graph,
 };
+use oc_sky::{roads::Roads, signals, signs};
 use oc_water::water::{bottom, still};
 use std::{collections::HashMap, error::Error, path::Path};
 
@@ -51,19 +57,22 @@ impl Dice {
     }
 }
 
+#[derive(Clone, Default)]
 struct Material {
     rgb: Rgb,
     /// Seen through a texture, so all 64 texels are needed.
     textured: bool,
     glows: bool,
+    /// Its 64 texels are these colours: the letters of all signs.
+    inks: Vec<Rgb>,
 }
 #[derive(Default)]
 struct Materials(Vec<Material>);
 impl Materials {
     fn get(&mut self, rgb: Rgb, textured: bool) -> u8 {
-        let near = |m: &Material| !m.glows && (0..3).all(|i| (m.rgb[i] - rgb[i]).abs() < 7.0);
+        let near = |m: &Material| !m.glows && m.inks.is_empty() && (0..3).all(|i| (m.rgb[i] - rgb[i]).abs() < 7.0);
         let i = self.0.iter().position(near).unwrap_or_else(|| {
-            self.0.push(Material { rgb, textured, glows: false });
+            self.0.push(Material { rgb, textured, ..Default::default() });
             self.0.len() - 1
         });
         self.0[i].textured |= textured;
@@ -81,6 +90,7 @@ struct Block {
     texture: u8,
     shop: u8,
     faces: u8,
+    sign: Option<stand::Whole>,
 }
 #[derive(Clone, Debug)]
 struct Thing {
@@ -229,6 +239,11 @@ fn sky(night: bool, i: usize) -> Rgb {
 
 /// The colour of a texel of a material in one light at one distance.
 fn shade(m: &Material, night: bool, light: usize, haze: usize, texel: usize) -> Rgb {
+    if let Some(&ink) = m.inks.get(texel) {
+        // Signs are lit at night.
+        let c = scale(ink, if night { 0.8 } else { 0.35 + 0.65 * LIGHTS[light] as f32 / 256.0 });
+        return hazy(c, night, haze);
+    }
     let (glass, dark) = ((texel / 8) as f32 / 7.0, (texel % 8) as f32 / 7.0);
     let sun = LIGHTS[light] as f32 / 256.0;
     let mut wall = scale(m.rgb, 1.0 - 0.72 * dark);
@@ -241,20 +256,22 @@ fn shade(m: &Material, night: bool, light: usize, haze: usize, texel: usize) -> 
         wall = if m.glows { m.rgb } else { [wall[0] * sun, wall[1] * (sun * 0.97 + 0.03), wall[2] * (sun * 0.9 + 0.1)] };
         pane = scale(pane, 0.55 + 0.45 * sun);
     }
-    let c = mix(wall, pane, glass);
+    hazy(mix(wall, pane, glass), night, haze)
+}
+fn hazy(c: Rgb, night: bool, haze: usize) -> Rgb {
     // The last step hides what stops being drawn there, whatever a step's depth is.
     let far = [0.0, 0.05, 0.12, 0.21, 0.33, 0.47, 0.64, 0.84][haze];
     mix(c, if night { NIGHT_HAZE } else { DAY_HAZE }, far)
 }
 
-/// 256 colours for all of `wanted`, by k-means; black and white are always there.
-fn palette(wanted: &HashMap<[u8; 3], f32>) -> Vec<Rgb> {
+/// So many colours for all of `wanted`, by k-means; black and white are always there.
+fn palette(wanted: &HashMap<[u8; 3], f32>, count: usize) -> Vec<Rgb> {
     let mut all: Vec<(Rgb, f32)> = wanted.iter().map(|(c, w)| (c.map(f32::from), w.sqrt())).collect();
     all.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.partial_cmp(&b.0).unwrap()));
     let mut centres: Vec<Rgb> = vec![[0.0; 3], [255.0; 3]];
     // Start with the colours farthest from those already chosen, so rare ones get a place too.
     let mut away: Vec<f32> = all.iter().map(|(c, _)| centres.iter().map(|p| distance(*c, *p)).fold(f32::MAX, f32::min)).collect();
-    while centres.len() < 256 {
+    while centres.len() < count {
         let next = (0..all.len()).max_by(|&a, &b| (away[a] * all[a].1).total_cmp(&(away[b] * all[b].1))).unwrap();
         centres.push(all[next].0);
         for (a, (c, _)) in away.iter_mut().zip(&all) {
@@ -262,7 +279,7 @@ fn palette(wanted: &HashMap<[u8; 3], f32>) -> Vec<Rgb> {
         }
     }
     for _ in 0..12 {
-        let mut sums = vec![([0.0f32; 3], 0.0f32); 256];
+        let mut sums = vec![([0.0f32; 3], 0.0f32); count];
         for (c, w) in &all {
             let s = &mut sums[nearest(&centres, *c)];
             s.0 = std::array::from_fn(|i| s.0[i] + c[i] * w);
@@ -383,6 +400,7 @@ fn buildings(tiles: &[&Tile], materials: &mut Materials) -> Vec<Thing> {
                 texture,
                 shop: if texture == BLANK || top < 7.0 { NONE } else { SHOPS },
                 faces: WEST | EAST | NORTH | SOUTH | TOP,
+                sign: None,
             }],
         });
     }
@@ -436,6 +454,7 @@ fn street(area: &R4, tiles: &[&Tile], things: &mut Vec<Thing>, materials: &mut M
             texture,
             shop: NONE,
             faces,
+            sign: None,
         };
         try_add(Thing {
             rect: square(t.x, t.z, 1.7 * s),
@@ -457,6 +476,7 @@ fn street(area: &R4, tiles: &[&Tile], things: &mut Vec<Thing>, materials: &mut M
             texture: NONE,
             shop: NONE,
             faces,
+            sign: None,
         };
         Thing {
             rect: square(x, z, 0.25),
@@ -466,9 +486,6 @@ fn street(area: &R4, tiles: &[&Tile], things: &mut Vec<Thing>, materials: &mut M
     };
     for l in tiles.iter().flat_map(|t| &t.lamps) {
         try_add(post(l.x, l.z, l.bulb[1].clamp(3.0, 9.0), models::WHITE_LAMP, 130.0));
-    }
-    for s in tiles.iter().flat_map(|t| &t.signal_poles) {
-        try_add(post(s.x, s.z, 4.6, models::RED_LAMP, 110.0));
     }
 }
 
@@ -569,30 +586,33 @@ fn put_rect(out: &mut Vec<u8>, r: &R4) {
 
 struct Layer {
     far: i32,
-    rects: Vec<(R4, u8)>,
+    rects: Vec<Painted>,
 }
+/// A rectangle, its material and how far below the streets it lies, in eighths of a metre.
+type Painted = (R4, u8, u8);
 
 /// The bay, its beach and the lake, in strips of eight metres; the game's own rule says where they are.
-fn water(area: &R4, materials: &mut Materials) -> Vec<(R4, u8)> {
+fn water(area: &R4, materials: &mut Materials) -> Vec<Painted> {
     const STEP: f32 = 8.0;
     let [sea, sand] = [[58.0, 104.0, 128.0], [206.0, 190.0, 150.0]].map(|c| materials.get(c, false));
-    let mut out: Vec<(R4, u8)> = Vec::new();
+    let mut out: Vec<Painted> = Vec::new();
     let cells = |a: f32, b: f32| ((b - a) / STEP) as i32;
     for j in 0..cells(area[1], area[3]) {
         let z = area[1] + j as f32 * STEP;
-        let mut row: Vec<(R4, u8)> = Vec::new();
+        let mut row: Vec<Painted> = Vec::new();
         for i in 0..cells(area[0], area[2]) {
             let x = area[0] + i as f32 * STEP;
             let p = glam::Vec2::new(x + STEP / 2.0, z + STEP / 2.0);
             let Some(level) = still(p) else { continue };
-            let kind = if bottom(p) < level { sea } else { sand };
+            let (kind, low) = if bottom(p) < level { (sea, level) } else { (sand, bottom(p)) };
+            let low = (-low * 8.0).round().clamp(0.0, 255.0) as u8;
             match row.last_mut() {
-                Some(l) if l.1 == kind && l.0[2] == x => l.0[2] = x + STEP,
-                _ => row.push(([x, z, x + STEP, z + STEP], kind)),
+                Some(l) if l.1 == kind && l.2 == low && l.0[2] == x => l.0[2] = x + STEP,
+                _ => row.push(([x, z, x + STEP, z + STEP], kind, low)),
             }
         }
         for r in row {
-            match out.iter_mut().find(|o| o.1 == r.1 && o.0[3] == z && o.0[0] == r.0[0] && o.0[2] == r.0[2]) {
+            match out.iter_mut().find(|o| o.1 == r.1 && o.2 == r.2 && o.0[3] == z && o.0[0] == r.0[0] && o.0[2] == r.0[2]) {
                 Some(above) => above.0[3] = z + STEP,
                 None => out.push(r),
             }
@@ -602,30 +622,33 @@ fn water(area: &R4, materials: &mut Materials) -> Vec<(R4, u8)> {
 }
 
 /// The ground from the top layer down, in cells so that far paint is skipped.
-fn ground(area: &R4, tiles: &[&Tile], materials: &mut Materials) -> Vec<Layer> {
+fn ground(area: &R4, tiles: &[&Tile], paint: Vec<(R4, u8)>, materials: &mut Materials) -> Vec<Layer> {
+    let size = |r: &R4| (r[2] - r[0]) * (r[3] - r[1]);
     let clip = |r: R4, to: &R4| [r[0].max(to[0]), r[1].max(to[1]), r[2].min(to[2]), r[3].min(to[3])];
-    let mut layers: Vec<Vec<(R4, u8)>> = vec![Vec::new(); 6];
+    let mut layers: Vec<Vec<Painted>> = vec![Vec::new(); 6];
+    // Of what the game paints, the smaller lies on the larger.
+    layers[0].extend(paint.into_iter().map(|(r, m)| (r, m, 0)));
+    layers[0].sort_by(|a, b| size(&a.0).total_cmp(&size(&b.0)));
     for f in tiles.iter().flat_map(|t| &t.flats) {
         let r = [f.x - f.width / 2.0, f.z - f.depth / 2.0, f.x + f.width / 2.0, f.z + f.depth / 2.0];
-        layers[f.kind.min(2) as usize].push((r, materials.get(hex(f.colour), false)));
+        layers[f.kind.min(2) as usize].push((r, materials.get(hex(f.colour), false), 0));
     }
     let slab = [[143.0, 141.0, 134.0], [158.0, 156.0, 149.0], [104.0, 134.0, 78.0]].map(|c| materials.get(c, false));
     for s in tiles.iter().flat_map(|t| &t.slabs) {
-        layers[3].push(([s.x0, s.z0, s.x1, s.z1], slab[s.kind.min(2) as usize]));
+        layers[3].push(([s.x0, s.z0, s.x1, s.z1], slab[s.kind.min(2) as usize], 0));
     }
     // Smaller slabs lie on larger ones.
-    let size = |r: &R4| (r[2] - r[0]) * (r[3] - r[1]);
     layers[3].sort_by(|a, b| size(&a.0).total_cmp(&size(&b.0)));
     let road = [66.0, 70.0, 74.0, 78.0, 84.0].map(|c| materials.get([c, c + 1.0, c + 4.0], false));
     for r in tiles.iter().flat_map(|t| &t.roads) {
-        layers[4].push(([r.x0, r.z0, r.x1, r.z1], road[r.kind.min(4) as usize]));
+        layers[4].push(([r.x0, r.z0, r.x1, r.z1], road[r.kind.min(4) as usize], 0));
     }
     layers[5] = water(area, materials);
     let mut out = Vec::new();
     for (i, layer) in layers.into_iter().enumerate() {
         let (cell, far) = [(72.0, 120), (72.0, 420), (72.0, 420), (192.0, 1200), (192.0, 1200), (384.0, 1200)][i];
-        let mut cells: std::collections::BTreeMap<(i32, i32), Vec<(R4, u8)>> = Default::default();
-        for (r, m) in layer {
+        let mut cells: std::collections::BTreeMap<(i32, i32), Vec<Painted>> = Default::default();
+        for (r, m, low) in layer {
             let r = clip(r, area);
             let at = |v: f32| (v / cell).floor() as i32;
             // Cut at the cells' edges, so that what lies on each other stays together and in its order.
@@ -633,7 +656,7 @@ fn ground(area: &R4, tiles: &[&Tile], materials: &mut Materials) -> Vec<Layer> {
                 let [x0, z0] = [x, z].map(|k| k as f32 * cell);
                 let r = clip(r, &[x0, z0, x0 + cell, z0 + cell]);
                 if r[2] - r[0] > 0.05 && r[3] - r[1] > 0.05 {
-                    cells.entry((x, z)).or_default().push((r, m));
+                    cells.entry((x, z)).or_default().push((r, m, low));
                 }
             }
         }
@@ -673,9 +696,18 @@ fn main() -> Result<(), Box<dyn Error>> {
         ([204.0, 158.0, 128.0], false),
         ([50.0, 56.0, 82.0], false),
         ([58.0, 42.0, 32.0], false),
+        ([255.0, 146.0, 38.0], true),
+        ([255.0, 236.0, 168.0], true),
+        ([126.0, 128.0, 132.0], false),
+        ([48.0, 46.0, 46.0], false),
+        ([172.0, 156.0, 128.0], false),
     ] {
-        materials.0.push(Material { rgb, textured: false, glows });
+        materials.0.push(Material { rgb, glows, ..Default::default() });
     }
+    let letter = materials.0.len();
+    assert_eq!(letter, models::LETTERS as usize);
+    materials.0.push(Material { rgb: [128.0; 3], inks: vec![[0.0; 3]; 64], ..Default::default() });
+    materials.0.push(Material { rgb: [60.0, 226.0, 110.0], glows: true, ..Default::default() });
     let paints: Vec<u8> =
         [[200, 38, 34], [34, 78, 150], [232, 232, 228], [34, 36, 40], [168, 172, 176], [226, 174, 40], [36, 108, 78], [122, 40, 60]]
             .map(|c| materials.get(c.map(|c: i32| c as f32), false))
@@ -684,14 +716,42 @@ fn main() -> Result<(), Box<dyn Error>> {
         .map(|c| materials.get(c.map(|c: i32| c as f32), false))
         .to_vec();
 
-    let mut things = buildings(&tiles, &mut materials);
+    let things = buildings(&tiles, &mut materials);
     let houses = things.len();
     for t in things.iter().filter(|t| t.blocks[0].y1 > 30.0) {
         println!("  tall: {:?} {:.0} m", t.rect.map(|v| v as i32), t.blocks[0].y1);
     }
+    // The game's own rules say where signs, gates and piers are.
+    let world = World::from_city(&city);
+    let roads = Roads::read(Path::new(folder))?;
+    let lights = signals::layout(&city, &roads);
+    let outlines: Vec<R4> = things.iter().map(|t| t.rect).collect();
+    let (rooms, floor) = extras::rooms(&world, &outlines);
+    println!("{rooms} pieces of buildings can be walked into, {floor:.0} m2 in all");
+    let mut extra = extras::extras(&tiles, &world, &lights, &outlines, &mut materials);
+    let boards = signs::read(include_str!("../../../assets/sky/signs.json"))?;
+    let signs = signs::build(&city, &world, &roads, &boards, &lights);
+    let mut letters = letters::letters(&signs, &things, &area, &mut materials);
+    materials.0[letter].inks = std::mem::take(&mut letters.inks);
+    let steel = materials.get([84.0, 88.0, 92.0], false);
+    for s in &signs.solids {
+        let (c, h) = (s.centre, s.half);
+        if h.x < 0.3 && h.z < 0.3 {
+            let far = if h.x > 0.1 { 260.0 } else { 90.0 };
+            let half = h.x.max(0.0625);
+            let rect = [c.x - half, c.z - half, c.x + half, c.z + half];
+            extra.adds.push(stand::Add { rect, y: [c.y - h.y, c.y + h.y], material: steel, sign: None, far });
+        }
+    }
+    extra.adds.extend(std::mem::take(&mut letters.adds));
+    extra.adds.retain(|a| a.rect[0] > area[0] && a.rect[1] > area[1] && a.rect[2] < area[2] && a.rect[3] < area[3]);
+    let before = extra.adds.len();
+    let mut things = stand::stand(things, extra.adds);
+    println!("{houses} pieces of buildings and {before} boxes that stand about make {} things", things.len());
+    let stood = things.len();
     street(&area, &tiles, &mut things, &mut materials);
-    println!("{houses} pieces of buildings, {} trees and posts", things.len() - houses);
-    let layers = ground(&area, &tiles, &mut materials);
+    println!("{} trees and lamps", things.len() - stood);
+    let layers = ground(&area, &tiles, extra.paint, &mut materials);
     let base = materials.get([112.0, 116.0, 106.0], false);
 
     let mut movers: Vec<(f32, f32, f32, u8, u8)> = Vec::new();
@@ -761,11 +821,36 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Err("too deep a tree or too many materials".into());
     }
 
-    let textures: Vec<Vec<u8>> = (0..TEXTURES).map(|t| halvings(texture(t))).collect();
+    let mut textures: Vec<Vec<u8>> = (0..TEXTURES).map(|t| halvings(texture(t))).collect();
     let mut used = [false; 64];
     textures.iter().flatten().for_each(|&t| used[t as usize] = true);
 
-    let mut out = b"OCA1".to_vec();
+    textures.extend(letters.sheets);
+    // A board may have been cut; every piece shows its own part of the picture.
+    let mut places: Vec<Sign> = Vec::new();
+    let mut place = |b: &Block, whole: &stand::Whole| {
+        let s = letters.signs[whole.picture as usize];
+        let long = if whole.rect[2] - whole.rect[0] > whole.rect[3] - whole.rect[1] { 0 } else { 1 };
+        let part = |a: f32, b: f32, from: f32, to: f32, first: u8, all: u8| {
+            let at = |v: f32| ((v - from) / (to - from) * all as f32).round() as u8;
+            (first + at(a).min(all - 1), (at(b) - at(a)).max(1))
+        };
+        let (from, to) = (whole.rect[long], whole.rect[long + 2]);
+        // Seen from the east or the north the letters run the other way.
+        let turned = b.shop & (WEST | SOUTH) == 0;
+        let ends = if turned { [from + to - b.rect[long + 2], from + to - b.rect[long]] } else { [b.rect[long], b.rect[long + 2]] };
+        let (u, width) = part(ends[0], ends[1], from, to, s.u, s.width);
+        let (v, height) = part(b.y0, b.y1, whole.y[0], whole.y[1], s.v, s.height);
+        let s = Sign { texture: s.texture + TEXTURES, u, v, width, height };
+        let same = |o: &Sign| (o.texture, o.u, o.v, o.width, o.height) == (s.texture, u, v, width, height);
+        places.iter().position(same).unwrap_or_else(|| {
+            places.push(s);
+            places.len() - 1
+        }) as u16
+    };
+    let numbers: Vec<u16> = tree.things.iter().flat_map(|t| &t.blocks).map(|b| b.sign.as_ref().map_or(0, |w| place(b, w))).collect();
+
+    let mut out = b"OCA2".to_vec();
     let grounds: usize = layers.iter().map(|l| l.rects.len()).sum();
     for n in [
         materials.0.len(),
@@ -777,7 +862,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         grounds,
         layers.len(),
         movers.len(),
-        0,
+        places.len(),
     ] {
         out.extend(u16::try_from(n)?.to_be_bytes());
     }
@@ -789,12 +874,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         for m in &materials.0 {
             for (light, haze, texel) in (0..2048).map(|i| (i / 512, i / 64 % 8, i % 64)) {
-                if texel == 0 || m.textured && used[texel] {
+                if texel == 0 || m.textured && used[texel] || !m.inks.is_empty() {
                     *wanted.entry(whole(shade(m, night, light, haze, texel))).or_default() += if texel == 0 { 60.0 } else { 1.0 };
                 }
             }
         }
-        let colours = palette(&wanted);
+        let colours = palette(&wanted, 256);
         out.extend(colours.iter().flat_map(|c| whole(*c)));
         out.extend((0..32).map(|i| nearest(&colours, sky(night, i)) as u8));
         // West, east, north, south, top. The sun stands in the south-west; the moon is weaker on all sides alike.
@@ -823,11 +908,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         out.extend(t);
     }
-    for b in tree.things.iter().flat_map(|t| &t.blocks) {
+    for (b, number) in tree.things.iter().flat_map(|t| &t.blocks).zip(numbers) {
         put_rect(&mut out, &b.rect);
         put(&mut out, round(b.y0));
         put(&mut out, round(b.y1));
-        out.extend([b.wall, b.roof, b.texture, b.shop, b.faces, 0]);
+        let [high, low] = number.to_be_bytes();
+        out.extend([b.wall, if b.sign.is_some() { high } else { b.roof }, b.texture, b.shop, b.faces, low]);
     }
     let mut first = 0;
     for t in &tree.things {
@@ -838,16 +924,15 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     tree.leaves.iter().for_each(|l| out.extend(l.to_be_bytes()));
     tree.nodes.iter().for_each(|n| out.extend(n));
-    layers.iter().flat_map(|l| &l.rects).for_each(|(r, m)| {
+    layers.iter().flat_map(|l| &l.rects).for_each(|(r, m, low)| {
         put_rect(&mut out, r);
-        out.extend([*m, 0]);
+        out.extend([*m, *low]);
     });
     let mut first = 0u16;
     for l in &layers {
-        let r = l
-            .rects
-            .iter()
-            .fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |a, (r, _)| [a[0].min(r[0]), a[1].min(r[1]), a[2].max(r[2]), a[3].max(r[3])]);
+        let r = l.rects.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |a, (r, _, _)| {
+            [a[0].min(r[0]), a[1].min(r[1]), a[2].max(r[2]), a[3].max(r[3])]
+        });
         put_rect(&mut out, &r);
         out.extend(first.to_be_bytes());
         out.extend((l.rects.len() as u16).to_be_bytes());
@@ -860,6 +945,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         out.extend(((yaw / std::f32::consts::TAU * 65536.0).round() as i32 as u16).to_be_bytes());
         out.extend([*kind, *material]);
     }
+    places.iter().for_each(|s| out.extend([s.texture, s.u, s.v, s.width, s.height, 0]));
     oc_amiga_render::city::City::read(&out).map_err(|e| format!("the file does not read back: {e:?}"))?;
     println!("{grounds} rectangles of ground in {} groups; {} KB in all", layers.len(), out.len() / 1024);
     if let Some(folder) = Path::new(file).parent() {

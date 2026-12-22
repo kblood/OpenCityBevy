@@ -3,7 +3,7 @@
 use crate::{
     city::{City, NO_OBJECT, Node},
     fixed::*,
-    models::MODELS,
+    models::bounds,
 };
 use alloc::vec::Vec;
 
@@ -166,11 +166,10 @@ impl Front {
         self.next.clear();
         self.next.resize(city.movers.len(), END);
         for (i, m) in city.movers.iter().enumerate() {
-            let model = &MODELS[m.kind as usize];
-            let r = model.radius << 8;
-            let top = m.y + (model.height << 8);
-            if view.reach(m.x, m.z, m.x, m.z) > view.detail.reach(metres(model.far))
-                || !view.holds(V3 { x: m.x - r, y: m.y, z: m.z - r }, V3 { x: m.x + r, y: top, z: m.z + r })
+            let (radius, below, height, far) = bounds(m);
+            let (r, top) = (radius << 8, m.y + (height << 8));
+            if view.reach(m.x, m.z, m.x, m.z) > view.detail.reach(metres(far))
+                || !view.holds(V3 { x: m.x - r, y: m.y - (below << 8), z: m.z - r }, V3 { x: m.x + r, y: top, z: m.z + r })
             {
                 continue;
             }
@@ -218,10 +217,11 @@ impl Front {
     fn leaf(&mut self, city: &City, view: &View, leaf: usize, work: &mut Work) {
         let e = view.eye.at;
         let object = city.leaves[leaf];
-        let mut top = 0;
+        let (mut foot, mut top) = (0, 0);
         let shown = object != NO_OBJECT && {
             let o = &city.objects[object as usize];
             work.multiplies += 9;
+            foot = city.solids[o.first as usize].y0;
             top = city.solids[o.first as usize + o.count as usize - 1].y1;
             view.reach(o.x0, o.z0, o.x1, o.z1) < view.detail.reach(o.far) && view.sees(o.x0, o.z0, o.x1, o.z1, top)
         };
@@ -251,9 +251,11 @@ impl Front {
                 // On or above it: hidden by it only from below. Else behind it if the camera is not on the mover's side
                 // of the face that parts them best.
                 let sides = [(o.x0 - m.x, o.x0 - e.x), (m.x - o.x1, e.x - o.x1), (o.z0 - m.z, o.z0 - e.z), (m.z - o.z1, e.z - o.z1)];
-                match m.y >= top - ONE / 2 {
-                    true => e.y < top,
-                    false => sides.iter().max_by_key(|s| s.0).is_some_and(|s| s.1 < 0),
+                // Below a roof the roof covers it only from above.
+                match (m.y >= top - ONE / 2, foot > m.y + 2 * ONE) {
+                    (true, _) => e.y < top,
+                    (_, true) => e.y > foot,
+                    _ => sides.iter().max_by_key(|s| s.0).is_some_and(|s| s.1 < 0),
                 }
             };
             if covered {
