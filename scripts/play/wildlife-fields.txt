@@ -23,7 +23,7 @@ reads 3 photograph
 tap e
 shot 21-fox
 wildlife fox 4
-wait 0.4
+wildlife fox
 shot 22-fox-near
 place 340 -1300 180
 wait 1
@@ -32,7 +32,7 @@ wait 1.6
 wildlife rabbit
 shot 23-rabbits
 wildlife rabbit 2.5
-wait 0.3
+wildlife rabbit
 shot 24-rabbit-near
 # It goes to bed at seven.
 hour 6.6
@@ -43,7 +43,7 @@ wait 1.6
 wildlife armadillo
 shot 25-armadillo
 wildlife armadillo 2.2
-wait 0.3
+wildlife armadillo
 shot 26-armadillo-near
 hold w+shift 0.6
 wait 0.8

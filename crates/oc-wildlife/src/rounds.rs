@@ -16,8 +16,8 @@ pub const BONUS: i64 = 1500;
 /// More than the shops and the like, less than missions; a picture less than somebody to talk to.
 const TALK: u8 = 7;
 const PICTURE: u8 = 6;
-/// The ranks below are the game's own.
-const BOARD: u8 = 4;
+/// Still above a telephone that rings (4): whoever stands before the board wants to read it. The ranks below are the game's own.
+const BOARD: u8 = 5;
 
 pub struct Subject {
     pub kind: Kind,

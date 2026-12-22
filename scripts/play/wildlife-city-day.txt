@@ -15,7 +15,7 @@ wait 0.6
 wildlife squirrel
 shot 01-squirrel
 wildlife squirrel 2
-wait 0.3
+wildlife squirrel
 shot 02-squirrel-near
 wildlife iguana 4
 wait 0.6

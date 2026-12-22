@@ -510,6 +510,17 @@ fn a_shop_has_its_snake_away_from_the_counter_and_its_keeper_off_the_street() {
 }
 
 #[test]
+fn the_ranger_s_board_can_be_read_while_the_telephone_rings() {
+    let before = Vec3::new(-27.4, 0.0, -629.8);
+    let mut scene = Scene::new(before, Vec3::NEG_Z, 10.0);
+    scene.walk(before, Vec3::ZERO, false);
+    scene.hero.as_mut().unwrap().yaw = std::f32::consts::PI;
+    let (rank, text, deed) = Life::new(1, Places::default(), true).offer(&scene.senses()).unwrap();
+    // A call has the rank 4, and who comes first keeps the line.
+    assert!(rank > 4 && deed == Deed::Board, "{rank} {text}");
+}
+
+#[test]
 fn the_camera_is_lent_and_each_new_picture_is_paid_once() {
     let mut scene = Scene::new(FIELD, Vec3::Z, 19.0);
     scene.walk(FIELD, Vec3::ZERO, false);

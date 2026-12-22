@@ -15,14 +15,14 @@ wait 0.6
 wildlife raccoon
 shot 51-raccoon-on-a-bin
 wildlife raccoon 2.2
-wait 0.3
+wildlife raccoon
 shot 52-raccoon-near
 wildlife gecko 2
 wait 0.6
 wildlife gecko
 shot 53-gecko
 wildlife rat 3
-wait 0.3
+wildlife rat
 shot 54-rat
 place 0 0 0
 wait 4

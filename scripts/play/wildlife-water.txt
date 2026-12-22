@@ -45,7 +45,7 @@ wait 1.2
 wildlife bear
 shot 36-bear-stands-up
 wildlife bear 6
-wait 0.4
+wildlife bear
 shot 37-bear-near
 wait 6
 shot 38-after-the-bear
