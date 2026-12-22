@@ -14,6 +14,8 @@ use oc_contract::{AlarmKind, CrimeKind, Held, Keeper, Motion, Owner, Pedals, Rol
 
 /// A bus with the player at the stop waits no longer than this for people who come running.
 const PATIENT: f32 = 14.0;
+/// Whoever is this near to a shelter waits there: they read its board, and get on the bus that has halted.
+const AT_SHELTER: f32 = 5.5;
 /// Out of service for so long after a theft or a wreck.
 const REPLACED: f64 = 120.0;
 
@@ -36,19 +38,25 @@ pub(super) fn dispatch(
             if now < coach.away {
                 continue;
             }
+            let far = |s: f32| Rig::new(route, s).pose().0.distance(flat(me.at));
+            let fits = |s: f32| {
+                let (at, far) = (Rig::new(route, s).pose().0, far(s));
+                let hidden = coach.called && far > 50.0 || !in_picture(view.eye, view.forward, at, 150.0);
+                COMES.contains(&far) && hidden && vacant(&p.others, at)
+            };
+            // Near the player it cannot appear before their eyes, and must not stand there as a ghost for as long as they look:
+            // then it comes from farther back on its line. A bus they wait for comes in any case.
+            let tries = if far(coach.run.s) < COMES.start + 40.0 { 21 } else { 1 };
+            let room = bodies < BODIES + usize::from(coach.called);
+            let Some(back) = (0..tries).map(|n| n as f32 * 10.0).find(|back| room && fits(coach.run.s - back)) else {
+                coach.run.pass(route, dt);
+                continue;
+            };
+            if back > 0.0 {
+                (coach.run.s, coach.run.stands) = ((coach.run.s - back).rem_euclid(route.length()), 0.0);
+            }
             let rig = Rig::new(route, coach.run.s);
             let (at, yaw) = rig.pose();
-            let far = at.distance(flat(me.at));
-            let hidden = coach.called && far > 50.0 || !in_picture(view.eye, view.forward, at, 150.0);
-            // A bus the player waits for comes in any case.
-            let room = bodies < BODIES + usize::from(coach.called);
-            if !room || !COMES.contains(&far) || !hidden || !vacant(&p.others, at) {
-                // It does not pass the player as a ghost, but comes round the corner when they look away.
-                if far > COMES.start + 40.0 {
-                    coach.run.pass(route, dt);
-                }
-                continue;
-            }
             bodies += 1;
             p.count += 1;
             coach.called = false;
@@ -332,17 +340,20 @@ pub(super) fn tickets(
                 return;
             }
         }
-        if front.min(middle) > 3.2 || run.stands <= 0.0 || !ready {
+        let halted = run.halted(route).map(|s| &line.stops[s]);
+        let waits = halted.is_some_and(|s| s.shelter.distance(here) < AT_SHELTER);
+        if front.min(middle) > 3.2 && !waits || run.stands <= 0.0 || !ready {
             continue;
         }
-        // The driver sees somebody at the door.
+        // The driver sees somebody at the door or beside the shelter.
         real.hold = true;
-        let toward = run.halted(route).map_or("", |s| line.stops[s].toward);
+        // From beside the shelter F does not reach the bus.
+        let take = if front < 2.4 || middle < 1.4 { " · F  TAKE THE BUS" } else { "" };
         let text: String = match () {
-            () if real.robbed > 0.0 => "THE DRIVER WILL NOT LET YOU ON · F  TAKE THE BUS".into(),
-            () if wanted.stars > 0 => "NO RIDE WITH THE POLICE AFTER YOU · F  TAKE THE BUS".into(),
+            () if real.robbed > 0.0 => format!("THE DRIVER WILL NOT LET YOU ON{take}"),
+            () if wanted.stars > 0 => format!("NO RIDE WITH THE POLICE AFTER YOU{take}"),
             () if wallet.cash < FARE => format!("LINE {} · THE FARE IS ${FARE}", line.number),
-            () => format!("E  RIDE LINE {} - ${FARE} · F  TAKE THE BUS", sign(run.line, toward)),
+            () => format!("E  RIDE LINE {} - ${FARE}{take}", sign(run.line, halted.map_or("", |s| s.toward))),
         };
         if press(&mut prompt, 21, text, tap) && real.robbed == 0.0 && wanted.stars == 0 && wallet.cash >= FARE && vehicle.seats[1].is_none()
         {
@@ -363,27 +374,33 @@ pub(super) fn tickets(
         p.told = true;
         out.notice("BUSES STOP HERE · THE MAP SHOWS THE LINES");
     }
-    if far > 5.5 {
+    if far >= AT_SHELTER {
         return;
     }
     let (fleet, routes) = (&mut p.fleet, &p.routes);
-    let mut due: Vec<(f32, usize, Place)> = place
+    let mut due: Vec<(f32, Place)> = place
         .shared()
         .filter_map(|q| {
-            let of_line = fleet.iter().enumerate().filter(|(_, c)| c.run.line == q.line && now >= c.away);
-            of_line.map(|(n, c)| (c.run.eta(&routes[q.line], q.stop), n, q)).min_by(|a, b| a.0.total_cmp(&b.0))
+            let of_line = fleet.iter().filter(|c| c.run.line == q.line && now >= c.away);
+            of_line.map(|c| (c.run.eta(&routes[q.line], q.stop), q)).min_by(|a, b| a.0.total_cmp(&b.0))
         })
         .collect();
     due.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let Some(&(soon, n, first)) = due.first() else {
+    let Some(&(soon, first)) = due.first() else {
         prompt.offer(6, "NO BUS FOR NOW");
         return;
     };
-    let board = due.iter().map(|(t, _, q)| format!("{}  {}", sign(q.line, q.stop().toward), minutes(*t))).collect::<Vec<_>>().join(" · ");
-    let can_wait = soon > 25.0 && fleet[n].real.is_none();
-    if press(&mut prompt, 6, if can_wait { format!("{board} · E  WAIT") } else { board }, tap) && can_wait {
-        let route = &routes[first.line];
-        let coach = &mut fleet[n];
+    let board = due.iter().map(|(t, q)| format!("{}  {}", sign(q.line, q.stop().toward), minutes(*t))).collect::<Vec<_>>().join(" · ");
+    // The next one may be in the street already, on its way to somewhere else first. Then another of its line comes.
+    let route = &routes[first.line];
+    let spare = fleet
+        .iter_mut()
+        .filter(|c| soon > 25.0 && c.run.line == first.line && c.real.is_none() && now >= c.away)
+        .min_by(|a, b| a.run.eta(route, first.stop).total_cmp(&b.run.eta(route, first.stop)));
+    let text = if spare.is_some() { format!("{board} · E  WAIT") } else { board };
+    if press(&mut prompt, 6, text, tap)
+        && let Some(coach) = spare
+    {
         (coach.run.s, coach.run.stands, coach.called) = ((route.stops[first.stop] - 130.0).rem_euclid(route.length()), 0.0, true);
         out.answer("YOU WAIT FOR THE BUS");
     }

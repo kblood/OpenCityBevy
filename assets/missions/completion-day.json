@@ -47,7 +47,7 @@
         "Remy: And the way out?",
         "Iona: A grey car at the service door. People forget it while they look. I sold it twice."
       ] },
-    { "goal": "talk", "with": ["pax", "birdie"], "radius": 6.0, "text": "Hear what Pax and Birdie can do.",
+    { "goal": "talk", "with": ["pax", "birdie"], "radius": 6.0, "needs": ["pruitt"], "text": "Hear what Pax and Birdie can do.",
       "lines": [
         "Pax: I've delivered to that tower! I know the lifts! There's a panel! I can press things!",
         "Birdie: I'll talk you onto the roof. I can't come. There's a road under the whole way.",

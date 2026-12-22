@@ -28,7 +28,8 @@ play/car-body.txt 360
 play/car-body-police.txt 300
 play/workshop.txt 420
 play/new-cars.txt 420
-play/transit.txt 600
+play/transit-bus.txt 270
+play/transit-rides.txt 270
 play/leisure.txt 360
 play/wilds-road.txt 300
 play/wilds-islands.txt 300
@@ -50,3 +51,8 @@ play/story-20-quiet.txt 420
 play/story-22.txt 480
 play/story-29-quiet.txt 560
 play/story-29-loud.txt 560
+play/side-time-served.txt 300
+play/side-flight-plan.txt 300
+play/side-second-chair.txt 300
+play/side-look.txt 300
+play/story-23.txt 480
