@@ -136,6 +136,8 @@ impl Pieces {
 /// Draws the cars of a test, without a window or a picture.
 #[cfg(test)]
 pub(crate) fn draw_cars(app: &mut App) {
+    // In the game bevy's plugin for visibility does this.
+    app.register_required_components::<Mesh3d, Visibility>();
     let models = app.world().resource::<Fleet>().models.clone();
     let mut meshes = Assets::<Mesh>::default();
     let add = |(mesh, bounds): (Mesh, Aabb)| (Mesh3d(meshes.add(mesh)), MeshMaterial3d(Handle::default()), bounds, NoAutoAabb);
@@ -589,6 +591,10 @@ fn show_plates(
 ) {
     if let Some(window) = window {
         output.size = window.physical_size();
+    }
+    // Another size of it is another picture.
+    if hud_plate.0.image != hud.image {
+        hud_plate.0.image = hud.image.clone();
     }
     let size = output.size;
     let wanted = settings.picture.min(PICTURES.len() - 1);

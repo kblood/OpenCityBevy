@@ -284,6 +284,8 @@ fn whoever_cannot_get_to_the_ball_is_put_there_once() {
     // Stuck behind something.
     t.app.world_mut().entity_mut(t.me).remove::<Walk>();
     t.app.world_mut().get_mut::<Body>(t.me).unwrap().at = over(golf::HOLES[0].tee + Vec2::new(3.0, 3.0), 0.0);
+    // That one was set down at the first tee when the round began.
+    t.get_mut::<Messages<Teleport>>().clear();
     let mut put = Vec::new();
     for _ in 0..200 {
         t.run(1);

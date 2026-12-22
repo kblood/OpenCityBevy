@@ -151,6 +151,21 @@ fn a_cricket_is_heard_seen_and_taken_and_the_tenth_pays() {
 }
 
 #[test]
+fn odile_is_there_for_somebody_who_is_set_down_beside_her() {
+    let (mut app, me) = app(ODILE_AT.0 - Vec3::X * 600.0);
+    run(&mut app, 1.0);
+    assert!(get::<Now>(&app).odile.is_none());
+    put(&mut app, me, ODILE_AT.0 - Vec3::X * 1.6);
+    run(&mut app, 0.7);
+    assert!(prompt(&app).contains("TALK TO ODILE"), "{}", prompt(&app));
+    // But she does not come out of thin air before somebody who stays near.
+    let odile = get::<Now>(&app).odile.unwrap();
+    app.world_mut().entity_mut(odile).despawn();
+    run(&mut app, 2.0);
+    assert!(get::<Now>(&app).odile.is_none() && prompt(&app).is_empty());
+}
+
+#[test]
 fn odile_tells_her_story_gives_hints_and_a_car_in_the_end() {
     let (mut app, me) = app(ODILE_AT.0 - Vec3::X * 1.5);
     run(&mut app, 0.1);

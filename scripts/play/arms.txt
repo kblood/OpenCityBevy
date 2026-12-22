@@ -17,7 +17,8 @@ shot shelf
 reads 5 Silencer
 choose Silencer
 wait 0.5
-tap escape
+# Once away from the question, once out of the shop.
+tap escape 2
 until nomenu 5
 give grenade 1
 give firebottle 1
