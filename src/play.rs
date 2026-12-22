@@ -31,6 +31,8 @@
 //!   far from it, in its pen too; `zoo loose`: its gates were left open;
 //!   `zoo goal`: to the pen where the feeding round goes on
 //! - `roam seconds [model|says text]`: runs to and fro about the place, until the model is near or somebody says it, as somebody does who is hunted; with `guard` handcuffs are always shaken off
+//! - `outrun seconds words`: waits for the police and runs from whoever comes within seven metres, never far from the place, until
+//!   somebody says these words
 //! - `frames seconds name`: lets the frames run free and measures them, and of slow ones tells where the time went
 //! - `costs seconds [crate]`: tells what this crate's systems, or those of the eight dearest, use of a frame, in ms
 //! - `choose text`: moves to that row of the open menu and takes it
@@ -1573,6 +1575,31 @@ fn act(
             };
             if there || t > number(1, 10.0) {
                 done = Some(there || word(2).is_empty());
+            }
+        }
+        "outrun" => {
+            if first {
+                play.home = w.at();
+            }
+            let at = w.at();
+            let police = w.people.iter().filter(|p| p.role == Role::Officer && !p.dead && p.act != Act::Limp && p.seated.is_none());
+            let from = police.map(|p| at - flat(p.at)).filter(|d| d.length() < 14.0);
+            let (away, near) =
+                from.fold((Vec2::ZERO, f32::MAX), |(sum, near), d| (sum + d / d.length_squared().max(0.1), near.min(d.length())));
+            // Once on the run, a little further than where it began.
+            if near < if play.part > 0.0 { 9.0 } else { 7.0 } {
+                play.part += dt;
+                let (away, back) = (away.normalize_or(Vec2::Y), (play.home - at) / 24.0);
+                let way = away + back * back.length();
+                let way = if way.length() < 0.4 { away.perp() } else { way.normalize() };
+                play.walk(&w, &mut hands, at + way * 8.0, true, 1.0);
+            } else {
+                play.part = 0.0;
+            }
+            let text = line.splitn(3, ' ').nth(2).unwrap_or("").to_lowercase();
+            let said = play.heard.iter().rev().take_while(|h| h.0 > w.clock.seconds - 0.5).any(|h| h.1.contains(&text));
+            if said || t > number(1, 60.0) {
+                done = Some(said);
             }
         }
         "frames" => {
