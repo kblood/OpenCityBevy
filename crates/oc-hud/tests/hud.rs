@@ -1,6 +1,7 @@
 //! The rules, the layout at every picture size, and the screens as pictures.
 //!
-//! `OC_HUD_PICTURES=<folder>` writes every screen as a PNG there; `OC_CITY=<export folder>` uses the real city for them.
+//! Every screen is also written as a PNG to `test-results/smoke/hud`, over the real city when its export has been fetched, with
+//! the measured times beside them.
 
 use glam::Vec2;
 use oc_city::export::{Bounds, BoxRow, City, Rect, Tile};
@@ -484,13 +485,8 @@ fn tips_come_once_when_they_help_and_fit() {
 
 /// A PNG with stored, not packed, data: no outside crate needed for it.
 fn png(c: &Canvas) -> Vec<u8> {
-    let crc = |data: &[u8]| {
-        !data.iter().fold(!0u32, |mut r, b| {
-            r ^= *b as u32;
-            (0..8).for_each(|_| r = (r >> 1) ^ (0xEDB8_8320 & (r & 1).wrapping_neg()));
-            r
-        })
-    };
+    let table: Vec<u32> = (0..256u32).map(|n| (0..8).fold(n, |r, _| (r >> 1) ^ (0xEDB8_8320 & (r & 1).wrapping_neg()))).collect();
+    let crc = |data: &[u8]| !data.iter().fold(!0u32, |r, b| table[((r ^ *b as u32) & 255) as usize] ^ (r >> 8));
     let mut raw = Vec::new();
     for row in c.dots.chunks_exact(c.width * 4) {
         raw.push(0);
@@ -532,30 +528,34 @@ fn png(c: &Canvas) -> Vec<u8> {
 
 #[test]
 fn every_screen_is_drawn_quickly_enough() {
-    let real = std::env::var_os("OC_CITY").map(|folder| {
-        let folder = Path::new(&folder);
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let export = root.join("assets/imported/city-export");
+    let mut times = String::new();
+    let mut note = |what: String, t: Instant, parts: u32| {
+        times += &format!("{what}: {:.3} ms\n", t.elapsed().as_secs_f32() * 1000.0 / parts as f32);
+    };
+    let (city, roads, at, goal) = if export.join("layout.json").exists() {
+        let data = City::read(&export).unwrap();
         let t = Instant::now();
-        let mut map = CityMap::of(&City::read(folder).unwrap());
-        map.read_districts(folder);
-        let roads = Roads::read(folder).unwrap();
-        println!("city, map and roads read in {:.0} ms", t.elapsed().as_secs_f32() * 1000.0);
-        (map, roads)
-    });
-    let (city, roads, at, goal) = match real {
-        Some((map, roads)) => (map, roads, Vec2::new(40.0, -60.0), Vec2::new(420.0, -520.0)),
-        None => (small_city(), ring(), Vec2::new(10.0, 0.0), Vec2::new(150.0, 200.0)),
+        let mut map = CityMap::of(&data);
+        map.read_districts(&export);
+        note("map of the real city".into(), t, 1);
+        let t = Instant::now();
+        let roads = Roads::read(&export).unwrap();
+        note("its roads".into(), t, 1);
+        (map, roads, Vec2::new(data.spawn[0], data.spawn[2]), Vec2::new(420.0, -520.0))
+    } else {
+        (small_city(), ring(), Vec2::new(10.0, 0.0), Vec2::new(150.0, 200.0))
     };
     let t = Instant::now();
     let route = roads.plan(at, None, goal).unwrap();
-    println!("route of {:.0} m planned in {:.2} ms", route.length(), t.elapsed().as_secs_f32() * 1000.0);
+    note(format!("route of {:.0} m planned", route.length()), t, 1);
 
-    let folder = std::env::var_os("OC_HUD_PICTURES");
+    let folder = root.join("test-results/smoke/hud");
+    std::fs::create_dir_all(&folder).unwrap();
     let save = |c: &Canvas, name: &str| {
         assert!(c.dots.iter().any(|d| *d > 0), "{name} is empty");
-        if let Some(folder) = &folder {
-            std::fs::create_dir_all(folder).unwrap();
-            std::fs::write(Path::new(folder).join(format!("{name}-{}.png", c.height)), png(c)).unwrap();
-        }
+        std::fs::write(folder.join(format!("{name}-{}.png", c.height)), png(c)).unwrap();
     };
     let (mut settings, mut bindings, saves) = (Settings::default(), Bindings::default(), saves());
     bindings.set("horn", Side::Keys, Chord::parse("L").unwrap());
@@ -584,7 +584,7 @@ fn every_screen_is_drawn_quickly_enough() {
         // The dearest usual frame: the turning map, speed and stars every time.
         let frames = 200;
         let t = Instant::now();
-        for i in 0..frames {
+        for i in 0..frames as i32 {
             let next = Shown {
                 map: Some(SmallMap::new(
                     Places::of(w, h).map,
@@ -601,14 +601,14 @@ fn every_screen_is_drawn_quickly_enough() {
                         search: Some(Search { at: route.path[0], radius: 50.0, ink: BLUE }),
                     },
                 )),
-                dash: Some(Dash { speed: i, gear: '2', shape: 80 }),
+                dash: Some(Dash { speed: i as u32, gear: '2', shape: 80 }),
                 stars: Stars { lit: 2, dark: i % 2 == 0, ..Default::default() },
                 ..shown.clone()
             };
             draw(&mut c, &city, &next, Some(&shown));
             shown = next;
         }
-        println!("{w}x{h}: {:.3} ms a frame with a turning map", t.elapsed().as_secs_f32() * 1000.0 / frames as f32);
+        note(format!("{w}x{h}: a frame with a turning map"), t, frames);
 
         for (page, row, name) in [
             (Page::Title, 0, "title"),
@@ -662,7 +662,7 @@ fn every_screen_is_drawn_quickly_enough() {
             };
             let t = Instant::now();
             map.draw(&mut c, &city);
-            println!("{w}x{h}: {name} in {:.2} ms", t.elapsed().as_secs_f32() * 1000.0);
+            note(format!("{w}x{h}: {name}"), t, 1);
             save(&c, name);
         }
         draw_loading(&mut c, 0.6);
@@ -672,4 +672,5 @@ fn every_screen_is_drawn_quickly_enough() {
         draw_down(&mut c, true, 4);
         save(&c, "arrested");
     }
+    std::fs::write(folder.join("times.txt"), times).unwrap();
 }
