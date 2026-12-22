@@ -1,11 +1,15 @@
 //! Draws every animal of the farm to a picture on the processor: `sheet <file.png> [birds]`. Each row is one kind: from the side,
 //! from the front, walking, running, with the head down, lying.
+//!
+//! `sheet <file.png> land x y z x y z`: the farm itself, looked at from the first place towards the second.
 
 use glam::{Mat3, Vec3};
 use oc_farm::{
     batch::{Batch, Eye, Shapes},
     beast::{Figure, Kind},
+    places::SITES,
     pose::joints,
+    shape::Shape,
 };
 use std::{f32::consts::FRAC_PI_2, io::Write};
 
@@ -62,6 +66,46 @@ impl Picture {
             self.triangle(corners, colour, ([column * CELL, row * CELL], [(column + 1) * CELL, (row + 1) * CELL]));
         }
     }
+    /// A shape of the farm as an eye sees it.
+    fn look(&mut self, shape: &Shape, from: Vec3, to: Vec3) {
+        let high = self.dots.len() / self.wide;
+        let ahead = (to - from).normalize();
+        let right = ahead.cross(Vec3::Y).normalize();
+        let up = right.cross(ahead);
+        let (middle, scale) = (Vec3::new(self.wide as f32, high as f32, 0.0) / 2.0, self.wide as f32 / 2.0);
+        let mut face = |corners: &[Vec3], hex: u32| {
+            let n = (corners[2] - corners[0]).cross(corners[corners.len() - 1] - corners[1]).normalize_or(Vec3::Y);
+            let shade = 0.6 + 0.45 * n.dot(Vec3::new(0.45, 0.8, 0.5).normalize()).max(0.0);
+            let colour = [16, 8, 0].map(|k| (((hex >> k) & 255) as f32 * shade).min(255.0) as u8);
+            let seen: Vec<Vec3> = corners.iter().map(|c| *c - from).map(|c| Vec3::new(c.dot(right), c.dot(up), c.dot(ahead))).collect();
+            // What is behind the eye is cut off.
+            let mut cut = Vec::new();
+            for (a, b) in seen.iter().zip(seen.iter().cycle().skip(1)) {
+                if a.z > 0.2 {
+                    cut.push(*a);
+                }
+                if (a.z > 0.2) != (b.z > 0.2) {
+                    cut.push(a.lerp(*b, (0.2 - a.z) / (b.z - a.z)));
+                }
+            }
+            let dots: Vec<Vec3> = cut.iter().map(|c| Vec3::new(middle.x + c.x / c.z * scale, middle.y - c.y / c.z * scale, -1.0 / c.z)).collect();
+            for i in 2..dots.len() {
+                self.triangle([dots[0], dots[i - 1], dots[i]], colour, ([0, 0], [self.wide, high]));
+            }
+        };
+        for f in &shape.faces {
+            face(&f.corners[..if f.four { 4 } else { 3 }], f.colour);
+        }
+        for b in shape.bricks.iter().filter(|b| b.seen) {
+            let (m, h) = (b.axes(), b.size / 2.0);
+            let (x, y, z) = (m.x_axis * h.x, m.y_axis * h.y, m.z_axis * h.z);
+            for (n, u, v) in [(x, y, z), (y, z, x), (z, x, y)] {
+                face(&[b.at + n - u - v, b.at + n + u - v, b.at + n + u + v, b.at + n - u + v], b.colour);
+                face(&[b.at - n - u - v, b.at - n - u + v, b.at - n + u + v, b.at - n + u - v], b.colour);
+            }
+        }
+    }
+
     /// A picture without packing: the smallest that every reader takes.
     fn save(&self, path: &str) {
         let high = self.dots.len() / self.wide;
@@ -103,7 +147,18 @@ impl Picture {
 fn main() {
     let mut words = std::env::args().skip(1);
     let path = words.next().unwrap_or_else(|| "farm-animals.png".into());
-    let birds = words.next().is_some();
+    let what = words.next();
+    if what.as_deref() == Some("land") {
+        let n: Vec<f32> = words.map(|w| w.parse().expect("a number")).collect();
+        let mut picture = Picture::new(960, 540);
+        picture.dots.fill([170, 190, 205]);
+        for s in SITES.iter() {
+            picture.look(&s.shape, Vec3::new(n[0], n[1], n[2]), Vec3::new(n[3], n[4], n[5]));
+            println!("{}: {} triangles, {} solids", s.name, s.shape.triangles(), s.shape.bricks.iter().filter(|b| b.solid).count());
+        }
+        return picture.save(&path);
+    }
+    let birds = what.is_some();
     let shapes = Shapes::default();
     let coats = |k: Kind| if matches!(k, Kind::Cow | Kind::Goat | Kind::Pig | Kind::Hen | Kind::Duck | Kind::Sheep) { 3 } else { 1 };
     let mut rows: Vec<(Kind, u8)> = Vec::new();
