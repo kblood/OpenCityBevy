@@ -876,7 +876,7 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
         quiet: notice.big,
         driving: car.is_some(),
         wanted: wanted.stars > 0,
-        by_car: says(&["get in", "steal", "jack"]),
+        by_car: says(&["get in", "get on", "steal", "jack"]),
         by_shop: says(&["shop", "buy", "browse", "garage", "counter"]),
     };
     let tip = if settings.tips { hud.tips.step(dt, &moment) } else { None };

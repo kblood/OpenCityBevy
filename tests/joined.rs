@@ -153,11 +153,14 @@ fn stand_by(app: &mut App, me: Entity, car: Entity) {
 /// to complain, get in again, and the car is back in its lane.
 fn drivers(app: &mut App, me: Entity) {
     let (mut hands, mut ran) = (0, 0);
-    for _ in 0..12 {
+    // Whoever holds up their hands stands there for a while and stays the nearest: ask another one each time.
+    let mut asked = Vec::new();
+    for _ in 0..16 {
         if hands > 0 && ran > 0 {
             break;
         }
-        let Some(&(car, driver)) = lanes(app, me).first() else { break };
+        let Some((car, driver)) = lanes(app, me).into_iter().find(|c| !asked.contains(&c.0)) else { break };
+        asked.push(car);
         stand_by(app, me, car);
         run(app, 0.1);
         let Some(body) = app.world().get::<Body>(car).copied() else { continue };
