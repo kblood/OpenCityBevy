@@ -15,9 +15,13 @@
 //! - `follow seconds [skip]`: does what the map asks until the mission or the job is over; with `skip` the car is set down
 //!   shortly before each goal
 //! - `until what seconds`: `dead alive stars:N nostars menu nomenu goal nogoal setback foot car` ends the run's step early
+//! - `prowl hideout/mark|x y z [run]`: through a hideout past the eyes of its guards, or running; `face x y z s`: looks at a place
+//! - `expect alarmed|calm|lift|ride|riders s`: waits for the people of the hideout; `put x y z [degrees]`
 //! - helps that a player does not have: `place x z [degrees]`, `hour h`, `weather w`, `give weapon n`, `cash n`, `heal`, `stars n`,
 //!   `air model x y z degrees speed` (flying one), `air off` (back on foot, then `place`), `blast [n]` (against what the player
 //!   sits in), `guard [off]` (wounds close at once), `strike role n [metres]` (the nearest die)
+
+mod prowl;
 
 use crate::{
     game::{Game, Loader},
@@ -173,6 +177,8 @@ struct Play {
     failed: Vec<String>,
     /// The end of the last frame, and how long each took, while they run free.
     fast: Option<(Instant, Vec<f32>)>,
+    prowl: prowl::Prowl,
+    since: f64,
 }
 
 fn flat(v: Vec3) -> Vec2 {
@@ -730,6 +736,7 @@ struct Look<'w, 's> {
     ships: Query<'w, 's, &'static Body, (With<oc_army::wants::Gunship>, Without<Person>)>,
     soldiers: Query<'w, 's, &'static Body, (With<oc_army::wants::Soldier>, Without<Dead>, Without<Seated>)>,
     army: Res<'w, oc_army::wants::ArmyFront>,
+    folk: prowl::Folk<'w, 's>,
 }
 
 #[derive(SystemParam)]
@@ -832,6 +839,8 @@ fn act(
         play.health = me.health;
     }
 
+    play.prowl.watch(&mut look.folk, me.at, now);
+
     let Some(line) = play.steps.front().cloned() else {
         if play.pending.load(Ordering::SeqCst) == 0 {
             finish(play, &mut send);
@@ -846,6 +855,7 @@ fn act(
         play.say(now, format!("> {line}"));
         (play.part, play.quiet, play.target, play.line, play.before) = (0.0, 0.0, None, Vec::new(), play.setbacks);
         play.driver = Driver::default();
+        play.since = now;
     }
     let dt = play.step;
     play.t += dt;
@@ -945,6 +955,32 @@ fn act(
             let to = w.view.eye + Vec3::new(yaw.sin() * pitch.cos(), -pitch.sin(), yaw.cos() * pitch.cos()) * 10.0;
             let off = play.look(&w, &mut hands, to);
             done = (off < 0.02 || t > 2.0).then_some(true);
+        }
+        "prowl" => {
+            let mut prowl = std::mem::take(&mut play.prowl);
+            let run = words.last() == Some(&"run");
+            let there = prowl::goal(&words).and_then(|to| prowl.go(play, &w, &look.folk, &mut hands, to, run));
+            play.prowl = prowl;
+            done = match there {
+                Some(true) => Some(true),
+                None if t > 4.0 => Some(false),
+                _ => (t > 110.0).then_some(false),
+            };
+        }
+        "face" => {
+            if let Some(to) = prowl::goal(&words) {
+                play.look(&w, &mut hands, to);
+            }
+            done = (t > number(4, 1.0)).then_some(true);
+        }
+        "expect" => {
+            let so = play.prowl.so(word(1), &look.folk, w.me.at, play.since);
+            done = if so { Some(true) } else { (t > number(2, 30.0)).then_some(false) };
+        }
+        "put" => {
+            let at = Vec3::new(number(1, 0.0), number(2, 0.0), number(3, 0.0));
+            send.teleport.write(Teleport { who: me_id, at, yaw: number(4, 0.0).to_radians() });
+            done = Some(true);
         }
         "walk" | "run" => {
             let there = play.walk(&w, &mut hands, to, word(0) == "run", 0.6);
@@ -1447,6 +1483,8 @@ impl Plugin for PlayPlugin {
                 done: false,
                 failed: Vec::new(),
                 fast: None,
+                prowl: prowl::Prowl::default(),
+                since: 0.0,
             })
             .add_plugins((PacePlugin, WatchPlugin))
             .add_systems(First, act)
