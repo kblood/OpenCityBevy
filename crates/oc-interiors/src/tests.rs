@@ -192,3 +192,21 @@ fn a_room_knows_its_directions() {
         }
     }
 }
+
+/// Nothing sticks through a wall, the floor or the ceiling, and every sign can be written.
+#[test]
+fn furniture_stays_in_its_room() {
+    for room in rooms() {
+        for p in fittings::fittings(&room) {
+            let (low, high) = (p.centre - p.size / 2.0, p.centre + p.size / 2.0);
+            let inside = low.x > room.low.x - 0.01
+                && low.z > room.low.y - 0.01
+                && high.x < room.high.x + 0.01
+                && high.z < room.high.y + 0.01
+                && low.y > room.floor - 0.01
+                && high.y < room.ceiling + 0.01;
+            assert!(inside, "{}: {:?} to {:?} in {:?}", room.name, low, high, room);
+        }
+        assert!(oc_sky::art::writable(&room.name.to_uppercase().replace('_', " ")), "{}", room.name);
+    }
+}

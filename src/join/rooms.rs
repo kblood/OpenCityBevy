@@ -43,9 +43,20 @@ fn build(pieces: &[Piece]) -> Builder {
             Skin::Checker => (Layer::Checker, PLAIN),
             Skin::Tiles => (Layer::Tiles, PLAIN),
             Skin::Plates => (Layer::Plates, PLAIN),
+            Skin::Leaf => (Layer::Leaf, PLAIN),
+            Skin::Glass => (Layer::Glass, PLAIN),
+            Skin::Pane => (Layer::Glass, PANE),
+            Skin::Goods => (Layer::Goods, PLAIN),
+            Skin::Bottles => (Layer::Bottles, PLAIN),
+            Skin::Gear => (Layer::Gear, PLAIN),
             Skin::Lamp => (Layer::Plain, LAMP),
+            Skin::Glow => (Layer::Plain, GLOW),
         };
         let paint = Paint::new(p.colour, layer).code(code);
+        // No two shelves begin with the same tin.
+        let shelf = matches!(p.skin, Skin::Goods | Skin::Bottles | Skin::Gear);
+        let seed = p.centre.round().as_ivec3();
+        out.shift = if shelf { (chance(seed.x, seed.z, 0) * 16.0).floor() / 16.0 } else { 0.0 };
         out.cuboid(p.centre, p.size / 2.0, Mat3::IDENTITY, p.faces, paint, paint);
     }
     out

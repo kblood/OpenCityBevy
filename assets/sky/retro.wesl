@@ -170,6 +170,7 @@ const LIT_COOL: u32 = 9u;
 const PANE: u32 = 10u;
 const TRUNK: u32 = 11u;
 const DISC: u32 = 12u;
+const GLOW: u32 = 13u;
 const SIGNAL: u32 = 16u;
 
 const TAG_DETAIL: u32 = 0x1000000u;
@@ -382,6 +383,8 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         let on = lamps * smoothstep(0.0, 0.08, look.lamps.y * 2.2 - hash(floor(in.world.xz * 0.08)));
         base = mix(base, warm * (0.72 + 0.28 * hash(floor(in.world.xz * 0.6))), on);
         glow = on;
+    } else if (in.code == GLOW) {
+        glow = 1.0;
     } else if (in.code == DARK_GLASS) {
         shine = 0.45;
     } else if (in.code == LAMP) {

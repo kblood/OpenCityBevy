@@ -31,6 +31,8 @@ pub const PANE: u8 = 10;
 pub const TRUNK: u8 = 11;
 /// The round that turning blades go through, see [`oc_air::shape::Swept`].
 pub const DISC: u8 = oc_air::shape::DISC;
+/// Shines in its own colour, by day and by night.
+pub const GLOW: u8 = 13;
 /// 16 + phase (0..8) * 6 + axis * 3 + lamp (0 red, 1 amber, 2 green).
 pub const SIGNAL: u8 = 16;
 
@@ -71,6 +73,10 @@ pub enum Layer {
     Tiles,
     /// A hung ceiling of plates.
     Plates,
+    /// Full shelves: tins and boxes, bottles, machines.
+    Goods,
+    Bottles,
+    Gear,
     Cars,
 }
 /// One texture tile covers this many metres.
@@ -266,6 +272,45 @@ fn texel(layer: Layer, x: usize, y: usize) -> [f32; 4] {
             let hole = chance(xi, yi, 36) > 0.9;
             grey(if joint { 0.36 } else { 0.52 } - if hole { 0.05 } else { 0.0 } + (chance(xi / 16, yi / 16, 37) - 0.5) * 0.03)
         }
+        Layer::Goods | Layer::Bottles | Layer::Gear => {
+            // Shelves of half a metre; the lowest begins at the foot of the box. Here the colours are the things' own.
+            let (up, shelf) = ((127 - yi) % 8, (127 - yi) / 8);
+            let own = |hex: u32, light: f32| {
+                let [r, g, b] = rgb(hex).map(|v| v as f32 / 255.0 * 0.5 * light);
+                [r, g, b, 1.0]
+            };
+            let wide = [4, 3, 8][layer as usize - Layer::Goods as usize];
+            let (i, along) = (xi / wide, xi % wide);
+            let pick = |of: &[u32]| of[(chance(i, shelf, 41 + layer as i32) * of.len() as f32) as usize % of.len()];
+            let tall = 4 + (chance(i, shelf, 45) * 3.0) as i32;
+            if up == 0 {
+                return own(0x8f8878, 1.0);
+            }
+            match layer {
+                Layer::Goods if up <= tall && along < 3 => {
+                    let label = up == 2 || up == 3;
+                    let colour = pick(&[0xb8453a, 0xd9a93c, 0x4f8a5a, 0x3f6f9a, 0xd9d0b8, 0x8a4f7a, 0xc9743a, 0x5f9aa0]);
+                    if label && i % 2 == 0 { own(0xe6dfc8, 0.95) } else { own(colour, 1.0 - along as f32 * 0.12) }
+                }
+                Layer::Bottles if up <= 4 && along < 2 || up <= tall.min(6) && along == 0 => {
+                    let colour = pick(&[0x4a7a4a, 0x7a4a2a, 0xc9964a, 0x8fb0a8, 0x6a2f35, 0xd8d4c0]);
+                    if up == 2 && along == 1 { own(0xe0d6b8, 0.9) } else { own(colour, 1.0 - along as f32 * 0.2) }
+                }
+                Layer::Gear if up <= tall && along < 7 => {
+                    let screen = up >= 2 && up < tall && (1..5).contains(&along);
+                    let glow = pick(&[0x5fa0b0, 0x39424a, 0x7fae7a, 0x39424a, 0xb08a4a]);
+                    let case = pick(&[0x4a4d52, 0x6d6a62, 0x3a3436, 0x8a857a]);
+                    if screen {
+                        own(glow, 1.0)
+                    } else if along == 6 && up == 2 {
+                        own(0xd8574a, 1.0)
+                    } else {
+                        own(case, 1.0)
+                    }
+                }
+                _ => own(0x3a352f, 0.9),
+            }
+        }
         Layer::Cars => grey(0.5),
     }
 }
@@ -290,6 +335,9 @@ const DRAWN: [Layer; Layer::Cars as usize] = [
     Layer::Boards,
     Layer::Tiles,
     Layer::Plates,
+    Layer::Goods,
+    Layer::Bottles,
+    Layer::Gear,
 ];
 
 /// Half-size copy. Codes in alpha survive because a mip texel is one of its four sources there, and their mean in colour.
@@ -391,6 +439,8 @@ pub struct Builder {
     indices: Vec<u32>,
     min: Vec3,
     max: Vec3,
+    /// Boxes begin so far along in their texture.
+    pub shift: f32,
 }
 
 /// How a face is painted.
@@ -474,7 +524,8 @@ impl Builder {
             let on = c + n * hn;
             let corners = [on - u * hu - v * hv, on + u * hu - v * hv, on + u * hu + v * hv, on - u * hu + v * hv];
             let (w, t) = (hu * 2.0 / TILE, hv * 2.0 / TILE);
-            let uvs = [Vec2::new(0.0, 0.0), Vec2::new(w, 0.0), Vec2::new(w, -t), Vec2::new(0.0, -t)];
+            let s = self.shift;
+            let uvs = [Vec2::new(s, 0.0), Vec2::new(s + w, 0.0), Vec2::new(s + w, -t), Vec2::new(s, -t)];
             self.quad(corners, uvs, if bit == 4 { top } else { side });
         }
     }

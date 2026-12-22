@@ -6,6 +6,8 @@
 //! Counters, tills, doors and the places of people stay where the export, the economy and the missions have them. The tests walk
 //! through every room of the real city: a way from the door to each of those places must stay free.
 
+pub mod fittings;
+pub mod kit;
 pub mod rooms;
 pub mod shell;
 #[cfg(test)]
@@ -32,8 +34,18 @@ pub enum Skin {
     Tiles,
     /// The plates of a hung ceiling.
     Plates,
-    /// Shines.
+    Leaf,
+    Glass,
+    /// Every other dot is there.
+    Pane,
+    /// Shelves full of tins and boxes, of bottles, of machines. White shows them as they are.
+    Goods,
+    Bottles,
+    Gear,
+    /// Shines in the colour of the room's light.
     Lamp,
+    /// Shines in its own colour.
+    Glow,
 }
 
 /// Sides of a box, as the city's mesh builder has them.
@@ -62,7 +74,9 @@ impl Piece {
 
 /// Everything in one room.
 pub fn pieces(room: &Room) -> Vec<Piece> {
-    shell::shell(room)
+    let mut all = shell::shell(room);
+    all.extend(fittings::fittings(room));
+    all
 }
 
 /// What stands in the way in all rooms.

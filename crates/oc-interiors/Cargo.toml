@@ -11,6 +11,8 @@ publish = false
 [dependencies]
 glam.workspace = true
 oc-city.workspace = true
+# The game's letters. Without its feature the crate is plain code.
+oc-sky = { path = "../oc-sky" }
 
 [dev-dependencies]
 oc-economy = { path = "../oc-economy" }
