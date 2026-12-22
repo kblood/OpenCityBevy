@@ -110,7 +110,7 @@ fn the_way_is_free_in_every_room() {
         let (wide, long) = ((room.half() * 2.0 / grid) as usize, ((room.depth() + 1.5) / grid) as usize);
         let place = |i: usize, k: usize| room.at((i as f32 + 0.5) * grid - room.half(), (k as f32 + 0.5) * grid - 1.5);
         let mut reached = vec![false; wide * long];
-        let mut queue = VecDeque::new();
+        let mut queue: VecDeque<(usize, usize)> = VecDeque::new();
         let start = (((room.doors[0][0] + room.doors[0][1]) / 2.0 + room.half()) / grid) as usize;
         if !stands(world, room.floor, place(start, 4)) {
             faults.push(format!("{}: something stands before the door at {}", room.name, place(start, 4)));

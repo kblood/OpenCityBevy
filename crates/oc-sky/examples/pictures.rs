@@ -771,6 +771,7 @@ fn main() {
             drops: Vec3::new(0.2, 0.6, 0.1).extend(look.rain),
             fall: Vec3::new(shot.air.wind.x, -12.0, shot.air.wind.y),
             look,
+            room: Vec4::ZERO,
         };
         let axes = [cam.right, cam.up];
         let mut moving = Shape::default();
