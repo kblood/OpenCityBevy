@@ -678,6 +678,36 @@ impl Muffled {
     }
 }
 
+/// Which big game the player may shoot just now, by [`Quarry::kind`]: with a licence, and below the limit. Written by hunting. While
+/// a kind is not in it, a shot only drives such an animal off. Whoever wants it inserts it with `init_resource`.
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct Season(pub Vec<&'static str>);
+impl Season {
+    pub fn is_open(&self, kind: &str) -> bool {
+        self.0.contains(&kind)
+    }
+}
+/// Something happened to big game that one system moves and another counts. `Hit` and `Dead` come from the animal's own system,
+/// `Taken` from hunting: then the animal's system takes the body away.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Quarry {
+    /// Such as `alligator`, or `crocodile`, which is protected.
+    pub kind: &'static str,
+    /// The same animal has the same number for as long as it lives.
+    pub id: u32,
+    /// Its length in metres.
+    pub size: f32,
+    pub at: Vec3,
+    pub by: Option<Entity>,
+    pub state: Bag,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Bag {
+    Hit,
+    Dead,
+    Taken,
+}
+
 /// What a weapon id stands for, for everybody who has to look at somebody's hands without knowing the weapons.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hands {
