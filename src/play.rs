@@ -56,7 +56,7 @@
 //!   try; `won s`, `lost s`: waits for its end
 //! - `encounter id [s]`: one of the small events of the street, such as `purse`, as soon as there is a place for it nearby;
 //!   `meet-event s [near] [run]`: up to what it has marked on the map, by foot or by car, with `hop` set down shortly before it in the
-//!   car; `over s`: waits for its end;
+//!   car; `over s`: waits for its end; `see-out s WORDS|WORDS`: runs after its mark until then, with E at each hint with such words;
 //!   `push s`: pushes the car of `stranded` from behind until it lives
 //! - `reach s text`: waits until the goal line has this text; `onto s text` does meanwhile what the map asks, and `hop s text` sets the
 //!   car down shortly before each goal; `alongside s text` is `onto` in a boat that comes to rest 15 m off

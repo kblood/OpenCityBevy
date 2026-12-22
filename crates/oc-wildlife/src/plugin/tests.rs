@@ -100,6 +100,33 @@ fn the_ranger_lends_a_camera_and_the_save_remembers_it() {
 }
 
 #[test]
+fn an_offer_stands_in_every_frame_until_it_no_longer_holds() {
+    let mut app = game();
+    let borrow = "E  BORROW THE RANGER'S CAMERA";
+    let prompt = |app: &App| app.world().resource::<Prompt>().text.clone();
+    for frame in 0..2 * LOOKS {
+        app.update();
+        assert_eq!(prompt(&app), borrow, "in frame {frame}");
+    }
+    let me = app.world_mut().query_filtered::<Entity, With<Player>>().single(app.world()).unwrap();
+    // Away from the counter it goes soon, and the key does nothing even before that.
+    app.world_mut().get_mut::<Body>(me).unwrap().at += Vec3::X * 40.0;
+    app.world_mut().resource_mut::<Pressed>().just.push(Action::Interact);
+    app.update();
+    app.world_mut().resource_mut::<Pressed>().just.clear();
+    assert!(!album(&app).lent);
+    (0..LOOKS).for_each(|_| app.update());
+    assert_eq!(prompt(&app), "");
+    // Whoever is on a mission is offered nothing from the first frame on.
+    app.world_mut().get_mut::<Body>(me).unwrap().at -= Vec3::X * 40.0;
+    (0..LOOKS).for_each(|_| app.update());
+    assert_eq!(prompt(&app), borrow);
+    app.world_mut().write_message(MissionStarted { id: "a".into() });
+    (0..2).for_each(|_| app.update());
+    assert_eq!(prompt(&app), "");
+}
+
+#[test]
 fn a_mission_ends_the_errand_and_the_shopkeeper_walks_on() {
     let mut app = game();
     let behind = station::RANGER + Vec3::new(0.0, 0.0, 60.0);
