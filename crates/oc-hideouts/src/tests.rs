@@ -138,7 +138,7 @@ fn eight_places_for_three_groups_each_with_a_boss_a_safe_and_two_ways_in() {
 
 #[test]
 fn nothing_of_ours_stands_in_a_wall_of_the_city() {
-    let city = World::from_boxes(city());
+    let city = World::from_boxes(city(include_str!("../tests/around.txt")));
     for l in LAYOUTS.iter() {
         for b in l.blocks.iter().filter(|b| b.size.min_element() > 0.12) {
             let (half, y) = (b.size / 2.0 - 0.05, b.centre.y);
