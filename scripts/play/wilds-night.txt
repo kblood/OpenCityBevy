@@ -29,7 +29,8 @@ wait 2
 shot 28-village-at-night
 put 1030 -1.4 -640 90
 wait 2
-# It flashes for 0.9 s of every 4 s: one of the five shows it lit.
+# Its two beams go round once in 8 s, so it flashes every 4 s: the five show them from all sides, and once into the eye.
+face 1094 21 -644 1
 shot 29-light-1
 wait 0.75
 shot 29-light-2

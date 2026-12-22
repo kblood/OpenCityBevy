@@ -18,6 +18,41 @@ fn the_shaders_compile() {
     compile(include_str!("../assets/sky/sky.wesl"));
 }
 
+/// The outlines, for a window that wants light in gamma space and for one that does not.
+#[test]
+fn the_outline_shader_compiles_both_ways() {
+    const BEVY_2D: &str = "
+struct VertexOutput {
+    @builtin(position) position: vec4<f32>, @location(0) world_position: vec4<f32>, @location(1) world_normal: vec3<f32>,
+    @location(2) uv: vec2<f32>,
+};
+fn linear_to_srgb(c: vec3<f32>) -> vec3<f32> { return c; }
+";
+    let source = include_str!("../assets/sky/lines.wesl").replace("constants::MATERIAL_BIND_GROUP", "2");
+    for srgb in [false, true] {
+        let mut text = BEVY_2D.to_owned();
+        let mut skip = false;
+        for line in source.lines() {
+            // It only stands before single lines here.
+            if line.trim_start().starts_with("@if(SRGB_OUTPUT)") {
+                skip = !srgb;
+            } else {
+                if !skip && !line.starts_with("import ") {
+                    text += line;
+                }
+                text += "\n";
+                skip = false;
+            }
+        }
+        assert_eq!(text.matches("linear_to_srgb").count(), 1 + srgb as usize);
+        let module = naga::front::wgsl::parse_str(&text).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&text)));
+        Validator::new(ValidationFlags::all(), Capabilities::all())
+            .validate(&module)
+            .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&text)));
+        assert_eq!(module.entry_points.len(), 1);
+    }
+}
+
 fn compile(source: &str) {
     let ours: String = source.lines().filter(|l| !l.starts_with("import ")).map(|l| format!("{l}\n")).collect();
     let text = format!("{BEVY}{}", ours.replace("constants::MATERIAL_BIND_GROUP", "3"));

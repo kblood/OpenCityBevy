@@ -7,6 +7,11 @@ use bevy::prelude::*;
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RescueVehicle(pub Need);
 
+/// On a car that lies on its side or roof and does not roll any more, until it stands again. **Core writes it.** Such a vehicle of
+/// ours is lost: its crew gives up, and after a while another one is sent.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct Overturned;
+
 /// On a medic, a firefighter or a driver who works on their knees. **Written here**; core gives it to the figures.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Kneels;

@@ -63,6 +63,31 @@ pub fn read(text: &str) -> Result<Vec<Board>, String> {
         .collect()
 }
 
+/// What glowing tubes are filled with.
+const TUBES: [u32; 6] = [0xff3f8e, 0x35e6ff, 0xffb52e, 0x7dff5a, 0xff5a3c, 0xb77bff];
+
+/// The city's boards as they hang there: almost half of those low over the pavements that shine all night are neon.
+pub fn city() -> Result<Vec<Board>, String> {
+    let mut boards = read(include_str!("../../../assets/sky/signs.json"))?;
+    boards.iter_mut().for_each(tube);
+    Ok(boards)
+}
+
+/// Over the pavement, where it lights the street and wet ground mirrors it.
+pub fn is_low(b: &Board) -> bool {
+    b.at.y < 9.0 && b.size.x > 1.6
+}
+
+fn tube(b: &mut Board) {
+    let mut roll = Roll(((b.at.x * 4.0) as i64 as u64).wrapping_mul(0x1_0000_01B3) ^ (b.at.z * 4.0) as i64 as u64);
+    if b.neon || b.group != 0 || !is_low(b) || roll.unit() > 0.45 {
+        return;
+    }
+    b.neon = true;
+    b.ink = rgb(TUBES[((roll.unit() * TUBES.len() as f32) as usize).min(TUBES.len() - 1)]);
+    b.back = [0x26, 0x24, 0x30];
+}
+
 /// The police stations' blue bands and entrance boards are blank in the export. Their front is the side the entrance is on.
 fn police(city: &City) -> Vec<Board> {
     let blue = |b: &&BoxRow| b.colour == 0x1d3f7a;
@@ -145,6 +170,7 @@ pub fn build(city: &City, world: &World, roads: &Roads, boards: &[Board], signal
     for board in boards.iter().chain(&police(city)) {
         b.board(board);
     }
+    b.quay_lamps(city);
     b.names_on_masts(signals);
     b.junctions();
     b.speed_limits();
@@ -184,7 +210,23 @@ impl Builder<'_> {
             let size = s.size * Vec2::new(1.4, 2.6);
             self.flats.push(Flat { at: s.at + front * 0.01, yaw: s.yaw, size, face: Face::Small(Sprite::Halo), paint });
         }
+        if s.group == 0 && is_low(s) {
+            let p = s.at + front * 0.5;
+            let foot = p.with_y(self.world.ground(Vec2::new(p.x, p.z), 1.2, 0.0));
+            // Of a panel only the letters shine, and less.
+            let colour = if s.neon { s.ink } else { std::array::from_fn(|i| (s.ink[i] / 3).max(s.back[i] / 2)) };
+            let half = (s.size.x * 0.45).min(3.0);
+            self.patches.at(s.at).streak(foot, front, half, s.at.y - foot.y, colour);
+        }
         self.count[0] += 1;
+    }
+
+    /// The lamps along the water stand upside down in it.
+    fn quay_lamps(&mut self, city: &City) {
+        for l in city.tiles.iter().flat_map(|t| &t.lamps).filter(|l| l.x > 585.0) {
+            let foot = Vec3::new(l.bulb[0], -1.62, l.bulb[2]);
+            self.patches.at(foot).streak(foot, Vec3::Y, 0.35, l.bulb[1] - foot.y, [255, 209, 128]);
+        }
     }
 
     /// The street that is crossed hangs from the arm, readable from both sides.

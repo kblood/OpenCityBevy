@@ -298,6 +298,52 @@ fn the_ferry_carries_the_player_to_the_next_landing() {
     g.until("NO FERRY FOR NOW", 1);
 }
 
+#[test]
+fn no_ferry_is_announced_that_has_no_body() {
+    // They stand on the stage and look at the berth, or along the coast, while by the timetable it lies there or is about to.
+    for (landing, look) in [(0, Vec3::X), (1, Vec3::X), (1, Vec3::Z), (1, Vec3::NEG_Z), (2, Vec3::X), (2, Vec3::NEG_Z)] {
+        for early in [2.0, 40.0] {
+            let mut g = Game::new(LANDINGS[landing].deck(), look);
+            let trip = &mut g.app.world_mut().resource_mut::<Office>().ferry.trip;
+            while !(trip.lies() && trip.from() == landing) {
+                trip.pass(0.1, false);
+            }
+            (0..early as i32).for_each(|_| trip.back(1.0));
+            let (mut said, mut came) = (None, false);
+            for n in 0..60 * 20 {
+                let text = g.tick(false);
+                if text.contains("FERRY NOW") {
+                    said.get_or_insert(n);
+                }
+                came = text.contains("E  FERRY TO");
+                if came {
+                    let early = n - said.unwrap_or(n);
+                    assert!(early < 14 * 20, "{landing} {look}: NOW is said {} s too early", early / 20);
+                    break;
+                }
+            }
+            assert!(came, "{landing} {look}: no ferry in a minute");
+        }
+    }
+}
+
+#[test]
+fn whoever_missed_the_ferry_can_wait_for_it_while_it_still_sails_away() {
+    let mut g = Game::new(LANDINGS[0].deck(), Vec3::X);
+    g.until("E  FERRY TO HARBOR PIER - $4", 300);
+    let boat = g.app.world().resource::<Office>().ferry.boat.unwrap();
+    // Up on the pontoon they do not hold it: it leaves without them.
+    g.sent_to(LANDINGS[0].deck() - Vec3::X * 10.0);
+    g.app.world_mut().resource_mut::<Office>().ferry.trip.stands = 0.01;
+    g.tick(false);
+    g.sent_to(LANDINGS[0].deck());
+    assert!(!g.tick(false).contains("WAIT"), "it is just leaving");
+    g.until("E  WAIT", 15);
+    g.until("E  FERRY TO HARBOR PIER - $4", 30);
+    let now = g.app.world().resource::<Office>().ferry.boat.unwrap();
+    assert_eq!((now.car, now.skipper), (boat.car, boat.skipper), "the same boat");
+}
+
 const HOSPITAL: Vec3 = Vec3::new(-40.0, 0.2, 170.0);
 
 /// On board of a car of the Hangline that is between two stations.

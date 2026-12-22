@@ -27,6 +27,7 @@ use oc_contract::*;
 use oc_economy::plugin::{Garaged, Mine};
 use oc_hideouts::wants as hideouts;
 use oc_police::wants::Overturned;
+use oc_rescue::wants::Overturned as RescueOverturned;
 use oc_vehicles::{damage::Damage, facts};
 use std::{borrow::Cow, sync::Arc};
 
@@ -126,7 +127,7 @@ fn mirror(
     for (entity, car, built, known) in &cars {
         if !car.tip.over() {
             if known.is_some() {
-                commands.entity(entity).try_remove::<(Lying, Overturned)>();
+                commands.entity(entity).try_remove::<(Lying, Overturned, RescueOverturned)>();
             }
             continue;
         }
@@ -139,7 +140,7 @@ fn mirror(
             half: car.plan(model).3,
         };
         if lying.still && known.is_none_or(|k| !k.still) {
-            commands.entity(entity).try_insert(Overturned);
+            commands.entity(entity).try_insert((Overturned, RescueOverturned));
         }
         if known != Some(&lying) {
             commands.entity(entity).try_insert(lying);

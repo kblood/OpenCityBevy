@@ -1,0 +1,93 @@
+# Harbour, beach, marsh and open country: cormorant, osprey, sandpiper, egret, spoonbill, vulture, and a helicopter among them. 2 minutes.
+#   node scripts/smoke.mjs --play scripts/play/birds-bay.txt --limit 260 --out test-results/birds-bay
+wait 2
+tap backspace 3
+title off
+weather clear
+guard
+hour 11
+cash 100
+place 640 55 180
+wait 3
+state
+bird cormorant 14
+tap t
+until menu 3
+choose camera
+until nomenu 3
+wait 0.6
+wheel 4
+bird cormorant
+bird cormorant
+shot 01-cormorant
+bird osprey
+bird osprey
+shot 02-osprey
+animal pelican
+animal pelican
+shot 03-pelican
+animal gull
+animal gull
+shot 04-gull
+# On the sand, twelve steps from where the waves run out.
+place 641 -400 90
+wait 3
+bird sandpiper
+bird sandpiper
+shot 05-sandpiper
+# The marsh, from the boardwalk and from the hide at its end.
+put 300 -1.2 -733.2 90
+wait 3
+tap t
+until menu 3
+choose camera
+until nomenu 3
+wait 0.6
+wheel 4
+bird egret
+bird egret
+shot 06-egret
+bird spoonbill
+bird spoonbill
+shot 07-spoonbill
+put 324 -1.2 -733.2 90
+wait 2
+bird egret
+bird egret
+shot 08-egret-from-the-hide
+bird spoonbill
+bird spoonbill
+shot 09-spoonbill-from-the-hide
+state
+# High over open country, about noon.
+hour 13
+place -860 0 0
+wait 3
+tap t
+until menu 3
+choose camera
+until nomenu 3
+wait 0.6
+wheel 4
+bird vulture
+bird vulture
+shot 10-vulture
+tap t
+until menu 3
+tap backspace 2
+until nomenu 3
+bird vulture
+shot 11-vultures-with-the-bare-eye
+# A helicopter on its way through them: they keep clear of it.
+air kestrel_heli -860 98 -110 0 18
+wait 1.5
+bird vulture
+shot 12-helicopter-comes
+wait 1.5
+bird vulture
+shot 13-helicopter-among-them
+air off
+place -860 0 0
+wait 2
+frames 6 birds-bay
+state

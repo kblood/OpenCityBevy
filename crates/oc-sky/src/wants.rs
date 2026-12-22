@@ -55,6 +55,22 @@ pub struct Indoors(pub Vec4);
 #[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
 pub struct Beacons(pub Vec<(Vec3, u32)>);
 
+/// A strong light that shines one way through the night air, as of a lighthouse.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Beam {
+    /// The middle of its lamp, and how far out from there the glass ends.
+    pub at: Vec3,
+    pub glass: f32,
+    /// Where it shines, of length 1, and how far one sees it in the air.
+    pub way: Vec3,
+    pub long: f32,
+    pub colour: u32,
+}
+/// **Core writes them** for whoever has some.
+#[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
+pub struct Beams(pub Vec<Beam>);
+
 /// How strongly lightning lights the whole picture, 0 to 1; sirens throw their light on the street from a half upwards. The lamps
 /// themselves always flash. **Written by core** from the player's settings.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -66,8 +82,8 @@ impl Default for Flashes {
     }
 }
 
-/// A firework shell bursts there; with a `size` under 0.3 it is the spark that climbs. 1 is about 25 metres across. **Whoever lights
-/// one sends it**; this crate draws it, however far away it is.
+/// A firework shell bursts there; with a `size` under 0.3 it is the spark that climbs. 1 is about 45 metres across. **Whoever lights
+/// one sends it**; this crate draws it, however far away it is, and lets it light the ground.
 #[derive(Clone, Copy, Debug)]
 #[cfg_attr(feature = "game", derive(bevy::prelude::Message))]
 pub struct Firework {
@@ -118,10 +134,30 @@ pub struct Picture {
     /// Vertex wobble, as in `Look::grid.z`.
     pub snap: f32,
     pub dither: bool,
+    /// What the picture may cost: 0 low, 1 middle, 2 high.
+    pub quality: u8,
+    /// Every shader leaves in alpha what the line drawer (`assets/sky/lines.wesl`) needs.
+    pub outline: bool,
+}
+impl Picture {
+    /// Where the fog begins and ends for an eye at this height. Low quality has it nearer, and with it less of the city.
+    pub fn haze(&self, look: &Look, height: f32) -> (f32, f32) {
+        let (from, to) = look.haze(height);
+        if self.quality == 0 { (from * 0.7, to * 0.7) } else { (from, to) }
+    }
+    /// How far small things are drawn.
+    pub fn detail(&self) -> f32 {
+        [80.0, 125.0, 160.0][self.quality.min(2) as usize]
+    }
+    /// Quality and outlines, in the two places of the block that are free.
+    pub fn mark(&self, rows: &mut [Vec4; BLOCK]) {
+        rows[8].w = self.quality.min(2) as f32;
+        rows[15].w = self.outline as u8 as f32;
+    }
 }
 impl Default for Picture {
     fn default() -> Picture {
-        Picture { size: Vec2::new(320.0, 180.0), snap: 1.0, dither: true }
+        Picture { size: Vec2::new(320.0, 180.0), snap: 1.0, dither: true, quality: 1, outline: false }
     }
 }
 

@@ -1,0 +1,63 @@
+# Small wild animals, first part: the city by day, the ranger, the board, one picture and its pay, once. 1.5 minutes.
+#   node scripts/smoke.mjs --play scripts/play/wildlife-city-day.txt --limit 240 --out test-results/wildlife-city-day
+wait 2
+tap backspace 3
+title off
+weather clear
+guard
+cash 500
+hour 10
+place 0 0 0
+wait 4
+# Near ones: a squirrel, an iguana on its wall, butterflies in the flowers.
+wildlife squirrel 4
+wait 0.6
+wildlife squirrel
+shot 01-squirrel
+wildlife squirrel 2
+wait 0.3
+shot 02-squirrel-near
+wildlife iguana 3
+wait 0.6
+wildlife iguana
+shot 03-iguana-on-a-wall
+place -60 -1100 180
+wildlife put butterfly 2.5
+wait 2.5
+shot 04-butterflies
+# The ranger and the board.
+place -23 -629.2 180
+wait 2
+shot 05-hut-and-ranger
+reads 6 borrow
+tap e
+wait 1.5
+shot 06-camera-lent
+place -27.4 -629.8 180
+reads 4 board
+tap e
+wait 0.6
+shot 07-board
+# One picture, handed in.
+place 0 0 0
+wait 4
+wildlife iguana 4
+wait 0.6
+wildlife iguana
+reads 4 photograph
+tap e
+wait 0.6
+shot 08-iguana-on-the-roll
+place -23 -629.2 180
+wait 1.5
+state
+reads 6 hand in
+tap e
+wait 1
+shot 09-paid
+state
+# A second time there is only a hint, and no money.
+reads 4 ask what
+tap e
+wait 1
+state
