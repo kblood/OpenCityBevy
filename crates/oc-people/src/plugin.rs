@@ -12,6 +12,7 @@ use crate::{
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::*;
+use std::time::{Duration, Instant};
 
 /// Our name in [`Owner`] and [`Release`]. Whoever is released to it walks on as one of the crowd, in a hurry to get away.
 pub const PEOPLE: &str = "people";
@@ -62,6 +63,9 @@ pub struct People {
     lamps: Vec<Option<[Lamp; 2]>>,
     /// When to look round for trouble again, and where the player was the last time.
     watch: (f64, Vec2),
+    /// How long the last frame of the crowd took, and this one until now.
+    pub took: Duration,
+    taking: Duration,
 }
 struct Joining {
     who: Entity,
@@ -112,6 +116,8 @@ fn open(town: Res<Town>, mut commands: Commands) {
         count: 0,
         lamps: Vec::new(),
         watch: (0.0, Vec2::ZERO),
+        took: Duration::ZERO,
+        taking: Duration::ZERO,
     });
 }
 
@@ -159,9 +165,11 @@ struct Out<'w, 's> {
 type OnMine = (&'static Body, &'static Owner, &'static mut Walk, &'static mut Act, Option<&'static Dead>, &'static mut Mine);
 
 fn think(around: Around, mut people: ResMut<People>, mut mine: Query<OnMine>, mut out: Out) {
+    let began = Instant::now();
     let (now, streets, solids) = (around.clock.seconds, &around.pavement.0, &*around.town.solids);
     let Ok((hero, hero_body, hero_car, hero_dead)) = around.player.single() else { return };
     let people = &mut *people;
+    people.took = std::mem::take(&mut people.taking);
     sync(people, &around, &mut mine, &mut out.commands, hero);
 
     // The world as they see it.
@@ -269,8 +277,9 @@ fn think(around: Around, mut people: ResMut<People>, mut mine: Query<OnMine>, mu
         let who = new.id();
         let role = if b.criminal { Role::Criminal } else { Role::Civilian };
         out.make.write(MakePerson { entity: who, owner: PEOPLE, role, seed: b.seed, at: Vec3::new(b.at.x, b.y, b.at.y), yaw: b.yaw });
-        let mind = Mind::new(who.to_bits(), b.seed, b.criminal, b.at, b.y, b.link, now);
-        people.crowd.add(Mind { jogs: b.jogs, plays: b.plays, ..mind });
+        let mut mind = Mind::new(who.to_bits(), b.seed, b.criminal, b.at, b.y, b.link, now);
+        (mind.jogs, mind.plays) = (b.jogs, b.plays);
+        people.crowd.add(mind);
     }
 
     for m in &people.crowd.minds {
@@ -298,6 +307,7 @@ fn think(around: Around, mut people: ResMut<People>, mut mine: Query<OnMine>, mu
             blips.0.insert(format!("caller {}", m.id), Blip { at: Vec3::new(m.at.x, m.y, m.at.y), icon: BlipIcon::Enemy, far: false });
         }
     }
+    people.taking += began.elapsed();
 }
 
 /// What makes a street dangerous before the first shot: armour, a roadblock, a gun held on somebody.
@@ -590,6 +600,7 @@ fn hear(
     // Not a writer: this system reads the same messages.
     mut commands: Commands,
 ) {
+    let began = Instant::now();
     let (now, streets, solids) = (clock.seconds, &pavement.0, &*town.solids);
     let people = &mut *people;
     let place = |who: Option<Entity>, at: Vec3| who.and_then(|w| known.get(w).ok()).map_or(at, |k| Vec3::new(at.x, k.0.at.y, at.z));
@@ -692,6 +703,7 @@ fn hear(
             people.crowd.alarm(now, solids, streets, fright, flat(at), at.y, Some(crime.by.to_bits()), 16.0);
         }
     }
+    people.taking += began.elapsed();
 }
 
 /// How grave a crime is, and how long it takes to explain on the phone.

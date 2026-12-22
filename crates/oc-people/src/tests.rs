@@ -986,8 +986,9 @@ fn one_musician_comes_by_day_when_it_is_dry() {
             let scene = Scene { now, hour, rain, solids: &s.solids, cars: &[], others: &[], player: s.player, lamps: &[] };
             for b in population.step(&mut crowd, &scene, &s.streets, &eye) {
                 players += u32::from(b.plays.is_some());
-                let mind = Mind::new(crowd.minds.len() as Id + 1, b.seed, b.criminal, b.at, b.y, b.link, now);
-                crowd.add(Mind { plays: b.plays, ..mind });
+                let mut mind = Mind::new(crowd.minds.len() as Id + 1, b.seed, b.criminal, b.at, b.y, b.link, now);
+                mind.plays = b.plays;
+                crowd.add(mind);
             }
         }
         players
