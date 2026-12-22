@@ -6,13 +6,8 @@ hour 14
 guard
 mission guest-list
 onto 90 follow the party planner
-wait 10
-walk 535 13.7
-wait 8
-walk 562 13.7
-wait 12
-walk 590 14
-reach 60 read the folder
+shot follow
+tail 24 read the folder
 shot planner
 walk 607 36
 face 610.6 0.9 38 6

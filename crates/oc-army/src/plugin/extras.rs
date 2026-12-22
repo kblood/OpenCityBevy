@@ -52,7 +52,10 @@ pub fn block_road(
         b.trucks.iter().all(|(at, yaw)| vacant(p, solids, view, *at, *yaw, Kind::Truck))
             && p.cars.iter().all(|c| b.barriers.iter().all(|q| !c.plan.holds(q.0, 1.6)))
     };
-    let Some(plan) = block::plan(&p.roads, flat(p.spot), heading, usable) else { return false };
+    let Some(mut plan) = block::plan(&p.roads, flat(p.spot), heading, usable) else { return false };
+    // A tree or a lamp on the median closes its place by itself.
+    let half = Vec2::new(block::BARRIER.x, block::BARRIER.z) / 2.0;
+    plan.barriers.retain(|(at, yaw)| solids.rect_contact(*at, ahead(*yaw), half, 0.35, 1.5).is_none());
     p.next_team += 1;
     let team = p.next_team;
     p.teams.insert(team, Team { squad: crate::squad::Squad::new(1), jobs: vec![] });

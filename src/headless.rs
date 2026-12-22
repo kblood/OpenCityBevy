@@ -14,6 +14,7 @@ use crate::{
 };
 use bevy::{prelude::*, time::TimeUpdateStrategy};
 use oc_contract::*;
+use oc_people::plugin::People as Crowd;
 use oc_traffic::plugin::Traffic;
 use oc_vehicles::wants::{Blast, HitCar};
 use serde_json::{Value, json};
@@ -45,6 +46,8 @@ struct Tally {
     ended: bool,
     /// Milliseconds of traffic, one per frame.
     traffic: Vec<f32>,
+    /// Milliseconds of the crowd, one per frame.
+    crowd: Vec<f32>,
     /// What has hit each vehicle so far.
     hurts: HashMap<Entity, Hurts>,
     /// Vehicles that burnt out, and by what.
@@ -144,7 +147,14 @@ fn watch(
     loader: Option<Res<Loader>>,
     game: Option<Res<Game>>,
     fleet: Option<Res<Fleet>>,
-    (wanted, wallet, town, bot, traffic): (Res<Wanted>, Res<Wallet>, Option<Res<Town>>, Option<Res<Bot>>, Option<Res<Traffic>>),
+    (wanted, wallet, town, bot, traffic, crowd): (
+        Res<Wanted>,
+        Res<Wallet>,
+        Option<Res<Town>>,
+        Option<Res<Bot>>,
+        Option<Res<Traffic>>,
+        Option<Res<Crowd>>,
+    ),
     people: Query<People>,
     cars: Query<(Entity, &Body, &Vehicle, &Motion, &Owner, &Built)>,
     vehicles: Query<&Vehicle>,
@@ -166,6 +176,7 @@ fn watch(
     tally.frames += 1;
     tally.core.push(moves.took.as_secs_f32() * 1000.0);
     tally.traffic.push(traffic.map_or(0.0, |t| t.took.as_secs_f32() * 1000.0));
+    tally.crowd.push(crowd.map_or(0.0, |c| c.took.as_secs_f32() * 1000.0));
     tally.stars = tally.stars.max(wanted.stars);
     if clock.seconds >= tally.next_look {
         tally.next_look = clock.seconds + 0.5;
@@ -268,7 +279,7 @@ fn finish(tally: &mut Tally, clock: &Clock, end: Value, exit: &mut MessageWriter
         let at = |q: f32| took.get((took.len().saturating_sub(1) as f32 * q) as usize).copied().map(round);
         json!({ "average": round(took.iter().sum::<f32>() / took.len().max(1) as f32), "p95": at(0.95), "max": at(1.0) })
     };
-    let (core, traffic) = (spread(std::mem::take(&mut tally.core)), spread(std::mem::take(&mut tally.traffic)));
+    let [core, traffic, crowd] = [&mut tally.core, &mut tally.traffic, &mut tally.crowd].map(|ms| spread(std::mem::take(ms)));
     let real = tally.played.map_or(0.0, |p| p.elapsed().as_secs_f32());
     let faults = faults::report();
     let pass = errors.is_empty() && faults.is_empty() && tally.problems.is_empty();
@@ -285,6 +296,7 @@ fn finish(tally: &mut Tally, clock: &Clock, end: Value, exit: &mut MessageWriter
         "timesRealTime": round(clock.seconds as f32 / real.max(1e-3)),
         "coreMs": core,
         "trafficMs": traffic,
+        "peopleMs": crowd,
         "messages": tally.messages,
         "crimes": tally.crimes,
         "mostStars": tally.stars,
@@ -341,6 +353,7 @@ impl Plugin for HeadlessPlugin {
                 next_look: 0.0,
                 ended: false,
                 traffic: Vec::new(),
+                crowd: Vec::new(),
                 hurts: HashMap::new(),
                 wrecks: Vec::new(),
             });
