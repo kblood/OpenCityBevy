@@ -56,7 +56,7 @@
     { "goal": "talk", "when": "gave", "text": "Call Odo.",
       "lines": [
         "Remy: Done. The grocer cried. Then he counted it.",
-        "Odo: A man of feeling. You are a bad thief, my friend.",
+        "Odo: A person of feeling. You are a bad thief, my friend.",
         "Remy: Is that an insult?",
         "Odo: From a pawnbroker? It is the best I have."
       ] },
