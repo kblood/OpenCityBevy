@@ -48,7 +48,8 @@ const LIGHT: f32 = 0.6;
 pub struct TrafficPlugin;
 impl Plugin for TrafficPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Signals>()
+        app.insert_resource(MostDriving(CARS))
+            .init_resource::<Signals>()
             .init_resource::<ClosedStreet>()
             .add_message::<CallWalk>()
             .add_systems(Update, open.in_set(Phase::Think).run_if(resource_exists::<Town>).before(see))
@@ -57,6 +58,10 @@ impl Plugin for TrafficPlugin {
             .add_systems(Update, (hear, crash).chain().in_set(Phase::React).run_if(resource_exists::<Traffic>));
     }
 }
+
+/// How many cars drive about near the player. A slow machine puts in fewer after this plugin.
+#[derive(Resource, Clone, Copy, Debug)]
+pub struct MostDriving(pub usize);
 
 /// What an auto is doing.
 #[derive(Clone, Copy, Debug)]
@@ -669,8 +674,7 @@ fn remove(t: &mut Traffic, commands: &mut Commands, car: Entity) {
 fn fill(
     mut commands: Commands,
     mut traffic: ResMut<Traffic>,
-    clock: Res<Clock>,
-    town: Res<Town>,
+    (clock, town, cars): (Res<Clock>, Res<Town>, Res<MostDriving>),
     view: Option<Res<View>>,
     bodies: Query<(&Body, &Vehicle)>,
     mut make_car: MessageWriter<MakeCar>,
@@ -731,9 +735,9 @@ fn fill(
         remove(t, &mut commands, car);
     }
     // At once after the start or a jump across the city, then a few at a time.
-    let most = if t.street.cars.len() < 4 { CARS } else { 3 };
+    let most = if t.street.cars.len() < 4 { cars.0 } else { 3 };
     let away = t.autos.iter().filter(|a| !matches!(a.state, State::Lane(_) | State::Left { .. })).count();
-    for id in t.street.populate(near, CARS.saturating_sub(away), most, &hidden) {
+    for id in t.street.populate(near, cars.0.saturating_sub(away), most, &hidden) {
         let Some(c) = t.street.car(id) else { continue };
         let (car, driver) = (commands.spawn_empty().id(), commands.spawn_empty().id());
         let y = town.solids.ground(c.at, 1.0, 0.2);

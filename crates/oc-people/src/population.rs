@@ -93,6 +93,8 @@ pub struct Population {
     share: f32,
     shared: f64,
     music_at: f64,
+    /// How many there may be of the usual [`FULL`], 0 to 1.
+    pub part: f32,
 }
 impl Population {
     pub fn new(seed: u64) -> Population {
@@ -106,6 +108,7 @@ impl Population {
             share: 1.0,
             shared: 0.0,
             music_at: 0.0,
+            part: 1.0,
         }
     }
 
@@ -125,7 +128,7 @@ impl Population {
         let target = self.open(streets, centre, &crowd.trouble);
         let risen = self.share + (s.now - self.shared) as f32 / RETURN;
         (self.share, self.shared) = (if filling { target } else { target.min(risen) }, s.now);
-        let want = (wanted(streets, centre, s.hour, s.rain) as f32 * self.share).round() as usize;
+        let want = (wanted(streets, centre, s.hour, s.rain) as f32 * self.share * self.part).round() as usize;
         self.leave(crowd, s, eye, want);
 
         let alive = |criminal: bool| crowd.minds.iter().filter(|m| m.criminal == criminal && !m.dead()).count();

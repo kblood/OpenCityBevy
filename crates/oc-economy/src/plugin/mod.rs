@@ -40,6 +40,10 @@ pub struct EconomyPlugin {
 #[derive(Resource, Clone, Copy, Debug)]
 pub struct ParkCars(pub bool);
 
+/// How many cars may stand parked near the player. A slow machine puts in fewer after this plugin.
+#[derive(Resource, Clone, Copy, Debug)]
+pub struct MostParked(pub usize);
+
 impl Plugin for EconomyPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<wants::Blocks>()
@@ -50,6 +54,7 @@ impl Plugin for EconomyPlugin {
             .add_message::<wants::SaveSlot>()
             .insert_resource(Wallet { cash: money::STARTING_CASH })
             .insert_resource(ParkCars(true))
+            .insert_resource(MostParked(crate::parking::MOST))
             .insert_resource(saving::Disk::new(self.saves.clone().unwrap_or_else(Store::usual)))
             .init_resource::<SaveParts>()
             .init_resource::<Garaged>()

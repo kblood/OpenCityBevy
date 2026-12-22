@@ -4,7 +4,7 @@ use crate::{
     crowd::{Crowd, Seen},
     lights::{Car, Lamp, own_cycle},
     mind::{Deed, Doing, Id, Kind, Mind, Orders, Player as Hero, Pose, Scene, Seat, Someone, Speech},
-    population::{Eye, Piles, Population},
+    population::{Eye, FULL, Piles, Population},
     streets::Streets,
     temper::{Fright, hash},
     trouble::{AIMED, ARMOUR, BLOCK, CLEARED, IMPACT, Trouble},
@@ -38,6 +38,7 @@ pub struct PeoplePlugin;
 impl Plugin for PeoplePlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<Witnessed>().add_message::<CallStopped>().add_message::<CrossingCall>().add_message::<DropCash>();
+        app.insert_resource(MostPeople(FULL));
         app.init_resource::<WalkLights>().init_resource::<Lying>();
         let ready = resource_exists::<Pavement>;
         app.add_systems(Update, open.in_set(Phase::Think).run_if(resource_exists::<Town>.and_then(not(ready))));
@@ -46,6 +47,10 @@ impl Plugin for PeoplePlugin {
         app.add_systems(Update, (hear.run_if(resource_exists::<Town>.and_then(ready)), pick_up).chain().in_set(Phase::React));
     }
 }
+
+/// How many people are about on a busy noon. A slow machine puts in fewer after this plugin.
+#[derive(Resource, Clone, Copy, Debug)]
+pub struct MostPeople(pub f32);
 
 /// The street network. A test or another tool may insert its own before the city is loaded.
 #[derive(Resource)]
@@ -132,6 +137,7 @@ struct Around<'w, 's> {
     town: Res<'w, Town>,
     pavement: Res<'w, Pavement>,
     lights: Res<'w, WalkLights>,
+    most: Res<'w, MostPeople>,
     weather: Option<Res<'w, Weather>>,
     view: Option<Res<'w, View>>,
     held: Option<Res<'w, Held>>,
@@ -267,6 +273,7 @@ fn think(around: Around, mut people: ResMut<People>, mut mine: Query<OnMine>, mu
         .view
         .as_deref()
         .map_or(Eye { at: hero_body.at + Vec3::Y * 2.0, forward: Vec3::ZERO }, |v| Eye { at: v.eye, forward: v.forward });
+    people.population.part = around.most.0 / FULL;
     for b in people.population.step(&mut people.crowd, &scene, streets, &eye) {
         // Runners wear their clothes from the start.
         let pastime = b.jogs.then_some(Pastime::Jog);

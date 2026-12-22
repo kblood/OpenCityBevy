@@ -44,7 +44,7 @@ type Standing = (Entity, Option<(&'static Body, &'static Vehicle, &'static Owner
 pub(super) fn park(
     mut commands: Commands,
     mut kerbs: ResMut<Kerbs>,
-    (on, clock, town, garaged): (Res<ParkCars>, Res<Clock>, Res<Town>, Res<Garaged>),
+    (on, most, clock, town, garaged): (Res<ParkCars>, Res<MostParked>, Res<Clock>, Res<Town>, Res<Garaged>),
     player: Query<&Body, With<Player>>,
     parked: Query<Standing, (With<Parked>, Without<Blare>)>,
     cars: Query<&Body, With<Vehicle>>,
@@ -81,7 +81,7 @@ pub(super) fn park(
         if made == PER_CHECK {
             break;
         }
-        if count >= parking::MOST {
+        if count >= most.0 {
             // Too late for this one: no car may appear before his eyes.
             if away < 60.0 {
                 kerbs.decided.insert(i);
