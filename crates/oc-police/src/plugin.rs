@@ -26,8 +26,8 @@ use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_city::collide::{QUAY, World as Solids};
 use oc_contract::{
     Act, Alarm, Attack, Body, Clock, Crime, Dead, Dice, Effect, Fired, Fx, GetIn, GetOut, GiveWeapon, Held, Hurt, Keeper, MakeCar,
-    MakePerson, Motion, Notice, OffRoad, Person, Phase, PlaySound, Player, Pressed, Role, Say, Seated, Setback, Teleport, Town, Vehicle,
-    Wanted,
+    MakePerson, Motion, Notice, OffRoad, Person, Phase, PlaySound, Player, Pressed, Role, Say, Seated, Setback, Spoken, Teleport, Town,
+    Vehicle, Wanted,
 };
 
 /// The name in `Owner`.
@@ -425,19 +425,27 @@ struct Out<'w> {
 }
 impl Out<'_> {
     fn radio(&mut self, text: &str) {
-        self.say.write(Say { who: "Dispatch".into(), text: text.into(), seconds: 3.5 });
+        self.say.write(Say { who: "Dispatch".into(), text: text.into(), seconds: 3.5, kind: Spoken::Street });
         self.sound.write(PlaySound { name: "scanner".into(), at: None, volume: 1.0, pitch: 1.0 });
     }
     fn shout(&mut self, text: &str) {
-        self.say.write(Say { who: "Officer".into(), text: text.into(), seconds: 2.0 });
+        self.say.write(Say { who: "Officer".into(), text: text.into(), seconds: 2.0, kind: Spoken::Street });
     }
-    /// Over the radio or the loudspeaker of the helicopter.
+    /// What the suspect has to do at once, or is shot at.
+    fn order(&mut self, text: &str) {
+        self.say.write(Say { who: "Officer".into(), text: text.into(), seconds: 2.0, kind: Spoken::Warning });
+    }
+    /// Over the radio of the helicopter.
     fn air(&mut self, text: impl Into<String>) {
-        self.say.write(Say { who: "Air unit".into(), text: text.into(), seconds: 3.0 });
+        self.say.write(Say { who: "Air unit".into(), text: text.into(), seconds: 3.0, kind: Spoken::Street });
+    }
+    /// Over its loudspeaker, to the suspect.
+    fn hail(&mut self, text: &str) {
+        self.say.write(Say { who: "Air unit".into(), text: text.into(), seconds: 3.0, kind: Spoken::Warning });
     }
     /// Over the loudspeaker of a patrol boat.
     fn loud(&mut self, text: &str) {
-        self.say.write(Say { who: "Patrol boat".into(), text: text.into(), seconds: 3.5 });
+        self.say.write(Say { who: "Patrol boat".into(), text: text.into(), seconds: 3.5, kind: Spoken::Warning });
     }
     fn fx(&mut self, kind: Fx, at: Vec3, way: Vec3, size: f32) {
         self.effect.write(Effect { kind, at, way, size });

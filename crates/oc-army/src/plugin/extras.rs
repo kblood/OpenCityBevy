@@ -187,7 +187,7 @@ pub fn depot(
     let siren = Vec3::new(p.depot.middle().x, 6.0, p.depot.middle().y);
     for news in p.watch.step(&p.depot, &notice) {
         match news {
-            News::Call => out.say("Guard", "Coastal Reserve ground. Turn round and walk away."),
+            News::Call => out.warn("Guard", "Coastal Reserve ground. Turn round and walk away."),
             News::Entered => {
                 out.more.depot.write(DepotEvent::Entered);
             }
@@ -299,7 +299,7 @@ pub fn gunners(
             };
             match ride.cannon.step(now, ride.sees.then_some(mark.at), off < 0.12, safe) {
                 Some(Shell::Announce) => {
-                    out.say("Loudspeaker", "Main gun! Everybody down!");
+                    out.warn("Loudspeaker", "Main gun! Everybody down!");
                     out.noise("reload_in", from);
                 }
                 Some(Shell::Fire(to)) => {
@@ -409,11 +409,11 @@ pub fn helicopter(
         let from = h.at + Vec3::Y * 0.6 + level(ahead(h.yaw) * 3.0);
         match cue {
             Some(Cue::Warn) => {
-                out.say("Loudspeaker", "This is the Coastal Reserve. Drop your weapon and lie down, or we open fire!");
+                out.warn("Loudspeaker", "This is the Coastal Reserve. Drop your weapon and lie down, or we open fire!");
                 super::soldiers::clear_street(p, &mut out, goal, now);
             }
             Some(Cue::Attack) => {
-                out.say("Loudspeaker", "Attack run! Clear the street!");
+                out.warn("Loudspeaker", "Attack run! Clear the street!");
                 super::soldiers::clear_street(p, &mut out, goal, now);
             }
             Some(Cue::Round(to)) => {
