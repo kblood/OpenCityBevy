@@ -27,7 +27,7 @@ fn at(app: &App, e: Entity) -> Vec3 {
     app.world().get::<Body>(e).unwrap().at
 }
 fn cash(app: &App) -> i64 {
-    app.world().resource::<Wallet>().cash as i64
+    app.world().resource::<Wallet>().cash
 }
 
 #[test]
@@ -91,6 +91,6 @@ fn a_life_in_the_joined_city() {
     // A new game: the first place, the first money.
     app.world_mut().write_message(oc_hud::wants::NewGame);
     run(&mut app, 2.0);
-    assert_eq!(cash(&app), oc_economy::money::STARTING_CASH as i64);
+    assert_eq!(cash(&app), oc_economy::money::STARTING_CASH);
     assert!(at(&app, me).distance(spawn) < 6.0, "{} is not {spawn}", at(&app, me));
 }

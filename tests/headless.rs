@@ -13,7 +13,7 @@ fn the_joined_game_plays_a_minute_with_the_bot() {
     let folder = root.join("test-results/smoke");
     std::fs::create_dir_all(&folder).unwrap();
     let out = folder.join("headless.json");
-    let run = Command::new(env!("CARGO_BIN_EXE_opencity-bevy"))
+    let run = Command::new(env!("CARGO_BIN_EXE_OpenCityBevy"))
         .args(["--headless", "--seconds", "60", "--seed", "1", "--bot", "--limit", "240", "--out"])
         .arg(&out)
         .current_dir(root)
