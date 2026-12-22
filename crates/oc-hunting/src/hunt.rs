@@ -1,7 +1,7 @@
 //! All of the hunt together: what is offered, what a key does, what a shot means, and what the game has to be told.
 
 use crate::{
-    bag::{Bag, Handle, title},
+    bag::{Bag, Handle, Lies, title},
     kinds::{CROP_BOAR, GAME, OLD_STAG, place},
     law::{FINE, Law, OVER, Verdict},
     lodge::{self, COUNTER, HUNTER, Hide, Places, YARD},
