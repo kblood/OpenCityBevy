@@ -85,6 +85,11 @@ pub struct Step {
     pub of: usize,
 }
 
+/// The sequence that a mission has for this moment, by its file's name. **Core** plays it when it likes: no rule of a mission waits for
+/// it or knows whether it was seen.
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct Film(pub String);
+
 /// How the story ended, once it has: read from the finished missions, so it is there again after loading. Written by this crate.
 /// **The economy and core** may answer. `Burnt`: nobody owes rent, food at the diner is free, the bank stays shut. `Signed`: rent comes
 /// in every day, and the tower and its helicopter are the player's.

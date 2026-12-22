@@ -151,14 +151,14 @@ fn person_defaults() -> impl Bundle {
 }
 
 /// The part that only bikes have.
-fn as_bike(e: &mut EntityCommands, fleet: &Fleet, model: usize, at: Vec3, yaw: f32) {
+pub(crate) fn as_bike(e: &mut EntityCommands, fleet: &Fleet, model: usize, at: Vec3, yaw: f32) {
     if fleet.models[model].bike.is_some() {
         e.try_insert(Bike::new(at, yaw));
     }
 }
 
 /// `at` is the middle of the car.
-fn car_bundle(
+pub(crate) fn car_bundle(
     fleet: &Fleet,
     model: usize,
     paint: u32,

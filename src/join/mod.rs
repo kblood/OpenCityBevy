@@ -28,6 +28,7 @@ pub mod rescue;
 pub mod rooms;
 pub mod rumble;
 pub mod saves;
+pub mod scenes;
 pub mod shapes;
 pub mod solids;
 pub mod tactics;
@@ -130,5 +131,6 @@ impl Plugin for JoinPlugin {
         app.add_plugins(citylife::CitylifeJoin);
         app.add_plugins(wardrobe::WardrobeJoin);
         app.add_plugins(tactics::TacticsJoin);
+        app.add_plugins(scenes::ScenesJoin);
     }
 }

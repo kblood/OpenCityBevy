@@ -12,6 +12,9 @@ use oc_city::{collide::World, graph::read_lanes};
 use serde::Deserialize;
 use std::{fs, path::Path};
 
+/// Every crowd is the same each time its sequence is seen.
+pub const SEED: u64 = 0x5ce9e;
+
 /// Where cars and people go.
 #[derive(Clone, Debug, Default)]
 pub struct Streets {

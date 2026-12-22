@@ -56,5 +56,6 @@ impl Plugin for SystemsPlugin {
         add!(oc_workshop::plugin::WorkshopPlugin);
         add!(oc_leisure::plugin::LeisurePlugin);
         add!(oc_citylife::plugin::CitylifePlugin);
+        add!(oc_scenes::plugin::ScenesPlugin);
     }
 }

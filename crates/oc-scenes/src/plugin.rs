@@ -1,7 +1,7 @@
 //! Reads the files, waits for a [`Roll`], and says in each frame what the film shows. Core puts it on the stage.
 
 use crate::{
-    crowd::{Streets, fill},
+    crowd::{SEED, Streets, fill},
     film::Film,
     reel::{Heard, Reel, Stage},
     scene::{CROWD, Scene, read_all},
@@ -163,7 +163,7 @@ fn direct(
     if booth.filled < film.cuts.len() {
         // One shot in each frame, behind the black.
         let i = booth.filled;
-        fill(&mut film.cuts[i], i, 0x5ce9e, &places.streets, &town.solids);
+        fill(&mut film.cuts[i], i, SEED, &places.streets, &town.solids);
         booth.filled += 1;
     }
     let before = reel.t;

@@ -21,7 +21,8 @@ use bevy::{
 };
 use glam::Affine3A;
 use oc_contract::{
-    Act, Action, Attack, Body, Clock, Fired, Held, Hurt, Pastime, Pedals, Person, Phase, Player, Pressed, Role, Seated, Town, View,
+    Act, Action, Attack, Body, Cast, Clock, Filming, Fired, Held, Hurt, Pastime, Pedals, Person, Phase, Player, Pressed, Role, Seated,
+    Town, View,
 };
 use std::collections::HashMap;
 
@@ -211,7 +212,7 @@ type PersonRow = (
     Option<&'static mut Muzzle>,
     Has<Player>,
     Option<&'static Transform>,
-    Option<&'static Pastime>,
+    (Option<&'static Pastime>, Has<Cast>),
 );
 
 #[derive(SystemParam)]
@@ -225,6 +226,7 @@ struct Scene<'w, 's> {
     things: Query<'w, 's, (Entity, &'static Holds)>,
     dragged: Query<'w, 's, (Entity, &'static Dragged)>,
     divers: Query<'w, 's, (), With<crate::wants::Diver>>,
+    filming: Option<Res<'w, Filming>>,
 }
 
 /// What [`show`] keeps from frame to frame.
@@ -247,7 +249,8 @@ fn show(
     drawn_on: Query<(&FigureMesh, &Mesh3d)>,
     mut kept: Local<Kept>,
 ) {
-    let Scene { town, clock, view, held, pressed, boxes, things: held_on, dragged, divers } = scene;
+    let Scene { town, clock, view, held, pressed, boxes, things: held_on, dragged, divers, filming } = scene;
+    let filming = filming.map_or_else(default, |f| *f);
     let Kept { frame, things, room } = &mut *kept;
     *frame = frame.wrapping_add(1);
     let mut batches = room.map(Batch::with_room);
@@ -272,9 +275,26 @@ fn show(
     let mut bumpers: Option<Vec<Bumper>> = None;
     let mut near_cars: Vec<Bumper> = Vec::new();
 
-    for (entity, body, act, mut drawn, seated, (rides, aim, afloat, posed), wields, stance, lies, muzzle, player, placed, pastime) in
-        &mut people
+    for (
+        entity,
+        body,
+        act,
+        mut drawn,
+        seated,
+        (rides, aim, afloat, posed),
+        wields,
+        stance,
+        lies,
+        muzzle,
+        player,
+        placed,
+        (pastime, cast),
+    ) in &mut people
     {
+        // Not in a sequence's picture, and when it is over they go on as they were.
+        if filming.hides(cast) {
+            continue;
+        }
         let Drawn { figure, owed, seed, target, .. } = &mut *drawn;
         let limp = *act == Act::Limp && seated.is_none();
         let at = figure.limp.as_ref().map_or(body.at, |l| l.middle());

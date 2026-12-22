@@ -22,6 +22,11 @@ pub enum Group {
     Voices,
 }
 
+/// The music of a sequence: its name in the table, and how many seconds of it have been. Nothing outside of one. **Written by core.**
+#[cfg_attr(feature = "game", derive(Resource))]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Score(pub Option<(&'static str, f32)>);
+
 /// The player's volumes, 0 to 1. The settings menu changes and stores them; sound only reads them.
 #[cfg_attr(feature = "game", derive(Resource))]
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]

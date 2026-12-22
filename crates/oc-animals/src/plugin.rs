@@ -396,6 +396,7 @@ fn show(
     mut meshes: ResMut<Assets<Mesh>>,
     drawn_on: Query<&Mesh3d, With<AnimalMesh>>,
     mut kept: Local<Kept>,
+    filming: Option<Res<Filming>>,
 ) {
     let Some(fauna) = &zoo.fauna else {
         if !bulk.0.is_empty() {
@@ -416,7 +417,10 @@ fn show(
 
     let eye = Eye { at: view.eye, forward: view.forward, time: (clock.seconds % 3600.0) as f32 };
     let mut batch = Batch::with_room(kept.room);
-    fauna.draw(&kept.shapes, &eye, &mut batch);
+    // Nobody walks through a sequence.
+    if !filming.is_some_and(|f| f.hides(false)) {
+        fauna.draw(&kept.shapes, &eye, &mut batch);
+    }
     let empty = batch.indices.is_empty();
     if empty && kept.room == 0 {
         return;

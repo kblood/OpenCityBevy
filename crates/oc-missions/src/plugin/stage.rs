@@ -4,12 +4,12 @@ use super::{MISSIONS, flat};
 use crate::{
     drive::{Block, Pose},
     map::forward,
-    mission::Place,
+    mission::{Mission, Place},
     run::{line_seconds, parts},
     sea,
     wants::{
-        AppOpened, BackToPhone, DepotRules, Douse, Hideouts, Ignite, MapMark, Noticed, PhoneApps, PlaceThing, RadioNews, Reserve, Ring,
-        Rings, SetAlarm, SetTruce, SetWanted, Step, StoryEnd, Unarmed, Unreserve,
+        AppOpened, BackToPhone, DepotRules, Douse, Film, Hideouts, Ignite, MapMark, Noticed, PhoneApps, PlaceThing, RadioNews, Reserve,
+        Ring, Rings, SetAlarm, SetTruce, SetWanted, Step, StoryEnd, Unarmed, Unreserve,
     },
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
@@ -74,6 +74,7 @@ pub struct Stage<'w, 's> {
     pub news: MessageWriter<'w, RadioNews>,
     pub reserve: MessageWriter<'w, Reserve>,
     pub unreserve: MessageWriter<'w, Unreserve>,
+    pub films: MessageWriter<'w, Film>,
     pub place: MessageWriter<'w, PlaceThing>,
     pub set_alarm: MessageWriter<'w, SetAlarm>,
     pub set_truce: MessageWriter<'w, SetTruce>,
@@ -244,6 +245,13 @@ impl Stage<'_, '_> {
     pub fn mark(&mut self, at: Vec2, radius: f32) {
         self.blip("goal", at, BlipIcon::Goal, true);
         self.ring(at, radius, GOAL);
+    }
+
+    /// The sequence that a mission has for this moment, if it has one.
+    pub fn film(&mut self, mission: &Mission, moment: &str) {
+        if let Some(id) = mission.films.get(moment) {
+            self.films.write(Film(id.clone()));
+        }
     }
 
     pub fn tell(&mut self, text: impl Into<String>, big: bool) {

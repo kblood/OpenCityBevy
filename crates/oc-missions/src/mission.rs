@@ -61,6 +61,10 @@ pub struct Mission {
     /// Set for what stands beside the main story, see `docs/SIDESTORIES.md`.
     #[serde(default)]
     pub side: Option<Side>,
+    /// Sequences of `assets/scenes`, by the moment they are for: `start`, `end`, `end/<tag>` instead of it after that choice, or the
+    /// number of a goal, from 1. See `docs/SEQUENCES.md`.
+    #[serde(default)]
+    pub films: BTreeMap<String, String>,
 }
 
 /// How a side story is found. Without `who` its giver rings, after everybody of the main story.
