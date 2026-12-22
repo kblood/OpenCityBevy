@@ -55,6 +55,7 @@ pub fn read(path: &Path) -> Result<Model, String> {
     let spec = spec.ok_or_else(|| format!("{}: not a bike of this version", path.display()))?;
     let [front, rear] = file.axles;
     Ok(Model {
+        hull: Default::default(),
         schema: file.schema,
         id: file.id,
         name: spec.name.into(),

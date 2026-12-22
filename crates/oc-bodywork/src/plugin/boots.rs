@@ -1,0 +1,189 @@
+//! The boot of a car: opened by hand, boxes in and out, what strangers left in theirs, and what stays in the player's own.
+
+use super::*;
+use crate::boot::{self, Find, Hand};
+use std::collections::BTreeMap;
+
+const KEY: &str = "boots";
+/// Whoever keeps the boxes has answered after so many seconds.
+const ANSWERED: f64 = 0.5;
+
+/// The boxes in the player's own cars, also in those that are not in the street.
+#[derive(Resource, Default)]
+pub(super) struct Boots {
+    kept: BTreeMap<u32, Vec<(String, i64)>>,
+    /// Not before this time; a game was just loaded.
+    wait: f64,
+}
+
+/// This boot was opened before; what a stranger left there may still be in it.
+#[derive(Component, Clone, Copy)]
+pub(super) struct Trunk(Option<Find>);
+/// The boxes of this car of the player's were put back at that time.
+#[derive(Component)]
+pub(super) struct Stocked(f64);
+
+type Boot = (Entity, &'static Body, &'static Vehicle, &'static Motion, Option<&'static mut Trunk>, Has<Owned>);
+
+pub(super) fn hands(
+    mut commands: Commands,
+    clock: Res<Clock>,
+    pressed: Res<Pressed>,
+    (shapes, boxes): (Res<Shapes>, Res<Boxes>),
+    mut busy: ResMut<Busy>,
+    mut prompt: ResMut<Prompt>,
+    player: Query<(Entity, &Body, Has<Seated>, Has<Dead>), With<Player>>,
+    mut cars: Query<Boot, (Without<OffRoad>, Without<Lying>, Without<Player>)>,
+    mut open: MessageWriter<OpenPanel>,
+    mut haul: MessageWriter<Haul>,
+    (mut pay, mut give, mut crime): (MessageWriter<Pay>, MessageWriter<GiveWeapon>, MessageWriter<Crime>),
+    (mut notice, mut sounds): (MessageWriter<Notice>, MessageWriter<PlaySound>),
+) {
+    let Ok((me, body, seated, dead)) = player.single() else { return };
+    if seated || dead || busy.push.is_some() || pressed.focus == Focus::Paused || clock.dt <= 0.0 {
+        busy.open = busy.open.filter(|_| !seated && !dead);
+        return;
+    }
+    let mut best: Option<(f32, Entity)> = None;
+    for (car, at, vehicle, motion, ..) in &cars {
+        if at.at.distance_squared(body.at) > 64.0
+            || (at.at.y - body.at.y).abs() > 1.2
+            || at.velocity.length_squared() > 0.25
+            || vehicle.shape <= 0.0
+            || vehicle.on_fire
+            || *motion == Motion::Guided
+            || vehicle.seats[0].is_some()
+        {
+            continue;
+        }
+        let Some(shape) = shapes.0.get(&vehicle.model) else { continue };
+        let Some(lock) = shape.plan.boot_at() else { continue };
+        let far = local(at, body.at).distance(Vec2::new(lock.x, lock.z - shape.middle - 0.5));
+        let reach = if busy.open == Some(car) { boot::LEAVES } else { boot::REACH };
+        if far < reach && best.is_none_or(|b| far < b.0) {
+            best = Some((far, car));
+        }
+    }
+    let Some((_, car)) = best else {
+        busy.open = None;
+        return;
+    };
+    let Ok((_, at, vehicle, _, trunk, owned)) = cars.get_mut(car) else { return };
+    let mine = owned || vehicle.keeper == Keeper::Player;
+    let use_it = pressed.focus == Focus::Game && pressed.now(Action::Interact);
+    // Something more important may be here too.
+    let mut ours = |text: String| {
+        prompt.offer(RANK, text.as_str());
+        use_it && prompt.text == text
+    };
+    let inside = || boxes.stowed.iter().filter(|b| b.0 == car);
+    if busy.open != Some(car) {
+        if ours("E  OPEN THE BOOT".into()) {
+            busy.open = Some(car);
+            let found = trunk.map_or_else(
+                || {
+                    let found = if mine { None } else { boot::find(seed(car, vehicle), vehicle.keeper == Keeper::Police) };
+                    commands.entity(car).try_insert(Trunk(found));
+                    found
+                },
+                |t| t.0,
+            );
+            if found.is_none() && inside().next().is_none() && boxes.carried.is_none() {
+                notice.write(Notice { text: "THE BOOT IS EMPTY".into(), big: false });
+            }
+            sounds.write(sound("boot", at.at + Vec3::Y, 0.5));
+        }
+        return;
+    }
+    let mut hold = |slot: usize, seconds: f32| open.write(OpenPanel { car, slot, seconds });
+    let found = trunk.as_ref().and_then(|t| t.0);
+    let shut = match boot::hand(boxes.carried.is_some(), found.is_some(), inside().count()) {
+        Hand::PutIn => {
+            let name = boxes.carried.as_ref().map_or("BOX", |b| b.0.as_str()).to_uppercase();
+            if ours(format!("E  PUT THE {name} IN THE BOOT")) {
+                haul.write(Haul::Into(car));
+                sounds.write(sound("pickup", at.at + Vec3::Y, 0.6));
+            }
+            false
+        }
+        Hand::Find => {
+            if let (Some(found), Some(mut trunk)) = (found, trunk)
+                && ours(format!("E  TAKE THE {}", found.name().to_uppercase()))
+            {
+                trunk.0 = None;
+                match found {
+                    Find::Cash(amount) => _ = pay.write(Pay { amount, why: "Found in a car".into() }),
+                    Find::Goods(name, worth) => _ = haul.write(Haul::New { car: None, name: name.into(), worth }),
+                    Find::FirstAid => _ = give.write(GiveWeapon { who: me, weapon: "medkit".into(), rounds: 50 }),
+                    Find::Shotgun(rounds) => _ = give.write(GiveWeapon { who: me, weapon: "shotgun".into(), rounds }),
+                }
+                sounds.write(sound("pickup", at.at + Vec3::Y, 0.7));
+                // Whether anybody saw it is for the police to find out.
+                crime.write(Crime { kind: CrimeKind::Burglary, by: me, victim: None, at: body.at });
+            }
+            false
+        }
+        Hand::TakeOut => {
+            let name = inside().last().map_or("BOX", |b| b.1.as_str()).to_uppercase();
+            if ours(format!("E  TAKE THE {name}")) {
+                haul.write(Haul::OutOf(car));
+                sounds.write(sound("pickup", at.at + Vec3::Y, 0.6));
+            }
+            false
+        }
+        Hand::Shut => ours("E  SHUT THE BOOT".into()),
+    };
+    if shut {
+        busy.open = None;
+    } else {
+        // It falls shut by itself when nobody holds it any more.
+        hold(BOOT, 0.4);
+        hold(BOOT_RIGHT, 0.4);
+    }
+}
+
+/// Keeps what is in the player's own cars for when they come back from the garage, and for the save.
+pub(super) fn keep(
+    mut commands: Commands,
+    clock: Res<Clock>,
+    (boxes, fleet): (Res<Boxes>, Res<Fleet>),
+    mut boots: ResMut<Boots>,
+    mut parts: ResMut<SaveParts>,
+    (mut saving, mut restored): (MessageReader<Saving>, MessageReader<Restored>),
+    cars: Query<(Entity, &Owned, Option<&Stocked>)>,
+    mut haul: MessageWriter<Haul>,
+) {
+    let (boots, now) = (&mut *boots, clock.seconds);
+    if restored.read().count() > 0 {
+        let saved = parts.0.get(KEY).and_then(|v| serde_json::from_value(v.clone()).ok());
+        (boots.kept, boots.wait) = (saved.unwrap_or_default(), now + ANSWERED);
+        for (car, ..) in &cars {
+            commands.entity(car).try_remove::<Stocked>();
+        }
+    } else if now >= boots.wait {
+        for (car, id, stocked) in &cars {
+            match stocked {
+                None => {
+                    commands.entity(car).try_insert(Stocked(now));
+                    for (name, worth) in boots.kept.get(&id.0).into_iter().flatten() {
+                        haul.write(Haul::New { car: Some(car), name: name.clone(), worth: *worth });
+                    }
+                }
+                Some(s) if now > s.0 + ANSWERED => {
+                    let there = || boxes.stowed.iter().filter(|b| b.0 == car);
+                    let known = boots.kept.get(&id.0).map_or(&[][..], Vec::as_slice);
+                    if !there().map(|b| (&b.1, b.2)).eq(known.iter().map(|b| (&b.0, b.1))) {
+                        boots.kept.insert(id.0, there().map(|b| (b.1.clone(), b.2)).collect());
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    if saving.read().count() > 0 {
+        boots.kept.retain(|id, boxes| fleet.0.contains(id) && !boxes.is_empty());
+        if let Ok(v) = serde_json::to_value(&boots.kept) {
+            parts.0.insert(KEY.into(), v);
+        }
+    }
+}

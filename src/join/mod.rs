@@ -8,6 +8,7 @@ use oc_contract::*;
 pub mod air;
 pub mod army;
 pub mod bay;
+pub mod bodywork;
 pub mod chart;
 pub mod chat;
 pub mod copter;
@@ -29,6 +30,7 @@ pub struct JoinPlugin {
 }
 impl Plugin for JoinPlugin {
     fn build(&self, app: &mut App) {
+        app.add_plugins(bodywork::BodyworkJoin);
         app.add_plugins((water::WaterJoin, army::ArmyJoin, bay::BayJoin))
             .insert_resource(chart::chart())
             .insert_resource(saves::Slots(self.saves.clone()))

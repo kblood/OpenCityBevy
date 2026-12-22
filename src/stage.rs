@@ -90,17 +90,20 @@ pub struct CarParts {
     wheels: Vec<Entity>,
     blob: Entity,
     /// The version of the damage the body shows.
-    worn: u32,
+    pub worn: u32,
 }
 #[derive(Component)]
 struct Piece;
+/// On a car whose body is drawn with openings by [`crate::join::bodywork`]; its dents are looked after there.
+#[derive(Component)]
+pub(crate) struct CutOpen;
 
 /// What an entity needs to be drawn with the game's one material.
 pub type Drawn = (Mesh3d, MeshMaterial3d<Retro>, Aabb, NoAutoAabb);
 
 #[derive(Resource)]
-struct Pieces {
-    bodies: Vec<Drawn>,
+pub(crate) struct Pieces {
+    pub bodies: Vec<Drawn>,
     /// Right and left side; of a bike the fork and both wheels.
     wheels: Vec<Vec<Drawn>>,
     blob: Drawn,
@@ -423,7 +426,7 @@ fn dent_cars(
     stage: Res<Stage>,
     pieces: Res<Pieces>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut cars: Query<(&Car, &Built, &Damage, &mut CarParts)>,
+    mut cars: Query<(&Car, &Built, &Damage, &mut CarParts), Without<CutOpen>>,
 ) {
     let near = |c: &Car| c.position.distance_squared(view.eye) < WHEELS * WHEELS;
     for (_, built, damage, mut parts) in cars.iter_mut().filter(|(car, _, d, p)| d.version != p.worn && near(car)).take(2) {
@@ -447,7 +450,7 @@ fn sooty(paint: u32, soot: f32) -> u32 {
 
 type PieceRow = (&'static mut Transform, &'static mut MeshTag, &'static mut Visibility);
 
-fn show_cars(
+pub(crate) fn show_cars(
     game: Res<Game>,
     view: Res<View>,
     fleet: Res<Fleet>,
@@ -469,10 +472,11 @@ fn show_cars(
         let driven = game.at_wheel == Some(entity) || vehicle.keeper != Keeper::Nobody && vehicle.seats[0].is_some();
         let players = game.at_wheel == Some(entity);
         let broken = damage.is_some_and(|d| d.lamps == [true; 4]);
-        let lamps = if lit(vehicle, players, driven, dark) && !broken { TAG_LAMPS } else { 0 };
+        let lamps = if lit(vehicle, players, driven, dark) && !broken && !car.tip.over() { TAG_LAMPS } else { 0 };
         let paint = damage.map_or(vehicle.paint, |d| sooty(vehicle.paint, d.soot()));
         let brake = if driven && car.braking { TAG_BRAKE } else { 0 };
         let moved = car.is_changed() || parts.is_added();
+        let off = car.tip.offset(&model.hull);
         if let (Some(bike), Some(shape)) = (bike, &model.bike) {
             let tags = MeshTag::new(TAG_TINT | paint & 0xff_ffff | lamps | brake);
             let level = Quat::from_rotation_y(-bike.yaw);
@@ -500,7 +504,7 @@ fn show_cars(
             tag.set_if_neq(MeshTag::new(TAG_TINT | paint & 0xff_ffff | lamps | brake));
             if moved {
                 // The parent stands level; the body leans on it.
-                *at = Transform::from_xyz(0.0, 0.0, -middle).with_rotation(Quat::from_rotation_y(-car.yaw) * car.rotation());
+                *at = Transform::from_xyz(off.x, off.y, -middle).with_rotation(Quat::from_rotation_y(-car.yaw) * car.rotation());
             }
         }
         let near = distance < WHEELS;
@@ -515,12 +519,16 @@ fn show_cars(
                 let turn =
                     Quat::from_rotation_y(if front { car.steer } else { 0.0 }) * Quat::from_rotation_x(car.wheel_turn[!front as usize]);
                 *at = Transform::from_xyz(x, y, z - middle).with_rotation(turn);
+                if car.tip.on() {
+                    *at = Transform::from_translation(off.extend(0.0)).with_rotation(Quat::from_rotation_z(car.tip.angle)) * *at;
+                }
             }
         }
         if moved && let Ok((mut at, ..)) = pieces.get_mut(parts.blob) {
+            let wide = if car.tip.on() { car.tip.half(&model.hull) * 2.2 } else { model.size[0] * 1.25 };
             *at = Transform::from_xyz(0.0, 0.028, 0.0)
                 .with_rotation(Quat::from_euler(EulerRot::YXZ, 0.0, car.pitch, car.roll))
-                .with_scale(Vec3::new(model.size[0] * 1.25, 1.0, model.size[2] * 1.14));
+                .with_scale(Vec3::new(wide, 1.0, model.size[2] * 1.14));
         }
     }
 }

@@ -1,0 +1,496 @@
+//! Cuts doors, bonnet and boot out of a car's mesh.
+//!
+//! The meshes are closed shells without a single moving part. A [`Plan`] says, from the numbers of a model and the height of its
+//! roof line, where its panels are: each is what lies inside a few planes. [`cut`] then splits every triangle at those planes, so a
+//! dented mesh is cut in the same places as a new one, and the skin stays where it was. Behind each opening comes a dark lining, or
+//! one would look through the car; the inside of each panel is dark too.
+
+use crate::{BONNET, BOOT, BOOT_RIGHT, SLOTS};
+use glam::{Quat, Vec3};
+use std::collections::HashMap;
+
+/// Place, normal, skin place.
+pub type Vertex = [f32; 8];
+pub type Triangle = [Vertex; 3];
+
+/// How far below its surface a panel is cut off.
+const SKIN: f32 = 0.09;
+/// The windscreen and the rear window rise steeper than this, bonnets and boot lids do not.
+const STEEP: f32 = 0.28;
+/// Thickness of a panel.
+const THICK: f32 = 0.05;
+/// Vehicles higher than this have doors behind instead of a tailgate.
+const TALL: f32 = 2.1;
+
+/// A door as the rules know it, along z.
+#[derive(Clone, Copy, Debug)]
+pub struct DoorAt {
+    pub seat: u8,
+    /// The upright hinge and the edge with the handle.
+    pub hinge: Vec3,
+    pub handle: Vec3,
+}
+
+/// A car to be planned.
+#[derive(Clone, Copy, Debug)]
+pub struct Shell<'a> {
+    pub vertices: &'a [Vertex],
+    /// Width, height, length.
+    pub size: Vec3,
+    /// Rear and front end.
+    pub z: [f32; 2],
+    pub belly: f32,
+    pub belt: f32,
+    pub doors: &'a [DoorAt],
+}
+
+/// One part that opens. It is everything with `normal · p >= distance` for each plane that also faces outward.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Panel {
+    planes: Vec<(Vec3, f32)>,
+    /// From the surface to the lining behind it.
+    pub inward: Vec3,
+    /// A point of the hinge, its direction, and the turn when wide open.
+    pub pivot: Vec3,
+    pub axis: Vec3,
+    pub open: f32,
+    /// The middle of the opening.
+    pub middle: Vec3,
+    /// Mirrors go with a front door: the side, from the handle to a bit ahead of the hinge, and the height they begin at.
+    mirror: Option<(f32, [f32; 2], f32)>,
+}
+
+impl Panel {
+    /// The turn at `share` of wide open, about the pivot.
+    pub fn turn(&self, share: f32) -> Quat {
+        Quat::from_axis_angle(self.axis, self.open * share)
+    }
+}
+
+/// Where the panels of a model are, by slot. A model that has none (a bike, a tank) never opens.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Plan {
+    pub panels: [Option<Panel>; SLOTS],
+    width: f32,
+}
+
+/// The outside split into the rest of the body and the panels that were asked for.
+#[derive(Clone, Debug, Default)]
+pub struct Cut {
+    pub body: Vec<Triangle>,
+    /// Dark: behind the openings.
+    pub lining: Vec<[Vec3; 3]>,
+    pub panels: [Option<Part>; SLOTS],
+}
+#[derive(Clone, Debug, Default)]
+pub struct Part {
+    pub outside: Vec<Triangle>,
+    /// Dark: the inner side and the edge.
+    pub inside: Vec<[Vec3; 3]>,
+}
+
+fn place(v: &Vertex) -> Vec3 {
+    Vec3::new(v[0], v[1], v[2])
+}
+
+/// How high the shell reaches at a place in the ground plane; 0 beside it.
+fn top(vertices: &[Vertex], x: f32, z: f32) -> f32 {
+    let mut best = 0.0f32;
+    for t in vertices.chunks_exact(3) {
+        let [a, b, c] = [0, 1, 2].map(|i| place(&t[i]));
+        let (ab, ac) = (b - a, c - a);
+        let area = ab.x * ac.z - ac.x * ab.z;
+        if area.abs() < 1e-9 {
+            continue;
+        }
+        let (dx, dz) = (x - a.x, z - a.z);
+        let u = (dx * ac.z - ac.x * dz) / area;
+        let v = (ab.x * dz - dx * ab.z) / area;
+        if u >= 0.0 && v >= 0.0 && u + v <= 1.0 {
+            best = best.max(a.y + u * ab.y + v * ac.y);
+        }
+    }
+    best
+}
+
+/// Where the rear face of the shell is at a height, seen from behind.
+fn rear_face(vertices: &[Vertex], x: f32, y: f32) -> Option<f32> {
+    let mut best: Option<f32> = None;
+    for t in vertices.chunks_exact(3) {
+        let [a, b, c] = [0, 1, 2].map(|i| place(&t[i]));
+        let (ab, ac) = (b - a, c - a);
+        let area = ab.x * ac.y - ac.x * ab.y;
+        if area.abs() < 1e-9 {
+            continue;
+        }
+        let (dx, dy) = (x - a.x, y - a.y);
+        let u = (dx * ac.y - ac.x * dy) / area;
+        let v = (ab.x * dy - dx * ab.y) / area;
+        if u >= 0.0 && v >= 0.0 && u + v <= 1.0 {
+            let z = a.z + u * ab.z + v * ac.z;
+            best = Some(best.map_or(z, |b| b.min(z)));
+        }
+    }
+    best
+}
+
+/// A plane along x through two points of the side view, given as (y, z), that keeps what is above or behind it.
+fn slope(from: (f32, f32), to: (f32, f32)) -> (Vec3, f32) {
+    let normal = Vec3::new(0.0, to.1 - from.1, from.0 - to.0).normalize_or(Vec3::Y);
+    (normal, normal.dot(Vec3::new(0.0, from.0, from.1)))
+}
+
+/// Between two values of one axis.
+fn between(axis: Vec3, low: f32, high: f32) -> [(Vec3, f32); 2] {
+    [(axis, low), (-axis, -high)]
+}
+
+impl Plan {
+    pub fn of(shell: &Shell) -> Plan {
+        let mut plan = Plan { width: shell.size.x, ..Plan::default() };
+        let high = |z: f32| top(shell.vertices, 0.06, z);
+        let [back, front] = shell.z;
+        let roof = (4..18).map(|k| high(back + (front - back) * k as f32 / 24.0)).fold(0.0, f32::max);
+        for door in shell.doors.iter().filter(|d| d.seat < 4) {
+            let side = door.hinge.x.signum();
+            let (hinge, handle) = (door.hinge.z, door.handle.z);
+            let over = high((hinge + handle) / 2.0) - 0.13;
+            if over < shell.belt || hinge - handle < 0.3 {
+                continue;
+            }
+            let mut planes = vec![(Vec3::X * side, 0.3 * shell.size.x)];
+            planes.extend(between(Vec3::Z, handle + 0.02, hinge - 0.02));
+            planes.extend(between(Vec3::Y, shell.belly + 0.12, over));
+            plan.panels[door.seat as usize] = Some(Panel {
+                planes,
+                inward: Vec3::X * -side * 0.2,
+                pivot: Vec3::new(door.hinge.x, 0.0, hinge),
+                axis: Vec3::Y,
+                open: -1.15 * side,
+                middle: Vec3::new(door.hinge.x, shell.belt * 0.7, (hinge + handle) / 2.0),
+                mirror: (door.seat < 2).then_some((side, [handle, hinge + 0.35], shell.belt - 0.3)),
+            });
+        }
+        let first = shell.doors.iter().map(|d| d.hinge.z).fold(f32::MIN, f32::max);
+        if first > f32::MIN {
+            plan.panels[BONNET] = bonnet(shell, first, high);
+            plan.boot(shell, roof, high);
+        }
+        plan
+    }
+
+    fn boot(&mut self, shell: &Shell, roof: f32, high: impl Fn(f32) -> f32) {
+        let back = shell.z[0];
+        let wide = shell.size.x;
+        let mut deck = back + 0.12;
+        while deck < back + 1.1 && (high(deck + 0.15) - high(deck)) / 0.15 < STEEP {
+            deck += 0.05;
+        }
+        let deck = deck - 0.03;
+        if deck - back >= 0.42 && high(back + 0.1) <= 1.35 {
+            // A lid on a flat rear end, hinged at the window.
+            let near = back + 0.08;
+            let (low, up) = (high(near), high(deck));
+            let mut planes = vec![slope((low - SKIN, near), (up - SKIN, deck))];
+            planes.extend(between(Vec3::X, -0.4 * wide, 0.4 * wide));
+            planes.extend(between(Vec3::Z, near, deck));
+            self.panels[BOOT] = Some(Panel {
+                planes,
+                inward: Vec3::NEG_Y * 0.38,
+                pivot: Vec3::new(0.0, up, deck),
+                axis: Vec3::X,
+                open: 1.15,
+                middle: Vec3::new(0.0, low, (near + deck) / 2.0),
+                mirror: None,
+            });
+        } else if roof < TALL {
+            // A tailgate with the window in it, hinged at the roof.
+            let mut edge = back + 0.05;
+            while high(edge) < 0.95 * roof && edge < back + 1.2 {
+                edge += 0.05;
+            }
+            let (low, up) = ((shell.belly + 0.3).max(0.5), high(edge));
+            let mut planes = vec![slope((low, back + 0.25), (up, edge))];
+            planes.extend(between(Vec3::Y, low, up - 0.03));
+            planes.extend(between(Vec3::X, -0.385 * wide, 0.385 * wide));
+            self.panels[BOOT] = Some(Panel {
+                planes,
+                inward: Vec3::Z * 0.55,
+                pivot: Vec3::new(0.0, up, edge),
+                axis: Vec3::X,
+                open: 1.25,
+                middle: Vec3::new(0.0, (low + up) / 2.0, (back + edge) / 2.0),
+                mirror: None,
+            });
+        } else {
+            // Two doors, right across the back.
+            let up = high(back + 0.15);
+            let low = (0.3 * up).max(shell.belly + 0.3);
+            let face = rear_face(shell.vertices, wide * 0.2, (low + up) * 0.55).unwrap_or(back).min(back + 0.5);
+            for (slot, side) in [(BOOT, 1.0), (BOOT_RIGHT, -1.0)] {
+                let mut planes = vec![(Vec3::NEG_Z, -(face + 0.07))];
+                planes.extend(between(Vec3::Y, low, up - 0.12));
+                planes.extend(between(Vec3::X * side, 0.004, 0.42 * wide));
+                self.panels[slot] = Some(Panel {
+                    planes,
+                    inward: Vec3::Z * 1.2,
+                    pivot: Vec3::new(side * 0.42 * wide, 0.0, face),
+                    axis: Vec3::Y,
+                    open: 2.0 * side,
+                    middle: Vec3::new(side * 0.2 * wide, (low + up) / 2.0, face),
+                    mirror: None,
+                });
+            }
+        }
+    }
+
+    /// Where one stands to open the boot, and how high it is there: from the middle of the opening straight back.
+    pub fn boot_at(&self) -> Option<Vec3> {
+        self.panels[BOOT].as_ref().map(|p| Vec3::new(0.0, p.middle.y, p.middle.z))
+    }
+
+    /// The panel that opens when somebody uses the door on `side` (1 is left) of the row of `seat`.
+    pub fn door_for(&self, seat: u8, side: f32) -> Option<usize> {
+        let right = usize::from(side < 0.0);
+        let row = usize::from(seat & 2);
+        [row + right, right].into_iter().find(|s| self.panels[*s].is_some())
+    }
+}
+
+fn bonnet(shell: &Shell, door: f32, high: impl Fn(f32) -> f32) -> Option<Panel> {
+    let front = shell.z[1];
+    let mut z = front - 0.3;
+    while z > door - 0.25 && (high(z - 0.15) - high(z)) / 0.15 < STEEP {
+        z -= 0.05;
+    }
+    let (base, nose) = ((z + 0.03).max(door - 0.25), front - 0.16);
+    let (up, low) = (high(base), high(nose));
+    if nose - base < 0.5 || up > 1.35 {
+        // The driver sits over the engine.
+        return None;
+    }
+    let mut planes = vec![slope((up - SKIN, base), (low - SKIN, nose))];
+    planes.extend(between(Vec3::X, -0.4 * shell.size.x, 0.4 * shell.size.x));
+    planes.extend(between(Vec3::Z, base, nose));
+    Some(Panel {
+        planes,
+        inward: Vec3::NEG_Y * 0.3,
+        pivot: Vec3::new(0.0, up, base),
+        axis: Vec3::X,
+        open: -0.95,
+        middle: Vec3::new(0.0, (up + low) / 2.0, (base + nose) / 2.0),
+        mirror: None,
+    })
+}
+
+/// Splits a flat polygon at a plane: what lies on its positive side, and the rest.
+fn split(polygon: &[Vertex], normal: Vec3, distance: f32) -> (Vec<Vertex>, Vec<Vertex>) {
+    let (mut inside, mut outside) = (Vec::with_capacity(6), Vec::with_capacity(6));
+    let far = |v: &Vertex| place(v).dot(normal) - distance;
+    for (i, a) in polygon.iter().enumerate() {
+        let b = &polygon[(i + 1) % polygon.len()];
+        let (da, db) = (far(a), far(b));
+        if da >= 0.0 {
+            inside.push(*a)
+        } else {
+            outside.push(*a)
+        }
+        if (da >= 0.0) != (db >= 0.0) {
+            let t = da / (da - db);
+            let new: Vertex = std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t);
+            inside.push(new);
+            outside.push(new);
+        }
+    }
+    (inside, outside)
+}
+
+fn fan(polygon: &[Vertex], out: &mut Vec<Triangle>) {
+    for i in 1..polygon.len().saturating_sub(1) {
+        out.push([polygon[0], polygon[i], polygon[i + 1]]);
+    }
+}
+
+/// The edges that only one triangle has: the rim of a panel.
+fn rim(triangles: &[Triangle]) -> Vec<(Vec3, Vec3)> {
+    let key = |v: Vec3| (v * 500.0).round().as_ivec3();
+    let mut open: HashMap<_, (usize, Vec3, Vec3)> = HashMap::new();
+    for (n, t) in triangles.iter().enumerate() {
+        for i in 0..3 {
+            let (a, b) = (place(&t[i]), place(&t[(i + 1) % 3]));
+            let (ka, kb) = (key(a), key(b));
+            if ka != kb && open.remove(&(kb, ka)).is_none() {
+                open.insert((ka, kb), (n * 3 + i, a, b));
+            }
+        }
+    }
+    let mut all: Vec<_> = open.into_values().collect();
+    // A map has no order, and the same car must give the same mesh.
+    all.sort_unstable_by_key(|e| e.0);
+    all.into_iter().map(|(_, a, b)| (a, b)).collect()
+}
+
+/// What lies behind an opening, seen from outside.
+fn lining(panel: &[Triangle], inward: Vec3, out: &mut Vec<[Vec3; 3]>) {
+    out.extend(panel.iter().map(|t| [0, 1, 2].map(|i| place(&t[i]) + inward)));
+    for (a, b) in rim(panel) {
+        out.push([a, b, b + inward]);
+        out.push([a, b + inward, a + inward]);
+    }
+}
+
+/// The inner side of a panel and its edge.
+fn back(panel: &[Triangle], inward: Vec3) -> Vec<[Vec3; 3]> {
+    let deep = inward.normalize_or_zero() * THICK;
+    let mut out: Vec<_> = panel.iter().map(|t| [2, 1, 0].map(|i| place(&t[i]) + deep)).collect();
+    for (a, b) in rim(panel) {
+        out.push([b, a, a + deep]);
+        out.push([b, a + deep, b + deep]);
+    }
+    out
+}
+
+/// Cuts the panels of `slots` out of a mesh, which may be dented.
+pub fn cut(vertices: &[Vertex], plan: &Plan, slots: [bool; SLOTS]) -> Cut {
+    let mut done = Cut { body: vertices.chunks_exact(3).map(|t| [t[0], t[1], t[2]]).collect(), ..Cut::default() };
+    for (slot, panel) in plan.panels.iter().enumerate() {
+        let Some(panel) = panel.as_ref().filter(|_| slots[slot]) else { continue };
+        let outward = -panel.inward.normalize_or_zero();
+        let mut part: Vec<Triangle> = Vec::new();
+        let mut rest: Vec<Triangle> = Vec::with_capacity(done.body.len() + 32);
+        for t in &done.body {
+            if panel.mirror.is_some_and(|m| is_mirror(t, m, plan.width)) {
+                part.push(*t);
+                continue;
+            }
+            let [a, b, c] = [0, 1, 2].map(|i| place(&t[i]));
+            // Only the skin of the car, not the undersides of steps and sills behind it.
+            if (b - a).cross(c - a).normalize_or_zero().dot(outward) < 0.12 {
+                rest.push(*t);
+                continue;
+            }
+            let mut left = t.to_vec();
+            let mut around: Vec<Triangle> = Vec::new();
+            for (normal, distance) in &panel.planes {
+                let (inside, outside) = split(&left, *normal, *distance);
+                fan(&outside, &mut around);
+                left = inside;
+                if left.len() < 3 {
+                    break;
+                }
+            }
+            if left.len() < 3 {
+                // Untouched: no reason to keep it in pieces.
+                rest.push(*t);
+            } else {
+                fan(&left, &mut part);
+                rest.append(&mut around);
+            }
+        }
+        done.body = rest;
+        lining(&part, panel.inward, &mut done.lining);
+        let inside = back(&part, panel.inward);
+        done.panels[slot] = Some(Part { outside: part, inside });
+    }
+    done
+}
+
+/// A small thing that sticks out beside the window, whole or not at all.
+fn is_mirror(t: &Triangle, (side, [from, to], low): (f32, [f32; 2], f32), width: f32) -> bool {
+    let p = [0, 1, 2].map(|i| place(&t[i]));
+    let least = p[0].min(p[1]).min(p[2]);
+    let most = p[0].max(p[1]).max(p[2]);
+    let middle = (p[0] + p[1] + p[2]) / 3.0;
+    let out = most.x.abs().max(least.x.abs()) > 0.46 * width && middle.x * side > 0.0;
+    out && least.y > low && most.z - least.z < 0.35 && most.y - least.y < 0.4 && middle.z > from && middle.z < to
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    /// A closed three-box saloon: 1.8 m wide, 4.4 m long, belt at 0.95 m, roof at 1.4 m.
+    pub fn saloon() -> (Vec<Vertex>, Vec<DoorAt>) {
+        // The side view, from the lower rear corner round to the lower front corner.
+        let line = [(0.2, -2.2), (0.95, -2.2), (1.0, -1.3), (1.4, -0.7), (1.4, 0.4), (0.95, 1.0), (0.85, 2.2), (0.2, 2.2)];
+        let mut mesh = Vec::new();
+        let mut face = |p: [Vec3; 3]| {
+            let n = (p[1] - p[0]).cross(p[2] - p[0]).normalize();
+            mesh.extend(p.map(|p| [p.x, p.y, p.z, n.x, n.y, n.z, p.z * 0.1, p.y * 0.1]));
+        };
+        for i in 0..line.len() {
+            let (a, b) = (line[i], line[(i + 1) % line.len()]);
+            let at = |x: f32, p: (f32, f32)| Vec3::new(x, p.0, p.1);
+            face([at(-0.9, a), at(-0.9, b), at(0.9, b)]);
+            face([at(-0.9, a), at(0.9, b), at(0.9, a)]);
+        }
+        for i in 1..line.len() - 1 {
+            for side in [1.0, -1.0] {
+                let at = |p: (f32, f32)| Vec3::new(0.9 * side, p.0, p.1);
+                let (a, b, c) = (at(line[0]), at(line[i]), at(line[i + 1]));
+                face(if side > 0.0 { [a, b, c] } else { [a, c, b] });
+            }
+        }
+        let door = |seat: u8, side: f32| DoorAt { seat, hinge: Vec3::new(0.9 * side, 0.6, 0.85), handle: Vec3::new(0.9 * side, 0.8, -0.3) };
+        (mesh, vec![door(0, 1.0), door(1, -1.0)])
+    }
+
+    pub fn shell<'a>(vertices: &'a [Vertex], doors: &'a [DoorAt]) -> Shell<'a> {
+        Shell { vertices, size: Vec3::new(1.8, 1.4, 4.4), z: [-2.2, 2.2], belly: 0.2, belt: 0.95, doors }
+    }
+
+    fn area(triangles: &[Triangle]) -> f32 {
+        triangles.iter().map(|t| (place(&t[1]) - place(&t[0])).cross(place(&t[2]) - place(&t[0])).length() / 2.0).sum()
+    }
+
+    #[test]
+    fn a_saloon_has_two_doors_a_bonnet_and_a_lid() {
+        let (mesh, doors) = saloon();
+        let plan = Plan::of(&shell(&mesh, &doors));
+        let there: Vec<usize> = (0..SLOTS).filter(|s| plan.panels[*s].is_some()).collect();
+        assert_eq!(there, [0, 1, BONNET, BOOT]);
+        let bonnet = plan.panels[BONNET].as_ref().unwrap();
+        assert!((0.95..1.25).contains(&bonnet.pivot.z), "hinged at the windscreen: {}", bonnet.pivot);
+        let lid = plan.panels[BOOT].as_ref().unwrap();
+        assert!((-1.5..-1.2).contains(&lid.pivot.z), "hinged at the rear window: {}", lid.pivot);
+        // Doors by seat and side; behind a front door there is none, so the rear seats use the front one.
+        assert_eq!((plan.door_for(0, 1.0), plan.door_for(0, -1.0), plan.door_for(3, -1.0)), (Some(0), Some(1), Some(1)));
+        assert_eq!(Plan::of(&Shell { doors: &[], ..shell(&mesh, &doors) }).panels, Plan::default().panels, "a tank stays shut");
+    }
+
+    #[test]
+    fn everything_opens_away_from_the_car() {
+        let (mesh, doors) = saloon();
+        let plan = Plan::of(&shell(&mesh, &doors));
+        let free = |slot: usize, edge: Vec3| {
+            let p = plan.panels[slot].as_ref().unwrap();
+            p.pivot + p.turn(1.0) * (edge - p.pivot)
+        };
+        assert!(free(0, Vec3::new(0.9, 0.8, -0.3)).x > 1.5, "the left door to the left");
+        assert!(free(1, Vec3::new(-0.9, 0.8, -0.3)).x < -1.5);
+        assert!(free(BONNET, Vec3::new(0.0, 0.85, 2.0)).y > 1.5, "the bonnet up");
+        assert!(free(BOOT, Vec3::new(0.0, 0.95, -2.1)).y > 1.5, "the lid up");
+    }
+
+    #[test]
+    fn cutting_loses_no_metal_and_leaves_no_view_through_the_car() {
+        let (mesh, doors) = saloon();
+        let plan = Plan::of(&shell(&mesh, &doors));
+        let whole: Vec<Triangle> = mesh.chunks_exact(3).map(|t| [t[0], t[1], t[2]]).collect();
+        let nothing = cut(&mesh, &plan, [false; SLOTS]);
+        assert!(nothing.body == whole && nothing.lining.is_empty());
+        let all = cut(&mesh, &plan, [true; SLOTS]);
+        let parts: f32 = all.panels.iter().flatten().map(|p| area(&p.outside)).sum();
+        assert!((area(&all.body) + parts - area(&whole)).abs() < 1e-2, "{} + {parts} of {}", area(&all.body), area(&whole));
+        for (slot, part) in all.panels.iter().enumerate().filter_map(|(i, p)| Some((i, p.as_ref()?))) {
+            let size = area(&part.outside);
+            assert!((0.5..2.5).contains(&size), "slot {slot}: {size} m²");
+            assert!(part.inside.len() > part.outside.len(), "slot {slot} has an edge");
+        }
+        // The door is 1.11 m long: from 2 cm behind the hinge to 2 cm before the handle.
+        let door = &all.panels[0].as_ref().unwrap().outside;
+        let z = |f: fn(f32, f32) -> f32, start: f32| door.iter().flatten().map(|v| v[2]).fold(start, f);
+        assert!((z(f32::max, -9.0) - 0.83).abs() < 1e-3 && (z(f32::min, 9.0) + 0.28).abs() < 1e-3);
+        assert!(all.lining.iter().flatten().all(|p| p.is_finite() && p.x.abs() < 0.91));
+    }
+}

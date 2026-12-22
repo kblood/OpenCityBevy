@@ -175,6 +175,10 @@ impl Entering {
     pub fn walks(&self) -> bool {
         self.stage == Stage::Walk
     }
+    /// The seat, and the side (1 is left) whose door is held open by now.
+    pub fn door(&self) -> Option<(u8, f32)> {
+        (!self.walks()).then_some((self.seat, self.side))
+    }
 }
 
 type Doorway = (&'static mut Body, &'static mut Walk, &'static mut Act, &'static mut Walker, &'static mut Knocked, &'static Person);
@@ -221,7 +225,13 @@ pub(crate) fn answer_get_in(
     for g in asked.read() {
         let Ok((body, knocked, whose, player)) = people.get(g.who) else { continue };
         let Ok((_, car, built, mut vehicle, pedals, motion, owner)) = cars.get_mut(g.car) else { continue };
-        if g.seat >= 4 || vehicle.shape <= 0.0 || knocked.limp || busy.contains(&g.who) || vehicle.seats.contains(&Some(g.who)) {
+        if g.seat >= 4
+            || vehicle.shape <= 0.0
+            || car.tip.on()
+            || knocked.limp
+            || busy.contains(&g.who)
+            || vehicle.seats.contains(&Some(g.who))
+        {
             continue;
         }
         let inside = vehicle.seats[g.seat as usize];
@@ -311,7 +321,7 @@ pub(crate) fn step_entering(
         let Ok((mut body, mut walk, mut act, _, mut knocked, _)) = people.get_mut(who) else { continue };
         e.t += clock.dt;
         let seat = e.seat as usize;
-        if is_dead || knocked.limp || vehicle.shape <= 0.0 || car.velocity.length() > HOLD + 1.0 || e.t > 5.0 {
+        if is_dead || knocked.limp || vehicle.shape <= 0.0 || car.tip.on() || car.velocity.length() > HOLD + 1.0 || e.t > 5.0 {
             stop(&mut commands, &mut people);
             continue;
         }
@@ -633,7 +643,7 @@ pub(crate) fn player_at_door(
     for (entity, car, built, vehicle, ..) in &cars {
         let speed = car.velocity.length();
         let up = (car.position.y - body.at.y).abs();
-        if vehicle.shape <= 0.0 || speed > HOLD || up > 1.2 || car.position.distance_squared(body.at) > 144.0 {
+        if vehicle.shape <= 0.0 || car.tip.on() || speed > HOLD || up > 1.2 || car.position.distance_squared(body.at) > 144.0 {
             continue;
         }
         let model = &fleet.models[built.model];

@@ -567,7 +567,7 @@ pub(crate) fn move_all(
     let grip = 1.0 - 0.3 * weather.wet.clamp(0.0, 1.0);
     for (entity, body, motion, pedals, vehicle, built, mut car, owner, handling, mut bike) in &mut cars {
         let model = &fleet.models[built.model];
-        if *motion == Motion::Guided {
+        if *motion == Motion::Guided && !car.tip.over() {
             car.follow(model, body.at, body.yaw, flat(body.velocity), clock.dt);
             if let (Some(bike), Some(parts)) = (&mut bike, &model.bike) {
                 ride::follow(&mut car, bike, parts.spec, clock.dt);
@@ -592,9 +592,11 @@ pub(crate) fn move_all(
         let mut copy = car.clone();
         copy.grip = grip * handling.map_or(1.0, |h| h.grip);
         copy.worn = handling.map_or(Worn::default(), |h| Worn { power: h.power, top: h.top, pull: -h.pull, drag: h.drag });
-        let mut motion = *motion;
+        // Nobody guides a car that lies on its side.
+        let mut motion = if copy.tip.over() && *motion == Motion::Guided { Motion::Free } else { *motion };
         if let Some((change, spin)) = shoved.get(&entity) {
             copy.shove(*change, *spin);
+            copy.tilt(model, flat(*change));
             motion = Motion::Free;
         }
         sim.autos.push(Auto {
@@ -728,7 +730,8 @@ pub(crate) fn carry_seated(
                 None => _ = commands.entity(who).try_insert(now),
             }
         }
-        let place = car.middle(model) + Quat::from_rotation_y(car.yaw) * doors::seat_place(model, seated.seat);
+        let seat = oc_bodywork::tip::inside(doors::seat_place(model, seated.seat), car.tip.lie());
+        let place = car.middle(model) + Quat::from_rotation_y(car.yaw) * seat;
         if !same(body.at, place) || body.yaw != car.yaw || flat(body.velocity) != car.velocity {
             (body.at, body.yaw) = (place, car.yaw);
             body.velocity = Vec3::new(car.velocity.x, 0.0, car.velocity.y);

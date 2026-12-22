@@ -342,6 +342,28 @@ fn goods_are_heavy_go_into_the_car_and_to_the_buyer() {
 }
 
 #[test]
+fn boxes_go_in_and_out_of_boots_by_hand() {
+    let (_, l) = site("lock-ups");
+    let mut game = Game::new(l.at + Vec3::Z * 60.0);
+    let car = game.app.world_mut().spawn((Body::default(), Vehicle::default())).id();
+    let shown = |game: &Game| game.app.world().resource::<Boxes>().clone();
+    game.send(Haul::New { car: None, name: "toolbox".into(), worth: 60 });
+    game.run(0.1);
+    assert!(shown(&game).carried == Some(("toolbox".into(), 60)) && game.app.world().get::<Carries>(game.me).is_some());
+    game.send(Haul::Into(car));
+    game.run(0.1);
+    assert!(shown(&game).carried.is_none() && game.app.world().get::<Carries>(game.me).is_none());
+    assert_eq!(shown(&game).stowed, [(car, "toolbox".to_string(), 60)]);
+    game.send(Haul::New { car: Some(car), name: "never heard of".into(), worth: 5 });
+    game.send(Haul::OutOf(car));
+    game.run(0.1);
+    assert_eq!(shown(&game).carried, Some(("box of goods".into(), 5)), "the last one in comes out first");
+    game.send(Haul::OutOf(car));
+    game.run(0.1);
+    assert_eq!(shown(&game).stowed.len(), 1, "both hands are full");
+}
+
+#[test]
 fn the_car_with_help_gets_round_every_corner_of_its_way() {
     // With a car on every parking place: the economy fills some of them.
     let mut world = crate::tests::world();
