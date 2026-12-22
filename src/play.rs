@@ -46,7 +46,8 @@
 //! - `creep x z`: rolls straight to a place as into a garage, and stops there
 //! - `follow seconds [skip]`: does what the map asks until the mission or the job is over; with `skip` the car is set down
 //!   shortly before each goal
-//! - `until what seconds`: `dead alive stars:N nostars menu nomenu goal nogoal setback foot car` ends the run's step early
+//! - `until what seconds`: `dead alive stars:N nostars menu nomenu goal nogoal setback foot car` ends the run's step early;
+//!   `until rescue s`: stands there until an ambulance, a fire engine or a tow truck is within 60 m
 //! - `prowl hideout/mark|x y z [run]`: through a hideout past the eyes of its guards, or running; `face x y z s`: looks at a place
 //! - `expect alarmed|calm|lift|ride|riders s`: waits for the people of the hideout; `put x y z [degrees]`
 //! - `expect passed x z [s]`: waits until one of them has stood there and gone on
@@ -64,8 +65,8 @@
 //!   theirs when it falls back
 //! - `behind x z [s]`: waits until no one of the mission looks that way, and runs there
 //! - `set person x z degrees`, `set car|driver x z degrees model`: somebody who stands there, a car, or a car with somebody at the
-//!   wheel, to be shot at; `sweep` takes them away again, `how` tells how they are; `fell`: the last of them dies and is the city's;
-//!   `helped up|out s`: waits until medics have them on their feet or away, or out of the car; `lay thing x y z [fuse]`: a grenade, a smoke can
+//!   wheel, to be shot at; `sweep` takes them away again, `how` tells how they are; `fell`: the last of them dies, by nobody's hand, and is the city's;
+//!   `helped up|out s`: waits until medics have them on their feet or away, or out of the car, and fails if they vanish with nobody at work; `lay thing x y z [fuse]`: a grenade, a smoke can
 //!   or another thrown thing lies there lit; `arm weapon`: through the weapons with the mouse until it is in the hand; `stun set|driver s`:
 //!   aims at the nearest of them, or of the drivers whose car stands, until one is down; `upto [metres]`, `regard s`: to them, looks at them
 //! - `bring x z [degrees]`: sets down what the player drives; `die`: the player dies
@@ -1066,6 +1067,7 @@ fn act(
     }
 
     play.prowl.watch(&mut look.folk, me.at, now);
+    play.range.watch(&people);
     play.told.watch(&mut look.tale, &look.goal, now);
 
     let Some(line) = play.steps.front().cloned() else {
@@ -1875,6 +1877,7 @@ fn act(
                 "foot" => w.me.seated.is_none(),
                 "car" => w.me.seated.is_some(),
                 "slow" => w.velocity.length() < 0.5,
+                "rescue" => w.cars.iter().any(|c| c.sent && c.at.distance(w.me.at) < 60.0),
                 "lies" => w.cars.iter().any(|c| tipped == Some(c.id) && c.lies),
                 "stands" => w.cars.iter().any(|c| tipped == Some(c.id) && !c.lies),
                 "film" => look.showing.on,

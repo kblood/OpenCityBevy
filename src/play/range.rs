@@ -26,11 +26,41 @@ pub(super) struct Range {
     made: Vec<Entity>,
     /// Whom the last careful shot was meant for.
     last: Option<Entity>,
+    /// Where the one who fell was last seen, and whether a medic has been beside them since.
+    lay: Vec2,
+    tended: bool,
     /// When the trigger, or the wheel of the mouse, was last used in this step.
     pressed_at: f32,
 }
 
+/// So near a medic is at work on somebody.
+const TENDS: f32 = 3.5;
+
+/// Whether medics have helped: `out` of a car, or up or away. `there` is (seated, dead) of the patient, or nobody if they are gone, and
+/// `tended` whether a medic has been beside them. Nobody can still help one who is gone.
+fn helped(out: bool, there: Option<(bool, bool)>, tended: bool) -> (Option<bool>, &'static str) {
+    match there {
+        None if out || !tended => (Some(false), "gone, and nobody had been at work"),
+        None => (Some(true), "taken along"),
+        _ if !tended => (None, "no medic has been there"),
+        Some((_, false)) if !out => (Some(true), "on their feet"),
+        Some((false, _)) if out => (Some(true), "lifted out of the car"),
+        Some((true, _)) => (None, "still in the car"),
+        Some(_) => (None, "still lies there"),
+    }
+}
+
 impl Range {
+    /// In every frame, whatever the step: who helps comes and goes while the script looks elsewhere.
+    pub fn watch(&mut self, people: &[Man]) {
+        let Some(who) = self.last else { return };
+        if let Some(m) = people.iter().find(|m| m.id == who) {
+            self.lay = flat(m.at);
+        }
+        let medic = |m: &&Man| m.role == Role::Medic && m.id != who && m.seated.is_none() && !m.dead;
+        self.tended = self.tended || people.iter().filter(medic).any(|m| flat(m.at).distance(self.lay) < TENDS);
+    }
+
     /// Where to aim for the chest of somebody.
     fn chest(w: &World, who: &Man) -> Vec3 {
         match who.seated.and_then(|s| w.cars.iter().find(|c| c.id == s.car)) {
@@ -179,12 +209,13 @@ impl Range {
                 if first {
                     let Some(m) = self.made.iter().rev().find_map(|e| w.people.iter().find(|m| m.id == *e)) else { return Some(false) };
                     let at = Range::chest(w, m);
-                    send.hurt.write(Hurt { who: m.id, by: Some(w.me.id), amount: 500.0, how: Harm::Shot, at, push: Vec3::ZERO });
+                    // Nobody's deed: with a culprit the police would hunt the player while the medics are on their way.
+                    send.hurt.write(Hurt { who: m.id, by: None, amount: 500.0, how: Harm::Shot, at, push: Vec3::ZERO });
                     // As other systems do with their dead: from now on they are the city's, and so is the car.
                     let theirs = [Some(m.id), m.seated.map(|s| s.car)];
                     shelf.release.write_batch(theirs.into_iter().flatten().map(|entity| Release { entity, to: "core" }));
                     play.say(now, format!("fells the one at {:.0}, seated {}", m.at, m.seated.is_some()));
-                    self.last = Some(m.id);
+                    (self.last, self.lay, self.tended) = (Some(m.id), flat(m.at), false);
                     return None;
                 }
                 let dead = w.people.iter().any(|m| Some(m.id) == self.last && m.dead);
@@ -192,16 +223,13 @@ impl Range {
             }
             "helped" => {
                 let Some(who) = self.last else { return Some(false) };
-                let there = w.people.iter().find(|m| m.id == who);
-                let helped = match word(1) {
-                    "out" => there.is_some_and(|m| m.seated.is_none()),
-                    _ => there.is_none_or(|m| !m.dead),
-                };
-                if helped {
-                    let how = there.map_or("taken along", |m| if m.dead { "lifted out of the car" } else { "on their feet" });
-                    play.say(now, format!("helped: {how}"));
+                let there = w.people.iter().find(|m| m.id == who).map(|m| (m.seated.is_some(), m.dead));
+                let (done, how) = helped(word(1) == "out", there, self.tended);
+                let done = done.or((t > number(2).unwrap_or(30.0)).then_some(false));
+                if let Some(helped) = done {
+                    play.say(now, format!("{}: {how}", if helped { "helped" } else { "NOT helped" }));
                 }
-                (helped || t > number(2).unwrap_or(30.0)).then_some(helped)
+                done
             }
             "how" => {
                 for m in w.people.iter().filter(|m| self.made.contains(&m.id)) {
@@ -212,5 +240,48 @@ impl Range {
             }
             _ => Some(false),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_those_a_medic_was_with_are_helped() {
+        let is = |out, there, tended| helped(out, there, tended).0;
+        // Somebody who vanished with nobody at work.
+        assert_eq!([is(false, None, false), is(true, None, false), is(true, None, true)], [Some(false); 3]);
+        assert_eq!([is(false, None, true), is(false, Some((false, false)), true), is(true, Some((false, true)), true)], [Some(true); 3]);
+        // Not yet: nobody is there, still in the car, still on the ground.
+        assert_eq!(
+            [is(true, Some((false, true)), false), is(true, Some((true, true)), true), is(false, Some((false, true)), true)],
+            [None; 3]
+        );
+    }
+
+    #[test]
+    fn a_medic_counts_only_beside_the_patient() {
+        let mut world = bevy::ecs::world::World::new();
+        let [who, medic] = [(); 2].map(|()| world.spawn_empty().id());
+        let man = |id, role, x: f32, dead| Man {
+            id,
+            at: Vec3::new(x, 0.0, 0.0),
+            role,
+            yaw: 0.0,
+            act: Act::Move,
+            seated: None,
+            dead,
+            health: 0.0,
+        };
+        let mut range = Range { last: Some(who), ..Range::default() };
+        range.watch(&[man(who, Role::Civilian, 20.0, true), man(medic, Role::Medic, 0.0, false)]);
+        assert!(!range.tended);
+        range.watch(&[man(who, Role::Civilian, 20.0, true), man(medic, Role::Civilian, 21.0, false)]);
+        assert!(!range.tended);
+        // Also when the patient is gone in the same frame, and it is not forgotten.
+        range.watch(&[man(medic, Role::Medic, 21.0, false)]);
+        range.watch(&[]);
+        assert!(range.tended);
     }
 }
