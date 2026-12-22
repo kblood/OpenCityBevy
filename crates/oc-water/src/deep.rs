@@ -118,6 +118,10 @@ impl Lies {
     pub fn place(&self, local: Vec3) -> Vec3 {
         Vec3::new(self.at.x, self.floor(), self.at.y) + Quat::from_rotation_y(self.yaw) * local
     }
+    /// The other way round.
+    pub fn local(&self, p: Vec3) -> Vec3 {
+        Quat::from_rotation_y(-self.yaw) * (p - Vec3::new(self.at.x, self.floor(), self.at.y))
+    }
     pub fn solids(&self) -> impl Iterator<Item = Hull> {
         let (lies, floor) = (*self, self.floor());
         lies.what.boxes().iter().map(move |(low, high)| {
@@ -288,8 +292,8 @@ impl Find {
 /// From the nearest part of a swimmer, between feet and shoulders: who floats upright beside a thing on the bed can take it.
 const REACH: f32 = 1.5;
 
-/// The tank lies here until the player takes it: at the end of the pontoon where their boat is.
-pub const TANK: Vec3 = Vec3::new(650.1, SEA + 0.55, PONTOONS[0] - 0.7);
+/// The tank lies here until the player takes it: on the pontoon where their boat is, a few steps from its end, where people fish.
+pub const TANK: Vec3 = Vec3::new(647.4, SEA + 0.55, PONTOONS[0] - 0.7);
 /// So many times as long the breath lasts with it.
 pub const TANK_AIR: f32 = 4.0;
 
