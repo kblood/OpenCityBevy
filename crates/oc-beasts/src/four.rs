@@ -341,6 +341,7 @@ impl FourLegs {
             cheek: s.head[1] * 0.5,
             foot: s.legs[2] * 0.5,
             elbow: s.legs[0] * 0.5,
+            knee: s.thigh * 0.26,
             hangs: s.ears == Ears::Hang,
             trunk: s.trunk > 0.0,
             hose: [s.trunk * 0.265, s.muzzle[1] * 0.5],
@@ -898,6 +899,8 @@ pub(crate) struct Rig {
     cheek: f32,
     foot: f32,
     elbow: f32,
+    /// How high the knee is when it lies on the ground.
+    knee: f32,
     /// The ears hang.
     hangs: bool,
     trunk: bool,
@@ -916,6 +919,14 @@ fn over_ground(angle: f32, from: f32, long: f32, way: f32) -> f32 {
     // The nearest such angle on that side.
     let to = if way < 0.0 { -level } else { level };
     angle + turn(angle, to)
+}
+
+/// A leg of two pieces that must reach so far: how far it does, and the angle of the upper piece. `side` is 1 for an elbow, which
+/// points back, and -1 for a knee.
+fn bent(way: Vec2, upper: f32, lower: f32, side: f32, leg: f32) -> (f32, f32) {
+    let d = way.length().clamp((upper - lower).abs() + 0.02 * leg, (upper + lower) * 0.9995);
+    let angle = ((upper * upper + d * d - lower * lower) / (2.0 * upper * d)).clamp(-1.0, 1.0).acos();
+    (d, way.to_angle() + side * angle)
 }
 
 /// One gait: when in the round each foot comes down, how much of the round it stays, how the body goes with it.
@@ -1080,7 +1091,16 @@ pub(crate) fn pose(r: &Rig, m: &Model, b: &Beast, pose: Pose, time: f32, t: &mut
                         Leg::Wrist(Vec2::new(r.foot, h.y + ahead), -1.5)
                     }
                     (true, false) => Leg::Wrist(Vec2::new(r.foot, h.y + 0.34 * leg), 1.5),
-                    (false, _) => Leg::Wrist(Vec2::new(r.foot, h.y - 0.12 * leg), -1.5),
+                    (false, _) => {
+                        // Long legs under a slim body: the knee lies on the ground, not in it, and the shank lies back from there.
+                        let (thigh, shank) = (at(UPPER + i).distance(at(LOWER + i)), at(LOWER + i).distance(at(FOOT + i)));
+                        let usual = Vec2::new(r.foot, h.y - 0.12 * leg);
+                        let (_, knee) = bent(usual - h, thigh, shank, -1.0, leg);
+                        let (drop, rise) = (h.x - r.knee, r.knee - r.foot);
+                        let sinks = h.x + knee.cos() * thigh < r.knee && thigh > drop.abs() && shank > rise.abs();
+                        let back = (thigh * thigh - drop * drop).max(0.0).sqrt() - (shank * shank - rise * rise).max(0.0).sqrt();
+                        Leg::Wrist(if sinks { Vec2::new(r.foot, h.y + back) } else { usual }, -1.5)
+                    }
                 };
             }
             let droop = if r.wags { -0.5 } else { 0.0 };
@@ -1295,10 +1315,8 @@ pub(crate) fn pose(r: &Rig, m: &Model, b: &Beast, pose: Pose, time: f32, t: &mut
         let h = hip(i, shift, tip, rump);
         let (a, c) = (up.distance(mid), mid.distance(low));
         let way = wrist - h;
-        let d = way.length().clamp((a - c).abs() + 0.02 * leg, (a + c) * 0.9995);
-        let angle = ((a * a + d * d - c * c) / (2.0 * a * d)).clamp(-1.0, 1.0).acos();
         // Elbows point back, knees forward.
-        let knee = way.to_angle() + if i < 2 { angle } else { -angle };
+        let (d, knee) = bent(way, a, c, if i < 2 { 1.0 } else { -1.0 }, leg);
         let end = h + way.normalize_or(Vec2::NEG_X) * d;
         let one = turn((mid - up).to_angle(), knee);
         let two = turn((low - mid).to_angle(), (end - h - Vec2::from_angle(knee) * a).to_angle());
