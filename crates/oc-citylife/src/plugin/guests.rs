@@ -39,7 +39,11 @@ pub(crate) struct Guest {
     side: f32,
     looked: f64,
     progress: Progress,
+    /// So many of the places on the way in, [`Spot::by`], are behind them.
+    legs: usize,
 }
+/// So near to one of the places on their way they turn to the next.
+const TURNS: f32 = 0.7;
 impl Guest {
     pub fn new(venue: usize, spot: usize, seed: u32, state: State, now: f64, recruit: bool) -> Guest {
         Guest {
@@ -58,7 +62,29 @@ impl Guest {
             side: 0.0,
             looked: 0.0,
             progress: Progress::default(),
+            legs: 0,
         }
+    }
+
+    /// The next place on the way in, until all are passed.
+    fn inward(&mut self, spot: &Spot, at: Vec2) -> Option<Vec2> {
+        while let Some(p) = spot.by.get(self.legs).copied().flatten() {
+            if at.distance(p) > TURNS {
+                return Some(p);
+            }
+            (self.legs, self.looked) = (self.legs + 1, 0.0);
+        }
+        None
+    }
+    /// The next place on the way back out.
+    fn outward(&mut self, spot: &Spot, at: Vec2) -> Option<Vec2> {
+        while let Some(p) = self.legs.checked_sub(1).and_then(|i| spot.by[i]) {
+            if at.distance(p) > TURNS {
+                return Some(p);
+            }
+            (self.legs, self.looked) = (self.legs - 1, 0.0);
+        }
+        None
     }
 
     fn start(&mut self, state: State, now: f64) {
@@ -131,6 +157,9 @@ pub(super) fn minds(
         let l = &places.live[g.venue];
         let spot = &l.venue.spots[g.spot];
         let (at, moment) = (flat(body.at), now + g.seed as f64 % 100.0);
+        if g.state == State::There {
+            g.legs = spot.legs();
+        }
 
         // Knocked down, or something else has got hold of them.
         if !matches!(*act, Act::Move | Act::Talk | Act::Sit | Act::Cower) {
@@ -180,12 +209,13 @@ pub(super) fn minds(
                 if lost {
                     body.at = place;
                 }
-                if lost || at.distance(spot.at) < near {
+                let next = g.inward(spot, at);
+                if lost || next.is_none() && at.distance(spot.at) < near {
                     g.start(State::There, now);
                 } else if g.progress.stuck > 8 {
                     g.start(State::Going, now);
                 }
-                goal = Some((spot.at, 1.35));
+                goal = Some((next.unwrap_or(spot.at), 1.35));
             }
             State::There => match spot.does {
                 d if d.fixed() => {
@@ -306,18 +336,25 @@ pub(super) fn minds(
                     } else if g.seed.is_multiple_of(5) && now - g.since < 4.0 {
                         does = Act::Cower;
                     } else {
-                        goal = Some((at + away * 20.0, 4.6 + 0.8 * share(&[g.seed as u64, 6])));
+                        // Whoever is in the club or behind a counter first runs out of there, but not into the danger.
+                        let danger = g.danger;
+                        let out = g.outward(spot, at).filter(|p| p.distance(danger) > 4.0);
+                        goal = Some((out.unwrap_or(at + away * 20.0), 4.6 + 0.8 * share(&[g.seed as u64, 6])));
                     }
                     if now - g.since > 25.0 {
+                        if at.distance(spot.at) > 20.0 {
+                            g.legs = 0;
+                        }
                         g.start(State::Going, now);
                     }
                 } else {
                     let gate = l.venue.gate;
                     let on = gate + (gate - l.venue.middle).normalize_or(Vec2::NEG_X) * 40.0;
-                    if at.distance(gate) < 1.5 {
+                    let next = g.outward(spot, at);
+                    if next.is_none() && at.distance(gate) < 1.5 {
                         g.back = true;
                     }
-                    goal = Some((if g.back { on } else { gate }, if places.wet { 2.6 } else { 1.4 }));
+                    goal = Some((next.unwrap_or(if g.back { on } else { gate }), if places.wet { 2.6 } else { 1.4 }));
                 }
             }
         }
@@ -328,9 +365,8 @@ pub(super) fn minds(
                 g.looked = now;
                 let far = at.distance(to);
                 let want = (to - at).normalize_or_zero();
-                let chest = body.at + Vec3::Y * 0.6;
                 let look = LOOK.min(far);
-                let clear = |way: Vec2| town.solids.sweep(chest, Vec3::new(way.x, 0.0, way.y), look, 0.3) > look - 0.05;
+                let clear = |way: Vec2| crowd::clear(&town.solids, body.at, way, look);
                 let mut side = g.side;
                 let way = steer(want, &mut side, clear);
                 g.side = side;

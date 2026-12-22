@@ -1,7 +1,7 @@
 //! The plain rules: hours, the game of volleyball, the wheel, and that everything stands where it may.
 
 use crate::{
-    crowd::{AT_ONE, CAP, Eye, Progress, shares, steer},
+    crowd::{AT_ONE, CAP, Eye, LOOK, Progress, clear, shares, steer},
     fireworks::{self, CLIMB, RACK, shell},
     hours::{Days, When, wet},
     places::*,
@@ -263,6 +263,54 @@ fn whoever_stands_or_walks_there_has_room() {
     }
 }
 
+/// Everybody's way in from the gate and out again, as their minds walk it, with everything set up.
+#[test]
+fn everybody_finds_the_way_in_and_out() {
+    let world = world();
+    let slide = |p: Vec2| world.slide(p, 0.28, 0.35, 1.7).0;
+    // Where somebody ends who does not get through.
+    let walk = |from: Vec2, way: &[(Vec2, f32)]| {
+        let (mut p, mut side) = (slide(from), 0.0);
+        for (to, near) in way {
+            let mut left = (p.distance(*to) / 1.35 * 2.0 + 10.0) / 0.2;
+            while p.distance(*to) > *near {
+                let want = (*to - p).normalize();
+                let look = LOOK.min(p.distance(*to));
+                let found = steer(want, &mut side, |w| clear(&world, Vec3::new(p.x, 0.0, p.y), w, look));
+                let way = if found == Vec2::ZERO { want } else { found };
+                (0..4).for_each(|_| p = slide(p + way * 1.35 * 0.05));
+                left -= 1.0;
+                if left < 0.0 {
+                    return Err((*to, p));
+                }
+            }
+        }
+        Ok(())
+    };
+    let mut stuck = Vec::new();
+    for v in venues() {
+        for (i, s) in v.spots.iter().enumerate().filter(|(_, s)| !matches!(s.does, Does::Cabin(_))) {
+            assert_eq!(s.by.iter().take_while(|p| p.is_some()).count(), s.legs());
+            assert!(s.by.iter().flatten().all(|p| slide(*p).distance(*p) < 0.05), "{} spot {i} goes through something", v.id);
+            let by = || s.by.iter().flatten().map(|p| (*p, 0.7));
+            let inward: Vec<_> = by().chain([(s.at, if s.does.fixed() { 1.0 } else { 0.7 })]).collect();
+            let outward: Vec<_> = by().rev().chain([(v.gate, 1.5)]).collect();
+            if !s.stays
+                && let Err(at) = walk(v.gate, &inward)
+            {
+                stuck.push(format!("{} spot {i} on the way in: {at:?}", v.id));
+            }
+            // A stage and a tower are left over their edge, which this flat walk does not know.
+            if s.up < 0.5
+                && let Err(at) = walk(s.at, &outward)
+            {
+                stuck.push(format!("{} spot {i} on the way out: {at:?}", v.id));
+            }
+        }
+    }
+    assert!(stuck.is_empty(), "{stuck:#?}");
+}
+
 /// Hands that are farther from the shoulder than an arm is long let go of what they hold.
 #[test]
 fn hands_stay_within_reach_and_tools_on_the_ground() {
@@ -305,7 +353,8 @@ fn everything_stands_on_free_ground_in_the_real_city() {
     let mut wrong = Vec::new();
     for v in venues() {
         let spots = v.spots.iter().filter(|s| !s.stays && !matches!(s.does, Does::Swim | Does::Wade { .. }));
-        for p in spots.flat_map(|s| [Some(s.at), s.does.to()]).flatten().chain([v.gate]) {
+        let by = v.spots.iter().flat_map(|s| s.by).flatten();
+        for p in spots.flat_map(|s| [Some(s.at), s.does.to()]).flatten().chain(by).chain([v.gate]) {
             let y = ground(p);
             let moved = world.slide(p, 0.28, y + 0.35, y + 1.7).0.distance(p);
             if moved > 0.12 {

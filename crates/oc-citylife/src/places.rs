@@ -104,6 +104,8 @@ pub struct Spot {
     pub wear: Wear,
     /// Part of the place: they do not come and go before everybody's eyes, because they could not walk there.
     pub stays: bool,
+    /// From the gate they go by these places, and back by them too: round a counter, or through the only door.
+    pub by: [Option<Vec2>; 3],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -249,7 +251,7 @@ fn towards(from: Vec2, to: Vec2) -> f32 {
     d.x.atan2(d.y)
 }
 const fn spot(x: f32, z: f32, yaw: f32, does: Does) -> Spot {
-    Spot { at: Vec2::new(x, z), up: 0.0, yaw, does, wear: Wear::Own, stays: false }
+    Spot { at: Vec2::new(x, z), up: 0.0, yaw, does, wear: Wear::Own, stays: false, by: [None; 3] }
 }
 impl Spot {
     const fn wears(self, wear: Wear) -> Spot {
@@ -261,7 +263,21 @@ impl Spot {
     const fn on(self, up: f32) -> Spot {
         Spot { up, ..self }
     }
+    const fn by(self, x: f32, z: f32) -> Spot {
+        Spot { by: [Some(Vec2::new(x, z)), None, None], ..self }
+    }
+    /// Behind a counter that is sold over to the south: past its eastern end.
+    const fn behind(self) -> Spot {
+        self.by(self.at.x + 1.95, self.at.y + 0.6)
+    }
+    /// How many places they go by.
+    pub fn legs(&self) -> usize {
+        self.by.iter().flatten().count()
+    }
 }
+/// Into the club: round the ropes of the queue and in at the gap of the rail. The third place is for whoever goes behind the desk.
+const DOOR: [Option<Vec2>; 3] = [Some(Vec2::new(552.5, -20.6)), Some(Vec2::new(552.15, -25.2)), None];
+const DESK: [Option<Vec2>; 3] = [DOOR[0], DOOR[1], Some(Vec2::new(561.1, -36.0))];
 const fn bulb(x: f32, z: f32, up: f32, reach: f32, colour: u32) -> Bulb {
     Bulb { at: Vec2::new(x, z), up, reach, colour }
 }
@@ -276,10 +292,12 @@ const WARM: u32 = 0xffd9a0;
 const BEACH_GATE: Vec2 = Vec2::new(604.0, -205.0);
 
 fn beach() -> Venue {
-    let mut spots = vec![spot(TOWER.x + 0.5, TOWER.y, EAST, Does::Guard).wears(RED).stays(TOWER_UP)];
+    let mut spots = vec![spot(TOWER.x + 0.5, TOWER.y, EAST, Does::Guard).wears(RED).stays(TOWER_UP).by(637.2, TOWER.y)];
     for i in 0..4u8 {
         let home = COURT + volley::HOMES[i as usize];
-        spots.push(spot(home.x, home.y, if i < 2 { SOUTH } else { NORTH }, Does::Volley(i)).wears(Wear::Light));
+        let plays = spot(home.x, home.y, if i < 2 { SOUTH } else { NORTH }, Does::Volley(i)).wears(Wear::Light);
+        // Those beyond the net go round it.
+        spots.push(if i < 2 { plays.by(COURT.x - 6.0, COURT.y - 1.0) } else { plays });
     }
     let lying = PARASOLS.iter().flat_map(|p| towels(*p).map(|at| (at, p.1)));
     let lying: Vec<Spot> = lying
@@ -426,7 +444,7 @@ fn skate() -> Venue {
 
 fn club() -> Venue {
     let mut spots = vec![
-        spot(559.0, -36.7, SOUTH, Does::Dj).stays(CLUB_UP),
+        Spot { by: DESK, ..spot(559.0, -36.7, SOUTH, Does::Dj).stays(CLUB_UP) },
         spot(553.9, -23.0, SOUTH, Does::Guard).wears(Wear::Work(0x16171c, 0x16171c, 0x101014)),
     ];
     let queue = |i: usize| spot(551.4 - i as f32 * 1.05, -22.4, EAST, if i % 3 == 1 { Does::Film } else { Does::Stand });
@@ -436,10 +454,11 @@ fn club() -> Venue {
         let (x, z) = dancers[i];
         // Two by two they face each other, the rest the one who plays.
         let yaw = if i < 6 { towards(Vec2::new(x, z), Vec2::from(dancers[i ^ 1])) } else { NORTH };
-        spot(x, z, yaw, Does::Dance).on(CLUB_UP)
+        Spot { by: DOOR, ..spot(x, z, yaw, Does::Dance).on(CLUB_UP) }
     };
+    let guest = |x: f32, z: f32, yaw: f32| Spot { by: DOOR, ..spot(x, z, yaw, Does::Talk) };
     spots.extend([dancer(0), dancer(1), queue(0), queue(1), dancer(2), dancer(3), queue(2), dancer(4), dancer(5)]);
-    spots.extend([spot(565.9, -28.6, EAST, Does::Talk), spot(565.6, -29.7, SOUTH, Does::Talk), queue(3), dancer(6), dancer(7), queue(4)]);
+    spots.extend([guest(565.9, -28.6, EAST), guest(565.6, -29.7, SOUTH), queue(3), dancer(6), dancer(7), queue(4)]);
     Venue {
         id: "club",
         middle: Vec2::new(557.5, -29.0),
@@ -467,7 +486,7 @@ fn club() -> Venue {
 }
 
 fn fair() -> Venue {
-    let booth = |i: usize| spot(BOOTHS[i].0.x, BOOTHS[i].0.y, SOUTH, Does::Stand).wears(RED);
+    let booth = |i: usize| spot(BOOTHS[i].0.x, BOOTHS[i].0.y, SOUTH, Does::Stand).wears(RED).behind();
     let eat = |i: usize, off: f32| spot(BENCHES[i].0.x, BENCHES[i].0.y + off, BENCHES[i].1, Does::Eat);
     let wheel = |x: f32, z: f32, does: Does| spot(x, z, towards(Vec2::new(x, z), wheel::FOOT), does);
     Venue {
@@ -510,7 +529,7 @@ fn fair() -> Venue {
 }
 
 fn market() -> Venue {
-    let seller = |i: usize| spot(MARKET[i].0.x, MARKET[i].0.y, SOUTH, Does::Stand).wears(GREEN);
+    let seller = |i: usize| spot(MARKET[i].0.x, MARKET[i].0.y, SOUTH, Does::Stand).wears(GREEN).behind();
     let buyer = |x: f32, does: Does| spot(x, 46.0, NORTH, does);
     Venue {
         id: "market",
@@ -663,7 +682,7 @@ fn work() -> Vec<Venue> {
                 When::new(Every, 5.0, 11.0),
                 Vec2::new(35.0, 76.0),
                 vec![
-                    spot(43.6, 69.6, SOUTH, Does::Knead).wears(WHITES),
+                    spot(43.6, 69.6, SOUTH, Does::Knead).wears(WHITES).by(42.1, 70.6),
                     spot(45.6, 71.0, WEST, Does::Carry { to: Vec2::new(42.4, 71.6) }).wears(WHITES),
                     spot(39.0, 73.6, NORTH, Does::Stand),
                 ],
