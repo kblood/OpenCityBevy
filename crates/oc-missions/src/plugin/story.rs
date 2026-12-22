@@ -436,7 +436,7 @@ fn look(story: &Story, desk: &Desk, st: &Stage, hero: &Hero) -> Sight {
             let watches = !dead && watchers.contains(&&e.id);
             s.alarm |= watches && (e.alarmed || alarmed(e, st, hero, &desk.heard));
             let clear = watches && hero.off(pose.at) < 20.0 && st.clear(pose.at, hero.at());
-            let hurt = e.harmed;
+            let hurt = st.is_hurt(e.entity);
             s.people.insert(e.id.clone(), Seen { at: pose.at, yaw: pose.yaw, clear, dead, hurt, fleeing: e.fleeing });
         }
     }
