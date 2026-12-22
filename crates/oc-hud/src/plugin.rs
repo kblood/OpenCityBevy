@@ -867,7 +867,7 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
             gun.warn = held.loaded == 0 && act != Some(&Act::Reload);
             aiming = held.aiming;
         }
-        if Hands::of(&held.weapon) == Hands::Thrown {
+        if oc_contract::Hands::of(&held.weapon) == oc_contract::Hands::Thrown {
             throws = true;
             gun.count = format!("x{}", held.loaded);
         }

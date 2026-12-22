@@ -62,7 +62,7 @@ impl Plugin for CombatPlugin {
         app.add_systems(Update, wheel::turn.after(Phase::Input).before(Phase::Think).run_if(resource_exists::<Town>));
         app.add_systems(
             Update,
-            (shots::shoot, blows::strike, throw::fly, throw::burn, throw::smoke)
+            (shots::shoot, blows::strike, throw::launch, throw::fly, throw::burn, throw::smoke)
                 .chain()
                 .in_set(Phase::Contact)
                 .run_if(resource_exists::<Town>),

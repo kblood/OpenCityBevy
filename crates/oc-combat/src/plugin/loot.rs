@@ -174,10 +174,10 @@ pub fn save(
     if write {
         let weapons = p.fight.arms.all().iter().map(|c| (c.weapon.id.to_string(), c.rounds.loaded + c.rounds.spare)).collect();
         let held = p.fight.arms.held().map(|c| c.weapon.id).or(p.fight.stowed).map(String::from);
-        let parts = p.fight.arms.all().iter().filter(|c| !c.parts.is_none()).map(|c| (c.weapon.id.to_string(), c.parts)).collect();
+        let fitted = p.fight.arms.all().iter().filter(|c| !c.parts.is_none()).map(|c| (c.weapon.id.to_string(), c.parts)).collect();
         // Nobody is saved dead.
         let health = if p.dead.is_some() { p.health.full } else { p.health.now };
-        if let Ok(part) = serde_json::to_value(Saved { health, armour: p.health.armour, weapons, held, parts }) {
+        if let Ok(part) = serde_json::to_value(Saved { health, armour: p.health.armour, weapons, held, parts: fitted }) {
             parts.0.insert(NAME.into(), part);
         }
     }

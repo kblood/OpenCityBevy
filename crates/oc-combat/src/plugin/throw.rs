@@ -143,29 +143,9 @@ fn floor(solids: &oc_city::collide::World, from: Vec3, to: Vec2) -> Option<Vec3>
     ((y - from.y).abs() < 0.6 && y > WATER + 0.1 && open).then_some(at)
 }
 
-/// Moves everything that flies, and does what it is for.
-pub fn fly(
-    mut commands: Commands,
-    clock: Res<Clock>,
-    town: Res<Town>,
-    view: Res<View>,
-    weather: Option<Res<Weather>>,
-    mut launches: MessageReader<Launch>,
-    mut restored: MessageReader<Restored>,
-    mut flying: Query<(Entity, &mut Missile, &mut Transform, &mut Flies)>,
-    folk: Folk,
-    cars: Cars,
-    mut burning: ResMut<Burning>,
-    mut luck: ResMut<Luck>,
-    mut blasts: MessageWriter<Blast>,
-    mut out: Out,
-) {
-    let (now, dt) = (clock.seconds, clock.dt);
-    if restored.read().count() > 0 {
-        flying.iter().for_each(|(e, ..)| commands.entity(e).try_despawn());
-        burning.fires.clear();
-        return;
-    }
+/// Lets go what leaves the hands and the barrels in this frame. On its own, as [`Out`] writes the messages that are read here.
+pub fn launch(mut commands: Commands, clock: Res<Clock>, mut launches: MessageReader<Launch>, flying: Query<(Entity, &Missile)>) {
+    let now = clock.seconds;
     let mut there = flying.iter().count();
     for l in launches.read() {
         if there >= MOST {
@@ -187,6 +167,30 @@ pub fn fly(
             turn: 0.0,
         };
         commands.spawn((missile, Flies(l.thing), Transform::from_translation(l.at), Owner("combat")));
+    }
+}
+
+/// Moves everything that flies, and does what it is for.
+pub fn fly(
+    mut commands: Commands,
+    clock: Res<Clock>,
+    town: Res<Town>,
+    view: Res<View>,
+    weather: Option<Res<Weather>>,
+    mut restored: MessageReader<Restored>,
+    mut flying: Query<(Entity, &mut Missile, &mut Transform, &mut Flies)>,
+    folk: Folk,
+    cars: Cars,
+    mut burning: ResMut<Burning>,
+    mut luck: ResMut<Luck>,
+    mut blasts: MessageWriter<Blast>,
+    mut out: Out,
+) {
+    let (now, dt) = (clock.seconds, clock.dt);
+    if restored.read().count() > 0 {
+        flying.iter().for_each(|(e, ..)| commands.entity(e).try_despawn());
+        burning.fires.clear();
+        return;
     }
     if flying.is_empty() || dt <= 0.0 {
         return;
