@@ -1,0 +1,55 @@
+//! Missions and hideouts: what a mission asks of a hideout, and what happened there. Each side has its own copy of the messages.
+
+use bevy::prelude::*;
+use oc_hideouts::wants as hideouts;
+use oc_missions::wants as missions;
+
+pub fn ask(
+    mut reserve: MessageReader<missions::Reserve>,
+    mut unreserve: MessageReader<missions::Unreserve>,
+    mut place: MessageReader<missions::PlaceThing>,
+    mut alarm: MessageReader<missions::SetAlarm>,
+    mut to_reserve: MessageWriter<hideouts::Reserve>,
+    mut to_unreserve: MessageWriter<hideouts::Unreserve>,
+    mut to_place: MessageWriter<hideouts::PlaceThing>,
+    mut to_alarm: MessageWriter<hideouts::SetAlarm>,
+) {
+    to_unreserve.write_batch(unreserve.read().map(|m| hideouts::Unreserve { by: m.by.clone() }));
+    to_reserve.write_batch(reserve.read().map(|m| hideouts::Reserve { by: m.by.clone(), hideout: m.hideout.clone(), fresh: m.fresh }));
+    to_place.write_batch(place.read().map(|m| hideouts::PlaceThing {
+        by: m.by.clone(),
+        hideout: m.hideout.clone(),
+        key: m.key.clone(),
+        name: m.name.clone(),
+        spot: hideouts::Spot::Heart,
+    }));
+    to_alarm.write_batch(alarm.read().map(|m| hideouts::SetAlarm { hideout: m.hideout.clone(), on: m.on }));
+}
+
+pub fn answer(
+    mut reserved: MessageReader<hideouts::Reserved>,
+    mut news: MessageReader<hideouts::HideoutNews>,
+    places: Res<hideouts::Hideouts>,
+    mut to_reserved: MessageWriter<missions::Reserved>,
+    mut to_news: MessageWriter<missions::HideoutNews>,
+    mut known: ResMut<missions::Hideouts>,
+) {
+    to_reserved.write_batch(reserved.read().map(|m| missions::Reserved {
+        by: m.by.clone(),
+        hideout: m.hideout.clone(),
+        refused: m.refused.into(),
+    }));
+    for m in news.read() {
+        let what = match &m.what {
+            hideouts::What::Seen | hideouts::What::Alarm => missions::Happened::Alarm,
+            hideouts::What::ThingTaken { key } => missions::Happened::ThingTaken { key: key.clone() },
+            _ => continue,
+        };
+        to_news.write(missions::HideoutNews { hideout: m.hideout.clone(), what });
+    }
+    // Their moods change all the time, the places never do.
+    let moved = known.0.len() != places.0.len() || known.0.iter().zip(&places.0).any(|(k, p)| k.0 != p.id || k.1 != p.heart);
+    if moved {
+        known.0 = places.0.iter().map(|p| (p.id.to_string(), p.heart)).collect();
+    }
+}

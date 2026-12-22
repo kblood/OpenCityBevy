@@ -101,6 +101,37 @@ fn a_life_in_the_joined_city() {
     drivers(&mut app, me);
     supply(&mut app);
     guards(&mut app, me);
+    reserved(&mut app);
+}
+
+/// A mission keeps a hideout and puts something there: the answer comes back through the join, and it hears of an alarm.
+fn reserved(app: &mut App) {
+    use oc_missions::wants::*;
+    #[derive(Resource, Default)]
+    struct Back(Vec<Reserved>, Vec<HideoutNews>);
+    app.init_resource::<Back>().add_systems(
+        Last,
+        |mut back: ResMut<Back>, mut reserved: MessageReader<Reserved>, mut news: MessageReader<HideoutNews>| {
+            back.0.extend(reserved.read().cloned());
+            back.1.extend(news.read().cloned());
+        },
+    );
+    let known = app.world().resource::<Hideouts>().0.clone();
+    assert!(known.iter().any(|h| h.0 == "depot"), "{known:?}");
+    let (by, hideout) = ("a-mission".to_string(), "depot".to_string());
+    app.world_mut().write_message(Reserve { by: by.clone(), hideout: hideout.clone(), fresh: false });
+    run(app, 0.3);
+    let answer = Reserved { by: by.clone(), hideout: hideout.clone(), refused: String::new() };
+    assert_eq!(app.world().resource::<Back>().0, [answer]);
+    app.world_mut().write_message(PlaceThing { by: by.clone(), hideout: hideout.clone(), key: "k".into(), name: "ledger".into() });
+    app.world_mut().write_message(SetAlarm { hideout: hideout.clone(), on: true });
+    run(app, 0.5);
+    assert!(app.world().resource::<Back>().1.contains(&HideoutNews { hideout: hideout.clone(), what: Happened::Alarm }));
+    app.world_mut().write_message(SetAlarm { hideout, on: false });
+    app.world_mut().write_message(Unreserve { by });
+    run(app, 0.3);
+    let places = app.world().resource::<oc_hideouts::wants::Hideouts>();
+    assert_eq!(places.find("depot").unwrap().reserved_by, "");
 }
 
 /// The walls of a hideout stand, so its guards come, in their colours, and whoever is asked to sleep lies down.
