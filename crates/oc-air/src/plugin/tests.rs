@@ -59,6 +59,7 @@ fn app(at: Vec3) -> (App, Entity) {
         .init_resource::<Heard>()
         .insert_resource(town)
         .add_message::<MakePerson>()
+        .add_message::<MakeCar>()
         .add_message::<GetIn>()
         .add_message::<GetOut>()
         .add_message::<GotIn>()
@@ -233,4 +234,56 @@ fn a_visitor_that_rests_can_be_taken() {
     run(&mut app, 4.0);
     let a = app.world().get::<Aircraft>(visitor).expect("a real aircraft now");
     assert!(a.asleep && app.world().get::<Vehicle>(visitor).is_some_and(|v| v.keeper == Keeper::Civilian));
+}
+
+#[test]
+fn a_mission_gets_its_aircraft_and_its_passenger() {
+    let (mut app, me) = app(Vec3::new(632.0, SEA + 0.55, DOCK_Z + 1.2));
+    // The one at the dock belongs to the story for now: no lock, no theft, and nobody takes it away.
+    let world = app.world_mut();
+    let pelican = world.query::<(Entity, &Aircraft)>().iter(world).find(|a| a.1.kind == 4).unwrap().0;
+    world.get_mut::<Vehicle>(pelican).unwrap().keeper = Keeper::Story;
+    world.get_mut::<Aircraft>(pelican).unwrap().locked = true;
+    let friend = world.spawn(person(Role::Story, Vec3::new(626.0, SEA + 0.55, DOCK_Z))).id();
+    run(&mut app, 0.1);
+    assert!(prompt(&app).starts_with("F  FLY"), "{}", prompt(&app));
+    tap(&mut app, Action::EnterCar);
+    let ask = GetIn { who: friend, car: pelican, seat: 1, force: false };
+    app.world_mut().write_message(ask);
+    run(&mut app, 0.2);
+    assert!(app.world().get::<Walk>(friend).unwrap().way.x > 0.2 && app.world().get::<Seated>(friend).is_none(), "walks to the door");
+    // Nobody moves people here, so it takes as long as it may.
+    run(&mut app, WALKS as f32 + 0.5);
+    let seat = |app: &App, who| app.world().get::<Seated>(who).map(|s| (s.car, s.seat));
+    assert_eq!((seat(&app, me), seat(&app, friend)), (Some((pelican, 0)), Some((pelican, 1))));
+
+    // To another place, given as the bed of the bay; and the player far away from it.
+    app.world_mut().write_message(Teleport { who: pelican, at: Vec3::new(900.0, -6.0, 40.0), yaw: 1.0 });
+    run(&mut app, 0.5);
+    let c = app.world().get::<Aircraft>(pelican).unwrap().craft;
+    assert!((c.at.y - SEA).abs() < 0.3 && c.soaked == 0.0 && flat(c.at).distance(Vec2::new(900.0, 40.0)) < 2.0, "{c:?}");
+    for who in [me, friend] {
+        app.world_mut().write_message(GetOut { who, dive: false });
+    }
+    run(&mut app, 0.2);
+    app.world_mut().get_mut::<Body>(me).unwrap().at = Vec3::ZERO;
+    run(&mut app, 3.0);
+    assert!(app.world().get_entity(pelican).is_ok());
+
+    // A new one for its owner, where a wreck lies.
+    let at = Vec3::new(-300.0, 0.0, 0.0);
+    let make = |app: &mut App| {
+        let entity = app.world_mut().spawn_empty().id();
+        let (model, keeper, motion) = ("plover_plane".to_string(), Keeper::Story, Motion::Free);
+        app.world_mut().write_message(MakeCar { entity, owner: "missions", model, paint: 0xe8b84a, keeper, at, yaw: 0.5, motion });
+        run(app, 0.5);
+        entity
+    };
+    let first = make(&mut app);
+    app.world_mut().get_mut::<Vehicle>(first).unwrap().shape = 0.0;
+    app.world_mut().entity_mut(first).insert(Owner(OWNER));
+    let second = make(&mut app);
+    assert!(app.world().get_entity(first).is_err());
+    let v = app.world().entity(second);
+    assert!(v.contains::<Aircraft>() && v.get::<Owner>() == Some(&Owner("missions")) && v.get::<Body>().unwrap().at.distance(at) < 0.5);
 }

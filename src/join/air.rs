@@ -16,6 +16,7 @@ use oc_figures::wants::{Perch, Rides};
 use oc_hud::wants::{Flight, Instruments};
 use oc_sky::wants::Beacons;
 use oc_sound::wants::Hum;
+use oc_water::wants::Swimmer;
 
 /// The airfield and the pads join the city once; parked aircraft come and go.
 pub fn solids(town: Option<ResMut<Town>>, game: Option<ResMut<Game>>, mut news: MessageReader<AirSolid>, mut built: Local<bool>) {
@@ -60,7 +61,8 @@ pub fn riders(
         let now = Rides { pose: Perch::Sit, seat: r.hip, turn: r.turn, hands: r.hands, feet: r.feet, torso_lean: r.lean };
         match rides {
             Some(mut old) => *old = now,
-            None => _ = commands.entity(who).try_insert(now),
+            // Whoever climbed in from the water swims no more.
+            None => _ = commands.entity(who).try_insert(now).try_remove::<Swimmer>(),
         }
     }
     for who in left.read().filter(|e| others.contains(*e)) {
