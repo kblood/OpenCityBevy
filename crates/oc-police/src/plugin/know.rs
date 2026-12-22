@@ -1,6 +1,6 @@
 //! What the police learn: crimes seen, calls, noises, and who is in sight.
 
-use super::{Air, Case, Cop, Duty, Mark, Out, Police, Tip, Unit, line};
+use super::{Air, Case, Cop, Duty, Mark, Out, Police, Tip, Unit, boats::Launch, line};
 use crate::{
     crimes::Offence,
     flat,
@@ -90,6 +90,7 @@ pub fn look(
     mut units: Query<(&Body, &mut Unit)>,
     mut cops: Query<(&Body, &mut Cop, Has<Dead>, Option<&Seated>)>,
     mut helis: Query<(&Body, &mut super::air::Pilot)>,
+    mut boats: Query<(Entity, &Body, &mut Launch)>,
     mut told: MessageReader<wants::Spotted>,
 ) {
     let p = &mut *police;
@@ -156,6 +157,17 @@ pub fn look(
         seen |= unit.eye.sees;
         knows |= unit.eye.knows && unit.eye.sees;
     }
+    for (me, body, mut boat) in &mut boats {
+        let boat = &mut *boat;
+        if !boat.manned(p, me) {
+            boat.eye.forget();
+            continue;
+        }
+        let g = Gaze { from: body.at + Vec3::Y * 2.2, yaw: body.yaw, range: air.range(Eye::Deck), hidden: mark.dives || mark.indoors };
+        gaze(&mut boat.eye, &mut boat.clear, &mut boat.look_at, g, &mark, (&town.solids, &p.smokes), hint, now, dt, boat.number);
+        seen |= boat.eye.sees;
+        knows |= boat.eye.knows && boat.eye.sees;
+    }
     if knows && p.busted.is_none() {
         p.level.identify(&suspect, now);
     }
@@ -171,12 +183,14 @@ pub fn tell(
     police: Res<Police>,
     units: Query<&Unit>,
     cops: Query<&Cop, Without<Dead>>,
+    boats: Query<&Launch>,
     mut watch: ResMut<wants::Watch>,
 ) {
     let mut next = wants::Watch::default();
     if let Some(mark) = police.mark.as_ref().filter(|m| !m.dead) {
         if police.level.stars() > 0 {
-            next.sure = cops.iter().map(|c| c.eye.sure).chain(units.iter().map(|u| u.eye.sure)).fold(0.0, f32::max);
+            let crews = units.iter().map(|u| u.eye.sure).chain(boats.iter().map(|b| b.eye.sure));
+            next.sure = cops.iter().map(|c| c.eye.sure).chain(crews).fold(0.0, f32::max);
             next.radius = police.level.area().map_or(0.0, |a| a.1);
         }
         let near = |who: u64| police.folk.iter().any(|f| f.who.to_bits() == who && !f.dead && f.at.distance(mark.at) < HEARD);

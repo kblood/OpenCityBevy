@@ -419,9 +419,14 @@ pub fn helicopter(
                 out.radio("The army helicopter is hit. It is going down!");
                 out.noise("explosion", h.at);
             }
+            Some(Cue::Splash) => {
+                out.effect(Fx::Splash, h.at.with_y(crate::SEA), Vec3::Y, 3.0);
+            }
             Some(Cue::Crash) => {
-                out.more.blast.write(Blast { at: h.at + Vec3::Y * 0.5, by: None, size: 1.5 });
-                out.effect(Fx::Blast, h.at, Vec3::Y, 2.0);
+                if h.at.y > crate::SEA - 0.5 {
+                    out.more.blast.write(Blast { at: h.at + Vec3::Y * 0.5, by: None, size: 1.5 });
+                    out.effect(Fx::Blast, h.at, Vec3::Y, 2.0);
+                }
                 // The wreck is drawn from the model; this makes it solid.
                 let nose = ahead(h.yaw);
                 let solid = |along: f32, size: Vec3| Block {
@@ -447,7 +452,7 @@ pub fn helicopter(
         shown.set_if_neq(next);
         if down {
             ship.1 = Some(now);
-        } else if low && now >= ship.2 {
+        } else if low && body.at.y > crate::SEA && now >= ship.2 {
             ship.2 = now + 0.25;
             out.effect(Fx::Smoke, body.at + Vec3::Y * 2.2, Vec3::Y, 1.2);
         }

@@ -91,7 +91,13 @@ pub fn roadblock(
 }
 
 /// Police cars and the helicopter on the map while the player is wanted.
-pub fn blips(police: Res<Police>, blips: Option<ResMut<Blips>>, units: Query<(Entity, &Body, &Unit)>, helis: Query<(&Body, &Pilot)>) {
+pub fn blips(
+    police: Res<Police>,
+    blips: Option<ResMut<Blips>>,
+    units: Query<(Entity, &Body, &Unit)>,
+    helis: Query<(&Body, &Pilot)>,
+    boats: Query<(Entity, &Body, &Launch)>,
+) {
     let Some(mut blips) = blips else { return };
     blips.0.retain(|key, _| !key.starts_with("police:"));
     let Some(mark) = &police.mark else { return };
@@ -102,6 +108,9 @@ pub fn blips(police: Res<Police>, blips: Option<ResMut<Blips>>, units: Query<(En
             if manned && matches!(unit.duty, Duty::Respond | Duty::Block) && body.at.distance(mark.at) < 220.0 {
                 put(format!("car:{}", car.to_bits()), body.at, BlipIcon::Police, false);
             }
+        }
+        for (boat, body, _) in boats.iter().filter(|b| b.2.hunts() && b.2.manned(&police, b.0) && b.1.at.distance(mark.at) < 320.0) {
+            put(format!("boat:{}", boat.to_bits()), body.at, BlipIcon::Police, false);
         }
         if let Some((body, _)) = helis.iter().find(|h| h.1.heli.state == Flight::Flying) {
             put("air".into(), body.at.with_y(0.0), BlipIcon::Police, false);
