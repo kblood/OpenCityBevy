@@ -14,6 +14,7 @@ pub mod guitar;
 pub mod guns;
 pub mod mix;
 pub mod radio;
+pub mod sealife;
 pub mod stage;
 pub mod steps;
 pub mod synth;

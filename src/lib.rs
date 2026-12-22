@@ -4,6 +4,7 @@ pub mod car;
 pub mod citymesh;
 pub mod core;
 pub mod doors;
+pub mod dress;
 pub mod farewell;
 pub mod faults;
 pub mod game;

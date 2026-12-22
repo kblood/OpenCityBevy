@@ -5,6 +5,7 @@ use super::saves::Slots;
 use crate::{
     core::{self, Between},
     game::{Eye, Game},
+    look::draw_lines,
     stage::Stage,
 };
 use bevy::{
@@ -148,8 +149,10 @@ fn develop(
 /// One picture for all who want one in this frame: Bevy drops a second one of the same image.
 fn shoot(commands: &mut Commands, scene: Handle<Image>, ids: Vec<u32>) {
     commands.spawn(Screenshot::image(scene)).observe(move |shot: On<ScreenshotCaptured>, mut taken: MessageWriter<camera::Taken>| {
-        let (size, dots) = (shot.image.size(), shot.image.data.as_deref().unwrap_or_default());
-        match Snap::from_rgba(size.x, size.y, dots).map(Arc::new) {
+        let (size, mut dots) = (shot.image.size(), shot.image.data.clone().unwrap_or_default());
+        // The outlines of the settings are drawn on the window, not in this picture.
+        draw_lines(&mut dots, size.x as usize);
+        match Snap::from_rgba(size.x, size.y, &dots).map(Arc::new) {
             Some(snap) => _ = taken.write_batch(ids.iter().map(|&id| camera::Taken { id, snap: snap.clone() })),
             None => warn!("a photo of {size} dots has {} bytes", dots.len()),
         }

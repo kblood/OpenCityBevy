@@ -59,5 +59,6 @@ impl Plugin for SystemsPlugin {
         add!(oc_citylife::plugin::CitylifePlugin);
         add!(oc_gators::plugin::GatorsPlugin);
         add!(oc_wildlife::plugin::WildlifePlugin);
+        add!(oc_sealife::plugin::SealifePlugin);
     }
 }
