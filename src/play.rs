@@ -1810,7 +1810,8 @@ fn act(
                     let report = table.report();
                     let rows = report["rows"].as_array().into_iter().flatten();
                     let rows = rows.filter(|r| word(2).is_empty() || r["crate"] == word(2)).take(8);
-                    let told: Vec<String> = rows.map(|r| format!("{} {} worst {}", r["crate"], r["ms"], r["worst"])).collect();
+                    let told: Vec<String> =
+                        rows.map(|r| format!("{} {} each {} worst {}", r["crate"], r["ms"], r["each"], r["worst"])).collect();
                     if !first {
                         play.say(w.clock.seconds, format!("COSTS of a frame of {}: {}", report["frameMs"], told.join(", ")));
                         done = Some(!told.is_empty());
