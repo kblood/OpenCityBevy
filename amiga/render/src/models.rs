@@ -102,7 +102,7 @@ pub static MODELS: [Model; KINDS as usize] = [
     Model {
         hulls: &[
             Hull { y0: 60, y1: 300, bottom: [-245, -640, 245, 640], top: [-245, -640, 245, 560], materials: [OWN; 5] },
-            Hull { y0: 300, y1: 560, bottom: [-245, -640, 245, 540], top: [-230, -630, 230, 330], materials: [OWN, OWN, OWN, GLASS, OWN] },
+            Hull { y0: 300, y1: 560, bottom: [-245, -640, 245, 560], top: [-230, -630, 230, 330], materials: [OWN, OWN, OWN, GLASS, OWN] },
         ],
         patches: &[
             wheel(0, -400),
@@ -172,7 +172,7 @@ pub static MODELS: [Model; KINDS as usize] = [
     Model {
         hulls: &[
             Hull { y0: 90, y1: 280, bottom: [-310, -950, 310, 950], top: [-310, -950, 310, 940], materials: [OWN; 5] },
-            Hull { y0: 280, y1: 740, bottom: [-310, -950, 310, 930], top: [-305, -950, 305, 780], materials: [OWN, OWN, OWN, GLASS, OWN] },
+            Hull { y0: 280, y1: 740, bottom: [-310, -950, 310, 940], top: [-305, -950, 305, 780], materials: [OWN, OWN, OWN, GLASS, OWN] },
         ],
         patches: &[
             wheel(0, -600),
