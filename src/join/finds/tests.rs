@@ -121,7 +121,8 @@ fn dive(goal: Vec3, from: Vec2, air: f32) -> Option<f32> {
     let level = still(from)?;
     let sea = Sea { waves: Default::default(), ..Sea::new(0.0, Vec2::ZERO, 0.0) };
     let mut at = Vec3::new(from.x, level - TREAD, from.y);
-    let (mut s, mut yaw, mut news) = (Diver { air, ..Default::default() }, 0.0, Vec::new());
+    let (mut s, mut yaw, mut news) = (Diver::default(), 0.0, Vec::new());
+    s.air = air;
     let (mut has, mut down, mut up) = (false, false, false);
     let bed = WRECKS.iter().flat_map(Lies::solids).chain(deep::pieces(flat(goal), 9.0).filter_map(|q| q.solid()));
     let hulls: Vec<Hull> = bed.filter(|h| h.at.distance(flat(goal)) < 16.0).collect();
