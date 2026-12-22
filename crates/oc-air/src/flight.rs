@@ -43,7 +43,7 @@ pub struct Hit {
 /// Legs and floats take this much without harm, m/s.
 pub const SOFT_LANDING: f32 = 4.0;
 /// A helicopter leans this far with the stick at its end.
-pub(crate) const LEAN: Vec2 = Vec2::new(0.3, 0.45);
+pub(crate) const LEAN: Vec2 = Vec2::new(0.36, 0.5);
 /// The angle at which a wing stalls, and the angle at which it stops lifting, radians.
 const STALL_ANGLE: f32 = 0.26;
 const NO_LIFT: f32 = -0.06;
