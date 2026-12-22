@@ -58,6 +58,12 @@ pub struct GlCount {
     calls: u32,
     vertices: u32,
 }
+impl GlCount {
+    /// Calls and triangles.
+    pub fn sent(&self) -> [u32; 2] {
+        [self.calls, self.vertices / 2]
+    }
+}
 impl Gl for GlCount {
     fn texture(&mut self, _: u16, _: u8, _: u16, _: &[u16]) {}
     fn vertices(&mut self, _: Vec<Vertex>) {}
@@ -74,6 +80,10 @@ impl Gl for GlCount {
     fn quads(&mut self, _: u32, vertices: u32) {
         self.calls += 1;
         self.vertices += vertices;
+    }
+    fn list(&mut self, quads: &[u32]) {
+        self.calls += 1;
+        self.vertices += quads.len() as u32 * 4;
     }
     fn tile(&mut self, _: u16, _: &[u16]) {}
     fn flat(&mut self, _: u16, _: i32, _: i32) {}
@@ -104,7 +114,7 @@ const MB: f32 = 1048576.0;
 
 impl Tale {
     /// `own` is what the renderer holds, in bytes.
-    pub fn new(s: &Settings, own: usize, scene: &Scene) -> Tale {
+    pub fn new(s: &Settings, own: usize, scene: Option<&Scene>) -> Tale {
         Tale {
             title: format!(
                 "{}x{}, {} bits, {} setting{}",
@@ -115,12 +125,10 @@ impl Tale {
                 if s.free { ", no cap" } else { "" }
             ),
             own,
-            library: format!(
-                "{} skins, {:.2} MB of textures, {:.2} MB of vertices",
-                scene.skins,
-                scene.texture_bytes as f32 / MB,
-                scene.vertices as f32 * 24.0 / MB
-            ),
+            library: scene.map_or(String::new(), |s| {
+                let (textures, vertices) = (s.texture_bytes as f32 / MB, s.vertices as f32 * 24.0 / MB);
+                format!("{} skins, {textures:.2} MB of textures, {vertices:.2} MB of vertices", s.skins)
+            }),
             frames: Vec::with_capacity(4000),
             gl: Vec::new(),
             counted: Vec::new(),
@@ -132,8 +140,19 @@ impl Tale {
     pub fn frame(&mut self, f: Frame) {
         self.frames.push(f);
     }
-    pub fn library(&mut self, gl: &GlCount) {
-        self.gl.push([gl.calls, gl.vertices / 2]);
+    pub fn lately(&self, n: usize) -> String {
+        let last = &self.frames[self.frames.len().saturating_sub(n)..];
+        let mean = |of: &dyn Fn(&Frame) -> f32| last.iter().map(of).sum::<f32>() / last.len().max(1) as f32;
+        format!(
+            "rules {:.0}, drawing {:.0}; {:.0} movers, {:.0} triangles",
+            mean(&|f| f.times[0]),
+            mean(&|f| f.times[1..].iter().sum()),
+            mean(&|f| f.movers as f32),
+            mean(&|f| f.work.triangles as f32)
+        )
+    }
+    pub fn library(&mut self, sent: [u32; 2]) {
+        self.gl.push(sent);
     }
     pub fn counted(&mut self, c: Counted) {
         self.counted.push(c);

@@ -13,8 +13,10 @@ Figures of other projects are their authors' own claims.*
   place in the running game: the game's own chase camera, traffic, people and the player, in the whole city, on one thread.
 - **The low setting is real and measured:** 9.4 to 9.9 million PC instructions for a whole frame, rules and picture, against 22.7 to
   23.4 million on the full setting; about 630 triangles; 1.5 MB of textures; about 113 MB of memory without sounds.
-- **Our renderer runs on BigMig:** the MiSTer bench drew the city with the first version at 320x240, all checksums the same as on the PC:
-  **23 pictures a second on low, 15.7 on full**, copy to the card in 32 bits included. That is drawing alone, without the game's rules.
+- **3D runs on BigMig:** the MiSTer bench drew the city through MiniGL on a screen our program opens, all checksums the same as on the PC:
+  **48.7 ms a picture at 320x240 and 49.7 at 640x480**, against 115 ms in software. MiniGL is therefore the standard there, software the fallback.
+- **The software renderer runs there too:** 23 pictures a second on low, 15.7 on full, with the first version. All this is drawing alone, without
+  the game's rules.
 - **The goal of 10 pictures a second with the rules is not reached yet:** about 6 by our estimate on low as the game is now, 7 to 8 with the
   nearest-lane search fixed. For 10 the rules must shrink to less than half; the list of what to do is below. The rules, not the drawing, are the larger part.
 - **Unproven: the whole game through that compiler.** It is far larger than anything built with it so far.
@@ -22,7 +24,8 @@ Figures of other projects are their authors' own claims.*
 So it need not be a separate game. It is the same rules, with a second, much simpler way to draw.
 
 **The target is BigMig** (decision of 2026-12-22): MiSTer's Amiga core that runs 68k code on an ARM processor, at 800 MHz, 320x200 to 320x240 in 256
-colours or 16 bit, at least 10 pictures a second with the rules, more detail if there is room. The plain Minimig core is dropped: over 3 s a
+colours or 16 bit, at least 10 pictures a second with the rules, more detail if there is room. Since 3D has been proven: MiniGL, at 640x480
+if the game keeps its speed there. The plain Minimig core is dropped: over 3 s a
 picture. PiStorm should run the same program, but is neither aimed at nor measured. The same renderer serves the DOS version.
 
 ## What was tried
@@ -80,7 +83,7 @@ one drawing plugin          reads the world: camera, cars, people, hour
         |
 front half                  which part of the city is seen, in what order (render/src/front.rs)
         |
-   Soft | MiniGL | Glide    software (soft.rs), or the small trait Gl (gl.rs, 10 calls)
+   Soft | MiniGL | Glide    software (soft.rs), or the small trait Gl (gl.rs, 11 calls)
 ```
 
 - The front half is written without floating point, std or any Amiga call. The PC pictures come from the same code.
@@ -96,8 +99,7 @@ front half                  which part of the city is seen, in what order (rende
 ## The running game, drawn by our renderer
 
 The bot plays 60 seconds with seed 2. The picture is 320x240 in 256 colours, at most 30 a second, on one thread. A picture was kept
-every 2 seconds: [full setting](shots/run/full), [low setting](shots/run/low). Larger, in 16-bit colour:
-[full](shots/run/full-640.png), [low](shots/run/low-640.png).
+every 2 seconds: [full setting](shots/run/full-with-texts), [low setting](shots/run/low-with-texts).
 
 | | Full setting | Low setting |
 |---|---|---|
@@ -150,7 +152,8 @@ many frames, or the converter can bake these maps.
 | Calls to a 3D library | 430, 684 | 185, 304 |
 | Whole-number multiplies in the renderer | 155,000 | 87,000 |
 
-The software renderer draws fewer because it leaves out what is hidden behind houses. A 3D library sorts that out itself.
+Since then both leave out what is hidden behind houses. For a 3D library that happens house by house and car by car, with one number for each of 256
+directions ([`horizon.rs`](render/src/horizon.rs)); only sides that face the eye are sent, all of one texture in one call.
 
 **Not in the pictures yet:** water that moves, and lines of light such as tracer shots. People are three blocks with two poses.
 
@@ -189,7 +192,7 @@ BigMig: 264 MB fast RAM, 24 MB texture memory, textures up to 256x256, 16-bit co
 |---|---|---|---|---|
 | Textures | 38.8 MB; 32 MB of it one 4096x4096 picture of baked ground light | **1.46 MB**: 35 of at most 128x128, no light picture | 24 MB, 256x256 | fits |
 | Triangles sent per frame | 292,000 to 403,000 in 409 to 515 objects | **3,252, at most 4,224**, in 185 calls | a few thousand | fits |
-| The city | 3.6 million triangles, 191 MB | file 731 KB, 1.6 MB in memory for software, 4.6 MB of corners for a 3D library | - | fits |
+| The city | 3.6 million triangles, 191 MB | file 2.5 MB, 3.9 MB in memory for software, 11.9 MB of corners for a 3D library | - | fits |
 | Memory the game asked for | 451 MB | **67.4 MB, at most 67.8** | - | - |
 | The program itself | - | 39 MB, of it 29 MB code | - | - |
 | **Memory in total, without sounds** | - | **about 113 MB**, 3D library's copies included | 264 MB | fits |
@@ -288,6 +291,29 @@ From this our estimates are set anew. The same version of the renderer took 2.9 
 triangles, the 12 places come to about 5 million on average, and took 89 ms. So BigMig does the work of **about 55 to 60 million
 PC instructions a second**, not the 150 million or more we had worked out from the bare speeds. What eats the rest (calls, jumps, the size of the
 code, scattered memory) is not known in detail; it only shows that short loops say little about a program.
+
+**The 3D library, measured there** (minigl.library 29.134 over Warp3D 4.110, 3Dx2, 16 bits a pixel, full setting, the first way of handing over;
+[the pictures the card drew](shots/3d/bigmig-320.png), [what they should look like](shots/3d/expected-320.png)):
+
+| View | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | Mean |
+|---|---|---|---|---|---|---|---|---|---|
+| Triangles | 15,956 | 8,424 | 12,966 | 14,074 | 4,598 | 11,800 | 15,956 | 14,074 | 12,231 |
+| ms at 320x240 | 58.5 | 31.4 | 50.5 | 61.3 | 19.8 | 48.9 | 58.2 | 61.2 | **48.7** |
+| ms at 640x480 | 59.5 | 32.7 | 51.3 | 62.4 | 20.5 | 49.2 | 59.8 | 62.3 | **49.7** |
+
+Four times the pixels cost 2 of 100 more. **Triangles and calls are what costs, not pixels.** Laid through these figures, a triangle comes to about 2 µs
+and a call to about 40 µs, so half the time went into some 700 calls (estimate; `oc-minigl costs` measures each kind of call by itself and has not run
+yet). Handing the whole city over took 2.3 s by day and 1.4 s by night, and 8.6 MB of memory.
+
+**Since then much less is sent.** Counted in the same eight views; the card has not drawn them this way yet:
+
+| Mean of the 8 views | First way | Now, full | Now, low |
+|---|---|---|---|
+| Triangles | 12,231 | **4,790** | **1,860** |
+| Calls that draw or change something | 553 | **159** | **83** |
+
+By the same two figures that would be about 16 ms on full and 7 on low (estimate). The PC's pictures differ from the old ones in at most 11 of 76,800
+dots, but from above also in far trees, which the software renderer leaves out as well.
 
 One frame on low, rules and picture at 320x240, on BigMig. **An estimate**; the rules may do better or worse than the renderer it is taken from:
 
@@ -485,12 +511,9 @@ does what it did before:
 
 ## Not proven
 
-- The game on a 68k, on 32 bits or big-endian, and any frame rate of it on an Amiga. Only the first version of the renderer has run there; texts, map,
-  signs, effects and the faster loops have not.
-- **MiniGL: no picture yet.** On BigMig the program loads, all checksums of what it hands over are right and the library answers, but it gave no context
-  (`CreateContext` returned nothing) on a screen, and in a window on the 4-colour Workbench the machine stopped. The likely reason: the library looks for
-  a screen mode with `BestCModeIDTagList`, which finds nothing on that system. The new version opens its own screen and hands over the window; it is
-  compiled, not run.
+- The game on a 68k, on 32 bits or big-endian, and any frame rate of it on an Amiga. In software only the first version of the renderer has run there; its faster
+  loops, texts, map, signs and effects have not. MiniGL has drawn signs and texts there, but no effects.
+- MiniGL in the running game. Only the test program has drawn with it on BigMig, and only standing views; texts as tiles were part of them.
 - The renderer's 16-bit order of bytes on a real graphics card. BigMig's 16-bit modes have the bytes swapped; 8 and 32 bits are proven there.
 - Memory with sounds loaded, and the memory of a 68k build.
 - The three limits and the screen's notes in the normal game. They compile here; the main workspace was not built or tested on this PC.

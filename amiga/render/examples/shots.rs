@@ -175,6 +175,11 @@ impl Gl for Counter {
             }
         }
     }
+    fn list(&mut self, quads: &[u32]) {
+        let calls = self.calls;
+        quads.iter().for_each(|q| self.quads(q * 4, 4));
+        self.calls = calls + 1;
+    }
     fn tile(&mut self, _: u16, _: &[u16]) {}
     fn flat(&mut self, _: u16, _: i32, _: i32) {}
     fn end(&mut self) {
@@ -222,6 +227,7 @@ impl Gl for Nothing {
     fn skin(&mut self, _: u16) {}
     fn model(&mut self, _: Option<&Matrix>) {}
     fn quads(&mut self, _: u32, _: u32) {}
+    fn list(&mut self, _: &[u32]) {}
     fn tile(&mut self, _: u16, _: &[u16]) {}
     fn flat(&mut self, _: u16, _: i32, _: i32) {}
     fn end(&mut self) {}

@@ -78,6 +78,7 @@ filling. `soft.work` counts triangles, pixels and multiplies.
 | `depth(on)` | sky and ground come first, without depth, the ground bottom to top; the rest with it |
 | `skin(id)`, `model(matrix)` | for what follows. `model(None)` ends a placing |
 | `quads(first, count)` | four corners each, counter-clockwise seen from outside, whose colour is the same at all four. Colour times skin, then fog. Any length: a library that takes less must cut it |
+| `list(quads)` | the same for quads from all over the list: quad `n` is the corners from `4 * n` on. The city comes this way, one list for each skin, with only the sides that face the eye and without houses hidden behind others |
 | `tile(id, pixels)`, `flat(id, x, y)` | see above; ids of tiles and of skins are apart |
 | `end()` | shows the picture |
 
@@ -92,6 +93,8 @@ machine must give, and compares the picture with the software renderer's.
 | DOS, `rust-dos` | A path dependency in its `bevy` workspace; `cargo xtask build` for `i586-dos`, `i486sx-dos` or `i386-dos`. The 486SX and 386 lack an FPU, which the core does not miss | `soft.pixels` to mode 13h (320x200) or, through its VESA code, larger; `draw_to` for a linear frame buffer |
 | Amiga, `rust-amiga` | A path dependency; target `m68k-amigaos`, whose linker makes C of LLVM's code and gives it to GCC. `--cpu=68040` or higher. `muls.l` with a 64-bit result is missing on a real 68060 and slow there; Emu68 has it | 8 bits: `WriteChunkyPixels` or `WritePixelArray` with a CLUT; 16 bits: a locked RTG bitmap and `draw_16_to`, with `Rgb565Swapped` where the card says "PC" |
 | PC | `cargo run --profile pictures -p oc-amiga-render --example shots -- data/city.oca <folder>` | PNG |
+
+Coming from `4d8d2f93`: the `Gl` trait has one more call, `list`; `Soft` is as it was.
 
 Coming from `6926f61b`: the files are `OCA2` now and must be taken together with the code; `Mover` has a new field `size`;
 `Scene::draw` takes an overlay (or `None`); in the `Gl` trait `tile` and `flat` replace the one picture on top, `begin` gets a

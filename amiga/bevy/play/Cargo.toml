@@ -20,6 +20,13 @@ oc-army = { path = "../same/oc-army" }
 oc-hud = { path = "../same/oc-hud" }
 oc-figures = { path = "../same/oc-figures" }
 oc-people = { path = "../same/oc-people" }
+oc-sound = { path = "../same/oc-sound" }
 oc-traffic = { path = "../same/oc-traffic" }
 oc-amiga-render = { path = "../../render" }
 png = "0.18"
+
+[target.'cfg(target_os = "amigaos")'.dependencies]
+oc-minigl = { path = "../../minigl" }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("amigaos"))'] }

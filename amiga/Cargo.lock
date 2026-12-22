@@ -2431,7 +2431,9 @@ dependencies = [
  "oc-figures",
  "oc-hideouts",
  "oc-hud",
+ "oc-minigl",
  "oc-people",
+ "oc-sound",
  "oc-traffic",
  "opencity-bevy",
  "png",
@@ -2534,6 +2536,13 @@ dependencies = [
  "oc-contract",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "oc-minigl"
+version = "0.1.0"
+dependencies = [
+ "oc-amiga-render",
 ]
 
 [[package]]

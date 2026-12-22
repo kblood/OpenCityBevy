@@ -165,6 +165,9 @@ impl Gl for Plain {
             }
         }
     }
+    fn list(&mut self, quads: &[u32]) {
+        quads.iter().for_each(|q| self.quads(q * 4, 4));
+    }
     fn tile(&mut self, id: u16, pixels: &[u16]) {
         self.tiles.insert(id, pixels.to_vec());
     }

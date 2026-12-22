@@ -4,18 +4,17 @@
 //! over. All three print the same checksums on every machine, because they are of whole numbers made without floating point.
 //! Each picture is also compared with the one of the software renderer, which no card matches dot by dot.
 
-#[cfg(target_os = "amigaos")]
-mod minigl;
 mod plain;
-#[cfg(target_os = "amigaos")]
-mod stage;
 
 use oc_amiga_render::{city::City, fixed::*, front::*, gl::*, overlay::*, soft::Soft};
+#[cfg(target_os = "amigaos")]
+use oc_minigl::{minigl, stage};
 use std::{error::Error, time::Instant};
 
-const HELP: &str = "options: [card | plain | sums | report] [WIDTHxHEIGHT] [low] [window] [save] [way=N] [depth=N] [wait=SECONDS]
+const HELP: &str = "options: [card | plain | sums | costs | report] [WIDTHxHEIGHT] [low] [window] [save] [way=N] [depth=N] [wait=SECONDS]
   [hold=SECONDS] [times=N] [CITY FILE]
   card      through minigl.library, on a screen or in a window; says every step, also in steps.txt
+  costs     how long each kind of call to the library takes
   report    only says what the graphics card and Warp3D offer
   plain     the same calls worked out dot by dot; slow
   sums      only the checksums
@@ -71,6 +70,7 @@ impl Gl for Nothing {
     fn skin(&mut self, _: u16) {}
     fn model(&mut self, _: Option<&Matrix>) {}
     fn quads(&mut self, _: u32, _: u32) {}
+    fn list(&mut self, _: &[u32]) {}
     fn tile(&mut self, _: u16, _: &[u16]) {}
     fn flat(&mut self, _: u16, _: i32, _: i32) {}
     fn end(&mut self) {}
@@ -134,6 +134,11 @@ impl<G: Card> Gl for Watch<G> {
         self.triangles += vertices / 2;
         self.note([7, first, vertices]);
         self.card.quads(first, vertices);
+    }
+    fn list(&mut self, quads: &[u32]) {
+        self.triangles += quads.len() as u32 * 2;
+        self.note([11].into_iter().chain(quads.iter().copied()));
+        self.card.list(quads);
     }
     fn tile(&mut self, id: u16, pixels: &[u16]) {
         self.note([8, id as u32].into_iter().chain(pixels.iter().map(|p| *p as u32)));
@@ -232,6 +237,7 @@ fn options() -> Options {
             ("plain", ..) => o.how = "plain",
             ("sums", ..) => o.how = "sums",
             ("report", ..) => o.how = "report",
+            ("costs", ..) => o.how = "costs",
             ("low", ..) => o.low = true,
             ("window", ..) => o.window = true,
             ("save", ..) => o.save = true,
@@ -326,6 +332,18 @@ fn run<G: Card>(o: &Options, card: G) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+#[cfg(target_os = "amigaos")]
+fn costs(o: &Options, mut card: minigl::MiniGl) -> Result<(), Box<dyn Error>> {
+    let city = City::read(&std::fs::read(&o.file).map_err(|e| format!("{}: {e}", o.file))?).map_err(|e| format!("{}: {e:?}", o.file))?;
+    let (sines, mut front) = (Sines::default(), Front::default());
+    let mut scene = Scene::new(&city, false, &mut card);
+    let view = View::new(eye(VIEWS[0]), o.size.0, o.size.1, &sines, &Reciprocals::default());
+    front.look(&city, &view, &mut Work::default());
+    scene.draw(&city, &view, &front, &sines, None, &mut card);
+    card.costs();
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let o = options();
     match o.how {
@@ -342,11 +360,14 @@ fn main() -> Result<(), Box<dyn Error>> {
             let before = minigl::free();
             let (way, depth, wait) = o.ask;
             let way = [Way::Ours, Way::Listed, Way::Its][way as usize - 1];
-            let card = MiniGl::open(&Wish { width: o.size.0, height: o.size.1, depth, way, window: o.window, wait })?;
+            let card = MiniGl::open(&Wish { width: o.size.0, height: o.size.1, depth, way, window: o.window, wait, input: false })?;
             let mut o = o;
             o.size = card.size();
             println!("drawn by {}", card.name());
             println!("memory taken by the library: {} KB", before.saturating_sub(minigl::free()) / 1024);
+            if o.how == "costs" {
+                return costs(&o, card);
+            }
             run(&o, card)
         }
         #[cfg(not(target_os = "amigaos"))]

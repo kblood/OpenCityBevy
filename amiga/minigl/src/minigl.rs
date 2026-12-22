@@ -42,6 +42,7 @@ mod at {
     pub const DepthFunc: usize = 25;
     pub const DepthMask: usize = 26;
     pub const DrawArrays: usize = 29;
+    pub const DrawElements: usize = 31;
     pub const EnableClientState: usize = 32;
     pub const Finish: usize = 34;
     pub const Fogf: usize = 36;
@@ -67,13 +68,17 @@ mod at {
     pub const CreateContextFromID: usize = 96;
     pub const DeleteContext: usize = 97;
     pub const EnableSync: usize = 99;
+    pub const LockDisplay: usize = 106;
+    pub const LockMode: usize = 107;
     pub const SetState: usize = 115;
     pub const SwitchDisplay: usize = 118;
+    pub const UnlockDisplay: usize = 120;
     pub const ChooseNumberOfBuffers: usize = 124;
     pub const ChoosePixelDepth: usize = 125;
     pub const ChooseVertexBufferSize: usize = 127;
     pub const ChooseWindowMode: usize = 128;
     pub const GetSupportedScreenModes: usize = 129;
+    pub const MultiDrawArrays: usize = 136;
     pub const CreateContextFromWindow: usize = 156;
 }
 const ABI: u32 = 5;
@@ -118,6 +123,8 @@ pub struct Wish {
     pub window: bool,
     /// Seconds to wait before each step that could stop the machine, so that `steps.txt` reaches the disk.
     pub wait: u64,
+    /// Whether our window collects keys and mouse, see [`Stage::events`].
+    pub input: bool,
 }
 
 /// A mode as the library tells it.
@@ -154,6 +161,13 @@ pub struct MiniGl {
     /// The corners of the tiles.
     corners: Vec<Vertex>,
     rgba: Vec<u8>,
+    /// Of the quads in a list, for the library.
+    corners_of: Vec<u32>,
+    /// Calls and triangles since the picture began.
+    pub sent: [u32; 2],
+    /// Whether to keep the next picture, and the last one kept.
+    pub keep: bool,
+    pub kept: Vec<[u8; 3]>,
 }
 
 /// Calls the function at a place of the table. Those with a context get it first.
@@ -167,10 +181,12 @@ macro_rules! call {
     (@ $a:expr) => { u32 };
 }
 
+mod costs;
+
 impl MiniGl {
     /// Says every step.
     pub fn open(wish: &Wish) -> Result<MiniGl, String> {
-        let &Wish { width, height, depth, way, window, wait } = wish;
+        let &Wish { width, height, depth, way, window, wait, input } = wish;
         stage::report(width, height, depth);
         let step = |text: &str| {
             step(text);
@@ -196,6 +212,10 @@ impl MiniGl {
             laid: Vec::new(),
             corners: Vec::new(),
             rgba: Vec::new(),
+            corners_of: Vec::with_capacity(PIECE as usize),
+            sent: [0; 2],
+            keep: false,
+            kept: Vec::new(),
         };
         gl.table = unsafe { table_of(library) };
         if gl.table.is_null() {
@@ -212,7 +232,7 @@ impl MiniGl {
         call!(gl, bare ChooseWindowMode, window && way == Way::Its);
         gl.context = match way {
             Way::Ours => {
-                let stage = if window { Stage::workbench(width, height) } else { Stage::screen(width, height, depth) }?;
+                let stage = if window { Stage::workbench(width, height, input) } else { Stage::screen(width, height, depth, input) }?;
                 let window = stage.window;
                 gl.stage = Some(stage);
                 step("next: a context in our window");
@@ -270,6 +290,10 @@ impl MiniGl {
         }
     }
 
+    /// Our window, if we opened it.
+    pub fn stage(&self) -> Option<&Stage> {
+        self.stage.as_ref()
+    }
     /// Of the picture. May be larger than asked for.
     pub fn size(&self) -> (i32, i32) {
         (self.width, self.height)
@@ -402,6 +426,7 @@ impl Gl for MiniGl {
     }
 
     fn begin(&mut self, projection: &Matrix, view: &Matrix, fog: &Fog) {
+        self.sent = [0; 2];
         let c = fog.colour.map(|c| (c as f32 / 255.0).to_bits());
         let one = 1f32.to_bits();
         let colour = [c[0], c[1], c[2], one];
@@ -425,10 +450,12 @@ impl Gl for MiniGl {
     }
 
     fn skin(&mut self, id: u16) {
+        self.sent[0] += 1;
         self.bind(false, id);
     }
 
     fn model(&mut self, matrix: Option<&Matrix>) {
+        self.sent[0] += 1;
         if std::mem::replace(&mut self.placed, matrix.is_some()) {
             call!(self, PopMatrix);
         }
@@ -439,8 +466,18 @@ impl Gl for MiniGl {
     }
 
     fn quads(&mut self, first: u32, vertices: u32) {
+        self.sent = [self.sent[0] + 1, self.sent[1] + vertices / 2];
         for from in (0..vertices).step_by(PIECE as usize) {
             call!(self, DrawArrays, QUADS, first + from, (vertices - from).min(PIECE));
+        }
+    }
+
+    fn list(&mut self, quads: &[u32]) {
+        self.sent = [self.sent[0] + 1, self.sent[1] + quads.len() as u32 * 2];
+        for part in quads.chunks(PIECE as usize / 4) {
+            self.corners_of.clear();
+            self.corners_of.extend(part.iter().flat_map(|q| [q * 4, q * 4 + 1, q * 4 + 2, q * 4 + 3]));
+            call!(self, DrawElements, QUADS, self.corners_of.len(), 0x1405, self.corners_of.as_ptr());
         }
     }
 
@@ -464,6 +501,9 @@ impl Gl for MiniGl {
 
     fn end(&mut self) {
         self.lay();
+        if std::mem::take(&mut self.keep) {
+            self.kept = self.read();
+        }
         call!(self, SwitchDisplay);
     }
 }

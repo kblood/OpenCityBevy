@@ -31,7 +31,12 @@ pub struct Settings {
     pub size: (i32, i32),
     pub low: bool,
     pub deep: bool,
+    /// Not through a 3D card, though there is one.
+    #[cfg_attr(not(target_os = "amigaos"), allow(dead_code))]
+    pub soft: bool,
     pub free: bool,
+    /// Pictures a second of the game, and at most in truth.
+    pub fps: f64,
     /// Game seconds from one picture on disk to the next.
     pub every: f64,
     pub out: Option<PathBuf>,
@@ -41,6 +46,8 @@ pub struct Settings {
 enum Canvas {
     Indexed(Soft),
     Deep(Soft<u16>, [Paint; 2]),
+    #[cfg(target_os = "amigaos")]
+    Card(Box<crate::card::Card>),
 }
 
 #[derive(Resource)]
@@ -50,10 +57,13 @@ pub struct Picture {
     front: Front,
     overlay: Overlay,
     canvas: Canvas,
+    /// Where a picture of the processor's own is shown.
+    #[cfg(target_os = "amigaos")]
+    stage: Option<oc_minigl::stage::Stage>,
     sines: Sines,
     reciprocals: Reciprocals,
-    /// The 3D library's side, for counting only: day and night.
-    scenes: [Scene; 2],
+    /// What a 3D library would get, for counting only: day and night. None with a real one.
+    scenes: Vec<Scene>,
     next: f64,
     began: Option<Instant>,
     /// When the last picture was done.
@@ -64,33 +74,75 @@ pub struct Picture {
     tale: Tale,
 }
 
+/// Every model in every colour, as the 3D library's side wants to know them beforehand.
+pub fn every_model(city: &City) -> Vec<Mover> {
+    let materials = city.looks[0].rgb.len() as u8;
+    (0..KINDS)
+        .flat_map(|kind| (0..materials).map(move |material| Mover { x: 0, z: 0, y: 0, yaw: 0, kind, material, size: [0; 3] }))
+        .collect()
+}
+
 impl Picture {
+    /// The window with the keys and the mouse.
+    #[cfg(target_os = "amigaos")]
+    pub fn stage(&self) -> Option<&oc_minigl::stage::Stage> {
+        if let Canvas::Card(c) = &self.canvas { c.gl.stage() } else { self.stage.as_ref() }
+    }
+
     pub fn size(&self) -> [i32; 2] {
         self.settings.size.into()
     }
 
-    pub fn new(settings: Settings) -> Result<Picture, String> {
+    pub fn frames(&self) -> usize {
+        self.tale.frames()
+    }
+    /// Of the last pictures: the rules' and the drawing's milliseconds.
+    pub fn lately(&self, pictures: usize) -> String {
+        self.tale.lately(pictures)
+    }
+
+    #[cfg_attr(not(target_os = "amigaos"), allow(unused_mut))]
+    pub fn new(mut settings: Settings) -> Result<Picture, String> {
         let before = held().0;
         let data = std::fs::read(&settings.city).map_err(|e| format!("{}: {e}", settings.city.display()))?;
         let mut city = City::read(&data).map_err(|e| format!("{}: {e:?}", settings.city.display()))?;
         drop(data);
-        city.movers.clear();
-        city.movers.reserve(1024);
+        #[cfg(target_os = "amigaos")]
+        let card = if settings.soft || settings.deep {
+            None
+        } else {
+            match crate::card::Card::open(settings.size.into(), &mut city) {
+                Ok(card) => Some(Canvas::Card(Box::new(card))),
+                Err(e) => {
+                    oc_minigl::stage::step(&format!("no 3D library: {e}"));
+                    settings.size = (320, 240);
+                    None
+                }
+            }
+        };
+        #[cfg(not(target_os = "amigaos"))]
+        let card = None;
         let (w, h) = settings.size;
-        let canvas = if settings.deep {
+        let (carded, deep) = (card.is_some(), settings.deep);
+        let canvas = if let Some(card) = card {
+            card
+        } else if deep {
             Canvas::Deep(Soft::new_16(w, h), [0, 1].map(|i| Paint::new(&city.looks[i], Format::Rgb565)))
         } else {
             Canvas::Indexed(Soft::new(w, h))
         };
         let own = held().0 - before;
-        let tale = Tale::new(&settings, own, &Scene::new(&city, false, &mut GlCount::default()));
-        // Every model in every colour, as the 3D library's side wants to know them beforehand.
-        let materials = city.looks[0].rgb.len() as u8;
-        let every = (0..KINDS)
-            .flat_map(|kind| (0..materials).map(move |material| Mover { x: 0, z: 0, y: 0, yaw: 0, kind, material, size: [0; 3] }));
-        city.movers.extend(every);
-        let scenes = [false, true].map(|night| Scene::new(&city, night, &mut GlCount::default()));
+        let mut scenes = Vec::new();
+        if !carded && settings.out.is_some() {
+            city.movers = every_model(&city);
+            scenes.extend([false, true].map(|night| Scene::new(&city, night, &mut GlCount::default())));
+        }
         city.movers.clear();
+        city.movers.reserve(1024);
+        let tale = Tale::new(&settings, own, scenes.first());
+        #[cfg(target_os = "amigaos")]
+        let stage =
+            if carded { None } else { oc_minigl::stage::Stage::screen(w, h, 16, true).inspect_err(|e| oc_minigl::stage::step(e)).ok() };
         if let Some(out) = &settings.out {
             std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
         }
@@ -100,6 +152,8 @@ impl Picture {
             front: Front::default(),
             overlay: Overlay::new(w, h, letter),
             canvas,
+            #[cfg(target_os = "amigaos")]
+            stage,
             sines: Sines::default(),
             reciprocals: Reciprocals::default(),
             scenes,
@@ -151,7 +205,8 @@ pub fn draw(
     p.front.look(&p.city, &sight, &mut work);
     let found = begin.elapsed();
     let clock_of = if p.stepping { crate::tell::instructions } else { ticks };
-    let (work, spent) = match &mut p.canvas {
+    #[cfg_attr(not(target_os = "amigaos"), allow(unused_mut))]
+    let (mut work, spent) = match &mut p.canvas {
         Canvas::Indexed(soft) => {
             (soft.work, soft.clock) = (work, Some(clock_of));
             soft.draw(&p.city, &sight, &p.front, &p.reciprocals, &p.sines);
@@ -162,6 +217,9 @@ pub fn draw(
             soft.draw_16(&paints[night as usize], &p.city, &sight, &p.front, &p.reciprocals, &p.sines);
             (soft.work, soft.spent)
         }
+        // Drawn below, with the texts.
+        #[cfg(target_os = "amigaos")]
+        Canvas::Card(_) => (work, [1, 0]),
     };
     let drawn = begin.elapsed();
     counted.close_drawing(spent);
@@ -170,8 +228,22 @@ pub fn draw(
     let painted = begin.elapsed();
     counted.close(Part::Paint);
     match &mut p.canvas {
-        Canvas::Indexed(soft) => p.overlay.onto(&mut soft.pixels, w as usize, &p.city.looks[night as usize], night),
+        Canvas::Indexed(soft) => {
+            let look = &p.city.looks[night as usize];
+            p.overlay.onto(&mut soft.pixels, w as usize, look, night);
+            #[cfg(target_os = "amigaos")]
+            if let Some(stage) = &p.stage {
+                crate::card::show(stage, &soft.pixels, [w, h], &look.palette[..]);
+            }
+        }
         Canvas::Deep(soft, _) => p.overlay.onto_16(&mut soft.pixels, w as usize, Format::Rgb565),
+        #[cfg(target_os = "amigaos")]
+        Canvas::Card(card) => {
+            card.gl.keep = p.settings.out.is_some() && clock.seconds >= p.next;
+            card.draw(&mut p.city, &sight, &p.front, &p.sines, &mut p.overlay);
+            work.triangles = card.gl.sent[1];
+            p.tale.library(card.gl.sent);
+        }
     }
     let laid = begin.elapsed() - painted;
     counted.close(Part::Lay);
@@ -191,15 +263,17 @@ pub fn draw(
     let began = *p.began.get_or_insert_with(Instant::now);
     if clock.seconds >= p.next {
         p.next += p.settings.every;
-        let mut gl = GlCount::default();
-        p.scenes[night as usize].draw(&p.city, &sight, &p.front, &p.sines, None, &mut gl);
-        p.tale.library(&gl);
+        if let Some(scene) = p.scenes.get_mut(night as usize) {
+            let mut gl = GlCount::default();
+            scene.draw(&p.city, &sight, &p.front, &p.sines, None, &mut gl);
+            p.tale.library(gl.sent());
+        }
         if let Err(e) = p.save(night, clock.seconds) {
             eprintln!("oc-amiga-play: {e}");
         }
     }
-    // At most 30 pictures a second, counted from the start, so that one slow frame is caught up.
-    let due = began + Duration::from_secs_f64(p.tale.frames() as f64 / 30.0);
+    // No faster than the game goes, counted from the start, so that one slow frame is caught up.
+    let due = began + Duration::from_secs_f64(p.tale.frames() as f64 / p.settings.fps);
     if !p.settings.free {
         std::thread::sleep(due.saturating_duration_since(Instant::now()));
     }
@@ -233,6 +307,12 @@ impl Picture {
                 png.set_color(png::ColorType::Rgb);
                 let wide = |c: u16, at: u32, bits: u32| ((c >> at & ((1 << bits) - 1)) as u32 * 255 / ((1 << bits) - 1)) as u8;
                 rgb = soft.pixels.iter().flat_map(|&c| [wide(c, 11, 5), wide(c, 5, 6), wide(c, 0, 5)]).collect();
+                &rgb
+            }
+            #[cfg(target_os = "amigaos")]
+            Canvas::Card(card) => {
+                png.set_color(png::ColorType::Rgb);
+                rgb = card.gl.kept.iter().flatten().copied().collect();
                 &rgb
             }
         };

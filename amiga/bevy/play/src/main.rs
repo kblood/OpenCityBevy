@@ -2,13 +2,22 @@
 //! `oc-amiga-play --city data/city.oca [--low] [--deep] [--size 320x240] [--seconds 60] [--every 2] [--seed 2]
 //! [--out <folder>] [--steps 900,1201] [--free]`. The bot plays; the camera is the game's own behind the player.
 //!
+//! On an Amiga the picture is on a screen of its own, 640x480 through minigl.library, or with `--soft` or without that library
+//! 320x240 by the processor. `--low` is what it does without `--full`; Escape ends it. `--play` is for you instead of the bot.
+//! `--fps` is how many pictures make a second of the game: 30, on an Amiga 10.
+//!
+//! It says how far it has come; with `--log`, and always on an Amiga, also in `steps.txt`.
+//!
 //! `--low` is the setting for slow machines, `--deep` draws 16 bits a pixel, `--steps` counts the instructions of those
-//! frames one by one, `--free` lifts the cap of 30 pictures a second.
+//! frames one by one, `--free` lifts the cap on pictures a second.
 
+#[cfg(target_os = "amigaos")]
+mod card;
 mod draw;
 mod gather;
 mod lively;
 mod paint;
+mod progress;
 mod tell;
 
 use bevy::prelude::*;
@@ -26,13 +35,22 @@ fn main() -> ExitCode {
     let value = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).map(String::as_str);
     let flag = |name: &str| args.iter().any(|a| a == name);
     let number = |name: &str, otherwise: f32| value(name).and_then(|s| s.parse().ok()).unwrap_or(otherwise);
+    let amiga = cfg!(target_os = "amigaos");
+    let progress = progress::Progress::new(flag("--log") || amiga);
+    let low = flag("--low") || amiga && !flag("--full");
+    let usual = if amiga && !flag("--soft") && !flag("--deep") { (640, 480) } else { (320, 240) };
+    progress.say("begun");
     let size = value("--size").and_then(|s| s.split_once('x')).and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
+    // The rules take one step for a picture, and none longer than a tenth of a second.
+    let fps = number("--fps", if amiga { 10.0 } else { 30.0 }).clamp(10.0, 30.0);
     let settings = draw::Settings {
-        city: value("--city").unwrap_or("data/city.oca").into(),
-        size: size.unwrap_or((320, 240)),
-        low: flag("--low"),
+        city: value("--city").map_or_else(|| progress::beside("data/city.oca"), PathBuf::from),
+        size: size.unwrap_or(usual),
+        low,
         deep: flag("--deep"),
+        soft: flag("--soft"),
         free: flag("--free"),
+        fps: fps as f64,
         every: number("--every", 2.0) as f64,
         out: value("--out").map(PathBuf::from),
         steps: value("--steps").unwrap_or("").split(',').filter_map(|n| n.parse().ok()).collect(),
@@ -44,13 +62,15 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let assets = match game::find_assets() {
+    let beside = progress::beside("assets");
+    let assets = match if amiga { Ok(beside) } else { game::find_assets() } {
         Ok(path) => path,
         Err(e) => {
             eprintln!("oc-amiga-play: {e}");
             return ExitCode::from(2);
         }
     };
+    progress.say(&format!("city file read; the game's files are in {}", assets.display()));
     let (seconds, seed) = (number("--seconds", 60.0), number("--seed", 2.0) as u64);
     // A counted frame can take minutes.
     let counting = value("--steps").map_or(0, |s| s.split(',').count()) as f32 * 200.0;
@@ -58,18 +78,26 @@ fn main() -> ExitCode {
     app.set_error_handler(faults::handle);
     start::add_bare(&mut app, &assets, 1);
     start::add_game(&mut app, &assets, true, true);
-    app.add_plugins((
-        bot::BotPlugin { seed },
-        headless::HeadlessPlugin { seconds, seed, fps: 30.0, limit: 60.0 + seconds * 4.0 + counting, out: None },
-    ));
-    if flag("--low") {
+    // An Amiga takes as long as it takes.
+    let limit = if amiga { 1e6 } else { 60.0 + seconds * 4.0 + counting };
+    app.add_plugins(headless::HeadlessPlugin { seconds, seed, fps, limit, out: None });
+    if !flag("--play") {
+        app.add_plugins(bot::BotPlugin { seed });
+    }
+    #[cfg(target_os = "amigaos")]
+    app.add_systems(First, card::hands);
+    if low {
         app.insert_resource(MostDriving(10)).insert_resource(MostParked(30)).insert_resource(MostPeople(32.0));
     }
+    // This renderer has its own people, and nothing is to be heard.
+    app.insert_resource(oc_figures::wants::Unseen).insert_resource(oc_sound::wants::Unheard);
     // The game then notes down what to paint instead of keeping a picture of its own.
     app.init_resource::<HudNotes>();
     app.world_mut().resource_mut::<HudPicture>().size = UVec2::from(picture.size().map(|n| n as u32));
-    app.insert_resource(lively::Lively::new(flag("--low")));
+    app.insert_resource(lively::Lively::new(low));
     app.add_systems(PostUpdate, (lively::boxes, lively::effects));
+    progress.say("the game is put together");
+    app.insert_resource(progress).add_systems(Last, progress::watch.after(draw::draw));
     app.insert_resource(picture).add_systems(PostUpdate, gather::dress).add_systems(Last, draw::draw);
     match app.run() {
         AppExit::Success => ExitCode::SUCCESS,

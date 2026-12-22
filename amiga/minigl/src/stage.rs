@@ -47,6 +47,40 @@ unsafe extern "C" {
     fn drivers(warp: Any) -> *const *const Driver;
     #[link_name = "asm:jsr -438(%a6)|d0|d0,a6|d0,d1,a0,a1,fp0,fp1"]
     fn driver_of_mode(mode: u32, warp: Any) -> *const Driver;
+    // exec.library again
+    #[link_name = "asm:jsr -372(%a6)|d0|a0,a6|d0,d1,a0,a1,fp0,fp1"]
+    fn next_message(port: Any, exec: Any) -> Any;
+    #[link_name = "asm:jsr -378(%a6)|d0|a1,a6|d0,d1,a0,a1,fp0,fp1"]
+    fn answer(message: Any, exec: Any);
+    // cybergraphics.library again
+    #[link_name = "asm:jsr -198(%a6)|d0|a0,d0,d1,d2,a1,a2,d3,d4,d5,d6,d7,a6|d0,d1,a0,a1,fp0,fp1"]
+    fn write_indexed(
+        from: *const u8,
+        x: u32,
+        y: u32,
+        row: u32,
+        port: Any,
+        colours: *const u32,
+        to_x: u32,
+        to_y: u32,
+        width: u32,
+        height: u32,
+        format: u32,
+        card: Any,
+    ) -> u32;
+}
+
+/// What happened to the keys and the mouse.
+#[derive(Clone, Copy, Debug)]
+pub enum Event {
+    /// The number of the key on an Amiga keyboard, and whether it went down.
+    Key(u8, bool),
+    /// 0 left, 1 right, 2 middle.
+    Button(u8, bool),
+    /// To the right and down.
+    Moved(i32, i32),
+    /// The window came to the front or left it.
+    Active(bool),
 }
 fn exec() -> Any {
     unsafe { *std::hint::black_box(4 as *const Any) }
@@ -111,6 +145,8 @@ pub struct Stage {
     pub window: Any,
     screen: Any,
     intuition: Library,
+    card: Option<Library>,
+    input: bool,
 }
 impl Drop for Stage {
     fn drop(&mut self) {
@@ -184,9 +220,9 @@ pub fn report(width: i32, height: i32, depth: u32) {
 }
 
 impl Stage {
-    fn new() -> Result<Stage, String> {
+    fn new(input: bool) -> Result<Stage, String> {
         let intuition = Library::open(c"intuition.library", 39).ok_or("intuition.library 39 is not there")?;
-        Ok(Stage { window: null_mut(), screen: null_mut(), intuition })
+        Ok(Stage { window: null_mut(), screen: null_mut(), intuition, card: Library::open(c"cybergraphics.library", 40), input })
     }
 
     /// Bits a pixel of a screen, 0 if it is not on the graphics card.
@@ -198,8 +234,8 @@ impl Stage {
     }
 
     /// A screen in the first mode that opens.
-    pub fn screen(width: i32, height: i32, depth: u32) -> Result<Stage, String> {
-        let mut stage = Stage::new()?;
+    pub fn screen(width: i32, height: i32, depth: u32, input: bool) -> Result<Stage, String> {
+        let mut stage = Stage::new(input)?;
         for m in modes(width, height, depth)?.iter().take(4) {
             const SA: u32 = USER + 32;
             let tags = [
@@ -234,8 +270,8 @@ impl Stage {
     }
 
     /// A window on the Workbench, if that is on the card in true colour.
-    pub fn workbench(width: i32, height: i32) -> Result<Stage, String> {
-        let stage = Stage::new()?;
+    pub fn workbench(width: i32, height: i32, input: bool) -> Result<Stage, String> {
+        let stage = Stage::new(input)?;
         let base = stage.intuition.0;
         let public = unsafe { lock_screen(null_mut(), base) };
         if public.is_null() {
@@ -252,10 +288,61 @@ impl Stage {
     }
 
     fn window(mut self, place: &[[u32; 2]; 2], width: i32, height: i32) -> Result<Stage, String> {
-        let tags = [place[0], place[1], [WA + 19, width as u32], [WA + 20, height as u32], [0, 0]];
+        // Raw keys, buttons, the mouse's way, becoming active and no longer so.
+        let ask = if self.input { 1 << 10 | 1 << 3 | 1 << 4 | 1 << 20 | 1 << 18 | 1 << 19 } else { 0 };
+        let tags = [
+            place[0],
+            [place[1][0], place[1][1] | (self.input as u32) << 9],
+            [WA + 19, width as u32],
+            [WA + 20, height as u32],
+            [WA + 7, ask],
+            [0, 0],
+        ];
         self.window = unsafe { open_window(null_mut(), tags.as_ptr().cast(), self.intuition.0) };
         step(if self.window.is_null() { "window: does not open" } else { "window: open" });
         if self.window.is_null() { Err("no window opens".into()) } else { Ok(self) }
+    }
+
+    /// Everything since the last call, if the window was opened with `input`.
+    pub fn events(&self) -> Vec<Event> {
+        let mut all = Vec::new();
+        // `UserPort` of the window; there is none if nothing was asked for.
+        let port = unsafe { self.window.cast::<u8>().add(86).cast::<Any>().read_unaligned() };
+        if !self.input || port.is_null() {
+            return all;
+        }
+        loop {
+            let message = unsafe { next_message(port, exec()) };
+            if message.is_null() {
+                return all;
+            }
+            let [class, code, x, y] = unsafe {
+                let at = message.cast::<u8>();
+                let short = |n| at.add(n).cast::<i16>().read_unaligned() as i32;
+                [at.add(20).cast::<i32>().read_unaligned(), short(24) & 0xFFFF, short(32), short(34)]
+            };
+            unsafe { answer(message, exec()) };
+            // The top bit of a code says that it went up.
+            let (down, code) = (code & 0x80 == 0, code as u8 & 0x7F);
+            all.push(match class as u32 {
+                0x400 => Event::Key(code, down),
+                0x8 if (0x68..0x6B).contains(&code) => Event::Button(code - 0x68, down),
+                0x10 => Event::Moved(x, y),
+                0x4_0000 => Event::Active(true),
+                0x8_0000 => Event::Active(false),
+                _ => continue,
+            });
+        }
+    }
+
+    /// Puts a picture of numbers of colours into the window.
+    pub fn show(&self, pixels: &[u8], width: i32, height: i32, colours: &[u32; 256]) {
+        assert!(pixels.len() >= (width * height) as usize);
+        let Some(card) = &self.card else { return };
+        // `RPort` of the window.
+        let port = unsafe { self.window.cast::<u8>().add(50).cast::<Any>().read_unaligned() };
+        let (w, h) = (width as u32, height as u32);
+        unsafe { write_indexed(pixels.as_ptr(), 0, 0, w, port, colours.as_ptr(), 0, 0, w, h, 0, card.0) };
     }
 }
 const WA: u32 = USER + 99;
