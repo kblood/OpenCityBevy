@@ -18,6 +18,8 @@ use std::time::{Duration, Instant};
 pub const PEOPLE: &str = "people";
 /// Nobody farther off than this matters to the crowd.
 const NEAR: f32 = 140.0;
+/// How far from the player the lamps of crossings are read, in metres.
+const LIT: f32 = 250.0;
 /// How long a body may take to appear.
 const PATIENCE: f64 = 5.0;
 /// Models that empty a street by being there, whoever drives them.
@@ -225,8 +227,9 @@ fn think(around: Around, mut people: ResMut<People>, mut mine: Query<OnMine>, mu
         .collect();
     people.lamps.clear();
     people.lamps.extend(streets.crossings.iter().enumerate().map(|(i, c)| {
-        // All crossings of one junction are one entry, so they share a cycle.
-        c.signalled.then(|| around.lights.0.get(&c.id).copied().unwrap_or_else(|| own_cycle(i as u32, now)))
+        // All crossings of one junction are one entry, so they share a cycle. Nobody walks as far away as `LIT`.
+        (c.signalled && c.at.distance_squared(centre) < LIT * LIT)
+            .then(|| around.lights.0.get(&c.id).copied().unwrap_or_else(|| own_cycle(i as u32, now)))
     }));
     let scene = Scene {
         now,

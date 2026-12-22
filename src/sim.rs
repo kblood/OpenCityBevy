@@ -140,6 +140,8 @@ pub struct Sim {
     pub strikes: Vec<Strike>,
     /// Falls that hurt: who, and the speed.
     pub falls: Vec<(Entity, f32)>,
+    /// For slow machines: everybody but the player moves in longer steps, and touching is looked for in every second tick.
+    pub coarse: bool,
     /// Time of past frames that did not fill a tick.
     owed: f32,
     tick: u32,
@@ -238,7 +240,8 @@ impl Sim {
             for &i in &self.active {
                 let a = &mut self.autos[i];
                 // Far away one step a tick is enough.
-                let far = flat(a.car.position).distance_squared(focus) > 90.0 * 90.0;
+                let near: f32 = if self.coarse { 25.0 } else { 90.0 };
+                let far = flat(a.car.position).distance_squared(focus) > near * near;
                 let h = match (far, k) {
                     (false, _) => car::STEP,
                     (true, 0) => TICK,
@@ -335,7 +338,11 @@ impl Sim {
     fn walk(&mut self, models: &[Model], land: Land, focus: Vec2) {
         for (i, f) in self.feet.iter_mut().enumerate() {
             let far = flat(f.walker.position).distance_squared(focus);
-            let turns = if f.player || far < 60.0 * 60.0 {
+            let turns = if f.player {
+                1
+            } else if self.coarse {
+                4
+            } else if far < 60.0 * 60.0 {
                 1
             } else if far < 120.0 * 120.0 {
                 2
@@ -358,7 +365,13 @@ impl Sim {
                 k.down = (k.down - time).max(0.0);
                 continue;
             }
-            let most = if f.player { car::STEP } else { 1.0 / 28.0 };
+            let most = if f.player {
+                car::STEP
+            } else if self.coarse {
+                1.0 / 14.0
+            } else {
+                1.0 / 28.0
+            };
             let steps = (time / most - 1e-3).ceil().max(1.0) as usize;
             let h = time / steps as f32;
             let want = f.want * land.pace(f.walker.position);
@@ -386,9 +399,12 @@ impl Sim {
             }
             f.moved = true;
         }
-        self.crowd(land.solids);
+        let touch = !self.coarse || self.tick.is_multiple_of(2);
+        if touch {
+            self.crowd(land.solids);
+        }
         for i in 0..self.feet.len() {
-            if !self.feet[i].dead {
+            if !self.feet[i].dead && (touch || self.feet[i].player) {
                 self.off_cars(i, models, land.solids);
             }
         }

@@ -69,6 +69,8 @@ pub struct Crossing {
     /// The junction's id, or the export's id of a crossing between junctions.
     pub id: String,
     pub signalled: bool,
+    /// Somewhere on it.
+    pub at: Vec2,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -280,7 +282,7 @@ impl Streets {
             let crossing = (line.kind == LineKind::Crossing || over()).then(|| {
                 *named.entry(line.id.clone()).or_insert_with(|| {
                     let signalled = signals.contains(&line.id);
-                    s.crossings.push(Crossing { id: line.id.clone(), signalled });
+                    s.crossings.push(Crossing { id: line.id.clone(), signalled, at: a.lerp(b, 0.5) });
                     s.crossings.len() as u32 - 1
                 })
             });

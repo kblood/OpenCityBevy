@@ -48,6 +48,7 @@ impl Plugin for AirPlugin {
         app.insert_resource(Hangar::read(&self.assets.join("aircraft")))
             .init_resource::<Field>()
             .init_resource::<Sticks>()
+            .init_resource::<Settles>()
             .init_resource::<CameraWish>()
             .init_resource::<FlightNow>()
             .add_message::<AirSolid>()
@@ -167,6 +168,15 @@ fn place(c: &Craft, own: Vec3) -> Vec3 {
 fn at_door(c: &Craft, spec: &Spec, feet: Vec3, reach: f32) -> bool {
     let near = |b: &Vec3| flat(place(c, *b)).distance(flat(feet)) < reach && (place(c, *b).y - feet.y).abs() < 2.2;
     spec.board.iter().any(near)
+}
+
+/// How long an empty aircraft lies still before it sleeps, in seconds. All of them stand awake when the game begins.
+#[derive(Resource, Clone, Copy, Debug)]
+pub struct Settles(pub f32);
+impl Default for Settles {
+    fn default() -> Settles {
+        Settles(1.0)
+    }
 }
 
 /// What the plugin remembers.
@@ -510,7 +520,7 @@ struct News<'w> {
 const FLOODED: f32 = 7.0;
 
 fn fly(
-    (clock, weather, town, hangar, sticks): (Res<Clock>, Res<Weather>, Res<Town>, Res<Hangar>, Res<Sticks>),
+    (clock, weather, town, hangar, sticks, settles): (Res<Clock>, Res<Weather>, Res<Town>, Res<Hangar>, Res<Sticks>, Res<Settles>),
     mut field: ResMut<Field>,
     mut crafts: Query<(Entity, &mut Aircraft, &mut Vehicle, &mut Body), Without<Person>>,
     people: Query<(Has<Player>, Has<Dead>), With<Person>>,
@@ -593,7 +603,7 @@ fn fly(
         a.moving.follow(c, clock.dt);
         let lies = (c.touching || c.toppled()) && c.soaked == 0.0 && c.speed() < 0.2;
         a.rest = if empty && lies { a.rest + clock.dt } else { 0.0 };
-        if a.rest > 1.0 {
+        if a.rest > settles.0 {
             a.asleep = true;
             (a.craft.velocity, a.craft.spin, body.velocity) = (Vec3::ZERO, Vec3::ZERO, Vec3::ZERO);
         }

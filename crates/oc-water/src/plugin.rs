@@ -35,6 +35,15 @@ pub enum Water {
     Drawn,
 }
 
+/// Empty boats at their lines farther away from the player than this lie still, in metres.
+#[derive(Resource, Clone, Copy, Debug)]
+pub struct Asleep(pub f32);
+impl Default for Asleep {
+    fn default() -> Asleep {
+        Asleep(150.0)
+    }
+}
+
 pub struct WaterPlugin {
     /// The game's `assets` folder; the boats are in its `boats`.
     pub assets: PathBuf,
@@ -44,6 +53,7 @@ impl Plugin for WaterPlugin {
         app.insert_resource(Yard::read(&self.assets.join("boats")))
             .init_resource::<Sea>()
             .init_resource::<Bay>()
+            .init_resource::<Asleep>()
             .init_resource::<Footing>()
             .init_resource::<Gauges>()
             .init_resource::<Shine>()
@@ -603,8 +613,6 @@ fn tidy_seats(mut boats: Query<(Entity, &mut Vehicle), With<Craft>>, people: Que
 // ---- boats --------------------------------------------------------------------------------------------------------------
 
 const TICK: f32 = 1.0 / 60.0;
-/// Empty boats at their lines farther away than this lie still.
-const ASLEEP: f32 = 150.0;
 
 struct Run {
     entity: Entity,
@@ -618,7 +626,7 @@ struct Run {
 
 #[allow(clippy::too_many_arguments)]
 fn move_boats(
-    (clock, weather, yard, now): (Res<Clock>, Res<Weather>, Res<Yard>, Res<Sea>),
+    (clock, weather, yard, now, asleep): (Res<Clock>, Res<Weather>, Res<Yard>, Res<Sea>, Res<Asleep>),
     mut bay: ResMut<Bay>,
     mut boats: Query<(Entity, &mut Craft, &mut Vehicle, &mut Pedals, &mut Body), Without<Person>>,
     mut people: Folk,
@@ -641,7 +649,7 @@ fn move_boats(
         // Somebody else may have mended or hurt it.
         boat.shape = vehicle.shape;
         let empty = vehicle.seats.iter().all(Option::is_none);
-        let awake = !(empty && boat.tied.is_some() && eye.is_none_or(|e| e.distance(boat.at) > ASLEEP));
+        let awake = !(empty && boat.tied.is_some() && eye.is_none_or(|e| e.distance(boat.at) > asleep.0));
         let helm = if vehicle.seats[0].is_some() {
             Helm { drive: pedals.drive, steer: pedals.steer, brake: pedals.handbrake }
         } else {
