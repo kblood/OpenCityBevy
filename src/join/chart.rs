@@ -49,6 +49,8 @@ pub fn chart() -> Chart {
         ("Beach", v(EDGE, -400.0)),
         ("Funfair", v(576.0, -125.0)),
         ("Plaza", v(82.0, 50.0)),
+        ("Pelicans", v(EDGE - 19.0, MOLE)),
+        ("Alligators", LAKE),
     ];
     out
 }

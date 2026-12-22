@@ -192,7 +192,7 @@ fn rings(
 }
 
 /// A band of radius 1, seen from both sides, with a broader one flat on the ground.
-fn ring_mesh() -> (Mesh, Aabb) {
+pub(super) fn ring_mesh() -> (Mesh, Aabb) {
     const SIDES: usize = 20;
     let mut out = Builder::default();
     let white = Paint::new(0xffffff, Layer::Plain);

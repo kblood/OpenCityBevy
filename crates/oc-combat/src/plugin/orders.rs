@@ -123,10 +123,11 @@ pub fn player(
     mut folk: Folk,
     cars: Cars,
     mut luck: ResMut<Luck>,
-    mut in_cover: ResMut<InCover>,
+    (mut in_cover, mut hand): (ResMut<InCover>, ResMut<super::wheel::Hand>),
     mut out: Out,
 ) {
     let (now, dt) = (clock.seconds, clock.dt);
+    hand.drag = 1.0;
     let Some(id) = folk.iter().find(|p| p.player).map(|p| p.id) else { return };
     // Only a car that stands still is cover.
     let resting: Vec<Entity> = cars.iter().filter(|(_, b, _)| b.velocity.length() < 0.5).map(|(id, ..)| id).collect();
@@ -185,7 +186,7 @@ pub fn player(
     }
     if fresh(Action::Reload)
         && let Some(c) = f.arms.held_mut()
-        && let Some(gun) = c.weapon.gun()
+        && let Some(gun) = c.gun()
         && c.rounds.reload(gun, now)
     {
         out.sound("reload_out", at, 0.6);
@@ -261,12 +262,13 @@ pub fn player(
         p.walk.speed *= f.arms.held().map_or(1.0, |c| c.weapon.pace);
         if aiming && help.0.pull > 0.0 {
             let chests = targets(&scene, &[id], view.eye, gun.range);
+            hand.drag = aim::drag(view.eye, view.forward, gun.range, help.0, &chests);
             let (yaw, pitch) = aim::pull(view.eye, view.forward, gun.range, help.0, &chests, dt);
             if yaw != 0.0 || pitch != 0.0 {
                 out.turn.write(TurnView { yaw, pitch });
             }
         }
-    } else {
+    } else if f.arms.thrown().is_none() {
         f.raised = 0.0;
     }
 
@@ -277,7 +279,7 @@ pub fn player(
         f.dodge = step.try_normalize().unwrap_or(-look);
     }
     let again = f.fighter.update(club, now, dt);
-    let wants_blow = fresh(Action::Melee) || (gun.is_none() && fresh(Action::Fire));
+    let wants_blow = fresh(Action::Melee) || (gun.is_none() && f.arms.thrown().is_none() && fresh(Action::Fire));
     let mut started = again;
     if wants_blow && steady && now >= f.arms.ready_at {
         let blow = match target {
@@ -381,6 +383,8 @@ pub fn steer(clock: Res<Clock>, away: Res<trip::Away>, mut folk: Folk, cars: Car
             } else {
                 Act::Punch(swing.blow.number())
             })
+        } else if f.wind.is_some() || now < f.threw + 0.3 {
+            Some(Act::Swing(2))
         } else if f.fighter.guard {
             Some(Act::Block)
         } else if f.arms.held().is_some_and(|c| c.rounds.reloading()) {

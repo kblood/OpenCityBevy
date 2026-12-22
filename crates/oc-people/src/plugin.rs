@@ -8,7 +8,7 @@ use crate::{
     streets::Streets,
     temper::{Fright, hash},
     trouble::{AIMED, ARMOUR, BLOCK, CLEARED, IMPACT, Trouble},
-    wants::{CallStopped, CrossingCall, DropCash, StrollOn, WalkLights, Witnessed},
+    wants::{CallStopped, CrossingCall, DropCash, Masked, Meeting, StrollOn, Treat, WalkLights, Witnessed},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::*;
@@ -39,12 +39,14 @@ impl Plugin for PeoplePlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<Witnessed>().add_message::<CallStopped>().add_message::<CrossingCall>().add_message::<DropCash>();
         app.add_message::<StrollOn>();
-        app.init_resource::<WalkLights>().init_resource::<Lying>();
+        app.add_message::<Treat>().init_resource::<Meeting>();
+        app.init_resource::<WalkLights>().init_resource::<Masked>().init_resource::<Lying>();
         let ready = resource_exists::<Pavement>;
         app.add_systems(Update, open.in_set(Phase::Think).run_if(resource_exists::<Town>.and_then(not(ready))));
         app.add_systems(Update, think.in_set(Phase::Think).run_if(resource_exists::<Town>.and_then(ready)));
         app.add_systems(Update, sit.in_set(Phase::Move));
-        app.add_systems(Update, (hear.run_if(resource_exists::<Town>.and_then(ready)), pick_up).chain().in_set(Phase::React));
+        let ready = resource_exists::<Town>.and_then(ready);
+        app.add_systems(Update, ((treat, hear).chain().run_if(ready), pick_up).chain().in_set(Phase::React));
     }
 }
 
@@ -135,6 +137,7 @@ struct Around<'w, 's> {
     town: Res<'w, Town>,
     pavement: Res<'w, Pavement>,
     lights: Res<'w, WalkLights>,
+    masked: Res<'w, Masked>,
     weather: Option<Res<'w, Weather>>,
     view: Option<Res<'w, View>>,
     held: Option<Res<'w, Held>>,
@@ -167,7 +170,7 @@ struct Out<'w, 's> {
 
 type OnMine = (&'static Body, &'static Owner, &'static mut Walk, &'static mut Act, Option<&'static Dead>, &'static mut Mine);
 
-fn think(around: Around, mut people: ResMut<People>, mut mine: Query<OnMine>, mut out: Out) {
+fn think(around: Around, mut people: ResMut<People>, mut meeting: ResMut<Meeting>, mut mine: Query<OnMine>, mut out: Out) {
     let began = Instant::now();
     let (now, streets, solids) = (around.clock.seconds, &around.pavement.0, &*around.town.solids);
     let Ok((hero, hero_body, hero_car, hero_dead)) = around.player.single() else { return };
@@ -180,7 +183,8 @@ fn think(around: Around, mut people: ResMut<People>, mut mine: Query<OnMine>, mu
     let hero_body = hero_car.and_then(|s| around.cars.get(s.car).ok()).map_or(hero_body, |c| c.1);
     let centre = flat(hero_body.at);
     let weapon = around.held.as_deref().map_or("", |h| h.weapon.as_str());
-    let gun = !matches!(weapon, "" | "knife" | "bat");
+    let hands = Hands::of(weapon);
+    let gun = hands.is_gun();
     let aims = gun && around.held.as_deref().is_some_and(|h| h.aiming);
     let player = Hero {
         id: hero.to_bits(),
@@ -189,7 +193,8 @@ fn think(around: Around, mut people: ResMut<People>, mut mine: Query<OnMine>, mu
         velocity: flat(hero_body.velocity),
         on_foot,
         armed: !weapon.is_empty(),
-        long_gun: matches!(weapon, "rifle" | "shotgun"),
+        masked: around.masked.0,
+        long_gun: hands == Hands::Long,
         aim: around.view.as_deref().filter(|_| aims).map(|v| (v.eye, v.forward)),
         cash: around.wallet.as_deref().map_or(0, |w| w.cash),
         stars: around.wanted.as_deref().map_or(0, |w| w.stars),
@@ -266,6 +271,8 @@ fn think(around: Around, mut people: ResMut<People>, mut mine: Query<OnMine>, mu
         watch(&mut people.crowd.trouble, &around, centre, player.stars);
     }
     people.crowd.step(&scene, streets);
+    let looks = Vec2::new(hero_body.yaw.sin(), hero_body.yaw.cos());
+    meeting.set_if_neq(Meeting(people.crowd.nearby(&player, looks, streets)));
     let eye = around
         .view
         .as_deref()
@@ -381,22 +388,32 @@ fn sync(people: &mut People, around: &Around, mine: &mut Query<OnMine>, commands
         }
     }
     for (id, remove) in lost {
-        people.crowd.remove(id);
+        let sat = people.crowd.remove(id).is_some_and(|m| m.orders.seat.is_some());
         if remove {
             commands.entity(entity(id)).try_despawn();
         } else {
             commands.entity(entity(id)).try_remove::<(Mine, Pastime)>();
+            if sat {
+                // Off the bench: nobody else would let them move again.
+                commands.entity(entity(id)).try_insert(Motion::Free);
+            }
         }
     }
 
     let People { joining, crowd, .. } = people;
-    joining.retain(|j| {
+    joining.retain_mut(|j| {
         let id = j.who.to_bits();
+        let folk = around.folk.get(j.who);
+        if now - j.since > PATIENCE && around.ours(j.who) && folk.as_ref().is_ok_and(|f| f.4 && !f.3) {
+            // No room at the doors, or the car still rolled: they try again, or they would sit there for ever.
+            j.since = now;
+            commands.write_message(GetOut { who: j.who, dive: false });
+        }
         if crowd.has(id) || j.who == hero || now - j.since > PATIENCE {
             return false;
         }
-        let Ok((_, body, person, dead, seated, _)) = around.folk.get(j.who) else { return true };
-        if !matches!(person.role, Role::Civilian | Role::Criminal) || dead {
+        let Ok((_, body, person, dead, seated, _)) = folk else { return true };
+        if !matches!(person.role, Role::Civilian | Role::Criminal) {
             return false;
         }
         if seated || !around.ours(j.who) {
@@ -407,8 +424,16 @@ fn sync(people: &mut People, around: &Around, mine: &mut Query<OnMine>, commands
         if streets.links.is_empty() {
             return false;
         }
-        crowd.add(Mind::new(id, person.seed, person.role == Role::Criminal, at, body.at.y, link, now));
+        let mut mind = Mind::new(id, person.seed, person.role == Role::Criminal, at, body.at.y, link, now);
+        if dead {
+            // A body that somebody gives back lies here like any other, until nobody looks. Their pockets are empty.
+            (mind.doing, mind.until, mind.robbed) = (Doing::Down, f64::INFINITY, true);
+        }
+        crowd.add(mind);
         commands.entity(j.who).try_insert(Mine::default());
+        if dead {
+            return false;
+        }
         // Out of a car, or handed over by somebody: they do not stay to look.
         let from = j.from.and_then(|f| around.folk.get(f).ok()).map(|(_, b, ..)| flat(b.at));
         if let Some(m) = crowd.get_mut(id) {
@@ -595,6 +620,20 @@ struct News<'w, 's> {
     crime: MessageReader<'w, 's, Crime>,
 }
 
+/// What the player's words did to them.
+fn treat(
+    clock: Res<Clock>,
+    pavement: Res<Pavement>,
+    mut people: ResMut<People>,
+    mut asked: MessageReader<Treat>,
+    player: Query<(Entity, &Body), With<Player>>,
+) {
+    let Ok((hero, body)) = player.single() else { return };
+    for t in asked.read() {
+        people.crowd.treat(clock.seconds, &pavement.0, (hero.to_bits(), flat(body.at)), t.who.to_bits(), t.how);
+    }
+}
+
 fn hear(
     clock: Res<Clock>,
     town: Res<Town>,
@@ -602,6 +641,7 @@ fn hear(
     mut people: ResMut<People>,
     mut news: News,
     known: Query<(&Body, Option<&Person>, Has<Player>)>,
+    quiet: Query<&Muffled>,
     // Not a writer: this system reads the same messages.
     mut commands: Commands,
 ) {
@@ -645,7 +685,16 @@ fn hear(
     }
     for e in news.fired.read() {
         let at = place(Some(e.by), e.from);
-        people.crowd.alarm(now, solids, streets, Fright::Shot, flat(at), at.y, Some(e.by.to_bits()), 80.0);
+        people.crowd.alarm(
+            now,
+            solids,
+            streets,
+            Fright::Shot,
+            flat(at),
+            at.y,
+            Some(e.by.to_bits()),
+            Muffled::reach(quiet.get(e.by).ok(), 80.0),
+        );
         // Where it lands is no better, unless it goes into the sky.
         if e.to.y < at.y + 6.0 && flat(e.to).distance(flat(at)) > 20.0 {
             people.crowd.trouble.note(now, flat(e.to), IMPACT);
@@ -690,7 +739,7 @@ fn hear(
             y: at.y,
             grave,
             talk,
-            loud: crime.kind == CrimeKind::ShotFired,
+            loud: crime.kind == CrimeKind::ShotFired && !quiet.contains(crime.by),
         };
         // Whoever was pulled out of the car reports it once they are on their feet.
         let waits = people.joining.iter_mut().find(|j| Some(j.who) == crime.victim);
@@ -735,6 +784,7 @@ fn pick_up(
     mut lying: ResMut<Lying>,
     mut drops: MessageReader<DropCash>,
     player: Query<&Body, AfootPlayer>,
+    view: Option<Res<View>>,
     mut look: Local<Option<(Handle<Mesh>, Handle<StandardMaterial>)>>,
     meshes: Option<ResMut<Assets<Mesh>>>,
     materials: Option<ResMut<Assets<StandardMaterial>>>,
@@ -758,6 +808,15 @@ fn pick_up(
     }
     if lying.0.0.is_empty() {
         return;
+    }
+    // It does not go before the player's eyes.
+    if let Some(view) = &view {
+        for pile in lying.0.0.iter_mut().filter(|c| clock.seconds + 0.5 > c.until) {
+            let to = pile.at - view.eye;
+            if to.length() < 6.0 || to.length() < 45.0 && to.dot(view.forward) > to.length() * 0.4 {
+                pile.until = clock.seconds + 1.0;
+            }
+        }
     }
     let (amount, gone) = lying.0.step(clock.seconds, player.single().ok().map(|b| b.at));
     for id in gone {
@@ -801,7 +860,12 @@ mod tests {
         app.configure_sets(Update, (Phase::Think, Phase::Move, Phase::Contact, Phase::React).chain());
         app.add_message::<MakePerson>().add_message::<Release>().add_message::<Attack>().add_message::<Crime>().add_message::<Pay>();
         app.add_message::<Say>().add_message::<GiveWeapon>().add_message::<PlaySound>().add_message::<GotIn>().add_message::<Struck>();
-        app.add_message::<Hurt>().add_message::<Died>().add_message::<Alarm>().add_message::<Fired>().add_message::<Crash>();
+        app.add_message::<GetOut>()
+            .add_message::<Hurt>()
+            .add_message::<Died>()
+            .add_message::<Alarm>()
+            .add_message::<Fired>()
+            .add_message::<Crash>();
         app.init_resource::<Clock>().init_resource::<Blips>().init_resource::<Prompt>().init_resource::<Pressed>().init_resource::<Held>();
         app.world_mut().resource_mut::<Clock>().hour = 12.0;
         app.add_plugins(PeoplePlugin);
@@ -848,6 +912,57 @@ mod tests {
         (0..3).for_each(|_| app.update());
         assert!(!app.world().resource::<People>().crowd.has(taken.to_bits()));
         assert!(app.world().get::<Body>(taken).is_some() && app.world().get::<Mine>(taken).is_none());
+    }
+
+    #[test]
+    fn a_body_that_is_given_back_does_not_lie_there_for_ever() {
+        let (mut app, hero) = game();
+        let at = Vec3::new(60.0, 0.0, 8.5);
+        let lies = (Body { at, ..default() }, Person { role: Role::Civilian, seed: 3 }, Motion::Free, Walk::default(), Act::Limp);
+        let who = app.world_mut().spawn((lies, Owner("rescue"), Dead { since: 0.0, by: Some(hero) })).id();
+        app.world_mut().write_message(Release { entity: who, to: PEOPLE });
+        (0..5).for_each(|_| app.update());
+        let mind = app.world().resource::<People>().crowd.get(who.to_bits()).map(|m| (m.dead(), m.loot));
+        assert_eq!((mind, app.world().get::<Act>(who)), (Some((true, 0)), Some(&Act::Limp)));
+        // The player walks away.
+        app.world_mut().get_mut::<Body>(hero).unwrap().at.x += 300.0;
+        (0..60).for_each(|_| app.update());
+        assert!(app.world().get_entity(who).is_err());
+    }
+
+    #[test]
+    fn whoever_is_taken_from_a_bench_can_move_again() {
+        let (mut app, _) = game();
+        (0..60).for_each(|_| app.update());
+        let who = ours(&mut app)[0];
+        let at = flat(app.world().get::<Body>(who).unwrap().at);
+        app.world_mut().entity_mut(who).insert(Motion::Guided);
+        let mut people = app.world_mut().resource_mut::<People>();
+        people.crowd.get_mut(who.to_bits()).unwrap().orders.seat = Some(crate::mind::Seat { at, yaw: 0.0, up: at });
+        app.world_mut().write_message(Release { entity: who, to: "police" });
+        (0..3).for_each(|_| app.update());
+        assert!(app.world().get::<Mine>(who).is_none());
+        assert_eq!(*app.world().get::<Motion>(who).unwrap(), Motion::Free);
+    }
+
+    #[test]
+    fn one_who_cannot_get_out_yet_is_not_forgotten_in_the_car() {
+        let (mut app, _) = game();
+        let car = app.world_mut().spawn_empty().id();
+        let body = Body { at: Vec3::new(60.0, 0.0, 8.5), ..default() };
+        let person = Person { role: Role::Civilian, seed: 3 };
+        let sits = (body, person, Owner(PEOPLE), Motion::Free, Walk::default(), Act::Sit, Seated { car, seat: 0 });
+        let who = app.world_mut().spawn(sits).id();
+        app.world_mut().write_message(Release { entity: who, to: PEOPLE });
+        let mut asked = 0;
+        for _ in 0..360 {
+            app.update();
+            asked += app.world().resource::<Messages<GetOut>>().iter_current_update_messages().count();
+        }
+        assert!(asked >= 2 && app.world().get::<Mine>(who).is_none(), "{asked}");
+        app.world_mut().entity_mut(who).remove::<Seated>();
+        (0..5).for_each(|_| app.update());
+        assert!(app.world().get::<Mine>(who).is_some());
     }
 
     /// Whoever shoots, aims or drives it: the player does nothing at all here.

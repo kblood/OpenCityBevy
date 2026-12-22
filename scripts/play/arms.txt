@@ -1,0 +1,147 @@
+# The arsenal for one's own eyes: the gun shop, the wheel, everything that is thrown, the glass, the launcher and the stunner.
+#   node scripts/smoke.mjs --play scripts/play/arms.txt --out test-results/arms
+wait 2
+tap backspace 3
+hour 14
+weather clear
+guard
+cash 9000
+# Latch & Lead: the shelf, and a silencer for the pistol.
+place 102.97 102.9 0
+wait 1.5
+shot shop
+tap e
+until menu 5
+wait 0.5
+shot shelf
+reads 5 Silencer
+choose Silencer
+wait 0.5
+tap escape
+until nomenu 5
+give grenade 1
+give firebottle 1
+give smoke 1
+give flare 1
+give revolver 24
+give marksman 20
+give launcher 3
+give taser 8
+give golf 1
+# Outside, on a street with people. The wheel, open on what is thrown.
+place 250 256 0
+wait 3
+shot silenced
+grip tab
+wait 0.4
+shot wheel
+swing -0.2 0.2
+wait 0.3
+shot wheel-thrown
+grip off
+wait 0.8
+# The arc, and people running from the grenade.
+grip aim
+wait 0.8
+shot arc
+grip aim+fire
+wait 0.4
+grip off
+wait 1.6
+shot grenade-lies
+wait 1.2
+shot grenade-blast
+wait 2
+# With the grenade gone the same field shows the next thing: the fire bottle, then the smoke, then the flare by night.
+stars 0
+heal
+place 250 256 90
+wait 1
+grip tab
+swing -0.2 0.2
+wait 0.3
+grip off
+wait 0.8
+grip aim
+wait 0.8
+grip aim+fire
+wait 0.4
+grip off
+wait 1.2
+shot fire
+wait 5
+shot fire-later
+wait 12
+shot fire-out
+grip tab
+swing -0.2 0.2
+wait 0.3
+grip off
+wait 0.8
+grip aim
+wait 0.8
+grip aim+fire
+wait 0.4
+grip off
+wait 4
+shot smoke
+hour 23
+wait 1
+grip tab
+swing -0.2 0.2
+wait 0.3
+grip off
+wait 0.8
+grip aim
+wait 0.8
+grip aim+fire
+wait 0.4
+grip off
+wait 1.5
+shot flare-night
+hour 14
+state
+# Handguns: right of the melee field.
+grip tab
+swing 0.25 0
+wait 0.3
+shot wheel-handguns
+grip off
+wait 0.8
+shot handgun
+# The glass.
+grip tab
+swing -0.05 -0.25
+wait 0.2
+swing -0.25 -0.25
+wait 0.3
+shot wheel-rifles
+grip off
+wait 1.2
+grip aim
+wait 1.2
+shot glass
+grip aim+fire
+wait 0.3
+grip off
+wait 1
+# The launcher, at night, for its trail and its light.
+hour 23
+grip tab
+swing -0.3 0
+wait 0.3
+shot wheel-heavy
+grip off
+wait 1.2
+turn 0 -0.2
+grip aim
+wait 1
+shot launcher
+grip aim+fire
+wait 0.25
+shot shell-flies
+grip off
+wait 0.7
+shot shell-blast
+wait 3
+state

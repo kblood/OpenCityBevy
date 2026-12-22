@@ -416,6 +416,27 @@ fn a_guest_goes_in_through_the_open_barrier_until_a_shot_falls() {
 }
 
 #[test]
+fn a_vehicle_is_stolen_although_core_has_it_since_the_door_opened() {
+    let mut g = Game::new(Vec3::new(0.0, 0.0, 400.0), 0);
+    g.app.world_mut().resource_mut::<Army>().has_depot = true;
+    g.run(1.0);
+    g.app.world_mut().get_mut::<Body>(g.me).unwrap().at = Vec3::new(58.0, 0.0, 612.0);
+    g.run(0.5);
+    let world = g.app.world_mut();
+    let (car, bay) = world.query::<(Entity, &Parked)>().iter(world).find(|c| c.1.model == "army_truck").map(|c| (c.0, c.1.bay)).unwrap();
+    world.entity_mut(car).insert(Owner("core"));
+    // Climbing in takes a while.
+    g.run(0.5);
+    g.send(GetIn { who: g.me, car, seat: 0, force: false });
+    g.run(0.5);
+    assert_eq!((g.stars.clone(), g.depot[2]), (vec![4, 5], DepotEvent::Stolen { car, model: "army_truck" }));
+    let world = g.app.world();
+    assert!(world.get::<Parked>(car).is_none());
+    let army = world.resource::<Army>();
+    assert!(world.resource::<Clock>().seconds - army.taken[bay] < 1.0, "its bay stays empty for a while");
+}
+
+#[test]
 fn the_depot_raises_the_stars_and_a_stolen_vehicle_makes_it_five() {
     let mut g = Game::new(Vec3::new(0.0, 0.0, 400.0), 0);
     g.app.world_mut().resource_mut::<Army>().has_depot = true;

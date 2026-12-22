@@ -286,9 +286,12 @@ pub fn hits(
             }
             let weapon = held.as_ref().filter(|_| shot.by == mark.who).map_or("", |h| h.weapon.as_str());
             let amount = match weapon {
-                "shotgun" => 15.0,
+                "shotgun" | "sawnoff" => 15.0,
                 "smg" => 30.0,
                 "rifle" => 47.0,
+                "marksman" => 95.0,
+                // Its wires do not reach so far, and do nothing to a machine.
+                "taser" => continue,
                 _ => 38.0,
             };
             out.fx(Fx::Spark, h.at + (shot.from - h.at).normalize_or(Vec3::NEG_Y) * 1.1, Vec3::NEG_Y, 0.8);

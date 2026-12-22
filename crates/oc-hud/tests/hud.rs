@@ -7,11 +7,12 @@ use glam::Vec2;
 use oc_city::export::{Bounds, BoxRow, City, Rect, Tile};
 use oc_hud::{
     bindings::{Bindings, CAR, Capture, Caught, Chord, Controls, DOINGS, Did, FOOT, MENU, SIDES, Side},
-    canvas::{Area, BLUE, Canvas, letter, width, wrap},
+    canvas::{Area, BLUE, Canvas, LINE, letter, width, wrap},
     city_map::{Chart, CityMap, District, Flat, Ground, NORTH, PAD_INK, Patch},
     feed::{Feed, Rank},
+    finder::FinderShown,
     gps::{Gps, Roads},
-    pages::{Desk, Do, Look, MapShown, MapView, Nav, Page, Pages, Row, SaveSlot, Sheet, draw_down, draw_loading, map_places},
+    pages::{Desk, Do, Look, MapShown, MapView, Nav, Page, Pages, Pictured, Row, SaveSlot, Sheet, draw_down, draw_loading, map_places},
     settings::{self, Settings},
     tips::{HINT, Moment, TIPS, Tips},
     view::*,
@@ -122,7 +123,7 @@ fn full(w: i32, h: i32, city_at: Vec2, route: &[Vec2]) -> Shown {
             count: "2 / 5".into(),
         },
         notice: NoticeShown { text: "Mission passed".into(), big: true },
-        aim: Aim { gap: Some(6), hit: true, kill: false, hurt: vec![(3, 2), (9, 3)] },
+        aim: Aim { gap: Some(6), hit: true, kill: false, hurt: vec![(3, 2), (9, 3)], scope: false },
         tip: TipShown { title: "Shops".into(), text: bindings.say(TIPS[3].text, Side::Keys), hint: bindings.say(HINT, Side::Keys) },
         bar: Some(BarShown { text: "A witness calls the police".into(), fill: 60, good: false }),
         prompt: "F  STEAL THE MOTE HATCH".into(),
@@ -132,6 +133,8 @@ fn full(w: i32, h: i32, city_at: Vec2, route: &[Vec2]) -> Shown {
         },
         dash: Some(Dash { speed: 128, gear: '3', shape: 55 }),
         flight: Some(FlightShown { height: 1234, climb: -125, heading: 45, power: Some(58), word: "ENGINE OFF", alarm: true }),
+        wheel: None,
+        veil: 0,
     }
 }
 
@@ -184,6 +187,68 @@ fn no_part_draws_outside_its_place() {
         }
         alone!(map map, vitals vitals, stars stars, money money, gun gun, goal goal, notice notice, aim aim, tip tip, bar bar, prompt prompt, line lines, dash dash, flight flight);
     }
+}
+
+#[test]
+fn the_wheel_fits_and_leaves_nothing_behind() {
+    let city = small_city();
+    let names = ["Hands", "Melee", "Handguns", "Automatics", "Shotguns", "Rifles", "Heavy", "Thrown"];
+    for (w, h) in SIZES {
+        let p = Places::of(w, h);
+        // Of all that stays on the screen on foot, it touches nothing.
+        for other in [p.map, p.vitals, p.stars, p.money, p.gun, p.goal, p.prompt, p.lines, p.dash] {
+            assert!(!p.wheel.meets(&other), "{:?} and {other:?} at {w}x{h}", p.wheel);
+        }
+        let wheel = WheelShown {
+            at: 4,
+            fields: names.map(|n| (n, true)),
+            name: LONG.into(),
+            count: "30 / 120, silenced".into(),
+            hint: "Wheel down: 2 of 3".into(),
+        };
+        let open = Shown { wheel: Some(wheel), ..Default::default() };
+        let mut c = Canvas::new(w as usize, h as usize);
+        draw(&mut c, &city, &open, None);
+        let dots = |c: &Canvas| (0..w * h).filter(|i| c.dots[*i as usize * 4 + 3] > 0).map(|i| (i % w, i / w)).collect::<Vec<_>>();
+        let drawn = dots(&c);
+        assert!(drawn.len() > 500 && drawn.iter().all(|d| p.wheel.holds(d.0, d.1)), "{w}x{h}");
+        draw(&mut c, &city, &Shown::default(), Some(&open));
+        assert!(dots(&c).is_empty(), "{w}x{h}");
+    }
+}
+
+#[test]
+fn the_sight_is_round_and_the_gas_lies_under_everything() {
+    let city = small_city();
+    for (w, h) in SIZES {
+        let ink = |c: &Canvas, x: i32, y: i32| c.dots[(y * w + x) as usize * 4 + 3];
+        let sight = Shown { aim: Aim { gap: Some(6), scope: true, ..Default::default() }, ..Default::default() };
+        let mut c = Canvas::new(w as usize, h as usize);
+        draw(&mut c, &city, &sight, None);
+        assert_eq!([ink(&c, 0, 0), ink(&c, w - 1, h - 1), ink(&c, 2, h / 2)], [255; 3], "black round it at {w}x{h}");
+        // Beside the cross one sees through, near the middle and far from it; the cross itself is open round the red dot.
+        for (x, y) in [(h / 10, h / 14), (-h / 4, h / 5), (0, 3)] {
+            assert_eq!(ink(&c, w / 2 + x, h / 2 + y), 0, "{x} {y} at {w}x{h}");
+        }
+        assert_eq!([ink(&c, w / 2, h / 2), ink(&c, w / 2 + h / 5, h / 2), ink(&c, w / 2, h / 2 - h * 2 / 5)], [255; 3]);
+        draw(&mut c, &city, &Shown::default(), Some(&sight));
+        assert!(c.dots.iter().all(|d| *d == 0), "nothing is left of it at {w}x{h}");
+    }
+    let (w, h) = (640, 360);
+    let gas = |veil: u8, cash: &str| Shown { veil, money: Money { cash: cash.into(), ..Default::default() }, ..Default::default() };
+    let mut c = Canvas::new(w, h);
+    let thick = [1, 3, 5].map(|veil| {
+        draw(&mut c, &city, &gas(veil, "$5"), None);
+        let alpha = |x: usize, y: usize| c.dots[(y * w + x) * 4 + 3];
+        assert!(alpha(0, h / 2) > alpha(w / 2, h / 2) && alpha(0, h / 2) < 235, "one still sees something");
+        alpha(w / 2, h / 2)
+    });
+    assert!(thick[0] > 0 && thick[0] < thick[1] && thick[1] < thick[2], "{thick:?}");
+    // A part that is drawn alone leaves no hole in it.
+    assert_eq!(draw(&mut c, &city, &gas(5, "$9"), Some(&gas(5, "$5"))), 1);
+    let mut whole = Canvas::new(w, h);
+    draw(&mut whole, &city, &gas(5, "$9"), None);
+    assert!(c.dots == whole.dots);
 }
 
 #[test]
@@ -289,17 +354,24 @@ fn hints_name_the_players_own_keys() {
     b.set("enter", Side::Keys, Chord::parse("G").unwrap());
     assert_eq!(b.rekey("F  GET IN", Side::Keys, FOOT), "G  GET IN");
     assert_eq!(b.rekey("A shop, closed", Side::Keys, FOOT), "A shop, closed");
+    assert_eq!(b.rekey("F  STEAL · E  RIDE ALONG", Side::Keys, FOOT), "G  STEAL · E  RIDE ALONG");
+    assert_eq!(b.rekey("E  ASK TO STOP · F  GET OUT", Side::Pad, CAR), "B  ASK TO STOP · Y  GET OUT");
+    assert_eq!(b.rekey("Closed · E  LOOK", Side::Pad, FOOT), "Closed · B  LOOK");
     assert_eq!(b.say("{enter} and {save}{", Side::Pad), "Y and F5{", "no pad button: the key is named");
 }
 
 #[test]
 fn a_bad_settings_file_costs_nothing_else() {
-    let text = r#"{"settings":{"picture":99,"volume":200,"mouse":0,"invert":true},
+    let text = r#"{"settings":{"picture":99,"volume":200,"mouse":0,"limit":7,"invert":true},
         "controls":{"keys":{"horn":"G","enter":"Pad.A","nothing":"X","jump":7},"pad":{"horn":"Pad.LB+Pad.South"}}}"#;
     let (s, b, problems) = settings::parse(text);
-    assert_eq!((s.picture, s.volume, s.mouse, s.invert, s.subtitles), (2, 10, 1, true, true));
+    assert_eq!((s.picture, s.volume, s.mouse, s.limit, s.invert, s.subtitles), (2, 10, 1, 2, true, true));
     assert_eq!((b.label("horn", Side::Keys), b.label("horn", Side::Pad)), ("G".into(), "LB+A".into()));
     assert_eq!((b.label("enter", Side::Keys), problems.len()), ("F".into(), 3), "{problems:?}");
+    let odd = r#"{"settings":{"radio":300,"invert":true,"voices":"loud","subtitles":false,"mouse":4,"of tomorrow":1}}"#;
+    let (s, _, problems) = settings::parse(odd);
+    assert_eq!(s, Settings { invert: true, subtitles: false, mouse: 4, ..Settings::default() }, "one bad value costs only itself");
+    assert_eq!(problems.len(), 2, "{problems:?}");
     let (s, _, problems) = settings::parse("{ broken");
     assert_eq!((s, problems.len()), (Settings::default(), 1));
 }
@@ -336,6 +408,21 @@ fn the_route_shrinks_is_planned_again_and_ends() {
     assert_eq!(gps.marker, None);
     gps.step(&roads, Vec2::new(152.0, 199.0), None, None, 6.0);
     assert_eq!((gps.route.is_none(), gps.describe()), (true, String::new()));
+}
+
+#[test]
+fn the_way_back_to_a_goal_is_shown_again() {
+    let roads = ring();
+    let mut gps = Gps::default();
+    let mission = Some(Vec2::new(150.0, 0.0));
+    gps.step(&roads, Vec2::new(50.0, 0.0), None, mission, 0.0);
+    gps.step(&roads, Vec2::new(145.0, 0.0), None, mission, 5.0);
+    assert_eq!((gps.route.is_none(), gps.describe().as_str()), (true, "Goal, here"));
+    // Round the corner is still there; two streets on, with the police behind, is not.
+    gps.step(&roads, Vec2::new(195.0, 0.0), None, mission, 10.0);
+    assert!(gps.route.is_none());
+    gps.step(&roads, Vec2::new(200.0, 120.0), None, mission, 15.0);
+    assert!(gps.route.as_ref().is_some_and(|r| r.left() > 500.0), "{}", gps.describe());
 }
 
 // ---- pages --------------------------------------------------------------------------------------------------------------
@@ -389,6 +476,31 @@ fn pages_open_change_things_and_close() {
 }
 
 #[test]
+fn the_field_of_view_stays_in_its_range() {
+    let read = |text: &str| settings::parse(text).0;
+    assert_eq!((read("{}").fov, read(r#"{"settings": {"mouse": 9}}"#).rumble), (settings::FOV, true));
+    assert_eq!((read(r#"{"settings": {"fov": 200}}"#).fov, read(r#"{"settings": {"fov": 3}}"#).fov), (85, 45));
+}
+
+#[test]
+fn the_statistics_can_be_read_from_the_pause_menu() {
+    let (mut settings, mut bindings) = (Settings::default(), Bindings::default());
+    let mut desk = Desk { settings: &mut settings, bindings: &mut bindings, saves: &[], no_save: "" };
+    let mut pages = Pages::default();
+    pages.show(Page::Pause);
+    pages.record = vec![("On foot".into(), "3.1 km".into()), ("Arrests".into(), "2".into())];
+    let at = pages.sheet(&desk).unwrap().rows.iter().position(|r| r.text == "Statistics").unwrap();
+    pages.point(at, None);
+    assert_eq!((pages.press(Nav::Accept, &mut desk), pages.open()), (None, Some(Page::Record)));
+    let rows = pages.sheet(&desk).unwrap().rows;
+    assert_eq!((rows.len(), rows[1].text.as_str(), rows[1].right.as_str()), (3, "Arrests", "2"));
+    assert_eq!((pages.press(Nav::Accept, &mut desk), pages.open()), (None, Some(Page::Record)), "only to be read");
+    pages.press(Nav::Up, &mut desk);
+    pages.press(Nav::Accept, &mut desk);
+    assert_eq!(pages.open(), Some(Page::Pause), "the last row goes back");
+}
+
+#[test]
 fn lists_fit_and_can_be_clicked_at_every_size() {
     let (mut settings, mut bindings) = (Settings::default(), Bindings::default());
     let saves = saves();
@@ -410,6 +522,76 @@ fn lists_fit_and_can_be_clicked_at_every_size() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn a_mirror_stands_beside_the_list_and_both_fit() {
+    for (w, h) in SIZES {
+        let high = (h - 16).min(216) as usize;
+        let picture = oc_hud::pages::Picture { wide: high * 9 / 16, high, dots: vec![200; high * 9 / 16 * high * 4] };
+        let rows = (0..20).map(|i| Row { text: format!("Piece {i}"), ..Default::default() }).collect();
+        let sheet = Sheet { title: "Mirror".into(), rows, mirror: Some(picture.into()), ..Default::default() };
+        let p = sheet.places(w, h);
+        let (all, glass) = (Area::new(0, 0, w, h), p.mirror.unwrap());
+        assert!(p.panel.inside(&all) && glass.inside(&all) && glass.x + glass.w <= p.panel.x && p.panel.w >= 200, "{w}x{h}: {p:?}");
+        let mut c = Canvas::new(w as usize, h as usize);
+        sheet.draw(&mut c);
+        let at = ((glass.y + 3) * w + glass.x + 3) as usize * 4;
+        assert_eq!(c.dots[at..at + 4], [200; 4]);
+    }
+}
+
+#[test]
+fn a_picture_in_a_menu_leaves_room_for_the_rows() {
+    let rgb: Vec<u8> = (0..320 * 180).flat_map(|i| if i % 320 < 160 { [200, 0, 0] } else { [0, 0, 200] }).collect();
+    let picture = Pictured { stamp: 1, width: 320, height: 180, rgb: rgb.into(), large: false };
+    let row = Row { text: "A row".into(), ..Default::default() };
+    let small = Sheet { title: "Pictures".into(), rows: vec![row; 14], note: "Coral Gate Blvd".into(), ..Default::default() };
+    for (w, h) in SIZES {
+        let mut widths = Vec::new();
+        for (large, rows) in [(false, 14), (true, 0)] {
+            let mut sheet = small.clone();
+            sheet.rows.truncate(rows);
+            sheet.picture = Some(Pictured { large, ..picture.clone() });
+            let p = sheet.places(w, h);
+            assert!(p.panel.inside(&Area::new(0, 0, w, h)) && p.picture.inside(&p.panel), "{w}x{h}: {p:?}");
+            assert!(p.rows.iter().chain([&p.note, &p.title]).all(|a| !a.meets(&p.picture) && a.inside(&p.panel)), "{w}x{h}: {p:?}");
+            assert!(large || p.rows.len() >= 3);
+            let mut c = Canvas::new(w as usize, h as usize);
+            sheet.draw(&mut c);
+            let dot = |x: i32| c.dots[((p.picture.y + 9) * w + x) as usize * 4..][..3].to_vec();
+            assert_eq!((dot(p.picture.x), dot(p.picture.x + p.picture.w - 1)), (vec![200, 0, 0], vec![0, 0, 200]));
+            widths.push(p.picture.w);
+        }
+        assert!(widths[1] > widths[0] * 3 / 2, "{w}x{h}: {widths:?}");
+    }
+}
+
+#[test]
+fn what_stands_round_a_camera_fits_at_every_size() {
+    let dials = [("Hour", "23:30"), ("Tilt", "45\u{b0} right"), ("Zoom", "5.5x"), ("Colours", "Black and white")];
+    let shown = FinderShown {
+        title: "Photo mode".into(),
+        rows: dials.map(|(a, b)| (a.into(), b.into())).to_vec(),
+        hint: "WASD, Q, E: move  Mouse: look  Wheel: zoom  Arrows: change  Space: picture  H: hide  R: reset  Esc: back".into(),
+        note: "Saved.".into(),
+        ..Default::default()
+    };
+    for (w, h) in SIZES {
+        let p = shown.places(w, h);
+        for a in p.rows.iter().chain([&p.note]) {
+            assert!(a.inside(&Area::new(0, p.top.h, w, h - p.top.h - p.bottom.h)), "{w}x{h}: {a:?}");
+        }
+        for (a, (name, value)) in p.rows.iter().zip(&shown.rows) {
+            assert!(width(name) + width(&format!("< {value} >")) + 12 <= a.w, "{name}");
+        }
+        assert!(p.rows.iter().all(|a| !a.meets(&p.note)));
+        let (mut c, mut bare) = (Canvas::new(w as usize, h as usize), Canvas::new(w as usize, h as usize));
+        shown.draw(&mut c);
+        assert!(c.dots.iter().any(|d| *d > 0));
+        FinderShown { bare: true, ..shown.clone() }.draw(&mut bare);
+        assert!(bare.dots.iter().all(|d| *d == 0), "nothing at all");
     }
 }
 
@@ -553,6 +735,25 @@ fn notices_and_lines_take_turns() {
     f.cash(1250);
     assert_eq!(f.money(), Money { cash: "$1,250".into(), change: "+$1,150".into(), gain: true });
     assert_eq!((dollars(-1234567), clock(64.2)), ("-$1,234,567".into(), "1:05".into()));
+}
+
+#[test]
+fn an_answer_takes_the_place_of_the_notice_that_is_up() {
+    let mut f = Feed::default();
+    for text in ["+$1,000", "Autosaved", "Game saved", "Your takings are waiting"] {
+        f.notice(text, false);
+    }
+    f.step(0.3);
+    f.answer("Game saved", false);
+    assert_eq!(f.first_notice().text, "Game saved", "at once");
+    let mut order = vec!["Game saved".to_string()];
+    for _ in 0..200 {
+        f.step(0.05);
+        if order.last() != Some(&f.first_notice().text) {
+            order.push(f.first_notice().text);
+        }
+    }
+    assert_eq!(order, ["Game saved", "Autosaved", "Your takings are waiting", ""], "the others keep their turn");
 }
 
 /// Steps until nothing is said any more: what was shown, and when it came.
@@ -876,4 +1077,26 @@ fn every_screen_is_drawn_quickly_enough() {
         save(&c, "arrested");
     }
     std::fs::write(folder.join("times.txt"), times).unwrap();
+}
+
+#[test]
+fn a_contact_is_heard_out_on_the_phone() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/missions");
+    let mut jobs = 0;
+    for file in std::fs::read_dir(folder).unwrap().map(|f| f.unwrap().path()) {
+        if file.extension().is_none_or(|e| e != "json") {
+            continue;
+        }
+        let mission: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        let Some(about) = mission["about"].as_str() else { continue };
+        jobs += 1;
+        let row = Row { text: "Take the job".into(), ..Default::default() };
+        let sheet = Sheet { title: "Phone".into(), rows: vec![row; 12], note: about.into(), ..Default::default() };
+        for (w, h) in SIZES {
+            let p = sheet.places(w, h);
+            assert!(wrap(about, p.note.w).len() as i32 * LINE <= p.note.h, "{} is cut at {w} x {h}", file.display());
+            assert!(p.panel.y >= 0 && p.panel.y + p.panel.h <= h && !p.rows.is_empty());
+        }
+    }
+    assert!(jobs > 30, "{jobs} jobs");
 }

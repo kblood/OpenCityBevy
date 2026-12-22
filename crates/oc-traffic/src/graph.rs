@@ -6,7 +6,10 @@
 //! between two junctions close together. Junctions joined by inner lanes work as one *cluster*. The other lanes are where
 //! cars queue; each ends at a line.
 
-use crate::wants::{Approach, Axis};
+use crate::{
+    cells::Cells,
+    wants::{Approach, Axis},
+};
 use glam::Vec2;
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -99,6 +102,8 @@ pub struct Path {
     points: Vec<Vec2>,
     /// Distance from the start to each point.
     upto: Vec<f32>,
+    /// The least and the greatest corner of the line.
+    bounds: (Vec2, Vec2),
 }
 impl Path {
     pub fn new(mut points: Vec<Vec2>) -> Path {
@@ -107,7 +112,9 @@ impl Path {
         for i in 1..points.len() {
             upto[i] = upto[i - 1] + points[i].distance(points[i - 1]);
         }
-        Path { points, upto }
+        let none = (Vec2::INFINITY, Vec2::NEG_INFINITY);
+        let bounds = points.iter().fold(none, |(low, high), p| (low.min(*p), high.max(*p)));
+        Path { points, upto, bounds }
     }
     /// A bend from `a` to `b`, pulled towards `control`.
     pub fn bend(a: Vec2, control: Vec2, b: Vec2) -> Path {
@@ -130,6 +137,11 @@ impl Path {
         let (a, b) = (self.points[i - 1], self.points[i]);
         let way = (b - a).normalize_or(Vec2::Y);
         (a + way * (s - self.upto[i - 1]), way)
+    }
+    /// Whether `p` is surely farther from the line than this. Cheap, for asking many lines before [`Path::project`].
+    pub fn beyond(&self, p: Vec2, reach: f32) -> bool {
+        // The centimetre is for rounding.
+        p.distance_squared(p.max(self.bounds.0).min(self.bounds.1)) > (reach.max(0.0) + 0.01).powi(2)
     }
     /// The nearest place on the line: distance from the start, and how far `p` is to the right of it.
     pub fn project(&self, p: Vec2) -> (f32, f32) {
@@ -265,6 +277,8 @@ pub struct Graph {
     /// The ways of each cluster.
     pub clusters: Vec<Vec<usize>>,
     pub crossings: Vec<Crossing>,
+    /// Where the lanes are that cars queue in.
+    cells: Cells,
 }
 
 impl Graph {
@@ -395,6 +409,8 @@ impl Graph {
                 graph.crossings.push(Crossing { junction, a, b, along: Approach::of(b - a).axis });
             }
         }
+        let lanes = graph.edges.iter().enumerate().filter(|(_, e)| e.lane && !e.way);
+        graph.cells = Cells::new(lanes.map(|(i, e)| (i, e.path.points.as_slice())));
         Ok(graph)
     }
 
@@ -504,16 +520,22 @@ impl Graph {
 
     /// The nearest lane to a place that runs `way`, within `reach` metres: the lane, the distance along it and to its right.
     pub fn nearest(&self, at: Vec2, way: Option<Vec2>, reach: f32) -> Option<(usize, f32, f32)> {
-        let mut best = None;
-        for (i, e) in self.edges.iter().enumerate().filter(|(_, e)| e.lane && !e.way) {
+        let mut best: Option<(usize, f32, f32)> = None;
+        self.cells.outward(at, reach, |i| {
+            let e = &self.edges[i];
+            let far = best.map_or(reach, |b| b.2.abs());
+            if e.path.beyond(at, far) {
+                return far;
+            }
             let (s, side) = e.path.project(at);
-            if side.abs() > reach || best.is_some_and(|(_, _, b): (usize, f32, f32)| b.abs() <= side.abs()) {
-                continue;
-            }
-            if way.is_none_or(|w| e.path.sample(s).1.dot(w) > 0.3) {
+            // Of two that are just as near it is the one with the lower number, whichever comes first here.
+            let nearer = side.abs() <= reach && best.is_none_or(|b| (side.abs(), i) < (b.2.abs(), b.0));
+            if nearer && way.is_none_or(|w| e.path.sample(s).1.dot(w) > 0.3) {
                 best = Some((i, s, side));
+                return side.abs();
             }
-        }
+            far
+        });
         best
     }
 }
@@ -531,6 +553,65 @@ mod tests {
         // Driving along +z the kerb is at -x, as in the city's export.
         assert_eq!(p.project(Vec2::new(-2.0, 4.0)), (4.0, 2.0));
         assert_eq!(p.project(Vec2::new(3.0, 4.0)), (4.0, -3.0));
+    }
+
+    /// Asks for places within `size` of the middle, and compares with measuring every lane. How many lanes it found.
+    fn compare(g: &Graph, size: f32, asks: usize) -> usize {
+        let mut dice = 11u32;
+        let mut random = |size: f32| {
+            dice = dice.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            ((dice >> 8) as f32 / (1u32 << 24) as f32 - 0.5) * 2.0 * size
+        };
+        let lanes: Vec<usize> = (0..g.edges.len()).filter(|&i| g.edges[i].lane && !g.edges[i].way).collect();
+        let mut found = 0;
+        for i in 0..asks {
+            // Anywhere, on a lane, right between two lanes, and at the end of one, where others end too.
+            let e = &g.edges[lanes[i * 7 % lanes.len()]];
+            let other = &g.edges[lanes[(i * 7 + 1) % lanes.len()]];
+            let along = (random(0.5) + 0.5) * e.length();
+            let at = match i / 8 % 4 {
+                0 => Vec2::new(random(size), random(size)),
+                1 => e.path.sample(along).0 + Vec2::new(random(4.0), random(4.0)),
+                2 => (e.path.sample(along).0 + other.path.sample(along).0) / 2.0,
+                _ => e.path.sample(if i % 3 == 0 { 0.0 } else { e.length() }).0,
+            };
+            let way = (i % 2 == 0).then(|| Vec2::new(random(1.0), random(1.0)).normalize_or(Vec2::X));
+            let reach = [2.8, 3.0, 12.0, 60.0, 60.0, 400.0, 1e4, 1e4][i % 8];
+            let mut best: Option<(usize, f32, f32)> = None;
+            for &i in &lanes {
+                let e = &g.edges[i];
+                let (s, side) = e.path.project(at);
+                assert!(!e.path.beyond(at, side.abs()), "{at} is {side} from {}", e.id);
+                if side.abs() <= reach && best.is_none_or(|b| side.abs() < b.2.abs()) && way.is_none_or(|w| e.path.sample(s).1.dot(w) > 0.3)
+                {
+                    best = Some((i, s, side));
+                }
+            }
+            assert_eq!(g.nearest(at, way, reach), best, "{at} {way:?} {reach}");
+            found += best.is_some() as usize;
+        }
+        found
+    }
+
+    #[test]
+    fn the_nearest_lane_is_the_same_as_when_all_are_measured() {
+        let found = compare(&test_town::grid(), 260.0, 800);
+        assert!(found > 400, "{found}");
+        assert!(Path::new(vec![Vec2::ZERO, Vec2::X]).beyond(Vec2::new(5.0, 0.0), 3.9));
+        assert_eq!(Graph::default().nearest(Vec2::ZERO, None, 1e4), None);
+    }
+
+    #[test]
+    fn the_nearest_lane_is_the_same_in_the_real_city() {
+        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/imported/city-export/graph.json");
+        let Ok(text) = std::fs::read_to_string(file) else {
+            assert!(std::env::var_os("REQUIRE_ASSETS").is_none(), "the city export is missing");
+            eprintln!("SKIPPED: run `node tools/fetch-assets.mjs` first");
+            return;
+        };
+        let g = Graph::read(&text).unwrap();
+        // Far outside the city too.
+        assert!(compare(&g, 1500.0, 1600) > 800);
     }
 
     #[test]

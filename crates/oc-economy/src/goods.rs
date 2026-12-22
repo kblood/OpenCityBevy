@@ -6,12 +6,17 @@ use crate::{dialog::Row, shops::Kind};
 pub enum Gives {
     Health(f32),
     Vest,
+    /// Twice a vest.
+    Plates,
+    /// A part for the gun that [`Fits`] names.
+    Silencer,
+    Magazine,
+    /// So many of something to throw.
+    Thrown(&'static str, u32),
     /// A weapon, with this many rounds in all.
     Weapon(&'static str, u32),
     /// Rounds for the gun in his hands.
     Rounds(&'static str, u32),
-    /// A new look: the seed the figure is dressed from.
-    Look(u32),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -30,6 +35,8 @@ const fn food(id: &'static str, name: &'static str, price: i64, health: f32) -> 
 
 /// The combat crate counts a full vest as this much armour.
 pub const FULL_VEST: f32 = 40.0;
+/// And plates as this much.
+pub const FULL_PLATES: f32 = 80.0;
 
 const FIRST_AID: Goods = food("first_aid", "First aid kit", 25, 50.0);
 const MARKET: &[Goods] = &[
@@ -89,23 +96,48 @@ const GUNS: &[Goods] = &[
     goods("shotgun", "Brant Pump", 260, Gives::Weapon("shotgun", 18)),
     goods("smg", "Harrier SMG", 320, Gives::Weapon("smg", 90)),
     goods("rifle", "Corvid AR", 420, Gives::Weapon("rifle", 90)),
+    goods("revolver", "Vesper Six", 140, Gives::Weapon("revolver", 24)),
+    goods("sawnoff", "Cutdown Twin", 190, Gives::Weapon("sawnoff", 12)),
+    goods("taser", "Jolt Stunner", 120, Gives::Weapon("taser", 8)),
+    goods("flaregun", "Beacon Flare Gun", 110, Gives::Weapon("flaregun", 5)),
+    goods("marksman", "Heron Longsight", 1_150, Gives::Weapon("marksman", 20)),
+    goods("launcher", "Moth Launcher", 4_800, Gives::Weapon("launcher", 2)),
+    goods("grenade", "Pip Grenade", 75, Gives::Thrown("grenade", 1)),
+    goods("smoke", "Smoke Can", 40, Gives::Thrown("smoke", 1)),
+    goods("flare", "Road Flares", 24, Gives::Thrown("flare", 2)),
+    goods("silencer", "Silencer", 240, Gives::Silencer),
+    goods("magazine", "Larger magazine", 160, Gives::Magazine),
     goods("pistol-rounds", "15 pistol rounds", 15, Gives::Rounds("pistol", 15)),
     goods("shotgun-rounds", "6 shells", 18, Gives::Rounds("shotgun", 6)),
     goods("smg-rounds", "30 SMG rounds", 22, Gives::Rounds("smg", 30)),
     goods("rifle-rounds", "30 rifle rounds", 30, Gives::Rounds("rifle", 30)),
+    goods("revolver-rounds", "12 revolver rounds", 20, Gives::Rounds("revolver", 12)),
+    goods("sawnoff-rounds", "6 shells", 18, Gives::Rounds("sawnoff", 6)),
+    goods("taser-rounds", "4 dart pairs", 16, Gives::Rounds("taser", 4)),
+    goods("flaregun-rounds", "3 signal flares", 24, Gives::Rounds("flaregun", 3)),
+    goods("marksman-rounds", "10 long rounds", 60, Gives::Rounds("marksman", 10)),
+    goods("launcher-rounds", "Launcher shell", 350, Gives::Rounds("launcher", 1)),
     goods("vest", "Ballistic vest", 60, Gives::Vest),
+    goods("plates", "Plate carrier", 220, Gives::Plates),
 ];
-const PAWN: &[Goods] =
-    &[goods("bat", "Ash Bat", 25, Gives::Weapon("bat", 0)), goods("knife", "Shear Field Knife", 60, Gives::Weapon("knife", 0))];
-/// The names say nothing about colours: the figure decides what a seed looks like.
-const CLOTHES: &[Goods] = &[
-    goods("look-1", "Quayside set", 40, Gives::Look(1_101)),
-    goods("look-2", "Night shift set", 40, Gives::Look(2_202)),
-    goods("look-3", "Sunday set", 40, Gives::Look(3_303)),
-    goods("look-4", "Market day set", 40, Gives::Look(4_404)),
-    goods("look-5", "Hill walk set", 40, Gives::Look(5_505)),
-    goods("look-6", "Old town set", 40, Gives::Look(6_606)),
+const PAWN: &[Goods] = &[
+    goods("bat", "Ash Bat", 25, Gives::Weapon("bat", 0)),
+    goods("knife", "Shear Field Knife", 60, Gives::Weapon("knife", 0)),
+    goods("hammer", "Claw Hammer", 15, Gives::Weapon("hammer", 0)),
+    goods("crowbar", "Wrecking Bar", 20, Gives::Weapon("crowbar", 0)),
+    goods("golf", "Nine Iron", 35, Gives::Weapon("golf", 0)),
+    goods("firebottle", "Fire Bottle", 20, Gives::Thrown("firebottle", 1)),
 ];
+/// The one row of the clothes shop and the barber that opens the wardrobe's page: clothes and hair are chosen before a mirror.
+pub const FITTING: &str = "fitting";
+pub fn fitting(kind: Kind) -> Option<Row> {
+    let (label, note) = match kind {
+        Kind::Clothes => ("Try on clothes", "Everything here, in all its colours"),
+        Kind::Barber => ("Hair, beard and tattoos", "A chair before the mirror"),
+        _ => return None,
+    };
+    Some(Row::new(FITTING, label, 0).note(note).easy())
+}
 
 pub fn sold_at(kind: Kind) -> &'static [Goods] {
     match kind {
@@ -117,14 +149,23 @@ pub fn sold_at(kind: Kind) -> &'static [Goods] {
         Kind::Pizza => PIZZA,
         Kind::Guns => GUNS,
         Kind::Pawn => PAWN,
-        Kind::Clothes => CLOTHES,
         Kind::Kiosk => KIOSK,
         Kind::Grill => GRILL,
         Kind::Bakery => BAKERY,
         Kind::Greens => GREENS,
         Kind::Bar => BAR,
-        Kind::Barber | Kind::Bank | Kind::Electronics | Kind::Dealer | Kind::TowLot | Kind::Broker => &[],
+        Kind::Clothes | Kind::Barber | Kind::Bank | Kind::Electronics | Kind::Dealer | Kind::TowLot | Kind::Broker => &[],
     }
+}
+
+/// What the guns a customer carries have room for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Fits {
+    /// The gun that the next one would go on.
+    pub silencer: Option<&'static str>,
+    pub magazine: Option<&'static str>,
+    /// Every weapon he carries, by id, and how many more of it or rounds for it he can carry.
+    pub room: [Option<(&'static str, u32)>; 24],
 }
 
 /// What matters about the customer.
@@ -135,15 +176,21 @@ pub struct Buyer {
     pub armour: f32,
     /// The weapon in his hands.
     pub holds: String,
-    pub look: u32,
+    pub fits: Fits,
 }
 
 pub fn refusal(gives: Gives, buyer: &Buyer) -> Option<&'static str> {
+    // The combat crate throws away what is more than there is room for: nobody pays for that.
+    let lost = |id, n: u32| buyer.fits.room.iter().flatten().any(|(it, room)| *it == id && *room < n.max(1));
     match gives {
         Gives::Health(_) if buyer.health >= buyer.full - 0.5 => Some("Health is full"),
         Gives::Vest if buyer.armour >= FULL_VEST - 0.5 => Some("Armour is full"),
+        Gives::Plates if buyer.armour >= FULL_PLATES - 0.5 => Some("Armour is full"),
+        Gives::Silencer if buyer.fits.silencer.is_none() => Some("You carry no gun that takes one"),
+        Gives::Magazine if buyer.fits.magazine.is_none() => Some("You carry no gun that takes one"),
         Gives::Rounds(gun, _) if buyer.holds != gun => Some("Hold the gun it is for"),
-        Gives::Look(seed) if buyer.look == seed => Some("You are wearing it"),
+        Gives::Weapon(id, 0) if lost(id, 0) => Some("You have one"),
+        Gives::Thrown(id, n) | Gives::Weapon(id, n) | Gives::Rounds(id, n) if lost(id, n) => Some("You cannot carry that many"),
         _ => None,
     }
 }
@@ -152,7 +199,10 @@ pub fn refusal(gives: Gives, buyer: &Buyer) -> Option<&'static str> {
 pub fn rows(kind: Kind, buyer: &Buyer, free: bool) -> Vec<Row> {
     let note = |gives| match gives {
         Gives::Health(h) => format!("+{h} health"),
-        Gives::Vest => "Full armour".into(),
+        Gives::Vest => format!("Armour up to {FULL_VEST}"),
+        Gives::Plates => format!("Armour up to {FULL_PLATES}"),
+        Gives::Silencer => format!("Goes on the {}", buyer.fits.silencer.unwrap_or_default()),
+        Gives::Magazine => format!("Goes in the {}", buyer.fits.magazine.unwrap_or_default()),
         Gives::Weapon(_, n) if n > 0 => format!("With {n} rounds"),
         _ => String::new(),
     };
@@ -160,5 +210,10 @@ pub fn rows(kind: Kind, buyer: &Buyer, free: bool) -> Vec<Row> {
         let (price, house) = if free { (0, "On the house · ") } else { (g.price, "") };
         Row::new(g.id, g.name, price).note(format!("{house}{}", note(g.gives))).refused(refusal(g.gives, buyer))
     };
-    sold_at(kind).iter().map(row).collect()
+    // With a gun in hand the shelf shows its rounds, and not those of all the others.
+    let ours = |g: &&Goods| matches!(g.gives, Gives::Rounds(gun, _) if gun == buyer.holds);
+    let other = |g: &&Goods| matches!(g.gives, Gives::Rounds(..)) && !ours(g);
+    let some = sold_at(kind).iter().any(|g| ours(&g));
+    let shelf = sold_at(kind).iter().filter(|g| !(some && other(g))).map(row);
+    fitting(kind).into_iter().chain(shelf).collect()
 }

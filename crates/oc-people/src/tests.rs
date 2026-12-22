@@ -237,6 +237,27 @@ fn ten_minutes_in_the_street() {
     assert!(sat > 0 && talked > 0, "nobody used the bench, or nobody talked");
 }
 
+/// A driver who left the car in the middle of the road, on the far side of it.
+#[test]
+fn somebody_in_the_road_walks_round_the_car_beside_them() {
+    for x in [34.2, 35.6] {
+        let mut s = Sim::new();
+        let car = Car { id: 77, at: Vec2::new(35.0, 3.0), way: Vec2::X, velocity: Vec2::ZERO, half: Vec2::new(1.0, 2.1) };
+        s.cars.push(car);
+        let id = s.add(Vec2::new(x, 1.6), |_| true, false);
+        for _ in 0..240 {
+            s.step(1.0 / 30.0);
+            // Core keeps people outside the metal.
+            let m = s.crowd.get_mut(id).unwrap();
+            let out = m.at - m.at.clamp(car.at - Vec2::new(2.1, 1.0), car.at + Vec2::new(2.1, 1.0));
+            if out.length() < RADIUS {
+                m.at += out.normalize_or(Vec2::NEG_Y) * (RADIUS - out.length());
+            }
+        }
+        assert!(!s.streets.on_road(s.at(id), 0.0), "from {x}: still at {}", s.at(id));
+    }
+}
+
 #[test]
 fn two_people_pass_each_other() {
     let mut s = Sim::new();
@@ -310,6 +331,8 @@ fn tempers_differ() {
     assert_eq!(r(Sort::Commuter, Weapon, 8.0), BackOff);
     assert_eq!(r(Sort::Student, Weapon, 12.0), Look);
     assert_eq!(react(Sort::Regular, 0.9, Weapon, 8.0, 0.5), Look);
+    // A mask makes them wary; nobody runs.
+    assert_eq!([r(Sort::Shopper, Mask, 5.0), r(Sort::Regular, Mask, 5.0), r(Sort::Shopper, Mask, 9.5)], [BackOff, Look, Ignore]);
     for who in [Sort::Commuter, Sort::Student, Sort::Regular, Sort::Shopper] {
         assert_eq!(r(who, Shot, 20.0), Flee);
         assert_eq!(react(who, 0.5, Shot, 5.0, 0.01), Cower);
@@ -1057,4 +1080,47 @@ fn some_eat_on_a_bench_at_noon() {
         })
     };
     assert!(eats(12.5, 300) && !eats(15.0, 60));
+}
+
+#[test]
+fn the_player_can_talk_overhear_and_be_noticed() {
+    use crate::meet::How;
+    let mut s = Sim::new();
+    let ids: Vec<Id> = [30.0, 31.2, 40.0].map(|x| s.sort(Vec2::new(x, -8.5), Sort::Commuter)).into();
+    s.player = Player { at: Vec2::new(30.0, -10.0), on_foot: true, ..s.player };
+    s.step(0.03);
+    for (who, with) in [(ids[0], ids[1]), (ids[1], ids[0])] {
+        s.crowd.get_mut(who).unwrap().start(Doing::Talk(with), s.now, 40.0);
+    }
+    let near = s.crowd.nearby(&s.player, Vec2::Y, &s.streets);
+    assert_eq!(near.facing.map(|m| m.id), Some(ids[0]));
+    assert_eq!(near.pair.map(|(a, b)| (a.id, b.id)), Some((ids[0], ids[1])));
+    assert_eq!((near.listens, near.ahead), (None, None));
+    // Not behind the player's back, and not from a car.
+    assert_eq!(s.crowd.nearby(&s.player, -Vec2::Y, &s.streets).facing, None);
+    let driving = Player { on_foot: false, ..s.player };
+    assert_eq!(s.crowd.nearby(&driving, Vec2::Y, &s.streets), Default::default());
+
+    // One turns to the player and stands; then goes on.
+    let hero = (HERO, s.player.at);
+    s.crowd.treat(s.now, &s.streets, hero, ids[0], How::Listen(20.0));
+    s.run(2.0);
+    assert_eq!(s.crowd.nearby(&s.player, Vec2::Y, &s.streets).listens, Some(ids[0]));
+    s.crowd.treat(s.now, &s.streets, hero, ids[0], How::Leave);
+    assert_eq!(s.doing(ids[0]), Doing::Walk);
+    // Rude words have their price, but not for somebody who is running already.
+    s.crowd.treat(s.now, &s.streets, hero, ids[0], How::ComeAt);
+    assert_eq!(s.doing(ids[0]), Doing::Fight(HERO));
+    s.crowd.treat(s.now, &s.streets, hero, ids[0], How::Leave);
+    assert_eq!(s.doing(ids[0]), Doing::Fight(HERO));
+
+    // Somebody who walks, with the player two metres behind at the same pace.
+    let m = s.crowd.get_mut(ids[2]).unwrap();
+    m.start(Doing::Walk, s.now, 0.0);
+    m.velocity = Vec2::X * 1.3;
+    let at = m.at;
+    let behind = Player { at: at - Vec2::X * 2.0, velocity: Vec2::X * 1.3, ..s.player };
+    assert_eq!(s.crowd.nearby(&behind, Vec2::X, &s.streets).ahead.map(|m| m.id), Some(ids[2]));
+    let stands = Player { velocity: Vec2::ZERO, ..behind };
+    assert_eq!(s.crowd.nearby(&stands, Vec2::X, &s.streets).ahead, None);
 }
