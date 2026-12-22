@@ -15,8 +15,7 @@ pub enum Place {
     Mask,
 }
 impl Place {
-    pub const ALL: [Place; 8] =
-        [Place::Top, Place::Jacket, Place::Legs, Place::Shoes, Place::Hat, Place::Glasses, Place::Set, Place::Mask];
+    pub const ALL: [Place; 8] = [Place::Top, Place::Jacket, Place::Legs, Place::Shoes, Place::Hat, Place::Glasses, Place::Set, Place::Mask];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -137,13 +136,8 @@ const BASICS: &[Colour] = &[
     plain("mustard", 0xe2c04c),
     plain("rose", 0xb06a93),
 ];
-const SHIRTS: &[Colour] = &[
-    plain("light blue", 0xc7d8e6),
-    plain("cream", 0xf0ead8),
-    plain("mint", 0xcfe0cb),
-    plain("brick", 0x9a4a3a),
-    plain("navy", 0x2c3e5a),
-];
+const SHIRTS: &[Colour] =
+    &[plain("light blue", 0xc7d8e6), plain("cream", 0xf0ead8), plain("mint", 0xcfe0cb), plain("brick", 0x9a4a3a), plain("navy", 0x2c3e5a)];
 const STRIPES: &[Colour] = &[
     c("white and blue", 0xe9e2cf, 0x3c5a99),
     c("white and red", 0xe9e2cf, 0xb8453a),
@@ -179,8 +173,10 @@ const SUITS: &[Colour] = &[
     c("cream", 0xc9b78f, 0x5b4c3c),
     c("light grey", 0x9aa0a8, 0x33405a),
 ];
-const COATS: &[Colour] = &[plain("camel", 0x8a6f4c), plain("grey", 0x46505c), plain("wine", 0x7a3b3b), plain("moss", 0x55614a), plain("sand", 0xc2b08c)];
-const DENIM: &[Colour] = &[plain("blue", 0x35496b), plain("light", 0x5e7694), plain("dark", 0x26334b), plain("black", 0x2a2b30), plain("grey", 0x7c8590)];
+const COATS: &[Colour] =
+    &[plain("camel", 0x8a6f4c), plain("grey", 0x46505c), plain("wine", 0x7a3b3b), plain("moss", 0x55614a), plain("sand", 0xc2b08c)];
+const DENIM: &[Colour] =
+    &[plain("blue", 0x35496b), plain("light", 0x5e7694), plain("dark", 0x26334b), plain("black", 0x2a2b30), plain("grey", 0x7c8590)];
 const CHINOS: &[Colour] =
     &[plain("sand", 0xb09a70), plain("brown", 0x5b4c3c), plain("navy", 0x2c3e5a), plain("olive", 0x5a5f52), plain("stone", 0xc9c2b0)];
 const WORK: &[Colour] = &[plain("charcoal", 0x30343a), plain("khaki", 0x7a6a50), plain("green", 0x3f5a40), plain("blue", 0x33405a)];
@@ -200,7 +196,8 @@ const HATS: &[Colour] = &[
     c("cream", 0xe9e2cf, 0x9a3550),
     c("black", 0x26282e, 0x7c8590),
 ];
-const FELTS: &[Colour] = &[c("brown", 0x5a4632, 0x2c323c), c("grey", 0x6a6e76, 0x26282e), c("black", 0x2a2b30, 0x7a2f38), c("sand", 0xb09a70, 0x5a3b28)];
+const FELTS: &[Colour] =
+    &[c("brown", 0x5a4632, 0x2c323c), c("grey", 0x6a6e76, 0x26282e), c("black", 0x2a2b30, 0x7a2f38), c("sand", 0xb09a70, 0x5a3b28)];
 const RIMS: &[Colour] = &[plain("black", 0x1c1c20), plain("brown", 0x5a3520), plain("red", 0x9a3030), plain("gold", 0xb08a3c)];
 const LENSES: &[Colour] = &[plain("black", 0x1c1c20), plain("brown", 0x4a2e20), plain("blue", 0x2f5a8a), plain("green", 0x2f7f6b)];
 const CLOTHS: &[Colour] = &[plain("wine", 0x9a3550), plain("black", 0x26282e), plain("blue", 0x3c5a99), plain("grey", 0x7c8590)];
@@ -231,7 +228,10 @@ pub static PIECES: [Piece; 64] = [
     piece(P::Jacket, "team-jacket", "Team jacket", S::Jacket, 55, HATS),
     neat(piece(P::Jacket, "blazer", "Blazer", S::Suit, 80, SUITS), 2),
     neat(piece(P::Jacket, "suit-jacket", "Suit jacket", S::Suit, 110, SUITS), 2),
-    neat(piece(P::Jacket, "evening", "Evening jacket", S::Suit, 160, &[c("black", 0x1f2026, 0xe9e2cf), c("midnight", 0x232c44, 0x1c1c20)]), 2),
+    neat(
+        piece(P::Jacket, "evening", "Evening jacket", S::Suit, 160, &[c("black", 0x1f2026, 0xe9e2cf), c("midnight", 0x232c44, 0x1c1c20)]),
+        2,
+    ),
     neat(piece(P::Jacket, "coat", "Long coat", S::Coat, 85, COATS), 1),
     piece(P::Jacket, "raincoat", "Raincoat", S::Coat, 38, &[plain("yellow", 0xe2b83c), plain("green", 0x2f5d4a), plain("navy", 0x2c3e5a)]),
     piece(P::Jacket, "parka", "Parka", S::Coat, 70, WORK),
@@ -252,7 +252,14 @@ pub static PIECES: [Piece; 64] = [
     neat(piece(P::Shoes, "loafers", "Polished shoes", S::Shoe, 55, LEATHER), 2),
     neat(piece(P::Shoes, "deck-shoes", "Deck shoes", S::Shoe, 40, &[c("tan", 0x9a6a3c, 0xe9e2cf), c("navy", 0x2c3e5a, 0xe9e2cf)]), 1),
     piece(P::Shoes, "sandals", "Sandals", S::Sandals, 16, LEATHER),
-    piece(P::Shoes, "rain-boots", "Rain boots", S::Boots, 22, &[plain("green", 0x2f5d4a), plain("yellow", 0xe2b83c), plain("red", 0xb8453a)]),
+    piece(
+        P::Shoes,
+        "rain-boots",
+        "Rain boots",
+        S::Boots,
+        22,
+        &[plain("green", 0x2f5d4a), plain("yellow", 0xe2b83c), plain("red", 0xb8453a)],
+    ),
     piece(P::Hat, "cap", "Cap", S::Cap, 12, HATS),
     piece(P::Hat, "beanie", "Beanie", S::Beanie, 10, HATS),
     piece(P::Hat, "bucket", "Bucket hat", S::Bucket, 14, HATS),
@@ -263,18 +270,63 @@ pub static PIECES: [Piece; 64] = [
     piece(P::Glasses, "round", "Round glasses", S::Round, 24, RIMS),
     piece(P::Glasses, "dark", "Sunglasses", S::Dark, 25, LENSES),
     piece(P::Glasses, "visor", "Cycling glasses", S::Wide, 35, LENSES),
-    striped(set("swim-shorts", "Long swim shorts and top", S::Swim, S::Shorts, 26, &[c("blue", 0x3f86a8, 0x33405a), c("red", 0xb8453a, 0x2c323c), c("green", 0x2f7f6b, 0xe2c04c)])),
-    set("swim-suit", "Full swimsuit", S::Swim, S::Trousers, 34, &[c("black", 0x26282e, 0x26282e), c("navy", 0x2c3e5a, 0x2c3e5a), c("teal", 0x2f7f6b, 0x26282e)]),
-    set("swim-knee", "Knee-length swimsuit", S::Swim, S::Shorts, 30, &[c("navy", 0x2c3e5a, 0x2c3e5a), c("red", 0xb8453a, 0xb8453a), c("violet", 0x6a4f9a, 0x26282e)]),
-    set("swim-dress", "Swim dress", S::Swim, S::Skirt, 32, &[c("teal", 0x2f7f6b, 0x2f7f6b), c("black", 0x2c323c, 0x2c323c), c("rose", 0xb06a93, 0x6a4f9a)]),
+    striped(set(
+        "swim-shorts",
+        "Long swim shorts and top",
+        S::Swim,
+        S::Shorts,
+        26,
+        &[c("blue", 0x3f86a8, 0x33405a), c("red", 0xb8453a, 0x2c323c), c("green", 0x2f7f6b, 0xe2c04c)],
+    )),
+    set(
+        "swim-suit",
+        "Full swimsuit",
+        S::Swim,
+        S::Trousers,
+        34,
+        &[c("black", 0x26282e, 0x26282e), c("navy", 0x2c3e5a, 0x2c3e5a), c("teal", 0x2f7f6b, 0x26282e)],
+    ),
+    set(
+        "swim-knee",
+        "Knee-length swimsuit",
+        S::Swim,
+        S::Shorts,
+        30,
+        &[c("navy", 0x2c3e5a, 0x2c3e5a), c("red", 0xb8453a, 0xb8453a), c("violet", 0x6a4f9a, 0x26282e)],
+    ),
+    set(
+        "swim-dress",
+        "Swim dress",
+        S::Swim,
+        S::Skirt,
+        32,
+        &[c("teal", 0x2f7f6b, 0x2f7f6b), c("black", 0x2c323c, 0x2c323c), c("rose", 0xb06a93, 0x6a4f9a)],
+    ),
     piece(P::Mask, "scarf", "Folded scarf", S::Cloth, 8, CLOTHS),
     piece(P::Mask, "ski-mask", "Knitted hood", S::Knitted, 12, CLOTHS),
-    piece(P::Mask, "carnival", "Carnival face", S::Painted, 20, &[plain("white", 0xe9e2cf), plain("gold", 0xd0a84c), plain("sky", 0x9fc0d4)]),
+    piece(
+        P::Mask,
+        "carnival",
+        "Carnival face",
+        S::Painted,
+        20,
+        &[plain("white", 0xe9e2cf), plain("gold", 0xd0a84c), plain("sky", 0x9fc0d4)],
+    ),
     // Not for sale: from missions, or from a van.
     set("stewards", "Stewards' uniform", S::Shirt, S::Trousers, 0, &[c("white and green", 0xe8e8e2, 0x2f4a38)]),
     set("field", "Field coat without badges", S::Coat, S::Cargo, 0, &[c("dry grass", 0x8a855c, 0x6b7350)]),
     set("overalls", "Cleaner's overalls", S::Shirt, S::Bib, 0, &[c("pale blue", 0x8fa8b8, 0x4a6a80)]),
-    neat(set("deck-hand", "Deck hand's whites", S::Polo, S::Trousers, 65, &[c("white and navy", 0xf0ead8, 0x2c3e5a), c("all white", 0xf0ead8, 0xe4e1d8)]), 1),
+    neat(
+        set(
+            "deck-hand",
+            "Deck hand's whites",
+            S::Polo,
+            S::Trousers,
+            65,
+            &[c("white and navy", 0xf0ead8, 0x2c3e5a), c("all white", 0xf0ead8, 0xe4e1d8)],
+        ),
+        1,
+    ),
 ];
 
 pub fn find(id: &str) -> Option<usize> {

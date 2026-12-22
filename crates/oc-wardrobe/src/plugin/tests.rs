@@ -1,0 +1,111 @@
+//! The plugin in a world with a player and a car.
+
+use super::*;
+
+struct Game(App, Entity);
+
+impl Game {
+    fn new() -> Game {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        app.add_message::<Pay>().add_message::<PlaySound>().add_message::<Notice>().add_message::<Saving>().add_message::<Restored>();
+        app.add_message::<MissionStarted>().add_message::<MissionEnded>();
+        use Phase::*;
+        app.configure_sets(Update, (Input, Think, Move, Contact, React, Show).chain());
+        app.init_resource::<Menu>().init_resource::<Pressed>().init_resource::<Prompt>().init_resource::<Wanted>();
+        app.init_resource::<Held>().init_resource::<SaveParts>().insert_resource(Wallet { cash: 100 });
+        app.insert_resource(Clock { seconds: 10.0, dt: 0.05, day: 1, hour: 12.0 });
+        app.add_plugins(WardrobePlugin);
+        let begin = |mut p: ResMut<Prompt>, mut c: ResMut<Clock>| {
+            *p = Prompt::default();
+            c.seconds += 0.05;
+        };
+        app.add_systems(Update, begin.in_set(Input));
+        app.add_systems(Update, (|mut p: ResMut<Pressed>| p.just.clear()).after(Show));
+        let me = app.world_mut().spawn((Player, Body::default())).id();
+        app.update();
+        Game(app, me)
+    }
+    fn press(&mut self, actions: &[Action]) {
+        for a in actions {
+            self.0.world_mut().resource_mut::<Pressed>().just = vec![*a];
+            self.0.update();
+        }
+    }
+    fn send<M: Message>(&mut self, message: M) {
+        self.0.world_mut().write_message(message);
+        self.0.update();
+    }
+    fn res<R: Resource>(&self) -> &R {
+        self.0.world().resource::<R>()
+    }
+}
+
+#[test]
+fn bought_in_the_shop_worn_in_the_street_and_kept_in_the_save() {
+    use Action::*;
+    let mut g = Game::new();
+    let first = g.res::<Worn>().0;
+    g.send(Open::Shop);
+    assert_eq!((g.res::<Menu>().owner.as_str(), g.res::<Pressed>().focus), (US, Focus::Menu));
+    // The hats, and the first of them after "Nothing".
+    g.press(&[Down, Down, Down, Down, Accept, Down]);
+    assert!(g.res::<Mirror>().0.is_some_and(|t| t.near && t.shown.hat.is_some()));
+    assert_eq!(g.res::<Worn>().0, first);
+    g.press(&[Accept, Accept, Back, Back]);
+    assert_eq!((g.res::<Pressed>().focus, g.res::<Mirror>().0), (Focus::Game, None));
+    assert!(g.res::<Menu>().owner.is_empty() && g.res::<Worn>().0.hat.is_some());
+    assert_eq!(g.res::<Impression>().marks.head.0, 0x1f2a3c);
+    g.send(Saving);
+    let part = g.res::<SaveParts>().0[US].clone();
+    // A new game has no part of ours.
+    g.0.world_mut().resource_mut::<SaveParts>().0.clear();
+    g.send(Restored);
+    assert_eq!(g.res::<Worn>().0, first);
+    g.0.world_mut().resource_mut::<SaveParts>().0.insert(US.into(), part);
+    g.send(Restored);
+    assert!(g.res::<Worn>().0.hat.is_some());
+}
+
+#[test]
+fn the_boot_of_an_own_car_opens_the_wardrobe_unless_the_police_look() {
+    let mut g = Game::new();
+    // It points away from the player, who stands right behind it.
+    let body = Body { at: Vec3::new(0.0, 0.0, 2.7), half: Vec3::new(0.9, 0.7, 2.2), ..default() };
+    let car = g.0.world_mut().spawn((body, Vehicle::default())).id();
+    let wait = |g: &mut Game| (0..6).for_each(|_| g.0.update());
+    wait(&mut g);
+    assert!(g.res::<Prompt>().text.is_empty(), "somebody else's car");
+    g.0.world_mut().get_mut::<Vehicle>(car).unwrap().keeper = Keeper::Player;
+    wait(&mut g);
+    assert_eq!(g.res::<Prompt>().text, "E  CHANGE CLOTHES");
+    *g.0.world_mut().resource_mut::<Wanted>() = Wanted { stars: 1, seen: true, ..default() };
+    g.press(&[Action::Interact]);
+    assert!(g.res::<Menu>().owner.is_empty());
+    g.0.world_mut().resource_mut::<Wanted>().seen = false;
+    g.press(&[Action::Interact]);
+    assert_eq!(g.res::<Menu>().title, "Wardrobe");
+    // Whoever is carried off has no page.
+    let me = g.1;
+    g.0.world_mut().get_mut::<Body>(me).unwrap().at = Vec3::X * 9.0;
+    g.0.update();
+    assert!(g.res::<Menu>().owner.is_empty() && g.res::<Pressed>().focus == Focus::Game);
+}
+
+#[test]
+fn a_uniform_is_put_on_for_its_goals_and_the_old_clothes_come_back() {
+    let mut g = Game::new();
+    let first = g.res::<Worn>().0;
+    let goal = |g: &mut Game, mission: &str, goal: usize| {
+        *g.0.world_mut().resource_mut::<Part>() = Part { mission: mission.into(), goal };
+        g.0.update();
+    };
+    goal(&mut g, "completion-day", 6);
+    goal(&mut g, "completion-day", 9);
+    assert_eq!(g.res::<Worn>().0, first);
+    goal(&mut g, "the-ledger", 0);
+    goal(&mut g, "the-ledger", 2);
+    assert_eq!(g.res::<Worn>().0.top.main, 0xe8e8e2);
+    goal(&mut g, "the-ledger", 6);
+    assert_eq!(g.res::<Worn>().0, first);
+}

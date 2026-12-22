@@ -63,7 +63,7 @@ The airfield is west of the city, at the end of the road through the fields; an 
 
 The story begins on the phone: when it rings, take it out with T and answer. It goes on the same way, and the phone also keeps messages and other jobs.
 
-Nine shops can be bought at their own counters, where the money they earn is also collected. Four homes are for sale too, each with a bed to save the game in, and a broker on the quay sells boats and aircraft. [docs/ECONOMY.md](docs/ECONOMY.md) has the prices.
+Nine shops can be bought at their own counters, where the money they earn is also collected. Four homes are for sale too, each with a bed to save the game in, and a broker on the quay sells boats and aircraft. Thread & Tack sells clothes and the barber does hair, beards and tattoos; what you own hangs in every home of yours and goes with you in the boot of your car. The police look for the clothes that were described, so changing where nobody sees it helps. [docs/ECONOMY.md](docs/ECONOMY.md) has the prices.
 
 From two stars on the police have boats out on the bay, and they warn before they shoot.
 

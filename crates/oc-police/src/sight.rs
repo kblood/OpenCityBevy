@@ -106,7 +106,8 @@ impl Sighting {
         if in_view {
             let t = ((distance - AWARE) / (range - AWARE).max(1.0)).clamp(0.0, 1.0);
             let sure_now = hint.shooting || hint.lit;
-            self.sure = if sure_now { 1.0 } else { (self.sure + dt / ((BUILD.0 + (BUILD.1 - BUILD.0) * t) * (1.0 + hint.unlike))).min(1.0) };
+            self.sure =
+                if sure_now { 1.0 } else { (self.sure + dt / ((BUILD.0 + (BUILD.1 - BUILD.0) * t) * (1.0 + hint.unlike))).min(1.0) };
             self.close = if distance <= CLOSE_LOOK.1 { self.close + dt } else { (self.close - dt).max(0.0) };
             let by_face = !hint.faceless && self.close >= CLOSE_LOOK.0 * (1.0 + hint.unlike);
             if sure_now || (self.sure >= 1.0 && (hint.fits || by_face)) {

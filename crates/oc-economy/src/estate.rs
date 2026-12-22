@@ -107,7 +107,9 @@ impl Business {
 
 /// True when there is anything to do at the counter of this shop.
 pub fn serves(shop: &Shop) -> bool {
-    !goods::sold_at(shop.kind).is_empty() || matches!(shop.kind, Kind::Dealer | Kind::TowLot | Kind::Broker | Kind::Clothes) || business(shop.id).is_some()
+    !goods::sold_at(shop.kind).is_empty()
+        || matches!(shop.kind, Kind::Dealer | Kind::TowLot | Kind::Broker | Kind::Clothes)
+        || business(shop.id).is_some()
 }
 
 /// A place to rest and save. The garage with the same id belongs to it.

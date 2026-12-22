@@ -1,7 +1,7 @@
 # Money: what comes in, what it goes to
 
 A day of the game is 48 minutes. The numbers of the first table are estimates from the rules and the length of a trip, not measured
-in play. Everything in the second is a constant in `crates/oc-economy`; the test `prices_fit_what_he_earns` keeps the shape.
+in play. Everything in the second is a constant in `crates/oc-economy`, or for clothes and hair in `crates/oc-wardrobe`; the test `prices_fit_what_he_earns` keeps the shape.
 
 ## What ten minutes bring
 
@@ -25,7 +25,9 @@ in play. Everything in the second is a constant in `crates/oc-economy`; the test
 |---|---|---|
 | Food, first aid | $1–25 | |
 | Weapons, vest | $25–420, $60 | up to a quarter |
-| Clothes, repair, respray, tow lot | $40, $90, $120, $150 | |
+| Clothes | $8–160 a piece, in all its colours | up to a tenth |
+| Haircut, hair colour, beard, tattoo | $15, $20, $8, $45 (bare arm again $30) | |
+| Repair, respray, tow lot | $90, $120, $150 | |
 | Hospital, bail | $75, $150 | |
 | Cars | $240–1,150 | up to a half |
 | Boats | $900 jet ski, $1,900 airboat, $2,600 RIB, $4,200 speedboat, $7,500 sloop, $9,500 trawler, $24,000 cruiser | half to 13 |
