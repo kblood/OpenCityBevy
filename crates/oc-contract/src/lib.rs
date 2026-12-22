@@ -847,4 +847,14 @@ mod tests {
         p.offer(3, "middle");
         assert_eq!(p.text, "high");
     }
+
+    #[test]
+    fn smell_goes_with_the_wind_and_no_farther() {
+        let hunt = Hunt { scent: Vec2::new(0.0, 60.0), ..Hunt::default() };
+        let smells = |x: f32, z: f32| hunt.smells(Vec2::ZERO, Vec2::new(x, z));
+        assert!(smells(0.0, 10.0) > smells(0.0, 40.0) && smells(0.0, 40.0) > 0.0);
+        // Against the wind, across it, and too far off.
+        assert_eq!([smells(0.0, -5.0), smells(20.0, 0.0), smells(0.0, 61.0)], [0.0; 3]);
+        assert_eq!(Hunt::default().smells(Vec2::ZERO, Vec2::Y), 0.0);
+    }
 }
