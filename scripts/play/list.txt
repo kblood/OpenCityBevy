@@ -122,3 +122,12 @@ play/people-sunniva.txt 300
 play/people-dolores.txt 300
 play/people-emeric.txt 300
 play/people-hattie.txt 300
+play/dog.txt 300
+play/gators.txt 260
+play/gators-stray.txt 220
+play/gators-night.txt 260
+play/intro.txt 300
+play/intro-skip.txt 300
+play/films-short.txt 300
+play/films-ends.txt 300
+play/acts.txt 300
