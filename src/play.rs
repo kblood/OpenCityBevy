@@ -228,6 +228,8 @@ struct Play {
     steps: VecDeque<String>,
     t: f32,
     first: bool,
+    /// How high the feet have to be beside an animal in the water.
+    depth: Option<f32>,
     keys: Vec<KeyCode>,
     buttons: Vec<MouseButton>,
     /// Kept down until `grip off`.
@@ -1488,21 +1490,27 @@ fn act(
                     let bed = |p: Vec2| w.game.solids.shore.map_or(0.0, |s| (s.bed)(p));
                     // An alligator is looked at from the surface, too.
                     let dives = word(3) != "top" && oc_sealife::kinds::Kind::all().any(|k| k.name() == word(1));
-                    let spot = look.sealife.view(b.at, w.at(), number(2, 5.0), &bed).filter(|_| dives);
-                    let feet = spot.map_or(w.me.at.y, |p| p.y - 1.0);
-                    let off = feet - w.me.at.y;
+                    // Who is set down begins at the surface and dives with 1.25 m a second. Whales go on meanwhile: to where they will be.
+                    let drift = look.sealife.drift(word(1));
+                    let down = (oc_sealife::places::level(flat(b.at)) - 0.5 - b.at.y).max(0.0) / 1.25;
+                    let later = if dives { b.at + Vec3::new(drift.x, 0.0, drift.y) * down } else { b.at };
+                    let spot = look.sealife.view(later, w.at(), number(2, 5.0), &bed).filter(|_| dives);
+                    if first || drift == Vec2::ZERO {
+                        play.depth = spot.map(|p| p.y - 1.0);
+                    }
+                    let off = play.depth.map_or(0.0, |y| y - w.me.at.y);
                     if first {
                         let side = (w.at() - flat(b.at)).normalize_or(Vec2::NEG_X) * number(2, 5.0);
-                        let at = spot.map_or(flat(b.at) + side, flat);
-                        let way = flat(b.at) - at;
+                        let at = spot.map_or(flat(later) + side, flat);
+                        let way = flat(later) - at;
                         place = Some((at, way.x.atan2(way.y)));
                     } else if t > 0.3 && off.abs() < 0.4 {
                         done = Some(true);
-                    } else if spot.is_some() {
+                    } else if play.depth.is_some() {
                         // Who has just been set down floats up unless they dive at once.
                         hands.keys.push(if t < 0.3 || off < 0.0 { KeyCode::KeyC } else { KeyCode::Space });
                     }
-                    done = done.or((t > 6.0).then_some(false));
+                    done = done.or((t > 14.0).then_some(false));
                 }
                 Some(b) => {
                     place = watch::place_near(&w.game.solids, &b, number(2, 5.0));
@@ -2302,6 +2310,7 @@ impl Plugin for PlayPlugin {
                 steps: script.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(String::from).collect(),
                 t: 0.0,
                 first: true,
+                depth: None,
                 keys: Vec::new(),
                 buttons: Vec::new(),
                 grip: Vec::new(),

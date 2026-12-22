@@ -5,6 +5,7 @@ use crate::{
     geo::{Luck, ahead, ease, facing, flat, lift, turn, wrap, yaw_of},
     kinds::Kind::{self, *},
     places::level,
+    school::{SELDOM, over_there},
     senses::{Guest, News, Senses, Threat, Told},
 };
 use glam::{Vec2, Vec3};
@@ -52,6 +53,8 @@ pub struct Loner {
     again: f32,
     /// Held by an old net.
     pub netted: bool,
+    /// The time that somebody far away still has to catch up with.
+    owed: f32,
     luck: Luck,
 }
 
@@ -105,6 +108,8 @@ impl Loner {
             wait: luck.between(1.0, 8.0),
             again: luck.between(20.0, 80.0),
             netted: false,
+            // Not all of them at the same step.
+            owed: home.x.rem_euclid(1.0) * SELDOM * 0.6,
             luck,
         }
     }
@@ -127,6 +132,13 @@ impl Loner {
     }
 
     pub fn step(&mut self, s: &Senses, threats: &[Threat], dt: f32, told: &mut Told) {
+        self.owed += dt;
+        // A shot is heard in one frame only.
+        let calm = s.loud.is_empty() && !matches!(self.mind, Mind::Flee(_) | Mind::Flash);
+        if self.owed < SELDOM && calm && over_there(self.at, s.eye.at, self.kind.facts().pace) {
+            return;
+        }
+        let dt = std::mem::take(&mut self.owed);
         self.wait -= dt;
         self.again -= dt;
         // A shot or a blast: everybody hides or goes. Nobody is ever hurt for good.

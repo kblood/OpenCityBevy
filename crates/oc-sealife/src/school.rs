@@ -11,9 +11,13 @@ use crate::{
 use glam::{Vec2, Vec3};
 use std::f32::consts::{PI, TAU};
 
-/// Schools farther from the camera than this take longer steps, of so many seconds.
-const OVER_THERE: f32 = 22.0;
-const SELDOM: f32 = 0.099;
+/// Whoever is over there takes longer steps, of so many seconds.
+pub const SELDOM: f32 = 0.099;
+/// So far from the camera that a longer step of somebody with this pace is not seen: hardly more than a point of the picture.
+pub fn over_there(at: Vec3, eye: Vec3, pace: f32) -> bool {
+    let far = (8.0 + 16.0 * pace).min(22.0);
+    at.distance_squared(eye) > far * far
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct Fish {
@@ -99,14 +103,13 @@ impl School {
     }
 
     pub fn step(&mut self, s: &Senses, threats: &[Threat], dt: f32) {
-        // Over there a fish is two pixels long, and ten steps a second are enough for it.
+        let pace = self.kind.facts().pace;
         self.owed += dt;
-        if self.owed < SELDOM && self.steps > 0 && self.middle.distance_squared(s.eye.at) > OVER_THERE * OVER_THERE {
+        if self.owed < SELDOM && self.steps > 0 && self.fear < 0.2 && s.loud.is_empty() && over_there(self.middle, s.eye.at, pace) {
             return;
         }
         let dt = std::mem::take(&mut self.owed);
         self.steps += 1;
-        let pace = self.kind.facts().pace;
         // The reef's own sleep at night, close to the rock; the others go on more slowly.
         let sleeps = s.night() && self.kind.facts().reef;
         self.since += dt;

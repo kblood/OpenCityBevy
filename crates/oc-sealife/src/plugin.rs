@@ -124,6 +124,10 @@ impl Sealife {
         let kind = Kind::all().find(|k| k.name() == name)?;
         self.life.nearest(kind, to)
     }
+    /// How fast a kind goes on its way, if that never changes: only the whales do so. For scripts, to be there before them.
+    pub fn drift(&self, name: &str) -> Vec2 {
+        if name == Kind::Whale.name() { self.life.pod.drift() } else { Vec2::ZERO }
+    }
     /// From where to look at it, for scripts: see [`Reef::view`].
     pub fn view(&self, at: Vec3, from: Vec2, gap: f32, bed: &dyn Fn(Vec2) -> f32) -> Option<Vec3> {
         self.kept.reef.view(at, from, gap, bed)

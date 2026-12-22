@@ -1,7 +1,7 @@
 //! All that swims in one frame, in one mesh with the vertex format of the game's material.
 
 use crate::{
-    body::{Face, Pose, Shape, bend},
+    body::{Face, Pose, Shape, bend, wave, waves},
     geo::lift,
     kinds::Kind,
 };
@@ -76,7 +76,18 @@ impl Batch {
         let turn = Mat3::from_quat(pose.turn);
         let sized = turn * pose.size;
         self.bent.clear();
-        self.bent.extend(shape.points.iter().map(|(p, limb)| (pose.at + sized * bend(kind, *p, *limb, pose)).to_array()));
+        if waves(kind) {
+            // Most points have a neighbour as far along the body, and the sine is what costs.
+            let (mut z, mut aside) = (f32::NAN, 0.0);
+            self.bent.extend(shape.points.iter().map(|(p, _)| {
+                if p.z != z {
+                    (z, aside) = (p.z, wave(p.z, pose));
+                }
+                (pose.at + sized * Vec3::new(p.x + aside, p.y, p.z)).to_array()
+            }));
+        } else {
+            self.bent.extend(shape.points.iter().map(|(p, limb)| (pose.at + sized * bend(kind, *p, *limb, pose)).to_array()));
+        }
         let bent = &self.bent;
         self.positions.extend(sides.iter().flat_map(|f| f.at.map(|i| bent[usize::from(i)])));
         self.normals.extend(sides.iter().flat_map(|f| [packed(turn * f.normal); 4]));

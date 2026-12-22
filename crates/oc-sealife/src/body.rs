@@ -57,6 +57,33 @@ impl Default for Pose {
     }
 }
 
+/// Whether nothing but the common wave of a fish's tail moves this kind.
+pub fn waves(kind: Kind) -> bool {
+    use Kind::*;
+    !matches!(
+        kind,
+        Eel | Moray
+            | Whale
+            | Manatee
+            | Ray
+            | Turtle
+            | FlyingFish
+            | Jelly
+            | Octopus
+            | Squid
+            | Crab
+            | Lobster
+            | Starfish
+            | Seahorse
+            | Flounder
+    )
+}
+/// How far that wave pushes aside whatever is so far along the body.
+pub fn wave(z: f32, pose: &Pose) -> f32 {
+    let behind = (0.5 - z).clamp(0.0, 1.0);
+    0.13 * pose.effort * behind * behind * (pose.phase + z * 3.4).sin()
+}
+
 /// Where a point of the resting shape goes.
 pub fn bend(kind: Kind, p: Vec3, limb: u8, pose: &Pose) -> Vec3 {
     use Kind::*;
@@ -120,7 +147,7 @@ pub fn bend(kind: Kind, p: Vec3, limb: u8, pose: &Pose) -> Vec3 {
         Seahorse => p + Vec3::Z * 0.04 * (p.y + 0.5) * phase.sin(),
         // A flat fish swims lying down.
         Flounder => p + Vec3::Y * 0.09 * effort * (0.2 + behind) * (phase + p.z * 6.0).sin(),
-        _ => Vec3::new(p.x + 0.13 * effort * behind * behind * (phase + p.z * 3.4).sin(), p.y, p.z),
+        _ => Vec3::new(p.x + wave(p.z, pose), p.y, p.z),
     }
 }
 

@@ -425,6 +425,10 @@ fn the_whales_blow_dive_and_leap_where_there_is_water() {
     });
     let blows = told.0.iter().filter(|n| matches!(n, News::Mist { .. })).count();
     assert!(blows > 60, "{blows}");
+    // One can tell where they will be.
+    let there = pod.middle() + pod.drift() * 8.0;
+    scene.with(|s| (0..240).for_each(|_| pod.step(s, DT, &mut told)));
+    assert!(pod.middle().distance(there) < 3.0, "{} but {there}", pod.middle());
     assert!(highest > 0.0, "nobody leaps: {highest}");
     assert!(lowest > 1.0, "{lowest} over the bed");
     // Their way keeps clear of the islands and of the shore.
