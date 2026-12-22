@@ -535,6 +535,14 @@ pub fn dive() -> Vec<f32> {
     make(1.2, |t| (deep() * 2.6 * (-t * 5.0).exp() + bubbles(t, &list) * 0.3) * envelope(t, 1.2, 0.02, 0.2))
 }
 
+/// The blood in the ears of somebody who holds their breath too long: two dull knocks.
+pub fn heartbeat() -> Vec<f32> {
+    let knock = |t: f32, hz: f32| {
+        if t < 0.0 { 0.0 } else { sine(hz * (1.0 - 0.25 * t.min(0.2) / 0.2), t) * (-t * 20.0).exp() * (t * 120.0).min(1.0) }
+    };
+    make(0.5, |t| (knock(t, 62.0) * 0.9 + knock(t - 0.18, 52.0) * 0.65) * envelope(t, 0.5, 0.004, 0.08))
+}
+
 /// One drop.
 pub fn drip() -> Vec<f32> {
     make(0.16, |t| bubbles(t, &[(0.0, 950.0), (0.05, 1300.0)]) * 0.5 * envelope(t, 0.16, 0.002, 0.03))

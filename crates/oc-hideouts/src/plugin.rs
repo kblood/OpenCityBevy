@@ -235,6 +235,10 @@ impl Out<'_, '_> {
     fn notice(&mut self, text: impl Into<String>) {
         self.notice.write(Notice { text: text.into(), big: false, answer: false });
     }
+    /// What came of something the player just did.
+    fn answer(&mut self, text: impl Into<String>) {
+        self.notice.write(Notice { text: text.into(), big: false, answer: true });
+    }
     fn sound(&mut self, name: &str, at: Vec3, volume: f32) {
         self.sound.write(PlaySound { name: name.into(), at: Some(at), volume, pitch: 1.0 });
     }

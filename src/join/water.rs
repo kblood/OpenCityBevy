@@ -13,7 +13,7 @@ use oc_combat::wants::HandsFull;
 use oc_contract::*;
 use oc_figures::{
     swim,
-    wants::{Afloat, Perch, Rides},
+    wants::{Afloat, Diver, Perch, Rides},
 };
 use oc_hideouts::wants::{Carries, LayBoat};
 use oc_hud::wants::{Bar, Bars, Swims};
@@ -37,6 +37,7 @@ impl Plugin for WaterJoin {
             (
                 (figures, hums, hands).after(Water::Moves).in_set(Phase::Move),
                 key_boat.in_set(Phase::Think),
+                diver.in_set(Phase::Think),
                 carried.before(core::move_all).in_set(Between::Drive),
                 (settle, deck, ride).chain().after(core::carry_seated).before(core::follow_player).in_set(Between::Drive),
                 dry_eye.after(core::follow_player).before(core::place_transforms).in_set(Between::Drive),
@@ -196,6 +197,17 @@ fn figures(mut commands: Commands, mut wet: Wet, mut riders: Query<(Entity, &Rid
         match old {
             Some(mut old) => *old = new,
             None => _ = commands.entity(who).try_insert(new),
+        }
+    }
+}
+
+/// The player wears the tank they have taken.
+fn diver(dive: Res<oc_water::deep::Dive>, me: Query<(Entity, Has<Diver>), With<Player>>, mut commands: Commands) {
+    for (who, wears) in &me {
+        match (dive.tank, wears) {
+            (true, false) => _ = commands.entity(who).try_insert(Diver),
+            (false, true) => _ = commands.entity(who).try_remove::<Diver>(),
+            _ => {}
         }
     }
 }

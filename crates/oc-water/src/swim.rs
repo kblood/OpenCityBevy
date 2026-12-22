@@ -12,6 +12,8 @@ pub const TREAD: f32 = 1.46;
 /// Seconds a full breath lasts, and how fast lungs and arms recover.
 const BREATH: f32 = 32.0;
 const GASP: f32 = 4.0;
+/// So many seconds before the end one begins to feel it.
+const SHORT: f32 = 11.0;
 const SPRINT: f32 = 26.0;
 const LONG_SWIM: f32 = 300.0;
 const REST: f32 = 40.0;
@@ -314,6 +316,11 @@ impl Swimmer {
     }
 
     /// The edge or ladder they climb during [`Way::Climb`]; `land` is where the feet will stand.
+    /// 0 while there is air enough, 1 with none left. It is about the last seconds, however long the breath lasts.
+    pub fn want(&self) -> f32 {
+        (1.0 - self.breath * BREATH * self.air / SHORT).clamp(0.0, 1.0)
+    }
+
     pub fn climbs(&self) -> Option<WayOut> {
         self.climb.map(|c| c.0)
     }

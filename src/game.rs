@@ -14,6 +14,7 @@ use crate::{
 use bevy::prelude::*;
 use oc_combat::wants::CoverView;
 use oc_contract::{Act, Clock, Dead, Focus, Notice, OffRoad, Pressed, Teleport, Town};
+use oc_hud::bindings::Bindings;
 use oc_police::wants::PlayerHeld;
 use oc_sky::wants::SkyOrder;
 use std::{
@@ -272,6 +273,8 @@ pub struct Eye {
     pub in_car: usize,
     /// Degrees the player wants to see more or less than usual.
     pub wider: f32,
+    /// For a player who does not bear it well: speed does not widen the view, and it does not lean with an aircraft.
+    pub steady: bool,
     /// Over the left shoulder.
     pub left: bool,
     /// Which way the car looked when the view over its bonnet was last placed.
@@ -379,6 +382,7 @@ impl Game {
                 in_car: 1,
                 left: false,
                 wider: 0.0,
+                steady: false,
                 car_yaw: None,
                 scope: None,
             },
@@ -517,9 +521,9 @@ impl Game {
         }
         // Aiming keeps its own, or the sights would be off.
         let wider = if aiming && self.driving.is_none() { 0.0 } else { self.eye.wider };
-        let fov = glass.unwrap_or(fov + wider);
+        let fov = glass.unwrap_or(if self.eye.steady { fov.min(60.0) } else { fov } + wider);
         self.eye.fov += (f32::to_radians(fov) - self.eye.fov) * ease(if self.eye.scope.is_some() { 12.0 } else { 5.0 });
-        self.eye.roll += (self.flight.map_or(0.0, |f| f.roll) - self.eye.roll) * ease(4.0);
+        self.eye.roll += (self.flight.filter(|_| !self.eye.steady).map_or(0.0, |f| f.roll) - self.eye.roll) * ease(4.0);
     }
 
     /// On their own feet: the camera belongs to the walker.
@@ -533,9 +537,10 @@ impl Game {
     }
 }
 
-/// Two keys of core's own, beside the player's bindings: N goes on to noon, dusk or midnight, U back to the street.
+/// Two keys of core's own, as long as the player has nothing else on them: N goes on to noon, dusk or midnight, U back to the street.
 fn switches(
     keys: Res<ButtonInput<KeyCode>>,
+    bindings: Option<Res<Bindings>>,
     pressed: Res<Pressed>,
     game: Res<Game>,
     clock: Res<Clock>,
@@ -548,15 +553,16 @@ fn switches(
     if !game.ready || pressed.focus != Focus::Game {
         return;
     }
-    if keys.just_pressed(KeyCode::KeyN) {
+    let free = |name: &str| bindings.as_ref().is_none_or(|b| !b.takes(name));
+    if keys.just_pressed(KeyCode::KeyN) && free("N") {
         let next = HOURS.iter().find(|h| h.0 > clock.hour + 0.1).unwrap_or(&HOURS[0]);
         sky.write(SkyOrder { hour: Some(next.0), weather: None, seconds: 0.0 });
-        notice.write(Notice { text: next.1.into(), big: false, answer: false });
+        notice.write(Notice { text: next.1.into(), big: false, answer: true });
     }
     // It is no way out of an arrest or of the hospital.
     let kept = police.is_some_and(|p| p.by.is_some() || p.hands_up)
         || people.get(game.me).is_ok_and(|(act, dead)| dead || matches!(act, Act::HandsUp | Act::Cuffed));
-    if keys.just_pressed(KeyCode::KeyU) && !kept {
+    if keys.just_pressed(KeyCode::KeyU) && free("U") && !kept {
         let p = game.focus();
         if let Some((at, yaw)) = game.nearest_lane(Vec2::new(p.x, p.z)) {
             // No boat is put on a street: its skipper goes there alone.
@@ -566,7 +572,7 @@ fn switches(
                 at: Vec3::new(at.x, 0.0, at.y),
                 yaw,
             });
-            notice.write(Notice { text: "BACK ON THE STREET".into(), big: false, answer: false });
+            notice.write(Notice { text: "BACK ON THE STREET".into(), big: false, answer: true });
         }
     }
 }
@@ -636,6 +642,12 @@ mod tests {
             let sent: Vec<Entity> = app.world_mut().resource_mut::<Messages<Teleport>>().drain().map(|t| t.who).collect();
             assert_eq!(sent, [goes]);
         }
+        let mut own = Bindings::default();
+        assert!(own.set("phone", oc_hud::bindings::Side::Keys, oc_hud::bindings::Chord::parse("U").unwrap()));
+        app.insert_resource(own);
+        app.world_mut().run_system_once(switches).unwrap();
+        assert_eq!(app.world_mut().resource_mut::<Messages<Teleport>>().drain().count(), 0, "the player has the phone on it");
+        app.world_mut().remove_resource::<Bindings>();
         for held in ["hands up", "cuffed", "dead", "officer"] {
             let mut hero = app.world_mut().entity_mut(me);
             hero.remove::<Dead>().insert(Act::Move);

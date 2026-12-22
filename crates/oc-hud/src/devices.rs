@@ -1,10 +1,10 @@
 //! Keyboard, mouse and pads by the names the bindings use.
 
-use crate::bindings::{Controls, Side};
+use crate::bindings::{Brand, Controls, Side};
 use bevy::prelude::*;
 
-/// Below this a stick rests.
-const DEAD: f32 = 0.16;
+/// Where a stick counts as pushed all the way: worn ones never reach the rim.
+const RIM: f32 = 0.95;
 /// So far a stick must lean to count as a menu key.
 const LEAN: f32 = 0.6;
 
@@ -15,19 +15,24 @@ pub struct Devices {
     /// Left and right stick, y up.
     pub stick: Vec2,
     pub turn: Vec2,
+    /// The pad that was used last, whose it is, and whether it was lost this frame.
+    used: Option<Entity>,
+    pub brand: Brand,
+    pub lost: bool,
     triggers: Vec2,
     leaning: [bool; 4],
 }
 
 impl Devices {
-    /// Reads everything; tells which side the player used, if any.
+    /// Reads everything; tells which side the player used, if any. A stick rests until it leans further than `dead`.
     pub fn read<'a>(
         &mut self,
         keys: &ButtonInput<KeyCode>,
         mouse: &ButtonInput<MouseButton>,
         moved: Vec2,
         wheel: f32,
-        pads: impl Iterator<Item = &'a Gamepad>,
+        pads: impl Iterator<Item = (Entity, &'a Gamepad)>,
+        dead: f32,
     ) -> Option<Side> {
         self.keys.clear();
         self.pad.clear();
@@ -42,18 +47,29 @@ impl Devices {
             self.keys.down.push(notch);
             self.keys.just.push(notch);
         }
-        let live = |v: Vec2| if v.length() > DEAD { v } else { Vec2::ZERO };
+        // From nothing at the edge of the dead zone, so that small steps and turns are possible.
+        let live = |v: Vec2| v.normalize_or_zero() * ((v.length() - dead) / (RIM - dead)).clamp(0.0, 1.0);
+        let mut there = false;
         (self.stick, self.turn, self.triggers) = (Vec2::ZERO, Vec2::ZERO, Vec2::ZERO);
-        for pad in pads {
+        for (entity, pad) in pads {
+            there |= self.used == Some(entity);
             for (b, name) in PAD {
                 fill(&mut self.pad, (pad.pressed(b) || pad.just_pressed(b)).then_some(name).into_iter(), |c| &mut c.down);
                 fill(&mut self.pad, pad.just_pressed(b).then_some(name).into_iter(), |c| &mut c.just);
                 fill(&mut self.pad, pad.just_released(b).then_some(name).into_iter(), |c| &mut c.up);
             }
-            self.stick += live(pad.left_stick());
-            self.turn += live(pad.right_stick());
+            let (stick, turn) = (live(pad.left_stick()), live(pad.right_stick()));
+            if stick != Vec2::ZERO || turn != Vec2::ZERO || pad.get_just_pressed().next().is_some() {
+                (self.used, self.brand, there) = (Some(entity), Brand::of(pad.vendor_id()), true);
+            }
+            self.stick += stick;
+            self.turn += turn;
             let depth = |b| pad.get(b).unwrap_or(0.0);
             self.triggers = self.triggers.max(Vec2::new(depth(GamepadButton::LeftTrigger2), depth(GamepadButton::RightTrigger2)));
+        }
+        self.lost = self.used.is_some() && !there;
+        if self.lost {
+            self.used = None;
         }
         if !self.pad.just.is_empty() || self.stick != Vec2::ZERO || self.turn != Vec2::ZERO {
             Some(Side::Pad)

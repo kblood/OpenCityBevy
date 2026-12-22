@@ -109,3 +109,8 @@ pub struct CarAim {
 pub struct Dragged {
     pub by: Entity,
 }
+
+/// On whoever wears a diving tank and a mask: over any clothes, on land and in boats as well, but not in cars. The mask is on the
+/// face under water and on the forehead otherwise. **Core** writes it for the player from the water crate's `Dive`.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Diver;

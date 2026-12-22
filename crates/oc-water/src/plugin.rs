@@ -17,6 +17,7 @@ use oc_contract::*;
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, path::PathBuf, sync::Arc};
 
+mod below;
 mod dive;
 mod draw;
 #[cfg(test)]
@@ -50,6 +51,8 @@ impl Plugin for WaterPlugin {
             .init_resource::<Murk>()
             .init_resource::<Rings>()
             .init_resource::<Dive>()
+            .init_resource::<below::Air>()
+            .init_resource::<below::Beasts>()
             .configure_sets(Update, (Water::Moves.in_set(Phase::Move), Water::Drawn.in_set(Phase::Show)))
             .add_systems(
                 Update,
@@ -67,6 +70,7 @@ impl Plugin for WaterPlugin {
                     .in_set(Water::Moves)
                     .run_if(resource_exists::<Town>),
             )
+            .add_systems(Update, (below::breathe, below::prowl).after(dive::hands).in_set(Phase::Think).run_if(resource_exists::<Town>))
             .add_systems(
                 Update,
                 (damage, (save, restore).chain(), (dive::save, dive::restore).chain(), gauges, blip, drones).in_set(Phase::React),
@@ -1081,8 +1085,9 @@ fn murk((sea, view, clock): (Res<Sea>, Res<View>, Res<Clock>), me: Me, mut murk:
     let deep = sea.surface(p).map(|s| s.height - view.eye.y).filter(|d| *d > 0.0 && view.eye.y > bottom(p) - 1.0);
     // Held at the brow, and pointed where the player looks.
     let diver = deep.and_then(|_| me.single().ok()).filter(|m| m.3.is_some_and(|s| s.way == Way::Under));
+    let want = deep.and_then(|_| me.single().ok()?.3).map_or(0.0, Swimmer::want);
     let lamp = diver.map(|m| (m.1.at + Vec3::Y * 1.3 + view.forward * 0.6, view.forward));
     // The free camera of photo mode does not turn it.
     let lamp = if clock.dt == 0.0 { murk.lamp } else { lamp };
-    murk.set_if_neq(Murk { deep, lamp });
+    murk.set_if_neq(Murk { deep, lamp, want });
 }

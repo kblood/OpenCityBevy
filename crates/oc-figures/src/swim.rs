@@ -88,7 +88,8 @@ fn tread(beat: f32, wide: f32) -> Limbs {
     let a = beat * TAU;
     Limbs {
         chest: turned(0.05, 0.05 * a.sin(), 0.0),
-        head: turned(-0.12, 0.0, 0.0),
+        // Below, the body leans ahead and the face still looks there.
+        head: turned(-0.12 - 0.40 * wide, 0.0, 0.0),
         wrist: SIDE.map(|x| Vec3::new(x * (0.20 + 0.10 * wide + 0.13 * a.sin()), -0.20 + 0.03 * (2.0 * a).cos(), 0.30 + 0.06 * a.cos())),
         elbow: SIDE.map(|x| Vec3::new(x, -0.7, -0.5)),
         palm: [1.0; 2],
@@ -232,6 +233,9 @@ const TREADS: f32 = 0.55;
 const LIES: f32 = 0.17;
 /// Below, the body turns about the chest, this far over `Body.at`: the water crate keeps the ground away from that.
 const PIVOT: f32 = 1.2;
+/// How far a body leans that hangs still below, and the most it does on the way down.
+const HOVERS: f32 = 0.85;
+const STEEPEST: f32 = 2.55;
 /// The most the body turns over, in radians a second, and the strokes a second the arms make to catch up.
 const TURNS: f32 = 4.5;
 const CATCHES_UP: f32 = 2.0;
@@ -260,6 +264,11 @@ pub struct Swim {
 impl Swim {
     pub fn forget(&mut self) {
         self.alive = false;
+    }
+
+    /// The face is under water.
+    pub fn under(&self) -> bool {
+        self.alive && self.below > 0.5
     }
 
     /// The pose in the frame of the person: at their `at`, turned by their yaw. `hurt` is how a hit throws the chest.
@@ -301,15 +310,14 @@ impl Swim {
             * go(4.5);
         self.below += (f32::from(u8::from(under)) - self.below) * go(6.0);
 
-        // Those who swim below lie along their way.
+        // Those who swim below lie along their way, but nobody hangs quite upside down, and whoever stops hovers.
         let tilt = if self.falling {
             0.05
         } else if !under {
             0.12 + 1.30 * self.flat + 0.10 * (ahead / 0.4).clamp(-1.0, 1.0) * (1.0 - self.flat)
-        } else if speed > 0.3 {
-            Vec2::new(v.y, ahead.max(0.0) + 0.05).to_angle()
         } else {
-            0.5
+            let way = Vec2::new(v.y, ahead.max(0.0) + 0.05).to_angle().min(STEEPEST);
+            HOVERS + (way - HOVERS) * smooth((speed - 0.15) / 0.55)
         };
         let most = |rate: f32| if fresh { f32::INFINITY } else { rate * dt };
         self.tilt += ((tilt - self.tilt) * go(if air { 9.0 } else { 6.0 })).clamp(-most(TURNS), most(TURNS));

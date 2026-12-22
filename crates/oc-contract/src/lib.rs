@@ -110,6 +110,8 @@ pub struct Pressed {
     /// x to the right, y forward.
     pub step: Vec2,
     pub look: Vec2,
+    /// In an aircraft: x turns it to the right, y is up or more throttle, each from -1 to 1. Zero everywhere else.
+    pub fly: Vec2,
     /// Who has the keys. While it is not `Game`, core ignores steps and systems ignore game actions.
     pub focus: Focus,
 }
@@ -188,6 +190,16 @@ pub enum BlipIcon {
     Car,
     /// Something that flies stands there.
     Air,
+    /// Something goes on there now that is worth a visit: a market, a concert, a fair.
+    Event,
+    /// A stop of a bus line, or a bus.
+    Bus,
+    /// Something hidden that the player has found, or knows of.
+    Find,
+    /// Where the player lives.
+    Home,
+    /// Where one can work.
+    Work,
 }
 
 /// The one-line hint ("F  GET IN"). Rebuilt each frame: cleared by core before `Think`; the highest rank is shown.
@@ -221,6 +233,10 @@ pub struct Menu {
     pub rows: Vec<MenuRow>,
     pub chosen: usize,
     pub note: String,
+}
+impl Menu {
+    /// The owner of a menu that cannot be left without choosing.
+    pub const MUST_CHOOSE: &str = "choice";
 }
 #[derive(Clone, Debug, Default)]
 pub struct MenuRow {
@@ -504,6 +520,16 @@ pub struct Notice {
     /// The answer to what the player just did, such as saving or buying: shown at once, in place of the one on the screen.
     /// Others wait for their turn.
     pub answer: bool,
+}
+/// A short lesson for a new player, for when something happens for the first time. The HUD shows each `id` once in a saved game, when
+/// there is room, and keeps it to be read again under Help. Write it whenever it fits; it is no trouble to write it again.
+#[derive(Message, Clone, Debug)]
+pub struct Hint {
+    pub id: String,
+    /// One or two words.
+    pub title: String,
+    /// At most about sixty letters. `{interact}` stands for the player's own key; the names are in `oc-hud`'s `DOINGS`.
+    pub text: String,
 }
 /// A spoken line, shown as a subtitle.
 #[derive(Message, Clone, Debug)]
