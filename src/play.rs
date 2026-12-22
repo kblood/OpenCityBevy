@@ -18,8 +18,8 @@
 //!   seconds`: keeps looking at it, `flee metres`: sets the player down that far off or further, under a roof
 //! - `boot`: sets the player down behind their nearest car
 //! - `animal kind [metres]`: looks at the nearest animal of a kind (`own`: the player's dog) for a second, out of a boat from higher
-//!   up; with metres it sets the player down so far from it, in the water if that is where it is; `swim kind [near]`: to the nearest
-//!   of a kind in the water
+//!   up; with metres it sets the player down so far from it, in the water beside it and as deep as it is, or with `top` as a third
+//!   word at the surface; `swim kind [near]`: to the nearest of a kind in the water
 //! - `bird kind [metres]`: the same with a bird; where none is near, with metres, it goes to a place where that kind lives at
 //!   this hour first
 //! - `wildlife kind [metres]`: the same with a wild animal; `wildlife put kind [metres]`: one or a group of them so far ahead;
@@ -1421,11 +1421,25 @@ fn act(
                     play.look(&w, &mut hands, b.at - Vec3::Y * low);
                     done = (t > 1.0).then_some(true);
                 }
-                // In the water any place will do: on this side of it.
+                // In the water: a free place beside it, and then down or up until the eyes are as high as they have to be; with `top`
+                // the player stays at the surface. Nobody would catch up with a shark by swimming.
                 Some(b) if oc_sealife::places::level(flat(b.at)) > b.at.y + 0.3 => {
-                    let off = (w.at() - flat(b.at)).normalize_or(Vec2::NEG_X);
-                    place = Some((flat(b.at) + off * number(2, 5.0), (-off.x).atan2(-off.y)));
-                    done = Some(true);
+                    let bed = |p: Vec2| w.game.solids.shore.map_or(0.0, |s| (s.bed)(p));
+                    let spot = look.sealife.view(b.at, w.at(), number(2, 5.0), &bed).filter(|_| word(3) != "top");
+                    let feet = spot.map_or(w.me.at.y, |p| p.y - 1.0);
+                    let off = feet - w.me.at.y;
+                    if first {
+                        let side = (w.at() - flat(b.at)).normalize_or(Vec2::NEG_X) * number(2, 5.0);
+                        let at = spot.map_or(flat(b.at) + side, flat);
+                        let way = flat(b.at) - at;
+                        place = Some((at, way.x.atan2(way.y)));
+                    } else if t > 0.3 && off.abs() < 0.4 {
+                        done = Some(true);
+                    } else if spot.is_some() {
+                        // Who has just been set down floats up unless they dive at once.
+                        hands.keys.push(if t < 0.3 || off < 0.0 { KeyCode::KeyC } else { KeyCode::Space });
+                    }
+                    done = done.or((t > 6.0).then_some(false));
                 }
                 Some(b) => {
                     place = watch::place_near(&w.game.solids, &b, number(2, 5.0));
