@@ -794,7 +794,7 @@ impl Play {
                 w.goal.text,
                 w.menu.owner,
                 w.menu.title,
-                w.prompt.text
+                w.prompt.line()
             ),
         );
         if !w.menu.owner.is_empty() {
@@ -1032,8 +1032,9 @@ fn act(
     if look.showing.on {
         play.film_at = look.showing.t;
     }
-    if look.prompt.text != play.text {
-        play.text.clone_from(&look.prompt.text);
+    let line = look.prompt.line();
+    if line != play.text {
+        play.text = line;
         if !play.text.is_empty() {
             play.say(now, format!("prompt '{}'", play.text));
         }
@@ -1722,7 +1723,7 @@ fn act(
                 && (on(&w.menu.title) || on(&w.menu.note) || w.menu.rows.iter().any(|r| on(&format!("{} {}", r.text, r.right))));
             let heard = play.heard.iter().rev().take_while(|h| h.0 > w.clock.seconds - 8.0).any(|h| h.1.contains(&text));
             // The game writes `{interact}` where the picture shows the player's key.
-            let prompt = w.prompt.text.replace("{interact}", "E");
+            let prompt = format!("{} · {}", w.prompt.text, w.prompt.beside).replace("{interact}", "E");
             done = if menu || heard || on(&prompt) { Some(true) } else { (t > number(1, 5.0)).then_some(false) };
             if done == Some(false) {
                 play.status(&w, look.wallet.cash);

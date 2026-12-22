@@ -936,7 +936,7 @@ pub(crate) fn player_at_door(
     let model = &fleet.models[built.model];
     let name = model.name.to_uppercase();
     if !room {
-        prompt.offer(5, format!("NO ROOM TO GET {} THE {name}", if model.bike.is_some() { "ON" } else { "INTO" }));
+        prompt.offer(0, format!("NO ROOM TO GET {} THE {name}", if model.bike.is_some() { "ON" } else { "INTO" }));
         if tap {
             notice.write(Notice { text: NO_ROOM_IN.into(), big: false, answer: true });
         }

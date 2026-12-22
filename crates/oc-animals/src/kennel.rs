@@ -5,7 +5,7 @@ use crate::{
     breeds::dogs,
     creature::{flat, off_line},
     own::{Around, OwnDog, Word},
-    plugin::{Zoo, share, still, think as animals},
+    plugin::{Zoo, still, think as animals},
     shelter::{self, Deed, GUESTS, Guest, Key, NAMES, Page},
     wants::{Blocks, Hero as Me, HomeDoors, Lantern, Seat, Senses, Swell},
 };
@@ -67,7 +67,7 @@ pub(crate) fn build(app: &mut App) {
     let there = resource_exists::<Town>;
     app.add_systems(Startup, make_mesh);
     app.add_systems(Update, (found, keys, live).chain().in_set(Phase::Think).after(animals).run_if(there));
-    app.add_systems(Update, (beside, press, saves).chain().in_set(Phase::React).run_if(there));
+    app.add_systems(Update, (press, saves).chain().in_set(Phase::React).run_if(there));
     app.add_systems(Update, show.in_set(Phase::Show).run_if(there));
 }
 
@@ -380,13 +380,6 @@ fn live(
     }
 }
 
-/// The dog is always at their heels, so beside a parked car, too.
-fn beside(mut prompt: ResMut<Prompt>, kennel: Res<Kennel>) {
-    if let Some((text, _)) = &kennel.offered {
-        share(&mut prompt, text);
-    }
-}
-
 /// The key does what the prompt says, if that is still ours.
 fn press(
     mut kennel: ResMut<Kennel>,
@@ -395,7 +388,7 @@ fn press(
 ) {
     let k = &mut *kennel;
     let Some((text, what)) = &k.offered else { return };
-    if pressed.focus != Focus::Game || !pressed.now(Action::Interact) || !prompt.text.starts_with(text.as_str()) || !menu.owner.is_empty() {
+    if pressed.focus != Focus::Game || !pressed.now(Action::Interact) || prompt.text != *text || !menu.owner.is_empty() {
         return;
     }
     let Some(hero): Option<Me> = zoo.hero else { return };

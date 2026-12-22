@@ -236,16 +236,55 @@ pub enum BlipIcon {
 }
 
 /// The one-line hint ("F  GET IN"). Rebuilt each frame: cleared by core before `Think`; the highest rank is shown.
+/// What the use key does and what F does need not fight: when the best line of each stands before everything else, `text` is the
+/// one of the use key, whatever the ranks of the two, and F's stands `beside` it.
 #[derive(Resource, Clone, Debug, Default)]
 pub struct Prompt {
     pub text: String,
     pub rank: u8,
+    /// F's line, where `text` is one of the use key.
+    pub beside: String,
+    /// The best offer so far of each kind, see [`Prompt::kind`], and the kind of the best of all.
+    pub best: [Option<(u8, String)>; 3],
+    pub top: usize,
 }
 impl Prompt {
-    pub fn offer(&mut self, rank: u8, text: impl Into<String>) {
-        if self.text.is_empty() || rank > self.rank {
-            (self.text, self.rank) = (text.into(), rank);
+    /// 0: only the use key, 1: only F, 2: both, another key, or none at all.
+    fn kind(text: &str) -> usize {
+        let begins = |keys: [&str; 2]| keys.iter().any(|k| text.strip_prefix("HOLD ").unwrap_or(text).starts_with(k));
+        if begins(["E  ", "{interact}  "]) && !text.contains(" · F  ") && !text.contains("{enter}") {
+            0
+        } else if begins(["F  ", "{enter}  "]) && !text.contains(" · E  ") && !text.contains("{interact}") {
+            1
+        } else {
+            2
         }
+    }
+    pub fn offer(&mut self, rank: u8, text: impl Into<String>) {
+        let text = text.into();
+        let kind = Self::kind(&text);
+        if text.is_empty() || self.best[kind].as_ref().is_some_and(|b| rank <= b.0) {
+            return;
+        }
+        if self.best[self.top].as_ref().is_none_or(|b| rank > b.0) {
+            self.top = kind;
+        }
+        self.best[kind] = Some((rank, text));
+        let both = self.top < 2 && self.best[0].is_some() && self.best[1].is_some();
+        let shown = if both { 0 } else { self.top };
+        if let Some((rank, text)) = &self.best[shown] {
+            self.rank = *rank;
+            self.text.clone_from(text);
+        }
+        self.beside = self.best[1].as_ref().filter(|_| both).map_or_else(String::new, |b| b.1.clone());
+    }
+    /// As the player reads it. Beside another line the car's name is left out: `E  TALK · F  STEAL`.
+    pub fn line(&self) -> String {
+        if self.beside.is_empty() {
+            return self.text.clone();
+        }
+        let does = self.beside.split_once(" THE ").map_or(self.beside.as_str(), |b| b.0);
+        format!("{} · {does}", self.text)
     }
 }
 
@@ -926,6 +965,32 @@ mod tests {
         p.offer(5, "high");
         p.offer(3, "middle");
         assert_eq!(p.text, "high");
+    }
+
+    #[test]
+    fn a_car_at_hand_does_not_take_the_use_key_away() {
+        let shown = |offers: &[(u8, &str)]| {
+            let mut p = Prompt::default();
+            offers.iter().for_each(|o| p.offer(o.0, o.1));
+            (p.rank, p.text.clone(), p.line())
+        };
+        let is = |rank: u8, text: &str, line: &str| (rank, text.to_string(), line.to_string());
+        let (talk, car) = ((1, "E  TALK TO PELL"), (20, "F  STEAL THE HALDEN SUV"));
+        let both = is(1, "E  TALK TO PELL", "E  TALK TO PELL · F  STEAL");
+        assert_eq!(shown(&[talk, car]), both);
+        assert_eq!(shown(&[car, talk]), both);
+        assert_eq!(shown(&[car]), is(20, car.1, car.1));
+        // The better one of the use key's stands, and what is not on a key only hides both when it ranks before both.
+        assert_eq!(shown(&[talk, car, (5, "E  SHOP")]), is(5, "E  SHOP", "E  SHOP · F  STEAL"));
+        assert_eq!(
+            shown(&[(4, "Bertrand is calling"), talk, (20, "HOLD F  JACK THE VAN")]),
+            is(1, talk.1, "E  TALK TO PELL · HOLD F  JACK")
+        );
+        let cuffs = "PRESS E FAST TO BREAK FREE  0 %";
+        assert_eq!(shown(&[talk, (90, cuffs), car]), is(90, cuffs, cuffs));
+        // Whoever needs both keys stands alone.
+        let along = "F  STEAL · E  RIDE ALONG";
+        assert_eq!(shown(&[car, (21, along), talk]), is(21, along, along));
     }
 
     #[test]

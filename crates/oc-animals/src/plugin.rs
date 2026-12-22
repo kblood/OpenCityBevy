@@ -59,7 +59,7 @@ impl Plugin for AnimalsPlugin {
         // The title and the pause stop `Think`, and the places are looked for meanwhile.
         app.add_systems(Update, (look_up.run_if(there), missions).before(Phase::Think));
         app.add_systems(Update, (settle, think).chain().in_set(Phase::Think).run_if(there));
-        app.add_systems(Update, (beside, stroke).chain().in_set(Phase::React).run_if(there));
+        app.add_systems(Update, stroke.in_set(Phase::React).run_if(there));
         app.add_systems(Update, show.in_set(Phase::Show).run_if(there));
         kennel::build(app);
     }
@@ -359,30 +359,6 @@ fn remove(commands: &mut Commands, people: &Query<PersonRow, With<Person>>, enti
     }
 }
 
-/// A parked car hides a stray no longer, now that everybody has offered.
-fn beside(mut prompt: ResMut<Prompt>, zoo: Res<Zoo>) {
-    if let Some((text, _)) = zoo.offered {
-        share(&mut prompt, text);
-    }
-}
-
-/// The way into a car is on F and needs E no more than we need F: both are on one line then, ours first, and of the car only what
-/// the key does. Any other line stays as it is.
-pub(crate) fn share(prompt: &mut Prompt, ours: &str) {
-    let theirs = prompt.text.as_str();
-    let full = theirs.starts_with("NO ROOM TO GET ");
-    let other_key = ["F  ", "HOLD F  "].iter().any(|k| theirs.starts_with(k)) && !theirs.contains("· E  ");
-    if full {
-        prompt.text = ours.into();
-    } else if other_key {
-        let does = match theirs.split_once(" THE ") {
-            Some((does, name)) if !name.contains(" THE ") => does,
-            _ => theirs,
-        };
-        prompt.text = format!("{ours} · {does}");
-    }
-}
-
 /// The key does what the prompt says, if that is still ours.
 fn stroke(pressed: Res<Pressed>, prompt: Res<Prompt>, mut zoo: ResMut<Zoo>) {
     if pressed.focus != Focus::Game || !pressed.now(Action::Interact) {
@@ -390,7 +366,7 @@ fn stroke(pressed: Res<Pressed>, prompt: Res<Prompt>, mut zoo: ResMut<Zoo>) {
     }
     let zoo = &mut *zoo;
     if let (Some((text, hero)), Some(fauna)) = (zoo.offered, &mut zoo.fauna)
-        && prompt.text.starts_with(text)
+        && prompt.text == text
     {
         fauna.interact(&hero, &mut zoo.told);
     }
@@ -577,22 +553,6 @@ mod tests {
     }
 
     #[test]
-    fn beside_a_parked_car_both_keys_are_on_the_line() {
-        let shared = |theirs: &str| {
-            let mut prompt = Prompt { text: theirs.into(), rank: 20 };
-            share(&mut prompt, "E  STROKE THE DOG");
-            prompt.text
-        };
-        assert_eq!(shared("F  STEAL THE HALDEN SUV"), "E  STROKE THE DOG · F  STEAL");
-        assert_eq!(shared("HOLD F  JACK THE HALDEN SUV"), "E  STROKE THE DOG · HOLD F  JACK");
-        assert_eq!(shared("NO ROOM TO GET INTO THE HALDEN SUV"), "E  STROKE THE DOG");
-        // Whoever needs the same key, or tells something else, is not disturbed.
-        for theirs in ["E  GIVE UP", "F  STEAL · E  RIDE ALONG", "PRESS E FAST TO BREAK FREE  0 %", "E  STROKE THE DOG · F  STEAL", ""] {
-            assert_eq!(shared(theirs), theirs);
-        }
-    }
-
-    #[test]
     fn the_own_dog_listens_beside_a_parked_car_but_not_before_the_police() {
         let mut app = game();
         let offers = |app: &mut App, text: &'static str| {
@@ -610,7 +570,7 @@ mod tests {
         offers(&mut app, "F  STEAL THE HALDEN SUV");
         own(&mut app);
         app.update();
-        assert_eq!(app.world().resource::<Prompt>().text, "E  PIP: PET, PLAY, WAIT · F  STEAL");
+        assert_eq!(app.world().resource::<Prompt>().line(), "E  PIP: PET, PLAY, WAIT · F  STEAL");
         press(&mut app);
         assert!(!app.world().resource::<Menu>().owner.is_empty(), "the key opens the dog's menu");
 

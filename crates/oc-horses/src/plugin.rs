@@ -220,6 +220,8 @@ pub struct Stable {
     fresh: Option<f32>,
     /// The prompt that won in the last frame. A key means only what stands there.
     shown: String,
+    /// F's line beside it, where that one is for the use key.
+    beside: String,
     /// How long the event is on.
     lasted: f32,
     /// The horse of their own that the player rode just now, and whether they know of the whistle.
@@ -252,6 +254,7 @@ impl Default for Stable {
             objected: -100.0,
             fresh: None,
             shown: String::new(),
+            beside: String::new(),
             lasted: 0.0,
             rode: None,
             told: false,
@@ -823,6 +826,9 @@ fn frights(
 fn remember(prompt: Res<Prompt>, mut stable: ResMut<Stable>) {
     if stable.shown != prompt.text {
         stable.shown.clone_from(&prompt.text);
+    }
+    if stable.beside != prompt.beside {
+        stable.beside.clone_from(&prompt.beside);
     }
 }
 
