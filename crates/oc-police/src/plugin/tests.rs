@@ -14,7 +14,8 @@ use oc_city::{
     export::City,
 };
 use oc_contract::{
-    Blips, Crash, CrimeKind, Died, Fired, GotIn, GotOut, Health, OffRoad, Owner, Pedals, Prompt, Release, Restored, View, Walk, Weather,
+    AlarmKind, Blips, Crash, CrimeKind, Died, Fired, GotIn, GotOut, Health, OffRoad, Owner, Pedals, Prompt, Release, Restored, View, Walk,
+    Weather,
 };
 use std::sync::Arc;
 
