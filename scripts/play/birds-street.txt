@@ -91,7 +91,7 @@ wait 8
 bird sparrow
 shot 11-settled-again
 # A shot: everything up.
-bird crow 10
+bird crow 11
 wait 1.5
 bird crow
 give pistol 12

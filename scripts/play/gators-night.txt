@@ -22,25 +22,30 @@ tap l
 shot gators-31-her-boat
 sail 270 -850 8
 sail 330 -880 9
-sail 385 -900 9
-reads 4 eyes in the lamp
+# Still, with the lamps on somebody: south of the knolls, then the Landlord himself, then beside the old camp.
+bring 301 -986 90
+reads 6 eyes in the lamp
+wait 1.5
 animal alligator
 shot gators-32-eyes
+bring 398 -836 90
+wait 3
 animal giant
 shot gators-33-landlord-at-night
+sail 385 -900 9
 sail 330 -962 9
 animal alligator
-shot gators-34-more-eyes
-sail 250 -955 9
-sail 200 -934 9
-reads 3 eyes in the lamp
+shot gators-34-on-the-way
+bring 206 -934 270
+wait 3
 animal alligator
 shot gators-35-at-the-camp
+reads 1 eyes in the lamp
 state
 # What it costs to draw, with the boat lying still.
 frames 8 gators
-# The park lake, as before: a torch is not needed to see that somebody is awake there.
-put -52 0.3 612 260
+# The park lake: from the edge of the water two eyes are seen without any lamp.
+put -96.3 -0.2 614.1 210
 wait 3
 animal alligator
 shot gators-36-park-lake
