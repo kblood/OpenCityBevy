@@ -45,6 +45,7 @@ impl Plugin for SkyPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Light>()
             .init_resource::<Picture>()
+            .init_resource::<Beacons>()
             .init_resource::<Signals>()
             .init_resource::<Posts>()
             .init_resource::<Here>()
@@ -505,7 +506,7 @@ fn set_stage(
 #[allow(clippy::type_complexity)]
 fn draw(
     (clock, view, light, picture): (Res<Clock>, Res<View>, Res<Light>, Res<Picture>),
-    (sky, streets, signals, pool): (Res<Sky>, Res<Streets>, Res<Signals>, Res<Effects>),
+    (sky, streets, signals, pool, beacons): (Res<Sky>, Res<Streets>, Res<Signals>, Res<Effects>, Res<Beacons>),
     stage: Option<ResMut<Stage>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<SkyMaterial>>,
@@ -543,6 +544,14 @@ fn draw(
     if beacon > 0.05 {
         fx::halo(&mut shape, eye, far::BEACON, 11.0, [255, 246, 214], beacon, axes, &signs.atlas);
     }
+    let haze = look.haze(eye.y);
+    for &(at, colour) in beacons.0.iter().filter(|_| dark > 0.05) {
+        let far = eye.distance(at);
+        if far < haze.1 {
+            let [_, r, g, b] = colour.to_be_bytes();
+            fx::halo(&mut shape, eye, at, 0.35 + far * 0.004, [r, g, b], dark, axes, &signs.atlas);
+        }
+    }
     for s in sky.skies.strikes.iter().filter(|s| s.distance < 3500.0) {
         let bright = s.flash(sky.skies.now());
         if bright > 0.1 {
@@ -564,6 +573,7 @@ fn draw(
     if let Some(mut m) = materials.get_mut(&stage.material) {
         let rows = &mut m.block.rows;
         *rows = light.block();
+        (rows[5].w, rows[4].w) = haze;
         rows[2].w = (seconds % 3600.0) as f32;
         rows[3].w = picture.dither as u8 as f32;
         rows[6] = picture.size.extend(picture.snap).extend(0.0);

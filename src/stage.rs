@@ -319,14 +319,6 @@ fn nearest(lamps: &Lamps, eye: Vec3) -> [Vec4; BULBS] {
     bulbs
 }
 
-/// Where the haze begins and ends for an eye at this height. It lies on the ground, so from above one sees farther; in thick fog
-/// hardly.
-fn haze(look: &oc_sky::look::Look, height: f32) -> (f32, f32) {
-    let clear = ((look.fog_end - 110.0) / 310.0).clamp(0.0, 1.0);
-    let far = 1.0 + ((height - 14.0) / 45.0).clamp(0.0, 2.3) * (0.2 + 0.8 * clear);
-    (look.fog_start * far, look.fog_end * far)
-}
-
 /// The light of the hour and the weather, the headlamps, and which pieces of the city are near enough.
 fn show_world(
     game: Res<Game>,
@@ -356,7 +348,7 @@ fn show_world(
     let mut rows = light.block();
     rows[2].w = clock.seconds as f32;
     rows[3].w = settings.dither as u8 as f32;
-    let (from, to) = haze(&light.look, eye.translation.y);
+    let (from, to) = light.look.haze(eye.translation.y);
     (rows[5].w, rows[4].w) = (from, to);
     rows[6] = Vec4::new(size.x, size.y, snap, DETAIL_DISTANCE);
     let dark = light.look.lamps > DARK;
@@ -449,7 +441,7 @@ fn show_cars(
     mut pieces: Query<PieceRow, With<Piece>>,
 ) {
     let dark = light.look.lamps > DARK;
-    let fog = haze(&light.look, view.eye.y).1 + 10.0;
+    let fog = light.look.haze(view.eye.y).1 + 10.0;
     for (entity, car, built, vehicle, parts, damage, bike, mut visible) in &mut cars {
         let distance = car.position.distance(view.eye);
         if distance > fog {

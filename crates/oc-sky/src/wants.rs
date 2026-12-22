@@ -40,6 +40,12 @@ pub struct Light {
     pub fall: Vec3,
 }
 
+/// Small lamps that shine far at night: along a runway, on a pad. Where, and in which colour. **Core copies them** from whoever
+/// has some.
+#[derive(Clone, Debug, Default)]
+#[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
+pub struct Beacons(pub Vec<(Vec3, u32)>);
+
 /// How many vectors [`Light::block`] gives.
 pub const BLOCK: usize = ROWS + 2 * SPOTS + 2;
 impl Light {

@@ -149,8 +149,8 @@ fn airfield(out: &mut Vec<Brick>) {
             let lamp = Brick::on(x - 8.0 + i as f32 * 4.0, 0.0, end * 201.0, [0.4, 0.04, 0.4], 0xff5a3c).code(LAMP);
             out.push(Brick { solid: false, ..lamp });
         }
-        for i in 0..11 {
-            let z = i as f32 * 40.0 - 200.0;
+        for i in 0..21 {
+            let z = i as f32 * 20.0 - 200.0;
             if (z.abs() - 175.5).abs() > 6.0 && z.abs() > 6.0 {
                 out.push(Brick::on(x + end * 10.6, 0.0, z, [0.25, 0.22, 0.25], 0xffe2a0).code(LAMP));
             }
@@ -422,6 +422,12 @@ pub fn bricks() -> Vec<Brick> {
 }
 
 /// What people, cars and aircraft run into. Goes into the city's `World` once.
+/// The small lamps, just above their tops: where, and in which colour.
+pub fn lamps() -> impl Iterator<Item = (Vec3, u32)> {
+    let small = |b: &Brick| b.code == LAMP && b.size.max_element() < 0.5;
+    bricks().into_iter().filter(small).map(|b| (b.at + Vec3::Y * (b.size.y / 2.0 + 0.25), b.colour))
+}
+
 pub fn solids() -> impl Iterator<Item = Obb> {
     bricks().into_iter().filter(|b| b.solid).map(|b| b.obb())
 }

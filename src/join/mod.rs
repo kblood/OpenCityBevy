@@ -66,6 +66,7 @@ impl Plugin for JoinPlugin {
                     talk::gear.in_set(Phase::Show).run_if(resource_exists::<Town>),
                 ),
             )
+            .add_systems(Startup, air::lamps)
             .init_resource::<solids::Hidden>()
             .init_resource::<solids::Dark>();
     }

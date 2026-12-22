@@ -47,8 +47,9 @@ impl Hands {
                     self.rolling = false;
                 }
             }
-            // Only who really holds on to the stick stalls the wing.
-            self.pulled = if want.nose < -0.9 { self.pulled + dt } else { 0.0 };
+            // Only who really holds on to the stick at some speed gets all of it.
+            let brisk = craft.speed() > craft.stall_speed(spec) * 1.3;
+            self.pulled = if want.nose < -0.9 && brisk { self.pulled + dt } else { 0.0 };
             if !s.fine && self.pulled < 1.6 {
                 want.nose = want.nose.max(-0.8);
             }

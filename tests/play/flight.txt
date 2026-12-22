@@ -111,7 +111,7 @@ shot 27-seaplane-off
 state
 
 # ---- landings
-air kestrel_heli 585 14 -60 -90 0
+air kestrel_heli -640 14 -60 -90 0
 wait 1
 hold shift 7
 wait 1
@@ -130,37 +130,44 @@ shot 30-plane-landed
 state
 
 # ---- the parachute
-air kestrel_heli 40 170 380 180 10
+air kestrel_heli 40 190 380 180 10
 wait 1
 tap f
+wait 2.5
+shot 31-free-fall
+tap space
 wait 3
-shot 31-parachute
+shot 32-parachute
 turn 180 0.7
-shot 32-parachute-down
-wait 20
+shot 33-parachute-down
+wait 14
+shot 34-parachute-low
+wait 16
 state
-wait 12
-shot 33-after-the-jump
+shot 35-after-the-jump
 state
 
 # ---- dusk and night
 air off
-hour 19.5
+hour 17.3
 air kestrel_heli 0 170 560 180 0
 wait 3
-shot 34-high-dusk
+shot 36-high-dusk
 hour 23
 wait 3
-shot 35-high-night
+shot 37-high-night
 turn 180 0.6
 wait 0.3
-shot 36-high-night-down
+shot 38-high-night-down
 air osprey_heli 60 45 330 180 12
 wait 3
-shot 37-heli-night
+shot 39-heli-night
 air plover_plane -640 90 60 -110 28
 turn -110 0.45
 wait 0.4
-shot 38-airfield-night
+shot 40-airfield-night
+air plover_plane -900 32 480 180 24
+wait 2
+shot 41-runway-night
 place -712 0 -90
 state

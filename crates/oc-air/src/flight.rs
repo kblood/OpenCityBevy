@@ -43,7 +43,7 @@ pub struct Hit {
 /// Legs and floats take this much without harm, m/s.
 pub const SOFT_LANDING: f32 = 4.0;
 /// A helicopter leans this far with the stick at its end.
-pub(crate) const LEAN: Vec2 = Vec2::new(0.42, 0.5);
+pub(crate) const LEAN: Vec2 = Vec2::new(0.3, 0.45);
 /// The angle at which a wing stalls, and the angle at which it stops lifting, radians.
 const STALL_ANGLE: f32 = 0.26;
 const NO_LIFT: f32 = -0.06;
@@ -353,10 +353,13 @@ impl Craft {
         if self.touching && pull <= 0.05 {
             goal = 0.0;
         }
-        let mut rise = (goal - angle) * 4.0 + GRAVITY * (load - path.cos() * roll.cos()) / v.max(8.0);
+        // The slower the air, the less the tail can do.
+        let hold = if self.touching { 1.0 } else { (v / stall).powi(2).min(1.0) };
+        let mut rise = (goal - angle) * 4.0 * hold + GRAVITY * (load - path.cos() * roll.cos()) / v.max(8.0);
         let mut wing_drop = 0.0;
         if self.stalled {
-            rise -= 0.5;
+            // The nose falls by itself, the slower the more.
+            rise -= 0.5 + 0.9 * (1.0 - v / stall).max(0.0);
             wing_drop = 0.35;
         }
 

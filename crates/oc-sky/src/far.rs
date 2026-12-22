@@ -9,8 +9,8 @@ use glam::Vec3;
 use oc_city::export::{City, HIDDEN};
 use std::f32::consts::{FRAC_PI_2, TAU};
 
-/// Just inside the old dome.
-pub const DOME: f32 = 870.0;
+/// Farther than any land is drawn, or its edge would cut the ground off, and nearer than the camera's end.
+pub const DOME: f32 = 3800.0;
 /// Rain falls in this box round the camera.
 pub const RAIN_BOX: Vec3 = Vec3::new(38.0, 26.0, 38.0);
 pub const STREAKS: usize = 1100;

@@ -284,12 +284,13 @@ fn strips(from: f32, to: f32) -> impl Iterator<Item = (f32, f32)> {
     (0..n as u32).map(move |i| (from + (to - from) * i as f32 / n, from + (to - from) * (i + 1) as f32 / n))
 }
 
-/// The colour of the land: round the town and the airfield all one meadow, farther out fields.
-fn field(at: Vec2) -> u32 {
+/// The colour of the land and how often its grass repeats: round the town and the airfield all one meadow, farther out fields,
+/// which are only seen from the air.
+fn field(at: Vec2) -> (u32, f32) {
     let near = at.abs().max_element() < 760.0 || at.y.abs() < 420.0 && (-1250.0..0.0).contains(&at.x);
     let [i, j] = (at / 200.0).floor().as_ivec2().to_array();
     let pick = (i.wrapping_mul(73_856_093) ^ j.wrapping_mul(19_349_663)).unsigned_abs() >> 4;
-    if near { 0x7c8a5c } else { [0x7c8a5c, 0x72834f, 0x8d8f5e, 0x9a9262, 0x68794a, 0x7c8a5c, 0x857f56][pick as usize % 7] }
+    if near { (0x7c8a5c, 1.0) } else { ([0x7c8a5c, 0x72834f, 0x8d8f5e, 0x9a9262, 0x68794a, 0x7c8a5c, 0x857f56][pick as usize % 7], 0.13) }
 }
 
 /// What lies round the city: open land, the bay with its quay wall, and the park lake.
@@ -305,7 +306,10 @@ pub fn surroundings() -> (Mesh, Aabb) {
     for (from, to, coast) in [(-FAR_LAND, -EDGE, cape), (-EDGE, EDGE, bay), (EDGE, FAR_LAND, cape)] {
         for (z, z1) in strips(from, to) {
             for (x, x1) in strips(-FAR_LAND, coast) {
-                b.floor(x, z, x1, z1, -0.12, Paint::new(field(Vec2::new(x + x1, z + z1) / 2.0), Layer::Grass));
+                let (colour, often) = field(Vec2::new(x + x1, z + z1) / 2.0);
+                let corners = [Vec2::new(x, z), Vec2::new(x, z1), Vec2::new(x1, z1), Vec2::new(x1, z)];
+                let paint = Paint::new(colour, Layer::Grass);
+                b.quad(corners.map(|p| Vec3::new(p.x, -0.12, p.y)), corners.map(|p| p * often / TILE), paint);
             }
             for (x, x1) in strips(coast, FAR_LAND) {
                 b.floor(x, z, x1, z1, SEA_LEVEL, sea);

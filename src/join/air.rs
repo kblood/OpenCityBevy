@@ -14,6 +14,7 @@ use oc_air::{
 use oc_contract::{Act, Keeper, Seated, Town, Vehicle};
 use oc_figures::wants::{Perch, Rides};
 use oc_hud::wants::{Flight, Instruments};
+use oc_sky::wants::Beacons;
 use oc_sound::wants::Hum;
 
 /// The airfield, the pads and the dock join the city once; parked aircraft come and go.
@@ -33,6 +34,11 @@ pub fn solids(town: Option<ResMut<Town>>, game: Option<ResMut<Game>>, mut news: 
             }
         }
     });
+}
+
+/// The runway's and the pads' lamps are seen from far away.
+pub fn lamps(mut beacons: ResMut<Beacons>) {
+    beacons.0.extend(air::lamps());
 }
 
 /// The camera's wish, before core places the camera.
