@@ -77,9 +77,8 @@ pub struct Look {
 pub const ROWS: usize = 18;
 
 impl Look {
-    /// The block for the shaders, in the order of `struct Look` in `assets/sky/retro.wesl` and `assets/sky/sky.wesl`. The first
-    /// nine are the game's old block. What core knows is left 0: rows 2 w (seconds), 3 w (dither), 6 (grid), 7 and 8 (the beam);
-    /// and row 16, the drift of the clouds, which the plugin counts.
+    /// The first rows of the shaders' block, see `wants::Light::block`. What the drawing system knows is left 0: rows 2 w (seconds),
+    /// 3 w (dither), 6 (grid), 7 and 8 (the beam) and 16 (the drift of the clouds).
     pub fn rows(&self) -> [Vec4; ROWS] {
         [
             self.light_way.extend(1.0),

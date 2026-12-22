@@ -73,6 +73,23 @@ impl Shape {
     pub fn quads(&self) -> usize {
         self.index.len() / 6
     }
+    /// Takes another shape in.
+    pub fn add(&mut self, other: Shape) {
+        let first = self.at.len() as u32;
+        self.index.extend(other.index.iter().map(|i| i + first));
+        self.at.extend(other.at);
+        self.normal.extend(other.normal);
+        self.uv.extend(other.uv);
+        self.colour.extend(other.colour);
+    }
+    /// Keeps only the first so many.
+    pub fn cut(&mut self, quads: usize) {
+        self.index.truncate(quads * 6);
+        self.at.truncate(quads * 4);
+        self.normal.truncate(quads * 4);
+        self.uv.truncate(quads * 4);
+        self.colour.truncate(quads * 4);
+    }
     pub fn bounds(&self) -> (Vec3, Vec3) {
         let all = || self.at.iter().map(|p| Vec3::from(*p));
         (all().fold(Vec3::INFINITY, Vec3::min), all().fold(Vec3::NEG_INFINITY, Vec3::max))

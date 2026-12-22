@@ -1,0 +1,326 @@
+// Everything the sky crate draws itself: the dome, far buildings, signs, signal lamps, sprites, marks, rain and birds. One
+// material, with the light and the dither of the game's main shader.
+import bevy_pbr::render::mesh_functions::{get_world_from_local, mesh_position_local_to_world, mesh_normal_local_to_world, get_tag};
+import bevy_pbr::render::mesh_view_bindings::view;
+import bevy_pbr::render::view_transformations::position_world_to_clip;
+
+// ---- shared: assets/sky/retro.wesl and assets/sky/sky.wesl have the same lines from here ...
+// `wants::Light::block` writes this, one vector after the other. Colours are display values.
+struct Look {
+    sun: vec4<f32>,          // direction to the light and to the baked shadows' sun, strength
+    sun_colour: vec4<f32>,   // w: night, 0..1
+    ambient_up: vec4<f32>,   // w: seconds
+    ambient_down: vec4<f32>, // w: dither on
+    fog: vec4<f32>,          // colour, w: end of the fog
+    zenith: vec4<f32>,       // colour, w: start of the fog
+    grid: vec4<f32>,         // the picture's size in pixels, vertex snap (0 off), detail distance
+    beam: vec4<f32>,         // the driven car's head lamps: position, on
+    beam_dir: vec4<f32>,
+    disc: vec4<f32>,         // direction to the drawn sun, how clearly it shows
+    moon: vec4<f32>,         // the same for the moon
+    glow: vec4<f32>,         // the sky round a low sun, how much
+    cloud_top: vec4<f32>,    // w: how much of the sky they cover
+    cloud_low: vec4<f32>,    // w: how dark the baked shadows are
+    lamps: vec4<f32>,        // street lamps, share of lit windows, stars, lightning
+    wet: vec4<f32>,          // wet, puddles, rain
+    drift: vec4<f32>,        // the clouds' way so far, z: the camera is under a roof
+    shops: vec4<f32>,        // how open each opening-hours group is
+    spots: array<vec4<f32>, 8>, // four lights: position and reach, colour
+    drops: vec4<f32>,        // how far the rain has come in its box, w: how much of it falls
+    fall: vec4<f32>,         // the rain's velocity
+};
+@group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> look: Look;
+
+const LAMP_LIGHT: vec3<f32> = vec3<f32>(1.0, 0.74, 0.42);
+
+fn hash(p: vec2<f32>) -> f32 {
+    let q = fract(p * vec2<f32>(0.1031, 0.1130) + 0.37);
+    let r = q + dot(q, q.yx + 33.33);
+    return fract((r.x + r.y) * r.x);
+}
+
+fn noise(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2<f32>(1.0, 0.0)), u.x), mix(hash(i + vec2<f32>(0.0, 1.0)), hash(i + vec2<f32>(1.0, 1.0)), u.x), u.y);
+}
+
+// 0..1, one step below each of the sixteen levels' centre.
+fn bayer(pixel: vec2<f32>) -> f32 {
+    let p = vec2<u32>(pixel) & vec2<u32>(3u);
+    let x = p.x ^ p.y;
+    let v = ((x & 1u) << 3u) | ((p.y & 1u) << 2u) | (x & 2u) | ((p.y & 2u) >> 1u);
+    return (f32(v) + 0.5) / 16.0;
+}
+
+fn finish(c: vec3<f32>, threshold: f32) -> vec4<f32> {
+    var out = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
+    let t = select(0.5, threshold, look.ambient_down.w > 0.5);
+    out = min(floor(out * 31.0 + t), vec3<f32>(31.0)) / 31.0;
+    // The target encodes to sRGB; undo that so the numbers above are what the screen gets.
+    let low = out / 12.92;
+    let high = pow((out + 0.055) / 1.055, vec3<f32>(2.4));
+    return vec4<f32>(select(high, low, out <= vec3<f32>(0.04045)), 1.0);
+}
+
+// The corners of everything above the ground jump from pixel to pixel. The ground is left alone: moving the corners of its large
+// flat pieces tilts their depth, and layers a few centimetres apart would show through each other.
+fn wobble(clip: vec4<f32>, height: f32) -> vec4<f32> {
+    if (look.grid.z <= 0.0 || clip.w <= 0.05 || height <= 0.2) { return clip; }
+    let cells = look.grid.xy * 0.5 * look.grid.z;
+    return vec4<f32>(floor(clip.xy / clip.w * cells + 0.5) / cells * clip.w, clip.zw);
+}
+
+// How lit the street lamps, signs and windows round a place are: one part of the city after another.
+fn lamps_at(at: vec2<f32>) -> f32 {
+    return clamp((look.lamps.x - 0.75 * noise(at * 0.021)) / 0.25, 0.0, 1.0);
+}
+
+// How much cloud there is (x), and how deep it is (y).
+fn clouds(p: vec2<f32>) -> vec2<f32> {
+    let way = look.drift.xy;
+    let n = noise(p * 1.6 + way) * 0.6 + noise(p * 3.7 + way * 1.9) * 0.28 + noise(p * 8.0 + way * 3.1) * 0.12;
+    let edge = mix(0.74, 0.12, look.cloud_top.w);
+    return vec2<f32>(smoothstep(edge, edge + 0.2, n), smoothstep(edge + 0.04, edge + 0.42, n));
+}
+
+fn sky(dir: vec3<f32>) -> vec3<f32> {
+    let up = clamp(dir.y, 0.0, 1.0);
+    let cover = look.cloud_top.w;
+    let to_sun = dot(dir, look.disc.xyz);
+    var c = mix(look.fog.rgb, look.zenith.rgb, pow(up, 0.62));
+    if (look.glow.w > 0.0) {
+        let side = dot(normalize(dir.xz + 0.0001), normalize(look.disc.xz)) * 0.5 + 0.5;
+        c = mix(c, look.glow.rgb, look.glow.w * side * side * side * pow(1.0 - up, 5.0));
+    }
+    if (look.lamps.z > 0.0 && dir.y > 0.05) {
+        let star = hash(floor(dir.xz / (dir.y + 0.4) * 90.0));
+        c += vec3<f32>(0.8, 0.85, 1.0) * step(0.994, star) * look.lamps.z * smoothstep(0.1, 0.4, dir.y);
+    }
+    let to_moon = dot(dir, look.moon.xyz);
+    let marks = 0.78 + 0.22 * noise(dir.xy * 55.0);
+    c = mix(c, vec3<f32>(0.88, 0.90, 0.94) * marks, smoothstep(0.99925, 0.9995, to_moon) * look.moon.w);
+    c += vec3<f32>(0.30, 0.36, 0.50) * pow(max(to_moon, 0.0), 60.0) * 0.35 * look.moon.w * look.sun_colour.w;
+    let disc = mix(vec3<f32>(1.0, 0.96, 0.80), vec3<f32>(1.0, 0.72, 0.42), min(look.glow.w * 1.6, 1.0));
+    c = mix(c, disc, smoothstep(0.9988, 0.9992, to_sun) * look.disc.w);
+    c += look.sun_colour.rgb * pow(max(to_sun, 0.0), 40.0) * 0.2 * look.disc.w;
+    if (dir.y > 0.0) {
+        let cloud = clouds(dir.xz / (dir.y + 0.12));
+        var body = mix(look.cloud_top.rgb, look.cloud_low.rgb, cloud.y);
+        body += look.glow.rgb * look.glow.w * pow(max(to_sun, 0.0), 6.0) * 0.4 * (1.0 - cloud.y);
+        c = mix(c, body, cloud.x * smoothstep(0.0, mix(0.22, 0.08, cover), dir.y) * mix(0.75, 0.94, cover));
+    }
+    return c;
+}
+
+// Fires, muzzles, blasts and sirens.
+fn spots(at: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    var sum = vec3<f32>(0.0);
+    for (var i = 0u; i < 4u; i++) {
+        let spot = look.spots[i * 2u];
+        if (spot.w > 0.0) {
+            let way = spot.xyz - at;
+            let far = max(length(way), 0.01);
+            let near = max(1.0 - far / spot.w, 0.0);
+            sum += look.spots[i * 2u + 1u].rgb * near * near * (0.4 + 0.6 * max(dot(n, way / far), 0.0));
+        }
+    }
+    return sum;
+}
+
+fn beam(at: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    if (look.beam.w <= 0.0) { return vec3<f32>(0.0); }
+    let d = at - look.beam.xyz;
+    let l = max(length(d), 0.01);
+    let cone = smoothstep(0.84, 0.975, dot(d / l, look.beam_dir.xyz));
+    let part = cone * look.beam.w * (0.35 + 0.65 * max(dot(n, -d / l), 0.0)) * clamp(1.0 - l / 48.0, 0.0, 1.0) * 1.25;
+    return vec3<f32>(1.0, 0.95, 0.8) * part;
+}
+
+fn fog_at(distance: f32) -> f32 {
+    return smoothstep(look.zenith.w, look.fog.w, distance);
+}
+// ---- ... to here
+
+@group(constants::MATERIAL_BIND_GROUP) @binding(1) var atlas: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(2) var atlas_sampler: sampler;
+
+// The same list is in crates/oc-sky/src/mesh.rs.
+const LIT: u32 = 0u;
+const SIGN: u32 = 1u;
+const CUT: u32 = 2u;
+const GLOW: u32 = 3u;
+const PUFF: u32 = 4u;
+const DOME: u32 = 5u;
+const RAIN: u32 = 6u;
+const FAR: u32 = 7u;
+const MARK: u32 = 8u;
+const NIGHT: u32 = 9u;
+const BIRD: u32 = 10u;
+
+const RAIN_BOX: vec3<f32> = vec3<f32>(38.0, 26.0, 38.0);
+const BIRD_BOX: f32 = 500.0;
+const TURN: f32 = 6.2831853;
+
+struct Vertex {
+    @builtin(instance_index) instance: u32,
+    @location(0) position: vec3<f32>,
+    @location(1) normal: vec4<f32>,
+    @location(2) uv: vec2<f32>,
+    @location(3) colour: vec4<f32>,
+};
+
+struct Varying {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) world: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) uv: vec2<f32>,
+    @location(3) colour: vec3<f32>,
+    @location(4) @interpolate(flat) code: u32,
+    @location(5) @interpolate(flat) extra: f32,
+    // How lit the lamps are here; a whole sign goes on at once.
+    @location(6) @interpolate(flat) lamps: f32,
+};
+
+// A streak of the rain, repeated in a box round the camera. At least a pixel wide, or it would flicker.
+fn rain_at(seed: vec3<f32>, corner: vec2<f32>, rank: f32) -> vec3<f32> {
+    let eye = view.world_position.xyz;
+    let at = (fract(seed + look.drops.xyz - eye / RAIN_BOX) - 0.5) * RAIN_BOX + eye;
+    let to = at - eye;
+    let far = length(to);
+    if (rank >= look.drops.w || (look.drift.z > 0.5 && far < 9.0)) { return eye - vec3<f32>(0.0, 500.0, 0.0); }
+    let way = normalize(look.fall.xyz + vec3<f32>(0.0, -0.001, 0.0));
+    let side = normalize(cross(way, to) + vec3<f32>(0.0001, 0.0, 0.0));
+    return at + way * corner.y * (0.35 + 0.05 * length(look.fall.xyz)) + side * corner.x * max(0.004, far / max(look.grid.x, 160.0) * 0.55);
+}
+
+// A wing of a gull. Its flock circles and moves along slowly.
+fn bird_at(flock: vec3<f32>, own: vec3<f32>, corner: vec2<f32>, beat: f32) -> vec3<f32> {
+    let eye = view.world_position.xyz;
+    let seconds = look.ambient_up.w;
+    let turn = seconds * 0.16 + flock.x * 40.0;
+    let glide = vec2<f32>(seconds * 0.007, seconds * 0.004);
+    let square = (fract(flock.xz + glide - eye.xz / BIRD_BOX) - 0.5) * BIRD_BOX + eye.xz;
+    let ahead = vec3<f32>(cos(turn), 0.0, -sin(turn));
+    let right = vec3<f32>(-ahead.z, 0.0, ahead.x);
+    let middle = vec3<f32>(square.x, flock.y, square.y) + vec3<f32>(sin(turn), 0.0, cos(turn)) * 34.0 + own * vec3<f32>(13.0, 5.0, 13.0);
+    // They beat for a while, then glide.
+    let beating = smoothstep(-0.1, 0.5, sin(seconds * 0.7 + beat * 40.0));
+    let lift = sin((seconds * 2.6 + beat) * TURN) * 0.42 * beating + 0.12;
+    return middle + right * corner.x * 0.85 + vec3<f32>(0.0, abs(corner.x) * lift, 0.0) + ahead * corner.y * (0.26 - 0.18 * abs(corner.x));
+}
+
+@vertex
+fn vertex(v: Vertex) -> Varying {
+    var out: Varying;
+    out.code = u32(v.colour.a * 255.0 + 0.5);
+    out.extra = v.normal.w * 127.0;
+    out.colour = v.colour.rgb;
+    out.uv = v.uv;
+    out.normal = v.normal.xyz;
+    var world = mesh_position_local_to_world(get_world_from_local(v.instance), vec4<f32>(v.position, 1.0)).xyz;
+    var steady = false;
+    if (out.code == RAIN) {
+        world = rain_at(v.position, v.uv, v.normal.w);
+        steady = true;
+    } else if (out.code == BIRD) {
+        world = bird_at(v.position, v.normal.xyz, v.uv, v.normal.w);
+        out.normal = vec3<f32>(0.0, 1.0, 0.0);
+        steady = true;
+    } else if (out.code == DOME || out.code == MARK || out.code == PUFF) {
+        steady = true;
+    }
+    out.world = world;
+    out.lamps = lamps_at(v.position.xz);
+    let clip = position_world_to_clip(world);
+    out.clip = wobble(clip, select(world.y, 0.0, steady));
+    return out;
+}
+
+// Hills on the land side, with the lamps of other towns by night.
+fn horizon(dir: vec3<f32>, clear: f32) -> vec3<f32> {
+    let round = atan2(dir.z, -dir.x);
+    let land = smoothstep(-0.30, 0.15, -dir.x);
+    let height = land * (0.016 + 0.052 * noise(vec2<f32>(round * 4.0 + 20.0, 1.0)) + 0.016 * noise(vec2<f32>(round * 15.0 + 60.0, 5.0)));
+    var c = sky(dir);
+    if (dir.y < height) {
+        let deep = mix(look.fog.rgb, look.zenith.rgb * 0.55 + look.fog.rgb * 0.2, 0.34 * clear);
+        c = mix(look.fog.rgb, deep, smoothstep(-0.012, 0.012, dir.y));
+        let cell = floor(vec2<f32>(round * 210.0, dir.y * 230.0));
+        let lit = step(0.955, hash(cell + 400.0)) * step(0.0, dir.y) * smoothstep(height, height * 0.4, dir.y);
+        c += LAMP_LIGHT * lit * look.lamps.x * look.sun_colour.w * clear * 0.6;
+    }
+    return c;
+}
+
+@fragment
+fn fragment(in: Varying) -> @location(0) vec4<f32> {
+    let threshold = bayer(in.clip.xy);
+    var texel = textureSample(atlas, atlas_sampler, in.uv);
+    let to_eye = view.world_position.xyz - in.world;
+    let distance = length(to_eye);
+    let night = look.sun_colour.w;
+    let solid = in.extra / 127.0;
+    let fog = fog_at(distance);
+    // 1 in clear air, 0 in thick fog.
+    let clear = smoothstep(110.0, 420.0, look.fog.w);
+    let n = normalize(in.normal + vec3<f32>(0.0, 0.00001, 0.0));
+    // A box has no picture.
+    if (in.uv.x + in.uv.y <= 0.0) { texel = vec4<f32>(1.0); }
+
+    if (in.code == DOME) { return finish(horizon(-to_eye / distance, clear), threshold); }
+    if (in.code == RAIN) {
+        if (threshold > 0.52) { discard; }
+        let shine = LAMP_LIGHT * 0.16 * look.lamps.x * night + spots(in.world, vec3<f32>(0.0, 1.0, 0.0)) * 0.5;
+        return finish(mix(look.fog.rgb, look.ambient_up.rgb, 0.5) * 1.22 + 0.03 + shine, threshold);
+    }
+
+    var light = mix(look.ambient_down.rgb, look.ambient_up.rgb, n.y * 0.5 + 0.5) + look.sun_colour.rgb * max(dot(n, look.sun.xyz), 0.0);
+
+    if (in.code == FAR) {
+        // Shapes in the haze. Near by the real house stands round this one.
+        if (distance < 150.0) { discard; }
+        var c = mix(look.fog.rgb, in.colour * light, clear * mix(0.36, 0.14, smoothstep(250.0, 850.0, distance)));
+        let cell = floor(in.world / vec3<f32>(4.6, 3.6, 4.6) + n * 0.5);
+        if (n.y < 0.5 && hash(cell.xz + cell.y * 17.0) < look.lamps.y * 0.55) {
+            c = mix(c, vec3<f32>(1.0, 0.82, 0.52), look.lamps.x * night * clear * mix(0.75, 0.35, smoothstep(300.0, 900.0, distance)));
+        }
+        return finish(c, threshold);
+    }
+    if (in.code == GLOW || in.code == NIGHT) {
+        let on = select(1.0, in.lamps, in.code == NIGHT);
+        if (threshold > texel.a * solid * on * (1.0 - 0.85 * fog)) { discard; }
+        return finish(in.colour * texel.rgb, threshold);
+    }
+
+    let up = vec3<f32>(0.0, 1.0, 0.0);
+    // The baked lamp light is not at hand here, so everything low gets some.
+    light += LAMP_LIGHT * 0.26 * in.lamps * (0.35 + 0.65 * night) * clamp(1.15 - in.world.y / 6.5, 0.0, 1.0);
+    if (in.code == PUFF || in.code == MARK) {
+        if (threshold > texel.a * solid) { discard; }
+        light = mix(look.ambient_down.rgb, look.ambient_up.rgb, 0.75) + look.sun_colour.rgb * 0.42 + spots(in.world, up)
+            + LAMP_LIGHT * 0.2 * in.lamps * night + beam(in.world, up) * 0.6;
+        return finish(mix(in.colour * texel.rgb * light, look.fog.rgb, fog), threshold);
+    }
+    if (in.code == BIRD) {
+        if (night > 0.75 || look.drops.w > 0.75) { discard; }
+        return finish(mix(in.colour * light, look.fog.rgb, fog * 0.8), threshold);
+    }
+
+    light += beam(in.world, n) + spots(in.world, n);
+    var base = in.colour;
+    var glow = 0.0;
+    if (in.code == CUT) {
+        if (texel.a < 0.5) { discard; }
+        // The back is bare metal.
+        base *= select(texel.rgb, vec3<f32>(1.0), in.extra > 0.5);
+    } else if (in.code == SIGN) {
+        let group = u32(in.extra + 0.5);
+        let open = select(1.0, look.shops[(group + 3u) % 4u], group > 0u);
+        base *= texel.rgb;
+        glow = texel.a * in.lamps * open;
+    }
+    let c = base * mix(light, vec3<f32>(1.06), glow);
+    return finish(mix(c, look.fog.rgb, mix(fog, fog * fog, glow)), threshold);
+}

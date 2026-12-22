@@ -15,7 +15,7 @@ pub const BITS: usize = 512;
 pub const MARKS: usize = 320;
 pub const LIGHTS: usize = 24;
 
-/// The kinds of `oc_contract::Fx`, and the ones only this crate starts.
+/// The kinds of `oc_contract::Fx`, and a raindrop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Burst {
     Muzzle,
@@ -118,11 +118,13 @@ pub struct Pool {
     next_mark: usize,
     lights: Vec<Spot>,
     roll: Roll,
+    /// Raindrops that are due.
+    due: f32,
 }
 
 impl Default for Pool {
     fn default() -> Pool {
-        Pool { bits: Vec::with_capacity(BITS), marks: Vec::with_capacity(MARKS), next_mark: 0, lights: Vec::new(), roll: Roll(5) }
+        Pool { bits: Vec::with_capacity(BITS), marks: Vec::with_capacity(MARKS), next_mark: 0, lights: Vec::new(), roll: Roll(5), due: 0.0 }
     }
 }
 
@@ -172,7 +174,8 @@ impl Pool {
         of[((self.roll.unit() * N as f32) as usize).min(N - 1)]
     }
 
-    /// Something happens at `at`. `way` is where it goes or, off a surface, its normal; `size` is 1 for the usual.
+    /// Something happens at `at`. `way` is where it goes or, off a surface, its normal; for a tracer it reaches to the end. `size` is 1
+    /// for the usual.
     pub fn burst(&mut self, kind: Burst, at: Vec3, way: Vec3, size: f32) {
         let size = if size > 0.0 { size.min(4.0) } else { 1.0 };
         let up = way.normalize_or(Vec3::Y);
@@ -233,10 +236,30 @@ impl Pool {
                 }
             }
             Burst::Smoke => {
-                let v = up * self.roll.between(0.6, 1.2);
-                self.puff(at, v, 0xb9b8b4, (0.35 * size, 1.2 * size), 2.6, 0.75);
+                // Big smoke is black: a hurt engine starts white and small.
+                let hex = if size < 0.8 { 0xc4c3be } else { 0x37332f };
+                let v = drift(way) * self.roll.between(0.7, 1.1);
+                self.puff(at, v, hex, (0.22 * size.sqrt(), 1.25 * size.sqrt()), 2.4 + size, 0.7);
             }
-            Burst::Flame => self.flame(at, size),
+            Burst::Flame => {
+                self.flame(at, drift(way), size);
+                self.light(at + Vec3::Y * 0.6, 5.5 * size.max(0.6), Vec3::new(1.0, 0.55, 0.22) * 0.8, 0.45);
+            }
+            // A burst hydrant throws its water high.
+            Burst::Splash if way.y > 2.0 => {
+                for _ in 0..3 {
+                    let v = way + self.any() * way.length() * 0.13;
+                    self.add(Bit {
+                        velocity: v,
+                        life: 1.5,
+                        size: (0.05, 0.13),
+                        fall: GRAVITY,
+                        solid: 0.75,
+                        ..lit(at, Sprite::PuffB, 0xd6e6ee)
+                    });
+                }
+                self.ring(at.with_y(at.y - 0.15), 0.2, 1.1, 0.5);
+            }
             Burst::Splash => {
                 self.ring(at, 0.12 * size, 0.55 * size, 0.45);
                 for _ in 0..self.count(2.0, 3.0 + 3.0 * size) {
@@ -264,13 +287,13 @@ impl Pool {
     fn ring(&mut self, at: Vec3, from: f32, to: f32, life: f32) {
         self.add(Bit { life, size: (from, to), solid: 0.8, shape: Form::Flat, ..lit(at + Vec3::Y * 0.02, Sprite::Ring, 0xc6d8e2) });
     }
-    fn flame(&mut self, at: Vec3, size: f32) {
+    fn flame(&mut self, at: Vec3, way: Vec3, size: f32) {
         for _ in 0..self.count(1.0, 2.0) {
             let off = self.any() * Vec3::new(0.35, 0.1, 0.35) * size;
             let sprite = self.one(FLAMES);
             let half = 0.42 * size * self.roll.between(0.7, 1.2);
             let life = 0.6 * self.roll.between(0.7, 1.15);
-            let velocity = Vec3::Y * self.roll.between(0.8, 1.5);
+            let velocity = way * self.roll.between(0.5, 1.0);
             self.add(Bit {
                 velocity,
                 life,
@@ -312,33 +335,22 @@ impl Pool {
         self.light(at + Vec3::Y * 1.5, 26.0 * size.min(1.5), Vec3::new(1.0, 0.62, 0.3) * 1.6, 0.6);
     }
 
+    /// Raindrops hit the ground before the eye. `ground` gives its height, or nothing under a roof.
+    pub fn rain(&mut self, eye: Vec3, forward: Vec3, amount: f32, dt: f32, ground: impl Fn(Vec2) -> Option<f32>) {
+        self.due = (self.due + 110.0 * amount * dt).min(12.0);
+        while self.due >= 1.0 {
+            self.due -= 1.0;
+            let (turn, far) = (self.roll.between(0.0, std::f32::consts::TAU), 11.0 * self.roll.unit().sqrt());
+            let p = Vec2::new(eye.x + forward.x * 7.0 + turn.sin() * far, eye.z + forward.z * 7.0 + turn.cos() * far);
+            if let Some(y) = ground(p) {
+                self.burst(Burst::Drip, Vec3::new(p.x, y, p.y), Vec3::Y, 1.0);
+            }
+        }
+    }
+
     /// Rubber from one place to the next.
     pub fn skid(&mut self, from: Vec3, to: Vec3, half: f32, solid: f32) {
         self.mark(Mark { from, to, half, age: 0.0, life: 40.0, sprite: Sprite::Skid, solid });
-    }
-
-    /// What a hurt car gives off. `shape` is 1 for a new one; `moment` counts seconds, with an offset for each car.
-    pub fn car(&mut self, bonnet: Vec3, velocity: Vec3, shape: f32, on_fire: bool, moment: f64, dt: f32) {
-        // Things happen `rate` times a second, at the car's own moments, so no car needs a counter.
-        let due = |rate: f64| (moment * rate).floor() != ((moment - dt as f64) * rate).floor();
-        let carried = velocity * 0.35;
-        if on_fire {
-            if due(9.0) {
-                self.flame(bonnet, 1.0);
-            }
-            if due(4.0) {
-                let v = carried + Vec3::Y * self.roll.between(1.2, 1.8);
-                self.puff(bonnet + Vec3::Y * 0.7, v, 0x2a2826, (0.5, 1.6), 4.2, 0.85);
-            }
-        } else if shape < 0.35 {
-            let worse = 1.0 - shape.max(0.0) / 0.35;
-            if due(3.0 + 3.0 * worse as f64) {
-                let v = carried + Vec3::Y * self.roll.between(0.8, 1.2);
-                let black = shape < 0.16;
-                let (hex, end, life) = if black { (0x34312e, 1.3, 3.8) } else { (0xc7c7c2, 0.85, 2.6) };
-                self.puff(bonnet, v, hex, (0.22, end), life, 0.45 + 0.3 * worse);
-            }
-        }
     }
 
     pub fn step(&mut self, dt: f32, wind: Vec2) {
@@ -413,6 +425,11 @@ impl Pool {
     }
 }
 
+/// Smoke and flames go the way they are given, or straight up.
+fn drift(way: Vec3) -> Vec3 {
+    if way.length_squared() > 0.01 { way } else { Vec3::Y * 1.5 }
+}
+
 fn shine(at: Vec3, sprite: Sprite, hex: u32) -> Bit {
     Bit { code: code::GLOW, ..lit(at, sprite, hex) }
 }
@@ -473,5 +490,91 @@ pub fn bolt(out: &mut Shape, eye: Vec3, way: Vec2, seed: u64, solid: f32, atlas:
             line(out, eye, next, next + side * roll.both() * 60.0 - Vec3::Y * 34.0, 0.9, uv, paint.solid(solid * 0.6));
         }
         at = next;
+    }
+}
+
+/// The two blue lamps of a siren, left and right: a double flash on one side, then on the other.
+pub fn siren(seconds: f64, own: u32) -> [f32; 2] {
+    let t = (seconds * 1.9 + own as f64 * 0.37).fract() as f32;
+    let on = |t: f32| if (0.0..0.10).contains(&t) || (0.16..0.27).contains(&t) { 1.0 } else { 0.0 };
+    [on(t), on(t - 0.5)]
+}
+/// On for half of each blink.
+pub fn blinks(seconds: f64) -> bool {
+    (seconds * 1.5).fract() < 0.5
+}
+
+/// What a car shows of its lamps.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CarLamps {
+    /// On the road, under its middle.
+    pub at: Vec3,
+    pub yaw: f32,
+    /// Half its width, height and length.
+    pub half: Vec3,
+    pub on: bool,
+    pub brake: bool,
+    /// -1 left, 1 right, 2 both.
+    pub blinker: i8,
+    pub siren: bool,
+    /// The driven car's beam is in the shaders, so it needs no light on the road.
+    pub beam: bool,
+    pub own: u32,
+}
+impl CarLamps {
+    pub fn way(&self) -> Vec3 {
+        crate::mesh::facing(self.yaw)
+    }
+    /// The blue light a siren throws on the street around it.
+    pub fn flash(&self, seconds: f64, night: f32) -> Option<Spot> {
+        let [left, right] = siren(seconds, self.own);
+        let bright = (left + right) * (0.3 + 0.7 * night);
+        let lit = self.siren && bright > 0.0;
+        lit.then(|| Spot::now(self.at + Vec3::Y * (self.half.y * 2.0 + 0.4), 15.0, Vec3::new(0.16, 0.34, 1.0) * 0.9 * bright))
+    }
+
+    pub fn draw(&self, seconds: f64, dark: f32, eye: Vec3, axes: [Vec3; 2], atlas: &Atlas, out: &mut Shape) {
+        let ahead = self.way();
+        let right = Vec3::new(-ahead.z, 0.0, ahead.x);
+        let place = |z: f32, x: f32, up: f32| self.at + ahead * self.half.z * z + right * self.half.x * x + Vec3::Y * up;
+        let far = eye.distance(self.at);
+        // A lamp shines most at those it looks at.
+        let mut shine = |at: Vec3, looks: Vec3, hex: u32, half: f32, solid: f32| {
+            let seen = smooth(0.0, 0.7, (eye - at).normalize_or_zero().dot(looks));
+            if seen * solid > 0.06 {
+                halo(out, eye, at, half * (0.6 + 0.4 * seen) + far * 0.004, rgb(hex), solid * seen, axes, atlas);
+            }
+        };
+        // Motorbikes have one of each.
+        let sides: &[f32] = if self.half.x < 0.55 { &[0.0] } else { &[-0.72, 0.72] };
+        let high = (self.half.y * 0.9).min(0.8);
+        for &x in sides {
+            if self.on {
+                shine(place(1.0, x, high), ahead, 0xfff1d0, 0.62, 0.95 * dark);
+                shine(place(-1.0, x, high + 0.1), -ahead, 0xff2a18, 0.34, 0.5 * dark);
+            }
+            if self.brake {
+                shine(place(-1.0, x, high + 0.1), -ahead, 0xff3a20, 0.46, 0.45 + 0.45 * dark);
+            }
+        }
+        if self.blinker != 0 && blinks(seconds + self.own as f64 * 0.13) {
+            for x in [-1.0f32, 1.0] {
+                if self.blinker == 2 || self.blinker as f32 == x {
+                    shine(place(1.0, x * 0.9, high), ahead, 0xffa020, 0.3, 0.8);
+                    shine(place(-1.0, x * 0.9, high), -ahead, 0xffa020, 0.3, 0.8);
+                }
+            }
+        }
+        if self.siren {
+            for (x, on) in [-0.4, 0.4].into_iter().zip(siren(seconds, self.own)) {
+                if on > 0.0 {
+                    let at = place(-0.05, x, self.half.y * 2.0 + 0.1);
+                    halo(out, eye, at, 0.55 + 0.5 * dark + far * 0.006, rgb(0x3f7dff), 0.9, axes, atlas);
+                }
+            }
+        }
+        if self.on && !self.beam && far < 80.0 {
+            road_light(out, place(1.0, 0.0, 0.0), ahead, 0.34 * dark, atlas);
+        }
     }
 }

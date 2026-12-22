@@ -1,5 +1,5 @@
 //! Weather by a plan: a seed gives the same days at any frame rate. One kind follows another slowly; wind veers and gusts, the
-//! road gets wet in minutes and dries in quarters of an hour, and a storm throws lightning whose thunder comes later.
+//! road gets wet in minutes and dries in quarters of an hour, and a storm throws lightning.
 
 use crate::{
     Roll,
@@ -95,7 +95,6 @@ pub struct Strike {
     pub power: f32,
     pub distance: f32,
     pub bearing: f32,
-    heard: bool,
 }
 impl Strike {
     /// From the listener, on the ground.
@@ -121,7 +120,6 @@ pub struct Saved {
 }
 
 const TICK: f32 = 0.25;
-const SOUND: f32 = 343.0;
 
 #[derive(Clone, Debug)]
 pub struct Skies {
@@ -231,19 +229,15 @@ impl Skies {
         }
     }
 
-    /// Goes on by `dt` in fixed ticks. Strikes whose thunder arrives now are added to `thunder`.
-    pub fn advance(&mut self, dt: f32, thunder: &mut Vec<Strike>) {
+    /// Goes on by `dt` in fixed ticks. Strikes that begin are also added to `new`.
+    pub fn advance(&mut self, dt: f32, new: &mut Vec<Strike>) {
         self.rest += dt.clamp(0.0, 30.0);
         while self.rest >= TICK {
             self.rest -= TICK;
+            self.strikes.retain(|s| self.seconds - s.seconds < 1.0);
+            let before = self.strikes.len();
             self.tick();
-            for s in &mut self.strikes {
-                if !s.heard && self.seconds - s.seconds >= (s.distance / SOUND) as f64 {
-                    s.heard = true;
-                    thunder.push(*s);
-                }
-            }
-            self.strikes.retain(|s| !s.heard || self.seconds - s.seconds < 1.0);
+            new.extend_from_slice(&self.strikes[before..]);
         }
     }
 
@@ -300,7 +294,6 @@ impl Skies {
                 power: ((0.45 + 0.55 * b.unit()) * (1.15 - distance / 9000.0)).clamp(0.15, 1.0),
                 distance,
                 bearing: b.between(0.0, TAU),
-                heard: false,
             });
         }
     }

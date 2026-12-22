@@ -1,22 +1,24 @@
 //! What core has to join, because core owns the game's material, the city's mesh and the solids. In order of worth:
 //!
-//! 1. **Light** ([`Light`], written here in `Phase::Show`). Each frame copy `light.look.rows()` into the `Retro` uniform and fill
-//!    in what only core knows: row 2 w = seconds, row 3 w = dither, row 6 = picture size, snap, detail distance, rows 7 and 8 =
-//!    the driven car's beam. Rows 0 to 8 are the old `Look` in the old order. Then [`Light::drift`] is row 16, and
-//!    [`Light::spots`] follow as eight more vectors (position and reach, colour). It replaces `look::hour()` and its three keys;
-//!    `HOURS` and the N key can send [`SkyOrder`] instead. `fog_end` still decides which patches are drawn.
+//! 1. **Light** ([`Light`], written here at the start of `Phase::Show`). Each frame copy [`Light::block`] into the `Retro` uniform
+//!    (28 vectors, one after another) and fill in what only core knows: row 2 w = seconds, row 3 w = dither, row 6 = picture size,
+//!    snap, detail distance, rows 7 and 8 = the driven car's beam (on when `look.lamps` is over 0). Rows 0 to 8 are the old `Look` in
+//!    the old order. It replaces `look::hour()` and its three keys; the hour key can send [`SkyOrder`] instead. The end of the fog is
+//!    `light.look.fog_end` and decides, as before, which patches are drawn. Read it after `plugin::Lit`.
 //! 2. **The shader.** `assets/sky/retro.wesl` is `assets/shaders/retro.wesl` with that longer block: moving clouds, sun and moon,
 //!    lamps that go on one after another, wet roads and puddles that mirror sky and lamps, better water, spots of light, weaker
-//!    shadows under clouds. Point `Retro` at it or move it over the old file. Vertex and mesh codes are unchanged.
+//!    shadows under clouds. Point `Retro` at it or move it over the old file. Vertex and mesh codes are unchanged. `tests/shader.rs`
+//!    should also check `assets/sky/retro.wesl` and `assets/sky/sky.wesl`; both pass today.
 //! 3. **Signals.** Take the pole, head and lamps out of `citymesh::add_street_things` (the `signal_poles` loop): this crate draws
 //!    poles, arms, lamps and walk signs. Keep the solids of the poles. Copy the traffic system's lamps into [`Signals`]; until
 //!    `live` is set, a fixed cycle runs.
 //! 4. **Posts** ([`Posts`], ready one frame after `Town`): the solids of sign posts and billboards. Add them to the city's world.
 //! 5. **The dome.** This crate draws its own just inside `citymesh::dome()`, so that one can go.
-//! 6. **The picture** ([`Picture`]): write it when size, wobble or dithering change, so that signs and sprites match the city.
+//! 6. **Thunder.** Copy [`Lightning`] into the sound crate's `Lightning`.
+//! 7. **The picture** ([`Picture`]): write it when size, wobble or dithering change, so that signs and sprites match the city.
 
-use crate::look::{FIRST_HOUR, Look, look};
-use glam::{Vec2, Vec4};
+use crate::look::{FIRST_HOUR, Look, ROWS, look};
+use glam::{Vec2, Vec3, Vec4};
 use oc_city::collide::Obb;
 use std::collections::HashMap;
 
@@ -32,10 +34,35 @@ pub struct Light {
     pub drift: Vec4,
     /// Fires, muzzles, blasts and sirens: position and reach, then colour times strength.
     pub spots: [[Vec4; 2]; SPOTS],
+    /// How far the rain has come in its box, and how much of it falls.
+    pub drops: Vec4,
+    /// The rain's velocity.
+    pub fall: Vec3,
+}
+
+/// How many vectors [`Light::block`] gives.
+pub const BLOCK: usize = ROWS + 2 * SPOTS + 2;
+impl Light {
+    /// The uniform block of both shaders, `struct Look` there.
+    pub fn block(&self) -> [Vec4; BLOCK] {
+        let mut out = [Vec4::ZERO; BLOCK];
+        out[..ROWS].copy_from_slice(&self.look.rows());
+        out[16] = self.drift;
+        out[ROWS..ROWS + 2 * SPOTS].copy_from_slice(self.spots.as_flattened());
+        out[BLOCK - 2] = self.drops;
+        out[BLOCK - 1] = self.fall.extend(0.0);
+        out
+    }
 }
 impl Default for Light {
     fn default() -> Light {
-        Light { look: look(FIRST_HOUR, &Default::default()), drift: Vec4::ZERO, spots: [[Vec4::ZERO; 2]; SPOTS] }
+        Light {
+            look: look(FIRST_HOUR, &Default::default()),
+            drift: Vec4::ZERO,
+            spots: [[Vec4::ZERO; 2]; SPOTS],
+            drops: Vec4::ZERO,
+            fall: Vec3::NEG_Y,
+        }
     }
 }
 
@@ -111,4 +138,15 @@ pub struct SkyOrder {
     pub weather: Option<String>,
     /// How long the weather takes to change.
     pub seconds: f32,
+}
+
+/// Lightning struck. Sent by this crate at the flash; **core copies it to sound's message of the same name**, and the thunder follows
+/// at the speed of sound.
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(feature = "game", derive(bevy::prelude::Message))]
+pub struct Lightning {
+    /// Metres from the camera.
+    pub distance: f32,
+    /// 0 to 1.
+    pub strength: f32,
 }
