@@ -52,7 +52,7 @@ impl Plugin for AnimalsPlugin {
         app.add_systems(Startup, make_mesh);
         let there = resource_exists::<Town>;
         // The title and the pause stop `Think`, and the places are looked for meanwhile.
-        app.add_systems(Update, look_up.before(Phase::Think).run_if(there));
+        app.add_systems(Update, (look_up.run_if(there), missions).before(Phase::Think));
         app.add_systems(Update, (settle, think).chain().in_set(Phase::Think).run_if(there));
         app.add_systems(Update, stroke.in_set(Phase::React).run_if(there));
         app.add_systems(Update, show.in_set(Phase::Show).run_if(there));
@@ -81,6 +81,8 @@ pub struct Zoo {
     /// When a horn or a siren was last heard.
     honked: f64,
     swings: bool,
+    /// The player is on a mission.
+    mission: bool,
 }
 
 /// Finds the places once for each city, beside the game.
@@ -92,7 +94,15 @@ fn look_up(town: Res<Town>, mut zoo: ResMut<Zoo>) {
     let work = async move { Fauna::new(SEED, Places::find(&city, &solids), Vec::new(), signs::plan(&solids)) };
     // Whoever walks here goes on with the crowd's rules: the next plan lets them go.
     let walkers = std::mem::take(&mut zoo.walkers);
-    *zoo = Zoo { coming: Some(AsyncComputeTaskPool::get().spawn(work)), walkers, ..default() };
+    *zoo = Zoo { coming: Some(AsyncComputeTaskPool::get().spawn(work)), walkers, mission: zoo.mission, ..default() };
+}
+
+/// Also while the game stands still: a mission may end in the menu, when another game is loaded.
+fn missions(mut started: MessageReader<MissionStarted>, mut ended: MessageReader<MissionEnded>, mut zoo: ResMut<Zoo>) {
+    let (over, new) = (ended.read().count() > 0, started.read().count() > 0);
+    if over || new {
+        zoo.mission = new;
+    }
 }
 
 /// The animals are there from the first step on: how fast the computer finds the places must not decide who is seen where.
@@ -178,7 +188,9 @@ fn think(
     for (entity, body, act, _, player, dead, seated) in &near.people {
         if player && !dead {
             let low = pressed.is(Action::Crouch);
-            hero = Some(Hero { at: body.at, velocity: body.velocity, on_foot: !seated, swims: wet.0 && !seated, low });
+            let held = matches!(act, Act::HandsUp | Act::Cuffed | Act::Limp | Act::GetIn | Act::GetOut);
+            let busy = held || zoo.mission || pressed.focus != Focus::Game;
+            hero = Some(Hero { at: body.at, velocity: body.velocity, on_foot: !seated, swims: wet.0 && !seated, low, busy });
             me = Some(entity);
             // A blow counts once, when the arm goes out.
             let swings = matches!(act, Act::Punch(_) | Act::Swing(_)) && !seated;
@@ -201,6 +213,9 @@ fn think(
 
     // What is loud.
     for a in near.alarms.read().filter(|a| a.at.distance(view.eye) < HEARD) {
+        if matches!(a.kind, AlarmKind::Fight | AlarmKind::WeaponDrawn) {
+            fauna.walks.threat(a.at, a.reach.min(20.0), told);
+        }
         let Some(kind) = din(a.kind) else { continue };
         if matches!(kind, Din::Horn | Din::Siren) {
             if clock.seconds - zoo.honked < AGAIN && clock.seconds >= zoo.honked {
@@ -217,8 +232,11 @@ fn think(
     // How those with the dogs are.
     for w in &zoo.walkers {
         match near.people.get(w.entity) {
+            // Who drives off leaves the dog behind.
+            Ok((.., seated)) if seated => fauna.walks.person(w.id, None),
             Ok((_, body, act, owner, _, dead, _)) => {
-                let up = !dead && *act != Act::Limp && (w.freed || owner.0 == US);
+                let hurt = matches!(act, Act::Limp | Act::Flinch | Act::Cower | Act::HandsUp | Act::Cuffed);
+                let up = !dead && !hurt && (w.freed || owner.0 == US);
                 fauna.walks.person(w.id, Some((body.at, body.velocity, up)));
             }
             // Just asked for, or gone.
@@ -265,7 +283,10 @@ fn think(
                 zoo.walkers.push(Walker { id, entity, freed: false });
             }
             News::FreeWalker(id) => {
-                if let Some(w) = zoo.walkers.iter_mut().find(|w| w.id == id) {
+                // The crowd takes nobody who is dead: they stay ours, and go when the walk does.
+                if let Some(w) = zoo.walkers.iter_mut().find(|w| w.id == id)
+                    && near.people.get(w.entity).is_ok_and(|p| !p.5)
+                {
                     w.freed = true;
                     // Whom somebody else has taken stays with them.
                     if near.people.get(w.entity).is_ok_and(|p| p.3.0 == US) {
@@ -286,6 +307,7 @@ fn think(
         let walk = fauna.walks.list.iter().find(|k| k.id == w.id);
         if let Some(walk) = walk {
             if !w.freed
+                && near.people.get(w.entity).is_ok_and(|p| !p.5)
                 && let Ok(mut to) = near.walks.get_mut(w.entity)
             {
                 let o = walk.order;
@@ -405,13 +427,21 @@ mod tests {
     use std::sync::Arc;
 
     /// Stands in for core: makes people and moves them.
-    fn core(mut clock: ResMut<Clock>, mut make: MessageReader<MakePerson>, mut commands: Commands, mut prompt: ResMut<Prompt>) {
+    fn core(
+        mut clock: ResMut<Clock>,
+        (mut make, mut release): (MessageReader<MakePerson>, MessageReader<Release>),
+        mut commands: Commands,
+        mut prompt: ResMut<Prompt>,
+    ) {
         clock.dt = 1.0 / 30.0;
         clock.seconds += 1.0 / 30.0;
         *prompt = Prompt::default();
         for p in make.read() {
             let (body, person) = (Body { at: p.at, yaw: p.yaw, ..default() }, Person { role: p.role, seed: p.seed });
             commands.entity(p.entity).insert((body, person, Owner(p.owner), Walk::default(), Act::Move));
+        }
+        for r in release.read() {
+            commands.entity(r.entity).insert(Owner(r.to));
         }
     }
 
@@ -421,6 +451,7 @@ mod tests {
         app.configure_sets(Update, (Phase::Think, Phase::React, Phase::Show).chain());
         app.add_message::<MakePerson>().add_message::<Release>().add_message::<PlaySound>().add_message::<Effect>();
         app.add_message::<Notice>().add_message::<Say>().add_message::<Hurt>().add_message::<Alarm>().add_message::<Fired>();
+        app.add_message::<MissionStarted>().add_message::<MissionEnded>();
         app.init_resource::<Clock>().init_resource::<Prompt>().init_resource::<Pressed>().init_resource::<Assets<Mesh>>();
         app.world_mut().resource_mut::<Clock>().hour = 12.0;
         app.insert_resource(View { eye: Vec3::Y * 2.0, forward: Vec3::Z });
@@ -437,6 +468,43 @@ mod tests {
         app.insert_resource(Lanes(crate::tests::block()));
         app.world_mut().resource_mut::<View>().eye.x = 0.0;
         app
+    }
+
+    #[test]
+    fn hurt_dead_or_gone_nobody_is_left_over() {
+        let mut app = game();
+        (0..40).for_each(|_| app.update());
+        let all: Vec<Entity> = app.world().resource::<Zoo>().walkers.iter().map(|w| w.entity).collect();
+        let [dead, struck] = all[..] else { panic!("{} people walk a dog", all.len()) };
+        app.world_mut().entity_mut(dead).insert(Dead { since: 0.0, by: None });
+        app.world_mut().entity_mut(struck).insert(Act::Flinch);
+        (0..4).for_each(|_| app.update());
+        let owner = |app: &App, e: Entity| app.world().get::<Owner>(e).unwrap().0;
+        assert_eq!((owner(&app, dead), owner(&app, struck)), (US, CROWD));
+
+        // One of them gets into a car: the dog stays, and is a stray.
+        app.world_mut().entity_mut(struck).insert(Seated { car: Entity::PLACEHOLDER, seat: 0 });
+        (0..30).for_each(|_| app.update());
+        let fauna = app.world().resource::<Zoo>().fauna.as_ref().unwrap();
+        assert_eq!((fauna.walks.list.len(), fauna.pets.list.len()), (1, 1));
+
+        // The crowd has the one, and we take the other away when nobody is there.
+        app.world_mut().resource_mut::<View>().eye.x = 500.0;
+        (0..60).for_each(|_| app.update());
+        assert!(app.world().get_entity(dead).is_err() && app.world().get_entity(struck).is_ok());
+    }
+
+    #[test]
+    fn a_mission_may_begin_and_end_while_the_game_stands_still() {
+        let mut app = game();
+        let on = |app: &App| app.world().resource::<Zoo>().mission;
+        app.configure_sets(Update, Phase::Think.run_if(|| false));
+        app.world_mut().write_message(MissionStarted { id: "a".into() });
+        app.update();
+        assert!(on(&app));
+        app.world_mut().write_message(MissionEnded { id: "a".into(), won: false });
+        app.update();
+        assert!(!on(&app));
     }
 
     #[test]

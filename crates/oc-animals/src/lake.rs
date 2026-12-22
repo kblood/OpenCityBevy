@@ -98,7 +98,14 @@ impl Lake {
             }
             let mut body = Creature::new(Kind::Alligator, lift(p, y), yaw_of(-inward(angle)) + 0.9, luck);
             (body.pose, body.ground) = (Pose::Lie, Some(y));
-            self.gators.push(Gator { body, lies: Lies::Basks, angle, close: 0.0, warned: 0.0, slow: 0.0, call: 0.0 });
+            // Never upon somebody who is already there: then it is in the water.
+            let mut lies = Lies::Basks;
+            if s.movers.iter().any(|m| m.gap(p) < 10.0) {
+                let p = lake(angle, 0.72);
+                (lies, body.at) = (Lies::Swims(20.0), lift(p, (POND - 0.24).max(bed(s.solids, p))));
+                (body.pose, body.ground) = (Pose::Swim, None);
+            }
+            self.gators.push(Gator { body, lies, angle, close: 0.0, warned: 0.0, slow: 0.0, call: 0.0 });
         }
         for i in 0..TURTLES {
             let angle = 1.95 + 0.17 * i as f32 + if i > 2 { 1.6 } else { 0.0 };
@@ -168,11 +175,12 @@ impl Lake {
 
 fn flees(g: &mut Gator) {
     if matches!(g.lies, Lies::Basks | Lies::Climbs) {
-        g.lies = Lies::Slides;
+        (g.lies, g.close) = (Lies::Slides, 0.0);
     } else if let Lies::Swims(left) = g.lies {
-        g.lies = Lies::Swims(left.max(30.0));
+        (g.lies, g.close) = (Lies::Swims(left.max(30.0)), 0.0);
     }
-    (g.close, g.warned, g.slow) = (0.0, 0.0, g.slow.max(20.0));
+    // `close` counts the moment before it can move: another shot must not begin that anew.
+    (g.warned, g.slow) = (0.0, g.slow.max(20.0));
 }
 
 fn warn(g: &mut Gator, words: &'static str, luck: &mut Luck, told: &mut Told) {
@@ -215,7 +223,7 @@ fn gator(g: &mut Gator, s: &Senses, luck: &mut Luck, told: &mut Told, dt: f32) {
                 g.body.phase += 1.5 * dt;
             }
             g.close = if far < SNAPS { g.close + dt } else { 0.0 };
-            if g.close > STAYS && g.slow <= 0.0 {
+            if g.close > STAYS && g.slow <= 0.0 && !h.busy {
                 bite(g, h.at, 3.5, told);
             }
         }
@@ -236,7 +244,8 @@ fn gator(g: &mut Gator, s: &Senses, luck: &mut Luck, told: &mut Told, dt: f32) {
         }
         Lies::Swims(left) => {
             let water = (s.swell)(here).max(POND - 0.5);
-            let swimmer = s.hero.filter(|h| h.swims && ring(flat(h.at)) < 1.0 && flat(h.at).distance(here) < 16.0 && g.slow <= 0.0);
+            let swimmer =
+                s.hero.filter(|h| h.swims && !h.busy && ring(flat(h.at)) < 1.0 && flat(h.at).distance(here) < 16.0 && g.slow <= 0.0);
             let mut speed = 0.5;
             let mut way = lake(g.angle, 0.72) - here;
             if let Some(h) = swimmer {

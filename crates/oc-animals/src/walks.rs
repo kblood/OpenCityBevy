@@ -4,6 +4,7 @@
 use crate::{
     creature::{Creature, Kind, Luck, Pose, ahead, flat, left, lift, off_line, turn, yaw_of},
     pets::{Pet, bumped},
+    places::free as open,
     wants::{Din, Hero, Leg, News, Order, Senses, Told},
 };
 use glam::{Vec2, Vec3};
@@ -54,6 +55,8 @@ pub struct Walk {
     stuck: f32,
     age: f32,
     quiet: f32,
+    /// Until the dog barks at a noise again.
+    bark: f32,
     lines: u32,
 }
 
@@ -139,6 +142,11 @@ impl Walks {
             let p = (a + b) / 2.0 + left(way) * side;
             let yaw = yaw_of(way);
             let at = lift(p, s.solids.ground(p, 0.6, 0.0));
+            // Not into a stall or a tree, nor upon somebody. The next look finds another place.
+            let room = open(s.solids, p, at.y, 0.35) && open(s.solids, p + way, at.y, 0.26);
+            if !room || s.movers.iter().any(|m| m.gap(p) < 1.2) {
+                return strays;
+            }
             let dog = Creature::new(Kind::Dog, at + lift(way * 1.0, 0.0), yaw, &mut self.luck);
             self.count += 1;
             told.add(News::MakeWalker { id: self.count, seed: self.luck.roll(), at, yaw });
@@ -158,6 +166,7 @@ impl Walks {
                 stuck: 0.0,
                 age: 0.0,
                 quiet: 0.0,
+                bark: 0.0,
                 lines: self.luck.roll(),
             });
         }
@@ -171,7 +180,9 @@ impl Walks {
                 continue;
             }
             match din {
+                Din::Horn | Din::Siren if w.bark > 0.0 => {}
                 Din::Horn | Din::Siren => {
+                    w.bark = self.luck.between(6.0, 10.0);
                     told.sound("bark", w.dog.at, 0.8, self.luck.between(0.9, 1.1));
                     w.dog.pose = Pose::Call;
                 }
@@ -185,11 +196,23 @@ impl Walks {
         }
     }
 
+    /// A fight, or a weapon in somebody's hand: who walks a dog there goes on by the crowd's rules, and the dog hides behind them.
+    pub fn threat(&mut self, at: Vec3, reach: f32, told: &mut Told) {
+        for w in &mut self.list {
+            let near = w.person.is_some_and(|(p, _, _)| p.distance(at) < reach);
+            if near && !matches!(w.heel, Heel::Stunned(_)) {
+                (w.heel, w.danger) = (Heel::Cowers(self.luck.between(4.0, 7.0)), flat(at));
+                free(w, told);
+            }
+        }
+    }
+
     pub fn shot(&mut self, from: Vec3, to: Vec3, told: &mut Told) -> bool {
         let mut touched = false;
         for w in &mut self.list {
             if off_line(w.dog.middle(), from, to) < w.dog.kind.girth().0 {
                 w.knock((to - from).normalize_or_zero() * 2.0, self.luck.between(12.0, 18.0), told);
+                free(w, told);
                 touched = true;
             }
         }
@@ -224,6 +247,7 @@ impl Walks {
             w.dog.keep();
             w.age += dt;
             w.quiet -= dt;
+            w.bark = (w.bark - dt).max(0.0);
             let Some((at, velocity, up)) = w.person else {
                 w.dog.tread(s.solids, Vec2::ZERO, 0.0, dt);
                 continue;
@@ -242,7 +266,10 @@ impl Walks {
             if let Some(push) = bumped(&mut w.dog, s.solids, s.movers) {
                 w.knock(push, self.luck.between(12.0, 18.0), told);
                 if !w.freed {
-                    told.add(News::Speak("My dog! Look where you drive!"));
+                    // Only for who is there to hear it.
+                    if s.hero.is_some_and(|h| flat(h.at).distance(flat(at)) < 15.0) {
+                        told.add(News::Speak("My dog! Look where you drive!"));
+                    }
                     w.halt = 20.0;
                 }
             }
@@ -270,7 +297,9 @@ impl Walk {
 /// Along the pavement and round the block, never over a street.
 fn guide(w: &mut Walk, legs: &[Leg], s: &Senses, at: Vec2, velocity: Vec3, luck: &mut Luck, told: &mut Told, dt: f32) {
     // Somebody near who does not run is told something.
-    if let Some(h) = s.hero.filter(|h| h.on_foot && w.quiet < 0.0 && flat(h.at).distance(at) < 4.0 && flat(h.velocity).length() < 2.5) {
+    if let Some(h) =
+        s.hero.filter(|h| h.on_foot && !h.busy && w.quiet < 0.0 && flat(h.at).distance(at) < 4.0 && flat(h.velocity).length() < 2.5)
+    {
         w.lines = w.lines.wrapping_add(1);
         told.add(News::Speak(TALES[w.lines as usize % TALES.len()]));
         (w.quiet, w.halt) = (45.0, 4.5);

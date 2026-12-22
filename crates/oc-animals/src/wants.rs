@@ -52,6 +52,8 @@ pub struct Hero {
     pub on_foot: bool,
     pub swims: bool,
     pub low: bool,
+    /// On a mission, in a scene or a menu, or not free to move: nothing hunts them, and nobody starts to talk to them.
+    pub busy: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

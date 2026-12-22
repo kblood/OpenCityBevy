@@ -372,7 +372,7 @@ fn shark(k: &mut Shark, s: &Senses, told: &mut Told, dt: f32) {
     let at = flat(c.at);
     let level = (s.swell)(at).max(-4.0);
     // Only who swims over deep water, away from the piers, is of any interest.
-    let deep = |h: &Hero| h.swims && h.at.x > 672.0 && (s.swell)(flat(h.at)) - s.solids.ground(flat(h.at), h.at.y, 0.0) > 3.0;
+    let deep = |h: &Hero| h.swims && !h.busy && h.at.x > 672.0 && (s.swell)(flat(h.at)) - s.solids.ground(flat(h.at), h.at.y, 0.0) > 3.0;
     let prey = s.hero.filter(deep).filter(|h| flat(h.at).distance(at) < 110.0);
     k.scent = if prey.is_some() { k.scent + dt } else { 0.0 };
     let cruise = level - 4.5;

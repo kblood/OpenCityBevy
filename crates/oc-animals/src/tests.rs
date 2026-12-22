@@ -255,6 +255,86 @@ fn a_dog_on_a_lead_goes_round_the_block() {
     assert_eq!(walks.plan(&scene.senses(), false, &mut told).len(), 1);
 }
 
+/// One walk whose person is there.
+fn walking(scene: &Scene, told: &mut Told) -> (Walks, Vec<(u32, Vec3)>) {
+    let (mut walks, mut people) = (Walks::new(3, block()), Vec::new());
+    walks.plan(&scene.senses(), true, told);
+    for _ in 0..30 {
+        follow(&mut walks, &mut people, told);
+        walks.step(&scene.senses(), told, STEP);
+    }
+    told.0.clear();
+    assert!(walks.list.len() == 1 && walks.list[0].person.is_some());
+    (walks, people)
+}
+
+#[test]
+fn who_walks_a_dog_minds_a_fight_and_the_dog_does_not_bark_for_ever() {
+    let scene = Scene::new(World::default(), Vec3::Y * 2.0);
+    let mut told = Told::default();
+    let (mut walks, mut people) = walking(&scene, &mut told);
+    let mut barks = 0;
+    for i in 0..steps(9.0) {
+        if i % 45 == 0 {
+            let at = walks.list[0].dog.at;
+            walks.hear(at + Vec3::X * 5.0, Din::Horn, &mut told);
+        }
+        walks.step(&scene.senses(), &mut told, STEP);
+        barks += told.0.iter().filter(|n| matches!(n, News::Sound { name: "bark", .. })).count();
+        follow(&mut walks, &mut people, &mut told);
+    }
+    assert!((1..=2).contains(&barks), "{barks} barks");
+
+    let (id, at) = people[0];
+    walks.threat(at + Vec3::X * 16.0, 14.0, &mut told);
+    assert!(!walks.list[0].freed);
+    walks.threat(at + Vec3::X * 8.0, 14.0, &mut told);
+    assert!(walks.list[0].freed && told.0 == [News::FreeWalker(id)]);
+}
+
+#[test]
+fn words_for_the_player_need_a_player_who_is_near_and_free() {
+    let mut scene = Scene::new(World::default(), Vec3::Y * 2.0);
+    let spoken = |told: &Told| told.0.iter().any(|n| matches!(n, News::Speak(_)));
+    // Somebody drives over the dog.
+    for (far, heard) in [(60.0, false), (9.0, true)] {
+        let mut told = Told::default();
+        let (mut walks, people) = walking(&scene, &mut told);
+        let car = walks.list[0].dog.at - Vec3::Z * 2.0;
+        scene.movers = vec![Mover { at: car, velocity: Vec3::Z * 9.0, half: Vec3::new(0.9, 0.7, 2.2), ..Default::default() }];
+        scene.hero = Some(hero(people[0].1 + Vec3::X * far, false));
+        walks.step(&scene.senses(), &mut told, STEP);
+        assert!(told.0.iter().any(|n| matches!(n, News::Sound { name: "yelp", .. })), "the car misses the dog");
+        assert_eq!(spoken(&told), heard);
+        (scene.movers, scene.hero) = (Vec::new(), None);
+    }
+    // Nobody chats with who is on a mission.
+    for busy in [true, false] {
+        let mut told = Told::default();
+        let (mut walks, people) = walking(&scene, &mut told);
+        scene.hero = Some(Hero { busy, ..hero(people[0].1 + Vec3::X * 2.0, false) });
+        walks.step(&scene.senses(), &mut told, STEP);
+        assert_eq!(spoken(&told), !busy);
+        scene.hero = None;
+    }
+}
+
+#[test]
+fn nobody_with_a_dog_begins_inside_something() {
+    let middles = [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z].map(|way| way * 20.0 + Vec3::Y);
+    let stalls = middles.map(|at| Obb::new(at, Vec3::new(3.0, 2.0, 3.0), 0.0, 0.0, Solid::Solid));
+    let mut scene = Scene::new(World::from_boxes(stalls.to_vec()), Vec3::Y * 2.0);
+    let mut told = Told::default();
+    let mut walks = Walks::new(3, block());
+    (0..20).for_each(|_| _ = walks.plan(&scene.senses(), true, &mut told));
+    assert!(walks.list.is_empty() && told.0.is_empty());
+    // Nor where somebody stands.
+    scene.world = World::default();
+    scene.movers = middles.map(|at| person(at - Vec3::Y, Vec3::ZERO)).to_vec();
+    (0..20).for_each(|_| _ = walks.plan(&scene.senses(), true, &mut told));
+    assert!(walks.list.is_empty() && told.0.is_empty());
+}
+
 fn alone(kind: Kind, at: Vec3) -> Pets {
     let mut pets = Pets::new(9);
     let mut pet = Pet::new(kind, at, 0.0, &mut Luck(4));
@@ -386,6 +466,42 @@ fn an_alligator_warns_before_it_snaps_and_flees_from_a_shot() {
     assert!(until(|l| matches!(l, Lies::Swims(_)), 20.0), "it does not reach the water");
     assert!(until(|l| l == Lies::Basks, 240.0), "it does not come back");
     assert!(lake.gators[0].body.at.distance(den) < 2.0);
+}
+
+#[test]
+fn an_alligator_spares_who_is_busy_and_gets_away_under_fire() {
+    let mut scene = Scene::new(wild(vec![]), Vec3::new(-60.0, 2.0, 607.0));
+    let (mut lake, mut told) = (Lake::new(1), Told::default());
+    lake.plan(&scene.senses());
+    let den = lake.gators[0].body.at;
+    scene.hero = Some(Hero { busy: true, ..hero(den + Vec3::X * 2.0, false) });
+    (0..steps(5.0)).for_each(|_| lake.step(&scene.senses(), &mut told, STEP));
+    assert!(told.0.iter().any(|n| matches!(n, News::Tell(_))), "it does not warn");
+    assert!(!told.0.iter().any(|n| matches!(n, News::Bite { .. })), "it snaps at who is on a mission");
+
+    // One shot after another.
+    let swims = (0..steps(20.0)).any(|_| {
+        lake.hear(den, Din::Shot);
+        lake.step(&scene.senses(), &mut told, STEP);
+        matches!(lake.gators[0].lies, Lies::Swims(_))
+    });
+    assert!(swims, "it stays where it is");
+
+    // Where somebody already stands it is in the water from the start.
+    scene.movers = vec![person(den, Vec3::ZERO)];
+    let mut lake = Lake::new(1);
+    lake.plan(&scene.senses());
+    assert!(matches!(lake.gators[0].lies, Lies::Swims(_)) && ring(flat(lake.gators[0].body.at)) < 0.8);
+    assert_eq!(lake.bulk().count(), GATORS - 1);
+}
+
+#[test]
+fn the_shark_leaves_who_is_busy_alone() {
+    let mut scene = Scene::new(wild(vec![]), Vec3::new(790.0, -1.0, 0.0));
+    let (mut bay, mut told) = (shark(&scene), Told::default());
+    scene.hero = Some(Hero { busy: true, ..hero(Vec3::new(790.0, -3.4, 0.0), true) });
+    (0..steps(60.0)).for_each(|_| bay.step(&scene.senses(), &mut told, STEP));
+    assert!(!told.0.iter().any(|n| matches!(n, News::Bite { .. } | News::Tell(_))));
 }
 
 /// A shark near the player, who is out in the bay.
