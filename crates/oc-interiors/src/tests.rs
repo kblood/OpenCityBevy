@@ -247,3 +247,17 @@ fn furniture_keeps_clear_of_the_hideouts() {
     assert!(near > 10, "the hideout in the tower was not found");
     assert!(faults.is_empty(), "{} pieces:\n{}", faults.len(), faults.join("\n"));
 }
+
+/// The shadow under somebody's feet lies 0.028 over the ground they stand on; floors and carpets stay below it.
+#[test]
+fn floors_stay_under_the_shadows() {
+    let shadow = oc_city::export::CURB + 0.028;
+    for room in rooms() {
+        for p in pieces(&room).iter().filter(|p| p.faces == rooms::side::TOP) {
+            let top = p.centre.y + p.size.y / 2.0;
+            // A cloth on a table is flat too.
+            let feet = top < room.floor + 0.2;
+            assert!(!feet || top < shadow - 0.0005, "{}: something flat at {top}, the shadow at {shadow}", room.name);
+        }
+    }
+}
