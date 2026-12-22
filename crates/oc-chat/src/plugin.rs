@@ -11,8 +11,8 @@ use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::*;
 
 pub const OWNER: &str = "chat";
-/// Lower than whatever else could be done there.
-const RANK: u8 = 2;
+/// Lower than whatever else could be done there, also than the "Skip" of a scene.
+const RANK: u8 = 0;
 /// The player stands: a hint for everybody one passes would be a nuisance.
 const STANDS: f32 = 0.9;
 /// How long somebody waits for the next word, in seconds.
@@ -145,6 +145,14 @@ fn talking(
         close(&mut menu, &mut pressed);
         return;
     }
+    // The police are after the player by now: nobody stands talking with them, and the player needs the keys.
+    if day.stars > 0
+        && let Some(no) = talk::refuses(&open.with.is, who.to_bits(), &mut chat.memory, &day)
+    {
+        finish(who, &no, &mut out);
+        close(&mut menu, &mut pressed);
+        return;
+    }
     let count = open.ways.as_ref().map_or(Ask::ALL.len(), |w| w.len() + 1);
     let step = pressed.now(Action::Down) as usize + (count - 1) * pressed.now(Action::Up) as usize;
     if step > 0 {
@@ -234,4 +242,59 @@ fn listening(clock: Res<Clock>, street: Res<Street>, wanted: Option<Res<Wanted>>
         Notices::Last => Order::Flee,
     };
     out.bid(ahead.who, order);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One frame with these keys.
+    fn press(app: &mut App, keys: &[Action]) {
+        *app.world_mut().resource_mut::<Prompt>() = Prompt::default();
+        app.world_mut().resource_mut::<Pressed>().just = keys.to_vec();
+        app.world_mut().resource_mut::<Messages<Bid>>().clear();
+        app.update();
+    }
+
+    /// The player talks with somebody timid.
+    fn talks() -> (App, Entity) {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, ChatPlugin)).add_message::<Say>().add_message::<PlaySound>();
+        app.configure_sets(Update, (Phase::Think, Phase::Show).chain());
+        app.init_resource::<Clock>().init_resource::<Wanted>().init_resource::<Menu>();
+        app.init_resource::<Pressed>().init_resource::<Prompt>();
+        app.world_mut().spawn((Body::default(), Player));
+        let who = app.world_mut().spawn(Body { at: Vec3::Z * 1.5, ..Body::default() }).id();
+        let is = talk::Stranger { kind: talk::Kind::Timid, nerve: 0.5, seed: 77 };
+        app.insert_resource(Street { facing: Some(Someone { who, is }), listens: Some(who), ..Street::default() });
+        press(&mut app, &[]);
+        assert_eq!(app.world().resource::<Prompt>().text, HINT);
+        press(&mut app, &[Action::Interact]);
+        assert_eq!(app.world().resource::<Menu>().owner, OWNER);
+        (app, who)
+    }
+
+    #[test]
+    fn a_talk_ends_when_the_police_come() {
+        let (mut app, who) = talks();
+        press(&mut app, &[]);
+        assert_eq!(app.world().resource::<Pressed>().focus, Focus::Menu, "they go on talking");
+        app.world_mut().resource_mut::<Wanted>().stars = 1;
+        press(&mut app, &[]);
+        assert!(app.world().resource::<Menu>().owner.is_empty());
+        assert_eq!(app.world().resource::<Pressed>().focus, Focus::Game, "the player has the keys again");
+        let bids: Vec<Bid> = app.world_mut().resource_mut::<Messages<Bid>>().drain().collect();
+        assert_eq!(bids, [Bid { who, order: Order::Flee }]);
+    }
+
+    #[test]
+    fn every_other_hint_goes_before_a_talk() {
+        for talk_first in [true, false] {
+            let mut prompt = Prompt::default();
+            for talk in [talk_first, !talk_first] {
+                if talk { prompt.offer(RANK, HINT) } else { prompt.offer(1, "Space  CLIMB") }
+            }
+            assert_eq!(prompt.text, "Space  CLIMB");
+        }
+    }
 }
