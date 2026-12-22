@@ -186,6 +186,57 @@ fn odile_tells_her_story_gives_hints_and_a_car_in_the_end() {
     assert!(app.world().get_entity(car).is_ok(), "it is the player's now");
 }
 
+struct Rolling {
+    along: f32,
+    y: f32,
+    up: Option<f32>,
+}
+/// A frame of a car that comes to a ramp, goes up, and is thrown.
+fn roll(app: &mut App, (me, car): (Entity, Entity), r: &ramps::Ramp, speed: f32, s: &mut Rolling) {
+    s.along += speed * DT;
+    let ground = if (-r.length()..0.0).contains(&s.along) { r.level(s.along) } else { 0.0 };
+    if let Some(up) = &mut s.up {
+        *up -= 13.7 * DT;
+        s.y = (s.y + *up * DT).max(ground);
+    } else {
+        s.y = ground;
+    }
+    let (p, v) = (r.place(s.along, 0.0), r.ahead() * speed);
+    let mut body = app.world_mut().get_mut::<Body>(car).unwrap();
+    (body.at, body.velocity) = (Vec3::new(p.x, s.y, p.y), Vec3::new(v.x, 0.0, v.y));
+    put(app, me, Vec3::new(p.x, s.y, p.y));
+    run(app, DT / 2.0);
+    s.up = s.up.or(get::<Heard>(app).launches.first().copied());
+}
+
+#[test]
+fn slow_motion_ends_whatever_comes_in_between() {
+    let r = &RAMPS[2];
+    let start = r.place(-r.length() - 30.0, 0.0);
+    let start = Vec3::new(start.x, 0.0, start.y);
+    for what in ["dead or out of the car", "a loaded game", "set down elsewhere", "no car any more", "it hangs there"] {
+        let (mut app, me) = app(start);
+        let car = seat(&mut app, me, start, r.yaw());
+        let mut at = Rolling { along: -r.length() - 30.0, y: 0.0, up: None };
+        for _ in 0..(4.0 / DT) as u32 {
+            if *get::<Pace>(&app) == Pace(SLOW) {
+                break;
+            }
+            roll(&mut app, (me, car), r, 20.0, &mut at);
+        }
+        assert!(*get::<Pace>(&app) == Pace(SLOW), "{what}: no jump");
+        match what {
+            "dead or out of the car" => _ = app.world_mut().entity_mut(me).remove::<Seated>(),
+            "a loaded game" => _ = app.world_mut().write_message(Restored),
+            "set down elsewhere" => put(&mut app, car, start + Vec3::X * 300.0),
+            "no car any more" => _ = app.world_mut().despawn(car),
+            _ => run(&mut app, 1.0),
+        }
+        run(&mut app, 0.1);
+        assert!(*get::<Pace>(&app) == Pace(1.0) && *get::<Beside>(&app) == Beside(None), "{what}");
+    }
+}
+
 #[test]
 fn a_jump_is_thrown_shown_slowly_and_paid() {
     let (k, speed) = (2, 20.0);
@@ -195,22 +246,9 @@ fn a_jump_is_thrown_shown_slowly_and_paid() {
     let car = seat(&mut app, me, Vec3::new(start.x, 0.0, start.y), r.yaw());
     run(&mut app, 0.1);
     assert!(prompt(&app) == "FULL SPEED! $250 · ALDER HOP", "{}", prompt(&app));
-    let (mut along, mut y, mut up, mut slow) = (-r.length() - 30.0, 0.0f32, None::<f32>, 0);
+    let (mut at, mut slow) = (Rolling { along: -r.length() - 30.0, y: 0.0, up: None }, 0);
     for _ in 0..(5.0 / DT) as u32 {
-        along += speed * DT;
-        let ground = if (-r.length()..0.0).contains(&along) { r.level(along) } else { 0.0 };
-        if let Some(up) = &mut up {
-            *up -= 13.7 * DT;
-            y = (y + *up * DT).max(ground);
-        } else {
-            y = ground;
-        }
-        let (p, v) = (r.place(along, 0.0), r.ahead() * speed);
-        let mut body = app.world_mut().get_mut::<Body>(car).unwrap();
-        (body.at, body.velocity) = (Vec3::new(p.x, y, p.y), Vec3::new(v.x, 0.0, v.y));
-        put(&mut app, me, Vec3::new(p.x, y, p.y));
-        run(&mut app, DT / 2.0);
-        up = up.or(get::<Heard>(&app).launches.first().copied());
+        roll(&mut app, (me, car), r, speed, &mut at);
         if get::<Pace>(&app).0 == SLOW {
             assert!(get::<Beside>(&app).0.is_some_and(|b| b.0 == car));
             slow += 1;
