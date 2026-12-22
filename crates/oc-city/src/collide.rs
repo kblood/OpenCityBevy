@@ -390,12 +390,17 @@ impl World {
     }
 
     /// Pushes an upright cylinder out of every solid between `low` and `high`. Returns the new position and the last push.
-    pub fn slide(&self, mut p: Vec2, radius: f32, low: f32, high: f32) -> (Vec2, Option<Vec2>) {
+    pub fn slide(&self, p: Vec2, radius: f32, low: f32, high: f32) -> (Vec2, Option<Vec2>) {
+        self.slide_past(p, radius, low, high, |_| false)
+    }
+
+    /// The same without the boxes that `past` picks: an animal does not bump into its own back.
+    pub fn slide_past(&self, mut p: Vec2, radius: f32, low: f32, high: f32, past: impl Fn(&Obb) -> bool) -> (Vec2, Option<Vec2>) {
         let mut hit = None;
         for _ in 0..4 {
             let mut worst: Option<(f32, Vec2)> = None;
             self.near(p - radius, p + radius, |b| {
-                if b.kind != Kind::Solid || b.max.y <= low || b.min.y >= high {
+                if b.kind != Kind::Solid || b.max.y <= low || b.min.y >= high || past(b) {
                     return;
                 }
                 let (c, ax, az) = b.plan();

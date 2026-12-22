@@ -38,6 +38,7 @@ oc-figures = { path = "crates/oc-figures", features = ["game"] }
 oc-sky = { path = "crates/oc-sky", features = ["game"] }
 oc-hideouts = { path = "crates/oc-hideouts", features = ["game"] }
 oc-air = { path = "crates/oc-air", features = ["game"] }
+oc-beasts = { path = "crates/oc-beasts", features = ["game"] }
 oc-animals = { path = "crates/oc-animals", features = ["game"] }
 oc-encounters = { path = "crates/oc-encounters", features = ["game"] }
 oc-army = { path = "crates/oc-army", features = ["game"] }
@@ -93,6 +94,7 @@ oc-sky.workspace = true
 oc-hideouts.workspace = true
 oc-air.workspace = true
 oc-animals.workspace = true
+oc-beasts.workspace = true
 oc-encounters.workspace = true
 oc-army.workspace = true
 oc-wardrobe.workspace = true
