@@ -43,7 +43,7 @@ Bounds of the work each frame on the CPU: `wheels` runs seven times a second for
 | Fog and with it the city drawn | 70 % as far | normal | normal |
 | Small things seen to | 80 m | 125 m | 160 m |
 | Samples of a wet street's mirror | 1 | 3 | 5 |
-| Streaks of car lamps and signals | none | yes | yes |
+| Streaks of car lamps, signals, signs and quay lamps on wet ground and water | none | yes | yes |
 | Light in the air under street lamps and round their bulbs, glow of signs in the mirror | no | yes | yes |
 | Shadows of the clouds on land and water, uneven walls and pavements | no | yes | yes |
 | Leaves and crowns in the wind, finer waves | no | yes | yes |

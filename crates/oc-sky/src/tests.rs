@@ -556,6 +556,9 @@ fn the_three_qualities_differ() {
     assert!(ends[0] < 0.75 * ends[1] && ends[1] == ends[2], "{ends:?}");
     let detail = [0, 1, 2, 9].map(|q| of(q).detail());
     assert!(detail[0] < detail[1] && detail[1] < detail[2] && detail[2] == detail[3]);
+    // The streaks of signs and quay lamps lie in meshes that are always there, so the shader leaves them out in low quality.
+    let streak = SKY.split_once("fn mirror_at(").unwrap().1.split_once("\n}").unwrap().0;
+    assert!(streak.contains("if (look.beam_dir.w < 0.5 || "));
     let mut rows = Light::default().block();
     Picture { quality: 2, outline: true, ..Picture::default() }.mark(&mut rows);
     assert_eq!((rows[8].w, rows[15].w), (2.0, 1.0));
