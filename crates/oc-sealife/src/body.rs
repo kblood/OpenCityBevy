@@ -179,6 +179,11 @@ impl Build {
             self.away(b, from, colour);
         }
     }
+    /// A square spot that lies on a back.
+    fn dot(&mut self, at: Vec3, r: f32, colour: u32) {
+        let corner = |x: f32, z: f32| at + Vec3::new(x * r, 0.0, z * r);
+        self.quad([corner(-1.0, -1.0), corner(-1.0, 1.0), corner(1.0, 1.0), corner(1.0, -1.0)], colour);
+    }
     /// Two dark dots with a light rim.
     fn eyes(&mut self, z: f32, y: f32, x: f32, r: f32) {
         for (r, x, colour) in [(r * 1.6, x, 0xd9d2ac), (r, x + 0.004, 0x101418)] {
@@ -321,16 +326,26 @@ pub fn shape(kind: Kind, near: bool) -> Vec<Face> {
         Flounder => {
             let rings = [
                 [0.5, 0.0, 0.03, 0.012],
-                [0.32, 0.0, 0.16, 0.03],
-                [0.05, 0.0, 0.25, 0.038],
-                [-0.2, 0.0, 0.17, 0.026],
+                [0.32, 0.0, 0.16, 0.042],
+                [0.05, 0.0, 0.25, 0.055],
+                [-0.2, 0.0, 0.17, 0.036],
                 [-0.36, 0.0, 0.04, 0.014],
             ];
-            b.skin(&rings, 4, &|n, part| if part == 2 { 0xe8e2d0 } else { [0x7a6844, 0x8a7850, 0x74623e, 0x84724a][n] });
-            b.fins([[0.12, 0.0, 0.36], [0.05, 0.0, -0.32], [0.2, 0.0, -0.24], [0.33, 0.0, 0.05]], 0x9a875c);
-            b.fin([[-0.04, 0.0, -0.34], [0.04, 0.0, -0.34], [0.11, 0.0, -0.5], [-0.11, 0.0, -0.5]], 0x8a7850);
+            b.skin(&rings, 4, &|n, part| if part == 2 { 0xe8e2d0 } else { [0x8a7448, 0xa08a56, 0x8c764a, 0x78643e][n] });
+            // A dark fringe all round makes the outline.
+            let rim = [[0.16, 0.32, 0.2, 0.34], [0.25, 0.05, 0.35, 0.05], [0.17, -0.2, 0.27, -0.25], [0.04, -0.36, 0.07, -0.39]];
+            for two in rim.windows(2) {
+                let ([a, az, ao, aoz], [c, cz, co, coz]) = (two[0], two[1]);
+                b.fins([[a, 0.0, az], [c, 0.0, cz], [co, 0.0, coz], [ao, 0.0, aoz]], 0x4a3c22);
+            }
+            b.fin([[-0.04, 0.0, -0.34], [0.04, 0.0, -0.34], [0.13, 0.0, -0.52], [-0.13, 0.0, -0.52]], 0x4a3c22);
+            if near {
+                for (x, z) in [(0.07f32, 0.1), (-0.1, 0.02), (0.05, -0.1), (-0.05, 0.2), (0.15, 0.03), (-0.06, -0.14)] {
+                    b.dot(Vec3::new(x, 0.052 * (1.0 - x.abs() / 0.25) + 0.006, z), 0.02, 0xd8702a);
+                }
+            }
             for (x, z) in [(0.03, 0.36), (-0.05, 0.38)] {
-                b.bar(v([x, 0.02, z]), v([x, 0.055, z]), (0.022, 0.016), 0x20221c);
+                b.bar(v([x, 0.02, z]), v([x, 0.055, z]), (0.024, 0.017), 0x14160f);
             }
         }
         Eel | Moray => {
@@ -447,7 +462,7 @@ pub fn shape(kind: Kind, near: bool) -> Vec<Face> {
 fn ray(b: &mut Build, near: bool) {
     const XS: [f32; 4] = [0.0, 0.14, 0.29, 0.42];
     let (front, back) = (|x: f32| 0.3 - x * 0.55, |x: f32| -0.18 + x * 0.42);
-    let high = |x: f32| 0.055 * (1.0 - x / 0.42).max(0.05);
+    let high = |x: f32| 0.085 * (1.0 - x / 0.42).max(0.03);
     let steps: &[usize] = if near { &[0, 1, 2, 3] } else { &[0, 2, 3] };
     for two in steps.windows(2) {
         let (x, y) = (XS[two[0]], XS[two[1]]);
@@ -455,8 +470,8 @@ fn ray(b: &mut Build, near: bool) {
             // Flat at the edges, thicker along a line between them.
             let edge = |x: f32, z: f32| Vec3::new(x * s, 0.004, z);
             let mid = |x: f32| Vec3::new(x * s, high(x), front(x) * 0.6 + back(x) * 0.4);
-            b.away([edge(x, front(x)), edge(y, front(y)), mid(y), mid(x)], Vec3::NEG_Y, 0x86704e);
-            b.away([mid(x), mid(y), edge(y, back(y)), edge(x, back(x))], Vec3::NEG_Y, 0x76623f);
+            b.away([edge(x, front(x)), edge(y, front(y)), mid(y), mid(x)], Vec3::NEG_Y, 0xa08658);
+            b.away([mid(x), mid(y), edge(y, back(y)), edge(x, back(x))], Vec3::NEG_Y, 0x644f30);
             b.away(
                 [[x * s, -0.008, front(x)], [y * s, -0.008, front(y)], [y * s, -0.008, back(y)], [x * s, -0.008, back(x)]].map(v),
                 Vec3::Y,
@@ -464,22 +479,21 @@ fn ray(b: &mut Build, near: bool) {
             );
         }
     }
-    b.bar(v([0.0, 0.01, -0.16]), v([0.0, 0.015, -0.42]), (0.018, 0.009), 0x5c4c32);
-    b.bar(v([0.0, 0.015, -0.42]), v([0.0, 0.01, -0.72]), (0.009, 0.003), 0x4c3e28);
+    b.bar(v([0.0, 0.01, -0.16]), v([0.0, 0.015, -0.42]), (0.026, 0.014), 0x4a3b24);
+    b.bar(v([0.0, 0.015, -0.42]), v([0.0, 0.01, -0.72]), (0.014, 0.004), 0x3a2e1c);
+    // Two small fins at the root of the tail.
+    b.fins([[0.03, 0.006, -0.12], [0.03, 0.006, -0.2], [0.09, 0.0, -0.27], [0.12, 0.0, -0.18]], 0x4a3b24);
     b.bar(v([0.0, 0.02, -0.36]), v([0.0, 0.05, -0.46]), (0.007, 0.002), 0xe0dcc8);
     if near {
         for s in [-1.0, 1.0] {
-            b.bar(v([0.045 * s, 0.045, 0.17]), v([0.045 * s, 0.075, 0.15]), (0.02, 0.014), 0x2a2418);
+            b.bar(v([0.05 * s, 0.05, 0.17]), v([0.05 * s, 0.1, 0.14]), (0.026, 0.018), 0x1c180f);
         }
         // Blue dots, as those have that one should not step on.
         for (x, z) in [(0.12, 0.08), (0.2, 0.02), (0.1, -0.06), (0.27, 0.06), (0.17, 0.12)] {
             for s in [-1.0f32, 1.0] {
-                let (r, y) = (0.014, high(x) + 0.006);
-                b.away(
-                    [[x * s - r, y, z - r], [x * s - r, y, z + r], [x * s + r, y, z + r], [x * s + r, y, z - r]].map(v),
-                    Vec3::NEG_Y,
-                    0x4aa0d8,
-                );
+                let top = front(x) * 0.6 + back(x) * 0.4;
+                let slope = if z > top { (front(x) - z) / (front(x) - top) } else { (z - back(x)) / (top - back(x)) };
+                b.dot(Vec3::new(x * s, high(x) * slope + 0.012, z), 0.019, 0x4ab4f0);
             }
         }
     }
