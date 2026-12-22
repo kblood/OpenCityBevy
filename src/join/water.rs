@@ -6,7 +6,7 @@ use crate::{
     core::{self, Between},
     game::{Game, Ride},
     player::{RADIUS, Walker},
-    sim::Knocked,
+    sim::{Knocked, Top},
 };
 use bevy::prelude::*;
 use oc_combat::wants::HandsFull;
@@ -65,10 +65,12 @@ pub fn shore(world: &mut World) {
 pub struct Land<'a> {
     pub solids: &'a World,
     water: Option<&'a Footing>,
+    /// Cars near the player, to climb on.
+    cars: &'a [Top],
 }
 impl<'a> From<&'a World> for Land<'a> {
     fn from(solids: &'a World) -> Land<'a> {
-        Land { solids, water: None }
+        Land { solids, water: None, cars: &[] }
     }
 }
 impl Deref for Land<'_> {
@@ -79,13 +81,17 @@ impl Deref for Land<'_> {
 }
 impl<'a> Land<'a> {
     pub fn new(solids: &'a World, water: Option<&'a Footing>) -> Land<'a> {
-        Land { solids, water }
+        Land { solids, water, cars: &[] }
+    }
+    pub fn with(self, cars: &'a [Top]) -> Land<'a> {
+        Land { cars, ..self }
     }
 
-    /// Like [`World::ground`], decks included.
+    /// Like [`World::ground`], decks and cars included.
     pub fn ground(&self, p: Vec2, reach: f32, margin: f32) -> f32 {
         let street = self.solids.ground(p, reach, margin);
-        self.water.map_or(street, |w| w.ground(street, p, reach, margin))
+        let best = self.water.map_or(street, |w| w.ground(street, p, reach, margin));
+        self.cars.iter().filter_map(|c| c.ground(p, reach)).fold(best, f32::max)
     }
 
     /// Keeps a person with their feet at this height on the map, and out of quay walls and boats.

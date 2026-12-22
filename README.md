@@ -26,7 +26,7 @@ On foot:
 | Keys | Gamepad | Action |
 | --- | --- | --- |
 | Shift | LB | run |
-| Space | A | jump; at a wall or fence up to 1.9 m high: climb over it |
+| Space | A | jump; at a wall, a fence or a car up to 1.9 m high: climb over or onto it |
 | C | left stick click | crouch |
 | Q | down | take cover |
 | Right mouse | LT | aim |
@@ -37,6 +37,8 @@ On foot:
 | Mouse wheel | left, right | change weapon |
 | C and R, with bare hands | | whistle, so that a guard comes to look |
 | C and B | | throw a stone |
+
+E opens the boot of a standing car from behind; what is in it can be taken, and a box from a hideout put in. Held beside a car that lies on its side or roof, it pushes the car upright; people nearby lend a hand.
 
 In a car or on a motorbike (A and D lean it into the turn, Space is the rear brake):
 

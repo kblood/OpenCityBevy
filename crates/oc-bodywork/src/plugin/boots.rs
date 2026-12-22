@@ -47,7 +47,7 @@ pub(super) fn hands(
     let mut best: Option<(f32, Entity)> = None;
     for (car, at, vehicle, motion, ..) in &cars {
         if at.at.distance_squared(body.at) > 64.0
-            || (at.at.y - body.at.y).abs() > 1.2
+            || (at.at.y - body.at.y).abs() > 0.6
             || at.velocity.length_squared() > 0.25
             || vehicle.shape <= 0.0
             || vehicle.on_fire

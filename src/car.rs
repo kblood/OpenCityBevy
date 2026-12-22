@@ -12,7 +12,10 @@ use bevy::{
     math::{EulerRot, Quat, Vec2, Vec3},
     prelude::Component,
 };
-use oc_bodywork::tip::{Hull, SCRAPES, Tip};
+use oc_bodywork::{
+    roof::Profile,
+    tip::{Hull, SCRAPES, Tip},
+};
 use serde::Deserialize;
 use std::path::Path;
 
@@ -88,6 +91,9 @@ pub struct Model {
     /// The cross-section it rolls over on.
     #[serde(skip)]
     pub hull: Hull,
+    /// Where people stand who climb on it.
+    #[serde(skip)]
+    pub roof: Profile,
 }
 
 impl Model {
@@ -99,6 +105,7 @@ impl Model {
         }
         let points = model.vertices.iter().map(|v| Vec3::new(v[0], v[1], v[2]));
         let wheel = model.wheels.iter().map(|w| w[0].abs()).fold(0.0, f32::max);
+        model.roof = Profile::of(&model.vertices, model.z, model.size[0]);
         model.hull = Hull::of(points, Vec3::from(model.size), wheel, model.tuning.centre[1]);
         Ok(model)
     }

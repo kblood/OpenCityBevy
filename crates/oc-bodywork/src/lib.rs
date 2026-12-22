@@ -8,6 +8,7 @@
 pub mod boot;
 pub mod cut;
 pub mod rescue;
+pub mod roof;
 pub mod swing;
 pub mod tip;
 

@@ -441,13 +441,13 @@ fn begin(
 
 /// Walking against something that can be climbed.
 fn climb_hint(
-    (town, footing): (Res<Town>, Option<Res<Footing>>),
+    (town, footing, moves): (Res<Town>, Option<Res<Footing>>, Res<Moves>),
     player: Query<&Walker, (With<Player>, Without<Seated>, Without<Entering>, Without<Dead>)>,
     mut prompt: ResMut<Prompt>,
 ) {
     if let Ok(walker) = player.single()
         && walker.blocked
-        && walker.ledge(Land::new(&town.solids, footing.as_deref())).is_some()
+        && walker.ledge(Land::new(&town.solids, footing.as_deref()).with(&moves.sim.tops)).is_some()
     {
         prompt.offer(1, "Space  CLIMB");
     }

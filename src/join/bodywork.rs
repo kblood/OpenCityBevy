@@ -1,11 +1,14 @@
 //! Doors, bonnets, boots and overturned cars: core knows where people get in and how a car lies, and draws what stands open.
 
-use super::shapes::dress;
+use super::{shapes::dress, solids};
 use crate::{
     car::Car,
-    core::{Between, Built, Fleet},
+    collide::{Kind, Obb},
+    core::{self, Between, Built, Fleet},
     doors::Entering,
+    game::Game,
     look::*,
+    sim::Knocked,
     stage::{self, CarParts, CutOpen, Drawn, Pieces, Stage},
 };
 use bevy::{camera::primitives::Aabb, mesh::MeshTag, platform::collections::HashMap, prelude::*};
@@ -39,6 +42,7 @@ impl Plugin for BodyworkJoin {
         app.configure_sets(Update, AtCar.before(hideouts::Hands));
         app.add_systems(Update, (shapes.run_if(resource_added::<Fleet>), mirror, boxes).in_set(Between::Begin));
         app.add_systems(Update, (doors, answer, haul).in_set(Between::Answer));
+        app.add_systems(Update, (lift.before(core::move_all), lay.after(core::carry_seated)).in_set(Between::Drive));
         let draw = (draw, swing, fly).chain().after(stage::show_cars).in_set(Phase::Show);
         app.add_systems(Update, draw.run_if(resource_exists::<Stage>).run_if(resource_exists::<Town>));
     }
@@ -180,6 +184,23 @@ fn answer(
         if let Ok(mut d) = damage.get_mut(c.0) {
             d.ignite_for(9.0);
         }
+    }
+}
+
+/// The top of a car under the player as a floor among the solids, only while figures are drawn: their feet look for it there.
+fn lay(town: Option<ResMut<Town>>, game: Option<ResMut<Game>>, player: Query<(&Body, &Knocked), (With<Player>, Without<Seated>)>) {
+    if let (Some(mut town), Some(mut game), Ok((body, knocked))) = (town, game, player.single())
+        && knocked.on_car
+    {
+        let floor = Obb::new(body.at - Vec3::Y * 0.05, Vec3::new(1.0, 0.1, 1.0), body.yaw, 0.0, Kind::Floor);
+        solids::edit(&mut town, &mut game, |world| world.put(solids::key("car", 0), floor));
+    }
+}
+fn lift(town: Option<ResMut<Town>>, game: Option<ResMut<Game>>, player: Query<&Knocked, With<Player>>) {
+    if let (Some(mut town), Some(mut game)) = (town, game)
+        && player.single().is_ok_and(|k| k.on_car)
+    {
+        solids::edit(&mut town, &mut game, |world| world.remove(solids::key("car", 0)));
     }
 }
 

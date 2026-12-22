@@ -12,6 +12,7 @@ use bevy::{
     math::{Vec2, Vec3},
     prelude::{Component, Entity},
 };
+use oc_bodywork::roof::Profile;
 use oc_contract::Motion;
 use oc_vehicles::bike::Bike;
 
@@ -45,6 +46,8 @@ pub struct Knocked {
     pub owed: f32,
     /// A jump asked for in a frame that had no tick.
     pub hop: bool,
+    /// Stands on top of a car.
+    pub on_car: bool,
 }
 
 pub struct Auto {
@@ -147,7 +150,34 @@ pub struct Sim {
     foot_grid: Grid,
     active: Vec<usize>,
     pairs: Vec<(usize, usize)>,
+    /// The cars somebody could stand on now.
+    pub tops: Vec<Top>,
 }
+
+/// The upper side of a car near the player, for the feet.
+#[derive(Clone, Copy, Debug)]
+pub struct Top {
+    centre: Vec2,
+    side: Vec2,
+    forward: Vec2,
+    half: Vec2,
+    y: f32,
+    roof: Profile,
+}
+impl Top {
+    /// The height of the car at this point, when it has one that is not above `reach`.
+    pub fn ground(&self, p: Vec2, reach: f32) -> Option<f32> {
+        let d = p - self.centre;
+        let local = Vec2::new(d.dot(self.side), d.dot(self.forward));
+        let y = self.y + self.roof.at(local.y);
+        (local.abs().cmple(self.half).all() && y <= reach).then_some(y)
+    }
+}
+/// Cars whose tops are looked at, and how far from the player.
+const TOPS: usize = 6;
+const TOPS_NEAR: f32 = 6.0;
+/// Whoever stands on a car that is faster than this falls off, m/s.
+const HOLDS_ON: f32 = 7.0;
 
 fn flat(v: Vec3) -> Vec2 {
     Vec2::new(v.x, v.z)
@@ -186,7 +216,19 @@ impl Sim {
             self.car_grid.fill(12.0, self.autos.iter().map(|a| flat(a.car.position)));
             self.drive(models, land.solids, focus);
             self.guided(models);
-            self.walk(models, land, focus);
+            let mut tops = std::mem::take(&mut self.tops);
+            tops.clear();
+            self.car_grid.around(focus, TOPS_NEAR, |j| {
+                let a = &self.autos[j];
+                let model = &models[a.model];
+                let near = flat(a.car.position).distance_squared(focus) < TOPS_NEAR * TOPS_NEAR;
+                if near && tops.len() < TOPS && model.bike.is_none() && !a.car.tip.on() {
+                    let (centre, side, forward, half) = a.car.plan(model);
+                    tops.push(Top { centre, side, forward, half, y: a.car.position.y, roof: model.roof });
+                }
+            });
+            self.walk(models, land.with(&tops), focus);
+            self.tops = tops;
             for a in &mut self.autos {
                 if a.motion == Motion::Free && !a.driven && a.pedals.drive == 0.0 && a.resting() {
                     a.coasting = false;
@@ -354,7 +396,7 @@ impl Sim {
             }
             let lying = k.limp || f.dead;
             let jump = std::mem::take(&mut f.jump);
-            if !lying && !jump && f.want == Vec2::ZERO && f.face.is_none() && f.walker.idle() {
+            if !lying && !jump && f.want == Vec2::ZERO && f.face.is_none() && f.walker.idle() && !k.on_car {
                 k.down = (k.down - time).max(0.0);
                 continue;
             }
@@ -455,6 +497,7 @@ impl Sim {
         let f = &mut self.feet[i];
         let p = flat(f.walker.position);
         let mut still_leaving = false;
+        f.knocked.on_car = false;
         // Nothing here may outlive the visit, so the few cars near are remembered by number.
         let mut near = [usize::MAX; 8];
         let mut count = 0;
@@ -468,7 +511,9 @@ impl Sim {
             let a = &mut self.autos[j];
             let model = &models[a.model];
             let feet = f.walker.position.y;
-            if feet > a.car.position.y + model.size[1] * 0.9 || feet < a.car.position.y - 1.5 {
+            let climbed = model.bike.is_none() && !a.car.tip.on();
+            let above = feet - a.car.position.y;
+            if !climbed && above > model.size[1] * 0.9 || above < -1.5 {
                 continue;
             }
             let (centre, side, forward, half) = a.car.plan(model);
@@ -478,6 +523,24 @@ impl Sim {
             let distance = gap.length();
             if distance >= RADIUS {
                 continue;
+            }
+            if climbed {
+                let top = model.roof.at(local.y);
+                if above > top - STEP_UP {
+                    if distance == 0.0 && above < top + 0.1 && f.walker.grounded && f.motion != Motion::Guided {
+                        f.rides_on(&a.car, solids);
+                    }
+                    continue;
+                }
+                if distance == 0.0
+                    && let Some(z) = model.roof.back(above, local.y)
+                {
+                    // The cabin is a wall for whoever stands on the bonnet.
+                    let into = f.walker.velocity.dot(forward) * (local.y - z).signum();
+                    f.walker.velocity -= forward * (local.y - z).signum() * into.max(0.0);
+                    f.place(p + forward * (z - local.y), solids);
+                    continue;
+                }
             }
             if f.knocked.leaving == Some(a.entity) {
                 still_leaving = true;
@@ -514,6 +577,8 @@ impl Sim {
             }
             let to = flat(f.walker.position) + world;
             f.place(to, solids);
+            let along = f.walker.velocity.dot(out);
+            f.walker.blocked |= along < -0.1 && along < -0.8 * f.walker.velocity.length();
             let relative = (f.walker.velocity - metal).dot(out).min(0.0);
             if f.knocked.safe == 0.0 {
                 f.walker.velocity -= out * relative;
@@ -526,6 +591,19 @@ impl Sim {
 }
 
 impl Foot {
+    /// On top of a car: it takes the person along, until it is too fast.
+    fn rides_on(&mut self, car: &Car, solids: &World) {
+        self.knocked.on_car = true;
+        let metal = car.velocity_at(flat(self.walker.position));
+        if metal.length_squared() > HOLDS_ON * HOLDS_ON {
+            self.walker.throw(metal * 0.5, 2.0);
+            self.knocked = Knocked { down: self.knocked.down.max(1.2), limp: true, safe: 0.8, since: 0.0, on_car: false, ..self.knocked };
+            self.moved = true;
+        } else if metal != Vec2::ZERO {
+            self.place(flat(self.walker.position) + metal * TICK, solids);
+        }
+    }
+
     /// Moves the body sideways, but never into the city.
     fn place(&mut self, to: Vec2, solids: &World) {
         let y = self.walker.position.y;
@@ -662,6 +740,50 @@ mod tests {
         let way = |sim: &Sim, i: usize| sim.autos[i].car.position.z;
         assert!(way(&sim, 0) > way(&sim, 1) * 1.5, "{} {}", way(&sim, 0), way(&sim, 1));
         assert_eq!(sim.autos[1].motion, Motion::Still);
+    }
+
+    #[test]
+    fn a_car_is_climbed_carries_whoever_stands_on_it_and_throws_them_off_when_fast() {
+        let (m, world) = (models(), World::default());
+        let mut sim = Sim::default();
+        let front = m[0].z[1];
+        sim.autos.push(auto(1, 0.0, 0.0, 0.0, Motion::Still));
+        sim.feet.push(foot(2, 0.0, front + 1.2, Vec2::NEG_Y * 1.9));
+        (sim.feet[0].player, sim.feet[0].walker.yaw) = (true, std::f32::consts::PI);
+        let run = |sim: &mut Sim, frames: usize| {
+            for _ in 0..frames {
+                let focus = flat(sim.feet[0].walker.position);
+                sim.step(&m, &world, focus, DT);
+            }
+        };
+        run(&mut sim, 60);
+        let w = &sim.feet[0].walker;
+        assert!(w.blocked && w.position.y == 0.0 && w.position.z > front + 0.2, "{}", w.position);
+        assert!(w.ledge(Land::from(&world).with(&sim.tops)).is_some());
+        sim.feet[0].jump = true;
+        // Up on the bonnet, and by the windscreen to the roof.
+        let mut top = 0.0f32;
+        for _ in 0..240 {
+            run(&mut sim, 1);
+            top = top.max(sim.feet[0].walker.position.y);
+            if sim.feet[0].walker.position.z < 0.0 {
+                sim.feet[0].want = Vec2::ZERO;
+            }
+        }
+        let y = sim.feet[0].walker.position.y;
+        assert!(sim.feet[0].knocked.on_car && (y - top).abs() < 0.15 && y > m[0].size[1] * 0.85, "{y} of {top}");
+        let before = sim.feet[0].walker.position.z - sim.autos[0].car.position.z;
+        (sim.autos[0].motion, sim.autos[0].driven, sim.autos[0].car.velocity) = (Motion::Free, true, Vec2::Y * 4.0);
+        run(&mut sim, 30);
+        assert!(sim.autos[0].car.position.z > 1.0);
+        let after = sim.feet[0].walker.position.z - sim.autos[0].car.position.z;
+        assert!(sim.feet[0].knocked.on_car && (after - before).abs() < 0.2, "{before} {after}");
+        sim.autos[0].car.velocity = Vec2::Y * 14.0;
+        run(&mut sim, 2);
+        assert!(sim.feet[0].knocked.limp && !sim.feet[0].knocked.on_car);
+        sim.autos[0].car.velocity = Vec2::Y * 14.0;
+        run(&mut sim, 150);
+        assert!(sim.feet[0].walker.grounded && sim.feet[0].walker.position.y == 0.0, "{}", sim.feet[0].walker.position);
     }
 
     /// The owner's rule: automatic runs draw 30 frames a second, and nothing in the game may notice.

@@ -56,6 +56,7 @@ pub fn read(path: &Path) -> Result<Model, String> {
     let [front, rear] = file.axles;
     Ok(Model {
         hull: Default::default(),
+        roof: Default::default(),
         schema: file.schema,
         id: file.id,
         name: spec.name.into(),
