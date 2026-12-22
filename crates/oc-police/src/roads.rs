@@ -218,6 +218,12 @@ impl Roads {
         self.edges.iter().filter(|e| e.lane && e.path.nearest(p).1 < reach).map(|e| &e.path).collect()
     }
 
+    /// All lanes and ways through junctions that come within `reach` of `p`.
+    pub fn near(&self, p: Vec2, reach: f32) -> Vec<&Path> {
+        let paths = self.edges.iter().map(|e| &e.path);
+        paths.filter(|q| q.points()[0].distance(p) < reach + q.length() && q.nearest(p).1 < reach).collect()
+    }
+
     /// The lanes of the road nearest to `p`, on both sides.
     fn beside(&self, p: Vec2) -> Vec<Spot> {
         let Some(near) = self.nearest(p, None, true) else { return vec![] };

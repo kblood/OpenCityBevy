@@ -24,6 +24,7 @@ pub mod roads;
 pub mod shapes;
 pub mod sight;
 pub mod squad;
+pub mod turn;
 pub mod wanted;
 
 #[cfg(feature = "game")]

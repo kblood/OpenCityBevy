@@ -21,7 +21,7 @@ grip x
 wait 0.5
 shot tactics-chase-2-back
 grip off
-chased 25 240 -301.7 11 28 push you off the road
+chased 45 240 -301.7 11 28 push you off the road
 grip x
 wait 0.5
 shot tactics-chase-3-back
