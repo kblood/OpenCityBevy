@@ -263,7 +263,7 @@ fn route() -> Vec<Do> {
         stand(238.0, 260.6, 95.0, -0.12),
         Wait(0.5),
         Shot("31-helicopter-360"),
-        stand(228.0, 118.0, 0.0, -0.1),
+        stand(227.7, 146.0, 180.0, 0.05),
         Wait(1.0),
         Shot("32-police-station-360"),
         stand(157.0, 62.5, 90.0, -0.03),
@@ -293,7 +293,7 @@ fn route() -> Vec<Do> {
         GetIn(0),
         Drive { through: vec![v(262.0, 254.2), v(285.0, 254.2)], speed: 12.0 },
         Shot("20-night-drive-180"),
-        Brake(8.0),
+        Brake(7.0),
         GetOut,
         Tap(KeyCode::Escape),
         Wait(0.2),
@@ -423,8 +423,8 @@ fn must_wait(me: &Stand, others: &[Stand], signals: &Signals) -> Option<String> 
 /// Round cars that nobody drives. Those wait for ever, so the driver backs a little when too close and pulls out to the left.
 #[derive(Default)]
 struct Round {
-    /// The car, and for how long to back from it.
-    from: Option<(Entity, f32)>,
+    /// For how long to back from it.
+    back: Option<f32>,
 }
 impl Round {
     const BACK: f32 = 1.6;
@@ -441,38 +441,45 @@ impl Round {
             !o.manned && o.velocity.length() < 0.5 && gap > past && gap < 14.0_f32.min(rest) && side < me.half.x + o.half.x + 0.3
         };
         let Some(o) = others.iter().filter(in_way).min_by(|a, b| a.at.distance(me.at).total_cmp(&b.at.distance(me.at))) else {
-            self.from = None;
+            self.back = None;
             return (to, f32::INFINITY, false);
         };
-        let gap = me.ahead(face, o).0;
-        let fresh = self.from.is_none_or(|f| f.0 != o.id);
-        if fresh || stuck > 2.0 && self.from.is_some_and(|f| f.1 <= 0.0) {
-            let close = stuck > 2.0 || gap < Round::PULL_OUT && (o.at - me.at).dot(face) > 0.0;
-            self.from = Some((o.id, if close { Round::BACK } else { 0.0 }));
+        let (gap, side) = me.ahead(face, o);
+        let clear = side > me.half.x + o.half.x + 0.2;
+        // Backs once for a whole row: the nearest one changes all the time.
+        if self.back.is_none() || stuck > 2.0 && self.back.is_some_and(|b| b <= 0.0) {
+            let close = stuck > 2.0 || !clear && gap < Round::PULL_OUT && (o.at - me.at).dot(face) > 0.0;
+            self.back = Some(if close { Round::BACK } else { 0.0 });
         }
         let behind = others.iter().any(|b| {
             let (gap, side) = me.ahead(-face, b);
             gap > -1.0 && gap < 0.9 && side < me.half.x + b.half.x
         });
-        if let Some((_, back)) = &mut self.from
+        if let Some(back) = &mut self.back
             && *back > 0.0
         {
             *back = if behind { 0.0 } else { *back - dt };
             return (to, 2.0, true);
         }
+        let pace = match (clear, gap > 9.0) {
+            (true, _) => 9.0,
+            (_, true) => 7.0,
+            _ => 4.0,
+        };
         // First past its near corner, then along its side.
         let left = Vec2::new(way.y, -way.x);
         let along = ((me.at - o.at).dot(way) + 4.0).max(-o.half.y);
-        (o.at + left * (me.half.x + o.half.x + 0.9) + way * along, 4.0, false)
+        (o.at + left * (me.half.x + o.half.x + 0.9) + way * along, pace, false)
     }
 }
 
 /// The wheel towards a place: 1 is right, 0 when it points there well enough.
-fn wheel(car: &crate::car::Car, to: Vec2) -> f32 {
+fn wheel(car: &crate::car::Car, bike: bool, to: Vec2) -> f32 {
     let d = to - flat(car.position);
-    // Steer at where the car will be pointing, so it does not weave.
-    let off = angle(car.yaw + car.yaw_rate * 0.22, d.x.atan2(d.y));
-    if off.abs() > 0.035 { -off.signum() } else { 0.0 }
+    // Steer at where it will be pointing, so it does not weave. A bike turns on until it stands up again.
+    let (lead, enough) = if bike { (0.5, 0.05) } else { (0.22, 0.035) };
+    let off = angle(car.yaw + car.yaw_rate * lead, d.x.atan2(d.y));
+    if off.abs() > enough { -off.signum() } else { 0.0 }
 }
 
 /// Runs the route: looks at the game, decides which keys are down, and sends the changes as input messages.
@@ -580,7 +587,8 @@ fn hands(
     };
     let steer = |out: &mut Hands, to: Vec2| {
         let Some(i) = game.driving else { return };
-        let way = wheel(&game.vehicles[i].car, to);
+        let v = &game.vehicles[i];
+        let way = wheel(&v.car, game.models[v.model].bike.is_some(), to);
         if way != 0.0 {
             out.keys.push(if way > 0.0 { KeyCode::KeyD } else { KeyCode::KeyA });
         }
@@ -1040,7 +1048,7 @@ mod tests {
                     false if car.speed() > pace + 1.0 => -1.0,
                     false => f32::from(car.speed() < pace.min(12.0)),
                 };
-                let pedals = Pedals { drive, steer: if back { 0.0 } else { wheel(&car, aim) }, ..default() };
+                let pedals = Pedals { drive, steer: if back { 0.0 } else { wheel(&car, false, aim) }, ..default() };
                 for _ in 0..(dt / STEP).round() as u32 {
                     car.drive(&model, pedals, STEP);
                     car.collide(&model, &world);
@@ -1054,6 +1062,51 @@ mod tests {
                 assert!(t < 20.0, "{ahead} {behind}: still at {}", car.position);
             }
         }
+    }
+
+    /// A bike by the kerb, with another and a car close ahead: the nearest of them changes, and it must not back for ever. In the
+    /// lane it picks up speed.
+    #[test]
+    fn the_driver_rides_a_bike_out_past_a_row() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let car = Model::read(&root.join("assets/cars/mote_hatch.json")).unwrap();
+        let model = crate::ride::read(&root.join("assets/vehicles/basalt_roadster.json")).unwrap();
+        let spec = model.bike.as_ref().unwrap().spec;
+        let world = crate::collide::World::default();
+        let parked = |x: f32, z: f32| Car::new(Vec3::new(x, 0.0, z), std::f32::consts::FRAC_PI_2);
+        let mut me = parked(250.0, 256.9);
+        let mut bike = oc_vehicles::bike::Bike::new(me.position, me.yaw);
+        let row = [(253.0, 257.4, &model), (257.5, 256.9, &car), (264.0, 256.9, &car), (271.0, 256.9, &car), (290.0, 256.9, &car)];
+        let row = row.map(|(x, z, m)| (parked(x, z), m));
+        let stand = |n: u32, c: &Car, m: &Model| Stand {
+            id: Entity::from_raw_u32(n).unwrap(),
+            at: flat(c.position),
+            yaw: c.yaw,
+            half: m.half(),
+            velocity: c.velocity,
+            manned: false,
+        };
+        let others: Vec<Stand> = row.iter().zip(2..).map(|((c, m), n)| stand(n, c, m)).collect();
+        let (to, mut round, mut stuck, mut t, mut top) = (Vec2::new(300.0, 254.2), Round::default(), 0.0, 0.0, 0.0f32);
+        let dt = FRAME.as_secs_f32();
+        while flat(me.position).distance(to) > 5.0 {
+            let (aim, pace, back) = round.step(&stand(1, &me, &model), to, &others, stuck, dt);
+            let drive = match back {
+                true => -f32::from(me.speed() > -pace),
+                false if me.speed() > pace + 1.0 => -1.0,
+                false => f32::from(me.speed() < pace.min(13.0)),
+            };
+            let pedals = Pedals { drive, steer: if back { 0.0 } else { wheel(&me, true, aim) }, ..default() };
+            crate::ride::step(&mut me, &mut bike, spec, pedals, true, false, &world, dt);
+            for (other, m) in &row {
+                let hit = me.closing(&model, other, m);
+                assert!(hit.is_none(), "touched {hit:?} at {} after {t:.1} s", me.position);
+            }
+            stuck = if me.speed().abs() < 0.3 && !back { stuck + dt } else { 0.0 };
+            (t, top) = (t + dt, top.max(me.speed()));
+            assert!(t < 20.0 && bike.fall.is_none(), "{:?} at {}, top {top:.1}", bike.fall, me.position);
+        }
+        assert!(top > 8.0, "{top}");
     }
 
     #[test]
