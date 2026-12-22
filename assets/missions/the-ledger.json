@@ -15,6 +15,7 @@
   "after": ["completion-day"],
   "next": "fine-print",
   "start": [456.2, 92.0],
+  "films": { "start": "nearly-six" },
   "people": {
     "neri": { "name": "Neri", "seed": 4201, "at": [456.2, 88.0], "yaw": 0.0, "does": "waits" },
     "tess": { "name": "Tess", "seed": 4501, "at": "hideout/sawgrass-tower/last door", "yaw": 3.1416, "does": "waits", "from": 7 },

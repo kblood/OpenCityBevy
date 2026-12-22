@@ -60,8 +60,11 @@ fn showing(app: &App) -> &Showing {
     app.world().resource::<Showing>()
 }
 fn key(app: &mut App, state: ButtonState) {
-    use bevy::input::keyboard::Key;
-    let (key_code, logical_key) = (KeyCode::Space, Key::Space);
+    press(app, KeyCode::Space, state);
+}
+fn press(app: &mut App, key_code: KeyCode, state: ButtonState) {
+    use bevy::input::keyboard::{Key, NativeKey};
+    let logical_key = Key::Unidentified(NativeKey::Unidentified);
     app.world_mut().write_message(KeyboardInput { key_code, logical_key, state, text: None, repeat: false, window: Entity::PLACEHOLDER });
 }
 
@@ -138,7 +141,38 @@ fn watched_or_skipped_the_world_is_the_same() {
             assert!(took < at + 1.4, "{id}, held from {at} s, goes on until {took}");
         }
     }
+    taps_and_pauses(&mut app);
     begins_a_game(&mut app);
+}
+
+/// A tap leaves it running, the pause menu holds it still, and afterwards it can still be skipped.
+fn taps_and_pauses(app: &mut App) {
+    app.world_mut().write_message(Roll("intro".into()));
+    run(app, 4.0);
+    key(app, ButtonState::Pressed);
+    run(app, 0.25);
+    key(app, ButtonState::Released);
+    run(app, 1.0);
+    let t = showing(app).t;
+    assert!(showing(app).on && t > 1.0 && showing(app).ring == 0.0, "a tap ends it: {t}");
+    let tap = |app: &mut App| {
+        press(app, KeyCode::Escape, ButtonState::Pressed);
+        run(app, 0.1);
+        press(app, KeyCode::Escape, ButtonState::Released);
+        run(app, 0.5);
+    };
+    tap(app);
+    let still = showing(app).t;
+    run(app, 1.0);
+    assert!(showing(app).on && showing(app).t == still, "it goes on under the pause menu");
+    tap(app);
+    run(app, 0.5);
+    assert!(showing(app).t > still, "it does not go on after the pause");
+    key(app, ButtonState::Pressed);
+    run(app, 1.2);
+    key(app, ButtonState::Released);
+    run(app, 0.8);
+    assert!(!showing(app).on && app.world().resource::<Pressed>().focus == Focus::Game);
 }
 
 /// A new game has its intro and nothing of the old game is seen before it; a loaded one has none.

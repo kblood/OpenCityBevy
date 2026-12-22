@@ -298,7 +298,7 @@ impl Film {
             .iter()
             .map(|noise| {
                 let (at, name, place) = noise.parts();
-                Ok((at, name.to_string(), place.map(&find).transpose()?.map(|p| p.0)))
+                Ok((at, name.to_string(), place.map(find).transpose()?.map(|p| p.0)))
             })
             .collect::<Result<_, String>>()?;
         let going = shot.act.iter().map(going).collect::<Result<_, _>>()?;

@@ -1,0 +1,25 @@
+{
+  "id": "nineteen-minutes",
+  "music": "score_work",
+  "cast": {
+    "guard": { "seed": 5101 },
+    "loom": { "seed": 4901 },
+    "bus": { "car": "city_bus", "paint": "#d9a92c" }
+  },
+  "shots": [
+    {
+      "seconds": 7, "crowd": [0, 8], "fade": [0.6, 0],
+      "camera": { "from": [80, 3.2, 125.6], "to": [84.4, 1.8, 128.8], "look": [90, 2.4, 141], "look_to": [90, 1.4, 139], "lens": 46, "ease": "both" },
+      "act": [
+        { "who": "guard", "at": [91.4, 139.6], "face": 180 },
+        { "who": "loom", "path": [[106, 138.4], [90, 138.4]], "speed": 1.6 }
+      ],
+      "lines": [[1.0, "Iona: One bank. One guard, who sings. One vault, which doesn't."]]
+    },
+    {
+      "seconds": 7, "short": true,
+      "camera": { "from": [1, 6, 191], "to": [9.6, 2.6, 176], "look": [14, 2, 182], "look_to": [13.7, 1.5, 181], "lens": 48, "ease": "both", "home": 2 },
+      "act": [{ "who": "bus", "path": [[7.4, 200], [7.4, 90]], "speed": 10, "from": -1.5, "lights": true }]
+    }
+  ]
+}

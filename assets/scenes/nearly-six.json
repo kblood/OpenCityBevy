@@ -1,0 +1,35 @@
+{
+  "id": "nearly-six",
+  "music": "score_low",
+  "cast": {
+    "left": { "car": "army_truck", "paint": "#7d866a" },
+    "right": { "car": "army_truck", "paint": "#7d866a" },
+    "a": { "seed": 5611, "coat": "#5f6b4a", "legs": "#4c563c", "hat": "#4c563c" },
+    "b": { "seed": 5612, "coat": "#5f6b4a", "legs": "#4c563c", "hat": "#4c563c" },
+    "c": { "seed": 5001, "top": "#f0f0ea" },
+    "d": { "seed": 5002, "top": "#f0f0ea" },
+    "heli": { "plane": "kestrel_heli", "paint": "#7d866a" },
+    "fairweather": { "seed": 4803, "coat": "#f2f0ea", "top": "#2f8f4f", "legs": "#f2f0ea", "hat": "#ffffff" }
+  },
+  "shots": [
+    {
+      "seconds": 6.5, "hour": 17.7, "fade": [0.8, 0],
+      "camera": { "from": [478, 1.1, 5.5], "to": [477, 1.4, 3], "look": [486, 2.6, 24], "look_to": [488, 62, 45], "lens": 50, "ease": "both" },
+      "act": [
+        { "who": "left", "at": [474, 21], "face": 90 },
+        { "who": "right", "at": [508, 21], "face": 270 },
+        { "who": "a", "at": [482, 20], "face": 180 },
+        { "who": "b", "at": [498, 20], "face": 180 },
+        { "who": "c", "at": [488, 22], "face": 180 },
+        { "who": "d", "at": [494, 22], "face": 180 },
+        { "who": "heli", "path": [[380, 96, -60], [440, 104, -20], [530, 108, -10], [600, 100, 60]], "speed": 20, "lights": true }
+      ]
+    },
+    {
+      "seconds": 7.5, "hour": 17.8, "short": true,
+      "camera": { "from": [478.8, 109, 62.6], "to": [477.8, 109, 62], "watch": "fairweather", "rise": 1.5, "lens": 38, "ease": "both" },
+      "act": [{ "who": "fairweather", "path": [[479.4, 107.37, 73], [475.6, 107.37, 69]], "speed": 0.9, "face": 200, "does": "talk" }],
+      "lines": [[1.6, "Fairweather: Thank you. No. Thank *you*. No. Thank you all, so very much."]]
+    }
+  ]
+}

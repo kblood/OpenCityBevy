@@ -1,0 +1,47 @@
+{
+  "id": "full-house",
+  "music": "score_dawn",
+  "cast": {
+    "tess": { "seed": 4501, "coat": "#c9972e" },
+    "mara": { "seed": 4301 },
+    "odo": { "seed": 4701 },
+    "lem": { "seed": 4702 },
+    "pax": { "seed": 4401, "hat": "#e07020" },
+    "birdie": { "seed": 4403 },
+    "iona": { "seed": 4101 },
+    "neri": { "seed": 4201 },
+    "hatch": { "car": "mote_hatch", "paint": "#b5563c" }
+  },
+  "shots": [
+    {
+      "seconds": 6, "fade": [0.6, 0],
+      "camera": { "from": [108.6, 2.6, 128.6], "to": [103.4, 1.7, 134], "look": [101, 2, 141], "look_to": [100.8, 1.4, 146], "lens": 48, "ease": "in" },
+      "act": [
+        { "who": "hatch", "at": [112, 134.4], "face": 90 },
+        { "who": "tess", "at": [100.5, 151], "face": 180 },
+        { "who": "mara", "at": [104.4, 150.6], "face": 180 },
+        { "who": "odo", "at": [97, 146.6], "face": "lem" },
+        { "who": "lem", "at": [97, 148.4], "face": "odo" },
+        { "who": "pax", "at": [104.8, 145.2], "face": "birdie" },
+        { "who": "birdie", "at": [104.8, 146.8], "face": "pax" },
+        { "who": "iona", "at": [98.2, 143], "face": "neri" },
+        { "who": "neri", "at": [96.7, 143], "face": "iona" }
+      ]
+    },
+    {
+      "seconds": 8, "short": true,
+      "camera": { "from": [101.6, 1.7, 142.6], "to": [101.2, 1.6, 146.6], "look": [101, 1.4, 152], "lens": 56, "ease": "both" },
+      "act": [
+        { "who": "tess", "path": [[98.8, 151.4], [101.2, 151.2]], "speed": 1.2, "face": 180, "does": "talk" },
+        { "who": "mara", "at": [104.4, 150.6], "face": 180 },
+        { "who": "odo", "at": [97, 146.6], "face": "lem" },
+        { "who": "lem", "at": [97, 148.4], "face": "odo", "does": "talk" },
+        { "who": "pax", "at": [104.8, 145.2], "face": "birdie", "does": "talk" },
+        { "who": "birdie", "at": [104.8, 146.8], "face": "pax" },
+        { "who": "iona", "at": [98.2, 143], "face": "neri" },
+        { "who": "neri", "at": [96.7, 143], "face": "iona" }
+      ],
+      "lines": [[1.6, "Tess: Nobody cuts that pie! Not until Remy is through the door!"]]
+    }
+  ]
+}

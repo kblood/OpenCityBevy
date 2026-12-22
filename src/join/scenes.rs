@@ -13,7 +13,8 @@ use crate::{
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_air::{
     flight::Craft as Flight,
-    plugin::{Aircraft, Hangar, IDS},
+    plugin::{Aircraft, Hangar},
+    spec::IDS,
 };
 use oc_contract::*;
 use oc_figures::{
