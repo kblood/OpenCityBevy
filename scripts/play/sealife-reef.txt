@@ -77,6 +77,9 @@ animal barracuda
 shot sealife-reef-17-barracuda
 animal reefshark 6
 animal reefshark
+# A little to the left, so that the diver's head does not hide its snout
+swing -0.08 0
+wait 0.1
 shot sealife-reef-18-reef-shark
 animal jellyfish 2.6
 animal jellyfish
