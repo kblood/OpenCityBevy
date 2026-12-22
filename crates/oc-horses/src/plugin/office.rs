@@ -11,8 +11,12 @@ use moves::REACH;
 
 pub(super) const KEEPER_NAME: &str = "Dot";
 const TITLE: &str = "THE LOOSE REIN";
-/// Cars use 20, boats 22.
-const RANK: u8 = 21;
+/// Whose prompt is shown where several have one: cars use 20 and go first, as they do for the key.
+const RANK: u8 = 19;
+/// A frightened horse is more urgent than what is near it.
+const STEADY: u8 = 27;
+/// What the keys do in the saddle, when nobody has anything better to say.
+const RIDING: u8 = 9;
 /// How near one stands to talk to her.
 const TALKS: f32 = 2.4;
 /// A horse that can hear the whistle comes by itself, others begin somewhere out of sight.
@@ -249,7 +253,7 @@ pub(super) fn hands(
         let Ok((_, m, ..)) = mounts.get(seated.car) else { return };
         let h = &m.horse;
         if h.bolt > 0.0 || h.fright > 0.35 {
-            prompt.offer(RANK + 4, format!("HOLD S  STEADY {}", m.name));
+            prompt.offer(STEADY, format!("HOLD S  STEADY {}", m.name));
         } else if matches!(stable.event, Event::None)
             && let Some(event) = at_start(h)
         {
@@ -277,13 +281,13 @@ pub(super) fn hands(
                 games::begin(stable, event, &mut out);
             }
         } else if !matches!(stable.event, Event::None) && h.speed.abs() < 0.5 {
-            prompt.offer(3, "E  GIVE UP · F  GET OFF");
+            prompt.offer(RIDING + 1, "E  GIVE UP · F  GET OFF");
             if pressed.now(Action::Interact) {
                 stable.stop();
                 out.tell("ENOUGH FOR TODAY", true);
             }
         } else if stable.seated < HINT {
-            prompt.offer(4, "HOLD W  FASTER · SPACE  JUMP · F  GET OFF");
+            prompt.offer(RIDING, "HOLD W  FASTER · SPACE  JUMP · F  GET OFF");
         }
         return;
     }
@@ -304,10 +308,12 @@ pub(super) fn hands(
             Keeper::Civilian | Keeper::Police => "STEAL",
             _ => "RIDE",
         };
-        prompt.offer(RANK, if rider { format!("F  {verb} {name}") } else { format!("F  {verb} {name} · E  PAT") });
+        let text = if rider { format!("F  {verb} {name}") } else { format!("F  {verb} {name} · E  PAT") };
+        prompt.offer(RANK, text.as_str());
+        let shown = prompt.text == text;
         if pressed.now(Action::EnterCar) {
             get_in.write(GetIn { who, car, seat: 0, force: true });
-        } else if pressed.now(Action::Interact) && !rider {
+        } else if shown && pressed.now(Action::Interact) && !rider {
             m.horse.fright = 0.0;
             m.horse.bolt = 0.0;
             out.sound("snort", Some(m.horse.at + Vec3::Y * 1.6), 0.6, pitch(m.looks.build));

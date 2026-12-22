@@ -46,6 +46,7 @@ impl Plugin for SkyPlugin {
         app.init_resource::<Light>()
             .init_resource::<Picture>()
             .init_resource::<Beacons>()
+            .init_resource::<Flashes>()
             .init_resource::<Veil>()
             .init_resource::<Signals>()
             .init_resource::<Posts>()
@@ -56,12 +57,13 @@ impl Plugin for SkyPlugin {
             .init_resource::<Streets>()
             .add_message::<SkyOrder>()
             .add_message::<Lightning>()
+            .add_message::<Firework>()
             .configure_sets(Update, Lit.in_set(Phase::Show))
             .add_systems(
                 Update,
                 (
                     go_on.in_set(Phase::Think),
-                    (save, restore, effects, skids).chain().in_set(Phase::React),
+                    (save, restore, effects, skids, show_smoke).chain().in_set(Phase::React),
                     (open_town.run_if(resource_added::<Town>), street_name).chain().in_set(Phase::Show),
                     show_light.in_set(Lit),
                 ),
@@ -206,6 +208,7 @@ fn effects(
     town: Option<Res<Town>>,
     mut asked: MessageReader<Effect>,
     mut crashes: MessageReader<Crash>,
+    mut fireworks: MessageReader<Firework>,
     mut pool: ResMut<Effects>,
 ) {
     let pool = &mut pool.0;
@@ -215,6 +218,9 @@ fn effects(
         if e.at.distance(view.eye) < reach || e.kind == Fx::Tracer {
             pool.burst(burst(e.kind), e.at, e.way, e.size);
         }
+    }
+    for f in fireworks.read() {
+        pool.firework(f.at, f.colour, f.size);
     }
     for c in crashes.read().filter(|c| c.speed > 3.0 && c.at.distance(view.eye) < SEEN) {
         let hard = (c.speed / 9.0).min(2.0);
@@ -235,12 +241,12 @@ fn effects(
 fn skids(
     weather: Res<Weather>,
     view: Res<View>,
-    cars: Query<(Entity, &Body, &Pedals), (With<Vehicle>, OnRoad)>,
+    cars: Query<(Entity, &Body, &Pedals, Option<&TyreSmoke>), (With<Vehicle>, OnRoad)>,
     mut pool: ResMut<Effects>,
     mut last: Local<HashMap<Entity, [Vec3; 2]>>,
 ) {
     last.retain(|e, _| cars.contains(*e));
-    for (id, body, pedals) in &cars {
+    for (id, body, pedals, smoke) in &cars {
         let ahead = crate::mesh::facing(body.yaw);
         let right = Vec3::new(-ahead.z, 0.0, ahead.x);
         let (along, side) = (body.velocity.dot(ahead), body.velocity.dot(right));
@@ -265,8 +271,30 @@ fn skids(
             pool.0.skid(from, to, 0.11, 0.75 * dry);
         }
         if along.hypot(side) > 7.0 && dry > 0.6 {
-            pool.0.burst(Burst::Smoke, now[0].midpoint(now[1]) + Vec3::Y * 0.2, Vec3::Y * 0.5 + body.velocity * 0.15, 0.3);
+            let way = Vec3::Y * 0.5 + body.velocity * 0.15;
+            if let Some(own) = smoke {
+                for at in now {
+                    pool.0.coloured(at + Vec3::Y * 0.2, way, own.colour);
+                }
+            } else {
+                pool.0.burst(Burst::Smoke, now[0].midpoint(now[1]) + Vec3::Y * 0.2, way, 0.3);
+            }
         }
+    }
+}
+
+/// The smoke of a car on the workshop's lift, to be looked at.
+fn show_smoke(clock: Res<Clock>, cars: Query<(&Body, &TyreSmoke)>, mut pool: ResMut<Effects>, mut wait: Local<f32>) {
+    let Some((body, smoke)) = cars.iter().find(|c| c.1.shown) else { return };
+    *wait -= clock.dt;
+    if *wait > 0.0 {
+        return;
+    }
+    *wait = 0.16;
+    let ahead = crate::mesh::facing(body.yaw);
+    let side = Vec3::new(-ahead.z, 0.0, ahead.x) * body.half.x * 0.8;
+    for side in [-side, side] {
+        pool.0.coloured(body.at - ahead * body.half.z * 0.7 + side + Vec3::Y * 0.2, Vec3::Y * 0.6 - ahead * 1.2, smoke.colour);
     }
 }
 
@@ -285,10 +313,15 @@ fn open_town(town: Res<Town>, mut streets: ResMut<Streets>, mut posts: ResMut<Po
         warn!("no street names, traffic signs or signals: {e}");
         Roads::default()
     });
-    let boards = signs::read(include_str!("../../../assets/sky/signs.json")).unwrap_or_else(|e| {
+    let mut boards = signs::read(include_str!("../../../assets/sky/signs.json")).unwrap_or_else(|e| {
         error!("{e}");
         Vec::new()
     });
+    // The bus stops, the stations of the hanging tram and the ferry's landings.
+    boards.extend(signs::read(include_str!("../../../assets/transit/signs.json")).unwrap_or_else(|e| {
+        error!("{e}");
+        Vec::new()
+    }));
     let layout = signals::layout(&town.city, &roads);
     let signs = signs::build(&town.city, &town.solids, &roads, &boards, &layout);
     let [boards, names, traffic, billboards] = signs.count;
@@ -334,7 +367,7 @@ fn show_light(
     view: Res<View>,
     time: Res<Time>,
     town: Option<Res<Town>>,
-    pool: Res<Effects>,
+    (pool, flashes): (Res<Effects>, Res<Flashes>),
     room: Res<Indoors>,
     cars: Cars,
 ) {
@@ -344,10 +377,12 @@ fn show_light(
         sky.look_up = 0.2;
         sky.roof = town.solids.ceiling(Vec2::new(view.eye.x, view.eye.z), view.eye.y) < 60.0;
     }
-    let look = look::look(clock.hour, &sky.skies.air());
+    let mut air = sky.skies.air();
+    air.flash *= flashes.0.clamp(0.0, 1.0);
+    let look = look::look(clock.hour, &air);
     let sirens: Vec<Spot> = cars
         .iter()
-        .filter(|c| c.2.siren && c.1.at.distance(view.eye) < 120.0)
+        .filter(|c| flashes.0 >= 0.5 && c.2.siren && c.1.at.distance(view.eye) < 120.0)
         .filter_map(|(id, body, car, pedals)| lamps_of(id, body, car, pedals, None).flash(clock.seconds, look.night))
         .collect();
     *light = Light {

@@ -333,7 +333,7 @@ fn play(
     let just = down.iter().copied().filter(|a| !bot.held.contains(a)).collect();
     let focus = pressed.focus;
     bot.held.clone_from(&down);
-    *pressed = Pressed { down, just, step, look, focus };
+    *pressed = Pressed { down, just, step, look, fly: Vec2::ZERO, focus };
 }
 
 pub struct BotPlugin {

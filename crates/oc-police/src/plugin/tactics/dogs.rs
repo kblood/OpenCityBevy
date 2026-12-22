@@ -26,6 +26,14 @@ const SCARES: f32 = 16.0;
 const LEAP: f32 = 8.0;
 /// No use following a trail older than this.
 const COLD: f64 = 110.0;
+/// It tries this long to get to the next point of a trail: that may lie on a roof, or behind a door somebody shut.
+const GIVES_UP: f64 = 20.0;
+/// After this long on the way to the car it is taken away as soon as nobody looks.
+const BOARDS: f64 = 15.0;
+/// Farther than this from somebody it no longer has them by the sleeve.
+const SLIPS: f32 = 3.0;
+/// An officer who sees them from this near comes with the handcuffs, and the dog waits for that.
+const COMES: f32 = 20.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Mood {
@@ -38,6 +46,13 @@ enum Mood {
     /// Let go, since then.
     Chase(f64),
     Holds,
+    /// They gave up there. It has let go and watches them, since an officer last had them in sight; `armed` with a weapon in the
+    /// hand from the beginning.
+    Guards {
+        from: Vec2,
+        since: f64,
+        armed: bool,
+    },
     /// Back into the car.
     Home,
 }
@@ -47,12 +62,16 @@ pub struct Hound {
     unit: Entity,
     handler: Entity,
     mood: Mood,
+    /// When it gives up the way to the next point, or to its car.
+    until: f64,
     /// How old the trail is where it stands: when the suspect was there.
     scent: f64,
     told_at: f64,
     bark_at: f64,
     look_at: f64,
     sees: bool,
+    /// Until then no shot frightens it, and nobody calls it back.
+    bold: f64,
     grip: Grip,
     way: Vec2,
     speed: f32,
@@ -62,12 +81,22 @@ pub struct Hound {
     leash: nav::Walker,
 }
 
+impl Hound {
+    /// The handler says it every time before the dog is let go.
+    fn warns(&mut self, now: f64, out: &mut Out) {
+        (self.mood, self.bark_at) = (Mood::Warns(now), now);
+        out.order("Stop, or I let the dog go!");
+    }
+}
+
 /// What the rest of the police know of the dog.
 #[derive(Default)]
 pub struct Kennel {
     used: bool,
     look_at: f64,
     held: Option<Entity>,
+    /// They gave up to it once, and did not mean it.
+    fooled: bool,
 }
 impl Kennel {
     pub fn holds(&self) -> bool {
@@ -91,8 +120,14 @@ pub fn dogs(
     let now = clock.seconds;
     let Some(mark) = &p.mark else { return };
     let (there, on_foot) = (mark.at, mark.car.is_none() && !mark.flies && !mark.swims && !mark.dives && !mark.dead);
-    let hunted = p.level.stars() >= dog::FROM_STARS && p.busted.is_none() && !mark.dead && now >= p.quiet_until;
+    let hunted = p.level.stars() >= dog::FROM_STARS
+        && p.busted.is_none()
+        && !mark.dead
+        && now >= p.quiet_until
+        && !force::embattled(&p.fronts, flat(there));
     let yields = mark.gave_up || p.arrest.is_some();
+    let (armed, aiming, rides) = (mark.armed, mark.aiming, mark.car.is_some());
+    let shot = now - p.shot_at < 0.4;
     if dogs.is_empty() {
         let kennel = &p.tactics.dog;
         let lost = !p.level.identified() && now - p.tactics.seen_at > dog::AFTER;
@@ -103,7 +138,8 @@ pub fn dogs(
         let Some(lead) = p.level.last_known() else { return };
         // Only with something to smell: whoever drove off left nothing.
         let Some((at, when)) = p.tactics.trail.scent(flat(lead), BEGINS).filter(|s| now - s.1 < COLD) else { return };
-        for (who, body, cop, _) in &cops {
+        // The team has other work.
+        for (who, body, cop, _) in cops.iter().filter(|c| !p.tactics.crews.is_team(c.2.unit)) {
             let Some(unit) = units.get(cop.unit).ok().filter(|u| u.duty == Duty::Respond && u.out && now - u.since > 3.0) else { continue };
             let outside = unit.crew.iter().filter(|c| p.person(**c).is_some_and(|f| !f.dead && f.car.is_none())).count();
             let Some(car) = p.car(cop.unit) else { continue };
@@ -118,11 +154,13 @@ pub fn dogs(
                 unit: cop.unit,
                 handler: who,
                 mood: Mood::Track(at),
+                until: now + GIVES_UP,
                 scent: when,
                 told_at: now,
                 bark_at: now + 2.0,
                 look_at: 0.0,
                 sees: false,
+                bold: 0.0,
                 grip: Grip::default(),
                 way: Vec2::ZERO,
                 speed: 0.0,
@@ -155,9 +193,11 @@ pub fn dogs(
             h.handler = next.unwrap_or(h.handler);
         }
         let handler = cops.get(h.handler).ok().map(|c| c.1.at);
-        let working = units.get(h.unit).is_ok_and(|u| u.out && u.duty == Duty::Respond);
+        let working = units.get(h.unit).is_ok_and(|u| u.out && u.duty == Duty::Respond) && !force::embattled(&p.fronts, here);
         if !(hunted && working && handler.is_some()) {
-            h.mood = Mood::Home;
+            if h.mood != Mood::Home {
+                (h.mood, h.until) = (Mood::Home, now + BOARDS);
+            }
         } else if h.mood == Mood::Home {
             h.mood = Mood::Heel(now + 2.0);
         }
@@ -171,7 +211,9 @@ pub fn dogs(
             }
         }
         let chases = matches!(h.mood, Mood::Warns(_) | Mood::Chase(_) | Mood::Holds);
-        if now - p.shot_at < 0.4 && far < SCARES && h.mood != Mood::Home || chases && (yields || !on_foot) {
+        let bold = now < h.bold && matches!(h.mood, Mood::Chase(_));
+        let scared = shot && far < SCARES && !matches!(h.mood, Mood::Home | Mood::Guards { .. });
+        if !bold && (scared || chases && (yields || !on_foot)) {
             h.mood = Mood::Heel(now + dog::RESTS);
         }
         if now >= h.look_at {
@@ -188,19 +230,22 @@ pub fn dogs(
                 if here.distance(master) > 1.8 {
                     goal = Some((master, dog::RETURNS));
                 }
+                // Not once more to where it lost the trail before.
+                let news = |s: &(Vec2, f64)| now - s.1 < COLD && s.1 > h.scent;
                 if now > until && near {
-                    h.mood = Mood::Warns(now);
+                    h.warns(now, &mut out);
                 } else if now > until
                     && !p.level.identified()
-                    && let Some((at, when)) = p.tactics.trail.scent(here, dog::NOSE).filter(|s| now - s.1 < COLD)
+                    && let Some((at, when)) = p.tactics.trail.scent(here, dog::NOSE).filter(news)
                 {
-                    (h.mood, h.scent) = (Mood::Track(at), when);
+                    (h.mood, h.scent, h.until) = (Mood::Track(at), when, now + GIVES_UP);
                 }
             }
-            Mood::Track(_) if near => {
-                h.mood = Mood::Warns(now);
-                out.order("Stop, or I let the dog go!");
-                h.bark_at = now;
+            Mood::Track(_) if near => h.warns(now, &mut out),
+            Mood::Track(_) if now > h.until => {
+                // All that is left of this trail lies behind the same wall: only what is fresher counts from here on.
+                (h.mood, h.scent) = (Mood::Heel(now + dog::RESTS), now);
+                out.shout("The dog has lost the trail.");
             }
             Mood::Track(at) => {
                 if here.distance(master) < dog::LEASH {
@@ -214,7 +259,7 @@ pub fn dogs(
                     let trail = &p.tactics.trail;
                     // Only if it goes on from here, not where they got out of a car again.
                     if let Some((next, when)) = trail.after(h.scent).filter(|n| n.0.distance(at) < LEAP) {
-                        (h.mood, h.scent) = (Mood::Track(next), when);
+                        (h.mood, h.scent, h.until) = (Mood::Track(next), when, now + GIVES_UP);
                     } else if trail.scent(here, dog::NOSE).is_none() {
                         // It ends here: they got into a car, or into the water.
                         h.mood = Mood::Heel(now + dog::RESTS);
@@ -230,7 +275,9 @@ pub fn dogs(
             }
             Mood::Chase(since) => {
                 goal = Some((flat(there), dog::SPRINTS));
-                if far < dog::REACHES && (there.y - body.at.y).abs() < 1.2 {
+                // Its mouth and their sleeve: a thin wall or a shut door may be between them.
+                let free = || line(&town.solids, body.at + Vec3::Y * 0.7, there + Vec3::Y * 0.9);
+                if on_foot && far < dog::REACHES && (there.y - body.at.y).abs() < 1.2 && free() {
                     (h.mood, h.grip) = (Mood::Holds, Grip::default());
                     p.tactics.dog.held = Some(me);
                     let suspect = p.mark.as_ref().map(|m| m.suspect()).unwrap_or_default();
@@ -240,15 +287,36 @@ pub fn dogs(
                     h.mood = Mood::Heel(now + dog::RESTS);
                 }
             }
+            // They were taken somewhere else.
+            Mood::Holds if far > SLIPS => h.mood = Mood::Heel(now + dog::RESTS),
             Mood::Holds => h.face = Some(yaw_of(flat(there) - here)),
+            Mood::Guards { from, since, armed: before } => {
+                h.face = Some(yaw_of(flat(there) - here));
+                let comes = |c: &Cop, at: Vec3| c.eye.sees && now >= c.down_until && at.distance(there) < COMES;
+                let arrested = p.arrest.is_some();
+                if !arrested && (flat(there).distance(from) > dog::MOVES || aiming || armed && !before || shot || rides) {
+                    // At once, and never again on their word.
+                    (h.mood, h.bold) = (Mood::Chase(now), now + dog::TIRES);
+                    (p.surrender, p.tactics.dog.fooled) = (false, true);
+                    out.order("They are running! Get them!");
+                } else if arrested || cops.iter().any(|c| comes(c.2, c.1.at)) {
+                    h.mood = Mood::Guards { from, since: now, armed };
+                } else if now - since > dog::GUARDS {
+                    (h.mood, h.scent) = (Mood::Heel(now + dog::RESTS), now);
+                    out.shout("Nobody comes. Here, leave them!");
+                }
+            }
             Mood::Home => {
-                let car = p.car(h.unit).map(|c| c.plan.at - ahead(c.plan.yaw) * (c.plan.half.y + 0.7));
-                let hidden = here.distance(flat(there)) > 40.0 && !force::in_picture(eye, forward, here, 240.0);
-                if car.is_some_and(|c| here.distance(c) < 1.4) || car.is_none() && hidden {
+                // It does not run after a car that drives off, but trots away.
+                let stands = p.car(h.unit).filter(|c| c.velocity.length() < 2.0);
+                let car = stands.map(|c| c.plan.at - ahead(c.plan.yaw) * (c.plan.half.y + 0.7));
+                let hidden = far > 40.0 && !force::in_picture(eye, forward, here, 240.0);
+                if car.is_some_and(|c| here.distance(c) < 1.4) || (car.is_none() || now > h.until) && hidden {
                     commands.entity(me).try_despawn();
                     continue;
                 }
-                goal = car.map(|c| (c, dog::SPRINTS * 0.7));
+                let away = here + (here - flat(there)).normalize_or(Vec2::Y) * 20.0;
+                goal = Some(car.map_or((away, dog::RETURNS), |c| (c, dog::SPRINTS * 0.7)));
             }
         }
         if h.mood != Mood::Holds && p.tactics.dog.held == Some(me) {
@@ -260,14 +328,15 @@ pub fn dogs(
             h.speed = speed;
         }
         let loud = matches!(h.mood, Mood::Warns(_) | Mood::Chase(_) | Mood::Holds);
-        if now >= h.bark_at && (loud || matches!(h.mood, Mood::Track(_))) {
+        if now >= h.bark_at && (loud || matches!(h.mood, Mood::Track(_) | Mood::Guards { .. })) {
             h.bark_at = now + if loud { 0.7 } else { 6.0 };
             out.noise("bark", body.at + Vec3::Y * 0.5);
         }
         // The handler stays behind it, unless they have the suspect in sight themselves.
-        if matches!(h.mood, Mood::Track(_) | Mood::Warns(_) | Mood::Holds)
+        if matches!(h.mood, Mood::Track(_) | Mood::Warns(_) | Mood::Holds | Mood::Guards { .. })
             && let Ok((_, own, cop, mut walk)) = cops.get_mut(h.handler)
             && !cop.eye.sees
+            && !force::embattled(&p.fronts, flat(own.at))
         {
             let gap = flat(own.at).distance(here);
             *walk = Walk { face: Some(yaw_of(here - flat(own.at))), ..Walk::default() };
@@ -301,15 +370,21 @@ pub fn holds(
     }
     held.by = Some(dog);
     let playing = pressed.filter(|k| k.focus == Focus::Game);
-    if playing.as_ref().is_some_and(|k| k.now(Action::Reload)) {
+    let trusts = !p.tactics.dog.fooled;
+    if trusts && playing.as_ref().is_some_and(|k| k.now(Action::Reload)) {
         p.surrender = true;
+        h.mood = Mood::Guards { from: flat(mark.at), since: clock.seconds, armed: mark.armed };
+        (p.tactics.dog.held, held.by) = (None, None);
+        out.shout("Let go! Good dog. And you, stay where you are!");
+        out.notice.write(Notice { text: "THE DOG GUARDS YOU. MOVE AWAY AND IT ATTACKS".into(), big: false, answer: false });
         return;
     }
     let keys = [Action::Interact, Action::Jump, Action::EnterCar];
     let presses = playing.map_or(0, |k| k.just.iter().filter(|a| keys.contains(a)).count() as u32);
     if let Some(mut prompt) = prompt {
         let loose = (h.grip.loose * 100.0).min(99.0);
-        prompt.offer(80, format!("PRESS E FAST TO SHAKE OFF THE DOG  {loose:.0} %     R  GIVE UP"));
+        let or = if trusts { "     R  GIVE UP" } else { "" };
+        prompt.offer(80, format!("PRESS E FAST TO SHAKE OFF THE DOG  {loose:.0} %{or}"));
     }
     match h.grip.step(clock.dt, presses, player.single().map_or(100.0, |h| h.now)) {
         Held::Holds => {}

@@ -1,0 +1,72 @@
+# The land outside the city, first part: by car from the avenue's end to the village, the bird hide and the camp. By day, 3 minutes.
+#   node scripts/smoke.mjs --play scripts/play/wilds-road.txt --limit 260 --out test-results/wilds-road
+wait 2
+tap backspace 3
+title off
+weather clear
+guard
+hour 15
+cash 500
+# In the player's own car, which stands where the game begins.
+place 250 260 90
+steal mote_hatch
+park 2 -596 180
+wait 2
+shot 01-avenue-ends
+state
+taxi 2 -640 6 14
+shot 02-first-sign
+taxi 0 -672 6 14
+taxi 14 -706 6 12
+taxi 44 -730 6 12
+shot 03-reeds
+taxi 90 -742 6 14
+taxi 150 -748 6 14
+shot 04-track-and-road
+taxi 203 -767 5 10
+taxi 204 -806 5 8
+state
+shot 05-village-yard
+out
+# The village: bait shop, bar, and the landing stage with the airboat.
+place 210 -815.6 90
+walk 225 -815.6
+turn 0
+shot 06-deck
+run 243.5 -815.2
+# The keepers serve whoever is within 2.9 m; `walk` stops 0.6 m short.
+walk 243.5 -807.1
+reads 3 hire the airboat
+shot 07-bait-shop
+tap e
+reads 3 fan
+walk 243.5 -815
+run 265.5 -815
+walk 265.5 -805.1
+reads 3 stew
+shot 08-bar
+tap e
+walk 265.5 -815
+walk 277.6 -816
+walk 277.6 -833
+reads 3 tam
+tap e
+shot 09-old-tam
+state
+# The boardwalk, and its far end with the bird hide.
+place 212 -755.4 90
+wait 1
+shot 10-boardwalk
+put 300 -1.2 -733.2 90
+walk 324 -733.2
+shot 11-bird-hide
+state
+# The camp at the end of the track.
+place 121 -893 160
+wait 1
+shot 12-gate
+put 150 0 -930 180
+wait 1
+shot 13-camp
+walk 150 -948.4
+shot 14-bunk

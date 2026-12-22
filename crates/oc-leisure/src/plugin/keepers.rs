@@ -1,0 +1,121 @@
+//! The greenkeeper, the range master and the fish buyer. They come to work while the player is near.
+
+use super::*;
+use crate::{places::KEEPERS, yaw_of};
+
+const COMES: f32 = 60.0;
+const LEAVES: f32 = 90.0;
+/// After a keeper's death nobody comes this long, and not before the player is away.
+const MOURNING: f64 = 180.0;
+const SCARED: f64 = 12.0;
+
+#[derive(Default)]
+pub(crate) struct Post {
+    keeper: Option<Entity>,
+    /// Core has made them, and they are well.
+    works: bool,
+    dead_since: Option<f64>,
+    scared_until: f64,
+    greeted: bool,
+    /// How many there have been: each has looks of their own.
+    count: u32,
+}
+
+impl Post {
+    pub(super) fn works_now(&self) -> bool {
+        self.works
+    }
+}
+impl Leisure {
+    /// Whether whoever is needed there is at work.
+    pub(super) fn staffed(&self, fun: Fun) -> bool {
+        match fun {
+            Fun::Golf => self.posts[0].works,
+            Fun::Range => self.posts[1].works,
+            Fun::Stall => self.posts[2].works,
+            Fun::Hoops | Fun::Arcade | Fun::Pier(_) => true,
+        }
+    }
+}
+
+type Staff<'w, 's> =
+    Query<'w, 's, (&'static Owner, &'static Body, &'static mut Act, &'static mut Walk, Has<Dead>), (With<Person>, Without<Player>)>;
+
+pub(super) fn work(
+    mut commands: Commands,
+    mut l: ResMut<Leisure>,
+    (clock, town): (Res<Clock>, Res<Town>),
+    player: Query<&Body, With<Player>>,
+    mut staff: Staff,
+    mut alarms: MessageReader<Alarm>,
+    mut make: MessageWriter<MakePerson>,
+    mut say: MessageWriter<Say>,
+) {
+    let Ok(me) = player.single() else { return };
+    let feet = flat(me.at);
+    for a in alarms.read().filter(|a| matches!(a.kind, AlarmKind::Gunshot | AlarmKind::Blast)) {
+        for (k, post) in KEEPERS.iter().zip(&mut l.posts) {
+            if k.at.distance(flat(a.at)) < 25.0 {
+                post.scared_until = clock.seconds + SCARED;
+            }
+        }
+    }
+    for (k, post) in KEEPERS.iter().zip(&mut l.posts) {
+        let far = k.at.distance(feet);
+        let Some(entity) = post.keeper else {
+            post.works = false;
+            if let Some(since) = post.dead_since {
+                if clock.seconds - since < MOURNING || far < COMES {
+                    continue;
+                }
+                post.dead_since = None;
+            }
+            if far < COMES {
+                let entity = commands.spawn_empty().id();
+                let seed = k.seed.wrapping_add(post.count.wrapping_mul(104_729));
+                let at = over(k.at, ground(&town, k.at));
+                make.write(MakePerson { entity, owner: OWNER, role: Role::Shopkeeper, seed, at, yaw: k.yaw });
+                *post = Post { keeper: Some(entity), count: post.count + 1, ..default() };
+            }
+            continue;
+        };
+        let Ok((owner, body, mut act, mut walk, dead)) = staff.get_mut(entity) else {
+            // Just asked for, or gone without us.
+            if commands.get_entity(entity).is_err() {
+                (post.keeper, post.works, post.dead_since) = (None, false, Some(clock.seconds));
+            }
+            continue;
+        };
+        if dead && post.dead_since.is_none() {
+            post.dead_since = Some(clock.seconds);
+        }
+        if far > LEAVES || owner.0 != OWNER {
+            if owner.0 == OWNER {
+                commands.entity(entity).despawn();
+            }
+            (post.keeper, post.works) = (None, false);
+            continue;
+        }
+        let scared = post.scared_until > clock.seconds;
+        post.works = !dead && !scared && !caught(&act);
+        if dead {
+            continue;
+        }
+        let near = far < 6.0;
+        let pose = if scared { Act::Cower } else { Act::Move };
+        if *act != pose && matches!(*act, Act::Cower | Act::Move) {
+            *act = pose;
+        }
+        // Back to the place after a push.
+        let off = k.at - flat(body.at);
+        let speed = if off.length() > 0.4 && !scared { 1.2 } else { 0.0 };
+        let face = if near { yaw_of(feet - flat(body.at)) } else { k.yaw };
+        *walk = Walk { way: off.normalize_or_zero(), speed, face: (speed == 0.0).then_some(face), jump: false };
+        if near && !post.greeted && post.works {
+            post.greeted = true;
+            say.write(Say { who: k.name.into(), text: k.greets.into(), seconds: 3.5, kind: Spoken::Street });
+        } else if far > 30.0 {
+            post.greeted = false;
+        }
+    }
+}

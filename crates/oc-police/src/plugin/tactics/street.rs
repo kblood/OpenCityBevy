@@ -2,7 +2,7 @@
 //! somebody steps in the way of one.
 
 use crate::{
-    flat, nav, officer,
+    flat, force, nav, officer,
     plugin::{Cop, Out, POLICE, Police, boats::Aboard, line},
     yaw_of,
 };
@@ -60,7 +60,7 @@ pub struct Street {
     look_at: f64,
     turn: usize,
     chat: Option<Chat>,
-    /// Who has told what they know.
+    /// Who has told what they know, or could not be reached.
     asked: Vec<Entity>,
     hinder: Option<Hinder>,
     hinder_at: f64,
@@ -125,7 +125,9 @@ pub fn street(
     let mut lent = std::mem::take(&mut s.lent);
     lent.retain(|(who, from)| {
         let keeps = s.busy(*who);
-        if !keeps && p.person(*who).is_some() {
+        // Not when somebody else has them by now, a mission for example. Whoever fell or sits is still ours.
+        let taken = people.get(*who).is_ok_and(|q| q.1.0 != POLICE);
+        if !keeps && !taken && p.person(*who).is_some() {
             release.write(Release { entity: *who, to: from });
         }
         keeps
@@ -183,10 +185,13 @@ fn ask(p: &Police, s: &Street, cops: &Cops, people: &People, now: f64) -> Option
     let mut best: Option<(f32, Chat)> = None;
     for w in s.seen.iter().filter(news) {
         let Ok((body, owner, ..)) = people.get(w.who) else { continue };
-        if owner.0 != PEOPLE {
+        if owner.0 != PEOPLE || force::embattled(&p.fronts, flat(body.at)) {
             continue;
         }
         for (officer, own, cop, _) in cops.iter().filter(|c| c.2.post.is_none() && now >= c.2.down_until) {
+            if force::embattled(&p.fronts, flat(own.at)) {
+                continue;
+            }
             let far = own.at.distance(body.at);
             if far < ASKS && !cop.eye.sees && best.as_ref().is_none_or(|b| far < b.0) {
                 best = Some((far, Chat { officer, seen: *w, began: now, asked: None, pointed: false }));
@@ -209,12 +214,17 @@ fn talk(
     clock: &Clock,
 ) -> Option<Chat> {
     let now = clock.seconds;
-    if p.level.identified() || now - c.began > TRIES {
+    if p.level.identified() {
+        return None;
+    }
+    if now - c.began > TRIES {
+        // Nobody gets to them. The next one, then.
+        asked.push(c.seen.who);
         return None;
     }
     let (_, own, cop, mut walk) = cops.get_mut(c.officer).ok()?;
     let (body, owner, mut legs, mut act) = people.get_mut(c.seen.who).ok()?;
-    if now < cop.down_until {
+    if now < cop.down_until || [body.at, own.at].iter().any(|q| force::embattled(&p.fronts, flat(*q))) {
         return None;
     }
     let to = flat(body.at) - flat(own.at);

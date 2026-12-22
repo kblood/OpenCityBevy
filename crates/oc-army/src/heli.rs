@@ -241,11 +241,12 @@ impl Heli {
                 }
             }
         };
-        // Roofs ahead: rise in time, and wait in front of them if there was none.
+        // Roofs and trees ahead: rise in time, and wait in front of them if there was none.
         let reach = (going * LOOK).clamp_length_max(150.0);
         let steps = (reach.length() / 9.0).ceil() as u32;
-        let roofs = (0..=steps).map(|i| land.ground(here + reach * (i as f32 / steps.max(1) as f32), 500.0, 6.0));
-        let free = roofs.fold(0.0, f32::max) + CLEAR;
+        let ahead_of_it = (0..=steps).map(|i| here + reach * (i as f32 / steps.max(1) as f32));
+        let tops = ahead_of_it.map(|p| land.ground(p, 500.0, 6.0).max(land.treetop(p, 6.0)));
+        let free = tops.fold(0.0, f32::max) + CLEAR;
         height = height.max(free);
         let short = free - self.at.y;
         let way = if short > 1.0 { way * (1.0 - (short - 1.0) / 9.0).clamp(0.0, 1.0) } else { way };
@@ -308,6 +309,40 @@ mod tests {
         assert!(attacks[0] - warned.unwrap() >= WARNING && attacks.windows(2).all(|w| w[1] - w[0] > REST));
         // Many rounds near, few where the player stands.
         assert!(rounds > 60 && hits > 0 && hits < rounds / 6, "{hits} of {rounds}");
+    }
+
+    /// The real city, where it has been fetched: up from its streets, attacks on somebody there, and home.
+    #[test]
+    fn it_flies_into_no_tree_of_the_real_city() {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export");
+        if !folder.exists() {
+            return;
+        }
+        let city = oc_city::export::City::read(&folder).unwrap();
+        let land = World::from_city(&city);
+        let over = |p: Vec2| land.ground(p, 500.0, 2.0).max(land.treetop(p, 2.0));
+        // Places in the streets beside trees, and the way across the tree there.
+        let sides = [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y];
+        let trees = city.tiles.iter().flat_map(|t| &t.trees).step_by(90);
+        let starts = trees.filter_map(|t| {
+            let free = |s: &Vec2| over(Vec2::new(t.x, t.z) - *s * 7.0) < 0.3;
+            sides.into_iter().find(free).map(|s| (Vec2::new(t.x, t.z) - s * 7.0, s))
+        });
+        let starts: Vec<(Vec2, Vec2)> = starts.collect();
+        assert!(starts.len() > 15, "{}", starts.len());
+        for (i, (from, way)) in starts.into_iter().enumerate() {
+            let goal = from + way * 150.0;
+            let mut h = Heli::new(Vec3::new(from.x, 0.0, from.y), goal);
+            // Every sixth of them flies all its attacks and leaves.
+            let (mut now, end) = (0.0, if i % 6 == 0 { 400.0 } else { 20.0 });
+            while now < end && !h.gone() {
+                h.step(now, 0.05, &land, goal, true, true, || 0.5);
+                assert!(h.at.y > land.treetop(flat(h.at), 2.0) + 1.0, "in a tree at {now:.1}: {h:?}");
+                assert!(now < 20.0 || h.at.y > 20.0, "low at {now:.1}: {h:?}");
+                now += 0.05;
+            }
+            assert!(end < 100.0 || h.gone() && h.at.y > 60.0, "{h:?}");
+        }
     }
 
     #[test]

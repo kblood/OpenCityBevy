@@ -63,9 +63,15 @@ pub fn sides(stars: u8, suspect: &Plan, cars: &[Vec2]) -> Vec<Option<Side>> {
     out
 }
 
-/// How a car drives to its side and stays there. `shut` says that the others are there too, so the one in front slows down; `push`
-/// lets the one behind lean on the rear corner.
-pub fn steer(side: Side, me: &Plan, speed: f32, suspect: &Plan, velocity: Vec2, push: bool, shut: bool) -> Order {
+/// So much further away the car in front stays from a suspect who drives at `going`. Whoever has been braked can turn out to the side
+/// of the kerb; only from [`CLOSE_FROM`] stars are they held bumper to bumper.
+pub fn room(stars: u8, going: f32) -> f32 {
+    if stars >= CLOSE_FROM { 0.0 } else { 6.0 * ((8.0 - going) / 5.0).clamp(0.0, 1.0) }
+}
+
+/// How a car drives to its side and stays there. `shut` says that the others are there too, so the one in front slows down, and how
+/// much [`room`] it leaves; `push` lets the one behind lean on the rear corner.
+pub fn steer(side: Side, me: &Plan, speed: f32, suspect: &Plan, velocity: Vec2, push: bool, shut: Option<f32>) -> Order {
     let going = velocity.length();
     let way = if going > 1.0 { yaw_of(velocity) } else { suspect.yaw };
     let (f, r) = (ahead(way), right(way));
@@ -76,7 +82,7 @@ pub fn steer(side: Side, me: &Plan, speed: f32, suspect: &Plan, velocity: Vec2, 
         Side::Behind => (-long - GAP.0, 0.0),
         Side::Left => (0.6, -wide - GAP.1),
         Side::Right => (0.6, wide + GAP.1),
-        Side::Ahead => (long + GAP.0, 0.0),
+        Side::Ahead => (long + GAP.0 + shut.unwrap_or(0.0), 0.0),
     };
     let from = me.at - suspect.at;
     let (mine, beside) = (from.dot(f), from.dot(r));
@@ -87,7 +93,7 @@ pub fn steer(side: Side, me: &Plan, speed: f32, suspect: &Plan, velocity: Vec2, 
     if push {
         want = want.min(going + PUSH);
     }
-    if side == Side::Ahead && shut && missing.abs() < 3.0 && beside.abs() < 1.4 {
+    if side == Side::Ahead && shut.is_some() && missing.abs() < 3.0 && beside.abs() < 1.4 {
         want = going - HOLDS_UP;
     }
     if !push && beside.abs() < wide && mine < 0.0 {
@@ -119,6 +125,26 @@ pub enum Push {
     /// Say it first.
     Warn,
     Go,
+}
+
+/// Nobody on foot may be this near to the way of a nudged car, or to the road just ahead of it, where it swings round.
+const BESIDE: f32 = 10.0;
+const CLEAR: f32 = 16.0;
+
+/// Whether a car nudged at `at`, going along `way` at `speed`, comes to a stand on dry land and far from `folk`. It may slide
+/// sideways, the more the further it goes.
+pub fn safe(at: Vec2, way: Vec2, speed: f32, wet: impl Fn(Vec2) -> bool, folk: impl IntoIterator<Item = Vec2>) -> bool {
+    let reach = (8.0 + speed * speed / 12.0).max(22.0);
+    let looks = (reach / 5.0).ceil();
+    let dry = (1..=looks as u32).all(|i| {
+        let far = reach * i as f32 / looks;
+        let wide = 7.0 + far * 0.2;
+        [-1.0, -0.5, 0.0, 0.5, 1.0].into_iter().all(|s| !wet(at + way * far + way.perp() * wide * s))
+    });
+    dry && folk.into_iter().all(|f| {
+        let nearest = at + way * (f - at).dot(way).clamp(0.0, reach);
+        f.distance(nearest) > BESIDE && f.distance(at + way * 8.0) > CLEAR
+    })
 }
 
 /// When the car behind may nudge.
@@ -211,11 +237,11 @@ mod tests {
     }
 
     /// Drives a police car beside a suspect who goes straight on at 14 m/s.
-    fn drive(side: Side, from: Vec2, shut: bool, seconds: f32) -> (Vec2, f32) {
+    fn drive(side: Side, from: Vec2, seconds: f32) -> (Vec2, f32) {
         let (mut suspect, velocity) = (Plan { at: Vec2::ZERO, yaw: 0.0, half: HALF }, Vec2::new(0.0, 14.0));
         let (mut me, mut speed, dt) = (Plan { at: from, yaw: 0.0, half: HALF }, 14.0, 1.0 / 30.0);
         for _ in 0..(seconds / dt) as u32 {
-            let order = steer(side, &me, speed, &suspect, velocity, false, shut);
+            let order = steer(side, &me, speed, &suspect, velocity, false, None);
             (me.at, me.yaw, speed) = crate::drive::roll(me.at, me.yaw, speed, order, dt);
             suspect.at += velocity * dt;
             let apart = suspect.local(me.at).abs() - HALF * 2.0;
@@ -226,11 +252,11 @@ mod tests {
 
     #[test]
     fn cars_come_up_beside_and_ahead_without_touching() {
-        let (left, speed) = drive(Side::Left, Vec2::new(0.0, -16.0), false, 14.0);
+        let (left, speed) = drive(Side::Left, Vec2::new(0.0, -16.0), 14.0);
         assert!((left - Vec2::new(-2.7, 0.6)).length() < 0.8 && (speed - 14.0).abs() < 1.0, "{left} at {speed}");
-        let (front, _) = drive(Side::Ahead, Vec2::new(0.0, -16.0), false, 20.0);
+        let (front, _) = drive(Side::Ahead, Vec2::new(0.0, -16.0), 20.0);
         assert!((front - Vec2::new(0.0, 7.8)).length() < 1.0, "{front}");
-        let (behind, _) = drive(Side::Behind, Vec2::new(0.0, -25.0), false, 15.0);
+        let (behind, _) = drive(Side::Behind, Vec2::new(0.0, -25.0), 15.0);
         assert!((behind - Vec2::new(0.0, -7.8)).length() < 1.2, "{behind}");
     }
 
@@ -238,8 +264,37 @@ mod tests {
     fn the_one_in_front_slows_down_once_the_others_are_there() {
         let (me, suspect) = (Plan { at: Vec2::new(0.0, 7.8), yaw: 0.0, half: HALF }, Plan { at: Vec2::ZERO, yaw: 0.0, half: HALF });
         let order = |shut| steer(Side::Ahead, &me, 14.0, &suspect, Vec2::new(0.0, 14.0), false, shut).speed;
-        assert!((order(false) - 14.0).abs() < 0.1);
-        assert!((order(true) - 11.4).abs() < 0.1);
+        assert!((order(None) - 14.0).abs() < 0.1);
+        assert!((order(Some(room(3, 14.0))) - 11.4).abs() < 0.1);
+    }
+
+    #[test]
+    fn whoever_was_braked_can_turn_out_until_four_stars() {
+        // The suspect gives in and brakes down to walking pace, with one right in front.
+        let gap = |stars| {
+            let (mut suspect, mut going) = (Plan { at: Vec2::ZERO, yaw: 0.0, half: HALF }, 10.0_f32);
+            let (mut me, mut speed, dt) = (Plan { at: Vec2::new(0.0, 7.8), yaw: 0.0, half: HALF }, 10.0, 1.0 / 30.0);
+            for _ in 0..300 {
+                let order = steer(Side::Ahead, &me, speed, &suspect, Vec2::new(0.0, going), false, Some(room(stars, going)));
+                (me.at, me.yaw, speed) = crate::drive::roll(me.at, me.yaw, speed, order, dt);
+                going = (going - 3.0 * dt).max(2.5);
+                suspect.at.y += going * dt;
+            }
+            suspect.local(me.at).y - HALF.y * 2.0
+        };
+        assert!(gap(3) > 5.0 && gap(4) < 1.5, "{} and {}", gap(3), gap(4));
+    }
+
+    #[test]
+    fn a_nudge_needs_dry_land_and_nobody_as_far_as_the_car_may_slide() {
+        let safe = |speed, folk: &[Vec2]| super::safe(Vec2::ZERO, Vec2::Y, speed, |q| q.y > 30.0, folk.iter().copied());
+        assert!(safe(12.0, &[]) && !safe(19.0, &[]), "a fast one would reach the water");
+        let safe = |speed, folk| super::safe(Vec2::ZERO, Vec2::Y, speed, |_| false, [folk]);
+        let ahead = Vec2::new(4.0, 34.0);
+        assert!(safe(8.0, ahead) && !safe(19.0, ahead), "a fast one would reach them");
+        assert!(!safe(8.0, Vec2::new(-14.0, 8.0)), "where it swings round");
+        assert!(safe(8.0, Vec2::new(0.0, -12.0)), "behind it nobody is in danger");
+        assert!(!super::safe(Vec2::ZERO, Vec2::Y, 8.0, |q| q.x > 8.0, []), "water beside the road");
     }
 
     #[test]

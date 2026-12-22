@@ -469,8 +469,10 @@ impl Phone {
 
 /// What the giver writes when it is over.
 pub fn thanks(m: &Mission, pay: i64) -> String {
+    // What was laid out for a preparation can be more than it pays.
+    let sum = if pay < 0 { format!("${} from you", -pay) } else { format!("${pay}") };
     match (m.thanks.is_empty(), m.again) {
-        (false, _) => m.thanks.replace("$n", &format!("${pay}")),
+        (false, _) => m.thanks.replace("$n", &sum),
         (true, true) => format!("Good work. ${pay} is yours, and there is always another one."),
         (true, false) => format!("Good work. ${pay} is yours. We are even."),
     }
@@ -516,6 +518,13 @@ mod tests {
         assert!(phone.ring(&facts, 1.0));
         assert!(!phone.ring(&facts, RING_SECONDS + 1.0) && phone.call.is_none());
         assert_eq!((phone.inbox.unread(), phone.inbox.0[0].from.as_str()), (1, "Bo Reed"), "a missed call leaves a message");
+    }
+
+    #[test]
+    fn a_preparation_that_cost_more_than_it_pays_is_told_as_that() {
+        let mut m = missions()["a"].clone();
+        m.thanks = "$n. Bye.".into();
+        assert_eq!([thanks(&m, 90), thanks(&m, -260)], ["$90. Bye.", "$260 from you. Bye."]);
     }
 
     #[test]

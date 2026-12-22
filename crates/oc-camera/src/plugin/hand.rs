@@ -215,7 +215,7 @@ pub fn hands(
         desk.take(For::Album(note), &mut take);
         desk.last_shot = clock.seconds;
         desk.flash = 1.0;
-        click(&mut sound, "click", 0.8);
+        click(&mut sound, "camera_shutter", 1.0);
     }
 }
 
@@ -379,7 +379,7 @@ fn photo_mode(
         if desk.writing.is_none() && !desk.taking.iter().any(|t| matches!(t.1, For::File)) {
             desk.take(For::File, take);
             desk.flash = 1.0;
-            click(sound, "click", 0.8);
+            click(sound, "camera_shutter", 1.0);
         } else if let Some(photo) = &mut desk.photo {
             photo.note = "One moment, the last picture is still being saved.".into();
         }
@@ -473,7 +473,7 @@ pub fn frame(desk: &Desk, now: f64) -> Option<Frame> {
             chosen: photo.free.dial,
             hint: [
                 "WASD, Q, E: move  Mouse: look  Wheel: zoom  Arrows: change  Space: picture  H: hide  R: reset  Esc: back".into(),
-                "Sticks: move, look  LT, RT: down, up  Pad: change  A: picture  X: hide  Y: reset  B: back".into(),
+                "Sticks: move, look  {zoom-out}, {zoom-in}: down, up  Pad: change  {accept}: picture  {clear}: hide  {legend}: reset  {cancel}: back".into(),
             ],
             note: photo.note.clone(),
             flash,

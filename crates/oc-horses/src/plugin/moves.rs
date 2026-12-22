@@ -87,7 +87,12 @@ pub(super) fn answer_get_in(
     mut commands: Commands,
     (mut got_in, mut got_out): (MessageWriter<GotIn>, MessageWriter<GotOut>),
 ) {
-    for g in asked.read() {
+    let all: Vec<GetIn> = asked.read().copied().collect();
+    for g in &all {
+        // One key, a car and a horse at hand: the prompt named the car.
+        if all.iter().any(|o| o.who == g.who && !mounts.contains(o.car)) {
+            continue;
+        }
         let Ok((m, vehicle, _)) = mounts.get(g.car) else { continue };
         let Ok((body, _, _, seated, _, false)) = people.get(g.who) else { continue };
         // Who was made together with the horse gets on at once.

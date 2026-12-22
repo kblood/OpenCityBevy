@@ -13,6 +13,7 @@ use bevy::{
     prelude::*,
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
 };
+use oc_city::outland;
 use oc_water::water::without_lake;
 use std::collections::HashMap;
 
@@ -209,10 +210,10 @@ fn split(x0: f32, z0: f32, x1: f32, z1: f32, mut each: impl FnMut((i32, i32), [f
     }
 }
 
-/// Bare ground, cut out where the lake is.
-fn open_ground(b: &mut Builder, [x0, z0, x1, z1]: [f32; 4], y: f32, paint: Paint) {
-    let corners = [Vec2::new(x0, z0), Vec2::new(x0, z1), Vec2::new(x1, z1), Vec2::new(x1, z0)];
-    for piece in without_lake(&corners) {
+/// Bare ground, cut out where the lake and the wetland are.
+fn open_ground(b: &mut Builder, rect: [f32; 4], y: f32, paint: Paint) {
+    let corners = |[x0, z0, x1, z1]: [f32; 4]| [Vec2::new(x0, z0), Vec2::new(x0, z1), Vec2::new(x1, z1), Vec2::new(x1, z0)];
+    for piece in outland::without_marsh(rect).flat_map(|r| without_lake(&corners(r))) {
         for k in 1..piece.len() - 1 {
             let t = [piece[0], piece[k], piece[k + 1]];
             b.triangle(t.map(|p| Vec3::new(p.x, y, p.y)), t.map(|p| p / TILE), paint);
@@ -315,9 +316,11 @@ pub fn surroundings() -> (Mesh, Aabb) {
                 open_ground(&mut b, [x, z, x1, z1], -0.12, paint);
             }
             if coast == cape {
-                // The city's own sea wall ends with the city.
-                let (at, half) = (Vec3::new(cape - 0.3, -0.8, (z + z1) / 2.0), Vec3::new(0.3, 1.4, (z1 - z) / 2.0));
-                b.cuboid(at, half, Mat3::IDENTITY, 0x37, stone, stone);
+                // The city's own sea wall ends with the city. Boats get into the wetland through a gap.
+                for (z, z1) in [(z, z1.min(outland::MOUTH.0)), (z.max(outland::MOUTH.1), z1)].into_iter().filter(|w| w.1 > w.0) {
+                    let (at, half) = (Vec3::new(cape - 0.3, -0.8, (z + z1) / 2.0), Vec3::new(0.3, 1.4, (z1 - z) / 2.0));
+                    b.cuboid(at, half, Mat3::IDENTITY, 0x37, stone, stone);
+                }
             }
         }
     }

@@ -28,6 +28,14 @@ pub struct Fix {
     pub paint: Option<u32>,
 }
 
+/// He asked for tuning in the respray bay: our menu is shut, open the workshop's page for the car he sits in. **The workshop
+/// answers.** This crate answers the menu itself again as soon as he leaves that page.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Workshop {
+    pub car: Entity,
+    pub place: &'static str,
+}
+
 /// It is this day and hour now, after loading. **The weather system answers**, as it owns both.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct SetClock {
@@ -64,6 +72,11 @@ pub struct Masked(pub bool);
 /// the story is open. After `Signed`, core also tells the hideouts that the guards of the tower take the player for a guest.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct StoryEnd(pub End);
+
+/// The stalls that stand open now, by the id of their shop: one of `Kind::is_stall` serves only while it is in here. **Whoever builds
+/// them writes it**; without anybody they do not exist, not on the map either.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Stalls(pub Vec<&'static str>);
 
 /// What fits on the guns the player carries. **Core copies it** from combat, which also answers `GiveWeapon` with "silencer",
 /// "magazine" and "plates".

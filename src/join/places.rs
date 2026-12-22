@@ -1,0 +1,135 @@
+//! Checks over the places of several systems together. Each system knows only its own; here nobody builds, stands or walks on
+//! another's ground.
+
+use crate::collide::{Kind, Obb, World};
+use bevy::math::{Vec2, Vec3};
+use oc_citylife::{
+    places::{Spot, venues},
+    shapes,
+};
+use oc_leisure::{
+    build, hoops,
+    places::{self as games, CABINETS, GOLF_DESK, KEEPERS, PIERS, PLAYS, RANGE_DESK, STALL},
+};
+use oc_transit::{
+    ferry::{self, DECK, LANDINGS},
+    lines, tram,
+};
+use oc_water::berths::BERTHS;
+
+fn flat(p: Vec3) -> Vec2 {
+    Vec2::new(p.x, p.z)
+}
+fn solid(at: Vec3, size: Vec3, yaw: f32) -> Obb {
+    Obb::new(at, size, yaw, 0.0, Kind::Solid)
+}
+
+/// All that the games and the ferry, the buses and the hanging tram build, on flat ground.
+fn others() -> World {
+    let games = build::all(|_| 0.0).into_iter().flat_map(|b| b.1).filter(|b| b.solid).map(|b| solid(b.centre, b.size, b.yaw));
+    let rides = ferry::blocks().into_iter().chain(tram::blocks()).flat_map(|b| b.1);
+    World::from_boxes(games.chain(rides.filter(|b| b.solid).map(|b| solid(b.at, b.size, 0.0))).collect())
+}
+/// All that the city life builds, everything set up at once.
+fn ours() -> World {
+    let parts = shapes::sets(&|_| 0.0).into_iter().flat_map(|s| s.parts).filter(|p| p.solid);
+    World::from_boxes(parts.map(|p| solid(p.at, p.size, p.yaw)).collect())
+}
+
+/// Wherever somebody of the city life stands, and where they go from there.
+fn feet(s: &Spot) -> impl Iterator<Item = Vec2> {
+    let to = s.does.to().unwrap_or(s.at);
+    let (at, by) = (s.at, s.by);
+    (0..=100).map(move |i| at.lerp(to, i as f32 / 100.0)).chain(by.into_iter().flatten())
+}
+/// The same for all of them, with the gates: a name to complain with, and the place.
+fn everybody() -> Vec<(String, Vec2)> {
+    let mut all = Vec::new();
+    for v in venues() {
+        all.push((format!("gate of {}", v.id), v.gate));
+        for (i, s) in v.spots.iter().enumerate() {
+            all.extend(feet(s).map(|p| (format!("{} spot {i}", v.id), p)));
+        }
+    }
+    all
+}
+
+#[test]
+fn the_city_life_builds_nothing_into_games_and_rides() {
+    let others = others();
+    for set in shapes::sets(&|_| 0.0) {
+        for p in set.parts.iter().filter(|p| p.solid) {
+            let (way, half) = (Vec2::new(p.yaw.sin(), p.yaw.cos()), Vec2::new(p.size.x, p.size.z) / 2.0);
+            let hit = others.rect_contact(flat(p.at), way, half, p.at.y - p.size.y / 2.0, p.at.y + p.size.y / 2.0);
+            assert!(hit.is_none(), "{} at {}", set.key, p.at);
+        }
+    }
+}
+
+#[test]
+fn nobody_of_the_city_life_stands_or_walks_where_others_play_and_wait() {
+    let (others, everybody) = (others(), everybody());
+    for (who, p) in &everybody {
+        assert!(others.slide(*p, 0.28, 0.35, 1.7).0.distance(*p) < 0.01, "{who} is in something at {p}");
+    }
+    // The whole ground of a game, with its felt and its lines.
+    for (key, blocks) in build::all(|_| 0.0) {
+        let (low, high) = blocks.iter().fold((Vec2::INFINITY, Vec2::NEG_INFINITY), |(low, high), b| {
+            let (at, half) = (flat(b.centre), flat(b.size) / 2.0);
+            (low.min(at - half), high.max(at + half))
+        });
+        for (who, p) in &everybody {
+            assert!(p.distance(p.clamp(low, high)) > 0.4, "{who} is on the ground of {key} at {p}");
+        }
+    }
+    // Where players and keepers of the games stand, where people wait for a bus or the ferry, and where boats lie.
+    let mut taken: Vec<Vec2> = vec![GOLF_DESK, RANGE_DESK, STALL];
+    taken.extend(hoops::SPOTS);
+    taken.extend(CABINETS.map(|c| c + Vec2::Y * PLAYS));
+    taken.extend(KEEPERS.iter().map(|k| k.at));
+    taken.extend(PIERS.iter().map(|p| flat(p.at)));
+    taken.extend(LANDINGS.iter().map(|l| l.stage));
+    taken.extend(lines::Place::all().flat_map(|q| (0..5).flat_map(move |n| [q.stop().queue(n), q.stop().off(n)])));
+    let ours = ours();
+    for t in &taken {
+        assert!(ours.slide(*t, 0.34, 0.35, 1.76).0.distance(*t) < 0.01, "something of the city life stands at {t}");
+    }
+    taken.extend(BERTHS.iter().map(|b| b.edge));
+    for (who, p) in &everybody {
+        let near = taken.iter().find(|t| t.distance(*p) < 1.5);
+        assert!(near.is_none(), "{who} is at {p}, the place of others at {near:?}");
+    }
+}
+
+/// Both answer the use key a few steps from each other. Only one of them does at any place.
+#[test]
+fn one_fishes_on_the_pontoon_and_takes_the_ferry_on_its_stage() {
+    let mut shared = 0;
+    for pier in &PIERS {
+        let spot = flat(pier.at);
+        let Some(landing) = LANDINGS.iter().find(|l| l.stage.distance(spot) < 7.0) else { continue };
+        shared += 1;
+        assert!(games::near(pier.at).is_some() && !landing.on_stage(spot), "{}", pier.name);
+        assert!(games::near(landing.deck()).is_none() && landing.on_stage(landing.stage), "{}", landing.name);
+        for i in 0..=140 {
+            for k in 0..=80 {
+                let p = Vec3::new(spot.x - 3.0 + 0.05 * i as f32, DECK, spot.y - 4.0 + 0.1 * k as f32);
+                assert!(games::near(p).is_none() || !landing.on_stage(flat(p)), "two answers at {p}");
+            }
+        }
+    }
+    assert_eq!(shared, 2);
+}
+
+#[test]
+fn nobody_builds_jumps_or_walks_on_the_grounds_of_the_stable() {
+    let (low, high) = oc_horses::places::GROUNDS;
+    let there = |p: Vec2| p.cmpge(low).all() && p.cmple(high).all();
+    for (who, p) in everybody() {
+        assert!(!there(p), "{who} at {p}");
+    }
+    for (key, blocks) in build::all(|_| 0.0) {
+        assert!(blocks.iter().all(|b| !there(flat(b.centre))), "{key}");
+    }
+    assert!(oc_finds::ramps::RAMPS.iter().all(|r| !there(r.lip)));
+}

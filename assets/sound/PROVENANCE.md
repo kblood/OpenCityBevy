@@ -19,6 +19,12 @@ have the licence of the code. So are the three pieces of the street musicians, w
 | `radio/tracks/*` | our own output of the music model ACE-Step v1 (code and weights Apache-2.0), see below | Apache-2.0 |
 | `radio/stations.json` | our own station names and spoken lines | as the code |
 
+**Things made by `synth/things.rs`.** Own seeded synthesis from tones and filtered noise, written for this game on 2026-12-22; no recording
+and no other game was used. Weapons: `silenced`, `stun`, `flare_shot`, `flare`, `fuse`. Rescue: `siren_hospital`, `siren_fire`, `beeper`,
+`hose`, `clang`, `winch`, `medkit`. In the hand: `camera_shutter`, `rustle`, `meal`. Games: `cast`, `plop`, `reel`, `ball`, `rim`, `net`,
+`putt`, `cup`, `air_rifle`, `plate`, `arcade_good`, `arcade_bad`, `arcade_level`, `arcade_crash`. Beach: `volley`, `rocket`, `firework`,
+`big_wheel`. Transport: `bus_door`, `bus_bell`, `tram`, `tram_door`, `ferry_horn`. Wetland: `frogs`.
+
 The BigSoundBank (LaSonotheque) recordings were fetched on 2026-12-16 and 2026-12-18 for OpenCityUnity and cut into loops there; its
 `asset-ledger.json` has the address and checksum of each original.
 

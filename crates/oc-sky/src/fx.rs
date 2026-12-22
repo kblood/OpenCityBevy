@@ -191,6 +191,25 @@ impl Pool {
         of[((self.roll.unit() * N as f32) as usize).min(N - 1)]
     }
 
+    /// A firework shell: a ball of sparks that hangs and sinks. A small one is the spark that climbs.
+    pub fn firework(&mut self, at: Vec3, colour: u32, size: f32) {
+        if size < 0.3 {
+            let half = self.roll.between(0.16, 0.3);
+            self.add(Bit { life: 0.35, size: (half, half * 0.3), fall: 4.0, ..shine(at, Sprite::Block, 0xffe0a0) });
+            return;
+        }
+        let size = size.min(2.0);
+        self.add(Bit { life: 0.18, size: (2.0 * size, 6.0 * size), solid: 0.7, ..shine(at, Sprite::Halo, 0xfff4dc) });
+        for i in 0..64 {
+            // The last ones are white and stay in the middle.
+            let (speed, hex) = if i < 52 { (self.roll.between(17.0, 21.0), colour) } else { (self.roll.between(4.0, 9.0), 0xffffff) };
+            let way = self.any().normalize_or(Vec3::Y);
+            let (life, half) = (self.roll.between(1.3, 2.3), self.roll.between(0.26, 0.42) * size);
+            let v = way * speed * size;
+            self.add(Bit { velocity: v, life, size: (half, half * 0.4), fall: 3.2, drag: 1.3, ..shine(at, Sprite::Block, hex) });
+        }
+    }
+
     /// Something happens at `at`. `way` is where it goes or, off a surface, its normal; for a tracer it reaches to the end. `size` is 1
     /// for the usual.
     pub fn burst(&mut self, kind: Burst, at: Vec3, way: Vec3, size: f32) {
@@ -294,6 +313,11 @@ impl Pool {
         }
     }
 
+    /// One puff of tyre smoke in a colour of its own.
+    pub fn coloured(&mut self, at: Vec3, way: Vec3, hex: u32) {
+        let v = drift(way) * self.roll.between(0.7, 1.1);
+        self.puff(at, v, hex, (0.16, 0.95), 2.2, 0.72);
+    }
     fn puff(&mut self, at: Vec3, velocity: Vec3, hex: u32, size: (f32, f32), life: f32, solid: f32) {
         let sprite = self.one(PUFFS);
         let life = life * self.roll.between(0.85, 1.2);

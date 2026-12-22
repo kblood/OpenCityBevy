@@ -20,6 +20,9 @@ pub struct Car {
     pub seen: bool,
 }
 
+/// The row that leads to the workshop's own page.
+pub const TUNING: &str = "workshop";
+
 /// Why the mechanics touch nothing.
 pub fn refusal(car: &Car) -> Option<&'static str> {
     if car.shape <= 0.0 {
@@ -41,5 +44,7 @@ pub fn rows(car: &Car) -> Vec<Row> {
     rows.extend(PAINTS.iter().map(|&(name, paint)| {
         Row::new(name, format!("Respray {name}"), RESPRAY).note(note).refused(no.or((car.paint == paint).then_some("Current colour")))
     }));
+    let busy = no.or((car.stars > 0).then_some("Lose the police first"));
+    rows.push(Row::new(TUNING, "Tuning", 0).note("Engine, brakes, tyres, two colours, plates and more").easy().refused(busy));
     rows
 }

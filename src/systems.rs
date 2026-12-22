@@ -37,20 +37,25 @@ impl Plugin for SystemsPlugin {
             oc_combat::plugin::CombatPlugin,
             oc_economy::plugin::EconomyPlugin { saves: self.saves.clone() },
             oc_missions::plugin::MissionsPlugin,
-            (oc_hideouts::plugin::HideoutsPlugin, oc_army::plugin::ArmyPlugin),
+            (oc_hideouts::plugin::HideoutsPlugin, oc_army::plugin::ArmyPlugin, oc_transit::plugin::TransitPlugin),
             oc_rescue::plugin::RescuePlugin,
             oc_camera::plugin::CameraPlugin,
             oc_encounters::plugin::EncountersPlugin,
             oc_animals::plugin::AnimalsPlugin,
+            oc_finds::plugin::FindsPlugin,
             oc_wardrobe::plugin::WardrobePlugin,
             oc_water::plugin::WaterPlugin { assets: self.assets.clone() },
+            oc_wilds::plugin::WildsPlugin,
             oc_figures::plugin::FiguresPlugin,
             oc_air::plugin::AirPlugin { assets: self.assets.clone() },
             oc_sound::plugin::SoundPlugin,
             oc_hud::plugin::HudPlugin,
             JoinPlugin { saves: self.saves.clone().unwrap_or_else(Store::usual) },
         ));
-        app.add_plugins(oc_horses::plugin::HorsesPlugin);
-        timetable::claim(app, "horses");
+        add!(oc_bodywork::plugin::BodyworkPlugin);
+        add!(oc_workshop::plugin::WorkshopPlugin);
+        add!(oc_leisure::plugin::LeisurePlugin);
+        add!(oc_citylife::plugin::CitylifePlugin);
+        add!(oc_horses::plugin::HorsesPlugin);
     }
 }
