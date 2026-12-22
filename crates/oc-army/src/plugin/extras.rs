@@ -294,7 +294,7 @@ pub fn gunners(
                     out.effect(Fx::Muzzle, from, line, 5.0);
                     out.effect(Fx::Smoke, from, line, 2.0);
                     out.effect(Fx::Tracer, from, end - from, 2.0);
-                    out.noise("explosion", from);
+                    out.noise("cannon", from);
                     out.alarm.write(Alarm { at: from, kind: AlarmKind::Gunshot, by: Some(me), reach: 160.0 });
                     out.more.blast.write(Blast { at: end, by: Some(gunner), size: guns::SHELL });
                 }

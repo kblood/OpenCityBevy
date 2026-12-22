@@ -92,11 +92,11 @@ fn uniforms(mut commands: Commands, soldiers: Query<(Entity, &Soldier), Changed<
     }
 }
 
-/// The helicopter hums while its rotor turns, and its gun sounds like a rifle.
+/// The helicopter hums while its rotor turns, and its gun is a heavy one.
 fn hums(mut commands: Commands, ships: Query<(Entity, &Gunship, Has<Hum>), Changed<Gunship>>) {
     for (e, ship, hums) in &ships {
         if ship.rotor > 0.05 && !hums {
-            commands.entity(e).try_insert((Hum { sound: "rotor", volume: 1.0, pitch: 0.9 }, Wields("rifle")));
+            commands.entity(e).try_insert((Hum { sound: "rotor", volume: 1.0, pitch: 0.9 }, Wields("heavy")));
         } else if ship.rotor <= 0.05 && hums {
             commands.entity(e).try_remove::<Hum>();
         }

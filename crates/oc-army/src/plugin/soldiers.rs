@@ -183,7 +183,7 @@ pub fn squads(clock: Res<Clock>, mut army: ResMut<Army>, mut out: Out, troops: Q
             }
             if let Some(smoke) = smoke {
                 p.smokes.push((Vec3::new(smoke.x, p.spot.y, smoke.y), now, 0.3));
-                out.noise("metal_light", Vec3::new(smoke.x, p.spot.y, smoke.y));
+                out.noise("smoke", Vec3::new(smoke.x, p.spot.y, smoke.y));
             }
         }
         p.teams.insert(id, team);
