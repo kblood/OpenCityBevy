@@ -34,7 +34,8 @@
 //!   car down shortly before each goal
 //! - `board model [s]`: up to that car, boat or aircraft and in; `sail x z [near] [stop]`; `swim x y z [near]`, `y` under -4 dives
 //! - `taxi x z [near] [speed]` (cars too, where no road goes), `fly x y z [near]` (takes off by itself), `land x z degrees`: a plane or a helicopter with the keys
-//! - `tail metres text`: that far behind the one of the present goal, until the goal says the text
+//! - `tail metres text`: that far behind the one of the present goal, until the goal says the text; in a car it is set down behind
+//!   theirs when it falls back
 //! - `behind x z [s]`: waits until no one of the mission looks that way, and runs there
 //! - `bring x z [degrees]`: sets down what the player drives; `die`: the player dies
 //! - helps that a player does not have: `place x z [degrees]`, `hour h`, `weather w`, `give weapon n`, `cash n`, `heal`, `stars n`,
@@ -986,6 +987,7 @@ fn act(
         cars,
         dt,
     };
+    play.told.eyes(&w);
     let mut hands = Hands::default();
     for name in &play.grip {
         match name.as_str() {

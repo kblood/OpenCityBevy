@@ -18,7 +18,7 @@ shot the-guard
 behind 89.9 142 90
 walk 89.6 150.6
 shot vault
-onto 60 back to the van
+onto 40 cleaners' van
 shot files
 walk 89.9 138
 board dray_box 40
