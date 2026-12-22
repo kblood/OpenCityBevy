@@ -15,6 +15,8 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 const SAND: u32 = 0xa89a78;
 /// What an octopus takes on where it sits.
 const HUES: [u32; 4] = [0x6e6456, 0x5e6a4e, 0x7c4f62, 0xb89a4a];
+/// A shark goes so high over the rocks: over the corals as well, for among them nobody would see it.
+const CORALS: f32 = 1.4;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Mind {
@@ -71,7 +73,7 @@ fn habits(kind: Kind) -> ((f32, f32), f32, f32) {
         Landlord => ((0.9, 1.7), 0.9, 0.7),
         Barracuda => ((2.2, 3.6), 2.2, 2.0),
         Turtle => ((0.8, 3.0), 1.3, 0.8),
-        ReefShark => ((0.9, 2.6), 4.6, 1.1),
+        ReefShark => ((3.8, 4.6), 4.6, 1.1),
         Manatee => ((0.5, 1.6), 0.0, 0.7),
         _ => ((0.4, 1.5), 1.8, 2.0),
     }
@@ -124,7 +126,9 @@ impl Loner {
             let p = flat(self.home) + ahead(self.luck.between(-PI, PI)) * round * self.luck.unit().sqrt();
             if s.deep(p, 1.2) || walks(self.kind) {
                 let (low, high) = habits(self.kind).0;
-                let y = s.floor(p) + self.luck.between(low, high);
+                // The shark's round leads over the rocks, not up and down with them.
+                let ground = if self.kind == ReefShark { (s.bed)(p) } else { s.floor(p) };
+                let y = ground + self.luck.between(low, high);
                 return lift(p, y.min(level(p) - 0.8));
             }
         }
@@ -176,9 +180,17 @@ impl Loner {
             (at.x, at.z) = (self.at.x, self.at.z);
             self.goal = self.home;
         }
-        let low = s.floor(flat(at)) + self.size * 0.16;
-        let surface = level(flat(at));
-        at.y = at.y.max(ease(self.at.y.min(low), low, 4.0, dt)).min(surface.max(low - 1.0));
+        let p = flat(at);
+        let (low, climb) = if self.kind == ReefShark {
+            // Begins to climb before it is there.
+            let floor = [0.0, 1.2, 2.5].map(|on| s.floor(p + ahead(self.yaw) * on));
+            (floor.into_iter().fold(f32::MIN, f32::max) + CORALS, 1.5)
+        } else {
+            (s.floor(p) + self.size * 0.16, 4.0)
+        };
+        at.y = at.y.max(ease(self.at.y.min(low), low, climb, dt)).min(level(p).max(low - 1.0));
+        // It leans the way it really goes: not down into the rock that holds it up.
+        let rise = (at.y - self.at.y) / dt.max(1e-3);
         self.pitch = ease(self.pitch, (rise / self.pace.max(0.5)).clamp(-0.55, 0.55), 2.0, dt);
         self.at = at;
         self.effort = ease(self.effort, 0.35 + 0.5 * (self.pace / self.kind.facts().pace.max(0.2)).min(1.6), 3.0, dt);

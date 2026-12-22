@@ -266,6 +266,28 @@ fn a_reef_shark_keeps_to_itself() {
 }
 
 #[test]
+fn a_reef_shark_goes_over_the_corals_and_not_through_them() {
+    let scene = Scene::reef();
+    let rock = scene.reef.rocks[5];
+    let mut shark = Loner::new(ReefShark, lift(rock.at, rock.top + 1.5), 27.0, Luck(3));
+    let mut told = Told::default();
+    let (mut over, mut highest, mut fastest, mut rocks) = (f32::MAX, f32::MIN, 0.0_f32, 0);
+    scene.with(|s| {
+        for _ in 0..(240.0 / DT) as usize {
+            let before = shark.at.y;
+            shark.step(s, &[], DT, &mut told);
+            if let Some(top) = s.reef.top(flat(shark.at)) {
+                (over, rocks) = (over.min(shark.at.y - top), rocks + 1);
+            }
+            highest = highest.max(shark.at.y);
+            fastest = fastest.max((shark.at.y - before).abs() / DT);
+        }
+    });
+    assert!(rocks > 100 && over > 0.6, "it was {over} over a rock, {rocks} times");
+    assert!(highest < SEA - 1.2 && fastest < 2.2, "up to {highest}, with {fastest} m/s");
+}
+
+#[test]
 fn a_turtle_comes_up_to_breathe() {
     let home = Vec3::new(900.0, -8.0, 0.0);
     let mut turtle = Loner::new(Turtle, home, 15.0, Luck(7));

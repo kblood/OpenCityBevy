@@ -20,8 +20,8 @@
 //!   seconds`: keeps looking at it, `flee metres`: sets the player down that far off or further, under a roof
 //! - `boot`: sets the player down behind their nearest car
 //! - `animal kind [metres]`: looks at the nearest animal of a kind (`own`: the player's dog) for a second, out of a boat from higher
-//!   up; with metres it sets the player down so far from it, in the water beside it and as deep as it is, or with `top` as a third
-//!   word at the surface; `swim kind [near]`: to the nearest of a kind in the water
+//!   up, and tells where in the picture it is; with metres it sets the player down so far from it, in the water beside it and as
+//!   deep as it is, or with `top` as a third word at the surface; `swim kind [near]`: to the nearest of a kind in the water
 //! - `bird kind [metres]`: the same with a bird, past the crowns of trees and no steeper up than one can look; where none is near,
 //!   with metres, it goes to a place where that kind lives at this hour first; `bird kind sits [metres]`: looks at one that sits in
 //!   sight, waits for it for 45 seconds (cars and people scare them up again and again), and with metres goes to another place
@@ -216,6 +216,19 @@ impl World<'_> {
     fn sees(&self, from: Vec3, to: Vec3) -> bool {
         let far = from.distance(to);
         far < 0.5 || self.game.solids.sweep(from, (to - from) / far, far, 0.1) > far - 0.4
+    }
+    /// Where something is in the picture, for the log.
+    fn where_is(&self, name: &str, at: Vec3) -> String {
+        let (eye, to) = (self.view.eye, at - self.view.eye);
+        let left = turn(self.game.eye.yaw, to.x.atan2(to.z)).to_degrees();
+        let up = (to.y.atan2(flat(to).length()) + self.game.eye.pitch).to_degrees();
+        let sight = if self.sees(eye, at) { "in free sight" } else { "behind something solid" };
+        let (far, me) = (to.length(), at.distance(self.me.at));
+        format!(
+            "WHERE {name}: {far:.1} m from the camera, {me:.1} m from the player, {left:.0} degrees left of the middle and {up:.0} above, \
+             at {:.1} {:.1} and {:.1} up, {sight}",
+            at.x, at.z, at.y
+        )
     }
 }
 
@@ -1488,6 +1501,9 @@ fn act(
                     let low = if w.me.seated.is_some() { b.at.distance(w.view.eye) * 0.28 } else { -b.half.y };
                     play.look(&w, &mut hands, b.at - Vec3::Y * low);
                     done = (t > 1.0).then_some(true);
+                    if done.is_some() {
+                        play.say(w.clock.seconds, w.where_is(word(1), b.at));
+                    }
                 }
                 // In the water: a free place beside it, and then down or up until the eyes are as high as they have to be; with `top`
                 // the player stays at the surface. Nobody would catch up with a shark by swimming.
