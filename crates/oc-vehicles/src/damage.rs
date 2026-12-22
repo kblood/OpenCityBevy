@@ -425,7 +425,7 @@ impl Damage {
 impl Facts {
     /// A lamp: front left, front right, rear left, rear right.
     pub fn lamp(&self, i: usize) -> Vec3 {
-        let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+        let side = if i.is_multiple_of(2) { 1.0 } else { -1.0 };
         let x = if self.wheels[1].x.abs() < 0.1 { 0.0 } else { self.size.x * 0.36 };
         Vec3::new(x * side, self.belt * 0.66, self.z[if i < 2 { 1 } else { 0 }])
     }

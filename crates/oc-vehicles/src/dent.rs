@@ -34,7 +34,7 @@ impl Dent {
     pub fn from_hit(at: Vec3, way: Vec3, speed: f32) -> Option<Dent> {
         let soft = 1.0 + 0.5 * way.x * way.x;
         let depth = ((speed - SPRINGS) * PER_SPEED * soft).min(DEEPEST);
-        (depth > 0.004).then(|| Dent { at, way, depth, radius: 0.4 + 0.9 * depth })
+        (depth > 0.004).then_some(Dent { at, way, depth, radius: 0.4 + 0.9 * depth })
     }
     pub fn small(at: Vec3, way: Vec3, depth: f32) -> Dent {
         Dent { at, way, depth, radius: 0.18 + 1.5 * depth }

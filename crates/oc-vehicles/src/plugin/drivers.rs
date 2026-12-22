@@ -14,6 +14,23 @@ const HURRY: f32 = 9.0;
 
 type Hero<'w, 's> = Query<'w, 's, (Entity, &'static Body, Option<&'static Seated>), With<Player>>;
 
+type Traffic<'w, 's> =
+    Query<'w, 's, (Entity, &'static Body, &'static Vehicle, &'static mut Track, &'static Owner, Option<&'static mut Scared>)>;
+type Scenes<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Body,
+        &'static mut Vehicle,
+        &'static mut Pedals,
+        &'static mut Motion,
+        &'static mut Track,
+        &'static Owner,
+        &'static mut Scared,
+    ),
+>;
+
 /// Is the player's gun on it?
 fn aimed(held: Option<&Held>, view: Option<&View>, hero: &Body, at: Vec3) -> bool {
     let (Some(held), Some(view)) = (held, view) else { return false };
@@ -32,7 +49,7 @@ pub(super) fn frighten(
     view: Option<Res<View>>,
     hero: Hero,
     mut alarms: MessageReader<Alarm>,
-    mut cars: Query<(Entity, &Body, &Vehicle, &mut Track, &Owner, Option<&mut Scared>)>,
+    mut cars: Traffic,
     people: Query<&Person, Without<Player>>,
     mut hurry: MessageWriter<Hurry>,
     mut release: MessageWriter<Release>,
@@ -91,7 +108,7 @@ pub(super) fn act(
     held: Option<Res<Held>>,
     view: Option<Res<View>>,
     hero: Hero,
-    mut cars: Query<(Entity, &Body, &mut Vehicle, &mut Pedals, &mut Motion, &mut Track, &Owner, &mut Scared)>,
+    mut cars: Scenes,
     mut acts: Query<&mut Act>,
     mut hurry: MessageWriter<Hurry>,
     mut out: Out,

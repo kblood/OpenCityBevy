@@ -465,7 +465,7 @@ mod tests {
             if m.used_for == Use::Bike {
                 same(m.wheels[0].z, &j["axles"][0][2]);
                 same(m.wheels[2].y, &j["axles"][1][1]);
-                assert!(j["body"].as_array().unwrap().len() % 3 == 0 && j["wheels"].as_array().unwrap().len() == 2);
+                assert!(j["body"].as_array().unwrap().len().is_multiple_of(3) && j["wheels"].as_array().unwrap().len() == 2);
                 continue;
             }
             for i in 0..3 {
@@ -482,7 +482,7 @@ mod tests {
             same(m.belly, &j["belly"]);
             same(m.mass, &j["tuning"]["massKg"]);
             let vertices = j["vertices"].as_array().unwrap();
-            assert!(vertices.len() % 3 == 0 && vertices.len() < 4500, "{}: {}", m.id, vertices.len());
+            assert!(vertices.len().is_multiple_of(3) && vertices.len() < 4500, "{}: {}", m.id, vertices.len());
         }
     }
 

@@ -198,7 +198,8 @@ pub(super) fn burn(
         if car.shape > track.shape + 0.005 {
             // Somebody repaired it, or set how used it is.
             let version = damage.version + 1;
-            *damage = Damage { version, ..Damage::used(facts, car.shape) };
+            *damage = Damage::used(facts, car.shape);
+            damage.version = version;
             track.shape = car.shape;
             (track.idle, track.left) = (0.0, false);
         }
