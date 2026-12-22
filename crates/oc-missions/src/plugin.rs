@@ -14,14 +14,22 @@ mod tests;
 mod town;
 mod work;
 
-use crate::{emergency::Depot, map::Map, mission::Mission, phone::Phone, race::Course, taxi::Fare, wants::*};
+use crate::{
+    emergency::Depot,
+    map::{Anchor, Map},
+    mission::{Mission, Place},
+    phone::Phone,
+    race::Course,
+    taxi::Fare,
+    wants::*,
+};
 use bevy::prelude::*;
 use cast::Troupe;
 use oc_contract::*;
 use serde::Deserialize;
 use stage::Stage;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
 };
 
@@ -44,9 +52,11 @@ impl Plugin for MissionsPlugin {
         app.add_message::<RadioNews>().add_message::<Reserve>().add_message::<Reserved>().add_message::<Unreserve>();
         app.add_message::<PlaceThing>()
             .add_message::<SetAlarm>()
+            .add_message::<SetTruce>()
             .add_message::<HideoutNews>()
             .init_resource::<Hideouts>()
-            .init_resource::<Noticed>();
+            .init_resource::<Noticed>()
+            .init_resource::<Unarmed>();
         let waiting = |town: Option<Res<Town>>, desk: Option<Res<Desk>>| town.is_some() && desk.is_none();
         let ready = |town: Option<Res<Town>>, desk: Option<Res<Desk>>| town.is_some() && desk.is_some();
         app.add_systems(Update, open.in_set(Phase::Think).run_if(waiting));
@@ -90,6 +100,10 @@ pub struct Desk {
     fares: Vec<Fare>,
     /// Finished missions and how often, and what was chosen in them, as `mission/tag`. This is all that is saved.
     pub done: BTreeMap<String, u32>,
+    /// Missions with a place that is not there, such as a hideout nobody has built.
+    shut: BTreeSet<String>,
+    /// The hideouts as they were when `shut` was worked out.
+    hearts: Option<Vec<(String, Vec3)>>,
     /// The mission whose start the map shows, after "Take the job".
     pub tracked: Option<String>,
     pub phone: Phone,
@@ -146,6 +160,30 @@ impl Desk {
     }
 }
 
+impl Desk {
+    /// Makes every hideout's heart a place that missions can name, and sees which missions have all their places.
+    fn find_hideouts(&mut self, hearts: &[(String, Vec3)]) {
+        for (id, heart) in hearts {
+            let name = format!("hideout/{id}");
+            let anchor = Anchor { name: name.clone(), kind: "hideout".into(), position: heart.to_array(), yaw: 0.0 };
+            self.map.anchors.insert(name, anchor);
+        }
+        // A named place inside, such as `hideout/den/cell`, is the heart for a hideout that does not tell where it is.
+        let inside: Vec<(String, String)> = (self.missions.values().flat_map(|m| m.places()))
+            .filter_map(|(_, p, _)| if let Place::Named(n) = p { Some(n) } else { None })
+            .filter_map(|n| Some((n.clone(), n.strip_prefix("hideout/")?.split_once('/')?.0.to_string())))
+            .collect();
+        for (name, id) in inside {
+            if let Some(heart) = self.map.anchors.get(&format!("hideout/{id}")).cloned() {
+                self.map.anchors.entry(name.clone()).or_insert(Anchor { name, ..heart });
+            }
+        }
+        self.hearts = Some(hearts.to_vec());
+        let lost = |m: &&Mission| m.places().iter().any(|(_, place, _)| place.at(&self.map).is_none());
+        self.shut = self.missions.values().filter(lost).map(|m| m.id.clone()).collect();
+    }
+}
+
 fn open(town: Res<Town>, mut commands: Commands) {
     commands.insert_resource(Desk::read(&town.folder).unwrap_or_else(|why| {
         error!("no missions: {why}");
@@ -162,10 +200,15 @@ fn think(mut desk: ResMut<Desk>, mut stage: Stage) {
     if std::mem::take(&mut desk.heard.restored) {
         restore(desk, &mut stage);
     }
+    if desk.hearts.as_ref() != Some(&stage.hideouts.0) {
+        desk.find_hideouts(&stage.hideouts.0);
+    }
     let Some(hero) = stage.hero() else { return };
 
     desk::think(desk, &mut stage, &hero);
     story::think(desk, &mut stage, &hero);
+    let unarmed = Unarmed(desk.story.as_ref().is_some_and(|s| s.playing() && s.run.mission.unarmed));
+    stage.unarmed.set_if_neq(unarmed);
     work::think(desk, &mut stage, &hero);
     town::cab(desk, &mut stage, &hero);
     town::fire(desk, &mut stage, &hero);
