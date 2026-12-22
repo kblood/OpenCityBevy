@@ -373,7 +373,8 @@ fn tend(mut gangs: ResMut<Gangs>, a: Around, mut out: Out) {
             if inside || away < 25.0 && l.ways.iter().any(|w| seen(w.1 + Vec3::Y * 1.5)) {
                 g.ledger.of(l.id).known = true;
                 g.told.push((i, What::Discovered));
-                out.notice(format!("{}: {} IS HERE", l.name.to_uppercase(), l.group.name.to_uppercase()));
+                let are = if l.group.name.ends_with('s') { "ARE" } else { "IS" };
+                out.notice(format!("{}: {} {are} HERE", l.name.to_uppercase(), l.group.name.to_uppercase()));
             }
         }
 

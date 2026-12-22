@@ -643,8 +643,11 @@ impl Squad {
                 return false;
             }
             self.paths -= 1;
-            let path = match s.nav.path(s.world, g.at, to, false) {
+            let knee = Vec3::Y * 0.5;
+            let path = match s.nav.path(s.world, g.at, to, false).or_else(|| s.nav.outside(s.world, g.at, to)) {
                 Some(path) => path,
+                // He is in the street himself.
+                None if s.nav.nearest(g.at, 2.0).is_none() && clear(s.world, g.at + knee, to + knee) => vec![g.at, to],
                 // From the street, where the grid does not go: straight to the first way in.
                 None if s.layout.away(g.at) > 4.0 => vec![g.at, s.layout.ways[0].1, s.layout.guards[0].stops[0].at],
                 None => return true,

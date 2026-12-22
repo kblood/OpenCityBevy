@@ -496,6 +496,18 @@ fn nobody_shoots_through_a_comrade() {
     assert!(shots(2.0) > 10, "{}", shots(2.0));
 }
 
+#[test]
+fn guards_come_out_into_the_street_after_somebody() {
+    let mut play = Play::new("sunray-motel", 0);
+    let prey = Prey { at: Vec3::new(-329.5, play.p.l.at.y, -225.0), speed: 0.0, crouched: false, in_car: false, light: 1.0 };
+    assert!(play.p.nav.nearest(prey.at, 2.0).is_none() && play.p.l.holds(prey.at, 14.0), "beyond the grid, not too far away");
+    play.squad.raise(Some(prey.at), play.now, &mut play.news);
+    play.run(20.0, Some(prey), true);
+    let near = play.squad.guards.iter().map(|g| flat(g.at - prey.at).length()).fold(f32::MAX, f32::min);
+    assert!(near < 13.5 && play.squad.guards.iter().any(|g| g.sees), "{near}");
+    assert!(play.squad.guards.iter().any(|g| !g.gun && flat(g.at - prey.at).length() < 3.0), "the bats go up to him");
+}
+
 // ---- eyes and ears ---------------------------------------------------------------------------------------------------------
 
 #[test]
