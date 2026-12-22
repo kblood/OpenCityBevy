@@ -184,7 +184,11 @@ impl Life {
             |h: &crate::senses::Hull| h.player && h.velocity.length() > 6.0 && flat(h.at).distance(MANATEES) < MANATEES_ROUND + 6.0;
         if self.warned < 0.0 && !self.cove.is_empty() && s.hulls.iter().any(rushes) {
             self.warned = 60.0;
-            told.speak(crate::tasks::RADIO, "You behind the mole: those grey rocks are manatees. Dead slow, please.", 4.5);
+            told.speak(
+                "Harbour radio",
+                "To whoever is racing behind the mole: the grey rocks in front of you are manatees. Dead slow, please.",
+                6.0,
+            );
         }
 
         // Two of the others frighten the small ones too.

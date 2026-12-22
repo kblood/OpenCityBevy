@@ -178,16 +178,15 @@ impl Tasks {
             && by_the_water(s.eye.at)
         {
             self.called = Some(s.day);
-            let lines = match kind {
+            let text = match kind {
                 Whale => {
-                    ["A young whale lies in an old net in the outer bay.", "The others wait beside it. Bring a boat, a knife and patience."]
+                    "All boats in the outer bay: a young whale lies in an old net, and the others wait beside it. It needs somebody with a boat, a knife and some patience."
                 }
-                _ => [
-                    "A turtle hangs in an old net under the yellow buoy at the reef.",
-                    "It cannot come up by itself. Who has a diving mask?",
-                ],
+                _ => {
+                    "To anyone with a diving mask: a turtle hangs in an old net at the western foot of the reef, under the yellow buoy. It cannot come up by itself."
+                }
             };
-            told.speak_twice(RADIO, lines);
+            told.speak(RADIO, text, 8.0);
         }
     }
 
@@ -308,11 +307,11 @@ impl Tasks {
         }
         told.add(News::Pay { amount: FREED[whale], why: "reef fund" });
         told.add(News::Reply("FREE".into()));
-        let lines = match kind {
-            Whale => ["The young one is under way again. The reef fund pays you.", "The whales only look. It was a long look, though."],
-            _ => ["That turtle will be older than all of us one day.", "The reef fund says thank you, in money."],
+        let text = match kind {
+            Whale => "The young one is under way again. The reef fund pays you, the whales only look. It was a long look, though.",
+            _ => "That turtle will be older than all of us one day. The reef fund says thank you, in money.",
         };
-        told.speak_twice(RADIO, lines);
+        told.speak(RADIO, text, 6.0);
         true
     }
 
@@ -321,12 +320,10 @@ impl Tasks {
         let done = &mut self.done;
         if !done.asked {
             done.asked = true;
-            told.speak_twice(
+            told.speak(
                 FALK,
-                [
-                    "You dive? Good. I count what lives on the reef, and water scares me.",
-                    "Take my camera to the yellow buoy, straight east. Bring me sixteen kinds.",
-                ],
+                "You dive? Good. I count what lives on the reef, and I am scared of water. Swim out to the yellow buoy, straight east of here. Take my camera, bring me sixteen kinds.",
+                9.0,
             );
             told.add(News::Tell(format!("Dr. Falk's camera: under water, E takes a picture. ${EACH} for each kind.")));
             return;

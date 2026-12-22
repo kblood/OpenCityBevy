@@ -283,11 +283,11 @@ fn think(
         sea.complained -= dt;
         if !s.loud.is_empty() && sea.complained < 0.0 && s.hero.is_some_and(|h| !h.busy) && waters(flat(s.loud[0].0)).is_some() {
             sea.complained = 120.0;
-            let lines = [
-                "Somebody is shooting at the water. The fish have left.",
-                "They ask me to say that you are no better at it than the others.",
-            ];
-            told.speak_twice(crate::tasks::RADIO, lines);
+            told.speak(
+                crate::tasks::RADIO,
+                "Somebody is shooting at the water. The fish have left. They ask me to say that you are no better at it than the others.",
+                6.0,
+            );
         }
         let (rank, text, deed) = tasks.offer(s, life, falk, halm)?;
         prompt.offer(rank, text.clone());
