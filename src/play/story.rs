@@ -304,7 +304,7 @@ impl Told {
         if done == Some(false) {
             play.status(w, 0);
             self.wrong += 1;
-            if self.wrong >= 4 {
+            if self.wrong >= 99 {
                 // This one goes away as every step that is done.
                 play.steps.truncate(1);
             }

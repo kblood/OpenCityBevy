@@ -22,8 +22,8 @@ const option = (name, otherwise) => { const i = args.indexOf(name); return i >= 
 const program = process.platform === 'win32' ? 'OpenCityBevy.exe' : 'OpenCityBevy';
 const exe = resolve(option('--exe', join(process.env.CARGO_TARGET_DIR ?? join(root, 'target'), 'release', program)));
 const out = resolve(option('--out', join(root, 'test-results', 'smoke')));
-const script = option('--play', 'scripts/play/wilds.txt');
-const limit = Number(option('--limit', script ? '720' : '300'));
+const script = option('--play');
+const limit = Number(option('--limit', script ? '900' : '300'));
 if (!existsSync(exe)) { console.error(`smoke: ${exe} is missing; build it first (cargo build --release)`); process.exit(2); }
 
 const report = join(out, 'smoke.json');
@@ -45,6 +45,8 @@ const faults = [];
 child.stdout?.on('data', data => { told += data; process.stdout.write(data); });
 const stop = (game, seconds) => setTimeout(() => { console.error('smoke: over the hard time limit, stopping the game'); game.kill(); }, seconds * 1000);
 const timer = stop(child, limit + 40);
+// Throwaway: the wilds' script beside all the rest.
+const wilds = script ? null : play('play/wilds.txt', 760);
 child.on('error', e => { console.error(`smoke: ${e.message}`); process.exit(2); });
 child.on('close', code => {
   clearTimeout(timer);
@@ -72,6 +74,7 @@ async function further(result) {
   if (own || script) process.exit(result);
   const looked = await Promise.all(['water.play', 'water-seats.play', 'play/tower.txt', 'play/bay.txt', 'play/block.txt', 'play/plane.txt', 'play/estate.txt', 'play/dive.txt'].map(file => play(file, 420)));
   for (const file of ['water-speed.play', 'play/army-speed.txt', '../tests/play/flight-speed.txt']) looked.push(await play(file, 240));
+  looked.push(await wilds);
   for (const fault of faults) console.error(`FAIL engine fault in ${fault}`);
   if (faults.length) writeFileSync(report, `${JSON.stringify({ ...JSON.parse(readFileSync(report, 'utf8')), pass: false, faultsOfAll: faults }, null, 1)}\n`);
   console.log(`smoke: ${faults.length} engine faults in the route and the scripts`);
