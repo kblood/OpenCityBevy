@@ -392,6 +392,15 @@ pub fn bus_bell() -> Vec<f32> {
     lift(wave, 0.66)
 }
 
+/// The bell on a handlebar, as long as the thumb works it: a small clapper that goes round, eight strokes a second. Each stroke still
+/// rings under the next ones, so the loop closes on itself.
+pub fn bike_bell() -> Vec<f32> {
+    const EVERY: f32 = 0.125;
+    let stroke = |t: f32| (ring(2210.0, t, 9.0) + 0.6 * ring(3340.0, t, 13.0) + 0.3 * ring(5120.0, t, 30.0)) * (t * 1500.0).min(1.0);
+    let wave = make(4.0 * EVERY, |t| (0..8).map(|k| stroke(t % EVERY + k as f32 * EVERY)).sum());
+    lift(wave, 0.6)
+}
+
 /// A hanging tram under way: electric motors and steel wheels on a rail.
 pub fn tram() -> Vec<f32> {
     let wave = around(2.0, band(228, 0.18, 0.02), |t, n| {

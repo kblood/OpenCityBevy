@@ -334,6 +334,25 @@ fn the_dispatcher_says_what_was_stolen() {
     }
 }
 
+/// Near by it is a star, and only one; from farther off, where a stolen car would be, nobody looks up.
+#[test]
+fn a_stolen_bicycle_is_noticed_less_but_counts() {
+    // The theft of what, how far from the officer, and the stars.
+    for (model, far, stars) in [("tallow_city", 8.0, 1), ("tallow_city", 30.0, 0), ("mote_hatch", 30.0, 1)] {
+        let mut g = Game::new(vec![]);
+        let at = Vec3::new(0.0, 0.0, -94.0 + far);
+        let officer = g.officer(at, std::f32::consts::PI);
+        g.app.world_mut().get_mut::<Cop>(officer).unwrap().post = Some(flat(at));
+        let car = g.app.world_mut().spawn(Vehicle { model: model.into(), shape: 1.0, ..default() }).id();
+        g.app.world_mut().entity_mut(g.me).insert(Seated { car, seat: 0 });
+        g.run(0.1);
+        let crime = g.crime(CrimeKind::CarTheft, g.me);
+        g.send(crime);
+        g.run(0.6);
+        assert_eq!(g.stars(), stars, "{model} at {far} m");
+    }
+}
+
 #[test]
 fn an_armed_suspect_is_shot_at_until_the_hands_go_up() {
     let mut g = Game::new(vec![]);

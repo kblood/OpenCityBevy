@@ -10,7 +10,9 @@ use crate::{
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_city::collide::{World as Solids, clouded};
-use oc_contract::{Alarm, AlarmKind, Body, Clock, Crime, CrimeKind, Dead, Fired, OffRoad, Restored, Role, Seated, Setback, Town, Wanted};
+use oc_contract::{
+    Alarm, AlarmKind, Body, Clock, Crime, CrimeKind, Dead, Fired, OffRoad, Restored, Role, Seated, Setback, Town, Vehicle, Wanted,
+};
 
 /// Criminals chased at the same time, and how long one stays hunted unseen.
 const CASES: usize = 2;
@@ -31,6 +33,11 @@ pub fn offence(kind: CrimeKind) -> Offence {
         CrimeKind::Damage => Offence::Damage,
         CrimeKind::Burglary => Offence::Burglary,
     }
+}
+
+/// A bicycle weighs less than a car.
+fn stolen(what: Offence, loot: Loot) -> Offence {
+    if what == Offence::CarTheft && loot == Loot::Bicycle { Offence::CycleTheft } else { what }
 }
 
 /// A caller who is dead or gone says no more. The crowd itself lets the player stop a call, and sends `CallStopped`.
@@ -298,7 +305,11 @@ pub struct News<'w, 's> {
     restored: MessageReader<'w, 's, Restored>,
     seats: Query<'w, 's, &'static Seated>,
     off_road: Query<'w, 's, &'static OffRoad>,
+    vehicles: Query<'w, 's, &'static Vehicle>,
 }
+
+/// An officer looks up for a stolen bicycle only this near, as a share of how far they see.
+const TRIFLE: f32 = 0.4;
 
 /// How far the police hear something.
 fn reach(kind: AlarmKind) -> f32 {
@@ -336,15 +347,19 @@ pub fn hear(
         if !by_player && culprit.role != Role::Criminal {
             continue;
         }
-        let what = offence(crime.kind);
+        let mut what = offence(crime.kind);
         if by_player && matches!(what, Offence::CarTheft | Offence::CarJacking) {
-            p.loot = match news.seats.get(crime.by).ok().and_then(|s| news.off_road.get(s.car).ok()) {
+            let car = news.seats.get(crime.by).ok().map(|s| s.car);
+            p.loot = match car.and_then(|c| news.off_road.get(c).ok()) {
                 Some(OffRoad::Boat) => Loot::Boat,
                 Some(OffRoad::Aircraft) => Loot::Aircraft,
                 Some(OffRoad::Horse) => Loot::Horse,
+                None if car.and_then(|c| news.vehicles.get(c).ok()).is_some_and(Vehicle::pedalled) => Loot::Bicycle,
                 None => Loot::Car,
             };
+            what = stolen(what, p.loot);
         }
+        let far = if what == Offence::CycleTheft { TRIFLE } else { 1.0 };
         let act = if by_player { p.level.commit(what, now) } else { 0 };
         let mut told = 0;
         for (who, body, mut cop, dead, seated) in &mut cops {
@@ -355,7 +370,7 @@ pub fn hear(
             let from = body.at + Vec3::Y * up;
             // Whoever is hurt knows it without looking.
             let sees = crime.victim == Some(who)
-                || eye.field(flat(from), body.yaw, flat(culprit.at), air.range(eye), cop.eye.alert(now))
+                || eye.field(flat(from), body.yaw, flat(culprit.at), air.range(eye) * far, cop.eye.alert(now))
                     && line(&town.solids, from, culprit.at + Vec3::Y * 1.2);
             if !sees {
                 continue;
@@ -375,7 +390,7 @@ pub fn hear(
     }
     for report in news.reports.read() {
         if report.crime.by == mark.who {
-            let what = offence(report.crime.kind);
+            let what = stolen(offence(report.crime.kind), p.loot);
             let act = p.level.act_of(what, now);
             p.level.call(report.who.to_bits(), act, what, report.crime.at, now, report.calls_in_seconds as f64, false, &suspect);
         } else if p.person(report.crime.by).is_some_and(|f| f.role == Role::Criminal) && p.tips.len() < 8 {

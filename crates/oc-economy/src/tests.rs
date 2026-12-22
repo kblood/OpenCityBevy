@@ -188,6 +188,8 @@ fn the_dealer_pays_a_share_and_half_without_papers() {
     assert_eq!(refusal(stolen(4)).unwrap(), "No more without papers today");
     assert_eq!((refusal(Offer { today: 9, ..car.clone() }), dealer::worth(&Offer { today: 9, ..car.clone() })), (None, 380));
     assert_eq!(dealer::name_of("some_new-car"), "Some New Car");
+    assert_eq!(refusal(Offer { model: "tallow_city", ..car.clone() }).unwrap(), "No bicycles, only what has an engine");
+    assert_eq!((dealer::name_of("tallow_sprint").as_str(), dealer::list_price("tallow_sprint")), ("Tallow Racer", 160));
 }
 
 #[test]

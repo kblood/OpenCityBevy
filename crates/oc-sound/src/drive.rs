@@ -354,6 +354,9 @@ pub fn skid(velocity: Vec3, yaw: f32, drive: f32, handbrake: bool, wet: f32) -> 
 
 /// The horn of a model: name, pitch and strength.
 pub fn horn(model: &str) -> (&'static str, f32, f32) {
+    if Make::of(model) == Make::Bicycle {
+        return ("bike_bell", if model.ends_with("sprint") { 1.12 } else { 1.0 }, 0.8);
+    }
     match model.rsplit('_').next().unwrap_or_default() {
         "hatch" | "roadster" | "city" | "scooter" => ("horn_high", 1.0, 0.85),
         "coupe" | "gt" | "cabrio" | "sport" => ("horn_dual", 1.0, 0.9),
@@ -498,6 +501,7 @@ mod tests {
         assert!(heavy_layer("fire_engine", 2000.0).unwrap().pitch < heavy_layer("tow_truck", 2000.0).unwrap().pitch);
         assert!(heavy_layer("ambulance_van", 2000.0).is_none());
         assert_eq!((horn("fire_engine"), horn("tow_truck").0), (("horn_deep", 0.62, 1.0), "horn_deep"));
+        assert_eq!([horn("tallow_city").0, horn("tallow_sprint").0, horn("bobbin_city").0], ["bike_bell", "bike_bell", "horn_high"]);
     }
 
     #[test]
