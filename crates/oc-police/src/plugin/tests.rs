@@ -51,7 +51,7 @@ fn stand_in(
     }
     for m in news.p2().read().copied().collect::<Vec<_>>() {
         if let Ok((_, mut car, ..)) = cars.get_mut(m.car)
-            && car.seats[m.seat as usize].is_none_or(|s| m.force || s == m.who)
+            && car.seats[m.seat as usize].is_none_or(|s| m.force || s == m.who || people.get(s).is_ok_and(|p| p.4))
         {
             if let Some(old) = car.seats[m.seat as usize].replace(m.who).filter(|old| *old != m.who) {
                 commands.entity(old).remove::<Seated>();
