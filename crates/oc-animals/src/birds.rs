@@ -190,10 +190,15 @@ impl Birds {
                 Kind::Gull | Kind::Pelican if s.rain > 0.8 => 0,
                 _ => h.flocks,
             };
+            // Who comes to the harbour finds the pelicans there already.
+            let near = match kind {
+                _ if !fresh => 26.0,
+                Kind::Pelican => 5.0,
+                _ => 11.0,
+            };
             if self.flocks.iter().filter(|f| f.kind == kind).count() < wanted
-                && let Some(site) = self.site_for(kind, s, places, s.eye, (if fresh { 11.0 } else { 26.0 }, 125.0), |at| {
-                    s.far(at) < GONE && (fresh || s.hidden(at, 45.0))
-                })
+                && let Some(site) =
+                    self.site_for(kind, s, places, s.eye, (near, 125.0), |at| s.far(at) < GONE && (fresh || s.hidden(at, 45.0)))
             {
                 self.settle(kind, site, &places.sites[site]);
             }
@@ -231,11 +236,13 @@ impl Birds {
         let (mut found, mut count) = (None, 0);
         for (i, site) in places.sites.iter().enumerate() {
             let off = flat(site.at).distance(flat(from));
+            // The pontoons' piles are the pelicans' own: few, and boats lie beside them all day.
+            let piles = site.class == Class::Harbour && site.spots.len() <= 6;
             let class = match kind {
                 Kind::Pigeon if night || s.rain > 0.6 => site.class == Class::Roof,
                 Kind::Pigeon => site.class == Class::Ground || site.class == Class::Roof && i % 4 == 0,
-                Kind::Gull => site.class == Class::Harbour || site.at.x > 400.0 && site.class == Class::Roof,
-                Kind::Pelican => site.class == Class::Harbour && site.spots.len() <= 6,
+                Kind::Gull => site.class == Class::Harbour && !piles || site.at.x > 400.0 && site.class == Class::Roof,
+                Kind::Pelican => piles,
                 _ => site.class == Class::Bank,
             };
             // Of the pontoons there are three, so pelicans come from farther away.
@@ -244,7 +251,14 @@ impl Birds {
                 continue;
             }
             let taken = self.flocks.iter().any(|f| f.site == i || flat(places.sites[f.site].at).distance(flat(site.at)) < 14.0);
-            let people = s.movers.iter().any(|m| (m.at.y - site.at.y).abs() < 3.0 && m.gap(flat(site.at)) < 7.0);
+            let people = s.movers.iter().filter(|m| (m.at.y - site.at.y).abs() < 3.0).any(|m| {
+                if !piles || m.is_vehicle() && m.speed() >= 0.8 {
+                    m.gap(flat(site.at)) < 7.0
+                } else {
+                    // Somebody who sells tickets there is no danger from the next pile.
+                    !m.is_vehicle() && site.spots.iter().any(|p| m.gap(flat(*p)) < PELICAN.shy.0 + 0.1)
+                }
+            });
             if taken || people {
                 continue;
             }

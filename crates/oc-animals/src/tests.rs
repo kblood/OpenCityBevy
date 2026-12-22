@@ -672,6 +672,35 @@ fn only_what_is_in_sight_is_drawn() {
 }
 
 #[test]
+fn pelicans_rest_between_moored_boats_but_not_beside_people() {
+    let spots: Vec<Vec3> =
+        [(621.0, 53.44), (621.0, 56.56), (636.0, 53.44), (651.0, 53.44), (651.0, 56.56)].map(|(x, z)| Vec3::new(x, 0.1, z)).into();
+    let at = Vec3::new(636.0, 0.1, 54.7);
+    let places = Places { sites: vec![Site { class: Class::Harbour, at, spots }], ..Default::default() };
+    let mut scene = Scene::new(wild(vec![]), Vec3::new(640.0, 0.0, 61.0));
+    let boat = Mover { at: Vec3::new(639.4, -2.0, 57.6), half: Vec3::new(0.6, 0.6, 1.6), ..Default::default() };
+    let seller = person(Vec3::new(640.2, -1.4, 54.5), Vec3::ZERO);
+    let kinds = |scene: &Scene| {
+        let mut birds = Birds::new(5);
+        birds.plan(&scene.senses(), &places, true);
+        birds.flocks.iter().map(|f| f.kind).collect::<Vec<_>>()
+    };
+    scene.movers = vec![boat, seller];
+    assert_eq!(kinds(&scene), [Kind::Pelican]);
+    // They stay there, too.
+    let mut birds = Birds::new(5);
+    birds.plan(&scene.senses(), &places, true);
+    for _ in 0..steps(5.0) {
+        birds.step(&scene.senses(), &places, &mut Told::default(), STEP);
+    }
+    assert!(birds.flocks[0].settled());
+    scene.movers = vec![Mover { velocity: Vec3::X * 6.0, ..boat }];
+    assert!(kinds(&scene).is_empty(), "a boat comes in");
+    scene.movers = vec![person(Vec3::new(637.0, -1.4, 55.0), Vec3::ZERO)];
+    assert!(kinds(&scene).is_empty(), "somebody stands at the pile");
+}
+
+#[test]
 fn harbour_banks_and_boards_have_their_places() {
     let world = wild(vec![]);
     let city = City { tiles: vec![], parking: vec![], spawn: [0.0; 3], spawn_yaw: 0.0 };
