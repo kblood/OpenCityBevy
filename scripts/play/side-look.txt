@@ -1,0 +1,55 @@
+# A look at four of the strangers' last stories: who stands where in Opening Day, Three Tiers, Curtain and Partly True. None is played to its end.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+mission opening-day
+wait 1
+face -219 1.4 222 1
+shot look-opening-day-queue
+tap e
+reach 25 keep the courtesy away
+wait 3
+shot look-opening-day-three-men
+state
+mission three-tiers
+wait 1
+face -218 1.2 219 1
+shot look-three-tiers-tove
+board pip_commuter 30
+reach 5 bring the cake
+shot look-three-tiers-cake-car
+state
+out
+mission curtain
+wait 1
+face 59 1.5 88 1
+shot look-curtain-ottoline
+tap e
+reach 25 put up the four bills
+place 13.65 187.4 0
+wait 1
+place 111.97 138.5 0
+wait 1
+place 89.97 138.5 0
+wait 1
+place 25 13.65 90
+wait 1
+reach 5 two people ask
+place 131 111 0
+wait 1
+shot look-curtain-couple
+onto 50 keep them off the stage
+wait 2
+shot look-curtain-stage
+state
+mission partly-true
+wait 1
+face 220 1.2 -397.9 1
+shot look-partly-true-wendeline
+board linden_saloon 30
+reach 5 stay on the bookmaker
+wait 1
+shot look-partly-true-bookmaker
+state

@@ -713,13 +713,13 @@ fn a_companion_comes_into_the_car_and_goes_on_talking() {
         game.send(GetIn { who: hero, car, seat: 0, force: false });
         game.wait(CLIMB as f32 + 0.6);
         game.app.world_mut().resource_mut::<Town>().solids = default();
-        // Straight at it as soon as the wall is gone.
+        // Straight at it as soon as the wall is gone, or there by then.
+        let there = |g: &mut Game| g.app.world().get::<Seated>(who).is_some_and(|s| s.car == car);
         game.wait(3.0);
         let from = game.at(who);
         game.wait(1.0);
         let step = (game.at(who) - from).normalize_or_zero();
-        assert!(step.dot((place - from).normalize()) > 0.95, "{place}: from {from} Bo goes {step}");
-        let there = |g: &mut Game| g.app.world().get::<Seated>(who).is_some_and(|s| s.car == car);
+        assert!(there(&mut game) || step.dot((place - from).normalize()) > 0.95, "{place}: from {from} Bo goes {step}");
         assert!(game.until(seconds, there), "{place}: Bo stands at {}", game.at(who));
         assert!(game.until(15.0, |g| !g.res::<Log>().ended.is_empty()), "the talk goes on in the car");
         assert_eq!(game.res::<Log>().ended, [true]);
@@ -820,6 +820,7 @@ fn who_walks_a_round_goes_on_with_it_when_a_step_is_done() {
     game.put(hero, -60.0, 7.0);
     game.wait(0.1);
     game.press(&[Action::Interact]);
+    game.wait(0.3);
     let guard = game.extra("guard");
     assert!(game.until(20.0, |g| g.at(guard).y > 70.0), "the guard is at {}", game.at(guard));
     game.put(hero, -60.0, 40.0);

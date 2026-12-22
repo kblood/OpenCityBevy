@@ -52,6 +52,8 @@ impl Plugin for FindsPlugin {
 pub(crate) struct Now {
     /// Seconds until the next look round.
     look: f32,
+    /// Where the player was at the last one.
+    was: Vec3,
     /// Seconds until the nearest cricket chirps again, and how often one has.
     chirp: f32,
     chirps: u32,

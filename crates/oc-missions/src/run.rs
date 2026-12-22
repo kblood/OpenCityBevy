@@ -2,7 +2,7 @@
 
 use crate::{
     map::{Map, forward},
-    mission::{ESCAPE_RADIUS, FOLLOW_RADIUS, Goal, Guards, Mission, STOPPED, What, holds},
+    mission::{Does, ESCAPE_RADIUS, FOLLOW_RADIUS, Goal, Guards, Mission, STOPPED, What, holds},
     stealth::{Pace, notices, suspicion},
 };
 use glam::Vec2;
@@ -313,6 +313,10 @@ impl Run {
     pub fn needs_person(&self, id: &str) -> bool {
         if self.hideout && self.mission.people.get(id).is_some_and(|p| p.stand_in) {
             return false;
+        }
+        // Whoever comes to attack does so for the goal they come with, named there or not.
+        if self.mission.people.get(id).is_some_and(|p| p.does == Does::Attacks && p.from == self.goal) {
+            return true;
         }
         self.ahead().any(|g| {
             g.needs.iter().chain(&g.watchers).any(|n| n == id)

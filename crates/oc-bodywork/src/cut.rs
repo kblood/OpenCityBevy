@@ -183,8 +183,10 @@ impl Plan {
     fn boot(&mut self, shell: &Shell, roof: f32, high: impl Fn(f32) -> f32) {
         let back = shell.z[0];
         let wide = shell.size.x;
+        // Many a flat rear end begins with a round edge.
+        let edge = if high(back + 0.45) - high(back + 0.12) < 0.15 { back + 0.3 } else { back };
         let mut deck = back + 0.12;
-        while deck < back + 1.1 && (high(deck + 0.15) - high(deck)) / 0.15 < STEEP {
+        while deck < back + 1.1 && (deck < edge || (high(deck + 0.15) - high(deck)) / 0.15 < STEEP) {
             deck += 0.05;
         }
         let deck = deck - 0.03;
