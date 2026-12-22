@@ -25,7 +25,7 @@ pub const STEP: f32 = 1.0 / 30.0;
 const PLAN: u32 = 24;
 /// Most flocks that sit somewhere.
 pub const FLOCKS: usize = 6;
-/// Flocks are looked for from this near on.
+/// Somebody who comes on foot finds a tree nearer than this as it is: no flock settles in it.
 const NEAR: f32 = 16.0;
 /// Frightened again and again, a group minds it less and less, up to so many times; it forgets one of them in a minute.
 const BOLDEST: f32 = 4.0;
@@ -293,7 +293,8 @@ impl Aviary {
             let mut best: Option<(u32, usize, Kind, usize)> = None;
             for (i, site) in places.sites.iter().enumerate() {
                 let far = s.far(site.at);
-                if !(NEAR..150.0).contains(&far) || matches!(site.class, Class::Beach | Class::Harbour) {
+                // After a jump they sit in the nearest tree as well.
+                if !(if fresh { 0.0 } else { NEAR }..150.0).contains(&far) || matches!(site.class, Class::Beach | Class::Harbour) {
                     continue;
                 }
                 let Some((kind, many)) = tenants(site, s.hour) else { continue };

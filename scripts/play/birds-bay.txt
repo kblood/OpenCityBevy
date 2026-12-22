@@ -1,4 +1,4 @@
-# Harbour, beach, marsh and open country: cormorant, osprey, sandpiper, egret, spoonbill, vulture, and a helicopter among them. 2 minutes.
+# Harbour, beach, marsh and open country: cormorant, osprey, gull, sandpiper, egret, spoonbill, vulture, and a helicopter among them. 2 minutes.
 #   node scripts/smoke.mjs --play scripts/play/birds-bay.txt --limit 260 --out test-results/birds-bay
 wait 2
 tap backspace 3
@@ -7,10 +7,15 @@ weather clear
 guard
 hour 11
 cash 100
-place 640 55 180
+# On the pontoon, between the piles on which the cormorants sit.
+put 643.5 -1.4 55 180
 wait 3
 state
-bird cormorant 14
+# Somebody may be calling: that is turned down first.
+tap t
+until menu 3
+tap backspace 2
+until nomenu 3
 tap t
 until menu 3
 choose camera
@@ -23,9 +28,6 @@ shot 01-cormorant
 bird osprey
 bird osprey
 shot 02-osprey
-animal pelican
-animal pelican
-shot 03-pelican
 animal gull
 animal gull
 shot 04-gull
@@ -38,6 +40,10 @@ shot 05-sandpiper
 # The marsh, from the boardwalk and from the hide at its end.
 put 300 -1.2 -733.2 90
 wait 3
+tap t
+until menu 3
+tap backspace 2
+until nomenu 3
 tap t
 until menu 3
 choose camera
@@ -63,6 +69,10 @@ state
 hour 13
 place -860 0 0
 wait 3
+tap t
+until menu 3
+tap backspace 2
+until nomenu 3
 tap t
 until menu 3
 choose camera

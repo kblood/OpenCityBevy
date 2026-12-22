@@ -568,6 +568,8 @@ fn wreck() -> Place {
     };
     // The after part, open where it broke.
     part(0.0, 0.0, 0.0, [5.2, 0.45, 11.0], 0.0, shade(RUST, 0.7));
+    // A plate has come down in front of it: the floor alone is higher than anybody steps.
+    part(0.0, 0.0, 5.9, [3.2, 0.18, 0.8], 0.0, shade(RUST, 0.8));
     part(-2.6, 0.0, 0.0, [0.25, 3.3, 11.0], 0.0, RUST);
     part(2.6, 0.0, 0.0, [0.25, 3.3, 11.0], 0.0, RUST);
     part(0.0, 0.0, -5.6, [5.4, 3.3, 0.25], 0.0, shade(RUST, 1.1));

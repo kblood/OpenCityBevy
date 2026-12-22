@@ -12,6 +12,11 @@ place 404.55 -198.3 0
 wait 3
 state
 bird cardinal 10
+# Somebody may be calling: that is turned down first.
+tap t
+until menu 3
+tap backspace 2
+until nomenu 3
 tap t
 until menu 3
 choose camera
@@ -37,6 +42,10 @@ wait 3
 bird jay 10
 tap t
 until menu 3
+tap backspace 2
+until nomenu 3
+tap t
+until menu 3
 choose camera
 until nomenu 3
 wait 0.6
@@ -44,21 +53,23 @@ wheel 4
 bird jay
 bird jay
 shot 04-jay
-bird crow 10
-wait 1.5
-bird crow
-bird crow
-shot 05-crow
-bird sparrow 9
-wait 1.5
-bird sparrow
-bird sparrow
-shot 06-sparrow
 bird starling 11
 wait 1.5
 bird starling
 bird starling
-shot 07-starling-by-day
+shot 05-starling-by-day
+bird sparrow 11
+wait 3
+bird sparrow
+bird sparrow
+shot 06-sparrow
+# By now the crows are done with chasing a hawk, if there was one.
+wait 6
+bird crow 11
+wait 3
+bird crow
+bird crow
+shot 07-crow
 tap t
 until menu 3
 tap backspace 2

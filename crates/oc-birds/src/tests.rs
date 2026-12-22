@@ -172,7 +172,9 @@ fn perches_lie_on_what_the_city_has() {
     assert!(places.watcher.is_some_and(|w| ring(flat(w.at)) > 1.0));
     assert_eq!((places.tubs.len(), places.solids().len()), (2, 4));
     assert!(places.sites.iter().any(|s| s.class == Class::Beach));
-    assert!(places.lost.is_empty() || places.lost.len() == 3);
+    // The parrot sits on the arm of a lamp: over the light nobody below would see it.
+    assert_eq!(places.lost.len(), 3);
+    assert!(places.lost.iter().all(|p| (10.2..10.7).contains(&p.at.x) && (5.4..5.5).contains(&p.at.y)), "{:?}", places.lost);
 }
 
 #[test]
@@ -257,6 +259,22 @@ fn nobody_appears_before_the_eyes_of_whoever_flies_past() {
             return;
         }
     }
+}
+
+#[test]
+fn after_a_jump_birds_sit_in_the_nearest_tree_too_but_none_comes_to_it_later() {
+    let site = home(Class::Crown, Vec3::new(0.0, 7.0, 8.0), Kind::Cardinal);
+    let mut scene = Scene::new(only(site), Vec3::new(0.0, 2.0, -92.0));
+    let mut aviary = scene.first();
+    // So fast that no flock has settled on the way: whoever then stands before the empty tree sees none come out of nothing.
+    for _ in 0..4 {
+        scene.eye.z += 23.0;
+        scene.run(&mut aviary, STEP * 1.5);
+    }
+    scene.run(&mut aviary, 3.0);
+    let there = |aviary: &Aviary| aviary.all().filter(|b| b.kind == Kind::Cardinal).count();
+    assert_eq!(there(&aviary), 0);
+    assert!(there(&scene.first()) > 0, "the tree in front is empty");
 }
 
 #[test]
