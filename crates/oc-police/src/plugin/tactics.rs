@@ -11,6 +11,7 @@ pub mod street;
 use super::{CarSeen, Cop, Mark, Police, extras, know, observe, officers, units};
 use crate::{
     ahead,
+    cost::timed,
     describe::{self, Look, Word},
     dog::Trail,
     flat, nav,
@@ -116,12 +117,18 @@ pub struct TacticsPlugin;
 impl Plugin for TacticsPlugin {
     fn build(&self, app: &mut App) {
         let think = (
-            begin.after(observe).before(know::callers),
-            (crews::dress, crews::plain, cars::pack).chain().after(units::dispatch).before(units::plan),
-            (crews::aid, crews::team, street::street, dogs::dogs).chain().after(officers::act).before(officers::cuff),
-            (dogs::holds, deals::deals).chain().after(officers::cuff),
+            timed("begin", begin).after(observe).before(know::callers),
+            (timed("dress", crews::dress), timed("plain", crews::plain), timed("pack", cars::pack))
+                .chain()
+                .after(units::dispatch)
+                .before(units::plan),
+            (timed("aid", crews::aid), timed("team", crews::team), timed("street", street::street), timed("dogs", dogs::dogs))
+                .chain()
+                .after(officers::act)
+                .before(officers::cuff),
+            (timed("holds", dogs::holds), timed("deals", deals::deals)).chain().after(officers::cuff),
         );
-        let show = (marks.after(extras::blips), torches);
+        let show = (timed("marks", marks).after(extras::blips), timed("torches", torches));
         app.init_resource::<Rooms>()
             .init_resource::<Worn>()
             .init_resource::<wants::Lenient>()
@@ -129,7 +136,7 @@ impl Plugin for TacticsPlugin {
             .add_message::<Pay>()
             .add_message::<oc_contract::Release>()
             .add_systems(Update, think.in_set(Phase::Think).run_if(resource_exists::<Town>))
-            .add_systems(Update, dogs::run.in_set(Phase::Move).run_if(resource_exists::<Town>))
+            .add_systems(Update, timed("run", dogs::run).in_set(Phase::Move).run_if(resource_exists::<Town>))
             .add_systems(Update, show.in_set(Phase::Show).run_if(resource_exists::<Town>));
     }
 }

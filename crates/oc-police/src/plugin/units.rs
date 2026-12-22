@@ -520,7 +520,9 @@ pub fn plan(
             _ => {}
         }
         if chase && *motion == Motion::Free && !unit.go.backing() {
+            let begin = std::time::Instant::now();
             unit.order = tactics::cars::box_in(p, &town.solids, car, body, unit).unwrap_or(unit.order);
+            crate::cost::add("box_in", begin.elapsed().as_secs_f64() * 1e6);
         }
         *pedals = if *motion == Motion::Free {
             let (drive, steer) = drive::pedals(unit.order, unit.speed);
