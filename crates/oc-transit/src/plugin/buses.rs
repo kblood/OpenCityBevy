@@ -212,7 +212,8 @@ pub(super) fn drive(
                 let free = bus::before(route, run.s, real.rig.speed, &near);
                 let want = route.pace(run.s).min(slow).min(gate).min(free);
                 run.s = real.rig.step(route, run.s, want, dt);
-                real.stuck = if real.rig.speed < 0.2 && free < 0.5 && !waits { real.stuck + dt } else { 0.0 };
+                // Within three metres of a line that holds it, `gate` is at most 3.1: then it is not stuck, it waits.
+                real.stuck = if real.rig.speed < 0.2 && free < 0.5 && gate > 3.1 { real.stuck + dt } else { 0.0 };
                 let (gate, far) = route.next_gate(run.s).map_or((crate::roads::Turn::Straight, f32::MAX), |(g, far)| (g.turn, far));
                 blinker = match gate {
                     _ if route.on(run.s, route.stops[stop]) < 30.0 => 1,

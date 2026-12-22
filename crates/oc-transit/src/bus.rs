@@ -199,10 +199,14 @@ pub fn at_gate(route: &Route, s: f32, rig: &Rig, others: &[Other], lamp: impl Fn
         return (f32::INFINITY, false);
     }
     let near = room < 14.0;
-    if may_enter(gate, lamp(gate), room, rig.speed, rig.waited, near && clear(route, gate, others)) {
-        return (f32::INFINITY, false);
+    let lamp = lamp(gate);
+    if may_enter(gate, lamp, room, rig.speed, rig.waited, near && clear(route, gate, others)) {
+        // Its turn lasts until it is over the line, or it would stop again at once.
+        return (f32::INFINITY, rig.waited > 0.0);
     }
-    (stopping(room, 0.0, EASY + 0.4).max(if room > 0.2 { 0.4 } else { 0.0 }), room < 3.0 && rig.speed < 0.6)
+    // Time at a red light is no reason to push in later.
+    let red = gate.rule == Rule::Signal && lamp == Some(Lamp::Red);
+    (stopping(room, 0.0, EASY + 0.4).max(if room > 0.2 { 0.4 } else { 0.0 }), room < 3.0 && rig.speed < 0.6 && !red)
 }
 
 /// How fast a bus may go towards its next stop, and whether it is there.
@@ -258,6 +262,7 @@ mod tests {
         assert!(!drive(&route, &mut run, &mut rig, 40.0, &[], Lamp::Red));
         let room = route.gates[0].s - run.s - NOSE;
         assert!((0.0..1.2).contains(&room), "stands {room} before the line");
+        assert!(rig.waited == 0.0 && drive(&route, &mut run, &mut rig, 60.0, &[], Lamp::Green), "goes on green, is at {}", run.s);
         // The lane is z = 0 and it heads for +x, to a line at x = 190.
         let (mut run, mut rig) = (Run { line: 0, s: 5.0, stands: 0.0 }, Rig::new(&route, 5.0));
         assert!(!drive(&route, &mut run, &mut rig, 40.0, &[car([165.0, 0.0], std::f32::consts::FRAC_PI_2, 0.0)], Lamp::Green));
