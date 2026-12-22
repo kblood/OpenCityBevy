@@ -5,6 +5,7 @@ use crate::core::Between;
 use bevy::prelude::*;
 use oc_contract::*;
 
+pub mod army;
 pub mod copter;
 pub mod fight;
 pub mod saves;
@@ -19,6 +20,7 @@ pub struct JoinPlugin {
 }
 impl Plugin for JoinPlugin {
     fn build(&self, app: &mut App) {
+        app.add_plugins(army::ArmyJoin);
         app.insert_resource(saves::Slots(self.saves.clone()))
             .init_resource::<saves::Fresh>()
             .init_resource::<talk::Taken>()

@@ -7,6 +7,7 @@ use crate::{
     core::{Built, Fleet},
     game::{Arrived, Game, Loader, car_file},
     join::{
+        army,
         copter::{self, AIRCRAFT},
         shapes::ShapesPlugin,
         solids::Dark,
@@ -81,8 +82,8 @@ pub struct Patch {
 
 /// The pieces a car is drawn from, as its children.
 #[derive(Component)]
-struct CarParts {
-    body: Entity,
+pub struct CarParts {
+    pub body: Entity,
     /// Four wheels; of a bike the fork, then the front and the rear wheel.
     wheels: Vec<Entity>,
     blob: Entity,
@@ -122,7 +123,8 @@ fn car_mesh(vertices: &[[f32; 8]], skin: usize) -> (Mesh, Aabb) {
 
 fn wheel_mesh(radius: f32, outward: f32) -> (Mesh, Aabb) {
     let mut b = Builder::default();
-    let half = 0.105;
+    // Lorries have broad tyres.
+    let half = (radius * 0.5 - 0.1).max(0.105);
     let tyre = Paint::new(0x232428, Layer::Plain);
     let (rim, dark) = (Paint::new(0xb4b8bc, Layer::Plain), Paint::new(0x4a4d52, Layer::Plain));
     let sides = 10;
@@ -180,7 +182,7 @@ fn setup(
     mut exit: MessageWriter<AppExit>,
 ) {
     let cars = fleet.models.iter().map(|m| car_file(&at.0, &m.id, "png"));
-    let files = cars.chain(AIRCRAFT.map(|id| at.0.join(format!("aircraft/{id}.png"))));
+    let files = cars.chain(AIRCRAFT.map(|id| at.0.join(format!("aircraft/{id}.png")))).chain([at.0.join("army/army_heli.png")]);
     let skin_data = match files.map(|f| read_skin(&f)).collect::<Result<Vec<_>, _>>() {
         Ok(all) => all,
         Err(e) => {
@@ -204,6 +206,13 @@ fn setup(
     let models = &fleet.models;
     match copter::read(&at.0, models.len(), &mut add) {
         Ok(copter) => commands.insert_resource(copter),
+        Err(e) => {
+            error!("{e}");
+            exit.write(AppExit::error());
+        }
+    }
+    match army::read(&at.0, models, models.len() + AIRCRAFT.len(), &mut add) {
+        Ok(army) => commands.insert_resource(army),
         Err(e) => {
             error!("{e}");
             exit.write(AppExit::error());

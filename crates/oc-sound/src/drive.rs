@@ -148,7 +148,9 @@ fn voice_of(model: &str) -> ((&'static str, f32), f32) {
         "halden_suv" | "linden_saloon" => (a, 0.9),
         "vireo_coupe" => (b, 1.0),
         "skarv_gt" => (b, 1.1),
-        "tolvan_box" => (a, 0.8),
+        "tolvan_box" | "army_scout" => (a, 0.8),
+        "army_truck" => (a, 0.72),
+        "army_tracked" => (a, 0.62),
         _ => (a, 1.0),
     }
 }
@@ -257,7 +259,7 @@ pub fn horn(model: &str) -> (&'static str, f32, f32) {
         "coupe" | "gt" => ("horn_dual", 1.0, 0.9),
         "suv" => ("horn_deep", 1.0, 1.0),
         "van" => ("horn_deep", 0.9, 1.0),
-        "truck" | "box" | "bus" => ("horn_deep", 0.82, 1.0),
+        "truck" | "box" | "bus" | "scout" | "tracked" => ("horn_deep", 0.82, 1.0),
         _ => ("horn_dual", 0.94, 0.9),
     }
 }

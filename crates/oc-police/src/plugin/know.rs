@@ -9,7 +9,7 @@ use crate::{
     wants::{self, ClearStars, Report, ReportStopped, SetStars},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
-use oc_city::collide::World as Solids;
+use oc_city::collide::{World as Solids, clouded};
 use oc_contract::{Alarm, AlarmKind, Body, Clock, Crime, CrimeKind, Dead, Fired, Restored, Role, Seated, Setback, Town, Wanted};
 
 /// Criminals chased at the same time, and how long one stays hunted unseen.
@@ -58,7 +58,7 @@ fn gaze(
     look_at: &mut f64,
     g: Gaze,
     mark: &Mark,
-    solids: &Solids,
+    (solids, smokes): (&Solids, &[(Vec3, f32)]),
     hint: Hint,
     now: f64,
     dt: f32,
@@ -71,7 +71,7 @@ fn gaze(
     let field = !g.hidden && (looks || hint.lit && far < 140.0);
     if field && now >= *look_at {
         *look_at = now + 0.15 + (number % 6) as f64 * 0.01;
-        *clear = line(solids, g.from, target);
+        *clear = line(solids, g.from, target) && !clouded(smokes, g.from, target);
     } else if !field {
         *clear = false;
     }
@@ -111,7 +111,7 @@ pub fn look(
         let field = pilot.heli.works() && !mark.dives && !mark.indoors && far <= range;
         if field && now >= pilot.look_at {
             pilot.look_at = now + 0.15;
-            pilot.clear = line(&town.solids, from, target) && p.crowns.clear(from, target);
+            pilot.clear = line(&town.solids, from, target) && p.crowns.clear(from, target) && !clouded(&p.smokes, from, target);
         } else if !field {
             pilot.clear = false;
         }
@@ -132,7 +132,7 @@ pub fn look(
         }
         let cop = &mut *cop;
         let g = Gaze { from: body.at + Vec3::Y * 1.6, yaw: body.yaw, range: air.range(Eye::Foot), hidden: mark.dives };
-        gaze(&mut cop.eye, &mut cop.clear, &mut cop.look_at, g, &mark, &town.solids, hint, now, dt, cop.number);
+        gaze(&mut cop.eye, &mut cop.clear, &mut cop.look_at, g, &mark, (&town.solids, &p.smokes), hint, now, dt, cop.number);
         seen |= cop.eye.sees;
         knows |= cop.eye.knows && cop.eye.sees;
     }
@@ -144,7 +144,7 @@ pub fn look(
         }
         let unit = &mut *unit;
         let g = Gaze { from: body.at + Vec3::Y * 1.35, yaw: body.yaw, range: air.range(Eye::Car), hidden: mark.dives || mark.indoors };
-        gaze(&mut unit.eye, &mut unit.clear, &mut unit.look_at, g, &mark, &town.solids, hint, now, dt, unit.number);
+        gaze(&mut unit.eye, &mut unit.clear, &mut unit.look_at, g, &mark, (&town.solids, &p.smokes), hint, now, dt, unit.number);
         seen |= unit.eye.sees;
         knows |= unit.eye.knows && unit.eye.sees;
     }

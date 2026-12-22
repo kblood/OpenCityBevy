@@ -429,6 +429,15 @@ pub fn rects(a: Plan, b: Plan) -> Option<Contact> {
     Some(Contact { normal, depth, point })
 }
 
+/// Whether one of these clouds (middle, radius) is thick enough between two points that nobody sees through.
+pub fn clouded(clouds: &[(Vec3, f32)], a: Vec3, b: Vec3) -> bool {
+    let way = b - a;
+    clouds.iter().any(|(middle, radius)| {
+        let t = ((*middle - a).dot(way) / way.length_squared().max(1e-3)).clamp(0.0, 1.0);
+        middle.distance(a + way * t) < radius * 0.8
+    })
+}
+
 /// Keeps a round body out of the bay, the lake and the empty land past the city.
 pub fn stay_in_world(p: Vec2, radius: f32) -> Vec2 {
     let mut p = Vec2::new(p.x.clamp(-EDGE + radius, QUAY - radius), p.y.clamp(-EDGE + radius, EDGE - radius));

@@ -120,6 +120,10 @@ pub struct Concealed {
 #[derive(Resource, Clone, Debug, Default)]
 pub struct ArmyFront(pub Vec<(Vec2, f32)>);
 
+/// Clouds of smoke (middle, radius) nobody sees through. **Core writes it** from the army's grenades.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Smokes(pub Vec<(Vec3, f32)>);
+
 /// A round from the police helicopter hit the car, boat or aircraft somebody sits in. **Vehicles, boats and aircraft answer**; core
 /// passes it on as their own message for a shot. `amount` is on the scale of a person's health.
 #[derive(Message, Clone, Copy, Debug)]

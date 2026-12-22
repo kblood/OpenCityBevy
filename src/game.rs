@@ -37,9 +37,16 @@ pub const CARS: [&str; 11] = [
 /// The motorbikes come after them in the fleet and in the texture array.
 pub const BIKES: [&str; 2] = ["basalt_roadster", "pip_commuter"];
 
-/// A car's file: the ordinary ones are in `cars`, those with a job in `vehicles`.
+/// The army's vehicles are the last in the fleet.
+pub const ARMY: [&str; 3] = ["army_truck", "army_scout", "army_tracked"];
+
+/// A car's file: the ordinary ones are in `cars`, those with a job in `vehicles`, the army's in `army`.
 pub fn car_file(assets: &Path, id: &str, kind: &str) -> PathBuf {
-    ["cars", "vehicles"].map(|folder| assets.join(format!("{folder}/{id}.{kind}"))).into_iter().find(|p| p.exists()).unwrap_or_default()
+    ["cars", "vehicles", "army"]
+        .map(|folder| assets.join(format!("{folder}/{id}.{kind}")))
+        .into_iter()
+        .find(|p| p.exists())
+        .unwrap_or_default()
 }
 const BAKE_SIZE: usize = 4096;
 
@@ -411,7 +418,8 @@ pub const HOURS: [(f32, &str); 3] = [(13.0, "DAY"), (18.1, "DUSK"), (23.0, "NIGH
 pub fn open(assets: &Path, bare: bool) -> Result<(Fleet, Loader), String> {
     let cars = CARS.iter().map(|id| Model::read(&car_file(assets, id, "json")));
     let bikes = BIKES.iter().map(|id| ride::read(&car_file(assets, id, "json")));
-    let models = cars.chain(bikes).collect::<Result<Vec<_>, _>>()?;
+    let army = ARMY.iter().map(|id| Model::read(&car_file(assets, id, "json")));
+    let models = cars.chain(bikes).chain(army).collect::<Result<Vec<_>, _>>()?;
     Ok((Fleet { models: Arc::new(models) }, load_in_background(city_folder(assets)?, bare)))
 }
 

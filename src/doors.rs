@@ -72,6 +72,9 @@ pub fn seat_place(model: &Model, seat: u8) -> Vec3 {
         return Vec3::new(0.0, 0.1, b.spec.seat.z - if seat > 0 { 0.34 } else { 0.0 });
     }
     let middle = (model.z[0] + model.z[1]) / 2.0;
+    if let Some([x, y, z]) = model.seats.get(seat as usize) {
+        return Vec3::new(*x, *y, z - middle);
+    }
     let tall = model.size[1] > 2.4;
     let front = model.wheels[0][2] - middle + if tall { 0.35 } else { -1.05 };
     let back = if seat >= 2 { 0.85 } else { 0.0 };
