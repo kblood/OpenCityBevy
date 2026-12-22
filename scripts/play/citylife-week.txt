@@ -43,8 +43,13 @@ hour 21.05
 place 628 -182 20
 wait 8
 shot 33-fireworks
-wait 1
+# They burst high over the mole: from farther back, looking up.
+place 618 -246 8
+wait 2
+turn 8 -0.5
 shot 34-fireworks
+wait 0.7
+shot 34b-fireworks
 costs 6 citylife
 state
 
