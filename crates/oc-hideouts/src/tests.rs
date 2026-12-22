@@ -473,6 +473,29 @@ fn help_from_outside_comes_up_by_lift_and_goes_down_again() {
     assert!(!play.squad.alarm && up(&play) == 0, "{} are still up", up(&play));
 }
 
+#[test]
+fn nobody_shoots_through_a_comrade() {
+    // How often the one behind shoots, when the other stands so far beside the line.
+    let shots = |aside: f32| {
+        let mut play = Play::new("sawgrass-tower", 0);
+        let at = play.p.l.at;
+        let prey = Prey { at: at + Vec3::new(4.0, 0.0, -25.0), speed: 0.0, crouched: false, in_car: false, light: 1.0 };
+        play.squad.raise(Some(prey.at), play.now, &mut play.news);
+        let mut shot = 0;
+        for _ in 0..30 {
+            for (k, x, z) in [(0, -5.0, -25.0), (1, -1.0, -25.0 + aside)] {
+                let g = &mut play.squad.guards[k];
+                (g.at, g.yaw) = (at + Vec3::new(x, 0.0, z), std::f32::consts::FRAC_PI_2);
+            }
+            play.step(Some(prey), true);
+            shot += u32::from(play.squad.guards[0].order.attack.is_some());
+        }
+        shot
+    };
+    assert_eq!(shots(0.0), 0);
+    assert!(shots(2.0) > 10, "{}", shots(2.0));
+}
+
 // ---- eyes and ears ---------------------------------------------------------------------------------------------------------
 
 #[test]

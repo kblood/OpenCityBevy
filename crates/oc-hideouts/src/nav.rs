@@ -232,6 +232,12 @@ impl Nav {
             .map(|(a, b)| (a.1, b.1, b.2))
     }
 
+    /// Whether no way on foot leads from one place to the other. Off the grid nobody knows.
+    pub fn apart(&self, from: Vec3, to: Vec3) -> bool {
+        let part = |p: Vec3| self.nearest(p, 2.0).and_then(|n| self.part.get(n as usize));
+        part(from).zip(part(to)).is_some_and(|(a, b)| a != b)
+    }
+
     pub fn route(&self, a: u32, b: u32, climb: bool) -> Option<Vec<u32>> {
         let goal = self.nodes[b as usize].at;
         // Centimetres, so that they can be compared.
